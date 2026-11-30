@@ -1,0 +1,70 @@
+# 服务器侧现状（2026-11-30 20:16 +0800，root@162.14.111.215，Debian 13 amd64）
+
+## 1. 单元状态
+enabled
+active
+Restart=on-failure
+MainPID=3114087
+NRestarts=0
+UMask=0077
+LimitNOFILE=65535
+CapabilityBoundingSet=
+ReadWritePaths=/opt/gcode/relay
+ProtectSystem=strict
+
+## 2. 生效的 ExecStart
+ExecStart={ path=/opt/gcode/bin/gcode-relay ; argv[]=/opt/gcode/bin/gcode-relay --data-dir /opt/gcode/relay --listen 0.0.0.0:27656 --tls-cert /etc/letsencrypt/live/gcode.yixi.top/fullchain.pem --tls-key /etc/letsencrypt/live/gcode.yixi.top/privkey.pem ; ignore_errors=no ; start_time=[Mon 2026-11-30 20:15:08 CST] ; stop_time=[n/a] ; pid=3114087 ; code=(null) ; status=0/0 }
+
+## 3. 监听与进程
+LISTEN 0      4096               *:27656            *:*    users:(("gcode-relay",pid=3114087,fd=3))  
+    PID USER       RSS     ELAPSED CMD
+3114087 gcode    15000       02:01 /opt/gcode/bin/gcode-relay --data-dir /opt/gcode/relay --listen 0.0.0.0:27656 --tls-cert /etc/letsencrypt/live/gcode.yixi.top/fullchain.pem --tls-key /etc/letsencrypt/live/gcode.yixi.top/privkey.pem
+
+## 4. 版本
+gcode-relay v0.0.8-beta.0.20261130120417-1991dae0faf6 commit=1991dae0faf6
+e862665835763ee0e00a141bb3ef7a60ad38fabca5be7129ec218abd4d6f7e55  /opt/gcode/bin/gcode-relay
+
+## 5. 目录与权限（数据目录是密钥边界）
+drwxr-xr-x 6 root  root  4096 Nov 30 20:13 /opt/gcode
+drwxr-xr-x 2 root  root  4096 Nov 30 20:13 /opt/gcode/bin
+drwx------ 2 gcode gcode 4096 Nov 30 20:13 /opt/gcode/relay
+-rwxr-xr-x 1 root  root  9101472 Nov 30 20:13 /opt/gcode/bin/gcode-relay
+-rw------- 1 gcode gcode     620 Nov 30 20:13 /opt/gcode/relay/devices.json
+-rw------- 1 gcode gcode      98 Nov 30 20:13 /opt/gcode/relay/host.json
+
+## 6. 证书（组 gcode 可读，进程以 gcode 运行）
+total 20
+-rw-r--r-- 1 root gcode 1289 Nov 30 12:31 cert1.pem
+-rw-r--r-- 1 root gcode 3523 Nov 30 12:31 chain1.pem
+-rw-r--r-- 1 root gcode 4812 Nov 30 12:31 fullchain1.pem
+-rw-r----- 1 root gcode  241 Nov 30 12:31 privkey1.pem
+
+## 7. 中继没有写宿主配置入口（宿主自己每次鉴权会刷新 devices.json，中继副本是另一个文件）
+-rw------- 1 gcode gcode 620 2026-11-30 20:16:31.344138462 +0800 /opt/gcode/config/devices.json
+-rw------- 1 gcode gcode 620 2026-11-30 20:13:02.566141911 +0800 /opt/gcode/relay/devices.json
+
+## 8. gcode-server 未受影响
+active
+MainPID=3031033
+ActiveEnterTimestamp=Mon 2026-11-30 17:42:58 CST
+
+## 9. journalctl -u gcode-relay（最近 20 行，无 token）
+Nov 30 20:13:11 VM-0-7-debian systemd[1]: Started gcode-relay.service - GCode relay (frame forwarding for GCode hosts behind NAT).
+Nov 30 20:13:11 VM-0-7-debian gcode-relay[3112952]: 2026/11/30 20:13:11 GCode relay listening on [::]:27656; host=wpocworx devices=/opt/gcode/relay
+Nov 30 20:14:18 VM-0-7-debian systemd[1]: Stopping gcode-relay.service - GCode relay (frame forwarding for GCode hosts behind NAT)...
+Nov 30 20:14:18 VM-0-7-debian systemd[1]: gcode-relay.service: Deactivated successfully.
+Nov 30 20:14:18 VM-0-7-debian systemd[1]: Stopped gcode-relay.service - GCode relay (frame forwarding for GCode hosts behind NAT).
+Nov 30 20:14:18 VM-0-7-debian systemd[1]: Started gcode-relay.service - GCode relay (frame forwarding for GCode hosts behind NAT).
+Nov 30 20:14:18 VM-0-7-debian gcode-relay[3113572]: 2026/11/30 20:14:18 GCode relay listening on [::]:27656; host=wpocworx devices=/opt/gcode/relay
+Nov 30 20:15:08 VM-0-7-debian systemd[1]: Stopping gcode-relay.service - GCode relay (frame forwarding for GCode hosts behind NAT)...
+Nov 30 20:15:08 VM-0-7-debian systemd[1]: gcode-relay.service: Deactivated successfully.
+Nov 30 20:15:08 VM-0-7-debian systemd[1]: Stopped gcode-relay.service - GCode relay (frame forwarding for GCode hosts behind NAT).
+Nov 30 20:15:08 VM-0-7-debian systemd[1]: Started gcode-relay.service - GCode relay (frame forwarding for GCode hosts behind NAT).
+Nov 30 20:15:08 VM-0-7-debian gcode-relay[3114087]: 2026/11/30 20:15:08 GCode relay listening on [::]:27656; host=wpocworx devices=/opt/gcode/relay
+Nov 30 20:15:25 VM-0-7-debian gcode-relay[3114087]: 2026/11/30 20:15:25 http: TLS handshake error from 171.217.44.121:29936: client sent an HTTP request to an HTTPS server
+Nov 30 20:16:44 VM-0-7-debian gcode-relay[3114087]: 2026/11/30 20:16:44 http: TLS handshake error from 171.217.44.121:29089: client sent an HTTP request to an HTTPS server
+
+## 10. 续期钩子
+total 4
+-rwxr-xr-x 1 root root 335 Nov 30 20:15 restart-gcode-relay.sh
+Tue 2026-12-01 07:40:10 CST      11h -                                       - certbot.timer                certbot.service

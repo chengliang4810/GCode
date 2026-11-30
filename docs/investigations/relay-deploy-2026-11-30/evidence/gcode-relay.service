@@ -1,0 +1,76 @@
+# GCode 中继（公网转发）systemd 单元。
+#
+# 安装、权限、数据表同步与排障见 docs/relay.md 与 docs/host-deployment.md。
+# 目录布局：
+#   /opt/gcode/bin/gcode-relay   静态 amd64 二进制（CGO_ENABLED=0 GOOS=linux 交叉编译），属主 root
+#   /opt/gcode/relay             中继的 --data-dir：宿主 host.json 与 devices.json 的**只读副本**，
+#                                属主 gcode、权限 0700（中继启动时只读这两份文件）
+#   /etc/letsencrypt/live/gcode.yixi.top   Let's Encrypt 证书（目录与私钥组 gcode 可读）
+#
+# 为什么不复用 /opt/gcode/config：
+#   中继的设备表来自 remote.OpenDevices，鉴权成功后会按最多每分钟一次的频率把表写回自己的
+#   --data-dir（刷新 LastSeen）。若直接指向宿主配置入口，中继会用启动时加载的旧表覆盖宿主刚
+#   写下的 devices.json，配对与吊销记录会丢。因此必须是独立副本目录。
+#
+# 证书换新后需要 systemctl restart gcode-relay（进程没有 SIGHUP 热加载路径）。
+
+[Unit]
+Description=GCode relay (frame forwarding for GCode hosts behind NAT)
+Documentation=https://github.com/chengliang4810/GCode
+Wants=network-online.target
+After=network-online.target
+# 中继只有 exit 1 一种失败码；反复失败交给启动限流，不 5 秒一次刷屏。
+StartLimitIntervalSec=120
+StartLimitBurst=10
+
+[Service]
+Type=simple
+User=gcode
+Group=gcode
+# data-dir 与 HOME 都指向中继自己的副本目录：不带 --data-dir 时也不会漂到别的配置入口。
+WorkingDirectory=/opt/gcode/relay
+Environment=HOME=/opt/gcode/relay
+Environment=TZ=Asia/Shanghai
+# 数据目录是密钥边界（含设备 token 的 sha256）：新建文件默认 0600。
+UMask=0077
+# 每个宿主连接、每条客户端流、每个工具进程都占 fd。
+LimitNOFILE=65535
+# 内存里有设备表，禁止 core dump 把它写到磁盘。
+LimitCORE=0
+
+ExecStart=/opt/gcode/bin/gcode-relay --data-dir /opt/gcode/relay --listen 0.0.0.0:27656 --tls-cert /etc/letsencrypt/live/gcode.yixi.top/fullchain.pem --tls-key /etc/letsencrypt/live/gcode.yixi.top/privkey.pem
+
+# main.go 的 SIGTERM 路径：先关 Hub（结束所有已劫持连接），再用 10 s 排空 listener。
+KillSignal=SIGTERM
+KillMode=control-group
+TimeoutStopSec=30s
+Restart=on-failure
+RestartSec=5s
+SyslogIdentifier=gcode-relay
+StandardOutput=journal
+StandardError=journal
+
+# ---- 加固 ----
+NoNewPrivileges=yes
+PrivateTmp=yes
+# 整个文件系统只读，可写面只有中继自己的副本目录（LastSeen 回写）。
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectKernelLogs=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictRealtime=yes
+# 中继不执行任何子进程，也不落盘正文：不需要保留 capability。
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+ReadWritePaths=/opt/gcode/relay
+
+[Install]
+WantedBy=multi-user.target

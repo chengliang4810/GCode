@@ -1,0 +1,29 @@
+# 外网探测：本机 Windows 11 → 公网 162.14.111.215:27656（2026-11-30 20:16 +0800）
+
+## 1. 直连（curl --noproxy '*'，不经本机代理）GET /healthz
+HTTP/1.1 200 OK
+Cache-Control: no-store
+Content-Type: application/json
+Date: Mon, 30 Nov 2026 12:16:44 GMT
+Content-Length: 49
+
+
+connect=0.016915s tls=0.029927s total=0.036121s
+body: {"status":"ok","hosts":0,"streams":0,"frames":0}
+
+## 2. 明文 HTTP 发到 TLS 端口
+http=400
+body: Client sent an HTTP request to an HTTPS server.
+
+## 3. 鉴权矩阵（未带 token / 伪造 token，均须 401 且不回显设备是否存在）
+/v1/relay/host?host=probe      no-token=401 bad-token=401
+/v1/relay/client?host=probe    no-token=401 bad-token=401
+/v1/relay/host                 no-token=401 bad-token=401
+
+## 4. 外网握手看到的证书
+subject=CN=gcode.yixi.top
+issuer=C=US, O=Let's Encrypt, CN=YE2
+notBefore=Nov 30 03:32:36 2026 GMT
+notAfter=Feb 28 03:32:35 2027 GMT
+X509v3 Subject Alternative Name: 
+    DNS:gcode.yixi.top
