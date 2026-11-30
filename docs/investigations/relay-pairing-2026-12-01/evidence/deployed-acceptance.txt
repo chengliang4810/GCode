@@ -9,9 +9,9 @@ Dec 01 05:16:49 VM-0-7-debian gcode-server[3409998]: 2026/12/01 05:16:49 relay c
 {"status":"ok","hosts":1,"streams":1,"pairs":0,"frames":226}
 
 == relay pairing log (journalctl -u gcode-relay) ==
-Dec 01 05:10:19 relay pairing stream opened: host=wpocworx from=125.71.92.104
-Dec 01 05:10:19 relay pairing stream closed: host=wpocworx from=125.71.92.104
-Dec 01 05:15:53 relay pairing stream opened: host=wpocworx from=125.71.92.104
-Dec 01 05:15:53 relay pairing stream closed: host=wpocworx from=125.71.92.104
+Dec 01 05:10:19 relay pairing stream opened: host=wpocworx from=<phone-egress-ip>
+Dec 01 05:10:19 relay pairing stream closed: host=wpocworx from=<phone-egress-ip>
+Dec 01 05:15:53 relay pairing stream opened: host=wpocworx from=<phone-egress-ip>
+Dec 01 05:15:53 relay pairing stream closed: host=wpocworx from=<phone-egress-ip>
 Dec 01 05:16:57 relay pairing stream opened: host=wpocworx from=162.14.111.215
 Dec 01 05:16:57 relay pairing stream closed: host=wpocworx from=162.14.111.215
