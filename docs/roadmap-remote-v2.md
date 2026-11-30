@@ -384,10 +384,11 @@ RM1a 落地时作用域机制还不存在（RM2 才有），`/v1/health` 先用�
 | 帧率门禁 | 判据、准入与复评已定义并有单测；真机已实测但**未达标**，运行器仍走 `gfxinfo`，待切 `SurfaceFlinger --latency`（`docs/requirements-host-mobile.md` §7） |
 
 结论：功能链路已有真机证据（经公网直连宿主完成真实任务），**帧率仍未达标**。
-中继接入已实现并跑通：宿主 `--relay` 拨入、手机端 `wss://<中继>#<宿主标识>`，
-本机回环与公网中继都有实测（`docs/relay.md` §9）；**缺的是桌面端的中继拨号器
-与真实手机经中继那一步**，所以公网 `27655` 暂未关闭，D-13 的目标形态还没完全达到。
-当前状态与未验证项见 `docs/investigations/relay-acceptance-2026-12-01/report.md`。
+中继接入已实现并跑通：宿主 `--relay` 拨入、手机端与桌面端都用
+`wss://<中继>#<宿主标识>`（桌面入口 `cmd/rcode/remote_backend.go` + `internal/relaydial`，
+见 `docs/relay.md` §5.4），本机回环与公网中继都有实测（`docs/relay.md` §9）。
+**剩下的只有真实手机经中继那一步**，所以公网 `27655` 暂未关闭，D-13 的目标形态
+还差关停与三条硬验证（`docs/investigations/relay-only-2026-12-01/`）。
 
 ## 4. 性能门禁（协议与缓存预算仍有效；移动端帧率已定义、实测未达标）
 

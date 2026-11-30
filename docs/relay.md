@@ -141,6 +141,37 @@ gcode-relay --data-dir /opt/gcode/relay \
 TLS 并拿到 `GET /v1/handshake` 200；中继 `/healthz` 的 `frames` 随之增长。证据见
 `docs/investigations/relay-acceptance-2026-12-01/`。
 
+### 5.4 客户端怎么接
+
+两种地址形态，语义不同：
+
+| 形态 | 例子 | 用途 |
+| --- | --- | --- |
+| 中继（默认） | `wss://gcode.yixi.top:27656#wpocworx` | 宿主只出站，公网零入站；`#` 后是中继里的宿主 id |
+| 直连（调试） | `https://host.example:27655` | 宿主监听可达端口时的排障捷径，不推荐常态使用 |
+
+解析只有一个入口：`contracts.ParseTarget`（`internal/contracts/remote_target.go`）。
+它把地址拆成中继基址、宿主 id、协议原点（`https://<中继主机名>`）、证书名和保存原文；
+证书名取中继地址里的主机名，因为隧道内跑的是宿主自己的证书，中继端口只是中继的事。
+
+拨号也只有一个入口：`internal/relaydial.Tunnel`。它返回 `remote.DialFunc`，每次调用
+`relay.DialClient` → `OpenStream` → `tls.Client`（系统根校验）→ 返回已握手的 `net.Conn`，
+挂到 `http.Transport.DialTLSContext`。**不能挂 DialContext**：传输层会再做一次 TLS
+握手，宿主侧收到的是乱码。
+
+| 客户端 | 接入位置 | 备注 |
+| --- | --- | --- |
+| 桌面 | `cmd/rcode/remote_backend.go` | 按保存地址形态选中继或直连；`--connect` 与设置页配对都用同一解析 |
+| 桌面连接服务 | `internal/appconfig/connection.go` | 中继地址可保存；新设备配对拒绝中继地址（中继用已配对令牌鉴权，配对本身创建令牌），先直连配对再换地址 |
+| 手机 | `mobile/target.go`、`mobile/tunnel.go` | 同一形状与同一 TLS 规则，与桌面各自实现；共享实现见上，后续可合并 |
+
+拒绝文案是可操作的句子而不是“连接失败”：宿主没拨中继、宿主 id 不对、令牌不认、
+设备额度满、证书名不符、证书不受信任，各有各的说法（`relaydial.DescribeRefusal`、
+`relaydial.DescribeTLSError`）。
+
+单测（回环 fake relay，一条流一次握手）：
+`go test ./internal/relaydial ./internal/contracts ./internal/appconfig`。
+
 ## 6. 上限与背压
 
 | 项 | 取值 | 理由 |
@@ -278,7 +309,7 @@ go run ./scripts/relay-acceptance        # 三个真进程：中继 + 宿主 + �
 | 中继计数 | 外网 `GET https://gcode.yixi.top:27656/healthz` | `{"hosts":1,…}`，跑两次客户端后 `frames` 26→52 |
 | 宿主登记 | `journalctl -u gcode-server` | `relay connected: host=wpocworx remote=162.14.111.215:27656` |
 | 隧道内 TLS | `scripts/relay-acceptance -client …` | 用系统信任库校验宿主的 LE 证书通过；`/v1/handshake` 200、带令牌 `/v1/snapshot` 200 |
-| 宿主直连仍在 | `GET https://gcode.yixi.top:27655/v1/handshake` | 200（**暂留**，桌面端还没有拨号器，见 §8） |
+| 宿主直连仍在 | `GET https://gcode.yixi.top:27655/v1/handshake` | 200（**已可关**：桌面端拨号器已落地，见 §5.4） |
 
 证据：`docs/investigations/relay-acceptance-2026-12-01/`。
 
