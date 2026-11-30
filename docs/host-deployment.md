@@ -21,6 +21,7 @@
 ├── config/                       # --data-dir：配置入口，同时是服务进程的 HOME（0700）
 │   ├── devices.json              # 已配对设备（0600，只存 token 的 sha256）
 │   ├── pairing-code              # 非 TTY 宿主的首台配对码（0600，用后即删）
+│   ├── relay-token               # 中继形态下宿主登记用的 admin 设备令牌（0600，见 §7.1）
 │   ├── engine.json               # 设置、项目、会话索引、供应商 API key 明文（0600）
 │   ├── location.json             # 已登记数据根的 ID ↔ 绝对路径（0600）
 │   ├── user-resources.json / plugin-configuration.json / skills/ / plugins/
@@ -132,7 +133,8 @@ ssh root@<host> 'install -m 0755 -o root -g root /tmp/gcode-server /opt/gcode/bi
 **现状要点（必须知道，否则会踩坑）**：
 
 - `cmd/gcode-server` 的旗标：`--data-dir`、`--listen`、`--tls-cert`/`--tls-key`、`--tls-self-signed`、
-  `--allow-insecure-listen`、`--pair`，以及一次性命令 `--version`、`--verify`、`--probe`。
+  `--allow-insecure-listen`、`--relay`/`--relay-host-id`/`--relay-token-file`、`--pair`，
+  以及一次性命令 `--version`、`--verify`、`--probe`。
   **没有 `--show-token`，也没有共享 token**：每个客户端用自己的设备令牌（见 §6）。
   **没有 `--data-root`**（属 RM1a 计划项），所以数据根不能靠声明式参数指定；
 - 因此首次启动时，**配置入口目录自身就是活动数据根**——`/opt/gcode/config` 里会同时出现
@@ -221,10 +223,62 @@ Android 模拟器联调可用 `adb reverse tcp:27655 tcp:27655`，同样只走�
 | T1 SSH 隧道（**默认**） | `127.0.0.1:27655` | 不需要 | 一台主机、自己用；临时排障 | 每个客户端各自开隧道；隧道断了连接就断（已有任务仍在宿主继续跑） |
 | T2 反向代理终止 TLS | `127.0.0.1:27655` | 代理侧（Let's Encrypt 等） | 多客户端、有域名 | 代理必须**关闭响应缓冲**，否则 SSE 被攒住，表现为“首帧之后没有更新”；且要有域名 |
 | T3 服务端直接 TLS | `0.0.0.0:27655` + `--tls-cert/--tls-key` | 服务端 | 无代理、证书由外部签发或自签 | 换证书只能重启（没有 SIGHUP 热加载）；自签见 §8 |
+| T4 中继（**对外推荐**） | 仍是 `127.0.0.1:27655` + `--relay` | 服务端（隧道内 TLS） | 宿主机在 NAT/没有可放开的入站端口、手机要在公网连 | 多一跳中继依赖；中继必须与宿主分开部署并各自持有设备表副本（`docs/relay.md`） |
 
 **不要选“公网明文 + `--allow-insecure-listen`”**：它只多打一行告警，不会加密 token、
 供应商 key 与全部会话正文。非回环且无 TLS 时服务直接拒绝启动；加了
 `--allow-insecure-listen` 才能起来，但那等于把密钥边界摊在公网上。
+
+### 7.1 T4：宿主只拨中继（不开放入站端口）
+
+宿主自己出站连中继，中继把每条客户端连接变成宿主上的一条字节流；宿主在流里跑 TLS，
+中继只转字节（`cmd/gcode-server/relay.go`、决策见 `docs/relay.md`）。公网侧唯一入口
+是中继的 `27656`，宿主的 `27655` 继续只听回环。
+
+```sh
+# 1) 令牌只从文件读，绝不放进 ExecStart（命令行会留在进程列表与 journald）。
+#    它必须是**已配对设备的 admin 令牌**，而只有首台设备是 admin：这个令牌是
+#    首台设备配对时返回的那一次值，配对当时就要留存。
+sudo install -o gcode -g gcode -m 0600 /root/relay-token /opt/gcode/config/relay-token
+
+# 2) 单元改用变体 D（见 deploy/systemd/gcode-server.service 注释），填三样：
+#    --relay wss://<中继域名>:27656
+#    --relay-host-id <hostID>          # 中继 host.json 里的 id；默认取宿主自己的
+#    --relay-token-file /opt/gcode/config/relay-token
+#    再给隧道里的 TLS：--tls-cert/--tls-key，或 --tls-self-signed。
+sudo systemctl daemon-reload && sudo systemctl restart gcode-server
+
+# 3) 两边都对上：宿主的日志说注册成功，中继的 counters 不再是 0。
+sudo journalctl -u gcode-server -n 20 --no-pager | grep -E 'registers with the relay|relay connected'
+curl -fsS https://<中继域名>:27656/healthz        # {"hosts":1,…}；frames 在客户端连上后才增长
+```
+
+操作约束（都由实现决定）：
+
+1. **隧道里不允许明文**：`--relay` 没配 TLS 会直接拒绝启动 —— 否则每个 Bearer token
+   都交给中继读。
+2. **中继必须认得这个宿主 id 和这台设备的令牌哈希**：把 `host.json` 与 `devices.json`
+   复制到中继的 `--data-dir`（独立副本，`docs/relay.md` §2），同步后重启中继。
+3. **不要用 `Restart=always` 代替内置重连**：宿主的 `relayBridge` 按 1/2/4/8/16/30 秒
+   退避重连，期间会话、任务、工作目录都不受影响；重启进程才会把在跑的执行标成
+   `interrupted`。
+4. **吊销或轮换这台设备要两侧一起动**：中继按自己那份 `devices.json` 的哈希校验令牌，
+   宿主侧吊销后不同步，中继仍会放行；反过来中继那份先更新，宿主的下一次重连就是 401。
+   顺序：宿主 `POST /v1/devices/revoke` → 复制新的 `devices.json` 到中继 → 重启中继 →
+   给宿主换新的 `relay-token` 并重启宿主。
+
+已实测：
+
+- **本机回环、两个真实二进制**：`go run ./scripts/relay-acceptance`（10 步全过，含中继重启后
+  宿主自动重连），证据见 `docs/investigations/relay-acceptance-2026-12-01/`；
+- **公网主机（2026-12-01，`058c852f`）**：中继与宿主同机部署，宿主以
+  `--relay wss://gcode.yixi.top:27656` 注册，外网 `/healthz` 报 `{"hosts":1,…}`、`frames`
+  随客户端增长，客户端用系统信任库校验宿主的 LE 证书并通过 `/v1/handshake` 与带令牌的
+  `/v1/snapshot`。
+
+**未实跑**：真实手机经中继连接、中继与宿主分处两台机器。**当前公网 27655 仍然开着**：
+桌面端还没有中继拨号器，关掉会让桌面的远程模式连不上；宿主启动日志会专门打一行提示
+这个混合形态。
 
 ## 8. 无域名 + 自签证书 + SPKI 指纹钉扎
 
@@ -284,7 +338,11 @@ sudo openssl x509 -in /opt/gcode/config/tls/fullchain.pem -pubkey -noout \
 - 代理到服务的这一跳是同机回环时可以明文（服务只监听回环），
   但**代理所在主机就成了密钥边界的一部分**——代理机要按同等敏感度管理。
 - 隧道（SSH/frp 等）只解决传输，不解决客户端信任；移动端直连仍按 §8 处理。
-- 证书续期后必须 `systemctl restart gcode-server`（T3），或 `reload` 代理（T2）。
+- 中继形态（T4）里客户端连的是中继，不是宿主的地址；端到端 TLS 仍在隧道内由宿主收尾，
+  所以客户端校验的仍是**宿主的证书**。中继自己的 TLS 只保护“客户端↔中继”和
+  “宿主↔中继”两跳，与宿主证书是两张不同的证书。
+- 证书续期后必须 `systemctl restart gcode-server`（T3），或 `reload` 代理（T2）；
+  中继形态下宿主与中继各自重启一次（两者都没有热加载）。
 
 ## 10. 升级与回滚
 
@@ -378,6 +436,9 @@ sudo systemctl start gcode-server
 现状：没有独立的 `/healthz`，探活靠未认证的 `GET /v1/handshake` 与一次性 `--probe`
 （`--probe` 就是打这个端点，**只验证存活，不做证书校验**）。三种探法：
 
+中继形态（T4）多一条判据：中继的 `GET /healthz` 报 `{"hosts":1,…}` 才说明宿主挂在它上面；
+`hosts:0` 表示宿主没连上（隧道断了或令牌被拒），`frames` 只在真的有客户端流量时才增长。
+
 ```sh
 # 1) 推荐：宿主自带探针，退出码语义化（0=活、1=不健康、75=配置入口被占用）
 sudo -u gcode env HOME=/opt/gcode/config \
@@ -408,6 +469,7 @@ curl -fsS -o /dev/null -w '%{http_code}\n' \
 | 磁盘水位 | `df -h /opt/gcode` | 日志自限 64 MiB/14 天；数据根增长来自会话与工具输出，归档会话而不是手删索引 |
 | 内存水位 | `systemctl show gcode-server -p MemoryCurrent` | 主机 3.6 GiB 总量；长期增长按 A12 记录，超水位才考虑归档/限并发 |
 | 客户端 401 | 设备被吊销或令牌丢失 | `GET /v1/devices` 查列表后重新配对（§6） |
+| 中继形态下客户端连不上 | 本地 `--probe` 返回 0，但中继 `/healthz` 是 `hosts:0` | 看宿主日志的 `relay dial failed …; retrying in …`：401/403 是令牌或作用域不对（中继要 admin），404 是 host id 不对，`host-offline` 是宿主确实没连上 |
 
 常用命令：
 
@@ -456,4 +518,11 @@ HTTP 10 s 排空 → 取消在跑执行并标 `interrupted` → 最终持久化 
    其中对 `tls-self-signed`、`probe` 的具体输出格式可能随实现调整，以实际输出为准；
 5. 客户端侧按 SPKI 指纹钉扎属 RM2，尚未实现：现在客户端只能靠系统信任库接受自签证书；
 6. `make check-server-deps` 只在 Windows 上跑过 `go run scripts/check-server-deps.go`；
-   本机没有 `make`，Makefile 目标未实跑。
+   本机没有 `make`，Makefile 目标未实跑；
+7. **T4 中继形态**：本机回环已用三个真进程验过（`go run ./scripts/relay-acceptance`，
+   含隧道内 TLS 与中继重启后宿主自动重连）；2026-12-01 也在公网主机上以 `058c852f`
+   实跑（`hosts:1`、`frames` 增长、客户端系统信任库校验通过）。**尚未**：真实手机经中继
+   连接、中继与宿主分处两台机器、以及关掉公网 27655 之后的形态（桌面端缺拨号器）；
+   证据都在 `docs/investigations/relay-acceptance-2026-12-01/`；
+8. **`--probe` 只打宿主自己的回环监听**：中继形态下它证明本地服务活着，不证明隧道活着。
+   隧道那一侧的判据是中继的 `/healthz`（`hosts` 计数）与客户端的一次握手，见 §7.1。
