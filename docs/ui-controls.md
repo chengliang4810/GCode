@@ -106,6 +106,11 @@ a.controlSwitch(c.Key("enabled"), &enabled, label, saving, func(value bool) {
 原生菜单型选择器使用 `controlMenuButton`。三色预设预览使用
 `controlEffortSwatch`，宽高由 `Controls().GradientSwatchWidth` /
 `GradientSwatchHeight` 统一维护，下拉触发器和每一行共用同一实现。
+运行状态指示器（工具组标题前的加载动画）使用 `controlIndicatorPreview`，
+槽位边长由 `Controls().IndicatorSize` 统一维护，内置点阵与 MyGo loading 插件的
+29 种图标都居中缩放进同一槽位；外观页的选择器与对话工作行共用 `activityIndicator`，
+选项来自 `loading.All()`，切换图标不改变标题、耗时与树线的几何位置。
+预览是装饰，不进入无障碍树，由所在选项文本命名。
 资源列表使用 `controlRowButton`，
 导航、预览、色板和选择卡片也有对应的共享变体，不能用普通操作按钮强行拼装。
 插件市场卡片复用 `controlTileButton`，页面只配置自适应宽度、内容和点击回调；

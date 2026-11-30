@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"testing"
@@ -122,4 +123,74 @@ func indicatorPaintsIn(tt *ui.Tester, r ui.Rect, background ui.Color) bool {
 		}
 	}
 	return false
+}
+
+func TestAppearanceActivityIndicatorSelectionPersists(t *testing.T) {
+	app, backend := settingsTestApp(t)
+	app.section = "Appearance"
+	app.palette = design.Palette("rcode-dark", true)
+	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(app.palette.UI()); app.settingsView(c) }, 1000, 1400)
+	if !tt.HasText("Loading indicator") {
+		t.Fatal("appearance page lost the loading indicator row")
+	}
+	if err := tt.Click("Choose Loading indicator"); err != nil {
+		t.Fatal(err)
+	}
+	for _, option := range activityIndicatorOptions() {
+		if !tt.HasText(option.label) {
+			t.Fatalf("indicator option %q missing", option.label)
+		}
+	}
+	if err := tt.Click("Arc"); err != nil {
+		t.Fatal(err)
+	}
+	if app.state.Settings.Appearance.ActivityIndicator != "Arc" {
+		t.Fatalf("selection did not reach app state: %q", app.state.Settings.Appearance.ActivityIndicator)
+	}
+	snapshot, err := backend.Snapshot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.Settings.Appearance.ActivityIndicator != "Arc" {
+		t.Fatalf("selection was not persisted: %q", snapshot.Settings.Appearance.ActivityIndicator)
+	}
+	tt.Frame()
+	if !tt.HasText("Arc") {
+		t.Fatal("trigger did not show the chosen indicator")
+	}
+	if err := tt.Click("Choose Loading indicator"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("Dots"); err != nil {
+		t.Fatal(err)
+	}
+	if app.state.Settings.Appearance.ActivityIndicator != "" {
+		t.Fatalf("dots selection did not persist: %q", app.state.Settings.Appearance.ActivityIndicator)
+	}
+}
+
+func TestAppearanceActivityIndicatorChineseNarrowPage(t *testing.T) {
+	app, _ := settingsTestApp(t)
+	app.state.Settings.General.Language = "zh-CN"
+	app.OpenRoute("settings/Appearance")
+	// Narrow, and tall enough to reach the row at the end of the motion card.
+	tt := ui.NewTester(app.View, 700, 1600)
+	if !tt.HasText("加载图标") {
+		t.Fatalf("Chinese appearance page lost the loading indicator row: %v", tt.Texts())
+	}
+	if err := tt.Click("选择加载图标"); err != nil {
+		t.Fatal(err)
+	}
+	for _, label := range []string{"圆点", "弧线", "弹跳圆点", "经典 v2", "波浪"} {
+		r, ok := tt.Find(label)
+		if !ok || r.X < -1 || r.X+r.W > 701 {
+			t.Fatalf("indicator option %q overflows the narrow page: %+v", label, r)
+		}
+	}
+	if err := tt.Click("弧线"); err != nil {
+		t.Fatal(err)
+	}
+	if app.state.Settings.Appearance.ActivityIndicator != "Arc" {
+		t.Fatalf("Chinese selection did not persist: %q", app.state.Settings.Appearance.ActivityIndicator)
+	}
 }
