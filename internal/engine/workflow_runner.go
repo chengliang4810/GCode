@@ -339,6 +339,12 @@ func (e *Engine) workflowActorSession(runID string, actor contracts.WorkflowActo
 			if err := e.ensureSessionDataLocked(actor.SessionID); err != nil {
 				return contracts.Session{}, err
 			}
+			// 名字就是实例的显示名：修订脚本改了名字之后，标题不能停在
+			// 旧名字上，也不能停在这条规则之前写下的占位。
+			if name := strings.TrimSpace(actor.Name); name != "" && e.state.Sessions[existing].Title != name {
+				e.state.Sessions[existing].Title = name
+				e.markSessionDirtyLocked(actor.SessionID)
+			}
 			e.retainSessionDataLocked([]string{actor.SessionID})
 			return e.state.Sessions[existing], nil
 		}
