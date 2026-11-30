@@ -252,6 +252,7 @@ type Todo struct {
 	Status string `json:"status"`
 }
 type Subagent struct {
+	Background     bool   `json:"background,omitempty"`
 	ID             string `json:"id"`
 	SessionID      string `json:"sessionId"`
 	Name           string `json:"name"`

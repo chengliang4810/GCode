@@ -82,13 +82,14 @@ func (a *App) phaseLabel(c *ui.Context, session contracts.Session) string {
 	if run.Status == runStatusRunning && run.Compacting {
 		return phaseText(c, "Compressing context")
 	}
-	// TurnActivity keeps the turn's work blocks: the last one is the step the
-	// run is on now.
+	// Prefer a blocking child in this turn, then fall back to its latest activity.
 	last, edited, found := turnPhaseActivity(a.state.Messages[session.ID], run.ID)
 	if !found {
 		return phaseText(c, "Waiting for the model")
 	}
 	switch {
+	case foregroundSubagentRunning(last.Subagent):
+		return phaseText(c, "Waiting for the subagent")
 	case last.Tool != nil:
 		root := session.CWD
 		if root == "" {
@@ -112,6 +113,10 @@ func toolPhaseLabel(c *ui.Context, tool *contracts.ToolCall, turn []contracts.Bl
 	return toolPhaseText(c, tool, editedFileCount(turn), root)
 }
 
+func foregroundSubagentRunning(child *contracts.Subagent) bool {
+	return child != nil && !child.Background && child.Status == "running"
+}
+
 func turnPhaseActivity(messages []contracts.Message, turnID string) (contracts.Block, int, bool) {
 	var last contracts.Block
 	paths := map[string]bool{}
@@ -121,6 +126,9 @@ func turnPhaseActivity(messages []contracts.Message, turnID string) (contracts.B
 			continue
 		}
 		for _, block := range message.Blocks {
+			if foregroundSubagentRunning(block.Subagent) {
+				return block, 0, true
+			}
 			if block.Tool != nil {
 				switch block.Tool.Category() {
 				case contracts.ToolEditFile, contracts.ToolWriteFile, contracts.ToolApplyPatch:

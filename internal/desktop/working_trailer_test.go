@@ -334,3 +334,39 @@ func TestToolPhaseLabelPrefersTheRunDescription(t *testing.T) {
 		t.Fatal("exec phase leaked the raw command line")
 	}
 }
+
+func TestWorkingTrailerWaitsOnlyForForegroundSubagent(t *testing.T) {
+	for _, appearance := range []string{"light", "dark"} {
+		t.Run(appearance, func(t *testing.T) {
+			a := testApp(t, "default")
+			a.selectSession("chat-0")
+			a.state.Settings.Appearance.Mode = appearance
+			a.state.Settings.General.Language = "zh-CN"
+			for i := range a.state.Sessions {
+				if a.state.Sessions[i].ID == "chat-0" {
+					a.state.Sessions[i].Status = contracts.Working
+				}
+			}
+			a.state.Runs = []contracts.Run{{ID: "parent-run", SessionID: "chat-0", Status: runStatusRunning}}
+			child := &contracts.Subagent{ID: "child", SessionID: "child", Status: "running", Task: "Run delegated work"}
+			a.state.Messages["chat-0"] = []contracts.Message{{
+				ID: "parent-message", SessionID: "chat-0", TurnID: "parent-run", Role: "assistant",
+				Blocks: []contracts.Block{{ID: "child-block", Kind: "subagent", Subagent: child}},
+			}}
+			tt := ui.NewTester(a.View, 650, 600)
+			if !tt.HasText("等待子智能体完成…") || tt.HasText("等待模型响应…") {
+				t.Fatal("foreground child did not set the parent wait caption")
+			}
+			child.Status = "completed"
+			tt.Frame()
+			if tt.HasText("等待子智能体完成…") || !tt.HasText("等待模型响应…") {
+				t.Fatal("finished child kept the parent wait caption")
+			}
+			child.Status, child.Background = "running", true
+			tt.Frame()
+			if tt.HasText("等待子智能体完成…") || !tt.HasText("等待模型响应…") {
+				t.Fatal("background child set the parent wait caption")
+			}
+		})
+	}
+}

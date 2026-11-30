@@ -283,7 +283,7 @@ func (e *Engine) spawnSubagentLocked(
 	parentBlock.Kind, parentBlock.Tool = "subagent", nil
 	parentBlock.Subagent = &contracts.Subagent{
 		ID: child.ID, SessionID: child.ID, Name: profile.Name, Task: description,
-		Status: "running", ModelID: child.ModelID, ReasoningLevel: child.ReasoningLevel,
+		Status: "running", Background: background, ModelID: child.ModelID, ReasoningLevel: child.ReasoningLevel,
 	}
 	parentIndex = e.sessionIndex(parentID)
 	priorCount := e.state.Sessions[parentIndex].RunningSubagents
