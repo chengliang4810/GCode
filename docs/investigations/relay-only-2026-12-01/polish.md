@@ -9,7 +9,7 @@
 | 形态 | 结论 | 档位 | 证据 |
 | --- | --- | --- | --- |
 | 竖屏 1080×2400 | 连接、列表、对话三屏渲染与交互正常 | 实测（真机 + 真实宿主 + 中继） | `evidence/portrait-*.png` |
-| 横屏 2400×1080 | 能渲染，但**竖转横首帧黑屏**，需一次触摸才出画 | 实测（真机；缺陷，未修） | `evidence/landscape-*.png`、`landscape-blank-after-rotation.png` |
+| 横屏 2400×1080 | 能渲染，但**竖转横首帧黑屏**，需一次触摸才出画（**2026-12-01 已修**，见 `mobile-rotation-fix-2026-12-01/`） | 实测（真机；当时未修） | `evidence/landscape-*.png`、`landscape-blank-after-rotation.png` |
 | 平板 800×1280 dp | **真机不可得**（`wm size` 被拒、无第二台设备），只有无窗口渲染 | 无窗口渲染（**不证明真机视觉**） | `mobile-shapes-2026-12-01/evidence/shapes/`、`shapes.json` |
 
 横屏的取法本身是本轮收获：`adb shell cmd window user-rotation lock 1` 可用，
@@ -60,7 +60,7 @@ Android 表面尺寸汇报/重绘路径（`third_party/mygo/internal/mobile`）�
 
 ## 5. 与产品级之间的差距（这张表就是答案）
 
-1. **横屏首帧黑屏**：真机可用但体验破相，需改 vendored MyGo 表面尺寸路径。
+1. **横屏首帧黑屏**：真机可用但体验破相，需改 vendored MyGo 表面尺寸路径。**2026-12-01 已修**：补丁 26 在 Surface 尺寸变化后补一帧，真机不触摸直接出画，见 `docs/investigations/mobile-rotation-fix-2026-12-01/`。
 2. **平板真机未验证**：目前只有无窗口渲染，不能代表真机视觉。
 3. **恢复耗时未量化**：重启中继/宿主的恢复秒数缺失。
 4. **四类错误里三类未真机实测**（证书不符、token 失效、宿主离线）。

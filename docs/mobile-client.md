@@ -177,10 +177,12 @@ adb shell "am start -a android.intent.action.VIEW \
    `docs/investigations/mobile-shapes-2026-12-01/report.md` §2）。平板没有设备、也不能改分辨率，
    证据只有无窗口渲染（同页 §4），它证明布局能构建、控件齐全、输入行伸展，
    **不证明真机视觉**。
-3. **横屏首帧黑屏（未修）**：竖屏转横屏后画面全黑，要一次触摸才出画；横转竖正常，
-   本轮三个 APK 版本（改动前、布局文案改完、最终版）都复现。根因在 MyGo 的 Android
-   表面尺寸汇报/重绘路径，不在 `mobile/`；
-   候选修法与代价见 `docs/investigations/mobile-shapes-2026-12-01/report.md` §3。
+3. **横屏首帧黑屏（2026-12-01 已修）**：竖屏转横屏后画面全黑、要一次触摸才出画，
+   根因在 MyGo 的 Android 表面路径——尺寸变化当刻的那一帧已经画成并提交，但没有被
+   SurfaceView 调整后的缓冲区接受，且应用不再补帧。修法是 Surface 尺寸变化后在第一帧
+   的 `FrameCallback` 里再请求一帧（MyGo 补丁 26，身份 `rcode-native-ui.31`），
+   `mobile/` 无改动。真机复验（不触摸直接出画、连续四次旋转、横屏键盘）见
+   `docs/investigations/mobile-rotation-fix-2026-12-01/report.md`。
 4. **`idle` / `fling` 场景未实现**：仓库只有 `framegate` 一个场景。
 5. **历史分页未接**：打开会话时用的是该会话 scope 订阅的首帧快照（它带整份会话正文），
    屏幕只投影最新 `transcriptLimit` 条；`GET /v1/state/messages` 的分页入口留给下一轮，
