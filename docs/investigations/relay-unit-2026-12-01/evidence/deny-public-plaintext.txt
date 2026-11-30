@@ -1,0 +1,2 @@
+2026/11/30 20:30:37 refusing to listen on [::]:27657 without TLS: pass --tls-cert and --tls-key, or --allow-insecure-listen when a reverse proxy terminates TLS
+exit=1

@@ -144,9 +144,14 @@ gcode-relay --data-dir /opt/gcode/relay \
 | 路径 | 内容 | 属主 / 权限 |
 | --- | --- | --- |
 | `/opt/gcode/bin/gcode-relay` | 静态 amd64 二进制 | `root:root 0755` |
-| `/etc/systemd/system/gcode-relay.service` | 单元（全文见 `docs/investigations/relay-deploy-2026-11-30/evidence/gcode-relay.service`） | `root:root 0644` |
+| `/etc/systemd/system/gcode-relay.service` | 单元（仓库模板 `deploy/systemd/gcode-relay.service`；部署副本见 `docs/investigations/relay-deploy-2026-11-30/evidence/gcode-relay.service`） | `root:root 0644` |
 | `/opt/gcode/relay/` | `--data-dir`：宿主 `host.json` 与 `devices.json` 的独立副本 | `gcode:gcode 0700`，文件 `0600` |
 | `/etc/letsencrypt/renewal-hooks/deploy/restart-gcode-relay.sh` | 续期后重启中继 | `root:root 0755` |
+
+```sh
+# 在仓库根目录交叉编译静态二进制，再 scp 到服务器
+CGO_ENABLED=0 GOOS=linux go build -trimpath -o /tmp/gcode-relay ./cmd/gcode-relay
+```
 
 ```text
 ExecStart=/opt/gcode/bin/gcode-relay --data-dir /opt/gcode/relay --listen 0.0.0.0:27656 \
@@ -156,7 +161,8 @@ ExecStart=/opt/gcode/bin/gcode-relay --data-dir /opt/gcode/relay --listen 0.0.0.
 单元要点：`User/Group=gcode`、`UMask=0077`、`LimitNOFILE=65535`、`LimitCORE=0`、
 `Restart=on-failure`、`ProtectSystem=strict`、`ReadWritePaths=/opt/gcode/relay`
 （只放开 LastSeen 回写的那一份副本）、`CapabilityBoundingSet=` 空、
-`SystemCallFilter=@system-service`。
+`SystemCallFilter=@system-service`。模板里还有反向代理终止 TLS（R1）、自签 + 钉扎（R3）
+与明文对外（R4）三种变体的 ExecStart 注释。
 
 清单：
 
@@ -187,8 +193,14 @@ ExecStart=/opt/gcode/bin/gcode-relay --data-dir /opt/gcode/relay --listen 0.0.0.
 
 ```sh
 go test ./internal/relay
-GOOS=linux CGO_ENABLED=0 go build ./cmd/gcode-relay   # 静态二进制，依赖图不含 MyGo 与桌面 UI
+make check-server-deps   # 等价于 go run scripts/check-server-deps.go
 ```
+
+`check-server-deps` 是交付门禁，同时检查 `cmd/gcode-server` 与 `cmd/gcode-relay`：
+两者都必须 `CGO_ENABLED=0 GOOS=linux` 静态构建成功，且 `go list -deps` 的依赖图里
+不得出现 `gcode/internal/desktop`、`gcode/internal/design`、`gcode/internal/workbench`、
+`gcode/internal/e2e`、`github.com/egoist/mygo` 及任何 webview / OpenGL / GTK / Wayland 包。
+中继实测 257 个包、12.6 MiB，边界通过（2026-12-01）。
 
 覆盖：两端 loopback 双向转发、标准第三方客户端（`golang.org/x/net/websocket`）互通、
 无效 token、作用域不足、未知 host id、宿主离线、超大帧拒绝（1009）、待发队列的帧数
