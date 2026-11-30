@@ -15,7 +15,7 @@ import (
 
 type runtimeSettingsState struct {
 	connection                                contracts.ConnectionInfo
-	remoteURL, remoteToken                    string
+	remoteURL                                 string
 	connectionSaving                          bool
 	directory, directorySource                string
 	provider                                  model.Provider

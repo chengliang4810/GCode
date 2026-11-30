@@ -4,6 +4,7 @@ package desktop
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"log"
 	"maps"
@@ -568,6 +569,65 @@ func (a *App) apply(s contracts.Snapshot) {
 	}
 }
 
+// applyEventState folds one subscription frame into the projected desktop state
+// and reports whether it did. This is the single applier for both shapes a host
+// can send: a whole snapshot, for the kinds that have no typed form yet and for
+// a deliberate resynchronization, and a typed patch, which is merged into an
+// in-memory copy of the held snapshot. Both end in the same apply, so the render
+// pipeline has one entry.
+//
+// Nothing here serializes the snapshot: desktop and core are the same process,
+// so a patch arrives as Go values. The only decode is the per-domain Value
+// bytes landing in their typed field, which is what the patch contract allows.
+// The streaming tail in applyEvent stays outside on purpose: it appends the text
+// of one block of one message and must not re-apply a whole domain.
+func (a *App) applyEventState(event contracts.Event) bool {
+	if event.Snapshot != nil {
+		a.streamText = nil
+		snapshot := *event.Snapshot
+		// 部分投影：宿主声明这一段自本订阅者上次收到后没有变化，于是它不出现在
+		// 帧里。沿用订阅者手里的集合，别把整段当作“清空”。
+		if event.FilesUnchanged {
+			snapshot.Files = a.state.Files
+		}
+		if event.WorkflowRunsUnchanged {
+			snapshot.WorkflowRuns = a.state.WorkflowRuns
+		}
+		if event.AutomationRunsUnchanged {
+			snapshot.AutomationRuns = a.state.AutomationRuns
+		}
+		a.apply(snapshot)
+		return true
+	}
+	if event.Patch == nil {
+		return false
+	}
+	next := a.state
+	applied, err := contracts.ApplyPatch(&next, *event.Patch)
+	switch {
+	case errors.Is(err, contracts.ErrStalePatch):
+		// A replay after a reconnect re-sends frames this app already merged.
+		// That is the idempotency contract of the applier, not a failure.
+		return false
+	case err != nil:
+		// The frame names a domain this build cannot merge, so the two sides
+		// disagree about the schema. Reporting beats projecting a wrong state.
+		a.errorText = err.Error()
+		return false
+	case !applied:
+		return false
+	}
+	if slices.ContainsFunc(event.Patch.Domains, func(domain contracts.DomainPatch) bool {
+		return domain.Domain == contracts.DomainMessages
+	}) {
+		// Patched message bodies are authoritative. Dropping the pending
+		// stream offsets stops a later delta from appending text twice.
+		a.streamText = nil
+	}
+	a.apply(next)
+	return true
+}
+
 func (a *App) applyEvent(event contracts.Event) {
 	a.notifications.ObserveEvent(event, a.state.Settings, a.notificationWindowFocused())
 	if event.Kind == "message.delta" && !a.sessionScopeContains(event.SessionID) {
@@ -590,20 +650,10 @@ func (a *App) applyEvent(event contracts.Event) {
 			a.refreshModelTrajectory(event.SessionID)
 		}
 	}
-	if event.Snapshot != nil {
-		a.streamText = nil
-		snapshot := *event.Snapshot
-		if event.FilesUnchanged {
-			snapshot.Files = a.state.Files
-		}
-		if event.WorkflowRunsUnchanged {
-			snapshot.WorkflowRuns = a.state.WorkflowRuns
-		}
-		if event.AutomationRunsUnchanged {
-			snapshot.AutomationRuns = a.state.AutomationRuns
-		}
-		a.apply(snapshot)
-	} else if event.Revision > a.state.Revision && (event.Message != nil || event.Kind == "message.delta") {
+	// applyEventState owns every authoritative frame. Only a frame it did not
+	// consume reaches the streaming tail below, which appends the text of one
+	// block of one message instead of re-applying a domain.
+	if !a.applyEventState(event) && event.Revision > a.state.Revision && (event.Message != nil || event.Kind == "message.delta") {
 		a.sessionDetailsLoaded(event.SessionID)
 		// Streaming updates copy only the affected message, never serialize or
 		// clone the entire conversation history between the Go core and UI.

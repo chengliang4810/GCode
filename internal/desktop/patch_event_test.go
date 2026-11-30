@@ -1,0 +1,119 @@
+package desktop
+
+import (
+	"encoding/json"
+	"slices"
+	"testing"
+
+	"gcode/internal/contracts"
+	"github.com/egoist/mygo/ui"
+)
+
+// patchFrame builds one patch frame the way a host does: the named domain is
+// encoded exactly as the snapshot would encode it, and nothing else travels.
+func patchFrame(t *testing.T, revision, sequence uint64, domain contracts.PatchDomain, value any) contracts.PatchSet {
+	t.Helper()
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return contracts.PatchSet{Revision: revision, Sequence: sequence, Base: revision - 1,
+		Domains: []contracts.DomainPatch{{Domain: domain, Value: encoded}}}
+}
+
+func sessionIndex(t *testing.T, sessions []contracts.Session, id string) int {
+	t.Helper()
+	index := slices.IndexFunc(sessions, func(session contracts.Session) bool { return session.ID == id })
+	if index < 0 {
+		t.Fatalf("fixture session %q missing", id)
+	}
+	return index
+}
+
+// 补丁帧更新会话标题：只带被点名的域，不触发整份快照重放。
+func TestPatchEventUpdatesSessionTitleWithoutFullSnapshot(t *testing.T) {
+	a := testApp(t, "default")
+	a.selectSession("chat-0")
+	tt := ui.NewTester(a.View, 1320, 880)
+	if !tt.HasText("Build the Fieldnotes workspace") {
+		t.Fatal("fixture title missing before the patch")
+	}
+	loaded := len(a.state.Messages["chat-0"])
+	if loaded == 0 {
+		t.Fatal("fixture conversation was not loaded")
+	}
+	revision := a.state.Revision
+	sessions := slices.Clone(a.state.Sessions)
+	sessions[sessionIndex(t, sessions, "chat-0")].Title = "Renamed by a patch frame"
+	patch := patchFrame(t, revision+1, 1, contracts.DomainSessions, sessions)
+
+	a.applyEvent(contracts.Event{Kind: "session.renamed", Revision: patch.Revision, Sequence: 1, Patch: &patch})
+	if a.state.Revision != revision+1 {
+		t.Fatalf("revision = %d, want %d", a.state.Revision, revision+1)
+	}
+	if title := a.state.Sessions[sessionIndex(t, a.state.Sessions, "chat-0")].Title; title != "Renamed by a patch frame" {
+		t.Fatalf("title = %q", title)
+	}
+	// The frame named one domain, so the conversation the desktop already held
+	// must survive: a replayed full snapshot would have had to arrive for it to
+	// be anything else.
+	if got := len(a.state.Messages["chat-0"]); got != loaded {
+		t.Fatalf("conversation changed from %d to %d messages through a session patch", loaded, got)
+	}
+	tt.Frame()
+	if !tt.HasText("Renamed by a patch frame") {
+		t.Fatal("the patched title was not rendered")
+	}
+	if tt.HasText("Build the Fieldnotes workspace") {
+		t.Fatal("the previous title is still on screen")
+	}
+	// A replay of the same frame is normal after a reconnect and changes nothing.
+	a.applyEvent(contracts.Event{Kind: "session.renamed", Revision: patch.Revision, Sequence: 1, Patch: &patch})
+	if a.state.Revision != revision+1 || a.errorText != "" {
+		t.Fatalf("a replayed patch changed state: revision %d, error %q", a.state.Revision, a.errorText)
+	}
+}
+
+// 不能合并的帧要留下可见的错误，而不是悄悄把错误状态画出来。
+func TestPatchEventRejectsAnUnknownDomain(t *testing.T) {
+	a := testApp(t, "default")
+	a.selectSession("chat-0")
+	revision := a.state.Revision
+	titles := slices.Clone(a.state.Sessions)
+	patch := contracts.PatchSet{Revision: revision + 1, Sequence: 1, Base: revision,
+		Domains: []contracts.DomainPatch{{Domain: "not-a-section", Value: json.RawMessage(`[]`)}}}
+
+	a.applyEvent(contracts.Event{Kind: "settings.changed", Revision: patch.Revision, Patch: &patch})
+	if a.state.Revision != revision {
+		t.Fatalf("a rejected patch advanced the revision to %d", a.state.Revision)
+	}
+	if a.errorText == "" {
+		t.Fatal("an unappliable patch was swallowed")
+	}
+	if !slices.EqualFunc(titles, a.state.Sessions, func(x, y contracts.Session) bool { return x.Title == y.Title }) {
+		t.Fatal("a rejected patch changed the session list")
+	}
+}
+
+// 补丁带 messages 域时，消息正文已经是权威的，挂起的增量偏移必须丢弃；
+// 不带 messages 的补丁必须保留它们，否则下一次增量会把文本追加两遍。
+func TestPatchEventKeepsStreamOffsetsUnlessMessagesArePatched(t *testing.T) {
+	a := testApp(t, "default")
+	a.selectSession("chat-0")
+	revision := a.state.Revision
+	a.streamText = map[string]*transcriptStreamText{"chat-0": {messageID: "m-1"}}
+	sessions := slices.Clone(a.state.Sessions)
+	sessions[sessionIndex(t, sessions, "chat-0")].Unread = true
+	a.applyEvent(contracts.Event{Kind: "session.changed", Revision: revision + 1,
+		Patch: ptr(patchFrame(t, revision+1, 1, contracts.DomainSessions, sessions))})
+	if a.streamText == nil {
+		t.Fatal("a session patch dropped the pending delta offsets")
+	}
+	a.applyEvent(contracts.Event{Kind: "message.finished", Revision: revision + 2,
+		Patch: ptr(patchFrame(t, revision+2, 2, contracts.DomainMessages, a.state.Messages))})
+	if a.streamText != nil {
+		t.Fatal("a messages patch kept offsets for text it just replaced")
+	}
+}
+
+func ptr[T any](value T) *T { return &value }

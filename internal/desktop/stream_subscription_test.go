@@ -114,8 +114,9 @@ func TestRealCoreSubscriptionAppliesStreamingDeltas(t *testing.T) {
 					finish()
 				}
 			}
-			if deltas.String() == "first second" && event.Snapshot != nil {
-				for _, run := range event.Snapshot.Runs {
+			if deltas.String() == "first second" && event.Kind != "message.delta" && !strings.HasPrefix(event.Kind, "connection.") {
+				// 元数据帧带的是补丁，完成状态只出现在应用器投影后的 state 上。
+				for _, run := range app.state.Runs {
 					if run.SessionID == sessionID && run.Status == "completed" {
 						return
 					}
