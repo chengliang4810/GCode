@@ -107,12 +107,11 @@ func (s *receiptSubscriber) accepts(event contracts.Event) bool {
 func (s Server) publishReceipt(receipts *receiptHub, commandID string, command contracts.Command, outcome idempotencyOutcome) {
 	ok := outcome.ok
 	receipts.publish(contracts.Event{
-		SchemaVersion: contracts.SchemaVersion,
-		Kind:          contracts.CommandAppliedKind,
-		CommandID:     commandID,
-		SessionID:     commandSessionID(command),
-		OK:            &ok,
-		Error:         outcome.err,
+		Kind:      contracts.CommandAppliedKind,
+		CommandID: commandID,
+		SessionID: commandSessionID(command),
+		OK:        &ok,
+		Error:     outcome.err,
 	})
 }
 

@@ -543,6 +543,9 @@ type Shortcut struct {
 	Group string `json:"group"`
 }
 
+// Event is one frame on a subscription. It does not repeat the protocol
+// version: the client states it on every request and the handshake agrees on it,
+// while Snapshot.SchemaVersion keeps the persisted-shape meaning.
 type Event struct {
 	ResourceID  string   `json:"resourceId,omitempty"`
 	PluginID    string   `json:"pluginId,omitempty"`
@@ -554,17 +557,16 @@ type Event struct {
 	BlockKind   string   `json:"blockKind,omitempty"`
 	// Patch 是元数据事件的类型化增量。设了 Patch 就不要再带 Snapshot：
 	// 一个事件只允许一种权威形状，客户端按帧种类选择应用路径。
-	Patch         *PatchSet `json:"patch,omitempty"`
-	SchemaVersion int       `json:"schemaVersion"`
-	EventID       string    `json:"eventId"`
-	Sequence      uint64    `json:"sequence"`
-	Revision      uint64    `json:"revision"`
-	Kind          string    `json:"kind"`
-	SessionID     string    `json:"sessionId,omitempty"`
-	RunID         string    `json:"runId,omitempty"`
-	RequestID     string    `json:"requestId,omitempty"`
-	Text          string    `json:"text,omitempty"`
-	Snapshot      *Snapshot `json:"snapshot,omitempty"`
+	Patch     *PatchSet `json:"patch,omitempty"`
+	EventID   string    `json:"eventId"`
+	Sequence  uint64    `json:"sequence"`
+	Revision  uint64    `json:"revision"`
+	Kind      string    `json:"kind"`
+	SessionID string    `json:"sessionId,omitempty"`
+	RunID     string    `json:"runId,omitempty"`
+	RequestID string    `json:"requestId,omitempty"`
+	Text      string    `json:"text,omitempty"`
+	Snapshot  *Snapshot `json:"snapshot,omitempty"`
 	// FilesUnchanged makes this event's snapshot a partial projection: retain
 	// the subscriber's existing Files. Initial/recovery snapshots are complete.
 	FilesUnchanged          bool `json:"filesUnchanged,omitempty"`

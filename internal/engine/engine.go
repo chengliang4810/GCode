@@ -391,7 +391,7 @@ func (e *Engine) subscribeFrom(ctx context.Context, after uint64, resume bool, s
 	}
 	snapshot := e.snapshotLocked(sessionIDs...)
 	e.rememberSubscriberFilesLocked(id)
-	ch <- contracts.Event{SchemaVersion: contracts.SchemaVersion, Kind: "snapshot", Revision: snapshot.Revision, Sequence: e.sequence, Snapshot: &snapshot}
+	ch <- contracts.Event{Kind: "snapshot", Revision: snapshot.Revision, Sequence: e.sequence, Snapshot: &snapshot}
 	go func() {
 		select {
 		case <-ctx.Done():
@@ -540,7 +540,6 @@ func (e *Engine) publishLocked(event contracts.Event) {
 func (e *Engine) publishWithEntryOpsLocked(event contracts.Event, delta patchEntryDelta) {
 	e.state.Revision++
 	e.sequence++
-	event.SchemaVersion = contracts.SchemaVersion
 	event.Revision = e.state.Revision
 	event.Sequence = e.sequence
 	event.EventID = id("event")
@@ -654,7 +653,7 @@ func (e *Engine) publishWithEntryOpsLocked(event contracts.Event, delta patchEnt
 			}
 			snapshot := snapshotFor(scope, collectionRetention{})
 			e.rememberCollectionGeneration(subID)
-			ch <- contracts.Event{SchemaVersion: contracts.SchemaVersion, Kind: "snapshot", Revision: snapshot.Revision, Sequence: e.sequence, Snapshot: &snapshot}
+			ch <- contracts.Event{Kind: "snapshot", Revision: snapshot.Revision, Sequence: e.sequence, Snapshot: &snapshot}
 		}
 	}
 }

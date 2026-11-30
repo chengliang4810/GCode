@@ -642,8 +642,9 @@ iOS 后台会挂起 socket，Android Doze 会延迟网络：**可靠路径永远
 | `schemaVersion` | `Snapshot.SchemaVersion`（持久化） | 磁盘索引/快照形状变化（`session_storage.go:67` 已拒绝不匹配） |
 | `app` | 构建版本（`version` 注入） | 只用于展示与最低客户端判定 |
 
-v2 起 `Event.SchemaVersion` 从**每帧**删除（现状 `types.go:546`，每帧白付约 20 B，
-且它只反映持久化版本）。协议版本由握手一次确定，响应头 `X-GCode-Protocol: 2` 固定。
+v2 起 `Event.SchemaVersion` 已从**每帧**删除（`internal/contracts` 的 `Event` 不再有这个字段；
+此前每帧白付约 20 B，且它只反映持久化版本）。协议版本由握手一次确定，响应头
+`X-GCode-Protocol: 2` 固定；持久化形状仍由 `Snapshot.SchemaVersion` 承载。
 
 **RM4 已在 2026-11-25 翻牌（一次性，同轮改常量、握手、文档与客户端最低版本）**：
 

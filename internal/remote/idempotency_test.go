@@ -83,7 +83,7 @@ func (c *recordingCore) Snapshot(context.Context, ...string) (contracts.Snapshot
 // that has seen this frame can no longer race a receipt it caused.
 func (c *recordingCore) Subscribe(context.Context, ...string) (<-chan contracts.Event, error) {
 	events := make(chan contracts.Event, 1)
-	events <- contracts.Event{SchemaVersion: contracts.SchemaVersion, Kind: "snapshot"}
+	events <- contracts.Event{Kind: "snapshot"}
 	return events, nil
 }
 

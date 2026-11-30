@@ -248,7 +248,7 @@ func (s *Server) Subscribe(ctx context.Context, sessionIDs ...string) (<-chan co
 	sessionIDs = uniqueSessionIDs(sessionIDs)
 	s.subSessions[id] = slices.Clone(sessionIDs)
 	snap := cloneSnapshot(contracts.SessionProjection(s.state, sessionIDs))
-	ch <- contracts.Event{SchemaVersion: contracts.SchemaVersion, EventID: fmt.Sprintf("snapshot-%d", id), Sequence: s.sequence, Revision: snap.Revision, Kind: "snapshot", Snapshot: &snap}
+	ch <- contracts.Event{EventID: fmt.Sprintf("snapshot-%d", id), Sequence: s.sequence, Revision: snap.Revision, Kind: "snapshot", Snapshot: &snap}
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
@@ -287,7 +287,7 @@ func (s *Server) deliverLocked(kind, sessionID, runID, requestID, text string) {
 	s.sequence++
 	for id, ch := range s.subs {
 		snap := cloneSnapshot(contracts.SessionProjection(s.state, s.subSessions[id]))
-		ev := contracts.Event{SchemaVersion: contracts.SchemaVersion, EventID: fmt.Sprintf("event-%d", s.sequence), Sequence: s.sequence, Revision: s.state.Revision, Kind: kind, SessionID: sessionID, RunID: runID, RequestID: requestID, Text: text, Snapshot: &snap}
+		ev := contracts.Event{EventID: fmt.Sprintf("event-%d", s.sequence), Sequence: s.sequence, Revision: s.state.Revision, Kind: kind, SessionID: sessionID, RunID: runID, RequestID: requestID, Text: text, Snapshot: &snap}
 		select {
 		case ch <- ev:
 		default:
