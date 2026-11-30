@@ -34,7 +34,7 @@
 | 文件 | 用途 |
 | --- | --- |
 | `deploy/systemd/gcode-server.service` | systemd 单元，含默认回环形态、TLS/代理/明文三种变体与加固项 |
-| `scripts/check-server-deps.go` + `make check-server-deps` | 交付门禁：Linux 静态构建 + 依赖边界（见 §2.1） |
+| `scripts/check-server-deps.go` + `make check-server-deps` | 交付门禁：`gcode-server` 与 `gcode-relay` 的 Linux 静态构建 + 依赖边界（见 §2.1） |
 
 **配置入口就是密钥材料目录**：`devices.json` 存着每台已配对设备的令牌哈希，`engine.json` 含供应商 API key 明文，
 `plugin-configuration.json` 可能含 MCP 的 header/env。目录 0700、文件 0600 是**唯一的保护手段**，
@@ -61,15 +61,16 @@ systemctl is-enabled chrony 2>/dev/null || systemctl is-enabled systemd-timesync
 make check-server-deps          # 等价于 go run scripts/check-server-deps.go
 ```
 
-门禁做两件事，任一不满足即退出码 1：
+门禁对**两个无界面服务入口**（`cmd/gcode-server` 与 `cmd/gcode-relay`）各做两件事，
+任一不满足即退出码 1：
 
-1. `CGO_ENABLED=0 GOOS=linux go build ./cmd/gcode-server` 必须成功（产物落在临时目录，不脏仓库）；
+1. `CGO_ENABLED=0 GOOS=linux go build` 必须成功（产物落在临时目录，不脏仓库）；
 2. 用 `go list -deps` 取依赖图，断言不含 `gcode/internal/desktop`、`gcode/internal/design`、
    `gcode/internal/workbench`、`gcode/internal/e2e`、`github.com/egoist/mygo` 及其子包，
    以及任何 webview / OpenGL / GTK / Wayland 相关包；命中时逐条打印包名与拒绝理由。
 
-通过时最后一行是 `boundary: 边界通过 …`，并打印包总数。**门禁过了只证明依赖边界与构建成立，
-不证明服务在 Linux 上跑过**——那要靠 §14 的 A1–A14。
+通过时每个入口打印自己的 `boundary OK`，最后一行是 `boundary: 边界通过 …`。
+**门禁过了只证明依赖边界与构建成立，不证明服务在 Linux 上跑过**——那要靠 §14 的 A1–A14。
 
 ## 3. 用户与目录
 

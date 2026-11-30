@@ -1,16 +1,17 @@
 //go:build ignore
 
-// Check-server-deps guards the dependency boundary of the headless host entry.
-// cmd/gcode-server must cross-compile to a static Linux binary with cgo off, and
-// its dependency graph must not reach the desktop UI, MyGo, or any native
-// window/webview/GL stack: the host runs with no display server and no MyGo.
-// Run it from anywhere inside the checkout:
+// Check-server-deps guards the dependency boundary of the headless service
+// entries. Both of them — the authenticated host and the public relay — must
+// cross-compile to a static Linux binary with cgo off, and neither dependency
+// graph may reach the desktop UI, MyGo, or any native window/webview/GL stack:
+// they run with no display server and no MyGo. Run it from anywhere inside the
+// checkout:
 //
 //	go run scripts/check-server-deps.go
 //
-// Exit code 0 means the build succeeded and the boundary held. Exit code 1 means
-// a build failure or a boundary violation; every offending package is printed
-// with the reason it is rejected.
+// Exit code 0 means both builds succeeded and both boundaries held. Exit code 1
+// means a build failure or a boundary violation; every offending package is
+// printed with the reason it is rejected.
 package main
 
 import (
@@ -23,7 +24,19 @@ import (
 	"strings"
 )
 
-const serverPackage = "./cmd/gcode-server"
+// headlessEntry is one service process that must build statically and stay
+// outside the display stack: the authenticated host and the public relay.
+type headlessEntry struct {
+	name        string
+	packagePath string
+}
+
+func headlessEntries() []headlessEntry {
+	return []headlessEntry{
+		{name: "gcode-server", packagePath: "./cmd/gcode-server"},
+		{name: "gcode-relay", packagePath: "./cmd/gcode-relay"},
+	}
+}
 
 func main() {
 	if err := run(); err != nil {
@@ -43,38 +56,47 @@ func run() error {
 	}
 	defer os.RemoveAll(artifacts)
 	environment := append(os.Environ(), "GOOS=linux", "CGO_ENABLED=0")
-	binary := filepath.Join(artifacts, "gcode-server")
-	if err = buildServer(root, binary, environment); err != nil {
-		return err
-	}
 	arch, err := goEnv(root, environment, "GOARCH")
 	if err != nil {
 		return err
 	}
-	packages, err := serverPackages(root, environment)
-	if err != nil {
-		return err
+	var rejected int
+	for _, entry := range headlessEntries() {
+		binary := filepath.Join(artifacts, entry.name)
+		if err = buildEntry(root, entry, binary, environment); err != nil {
+			return err
+		}
+		packages, err := entryPackages(root, environment, entry)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("%s: build OK — CGO_ENABLED=0 GOOS=linux go build %s (%s static binary, linux/%s)\n",
+			entry.name, entry.packagePath, staticSize(binary), arch)
+		violations := boundaryViolations(packages)
+		for _, violation := range violations {
+			fmt.Printf("%s: BOUNDARY VIOLATION %s (%s)\n", entry.name, violation.packagePath, violation.reason)
+		}
+		fmt.Printf("%s: packages %d\n", entry.name, len(packages))
+		if len(violations) > 0 {
+			fmt.Printf("%s: boundary FAIL — %d package(s) outside the headless boundary\n", entry.name, len(violations))
+			rejected += len(violations)
+			continue
+		}
+		fmt.Printf("%s: boundary OK — no desktop, design, workbench, e2e, MyGo, webview or GL package in the graph\n", entry.name)
 	}
-	fmt.Printf("build: OK — CGO_ENABLED=0 GOOS=linux go build %s (%s static binary, linux/%s)\n", serverPackage, staticSize(binary), arch)
-	violations := boundaryViolations(packages)
-	for _, violation := range violations {
-		fmt.Printf("BOUNDARY VIOLATION %s (%s)\n", violation.packagePath, violation.reason)
+	if rejected > 0 {
+		return fmt.Errorf("%d package(s) outside the headless boundary", rejected)
 	}
-	fmt.Printf("packages: %d\n", len(packages))
-	if len(violations) > 0 {
-		fmt.Printf("boundary: FAIL — %d package(s) outside the headless host boundary\n", len(violations))
-		return fmt.Errorf("%d package(s) outside the headless host boundary", len(violations))
-	}
-	fmt.Println("boundary: 边界通过 — no desktop, design, workbench, e2e, MyGo, webview or GL package in the server graph")
+	fmt.Println("boundary: 边界通过 — gcode-server 与 gcode-relay 都不含 desktop / design / workbench / e2e / MyGo / webview / GL")
 	return nil
 }
 
-// buildServer builds the host entry for Linux with cgo disabled. The artifact
-// goes to a temporary directory so the checkout stays clean.
-func buildServer(root, output string, environment []string) error {
-	command := goCommand(root, environment, "build", "-trimpath", "-o", output, serverPackage)
+// buildEntry builds one headless entry for Linux with cgo disabled. The
+// artifact goes to a temporary directory so the checkout stays clean.
+func buildEntry(root string, entry headlessEntry, output string, environment []string) error {
+	command := goCommand(root, environment, "build", "-trimpath", "-o", output, entry.packagePath)
 	if combined, err := command.CombinedOutput(); err != nil {
-		return fmt.Errorf("CGO_ENABLED=0 GOOS=linux go build %s failed: %w\n%s", serverPackage, err, strings.TrimSpace(string(combined)))
+		return fmt.Errorf("CGO_ENABLED=0 GOOS=linux go build %s failed: %w\n%s", entry.packagePath, err, strings.TrimSpace(string(combined)))
 	}
 	info, err := os.Stat(output)
 	if err != nil {
@@ -86,17 +108,17 @@ func buildServer(root, output string, environment []string) error {
 	return nil
 }
 
-// serverPackages lists every import path reachable from the host entry for the
-// Linux target, newest build cache state included.
-func serverPackages(root string, environment []string) ([]string, error) {
-	command := goCommand(root, environment, "list", "-deps", "-f", "{{.ImportPath}}", serverPackage)
+// entryPackages lists every import path reachable from one entry for the Linux
+// target, newest build cache state included.
+func entryPackages(root string, environment []string, entry headlessEntry) ([]string, error) {
+	command := goCommand(root, environment, "list", "-deps", "-f", "{{.ImportPath}}", entry.packagePath)
 	output, err := command.Output()
 	if err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) && len(exit.Stderr) > 0 {
-			return nil, fmt.Errorf("go list -deps %s failed: %w\n%s", serverPackage, err, strings.TrimSpace(string(exit.Stderr)))
+			return nil, fmt.Errorf("go list -deps %s failed: %w\n%s", entry.packagePath, err, strings.TrimSpace(string(exit.Stderr)))
 		}
-		return nil, fmt.Errorf("go list -deps %s failed: %w", serverPackage, err)
+		return nil, fmt.Errorf("go list -deps %s failed: %w", entry.packagePath, err)
 	}
 	lines := strings.Split(string(output), "\n")
 	seen := make(map[string]bool, len(lines))
