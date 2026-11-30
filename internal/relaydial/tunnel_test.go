@@ -225,6 +225,12 @@ func TestTunnelCarriesTheProtocolOverOneStream(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`{"host":{"id":"` + testHostID + `"}}`))
 	})
+	handler.HandleFunc("GET /v1/devices", func(w http.ResponseWriter, r *http.Request) {
+		requests <- r.Method + " " + r.URL.Path
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"devices":[]}`))
+	})
 	serveHost(t, fixture, handler, certificate)
 
 	target, err := contracts.ParseTarget(fixture.wsURL + "#" + fixture.hostID)
@@ -251,13 +257,30 @@ func TestTunnelCarriesTheProtocolOverOneStream(t *testing.T) {
 		t.Fatalf("GET /v1/handshake = %d, want 200", response.StatusCode)
 	}
 
-	select {
-	case seen := <-requests:
-		if seen != "GET /v1/handshake" {
-			t.Fatalf("the host saw %q", seen)
+	// Then the real client, which is exactly what the desktop entry builds:
+	// protocol version header, bearer token and typed JSON decoding all run on
+	// connections the tunnel dialer opened.
+	remoteClient, err := remote.NewClientVia(target.Origin, fixture.clientToken, dial)
+	if err != nil {
+		t.Fatalf("build the client on the tunnel: %v", err)
+	}
+	devices, err := remoteClient.Devices(context.Background())
+	if err != nil {
+		t.Fatalf("list devices through the tunnel: %v", err)
+	}
+	if len(devices) != 0 {
+		t.Fatalf("devices = %v, want none", devices)
+	}
+
+	seen := map[string]bool{}
+	timeout := time.After(10 * time.Second)
+	for len(seen) < 2 {
+		select {
+		case path := <-requests:
+			seen[path] = true
+		case <-timeout:
+			t.Fatalf("the host never saw both requests: %v", seen)
 		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("the host never saw the request")
 	}
 	if stats := fixture.server.Hub().Stats(); stats.Hosts != 1 {
 		t.Fatalf("relay hosts = %d, want the registered host", stats.Hosts)
