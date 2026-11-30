@@ -46,6 +46,33 @@ func tunnelDialer(target hostTarget, token string) func(ctx context.Context, net
 	}
 }
 
+// pairTunnelDialer is the same tunnel for a phone that has no token yet. It
+// rides the relay's pairing stream: unauthenticated by design, one at a time
+// per host, and inside it the host answers POST /v1/pair and nothing else.
+//
+// Pairing is what creates the token every later connection presents, so this is
+// the one request a new phone can make. The host's certificate is still checked
+// inside the tunnel, so the code travels encrypted and the relay sees nothing.
+func pairTunnelDialer(target hostTarget) func(ctx context.Context, network, address string) (net.Conn, error) {
+	return func(ctx context.Context, _, _ string) (net.Conn, error) {
+		connection, err := relay.DialPair(ctx, target.relayURL, target.hostID, relay.DialOptions{Timeout: 15 * time.Second})
+		if err != nil {
+			return nil, describeRelayRefusal(err)
+		}
+		stream, err := connection.OpenStream()
+		if err != nil {
+			_ = connection.Close()
+			return nil, fmt.Errorf("the relay connected but would not open a stream: %w", err)
+		}
+		secure := tls.Client(stream, hostTLSConfig(target.serverName))
+		if err := secure.HandshakeContext(ctx); err != nil {
+			_ = stream.Close()
+			return nil, describeTLSFailure(err, target.serverName)
+		}
+		return secure, nil
+	}
+}
+
 // testRoots replaces the system trust store for a test that presents a
 // certificate it made itself. It is nil in the app, where the phone's own store
 // is the only thing that can vouch for a host.
@@ -82,6 +109,8 @@ func describeRelayRefusal(err error) error {
 		return errors.New("this relay does not serve that host id: check the #host-id part of the address")
 	case relay.CodeTooManyStreams:
 		return errors.New("the host already has as many connected phones as it accepts: close one and try again")
+	case relay.CodeTooManyPairs:
+		return errors.New("Another pairing attempt is already running for this host, or this phone tried too often: wait a minute and try again.")
 	case relay.CodeScopeDenied:
 		return errors.New("this phone's token may not read the host: pair with a code from the host")
 	}

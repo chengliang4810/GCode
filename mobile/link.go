@@ -289,14 +289,11 @@ func (l *link) open(ctx context.Context, address, code, deviceName string) (*rem
 		l.mu.Unlock()
 		return client, saved.Token, nil
 	}
-	// The relay authenticates a client connection with a paired device token,
-	// and pairing is what creates that token - so the first pairing of a phone
-	// cannot run through the relay. A direct connection, which is the explicitly
-	// configured debug path, is the only way in for a new device.
-	if target.relay {
-		return nil, "", fail("Pairing a new phone needs a direct connection to the host: enter the host's https:// address and pairing code first, then switch to the relay address.")
-	}
-	client, err := remote.NewPairingClientVia(target.address, nil)
+	// A relay address pairs through the relay's dedicated pairing stream: no
+	// device token is checked there (there is none yet), and the host serves
+	// only POST /v1/pair on it. A direct address pairs the same way it always
+	// has, over a plain connection to the host's port.
+	client, err := remote.NewPairingClientVia(target.address, pairingDialer(target))
 	if err != nil {
 		return nil, "", err
 	}
@@ -306,7 +303,17 @@ func (l *link) open(ctx context.Context, address, code, deviceName string) (*rem
 	if err != nil {
 		return nil, "", err
 	}
-	saved := credentials{Host: target.raw, Token: client.DeviceToken(), Name: device.ID, HostID: target.hostID}
+	token := client.DeviceToken()
+	// The client that paired still dials the pairing route, which serves one
+	// request and refuses everything else. Every later request needs the normal
+	// client stream, so the connection is rebuilt around the token instead of
+	// reusing the pairing dialer.
+	_ = client.Close()
+	paired, err := remote.NewClientVia(target.address, token, dialerFor(target, token))
+	if err != nil {
+		return nil, "", err
+	}
+	saved := credentials{Host: target.raw, Token: token, Name: device.ID, HostID: target.hostID}
 	if err := saveCredentials(saved); err != nil {
 		// The pairing succeeded, so the connection is usable now; failing to
 		// persist it only means the next run pairs again.
@@ -317,7 +324,7 @@ func (l *link) open(ctx context.Context, address, code, deviceName string) (*rem
 	l.mu.Lock()
 	l.device = device.ID
 	l.mu.Unlock()
-	return client, saved.Token, nil
+	return paired, token, nil
 }
 
 // dialerFor returns how the client should open connections. A relay target gets
@@ -328,6 +335,16 @@ func dialerFor(target hostTarget, token string) remote.DialFunc {
 		return nil
 	}
 	return tunnelDialer(target, token)
+}
+
+// pairingDialer returns the dialer the first pairing exchange uses. A relay
+// target rides the relay's pairing stream, which is the only route that accepts
+// a device with no token; a direct target needs no dialer at all.
+func pairingDialer(target hostTarget) remote.DialFunc {
+	if !target.relay {
+		return nil
+	}
+	return pairTunnelDialer(target)
 }
 
 // sameHost reports whether a saved credential belongs to the host this address

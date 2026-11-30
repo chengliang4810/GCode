@@ -53,7 +53,7 @@ func (a *app) connectView(c *ui.Context) {
 			ui.Text(c, a.t("A direct https:// address is a debugging option. It needs the host to open a public port, which it no longer does by default.")).FontSize(13).TextColor(t.TextMuted)
 			ui.Text(c, a.t("Pairing code")).FontSize(13).TextColor(t.TextMuted)
 			ui.TextInput(c, &a.code).Placeholder(a.t("Only when this phone is new to the host"))
-			ui.Text(c, a.t("A new phone pairs over a direct https:// connection first: the relay only accepts phones the host already knows.")).FontSize(13).TextColor(t.TextMuted)
+			ui.Text(c, a.t("A new phone pairs over the relay too: enter the pairing code the host shows you. The host sets the code and is the only party that accepts it.")).FontSize(13).TextColor(t.TextMuted)
 			label := a.t("Connect")
 			if a.busy {
 				label = a.t("Connecting…")

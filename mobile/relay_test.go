@@ -142,6 +142,13 @@ func (l *oneShotListener) Addr() net.Addr { return l.conn.LocalAddr() }
 // This is the shape the server command uses, reduced to what a test needs.
 func serveHost(t *testing.T, fixture *relayFixture, handler http.Handler, certificate tls.Certificate) {
 	t.Helper()
+	serveHostWatchingStreams(t, fixture, handler, certificate, nil)
+}
+
+// serveHostWatchingStreams is serveHost with a look at every stream before TLS:
+// a test that cares whether the relay marked a stream as the pairing one uses it.
+func serveHostWatchingStreams(t *testing.T, fixture *relayFixture, handler http.Handler, certificate tls.Certificate, onStream func(relay.Stream)) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	connection, err := relay.DialHost(ctx, fixture.wsURL, fixture.hostID, fixture.hostToken, relay.DialOptions{})
@@ -155,7 +162,10 @@ func serveHost(t *testing.T, fixture *relayFixture, handler http.Handler, certif
 			if err != nil {
 				return
 			}
-			go func(stream net.Conn) {
+			if onStream != nil {
+				onStream(stream)
+			}
+			go func(stream relay.Stream) {
 				defer stream.Close()
 				secure := tls.Server(stream, &tls.Config{
 					Certificates: []tls.Certificate{certificate},
