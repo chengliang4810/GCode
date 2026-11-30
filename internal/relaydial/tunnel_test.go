@@ -1,0 +1,360 @@
+package relaydial
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"io"
+	"log"
+	"math/big"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"gcode/internal/contracts"
+	"gcode/internal/relay"
+	"gcode/internal/remote"
+)
+
+const testHostID = "relaydialtest"
+
+// relayFixture is one relay on the loopback interface plus the two device
+// tokens a host and a client need. It is the smallest thing that behaves like
+// the public relay: a host registers, a client opens one stream and gets a pipe.
+type relayFixture struct {
+	// wsURL is the relay's websocket base, what a person types before the '#'.
+	wsURL string
+	// hostID names the host inside the relay.
+	hostID string
+	// hostToken is the admin device the host registers with.
+	hostToken string
+	// clientToken is the read-scope device the client presents.
+	clientToken string
+
+	server *relay.Server
+	http   *http.Server
+}
+
+func newRelayFixture(t *testing.T) *relayFixture {
+	t.Helper()
+	directory := t.TempDir()
+	identity := `{"id":"` + testHostID + `","name":"Relay dial test"}`
+	if err := os.WriteFile(filepath.Join(directory, "host.json"), []byte(identity), 0o600); err != nil {
+		t.Fatalf("write host.json: %v", err)
+	}
+	devices, err := remote.OpenDevices(directory)
+	if err != nil {
+		t.Fatalf("open device table: %v", err)
+	}
+	bootstrap, _, err := devices.BootstrapCode()
+	if err != nil {
+		t.Fatalf("bootstrap code: %v", err)
+	}
+	_, hostToken, err := devices.Pair(bootstrap, "relay-dial-host")
+	if err != nil {
+		t.Fatalf("pair host: %v", err)
+	}
+	code, _, err := devices.IssueCode()
+	if err != nil {
+		t.Fatalf("issue client code: %v", err)
+	}
+	_, clientToken, err := devices.Pair(code, "relay-dial-client")
+	if err != nil {
+		t.Fatalf("pair client: %v", err)
+	}
+	server, err := relay.NewServer(relay.Options{
+		Directory: directory,
+		Devices:   devices,
+		Limits:    relay.DefaultLimits(),
+		Logger:    log.New(io.Discard, "", 0),
+	})
+	if err != nil {
+		t.Fatalf("new relay server: %v", err)
+	}
+	handler, err := server.Handler()
+	if err != nil {
+		t.Fatalf("relay handler: %v", err)
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	httpServer := &http.Server{Handler: handler}
+	go func() { _ = httpServer.Serve(listener) }()
+	t.Cleanup(func() {
+		server.Hub().Close()
+		_ = httpServer.Close()
+	})
+	return &relayFixture{
+		wsURL:       "ws://" + listener.Addr().String(),
+		hostID:      testHostID,
+		hostToken:   hostToken,
+		clientToken: clientToken,
+		server:      server,
+		http:        httpServer,
+	}
+}
+
+// oneShotListener hands http.Server exactly one connection, which is what a
+// single relay stream is. It then blocks until it is closed, because a server
+// given one connection must not be told there are no more while that connection
+// is still being served.
+type oneShotListener struct {
+	mu    sync.Mutex
+	conn  net.Conn
+	taken bool
+	done  chan struct{}
+	once  sync.Once
+}
+
+func newOneShotListener(conn net.Conn) *oneShotListener {
+	return &oneShotListener{conn: conn, done: make(chan struct{})}
+}
+
+func (l *oneShotListener) Accept() (net.Conn, error) {
+	l.mu.Lock()
+	if !l.taken {
+		l.taken = true
+		conn := l.conn
+		l.mu.Unlock()
+		return conn, nil
+	}
+	l.mu.Unlock()
+	<-l.done
+	return nil, net.ErrClosed
+}
+
+func (l *oneShotListener) Close() error {
+	l.once.Do(func() { close(l.done) })
+	return nil
+}
+
+func (l *oneShotListener) Addr() net.Addr { return l.conn.LocalAddr() }
+
+// serveHost is the host end of the tunnel: register with the relay, then wrap
+// each accepted stream in the host's own TLS and hand it to a real http.Server.
+// This is the shape cmd/gcode-server uses, reduced to what a test needs.
+func serveHost(t *testing.T, fixture *relayFixture, handler http.Handler, certificate tls.Certificate) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	connection, err := relay.DialHost(ctx, fixture.wsURL, fixture.hostID, fixture.hostToken, relay.DialOptions{})
+	if err != nil {
+		t.Fatalf("register the host with the relay: %v", err)
+	}
+	t.Cleanup(func() { _ = connection.Close() })
+	go func() {
+		for {
+			stream, err := connection.AcceptStream()
+			if err != nil {
+				return
+			}
+			go func(stream net.Conn) {
+				defer stream.Close()
+				secure := tls.Server(stream, &tls.Config{
+					Certificates: []tls.Certificate{certificate},
+					MinVersion:   tls.VersionTLS12,
+					NextProtos:   []string{"http/1.1"},
+				})
+				listener := newOneShotListener(secure)
+				server := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
+				_ = server.Serve(listener)
+				_ = listener.Close()
+			}(stream)
+		}
+	}()
+}
+
+// selfSigned makes a certificate for the given names and a pool that trusts it,
+// which is what a test host behind the tunnel presents.
+func selfSigned(t *testing.T, names ...string) (tls.Certificate, *x509.CertPool) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatalf("generate key: %v", err)
+	}
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: names[0]},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	for _, name := range names {
+		if address := net.ParseIP(name); address != nil {
+			template.IPAddresses = append(template.IPAddresses, address)
+			continue
+		}
+		template.DNSNames = append(template.DNSNames, name)
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		t.Fatalf("create certificate: %v", err)
+	}
+	leaf, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatalf("parse certificate: %v", err)
+	}
+	pool := x509.NewCertPool()
+	pool.AddCert(leaf)
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key, Leaf: leaf}, pool
+}
+
+// TestTunnelCarriesTheProtocolOverOneStream is the desktop half of the server's
+// tunnel test: a relay address is parsed, one request runs on one relay stream,
+// the host's TLS is verified inside it, and GET /v1/handshake comes back 200.
+// Nothing on this side knows about the relay beyond the dialer.
+func TestTunnelCarriesTheProtocolOverOneStream(t *testing.T) {
+	fixture := newRelayFixture(t)
+	certificate, roots := selfSigned(t, "127.0.0.1")
+	requests := make(chan string, 8)
+	handler := http.NewServeMux()
+	handler.HandleFunc("GET /v1/handshake", func(w http.ResponseWriter, r *http.Request) {
+		requests <- r.Method + " " + r.URL.Path
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"host":{"id":"` + testHostID + `"}}`))
+	})
+	serveHost(t, fixture, handler, certificate)
+
+	target, err := contracts.ParseTarget(fixture.wsURL + "#" + fixture.hostID)
+	if err != nil {
+		t.Fatalf("parse the relay address: %v", err)
+	}
+	if !target.Relay {
+		t.Fatal("the relay address was not recognised")
+	}
+	dial := tunnelWithRoots(target, fixture.clientToken, roots)
+
+	// The dialer finished the host's handshake, so its connection belongs on
+	// DialTLSContext: DialContext would wrap it in a second handshake, which the
+	// host would read as garbage on its plaintext side.
+	transport := &http.Transport{DialTLSContext: dial, MaxIdleConnsPerHost: 1}
+	client := &http.Client{Transport: transport, Timeout: 20 * time.Second}
+	defer transport.CloseIdleConnections()
+	response, err := client.Get(target.Origin + "/v1/handshake")
+	if err != nil {
+		t.Fatalf("GET /v1/handshake through the tunnel: %v", err)
+	}
+	_ = response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("GET /v1/handshake = %d, want 200", response.StatusCode)
+	}
+
+	select {
+	case seen := <-requests:
+		if seen != "GET /v1/handshake" {
+			t.Fatalf("the host saw %q", seen)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the host never saw the request")
+	}
+	if stats := fixture.server.Hub().Stats(); stats.Hosts != 1 {
+		t.Fatalf("relay hosts = %d, want the registered host", stats.Hosts)
+	}
+}
+
+// TestTunnelNamesACertificateMismatch is why the TLS name is carried separately
+// from the relay's address: a certificate issued for another name is the one
+// failure a person can fix, so the refusal has to say which name it saw.
+func TestTunnelNamesACertificateMismatch(t *testing.T) {
+	fixture := newRelayFixture(t)
+	certificate, roots := selfSigned(t, "other.example")
+	serveHost(t, fixture, http.NotFoundHandler(), certificate)
+
+	target, err := contracts.ParseTarget(fixture.wsURL + "#" + fixture.hostID)
+	if err != nil {
+		t.Fatalf("parse the relay address: %v", err)
+	}
+	_, err = tunnelWithRoots(target, fixture.clientToken, roots)(context.Background(), "tcp", target.Origin)
+	if err == nil {
+		t.Fatal("a certificate for another name was accepted")
+	}
+	described := err.Error()
+	for _, want := range []string{"does not match", target.ServerName, "other.example"} {
+		if !strings.Contains(described, want) {
+			t.Fatalf("the mismatch was not named: %q is missing from %q", want, described)
+		}
+	}
+}
+
+// TestTunnelRejectsAnUntrustedCertificate keeps an interception from looking
+// like a working connection: the host's certificate has to chain to a root.
+func TestTunnelRejectsAnUntrustedCertificate(t *testing.T) {
+	fixture := newRelayFixture(t)
+	certificate, _ := selfSigned(t, "127.0.0.1")
+	serveHost(t, fixture, http.NotFoundHandler(), certificate)
+	target, err := contracts.ParseTarget(fixture.wsURL + "#" + fixture.hostID)
+	if err != nil {
+		t.Fatalf("parse the relay address: %v", err)
+	}
+	_, err = tunnelWithRoots(target, fixture.clientToken, x509.NewCertPool())(context.Background(), "tcp", target.Origin)
+	if err == nil {
+		t.Fatal("a certificate from an unknown authority was accepted")
+	}
+	if described := err.Error(); !strings.Contains(described, "not trusted") {
+		t.Fatalf("an untrusted certificate was not named: %q", described)
+	}
+}
+
+// TestTunnelExplainsTheRelaysRefusals tells the two common deployment mistakes
+// apart from a network failure: the host is not registered, and the address
+// names a different host id.
+func TestTunnelExplainsTheRelaysRefusals(t *testing.T) {
+	t.Run("host offline", func(t *testing.T) {
+		fixture := newRelayFixture(t)
+		target, err := contracts.ParseTarget(fixture.wsURL + "#" + fixture.hostID)
+		if err != nil {
+			t.Fatalf("parse: %v", err)
+		}
+		_, err = Tunnel(target, fixture.clientToken)(context.Background(), "tcp", target.Origin)
+		if err == nil {
+			t.Fatal("a connection to an absent host succeeded")
+		}
+		if got := err.Error(); !strings.Contains(got, "not connected to the relay") {
+			t.Fatalf("the refusal did not say the host is offline: %q", got)
+		}
+	})
+	t.Run("unknown host id", func(t *testing.T) {
+		fixture := newRelayFixture(t)
+		certificate, _ := selfSigned(t, "127.0.0.1")
+		serveHost(t, fixture, http.NotFoundHandler(), certificate)
+		target, err := contracts.ParseTarget(fixture.wsURL + "#somebodyelse")
+		if err != nil {
+			t.Fatalf("parse: %v", err)
+		}
+		_, err = Tunnel(target, fixture.clientToken)(context.Background(), "tcp", target.Origin)
+		if err == nil {
+			t.Fatal("a connection to an unknown host id succeeded")
+		}
+		if got := err.Error(); !strings.Contains(got, "host id") {
+			t.Fatalf("the refusal did not name the host id: %q", got)
+		}
+	})
+	t.Run("unknown token", func(t *testing.T) {
+		fixture := newRelayFixture(t)
+		certificate, _ := selfSigned(t, "127.0.0.1")
+		serveHost(t, fixture, http.NotFoundHandler(), certificate)
+		target, err := contracts.ParseTarget(fixture.wsURL + "#" + fixture.hostID)
+		if err != nil {
+			t.Fatalf("parse: %v", err)
+		}
+		_, err = Tunnel(target, "not-a-real-token-value-000000")(context.Background(), "tcp", target.Origin)
+		if err == nil {
+			t.Fatal("the relay accepted an unknown token")
+		}
+		if got := err.Error(); !strings.Contains(got, "token") {
+			t.Fatalf("the refusal did not mention the token: %q", got)
+		}
+	})
+}
