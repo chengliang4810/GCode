@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -17,7 +19,7 @@ import (
 
 func TestGoalUsesAuthoritativeTodosAndPausesOnResolution(t *testing.T) {
 	for _, protocol := range []model.Protocol{model.Chat, model.Responses, model.Messages} {
-		for _, resolution := range []string{"", "blocked", "cancelled", "scope_changed"} {
+		for _, resolution := range []string{"", "external", "user_input", "cancelled", "scope_changed"} {
 			t.Run(fmt.Sprintf("%s/resolution=%s", protocol, resolution), func(t *testing.T) {
 				var work, checks atomic.Int32
 				core, _ := goalTestCore(t, protocol, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -45,7 +47,14 @@ func TestGoalUsesAuthoritativeTodosAndPausesOnResolution(t *testing.T) {
 					case 1:
 						args := `{"todos":[{"text":"Verify the files","status":"in_progress"}]}`
 						if resolution != "" {
-							args = fmt.Sprintf(`{"todos":[{"text":"Verify the files","status":"pending"}],"resolution":{"kind":%q,"reason":"Waiting for required access."}}`, resolution)
+							report := agent.TodoResolution{Kind: resolution, Reason: "Waiting for required access."}
+							if resolution == "external" || resolution == "user_input" {
+								report.Kind, report.Blocker = "blocked", agent.TodoBlocker(resolution)
+							}
+							raw, _ := json.Marshal(agent.TodoUpdate{
+								Todos: []agent.TodoItem{{Text: "Verify the files", Status: agent.TodoPending}}, Resolution: &report,
+							})
+							args = string(raw)
 						}
 						goalResponse(w, protocol, "", &model.Call{ID: "pending", Name: "TodoWrite", Arguments: args}, true)
 					case 2, 4, 6:
@@ -79,6 +88,83 @@ func TestGoalUsesAuthoritativeTodosAndPausesOnResolution(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestGoalContinuesAfterUnconfirmedContextBlocker(t *testing.T) {
+	for _, category := range []string{"", "context"} {
+		t.Run(category, func(t *testing.T) {
+			var work, checks atomic.Int32
+			core, _ := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body := subagentRequest(t, r)
+				if isGoalVerification(body) {
+					checks.Add(1)
+					goalVerdictResponse(w, model.Chat, `{"passed":true,"reason":"The send result was verified."}`, true)
+					return
+				}
+				switch work.Add(1) {
+				case 1:
+					args, _ := json.Marshal(agent.TodoUpdate{
+						Todos: []agent.TodoItem{{Text: "Check why sending fails", Status: agent.TodoPending}},
+						Resolution: &agent.TodoResolution{
+							Kind: "blocked", Blocker: agent.TodoBlocker(category), Reason: "本轮上下文预算已耗尽，仍可检查发送链路。",
+						},
+					})
+					goalResponse(w, model.Chat, "", &model.Call{ID: "blocked", Name: "TodoWrite", Arguments: string(args)}, true)
+				case 2:
+					goalResponse(w, model.Chat, "I have a next step but the context is exhausted.", nil, true)
+				case 3:
+					messages := body["messages"].([]any)
+					last := messages[len(messages)-1].(map[string]any)
+					if text, _ := last["content"].(string); !strings.Contains(text, `"nextAction":"Check why sending fails"`) {
+						t.Error("the pending step was not handed back")
+					}
+					goalResponse(w, model.Chat, "", &model.Call{ID: "done", Name: "TodoWrite", Arguments: `{"todos":[{"text":"Check why sending fails","status":"completed"}]}`}, true)
+				default:
+					goalResponse(w, model.Chat, "The send result is verified.", nil, true)
+				}
+			}))
+			sendGoal(t, core, "/goal Verify sending")
+			summary, _ := core.Snapshot(t.Context())
+			state := waitSubagentState(t, core, runsFinished, summary.Sessions[0].ID)
+			if goal := state.Sessions[0].Goal; goal.Status != contracts.GoalComplete || work.Load() != 4 || checks.Load() != 1 {
+				t.Fatalf("self-reported exhaustion stopped the goal: %+v, work=%d checks=%d", goal, work.Load(), checks.Load())
+			}
+		})
+	}
+}
+
+func TestGoalCountsBlockedRoundsAndIgnoresRepeatedEvidence(t *testing.T) {
+	var work, checks atomic.Int32
+	core, workspace := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isGoalVerification(subagentRequest(t, r)) {
+			checks.Add(1)
+			http.Error(w, "unexpected verification", http.StatusBadRequest)
+			return
+		}
+		n := work.Add(1)
+		switch n {
+		case 1, 2, 6:
+			args := fmt.Sprintf(`{"todos":[{"text":"Check the prerequisite","status":"pending"}],"resolution":{"kind":"blocked","reason":"Still blocked after observation %d."}}`, n)
+			goalResponse(w, model.Chat, "", &model.Call{ID: fmt.Sprint(n), Name: "TodoWrite", Arguments: args}, true)
+		case 4, 7:
+			goalResponse(w, model.Chat, "", &model.Call{ID: fmt.Sprint(n), Name: "Read", Arguments: `{"file_path":"evidence.txt"}`}, true)
+		default:
+			goalResponse(w, model.Chat, "The prerequisite is still missing.", nil, true)
+		}
+	}))
+	if err := os.WriteFile(filepath.Join(workspace, "evidence.txt"), []byte("new evidence"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	sendGoal(t, core, "/goal Verify the prerequisite")
+	summary, _ := core.Snapshot(t.Context())
+	state := waitSubagentState(t, core, runsFinished, summary.Sessions[0].ID)
+	goal := state.Sessions[0].Goal
+	// Multiple writes before the first idle count once. The first read
+	// resets the streak, while repeating it and rewording the report do not.
+	if work.Load() != 9 || checks.Load() != 0 || goal.Status != contracts.GoalPaused ||
+		goal.NextAction != "Check the prerequisite" || !strings.HasSuffix(goal.Reason, "Still blocked after observation 6.") {
+		t.Fatalf("unexpected blocked boundary: goal=%+v work=%d checks=%d", goal, work.Load(), checks.Load())
 	}
 }
 
@@ -159,7 +245,7 @@ func TestPausedGoalAndOrdinaryTasksOwnTheirChecklists(t *testing.T) {
 		switch phase.Load() {
 		case 0:
 			if n == 1 {
-				write("device", `{"todos":[{"text":"Verify frames on the physical phone","status":"pending"}],"resolution":{"kind":"blocked","reason":"Phone disconnected."}}`)
+				write("device", `{"todos":[{"text":"Verify frames on the physical phone","status":"pending"}],"resolution":{"kind":"blocked","blocker":"external","reason":"Phone disconnected."}}`)
 			} else {
 				reply("The phone is disconnected.")
 			}
@@ -302,7 +388,7 @@ func TestGoalCommandsReadAndExplicitReplacePreserveUserIntent(t *testing.T) {
 		n := work.Add(1)
 		switch n {
 		case 1:
-			goalResponse(w, model.Chat, "", &model.Call{ID: "blocked", Name: "TodoWrite", Arguments: `{"todos":[{"text":"Need access","status":"pending"}],"resolution":{"kind":"blocked","reason":"Need access."}}`}, true)
+			goalResponse(w, model.Chat, "", &model.Call{ID: "blocked", Name: "TodoWrite", Arguments: `{"todos":[{"text":"Need access","status":"pending"}],"resolution":{"kind":"blocked","blocker":"user_input","reason":"Need access."}}`}, true)
 		case 3:
 			goalResponse(w, model.Chat, "", &model.Call{ID: "clear", Name: "TodoWrite", Arguments: `{"todos":[]}`}, true)
 		default:

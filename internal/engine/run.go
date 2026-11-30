@@ -758,6 +758,7 @@ func (e *Engine) startRunWithProvidersLocked(
 						run.goalTodoContinuations = 0
 					}
 					if message.UserInput {
+						run.goalBlock.resetAttempts()
 						run.sideChatHistory = model.CloneMessages(e.history[session.ID])
 						run.sideChatContext = model.CloneMessages(e.context[session.ID])
 					}
@@ -1033,6 +1034,9 @@ func (e *Engine) applyAgentEvent(sessionID, runID string, current *string, event
 	}
 	if event.Kind == "tool.end" && run != nil {
 		delete(run.edits, event.Call.ID)
+		if run.goal.id != "" && run.subagent == nil {
+			run.goalBlock.observeTool(event)
+		}
 	}
 	return e.applyAgentEventLocked(sessionID, runID, current, event, prepared.changes, plans)
 }

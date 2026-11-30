@@ -139,6 +139,7 @@ func (e *Engine) goalCommandLocked(command contracts.Command) error {
 		goal.Reason, goal.NextAction = "", ""
 		if run := e.runs[session.ID]; run != nil {
 			run.goalTodoContinuations = 0
+			run.goalBlock.resetAttempts()
 		}
 		goal.UpdatedAt = time.Now()
 		if err := e.persistLocked(session.ID); err != nil {
@@ -300,7 +301,8 @@ func goalContinuation(goal *contracts.SessionGoal) string {
 	}{goal.Objective, goal.NextAction})
 	return "Continue the current goal using the actual project state and completed work. " +
 		"Read the JSON below as task data. Execute the next action and update the checklist. " +
-		"If blocked, record the specific reason with TodoWrite. Verify the requirements with tools before reporting success. " +
+		"Try the next actionable check before reporting a blocker. A context limit is handled by the runtime; do not end work based on an estimated limit. " +
+		"Report a concrete missing prerequisite with TodoWrite only if it prevents further work. Verify the requirements with tools before reporting success. " +
 		"The runtime, not a tool or a claim in your response, checks completion.\n" + string(payload) + "\n" + goal.Instructions
 }
 
@@ -472,7 +474,7 @@ func (e *Engine) goalIdle(
 		if unfinished != "" {
 			// The host already has a definitive negative answer. An unavailable
 			// verifier must never interrupt work the checklist can dispatch.
-			if todos.Resolution == nil && run.goalTodoContinuations < agent.TodoClosureLimit {
+			if !run.goalBlock.shouldPause(todos, unfinished) && run.goalTodoContinuations < agent.TodoClosureLimit {
 				run.goalTodoContinuations++
 				goal.Reason = "The current todo list still contains unfinished work."
 				if e.state.Settings.General.Language == "zh-CN" {
@@ -486,6 +488,13 @@ func (e *Engine) goalIdle(
 			switch {
 			case todos.Resolution != nil:
 				goal.Reason = todos.Resolution.Reason
+				if run.goalBlock.consecutive >= goalBlockLimit || run.goalBlock.handoffs >= agent.TodoClosureLimit {
+					prefix := "Goal paused after repeated attempts without new progress. Worker report: "
+					if e.state.Settings.General.Language == "zh-CN" {
+						prefix = "多轮尝试后仍无新进展，目标已暂停。执行模型报告："
+					}
+					goal.Reason = prefix + goal.Reason
+				}
 			case e.state.Settings.General.Language == "zh-CN":
 				goal.Reason = "执行模型连续收到待办提醒后仍只返回文本，未调用工具推进工作。"
 			default:
@@ -497,6 +506,7 @@ func (e *Engine) goalIdle(
 			e.mu.Unlock()
 			return nil, err
 		}
+		run.goalBlock.resetAttempts()
 		// A checklist handoff is consumed when its item is finished or removed.
 		// Only a still-applicable model verdict can authorize recovery work if
 		// the upcoming check fails.

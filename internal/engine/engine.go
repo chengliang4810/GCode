@@ -71,8 +71,9 @@ type activeRun struct {
 
 	goalCheckRecovered        bool // bounded fallback after a failed completion check; guarded by Engine.mu
 	goalCheckRecoveryRevision uint64
-	goalTodoContinuations     int  // consecutive checklist handoffs without a tool result or human input
-	verifierAutoChoice        bool // worker-owned; this run's bound model rejected forced tool choice
+	goalTodoContinuations     int            // consecutive checklist handoffs without a tool result or human input
+	goalBlock                 goalBlockState // guarded by Engine.mu
+	verifierAutoChoice        bool           // worker-owned; this run's bound model rejected forced tool choice
 }
 
 type Engine struct {

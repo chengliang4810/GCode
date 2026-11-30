@@ -56,7 +56,7 @@ func TestGoalResumeAfterOrdinaryTask(t *testing.T) {
 				}
 				switch workers.Add(1) {
 				case 1:
-					goalResponse(w, model.Chat, "", &model.Call{ID: "device", Name: "TodoWrite", Arguments: `{"todos":[{"text":"Verify device","status":"pending"}],"resolution":{"kind":"blocked","reason":"Device disconnected."}}`}, true)
+					goalResponse(w, model.Chat, "", &model.Call{ID: "device", Name: "TodoWrite", Arguments: `{"todos":[{"text":"Verify device","status":"pending"}],"resolution":{"kind":"blocked","blocker":"external","reason":"Device disconnected."}}`}, true)
 				case 3:
 					last, _ := messages[len(messages)-1].(map[string]any)["content"].(string)
 					if !strings.Contains(last, `"nextAction":"Verify device"`) {

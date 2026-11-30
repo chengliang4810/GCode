@@ -40,9 +40,18 @@ type TodoItem struct {
 }
 
 type TodoResolution struct {
-	Kind   string `json:"kind"`
-	Reason string `json:"reason"`
+	Kind    string      `json:"kind"`
+	Reason  string      `json:"reason"`
+	Blocker TodoBlocker `json:"blocker,omitempty"`
 }
+
+type TodoBlocker string
+
+const (
+	TodoBlockerContext   TodoBlocker = "context"
+	TodoBlockerUserInput TodoBlocker = "user_input"
+	TodoBlockerExternal  TodoBlocker = "external"
+)
 
 type TodoUpdate struct {
 	Todos      []TodoItem      `json:"todos"`
@@ -83,6 +92,16 @@ func ParseTodoUpdate(raw json.RawMessage) (TodoUpdate, error) {
 		case "blocked", "cancelled", "scope_changed":
 		default:
 			return TodoUpdate{}, fmt.Errorf("todo resolution kind must be blocked, cancelled or scope_changed")
+		}
+		if blocker := update.Resolution.Blocker; blocker != "" {
+			if update.Resolution.Kind != "blocked" {
+				return TodoUpdate{}, fmt.Errorf("a blocker type requires a blocked resolution")
+			}
+			switch blocker {
+			case TodoBlockerContext, TodoBlockerUserInput, TodoBlockerExternal:
+			default:
+				return TodoUpdate{}, fmt.Errorf("blocker must be context, user_input or external")
+			}
 		}
 	}
 	return update, nil
@@ -308,6 +327,10 @@ func (todoWriteTool) Definition() model.Tool {
 					"properties": map[string]any{
 						"kind":   map[string]any{"type": "string", "enum": []string{"blocked", "cancelled", "scope_changed"}},
 						"reason": map[string]any{"type": "string", "minLength": 1},
+						"blocker": map[string]any{
+							"type": "string", "enum": []string{string(TodoBlockerContext), string(TodoBlockerUserInput), string(TodoBlockerExternal)},
+							"description": "Only for kind=blocked. Use context for suspected context limits. Use user_input or external only for a specific missing user decision, permission, device or service when no remaining work can advance without it. Otherwise omit.",
+						},
 					},
 					"required":             []string{"kind", "reason"},
 					"additionalProperties": false,
