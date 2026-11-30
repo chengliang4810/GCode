@@ -405,7 +405,7 @@ func TestDesktopLocalConversationMetricsVisibility(t *testing.T) {
 				"--appearance", appearance, "--language", "en", "--width", "900", "--height", "700")
 			app.act("back-to-conversations", "press", "")
 			app.act("sidebar-session:"+sessionID, "press", "")
-			assertHidden := func() error {
+			assertFailureVisibility := func(wantFailure bool) error {
 				tree, err := app.client.tree()
 				if err != nil {
 					return err
@@ -418,12 +418,14 @@ func TestDesktopLocalConversationMetricsVisibility(t *testing.T) {
 				if metric, err := tree.findKey("conversation-metrics:" + sessionID); err == nil {
 					return fmt.Errorf("unknown conversation metrics are visible: %s", metric.Label)
 				}
-				if !activityTreeContains(tree, "model request failed (HTTP 405)") {
-					return fmt.Errorf("transcript failure detail is missing")
+				if visible := activityTreeContains(tree, "model request failed (HTTP 405)"); visible != wantFailure {
+					return fmt.Errorf("transcript failure visible=%t, want %t", visible, wantFailure)
 				}
 				return nil
 			}
-			app.await("failed run retains transcript detail with no redundant footer or unknown metrics", assertHidden)
+			app.await("failed run retains transcript detail with no redundant footer or unknown metrics", func() error {
+				return assertFailureVisibility(true)
+			})
 			contextKey := "context-usage:" + sessionID
 			unknownContext := app.waitKey(contextKey)
 			if err := app.client.call("idle", map[string]int{"timeout": 2000}, nil); err != nil {
@@ -437,9 +439,9 @@ func TestDesktopLocalConversationMetricsVisibility(t *testing.T) {
 			case <-time.After(stateTimeout):
 				t.Fatal("native send did not reach the model fixture")
 			}
-			if err := assertHidden(); err != nil {
-				t.Fatal(err)
-			}
+			app.await("accepted follow-up hides the previous failure while waiting for the model", func() error {
+				return assertFailureVisibility(false)
+			})
 			if waitingContext := app.waitKey(contextKey); waitingContext.Bounds.X != unknownContext.Bounds.X || waitingContext.Bounds.Width != unknownContext.Bounds.Width {
 				t.Fatalf("waiting request shifted context usage: before=%+v waiting=%+v", unknownContext.Bounds, waitingContext.Bounds)
 			}

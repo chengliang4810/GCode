@@ -20,10 +20,14 @@ func TestChatFailureOnlyAppearsInTranscript(t *testing.T) {
 				}
 			}
 			const failure = "Run failed: model request failed (HTTP 405)"
-			a.state.Messages[a.sessionID] = []contracts.Message{{
-				ID: "failure", SessionID: a.sessionID, Role: "assistant",
-				Blocks: []contracts.Block{{Kind: "error", Text: failure}},
-			}}
+			const priorReply = "Partial reply before failure"
+			history := []contracts.Message{
+				{ID: "reply", SessionID: a.sessionID, Role: "assistant",
+					Blocks: []contracts.Block{{ID: "reply-text", Kind: "text", Text: priorReply}}},
+				{ID: "failure", SessionID: a.sessionID, Role: "assistant", ContinuationOf: "reply",
+					Blocks: []contracts.Block{{ID: "failure-text", Kind: "error", Text: failure}}},
+			}
+			a.state.Messages[a.sessionID] = history
 			tt := ui.NewTester(func(c *ui.Context) {
 				c.SetTheme(a.palette.UI())
 				a.chatView(c)
@@ -35,6 +39,34 @@ func TestChatFailureOnlyAppearsInTranscript(t *testing.T) {
 			}
 			if !tt.HasText(failure) {
 				t.Fatalf("transcript failure detail was removed: %v", tt.Texts())
+			}
+			const prompt = "Continue the conversation"
+			followUp := contracts.Message{ID: "accepted", SessionID: a.sessionID, Role: "user",
+				Blocks: []contracts.Block{{ID: "prompt", Kind: "text", Text: prompt}}}
+			a.localSends = []*localSend{{message: contracts.Message{
+				ID: pendingMessagePrefix + "request", SessionID: a.sessionID, Role: "user", Blocks: followUp.Blocks,
+			}}}
+			tt.Frame()
+			if !tt.HasText(failure) {
+				t.Fatal("pending send dismissed the previous failure before acceptance")
+			}
+			a.localSends = nil
+			a.state.Messages[a.sessionID] = append(history, followUp)
+			tt.Frame()
+			if tt.HasText(failure) || !tt.HasText(priorReply) || !tt.HasText(prompt) {
+				t.Fatalf("accepted follow-up rendered incorrectly: %v", tt.Texts())
+			}
+			if history[1].Blocks[0].Text != failure {
+				t.Fatal("rendering changed the saved error")
+			}
+			const newFailure = "Run failed: follow-up timed out"
+			a.state.Messages[a.sessionID] = append(a.state.Messages[a.sessionID], contracts.Message{
+				ID: "new-failure", SessionID: a.sessionID, Role: "assistant",
+				Blocks: []contracts.Block{{ID: "new-failure-text", Kind: "error", Text: newFailure}},
+			})
+			tt.Frame()
+			if tt.HasText(failure) || !tt.HasText(newFailure) {
+				t.Fatalf("follow-up failure rendered incorrectly: %v", tt.Texts())
 			}
 		})
 	}

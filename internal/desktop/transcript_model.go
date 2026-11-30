@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"slices"
 	"strings"
 
 	"gcode/internal/contracts"
@@ -165,6 +166,33 @@ func transcriptRows(message contracts.Message, compact bool) []transcriptRow {
 	return rows
 }
 
+// hideEarlierRunErrors operates on the joined presentation entries so an
+// error-only continuation cannot leave an empty row or break the reply.
+func hideEarlierRunErrors(entries []contracts.Message) []contracts.Message {
+	lastUser := len(entries) - 1
+	for ; lastUser >= 0; lastUser-- {
+		if entries[lastUser].Role == "user" && !strings.HasPrefix(entries[lastUser].ID, pendingMessagePrefix) {
+			break
+		}
+	}
+	if lastUser <= 0 {
+		return entries
+	}
+	isRunError := func(block contracts.Block) bool { return block.Kind == "error" }
+	visible := entries[:0]
+	for i, entry := range entries {
+		if i < lastUser && entry.Role == "assistant" && slices.ContainsFunc(entry.Blocks, isRunError) {
+			entry.Blocks = slices.DeleteFunc(slices.Clone(entry.Blocks), isRunError)
+			if len(entry.Blocks) == 0 && !entry.Streaming {
+				continue
+			}
+		}
+		visible = append(visible, entry)
+	}
+	clear(entries[len(visible):])
+	return visible
+}
+
 // Some adapters emit a separate result block rather than updating their call.
 // Retain the first timeline position while rendering the latest typed payload.
 func resolvedActivity(blocks []contracts.Block) []contracts.Block {
@@ -318,7 +346,7 @@ func (cache *transcriptCache) entriesFor(revision uint64, session string, messag
 		cache.rowKeys, cache.rowVictim = nil, 0
 	}
 	cache.revision, cache.session, cache.source, cache.compact = revision, session, messages, compact
-	cache.entries, cache.flat, cache.rail = transcriptEntries(messages), nil, nil
+	cache.entries, cache.flat, cache.rail = hideEarlierRunErrors(transcriptEntries(messages)), nil, nil
 	if cache.prefix != "" {
 		for i := range cache.entries {
 			cache.entries[i].ID = cache.prefix + cache.entries[i].ID

@@ -14,6 +14,8 @@ type pendingMessageProjection struct {
 	source, pending, messages []contracts.Message
 }
 
+const pendingMessagePrefix = "pending:"
+
 // localSend is a display projection, never an accepted core message. Keep the
 // original command so a failure remains recoverable even after further typing.
 type localSend struct {
@@ -28,7 +30,7 @@ func (a *App) stageLocalSend(command contracts.Command) {
 	command = command.Clone()
 	req := command.Send
 	message := contracts.Message{
-		ID: "pending:" + req.RequestID, RequestID: req.RequestID, SessionID: req.SessionID,
+		ID: pendingMessagePrefix + req.RequestID, RequestID: req.RequestID, SessionID: req.SessionID,
 		Role: "user", CreatedAt: a.now().UTC(),
 		Blocks: []contracts.Block{{ID: req.RequestID + ":text", Kind: "text", Text: req.Text}},
 	}
