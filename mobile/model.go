@@ -242,8 +242,8 @@ func sessionTitle(session contracts.Session) string {
 	return session.ID
 }
 
-// sessionSubtitle says what the conversation is without a separator dot: the
-// interface-copy rule forbids "·" as a separator inside interface text.
+// sessionSubtitle says what the conversation is without a separator symbol:
+// the interface-copy rule forbids middle dots inside interface text.
 func sessionSubtitle(messages int, model string) string {
 	switch {
 	case messages == 0 && model == "":
