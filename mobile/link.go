@@ -98,6 +98,23 @@ func (l *link) state() (linkPhase, string, int) {
 	return l.phase, l.problem, l.frames
 }
 
+// hostLabel is the stable name of the host this phone is connected to: the id a
+// relay address names, or the host name of a direct address. A phone talks to
+// exactly one host per connection, so the screens have to say which one it is
+// somewhere the person can see without opening the address field.
+func (l *link) hostLabel() string {
+	l.mu.Lock()
+	address := l.host
+	l.mu.Unlock()
+	if _, hostID := splitFragment(address); hostID != "" {
+		return hostID
+	}
+	if name, err := hostName(address); err == nil && name != "" {
+		return name
+	}
+	return address
+}
+
 // sessions projects the conversation list from the held state.
 func (l *link) sessions() []sessionRow {
 	l.mu.Lock()

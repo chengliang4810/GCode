@@ -81,6 +81,19 @@ func TestSessionsScreenShowsTheHostProjection(t *testing.T) {
 	}
 }
 
+// 会话列表页要说明它连的是哪台宿主：中继地址里的宿主标识是手机唯一稳定的
+// 宿主名，列表页是看一眼就知道自己在跟谁说话的地方（device.md §6.2）。
+func TestSessionsScreenNamesItsHost(t *testing.T) {
+	a := newApp()
+	a.link.host = "wss://gcode.yixi.top:27656#wpocworx"
+	a.link.mirror.state = contracts.Snapshot{Sessions: []contracts.Session{{ID: "s1", Title: "Fix the build", UpdatedAt: time.Now()}}}
+	a.screen = screenSessions
+	tt := build(t, a)
+	if !tt.HasText(a.t("Host %s", "wpocworx")) {
+		t.Fatalf("the list does not name its host: %v", tt.Texts())
+	}
+}
+
 func TestEmptyConversationStillReachesTheComposer(t *testing.T) {
 	a := newApp()
 	a.link.mirror.state = contracts.Snapshot{Sessions: []contracts.Session{{ID: "s1", Title: "New thread", UpdatedAt: time.Now()}}}

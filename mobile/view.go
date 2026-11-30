@@ -77,6 +77,14 @@ func (a *app) sessionsView(c *ui.Context) {
 		},
 	})
 	rows := a.link.sessions()
+	// One connection talks to one host, so the list names that host: a person
+	// with a test host and the real one open in turn can tell them apart without
+	// going back to the address field (device.md §6.2).
+	if label := a.link.hostLabel(); label != "" {
+		ui.Row(c).FillWidth().PaddingX(16).PaddingY(4).Children(func() {
+			ui.Text(c, a.t("Host %s", label)).FontSize(13).TextColor(t.TextMuted)
+		})
+	}
 	if len(rows) == 0 {
 		ui.Scroll(c).Fill().Children(func() {
 			ui.Column(c).Padding(16).Gap(8).Children(func() {

@@ -134,3 +134,21 @@ func TestRelayAndDirectAddressesOfOneHostNameTheSameIdentity(t *testing.T) {
 		t.Fatal("a credential saved by direct pairing could not move to the relay")
 	}
 }
+
+// 手机显示的宿主名来自地址本身：中继地址的 #宿主标识 优先，直连只报主机名。
+// 这是列表页那行“宿主 …”的唯一定义，地址为空（未连接）时留空，让界面不显示。
+func TestHostLabelNamesTheRelayIdentityOrTheHostName(t *testing.T) {
+	relay := newLink()
+	relay.host = "wss://gcode.yixi.top:27656#wpocworx"
+	if label := relay.hostLabel(); label != "wpocworx" {
+		t.Fatalf("relay label = %q", label)
+	}
+	direct := newLink()
+	direct.host = "https://gcode.yixi.top:27655"
+	if label := direct.hostLabel(); label != "gcode.yixi.top" {
+		t.Fatalf("direct label = %q", label)
+	}
+	if label := newLink().hostLabel(); label != "" {
+		t.Fatalf("a phone that is not connected named a host: %q", label)
+	}
+}
