@@ -13,12 +13,13 @@
 | --- | --- |
 | `mobile/main.go` | 进程入口：一个窗口、一个投影；`gcode://framegate` 深链直接打开帧率门禁场景 |
 | `mobile/link.go` | 连接与身份：配对、保存设备 token（0600）、订阅循环、发送命令 |
+| `mobile/deeplink.go` | `gcode://connect?host=…&code=…` 深链：地址与配对码直接带入，不依赖软键盘输入 |
 | `mobile/model.go` | 客户端投影：把每一帧折进 `mirror`，再投影成会话行与对话行 |
 | `mobile/app.go` | 客户端状态机与动作（连接、断开、打开会话、发送、开始门禁运行） |
 | `mobile/view.go` | 四个屏幕：连接、会话列表、对话、帧率门禁 |
 | `mobile/mygo.json` | MyGo 构建配置（包名 `dev.gcode.mobile`、`gcode://` 深链、INTERNET 权限） |
-| `internal/mobilegate` | 与应用无关的门禁常量、百分位统计、`dumpsys gfxinfo` 解析（桌面与脚本共用） |
-| `scripts/mobile-frame-gate` | 真机门禁运行器：装 APK、开场景、读平台帧统计、写证据 JSON |
+| `internal/mobilegate` | 与应用无关的门禁常量、百分位统计、平台帧统计解析（桌面与脚本共用） |
+| `scripts/mobile-frame-gate` | 真机门禁运行器：装 APK、开场景、读平台帧统计、写证据 JSON（当前仍走 `gfxinfo`，见 §4） |
 
 ## 2. 帧路径（只有一条）
 
@@ -56,7 +57,7 @@ golden 图都不构成帧率证据。
 | 半边 | 预算 | 谁测 | 命令 |
 | --- | --- | --- | --- |
 | Go 侧每帧工作 | ≤ 1/4 帧（60 Hz 下 4.17 ms）的 p99 | 应用内门禁场景（`screenGate`） | 应用日志 `frame gate: …` |
-| 显示侧每帧 | p99 ≤ 1 帧（16.67 ms）且**零掉帧** | 平台帧统计（`adb shell dumpsys gfxinfo <pkg> framestats`） | `scripts/mobile-frame-gate` |
+| 显示侧每帧 | p99 ≤ 1 帧（16.67 ms）且**零掉帧** | 平台帧统计（真机：`dumpsys SurfaceFlinger --latency` 的 BLAST 图层；`gfxinfo` 对 MyGo 无效） | 运行器待切到该入口；本轮手动采样 + `-evidence` |
 
 - 预算定义在 `internal/mobilegate`（60 Hz 基准、Go 侧 1/4、最少 600 帧），
   应用与脚本读同一份常量，不各写一遍。
@@ -80,9 +81,21 @@ golden 图都不构成帧率证据。
 - 退出码：`0` 通过，`1` 实测未通过，`2` 这台设备不算证据。
 - 证据要求写明设备型号、Android 版本、刷新率及其来源、APK 提交、两半的数字与判定。
 
-**当前状态：未验证。** 本机已连接真机（`PDKM00`，Android 12，60/90/120 Hz 模式），
-但本轮没有完成一次真机门禁运行（见 §6 与证据页）。在那之前，任何"帧率已达成"的
-表述都属违规。
+**当前状态：真机已实测，未达标。** 2026-12-01 在 OPPO PDKM00（Android 12，面板 120 Hz）
+上跑完一次 `gcode://framegate`（15 s、793 帧）：显示侧 p50 16.48 ms、p99 16.70 ms、
+最长 41.80 ms，呈现率 60.68 fps；Go 侧 p99 528 µs（120 Hz 预算 2 083 µs，达标）。
+按 60 Hz 口径 10/792 帧超预算（1.3%），按 120 Hz 口径 792/792 全超（100%）——
+**两种口径都不满足零掉帧**，差别只在以后怎么判，见需求页 §7 的待决项。
+
+**测量入口已更正**：`dumpsys gfxinfo` 对 MyGo 只报 1 帧——MyGo 走 `SurfaceView` 与
+自有 EGL，不经 HWUI。真帧在 `SurfaceView[dev.gcode.mobile/dev.mygo.MyGoActivity](BLAST)`
+图层，必须用 `dumpsys SurfaceFlinger --latency` 取（第一行是 vsync 周期，之后每行
+`desired, actual, ready`；一次只保留最近 128 帧，采样间隔要小于 2 s），详见
+`docs/investigations/mygo-mobile-2026-12-01/report.md` §6。运行器
+`scripts/mobile-frame-gate` 仍是 `gfxinfo` 实现，**下一轮第一件事是切到 SurfaceFlinger**；
+本轮的真机数字由手动采样 + `-evidence` 复评得到，运行器端到端因此仍未走通。
+
+在那之前，任何"帧率已达成"的表述都属违规。
 
 ## 5. 构建与运行
 
@@ -98,10 +111,15 @@ go run ./scripts/mobile-frame-gate -seconds 20 -out docs/investigations/<主题>
 
 # 复评一份已写下的报告（从 frameNanos 重算，不信文件里的结论）
 go run ./scripts/mobile-frame-gate -evidence docs/investigations/<主题>/evidence/frame-gate.json
+
+# 配对与连接（配对码由宿主 --pair 现签）；设备无法注入键盘时走深链
+adb shell "am start -a android.intent.action.VIEW \
+  -d 'gcode://connect?host=https%3A%2F%2F<host>%3A27655&code=<CODE>' dev.gcode.mobile"
 ```
 
 `mygo dev -platform android ./mobile` 可在真机/模拟器上带热重载运行（功能链路可用模拟器，
-帧率不行）。
+帧率不行）。门禁的 `gfxinfo` 入口在真机上拿不到数，切到 `SurfaceFlinger --latency`
+之前，只能按 §4 的手动采样办法取证。
 
 **Windows 构建注意**：MyGo v0.10.0 的 Android 主机工程只带 `gradlew`（POSIX），
 `mygo build` 在 Windows 上会去找 `gradlew.bat` 并失败。本机绕过方式是把 Gradle 发行版
@@ -110,12 +128,20 @@ go run ./scripts/mobile-frame-gate -evidence docs/investigations/<主题>/eviden
 
 ## 6. 未做（不得当成已完成）
 
-1. **真机/模拟器上的功能链路未跑**：配对、会话列表、一轮真实对话端到端还没有证据。
-2. **帧率门禁未执行**：真机已连接，但本轮未完成一次完整运行；`mobile-frame-gate` 的
-   解析与判定有单测，端到端未验证。
-3. **中继路径未接**：`cmd/gcode-server` 还没有 `--relay`；手机只能直连宿主
+已完成（2026-12-01 真机，证据见 `docs/investigations/mygo-mobile-2026-12-01/`）：
+配对、会话列表、经公网直连宿主完成一轮真实任务（图书系统，真实供应商）、对话回看、
+竖屏截图。以下仍未做：
+
+1. **中继路径未接**：`cmd/gcode-server` 还没有 `--relay`；手机只能直连宿主
    （`docs/relay.md` §8）。接入后 `link` 需要换成中继传输，屏幕不用改。
-4. **历史分页未接**：只显示快照里已有的消息；`GET /v1/messages` 的分页入口留给下一轮。
-5. **富内容未渲染**：代码块高亮、表格、图片、终端、问题卡片都只有一行摘要。
-6. **i18n 未覆盖宿主错误文本**：界面文案走 `i18n.In` 并已纳入 `internal/i18n` 的字面量审计（`TestLiteralInterfaceMessagesHaveTranslations` 现在也扫 `mobile/`）；宿主返回的错误原文按原样显示。
-7. **后台与通知**：断开后不重连、不订阅通知，重连是用户点的动作。
+2. **门禁运行器未切到 SurfaceFlinger**：`scripts/mobile-frame-gate` 仍用 `gfxinfo`
+   （真机只报 1 帧）；真机数字是手动采样 + `-evidence` 复评得到的，运行器端到端未走通。
+3. **横屏与平板真机截图未取得**：这台 OPPO 拒绝 `wm size` / `settings put`
+   （`SecurityException`，无 root）。替代证据是无窗口的三形态测试
+   （1080×2400 / 2400×1080 / 1600×2560），它只证明布局能构建、控件齐全，
+   不证明真机视觉。
+4. **`idle` / `fling` 场景未实现**：仓库只有 `framegate` 一个场景。
+5. **历史分页未接**：只显示快照里已有的消息；`GET /v1/messages` 的分页入口留给下一轮。
+6. **富内容未渲染**：代码块高亮、表格、图片、终端、问题卡片都只有一行摘要。
+7. **i18n 未覆盖宿主错误文本**：界面文案走 `i18n.In` 并已纳入 `internal/i18n` 的字面量审计（`TestLiteralInterfaceMessagesHaveTranslations` 现在也扫 `mobile/`）；宿主返回的错误原文按原样显示。
+8. **后台与通知**：断开后不重连、不订阅通知，重连是用户点的动作。
