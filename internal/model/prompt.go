@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"slices"
 
 	"gcode/internal/privacy"
 )
@@ -86,4 +87,28 @@ func (m Model) RequestOutputLimit(protocol Protocol, summary bool) int {
 		return min(limit, summaryLimit)
 	}
 	return min(limit, 64_000)
+}
+
+// AutomaticSummaryOutputLimit reserves room for input even on small windows.
+func AutomaticSummaryOutputLimit(window, maxOutput int) int {
+	limit := 4096
+	if maxOutput > 0 {
+		limit = min(limit, maxOutput)
+	}
+	if window > 0 {
+		limit = min(limit, max(1, window/4))
+	}
+	return limit
+}
+
+func (m Model) automaticSummaryEffort(current string) string {
+	if (current == "none" || current == "minimal") && slices.Contains(m.ReasoningLevels, current) {
+		return current
+	}
+	for _, level := range []string{"low", "minimal", "none", "medium", "high", "xhigh", "max"} {
+		if slices.Contains(m.ReasoningLevels, level) {
+			return level
+		}
+	}
+	return ""
 }

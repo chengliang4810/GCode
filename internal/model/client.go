@@ -25,9 +25,12 @@ type Client struct {
 	RetryPolicy *RetryPolicy
 }
 
+// RequestTimeout is the time budget shared by HTTP response headers and context summaries.
+const RequestTimeout = 5 * time.Minute
+
 func NewClient() *Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.ResponseHeaderTimeout = 300 * time.Second
+	transport.ResponseHeaderTimeout = RequestTimeout
 	return &Client{HTTP: &http.Client{
 		Transport: transport,
 		CheckRedirect: func(*http.Request, []*http.Request) error {
@@ -222,6 +225,10 @@ func (g *Gateway) StreamWithAttempts(ctx context.Context, input Request, emit fu
 	}
 	target := g.target
 	target.model.MaxOutput = target.model.RequestOutputLimit(g.provider.Protocol, input.ContextChange == "summary")
+	if input.AutomaticSummary {
+		input.Effort = target.model.automaticSummaryEffort(input.Effort)
+		target.model.MaxOutput = AutomaticSummaryOutputLimit(target.model.ContextWindow, target.model.MaxOutput)
+	}
 	payload, err := g.adapter.encode(input, target)
 	if err != nil {
 		return Result{}, err

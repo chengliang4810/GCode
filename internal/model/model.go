@@ -300,6 +300,8 @@ type Request struct {
 	// ContextChange explains an intentional cache baseline change. It is
 	// diagnostic metadata, not a provider parameter.
 	ContextChange string
+	// AutomaticSummary requests the low-effort, bounded digest of a locally prepared transcript.
+	AutomaticSummary bool
 }
 
 type Delta struct {

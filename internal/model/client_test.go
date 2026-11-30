@@ -311,3 +311,75 @@ func TestGatewayCancelsAnInFlightStream(t *testing.T) {
 		t.Fatalf("canceled stream completed or exposed calls: %+v %v", result, err)
 	}
 }
+
+func TestAutomaticSummaryUsesSameRetryAndLeavesNormalModelSettingsIntact(t *testing.T) {
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		var body struct {
+			Model     string
+			Reasoning struct{ Effort string }
+			MaxOutput int `json:"max_output_tokens"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		wantEffort, wantOutput := "low", 4096
+		if calls == 3 {
+			wantEffort, wantOutput = "max", 64000
+		}
+		if body.Model != "m" || body.Reasoning.Effort != wantEffort || body.MaxOutput != wantOutput {
+			t.Errorf("request %d: model=%q effort=%q output=%d", calls, body.Model, body.Reasoning.Effort, body.MaxOutput)
+		}
+		if calls == 1 {
+			http.Error(w, "temporary failure", http.StatusServiceUnavailable)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"ok\"}]}]}}\n\n")
+	}))
+	defer server.Close()
+	selected := Model{ID: "m", ReasoningLevels: []string{"max", "low"}, MaxOutput: 64000, ContextWindow: 275000}
+	p := Provider{ID: "p", Name: "test", Protocol: Responses, BaseURL: server.URL, Models: []Model{selected}}
+	client := newTestClient()
+	ctx, cancel := context.WithTimeout(t.Context(), RequestTimeout)
+	defer cancel()
+	deadline, _ := ctx.Deadline()
+	retries := 0
+	client.RetryPolicy.Wait = func(retryCtx context.Context, _ time.Duration) error {
+		retries++
+		if got, ok := retryCtx.Deadline(); !ok || !got.Equal(deadline) {
+			t.Fatal("retry acquired a new time budget")
+		}
+		return nil
+	}
+	gateway, err := client.Bind(p, selected)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, req := range []Request{{Effort: "max", ContextChange: "summary", AutomaticSummary: true}, {Effort: "max"}} {
+		if _, err = gateway.Stream(ctx, req, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if calls != 3 || retries != 1 {
+		t.Fatalf("physical requests=%d backoffs=%d", calls, retries)
+	}
+}
+
+func TestAutomaticSummarySelectsConfiguredEffort(t *testing.T) {
+	for _, tc := range []struct {
+		name, current, want string
+		levels              []string
+	}{
+		{"unconfigured", "", "", nil}, {"preserve none", "none", "none", []string{"none", "low"}},
+		{"preserve minimal", "minimal", "minimal", []string{"minimal", "low"}},
+		{"only higher levels", "max", "medium", []string{"max", "high", "medium"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := (Model{ReasoningLevels: tc.levels}).automaticSummaryEffort(tc.current); got != tc.want {
+				t.Errorf("effort=%q want %q", got, tc.want)
+			}
+		})
+	}
+}
