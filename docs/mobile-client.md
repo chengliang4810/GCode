@@ -15,6 +15,7 @@
 | `mobile/link.go` | 连接与身份：配对、保存设备 token（0600）、订阅循环、发送命令 |
 | `mobile/deeplink.go` | `gcode://connect?host=…&code=…` 深链：地址与配对码直接带入，不依赖软键盘输入 |
 | `mobile/model.go` | 客户端投影：把每一帧折进 `mirror`，再投影成会话行与对话行 |
+| `mobile/failure.go` | 失败的界面语言：可翻译的句子 + 宿主/传输原文（§3.1） |
 | `mobile/app.go` | 客户端状态机与动作（连接、断开、打开会话、发送、开始门禁运行） |
 | `mobile/view.go` | 四个屏幕：连接、会话列表、对话、帧率门禁 |
 | `mobile/mygo.json` | MyGo 构建配置（包名 `dev.gcode.mobile`、`gcode://` 深链、INTERNET 权限） |
@@ -54,6 +55,18 @@ host ──SSE──▶ remote.Client ──事件──▶ mirror.apply ──�
 3. token 不进 URL、不进日志；配对失败只报错误文本，不回显凭据。
 4. 手机端断开不取消宿主上的任何任务：`send()` 只提交命令就返回。
 5. 只渲染能确定的块：正文与工具/问题/待办的**一行摘要**；表格、图片、终端等留给后续。
+
+### 3.1 失败的界面语言
+
+手机自己产生的每个失败都是一句**可翻译的话**（`mobile/failure.go` 的 `fail`/`wrap`），
+由 `i18n.In` 按界面语言渲染；宿主与传输的原文永远保留在第二行，不翻译——
+那是一份要贴进问题报告的原始证据。传输层没被分类的错误在 `describe` 里归成
+"连不上宿主。""宿主长时间没有响应。""宿主不接受这台手机的凭据。"，
+其余落"出现了意外问题：%s"。
+
+界面**不再**对已经本地化的提示再做一次 `i18n.In`。`internal/i18n` 的字面量审计
+同时扫 `mobile/` 的 `fail("…")` 与 `wrap(cause, "…")`：新增一句错误文案不配中文
+就会让 `TestLiteralInterfaceMessagesHaveTranslations` 失败。
 
 ## 4. 帧率门禁
 
@@ -149,15 +162,22 @@ adb shell "am start -a android.intent.action.VIEW \
    `docs/investigations/relay-only-2026-12-01/device.md` §6.3 的三条路径里选一条。
 2. **门禁运行器未切到 SurfaceFlinger**：`scripts/mobile-frame-gate` 仍用 `gfxinfo`
    （真机只报 1 帧）；真机数字是手动采样 + `-evidence` 复评得到的，运行器端到端未走通。
-3. **横屏与平板真机截图未取得**：这台 OPPO 拒绝 `wm size` / `settings put`
-   （`SecurityException`，无 root）。替代证据是无窗口的三形态测试
-   （1080×2400 / 2400×1080 / 1600×2560），它只证明布局能构建、控件齐全，
-   不证明真机视觉。
-4. **`idle` / `fling` 场景未实现**：仓库只有 `framegate` 一个场景。
+3. **横屏已取得真机截图，平板仍不可得**：`wm size` / `settings put` 仍被拒
+   （`WRITE_SECURE_SETTINGS` / `WRITE_SETTINGS`），但 `adb shell cmd window user-rotation lock 1`
+   可用，所以横屏能在真机上复现（2026-12-01 实测，见
+   `docs/investigations/mobile-shapes-2026-12-01/report.md` §2）。平板没有设备、也不能改分辨率，
+   证据只有无窗口渲染（同页 §4），它证明布局能构建、控件齐全、输入行伸展，
+   **不证明真机视觉**。
+4. **横屏首帧黑屏（未修）**：竖屏转横屏后画面全黑，要一次触摸才出画；横转竖正常，
+   两版 APK 都复现。根因在 MyGo 的 Android 表面尺寸汇报/重绘路径，不在 `mobile/`；
+   候选修法与代价见 `docs/investigations/mobile-shapes-2026-12-01/report.md` §3。
+5. **`idle` / `fling` 场景未实现**：仓库只有 `framegate` 一个场景。
 5. **历史分页未接**：打开会话时用的是该会话 scope 订阅的首帧快照（它带整份会话正文），
    屏幕只投影最新 `transcriptLimit` 条；`GET /v1/state/messages` 的分页入口留给下一轮，
    长会话的首帧体积因此没有上界（协议 §5.1 给 `snapshot` 的目标是外壳 + 尾部，实现还没
    按尾部裁剪 scoped 快照）。
 6. **富内容未渲染**：代码块高亮、表格、图片、终端、问题卡片都只有一行摘要。
-7. **i18n 未覆盖宿主错误文本**：界面文案走 `i18n.In` 并已纳入 `internal/i18n` 的字面量审计（`TestLiteralInterfaceMessagesHaveTranslations` 现在也扫 `mobile/`）；宿主返回的错误原文按原样显示。
+7. **i18n 已覆盖手机端自己的错误文案（2026-12-01，§3.1）**：界面只说界面语言，宿主与传输
+   的原文保留在第二行不翻译。仍未做的是按**错误码**翻译宿主错误：宿主`error` 帧目前只发
+   文本，没有稳定的码可映射。
 8. **后台与通知**：断开后不重连、不订阅通知，重连是用户点的动作。

@@ -379,7 +379,7 @@ RM1a 落地时作用域机制还不存在（RM2 才有），`/v1/health` 先用�
 | --- | --- |
 | 移动入口 | `mobile/main.go` 已建立（不是 `cmd/gcode-mobile`）：一个窗口、一个投影，`mygo.json` 含包名 `dev.gcode.mobile`、`gcode://` 深链与 INTERNET 权限 |
 | MyGo 补丁 | 平台编译已走通（Android arm64），补丁集按 `docs/mygo-patches.md` 使用；Windows 构建的 `gradlew.bat` 缺口见 `docs/mobile-client.md` §5 |
-| UI 适配 | 四个屏幕（连接、会话列表、对话、门禁）已建；三形态（竖屏/横屏/平板）只有无窗口回归，真机横屏与平板截图未取得（设备拒绝改分辨率与方向） |
+| UI 适配 | 四个屏幕（连接、会话列表、对话、门禁）已建；**横屏已取得真机截图**（`adb shell cmd window user-rotation lock 1` 可用，`wm size` 仍被拒），平板仍只有无窗口渲染；**横屏首帧黑屏未修**（竖转横要一次触摸才出画，根因在 MyGo 表面尺寸/重绘路径）。见 `docs/investigations/mobile-shapes-2026-12-01/` |
 | 编译/签名 | Android arm64 已出 APK 并装真机；iOS 仍不可能（需要 macOS） |
 | 帧率门禁 | 判据、准入与复评已定义并有单测；真机已实测但**未达标**，运行器仍走 `gfxinfo`，待切 `SurfaceFlinger --latency`（`docs/requirements-host-mobile.md` §7） |
 
