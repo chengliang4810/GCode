@@ -20,7 +20,7 @@ import (
 )
 
 // launchWorkflowRun 真正启动一次运行。修订会先停掉被替代的旧运行。
-func (e *Engine) launchWorkflowRun(ctx context.Context, request *contracts.WorkflowRunRequest, definitionID, previousRun string) (model.ToolOutput, error) {
+func (e *Engine) launchWorkflowRun(ctx context.Context, request *contracts.WorkflowRunRequest, definitionID, previousRun string, diagnostics []contracts.WorkflowDiagnostic) (model.ToolOutput, error) {
 	if err := ctx.Err(); err != nil {
 		return model.ToolOutput{}, err
 	}
@@ -29,14 +29,21 @@ func (e *Engine) launchWorkflowRun(ctx context.Context, request *contracts.Workf
 	}
 	e.mu.Lock()
 	runID, err := e.startWorkflowLocked(request, definitionID)
-	e.mu.Unlock()
 	if err != nil {
+		e.mu.Unlock()
 		return model.ToolOutput{}, err
 	}
-	return model.ToolOutput{
-		Text: "The workflow run started and executes in the background. Its card appears beside the launch activity.",
-		Data: map[string]any{"run_id": runID, "name": request.Name},
-	}, nil
+	run := e.state.WorkflowRuns[e.workflowRunIndex(runID)]
+	e.mu.Unlock()
+	data := workflowRunIdentity(run)
+	data["ok"] = true
+	if previousRun != "" {
+		data["previous_run_id"] = previousRun
+	}
+	if len(diagnostics) > 0 {
+		data["diagnostics"] = diagnostics
+	}
+	return workflowJSONOutput(data)
 }
 
 // markWorkflowSuperseded 把被修订替代的旧运行标成被替代。它不再提供恢复。
@@ -242,23 +249,32 @@ func firstName(values ...string) string {
 	return ""
 }
 
-// describeList 说明一个列表里有多少条。
-func describeList(label string, count int) string {
-	if count == 0 {
-		return label + ": none."
+// workflowJSONOutput puts the same result in model-visible text and host data.
+func workflowJSONOutput(data map[string]any) (model.ToolOutput, error) {
+	encoded, err := json.Marshal(data)
+	if err != nil {
+		return model.ToolOutput{}, fmt.Errorf("encode workflow tool result: %w", err)
 	}
-	return fmt.Sprintf("%s: %d.", label, count)
+	return model.ToolOutput{Text: string(encoded), Data: data}, nil
+}
+
+func workflowRunIdentity(run contracts.WorkflowRun) map[string]any {
+	return map[string]any{
+		"run_id": run.ID, "name": run.Name, "session_id": run.SessionID,
+		"status": run.Status, "concurrency": run.Concurrency,
+	}
 }
 
 // runSummary 是给模型看的运行摘要。
 func runSummary(run contracts.WorkflowRun) map[string]any {
-	return map[string]any{
-		"id": run.ID, "name": run.Name, "status": run.Status, "stop_reason": run.StopReason,
-		"error": run.Error, "model_id": run.ModelID, "concurrency": run.Concurrency,
-		"session_id": run.SessionID, "message_id": run.MessageID, "result": run.Result,
-		"started_at": run.StartedAt, "finished_at": run.FinishedAt, "resumable": workflow.CanResume(run),
-		"args": run.Args,
+	data := workflowRunIdentity(run)
+	data["stop_reason"], data["error"], data["model_id"] = run.StopReason, run.Error, run.ModelID
+	data["message_id"], data["result"], data["args"] = run.MessageID, run.Result, run.Args
+	data["started_at"], data["finished_at"], data["resumable"] = run.StartedAt, run.FinishedAt, workflow.CanResume(run)
+	if run.PreviousRunID != "" {
+		data["previous_run_id"] = run.PreviousRunID
 	}
+	return data
 }
 
 // phaseEntries 把阶段投影成给模型看的条目。

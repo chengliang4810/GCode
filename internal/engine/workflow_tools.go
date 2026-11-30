@@ -51,29 +51,31 @@ func (e *Engine) workflowSessionTools(session contracts.Session, base []agent.To
 
 func (t workflowTool) Definition() model.Tool {
 	text := map[string]any{"type": "string"}
+	runID := map[string]any{"type": "string", "description": "Use the exact run_id returned by CreateWorkflow, AmendWorkflow, or ListWorkflowRuns."}
+	concurrency := map[string]any{"type": "integer", "minimum": 1, "description": "Maximum simultaneous instances. Set this on the tool call, outside the script JSON."}
 	switch t.name {
 	case "CreateWorkflow":
 		return model.Tool{
 			Name:        t.name,
-			Description: "Compile a workflow script and start it in the background. Compilation and argument validation are built in; an unchanged script does not need a separate preflight.",
+			Description: "Compile and start a workflow in the background. Returns its run_id, effective concurrency, and any compiler warnings. Use the run_id to check status; an unchanged script does not need a separate preflight.",
 			Parameters: workflowSchema(map[string]any{
 				"script":      map[string]any{"type": "string", "description": `JSON text, e.g. {"arguments":[{"name":"target","type":"string"}],"phases":[{"id":"plan","name":"Plan","instances":[{"id":"review","prompt":"Inspect the change"}]}]}. Put optional edges inside their source phase, not at the root. IDs and argument names use ASCII letters, digits, underscores or dashes.`},
-				"name":        text,
+				"name":        map[string]any{"type": "string", "description": "Short task title displayed on the workflow card. Use natural language matching the user's request. Overrides the script's display name."},
 				"arguments":   map[string]any{"type": "object", "additionalProperties": text, "description": `Runtime values keyed by names declared in the script, e.g. {"target":"the change"}.`},
 				"model":       map[string]any{"type": "string", "description": "Model for the instances; empty keeps the session model."},
-				"concurrency": map[string]any{"type": "integer", "minimum": 1},
+				"concurrency": concurrency,
 			}, "script"),
 		}
 	case "AmendWorkflow":
 		return model.Tool{
 			Name:        t.name,
-			Description: "Revise a workflow run with a new script. The old run is stopped as superseded and a successor run starts.",
+			Description: "Revise a workflow run with a new script. The old run is superseded and the result contains the successor's run_id and the previous_run_id.",
 			Parameters: workflowSchema(map[string]any{
-				"run_id":      map[string]any{"type": "string", "description": "The run to revise."},
-				"script":      map[string]any{"type": "string", "description": "The revised workflow script."},
+				"run_id":      runID,
+				"script":      map[string]any{"type": "string", "description": "The revised workflow script. Its optional name is a short display title in the user's language."},
 				"arguments":   map[string]any{"type": "object", "additionalProperties": text},
 				"model":       text,
-				"concurrency": map[string]any{"type": "integer", "minimum": 1},
+				"concurrency": concurrency,
 			}, "run_id", "script"),
 		}
 	case "SaveWorkflow":
@@ -85,7 +87,7 @@ func (t workflowTool) Definition() model.Tool {
 				"scope":       map[string]any{"type": "string", "enum": []string{"project", "global"}},
 				"description": text,
 				"script":      map[string]any{"type": "string", "description": "The script to save; omitted when saving a run's script."},
-				"run_id":      map[string]any{"type": "string", "description": "Save the script of this run instead of a literal script."},
+				"run_id":      map[string]any{"type": "string", "description": "Save the script of a run using the exact run_id returned by the launch or list tool."},
 				"project_id":  text,
 			}, "name", "scope"),
 		}
@@ -107,27 +109,30 @@ func (t workflowTool) Definition() model.Tool {
 	case "ListWorkflowRuns":
 		return model.Tool{
 			Name:        t.name,
-			Description: "List workflow runs with their state, phase count and start time.",
-			Parameters:  workflowSchema(map[string]any{"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 50}}),
+			Description: "List workflow runs newest first with their exact run_id, display name, session, state, and concurrency.",
+			Parameters: workflowSchema(map[string]any{
+				"limit":      map[string]any{"type": "integer", "minimum": 1, "maximum": 50, "default": 20},
+				"session_id": map[string]any{"type": "string", "description": "Only include runs belonging to this conversation. Omit to list runs across conversations."},
+			}),
 		}
 	case "GetWorkflowRun":
 		return model.Tool{
 			Name:        t.name,
 			Description: "Read one workflow run: state, phases, instances, escalated questions, waiting holes and delivered artifacts.",
-			Parameters:  workflowSchema(map[string]any{"run_id": text}, "run_id"),
+			Parameters:  workflowSchema(map[string]any{"run_id": runID}, "run_id"),
 		}
 	case "ResumeWorkflowRun":
 		return model.Tool{
 			Name:        t.name,
 			Description: "Resume a stopped workflow run. Settled phases are kept; the phase that was interrupted runs again.",
-			Parameters:  workflowSchema(map[string]any{"run_id": text}, "run_id"),
+			Parameters:  workflowSchema(map[string]any{"run_id": runID}, "run_id"),
 		}
 	case "ResolveWorkflowQuestion":
 		return model.Tool{
 			Name:        t.name,
 			Description: "Answer a question an instance escalated to you. The answer is delivered to the waiting instance.",
 			Parameters: workflowSchema(map[string]any{
-				"run_id":      text,
+				"run_id":      runID,
 				"question_id": text,
 				"answer":      text,
 			}, "run_id", "question_id", "answer"),
@@ -137,7 +142,7 @@ func (t workflowTool) Definition() model.Tool {
 			Name:        t.name,
 			Description: "Fill a workflow hole with the missing input the run is waiting for.",
 			Parameters: workflowSchema(map[string]any{
-				"run_id":  text,
+				"run_id":  runID,
 				"hole_id": text,
 				"text":    text,
 			}, "run_id", "hole_id", "text"),
@@ -244,7 +249,7 @@ func (t workflowTool) create(ctx context.Context, raw json.RawMessage) (model.To
 		Script:      input.Script,
 		Origin:      "tool",
 	}
-	return t.engine.launchWorkflowRun(ctx, request, "", "")
+	return t.engine.launchWorkflowRun(ctx, request, "", "", compiled.Diagnostics)
 }
 
 // amend 用新脚本修订一次运行。修订产生后继运行，旧运行被替代。
@@ -261,7 +266,7 @@ func (t workflowTool) amend(ctx context.Context, raw json.RawMessage) (model.Too
 	}
 	previous, ok := t.engine.workflowRunView(input.RunID)
 	if !ok {
-		return model.ToolOutput{}, errors.New("workflow run not found")
+		return model.ToolOutput{}, t.runNotFound(input.RunID)
 	}
 	compiled := workflow.CompileScript(input.Script)
 	if compiled.Failed() {
@@ -294,7 +299,7 @@ func (t workflowTool) amend(ctx context.Context, raw json.RawMessage) (model.Too
 	if len(args) == 0 {
 		request.Args = previous.Args
 	}
-	return t.engine.launchWorkflowRun(ctx, request, previous.DefinitionID, previous.ID)
+	return t.engine.launchWorkflowRun(ctx, request, previous.DefinitionID, previous.ID, compiled.Diagnostics)
 }
 
 // save 保存工作流定义。脚本可以直接给出，也可以用某次运行的有效脚本。
@@ -316,7 +321,7 @@ func (t workflowTool) save(ctx context.Context, raw json.RawMessage) (model.Tool
 	if input.RunID != "" {
 		run, ok := t.engine.workflowRunView(input.RunID)
 		if !ok {
-			return model.ToolOutput{}, errors.New("workflow run not found")
+			return model.ToolOutput{}, t.runNotFound(input.RunID)
 		}
 		if script == "" {
 			script = run.Script
@@ -349,13 +354,9 @@ func (t workflowTool) save(ctx context.Context, raw json.RawMessage) (model.Tool
 		return model.ToolOutput{}, err
 	}
 	definition := t.engine.workflowDefinitionByName(input.Name, input.Scope, projectID)
-	text := "The workflow was saved as " + input.Name + "."
-	if input.RunID != "" {
-		text = "Saved the script of run " + input.RunID + " as " + input.Name + "."
-	}
-	return model.ToolOutput{Text: text, Data: map[string]any{
+	return workflowJSONOutput(map[string]any{
 		"name": definition.Name, "id": definition.ID, "scope": definition.Scope, "project_id": definition.ProjectID,
-	}}, nil
+	})
 }
 
 // listSaved 列出保存的定义。
@@ -383,11 +384,11 @@ func (t workflowTool) listSaved(raw json.RawMessage) (model.ToolOutput, error) {
 			"phases": len(definition.Program.Phases), "arguments": definition.Arguments,
 		}
 		if last.ID != "" {
-			entry["last_run"] = map[string]any{"id": last.ID, "status": last.Status, "stop_reason": last.StopReason}
+			entry["last_run"] = map[string]any{"run_id": last.ID, "status": last.Status, "stop_reason": last.StopReason}
 		}
 		entries = append(entries, entry)
 	}
-	return model.ToolOutput{Text: describeList("Saved workflows", len(entries)), Data: map[string]any{"workflows": entries}}, nil
+	return workflowJSONOutput(map[string]any{"workflows": entries})
 }
 
 // evaluate 只编译不运行，用来看诊断。
@@ -407,7 +408,8 @@ func (t workflowTool) evaluate(raw json.RawMessage) (model.ToolOutput, error) {
 // listRuns 列出运行，最新的在前。
 func (t workflowTool) listRuns(raw json.RawMessage) (model.ToolOutput, error) {
 	var input struct {
-		Limit int `json:"limit"`
+		Limit     int    `json:"limit"`
+		SessionID string `json:"session_id"`
 	}
 	if err := json.Unmarshal(raw, &input); err != nil {
 		return model.ToolOutput{}, err
@@ -415,19 +417,22 @@ func (t workflowTool) listRuns(raw json.RawMessage) (model.ToolOutput, error) {
 	if input.Limit <= 0 {
 		input.Limit = 20
 	}
+	limit := min(input.Limit, 50)
 	runs := t.engine.workflowRunList()
-	if len(runs) > input.Limit {
-		runs = runs[:input.Limit]
-	}
-	entries := make([]map[string]any, 0, len(runs))
+	entries := make([]map[string]any, 0, min(limit, len(runs)))
 	for _, run := range runs {
-		entries = append(entries, map[string]any{
-			"id": run.ID, "name": run.Name, "status": run.Status, "stop_reason": run.StopReason,
-			"session_id": run.SessionID, "phases": len(run.Phases), "started_at": run.StartedAt,
-			"resumable": workflow.CanResume(run),
-		})
+		if input.SessionID != "" && input.SessionID != run.SessionID {
+			continue
+		}
+		entry := workflowRunIdentity(run)
+		entry["stop_reason"], entry["phases"] = run.StopReason, len(run.Phases)
+		entry["started_at"], entry["resumable"] = run.StartedAt, workflow.CanResume(run)
+		entries = append(entries, entry)
+		if len(entries) == limit {
+			break
+		}
 	}
-	return model.ToolOutput{Text: describeList("Workflow runs", len(entries)), Data: map[string]any{"runs": entries}}, nil
+	return workflowJSONOutput(map[string]any{"runs": entries})
 }
 
 // getRun 读取一次运行的投影。
@@ -440,7 +445,7 @@ func (t workflowTool) getRun(raw json.RawMessage) (model.ToolOutput, error) {
 	}
 	run, ok := t.engine.workflowRunView(input.RunID)
 	if !ok {
-		return model.ToolOutput{}, errors.New("workflow run not found")
+		return model.ToolOutput{}, t.runNotFound(input.RunID)
 	}
 	view := workflow.ProjectRun(run)
 	data := map[string]any{
@@ -450,11 +455,11 @@ func (t workflowTool) getRun(raw json.RawMessage) (model.ToolOutput, error) {
 		"holes":     run.Holes,
 		"artifacts": run.Artifacts,
 	}
-	encoded, err := json.Marshal(data)
-	if err != nil {
-		return model.ToolOutput{}, err
-	}
-	return model.ToolOutput{Text: string(encoded), Data: data}, nil
+	return workflowJSONOutput(data)
+}
+
+func (t workflowTool) runNotFound(runID string) error {
+	return fmt.Errorf("workflow run not found for run_id %q. Call ListWorkflowRuns with session_id %q and use a returned run_id", runID, t.sessionID)
 }
 
 // resume 恢复一次被停掉的运行。

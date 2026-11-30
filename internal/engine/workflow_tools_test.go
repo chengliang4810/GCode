@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -110,7 +111,9 @@ func TestWorkflowCreateStartsWithoutUserConfirmation(t *testing.T) {
 	tools := workflowToolSet(t, core)
 	create := sessionTestTool(t, tools, "CreateWorkflow")
 	raw, err := json.Marshal(map[string]any{
-		"script": `{"name":"Two stations","phases":[{"id":"a","name":"A"},{"id":"b","name":"B"}]}`,
+		"name":        "审查并验证改动",
+		"concurrency": 3,
+		"script":      `{"name":"script-name","concurrency":9,"phases":[{"id":"a","name":"A"},{"id":"b","name":"B"}]}`,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -123,10 +126,19 @@ func TestWorkflowCreateStartsWithoutUserConfirmation(t *testing.T) {
 		}
 		results <- out
 	}()
+	var launch struct {
+		RunID       string                         `json:"run_id"`
+		SessionID   string                         `json:"session_id"`
+		Name        string                         `json:"name"`
+		Concurrency int                            `json:"concurrency"`
+		Diagnostics []contracts.WorkflowDiagnostic `json:"diagnostics"`
+	}
 	select {
 	case out := <-results:
-		if runID, _ := toolData(t, out)["run_id"].(string); runID == "" {
-			t.Fatalf("the tool reports the started run: %#v", out.Data)
+		if err := json.Unmarshal([]byte(out.Text), &launch); err != nil ||
+			launch.RunID == "" || launch.SessionID == "" || launch.Name != "审查并验证改动" ||
+			launch.Concurrency != 3 || len(launch.Diagnostics) != 1 {
+			t.Fatalf("wrong model-visible launch result: %s (%v)", out.Text, err)
 		}
 	case <-time.After(15 * time.Second):
 		t.Fatal("the tool did not start the run without user input")
@@ -136,6 +148,31 @@ func TestWorkflowCreateStartsWithoutUserConfirmation(t *testing.T) {
 	})
 	if len(state.WorkflowRuns[0].Phases) != 2 {
 		t.Fatalf("the run keeps both stations: %+v", state.WorkflowRuns[0].Phases)
+	}
+	list := callSessionTestTool(t, tools, "ListWorkflowRuns", map[string]any{"session_id": launch.SessionID, "limit": 1})
+	if !strings.Contains(list.Text, `"run_id":"`+launch.RunID+`"`) {
+		t.Fatalf("the model cannot recover its run ID from the list: %s", list.Text)
+	}
+	empty := callSessionTestTool(t, tools, "ListWorkflowRuns", map[string]any{"session_id": "different-session"})
+	if empty.Text != `{"runs":[]}` {
+		t.Fatalf("the list ignored the session filter: %s", empty.Text)
+	}
+	detail := callSessionTestTool(t, tools, "GetWorkflowRun", map[string]any{"run_id": launch.RunID})
+	if !strings.Contains(detail.Text, `"run_id":"`+launch.RunID+`"`) {
+		t.Fatalf("the launch ID could not be used for a detail lookup: %s", detail.Text)
+	}
+	get := sessionTestTool(t, tools, "GetWorkflowRun")
+	_, err = get.Execute(ctx, "", json.RawMessage(`{"run_id":"script-name"}`))
+	if err == nil || !strings.Contains(err.Error(), `"script-name"`) ||
+		!strings.Contains(err.Error(), "ListWorkflowRuns") || !strings.Contains(err.Error(), launch.SessionID) {
+		t.Fatalf("invalid ID did not provide a recovery path: %v", err)
+	}
+	revised := callSessionTestTool(t, tools, "AmendWorkflow", map[string]any{
+		"run_id": launch.RunID, "script": `{"name":"复核结果","phases":[{"id":"review","name":"复核"}]}`,
+	})
+	if !strings.Contains(revised.Text, `"previous_run_id":"`+launch.RunID+`"`) ||
+		!strings.Contains(revised.Text, `"run_id":"`) || strings.Contains(revised.Text, `"run_id":"`+launch.RunID+`"`) {
+		t.Fatalf("the successor identity is missing or reused: %s", revised.Text)
 	}
 }
 
@@ -161,6 +198,9 @@ func TestWorkflowSaveAndListDefinitions(t *testing.T) {
 	}
 	if definitions[0]["phases"] != 1 {
 		t.Fatalf("the definition reports its phase count: %#v", definitions[0])
+	}
+	if !strings.Contains(out.Text, `"name":"review-flow"`) || !strings.Contains(out.Text, `"id":"`) {
+		t.Fatalf("the model cannot see the saved definition: %s", out.Text)
 	}
 }
 
