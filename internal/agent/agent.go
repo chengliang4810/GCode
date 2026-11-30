@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
@@ -308,148 +307,23 @@ func Run(ctx context.Context, options Options) (runErr error) {
 				if err := options.Emit(Event{Kind: "context.compacting", Text: fmt.Sprintf("usage=%d threshold=%d source=%s provider_overflow=%t", pressure, compactThreshold(limits), source, recoverOverflow)}); err != nil {
 					return err
 				}
-				// Compaction summarizes the TodoWrite calls away; retain the
-				// authoritative checklist state beside the summary.
-				var retained *model.Message
-				if _, hasTodos := tools["TodoWrite"]; hasTodos {
-					if state := todoStateForTask(request.History, options.GoalInputID); state.Current != nil {
-						message := todoMessage(state, "retained")
-						retained = &message
-					}
-				}
-				var compacted []model.Message
-				var nextMemory ContextMemory
-				var err error
-				threshold := compactThreshold(limits)
-				rawBefore := contextTokens(request)
-				if recoverOverflow {
-					pressure = max(pressure, threshold)
-				}
-				project := func(raw int) int {
-					if rawBefore <= 0 {
-						return raw
-					}
-					return int(float64(pressure) * float64(raw) / float64(rawBefore))
-				}
-				retainedTokens := 0
-				if retained != nil {
-					retainedTokens = estimateMessages([]model.Message{*retained})
-				}
-				tail := foldableEnd(request.History)
-				protected := request
-				protected.History = request.History[tail:]
-				if project(contextTokens(protected))+retainedTokens >= threshold {
-					return errors.New("automatic context compaction cannot reach the model budget: protected recent input is too large; reduce it or choose a larger context window")
-				}
-				compactCtx, cancelCompact := context.WithTimeout(ctx, 6*time.Minute)
-				compactDeadline, _ := compactCtx.Deadline()
-				var light []model.Message
-				if !recoverOverflow {
-					light = planLightCompact(request, func(raw int) bool {
-						return project(raw) <= threshold-compactGrowthReserve(limits.Window)
-					})
-				}
-				if light != nil {
-					compacted = light
-					if options.Memory != nil {
-						nextMemory = *options.Memory
-						err = options.ReplaceMemory(compacted, nextMemory)
-					}
-				} else if options.Memory != nil {
-					nextRequest := request
-					nextMemory = *options.Memory
-					if retained != nil {
-						retained.ContextRef = "m_" + hookUUID()
-					}
-					for rounds := 0; ; rounds++ {
-						before := contextTokens(nextRequest)
-						if rounds >= 16 {
-							err = errors.New("context compaction cannot reach the model budget; reduce protected input or choose a model with a larger context window")
-							break
-						}
-						if rounds > 0 && time.Until(compactDeadline) < summaryTimeout {
-							err = fmt.Errorf("not enough time for another context fold: %w", context.DeadlineExceeded)
-							break
-						}
-						start, end := automaticFoldRange(nextRequest.History)
-						if start == end {
-							err = errors.New("no complete historical range is available for context compression")
-							break
-						}
-						prefix := model.Request{System: request.System, History: nextRequest.History[:start]}
-						needed := project(before) + retainedTokens - compactThreshold(limits) + compactGrowthReserve(limits.Window)
-						rawNeeded := int(float64(max(0, needed)) * float64(rawBefore) / float64(max(1, pressure)))
-						segmentTokens := min(max(12_000, rawNeeded+4_000), max(1, threshold-contextTokens(prefix)-256))
-						compacted, nextMemory, err = compactContextSegment(compactCtx, options.Model, nextRequest, nextMemory, segmentTokens, true)
-						if err != nil {
-							break
-						}
-						nextRequest.History = compacted
-						after := contextTokens(nextRequest)
-						if after >= before {
-							err = errors.New("context compaction cannot reach the model budget; reduce protected input or choose a model with a larger context window")
-							break
-						}
-						checkpoint := compacted
-						if retained != nil {
-							checkpoint = append(compacted[:len(compacted):len(compacted)], *retained)
-						}
-						last := len(checkpoint) - 1
-						checkpoint[last].ContextUsage = &model.ContextUsage{Known: true, Estimated: true, ModelKey: limits.ModelKey,
-							InputTokens: project(after) + retainedTokens, HistoryLength: last, HistoryHash: historyHash(checkpoint),
-							PromptHash: promptHash(request), PromptTokens: contextTokens(model.Request{System: request.System, Tools: request.Tools})}
-						if err = options.ReplaceMemory(checkpoint, nextMemory); err != nil {
-							break
-						}
-						*options.Memory = nextMemory
-						if project(after)+retainedTokens <= threshold-compactGrowthReserve(limits.Window) {
-							compacted = checkpoint
-							break
-						}
-						if start, end := automaticFoldRange(compacted); start == end {
-							if project(after)+retainedTokens >= threshold {
-								err = errors.New("compacted history still exceeds the model budget")
-							}
-							compacted = checkpoint
-							break
-						}
-					}
-				} else {
-					compacted, err = compact(compactCtx, options.Model, request, true)
-				}
-				cancelCompact()
-				if err == nil && options.Memory == nil && light == nil {
-					estimated := project(contextTokens(model.Request{System: request.System, Tools: request.Tools, History: compacted}))
-					if retained != nil {
-						estimated += estimateMessages([]model.Message{*retained})
-					}
-					if estimated >= compactThreshold(limits) {
-						err = errors.New("context compaction cannot reach the model budget; reduce protected input or choose a model with a larger context window")
-					}
-				}
+				compacted, nextMemory, summary, err := automaticCompact(ctx, options.Model, request, options.Memory, limits, pressure, recoverOverflow)
 				if err != nil {
 					return fmt.Errorf("automatic context compaction: %w", err)
 				}
-				if retained != nil && options.Memory == nil && light == nil {
-					compacted = append(compacted, *retained)
+				if err := ctx.Err(); err != nil {
+					return err
 				}
-				if options.Memory == nil {
-					err = options.ReplaceContext(compacted)
-				}
-				if err != nil {
+				if options.Memory != nil {
+					if err := options.ReplaceMemory(compacted, nextMemory); err != nil {
+						return err
+					}
+					*options.Memory = nextMemory
+				} else if err := options.ReplaceContext(compacted); err != nil {
 					return err
 				}
 				request.History = compacted
 				request.ContextChange = "compacted"
-				summary := ""
-				if len(compacted) > 0 {
-					summary = compacted[0].Text
-				}
-				if light != nil {
-					summary = ""
-				} else if options.Memory != nil && len(nextMemory.Blocks) > 0 {
-					summary = nextMemory.Blocks[len(nextMemory.Blocks)-1].Summary
-				}
 				_, err = applyHook(HookInput{Event: contracts.HookPostCompact, Trigger: "auto", CompactSummary: summary})
 				if err != nil {
 					return err

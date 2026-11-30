@@ -4,19 +4,17 @@ import (
 	"context"
 	"errors"
 	"strings"
-	"time"
 
 	"gcode/internal/model"
 )
 
 const minimumCompactMessages = 6
-const summaryTimeout = 90 * time.Second
 
 func streamContextSummary(ctx context.Context, client Model, request model.Request) (model.Result, error) {
 	if err := ctx.Err(); err != nil {
 		return model.Result{}, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, summaryTimeout)
+	ctx, cancel := context.WithTimeout(ctx, model.RequestTimeout)
 	defer cancel()
 	return client.Stream(ctx, request, nil)
 }
@@ -61,17 +59,10 @@ func retainUserInputs(summary *model.Message, history []model.Message) {
 // Compact reuses the original prompt, effort and message prefix.
 // This one-shot request never executes returned tool calls.
 func Compact(ctx context.Context, client Model, request model.Request) ([]model.Message, error) {
-	return compact(ctx, client, request, false)
-}
-
-func compact(ctx context.Context, client Model, request model.Request, automatic bool) ([]model.Message, error) {
 	if len(request.History) < minimumCompactMessages {
 		return nil, errors.New("not enough history to compact")
 	}
 	cut := max(1, len(request.History)-8)
-	if latest := latestContextInput(request.History); automatic && latest > 0 {
-		cut = min(cut, latest)
-	}
 	for cut > 0 && !contextBoundary(request.History, cut) {
 		cut--
 	}
@@ -101,11 +92,8 @@ func compact(ctx context.Context, client Model, request model.Request, automatic
 	retainWorkEvidence(&messages[0], request.History[:cut])
 	// A manual compact can fold the current task's write into the summary.
 	// Restore its state at the cut so later inputs and writes still take effect.
-	// Automatic compaction checkpoints the final state in Run.
-	if !automatic {
-		if state := todoStateFromHistory(request.History[:cut]); state.Current != nil {
-			messages = append(messages, todoMessage(state, "retained"))
-		}
+	if state := todoStateFromHistory(request.History[:cut]); state.Current != nil {
+		messages = append(messages, todoMessage(state, "retained"))
 	}
 	return retainReferencedImages(request.History, append(messages, model.CloneMessages(request.History[cut:])...)), nil
 }

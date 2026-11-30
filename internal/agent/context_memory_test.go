@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"gcode/internal/model"
 )
@@ -245,6 +246,9 @@ func TestCompactContextCorrectsInvalidGeneratedSummary(t *testing.T) {
 }
 
 func TestRunContextMemoryAutomaticallyFoldsBeforeBudgetOverflow(t *testing.T) {
+	// A parent may impose a shorter deadline than the five-minute request limit.
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
 	history := []model.Message{{Role: "user", Text: "Keep the first task verbatim.", UserInput: true}}
 	for i := range 60 {
 		history = append(history, model.Message{Role: "assistant", Text: fmt.Sprintf("stage %d\n", i) + strings.Repeat("work ", 800)})
@@ -253,7 +257,7 @@ func TestRunContextMemoryAutomaticallyFoldsBeforeBudgetOverflow(t *testing.T) {
 	state := ContextMemory{}
 	summaries, normal := 0, 0
 	limits := ContextLimits{Window: 20000, MaxOutput: 1000}
-	err := Run(t.Context(), Options{
+	err := Run(ctx, Options{
 		Memory: &state, Request: model.Request{History: history}, ContextLimits: func() ContextLimits { return limits },
 		ReplaceMemory: func([]model.Message, ContextMemory) error { return nil },
 		Record:        func(model.Message) error { return nil }, Emit: func(Event) error { return nil }, Pending: func(bool) []model.Message { return nil },
@@ -263,8 +267,8 @@ func TestRunContextMemoryAutomaticallyFoldsBeforeBudgetOverflow(t *testing.T) {
 					t.Fatal("summary advertised tools")
 				}
 				summaries++
-				if summaries == 1 {
-					return model.Result{Message: model.Message{Role: "assistant", Text: strings.Repeat("摘", 8001)}}, nil
+				if !request.AutomaticSummary || len(request.History) != 1 || request.System != automaticSummaryInstruction {
+					t.Fatal("expected one locally prepared transcript")
 				}
 				return model.Result{Message: model.Message{Role: "assistant", Text: "Completed stages with original evidence available."}}, nil
 			}
@@ -289,60 +293,79 @@ func TestRunContextMemoryAutomaticallyFoldsBeforeBudgetOverflow(t *testing.T) {
 			return model.Result{Message: model.Message{Role: "assistant", Text: "done"}}, nil
 		}},
 	})
-	if err != nil || summaries < 3 || normal != 1 || len(state.Blocks) != summaries-1 {
+	if err != nil || summaries != 1 || normal != 1 || len(state.Blocks) != 1 {
 		t.Fatal("budget folding failed", summaries, normal, len(state.Blocks), err)
 	}
 }
 
-func TestRunContextMemoryKeepsCheckpointWhenLaterSummaryFails(t *testing.T) {
-	history := []model.Message{{Role: "user", Text: "first", UserInput: true}}
-	for range 100 {
-		history = append(history, model.Message{Role: "assistant", Text: strings.Repeat("work ", 800)})
-	}
-	history = append(history, model.Message{Role: "user", Text: "latest", UserInput: true})
-	var saved []model.Message
-	var memory ContextMemory
-	requests, writes := 0, 0
-	err := Run(t.Context(), Options{
-		Memory: &memory, Request: model.Request{History: history},
-		ContextLimits: func() ContextLimits { return ContextLimits{Window: 50_000, MaxOutput: 1000} },
-		ReplaceMemory: func(view []model.Message, state ContextMemory) error {
-			if len(state.Blocks) > 0 {
-				writes++
-				saved = model.CloneMessages(view)
+func TestAutomaticCompactionCommitsUsableLocalResultOnly(t *testing.T) {
+	for _, fault := range []string{"timeout", "oversized", "tool call", "cancel", "save fails"} {
+		t.Run(fault, func(t *testing.T) {
+			history := []model.Message{{Role: "user", Text: "first", UserInput: true}}
+			for i := range 30 {
+				id := fmt.Sprint(i)
+				history = append(history, model.Message{Role: "assistant", Calls: []model.Call{{ID: id, Name: "Read"}}},
+					model.Message{Role: "tool", CallID: id, Text: strings.Repeat("file contents ", 250)})
 			}
-			return nil
-		},
-		Record: func(model.Message) error { return nil }, Emit: func(Event) error { return nil },
-		Pending: func(bool) []model.Message { return nil },
-		Model: testModel{stream: func(request model.Request) (model.Result, error) {
-			if request.ContextChange != "summary" {
-				t.Fatal("normal request sent before reaching budget")
+			history = append(history, model.Message{Role: "user", Text: "latest", UserInput: true})
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			var memory ContextMemory
+			var saved []model.Message
+			requests, normal, writes := 0, 0, 0
+			diskErr := errors.New("disk full")
+			err := Run(ctx, Options{
+				Memory: &memory, Request: model.Request{History: history},
+				ContextLimits: func() ContextLimits { return ContextLimits{Window: 26_000, MaxOutput: 1000} },
+				ReplaceMemory: func(view []model.Message, state ContextMemory) error {
+					if len(state.Blocks) > 0 {
+						writes++
+						if fault == "save fails" {
+							return diskErr
+						}
+						saved = model.CloneMessages(view)
+					}
+					return nil
+				},
+				Record: func(model.Message) error { return nil }, Emit: func(Event) error { return nil },
+				Pending: func(bool) []model.Message { return nil },
+				Model: testModel{stream: func(request model.Request) (model.Result, error) {
+					if request.ContextChange != "summary" {
+						normal++
+						return model.Result{Message: model.Message{Role: "assistant", Text: "done"}}, nil
+					}
+					requests++
+					switch fault {
+					case "cancel":
+						cancel()
+					case "oversized":
+						return model.Result{Message: model.Message{Text: strings.Repeat("x", 8001)}}, nil
+					case "tool call":
+						return model.Result{Message: model.Message{Calls: []model.Call{{Name: "Write"}}}}, nil
+					}
+					return model.Result{}, context.DeadlineExceeded
+				}},
+			})
+			if requests != 1 {
+				t.Fatalf("summary requests = %d", requests)
 			}
-			requests++
-			if requests == 1 {
-				return model.Result{Message: model.Message{Role: "assistant", Text: "Completed stages."}}, nil
+			if fault == "cancel" || fault == "save fails" {
+				wantErr, wantWrites := error(context.Canceled), 0
+				if fault == "save fails" {
+					wantErr, wantWrites = diskErr, 1
+				}
+				if !errors.Is(err, wantErr) || len(memory.Blocks) != 0 || normal != 0 || writes != wantWrites {
+					t.Fatalf("interrupted commit: writes=%d normal=%d err=%v", writes, normal, err)
+				}
+				return
 			}
-			if writes != 1 {
-				t.Fatal("first fold was not persisted before starting the second")
+			if err != nil || writes != 1 || normal != 1 || len(memory.Blocks) != 1 || !strings.Contains(memory.Blocks[0].Summary, "file contents") || saved[len(saved)-1].Text != "latest" {
+				t.Fatalf("local recovery: writes=%d normal=%d err=%v", writes, normal, err)
 			}
-			return model.Result{}, context.DeadlineExceeded
-		}},
-	})
-	if !errors.Is(err, context.DeadlineExceeded) || writes != 1 || len(memory.Blocks) != 1 ||
-		len(memory.Blocks[0].Originals) < 20 || len(saved) == 0 || !saved[1].Summary || saved[len(saved)-1].Text != "latest" {
-		t.Fatalf("adaptive fold did not survive later failure: requests=%d writes=%d blocks=%d err=%v", requests, writes, len(memory.Blocks), err)
-	}
-	data, err := json.Marshal(saved)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var restored []model.Message
-	if err = json.Unmarshal(data, &restored); err != nil {
-		t.Fatal(err)
-	}
-	if _, source := measureContext(model.Request{History: restored}, ContextLimits{}); source != "fold checkpoint plus changes" {
-		t.Fatal("restored fold lost its pressure checkpoint", source)
+			if _, source := measureContext(model.Request{History: saved}, ContextLimits{}); source != "fold checkpoint plus changes" {
+				t.Fatal("lost usage checkpoint", source)
+			}
+		})
 	}
 }
 
@@ -632,5 +655,40 @@ func TestCompactingATaskBoundaryDoesNotReviveOlderTodos(t *testing.T) {
 		if got := CurrentTodos(view, ""); independent && got != nil || !independent && (got == nil || got.Resolution == nil) {
 			t.Fatalf("manual compaction lost the task boundary: independent=%t todos=%+v", independent, got)
 		}
+	}
+}
+
+func TestAutomaticCompactionKeepsOriginalsIfNeitherResultFits(t *testing.T) {
+	h := contextMemoryHistory()
+	original := model.CloneMessages(h)
+	req := model.Request{History: h}
+	state := ContextMemory{}
+	calls := 0
+	backend := testModel{stream: func(model.Request) (model.Result, error) {
+		calls++
+		return model.Result{}, context.DeadlineExceeded
+	}}
+	view, next, _, err := automaticCompact(t.Context(), backend, req, &state, ContextLimits{Window: 11_000, MaxOutput: 1000}, contextTokens(req), false)
+	if calls != 1 || !errors.Is(err, context.DeadlineExceeded) || view != nil || len(next.Blocks) != 0 || !reflect.DeepEqual(h, original) {
+		t.Fatalf("unusable fold: calls=%d archive=%d err=%v", calls, len(next.Blocks), err)
+	}
+}
+
+func TestAutomaticCompactionAvoidsResummarizingProtectedHistory(t *testing.T) {
+	h := []model.Message{{Role: "user", UserInput: true, Text: "first"},
+		{Role: "user", Summary: true, Text: strings.Repeat("saved context ", 3000), ContextRef: "b_saved"}}
+	h = append(h, todoMessage(todoState{Current: &TodoUpdate{Todos: []TodoItem{{Text: "pending", Status: "pending"}}}}, "retained"))
+	h = append(h, model.Message{Role: "user", UserInput: true, Text: "current"})
+	for range 8 {
+		h = append(h, model.Message{Role: "assistant", Text: "recent"})
+	}
+	req := model.Request{History: h}
+	state := ContextMemory{}
+	view, _, _, err := automaticCompact(t.Context(), testModel{stream: func(model.Request) (model.Result, error) {
+		t.Fatal("old summary and todo were sent to the model again")
+		return model.Result{}, nil
+	}}, req, &state, ContextLimits{Window: 5000}, contextTokens(req), false)
+	if err == nil || view != nil {
+		t.Fatal("committed an unusable context")
 	}
 }

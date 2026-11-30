@@ -133,11 +133,14 @@ func TestCompactionRetainsDecisionsFromRecordedConversation(t *testing.T) {
 				}
 				view = append(view, model.Message{Role: "user", Text: "功能已经写完了，提交吧", UserInput: true})
 				req := model.Request{History: view}
+				var state *ContextMemory
 				if mode == "layered" {
-					view, memory, err = compactContextSegment(t.Context(), backend, req, memory, 1_000_000, true)
-				} else {
-					view, err = Compact(t.Context(), backend, req)
+					AssignContextRefs(req.History)
+					state = &memory
 				}
+				// Force a fold of the recorded history at a realistic capacity.
+				limits := ContextLimits{Window: contextTokens(req) * 3 / 4}
+				view, memory, _, err = automaticCompact(t.Context(), backend, req, state, limits, contextTokens(req), false)
 				if err != nil {
 					t.Fatalf("round %d: %v", round+1, err)
 				}

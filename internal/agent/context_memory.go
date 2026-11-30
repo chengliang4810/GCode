@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"gcode/internal/model"
@@ -213,57 +214,76 @@ func foldContext(history []model.Message, state ContextMemory, start, end int, s
 	if summary == "" || len([]rune(summary)) > 8000 {
 		return nil, state, errors.New("summary must contain 1–8000 characters")
 	}
-	tier := 1
-	var inputs []string
-	for _, message := range history[start:end] {
-		inputs = append(inputs, message.InputIDs...)
-		if block := contextBlock(state, message.ContextRef); block != nil {
-			tier = max(tier, min(3, block.Tier+1))
-		}
-	}
-	id := "b_" + hookUUID()
-	text := fmt.Sprintf("Earlier work [%s, tier %d; use DecompressContext for originals]:\n%s", id, tier, summary)
-	replacement := model.Message{Role: "user", Text: text, Summary: true, ContextRef: id, InputIDs: inputs}
-	retainUserInputs(&replacement, history[start:end])
-	retainWorkEvidence(&replacement, history[start:end])
-	replacements := []model.Message{replacement}
-	// Restore state at the folded boundary, before replaying the unchanged tail.
-	// The model's prose summary is not authoritative checklist state.
-	if todos := todoStateFromHistory(history[:end]); todos.Current != nil || todoStateFromHistory(history[:start]).Current != nil {
-		retained := todoMessage(todos, "retained")
-		retained.ContextRef = "m_" + hookUUID()
-		replacements = append(replacements, retained)
-	}
-	if estimateMessages(replacements) >= estimateMessages(history[start:end]) {
+	fold := prepareContextFold(history, &state, start, end)
+	view := fold.withSummary(summary)
+	if estimateMessages(view) >= estimateMessages(history) {
 		return nil, state, errors.New("summary does not reduce the context; shorten it or select a larger range")
 	}
-	block := ContextBlock{ID: id, Tier: tier, Summary: summary, Originals: model.CloneMessages(history[start:end])}
-	blocks := append([]ContextBlock(nil), state.Blocks...)
-	blocks = append(blocks, block)
-	out := append([]model.Message(nil), history[:start]...)
-	out = append(out, replacements...)
-	out = append(out, history[end:]...)
-	out = retainReferencedImages(history, out)
-	return out, ContextMemory{Blocks: blocks, NextNudge: estimateMessages(out) + 50000}, nil
+	return view, fold.archive(state, summary, view), nil
+}
+
+// Compute the protected part once so local excerpts and generated summaries
+// are evaluated with the same restored images, input ownership and todo state.
+type contextFold struct {
+	start     int
+	originals []model.Message
+	view      []model.Message
+	header    string
+	block     ContextBlock
+}
+
+func prepareContextFold(history []model.Message, state *ContextMemory, start, end int) contextFold {
+	fold := contextFold{start: start, originals: history[start:end], header: "Earlier conversation summary:\n"}
+	replacement := model.Message{Role: "user", Summary: true}
+	if state != nil {
+		tier := 1
+		for _, message := range fold.originals {
+			if message.Summary {
+				if block := contextBlock(*state, message.ContextRef); block != nil {
+					tier = max(tier, min(3, block.Tier+1))
+				}
+			}
+		}
+		fold.block = ContextBlock{ID: "b_" + hookUUID(), Tier: tier}
+		replacement.ContextRef = fold.block.ID
+		fold.header = fmt.Sprintf("Earlier work [%s, tier %d; use DecompressContext for originals]:\n", fold.block.ID, tier)
+	}
+	for _, message := range fold.originals {
+		replacement.InputIDs = append(replacement.InputIDs, message.InputIDs...)
+	}
+	retainUserInputs(&replacement, fold.originals)
+	retainWorkEvidence(&replacement, fold.originals)
+	view := append([]model.Message(nil), history[:start]...)
+	view = append(view, replacement)
+	if todos := todoStateFromHistory(history[:end]); todos.Current != nil || todoStateFromHistory(history[:start]).Current != nil {
+		retained := todoMessage(todos, "retained")
+		if state != nil {
+			retained.ContextRef = "m_" + hookUUID()
+		}
+		view = append(view, retained)
+	}
+	view = append(view, history[end:]...)
+	fold.view = retainReferencedImages(history, view)
+	return fold
+}
+
+func (f contextFold) withSummary(summary string) []model.Message {
+	view := slices.Clone(f.view)
+	view[f.start].Text = f.header + summary + view[f.start].Text
+	return view
+}
+
+func (f contextFold) archive(state ContextMemory, summary string, view []model.Message) ContextMemory {
+	block := f.block
+	block.Summary = summary
+	block.Originals = model.CloneMessages(f.originals)
+	blocks := append(slices.Clip(state.Blocks), block)
+	return ContextMemory{Blocks: blocks, NextNudge: estimateMessages(view) + 50_000}
 }
 
 // CompactContext folds a bounded prefix segment, preserving existing summary
 // blocks until enough of them accumulate to justify a higher-level merge.
 func CompactContext(ctx context.Context, client Model, request model.Request, state ContextMemory) ([]model.Message, ContextMemory, error) {
-	return compactContextSegment(ctx, client, request, state, 12_000, false)
-}
-
-// Each side of a protected human input may retain one continuation summary.
-func automaticFoldRange(history []model.Message) (int, int) {
-	for _, r := range contextFoldRanges(history) {
-		if r.end-r.start > 1 || !history[r.start].Summary {
-			return r.start, r.end
-		}
-	}
-	return 0, 0
-}
-
-func compactContextSegment(ctx context.Context, client Model, request model.Request, state ContextMemory, segmentTokens int, automatic bool) ([]model.Message, ContextMemory, error) {
 	request.History = model.CloneMessages(request.History)
 	AssignContextRefs(request.History)
 	start, end := 1, foldableEnd(request.History)
@@ -275,9 +295,6 @@ func compactContextSegment(ctx context.Context, client Model, request model.Requ
 			end = lastInput
 		}
 	}
-	if automatic {
-		start, end = automaticFoldRange(request.History)
-	}
 	if end <= start {
 		return nil, state, errors.New("no complete historical range is available for context compression")
 	}
@@ -287,19 +304,17 @@ func compactContextSegment(ctx context.Context, client Model, request model.Requ
 	for start+summaries < end && request.History[start+summaries].Summary {
 		summaries++
 	}
-	if !automatic && summaries >= 4 {
+	if summaries >= 4 {
 		end = start + 4
 	} else {
-		if !automatic {
-			start += summaries
-		}
+		start += summaries
 		if start >= end {
 			start = 1 // budget pressure: condense the remaining summary prefix
 		}
 		size := 0
 		for cut := start + 1; cut < end; cut++ {
 			size += estimateMessages(request.History[cut-1 : cut])
-			if contextBoundary(request.History, cut) && size >= segmentTokens && !(automatic && cut == start+1 && request.History[start].Summary) {
+			if contextBoundary(request.History, cut) && size >= 12_000 {
 				end = cut
 				break
 			}

@@ -7,9 +7,33 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"gcode/internal/model"
 )
+
+type slowSummaryModel struct{}
+
+func (slowSummaryModel) Stream(ctx context.Context, _ model.Request, _ func(model.Delta) error) (model.Result, error) {
+	timer := time.NewTimer(4 * time.Minute)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return model.Result{}, ctx.Err()
+	case <-timer.C:
+		return model.Result{Message: model.Message{Text: "complete summary"}}, nil
+	}
+}
+
+func TestContextSummaryCanFinishWithinModelRequestTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		result, err := streamContextSummary(t.Context(), slowSummaryModel{}, model.Request{})
+		if err != nil || result.Message.Text != "complete summary" {
+			t.Fatalf("summary did not finish: %v", err)
+		}
+	})
+}
 
 func TestCompactionReusesOriginalRequestPrefixAndRejectsToolExecution(t *testing.T) {
 	history := []model.Message{
