@@ -128,10 +128,7 @@ func (a *app) transcriptView(c *ui.Context) {
 	mobile.TopBar(c, mobile.TopBarOptions{
 		Title: title,
 		Leading: func() {
-			ui.Text(c, a.t("Back")).FontSize(15).TextColor(t.Accent).PaddingX(8).OnClick(func() {
-				a.screen = screenSessions
-				a.repaint()
-			})
+			ui.Text(c, a.t("Back")).FontSize(15).TextColor(t.Accent).PaddingX(8).OnClick(a.back)
 		},
 		Trailing: func() {
 			ui.Text(c, a.t("Disconnect")).FontSize(15).TextColor(t.Accent).PaddingX(8).OnClick(a.disconnect)

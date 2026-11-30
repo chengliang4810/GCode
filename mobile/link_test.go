@@ -1,0 +1,208 @@
+package main
+
+import (
+	"context"
+	"net/http"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo"
+
+	"gcode/internal/contracts"
+	"gcode/internal/mock"
+	"gcode/internal/remote"
+)
+
+// recordingHost wraps the host's handler and records the event-stream scope the
+// phone asked for: the scope is the one thing this test cannot see from the
+// mirror, because an unscoped stream and a scoped one both fold frames.
+type recordingHost struct {
+	next    http.Handler
+	mu      sync.Mutex
+	streams []string
+}
+
+func (h *recordingHost) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/v1/events" {
+		h.mu.Lock()
+		h.streams = append(h.streams, r.URL.RawQuery)
+		h.mu.Unlock()
+	}
+	h.next.ServeHTTP(w, r)
+}
+
+func (h *recordingHost) scopes() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([]string(nil), h.streams...)
+}
+
+// 打开会话就是把订阅切到这台会话上：宿主只把正文发给 scope 里点名了它的订阅者，
+// 所以在列表页（无 scope）收不到正文帧、也看不到回复——这是手机经中继跑真实任务
+// 时“发送后对话变空、要返回列表再点开才看得到回复”的另一半成因
+// （docs/investigations/relay-only-2026-12-01/device.md §6.1）。
+func TestOpeningAConversationPointsTheSubscriptionAtIt(t *testing.T) {
+	fixture := newRelayFixture(t)
+	certificate, roots := selfSigned(t, "127.0.0.1")
+	previousRoots := testRoots
+	testRoots = roots
+	t.Cleanup(func() { testRoots = previousRoots })
+
+	core, err := mock.New(mock.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = core.Close() })
+	handler, err := remote.Server{
+		Core:    core,
+		Devices: fixture.devices,
+		Meta:    remote.HostMeta{ID: fixture.hostID, Name: "Mobile test host"},
+		BootID:  "test-boot",
+	}.Handler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorded := &recordingHost{next: handler}
+	serveHost(t, fixture, recorded, certificate)
+
+	directory := t.TempDir()
+	previousPath := appPath
+	appPath = func(mygo.PathName) (string, error) { return directory, nil }
+	t.Cleanup(func() { appPath = previousPath })
+	address := fixture.wsURL + "#" + fixture.hostID
+	if err := saveCredentials(credentials{Host: address, Token: fixture.clientToken, Name: "phone", HostID: fixture.hostID}); err != nil {
+		t.Fatal(err)
+	}
+
+	link := newLink()
+	defer link.stop()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := link.connect(ctx, address, "", "GCode test phone"); err != nil {
+		t.Fatalf("connect through the relay: %v", err)
+	}
+	rows := link.sessions()
+	if len(rows) == 0 {
+		t.Fatal("the host sent no conversations")
+	}
+	// The list subscription states no scope: bodies do not belong on that screen.
+	if scopes := recorded.scopes(); len(scopes) != 1 || scopes[0] != "" {
+		t.Fatalf("the list subscribed with %v", scopes)
+	}
+
+	sessionID := rows[0].ID
+	if err := link.watch(sessionID); err != nil {
+		t.Fatalf("subscribe to the open conversation: %v", err)
+	}
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		scopes := recorded.scopes()
+		if len(scopes) >= 2 && scopes[len(scopes)-1] == "sessionId="+sessionID {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the conversation subscription never named its session: %v", scopes)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	// The scoped stream's own snapshot is authoritative for that conversation,
+	// so the phone holds its transcript once the frame lands.
+	for {
+		if len(link.transcript(sessionID)) > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the scoped subscription delivered no transcript")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	// Going back widens the subscription again; the transcript the person was
+	// reading stays in the projection instead of being cleared.
+	if err := link.watch(""); err != nil {
+		t.Fatalf("widen the subscription: %v", err)
+	}
+	kept := link.transcript(sessionID)
+	if len(kept) == 0 {
+		t.Fatal("going back to the list cleared the conversation")
+	}
+	if scopes := recorded.scopes(); scopes[len(scopes)-1] != "" {
+		t.Fatalf("the list subscription carried a scope: %v", scopes)
+	}
+}
+
+// 正文帧也只发给 scope 里点了名的订阅者：这是“回复能流到手机上”的机制本身。
+func TestConversationSubscriptionCarriesItsBodies(t *testing.T) {
+	fixture := newRelayFixture(t)
+	certificate, roots := selfSigned(t, "127.0.0.1")
+	previousRoots := testRoots
+	testRoots = roots
+	t.Cleanup(func() { testRoots = previousRoots })
+
+	core, err := mock.New(mock.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = core.Close() })
+	handler, err := remote.Server{
+		Core:    core,
+		Devices: fixture.devices,
+		Meta:    remote.HostMeta{ID: fixture.hostID, Name: "Mobile test host"},
+		BootID:  "test-boot",
+	}.Handler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	serveHost(t, fixture, handler, certificate)
+
+	directory := t.TempDir()
+	previousPath := appPath
+	appPath = func(mygo.PathName) (string, error) { return directory, nil }
+	t.Cleanup(func() { appPath = previousPath })
+	address := fixture.wsURL + "#" + fixture.hostID
+	if err := saveCredentials(credentials{Host: address, Token: fixture.clientToken, Name: "phone", HostID: fixture.hostID}); err != nil {
+		t.Fatal(err)
+	}
+	link := newLink()
+	defer link.stop()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := link.connect(ctx, address, "", "GCode test phone"); err != nil {
+		t.Fatalf("connect through the relay: %v", err)
+	}
+	rows := link.sessions()
+	if len(rows) == 0 {
+		t.Fatal("the host sent no conversations")
+	}
+	sessionID := rows[0].ID
+	if err := link.watch(sessionID); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(20 * time.Second)
+	for len(link.transcript(sessionID)) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("the scoped subscription delivered no transcript")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	before := len(link.transcript(sessionID))
+	if err := core.Execute(context.Background(), contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+		SessionID: sessionID,
+		Text:      "hello from the phone",
+		ModelID:   "claude-opus-4-6",
+	}}); err != nil {
+		t.Fatalf("send through the host's core: %v", err)
+	}
+	for {
+		rows := link.transcript(sessionID)
+		if len(rows) > before {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the reply never reached the phone: %d rows", len(rows))
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}

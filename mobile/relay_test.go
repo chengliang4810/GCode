@@ -35,6 +35,9 @@ type relayFixture struct {
 
 	server *relay.Server
 	http   *http.Server
+	// devices is the same table the relay loaded: a host end of the tunnel that
+	// authorizes the phone's token reads it exactly like the relay does.
+	devices *remote.Devices
 }
 
 func newRelayFixture(t *testing.T) *relayFixture {
@@ -94,6 +97,7 @@ func newRelayFixture(t *testing.T) *relayFixture {
 		clientToken: clientToken,
 		server:      server,
 		http:        httpServer,
+		devices:     devices,
 	}
 }
 

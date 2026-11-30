@@ -164,32 +164,31 @@ func (a *app) disconnect() {
 	a.repaint()
 }
 
+// open shows one conversation and points the subscription at it: the host sends
+// a conversation's bodies only to a subscriber whose scope names it, so opening
+// is also what makes the reply stream onto the screen (link.watch).
 func (a *app) open(sessionID string) {
 	a.openSession = sessionID
 	a.screen = screenTranscript
+	a.notice = ""
 	a.repaint()
-	a.ensureTranscript(sessionID)
+	go func() {
+		if err := a.link.watch(sessionID); err != nil && a.win != nil {
+			a.win.Update(func() { a.notice = err.Error() })
+		}
+	}()
 }
 
-// ensureTranscript reads a conversation's newest page when the projection holds
-// none. A host with many conversations cannot fit even the conversation list in
-// a shell snapshot and answers with the summary instead (remote.ErrShellOverBudget),
-// which carries no message tails; the phone then reads a transcript when one is
-// opened, the same page the shell would have carried.
-func (a *app) ensureTranscript(sessionID string) {
-	if a.link.hasMessages(sessionID) {
-		return
-	}
-	a.link.loadTranscript(sessionID, func(messages []contracts.Message, err error) {
-		a.win.Update(func() {
-			if err != nil {
-				a.notice = err.Error()
-			} else {
-				a.link.adoptMessages(sessionID, messages)
-			}
-			a.repaint()
-		})
-	})
+// back returns to the list and widens the subscription again: the list is about
+// every conversation, and its frames carry no bodies.
+func (a *app) back() {
+	a.screen = screenSessions
+	a.repaint()
+	go func() {
+		if err := a.link.watch(""); err != nil && a.win != nil {
+			a.win.Update(func() { a.notice = err.Error() })
+		}
+	}()
 }
 
 // send submits the composer's text to the host. The phone stays usable while the

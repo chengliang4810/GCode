@@ -58,9 +58,17 @@ type credentials struct {
 // the reading goroutine and read by the UI under the same mutex; the UI never
 // blocks on the network.
 type link struct {
-	mu      sync.Mutex
-	client  *remote.Client
-	cancel  context.CancelFunc
+	mu     sync.Mutex
+	client *remote.Client
+	// conn cancels every request and stream of the connection; stop uses it.
+	conn context.Context
+	// cancel ends the connection.
+	cancel context.CancelFunc
+	// stream cancels the current subscription when the scope changes.
+	stream context.CancelFunc
+	// scope is the conversation the current subscription is scoped to; empty
+	// means the list, which carries no conversation bodies.
+	scope   []string
 	phase   linkPhase
 	problem string
 	device  string
@@ -104,46 +112,47 @@ func (l *link) transcript(sessionID string) []transcriptRow {
 	return transcriptRows(l.mirror.state.Messages[sessionID])
 }
 
-// hasMessages reports whether the projection already holds a conversation's
-// transcript, which is how the screen knows it still has to ask the host.
-func (l *link) hasMessages(sessionID string) bool {
+// watch points the subscription at one conversation, or at the list when
+// sessionID is empty. The host sends conversation bodies only to a subscriber
+// whose scope names them, and drops them from every other frame, so this is what
+// makes a reply arrive on the screen while the host runs instead of only after
+// the conversation is read again. The new subscription's first snapshot is
+// authoritative for the sessions it names, and frames from the stream this call
+// replaced can no longer change anything the person is looking at.
+//
+// It talks to the host, so callers run it off the UI thread.
+func (l *link) watch(sessionID string) error {
 	l.mu.Lock()
-	defer l.mu.Unlock()
-	return len(l.mirror.state.Messages[sessionID]) > 0
-}
-
-// loadTranscript reads one conversation's newest page off the UI thread and
-// hands it back through done. It is what a phone does when the shell it adopted
-// carried no tails: the host with many conversations answers the summary.
-func (l *link) loadTranscript(sessionID string, done func([]contracts.Message, error)) {
-	l.mu.Lock()
-	client := l.client
+	client, conn, previous := l.client, l.conn, l.stream
+	l.stream = nil
 	l.mu.Unlock()
-	if client == nil {
-		done(nil, errors.New("not connected to a host"))
-		return
+	if previous != nil {
+		previous()
 	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		page, err := client.Messages(ctx, sessionID, contracts.ShellTailMessages, "")
-		if err != nil {
-			done(nil, err)
-			return
-		}
-		done(page.Messages, nil)
-	}()
-}
-
-// adoptMessages puts a transcript page the phone loaded into the projection.
-func (l *link) adoptMessages(sessionID string, messages []contracts.Message) {
+	if client == nil || conn == nil {
+		return errors.New("not connected to a host")
+	}
+	var scope []string
+	if sessionID != "" {
+		scope = []string{sessionID}
+	}
+	ctx, cancel := context.WithCancel(conn)
+	events, err := client.Subscribe(ctx, scope...)
+	if err != nil {
+		cancel()
+		return err
+	}
 	l.mu.Lock()
-	if l.mirror.state.Messages == nil {
-		l.mirror.state.Messages = make(map[string][]contracts.Message)
+	if l.client != client {
+		l.mu.Unlock()
+		cancel()
+		return errors.New("the connection ended while the conversation was opening")
 	}
-	l.mirror.state.Messages[sessionID] = messages
+	l.stream = cancel
+	l.scope = scope
 	l.mu.Unlock()
-	l.notify()
+	go l.read(ctx, events)
+	return nil
 }
 
 // connect pairs when a code is given and otherwise uses the token the phone
@@ -171,9 +180,10 @@ func (l *link) connect(ctx context.Context, address, code, deviceName string) er
 		_ = client.Close()
 		return err
 	}
-	streamCtx, cancel := context.WithCancel(context.Background())
+	conn, cancel := context.WithCancel(context.Background())
 	l.mu.Lock()
 	l.client = client
+	l.conn = conn
 	l.cancel = cancel
 	l.host = address
 	l.token = token
@@ -182,8 +192,12 @@ func (l *link) connect(ctx context.Context, address, code, deviceName string) er
 	l.mu.Unlock()
 	l.notify()
 
-	events, err := client.Subscribe(streamCtx)
-	if err != nil {
+	// The list comes first: the phone shows conversations before it opens one,
+	// and a conversation subscription starts when one is opened.
+	if err := l.watch(""); err != nil {
+		l.mu.Lock()
+		l.client, l.conn, l.cancel = nil, nil, nil
+		l.mu.Unlock()
 		cancel()
 		l.fail(err)
 		_ = client.Close()
@@ -193,15 +207,15 @@ func (l *link) connect(ctx context.Context, address, code, deviceName string) er
 	l.phase = phaseLive
 	l.mu.Unlock()
 	l.notify()
-	go l.read(streamCtx, events)
 	return nil
 }
 
 // firstScreen is the state the phone shows before the subscription starts. A
 // host holding many conversations cannot fit even the conversation list in a
 // shell snapshot: it answers ErrShellOverBudget and names the full snapshot as
-// the fallback, which is what the phone takes. That snapshot carries no message
-// tails, so a transcript is read when one is opened (ensureTranscript).
+// the fallback, which is what the phone takes. Neither shape carries every
+// conversation's body, and it does not have to: the bodies arrive with the
+// conversation subscription that opening one starts (watch).
 func (l *link) firstScreen(ctx context.Context, client *remote.Client) (contracts.ShellSnapshot, error) {
 	shell, err := client.Shell(ctx)
 	if err == nil {
@@ -322,6 +336,12 @@ func (l *link) read(ctx context.Context, events <-chan contracts.Event) {
 			return
 		case event, ok := <-events:
 			if !ok {
+				// A stream the phone replaced or cancelled on purpose ends here
+				// too; only a stream that closed while the connection was live is
+				// a lost host.
+				if ctx.Err() != nil {
+					return
+				}
 				l.lost("the host closed the event stream")
 				return
 			}
@@ -353,12 +373,19 @@ func (l *link) read(ctx context.Context, events <-chan contracts.Event) {
 func (l *link) stop() {
 	l.mu.Lock()
 	cancel := l.cancel
+	stream := l.stream
 	client := l.client
 	l.cancel = nil
+	l.stream = nil
+	l.conn = nil
+	l.scope = nil
 	l.client = nil
 	l.phase = phaseIdle
 	l.host = ""
 	l.mu.Unlock()
+	if stream != nil {
+		stream()
+	}
 	if cancel != nil {
 		cancel()
 	}
@@ -381,6 +408,9 @@ func (l *link) lost(reason string) {
 	l.phase = phaseLost
 	l.problem = reason
 	l.cancel = nil
+	l.stream = nil
+	l.conn = nil
+	l.scope = nil
 	l.client = nil
 	l.mu.Unlock()
 	l.notify()
