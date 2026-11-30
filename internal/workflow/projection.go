@@ -22,13 +22,10 @@ type RunView struct {
 	SessionID  string
 	StartedAt  time.Time
 	FinishedAt *time.Time
-	// UpdatedAt is when the run last changed; a live run's duration reads
-	// from here.
-	UpdatedAt time.Time
-	Phases    []RunPhaseView
-	Questions []contracts.WorkflowQuestion
-	Holes     []contracts.WorkflowHole
-	Artifacts ArtifactSlice
+	Phases     []RunPhaseView
+	Questions  []contracts.WorkflowQuestion
+	Holes      []contracts.WorkflowHole
+	Artifacts  ArtifactSlice
 	// Truncated 说明卡片上的名册确实被裁剪过，详情能看全。
 	Truncated bool
 }
@@ -72,7 +69,6 @@ func ProjectRun(run contracts.WorkflowRun) RunView {
 		SessionID:   run.SessionID,
 		StartedAt:   run.StartedAt,
 		FinishedAt:  run.FinishedAt,
-		UpdatedAt:   run.UpdatedAt,
 		Questions:   append([]contracts.WorkflowQuestion(nil), run.Questions...),
 		Holes:       append([]contracts.WorkflowHole(nil), run.Holes...),
 		Artifacts:   CardArtifacts(run.Artifacts),

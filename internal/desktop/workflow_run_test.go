@@ -7,6 +7,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/workflow"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -43,6 +44,60 @@ func workflowCardApp(t *testing.T) *App {
 	run := workflowCardRun()
 	app.state.WorkflowRuns = []contracts.WorkflowRun{run}
 	return app
+}
+
+func TestWorkflowRunPaneElapsedTicksWithoutRunUpdates(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		t.Run(fmt.Sprintf("dark=%t", dark), func(t *testing.T) {
+			app := workflowCardApp(t)
+			app.state.Settings.General.Language = "zh-CN"
+			app.palette = design.Palette("rcode", dark)
+			run := workflowCardRun()
+			run.StartedAt = time.Time{}
+			tt := ui.NewTester(func(c *ui.Context) {
+				c.SetTheme(app.palette.UI())
+				if run.StartedAt.IsZero() {
+					run.StartedAt = c.Now()
+					run.UpdatedAt = run.StartedAt
+				}
+				app.workflowRunStatusLine(c, run, workflow.ProjectRun(run))
+			}, 360, 200)
+			mustFind := func(label string) ui.Rect {
+				t.Helper()
+				rect, ok := tt.Find(label)
+				if !ok {
+					t.Fatalf("missing %q in %v", label, tt.Texts())
+				}
+				return rect
+			}
+			mustFind("0秒")
+			tt.Advance(10*time.Second + 200*time.Millisecond)
+			before := mustFind("10秒")
+			tt.Advance(time.Second)
+			after := mustFind("11秒")
+			if before != after {
+				t.Fatalf("same-width tick shifted the elapsed label: %+v → %+v", before, after)
+			}
+			tt.Advance(49 * time.Second)
+			mustFind("1分")
+			run.Status = contracts.WorkflowStatusStopped
+			end := run.StartedAt.Add(65*time.Second + 900*time.Millisecond)
+			run.FinishedAt = &end
+			tt.Frame()
+			mustFind("1分 05秒")
+			tt.Advance(3 * time.Second)
+			mustFind("1分 05秒")
+			end = run.StartedAt.Add(time.Hour + 2*time.Minute + 3*time.Second)
+			tt.Frame()
+			mustFind("1小时 02分 03秒")
+			end = run.StartedAt.Add(24 * time.Hour)
+			tt.Frame()
+			mustFind("1天")
+			run.FinishedAt = nil
+			tt.Frame()
+			mustFind("—")
+		})
+	}
 }
 
 func TestWorkflowRunCardJoinsStreamingContinuation(t *testing.T) {

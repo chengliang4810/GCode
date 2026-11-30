@@ -31,10 +31,9 @@ type CompletionView struct {
 	// count when there are more.
 	Index ArtifactSlice
 	// Delivered counts every delivery, including the ones off the index.
-	Delivered int
-	// Duration is how long the run took. A missing finished time leaves it
-	// zero, which the card shows as an unknown.
-	Duration time.Duration
+	Delivered     int
+	Duration      time.Duration
+	KnownDuration bool
 	// Phases counts the phases the run actually entered, not the declared ones.
 	Phases int
 	// Agents counts the instances the run created.
@@ -69,6 +68,7 @@ func Completion(run contracts.WorkflowRun, tokens TokenTotals) (CompletionView, 
 	view.Index = completionIndex(rest)
 	if run.FinishedAt != nil && !run.StartedAt.IsZero() && !run.FinishedAt.Before(run.StartedAt) {
 		view.Duration = run.FinishedAt.Sub(run.StartedAt)
+		view.KnownDuration = true
 	}
 	for _, phase := range run.Phases {
 		if phase.EnteredAt != nil {

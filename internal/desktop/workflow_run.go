@@ -8,7 +8,6 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
-	"gcode/internal/i18n"
 	"gcode/internal/workflow"
 	"github.com/egoist/mygo/ui"
 )
@@ -472,19 +471,4 @@ func (a *App) openWorkflowRun(runID string) {
 func (a *App) openWorkflowArtifact(runID string, artifact contracts.WorkflowArtifact) {
 	title, _, _ := workflowArtifactPreview(artifact)
 	a.workspace.OpenWorkflowArtifact(runID+"/"+artifact.Name, title)
-}
-
-// workflowElapsed is the run's own duration, rounded to whole seconds.
-func (a *App) workflowElapsed(view workflow.RunView) string {
-	if view.StartedAt.IsZero() {
-		return "—"
-	}
-	end := view.UpdatedAt
-	if view.FinishedAt != nil {
-		end = *view.FinishedAt
-	}
-	if end.Before(view.StartedAt) {
-		return "—"
-	}
-	return i18n.Duration(a.state.Settings.General.Language, end.Sub(view.StartedAt).Milliseconds())
 }

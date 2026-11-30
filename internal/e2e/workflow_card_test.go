@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -26,6 +27,8 @@ func TestDesktopLocalWorkflowDirectRunCard(t *testing.T) {
 	for _, theme := range []string{"light", "dark"} {
 		t.Run(theme, func(t *testing.T) {
 			var calls atomic.Int64
+			release := make(chan struct{})
+			releaseInstance := sync.OnceFunc(func() { close(release) })
 			// 六个阶段：卡上的阶段线一定超出卡片宽度，横向滚动因此出现。
 			script := `{"phases":[` +
 				`{"id":"plan","name":"Plan","instances":[{"id":"reviewer","name":"Reviewer","prompt":"Review the change."}]},` +
@@ -39,6 +42,11 @@ func TestDesktopLocalWorkflowDirectRunCard(t *testing.T) {
 					return
 				}
 				if strings.Contains(readRequestBody(r), "You are the workflow instance") {
+					select {
+					case <-release:
+					case <-r.Context().Done():
+						return
+					}
 					// 实例交一件产物：完成卡因此有东西可展示。
 					fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"<<workflow:artifact>>report|the native report<<workflow:artifact>>\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
 					return
@@ -46,6 +54,7 @@ func TestDesktopLocalWorkflowDirectRunCard(t *testing.T) {
 				fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Workflow native proof\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
 			}))
 			defer server.Close()
+			defer releaseInstance()
 			data := filepath.Join(artifacts, theme, "data")
 			store, err := storage.Open(storage.Options{Directory: data})
 			if err != nil {
@@ -106,6 +115,25 @@ func TestDesktopLocalWorkflowDirectRunCard(t *testing.T) {
 			if scrollbar == "" {
 				t.Fatal("the overflowing stage line offers a scrollbar")
 			}
+			app.act(app.awaitKeyPrefix("workflow-card-open:"), "press", "")
+			elapsedKey := app.awaitKeyPrefix("workflow-run-elapsed:")
+			initial := app.waitKey(elapsedKey).Label
+			app.await("elapsed time advances while the workflow waits for its model", func() error {
+				tree, err := app.client.tree()
+				if err != nil {
+					return err
+				}
+				node, err := tree.findKey(elapsedKey)
+				if err != nil {
+					return err
+				}
+				if node.Label == "" || node.Label == "—" || node.Label == initial {
+					return fmt.Errorf("elapsed time still reads %q", node.Label)
+				}
+				return nil
+			})
+			app.capture("workflow-live-elapsed")
+			releaseInstance()
 
 			app.await("the workflow run really finished", func() error {
 				state, err := readFixtureSnapshot(data)
@@ -147,7 +175,6 @@ func TestDesktopLocalWorkflowDirectRunCard(t *testing.T) {
 				return nil
 			})
 			app.capture("workflow-completion-card")
-			app.act(app.awaitKeyPrefix("workflow-card-open:"), "press", "")
 			directoryKey := app.awaitKeyPrefix("workflow-run-open-directory:")
 			app.awaitKeyPrefix("workflow-artifacts-toggle:")
 			app.await("the workflow sidebar finishes opening", func() error {

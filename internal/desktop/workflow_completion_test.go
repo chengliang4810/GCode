@@ -120,6 +120,15 @@ func TestWorkflowCompletionCardKeepsUnknownFactsUnknown(t *testing.T) {
 	}
 }
 
+func TestWorkflowCompletionCardShowsKnownZeroDuration(t *testing.T) {
+	run := completionRun(contracts.WorkflowStatusCompleted)
+	run.FinishedAt = &run.StartedAt
+	tt := completionTester(completionApp(t, run))
+	if !tt.HasText("0s") {
+		t.Fatalf("known zero duration is missing: %v", tt.Texts())
+	}
+}
+
 // 多个交付、没有显式主产物时只画索引，不伪造一张预览。
 func TestWorkflowCompletionCardWithoutPrimaryShowsTheIndexOnly(t *testing.T) {
 	run := completionRun(contracts.WorkflowStatusCompleted)

@@ -3,9 +3,11 @@ package desktop
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/i18n"
 	"gcode/internal/workflow"
 	"github.com/egoist/mygo/ui"
 )
@@ -106,9 +108,34 @@ func (a *App) workflowRunStatusLine(c *ui.Context, run contracts.WorkflowRun, vi
 			ui.Text(c, part).MaxWidthPercent(100).FontSize(design.TextSize(c, design.TextSmall)).
 				TextColor(a.palette.Muted).SingleLine().Ellipsis("…").Tooltip(part)
 		}
-		ui.Text(c, a.workflowElapsed(view)).FontSize(design.TextSize(c, design.TextSmall)).
-			TextColor(a.palette.Muted).FontFeatures("tnum")
+		ui.Text(c.Key("workflow-run-elapsed:"+view.RunID), a.workflowElapsed(c, view)).
+			FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).
+			FontFeatures("tnum").SingleLine().Shrink(0)
 	})
+}
+
+func (a *App) workflowElapsed(c *ui.Context, view workflow.RunView) string {
+	if view.StartedAt.IsZero() {
+		return "—"
+	}
+	end := c.Now()
+	if !view.Active() {
+		if view.FinishedAt == nil {
+			return "—"
+		}
+		end = *view.FinishedAt
+	}
+	elapsed := end.Sub(view.StartedAt)
+	if elapsed < 0 {
+		if view.Active() {
+			c.After(time.Second)
+		}
+		return "—"
+	}
+	if view.Active() {
+		c.After(time.Second - elapsed%time.Second)
+	}
+	return i18n.Duration(a.state.Settings.General.Language, elapsed.Milliseconds())
 }
 
 // workflowRunPhases draws the vertical spine of the run's phases.

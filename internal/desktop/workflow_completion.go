@@ -77,11 +77,11 @@ func (a *App) workflowCompletionIndex(c *ui.Context, run contracts.WorkflowRun, 
 
 // workflowCompletionStats is the four facts the card ends with: how long it
 // took, how many tokens it used, how many instances ran, and how many phases
-// it entered. An unknown fact shows —, never a zero.
+// it entered. An unknown fact shows —.
 func (a *App) workflowCompletionStats(c *ui.Context, view workflow.CompletionView) {
 	unknown := "—"
 	duration := unknown
-	if view.Duration > 0 {
+	if view.KnownDuration {
 		duration = i18n.Duration(a.state.Settings.General.Language, view.Duration.Milliseconds())
 	}
 	tokens := unknown
