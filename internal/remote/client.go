@@ -138,7 +138,24 @@ func remoteFailure(path string, response *http.Response) error {
 	if cause := directoryErrorCause(path, response.StatusCode); cause != nil {
 		return fmt.Errorf("%v: %w", err, cause)
 	}
+	if cause := shellOverBudgetCause(path, response.StatusCode, body); cause != nil {
+		return fmt.Errorf("%v: %w", err, cause)
+	}
 	return err
+}
+
+// shellOverBudgetCause recognizes the host refusing a shell snapshot because the
+// conversation list alone does not fit its budget. The host names the fallback
+// in the same answer (the full snapshot), so a client can take it instead of
+// leaving the phone with no conversation list at all.
+func shellOverBudgetCause(path string, status int, body []byte) error {
+	if path != "/v1/snapshot" || status != http.StatusInternalServerError {
+		return nil
+	}
+	if !bytes.Contains(body, []byte(`"shell-over-budget"`)) {
+		return nil
+	}
+	return contracts.ErrShellOverBudget
 }
 
 // Pair exchanges a one-time pairing code for a device token and adopts that
