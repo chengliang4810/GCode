@@ -53,11 +53,12 @@ func TestConfigureConnectionRefusesARelayAddressWithoutHostID(t *testing.T) {
 	}
 }
 
-// TestPairDeviceRefusesARelayAddress states why a new desktop cannot pair
-// through the relay: the relay authenticates a client with an already-paired
-// device token, and pairing is what creates that token. The refusal has to name
-// the fix instead of failing as a network error.
-func TestPairDeviceRefusesARelayAddress(t *testing.T) {
+// TestPairDevicePairsThroughTheRelay states the shape a new desktop pairs with:
+// a relay address is dialed over the relay's unauthenticated pairing stream, so
+// the failure a person sees when the relay is unreachable is the relay's, not
+// an instruction to go find a direct address. The pairing code, not the
+// address, decides who may pair.
+func TestPairDevicePairsThroughTheRelay(t *testing.T) {
 	store, err := storage.Open(storage.Options{Home: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
@@ -68,13 +69,16 @@ func TestPairDeviceRefusesARelayAddress(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = manager.PairDevice(context.Background(), contracts.PairDeviceInput{
-		Address: "wss://gcode.yixi.top:27656#abc123", PairingCode: "abcd2345", DeviceName: "desk",
+		Address: "ws://127.0.0.1:1#abc123", PairingCode: "abcd2345", DeviceName: "desk",
 	})
 	if err == nil {
-		t.Fatal("pairing through the relay succeeded")
+		t.Fatal("pairing through an unreachable relay succeeded")
 	}
-	if got := err.Error(); !strings.Contains(got, "direct connection") {
-		t.Fatalf("the refusal did not name the direct connection: %q", got)
+	if got := err.Error(); strings.Contains(got, "direct connection") {
+		t.Fatalf("a relay address was refused before dialing: %q", got)
+	}
+	if got := err.Error(); !strings.Contains(got, "relay") {
+		t.Fatalf("the failure did not name the relay it dialed: %q", got)
 	}
 	if manager.Credentials().Token != "" {
 		t.Fatal("a refused pairing saved a credential")

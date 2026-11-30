@@ -39,15 +39,44 @@ func Tunnel(target contracts.Target, token string) remote.DialFunc {
 	return tunnelWithRoots(target, token, nil)
 }
 
+// PairTunnel returns the dialer a device without a token uses to reach the
+// host's pairing exchange through a relay. The relay accepts this connection
+// unauthenticated on purpose: pairing is what creates the token every later
+// connection presents.
+//
+// The tunnel inside is the same as Tunnel's - the host's own TLS, checked
+// against the host's certificate - so the code travels encrypted and the relay
+// still sees nothing. What differs is on the host end: the stream carries only
+// POST /v1/pair and refuses everything else.
+func PairTunnel(target contracts.Target) remote.DialFunc {
+	return pairTunnelWithRoots(target, nil)
+}
+
 // tunnelWithRoots is Tunnel with an explicit trust store. The app always passes
 // nil, which means the system roots; a test passes the pool that trusts the
 // certificate it made itself.
 func tunnelWithRoots(target contracts.Target, token string, roots *x509.CertPool) remote.DialFunc {
+	return tunnel(target, roots, func(ctx context.Context) (*relay.Conn, error) {
+		return relay.DialClient(ctx, target.RelayURL, target.HostID, token, relay.DialOptions{Timeout: dialTimeout})
+	})
+}
+
+// pairTunnelWithRoots is PairTunnel with an explicit trust store, for tests.
+func pairTunnelWithRoots(target contracts.Target, roots *x509.CertPool) remote.DialFunc {
+	return tunnel(target, roots, func(ctx context.Context) (*relay.Conn, error) {
+		return relay.DialPair(ctx, target.RelayURL, target.HostID, relay.DialOptions{Timeout: dialTimeout})
+	})
+}
+
+// tunnel is the half both dialers share: open one relay stream, then run the
+// host's TLS inside it. Which relay route the stream came from is the only
+// difference between a paired client and a device that is pairing.
+func tunnel(target contracts.Target, roots *x509.CertPool, connect func(context.Context) (*relay.Conn, error)) remote.DialFunc {
 	return func(ctx context.Context, _, _ string) (net.Conn, error) {
 		// The tunnel has one destination, so the address net/http passes is
 		// ignored on purpose: it names the host's origin, which only the TLS
 		// name and the Host header need.
-		connection, err := relay.DialClient(ctx, target.RelayURL, target.HostID, token, relay.DialOptions{Timeout: dialTimeout})
+		connection, err := connect(ctx)
 		if err != nil {
 			return nil, DescribeRefusal(err)
 		}
@@ -97,6 +126,8 @@ func DescribeRefusal(err error) error {
 		return errors.New("this relay does not serve that host id: check the #host-id part of the address")
 	case relay.CodeTooManyStreams:
 		return errors.New("the host already has as many connected clients as it accepts: close one and try again")
+	case relay.CodeTooManyPairs:
+		return errors.New("another pairing attempt is in flight for this host, or this machine tried too often: wait a minute and try again")
 	case relay.CodeScopeDenied:
 		return errors.New("this device's token may not read the host: pair with a code from the host")
 	}

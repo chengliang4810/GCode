@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/json"
 	"io"
 	"log"
 	"math/big"
@@ -42,6 +43,10 @@ type relayFixture struct {
 
 	server *relay.Server
 	http   *http.Server
+	// devices is the table the relay and the host share in this fixture: a
+	// pairing exchange through the tunnel writes to it, and the relay then
+	// accepts the token the same process just issued.
+	devices *remote.Devices
 }
 
 func newRelayFixture(t *testing.T) *relayFixture {
@@ -101,6 +106,7 @@ func newRelayFixture(t *testing.T) *relayFixture {
 		clientToken: clientToken,
 		server:      server,
 		http:        httpServer,
+		devices:     devices,
 	}
 }
 
@@ -380,4 +386,66 @@ func TestTunnelExplainsTheRelaysRefusals(t *testing.T) {
 			t.Fatalf("the refusal did not mention the token: %q", got)
 		}
 	})
+}
+
+// TestPairTunnelRedeemsACodeThroughTheRelay 是"新设备首次配对"这一半的端到端
+// 证据：设备手上没有任何令牌，经中继的配对流完成宿主的 TLS，把宿主签发的码
+// 换成令牌；同一个中继进程随即认这个令牌，因为写进的是同一张设备表。
+func TestPairTunnelRedeemsACodeThroughTheRelay(t *testing.T) {
+	fixture := newRelayFixture(t)
+	certificate, roots := selfSigned(t, "127.0.0.1")
+
+	code, _, err := fixture.devices.IssueCode()
+	if err != nil {
+		t.Fatalf("issue a pairing code: %v", err)
+	}
+	handler := http.NewServeMux()
+	handler.HandleFunc("POST /v1/pair", func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Code       string `json:"code"`
+			DeviceName string `json:"deviceName"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&request); err != nil {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		device, token, err := fixture.devices.Pair(request.Code, request.DeviceName)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(struct {
+			Device remote.Device `json:"device"`
+			Token  string        `json:"token"`
+		}{device, token})
+	})
+	serveHost(t, fixture, handler, certificate)
+
+	target, err := contracts.ParseTarget(fixture.wsURL + "#" + fixture.hostID)
+	if err != nil {
+		t.Fatalf("parse the relay address: %v", err)
+	}
+	client, err := remote.NewPairingClientVia(target.Origin, pairTunnelWithRoots(target, roots))
+	if err != nil {
+		t.Fatalf("build a pairing client on the tunnel: %v", err)
+	}
+	defer client.Close()
+	device, err := client.Pair(context.Background(), code, "relay-dial-phone")
+	if err != nil {
+		t.Fatalf("pair through the relay: %v", err)
+	}
+	if device.ID == "" || device.Scope != remote.ScopeControl {
+		t.Fatalf("paired device = %+v, want a control device", device)
+	}
+	token := client.DeviceToken()
+	if _, err := fixture.devices.Authorize(token); err != nil {
+		t.Fatalf("the relay does not accept the token pairing just issued: %v", err)
+	}
+	// 用新令牌开一条普通流：配对不是终点，它换来的凭据必须能立刻用。
+	stream, err := tunnelWithRoots(target, token, roots)(context.Background(), "tcp", target.Origin)
+	if err != nil {
+		t.Fatalf("open a client stream with the new token: %v", err)
+	}
+	_ = stream.Close()
 }
