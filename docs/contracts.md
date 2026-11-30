@@ -30,6 +30,12 @@ a patch the applier cannot merge is reported, not guessed at.
 - Moving rows (`session.reorder`) is not an item op: it still replaces the whole
   section, because one upsert cannot express a reordering of many entries.
 
+Both shapes reach a client's state through the single `contracts.FoldEvent`
+entry: a patch merges on a copy, and a snapshot keeps the collections the host
+marked `filesUnchanged`/`workflowRunsUnchanged`/`automationRunsUnchanged` for
+that subscriber. The desktop shell and the remote client mirror call it, and a
+client must never grow a second "recompute everything from a snapshot" path.
+
 ## Ownership and events
 
 The engine owns providers, sessions, queued input, runs, full execution history,
