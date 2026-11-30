@@ -15,7 +15,9 @@ model, tool, account or workspace capabilities.
 Metadata events carry a typed delta (`contracts.PatchSet`) instead of a whole
 snapshot. A patch either replaces one section (`domains`) or rewrites entries by
 id (`ops`); both may appear in one frame, whole sections first, then ops in wire
-order.
+order. One frame carries one authoritative shape: a patch or a snapshot, never
+both; a domain the patch does not name keeps the consumer's current value, while
+a patch the applier cannot merge is reported, not guessed at.
 
 - `upsert` writes one list entry: an existing id is overwritten in place (its slot
   never moves), a new id is inserted where `position` says.

@@ -157,6 +157,14 @@ POST /v1/commands
 
 `message.delta` 是唯一"尺寸已合格"的现有事件（189 B 实测）；v2 把它更名为 `delta` 帧并保留字段语义。
 
+**一帧只有一种权威形状**：`patch` 或 `snapshot`，两者互斥。
+
+- `patch` 未点名的域 = 客户端保持原值，不需要额外标志。
+- `snapshot` 可以按订阅者省略自上次交付后未变的 `files`、`workflowRuns`、`automationRuns`，
+  并用同名的 `filesUnchanged`/`workflowRunsUnchanged`/`automationRunsUnchanged` 布尔字段声明：
+  标志为 true 时沿用本地集合；**没有标志的空集合表示清空**，不能混用。宿主按订阅者记录
+  已交付的集合代次，首连、重连与背压恢复始终发完整集合并重置代次。
+
 ### 5.2 PatchSet
 
 ```json
