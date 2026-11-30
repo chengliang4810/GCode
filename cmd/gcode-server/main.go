@@ -15,7 +15,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"syscall"
@@ -24,6 +23,7 @@ import (
 	"gcode/internal/applog"
 	"gcode/internal/contracts"
 	"gcode/internal/engine"
+	"gcode/internal/relay"
 	"gcode/internal/remote"
 	"gcode/internal/storage"
 )
@@ -88,6 +88,9 @@ func run() (result error) {
 	privateKey := flag.String("tls-key", "", "TLS private key PEM")
 	selfSigned := flag.Bool("tls-self-signed", false, "Serve a self-signed certificate generated on first start; clients pin its SPKI fingerprint")
 	allowInsecure := flag.Bool("allow-insecure-listen", false, "Allow a non-loopback listener without TLS when a secure tunnel or reverse proxy terminates TLS")
+	relayURL := flag.String("relay", "", "Relay base URL, for example wss://gcode.yixi.top:27656; the host dials out and serves inside the tunnel")
+	relayHostID := flag.String("relay-host-id", "", "Host id registered with the relay (defaults to this host's identity)")
+	relayTokenFile := flag.String("relay-token-file", "", "File holding the paired admin device token used to register with the relay; the token is never passed on the command line")
 	showVersion := flag.Bool("version", false, "Print build, schema and protocol versions and exit")
 	verify := flag.Bool("verify", false, "Check the configuration entry and active data root without changing anything, then exit")
 	probe := flag.Bool("probe", false, "Probe the running server's handshake endpoint and exit")
@@ -174,18 +177,53 @@ func run() (result error) {
 	if err := checkListenerSecurity(listener.Addr(), *certificate != "" || *selfSigned, *allowInsecure); err != nil {
 		return err
 	}
-	switch {
-	case *selfSigned:
-		certificateMaterial, err := remote.EnsureSelfSigned(filepath.Join(store.ConfigDirectory(), "tls"), remote.ListenerSelfSignedHosts(listener.Addr()))
+	// 隧道内必须 TLS：中继只转字节，端到端加密由宿主在流内完成。证书与本地
+	// 监听共用一份，客户端走哪条路径看到的都是同一张。
+	tunnelTLS, selfSignedMaterial, err := tunnelTLSConfig(*certificate, *privateKey, *selfSigned, store.ConfigDirectory(), listener.Addr())
+	if err != nil {
+		return err
+	}
+	if *relayURL != "" && tunnelTLS == nil {
+		return errors.New("--relay needs TLS inside the tunnel: pass --tls-cert and --tls-key, or --tls-self-signed")
+	}
+	if *relayURL != "" {
+		token, err := readRelayToken(*relayTokenFile)
 		if err != nil {
 			return err
 		}
+		hostID := *relayHostID
+		if hostID == "" {
+			hostID = identity.ID
+		}
+		bridge := &relayBridge{
+			server:    server,
+			tlsConfig: tunnelTLS,
+			logger:    log.Default(),
+			hostID:    hostID,
+			dial: func(ctx context.Context) (*relay.Conn, error) {
+				return relay.DialHost(ctx, *relayURL, hostID, token, relay.DialOptions{})
+			},
+		}
+		log.Printf("GCode host registers with the relay at %s as host %s; the public entry is the relay, not a local port",
+			*relayURL, hostID)
+		go func() {
+			if err := bridge.Run(ctx); err != nil {
+				log.Printf("relay bridge stopped: %v", err)
+			}
+		}()
+	} else if loopbackListener(listener.Addr()) {
+		// 默认只监听回环时，运维必须从这句话看出"别人连不上"。
+		log.Printf("no --relay configured: %s accepts this machine's connections only; reach this host from another device through a relay",
+			listener.Addr())
+	}
+	switch {
+	case *selfSigned:
 		// 指纹是客户端钉扎的唯一依据：必须打印出来，且不进任何自动化日志之外的地方。
 		log.Printf("self-signed certificate: fingerprint sha256=%s short=%s notAfter=%s cert=%s",
-			certificateMaterial.Fingerprint, remote.ShortFingerprint(certificateMaterial.Fingerprint),
-			certificateMaterial.NotAfter.UTC().Format(time.RFC3339), certificateMaterial.CertificatePath)
-		fmt.Printf("sha256=%s\n", certificateMaterial.Fingerprint)
-		err = server.ServeTLS(listener, certificateMaterial.CertificatePath, certificateMaterial.PrivateKeyPath)
+			selfSignedMaterial.Fingerprint, remote.ShortFingerprint(selfSignedMaterial.Fingerprint),
+			selfSignedMaterial.NotAfter.UTC().Format(time.RFC3339), selfSignedMaterial.CertificatePath)
+		fmt.Printf("sha256=%s\n", selfSignedMaterial.Fingerprint)
+		err = server.ServeTLS(listener, selfSignedMaterial.CertificatePath, selfSignedMaterial.PrivateKeyPath)
 	case *certificate != "":
 		err = server.ServeTLS(listener, *certificate, *privateKey)
 	default:
