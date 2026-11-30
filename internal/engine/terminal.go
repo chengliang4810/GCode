@@ -178,7 +178,14 @@ func (e *Engine) terminalCommand(ctx context.Context, command contracts.Command,
 				*meta = before
 				return err
 			}
-			e.publishLocked(contracts.Event{Kind: "state.changed"})
+			// Input and clear only write to the PTY: the metadata is committed but
+			// no snapshot section moved, so the frame names none (see
+			// patchEmptyDomains). A resize rewrites the terminal row instead.
+			if command.Kind == "terminal.resize" {
+				e.publishLocked(contracts.Event{Kind: "terminal.resized"})
+			} else {
+				e.publishLocked(contracts.Event{Kind: "terminal.changed"})
+			}
 		} else if meta.Columns != before.Columns || meta.Rows != before.Rows {
 			e.publishLocked(contracts.Event{Kind: "terminal.resized"})
 		}

@@ -94,6 +94,10 @@ func TestConversationSubscribersOwnIndependentScopesAndReleaseBodies(t *testing.
 	core.publishLocked(contracts.Event{Kind: "test.refresh"})
 	core.mu.Unlock()
 	event := <-b
+	// 未登记的 kind 仍走整份快照，scope 过滤规则对两种帧形状都一样。
+	if event.Snapshot == nil {
+		t.Fatalf("an unmapped kind must still publish a full projection: %+v", event)
+	}
 	if len(event.Snapshot.Messages[first]) != 0 || len(event.Snapshot.Messages[second]) != 1 {
 		t.Fatal("later events lost their subscriber scope")
 	}

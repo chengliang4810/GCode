@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"gcode/internal/agent"
@@ -113,16 +114,43 @@ func TestTodoEventsAndResynchronizationCarryLists(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertLatest((<-reconnected).Snapshot.Messages["session"])
-	// Full state publications and slow-consumer recovery use the same view.
+	view := (<-reconnected).Snapshot
+	assertLatest(view.Messages["session"])
+	// Full state publications and slow-consumer recovery use the same view:
+	// a metadata frame is either a typed delta or a whole projection, and the
+	// client reaches the same checklist through contracts.ApplyPatch.
 	core.publishLocked(contracts.Event{Kind: "run.finished"})
-	assertLatest((<-events).Snapshot.Messages["session"])
+	applyTestFrame(t, view, <-events)
+	assertLatest(view.Messages["session"])
 	for range 300 {
 		core.publishLocked(contracts.Event{Kind: "message.changed", Message: &core.state.Messages["session"][0]})
 	}
-	recovered := <-events
-	if recovered.Kind != "snapshot" {
-		t.Fatalf("expected slow-consumer snapshot, got %q", recovered.Kind)
+	var resync *contracts.Event
+	for len(events) > 0 {
+		frame := <-events
+		if frame.Patch != nil || frame.Snapshot != nil {
+			resync = &frame
+		}
 	}
-	assertLatest(recovered.Snapshot.Messages["session"])
+	if resync == nil {
+		t.Fatal("slow-consumer recovery published no resynchronization frame")
+	}
+	applyTestFrame(t, view, *resync)
+	assertLatest(view.Messages["session"])
+}
+
+// applyTestFrame applies one published frame to a client view: a whole
+// projection replaces it, a typed delta rewrites the sections it names.
+func applyTestFrame(t *testing.T, view *contracts.Snapshot, event contracts.Event) {
+	t.Helper()
+	switch {
+	case event.Snapshot != nil:
+		*view = *event.Snapshot
+	case event.Patch != nil:
+		if _, err := contracts.ApplyPatch(view, *event.Patch); err != nil && !errors.Is(err, contracts.ErrStalePatch) {
+			t.Fatalf("apply %s patch: %v", event.Kind, err)
+		}
+	default:
+		t.Fatalf("frame carries neither a patch nor a snapshot: %+v", event)
+	}
 }

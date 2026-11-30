@@ -409,7 +409,13 @@ func (e *Engine) workflowActorPrompt(runID, phaseID string, actor contracts.Work
 			}
 		}
 	}
-	builder.WriteString("\nTask: finish your part and reply with the result.")
+	// 实例自己声明的 prompt 就是它的任务说明；没写时才退回一句通用要求。
+	// 上游结果和参数是事实，不与实例指令争位置：先事实，再任务。
+	task := strings.TrimSpace(actor.Prompt)
+	if task == "" {
+		task = "Finish your part and reply with the result."
+	}
+	builder.WriteString("\nTask: " + task)
 	builder.WriteString("\nIf you need the main agent to clarify something, reply only with " + workflow.QuestionMarker + "your question" + workflow.QuestionMarker + ".")
 	builder.WriteString("\nIf required input is missing and must be supplied by the user, reply only with " + workflow.HoleMarker + "missing input title" + workflow.HoleMarker + ".")
 	builder.WriteString("\nTo publish a deliverable, add " + workflow.ArtifactMarker + "name|content" + workflow.ArtifactMarker + ". A deliverable is not the same as your reply text.")

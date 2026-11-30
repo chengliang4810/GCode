@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -61,6 +62,9 @@ func TestSessionBackgroundTaskPanelLifecycle(t *testing.T) {
 		"command": "sleep 30", "description": "Background check", "run_in_background": true,
 	})
 	id := started.Data.(map[string]any)["backgroundTaskId"].(string)
+	// The subscriber keeps its own view: the first frame is a full snapshot and
+	// every later metadata frame is the typed delta of the sections it changed.
+	var view contracts.Snapshot
 	waitFor := func(status string) {
 		t.Helper()
 		for {
@@ -71,11 +75,19 @@ func TestSessionBackgroundTaskPanelLifecycle(t *testing.T) {
 				if !ok {
 					t.Fatal("subscription closed")
 				}
-				if event.Snapshot != nil {
-					for _, task := range event.Snapshot.BackgroundTasks {
-						if task == (contracts.BackgroundTask{ID: id, SessionID: session.ID, Title: "Background check", Status: status}) {
-							return
-						}
+				switch {
+				case event.Snapshot != nil:
+					view = *event.Snapshot
+				case event.Patch != nil:
+					if _, err := contracts.ApplyPatch(&view, *event.Patch); err != nil && !errors.Is(err, contracts.ErrStalePatch) {
+						t.Fatalf("apply %s patch: %v", event.Kind, err)
+					}
+				default:
+					continue
+				}
+				for _, task := range view.BackgroundTasks {
+					if task == (contracts.BackgroundTask{ID: id, SessionID: session.ID, Title: "Background check", Status: status}) {
+						return
 					}
 				}
 			}

@@ -2,7 +2,6 @@ package engine
 
 import (
 	"errors"
-	"fmt"
 	"log"
 	"slices"
 	"strings"
@@ -10,10 +9,7 @@ import (
 	_ "time/tzdata"
 
 	"gcode/internal/contracts"
-	"github.com/robfig/cron/v3"
 )
-
-var automationCronParser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
 
 func nextAutomation(a contracts.Automation, now time.Time) (time.Time, error) {
 	if !a.Enabled || a.Mode == "manual" {
@@ -28,19 +24,38 @@ func nextAutomation(a contracts.Automation, now time.Time) (time.Time, error) {
 	if a.Mode != "cron" {
 		return time.Time{}, errors.New("unknown schedule mode")
 	}
+	return nextCronAutomation(a, now)
+}
+
+// degradeAutomationLocked parks a definition whose schedule cannot be resolved.
+// The job stays visible and editable, but NextAt is cleared and it is disabled:
+// one unusable cron, timezone or interval must never stop the host or the
+// scheduler loop.
+func (e *Engine) degradeAutomationLocked(a *contracts.Automation, err error) {
+	log.Printf("automation %s (%s) disabled: %v", a.ID, a.Name, err)
+	a.Enabled, a.NextAt = false, time.Time{}
+}
+
+// automationSlotTakenLocked reports whether the due cron slot already has a run.
+// A fall back repeats a wall clock an hour later: the instants differ but the
+// scheduled minute is the same, and it must not run twice. Interval schedules
+// derive NextAt from completion instead, so they are exempt.
+func (e *Engine) automationSlotTakenLocked(a contracts.Automation, due time.Time) bool {
+	if a.Mode != "cron" {
+		return false
+	}
 	loc, err := time.LoadLocation(a.Timezone)
 	if err != nil {
-		return time.Time{}, fmt.Errorf("timezone: %w", err)
+		return false
 	}
-	spec, err := automationCronParser.Parse(a.Cron)
-	if err != nil {
-		return time.Time{}, err
+	slot := due.In(loc).Format("2006-01-02 15:04")
+	for i := len(e.state.AutomationRuns) - 1; i >= 0; i-- {
+		r := e.state.AutomationRuns[i]
+		if r.AutomationID == a.ID {
+			return r.Status != "running" && r.StartedAt.In(loc).Format("2006-01-02 15:04") == slot
+		}
 	}
-	next := spec.Next(now.In(loc))
-	if next.IsZero() {
-		return next, errors.New("cron has no future occurrence")
-	}
-	return next, nil
+	return false
 }
 
 func (e *Engine) automationIndex(id string) int {
@@ -79,6 +94,13 @@ func (e *Engine) activeAutomationIndexes() []int {
 	p.automationActive = slices.DeleteFunc(p.automationActive, func(index int) bool { return e.state.AutomationRuns[index].Status != "running" })
 	return p.automationActive
 }
+
+// The automation paths publish one event each, but the sections those events
+// change depend on the branch: saving, pausing or deleting a definition only
+// rewrites the definitions and their run history, firing one also creates a
+// session, a queued message and a run, and settlement only rewrites a history
+// record plus an interval re-arm. Each site therefore names its own kind; the
+// kind is what carries the domain set to subscribers (see patch.go).
 
 func (e *Engine) automationCommandLocked(command contracts.Command) error {
 	i := e.automationIndex(command.ID)
@@ -166,6 +188,16 @@ func (e *Engine) automationCommandLocked(command contracts.Command) error {
 			if !a.Enabled || a.NextAt.IsZero() || a.NextAt.After(time.Now()) || e.automationBusy(a.ID) {
 				return nil
 			}
+			if e.automationSlotTakenLocked(a, a.NextAt) {
+				// The repeated wall clock after a fall back is the slot that just
+				// ran; move past it instead of running the prompt a second time.
+				if next, err := nextAutomation(a, a.NextAt); err != nil {
+					e.degradeAutomationLocked(&e.state.Automations[i], err)
+				} else {
+					e.state.Automations[i].NextAt = next
+				}
+				break
+			}
 		}
 		return e.fireAutomationLocked(i, time.Now())
 	default:
@@ -186,7 +218,9 @@ func (e *Engine) automationCommandLocked(command contracts.Command) error {
 			}
 		}
 	}
-	e.publishLocked(contracts.Event{Kind: "state.changed"})
+	// A saved, paused or deleted definition only rewrites the definition list and
+	// its run history; the fire path returns above with its own wider kind.
+	e.publishLocked(contracts.Event{Kind: "automation.definitions.changed"})
 	return nil
 }
 
@@ -221,12 +255,20 @@ func (e *Engine) fireAutomationLocked(i int, now time.Time) error {
 	if a.Once {
 		a.Enabled = false
 	}
-	a.NextAt, _ = nextAutomation(a, now)
-	if a.Mode == "interval" {
+	next, nextErr := nextAutomation(a, now)
+	if nextErr != nil {
+		// The definition was due but can no longer be scheduled: still record the
+		// accepted attempt, then park the definition instead of failing the tick.
+		e.degradeAutomationLocked(&a, nextErr)
+	} else if a.Mode == "interval" {
+		// Interval schedules wait for completion, not for a fixed instant.
 		a.NextAt = time.Time{}
+	} else {
+		a.NextAt = next
 	}
 	e.state.Automations[i] = a
-	e.state.AutomationRuns = append(e.state.AutomationRuns, r)
+	// The appended record is running, so trimming never drops it: it stays last.
+	e.state.AutomationRuns = trimAutomationRuns(append(e.state.AutomationRuns, r))
 	// startLocked persists the accepted run and schedule together before launching
 	// the model worker. A restart never replays an accepted prompt.
 	err := preparationErr
@@ -234,21 +276,37 @@ func (e *Engine) fireAutomationLocked(i int, now time.Time) error {
 		err = e.sendLocked(contracts.SendRequest{SessionID: r.SessionID, ProjectID: a.ProjectID, Text: a.Prompt, ModelID: a.ModelID, ReasoningLevel: a.ReasoningLevel, RequestID: r.ID})
 	}
 	if err != nil {
-		j := len(e.state.AutomationRuns) - 1
-		e.state.AutomationRuns[j].Status, e.state.AutomationRuns[j].Error, e.state.AutomationRuns[j].FinishedAt = "failed", err.Error(), now
+		// The appended record is running, so it is still last after trimming.
+		if j := len(e.state.AutomationRuns) - 1; j >= 0 {
+			e.state.AutomationRuns[j].Status, e.state.AutomationRuns[j].Error, e.state.AutomationRuns[j].FinishedAt = "failed", err.Error(), now
+		}
 		if a.Mode == "interval" {
-			e.state.Automations[i].NextAt, _ = nextAutomation(a, now)
+			if next, nextErr := nextAutomation(a, now); nextErr != nil {
+				e.degradeAutomationLocked(&e.state.Automations[i], nextErr)
+			} else {
+				e.state.Automations[i].NextAt = next
+			}
 		}
 		if saveErr := e.persistLocked(r.SessionID); saveErr != nil {
 			return saveErr
 		}
 	}
-	e.publishLocked(contracts.Event{Kind: "state.changed"})
+	// An accepted attempt also created its session, queue slot and run, and this
+	// is the only frame the fire path sends: the kind names all of them. The
+	// session is the event session, so the frame can address that one row (and
+	// that one body) instead of shipping every conversation's row.
+	e.publishLocked(contracts.Event{Kind: "automation.due", SessionID: r.SessionID})
 	// Execution failures are stored in history rather than erasing the attempt.
 	return nil
 }
 
-// recoverAutomationsLocked skips slots missed while the host was offline.
+// recoverAutomationsLocked settles runs the previous host left running, bounds
+// the retained history and re-arms schedules that are missing or overdue.
+//
+// It skips slots missed while the host was offline, and it never fails on a bad
+// definition: an unusable cron, timezone or interval is reported and disabled
+// in place, so one bad job cannot stop the host from starting. The error result
+// stays for the caller's shape; only a degraded definition is reported here.
 func (e *Engine) recoverAutomationsLocked(now time.Time) error {
 	for i := range e.state.AutomationRuns {
 		r := &e.state.AutomationRuns[i]
@@ -265,13 +323,25 @@ func (e *Engine) recoverAutomationsLocked(now time.Time) error {
 			}
 		}
 	}
+	e.state.AutomationRuns = trimAutomationRuns(e.state.AutomationRuns)
 	for i := range e.state.Automations {
 		a := &e.state.Automations[i]
-		if a.NextAt.IsZero() || !a.NextAt.After(now) {
-			next, err := nextAutomation(*a, now)
-			if err != nil {
-				return fmt.Errorf("automation %s: %w", a.Name, err)
+		if !a.Enabled || a.Mode == "manual" {
+			// Nothing to arm. A stale slot would only advertise a time that never
+			// fires, so clear it like the previous host did.
+			if !a.NextAt.IsZero() && !a.NextAt.After(now) {
+				a.NextAt = time.Time{}
 			}
+			continue
+		}
+		next, err := nextAutomation(*a, now)
+		if err != nil {
+			// Validate every armed definition, not only the overdue ones, so an
+			// unusable schedule is reported at startup instead of at fire time.
+			e.degradeAutomationLocked(a, err)
+			continue
+		}
+		if a.NextAt.IsZero() || !a.NextAt.After(now) {
 			a.NextAt = next
 		}
 	}
@@ -310,7 +380,11 @@ func (e *Engine) automationTick(now time.Time) {
 				r.FinishedAt = *run.FinishedAt
 			}
 			if j := e.automationIndex(r.AutomationID); j >= 0 && e.state.Automations[j].Mode == "interval" {
-				e.state.Automations[j].NextAt, _ = nextAutomation(e.state.Automations[j], r.FinishedAt)
+				if next, err := nextAutomation(e.state.Automations[j], r.FinishedAt); err != nil {
+					e.degradeAutomationLocked(&e.state.Automations[j], err)
+				} else {
+					e.state.Automations[j].NextAt = next
+				}
 			}
 			changed = true
 			break
@@ -325,7 +399,9 @@ func (e *Engine) automationTick(now time.Time) {
 			log.Printf("automation settlement: %v", err)
 			return
 		}
-		e.publishLocked(contracts.Event{Kind: "state.changed"})
+		// Settlement copies a finished run into its history record and may re-arm
+		// an interval definition; it never touches a session, message or run.
+		e.publishLocked(contracts.Event{Kind: "automation.runs.changed"})
 	}
 }
 
@@ -362,8 +438,21 @@ func (e *Engine) runAutomationScheduler() {
 		case <-e.background.Done():
 			return
 		case now := <-ticker.C:
-			e.automationTick(now)
-			e.fireDueAutomations(now)
+			e.runAutomationCycle(now)
 		}
 	}
+}
+
+// runAutomationCycle is the scheduler's unit of work, isolated so that one
+// unexpected failure cannot end the loop and leave every schedule unserved for
+// the rest of the host's life. A cycle that recovers is logged and retried on
+// the next tick; the definition-level degradations above are the normal path.
+func (e *Engine) runAutomationCycle(now time.Time) {
+	defer func() {
+		if failure := recover(); failure != nil {
+			log.Printf("automation scheduler: %v", failure)
+		}
+	}()
+	e.automationTick(now)
+	e.fireDueAutomations(now)
 }

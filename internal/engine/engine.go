@@ -523,7 +523,21 @@ func (e *Engine) refreshProvidersLocked() {
 	}
 	e.settleModelCatalogLocked()
 }
+
+// publishLocked 发布一个元数据事件：帧里的条目增量由 patch.go 的登记表决定。
 func (e *Engine) publishLocked(event contracts.Event) {
+	e.publishWithEntryOpsLocked(event, nil)
+}
+
+// publishWithEntryOpsLocked 是 publishLocked 加上“站点自证的条目增量”：有些站点在
+// 改动的那一刻才知道事件前的值（目前是 project.files.changed 的文件树 diff），编码器
+// 只看得到事件后的投影，于是站点把 before + ops 一起交上来，编码器用
+// contracts.VerifyEntryOps 现场重放，重放结果与事件后区段不相等就退回整域
+// （见 patch.go 的 patchVerifiedEntryOps）。
+//
+// delta 只有对不受 scope 过滤的区段才成立：同一份 ops 要发给每个订阅者，而客户端
+// 此刻的状态就是宿主事件前的状态。
+func (e *Engine) publishWithEntryOpsLocked(event contracts.Event, delta patchEntryDelta) {
 	e.state.Revision++
 	e.sequence++
 	event.SchemaVersion = contracts.SchemaVersion
@@ -598,11 +612,19 @@ func (e *Engine) publishLocked(event contracts.Event) {
 			value := *event.ExitCode
 			owned.ExitCode = &value
 		}
+		// A metadata event carries the typed delta of the sections it changed.
+		// The whole projection stays as the fallback for kinds that cannot be
+		// expressed as domains: a frame is always one authoritative shape,
+		// never a snapshot plus a patch and never a partial patch.
 		if event.Message == nil && event.Kind != "message.delta" {
-			retain := e.subscriberCollectionRetention(subID)
-			snapshot := snapshotFor(scope, retain)
-			owned.FilesUnchanged, owned.WorkflowRunsUnchanged, owned.AutomationRunsUnchanged = retain.files, retain.workflows, retain.automations
-			owned.Snapshot = &snapshot
+			if patch, ok := e.patchLocked(event, scope, delta); ok {
+				owned.Patch = &patch
+			} else {
+				retain := e.subscriberCollectionRetention(subID)
+				snapshot := snapshotFor(scope, retain)
+				owned.FilesUnchanged, owned.WorkflowRunsUnchanged, owned.AutomationRunsUnchanged = retain.files, retain.workflows, retain.automations
+				owned.Snapshot = &snapshot
+			}
 		}
 		if event.Message != nil {
 			if slices.Contains(scope, event.SessionID) {
@@ -622,7 +644,10 @@ func (e *Engine) publishLocked(event contracts.Event) {
 				e.rememberCollectionGeneration(subID)
 			}
 		default:
-			// A slow consumer gets a complete resynchronization instead of a gap.
+			// A slow consumer gets a complete resynchronization instead of a gap:
+			// drop the backlog and send one full snapshot. The frame is stamped as
+			// "snapshot" and carries no partial-collection flags, so the consumer
+			// rebuilds every section instead of trusting a delta it may have missed.
 			e.refreshPublishedFilesLocked()
 			for len(ch) > 0 {
 				<-ch

@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -486,9 +487,29 @@ func TestSubscriberSnapshotsHaveIndependentOwnership(t *testing.T) {
 		t.Fatal(err)
 	}
 	one, two := <-first, <-second
-	one.Snapshot.Sessions[0].Title = "subscriber mutation"
+	// 每条订阅都拿到自己的应用器视图：改动一方的视图不得影响另一方或宿主。
+	firstView, secondView := contracts.Snapshot{}, contracts.Snapshot{}
+	for _, pair := range []struct {
+		view  *contracts.Snapshot
+		event contracts.Event
+	}{{&firstView, one}, {&secondView, two}} {
+		if pair.event.Snapshot != nil {
+			*pair.view = *pair.event.Snapshot
+			continue
+		}
+		if pair.event.Patch == nil {
+			t.Fatalf("event carries neither a patch nor a snapshot: %+v", pair.event)
+		}
+		if _, err := contracts.ApplyPatch(pair.view, *pair.event.Patch); err != nil && !errors.Is(err, contracts.ErrStalePatch) {
+			t.Fatalf("subscription patch does not apply: %v", err)
+		}
+	}
+	if len(firstView.Sessions) == 0 || len(secondView.Sessions) == 0 {
+		t.Fatalf("subscriptions did not carry the created session: %d / %d", len(firstView.Sessions), len(secondView.Sessions))
+	}
+	firstView.Sessions[0].Title = "subscriber mutation"
 	snapshot, _ := core.Snapshot(ctx)
-	if two.Snapshot.Sessions[0].Title == "subscriber mutation" || snapshot.Sessions[0].Title == "subscriber mutation" {
+	if secondView.Sessions[0].Title == "subscriber mutation" || snapshot.Sessions[0].Title == "subscriber mutation" {
 		t.Fatal("subscriber mutated another owner's state")
 	}
 }

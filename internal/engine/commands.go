@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -132,6 +133,9 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 	var deletedRecord string
 	var deletedAttachmentIDs []string
 	var deletedOutputFiles []string
+	// createdSession is the row a create branch just prepended: the frame names it
+	// so the patch can address that one entry instead of the whole section.
+	var createdSession string
 	requiredSessions := []string{affectedSession}
 	defer func() {
 		if resultErr != nil {
@@ -231,7 +235,7 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 			if stopped {
 				// Subscribers must see the request before the run can settle;
 				// the lock keeps settlement from interleaving with the mark.
-				e.publishLocked(contracts.Event{Kind: "state.changed", SessionID: command.SessionID})
+				e.publishLocked(contracts.Event{Kind: "run.stopping", SessionID: command.SessionID})
 			}
 			run.cancel()
 		}
@@ -420,6 +424,7 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		if err != nil {
 			return err
 		}
+		createdSession = session.ID
 		e.state.Sessions[e.sessionIndex(session.ID)].CreationRequestID = command.RequestID
 	case "session.branch", "session.sidechat":
 		parentID := command.SessionID
@@ -768,8 +773,114 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 			}
 		}
 	}
-	e.publishLocked(contracts.Event{Kind: "state.changed"})
+	if createdSession != "" {
+		affectedSession = createdSession
+	}
+	e.publishCommandChangedLocked(command.Kind, affectedSession, patchSettingsDeltaLocked(command.Kind, before.Settings, e.state.Settings))
 	return nil
+}
+
+// patchSettingsDeltaLocked 是 settings.update 的站点自证增量：事件前的 Settings 就
+// 在命令事务的 before 快照里，所以“哪些字段变了”不用猜——按 contracts 的路径词表
+// 逐条比对，只把变了的字段放进一条 `patchSettings` op。
+//
+// 发不发得出来由编码器现场重放决定（patch.go 的 patchVerifiedEntryOps）：词表之外的
+// 字段（sidebarWidth、general.* 等等）一变，重放就不可能等于事件后的设置，帧自动退回
+// 整域——4034 B 的整段仍然是对这种变化的唯一表达，不是遗漏。
+//
+// 不是 settings.update 的命令返回 nil：“没有站点自证”与“这一段没变”是两件事
+// （见 patchEntryDelta 的说明）。
+func patchSettingsDeltaLocked(kind string, before, after contracts.Settings) patchEntryDelta {
+	if kind != "settings.update" {
+		return nil
+	}
+	encodedBefore, err := json.Marshal(before)
+	if err != nil {
+		return nil
+	}
+	beforeFields, afterFields := contracts.SettingsFieldValues(before), contracts.SettingsFieldValues(after)
+	changed := make(map[string]any, len(afterFields))
+	for _, path := range contracts.SettingsFieldPaths() {
+		if beforeFields[path] != afterFields[path] {
+			changed[path] = afterFields[path]
+		}
+	}
+	var ops []contracts.PatchOp
+	if len(changed) > 0 {
+		value, err := json.Marshal(changed)
+		if err != nil {
+			return nil
+		}
+		ops = []contracts.PatchOp{{
+			Domain: contracts.DomainSettings,
+			Op:     contracts.PatchOpPatchSettings,
+			Value:  value,
+		}}
+	}
+	return patchEntryDelta{contracts.DomainSettings: patchDomainDelta{Before: encodedBefore, Ops: ops}}
+}
+
+// publishCommandChangedLocked publishes the one frame a dispatched command sends.
+// Each branch names the sections that command wrote, so subscribers get a typed
+// delta instead of the whole projection. sessionID is the event session: the
+// session the command touched, empty when the command is host-wide or touches
+// several rows. delta is the site-certified entry delta of that command (nil for
+// every command that has none): the settings branch folds the changed fields into
+// one patchSettings op and falls back to the whole section when the change is
+// outside the field vocabulary (see patchSettingsDeltaLocked).
+//
+// The default keeps the catch-all kind on purpose: those commands write sections
+// the patch vocabulary cannot express yet, so the only honest frame is the full
+// projection. patchSnapshotOnly carries that reason; the list is
+//   - project.create/rename/delete/files.refresh and session.project.reorder:
+//     Projects has no patch domain (and delete also rewrites Files);
+//   - provider.save/reorder/delete and providers.refresh/catalog.retry:
+//     customProviders has no patch domain;
+//   - file.open/save/create/rename/delete: the file command also rewrites the
+//     project row's FilesState;
+//   - session.storage.retry: the retry reloads a body, so Sessions, Messages
+//     and ContextUsage move together.
+func (e *Engine) publishCommandChangedLocked(kind, sessionID string, delta patchEntryDelta) {
+	switch kind {
+	case "session.create":
+		// A new conversation prepends one session row and its empty body. The
+		// row is named so the frame can carry that single entry with
+		// position:"head" (the host prepends, see newSessionLocked).
+		e.publishLocked(contracts.Event{Kind: "session.created", SessionID: sessionID})
+	case "session.sidechat", "session.fork":
+		// The copy carries the parent's body into the new session.
+		e.publishLocked(contracts.Event{Kind: "session.forked"})
+	case "session.update", "session.archive", "session.acknowledge":
+		// Each of these writes exactly one session row, so the frame can address
+		// that entry. Archiving also drops the session's queued rows, which is
+		// why the queue is named; "session.updated" is taken by the
+		// title/branch path (Sessions only).
+		e.publishLocked(contracts.Event{Kind: "session.edited", SessionID: sessionID})
+	case "session.reorder":
+		// 一条重排改写的是**每一行**的 GroupID/GroupOrder（session_reorder.go），
+		// 不是列表顺序：e.state.Sessions 的切片顺序一个下标都不动，所以
+		// `reorder` op（一次排列）与它对不上——把两条形状混进同一帧会让客户端
+		// 收到“顺序变了”和“顺序没变”两个相反的声明。这里保留整段 Sessions，
+		// 实测字节与证伪过程见 patch_ops_test.go 的
+		// TestPatchEntryOpsKeepTheRemainingFramesUnderR1 与
+		// TestPatchReorderCannotExpressTheSessionReorderBranch。
+		e.publishLocked(contracts.Event{Kind: "session.edited"})
+	case "session.delete":
+		e.publishLocked(contracts.Event{Kind: "session.deleted"})
+	case "group.create", "group.rename", "group.delete", "group.reorder":
+		// Deleting a group rewrites its members' group fields.
+		e.publishLocked(contracts.Event{Kind: "session.groups.changed"})
+	case "queue.remove", "queue.move", "queue.steer":
+		e.publishLocked(contracts.Event{Kind: "queue.changed"})
+	case "settings.update":
+		// 字段级增量：只带变了的字段（词表见 contracts.SettingsFieldPaths）；
+		// 词表之外的变化由编码器重放失败后自动退回整域。
+		e.publishWithEntryOpsLocked(contracts.Event{Kind: "settings.changed"}, delta)
+	case "device.rename":
+		e.publishLocked(contracts.Event{Kind: "device.changed"})
+	default:
+		e.publishLocked(contracts.Event{Kind: "state.changed"})
+	}
 }
 
 // automationOwnsRunLocked reports whether a live automation attempt owns the
@@ -841,6 +952,9 @@ func (e *Engine) newSessionLocked(projectID, title, rootID string) (contracts.Se
 	if len(e.state.Models) > 0 {
 		session.ModelID = e.state.Models[0].ID
 	}
+	// 新会话插在列表首位：移动端按快照顺序渲染。条目级 upsert 用
+	// position:"head" 表达同一件事（见 patch.go 的 patchEntryOpKinds），
+	// 两边顺序因此逐字段相等。
 	e.state.Sessions = append([]contracts.Session{session}, e.state.Sessions...)
 	e.loadedSessions[session.ID] = true
 	e.state.Messages[session.ID] = []contracts.Message{}
