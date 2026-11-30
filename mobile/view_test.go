@@ -129,9 +129,12 @@ func TestScreensBuildAtPortraitLandscapeAndTabletSizes(t *testing.T) {
 		name string
 		w, h int
 	}{
-		{"portrait 1080x2400", 1080, 2400},
-		{"landscape 2400x1080", 2400, 1080},
-		{"tablet 1600x2560", 1600, 2560},
+		// The tester measures in DIPs, like the window does: an OPPO PDKM00 is
+		// 1080x2400 at 480 dpi, which is 360x800 DIPs, and a 1600x2560 tablet is
+		// 800x1280.
+		{"portrait 360x800", 360, 800},
+		{"landscape 800x360", 800, 360},
+		{"tablet 800x1280", 800, 1280},
 	}
 	for _, size := range sizes {
 		t.Run(size.name, func(t *testing.T) {
@@ -162,6 +165,26 @@ func TestScreensBuildAtPortraitLandscapeAndTabletSizes(t *testing.T) {
 				if !tt.HasText(want) {
 					t.Fatalf("the transcript lost %q at %s: %v", want, size.name, tt.Texts())
 				}
+			}
+
+			// The composer row has to reach across the window at every shape. It
+			// used to keep the width of its own content, so on a landscape phone
+			// the field sat in the left corner with half the screen empty, and a
+			// tap in the middle of the row missed it
+			// (docs/investigations/mobile-shapes-2026-12-01/report.md).
+			send, ok := tt.Find(a.t("Send"))
+			if !ok {
+				t.Fatalf("the transcript lost its send button at %s", size.name)
+			}
+			tt.ClickAt(float32(size.w)/2, send.Y+send.H/2)
+			tt.Frame()
+			if active, _ := tt.TextInputActive(); !active {
+				t.Fatalf("a tap in the middle of the composer row missed the field at %s", size.name)
+			}
+			tt.Type("hi")
+			tt.Frame()
+			if a.draft != "hi" {
+				t.Fatalf("the field at %s did not take the text: %q", size.name, a.draft)
 			}
 		})
 	}

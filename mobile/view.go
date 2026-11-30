@@ -149,7 +149,11 @@ func (a *app) transcriptView(c *ui.Context) {
 	})
 	rows := a.link.transcript(a.openSession)
 	ui.Scroll(c).Fill().Children(func() {
-		ui.Column(c).Padding(16).Gap(12).Children(func() {
+		// The column fills the width the window gives it, and the composer row
+		// fills the column: on a landscape phone (2400x1080) a composer sized by
+		// its own content sits in the left corner and leaves half the screen
+		// empty (docs/mobile-client.md §6.3).
+		ui.Column(c).FillWidth().Padding(16).Gap(12).Children(func() {
 			if len(rows) == 0 {
 				ui.Text(c, a.t("This conversation has no messages yet.")).TextColor(t.TextMuted)
 			}
@@ -170,9 +174,9 @@ func (a *app) transcriptView(c *ui.Context) {
 				ui.Text(c, a.notice).FontSize(13).TextColor(t.TextMuted)
 			}
 			ui.Divider(c)
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
 				ui.Row(c).Grow(1).Basis(0).Children(func() {
-					ui.TextInput(c, &a.draft).Placeholder(a.t("Message the host"))
+					ui.TextInput(c, &a.draft).FillWidth().Placeholder(a.t("Message the host"))
 				})
 				if ui.Button(c, a.t("Send")).Clicked() {
 					a.send()
