@@ -40,8 +40,13 @@ const (
 type pairedRegistry struct {
 	mu      sync.Mutex
 	devices map[string]remote.Device
-	lastAdd time.Time
-	now     func() time.Time
+	// lastAdd is when a device was last announced; pairedAt is when a pairing
+	// stream was last opened. The second one matters because the announcement
+	// and the device's first authenticated connection race: the stream opening
+	// is the earliest moment that race can start.
+	lastAdd  time.Time
+	pairedAt time.Time
+	now      func() time.Time
 }
 
 func newPairedRegistry() *pairedRegistry {
@@ -75,11 +80,24 @@ func (r *pairedRegistry) lookup(tokenHash string) (remote.Device, bool) {
 	return device, ok
 }
 
-// warm reports whether an announcement arrived recently enough that one might
-// still be in flight. Outside that window an unknown credential is simply
-// unknown.
+// notePairing records that a pairing stream just opened. The device's first
+// authenticated connection can arrive before the announcement does, so the
+// catch-up window has to start at the stream, not at the announcement.
+func (r *pairedRegistry) notePairing() {
+	r.mu.Lock()
+	r.pairedAt = r.now()
+	r.mu.Unlock()
+}
+
+// warm reports whether a pairing happened recently enough that an announcement
+// might still be in flight. Outside that window an unknown credential is simply
+// unknown, and is refused without waiting.
 func (r *pairedRegistry) warm() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return !r.lastAdd.IsZero() && r.now().Sub(r.lastAdd) < pairedSettle
+	now := r.now()
+	if !r.lastAdd.IsZero() && now.Sub(r.lastAdd) < pairedSettle {
+		return true
+	}
+	return !r.pairedAt.IsZero() && now.Sub(r.pairedAt) < pairedSettle
 }

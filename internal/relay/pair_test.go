@@ -306,14 +306,19 @@ func TestPairRouteNeedsTheDeviceTableNotAToken(t *testing.T) {
 // 同步的设备表。
 func TestAnnouncedDeviceIsAcceptedWithoutTheCopiedTable(t *testing.T) {
 	f, host := pairFixture(t, PairLimits{})
+	results := acceptWithin(t, host)
+
+	// 真实顺序：配对流先开，宿主随后通告新设备，设备再连回来。通告帧与那次连接
+	// 走两条不同的连接，所以等待窗口从"配对流打开"开始算。
+	pair := dialPair(t, f)
+	stream := awaitAccepted(t, results)
+	_ = pair.Close()
+	_ = stream.Close()
+	awaitNoPairs(t, f)
 
 	token := "announced-" + "device-" + "token-for-the-relay"
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if _, err := DialClient(ctx, f.baseURL, f.hostID, token, DialOptions{}); err == nil {
-		t.Fatal("the relay accepted a token that is neither in its table nor announced")
-	}
-
 	if err := host.AnnounceDevice("dev_announced", "control", remote.TokenHash(token)); err != nil {
 		t.Fatalf("announce the device: %v", err)
 	}

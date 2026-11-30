@@ -145,6 +145,10 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, CodeUpgradeFailed, "websocket upgrade failed: "+err.Error())
 		return
 	}
+	// The catch-up window starts here: the host announces the new device before
+	// it answers, but that frame and the device's next connection travel on
+	// different connections.
+	s.hub.paired.notePairing()
 	s.logger.Printf("relay pairing stream opened: host=%s from=%s", s.hostID, origin)
 	s.hub.servePair(conn, s.hostID, origin)
 	s.logger.Printf("relay pairing stream closed: host=%s from=%s", s.hostID, origin)
