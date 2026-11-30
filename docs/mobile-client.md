@@ -150,7 +150,29 @@ adb shell "am start -a android.intent.action.VIEW \
 放进包装器缓存并在 `mobile/.mygo/android/` 放一个等价的 `gradlew.bat`（该目录被
 `.gitignore` 忽略，不进仓库）。上游补齐后删除该绕过。
 
-## 6. 已完成与仍未做（未做的不得当成已完成）
+## 6. 复制正文
+
+手机是 MyGo 自绘 UI，文本没有系统的选择手柄：长按选不中，也没有「复制」菜单，所以读者
+拿不走正文（`docs/investigations/relay-only-2026-12-01/polish.md` §4 记的就是这条）。
+做法是**每条消息一个可见入口**，不做拖选：
+
+| 项 | 约定 |
+| --- | --- |
+| 位置 | 对话页每条有正文的消息，作者行右侧（`mobile/view.go` 的 `copyEntry`，作者名 `Grow(1)` 把入口推到右边） |
+| 内容 | 该条消息的 `row.Text`：多个 text 块按顺序拼接；工具摘要与推理文本不复制 |
+| 写入 | `ui.Context.WriteClipboardThen` → `ui/window.go` 的 `windowHost` → Android `HostImpl.setClipboardText`（MyGo 侧无需补丁） |
+| 反馈 | 就地变「已复制」1.5 秒再变回「复制」；写入失败变「复制失败，请重试」。不用 toast：手机上的 toast 在底部，会盖住输入行 |
+| 文案 | 复用 `internal/i18n/zh-CN.json` 的 `Copy`/`Copied`/`Copy failed. Try again.`，没有新增条目 |
+
+**入口必须自己画字**：`Element.Label` 只给无障碍树起名字、不画像素。第一版只写了
+`button.Label("复制")`，无障碍树里有这个按钮，真机上那块是纯白（截图比对才发现）。
+现在按钮里放一个 `ui.Text` 子元素，并由 `TestCopyEntryPaintsItsLabel` 按像素盯着。
+
+仍未做：拖选与只复制一句（自绘文本没有系统选择手柄，要做得自己实现选择与手柄）；
+富文本格式（只给纯文本）。证据与真机过程见
+`docs/investigations/mobile-copy-2026-12-01/report.md`。
+
+## 7. 已完成与仍未做（未做的不得当成已完成）
 
 已完成（2026-12-01 真机，证据见 `docs/investigations/mygo-mobile-2026-12-01/`）：
 配对、会话列表、经公网直连宿主完成一轮真实任务（图书系统，真实供应商）、对话回看、

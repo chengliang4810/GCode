@@ -1,0 +1,33 @@
+复制 → 系统剪贴板 → 粘贴核对（真机 MZUSYDUOMF5TDIU8，2026-12-01 06:43–06:44）
+
+APK：build/mobile/android/gcode-0.0.9.apk
+sha256  a5df80faa151aba31b5ab0fcbf11e91d204df4c4a07a3d01d853aaf22adebd77
+大小    16 366 451 字节
+包名    dev.gcode.mobile，versionName 0.0.9（adb install -r，Success）
+
+步骤
+1. 深链连宿主：gcode://connect?host=wss%3A%2F%2Fgcode.yixi.top%3A27656%23wpocworx
+2. 打开第一个会话（图书系统那轮，2 条用户消息 + 助手回复）。
+3. 点第一条消息作者行右侧的「复制」：该条变「已复制」，其余仍是「复制」
+   （截图在 docs/investigations/mobile-shapes-2026-12-01/evidence/copy-feedback-copied.png）。
+   复制前剪贴板里是上一次的 "list the books"。
+4. 滚到底，点输入框聚焦：输入法候选栏的剪贴板候选项从 "list the books" 变成
+   「在当前工作目录用 python3 …」（copy-paste-menu.png），说明系统剪贴板已被这次点按改写。
+5. 走输入框的系统粘贴菜单（「粘贴」）→ 输入框里出现该条正文
+   （copy-pasted-into-composer.png）。
+
+机器核对（不靠肉眼）
+- 粘贴后立刻 uiautomator dump → evidence/composer-after-paste.xml，
+  取 EditText 的 text（199 个字符）。
+- 清空输入框后再 dump 一次 → evidence/transcript-for-compare.xml，
+  取同一条消息的正文节点（同一段 199 个字符）。
+- 两次取到的字符串完全相等（199 = 199，逐字符相等）。
+
+结论
+点「复制」写进系统剪贴板的就是那一条消息的正文：不是整页、不是别的消息，
+且别的应用（这里是输入法/系统粘贴）读得到。
+
+没做/没验
+- adb shell cmd clipboard get 在 Android 12 上返回 "No shell command implementation."，
+  dumpsys clipboard 也读不到内容，所以用粘贴回输入框代替直接读剪贴板。
+- 英文界面与横屏的真机点按未做（见 report.md §6）。
