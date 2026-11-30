@@ -29,6 +29,8 @@ type browser struct {
 	address      string
 	pageURL      string
 	nextURLCheck time.Time
+	device       int
+	viewport     ui.Handle
 	view         *mygo.WebView
 	off          []func()
 	zoom         float64
@@ -38,6 +40,19 @@ type browser struct {
 	focusBody    bool
 	addressInput ui.Handle
 	focusAddress bool
+}
+
+var browserDevices = [...]struct {
+	name          string
+	width, height int
+}{
+	{name: "Desktop viewport"},
+	{name: "iPhone SE", width: 375, height: 667},
+	{name: "iPhone 13 / 14", width: 390, height: 844},
+	{name: "iPhone 15 Pro Max", width: 430, height: 932},
+	{name: "Pixel 7", width: 412, height: 915},
+	{name: "iPad mini", width: 744, height: 1133},
+	{name: "iPad Air 11″", width: 820, height: 1180},
 }
 
 // NormalizeURL accepts HTTP(S) navigation only. App pages and local files
@@ -337,6 +352,24 @@ func (s *State) browserView(c *ui.Context, id string) {
 			}
 		})
 		if b.file == "" {
+			deviceColor := p.Muted
+			if b.device != 0 {
+				deviceColor = p.Accent
+			}
+			ui.ButtonBase(c.Key("browser-mobile:"+id)).Label(tr(c, "Device viewport")).Tooltip(tr(c, "Device viewport")).
+				Size(24, 24).Radius(6).PopoverMenuButton(func(menu *ui.Menu) {
+				for index, device := range browserDevices {
+					label := tr(c, device.name)
+					if index != 0 {
+						label = fmt.Sprintf("%s · %d × %d", label, device.width, device.height)
+					}
+					if menu.Item(label).Radio(index == b.device).Chosen() && index != b.device {
+						b.stopAnnotation()
+						b.device = index
+					}
+				}
+			}).Children(func() { ui.Icon(c, assets.Icon("smartphone")).Size(14, 14).TextColor(deviceColor) })
+
 			services := c.Services()
 			label := "Annotate an element"
 			if b.annotation != nil {
@@ -361,17 +394,52 @@ func (s *State) browserView(c *ui.Context, id string) {
 		return
 	}
 	if b.view != nil {
-		page := b.view.Page()
-		body := ui.WebView(c, b.view).Bind(&b.body).Grow(1).FillWidth().OnShortcut(ui.Cmd, ui.KeyEqual, func() { b.zoom = min(b.zoom+.1, 3); page.SetZoomFactor(b.zoom) }).OnShortcut(ui.Cmd, ui.KeyMinus, func() { b.zoom = max(b.zoom-.1, .25); page.SetZoomFactor(b.zoom) })
-		if b.focusBody {
-			body.Focus()
-			b.focusBody = false
-		}
+		b.renderPage(c)
 		return
 	}
 	ui.Column(c).Grow(1).FillWidth().Center().Gap(12).Children(func() {
 		ui.Text(c, tr(c, "Open a website")).FontSize(design.TextSize(c, design.TextLarge))
 		ui.Text(c, b.data.URL).TextColor(p.Muted)
+	})
+}
+
+func (b *browser) renderPage(c *ui.Context) {
+	const (
+		gutter = 12
+		bezel  = 9
+		rim    = 1
+	)
+	bounds := b.viewport.Bounds(c)
+	viewport := ui.Column(c).Bind(&b.viewport).Grow(1).FillWidth().Clip()
+	viewport.Children(func() {
+		frame := ui.Column(c).Grow(1).FillWidth()
+		if b.device != 0 {
+			device := browserDevices[b.device]
+			w := float32(device.width + 2*(bezel+rim))
+			h := float32(device.height + 2*(bezel+rim))
+			scale := float32(1)
+			if bounds.W > 2*gutter && bounds.H > 2*gutter {
+				scale = min(1, (bounds.W-2*gutter)/w, (bounds.H-2*gutter)/h)
+			}
+			// The native WebView keeps its layout size under a UI transform.
+			frame.Absolute().Top(gutter).Left(max(0, (bounds.W-w*scale)/2)).Size(w, h).
+				TransformOrigin(0, 0).Scale(scale, scale).
+				Padding(bezel).Radius(30).
+				Background(ui.RGB(25, 26, 29)).Border(rim, ui.RGB(83, 85, 92))
+		}
+		page := b.view.Page()
+		frame.Children(func() {
+			body := ui.WebView(c.Key("browser-page:"+b.data.ID), b.view).Bind(&b.body).Grow(1).FillWidth().
+				OnShortcut(ui.Cmd, ui.KeyEqual, func() { b.zoom = min(b.zoom+.1, 3); page.SetZoomFactor(b.zoom) }).
+				OnShortcut(ui.Cmd, ui.KeyMinus, func() { b.zoom = max(b.zoom-.1, .25); page.SetZoomFactor(b.zoom) })
+			if b.device != 0 {
+				body.Radius(20)
+			}
+			if b.focusBody {
+				body.Focus()
+				b.focusBody = false
+			}
+		})
 	})
 }
 

@@ -72,7 +72,16 @@ func TestDesktopLocalTranscriptLinks(t *testing.T) {
 				}
 				pageRequests.Add(1)
 				w.Header().Set("Content-Type", "text/html; charset=utf-8")
-				fmt.Fprint(w, `<!doctype html><html><head><title>NATIVE LOCAL LINK PAGE</title><link rel="icon" href="data:,"></head><body><h1>Loopback link opened inside GCode</h1></body></html>`)
+				fmt.Fprint(w, `<!doctype html><html><head><title>NATIVE LOCAL LINK PAGE</title><link rel="icon" href="data:,"></head><body><h1>Loopback link opened inside GCode</h1><script>
+const phone = matchMedia('(width: 390px) and (height: 844px)');
+const tablet = matchMedia('(width: 820px) and (height: 1180px)');
+function updateRoute() {
+  const next = phone.matches ? '#phone' : tablet.matches ? '#tablet' : '#desktop';
+  if (location.hash !== next) history.pushState(null, '', next);
+}
+phone.addEventListener('change', updateRoute);
+tablet.addEventListener('change', updateRoute);
+</script></body></html>`)
 			}))
 			defer page.Close()
 			pageURL := page.URL + "/links-proof"
@@ -403,6 +412,33 @@ func TestDesktopLocalTranscriptLinks(t *testing.T) {
 				return nil
 			})
 			app.capture("loopback-browser")
+			app.act("expand-workspace", "press", "")
+			mobileKey := app.awaitKeyPrefix("browser-mobile:")
+			for _, device := range []struct{ label, hash string }{
+				{"iPhone 13 / 14 · 390 × 844", "#phone"},
+				{"iPad Air 11″ · 820 × 1180", "#tablet"},
+				{"Desktop viewport", "#desktop"},
+			} {
+				app.act(mobileKey, "press", "")
+				app.pressLinkLabel("menuItemRadio", device.label)
+				app.await("webpage media query and address bar reflect "+device.hash, func() error {
+					tree, err := app.linkTree()
+					if err != nil {
+						return err
+					}
+					for _, node := range tree.Nodes {
+						if node.Label == "Website address" && node.Value == pageURL+device.hash {
+							return nil
+						}
+					}
+					return fmt.Errorf("address bar did not show %s", pageURL+device.hash)
+				})
+				app.capture("loopback-" + device.hash[1:])
+			}
+			if got := pageRequests.Load(); got != 1 {
+				t.Fatalf("switching viewport reloaded the page: %d requests", got)
+			}
+			app.act("expand-workspace", "press", "")
 			app.assertLinkDraft(draft)
 			app.await("link actions preserve the central session and its history", func() error {
 				current, err := activityDiskSnapshot(data)
