@@ -46,7 +46,7 @@
       "id": "R1",
       "claim": "single metadata patch frame stays within the mobile budget",
       "threshold": "<= 2048 B raw",
-      "current": "item-level ops keep run/session/created/edited frames ≤2048 B (767–793 B on the 12-session fixture); settings/metrics and the reorder branch still whole-section",
+      "current": "item-level ops keep registered-domain frames ≤2048 B (767–1238 B on the 12-session and live fixtures); settings/metrics and the reorder branch still whole-section",
       "status": "implemented",
       "phase": "S2",
       "test": "internal/remote/protocol_budget_test.go",
@@ -56,7 +56,7 @@
       "id": "R2",
       "claim": "one conversation round of 10 events stays within the mobile budget",
       "threshold": "<= 65536 B raw",
-      "current": "mock turn ≤65536 B with ops; real long-session fixture still pending",
+      "current": "mock turn ≤65536 B with ops (3188 B over four registered frames); real long-session fixture still pending",
       "status": "implemented",
       "phase": "S2",
       "test": "internal/remote/protocol_budget_test.go",
@@ -121,10 +121,10 @@
       "id": "R9",
       "claim": "gzip event stream flushes per frame",
       "threshold": "each frame arrives before the next one is produced (<= 50 ms locally)",
-      "current": "no compression implemented",
-      "status": "not-implemented",
+      "current": "gzip on the event stream with per-frame flush; removing gzip.Flush() fails the test (first and later frames ≤50 ms locally)",
+      "status": "implemented",
       "phase": "S2",
-      "test": "internal/remote/TestEventStreamGzipFlush"
+      "test": "internal/remote/TestEventGzipFlushesEveryFrame"
     },
     {
       "id": "R10",
@@ -139,8 +139,8 @@
       "id": "R11",
       "claim": "pairing enforces TTL, single use, rate limits and constant-time compares",
       "threshold": "table-driven cases all pass; non-TTY --pair prints no pairing code and writes pairing-code with mode 0600, deleted after use and after TTL",
-      "current": "no pairing; single static bearer token (cmd/gcode-server/main.go:64-84)",
-      "status": "not-implemented",
+      "current": "pairing codes with TTL, single use, rate limit and constant-time compare; non-TTY --pair writes pairing-code 0600 and removes it after use (rm2 host run)",
+      "status": "implemented",
       "phase": "S1",
       "test": "internal/remote/pairing_test.go"
     },
@@ -148,7 +148,7 @@
       "id": "R12",
       "claim": "revocation takes effect on the next request",
       "threshold": "first request after revoke returns 401; 1000 authenticated requests perform 0 disk reads with p99 <= 5 ms on the reference machine (revocation via in-memory epoch)",
-      "current": "requires editing server.json and restarting the host",
+      "current": "a revoked device's next request is 401 without a restart (rm2); established SSE streams are not closed (bye{reason:revoked} pending)",
       "status": "not-implemented",
       "phase": "S1",
       "test": "internal/remote/pairing_test.go"

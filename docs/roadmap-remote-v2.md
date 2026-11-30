@@ -365,30 +365,32 @@ RM1a 落地时作用域机制还不存在（RM2 才有），`/v1/health` 先用�
 桌面不重复弹窗、分页 `after` 语义、R18 复查、`notifications` 域在 RM5 的域覆盖测试里不遗漏。
 **回退**：revert；`notifications.json` 遗留不被旧代码读取。
 
-### 3.9 移动端（Go+MyGo）：另行立项，不在本路线图内
+### 3.9 移动端（Go+MyGo）：已立项，骨架在 `mobile/`
 
 2026-12-01 已定 D-1 = Go + MyGo 原生移动端；Flutter 客户端（原 RM7–RM11）已从仓库与提交历史移除。
 本页的 RM0.1–RM6 是宿主与协议的工作，与移动端框架无关，继续有效。
 
-Go+MyGo 移动端的工作面（立项时按此展开，现在不排期）：
+工作面与现状：
 
-| 工作 | 具体内容 | 依据 |
-| --- | --- | --- |
-| 新增移动 main | `cmd/gcode-mobile/main.go`：装配同一 Go 核心 + MyGo 移动后端；`mygo.json` 增加 `android`/`ios` 平台配置与图标、包名、签名占位 | 现状 `cmd/` 无移动入口、`mygo.json` 无平台段 |
-| MyGo 补丁 | 按 `docs/mygo-patches.md` 的现有补丁集逐个验证在移动后端可用；必要时新增补丁并在该文档登记 | 补丁维护是长期成本 |
-| UI 适配 | `internal/desktop` 用的是 MyGo 桌面控件（surface/text 实现不同）；移动后端是另一套 surface/text，整套 UI 要在其上跑通并逐页核对 | 不能直接复用桌面渲染路径 |
-| 编译/签名 | cgo 交叉编译（Android NDK、iOS Xcode），两套宿主（Swift/UIKit+Metal、Kotlin+OpenGL ES） | 无 macOS 时 iOS 仍不可能 |
-| 帧率门禁 | 设备实测刷新率下定义预算与场景；模拟器、桌面、H5 数字都不作为帧率证据 | 见 `docs/requirements-host-mobile.md` §7 |
+| 工作 | 现状 |
+| --- | --- |
+| 移动入口 | `mobile/main.go` 已建立（不是 `cmd/gcode-mobile`）：一个窗口、一个投影，`mygo.json` 含包名 `dev.gcode.mobile`、`gcode://` 深链与 INTERNET 权限 |
+| MyGo 补丁 | 平台编译已走通（Android arm64），补丁集按 `docs/mygo-patches.md` 使用；Windows 构建的 `gradlew.bat` 缺口见 `docs/mobile-client.md` §5 |
+| UI 适配 | 四个屏幕（连接、会话列表、对话、门禁）已建；三形态（竖屏/横屏/平板）只有无窗口回归，真机横屏与平板截图未取得（设备拒绝改分辨率与方向） |
+| 编译/签名 | Android arm64 已出 APK 并装真机；iOS 仍不可能（需要 macOS） |
+| 帧率门禁 | 判据、准入与复评已定义并有单测；真机已实测但**未达标**，运行器仍走 `gfxinfo`，待切 `SurfaceFlinger --latency`（`docs/requirements-host-mobile.md` §7） |
 
-结论：移动端必须有一台设备才能证明帧率；实现前先按 `requirements-host-mobile.md` 立项，
-不在本页给排期。
+结论：功能链路已有真机证据（经公网直连宿主完成真实任务），**帧率仍未达标**，
+中继接入未做。当前状态与未验证项见 `docs/investigations/delivery-2026-12-01/report.md`。
 
-## 4. 性能门禁（协议与缓存预算仍有效；移动端帧率待重定）
+## 4. 性能门禁（协议与缓存预算仍有效；移动端帧率已定义、实测未达标）
 
 ### 4.1 预算与测量方法
 
-- **移动端帧率**：Flutter 的 `flutter run --profile` / `flutter drive` 测法与 S1–S9 场景已随客户端移除。
-  Go+MyGo 移动端实现后重新定义预算、场景与证据字段；模拟器、桌面、H5 数字都**不**作为帧率证据。
+- **移动端帧率**：预算、场景与证据字段已定义（`docs/mobile-client.md` §4）：60 Hz 基准、
+  显示侧 p99 ≤ 1 帧且零掉帧、Go 侧 p99 ≤ 1/4 帧、最少 600 帧；模拟器、桌面、H5 数字
+  都**不**作为帧率证据。2026-12-01 真机实测未达标（793 帧、呈现 60.68 fps、p99 16.70 ms），
+  判分基准待业主拍板（`docs/requirements-host-mobile.md` §7）。
 - **仍有效的预算**：D1/D2（线上字节）、D4（可见窗口补丁）、D5（缓存冷启动）由宿主侧断言，本机可跑；
   它们是移动端实现前的协议与缓存约束，不依赖客户端框架。
 
