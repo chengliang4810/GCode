@@ -229,6 +229,42 @@ func isTodoCheckpoint(message model.Message) bool {
 		strings.HasPrefix(message.Text, "<system-reminder>") && strings.Contains(message.Text, "<!-- "+todoStateMarker)
 }
 
+// CloneHistoryWithoutTodos copies model history for a branch, dropping
+// checklist calls, their results, and host-generated checklist reminders.
+func CloneHistoryWithoutTodos(history []model.Message) []model.Message {
+	copied := model.CloneMessages(history)
+	kept := copied[:0]
+	todoCalls := map[string]bool{}
+	for _, message := range copied {
+		if isTodoCheckpoint(message) {
+			continue
+		}
+		if message.Role == "assistant" {
+			clear(todoCalls)
+			message.Calls = slices.DeleteFunc(message.Calls, func(call model.Call) bool {
+				if call.Name == "TodoWrite" {
+					todoCalls[call.ID] = true
+					return true
+				}
+				return false
+			})
+			if len(todoCalls) > 0 {
+				// Provider replay data can encode the original, unfiltered reply.
+				message.Continuation = nil
+				if len(message.Calls) == 0 && message.Text == "" && message.Reasoning == "" && len(message.Images) == 0 {
+					continue
+				}
+			}
+		}
+		if message.Role == "tool" && todoCalls[message.CallID] {
+			continue
+		}
+		kept = append(kept, message)
+	}
+	clear(copied[len(kept):])
+	return kept
+}
+
 // parseTodoStateMessage extracts the state embedded by todoMessage. The
 // marker line carries the full state JSON between the marker and the closing
 // comment.

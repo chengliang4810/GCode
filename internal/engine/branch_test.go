@@ -34,14 +34,23 @@ func TestBranchCopiesTranscriptAsTopLevelConversation(t *testing.T) {
 	parent.Goal = &contracts.SessionGoal{ID: "parent-goal", Status: contracts.GoalPaused}
 	parent.SubagentType, parent.RunningSubagents, parent.LastOutcome = "Explore", 2, "completed"
 	core.state.Sessions[0] = parent
+	const todoArgs = `{"todos":[{"text":"Parent task","status":"in_progress"}]}`
 	core.history[parent.ID] = []model.Message{
 		{Role: "user", Text: "parent request", UserInput: true, InputIDs: []string{"parent-input"}},
-		{Role: "assistant", Calls: []model.Call{{ID: "Stable_Call", Name: "Read", Arguments: `{"file_path":"proof.txt"}`}}},
+		{Role: "assistant", Calls: []model.Call{
+			{ID: "Parent_Todo", Name: "TodoWrite", Arguments: todoArgs},
+			{ID: "Stable_Call", Name: "Read", Arguments: `{"file_path":"proof.txt"}`},
+		}},
+		{Role: "tool", CallID: "Parent_Todo", Text: "Parent task"},
 		{Role: "tool", CallID: "Stable_Call", Text: "parent proof"},
 		{Role: "assistant", Text: "parent answer"},
 	}
 	core.context[parent.ID] = model.CloneMessages(core.history[parent.ID])
-	core.state.Messages[parent.ID] = []contracts.Message{{ID: "parent-display", SessionID: parent.ID, Role: "assistant"}}
+	core.state.Messages[parent.ID] = []contracts.Message{{ID: "parent-display", SessionID: parent.ID, Role: "assistant",
+		Blocks: []contracts.Block{
+			{ID: "Parent_Todo", Kind: "tool", Tool: &contracts.ToolCall{ID: "Parent_Todo", Name: "TodoWrite", Status: "completed", Args: todoArgs}},
+			{ID: "answer", Kind: "text", Text: "parent answer"},
+		}}}
 	if err = core.Execute(ctx, contracts.Command{Kind: "session.branch", SessionID: parent.ID, RequestID: "branch-once", Name: "Parent branch"}); err != nil {
 		t.Fatal(err)
 	}
@@ -68,8 +77,13 @@ func TestBranchCopiesTranscriptAsTopLevelConversation(t *testing.T) {
 	if branch.CWD != parent.CWD || branch.ProjectID != parent.ProjectID || branch.ModelID != parent.ModelID {
 		t.Fatalf("branch did not inherit its workspace and model: %+v", branch)
 	}
-	if len(core.history[branch.ID]) != 4 || !reflect.DeepEqual(core.context[branch.ID], core.history[parent.ID]) {
-		t.Fatal("branch lost the inherited model history or context")
+	history := core.history[branch.ID]
+	if len(history) != 4 || len(history[1].Calls) != 1 || history[1].Calls[0].ID != "Stable_Call" ||
+		history[2].CallID != "Stable_Call" || !reflect.DeepEqual(core.context[branch.ID], history) {
+		t.Fatalf("branch model history did not retain just the non-todo exchange: %+v", history)
+	}
+	if len(core.history[parent.ID]) != 5 || len(todoLists(snapshot.Messages[parent.ID])) != 1 {
+		t.Fatal("copying the branch changed the parent's todo records")
 	}
 	messages := snapshot.Messages[branch.ID]
 	if len(messages) != len(snapshot.Messages[parent.ID]) || len(messages) == 0 {
@@ -78,6 +92,9 @@ func TestBranchCopiesTranscriptAsTopLevelConversation(t *testing.T) {
 	for _, message := range messages {
 		if message.SessionID != branch.ID || message.Streaming {
 			t.Fatalf("branch reused mutable or streaming message identity: %+v", message)
+		}
+		if len(message.Blocks) != 1 || message.Blocks[0].ID != "answer" {
+			t.Fatalf("branch inherited the parent's checklist or lost its answer: %+v", message.Blocks)
 		}
 	}
 	if err = core.Execute(ctx, contracts.Command{Kind: "session.branch", SessionID: parent.ID, RequestID: "branch-once"}); err != nil {

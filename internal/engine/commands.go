@@ -487,15 +487,21 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		if e.contextMemories == nil {
 			e.contextMemories = map[string]agent.ContextMemory{}
 		}
-		e.contextMemories[session.ID] = agent.CloneContextMemory(e.contextMemories[parent.ID])
 		if side {
 			e.history[session.ID], e.context[session.ID] = e.sideChatSnapshotLocked(parent.ID)
 			e.contextMemories[session.ID] = agent.ContextMemoryForView(e.contextMemories[parent.ID], e.context[session.ID])
 			e.state.Messages[session.ID] = []contracts.Message{}
 		} else {
-			e.history[session.ID] = model.CloneMessages(e.history[parent.ID])
-			e.context[session.ID] = model.CloneMessages(e.context[parent.ID])
+			e.history[session.ID] = agent.CloneHistoryWithoutTodos(e.history[parent.ID])
+			e.context[session.ID] = agent.CloneHistoryWithoutTodos(e.context[parent.ID])
+			memory := e.contextMemories[parent.ID]
+			memory.Blocks = slices.Clone(memory.Blocks)
+			for i := range memory.Blocks {
+				memory.Blocks[i].Originals = agent.CloneHistoryWithoutTodos(memory.Blocks[i].Originals)
+			}
+			e.contextMemories[session.ID] = memory
 			messages := contracts.CloneSnapshot(contracts.Snapshot{Messages: map[string][]contracts.Message{parent.ID: e.state.Messages[parent.ID]}}).Messages[parent.ID]
+			contracts.RemoveBranchTodos(messages)
 			for i := range messages {
 				messages[i].ID = id("message")
 				messages[i].SessionID = session.ID

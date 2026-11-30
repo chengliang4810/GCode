@@ -63,6 +63,24 @@ func todoHistory() []model.Message {
 	}
 }
 
+func TestCloneHistoryWithoutTodosDropsCheckpointAndToolExchange(t *testing.T) {
+	checkpoint := todoMessage(todoState{}, "snapshot")
+	history := []model.Message{
+		{Role: "user", Text: "Original question", UserInput: true},
+		checkpoint,
+		{Role: "assistant", Calls: []model.Call{{ID: "todos", Name: "TodoWrite"}}},
+		{Role: "tool", CallID: "todos", Text: "Checklist result"},
+		{Role: "assistant", Text: "Original answer"},
+	}
+	branch := CloneHistoryWithoutTodos(history)
+	if len(branch) != 2 || branch[0].Text != history[0].Text || branch[1].Text != history[4].Text {
+		t.Fatalf("unexpected branch history: %+v", branch)
+	}
+	if len(history[2].Calls) != 1 || history[3].CallID != "todos" {
+		t.Fatal("copying mutated the source exchange")
+	}
+}
+
 func TestTodoStateFromHistoryLatestSuccessWins(t *testing.T) {
 	history := todoHistory()
 	// A later call whose result arrived first must not overwrite the newest

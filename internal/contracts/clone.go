@@ -140,6 +140,16 @@ func CloneSnapshot(v Snapshot) Snapshot {
 	return v
 }
 
+// RemoveBranchTodos removes checklist blocks from a transcript owned by a new branch.
+func RemoveBranchTodos(messages []Message) {
+	for i := range messages {
+		messages[i].Blocks = slices.DeleteFunc(messages[i].Blocks, func(block Block) bool {
+			return block.Kind == "todo" || block.Kind == "todos" ||
+				block.Tool != nil && (block.Tool.Kind == ToolTodo || block.Tool.Name == "TodoWrite")
+		})
+	}
+}
+
 func CloneBlocks(src []Block) []Block {
 	out := slices.Clone(src)
 	for i := range out {
