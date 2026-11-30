@@ -19,8 +19,6 @@ import (
 	"gcode/internal/plugins"
 )
 
-const maxRunningSubagents = 8
-
 func enabledSubagentProfiles(profiles []contracts.SubagentProfile) []contracts.SubagentProfile {
 	return contracts.EnabledSubagentProfiles(profiles)
 }
@@ -212,8 +210,9 @@ func (e *Engine) spawnSubagentLocked(
 			running++
 		}
 	}
-	if running >= maxRunningSubagents {
-		return contracts.Session{}, nil, fmt.Errorf("at most %d subagents can run at once", maxRunningSubagents)
+	limit := e.state.Settings.General.SubagentConcurrencyLimit()
+	if running >= limit {
+		return contracts.Session{}, nil, fmt.Errorf("at most %d subagents can run at once", limit)
 	}
 	parent := e.state.Sessions[parentIndex]
 	selectedModel, reasoning := parentRun.selection.ModelID, parentRun.selection.Reasoning

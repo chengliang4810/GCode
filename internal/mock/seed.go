@@ -28,6 +28,8 @@ func DefaultSettings() contracts.Settings {
 		}, SidebarWidth: 256, FilesWidth: 286, RightPaneWidth: 520, TerminalHeight: 280, SidebarGrouping: "projects", ShowIcons: true,
 	}
 	settings.Appearance.MotionPreference = "system"
+	settings.General.SubagentConcurrency = contracts.DefaultAgentConcurrency
+	settings.General.WorkflowConcurrency = contracts.DefaultAgentConcurrency
 	settings.Appearance.BackgroundAdjustment = contracts.BackgroundAdjustment{FocalX: .5, FocalY: .5, Zoom: 1}
 	settings.Appearance.Mode = "system"
 	settings.Appearance.ThemeID = ""

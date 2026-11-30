@@ -86,6 +86,43 @@ func persistedCompactMode(path string, want bool) error {
 	return nil
 }
 
+func TestDesktopLocalAgentConcurrencySettings(t *testing.T) {
+	for _, appearance := range []string{"light", "dark"} {
+		t.Run(appearance, func(t *testing.T) {
+			binary, artifacts := testPaths(t)
+			data := filepath.Join(artifacts, "data")
+			app := startApp(t, binary, artifacts, "first-launch", data, "--local", "--appearance", appearance, "--width", "900", "--height", "700")
+			const workflowKey, subagentKey = "workflow-concurrency-input", "subagent-concurrency-input"
+			if workflow, subagent := app.waitKey(workflowKey).Value, app.waitKey(subagentKey).Value; workflow != "9" || subagent != "9" {
+				t.Fatalf("default limits = %q, %q", workflow, subagent)
+			}
+			app.act(workflowKey, "focus", "")
+			app.act(workflowKey, "setValue", "12")
+			app.act(subagentKey, "focus", "")
+			app.act(subagentKey, "setValue", "7")
+			app.act(workflowKey, "focus", "")
+			app.await("concurrency settings persisted", func() error {
+				snapshot, err := readFixtureSnapshot(data)
+				if err != nil {
+					return err
+				}
+				general := snapshot.Settings.General
+				if general.WorkflowConcurrency != 12 || general.SubagentConcurrency != 7 {
+					return fmt.Errorf("persisted workflow/subagent limits = %d/%d", general.WorkflowConcurrency, general.SubagentConcurrency)
+				}
+				return nil
+			})
+			app.capture("saved-concurrency")
+			app.stop()
+
+			app = startApp(t, binary, artifacts, "restart", data, "--local", "--appearance", appearance, "--width", "900", "--height", "700")
+			if workflow, subagent := app.waitKey(workflowKey).Value, app.waitKey(subagentKey).Value; workflow != "12" || subagent != "7" {
+				t.Fatalf("restored limits = %q, %q", workflow, subagent)
+			}
+		})
+	}
+}
+
 func TestDesktopUnconfiguredModelManagement(t *testing.T) {
 	binary, artifacts := testPaths(t)
 	app := startApp(t, binary, artifacts, "unconfigured-models", filepath.Join(artifacts, "data"), "--local")

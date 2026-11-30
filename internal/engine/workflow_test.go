@@ -63,6 +63,32 @@ func runWorkflow(t *testing.T, core *Engine, program contracts.WorkflowProgram) 
 	return waitWorkflowState(t, core, workflowRunSettled)
 }
 
+func TestWorkflowDefaultConcurrencyUsesHostSetting(t *testing.T) {
+	core := openStorageTestCore(t, t.TempDir())
+	defer core.Close()
+	start := func(explicit, want int) {
+		t.Helper()
+		core.mu.Lock()
+		defer core.mu.Unlock()
+		program := contracts.WorkflowProgram{Phases: []contracts.WorkflowPhaseSpec{{ID: "step", Name: "Step"}}}
+		runID, err := core.startWorkflowLocked(&contracts.WorkflowRunRequest{Program: program, Concurrency: explicit}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := core.state.WorkflowRuns[core.workflowRunIndex(runID)].Concurrency; got != want {
+			t.Fatalf("workflow with explicit limit %d started at %d, want %d", explicit, got, want)
+		}
+	}
+	start(0, 9)
+	settings := contracts.DefaultSettings()
+	settings.General.WorkflowConcurrency = 5
+	if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+		t.Fatal(err)
+	}
+	start(0, 5)
+	start(3, 3)
+}
+
 func TestWorkflowRunExecutesActorsAndSettles(t *testing.T) {
 	core, _ := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = subagentRequest(t, r)

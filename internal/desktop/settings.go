@@ -491,6 +491,20 @@ func (a *App) generalSettings(c *ui.Context) {
 				{contracts.WorkflowModeDisabled, "Off"},
 			}, nil)
 		})
+		line(c)
+		a.settingsRow(c, "Default workflow concurrency", "Maximum simultaneous instances for new workflows unless overridden for a run.", func() {
+			a.settingsPositiveInteger(c, "workflow-concurrency", "Default workflow concurrency", g.DefaultWorkflowConcurrency(), func(value int) {
+				g.WorkflowConcurrency = value
+				a.saveSettings()
+			})
+		})
+		line(c)
+		a.settingsRow(c, "Subagent concurrency limit", "Maximum simultaneous conversation subagents across this host.", func() {
+			a.settingsPositiveInteger(c, "subagent-concurrency", "Subagent concurrency limit", g.SubagentConcurrencyLimit(), func(value int) {
+				g.SubagentConcurrency = value
+				a.saveSettings()
+			})
+		})
 	})
 	a.settingsCard(c, func() {
 		a.settingsRow(c, "Send messages with", "", func() {

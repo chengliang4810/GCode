@@ -2,10 +2,6 @@ package workflow
 
 import "gcode/internal/contracts"
 
-// DefaultConcurrency is the starting concurrency of a run. It is a starting
-// point, not a ceiling.
-const DefaultConcurrency = 1
-
 // NormalizeConcurrency applies the only rule the reference applies: the value
 // must be an integer of at least one. It never clamps to a maximum.
 func NormalizeConcurrency(value int) int {

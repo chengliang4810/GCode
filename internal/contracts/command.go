@@ -392,6 +392,9 @@ func (c Command) Validate() error {
 		if err := ValidateHookRules(c.Settings.Hooks); err != nil {
 			return err
 		}
+		if c.Settings.General.SubagentConcurrency < 0 || c.Settings.General.WorkflowConcurrency < 0 {
+			return errors.New("agent concurrency settings must be positive integers")
+		}
 		return ValidateSubagentProfiles(c.Settings.Subagents)
 	case "attachment.add":
 		if c.Attachment == nil || c.Attachment.ID == "" {

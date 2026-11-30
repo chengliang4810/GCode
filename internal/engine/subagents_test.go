@@ -18,6 +18,26 @@ import (
 	"gcode/internal/storage"
 )
 
+func TestSubagentAdmissionUsesHostConcurrencySetting(t *testing.T) {
+	parent := &activeRun{}
+	core := &Engine{
+		state: contracts.Snapshot{Settings: contracts.DefaultSettings(), Sessions: []contracts.Session{{ID: "parent"}}},
+		runs:  map[string]*activeRun{"parent": parent},
+	}
+	for i := range 9 {
+		core.runs[fmt.Sprint(i)] = &activeRun{subagent: &subagentExecution{}}
+	}
+	_, _, err := core.spawnSubagentLocked(t.Context(), "parent", parent, contracts.SubagentProfile{}, "", "", true)
+	if err == nil || !strings.Contains(err.Error(), "at most 9 subagents") {
+		t.Fatalf("default host limit was not enforced: %v", err)
+	}
+	core.state.Settings.General.SubagentConcurrency = 2
+	_, _, err = core.spawnSubagentLocked(t.Context(), "parent", parent, contracts.SubagentProfile{}, "", "", true)
+	if err == nil || !strings.Contains(err.Error(), "at most 2 subagents") {
+		t.Fatalf("updated host limit was not enforced: %v", err)
+	}
+}
+
 func TestSubagentUsesConfiguredProviderAndReasoningAcrossProtocols(t *testing.T) {
 	for _, protocol := range []model.Protocol{model.Chat, model.Responses, model.Messages} {
 		t.Run(string(protocol), func(t *testing.T) {

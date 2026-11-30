@@ -504,6 +504,8 @@ type GeneralSettings struct {
 	AutoExpandToolGroups   bool   `json:"autoExpandToolGroups"`
 	StopWithEscape         bool   `json:"stopWithEscape"`
 	ThreadNamingModel      string `json:"threadNamingModel"`
+	SubagentConcurrency    int    `json:"subagentConcurrency"`
+	WorkflowConcurrency    int    `json:"workflowConcurrency"`
 }
 type NotificationSettings struct {
 	Errors      bool `json:"errors"`

@@ -120,6 +120,10 @@ func (e *Engine) startWorkflowLocked(request *contracts.WorkflowRunRequest, defi
 	if modelID == "" && len(e.state.Models) > 0 {
 		modelID = e.state.Models[0].ID
 	}
+	concurrency := request.Concurrency
+	if concurrency == 0 {
+		concurrency = e.state.Settings.General.DefaultWorkflowConcurrency()
+	}
 	run := contracts.WorkflowRun{
 		ID:           id("workflow-run"),
 		DefinitionID: definitionID,
@@ -130,7 +134,7 @@ func (e *Engine) startWorkflowLocked(request *contracts.WorkflowRunRequest, defi
 		HostID:       request.HostID,
 		Status:       contracts.WorkflowStatusPending,
 		ModelID:      modelID,
-		Concurrency:  workflow.NormalizeConcurrency(request.Concurrency),
+		Concurrency:  workflow.NormalizeConcurrency(concurrency),
 		Args:         slices.Clone(request.Args),
 		Script:       request.Script,
 		Origin:       request.Origin,
