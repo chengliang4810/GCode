@@ -66,9 +66,9 @@ OK  host reconnected after a relay restart and the tunnel serves again
 
 ### 4.2 公网中继（线上 `gcode.yixi.top:27656` + 宿主 `wpocworx`）
 
-2026-12-01 05:20–05:23 把中继与宿主升级到本分支构建，**最终线上版本
-`commit=decf1e22e9df`**（两个二进制一致，`vcs.modified` 为假）；升级过程中先用过一次
-`6c046dfb92e9+dirty` 的中间构建。升级前宿主空闲（最后活动 02:06），旧二进制备份为
+2026-12-01 05:20–05:31 把中继与宿主升级到本分支构建，**最终线上版本
+`commit=7df8682e618a`**（两个二进制一致，`vcs.modified` 为假）；升级过程中先用过
+`6c046dfb92e9+dirty` 与 `decf1e22e9df` 两个中间构建。升级前宿主空闲（最后活动 02:06），旧二进制备份为
 `/opt/gcode/bin/gcode-{relay,server}.bak-2026-12-01`。
 
 `evidence/deployed-acceptance.txt`：
@@ -111,7 +111,7 @@ adb shell "am start -a android.intent.action.VIEW \
 | `phone-paired-transcript.png` | 打开会话看到完整历史正文（普通客户端流） |
 | `phone-after-pair.png` | 缺陷 1 的现场：`HTTP 403 … "code":"pairing-only"` |
 | `phone-reconnect-after-relay-restart.png` | 中继重启 + 设备表同步后，同一台手机重开仍能连 |
-| `phone-after-final-deploy.png` | 线上换到最终 `decf1e22` 二进制后，手机重开仍能连（05:23） |
+| `phone-after-final-deploy.png` | 线上换二进制后手机重开仍能连（05:23，`decf1e22`）；05:31 换到最终 `7df8682e` 后 `/healthz` 与宿主登记正常 |
 
 ## 5. 本轮发现并修掉的缺陷
 
