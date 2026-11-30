@@ -193,6 +193,13 @@ sudo journalctl -u gcode-server -n 5 --no-pager     # 这次的 data: 应为 /op
   `POST /v1/pair`，body `{"code":"…","deviceName":"…"}`，返回 `{"device":{…},"token":"…"}`。
   该接口免认证但受配对码规则约束：TTL 600 秒、一次性、同一来源连续失败 5 次冷却 15 分钟、
   全局每分钟最多 20 次尝试；**码不会出现在日志、错误体或审计记录里**。
+- 经中继配对（客户端只拨中继的部署都属这种）：客户端开
+  `GET (Upgrade) /v1/relay/pair?host=<hostID>`，**这条流不要求令牌**，但宿主在 TLS 之内只服务
+  上面的 `POST /v1/pair`，其它路径得到 403 `pairing-only`；中继把客户端地址放进 `origin`，
+  宿主照旧按来源限速。码的来源不变（仍是 `--pair` 或 `POST /v1/pair/code`），中继既看不到码
+  也改不了它。配对成功后宿主把新设备的令牌哈希通告给中继，所以**当次即可用**；中继重启会清空
+  这张内存表，重启前按 `docs/relay.md` §2 的流程同步 `devices.json`。契约见
+  `docs/relay.md` §2.1/§3/§6.1。
 - 作用域：`read`（读状态与订阅）、`control`（发消息/中断/跑自动化）、`admin`（管理设备、
   供应商与存储）。首台设备是 `admin`，其余用 `POST /v1/pair/code` 产生的码配对后是 `control`。
 - 吊销：`POST /v1/devices/revoke`，body `{"id":"…"}`，需要 `admin`。**吊销即时生效**：
@@ -533,8 +540,10 @@ HTTP 10 s 排空 → 取消在跑执行并标 `interrupted` → 最终持久化 
    含隧道内 TLS 与中继重启后宿主自动重连）；2026-12-01 在公网主机上以 `058c852f` 实跑
    （`hosts:1`、`frames` 增长、客户端系统信任库校验通过），随后以 `2d2f5ac5` 关掉公网
    27655：只剩 `127.0.0.1:27655`、外网连不上、中继 `frames 52→78`，见
-   `docs/investigations/relay-only-2026-12-01/cutover.md`。**尚未**：真实手机经中继连接、
-   中继与宿主分处两台机器、桌面端经公网中继连真实宿主；
+   `docs/investigations/relay-only-2026-12-01/cutover.md`。2026-12-01 真机也已经中继连通并跑完
+   真实任务，新手机经 `GET /v1/relay/pair` 完成首次配对
+   （`docs/investigations/relay-pairing-2026-12-01/report.md`）。
+   **尚未**：中继与宿主分处两台机器、桌面端连公网中继跑一轮；
    证据都在 `docs/investigations/relay-acceptance-2026-12-01/`；
 8. **`--probe` 只打宿主自己的回环监听**：中继形态下它证明本地服务活着，不证明隧道活着。
    隧道那一侧的判据是中继的 `/healthz`（`hosts` 计数）与客户端的一次握手，见 §7.1。
