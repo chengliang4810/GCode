@@ -424,3 +424,22 @@ func (c Command) Validate() error {
 	}
 	return nil
 }
+
+// CommandSubmission is the request envelope of POST /v1/commands. It exists only
+// on the remote boundary: a local same-process caller passes Command straight to
+// the core, so the envelope never reaches business code (AGENTS.md §3).
+//
+// CommandID is what makes a retry safe: the host keeps the first result of an id
+// for a bounded window and replays that result instead of executing again (gate
+// R14). It is required — a command without one would be a silent hole in the
+// idempotency story, so the host refuses it rather than running it unguarded.
+//
+// ExpectedRevision is the optional whole-domain precondition of §8.2. The host
+// does not enforce it yet and answers 400 for a non-zero value instead of
+// ignoring it: a caller that asked for a precondition must not silently get an
+// unguarded write.
+type CommandSubmission struct {
+	CommandID        string  `json:"commandId"`
+	ExpectedRevision uint64  `json:"expectedRevision,omitempty"`
+	Command          Command `json:"command"`
+}

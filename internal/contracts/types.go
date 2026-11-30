@@ -11,6 +11,12 @@ import (
 
 const SchemaVersion = 1
 
+// RemoteProtocolVersion is the wire protocol the remote adapter speaks. It is a
+// protocol fact, not a storage fact: SchemaVersion keeps the persisted meaning.
+// RM4 turned it over from 1 to 2 in one commit with the frame shapes; there is
+// deliberately no downgrade branch (AGENTS.md §1, protocol §11.1).
+const RemoteProtocolVersion = 2
+
 type SessionStatus string
 
 const (
@@ -538,14 +544,17 @@ type Shortcut struct {
 }
 
 type Event struct {
-	ResourceID    string    `json:"resourceId,omitempty"`
-	PluginID      string    `json:"pluginId,omitempty"`
-	ComponentID   string    `json:"componentId,omitempty"`
-	ExitCode      *int      `json:"exitCode,omitempty"`
-	Error         string    `json:"error,omitempty"`
-	Message       *Message  `json:"message,omitempty"`
-	MessageID     string    `json:"messageId,omitempty"`
-	BlockKind     string    `json:"blockKind,omitempty"`
+	ResourceID  string   `json:"resourceId,omitempty"`
+	PluginID    string   `json:"pluginId,omitempty"`
+	ComponentID string   `json:"componentId,omitempty"`
+	ExitCode    *int     `json:"exitCode,omitempty"`
+	Error       string   `json:"error,omitempty"`
+	Message     *Message `json:"message,omitempty"`
+	MessageID   string   `json:"messageId,omitempty"`
+	BlockKind   string   `json:"blockKind,omitempty"`
+	// Patch 是元数据事件的类型化增量。设了 Patch 就不要再带 Snapshot：
+	// 一个事件只允许一种权威形状，客户端按帧种类选择应用路径。
+	Patch         *PatchSet `json:"patch,omitempty"`
 	SchemaVersion int       `json:"schemaVersion"`
 	EventID       string    `json:"eventId"`
 	Sequence      uint64    `json:"sequence"`
@@ -561,6 +570,12 @@ type Event struct {
 	FilesUnchanged          bool `json:"filesUnchanged,omitempty"`
 	WorkflowRunsUnchanged   bool `json:"workflowRunsUnchanged,omitempty"`
 	AutomationRunsUnchanged bool `json:"automationRunsUnchanged,omitempty"`
+	// CommandID 与 OK 只服务于 command.applied 送达回执帧（协议 §4.3）：回执回答
+	// "客户端提交的那条命令有结果了"，它不描述任何状态，所以这类帧既没有 Patch
+	// 也没有 Snapshot。OK 用指针而不是 bool，是因为其余每一种事件都为 nil 且不
+	// 上线——否则每一帧都要多付 10 字节常量字段（R1/D1 按帧字节计）。
+	CommandID string `json:"commandId,omitempty"`
+	OK        *bool  `json:"ok,omitempty"`
 }
 type SendRequest struct {
 	ReplaceMessageID string        `json:"replaceMessageId,omitempty"`
