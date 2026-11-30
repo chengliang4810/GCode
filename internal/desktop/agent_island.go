@@ -114,8 +114,11 @@ func (a *App) syncAgentIsland() {
 		return
 	}
 	s.Displays = mygo.Screen.Displays()
-	hideForFullScreen := a.win.IsFullScreen() && a.win.IsFocused() && mygo.App.IsActive()
-	if hideForFullScreen {
+	// The island is a background companion. While the main window is in front
+	// the user already sees the task in the conversation, so the panel would
+	// only cover the window it belongs to; it returns when the app goes back.
+	hideInForeground := a.win.IsFocused() && mygo.App.IsActive()
+	if hideInForeground {
 		s.resetHover()
 	}
 	displays := islandDisplays(s.Displays, a.state.Settings.Island.DisplayTarget)
@@ -188,7 +191,7 @@ func (a *App) syncAgentIsland() {
 	}
 	a.resizeAgentIsland(len(entries))
 	for _, window := range s.Windows {
-		if hideForFullScreen {
+		if hideInForeground {
 			window.Hide()
 			continue
 		}
