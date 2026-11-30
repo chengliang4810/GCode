@@ -204,13 +204,19 @@ func run() (result error) {
 				return relay.DialHost(ctx, *relayURL, hostID, token, relay.DialOptions{})
 			},
 		}
-		log.Printf("GCode host registers with the relay at %s as host %s; the public entry is the relay, not a local port",
+		log.Printf("GCode host registers with the relay at %s as host %s; clients can reach this host through that tunnel",
 			*relayURL, hostID)
 		go func() {
 			if err := bridge.Run(ctx); err != nil {
 				log.Printf("relay bridge stopped: %v", err)
 			}
 		}()
+		if !loopbackListener(listener.Addr()) {
+			// 混合形态是迁移期的临时状态，不是推荐形态：运维要能从日志看出
+			// 这台宿主仍然有一个公网入口，免得"已改走中继"被误读成"公网端口已关"。
+			log.Printf("the local listener %s is publicly reachable as well; close it once every client can reach this host through the relay",
+				listener.Addr())
+		}
 	} else if loopbackListener(listener.Addr()) {
 		// 默认只监听回环时，运维必须从这句话看出"别人连不上"。
 		log.Printf("no --relay configured: %s accepts this machine's connections only; reach this host from another device through a relay",
