@@ -466,7 +466,8 @@ func (cache *transcriptCache) conversationFor(entries []contracts.Message, compa
 
 // conversationRows flattens the entries into the rows a transcript list shows:
 // one row per user message, one per block of an assistant message, and one for
-// an assistant message whose projection has no rows of its own.
+// an assistant message whose projection has no rows of its own, except at the
+// start of a reply where the user row already carries the waiting status.
 func conversationRows(entries []contracts.Message, rowsOf func(contracts.Message) []transcriptRow) []conversationRow {
 	rows := make([]conversationRow, 0, len(entries))
 	for index, entry := range entries {
@@ -476,6 +477,9 @@ func conversationRows(entries []contracts.Message, rowsOf func(contracts.Message
 		}
 		blocks := rowsOf(entry)
 		if len(blocks) == 0 {
+			if entry.Streaming && index == len(entries)-1 && index > 0 && entries[index-1].Role == "user" {
+				continue
+			}
 			rows = append(rows, conversationRow{Key: entry.ID, Message: index, Block: -1, Bare: true, Last: true})
 			continue
 		}

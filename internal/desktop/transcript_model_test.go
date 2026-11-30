@@ -445,14 +445,17 @@ func TestTranscriptTailUpdateInvalidatesWhenRowsChange(t *testing.T) {
 	}
 	cache := transcriptCache{}
 	old := cache.conversationFor(cache.entriesFor(1, "chat", messages, false), false)
+	if len(old) != 1 || !old[0].User {
+		t.Fatalf("the empty reply occupied a row: %+v", old)
+	}
 	after := slices.Clone(messages)
 	after[1].Blocks = []contracts.Block{{ID: "first", Kind: "text", Text: " First visible text"}}
 	cache.updateTail(2, messages, after)
 	if cache.revision != 1 {
-		t.Fatal("a change from bare to content reused old row geometry")
+		t.Fatal("the first visible content reused old row geometry")
 	}
 	rows := cache.conversationFor(cache.entriesFor(2, "chat", after, false), false)
-	if !old[1].Bare || rows[1].Bare || cache.rail[0].Reply != "First visible text" {
+	if len(rows) != 2 || rows[1].Bare || rows[1].TopGap != transcriptTurnGap || cache.rail[0].Reply != "First visible text" {
 		t.Fatalf("fallback did not refresh the row and preview: %+v %+v", rows, cache.rail)
 	}
 	afterAgain := slices.Clone(after)

@@ -27,6 +27,56 @@ func activityLabel(t *testing.T, a *App, id string) string {
 	return ""
 }
 
+func TestWorkingTrailerStaysBelowUserUntilReplyHasContent(t *testing.T) {
+	for _, appearance := range []string{"light", "dark"} {
+		for _, pane := range []string{"main", "side"} {
+			t.Run(appearance+"/"+pane, func(t *testing.T) {
+				a := testApp(t, "transcript")
+				a.selectSession("chat-0")
+				a.state.Settings.Appearance.Mode = appearance
+				a.state.Settings.Appearance.ReduceMotion = true
+				session, width := a.sessionID, 650
+				if pane == "side" {
+					session, width = "showcase-agent", 1200
+					a.workspace.OpenSession(session)
+				}
+				for i := range a.state.Sessions {
+					if a.state.Sessions[i].ID == session {
+						a.state.Sessions[i].Status = contracts.Working
+					}
+				}
+				const prompt = "检查状态行的位置"
+				user := contracts.Message{ID: "user", SessionID: session, Role: "user",
+					Blocks: []contracts.Block{{ID: "prompt", Kind: "text", Text: prompt}}}
+				reply := contracts.Message{ID: "reply", SessionID: session, Role: "assistant", Streaming: true}
+				a.state.Messages[session] = []contracts.Message{user}
+				tt := ui.NewTester(a.View, width, 600)
+				gap := func() float32 {
+					t.Helper()
+					message, foundMessage := tt.Find(prompt)
+					status, foundStatus := tt.Find("Waiting for the model…")
+					if !foundMessage || !foundStatus {
+						t.Fatalf("prompt or waiting status missing: %v", tt.Texts())
+					}
+					return status.Y - (message.Y + message.H)
+				}
+				before := gap()
+				a.state.Messages[session] = []contracts.Message{user, reply}
+				tt.Frame()
+				if after := gap(); after != before {
+					t.Fatalf("empty reply changed the waiting gap from %g to %g", before, after)
+				}
+				reply.Blocks = []contracts.Block{{ID: "reply-text", Kind: "text", Text: "首段可见回复"}}
+				a.state.Messages[session] = []contracts.Message{user, reply}
+				tt.Frame()
+				if !tt.HasText("首段可见回复") {
+					t.Fatal("the reply stayed hidden after receiving content")
+				}
+			})
+		}
+	}
+}
+
 func TestWorkingTrailerShowsContextCompaction(t *testing.T) {
 	for _, appearance := range []string{"light", "dark"} {
 		t.Run(appearance, func(t *testing.T) {
