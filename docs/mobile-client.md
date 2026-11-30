@@ -140,11 +140,13 @@ adb shell "am start -a android.intent.action.VIEW \
 配对、会话列表、经公网直连宿主完成一轮真实任务（图书系统，真实供应商）、对话回看、
 竖屏截图。以下仍未做：
 
-1. **中继路径的真机复验待下一轮**：真机已经经公网中继连接、跑完两轮真实任务并核对宿主
-   文件（`docs/investigations/relay-only-2026-12-01/device.md`）；但本轮随后的两处修正
-   （`messagesUnchanged` 折叠、打开会话换 scope）只在本机回环上验过，尚未重打包上真机。
-   另外新手机第一次配对只能直连（中继认的是宿主已经签发过的设备令牌），公网直连已关，
-   首次配对仍无路可走——需要业主在 `docs/relay.md` §2 的三条路径里选一条。
+1. **中继路径已真机复验（2026-12-01）**：真机经公网中继连接、跑完两轮真实任务并核对宿主
+   文件，随后的两处修正（`messagesUnchanged` 折叠、打开会话换 scope）也已重打包上同一台
+   真机复验：发送后历史不清空、回复流式到达、返回再进无需重拉
+   （`docs/investigations/relay-only-2026-12-01/evidence/fix-2026-12-01.txt`）。
+   **仍未解决**：新手机第一次配对只能直连（中继认的是宿主已经签发过的设备令牌），
+   公网直连已关，首次配对仍无路可走——需要业主在
+   `docs/investigations/relay-only-2026-12-01/device.md` §6.3 的三条路径里选一条。
 2. **门禁运行器未切到 SurfaceFlinger**：`scripts/mobile-frame-gate` 仍用 `gfxinfo`
    （真机只报 1 帧）；真机数字是手动采样 + `-evidence` 复评得到的，运行器端到端未走通。
 3. **横屏与平板真机截图未取得**：这台 OPPO 拒绝 `wm size` / `settings put`

@@ -123,9 +123,9 @@ Shift 页没接。
 
 ## 6. 未通过项
 
-> **2026-12-01 第3步修正**：6.1 与 6.2 已修（根因层），6.3 仍需业主决策。修正后两处
-> 只在本机回环上验过（`go test ./mobile` 的两条集成用例经中继 + 真实 remote server +
-> mock 核心），**尚未重打包上真机**，所以本节的三条仍按"代码已修、真机未复验"计。
+> **2026-12-01 第3步修正**：6.1 与 6.2 已修（根因层），并**重打包回真机复验通过**
+> （同一台 OPPO、同一条中继，证据 `evidence/fix-2026-12-01.txt` 与 `phone-fix-*.png`）。
+> 6.3 仍需业主决策。
 
 ### 6.1 发送后对话立刻变成"这个对话还没有消息"
 
@@ -148,18 +148,26 @@ Shift 页没接。
 `internal/engine/snapshot_bodies_test.go` 与 `internal/contracts/fold_test.go` 固化
 宿主与折叠两侧的语义。
 
-**仍未验**：真机上重跑一遍"发送 → 看回复"，以及长会话 scoped 首帧的实际体积
-（它带整份会话正文，协议目标的外壳 + 尾部裁剪还没实现，见 `docs/mobile-client.md` §6.5）。
+**真机复验（2026-12-01 02:00–02:12，`evidence/fix-2026-12-01.txt`）**：重打包
+`gcode-0.0.8.apk`（sha256 `67fde866…efe26`）后经中继打开会话、点键盘输入
+`list the books` 并发送——发送后 2 秒历史仍在、末尾多出自己那行（`phone-fix-sent.png`），
+25 秒内回复流式到达并完整（`phone-fix-reply.png`），返回列表再点开不需重拉
+（`phone-fix-back-list.png`、`phone-fix-reopen.png`）。**全程没有出现"这个对话还没有消息"**，
+宿主侧 `python3 books.py list` 与手机回复逐字一致，两个文件时间戳未变（本轮只读）。
+
+**仍未验**：长会话 scoped 首帧的实际体积——它带整份会话正文，协议目标的外壳 + 尾部裁剪
+还没实现（见 `docs/mobile-client.md` §6.5）。
 
 ### 6.2 会话页不显示宿主名
 
 要求是"手机显示会话列表与宿主名"。列表页只有标题"对话"与"断开连接"，对话页只有会话
 标题（`evidence/phone-relay-sessions.png`）。宿主 id 只在连接页的地址输入框里可见。
 
-**已修**：会话列表页在列表上方固定一行 `Host <宿主标识>`，标识取地址里的 `#宿主标识`，
-直连地址退化为主机名（`mobile/link.go` 的 `hostLabel`，用例
+**已修**：会话列表页在列表上方固定一行 `宿主 <宿主标识>`（英文界面为 `Host <id>`），标识取
+地址里的 `#宿主标识`，直连地址退化为主机名（`mobile/link.go` 的 `hostLabel`，用例
 `TestSessionsScreenNamesItsHost`、`TestHostLabelNamesTheRelayIdentityOrTheHostName`）。
-未上真机截图。
+**真机截图**：`evidence/phone-fix-sessions.png`（列表上方 `宿主 wpocworx`）与
+`phone-fix-back-list.png`（返回列表后仍在）。
 
 ### 6.3 新手机首次配对仍无路可走（**待业主决策，本步未改**）
 
@@ -189,8 +197,8 @@ Shift 页没接。
 列为未做项。本轮结论：**中继路径在真机上通了**（连接、收流、发消息、拿回复都在中继上），
 同时补上了"直连配对留下的凭据无法迁到中继"这个具体缺陷。
 
-第3步（产品级检查与修正）把 §6.1、§6.2 的根因修掉，并把 §6.3 收敛成一次明确的决策
-请求（见上）。
+第3步（产品级检查与修正）把 §6.1、§6.2 的根因修掉并回真机复验通过，把 §6.3 收敛成
+一次明确的决策请求（见上）。
 
 ## 8. 证据清单
 
@@ -207,3 +215,11 @@ Shift 页没接。
 | `evidence/host-books-before.txt` | 发送前宿主文件与 `books.py list` |
 | `evidence/host-books-after.txt` | 发送后宿主文件、`list`、`search`、`grep -n search` |
 | `evidence/healthz.txt` | 中继 `frames`/`streams` 全序列 |
+| `evidence/fix-2026-12-01.txt` | 第3步修正后的真机复验：新 APK、键盘坐标、发送/回复时间线、宿主核对 |
+| `evidence/phone-fix-sessions.png` | 列表页显示 `宿主 wpocworx` |
+| `evidence/phone-fix-transcript.png` | 打开会话即有完整历史 |
+| `evidence/phone-fix-typed.png` | 逐键输入 `list the books` |
+| `evidence/phone-fix-sent.png` | 发送后 2 秒：历史仍在，末尾新增自己的消息 |
+| `evidence/phone-fix-reply.png` | 回复流式到达并完整 |
+| `evidence/phone-fix-back-list.png` | 返回列表：宿主名与更新时间 |
+| `evidence/phone-fix-reopen.png` | 重新进入：历史与回复都在，无需重拉 |
