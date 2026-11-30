@@ -396,7 +396,7 @@ func (a *App) composerFooterGit(c *ui.Context) {
 	} else if f.Kind == contracts.CheckoutCloud {
 		refLabel = tr(c, "From ") + refLabel
 	}
-	ref := a.footerGitTrigger(c, "git-branch", refLabel, "Select ref", f.RefOpen)
+	ref := controlComposerFooterTrigger(c.Key("Select ref"), "git-branch", refLabel, tr(c, "Select ref"), f.RefOpen)
 	ref.OnClick(func() {
 		f.RefOpen, f.Query, f.Cursor = !f.RefOpen, "", 0
 		if f.RefOpen {
@@ -416,8 +416,8 @@ func (a *App) composerFooterGit(c *ui.Context) {
 	a.footerRefPopover(c, ref)
 	if f.Kind != contracts.CheckoutCloud {
 		newWorktree := f.Kind == contracts.CheckoutNew
-		controlCheckbox(c.Key("composer-new-worktree"), &newWorktree, tr(c, "New worktree")).
-			Margin(0, 0, 0, 8).Shrink(0).Disabled(a.composerFooterGitBusy()).OnClick(func() {
+		controlComposerFooterCheckbox(c.Key("composer-new-worktree"), &newWorktree, tr(c, "New worktree")).
+			Shrink(0).Disabled(a.composerFooterGitBusy()).OnClick(func() {
 			kind := contracts.CheckoutCurrent
 			if newWorktree {
 				kind = contracts.CheckoutNew
@@ -436,19 +436,6 @@ func footerGitLabel(c *ui.Context, p design.Tokens, glyph, text, label string, m
 		icon(c, glyph, 12)
 		ui.Text(c, text).MinWidth(0).Shrink(1).SingleLine().FontSize(design.TextSize(c, design.TextBase)).FontWeight(500)
 	})
-}
-
-func (a *App) footerGitTrigger(c *ui.Context, glyph, text, label string, open bool) ui.Element {
-	b := ui.ButtonBase(c.Key(label)).Height(max(20, design.TextSize(c, design.TextBase)*1.5)).MinWidth(0).MaxWidth(280).Shrink(1).Padding(0, 8).Gap(6).Radius(design.Controls().ButtonRadius).AlignItems(ui.Center).TextColor(a.palette.Muted.Alpha(.7)).Label(tr(c, label)).Value(text)
-	if open || b.Hovered() {
-		b.Background(a.palette.Hover)
-	}
-	b.Children(func() {
-		icon(c, glyph, 12)
-		ui.Text(c, text).MinWidth(0).Shrink(1).SingleLine().FontSize(design.TextSize(c, design.TextBase)).FontWeight(500)
-		icon(c, "alt-arrow-down", 12)
-	})
-	return b
 }
 
 // popover.rs::popover_card uses the same opaque input surface and shadow_lg

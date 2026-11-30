@@ -288,6 +288,46 @@ func controlComposerTargetClear(c *ui.Context, label string) ui.Element {
 		Label(label).Tooltip(label).Children(func() { icon(c, "dismiss-circle", s.ComposerTargetIconSize) })
 }
 
+// Composer footer choices share one muted, compact treatment.
+func styleComposerFooterControl(c *ui.Context, row ui.Element, open bool) ui.Element {
+	s, t := design.Controls(), c.Theme()
+	row.Height(max(s.ComposerFooterHeight, design.TextSize(c, s.FontSize)*1.5)).
+		Padding(0, s.ComposerFooterPaddingX).Gap(s.ComposerFooterGap).Radius(s.ButtonRadius).
+		AlignItems(ui.Center).FontSize(design.TextSize(c, s.FontSize)).FontWeight(500).
+		TextColor(t.TextMuted.Alpha(.7)).FocusRing(true)
+	if open || row.Hovered() {
+		row.Background(t.SurfaceHover)
+	}
+	return row
+}
+
+func controlComposerFooterTrigger(c *ui.Context, glyph, text, label string, open bool) ui.Element {
+	row := styleComposerFooterControl(c, ui.ButtonBase(c), open).
+		MinWidth(0).MaxWidth(280).Shrink(1).Label(label).Value(text)
+	row.Children(func() {
+		size := design.Controls().ComposerFooterIconSize
+		icon(c, glyph, size)
+		ui.Text(c, text).MinWidth(0).Shrink(1).SingleLine()
+		icon(c, "alt-arrow-down", size)
+	})
+	return row
+}
+
+func controlComposerFooterCheckbox(c *ui.Context, checked *bool, label string) ui.Element {
+	row := styleComposerFooterControl(c, ui.CheckboxBase(c, checked), false).Label(label)
+	on := *checked
+	row.Children(func() {
+		s := design.Controls()
+		box := ui.Box(c).Size(s.ComposerFooterIconSize, s.ComposerFooterIconSize).Shrink(0).
+			Radius(s.ComposerFooterCheckboxRadius).Border(s.BorderWidth, c.Theme().TextMuted.Alpha(.7)).Center()
+		if on {
+			box.Children(func() { icon(c, "check", s.ComposerFooterIconSize*.8) })
+		}
+		ui.Text(c, label).SingleLine()
+	})
+	return row
+}
+
 func updateIconButton(c *ui.Context, label string) ui.Element {
 	s, t := design.Controls(), c.Theme()
 	return controlIconButton(c, label).Children(func() {

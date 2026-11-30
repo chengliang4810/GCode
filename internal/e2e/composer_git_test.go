@@ -130,7 +130,7 @@ func TestDesktopLocalRepositoryRefsRefresh(t *testing.T) {
 			awaitRef("startup-fresh")
 			checkbox := app.waitKey("composer-new-worktree")
 			ref := app.waitKey("Select ref")
-			if checkbox.Role != "checkBox" || checkbox.checked() || ref.Bounds.X+ref.Bounds.Width > checkbox.Bounds.X || checkbox.Bounds.X+checkbox.Bounds.Width > 900 {
+			if checkbox.Role != "checkBox" || checkbox.checked() || ref.Bounds.X+ref.Bounds.Width > checkbox.Bounds.X || checkbox.Bounds.X+checkbox.Bounds.Width > 900 || ref.Bounds.Height != checkbox.Bounds.Height || ref.Bounds.Y != checkbox.Bounds.Y {
 				t.Fatalf("branch must precede an unchecked, visible checkbox: ref=%+v checkbox=%+v", ref, checkbox)
 			}
 			app.act("composer-new-worktree", "press", "")

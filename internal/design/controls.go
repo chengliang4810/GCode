@@ -35,6 +35,9 @@ type ControlTokens struct {
 	ComposerTargetIconSize, ComposerTargetGap                  float32
 	ComposerTargetPaddingX, ComposerTargetPaddingY             float32
 	ComposerTargetRadius                                       float32
+	ComposerFooterHeight, ComposerFooterPaddingX               float32
+	ComposerFooterGap, ComposerFooterIconSize                  float32
+	ComposerFooterCheckboxRadius                               float32
 	InputHeight, InputRadius, InputPaddingX, InputPaddingY     float32
 	SelectMinWidth, PopupPadding, PopupRadius                  float32
 	OptionPaddingX, OptionPaddingY, OptionRadius               float32
@@ -72,6 +75,8 @@ func Controls() ControlTokens {
 		DisclosureWidth: 20, DisclosureHeight: 16, CompactButtonPaddingX: 6,
 		ComposerTargetIconSize: 12, ComposerTargetGap: 5,
 		ComposerTargetPaddingX: 4, ComposerTargetPaddingY: 3, ComposerTargetRadius: 5,
+		ComposerFooterHeight: 20, ComposerFooterPaddingX: 8,
+		ComposerFooterGap: 6, ComposerFooterIconSize: 12, ComposerFooterCheckboxRadius: 3,
 		InputHeight: 32, InputRadius: 6, InputPaddingX: 10, InputPaddingY: 6,
 		SelectMinWidth: 124, PopupPadding: popupPadding, PopupRadius: popupRadius,
 		// An option is the popup's inner row, so its corners stay concentric

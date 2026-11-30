@@ -154,6 +154,9 @@ func TestComposerFooterCheckboxLayoutAndSelection(t *testing.T) {
 				if !refOK || !checkOK || ref.X+ref.W > checkbox.X || checkbox.X+checkbox.W > float32(width) {
 					t.Fatalf("branch/checkbox layout is clipped or reordered: ref=%+v checkbox=%+v", ref, checkbox)
 				}
+				if ref.H != checkbox.H || ref.Y != checkbox.Y {
+					t.Fatalf("branch and checkbox must share a height and baseline: ref=%+v checkbox=%+v", ref, checkbox)
+				}
 				if _, ok := tt.Find("Select checkout"); ok {
 					t.Fatal("removed checkout picker is still visible")
 				}
@@ -161,6 +164,9 @@ func TestComposerFooterCheckboxLayoutAndSelection(t *testing.T) {
 					t.Fatalf("unchecked default must use the current checkout: %+v", plan)
 				}
 				footerGitClick(t, tt, "New worktree")
+				if checked, ok := tt.Find("New worktree"); !ok || checked != checkbox {
+					t.Fatalf("checking the worktree changed footer geometry: before=%+v after=%+v", checkbox, checked)
+				}
 				footerGitClick(t, tt, "Select ref")
 				footerGitClick(t, tt, "Ref fieldnotes/settings-search")
 				if a.state.Projects[0].Branch != "main" {
