@@ -23,7 +23,7 @@ func (a *App) workflowCompletionCard(c *ui.Context, run contracts.WorkflowRun, w
 		return
 	}
 	p := a.palette
-	ui.Column(c.Key("workflow-completion:"+run.ID)).FillWidth().MaxWidth(width).Gap(8).
+	ui.Column(c.Key("workflow-completion:"+run.ID)).FillWidth().MaxWidth(width).Gap(12).
 		Padding(12).Radius(12).Border(1, p.Border).Background(p.Card).Children(func() {
 		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, tr(c, "Workflow completed")).FontWeight(600).SingleLine()

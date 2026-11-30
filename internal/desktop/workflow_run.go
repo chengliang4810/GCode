@@ -125,7 +125,7 @@ func (a *App) workflowRunCards(c *ui.Context, messageID string, width float32) {
 	if width <= 0 {
 		width = a.chatWidth - 48
 	}
-	ui.Column(c.Key("workflow-cards:"+messageID)).FillWidth().Gap(8).Margin(8, 0, 0, 0).Children(func() {
+	ui.Column(c.Key("workflow-cards:"+messageID)).FillWidth().Gap(8).Margin(8, 0, 8, 0).Children(func() {
 		for _, run := range runs {
 			a.workflowRunCard(c, run, width)
 		}
@@ -143,7 +143,7 @@ func (a *App) workflowCompletionCards(c *ui.Context, messageID string, width flo
 	if width <= 0 {
 		width = a.chatWidth - 48
 	}
-	ui.Column(c.Key("workflow-completions:"+messageID)).FillWidth().Gap(8).Margin(8, 0, 0, 0).Children(func() {
+	ui.Column(c.Key("workflow-completions:"+messageID)).FillWidth().Gap(8).Margin(8, 0, 8, 0).Children(func() {
 		for _, run := range runs {
 			a.workflowCompletionCard(c, run, width)
 		}
@@ -157,7 +157,7 @@ func (a *App) workflowRunCard(c *ui.Context, run contracts.WorkflowRun, width fl
 	view, timeline := projection.view, projection.timeline
 	expanded := a.workflowCardExpanded(run.ID)
 	p := a.palette
-	ui.Column(c.Key("workflow-card:"+run.ID)).FillWidth().MaxWidth(width).Gap(8).
+	ui.Column(c.Key("workflow-card:"+run.ID)).FillWidth().MaxWidth(width).Gap(12).
 		Padding(12).Radius(12).Border(1, p.Border).Background(p.Card).Children(func() {
 		a.workflowRunHeader(c, view)
 		a.workflowRunSummary(c, view, func() { a.toggleWorkflowCard(run.ID) })
