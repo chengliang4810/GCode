@@ -171,6 +171,7 @@ go run ./cmd/gcode-server --help
 ```
 cmd/rcode           桌面端入口
 cmd/gcode-server    无桌面远程服务入口
+cmd/gcode-relay     NAT 后的宿主经公网接入时使用的中继
 internal/desktop    MyGo 原生界面
 internal/engine     Agent 执行引擎与系统提示词
 internal/contracts  核心与 UI 之间的强类型契约
@@ -178,6 +179,7 @@ internal/model      三种模型协议适配
 internal/mcp        MCP 服务器集成
 internal/plugins    插件、技能与钩子
 internal/remote     远程协议适配
+internal/relay      公网中继：设备鉴权、流路由与帧转发
 internal/i18n       简中 / English 文案
 docs/               设计与验收文档
 third_party/mygo    带本地补丁的 MyGo
@@ -196,6 +198,7 @@ third_party/mygo    带本地补丁的 MyGo
 | [自动化与灵动岛](docs/automations-and-island.md) | 任务调度与桌面呈现 |
 | [菜单栏与用量](docs/menubar-tasks-and-usage.md) | 任务面板与 Token 统计 |
 | [远程服务](docs/backend-v1.md) | HTTP/SSE 协议、TLS、任务归属与限制 |
+| [中继](docs/relay.md) | NAT 后的宿主经公网中继接入：帧形状、鉴权、上限与部署 |
 | [远程协议 v2（设计）](docs/remote-protocol-v2.md) | 桌面与移动共用：传输、补丁帧、续接重建、配对鉴权、多设备、推送与版本演进；**未实现** |
 | [实施路线图（设计）](docs/roadmap-remote-v2.md) | 宿主运维 → 协议 v2 的分阶段计划、性能门禁、风险与回退、待决策项；**未实现**；移动端（Go+MyGo）另行立项 |
 | [决策简报（结论）](docs/investigations/linux-headless-mobile-2026-11-24/decision-brief.md) | 现状与缺口、两部分可交付范围、推荐里程碑、待确认问题与最小下一步 |
