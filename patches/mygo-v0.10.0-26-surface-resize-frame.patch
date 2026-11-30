@@ -1,0 +1,55 @@
+diff --git a/third_party/mygo/internal/mobile/android/mygo/src/main/java/dev/mygo/SurfaceWindow.kt b/third_party/mygo/internal/mobile/android/mygo/src/main/java/dev/mygo/SurfaceWindow.kt
+index 47f81c4a..b484a99c 100644
+--- a/third_party/mygo/internal/mobile/android/mygo/src/main/java/dev/mygo/SurfaceWindow.kt
++++ b/third_party/mygo/internal/mobile/android/mygo/src/main/java/dev/mygo/SurfaceWindow.kt
+@@ -42,9 +42,17 @@ class SurfaceWindow(context: Context, id: Long) : HostWindow(context, id) {
+     override val view: View get() = box
+     private var native = 0L
+     private var framePending = false
++    // resizeRetry asks for another frame once this one has gone: the buffer
++    // queue resizes with the surface, and the frame asked for as it changed
++    // may be dropped before its new buffers are in place.
++    private var resizeRetry = false
+     private val frame = Choreographer.FrameCallback {
+         framePending = false
+         Go.send(Event.frame(wid))
++        if (resizeRetry) {
++            resizeRetry = false
++            requestFrame()
++        }
+     }
+ 
+     // The input being edited, as Go last told it (SetTextInput): the text
+@@ -325,6 +333,10 @@ class SurfaceWindow(context: Context, id: Long) : HostWindow(context, id) {
+         override fun surfaceChanged(h: SurfaceHolder, format: Int, w: Int, ht: Int) {
+             preferFastest(h)
+             reportSize()
++            // The buffer queue resizes with the surface: the frame asked for
++            // here may reach it before its new buffers are in place, and be
++            // dropped. Ask for another once this frame has gone.
++            resizeRetry = true
+             requestFrame()
+         }
+ 
+diff --git a/third_party/mygo/patch_identity.go b/third_party/mygo/patch_identity.go
+index 89e9cf15..a893e84e 100644
+--- a/third_party/mygo/patch_identity.go
++++ b/third_party/mygo/patch_identity.go
+@@ -16,7 +16,7 @@ type SourcePatch struct {
+ // These values are also recorded in the executable's Go linker settings.
+ // Development builds keep sourcePatchSHA256 empty; release verification rejects
+ // such builds and requires the complete fixed identity.
+-var sourcePatchRevision = "rcode-native-ui.30"
++var sourcePatchRevision = "rcode-native-ui.31"
+ var sourcePatchSHA256 string
+ var sourcePatchIdentity string
+ 
+@@ -26,7 +26,7 @@ func FrameworkPatch() SourcePatch {
+ }
+ 
+ func init() {
+-	if sourcePatchRevision != "rcode-native-ui.30" {
++	if sourcePatchRevision != "rcode-native-ui.31" {
+ 		panic("mygo: unexpected local patch revision: " + sourcePatchRevision)
+ 	}
+ 	if sourcePatchSHA256 != "" {

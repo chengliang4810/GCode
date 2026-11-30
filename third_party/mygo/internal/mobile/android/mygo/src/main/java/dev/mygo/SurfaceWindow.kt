@@ -42,9 +42,17 @@ class SurfaceWindow(context: Context, id: Long) : HostWindow(context, id) {
     override val view: View get() = box
     private var native = 0L
     private var framePending = false
+    // resizeRetry asks for another frame once this one has gone: the buffer
+    // queue resizes with the surface, and the frame asked for as it changed
+    // may be dropped before its new buffers are in place.
+    private var resizeRetry = false
     private val frame = Choreographer.FrameCallback {
         framePending = false
         Go.send(Event.frame(wid))
+        if (resizeRetry) {
+            resizeRetry = false
+            requestFrame()
+        }
     }
 
     // The input being edited, as Go last told it (SetTextInput): the text
@@ -325,6 +333,10 @@ class SurfaceWindow(context: Context, id: Long) : HostWindow(context, id) {
         override fun surfaceChanged(h: SurfaceHolder, format: Int, w: Int, ht: Int) {
             preferFastest(h)
             reportSize()
+            // The buffer queue resizes with the surface: the frame asked for
+            // here may reach it before its new buffers are in place, and be
+            // dropped. Ask for another once this frame has gone.
+            resizeRetry = true
             requestFrame()
         }
 

@@ -1,10 +1,10 @@
 # MyGo v0.10.0 固定补丁
 
-2026-11-23：从官方 v0.9.1 升级到 **v0.10.0**（提交 `ebde9399baf2734b3361856a53f4036859973d1d`）。2026-11-30 本地修订更新为 `rcode-native-ui.30`，新增性能与输入订阅补丁。上游输入由 Go 模块校验，`go.mod` 替换至 `./third_party/mygo`。
+2026-11-23：从官方 v0.9.1 升级到 **v0.10.0**（提交 `ebde9399baf2734b3361856a53f4036859973d1d`）。2026-12-01 本地修订更新为 `rcode-native-ui.31`，新增性能与输入订阅补丁（.30）与表面尺寸补帧（.31）。上游输入由 Go 模块校验，`go.mod` 替换至 `./third_party/mygo`。
 
 ## 补丁核对与应用顺序
 
-22 项补丁按源码锁顺序重放，适配新版弹层尺寸、触屏合成事件、Windows WebView2 状态和字形批处理。构建身份之后还有列表无障碍防护与性能修订。
+23 项补丁按源码锁顺序重放，适配新版弹层尺寸、触屏合成事件、Windows WebView2 状态和字形批处理。构建身份之后还有列表无障碍防护、性能修订与表面尺寸补帧。
 
 | 顺序 | 功能 | v0.10.0 处理 |
 | --- | --- | --- |
@@ -30,6 +30,7 @@
 | 20 | [构建身份](../patches/mygo-v0.10.0-19-patch-identity.patch) | 固定 v0.10.0 和 rcode-native-ui.29。 |
 | 21 | [列表无障碍防护](../patches/mygo-v0.10.0-24-list-state-a11y-guard.patch) | 保护列表状态释放后的无障碍读取。 |
 | 22 | [性能与输入订阅](../patches/mygo-v0.10.0-25-performance-lifetimes.patch) | 富文本显示正文与精确内容高度按文本版本、排版及组合状态缓存；跨段选择复用不变 spans 与拖拽工作 map；新增只因指针按下而唤醒构建的 InputPressActivity，完整 InputActivity 保留 tooltip 移动语义。新增只读 ScrolledBounds 用于自然高度表格的同帧可见行定位，保持 Bounds 语义；固定无边框 panel 的 WM_WINDOWPOSCHANGING 自行按 DPI 执行显式尺寸约束，避免 DefWindowProc 系统最小高度钳制，普通/可 resize 窗口保留原路由；包含生成 API、新回归与 `.30` 身份。 |
+| 23 | [表面尺寸补帧](../patches/mygo-v0.10.0-26-surface-resize-frame.patch) | Surface 尺寸变化后，在第一帧的 `FrameCallback` 里再请求一帧：Android 的缓冲区随 Surface 调整，尺寸变化当刻的那一帧可能未被接受，此前要一次触摸才重绘（横屏首帧黑屏）。身份升级为 `.31`；真机证据见 `docs/investigations/mobile-rotation-fix-2026-12-01/`。 |
 
 ## 身份与重放
 
@@ -48,6 +49,12 @@ go tool mygo vet .
 ```
 
 ## 验证
+
+2026-12-01：23 项补丁从 Go 模块校验通过的 v0.10.0 zip 逐项 `git apply --check` 与应用，
+重建 3,051 个文件，树指纹 `c59fa3cabfbb308e49684c4a8013292e619b046d0930b4f54f6939511fdd3195`
+与当前树一致（`rcode-native-ui.31`）。`check-framework`、`go build ./...` 与
+`go test ./mobile/... ./internal/i18n/... ./scripts/frameworkpin/...` 通过；真机验证见
+`docs/investigations/mobile-rotation-fix-2026-12-01/report.md`。
 
 2026-11-30：22 项补丁从 Go 模块校验通过的 v0.10.0 zip 逐项 `git apply --check` 与应用，重建 3,051 个文件，与当前树逐字节摘要一致：`083b04a67d8899a1d76c63ef56c714deb7ae07669f626a9f052ebf861532679c`。`check-framework`、框架锁测试、`mygo vet`、InputActivity/跨段选择/富文本/滚动几何新回归与 Windows 平台包通过；灵动岛原生深浅主题定向回归通过。最终重放日志 `output/audit-recheck-20261129/mygo-patch-replay-island.log`。这不构成 OS 输入法或原生字形像素验收。
 
