@@ -1,0 +1,4 @@
+# The generated Android project of `go tool mygo build` and its Gradle state.
+/.mygo/
+# The APKs and bundles the build writes.
+/dist/

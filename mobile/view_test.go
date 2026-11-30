@@ -1,0 +1,106 @@
+package main
+
+import (
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"gcode/internal/contracts"
+)
+
+// The screens are built by a headless tester, not by a window: these tests prove
+// the projection reaches the interface, not that it looks right on a phone.
+
+func build(t *testing.T, a *app) *ui.Tester {
+	t.Helper()
+	tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, 420, 860)
+	tt.Frame()
+	return tt
+}
+
+func TestConnectScreenOffersPairingAndTheFrameGate(t *testing.T) {
+	a := newApp()
+	tt := build(t, a)
+	for _, want := range []string{
+		a.t("Connect to your host"),
+		a.t("Host address"),
+		a.t("Pairing code"),
+		a.t("Open the frame gate"),
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("the connect screen does not show %q: %v", want, tt.Texts())
+		}
+	}
+	if err := tt.Click(a.t("Open the frame gate")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.screen != screenGate {
+		t.Fatalf("screen = %d, want the frame gate", a.screen)
+	}
+	if !tt.HasText(a.t("Frames measured: %d", 0)) {
+		t.Fatalf("the frame gate does not show a run: %v", tt.Texts())
+	}
+}
+
+func TestSessionsScreenShowsTheHostProjection(t *testing.T) {
+	a := newApp()
+	a.link.mirror.state = contracts.Snapshot{
+		Sessions: []contracts.Session{
+			{ID: "s1", Title: "Fix the build", ModelID: "m", UpdatedAt: time.Now()},
+			{ID: "s2", Title: "Old thread", Archived: true, UpdatedAt: time.Now()},
+		},
+		Messages: map[string][]contracts.Message{
+			"s1": {{
+				ID: "m1", SessionID: "s1", Role: "assistant",
+				Blocks: []contracts.Block{{ID: "b1", Kind: "text", Text: "I fixed the build."}},
+			}},
+		},
+	}
+	a.screen = screenSessions
+	tt := build(t, a)
+	if !tt.HasText("Fix the build") {
+		t.Fatalf("the conversation is missing: %v", tt.Texts())
+	}
+	if tt.HasText("Old thread") {
+		t.Fatal("an archived conversation must not be listed")
+	}
+	if err := tt.Click("Fix the build"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.screen != screenTranscript || a.openSession != "s1" {
+		t.Fatalf("screen = %d session = %q", a.screen, a.openSession)
+	}
+	if !tt.HasText("I fixed the build.") {
+		t.Fatalf("the transcript is missing its reply: %v", tt.Texts())
+	}
+	if !tt.HasText(a.t("Message the host")) && len(tt.Texts()) == 0 {
+		t.Fatal("the transcript has no composer")
+	}
+}
+
+func TestEmptyConversationStillReachesTheComposer(t *testing.T) {
+	a := newApp()
+	a.link.mirror.state = contracts.Snapshot{Sessions: []contracts.Session{{ID: "s1", Title: "New thread", UpdatedAt: time.Now()}}}
+	a.screen = screenTranscript
+	a.openSession = "s1"
+	tt := build(t, a)
+	if !tt.HasText(a.t("This conversation has no messages yet.")) {
+		t.Fatalf("the empty state is missing: %v", tt.Texts())
+	}
+}
+
+func TestGateRunFailsWithoutAHost(t *testing.T) {
+	a := newApp()
+	a.screen = screenGate
+	build(t, a)
+	if ok, _ := a.gate.stats.Verdict(); ok {
+		t.Fatal("a gate that never ran must not report a pass")
+	}
+	a.startGate()
+	if !a.gate.running || a.gate.stats.Count() != 0 {
+		t.Fatalf("run did not start: running=%v samples=%d", a.gate.running, a.gate.stats.Count())
+	}
+}

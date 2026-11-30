@@ -1,0 +1,361 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"gcode/internal/contracts"
+	"gcode/internal/remote"
+)
+
+// linkPhase is what the phone is doing with its host.
+type linkPhase int
+
+const (
+	// phaseIdle: the phone holds no connection, either because it never
+	// connected or because the user left.
+	phaseIdle linkPhase = iota
+	// phaseConnecting: a pairing exchange or a handshake is in flight.
+	phaseConnecting
+	// phaseLive: the subscription is running and frames are arriving.
+	phaseLive
+	// phaseLost: a connection that worked went away; retrying is the user's call.
+	phaseLost
+)
+
+func (p linkPhase) String() string {
+	switch p {
+	case phaseConnecting:
+		return "Connecting"
+	case phaseLive:
+		return "Connected"
+	case phaseLost:
+		return "Disconnected"
+	default:
+		return "Not connected"
+	}
+}
+
+// credentials are what the phone keeps between runs: where the host is and the
+// device token pairing issued. Business state is never written here — sessions,
+// runs, messages and settings stay on the host, which owns them.
+type credentials struct {
+	Host  string `json:"host"`
+	Token string `json:"token"`
+	Name  string `json:"name,omitempty"`
+}
+
+// link owns the one connection the phone has to its host. Frames are folded on
+// the reading goroutine and read by the UI under the same mutex; the UI never
+// blocks on the network.
+type link struct {
+	mu      sync.Mutex
+	client  *remote.Client
+	cancel  context.CancelFunc
+	phase   linkPhase
+	problem string
+	device  string
+	host    string
+	token   string
+	mirror  *mirror
+	frames  int
+	// changed is called after every frame that changed the projection, from the
+	// reading goroutine. It only schedules a repaint; it never touches UI state.
+	changed func()
+}
+
+func newLink() *link {
+	return &link{mirror: newMirror()}
+}
+
+func (l *link) onChanged(fn func()) {
+	l.mu.Lock()
+	l.changed = fn
+	l.mu.Unlock()
+}
+
+// phaseOf reports the connection state and the last problem, for the screen.
+func (l *link) state() (linkPhase, string, int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.phase, l.problem, l.frames
+}
+
+// sessions projects the conversation list from the held state.
+func (l *link) sessions() []sessionRow {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return sessionRows(l.mirror.state)
+}
+
+// transcript projects one conversation's newest messages.
+func (l *link) transcript(sessionID string) []transcriptRow {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return transcriptRows(l.mirror.state.Messages[sessionID])
+}
+
+// connect pairs when a code is given and otherwise uses the token the phone
+// already holds. It returns once the first screen is available; the
+// subscription then runs in the background until stop.
+func (l *link) connect(ctx context.Context, address, code, deviceName string) error {
+	l.mu.Lock()
+	if l.phase == phaseConnecting {
+		l.mu.Unlock()
+		return errors.New("a connection attempt is already running")
+	}
+	l.phase = phaseConnecting
+	l.problem = ""
+	l.mu.Unlock()
+	l.notify()
+
+	client, token, err := l.open(ctx, address, code, deviceName)
+	if err != nil {
+		l.fail(err)
+		return err
+	}
+	shell, err := client.Shell(ctx)
+	if err != nil {
+		l.fail(err)
+		_ = client.Close()
+		return err
+	}
+	streamCtx, cancel := context.WithCancel(context.Background())
+	l.mu.Lock()
+	l.client = client
+	l.cancel = cancel
+	l.host = address
+	l.token = token
+	l.phase = phaseConnecting
+	l.mirror.adoptShell(shell)
+	l.mu.Unlock()
+	l.notify()
+
+	events, err := client.Subscribe(streamCtx)
+	if err != nil {
+		cancel()
+		l.fail(err)
+		_ = client.Close()
+		return err
+	}
+	l.mu.Lock()
+	l.phase = phaseLive
+	l.mu.Unlock()
+	l.notify()
+	go l.read(streamCtx, events)
+	return nil
+}
+
+// open returns a paired client and the token it presents. Pairing is the only
+// exchange that creates a credential; the token is written once, right here, so
+// a phone that pairs never has to pair again.
+func (l *link) open(ctx context.Context, address, code, deviceName string) (*remote.Client, string, error) {
+	if code == "" {
+		saved, err := loadCredentials()
+		if err != nil {
+			return nil, "", err
+		}
+		if saved.Host != address || saved.Token == "" {
+			return nil, "", errors.New("this host is not paired with this phone yet: enter the pairing code from the host")
+		}
+		client, err := remote.NewClient(address, saved.Token)
+		if err != nil {
+			return nil, "", err
+		}
+		l.mu.Lock()
+		l.device = saved.Name
+		l.mu.Unlock()
+		return client, saved.Token, nil
+	}
+	client, err := remote.NewPairingClient(address)
+	if err != nil {
+		return nil, "", err
+	}
+	pairCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	device, err := client.Pair(pairCtx, code, deviceName)
+	if err != nil {
+		return nil, "", err
+	}
+	saved := credentials{Host: address, Token: client.DeviceToken(), Name: device.ID}
+	if err := saveCredentials(saved); err != nil {
+		// The pairing succeeded, so the connection is usable now; failing to
+		// persist it only means the next run pairs again.
+		l.mu.Lock()
+		l.problem = err.Error()
+		l.mu.Unlock()
+	}
+	l.mu.Lock()
+	l.device = device.ID
+	l.mu.Unlock()
+	return client, saved.Token, nil
+}
+
+// read folds every frame until the subscription ends. It is the only writer of
+// the projection while a connection is live.
+func (l *link) read(ctx context.Context, events <-chan contracts.Event) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case event, ok := <-events:
+			if !ok {
+				l.lost("the host closed the event stream")
+				return
+			}
+			if event.Kind == "error" {
+				l.mu.Lock()
+				l.problem = event.Error
+				l.mu.Unlock()
+				l.notify()
+				continue
+			}
+			l.mu.Lock()
+			changed, err := l.mirror.apply(event)
+			if err != nil {
+				l.problem = err.Error()
+			}
+			if changed {
+				l.frames++
+			}
+			l.mu.Unlock()
+			if changed || err != nil {
+				l.notify()
+			}
+		}
+	}
+}
+
+// stop closes the subscription and forgets the client. The host keeps running
+// whatever it was doing: a phone that leaves cancels nothing on the host.
+func (l *link) stop() {
+	l.mu.Lock()
+	cancel := l.cancel
+	client := l.client
+	l.cancel = nil
+	l.client = nil
+	l.phase = phaseIdle
+	l.host = ""
+	l.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	if client != nil {
+		_ = client.Close()
+	}
+	l.notify()
+}
+
+func (l *link) fail(err error) {
+	l.mu.Lock()
+	l.phase = phaseLost
+	l.problem = err.Error()
+	l.mu.Unlock()
+	l.notify()
+}
+
+func (l *link) lost(reason string) {
+	l.mu.Lock()
+	l.phase = phaseLost
+	l.problem = reason
+	l.cancel = nil
+	l.client = nil
+	l.mu.Unlock()
+	l.notify()
+}
+
+func (l *link) notify() {
+	l.mu.Lock()
+	changed := l.changed
+	l.mu.Unlock()
+	if changed != nil {
+		changed()
+	}
+}
+
+// send hands one message to the host. The host runs it: the phone submits a
+// command and returns, so closing the app does not cancel the turn.
+func (l *link) send(ctx context.Context, sessionID, text string, session contracts.Session) error {
+	l.mu.Lock()
+	client := l.client
+	l.mu.Unlock()
+	if client == nil {
+		return errors.New("not connected")
+	}
+	command := contracts.Command{
+		Kind:      "message.send",
+		ProjectID: session.ProjectID,
+		Send: &contracts.SendRequest{
+			SessionID:      sessionID,
+			Text:           text,
+			ModelID:        session.ModelID,
+			ReasoningLevel: session.ReasoningLevel,
+			DeviceID:       session.DeviceID,
+			Branch:         session.Branch,
+		},
+	}
+	return client.Execute(ctx, command)
+}
+
+// session returns the host's record of one conversation, which a send needs for
+// the model and reasoning the host expects to be echoed back.
+func (l *link) session(sessionID string) (contracts.Session, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, session := range l.mirror.state.Sessions {
+		if session.ID == sessionID {
+			return session, true
+		}
+	}
+	return contracts.Session{}, false
+}
+
+// credentialsPath is where the device token lives: the app's own data
+// directory, mode 0600. On phones the directory is already private to the app;
+// the mode keeps the file unreadable if it is ever copied to a desktop.
+func credentialsPath() (string, error) {
+	dir, err := appPath(userDataPath)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "connect.json"), nil
+}
+
+func loadCredentials() (credentials, error) {
+	path, err := credentialsPath()
+	if err != nil {
+		return credentials{}, err
+	}
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return credentials{}, nil
+	}
+	if err != nil {
+		return credentials{}, err
+	}
+	var saved credentials
+	if err := json.Unmarshal(data, &saved); err != nil {
+		return credentials{}, err
+	}
+	return saved, nil
+}
+
+func saveCredentials(saved credentials) error {
+	path, err := credentialsPath()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	data, err := json.Marshal(saved)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, data, 0o600)
+}

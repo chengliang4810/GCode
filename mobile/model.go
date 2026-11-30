@@ -1,0 +1,347 @@
+package main
+
+import (
+	"fmt"
+	"sort"
+	"time"
+
+	"gcode/internal/contracts"
+	"gcode/internal/streamtext"
+)
+
+// transcriptLimit is how many of a conversation's newest messages the phone
+// builds into rows. The host still owns the whole transcript: this is a screen
+// budget, not a state budget, and it keeps one frame's row building bounded on
+// a 60 Hz display (docs/mobile-client.md §4).
+const transcriptLimit = 200
+
+// mirror is the client-side projection: the last complete host state plus every
+// frame applied since. It never writes to the host and never re-sends a frame;
+// the host remains the owner of sessions, runs and messages.
+//
+// Every authoritative frame is folded by contracts.FoldEvent, the same entry the
+// desktop shell and the remote mirror use, so a partial snapshot can never mean
+// "clear" on the phone and "keep" on the desktop (docs/contracts.md §帧折叠).
+type mirror struct {
+	state contracts.Snapshot
+	// text holds the append-only text of the blocks a host streams as
+	// message.delta frames. A delta carries no message body, so the buffer keeps
+	// the offsets straight and a retried reply cannot duplicate text.
+	text map[string]*streamtext.Buffer
+}
+
+func newMirror() *mirror {
+	return &mirror{text: make(map[string]*streamtext.Buffer)}
+}
+
+// adoptShell takes the first screen the host sends before the subscription's
+// own snapshot arrives. A shell is a screen, not a state: it fills in the parts
+// it carries and leaves the rest of the projection alone.
+func (m *mirror) adoptShell(shell contracts.ShellSnapshot) {
+	m.state.Sessions = shell.Sessions
+	m.state.SessionGroups = shell.SessionGroups
+	if len(shell.Messages) > 0 {
+		if m.state.Messages == nil {
+			m.state.Messages = make(map[string][]contracts.Message, len(shell.Messages))
+		}
+		for id, tail := range shell.Messages {
+			m.state.Messages[id] = tail
+		}
+	}
+	if shell.Revision > m.state.Revision {
+		m.state.Revision = shell.Revision
+	}
+}
+
+// apply folds one subscription frame into the projection and reports whether it
+// changed anything. Frames that describe no state (receipts, notifications,
+// errors) leave it alone, exactly like the desktop applier.
+func (m *mirror) apply(event contracts.Event) (bool, error) {
+	if event.Message != nil {
+		m.upsertMessage(event)
+		return true, nil
+	}
+	if event.Kind == "message.delta" {
+		return m.appendText(event), nil
+	}
+	next, changed, err := contracts.FoldEvent(m.state, event)
+	if err != nil {
+		return false, err
+	}
+	if !changed {
+		return false, nil
+	}
+	m.state = next
+	// Patched or replaced message bodies are authoritative: dropping the pending
+	// stream offsets stops a later delta from appending text twice.
+	if event.Snapshot != nil || patchesDomain(*event.Patch, contracts.DomainMessages) {
+		clear(m.text)
+	}
+	return true, nil
+}
+
+// upsertMessage replaces or appends one whole message. A host sends a message
+// frame when a reply starts, finishes or is edited; the body is authoritative
+// and arrives with the frame.
+func (m *mirror) upsertMessage(event contracts.Event) {
+	session := event.SessionID
+	if session == "" {
+		session = event.Message.SessionID
+	}
+	if session == "" {
+		return
+	}
+	if m.state.Messages == nil {
+		m.state.Messages = make(map[string][]contracts.Message)
+	}
+	messages := m.state.Messages[session]
+	index := -1
+	for i := range messages {
+		if messages[i].ID == event.Message.ID {
+			index = i
+			break
+		}
+	}
+	if index < 0 {
+		grown := make([]contracts.Message, len(messages), len(messages)+1)
+		copy(grown, messages)
+		m.state.Messages[session] = append(grown, cloneMessage(*event.Message))
+		return
+	}
+	next := make([]contracts.Message, len(messages))
+	copy(next, messages)
+	next[index] = cloneMessage(*event.Message)
+	m.state.Messages[session] = next
+	if event.Revision > m.state.Revision {
+		m.state.Revision = event.Revision
+	}
+}
+
+// appendText adds one delta to the block it names and reports whether the
+// projection changed. A delta for a message the projection does not hold is
+// ignored: the frame belongs to a conversation this screen never loaded.
+func (m *mirror) appendText(event contracts.Event) bool {
+	messages := m.state.Messages[event.SessionID]
+	index := -1
+	for i := range messages {
+		if messages[i].ID == event.MessageID {
+			index = i
+			break
+		}
+	}
+	if index < 0 {
+		return false
+	}
+	next := make([]contracts.Message, len(messages))
+	copy(next, messages)
+	message := messages[index]
+	blocks := make([]contracts.Block, len(message.Blocks))
+	copy(blocks, message.Blocks)
+	blockIndex := -1
+	for i := range blocks {
+		if blocks[i].Kind == event.BlockKind {
+			blockIndex = i
+			break
+		}
+	}
+	if blockIndex < 0 {
+		blocks = append(blocks, contracts.Block{ID: event.MessageID + "-" + event.BlockKind, Kind: event.BlockKind})
+		blockIndex = len(blocks) - 1
+	}
+	key := event.SessionID + "\x00" + event.MessageID + "\x00" + event.BlockKind
+	buffer := m.text[key]
+	if buffer == nil {
+		buffer = &streamtext.Buffer{}
+		m.text[key] = buffer
+	}
+	blocks[blockIndex].Text = buffer.Append(blocks[blockIndex].Text, event.Text)
+	message.Blocks = blocks
+	next[index] = message
+	m.state.Messages[event.SessionID] = next
+	if event.Revision > m.state.Revision {
+		m.state.Revision = event.Revision
+	}
+	return true
+}
+
+func patchesDomain(set contracts.PatchSet, domain contracts.PatchDomain) bool {
+	for _, patch := range set.Domains {
+		if patch.Domain == domain {
+			return true
+		}
+	}
+	return false
+}
+
+// cloneMessage copies the payloads a later frame may mutate in place. Messages
+// are otherwise immutable values, so a shallow copy of the blocks is enough.
+func cloneMessage(message contracts.Message) contracts.Message {
+	message.Blocks = contracts.CloneBlocks(message.Blocks)
+	return message
+}
+
+// sessionRow is one line of the conversation list.
+type sessionRow struct {
+	ID       string
+	Title    string
+	Subtitle string
+	Unread   bool
+	Updated  time.Time
+}
+
+// sessionRows projects the host's conversations into the list the phone shows:
+// pinned first, then most recently used, without archived, side-chat or
+// subagent sessions, which the host runs for another conversation rather than
+// for the person holding the phone.
+func sessionRows(state contracts.Snapshot) []sessionRow {
+	rows := make([]sessionRow, 0, len(state.Sessions))
+	for _, session := range state.Sessions {
+		if session.Archived || session.SideChat || session.ParentSessionID != "" || session.SubagentType != "" {
+			continue
+		}
+		rows = append(rows, sessionRow{
+			ID:       session.ID,
+			Title:    sessionTitle(session),
+			Subtitle: sessionSubtitle(len(state.Messages[session.ID]), session.ModelID),
+			Unread:   session.Unread,
+			Updated:  session.UpdatedAt,
+		})
+	}
+	sort.SliceStable(rows, func(i, j int) bool {
+		pinnedI, pinnedJ := pinnedOrder(state.Sessions, rows[i].ID), pinnedOrder(state.Sessions, rows[j].ID)
+		if (pinnedI >= 0) != (pinnedJ >= 0) {
+			return pinnedI >= 0
+		}
+		if pinnedI >= 0 && pinnedI != pinnedJ {
+			return pinnedI < pinnedJ
+		}
+		if !rows[i].Updated.Equal(rows[j].Updated) {
+			return rows[i].Updated.After(rows[j].Updated)
+		}
+		return rows[i].ID < rows[j].ID
+	})
+	return rows
+}
+
+func pinnedOrder(sessions []contracts.Session, id string) int {
+	for _, session := range sessions {
+		if session.ID == id {
+			if !session.Pinned {
+				return -1
+			}
+			return session.PinOrder
+		}
+	}
+	return -1
+}
+
+func sessionTitle(session contracts.Session) string {
+	if title := session.Title; title != "" {
+		return title
+	}
+	return session.ID
+}
+
+// sessionSubtitle says what the conversation is without a separator dot: the
+// interface-copy rule forbids "·" as a separator inside interface text.
+func sessionSubtitle(messages int, model string) string {
+	switch {
+	case messages == 0 && model == "":
+		return ""
+	case messages == 0:
+		return model
+	case model == "":
+		return fmt.Sprintf("%d messages", messages)
+	default:
+		return fmt.Sprintf("%d messages, %s", messages, model)
+	}
+}
+
+// transcriptRow is one message as the phone draws it: one text body per
+// message, with the blocks a phone cannot render inline summarized in a line of
+// their own.
+type transcriptRow struct {
+	ID        string
+	Author    string
+	Text      string
+	Tool      string
+	Streaming bool
+}
+
+// transcriptRows projects the newest messages of one conversation. History
+// older than transcriptLimit stays on the host: a phone screen that built
+// thousands of rows per frame could not hold 60 Hz (docs/mobile-client.md §4).
+func transcriptRows(messages []contracts.Message) []transcriptRow {
+	if len(messages) > transcriptLimit {
+		messages = messages[len(messages)-transcriptLimit:]
+	}
+	rows := make([]transcriptRow, 0, len(messages))
+	for _, message := range messages {
+		row := transcriptRow{ID: message.ID, Author: authorLabel(message.Role), Streaming: message.Streaming}
+		var text, tool string
+		for _, block := range message.Blocks {
+			switch block.Kind {
+			case "text":
+				text += block.Text
+			case "reasoning":
+				// Reasoning is not shown as conversation text; the reply below it is.
+				continue
+			default:
+				if line := blockSummary(block); line != "" {
+					if tool != "" {
+						tool += ", "
+					}
+					tool += line
+				}
+			}
+		}
+		row.Text = text
+		row.Tool = tool
+		if row.Text == "" && row.Tool == "" {
+			continue
+		}
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+func authorLabel(role string) string {
+	switch role {
+	case "user":
+		return "You"
+	case "assistant":
+		return "GCode"
+	default:
+		if role == "" {
+			return "Host"
+		}
+		return role
+	}
+}
+
+// blockSummary is the one line a phone shows for a block it does not render: a
+// tool call, a question, a to-do list or an attachment.
+func blockSummary(block contracts.Block) string {
+	switch block.Kind {
+	case "tool":
+		if block.Tool == nil {
+			return "Tool"
+		}
+		if block.Tool.IsError {
+			return "Tool failed"
+		}
+		return "Tool call"
+	case "question":
+		return "Question"
+	case "todos":
+		return fmt.Sprintf("%d to-dos", len(block.Todos))
+	case "attachment":
+		return "Attachment"
+	case "artifact":
+		return "Artifact"
+	case "subagent":
+		return "Subagent"
+	default:
+		return block.Kind
+	}
+}

@@ -1,0 +1,228 @@
+package main
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/mobile"
+
+	"gcode/internal/i18n"
+	"gcode/internal/mobilegate"
+)
+
+// t translates one interface message. The desktop and the phone share the
+// catalog in internal/i18n, so the same sentence reads the same on both.
+func (a *app) t(message string, args ...any) string {
+	return i18n.In(a.language, message, args...)
+}
+
+// linkText is what the screen says about the connection right now.
+func (a *app) linkText() string {
+	phase, problem, frames := a.link.state()
+	switch phase {
+	case phaseConnecting:
+		return a.t("Connecting to the host…")
+	case phaseLive:
+		return a.t("Connected. %d frames received.", frames)
+	case phaseLost:
+		return a.t("Disconnected: %s", problem)
+	default:
+		if a.notice != "" {
+			return a.notice
+		}
+		return a.t("Not connected.")
+	}
+}
+
+func (a *app) connectView(c *ui.Context) {
+	t := c.Theme()
+	mobile.TopBar(c, mobile.TopBarOptions{Title: a.t("GCode")})
+	ui.Scroll(c).Fill().Children(func() {
+		ui.Column(c).Padding(16).Gap(12).Children(func() {
+			ui.Text(c, a.t("Connect to your host")).FontSize(22).Bold()
+			ui.Text(c, a.t("This app is a remote client. Conversations, runs and tools stay on the host; the phone only shows what the host sends.")).TextColor(t.TextMuted)
+			ui.Text(c, a.t("Host address")).FontSize(13).TextColor(t.TextMuted)
+			ui.TextInput(c, &a.host).Placeholder("https://host.example:27655")
+			ui.Text(c, a.t("Pairing code")).FontSize(13).TextColor(t.TextMuted)
+			ui.TextInput(c, &a.code).Placeholder(a.t("Only when this phone is new to the host"))
+			label := a.t("Connect")
+			if a.busy {
+				label = a.t("Connecting…")
+			}
+			if ui.Button(c, label).Clicked() {
+				a.connect()
+			}
+			ui.Text(c, a.linkText()).FontSize(14).TextColor(t.TextMuted)
+			ui.Divider(c)
+			ui.Text(c, a.t("Frame gate")).FontSize(13).TextColor(t.TextMuted)
+			ui.Text(c, a.t("Measures this client's own work per frame without a host. The display's frame times need a device and the measurement script.")).FontSize(14).TextColor(t.TextMuted)
+			if ui.Button(c, a.t("Open the frame gate")).Clicked() {
+				a.screen = screenGate
+				a.repaint()
+			}
+		})
+	})
+}
+
+func (a *app) sessionsView(c *ui.Context) {
+	t := c.Theme()
+	mobile.TopBar(c, mobile.TopBarOptions{
+		Title: a.t("Conversations"),
+		Trailing: func() {
+			ui.Text(c, a.t("Disconnect")).FontSize(15).TextColor(t.Accent).PaddingX(8).OnClick(a.disconnect)
+		},
+	})
+	rows := a.link.sessions()
+	if len(rows) == 0 {
+		ui.Scroll(c).Fill().Children(func() {
+			ui.Column(c).Padding(16).Gap(8).Children(func() {
+				ui.Text(c, a.t("No conversations yet")).FontSize(18).Bold()
+				ui.Text(c, a.t("Start one on the host; it appears here as soon as the host sends it.")).TextColor(t.TextMuted)
+				ui.Text(c, a.linkText()).FontSize(13).TextColor(t.TextMuted)
+			})
+		})
+		return
+	}
+	ui.Scroll(c).Fill().Children(func() {
+		ui.Column(c).Children(func() {
+			for _, row := range rows {
+				row := row
+				mobile.ListRow(c.Key(row.ID), mobile.RowOptions{
+					Title:      row.Title,
+					Subtitle:   a.subtitleWithTime(row),
+					Disclosure: true,
+				}).OnClick(func() { a.open(row.ID) })
+				ui.Divider(c)
+			}
+		})
+	})
+}
+
+// subtitleWithTime adds how long ago the conversation moved, in whole seconds
+// through the shared duration format (AGENTS.md §4).
+func (a *app) subtitleWithTime(row sessionRow) string {
+	if row.Updated.IsZero() {
+		return row.Subtitle
+	}
+	ago := time.Since(row.Updated)
+	if ago < 0 {
+		ago = 0
+	}
+	elapsed := i18n.Duration(a.language, ago.Milliseconds())
+	if row.Subtitle == "" {
+		return elapsed
+	}
+	return fmt.Sprintf("%s, %s", row.Subtitle, elapsed)
+}
+
+func (a *app) transcriptView(c *ui.Context) {
+	t := c.Theme()
+	title := a.t("Conversation")
+	if session, ok := a.link.session(a.openSession); ok {
+		title = sessionTitle(session)
+	}
+	mobile.TopBar(c, mobile.TopBarOptions{
+		Title: title,
+		Leading: func() {
+			ui.Text(c, a.t("Back")).FontSize(15).TextColor(t.Accent).PaddingX(8).OnClick(func() {
+				a.screen = screenSessions
+				a.repaint()
+			})
+		},
+		Trailing: func() {
+			ui.Text(c, a.t("Disconnect")).FontSize(15).TextColor(t.Accent).PaddingX(8).OnClick(a.disconnect)
+		},
+	})
+	rows := a.link.transcript(a.openSession)
+	ui.Scroll(c).Fill().Children(func() {
+		ui.Column(c).Padding(16).Gap(12).Children(func() {
+			if len(rows) == 0 {
+				ui.Text(c, a.t("This conversation has no messages yet.")).TextColor(t.TextMuted)
+			}
+			for _, row := range rows {
+				ui.Column(c).Gap(2).Children(func() {
+					ui.Text(c, a.author(row)).FontSize(13).TextColor(t.TextMuted)
+					if row.Text != "" {
+						ui.Text(c, row.Text).Selectable()
+					}
+					if row.Tool != "" {
+						ui.Text(c, row.Tool).FontSize(14).TextColor(t.TextMuted)
+					}
+				})
+			}
+			if a.notice != "" {
+				ui.Text(c, a.t(a.notice)).FontSize(13).TextColor(t.TextMuted)
+			}
+			ui.Divider(c)
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Row(c).Grow(1).Basis(0).Children(func() {
+					ui.TextInput(c, &a.draft).Placeholder(a.t("Message the host"))
+				})
+				if ui.Button(c, a.t("Send")).Clicked() {
+					a.send()
+				}
+			})
+		})
+	})
+}
+
+// milliseconds states a sub-second budget without rounding it to "0s".
+func milliseconds(d time.Duration) string {
+	return fmt.Sprintf("%.1f ms", float64(d)/float64(time.Millisecond))
+}
+
+func (a *app) author(row transcriptRow) string {
+	switch row.Author {
+	case "You":
+		return a.t("You")
+	case "GCode":
+		return a.t("GCode")
+	}
+	return row.Author
+}
+
+func (a *app) paintGate(c *ui.Context) {
+	t := c.Theme()
+	mobile.TopBar(c, mobile.TopBarOptions{
+		Title: a.t("Frame gate"),
+		Leading: func() {
+			ui.Text(c, a.t("Back")).FontSize(15).TextColor(t.Accent).PaddingX(8).OnClick(func() {
+				a.screen = screenConnect
+				a.repaint()
+			})
+		},
+	})
+	ui.Scroll(c).Fill().Children(func() {
+		ui.Column(c).Padding(16).Gap(12).Children(func() {
+			// The budget is a fraction of a frame, so it is stated in milliseconds:
+			// the whole-second duration format would round it to zero and say nothing.
+			ui.Text(c, a.t("One frame is %s at %d Hz. This client's own work on a frame must stay under %s, a quarter of it.",
+				milliseconds(mobilegate.FrameBudget), mobilegate.RefreshHz,
+				milliseconds(mobilegate.WorkBudget))).TextColor(t.TextMuted)
+			ui.Text(c, a.t("The run folds one streamed delta per frame and projects %d messages, which is what a screen costs while a turn streams.", gateMessages)).TextColor(t.TextMuted)
+			label := a.t("Start a %s run", i18n.Duration(a.language, gateDuration.Milliseconds()))
+			if a.gate.running {
+				label = a.t("Running…")
+			}
+			if ui.Button(c, label).Clicked() && !a.gate.running {
+				a.startGate()
+			}
+			ui.Text(c, a.t("Frames measured: %d", a.gate.stats.Count())).FontSize(14)
+			ui.Text(c, a.t("p50 %s", milliseconds(a.gate.stats.Percentile(0.5)))).FontSize(14)
+			ui.Text(c, a.t("p99 %s", milliseconds(a.gate.stats.Percentile(0.99)))).FontSize(14)
+			ui.Text(c, a.t("Screens built: %d, p99 %s", a.frames.Count(), milliseconds(a.frames.Percentile(0.99)))).FontSize(14)
+			if ok, worst := a.gate.stats.Verdict(); a.gate.stats.Count() > 0 {
+				verdict := a.t("Over budget")
+				if ok {
+					verdict = a.t("Within budget")
+				}
+				ui.Text(c, a.t("%s: p99 %s against %s", verdict, roundMicro(worst), milliseconds(mobilegate.WorkBudget))).FontSize(14)
+			}
+			ui.Text(c, a.t("This is the Go side only. Display frame times and dropped frames need a device: run scripts/mobile-frame-gate and record its report.")).FontSize(13).TextColor(t.TextMuted)
+			if a.notice != "" {
+				ui.Text(c, a.t(a.notice)).FontSize(13).TextColor(t.TextMuted)
+			}
+		})
+	})
+}

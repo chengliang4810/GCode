@@ -1,0 +1,13 @@
+{
+  "name": "GCode",
+  "slug": "gcode",
+  "identifier": "dev.gcode.mobile",
+  "version": "0.0.8",
+  "main": ".",
+  "out": "../build/mobile",
+  "urlSchemes": ["gcode"],
+  "android": {
+    "permissions": ["INTERNET", "ACCESS_NETWORK_STATE"],
+    "splash": "#101418"
+  }
+}
