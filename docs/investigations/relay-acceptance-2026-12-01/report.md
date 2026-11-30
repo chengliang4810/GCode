@@ -18,7 +18,7 @@
 | `docs/host-deployment.md` §5/§7 | 没有 `--relay` 旗标，T1–T3 三种拓扑 | 多了中继形态 | 旗标补齐；新增 T4 与 §7.1（含 4 条操作约束） |
 | `docs/host-deployment.md` §12 | 只有 `/v1/handshake`、`--probe`、快照三种探法 | 中继形态还需要中继侧判据 | 补一行：`/healthz` 的 `hosts`/`frames` 才是隧道判据 |
 | `deploy/systemd/gcode-server.service` | 只有 T1/T2/T3/自签/明文五种 ExecStart 变体 | 没有中继形态 | 新增"变体 D —— 只拨中继"，含令牌文件与"不要用 `Restart=always` 代替内置重连" |
-| `docs/mobile-client.md` §6 | "中继路径未接，手机只能直连" | 手机端已有隧道拨号器与 `wss://…#host-id` 解析 | 改成"真机未验"，并写明新手机首次配对只能直连 |
+| `docs/mobile-client.md` §6 | "中继路径未接，手机只能直连" | 手机端已有隧道拨号器与 `wss://…#host-id` 解析 | 改成"真机未验"，并写明新手机首次配对只能直连（该结论已于 2026-12-01 被 D-14 推翻，见 `docs/investigations/relay-pairing-2026-12-01/report.md`） |
 | `docs/requirements-host-mobile.md` | 未完成项含"中继接入" | 实现已落地 | 记为 D-13；里程碑改为"中继路径的真机连接未做" |
 | `cmd/gcode-server/main.go` | 注册成功固定打印"公网入口是中继，不是本地端口" | 混合形态（中继 + 公网监听）下是假话 | `058c852f`：只说"可以经隧道到达"，公网监听另打一行提示 |
 
