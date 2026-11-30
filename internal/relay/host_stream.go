@@ -96,9 +96,25 @@ func (e *StreamError) Error() string {
 	return "relay: stream failed: " + e.Code + ": " + e.Message
 }
 
+// Stream is one accepted peer stream on the host side. It satisfies net.Conn so
+// tls.Server can wrap it unchanged, and carries the two facts the host needs
+// about where it came from:
+//
+//   - Pair marks the unauthenticated pairing stream. The host serves only
+//     POST /v1/pair on it, because that is the sole request a device without a
+//     token may make.
+//   - Origin is the client address the relay saw. The relay is the only party
+//     that can see it (the tunnel is TLS), and the host counts pairing attempts
+//     against it so one phone cannot exhaust another's window.
+type Stream interface {
+	net.Conn
+	Pair() bool
+	Origin() string
+}
+
 // AcceptStream 等待中继推来的下一对端流，并把它变成已剥掉前缀的 net.Conn。
 // 只有宿主连接会产生新流；连接结束时返回原因。
-func (c *Conn) AcceptStream() (net.Conn, error) {
+func (c *Conn) AcceptStream() (Stream, error) {
 	c.startAccept()
 	select {
 	case stream := <-c.accepts:
@@ -189,7 +205,7 @@ func (c *Conn) dispatchStreams() error {
 		case controlStream:
 			switch frame.Op {
 			case controlStreamOpen:
-				c.acceptStreamFrame(frame.Stream)
+				c.acceptStreamFrame(frame)
 			case controlStreamShut:
 				if stream := c.takeStream(frame.Stream); stream != nil {
 					// 对端正常收尾：已到达的数据仍可读，之后 Read 得 io.EOF。
@@ -210,26 +226,28 @@ func (c *Conn) dispatchStreams() error {
 
 // acceptStreamFrame 登记中继刚开的一条流并交给 AcceptStream。没人接的流
 // 立刻拒掉，免得中继和宿主各自持有一条没人读的管道。
-func (c *Conn) acceptStreamFrame(id string) {
-	if len(id) != StreamIDBytes {
+func (c *Conn) acceptStreamFrame(frame controlFrame) {
+	if len(frame.Stream) != StreamIDBytes {
 		return
 	}
-	stream := newAcceptedStream(c, id)
+	stream := newAcceptedStream(c, frame.Stream)
+	stream.pair = frame.Pair
+	stream.origin = frame.Origin
 	c.streamMu.Lock()
 	if c.streams == nil {
 		c.streamMu.Unlock()
 		return
 	}
-	if _, taken := c.streams[id]; taken {
+	if _, taken := c.streams[frame.Stream]; taken {
 		c.streamMu.Unlock()
 		return
 	}
-	c.streams[id] = stream
+	c.streams[frame.Stream] = stream
 	c.streamMu.Unlock()
 	select {
 	case c.accepts <- stream:
 	default:
-		c.removeStream(id)
+		c.removeStream(frame.Stream)
 		stream.abort(ErrStreamUnaccepted)
 	}
 }
@@ -258,6 +276,10 @@ func (c *Conn) removeStream(id string) { _ = c.takeStream(id) }
 type acceptedStream struct {
 	conn *Conn
 	id   string
+	// pair marks the unauthenticated pairing stream; origin is the client
+	// address the relay saw, meaningful only on that stream.
+	pair   bool
+	origin string
 
 	mu   sync.Mutex
 	cond *sync.Cond
@@ -284,6 +306,13 @@ func newAcceptedStream(conn *Conn, id string) *acceptedStream {
 
 // ID 是这条流在中继里的标识。诊断日志可以用它，它不是凭据。
 func (s *acceptedStream) ID() string { return s.id }
+
+// Pair reports whether this is the unauthenticated pairing stream.
+func (s *acceptedStream) Pair() bool { return s.pair }
+
+// Origin is the client address the relay saw, or empty for a stream that
+// presented a device token.
+func (s *acceptedStream) Origin() string { return s.origin }
 
 // Read 按序返回净荷。对端正常关闭后先排空已到达的数据，再返回 io.EOF。
 func (s *acceptedStream) Read(p []byte) (int, error) {

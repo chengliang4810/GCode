@@ -30,6 +30,11 @@ const (
 	// MaxStreamsPerHost matches the protocol's maxStreamsPerDevice so a device
 	// cannot open more relay streams than the host would accept subscriptions for.
 	MaxStreamsPerHost = 4
+	// MaxPairStreamsPerHost bounds the unauthenticated pairing streams one host
+	// carries at once. A new device needs exactly one exchange, so a second
+	// concurrent request is either a duplicate or an attempt to occupy the
+	// host; both are refused rather than queued.
+	MaxPairStreamsPerHost = 1
 	// MaxHosts matches the protocol's paired-device ceiling. A relay serves one
 	// host, but the ceiling keeps a misconfigured or hostile client from
 	// registering an unbounded number of host identities.
@@ -70,6 +75,10 @@ const (
 	CodeUnknownHost    = "unknown-host"
 	CodeHostOffline    = "host-offline"
 	CodeTooManyStreams = "too-many-streams"
+	// CodeTooManyPairs refuses a pairing stream over the per-origin or global
+	// window. It is a rate answer, not an authentication answer: the pairing
+	// code is still the only authority, and a refused request never reached it.
+	CodeTooManyPairs  = "too-many-pairs"
 	CodeTooManyHosts   = "too-many-hosts"
 	CodeStreamUnknown  = "stream-unknown"
 	CodeFrameTooLarge  = "frame-too-large"
@@ -80,18 +89,34 @@ const (
 
 // controlFrame is the only structured message the relay sends. It never carries
 // session data; the fields describe the relay's own connections.
+//
+// Pair marks the one kind of stream that carries no device token: the pairing
+// exchange a brand-new device runs before it has a credential. Origin is the
+// client address the relay saw on that stream, so the host counts pairing
+// attempts per origin instead of counting every phone as the relay itself.
+//
+// DeviceID, Scope and TokenHash belong to the host-to-relay direction: a host
+// announces the device its pairing exchange just admitted, so the relay can let
+// the new credential through before its copied device table catches up.
 type controlFrame struct {
 	Type    string `json:"type"`
 	Stream  string `json:"stream,omitempty"`
 	Op      string `json:"op,omitempty"`
 	Code    string `json:"code,omitempty"`
 	Message string `json:"message,omitempty"`
+	Pair    bool   `json:"pair,omitempty"`
+	Origin  string `json:"origin,omitempty"`
+
+	DeviceID  string `json:"deviceId,omitempty"`
+	Scope     string `json:"scope,omitempty"`
+	TokenHash string `json:"tokenHash,omitempty"`
 }
 
 const (
 	controlHello      = "hello"
 	controlStream     = "stream"
 	controlError      = "error"
+	controlDevice     = "device"
 	controlStreamOpen = "open"
 	controlStreamShut = "close"
 )

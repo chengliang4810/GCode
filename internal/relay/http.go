@@ -8,16 +8,18 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"gcode/internal/remote"
 )
 
-// Server is the relay's HTTP surface: two upgrade routes and one unauthenticated
-// health probe.
+// Server is the relay's HTTP surface: two authenticated upgrade routes, one
+// unauthenticated pairing route and one unauthenticated health probe.
 type Server struct {
 	devices *remote.Devices
 	hostID  string
 	hub     *Hub
+	pairs   *pairGate
 	logger  *log.Logger
 }
 
@@ -29,7 +31,10 @@ type Options struct {
 	Devices   *remote.Devices
 	HostID    string
 	Limits    Limits
-	Logger    *log.Logger
+	// PairLimits bounds the unauthenticated pairing streams. Zero values take
+	// DefaultPairLimits, so a caller cannot open that route without a window.
+	PairLimits PairLimits
+	Logger     *log.Logger
 }
 
 // NewServer opens the device table and resolves the host identity. It never
@@ -63,6 +68,7 @@ func NewServer(options Options) (*Server, error) {
 		devices: devices,
 		hostID:  hostID,
 		hub:     NewHub(options.Limits),
+		pairs:   newPairGate(options.PairLimits),
 		logger:  logger,
 	}, nil
 }
@@ -79,6 +85,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux.HandleFunc("/healthz", s.handleHealth)
 	mux.HandleFunc("/v1/relay/host", s.handleHost)
 	mux.HandleFunc("/v1/relay/client", s.handleClient)
+	mux.HandleFunc("/v1/relay/pair", s.handlePair)
 	return mux, nil
 }
 
@@ -158,20 +165,48 @@ func (s *Server) handleClient(w http.ResponseWriter, r *http.Request) {
 	s.hub.serveClient(conn, host)
 }
 
-// authenticate resolves the bearer token against the host's device table. Wrong,
+// authenticate resolves a token against the copied device table first, then
+// against the credentials the host announced over its own connection. Wrong,
 // unknown and revoked tokens all answer the same 401 so a probe cannot learn
 // which device ids exist.
+//
+// The second table is what lets a device that paired through this relay connect
+// immediately: its hash reaches the relay on the host's authenticated
+// connection, while the copied devices.json only changes when an operator syncs
+// it.
+//
+// The catch-up window exists because the announcement and the new device's next
+// connection travel on different sockets. It is open only shortly after a real
+// announcement, so an ordinary unknown token is still refused at once.
 func (s *Server) authenticate(w http.ResponseWriter, r *http.Request, need remote.Scope) (remote.Device, bool) {
 	token := bearerToken(r)
 	if token == "" {
 		writeError(w, http.StatusUnauthorized, CodeUnauthorized, "a device token is required")
 		return remote.Device{}, false
 	}
-	device, err := s.devices.Authorize(token)
-	if err != nil {
-		writeError(w, http.StatusUnauthorized, CodeUnauthorized, "the device token is unknown or revoked")
-		return remote.Device{}, false
+	if device, err := s.devices.Authorize(token); err == nil {
+		return s.scoped(w, device, need)
 	}
+	hash := remote.TokenHash(token)
+	if device, ok := s.hub.paired.lookup(hash); ok {
+		return s.scoped(w, device, need)
+	}
+	if s.hub.paired.warm() {
+		deadline := time.Now().Add(pairedCatchUp)
+		for time.Now().Before(deadline) {
+			time.Sleep(pairedPoll)
+			if device, ok := s.hub.paired.lookup(hash); ok {
+				return s.scoped(w, device, need)
+			}
+		}
+	}
+	writeError(w, http.StatusUnauthorized, CodeUnauthorized, "the device token is unknown or revoked")
+	return remote.Device{}, false
+}
+
+// scoped answers the scope question for a device that authenticated, from
+// whichever table admitted it.
+func (s *Server) scoped(w http.ResponseWriter, device remote.Device, need remote.Scope) (remote.Device, bool) {
 	if !remote.Allows(device.Scope, need) {
 		writeError(w, http.StatusForbidden, CodeScopeDenied, "this device lacks the required scope")
 		return remote.Device{}, false

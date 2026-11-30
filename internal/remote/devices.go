@@ -244,6 +244,12 @@ func newDeviceToken(deviceID string) (string, error) {
 }
 
 // tokenHash is the only form in which a token reaches the disk.
+// TokenHash is the stored form of a device token: the host keeps only this, so
+// a table copied to a relay never carries a plaintext credential. A host
+// announcing a freshly paired device to its relay sends this form for the same
+// reason.
+func TokenHash(token string) string { return tokenHash(token) }
+
 func tokenHash(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return "sha256:" + hex.EncodeToString(sum[:])

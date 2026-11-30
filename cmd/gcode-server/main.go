@@ -151,7 +151,17 @@ func run() (result error) {
 			errorReported = true
 		}
 	}()
-	handler, err := (remote.Server{Core: core, Devices: devices, Meta: meta, BootID: shortBootID()}).Handler()
+	// The relay bridge is created further down, but the pairing handler has to
+	// know about it now: a device that pairs through the relay must be
+	// announced before its very next connection is authenticated by the relay.
+	var announcePaired func(remote.Device, string)
+	backend := remote.Server{Core: core, Devices: devices, Meta: meta, BootID: shortBootID()}
+	backend.OnPaired = func(device remote.Device, token string) {
+		if announcePaired != nil {
+			announcePaired(device, remote.TokenHash(token))
+		}
+	}
+	handler, err := backend.Handler()
 	if err != nil {
 		return err
 	}
@@ -196,16 +206,18 @@ func run() (result error) {
 			hostID = identity.ID
 		}
 		bridge := &relayBridge{
-			server:    server,
-			tlsConfig: tunnelTLS,
-			logger:    log.Default(),
-			hostID:    hostID,
+			server:      server,
+			tlsConfig:   tunnelTLS,
+			pairHandler: handler,
+			logger:      log.Default(),
+			hostID:      hostID,
 			dial: func(ctx context.Context) (*relay.Conn, error) {
 				return relay.DialHost(ctx, *relayURL, hostID, token, relay.DialOptions{})
 			},
 		}
 		log.Printf("GCode host registers with the relay at %s as host %s; clients can reach this host through that tunnel",
 			*relayURL, hostID)
+		announcePaired = bridge.announceDevice
 		go func() {
 			if err := bridge.Run(ctx); err != nil {
 				log.Printf("relay bridge stopped: %v", err)

@@ -84,6 +84,19 @@ func DialClient(ctx context.Context, baseURL, hostID, token string, options Dial
 	return dial(ctx, baseURL, "client", token, options)
 }
 
+// DialPair connects to the relay as a device that has no token yet. It is the
+// only connection the relay accepts without a credential, and it exists for one
+// exchange: the host's pairing code turns this device into a real one, and every
+// later connection presents the token that exchange returned.
+//
+// The returned Conn is already switched to the pairing stream: the host serves
+// POST /v1/pair there and nothing else, so run the host's TLS inside it and
+// speak the pairing request, exactly like a direct pairing connection.
+func DialPair(ctx context.Context, baseURL, hostID string, options DialOptions) (*Conn, error) {
+	options.HostID = hostID
+	return dial(ctx, baseURL, "pair", "", options)
+}
+
 func dial(ctx context.Context, baseURL, role, token string, options DialOptions) (*Conn, error) {
 	target, err := url.Parse(strings.TrimSpace(baseURL))
 	if err != nil {
@@ -147,8 +160,14 @@ func dial(ctx context.Context, baseURL, role, token string, options DialOptions)
 		"Upgrade: websocket\r\n" +
 		"Connection: Upgrade\r\n" +
 		"Sec-WebSocket-Key: " + key + "\r\n" +
-		"Sec-WebSocket-Version: 13\r\n" +
-		"Authorization: Bearer " + token + "\r\n\r\n"
+		"Sec-WebSocket-Version: 13\r\n"
+	// A pairing connection has no token to state: the route it rides is the one
+	// unauthenticated entry, and sending an empty bearer would only invite a
+	// reader to think a credential had been checked.
+	if token != "" {
+		request += "Authorization: Bearer " + token + "\r\n"
+	}
+	request += "\r\n"
 	_ = raw.SetWriteDeadline(time.Now().Add(timeout))
 	if _, err := io.WriteString(raw, request); err != nil {
 		_ = raw.Close()
@@ -184,7 +203,7 @@ func dial(ctx context.Context, baseURL, role, token string, options DialOptions)
 	_ = raw.SetReadDeadline(time.Time{})
 	_ = raw.SetWriteDeadline(time.Time{})
 	conn := &Conn{ws: &wsConn{conn: raw, reader: reader, maskWrites: true}}
-	if role == "client" {
+	if role == "client" || role == "pair" {
 		if err := conn.readHello(); err != nil {
 			_ = conn.Close()
 			return nil, err
@@ -254,6 +273,26 @@ func (c *Conn) SendControl(frame controlFrame) error {
 		return err
 	}
 	return c.ws.WriteMessage(opText, payload)
+}
+
+// AnnounceDevice tells the relay that the host has just admitted this device.
+// Only the token hash is sent: the relay compares hashes exactly like the
+// copied device table does, so it never learns a credential it could replay.
+//
+// It is the one control frame a host sends outside of a stream's lifetime, and
+// it exists because the relay's device table is a snapshot: without it, a device
+// that paired a second ago would be refused by the relay that carried the
+// pairing.
+func (c *Conn) AnnounceDevice(deviceID, scope, tokenHash string) error {
+	if deviceID == "" || tokenHash == "" {
+		return errors.New("a device announcement needs a device id and a token hash")
+	}
+	return c.SendControl(controlFrame{
+		Type:      controlDevice,
+		DeviceID:  deviceID,
+		Scope:     scope,
+		TokenHash: tokenHash,
+	})
 }
 
 // Receive returns the next frame. A forwarded payload is returned as a binary

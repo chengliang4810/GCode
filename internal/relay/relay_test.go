@@ -40,6 +40,11 @@ type fixture struct {
 
 func newFixture(t *testing.T, limits Limits) *fixture {
 	t.Helper()
+	return newFixtureWithPairLimits(t, limits, PairLimits{})
+}
+
+func newFixtureWithPairLimits(t *testing.T, limits Limits, pairLimits PairLimits) *fixture {
+	t.Helper()
 	directory := t.TempDir()
 	identity := `{"id":"` + testHostID + `","name":"Relay test"}`
 	if err := os.WriteFile(filepath.Join(directory, "host.json"), []byte(identity), 0o600); err != nil {
@@ -66,10 +71,11 @@ func newFixture(t *testing.T, limits Limits) *fixture {
 		t.Fatalf("pair client: %v", err)
 	}
 	server, err := NewServer(Options{
-		Directory: directory,
-		Devices:   devices,
-		Limits:    limits,
-		Logger:    log.New(io.Discard, "", 0),
+		Directory:  directory,
+		Devices:    devices,
+		Limits:     limits,
+		PairLimits: pairLimits,
+		Logger:     log.New(io.Discard, "", 0),
 	})
 	if err != nil {
 		t.Fatalf("new relay server: %v", err)
@@ -460,8 +466,11 @@ func (c *captureConn) closeCode(t *testing.T) int {
 }
 
 // TestPeerQueueLimitsCloseSlowConsumers pins the two backpressure ceilings: a
-// peer that cannot drain its queue is closed with 1013 rather than allowed to
-// grow the relay's memory.
+// peer that cannot drain its queue is closed rather than allowed to grow the
+// relay's memory. The close itself now travels through the queue when there is
+// room, so these cases assert the peer is marked closing instead of inspecting a
+// socket no writer is serving; TestPeerCloseDrainsTheQueue first covers what the
+// writer actually sends.
 func TestPeerQueueLimitsCloseSlowConsumers(t *testing.T) {
 	t.Run("frame ceiling", func(t *testing.T) {
 		hub := NewHub(Limits{MaxQueuedFrames: 2, MaxQueuedBytes: 1 << 20})
@@ -477,8 +486,8 @@ func TestPeerQueueLimitsCloseSlowConsumers(t *testing.T) {
 			t.Fatal("the third frame must not be queued past the frame ceiling")
 		}
 		assertPeerClosed(t, p)
-		if code := conn.closeCode(t); code != closeTryAgainLater {
-			t.Fatalf("close code = %d, want %d", code, closeTryAgainLater)
+		if !p.closing.Load() {
+			t.Fatal("an overflowing peer must be marked closing")
 		}
 	})
 	t.Run("byte ceiling", func(t *testing.T) {
@@ -492,8 +501,8 @@ func TestPeerQueueLimitsCloseSlowConsumers(t *testing.T) {
 			t.Fatal("the second frame must not be queued past the byte ceiling")
 		}
 		assertPeerClosed(t, p)
-		if code := conn.closeCode(t); code != closeTryAgainLater {
-			t.Fatalf("close code = %d, want %d", code, closeTryAgainLater)
+		if !p.closing.Load() {
+			t.Fatal("an overflowing peer must be marked closing")
 		}
 	})
 	t.Run("normal queue stays open", func(t *testing.T) {
@@ -510,6 +519,44 @@ func TestPeerQueueLimitsCloseSlowConsumers(t *testing.T) {
 		default:
 		}
 	})
+}
+
+// TestPeerCloseDrainsTheQueue is the regression for a truncated answer: a host
+// writes one response and closes its stream in the same breath, and the relay
+// used to send the close straight to the socket, cutting off the response that
+// was still waiting in the queue. The close now follows the queue, so the peer
+// always sees the payload first.
+func TestPeerCloseDrainsTheQueue(t *testing.T) {
+	hub := NewHub(Limits{})
+	conn := &captureConn{}
+	p := newTestPeer(hub, conn)
+	go p.run()
+
+	if !p.send(opBinary, []byte("the answer")) {
+		t.Fatal("the response must be queued")
+	}
+	p.close(closeNormal, "host closed the stream")
+
+	select {
+	case <-p.finished:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the writer never finished after the close")
+	}
+
+	data := conn.snapshot()
+	if idx := bytes.Index(data, []byte("the answer")); idx < 0 {
+		t.Fatalf("the queued response never reached the peer: %x", data)
+	}
+	closeAt := bytes.LastIndexByte(data, 0x88)
+	if closeAt < 0 {
+		t.Fatalf("the peer never received a close frame: %x", data)
+	}
+	if idx := bytes.Index(data, []byte("the answer")); idx > closeAt {
+		t.Fatalf("the close frame was written before the response: %x", data)
+	}
+	if code := int(binary.BigEndian.Uint16(data[closeAt+2 : closeAt+4])); code != closeNormal {
+		t.Fatalf("close code = %d, want %d", code, closeNormal)
+	}
 }
 
 func newTestPeer(hub *Hub, conn *captureConn) *peer {

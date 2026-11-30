@@ -13,6 +13,7 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -121,10 +122,18 @@ type relayBridge struct {
 	server    *http.Server
 	tlsConfig *tls.Config
 	logger    *log.Logger
+	// pairHandler serves the unauthenticated pairing stream. It is the same
+	// protocol handler wrapped in pairOnly, so the host's own pairing rules and
+	// rate limits are the only authority even on that route.
+	pairHandler http.Handler
 	// dial is the registration step. It is a field so a test can drive the
 	// bridge without a live relay.
 	dial   func(context.Context) (*relay.Conn, error)
 	hostID string
+	// mu guards conn: announceDevice runs on the pairing request's goroutine,
+	// while Run swaps the connection on every reconnect.
+	mu   sync.Mutex
+	conn *relay.Conn
 }
 
 // Run dials until ctx ends, serving inside the tunnel while it lasts. It only
@@ -150,7 +159,8 @@ func (b *relayBridge) Run(ctx context.Context) error {
 		}
 		backoff = relayInitialBackoff
 		b.logger.Printf("relay connected: host=%s remote=%s", b.hostID, conn.RemoteAddr())
-		listener := newRelayListener(conn, b.hostID, b.tlsConfig, b.logger)
+		b.setConn(conn)
+		listener := newRelayListener(conn, b.hostID, b.tlsConfig, b.pairHandler, b.logger)
 		served := make(chan struct{})
 		go func() {
 			_ = b.server.Serve(listener)
@@ -160,12 +170,14 @@ func (b *relayBridge) Run(ctx context.Context) error {
 		case <-ctx.Done():
 			_ = listener.Close()
 			<-served
+			b.setConn(nil)
 			_ = conn.Close()
 			return nil
 		case <-listener.Done():
 		}
 		_ = listener.Close()
 		<-served
+		b.setConn(nil)
 		_ = conn.Close()
 		if ctx.Err() != nil {
 			return nil
@@ -175,6 +187,37 @@ func (b *relayBridge) Run(ctx context.Context) error {
 			return nil
 		}
 		backoff = nextRelayBackoff(backoff)
+	}
+}
+
+// setConn records the live relay connection for announcements. A nil value
+// means the tunnel is down, so an announcement is dropped rather than queued:
+// the copied device table and a later sync remain the durable path.
+func (b *relayBridge) setConn(conn *relay.Conn) {
+	b.mu.Lock()
+	b.conn = conn
+	b.mu.Unlock()
+}
+
+// announceDevice tells the relay about a device the pairing exchange just
+// admitted. Only the token hash travels: the relay authenticates by comparing
+// hashes, so it never needs the credential itself and cannot forge one.
+//
+// The announcement is best effort. A host that is not connected to a relay has
+// nothing to announce to, and a frame that fails to write is not a pairing
+// failure - the device holds a token the host already wrote to its own table.
+func (b *relayBridge) announceDevice(device remote.Device, tokenHash string) {
+	if tokenHash == "" {
+		return
+	}
+	b.mu.Lock()
+	conn := b.conn
+	b.mu.Unlock()
+	if conn == nil {
+		return
+	}
+	if err := conn.AnnounceDevice(device.ID, string(device.Scope), tokenHash); err != nil {
+		b.logger.Printf("relay device announcement failed: %v", err)
 	}
 }
 
@@ -190,25 +233,27 @@ func (a relayAddr) String() string  { return "relay/" + a.hostID }
 // Every stream is wrapped in tls.Server before it is handed over: TLS ends at
 // the host, and the relay only forwards the ciphertext.
 type relayListener struct {
-	conn      *relay.Conn
-	hostID    string
-	tlsConfig *tls.Config
-	logger    *log.Logger
-	accepted  chan net.Conn
-	done      chan struct{}
-	closeOnce sync.Once
-	mu        sync.Mutex
-	err       error
+	conn        *relay.Conn
+	hostID      string
+	tlsConfig   *tls.Config
+	pairHandler http.Handler
+	logger      *log.Logger
+	accepted    chan net.Conn
+	done        chan struct{}
+	closeOnce   sync.Once
+	mu          sync.Mutex
+	err         error
 }
 
-func newRelayListener(conn *relay.Conn, hostID string, tlsConfig *tls.Config, logger *log.Logger) *relayListener {
+func newRelayListener(conn *relay.Conn, hostID string, tlsConfig *tls.Config, pairHandler http.Handler, logger *log.Logger) *relayListener {
 	l := &relayListener{
-		conn:      conn,
-		hostID:    hostID,
-		tlsConfig: tlsConfig,
-		logger:    logger,
-		accepted:  make(chan net.Conn),
-		done:      make(chan struct{}),
+		conn:        conn,
+		hostID:      hostID,
+		tlsConfig:   tlsConfig,
+		pairHandler: pairHandler,
+		logger:      logger,
+		accepted:    make(chan net.Conn),
+		done:        make(chan struct{}),
 	}
 	go l.acceptStreams()
 	return l
@@ -229,7 +274,12 @@ func (l *relayListener) acceptStreams() {
 
 // secure completes the TLS handshake before the stream reaches http.Server, so
 // a peer that never finishes a handshake cannot occupy a server goroutine.
-func (l *relayListener) secure(stream net.Conn) {
+//
+// A pairing stream stops here instead: it never reaches the host's main server.
+// It gets one request's worth of the same handler, restricted to POST /v1/pair,
+// so the only thing an unpaired device can do through the relay is redeem a code
+// the host issued.
+func (l *relayListener) secure(stream relay.Stream) {
 	secured := tls.Server(stream, l.tlsConfig)
 	_ = secured.SetDeadline(time.Now().Add(relayStreamHandshakeTimeout))
 	if err := secured.Handshake(); err != nil {
@@ -239,11 +289,132 @@ func (l *relayListener) secure(stream net.Conn) {
 		return
 	}
 	_ = secured.SetDeadline(time.Time{})
+	if stream.Pair() {
+		l.servePair(secured, stream.Origin())
+		return
+	}
 	select {
 	case l.accepted <- secured:
 	case <-l.done:
 		_ = secured.Close()
 	}
+}
+
+// servePair answers the pairing exchange and then ends the stream. The
+// connection is presented to the handler with the client's own address, which
+// the relay reported, so the host's per-origin pairing limits stay meaningful
+// even though every tunnelled connection arrives from the relay itself.
+func (l *relayListener) servePair(conn net.Conn, origin string) {
+	handler := l.pairHandler
+	if handler == nil {
+		l.logger.Printf("relay pairing stream refused: this host has no pairing handler")
+		_ = conn.Close()
+		return
+	}
+	server := &http.Server{
+		Handler:           pairOnly(handler, l.logger),
+		ReadHeaderTimeout: relayStreamHandshakeTimeout,
+		MaxHeaderBytes:    64 << 10,
+	}
+	server.SetKeepAlivesEnabled(false)
+	listener := newSingleConnListener(withOrigin(conn, origin))
+	// The server keeps waiting for a second connection after the first one is
+	// served, so closing the listener is what ends this stream. ConnState says
+	// when the one connection is done, and then Serve returns instead of sitting
+	// on a placeholder stream for the life of the tunnel.
+	server.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateClosed || state == http.StateHijacked {
+			_ = listener.Close()
+		}
+	}
+	_ = server.Serve(listener)
+	_ = listener.Close()
+	_ = conn.Close()
+}
+
+// pairOnly is the entire policy for the unauthenticated stream: redeem a code,
+// nothing else. Everything the host offers beyond that needs a device token,
+// and a device that has one is not a pairing stream.
+//
+// A refusal is logged with the request line it saw. That is the only place an
+// unpaired device's request shape is visible (the relay cannot read the tunnel),
+// so a client that pairs correctly everywhere except through the relay can be
+// diagnosed from the host's own log instead of guessing.
+func pairOnly(next http.Handler, logger *log.Logger) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || strings.TrimSuffix(r.URL.Path, "/") != "/v1/pair" {
+			if logger != nil {
+				logger.Printf("pairing stream refused %s %q from %s", r.Method, r.URL.Path, r.RemoteAddr)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Cache-Control", "no-store")
+			w.WriteHeader(http.StatusForbidden)
+			_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{
+				"code":    "pairing-only",
+				"message": "this stream carries the pairing exchange and nothing else",
+			}})
+			return
+		}
+		if logger != nil {
+			logger.Printf("pairing stream served %s %q from %s", r.Method, r.URL.Path, r.RemoteAddr)
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// singleConnListener hands http.Server exactly one connection. Serve returns
+// once that connection is done, which is how one relay stream becomes one
+// pairing exchange rather than a listening socket.
+type singleConnListener struct {
+	conn net.Conn
+	done chan struct{}
+	once sync.Once
+}
+
+func newSingleConnListener(conn net.Conn) *singleConnListener {
+	return &singleConnListener{conn: conn, done: make(chan struct{})}
+}
+
+func (l *singleConnListener) Accept() (net.Conn, error) {
+	if l.conn != nil {
+		conn := l.conn
+		l.conn = nil
+		return conn, nil
+	}
+	<-l.done
+	return nil, net.ErrClosed
+}
+
+func (l *singleConnListener) Close() error {
+	l.once.Do(func() { close(l.done) })
+	return nil
+}
+
+func (l *singleConnListener) Addr() net.Addr { return relayAddr{hostID: "pair"} }
+
+// originConn rewrites RemoteAddr to the address the relay reported. The host's
+// pairing limits are keyed by origin, and behind a relay the socket's peer is
+// always the relay; without this every phone would share one window.
+type originConn struct {
+	net.Conn
+	origin net.Addr
+}
+
+func (c originConn) RemoteAddr() net.Addr {
+	if c.origin == nil {
+		return c.Conn.RemoteAddr()
+	}
+	return c.origin
+}
+
+// withOrigin wraps conn so the handler reads the client's address instead of the
+// relay's. An unparsable origin falls back to the socket's own peer.
+func withOrigin(conn net.Conn, origin string) net.Conn {
+	ip := net.ParseIP(origin)
+	if ip == nil {
+		return conn
+	}
+	return originConn{Conn: conn, origin: &net.TCPAddr{IP: ip}}
 }
 
 // Accept implements net.Listener.

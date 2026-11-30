@@ -13,7 +13,7 @@ import (
 // acceptWithin 在后台等一条流，并从宿主连接里取出它。它把 AcceptStream 的
 // 阻塞从测试主体里摘出去，超时由 t.Cleanup 上的连接关闭兜底。
 type acceptedResult struct {
-	conn net.Conn
+	conn Stream
 	err  error
 }
 
@@ -27,7 +27,7 @@ func acceptWithin(t *testing.T, host *Conn) <-chan acceptedResult {
 	return results
 }
 
-func awaitAccepted(t *testing.T, results <-chan acceptedResult) net.Conn {
+func awaitAccepted(t *testing.T, results <-chan acceptedResult) Stream {
 	t.Helper()
 	select {
 	case result := <-results:

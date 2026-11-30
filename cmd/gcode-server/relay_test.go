@@ -107,11 +107,15 @@ func tunnelCertificate(t *testing.T) *tls.Config {
 // 它跑的是生产代码里的 relayBridge，只是中继地址指向回环。
 func startBridge(t *testing.T, h *relayHarness, server *http.Server, tlsConfig *tls.Config) {
 	t.Helper()
+	wrapped := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		server.Handler.ServeHTTP(w, r)
+	})
 	bridge := &relayBridge{
-		server:    server,
-		tlsConfig: tlsConfig,
-		logger:    log.New(io.Discard, "", 0),
-		hostID:    h.hostID,
+		server:      server,
+		tlsConfig:   tlsConfig,
+		pairHandler: wrapped,
+	logger:      log.New(io.Discard, "", 0),
+		hostID:      h.hostID,
 		dial: func(ctx context.Context) (*relay.Conn, error) {
 			return relay.DialHost(ctx, h.baseURL, h.hostID, h.adminToken, relay.DialOptions{Timeout: 5 * time.Second})
 		},

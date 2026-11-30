@@ -32,6 +32,13 @@ type Server struct {
 	// time.Now; a test injects a controllable clock to exercise the ten-minute
 	// window without sleeping.
 	Now func() time.Time
+	// OnPaired is told about every device the pairing exchange admits, with the
+	// token it was just issued. It exists for the relay bridge: a relay
+	// authenticates clients against its own copy of the device table, which
+	// cannot learn about a brand-new device by itself, so the host announces the
+	// new credential to it. The token is passed here and nowhere else; the
+	// callback must not log it.
+	OnPaired func(Device, string)
 }
 
 func (s Server) Handler() (http.Handler, error) {
@@ -407,6 +414,13 @@ func (s Server) pairingHandlers(mux *http.ServeMux) {
 		if err != nil {
 			writePairingFailure(w, err)
 			return
+		}
+		// The relay learns the new credential before the answer leaves, so a
+		// device that connects back immediately is not refused by a table that
+		// has not caught up yet. The callback gets the token because the relay
+		// only needs to store its hash; nothing here logs it.
+		if s.OnPaired != nil {
+			s.OnPaired(device, token)
 		}
 		writeJSON(w, struct {
 			Device Device `json:"device"`
