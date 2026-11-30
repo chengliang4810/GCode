@@ -43,9 +43,12 @@ func (a *app) connectView(c *ui.Context) {
 			ui.Text(c, a.t("Connect to your host")).FontSize(22).Bold()
 			ui.Text(c, a.t("This app is a remote client. Conversations, runs and tools stay on the host; the phone only shows what the host sends.")).TextColor(t.TextMuted)
 			ui.Text(c, a.t("Host address")).FontSize(13).TextColor(t.TextMuted)
-			ui.TextInput(c, &a.host).Placeholder("https://host.example:27655")
+			ui.TextInput(c, &a.host).Placeholder(a.t("wss://relay.example:27656#host-id"))
+			ui.Text(c, a.t("Enter the relay address and the host id the host shows you. The relay forwards encrypted bytes: it cannot read your conversations.")).FontSize(13).TextColor(t.TextMuted)
+			ui.Text(c, a.t("A direct https:// address is a debugging option. It needs the host to open a public port, which it no longer does by default.")).FontSize(13).TextColor(t.TextMuted)
 			ui.Text(c, a.t("Pairing code")).FontSize(13).TextColor(t.TextMuted)
 			ui.TextInput(c, &a.code).Placeholder(a.t("Only when this phone is new to the host"))
+			ui.Text(c, a.t("A new phone pairs over a direct https:// connection first: the relay only accepts phones the host already knows.")).FontSize(13).TextColor(t.TextMuted)
 			label := a.t("Connect")
 			if a.busy {
 				label = a.t("Connecting…")

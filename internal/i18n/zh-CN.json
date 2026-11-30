@@ -1672,9 +1672,13 @@
   "Within budget": "在预算内",
   "%s: p99 %s against %s": "%s：p99 %s，预算 %s",
   "This is the Go side only. Display frame times and dropped frames need a device: run scripts/mobile-frame-gate and record its report.": "这只是 Go 侧。显示侧帧耗时与掉帧需要真机：运行 scripts/mobile-frame-gate 并记录报告。",
-  "Enter the host address, for example https://host.example:27655": "填写宿主地址，例如 https://host.example:27655",
   "This conversation is no longer on the host": "这个对话已不在宿主上",
   "a connection attempt is already running": "已有一次连接正在进行",
   "not connected": "未连接",
-  "Screens built: %d, p99 %s": "已构建屏幕：%d，p99 %s"
+  "Screens built: %d, p99 %s": "已构建屏幕：%d，p99 %s",
+  "Enter the relay address, for example wss://relay.example:27656#host-id": "填写中继地址，例如 wss://relay.example:27656#host-id",
+  "wss://relay.example:27656#host-id": "wss://relay.example:27656#host-id",
+  "Enter the relay address and the host id the host shows you. The relay forwards encrypted bytes: it cannot read your conversations.": "填写中继地址，以及宿主显示的宿主标识。中继只转发加密字节，读不到你的对话内容。",
+  "A direct https:// address is a debugging option. It needs the host to open a public port, which it no longer does by default.": "https:// 直连只是调试选项：需要宿主对外开放端口，而宿主默认不再这样做。",
+  "A new phone pairs over a direct https:// connection first: the relay only accepts phones the host already knows.": "新手机要先通过 https:// 直连配对：中继只接受宿主已经认识的手机。"
 }

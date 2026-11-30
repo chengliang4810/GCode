@@ -40,6 +40,30 @@ func TestParseConnectLink(t *testing.T) {
 			name: "not a link at all",
 			raw:  "gcode://connectx?host=https%3A%2F%2Fhost.example%3A27655",
 		},
+		{
+			name: "a relay address keeps its host id, escaped",
+			raw:  "gcode://connect?host=wss%3A%2F%2Fgcode.yixi.top%3A27656%23abc123",
+			want: connectLink{Host: "wss://gcode.yixi.top:27656#abc123"},
+			ok:   true,
+		},
+		{
+			name: "a relay address keeps its host id, written the way a person reads it",
+			raw:  "gcode://connect?host=wss://gcode.yixi.top:27656#abc123",
+			want: connectLink{Host: "wss://gcode.yixi.top:27656#abc123"},
+			ok:   true,
+		},
+		{
+			name: "the code may follow the host id",
+			raw:  "gcode://connect?host=wss://gcode.yixi.top:27656&code=abcd2345#abc123",
+			want: connectLink{Host: "wss://gcode.yixi.top:27656#abc123", Code: "abcd2345"},
+			ok:   true,
+		},
+		{
+			name: "the code may be written after the host id",
+			raw:  "gcode://connect?host=wss://gcode.yixi.top:27656#abc123&code=abcd2345",
+			want: connectLink{Host: "wss://gcode.yixi.top:27656#abc123", Code: "abcd2345"},
+			ok:   true,
+		},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {

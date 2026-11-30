@@ -48,6 +48,10 @@ type credentials struct {
 	Host  string `json:"host"`
 	Token string `json:"token"`
 	Name  string `json:"name,omitempty"`
+	// HostID is the identity the address named when the phone paired. A relay
+	// address carries it in the fragment; storing it lets a phone recognise its
+	// host after the address changes from a direct one to a relay one.
+	HostID string `json:"hostID,omitempty"`
 }
 
 // link owns the one connection the phone has to its host. Frames are folded on
@@ -221,16 +225,28 @@ func (l *link) firstScreen(ctx context.Context, client *remote.Client) (contract
 // open returns a paired client and the token it presents. Pairing is the only
 // exchange that creates a credential; the token is written once, right here, so
 // a phone that pairs never has to pair again.
+//
+// The address decides how the host is reached, not what is stored: a phone that
+// paired over a direct connection keeps the same token when it is later pointed
+// at the relay, because the credential belongs to the host's device table and
+// not to a URL.
 func (l *link) open(ctx context.Context, address, code, deviceName string) (*remote.Client, string, error) {
+	target, err := parseTarget(address)
+	if err != nil {
+		return nil, "", err
+	}
 	if code == "" {
 		saved, err := loadCredentials()
 		if err != nil {
 			return nil, "", err
 		}
-		if saved.Host != address || saved.Token == "" {
-			return nil, "", errors.New("this host is not paired with this phone yet: enter the pairing code from the host")
+		if saved.Token == "" {
+			return nil, "", errors.New("this phone is not paired with a host yet: enter the pairing code from the host")
 		}
-		client, err := remote.NewClient(address, saved.Token)
+		if !sameHost(saved, target) {
+			return nil, "", errors.New("this phone is paired with a different host: pair again with a code from this one")
+		}
+		client, err := remote.NewClientVia(target.address, saved.Token, dialerFor(target, saved.Token))
 		if err != nil {
 			return nil, "", err
 		}
@@ -239,7 +255,14 @@ func (l *link) open(ctx context.Context, address, code, deviceName string) (*rem
 		l.mu.Unlock()
 		return client, saved.Token, nil
 	}
-	client, err := remote.NewPairingClient(address)
+	// The relay authenticates a client connection with a paired device token,
+	// and pairing is what creates that token - so the first pairing of a phone
+	// cannot run through the relay. A direct connection, which is the explicitly
+	// configured debug path, is the only way in for a new device.
+	if target.relay {
+		return nil, "", errors.New("pairing a new phone needs a direct connection to the host: enter the host's https:// address and pairing code first, then switch to the relay address")
+	}
+	client, err := remote.NewPairingClientVia(target.address, nil)
 	if err != nil {
 		return nil, "", err
 	}
@@ -249,7 +272,7 @@ func (l *link) open(ctx context.Context, address, code, deviceName string) (*rem
 	if err != nil {
 		return nil, "", err
 	}
-	saved := credentials{Host: address, Token: client.DeviceToken(), Name: device.ID}
+	saved := credentials{Host: target.raw, Token: client.DeviceToken(), Name: device.ID, HostID: target.hostID}
 	if err := saveCredentials(saved); err != nil {
 		// The pairing succeeded, so the connection is usable now; failing to
 		// persist it only means the next run pairs again.
@@ -261,6 +284,26 @@ func (l *link) open(ctx context.Context, address, code, deviceName string) (*rem
 	l.device = device.ID
 	l.mu.Unlock()
 	return client, saved.Token, nil
+}
+
+// dialerFor returns how the client should open connections. A relay target gets
+// a tunnel dialer; a direct target leaves net/http alone, which keeps the debug
+// path honest about being a plain TCP connection to the host's port.
+func dialerFor(target hostTarget, token string) remote.DialFunc {
+	if !target.relay {
+		return nil
+	}
+	return tunnelDialer(target, token)
+}
+
+// sameHost reports whether a saved credential belongs to the host this address
+// names. The relay's host id is the identity; a direct address carries none, so
+// there the address itself is compared.
+func sameHost(saved credentials, target hostTarget) bool {
+	if target.relay {
+		return saved.HostID != "" && saved.HostID == target.hostID || saved.Host == target.raw
+	}
+	return saved.Host == target.raw
 }
 
 // read folds every frame until the subscription ends. It is the only writer of

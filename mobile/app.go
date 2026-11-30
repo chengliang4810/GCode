@@ -102,7 +102,7 @@ func (a *app) connect() {
 	}
 	address := strings.TrimSpace(a.host)
 	if address == "" {
-		a.notice = a.t("Enter the host address, for example https://host.example:27655")
+		a.notice = a.t("Enter the relay address, for example wss://relay.example:27656#host-id")
 		a.repaint()
 		return
 	}
