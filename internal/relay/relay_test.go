@@ -1,8 +1,10 @@
 package relay
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"io"
@@ -12,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -404,5 +407,123 @@ func TestRelayWorksWithStandardWebSocketClient(t *testing.T) {
 	}
 	if opcode != opBinary || stream != frame.Stream || !bytes.Equal(got, payload) {
 		t.Fatalf("host received opcode=%d stream=%q payload=%q", opcode, stream, got)
+	}
+}
+
+// captureConn records writes and never blocks, so the queue limits can be
+// exercised without a real socket or a write loop.
+type captureConn struct {
+	mu      sync.Mutex
+	written []byte
+}
+
+func (c *captureConn) Read([]byte) (int, error) { return 0, io.EOF }
+
+func (c *captureConn) Write(p []byte) (int, error) {
+	c.mu.Lock()
+	c.written = append(c.written, p...)
+	c.mu.Unlock()
+	return len(p), nil
+}
+
+func (c *captureConn) snapshot() []byte {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]byte(nil), c.written...)
+}
+
+func (c *captureConn) Close() error                     { return nil }
+func (c *captureConn) LocalAddr() net.Addr              { return discardAddr("local") }
+func (c *captureConn) RemoteAddr() net.Addr             { return discardAddr("remote") }
+func (c *captureConn) SetDeadline(time.Time) error      { return nil }
+func (c *captureConn) SetReadDeadline(time.Time) error  { return nil }
+func (c *captureConn) SetWriteDeadline(time.Time) error { return nil }
+
+type discardAddr string
+
+func (a discardAddr) Network() string { return "discard" }
+func (a discardAddr) String() string  { return string(a) }
+
+// closeCode reads the code out of the close frame the peer wrote. No write loop
+// runs in these tests, so the buffer holds exactly one frame.
+func (c *captureConn) closeCode(t *testing.T) int {
+	t.Helper()
+	data := c.snapshot()
+	if len(data) < 4 || data[0] != 0x88 {
+		t.Fatalf("expected a close frame, got %d bytes: % x", len(data), data)
+	}
+	size := int(data[1] & 0x7f)
+	if size < 2 || size >= 126 {
+		t.Fatalf("unexpected close payload length %d", size)
+	}
+	return int(binary.BigEndian.Uint16(data[2:4]))
+}
+
+// TestPeerQueueLimitsCloseSlowConsumers pins the two backpressure ceilings: a
+// peer that cannot drain its queue is closed with 1013 rather than allowed to
+// grow the relay's memory.
+func TestPeerQueueLimitsCloseSlowConsumers(t *testing.T) {
+	t.Run("frame ceiling", func(t *testing.T) {
+		hub := NewHub(Limits{MaxQueuedFrames: 2, MaxQueuedBytes: 1 << 20})
+		conn := &captureConn{}
+		p := newTestPeer(hub, conn)
+		if !p.send(opBinary, []byte("one")) {
+			t.Fatal("first frame must be queued")
+		}
+		if !p.send(opBinary, []byte("two")) {
+			t.Fatal("second frame must be queued")
+		}
+		if p.send(opBinary, []byte("three")) {
+			t.Fatal("the third frame must not be queued past the frame ceiling")
+		}
+		assertPeerClosed(t, p)
+		if code := conn.closeCode(t); code != closeTryAgainLater {
+			t.Fatalf("close code = %d, want %d", code, closeTryAgainLater)
+		}
+	})
+	t.Run("byte ceiling", func(t *testing.T) {
+		hub := NewHub(Limits{MaxQueuedFrames: 64, MaxQueuedBytes: 100})
+		conn := &captureConn{}
+		p := newTestPeer(hub, conn)
+		if !p.send(opBinary, make([]byte, 60)) {
+			t.Fatal("first frame must be queued")
+		}
+		if p.send(opBinary, make([]byte, 60)) {
+			t.Fatal("the second frame must not be queued past the byte ceiling")
+		}
+		assertPeerClosed(t, p)
+		if code := conn.closeCode(t); code != closeTryAgainLater {
+			t.Fatalf("close code = %d, want %d", code, closeTryAgainLater)
+		}
+	})
+	t.Run("normal queue stays open", func(t *testing.T) {
+		hub := NewHub(Limits{MaxQueuedFrames: 4, MaxQueuedBytes: 4096})
+		p := newTestPeer(hub, &captureConn{})
+		for i := 0; i < 4; i++ {
+			if !p.send(opBinary, []byte("frame")) {
+				t.Fatalf("frame %d must be queued", i)
+			}
+		}
+		select {
+		case <-p.done:
+			t.Fatal("a queue that fits must not close the peer")
+		default:
+		}
+	})
+}
+
+func newTestPeer(hub *Hub, conn *captureConn) *peer {
+	return newPeer(hub, "0123456789abcdef", "client", "host", &wsConn{
+		conn:   conn,
+		reader: bufio.NewReader(strings.NewReader("")),
+	}, hub.Limits())
+}
+
+func assertPeerClosed(t *testing.T, p *peer) {
+	t.Helper()
+	select {
+	case <-p.done:
+	default:
+		t.Fatal("an overflowing peer must be closed")
 	}
 }
