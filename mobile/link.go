@@ -70,7 +70,10 @@ type link struct {
 	// means the list, which carries no conversation bodies.
 	scope   []string
 	phase   linkPhase
-	problem string
+	// problem is the last failure the screen should show, kept as the error
+	// itself so the screen can phrase it (failure.go) instead of printing
+	// whatever the transport happened to write.
+	problem error
 	device  string
 	host    string
 	token   string
@@ -92,7 +95,7 @@ func (l *link) onChanged(fn func()) {
 }
 
 // phaseOf reports the connection state and the last problem, for the screen.
-func (l *link) state() (linkPhase, string, int) {
+func (l *link) state() (linkPhase, error, int) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.phase, l.problem, l.frames
@@ -147,7 +150,7 @@ func (l *link) watch(sessionID string) error {
 		previous()
 	}
 	if client == nil || conn == nil {
-		return errors.New("not connected to a host")
+		return fail("Not connected to a host.")
 	}
 	var scope []string
 	if sessionID != "" {
@@ -163,7 +166,7 @@ func (l *link) watch(sessionID string) error {
 	if l.client != client {
 		l.mu.Unlock()
 		cancel()
-		return errors.New("the connection ended while the conversation was opening")
+		return fail("The connection ended while the conversation was opening.")
 	}
 	l.stream = cancel
 	l.scope = scope
@@ -179,10 +182,10 @@ func (l *link) connect(ctx context.Context, address, code, deviceName string) er
 	l.mu.Lock()
 	if l.phase == phaseConnecting {
 		l.mu.Unlock()
-		return errors.New("a connection attempt is already running")
+		return fail("A connection attempt is already running.")
 	}
 	l.phase = phaseConnecting
-	l.problem = ""
+	l.problem = nil
 	l.mu.Unlock()
 	l.notify()
 
@@ -272,10 +275,10 @@ func (l *link) open(ctx context.Context, address, code, deviceName string) (*rem
 			return nil, "", err
 		}
 		if saved.Token == "" {
-			return nil, "", errors.New("this phone is not paired with a host yet: enter the pairing code from the host")
+			return nil, "", fail("This phone is not paired with a host yet: enter the pairing code the host shows you.")
 		}
 		if !sameHost(saved, target) {
-			return nil, "", errors.New("this phone is paired with a different host: pair again with a code from this one")
+			return nil, "", fail("This phone is paired with a different host: pair again with a code from this one.")
 		}
 		client, err := remote.NewClientVia(target.address, saved.Token, dialerFor(target, saved.Token))
 		if err != nil {
@@ -291,7 +294,7 @@ func (l *link) open(ctx context.Context, address, code, deviceName string) (*rem
 	// cannot run through the relay. A direct connection, which is the explicitly
 	// configured debug path, is the only way in for a new device.
 	if target.relay {
-		return nil, "", errors.New("pairing a new phone needs a direct connection to the host: enter the host's https:// address and pairing code first, then switch to the relay address")
+		return nil, "", fail("Pairing a new phone needs a direct connection to the host: enter the host's https:// address and pairing code first, then switch to the relay address.")
 	}
 	client, err := remote.NewPairingClientVia(target.address, nil)
 	if err != nil {
@@ -308,7 +311,7 @@ func (l *link) open(ctx context.Context, address, code, deviceName string) (*rem
 		// The pairing succeeded, so the connection is usable now; failing to
 		// persist it only means the next run pairs again.
 		l.mu.Lock()
-		l.problem = err.Error()
+		l.problem = err
 		l.mu.Unlock()
 	}
 	l.mu.Lock()
@@ -359,12 +362,12 @@ func (l *link) read(ctx context.Context, events <-chan contracts.Event) {
 				if ctx.Err() != nil {
 					return
 				}
-				l.lost("the host closed the event stream")
+				l.lost(fail("The host closed the event stream."))
 				return
 			}
 			if event.Kind == "error" {
 				l.mu.Lock()
-				l.problem = event.Error
+				l.problem = wrap(errors.New(event.Error), "The host reported a problem.")
 				l.mu.Unlock()
 				l.notify()
 				continue
@@ -372,7 +375,7 @@ func (l *link) read(ctx context.Context, events <-chan contracts.Event) {
 			l.mu.Lock()
 			changed, err := l.mirror.apply(event)
 			if err != nil {
-				l.problem = err.Error()
+				l.problem = wrap(err, "The host sent a frame this phone cannot use.")
 			}
 			if changed {
 				l.frames++
@@ -415,12 +418,12 @@ func (l *link) stop() {
 func (l *link) fail(err error) {
 	l.mu.Lock()
 	l.phase = phaseLost
-	l.problem = err.Error()
+	l.problem = err
 	l.mu.Unlock()
 	l.notify()
 }
 
-func (l *link) lost(reason string) {
+func (l *link) lost(reason error) {
 	l.mu.Lock()
 	l.phase = phaseLost
 	l.problem = reason
@@ -449,7 +452,7 @@ func (l *link) send(ctx context.Context, sessionID, text string, session contrac
 	client := l.client
 	l.mu.Unlock()
 	if client == nil {
-		return errors.New("not connected")
+		return fail("Not connected to a host.")
 	}
 	command := contracts.Command{
 		Kind:      "message.send",

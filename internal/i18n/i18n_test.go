@@ -132,6 +132,18 @@ func TestLiteralInterfaceMessagesHaveTranslations(t *testing.T) {
 					if fun.Name == "tr" {
 						index = 1
 					}
+					// The phone states its own failures in sentences the screens
+					// translate (mobile/failure.go): fail("…") and wrap(cause, "…")
+					// are the only places those sentences start, so they are held to
+					// the same catalog as a rendered label.
+					if directory == "../../mobile" {
+						if fun.Name == "fail" {
+							index = 0
+						}
+						if fun.Name == "wrap" {
+							index = 1
+						}
+					}
 				case *ast.SelectorExpr:
 					if fun.Sel.Name == "t" {
 						index = 0

@@ -117,7 +117,7 @@ func (a *app) connect() {
 		a.win.Update(func() {
 			a.busy = false
 			if err != nil {
-				a.notice = err.Error()
+				a.notice = a.describe(err)
 				return
 			}
 			a.code = ""
@@ -174,7 +174,7 @@ func (a *app) open(sessionID string) {
 	a.repaint()
 	go func() {
 		if err := a.link.watch(sessionID); err != nil && a.win != nil {
-			a.win.Update(func() { a.notice = err.Error() })
+			a.win.Update(func() { a.notice = a.describe(err) })
 		}
 	}()
 }
@@ -186,7 +186,7 @@ func (a *app) back() {
 	a.repaint()
 	go func() {
 		if err := a.link.watch(""); err != nil && a.win != nil {
-			a.win.Update(func() { a.notice = err.Error() })
+			a.win.Update(func() { a.notice = a.describe(err) })
 		}
 	}()
 }
@@ -212,7 +212,7 @@ func (a *app) send() {
 		defer cancel()
 		if err := a.link.send(ctx, session.ID, text, session); err != nil {
 			a.win.Update(func() {
-				a.notice = err.Error()
+				a.notice = a.describe(err)
 				a.draft = text
 			})
 		}

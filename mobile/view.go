@@ -26,7 +26,12 @@ func (a *app) linkText() string {
 	case phaseLive:
 		return a.t("Connected. %d frames received.", frames)
 	case phaseLost:
-		return a.t("Disconnected: %s", problem)
+		// The reason is the sentence: "disconnected" alone says nothing a person
+		// can act on, and describing the failure already names what went wrong.
+		if problem != nil {
+			return a.describe(problem)
+		}
+		return a.t("Disconnected.")
 	default:
 		if a.notice != "" {
 			return a.notice
@@ -160,7 +165,9 @@ func (a *app) transcriptView(c *ui.Context) {
 				})
 			}
 			if a.notice != "" {
-				ui.Text(c, a.t(a.notice)).FontSize(13).TextColor(t.TextMuted)
+				// The notice is already phrased for the reader: describe (failure.go)
+				// translated it where the failure was caught.
+				ui.Text(c, a.notice).FontSize(13).TextColor(t.TextMuted)
 			}
 			ui.Divider(c)
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
@@ -229,7 +236,9 @@ func (a *app) paintGate(c *ui.Context) {
 			}
 			ui.Text(c, a.t("This is the Go side only. Display frame times and dropped frames need a device: run scripts/mobile-frame-gate and record its report.")).FontSize(13).TextColor(t.TextMuted)
 			if a.notice != "" {
-				ui.Text(c, a.t(a.notice)).FontSize(13).TextColor(t.TextMuted)
+				// The notice is already phrased for the reader: describe (failure.go)
+				// translated it where the failure was caught.
+				ui.Text(c, a.notice).FontSize(13).TextColor(t.TextMuted)
 			}
 		})
 	})

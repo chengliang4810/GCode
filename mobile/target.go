@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"net/url"
 	"strings"
 
@@ -46,7 +45,7 @@ type hostTarget struct {
 func parseTarget(raw string) (hostTarget, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
-		return hostTarget{}, errors.New("enter the host address: wss://relay.example:27656#host-id, or https://host.example:27655 for a direct debug connection")
+		return hostTarget{}, fail("Enter the host address: wss://relay.example:27656#host-id, or https://host.example:27655 for a direct debug connection.")
 	}
 	// A relay address carries its host id in the fragment. url.Parse keeps it
 	// apart from the query, and the two halves are re-joined here so the rest
@@ -54,14 +53,14 @@ func parseTarget(raw string) (hostTarget, error) {
 	base, hostID := splitFragment(trimmed)
 	parsed, err := url.Parse(base)
 	if err != nil {
-		return hostTarget{}, errors.New("that is not a valid address: it should look like wss://relay.example:27656#host-id")
+		return hostTarget{}, fail("That is not a valid address: it should look like wss://relay.example:27656#host-id.")
 	}
 	switch parsed.Scheme {
 	case "wss", "ws":
 		return parseRelayTarget(trimmed, base, parsed, hostID)
 	case "https", "http":
 		if hostID != "" {
-			return hostTarget{}, errors.New("https:// is a direct debug connection: drop the #host-id part, or use wss:// for the relay")
+			return hostTarget{}, fail("https:// is a direct debug connection: drop the #host-id part, or use wss:// for the relay.")
 		}
 		address, err := contracts.ValidateRemoteURL(base)
 		if err != nil {
@@ -73,9 +72,9 @@ func parseTarget(raw string) (hostTarget, error) {
 		}
 		return hostTarget{address: address, serverName: name, raw: trimmed}, nil
 	case "":
-		return hostTarget{}, errors.New("the host address needs a scheme: wss://relay.example:27656#host-id, or https://host.example:27655 for a direct debug connection")
+		return hostTarget{}, fail("The host address needs a scheme: wss://relay.example:27656#host-id, or https://host.example:27655 for a direct debug connection.")
 	default:
-		return hostTarget{}, errors.New("the host address must start with wss:// (through the relay) or https:// (direct debug connection)")
+		return hostTarget{}, fail("The host address must start with wss:// (through the relay) or https:// (direct debug connection).")
 	}
 }
 
@@ -83,15 +82,15 @@ func parseTarget(raw string) (hostTarget, error) {
 // address is a websocket URL; the host behind it is named by the fragment.
 func parseRelayTarget(raw, base string, parsed *url.URL, hostID string) (hostTarget, error) {
 	if parsed.User != nil || parsed.RawQuery != "" || parsed.Path != "" && parsed.Path != "/" {
-		return hostTarget{}, errors.New("accept a relay address with no user, path or query: wss://relay.example:27656#host-id")
+		return hostTarget{}, fail("A relay address carries no user, path or query: use wss://relay.example:27656#host-id.")
 	}
 	hostID = strings.TrimSpace(hostID)
 	if hostID == "" {
-		return hostTarget{}, errors.New("a relay address has to name its host: put #host-id after the address, for example wss://relay.example:27656#abc123")
+		return hostTarget{}, fail("A relay address has to name its host: put #host-id after the address, for example wss://relay.example:27656#abc123.")
 	}
 	name := parsed.Hostname()
 	if name == "" {
-		return hostTarget{}, errors.New("the relay address has no host name: it should look like wss://relay.example:27656#host-id")
+		return hostTarget{}, fail("The relay address has no host name: it should look like wss://relay.example:27656#host-id.")
 	}
 	return hostTarget{
 		relay:    true,
@@ -124,7 +123,7 @@ func hostName(address string) (string, error) {
 	}
 	name := parsed.Hostname()
 	if name == "" {
-		return "", errors.New("the host address has no host name")
+		return "", fail("The host address has no host name.")
 	}
 	return name, nil
 }
