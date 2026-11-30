@@ -214,6 +214,7 @@ func (c *wsConn) readFrame(limit int) (fin bool, opcode byte, payload []byte, er
 		}
 		wide := binary.BigEndian.Uint64(extended[:])
 		if wide > uint64(limit) {
+			c.drainOversized(wide, masked)
 			return false, 0, nil, errTooLarge
 		}
 		length = int64(wide)
@@ -223,6 +224,7 @@ func (c *wsConn) readFrame(limit int) (fin bool, opcode byte, payload []byte, er
 			return false, 0, nil, errControlFragment
 		}
 	} else if length > int64(limit) {
+		c.drainOversized(uint64(length), masked)
 		return false, 0, nil, errTooLarge
 	}
 	if !masked && !c.maskWrites {
@@ -250,6 +252,29 @@ func (c *wsConn) readFrame(limit int) (fin bool, opcode byte, payload []byte, er
 // binary frames carry forwarded payloads; the peer tells them apart by opcode.
 func (c *wsConn) WriteMessage(opcode byte, payload []byte) error {
 	return c.writeFrame(opcode, payload)
+}
+
+// drainCeilingBytes bounds how much of a refused frame is read back. A peer that
+// announces a multi-gigabyte payload does not deserve to keep the reader busy;
+// anything at or below this ceiling is worth consuming.
+const drainCeilingBytes = 1 << 20
+
+// drainOversized consumes the payload of a frame that is already refused.
+//
+// 拒绝一个超限帧时，长度头后面的净荷还留在 socket 里。此时直接写 close 帧
+// 再关连接，内核会认为"还有未读数据"而用 RST 收尾，对端就收不到那个带
+// 1009 的 close 帧，只能看到"连接被重置"。把它读掉，拒绝原因才能送达。
+func (c *wsConn) drainOversized(length uint64, masked bool) {
+	if length > drainCeilingBytes {
+		return
+	}
+	if masked {
+		var mask [4]byte
+		if _, err := io.ReadFull(c.reader, mask[:]); err != nil {
+			return
+		}
+	}
+	_, _ = io.CopyN(io.Discard, c.reader, int64(length))
 }
 
 func (c *wsConn) writeFrame(opcode byte, payload []byte) error {

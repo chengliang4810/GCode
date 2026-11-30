@@ -213,6 +213,20 @@ func (h *Hub) serveHost(conn *wsConn, hostID string) {
 			}
 			return
 		}
+		if opcode == opText {
+			// 宿主用 stream{op:close} 主动收尾一条流：把它变成对客户端连接的
+			// 正常关闭，客户端才能在握手层看到 close 而不是一直等字节。
+			var control controlFrame
+			if json.Unmarshal(frame, &control) != nil {
+				continue
+			}
+			if control.Type == controlStream && control.Op == controlStreamShut {
+				if client := h.takeClient(control.Stream); client != nil {
+					client.close(closeNormal, "host closed the stream")
+				}
+			}
+			continue
+		}
 		if opcode != opBinary {
 			// Hosts only send forwarded payloads; a text frame is a mistake.
 			continue
@@ -388,6 +402,19 @@ func (h *Hub) client(id string) *peer {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.streams[id]
+}
+
+// takeClient removes a client stream from the routing table and returns it.
+// The host uses it when it finishes a stream itself: the client connection is
+// closed once, and the later unregister from serveClient finds nothing to drop.
+func (h *Hub) takeClient(id string) *peer {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	client := h.streams[id]
+	if client != nil {
+		delete(h.streams, id)
+	}
+	return client
 }
 
 // newStreamID returns an unused 16-character hex identifier. Collisions are

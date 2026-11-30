@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -56,6 +57,16 @@ type DialOptions struct {
 type Conn struct {
 	ws     *wsConn
 	stream string
+
+	// 字节流视图（见 host_stream.go）。读循环惰性启动：只有第一次
+	// OpenStream/AcceptStream 才会接管这个 socket 的读侧，此前
+	// Send/Receive 的消息帧 API 照旧可用。
+	streamOnce sync.Once
+	streamMu   sync.Mutex
+	streams    map[string]*acceptedStream
+	accepts    chan *acceptedStream
+	loopDone   chan struct{}
+	loopErr    error
 }
 
 // DialHost connects to the relay as the host. The URL is the relay's base
@@ -248,7 +259,13 @@ func (c *Conn) SendControl(frame controlFrame) error {
 // Receive returns the next frame. A forwarded payload is returned as a binary
 // message with its stream prefix split off; a control frame is returned as text
 // with the payload unchanged, so the caller can decode controlFrame itself.
+//
+// 一旦这条连接切到字节流模式（OpenStream/AcceptStream 之后），读侧归
+// host_stream.go 的读循环所有，这里返回 ErrMessageMode 而不是抢字节。
 func (c *Conn) Receive() (opcode byte, stream string, payload []byte, err error) {
+	if c.streamOnceStarted() {
+		return 0, "", nil, ErrMessageMode
+	}
 	opcode, data, err := c.ws.ReadMessage(MaxFrameBytes)
 	if err != nil {
 		return 0, "", nil, err
@@ -265,6 +282,9 @@ func (c *Conn) Receive() (opcode byte, stream string, payload []byte, err error)
 // ReceiveControl decodes one control frame, ignoring forwarded payloads.
 func (c *Conn) ReceiveControl() (controlFrame, error) {
 	var frame controlFrame
+	if c.streamOnceStarted() {
+		return frame, ErrMessageMode
+	}
 	opcode, payload, err := c.ws.ReadMessage(ControlFrameBytes)
 	if err != nil {
 		return frame, err
@@ -274,6 +294,15 @@ func (c *Conn) ReceiveControl() (controlFrame, error) {
 	}
 	err = json.Unmarshal(payload, &frame)
 	return frame, err
+}
+
+// RemoteAddr names the relay socket this connection rides on. It is diagnostic
+// only and never carries a credential.
+func (c *Conn) RemoteAddr() net.Addr {
+	if c.ws == nil || c.ws.conn == nil {
+		return nil
+	}
+	return c.ws.conn.RemoteAddr()
 }
 
 // Close sends a normal close frame and drops the socket.
