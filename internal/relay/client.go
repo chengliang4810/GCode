@@ -1,0 +1,302 @@
+package relay
+
+import (
+	"bufio"
+	"context"
+	"crypto/rand"
+	"crypto/tls"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+// handshakeBodyLimit bounds how much of a refused handshake's body the client
+// reads while looking for a typed error code.
+const handshakeBodyLimit = 4 << 10
+
+// HandshakeError is a refused upgrade. Status is the HTTP status and Code is the
+// relay's stable identifier (see protocol.go), so a host or client can tell
+// "host offline" from "bad token" without parsing prose.
+type HandshakeError struct {
+	Status  int
+	Code    string
+	Message string
+}
+
+func (e *HandshakeError) Error() string {
+	if e.Code == "" {
+		return fmt.Sprintf("relay refused the connection with status %d", e.Status)
+	}
+	return fmt.Sprintf("relay refused the connection with %d %s: %s", e.Status, e.Code, e.Message)
+}
+
+// DialOptions configures one relay connection.
+type DialOptions struct {
+	// Token is the paired device token. It travels in the Authorization header,
+	// never in the query string, so it cannot land in an access log.
+	Token string
+	// HostID defaults to the host id taken from the URL.
+	HostID string
+	// TLSConfig overrides the default verification. A self-signed relay needs
+	// pinning here; the relay never disables verification itself.
+	TLSConfig *tls.Config
+	// Timeout bounds the TCP connect and the upgrade. Zero means 15 seconds.
+	Timeout time.Duration
+}
+
+// Conn is one client-side relay connection, used both by a host and by a mobile
+// client.
+type Conn struct {
+	ws     *wsConn
+	stream string
+}
+
+// DialHost connects to the relay as the host. The URL is the relay's base
+// address, for example wss://relay.example:27656; the route and query are added
+// here so both roles share one URL convention.
+func DialHost(ctx context.Context, baseURL, hostID, token string, options DialOptions) (*Conn, error) {
+	options.HostID = hostID
+	return dial(ctx, baseURL, "host", token, options)
+}
+
+// DialClient connects to the relay as a client and completes the hello
+// exchange, so a returned Conn always knows its stream id.
+func DialClient(ctx context.Context, baseURL, hostID, token string, options DialOptions) (*Conn, error) {
+	options.HostID = hostID
+	return dial(ctx, baseURL, "client", token, options)
+}
+
+func dial(ctx context.Context, baseURL, role, token string, options DialOptions) (*Conn, error) {
+	target, err := url.Parse(strings.TrimSpace(baseURL))
+	if err != nil {
+		return nil, err
+	}
+	if target.Scheme != "ws" && target.Scheme != "wss" {
+		return nil, fmt.Errorf("relay URL must use ws or wss, got %q", target.Scheme)
+	}
+	hostID := options.HostID
+	if hostID == "" {
+		hostID = target.Query().Get("host")
+	}
+	if hostID == "" {
+		return nil, errors.New("relay URL needs a host id")
+	}
+	route := "/v1/relay/" + role
+	query := url.Values{"host": []string{hostID}}
+	target.Path = strings.TrimSuffix(target.Path, "/") + route
+	target.RawQuery = query.Encode()
+
+	timeout := options.Timeout
+	if timeout <= 0 {
+		timeout = 15 * time.Second
+	}
+	dialer := &net.Dialer{Timeout: timeout}
+	address := target.Host
+	if !strings.Contains(address, ":") {
+		if target.Scheme == "wss" {
+			address += ":443"
+		} else {
+			address += ":80"
+		}
+	}
+	raw, err := dialer.DialContext(ctx, "tcp", address)
+	if err != nil {
+		return nil, err
+	}
+	if target.Scheme == "wss" {
+		tlsConfig := options.TLSConfig
+		if tlsConfig == nil {
+			tlsConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+		}
+		config := tlsConfig.Clone()
+		if config.ServerName == "" {
+			config.ServerName = target.Hostname()
+		}
+		secure := tls.Client(raw, config)
+		if err := secure.HandshakeContext(ctx); err != nil {
+			_ = raw.Close()
+			return nil, err
+		}
+		raw = secure
+	}
+	key, err := newHandshakeKey()
+	if err != nil {
+		_ = raw.Close()
+		return nil, err
+	}
+	request := "GET " + target.RequestURI() + " HTTP/1.1\r\n" +
+		"Host: " + target.Host + "\r\n" +
+		"Upgrade: websocket\r\n" +
+		"Connection: Upgrade\r\n" +
+		"Sec-WebSocket-Key: " + key + "\r\n" +
+		"Sec-WebSocket-Version: 13\r\n" +
+		"Authorization: Bearer " + token + "\r\n\r\n"
+	_ = raw.SetWriteDeadline(time.Now().Add(timeout))
+	if _, err := io.WriteString(raw, request); err != nil {
+		_ = raw.Close()
+		return nil, err
+	}
+	_ = raw.SetReadDeadline(time.Now().Add(timeout))
+	reader := bufio.NewReader(raw)
+	response, err := http.ReadResponse(reader, nil)
+	if err != nil {
+		_ = raw.Close()
+		return nil, err
+	}
+	if response.StatusCode != http.StatusSwitchingProtocols {
+		defer response.Body.Close()
+		body, _ := io.ReadAll(io.LimitReader(response.Body, handshakeBodyLimit))
+		_ = raw.Close()
+		refusal := &HandshakeError{Status: response.StatusCode}
+		var decoded apiError
+		if json.Unmarshal(body, &decoded) == nil {
+			refusal.Code = decoded.Error.Code
+			refusal.Message = decoded.Error.Message
+		}
+		return nil, refusal
+	}
+	if !strings.EqualFold(response.Header.Get("Upgrade"), "websocket") {
+		_ = raw.Close()
+		return nil, errors.New("relay did not switch protocols")
+	}
+	if accept := acceptKey(key); !strings.EqualFold(response.Header.Get("Sec-WebSocket-Accept"), accept) {
+		_ = raw.Close()
+		return nil, errors.New("relay returned a wrong websocket accept key")
+	}
+	_ = raw.SetReadDeadline(time.Time{})
+	_ = raw.SetWriteDeadline(time.Time{})
+	conn := &Conn{ws: &wsConn{conn: raw, reader: reader, maskWrites: true}}
+	if role == "client" {
+		if err := conn.readHello(); err != nil {
+			_ = conn.Close()
+			return nil, err
+		}
+	}
+	return conn, nil
+}
+
+// readHello consumes the relay's first message and records the stream id.
+func (c *Conn) readHello() error {
+	opcode, payload, err := c.ws.ReadMessage(MaxFrameBytes)
+	if err != nil {
+		return err
+	}
+	if opcode != opText {
+		return errors.New("relay hello was not a text frame")
+	}
+	var frame controlFrame
+	if err := json.Unmarshal(payload, &frame); err != nil {
+		return err
+	}
+	if frame.Type != controlHello || len(frame.Stream) != StreamIDBytes {
+		return errors.New("relay hello did not carry a stream id")
+	}
+	c.stream = frame.Stream
+	return nil
+}
+
+// Stream is the stream id the relay assigned; it is empty for a host connection.
+func (c *Conn) Stream() string { return c.stream }
+
+// Send forwards one opaque payload on this connection's own stream. A host
+// connection has no single stream and must use SendTo.
+func (c *Conn) Send(payload []byte) error {
+	if c.stream == "" {
+		return errors.New("this connection has no stream id; use SendTo")
+	}
+	if len(payload)+StreamIDBytes > MaxFrameBytes {
+		return errTooLarge
+	}
+	frame := make([]byte, StreamIDBytes+len(payload))
+	copy(frame, c.stream)
+	copy(frame[StreamIDBytes:], payload)
+	return c.ws.WriteMessage(opBinary, frame)
+}
+
+// SendTo forwards one payload on an explicit stream; hosts use it because a
+// single host connection carries every client stream.
+func (c *Conn) SendTo(stream string, payload []byte) error {
+	if len(stream) != StreamIDBytes {
+		return fmt.Errorf("stream id must be %d bytes", StreamIDBytes)
+	}
+	if len(payload)+StreamIDBytes > MaxFrameBytes {
+		return errTooLarge
+	}
+	frame := make([]byte, StreamIDBytes+len(payload))
+	copy(frame, stream)
+	copy(frame[StreamIDBytes:], payload)
+	return c.ws.WriteMessage(opBinary, frame)
+}
+
+// SendControl sends one relay control frame. Hosts use it in tests and in
+// diagnostics; normal traffic does not need it.
+func (c *Conn) SendControl(frame controlFrame) error {
+	payload, err := json.Marshal(frame)
+	if err != nil {
+		return err
+	}
+	return c.ws.WriteMessage(opText, payload)
+}
+
+// Receive returns the next frame. A forwarded payload is returned as a binary
+// message with its stream prefix split off; a control frame is returned as text
+// with the payload unchanged, so the caller can decode controlFrame itself.
+func (c *Conn) Receive() (opcode byte, stream string, payload []byte, err error) {
+	opcode, data, err := c.ws.ReadMessage(MaxFrameBytes)
+	if err != nil {
+		return 0, "", nil, err
+	}
+	if opcode != opBinary {
+		return opcode, "", data, nil
+	}
+	if len(data) < StreamIDBytes {
+		return 0, "", nil, errors.New("forwarded frame has no stream prefix")
+	}
+	return opcode, string(data[:StreamIDBytes]), data[StreamIDBytes:], nil
+}
+
+// ReceiveControl decodes one control frame, ignoring forwarded payloads.
+func (c *Conn) ReceiveControl() (controlFrame, error) {
+	var frame controlFrame
+	opcode, payload, err := c.ws.ReadMessage(ControlFrameBytes)
+	if err != nil {
+		return frame, err
+	}
+	if opcode != opText {
+		return frame, errors.New("not a control frame")
+	}
+	err = json.Unmarshal(payload, &frame)
+	return frame, err
+}
+
+// Close sends a normal close frame and drops the socket.
+func (c *Conn) Close() error {
+	return c.ws.WriteClose(closeNormal, "client closed")
+}
+
+// CloseCode is the last close code the peer sent, or zero. 4503 means the host
+// went offline; 4409 means a newer host connection took over.
+func (c *Conn) CloseCode() int {
+	return int(c.ws.closeCode.Load())
+}
+
+// SetReadDeadline bounds the next read; tests and idle hosts use it.
+func (c *Conn) SetReadDeadline(deadline time.Time) error {
+	return c.ws.conn.SetReadDeadline(deadline)
+}
+
+// newHandshakeKey returns the 16 random bytes RFC 6455 requires, base64 encoded.
+func newHandshakeKey() (string, error) {
+	var raw [16]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", err
+	}
+	return base64.StdEncoding.EncodeToString(raw[:]), nil
+}
