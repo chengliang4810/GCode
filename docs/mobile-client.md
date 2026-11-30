@@ -133,7 +133,10 @@ go run ./scripts/mobile-frame-gate -seconds 20 -out docs/investigations/<主题>
 # 复评一份已写下的报告（从 frameNanos 重算，不信文件里的结论）
 go run ./scripts/mobile-frame-gate -evidence docs/investigations/<主题>/evidence/frame-gate.json
 
-# 配对与连接（配对码由宿主 --pair 现签）；设备无法注入键盘时走深链
+# 配对与连接（配对码由宿主 --pair 现签，或由 admin 设备 POST /v1/pair/code 现签）；
+# 设备无法注入键盘时走深链。中继地址也能直接配对：首次配对不需要先直连。
+adb shell "am start -a android.intent.action.VIEW \
+  -d 'gcode://connect?host=wss%3A%2F%2F<relay>%3A27656%23<hostID>&code=<CODE>' dev.gcode.mobile"
 adb shell "am start -a android.intent.action.VIEW \
   -d 'gcode://connect?host=https%3A%2F%2F<host>%3A27655&code=<CODE>' dev.gcode.mobile"
 ```
@@ -153,13 +156,15 @@ adb shell "am start -a android.intent.action.VIEW \
 配对、会话列表、经公网直连宿主完成一轮真实任务（图书系统，真实供应商）、对话回看、
 竖屏截图。以下仍未做：
 
-1. **中继路径已真机复验（2026-12-01）**：真机经公网中继连接、跑完两轮真实任务并核对宿主
-   文件，随后的两处修正（`messagesUnchanged` 折叠、打开会话换 scope）也已重打包上同一台
-   真机复验：发送后历史不清空、回复流式到达、返回再进无需重拉
+1. **中继路径与首次配对都已真机复验（2026-12-01）**：真机经公网中继连接、跑完两轮真实任务
+   并核对宿主文件，随后的两处修正（`messagesUnchanged` 折叠、打开会话换 scope）也已重打包上
+   同一台真机复验：发送后历史不清空、回复流式到达、返回再进无需重拉
    （`docs/investigations/relay-only-2026-12-01/evidence/fix-2026-12-01.txt`）。
-   **仍未解决**：新手机第一次配对只能直连（中继认的是宿主已经签发过的设备令牌），
-   公网直连已关，首次配对仍无路可走——需要业主在
-   `docs/investigations/relay-only-2026-12-01/device.md` §6.3 的三条路径里选一条。
+   **首次配对已放开**：新手机经中继的配对路由（`docs/relay.md` §3）把宿主现签的配对码换成
+   设备令牌；宿主只在这条流上服务 `POST /v1/pair`，中继按来源限速且每宿主只允许一条。
+   手机侧入口是 `mobile/link.go` 的 `open` + `mobile/tunnel.go` 的 `pairTunnelDialer`，
+   用例 `TestPairingThroughTheRelaySavesTheToken`。真机配对的证据见
+   `docs/investigations/relay-pairing-2026-12-01/report.md`。
 2. **门禁运行器未切到 SurfaceFlinger**：`scripts/mobile-frame-gate` 仍用 `gfxinfo`
    （真机只报 1 帧）；真机数字是手动采样 + `-evidence` 复评得到的，运行器端到端未走通。
 3. **横屏已取得真机截图，平板仍不可得**：`wm size` / `settings put` 仍被拒

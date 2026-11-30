@@ -58,7 +58,29 @@ gcode-relay --data-dir /opt/gcode/relay \
 
    不重启就一直是旧表：新设备拿不到授权，被吊销的设备仍然能连。
 
-2026-11-30 现场部署与证据见 `docs/investigations/relay-deploy-2026-11-30/report.md`。
+### 2.1 刚配对出来的设备（宿主通告）
+
+设备表是启动时的快照，而经中继配对的设备是**刚刚**才被宿主签发的：它不可能出现在
+那份副本里。若不管，配对照样"成功"，但新设备的第一次连接会被中继自己拒绝——配对与
+可用之间隔着一份手工同步。
+
+补法只有一个方向：**宿主把自己的新设备告诉中继**。宿主在 `POST /v1/pair` 成功之后、
+答案发出之前，在它那条已用 `admin` 令牌认证过的连接上发一条控制帧：
+
+```json
+{"type":"device","deviceId":"dev_…","scope":"control","tokenHash":"sha256:…"}
+```
+
+- 只发哈希，形状与 `devices.json` 里存的一样。中继仍然拿不到明文 token，也无法伪造。
+- 中继把它记在**内存**里，用于随后 `Authorize` 的匹配；进程重启后消失。这不是新的持久化
+  路径，也不改变上面第 2 条约束——重启后的权威仍是运维同步进来的 `devices.json`。
+- 通告帧与新设备的下一次连接走在两条连接上，所以中继在"最近 60 秒内有通告"时，对未知
+  令牌最多重试 `2s`（25ms 一次）。没有通告活动时，未知令牌立刻 401，不额外增加延迟。
+- 被吊销的设备不会因为通告而复活：吊销只发生在宿主的表里，中继下次同步/重启后就不再认它；
+  内存表里那条也只是配对当时的副本，不覆盖宿主的判断（宿主会拒绝已吊销令牌）。
+
+2026-11-30 现场部署与证据见 `docs/investigations/relay-deploy-2026-11-30/report.md`；
+配对通道的验收见 `docs/investigations/relay-pairing-2026-12-01/report.md`。
 
 ## 3. 路由
 
@@ -66,10 +88,20 @@ gcode-relay --data-dir /opt/gcode/relay \
 | --- | --- | --- | --- |
 | GET（Upgrade） | `/v1/relay/host?host=<hostID>` | `admin` | 宿主注册；同一 host id 只保留一条连接，新连接替换旧连接（旧连接收到 4409） |
 | GET（Upgrade） | `/v1/relay/client?host=<hostID>` | `read` | 客户端注册；宿主不在线直接拒绝 |
+| GET（Upgrade） | `/v1/relay/pair?host=<hostID>` | **无令牌** | 新设备首次配对；每宿主同时一条、按来源限速（§6.1） |
 | GET | `/healthz` | 无 | 存活探针，只读内存计数，不触盘 |
 
 鉴权用 `Authorization: Bearer <device token>`，**token 不进 URL**，因此不会出现在
 访问日志里。未知设备、被吊销设备与错误 token 返回同一个 `401`，不泄露设备是否存在。
+
+配对路由是上表中唯一的例外，也是"新手机第一次怎么进来"这个产品缺口的实现（方案 B）：
+
+- 它不查设备表：新设备还没有令牌，查也查不到。
+- 它只承载宿主的配对交换。中继在隧道里看不到明文，所以把流标记成配对（`pair:true`）交给
+  宿主，**由宿主在 TLS 之内只服务 `POST /v1/pair`**，其它路径一律 403（`pairing-only`）。
+- 配对码仍然是唯一权威：码由宿主签发、由宿主校验，中继既看不到也改不了。
+- 每宿主同时只允许一条配对流（`MaxPairStreamsPerHost=1`），来源窗口见 §6.1。
+- 该流与普通客户端流分开记账：`/healthz` 的 `pairs` 单独计数，不占 `streams` 的每设备额度。
 
 ## 4. 握手错误码
 
@@ -85,8 +117,12 @@ gcode-relay --data-dir /opt/gcode/relay \
 | 403 | `scope-denied` | 设备作用域不够（宿主需 `admin`，客户端需 `read`） |
 | 404 | `unknown-host` | `host` 参数不是这个中继服务的宿主 id |
 | 429 | `too-many-hosts` / `too-many-streams` | 超出宿主数或每宿主流数上限 |
+| 429 | `too-many-pairs` | 配对路由：该宿主已有一条配对流，或该来源超出尝试窗口（附 `Retry-After`） |
 | 503 | `host-offline` | 宿主没有连到中继 |
 | 400 | `upgrade-failed` | 不是合法的 WebSocket 升级请求 |
+
+配对路由的拒绝码是**限流答复**，不是鉴权答复：它从未看到配对码，也不代表码错了。
+码错与否只在宿主的 `POST /v1/pair` 里判定（401 `pairing-code-invalid`）。
 
 ## 5. 帧形状
 
@@ -104,15 +140,20 @@ gcode-relay --data-dir /opt/gcode/relay \
 - payload 是宿主/客户端自己的应用帧（命令信封、事件帧），中继不解析。
 - 转发时**整帧原样搬运**，中继只在入站时读前 16 字节做路由校验。
 
-### 5.2 控制帧（文本，中继 → 对端）
+### 5.2 控制帧（文本）
 
-| type | 额外字段 | 何时发 |
-| --- | --- | --- |
-| `hello` | `stream` | 客户端连接建立后的第一帧，告知流 id |
-| `stream` | `op=open\|close`、`stream` | 客户端上线/下线时通知宿主 |
-| `error` | `code`、`message`、可选 `stream` | 收到指向未知流的帧 |
+| type | 方向 | 额外字段 | 何时发 |
+| --- | --- | --- | --- |
+| `hello` | 中继 → 客户端 | `stream` | 客户端连接建立后的第一帧，告知流 id |
+| `stream` | 中继 → 宿主 | `op=open\|close`、`stream`，配对流另带 `pair=true`、`origin` | 客户端上线/下线时通知宿主 |
+| `error` | 中继 → 对端 | `code`、`message`、可选 `stream` | 收到指向未知流的帧 |
+| `device` | 宿主 → 中继 | `deviceId`、`scope`、`tokenHash` | 宿主完成一次配对后通告新设备（§2.1） |
 
-控制帧只在连接状态变化时出现，不在数据路径上。
+控制帧只在连接状态变化时出现，不在数据路径上。`origin` 是宿主做配对来源限速用的客户端
+地址（中继从 socket 读到，从不取请求头）；`pair=true` 是宿主区分配对流唯一的依据。
+
+`device` 是唯一由宿主发出的控制帧。它属于已经用 `admin` 令牌认证过的宿主连接，中继只
+接受它登记的哈希，不接受任何明文凭据。
 
 ### 5.3 字节流模式（宿主与客户端现在都用它）
 
@@ -121,12 +162,13 @@ gcode-relay --data-dir /opt/gcode/relay \
 
 | 入口 | 谁用 | 行为 |
 | --- | --- | --- |
-| `(*relay.Conn).AcceptStream()` | 宿主 | 连接第一次被要求接受流时启动唯一读循环，按 16 字节前缀把帧分给对应的流；返回值为 `net.Conn` |
+| `(*relay.Conn).AcceptStream()` | 宿主 | 连接第一次被要求接受流时启动唯一读循环，按 16 字节前缀把帧分给对应的流；返回值为 `relay.Stream`（`net.Conn` 加上 `Pair()` 与 `Origin()`） |
 | `(*relay.Conn).OpenStream()` | 客户端 | 复用一个 `Conn` 类型，把该连接的流当作一条连接来读写；每开一条流就是中继上的一条客户端记录 |
 
 - 宿主侧 `stream{op:open}` 变成一次 `AcceptStream` 的返回；`stream{op:close}` 收成 `io.EOF`。
 - 宿主关流时把 `stream{op:close}` 送回中继，中继据此关闭对应的客户端连接：对端在 TLS 层
-  看到的是收尾，而不是"一直等字节"。
+  看到的是收尾，而不是"一直等字节"。**关闭排在待发队列之后**：宿主写一份响应就关流的
+  场景下（配对交换就是这样），close 帧不会抢在响应前面把连接掐断。
 - 一次写入按 32 KiB 分帧（`hostStreamChunkBytes`）：中继每条 peer 队列只有 1 MiB，单帧
   太大就会把整条连接按 1013 踢掉。
 - **一条流最多积压 1 MiB 净荷**（`hostStreamQueueBytes`）：消费者失速只断这一条流
@@ -162,12 +204,12 @@ TLS 并拿到 `GET /v1/handshake` 200；中继 `/healthz` 的 `frames` 随之增
 | 客户端 | 接入位置 | 备注 |
 | --- | --- | --- |
 | 桌面 | `cmd/rcode/remote_backend.go` | 按保存地址形态选中继或直连；`--connect` 与设置页配对都用同一解析 |
-| 桌面连接服务 | `internal/appconfig/connection.go` | 中继地址可保存；新设备配对拒绝中继地址（中继用已配对令牌鉴权，配对本身创建令牌），先直连配对再换地址 |
-| 手机 | `mobile/target.go`、`mobile/tunnel.go` | 同一形状与同一 TLS 规则，与桌面各自实现；共享实现见上，后续可合并 |
+| 桌面连接服务 | `internal/appconfig/connection.go` | 中继地址可保存，也可直接经中继配对（`relaydial.PairTunnel`）；配对成功即保存中继地址与令牌 |
+| 手机 | `mobile/target.go`、`mobile/tunnel.go` | 同一形状与同一 TLS 规则，与桌面各自实现；首次配对走 `pairTunnelDialer`（§3 配对路由） |
 
 拒绝文案是可操作的句子而不是“连接失败”：宿主没拨中继、宿主 id 不对、令牌不认、
-设备额度满、证书名不符、证书不受信任，各有各的说法（`relaydial.DescribeRefusal`、
-`relaydial.DescribeTLSError`）。
+设备额度满、配对窗口已满、证书名不符、证书不受信任，各有各的说法
+（`relaydial.DescribeRefusal`、`relaydial.DescribeTLSError`）。
 
 单测（回环 fake relay，一条流一次握手）：
 `go test ./internal/relaydial ./internal/contracts ./internal/appconfig`。
@@ -180,7 +222,21 @@ TLS 并拿到 `GET /v1/handshake` 200；中继 `/healthz` 的 `frames` 随之增
 | 每连接待发帧数 | 64 | 有界队列；超过即判定为慢消费者 |
 | 每连接待发字节 | 1 MiB | 与协议的单订阅者待发预算一致 |
 | 每宿主流数 | 4 | 与 `maxStreamsPerDevice` 一致 |
+| 每宿主配对并发 | 1 | 一次配对只需要一条流；第二条是重复或占位，直接 429 |
 | 宿主身份数 | 16 | 与 `maxDevices` 一致；误配也不会无界增长 |
+
+### 6.1 配对窗口（按到达计数）
+
+配对流是唯一无令牌入口，所以中继先数"有多少人试过"，再决定开不开流：
+
+| 项 | 取值 | 理由 |
+| --- | --- | --- |
+| 每来源窗口 | 1 分钟内 6 条 | 一个人配对一次；留出改地址/重试的余量，又不让它变成猜码器 |
+| 全局窗口 | 1 分钟内 30 条 | 分布式尝试也要有上限；比宿主的 20 次/分钟更宽，宿主才是权威 |
+| 未知令牌重试窗口 | 通告后 60 秒内，最多 2 秒 | 消掉"配对成功、下一次连接比通告帧先到"的竞态（§2.1） |
+
+超窗返回 429 `too-many-pairs` 与 `Retry-After`。窗口按**流打开**计数，不看配对结果：
+中继看不到隧道里的配对码，能数的只有到达。
 
 超限的处理是**断开慢的一方**，不是无限缓冲：
 
@@ -255,7 +311,10 @@ ExecStart=/opt/gcode/bin/gcode-relay --data-dir /opt/gcode/relay --listen 0.0.0.
 - **宿主重连期间没有入站**：中继重启或网络抖动时，宿主的隧道断一截（退避 1→30 秒），
   这段时间新客户端会收到 `503 host-offline`；宿主进程、会话与在跑任务都不受影响。
 - **`gcode-relay` 不支持优雅热加载**：设备表、证书、host id 都只在启动时读一次，
-  任何一项变更都要 `systemctl restart gcode-relay`。
+  任何一项变更都要 `systemctl restart gcode-relay`。经中继配对的设备例外：宿主会当场
+  通告它的哈希（§2.1），进程重启前一直有效；重启后仍要按 §2 同步设备表。
+- **通告表只在内存**：中继重启、或通告表被新配对挤满（>64 台），早先经中继配对的设备
+  就需要一次设备表同步才继续被中继认。宿主自己的表始终是权威，不受影响。
 
 ## 9. 验证
 
@@ -276,6 +335,14 @@ make check-server-deps   # 等价于 go run scripts/check-server-deps.go
 流数上限、伪造 stream 前缀（4404）、`/healthz` 计数；字节流模式另有双向净荷、多流隔离、
 两端各自收尾、消息 API 拒绝、宿主连接不得开流等用例（`internal/relay/host_stream_test.go`）。
 
+配对通道另有：无令牌流到达宿主且带 `pair`/`origin`、每宿主第二条配对流 429、来源窗口与
+全局窗口的滚动、未知 host id / 宿主离线仍是 404/503、配对流与普通流分开记账、宿主通告
+新设备令牌后立刻放行（`internal/relay/pair_test.go`）；宿主侧只放行 `POST /v1/pair`、
+其余路径 403 `pairing-only`、错码仍是 401（`cmd/gcode-server/pairing_relay_test.go`）；
+`relaydial.PairTunnel` 在流内完成 TLS 并把码换成令牌（`internal/relaydial/tunnel_test.go`）；
+手机端配对后保存中继地址与宿主标识（`mobile/pairing_test.go`）。关闭语义另有
+`TestPeerCloseDrainsTheQueue`：关闭排在待发队列之后，响应不会被 close 抢断。
+
 本机没有 C 编译器，`-race` 未执行；并发路径靠显式锁边界（每连接单读、单写、队列
 用原子计数）与重复运行 `-count=5` 验证。
 
@@ -287,11 +354,13 @@ go run ./scripts/relay-acceptance        # 三个真进程：中继 + 宿主 + �
 
 它按部署形态跑一遍：宿主先只监听回环完成配对，把 `host.json`/`devices.json` 复制到中继
 自己的目录，中继起来后宿主带 `--relay` 注册；客户端经中继开流、在流里与宿主完成 TLS、
-拿到 `/v1/handshake` 200 与带令牌的 `/v1/snapshot` 200；随后断开客户端再连一次，最后
-杀掉中继并重启，等宿主自己按退避重连回来。任何一步失败即非零退出，进程日志留在运行目录。
+拿到 `/v1/handshake` 200 与带令牌的 `/v1/snapshot` 200；随后**一台没有任何令牌的设备经
+配对路由把宿主现签的码换成令牌，并立刻用该令牌拿到 `/v1/snapshot` 200**，同一条通道上
+的非配对请求则是 403；再断开客户端重连一次，最后杀掉中继并重启，等宿主自己按退避重连
+回来。任何一步失败即非零退出，进程日志留在运行目录。
 
-实测（2026-12-01，本机）：10 步全过，中继计数 `hosts=1 streams=1 frames=15`，连跑 3 遍
-一致。证据见 `docs/investigations/relay-acceptance-2026-12-01/`。
+实测（2026-12-01，本机）：12 步全过，中继计数 `hosts=1 streams=2 frames=37`（含配对后的
+新设备），连跑 3 遍一致。证据见 `docs/investigations/relay-pairing-2026-12-01/`。
 
 ### 9.2 公网部署
 
@@ -314,5 +383,6 @@ go run ./scripts/relay-acceptance        # 三个真进程：中继 + 宿主 + �
 证据：`docs/investigations/relay-acceptance-2026-12-01/`；关停本身（`2d2f5ac5`）见
 `docs/investigations/relay-only-2026-12-01/cutover.md`。
 
-**仍未验证**：真实手机经公网中继连接（手机只在本机回环与之前的直连验收里跑过）；
-中继与宿主分处两台机器；中继重启期间公网侧的表现（本机回环上验过自动重连）。
+**仍未验证**：中继与宿主分处两台机器；中继重启期间公网侧的表现（本机回环上验过自动重连）；
+线上中继与宿主尚未升级到带配对通道的版本（本轮验收用服务器上的临时进程，见
+`docs/investigations/relay-pairing-2026-12-01/report.md`）。
