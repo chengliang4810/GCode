@@ -75,15 +75,18 @@ func BuildTimeline(run contracts.WorkflowRun) Timeline {
 	for _, actor := range run.Actors {
 		actorsByPhase[actor.PhaseID] = append(actorsByPhase[actor.PhaseID], actor)
 	}
+	orders := AnonymousOrders(run.Actors)
 	for index, phase := range run.Phases {
 		actors := actorsByPhase[phase.ID]
+		roster := BuildRoster(actors)
+		roster.ApplyAnonymousOrders(orders)
 		timeline.Stations = append(timeline.Stations, TimelineStation{
 			PhaseID:      phase.ID,
 			Kind:         StationKindPhase,
 			Name:         phase.Name,
 			PhaseOrdinal: index + 1,
 			Status:       phaseStatus(phase, actors),
-			Roster:       BuildRoster(actors),
+			Roster:       roster,
 			Observed:     phase.Observed,
 			Settled:      phase.Settled,
 		})

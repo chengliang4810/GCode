@@ -297,8 +297,8 @@ func (a *App) workflowTimelineStation(c *ui.Context, view workflow.RunView, stat
 		if !expanded {
 			return
 		}
-		for index, entry := range station.Roster.Entries {
-			a.workflowAgentPill(c, view, station, entry, index+1)
+		for _, entry := range station.Roster.Entries {
+			a.workflowAgentPill(c, view, station, entry)
 		}
 		if station.Roster.Overflow > 0 {
 			ui.Text(c, tr(c, "and %d more", station.Roster.Overflow)).
@@ -331,15 +331,25 @@ func workflowStationKey(station workflow.TimelineStation) string {
 }
 
 // workflowAgentPill draws one instance of a station. A pill with a session
-// opens that instance's transcript; a pill without one says so.
-func (a *App) workflowAgentPill(c *ui.Context, view workflow.RunView, station workflow.TimelineStation, entry workflow.RosterEntry, order int) {
+// opens that instance's transcript; a pill without one says so. Its tooltip
+// carries the model the instance actually runs on: two unnamed instances are
+// told apart by that, not by an invented role.
+func (a *App) workflowAgentPill(c *ui.Context, view workflow.RunView, station workflow.TimelineStation, entry workflow.RosterEntry) {
 	actor := workflowActorOf(view, station.PhaseID, entry.ActorID)
-	label := workflowActorLabel(c, order, entry.Name)
+	label := workflowActorLabel(c, entry.Order, entry.Name)
+	model := entry.ModelID
+	if model == "" {
+		model = view.ModelID
+	}
+	tooltip := label
+	if model != "" {
+		tooltip += "\n" + a.workflowModelLabel(model)
+	}
 	pill := ui.ButtonBase(c.Key("workflow-pill:"+view.RunID+":"+entry.ActorID)).
 		Height(workflow.PillHeight).Padding(0, 10).Radius(999).Gap(6).AlignItems(ui.Center).
 		Justify(ui.Start).
 		Border(1, a.palette.Border).Background(a.palette.Background).
-		Label(label).TextColor(a.palette.Text)
+		Label(label).Tooltip(tooltip).TextColor(a.palette.Text)
 	dot := a.workflowActorDotColor(entry.Status)
 	pill.Children(func() {
 		lamp := ui.Box(c).Size(8, 8).Shrink(0)

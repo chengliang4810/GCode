@@ -280,7 +280,28 @@ func compilePhases(compiled *Compiled, raw json.RawMessage) contracts.WorkflowPr
 	}
 	// 边的目标可能在后面才声明，因此等所有阶段都收集完再校验一次。
 	validateEdgeTargets(compiled, phases)
+	warnUnnamedInstances(compiled, phases)
 	return contracts.WorkflowProgram{Phases: phases}
+}
+
+// warnUnnamedInstances 提醒脚本作者给实例起名字：没有名字的实例在卡片上
+// 只能按匿名序位称呼，读的人分不清它做什么。一条汇总而不是每个实例一条，
+// 警告不该比脚本本身还长；它是警告，不阻止运行。
+func warnUnnamedInstances(compiled *Compiled, phases []contracts.WorkflowPhaseSpec) {
+	var unnamed []string
+	for _, phase := range phases {
+		for _, instance := range phase.Instances {
+			if strings.TrimSpace(instance.Name) == "" {
+				unnamed = append(unnamed, instance.ID)
+			}
+		}
+	}
+	if len(unnamed) == 0 {
+		return
+	}
+	compiled.add(contracts.WorkflowDiagnosticWarning, "instance_name_missing", "phases",
+		fmt.Sprintf("Instances without a name (%s) are shown as unnamed agents; give each one a short name that says what it does.",
+			strings.Join(unnamed, ", ")))
 }
 
 // compileInstances 编译阶段内的实例。实例身份只在阶段内唯一。

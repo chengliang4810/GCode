@@ -8,17 +8,19 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 没写名字的阶段与实例用序号称呼：内部 id 不当名字。
+// 没写名字的阶段与实例用序号称呼：内部 id 不当名字。实例的序号是运行内
+// 匿名序位，没有序号时只说「未命名智能体」。
 func TestWorkflowLabelsFallBackToOrdinals(t *testing.T) {
-	var phase, station, actor, named string
+	var phase, station, actor, single, named string
 	ui.NewTester(func(c *ui.Context) {
 		phase = workflowPhaseLabel(c, workflow.RunPhaseView{Name: "", Index: 1})
 		station = workflowStationLabel(c, workflow.TimelineStation{Name: "", PhaseOrdinal: 2})
 		actor = workflowActorLabel(c, 3, "")
+		single = workflowActorLabel(c, 0, "")
 		named = workflowActorLabel(c, 3, "Reviewer")
 	}, 1, 1)
-	if phase != "Phase 2" || station != "Phase 2" || actor != "Agent 3" {
-		t.Fatalf("ordinal labels: phase=%q station=%q actor=%q", phase, station, actor)
+	if phase != "Phase 2" || station != "Phase 2" || actor != "Unnamed agent 3" || single != "Unnamed agent" {
+		t.Fatalf("ordinal labels: phase=%q station=%q actor=%q single=%q", phase, station, actor, single)
 	}
 	if named != "Reviewer" {
 		t.Fatalf("a written name must win over the ordinal: %q", named)
@@ -38,7 +40,7 @@ func TestWorkflowRunPaneNamesUnnamedRunsByState(t *testing.T) {
 		app.workflowRunView(c, run.ID)
 	}, 900, 900)
 	tt.Frame()
-	for _, text := range []string{"Running", "Phase 1", "Phase 2", "Planner", "Agent 1", "Agent 2"} {
+	for _, text := range []string{"Running", "Phase 1", "Phase 2", "Planner", "Unnamed agent 1", "Unnamed agent 2"} {
 		if !tt.HasText(text) {
 			t.Fatalf("panel is missing %q: %v", text, tt.Texts())
 		}

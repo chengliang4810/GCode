@@ -59,7 +59,7 @@ func (t workflowTool) Definition() model.Tool {
 			Name:        t.name,
 			Description: "Compile and start a workflow in the background. Returns its run_id, effective concurrency, and any compiler warnings. Use the run_id to check status; an unchanged script does not need a separate preflight.",
 			Parameters: workflowSchema(map[string]any{
-				"script":      map[string]any{"type": "string", "description": `JSON text, e.g. {"arguments":[{"name":"target","type":"string"}],"phases":[{"id":"plan","name":"Plan","instances":[{"id":"review","prompt":"Inspect the change"}]}]}. Put optional edges inside their source phase, not at the root. IDs and argument names use ASCII letters, digits, underscores or dashes.`},
+				"script":      map[string]any{"type": "string", "description": `JSON text, e.g. {"arguments":[{"name":"target","type":"string"}],"phases":[{"id":"plan","name":"Plan","instances":[{"id":"review","name":"Review","prompt":"Inspect the change"}]}]}. Name every instance: the card shows unnamed ones as unnamed agents, which says nothing about their part. Put optional edges inside their source phase, not at the root. IDs and argument names use ASCII letters, digits, underscores or dashes.`},
 				"name":        map[string]any{"type": "string", "description": "Short task title displayed on the workflow card. Use natural language matching the user's request. Overrides the script's display name."},
 				"arguments":   map[string]any{"type": "object", "additionalProperties": text, "description": `Runtime values keyed by names declared in the script, e.g. {"target":"the change"}.`},
 				"model":       map[string]any{"type": "string", "description": "Model for the instances; empty keeps the session model."},
@@ -72,7 +72,7 @@ func (t workflowTool) Definition() model.Tool {
 			Description: "Revise a workflow run with a new script. The old run is superseded and the result contains the successor's run_id and the previous_run_id.",
 			Parameters: workflowSchema(map[string]any{
 				"run_id":      runID,
-				"script":      map[string]any{"type": "string", "description": "The revised workflow script. Its optional name is a short display title in the user's language."},
+				"script":      map[string]any{"type": "string", "description": "The revised workflow script. Its optional name is a short display title in the user's language. Name every instance: the card shows unnamed ones as unnamed agents."},
 				"arguments":   map[string]any{"type": "object", "additionalProperties": text},
 				"model":       text,
 				"concurrency": concurrency,

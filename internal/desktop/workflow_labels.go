@@ -29,12 +29,17 @@ func workflowStationLabel(c *ui.Context, station workflow.TimelineStation) strin
 	return tr(c, "Hole")
 }
 
-// workflowActorLabel 是实例的显示名：脚本没写名字就用它在阶段里的序号。
+// workflowActorLabel 是实例的显示名：脚本写了名字就用它。没写名字的实例
+// 一律叫「未命名智能体」，只有这次运行里存在两条以上匿名实例时才带上
+// 运行内序号——单独一条的 1 没有任何区分对象，只是噪声。
 func workflowActorLabel(c *ui.Context, order int, name string) string {
 	if name = strings.TrimSpace(name); name != "" {
 		return name
 	}
-	return fmt.Sprintf(tr(c, "Agent %d"), order)
+	if order > 0 {
+		return fmt.Sprintf(tr(c, "Unnamed agent %d"), order)
+	}
+	return tr(c, "Unnamed agent")
 }
 
 // workflowRunLabel 是一次运行在界面上的名字：没有名字时说它的状态。
