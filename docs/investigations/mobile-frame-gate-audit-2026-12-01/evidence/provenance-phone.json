@@ -1,0 +1,16 @@
+{
+  "collectedAt": "2026-11-30T12:43:48.8084783Z",
+  "tool": "scripts/frame-provenance",
+  "device": {
+    "serial": "<serial redacted>",
+    "manufacturer": "OPPO",
+    "model": "PDKM00",
+    "product": "PDKM00",
+    "hardware": "mt6873",
+    "androidRelease": "12",
+    "sdk": 31,
+    "refreshHz": 120.00001,
+    "refreshSource": "dumpsys display refreshRate"
+  },
+  "admissible": true
+}

@@ -1,0 +1,3 @@
+device:   OPPO PDKM00 (<serial redacted>), Android 12 (SDK 31)
+display:  120.00001 Hz (dumpsys display refreshRate)
+verdict:  admissible — this device's frame numbers may be graded
