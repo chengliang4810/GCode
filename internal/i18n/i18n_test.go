@@ -94,9 +94,9 @@ func TestCatalogPreservesFormatArguments(t *testing.T) {
 // Keep literal interface call sites covered as the application grows. Business
 // content is deliberately outside translation calls and outside this audit.
 func TestLiteralInterfaceMessagesHaveTranslations(t *testing.T) {
-	technical := map[string]bool{"Git": true, "GitHub": true, "SHA": true, "mermaid": true, "PR #%d · %s": true}
+	technical := map[string]bool{"Git": true, "GitHub": true, "SHA": true, "mermaid": true, "GCode": true, "PR #%d · %s": true}
 	letters := regexp.MustCompile(`[A-Za-z]{2}`)
-	for _, directory := range []string{"../desktop", "../workbench"} {
+	for _, directory := range []string{"../desktop", "../workbench", "../../mobile"} {
 		files, err := os.ReadDir(directory)
 		if err != nil {
 			t.Fatal(err)
