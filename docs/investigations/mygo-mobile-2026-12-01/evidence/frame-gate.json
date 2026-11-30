@@ -1,0 +1,42 @@
+{
+ "scene": "framegate (15 s, synthetic 200-message workload)",
+ "device": {
+  "serial": "MZUSYDUOMF5TDIU8",
+  "model": "OPPO PDKM00",
+  "android": "12 (SDK 31)",
+  "panelHz": 120.0,
+  "observedPresentHz": 60.68
+ },
+ "sampling": {
+  "source": "dumpsys SurfaceFlinger --latency \"SurfaceView[dev.gcode.mobile/dev.mygo.MyGoActivity](BLAST)#0\"",
+  "samples": 20,
+  "frames": 793,
+  "intervals": 792
+ },
+ "display": {
+  "p50_ns": 16481231,
+  "p90_ns": 16491692,
+  "p99_ns": 16704230,
+  "max_ns": 41803693,
+  "min_ns": 8338231
+ },
+ "grade": {
+  "at60Hz": {
+   "budget_ns": 16666667,
+   "over": 10,
+   "rate": 0.0126
+  },
+  "at120Hz": {
+   "budget_ns": 8333333,
+   "over": 792,
+   "rate": 1.0
+  }
+ },
+ "goSide": {
+  "frames": 793,
+  "p50_us": 86,
+  "p99_us": 528,
+  "budget_at_120Hz_us": 2083,
+  "verdict": "pass"
+ }
+}
