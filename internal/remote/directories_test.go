@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 
@@ -29,13 +28,14 @@ func TestRemoteDirectoryLocationsComeFromTheHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer core.Close()
-	host, err := (Server{Core: core, Token: strings.Repeat("host", 8)}).Handler()
+	devices, token := testPairedDevices(t, ScopeAdmin)
+	host, err := (Server{Core: core, Devices: devices}).Handler()
 	if err != nil {
 		t.Fatal(err)
 	}
 	server := httptest.NewServer(host)
 	defer server.Close()
-	client, err := NewClient(server.URL, strings.Repeat("host", 8))
+	client, err := NewClient(server.URL, token)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,8 +135,8 @@ func (s *remoteDirectoryFixture) ListDirectoryLocations(ctx context.Context, _ c
 
 func remoteDirectoryTestClient(t *testing.T, core contracts.Service) *Client {
 	t.Helper()
-	token := strings.Repeat("directory-test-", 3)
-	handler, err := (Server{Core: core, Token: token}).Handler()
+	devices, token := testPairedDevices(t, ScopeAdmin)
+	handler, err := (Server{Core: core, Devices: devices}).Handler()
 	if err != nil {
 		t.Fatal(err)
 	}

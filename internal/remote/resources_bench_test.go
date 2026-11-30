@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"net/http"
 	"net/http/httptest"
-	"strings"
+	"strconv"
 	"testing"
 
 	"gcode/internal/contracts"
@@ -12,8 +12,8 @@ import (
 
 func BenchmarkAttachmentBinaryUploadBoundary(b *testing.B) {
 	core := &attachmentUploadCore{}
-	token := strings.Repeat("upload-test", 3)
-	handler, err := (Server{Core: core, Token: token}).Handler()
+	devices, token := testPairedDevices(b, ScopeAdmin)
+	handler, err := (Server{Core: core, Devices: devices}).Handler()
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -24,6 +24,7 @@ func BenchmarkAttachmentBinaryUploadBoundary(b *testing.B) {
 		request := httptest.NewRequest(http.MethodPost, "/v1/attachments?name=limit.bin", bytes.NewReader(payload))
 		request.Header.Set("Content-Type", "application/octet-stream")
 		request.Header.Set("Authorization", "Bearer "+token)
+		request.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, request)
 		if response.Code != http.StatusOK || core.size != len(payload) {

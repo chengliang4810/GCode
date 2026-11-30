@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"testing"
 	"time"
 
@@ -40,14 +39,15 @@ func TestRealRemoteTerminalSurvivesDisconnect(t *testing.T) {
 	}
 	state, _ = core.Snapshot(ctx)
 	session := state.Sessions[0].ID
-	handler, err := (Server{Core: core, Token: strings.Repeat("terminal", 4)}).Handler()
+	devices, token := testPairedDevices(t, ScopeControl)
+	handler, err := (Server{Core: core, Devices: devices}).Handler()
 	if err != nil {
 		t.Fatal(err)
 	}
 	host := httptest.NewServer(handler)
 	defer host.Close()
 	connect := func() *Client {
-		client, connectErr := NewClient(host.URL, strings.Repeat("terminal", 4))
+		client, connectErr := NewClient(host.URL, token)
 		if connectErr != nil {
 			t.Fatal(connectErr)
 		}

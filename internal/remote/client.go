@@ -3,7 +3,9 @@ package remote
 import (
 	"bufio"
 	"bytes"
+	"compress/gzip"
 	"context"
+	crand "crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +13,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -18,30 +21,84 @@ import (
 	"gcode/internal/contracts"
 )
 
+// Client speaks the remote protocol as one paired device. Its token is the
+// device credential the pairing exchange issued; there is no shared token.
 type Client struct {
 	url, token string
 	http       *http.Client
 	done       chan struct{}
 	once       sync.Once
+	// local is the client's own mirror of the host state: the last complete
+	// snapshot plus every patch applied since. The host still owns the truth;
+	// the mirror exists so a subscriber reads typed state instead of replaying
+	// frames itself.
+	localMu sync.Mutex
+	local   contracts.Snapshot
 }
+
+// protocolTransport states the protocol version on every request the client
+// sends, including the ones other files build by hand (terminal input). The
+// pairing exchange is the single exception the protocol document allows, so its
+// path is skipped and the request leaves without a version and without a
+// credential.
+type protocolTransport struct{ next http.RoundTripper }
+
+func (t protocolTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	if path := strings.TrimSuffix(request.URL.Path, "/"); path == "/v1/pair" {
+		return t.next.RoundTrip(request)
+	}
+	// Clone instead of editing the caller's request: a RoundTripper must treat
+	// the request it is handed as read-only.
+	stamped := request.Clone(request.Context())
+	stamped.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
+	return t.next.RoundTrip(stamped)
+}
+
+// NewPairingClient builds a client that holds no device token yet. Only the
+// pairing exchange and the handshake accept such a client; once Pair succeeds
+// the client keeps the token it received.
+func NewPairingClient(address string) (*Client, error) {
+	host, err := contracts.ValidateRemoteURL(address)
+	if err != nil {
+		return nil, err
+	}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.ResponseHeaderTimeout = 30 * time.Second
+	return &Client{url: host, http: &http.Client{Transport: protocolTransport{next: transport}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, done: make(chan struct{})}, nil
+}
+
+// DeviceToken returns the credential the client presents. It is the one value a
+// desktop has to persist after pairing, so it is explicit rather than implicit.
+func (c *Client) DeviceToken() string { return c.token }
 
 func NewClient(address, token string) (*Client, error) {
 	host, err := contracts.ValidateRemoteURL(address)
 	if err != nil {
 		return nil, err
 	}
-	if len(token) < 24 {
-		return nil, errors.New("remote API token must contain at least 24 characters")
+	if len(token) < minDeviceTokenLength {
+		return nil, errors.New("remote device token must contain at least 24 characters")
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.ResponseHeaderTimeout = 30 * time.Second
-	return &Client{url: host, token: token, http: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, done: make(chan struct{})}, nil
+	return &Client{url: host, token: token, http: &http.Client{Transport: protocolTransport{next: transport}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, done: make(chan struct{})}, nil
 }
 func (c *Client) request(ctx context.Context, method, path string, body any) (*http.Response, error) {
 	return c.requestWithCursor(ctx, method, path, body, "")
 }
 
 func (c *Client) requestWithCursor(ctx context.Context, method, path string, body any, cursor string) (*http.Response, error) {
+	request, err := c.newRequest(ctx, method, path, body)
+	if err != nil {
+		return nil, err
+	}
+	if cursor != "" {
+		request.Header.Set("Last-Event-ID", cursor)
+	}
+	return c.send(request)
+}
+
+func (c *Client) newRequest(ctx context.Context, method, path string, body any) (*http.Request, error) {
 	var data []byte
 	var err error
 	if body != nil {
@@ -54,13 +111,10 @@ func (c *Client) requestWithCursor(ctx context.Context, method, path string, bod
 	if err != nil {
 		return nil, err
 	}
-	if cursor != "" {
-		request.Header.Set("Last-Event-ID", cursor)
-	}
 	if body != nil {
 		request.Header.Set("Content-Type", "application/json")
 	}
-	return c.send(request)
+	return request, nil
 }
 
 func (c *Client) send(request *http.Request) (*http.Response, error) {
@@ -70,34 +124,122 @@ func (c *Client) send(request *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		body, _ := io.ReadAll(io.LimitReader(response.Body, 2048))
-		_ = response.Body.Close()
-		err := fmt.Errorf("remote host returned HTTP %d: %s", response.StatusCode, strings.TrimSpace(string(body)))
-		if cause := directoryErrorCause(request.URL.Path, response.StatusCode); cause != nil {
-			return nil, fmt.Errorf("%v: %w", err, cause)
-		}
-		return nil, err
+		return nil, remoteFailure(request.URL.Path, response)
 	}
 	return response, nil
 }
 
+// remoteFailure turns a non-2xx answer into the error a caller sees, keeping the
+// typed protocol cause when the route has one.
+func remoteFailure(path string, response *http.Response) error {
+	body, _ := io.ReadAll(io.LimitReader(response.Body, 2048))
+	_ = response.Body.Close()
+	err := fmt.Errorf("remote host returned HTTP %d: %s", response.StatusCode, strings.TrimSpace(string(body)))
+	if cause := directoryErrorCause(path, response.StatusCode); cause != nil {
+		return fmt.Errorf("%v: %w", err, cause)
+	}
+	return err
+}
+
+// Pair exchanges a one-time pairing code for a device token and adopts that
+// token: the client is authenticated from this call on. It sends neither a
+// credential nor a protocol version because the exchange is the endpoint a
+// brand-new client reaches before it has either. Pair must finish before
+// subscriptions or other requests start, since it replaces the token.
+func (c *Client) Pair(ctx context.Context, code, deviceName string) (Device, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	request, err := c.newRequest(ctx, http.MethodPost, "/v1/pair", struct {
+		Code       string `json:"code"`
+		DeviceName string `json:"deviceName"`
+	}{code, deviceName})
+	if err != nil {
+		return Device{}, err
+	}
+	response, err := c.http.Do(request)
+	if err != nil {
+		return Device{}, err
+	}
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return Device{}, remoteFailure(request.URL.Path, response)
+	}
+	defer response.Body.Close()
+	var body struct {
+		Device Device `json:"device"`
+		Token  string `json:"token"`
+	}
+	if err := json.NewDecoder(io.LimitReader(response.Body, 8<<10)).Decode(&body); err != nil {
+		return Device{}, err
+	}
+	if len(body.Token) < minDeviceTokenLength || body.Device.ID == "" {
+		return Device{}, errors.New("remote host returned an incomplete pairing response")
+	}
+	c.token = body.Token
+	return body.Device, nil
+}
+
+// Devices lists the host's paired clients. It needs read scope, so a control
+// device may call it and an admin device may act on the result.
+func (c *Client) Devices(ctx context.Context) ([]Device, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	response, err := c.request(ctx, http.MethodGet, "/v1/devices", nil)
+	if err != nil {
+		return nil, err
+	}
+	defer response.Body.Close()
+	var body struct {
+		Devices []Device `json:"devices"`
+	}
+	err = json.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(&body)
+	return body.Devices, err
+}
+
+// RevokeDevice removes a device's authority on the host. The very next request
+// from that device fails, without a restart.
+func (c *Client) RevokeDevice(ctx context.Context, id string) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	response, err := c.request(ctx, http.MethodPost, "/v1/devices/revoke", struct {
+		ID string `json:"id"`
+	}{id})
+	if err != nil {
+		return err
+	}
+	return response.Body.Close()
+}
+
 const maxSessionScopeIDs = 128
 
+// maxCommandBytes 是一条远程命令的请求体上限，握手把它作为公开事实报给客户端。
+const maxCommandBytes = 4 << 20
+
 func scopedPath(path string, sessionIDs ...string) (string, error) {
-	if len(sessionIDs) > maxSessionScopeIDs {
-		return "", fmt.Errorf("session scope contains too many IDs (maximum %d)", maxSessionScopeIDs)
-	}
-	query := make(url.Values)
-	for _, id := range sessionIDs {
-		if id == "" {
-			return "", errors.New("session scope contains an empty ID")
-		}
-		query.Add("sessionId", id)
+	query, err := scopeValues(sessionIDs)
+	if err != nil {
+		return "", err
 	}
 	if encoded := query.Encode(); encoded != "" {
 		return path + "?" + encoded, nil
 	}
 	return path, nil
+}
+
+// scopeValues turns a session selection into the repeated sessionId query. It is
+// the one place the scope limit and the empty-ID rule live, so every scoped read
+// refuses the same requests.
+func scopeValues(sessionIDs []string) (url.Values, error) {
+	if len(sessionIDs) > maxSessionScopeIDs {
+		return nil, fmt.Errorf("session scope contains too many IDs (maximum %d)", maxSessionScopeIDs)
+	}
+	query := make(url.Values)
+	for _, id := range sessionIDs {
+		if id == "" {
+			return nil, errors.New("session scope contains an empty ID")
+		}
+		query.Add("sessionId", id)
+	}
+	return query, nil
 }
 
 func (c *Client) Bootstrap(ctx context.Context) (contracts.Snapshot, error) { return c.Snapshot(ctx) }
@@ -115,12 +257,167 @@ func (c *Client) Snapshot(ctx context.Context, sessionIDs ...string) (contracts.
 	defer response.Body.Close()
 	var snapshot contracts.Snapshot
 	err = json.NewDecoder(io.LimitReader(response.Body, 64<<20)).Decode(&snapshot)
+	if err == nil {
+		// A fetched snapshot is authoritative, so it becomes the baseline the
+		// subscription's patches are merged into.
+		c.storeSnapshot(snapshot)
+	}
 	return snapshot, err
 }
-func (c *Client) Execute(ctx context.Context, command contracts.Command) error {
+
+// Shell fetches the first screen instead of the whole snapshot: conversations,
+// groups and the newest transcript tails, with the lazy domain list the host
+// trimmed away (protocol §10.3, gates R3/R4). It deliberately does not replace
+// the client's mirror: a shell is a screen, not a state, and treating it as one
+// would drop every message the tail cut off.
+func (c *Client) Shell(ctx context.Context, sessionIDs ...string) (contracts.ShellSnapshot, error) {
+	query, err := scopeValues(sessionIDs)
+	if err != nil {
+		return contracts.ShellSnapshot{}, err
+	}
+	query.Set("shell", "1")
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	response, err := c.request(ctx, http.MethodPost, "/v1/commands", command)
+	response, err := c.request(ctx, http.MethodGet, "/v1/snapshot?"+query.Encode(), nil)
+	if err != nil {
+		return contracts.ShellSnapshot{}, err
+	}
+	defer response.Body.Close()
+	var shell contracts.ShellSnapshot
+	err = json.NewDecoder(io.LimitReader(response.Body, contracts.ShellSnapshotBytes)).Decode(&shell)
+	return shell, err
+}
+
+// Messages reads one page of a conversation's transcript, in conversation order.
+// after is the previous page's NextAfter ("" for the first page), which is how a
+// client walks the history the shell's tail left out. The page carries the
+// revision and sequence it was read at, so a client can tell whether a patch it
+// already applied covers it.
+func (c *Client) Messages(ctx context.Context, sessionID string, limit int, after string) (contracts.MessagePage, error) {
+	if sessionID == "" {
+		return contracts.MessagePage{}, errors.New("message page needs a session ID")
+	}
+	query, err := scopeValues([]string{sessionID})
+	if err != nil {
+		return contracts.MessagePage{}, err
+	}
+	query.Set("limit", strconv.Itoa(limit))
+	if after != "" {
+		query.Set("after", after)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	response, err := c.request(ctx, http.MethodGet, "/v1/state/messages?"+query.Encode(), nil)
+	if err != nil {
+		return contracts.MessagePage{}, err
+	}
+	defer response.Body.Close()
+	var page contracts.MessagePage
+	// A page is capped at contracts.MessagePageBytes by the host; the slack
+	// covers the envelope the host adds around it, so a legitimate page is never
+	// truncated by this reader.
+	err = json.NewDecoder(io.LimitReader(response.Body, contracts.MessagePageBytes+4096)).Decode(&page)
+	return page, err
+}
+
+// LocalSnapshot returns the state the client has built from the frames it has
+// seen: the last snapshot it fetched or received, plus every patch applied
+// since. It is a copy, so a caller cannot reach into the client's mirror.
+func (c *Client) LocalSnapshot() contracts.Snapshot {
+	c.localMu.Lock()
+	defer c.localMu.Unlock()
+	return contracts.CloneSnapshot(c.local)
+}
+
+// SnapshotRevision reports the revision of the client's mirror without copying
+// it. It is what a caller compares against a fetched domain value to decide
+// whether the mirror already covers that read.
+func (c *Client) SnapshotRevision() uint64 {
+	c.localMu.Lock()
+	defer c.localMu.Unlock()
+	return c.local.Revision
+}
+
+// State fetches one domain of the host's state instead of the whole snapshot. It
+// is the client half of lazy hydration: the value comes back as the section's
+// own JSON, decoded into the caller's typed target by contracts.DomainValueReply.
+// The optional session IDs scope the read exactly like a subscription, so a
+// scoped client never learns more than its subscription would have sent.
+func (c *Client) State(ctx context.Context, domain string, sessionIDs ...string) (contracts.DomainValueReply, error) {
+	if strings.TrimSpace(domain) == "" {
+		return contracts.DomainValueReply{}, errors.New("state domain is required")
+	}
+	path, err := scopedPath("/v1/state/"+url.PathEscape(domain), sessionIDs...)
+	if err != nil {
+		return contracts.DomainValueReply{}, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	response, err := c.request(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return contracts.DomainValueReply{}, err
+	}
+	defer response.Body.Close()
+	var reply contracts.DomainValueReply
+	err = json.NewDecoder(io.LimitReader(response.Body, 64<<20)).Decode(&reply)
+	return reply, err
+}
+
+func (c *Client) storeSnapshot(snapshot contracts.Snapshot) {
+	c.localMu.Lock()
+	c.local = snapshot
+	c.localMu.Unlock()
+}
+
+// adoptFrame folds one decoded frame into the local mirror. A frame that
+// carries a whole snapshot replaces the mirror and aligns its revision; a frame
+// that carries a patch merges it. A stale patch is normal: a reconnect replays
+// frames the mirror already holds, and the patch contract is idempotent. Any
+// other failure is returned so the caller can report it instead of passing a
+// frame that left the mirror wrong.
+func (c *Client) adoptFrame(event contracts.Event) error {
+	switch {
+	case event.Snapshot != nil:
+		c.storeSnapshot(*event.Snapshot)
+		return nil
+	case event.Patch != nil:
+		if err := c.applyPatch(*event.Patch); err != nil && !errors.Is(err, contracts.ErrStalePatch) {
+			return err
+		}
+		return nil
+	default:
+		return nil
+	}
+}
+
+func (c *Client) applyPatch(patch contracts.PatchSet) error {
+	c.localMu.Lock()
+	defer c.localMu.Unlock()
+	// Merge a copy first: a patch that names an unknown domain must not leave
+	// the domains it did understand half applied.
+	next := c.local
+	_, err := contracts.ApplyPatch(&next, patch)
+	if err != nil {
+		return err
+	}
+	c.local = next
+	return nil
+}
+func (c *Client) Execute(ctx context.Context, command contracts.Command) error {
+	// A fresh id per call: this method means "submit this command once". A
+	// caller that retries the *same* submission itself must keep its own id.
+	return c.ExecuteWithID(ctx, crand.Text(), command)
+}
+
+// ExecuteWithID submits a command under an id the caller owns. The host keeps
+// the first result of that id for ten minutes / 256 submissions, so re-issuing
+// the same submission after a timeout cannot produce a second side effect
+// (R14). The delivery receipt arrives on the event stream as a command.applied
+// frame; this call only answers whether the host accepted and ran the command.
+func (c *Client) ExecuteWithID(ctx context.Context, commandID string, command contracts.Command) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	response, err := c.request(ctx, http.MethodPost, "/v1/commands", contracts.CommandSubmission{CommandID: commandID, Command: command})
 	if err != nil {
 		return err
 	}
@@ -180,6 +477,12 @@ func (c *Client) Subscribe(ctx context.Context, sessionIDs ...string) (<-chan co
 		cancel()
 		return nil, err
 	}
+	body, err := streamBody(response)
+	if err != nil {
+		_ = response.Body.Close()
+		cancel()
+		return nil, err
+	}
 	events := make(chan contracts.Event, 256)
 	go func() {
 		defer close(events)
@@ -196,7 +499,7 @@ func (c *Client) Subscribe(ctx context.Context, sessionIDs ...string) (<-chan co
 		var lastID string
 		for {
 			var pendingID string
-			scanner := bufio.NewScanner(response.Body)
+			scanner := bufio.NewScanner(body)
 			scanner.Buffer(make([]byte, 4096), 64<<20)
 			for scanner.Scan() {
 				line := scanner.Text()
@@ -211,6 +514,18 @@ func (c *Client) Subscribe(ctx context.Context, sessionIDs ...string) (<-chan co
 				if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &event); err != nil {
 					break
 				}
+				if err := c.adoptFrame(event); err != nil {
+					// 一个不能应用的帧说明两侧的域已经分叉：继续投影会展示错误的状态，
+					// 丢掉它又是静默的。协议用 error 帧表达这件事，调用方必须看到。
+					event = contracts.Event{
+						SchemaVersion: contracts.SchemaVersion,
+						Kind:          "error",
+						Error:         err.Error(),
+						Text:          err.Error(),
+						Revision:      event.Revision,
+						Sequence:      event.Sequence,
+					}
+				}
 				reconnect.reset()
 				select {
 				case events <- event:
@@ -219,11 +534,11 @@ func (c *Client) Subscribe(ctx context.Context, sessionIDs ...string) (<-chan co
 					}
 					pendingID = ""
 				case <-streamCtx.Done():
-					_ = response.Body.Close()
+					_ = body.Close()
 					return
 				}
 			}
-			_ = response.Body.Close()
+			_ = body.Close()
 			if streamCtx.Err() != nil || !publishConnection("connection.disconnected") {
 				return
 			}
@@ -233,12 +548,18 @@ func (c *Client) Subscribe(ctx context.Context, sessionIDs ...string) (<-chan co
 				}
 				var err error
 				response, err = c.requestWithCursor(streamCtx, http.MethodGet, path, nil, lastID)
-				if err == nil {
-					break
+				if err != nil {
+					continue
 				}
+				body, err = streamBody(response)
+				if err != nil {
+					_ = response.Body.Close()
+					continue
+				}
+				break
 			}
 			if !publishConnection("connection.connected") {
-				_ = response.Body.Close()
+				_ = body.Close()
 				return
 			}
 			// The server replays available events before an authoritative
@@ -246,6 +567,37 @@ func (c *Client) Subscribe(ctx context.Context, sessionIDs ...string) (<-chan co
 		}
 	}()
 	return events, nil
+}
+
+// streamBody unwraps the transport's view of the event stream. Go's transport
+// adds Accept-Encoding: gzip to a request that states no encoding and inflates
+// the answer itself, which it reports through Uncompressed. When a caller set
+// the header explicitly the transport leaves the bytes compressed, so this
+// reader inflates them and owns closing the connection body with it.
+func streamBody(response *http.Response) (io.ReadCloser, error) {
+	if response.Uncompressed || !strings.EqualFold(response.Header.Get("Content-Encoding"), "gzip") {
+		return response.Body, nil
+	}
+	reader, err := gzip.NewReader(response.Body)
+	if err != nil {
+		return nil, fmt.Errorf("event stream inflate: %w", err)
+	}
+	return inflatedBody{Reader: reader, body: response.Body}, nil
+}
+
+// inflatedBody is one compressed event stream. Closing it closes both the
+// inflater and the connection the bytes arrived on.
+type inflatedBody struct {
+	*gzip.Reader
+	body io.ReadCloser
+}
+
+func (b inflatedBody) Close() error {
+	if err := b.Reader.Close(); err != nil {
+		_ = b.body.Close()
+		return err
+	}
+	return b.body.Close()
 }
 
 type reconnectBackoff struct {

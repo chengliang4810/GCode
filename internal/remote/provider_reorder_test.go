@@ -3,7 +3,6 @@ package remote
 import (
 	"context"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"gcode/internal/contracts"
@@ -22,8 +21,8 @@ func TestProviderReorderUsesTypedRemoteCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer core.Close()
-	token := strings.Repeat("reorder-test-", 3)
-	handler, err := (Server{Core: core, Token: token}).Handler()
+	devices, token := testPairedDevices(t, ScopeAdmin)
+	handler, err := (Server{Core: core, Devices: devices}).Handler()
 	if err != nil {
 		t.Fatal(err)
 	}

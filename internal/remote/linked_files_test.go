@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -42,8 +43,8 @@ func TestRemoteLinkedFilesReadOwningHostAndAuthenticate(t *testing.T) {
 		t.Fatal(err)
 	}
 	snapshot, _ = core.Snapshot(t.Context())
-	token := strings.Repeat("linked-file-token", 2)
-	handler, err := (Server{Core: core, Token: token}).Handler()
+	devices, token := testPairedDevices(t, ScopeAdmin)
+	handler, err := (Server{Core: core, Devices: devices}).Handler()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +86,15 @@ func TestRemoteLinkedFilesReadOwningHostAndAuthenticate(t *testing.T) {
 			if event.Kind != "file.read" {
 				continue
 			}
-			if event.Snapshot == nil || len(event.Snapshot.Files) != 1 || event.Snapshot.Files[0] != result.File {
+			// 元数据事件带的是被点名的域，不再是整份快照：按补丁契约应用一次就能看到宿主读出的缓冲区。
+			if event.Snapshot != nil || event.Patch == nil {
+				t.Fatalf("remote file read published the wrong frame shape: %+v", event)
+			}
+			var patched contracts.Snapshot
+			if _, err := contracts.ApplyPatch(&patched, *event.Patch); err != nil {
+				t.Fatalf("remote file read patch: %v", err)
+			}
+			if len(patched.Files) != 1 || patched.Files[0] != result.File {
 				t.Fatalf("remote file read did not publish the returned loaded buffer: %+v", event)
 			}
 		case <-deadline:
@@ -121,7 +130,13 @@ func TestRemoteLinkedFilesReadOwningHostAndAuthenticate(t *testing.T) {
 	if err != nil || !bytes.Equal(data, workbook) {
 		t.Fatalf("remote external file download changed bytes: %v", err)
 	}
-	response, err := http.Post(host.URL+"/v1/linked-files/read", "application/json", strings.NewReader(`{"path":"`+filepath.ToSlash(path)+`"}`))
+	request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, host.URL+"/v1/linked-files/read", strings.NewReader(`{"path":"`+filepath.ToSlash(path)+`"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
+	response, err := http.DefaultClient.Do(request)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,6 +150,7 @@ func TestRemoteLinkedFilesReadOwningHostAndAuthenticate(t *testing.T) {
 			t.Fatal(err)
 		}
 		request.Header.Set("Authorization", "Bearer "+token)
+		request.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
 		response, err := http.DefaultClient.Do(request)
 		if err != nil {
 			t.Fatal(err)

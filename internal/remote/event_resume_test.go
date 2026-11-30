@@ -34,8 +34,8 @@ func (p eventResumeProbe) SubscribeFrom(_ context.Context, after uint64, _ ...st
 
 func TestEventResumeServerAcceptsZeroAndRejectsPriorEpoch(t *testing.T) {
 	probe := eventResumeProbe{cursors: make(chan uint64, 2)}
-	token := strings.Repeat("x", 24)
-	handler, err := (Server{Core: probe, Token: token}).Handler()
+	devices, token := testPairedDevices(t, ScopeAdmin)
+	handler, err := (Server{Core: probe, Devices: devices}).Handler()
 	if err != nil {
 		t.Fatal(err)
 	}
