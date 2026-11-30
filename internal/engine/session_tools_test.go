@@ -112,9 +112,9 @@ func TestSessionDeleteJoinsBackgroundOwnerOutsideEngineLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	started := callSessionTestTool(t, tools, "Bash", map[string]any{"command": "sleep 30", "run_in_background": true})
+	started := callSessionTestTool(t, tools, "Bash", map[string]any{"description": "Run test command", "command": "sleep 30", "run_in_background": true})
 	taskID := started.Data.(map[string]any)["backgroundTaskId"].(string)
-	otherStarted := callSessionTestTool(t, otherTools, "Bash", map[string]any{"command": "sleep 0.1; printf survived", "run_in_background": true})
+	otherStarted := callSessionTestTool(t, otherTools, "Bash", map[string]any{"description": "Run test command", "command": "sleep 0.1; printf survived", "run_in_background": true})
 	otherID := otherStarted.Data.(map[string]any)["backgroundTaskId"].(string)
 	lockReleased := false
 	core.mu.Lock()
@@ -156,7 +156,7 @@ func TestSessionDeleteJoinsBackgroundOwnerOutsideEngineLock(t *testing.T) {
 	if out.Data.(map[string]any)["task"].(map[string]any)["output"] != "survived" {
 		t.Fatalf("unrelated owner was cancelled: %s", out.Text)
 	}
-	out = callSessionTestTool(t, otherTools, "Bash", map[string]any{"command": "printf still-open"})
+	out = callSessionTestTool(t, otherTools, "Bash", map[string]any{"description": "Run test command", "command": "printf still-open"})
 	if out.Data.(map[string]any)["stdout"] != "still-open" {
 		t.Fatalf("unrelated owner cannot accept further work: %s", out.Text)
 	}
@@ -176,7 +176,7 @@ func TestSessionDeletePersistenceFailureKeepsBackgroundOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	started := callSessionTestTool(t, tools, "Bash", map[string]any{"command": "sleep 30", "run_in_background": true})
+	started := callSessionTestTool(t, tools, "Bash", map[string]any{"description": "Run test command", "command": "sleep 30", "run_in_background": true})
 	id := started.Data.(map[string]any)["backgroundTaskId"].(string)
 	core.mu.Lock()
 	core.sessionStarted[session.ID] = true
@@ -212,7 +212,7 @@ func TestSessionDeletePersistenceFailureKeepsBackgroundOwner(t *testing.T) {
 	if !strings.Contains(out.Text, `"status":"running"`) {
 		t.Fatalf("failed delete killed accepted background work: %s", out.Text)
 	}
-	out = callSessionTestTool(t, tools, "Bash", map[string]any{"command": "printf retained"})
+	out = callSessionTestTool(t, tools, "Bash", map[string]any{"description": "Run test command", "command": "printf retained"})
 	if out.Data.(map[string]any)["stdout"] != "retained" {
 		t.Fatalf("failed delete closed its owner: %s", out.Text)
 	}

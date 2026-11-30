@@ -415,7 +415,7 @@ func TestSessionBackgroundTaskSurvivesModelTurn(t *testing.T) {
 			output = tool
 		}
 	}
-	result, err := bash.Execute(context.Background(), session.CWD, json.RawMessage(`{"command":"sleep 0.2; printf SESSION_TASK","run_in_background":true}`))
+	result, err := bash.Execute(context.Background(), session.CWD, json.RawMessage(`{"description":"Run test command","command":"sleep 0.2; printf SESSION_TASK","run_in_background":true}`))
 	if err != nil {
 		t.Fatal(err)
 	}

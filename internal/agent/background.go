@@ -167,6 +167,9 @@ func (t runBashTool) Execute(ctx context.Context, _ string, raw json.RawMessage)
 	if err := t.owner.ctx.Err(); err != nil {
 		return model.ToolOutput{}, err
 	}
+	if strings.TrimSpace(args.Description) == "" {
+		return model.ToolOutput{}, errors.New("description is required")
+	}
 	if args.DisableSandbox {
 		return model.ToolOutput{}, errors.New("dangerouslyDisableSandbox is not supported by this host")
 	}
