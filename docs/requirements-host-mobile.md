@@ -55,7 +55,8 @@ D-3 落地的口径是**一次性切换，不留迁移窗口**：RM2 上线后 `
 | 服务器既有服务 | frps、sub2api、octopus、workbuddy2api —— **不得触碰** |
 | 旧部署 | 已按用户要求**完全删除**（原 Rust 实验部署 `/opt/rcode-debug` 3.8 G、`/root/.rcode`、端口 27654/27655/7331 已释放） |
 | 本机 | Windows 11，Go 1.27.3，Android SDK 36，emulator 37.3.10.0，系统镜像 `system-images;android-36;google_apis;x86_64`；**Flutter SDK 与 AVD `gcode-60fps` 已不再需要**（2026-12-01 移除 Flutter 客户端） |
-| 本机缺口 | 无实机（真机仅 2026-11-30 临时接入）；iOS 不可能 |
+| 移动端构建 | JDK 17 在 `D:/dev/jdk17`（Gradle 工程要求 17，系统只有 21）；Gradle 8.14.3 本机发行版在 `D:/dev/gradle-8.14.3`；MyGo v0.10.0 的 Android 主机工程不带 `gradlew.bat` |
+| 本机缺口 | iOS 不可能（需要 macOS）；真机只在验收时临时接入（2026-11-30/12-01：OPPO PDKM00，Android 12），平时不在 |
 
 详细证据：`docs/investigations/host-recon-2026-11-25/report.md`。
 
@@ -98,23 +99,33 @@ D-3 落地的口径是**一次性切换，不留迁移窗口**：RM2 上线后 `
 | RM4 | 外壳快照 + 续接 + `protocol=2` 翻牌 | **主要完成（2026-11-30 复核）**：`GET /v1/snapshot?shell=1`（≤16 KiB、每会话 20 条尾部、`tailTruncated`、`lazy` 域清单）；`GET /v1/state/{domain}`（含 messages 分页）；`protocol=2` 翻牌（`X-GCode-Protocol` 强制、426 矩阵）；续接 `Last-Event-ID` 重放。**剩余**：4096 条/2 MiB/60 s 三重上限与 `refetch` 占位、背压 `error{backpressure}` 帧与按字节队列、`digests`、`GET /v1/tool-output` |
 | RM5 | 多设备 + 其余域 + `expectedRevision` | 未开始 |
 | RM6 | 通知与补拉 | 未开始 |
-| RM7–RM11 | 移动端（Go+MyGo） | **骨架已建立（2026-12-01）**：`mobile/` 是可编译、可单测的纯远程客户端（连接/配对、会话列表、对话与发送、帧率门禁场景），折帧走 `contracts.FoldEvent`，只持久化宿主地址与设备 token；Flutter 实现已于 2026-12-01 移除。**未完成**：真机/模拟器功能链路、真机帧率运行、中继接入、历史分页与富内容渲染，见 `docs/mobile-client.md` §6 |
+| RM7–RM11 | 移动端（Go+MyGo） | **骨架已建立、真机功能链路通过（2026-12-01）**：`mobile/` 是可编译、可单测的纯远程客户端（连接/配对与深链、会话列表、对话与发送、帧率门禁场景），折帧走 `contracts.FoldEvent`，只持久化宿主地址与设备 token；真机经公网直连宿主完成一轮真实任务（图书系统，真实供应商）并回看完整对话；Flutter 实现已于 2026-12-01 移除。**帧率已实测但未达标**（793 帧、呈现 60.68 fps、显示侧 p99 16.70 ms、Go 侧 p99 528 µs），判分基准待业主拍板，见 §7。**未完成**：中继接入、门禁运行器切 SurfaceFlinger、横屏/平板真机截图、idle/fling 场景、历史分页与富内容渲染，见 `docs/mobile-client.md` §6 |
 
 ## 7. 验收门槛（口径固定，别自行放宽）
 
 - **A1–A14**（宿主）：见 `host-operations-design.md`；本次可验 A1/A3/A4 与本机 CLI 行为，Linux 实跑在 RM1b。
-- **D1/D2**：单事件 ≤16 KiB、单轮 10 事件 ≤64 KiB（当前 73–562 KB / 768 KB，**RM3 前必然红**）。
+- **D1/D2**：单事件 ≤16 KiB、单轮 10 事件 ≤64 KiB。RM3 后登记域补丁帧 0.77–1.3 KiB、
+  单轮 4 帧 3.2 KiB，均已达标；`settings`/`metrics` 整域段与 reorder 分支仍是例外，
+  长会话真实夹具待测（R1/R2 的现状以上游门禁 JSON 为准）。
 - **D3**：decode(≤16 KiB patch) p95 ≤2 ms；桌面 AOT 仅参考。
 - **D4**：可见窗口补丁 ≤16 KiB/帧。**D5**：200 轮缓存冷启动 ≤150 ms。
-- **移动端帧率**：Go+MyGo 移动端实现后按设备实测刷新率定义预算与场景；
-  模拟器、H5、桌面数字都不构成帧率证据。报告只能写"未验证"，直到设备实测完成。
+- **移动端帧率**：只认设备实测；模拟器、H5、桌面数字都不构成帧率证据。
   2026-12-01 定义（`docs/mobile-client.md` §4）：60 Hz 下一帧 16.67 ms，
   Go 侧每帧工作 p99 ≤ 1/4 帧，显示侧 p99 ≤ 1 帧且**零掉帧**（不放宽 1% 之类的比例）；
   少于 600 帧的运行不算测过；设备能否作为证据由 `scripts/frame-provenance` 判定，
   模拟器/未知刷新率一律拒绝。运行入口 `go run ./scripts/mobile-frame-gate`
-  （准入 → 装 APK → 开 `gcode://framegate` → 读 `adb shell dumpsys gfxinfo <pkg> framestats`
-  → 与应用日志里的 Go 侧报告合并），两半分开记录、不互相替代；
-  退出码 0 = 通过，1 = 实测未通过，2 = 这台设备不算证据。
+  （准入 → 装 APK → 开 `gcode://framegate` → 读平台帧统计 → 与应用日志里的 Go 侧报告合并），
+  两半分开记录、不互相替代；退出码 0 = 通过，1 = 实测未通过，2 = 这台设备不算证据。
+  **测量入口更正（2026-12-01 真机）**：`dumpsys gfxinfo` 对 MyGo 只报 1 帧（不经 HWUI），
+  真帧在 `SurfaceView[dev.gcode.mobile/dev.mygo.MyGoActivity](BLAST)` 图层，必须用
+  `dumpsys SurfaceFlinger --latency`；运行器尚未切换，本轮真机数字由手动采样 +
+  `-evidence` 复评得到。
+  **真机结果（2026-12-01，OPPO PDKM00 / Android 12 / 面板 120 Hz）**：793 帧，
+  显示侧 p50 16.48 ms、p99 16.70 ms、最长 41.80 ms，呈现率 60.68 fps；
+  Go 侧 p99 528 µs 达标。按 60 Hz 判 10/792 帧超预算，按 120 Hz 判 792/792 全超，
+  **两种口径都不满足零掉帧**。应用在 120 Hz 面板上只以约 60 fps 出帧，原因未查清。
+  **待业主拍板**：判分基准取面板刷新率还是应用实际呈现节拍（§10 第 2 项）。
+  在这条定下来之前，任何"帧率已达成"的表述都属违规。
 
 ## 8. 工作方式
 
@@ -192,7 +203,8 @@ main 在同期加了另一套优化：按订阅者记录 `files`/`workflowRuns`/
 证据见 `docs/investigations/tls-hosting-2026-11-30/report.md`。
 
 **口径**：宿主公网端点、证书与鉴权可以写"已验证"；
-移动端在公网端点上的功能与帧率仍按"未验证"计，待 Go+MyGo 移动端实现后复测。
+移动端经该公网端点的功能链路已验证（2026-12-01 真机直连宿主并完成真实任务），
+帧率按"未达标"计（见 §7），不写"已验证"。
 
 ## 9. 已知本机环境问题（别当成代码缺陷）
 
@@ -203,13 +215,18 @@ main 在同期加了另一套优化：按订阅者记录 `files`/`workflowRuns`/
 - `internal/appconfig` 的符号链接用例在 Windows 无 `SeCreateSymbolicLinkPrivilege` 时失败；
   已按 `internal/storage` 的既有做法改成 `t.Skipf`（不放宽断言）。
 - `internal/design` 的 `TestInterfaceCopyHasNoSeparatorDots` **在 main `7c5cf556` 上就失败**：
-  `internal/workbench/browser.go:364` 的设备预览菜单用 `·` 分隔尺寸，与本轮同步无关。
-  未在本轮顺手改（UI 文案属暂停范围），下一轮处理前先确认该行是否仍在。
+  `internal/workbench/browser.go:364` 的设备预览菜单用分隔符点连接尺寸，与本轮同步无关。
+  2026-12-01 复核：手机端曾因 `mobile/model.go` 的注释里出现同一个字符而误触发，已去掉；
+  现在只剩 `browser.go:364` 这一处，仍属 UI 暂停范围，未顺手改。
 
 ## 10. 待用户处理（不属于实现工作）
 
 1. 轮换服务器 root 密码（已出现在聊天记录里）。
-2. 若以后要公网手机直连：确认是否坚持"无域名 + 自签"，还是买域名走 Let's Encrypt。
+2. **帧率判分基准**（见 §7）：取面板刷新率，还是取应用实际呈现节拍。两种口径本次都不达标，
+   定的是以后怎么判。
+3. **证书续期后宿主不会自己换证书**：两个服务都只在启动时读一次证书文件；certbot 的续期
+   钩子目录此前为空。中继那一半已补（续期后只重启中继）；宿主重启会取消并把正在跑的任务
+   标为中断，什么时候打断由你定。
 
 ## 11. 变更记录（2026-12-01：移除 Flutter）
 
