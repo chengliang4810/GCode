@@ -1,0 +1,189 @@
+# 手机经中继连真实宿主并跑真实任务（2026-12-01）
+
+第2步验收：重打包 `dev.gcode.mobile`，用 `gcode://connect` 深链经中继
+`wss://gcode.yixi.top:27656#wpocworx` 连上公网宿主，在真机上发消息让宿主模型
+改工作目录里的图书管理系统，并核对文件真的变了、回复真的回到手机。
+
+结论先说：**连上了，任务真的跑了，文件真的变了，回复真的回到了手机**；但
+**发送那一刻对话会被清空**，要返回列表再点开才看得到回复（§6.1），**会话页不显示
+宿主名**（§6.2），**新手机首次配对仍是死路**（§6.3）。
+
+- 设备：`MZUSYDUOMF5TDIU8`（OPPO PDKM00，adb 直连）
+- 宿主：`wpocworx`（`/opt/gcode/config/host.json`），监听 `127.0.0.1:27655`，
+  出站注册中继 `wss://gcode.yixi.top:27656`
+- 工作目录：`/opt/gcode/data/live-workspace`
+- 中继：`gcode-relay` @ `162.14.111.215:27656`（`systemctl is-active gcode-relay gcode-server` → 两个 `active`）
+
+## 1. 重打包与安装
+
+Windows 上 `go tool mygo build` 起不来：Go 去执行工具缓存里的 `mygo` 时报
+`executable file not found in %PATH%`（同样是 `go tool` 的坑，与本轮代码无关）。
+绕法是把工具单独编出来再跑，版本一致：
+
+```console
+$ go build -o /c/Users/chengliang/AppData/Local/Temp/mygo.exe github.com/egoist/mygo/cmd/mygo
+$ JAVA_HOME=D:/dev/jdk17 \
+  CC=/d/dev/android-sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/windows-x86_64/bin/aarch64-linux-android24-clang.cmd \
+  GOOS=android GOARCH=arm64 CGO_ENABLED=1 \
+  mygo.exe build -platform android/arm64 ./mobile
+  √ Built GCode 0.0.8 in 24.8s
+    ../build/mobile/android/
+      gcode-0.0.8.aab     7.4 MB
+      gcode-0.0.8.apk    15.6 MB
+```
+
+产物 `build/mobile/android/gcode-0.0.8.apk`，16 342 771 字节，
+sha256 `a314f9652487f1d79a89d2571186ab6fcee0514ce42ba16e7a6654179b3cc329`
+（`evidence/apk.txt`）。`adb install -r` 一次 `Success`，本次 OPPO 没有弹引导页。
+
+## 2. 深链连接：第一次被自己的身份校验拦住
+
+按既定办法绕开自绘输入框（`adb input text` 对它无效，本轮又验证了一遍，见 §4.2）：
+
+```console
+$ adb shell am start -a android.intent.action.VIEW \
+    -d "gcode://connect?host=wss%3A%2F%2Fgcode.yixi.top%3A27656%23wpocworx" dev.gcode.mobile
+```
+
+地址填对了，连接却立刻断：
+
+> 已断开：this phone is paired with a different host: pair again with a code from this one
+>
+> （`evidence/phone-relay-pairing-refused.png`）
+
+原因是台手机上一轮是**直连**配对的：`connect.json` 里 `host = https://gcode.yixi.top:27655`、
+`hostID` 为空（直连地址本来就没有 `#宿主标识`）。而 `sameHost` 对中继地址要求
+`saved.HostID == target.hostID`，空值永远不等，于是把这台已经持有宿主签发的设备的手机
+判成"别的宿主"。公网直连已关，配对码这条路也走不通（中继不接受首次配对），到这里
+手机就彻底进不去了——这是"把入口切成只走中继"时必然踩到的升级路径。
+
+修法是让权威判定回到它该在的地方：无 `hostID` 可比的旧凭据放行，由宿主按自己的设备表
+回答（`mobile/link.go` 的 `sameHost`，`mobile/target_test.go` 补了这条用例）。宿主只认
+自己签发过的令牌，所以指向别的宿主时是宿主拒绝，不是手机放行。
+
+修后同一条深链立刻连上，会话列表出现（`evidence/phone-relay-sessions.png`）。
+中继计数同步变化，`streams` 从 0 到 1、`frames` 从 78 涨到 110（`evidence/healthz.txt`），
+说明这条连接确实落在中继上，不是残留的直连。
+
+## 3. 会话列表与历史
+
+列表显示了宿主上的会话、模型名与最近活动时间；点开第一条（本轮之前建的图书系统会话）
+能看到完整历史与工具调用行（`evidence/phone-relay-transcript-history.png`）。
+
+## 4. 真实任务
+
+### 4.1 任务一：让宿主改图书系统
+
+手机侧在对话页输入框里键入（输入手段见 §4.2）：
+
+> update the book library here add a search subcommand to books.py and add the book
+> neuromancer by william gibson then run the search subcommand for gibson and show the output
+
+点发送后中继帧数从 142 涨到 260，宿主工作目录真的变了（`evidence/host-books-before.txt`、
+`evidence/host-books-after.txt`）：
+
+| 文件 | 发送前 | 发送后 |
+| --- | --- | --- |
+| `books.py` | 3 764 字节（11-30 21:49） | 4 275 字节（12-01 01:17），新增 `search` 子命令 |
+| `books.json` | 237 字节，2 本书 | 350 字节，3 本书（多了 *Neuromancer*） |
+
+```console
+$ python3 books.py list
+  1  The Little Prince — Antoine  · available
+  2  Dune — Frank Herbert  · available
+  3  Neuromancer — William Gibson  · available
+
+$ python3 books.py search gibson
+  3  Neuromancer — William Gibson  · available
+```
+
+回复内容（`evidence/phone-relay-reply-search.png`）与宿主侧输出逐字对得上，包括
+"`list [QUERY]` 现在也按同一规则过滤"和它自己提示的"`books.json` 里还有 id 2 的 *Dune*"。
+
+### 4.2 输入手段：只能用系统键盘逐键点
+
+`adb shell input text` 与 `adb shell input keyevent` 对 MyGo 自绘输入框都无效：焦点在框里
+（蓝边、键盘起来、`mInputShown=true`），文本不进去。本轮可行路径是**点百度输入法的英文
+全键盘**：先在键盘上把"中/英"切到英文 QWERTY，再按屏幕坐标逐键 tap。脚本留在
+`evidence/typetext.py`（坐标按 1080×2400、无候选栏时的键盘几何写死；候选栏弹出会让
+键盘上移，脚本没有自适应）。这解释了为什么文本不带大写、数字与括号——`123` 页与
+Shift 页没接。
+
+### 4.3 任务二：让宿主列一遍书
+
+第二条消息 `list the books`，回复是 `python3 books.py list` 三行输出
+（`evidence/phone-relay-reply-list.png`）。这条还复现了 §6.1 的空对话问题。
+
+## 5. 中继流量证据
+
+`healthz` 全序列在 `evidence/healthz.txt`：`frames` 78 → 110（手机注册）→ 142 → 260
+（任务一）→ 274 → 293（任务二），`streams` 0 → 1 → 2（每个请求一条流，与
+`docs/relay.md` 描述一致）。宿主 `ss -lntp` 只剩 `127.0.0.1:27655`（见 `cutover.md`），
+所以这些帧没有第二条路可走。
+
+## 6. 未通过项
+
+### 6.1 发送后对话立刻变成"这个对话还没有消息"
+
+现象：点发送后 5～6 秒，对话页从"有历史"变成空白提示"这个对话还没有消息。"
+（`evidence/phone-relay-send-shows-empty.png`），而宿主侧确实收到了消息并开始跑。
+返回列表再点进同一会话，消息与回复都在。两次任务都复现。
+
+已排除：
+
+- 不是中继断线：同刻 `healthz` 的 `streams=1/2`、`hosts=1`，`frames` 持续增长。
+- 不是宿主没收到：`/opt/gcode/config/sessions/tdeep5hga3ig/` 文件在同一分钟内更新。
+- 不是渲染延迟：等 26 秒仍是空提示，重进会话立刻有内容。
+
+指向的位置（未修，留给第3步）：
+
+1. `mobile/model.go` 的 `mirror.apply` 对 `Snapshot` 与 `messages` 域 patch 走
+   `contracts.FoldEvent(m.state, event)`；订阅首帧那份快照按 `firstScreen` 的注释自述
+   "carries no message tails"，折叠时如何对待"快照没有该会话正文"决定了正文会不会被清空。
+2. `mobile/app.go` 的 `ensureTranscript` 只在 `open()` 里调一次；正文一旦被清空，屏幕上
+   不会再有第二次拉取，直到用户重新进入会话。
+
+最短下一步：先抓一份发送前后的订阅帧序列（`mobile` 加临时日志或宿主侧
+`journalctl` 对照），确认是哪一帧让 `Messages[sessionID]` 变空；再决定是按
+`docs/contracts.md §帧折叠` 修正折叠语义（快照不带正文时保留已有正文），还是让
+`hasMessages` 变空时自动重拉一次 transcript。前者是根因层，优先。
+
+### 6.2 会话页不显示宿主名
+
+要求是"手机显示会话列表与宿主名"。列表页只有标题"对话"与"断开连接"，对话页只有会话
+标题（`evidence/phone-relay-sessions.png`）。宿主 id 只在连接页的地址输入框里可见。
+产品上需要一处稳定的宿主标识（列表页头或对话页副标题）。
+
+### 6.3 新手机首次配对仍无路可走
+
+`mobile/link.go` 的配对分支明确拒绝经中继配对，理由成立（中继要按令牌授权）；
+而公网直连已关。于是"清过数据的手机 / 换一台新手机"根本配不上，只能靠运维把设备表
+复制到中继并手工造令牌。这是本轮 cutover 之后的产品级缺口，需要一次明确决策：
+
+- 让中继放行带配对码的未认证客户端（中继只转字节，配对由宿主验码），或
+- 保留一条受控的直连配对窗口（例如宿主临时 `--listen` 开在受信网络），或
+- 提供"宿主签发一次性配对链接"的离线路径。
+
+选哪条都会动 `docs/relay.md` 的鉴权契约，所以本步只记录，不擅自改。
+
+## 7. 与上一轮的差别
+
+上一轮（`docs/investigations/mygo-mobile-2026-12-01/report.md` §6）把"中继路径真机未验"
+列为未做项。本轮结论：**中继路径在真机上通了**（连接、收流、发消息、拿回复都在中继上），
+同时补上了"直连配对留下的凭据无法迁到中继"这个具体缺陷。
+
+## 8. 证据清单
+
+| 文件 | 内容 |
+| --- | --- |
+| `evidence/apk.txt` | APK 路径、字节数、sha256、安装结果 |
+| `evidence/typetext.py` | 逐键点系统键盘的输入脚本（坐标固定） |
+| `evidence/phone-relay-pairing-refused.png` | 第一次深链被 `sameHost` 拒绝 |
+| `evidence/phone-relay-sessions.png` | 经中继的会话列表 |
+| `evidence/phone-relay-transcript-history.png` | 对话页历史与工具行 |
+| `evidence/phone-relay-send-shows-empty.png` | §6.1 发送后空白（缺陷证据） |
+| `evidence/phone-relay-reply-search.png` | 任务一回复 |
+| `evidence/phone-relay-reply-list.png` | 任务二回复 |
+| `evidence/host-books-before.txt` | 发送前宿主文件与 `books.py list` |
+| `evidence/host-books-after.txt` | 发送后宿主文件、`list`、`search`、`grep -n search` |
+| `evidence/healthz.txt` | 中继 `frames`/`streams` 全序列 |
