@@ -1,7 +1,10 @@
 package workflow
 
 import (
+	"path"
 	"strings"
+
+	"gcode/internal/contracts"
 )
 
 // 实例用标记与宿主沟通。标记只存在于实例回复，不进入投影文本。
@@ -9,12 +12,18 @@ const (
 	QuestionMarker = "<<workflow:question>>"
 	HoleMarker     = "<<workflow:hole>>"
 	ArtifactMarker = "<<workflow:artifact>>"
+	// ArtifactFileMarker 发布工作区里的一个真实文件。内容产物的标记不带
+	// 种类，是因为实例回复的正文天然是 Markdown：那里不需要猜。
+	ArtifactFileMarker = "<<workflow:artifact:file>>"
 )
 
-// ArtifactDraft 是实例发布的一个交付物草稿。名称与内容用竖线分隔。
+// ArtifactDraft 是实例发布的一个交付物草稿。内容产物用 Name 与 Content；
+// 文件产物用 Name、Path，字节由宿主读取。
 type ArtifactDraft struct {
+	Kind    string
 	Name    string
 	Content string
+	Path    string
 }
 
 // ActorReply 是一次实例回复被解析后的结构。
@@ -26,9 +35,28 @@ type ActorReply struct {
 }
 
 // ParseActorReply 拆出升级问题、留白和产物。产物不等于最终回复本身：
-// 只有显式标记的内容才是交付物。
+// 只有显式标记的内容才是交付物。文件产物先解析：它的标记比内容产物的
+// 标记长，先取长的那一个，内容产物就不会把它截成半段。
 func ParseActorReply(text string) ActorReply {
 	reply := ActorReply{}
+	for {
+		value, rest, found := takeMarked(text, ArtifactFileMarker)
+		if !found {
+			break
+		}
+		text = rest
+		given, name, _ := strings.Cut(strings.TrimSpace(value), "|")
+		given, name = strings.TrimSpace(given), strings.TrimSpace(name)
+		if given == "" {
+			continue
+		}
+		if name == "" {
+			name = path.Base(given)
+		}
+		reply.Artifacts = append(reply.Artifacts, ArtifactDraft{
+			Kind: contracts.WorkflowArtifactFile, Name: name, Path: given,
+		})
+	}
 	for {
 		value, rest, found := takeMarked(text, ArtifactMarker)
 		if !found {
@@ -46,7 +74,9 @@ func ParseActorReply(text string) ActorReply {
 		if name == "" {
 			name = content
 		}
-		reply.Artifacts = append(reply.Artifacts, ArtifactDraft{Name: name, Content: content})
+		reply.Artifacts = append(reply.Artifacts, ArtifactDraft{
+			Kind: contracts.WorkflowArtifactText, Name: name, Content: content,
+		})
 	}
 	if value, rest, found := takeMarked(text, QuestionMarker); found {
 		reply.Question, text = strings.TrimSpace(value), rest

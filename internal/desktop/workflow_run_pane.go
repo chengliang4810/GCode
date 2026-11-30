@@ -189,8 +189,8 @@ func (a *App) workflowRunPhases(c *ui.Context, view workflow.RunView) {
 				})
 				if hasActors && !folded {
 					ui.Column(c).FillWidth().Gap(4).Children(func() {
-						for index, actor := range phase.Actors {
-							a.workflowRunActorRow(c, view, actor, index+1)
+						for _, actor := range phase.Actors {
+							a.workflowRunActorRow(c, view, actor)
 							for _, question := range view.Questions {
 								if question.ActorID == actor.ID {
 									a.workflowRunQuestion(c, view.RunID, question)
@@ -213,13 +213,23 @@ func (a *App) workflowPhaseCountLabel(c *ui.Context, phase workflow.RunPhaseView
 	return tr(c, "%d/%d settled", phase.Settled, phase.Observed)
 }
 
-// workflowRunActorRow draws one instance row of the detail spine.
-func (a *App) workflowRunActorRow(c *ui.Context, view workflow.RunView, actor workflow.RunActorView, order int) {
-	label := workflowActorLabel(c, order, actor.Name)
+// workflowRunActorRow draws one instance row of the detail spine. The row's
+// tooltip names the model the instance ran on, so two unnamed instances stay
+// distinguishable without inventing a role for either.
+func (a *App) workflowRunActorRow(c *ui.Context, view workflow.RunView, actor workflow.RunActorView) {
+	label := workflowActorLabel(c, actor.Order, actor.Name)
+	model := actor.ModelID
+	if model == "" {
+		model = view.ModelID
+	}
+	tooltip := tr(c, "Open agent conversation")
+	if model != "" {
+		tooltip = label + "\n" + a.workflowModelLabel(model)
+	}
 	c = c.Key("workflow-run-actor:" + view.RunID + ":" + actor.ID)
 	var row ui.Element
 	if actor.SessionID != "" {
-		row = controlRowButton(c).Label(label).Tooltip(tr(c, "Open agent conversation")).
+		row = controlRowButton(c).Label(label).Tooltip(tooltip).
 			OnClick(func() { a.workspace.OpenSession(actor.SessionID) })
 	} else {
 		row = ui.Row(c).MinHeight(design.Controls().ButtonHeight).Gap(8).AlignItems(ui.Center)
@@ -394,8 +404,8 @@ func (a *App) workflowRunArtifactEntry(c *ui.Context, runID string, artifact con
 		}
 		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
 			ui.Text(c, artifact.Name).FillWidth().SingleLine().Ellipsis("…")
-			if artifact.MIME != "" {
-				ui.Text(c, artifact.MIME).FillWidth().SingleLine().Ellipsis("…").
+			if artifact.ContentType != "" {
+				ui.Text(c, artifact.ContentType).FillWidth().SingleLine().Ellipsis("…").
 					FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
 			}
 		})

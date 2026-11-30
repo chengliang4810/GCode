@@ -467,8 +467,8 @@ func (a *App) openWorkflowRun(runID string) {
 	a.workspace.OpenWorkflow(run.ID, run.Name)
 }
 
-// openWorkflowArtifact opens the artifact in the run detail tab.
+// openWorkflowArtifact opens the artifact in the run detail tab. The tab title
+// is the published name itself: it is what the card showed.
 func (a *App) openWorkflowArtifact(runID string, artifact contracts.WorkflowArtifact) {
-	title, _, _ := workflowArtifactPreview(artifact)
-	a.workspace.OpenWorkflowArtifact(runID+"/"+artifact.Name, title)
+	a.workspace.OpenWorkflowArtifact(runID+"/"+artifact.Name, artifact.Name)
 }

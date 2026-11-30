@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -412,7 +415,8 @@ func (e *Engine) workflowActorPrompt(runID, phaseID string, actor contracts.Work
 	builder.WriteString("\nTask: finish your part and reply with the result.")
 	builder.WriteString("\nIf you need the main agent to clarify something, reply only with " + workflow.QuestionMarker + "your question" + workflow.QuestionMarker + ".")
 	builder.WriteString("\nIf required input is missing and must be supplied by the user, reply only with " + workflow.HoleMarker + "missing input title" + workflow.HoleMarker + ".")
-	builder.WriteString("\nTo publish a deliverable, add " + workflow.ArtifactMarker + "name|content" + workflow.ArtifactMarker + ". A deliverable is not the same as your reply text.")
+	builder.WriteString("\nTo publish a deliverable you write here, add " + workflow.ArtifactMarker + "name|content" + workflow.ArtifactMarker + ". It is rendered as Markdown, so write it as Markdown.")
+	builder.WriteString("\nTo publish a file you wrote to the workspace, add " + workflow.ArtifactFileMarker + "path|name" + workflow.ArtifactFileMarker + " with a path relative to the workspace. Its type comes from the file extension. A deliverable is not the same as your reply text.")
 	return builder.String()
 }
 
@@ -760,7 +764,9 @@ func (e *Engine) workflowSettlePhase(runID, phaseID string) {
 	e.publishLocked(contracts.Event{Kind: "workflow.changed", SessionID: run.SessionID, RunID: run.ID})
 }
 
-// publishWorkflowArtifacts 收集实例显式发布的产物。
+// publishWorkflowArtifacts 收集实例显式发布的产物。类型在发布这一刻定下：
+// 内容产物恒为 Markdown，文件产物按扩展名查表，表外一律 octet-stream。
+// 拒绝一项不会拦下同一回复里的其他产物。
 func (e *Engine) publishWorkflowArtifacts(runID string, actor contracts.WorkflowActor, drafts []workflow.ArtifactDraft) {
 	if len(drafts) == 0 {
 		return
@@ -776,27 +782,164 @@ func (e *Engine) publishWorkflowArtifacts(runID string, actor contracts.Workflow
 	if workflow.IsTerminal(run.Status) {
 		return
 	}
+	cwd := e.workflowArtifactWorkspaceLocked(*run)
+	dataDir := e.storage.Directory()
+	var published []contracts.WorkflowArtifact
 	for _, draft := range drafts {
-		artifact := contracts.WorkflowArtifact{
-			ID: id("workflow-artifact"), RunID: run.ID, Name: draft.Name, Content: draft.Content,
-			Version: 1, Order: len(run.Artifacts), Size: int64(len(draft.Content)), PublishedAt: now,
+		artifact, err := e.workflowArtifact(*run, draft, cwd, dataDir, now)
+		if err != nil {
+			log.Printf("workflow artifact %s (%s): %v", run.ID, draft.Name, err)
+			continue
 		}
-		if run.Artifacts == nil {
-			artifact.Primary = true
-		}
-		run.Artifacts = append(run.Artifacts, artifact)
+		artifact.Order = len(run.Artifacts) + len(published)
+		artifact.Primary = artifact.Order == 0
+		published = append(published, artifact)
 	}
+	if len(published) == 0 {
+		return
+	}
+	run.Artifacts = append(run.Artifacts, published...)
 	run.UpdatedAt = now
 	if err := e.persistLocked(); err != nil {
 		log.Printf("workflow artifacts %s: %v", run.ID, err)
 	}
-	for _, artifact := range run.Artifacts[len(run.Artifacts)-len(drafts):] {
+	for _, artifact := range published {
 		e.appendWorkflowJournal(*run, workflow.JournalRecord{
 			Kind: workflow.JournalArtifact, At: now, RunID: run.ID,
 			Data: mustEncodeWorkflowPayload(workflow.ArtifactPayload{Artifact: artifact}),
 		})
 	}
 	e.publishLocked(contracts.Event{Kind: "workflow.changed", SessionID: run.SessionID, RunID: run.ID})
+}
+
+// workflowArtifactWorkspaceLocked 是一次运行读取文件产物的根目录：发起
+// 运行的会话工作目录。它不跟着实例会话走，产物属于这次运行。
+func (e *Engine) workflowArtifactWorkspaceLocked(run contracts.WorkflowRun) string {
+	if index := e.sessionIndex(run.SessionID); index >= 0 {
+		return e.state.Sessions[index].CWD
+	}
+	return ""
+}
+
+// workflowArtifact 把一份草稿变成一条落库事实。内容产物只检查上限和编码；
+// 文件产物在发布时把字节读出来，之后工作区里的改动不影响这一版。
+func (e *Engine) workflowArtifact(run contracts.WorkflowRun, draft workflow.ArtifactDraft, cwd, dataDir string, now time.Time) (contracts.WorkflowArtifact, error) {
+	artifact := contracts.WorkflowArtifact{
+		ID: id("workflow-artifact"), RunID: run.ID, Name: draft.Name,
+		Version: 1, PublishedAt: now,
+	}
+	switch draft.Kind {
+	case contracts.WorkflowArtifactText:
+		if len(draft.Content) > workflow.MaxTextArtifactBytes {
+			return artifact, fmt.Errorf("content is %d bytes, over the %d-byte cap; publish the long text as a file instead",
+				len(draft.Content), workflow.MaxTextArtifactBytes)
+		}
+		artifact.Kind = contracts.WorkflowArtifactText
+		artifact.ContentType = workflow.ContentTypeMarkdown
+		artifact.Content = draft.Content
+		artifact.Size = int64(len(draft.Content))
+		return artifact, nil
+	case contracts.WorkflowArtifactFile:
+		return e.workflowFileArtifact(artifact, draft, cwd, dataDir)
+	default:
+		return artifact, fmt.Errorf("unknown artifact kind %q", draft.Kind)
+	}
+}
+
+// workflowFileArtifact 读一份工作区文件。文本类留下解码后的正文，二进制
+// 类把字节复制进数据目录并留下引用：产物必须活过这次会话。
+func (e *Engine) workflowFileArtifact(artifact contracts.WorkflowArtifact, draft workflow.ArtifactDraft, cwd, dataDir string) (contracts.WorkflowArtifact, error) {
+	if cwd == "" {
+		return artifact, errors.New("the run has no working directory to read a file from")
+	}
+	resolved, err := resolveWorkflowArtifactPath(cwd, draft.Path)
+	if err != nil {
+		return artifact, err
+	}
+	file, err := os.Open(resolved)
+	if err != nil {
+		return artifact, fmt.Errorf("open %q: %w", draft.Path, err)
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, workflow.MaxFileArtifactBytes+1))
+	if err != nil {
+		return artifact, fmt.Errorf("read %q: %w", draft.Path, err)
+	}
+	if len(data) > workflow.MaxFileArtifactBytes {
+		return artifact, fmt.Errorf("%q is over the %d-byte cap; publish a smaller file", draft.Path, workflow.MaxFileArtifactBytes)
+	}
+	artifact.Kind = contracts.WorkflowArtifactFile
+	artifact.Path = draft.Path
+	artifact.Size = int64(len(data))
+	artifact.ContentType = workflow.ContentTypeForPath(draft.Path)
+	if workflow.IsTextContentType(artifact.ContentType) {
+		artifact.Content = string(data)
+		return artifact, nil
+	}
+	ref, err := writeWorkflowArtifactFile(dataDir, artifact.ID, workflow.ExtensionOf(draft.Path), data)
+	if err != nil {
+		return artifact, err
+	}
+	artifact.AssetRef = ref
+	return artifact, nil
+}
+
+// resolveWorkflowArtifactPath 把工作区相对路径解析成可读的真实路径，并在
+// 词法与 realpath 后各判一次越界：发布把字节摆到用户面前，一条软链不能
+// 把工作区外的文件变成一张卡片。
+func resolveWorkflowArtifactPath(cwd, given string) (string, error) {
+	if filepath.IsAbs(given) {
+		return "", fmt.Errorf("path %q must be relative to the workspace", given)
+	}
+	root, err := filepath.Abs(cwd)
+	if err != nil {
+		return "", err
+	}
+	resolved := filepath.Join(root, filepath.Clean(given))
+	if !withinDir(root, resolved) {
+		return "", fmt.Errorf("path %q leaves the workspace", given)
+	}
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", fmt.Errorf("resolve workspace %q: %w", root, err)
+	}
+	real, err := filepath.EvalSymlinks(resolved)
+	if err != nil {
+		return "", fmt.Errorf("resolve %q: %w", given, err)
+	}
+	if !withinDir(realRoot, real) {
+		return "", fmt.Errorf("path %q leaves the workspace through a symbolic link", given)
+	}
+	return real, nil
+}
+
+// withinDir 报告 target 是否落在 root 之内（不含 root 本身）。
+func withinDir(root, target string) bool {
+	rel, err := filepath.Rel(root, target)
+	if err != nil || rel == "." {
+		return false
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// writeWorkflowArtifactFile 把二进制产物复制进数据目录，返回它的绝对路径。
+func writeWorkflowArtifactFile(dataDir, artifactID, extension string, data []byte) (string, error) {
+	if dataDir == "" {
+		return "", errors.New("the engine has no data directory to keep the file in")
+	}
+	dir := filepath.Join(dataDir, "workflow-artifacts")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", fmt.Errorf("create artifact directory: %w", err)
+	}
+	name := artifactID
+	if extension != "" {
+		name += "." + extension
+	}
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		return "", fmt.Errorf("write artifact %q: %w", name, err)
+	}
+	return path, nil
 }
 
 // settleWorkflowRun 结算整次运行。

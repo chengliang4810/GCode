@@ -7,6 +7,7 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/model"
+	"gcode/internal/workflow"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -26,8 +27,10 @@ func completionRun(status string) contracts.WorkflowRun {
 			{ID: "actor-1", PhaseID: "phase-1", Name: "Reviewer", Status: contracts.WorkflowActorDone, SessionID: "actor-1"},
 		},
 		Artifacts: []contracts.WorkflowArtifact{
-			{ID: "art-1", RunID: "run-completed", Name: "report", Content: "the report body", Version: 1, Primary: true},
-			{ID: "art-2", RunID: "run-completed", Name: "diff", Content: "the diff", Version: 1, Order: 1},
+			{ID: "art-1", RunID: "run-completed", Name: "report", Kind: contracts.WorkflowArtifactText,
+				ContentType: workflow.ContentTypeMarkdown, Content: "the report body", Version: 1, Primary: true},
+			{ID: "art-2", RunID: "run-completed", Name: "diff", Kind: contracts.WorkflowArtifactText,
+				ContentType: workflow.ContentTypeMarkdown, Content: "the diff", Version: 1, Order: 1},
 		},
 	}
 }
@@ -133,8 +136,10 @@ func TestWorkflowCompletionCardShowsKnownZeroDuration(t *testing.T) {
 func TestWorkflowCompletionCardWithoutPrimaryShowsTheIndexOnly(t *testing.T) {
 	run := completionRun(contracts.WorkflowStatusCompleted)
 	run.Artifacts = []contracts.WorkflowArtifact{
-		{ID: "art-1", RunID: run.ID, Name: "report", Content: "the report body", Version: 1},
-		{ID: "art-2", RunID: run.ID, Name: "diff", Content: "the diff", Version: 1, Order: 1},
+		{ID: "art-1", RunID: run.ID, Name: "report", Kind: contracts.WorkflowArtifactText,
+			ContentType: workflow.ContentTypeMarkdown, Content: "the report body", Version: 1},
+		{ID: "art-2", RunID: run.ID, Name: "diff", Kind: contracts.WorkflowArtifactText,
+			ContentType: workflow.ContentTypeMarkdown, Content: "the diff", Version: 1, Order: 1},
 	}
 	app := completionApp(t, run)
 	tt := completionTester(app)

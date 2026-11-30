@@ -2,12 +2,14 @@ package desktop
 
 import (
 	"fmt"
+	"strings"
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/i18n"
 	"gcode/internal/workflow"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
 )
 
 // workflowCompletionCard draws the completion card of a finished workflow run:
@@ -39,16 +41,24 @@ func (a *App) workflowCompletionCard(c *ui.Context, run contracts.WorkflowRun, w
 }
 
 // workflowCompletionPreview shows the primary delivery: its name and its body.
-// A delivery without a primary has no preview, and the card says so by
-// showing only the index.
+// The body follows the type recorded at publish time, so a Markdown delivery
+// reads as Markdown here too. A delivery without a primary has no preview, and
+// the card says so by showing only the index.
 func (a *App) workflowCompletionPreview(c *ui.Context, view workflow.CompletionView) {
 	ui.Column(c.Key("workflow-completion-preview:" + view.RunID)).FillWidth().Gap(4).Children(func() {
 		ui.Text(c, view.Primary.Name).FontWeight(500).SingleLine()
-		if view.Primary.Content != "" {
+		mediaType := workflowArtifactMediaType(view.Primary)
+		switch {
+		case mediaType == workflow.ContentTypeMarkdown && strings.TrimSpace(view.Primary.Content) != "":
+			options := markdown.Options{Theme: a.md.Theme, Extensions: a.md.Extensions, CodeBlock: design.MarkdownCodeBlock}
+			markdown.View(c, view.Primary.Content, &options).FillWidth().MaxHeight(240)
+		case workflow.IsTextContentType(mediaType) && view.Primary.Content != "":
 			ui.Text(c, view.Primary.Content).FillWidth().Selectable().MaxLines(8).
 				Font(a.state.Settings.Appearance.CodeFont).
 				FontSize(design.TextSize(c, design.TextSmall)).
 				Padding(8).Background(a.palette.CodeWash).Radius(8)
+		case view.Primary.ContentType != "":
+			ui.Text(c, mediaType).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
 		}
 	})
 }
