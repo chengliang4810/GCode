@@ -148,3 +148,31 @@ func TestFoldEventIgnoresFramesWithoutState(t *testing.T) {
 		t.Fatalf("a non-state frame changed state: %+v", next)
 	}
 }
+
+// 会话正文：帧声明"没带"时保留已持有的正文，声明为空才是真的没有消息。
+// 手机上这两个形状必须分开——把"没带"读成"清空"，对话页就会在宿主发来整份
+// 快照的那一刻变成空白（docs/contracts.md，帧折叠）。
+func TestFoldEventSnapshotMessagesFollowTheDeclaredShape(t *testing.T) {
+	held := Snapshot{
+		Revision: 10,
+		Sessions: []Session{{ID: "s1", Title: "Held"}},
+		Messages: map[string][]Message{"s1": {{ID: "m1", SessionID: "s1", Blocks: []Block{{ID: "m1-text", Kind: "text", Text: "kept"}}}}},
+	}
+	retained, _, err := FoldEvent(held, Event{
+		MessagesUnchanged: true,
+		Snapshot:          &Snapshot{Revision: 11, Sessions: []Session{{ID: "s1", Title: "Held"}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(retained.Messages["s1"]) != 1 || retained.Messages["s1"][0].ID != "m1" {
+		t.Fatalf("a frame that carried no bodies cleared them: %+v", retained.Messages)
+	}
+	cleared, _, err := FoldEvent(held, Event{Snapshot: &Snapshot{Revision: 11, Messages: map[string][]Message{}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cleared.Messages) != 0 {
+		t.Fatalf("a complete snapshot kept bodies it no longer carried: %+v", cleared.Messages)
+	}
+}

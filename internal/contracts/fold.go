@@ -20,6 +20,13 @@ import "errors"
 //     anything. A patch the client already applied is a normal replay after a
 //     reconnect, not an error.
 //
+// A snapshot's Messages section is the exception that needs a flag instead of a
+// value: SessionProjection only fills in the conversations the subscription is
+// scoped to, so a subscriber with no scope receives no bodies at all. An empty
+// map therefore cannot be read as "every conversation is now empty" — the host
+// says which one it means with messagesUnchanged, and the client keeps the
+// bodies it already holds when that flag is set.
+//
 // A frame with neither shape has no whole-state meaning (a streaming delta, a
 // command receipt, a notification) and leaves the state untouched.
 //
@@ -38,6 +45,9 @@ func FoldEvent(held Snapshot, event Event) (Snapshot, bool, error) {
 		}
 		if event.AutomationRunsUnchanged {
 			next.AutomationRuns = held.AutomationRuns
+		}
+		if event.MessagesUnchanged {
+			next.Messages = held.Messages
 		}
 		return next, true, nil
 	}

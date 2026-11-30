@@ -250,3 +250,36 @@ func TestMirrorDropsPendingDeltaAfterAuthoritativeBody(t *testing.T) {
 		t.Fatalf("text = %q", got)
 	}
 }
+
+// 发送之后宿主会发整份快照（命令派发尾部的 catch-all 帧）。没有会话 scope 的
+// 订阅者在这类帧里拿不到正文，所以帧声明 messagesUnchanged：折叠必须保留手机
+// 手里的历史，否则对话页会在发送那一刻变成“这个对话还没有消息”
+// （docs/investigations/relay-only-2026-12-01/device.md §6.1）。
+func TestMirrorKeepsTranscriptWhenTheFrameCarriesNoBodies(t *testing.T) {
+	m := newMirror()
+	m.adoptShell(contracts.ShellSnapshot{
+		Revision: 4,
+		Sessions: []contracts.Session{{ID: "s1", Title: "Books", ModelID: "gpt"}},
+		Messages: map[string][]contracts.Message{"s1": {reply("m1", "s1", "the library has three books")}},
+	})
+	// 一次发送走完命令尾部：宿主发布 state.changed，客户端收到整份快照。
+	frame := contracts.Snapshot{
+		Revision: 5,
+		Sessions: []contracts.Session{{ID: "s1", Title: "Books", ModelID: "gpt"}},
+	}
+	if _, err := m.apply(contracts.Event{Kind: "state.changed", Revision: 5, Snapshot: &frame, MessagesUnchanged: true}); err != nil {
+		t.Fatal(err)
+	}
+	rows := transcriptRows(m.state.Messages["s1"])
+	if len(rows) != 1 || rows[0].Text != "the library has three books" {
+		t.Fatalf("a frame that carried no bodies cleared the transcript: %+v", rows)
+	}
+	// 新回复仍然照常落地：正文的权威来源是 message.changed 帧与分页读取。
+	next := reply("m2", "s1", "added Neuromancer")
+	if _, err := m.apply(contracts.Event{Kind: "message.changed", SessionID: "s1", Revision: 6, Message: &next}); err != nil {
+		t.Fatal(err)
+	}
+	if rows := transcriptRows(m.state.Messages["s1"]); len(rows) != 2 || rows[1].Text != "added Neuromancer" {
+		t.Fatalf("the reply after the frame was lost: %+v", rows)
+	}
+}

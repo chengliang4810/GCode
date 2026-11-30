@@ -391,7 +391,16 @@ func (e *Engine) subscribeFrom(ctx context.Context, after uint64, resume bool, s
 	}
 	snapshot := e.snapshotLocked(sessionIDs...)
 	e.rememberSubscriberFilesLocked(id)
-	ch <- contracts.Event{Kind: "snapshot", Revision: snapshot.Revision, Sequence: e.sequence, Snapshot: &snapshot}
+	// A subscription without a session scope receives no conversation bodies:
+	// the projection only fills in the sessions it was scoped to. The frame says
+	// so rather than letting an empty map mean "every conversation lost its
+	// history" (contracts.Event.MessagesUnchanged, contracts.FoldEvent).
+	initial := contracts.Event{Kind: "snapshot", Revision: snapshot.Revision, Sequence: e.sequence}
+	if len(sessionIDs) == 0 {
+		initial.MessagesUnchanged = true
+	}
+	initial.Snapshot = &snapshot
+	ch <- initial
 	go func() {
 		select {
 		case <-ctx.Done():
@@ -622,6 +631,7 @@ func (e *Engine) publishWithEntryOpsLocked(event contracts.Event, delta patchEnt
 				retain := e.subscriberCollectionRetention(subID)
 				snapshot := snapshotFor(scope, retain)
 				owned.FilesUnchanged, owned.WorkflowRunsUnchanged, owned.AutomationRunsUnchanged = retain.files, retain.workflows, retain.automations
+				owned.MessagesUnchanged = len(scope) == 0
 				owned.Snapshot = &snapshot
 			}
 		}
@@ -653,7 +663,11 @@ func (e *Engine) publishWithEntryOpsLocked(event contracts.Event, delta patchEnt
 			}
 			snapshot := snapshotFor(scope, collectionRetention{})
 			e.rememberCollectionGeneration(subID)
-			ch <- contracts.Event{Kind: "snapshot", Revision: snapshot.Revision, Sequence: e.sequence, Snapshot: &snapshot}
+			recovery := contracts.Event{Kind: "snapshot", Revision: snapshot.Revision, Sequence: e.sequence, Snapshot: &snapshot}
+			// A recovery frame rebuilds every section it carries, but it still
+			// carries no bodies for a subscriber without a session scope.
+			recovery.MessagesUnchanged = len(scope) == 0
+			ch <- recovery
 		}
 	}
 }
