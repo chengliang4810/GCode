@@ -867,6 +867,10 @@ func TestPatchEntryOpsFollowTheProjectFileTree(t *testing.T) {
 		files[0] = projectFileFixture(projectID, 0, 99)
 		return append(files[:19], projectFileFixture(projectID, 20, 20))
 	}
+	// 项目创建会立刻排一次真实扫描（空树）。先让它落地：它的“没有变化”帧若在
+	// 订阅之后才补发，会混进首扫的断言窗口。refreshProjectFilesForTest 用同一把锁
+	// 等待扫描释放锁，因此返回时这一帧已经发布完毕。
+	refreshProjectFilesForTest(t, core)
 	next := tree(false)
 	core.mu.Lock()
 	core.projectScanner = func(context.Context, contracts.Project) ([]contracts.File, error) {
