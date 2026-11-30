@@ -166,6 +166,12 @@ func TestScreensBuildAtPortraitLandscapeAndTabletSizes(t *testing.T) {
 					t.Fatalf("the transcript lost %q at %s: %v", want, size.name, tt.Texts())
 				}
 			}
+			// Copying a message is the only way text leaves the screen, so the
+			// entry has to survive every shape, not just the portrait it was
+			// written on.
+			if boxes := copyEntries(t, tt, a.t("Copy")); len(boxes) != 1 {
+				t.Fatalf("the transcript lost its copy entry at %s: %v", size.name, tt.Texts())
+			}
 
 			// The composer row has to reach across the window at every shape. It
 			// used to keep the width of its own content, so on a landscape phone

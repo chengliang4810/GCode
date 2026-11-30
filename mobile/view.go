@@ -152,14 +152,19 @@ func (a *app) transcriptView(c *ui.Context) {
 		// The column fills the width the window gives it, and the composer row
 		// fills the column: on a landscape phone (2400x1080) a composer sized by
 		// its own content sits in the left corner and leaves half the screen
-		// empty (docs/mobile-client.md §6.3).
+		// empty (docs/investigations/mobile-shapes-2026-12-01/report.md).
 		ui.Column(c).FillWidth().Padding(16).Gap(12).Children(func() {
 			if len(rows) == 0 {
 				ui.Text(c, a.t("This conversation has no messages yet.")).TextColor(t.TextMuted)
 			}
 			for _, row := range rows {
 				ui.Column(c).Gap(2).Children(func() {
-					ui.Text(c, a.author(row)).FontSize(13).TextColor(t.TextMuted)
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+						ui.Text(c, a.author(row)).FontSize(13).TextColor(t.TextMuted).Grow(1)
+						if row.Text != "" {
+							a.copyEntry(c, row)
+						}
+					})
 					if row.Text != "" {
 						ui.Text(c, row.Text).Selectable()
 					}
@@ -183,6 +188,62 @@ func (a *app) transcriptView(c *ui.Context) {
 				}
 			})
 		})
+	})
+}
+
+// copyFeedback is how long a message's copy entry shows what the tap did.
+const copyFeedback = 1500 * time.Millisecond
+
+// copyState is what one message's copy entry says just after a tap: the label
+// it shows in place of "Copy", and until when.
+type copyState struct {
+	result string
+	fresh  bool
+	until  time.Time
+}
+
+// copyEntry copies one message's body. The phone draws its own text, so it has
+// no system selection menu: a long press selects nothing and nothing offers
+// "Copy", which left the reader unable to take a reply off the screen
+// (docs/investigations/relay-only-2026-12-01/polish.md §4). One tap on the
+// message's own entry writes that one body to the system clipboard and says so
+// where the tap landed, rather than in a toast that would cover the composer.
+func (a *app) copyEntry(c *ui.Context, row transcriptRow) {
+	t := c.Theme()
+	button := ui.ButtonBase(c.Key("copy:"+row.ID)).Padding(12, 16).Radius(8)
+	state := ui.Local(button, "copied", func() copyState { return copyState{} })
+	if state.fresh {
+		state.fresh = false
+		state.until = c.Now().Add(copyFeedback)
+	}
+	label, color := a.t("Copy"), t.Accent
+	if state.result != "" {
+		if c.Now().Before(state.until) {
+			label = a.t(state.result)
+			if state.result != "Copied" {
+				color = t.Danger
+			}
+			c.After(state.until.Sub(c.Now()))
+		} else {
+			state.result = ""
+		}
+	}
+	// The button paints its own label: Label only names it for assistive
+	// technology, so a button with no children is read out and drawn as
+	// nothing (the first build of this entry shipped exactly that way).
+	button.Label(label).Children(func() {
+		ui.Text(c, label).FontSize(13).TextColor(color)
+	})
+	if !button.Clicked() {
+		return
+	}
+	text := row.Text
+	c.WriteClipboardThen(text, func(err error) {
+		state.result = "Copied"
+		if err != nil {
+			state.result = "Copy failed. Try again."
+		}
+		state.fresh = true
 	})
 }
 
