@@ -149,6 +149,43 @@ func TestWorktreeDataDirectoryRealGitAndRestart(t *testing.T) {
 	}
 }
 
+func TestGitRefsOnlyLocalBranches(t *testing.T) {
+	repository := temporaryGitRepository(t)
+	for _, name := range []string{"topic", "origin/local", "feature/HEAD"} {
+		runGitTest(t, repository, "branch", name)
+	}
+	runGitTest(t, repository, "update-ref", "refs/remotes/origin/main", "HEAD")
+	runGitTest(t, repository, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+	core := modelCheckCore(t, model.Chat, "http://unused.invalid")
+	if err := core.Execute(t.Context(), contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: repository}}); err != nil {
+		t.Fatal(err)
+	}
+	state, err := core.Snapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	project := state.Projects[0]
+	scope := contracts.RepoRefScope{ProjectID: project.ID, TargetID: "local", RepoPath: repository}
+	if err := core.Execute(t.Context(), contracts.Command{Kind: "git.refs.load", Git: &contracts.GitRequest{Scope: scope}}); err != nil {
+		t.Fatal(err)
+	}
+	state = waitGitRefs(t, core, scope)
+	want := "feature/HEAD,main,origin/local,topic"
+	if got := strings.Join(state.Projects[0].Branches, ","); got != want {
+		t.Fatalf("project branch list = %q, want only local branches %q", got, want)
+	}
+	var names []string
+	for _, row := range state.RepoRefs[scope.Key()].Rows {
+		names = append(names, row.Name)
+		if row.Name == "main" && (!row.Current || !sameCheckoutPath(row.WorktreePath, repository)) {
+			t.Fatalf("current local branch lost its checkout: %+v", row)
+		}
+	}
+	if got := strings.Join(names, ","); got != want {
+		t.Fatalf("picker branch list = %q, want only local branches %q", got, want)
+	}
+}
+
 func TestGitRefsSwitchRealCheckoutAndDirtyFailure(t *testing.T) {
 	repository := temporaryGitRepository(t)
 	core := modelCheckCore(t, model.Chat, "http://unused.invalid")

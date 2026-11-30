@@ -56,29 +56,42 @@ func footerGitClick(t *testing.T, tt *ui.Tester, label string) {
 	}
 }
 
-func TestComposerFooterNewWorktreeMenuAndSend(t *testing.T) {
+func TestComposerFooterNewWorktreeCheckboxAndSend(t *testing.T) {
 	a := footerGitTestApp(t, "")
 	initial := len(a.state.Projects[0].Worktrees)
 	tt := ui.NewTester(a.View, 1320, 880)
-	checkout, _ := tt.Find("Select checkout")
+	checkout, ok := tt.Find("New worktree")
+	if !ok {
+		t.Fatal("new-worktree checkbox is missing")
+	}
 	ref, _ := tt.Find("Select ref")
 	base := float32(a.state.Settings.Appearance.FontSize)
 	if base <= 0 {
 		base = design.UIFontSize
 	}
 	wantHeight := max(float32(20), (design.TextBase+base-design.UIFontSize)*1.5)
-	if checkout.X >= ref.X || checkout.H != wantHeight || ref.H != wantHeight {
-		t.Fatalf("source checkout/ref order or height lost: checkout=%+v ref=%+v wantHeight=%g", checkout, ref, wantHeight)
-	}
-	footerGitClick(t, tt, "Select checkout")
-	tt.Key(0, ui.KeyDown)
-	tt.Key(0, ui.KeyEnter)
-	if a.footerGit.Kind != contracts.CheckoutNew || a.footerGit.CheckoutOpen {
-		t.Fatal("checkout keyboard action did not choose New worktree")
+	if ref.X+ref.W > checkout.X || ref.H != wantHeight {
+		t.Fatalf("branch must precede the checkbox: checkbox=%+v ref=%+v wantHeight=%g", checkout, ref, wantHeight)
 	}
 	footerGitClick(t, tt, "Select ref")
 	footerGitClick(t, tt, "Ref fieldnotes/settings-search")
-	if a.state.Projects[0].Branch != "main" {
+	footerGitClick(t, tt, "New worktree")
+	if plan := a.composerFooterCheckoutPlan(); plan.Kind != contracts.CheckoutNew || plan.Base != "fieldnotes/settings-search" {
+		t.Fatalf("checking new worktree lost the previously selected branch: %+v", plan)
+	}
+	tt.Key(0, ui.KeySpace)
+	if plan := a.composerFooterCheckoutPlan(); plan.Kind != contracts.CheckoutCurrent || plan.Branch != "fieldnotes/settings-search" {
+		t.Fatalf("keyboard uncheck lost the current checkout or branch: %+v", plan)
+	}
+	tt.Key(0, ui.KeySpace)
+	footerGitClick(t, tt, "Select ref")
+	footerGitClick(t, tt, "Ref fieldnotes/workspace")
+	if plan := a.composerFooterCheckoutPlan(); plan.Kind != contracts.CheckoutNew || plan.Base != "fieldnotes/workspace" {
+		t.Fatalf("selecting an occupied branch cleared the new-worktree checkbox: %+v", plan)
+	}
+	footerGitClick(t, tt, "Select ref")
+	footerGitClick(t, tt, "Ref fieldnotes/settings-search")
+	if a.state.Projects[0].Branch != "fieldnotes/settings-search" {
 		t.Fatal("choosing a new-worktree base switched the current checkout")
 	}
 	footerGitClick(t, tt, "Message")
@@ -96,7 +109,7 @@ func TestComposerFooterNewWorktreeMenuAndSend(t *testing.T) {
 			t.Fatalf("send lost selected base or actual cwd: %+v", tree)
 		}
 	}
-	if _, ok := tt.Find("Select checkout"); ok {
+	if _, ok := tt.Find("New worktree"); ok {
 		t.Fatal("created session still exposes an editable checkout")
 	}
 }
@@ -126,6 +139,46 @@ func TestComposerFooterCurrentRefPreservesProjectDirectory(t *testing.T) {
 	a.state.Projects[0].GitDetected = false
 	if plan := a.composerFooterCheckoutPlan(); plan != nil {
 		t.Fatalf("non-Git project supplied a checkout plan: %+v", plan)
+	}
+}
+
+func TestComposerFooterCheckboxLayoutAndSelection(t *testing.T) {
+	for _, appearance := range []string{"light", "dark"} {
+		for _, width := range []int{900, 1320} {
+			t.Run(fmt.Sprintf("%s/%d", appearance, width), func(t *testing.T) {
+				a := footerGitTestApp(t, "")
+				a.state.Settings.Appearance.Mode = appearance
+				tt := ui.NewTester(a.View, width, 880)
+				ref, refOK := tt.Find("Select ref")
+				checkbox, checkOK := tt.Find("New worktree")
+				if !refOK || !checkOK || ref.X+ref.W > checkbox.X || checkbox.X+checkbox.W > float32(width) {
+					t.Fatalf("branch/checkbox layout is clipped or reordered: ref=%+v checkbox=%+v", ref, checkbox)
+				}
+				if _, ok := tt.Find("Select checkout"); ok {
+					t.Fatal("removed checkout picker is still visible")
+				}
+				if plan := a.composerFooterCheckoutPlan(); plan.Kind != contracts.CheckoutCurrent {
+					t.Fatalf("unchecked default must use the current checkout: %+v", plan)
+				}
+				footerGitClick(t, tt, "New worktree")
+				footerGitClick(t, tt, "Select ref")
+				footerGitClick(t, tt, "Ref fieldnotes/settings-search")
+				if a.state.Projects[0].Branch != "main" {
+					t.Fatal("changing the checked worktree's base switched the project")
+				}
+				footerGitClick(t, tt, "New worktree")
+				if plan := a.composerFooterCheckoutPlan(); plan.Kind != contracts.CheckoutCurrent || plan.Branch != "fieldnotes/settings-search" || a.state.Projects[0].Branch != plan.Branch {
+					t.Fatalf("unchecking must retain and switch to the selected branch: %+v", plan)
+				}
+				footerGitClick(t, tt, "Select ref")
+				footerGitClick(t, tt, "Ref fieldnotes/workspace")
+				footerGitClick(t, tt, "New worktree")
+				footerGitClick(t, tt, "New worktree")
+				if plan := a.composerFooterCheckoutPlan(); plan.Kind != contracts.CheckoutReuse || plan.Branch != "fieldnotes/workspace" {
+					t.Fatalf("unchecking an occupied branch must reuse its existing worktree: %+v", plan)
+				}
+			})
+		}
 	}
 }
 
@@ -180,6 +233,21 @@ func TestComposerFooterRefSwitchErrorRetainsMenuAndRetry(t *testing.T) {
 	footerGitClick(t, errTester, "Select ref")
 	if _, ok := errTester.Find("Retry refs"); !ok || !errTester.HasText("Could not load refs") {
 		t.Fatal("refs error did not expose explicit retry")
+	}
+}
+
+func TestComposerFooterUncheckSwitchFailureKeepsActualBranch(t *testing.T) {
+	a := footerGitTestApp(t, "switch-error")
+	tt := footerGitTester(a)
+	footerGitClick(t, tt, "New worktree")
+	footerGitClick(t, tt, "Select ref")
+	footerGitClick(t, tt, "Ref fieldnotes/settings-search")
+	footerGitClick(t, tt, "New worktree")
+	if !a.footerGit.RefOpen || a.footerGit.SwitchError == "" || a.state.Projects[0].Branch != "main" {
+		t.Fatalf("failed uncheck switch lost its error or changed the checkout: %+v", a.footerGit)
+	}
+	if plan := a.composerFooterCheckoutPlan(); plan.Kind != contracts.CheckoutCurrent || plan.Branch != "" {
+		t.Fatalf("failed uncheck switch pinned a branch that was not checked out: %+v", plan)
 	}
 }
 
@@ -551,8 +619,8 @@ func TestComposerFooterCloudLossAndNonGit(t *testing.T) {
 	if plan := a.composerFooterCheckoutPlan(); plan.Kind != contracts.CheckoutCloud || a.footerGit.Scope.CloudRepository != "r-code/fieldnotes" {
 		t.Fatalf("reachable Cloud target did not resolve a Cloud plan: %+v", plan)
 	}
-	if _, ok := tt.Find("Select checkout"); ok {
-		t.Fatal("Cloud draft exposed the local checkout menu")
+	if _, ok := tt.Find("New worktree"); ok {
+		t.Fatal("Cloud draft exposed the local checkout checkbox")
 	}
 	a.state.Integrations.Cloud.Repositories = nil
 	tt.Frame()

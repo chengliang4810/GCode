@@ -121,8 +121,7 @@ func TestDesktopLocalNamingAndWorktree(t *testing.T) {
 
 	app := startApp(t, binary, artifacts, "conversation", data, "--local")
 	app.act("back-to-conversations", "press", "")
-	app.act("Select checkout", "press", "")
-	app.act("checkout-newWorktree", "press", "")
+	app.act("composer-new-worktree", "press", "")
 	app.act("input", "setValue", "Prepare this conversation in its own checkout")
 	app.act("send", "press", "")
 

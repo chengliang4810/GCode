@@ -13,7 +13,7 @@ type composerFooterGitState struct {
 	Scope                  contracts.RepoRefScope
 	Kind                   contracts.CheckoutKind
 	Branch, Query          string
-	RefOpen, CheckoutOpen  bool
+	RefOpen                bool
 	Requested              bool
 	RefLoading             bool
 	RefLoadBaseline        uint64
@@ -133,7 +133,7 @@ func (a *App) syncComposerFooterGit() (contracts.Project, contracts.RepoRefs, bo
 		f.RefLoading = false
 		f.RefReadyGeneration = 0
 		f.CursorRef, f.PendingRef = "", ""
-		f.RefOpen, f.CheckoutOpen, f.Requested, f.Cursor = false, false, false, 0
+		f.RefOpen, f.Requested, f.Cursor = false, false, 0
 		f.Sequence++
 		f.Kind = f.Kinds[scope.Key()]
 		if f.Kind == "" || f.Kind == contracts.CheckoutCloud {
@@ -170,7 +170,7 @@ func (a *App) syncComposerFooterGit() (contracts.Project, contracts.RepoRefs, bo
 	}
 	if f.Switching != "" && resource.Generation > f.SwitchBaseline && resource.Switching == "" && resource.State != "" {
 		if resource.SwitchError != "" {
-			f.SwitchError = resource.SwitchError
+			f.SwitchError, f.RefOpen = resource.SwitchError, true
 		} else {
 			f.Branch, f.RefOpen = f.Switching, false
 		}
@@ -304,9 +304,6 @@ func (a *App) pickComposerFooterRef(row contracts.RepoRef) {
 	}
 	if f.Kind == contracts.CheckoutCloud || f.Kind == contracts.CheckoutNew || row.Current || row.WorktreePath != "" {
 		f.Branch, f.RefOpen, f.SwitchError = row.Name, false, ""
-		if row.WorktreePath != "" && f.Kind != contracts.CheckoutCloud {
-			f.Kind = contracts.CheckoutCurrent
-		}
 		return
 	}
 	f.Switching, f.SwitchError = row.Name, ""
@@ -320,17 +317,24 @@ func (a *App) composerFooterGitBusy() bool {
 }
 
 func (a *App) pickComposerFooterCheckout(kind contracts.CheckoutKind) {
-	if a.currentSession().ID != "" {
+	if a.sessionID != "" || a.composerFooterGitBusy() {
 		return
 	}
-	_, resource, _ := a.syncComposerFooterGit()
+	_, resource, git := a.syncComposerFooterGit()
 	f := &a.footerGit
-	if kind == contracts.CheckoutCurrent && f.Kind == contracts.CheckoutNew {
-		if row := f.selectedRef(resource); row != nil && !row.Current && row.WorktreePath == "" {
-			f.Branch = ""
+	if !git || f.Kind == contracts.CheckoutCloud {
+		return
+	}
+	f.Kind, f.RefOpen = kind, false
+	if kind == contracts.CheckoutCurrent {
+		if row := f.selectedRef(resource); row != nil {
+			if !row.Current && row.WorktreePath == "" {
+				// Keep the actual checkout selected until the switch succeeds.
+				f.Branch = ""
+			}
+			a.pickComposerFooterRef(*row)
 		}
 	}
-	f.Kind, f.CheckoutOpen = kind, false
 }
 
 func (a *App) composerFooterGitCommandFinished(command contracts.Command, err error) bool {
@@ -389,29 +393,12 @@ func (a *App) composerFooterGit(c *ui.Context) {
 	}
 	if refLabel == "" {
 		refLabel = tr(c, "Select ref")
-	} else if f.Kind == contracts.CheckoutNew || f.Kind == contracts.CheckoutCloud {
+	} else if f.Kind == contracts.CheckoutCloud {
 		refLabel = tr(c, "From ") + refLabel
-	}
-	if f.Kind != contracts.CheckoutCloud {
-		label, glyph := "Current checkout", "folder"
-		if row := f.displayRef(resource); row != nil && row.WorktreePath != "" {
-			label, glyph = "Current worktree", "worktree"
-		}
-		if f.Kind == contracts.CheckoutNew {
-			label, glyph = "New worktree", "worktree"
-		}
-		checkout := a.footerGitTrigger(c, glyph, tr(c, label), "Select checkout", f.CheckoutOpen)
-		checkout.OnClick(func() {
-			f.CheckoutOpen, f.RefOpen, f.Cursor = !f.CheckoutOpen, false, 0
-			if f.Kind == contracts.CheckoutNew {
-				f.Cursor = 1
-			}
-		})
-		a.footerCheckoutPopover(c, checkout)
 	}
 	ref := a.footerGitTrigger(c, "git-branch", refLabel, "Select ref", f.RefOpen)
 	ref.OnClick(func() {
-		f.RefOpen, f.CheckoutOpen, f.Query, f.Cursor = !f.RefOpen, false, "", 0
+		f.RefOpen, f.Query, f.Cursor = !f.RefOpen, "", 0
 		if f.RefOpen {
 			f.CursorRef = ""
 			for i, row := range footerFilteredRefs(resource, "") {
@@ -427,6 +414,17 @@ func (a *App) composerFooterGit(c *ui.Context) {
 		}
 	})
 	a.footerRefPopover(c, ref)
+	if f.Kind != contracts.CheckoutCloud {
+		newWorktree := f.Kind == contracts.CheckoutNew
+		controlCheckbox(c.Key("composer-new-worktree"), &newWorktree, tr(c, "New worktree")).
+			Margin(0, 0, 0, 8).Shrink(0).Disabled(a.composerFooterGitBusy()).OnClick(func() {
+			kind := contracts.CheckoutCurrent
+			if newWorktree {
+				kind = contracts.CheckoutNew
+			}
+			a.pickComposerFooterCheckout(kind)
+		})
+	}
 }
 
 func footerGitLabel(c *ui.Context, p design.Tokens, glyph, text, label string, maxWidth float32) {
@@ -462,37 +460,6 @@ func (a *App) footerGitPopoverCard(c *ui.Context, panel ui.Element) {
 		design.OverlayShadow(panel)
 	}
 	a.floatingSurface(c, panel, 12)
-}
-
-func (a *App) footerCheckoutPopover(c *ui.Context, anchor ui.Element) {
-	f := &a.footerGit
-	ui.PopoverBase(c, anchor, &f.CheckoutOpen, func(panel ui.Element) {
-		a.footerGitPopoverCard(c, panel)
-		panel.Label(tr(c, "Checkout picker")).Width(224).Focusable().AutoFocus()
-		a.footerGitPopoverPosition(c, panel, anchor)
-		local := "Current checkout"
-		if row := f.selectedRef(a.state.RepoRefs[f.Scope.Key()]); row != nil && row.WorktreePath != "" {
-			local = "Current worktree"
-		}
-		items := []struct {
-			kind         contracts.CheckoutKind
-			label, glyph string
-		}{{contracts.CheckoutCurrent, local, "folder"}, {contracts.CheckoutNew, "New worktree", "worktree"}}
-		c.OnShortcut(0, ui.KeyDown, func() { f.Cursor = (f.Cursor + 1) % len(items) })
-		c.OnShortcut(0, ui.KeyUp, func() { f.Cursor = (f.Cursor + len(items) - 1) % len(items) })
-		c.OnShortcut(0, ui.KeyEnter, func() { a.pickComposerFooterCheckout(items[f.Cursor].kind) })
-		for i, item := range items {
-			item := item
-			button := ui.ButtonBase(c.Key("checkout-"+string(item.kind))).Height(30).FillWidth().Padding(0, 8).Gap(8).Radius(8).Justify(ui.Start).Label(tr(c, item.label))
-			if button.Hovered() || f.Kind == item.kind || f.Cursor == i {
-				button.Background(a.palette.Hover)
-			}
-			button.OnClick(func() { a.pickComposerFooterCheckout(item.kind) }).Children(func() {
-				icon(c, item.glyph, 14)
-				ui.Text(c, tr(c, item.label)).FontSize(design.TextSize(c, design.TextBase))
-			})
-		}
-	})
 }
 
 func (a *App) footerGitPopoverPosition(c *ui.Context, panel, anchor ui.Element) float32 {

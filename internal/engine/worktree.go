@@ -121,13 +121,13 @@ func inspectGit(ctx context.Context, directory string) (*gitRepository, error) {
 	if tree.Path != "" {
 		repo.trees = append(repo.trees, tree)
 	}
-	refs, err := gitOutput(ctx, directory, "for-each-ref", "--format=%(refname:short)", "refs/heads", "refs/remotes")
+	refs, err := gitOutput(ctx, directory, "for-each-ref", "--format=%(refname)", "refs/heads")
 	if err != nil {
 		return nil, err
 	}
 	for _, name := range strings.Split(refs, "\n") {
-		name = strings.TrimSpace(name)
-		if name == "" || strings.HasSuffix(name, "/HEAD") {
+		name = strings.TrimPrefix(strings.TrimSpace(name), "refs/heads/")
+		if name == "" {
 			continue
 		}
 		ref := contracts.RepoRef{Name: name, Current: name == branch}

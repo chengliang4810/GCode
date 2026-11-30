@@ -47,8 +47,8 @@ func TestComposerCloudStandardAuthorizationUIAndSend(t *testing.T) {
 	if a.deviceID != "cloud-1" || a.footerGit.Kind != contracts.CheckoutCloud || a.centralControls().modelNoAgents() {
 		t.Fatal("authorized Cloud choice did not retarget the composer and agents")
 	}
-	if _, ok := tt.Find("Select checkout"); ok {
-		t.Fatal("Cloud draft exposed a local checkout picker")
+	if _, ok := tt.Find("New worktree"); ok {
+		t.Fatal("Cloud draft exposed a local checkout checkbox")
 	}
 	resource := a.state.RepoRefs[a.footerGit.Scope.Key()]
 	if resource.State != contracts.LoadReady || resource.Scope.CloudRepository != "r-code/fieldnotes" || len(resource.Rows) == 0 {

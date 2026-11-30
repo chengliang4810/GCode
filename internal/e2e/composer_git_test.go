@@ -46,6 +46,8 @@ func TestDesktopLocalRepositoryRefsRefresh(t *testing.T) {
 			}
 			git("add", "marker.txt")
 			git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-m", "fixture")
+			git("update-ref", "refs/remotes/origin/main", "HEAD")
+			git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
 			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				var request struct{ Messages []struct{ Role string } }
 				if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
@@ -126,10 +128,29 @@ func TestDesktopLocalRepositoryRefsRefresh(t *testing.T) {
 				}
 			}
 			awaitRef("startup-fresh")
+			checkbox := app.waitKey("composer-new-worktree")
+			ref := app.waitKey("Select ref")
+			if checkbox.Role != "checkBox" || checkbox.checked() || ref.Bounds.X+ref.Bounds.Width > checkbox.Bounds.X || checkbox.Bounds.X+checkbox.Bounds.Width > 900 {
+				t.Fatalf("branch must precede an unchecked, visible checkbox: ref=%+v checkbox=%+v", ref, checkbox)
+			}
+			app.act("composer-new-worktree", "press", "")
+			app.waitChecked("composer-new-worktree", true)
+			app.capture("new-worktree-checked")
+			app.act("composer-new-worktree", "press", "")
+			app.waitChecked("composer-new-worktree", false)
 			git("branch", "added-on-first-open")
 			app.act("Select ref", "press", "")
 			app.waitKey("startup-fresh") // Cached rows remain available as the refresh starts.
 			app.waitKey("added-on-first-open")
+			tree, err := app.client.tree()
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{"origin", "origin/main", "origin/HEAD"} {
+				if _, err := tree.findKey(name); err == nil {
+					t.Fatalf("remote reference %q entered the local branch picker", name)
+				}
+			}
 			closeMenu()
 			git("branch", "added-on-second-open")
 			app.act("Select ref", "press", "")

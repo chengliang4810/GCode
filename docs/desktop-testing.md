@@ -1,5 +1,18 @@
 # 桌面测试
 
+2026-11-30 新建对话分支与工作树：本地分支列表只读取 `refs/heads`，
+工作树模式改为分支选择器右侧的“新建工作树”共享复选框。
+`TestDesktopLocalRepositoryRefsRefresh` 在中文深浅主题、900px 窗口下覆盖默认未勾选、
+勾选/取消及排列，并在存在 `origin/HEAD` 和 `origin/main` 的真实 Git 仓库中检查列表排除远程引用；
+`TestDesktopLocalNamingAndWorktree` 验证复选框提交后创建真实工作树。
+两项原生用例均通过，深浅主题截图已检查，证据为
+`output/local-branches-checkbox-20261130/20261130-152654-3602411466/evidence.json`。
+组件回归另覆盖先选分支再勾选、勾选后更换已有工作树分支、键盘切换、取消勾选时分支切换失败、
+900/1320px 深浅主题布局。本轮 `CGO_ENABLED=0 go test ./...`、相关组件与核心回归、
+共享控件门禁、MyGo vet 和 desktop/engine Go vet 均通过。
+原生用例使用私有本机核心、临时 Git 与本地 HTTP 模型夹具，
+不代表真实供应商或远程宿主验收。
+
 2026-11-17 内置文件预览：`TestDesktopLocalTranscriptLinks` 增加本地 HTML
 （含相对样式表与图片）和一页 PDF 的链接夹具，断言预览标签建立 WebView、
 标题为文件名、HTML 文档标题出现，且没有网页地址栏或加载错误；
