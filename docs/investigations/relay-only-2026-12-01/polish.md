@@ -9,28 +9,59 @@
 | 形态 | 结论 | 档位 | 证据 |
 | --- | --- | --- | --- |
 | 竖屏 1080×2400 | 连接、列表、对话三屏渲染与交互正常 | 实测（真机 + 真实宿主 + 中继） | `evidence/portrait-*.png` |
-| 横屏 2400×1080 | 能渲染，但**竖转横首帧黑屏**，需一次触摸才出画（**2026-12-01 已修**，见 `mobile-rotation-fix-2026-12-01/`） | 实测（真机；当时未修） | `evidence/landscape-*.png`、`landscape-blank-after-rotation.png` |
+| 横屏 2400×1080 | **竖转横首帧黑屏已修**（2026-12-01）：补丁 26 在表面尺寸变化后补一帧，真机不触摸直接出画；下方「黑屏缺陷」段落记的是修复前的事实 | 实测（真机；修复后复验通过） | `mobile-rotation-fix-2026-12-01/`、`evidence/landscape-*.png` |
 | 平板 800×1280 dp | **真机不可得**（`wm size` 被拒、无第二台设备），只有无窗口渲染 | 无窗口渲染（**不证明真机视觉**） | `mobile-shapes-2026-12-01/evidence/shapes/`、`shapes.json` |
 
 横屏的取法本身是本轮收获：`adb shell cmd window user-rotation lock 1` 可用，
 `wm size` / `settings put` 仍被拒。
 
-**黑屏缺陷（未修）**：竖→横必现，横→竖自动恢复；三版 APK 都复现；根因在 MyGo 的
-Android 表面尺寸汇报/重绘路径（`third_party/mygo/internal/mobile`），候选修法与代价见
-`mobile-shapes-2026-12-01/report.md` §3。修它需要动 vendored MyGo 并走补丁链。
+**黑屏缺陷（2026-12-01 已修）**：竖→横必现，横→竖自动恢复；当轮三版 APK 都复现；
+根因是 MyGo 的 Android 表面在 `surfaceChanged` 之后吞掉第一帧、而应用不再请求下一帧，
+不在布局层。补丁 26 在尺寸变化后补一帧，真机不触摸直接出画（复验：横屏 1.2 秒
+182 626 B，修复前同一时刻 17 611 B），见 `docs/investigations/mobile-rotation-fix-2026-12-01/`。
 
 ## 2. 稳定性
 
 | 项 | 结论 | 档位 |
 | --- | --- | --- |
 | 真机反复切换会话 8 轮 | 同一 PID（22081），无崩溃；中继 `frames` 978 → 1184 | 实测（真机 + 中继计数） |
+| 真机列表↔对话 5 轮（2026-12-01 06:59） | 同一 PID（16269），无崩溃、无 ANR；`frames` 519 → 653（+134） | 实测（真机 + 中继计数） |
 | 断开（stop）与重连 | 阶段回未连接、列表保留、重复 stop 无副作用 | 单测（真实中继 + 真实宿主端） |
 | 连接中重复点击连接 | 第二次被拒，阶段不被改写 | 单测 |
 
-**未实测**：`systemctl restart gcode-relay` / `systemctl restart gcode-server` 之后的
-**恢复耗时**没有逐秒记录。本轮只证明了"服务重启后手机仍可用"（见
-`relay-pairing-2026-12-01/report.md` §5 第 2 条与 `evidence/phone-reconnect-after-relay-restart.png`），
-没有给出"断开到可收发"的秒数。
+### 2.1 两次重连恢复耗时（2026-12-01 07:01 / 07:07，真机 + 真实宿主 + 中继）
+
+口径：`t0` = 发出 `systemctl restart` 前；`t1` = 中继 `healthz` 首次出现
+`streams>=2`（宿主与手机各一条流）；探针每 0.5 秒一次。原始采样与截图在
+`evidence/device-checks-2026-12-01.txt`。
+
+| 项 | 服务自身恢复 | 手机重新订阅（t1−t0） | frames 差值 | 是否自动恢复 |
+| --- | --- | --- | --- | --- |
+| 重启中继 `gcode-relay` | 0.94 s 后 `healthz` 应答 | **1.48 s** | 681 → 0（中继进程重启，计数归零） | 自动，界面无错误提示，历史仍在（`evidence/checks-12-relay-restart-transcript.png`） |
+| 重启宿主 `gcode-server` | 宿主 0.94 s 接回中继 | **1.50 s** | 382 → 401（+19，重连首屏快照） | 自动，界面无提示，历史仍在（`evidence/checks-13-host-restart-transcript.png`） |
+
+两次之后手机都能收发。**但有回归**：见 §2.2。
+
+### 2.2 回归：中继/宿主重启后发送，会话正文被清空
+
+重启中继或宿主之后（手机自动重连、界面没有任何提示），在对话页发送一条消息，
+2 秒内整页变成「这个对话还没有消息。」，历史全部看不见，45 秒仍不回来；
+返回列表再点开同一会话，历史与刚发的这条、以及宿主已生成的回复都在。
+主动「断开连接 → 重新连接」之后发送**不出现**该现象。
+
+真机 4 次发送里 3 次复现，全部发生在「连接被重建过、但界面没重新进入会话」之后：
+
+| 时刻 | 前置状态 | 发送 | t+2 s |
+| --- | --- | --- | --- |
+| 06:57:52 | 正常连接 | `hello from phone` | 历史在，回复正常 |
+| 07:02:05 | 中继重启后 30 秒 | `again` | **空**（`evidence/checks-10-blank-after-host-restart.png` 同形） |
+| 07:04:58 | 重进会话后 | `ok` | **空** |
+| 07:07:25 | 宿主重启后 24 秒 | `hi` | **空** |
+| 07:10:2x | 主动断开并重连后 | `hi` | 历史在，回复正常（`evidence/checks-14-clean-send-reply.png`） |
+
+这是 `device.md` §6.1 已修缺陷的**残余路径**：那一轮的第二半修法（打开会话时把订阅
+切到该会话 scope）只改了手机端，连接被重建后两侧对订阅 scope 的理解会再次走偏。
+本轮只记录操作序列与两侧计数，**没有**抓包或加桩验证机制，修法方向留给后续定位。
 
 **观察项**：探针时刻中继 `streams:4`，8 次切换后旧订阅是否立即回收未核实，
 不据此下结论（`docs/relay.md` 已记该观察项）。
@@ -52,23 +83,28 @@ Android 表面尺寸汇报/重绘路径（`third_party/mygo/internal/mobile`）�
 
 | 交互 | 结论 | 档位 |
 | --- | --- | --- |
-| 发送消息 | 可用（真机点系统键盘 + 发送按钮；`adb input text` 对 MyGo 自绘输入框无效） | 实测 |
-| 切换会话 | 可用（8 轮真机） | 实测 |
-| 新建会话 | 入口存在；本轮**未逐项真机验证**新建后的会话切换 | 部分验证 |
-| 停止 | 单测覆盖（`stop` 语义、重复 stop 无副作用） | 单测，未真机点按 |
-| 复制文本 | **已实现**（2026-12-01）：每条消息作者行右侧一个「复制」，点按把该条正文写进系统剪贴板并就地变「已复制」1.5 秒；真机点按后粘回输入框，内容正是那条正文 | 实测（真机 + 单测，见 `docs/investigations/mobile-copy-2026-12-01/`） |
+| 发送消息 | 可用（真机点系统键盘 + 发送按钮；`adb input text` 与 `input keyevent` 对 MyGo 自绘输入框都无效）。首条回复端到端约 86 秒，期间持续收帧 471 → 512 | 实测（真机 + 真实宿主 + 中继，`evidence/device-checks-2026-12-01.txt` §1a） |
+| 切换会话 | 可用（真机 8 轮 + 本轮 5 轮，同一 PID，frames 519 → 653） | 实测 |
+| 新建会话 | **不可用：手机端没有新建入口**。会话页只有「断开连接」与每一行会话；会话由宿主创建，手机端只显示 | 实测（控件清单 `evidence/checks-list-controls.txt` + 源码 `mobile/`） |
+| 停止 | **不可用：对话页没有停止入口**。可点控件只有返回、断开连接、每条「复制」、发送；`mobile/` 里也没有 run 级命令的下发路径 | 实测（`uiautomator dump` 全量控件 + `mobile/app.go` 的动作清单） |
+| 复制文本 | **已实现**（2026-12-01）：每条消息作者行右侧一个「复制」，点按把该条正文写进系统剪贴板并就地变「已复制」1.5 秒；真机点按后粘回输入框，`uiautomator` 读到的 EditText 与那条回复逐字相等 | 实测（真机 + 单测，见 `docs/investigations/mobile-copy-2026-12-01/` 与本轮 `evidence/checks-07..09`） |
+| 发送（重启之后） | **部分可用**：消息送达宿主、回复也会生成，但发送瞬间正文被清空，需返回列表再进入才看得到 | 实测，缺陷见 §2.2 |
 
 ## 5. 与产品级之间的差距（这张表就是答案）
 
 1. **横屏首帧黑屏**：真机可用但体验破相，需改 vendored MyGo 表面尺寸路径。**2026-12-01 已修**：补丁 26 在 Surface 尺寸变化后补一帧，真机不触摸直接出画，见 `docs/investigations/mobile-rotation-fix-2026-12-01/`。
 2. **平板真机未验证**：目前只有无窗口渲染，不能代表真机视觉。
-3. **恢复耗时未量化**：重启中继/宿主的恢复秒数缺失。
+3. **恢复耗时已量化**（2026-12-01）：重启中继 1.48 s、重启宿主 1.50 s 手机重新订阅上
+   （§2.1）。但**重启之后发送会把正文清空**，这是 `device.md` §6.1 的残余路径，见 §2.2。
 4. **四类错误里三类未真机实测**（证书不符、token 失效、宿主离线）。
-5. **复制文本**：**2026-12-01 已实现**：每条消息一个「复制」入口，走 MyGo 的
+5. **手机端没有停止与新建会话入口**（§4）：远程客户端目前只能读列表、进会话、发消息、
+   复制正文；「停止一个正在跑的 run」与「新建会话」都只在桌面端。这两项不是"未验证通过"，
+   而是产品上还没有这条路径。
+6. **复制文本**：**2026-12-01 已实现**：每条消息一个「复制」入口，走 MyGo 的
    `ui.Context.WriteClipboardThen` 写系统剪贴板（MyGo 不需要新补丁），真机点按 + 粘回
    输入框核对通过，见 `docs/investigations/mobile-copy-2026-12-01/report.md`。仍未做的是
    拖选/只复制一句（自绘文本没有系统选择手柄）与英文界面真机点按。
-6. **帧率 120Hz 未达标**：数字见 `requirements-host-mobile.md` §7，判分基准待定，
+7. **帧率 120Hz 未达标**：数字见 `requirements-host-mobile.md` §7，判分基准待定，
    设备侧 `appRequestRefreshRateRange=[0 60]` 把应用请求锁在 60Hz。
 
 ## 6. 复现入口
@@ -86,4 +122,14 @@ adb -s MZUSYDUOMF5TDIU8 shell cmd window user-rotation lock 1
 
 # 中继计数
 curl -sS --noproxy '*' https://gcode.yixi.top:27656/healthz
+
+# 手机端输入：只能点系统键盘（input text / input keyevent 都不进 MyGo 的自绘输入框）
+# 先点输入框，再按下列坐标逐键点；完整表见 evidence/device-checks-2026-12-01.txt §1
+adb -s MZUSYDUOMF5TDIU8 shell input tap 440 2100      # 输入框
+adb -s MZUSYDUOMF5TDIU8 shell input tap 644 1862      # h
+adb -s MZUSYDUOMF5TDIU8 shell input tap 939 1445      # 发送（键盘弹出时的按钮位置）
+
+# 两次恢复计时：t0 前读一次 healthz，重启服务，每 0.5 秒探到 streams>=2
+python docs/investigations/relay-only-2026-12-01/evidence/recover-timing.py gcode-relay
+python docs/investigations/relay-only-2026-12-01/evidence/recover-timing.py gcode-server
 ```
