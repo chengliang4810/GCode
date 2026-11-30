@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"gcode/internal/appinfo"
 	"gcode/internal/privacy"
 )
 
@@ -174,6 +175,7 @@ func (c *Client) ListModels(ctx context.Context, provider Provider) ([]string, e
 		return nil, err
 	}
 	request.Header.Set("Accept", "application/json")
+	request.Header.Set("User-Agent", appinfo.UserAgent)
 	wire.headers(request.Header, provider.APIKey)
 	response, err := c.HTTP.Do(request)
 	if err != nil {
@@ -355,6 +357,7 @@ func (g *Gateway) streamAttempt(ctx context.Context, input Request, emit func(De
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")
+	req.Header.Set("User-Agent", appinfo.UserAgent)
 	g.adapter.headers(req.Header, g.provider.APIKey)
 	var capture *wireCapture
 	if g.WireCaptureDirectory != "" {
