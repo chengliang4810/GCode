@@ -1,0 +1,1 @@
+{"hostId":"wpocworx","hostName":"VM-0-7-debian","protocol":{"current":2,"min":2},"app":{"version":"v0.0.8-beta.0.20261130155041-058c852f4ff2","commit":"058c852f4ff2"},"pairing":{"available":true,"required":true},"tls":{"enabled":true},"limits":{"scopeSessions":128,"commandBytes":4194304}}

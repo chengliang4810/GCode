@@ -1,0 +1,19 @@
+# systemctl is-active
+active
+active
+# NRestarts
+NRestarts=0
+ActiveState=active
+
+NRestarts=0
+ActiveState=active
+# versions
+gcode-relay v0.0.8-beta.0.20261130155041-058c852f4ff2 commit=058c852f4ff2
+gcode-server v0.0.8-beta.0.20261130155041-058c852f4ff2 commit=058c852f4ff2
+go=go1.27.3 linux/amd64 schema=1 protocol=2
+# listeners
+LISTEN 0      4096               *:27656            *:*    users:(("gcode-relay",pid=3232326,fd=3))  
+LISTEN 0      4096               *:27655            *:*    users:(("gcode-server",pid=3232331,fd=13))
+# execstart
+ExecStart={ path=/opt/gcode/bin/gcode-server ; argv[]=/opt/gcode/bin/gcode-server --data-dir /opt/gcode/config --listen 0.0.0.0:27655 --tls-cert /etc/letsencrypt/live/gcode.yixi.top/fullchain.pem --tls-key /etc/letsencrypt/live/gcode.yixi.top/privkey.pem --relay wss://gcode.yixi.top:27656 --relay-host-id wpocworx --relay-token-file /opt/gcode/config/relay-token ; ignore_errors=no ; start_time=[Mon 2026-11-30 23:51:23 CST] ; stop_time=[n/a] ; pid=3232331 ; code=(null) ; status=0/0 }
+
