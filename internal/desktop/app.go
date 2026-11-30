@@ -4,7 +4,6 @@ package desktop
 import (
 	"context"
 	"crypto/rand"
-	"errors"
 	"fmt"
 	"log"
 	"maps"
@@ -582,40 +581,23 @@ func (a *App) apply(s contracts.Snapshot) {
 // The streaming tail in applyEvent stays outside on purpose: it appends the text
 // of one block of one message and must not re-apply a whole domain.
 func (a *App) applyEventState(event contracts.Event) bool {
-	if event.Snapshot != nil {
-		a.streamText = nil
-		snapshot := *event.Snapshot
-		// 部分投影：宿主声明这一段自本订阅者上次收到后没有变化，于是它不出现在
-		// 帧里。沿用订阅者手里的集合，别把整段当作“清空”。
-		if event.FilesUnchanged {
-			snapshot.Files = a.state.Files
-		}
-		if event.WorkflowRunsUnchanged {
-			snapshot.WorkflowRuns = a.state.WorkflowRuns
-		}
-		if event.AutomationRunsUnchanged {
-			snapshot.AutomationRuns = a.state.AutomationRuns
-		}
-		a.apply(snapshot)
-		return true
-	}
-	if event.Patch == nil {
-		return false
-	}
-	next := a.state
-	applied, err := contracts.ApplyPatch(&next, *event.Patch)
-	switch {
-	case errors.Is(err, contracts.ErrStalePatch):
-		// A replay after a reconnect re-sends frames this app already merged.
-		// That is the idempotency contract of the applier, not a failure.
-		return false
-	case err != nil:
+	// The fold itself lives in contracts: the remote client folds the same frame
+	// the same way, and a partial snapshot must never mean "clear" in one client
+	// and "keep" in the other.
+	next, changed, err := contracts.FoldEvent(a.state, event)
+	if err != nil {
 		// The frame names a domain this build cannot merge, so the two sides
 		// disagree about the schema. Reporting beats projecting a wrong state.
 		a.errorText = err.Error()
 		return false
-	case !applied:
+	}
+	if !changed {
 		return false
+	}
+	if event.Snapshot != nil {
+		a.streamText = nil
+		a.apply(next)
+		return true
 	}
 	if slices.ContainsFunc(event.Patch.Domains, func(domain contracts.DomainPatch) bool {
 		return domain.Domain == contracts.DomainMessages

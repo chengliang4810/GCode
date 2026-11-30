@@ -369,34 +369,17 @@ func (c *Client) storeSnapshot(snapshot contracts.Snapshot) {
 	c.localMu.Unlock()
 }
 
-// adoptFrame folds one decoded frame into the local mirror. A frame that
-// carries a whole snapshot replaces the mirror and aligns its revision; a frame
-// that carries a patch merges it. A stale patch is normal: a reconnect replays
-// frames the mirror already holds, and the patch contract is idempotent. Any
-// other failure is returned so the caller can report it instead of passing a
-// frame that left the mirror wrong.
+// adoptFrame folds one decoded frame into the local mirror through the same
+// contracts.FoldEvent the desktop shell uses. A whole snapshot replaces the
+// mirror and aligns its revision, keeping the collections the host declared
+// unchanged for this subscriber; a patch merges into it. A stale patch is
+// normal: a reconnect replays frames the mirror already holds, and the patch
+// contract is idempotent. Any other failure is returned so the caller can report
+// it instead of passing a frame that left the mirror wrong.
 func (c *Client) adoptFrame(event contracts.Event) error {
-	switch {
-	case event.Snapshot != nil:
-		c.storeSnapshot(*event.Snapshot)
-		return nil
-	case event.Patch != nil:
-		if err := c.applyPatch(*event.Patch); err != nil && !errors.Is(err, contracts.ErrStalePatch) {
-			return err
-		}
-		return nil
-	default:
-		return nil
-	}
-}
-
-func (c *Client) applyPatch(patch contracts.PatchSet) error {
 	c.localMu.Lock()
 	defer c.localMu.Unlock()
-	// Merge a copy first: a patch that names an unknown domain must not leave
-	// the domains it did understand half applied.
-	next := c.local
-	_, err := contracts.ApplyPatch(&next, patch)
+	next, _, err := contracts.FoldEvent(c.local, event)
 	if err != nil {
 		return err
 	}
@@ -491,7 +474,7 @@ func (c *Client) Subscribe(ctx context.Context, sessionIDs ...string) (<-chan co
 			select {
 			case <-streamCtx.Done():
 				return false
-			case events <- contracts.Event{SchemaVersion: contracts.SchemaVersion, Kind: kind}:
+			case events <- contracts.Event{Kind: kind}:
 				return true
 			}
 		}
@@ -518,12 +501,11 @@ func (c *Client) Subscribe(ctx context.Context, sessionIDs ...string) (<-chan co
 					// 一个不能应用的帧说明两侧的域已经分叉：继续投影会展示错误的状态，
 					// 丢掉它又是静默的。协议用 error 帧表达这件事，调用方必须看到。
 					event = contracts.Event{
-						SchemaVersion: contracts.SchemaVersion,
-						Kind:          "error",
-						Error:         err.Error(),
-						Text:          err.Error(),
-						Revision:      event.Revision,
-						Sequence:      event.Sequence,
+						Kind:     "error",
+						Error:    err.Error(),
+						Text:     err.Error(),
+						Revision: event.Revision,
+						Sequence: event.Sequence,
 					}
 				}
 				reconnect.reset()
