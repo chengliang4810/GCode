@@ -77,7 +77,7 @@ HTTP 200, ssl_verify_result=0（证书有效，CN=gcode.yixi.top，Let's Encrypt
 | `POST /v1/pair` | `HTTP 200`，设备 `dev_6gqnx2q3`（`admin`，`acceptance-phone-3`） |
 | 令牌可用 | `/v1/health` 200、`/v1/devices` 200、`/v1/snapshot` 200（199 874 B） |
 | 设备表 | 3 台：`ops-laptop`、`GCode Mobile`、`acceptance-phone-3`（中途失败的 `acceptance-phone`、`acceptance-phone-2` 已用 `/v1/devices/revoke` 撤销） |
-| 令牌处理 | 只落在 `D:/dev/gcode-acceptance/token`（仓库外），未进日志、未进本页 |
+| 令牌处理 | 只落在 `D:/dev/gcode-acceptance/token`（仓库外），未进日志、未进本页；验收结束后已删除该文件与配对码副本，凭据只剩宿主 `devices.json` 里的 sha256 和手机自己的 `connect.json` |
 
 ### 4.3 中继
 
@@ -224,7 +224,6 @@ dumpsys SurfaceFlinger --latency "SurfaceView[dev.gcode.mobile/dev.mygo.MyGoActi
    OPPO 对非白名单应用限帧是常见因素）。这条留给下一轮，不在本页下结论。
 
 ## 7. 未通过 / 未验证
-
 ### 7.1 横屏与平板（设备限制）
 
 `wm size 2400x1080`、`settings put system user_rotation 1` 在这台 OPPO 上都被拒：
@@ -259,6 +258,15 @@ java.lang.SecurityException: com.android.shell was not granted this permission: 
 | `-race` | 未跑：本机与服务器均无可用 cgo 工具链（与既有口径一致） |
 | 手机端登录态持久化 | 已验：`connect.json` 写入后再次 `gcode://connect?host=…`（不带 code）可直接连上 |
 | 应用冷启动首屏 | 未单独计时 |
+
+### 7.5 在设备上留下的状态
+
+| 变更 | 原因 | 是否可逆 |
+| --- | --- | --- |
+| 安装 `dev.gcode.mobile` 0.0.8（覆盖安装 3 次） | 验收本身 | `adb uninstall dev.gcode.mobile` |
+| 允许 GCode 发送通知 | 系统权限弹窗挡住门禁场景，`gfxinfo` 因此只报 1 帧 | 系统设置里关掉 |
+| `am force-stop com.gcode.gcode_mobile` | 旧包（Flutter 时代）会抢前台，干扰截图与 uiautomator | 再打开即可，未卸载、未改数据 |
+| `logcat` 未清理 | 门禁脚本刻意不改别人正在用的日志缓冲 | — |
 
 ## 8. NEEDS_OWNER
 
