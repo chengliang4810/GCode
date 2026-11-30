@@ -2,9 +2,12 @@ package workbench
 
 import (
 	"fmt"
+	"net/netip"
+	"net/url"
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"gcode/internal/assets"
 	"gcode/internal/contracts"
@@ -24,6 +27,8 @@ type browser struct {
 	// its tab title but shows the document title beside the path.
 	pageTitle    string
 	address      string
+	pageURL      string
+	nextURLCheck time.Time
 	view         *mygo.WebView
 	off          []func()
 	zoom         float64
@@ -35,7 +40,7 @@ type browser struct {
 	focusAddress bool
 }
 
-// NormalizeURL accepts public HTTP(S) navigation only. App pages and local files
+// NormalizeURL accepts HTTP(S) navigation only. App pages and local files
 // are deliberately not reachable from the address bar of the external browser.
 func NormalizeURL(raw string) (string, error) {
 	raw = strings.TrimSpace(raw)
@@ -43,7 +48,15 @@ func NormalizeURL(raw string) (string, error) {
 		return "", fmt.Errorf("enter a website address")
 	}
 	if !strings.Contains(raw, "://") {
-		raw = "https://" + raw
+		scheme := "https://"
+		if candidate, err := url.Parse("http://" + raw); err == nil {
+			host := candidate.Hostname()
+			ip, _ := netip.ParseAddr(host)
+			if strings.EqualFold(strings.TrimSuffix(host, "."), "localhost") || ip.Unmap().IsLoopback() {
+				scheme = "http://"
+			}
+		}
+		raw = scheme + raw
 	}
 	target, err := linktarget.Parse(raw)
 	if err != nil || target.Kind != linktarget.Web {
@@ -152,10 +165,7 @@ func (s *State) createBrowserView(b *browser) {
 		page.OnDidNavigate(func(address string) {
 			update(func() {
 				b.stopAnnotation()
-				if b.file == "" {
-					b.data.URL = address
-					b.address = address
-				}
+				b.syncPageURL(address)
 				b.data.Loading = page.IsLoading()
 				b.data.CanGoBack = page.CanGoBack()
 				b.data.CanGoForward = page.CanGoForward()
@@ -163,6 +173,7 @@ func (s *State) createBrowserView(b *browser) {
 		}),
 		page.OnDidFinishLoad(func() {
 			update(func() {
+				b.syncPageURL(page.URL())
 				b.data.Loading = false
 				b.data.Error = ""
 				b.data.CanGoBack = page.CanGoBack()
@@ -178,7 +189,7 @@ func (s *State) createBrowserView(b *browser) {
 				e.PreventDefault()
 				return
 			}
-			update(func() { b.stopAnnotation(); b.data.Loading = true; b.data.Error = "" })
+			update(b.stopAnnotation)
 		}),
 	)
 	if b.file != "" {
@@ -194,7 +205,45 @@ func (s *State) createBrowserView(b *browser) {
 	}
 }
 
-// allowsNavigation accepts public HTTP(S) addresses. A file preview also follows
+func (b *browser) syncPageURL(address string) {
+	if b.file != "" || address == "" || address == b.pageURL {
+		return
+	}
+	if _, err := NormalizeURL(address); err != nil {
+		return
+	}
+	b.pageURL = address
+	if b.address == b.data.URL {
+		b.address = address
+	}
+	b.data.URL = address
+}
+
+// Native document-commit events don't cover every SPA history change.
+// Check the native URL only while this tab is visible.
+func (b *browser) refreshPageURL(c *ui.Context) {
+	if b.view == nil || b.file != "" || b.data.Error != "" {
+		return
+	}
+	now := c.Now()
+	if !now.Before(b.nextURLCheck) {
+		b.nextURLCheck = now.Add(250 * time.Millisecond)
+		page := b.view.Page()
+		if !page.IsLoading() {
+			previousURL := b.pageURL
+			b.syncPageURL(page.URL())
+			if b.pageURL != previousURL {
+				b.stopAnnotation()
+				b.data.Loading = false
+				b.data.CanGoBack = page.CanGoBack()
+				b.data.CanGoForward = page.CanGoForward()
+			}
+		}
+	}
+	c.After(b.nextURLCheck.Sub(now))
+}
+
+// allowsNavigation accepts HTTP(S) addresses. A file preview also follows
 // the file URLs its own document loads, but the address bar stays HTTP-only.
 func (b *browser) allowsNavigation(address string) bool {
 	if _, err := NormalizeURL(address); err == nil {
@@ -228,6 +277,7 @@ func (s *State) browserView(c *ui.Context, id string) {
 	if b == nil {
 		return
 	}
+	b.refreshPageURL(c)
 	p := s.palette()
 	if b.annotation != nil {
 		c.OnShortcut(0, ui.KeyEscape, b.stopAnnotation)
@@ -264,7 +314,7 @@ func (s *State) browserView(c *ui.Context, id string) {
 				s.navigateBrowser(b)
 			}
 		}).Children(func() { ui.Icon(c, assets.Icon("refresh")).Size(14, 14).TextColor(p.Muted) })
-		ui.Row(c).Grow(1).Height(24).Padding(0, 8).Gap(6).AlignItems(ui.Center).Radius(6).Background(sourceInk(p.Dark, .035)).Children(func() {
+		ui.Row(c).Grow(1).MinWidth(0).Height(24).Padding(0, 8).Gap(6).AlignItems(ui.Center).Radius(6).Background(sourceInk(p.Dark, .035)).Children(func() {
 			if b.file != "" {
 				// A preview shows the host path the file was opened from; it is
 				// not an editable address.
@@ -277,7 +327,7 @@ func (s *State) browserView(c *ui.Context, id string) {
 				return
 			}
 			ui.Icon(c, assets.Icon("globe")).Size(12, 12).TextColor(p.Faint)
-			in := ui.TextInputBase(c.Key("browser-address:"+id), &b.address).Bind(&b.addressInput).Label(tr(c, "Website address")).Placeholder(tr(c, "Enter URL")).Grow(1).FontSize(design.TextSize(c, design.TextBase)).OnSubmit(func() { s.navigateBrowser(b) })
+			in := ui.TextInputBase(c.Key("browser-address:"+id), &b.address).Bind(&b.addressInput).Label(tr(c, "Website address")).Placeholder(tr(c, "Enter URL")).Grow(1).MinWidth(0).FontSize(design.TextSize(c, design.TextBase)).OnSubmit(func() { s.navigateBrowser(b) })
 			if b.focusAddress {
 				in.Focus()
 				b.focusAddress = false
@@ -357,12 +407,12 @@ func (s *State) navigateBrowser(b *browser) {
 		s.createBrowserView(b)
 		return
 	}
-	if b.view != nil {
-		b.data.Loading = true
-		if err := b.view.Page().LoadURL(address); err != nil {
-			b.data.Error = err.Error()
-			b.data.Loading = false
-		}
+	page := b.view.Page()
+	b.pageURL = page.URL()
+	b.data.Loading = true
+	if err := page.LoadURL(address); err != nil {
+		b.data.Error = err.Error()
+		b.data.Loading = false
 	}
 }
 
