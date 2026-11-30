@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"gcode/internal/contracts"
+	"gcode/internal/remote"
 	"gcode/internal/storage"
 )
 
@@ -51,6 +52,44 @@ func (m *Connections) ConnectionInfo(ctx context.Context) (contracts.ConnectionI
 	}
 	return contracts.ConnectionInfo{URL: m.config.URL, Enabled: m.config.Enabled, HasToken: m.config.Token != "", ActiveURL: m.active, Pending: target != m.active}, nil
 }
+
+// PairDevice performs the host pairing exchange and saves the credential it
+// received. The token is never logged and never returned to the UI: the saved
+// connection is the only place it lives.
+func (m *Connections) PairDevice(ctx context.Context, input contracts.PairDeviceInput) (contracts.ConnectionInfo, error) {
+	if err := ctx.Err(); err != nil {
+		return contracts.ConnectionInfo{}, err
+	}
+	address := strings.TrimRight(strings.TrimSpace(input.Address), "/")
+	code := strings.TrimSpace(input.PairingCode)
+	name := strings.TrimSpace(input.DeviceName)
+	if address == "" {
+		return contracts.ConnectionInfo{}, errors.New("enter the host address")
+	}
+	if len(code) != 8 {
+		return contracts.ConnectionInfo{}, errors.New("enter the 8-character pairing code")
+	}
+	if name == "" {
+		return contracts.ConnectionInfo{}, errors.New("enter a device name")
+	}
+	if _, err := contracts.ValidateRemoteURL(address); err != nil {
+		return contracts.ConnectionInfo{}, err
+	}
+	client, err := remote.NewPairingClient(address)
+	if err != nil {
+		return contracts.ConnectionInfo{}, err
+	}
+	defer client.Close()
+	if _, err := client.Pair(ctx, code, name); err != nil {
+		return contracts.ConnectionInfo{}, err
+	}
+	token := client.DeviceToken()
+	if err := m.ConfigureConnection(ctx, contracts.ConnectionInput{URL: address, Token: token, Enabled: true}); err != nil {
+		return contracts.ConnectionInfo{}, err
+	}
+	return m.ConnectionInfo(ctx)
+}
+
 func (m *Connections) ConfigureConnection(ctx context.Context, input contracts.ConnectionInput) error {
 	if err := ctx.Err(); err != nil {
 		return err
