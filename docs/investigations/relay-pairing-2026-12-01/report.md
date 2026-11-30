@@ -88,6 +88,17 @@ OK  the freshly paired device used its new token on the deployed relay
 随后把宿主 `devices.json` 同步到中继目录并重启中继；宿主 1 秒内自动重连
 （`relay disconnected … cause=EOF` → `relay connected`），`/healthz` 恢复 `hosts:1`。
 
+收口复核（2026-12-01 05:41，收尾时从本机探一次）：
+
+```console
+$ curl -sS --noproxy '*' https://gcode.yixi.top:27656/healthz
+{"status":"ok","hosts":1,"streams":1,"pairs":0,"frames":48}
+```
+
+`hosts:1` 说明宿主仍在册；`frames:48` 是重启后的累计（重启前记录过 1184），
+`streams:1` 是一条客户端流（手机还连着），`pairs:0` 表示收尾时没有配对流。
+这条只说明服务在线，不构成新的功能验收。
+
 ### 4.3 真机（OPPO PDKM00，Android 12）
 
 `evidence/device.txt`：APK `gcode-0.0.8.apk`，sha256 `97ac38ef…babece`，
@@ -134,6 +145,9 @@ adb shell "am start -a android.intent.action.VIEW \
    的设备在下一次重启后连不上（宿主自己的表始终是权威）。真机复验走的是"先同步再重启"。
 3. 通告表上限 64 台，满时整表清空（最近一次配对可能随之消失，直到下次同步）。
 4. 本机无 gcc/cgo，`-race` 未执行；并发靠重复运行与锁边界。
+
+另：`/healthz` 的 `streams` 在收口前一度看到 4 条（两小时内的旧订阅是否延迟回收未核实），
+只作为观察项记录，本轮没有据此下结论。
 5. 桌面端只在回环用例里验过经中继配对，**没有**用真桌面连公网中继跑一轮。
 6. 配对流没有做"码读错几次就断"的额外计数：宿主已有按来源的失败计数与 15 分钟冷却
    （`internal/remote/pairing.go`），中继只做到达窗口。
