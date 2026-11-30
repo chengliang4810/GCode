@@ -150,39 +150,43 @@ adb shell "am start -a android.intent.action.VIEW \
 放进包装器缓存并在 `mobile/.mygo/android/` 放一个等价的 `gradlew.bat`（该目录被
 `.gitignore` 忽略，不进仓库）。上游补齐后删除该绕过。
 
-## 6. 未做（不得当成已完成）
+## 6. 已完成与仍未做（未做的不得当成已完成）
 
 已完成（2026-12-01 真机，证据见 `docs/investigations/mygo-mobile-2026-12-01/`）：
 配对、会话列表、经公网直连宿主完成一轮真实任务（图书系统，真实供应商）、对话回看、
-竖屏截图。以下仍未做：
+竖屏截图。
 
-1. **中继路径与首次配对都已真机复验（2026-12-01）**：真机经公网中继连接、跑完两轮真实任务
-   并核对宿主文件，随后的两处修正（`messagesUnchanged` 折叠、打开会话换 scope）也已重打包上
-   同一台真机复验：发送后历史不清空、回复流式到达、返回再进无需重拉
-   （`docs/investigations/relay-only-2026-12-01/evidence/fix-2026-12-01.txt`）。
-   **首次配对已放开**：新手机经中继的配对路由（`docs/relay.md` §3）把宿主现签的配对码换成
-   设备令牌；宿主只在这条流上服务 `POST /v1/pair`，中继按来源限速且每宿主只允许一条。
-   手机侧入口是 `mobile/link.go` 的 `open` + `mobile/tunnel.go` 的 `pairTunnelDialer`，
-   用例 `TestPairingThroughTheRelaySavesTheToken`。真机配对的证据见
-   `docs/investigations/relay-pairing-2026-12-01/report.md`。
-2. **门禁运行器未切到 SurfaceFlinger**：`scripts/mobile-frame-gate` 仍用 `gfxinfo`
+已完成（2026-12-01，中继路径）：真机经公网中继连接、跑完两轮真实任务
+并核对宿主文件，随后的两处修正（`messagesUnchanged` 折叠、打开会话换 scope）也已重打包上
+同一台真机复验：发送后历史不清空、回复流式到达、返回再进无需重拉
+（`docs/investigations/relay-only-2026-12-01/evidence/fix-2026-12-01.txt`）。
+
+已完成（2026-12-01，首次配对）：新手机经中继的配对路由（`docs/relay.md` §3）把宿主现签的
+配对码换成设备令牌；宿主只在这条流上服务 `POST /v1/pair`，中继按来源限速且每宿主只允许一条。
+手机侧入口是 `mobile/link.go` 的 `open` + `mobile/tunnel.go` 的 `pairTunnelDialer`，
+用例 `TestPairingThroughTheRelaySavesTheToken`。真机配对的证据见
+`docs/investigations/relay-pairing-2026-12-01/report.md`。
+
+以下仍未做：
+
+1. **门禁运行器未切到 SurfaceFlinger**：`scripts/mobile-frame-gate` 仍用 `gfxinfo`
    （真机只报 1 帧）；真机数字是手动采样 + `-evidence` 复评得到的，运行器端到端未走通。
-3. **横屏已取得真机截图，平板仍不可得**：`wm size` / `settings put` 仍被拒
+2. **横屏已取得真机截图，平板仍不可得**：`wm size` / `settings put` 仍被拒
    （`WRITE_SECURE_SETTINGS` / `WRITE_SETTINGS`），但 `adb shell cmd window user-rotation lock 1`
    可用，所以横屏能在真机上复现（2026-12-01 实测，见
    `docs/investigations/mobile-shapes-2026-12-01/report.md` §2）。平板没有设备、也不能改分辨率，
    证据只有无窗口渲染（同页 §4），它证明布局能构建、控件齐全、输入行伸展，
    **不证明真机视觉**。
-4. **横屏首帧黑屏（未修）**：竖屏转横屏后画面全黑，要一次触摸才出画；横转竖正常，
+3. **横屏首帧黑屏（未修）**：竖屏转横屏后画面全黑，要一次触摸才出画；横转竖正常，
    两版 APK 都复现。根因在 MyGo 的 Android 表面尺寸汇报/重绘路径，不在 `mobile/`；
    候选修法与代价见 `docs/investigations/mobile-shapes-2026-12-01/report.md` §3。
-5. **`idle` / `fling` 场景未实现**：仓库只有 `framegate` 一个场景。
+4. **`idle` / `fling` 场景未实现**：仓库只有 `framegate` 一个场景。
 5. **历史分页未接**：打开会话时用的是该会话 scope 订阅的首帧快照（它带整份会话正文），
    屏幕只投影最新 `transcriptLimit` 条；`GET /v1/state/messages` 的分页入口留给下一轮，
    长会话的首帧体积因此没有上界（协议 §5.1 给 `snapshot` 的目标是外壳 + 尾部，实现还没
    按尾部裁剪 scoped 快照）。
 6. **富内容未渲染**：代码块高亮、表格、图片、终端、问题卡片都只有一行摘要。
-7. **i18n 已覆盖手机端自己的错误文案（2026-12-01，§3.1）**：界面只说界面语言，宿主与传输
-   的原文保留在第二行不翻译。仍未做的是按**错误码**翻译宿主错误：宿主`error` 帧目前只发
-   文本，没有稳定的码可映射。
+7. **宿主错误码未翻译（2026-12-01 部分完成，§3.1）**：界面只说界面语言，宿主与传输
+   的原文保留在第二行不翻译；手机端自己的错误文案已全部走 i18n。仍未做的是按**错误码**
+   翻译宿主错误：宿主 `error` 帧目前只发文本，没有稳定的码可映射。
 8. **后台与通知**：断开后不重连、不订阅通知，重连是用户点的动作。

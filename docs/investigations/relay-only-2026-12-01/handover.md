@@ -77,24 +77,27 @@ curl: (7) Failed to connect to gcode.yixi.top:27655 after 2062 ms: Could not con
 
 1. **长会话 scoped 首帧体积**：打开会话的订阅带整份会话正文，协议 §5.1 的
    "外壳 + 尾部裁剪"未实现（`docs/mobile-client.md` §6.5）。
-2. **新手机首次配对**：见 §5 第 4 项，鉴权契约未定。
-3. **桌面端经公网中继连真实宿主跑一轮**：`cutover.md` §6 第 2 条。
-4. **证书续期后宿主换证书**：未演练，宿主需重启换证书（`cutover.md` §6 第 4 条）。
-5. **帧率**：本轮未重测；上一轮数字未达标，判分基准待定（`requirements-host-mobile.md` §7）。
-6. **横屏/平板真机截图、`idle`/`fling` 场景、历史分页、富内容、重连与通知**：
-   `docs/mobile-client.md` §6 第 2–8 条。
-7. **`-race`**：本机无 gcc/cgo，跑不了；Linux 侧需另跑。
+2. **桌面端经公网中继连真实宿主跑一轮**：`cutover.md` §6 第 2 条（经中继首次配对已有本机用例，
+   见 `docs/investigations/relay-pairing-2026-12-01/report.md` §6 第 5 条）。
+3. **证书续期后宿主换证书**：未演练，宿主需重启换证书（`cutover.md` §6 第 4 条）。
+4. **帧率**：本轮未重测；上一轮数字未达标，判分基准待定（`requirements-host-mobile.md` §7）。
+5. **平板真机、`idle`/`fling` 场景、历史分页、富内容、重连与通知**：
+   `docs/mobile-client.md` §6 第 2、4–8 条。横屏真机截图已于 2026-12-01 取得
+   （`docs/investigations/mobile-shapes-2026-12-01/report.md` §2），平板仍不可得。
+6. **`-race`**：本机无 gcc/cgo，跑不了；Linux 侧需另跑。
+
+> 2026-12-01 校正：「新手机首次配对」已由 D-14 解决（§1 表格第 4 行），不再列在未验证里。
 
 ## 4. 复现命令
 
 ```sh
 # 1. 构建与测试（本轮收口实测全绿；engine 约 120 s）
 go build ./...
-go vet ./mobile/... ./internal/contracts/... ./internal/engine/... \
-  ./internal/mock/... ./internal/remote/...
+go vet ./...
 go test ./mobile/... ./internal/contracts/... ./internal/engine/... \
   ./internal/mock/... ./internal/remote/... ./internal/i18n/... \
-  ./internal/relay/... ./internal/relaydial/...
+  ./internal/relay/... ./internal/relaydial/... ./internal/appconfig/... \
+  ./cmd/gcode-server/...
 go test ./internal/desktop -run 'Test(SettingsControls|InspectSettingsControls)'
 
 # 2. 重打包 APK（Windows；go tool mygo 会报 executable not found，单独编出来再跑）
@@ -122,21 +125,22 @@ curl -sS --noproxy '*' https://gcode.yixi.top:27656/healthz
    定的是以后怎么判（`requirements-host-mobile.md` §7）。
 3. **证书续期后宿主何时重启**：两个服务都只在启动时读证书；宿主重启会把正在跑的任务
    标为中断，打断窗口由业主定。
-4. **新手机首次配对走哪条路**：中继只认宿主已签发的令牌，公网直连已关，三种形状与代价
-   见 `device.md` §6.3；本轮推荐"中继放行未认证配对流（只允许 `POST /v1/pair`、限速、
-   失败即断）+ 宿主签发一次性配对链接作为码的传递方式"。
-   **选定后先改 `docs/relay.md` §2/§3 的鉴权契约，再实现。**
+
+> 2026-12-01 校正：原第 4 项「新手机首次配对走哪条路」已拍板为方案 B 并同日实现验收
+> （D-14，`docs/requirements-host-mobile.md` §2、`docs/relay.md` §2.1/§3/§6.1、
+> `docs/investigations/relay-pairing-2026-12-01/report.md`），因此从待决策清单移出。
 
 ## 6. 下一轮入口
 
 按依赖顺序：
 
-1. 配对鉴权契约（等 §5 第 4 项拍板）。
-2. scoped 首帧按"外壳 + 尾部"裁剪，给长会话一个体积上界（`docs/mobile-client.md` §6.5）。
-3. 桌面端经公网中继连真实宿主跑一轮（`cutover.md` §6 第 2 条）。
-4. 门禁运行器切 SurfaceFlinger、`idle`/`fling` 场景、横屏/平板真机截图
-   （`docs/mobile-client.md` §6 第 2–4 条）。
-5. 历史分页、富内容、重连与通知（`docs/mobile-client.md` §6 第 5–8 条）。
+1. scoped 首帧按"外壳 + 尾部"裁剪，给长会话一个体积上界（`docs/mobile-client.md` §6.5）。
+2. 桌面端经公网中继连真实宿主跑一轮（`cutover.md` §6 第 2 条）。
+3. 门禁运行器切 SurfaceFlinger、`idle`/`fling` 场景、平板真机截图
+   （`docs/mobile-client.md` §6 第 1–2、4 条）。横屏真机截图已完成。
+4. 历史分页、富内容、重连与通知（`docs/mobile-client.md` §6 第 5–8 条）。
+
+> 2026-12-01 校正：原第 1 项「配对鉴权契约」已随 D-14 落地并验收，从入口清单删除。
 
 ## 7. 本轮提交
 
