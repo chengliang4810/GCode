@@ -114,6 +114,33 @@ gcode-relay --data-dir /opt/gcode/relay \
 
 控制帧只在连接状态变化时出现，不在数据路径上。
 
+### 5.3 字节流模式（宿主与客户端现在都用它）
+
+隧道里要跑 TLS，而 TLS 需要 `net.Conn` 语义（`Read`/`Write`、读写截止时间、`LocalAddr`/
+`RemoteAddr`），不是"收发整帧"的 API。两侧因此各有一个流入口，帧格式**没有变化**：
+
+| 入口 | 谁用 | 行为 |
+| --- | --- | --- |
+| `(*relay.Conn).AcceptStream()` | 宿主 | 连接第一次被要求接受流时启动唯一读循环，按 16 字节前缀把帧分给对应的流；返回值为 `net.Conn` |
+| `(*relay.Conn).OpenStream()` | 客户端 | 复用一个 `Conn` 类型，把该连接的流当作一条连接来读写；每开一条流就是中继上的一条客户端记录 |
+
+- 宿主侧 `stream{op:open}` 变成一次 `AcceptStream` 的返回；`stream{op:close}` 收成 `io.EOF`。
+- 宿主关流时把 `stream{op:close}` 送回中继，中继据此关闭对应的客户端连接：对端在 TLS 层
+  看到的是收尾，而不是"一直等字节"。
+- 一次写入按 32 KiB 分帧（`hostStreamChunkBytes`）：中继每条 peer 队列只有 1 MiB，单帧
+  太大就会把整条连接按 1013 踢掉。
+- **一条流最多积压 1 MiB 净荷**（`hostStreamQueueBytes`）：消费者失速只断这一条流
+  （`ErrStreamOverflow`），其它流和整条连接不受牵连。这是每流上限，不替代 §6 的每连接队列上限。
+- 流模式一旦启动，同一连接的 `Send`/`Receive` 消息帧 API 返回 `ErrMessageMode`，
+  不再和读循环抢字节；两者不能混用。
+- 一条客户端连接只有一条流：再次 `OpenStream` 返回 `ErrStreamDuplicate`。所以客户端
+  每个请求各建一条中继连接（而不是复用一个连接开多条流）——事件订阅会长期占住自己那条，
+  共用会把后面的请求堵住。
+
+实测（本机回环真进程）：宿主在两个真实二进制之间按字节流接受隧道，客户端在流内完成
+TLS 并拿到 `GET /v1/handshake` 200；中继 `/healthz` 的 `frames` 随之增长。证据见
+`docs/investigations/relay-acceptance-2026-12-01/`。
+
 ## 6. 上限与背压
 
 | 项 | 取值 | 理由 |
@@ -139,7 +166,8 @@ gcode-relay --data-dir /opt/gcode/relay \
 
 ## 7. 部署
 
-已部署形态（2026-11-30，成都腾讯云 `162.14.111.215`，与宿主同机）：
+已部署形态（2026-11-30，成都腾讯云 `162.14.111.215`，与宿主同机；**2026-12-01 升级到
+`058c852f`**，中继含字节流模式，宿主同版本以 `--relay` 接入）：
 
 | 路径 | 内容 | 属主 / 权限 |
 | --- | --- | --- |
@@ -174,13 +202,16 @@ ExecStart=/opt/gcode/bin/gcode-relay --data-dir /opt/gcode/relay --listen 0.0.0.
 4. 证书续期后必须重启中继（没有热加载）；同机部署用 deploy 钩子
    `/etc/letsencrypt/renewal-hooks/deploy/restart-gcode-relay.sh` 代办。
    钩子刻意**不重启 `gcode-server`**：宿主重启会取消在跑的执行并标 `interrupted`。
-5. 宿主侧的中继客户端尚未接入（见 §8），当前中继可独立运行并由 `--version`、
-   `/healthz` 与单测验证。
+5. **宿主侧现在主动拨号**（`cmd/gcode-server --relay`，见 `docs/host-deployment.md` §7.1）：
+   `--relay wss://<中继>:27656 --relay-host-id <hostID> --relay-token-file <0600 文件>`，
+   并配 `--tls-cert/--tls-key` 或 `--tls-self-signed` —— 隧道里必须有 TLS，否则拒绝启动。
+   宿主的本地监听保持 `127.0.0.1:27655`，公网入口只剩中继。
+6. 令牌作用域：宿主登记需要 **admin**，而只有首台配对设备是 admin（后续码配对出来的是
+   control）。那个令牌是首台设备配对时返回的一次性可见值，必须当场留存到
+   `relay-token` 文件；丢了只能清空 `devices.json` 重新配对。
 
 ## 8. 已知限制（本轮未做）
 
-- **宿主侧接入未做**：`cmd/gcode-server` 还没有 `--relay` 旗标。中继的客户端封装
-  （`relay.DialHost` / `DialClient`）已可用，接入属于下一阶段的移动端地基工作。
 - **反向流控未做**：宿主按客户端流分派是靠 stream 前缀，中继不感知哪个流是订阅、
   哪个流是命令；真正的订阅限流仍在宿主侧（`maxStreamsPerDevice`）。
 - **中继不计量带宽**：没有按设备的流量统计与配额；公网部署需要时在反代层做。
@@ -188,6 +219,12 @@ ExecStart=/opt/gcode/bin/gcode-relay --data-dir /opt/gcode/relay --listen 0.0.0.
   一次独立的表结构改造。
 - **监听安全检查与 `gcode-server` 各有一份实现**：等 `internal/remote.CheckListenerSecurity`
   落地后合并，本轮为避免与并行改动冲突没有抽取。
+- **每设备只有一条流**：一条客户端连接只有一条流（§5.3），所以客户端按"每个请求一条
+  中继连接"使用。一次订阅会把该连接的流占满，这是移动端每个请求各拨一次中继的原因。
+- **宿主重连期间没有入站**：中继重启或网络抖动时，宿主的隧道断一截（退避 1→30 秒），
+  这段时间新客户端会收到 `503 host-offline`；宿主进程、会话与在跑任务都不受影响。
+- **`gcode-relay` 不支持优雅热加载**：设备表、证书、host id 都只在启动时读一次，
+  任何一项变更都要 `systemctl restart gcode-relay`。
 
 ## 9. 验证
 
@@ -205,15 +242,45 @@ make check-server-deps   # 等价于 go run scripts/check-server-deps.go
 覆盖：两端 loopback 双向转发、标准第三方客户端（`golang.org/x/net/websocket`）互通、
 无效 token、作用域不足、未知 host id、宿主离线、超大帧拒绝（1009）、待发队列的帧数
 与字节上限（1013）、宿主离开时客户端收到 4503、宿主重连替换旧连接（4409）、每宿主
-流数上限、伪造 stream 前缀（4404）、`/healthz` 计数。
+流数上限、伪造 stream 前缀（4404）、`/healthz` 计数；字节流模式另有双向净荷、多流隔离、
+两端各自收尾、消息 API 拒绝、宿主连接不得开流等用例（`internal/relay/host_stream_test.go`）。
 
 本机没有 C 编译器，`-race` 未执行；并发路径靠显式锁边界（每连接单读、单写、队列
 用原子计数）与重复运行 `-count=5` 验证。
 
-真实部署（2026-11-30，公网 27656）实测：`/healthz` 200、外网握手拿到有效 LE 证书、
-明文请求被拒、未带/伪造 token 均 401、重启后 `NRestarts=0`、`gcode-server` 未被影响。
-证据与复现步骤见 `docs/investigations/relay-deploy-2026-11-30/`。
+### 9.1 端到端（真进程，本机回环）
 
-**注意口径**：那次部署只证明"公网能到中继、TLS 与鉴权正确、进程稳定"。宿主侧 `--relay`
-尚未接入，所以**没有任何一帧被真实转发过**（`/healthz` 的 `hosts`/`streams`/`frames` 全程 0），
-也没有用真实设备 token 做过正向鉴权。中继的转发正确性目前只有单测证据。
+```sh
+go run ./scripts/relay-acceptance        # 三个真进程：中继 + 宿主 + 客户端
+```
+
+它按部署形态跑一遍：宿主先只监听回环完成配对，把 `host.json`/`devices.json` 复制到中继
+自己的目录，中继起来后宿主带 `--relay` 注册；客户端经中继开流、在流里与宿主完成 TLS、
+拿到 `/v1/handshake` 200 与带令牌的 `/v1/snapshot` 200；随后断开客户端再连一次，最后
+杀掉中继并重启，等宿主自己按退避重连回来。任何一步失败即非零退出，进程日志留在运行目录。
+
+实测（2026-12-01，本机）：10 步全过，中继计数 `hosts=1 streams=1 frames=15`，连跑 3 遍
+一致。证据见 `docs/investigations/relay-acceptance-2026-12-01/`。
+
+### 9.2 公网部署
+
+2026-11-30 首次部署（公网 27656）实测：`/healthz` 200、外网握手拿到有效 LE 证书、
+明文请求被拒、未带/伪造 token 均 401、重启后 `NRestarts=0`、`gcode-server` 未被影响。
+当时部署的版本（`1991dae0`）里宿主还没有 `--relay`、中继也还没有字节流模式，
+所以**那次没有一帧被转发过**（`/healthz` 全程 `hosts:0`）。证据见
+`docs/investigations/relay-deploy-2026-11-30/`。
+
+2026-12-01 升级到 `058c852f` 并把宿主接到中继上（与宿主同机部署）：
+
+| 项 | 命令 / 判据 | 结果 |
+| --- | --- | --- |
+| 版本 | 两个二进制的 `--version` | `gcode-relay`/`gcode-server` 均为 `commit=058c852f4ff2`，`vcs.modified=false` |
+| 中继计数 | 外网 `GET https://gcode.yixi.top:27656/healthz` | `{"hosts":1,…}`，跑两次客户端后 `frames` 26→52 |
+| 宿主登记 | `journalctl -u gcode-server` | `relay connected: host=wpocworx remote=162.14.111.215:27656` |
+| 隧道内 TLS | `scripts/relay-acceptance -client …` | 用系统信任库校验宿主的 LE 证书通过；`/v1/handshake` 200、带令牌 `/v1/snapshot` 200 |
+| 宿主直连仍在 | `GET https://gcode.yixi.top:27655/v1/handshake` | 200（**暂留**，桌面端还没有拨号器，见 §8） |
+
+证据：`docs/investigations/relay-acceptance-2026-12-01/`。
+
+**仍未验证**：真实手机经公网中继连接（手机只在本机回环与之前的直连验收里跑过）；
+中继与宿主分处两台机器；中继重启期间公网侧的表现（本机回环上验过自动重连）。
