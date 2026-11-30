@@ -39,7 +39,10 @@ import (
 	"strings"
 	"time"
 
+	"gcode/internal/contracts"
 	"gcode/internal/relay"
+	"gcode/internal/relaydial"
+	"gcode/internal/remote"
 )
 
 // The whole run is bounded: a hung process must not hold a terminal forever.
@@ -59,10 +62,11 @@ func main() {
 	clientHostID := flag.String("host-id", "", "host id served by that relay (required with -client)")
 	clientTokenFile := flag.String("token-file", "", "file holding a paired device token (required with -client)")
 	clientServerName := flag.String("server-name", "", "TLS name the host's certificate must carry (default: the relay's host name)")
+	clientPairCode := flag.String("pair-code", "", "also redeem this pairing code over the deployed relay, as a brand-new device would")
 	flag.Parse()
 
 	if *clientRelay != "" {
-		if err := verifyDeployed(*clientRelay, *clientHostID, *clientTokenFile, *clientServerName); err != nil {
+		if err := verifyDeployed(*clientRelay, *clientHostID, *clientTokenFile, *clientServerName, *clientPairCode); err != nil {
 			fmt.Fprintf(os.Stderr, "relay-acceptance: %v\n", err)
 			os.Exit(1)
 		}
@@ -78,7 +82,7 @@ func main() {
 // the acceptance leg that cannot be done on loopback: the certificate must be
 // one the local trust store accepts, and the host id and device token must be
 // the deployed ones.
-func verifyDeployed(relayURL, hostID, tokenFile, serverName string) error {
+func verifyDeployed(relayURL, hostID, tokenFile, serverName, pairCode string) error {
 	if hostID == "" {
 		return errors.New("-client needs -host-id")
 	}
@@ -122,6 +126,42 @@ func verifyDeployed(relayURL, hostID, tokenFile, serverName string) error {
 		return fmt.Errorf("authenticated snapshot through the deployed tunnel = %d, want 200", status)
 	}
 	step("authenticated request through the deployed tunnel returned 200")
+
+	if pairCode == "" {
+		fmt.Println("deployed relay acceptance: PASS")
+		return nil
+	}
+	// The deployed pairing route: a device that holds no credential redeems a
+	// code the host issued, then uses the token it received on the same relay.
+	// The code itself is never printed.
+	target, err := contracts.ParseTarget(relayURL + "#" + hostID)
+	if err != nil {
+		return fmt.Errorf("parse the deployed relay address: %w", err)
+	}
+	pairing, err := remote.NewPairingClientVia(target.Origin, relaydial.PairTunnel(target))
+	if err != nil {
+		return fmt.Errorf("build a pairing client on the deployed tunnel: %w", err)
+	}
+	defer pairing.Close()
+	paired, err := pairing.Pair(ctx, pairCode, "relay-acceptance-public-device")
+	if err != nil {
+		return fmt.Errorf("pair through the deployed relay: %w", err)
+	}
+	if paired.ID == "" {
+		return errors.New("the deployed host returned no device for the pairing exchange")
+	}
+	step("a new device paired through the deployed relay and the host issued it device %s", paired.ID)
+	newToken := pairing.DeviceToken()
+	pairedClient := tunnelClient(relayURL, hostID, newToken, nil, serverName)
+	status, err = tunnelStatus(ctx, pairedClient, "https://"+serverName+"/v1/snapshot", newToken)
+	if err != nil {
+		return err
+	}
+	if status != http.StatusOK {
+		return fmt.Errorf("the deployed relay refused the freshly paired device with %d", status)
+	}
+	step("the freshly paired device used its new token on the deployed relay")
+
 	fmt.Println("deployed relay acceptance: PASS")
 	return nil
 }
@@ -274,7 +314,33 @@ func run(relayBinary, hostBinary, workDirectory string, keep bool) error {
 	}
 	step("authenticated request through the tunnel returned 200")
 
-	// 7. 客户端断开不影响宿主：新连接照常工作。
+	// 7. 新设备经中继配对：中继唯一的无令牌入口。宿主只在这条流上服务
+	// POST /v1/pair，令牌仍然只有宿主签发。
+	newToken, err := pairNewDeviceThroughTheRelay(ctx, relayOrigin, hostID, roots, "127.0.0.1", client, adminToken)
+	if err != nil {
+		return err
+	}
+	newClient := tunnelClient(relayOrigin, hostID, newToken, roots, "127.0.0.1")
+	status, err = tunnelStatus(ctx, newClient, "https://127.0.0.1/v1/snapshot", newToken)
+	if err != nil {
+		return err
+	}
+	if status != http.StatusOK {
+		return fmt.Errorf("the newly paired device got %d on /v1/snapshot, want 200", status)
+	}
+	step("a device with no token paired through the relay and used its new token")
+
+	// 配对路由不是通用入口：同一条通道上其它请求一律 403。
+	status, err = pairingRouteStatus(ctx, relayOrigin, hostID, roots, "127.0.0.1")
+	if err != nil {
+		return err
+	}
+	if status != http.StatusForbidden {
+		return fmt.Errorf("a non-pairing request on the pairing route = %d, want 403", status)
+	}
+	step("the pairing route refused a non-pairing request with 403")
+
+	// 8. 客户端断开不影响宿主：新连接照常工作。
 	client.CloseIdleConnections()
 	if _, err := tunnelGet(ctx, client, "https://127.0.0.1/v1/handshake", ""); err != nil {
 		return fmt.Errorf("the host stopped serving after the previous client left: %w", err)
@@ -667,4 +733,129 @@ func copyFile(from, to string) error {
 
 func step(format string, args ...any) {
 	fmt.Printf("OK  "+format+"\n", args...)
+}
+
+// pairRouteClient opens every connection on the relay's unauthenticated pairing
+// route, inside the host's own TLS. It is what a brand-new device has: no token,
+// no identity, only the code the host issued.
+func pairRouteClient(relayOrigin, hostID string, roots *x509.CertPool, serverName string) *http.Client {
+	transport := &http.Transport{
+		Proxy: nil,
+		DialTLSContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			connection, err := relay.DialPair(ctx, relayOrigin, hostID, relay.DialOptions{Timeout: 15 * time.Second})
+			if err != nil {
+				return nil, err
+			}
+			stream, err := connection.OpenStream()
+			if err != nil {
+				_ = connection.Close()
+				return nil, err
+			}
+			secure := tls.Client(stream, &tls.Config{
+				ServerName: serverName,
+				MinVersion: tls.VersionTLS12,
+				RootCAs:    roots,
+				NextProtos: []string{"http/1.1"},
+			})
+			if err := secure.HandshakeContext(ctx); err != nil {
+				_ = stream.Close()
+				return nil, err
+			}
+			return secure, nil
+		},
+		ForceAttemptHTTP2: false,
+		TLSClientConfig:   &tls.Config{ServerName: serverName, MinVersion: tls.VersionTLS12, RootCAs: roots},
+	}
+	return &http.Client{Transport: transport, Timeout: 30 * time.Second}
+}
+
+// pairNewDeviceThroughTheRelay runs the whole first-pairing story over the public
+// shape: an admin device issues a code through the tunnel, then a device that
+// holds nothing pairs with it over the relay's unauthenticated route.
+func pairNewDeviceThroughTheRelay(ctx context.Context, relayOrigin, hostID string, roots *x509.CertPool, serverName string, adminClient *http.Client, adminToken string) (string, error) {
+	issued, err := tunnelPOST(ctx, adminClient, "https://"+serverName+"/v1/pair/code", adminToken, nil)
+	if err != nil {
+		return "", err
+	}
+	var body struct {
+		Code string `json:"code"`
+	}
+	if err := json.Unmarshal(issued, &body); err != nil {
+		return "", fmt.Errorf("decode the issued pairing code: %w", err)
+	}
+	if body.Code == "" {
+		return "", errors.New("the host issued an empty pairing code")
+	}
+
+	client := pairRouteClient(relayOrigin, hostID, roots, serverName)
+	defer client.CloseIdleConnections()
+	paired, err := tunnelPOST(ctx, client, "https://"+serverName+"/v1/pair", "", map[string]string{
+		"code": body.Code, "deviceName": "relay-acceptance-new-device",
+	})
+	if err != nil {
+		return "", fmt.Errorf("pair through the relay: %w", err)
+	}
+	var answer struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal(paired, &answer); err != nil {
+		return "", fmt.Errorf("decode the pairing answer: %w", err)
+	}
+	if answer.Token == "" {
+		return "", fmt.Errorf("pairing through the relay returned no token: %s", paired)
+	}
+	return answer.Token, nil
+}
+
+// pairingRouteStatus asks for a route the pairing stream does not carry. The
+// relay cannot see this request (it is TLS inside the tunnel); the host's answer
+// is the policy.
+func pairingRouteStatus(ctx context.Context, relayOrigin, hostID string, roots *x509.CertPool, serverName string) (int, error) {
+	client := pairRouteClient(relayOrigin, hostID, roots, serverName)
+	defer client.CloseIdleConnections()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+serverName+"/v1/handshake", nil)
+	if err != nil {
+		return 0, err
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		return 0, err
+	}
+	defer response.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4<<10))
+	return response.StatusCode, nil
+}
+
+// tunnelPOST is tunnelGet's write half: it states the protocol version and the
+// token the request needs, and refuses anything but 200.
+func tunnelPOST(ctx context.Context, client *http.Client, url, token string, payload any) ([]byte, error) {
+	var reader io.Reader
+	if payload != nil {
+		encoded, err := json.Marshal(payload)
+		if err != nil {
+			return nil, err
+		}
+		reader = strings.NewReader(string(encoded))
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, url, reader)
+	if err != nil {
+		return nil, err
+	}
+	request.Header.Set("Content-Type", "application/json")
+	// The pairing exchange is the one route a client reaches before it can state
+	// a version; the protocol header is harmless there and required elsewhere.
+	request.Header.Set("X-GCode-Protocol", "2")
+	if token != "" {
+		request.Header.Set("Authorization", "Bearer "+token)
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		return nil, err
+	}
+	defer response.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(response.Body, 64<<10))
+	if response.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("%s = %d over the tunnel: %s", url, response.StatusCode, body)
+	}
+	return body, nil
 }
