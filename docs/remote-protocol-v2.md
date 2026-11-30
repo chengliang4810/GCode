@@ -165,6 +165,12 @@ POST /v1/commands
   并用同名的 `filesUnchanged`/`workflowRunsUnchanged`/`automationRunsUnchanged` 布尔字段声明：
   标志为 true 时沿用本地集合；**没有标志的空集合表示清空**，不能混用。宿主按订阅者记录
   已交付的集合代次，首连、重连与背压恢复始终发完整集合并重置代次。
+- `snapshot` 里的 `messages` 只覆盖**本流 scope 内的会话**（`SessionProjection`），所以没有
+  会话 scope 的订阅者一定收到空正文。空 map 因此不能读成"所有会话都没有消息"：
+  宿主用 `messagesUnchanged` 声明"这一帧没带正文"，客户端保留已持有的正文
+  （`contracts.FoldEvent`）。正文的权威来源始终是 `message.changed` 帧与
+  `GET /v1/state/messages` 分页；把"没带"读成"清空"就是手机在发送那一刻对话变空白的成因
+  （`docs/investigations/relay-only-2026-12-01/device.md` §6.1）。
 
 ### 5.2 PatchSet
 
@@ -239,9 +245,10 @@ POST /v1/commands
    分页数据只补齐历史。
 
 这 7 条归一个纯函数入口：`contracts.FoldEvent(held, event)`。它同时处理两种权威形状——
-`patch` 交给 `ApplyPatch`，`snapshot` 按 `filesUnchanged` 等标志保留本地集合——桌面应用器、
-远程客户端镜像与 Go+MyGo 移动端都调用它。禁止出现第二份"从快照重算一切"的路径，否则部分快照
-会在不同客户端上折出不同状态（尤其把"没变"读成"清空"），补丁与快照也会分叉。
+`patch` 交给 `ApplyPatch`，`snapshot` 按 `filesUnchanged` 等标志与 `messagesUnchanged` 保留本地
+集合与正文——桌面应用器、远程客户端镜像与 Go+MyGo 移动端都调用它。禁止出现第二份
+"从快照重算一切"的路径，否则部分快照会在不同客户端上折出不同状态（尤其把"没变"或"没带"
+读成"清空"），补丁与快照也会分叉。
 
 ### 5.5 远程投影删除（wire-only drop）
 

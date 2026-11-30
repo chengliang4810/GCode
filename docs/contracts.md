@@ -33,7 +33,10 @@ a patch the applier cannot merge is reported, not guessed at.
 Both shapes reach a client's state through the single `contracts.FoldEvent`
 entry: a patch merges on a copy, and a snapshot keeps the collections the host
 marked `filesUnchanged`/`workflowRunsUnchanged`/`automationRunsUnchanged` for
-that subscriber. The desktop shell and the remote client mirror call it, and a
+that subscriber. `Messages` is the same idea with a scope reason: a snapshot
+carries bodies only for the conversations the subscription is scoped to, so the
+host marks `messagesUnchanged` when it carries none and the client keeps what it
+holds. The desktop shell and the remote client mirror call it, and a
 client must never grow a second "recompute everything from a snapshot" path.
 
 ## Ownership and events
@@ -50,7 +53,10 @@ events may omit unchanged `Files`, `WorkflowRuns`, and `AutomationRuns` collecti
 with the corresponding `filesUnchanged`, `workflowRunsUnchanged`, and
 `automationRunsUnchanged` flags. Consumers retain their previous collection only
 when its flag is true; an empty collection without that flag replaces the old
-one. Collection generations track delivery separately for each subscriber.
+one. `Messages` follows `messagesUnchanged` for the same reason: an unscoped
+subscriber receives no bodies, and an empty map there is "not carried", not
+"every conversation is empty". Collection generations track delivery separately
+for each subscriber.
 A slow subscriber receives a complete fresh snapshot and resets its delivered
 generations instead of an undetectable event gap. Remote reconnection sends `Last-Event-ID`
 and replays the bounded in-memory event window for the same host epoch, then sends

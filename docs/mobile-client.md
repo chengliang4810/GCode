@@ -30,9 +30,17 @@ host ──SSE──▶ remote.Client ──事件──▶ mirror.apply ──�
 ```
 
 - **折帧只有一个入口**：`contracts.FoldEvent`，与桌面应用器、远程镜像同一个
-  （`docs/contracts.md`）。手机端不再写第二套"没变就是清空"的理解。
+  （`docs/contracts.md`）。手机端不再写第二套"没变就是清空"的理解；宿主声明
+  `messagesUnchanged` 的帧里没有正文，折叠保留手机手里的历史。
 - 首屏用 `Shell()`（`GET /v1/snapshot?shell=1`）先画出来，随后订阅的第一帧整份快照
   会替换投影。外壳只是屏幕，不是状态：它只填自己带的域。
+- **订阅 scope 跟着屏幕走**：列表页的订阅不带 scope（宿主只在这一类帧里给会话行，
+  不带正文），打开一个会话时用 `link.watch(sessionID)` 换一条带该会话 scope 的订阅，
+  返回列表再换回无 scope。宿主**只把正文发给 scope 里点了名的订阅者**，所以这一步是
+  "回复能流到手机上"的机制本身，不是优化；不带 scope 的订阅永远收不到新消息与流式正文，
+  只能靠重新读一次历史（2026-12-01 真机缺陷的另一半成因，见
+  `docs/investigations/relay-only-2026-12-01/device.md` §6.1）。换 scope 会关掉旧流、
+  开一条新流，中途到达的帧由新流首帧快照补上。
 - `message.delta` 不描述整份状态，由 `mirror` 用 `internal/streamtext` 按块追加；
   一旦收到整份消息或 `messages` 域的补丁，待追加的偏移立即丢弃，避免重复正文。
 - 客户端**不**调用 `LocalSnapshot()`：那会为每一帧整份深拷贝宿主状态。手机端自己
@@ -132,10 +140,11 @@ adb shell "am start -a android.intent.action.VIEW \
 配对、会话列表、经公网直连宿主完成一轮真实任务（图书系统，真实供应商）、对话回看、
 竖屏截图。以下仍未做：
 
-1. **中继路径真机未验**：宿主（`--relay`）与手机端（`wss://…<#宿主标识>`）都已接上，本机
-   回环上用真进程跑通了整条链路（`go run ./scripts/relay-acceptance`）；但真实手机上经
-   公网中继的连接**还没有实测**，上一轮是直连宿主完成的真实任务。另外新手机第一次配对
-   只能直连（中继认的是宿主已经签发过的设备令牌）。
+1. **中继路径的真机复验待下一轮**：真机已经经公网中继连接、跑完两轮真实任务并核对宿主
+   文件（`docs/investigations/relay-only-2026-12-01/device.md`）；但本轮随后的两处修正
+   （`messagesUnchanged` 折叠、打开会话换 scope）只在本机回环上验过，尚未重打包上真机。
+   另外新手机第一次配对只能直连（中继认的是宿主已经签发过的设备令牌），公网直连已关，
+   首次配对仍无路可走——需要业主在 `docs/relay.md` §2 的三条路径里选一条。
 2. **门禁运行器未切到 SurfaceFlinger**：`scripts/mobile-frame-gate` 仍用 `gfxinfo`
    （真机只报 1 帧）；真机数字是手动采样 + `-evidence` 复评得到的，运行器端到端未走通。
 3. **横屏与平板真机截图未取得**：这台 OPPO 拒绝 `wm size` / `settings put`
@@ -143,7 +152,10 @@ adb shell "am start -a android.intent.action.VIEW \
    （1080×2400 / 2400×1080 / 1600×2560），它只证明布局能构建、控件齐全，
    不证明真机视觉。
 4. **`idle` / `fling` 场景未实现**：仓库只有 `framegate` 一个场景。
-5. **历史分页未接**：只显示快照里已有的消息；`GET /v1/messages` 的分页入口留给下一轮。
+5. **历史分页未接**：打开会话时用的是该会话 scope 订阅的首帧快照（它带整份会话正文），
+   屏幕只投影最新 `transcriptLimit` 条；`GET /v1/state/messages` 的分页入口留给下一轮，
+   长会话的首帧体积因此没有上界（协议 §5.1 给 `snapshot` 的目标是外壳 + 尾部，实现还没
+   按尾部裁剪 scoped 快照）。
 6. **富内容未渲染**：代码块高亮、表格、图片、终端、问题卡片都只有一行摘要。
 7. **i18n 未覆盖宿主错误文本**：界面文案走 `i18n.In` 并已纳入 `internal/i18n` 的字面量审计（`TestLiteralInterfaceMessagesHaveTranslations` 现在也扫 `mobile/`）；宿主返回的错误原文按原样显示。
 8. **后台与通知**：断开后不重连、不订阅通知，重连是用户点的动作。

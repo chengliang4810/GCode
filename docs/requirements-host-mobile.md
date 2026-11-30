@@ -100,9 +100,7 @@ D-3 落地的口径是**一次性切换，不留迁移窗口**：RM2 上线后 `
 | RM4 | 外壳快照 + 续接 + `protocol=2` 翻牌 | **主要完成（2026-11-30 复核）**：`GET /v1/snapshot?shell=1`（≤16 KiB、每会话 20 条尾部、`tailTruncated`、`lazy` 域清单）；`GET /v1/state/{domain}`（含 messages 分页）；`protocol=2` 翻牌（`X-GCode-Protocol` 强制、426 矩阵）；续接 `Last-Event-ID` 重放。**剩余**：4096 条/2 MiB/60 s 三重上限与 `refetch` 占位、背压 `error{backpressure}` 帧与按字节队列、`digests`、`GET /v1/tool-output` |
 | RM5 | 多设备 + 其余域 + `expectedRevision` | 未开始 |
 | RM6 | 通知与补拉 | 未开始 |
-| RM7–RM11 | 移动端（Go+MyGo） | **骨架已建立、真机功能链路通过（2026-12-01）**：`mobile/` 是可编译、可单测的纯远程客户端（连接/配对与深链、会话列表、对话与发送、帧率门禁场景），折帧走 `contracts.FoldEvent`，只持久化宿主地址与设备 token；真机经公网直连宿主完成一轮真实任务（图书系统，真实供应商）并回看完整对话；Flutter 实现已于 2026-12-01 移除。**帧率已实测但未达标**（793 帧、呈现 60.68 fps、显示侧 p99 16.70 ms、Go 侧 p99 528 µs），判分基准待业主拍板，见 §7。**未完成**：中继路径的真机连接（宿主 `--relay` 与手机 `wss://…#host-id` 都已实现，本机回环
-真进程跑通，见 `docs/investigations/relay-acceptance-2026-12-01/`）、门禁运行器切 SurfaceFlinger、
-横屏/平板真机截图、idle/fling 场景、历史分页与富内容渲染，见 `docs/mobile-client.md` §6 |
+| RM7–RM11 | 移动端（Go+MyGo） | **骨架已建立、真机功能链路通过（2026-12-01）**：`mobile/` 是可编译、可单测的纯远程客户端（连接/配对与深链、会话列表、对话与发送、帧率门禁场景），折帧走 `contracts.FoldEvent`，只持久化宿主地址与设备 token；真机经公网直连宿主完成一轮真实任务（图书系统，真实供应商）并回看完整对话；**中继路径也已真机跑通**（重打包 APK、深链连接、两轮真实任务，见 `docs/investigations/relay-only-2026-12-01/device.md`）；Flutter 实现已于 2026-12-01 移除。**帧率已实测但未达标**（793 帧、呈现 60.68 fps、显示侧 p99 16.70 ms、Go 侧 p99 528 µs），判分基准待业主拍板，见 §7。**2026-12-01 第3步修正（本机验证，真机未复验）**：发送后对话变空白的两半根因（快照把"没带正文"读成"清空"、无 scope 订阅收不到正文帧）已修，会话列表页显示宿主标识；**新手机首次配对仍无路可走**，需业主在三条路径里选一条，见 §10 第 4 项。**未完成**：门禁运行器切 SurfaceFlinger、横屏/平板真机截图、idle/fling 场景、历史分页与富内容渲染，见 `docs/mobile-client.md` §6 |
 
 ## 7. 验收门槛（口径固定，别自行放宽）
 
@@ -172,6 +170,9 @@ main 在同期加了另一套优化：按订阅者记录 `files`/`workflowRuns`/
   部分快照按 `filesUnchanged`/`workflowRunsUnchanged`/`automationRunsUnchanged` 保留本地集合。
   桌面应用器（`internal/desktop/app.go`）与远程镜像（`internal/remote/client.go`）都调用它，
   Go+MyGo 移动端也走同一入口。2026-11-30 修正：远程镜像曾把"没变"读成"清空"。
+  2026-12-01 增补：`messages` 也有同样的坑——没有会话 scope 的订阅者收到的正文必然为空，
+  宿主用 `messagesUnchanged` 声明"没带"，客户端据此保留已持有正文（否则手机在发送那一刻
+  对话变空白，见 `docs/investigations/relay-only-2026-12-01/device.md` §6.1）。
 
 ## 8.2 真实供应商链路：宿主侧已验证（2026-11-27）
 
@@ -230,6 +231,10 @@ main 在同期加了另一套优化：按订阅者记录 `files`/`workflowRuns`/
 3. **证书续期后宿主不会自己换证书**：两个服务都只在启动时读一次证书文件；certbot 的续期
    钩子目录此前为空。中继那一半已补（续期后只重启中继）；宿主重启会取消并把正在跑的任务
    标为中断，什么时候打断由你定。
+4. **新手机首次配对走哪条路**（2026-12-01 第3步提出）：中继只认宿主已签发的令牌，公网直连
+   已关，所以"清过数据的手机 / 换新手机"配不上。三条路径与代价见
+   `docs/investigations/relay-only-2026-12-01/device.md` §6.3，推荐"中继放行配对流 + 宿主签发
+   一次性配对链接"。选定后要先改 `docs/relay.md` §2/§3 的鉴权契约再实现。
 
 ## 11. 变更记录（2026-12-01：移除 Flutter）
 
