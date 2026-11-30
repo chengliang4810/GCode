@@ -1,4 +1,4 @@
-.PHONY: run test vet build controls e2e
+.PHONY: run test vet build controls check-server-deps e2e
 
 DESKTOP_BINARY := .mygo/run/GCode
 ifeq ($(OS),Windows_NT)
@@ -17,5 +17,7 @@ build:
 	go tool mygo build
 controls:
 	go test ./internal/desktop -run 'Test(SettingsControls|InspectSettingsControls)'
+check-server-deps:
+	go run scripts/check-server-deps.go
 e2e:
 	go run ./scripts/desktop-e2e
