@@ -282,9 +282,9 @@
       "id": "D3",
       "claim": "single frame decode stays within 2 ms on the host side",
       "threshold": "<= 2 ms per frame on the target device",
-      "current": "host-side decode is measurable on this machine; device coverage waits for the Go+MyGo mobile client",
+      "current": "host-side decode is measurable on this machine; the Go+MyGo phone client now exists (mobile/) but the on-device decode measurement has not run: no APK was built here (the Gradle project needs a Java 17 toolchain, only JDK 21 is installed)",
       "status": "blocked",
-      "blockedBy": "no emulator package, no system images, 0 AVD, no physical device, Android licenses 7/8 unaccepted, iOS requires macOS",
+      "blockedBy": "no Java 17 toolchain on this machine, no APK built; device coverage waits for one frame-gate run (scripts/mobile-frame-gate)",
       "phase": "M5 equivalent",
       "test": "internal/remote/protocol_budget_test.go"
     }

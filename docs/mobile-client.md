@@ -1,0 +1,104 @@
+# 移动端客户端（`mobile/`，Go + MyGo）
+
+手机端是**远程宿主的纯客户端**：它只画宿主状态的投影、提交命令，自己不做业务执行、
+不落业务状态。会话、任务、工具进程、持久化全部归宿主（`AGENTS.md` §3，决策 D-1）。
+
+- 建立：2026-12-01（Flutter 客户端移除后重新立项，见 `docs/requirements-host-mobile.md` §11）
+- 框架：Go + MyGo（与桌面同一 Go 核心、同一 MyGo UI 栈），**不导入** `internal/desktop`
+- 宿主入口：`cmd/gcode-server`；协议见 `docs/remote-protocol-v2.md`
+
+## 1. 文件与职责
+
+| 文件 | 职责 |
+| --- | --- |
+| `mobile/main.go` | 进程入口：一个窗口、一个投影；`gcode://framegate` 深链直接打开帧率门禁场景 |
+| `mobile/link.go` | 连接与身份：配对、保存设备 token（0600）、订阅循环、发送命令 |
+| `mobile/model.go` | 客户端投影：把每一帧折进 `mirror`，再投影成会话行与对话行 |
+| `mobile/app.go` | 客户端状态机与动作（连接、断开、打开会话、发送、开始门禁运行） |
+| `mobile/view.go` | 四个屏幕：连接、会话列表、对话、帧率门禁 |
+| `mobile/mygo.json` | MyGo 构建配置（包名 `dev.gcode.mobile`、`gcode://` 深链、INTERNET 权限） |
+| `internal/mobilegate` | 与应用无关的门禁常量、百分位统计、`dumpsys gfxinfo` 解析（桌面与脚本共用） |
+| `scripts/mobile-frame-gate` | 真机门禁运行器：装 APK、开场景、读平台帧统计、写证据 JSON |
+
+## 2. 帧路径（只有一条）
+
+```text
+host ──SSE──▶ remote.Client ──事件──▶ mirror.apply ──▶ contracts.FoldEvent
+                                                     └─▶ message.delta 追加
+        mirror.state ──▶ sessionRows / transcriptRows ──▶ MyGo 视图
+```
+
+- **折帧只有一个入口**：`contracts.FoldEvent`，与桌面应用器、远程镜像同一个
+  （`docs/contracts.md`）。手机端不再写第二套"没变就是清空"的理解。
+- 首屏用 `Shell()`（`GET /v1/snapshot?shell=1`）先画出来，随后订阅的第一帧整份快照
+  会替换投影。外壳只是屏幕，不是状态：它只填自己带的域。
+- `message.delta` 不描述整份状态，由 `mirror` 用 `internal/streamtext` 按块追加；
+  一旦收到整份消息或 `messages` 域的补丁，待追加的偏移立即丢弃，避免重复正文。
+- 客户端**不**调用 `LocalSnapshot()`：那会为每一帧整份深拷贝宿主状态。手机端自己
+  折进 `mirror`，投影只在需要时复制被改动的切片。
+
+## 3. 边界（违反即返工）
+
+1. 不导入 `internal/desktop`，不实现对话执行、任务调度、工具进程。
+2. 不持久化业务状态：磁盘上只有 `connect.json`（宿主地址 + 设备 token，0600）。
+   会话、消息、运行记录都不落手机。
+3. token 不进 URL、不进日志；配对失败只报错误文本，不回显凭据。
+4. 手机端断开不取消宿主上的任何任务：`send()` 只提交命令就返回。
+5. 只渲染能确定的块：正文与工具/问题/待办的**一行摘要**；表格、图片、终端等留给后续。
+
+## 4. 帧率门禁
+
+**口径**（`docs/requirements-host-mobile.md` §7）：帧率只认设备实测；模拟器、桌面数字、
+golden 图都不构成帧率证据。
+
+门禁分两半，分开记录、不互相替代：
+
+| 半边 | 预算 | 谁测 | 命令 |
+| --- | --- | --- | --- |
+| Go 侧每帧工作 | ≤ 1/4 帧（60 Hz 下 4.17 ms）的 p99 | 应用内门禁场景（`screenGate`） | 应用日志 `frame gate: …` |
+| 显示侧每帧 | p99 ≤ 1 帧（16.67 ms）且掉帧率 ≤ 1% | 平台帧统计（`adb shell dumpsys gfxinfo <pkg> framestats`） | `scripts/mobile-frame-gate` |
+
+- 预算定义在 `internal/mobilegate`（60 Hz、16.67 ms、Go 侧 1/4、掉帧容忍 1%），
+  应用与脚本读同一份常量，不各写一遍。
+- 场景：每帧折一条 `message.delta` 并把 200 条消息投影成行（约等于一轮回复流式输出时
+  的手机负载）。200 条是屏幕预算，不是状态预算：更早的历史留在宿主
+  （`transcriptLimit`）。
+- 运行器会拒绝空数据：没跑出样本就是**失败**，不是通过。
+- 证据要求写明设备型号、Android 版本、刷新率、APK 提交、两半的数字与判定。
+
+**当前状态：未验证。** 本机已连接真机（`PDKM00`，Android 12，60/90/120 Hz 模式），
+但本轮没有完成一次真机门禁运行（见 §6 与证据页）。在那之前，任何"帧率已达成"的
+表述都属违规。
+
+## 5. 构建与运行
+
+```sh
+# 桌面平台编译（最快的一层，证明类型与投影逻辑）
+go build ./mobile
+
+# Android APK（需要 SDK + NDK + JDK；输出在 build/mobile/）
+go tool mygo build -platform android/arm64 ./mobile
+
+# 真机门禁
+go run ./scripts/mobile-frame-gate -seconds 20 -out docs/investigations/<主题>/evidence/frame-gate.json
+```
+
+`mygo dev -platform android ./mobile` 可在真机/模拟器上带热重载运行（功能链路可用模拟器，
+帧率不行）。
+
+**Windows 构建注意**：MyGo v0.10.0 的 Android 主机工程只带 `gradlew`（POSIX），
+`mygo build` 在 Windows 上会去找 `gradlew.bat` 并失败。本机绕过方式是把 Gradle 发行版
+放进包装器缓存并在 `mobile/.mygo/android/` 放一个等价的 `gradlew.bat`（该目录被
+`.gitignore` 忽略，不进仓库）。上游补齐后删除该绕过。
+
+## 6. 未做（不得当成已完成）
+
+1. **真机/模拟器上的功能链路未跑**：配对、会话列表、一轮真实对话端到端还没有证据。
+2. **帧率门禁未执行**：真机已连接，但本轮未完成一次完整运行；`mobile-frame-gate` 的
+   解析与判定有单测，端到端未验证。
+3. **中继路径未接**：`cmd/gcode-server` 还没有 `--relay`；手机只能直连宿主
+   （`docs/relay.md` §8）。接入后 `link` 需要换成中继传输，屏幕不用改。
+4. **历史分页未接**：只显示快照里已有的消息；`GET /v1/messages` 的分页入口留给下一轮。
+5. **富内容未渲染**：代码块高亮、表格、图片、终端、问题卡片都只有一行摘要。
+6. **i18n 未覆盖宿主错误文本**：界面文案走 `i18n.In` 并已纳入 `internal/i18n` 的字面量审计（`TestLiteralInterfaceMessagesHaveTranslations` 现在也扫 `mobile/`）；宿主返回的错误原文按原样显示。
+7. **后台与通知**：断开后不重连、不订阅通知，重连是用户点的动作。

@@ -199,6 +199,7 @@ third_party/mygo    带本地补丁的 MyGo
 | [菜单栏与用量](docs/menubar-tasks-and-usage.md) | 任务面板与 Token 统计 |
 | [远程服务](docs/backend-v1.md) | HTTP/SSE 协议、TLS、任务归属与限制 |
 | [中继](docs/relay.md) | NAT 后的宿主经公网中继接入：帧形状、鉴权、上限与部署 |
+| [移动端客户端](docs/mobile-client.md) | Go + MyGo 手机端：纯远程客户端、共享折帧入口、构建与帧率门禁 |
 | [远程协议 v2（设计）](docs/remote-protocol-v2.md) | 桌面与移动共用：传输、补丁帧、续接重建、配对鉴权、多设备、推送与版本演进；**未实现** |
 | [实施路线图（设计）](docs/roadmap-remote-v2.md) | 宿主运维 → 协议 v2 的分阶段计划、性能门禁、风险与回退、待决策项；**未实现**；移动端（Go+MyGo）另行立项 |
 | [决策简报（结论）](docs/investigations/linux-headless-mobile-2026-11-24/decision-brief.md) | 现状与缺口、两部分可交付范围、推荐里程碑、待确认问题与最小下一步 |

@@ -65,6 +65,7 @@ D-3 落地的口径是**一次性切换，不留迁移窗口**：RM2 上线后 `
 | --- | --- |
 | 调查结论与交付边界 | `docs/investigations/linux-headless-mobile-2026-11-24/decision-brief.md` |
 | 远程协议 v2 | `docs/remote-protocol-v2.md` + 门禁镜像 `docs/remote-protocol-v2-gates.json` |
+| 移动端客户端（Go + MyGo） | `docs/mobile-client.md` |
 | 实施路线图（RM0.1–RM6；移动端另行立项） | `docs/roadmap-remote-v2.md` |
 | 红队评审（必须遵守的阻断项） | `docs/investigations/roadmap-red-team-2026-11-24/review.md` |
 | 宿主运维核查 / 设计 | `docs/investigations/linux-headless-2026-11-24/{report,host-operations-design}.md` |
@@ -97,7 +98,7 @@ D-3 落地的口径是**一次性切换，不留迁移窗口**：RM2 上线后 `
 | RM4 | 外壳快照 + 续接 + `protocol=2` 翻牌 | **主要完成（2026-11-30 复核）**：`GET /v1/snapshot?shell=1`（≤16 KiB、每会话 20 条尾部、`tailTruncated`、`lazy` 域清单）；`GET /v1/state/{domain}`（含 messages 分页）；`protocol=2` 翻牌（`X-GCode-Protocol` 强制、426 矩阵）；续接 `Last-Event-ID` 重放。**剩余**：4096 条/2 MiB/60 s 三重上限与 `refetch` 占位、背压 `error{backpressure}` 帧与按字节队列、`digests`、`GET /v1/tool-output` |
 | RM5 | 多设备 + 其余域 + `expectedRevision` | 未开始 |
 | RM6 | 通知与补拉 | 未开始 |
-| RM7–RM11 | 移动端（Go+MyGo） | **Flutter 实现已移除（2026-12-01）**：Dart 客户端、帧率门禁与相关证据已删除，历史同步重写；Go+MyGo 移动端**未开始**，另行立项 |
+| RM7–RM11 | 移动端（Go+MyGo） | **骨架已建立（2026-12-01）**：`mobile/` 是可编译、可单测的纯远程客户端（连接/配对、会话列表、对话与发送、帧率门禁场景），折帧走 `contracts.FoldEvent`，只持久化宿主地址与设备 token；Flutter 实现已于 2026-12-01 移除。**未完成**：真机/模拟器功能链路、真机帧率运行、中继接入、历史分页与富内容渲染，见 `docs/mobile-client.md` §6 |
 
 ## 7. 验收门槛（口径固定，别自行放宽）
 
@@ -107,6 +108,10 @@ D-3 落地的口径是**一次性切换，不留迁移窗口**：RM2 上线后 `
 - **D4**：可见窗口补丁 ≤16 KiB/帧。**D5**：200 轮缓存冷启动 ≤150 ms。
 - **移动端帧率**：Go+MyGo 移动端实现后按设备实测刷新率定义预算与场景；
   模拟器、H5、桌面数字都不构成帧率证据。报告只能写"未验证"，直到设备实测完成。
+  2026-12-01 定义（`docs/mobile-client.md` §4）：60 Hz 下一帧 16.67 ms，
+  Go 侧每帧工作 p99 ≤ 1/4 帧，显示侧 p99 ≤ 1 帧且掉帧率 ≤ 1%；
+  运行入口 `go run ./scripts/mobile-frame-gate`（装 APK、开 `gcode://framegate`、
+  读 `adb shell dumpsys gfxinfo <pkg> framestats`），两半分开记录、不互相替代。
 
 ## 8. 工作方式
 
