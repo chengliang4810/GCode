@@ -59,8 +59,8 @@ func TestBudgetIsAQuarterOfOneFrame(t *testing.T) {
 	if WorkBudget != FrameBudget/4 {
 		t.Fatalf("work budget = %v", WorkBudget)
 	}
-	if JankTolerance != 0.01 {
-		t.Fatalf("jank tolerance = %v", JankTolerance)
+	if MinFrames != 600 {
+		t.Fatalf("minimum frames = %v", MinFrames)
 	}
 }
 
@@ -78,11 +78,18 @@ func TestGradeFrameTimesFailsOnTheTail(t *testing.T) {
 		t.Fatalf("report = %+v", report)
 	}
 
-	frames = frames[:0]
-	for i := 0; i < 100; i++ {
-		frames = append(frames, 16*time.Millisecond)
+	// The fixed direction is zero dropped frames: one late frame fails the gate,
+	// however good the mean is.
+	steady := make([]time.Duration, 0, 100)
+	for i := 0; i < 99; i++ {
+		steady = append(steady, 16*time.Millisecond)
 	}
-	if report := GradeFrameTimes(frames); !report.WithinGate {
+	one := GradeFrameTimes(append(append([]time.Duration(nil), steady...), 40*time.Millisecond))
+	if one.WithinGate || one.Jank != 1 {
+		t.Fatalf("one late frame must fail: %+v", one)
+	}
+	steady = append(steady, 16*time.Millisecond)
+	if report := GradeFrameTimes(steady); !report.WithinGate {
 		t.Fatalf("a steady 60 Hz scene must pass: %+v", report)
 	}
 	if report := GradeFrameTimes(nil); report.WithinGate {

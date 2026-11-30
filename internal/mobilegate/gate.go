@@ -22,16 +22,31 @@ const (
 	// reference phone reports, so a budget that holds there holds on its faster
 	// modes too.
 	RefreshHz = 60
-	// FrameBudget is one frame at that rate.
+	// FrameBudget is one frame at that rate. It is the baseline: a device that
+	// reports another rate is graded at its own, through FrameBudgetAt.
 	FrameBudget = time.Second / RefreshHz
 	// WorkBudget is the share of a frame the Go side may spend folding and
 	// projecting before the renderer has to hurry: a quarter, leaving the rest for
 	// layout, drawing and the platform's own work.
 	WorkBudget = FrameBudget / 4
-	// JankTolerance is the share of frames allowed to miss FrameBudget. One in a
-	// hundred is the tail p99 grades.
-	JankTolerance = 0.01
+	// MinFrames is the fewest frames one run may yield before its numbers mean
+	// anything: ten seconds at 60 Hz. A scene that produced fewer did not run, so
+	// an empty or interrupted run fails instead of dividing by a small number.
+	MinFrames = 600
 )
+
+// FrameBudgetAt is one frame at the device's own refresh rate. The requirement is
+// a phone's frames at the phone's rate, not at a desktop's: a 120 Hz screen that
+// renders in 10 ms has dropped a frame, though the same 10 ms would pass at 60 Hz.
+func FrameBudgetAt(hz float64) time.Duration {
+	if hz <= 0 {
+		hz = RefreshHz
+	}
+	return time.Duration(float64(time.Second) / hz)
+}
+
+// WorkBudgetAt is the Go side's share of one frame at the device's rate.
+func WorkBudgetAt(hz float64) time.Duration { return FrameBudgetAt(hz) / 4 }
 
 // Stats records how long one screen's own frame work takes.
 type Stats struct {
@@ -110,25 +125,39 @@ func Percentile(samples []time.Duration, p float64) time.Duration {
 	return ordered[int(p*float64(len(ordered)-1))]
 }
 
-// DisplayReport grades the display's frame times for one scene.
+// DisplayReport grades the display's frame times for one scene. The JSON names are
+// the evidence's vocabulary: a report is read by a reviewer and re-graded by
+// `scripts/mobile-frame-gate -evidence`, so they may not drift with the Go field
+// names.
 type DisplayReport struct {
-	Frames int
-	P50    time.Duration
-	P90    time.Duration
-	P99    time.Duration
-	Max    time.Duration
+	Frames    int           `json:"frames"`
+	RefreshHz float64       `json:"refreshHz"`
+	P50       time.Duration `json:"p50Nanos"`
+	P90       time.Duration `json:"p90Nanos"`
+	P99       time.Duration `json:"p99Nanos"`
+	Max       time.Duration `json:"maxNanos"`
 	// Jank counts the frames that took longer than one refresh period.
-	Jank       int
-	JankRate   float64
-	Budget     time.Duration
-	WithinGate bool
+	Jank       int           `json:"jank"`
+	JankRate   float64       `json:"jankRate"`
+	Budget     time.Duration `json:"budgetNanos"`
+	WithinGate bool          `json:"withinGate"`
 }
 
 // GradeFrameTimes grades one scene's display frame times. The gate holds when the
-// tail stays inside one refresh period and no more than JankTolerance of the
-// frames miss it: a mean inside budget with a stuttering tail is a failed gate.
+// tail stays inside one refresh period and **no** frame misses it: the fixed
+// direction is zero dropped frames (docs/requirements-host-mobile.md §1 and §7),
+// so no share of jank is tolerated here. A mean inside budget with a stuttering
+// tail is a failed gate.
 func GradeFrameTimes(frames []time.Duration) DisplayReport {
-	report := DisplayReport{Frames: len(frames), Budget: FrameBudget}
+	return GradeFrameTimesAt(frames, RefreshHz)
+}
+
+// GradeFrameTimesAt grades one scene against the device's own refresh rate.
+func GradeFrameTimesAt(frames []time.Duration, hz float64) DisplayReport {
+	if hz <= 0 {
+		hz = RefreshHz
+	}
+	report := DisplayReport{Frames: len(frames), RefreshHz: hz, Budget: FrameBudgetAt(hz)}
 	if len(frames) == 0 {
 		return report
 	}
@@ -139,12 +168,12 @@ func GradeFrameTimes(frames []time.Duration) DisplayReport {
 		if frame > report.Max {
 			report.Max = frame
 		}
-		if frame > FrameBudget {
+		if frame > report.Budget {
 			report.Jank++
 		}
 	}
 	report.JankRate = float64(report.Jank) / float64(len(frames))
-	report.WithinGate = report.P99 <= FrameBudget && report.JankRate <= JankTolerance
+	report.WithinGate = report.P99 <= report.Budget && report.Jank == 0
 	return report
 }
 
