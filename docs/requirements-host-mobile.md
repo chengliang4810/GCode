@@ -146,6 +146,10 @@ main 在同期加了另一套优化：按订阅者记录 `files`/`workflowRuns`/
 - **慢消费者恢复仍是整份快照**（kind=`snapshot`、无省略标志、重置已交付代次）；RM3 曾实现的
   `patchAllLocked` 补丁重同步已删除——两套恢复形态只会让客户端多一条不可测的路径。
 - `attachments.released`（main 新增的释放帧）已登记 `attachments` 域。
+- **帧折叠只有一个入口**：`contracts.FoldEvent` 把 `patch` 或 `snapshot` 折进客户端状态；
+  部分快照按 `filesUnchanged`/`workflowRunsUnchanged`/`automationRunsUnchanged` 保留本地集合。
+  桌面应用器（`internal/desktop/app.go`）与远程镜像（`internal/remote/client.go`）都调用它，
+  Go+MyGo 移动端也走同一入口。2026-11-30 修正：远程镜像曾把"没变"读成"清空"。
 
 ## 8.2 真实供应商链路：宿主侧已验证（2026-11-27）
 
