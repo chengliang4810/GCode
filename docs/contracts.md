@@ -10,6 +10,24 @@ The production implementation is `internal/engine`. Deterministic scenarios use
 fixture contract describes those scenes, not live
 model, tool, account or workspace capabilities.
 
+## Patch frames and item ops
+
+Metadata events carry a typed delta (`contracts.PatchSet`) instead of a whole
+snapshot. A patch either replaces one section (`domains`) or rewrites entries by
+id (`ops`); both may appear in one frame, whole sections first, then ops in wire
+order.
+
+- `upsert` writes one list entry: an existing id is overwritten in place (its slot
+  never moves), a new id is inserted where `position` says.
+- `remove` deletes by id; an absent id is counted as a no-op, not a failure.
+- `messages` uses `upsertMessage`/`removeMessage` with `sessionId`.
+- `position` is `head`, `tail` (default, equal to an empty value) or `index:<n>`
+  (out of range falls back to tail; only plain decimal digits are accepted).
+  Unknown spellings fail the whole frame with a typed error
+  (`ErrPatchOpPosition` in Go, `op-position` in Dart).
+- Moving rows (`session.reorder`) is not an item op: it still replaces the whole
+  section, because one upsert cannot express a reordering of many entries.
+
 ## Ownership and events
 
 The engine owns providers, sessions, queued input, runs, full execution history,

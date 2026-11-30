@@ -21,10 +21,12 @@
 | 原生 MyGo 修改 | `.agents/skills/mygo-maintenance/SKILL.md` |
 | UI 修改（先读，确认同类页面及共享入口） | `docs/ui-controls.md` |
 | 原生桌面端到端测试 | `docs/desktop-testing.md` |
+| 当前交付目标、已定决策与验收口径（换会话/换机先读） | `docs/requirements-host-mobile.md` |
 
 ## 3. 架构与业务边界
 
 - **原生 Go/MyGo UI**；系统 WebView 只用于浏览器面板的外部网页正文。不做语音 UI。
+- **移动客户端例外**：移动端使用 **Go + MyGo 原生移动端**（与桌面共用同一 Go 核心和 MyGo UI 栈），仅作为远程宿主客户端——不导入桌面 UI 代码、不实现业务执行、不持久化业务状态；本机桌面 UI 仍为原生 Go/MyGo 同进程直连。Flutter 客户端已于 2026-12-01 移除（D-12），不要再引入第二套 UI 栈。
 - **本机同进程直连核心**：UI 与真实 Go 业务核心通过强类型 Go 接口、结构体和事件交互，不绕行 HTTP、WebSocket、JSON-RPC、stdio、JavaScript bridge 或其他进程间协议，也不为复用远程层而先序列化再反序列化。
 - **核心拥有业务状态**：会话、执行、工具及持久化归核心；UI 只维护展示投影、草稿和交互状态。模型请求、文件及工具工作在后台执行，经线程安全的类型化事件交回 UI 调度，不阻塞渲染。必要的数据所有权管理与展示计算不属于传输转换；不得在应用状态或 worker 中持有持久的 `ui.Element` / `ui.Context`。
 - **远程只在真实边界传输**：第一版须支持 Linux 无桌面服务及桌面/移动客户端，复用同一 Go 核心。服务入口 `cmd/gcode-server` 及依赖不得要求 MyGo、图形会话、显示服务器或 WebView；桌面 `--headless` 仅用于 UI 无窗口渲染测试。

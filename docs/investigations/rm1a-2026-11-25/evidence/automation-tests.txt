@@ -1,0 +1,13 @@
+--- PASS: TestAutomationBadDefinitionDoesNotBlockOpen (0.14s)
+--- PASS: TestAutomationRuntimeScheduleErrorDegrades (0.23s)
+--- PASS: TestAutomationWallClockDST (0.00s)
+--- PASS: TestAutomationFallBackSlotRunsOnce (0.14s)
+--- PASS: TestAutomationRunHistoryTrim (0.00s)
+--- PASS: TestAutomationRunHistoryCapsApply (0.20s)
+--- PASS: TestAutomationSchedule (0.00s)
+--- PASS: TestAutomationExecutesRealCoreAndContinuesSession (0.21s)
+--- PASS: TestAutomationDueOnceFailureAndNewSession (0.21s)
+--- PASS: TestAutomationNoOverlapAndPauseCancels (0.15s)
+--- PASS: TestAutomationPersistsAndSkipsOfflineSlots (0.12s)
+--- PASS: TestAutomationBindsExistingSessionAndUnbindsExplicitly (0.15s)
+ok  	gcode/internal/engine	1.563s

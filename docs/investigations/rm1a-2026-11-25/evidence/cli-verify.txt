@@ -1,0 +1,23 @@
+### --version
+gcode-server v0.0.8-beta+dirty commit=3d85108f57ee
+go=go1.27.3 windows/amd64 schema=1 protocol=1
+
+### 首次初始化（--tls-cert 单边，预期失败并落盘配置）
+2026/11/25 05:01:29 provide both --tls-cert and --tls-key
+2026/11/25 05:01:29 provide both --tls-cert and --tls-key
+
+### --verify（未运行）
+{
+  "configDirectory": "C:\\Users\\chengliang\\.gcode\\tmp\\processes\\vvaqudeon4up\\tmp.aUUpK425vW\\cfg",
+  "configExists": true,
+  "locationVersion": 2,
+  "activeRootId": "root-ajjhg7jhczv7ttxvnuxmkhrqmx",
+  "activeRootDirectory": "C:\\Users\\chengliang\\.gcode\\tmp\\processes\\vvaqudeon4up\\tmp.aUUpK425vW\\cfg",
+  "activeRootAvailable": true,
+  "rootCount": 1,
+  "tokenPresent": true,
+  "tokenRestricted": true,
+  "inUse": false
+}
+files=8
+exit=0

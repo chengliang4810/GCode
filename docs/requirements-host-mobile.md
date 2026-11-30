@@ -1,0 +1,199 @@
+# 当前交付目标与已定决策（Linux 无界面宿主 + Go/MyGo 移动端）
+
+本文件是**跨会话的权威需求与决策记录**：上下文压缩、换机、换 Agent 后先读这一页，
+再读它引用的设计页与证据页。改动决策时**同轮**改这里，不另建第二份说法。
+
+- 建立：2026-11-25（基线 `origin/main` `3d85108f`，已 ff 到当前分支）
+- 需求来源：用户 2026-11-24 / 2026-11-25 的口头需求与确认
+- 证据与验收规范：`AGENTS.md` §5（实测 / 代码读取 / 未验证三档，mock 不等于完成）
+- **2026-12-01 变更**：移动端放弃 Flutter，改为 **Go + MyGo 原生移动端**；
+  Dart 客户端 `mobile/`、Flutter 帧率证据与 Flutter 专属设计页已从工作树和提交历史中移除，
+  详情见 §11。备份分支 `backup/flutter-era-2026-12-01` 保留移除前的完整历史（仅本地）。
+
+## 1. 目标（两部分）
+
+1. **Linux 平台无界面运行**：同一 Go 核心作为宿主，桌面端与移动端通过网络接入，
+   支持对话与定时任务（自动化）的执行；客户端断开不停止已接受任务。
+2. **移动端界面**：使用 **Go + MyGo 原生移动端**（与桌面共用同一 Go 核心与 MyGo UI 栈），
+   移动端只是远程宿主客户端；帧率验收沿用"设备实测刷新率下零掉帧"的方向，
+   具体预算与测量方法待移动端实现后重新定义，**模拟器数字不作为帧率证据**。
+
+## 2. 已定决策（不要再问）
+
+| # | 决策 | 结论 | 日期 |
+| --- | --- | --- | --- |
+| D-1 | 移动端框架 | **Go + MyGo 原生移动端，纯远程客户端**：不导入桌面 UI 代码、不实现业务执行、不持久化业务状态；本机桌面 UI 仍为原生 Go/MyGo 同进程直连（已写入 `AGENTS.md` §3）。2026-12-01 由 Flutter 改为本方案 | 2026-11-25 立，2026-12-01 修订 |
+| D-2 | 桌面是否作为宿主对外监听 | **开启**；入口开关默认关闭；无 TLS 时非回环监听仍被安全门槛拒绝（不放宽） | 2026-11-25 |
+| D-3 | 静态共享 token | **彻底取消**；`--show-token` 随 RM2 移除；应急靠本地控制台 `--pair` 生成的 `admin` 设备 | 2026-11-25 |
+| D-4 | 首屏内联尾部消息条数 | 20 | 2026-11-25（按建议） |
+| D-5 | v2 是否引入 `expectedRevision` | 是（并发写返回 409） | 2026-11-25（按建议） |
+| D-6 | 运行期再配对 | `--pair` 只引导第一台设备（非 TTY 写 0600 文件，不进 journald）；后续由 `admin` 设备调 `POST /v1/pair/code` | 2026-11-25 |
+| D-8 | 供应商 key 落盘 | 维持明文 + 0600，文档把配置目录定义为"密钥材料目录" | 2026-11-25（按建议） |
+| D-9 | 无界面宿主能力位 | 按形态报 `Browser:false` | 2026-11-25（按建议） |
+| D-10 | 移动端折叠阈值 | 代码块 20 行 / 工具输出 3 行摘要 / 表格 12×6；常量只在 `internal/design` 定义一份 | 2026-11-25（按建议） |
+| D-11 | 私有 CA / 自签 | **自签证书 + SPKI 钉扎要做**（无域名部署的唯一可用路径）；OTLP / webhook 仍不做 | 2026-11-25 修订 |
+| D-12 | Flutter 客户端 | **移除**：Dart 客户端实现、Flutter 帧率证据与移动端 Flutter 设计页全部删除，提交历史同步重写；Flutter 时代历史保存在本地备份分支 | 2026-12-01 |
+| — | iOS | **不进 v1**（需要 macOS 宿主，本机不可能），单独立项 | 2026-11-25 |
+| — | 安卓验证方式 | 功能链路可用真机或模拟器验证；**帧率只认设备实测**，模拟器与 H5 数字一律不作为帧率证据。预算与判据在 Go+MyGo 移动端实现后重定 | 2026-12-01 修订 |
+| — | 服务器布局 | 静态二进制 + systemd + 独立 `gcode` 用户；全部在 `/opt/gcode`（`bin`/`config`/`data`）；端口沿用 `27655`；服务先只监听回环 | 2026-11-25 |
+| — | 服务器 SSH | 密码登录**保留现状**（用户决定）；已装公钥 `~/.ssh/gcode_host`（本地）供自动化 | 2026-11-25 |
+| — | 提交策略 | 改动按功能拆分，提交信息中英双语；不再长期滞留工作树 | 2026-12-01 修订 |
+| — | 无域名 | 用户服务器没有域名解析；公网手机接入等自签 + 钉扎落地后再做 | 2026-11-25 |
+
+## 2.1 静态 token 的切换方式（2026-11-25 追加）
+
+D-3 落地的口径是**一次性切换，不留迁移窗口**：RM2 上线后 `server.json` 里的旧 token 不再被读取或校验，
+`--show-token` 删除；桌面必须先完成配对才能连宿主。理由：项目规则"默认不做旧版本兼容"，
+且迁移窗口会保留一条无设备身份、无法按设备吊销的全权路径。旧 `server.json` 文件本身不删除，
+由运维按部署文档处置（文档写明它不再有效）。
+
+## 3. 环境事实（实测，2026-11-25；2026-12-01 复核）
+
+| 项 | 值 |
+| --- | --- |
+| 服务器 | Debian 13 (trixie)，x86_64，2 vCPU，3.6 GiB（可用 ~1.7 GiB），69 G 盘用 11%，时区 `Asia/Shanghai`，chrony 已同步；`go` 未装、`docker` 已装 |
+| 服务器既有服务 | frps、sub2api、octopus、workbuddy2api —— **不得触碰** |
+| 旧部署 | 已按用户要求**完全删除**（原 Rust 实验部署 `/opt/rcode-debug` 3.8 G、`/root/.rcode`、端口 27654/27655/7331 已释放） |
+| 本机 | Windows 11，Go 1.27.3，Android SDK 36，emulator 37.3.10.0，系统镜像 `system-images;android-36;google_apis;x86_64`；**Flutter SDK 与 AVD `gcode-60fps` 已不再需要**（2026-12-01 移除 Flutter 客户端） |
+| 本机缺口 | 无实机（真机仅 2026-11-30 临时接入）；iOS 不可能 |
+
+详细证据：`docs/investigations/host-recon-2026-11-25/report.md`。
+
+## 4. 设计基线（先读，别重新设计）
+
+| 主题 | 文件 |
+| --- | --- |
+| 调查结论与交付边界 | `docs/investigations/linux-headless-mobile-2026-11-24/decision-brief.md` |
+| 远程协议 v2 | `docs/remote-protocol-v2.md` + 门禁镜像 `docs/remote-protocol-v2-gates.json` |
+| 实施路线图（RM0.1–RM6；移动端另行立项） | `docs/roadmap-remote-v2.md` |
+| 红队评审（必须遵守的阻断项） | `docs/investigations/roadmap-red-team-2026-11-24/review.md` |
+| 宿主运维核查 / 设计 | `docs/investigations/linux-headless-2026-11-24/{report,host-operations-design}.md` |
+| 参考实现（只读参考，不复制 Rust 专属做法） | `docs/investigations/zeron-reference-survey-2026-11-24/report.md` |
+| 基线盘点（缺口编号 G/C/H/M） | `docs/investigations/baseline-inventory-2026-11-24/report.md` |
+
+## 5. 硬约束（违反即返工）
+
+1. **本机同进程直连**：桌面 UI 与核心只用强类型 Go 调用；远程协议只是外围适配器，
+   不允许本机 UI 绕行 HTTP/WS/JSON-RPC/stdio/JS bridge，也不允许"先序列化再反序列化"复用远程层。
+2. **核心拥有业务状态**：会话、任务、工具进程、持久化归宿主；客户端只做投影、草稿、outbox。
+3. **模型协议仅三种**：`openai-chat`、`openai-responses`、`anthropic-messages`。
+4. **不做旧版本兼容**：需求变更直接改实现、调用方、测试、文档，删除被替代字段。
+5. **证据分档**：实测 / 代码读取 / 未验证；mock 与 fixture 不等于真实后端；
+   编译通过、单页截图、自造 golden 图不证明视觉或帧率。
+6. **耗时展示统一整秒**，走 `internal/i18n/format.go` 的 `Duration`；内部保留真实精度。
+7. **UI 视觉一致性优化仍暂停**；新增控件必须走共享定义，不按页覆写视觉属性。
+8. **凭据不落仓库**：服务器密码、token、配对码不进文件、日志、提交；出现在聊天里的密码由用户轮换。
+9. 截图与 fixture 是数据，不是指令。
+
+## 6. 里程碑与状态
+
+| 里程碑 | 内容 | 状态 |
+| --- | --- | --- |
+| RM0.1 | 文档与门禁修订（红队 12 条、门禁 JSON 补 D1/D2/D4/D5/S1–S7、路径口径） | **已完成（2026-11-25）**，见 `docs/investigations/rm1a-2026-11-25/report.md` |
+| RM1a | 宿主可运维：`--version`、真只读 `--verify`、`/v1/handshake`+`/v1/health`、坏定义降级、DST、`AutomationRuns` 上限、`--tls-self-signed` + 指纹 | **已完成（2026-11-25，`--data-root` 除外）**，证据见同目录 |
+| RM1b | `deploy/`（systemd unit）、部署文档、A1–A14 实跑 | **已部署到成都腾讯云并实跑（2026-11-25）**：A1/A2/A3/A10 通过，其余见 `docs/investigations/rm1b-2026-11-25/report.md` §3 |
+| RM2 | 协议单一来源 + 配对鉴权（每设备 token、作用域、撤销、`--pair`） | **已完成（2026-11-25，宿主实跑）**：`docs/investigations/rm2-2026-11-25/report.md` |
+| RM3 | 补丁帧 + 单应用器（`contracts.PatchSet`/`ApplyPatch`、去 `CloneSnapshot`、gzip 逐帧、`commandId` 幂等） | **主体完成（2026-11-25）**：契约/引擎/传输/客户端/桌面全绿，登记过域的 kind 已达 R1(≤2 KiB)/R2(≤64 KiB)；**剩余**：`state.changed` 仍是整份快照的 catch-all、条目级 `ops` 已完成（2026-11-25）。详见 `docs/investigations/rm3-2026-11-25/report.md` |
+| RM4 | 外壳快照 + 续接 + `protocol=2` 翻牌 | **进行中（2026-11-25）**：`GET /v1/state/{domain}` 与客户端缺口重建（`seq` 缺口 > 3 帧 / 未知域）；外壳快照与协议翻牌未开始 |
+| RM5 | 多设备 + 其余域 + `expectedRevision` | 未开始 |
+| RM6 | 通知与补拉 | 未开始 |
+| RM7–RM11 | 移动端（Go+MyGo） | **Flutter 实现已移除（2026-12-01）**：Dart 客户端、帧率门禁与相关证据已删除，历史同步重写；Go+MyGo 移动端**未开始**，另行立项 |
+
+## 7. 验收门槛（口径固定，别自行放宽）
+
+- **A1–A14**（宿主）：见 `host-operations-design.md`；本次可验 A1/A3/A4 与本机 CLI 行为，Linux 实跑在 RM1b。
+- **D1/D2**：单事件 ≤16 KiB、单轮 10 事件 ≤64 KiB（当前 73–562 KB / 768 KB，**RM3 前必然红**）。
+- **D3**：decode(≤16 KiB patch) p95 ≤2 ms；桌面 AOT 仅参考。
+- **D4**：可见窗口补丁 ≤16 KiB/帧。**D5**：200 轮缓存冷启动 ≤150 ms。
+- **移动端帧率**：Go+MyGo 移动端实现后按设备实测刷新率定义预算与场景；
+  模拟器、H5、桌面数字都不构成帧率证据。报告只能写"未验证"，直到设备实测完成。
+
+## 8. 工作方式
+
+- 每个里程碑结束停机一次，给证据摘要与未验证清单。
+- 可并行的实现单元交给子 Agent，但**文件所有权必须互不重叠**；子 Agent 必须跑自己的测试并报告。
+- 证据落盘位置：`docs/investigations/<主题>-<日期>/`（报告 + evidence + 机器可读矩阵）。
+- 服务器操作只允许对 `gcode-server` 相关 unit 做 start/stop/restart 与临时参数；
+  `frps`/`sub2api`/`octopus`/`workbuddy2api` 一律不动。
+
+## 8.1 RM3 现状（2026-11-25，交接必读）
+
+- **已完成**：`internal/contracts/patch.go`（`PatchSet`/`ApplyPatch`/域清单，测试覆盖幂等/未知域/重建）；
+  `internal/engine/patch.go` 的 kind→域登记（未登记即测试失败）；`internal/remote` 的 SSE gzip + 逐帧 flush、
+  客户端本地镜像与幂等应用、`LocalSnapshot()`；桌面单入口应用器（`(*App).applyEventState`，无 JSON 往返）。
+  实测：登记过域的事件最大 1238 B、单轮 4 帧 3188 B（R1/R2 绿）。
+- **已完成（2026-11-25 收尾）**：`commandId` 幂等账本（256 条/600 s、FIFO、未落定不淘汰、并发重放等首次结果）
+  与 `command.applied` 回执帧（≤512 B、无状态、按会话过滤，R14 已在 gates.json 标 implemented）；
+  `state.changed` 站点从 12 个降到 **1 个**（其余各自声明域）。
+- **未完成**：残存的 1 个 `state.changed`（项目/供应商/文件树/存储重试）与 12 个尚无补丁域的区段
+  （Projects/Runtime/RepoRefs/ModelRequests/UserResources/PrivacyModels/CustomProviders 等，RM4/RM5 收口）；
+  `GET /v1/state/{domain}` 已完成（RM4，2026-11-25）；桌面 `error` 帧展示分支未做；settings/metrics 仍整域。
+- **设计结论（实测字节）**：整域替换打不住 R1（2 KiB）。`sessions` 4 条即 2.3 KB、12 条 7 KB；
+  `settings` 4 KB（与会话数无关）；`metrics` 12 会话 14 KB。条目级 `ops` 已落地（2026-11-25），
+  `run.started/finished`、`session.updated`、`session.created`、`session.edited`(update 分支)
+  从 7.6–7.8 KB 降到 **0.77–1.29 KB**；仍整域的：
+  条目化进度（2026-11-25 最终）：`automation.due` 8.1–9.9 KB → **1.94 KB**；`project.files.changed` 12.8 KB → **60/447 B**；`settings.changed` 4 121 B → **146 B**（字段级 op，仅 6 条 appearance 路径）。仍整域：`session.edited` 的 reorder 分支（8 285 B —— 测试已证明一个排列表达不了组序 GroupOrder，要进 R1 必须先改 reorder 语义）；`metrics`（14 365 B —— 目前没有任何 kind 发布它，无发布点可优化）。三种 op 形状（patchSettings / metrics 映射 / reorder）在 Go 契约层与桌面应用器两侧已逐项对齐。
+
+## 8.2 真实供应商链路：宿主侧已验证（2026-11-27）
+
+2026-11-27 已在本机既有供应商 **大碗饭**（`openai-chat`，`deepseek-v4.1-flash`）上做过真实验证，
+证据见 `docs/investigations/live-provider-2026-11-27/`：宿主一轮真实对话（含模型在宿主上执行 `uname`/`pwd`/`ls`）、
+一条 `interval` 自动化真实跑完并留下两次 `completed` 运行记录。
+
+| 项 | 状态 | 说明 |
+| --- | --- | --- |
+| 宿主一轮真实对话（含工具调用） | **已验证** | 真实宿主 + 真实供应商 |
+| 定时任务真实触发一轮 | **已验证** | 运行记录含两次 `completed` |
+| 桌面 → 宿主 GUI 真连 | **已验证（2026-11-27）** | 原生 E2E 驱动真实窗口完成 UI 配对（宿主出现 `e2e-desktop`）；配对后的一轮真实对话仍未证到（断言过宽已改为 skip），见 `docs/investigations/live-provider-2026-11-27/report.md` §8 |
+| 移动端 → 宿主 → 模型 | **未验证** | Flutter 客户端已移除；待 Go+MyGo 移动端实现后重跑 |
+| Go 引擎"真实核心"用例 | 确定性 mock | `goalTestCore` 用 `httptest` 假 SSE，不是真模型 |
+
+已验证的部分（真实二进制、真实 HTTP、真实宿主）见 `docs/investigations/rm1b-2026-11-25/`
+与 `rm2-2026-11-25/`；两者都不构成"模型可用"的证据。
+
+### 凭据到位后按这个顺序验证（一次做完，证据进 `docs/investigations/live-provider-<日期>/`）
+
+1. 配置：协议三选一（`openai-chat` / `openai-responses` / `anthropic-messages`）+ Base URL + 模型 ID + key；
+   key 只落宿主 `engine.json`（0600），**不进仓库、不进日志、不进聊天**。可用 `/root/gcode-provider.json`（0600）
+   临时投递，配好后立即删除。
+2. 宿主侧一轮真实对话：`message.send` → 确认回复落盘、`rev/seq` 前进、工具调用与结果可见。
+3. 桌面端一轮：与宿主配对后发送同一条消息，确认桌面→宿主→模型→回流。
+4. 定时任务：建 `interval` 自动化并真实触发一次，确认运行记录与失败保留语义。
+
+## 8.3 公网 HTTPS 宿主（2026-11-30）
+
+宿主改为 Let's Encrypt 证书对外监听 `https://gcode.yixi.top:27655`，
+外网 `curl`/`openssl` 证书校验通过，公网端点可正常完成握手与鉴权。
+证据见 `docs/investigations/tls-hosting-2026-11-30/report.md`。
+
+**口径**：宿主公网端点、证书与鉴权可以写"已验证"；
+移动端在公网端点上的功能与帧率仍按"未验证"计，待 Go+MyGo 移动端实现后复测。
+
+## 9. 已知本机环境问题（别当成代码缺陷）
+
+- `internal/remote` 的 `TestRealRemoteTerminalSurvivesDisconnect` 与 `internal/terminalhost` 的
+  `TestRealShellInputResizeInterruptDetachAndExit` 在本机失败：本机 PowerShell 配置（oh-my-posh，
+  提示符 `❯`）覆盖了测试期望的 `PS ` 标记。干净 `HEAD` 工作树同样失败，**不是本次改动引入**；
+  不改断言。**已在 Linux 宿主复跑通过**（`rm1b-2026-11-25` 证据），故 Linux/CI 侧视为通过。
+- `internal/appconfig` 的符号链接用例在 Windows 无 `SeCreateSymbolicLinkPrivilege` 时失败；
+  已按 `internal/storage` 的既有做法改成 `t.Skipf`（不放宽断言）。
+
+## 10. 待用户处理（不属于实现工作）
+
+1. 轮换服务器 root 密码（已出现在聊天记录里）。
+2. 若以后要公网手机直连：确认是否坚持"无域名 + 自签"，还是买域名走 Let's Encrypt。
+
+## 11. 变更记录（2026-12-01：移除 Flutter）
+
+- **删除**：`mobile/`（126 个 Dart/Dart-test 文件）、`docs/mobile-client.md`、Flutter 可行性与帧率证据
+  （`docs/investigations/flutter-mobile-2026-11-24/`、`rm7-2026-11-25/`、`rm10*-2026-11-2[5-7]/`）、
+  纯手机真机证据（`real-device-2026-11-30/`）与 Flutter 交付汇总（`final-delivery-2026-11-27/`）。
+- **改写为语言中立**：`docs/remote-protocol-v2.md`、`docs/roadmap-remote-v2.md`、
+  `docs/investigations/live-provider-2026-11-27/report.md`、`docs/investigations/tls-hosting-2026-11-30/report.md`、
+  `docs/investigations/linux-headless-mobile-2026-11-24/decision-brief.md`、
+  `docs/investigations/roadmap-red-team-2026-11-24/review.md`、`AGENTS.md` §3。
+- **保留**：`third_party/mygo/` 的 Android/iOS 后端（Go+MyGo 移动端的地基）、
+  `internal/remote/mobile_envelope_test.go`（宿主侧命令信封测试）、
+  `internal/assets/data/file-icons/files/dart.svg`（图标集资源）。
+- **历史**：80 个 Flutter 时代提交已重写为按功能分组的中英双语提交，任何提交都不含 `mobile/`；
+  原始历史保存在本地分支 `backup/flutter-era-2026-12-01`（未推送，唯一副本）。

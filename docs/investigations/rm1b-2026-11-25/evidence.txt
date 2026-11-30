@@ -1,0 +1,29 @@
+### version
+gcode-server v0.0.8-beta+dirty commit=3d85108f57ee
+go=go1.27.3 linux/amd64 schema=1 protocol=1
+### active
+active
+enabled
+### unit
+0
+{ path=/opt/gcode/bin/gcode-server ; argv[]=/opt/gcode/bin/gcode-server --data-dir /opt/gcode/config --listen 127.0.0.1:27655 ; ignore_errors=no ; start_time=[Wed 2026-11-25 05:07:41 CST] ; stop_time=[n/a] ; pid=2896503 ; code=(null) ; status=0/0 }
+13082624
+### handshake
+{"hostId":"wpocworx","hostName":"VM-0-7-debian","protocol":{"current":1,"min":1},"app":{"version":"v0.0.8-beta+dirty","commit":"3d85108f57ee"},"pairing":{"available":false,"required":true},"tls":{"enabled":false},"limits":{"scopeSessions":128,"commandBytes":4194304}}
+### health(auth)
+{"ok":true,"hostId":"wpocworx","bootId":"7ae3wbqfofkz","rev":1,"seq":0,"startedAt":"2026-11-24T21:07:41Z","uptimeSeconds":26}
+
+### verify(busy)
+exit=75
+### perms
+700 gcode:gcode /opt/gcode/config
+600 gcode:gcode /opt/gcode/config/server.json
+700 gcode:gcode /opt/gcode/data
+### listener
+LISTEN 0      4096       127.0.0.1:27655      0.0.0.0:*    users:(("gcode-server",pid=2896503,fd=7))
+### pty
+PASS
+### disk/mem
+/dev/vda3        69G  7.2G   62G  11% /
+               total        used        free      shared  buff/cache   available
+Mem:           3.6Gi       1.9Gi       257Mi       265Mi       1.9Gi       1.7Gi

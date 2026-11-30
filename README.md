@@ -161,7 +161,8 @@ go run ./cmd/gcode-server --help
 | `--tls-cert` / `--tls-key` | TLS 证书与私钥（配合安全隧道或反向代理） |
 | `--allow-insecure-listen` | 允许无 TLS 的非回环监听 |
 | `--data-dir <path>` | 指定配置/状态目录，默认 `~/.gcode` |
-| `--show-token` | 打印本地远程 API 令牌后退出 |
+| `--pair` | 生成引导首台设备的配对码（非 TTY 时写 0600 文件）后退出 |
+| `--version` / `--verify` / `--probe` | 打印构建信息 / 只读校验配置入口 / 存活探针（退出码 0·1·75） |
 
 `--scenario` 始终使用隔离的确定性 mock，`--data-dir` 只选择显式的 profile/状态目录。
 
@@ -195,6 +196,9 @@ third_party/mygo    带本地补丁的 MyGo
 | [自动化与灵动岛](docs/automations-and-island.md) | 任务调度与桌面呈现 |
 | [菜单栏与用量](docs/menubar-tasks-and-usage.md) | 任务面板与 Token 统计 |
 | [远程服务](docs/backend-v1.md) | HTTP/SSE 协议、TLS、任务归属与限制 |
+| [远程协议 v2（设计）](docs/remote-protocol-v2.md) | 桌面与移动共用：传输、补丁帧、续接重建、配对鉴权、多设备、推送与版本演进；**未实现** |
+| [实施路线图（设计）](docs/roadmap-remote-v2.md) | 宿主运维 → 协议 v2 的分阶段计划、性能门禁、风险与回退、待决策项；**未实现**；移动端（Go+MyGo）另行立项 |
+| [决策简报（结论）](docs/investigations/linux-headless-mobile-2026-11-24/decision-brief.md) | 现状与缺口、两部分可交付范围、推荐里程碑、待确认问题与最小下一步 |
 | [界面契约](docs/contracts.md) | UI 与核心之间的类型边界 |
 | [桌面测试](docs/desktop-testing.md) | 原生 E2E 工作流与证据规范 |
 | [更新与发布](docs/updates.md) | 签名、构建与发布流程 |

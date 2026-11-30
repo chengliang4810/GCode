@@ -1,0 +1,4 @@
+build: OK — CGO_ENABLED=0 GOOS=linux go build ./cmd/gcode-server (27.2 MiB static binary, linux/amd64)
+packages: 294
+boundary: 边界通过 — no desktop, design, workbench, e2e, MyGo, webview or GL package in the server graph
+exit=0

@@ -1,0 +1,206 @@
+{
+  "workflow": "linux-headless-and-flutter-mobile-survey",
+  "instance": "Linux headless server: run, dependency boundary, cross-compile, deployment and operations semantics",
+  "baseline": "3d85108f",
+  "date": "2026-11-24",
+  "host": {
+    "os": "windows-11",
+    "go": "go1.27.3 windows/amd64",
+    "linuxRuntime": "none",
+    "wslDistros": 0,
+    "containerRuntime": "none",
+    "note": "No Linux execution possible on this host; Linux run evidence is blocked, not failed."
+  },
+  "checks": [
+    {
+      "id": "headless-run",
+      "claim": "gcode-server serves authenticated HTTP/SSE without a display or MyGo",
+      "status": "verified",
+      "evidence": "native Windows run of the real binary; 401 without token, 200 with token, SSE snapshot + 15s heartbeat, stale Last-Event-ID reset",
+      "platform": "windows/amd64",
+      "linuxVerification": "unverified"
+    },
+    {
+      "id": "startup-latency",
+      "claim": "cold start to first authenticated response",
+      "status": "verified",
+      "evidence": "548 / 529 / 538 ms over three fresh data directories",
+      "platform": "windows/amd64",
+      "linuxVerification": "unverified"
+    },
+    {
+      "id": "single-instance",
+      "claim": "one process per configuration directory",
+      "status": "verified",
+      "evidence": "second process refused with 'storage directory is already in use'",
+      "platform": "windows/amd64"
+    },
+    {
+      "id": "empty-dir-guard",
+      "claim": "existing non-empty directory is refused rather than imported",
+      "status": "verified",
+      "evidence": "exit 1 with 'choose an empty data directory; unregistered existing data is not imported'",
+      "platform": "windows/amd64"
+    },
+    {
+      "id": "listen-tls-gate",
+      "claim": "non-loopback listener without TLS is refused unless explicitly acknowledged",
+      "status": "verified",
+      "evidence": "0.0.0.0:28656 exit 1 with refusal text; unit test covers loopback/LAN/TLS matrix",
+      "platform": "windows/amd64"
+    },
+    {
+      "id": "dependency-boundary",
+      "claim": "server graph has no MyGo, desktop, design, workbench, WebView or GL",
+      "status": "verified",
+      "evidence": "GOOS=linux go list -deps: 294 packages, only fyne-io/image/ico (pure Go) matches a graphics name",
+      "platform": "static"
+    },
+    {
+      "id": "no-cgo",
+      "claim": "server builds and links statically without cgo",
+      "status": "verified",
+      "evidence": "CGO_ENABLED=0 builds succeed; file reports statically linked ELF for amd64 and arm64",
+      "platform": "static"
+    },
+    {
+      "id": "cross-compile",
+      "claim": "linux/amd64 and linux/arm64 compile",
+      "status": "verified",
+      "evidence": "both server binaries plus 7 core test binaries per architecture compiled",
+      "platform": "compile"
+    },
+    {
+      "id": "linux-vet",
+      "claim": "platform-specific server code passes vet for linux",
+      "status": "verified",
+      "evidence": "GOOS=linux go vet on cmd/gcode-server and 6 core packages",
+      "platform": "static"
+    },
+    {
+      "id": "linux-execution",
+      "claim": "linux binary actually runs",
+      "status": "unverified",
+      "blocker": "no WSL distribution and no container runtime on this host; previous WSL evidence in docs/backend-v1.md predates current commits"
+    },
+    {
+      "id": "arm64-execution",
+      "claim": "arm64 binary actually runs",
+      "status": "unverified",
+      "blocker": "no arm64 hardware or emulator"
+    },
+    {
+      "id": "graceful-shutdown",
+      "claim": "SIGTERM shuts the server down gracefully within a bound",
+      "status": "unverified",
+      "blocker": "Windows has no equivalent signal; only the code path and shutdown-order unit test are available",
+      "codePath": "signal.NotifyContext(SIGTERM) -> server.Shutdown(10s) -> Engine.Close (unbounded) -> store.Close"
+    },
+    {
+      "id": "credentials-token",
+      "claim": "remote token is generated once, persisted, never logged, compared in constant time",
+      "status": "verified",
+      "evidence": "server.json token stable across restarts; unit test asserts log/stderr contain no token; subtle.ConstantTimeCompare in server.go"
+    },
+    {
+      "id": "credentials-provider-keys",
+      "claim": "provider API keys are stored in plaintext in engine.json and hidden from snapshots",
+      "status": "verified",
+      "evidence": "provider.save then grep: key present in engine.json, absent from snapshot; reveal endpoint logs an audit line without the value"
+    },
+    {
+      "id": "file-permissions",
+      "claim": "credentials and data files are written 0600 with 0700 directories on Linux",
+      "status": "code-verified",
+      "evidence": "storage.WriteJSONBytes uses os.CreateTemp (0600) + fsync + rename; MkdirAll(0700); not executable on this host"
+    },
+    {
+      "id": "upgrade-format-gate",
+      "claim": "unknown storage format refuses to start and leaves data byte-identical",
+      "status": "verified",
+      "evidence": "engine.json format 2 -> 3: exit 1 'unsupported engine storage format; existing data was not changed', SHA-1 unchanged"
+    },
+    {
+      "id": "version-and-health-endpoints",
+      "claim": "no build version or health endpoint is exposed",
+      "status": "verified",
+      "evidence": "only /v1/* business routes; no --version flag; snapshot carries data schemaVersion only"
+    },
+    {
+      "id": "clock-tzdata",
+      "claim": "time zones resolve without OS zoneinfo",
+      "status": "verified",
+      "evidence": "time/tzdata in dependency graph and binary; America/New_York nextAt computed as -05:00 EST"
+    },
+    {
+      "id": "clock-missed-slots",
+      "claim": "restart does not backfill missed automation slots",
+      "status": "verified",
+      "evidence": "injected nextAt 2026-11-01 recomputed to 2026-11-24T11:00:00-05:00, automationRuns stayed null, interrupted runs become 'interrupted'"
+    },
+    {
+      "id": "clock-backward-jump",
+      "claim": "backward wall-clock jumps stall schedules until the clock catches up",
+      "status": "code-derived",
+      "evidence": "fireDueAutomations compares NextAt with ticker time; no monotonic anchor stored",
+      "verifiedByRun": false
+    },
+    {
+      "id": "retention-bounds",
+      "claim": "logs, cache and tmp stay within file/byte/age bounds and tolerate future mtimes",
+      "status": "code-derived",
+      "evidence": "pruneRuntimeDirectory keeps a file only when age AND count AND bytes all pass; rotation names carry a random suffix",
+      "verifiedByRun": false
+    },
+    {
+      "id": "data-root-switch",
+      "claim": "storage.change records a pending root that activates after restart",
+      "status": "verified",
+      "evidence": "pendingDirectory in snapshot, location.json pendingRootId, restart reports dataDirectory at the new root while config stays put"
+    },
+    {
+      "id": "process-children",
+      "claim": "agent commands die with their process group; PTY terminals keep their own session",
+      "status": "code-verified",
+      "evidence": "agent/process_unix.go Setpgid + SIGKILL(-pgid); terminalhost/pty/pty_unix.go Setsid+Setctty; systemd default control-group is required to reap PTY children"
+    },
+    {
+      "id": "systemd-unit",
+      "claim": "a systemd unit exists",
+      "status": "absent",
+      "evidence": "no unit file or deploy directory in the repository"
+    },
+    {
+      "id": "container-image",
+      "claim": "a container image or Containerfile exists",
+      "status": "absent",
+      "evidence": "no Containerfile/Dockerfile anywhere outside skill documentation"
+    },
+    {
+      "id": "token-during-operation",
+      "claim": "the token can be fetched from a running deployment via --show-token",
+      "status": "verified",
+      "evidence": "refused: --show-token needs the exclusive config lock, so running instances must expose server.json instead",
+      "consequence": "container/CI flows must pre-seed or read server.json"
+    },
+    {
+      "id": "terminal-tests-on-profile-machine",
+      "claim": "remote/terminal PTY tests pass on this host",
+      "status": "failed-environment",
+      "evidence": "TestRealRemoteTerminalSurvivesDisconnect, TestRealTerminalChildTemporaryEnvironment, TestRealShellInputResizeInterruptDetachAndExit; pwsh -NoLogo loads the oh-my-posh profile so the prompt is not 'PS '",
+      "classification": "environment assumption, not a server regression"
+    },
+    {
+      "id": "core-tests",
+      "claim": "core packages pass",
+      "status": "verified",
+      "evidence": "cmd/gcode-server ok 0.14s, internal/engine ok 117.7s, internal/storage ok 2.9s, internal/remote 27 passing / 1 environment failure"
+    }
+  ],
+  "deploymentDependencies": {
+    "runtimeTools": ["git (worktrees, plugin marketplace)", "bash (Bash tool on Linux)", "pwsh or powershell (Windows terminals only)"],
+    "kernelFeatures": ["/dev/ptmx and /dev/pts for remote terminals", "cgroup-wide kill by the supervisor to reap PTY sessions"],
+    "filesystem": ["writable HOME for the config directory", "absolute, initially empty --data-dir", "volume layout: sessions, workspaces, uploads, plugins, cache, tmp, logs"],
+    "secrets": ["<config>/server.json (bearer token, 0600)", "<config>/engine.json (provider API keys in plaintext)"]
+  }
+}
