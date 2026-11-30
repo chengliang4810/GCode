@@ -104,7 +104,7 @@ func (a *App) remoteConnectionSettings(c *ui.Context) *connectionPairingState {
 func (a *App) connectionPairingDialog(c *ui.Context, pairing *connectionPairingState) {
 	a.settingsEditorDialog(c, "connection-pairing-dialog", "Pair this device", &pairing.open, pairing.busy, 520, pairing.err, func() {
 		controlTextInput(c.Key("pair-address"), &a.runtimeUI.remoteURL).
-			Label(tr(c, "Remote host")).Placeholder("https://host:27655").AutoFocus()
+			Label(tr(c, "Remote host")).Placeholder("wss://relay.example:27656#host-id").AutoFocus()
 		// 配对码在界面上按密码显示，避免落在截图与录屏证据里。
 		controlTextInput(c.Key("pair-code"), &pairing.code).
 			Label(tr(c, "Pairing code")).Placeholder(tr(c, "Enter the code the host prints")).Password()

@@ -25,7 +25,6 @@ import (
 	"gcode/internal/engine"
 	"gcode/internal/i18n"
 	"gcode/internal/mock"
-	"gcode/internal/remote"
 	"gcode/internal/storage"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/updater"
@@ -52,7 +51,7 @@ func main() {
 	scenario := flag.String("scenario", "", "Deterministic data scenario (default, empty, loading, live, transcript, questions, permissions, showcase, offline, error, stress)")
 	route := flag.String("route", "chat", "Initial route: chat, chat/<id>, settings/<section>, trajectory/<id>")
 	stateDir := flag.String("data-dir", "", "Fixed configuration/profile directory; runtime root is selected in settings; scenarios default to memory")
-	connect := flag.String("connect", "", "Connect to a GCode headless host by HTTP(S) URL")
+	connect := flag.String("connect", "", "Connect to a GCode host: wss://relay.example:27656#host-id through the relay (default), or https://host:27655 for direct debugging")
 	tokenFile := flag.String("token-file", "", "File containing the remote host API token")
 	local := flag.Bool("local", false, "Use the local Go engine and disable the saved remote connection")
 	language := flag.String("language", "", "Interface language override: zh-CN, en")
@@ -139,7 +138,7 @@ func main() {
 						if err == nil {
 							defer stopClientMaintenance()
 							manager.Activate(cfg.URL)
-							backend, err = remote.NewClient(cfg.URL, cfg.Token)
+							backend, err = openRemoteBackend(cfg.URL, cfg.Token)
 						}
 					} else {
 						backend, err = engine.Open(engine.Options{Storage: store})

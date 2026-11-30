@@ -56,11 +56,18 @@ func (m *Connections) ConnectionInfo(ctx context.Context) (contracts.ConnectionI
 // PairDevice performs the host pairing exchange and saves the credential it
 // received. The token is never logged and never returned to the UI: the saved
 // connection is the only place it lives.
+//
+// Pairing needs a direct connection. The relay authenticates a client connection
+// with an already-paired device token, and pairing is what creates that token,
+// so the first pairing of a desktop cannot run through the relay. A relay
+// address is refused with that sentence instead of a generic failure; pointing
+// the saved connection at the relay afterwards works and keeps the same token,
+// because the credential belongs to the host's device table, not to a URL.
 func (m *Connections) PairDevice(ctx context.Context, input contracts.PairDeviceInput) (contracts.ConnectionInfo, error) {
 	if err := ctx.Err(); err != nil {
 		return contracts.ConnectionInfo{}, err
 	}
-	address := strings.TrimRight(strings.TrimSpace(input.Address), "/")
+	address := strings.TrimSpace(input.Address)
 	code := strings.TrimSpace(input.PairingCode)
 	name := strings.TrimSpace(input.DeviceName)
 	if address == "" {
@@ -72,10 +79,14 @@ func (m *Connections) PairDevice(ctx context.Context, input contracts.PairDevice
 	if name == "" {
 		return contracts.ConnectionInfo{}, errors.New("enter a device name")
 	}
-	if _, err := contracts.ValidateRemoteURL(address); err != nil {
+	target, err := contracts.ParseTarget(address)
+	if err != nil {
 		return contracts.ConnectionInfo{}, err
 	}
-	client, err := remote.NewPairingClient(address)
+	if target.Relay {
+		return contracts.ConnectionInfo{}, errors.New("pairing a new desktop needs a direct connection to the host: pair with the host's https:// address first, then switch the saved address to the relay")
+	}
+	client, err := remote.NewPairingClient(target.Origin)
 	if err != nil {
 		return contracts.ConnectionInfo{}, err
 	}
@@ -84,7 +95,7 @@ func (m *Connections) PairDevice(ctx context.Context, input contracts.PairDevice
 		return contracts.ConnectionInfo{}, err
 	}
 	token := client.DeviceToken()
-	if err := m.ConfigureConnection(ctx, contracts.ConnectionInput{URL: address, Token: token, Enabled: true}); err != nil {
+	if err := m.ConfigureConnection(ctx, contracts.ConnectionInput{URL: target.Origin, Token: token, Enabled: true}); err != nil {
 		return contracts.ConnectionInfo{}, err
 	}
 	return m.ConnectionInfo(ctx)
@@ -96,7 +107,7 @@ func (m *Connections) ConfigureConnection(ctx context.Context, input contracts.C
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	config := Connection{URL: strings.TrimRight(strings.TrimSpace(input.URL), "/"), Token: input.Token, Enabled: input.Enabled}
+	config := Connection{URL: strings.TrimSpace(input.URL), Token: input.Token, Enabled: input.Enabled}
 	if input.PreserveToken {
 		config.Token = m.config.Token
 	}
@@ -104,11 +115,11 @@ func (m *Connections) ConfigureConnection(ctx context.Context, input contracts.C
 		return errors.New("enter the token when changing the remote host")
 	}
 	if config.Enabled {
-		address, err := contracts.ValidateRemoteURL(config.URL)
+		target, err := contracts.ParseTarget(config.URL)
 		if err != nil {
 			return err
 		}
-		config.URL = address
+		config.URL = target.Raw
 		if len(config.Token) < 24 {
 			return errors.New("remote API token must contain at least 24 characters")
 		}
