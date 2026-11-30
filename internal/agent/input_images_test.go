@@ -151,7 +151,7 @@ func TestInputImagesReappearAfterActualCompaction(t *testing.T) {
 	}
 	compacted, err := Compact(t.Context(), testModel{stream: func(model.Request) (model.Result, error) {
 		return model.Result{Message: model.Message{Role: "assistant", Text: "Image inspected; original remains available by path."}}, nil
-	}}, model.Request{History: history})
+	}}, model.Request{History: history}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +186,7 @@ func TestCompactionRetainsPixelsNeededBySurvivingReferences(t *testing.T) {
 			} else {
 				compacted, err = Compact(t.Context(), testModel{stream: func(model.Request) (model.Result, error) {
 					return model.Result{Message: model.Message{Role: "assistant", Text: "Image inspected."}}, nil
-				}}, model.Request{History: history})
+				}}, model.Request{History: history}, "")
 			}
 			if err != nil {
 				t.Fatal(err)

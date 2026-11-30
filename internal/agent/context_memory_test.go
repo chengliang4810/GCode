@@ -648,7 +648,7 @@ func TestCompactingATaskBoundaryDoesNotReviveOlderTodos(t *testing.T) {
 	}}
 	for _, independent := range []bool{false, true} {
 		history[6].UserInput = independent
-		view, err := Compact(t.Context(), summary, model.Request{History: history[:len(history)-1]})
+		view, err := Compact(t.Context(), summary, model.Request{History: history[:len(history)-1]}, "")
 		if err != nil {
 			t.Fatal(err)
 		}

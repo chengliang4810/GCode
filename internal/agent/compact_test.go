@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"slices"
@@ -70,15 +71,95 @@ func TestCompactionReusesOriginalRequestPrefixAndRejectsToolExecution(t *testing
 				}
 				return result, nil
 			}}
-			got, err := Compact(t.Context(), backend, request)
+			got, err := Compact(t.Context(), backend, request, "")
 			if calls {
 				if err == nil || got != nil {
 					t.Fatal("summary accepted tool execution")
 				}
-			} else if err != nil || !got[0].Summary || !reflect.DeepEqual(got[1:], history[3:]) {
+			} else if err != nil || !got[0].Summary || !reflect.DeepEqual(got[1], history[0]) || !reflect.DeepEqual(got[2:], history[3:]) {
 				t.Fatalf("summary failed or changed retained tail: %v, %+v", err, got)
 			}
 		})
+	}
+}
+
+func TestOrdinaryCompactionReplacesLongHistoryWithOneSummary(t *testing.T) {
+	const objective = "Check the sending flow and preserve its evidence"
+	latest := model.Message{Role: "user", UserInput: true, Text: "Now check the transport", InputIDs: []string{"latest"},
+		Images: []model.Image{attachmentImage(t, 3, 2)}}
+	history := []model.Message{{Role: "user", UserInput: true, Text: objective, InputIDs: []string{"objective"}}}
+	for i := range 1400 {
+		if i == 700 {
+			history = append(history, latest)
+		}
+		callID := fmt.Sprint(i)
+		history = append(history,
+			model.Message{Role: "assistant", Calls: []model.Call{{ID: callID, Name: "Read", Arguments: "{}"}}, Reasoning: "hidden reasoning"},
+			model.Message{Role: "tool", CallID: callID, Text: strings.Repeat("historical evidence ", 120)},
+		)
+	}
+	history = append(history, model.Message{Role: "assistant", Text: "Late historical finding: the host received the command."})
+	for i := range 8 {
+		history = append(history, model.Message{Role: "assistant", Text: fmt.Sprintf("Protected recent message %d", i)})
+	}
+	original := model.CloneMessages(history)
+	tail := original[len(original)-8:]
+	request := model.Request{History: history}
+	backend := testModel{stream: func(got model.Request) (model.Result, error) {
+		if got.ContextChange != "summary" || len(got.History) != 2 || len(got.Tools) != 0 {
+			t.Fatal("long history did not become one bounded summary request")
+		}
+		source := got.History[0]
+		wire, _ := json.Marshal(source.Text)
+		if len(wire) > summaryHistoryBytes || len(source.Images) != 0 ||
+			!strings.Contains(source.Text, objective) || !strings.Contains(source.Text, latest.Text) ||
+			!strings.Contains(source.Text, "the host received the command") || strings.Contains(source.Text, "hidden reasoning") ||
+			!strings.Contains(source.Text, "tool Read: Arguments: {}") {
+			t.Fatal("summary material lost task evidence or exceeded its bound")
+		}
+		return model.Result{Message: model.Message{Role: "assistant", Text: "Completed historical checks."}}, nil
+	}}
+	view, err := Compact(t.Context(), backend, request, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(view) != 10 || !view[0].Summary || !strings.Contains(view[0].Text, objective) ||
+		!reflect.DeepEqual(view[1], latest) || !reflect.DeepEqual(view[2:], tail) {
+		t.Fatalf("compaction lost the original request or protected tail (messages=%d)", len(view))
+	}
+	if !reflect.DeepEqual(history, original) {
+		t.Fatal("compaction modified original history")
+	}
+}
+
+func TestOrdinaryCompactionPreservesSeparateGoalAndTaskTodos(t *testing.T) {
+	const goalID = "goal-input"
+	history := []model.Message{
+		{Role: "user", UserInput: true, GoalInputID: goalID, InputIDs: []string{goalID}, Text: "Ship the app"},
+		{Role: "assistant", GoalInputID: goalID, Calls: []model.Call{{
+			ID: "goal-todo", Name: "TodoWrite", Arguments: `{"todos":[{"text":"Verify deployment","status":"pending"}]}`,
+		}}},
+		{Role: "tool", CallID: "goal-todo", Text: "[ ] Verify deployment"},
+		{Role: "user", UserInput: true, Text: "Check a separate issue"},
+		{Role: "assistant", Calls: []model.Call{{
+			ID: "task-todo", Name: "TodoWrite", Arguments: `{"todos":[{"text":"Inspect logs","status":"in_progress"}]}`,
+		}}},
+		{Role: "tool", CallID: "task-todo", Text: "[~] Inspect logs"},
+	}
+	for range 8 {
+		history = append(history, model.Message{Role: "assistant", Text: "Current task progress"})
+	}
+	backend := testModel{stream: func(model.Request) (model.Result, error) {
+		return model.Result{Message: model.Message{Role: "assistant", Text: "Earlier progress."}}, nil
+	}}
+	view, err := Compact(t.Context(), backend, model.Request{History: history}, goalID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, owner := range []string{goalID, ""} {
+		if want, got := CurrentTodos(history, owner), CurrentTodos(view, owner); want == nil || !reflect.DeepEqual(want, got) {
+			t.Fatalf("todo state for %q after compaction = %+v, want %+v", owner, got, want)
+		}
 	}
 }
 
@@ -147,7 +228,7 @@ func TestCompactionPreservesQueuedInputOwnership(t *testing.T) {
 	for i := range history {
 		history[i] = model.Message{Role: "user", Text: "requirement", InputIDs: []string{fmt.Sprint(i)}}
 	}
-	result, err := Compact(context.Background(), &imagePressureModel{}, model.Request{History: history})
+	result, err := Compact(context.Background(), &imagePressureModel{}, model.Request{History: history}, "")
 	if err != nil {
 		t.Fatal(err)
 	}

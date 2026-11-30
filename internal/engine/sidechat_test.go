@@ -357,8 +357,8 @@ func TestSideChatRetryRequiresOwnHumanInputAfterCompaction(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitSideChatSession(t, core, sideID, contracts.Idle)
-	// Model-only context can grow after the accepted input. Ensure compaction
-	// summarizes that input away, while the full execution log retains ownership.
+	// Make the accepted input older than the recent tail. Ordinary compaction
+	// now pins it alongside the summary of the surrounding work.
 	core.mu.Lock()
 	for i := range 10 {
 		message := model.Message{Role: "assistant", Text: fmt.Sprintf("later model step %d", i)}
@@ -373,11 +373,20 @@ func TestSideChatRetryRequiresOwnHumanInputAfterCompaction(t *testing.T) {
 	}
 	waitSideChatSession(t, core, sideID, contracts.Idle)
 	core.mu.Lock()
-	contextHasInput := slices.ContainsFunc(core.context[sideID], func(message model.Message) bool { return message.UserInput })
+	compacted := core.context[sideID]
+	contextHasInput := slices.ContainsFunc(compacted, func(message model.Message) bool {
+		return message.UserInput && message.Text == "my own side chat question"
+	})
+	hasSummary := len(compacted) > 0 && compacted[0].Summary
 	historyHasInput := slices.ContainsFunc(core.history[sideID], func(message model.Message) bool { return message.UserInput })
+	// Exercise retry with a model context that contains only the summary and
+	// recent results. The full execution log remains the authority.
+	core.context[sideID] = slices.DeleteFunc(model.CloneMessages(compacted), func(message model.Message) bool {
+		return message.UserInput
+	})
 	core.mu.Unlock()
-	if contextHasInput || !historyHasInput {
-		t.Fatal("fixture failed to summarize the accepted human input while retaining full history")
+	if !hasSummary || !contextHasInput || !historyHasInput {
+		t.Fatal("compaction lost the summary or the accepted human input")
 	}
 	if err = core.Execute(ctx, contracts.Command{Kind: "message.retry", SessionID: sideID}); err != nil {
 		t.Fatalf("compaction incorrectly removed the side chat's retry eligibility: %v", err)

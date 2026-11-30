@@ -91,7 +91,7 @@ func TestHookRuntimeCompactionRetainsMCPDiagnosticsAtModelBoundary(t *testing.T)
 	for range 6 {
 		history = append(history, model.Message{Role: "user", Text: "Earlier work"})
 	}
-	_, err := agent.Compact(context.Background(), hookRuntimeDiagnosticModel{inner: backend, warnings: []string{"MCP skipped fixture"}}, model.Request{History: history})
+	_, err := agent.Compact(context.Background(), hookRuntimeDiagnosticModel{inner: backend, warnings: []string{"MCP skipped fixture"}}, model.Request{History: history}, "")
 	if err != nil {
 		t.Fatal(err)
 	}

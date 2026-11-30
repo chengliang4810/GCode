@@ -34,6 +34,10 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 		return err
 	}
 	history := model.CloneMessages(e.context[sessionID])
+	var goalInputID string
+	if session.Goal != nil {
+		goalInputID = session.Goal.InitialInputID
+	}
 	hierarchicalContext := e.state.Settings.General.HierarchicalContext
 	var contextMemory agent.ContextMemory
 	if hierarchicalContext {
@@ -98,7 +102,7 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 			if hierarchicalContext {
 				compacted, contextMemory, err = agent.CompactContext(ctx, bound, request, contextMemory)
 			} else {
-				compacted, err = agent.Compact(ctx, bound, agent.WithoutContextMemory(request))
+				compacted, err = agent.Compact(ctx, bound, agent.WithoutContextMemory(request), goalInputID)
 			}
 		}
 		if err == nil {

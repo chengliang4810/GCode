@@ -354,7 +354,7 @@ func TestCompactionDoesNotMutateInputHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	compacted, err := agent.Compact(context.Background(), gateway, model.Request{History: history})
+	compacted, err := agent.Compact(context.Background(), gateway, model.Request{History: history}, "")
 	if err != nil || len(compacted) >= len(history) || history[0].Text != "original-0" {
 		t.Fatalf("compaction: %+v %v", compacted, err)
 	}
