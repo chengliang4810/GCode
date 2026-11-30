@@ -48,8 +48,11 @@ type ControlTokens struct {
 	NavigationHeight, NavigationPaddingX, NavigationGap        float32
 	TileRadius, TilePadding, SwatchSize                        float32
 	GradientSwatchWidth, GradientSwatchHeight                  float32
-	ReorderIndicatorWidth                                      float32
-	ResourceIconSize, BadgePaddingX, BadgePaddingY             float32
+	// IndicatorSize is the square slot of an activity indicator, in the
+	// transcript's working rows and in the settings preview alike.
+	IndicatorSize                                  float32
+	ReorderIndicatorWidth                          float32
+	ResourceIconSize, BadgePaddingX, BadgePaddingY float32
 }
 
 // Controls defines shared component geometry. Change it here rather than in a
@@ -92,6 +95,7 @@ func Controls() ControlTokens {
 		NavigationHeight: 36, NavigationPaddingX: 10, NavigationGap: 10,
 		TileRadius: 8, TilePadding: 10, SwatchSize: 20,
 		GradientSwatchWidth: 24, GradientSwatchHeight: 12,
+		IndicatorSize:         12,
 		ReorderIndicatorWidth: 2,
 		ResourceIconSize:      36, BadgePaddingX: 6, BadgePaddingY: 2,
 	}

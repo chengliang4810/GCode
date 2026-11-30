@@ -19,13 +19,18 @@ const (
 	activityHeaderHeight = float32(26)
 	activityRowHeight    = float32(32)
 	activityTextGap      = float32(8)
-	activityTrunkX       = activityGlyphSize / 2
 	activityBend         = float32(6)
-	activityIconLeft     = activityTrunkX + 19.5
-	activityBranchEnd    = activityIconLeft - 4
 	activityIconSize     = float32(16)
-	activityGutter       = activityIconLeft + activityIconSize
 	activityDetailLines  = 24
+)
+
+// The trunk, the branch and the icons of a group hang off the center of the
+// indicator slot in its title, so they follow the shared indicator size.
+var (
+	activityTrunkX    = activityGlyphSize / 2
+	activityIconLeft  = activityTrunkX + 19.5
+	activityBranchEnd = activityIconLeft - 4
+	activityGutter    = activityIconLeft + activityIconSize
 )
 
 // transcriptRowLayout is how one pane frames its rows: the main conversation

@@ -957,6 +957,14 @@ func controlEffortSwatch(c *ui.Context, palette design.EffortPalette) ui.Element
 	return swatch
 }
 
+// controlIndicatorPreview shows one activity indicator at the shared size, as
+// the working rows draw it in front of a running tool group, for the appearance
+// setting's choices. It is decoration beside the choice's own text, which
+// names it, so assistive technology skips it.
+func (a *App) controlIndicatorPreview(c *ui.Context, name string) ui.Element {
+	return a.activityIndicator(c, name, "", a.palette.Muted).AccessHidden(true)
+}
+
 func controlAccentSwatch(c *ui.Context, label string, palette design.Tokens, selected, gradient bool) ui.Element {
 	b := controlColorSwatch(c, label, palette.Accent, selected)
 	if gradient {

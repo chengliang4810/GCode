@@ -476,6 +476,9 @@ type AppearanceSettings struct {
 	BackgroundAdjustment BackgroundAdjustment `json:"backgroundAdjustment"`
 	BackgroundEffect     string               `json:"backgroundEffect"`
 	ReduceMotion         bool                 `json:"reduceMotion"`
+	// ActivityIndicator names the loading plugin indicator shown in front of
+	// a running tool group, by its Spinner.Name. Empty is the built-in dots.
+	ActivityIndicator string `json:"activityIndicator"`
 }
 
 // WebSearchSettings configures the WebSearch tool's backend. The endpoint and
