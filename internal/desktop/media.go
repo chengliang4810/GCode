@@ -13,6 +13,7 @@ import (
 type media struct {
 	bitmap *ui.Bitmap
 	svg    *ui.SVG
+	bytes  int
 }
 
 // mediaCache keeps recently shown attachment images decodable once. Entries
@@ -22,7 +23,8 @@ var mediaKeys []string
 var mediaCache = map[string]media{}
 var mediaCacheMu sync.Mutex
 
-const mediaCacheLimit = 16
+const mediaCacheLimit = 128
+const mediaCacheBytes = 64 << 20
 
 func loadMedia(ref string) media {
 	mediaCacheMu.Lock()
@@ -49,7 +51,7 @@ func loadMedia(ref string) media {
 	if err != nil {
 		return media{}
 	}
-	result := media{}
+	result := media{bytes: len(data)}
 	if svg {
 		result.svg, _ = ui.ParseSVG(data)
 	} else {
@@ -81,10 +83,36 @@ func storeMedia(ref string, result media) {
 	}
 	mediaKeys = append(mediaKeys, ref)
 	mediaCache[ref] = result
-	for len(mediaKeys) > mediaCacheLimit {
+	bytes := 0
+	for _, value := range mediaCache {
+		bytes += mediaBytes(value)
+	}
+	for len(mediaKeys) > 1 && (len(mediaKeys) > mediaCacheLimit || bytes > mediaCacheBytes) {
+		bytes -= mediaBytes(mediaCache[mediaKeys[0]])
 		delete(mediaCache, mediaKeys[0])
 		mediaKeys = mediaKeys[1:]
 	}
+}
+
+func mediaBytes(value media) int {
+	if value.bitmap != nil {
+		w, h := value.bitmap.Size()
+		return w*h*4 + value.bytes
+	}
+	return value.bytes
+}
+
+// Managed resources are requested through a guarded controller queue on cache
+// misses. Scrolling back to an evicted image can therefore load it again.
+func (a *App) attachmentMedia(ref string) media {
+	if hasMedia(ref) || strings.HasPrefix(ref, "asset://") || strings.HasPrefix(ref, "data:") {
+		return loadMedia(ref)
+	}
+	a.requestMedia(ref, true)
+	if hasMedia(ref) {
+		return loadMedia(ref)
+	}
+	return media{}
 }
 func drawMedia(c *ui.Context, image media, width, height float32) ui.Element {
 	if image.svg != nil {
@@ -96,7 +124,7 @@ func drawMedia(c *ui.Context, image media, width, height float32) ui.Element {
 	return ui.Text(c, tr(c, "Preview unavailable")).TextColor(c.Theme().TextMuted)
 }
 func (a *App) imageAttachment(c *ui.Context, item contracts.Attachment) {
-	image := loadMedia(item.AssetRef)
+	image := a.attachmentMedia(item.AssetRef)
 	w, h := float32(item.Width), float32(item.Height)
 	if w <= 0 || h <= 0 {
 		w, h = 240, 180
@@ -122,7 +150,7 @@ func (a *App) imageDialog(c *ui.Context) {
 				iconButton(c, "plus", tr(c, "Zoom in")).OnClick(func() { a.imageZoom = min(4, a.imageZoom+.25) })
 				iconButton(c, "close", tr(c, "Close image")).OnClick(func() { a.imageOpen = false })
 			})
-			ui.Scroll(c).Grow(1).Children(func() { drawMedia(c, loadMedia(a.imageRef), (width-160)*a.imageZoom, (height-190)*a.imageZoom) })
+			ui.Scroll(c).Grow(1).Children(func() { drawMedia(c, a.attachmentMedia(a.imageRef), (width-160)*a.imageZoom, (height-190)*a.imageZoom) })
 		})
 	})
 }

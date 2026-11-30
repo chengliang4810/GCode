@@ -24,7 +24,7 @@ func toolRow(t *testing.T, core *Engine, name, arguments string) *contracts.Tool
 		{Kind: "message.start"},
 		{Kind: "tool.start", Call: call},
 	} {
-		if err := core.applyAgentEventLocked("session", "run", &current, event); err != nil {
+		if err := core.applyAgentEventLocked("session", "run", &current, event, nil, nil); err != nil {
 			t.Fatal(err)
 		}
 	}

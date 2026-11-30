@@ -3,8 +3,10 @@ package desktop
 import (
 	"bytes"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"gcode/internal/contracts"
 	"github.com/egoist/mygo"
@@ -70,6 +72,7 @@ func (a *App) attachmentWork(request contracts.AttachmentImportRequest, pick boo
 				delete(a.attachmentImports, scope)
 			}
 			if origin == "" && epoch != a.draftEpoch {
+				a.releaseAttachments(items)
 				return
 			}
 			if err != nil {
@@ -80,6 +83,7 @@ func (a *App) attachmentWork(request contracts.AttachmentImportRequest, pick boo
 				a.apply(snapshot)
 			}
 			if origin != "" && !a.hasSession(origin) {
+				a.releaseAttachments(items)
 				return
 			}
 			if origin == a.sessionID {
@@ -155,23 +159,90 @@ func attachmentMediaRefs(items []contracts.Attachment) []string {
 	return refs
 }
 
-// Resource decoding starts on state transitions, never in a drawing callback.
+// Preload only a small trailing window; repeated state snapshots must not refill
+// the cache with every historical image. Visible cache misses use the same queue.
 func (a *App) prefetchMedia(refs []string) {
-	reader, ok := a.service.(contracts.ResourceService)
-	if !ok {
+	if len(refs) > 16 {
+		refs = refs[len(refs)-16:]
+	}
+	for _, ref := range refs {
+		a.requestMedia(ref, false)
+	}
+}
+
+func (a *App) reconcileMediaRefs(refs []string) {
+	wanted := make(map[string]bool, len(refs))
+	for _, ref := range refs {
+		wanted[ref] = true
+	}
+	for _, state := range a.sessionStates {
+		for _, ref := range attachmentMediaRefs(state.Attachments) {
+			wanted[ref] = true
+		}
+	}
+	for _, state := range a.sideComposers {
+		for _, ref := range attachmentMediaRefs(state.Attachments) {
+			wanted[ref] = true
+		}
+	}
+	for ref := range a.mediaSeen {
+		if !wanted[ref] {
+			delete(a.mediaSeen, ref)
+			delete(a.mediaAttempts, ref)
+		}
+	}
+	a.mediaQueue = slices.DeleteFunc(a.mediaQueue, func(ref string) bool {
+		if wanted[ref] {
+			return false
+		}
+		delete(a.mediaLoading, ref)
+		return true
+	})
+}
+
+func (a *App) requestMedia(ref string, visible bool) {
+	if a.closed || ref == "" || strings.HasPrefix(ref, "asset://") || strings.HasPrefix(ref, "data:") || hasMedia(ref) || a.mediaLoading[ref] {
+		return
+	}
+	if _, ok := a.service.(contracts.ResourceService); !ok {
+		return
+	}
+	if !visible && a.mediaSeen[ref] {
+		return
+	}
+	if visible && time.Since(a.mediaAttempts[ref]) < time.Second {
+		return
+	}
+	if len(a.mediaQueue) >= 64 {
 		return
 	}
 	if a.mediaLoading == nil {
 		a.mediaLoading = make(map[string]bool)
 	}
-	for _, ref := range refs {
-		if ref == "" || strings.HasPrefix(ref, "asset://") || a.mediaLoading[ref] {
-			continue
+	a.mediaLoading[ref] = true
+	if visible {
+		a.mediaQueue = append([]string{ref}, a.mediaQueue...)
+	} else {
+		a.mediaQueue = append(a.mediaQueue, ref)
+	}
+	a.startMediaWork()
+}
+
+func (a *App) startMediaWork() {
+	reader, ok := a.service.(contracts.ResourceService)
+	if !ok {
+		return
+	}
+	for a.mediaActive < 4 && len(a.mediaQueue) > 0 {
+		ref := a.mediaQueue[0]
+		a.mediaQueue = a.mediaQueue[1:]
+		if a.mediaSeen == nil {
+			a.mediaSeen = make(map[string]bool)
+			a.mediaAttempts = make(map[string]time.Time)
 		}
-		if hasMedia(ref) {
-			continue
-		}
-		a.mediaLoading[ref] = true
+		a.mediaSeen[ref] = true
+		a.mediaAttempts[ref] = time.Now()
+		a.mediaActive++
 		window, ctx := a.win, a.ctx
 		work := func() media {
 			data, err := reader.ReadResource(ctx, ref)
@@ -181,17 +252,19 @@ func (a *App) prefetchMedia(refs []string) {
 			prefix := bytes.TrimSpace(data)
 			if bytes.HasPrefix(prefix, []byte("<svg")) || bytes.HasPrefix(prefix, []byte("<?xml")) {
 				svg, _ := ui.ParseSVG(data)
-				return media{svg: svg}
+				return media{svg: svg, bytes: len(data)}
 			}
 			bitmap, _ := ui.DecodeBitmap(data)
-			return media{bitmap: bitmap}
+			return media{bitmap: bitmap, bytes: len(data)}
 		}
 		commit := func(result media) {
+			a.mediaActive--
+			delete(a.mediaLoading, ref)
 			if a.closed {
 				return
 			}
-			delete(a.mediaLoading, ref)
 			storeMedia(ref, result)
+			a.startMediaWork()
 		}
 		if window == nil {
 			commit(work())
@@ -199,4 +272,42 @@ func (a *App) prefetchMedia(refs []string) {
 			go func() { result := work(); window.Update(func() { commit(result) }) }()
 		}
 	}
+}
+
+func (a *App) releaseAttachments(items []contracts.Attachment) {
+	for _, item := range items {
+		if item.ID != "" && !a.attachmentInDraft(item.ID) {
+			a.dispatch(contracts.Command{Kind: "attachment.release", ID: item.ID})
+		}
+	}
+}
+
+func (a *App) attachmentInDraft(id string) bool {
+	contains := func(items []contracts.Attachment) bool {
+		for _, item := range items {
+			if item.ID == id {
+				return true
+			}
+		}
+		return false
+	}
+	if contains(a.attachments) {
+		return true
+	}
+	for _, state := range a.sessionStates {
+		if contains(state.Attachments) {
+			return true
+		}
+	}
+	for _, state := range a.sideComposers {
+		if contains(state.Attachments) {
+			return true
+		}
+	}
+	for _, send := range a.localSends {
+		if send.command.Send != nil && contains(send.command.Send.Attachments) {
+			return true
+		}
+	}
+	return false
 }

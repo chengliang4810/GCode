@@ -76,6 +76,7 @@ type activeRun struct {
 }
 
 type Engine struct {
+	performance        enginePerformance
 	privacyModelJobs   map[string]bool
 	trajectoryMu       sync.Mutex
 	trajectoryIssues   map[string]error
@@ -113,6 +114,7 @@ type Engine struct {
 	subNext            uint64
 	sequence           uint64
 	recentEvents       []contracts.Event
+	recentEventHead    int
 	eventFloor         uint64
 	closed             bool
 	done               chan struct{}
@@ -236,6 +238,11 @@ func Open(options Options) (*Engine, error) {
 	e.plugins, err = plugins.NewManager(filepath.Join(e.storage.ConfigDirectory(), "plugins"))
 	if err != nil {
 		return nil, err
+	}
+	// Storage owns the exclusive configuration lock and no workers exist yet.
+	// Old immutable versions cannot be in use by a previous host at this point.
+	if err := e.plugins.PruneUnused(context.Background(), true); err != nil {
+		log.Printf("plugin tree cleanup: %v", err)
 	}
 	e.pluginOperations = map[string]context.CancelFunc{}
 	e.sessionHookOnce = map[string]*agent.HookOnceState{}
@@ -365,7 +372,8 @@ func (e *Engine) subscribeFrom(ctx context.Context, after uint64, resume bool, s
 	}
 	e.subSessions[id] = sessionIDs
 	if resume && after >= e.eventFloor && after <= e.sequence {
-		for _, event := range e.recentEvents {
+		for offset := range e.recentEvents {
+			event := e.recentEvents[(e.recentEventHead+offset)%len(e.recentEvents)]
 			if event.Sequence <= after {
 				continue
 			}
@@ -381,6 +389,7 @@ func (e *Engine) subscribeFrom(ctx context.Context, after uint64, resume bool, s
 		}
 	}
 	snapshot := e.snapshotLocked(sessionIDs...)
+	e.rememberSubscriberFilesLocked(id)
 	ch <- contracts.Event{SchemaVersion: contracts.SchemaVersion, Kind: "snapshot", Revision: snapshot.Revision, Sequence: e.sequence, Snapshot: &snapshot}
 	go func() {
 		select {
@@ -392,6 +401,9 @@ func (e *Engine) subscribeFrom(ctx context.Context, after uint64, resume bool, s
 		if current, ok := e.subs[id]; ok {
 			delete(e.subs, id)
 			delete(e.subSessions, id)
+			delete(e.performance.subscriberFiles, id)
+			delete(e.performance.subscriberWorkflows, id)
+			delete(e.performance.subscriberAutomations, id)
 			close(current)
 			e.releaseSessionDataLocked(sessionIDs)
 		}
@@ -532,13 +544,16 @@ func (e *Engine) publishLocked(event contracts.Event) {
 		len(journal.RunID) + len(journal.RequestID) + len(journal.Text)
 	if payloadBytes > 64<<10 {
 		e.recentEvents = nil
+		e.recentEventHead = 0
 		e.eventFloor = e.sequence
 	} else {
 		if len(e.recentEvents) == 128 {
-			e.eventFloor = e.recentEvents[0].Sequence
-			e.recentEvents = append(e.recentEvents[:0], e.recentEvents[1:]...)
+			e.eventFloor = e.recentEvents[e.recentEventHead].Sequence
+			e.recentEvents[e.recentEventHead] = journal
+			e.recentEventHead = (e.recentEventHead + 1) % len(e.recentEvents)
+		} else {
+			e.recentEvents = append(e.recentEvents, journal)
 		}
-		e.recentEvents = append(e.recentEvents, journal)
 	}
 	if len(e.subs) == 0 {
 		return
@@ -549,12 +564,28 @@ func (e *Engine) publishLocked(event contracts.Event) {
 	}
 	// Each subscriber receives its own deep copy: one subscriber's projection
 	// must never observe another subscriber's mutation.
-	projections := make(map[string]contracts.Snapshot)
-	snapshotFor := func(scope []string) contracts.Snapshot {
-		key := strings.Join(scope, "\x00")
+	if event.Message == nil && event.Kind != "message.delta" {
+		e.refreshPublishedFilesLocked()
+	}
+	type projectionKey struct {
+		scope  string
+		retain collectionRetention
+	}
+	projections := make(map[projectionKey]contracts.Snapshot)
+	snapshotFor := func(scope []string, retain collectionRetention) contracts.Snapshot {
+		key := projectionKey{strings.Join(scope, "\x00"), retain}
 		projection, ok := projections[key]
 		if !ok {
 			projection = e.snapshotProjectionLocked(scope...)
+			if retain.files {
+				projection.Files = nil
+			}
+			if retain.workflows {
+				projection.WorkflowRuns = nil
+			}
+			if retain.automations {
+				projection.AutomationRuns = nil
+			}
 			projections[key] = projection
 		}
 		return contracts.CloneSnapshot(projection)
@@ -567,7 +598,9 @@ func (e *Engine) publishLocked(event contracts.Event) {
 			owned.ExitCode = &value
 		}
 		if event.Message == nil && event.Kind != "message.delta" {
-			snapshot := snapshotFor(scope)
+			retain := e.subscriberCollectionRetention(subID)
+			snapshot := snapshotFor(scope, retain)
+			owned.FilesUnchanged, owned.WorkflowRunsUnchanged, owned.AutomationRunsUnchanged = retain.files, retain.workflows, retain.automations
 			owned.Snapshot = &snapshot
 		}
 		if event.Message != nil {
@@ -584,12 +617,17 @@ func (e *Engine) publishLocked(event contracts.Event) {
 		}
 		select {
 		case ch <- owned:
+			if owned.Snapshot != nil {
+				e.rememberCollectionGeneration(subID)
+			}
 		default:
 			// A slow consumer gets a complete resynchronization instead of a gap.
+			e.refreshPublishedFilesLocked()
 			for len(ch) > 0 {
 				<-ch
 			}
-			snapshot := snapshotFor(scope)
+			snapshot := snapshotFor(scope, collectionRetention{})
+			e.rememberCollectionGeneration(subID)
 			ch <- contracts.Event{SchemaVersion: contracts.SchemaVersion, Kind: "snapshot", Revision: snapshot.Revision, Sequence: e.sequence, Snapshot: &snapshot}
 		}
 	}

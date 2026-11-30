@@ -3,6 +3,7 @@ package contracts
 import (
 	"maps"
 	"slices"
+	"time"
 
 	"gcode/internal/model"
 )
@@ -235,16 +236,43 @@ func cloneIntegrations(v IntegrationState) IntegrationState {
 // slices would show half-written runs.
 func cloneWorkflowRuns(v *Snapshot) {
 	v.WorkflowRuns = slices.Clone(v.WorkflowRuns)
-	for i := range v.WorkflowRuns {
-		run := &v.WorkflowRuns[i]
-		run.Args = slices.Clone(run.Args)
-		run.Phases = slices.Clone(run.Phases)
-		run.Actors = slices.Clone(run.Actors)
-		run.Questions = slices.Clone(run.Questions)
-		run.Holes = slices.Clone(run.Holes)
-		run.Artifacts = slices.Clone(run.Artifacts)
-		run.Edges = slices.Clone(run.Edges)
+	for i, run := range v.WorkflowRuns {
+		v.WorkflowRuns[i] = CloneWorkflowRun(run)
 	}
+}
+
+// CloneWorkflowRun owns every mutable slice and timestamp pointer in a run.
+func CloneWorkflowRun(run WorkflowRun) WorkflowRun {
+	run.Args = slices.Clone(run.Args)
+	run.Phases = slices.Clone(run.Phases)
+	run.Actors = slices.Clone(run.Actors)
+	run.Questions = slices.Clone(run.Questions)
+	run.Holes = slices.Clone(run.Holes)
+	run.Artifacts = slices.Clone(run.Artifacts)
+	run.Edges = slices.Clone(run.Edges)
+	run.FinishedAt = cloneTimestamp(run.FinishedAt)
+	for i := range run.Phases {
+		run.Phases[i].EnteredAt = cloneTimestamp(run.Phases[i].EnteredAt)
+		run.Phases[i].SettledAt = cloneTimestamp(run.Phases[i].SettledAt)
+	}
+	for i := range run.Actors {
+		run.Actors[i].StartedAt = cloneTimestamp(run.Actors[i].StartedAt)
+		run.Actors[i].FinishedAt = cloneTimestamp(run.Actors[i].FinishedAt)
+	}
+	for i := range run.Questions {
+		run.Questions[i].ResolvedAt = cloneTimestamp(run.Questions[i].ResolvedAt)
+	}
+	for i := range run.Holes {
+		run.Holes[i].FilledAt = cloneTimestamp(run.Holes[i].FilledAt)
+	}
+	return run
+}
+func cloneTimestamp(value *time.Time) *time.Time {
+	if value == nil {
+		return nil
+	}
+	copy := *value
+	return &copy
 }
 
 // cloneWorkflowDefinitions copies the saved definitions and their programs.

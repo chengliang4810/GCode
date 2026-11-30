@@ -10,6 +10,9 @@ import (
 
 func waitShellReady(t *testing.T, host *Session) {
 	t.Helper()
+	if err := testenv.InitializeShell(host.Write); err != nil {
+		t.Fatal(err)
+	}
 	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
 		if bytes.Contains(host.History(), []byte(testenv.ShellPrompt())) {

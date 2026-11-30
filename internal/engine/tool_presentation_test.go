@@ -69,7 +69,7 @@ func TestToolPresentationKeepsMCPDisplayNamesAndUpdatedInputs(t *testing.T) {
 		{Kind: "tool.start", Call: call, DisplayName: "文件服务: 读取文本"},
 		{Kind: "tool.input.changed", Call: model.Call{ID: call.ID, Name: call.Name, Arguments: `{"path":"second.md"}`}},
 	} {
-		if err := core.applyAgentEventLocked("session", "run", &current, event); err != nil {
+		if err := core.applyAgentEventLocked("session", "run", &current, event, nil, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -147,7 +147,7 @@ func TestTaskOutputPresentationFollowsCommandAndSubagentResults(t *testing.T) {
 				{Kind: "tool.start", Call: call},
 				{Kind: "tool.end", Call: call, Data: data, Output: "raw protocol envelope"},
 			} {
-				if err := core.applyAgentEventLocked("session", "run", &current, event); err != nil {
+				if err := core.applyAgentEventLocked("session", "run", &current, event, nil, nil); err != nil {
 					t.Fatal(err)
 				}
 			}

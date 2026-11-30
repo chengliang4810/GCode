@@ -342,3 +342,30 @@ func TestRefreshLoopRequestsOnceEveryThreeHours(t *testing.T) {
 		synctest.Wait()
 	})
 }
+
+func TestLookupPreservesAliasTieBreaksAndRefreshReplacement(t *testing.T) {
+	cache := fixtureCache(t, "")
+	for _, id := range []string{"shared", "alpha/shared"} {
+		got, err := cache.Lookup(t.Context(), Query{ID: id})
+		if err != nil || got.Provider != "alpha" {
+			t.Fatalf("unstable candidate for %s: %+v %v", id, got, err)
+		}
+	}
+	got, err := cache.Lookup(t.Context(), Query{ID: "shared", BaseURL: "https://beta.example/v1"})
+	if err != nil || got.Provider != "beta" {
+		t.Fatalf("host rank lost: %+v %v", got, err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"gamma":{"api":"https://gamma.example","models":{"new":{"id":"new","limit":{"context":12,"output":3}}}}}`)
+	}))
+	defer server.Close()
+	cache.source = server.URL
+	if err := cache.Refresh(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	old, _ := cache.Lookup(t.Context(), Query{ID: "shared"})
+	fresh, _ := cache.Lookup(t.Context(), Query{ID: "new"})
+	if old.Found || !fresh.Found || fresh.Provider != "gamma" {
+		t.Fatalf("catalog index retained stale aliases: old=%+v new=%+v", old, fresh)
+	}
+}

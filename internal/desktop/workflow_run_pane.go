@@ -21,7 +21,7 @@ func (a *App) workflowRunView(c *ui.Context, runID string) {
 		})
 		return
 	}
-	view := workflow.ProjectRun(run)
+	view := a.workflowProjection(run, false).view
 	ui.Column(c.Key("workflow-run:" + runID)).Label(a.workflowRunLabel(c, view)).Fill().MinWidth(0).Gap(0).Children(func() {
 		ui.Column(c).FillWidth().Shrink(0).Padding(12, 16).Gap(4).Children(func() {
 			a.workflowRunPaneHeader(c, run, view)

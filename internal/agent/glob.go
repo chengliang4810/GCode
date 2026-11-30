@@ -137,10 +137,24 @@ func globWalkRoot(root, pattern string) string {
 	if err != nil || !info.IsDir() {
 		return root
 	}
-	// An ignored directory must stay ignored: the walk from root leaves it
-	// out, and this one must not find what it holds.
-	if ignoredBy(readIgnoreRules(root), directory, true) {
+	// Check each ancestor that the optimized walk skips. Directory-only ignore
+	// rules otherwise cannot match files once we start inside an ignored tree.
+	relative, err := filepath.Rel(root, directory)
+	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
 		return root
+	}
+	rules := readParentIgnoreRules(root)
+	current := root
+	parts := strings.Split(relative, string(filepath.Separator))
+	for i := 0; ; i++ {
+		if ignoredBy(rules, current, true) {
+			return root
+		}
+		rules = append(rules, readIgnoreRules(current)...)
+		if i == len(parts) {
+			break
+		}
+		current = filepath.Join(current, parts[i])
 	}
 	return directory
 }

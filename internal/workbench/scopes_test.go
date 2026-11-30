@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"gcode/internal/contracts"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -58,5 +59,62 @@ func TestSideSessionRendererAndCentralFallback(t *testing.T) {
 	}
 	if central != id {
 		t.Fatal("side renderer changed central navigation")
+	}
+}
+
+func TestSessionPruneRetainsUnsavedDraftButDropsCleanBuffers(t *testing.T) {
+	s, _, snapshot := testWorkspace(t)
+	id := ""
+	for _, file := range snapshot.Files {
+		if file.Kind == "file" && !file.ReadOnly {
+			id = file.ID
+			break
+		}
+	}
+	s.SwitchSession("gone")
+	s.OpenFile(id)
+	clean := s.documents[id]
+	s.SwitchSession("kept")
+	s.PruneSessions(map[string]bool{"kept": true, "": true})
+	if _, ok := s.scopes["gone"]; ok {
+		t.Fatal("deleted clean scope retained buffers")
+	}
+	s.SwitchSession("draft")
+	s.OpenFile(id)
+	s.documents[id].editor.Buffer.Set("unsaved private draft")
+	dirty := s.documents[id]
+	s.SwitchSession("kept")
+	s.PruneSessions(map[string]bool{"kept": true, "": true})
+	if s.scopes["draft"].documents[id] != dirty || dirty == clean {
+		t.Fatal("unsaved draft was discarded")
+	}
+}
+
+func TestSwitchFlushesEnabledAutosaveAndShutdownCapturesPendingEdits(t *testing.T) {
+	s, _, snapshot := testWorkspace(t)
+	s.snapshot.Settings.Files.Autosave = true
+	id := ""
+	for _, file := range snapshot.Files {
+		if file.Kind == "file" && !file.ReadOnly {
+			id = file.ID
+			break
+		}
+	}
+	s.SwitchSession("first")
+	s.OpenFile(id)
+	s.documents[id].editor.Buffer.Set("edited before switching")
+	var sent []contracts.Command
+	s.Dispatch = func(command contracts.Command) { sent = append(sent, command) }
+	s.SwitchSession("second")
+	if len(sent) != 1 || sent[0].Kind != "file.save" || sent[0].Text != "edited before switching" {
+		t.Fatalf("switch lost pending autosave: %+v", sent)
+	}
+	commands := s.PendingAutosaves()
+	if len(commands) != 1 || commands[0].Text != "edited before switching" {
+		t.Fatalf("shutdown omitted retained autosave: %+v", commands)
+	}
+	s.snapshot.Settings.Files.Autosave = false
+	if len(s.PendingAutosaves()) != 0 {
+		t.Fatal("disabled autosave wrote an explicit unsaved draft")
 	}
 }

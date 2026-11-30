@@ -22,27 +22,50 @@ func Refresh(state *contracts.Snapshot, dirty []string) {
 		}
 	}
 	affected := make(map[string]bool)
+	requestsBySession := make(map[string][]contracts.ModelRequest)
+	runsBySession := make(map[string][]contracts.Run)
+	for _, request := range state.ModelRequests {
+		requestsBySession[request.SessionID] = append(requestsBySession[request.SessionID], request)
+	}
+	for _, run := range state.Runs {
+		runsBySession[run.SessionID] = append(runsBySession[run.SessionID], run)
+	}
 	for _, id := range dirty {
 		session, exists := sessions[id]
 		if !exists {
 			continue
 		}
 		if messages, loaded := state.Messages[id]; loaded {
-			own := Own(id, "", messages, state.ModelRequests, state.Runs)
+			requests, runs := requestsBySession[id], runsBySession[id]
+			own := Own(id, "", messages, requests, runs)
 			turns := make(map[string]contracts.ExecutionMetrics)
 			ids := make(map[string]bool)
-			for _, run := range state.Runs {
-				if run.SessionID == id {
-					ids[run.ID] = true
-				}
+			messagesByTurn := make(map[string][]contracts.Message)
+			requestsByTurn := make(map[string][]contracts.ModelRequest)
+			runsByTurn := make(map[string][]contracts.Run)
+			for _, run := range runs {
+				ids[run.ID] = true
+				runsByTurn[run.ID] = append(runsByTurn[run.ID], run)
 			}
-			for _, request := range state.ModelRequests {
-				if request.SessionID == id && request.TurnID != "" {
+			for _, request := range requests {
+				if request.TurnID != "" {
 					ids[request.TurnID] = true
+				}
+				requestsByTurn[request.TurnID] = append(requestsByTurn[request.TurnID], request)
+			}
+			for _, message := range messages {
+				if message.SessionID == "" || message.SessionID == id {
+					messagesByTurn[message.TurnID] = append(messagesByTurn[message.TurnID], message)
 				}
 			}
 			for turn := range ids {
-				turns[turn] = Own(id, turn, messages, state.ModelRequests, state.Runs)
+				// An empty run ID selects the whole session in Own, rather than
+				// an ordinary turn bucket. Preserve that contract for raw records.
+				if turn == "" {
+					turns[turn] = own
+					continue
+				}
+				turns[turn] = Own(id, turn, messagesByTurn[turn], requestsByTurn[turn], runsByTurn[turn])
 			}
 			state.Metrics[id] = contracts.ConversationMetrics{Own: own, OwnTurns: turns}
 		}

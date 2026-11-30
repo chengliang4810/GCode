@@ -7,10 +7,153 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
 )
+
+func TestHookTranscriptCacheIsReleasedAfterConversationDeletion(t *testing.T) {
+	core := openStorageTestCore(t, t.TempDir())
+	defer core.Close()
+	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create"}); err != nil {
+		t.Fatal(err)
+	}
+	sid := core.state.Sessions[0].ID
+	core.mu.Lock()
+	if err := core.ensureSessionDataLocked(sid); err != nil {
+		core.mu.Unlock()
+		t.Fatal(err)
+	}
+	core.history[sid] = []model.Message{{Role: "user", Text: "retained text"}}
+	if err := core.persistLocked(sid); err != nil {
+		core.mu.Unlock()
+		t.Fatal(err)
+	}
+	core.mu.Unlock()
+	path, err := core.writeHookTranscript(sid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.delete", ID: sid}); err != nil {
+		t.Fatal(err)
+	}
+	core.performance.hookMu.Lock()
+	_, cached := core.performance.hookTranscripts[sid]
+	core.performance.hookMu.Unlock()
+	if cached {
+		t.Fatal("deleted conversation remains pinned by hook transcript cache")
+	}
+	if core.performance.encoding != nil && core.performance.encoding.sessions[sid] != nil {
+		t.Fatal("deleted conversation remains pinned by encoding cache")
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("deleted conversation retained hook transcript: %v", err)
+	}
+}
+
+func TestHookTranscriptRebuildsAfterExternalTruncationOrReplacement(t *testing.T) {
+	for _, kind := range []string{"truncate", "replace"} {
+		t.Run(kind, func(t *testing.T) {
+			core := openStorageTestCore(t, t.TempDir())
+			defer core.Close()
+			if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create"}); err != nil {
+				t.Fatal(err)
+			}
+			sid := core.state.Sessions[0].ID
+			core.history[sid] = []model.Message{{Role: "user", Text: "first"}}
+			path, err := core.writeHookTranscript(sid)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if kind == "truncate" {
+				err = os.WriteFile(path, nil, 0600)
+			} else {
+				other := path + ".replacement"
+				if err = os.WriteFile(other, []byte("not a transcript\n"), 0600); err == nil {
+					err = os.Remove(path)
+				}
+				if err == nil {
+					err = os.Rename(other, path)
+				}
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			core.history[sid] = append(core.history[sid], model.Message{Role: "assistant", Text: "second"})
+			if _, err = core.writeHookTranscript(sid); err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(path)
+			if err != nil || bytes.Count(data, []byte("\n")) != 2 || !bytes.Contains(data, []byte("first")) || !bytes.Contains(data, []byte("second")) || bytes.Contains(data, []byte("not a transcript")) {
+				t.Fatalf("changed export was appended instead of rebuilt: %s %v", data, err)
+			}
+		})
+	}
+}
+
+func TestHookTranscriptReusesUnchangedAndAppendsOnlyNewRecords(t *testing.T) {
+	core := openStorageTestCore(t, t.TempDir())
+	defer core.Close()
+	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create"}); err != nil {
+		t.Fatal(err)
+	}
+	sid := core.state.Sessions[0].ID
+	core.history[sid] = []model.Message{{Role: "user", Text: "first"}}
+	path, err := core.writeHookTranscript(sid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	anchor := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	if err := os.Chtimes(path, anchor, anchor); err != nil {
+		t.Fatal(err)
+	}
+	// The externally changed stamp requires one safe full replacement.
+	if _, err := core.writeHookTranscript(sid); err != nil {
+		t.Fatal(err)
+	}
+	first, _ := os.Stat(path)
+	if _, err := core.writeHookTranscript(sid); err != nil {
+		t.Fatal(err)
+	}
+	unchanged, _ := os.Stat(path)
+	if !os.SameFile(first, unchanged) || !first.ModTime().Equal(unchanged.ModTime()) {
+		t.Fatal("unchanged export rewrote the transcript")
+	}
+	core.history[sid] = append(core.history[sid], model.Message{Role: "assistant", Text: "second"})
+	if _, err := core.writeHookTranscript(sid); err != nil {
+		t.Fatal(err)
+	}
+	appended, _ := os.Stat(path)
+	data, err := os.ReadFile(path)
+	if err != nil || !os.SameFile(first, appended) || bytes.Count(data, []byte("\n")) != 2 {
+		t.Fatalf("append replaced or duplicated records: %s %v", data, err)
+	}
+	core.history[sid][0].Text = "revised"
+	if _, err := core.writeHookTranscript(sid); err != nil {
+		t.Fatal(err)
+	}
+	data, _ = os.ReadFile(path)
+	if !bytes.Contains(data, []byte("revised")) || bytes.Contains(data, []byte("first")) {
+		t.Fatalf("changed prefix was not replaced: %s", data)
+	}
+	core.history[sid] = core.history[sid][:1]
+	if _, err := core.writeHookTranscript(sid); err != nil {
+		t.Fatal(err)
+	}
+	data, _ = os.ReadFile(path)
+	if bytes.Count(data, []byte("\n")) != 1 {
+		t.Fatalf("shortened history was appended: %s", data)
+	}
+	core.providers = []model.Provider{{APIKey: "revised"}}
+	if _, err := core.writeHookTranscript(sid); err != nil {
+		t.Fatal(err)
+	}
+	data, _ = os.ReadFile(path)
+	if bytes.Contains(data, []byte("revised")) {
+		t.Fatal("new credentials did not invalidate prior redaction")
+	}
+}
 
 func TestHookTranscriptUsesExistingBoundDirectory(t *testing.T) {
 	home := t.TempDir()

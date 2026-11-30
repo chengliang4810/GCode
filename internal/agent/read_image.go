@@ -136,10 +136,10 @@ func prepareImageData(ctx context.Context, data []byte, path string) (model.Tool
 			"base64": base64.StdEncoding.EncodeToString(data), "type": mime, "originalSize": size,
 			"dimensions": map[string]any{"originalWidth": original.X, "originalHeight": original.Y, "displayWidth": dimensions.X, "displayHeight": dimensions.Y},
 		}},
-		Images: []model.Image{{
+		Images: []model.Image{(model.Image{
 			MIME: mime, Data: base64.StdEncoding.EncodeToString(data),
 			Width: dimensions.X, Height: dimensions.Y,
-		}},
+		}).WithCachedHashes()},
 	}, nil
 }
 

@@ -14,13 +14,36 @@ import (
 )
 
 type automationPageState struct {
-	Draft      contracts.Automation
-	Interval   string
-	Open, Busy bool
-	Error      string
-	DeleteID   string
-	SelectedID string
-	Filter     string
+	Draft       contracts.Automation
+	Interval    string
+	Open, Busy  bool
+	Error       string
+	DeleteID    string
+	SelectedID  string
+	Filter      string
+	HistoryID   string
+	HistoryPage int
+}
+
+const automationHistoryPageSize = 50
+
+func automationRunPage(runs []contracts.AutomationRun, id string, page int) ([]contracts.AutomationRun, bool) {
+	result := make([]contracts.AutomationRun, 0, automationHistoryPageSize)
+	skip := max(0, page) * automationHistoryPageSize
+	for i := len(runs) - 1; i >= 0; i-- {
+		if runs[i].AutomationID != id {
+			continue
+		}
+		if skip > 0 {
+			skip--
+			continue
+		}
+		if len(result) == automationHistoryPageSize {
+			return result, true
+		}
+		result = append(result, runs[i])
+	}
+	return result, false
 }
 
 func (a *App) editAutomation(value *contracts.Automation) {
@@ -191,13 +214,21 @@ func (a *App) automationPage(c *ui.Context) {
 				ui.Text(c, job.Prompt).Wrap()
 				ui.Box(c).FillWidth().Height(1).Background(c.Theme().Border)
 				ui.Text(c, tr(c, "Recent runs")).Bold()
-				shown := 0
-				for i := len(a.state.AutomationRuns) - 1; i >= 0; i-- {
-					run := a.state.AutomationRuns[i]
-					if run.AutomationID != job.ID {
-						continue
-					}
-					shown++
+				if s.HistoryID != job.ID {
+					s.HistoryID, s.HistoryPage = job.ID, 0
+				}
+				runs, older := automationRunPage(a.state.AutomationRuns, job.ID, s.HistoryPage)
+				if len(runs) == 0 && s.HistoryPage > 0 {
+					s.HistoryPage = 0
+					runs, older = automationRunPage(a.state.AutomationRuns, job.ID, 0)
+				}
+				if s.HistoryPage > 0 || older {
+					ui.Row(c).FillWidth().Gap(8).Children(func() {
+						textButton(c.Key("automation-newer-"+job.ID), tr(c, "Newer runs")).Disabled(s.HistoryPage == 0).OnClick(func() { s.HistoryPage-- })
+						textButton(c.Key("automation-older-"+job.ID), tr(c, "Older runs")).Disabled(!older).OnClick(func() { s.HistoryPage++ })
+					})
+				}
+				for _, run := range runs {
 					ui.Column(c.Key("automation-history-"+run.ID)).FillWidth().Padding(16).Gap(12).Radius(10).Border(1, c.Theme().Border).Background(c.Theme().Surface).Children(func() {
 						ui.Row(c).FillWidth().Wrap().Gap(12).Children(func() {
 							ui.Text(c, run.StartedAt.Local().Format("2006-01-02 15:04:05")).Bold()
@@ -215,7 +246,7 @@ func (a *App) automationPage(c *ui.Context) {
 						}
 					})
 				}
-				if shown == 0 {
+				if len(runs) == 0 {
 					ui.Text(c, tr(c, "No runs yet")).TextColor(c.Theme().TextMuted)
 				}
 			})

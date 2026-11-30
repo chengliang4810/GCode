@@ -54,6 +54,7 @@ type App struct {
 	now                                                func() time.Time
 	pendingSends                                       map[string]primaryPendingSend
 	localSends                                         []*localSend
+	messageProjections                                 map[string]pendingMessageProjection
 	composerControls
 	footerUsage         composerUsageState
 	appUsage            appUsageState
@@ -72,6 +73,10 @@ type App struct {
 	attachmentImports   map[string]int
 	draftEpoch          uint64
 	mediaLoading        map[string]bool
+	mediaSeen           map[string]bool
+	mediaAttempts       map[string]time.Time
+	mediaQueue          []string
+	mediaActive         int
 	sidebarList         ui.ListState
 	sidebarUI           sidebarState
 	commands            commandPaletteState
@@ -169,6 +174,8 @@ type App struct {
 	transcriptCache         transcriptCache
 	activityMotion          *activityFoldMotion
 	activityReveals         map[string]time.Time
+	activityRevealOwners    map[string]string
+	promptShapes            map[promptShapeKey]promptShape
 	composer                ui.Handle
 	composerSurface         ui.Handle
 	conversationViewport    ui.Handle
@@ -210,6 +217,7 @@ func New(service contracts.Service) (*App, error) { return NewWithOptions(servic
 
 func NewWithOptions(service contracts.Service, options Options) (*App, error) {
 	ctx, cancel := context.WithCancel(context.Background())
+	ctx = externalFilesContext(ctx)
 	snapshot, err := service.Bootstrap(ctx)
 	if err != nil {
 		cancel()
@@ -366,7 +374,7 @@ func (a *App) Attach(win *mygo.Window) error {
 			case <-a.ctx.Done():
 				return
 			case <-ticker.C:
-				win.Update(func() {
+				mygo.RunOnMain(func() {
 					if !a.closed {
 						a.syncAgentIsland()
 						a.refreshMenuBarDay()
@@ -429,6 +437,7 @@ func (a *App) startClose() {
 		instructions := a.agentsDraft
 		saveInstructions := a.agentsDraft != a.agentsSaved
 		instructionsDone := a.agentsSaveDone
+		autosaves := append(a.workspace.PendingAutosaves(), a.bottom.PendingAutosaves()...)
 		a.closed = true
 		a.closeMenuBar()
 		a.closeIslandWindows()
@@ -443,6 +452,15 @@ func (a *App) startClose() {
 		_ = a.bottom.Close()
 		go func() {
 			defer close(a.closeDone)
+			if len(autosaves) > 0 {
+				ctx, cancel := context.WithTimeout(context.WithoutCancel(a.ctx), 2*time.Second)
+				for _, command := range autosaves {
+					if err := a.service.Execute(ctx, command); err != nil {
+						log.Printf("save file before shutdown: %v", err)
+					}
+				}
+				cancel()
+			}
 			if saveInstructions {
 				if service, ok := a.service.(contracts.GlobalInstructionsService); ok {
 					ctx, cancel := context.WithTimeout(context.WithoutCancel(a.ctx), time.Second)
@@ -490,18 +508,23 @@ func (a *App) apply(s contracts.Snapshot) {
 		appearanceChanged := a.state.Settings.Appearance != s.Settings.Appearance
 		a.projectFooterAccountSwitches(&s)
 		a.notifications.Observe(s, a.notificationWindowFocused())
+		filesChanged := !slices.Equal(a.state.Files, s.Files)
 		a.state = s
 		a.syncMenuBar()
 		a.syncAgentIsland()
 		a.sessionInfoProjection = sessionInfoProjection{}
-		a.linkFiles = nil
+		if filesChanged {
+			a.linkFiles = nil
+		}
 		a.clearSessionDetailsLoading(s)
 		a.refreshVisibleAppUsage()
 		a.refreshWallpaperColors()
 		a.restoreModelSelection()
 		a.syncModelFetchDialog()
 		a.syncPluginSourceOperation()
-		a.prefetchMedia(snapshotMediaRefs(s))
+		mediaRefs := append(snapshotMediaRefs(s), attachmentMediaRefs(a.attachments)...)
+		a.reconcileMediaRefs(mediaRefs)
+		a.prefetchMedia(mediaRefs)
 		a.workspace.Update(s)
 		a.bottom.Update(s)
 		if a.sessionID == "" && a.projectID != "" {
@@ -569,7 +592,17 @@ func (a *App) applyEvent(event contracts.Event) {
 	}
 	if event.Snapshot != nil {
 		a.streamText = nil
-		a.apply(*event.Snapshot)
+		snapshot := *event.Snapshot
+		if event.FilesUnchanged {
+			snapshot.Files = a.state.Files
+		}
+		if event.WorkflowRunsUnchanged {
+			snapshot.WorkflowRuns = a.state.WorkflowRuns
+		}
+		if event.AutomationRunsUnchanged {
+			snapshot.AutomationRuns = a.state.AutomationRuns
+		}
+		a.apply(snapshot)
 	} else if event.Revision > a.state.Revision && (event.Message != nil || event.Kind == "message.delta") {
 		a.sessionDetailsLoaded(event.SessionID)
 		// Streaming updates copy only the affected message, never serialize or

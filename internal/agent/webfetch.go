@@ -7,6 +7,7 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -212,10 +213,14 @@ func truncateChars(text string, limit int) string {
 func htmlToText(html string) string {
 	var out strings.Builder
 	out.Grow(len(html) / 2)
-	// ASCII folding preserves byte offsets. Compute it once rather than
-	// copying the remaining document for every script or style block; non-ASCII
-	// bytes are unchanged by ToLower, so offsets stay aligned.
-	lower := strings.ToLower(html)
+	// Fold ASCII tag names only. Unicode case mapping and invalid UTF-8 can
+	// change byte lengths, so their offsets cannot be used to slice html.
+	lower := []byte(html)
+	for i, b := range lower {
+		if b >= 'A' && b <= 'Z' {
+			lower[i] = b + ('a' - 'A')
+		}
+	}
 	rest := html
 
 	for {
@@ -237,7 +242,7 @@ func htmlToText(html string) string {
 		if name == "script" || name == "style" || name == "noscript" || name == "template" {
 			closing := "</" + name
 			consumed := len(html) - len(rest)
-			offset := strings.Index(lower[consumed+start:], closing)
+			offset := bytes.Index(lower[consumed+start:], []byte(closing))
 			if offset < 0 {
 				return finishHTMLText(out.String())
 			}

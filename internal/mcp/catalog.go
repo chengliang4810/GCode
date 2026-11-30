@@ -25,6 +25,8 @@ func (e *ToolNameLimitError) Error() string {
 	return fmt.Sprintf("MCP qualified tool name %q exceeds namespace limit of %d characters", e.Name, e.Limit)
 }
 
+var repeatedNameUnderscores = regexp.MustCompile(`_+`)
+
 func NormalizeName(name string) string {
 	var out strings.Builder
 	for _, r := range name {
@@ -39,7 +41,7 @@ func NormalizeName(name string) string {
 	}
 	normalized := out.String()
 	if strings.HasPrefix(name, "claude.ai ") {
-		normalized = strings.Trim(regexp.MustCompile(`_+`).ReplaceAllString(normalized, "_"), "_")
+		normalized = strings.Trim(repeatedNameUnderscores.ReplaceAllString(normalized, "_"), "_")
 	}
 	return normalized
 }

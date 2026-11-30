@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strconv"
@@ -83,11 +84,16 @@ func modelMetadataSelection(current []string, id string, enabled bool, order []s
 
 func (a *App) cancelModelMetadataLookup() {
 	draft := &a.modelsUI.draft
+	if draft.lookupCancel != nil {
+		draft.lookupCancel()
+		draft.lookupCancel = nil
+	}
 	draft.lookup++
 	draft.loading = false
 }
 
 func (a *App) lookupModelMetadata() {
+	a.cancelModelMetadataLookup()
 	draft := &a.modelsUI.draft
 	draft.lookup++
 	draft.loading = false
@@ -107,8 +113,11 @@ func (a *App) lookupModelMetadata() {
 	}
 	revision, key := draft.lookup, draft.key
 	draft.loading = true
-	window, ctx := a.win, a.ctx
+	window := a.win
+	ctx, cancel := context.WithCancel(a.ctx)
+	draft.lookupCancel = cancel
 	a.backgroundTask(func() func() {
+		defer cancel()
 		if window != nil {
 			timer := time.NewTimer(250 * time.Millisecond)
 			defer timer.Stop()
@@ -117,6 +126,9 @@ func (a *App) lookupModelMetadata() {
 				return func() {}
 			case <-timer.C:
 			}
+		}
+		if ctx.Err() != nil {
+			return func() {}
 		}
 		result, err := service.LookupModelMetadata(ctx, query)
 		return func() {

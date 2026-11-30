@@ -236,3 +236,39 @@ func (r Handle) Bounds(c *Context) Rect {
 	}
 	return Rect{s.x, s.y, s.w, s.h}
 }
+
+// ScrolledBounds returns Bounds adjusted for ancestor scrolling received since
+// the committed frame. It lets a natural-height child choose visible content
+// during the next build without using the previous scroll position. An empty box
+// also means an ancestor List has a pending row jump, whose destination is
+// decided during layout: callers must build conservatively for that pass.
+// A change to surrounding content still needs a committed measurement.
+func (r Handle) ScrolledBounds(c *Context) Rect {
+	rt := c.runtime()
+	b := (&r).binding(rt, false)
+	if b == nil || b.closed || b.id == 0 {
+		return Rect{}
+	}
+	s := rt.states[b.id]
+	if s == nil {
+		return Rect{}
+	}
+	bounds := Rect{s.x, s.y, s.w, s.h}
+	for id := s.parent; id != 0; {
+		parent := rt.states[id]
+		if parent == nil {
+			break
+		}
+		if parent.list != nil && parent.list.req.set && !parent.list.req.offset {
+			return Rect{}
+		}
+		if parent.flags&flagScrollX != 0 {
+			bounds.X -= float32(max(0, min(parent.scrollX, parent.contentW-float64(parent.w))) - parent.laidX)
+		}
+		if parent.flags&flagScrollY != 0 {
+			bounds.Y -= float32(max(0, min(parent.scrollY, parent.contentH-float64(parent.h))) - parent.laidY)
+		}
+		id = parent.parent
+	}
+	return bounds
+}

@@ -2,9 +2,12 @@ package appconfig
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 
 	"gcode/internal/contracts"
@@ -142,6 +145,9 @@ func TestConnectionReadRefusesSymlinkedConfiguration(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(elsewhere, path); err != nil {
+		if runtime.GOOS == "windows" && errors.Is(err, syscall.Errno(1314)) {
+			t.Skipf("symlink fixture requires Windows privilege: %v", err)
+		}
 		t.Fatal(err)
 	}
 	if _, err := OpenConnections(store); err == nil {

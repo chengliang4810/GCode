@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"net/url"
 	"os"
@@ -21,6 +22,11 @@ func (e *Engine) redactHookText(rule contracts.HookRule, text string) string {
 }
 
 func (e *Engine) hookTextRedactor(rule contracts.HookRule) func(string) string {
+	redact, _ := e.hookTextRedactorState(rule)
+	return redact
+}
+
+func (e *Engine) hookTextRedactorState(rule contracts.HookRule) (func(string) string, [32]byte) {
 	e.mu.Lock()
 	secrets := make([]string, 0)
 	if token := e.state.Settings.General.WebSearch.Token; token != "" {
@@ -100,9 +106,15 @@ func (e *Engine) hookTextRedactor(rule contracts.HookRule) func(string) string {
 			variants = append(variants, string(encoded[1:len(encoded)-1]))
 		}
 	}
-	slices.SortFunc(variants, func(a, b string) int { return len(b) - len(a) })
+	slices.SortFunc(variants, func(a, b string) int {
+		if len(a) != len(b) {
+			return len(b) - len(a)
+		}
+		return strings.Compare(a, b)
+	})
 	variants = slices.Compact(variants)
-	return func(text string) string { return redactPluginConfigText(text, variants) }
+	encoded, _ := json.Marshal(variants)
+	return newPluginConfigRedactor(variants), sha256.Sum256(encoded)
 }
 
 func hookSensitiveKey(key string) bool {

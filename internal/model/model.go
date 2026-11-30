@@ -191,10 +191,13 @@ type Call struct {
 }
 
 type Image struct {
-	MIME   string `json:"mime"`
-	Data   string `json:"data"`
-	Width  int    `json:"width,omitempty"`
-	Height int    `json:"height,omitempty"`
+	MIME           string `json:"mime"`
+	Data           string `json:"data"`
+	Width          int    `json:"width,omitempty"`
+	Height         int    `json:"height,omitempty"`
+	hashSource     imageContent
+	dataHash       string
+	diagnosticHash string
 }
 
 // ToolOutput preserves multimodal results without encoding them as display text.

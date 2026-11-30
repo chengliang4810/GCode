@@ -553,6 +553,11 @@ type Event struct {
 	RequestID     string    `json:"requestId,omitempty"`
 	Text          string    `json:"text,omitempty"`
 	Snapshot      *Snapshot `json:"snapshot,omitempty"`
+	// FilesUnchanged makes this event's snapshot a partial projection: retain
+	// the subscriber's existing Files. Initial/recovery snapshots are complete.
+	FilesUnchanged          bool `json:"filesUnchanged,omitempty"`
+	WorkflowRunsUnchanged   bool `json:"workflowRunsUnchanged,omitempty"`
+	AutomationRunsUnchanged bool `json:"automationRunsUnchanged,omitempty"`
 }
 type SendRequest struct {
 	ReplaceMessageID string        `json:"replaceMessageId,omitempty"`

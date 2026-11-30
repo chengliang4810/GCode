@@ -96,6 +96,9 @@ func TestRealRemoteTerminalSurvivesDisconnect(t *testing.T) {
 				}
 			}
 		}()
+		if err := testenv.InitializeShell(stream.Write); err != nil {
+			t.Fatal(err)
+		}
 		select {
 		case <-ready:
 		case <-ctx.Done():

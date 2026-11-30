@@ -110,7 +110,7 @@ func requestDiagnostics(payload map[string]any, body []byte, request Request) Re
 	for _, message := range request.History {
 		for _, image := range message.Images {
 			result.ImageBytes += len(image.Data)
-			result.ImageHashes = append(result.ImageHashes, diagnosticValueHash(image))
+			result.ImageHashes = append(result.ImageHashes, image.DiagnosticSHA256())
 		}
 	}
 	return result

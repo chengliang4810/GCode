@@ -148,6 +148,12 @@ func (e *Engine) evictIdleSessionsLocked() {
 }
 
 func (e *Engine) evictSessionLocked(id string, index int) {
+	if e.performance.encoding != nil {
+		delete(e.performance.encoding.sessions, id)
+	}
+	e.performance.hookMu.Lock()
+	delete(e.performance.hookTranscripts, id)
+	e.performance.hookMu.Unlock()
 	delete(e.loadedSessions, id)
 	delete(e.history, id)
 	delete(e.context, id)

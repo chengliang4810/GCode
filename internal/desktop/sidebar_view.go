@@ -45,9 +45,8 @@ func (a *App) sidebarView(c *ui.Context) {
 			// radius. A native hover wash would paint a second, wider box.
 			listTheme.SurfaceHover = ui.Transparent
 			listTheme.AccentText = a.palette.Text
-			restoreRoot := func() {
-				c.Root().Background(design.Glass(a.palette, a.state.Settings.Appearance.Surface, c.Vibrancy()))
-			}
+			rootBackground := design.Glass(a.palette, a.state.Settings.Appearance.Surface, c.Vibrancy())
+			restoreRoot := func() { c.Root().Background(rootBackground) }
 			c.SetTheme(&listTheme)
 			list := ui.List(c, &a.sidebarList, len(rows), func(i int) {
 				c.SetTheme(baseTheme)

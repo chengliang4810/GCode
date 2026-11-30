@@ -147,14 +147,26 @@ type view struct {
 	opts EditorOptions
 	// shown is the text laid out, of the document's version and
 	// selVersion.
-	shown      Text
-	version    uint64
-	selVersion uint64
-	paras      []paraView
-	hs         heights
-	laid       int
-	look       look
-	base       ui.Font
+	shown            Text
+	version          uint64
+	publishedText    Text
+	publishedCompose string
+	publishedCaret   int
+	publishedDisplay string
+	publishedValid   bool
+	heightText       Text
+	heightLook       lookKey
+	heightWidth      float32
+	heightCompose    string
+	heightCaret      int
+	heightValue      float32
+	heightValid      bool
+	selVersion       uint64
+	paras            []paraView
+	hs               heights
+	laid             int
+	look             look
+	base             ui.Font
 	// width is the content's, which the layouts wrap at; padX and padY
 	// the room around the text in the element.
 	width, viewH float32

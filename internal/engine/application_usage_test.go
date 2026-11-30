@@ -2,6 +2,8 @@ package engine
 
 import (
 	"context"
+	"gcode/internal/appusage"
+	"reflect"
 	"testing"
 	"time"
 
@@ -192,4 +194,40 @@ func TestRefreshApplicationUsageLockedRebuildsCurrentStreakAfterDateChange(t *te
 
 func appusageDate(value time.Time) string {
 	return value.Format("2006-01-02")
+}
+
+func TestApplicationUsageIncrementalCacheRebuildsAfterSourceRollback(t *testing.T) {
+	now := time.Now()
+	core := &Engine{state: contracts.Snapshot{Sessions: []contracts.Session{{ID: "history"}, {ID: "live"}}, Messages: map[string][]contracts.Message{"live": {{ID: "live-message", CreatedAt: now, Usage: contracts.Usage{InputTokens: 10}}}}, ApplicationUsage: &contracts.ApplicationUsage{Records: map[string][]contracts.UsageRecord{"history": {{ID: "history-message", CreatedAt: now, Usage: contracts.Usage{InputTokens: 20}}}}}}, loadedSessions: map[string]bool{"live": true}}
+	core.refreshApplicationUsageAtLocked([]string{"live"}, now)
+	if core.state.ApplicationUsage.Report.Summary.Total != 30 {
+		t.Fatal("initial report wrong")
+	}
+	restored := core.state.ApplicationUsage.Clone()
+	restored.Records["history"][0].Usage.InputTokens = 80
+	core.state.ApplicationUsage = &restored
+	core.refreshApplicationUsageAtLocked([]string{"live"}, now)
+	if got := core.state.ApplicationUsage.Report.Summary.Total; got != 90 {
+		t.Fatalf("rollback source reused stale aggregation: %d", got)
+	}
+	core.state.Sessions = core.state.Sessions[1:]
+	core.refreshApplicationUsageAtLocked(nil, now)
+	if got := core.state.ApplicationUsage.Report.Summary.Total; got != 10 {
+		t.Fatalf("deleted session retained cached usage: %d", got)
+	}
+}
+func TestApplicationUsageFutureRecordsMatureWithoutLedgerChange(t *testing.T) {
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	due := now.Add(time.Hour)
+	core := &Engine{state: contracts.Snapshot{Sessions: []contracts.Session{{ID: "live"}}, Messages: map[string][]contracts.Message{"live": {{ID: "future", CreatedAt: due, Usage: contracts.Usage{InputTokens: 25}}}}}, loadedSessions: map[string]bool{"live": true}}
+	core.refreshApplicationUsageAtLocked([]string{"live"}, now)
+	if core.state.ApplicationUsage.Report.Summary.Total != 0 {
+		t.Fatal("future usage counted early")
+	}
+	core.refreshApplicationUsageAtLocked(nil, due)
+	usage := core.state.ApplicationUsage
+	want := appusage.ToContractReport(appusage.BuildRecords(usage.Records, usage.Runs, due))
+	if usage.Report.Summary.Total != 25 || !reflect.DeepEqual(usage.Report, want) {
+		t.Fatalf("future usage failed to mature: %+v", usage.Report)
+	}
 }

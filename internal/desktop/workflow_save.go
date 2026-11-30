@@ -52,6 +52,7 @@ func (a *App) openWorkflowSave(runID string) {
 		scope:       draft.Scope,
 		description: draft.Description,
 	}
+	a.refreshWorkflowSaveTaken(run, a.workflowUI.save[runID])
 }
 
 // workflowSaveOf 是这次运行的保存事实。已经有定义在先（run.DefinitionID 指着一份
@@ -59,7 +60,7 @@ func (a *App) openWorkflowSave(runID string) {
 func (a *App) workflowSaveOf(run contracts.WorkflowRun) workflowSaveController {
 	if run.DefinitionID != "" {
 		for _, definition := range a.state.WorkflowDefinitions {
-			if definition.ID == run.DefinitionID {
+			if definition.ID == run.DefinitionID && definition.HostID == run.HostID && (definition.Scope != workflow.SavedScopeProject || definition.ProjectID == run.ProjectID) {
 				return workflowSaveController{definition: definition, saved: true}
 			}
 		}
@@ -108,7 +109,7 @@ func (a *App) workflowSaveSheet(c *ui.Context, run contracts.WorkflowRun, state 
 			ui.Text(c, tr(c, "Letters, digits and dashes, dots or underscores.")).FillWidth().
 				FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).Wrap()
 			ui.TextInput(c.Key("workflow-save-name:"+run.ID), &state.name).
-				FillWidth().Placeholder(tr(c, "Workflow name")).Label(tr(c, "Name"))
+				FillWidth().Placeholder(tr(c, "Workflow name")).Label(tr(c, "Name")).OnChange(func() { a.refreshWorkflowSaveTaken(run, state) })
 			if nameInvalid {
 				ui.Text(c, tr(c, "This name cannot be a file name.")).FillWidth().Wrap().
 					TextColor(a.palette.Readable(a.palette.Danger))
@@ -178,7 +179,7 @@ func (a *App) refreshWorkflowSaveTaken(run contracts.WorkflowRun, state *workflo
 		return
 	}
 	state.taken = slices.ContainsFunc(a.state.WorkflowDefinitions, func(definition contracts.WorkflowDefinition) bool {
-		return definition.Scope == state.scope && strings.EqualFold(definition.Name, name) && definition.ID != run.DefinitionID
+		return definition.Scope == state.scope && definition.HostID == run.HostID && (state.scope != workflow.SavedScopeProject || definition.ProjectID == run.ProjectID) && strings.EqualFold(definition.Name, name)
 	})
 }
 
@@ -186,6 +187,7 @@ func (a *App) refreshWorkflowSaveTaken(run contracts.WorkflowRun, state *workflo
 // script the run actually executed, so the saved definition is the one that
 // ran, not a re-derivation.
 func (a *App) saveWorkflowRun(run contracts.WorkflowRun, state *workflowSaveState) {
+	a.refreshWorkflowSaveTaken(run, state)
 	definition := workflow.SavedDefinition(run, workflow.SaveDraft{
 		Name:        state.name,
 		Scope:       state.scope,
@@ -206,7 +208,7 @@ func (a *App) saveWorkflowRun(run contracts.WorkflowRun, state *workflowSaveStat
 	if state.taken {
 		// 覆盖写的是同一份定义：身份沿用，名字与内容更新。
 		for _, existing := range a.state.WorkflowDefinitions {
-			if existing.Scope == definition.Scope && strings.EqualFold(existing.Name, definition.Name) {
+			if existing.Scope == definition.Scope && existing.HostID == definition.HostID && (definition.Scope != workflow.SavedScopeProject || existing.ProjectID == definition.ProjectID) && strings.EqualFold(existing.Name, definition.Name) {
 				definition.ID = existing.ID
 				break
 			}

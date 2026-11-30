@@ -181,10 +181,10 @@ func walkSearchFiles(ctx context.Context, root string, options searchWalkOptions
 		info os.FileInfo
 	}
 	var (
-		mu        sync.Mutex
-		files     []walkFile
-		failed    error
-		remaining = maxSearchEntries - 1
+		mu     sync.Mutex
+		files  []walkFile
+		failed error
+		budget = &searchScanBudget{remaining: maxSearchEntries - 1}
 	)
 	fail := func(err error) {
 		mu.Lock()
@@ -209,20 +209,15 @@ func walkSearchFiles(ctx context.Context, root string, options searchWalkOptions
 		if stopped() {
 			return
 		}
+		if ignoredBy(rules, directory, true) {
+			return
+		}
 		rules = append(slices.Clone(rules), readIgnoreRules(directory)...)
-		entries, err := readSearchDirectory(ctx, directory)
+		entries, err := readSearchDirectory(ctx, directory, budget)
 		if err != nil {
 			fail(err)
 			return
 		}
-		mu.Lock()
-		if len(entries) > remaining {
-			mu.Unlock()
-			fail(errors.New("search scan limit reached; narrow the search path"))
-			return
-		}
-		remaining -= len(entries)
-		mu.Unlock()
 		for _, entry := range entries {
 			if stopped() {
 				return
@@ -301,7 +296,22 @@ func walkSearchFiles(ctx context.Context, root string, options searchWalkOptions
 	return nil
 }
 
-func readSearchDirectory(ctx context.Context, name string) ([]os.DirEntry, error) {
+type searchScanBudget struct {
+	mu        sync.Mutex
+	remaining int
+}
+
+func (b *searchScanBudget) reserve(count int) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if count > b.remaining {
+		return false
+	}
+	b.remaining -= count
+	return true
+}
+
+func readSearchDirectory(ctx context.Context, name string, budget *searchScanBudget) ([]os.DirEntry, error) {
 	directory, err := os.Open(name)
 	if err != nil {
 		return nil, err
@@ -313,6 +323,9 @@ func readSearchDirectory(ctx context.Context, name string) ([]os.DirEntry, error
 			return nil, err
 		}
 		batch, err := directory.ReadDir(256)
+		if !budget.reserve(len(batch)) {
+			return nil, errors.New("search scan limit reached; narrow the search path")
+		}
 		entries = append(entries, batch...)
 		if errors.Is(err, io.EOF) {
 			break

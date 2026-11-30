@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
@@ -12,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"gcode/internal/contracts"
@@ -261,7 +263,14 @@ func executeFileCommand(command contracts.Command, project contracts.Project, fi
 	return result, nil
 }
 
+const workspaceSearchBytes = 32 << 20
+const workspaceSearchTimeout = 2 * time.Second
+
 func (e *Engine) SearchWorkspace(ctx context.Context, request contracts.WorkspaceSearchRequest) (contracts.WorkspaceSearchResult, error) {
+	return e.searchWorkspace(ctx, request, workspaceSearchBytes, workspaceSearchTimeout)
+}
+
+func (e *Engine) searchWorkspace(ctx context.Context, request contracts.WorkspaceSearchRequest, byteBudget int64, timeout time.Duration) (contracts.WorkspaceSearchResult, error) {
 	e.mu.Lock()
 	files := slices.Clone(e.state.Files)
 	projects := slices.Clone(e.state.Projects)
@@ -269,15 +278,21 @@ func (e *Engine) SearchWorkspace(ctx context.Context, request contracts.Workspac
 	e.mu.Unlock()
 	result := contracts.WorkspaceSearchResult{Revision: revision}
 	query := strings.ToLower(request.Query)
-	fileLimit := request.FileLimit
+	fileLimit, contentLimit := request.FileLimit, request.ContentLimit
 	if fileLimit <= 0 {
 		fileLimit = 50
 	}
-	contentLimit := request.ContentLimit
 	if contentLimit <= 0 {
 		contentLimit = 50
 	}
-	for _, file := range files {
+	roots := make(map[string]string, len(projects))
+	for _, project := range projects {
+		roots[project.ID] = project.Path
+	}
+	var eligible []int
+	// Names are cheap and remain complete up to their result limit even if the
+	// independently bounded content scan exhausts its budget.
+	for index, file := range files {
 		if err := ctx.Err(); err != nil {
 			return result, err
 		}
@@ -287,19 +302,36 @@ func (e *Engine) SearchWorkspace(ctx context.Context, request contracts.Workspac
 		if !request.IncludeHidden && (strings.HasPrefix(file.Name, ".") || hiddenWorkspacePath(file.Path)) {
 			continue
 		}
-		if strings.Contains(strings.ToLower(file.Path), query) && len(result.Files) < fileLimit {
-			result.Files = append(result.Files, contracts.FileSearchMatch{FileID: file.ID, Path: file.Path, Kind: file.Kind})
-		}
-		if request.NamesOnly || query == "" || file.Kind == "directory" || len(result.Content) >= contentLimit {
-			continue
-		}
-		var rootPath string
-		for _, project := range projects {
-			if project.ID == file.ProjectID {
-				rootPath = project.Path
-				break
+		if strings.Contains(strings.ToLower(file.Path), query) {
+			if len(result.Files) < fileLimit {
+				result.Files = append(result.Files, contracts.FileSearchMatch{FileID: file.ID, Path: file.Path, Kind: file.Kind})
+			} else {
+				result.Truncated = true
 			}
 		}
+		if !request.NamesOnly && query != "" && file.Kind != "directory" {
+			eligible = append(eligible, index)
+		}
+	}
+	if request.NamesOnly || query == "" {
+		return result, nil
+	}
+	scanCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	for _, index := range eligible {
+		file := files[index]
+		if err := ctx.Err(); err != nil {
+			return result, err
+		}
+		if scanCtx.Err() != nil || byteBudget <= 0 {
+			result.Truncated = true
+			break
+		}
+		if len(result.Content) >= contentLimit {
+			result.Truncated = true
+			break
+		}
+		rootPath := roots[file.ProjectID]
 		if rootPath == "" {
 			continue
 		}
@@ -312,23 +344,66 @@ func (e *Engine) SearchWorkspace(ctx context.Context, request contracts.Workspac
 			_ = root.Close()
 			continue
 		}
-		data, err := io.ReadAll(io.LimitReader(f, 2<<20))
+		data, err := readWorkspaceSearchBytes(scanCtx, f, min(byteBudget, 2<<20))
+		if info, statErr := f.Stat(); statErr == nil && info.Size() > int64(len(data)) {
+			result.Truncated = true
+		}
 		_ = f.Close()
 		_ = root.Close()
-		if err != nil || !utf8.Valid(data) {
+		byteBudget -= int64(len(data))
+		if err != nil {
+			if ctx.Err() != nil {
+				return result, ctx.Err()
+			}
+			if scanCtx.Err() != nil {
+				result.Truncated = true
+				break
+			}
 			continue
 		}
+		if bytes.IndexByte(data, 0) >= 0 || !utf8.Valid(data) {
+			continue
+		}
+		matches := 0
 		for index, line := range strings.Split(string(data), "\n") {
+			if scanCtx.Err() != nil {
+				result.Truncated = true
+				break
+			}
 			column := strings.Index(strings.ToLower(line), query)
-			if column >= 0 {
-				result.Content = append(result.Content, contracts.ContentSearchMatch{FileID: file.ID, Path: file.Path, Line: index + 1, Column: column, Text: line, Ranges: []contracts.MatchRange{{Start: column, End: column + len(query)}}})
-				if len(result.Content) >= contentLimit {
-					break
-				}
+			if column < 0 {
+				continue
+			}
+			result.Content = append(result.Content, contracts.ContentSearchMatch{FileID: file.ID, Path: file.Path, Line: index + 1, Column: column, Text: line, Ranges: []contracts.MatchRange{{Start: column, End: column + len(query)}}})
+			matches++
+			if len(result.Content) >= contentLimit || request.MatchesPerFile > 0 && matches >= request.MatchesPerFile {
+				break
 			}
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return result, err
+	}
 	return result, nil
+}
+
+func readWorkspaceSearchBytes(ctx context.Context, file *os.File, limit int64) ([]byte, error) {
+	var out bytes.Buffer
+	chunk := make([]byte, 32<<10)
+	for int64(out.Len()) < limit {
+		if err := ctx.Err(); err != nil {
+			return out.Bytes(), err
+		}
+		n, err := file.Read(chunk[:min(int64(len(chunk)), limit-int64(out.Len()))])
+		_, _ = out.Write(chunk[:n])
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return out.Bytes(), err
+		}
+	}
+	return out.Bytes(), nil
 }
 
 func hiddenWorkspacePath(path string) bool {

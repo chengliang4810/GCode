@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"gcode/internal/contracts"
 	"slices"
 
 	"github.com/egoist/mygo/ui"
@@ -34,6 +35,9 @@ func (s *State) SwitchSession(id string) {
 	s.cancelLink()
 	s.pendingFile, s.pendingNavigation = "", nil
 	s.cancelFileSearch()
+	for _, command := range s.currentAutosaves() {
+		s.command(command)
+	}
 	for _, document := range s.documents {
 		if document.autosave != nil {
 			document.autosave.Stop()
@@ -75,5 +79,100 @@ func (s *State) SwitchSession(id string) {
 	s.Update(s.snapshot)
 	if len(s.tabs) > 0 {
 		s.selectTab(min(s.active, len(s.tabs)-1))
+	}
+}
+
+func (s *State) currentAutosaves() []contracts.Command {
+	if !s.snapshot.Settings.Files.Autosave {
+		return nil
+	}
+	return documentAutosaves(s.documents)
+}
+
+func documentAutosaves(documents map[string]*document) []contracts.Command {
+	var commands []contracts.Command
+	for id, d := range documents {
+		if d.editor != nil && d.editor.Buffer != nil && d.editor.Buffer.Modified() && !d.file.ReadOnly && !d.conflict {
+			commands = append(commands, contracts.Command{Kind: "file.save", ID: id, Text: d.editor.Buffer.String(), Version: d.file.Version})
+		}
+	}
+	slices.SortFunc(commands, func(a, b contracts.Command) int {
+		if a.ID < b.ID {
+			return -1
+		}
+		if a.ID > b.ID {
+			return 1
+		}
+		return 0
+	})
+	return commands
+}
+
+// PendingAutosaves freezes only enabled, writable, conflict-free edits for the
+// shutdown worker, before the normal UI task queue is canceled.
+func (s *State) PendingAutosaves() []contracts.Command {
+	commands := s.currentAutosaves()
+	if !s.snapshot.Settings.Files.Autosave {
+		return commands
+	}
+	seen := make(map[string]bool)
+	for _, command := range commands {
+		seen[command.ID] = true
+	}
+	ids := make([]string, 0, len(s.scopes))
+	for id := range s.scopes {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	for _, id := range ids {
+		for _, command := range documentAutosaves(s.scopes[id].documents) {
+			if !seen[command.ID] {
+				commands = append(commands, command)
+				seen[command.ID] = true
+			}
+		}
+	}
+	return commands
+}
+
+// PruneSessions releases deleted conversations' clean buffers. Unsaved edits
+// remain owned by their scope; deleting a conversation must not discard them.
+func (s *State) PruneSessions(exists map[string]bool) {
+	for id, scope := range s.scopes {
+		if exists[id] || id == s.scopeID {
+			continue
+		}
+		dirty := false
+		for key, d := range scope.documents {
+			if d.editor != nil && d.editor.Buffer != nil && d.editor.Buffer.Modified() {
+				dirty = true
+				continue
+			}
+			if d.autosave != nil {
+				d.autosave.Stop()
+			}
+			delete(scope.documents, key)
+		}
+		for _, tab := range scope.tabs {
+			if tab.kind == "browser" {
+				if b := s.browsers[tab.id]; b != nil {
+					b.close()
+					delete(s.browsers, tab.id)
+				}
+			}
+			if tab.kind == "terminal" {
+				if terminal := s.terminals[tab.id]; terminal != nil {
+					terminal.close()
+					delete(s.terminals, tab.id)
+				}
+			}
+		}
+		if !dirty {
+			delete(s.scopes, id)
+			continue
+		}
+		scope.diffs, scope.folders = nil, nil
+		scope.tabs = slices.DeleteFunc(scope.tabs, func(tab surface) bool { return tab.kind != "file" || scope.documents[tab.id] == nil })
+		s.scopes[id] = scope
 	}
 }

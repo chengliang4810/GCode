@@ -39,8 +39,24 @@ func (e *Engine) persistWithWriterLocked(required []string, readLive bool, commi
 		sessionDirty: maps.Clone(e.sessionDirty),
 		indexHash:    e.indexHash, indexHashKnown: e.indexHashKnown,
 	}
+	writer.performance.terminalOutputs = e.performance.terminalOutputs
+	writer.performance.encoding = e.performance.encoding
 
 	err := e.withStateUnlocked(readLive, func() error { return commit(writer, required...) })
+	e.performance.terminalOutputs = writer.performance.terminalOutputs
+	e.performance.encoding = writer.performance.encoding
+	for id := range e.performance.terminalOutputs {
+		found := false
+		for _, item := range e.state.Terminals {
+			if item.ID == id {
+				found = true
+				break
+			}
+		}
+		if !found {
+			delete(e.performance.terminalOutputs, id)
+		}
+	}
 	e.persistErrors = writer.persistErrors
 	for i := range e.state.Sessions {
 		e.state.Sessions[i].StorageError = writer.state.Sessions[i].StorageError

@@ -16,7 +16,7 @@ import (
 // It is a list, not a second stage line, so it says nothing about what happened
 // inside a run.
 func (a *App) workflowRunDirectoryView(c *ui.Context, sessionID string) {
-	directory := workflow.BuildRunDirectory(a.state.WorkflowRuns, sessionID, workflow.RunDirectoryLimit)
+	directory := a.workflowDirectory(sessionID)
 	title := a.workflowDirectoryTitle(sessionID)
 	ui.Column(c.Key("workflow-runs:" + sessionID)).Label(title).Fill().Gap(10).Padding(16).Children(func() {
 		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {

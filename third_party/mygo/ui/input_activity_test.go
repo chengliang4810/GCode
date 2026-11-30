@@ -15,6 +15,44 @@ func receivedActivity(rt *engine) InputActivitySnapshot {
 	return InputActivitySnapshot{}
 }
 
+func TestInputPressActivityDoesNotBuildForIdlePointerMoves(t *testing.T) {
+	full := false
+	var seen InputActivitySnapshot
+	tt := coreNewTester(func(c *context) {
+		if full {
+			seen = c.InputActivity()
+		} else {
+			seen = c.InputPressActivity()
+		}
+		coreBox(c).Size(100, 100)
+	}, 200, 200)
+	tt.rt.event(platform.SurfaceEvent{Kind: platform.PointerMove, X: 20, Y: 20})
+	if tt.FramePending() {
+		t.Fatal("press-only observation rebuilt on a pointer move")
+	}
+	tt.rt.event(platform.SurfaceEvent{Kind: platform.PointerDown, X: 20, Y: 20, Button: 0})
+	if !tt.FramePending() {
+		t.Fatal("press-only observation missed the press")
+	}
+	tt.settle()
+	if seen.DownSerial != 1 {
+		t.Fatal("press was not observable")
+	}
+	full = true
+	tt.Frame()
+	tt.rt.event(platform.SurfaceEvent{Kind: platform.PointerMove, X: 21, Y: 20})
+	if !tt.FramePending() {
+		t.Fatal("full tooltip observation lost pointer move wakeup")
+	}
+	tt.settle()
+	full = false
+	tt.Frame()
+	tt.rt.event(platform.SurfaceEvent{Kind: platform.PointerMove, X: 22, Y: 20})
+	if tt.FramePending() {
+		t.Fatal("unmounted full observer still requested pointer frames")
+	}
+}
+
 func TestInputActivityModalityAndSerials(t *testing.T) {
 	var seen InputActivitySnapshot
 	tt := coreNewTester(func(c *context) {

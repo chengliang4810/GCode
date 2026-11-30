@@ -102,3 +102,15 @@ func TestLaunchRequestCarriesTheRunsArgs(t *testing.T) {
 		t.Fatal("the launch lets the core take the program from the definition")
 	}
 }
+
+func TestSavedByScriptRespectsProjectAndHost(t *testing.T) {
+	run := contracts.WorkflowRun{ProjectID: "p", HostID: "host", Script: "same"}
+	definitions := []contracts.WorkflowDefinition{
+		{ID: "wrong-project", Scope: SavedScopeProject, ProjectID: "other", HostID: "host", Script: "same"},
+		{ID: "wrong-host", Scope: SavedScopeProject, ProjectID: "p", HostID: "other", Script: "same"},
+		{ID: "right", Scope: SavedScopeProject, ProjectID: "p", HostID: "host", Script: "same"},
+	}
+	if got, ok := SavedByScript(run, definitions, 50); !ok || got.ID != "right" {
+		t.Fatalf("wrong saved definition: %+v", got)
+	}
+}

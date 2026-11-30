@@ -18,6 +18,10 @@ var _ contracts.ApplicationUsageService = (*Engine)(nil)
 // project resident messages; historical sessions without an existing compact
 // record are deliberately left untouched.
 func (e *Engine) refreshApplicationUsageLocked(dirty []string) {
+	e.refreshApplicationUsageAtLocked(dirty, time.Now())
+}
+
+func (e *Engine) refreshApplicationUsageAtLocked(dirty []string, now time.Time) {
 	usage := e.state.ApplicationUsage
 	if usage == nil {
 		if !e.hasLoadedDirtyUsageSessionLocked(dirty) {
@@ -29,25 +33,45 @@ func (e *Engine) refreshApplicationUsageLocked(dirty []string) {
 	if usage.Records == nil {
 		usage.Records = make(map[string][]contracts.UsageRecord)
 	}
-	ledgerChanged := false
 
+	cache := e.performance.applicationUsage
+	newSource := cache == nil || cache.source != usage
+	if newSource {
+		cache = &applicationUsageCache{source: usage, aggregator: appusage.NewAggregator(usage.Records, usage.Runs, now), sessions: make(map[string]struct{}), runs: make(map[string][]applicationUsageRun)}
+		for _, run := range usage.Runs {
+			cache.runs[run.SessionID] = append(cache.runs[run.SessionID], applicationUsageRun{id: run.ID, status: run.Status, duration: run.DurationMS})
+		}
+		// Include invalid ledger owners in the first membership diff so loading a
+		// snapshot also removes usage belonging to already-deleted conversations.
+		for sessionID := range usage.Records {
+			cache.sessions[sessionID] = struct{}{}
+		}
+		for sessionID := range cache.runs {
+			cache.sessions[sessionID] = struct{}{}
+		}
+		e.performance.applicationUsage = cache
+	}
+	ledgerChanged, runsChanged := false, false
 	validSessions := make(map[string]struct{}, len(e.state.Sessions))
 	for _, session := range e.state.Sessions {
 		validSessions[session.ID] = struct{}{}
 	}
-	for sessionID := range usage.Records {
-		if _, ok := validSessions[sessionID]; !ok {
+	for sessionID := range cache.sessions {
+		if _, valid := validSessions[sessionID]; valid {
+			continue
+		}
+		if _, exists := usage.Records[sessionID]; exists {
 			delete(usage.Records, sessionID)
+			cache.aggregator.ReplaceSession(sessionID, nil)
 			ledgerChanged = true
 		}
+		if len(cache.runs[sessionID]) > 0 {
+			usage.Runs, _ = replaceApplicationUsageRuns(usage.Runs, sessionID, nil)
+			runsChanged = true
+		}
+		delete(cache.runs, sessionID)
 	}
-	priorRuns := len(usage.Runs)
-	usage.Runs = slices.DeleteFunc(usage.Runs, func(run contracts.Run) bool {
-		_, ok := validSessions[run.SessionID]
-		return !ok
-	})
-	ledgerChanged = ledgerChanged || len(usage.Runs) != priorRuns
-
+	cache.sessions = validSessions
 	dirtySet := make(map[string]struct{}, len(dirty))
 	for _, sessionID := range dirty {
 		if sessionID != "" {
@@ -55,24 +79,13 @@ func (e *Engine) refreshApplicationUsageLocked(dirty []string) {
 		}
 	}
 	for sessionID := range dirtySet {
-		if _, ok := validSessions[sessionID]; !ok {
-			if _, exists := usage.Records[sessionID]; exists {
-				delete(usage.Records, sessionID)
-				ledgerChanged = true
-			}
-			priorRuns := len(usage.Runs)
-			usage.Runs = slices.DeleteFunc(usage.Runs, func(run contracts.Run) bool {
-				return run.SessionID == sessionID
-			})
-			ledgerChanged = ledgerChanged || len(usage.Runs) != priorRuns
-			continue
-		}
-		if !e.loadedSessions[sessionID] {
+		if _, valid := validSessions[sessionID]; !valid || !e.loadedSessions[sessionID] {
 			continue
 		}
 		records := contracts.UsageRecordsFromMessages(e.state.Messages[sessionID])
 		if old, exists := usage.Records[sessionID]; !exists || !reflect.DeepEqual(old, records) {
 			usage.Records[sessionID] = records
+			cache.aggregator.ReplaceSession(sessionID, records)
 			ledgerChanged = true
 		}
 		var runs []contracts.Run
@@ -81,22 +94,49 @@ func (e *Engine) refreshApplicationUsageLocked(dirty []string) {
 				runs = append(runs, run)
 			}
 		}
-		projectedRuns := contracts.UsageRuns(runs)
-		currentRuns, runsChanged := replaceApplicationUsageRuns(usage.Runs, sessionID, projectedRuns)
-		if runsChanged {
-			usage.Runs = currentRuns
-			ledgerChanged = true
+		projected := contracts.UsageRuns(runs)
+		if !equalApplicationUsageRuns(cache.runs[sessionID], projected) {
+			usage.Runs, _ = replaceApplicationUsageRuns(usage.Runs, sessionID, projected)
+			cache.runs[sessionID] = make([]applicationUsageRun, len(projected))
+			for i, run := range projected {
+				cache.runs[sessionID][i] = applicationUsageRun{id: run.ID, status: run.Status, duration: run.DurationMS}
+			}
+			runsChanged = true
 		}
 	}
-
-	now := time.Now()
-	if !ledgerChanged && !usage.GeneratedAt.IsZero() &&
-		appusage.Date(usage.GeneratedAt) == appusage.Date(now) {
+	if runsChanged {
+		cache.aggregator.SetRuns(usage.Runs)
+		ledgerChanged = true
+	}
+	if !newSource && !ledgerChanged && !usage.GeneratedAt.IsZero() && !cache.aggregator.NeedsTimeRefresh(now) {
 		return
 	}
-	report := appusage.ToContractReport(appusage.BuildRecords(usage.Records, usage.Runs, now))
-	usage.Report = report
+	usage.Report = appusage.ToContractReport(cache.aggregator.Report(now))
 	usage.GeneratedAt = now
+}
+
+type applicationUsageCache struct {
+	source     *contracts.ApplicationUsage
+	aggregator *appusage.Aggregator
+	sessions   map[string]struct{}
+	runs       map[string][]applicationUsageRun
+}
+
+type applicationUsageRun struct {
+	id, status string
+	duration   int64
+}
+
+func equalApplicationUsageRuns(cached []applicationUsageRun, current []contracts.Run) bool {
+	if len(cached) != len(current) {
+		return false
+	}
+	for i, run := range current {
+		if cached[i] != (applicationUsageRun{id: run.ID, status: run.Status, duration: run.DurationMS}) {
+			return false
+		}
+	}
+	return true
 }
 
 func replaceApplicationUsageRuns(current []contracts.Run, sessionID string, replacement []contracts.Run) ([]contracts.Run, bool) {
@@ -230,7 +270,11 @@ func (e *Engine) ReadApplicationUsage(ctx context.Context) (contracts.Applicatio
 		}
 		return contracts.ApplicationUsage{GeneratedAt: time.Now()}, nil
 	}
-	if appusage.Date(e.state.ApplicationUsage.GeneratedAt) != appusage.Date(time.Now()) {
+	now := time.Now()
+	cache := e.performance.applicationUsage
+	calendarChanged := appusage.Date(e.state.ApplicationUsage.GeneratedAt) != appusage.Date(now) ||
+		e.state.ApplicationUsage.GeneratedAt.Location() != now.Location()
+	if calendarChanged || cache != nil && cache.source == e.state.ApplicationUsage && cache.aggregator.NeedsTimeRefresh(now) {
 		e.refreshApplicationUsageLocked(nil)
 		if err := e.persistLocked(); err != nil {
 			return contracts.ApplicationUsage{}, err

@@ -3,7 +3,6 @@ package desktop
 import (
 	"fmt"
 	"math"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -449,19 +448,6 @@ func (a *App) footerTextHeight(size float32) float32 {
 // gray, and an all-caps micro label with widened letters only imitates it.
 func trackedHeading(label string) string {
 	return strings.TrimSpace(label)
-}
-
-func footerTextWidth(c *ui.Context, text string, size float32, weight int) float32 {
-	features := ""
-	if runtime.GOOS == "windows" {
-		features = "kern=0"
-	}
-	width := float32(0)
-	for _, line := range strings.Split(text, "\n") {
-		advance, _ := c.MeasureText(0, ui.Span{Text: line, Font: c.Theme().Font, Size: size, Weight: weight, Features: features})
-		width = max(width, float32(math.Ceil(float64(advance))))
-	}
-	return width
 }
 
 func (a *App) footerAccountsCard(c *ui.Context, state *composerUsageState) {

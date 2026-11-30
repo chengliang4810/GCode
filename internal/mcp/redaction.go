@@ -41,21 +41,50 @@ func sanitizeSecrets(text string, secrets []string) string {
 	return text
 }
 
+// credentialName classifies configuration by meaning rather than value length.
+// Nonstandard credential fields must be supplied through SensitiveValues.
+func credentialName(name string) bool {
+	name = strings.ToLower(name)
+	for _, suffix := range []string{"password", "passwd", "apikey", "accesskey", "privatekey", "secret", "token"} {
+		if strings.HasSuffix(name, suffix) {
+			return true
+		}
+	}
+	parts := strings.FieldsFunc(name, func(r rune) bool { return r == '_' || r == '-' || r == '.' })
+	for i, part := range parts {
+		switch part {
+		case "secret", "token", "password", "passwd", "pwd", "authorization", "cookie", "credential", "credentials", "apikey", "accesskey", "privatekey", "auth":
+			return true
+		case "key":
+			if len(parts) == 1 || i > 0 && (parts[i-1] == "api" || parts[i-1] == "access" || parts[i-1] == "private") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func configuredSecrets(config Config) []string {
 	secrets := append(argumentSecrets(config.Args), config.SensitiveValues...)
 	for _, values := range []map[string]string{config.Env, config.Headers} {
-		for _, value := range values {
-			if value != "" {
+		for name, value := range values {
+			if value != "" && credentialName(name) {
 				secrets = append(secrets, value)
-				if _, token, found := strings.Cut(value, " "); found && token != "" {
-					secrets = append(secrets, token)
-				}
+			}
+		}
+	}
+	for name, value := range config.Headers {
+		if strings.EqualFold(name, "Authorization") || strings.EqualFold(name, "Proxy-Authorization") {
+			if _, token, found := strings.Cut(value, " "); found && token != "" {
+				secrets = append(secrets, strings.TrimSpace(token))
 			}
 		}
 	}
 	if parsed, err := url.Parse(config.URL); err == nil {
-		for _, values := range parsed.Query() {
-			secrets = append(secrets, values...)
+		for name, values := range parsed.Query() {
+			if credentialName(name) {
+				secrets = append(secrets, values...)
+			}
 		}
 		if parsed.User != nil {
 			secrets = append(secrets, parsed.User.Username())
@@ -96,15 +125,7 @@ func argumentSecrets(args []string) []string {
 		if !strings.HasPrefix(flag, "-") {
 			continue
 		}
-		flag = strings.ToLower(flag)
-		sensitive := false
-		for _, part := range []string{"token", "secret", "password", "api-key", "api_key", "apikey", "access-key", "authorization"} {
-			if strings.Contains(flag, part) {
-				sensitive = true
-				break
-			}
-		}
-		if !sensitive {
+		if !credentialName(strings.TrimLeft(flag, "-")) {
 			continue
 		}
 		if inline {

@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -233,7 +234,8 @@ func TestMessageRailCacheRebuildsWithTranscriptRows(t *testing.T) {
 	if &cache.rail[0] != &old[0] {
 		t.Fatal("outline was reprojected on an unchanged scroll frame")
 	}
-	messages[1].Blocks = append(messages[1].Blocks, contracts.Block{ID: "new-block", Kind: "text", Text: "new reply block"})
+	messages = slices.Clone(messages)
+	messages[1].Blocks = append(slices.Clone(messages[1].Blocks), contracts.Block{ID: "new-block", Kind: "text", Text: "new reply block"})
 	entries = cache.entriesFor(2, "chat-0", messages, false)
 	cache.conversationFor(entries, false)
 	if cache.rail[1].Row != old[1].Row+1 {

@@ -47,8 +47,9 @@ type InputActivitySnapshot struct {
 }
 
 type inputActivityState struct {
-	snapshot InputActivitySnapshot
-	buttons  uint64
+	snapshot           InputActivitySnapshot
+	buttons            uint64
+	wakeAll, wakePress bool
 }
 
 // InputActivity returns a plain snapshot of the input received by the UI
@@ -59,7 +60,19 @@ type inputActivityState struct {
 // the view can observe activity even when no widget otherwise needs a frame.
 // It requests no recurring frame or timer.
 func (c *context) InputActivity() InputActivitySnapshot {
-	return c.rt.subscribeInputActivity().snapshot
+	activity := c.rt.subscribeInputActivity()
+	activity.wakeAll = true
+	return activity.snapshot
+}
+
+// InputPressActivity observes the same window input facts as InputActivity,
+// requesting an otherwise unnecessary build only for received pointer presses.
+// Its interest lasts for the current view; unrelated pointer movement does not
+// rebuild a chat that only needs to acknowledge a press.
+func (c *context) InputPressActivity() InputActivitySnapshot {
+	activity := c.rt.subscribeInputActivity()
+	activity.wakePress = true
+	return activity.snapshot
 }
 
 func (rt *engine) subscribeInputActivity() *inputActivityState {
@@ -95,7 +108,9 @@ func (r Handle) OwnsPrimaryPress(c *Context) bool {
 	if rt == nil {
 		return false
 	}
-	if !rt.subscribeInputActivity().snapshot.PrimaryDown {
+	activity := rt.subscribeInputActivity()
+	activity.wakeAll = true
+	if !activity.snapshot.PrimaryDown {
 		return false
 	}
 	b := (&r).binding(rt, false)
@@ -150,7 +165,7 @@ func (rt *engine) recordInputActivity(activity *inputActivityState, ev platform.
 	default:
 		changed = false
 	}
-	if changed {
+	if changed && (activity.wakeAll || activity.wakePress && ev.Kind == platform.PointerDown) {
 		rt.requestFrame()
 	}
 }

@@ -13,6 +13,50 @@ import (
 	"gcode/internal/storage"
 )
 
+func TestStandaloneTerminalWarmCacheRevalidatesTruncationAndReplacement(t *testing.T) {
+	for _, kind := range []string{"truncate", "replace"} {
+		t.Run(kind, func(t *testing.T) {
+			core, _ := terminalStorageCore(t)
+			snapshot := core.state
+			if err := core.persistStandaloneTerminals(&snapshot); err != nil {
+				t.Fatal(err)
+			}
+			core.commitStandaloneTerminals(&snapshot)
+			item := core.state.Terminals[0]
+			if _, err := core.writeTerminalOutput(item); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(core.storage.Directory(), "terminals", item.OutputRef+".json")
+			if kind == "truncate" {
+				if err := os.WriteFile(path, nil, 0600); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				info, err := os.Stat(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				other := path + ".replacement"
+				if err := os.WriteFile(other, bytes.Repeat([]byte("x"), int(info.Size())), 0600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Chtimes(other, info.ModTime(), info.ModTime()); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Remove(path); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Rename(other, path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := core.writeTerminalOutput(item); err == nil {
+				t.Fatal("warm cache accepted changed immutable record without checksum validation")
+			}
+		})
+	}
+}
+
 func terminalStorageCore(t *testing.T) (*Engine, string) {
 	t.Helper()
 	home := t.TempDir()

@@ -5,9 +5,35 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"gcode/internal/contracts"
 )
+
+func TestExternalFileStoreReusesResourceAndCollectsOnClientClose(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	ctx = externalFilesContext(ctx)
+	defer cancel()
+	service := &externalFileReader{}
+	result := contracts.LinkedFileResult{File: contracts.File{Name: "preview.html", AssetRef: "immutable-ref"}}
+	first, err := externalFilePath(ctx, service, result, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := externalFilePath(ctx, service, result, false)
+	if err != nil || first != second {
+		t.Fatalf("same immutable preview created a second copy: %q %q %v", first, second, err)
+	}
+	cancel()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(filepath.Dir(first)); os.IsNotExist(err) {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("client cancellation retained external-file temporary directory")
+}
 
 type externalFileReader struct {
 	contracts.Service

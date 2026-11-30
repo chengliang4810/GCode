@@ -38,6 +38,8 @@ type WorkspaceSearchResult struct {
 	Files    []FileSearchMatch    `json:"files"`
 	Content  []ContentSearchMatch `json:"content"`
 	Revision uint64               `json:"revision"`
+	// Truncated reports a result, total-byte or time budget limit.
+	Truncated bool `json:"truncated"`
 }
 type WorkspaceSearchService interface {
 	SearchWorkspace(context.Context, WorkspaceSearchRequest) (WorkspaceSearchResult, error)

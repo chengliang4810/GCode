@@ -55,6 +55,9 @@ func (e *Engine) Execute(ctx context.Context, command contracts.Command) (result
 		}
 		return errors.New("background task not found")
 	}
+	if command.Kind == "attachment.release" {
+		return e.releaseAttachment(ctx, command.ID)
+	}
 	return e.executeCommand(ctx, command, nil)
 }
 
@@ -127,6 +130,8 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 	// succeeds, so a failed delete leaves the conversation intact.
 	var deletedSession contracts.Session
 	var deletedRecord string
+	var deletedAttachmentIDs []string
+	var deletedOutputFiles []string
 	requiredSessions := []string{affectedSession}
 	defer func() {
 		if resultErr != nil {
@@ -629,6 +634,10 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		if index := e.sessionIndex(command.ID); index >= 0 {
 			deletedSession = e.state.Sessions[index]
 			deletedRecord = e.sessionRecords[command.ID]
+			deletedAttachmentIDs = e.sessionAttachmentCandidatesLocked(deletedSession)
+			if disk, err := e.sessionDiskForCleanupLocked(deletedSession); err == nil {
+				deletedOutputFiles = toolOutputFiles(disk)
+			}
 		}
 		if deletedSession.SubagentType != "" && deletedSession.ParentSessionID != "" {
 			e.markSessionDirtyLocked(deletedSession.ParentSessionID)
@@ -694,16 +703,33 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		}
 	}
 	if command.Kind == "session.delete" {
+		for _, attachmentID := range deletedAttachmentIDs {
+			e.wg.Add(1)
+			outsideLock = append(outsideLock, func() {
+				defer e.wg.Done()
+				if err := e.collectAttachment(context.Background(), attachmentID, true); err != nil {
+					log.Printf("release deleted conversation attachment: %v", err)
+				}
+			})
+		}
 		if deletedRecord != "" {
 			e.wg.Add(1)
 			outsideLock = append(outsideLock, func() {
 				defer e.wg.Done()
 				e.removeTrajectory(deletedSession)
+				e.removeSessionToolOutputs(deletedSession, deletedOutputFiles)
+				e.removeHookTranscript(deletedSession)
 				e.removeSessionRecord(deletedSession.StorageRootID, deletedSession.ID, deletedRecord)
 				e.releaseEmptySessionDirectories(deletedSession)
 			})
 		}
 		delete(e.loadedSessions, command.ID)
+		if e.performance.encoding != nil {
+			delete(e.performance.encoding.sessions, command.ID)
+		}
+		e.performance.hookMu.Lock()
+		delete(e.performance.hookTranscripts, command.ID)
+		e.performance.hookMu.Unlock()
 		if owner := e.sessionTools[command.ID]; owner != nil {
 			delete(e.sessionTools, command.ID)
 			e.wg.Add(1)

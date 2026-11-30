@@ -6,13 +6,17 @@ The empty transport selects stdio for a command and Streamable HTTP for a URL.
 creation; caller-owned maps and slices are never retained.
 Private `Config.ProcessEnv` contains nonsecret host defaults for stdio child
 processes, such as scratch directories. These values are not credential redaction
-inputs and are omitted from JSON. Explicit `Config.Env` overrides them and keeps
-its existing private-value redaction semantics.
+inputs and are omitted from JSON. Explicit `Config.Env` overrides them. Env/header/query values are private when
+their names identify credentials (token, secret, password, API/access/private key,
+authorization, cookie, credential, or exact key/auth); value length is irrelevant.
+Other values remain usable data. Nonstandard secret fields use `SensitiveValues`.
+Only authentication headers have their scheme stripped to redact the token too.
 
 `Connect` / `ConnectWithOptions` negotiate a handshake revision, offering
 `2025-11-25` and accepting `2025-06-18`, `2025-03-26`, and `2024-11-05` as well.
 `Options.ProtocolVersion="auto"` probes `server/discover` with `2026-07-28`
-metadata before choosing an era. An explicit `ModernProtocolVersion` requires
+metadata before choosing an era, using the connection handshake deadline so
+cold-start timeouts cannot be mistaken for unsupported discovery. An explicit `ModernProtocolVersion` requires
 that modern protocol and never silently sends `initialize`. A modern request
 has the per-request `_meta`, `Mcp-Method`, `Mcp-Name`, and supported schema
 `x-mcp-header` mirrors. New protocol revisions are not guessed from date strings.

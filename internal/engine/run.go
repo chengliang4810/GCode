@@ -17,6 +17,7 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/mcp"
 	"gcode/internal/model"
+	"gcode/internal/plugins"
 	"gcode/internal/streamtext"
 )
 
@@ -405,9 +406,12 @@ func (e *Engine) startRunWithProvidersLocked(
 				defer stopHeartbeat()
 			}
 		}
-		bundles, resourcesErr := e.plugins.Bundles()
+		var bundles []plugins.Bundle
+		var resourcesErr error
 		if child != nil {
 			bundles = child.plugins
+		} else {
+			bundles, resourcesErr = e.plugins.Bundles()
 		}
 		resources, err := e.prepareRuntimeResources(root, session, bundles, configSnapshot, profileSnapshot)
 		if resourcesErr == nil {
@@ -808,9 +812,7 @@ func (e *Engine) startRunWithProvidersLocked(
 				},
 				GoalInputID: goalInputID,
 				Emit: func(event agent.Event) error {
-					e.mu.Lock()
-					defer e.mu.Unlock()
-					return e.applyAgentEventLocked(session.ID, run.id, &currentMessage, event)
+					return e.applyAgentEvent(session.ID, run.id, &currentMessage, event)
 				},
 			})
 		}
@@ -998,7 +1000,44 @@ func (e *Engine) startRunWithProvidersLocked(
 	return nil
 }
 
-func (e *Engine) applyAgentEventLocked(sessionID, runID string, current *string, event agent.Event) error {
+func (e *Engine) applyAgentEvent(sessionID, runID string, current *string, event agent.Event) error {
+	prepared := e.prepareToolChange(sessionID, runID, event)
+	var plans []netChangePlan
+	if len(prepared.changes) > 0 {
+		for {
+			e.mu.Lock()
+			plans = e.netChangePlansLocked(sessionID, prepared.changes)
+			e.mu.Unlock()
+			for i := range plans {
+				plans[i].compute()
+			}
+			e.mu.Lock()
+			if e.netChangePlansCurrentLocked(sessionID, plans) {
+				break
+			}
+			e.mu.Unlock()
+		}
+	} else {
+		e.mu.Lock()
+	}
+	defer e.mu.Unlock()
+	run := e.runs[sessionID]
+	if run == nil || run.id != runID || prepared.run != nil && run != prepared.run {
+		return context.Canceled
+	}
+	if prepared.before != nil {
+		if run.edits == nil {
+			run.edits = make(map[string]editBefore)
+		}
+		run.edits[event.Call.ID] = *prepared.before
+	}
+	if event.Kind == "tool.end" && run != nil {
+		delete(run.edits, event.Call.ID)
+	}
+	return e.applyAgentEventLocked(sessionID, runID, current, event, prepared.changes, plans)
+}
+
+func (e *Engine) applyAgentEventLocked(sessionID, runID string, current *string, event agent.Event, changes []contracts.Change, plans []netChangePlan) error {
 	if event.Kind == "context.compacting" || event.Kind == "message.start" || event.Kind == "message.retry" {
 		for i := len(e.state.Runs) - 1; i >= 0; i-- {
 			if e.state.Runs[i].ID == runID {
@@ -1119,7 +1158,7 @@ func (e *Engine) applyAgentEventLocked(sessionID, runID string, current *string,
 		}
 	case "tool.start":
 		now := time.Now()
-		path := e.beginEditLocked(sessionID, event.Call)
+		path := e.toolPathLocked(sessionID, event.Call)
 		tool := toolPresentation(event.Call, path, now)
 		if tool.Kind == contracts.ToolMCP && event.DisplayName != "" {
 			tool.Summary = event.DisplayName
@@ -1129,7 +1168,7 @@ func (e *Engine) applyAgentEventLocked(sessionID, runID string, current *string,
 		}
 		message.Blocks = append(message.Blocks, contracts.Block{ID: event.Call.ID, Kind: "tool", Tool: &tool})
 	case "tool.input.changed":
-		path := e.beginEditLocked(sessionID, event.Call)
+		path := e.toolPathLocked(sessionID, event.Call)
 		for i := range message.Blocks {
 			if tool := message.Blocks[i].Tool; tool != nil && tool.ID == event.Call.ID {
 				projection := toolPresentation(event.Call, path, tool.StartedAt)
@@ -1157,7 +1196,9 @@ func (e *Engine) applyAgentEventLocked(sessionID, runID string, current *string,
 				// A file edit and a patch block show their own change; an exec
 				// block keeps its redirected writes in the change list only, so
 				// the engine never reports a command as a file edit.
-				changes := e.finishToolChangesLocked(sessionID, event.Call)
+				if index := e.sessionIndex(sessionID); index >= 0 {
+					e.installNetChangesLocked(e.state.Sessions[index], plans)
+				}
 				if len(changes) > 0 && carriesToolDiff(block.Tool.Kind) {
 					block.Tool.Diff = &changes[0]
 				}

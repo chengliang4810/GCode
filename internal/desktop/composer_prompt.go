@@ -19,6 +19,15 @@ type promptChoice struct {
 	description string
 }
 
+type promptShapeKey struct {
+	label string
+	font  ui.Font
+}
+type promptShape struct {
+	layout        *ui.TextLayout
+	width, ascent float32
+}
+
 // workflowCommandName 是内置工作流命令的名字。它是保留字：同名用户命令
 // 既不列出也不展开。
 const workflowCommandName = "workflow"
@@ -78,16 +87,26 @@ func (a *App) stylePromptAttachment(attachment *richtext.Attachment, ref contrac
 		size = design.UIFontSize
 	}
 	font := ui.Font{Family: design.Font(a.state.Settings.Appearance.Font), Size: size, Weight: 500}
-	layout := ui.ShapeText(ref.Label, font, 0)
-	width, _ := layout.Size()
+	key := promptShapeKey{ref.Label, font}
+	shape, found := a.promptShapes[key]
+	if !found {
+		shape.layout = ui.ShapeText(ref.Label, font, 0)
+		shape.width, _ = shape.layout.Size()
+		shape.ascent = font.Metrics().Ascent
+		if lines := shape.layout.Lines(); len(lines) > 0 {
+			shape.ascent = lines[0].Baseline
+		}
+		if a.promptShapes == nil || len(a.promptShapes) >= 128 {
+			a.promptShapes = make(map[promptShapeKey]promptShape)
+		}
+		a.promptShapes[key] = shape
+	}
+	layout, width := shape.layout, shape.width
 	// The editor seats an attachment's box on the line's baseline: the box
 	// reaches up by its height and never below it. The box's height is the
 	// label's ascent, so the label's baseline is the line's baseline, and the
 	// chip's icon, drawn on the same baseline, sits with the text beside it.
-	ascent := font.Metrics().Ascent
-	if lines := layout.Lines(); len(lines) > 0 {
-		ascent = lines[0].Baseline
-	}
+	ascent := shape.ascent
 	attachment.Width, attachment.Height = width+size+5, ascent
 	attachment.Draw = func(painter *ui.Painter, bounds ui.Rect) {
 		baseline := bounds.Y + bounds.H

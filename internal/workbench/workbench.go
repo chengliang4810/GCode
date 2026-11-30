@@ -71,6 +71,10 @@ type State struct {
 	tabTooltip         tabTooltipState
 	revealTab          bool
 	systemDark         bool
+	paletteCache       design.Tokens
+	paletteID          string
+	paletteAccent      string
+	paletteDark        bool
 	documents          map[string]*document
 	diffs              map[string]*editor.DiffState
 	fileChanges        []fileChange
@@ -78,6 +82,7 @@ type State struct {
 	terminals          map[string]*terminalView
 	folders            map[string]*bool
 	fileChildrenIndex  map[string][]contracts.File
+	fileByID           map[string]int
 	fileIndexProject   string
 	fileIndexHidden    bool
 	sessionFiles       sessionFileTree
@@ -152,9 +157,11 @@ func (s *State) Update(snapshot contracts.Snapshot) {
 	if s.closed.Load() {
 		return
 	}
+	if !slices.Equal(s.snapshot.Files, snapshot.Files) {
+		s.fileChildrenIndex = nil
+	}
+	s.reconcileFileChanges(snapshot.Changes)
 	s.snapshot = snapshot
-	s.fileChanges = nil
-	s.fileChildrenIndex = nil
 	s.refreshSessionFiles()
 	s.refreshGitHistory(false)
 	for i := len(s.tabs) - 1; i >= 0; i-- {
@@ -303,7 +310,11 @@ func (s *State) palette() design.Tokens {
 			id = a.LightThemeID
 		}
 	}
-	return design.ApplyAccent(design.Palette(id, dark), a.Accent)
+	if s.paletteCache.ID == "" || s.paletteID != id || s.paletteDark != dark || s.paletteAccent != a.Accent {
+		s.paletteCache = design.ApplyAccent(design.Palette(id, dark), a.Accent)
+		s.paletteID, s.paletteDark, s.paletteAccent = id, dark, a.Accent
+	}
+	return s.paletteCache
 }
 
 func (s *State) choose(kind, id, title string) {
@@ -577,6 +588,9 @@ func (s *State) closeTab(index int) {
 			b.close()
 		}
 		delete(s.browsers, t.id)
+	}
+	if t.kind == "diff" {
+		delete(s.diffs, t.id)
 	}
 	if t.kind == "terminal" {
 		if v := s.terminals[t.id]; v != nil {

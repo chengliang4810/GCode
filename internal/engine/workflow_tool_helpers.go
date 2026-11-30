@@ -138,7 +138,7 @@ func (e *Engine) workflowRunList() []contracts.WorkflowRun {
 	defer e.mu.Unlock()
 	runs := make([]contracts.WorkflowRun, 0, len(e.state.WorkflowRuns))
 	for _, run := range e.state.WorkflowRuns {
-		runs = append(runs, run)
+		runs = append(runs, contracts.CloneWorkflowRun(run))
 	}
 	sort.SliceStable(runs, func(i, j int) bool { return runs[i].StartedAt.After(runs[j].StartedAt) })
 	return runs

@@ -276,7 +276,7 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 		}
 		// Records are machine-owned JSON. Avoid a second full-body formatting
 		// pass and its allocations on every progress save.
-		data, err := json.Marshal(disk)
+		data, err := e.marshalSessionRecord(disk)
 		if err != nil {
 			return err
 		}

@@ -74,15 +74,19 @@ func Own(
 	metrics.ToolDuration = toolDuration(selectedMessages)
 	metrics.Activity = activityFor(ownedRuns, selectedMessages, eligibleTurns)
 
+	unrecordedAssistant := make(map[string]bool)
+	for _, message := range selectedMessages {
+		if message.Role == "assistant" && message.ModelID != "" {
+			unrecordedAssistant[message.TurnID] = true
+		}
+	}
 	for _, run := range ownedRuns {
 		if recordedTurns[run.ID] {
 			continue
 		}
-		for _, message := range selectedMessages {
-			if message.TurnID == run.ID && message.Role == "assistant" && message.ModelID != "" {
-				metrics.Totals.Unrecorded = true
-				break
-			}
+		if unrecordedAssistant[run.ID] {
+			metrics.Totals.Unrecorded = true
+			break
 		}
 	}
 	return metrics

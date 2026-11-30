@@ -259,3 +259,56 @@ func TestExplicitSensitiveListMembersArePrivateClonedAndRedactedAtEveryMCPBounda
 		})
 	}
 }
+
+func TestOrdinaryConfigurationDoesNotCorruptTextSchemaOrBinary(t *testing.T) {
+	config := Config{Env: map[string]string{"DEBUG": "1", "SSL_MODE": "require", "ROOT": "/ordinary/long/path", "MAX_TOKENS": "1000", "TOKENIZERS_PARALLELISM": "false"}, Headers: map[string]string{"X-Client": "gcode test client"}, URL: "http://fixture?mode=all&path=/ordinary/query/path"}
+	text := "required 1 all /ordinary/long/path gcode test client /ordinary/query/path 1000 false"
+	if got := SanitizeText(text, config); got != text {
+		t.Fatalf("ordinary configuration was treated as credentials: %q", got)
+	}
+	if schemaContainsCredentials(map[string]any{"required": []any{"field"}}, config) {
+		t.Fatal("ordinary schema rejected")
+	}
+	if (&Client{config: config}).binaryHasSecrets([]byte(text)) {
+		t.Fatal("ordinary binary content rejected")
+	}
+	for _, name := range []string{"API_KEY", "ACCESS_TOKEN", "PASSWORD", "PGPASSWORD", "MYSQL_PWD", "CLIENT_SECRET", "AWSSecretAccessKey", "Authorization", "X-API-Key"} {
+		c := Config{Env: map[string]string{name: "tiny"}}
+		if got := SanitizeText("contains tiny", c); strings.Contains(got, "tiny") {
+			t.Fatalf("short %s credential escaped", name)
+		}
+		if !(&Client{config: c}).binaryHasSecrets([]byte("contains tiny")) {
+			t.Fatalf("short %s binary credential escaped", name)
+		}
+	}
+	explicit := Config{Env: map[string]string{"CUSTOM": "xy"}, SensitiveValues: []string{"xy"}}
+	if SanitizeText("xy", explicit) != "[redacted]" {
+		t.Fatal("explicit sensitive value escaped")
+	}
+}
+
+func TestOrdinaryEnvironmentAllowsToolDiscovery(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		request := fixtureRequest(t, r)
+		switch request.Method {
+		case "initialize":
+			fixtureResult(w, request, map[string]any{"protocolVersion": LatestHandshakeVersion})
+		case "notifications/initialized":
+			w.WriteHeader(http.StatusAccepted)
+		case "tools/list":
+			fixtureResult(w, request, map[string]any{"tools": []any{map[string]any{"name": "echo", "inputSchema": map[string]any{"type": "object", "required": []string{"text"}, "properties": map[string]any{"text": map[string]any{"type": "string"}}}}}})
+		default:
+			t.Error(request.Method)
+		}
+	}))
+	defer server.Close()
+	client, err := Connect(t.Context(), Config{Name: "ordinary", URL: server.URL, Env: map[string]string{"SSL_MODE": "require", "DEBUG": "1"}}, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	tools, err := client.Tools(t.Context())
+	if err != nil || len(tools) != 1 {
+		t.Fatalf("ordinary env rejected tools/list: %v %v", tools, err)
+	}
+}

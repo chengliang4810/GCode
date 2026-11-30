@@ -13,6 +13,54 @@ import (
 	"gcode/internal/storage"
 )
 
+func TestAutomaticProjectRefreshCoalescesWithoutCancelingActiveCollector(t *testing.T) {
+	core := projectFilesTestCore(t)
+	release := make(chan struct{})
+	defer close(release)
+	started, canceled := make(chan struct{}, 1), make(chan struct{}, 1)
+	var calls atomic.Int32
+	core.projectScanner = func(ctx context.Context, project contracts.Project) ([]contracts.File, error) {
+		if calls.Add(1) == 1 {
+			started <- struct{}{}
+			select {
+			case <-ctx.Done():
+				canceled <- struct{}{}
+				return nil, ctx.Err()
+			case <-release:
+			}
+		}
+		return []contracts.File{{ID: project.ID + ":current", ProjectID: project.ID, Path: "current", Kind: "file"}}, nil
+	}
+	if err := core.Execute(t.Context(), contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: t.TempDir()}}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("collector never started")
+	}
+	core.mu.Lock()
+	for range 20 {
+		core.scheduleProjectFilesLocked(core.state.Projects[0])
+	}
+	core.mu.Unlock()
+	select {
+	case <-canceled:
+		t.Fatal("automatic refresh canceled useful in-flight collection")
+	default:
+	}
+	// Release without closing twice in the failure cleanup above.
+	release <- struct{}{}
+	deadline := time.Now().Add(5 * time.Second)
+	for calls.Load() != 2 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if calls.Load() != 2 {
+		t.Fatalf("burst did not become one trailing pass: calls=%d", calls.Load())
+	}
+	waitForProjectFiles(t, core)
+}
+
 func projectFilesTestCore(t *testing.T) *Engine {
 	t.Helper()
 	store, err := storage.Open(storage.Options{Directory: t.TempDir()})

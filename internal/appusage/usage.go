@@ -3,6 +3,7 @@ package appusage
 
 import (
 	"maps"
+	"slices"
 	"sort"
 	"time"
 
@@ -117,12 +118,9 @@ func Build(messages map[string][]contracts.Message, runs []contracts.Run, now ti
 // steps within them.
 func BuildRecords(records map[string][]contracts.UsageRecord, runs []contracts.Run, now time.Time) Report {
 	report := Report{Days: make(map[string]Day)}
-	type stepKey struct {
-		execution, message, role string
-		step                     int
-	}
 	unique := make(map[stepKey]contracts.UsageRecord)
-	for _, list := range records {
+	for _, sessionID := range slices.Sorted(maps.Keys(records)) {
+		list := records[sessionID]
 		steps := make(map[string]int)
 		for _, record := range list {
 			key := stepKey{message: record.ID}
@@ -136,18 +134,12 @@ func BuildRecords(records map[string][]contracts.UsageRecord, runs []contracts.R
 			}
 		}
 	}
-	ordered := make([]contracts.UsageRecord, 0, len(unique))
+	// Totals and per-day sums are commutative. Only the first assistant
+	// record of a turn needs chronological selection; sorting the full ledger
+	// to discover that one record needlessly dominates every refresh.
+	turnRecords := make(map[string]contracts.UsageRecord)
+	dateKeys := make(map[time.Time]string)
 	for _, record := range unique {
-		ordered = append(ordered, record)
-	}
-	sort.Slice(ordered, func(i, j int) bool {
-		if ordered[i].CreatedAt.Equal(ordered[j].CreatedAt) {
-			return ordered[i].ID < ordered[j].ID
-		}
-		return ordered[i].CreatedAt.Before(ordered[j].CreatedAt)
-	})
-	turns := make(map[string]bool)
-	for _, record := range ordered {
 		if record.CreatedAt.After(now) {
 			continue
 		}
@@ -165,7 +157,11 @@ func BuildRecords(records map[string][]contracts.UsageRecord, runs []contracts.R
 			continue
 		}
 		date := Midnight(record.CreatedAt.In(now.Location()))
-		key := Date(date)
+		key, exists := dateKeys[date]
+		if !exists {
+			key = Date(date)
+			dateKeys[date] = key
+		}
 		day := report.Days[key]
 		if day.Models == nil {
 			day = Day{Date: date, Models: make(map[string]int64)}
@@ -174,13 +170,22 @@ func BuildRecords(records map[string][]contracts.UsageRecord, runs []contracts.R
 		if tokens > 0 {
 			day.Models[record.ModelID] += tokens
 		}
-		if record.Role == "assistant" && record.TurnID != "" && !turns[record.TurnID] {
-			day.Turns++
-			turns[record.TurnID] = true
+		if record.Role == "assistant" && record.TurnID != "" {
+			previous, exists := turnRecords[record.TurnID]
+			if !exists || record.CreatedAt.Before(previous.CreatedAt) || record.CreatedAt.Equal(previous.CreatedAt) && record.ID < previous.ID {
+				turnRecords[record.TurnID] = record
+			}
 		}
 		day.Tools += max(0, record.ToolCount)
 		report.Days[key] = day
 	}
+	for _, record := range turnRecords {
+		key := dateKeys[Midnight(record.CreatedAt.In(now.Location()))]
+		day := report.Days[key]
+		day.Turns++
+		report.Days[key] = day
+	}
+
 	// Completed execution time, summed per original session, excludes idle
 	// time and does not inflate the statistic when history is forked.
 	seenRuns, durations := make(map[string]bool), make(map[string]int64)

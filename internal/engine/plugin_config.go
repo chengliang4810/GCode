@@ -357,31 +357,22 @@ func pluginConfigSecrets(schema map[string]plugins.UserConfigOption, values map[
 	return slices.Compact(variants)
 }
 func redactPluginConfigText(text string, secrets []string) string {
-	for _, secret := range secrets {
-		if secret == "" {
-			continue
-		}
-		parts := strings.Split(text, "[REDACTED]")
-		for i := range parts {
-			parts[i] = strings.ReplaceAll(parts[i], secret, "[REDACTED]")
-		}
-		text = strings.Join(parts, "[REDACTED]")
-	}
-	return text
+	return newPluginConfigRedactor(secrets)(text)
 }
 func redactPluginConfigProjection(item *contracts.InstalledPlugin, secrets []string) {
+	redact := newPluginConfigRedactor(secrets)
 	for i := range item.Config {
 		field := &item.Config[i]
-		field.Title = redactPluginConfigText(field.Title, secrets)
-		field.Description = redactPluginConfigText(field.Description, secrets)
+		field.Title = redact(field.Title)
+		field.Description = redact(field.Description)
 		for j := range field.Options {
-			field.Options[j] = redactPluginConfigText(field.Options[j], secrets)
+			field.Options[j] = redact(field.Options[j])
 		}
 	}
 	for i := range item.Issues {
 		issue := &item.Issues[i]
-		issue.Component = redactPluginConfigText(issue.Component, secrets)
-		issue.Path = redactPluginConfigText(issue.Path, secrets)
-		issue.Message = redactPluginConfigText(issue.Message, secrets)
+		issue.Component = redact(issue.Component)
+		issue.Path = redact(issue.Path)
+		issue.Message = redact(issue.Message)
 	}
 }

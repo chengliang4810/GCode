@@ -560,3 +560,21 @@ func TestModernProtocolProbeDoesNotTreatMalformedDiscoveryAsSuccessful(t *testin
 		t.Fatalf("automatic older-era connection failed: %s", client.ProtocolVersion())
 	}
 }
+
+func TestAutoDiscoveryTimeoutDoesNotSendLegacyInitialize(t *testing.T) {
+	var initialized atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := fixtureRequest(t, r)
+		if q.Method == "initialize" {
+			initialized.Add(1)
+		}
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Millisecond)
+	defer cancel()
+	client, err := ConnectWithOptions(ctx, Config{Name: "timeout", URL: srv.URL}, t.TempDir(), Options{ProtocolVersion: "auto"})
+	if err == nil || client != nil || initialized.Load() != 0 {
+		t.Fatalf("timeout triggered protocol fallback: client=%v err=%v initialize=%d", client, err, initialized.Load())
+	}
+}

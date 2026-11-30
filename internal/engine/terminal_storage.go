@@ -163,6 +163,18 @@ func (e *Engine) writeTerminalOutput(item contracts.Terminal) (string, error) {
 	if item.Output == "" && item.OutputRef == "" {
 		return "", nil
 	}
+	if cached, ok := e.performance.terminalOutputs[item.ID]; ok && cached.root == item.StorageRootID &&
+		cached.ref == item.OutputRef && cached.output == item.Output {
+		folder, err := e.openTerminalOutputRoot(item.StorageRootID, false)
+		if err != nil {
+			return "", err
+		}
+		info, err := folder.Lstat(item.OutputRef + ".json")
+		_ = folder.Close()
+		if err == nil && info.Mode().IsRegular() && sameCachedFile(cached.file, info) {
+			return item.OutputRef, nil
+		}
+	}
 	disk := terminalOutputDisk{
 		Format: terminalOutputFormat, TerminalID: item.ID, RootID: item.StorageRootID, Output: item.Output,
 	}
@@ -179,6 +191,7 @@ func (e *Engine) writeTerminalOutput(item contracts.Terminal) (string, error) {
 		if _, err := e.readTerminalOutput(item); err != nil {
 			return "", err
 		}
+		e.cacheTerminalOutput(item, ref)
 		return ref, nil
 	}
 	folder, err := e.openTerminalOutputRoot(item.StorageRootID, item.OutputRef == "")
@@ -193,6 +206,7 @@ func (e *Engine) writeTerminalOutput(item contracts.Terminal) (string, error) {
 		if existingHash != hash {
 			return "", errors.New("terminal output record checksum does not match its name")
 		}
+		e.cacheTerminalOutput(item, ref)
 		return ref, nil
 	}
 	if !errors.Is(err, os.ErrNotExist) {
@@ -201,7 +215,24 @@ func (e *Engine) writeTerminalOutput(item contracts.Terminal) (string, error) {
 	if err := storage.WriteJSONRoot(folder, ref+".json", disk); err != nil {
 		return "", err
 	}
+	e.cacheTerminalOutput(item, ref)
 	return ref, nil
+}
+
+func (e *Engine) cacheTerminalOutput(item contracts.Terminal, ref string) {
+	folder, err := e.openTerminalOutputRoot(item.StorageRootID, false)
+	if err != nil {
+		return
+	}
+	defer folder.Close()
+	info, err := folder.Lstat(ref + ".json")
+	if err != nil || !info.Mode().IsRegular() {
+		return
+	}
+	if e.performance.terminalOutputs == nil {
+		e.performance.terminalOutputs = make(map[string]terminalOutputCache)
+	}
+	e.performance.terminalOutputs[item.ID] = terminalOutputCache{output: item.Output, ref: ref, root: item.StorageRootID, file: info}
 }
 
 func (e *Engine) readTerminalOutput(item contracts.Terminal) (string, error) {

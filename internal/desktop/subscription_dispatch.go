@@ -9,7 +9,7 @@ import (
 // dispatchSubscriptionEvents keeps at most one callback in the native UI queue.
 // Without acknowledgement, an asynchronous post drains the bounded core stream
 // into an unbounded main-thread queue, retaining every captured snapshot.
-func dispatchSubscriptionEvents(ctx context.Context, events <-chan contracts.Event, post func(func()), apply func(contracts.Event)) {
+func dispatchSubscriptionEvents(ctx context.Context, events <-chan contracts.Event, post func(func()), apply func(contracts.Event), accept ...func(contracts.Event) bool) {
 	for {
 		select {
 		case <-ctx.Done():
@@ -17,6 +17,9 @@ func dispatchSubscriptionEvents(ctx context.Context, events <-chan contracts.Eve
 		case event, ok := <-events:
 			if !ok {
 				return
+			}
+			if len(accept) > 0 && !accept[0](event) {
+				continue
 			}
 			applied := make(chan struct{})
 			post(func() {

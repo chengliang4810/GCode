@@ -280,3 +280,42 @@ func TestManagerPersistsMarketplaceRootSourceSemantics(t *testing.T) {
 		t.Fatal("reopened root plugin loaded unrelated skills")
 	}
 }
+
+func TestBundlesCacheReturnsIndependentSnapshotsAndInvalidates(t *testing.T) {
+	ctx := t.Context()
+	m, err := NewManager(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := t.TempDir()
+	writeTestFile(t, source, ".claude-plugin/marketplace.json", `{"name":"cache-market","owner":{"name":"Tests"},"plugins":[{"name":"cached","source":"./plugin"}]}`)
+	writeTestFile(t, source, "plugin/.claude-plugin/plugin.json", `{"name":"cached","version":"1"}`)
+	writeTestFile(t, source, "plugin/skills/task/SKILL.md", "---\ndescription: Original\n---\nBody")
+	if err := m.PutSource(ctx, MarketplaceSource{ID: "cache", Name: "cache-market", Enabled: true, Source: Source{Source: "directory", Path: source}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Refresh(ctx, "cache"); err != nil {
+		t.Fatal(err)
+	}
+	installation, err := m.Install(ctx, "cache", "cached")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := m.Bundles()
+	if err != nil || len(first) != 1 {
+		t.Fatalf("first bundles: %v %v", first, err)
+	}
+	first[0].Skills[0].Content = "caller mutation"
+	first[0].Manifest.Name = "changed"
+	second, err := m.Bundles()
+	if err != nil || second[0].Manifest.Name != "cached" || second[0].Skills[0].Content == "caller mutation" {
+		t.Fatalf("shared cached bundle: %v %v", second, err)
+	}
+	if err := m.SetEnabled(ctx, installation.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	disabled, err := m.Bundles()
+	if err != nil || len(disabled) != 0 {
+		t.Fatalf("registry change did not invalidate cache: %v %v", disabled, err)
+	}
+}

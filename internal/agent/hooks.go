@@ -305,6 +305,20 @@ func (h *HookRunner) HasEvent(event contracts.HookEvent) bool {
 	return false
 }
 
+// MatchesInput checks the same pure matcher/condition gates as Run, before an
+// owner prepares expensive transcript files for handlers that will be skipped.
+func (h *HookRunner) MatchesInput(input HookInput) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, rule := range h.rules {
+		if rule.Enabled && rule.Event == input.Event && contracts.HookTypeSupported(rule.Event, rule.Type) &&
+			contracts.HookMatches(input.Event, rule.Matcher, hookMatchValue(input)) && h.conditions[rule.If].matches(input) {
+			return true
+		}
+	}
+	return false
+}
+
 func (h *HookRunner) Run(ctx context.Context, input HookInput) (HookResult, error) {
 	type outcome struct {
 		result HookResult

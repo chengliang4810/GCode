@@ -31,10 +31,13 @@ type registry struct {
 // Manager serializes mutations and persists its registry only after a full operation
 // succeeds. Installed directories are immutable and retained for running sessions.
 type Manager struct {
-	root string
-	opMu sync.Mutex
-	mu   sync.RWMutex
-	data registry
+	root           string
+	opMu           sync.Mutex
+	mu             sync.RWMutex
+	data           registry
+	bundleMu       sync.Mutex
+	bundleRevision uint64
+	bundleCache    []Bundle
 }
 
 func NewManager(root string) (*Manager, error) {
@@ -181,6 +184,8 @@ func (m *Manager) Refresh(ctx context.Context, id string) (Catalog, error) {
 	if err := m.commit(next); err != nil {
 		return Catalog{}, err
 	}
+	// Bundles use materialized version paths, never a superseded catalog tree.
+	_ = m.pruneUnused(ctx, false)
 	return copyValue(catalog), nil
 }
 
@@ -471,7 +476,15 @@ func (m *Manager) Uninstall(ctx context.Context, id string) error {
 }
 
 func (m *Manager) Bundles() ([]Bundle, error) {
+	m.bundleMu.Lock()
+	defer m.bundleMu.Unlock()
 	m.mu.RLock()
+	if m.bundleCache != nil {
+		bundles := copyValue(m.bundleCache)
+		m.mu.RUnlock()
+		return bundles, nil
+	}
+	revision := m.bundleRevision
 	installations := copyValue(m.data.Installations)
 	m.mu.RUnlock()
 	selected := selectInstallations(installations)
@@ -499,6 +512,13 @@ func (m *Manager) Bundles() ([]Bundle, error) {
 		bundle.ID, bundle.Origin, bundle.Installation = id, installation.Marketplace, &installation
 		bundles = append(bundles, bundle)
 	}
+	// Installations are immutable. Registry mutations invalidate this cache;
+	// each caller receives private maps so runtime configuration cannot leak.
+	m.mu.Lock()
+	if m.bundleRevision == revision {
+		m.bundleCache = copyValue(bundles)
+	}
+	m.mu.Unlock()
 	return bundles, nil
 }
 
@@ -548,6 +568,8 @@ func (m *Manager) commit(next registry) error {
 	}
 	m.mu.Lock()
 	m.data = next
+	m.bundleRevision++
+	m.bundleCache = nil
 	m.mu.Unlock()
 	return nil
 }

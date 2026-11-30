@@ -55,7 +55,11 @@ func OpenRuntimeLog(store *Store) (io.WriteCloser, error) {
 		err = writer.open()
 	}
 	if err == nil {
-		err = pruneRuntimeDirectory(directory, ".", runtimeLogRetention, true, time.Now(), nil)
+		if pruneErr := pruneRuntimeDirectory(directory, ".", runtimeLogRetention, true, time.Now(), nil); pruneErr != nil {
+			// Archive retention is maintenance, not a prerequisite for opening the
+			// active log. Keep the diagnostic in the usable writer and retry later.
+			_, _ = fmt.Fprintf(writer, "runtime log archive cleanup: %v\n", pruneErr)
+		}
 	}
 	if err != nil {
 		_ = writer.Close()

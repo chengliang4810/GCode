@@ -15,6 +15,38 @@ import (
 	"gcode/internal/model"
 )
 
+func TestModelFetchCloseCancelsAcceptedListing(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		select {
+		case <-r.Context().Done():
+		case <-release:
+		}
+	}))
+	defer server.Close()
+	defer close(release)
+	core := modelCheckCore(t, model.Chat, server.URL)
+	if err := core.Execute(t.Context(), contracts.Command{Kind: "provider.models.fetch", ID: "checks"}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("listing never started")
+	}
+	done := make(chan error, 1)
+	go func() { done <- core.Close() }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Close did not cancel model listing")
+	}
+}
+
 func TestModelFetchReadsConfiguredProviderEndpoint(t *testing.T) {
 	for _, protocol := range []model.Protocol{model.Chat, model.Responses, model.Messages} {
 		t.Run(string(protocol), func(t *testing.T) {

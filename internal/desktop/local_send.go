@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 
@@ -8,6 +9,10 @@ import (
 	"gcode/internal/design"
 	"github.com/egoist/mygo/ui"
 )
+
+type pendingMessageProjection struct {
+	source, pending, messages []contracts.Message
+}
 
 // localSend is a display projection, never an accepted core message. Keep the
 // original command so a failure remains recoverable even after further typing.
@@ -85,7 +90,19 @@ func (a *App) projectedMessages(sessionID string) []contracts.Message {
 		pending = append(pending, steeringMessage(queued))
 	}
 	slices.SortStableFunc(pending, func(x, y contracts.Message) int { return x.CreatedAt.Compare(y.CreatedAt) })
-	return append(slices.Clip(messages), pending...)
+	if len(pending) == 0 {
+		delete(a.messageProjections, sessionID)
+		return messages
+	}
+	if cached, ok := a.messageProjections[sessionID]; ok && sameTranscriptSource(cached.source, messages) && reflect.DeepEqual(cached.pending, pending) {
+		return cached.messages
+	}
+	projected := append(slices.Clip(messages), pending...)
+	if a.messageProjections == nil {
+		a.messageProjections = make(map[string]pendingMessageProjection)
+	}
+	a.messageProjections[sessionID] = pendingMessageProjection{source: messages, pending: pending, messages: projected}
+	return projected
 }
 
 // steeringMessage projects a steering queue row as the user message it

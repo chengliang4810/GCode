@@ -4,7 +4,11 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"reflect"
+	"slices"
+	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"gcode/internal/design"
@@ -16,15 +20,21 @@ import (
 )
 
 type transcriptTableState struct {
-	id               string
-	source           string
-	root, frame      ui.Handle
-	scroll, preview  ui.ScrollState
-	widths           []float32
-	measurement      ui.Rect
-	expanded, opened bool
-	position         float64
-	lastScroll       float32
+	rows, previewRows                 transcriptTableRowsState
+	dataSource                        string
+	dataIndex                         int
+	data                              transcriptTableData
+	dataGeneration, measureGeneration uint64
+	measureFont                       ui.Font
+	id                                string
+	source                            string
+	root, frame                       ui.Handle
+	scroll, preview                   ui.ScrollState
+	widths                            []float32
+	measurement                       ui.Rect
+	expanded, opened                  bool
+	position                          float64
+	lastScroll                        float32
 }
 
 func (a *App) transcriptMarkdownBlock(c *ui.Context, document *parser.Document, index int) bool {
@@ -41,10 +51,21 @@ func (a *App) transcriptTableBlock(c *ui.Context, document *parser.Document, ind
 	if document.Block(index).Kind != parser.Table {
 		return false
 	}
-	table := readTranscriptTable(document, index)
 	root := ui.Column(c.Key(fmt.Sprintf("markdown-table:%d", document.Block(index).Start))).FillWidth().MinWidth(0).Shrink(0).Gap(8).
 		Label(tr(c, "Markdown table"))
 	state := ui.Local(root, "state", func() transcriptTableState { return transcriptTableState{} })
+	if state.dataGeneration == 0 || state.dataSource != document.Source() || state.dataIndex != index || state.data.live != (document.Streaming() && document.Block(index).Open) {
+		// Streaming text outside this table can move an enclosing following List.
+		// Measure all rows for that layout, then resume visible-row construction.
+		state.rows.data, state.previewRows.data = nil, nil
+		state.dataSource, state.dataIndex = document.Source(), index
+		data := readTranscriptTable(document, index)
+		if state.dataGeneration == 0 || !reflect.DeepEqual(state.data, data) {
+			state.data = data
+			state.dataGeneration++
+		}
+	}
+	table := state.data
 	state.id = strconv.FormatUint(root.ID(), 10)
 	root.Bind(&state.root)
 	bounds := state.root.Bounds(c)
@@ -96,7 +117,7 @@ func (a *App) transcriptTableBlock(c *ui.Context, document *parser.Document, ind
 				scroll := ui.ScrollHorizontal(c.Key(state.key("table-content"))).TrackScroll(&state.scroll).Scrollbars(false).Shrink(0).
 					FillWidth().Label(tr(c, "Table contents"))
 				scroll.Children(func() {
-					a.transcriptTableRows(c, table, widths, true)
+					a.transcriptTableRows(c, table, widths, true, &state.rows)
 				})
 			})
 			a.tableEdgeShadows(frame, state.scroll.X, state.scroll.MaxX)
@@ -132,11 +153,15 @@ func tableExpandedGeometry(frame, viewport ui.Rect) (left, width float32) {
 }
 
 func (a *App) measureTranscriptTable(c *ui.Context, table transcriptTableData, state *transcriptTableState) []float32 {
+	font, size := design.Font(a.state.Settings.Appearance.Font), design.TextSize(c, design.TextBase)
+	measureFont := ui.Font{Family: font, Size: size}
+	if state.dataGeneration > 0 && state.measureGeneration == state.dataGeneration && state.measureFont == measureFont {
+		return state.widths
+	}
 	widths := make([]float32, len(table.align))
 	if table.live {
 		copy(widths, state.widths)
 	}
-	font, size := design.Font(a.state.Settings.Appearance.Font), design.TextSize(c, design.TextBase)
 	for _, row := range table.rows {
 		for col, cell := range row {
 			width, _ := c.MeasureText(0, ui.Span{Text: cell.text, Font: font, Size: size})
@@ -144,6 +169,7 @@ func (a *App) measureTranscriptTable(c *ui.Context, table transcriptTableData, s
 		}
 	}
 	state.widths = append(state.widths[:0], widths...)
+	state.measureGeneration, state.measureFont = state.dataGeneration, measureFont
 	return widths
 }
 
@@ -166,19 +192,86 @@ func fitTranscriptTableWidths(natural []float32, available float32) []float32 {
 	return widths
 }
 
-func (a *App) transcriptTableRows(c *ui.Context, table transcriptTableData, widths []float32, header bool) {
-	ui.Column(c).Width(sumTableWidths(widths)).Shrink(0).Children(func() {
-		for i, row := range table.rows {
+type transcriptTableRowsState struct {
+	root                            ui.Handle
+	handles                         []ui.Handle
+	heights, offsets, widths        []float32
+	windowWidth, windowHeight, zoom float32
+	data                            [][]transcriptTableCell
+	theme                           markdown.Theme
+	mathFont                        string
+	mathScale                       float64
+	dynamic                         bool
+	renderMath, ready               bool
+	first, last                     int
+	built                           int
+}
+
+func (a *App) transcriptTableRows(c *ui.Context, table transcriptTableData, widths []float32, header bool, state *transcriptTableRowsState) {
+	root := ui.Column(c).Width(sumTableWidths(widths)).Shrink(0).Bind(&state.root)
+	n := len(table.rows)
+	appearance := a.state.Settings.Appearance
+	windowWidth, windowHeight := c.Size()
+	sameRows := len(state.data) == n && (n == 0 || &state.data[0] == &table.rows[0])
+	if !sameRows || state.windowWidth != windowWidth || state.windowHeight != windowHeight || state.zoom != c.Zoom() || !slices.Equal(state.widths, widths) || !reflect.DeepEqual(state.theme, *a.md.Theme) || state.mathFont != appearance.MathFont || state.mathScale != appearance.MathScale || state.renderMath != appearance.RenderMath {
+		*state = transcriptTableRowsState{root: state.root, handles: make([]ui.Handle, n), heights: make([]float32, n), offsets: make([]float32, n+1), ready: n == 0 || (n == 1 && !header), windowWidth: windowWidth, windowHeight: windowHeight, zoom: c.Zoom(), widths: slices.Clone(widths), data: table.rows, theme: *a.md.Theme, mathFont: appearance.MathFont, mathScale: appearance.MathScale, renderMath: appearance.RenderMath, first: 0, last: 0}
+	}
+	// Images and rendered math can acquire a different intrinsic height after
+	// their asynchronous resources resolve. Keep those tables fully mounted.
+	if state.first == 0 && state.last == 0 {
+		for _, row := range table.rows {
+			for _, cell := range row {
+				state.dynamic = state.dynamic || strings.Contains(cell.markdown, "![") || (appearance.RenderMath && strings.Contains(cell.markdown, "$"))
+			}
+		}
+	}
+	changed := false
+	for i := state.first; i < state.last; i++ {
+		if height := state.handles[i].Bounds(c).H; height > 0 && height != state.heights[i] {
+			state.heights[i] = height
+			changed = true
+		}
+	}
+	if changed {
+		state.offsets = make([]float32, n+1)
+		state.ready = true
+		for i, height := range state.heights {
+			if i == 0 && !header {
+				continue
+			}
+			state.ready = state.ready && height > 0
+			state.offsets[i+1] = state.offsets[i] + height
+		}
+	}
+	first, last := 0, n
+	bounds := state.root.ScrolledBounds(c)
+	if state.ready && !state.dynamic && bounds.H > 0 {
+		first = max(0, sort.Search(n, func(i int) bool { return state.offsets[i+1] >= -bounds.Y })-2)
+		last = min(n, sort.Search(n, func(i int) bool { return state.offsets[i] > windowHeight-bounds.Y })+2)
+	}
+	state.first, state.last, state.built = first, last, 0
+	root.Children(func() {
+		if state.ready && first > 0 {
+			ui.Box(c.Key("table-rows-before")).Height(state.offsets[first]).Shrink(0)
+		}
+		for i := first; i < last; i++ {
 			if i == 0 && !header {
 				continue
 			}
 			c.Key(i)
-			a.transcriptTableRow(c, row, widths, table.align, i == 0, i == len(table.rows)-1)
+			a.transcriptTableRow(c, table.rows[i], widths, table.align, i == 0, i == len(table.rows)-1).Bind(&state.handles[i])
+			state.built++
+		}
+		if state.ready && last < n {
+			ui.Box(c.Key("table-rows-after")).Height(state.offsets[n] - state.offsets[last]).Shrink(0)
 		}
 	})
+	if !state.ready {
+		c.After(time.Millisecond)
+	}
 }
 
-func (a *App) transcriptTableRow(c *ui.Context, cells []transcriptTableCell, widths []float32, aligns []parser.Align, header, last bool) {
+func (a *App) transcriptTableRow(c *ui.Context, cells []transcriptTableCell, widths []float32, aligns []parser.Align, header, last bool) ui.Element {
 	row := ui.Row(c).Width(sumTableWidths(widths)).Shrink(0).AlignItems(ui.Stretch).Role(ui.RoleRow)
 	if !last {
 		row.BorderWidth(0, 0, 1, 0).BorderColor(a.palette.Border)
@@ -223,6 +316,7 @@ func (a *App) transcriptTableRow(c *ui.Context, cells []transcriptTableCell, wid
 			})
 		}
 	})
+	return row
 }
 
 func (a *App) transcriptTableActions(c *ui.Context, table transcriptTableData, state *transcriptTableState, expandable bool) {
@@ -312,7 +406,7 @@ func (a *App) transcriptTablePreview(c *ui.Context, table transcriptTableData, s
 				})
 			}
 			ui.ScrollBoth(c.Key(state.key("table-preview-content"))).TrackScroll(&state.preview).FillWidth().Grow(1).MinHeight(0).
-				Label(tr(c, "Table preview contents")).Children(func() { a.transcriptTableRows(c, table, widths, false) })
+				Label(tr(c, "Table preview contents")).Children(func() { a.transcriptTableRows(c, table, widths, false, &state.previewRows) })
 		})
 	})
 }

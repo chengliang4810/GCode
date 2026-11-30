@@ -308,3 +308,24 @@ func TestLocalSendAckWithoutSnapshotKeepsBubble(t *testing.T) {
 		t.Fatal("applied command snapshot did not settle a message-less command")
 	}
 }
+
+func TestPendingMessageProjectionReusesSourceWithoutMutatingHistory(t *testing.T) {
+	a := &App{}
+	source := []contracts.Message{{ID: "history", Role: "user"}}
+	a.state.Messages = map[string][]contracts.Message{"s": source}
+	a.state.Queue = []contracts.QueuedMessage{{ID: "q", SessionID: "s", Delivery: "steer", Text: "first"}}
+	first := a.projectedMessages("s")
+	second := a.projectedMessages("s")
+	if &first[0] != &second[0] || len(source) != 1 {
+		t.Fatal("stable overlay copied history or mutated it")
+	}
+	a.state.Queue[0].Text = "changed"
+	third := a.projectedMessages("s")
+	if &third[0] == &second[0] || third[1].Blocks[0].Text != "changed" {
+		t.Fatal("changed overlay stayed cached")
+	}
+	a.state.Queue = nil
+	if got := a.projectedMessages("s"); len(got) != 1 || &got[0] != &source[0] {
+		t.Fatal("settled overlay retained stale pending row")
+	}
+}

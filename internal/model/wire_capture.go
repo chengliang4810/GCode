@@ -43,6 +43,7 @@ func startWireCapture(parent, id string, attempt int, request []byte) (*wireCapt
 		return nil, fmt.Errorf("protect capture directory: %w", err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "request.json"), request, 0600); err != nil {
+		_ = os.RemoveAll(dir)
 		return nil, err
 	}
 	return &wireCapture{dir: dir}, nil

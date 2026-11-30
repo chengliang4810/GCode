@@ -12,7 +12,6 @@ import (
 
 type sideComposerState struct {
 	composerControls
-	configured     bool
 	configSequence uint64
 	configPending  map[uint64]bool
 	Draft          string
@@ -58,7 +57,6 @@ func (a *App) sideCommandFinished(command contracts.Command, err error) bool {
 			delete(state.configPending, command.Version)
 			if err != nil {
 				state.Failure = err.Error()
-				state.configured = false
 			}
 			return true
 		}
@@ -142,7 +140,6 @@ func (a *App) sideTranscript(c *ui.Context, sessionID string) {
 	state := a.sideComposer(sessionID)
 	if len(state.configPending) == 0 {
 		state.modelID, state.reasoning = session.ModelID, session.ReasoningLevel
-		state.configured = true
 	}
 	// The pane's rows are its own: joined and projected like the central
 	// transcript's, with identities prefixed so a fold opened here does not

@@ -1,0 +1,52 @@
+package model
+
+import "encoding/json"
+
+// Image hash caches are derived values, never serialized. Values are immutable
+// after construction; copies can read the cached strings without synchronization.
+type imageContent struct {
+	mime, data    string
+	width, height int
+}
+
+func (image Image) content() imageContent {
+	return imageContent{image.MIME, image.Data, image.Width, image.Height}
+}
+
+// Equal compares pixels and metadata, independently of derived cache state.
+func (image Image) Equal(other Image) bool { return image.content() == other.content() }
+
+// WithCachedHashes returns a private enriched value. It never changes a shared
+// image, and changing Data or metadata makes the old cache inapplicable.
+func (image Image) WithCachedHashes() Image {
+	if image.hashSource != image.content() || image.dataHash == "" {
+		image.hashSource = image.content()
+		image.dataHash = diagnosticHash([]byte(image.Data))
+		image.diagnosticHash = diagnosticValueHash(image)
+	}
+	return image
+}
+
+func (image Image) DataSHA256() string {
+	if image.hashSource.data == image.Data && image.dataHash != "" {
+		return image.dataHash
+	}
+	return diagnosticHash([]byte(image.Data))
+}
+
+func (image Image) DiagnosticSHA256() string {
+	if image.hashSource == image.content() && image.diagnosticHash != "" {
+		return image.diagnosticHash
+	}
+	return diagnosticValueHash(image)
+}
+
+func (image *Image) UnmarshalJSON(data []byte) error {
+	type plainImage Image
+	var decoded plainImage
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	*image = Image(decoded).WithCachedHashes()
+	return nil
+}

@@ -13,14 +13,14 @@ import (
 func TestSearchDirectorySortsAndCancels(t *testing.T) {
 	root := t.TempDir()
 	writeSearchFixture(t, root, map[string]string{"c.txt": "", "a.txt": "", "b.txt": ""})
-	entries, err := readSearchDirectory(context.Background(), root)
+	entries, err := readSearchDirectory(context.Background(), root, &searchScanBudget{remaining: maxSearchEntries})
 	if err != nil || len(entries) != 3 ||
 		entries[0].Name() != "a.txt" || entries[2].Name() != "c.txt" {
 		t.Fatalf("directory order: %+v %v", entries, err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := readSearchDirectory(ctx, root); !errors.Is(err, context.Canceled) {
+	if _, err := readSearchDirectory(ctx, root, &searchScanBudget{remaining: maxSearchEntries}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("directory cancellation was lost: %v", err)
 	}
 }
@@ -122,5 +122,14 @@ func TestSearchToolsHonorParentIgnoreFiles(t *testing.T) {
 	}
 	if !strings.Contains(out.Text, "kept.txt") {
 		t.Fatalf("parent ignore rules reached too far: %q", out.Text)
+	}
+}
+
+func TestSearchDirectoryReservesSharedBudgetDuringRead(t *testing.T) {
+	root := t.TempDir()
+	writeSearchFixture(t, root, map[string]string{"a": "", "b": "", "c": ""})
+	budget := &searchScanBudget{remaining: 2}
+	if entries, err := readSearchDirectory(t.Context(), root, budget); err == nil || entries != nil {
+		t.Fatalf("oversized directory escaped shared budget: %v %v", entries, err)
 	}
 }

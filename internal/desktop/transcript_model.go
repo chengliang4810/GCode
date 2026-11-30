@@ -212,6 +212,8 @@ type transcriptCache struct {
 	// Streaming on the joined entry instead describes the entire active turn.
 	streamingText string
 	rows          map[string]transcriptProjection
+	rowKeys       []string
+	rowVictim     int
 	tail          transcriptProjection
 	flat          []conversationRow
 	rail          []messageRailTick
@@ -305,12 +307,14 @@ func transcriptStamp(stamp uint64, message contracts.Message, compact bool) uint
 }
 
 func (cache *transcriptCache) entriesFor(revision uint64, session string, messages []contracts.Message, compact bool) []contracts.Message {
-	if cache.entries != nil && cache.revision == revision && cache.session == session &&
+	if cache.entries != nil && cache.session == session &&
 		cache.compact == compact && sameTranscriptSource(cache.source, messages) {
+		cache.revision = revision
 		return cache.entries
 	}
 	if cache.session != session {
 		cache.rows = nil
+		cache.rowKeys, cache.rowVictim = nil, 0
 	}
 	cache.revision, cache.session, cache.source, cache.compact = revision, session, messages, compact
 	cache.entries, cache.flat, cache.rail = transcriptEntries(messages), nil, nil
@@ -422,9 +426,16 @@ func (cache *transcriptCache) rowsFor(entry contracts.Message, compact bool) []t
 		return cached.rows
 	}
 	rows := transcriptRows(entry, compact)
-	if _, known := cache.rows[entry.ID]; known || len(cache.rows) < transcriptCacheLimit {
-		cache.rows[entry.ID] = transcriptProjection{stamp: stamp, rows: rows}
+	if _, known := cache.rows[entry.ID]; !known {
+		if len(cache.rowKeys) < transcriptCacheLimit {
+			cache.rowKeys = append(cache.rowKeys, entry.ID)
+		} else {
+			delete(cache.rows, cache.rowKeys[cache.rowVictim])
+			cache.rowKeys[cache.rowVictim] = entry.ID
+			cache.rowVictim = (cache.rowVictim + 1) % transcriptCacheLimit
+		}
 	}
+	cache.rows[entry.ID] = transcriptProjection{stamp: stamp, rows: rows}
 	return rows
 }
 

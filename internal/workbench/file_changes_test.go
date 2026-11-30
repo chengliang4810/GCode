@@ -48,3 +48,30 @@ func TestGroupedChanges(t *testing.T) {
 		t.Fatal("reopened diff still shows the previous file version")
 	}
 }
+
+func TestUnrelatedSnapshotsReuseNetDiffAndClosedTabReleasesBuffers(t *testing.T) {
+	s := New(nil, nil)
+	defer s.Close()
+	snapshot := contracts.Snapshot{Changes: []contracts.Change{{ID: "first", ProjectID: "p", Path: "f", OldContent: "a\n", NewContent: "a\nb\n", Additions: 1}, {ID: "second", ProjectID: "p", Path: "f", OldContent: "a\nb\n", NewContent: "a\n", Deletions: 1}}}
+	s.Update(snapshot)
+	row := s.fileChange("first")
+	add, del := row.stats()
+	if add != 0 || del != 0 {
+		t.Fatalf("aggregated net diff = %d/%d", add, del)
+	}
+	s.OpenChange("first")
+	d := s.diffs["first"]
+	snapshot.Revision++
+	s.Update(snapshot)
+	if s.fileChange("first") != row || !row.counted {
+		t.Fatal("unrelated snapshot discarded computed aggregate")
+	}
+	s.OpenChange("first")
+	if s.diffs["first"] != d {
+		t.Fatal("snapshot replaced an unchanged open diff")
+	}
+	s.closeTab(0)
+	if len(s.diffs) != 0 {
+		t.Fatal("closed diff retained buffers")
+	}
+}

@@ -29,11 +29,16 @@ func (v *view) paintViewport(p *ui.Painter, r ui.Rect) {
 	}
 	v.layout(w, h)
 	if state := v.opts.State; state != nil {
-		for i := range v.paras {
-			v.paraLayout(i)
+		key := v.lookKey()
+		if !v.heightValid || !v.heightText.Same(v.shown) || v.heightLook != key || v.heightWidth != w || v.heightCompose != v.compose || v.compose != "" && v.heightCaret != v.caret {
+			for i := range v.paras {
+				v.paraLayout(i)
+			}
+			v.layout(w, h)
+			v.heightText, v.heightLook, v.heightWidth = v.shown, key, w
+			v.heightCompose, v.heightCaret, v.heightValue, v.heightValid = v.compose, v.caret, float32(v.hs.top(len(v.paras))), true
 		}
-		v.layout(w, h)
-		height := float32(v.hs.top(len(v.paras)))
+		height := v.heightValue
 		if state.ContentHeight != height {
 			state.ContentHeight = height
 			v.services.Invalidate()

@@ -27,7 +27,7 @@ func prepareInputImages(ctx context.Context, history []model.Message, message mo
 			return message, fmt.Errorf("prepare attachment image %d: %w", i+1, err)
 		}
 		message.Images[i] = output.Images[0]
-		if original != output.Images[0] {
+		if !original.Equal(output.Images[0]) {
 			message.Text += "\n" + output.Text
 		}
 	}
@@ -60,6 +60,7 @@ func deduplicateImages(history []model.Message, message model.Message) model.Mes
 	images := make([]model.Image, 0, len(message.Images))
 	message.ImageRefs = slices.Clone(message.ImageRefs)
 	for _, picture := range message.Images {
+		picture = picture.WithCachedHashes()
 		key := imageHash(picture)
 		label := "Image " + key[:16]
 		if location, exists := seen[key]; exists {

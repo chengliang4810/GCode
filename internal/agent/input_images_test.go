@@ -46,7 +46,7 @@ func TestInputImagesShareReadPreparationAndPreserveSource(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "original.png")
 	writePNG(t, path, decodeReadImage(t, original))
 	read, err := executeRead(t, filepath.Dir(path), map[string]any{"file_path": path})
-	if err != nil || read.Images[0] != prepared.Images[0] {
+	if err != nil || !read.Images[0].Equal(prepared.Images[0]) {
 		t.Fatal("Read and attachment generated different images", err)
 	}
 	tool, err := prepareToolResult(t.Context(), nil, []model.Message{prepared}, model.Call{Name: "Read"},

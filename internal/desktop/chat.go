@@ -167,7 +167,7 @@ func (a *App) chatView(c *ui.Context) {
 }
 
 func (a *App) acknowledgeConversationPress(c *ui.Context, root ui.Element) {
-	input := c.InputActivity()
+	input := c.InputPressActivity()
 	if input.DownSerial == a.conversationPressSerial {
 		return
 	}
@@ -402,7 +402,10 @@ func (a *App) devicePicker(c *ui.Context) {
 }
 func (a *App) attachmentChip(c *ui.Context, item contracts.Attachment, removable bool) {
 	ui.Row(c).Padding(6, 8).Radius(8).Border(1, a.palette.Border).Gap(6).AlignItems(ui.Center).Children(func() {
-		image := loadMedia(item.AssetRef)
+		image := media{}
+		if strings.HasPrefix(item.MIME, "image/") {
+			image = a.attachmentMedia(item.AssetRef)
+		}
 		if strings.HasPrefix(item.MIME, "image/") && (image.bitmap != nil || image.svg != nil) {
 			drawMedia(c, image, 24, 24).Radius(4)
 		} else {
@@ -417,6 +420,7 @@ func (a *App) attachmentChip(c *ui.Context, item contracts.Attachment, removable
 				for i, x := range a.attachments {
 					if x.ID == item.ID {
 						a.attachments = append(a.attachments[:i], a.attachments[i+1:]...)
+						a.releaseAttachments([]contracts.Attachment{item})
 						break
 					}
 				}

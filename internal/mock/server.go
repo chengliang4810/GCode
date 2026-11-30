@@ -543,6 +543,34 @@ func (s *Server) applyLocked(c contracts.Command) error {
 		return s.integrationCommandLocked(c)
 	}
 	switch c.Kind {
+	case "attachment.release":
+		index := slices.IndexFunc(s.state.Attachments, func(item contracts.Attachment) bool { return item.ID == c.ID })
+		if index < 0 {
+			return nil
+		}
+		references, err := json.Marshal(struct {
+			Messages map[string][]contracts.Message
+			Queue    []contracts.QueuedMessage
+			Runs     []contracts.WorkflowRun
+			Context  map[string]contextSession
+		}{s.state.Messages, s.state.Queue, s.state.WorkflowRuns, s.contextSessions})
+		if err != nil {
+			return err
+		}
+		if strings.Contains(string(references), c.ID) {
+			return nil
+		}
+		item := s.state.Attachments[index]
+		s.state.Attachments = slices.Delete(s.state.Attachments, index, index+1)
+		delete(s.resources, item.AssetRef)
+		if s.opts.StatePath != "" {
+			if path, ok := s.managedResourcePath(item.AssetRef); ok {
+				if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+					return err
+				}
+			}
+		}
+		return nil
 	case "provider.reorder", "provider.models.reorder":
 		return s.reorderProvidersLocked(c)
 	case "group.reorder":

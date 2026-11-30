@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"sync"
 	"time"
 
 	"gcode/internal/contracts"
@@ -110,11 +111,22 @@ func (a *App) lookupFetchedModelMetadata(provider model.Provider) {
 		defer cancel()
 		results := make([]modelcatalog.Metadata, len(ids))
 		errors := make([]error, len(ids))
-		for i, id := range ids {
-			if id != "" {
-				results[i], errors[i] = service.LookupModelMetadata(ctx, modelcatalog.Query{ID: id, BaseURL: baseURL})
-			}
+		var workers sync.WaitGroup
+		jobs := make(chan int)
+		for range min(4, len(ids)) {
+			workers.Go(func() {
+				for i := range jobs {
+					if ctx.Err() == nil && ids[i] != "" {
+						results[i], errors[i] = service.LookupModelMetadata(ctx, modelcatalog.Query{ID: ids[i], BaseURL: baseURL})
+					}
+				}
+			})
 		}
+		for i := range ids {
+			jobs <- i
+		}
+		close(jobs)
+		workers.Wait()
 		return func() {
 			current := &a.modelsUI
 			if !current.fetchDialogOpen || current.fetchRequest != request {

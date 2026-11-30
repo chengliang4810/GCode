@@ -99,6 +99,10 @@ type sessionViewState struct {
 }
 
 func (a *App) newConversation() {
+	discarded := a.sessionStates[""].Attachments
+	if a.sessionID == "" {
+		discarded = append(discarded, a.attachments...)
+	}
 	a.draftEpoch++
 	a.pendingNew = false
 	a.pendingNewRequestID = ""
@@ -115,6 +119,7 @@ func (a *App) newConversation() {
 	a.workspace.ResetAnnotations()
 	a.drafts[""] = ""
 	delete(a.sessionStates, "")
+	a.releaseAttachments(discarded)
 }
 
 func (a *App) newProjectConversation(projectID string) {

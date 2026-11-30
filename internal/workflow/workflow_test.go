@@ -207,7 +207,7 @@ func TestPrimaryArtifactPrefersExplicitPrimary(t *testing.T) {
 	}
 }
 
-func TestJournalRoundTripAndReplay(t *testing.T) {
+func TestJournalRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	path := JournalPath(dir, "run-1")
 	started, err := EncodePayload(RunStartedPayload{
@@ -237,16 +237,6 @@ func TestJournalRoundTripAndReplay(t *testing.T) {
 	}
 	if damaged != 0 || len(read) != 2 {
 		t.Fatalf("expected two healthy records, got %d with %d damaged", len(read), damaged)
-	}
-	run, err := Replay(read)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if run.Name != "Build the thing" || run.Concurrency != 2 {
-		t.Fatalf("unexpected run %+v", run)
-	}
-	if len(run.Actors) != 1 || run.Actors[0].Status != contracts.WorkflowActorDone {
-		t.Fatalf("expected one settled actor, got %+v", run.Actors)
 	}
 }
 

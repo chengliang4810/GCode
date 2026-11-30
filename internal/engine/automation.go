@@ -48,7 +48,36 @@ func (e *Engine) automationIndex(id string) int {
 }
 
 func (e *Engine) automationBusy(id string) bool {
-	return slices.ContainsFunc(e.state.AutomationRuns, func(r contracts.AutomationRun) bool { return r.AutomationID == id && r.Status == "running" })
+	for _, index := range e.activeAutomationIndexes() {
+		if e.state.AutomationRuns[index].AutomationID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// Accepted attempts append; settlement only transitions a running attempt to a
+// terminal state. Replacements/deletions/transaction rollback invalidate source
+// identity. Historical attempts never need a per-second clone or rescan.
+func (e *Engine) activeAutomationIndexes() []int {
+	p := &e.performance
+	var source *contracts.AutomationRun
+	if len(e.state.AutomationRuns) > 0 {
+		source = &e.state.AutomationRuns[0]
+	}
+	start := p.automationCount
+	if source != p.automationSource || len(e.state.AutomationRuns) < start {
+		start = 0
+		p.automationActive = nil
+	}
+	for i := start; i < len(e.state.AutomationRuns); i++ {
+		if e.state.AutomationRuns[i].Status == "running" {
+			p.automationActive = append(p.automationActive, i)
+		}
+	}
+	p.automationSource, p.automationCount = source, len(e.state.AutomationRuns)
+	p.automationActive = slices.DeleteFunc(p.automationActive, func(index int) bool { return e.state.AutomationRuns[index].Status != "running" })
+	return p.automationActive
 }
 
 func (e *Engine) automationCommandLocked(command contracts.Command) error {
@@ -166,12 +195,7 @@ func (e *Engine) fireAutomationLocked(i int, now time.Time) error {
 	if e.automationBusy(a.ID) {
 		return errors.New("automation is already running")
 	}
-	active := 0
-	for _, r := range e.state.AutomationRuns {
-		if r.Status == "running" {
-			active++
-		}
-	}
+	active := len(e.activeAutomationIndexes())
 	if active >= 3 {
 		return errors.New("automation concurrency limit reached")
 	}
@@ -260,18 +284,27 @@ func (e *Engine) automationTick(now time.Time) {
 	if e.closed {
 		return
 	}
-	before := slices.Clone(e.state.AutomationRuns)
-	definitions := slices.Clone(e.state.Automations)
+	type undo struct {
+		index int
+		run   contracts.AutomationRun
+	}
+	var before []undo
+	var definitions []contracts.Automation
 	changed := false
-	for i := range e.state.AutomationRuns {
+	for _, i := range e.activeAutomationIndexes() {
 		r := &e.state.AutomationRuns[i]
-		if r.Status != "running" {
+		if active := e.runs[r.SessionID]; active != nil && slices.ContainsFunc(e.state.Runs, func(run contracts.Run) bool { return run.ID == active.id && run.RequestID == r.ID }) {
 			continue
 		}
-		for _, run := range e.state.Runs {
-			if run.RequestID != r.ID || run.Status == "running" {
+		for j := len(e.state.Runs) - 1; j >= 0; j-- {
+			run := e.state.Runs[j]
+			if run.RequestID != r.ID || run.Status == "running" || run.Status == "stopping" {
 				continue
 			}
+			if !changed {
+				definitions = slices.Clone(e.state.Automations)
+			}
+			before = append(before, undo{index: i, run: *r})
 			r.Status, r.Error, r.FinishedAt = run.Status, run.Error, now
 			if run.FinishedAt != nil {
 				r.FinishedAt = *run.FinishedAt
@@ -285,7 +318,10 @@ func (e *Engine) automationTick(now time.Time) {
 	}
 	if changed {
 		if err := e.persistLocked(); err != nil {
-			e.state.AutomationRuns, e.state.Automations = before, definitions
+			for _, old := range before {
+				e.state.AutomationRuns[old.index] = old.run
+			}
+			e.state.Automations = definitions
 			log.Printf("automation settlement: %v", err)
 			return
 		}

@@ -277,10 +277,10 @@ func (e *Engine) inputMessage(text string, attachments []contracts.Attachment) (
 			if err != nil {
 				return message, err
 			}
-			message.Images = append(message.Images, model.Image{
+			message.Images = append(message.Images, (model.Image{
 				MIME: stored.MIME, Data: base64.StdEncoding.EncodeToString(data),
 				Width: stored.Width, Height: stored.Height,
-			})
+			}).WithCachedHashes())
 			file, err := e.openResourceLocked(stored.AssetRef)
 			if err != nil {
 				return message, err

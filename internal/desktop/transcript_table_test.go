@@ -69,7 +69,7 @@ func TestCollapsedUserTableDoesNotFloatScrollbarAboveComposer(t *testing.T) {
 	}
 }
 
-func parsedTranscriptTable(t *testing.T, source string) transcriptTableData {
+func parsedTranscriptTable(t testing.TB, source string) transcriptTableData {
 	t.Helper()
 	document := parser.New(parser.Default | parser.ExtDollarMath)
 	document.Set(source)

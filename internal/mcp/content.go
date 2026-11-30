@@ -13,7 +13,6 @@ import (
 	_ "image/png"
 	"io"
 	"maps"
-	"net/url"
 	"strings"
 
 	"gcode/internal/model"
@@ -183,7 +182,7 @@ func contentImage(content map[string]any) (model.Image, error) {
 	if config.Width <= 0 || config.Height <= 0 || int64(config.Width)*int64(config.Height) > 64_000_000 {
 		return model.Image{}, errors.New("MCP image dimensions exceed the supported limit")
 	}
-	return model.Image{MIME: expected, Data: data, Width: config.Width, Height: config.Height}, nil
+	return (model.Image{MIME: expected, Data: data, Width: config.Width, Height: config.Height}).WithCachedHashes(), nil
 }
 
 // Only binary data/blob fields escape text replacement, after strict decoding.
@@ -257,38 +256,7 @@ func isBinaryContent(value map[string]any, key string) bool {
 	return kind == "image" || kind == "audio"
 }
 func (c *Client) binaryHasSecrets(data []byte) bool {
-	secrets := append(argumentSecrets(c.config.Args), c.config.SensitiveValues...)
-	sensitiveName := func(name string) bool {
-		name = strings.ToLower(name)
-		for _, part := range []string{"secret", "token", "password", "authorization", "cookie", "api_key", "api-key", "apikey", "access_key", "access-key"} {
-			if strings.Contains(name, part) {
-				return true
-			}
-		}
-		return name == "key" || name == "auth"
-	}
-	for name, value := range c.config.Env {
-		if len(value) >= 8 || sensitiveName(name) {
-			secrets = append(secrets, value)
-		}
-	}
-	for name, value := range c.config.Headers {
-		if len(value) >= 8 || sensitiveName(name) {
-			secrets = append(secrets, value)
-			if _, token, ok := strings.Cut(value, " "); ok {
-				secrets = append(secrets, token)
-			}
-		}
-	}
-	if parsed, err := url.Parse(c.config.URL); err == nil {
-		for name, values := range parsed.Query() {
-			for _, value := range values {
-				if len(value) >= 8 || sensitiveName(name) {
-					secrets = append(secrets, value)
-				}
-			}
-		}
-	}
+	secrets := configuredSecrets(c.config)
 	c.mu.Lock()
 	secrets = append(secrets, c.secrets...)
 	c.mu.Unlock()

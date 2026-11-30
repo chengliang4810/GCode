@@ -341,18 +341,20 @@ func (a *App) activityRevealStarts(rowID string, blocks []contracts.Block, strea
 				starts[i] = start
 				if now.Sub(start) > activityRevealSettleBuffer {
 					delete(a.activityReveals, key)
+					delete(a.activityRevealOwners, key)
 				}
 			}
 		}
 		if !headerStart.IsZero() && now.Sub(headerStart) > activityRevealSettleBuffer {
 			delete(a.activityReveals, rowID)
+			delete(a.activityRevealOwners, rowID)
 			headerStart = time.Time{}
 		}
 		return headerStart, starts
 	}
 	if !hadAny && animate {
 		headerStart = now
-		a.activityReveals[rowID] = headerStart
+		a.storeActivityReveal(rowID, headerStart)
 	}
 	delay := activityFirstRowDelay
 	if hadAny {
@@ -368,15 +370,23 @@ func (a *App) activityRevealStarts(rowID string, blocks []contracts.Block, strea
 		if !animate {
 			// Mark the row seen without animating it: it reached the view
 			// in a frame that renders changes settled.
-			a.activityReveals[key] = now.Add(-activityRevealSettleBuffer)
+			a.storeActivityReveal(key, now.Add(-activityRevealSettleBuffer))
 			continue
 		}
 		start := now.Add(delay + time.Duration(arrival)*activityRowStagger)
-		a.activityReveals[key] = start
+		a.storeActivityReveal(key, start)
 		starts[i] = start
 		arrival++
 	}
 	return headerStart, starts
+}
+
+func (a *App) storeActivityReveal(key string, start time.Time) {
+	a.activityReveals[key] = start
+	if a.activityRevealOwners == nil {
+		a.activityRevealOwners = make(map[string]string)
+	}
+	a.activityRevealOwners[key] = firstNonempty(a.linkSource, a.sessionID)
 }
 
 // activityShimmerTitle sweeps a light band across a live group's summary by
@@ -620,23 +630,17 @@ func (a *App) activityFileBadge(c *ui.Context, key, path string, color ui.Color)
 func (a *App) activityFileContext(path string) (contracts.File, func()) {
 	file := contracts.File{Path: path, Name: activityBasename(path), Kind: "file"}
 	projectID, projectPath := a.projectID, ""
+	sourceProject := contracts.Project{ID: projectID}
 	for _, project := range a.state.Projects {
 		if project.ID == projectID {
 			projectPath = project.Path
+			sourceProject = project
 			break
 		}
 	}
 	lookup := func(candidate string) (contracts.File, bool) {
-		normalized := strings.ReplaceAll(strings.TrimPrefix(candidate, "./"), "\\", "/")
-		for _, file := range a.state.Files {
-			if file.ProjectID != projectID || file.Kind == "directory" {
-				continue
-			}
-			if strings.EqualFold(strings.ReplaceAll(file.Path, "\\", "/"), normalized) {
-				return file, true
-			}
-		}
-		return contracts.File{}, false
+		file, ok := a.transcriptFiles(sourceProject).files[activityFileKey(candidate)]
+		return file, ok
 	}
 	for _, candidate := range []string{path, activityRelativePath(path, projectPath)} {
 		if candidate == "" {

@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"gcode/internal/agent"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
 )
@@ -25,26 +26,19 @@ type editBefore struct {
 	path, content string
 	existed       bool
 	tree          *treeSnapshot
-	// changes maps a path this turn already reported to the change row that
-	// holds it, so a later write replaces that row instead of adding one.
-	changes map[string]string
 }
-
-// turnChangesKey reserves one edits entry for the paths a turn already
-// reported. contracts.Change carries no turn field, so the turn's rows have to
-// be tracked here to tell them apart from earlier turns' rows.
-const turnChangesKey = "\x00turn-changes"
 
 // Working-tree tracking caps. A redirect or a patch can touch any path, so the
 // engine compares bounded snapshots instead of trusting the arguments. The caps
 // keep one tool call from turning into an unbounded repository scan, and what
 // they exclude is reported instead of being dropped silently.
 const (
-	changeScanDepth = 8       // directory levels below the session working directory
-	changeScanFiles = 512     // files recorded per snapshot
-	changeScanFile  = 1 << 20 // largest file whose bytes feed a change diff
-	changeScanBytes = 4 << 20 // total bytes cached as before content per snapshot
-	changeScanNotes = 4       // distinct caps reported per snapshot
+	changeScanDirectories = 1024
+	changeScanDepth       = 8       // directory levels below the session working directory
+	changeScanFiles       = 512     // files recorded per snapshot
+	changeScanFile        = 1 << 20 // largest file whose bytes feed a change diff
+	changeScanBytes       = 4 << 20 // total bytes cached as before content per snapshot
+	changeScanNotes       = 4       // distinct caps reported per snapshot
 )
 
 // changeScanSkip names directories whose contents are not a tool's own edits:
@@ -146,7 +140,9 @@ func carriesToolDiff(kind contracts.ToolKind) bool {
 	return kind == contracts.ToolWriteFile || kind == contracts.ToolEditFile || kind == contracts.ToolApplyPatch
 }
 
-func (e *Engine) beginEditLocked(sessionID string, call model.Call) string {
+// toolPathLocked computes presentation data only; filesystem capture belongs
+// to the tool worker before it enters the state transaction.
+func (e *Engine) toolPathLocked(sessionID string, call model.Call) string {
 	var args struct {
 		Path     string `json:"path"`
 		FilePath string `json:"file_path"`
@@ -157,53 +153,54 @@ func (e *Engine) beginEditLocked(sessionID string, call model.Call) string {
 	if call.Name == "Read" || call.Name == "Write" || call.Name == "Edit" {
 		args.Path = args.FilePath
 	}
-	index := e.sessionIndex(sessionID)
 	path := args.Path
-	if index >= 0 && path != "" && !filepath.IsAbs(path) {
-		path = filepath.Join(e.state.Sessions[index].CWD, path)
+	if i := e.sessionIndex(sessionID); i >= 0 && path != "" && !filepath.IsAbs(path) {
+		path = filepath.Join(e.state.Sessions[i].CWD, path)
 	}
-	if tracksWorkingTree(toolKind(call.Name)) {
-		// The arguments of these calls do not name their targets, so record the
-		// working tree before the tool runs and compare it afterwards.
-		e.captureTreeLocked(sessionID, call)
-		return path
-	}
-	if path == "" || index < 0 || !carriesToolDiff(toolKind(call.Name)) {
-		return path
-	}
-	run := e.runs[sessionID]
-	if run == nil {
-		return path
-	}
-	content, err := readDiffText(path)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return path
-	}
-	if run.edits == nil {
-		run.edits = map[string]editBefore{}
-	}
-	run.edits[call.ID] = editBefore{path: path, content: content, existed: err == nil}
 	return path
 }
 
-// captureTreeLocked stores the baseline for a call whose writes are only
-// visible in the working tree. Only the first snapshot counts: a streamed or
-// hook-updated argument still arrives before execution, but a later one could
-// land after the tool already wrote.
-func (e *Engine) captureTreeLocked(sessionID string, call model.Call) {
+type preparedToolChange struct {
+	run     *activeRun
+	before  *editBefore
+	changes []contracts.Change
+}
+
+func (e *Engine) prepareToolChange(sessionID, runID string, event agent.Event) preparedToolChange {
+	if event.Kind != "tool.start" && event.Kind != "tool.input.changed" && event.Kind != "tool.end" {
+		return preparedToolChange{}
+	}
+	e.mu.Lock()
 	run := e.runs[sessionID]
 	index := e.sessionIndex(sessionID)
-	if run == nil || index < 0 {
-		return
+	if run == nil || run.id != runID || index < 0 {
+		e.mu.Unlock()
+		return preparedToolChange{}
 	}
-	if run.edits == nil {
-		run.edits = map[string]editBefore{}
+	session := e.state.Sessions[index]
+	before, exists := run.edits[event.Call.ID]
+	path := e.toolPathLocked(sessionID, event.Call)
+	e.mu.Unlock()
+	prepared := preparedToolChange{run: run}
+	if event.Kind == "tool.end" {
+		if exists {
+			prepared.changes = finishCapturedToolChanges(session, event.Call, before)
+		}
+		return prepared
 	}
-	if _, ok := run.edits[call.ID]; ok {
-		return
+	kind := toolKind(event.Call.Name)
+	if tracksWorkingTree(kind) {
+		if !exists {
+			tree := captureTree(session.CWD, nil)
+			prepared.before = &editBefore{tree: &tree}
+		}
+	} else if carriesToolDiff(kind) && path != "" {
+		content, err := readDiffText(path)
+		if err == nil || errors.Is(err, os.ErrNotExist) {
+			prepared.before = &editBefore{path: path, content: content, existed: err == nil}
+		}
 	}
-	tree := captureTree(e.state.Sessions[index].CWD, nil)
-	run.edits[call.ID] = editBefore{tree: &tree}
+	return prepared
 }
 
 // captureTree walks the working directory with hard caps. A baseline supplies
@@ -215,6 +212,7 @@ func captureTree(root string, baseline map[string]treeFile) treeSnapshot {
 		tree.cut("the session has no working directory")
 		return tree
 	}
+	directories := 0
 	walkErr := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			if path == root {
@@ -239,6 +237,11 @@ func captureTree(root string, baseline map[string]treeFile) treeSnapshot {
 			return nil
 		}
 		if entry.IsDir() {
+			directories++
+			if directories > changeScanDirectories {
+				tree.cut("the limit of %d directories was reached", changeScanDirectories)
+				return fs.SkipAll
+			}
 			if changeScanSkip[entry.Name()] {
 				return fs.SkipDir
 			}
@@ -294,23 +297,11 @@ func readDiffText(path string) (string, error) {
 	return string(data), nil
 }
 
-// finishToolChangesLocked stores the changes the finished call produced and
-// returns them. Write/Edit keep their single-path record; exec and patch calls
-// report every file that moved inside their bounded before/after snapshot.
-func (e *Engine) finishToolChangesLocked(sessionID string, call model.Call) []contracts.Change {
-	run := e.runs[sessionID]
-	index := e.sessionIndex(sessionID)
-	if run == nil || index < 0 {
-		return nil
-	}
-	before, ok := run.edits[call.ID]
-	if !ok {
-		return nil
-	}
-	delete(run.edits, call.ID)
-	session := e.state.Sessions[index]
+// finishCapturedToolChanges reads and compares outside all engine locks. Only
+// its owned result is installed when the same active run accepts the event.
+func finishCapturedToolChanges(session contracts.Session, call model.Call, before editBefore) []contracts.Change {
 	if before.tree != nil {
-		return e.treeChangesLocked(run, session, call, *before.tree)
+		return treeChanges(session, call, *before.tree)
 	}
 	content, err := readDiffText(before.path)
 	if err != nil || content == before.content {
@@ -321,14 +312,13 @@ func (e *Engine) finishToolChangesLocked(sessionID string, call model.Call) []co
 		change.Status = "added"
 	}
 	change.Additions, change.Deletions, change.Hunks = lineDiff(before.content, content)
-	e.recordChangeLocked(run, session, change)
 	return []contracts.Change{change}
 }
 
 // treeChangesLocked compares the post-execution tree with the baseline. Files
 // whose bytes a cap kept out of the snapshot are still reported by status, the
 // missing diff is explained in the engine log instead of being dropped silently.
-func (e *Engine) treeChangesLocked(run *activeRun, session contracts.Session, call model.Call, before treeSnapshot) []contracts.Change {
+func treeChanges(session contracts.Session, call model.Call, before treeSnapshot) []contracts.Change {
 	after := captureTree(session.CWD, before.files)
 	for _, note := range append(slices.Clone(before.notes), after.notes...) {
 		log.Printf("change tracking for %s in %q is incomplete: %s", call.Name, session.CWD, note)
@@ -392,9 +382,7 @@ func (e *Engine) treeChangesLocked(run *activeRun, session contracts.Session, ca
 				continue
 			}
 		}
-		if e.recordChangeLocked(run, session, change) {
-			changes = append(changes, change)
-		}
+		changes = append(changes, change)
 	}
 	if len(untracked) > 0 {
 		log.Printf("change tracking for %s in %q reports no content for %d changed files: %s", call.Name, session.CWD, len(untracked), strings.Join(untracked, "; "))
@@ -402,39 +390,101 @@ func (e *Engine) treeChangesLocked(run *activeRun, session contracts.Session, ca
 	return changes
 }
 
-// recordChangeLocked stores one change for the current turn: a later write to a
-// path this turn already reported replaces that row, so one file keeps one row
-// per turn however many tools touch it.
-func (e *Engine) recordChangeLocked(run *activeRun, session contracts.Session, change contracts.Change) bool {
-	if run.edits == nil {
-		run.edits = map[string]editBefore{}
-	}
-	turn := run.edits[turnChangesKey]
-	previous, seen := turn.changes[change.Path]
-	if !seen {
-		e.state.Changes = append(e.state.Changes, change)
-	} else if index := changeIndex(e.state.Changes, session.ID, previous); index >= 0 {
-		e.state.Changes[index] = change
-	} else {
-		// The row is gone, so the path is reported again rather than lost.
-		e.state.Changes = append(e.state.Changes, change)
-	}
-	if turn.changes == nil {
-		turn.changes = map[string]string{}
-	}
-	turn.changes[change.Path] = change.ID
-	run.edits[turnChangesKey] = turn
-	e.syncChangeContentLocked(session, change)
-	return true
+// Net projections are computed outside the engine lock, then installed only
+// when their owned prior value is still current.
+type netChangePlan struct {
+	previous contracts.Change
+	existed  bool
+	local    contracts.Change
+	net      contracts.Change
+	remove   bool
 }
 
-func changeIndex(changes []contracts.Change, sessionID, changeID string) int {
-	for i := range changes {
-		if changes[i].SessionID == sessionID && changes[i].ID == changeID {
-			return i
+func (e *Engine) netChangeAt(sessionID, path string) (contracts.Change, int) {
+	var net contracts.Change
+	first := -1
+	for i, change := range e.state.Changes {
+		if change.SessionID == sessionID && change.Path == path {
+			if first < 0 {
+				net, first = change, i
+				continue
+			}
+			net.NewContent = change.NewContent
+			if net.Status != "added" {
+				net.Status = change.Status
+			}
+			if change.Hunks == nil && change.Status == "modified" && change.OldContent == "" && change.NewContent == "" {
+				net.Hunks = nil
+				net.OldContent, net.NewContent = "", ""
+			}
 		}
 	}
-	return -1
+	return net, first
+}
+func (e *Engine) netChangePlansLocked(sessionID string, changes []contracts.Change) []netChangePlan {
+	plans := make([]netChangePlan, len(changes))
+	for i, change := range changes {
+		previous, index := e.netChangeAt(sessionID, change.Path)
+		plans[i] = netChangePlan{previous: previous, existed: index >= 0, local: change}
+	}
+	return plans
+}
+func (plan *netChangePlan) compute() {
+	change, previous := plan.local, plan.previous
+	if !plan.existed {
+		plan.net = change
+		return
+	}
+	if previous.Status == "added" && change.Status == "deleted" {
+		plan.remove = true
+		return
+	}
+	known := !(previous.Status == "modified" && previous.Hunks == nil && previous.OldContent == "" && previous.NewContent == "") && !(change.Status == "modified" && change.Hunks == nil && change.OldContent == "" && change.NewContent == "")
+	change.OldContent, change.ID = previous.OldContent, previous.ID
+	if previous.Status == "added" {
+		change.Status = "added"
+	} else if change.Status != "deleted" {
+		change.Status = "modified"
+	}
+	if known {
+		change.Additions, change.Deletions, change.Hunks = lineDiff(change.OldContent, change.NewContent)
+		plan.remove = change.Status == "modified" && change.OldContent == change.NewContent
+	} else {
+		change.OldContent, change.NewContent = "", ""
+		change.Additions, change.Deletions = 0, 0
+		change.Hunks = nil
+	}
+	plan.net = change
+}
+func (e *Engine) netChangePlansCurrentLocked(sessionID string, plans []netChangePlan) bool {
+	for _, plan := range plans {
+		current, index := e.netChangeAt(sessionID, plan.local.Path)
+		old := plan.previous
+		if (index >= 0) != plan.existed || current.ID != old.ID || current.Status != old.Status || current.OldContent != old.OldContent || current.NewContent != old.NewContent || (current.Hunks == nil) != (old.Hunks == nil) {
+			return false
+		}
+	}
+	return true
+}
+func (e *Engine) installNetChangesLocked(session contracts.Session, plans []netChangePlan) {
+	for _, plan := range plans {
+		e.syncChangeContentLocked(session, plan.local)
+		_, index := e.netChangeAt(session.ID, plan.local.Path)
+		if plan.remove {
+			e.state.Changes = slices.DeleteFunc(e.state.Changes, func(change contracts.Change) bool {
+				return change.SessionID == session.ID && change.Path == plan.local.Path
+			})
+		} else if index >= 0 {
+			e.state.Changes[index] = plan.net
+			// The projection is per path, including when its input consists of
+			// several changes from a fork or another current producer.
+			e.state.Changes = append(e.state.Changes[:index+1], slices.DeleteFunc(e.state.Changes[index+1:], func(change contracts.Change) bool {
+				return change.SessionID == session.ID && change.Path == plan.local.Path
+			})...)
+		} else {
+			e.state.Changes = append(e.state.Changes, plan.net)
+		}
+	}
 }
 
 func (e *Engine) syncChangeContentLocked(session contracts.Session, change contracts.Change) {
@@ -497,7 +547,7 @@ func splitDiffLines(text string) []string {
 func (e *Engine) refreshProjectFilesLocked(projectID string) {
 	for _, project := range e.state.Projects {
 		if project.ID == projectID {
-			e.startProjectFilesLocked(project)
+			e.scheduleProjectFilesLocked(project)
 			return
 		}
 	}

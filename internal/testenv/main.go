@@ -45,8 +45,16 @@ func Main(m *testing.M) {
 
 // ShellPrompt is an observable readiness marker for real interactive fixtures.
 func ShellPrompt() string {
-	if runtime.GOOS == "windows" {
-		return "PS "
-	}
 	return "GCODE_TEST_READY> "
+}
+
+// InitializeShell gives the owned Windows fixture an observable prompt without
+// depending on a developer's PowerShell theme. The marker is split in the
+// command so terminal echo cannot be mistaken for execution readiness.
+func InitializeShell(write func([]byte) (int, error)) error {
+	if runtime.GOOS != "windows" {
+		return nil
+	}
+	_, err := write([]byte("function global:prompt { 'GCODE_' + 'TEST_READY> ' }\r"))
+	return err
 }

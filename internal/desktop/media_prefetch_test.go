@@ -3,9 +3,11 @@ package desktop
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"image"
 	"image/png"
 	"testing"
+	"time"
 
 	"gcode/internal/contracts"
 	"github.com/egoist/mygo/ui"
@@ -61,5 +63,37 @@ func TestMediaPrefetchDoesNotDecodeUnopenedHistory(t *testing.T) {
 	}
 	if err := tt.Click("Close image"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestMediaPrefetchDoesNotRefillEvictedHistoryAndVisibleMissReloads(t *testing.T) {
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 4, 4))); err != nil {
+		t.Fatal(err)
+	}
+	a := testApp(t, "default")
+	service := &mediaReadService{Service: a.service, data: encoded.Bytes()}
+	a.service = service
+	refs := make([]string, 17)
+	for i := range refs {
+		refs[i] = fmt.Sprintf("managed://%s/%d", t.TempDir(), i)
+	}
+	a.prefetchMedia(refs)
+	if len(service.reads) != 16 {
+		t.Fatalf("preloaded %d images, want bounded trailing window", len(service.reads))
+	}
+	a.prefetchMedia(refs)
+	if len(service.reads) != 16 {
+		t.Fatal("unchanged snapshot reloaded historical images")
+	}
+	if a.attachmentMedia(refs[0]).bitmap == nil || len(service.reads) != 17 {
+		t.Fatal("scrolling back did not load an older preview")
+	}
+	mediaCacheMu.Lock()
+	delete(mediaCache, refs[0])
+	mediaCacheMu.Unlock()
+	a.mediaAttempts[refs[0]] = time.Time{}
+	if a.attachmentMedia(refs[0]).bitmap == nil || len(service.reads) != 18 {
+		t.Fatal("visible cache eviction made old preview permanently unavailable")
 	}
 }

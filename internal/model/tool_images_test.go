@@ -226,7 +226,7 @@ func TestToolImagesSurvivePersistenceAndClone(t *testing.T) {
 	}
 	cloned := CloneMessages(restored)
 	for index := range original {
-		if !slices.Equal(cloned[index].Images, original[index].Images) ||
+		if !slices.EqualFunc(cloned[index].Images, original[index].Images, Image.Equal) ||
 			cloned[index].CallID != original[index].CallID ||
 			cloned[index].IsError != original[index].IsError {
 			t.Fatalf("persisted clone lost image dimensions/data or tool identity: %+v", cloned[index])
@@ -234,7 +234,7 @@ func TestToolImagesSurvivePersistenceAndClone(t *testing.T) {
 	}
 	cloned[2].Images[0].Data = "changed"
 	cloned[2].Images[0].Width = 999
-	if restored[2].Images[0] != original[2].Images[0] {
+	if !restored[2].Images[0].Equal(original[2].Images[0]) {
 		t.Fatal("clone mutation changed persisted image history")
 	}
 }

@@ -6,6 +6,30 @@ import (
 	"gcode/internal/contracts"
 )
 
+func TestEventResumeAfterRingWrapKeepsSequenceOrder(t *testing.T) {
+	core := openStorageTestCore(t, t.TempDir())
+	defer core.Close()
+	core.mu.Lock()
+	for range 200 {
+		core.publishLocked(contracts.Event{Kind: "later"})
+	}
+	cursor := core.sequence - 3
+	core.mu.Unlock()
+	stream, err := core.SubscribeFrom(t.Context(), cursor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for expected := cursor + 1; expected <= cursor+3; expected++ {
+		event := <-stream
+		if event.Sequence != expected {
+			t.Fatalf("wrapped ring replay out of order: want=%d got=%d", expected, event.Sequence)
+		}
+	}
+	if event := <-stream; event.Snapshot == nil {
+		t.Fatal("ring replay did not finish with owned snapshot")
+	}
+}
+
 func TestEventResumeReplaysGapThenOwnedSnapshot(t *testing.T) {
 	core := openStorageTestCore(t, t.TempDir())
 	defer core.Close()

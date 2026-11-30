@@ -250,6 +250,12 @@ func (a *App) paletteRows() []paletteRow {
 	query := strings.ToLower(strings.TrimSpace(a.paletteQuery))
 	tab := a.commands.tab
 	var rows []paletteRow
+	filesByID := make(map[string]contracts.File, len(a.state.Files))
+	for _, file := range a.state.Files {
+		if file.ProjectID == a.projectID {
+			filesByID[file.ID] = file
+		}
+	}
 	addCommands := func(section string) {
 		commands := []paletteRow{{key: "new", title: "New chat", glyph: "pen-new-square", command: "new"}, {key: "project", title: "New project", glyph: "folder", command: "project"}, {key: "settings", title: "Open settings", glyph: "settings", command: "settings"}}
 		mode := "dark"
@@ -273,6 +279,7 @@ func (a *App) paletteRows() []paletteRow {
 	}
 	addThreads := func(section string, limit int) {
 		var sessions []contracts.Session
+		scores := make(map[string]int)
 		for _, session := range a.state.Sessions {
 			if session.ParentSessionID != "" || session.SideChat {
 				continue
@@ -281,14 +288,17 @@ func (a *App) paletteRows() []paletteRow {
 				if session.Archived || session.ID == a.sessionID {
 					continue
 				}
-			} else if a.paletteThreadScore(session, query) == 0 {
-				continue
+			} else {
+				scores[session.ID] = a.paletteThreadScore(session, query)
+				if scores[session.ID] == 0 {
+					continue
+				}
 			}
 			sessions = append(sessions, session)
 		}
 		slices.SortStableFunc(sessions, func(x, y contracts.Session) int {
 			if query != "" {
-				if n := a.paletteThreadScore(y, query) - a.paletteThreadScore(x, query); n != 0 {
+				if n := scores[y.ID] - scores[x.ID]; n != 0 {
 					return n
 				}
 			}
@@ -313,16 +323,12 @@ func (a *App) paletteRows() []paletteRow {
 				continue
 			}
 			seen[found.FileID] = true
-			for _, file := range a.state.Files {
-				if file.ID != found.FileID || file.ProjectID != a.projectID {
-					continue
-				}
+			if file, ok := filesByID[found.FileID]; ok {
 				if query == "" && file.Kind == "directory" {
 					continue
 				}
 				rows = append(rows, paletteRow{key: "file:" + file.ID, section: section, title: path.Base(file.Path), subtitle: path.Dir(file.Path), file: &file})
 				count++
-				break
 			}
 			if count >= limit {
 				break
@@ -331,11 +337,8 @@ func (a *App) paletteRows() []paletteRow {
 	}
 	addContent := func(limit int) {
 		for _, found := range a.commands.result.Content[:min(limit, len(a.commands.result.Content))] {
-			for _, file := range a.state.Files {
-				if file.ID == found.FileID && file.ProjectID == a.projectID {
-					rows = append(rows, paletteRow{key: fmt.Sprintf("content:%s:%d", found.FileID, found.Line), section: "In Files", title: fmt.Sprintf("%s:%d", found.Path, found.Line), file: &file, line: found.Line, column: found.Column, preview: found.Text, ranges: found.Ranges})
-					break
-				}
+			if file, ok := filesByID[found.FileID]; ok {
+				rows = append(rows, paletteRow{key: fmt.Sprintf("content:%s:%d", found.FileID, found.Line), section: "In Files", title: fmt.Sprintf("%s:%d", found.Path, found.Line), file: &file, line: found.Line, column: found.Column, preview: found.Text, ranges: found.Ranges})
 			}
 		}
 	}
@@ -515,6 +518,9 @@ func (a *App) commandPalette(c *ui.Context) {
 					status = p.error
 				}
 				ui.Text(c, tr(c, status)).Padding(4, 16).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
+			}
+			if p.result.Truncated {
+				ui.Text(c, tr(c, "Search reached its limit; narrow the query.")).Padding(4, 16).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
 			}
 			ui.Row(c).Padding(7, 16).Gap(12).BorderWidth(1, 0, 0, 0).BorderColor(a.palette.Border).Children(func() {
 				a.paletteKeyHint(c, "↑ ↓", "Navigate")

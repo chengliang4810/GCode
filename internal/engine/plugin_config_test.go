@@ -14,6 +14,34 @@ import (
 	"gcode/internal/plugins"
 )
 
+func TestPluginConfigRedactionPreservesMarkersAndMatchesLongestAtSamePosition(t *testing.T) {
+	got := redactPluginConfigText("[REDACTED] secret-long secret", []string{"secret-long", "secret", "REDACTED"})
+	if got != "[REDACTED] [REDACTED] [REDACTED]" {
+		t.Fatalf("redaction changed marker or leaked secret suffix: %q", got)
+	}
+}
+
+func TestPluginConfigRedactionCoversAllOverlappingSecrets(t *testing.T) {
+	for _, test := range []struct {
+		name, text string
+		secrets    []string
+		want       string
+	}{
+		{name: "later longer secret", text: "abcdef", secrets: []string{"bcdef", "ab"}, want: "[REDACTED]"},
+		{name: "overlap chain", text: "abcdefgh", secrets: []string{"ab", "bcdef", "fgh"}, want: "[REDACTED]"},
+		{name: "later match covers several earlier spans", text: "a-b-c", secrets: []string{"a", "c", "a-b-c"}, want: "[REDACTED]"},
+		{name: "UTF8 overlap", text: "甲乙丙丁", secrets: []string{"甲乙", "乙丙丁"}, want: "[REDACTED]"},
+		{name: "protected marker", text: "[REDACTED] abcdef [REDACTED]", secrets: []string{"bcdef", "ab", "REDACTED"}, want: "[REDACTED] [REDACTED] [REDACTED]"},
+		{name: "disjoint matches preserve gaps", text: "abc -- xyz", secrets: []string{"abc", "xyz"}, want: "[REDACTED] -- [REDACTED]"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := redactPluginConfigText(test.text, test.secrets); got != test.want {
+				t.Fatalf("overlapping credential bytes escaped redaction: got=%q want=%q", got, test.want)
+			}
+		})
+	}
+}
+
 func configBound(value float64) *float64 { return &value }
 func TestPluginConfigurationValuesFollowDeclaredTypesAndConstraints(t *testing.T) {
 	for _, test := range []struct {

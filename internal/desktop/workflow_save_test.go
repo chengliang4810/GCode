@@ -238,3 +238,23 @@ func TestWorkflowSaveFindsTheDefinitionByScript(t *testing.T) {
 		t.Fatalf("the matching definition is found: %+v", controller)
 	}
 }
+
+func TestWorkflowSaveRechecksTakenAndDoesNotCrossProjects(t *testing.T) {
+	a := &App{}
+	run := completedRun("same")
+	a.state.WorkflowRuns = []contracts.WorkflowRun{run}
+	a.state.WorkflowDefinitions = []contracts.WorkflowDefinition{{ID: "other", Name: "review", Scope: workflow.SavedScopeProject, ProjectID: "other", Script: run.Script}}
+	if a.workflowSaveOf(run).saved {
+		t.Fatal("script match crossed project")
+	}
+	a.openWorkflowSave(run.ID)
+	state := a.workflowUI.save[run.ID]
+	if state.taken {
+		t.Fatal("name match crossed project")
+	}
+	a.state.WorkflowDefinitions = append(a.state.WorkflowDefinitions, contracts.WorkflowDefinition{ID: "own", Name: "review", Scope: workflow.SavedScopeProject, ProjectID: run.ProjectID})
+	a.openWorkflowSave(run.ID)
+	if !a.workflowUI.save[run.ID].taken {
+		t.Fatal("initial same-project overwrite warning missing")
+	}
+}

@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -16,10 +17,13 @@ import (
 // expanded, which run's settings sheet is open, and which requests are in
 // flight. The run facts themselves always come from the core.
 type workflowUIState struct {
-	foldedPhases map[[2]string]bool
-	expanded     map[string]bool
-	settings     map[string]*workflowSettingsState
-	busy         map[string]bool
+	projections     map[string]workflowPresentation
+	directorySource []contracts.WorkflowRun
+	directories     map[string]workflow.RunDirectory
+	foldedPhases    map[[2]string]bool
+	expanded        map[string]bool
+	settings        map[string]*workflowSettingsState
+	busy            map[string]bool
 	// scroll remembers how far each run card's stage line was scrolled and
 	// what the shared scrollbar reports back.
 	scroll   map[string]*ui.ScrollState
@@ -28,6 +32,49 @@ type workflowUIState struct {
 	save             map[string]*workflowSaveState
 	artifactFolds    map[string]bool
 	artifactVersions map[string]int
+}
+
+type workflowPresentation struct {
+	source      contracts.WorkflowRun
+	view        workflow.RunView
+	timeline    workflow.Timeline
+	hasTimeline bool
+}
+
+func (a *App) workflowProjection(run contracts.WorkflowRun, timeline bool) workflowPresentation {
+	previous, found := a.workflowUI.projections[run.ID]
+	if !found || !reflect.DeepEqual(previous.source, run) {
+		previous = workflowPresentation{source: run, view: workflow.ProjectRun(run)}
+	}
+	if timeline && !previous.hasTimeline {
+		previous.timeline, previous.hasTimeline = workflow.BuildTimeline(run), true
+	}
+	if a.workflowUI.projections == nil || len(a.workflowUI.projections) >= 64 && !found {
+		a.workflowUI.projections = make(map[string]workflowPresentation)
+	}
+	a.workflowUI.projections[run.ID] = previous
+	return previous
+}
+
+func (a *App) workflowDirectory(sessionID string) workflow.RunDirectory {
+	source := a.state.WorkflowRuns
+	previous := a.workflowUI.directorySource
+	sameSource := len(source) == len(previous) && (len(source) == 0 || &source[0] == &previous[0])
+	if !sameSource {
+		if !reflect.DeepEqual(source, previous) {
+			a.workflowUI.directories = nil
+		}
+		a.workflowUI.directorySource = source
+	}
+	if cached, ok := a.workflowUI.directories[sessionID]; ok {
+		return cached
+	}
+	directory := workflow.BuildRunDirectory(source, sessionID, workflow.RunDirectoryLimit)
+	if a.workflowUI.directories == nil || len(a.workflowUI.directories) >= 64 {
+		a.workflowUI.directories = make(map[string]workflow.RunDirectory)
+	}
+	a.workflowUI.directories[sessionID] = directory
+	return directory
 }
 
 type workflowSettingsState struct {
@@ -107,8 +154,8 @@ func (a *App) workflowCompletionCards(c *ui.Context, messageID string, width flo
 // workflowRunCard renders the run card of one run: the kind word, the name,
 // the summary line, the stage line, and the artifact strip.
 func (a *App) workflowRunCard(c *ui.Context, run contracts.WorkflowRun, width float32) {
-	view := workflow.ProjectRun(run)
-	timeline := workflow.BuildTimeline(run)
+	projection := a.workflowProjection(run, true)
+	view, timeline := projection.view, projection.timeline
 	expanded := a.workflowCardExpanded(run.ID)
 	p := a.palette
 	ui.Column(c.Key("workflow-card:"+run.ID)).FillWidth().MaxWidth(width).Gap(8).

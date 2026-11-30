@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"crypto/rand"
 	"slices"
 	"strconv"
@@ -31,6 +32,7 @@ type runtimeSettingsState struct {
 }
 
 type runtimeModelDraft struct {
+	lookupCancel    context.CancelFunc
 	key             string
 	model           model.Model
 	context, output string

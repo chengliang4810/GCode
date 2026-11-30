@@ -20,7 +20,7 @@ func resultHash(text string) string {
 }
 
 func imageHash(image model.Image) string {
-	return resultHash(fmt.Sprintf("%s:%d:%d:%s", image.MIME, image.Width, image.Height, resultHash(image.Data)))
+	return resultHash(fmt.Sprintf("%s:%d:%d:%s", image.MIME, image.Width, image.Height, image.DataSHA256()))
 }
 
 // Decisions are made only for the new result. Searching the current context,

@@ -627,16 +627,6 @@ func (a *App) saveModelMetadata() {
 	state.errorText = a.t("The provider no longer exists.")
 }
 
-func protocolLabel(protocol model.Protocol) string {
-	switch protocol {
-	case model.Responses:
-		return "OpenAI Responses"
-	case model.Messages:
-		return "Anthropic Messages"
-	default:
-		return "OpenAI Chat Completions"
-	}
-}
 func parseTokenLimit(value string) (int, string) {
 	if strings.TrimSpace(value) == "" {
 		return 0, ""

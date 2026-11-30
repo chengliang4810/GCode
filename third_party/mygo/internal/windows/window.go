@@ -640,6 +640,13 @@ func (w *window) message(m uint32, wp, lp uintptr) (uintptr, bool) {
 		if !w.movable {
 			pos.Flags |= swpNoMove
 		}
+		if w.frameless && w.opts.Panel && !w.opts.Resizable {
+			// DefWindowProc applies the system caption minimum to fixed
+			// windows even though WM_NCCALCSIZE removed their caption.
+			// Enforce explicit limits ourselves for these small panels.
+			w.constrainPanelPosition(pos, dpiOf(w.hwnd))
+			return 0, true
+		}
 		return 0, false
 	case wmCommand:
 		if hiword(wp) == 0 && lp == 0 { // a menu item
@@ -1607,4 +1614,22 @@ func boolArg(v bool) uintptr {
 		return 1
 	}
 	return 0
+}
+
+func (w *window) constrainPanelPosition(pos *windowPos, dpi int) {
+	if w.fullScreen || pos.Flags&swpNoSize != 0 {
+		return
+	}
+	if w.minW > 0 {
+		pos.CX = max(pos.CX, toPx(w.minW, dpi))
+	}
+	if w.minH > 0 {
+		pos.CY = max(pos.CY, toPx(w.minH, dpi))
+	}
+	if w.maxW > 0 {
+		pos.CX = min(pos.CX, toPx(w.maxW, dpi))
+	}
+	if w.maxH > 0 {
+		pos.CY = min(pos.CY, toPx(w.maxH, dpi))
+	}
 }

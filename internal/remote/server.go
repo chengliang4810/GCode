@@ -2,7 +2,6 @@
 package remote
 
 import (
-	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/json"
@@ -230,5 +229,3 @@ func writeJSON(w http.ResponseWriter, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(value)
 }
-
-func Shutdown(ctx context.Context, server *http.Server) error { return server.Shutdown(ctx) }

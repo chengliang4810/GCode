@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -139,10 +140,13 @@ func TestProviderModelFetchMetadataSelectionAndManualOverrides(t *testing.T) {
 	app.route, app.section = "settings", "Model settings"
 	app.modelsUI.inlineID, app.modelsUI.selected = provider.ID, provider.ID
 	queries := []string{}
+	var queriesMu sync.Mutex
 	app.service = fetchedMetadataService{Service: core, lookup: func(ctx context.Context, query modelcatalog.Query) (modelcatalog.Metadata, error) {
+		queriesMu.Lock()
 		queries = append(queries, query.ID)
+		queriesMu.Unlock()
 		if query.BaseURL != provider.BaseURL {
-			t.Fatalf("lookup lost provider URL: %+v", query)
+			t.Errorf("lookup lost provider URL: %+v", query)
 		}
 		return modelcatalog.Metadata{Found: query.ID == "known", ContextWindow: 65536, MaxOutput: 8192,
 			InputTypes: []string{"text", "image"}, ReasoningLevels: []string{"minimal", "low", "high"}}, nil
@@ -151,6 +155,7 @@ func TestProviderModelFetchMetadataSelectionAndManualOverrides(t *testing.T) {
 		Models: []string{"known", "unknown", "existing"}, StartedAt: time.Now()}
 	app.modelsUI.fetchDialogOpen = true
 	app.syncModelFetchDialog()
+	slices.Sort(queries)
 	if !slices.Equal(queries, []string{"known", "unknown"}) {
 		t.Fatalf("new models were not queried immediately: %v", queries)
 	}

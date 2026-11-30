@@ -23,6 +23,31 @@ func selectableAt(t *testing.T, tt *Tester, text string, at int) (float32, float
 	return 0, 0
 }
 
+func TestSelectionSpansReuseStableVisibleParagraphs(t *testing.T) {
+	text := "Alpha beta"
+	tt := coreNewTester(func(c *context) {
+		coreColumn(c).Selectable().Padding(12).Gap(8).Children(func() { coreText(c, text); coreText(c, "Gamma delta") })
+	}, 300, 150)
+	x, y := selectableAt(t, tt, "Alpha beta", 2)
+	tt.Press(x, y)
+	x, y = selectableAt(t, tt, "Gamma delta", 5)
+	tt.Move(x, y)
+	tt.Release(x, y)
+	first := tt.rt.selection.spans
+	if len(first) != 2 {
+		t.Fatalf("expected two selected paragraphs, got %d", len(first))
+	}
+	tt.Frame()
+	if &tt.rt.selection.spans[0] != &first[0] {
+		t.Fatal("unchanged visible selection reallocated spans")
+	}
+	text = "Omega beta"
+	tt.Frame()
+	if len(tt.rt.selection.spans) > 0 && tt.rt.selection.spans[0].text != text {
+		t.Fatal("text change retained stale selected source")
+	}
+}
+
 func TestSelectableContainerMultiClick(t *testing.T) {
 	tt := coreNewTester(func(c *context) {
 		coreColumn(c).Selectable().Padding(12).Gap(8).Children(func() {

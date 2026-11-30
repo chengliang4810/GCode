@@ -76,3 +76,15 @@ func TestSubscriptionDispatchCancellationReleasesWorker(t *testing.T) {
 		t.Fatal("canceled event was applied")
 	}
 }
+
+func TestSubscriptionDispatchFiltersBeforePosting(t *testing.T) {
+	events := make(chan contracts.Event, 2)
+	events <- contracts.Event{Kind: "message.delta", SessionID: "hidden"}
+	events <- contracts.Event{Kind: "run.finished"}
+	close(events)
+	posts := 0
+	dispatchSubscriptionEvents(t.Context(), events, func(fn func()) { posts++; fn() }, func(contracts.Event) {}, func(event contracts.Event) bool { return event.Kind != "message.delta" })
+	if posts != 1 {
+		t.Fatalf("posted %d callbacks, want one visible change", posts)
+	}
+}

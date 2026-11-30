@@ -6,6 +6,7 @@ import (
 )
 
 type sidebarState struct {
+	projection            sidebarProjectionCache
 	mobileOpen            bool
 	selection             int
 	selectedSession       string

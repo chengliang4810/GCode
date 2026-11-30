@@ -152,10 +152,10 @@ func TestStdioHostScratchPathsRemainUsableWhileExplicitCredentialsStayPrivate(t 
 	if structured["path"] != artifact || structured["uri"] != artifactURI || structured["tmp"] != scratch {
 		t.Fatalf("structured artifact references changed: %s", data)
 	}
-	if structured["temp"] != "[redacted]" || structured["token"] != "[redacted]" || structured["member"] != "[redacted]" {
+	if structured["temp"] != "explicit-temp-override" || structured["token"] != "[redacted]" || structured["member"] != "[redacted]" {
 		t.Fatalf("explicit environment priority or credential redaction changed: %s", data)
 	}
-	for _, secret := range []string{"saved-token-private", "list-member-private", "explicit-temp-override"} {
+	for _, secret := range []string{"saved-token-private", "list-member-private"} {
 		if strings.Contains(output.Text, secret) || strings.Contains(string(data), secret) {
 			t.Fatalf("explicit credential leaked: %s %s", output.Text, data)
 		}
@@ -171,6 +171,9 @@ func TestMCPProtocolChild(t *testing.T) {
 		return
 	}
 	mode := os.Args[len(os.Args)-1]
+	if mode == "slow-modern" {
+		time.Sleep(1800 * time.Millisecond)
+	}
 	scanner := bufio.NewScanner(os.Stdin)
 	encoder := json.NewEncoder(os.Stdout)
 	for scanner.Scan() {
@@ -195,7 +198,7 @@ func TestMCPProtocolChild(t *testing.T) {
 			}
 			result = map[string]any{"supportedVersions": []string{ModernProtocolVersion}, "capabilities": map[string]any{"tools": map[string]any{}}, "resultType": "complete"}
 		case "initialize":
-			if mode == "modern" {
+			if mode == "modern" || mode == "slow-modern" {
 				os.Exit(5)
 			}
 			result = map[string]any{"protocolVersion": LatestHandshakeVersion}
@@ -234,4 +237,19 @@ func TestMCPProtocolChild(t *testing.T) {
 		_ = encoder.Encode(envelope{JSONRPC: "2.0", ID: request.ID, Result: raw})
 	}
 	os.Exit(0)
+}
+
+func TestAutoDiscoveryAllowsColdModernStdioStartup(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := ConnectWithOptions(t.Context(), Config{Name: "slow-child", Command: exe, Args: []string{"-test.run=^TestMCPProtocolChild$", "--", "slow-modern"}, ProcessEnv: map[string]string{"GCODE_MCP_PROTOCOL_FIXTURE": "enabled-protocol-fixture"}}, t.TempDir(), Options{ProtocolVersion: "auto"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	if client.ProtocolVersion() != ModernProtocolVersion {
+		t.Fatalf("cold server was downgraded: %s", client.ProtocolVersion())
+	}
 }

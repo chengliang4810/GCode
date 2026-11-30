@@ -30,7 +30,7 @@ type Config struct {
 	// SensitiveValues is host-owned runtime metadata, never persisted or sent to a server.
 	SensitiveValues []string `json:"-"`
 	// ProcessEnv holds nonsecret host defaults for the stdio child process.
-	// Explicit Env values take priority and retain their credential semantics.
+	// Explicit Env values take priority; credential-named values are private.
 	ProcessEnv map[string]string `json:"-"`
 	ID         string            `json:"id"`
 	Name       string            `json:"name"`
@@ -234,9 +234,7 @@ func ConnectWithOptions(ctx context.Context, config Config, cwd string, options 
 			ProtocolVersions []string       `json:"supportedVersions"`
 			Capabilities     map[string]any `json:"capabilities"`
 		}
-		probeCtx, stopProbe := context.WithTimeout(handshakeCtx, 1500*time.Millisecond)
-		err := c.call(probeCtx, "server/discover", map[string]any{}, &discovery)
-		stopProbe()
+		err := c.call(handshakeCtx, "server/discover", map[string]any{}, &discovery)
 		if err == nil {
 			if !contains(discovery.ProtocolVersions, ModernProtocolVersion) {
 				err = errors.New("MCP discovery does not offer the requested modern revision")
@@ -270,8 +268,11 @@ func ConnectWithOptions(ctx context.Context, config Config, cwd string, options 
 		if errors.As(err, &auth) {
 			return nil, err
 		}
-		// A declined or timed-out discovery probe determines an older server era.
-		// It does not retry a failed tool or business operation.
+		// Only a completed protocol response can identify a handshake-era server.
+		// A startup/network timeout does not establish protocol support.
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+			return nil, err
+		}
 		c.setProtocol(LatestHandshakeVersion)
 	}
 	if handshakeVersion(options.ProtocolVersion) {

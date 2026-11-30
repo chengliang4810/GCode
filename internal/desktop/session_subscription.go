@@ -79,6 +79,11 @@ func (a *App) releaseUnrequestedSessionProjections(scope []string) {
 			delete(a.sideTranscripts, id)
 		}
 	}
+	for id := range a.messageProjections {
+		if !requested[id] {
+			delete(a.messageProjections, id)
+		}
+	}
 	for id := range a.streamText {
 		if !requested[id] {
 			delete(a.streamText, id)
@@ -270,8 +275,10 @@ func (a *App) refreshSessionSubscription() {
 		events, err := service.Subscribe(ctx, captured...)
 		if err != nil {
 			if ctx.Err() != nil {
+				cancel()
 				return
 			}
+			cancel()
 			window.Update(func() {
 				if a.closed || generation != a.sessionSubscriptionGeneration {
 					return
@@ -289,6 +296,8 @@ func (a *App) refreshSessionSubscription() {
 				return
 			}
 			a.applyEvent(event)
+		}, func(event contracts.Event) bool {
+			return event.Kind != "message.delta" || slices.Contains(captured, event.SessionID)
 		})
 	}()
 }

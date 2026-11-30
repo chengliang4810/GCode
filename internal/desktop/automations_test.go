@@ -227,3 +227,29 @@ func TestAutomationMasterDetailLayout(t *testing.T) {
 		}
 	}
 }
+
+func TestAutomationHistoryPagesKeepAllRunsAccessible(t *testing.T) {
+	runs := make([]contracts.AutomationRun, 1001)
+	for i := range runs {
+		runs[i] = contracts.AutomationRun{ID: fmt.Sprint(i), AutomationID: "job"}
+	}
+	seen := map[string]bool{}
+	for page := 0; ; page++ {
+		rows, more := automationRunPage(runs, "job", page)
+		if len(rows) > automationHistoryPageSize {
+			t.Fatal("history page built too many run cards")
+		}
+		for _, run := range rows {
+			if seen[run.ID] {
+				t.Fatal("history page duplicated a run")
+			}
+			seen[run.ID] = true
+		}
+		if !more {
+			break
+		}
+	}
+	if len(seen) != len(runs) {
+		t.Fatalf("only %d/%d runs reachable", len(seen), len(runs))
+	}
+}

@@ -51,7 +51,7 @@ func TestProcessEnvironmentStaysAtOwningRoot(t *testing.T) {
 func TestMCPProcessEnvironmentKeepsExplicitUserPriority(t *testing.T) {
 	defaults := map[string]string{"TEMP": "host-scratch", "TMP": "host-scratch", "TMPDIR": "host-scratch"}
 	original := mcp.Config{
-		Env:        map[string]string{"TEMP": "user-directory", "CUSTOM": "user"},
+		Env:        map[string]string{"TEMP": "user-directory", "CUSTOM": "user", "CUSTOM_TOKEN": "private-token"},
 		ProcessEnv: map[string]string{"HOST_SETTING": "host-setting"},
 	}
 	merged := mcpProcessEnvironment(original, defaults)
@@ -61,13 +61,13 @@ func TestMCPProcessEnvironmentKeepsExplicitUserPriority(t *testing.T) {
 	merged.Env["CUSTOM"] = "modified"
 	merged.ProcessEnv["HOST_SETTING"] = "modified"
 	merged.ProcessEnv["TMP"] = "modified"
-	if original.Env["CUSTOM"] != "user" || len(original.Env) != 2 {
+	if original.Env["CUSTOM"] != "user" || len(original.Env) != 3 {
 		t.Fatal("runtime defaults mutated persistent MCP configuration")
 	}
 	if original.ProcessEnv["HOST_SETTING"] != "host-setting" || defaults["TMP"] != "host-scratch" {
 		t.Fatal("runtime defaults retain mutable map aliases")
 	}
-	if got := mcp.SanitizeText("host-scratch/artifact.json user-directory", merged); got != "host-scratch/artifact.json [redacted]" {
+	if got := mcp.SanitizeText("host-scratch/artifact.json user-directory private-token", merged); got != "host-scratch/artifact.json user-directory [redacted]" {
 		t.Fatalf("host scratch and explicit credentials were conflated: %s", got)
 	}
 	wire, err := json.Marshal(merged)

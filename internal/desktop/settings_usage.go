@@ -48,7 +48,6 @@ func (a *App) refreshAppUsage() {
 	state.errorText = ""
 	// Snapshots are immutable projections; event application copies changed
 	// slices. The worker owns only that projection, never UI contexts/elements.
-	revision := a.state.Revision
 	a.backgroundTask(func() func() {
 		usage, err := reader.ReadApplicationUsage(a.ctx)
 		return func() {
@@ -68,9 +67,6 @@ func (a *App) refreshAppUsage() {
 			a.syncMenuBarTitle()
 			if a.menuBar.Window != nil {
 				a.menuBar.Window.Invalidate()
-			}
-			if a.state.Revision != revision {
-				a.refreshVisibleAppUsage()
 			}
 		}
 	})

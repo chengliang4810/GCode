@@ -96,6 +96,7 @@ type Cache struct {
 	path       string
 	state      cacheState
 	data       map[string]provider
+	lookup     map[string][]*catalogCandidate
 	source     string
 	client     *http.Client
 	refreshing bool
@@ -189,6 +190,7 @@ func Open(options Options) (*Cache, error) {
 			return nil, fmt.Errorf("restore model catalog refresh state: %w", err)
 		}
 	}
+	c.lookup = buildLookup(c.data)
 	return c, nil
 }
 
@@ -343,8 +345,9 @@ func (c *Cache) Refresh(ctx context.Context) (resultErr error) {
 	if err := storage.WriteJSONBytes(c.path, payload); err != nil {
 		return err
 	}
+	lookup := buildLookup(data)
 	c.mu.Lock()
-	c.data = data
+	c.data, c.lookup = data, lookup
 	c.mu.Unlock()
 	state.ETag, state.LastModified = response.Header.Get("ETag"), response.Header.Get("Last-Modified")
 	return nil
@@ -360,33 +363,58 @@ func (c *Cache) Lookup(ctx context.Context, q Query) (Metadata, error) {
 	defer c.mu.RUnlock()
 	bestRank := 0
 	var result Metadata
-	for _, pid := range slices.Sorted(maps.Keys(c.data)) {
-		p := c.data[pid]
-		for _, key := range slices.Sorted(maps.Keys(p.Models)) {
-			m := p.Models[key]
-			if q.ID == "" || (m.ID != q.ID && key != q.ID && pid+"/"+m.ID != q.ID && m.Canonical != q.ID) {
-				continue
-			}
-			rank := 1
-			if strings.HasPrefix(q.ID, pid+"/") {
-				rank = 3
-			}
-			if sameHost(p.API, q.BaseURL) {
-				rank = 4
-			}
-			if rank <= bestRank {
-				continue
-			}
+	queryURL, _ := url.Parse(q.BaseURL)
+	queryHost := ""
+	if queryURL != nil {
+		queryHost = queryURL.Host
+	}
+	for _, candidate := range c.lookup[q.ID] {
+		pid, m := candidate.provider, candidate.model
+		rank := 1
+		if strings.HasPrefix(q.ID, pid+"/") {
+			rank = 3
+		}
+		if candidate.host != "" && strings.EqualFold(candidate.host, queryHost) {
+			rank = 4
+		}
+		if rank > bestRank {
 			result, bestRank = metadata(pid, m), rank
 		}
 	}
+
 	return result, nil
 }
 
-func sameHost(left, right string) bool {
-	a, errA := url.Parse(left)
-	b, errB := url.Parse(right)
-	return errA == nil && errB == nil && a.Host != "" && strings.EqualFold(a.Host, b.Host)
+type catalogCandidate struct {
+	provider string
+	host     string
+	model    entry
+}
+
+// Candidate order preserves the deterministic provider/key tie break. Build it
+// once per catalog replacement; a lookup never sorts or scans unrelated models.
+func buildLookup(data map[string]provider) map[string][]*catalogCandidate {
+	index := make(map[string][]*catalogCandidate)
+	for _, pid := range slices.Sorted(maps.Keys(data)) {
+		p := data[pid]
+		providerURL, _ := url.Parse(p.API)
+		host := ""
+		if providerURL != nil {
+			host = providerURL.Host
+		}
+		for _, key := range slices.Sorted(maps.Keys(p.Models)) {
+			m := p.Models[key]
+			candidate := &catalogCandidate{provider: pid, host: host, model: m}
+			aliases := []string{m.ID, key, pid + "/" + m.ID, m.Canonical}
+			for i, alias := range aliases {
+				if alias == "" || slices.Contains(aliases[:i], alias) {
+					continue
+				}
+				index[alias] = append(index[alias], candidate)
+			}
+		}
+	}
+	return index
 }
 
 func metadata(provider string, m entry) Metadata {

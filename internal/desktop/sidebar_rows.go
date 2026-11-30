@@ -4,11 +4,37 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/i18n"
+	"maps"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
 	"time"
 )
+
+type sidebarProjectionCache struct {
+	sessions []contracts.Session
+	projects []contracts.Project
+	devices  []contracts.Device
+	groups   []contracts.SessionGroup
+	expanded map[string]bool
+	limits   map[string]int
+	key      sidebarProjectionKey
+	rows     []sidebarRow
+	valid    bool
+}
+
+type sidebarProjectionKey struct {
+	query, grouping, language, session, rename, reveal, revealGroup, day string
+	projectsClosed, conversationsClosed                                  bool
+}
+
+func sameImmutableRows[T any](a, b []T) bool {
+	if len(a) == len(b) && (len(a) == 0 || &a[0] == &b[0]) {
+		return true
+	}
+	return reflect.DeepEqual(a, b)
+}
 
 // visibleSessions lists active top-level conversations ordered by last update.
 // Archived conversations stay out of every sidebar view; they live in settings.
@@ -19,9 +45,11 @@ func (a *App) visibleSessions() []contracts.Session {
 		if session.Archived || !session.TopLevel() {
 			continue
 		}
-		text := session.Title + " " + session.Branch + " " + a.projectNameFor(session.ProjectID) + " " + a.deviceNameFor(session.DeviceID)
-		if query != "" && !strings.Contains(strings.ToLower(text), query) {
-			continue
+		if query != "" {
+			text := session.Title + " " + session.Branch + " " + a.projectNameFor(session.ProjectID) + " " + a.deviceNameFor(session.DeviceID)
+			if !strings.Contains(strings.ToLower(text), query) {
+				continue
+			}
 		}
 		result = append(result, session)
 	}
@@ -84,6 +112,17 @@ type sidebarRow struct {
 // the project accordion, user-defined groups, the update timeline, or device
 // groups. Archived data never renders here.
 func (a *App) sidebarRows() []sidebarRow {
+	cache := &a.sidebarUI.projection
+	key := sidebarProjectionKey{a.search, a.state.Settings.SidebarGrouping, a.state.Settings.General.Language, a.sessionID, a.sidebarUI.renameID, a.sidebarUI.revealID, a.sidebarUI.revealGroup, a.now().Format("2006-01-02"), a.sidebarUI.projectsClosed, a.sidebarUI.conversationsClosed}
+	if cache.valid && key == cache.key && maps.Equal(cache.expanded, a.expanded) && maps.Equal(cache.limits, a.sidebarUI.limits) && slices.Equal(cache.sessions, a.state.Sessions) && sameImmutableRows(cache.projects, a.state.Projects) && slices.Equal(cache.devices, a.state.Devices) && slices.Equal(cache.groups, a.state.SessionGroups) {
+		return cache.rows
+	}
+	rows := a.buildSidebarRows()
+	*cache = sidebarProjectionCache{sessions: slices.Clone(a.state.Sessions), projects: slices.Clone(a.state.Projects), devices: slices.Clone(a.state.Devices), groups: slices.Clone(a.state.SessionGroups), expanded: maps.Clone(a.expanded), limits: maps.Clone(a.sidebarUI.limits), key: key, rows: rows, valid: true}
+	return rows
+}
+
+func (a *App) buildSidebarRows() []sidebarRow {
 	switch a.state.Settings.SidebarGrouping {
 	case "grouped":
 		return a.groupedSidebarRows()

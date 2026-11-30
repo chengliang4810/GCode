@@ -94,3 +94,23 @@ func TestTranscriptFileIndexPreservesPathSemantics(t *testing.T) {
 		}
 	}
 }
+
+func TestTranscriptFileIndexSurvivesUnrelatedSnapshotAndSameCountRename(t *testing.T) {
+	a := linkTestApp(t)
+	project := a.state.Projects[0]
+	cached := a.transcriptFiles(project)
+	next := a.state
+	next.Revision++
+	a.apply(next)
+	if a.transcriptFiles(project) != cached {
+		t.Fatal("unrelated snapshot rebuilt file index")
+	}
+	next = a.state
+	next.Revision++
+	next.Files = slices.Clone(next.Files)
+	next.Files[0].Path = "renamed-file.md"
+	a.apply(next)
+	if a.transcriptFiles(project) == cached {
+		t.Fatal("same-count rename left stale file index")
+	}
+}

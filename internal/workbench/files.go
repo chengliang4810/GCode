@@ -20,10 +20,14 @@ func (s *State) codeFont() ui.Font {
 }
 
 func (s *State) visibleFile(file contracts.File) bool {
-	if file.ProjectID != s.ProjectID {
+	return visibleFileFor(file, s.ProjectID, s.snapshot.Settings.Files.ShowHidden)
+}
+
+func visibleFileFor(file contracts.File, projectID string, showHidden bool) bool {
+	if file.ProjectID != projectID {
 		return false
 	}
-	if !s.snapshot.Settings.Files.ShowHidden {
+	if !showHidden {
 		for _, part := range strings.Split(strings.ReplaceAll(file.Path, "\\", "/"), "/") {
 			if strings.HasPrefix(part, ".") && part != "." && part != ".." {
 				return false
@@ -36,10 +40,12 @@ func (s *State) visibleFile(file contracts.File) bool {
 func (s *State) filesIn(parent string) []contracts.File {
 	if s.fileChildrenIndex == nil || s.fileIndexProject != s.ProjectID || s.fileIndexHidden != s.snapshot.Settings.Files.ShowHidden {
 		s.fileChildrenIndex = make(map[string][]contracts.File)
+		s.fileByID = make(map[string]int)
 		s.fileIndexProject = s.ProjectID
 		s.fileIndexHidden = s.snapshot.Settings.Files.ShowHidden
-		for _, file := range s.explorerFiles() {
+		for i, file := range s.explorerFiles() {
 			if s.visibleFile(file) {
+				s.fileByID[file.ID] = i
 				s.fileChildrenIndex[file.ParentID] = append(s.fileChildrenIndex[file.ParentID], file)
 			}
 		}

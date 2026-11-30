@@ -58,13 +58,7 @@ func (s *State) refreshFileSearch() {
 		return
 	}
 	if s.sessionFiles.active {
-		query := strings.ToLower(strings.TrimSpace(s.fileSearch))
-		for _, file := range s.explorerFiles() {
-			if s.visibleFile(file) && strings.Contains(strings.ToLower(file.Path), query) {
-				s.search.result.Files = append(s.search.result.Files, contracts.FileSearchMatch{FileID: file.ID, Path: file.Path, Kind: file.Kind})
-			}
-		}
-		s.rebuildSearchRows()
+		s.refreshSessionFileSearch()
 		return
 	}
 	service, ok := s.backend.(contracts.WorkspaceSearchService)
@@ -111,20 +105,76 @@ func (s *State) refreshFileSearch() {
 		win.Update(func() { finish(result, err) })
 	}()
 }
-func (s *State) rebuildSearchRows() {
-	byID := map[string]contracts.File{}
-	for _, file := range s.explorerFiles() {
-		if s.visibleFile(file) {
-			byID[file.ID] = file
+
+func (s *State) refreshSessionFileSearch() {
+	ctx, cancel := context.WithCancel(s.ctx)
+	s.search.cancel, s.search.loading = cancel, true
+	query := strings.ToLower(strings.TrimSpace(s.fileSearch))
+	files, projectID, hidden := s.explorerFiles(), s.ProjectID, s.snapshot.Settings.Files.ShowHidden
+	generation := s.search.generation
+	finish := func(result contracts.WorkspaceSearchResult) {
+		defer cancel()
+		if s.closed.Load() || ctx.Err() != nil || s.search.generation != generation || s.ProjectID != projectID {
+			return
 		}
+		s.search.loading, s.search.cancel = false, nil
+		s.search.result = result
+		s.rebuildSearchRows()
 	}
+	work := func() contracts.WorkspaceSearchResult {
+		result := contracts.WorkspaceSearchResult{}
+		for _, file := range files {
+			if ctx.Err() != nil {
+				break
+			}
+			if visibleFileFor(file, projectID, hidden) && strings.Contains(strings.ToLower(file.Path), query) {
+				result.Files = append(result.Files, contracts.FileSearchMatch{FileID: file.ID, Path: file.Path, Kind: file.Kind})
+				if len(result.Files) == 200 {
+					break
+				}
+			}
+		}
+		return result
+	}
+	if s.win == nil {
+		finish(work())
+		return
+	}
+	window := s.win
+	go func() {
+		timer := time.NewTimer(200 * time.Millisecond)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+		}
+		result := work()
+		if ctx.Err() == nil {
+			window.Update(func() { finish(result) })
+		}
+	}()
+}
+func (s *State) rebuildSearchRows() {
+	s.filesIn("") // Prepare the same versioned hierarchy used by the explorer.
+	files := s.explorerFiles()
 	included := map[string]bool{}
 	for _, found := range s.search.result.Files {
-		for file, ok := byID[found.FileID]; ok && !included[file.ID]; file, ok = byID[file.ParentID] {
+		id := found.FileID
+		for {
+			index, ok := s.fileByID[id]
+			if !ok || index >= len(files) {
+				break
+			}
+			file := files[index]
+			if included[file.ID] {
+				break
+			}
 			included[file.ID] = true
 			if file.ParentID == "" {
 				break
 			}
+			id = file.ParentID
 		}
 	}
 	s.search.rows = nil

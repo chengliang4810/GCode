@@ -19,9 +19,14 @@ have independent owned nested data; no rendering contexts or elements cross into
 the core. MyGo schedules updates through `Window.Update`.
 
 A subscription begins with a complete snapshot. `message.changed` replaces one
-message; `message.delta` appends text or reasoning to a message block. Other state
-changes carry complete snapshots. A slow subscriber receives a fresh snapshot
-instead of an undetectable event gap. Remote reconnection sends `Last-Event-ID`
+message; `message.delta` appends text or reasoning to a message block. Later state
+events may omit unchanged `Files`, `WorkflowRuns`, and `AutomationRuns` collections
+with the corresponding `filesUnchanged`, `workflowRunsUnchanged`, and
+`automationRunsUnchanged` flags. Consumers retain their previous collection only
+when its flag is true; an empty collection without that flag replaces the old
+one. Collection generations track delivery separately for each subscriber.
+A slow subscriber receives a complete fresh snapshot and resets its delivered
+generations instead of an undetectable event gap. Remote reconnection sends `Last-Event-ID`
 and replays the bounded in-memory event window for the same host epoch, then sends
 an authoritative scoped snapshot. An expired cursor, oversized gap or restarted
 host skips replay and rebuilds from the snapshot; there is no cross-restart
@@ -236,6 +241,12 @@ managed resource reference includes its storage root identity, so changing the
 active root does not redirect historical reads. Live imports accept PNG/JPEG/GIF
 images and UTF-8 text, with 24 MiB per item, 20 items, 96 MiB per batch and image
 pixel/dimension limits. This is narrower than the historical mock media showcase.
+Discarding a draft import sends `attachment.release` with its ID. The core
+collects it only after checking current and unloaded historical conversations,
+queues and workflow references. Deleting the last referencing conversation also
+collects its attachments and owned tool output; fork references retain source
+output files until their last history is deleted. An unavailable historical root
+prevents collection rather than authorizing deletion of an unverified resource.
 原始图片保持不变；首次模型请求前在后台复用 Read 的图片处理，限制最长边 2048 像素、
 单图 Base64 4 MiB，并提交模型表示到执行历史。用户附件与工具图片只在当前有效上下文内
 按内容去重，同一条消息内也去重；提问、原件路径与引用保留。压缩移除原图后允许重新读图，

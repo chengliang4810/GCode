@@ -162,3 +162,21 @@ func TestGlobWalkRootPrunesToLiteralDirectories(t *testing.T) {
 		}
 	}
 }
+
+func TestGlobOptimizedRootHonorsAncestorIgnoredDirectories(t *testing.T) {
+	for _, tc := range []struct{ name, ignorePath, ignore string }{
+		{"above search root", ".gitignore", "hidden/\n"},
+		{"intermediate directory", "repo/hidden/.gitignore", "nested/\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			top := t.TempDir()
+			writeSearchFixture(t, top, map[string]string{tc.ignorePath: tc.ignore, "repo/hidden/nested/secret.txt": "fixture"})
+			root := filepath.Join(top, "repo")
+			raw, _ := json.Marshal(map[string]string{"pattern": "hidden/nested/*.txt"})
+			result, err := (globTool{}).Execute(t.Context(), root, raw)
+			if err != nil || result.Text != "No matches." {
+				t.Fatalf("ignored subtree leaked: %q %v", result.Text, err)
+			}
+		})
+	}
+}

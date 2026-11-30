@@ -2,7 +2,6 @@ package mcp
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"mime"
@@ -89,7 +88,4 @@ func (c *Client) closeNotifications() {
 		close(c.notifications)
 		c.notificationsClosed = true
 	}
-}
-func (c *Client) publishNotification(method string, params json.RawMessage) {
-	c.enqueueNotification(Notification{Method: c.scrub(method), Params: c.sanitizeJSON(params)})
 }

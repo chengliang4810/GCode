@@ -54,14 +54,32 @@ func (e *Engine) startWorkflowExecutionLocked(runID string) {
 	}()
 }
 
-// cancelWorkflowExecution 停止调度，并等待其观察循环退出。
+// cancelWorkflowExecution signals the scheduler and all accepted actor runs.
+// The caller holds mu; workers are joined by Close, never while holding mu.
 func (e *Engine) cancelWorkflowExecution(runID string) {
 	task := e.workflowTasks[runID]
-	if task == nil {
+	if task != nil {
+		task.cancel()
+	}
+	if index := e.workflowRunIndex(runID); index >= 0 {
+		for _, actor := range e.state.WorkflowRuns[index].Actors {
+			e.cancelWorkflowActorRunsLocked(actor.SessionID)
+		}
+	}
+}
+
+func (e *Engine) cancelWorkflowActorRunsLocked(sessionID string) {
+	if sessionID == "" {
 		return
 	}
-	delete(e.workflowTasks, runID)
-	task.cancel()
+	if run := e.runs[sessionID]; run != nil {
+		run.cancel()
+	}
+	for id, run := range e.runs {
+		if run.subagent != nil && run.subagent.parentSessionID == sessionID {
+			e.cancelWorkflowActorRunsLocked(id)
+		}
+	}
 }
 
 // executeWorkflowRun 按阶段声明顺序推进，阶段内按并发度执行实例。
@@ -104,6 +122,9 @@ func (e *Engine) workflowAdvance(runID string) workflow.AdvanceDecision {
 		return workflow.AdvanceDecision{Kind: workflow.AdvanceFinish}
 	}
 	run := &e.state.WorkflowRuns[index]
+	if workflow.IsTerminal(run.Status) {
+		return workflow.AdvanceDecision{Kind: workflow.AdvanceFinish}
+	}
 	decision := workflow.Advance(*run)
 	now := time.Now()
 	switch decision.Kind {
@@ -166,6 +187,9 @@ func (e *Engine) workflowEnterPhase(runID, phaseID string) {
 		return
 	}
 	run := &e.state.WorkflowRuns[index]
+	if workflow.IsTerminal(run.Status) {
+		return
+	}
 	now := time.Now()
 	if run.Status == contracts.WorkflowStatusPending {
 		run.Status = contracts.WorkflowStatusRunning
@@ -212,7 +236,9 @@ func (e *Engine) executeWorkflowPhase(ctx context.Context, task *workflowTask, p
 		}(actor)
 	}
 	wg.Wait()
-	e.workflowSettlePhase(task.runID, phaseID)
+	if ctx.Err() == nil {
+		e.workflowSettlePhase(task.runID, phaseID)
+	}
 	return ctx.Err()
 }
 
@@ -298,6 +324,9 @@ func (e *Engine) workflowActorSession(runID string, actor contracts.WorkflowActo
 		return contracts.Session{}, errors.New("workflow run not found")
 	}
 	run := e.state.WorkflowRuns[index]
+	if workflow.IsTerminal(run.Status) {
+		return contracts.Session{}, context.Canceled
+	}
 	base := contracts.Session{}
 	if baseIndex := e.sessionIndex(run.SessionID); baseIndex >= 0 {
 		base = e.state.Sessions[baseIndex]
@@ -409,6 +438,10 @@ func (e *Engine) workflowAskActor(ctx context.Context, sessionID, runID string, 
 	requestID := fmt.Sprintf("%s-%s", runID, actor.ID)
 	send := contracts.SendRequest{SessionID: sessionID, Text: text, RequestID: requestID + "-" + fmt.Sprint(time.Now().UnixNano())}
 	e.mu.Lock()
+	if ctx.Err() != nil {
+		e.mu.Unlock()
+		return "", ctx.Err()
+	}
 	err := e.sendWorkflowActorLocked(send)
 	e.mu.Unlock()
 	if err != nil {
@@ -478,6 +511,10 @@ func (e *Engine) workflowAwaitQuestion(ctx context.Context, task *workflowTask, 
 	e.mu.Lock()
 	if index := e.workflowRunIndex(runID); index >= 0 {
 		run := &e.state.WorkflowRuns[index]
+		if ctx.Err() != nil || workflow.IsTerminal(run.Status) {
+			e.mu.Unlock()
+			return "", context.Canceled
+		}
 		run.Questions = append(run.Questions, contracts.WorkflowQuestion{
 			ID: questionID, RunID: run.ID, ActorID: actor.ID, Text: text, Status: "asked", AskedAt: now,
 		})
@@ -522,6 +559,10 @@ func (e *Engine) workflowAwaitHole(ctx context.Context, task *workflowTask, runI
 	e.mu.Lock()
 	if index := e.workflowRunIndex(runID); index >= 0 {
 		run := &e.state.WorkflowRuns[index]
+		if ctx.Err() != nil || workflow.IsTerminal(run.Status) {
+			e.mu.Unlock()
+			return "", context.Canceled
+		}
 		run.Holes = append(run.Holes, contracts.WorkflowHole{
 			ID: holeID, RunID: run.ID, PhaseID: phaseID, ParentID: actor.ID, Title: title, Status: contracts.WorkflowHoleWaiting, CreatedAt: now,
 		})
@@ -590,6 +631,9 @@ func (e *Engine) startWorkflowActor(runID string, actor contracts.WorkflowActor,
 		return
 	}
 	run := &e.state.WorkflowRuns[index]
+	if workflow.IsTerminal(run.Status) {
+		return
+	}
 	for i := range run.Actors {
 		if run.Actors[i].ID != actor.ID {
 			continue
@@ -622,6 +666,9 @@ func (e *Engine) finishWorkflowActor(runID string, actor contracts.WorkflowActor
 		return
 	}
 	run := &e.state.WorkflowRuns[index]
+	if workflow.IsTerminal(run.Status) {
+		return
+	}
 	for i := range run.Actors {
 		if run.Actors[i].ID != actor.ID {
 			continue
@@ -685,6 +732,9 @@ func (e *Engine) workflowSettlePhase(runID, phaseID string) {
 		return
 	}
 	run := &e.state.WorkflowRuns[index]
+	if workflow.IsTerminal(run.Status) {
+		return
+	}
 	refreshWorkflowPhaseCounts(run, phaseID)
 	for i := range run.Phases {
 		if run.Phases[i].ID != phaseID {
@@ -723,6 +773,9 @@ func (e *Engine) publishWorkflowArtifacts(runID string, actor contracts.Workflow
 		return
 	}
 	run := &e.state.WorkflowRuns[index]
+	if workflow.IsTerminal(run.Status) {
+		return
+	}
 	for _, draft := range drafts {
 		artifact := contracts.WorkflowArtifact{
 			ID: id("workflow-artifact"), RunID: run.ID, Name: draft.Name, Content: draft.Content,
@@ -891,5 +944,5 @@ func (e *Engine) workflowRunView(runID string) (contracts.WorkflowRun, bool) {
 	if index < 0 {
 		return contracts.WorkflowRun{}, false
 	}
-	return e.state.WorkflowRuns[index], true
+	return contracts.CloneWorkflowRun(e.state.WorkflowRuns[index]), true
 }

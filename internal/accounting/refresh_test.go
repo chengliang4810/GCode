@@ -1,12 +1,48 @@
 package accounting
 
 import (
+	"reflect"
 	"testing"
 	"time"
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
 )
+
+func TestRefreshTurnBucketsMatchIndependentOwnMetrics(t *testing.T) {
+	start := time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)
+	state := contracts.Snapshot{
+		Sessions: []contracts.Session{{ID: "main"}, {ID: "other"}},
+		Messages: map[string][]contracts.Message{"main": {
+			{ID: "a", TurnID: "one", Role: "assistant", ModelID: "p/m"},
+			{ID: "b", SessionID: "main", TurnID: "missing", Role: "assistant", ModelID: "p/m"},
+			{ID: "copied", SessionID: "other", TurnID: "one", Role: "assistant", ModelID: "p/m"},
+			{ID: "c", SessionID: "main", TurnID: "request-only", Role: "assistant", ModelID: "q/m"},
+			{ID: "orphan", SessionID: "main", TurnID: "no-execution", Role: "assistant", ModelID: "q/m"},
+		}},
+		ModelRequests: []contracts.ModelRequest{
+			metricsRequest("main", "one", "p", "P", "m", model.Usage{Known: true, Input: 10}, time.Second),
+			metricsRequest("main", "", "p", "P", "naming", model.Usage{Known: true, Input: 2}, time.Second),
+			metricsRequest("other", "one", "p", "P", "m", model.Usage{Known: true, Input: 999}, time.Second),
+			metricsRequest("main", "request-only", "q", "Q", "m", model.Usage{Known: true, Input: 3}, time.Second),
+		},
+		Runs: []contracts.Run{
+			{ID: "one", SessionID: "main", StartedAt: start, FinishedAt: finishedAt(start, time.Second), Status: "completed"},
+			{ID: "missing", SessionID: "main", StartedAt: start.Add(time.Second), Status: "running"},
+			{ID: "one", SessionID: "other", StartedAt: start, FinishedAt: finishedAt(start, time.Hour), Status: "completed"},
+		},
+	}
+	wantOwn := Own("main", "", state.Messages["main"], state.ModelRequests, state.Runs)
+	wantTurns := make(map[string]contracts.ExecutionMetrics)
+	for _, turn := range []string{"one", "missing", "request-only"} {
+		wantTurns[turn] = Own("main", turn, state.Messages["main"], state.ModelRequests, state.Runs)
+	}
+	Refresh(&state, []string{"main"})
+	got := state.Metrics["main"]
+	if !reflect.DeepEqual(got.Own, wantOwn) || !reflect.DeepEqual(got.OwnTurns, wantTurns) {
+		t.Fatalf("bucketed metrics changed ownership or turn semantics:\ngot=%+v\nwant=%+v", got, wantTurns)
+	}
+}
 
 func TestRefreshUsesSavedChildAndUnloadedAncestorSummaries(t *testing.T) {
 	snapshot := contracts.Snapshot{

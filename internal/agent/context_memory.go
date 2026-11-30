@@ -560,9 +560,12 @@ func contextOriginalText(message model.Message) string {
 }
 
 func runePreview(text string, limit int) string {
-	runes := []rune(text)
-	if len(runes) > limit {
-		return string(runes[:limit]) + "…"
+	count := 0
+	for index := range text {
+		if count == limit {
+			return text[:index] + "…"
+		}
+		count++
 	}
 	return text
 }

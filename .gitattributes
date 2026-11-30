@@ -6,7 +6,8 @@ reference/** -text
 docs/evidence/** -text
 output/** -text
 third_party/mygo.lock.json text eol=lf
-patches/*.patch -text
+# Unified diff payloads include significant context spaces and tabs.
+patches/*.patch -text -whitespace
 scripts/*.sh text eol=lf
 resources/licenses/** -text
 resources/THIRD_PARTY_NOTICES.md -text

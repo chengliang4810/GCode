@@ -409,6 +409,18 @@ func (_handle *Context) InputActivity() InputActivitySnapshot {
 	return _ctx.InputActivity()
 }
 
+// InputPressActivity observes the same window input facts as InputActivity,
+// requesting an otherwise unnecessary build only for received pointer presses.
+// Its interest lasts for the current view; unrelated pointer movement does not
+// rebuild a chat that only needs to acknowledge a press.
+func (_handle *Context) InputPressActivity() InputActivitySnapshot {
+	_ctx := _handle.build()
+	if _ctx == nil {
+		return *new(InputActivitySnapshot)
+	}
+	return _ctx.InputPressActivity()
+}
+
 // Instant reports whether this frame shows animated values at once
 // (DisableAnimations). Views read it to render a change settled in the same
 // frames where its animations are disabled.

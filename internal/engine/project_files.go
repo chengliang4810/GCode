@@ -11,6 +11,52 @@ import (
 
 type projectScan struct {
 	cancel context.CancelFunc
+	rescan bool
+	queued bool
+}
+
+// Automatic refreshes coalesce across a burst of parent/subagent settlements.
+// A running collector is allowed to finish; one trailing pass observes writes
+// accepted while it was collecting instead of repeatedly discarding its work.
+func (e *Engine) scheduleProjectFilesLocked(project contracts.Project) {
+	if e.closed {
+		return
+	}
+	if scan := e.projectScans[project.ID]; scan != nil {
+		if !scan.queued {
+			scan.rescan = true
+		}
+		return
+	}
+	ctx, cancel := context.WithCancel(e.background)
+	scan := &projectScan{cancel: cancel, queued: true}
+	e.projectScans[project.ID] = scan
+	for i := range e.state.Projects {
+		if e.state.Projects[i].ID == project.ID {
+			e.state.Projects[i].FilesState = contracts.LoadLoading
+			e.state.Projects[i].FilesError = ""
+			break
+		}
+	}
+	e.wg.Add(1)
+	go func() {
+		defer e.wg.Done()
+		defer cancel()
+		timer := time.NewTimer(100 * time.Millisecond)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+		}
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		if e.closed || e.projectScans[project.ID] != scan {
+			return
+		}
+		delete(e.projectScans, project.ID)
+		e.startProjectFilesLocked(project)
+	}()
 }
 
 // The host owns accepted scans; a client disconnect does not cancel them.
@@ -66,6 +112,9 @@ func (e *Engine) startProjectFilesLocked(project contracts.Project) {
 			e.state.Projects[index].FilesState = contracts.LoadError
 			e.state.Projects[index].FilesError = "Cannot save project metadata: " + err.Error()
 			log.Printf("project file loading persistence failed: project=%s: %v", project.ID, err)
+		}
+		if scan.rescan {
+			e.scheduleProjectFilesLocked(project)
 		}
 		e.publishLocked(contracts.Event{Kind: "project.files.changed", ResourceID: project.ID})
 	}()

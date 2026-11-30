@@ -7,10 +7,34 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"gcode/internal/contracts"
 	"github.com/egoist/mygo"
 )
+
+type externalFileStoreKey struct{}
+type externalFileStore struct {
+	mu     sync.Mutex
+	closed bool
+	paths  map[string]string
+}
+
+// The store belongs to a client lifetime. Immutable remote resources reuse a
+// downloaded path, so repeated previews reuse the same workbench tab.
+func externalFilesContext(ctx context.Context) context.Context {
+	store := &externalFileStore{paths: make(map[string]string)}
+	context.AfterFunc(ctx, func() {
+		store.mu.Lock()
+		defer store.mu.Unlock()
+		store.closed = true
+		for _, path := range store.paths {
+			_ = os.RemoveAll(filepath.Dir(path))
+		}
+		store.paths = nil
+	})
+	return context.WithValue(ctx, externalFileStoreKey{}, store)
+}
 
 func (a *App) localProjectFolder(project contracts.Project) bool {
 	return project.DeviceID == "local" && (a.state.Runtime == nil || !a.state.Runtime.Remote) &&
@@ -116,6 +140,19 @@ func externalFilePath(ctx context.Context, service contracts.Service, result con
 	if local {
 		return filepath.FromSlash(result.AbsolutePath), nil
 	}
+	store, _ := ctx.Value(externalFileStoreKey{}).(*externalFileStore)
+	key := result.File.AssetRef + "\x00" + result.File.Name
+	if store != nil {
+		store.mu.Lock()
+		cached, closed := store.paths[key], store.closed
+		store.mu.Unlock()
+		if closed {
+			return "", context.Canceled
+		}
+		if cached != "" {
+			return cached, nil
+		}
+	}
 	reader, ok := service.(contracts.ResourceService)
 	if !ok || result.File.AssetRef == "" {
 		return "", errors.New("file download is unavailable")
@@ -131,6 +168,16 @@ func externalFilePath(ctx context.Context, service contracts.Service, result con
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
+	if store != nil {
+		store.mu.Lock()
+		defer store.mu.Unlock()
+		if store.closed || ctx.Err() != nil {
+			return "", context.Canceled
+		}
+		if cached := store.paths[key]; cached != "" {
+			return cached, nil
+		}
+	}
 	directory, err := os.MkdirTemp("", "gcode-external-")
 	if err != nil {
 		return "", err
@@ -139,6 +186,11 @@ func externalFilePath(ctx context.Context, service contracts.Service, result con
 	if err := os.WriteFile(path, data, 0600); err != nil {
 		_ = os.RemoveAll(directory)
 		return "", err
+	}
+	if store != nil {
+		store.paths[key] = path
+	} else {
+		context.AfterFunc(ctx, func() { _ = os.RemoveAll(directory) })
 	}
 	return path, nil
 }

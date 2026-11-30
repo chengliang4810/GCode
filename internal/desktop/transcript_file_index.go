@@ -13,22 +13,27 @@ import (
 // each project path once; inline code must not resolve the entire file tree
 // again for every candidate link on every build.
 type transcriptFileIndex struct {
+	root   string
 	known  map[string]bool
 	names  map[string][]string
 	labels map[string]string
+	files  map[string]contracts.File
 }
 
 func (a *App) transcriptFiles(project contracts.Project) *transcriptFileIndex {
-	if index := a.linkFiles[project.ID]; index != nil {
+	if index := a.linkFiles[project.ID]; index != nil && index.root == project.Path {
 		return index
 	}
 	index := &transcriptFileIndex{
+		root:  project.Path,
 		known: make(map[string]bool), names: make(map[string][]string), labels: make(map[string]string),
+		files: make(map[string]contracts.File),
 	}
 	for _, file := range a.state.Files {
 		if file.ProjectID != project.ID || file.Kind == "directory" {
 			continue
 		}
+		index.files[activityFileKey(file.Path)] = file
 		absolute, _, _, err := linktarget.ResolveFile(file.Path, project.Path)
 		if err != nil {
 			continue
@@ -42,6 +47,10 @@ func (a *App) transcriptFiles(project contracts.Project) *transcriptFileIndex {
 	}
 	a.linkFiles[project.ID] = index
 	return index
+}
+
+func activityFileKey(path string) string {
+	return foldLinkName(strings.ReplaceAll(strings.TrimPrefix(path, "./"), "\\", "/"))
 }
 
 func (index *transcriptFileIndex) lookup(absolute string) (known bool, label string) {

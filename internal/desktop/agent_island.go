@@ -109,11 +109,11 @@ func (a *App) syncAgentIsland() {
 		return
 	}
 	s := &a.island
-	s.Displays = mygo.Screen.Displays()
 	if !a.state.Settings.AgentIsland {
 		a.closeIslandWindows()
 		return
 	}
+	s.Displays = mygo.Screen.Displays()
 	hideForFullScreen := a.win.IsFullScreen() && a.win.IsFocused() && mygo.App.IsActive()
 	if hideForFullScreen {
 		s.resetHover()
@@ -138,9 +138,12 @@ func (a *App) syncAgentIsland() {
 			continue
 		}
 		area := display.Bounds
+		width, height := design.IslandGeometry(false, 0)
 		window := mygo.NewWindow(mygo.WindowOptions{
-			Title: "GCode: " + a.t("Dynamic Island"), Width: 210, Height: 28,
-			X: area.X + (area.Width-210)/2, Y: area.Y,
+			Title: "GCode: " + a.t("Dynamic Island"), Width: width, Height: height,
+			X: area.X + (area.Width-width)/2, Y: area.Y,
+			// A compact panel is smaller than the native desktop minimum track size.
+			MinWidth: width, MinHeight: height,
 			Frameless: true, Panel: true, AlwaysOnTop: true, SkipTaskbar: true, DisableResize: true,
 			DisableMinimize: true, DisableMaximize: true, UseContentSize: true,
 			Transparent: true, BackgroundColor: "#00000000", DisableShadow: true,
@@ -506,9 +509,4 @@ func (a *App) markSessionRead(sessionID string) {
 			return
 		}
 	}
-}
-
-func islandHeight(expanded bool, count int) int {
-	_, height := design.IslandGeometry(expanded, count)
-	return height
 }

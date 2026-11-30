@@ -491,3 +491,19 @@ func TestActivitySummaryProjectionRefreshesOnlyWithItsContent(t *testing.T) {
 		t.Fatal("changed tool kind/status retained old summary")
 	}
 }
+
+func TestTranscriptCacheIgnoresUnrelatedRevision(t *testing.T) {
+	cache := transcriptCache{}
+	messages := []contracts.Message{{ID: "u", Role: "user", Blocks: []contracts.Block{{Kind: "text", Text: "hello"}}}}
+	first := cache.entriesFor(1, "s", messages, false)
+	second := cache.entriesFor(2, "s", messages, false)
+	if &first[0] != &second[0] {
+		t.Fatal("unrelated session revision rebuilt entries")
+	}
+	for i := range transcriptCacheLimit + 10 {
+		cache.rowsFor(contracts.Message{ID: fmt.Sprint(i), Role: "assistant", Blocks: []contracts.Block{{ID: "b", Kind: "text", Text: "answer"}}}, false)
+	}
+	if len(cache.rows) > transcriptCacheLimit || len(cache.rowsOf(fmt.Sprint(transcriptCacheLimit+9))) == 0 {
+		t.Fatal("bounded cache stopped admitting new entries")
+	}
+}

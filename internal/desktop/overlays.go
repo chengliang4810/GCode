@@ -49,6 +49,15 @@ func (a *App) overlays(c *ui.Context) {
 
 var artifactCache sync.Map
 
+var artifactThemeIDs = sync.OnceValue(func() []string {
+	variants := design.Themes()
+	ids := make([]string, len(variants))
+	for i, variant := range variants {
+		ids[i] = variant.ID
+	}
+	return ids
+})
+
 func (a *App) artifactView(c *ui.Context, artifact contracts.Artifact, kind string) {
 	if kind == "math" {
 		if a.state.Settings.Appearance.RenderMath {
@@ -59,8 +68,8 @@ func (a *App) artifactView(c *ui.Context, artifact contracts.Artifact, kind stri
 		}
 		return
 	}
-	for _, variant := range design.Themes() {
-		suffix := "-" + variant.ID + ".svg"
+	for _, id := range artifactThemeIDs() {
+		suffix := "-" + id + ".svg"
 		if strings.HasSuffix(artifact.AssetRef, suffix) {
 			artifact.AssetRef = strings.TrimSuffix(artifact.AssetRef, suffix) + "-" + a.palette.ID + ".svg"
 			break

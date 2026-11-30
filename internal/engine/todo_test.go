@@ -86,7 +86,7 @@ func TestTodoEventsAndResynchronizationCarryLists(t *testing.T) {
 		{Kind: "tool.start", Call: model.Call{ID: "two", Name: "TodoWrite", Arguments: `{"todos":[{"text":"First","status":"completed"},{"text":"Second","status":"completed"}]}`}},
 		{Kind: "tool.end", Call: model.Call{ID: "two"}, Output: "success"},
 	} {
-		if err := core.applyAgentEventLocked("session", "run", &current, event); err != nil {
+		if err := core.applyAgentEventLocked("session", "run", &current, event, nil, nil); err != nil {
 			t.Fatal(err)
 		}
 	}

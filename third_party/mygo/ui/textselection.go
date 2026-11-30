@@ -50,6 +50,7 @@ type textSelection struct {
 	// anchor was still built. Once the anchor is not, it says which end a
 	// drag extends, as extendTextSpans does.
 	forward, hasForward bool
+	built               map[uint64]bool
 }
 
 // prepareSelectable waits until inline children have finished their text,
@@ -252,12 +253,43 @@ func (rt *engine) updateTextSpans() {
 		if t.dragging {
 			t.forward, t.hasForward = ai <= ci, true
 		}
-		t.spans = rt.resolveTextSpans(t.anchor, t.caret)
+		if !rt.sameResolvedTextSpans(t.anchor, t.caret, t.spans, ai, ci) {
+			t.spans = rt.resolveTextSpans(t.anchor, t.caret)
+		}
 		return
 	}
 	if t.dragging && t.hasForward {
 		rt.extendTextSpans()
 	}
+}
+
+func (rt *engine) sameResolvedTextSpans(a, b textPoint, spans []textSpan, i, j int) bool {
+	if i < 0 || j < 0 {
+		return len(spans) == 0
+	}
+	if i > j {
+		a, b, i, j = b, a, j, i
+	}
+	at := 0
+	for k := i; k <= j; k++ {
+		p := rt.texts[k]
+		if p.textScope != rt.selection.scope || p.editor == nil {
+			continue
+		}
+		from, to := 0, p.editor.buf.n
+		if k == i {
+			from = min(a.at, to)
+		}
+		if k == j {
+			to = min(b.at, to)
+		}
+		from = min(max(from, 0), to)
+		if at >= len(spans) || spans[at].id != p.id || spans[at].from != from || spans[at].to != to || spans[at].text != p.editor.source {
+			return false
+		}
+		at++
+	}
+	return at == len(spans)
 }
 
 // textInView reports whether a paragraph's row showed it in this frame. The
@@ -273,7 +305,12 @@ func textInView(s *state) bool {
 // them keep the text they hold, and the rest resolves up to the caret.
 func (rt *engine) extendTextSpans() {
 	t := &rt.selection
-	built := make(map[uint64]bool, len(rt.texts))
+	if t.built == nil {
+		t.built = make(map[uint64]bool, len(rt.texts))
+	} else {
+		clear(t.built)
+	}
+	built := t.built
 	for _, s := range rt.texts {
 		if s.textScope == t.scope {
 			built[s.id] = true

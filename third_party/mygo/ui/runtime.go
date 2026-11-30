@@ -833,6 +833,9 @@ func (rt *engine) runFrame() {
 		clear(rt.kept)
 		rt.stack.router = nil // the pass's Router tells
 		rt.c.reset(now, appW, rt.insp.contentHeight(w, h))
+		if activity, ok := rt.inputActivity.(*inputActivityState); ok {
+			activity.wakeAll, activity.wakePress = false, false
+		}
 		rt.view(&rt.c)
 		if rt.closing {
 			// The view closed the window, as a close button does: the

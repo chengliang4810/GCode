@@ -64,6 +64,17 @@ func (e *Engine) workflowLaunchLocked(payload *contracts.WorkflowCommand) error 
 		return errors.New("workflow definition not found")
 	}
 	request := *payload.Run
+	if definition.Scope == "project" {
+		projectID := request.ProjectID
+		if request.SessionID != "" {
+			if index := e.sessionIndex(request.SessionID); index >= 0 {
+				projectID = e.state.Sessions[index].ProjectID
+			}
+		}
+		if projectID != "" && projectID != definition.ProjectID {
+			return errors.New("a project workflow can only run in its owning project")
+		}
+	}
 	request.Program = definition.Program
 	if request.Name == "" {
 		request.Name = definition.Name
@@ -204,6 +215,14 @@ func (e *Engine) workflowResumeLocked(payload *contracts.WorkflowCommand) error 
 	run := &e.state.WorkflowRuns[index]
 	if !workflow.CanResume(*run) {
 		return errors.New("this workflow run cannot be resumed")
+	}
+	if task := e.workflowTasks[runID]; task != nil {
+		return errors.New("wait for the stopped workflow workers to finish before resuming")
+	}
+	for _, actor := range run.Actors {
+		if e.runs[actor.SessionID] != nil {
+			return errors.New("wait for the stopped workflow actors to finish before resuming")
+		}
 	}
 	now := time.Now()
 	run.Status, run.StopReason, run.Resumable = contracts.WorkflowStatusPending, "", false
@@ -465,6 +484,9 @@ func (e *Engine) workflowSaveLocked(payload *contracts.WorkflowCommand) error {
 	if save.Scope == "project" && save.ProjectID == "" {
 		return errors.New("a project workflow needs a project")
 	}
+	if save.Scope == "global" {
+		save.ProjectID = ""
+	}
 	now := time.Now()
 	definition := contracts.WorkflowDefinition{
 		ID: save.ID, Name: save.Name, Description: strings.TrimSpace(save.Description),
@@ -475,8 +497,26 @@ func (e *Engine) workflowSaveLocked(payload *contracts.WorkflowCommand) error {
 	index := -1
 	if definition.ID != "" {
 		index = e.workflowDefinitionIndex(definition.ID)
+		if index < 0 {
+			return errors.New("workflow definition not found")
+		}
+	}
+	for i, existing := range e.state.WorkflowDefinitions {
+		if existing.Scope == definition.Scope && existing.ProjectID == definition.ProjectID && existing.HostID == definition.HostID && strings.EqualFold(existing.Name, definition.Name) {
+			if definition.ID != "" && i != index {
+				return errors.New("a workflow with that name already exists in this scope")
+			}
+			if definition.ID == "" {
+				index = i
+			}
+		}
 	}
 	if index >= 0 {
+		previous := e.state.WorkflowDefinitions[index]
+		if previous.Scope != definition.Scope || definition.Scope == "project" && previous.ProjectID != definition.ProjectID || previous.HostID != definition.HostID {
+			return errors.New("a saved workflow cannot be moved to another scope or project")
+		}
+		definition.ID = previous.ID
 		definition.CreatedAt = e.state.WorkflowDefinitions[index].CreatedAt
 		e.state.WorkflowDefinitions[index] = definition
 	} else {

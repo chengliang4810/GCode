@@ -155,7 +155,7 @@ func (e *Engine) runHookRunner(session contracts.Session, run *activeRun, rules 
 		if run.subagent != nil {
 			input.AgentID = session.ID
 		}
-		hasEvent := runner.HasEvent(input.Event)
+		hasEvent := runner.MatchesInput(input)
 		if !hasEvent && input.Event != contracts.HookPermissionRequest {
 			return agent.HookResult{}, nil
 		}

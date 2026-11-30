@@ -397,7 +397,7 @@ func (c Command) Validate() error {
 		if c.Attachment == nil || c.Attachment.ID == "" {
 			return errors.New("attachment with ID is required")
 		}
-	case "session.archive", "session.pin", "session.rename", "session.delete", "queue.remove", "queue.update", "queue.steer", "queue.send", "request.answer", "file.open", "file.save", "file.rename", "file.delete", "provider.toggle", "provider.connect", "device.toggle", "terminal.input", "terminal.close", "terminal.resize", "terminal.clear":
+	case "attachment.release", "session.archive", "session.pin", "session.rename", "session.delete", "queue.remove", "queue.update", "queue.steer", "queue.send", "request.answer", "file.open", "file.save", "file.rename", "file.delete", "provider.toggle", "provider.connect", "device.toggle", "terminal.input", "terminal.close", "terminal.resize", "terminal.clear":
 		if c.ID == "" {
 			return errors.New("object ID is required")
 		}

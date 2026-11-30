@@ -139,7 +139,7 @@ func SavedByScript(run contracts.WorkflowRun, definitions []contracts.WorkflowDe
 	for _, scope := range []string{SavedScopeProject, SavedScopeGlobal} {
 		scanned := 0
 		for _, definition := range definitions {
-			if definition.Scope != scope {
+			if definition.Scope != scope || definition.HostID != run.HostID || scope == SavedScopeProject && definition.ProjectID != run.ProjectID {
 				continue
 			}
 			if scanned >= limit {

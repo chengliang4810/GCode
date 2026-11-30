@@ -84,11 +84,10 @@ func (a *App) phaseLabel(c *ui.Context, session contracts.Session) string {
 	}
 	// TurnActivity keeps the turn's work blocks: the last one is the step the
 	// run is on now.
-	blocks := contracts.TurnActivity(a.state.Messages[session.ID], run.ID)
-	if len(blocks) == 0 {
+	last, edited, found := turnPhaseActivity(a.state.Messages[session.ID], run.ID)
+	if !found {
 		return phaseText(c, "Waiting for the model")
 	}
-	last := blocks[len(blocks)-1]
 	switch {
 	case last.Tool != nil:
 		root := session.CWD
@@ -100,7 +99,7 @@ func (a *App) phaseLabel(c *ui.Context, session contracts.Session) string {
 				}
 			}
 		}
-		return toolPhaseLabel(c, last.Tool, blocks, root)
+		return toolPhaseText(c, last.Tool, edited, root)
 	case last.Kind == "reasoning":
 		return phaseText(c, "Thinking")
 	default:
@@ -110,6 +109,36 @@ func (a *App) phaseLabel(c *ui.Context, session contracts.Session) string {
 
 // toolPhaseLabel names a tool call from what it does and what it touches.
 func toolPhaseLabel(c *ui.Context, tool *contracts.ToolCall, turn []contracts.Block, root string) string {
+	return toolPhaseText(c, tool, editedFileCount(turn), root)
+}
+
+func turnPhaseActivity(messages []contracts.Message, turnID string) (contracts.Block, int, bool) {
+	var last contracts.Block
+	paths := map[string]bool{}
+	edited, found := 0, false
+	for _, message := range messages {
+		if message.Role != "assistant" || message.TurnID != turnID {
+			continue
+		}
+		for _, block := range message.Blocks {
+			if block.Tool != nil {
+				switch block.Tool.Category() {
+				case contracts.ToolEditFile, contracts.ToolWriteFile, contracts.ToolApplyPatch:
+					if block.Tool.Path != "" {
+						paths[block.Tool.Path] = true
+					}
+				}
+			}
+			switch block.Kind {
+			case "reasoning", "tool", "toolCall", "toolResult", "todo", "todos", "subagent", "question":
+				last, edited, found = block, max(1, len(paths)), true
+			}
+		}
+	}
+	return last, edited, found
+}
+
+func toolPhaseText(c *ui.Context, tool *contracts.ToolCall, edited int, root string) string {
 	switch category := tool.Category(); category {
 	case contracts.ToolExec:
 		// The run's own description says what the command is for, which reads
@@ -133,7 +162,7 @@ func toolPhaseLabel(c *ui.Context, tool *contracts.ToolCall, turn []contracts.Bl
 		}
 		return fmt.Sprintf(phaseText(c, "Reading %s"), phaseTarget(target))
 	case contracts.ToolEditFile, contracts.ToolWriteFile, contracts.ToolApplyPatch:
-		return fmt.Sprintf(phaseText(c, "Editing %d files"), editedFileCount(turn))
+		return fmt.Sprintf(phaseText(c, "Editing %d files"), edited)
 	case contracts.ToolSearch, contracts.ToolGlob:
 		target := tool.Summary
 		if target == "" {

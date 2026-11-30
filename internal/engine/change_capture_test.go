@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -12,6 +13,19 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/model"
 )
+
+func TestToolEventsRejectRetiredRunOwnership(t *testing.T) {
+	core, current := newChangeCore(t, t.TempDir())
+	core.runs["session"] = &activeRun{id: "replacement"}
+	err := core.applyAgentEvent("session", "run", current, agent.Event{Kind: "tool.start", Call: model.Call{ID: "stale", Name: "Bash", Arguments: `{"command":"echo"}`}})
+	if err != context.Canceled || len(core.state.Messages["session"][0].Blocks) != 0 {
+		t.Fatalf("retired worker mutated the replacement run: %v", err)
+	}
+	delete(core.runs, "session")
+	if err := core.applyAgentEvent("session", "run", current, agent.Event{Kind: "message.delta", Text: "late"}); err != context.Canceled {
+		t.Fatal("retired worker without owner was accepted")
+	}
+}
 
 // newChangeCore builds the smallest engine that owns one session with a working
 // directory and an active run, which is all change tracking needs.
@@ -26,7 +40,7 @@ func newChangeCore(t *testing.T, dir string) (*Engine, *string) {
 		subs: map[uint64]chan contracts.Event{}, done: make(chan struct{}),
 	}
 	current := ""
-	if err := core.applyAgentEventLocked("session", "run", &current, agent.Event{Kind: "message.start"}); err != nil {
+	if err := core.applyAgentEvent("session", "run", &current, agent.Event{Kind: "message.start"}); err != nil {
 		t.Fatal(err)
 	}
 	return core, &current
@@ -34,7 +48,7 @@ func newChangeCore(t *testing.T, dir string) (*Engine, *string) {
 
 func applyChangeEvent(t *testing.T, core *Engine, current *string, event agent.Event) {
 	t.Helper()
-	if err := core.applyAgentEventLocked("session", "run", current, event); err != nil {
+	if err := core.applyAgentEvent("session", "run", current, event); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -171,9 +185,34 @@ func TestChangeCaptureReplacesRepeatedWritesInOneTurn(t *testing.T) {
 		t.Fatalf("one path kept %d change rows: %+v", len(core.state.Changes), core.state.Changes)
 	}
 	change := core.state.Changes[0]
-	if change.Path != "out.txt" || change.NewContent != "three\n" || change.OldContent != "two\n" ||
-		change.ID != "call-last:out.txt" || change.Additions != 1 || change.Deletions != 1 {
+	if change.Path != "out.txt" || change.NewContent != "three\n" || change.OldContent != "" ||
+		change.ID != "call-first:out.txt" || change.Additions != 1 || change.Deletions != 0 {
 		t.Fatalf("the latest write did not replace the earlier row: %+v", change)
+	}
+}
+
+func TestChangeCaptureAggregatesTurnsAndPreservesIndividualToolDiffs(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "file.txt")
+	if err := os.WriteFile(path, []byte("original\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	core, current := newChangeCore(t, dir)
+	for turn, text := range []string{"intermediate\n", "latest\n"} {
+		core.runs["session"] = &activeRun{id: "run", edits: map[string]editBefore{}}
+		call := model.Call{ID: fmt.Sprint(turn), Name: "Write", Arguments: `{"file_path":"file.txt"}`}
+		applyChangeEvent(t, core, current, agent.Event{Kind: "tool.start", Call: call})
+		if err := os.WriteFile(path, []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+		applyChangeEvent(t, core, current, agent.Event{Kind: "tool.end", Call: call})
+	}
+	if len(core.state.Changes) != 1 || core.state.Changes[0].OldContent != "original\n" || core.state.Changes[0].NewContent != "latest\n" {
+		t.Fatalf("cross-turn bodies were duplicated or baseline lost: %+v", core.state.Changes)
+	}
+	blocks := core.state.Messages["session"][0].Blocks
+	if blocks[0].Tool.Diff.OldContent != "original\n" || blocks[0].Tool.Diff.NewContent != "intermediate\n" || blocks[1].Tool.Diff.OldContent != "intermediate\n" {
+		t.Fatal("net projection changed historical tool diffs")
 	}
 }
 

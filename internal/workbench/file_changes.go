@@ -1,6 +1,9 @@
 package workbench
 
-import "github.com/egoist/mygo/ui/editor"
+import (
+	"gcode/internal/contracts"
+	"github.com/egoist/mygo/ui/editor"
+)
 
 type fileChange struct {
 	ID, ProjectID, Path    string
@@ -24,8 +27,12 @@ func (ch *fileChange) refreshDiff(d *editor.DiffState) {
 	if ch.synced == d {
 		return
 	}
-	d.Old.Reset(ch.OldContent)
-	d.New.Reset(ch.NewContent)
+	if d.Old.String() != ch.OldContent {
+		d.Old.Reset(ch.OldContent)
+	}
+	if d.New.String() != ch.NewContent {
+		d.New.Reset(ch.NewContent)
+	}
 	ch.synced = d
 }
 
@@ -42,22 +49,63 @@ func (s *State) groupedChanges() []fileChange {
 	if s.fileChanges != nil {
 		return s.fileChanges
 	}
-	type fileKey struct{ project, path string }
+	s.fileChanges = groupFileChanges(s.snapshot.Changes)
+	return s.fileChanges
+}
+
+// The UI shows the net change across runs. Reuse work only for the exact
+// aggregated pair, never one run's counts or their sum.
+func (s *State) reconcileFileChanges(next []contracts.Change) {
+	if s.fileChanges == nil {
+		return
+	}
+	if sameChangeContent(s.snapshot.Changes, next) {
+		return
+	}
+	previous := make(map[fileKey]fileChange, len(s.fileChanges))
+	for _, change := range s.fileChanges {
+		previous[fileKey{change.ProjectID, change.Path}] = change
+	}
+	s.fileChanges = groupFileChanges(next)
+	for i := range s.fileChanges {
+		change := &s.fileChanges[i]
+		old, ok := previous[fileKey{change.ProjectID, change.Path}]
+		if ok && old.OldContent == change.OldContent && old.NewContent == change.NewContent {
+			change.Additions, change.Deletions, change.counted, change.synced = old.Additions, old.Deletions, old.counted, old.synced
+		}
+	}
+}
+
+func sameChangeContent(a, b []contracts.Change) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].ID != b[i].ID || a[i].ProjectID != b[i].ProjectID || a[i].Path != b[i].Path || a[i].OldContent != b[i].OldContent || a[i].NewContent != b[i].NewContent {
+			return false
+		}
+	}
+	return true
+}
+
+type fileKey struct{ project, path string }
+
+func groupFileChanges(changes []contracts.Change) []fileChange {
 	index := make(map[fileKey]int)
-	s.fileChanges = make([]fileChange, 0)
-	for _, ch := range s.snapshot.Changes {
+	result := make([]fileChange, 0)
+	for _, ch := range changes {
 		key := fileKey{ch.ProjectID, ch.Path}
 		if i, ok := index[key]; ok {
-			s.fileChanges[i].NewContent = ch.NewContent
+			result[i].NewContent = ch.NewContent
 			continue
 		}
-		index[key] = len(s.fileChanges)
-		s.fileChanges = append(s.fileChanges, fileChange{
+		index[key] = len(result)
+		result = append(result, fileChange{
 			ID: ch.ID, ProjectID: ch.ProjectID, Path: ch.Path,
 			OldContent: ch.OldContent, NewContent: ch.NewContent,
 		})
 	}
-	return s.fileChanges
+	return result
 }
 
 func (s *State) fileChange(id string) *fileChange {

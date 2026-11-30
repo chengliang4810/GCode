@@ -37,7 +37,7 @@ func (e *Engine) startModelFetchLocked(providerID string) error {
 	if provider.Disabled {
 		return errors.New("enable the provider before listing its models")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), modelFetchTimeout)
+	ctx, cancel := context.WithTimeout(e.background, modelFetchTimeout)
 	run := &modelFetchRun{cancel: cancel}
 	e.modelFetchRuns[providerID] = run
 	e.modelFetchResults[providerID] = contracts.ModelFetch{

@@ -21,7 +21,7 @@ func TestStreamTextRetainsSnapshotsAndResetsAfterRetry(t *testing.T) {
 	var current string
 	apply := func(event agent.Event) {
 		t.Helper()
-		if err := core.applyAgentEventLocked("session", "run", &current, event); err != nil {
+		if err := core.applyAgentEvent("session", "run", &current, event); err != nil {
 			t.Fatal(err)
 		}
 	}
