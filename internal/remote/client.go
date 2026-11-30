@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"math/rand/v2"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -54,17 +55,64 @@ func (t protocolTransport) RoundTrip(request *http.Request) (*http.Response, err
 	return t.next.RoundTrip(stamped)
 }
 
+// DialFunc opens one connection to a host. The remote client normally lets
+// net/http dial the address; a host reached through a relay supplies a function
+// that opens a relay stream and runs the host's TLS inside it. Network and
+// address are what net/http would have passed to a Dialer, so a DialFunc can
+// also ignore them when the tunnel has only one destination.
+type DialFunc func(ctx context.Context, network, address string) (net.Conn, error)
+
+// newTransport is the transport both constructors start from. The protocol
+// transport wraps it, so every request states its version.
+func newTransport() *http.Transport {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.ResponseHeaderTimeout = 30 * time.Second
+	return transport
+}
+
+// clientOn builds a client whose connections come from dial. A nil dial keeps
+// net/http's own dialer, so the ordinary constructors share this path.
+func clientOn(host, token string, dial DialFunc) *Client {
+	transport := newTransport()
+	if dial != nil {
+		// The dialer returns a connection that has already run the host's TLS
+		// inside the tunnel, so it belongs on DialTLSContext: a DialContext
+		// connection would be wrapped in a second TLS handshake by the
+		// transport, which the host would then read as garbage on its plaintext
+		// side.
+		transport.DialTLSContext = dial
+		// A tunnelled client has exactly one way out. A system proxy would take
+		// the request instead of the tunnel - the dialer would never run - so
+		// the proxy is cleared rather than left to the environment.
+		transport.Proxy = nil
+	}
+	return &Client{
+		url:   host,
+		token: token,
+		http: &http.Client{
+			Transport:     protocolTransport{next: transport},
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
+		done: make(chan struct{}),
+	}
+}
+
 // NewPairingClient builds a client that holds no device token yet. Only the
 // pairing exchange and the handshake accept such a client; once Pair succeeds
 // the client keeps the token it received.
 func NewPairingClient(address string) (*Client, error) {
+	return NewPairingClientVia(address, nil)
+}
+
+// NewPairingClientVia builds an unpaired client whose connections come from
+// dial. Pairing is the first exchange a phone makes with a host, so reaching the
+// host through a relay has to work before the phone holds any credential.
+func NewPairingClientVia(address string, dial DialFunc) (*Client, error) {
 	host, err := contracts.ValidateRemoteURL(address)
 	if err != nil {
 		return nil, err
 	}
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.ResponseHeaderTimeout = 30 * time.Second
-	return &Client{url: host, http: &http.Client{Transport: protocolTransport{next: transport}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, done: make(chan struct{})}, nil
+	return clientOn(host, "", dial), nil
 }
 
 // DeviceToken returns the credential the client presents. It is the one value a
@@ -72,6 +120,13 @@ func NewPairingClient(address string) (*Client, error) {
 func (c *Client) DeviceToken() string { return c.token }
 
 func NewClient(address, token string) (*Client, error) {
+	return NewClientVia(address, token, nil)
+}
+
+// NewClientVia builds a paired client whose connections come from dial. It is
+// how a client reaches a host through a relay: every request opens one relay
+// stream, runs the host's TLS inside it, and speaks the protocol unchanged.
+func NewClientVia(address, token string, dial DialFunc) (*Client, error) {
 	host, err := contracts.ValidateRemoteURL(address)
 	if err != nil {
 		return nil, err
@@ -79,9 +134,7 @@ func NewClient(address, token string) (*Client, error) {
 	if len(token) < minDeviceTokenLength {
 		return nil, errors.New("remote device token must contain at least 24 characters")
 	}
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.ResponseHeaderTimeout = 30 * time.Second
-	return &Client{url: host, token: token, http: &http.Client{Transport: protocolTransport{next: transport}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, done: make(chan struct{})}, nil
+	return clientOn(host, token, dial), nil
 }
 func (c *Client) request(ctx context.Context, method, path string, body any) (*http.Response, error) {
 	return c.requestWithCursor(ctx, method, path, body, "")
