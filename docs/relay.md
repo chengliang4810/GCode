@@ -383,6 +383,7 @@ go run ./scripts/relay-acceptance        # 三个真进程：中继 + 宿主 + �
 证据：`docs/investigations/relay-acceptance-2026-12-01/`；关停本身（`2d2f5ac5`）见
 `docs/investigations/relay-only-2026-12-01/cutover.md`。
 
-**仍未验证**：中继与宿主分处两台机器；中继重启期间公网侧的表现（本机回环上验过自动重连）；
-线上中继与宿主尚未升级到带配对通道的版本（本轮验收用服务器上的临时进程，见
-`docs/investigations/relay-pairing-2026-12-01/report.md`）。
+**仍未验证**：中继与宿主分处两台机器；中继重启期间公网侧的表现（本机回环上验过自动重连）。
+
+2026-12-01 配对通道上线（线上 `decf1e22`）：升级前后的配对、吊销与设备表同步都有实测，
+见 `docs/investigations/relay-pairing-2026-12-01/report.md`。
