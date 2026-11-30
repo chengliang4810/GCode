@@ -239,18 +239,24 @@ Android 模拟器联调可用 `adb reverse tcp:27655 tcp:27655`，同样只走�
 # 1) 令牌只从文件读，绝不放进 ExecStart（命令行会留在进程列表与 journald）。
 #    它必须是**已配对设备的 admin 令牌**，而只有首台设备是 admin：这个令牌是
 #    首台设备配对时返回的那一次值，配对当时就要留存。
-sudo install -o gcode -g gcode -m 0600 /root/relay-token /opt/gcode/config/relay-token
+sudo install -o gcode -g gcode -m 0600 /root/relay-token /opt/gcode/relay/host-token
 
 # 2) 单元改用变体 D（见 deploy/systemd/gcode-server.service 注释），填三样：
 #    --relay wss://<中继域名>:27656
 #    --relay-host-id <hostID>          # 中继 host.json 里的 id；默认取宿主自己的
-#    --relay-token-file /opt/gcode/config/relay-token
+#    --relay-token-file /opt/gcode/relay/host-token
 #    再给隧道里的 TLS：--tls-cert/--tls-key，或 --tls-self-signed。
 sudo systemctl daemon-reload && sudo systemctl restart gcode-server
 
 # 3) 两边都对上：宿主的日志说注册成功，中继的 counters 不再是 0。
 sudo journalctl -u gcode-server -n 20 --no-pager | grep -E 'registers with the relay|relay connected'
 curl -fsS https://<中继域名>:27656/healthz        # {"hosts":1,…}；frames 在客户端连上后才增长
+
+# 4) 公网直连确实关掉了：外部打宿主的旧端口必须**连不上**。
+#    判据是连接失败（curl 退出码 7 / http_code=000），不是 401 —— 401 说明 TCP 已经
+#    连到宿主，那仍然算把端口摊在公网上。
+ss -lntp | grep 27655                              # 只应出现 127.0.0.1:27655
+curl -sS -m 8 --noproxy '*' https://<域名或IP>:27655/healthz   # 期望 Failed to connect
 ```
 
 操作约束（都由实现决定）：
@@ -276,11 +282,13 @@ curl -fsS https://<中继域名>:27656/healthz        # {"hosts":1,…}；frames
   随客户端增长，客户端用系统信任库校验宿主的 LE 证书并通过 `/v1/handshake` 与带令牌的
   `/v1/snapshot`。
 
-**未实跑**：真实手机经中继连接、中继与宿主分处两台机器。**当前公网 27655 仍然开着**，
-但它不再是缺口：桌面端的拨号器已经落地（`cmd/rcode/remote_backend.go` 按保存的地址形态
-选拨号方式，中继形态走 `internal/relaydial`），桌面远程模式只填
-`wss://<中继域名>:27656#<宿主标识>` 即可。关机前应先读
-`docs/investigations/relay-only-2026-12-01/` 的关停与验收步骤。
+**未实跑**：真实手机经中继连接、中继与宿主分处两台机器。**公网 27655 已于 2026-12-01
+关闭**（宿主缩回回环，`--relay-token-file` 换成 `/opt/gcode/relay/host-token`），三条硬判据
+与外网经中继的真实会话见 `docs/investigations/relay-only-2026-12-01/cutover.md`。桌面端的
+拨号器也已落地（`cmd/rcode/remote_backend.go` 按保存的地址形态选拨号方式，中继形态走
+`internal/relaydial`），桌面远程模式只填 `wss://<中继域名>:27656#<宿主标识>` 即可；仍按
+`https://<域名>:27655` 配置的老客户端会连不上，必须改地址形态。回滚脚本在
+`/opt/gcode/backup/rollback-public-listen.sh`。
 
 ## 8. 无域名 + 自签证书 + SPKI 指纹钉扎
 
@@ -522,10 +530,11 @@ HTTP 10 s 排空 → 取消在跑执行并标 `interrupted` → 最终持久化 
 6. `make check-server-deps` 只在 Windows 上跑过 `go run scripts/check-server-deps.go`；
    本机没有 `make`，Makefile 目标未实跑；
 7. **T4 中继形态**：本机回环已用三个真进程验过（`go run ./scripts/relay-acceptance`，
-   含隧道内 TLS 与中继重启后宿主自动重连）；2026-12-01 也在公网主机上以 `058c852f`
-   实跑（`hosts:1`、`frames` 增长、客户端系统信任库校验通过）。**尚未**：真实手机经中继
-   连接、中继与宿主分处两台机器、以及关掉公网 27655 之后的形态（桌面端拨号器已落地，
-   关停本身由 `docs/investigations/relay-only-2026-12-01/` 记录）；
+   含隧道内 TLS 与中继重启后宿主自动重连）；2026-12-01 在公网主机上以 `058c852f` 实跑
+   （`hosts:1`、`frames` 增长、客户端系统信任库校验通过），随后以 `2d2f5ac5` 关掉公网
+   27655：只剩 `127.0.0.1:27655`、外网连不上、中继 `frames 52→78`，见
+   `docs/investigations/relay-only-2026-12-01/cutover.md`。**尚未**：真实手机经中继连接、
+   中继与宿主分处两台机器、桌面端经公网中继连真实宿主；
    证据都在 `docs/investigations/relay-acceptance-2026-12-01/`；
 8. **`--probe` 只打宿主自己的回环监听**：中继形态下它证明本地服务活着，不证明隧道活着。
    隧道那一侧的判据是中继的 `/healthz`（`hosts` 计数）与客户端的一次握手，见 §7.1。

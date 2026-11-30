@@ -72,13 +72,17 @@ ExecStart=/opt/gcode/bin/gcode-server --data-dir /opt/gcode/config --listen 127.
 #   只剩中继；本地监听保持回环，只给本机运维与排障。没有需要放开的入站端口。
 #   隧道里必须有 TLS（中继只转字节，明文等于把 Bearer token 交给中继）：证书用
 #   --tls-cert/--tls-key（公网域名）或 --tls-self-signed；两者都不给会拒绝启动。
-#   `/opt/gcode/config/relay-token` 放**已配对设备的 admin 令牌**（0600、gcode:gcode）：
+#   `/opt/gcode/relay/host-token` 放**已配对设备的 admin 令牌**（0600、gcode:gcode）：
 #   令牌在命令行会进进程列表与 journald，所以只从文件读。中继要的是 admin 作用域，
 #   而只有首台设备是 admin —— 这个令牌是首台设备配对时那一次拿到的值，务必当时留存；
 #   丢了只能清空 devices.json 重新配对。
 #   中继那边的 `--data-dir` 另有一份 host.json 与 devices.json 的副本（docs/relay.md §2），
 #   同步后要重启中继。
-#   ExecStart=/opt/gcode/bin/gcode-server --data-dir /opt/gcode/config --listen 127.0.0.1:27655 --tls-cert /opt/gcode/config/tls/fullchain.pem --tls-key /opt/gcode/config/tls/privkey.pem --relay wss://relay.example:27656 --relay-host-id <hostID> --relay-token-file /opt/gcode/config/relay-token
+#   ExecStart=/opt/gcode/bin/gcode-server --data-dir /opt/gcode/config --listen 127.0.0.1:27655 --tls-cert /opt/gcode/config/tls/fullchain.pem --tls-key /opt/gcode/config/tls/privkey.pem --relay wss://relay.example:27656 --relay-host-id <hostID> --relay-token-file /opt/gcode/relay/host-token
+#
+#   切到这个形态后，公网侧只剩中继的 27656：`ss -lntp | grep 27655` 只应出现
+#   127.0.0.1，外来连接必须**连不上**（不是 401）。关停步骤与实测见
+#   docs/investigations/relay-only-2026-12-01/cutover.md。
 #
 #   断线由宿主自己按 1/2/4/8/16/30 秒退避重连，不要写 Restart=always 去“帮它重连”：
 #   重连不触碰已接受的会话与任务，重启进程才会把它们标成 interrupted。

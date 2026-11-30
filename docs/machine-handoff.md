@@ -81,10 +81,11 @@ pin与五门槛、canonical四目标候选包构建/校验已通过；installer�
 | 手机客户端 | `mobile/` | Go+MyGo 纯远程客户端；`wss://<中继>#<宿主标识>` 走中继，`https://` 是调试直连 |
 
 - **公网现状**：`gcode.yixi.top:27656` 中继在线，宿主以 `--relay` 注册（`hosts:1`）。
-  `27655` 目前仍对公网开着，但**桌面端拨号器已落地**（`cmd/rcode/remote_backend.go` +
-  `internal/relaydial`，地址形态 `wss://<中继>#<宿主标识>`），关停不再有功能缺口；
-  关停与三条硬验证的步骤见 `docs/investigations/relay-only-2026-12-01/`。
-- **中继凭据**：宿主用 `/opt/gcode/config/relay-token`（0600）注册，不在命令行；
+  **公网 `27655` 已关闭**（2026-12-01 cutover：宿主只听 `127.0.0.1:27655`，外网连不上，
+  中继 `frames` 随真实会话增长），外部客户端一律填 `wss://<中继>#<宿主标识>`；
+  三条硬验证的原始输出与回滚脚本见 `docs/investigations/relay-only-2026-12-01/cutover.md`。
+- **中继凭据**：宿主用 `/opt/gcode/relay/host-token`（0600、gcode:gcode）注册，不在命令行；
+  同一枚令牌在 `/opt/gcode/config/relay-token` 另有一份，留给客户端验收取用。
   中继的 admin 令牌是首台设备配对时一次性可见的值，丢了只能清空 `devices.json`
   重新配对（`docs/relay.md` §7 第 6 条）。
 - **未验证**：真实手机经中继连接、中继与宿主分处两台机器；证据与复现命令见

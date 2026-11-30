@@ -309,9 +309,10 @@ go run ./scripts/relay-acceptance        # 三个真进程：中继 + 宿主 + �
 | 中继计数 | 外网 `GET https://gcode.yixi.top:27656/healthz` | `{"hosts":1,…}`，跑两次客户端后 `frames` 26→52 |
 | 宿主登记 | `journalctl -u gcode-server` | `relay connected: host=wpocworx remote=162.14.111.215:27656` |
 | 隧道内 TLS | `scripts/relay-acceptance -client …` | 用系统信任库校验宿主的 LE 证书通过；`/v1/handshake` 200、带令牌 `/v1/snapshot` 200 |
-| 宿主直连仍在 | `GET https://gcode.yixi.top:27655/v1/handshake` | 200（**已可关**：桌面端拨号器已落地，见 §5.4） |
+| 宿主直连已关 | `GET https://gcode.yixi.top:27655/v1/handshake` | 连接失败（curl 退出码 7），宿主只剩 `127.0.0.1:27655` |
 
-证据：`docs/investigations/relay-acceptance-2026-12-01/`。
+证据：`docs/investigations/relay-acceptance-2026-12-01/`；关停本身（`2d2f5ac5`）见
+`docs/investigations/relay-only-2026-12-01/cutover.md`。
 
 **仍未验证**：真实手机经公网中继连接（手机只在本机回环与之前的直连验收里跑过）；
 中继与宿主分处两台机器；中继重启期间公网侧的表现（本机回环上验过自动重连）。
