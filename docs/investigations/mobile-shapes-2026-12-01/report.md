@@ -48,7 +48,7 @@ $ adb shell dumpsys window displays | grep -m1 overrideConfig
 
 ## 3. 实测缺陷：横屏后的首帧是黑的（未修，需动 MyGo）
 
-**复现步骤**（两版 APK 都复现，本轮最终版也复现）：
+**复现步骤**（本轮前后的 APK 都复现：改动前一次、布局与文案改完的中间版一次、最终版一次）：
 
 ```console
 $ adb shell am start -n dev.gcode.mobile/dev.mygo.MyGoActivity   # 竖屏，画面正常
