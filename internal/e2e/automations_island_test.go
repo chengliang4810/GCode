@@ -82,7 +82,7 @@ func TestDesktopLocalAutomationsAndIsland(t *testing.T) {
 			app.act("settings-nav-Dynamic Island", "press", "")
 			app.act("island-enabled", "press", "")
 			islandID := 0
-			app.await("separate visible native island window", func() error {
+			app.await("island window stays behind the app in front", func() error {
 				var result struct {
 					Windows []struct {
 						ID      int    `json:"id"`
@@ -95,8 +95,11 @@ func TestDesktopLocalAutomationsAndIsland(t *testing.T) {
 					return err
 				}
 				for _, w := range result.Windows {
-					if (strings.Contains(w.Title, "Dynamic Island") || strings.Contains(w.Title, "灵动岛")) && w.Visible && w.Kind == "content" {
+					if (strings.Contains(w.Title, "Dynamic Island") || strings.Contains(w.Title, "灵动岛")) && w.Kind == "content" {
 						islandID = w.ID
+						if w.Visible {
+							return fmt.Errorf("the island is visible while its app is in front")
+						}
 						return nil
 					}
 				}
@@ -124,52 +127,6 @@ func TestDesktopLocalAutomationsAndIsland(t *testing.T) {
 					}
 					return fmt.Errorf("island missing")
 				})
-			}
-			compactWidth, compactHeight := design.IslandGeometry(false, 1)
-			assertIslandBounds(float64(compactWidth), float64(compactHeight))
-			var compactCapture struct {
-				PNG []byte `json:"png"`
-			}
-			if err := app.client.call("capture", map[string]any{"window": islandID}, &compactCapture); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(app.artifacts, "island-compact.png"), compactCapture.PNG, 0600); err != nil {
-				t.Fatal(err)
-			}
-			if err := app.client.call("act", map[string]any{"window": islandID, "key": "island-expand", "action": "press"}, nil); err != nil {
-				t.Fatal(err)
-			}
-			expandedWidth, expandedHeight := design.IslandGeometry(true, 1)
-			assertIslandBounds(float64(expandedWidth), float64(expandedHeight))
-			app.await("completed task in island", func() error {
-				var tree accessTree
-				if err := app.client.call("tree", map[string]any{"window": islandID}, &tree); err != nil {
-					return err
-				}
-				for _, node := range tree.Nodes {
-					var key string
-					_ = json.Unmarshal(node.Key, &key)
-					if strings.HasPrefix(key, "island-open-") {
-						return nil
-					}
-				}
-				return fmt.Errorf("no completed task card in island")
-			})
-			var capture struct {
-				PNG []byte `json:"png"`
-			}
-			if err := app.client.call("capture", map[string]any{"window": islandID}, &capture); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(app.artifacts, "island-expanded.png"), capture.PNG, 0600); err != nil {
-				t.Fatal(err)
-			}
-			var tree json.RawMessage
-			if err := app.client.call("tree", map[string]any{"window": islandID}, &tree); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(app.artifacts, "island-expanded-tree.json"), tree, 0600); err != nil {
-				t.Fatal(err)
 			}
 			app.act("Character", "press", "")
 			character := "Black cat"
@@ -202,32 +159,117 @@ func TestDesktopLocalAutomationsAndIsland(t *testing.T) {
 				}
 				return nil
 			})
-			compactWidth, compactHeight = design.IslandGeometry(false, 1)
-			assertIslandBounds(float64(compactWidth), float64(compactHeight))
-			move := func(x, y int) {
-				t.Helper()
-				if err := app.client.call("input", map[string]any{"window": islandID, "events": []map[string]any{{"type": "pointerMove", "x": x, "y": y}}}, nil); err != nil {
+			if backgroundMainWindow(app.cmd.Process.Pid) {
+				app.await("island visible after the app leaves the foreground", func() error {
+					var result struct {
+						Windows []struct {
+							ID      int  `json:"id"`
+							Visible bool `json:"visible"`
+						} `json:"windows"`
+					}
+					if err := app.client.call("windows", nil, &result); err != nil {
+						return err
+					}
+					for _, window := range result.Windows {
+						if window.ID == islandID {
+							if !window.Visible {
+								return fmt.Errorf("the island stayed hidden outside the app")
+							}
+							return nil
+						}
+					}
+					return fmt.Errorf("island missing")
+				})
+				compactWidth, compactHeight := design.IslandGeometry(false, 1)
+				assertIslandBounds(float64(compactWidth), float64(compactHeight))
+				var compactCapture struct {
+					PNG []byte `json:"png"`
+				}
+				if err := app.client.call("capture", map[string]any{"window": islandID}, &compactCapture); err != nil {
 					t.Fatal(err)
 				}
+				if err := os.WriteFile(filepath.Join(app.artifacts, "island-compact.png"), compactCapture.PNG, 0600); err != nil {
+					t.Fatal(err)
+				}
+				if err := app.client.call("act", map[string]any{"window": islandID, "key": "island-expand", "action": "press"}, nil); err != nil {
+					t.Fatal(err)
+				}
+				expandedWidth, expandedHeight := design.IslandGeometry(true, 1)
+				assertIslandBounds(float64(expandedWidth), float64(expandedHeight))
+				app.await("completed task in island", func() error {
+					var tree accessTree
+					if err := app.client.call("tree", map[string]any{"window": islandID}, &tree); err != nil {
+						return err
+					}
+					for _, node := range tree.Nodes {
+						var key string
+						_ = json.Unmarshal(node.Key, &key)
+						if strings.HasPrefix(key, "island-open-") {
+							return nil
+						}
+					}
+					return fmt.Errorf("no completed task card in island")
+				})
+				var capture struct {
+					PNG []byte `json:"png"`
+				}
+				if err := app.client.call("capture", map[string]any{"window": islandID}, &capture); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(app.artifacts, "island-expanded.png"), capture.PNG, 0600); err != nil {
+					t.Fatal(err)
+				}
+				var tree json.RawMessage
+				if err := app.client.call("tree", map[string]any{"window": islandID}, &tree); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(app.artifacts, "island-expanded-tree.json"), tree, 0600); err != nil {
+					t.Fatal(err)
+				}
+				move := func(x, y int) {
+					t.Helper()
+					if err := app.client.call("input", map[string]any{"window": islandID, "events": []map[string]any{{"type": "pointerMove", "x": x, "y": y}}}, nil); err != nil {
+						t.Fatal(err)
+					}
+				}
+				move(149, 16)
+				expandedWidth, expandedHeight = design.IslandGeometry(true, 1)
+				assertIslandBounds(float64(expandedWidth), float64(expandedHeight))
+				var expandedTree accessTree
+				if err := app.client.call("tree", map[string]any{"window": islandID}, &expandedTree); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := expandedTree.findKey("island-close"); err == nil {
+					t.Fatal("the island must not provide a close control")
+				}
+				move(200, 100)
+				expandedWidth, expandedHeight = design.IslandGeometry(true, 1)
+				assertIslandBounds(float64(expandedWidth), float64(expandedHeight))
+				move(500, 200)
+				compactWidth, compactHeight = design.IslandGeometry(false, 1)
+				assertIslandBounds(float64(compactWidth), float64(compactHeight))
+			} else {
+				t.Log("this platform cannot move the app out of the foreground; only the hidden state is checked")
 			}
-			move(149, 16)
-			expandedWidth, expandedHeight = design.IslandGeometry(true, 1)
-			assertIslandBounds(float64(expandedWidth), float64(expandedHeight))
-			var expandedTree accessTree
-			if err := app.client.call("tree", map[string]any{"window": islandID}, &expandedTree); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := expandedTree.findKey("island-close"); err == nil {
-				t.Fatal("the island must not provide a close control")
-			}
-			move(200, 100)
-			expandedWidth, expandedHeight = design.IslandGeometry(true, 1)
-			assertIslandBounds(float64(expandedWidth), float64(expandedHeight))
-			move(500, 200)
-			compactWidth, compactHeight = design.IslandGeometry(false, 1)
-			assertIslandBounds(float64(compactWidth), float64(compactHeight))
 			app.act("island-enabled", "press", "")
 			app.waitChecked("island-enabled", false)
+			app.await("island window closed with its setting", func() error {
+				var result struct {
+					Windows []struct {
+						ID int `json:"id"`
+					} `json:"windows"`
+				}
+				if err := app.client.call("windows", nil, &result); err != nil {
+					return err
+				}
+				for _, window := range result.Windows {
+					if window.ID == islandID {
+						return fmt.Errorf("the island window outlived its setting")
+					}
+				}
+				return nil
+			})
+			restoreMainWindow(app.cmd.Process.Pid)
 			app.stop()
 		})
 	}
