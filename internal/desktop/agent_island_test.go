@@ -361,3 +361,23 @@ func TestAgentIslandClickExpansionSchedulesCollapseOnExit(t *testing.T) {
 	}
 	app.island.cancelHoverTimer()
 }
+
+func TestAgentIslandHidesOnlyForTheForegroundApp(t *testing.T) {
+	tests := []struct {
+		name                       string
+		focused, minimized, active bool
+		hidden                     bool
+	}{
+		{"app in front", true, false, true, true},
+		{"window alone is not enough", true, false, false, false},
+		{"minimized window", true, true, true, false},
+		{"app in background", false, false, true, false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := islandHidesInForeground(test.focused, test.minimized, test.active); got != test.hidden {
+				t.Fatalf("hidden=%v want %v", got, test.hidden)
+			}
+		})
+	}
+}

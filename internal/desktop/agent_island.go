@@ -104,6 +104,13 @@ func islandEntries(state contracts.Snapshot, now time.Time, dismissed map[string
 	return entries
 }
 
+// islandHidesInForeground reports whether the island keeps out of the way:
+// the app is active and its main window is in front, not minimized. Windows
+// can leave a minimized window as the foreground one.
+func islandHidesInForeground(focused, minimized, active bool) bool {
+	return focused && !minimized && active
+}
+
 func (a *App) syncAgentIsland() {
 	if a.win == nil || a.win.ID() == 0 || a.closed {
 		return
@@ -116,8 +123,9 @@ func (a *App) syncAgentIsland() {
 	s.Displays = mygo.Screen.Displays()
 	// The island is a background companion. While the main window is in front
 	// the user already sees the task in the conversation, so the panel would
-	// only cover the window it belongs to; it returns when the app goes back.
-	hideInForeground := a.win.IsFocused() && mygo.App.IsActive()
+	// only cover the window it belongs to; it returns when the app goes back or
+	// the window is minimized, which Windows can leave as the foreground window.
+	hideInForeground := islandHidesInForeground(a.win.IsFocused(), a.win.IsMinimized(), mygo.App.IsActive())
 	if hideInForeground {
 		s.resetHover()
 	}
