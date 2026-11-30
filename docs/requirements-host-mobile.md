@@ -93,8 +93,8 @@ D-3 落地的口径是**一次性切换，不留迁移窗口**：RM2 上线后 `
 | RM1a | 宿主可运维：`--version`、真只读 `--verify`、`/v1/handshake`+`/v1/health`、坏定义降级、DST、`AutomationRuns` 上限、`--tls-self-signed` + 指纹 | **已完成（2026-11-25，`--data-root` 除外）**，证据见同目录 |
 | RM1b | `deploy/`（systemd unit）、部署文档、A1–A14 实跑 | **已部署到成都腾讯云并实跑（2026-11-25）**：A1/A2/A3/A10 通过，其余见 `docs/investigations/rm1b-2026-11-25/report.md` §3 |
 | RM2 | 协议单一来源 + 配对鉴权（每设备 token、作用域、撤销、`--pair`） | **已完成（2026-11-25，宿主实跑）**：`docs/investigations/rm2-2026-11-25/report.md` |
-| RM3 | 补丁帧 + 单应用器（`contracts.PatchSet`/`ApplyPatch`、去 `CloneSnapshot`、gzip 逐帧、`commandId` 幂等） | **主体完成（2026-11-25）**：契约/引擎/传输/客户端/桌面全绿，登记过域的 kind 已达 R1(≤2 KiB)/R2(≤64 KiB)；**剩余**：`state.changed` 仍是整份快照的 catch-all、条目级 `ops` 已完成（2026-11-25）。详见 `docs/investigations/rm3-2026-11-25/report.md` |
-| RM4 | 外壳快照 + 续接 + `protocol=2` 翻牌 | **进行中（2026-11-25）**：`GET /v1/state/{domain}` 与客户端缺口重建（`seq` 缺口 > 3 帧 / 未知域）；外壳快照与协议翻牌未开始 |
+| RM3 | 补丁帧 + 单应用器（`contracts.PatchSet`/`ApplyPatch`、去每事件 `CloneSnapshot`、gzip 逐帧、`commandId` 幂等） | **主体完成（2026-11-25）**：契约/引擎/传输/客户端/桌面全绿，登记过域的 kind 已达 R1(≤2 KiB)/R2(≤64 KiB)；**剩余**：`state.changed` 仍是整份快照的 catch-all（该回退路径仍用 `CloneSnapshot`，见 §8.1.1）、条目级 `ops` 已完成（2026-11-25）。详见 `docs/investigations/rm3-2026-11-25/report.md` |
+| RM4 | 外壳快照 + 续接 + `protocol=2` 翻牌 | **主要完成（2026-11-30 复核）**：`GET /v1/snapshot?shell=1`（≤16 KiB、每会话 20 条尾部、`tailTruncated`、`lazy` 域清单）；`GET /v1/state/{domain}`（含 messages 分页）；`protocol=2` 翻牌（`X-GCode-Protocol` 强制、426 矩阵）；续接 `Last-Event-ID` 重放。**剩余**：4096 条/2 MiB/60 s 三重上限与 `refetch` 占位、背压 `error{backpressure}` 帧与按字节队列、`digests`、`GET /v1/tool-output` |
 | RM5 | 多设备 + 其余域 + `expectedRevision` | 未开始 |
 | RM6 | 通知与补拉 | 未开始 |
 | RM7–RM11 | 移动端（Go+MyGo） | **Flutter 实现已移除（2026-12-01）**：Dart 客户端、帧率门禁与相关证据已删除，历史同步重写；Go+MyGo 移动端**未开始**，另行立项 |
@@ -133,6 +133,19 @@ D-3 落地的口径是**一次性切换，不留迁移窗口**：RM2 上线后 `
   `run.started/finished`、`session.updated`、`session.created`、`session.edited`(update 分支)
   从 7.6–7.8 KB 降到 **0.77–1.29 KB**；仍整域的：
   条目化进度（2026-11-25 最终）：`automation.due` 8.1–9.9 KB → **1.94 KB**；`project.files.changed` 12.8 KB → **60/447 B**；`settings.changed` 4 121 B → **146 B**（字段级 op，仅 6 条 appearance 路径）。仍整域：`session.edited` 的 reorder 分支（8 285 B —— 测试已证明一个排列表达不了组序 GroupOrder，要进 R1 必须先改 reorder 语义）；`metrics`（14 365 B —— 目前没有任何 kind 发布它，无发布点可优化）。三种 op 形状（patchSettings / metrics 映射 / reorder）在 Go 契约层与桌面应用器两侧已逐项对齐。
+
+### 8.1.1 与 main 的两套省字节机制如何共存（2026-11-30 同步后）
+
+main 在同期加了另一套优化：按订阅者记录 `files`/`workflowRuns`/`automationRuns` 的已交付代次，
+未变的集合在整份快照里省略，并用 `filesUnchanged`/`workflowRunsUnchanged`/`automationRunsUnchanged`
+显式声明（`internal/engine/performance.go`）。两套机制的关系已经固定，别再改回来：
+
+- **一帧只有一种权威形状**：`Patch` 与 `Snapshot` 互斥。已登记域的 kind 发补丁；未登记或编码失败的
+  kind（含残存的 `state.changed`）回退整份快照，回退时才叠加集合省略标志。
+- **补丁不点名 = 保持原值**：补丁帧不携带集合标志，未点名的域由客户端沿用。
+- **慢消费者恢复仍是整份快照**（kind=`snapshot`、无省略标志、重置已交付代次）；RM3 曾实现的
+  `patchAllLocked` 补丁重同步已删除——两套恢复形态只会让客户端多一条不可测的路径。
+- `attachments.released`（main 新增的释放帧）已登记 `attachments` 域。
 
 ## 8.2 真实供应商链路：宿主侧已验证（2026-11-27）
 
@@ -177,6 +190,9 @@ D-3 落地的口径是**一次性切换，不留迁移窗口**：RM2 上线后 `
   不改断言。**已在 Linux 宿主复跑通过**（`rm1b-2026-11-25` 证据），故 Linux/CI 侧视为通过。
 - `internal/appconfig` 的符号链接用例在 Windows 无 `SeCreateSymbolicLinkPrivilege` 时失败；
   已按 `internal/storage` 的既有做法改成 `t.Skipf`（不放宽断言）。
+- `internal/design` 的 `TestInterfaceCopyHasNoSeparatorDots` **在 main `7c5cf556` 上就失败**：
+  `internal/workbench/browser.go:364` 的设备预览菜单用 `·` 分隔尺寸，与本轮同步无关。
+  未在本轮顺手改（UI 文案属暂停范围），下一轮处理前先确认该行是否仍在。
 
 ## 10. 待用户处理（不属于实现工作）
 

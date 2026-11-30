@@ -389,7 +389,9 @@ GET /v1/tool-output?sessionId=s_7&messageId=m_512&blockId=t_3
 
 ### 6.6 背压与慢消费者
 
-现状：订阅者 channel 满（256）就清空并塞一份完整快照（`engine.go:579-589`）。
+现状：订阅者 channel 满（256）就清空并塞一份完整快照（`engine.go` 的
+`publishWithEntryOpsLocked` 慢消费者分支）。该分支只发整份 `snapshot`，不发补丁重同步，
+也不带集合省略标志，并在恢复交付时重置该订阅者的已交付代次。
 v2：慢消费者收到 `error{code:"backpressure", action:"snapshot"}` + 作用域外壳，
 并附 `seq`；客户端据此重建且能上报。阈值改为 **按字节**（每订阅者 1 MiB 待发）而不仅是条数，
 避免 10 帧大 `message` 就触发。
