@@ -100,6 +100,48 @@ func (l *link) transcript(sessionID string) []transcriptRow {
 	return transcriptRows(l.mirror.state.Messages[sessionID])
 }
 
+// hasMessages reports whether the projection already holds a conversation's
+// transcript, which is how the screen knows it still has to ask the host.
+func (l *link) hasMessages(sessionID string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.mirror.state.Messages[sessionID]) > 0
+}
+
+// loadTranscript reads one conversation's newest page off the UI thread and
+// hands it back through done. It is what a phone does when the shell it adopted
+// carried no tails: the host with many conversations answers the summary.
+func (l *link) loadTranscript(sessionID string, done func([]contracts.Message, error)) {
+	l.mu.Lock()
+	client := l.client
+	l.mu.Unlock()
+	if client == nil {
+		done(nil, errors.New("not connected to a host"))
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		page, err := client.Messages(ctx, sessionID, contracts.ShellTailMessages, "")
+		if err != nil {
+			done(nil, err)
+			return
+		}
+		done(page.Messages, nil)
+	}()
+}
+
+// adoptMessages puts a transcript page the phone loaded into the projection.
+func (l *link) adoptMessages(sessionID string, messages []contracts.Message) {
+	l.mu.Lock()
+	if l.mirror.state.Messages == nil {
+		l.mirror.state.Messages = make(map[string][]contracts.Message)
+	}
+	l.mirror.state.Messages[sessionID] = messages
+	l.mu.Unlock()
+	l.notify()
+}
+
 // connect pairs when a code is given and otherwise uses the token the phone
 // already holds. It returns once the first screen is available; the
 // subscription then runs in the background until stop.
@@ -119,7 +161,7 @@ func (l *link) connect(ctx context.Context, address, code, deviceName string) er
 		l.fail(err)
 		return err
 	}
-	shell, err := client.Shell(ctx)
+	shell, err := l.firstScreen(ctx, client)
 	if err != nil {
 		l.fail(err)
 		_ = client.Close()
@@ -149,6 +191,31 @@ func (l *link) connect(ctx context.Context, address, code, deviceName string) er
 	l.notify()
 	go l.read(streamCtx, events)
 	return nil
+}
+
+// firstScreen is the state the phone shows before the subscription starts. A
+// host holding many conversations cannot fit even the conversation list in a
+// shell snapshot: it answers ErrShellOverBudget and names the full snapshot as
+// the fallback, which is what the phone takes. That snapshot carries no message
+// tails, so a transcript is read when one is opened (ensureTranscript).
+func (l *link) firstScreen(ctx context.Context, client *remote.Client) (contracts.ShellSnapshot, error) {
+	shell, err := client.Shell(ctx)
+	if err == nil {
+		return shell, nil
+	}
+	if !errors.Is(err, contracts.ErrShellOverBudget) {
+		return contracts.ShellSnapshot{}, err
+	}
+	snapshot, err := client.Snapshot(ctx)
+	if err != nil {
+		return contracts.ShellSnapshot{}, err
+	}
+	return contracts.ShellSnapshot{
+		SchemaVersion: snapshot.SchemaVersion,
+		Revision:      snapshot.Revision,
+		Sessions:      snapshot.Sessions,
+		SessionGroups: snapshot.SessionGroups,
+	}, nil
 }
 
 // open returns a paired client and the token it presents. Pairing is the only

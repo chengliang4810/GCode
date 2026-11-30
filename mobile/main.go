@@ -15,9 +15,15 @@ import (
 func main() {
 	a := newApp()
 	a.link.onChanged(a.repaint)
-	// gcode://framegate opens the frame gate directly, which is how
-	// scripts/mobile-frame-gate reaches the scene without tapping the screen.
+	// A link opens a screen without the phone's keyboard: gcode://framegate
+	// reaches the frame gate scene, gcode://connect?host=…&code=… fills in the
+	// connect screen and connects. Both are how a run reaches a screen on a
+	// device no one is tapping.
 	mygo.App.OnOpenURL(func(url string) {
+		if link, ok := parseConnectLink(url); ok {
+			a.handleConnectLink(link)
+			return
+		}
 		if !strings.HasPrefix(url, "gcode://framegate") {
 			return
 		}
@@ -45,6 +51,7 @@ func main() {
 			a.screen = screenGate
 			a.startGate()
 		}
+		a.applyPendingConnect()
 	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)

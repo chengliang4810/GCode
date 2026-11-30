@@ -104,3 +104,52 @@ func TestGateRunFailsWithoutAHost(t *testing.T) {
 		t.Fatalf("run did not start: running=%v samples=%d", a.gate.running, a.gate.stats.Count())
 	}
 }
+
+// The three shapes the acceptance run has to cover are portrait, landscape and
+// a tablet. A headless tester cannot say whether they look right, but it can say
+// the screens still build and still carry the controls a thumb needs at each
+// size — which is what a phone that cannot change shape under adb (an OPPO
+// build denies shell the write-secure-settings permission `wm size` needs) can
+// still be checked for off the device.
+func TestScreensBuildAtPortraitLandscapeAndTabletSizes(t *testing.T) {
+	sizes := []struct {
+		name string
+		w, h int
+	}{
+		{"portrait 1080x2400", 1080, 2400},
+		{"landscape 2400x1080", 2400, 1080},
+		{"tablet 1600x2560", 1600, 2560},
+	}
+	for _, size := range sizes {
+		t.Run(size.name, func(t *testing.T) {
+			a := newApp()
+			a.link.mirror.state = contracts.Snapshot{
+				Sessions: []contracts.Session{
+					{ID: "s1", Title: "Fix the build", ModelID: "m", UpdatedAt: time.Now()},
+				},
+				Messages: map[string][]contracts.Message{
+					"s1": {{
+						ID: "m1", SessionID: "s1", Role: "assistant",
+						Blocks: []contracts.Block{{ID: "b1", Kind: "text", Text: "I fixed the build."}},
+					}},
+				},
+			}
+			tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, size.w, size.h)
+
+			a.screen = screenSessions
+			tt.Frame()
+			if !tt.HasText("Fix the build") {
+				t.Fatalf("the conversation list lost its row at %s: %v", size.name, tt.Texts())
+			}
+
+			a.screen = screenTranscript
+			a.openSession = "s1"
+			tt.Frame()
+			for _, want := range []string{"I fixed the build.", a.t("Send")} {
+				if !tt.HasText(want) {
+					t.Fatalf("the transcript lost %q at %s: %v", want, size.name, tt.Texts())
+				}
+			}
+		})
+	}
+}

@@ -56,6 +56,9 @@ type app struct {
 	// pendingGate is set when a cold start opens gcode://framegate before the
 	// window exists.
 	pendingGate bool
+	// pendingConnect is a gcode://connect link that arrived before the window
+	// existed, kept until the connect screen can be filled in.
+	pendingConnect *connectLink
 }
 
 func newApp() *app {
@@ -123,6 +126,37 @@ func (a *app) connect() {
 	}()
 }
 
+// handleConnectLink fills the connect screen from a link and connects, so a
+// phone can be pointed at a host without typing its address on a soft keyboard.
+// A link that arrives before the window exists is kept for applyPendingConnect.
+func (a *app) handleConnectLink(link connectLink) {
+	if a.win == nil {
+		a.pendingConnect = &link
+		return
+	}
+	a.win.Update(func() {
+		a.host = link.Host
+		a.code = link.Code
+		a.screen = screenConnect
+		a.connect()
+	})
+}
+
+// applyPendingConnect applies the connect link a cold start delivered before
+// the window existed. It runs once the window is ready, when a repaint and the
+// connect action have somewhere to go.
+func (a *app) applyPendingConnect() {
+	if a.pendingConnect == nil {
+		return
+	}
+	link := *a.pendingConnect
+	a.pendingConnect = nil
+	a.host = link.Host
+	a.code = link.Code
+	a.screen = screenConnect
+	a.connect()
+}
+
 func (a *app) disconnect() {
 	a.link.stop()
 	a.screen = screenConnect
@@ -134,6 +168,28 @@ func (a *app) open(sessionID string) {
 	a.openSession = sessionID
 	a.screen = screenTranscript
 	a.repaint()
+	a.ensureTranscript(sessionID)
+}
+
+// ensureTranscript reads a conversation's newest page when the projection holds
+// none. A host with many conversations cannot fit even the conversation list in
+// a shell snapshot and answers with the summary instead (remote.ErrShellOverBudget),
+// which carries no message tails; the phone then reads a transcript when one is
+// opened, the same page the shell would have carried.
+func (a *app) ensureTranscript(sessionID string) {
+	if a.link.hasMessages(sessionID) {
+		return
+	}
+	a.link.loadTranscript(sessionID, func(messages []contracts.Message, err error) {
+		a.win.Update(func() {
+			if err != nil {
+				a.notice = err.Error()
+			} else {
+				a.link.adoptMessages(sessionID, messages)
+			}
+			a.repaint()
+		})
+	})
 }
 
 // send submits the composer's text to the host. The phone stays usable while the
