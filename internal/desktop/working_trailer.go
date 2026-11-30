@@ -311,7 +311,7 @@ func (a *App) workingTrailer(c *ui.Context, sessionID string) {
 	if !visible {
 		return
 	}
-	ui.Row(c).Label(a.activityStatusLabel(c, sessionID)).FillWidth().Padding(16, 0, 0, 0).Gap(8).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Label(a.activityStatusLabel(c, sessionID)).FillWidth().Padding(8, 0, 0, 0).Gap(8).AlignItems(ui.Center).Children(func() {
 		a.workingDisplayContent(c, sessionID, status)
 	})
 }

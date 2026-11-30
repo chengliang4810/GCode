@@ -103,6 +103,52 @@ func TestTranscriptNativeDisclosureAndFixedTreeGeometry(t *testing.T) {
 	}
 }
 
+func TestTranscriptItemDisclosureAppearsOnHoverWithoutMovingText(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		t.Run(fmt.Sprint(dark), func(t *testing.T) {
+			a := testApp(t, "default")
+			m := activityFixture()
+			a.rememberActivityFold(m.ID+":activity:"+m.Blocks[0].ID, true)
+			tt := transcriptTester(t, a, &m, 600, 700, dark)
+			command := m.Blocks[6].Tool.Command
+			row, rowOK := tt.Find("Run: " + command)
+			label, labelOK := tt.Find(command)
+			if !rowOK || !labelOK {
+				t.Fatalf("command is missing: %v", tt.Texts())
+			}
+			// The slot follows the text with the row's 8 DIP gap.
+			start := int(label.X + label.W + 8)
+			ink := func() (int, float32) {
+				image := tt.Image()
+				count, center := 0, float32(0)
+				for y := int(row.Y); y < int(row.Y+row.H); y++ {
+					for x := start; x < start+18; x++ {
+						if image.RGBAAt(x, y) != image.RGBAAt(start+17, y) {
+							count++
+							center += float32(y) + .5
+						}
+					}
+				}
+				return count, center / float32(max(1, count))
+			}
+			if count, _ := ink(); count != 0 {
+				t.Fatal("arrow is visible at rest")
+			}
+			tt.Move(row.X+12, row.Y+row.H/2)
+			if count, center := ink(); count == 0 || math.Abs(float64(center-(label.Y+label.H/2))) > 1 {
+				t.Fatalf("hover arrow ink=%d center=%v text center=%v", count, center, label.Y+label.H/2)
+			}
+			if moved, _ := tt.Find(command); moved != label {
+				t.Fatalf("hover moved the command: %+v -> %+v", label, moved)
+			}
+			tt.Move(1, 1)
+			if count, _ := ink(); count != 0 {
+				t.Fatal("arrow stayed visible after pointer left")
+			}
+		})
+	}
+}
+
 func TestTranscriptContentLeftAlignment(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -139,8 +185,8 @@ func TestTranscriptContentLeftAlignment(t *testing.T) {
 			header, headerOK := tt.Find("Activity: " + contracts.SummarizeActivity(message.Blocks[:len(message.Blocks)-1]).Label())
 			copyButton, copyOK := tt.Find("Copy message")
 			if !bodyOK || !summaryOK || !headerOK || !copyOK ||
-				header.X+activityLeadingInset != body.X || summary.X <= body.X || copyButton.X != body.X {
-				t.Fatalf("activity disclosure and copy must align with content while the title remains indented: body=%+v header=%+v title=%+v copy=%+v",
+				header.X != body.X || summary.X != body.X || copyButton.X != body.X {
+				t.Fatalf("activity title, disclosure and copy must align with content: body=%+v header=%+v title=%+v copy=%+v",
 					body, header, summary, copyButton)
 			}
 		})

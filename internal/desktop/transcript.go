@@ -17,13 +17,9 @@ import (
 
 const (
 	activityHeaderHeight = float32(26)
-	activityHeaderInset  = float32(22)
-	// The group keeps its existing title inset; the tree is rooted below the
-	// activity glyph, independent of the disclosure at the end of the title.
-	activityLeadingInset = float32(10)
 	activityRowHeight    = float32(32)
 	activityTextGap      = float32(8)
-	activityTrunkX       = activityHeaderInset + activityGlyphSize/2
+	activityTrunkX       = activityGlyphSize / 2
 	activityBend         = float32(6)
 	activityIconLeft     = activityTrunkX + 19.5
 	activityBranchEnd    = activityIconLeft - 4
@@ -195,7 +191,7 @@ func (a *App) transcriptEntryHovered(pane, entryID string) bool {
 // accessibility state and reduced-motion handling. Only the source-specific
 // geometry, typography and connector rail are painted by the application.
 func (a *App) activityGroup(c *ui.Context, row transcriptRow, message contracts.Message, statusSession string) {
-	root := ui.Column(c.Key(row.ID)).FillWidth().Margin(0, 0, 0, -activityLeadingInset)
+	root := ui.Column(c.Key(row.ID)).FillWidth()
 	open := ui.Local(root, "open", func() bool { return false })
 	openKey := "activity-open:" + row.ID
 	liveKey := "activity-opened-live:" + row.ID
@@ -275,6 +271,11 @@ func (a *App) activityGroup(c *ui.Context, row transcriptRow, message contracts.
 		if working {
 			trigger.Label(a.activityStatusLabel(c, statusSession) + ": " + status.caption)
 		}
+			if working && !status.retry && *open {
+				titleRow.Draw(func(p *ui.Painter, bounds ui.Rect) {
+					a.activityStem(p, bounds.X+activityTrunkX, bounds.Y+activityHeaderHeight/2+6, activityHeaderHeight/2-6)
+				})
+			}
 		if headerProgress < 1 {
 			trigger.Height(activityHeaderHeight * headerProgress).ClipY().AlignItems(ui.Start)
 		} else {
@@ -282,11 +283,6 @@ func (a *App) activityGroup(c *ui.Context, row transcriptRow, message contracts.
 		}
 		trigger.OnClick(a.manualActivityFold(c, row.ID, open, ""))
 		trigger.Children(func() {
-			ui.Box(c).Size(activityHeaderInset, activityHeaderHeight).Shrink(0).Draw(func(p *ui.Painter, bounds ui.Rect) {
-				if *open && working && !status.retry {
-					a.activityStem(p, bounds.X+activityTrunkX, bounds.Y+activityHeaderHeight/2+6, activityHeaderHeight/2-6)
-				}
-			})
 			color := a.palette.Muted
 			if trigger.Hovered() || trigger.FocusVisible() {
 				color = a.palette.Text
@@ -329,14 +325,21 @@ func (a *App) activityGroup(c *ui.Context, row transcriptRow, message contracts.
 						motion = motions[i]
 					}
 					a.activityItem(c, row.ID+":"+block.ID, block, i+1 < len(row.Activity), live, motion)
+func disclosureOpacity(visible bool) float32 {
+	if visible {
+		return 1
+	}
+	return 0
+}
+
 				}
 			}
 		})
 	})
 }
 
-func (a *App) activityDisclosure(c *ui.Context, progress float32, color ui.Color, size float32) {
-	ui.Box(c).Size(18, 18).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
+func (a *App) activityDisclosure(c *ui.Context, progress float32, color ui.Color, size float32) ui.Element {
+	return ui.Box(c).Size(18, 18).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
 		activityChevron(p, r.X+(r.W-size)/2, r.Y+(r.H-size)/2, size, progress, color)
 	})
 }
@@ -479,7 +482,7 @@ func (a *App) activityReadItem(c *ui.Context, id string, block contracts.Block, 
 		}
 		row.Children(func() {
 			a.activityRowIcon(c, "document", color)
-			ui.Row(c).Grow(1).MinWidth(0).Height(30).Margin(0, 0, 0, activityTextGap).AlignItems(ui.Center).Gap(8).TextColor(color).Children(func() {
+			ui.Row(c).Grow(1).MinWidth(0).Height(activityRowHeight).Margin(0, 0, 0, activityTextGap).AlignItems(ui.Center).Gap(8).TextColor(color).Children(func() {
 				ui.Text(c, tr(c, "Read")).FontSize(design.TextSize(c, design.TextBase)).LineHeight(1.5).TextColor(color).SingleLine().Shrink(0)
 				a.activityFileBadge(c, "activity-file:"+id, tool.Path, color)
 				if summary := activityReadSummary(c, *tool); summary != "" {
@@ -602,7 +605,7 @@ func (a *App) activityItem(c *ui.Context, id string, block contracts.Block, cont
 			ui.Box(c).Width(activityGutter).Height(activityRowHeight).Shrink(0).Children(func() {
 				ui.Row(c).Absolute().Left(activityIconLeft).Top(8).Size(activityIconSize, activityIconSize).TextColor(color).Children(func() { icon(c, glyph, activityIconSize) })
 			})
-			ui.Row(c).Grow(1).MinWidth(0).Height(30).Margin(0, 0, 0, activityTextGap).AlignItems(ui.Center).Gap(8).TextColor(color).Children(func() {
+			ui.Row(c).Grow(1).MinWidth(0).Height(activityRowHeight).Margin(0, 0, 0, activityTextGap).AlignItems(ui.Center).Gap(8).TextColor(color).Children(func() {
 				text := color
 				if trigger.Hovered() && (block.Tool == nil || !block.Tool.Failed()) &&
 					(block.Hook == nil || block.Hook.Status != "failed" && block.Hook.Status != "blocked") {
@@ -631,7 +634,8 @@ func (a *App) activityItem(c *ui.Context, id string, block contracts.Block, cont
 					ui.Text(c.Key("activity-interrupted:"+id), tr(c, "Interrupted")).Shrink(0).
 						FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Muted)
 				}
-				a.activityDisclosure(c.Key("activity-chevron:"+id), parts.Progress(), color, 12)
+				a.activityDisclosure(c.Key("activity-chevron:"+id), parts.Progress(), color, 12).
+					Opacity(disclosureOpacity(trigger.Hovered() || trigger.FocusVisible()))
 			})
 		})
 		parts.Panel(func() {
