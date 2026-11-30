@@ -126,4 +126,11 @@ func TestRelayAndDirectAddressesOfOneHostNameTheSameIdentity(t *testing.T) {
 	if sameHost(credentials{Host: "wss://other:1#zzz", Token: "t", HostID: "zzz"}, relay) {
 		t.Fatal("a different host id was accepted")
 	}
+	// A phone that paired over a direct address has no host id to compare: that
+	// address carried none. It must still reach its host through the relay,
+	// because the host answers for the token, not the phone for the identity.
+	older := credentials{Host: "https://gcode.yixi.top:27655", Token: "t"}
+	if !sameHost(older, relay) {
+		t.Fatal("a credential saved by direct pairing could not move to the relay")
+	}
 }

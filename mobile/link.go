@@ -299,9 +299,16 @@ func dialerFor(target hostTarget, token string) remote.DialFunc {
 // sameHost reports whether a saved credential belongs to the host this address
 // names. The relay's host id is the identity; a direct address carries none, so
 // there the address itself is compared.
+//
+// A credential written while pairing over a direct address has no host id to
+// compare: that address had none to store. Refusing it would strand a phone
+// that paired directly the moment its host stops listening publicly, which is
+// exactly the move to a relay. The token is the authority there instead: the
+// host accepts only tokens in its own device table, so a phone pointed at the
+// wrong host is rejected by the host rather than let in.
 func sameHost(saved credentials, target hostTarget) bool {
 	if target.relay {
-		return saved.HostID != "" && saved.HostID == target.hostID || saved.Host == target.raw
+		return saved.HostID == "" || saved.HostID == target.hostID || saved.Host == target.raw
 	}
 	return saved.Host == target.raw
 }
