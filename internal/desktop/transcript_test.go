@@ -367,12 +367,21 @@ func TestTranscriptWorkingStatusReplacesNewestGroupSummary(t *testing.T) {
 					if pixel.R == a.palette.Background.R && pixel.G == a.palette.Background.G && pixel.B == a.palette.Background.B {
 						t.Fatal("live rail does not continue below the status glyph")
 					}
-					// Text after the group must not create a duplicate trailer.
-					m.Blocks = append(m.Blocks, contracts.Block{ID: "update", Kind: "text", Text: "Checking the next step."})
-					a.state.Messages[m.SessionID] = []contracts.Message{m}
+					// A child card and narration may arrive while the same group is active.
+					m.Blocks = append(m.Blocks,
+						contracts.Block{ID: "child", Kind: "subagent", Subagent: &contracts.Subagent{ID: "child", Name: "Inspect callers", Status: "running", Background: true}},
+						contracts.Block{ID: "update", Kind: "text", Text: "Checking the next step."})
 					tt.Frame()
 					if countExactLabels(tt.Texts(), caption) != 1 {
-						t.Fatalf("text after tools split the status: %v", tt.Texts())
+						t.Fatalf("trailing blocks split the status: %v", tt.Texts())
+					}
+					if !compact {
+						status, statusOK := tt.Find(caption)
+						card, cardOK := tt.Find("Open agent: Inspect callers")
+						note, noteOK := tt.Find("Checking the next step.")
+						if !statusOK || !cardOK || !noteOK || card.Y+card.H > status.Y || note.Y+note.H > status.Y {
+							t.Fatalf("active group did not follow child and text: status=%+v card=%+v text=%+v", status, card, note)
+						}
 					}
 					elapsed, ok := tt.Find("17s")
 					if !ok || elapsed.W <= 0 || elapsed.X+elapsed.W > float32(width)-24 {

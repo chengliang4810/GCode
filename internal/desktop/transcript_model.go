@@ -45,6 +45,7 @@ type conversationRow struct {
 	// Last marks the entry's last row, which carries its copy and hover.
 	Last     bool
 	Activity bool
+	Working  bool
 	TopGap   float32
 }
 
@@ -378,6 +379,9 @@ func (cache *transcriptCache) updateTail(revision uint64, before, after []contra
 		}
 		entry = joined[0]
 	}
+	if entry.Streaming != cache.entries[tailIndex].Streaming {
+		return // Starting or settling can change the position of the activity row.
+	}
 	entry.ID = tailID
 	rows := transcriptRows(entry, cache.compact)
 	if cache.tail.id != tailID || len(rows) != len(cache.tail.rows) {
@@ -481,6 +485,34 @@ func conversationRows(entries []contracts.Message, rowsOf func(contracts.Message
 				Last: i == len(blocks)-1, Activity: len(blocks[i].Activity) > 0,
 			})
 		}
+	}
+	// The active group remains the last transcript row when a tool or
+	// narration adds a card, or a steering input arrives between responses.
+	for i := len(entries) - 1; i >= 0; i-- {
+		active := entries[i]
+		if active.Role != "assistant" {
+			continue
+		}
+		if active.Streaming {
+			for j := len(rows) - 1; j >= 0; j-- {
+				row := rows[j]
+				if row.Message > i {
+					continue
+				}
+				entry := entries[row.Message]
+				if entry.Role == "assistant" && row.Message != i && (active.TurnID == "" || entry.TurnID != active.TurnID) {
+					break
+				}
+				if !row.Activity {
+					continue
+				}
+				row.Working = true
+				copy(rows[j:], rows[j+1:])
+				rows[len(rows)-1] = row
+				break
+			}
+		}
+		break
 	}
 	for i := 1; i < len(rows); i++ {
 		previous := rows[i-1]

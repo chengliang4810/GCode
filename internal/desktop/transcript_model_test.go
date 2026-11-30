@@ -528,3 +528,33 @@ func TestTranscriptCacheIgnoresUnrelatedRevision(t *testing.T) {
 		t.Fatal("bounded cache stopped admitting new entries")
 	}
 }
+
+func TestConversationWorkingGroupStaysAtTailAcrossSteering(t *testing.T) {
+	entries := []contracts.Message{
+		{ID: "reply", Role: "assistant", TurnID: "active", Streaming: true, Blocks: []contracts.Block{
+			{ID: "work", Kind: "reasoning", Text: "Checking"},
+			{ID: "child", Kind: "subagent", Subagent: &contracts.Subagent{ID: "child"}},
+			{ID: "image", Kind: "image"},
+			{ID: "error", Kind: "error", Text: "Tool failed"},
+		}},
+		{ID: "steer", Role: "user", Blocks: []contracts.Block{{Kind: "text", Text: "Keep checking"}}},
+	}
+	project := func() []conversationRow {
+		return conversationRows(entries, func(m contracts.Message) []transcriptRow { return transcriptRows(m, false) })
+	}
+	for _, next := range []bool{false, true} {
+		if next {
+			entries = append(entries, contracts.Message{ID: "next", Role: "assistant", TurnID: "active", Streaming: true})
+		}
+		rows := project()
+		last := rows[len(rows)-1]
+		if last.Key != "reply:activity:work" || !last.Working || rows[0].Key != "reply:child" || rows[1].Key != "reply:image" || rows[2].Key != "reply:error" || rows[3].Key != "steer" {
+			t.Fatalf("working row moved or changed identity after next response=%t: %+v", next, rows)
+		}
+	}
+	entries[len(entries)-1].Streaming = false
+	rows := project()
+	if rows[0].Key != "reply:activity:work" || rows[0].Working {
+		t.Fatalf("settled history order was not restored: %+v", rows)
+	}
+}

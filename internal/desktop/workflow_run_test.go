@@ -53,6 +53,11 @@ func TestWorkflowRunCardJoinsStreamingContinuation(t *testing.T) {
 		{ID: run.MessageID, SessionID: run.SessionID, Role: "assistant", TurnID: "turn", Streaming: true,
 			Blocks: []contracts.Block{{ID: "launch", Kind: "tool", Tool: &contracts.ToolCall{Name: "CreateWorkflow", Status: "completed"}}}},
 	}
+	for i := range app.state.Sessions {
+		if app.state.Sessions[i].ID == run.SessionID {
+			app.state.Sessions[i].Status = contracts.Working
+		}
+	}
 	app.state.Messages = map[string][]contracts.Message{run.SessionID: messages}
 	entries := transcriptEntries(messages)
 	if len(entries) != 1 || entries[0].ID != "first" || !entries[0].Streaming {
@@ -71,6 +76,11 @@ func TestWorkflowRunCardJoinsStreamingContinuation(t *testing.T) {
 	tester.Frame()
 	if !tester.HasText(run.Name) || !tester.HasText("Running") {
 		t.Fatalf("expected live card at the launch activity, got %v", tester.Texts())
+	}
+	card, cardOK := tester.Find(run.Name)
+	status, statusOK := tester.Find("Waiting for the model…")
+	if !cardOK || !statusOK || card.Y+card.H > status.Y {
+		t.Fatalf("workflow card must precede working status: card=%+v status=%+v", card, status)
 	}
 }
 
