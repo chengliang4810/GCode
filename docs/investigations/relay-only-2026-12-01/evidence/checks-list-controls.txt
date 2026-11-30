@@ -1,0 +1,12 @@
+android.widget.FrameLayout | [0,0][1080,2156] | 
+android.view.View | [840,169][1068,222] | 断开连接
+android.view.View | [48,291][309,337] | 宿主 wpocworx
+android.view.View | [0,349][1080,2156] | 
+android.widget.Button | [0,349][1080,675] | 在当前工作目录用 python3 建一个最小图书管理系统：books.json 存数据，book, 30 message
+android.widget.Button | [0,678][1080,899] | New conversation, provider-MINS7GKAWLT2GLMJMLCSRGRFYP/deepse
+android.widget.Button | [0,902][1080,1123] | New conversation, provider-MINS7GKAWLT2GLMJMLCSRGRFYP/deepse
+android.widget.Button | [0,1126][1080,1346] | New conversation, provider-MINS7GKAWLT2GLMJMLCSRGRFYP/deepse
+android.widget.Button | [0,1349][1080,1570] | New conversation, provider-MINS7GKAWLT2GLMJMLCSRGRFYP/deepse
+android.widget.Button | [0,1573][1080,1794] | New conversation, provider-MINS7GKAWLT2GLMJMLCSRGRFYP/deepse
+android.widget.Button | [0,1797][1080,2017] | New conversation, provider-MINS7GKAWLT2GLMJMLCSRGRFYP/deepse
+android.widget.Button | [0,2020][1080,2156] | New conversation, provider-MINS7GKAWLT2GLMJMLCSRGRFYP/deepse
