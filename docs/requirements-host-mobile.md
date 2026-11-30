@@ -109,9 +109,12 @@ D-3 落地的口径是**一次性切换，不留迁移窗口**：RM2 上线后 `
 - **移动端帧率**：Go+MyGo 移动端实现后按设备实测刷新率定义预算与场景；
   模拟器、H5、桌面数字都不构成帧率证据。报告只能写"未验证"，直到设备实测完成。
   2026-12-01 定义（`docs/mobile-client.md` §4）：60 Hz 下一帧 16.67 ms，
-  Go 侧每帧工作 p99 ≤ 1/4 帧，显示侧 p99 ≤ 1 帧且掉帧率 ≤ 1%；
-  运行入口 `go run ./scripts/mobile-frame-gate`（装 APK、开 `gcode://framegate`、
-  读 `adb shell dumpsys gfxinfo <pkg> framestats`），两半分开记录、不互相替代。
+  Go 侧每帧工作 p99 ≤ 1/4 帧，显示侧 p99 ≤ 1 帧且**零掉帧**（不放宽 1% 之类的比例）；
+  少于 600 帧的运行不算测过；设备能否作为证据由 `scripts/frame-provenance` 判定，
+  模拟器/未知刷新率一律拒绝。运行入口 `go run ./scripts/mobile-frame-gate`
+  （准入 → 装 APK → 开 `gcode://framegate` → 读 `adb shell dumpsys gfxinfo <pkg> framestats`
+  → 与应用日志里的 Go 侧报告合并），两半分开记录、不互相替代；
+  退出码 0 = 通过，1 = 实测未通过，2 = 这台设备不算证据。
 
 ## 8. 工作方式
 

@@ -56,15 +56,29 @@ golden 图都不构成帧率证据。
 | 半边 | 预算 | 谁测 | 命令 |
 | --- | --- | --- | --- |
 | Go 侧每帧工作 | ≤ 1/4 帧（60 Hz 下 4.17 ms）的 p99 | 应用内门禁场景（`screenGate`） | 应用日志 `frame gate: …` |
-| 显示侧每帧 | p99 ≤ 1 帧（16.67 ms）且掉帧率 ≤ 1% | 平台帧统计（`adb shell dumpsys gfxinfo <pkg> framestats`） | `scripts/mobile-frame-gate` |
+| 显示侧每帧 | p99 ≤ 1 帧（16.67 ms）且**零掉帧** | 平台帧统计（`adb shell dumpsys gfxinfo <pkg> framestats`） | `scripts/mobile-frame-gate` |
 
-- 预算定义在 `internal/mobilegate`（60 Hz、16.67 ms、Go 侧 1/4、掉帧容忍 1%），
+- 预算定义在 `internal/mobilegate`（60 Hz 基准、Go 侧 1/4、最少 600 帧），
   应用与脚本读同一份常量，不各写一遍。
+- **预算按设备实测刷新率取**（需求页："按设备实测刷新率定义"）：60 Hz 一帧 16.67 ms、
+  Go 侧 4.17 ms；120 Hz 一帧 8.33 ms、Go 侧 2.08 ms。Go 侧日志里的数字由运行器
+  按设备刷新率重新判分，不采信应用自己打印的 `verdict`。
+- **零掉帧是固定口径**（需求页 §1/§7），实现不得自行放宽成"1% 以内"：一帧超过
+  一个刷新周期就是失败。要不要容忍、容忍多少，是用户的决策，不是实现的。
 - 场景：每帧折一条 `message.delta` 并把 200 条消息投影成行（约等于一轮回复流式输出时
   的手机负载）。200 条是屏幕预算，不是状态预算：更早的历史留在宿主
   （`transcriptLimit`）。
-- 运行器会拒绝空数据：没跑出样本就是**失败**，不是通过。
-- 证据要求写明设备型号、Android 版本、刷新率、APK 提交、两半的数字与判定。
+- 运行器先做**证据准入**（`scripts/frameprovenance`，与 `scripts/frame-provenance`
+  同一份规则）：模拟器、`emulator-*` 串口、未知刷新率、低于 60 Hz、刷新率来源未记录，
+  任一命中就拒绝，退出码 2，报告里 `admissible:false`，不产生任何"通过"。
+- 应用内屏幕按 60 Hz 基准判分（Go 侧拿不到刷新率）；**最终判分由运行器按设备刷新率重算**，
+  屏幕上的结论只是提示。
+- 运行器会拒绝含糊的结论：少于 600 帧、缺 Go 侧日志时，
+  报告写进 `unverified` 并**不通过**——"带备注的通过"和通过没有区别。
+- 判分永远从数字重算：报告带 `frameNanos`（版本 `2`），`-evidence <文件>` 可以复评
+  一份旧报告，不信里面写的 `withinGate`。
+- 退出码：`0` 通过，`1` 实测未通过，`2` 这台设备不算证据。
+- 证据要求写明设备型号、Android 版本、刷新率及其来源、APK 提交、两半的数字与判定。
 
 **当前状态：未验证。** 本机已连接真机（`PDKM00`，Android 12，60/90/120 Hz 模式），
 但本轮没有完成一次真机门禁运行（见 §6 与证据页）。在那之前，任何"帧率已达成"的
@@ -79,8 +93,11 @@ go build ./mobile
 # Android APK（需要 SDK + NDK + JDK；输出在 build/mobile/）
 go tool mygo build -platform android/arm64 ./mobile
 
-# 真机门禁
+# 真机门禁（先判准入，再装包测）
 go run ./scripts/mobile-frame-gate -seconds 20 -out docs/investigations/<主题>/evidence/frame-gate.json
+
+# 复评一份已写下的报告（从 frameNanos 重算，不信文件里的结论）
+go run ./scripts/mobile-frame-gate -evidence docs/investigations/<主题>/evidence/frame-gate.json
 ```
 
 `mygo dev -platform android ./mobile` 可在真机/模拟器上带热重载运行（功能链路可用模拟器，
