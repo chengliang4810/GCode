@@ -11,7 +11,7 @@ Go 进程，跑在有公网地址的机器上，宿主主动出站连上去，�
 ## 1. 进程与旗标
 
 ```sh
-gcode-relay --data-dir /opt/gcode/config \
+gcode-relay --data-dir /opt/gcode/relay \
             --listen 0.0.0.0:27656 \
             --tls-cert /etc/letsencrypt/live/relay.example/fullchain.pem \
             --tls-key  /etc/letsencrypt/live/relay.example/privkey.pem
@@ -19,7 +19,7 @@ gcode-relay --data-dir /opt/gcode/config \
 
 | 旗标 | 默认 | 说明 |
 | --- | --- | --- |
-| `--data-dir` | `~/.gcode` | 宿主配置入口的**只读副本**目录，必须含 `host.json` 与 `devices.json` |
+| `--data-dir` | `~/.gcode` | 宿主配置入口的**独立副本**目录，必须含 `host.json` 与 `devices.json`；不要指向宿主自己的配置入口（原因见 §2） |
 | `--listen` | `127.0.0.1:27656` | 监听地址；端口与宿主（27655）错开，便于同机部署 |
 | `--tls-cert` / `--tls-key` | 空 | 证书与私钥，必须成对出现 |
 | `--tls-self-signed` | 关 | 首次启动生成自签证书，打印 SPKI 指纹供客户端钉扎；与上一项互斥 |
@@ -41,7 +41,24 @@ gcode-relay --data-dir /opt/gcode/config \
   正文或任何明文凭据。
 
 因此**中继不持有 token 明文，也无法伪造 token**：它只能验证宿主已经签发的设备。
-吊销一台设备后，把新的 `devices.json` 同步过来即可（下一次请求即生效）。
+
+两条必须遵守的操作约束（都由实现决定，不是偏好）：
+
+1. **`--data-dir` 必须是独立副本目录，绝不能指向宿主的配置入口。**
+   鉴权成功会刷新 `LastSeen`，距上次落盘满 1 分钟就把整份表写回自己的 `--data-dir`
+   （`internal/remote/devices.go:154-180,206-233`）。若指向宿主配置入口，中继会用启动时
+   加载的旧表覆盖宿主刚写下的 `devices.json`，这段时间新配对/刚吊销的设备会从盘上消失。
+2. **同步设备表后必须重启中继。** 表只在 `OpenDevices`（启动）时读一次，进程没有热加载
+   路径：
+
+   ```sh
+   sudo install -o gcode -g gcode -m 0600 /opt/gcode/config/devices.json /opt/gcode/relay/devices.json
+   sudo systemctl restart gcode-relay
+   ```
+
+   不重启就一直是旧表：新设备拿不到授权，被吊销的设备仍然能连。
+
+2026-11-30 现场部署与证据见 `docs/investigations/relay-deploy-2026-11-30/report.md`。
 
 ## 3. 路由
 
@@ -122,35 +139,36 @@ gcode-relay --data-dir /opt/gcode/config \
 
 ## 7. 部署
 
-```ini
-# /etc/systemd/system/gcode-relay.service
-[Unit]
-Description=GCode relay
-After=network-online.target
-Wants=network-online.target
+已部署形态（2026-11-30，成都腾讯云 `162.14.111.215`，与宿主同机）：
 
-[Service]
-Type=simple
-User=gcode
-ExecStart=/opt/gcode/bin/gcode-relay --data-dir /opt/gcode/config --listen 127.0.0.1:27656 --tls-cert /etc/gcode/relay.pem --tls-key /etc/gcode/relay-key.pem
-Restart=on-failure
-RestartSec=2
-NoNewPrivileges=true
-ProtectSystem=full
-ProtectHome=true
-PrivateTmp=true
-ReadWritePaths=/opt/gcode/config
+| 路径 | 内容 | 属主 / 权限 |
+| --- | --- | --- |
+| `/opt/gcode/bin/gcode-relay` | 静态 amd64 二进制 | `root:root 0755` |
+| `/etc/systemd/system/gcode-relay.service` | 单元（全文见 `docs/investigations/relay-deploy-2026-11-30/evidence/gcode-relay.service`） | `root:root 0644` |
+| `/opt/gcode/relay/` | `--data-dir`：宿主 `host.json` 与 `devices.json` 的独立副本 | `gcode:gcode 0700`，文件 `0600` |
+| `/etc/letsencrypt/renewal-hooks/deploy/restart-gcode-relay.sh` | 续期后重启中继 | `root:root 0755` |
 
-[Install]
-WantedBy=multi-user.target
+```text
+ExecStart=/opt/gcode/bin/gcode-relay --data-dir /opt/gcode/relay --listen 0.0.0.0:27656 \
+  --tls-cert /etc/letsencrypt/live/<域名>/fullchain.pem --tls-key /etc/letsencrypt/live/<域名>/privkey.pem
 ```
+
+单元要点：`User/Group=gcode`、`UMask=0077`、`LimitNOFILE=65535`、`LimitCORE=0`、
+`Restart=on-failure`、`ProtectSystem=strict`、`ReadWritePaths=/opt/gcode/relay`
+（只放开 LastSeen 回写的那一份副本）、`CapabilityBoundingSet=` 空、
+`SystemCallFilter=@system-service`。
 
 清单：
 
 1. 宿主端：`gcode-server` 正常配对，`host.json` 与 `devices.json` 出现在配置入口。
-2. 把这两个文件复制到中继的 `--data-dir`（`0600`，属主 `gcode`）。
+2. 把这两个文件复制到中继的 `--data-dir`（`0600`，属主 `gcode`），**不要共用一个目录**（§2）。
 3. 中继对外监听时配 TLS；自签部署先记录指纹，客户端钉扎该指纹。
-4. 宿主侧的中继客户端尚未接入（见 §8），当前中继可独立运行并由 `--version`、
+   与宿主同机时可直接复用宿主的 Let's Encrypt 证书：`/etc/letsencrypt/live/<域名>/`
+   目录与私钥是 `root:gcode`，`gcode` 用户可读。
+4. 证书续期后必须重启中继（没有热加载）；同机部署用 deploy 钩子
+   `/etc/letsencrypt/renewal-hooks/deploy/restart-gcode-relay.sh` 代办。
+   钩子刻意**不重启 `gcode-server`**：宿主重启会取消在跑的执行并标 `interrupted`。
+5. 宿主侧的中继客户端尚未接入（见 §8），当前中继可独立运行并由 `--version`、
    `/healthz` 与单测验证。
 
 ## 8. 已知限制（本轮未做）
@@ -179,3 +197,11 @@ GOOS=linux CGO_ENABLED=0 go build ./cmd/gcode-relay   # 静态二进制，依赖
 
 本机没有 C 编译器，`-race` 未执行；并发路径靠显式锁边界（每连接单读、单写、队列
 用原子计数）与重复运行 `-count=5` 验证。
+
+真实部署（2026-11-30，公网 27656）实测：`/healthz` 200、外网握手拿到有效 LE 证书、
+明文请求被拒、未带/伪造 token 均 401、重启后 `NRestarts=0`、`gcode-server` 未被影响。
+证据与复现步骤见 `docs/investigations/relay-deploy-2026-11-30/`。
+
+**注意口径**：那次部署只证明"公网能到中继、TLS 与鉴权正确、进程稳定"。宿主侧 `--relay`
+尚未接入，所以**没有任何一帧被真实转发过**（`/healthz` 的 `hosts`/`streams`/`frames` 全程 0），
+也没有用真实设备 token 做过正向鉴权。中继的转发正确性目前只有单测证据。
