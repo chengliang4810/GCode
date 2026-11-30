@@ -11,6 +11,11 @@
   },
   "macos": {
     "icon": "internal/assets/branding/app-icon-macos.icns",
-    "minimumSystemVersion": "13.0"
+    "minimumSystemVersion": "13.0",
+    "infoPlist": {
+      "NSAppTransportSecurity": {
+        "NSAllowsArbitraryLoadsInWebContent": true
+      }
+    }
   }
 }
