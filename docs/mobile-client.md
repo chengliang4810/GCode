@@ -132,8 +132,10 @@ adb shell "am start -a android.intent.action.VIEW \
 配对、会话列表、经公网直连宿主完成一轮真实任务（图书系统，真实供应商）、对话回看、
 竖屏截图。以下仍未做：
 
-1. **中继路径未接**：`cmd/gcode-server` 还没有 `--relay`；手机只能直连宿主
-   （`docs/relay.md` §8）。接入后 `link` 需要换成中继传输，屏幕不用改。
+1. **中继路径真机未验**：宿主（`--relay`）与手机端（`wss://…<#宿主标识>`）都已接上，本机
+   回环上用真进程跑通了整条链路（`go run ./scripts/relay-acceptance`）；但真实手机上经
+   公网中继的连接**还没有实测**，上一轮是直连宿主完成的真实任务。另外新手机第一次配对
+   只能直连（中继认的是宿主已经签发过的设备令牌）。
 2. **门禁运行器未切到 SurfaceFlinger**：`scripts/mobile-frame-gate` 仍用 `gfxinfo`
    （真机只报 1 帧）；真机数字是手动采样 + `-evidence` 复评得到的，运行器端到端未走通。
 3. **横屏与平板真机截图未取得**：这台 OPPO 拒绝 `wm size` / `settings put`
