@@ -12,6 +12,12 @@
 //	go run ./scripts/relay-acceptance -keep        # 保留工作目录与进程日志
 //	go run ./scripts/relay-acceptance -relay-bin <path> -host-bin <path>
 //
+//	go run ./scripts/relay-acceptance -client wss://relay.example:27656 \
+//	  -host-id <hostID> -token-file <已配对设备的令牌文件> [-server-name <证书名>]
+//
+// 前三种在回环上起三个进程；-client 只做客户端那一半，用来验收一台已经部署好的
+// 公网中继（证书按系统信任库校验）。
+//
 // 它只证明回环上的链路：不证明公网可达、不证明证书签发、也不替代真机验收。
 package main
 
