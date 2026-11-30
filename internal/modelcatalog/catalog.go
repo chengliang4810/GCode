@@ -361,6 +361,15 @@ func (c *Cache) Lookup(ctx context.Context, q Query) (Metadata, error) {
 	}
 	c.mu.RLock()
 	defer c.mu.RUnlock()
+	modelID := q.ID
+	candidates := c.lookup[modelID]
+	if len(candidates) == 0 {
+		modelID = modelID[strings.LastIndexByte(modelID, '/')+1:]
+		modelID, _, _ = strings.Cut(modelID, ":")
+		if modelID != "" && modelID != q.ID {
+			candidates = c.lookup[modelID]
+		}
+	}
 	bestRank := 0
 	var result Metadata
 	queryURL, _ := url.Parse(q.BaseURL)
@@ -368,10 +377,10 @@ func (c *Cache) Lookup(ctx context.Context, q Query) (Metadata, error) {
 	if queryURL != nil {
 		queryHost = queryURL.Host
 	}
-	for _, candidate := range c.lookup[q.ID] {
+	for _, candidate := range candidates {
 		pid, m := candidate.provider, candidate.model
 		rank := 1
-		if strings.HasPrefix(q.ID, pid+"/") {
+		if strings.HasPrefix(modelID, pid+"/") {
 			rank = 3
 		}
 		if candidate.host != "" && strings.EqualFold(candidate.host, queryHost) {

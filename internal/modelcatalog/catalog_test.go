@@ -133,6 +133,13 @@ func TestLookupUsesLocalFileAndSelectsStableFirstMatch(t *testing.T) {
 	}{
 		{"provider endpoint", "shared", "https://alpha.example/custom/v1", true, 32000},
 		{"qualified id", "beta/shared", "", true, 64000},
+		{"full id wins over fallback with matching host", "beta/shared", "https://alpha.example/v1", true, 64000},
+		{"unknown prefix", "gateway/shared", "", true, 32000},
+		{"prefix and suffix use matching host", "gateway/shared:free", "https://beta.example/v1", true, 64000},
+		{"nested prefix and multiple suffixes", "gateway/vendor/shared:trial:fast", "", true, 32000},
+		{"suffix only", "shared:free", "", true, 32000},
+		{"empty fallback", "gateway/:free", "", false, 0},
+		{"unknown fallback", "gateway/unknown:free", "", false, 0},
 		{"multiple matches choose first", "shared", "", true, 32000},
 		{"unknown", "not-a-model", "", false, 0},
 	} {

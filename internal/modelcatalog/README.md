@@ -15,8 +15,11 @@ A complete nonempty response is validated before atomic replacement. Failed
 responses preserve the good JSON and index. A refresh never locks out lookups.
 Shutdown cancels and joins the refresher independently of business task waits.
 
-Matching uses exact request IDs and source-qualified IDs, preferring a provider
-with the configured Base URL host. Equal-ranked candidates are ordered by
+Matching starts with the full request ID. If it has no match, lookup takes the
+portion after the last slash, drops the first colon and everything after it,
+and checks the resulting model name. This only affects metadata lookup.
+Candidate ranking prefers a provider with the configured Base URL host.
+Equal-ranked candidates are ordered by
 provider ID and model key; the first is applied deterministically. Missing models
 or lookup failures leave the form unchanged without status copy. No provider credential or entered model ID is
 sent to models.dev. The request is always for the complete public JSON file.
