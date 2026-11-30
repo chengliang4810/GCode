@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"gcode/internal/appinfo"
 	"golang.org/x/net/html"
 )
 
@@ -38,6 +39,7 @@ func Fetch(ctx context.Context, baseURL string) (string, error) {
 			return nil, nil, errors.New("invalid website logo URL")
 		}
 		req.Header.Set("Accept", "image/*,text/html;q=0.9,*/*;q=0.1")
+		req.Header.Set("User-Agent", appinfo.UserAgent)
 		resp, err := client.Do(req)
 		if err != nil {
 			return nil, nil, errors.New("cannot reach the provider website")

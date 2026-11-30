@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"gcode/internal/appinfo"
 	"gcode/internal/contracts"
 )
 
@@ -65,6 +66,7 @@ func (c *Client) requestWithCursor(ctx context.Context, method, path string, bod
 
 func (c *Client) send(request *http.Request) (*http.Response, error) {
 	request.Header.Set("Authorization", "Bearer "+c.token)
+	request.Header.Set("User-Agent", appinfo.UserAgent)
 	response, err := c.http.Do(request)
 	if err != nil {
 		return nil, err

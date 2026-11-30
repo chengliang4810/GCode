@@ -16,6 +16,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"gcode/internal/appinfo"
 )
 
 func fixtureResult(w http.ResponseWriter, request envelope, result any) {
@@ -45,6 +47,9 @@ func TestHTTPNegotiationPaginationResourcesPromptsAndNotifications(t *testing.T)
 		request := fixtureRequest(t, r)
 		if request.Method != "initialize" && r.Header.Get("MCP-Protocol-Version") != "2024-11-05" {
 			t.Errorf("negotiated revision not sent: %q", r.Header.Get("MCP-Protocol-Version"))
+		}
+		if r.Header.Get("User-Agent") != appinfo.UserAgent {
+			t.Errorf("MCP request announced %q, want %q", r.Header.Get("User-Agent"), appinfo.UserAgent)
 		}
 		switch request.Method {
 		case "initialize":

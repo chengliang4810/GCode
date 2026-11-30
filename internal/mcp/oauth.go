@@ -17,6 +17,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"gcode/internal/appinfo"
 )
 
 // AuthChallenge contains only transport-level authorization information. It
@@ -106,6 +108,7 @@ func oauthJSON(ctx context.Context, client *http.Client, target string, result a
 		return errors.New("invalid OAuth metadata URL")
 	}
 	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", appinfo.UserAgent)
 	response, err := client.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -349,6 +352,7 @@ func (f *OAuthFlow) token(ctx context.Context, values url.Values) (OAuthToken, e
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", appinfo.UserAgent)
 	response, err := f.http.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -413,6 +417,7 @@ func RegisterOAuthClient(ctx context.Context, client *http.Client, metadata Auth
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", appinfo.UserAgent)
 	response, err := oauthHTTP(client).Do(req)
 	if err != nil {
 		if ctx.Err() != nil {

@@ -16,6 +16,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"gcode/internal/appinfo"
 	"gcode/internal/storage"
 )
 
@@ -309,6 +310,21 @@ func TestBundledCatalogWorksOffline(t *testing.T) {
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestRefreshAnnouncesApplicationIdentity(t *testing.T) {
+	cache := fixtureCache(t, "https://catalog.example/api.json")
+	var announced string
+	cache.client = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		announced = r.Header.Get("User-Agent")
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(fixture))}, nil
+	})}
+	if err := cache.Refresh(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if announced != appinfo.UserAgent {
+		t.Fatalf("catalog refresh announced %q, want %q", announced, appinfo.UserAgent)
+	}
+}
 
 func TestRefreshLoopRequestsOnceEveryThreeHours(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
