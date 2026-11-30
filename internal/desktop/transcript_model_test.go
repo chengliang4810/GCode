@@ -219,6 +219,27 @@ func TestActivityTypedLabelsAndPaths(t *testing.T) {
 	}
 }
 
+func TestActivityCommandTitleFallback(t *testing.T) {
+	for _, test := range []struct {
+		name, summary, command, label, detail string
+	}{
+		{name: "description", summary: "Check callers", command: "git grep flush", detail: "Check callers"},
+		{name: "empty description", command: "git grep flush", label: "Run", detail: "git grep flush"},
+		{name: "blank description", summary: "  ", command: "git grep flush", label: "Run", detail: "git grep flush"},
+		{name: "tool name summary", summary: "Bash", command: "git grep flush", label: "Run", detail: "git grep flush"},
+		{name: "name only", label: "Run", detail: "Bash"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			block := contracts.Block{Tool: &contracts.ToolCall{Kind: contracts.ToolExec, Name: "Bash",
+				Summary: test.summary, Command: test.command, Args: `{"description":""}`}}
+			label, detail, _ := activityTitle(block)
+			if label != test.label || detail != test.detail {
+				t.Fatalf("title = %q %q, want %q %q", label, detail, test.label, test.detail)
+			}
+		})
+	}
+}
+
 // 任务行的名字是任务名或命令行，任务编号只留在参数里。
 func TestTaskRowsNeverNameThemselvesWithTheTaskID(t *testing.T) {
 	const taskID = "task-151080446adf002f0ee65942"

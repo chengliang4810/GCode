@@ -521,7 +521,10 @@ func activityTitle(block contracts.Block) (label, detail, glyph string) {
 	t := block.Tool
 	switch t.Category() {
 	case contracts.ToolExec:
-		return "Run", firstNonempty(t.Command, t.Args, t.Summary), "terminal"
+		if description := commandDescription(t); description != "" {
+			return "", description, "terminal"
+		}
+		return "Run", firstNonempty(t.Command, t.Name), "terminal"
 	case contracts.ToolReadFile:
 		return "Read", t.Path, "document"
 	case contracts.ToolWriteFile:
@@ -570,6 +573,14 @@ func activityTitle(block contracts.Block) (label, detail, glyph string) {
 		}
 		return "Tool", firstNonempty(t.Name, t.Summary), "widget"
 	}
+}
+
+func commandDescription(tool *contracts.ToolCall) string {
+	description := strings.TrimSpace(tool.Summary)
+	if description == strings.TrimSpace(tool.Name) {
+		return ""
+	}
+	return description
 }
 
 // workflowToolTitle 给工作流工具行一个短标题。工具行说明这一次工具动作，

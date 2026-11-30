@@ -3,6 +3,7 @@ package desktop
 import (
 	"fmt"
 	"image/png"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -74,8 +75,8 @@ func TestTranscriptNativeDisclosureAndFixedTreeGeometry(t *testing.T) {
 	// disclosure of its own, and its file name follows that word.
 	readLabel, labelOK := tt.Find("Read")
 	readBadge, badgeOK := tt.Find("Open file: README.md")
-	if !labelOK || !badgeOK || readLabel.X-header.X != 56 || readBadge.X < readLabel.X+readLabel.W {
-		t.Fatalf("read label starts at %v, badge at %v: want source 48+8 gutter before the file name", readLabel.X-header.X, readBadge.X)
+	if !labelOK || !badgeOK || readLabel.X-header.X != activityGutter+activityTextGap || readBadge.X < readLabel.X+readLabel.W {
+		t.Fatalf("read label starts at %v, badge at %v: want the shared tree gutter before the file name", readLabel.X-header.X, readBadge.X)
 	}
 	// A settled thought names its first line, so the row can be found by what
 	// it says; a thought still streaming names its block instead.
@@ -272,6 +273,155 @@ func TestTranscriptActivitySummaryTipOnlyWhereTheHeaderHidesCounts(t *testing.T)
 	}
 	if tip.Y+tip.H > label.Y+.5 && tip.Y < label.Y+label.H-.5 {
 		t.Fatalf("tip %v covers the worked label %v", tip, label)
+	}
+}
+
+func TestTranscriptWorkingStatusReplacesNewestGroupSummary(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		for _, compact := range []bool{false, true} {
+			for _, width := range []int{360, 760} {
+				t.Run(fmt.Sprintf("dark-%t-compact-%t-width-%d", dark, compact, width), func(t *testing.T) {
+					a := testApp(t, "default")
+					a.state.Settings.General.CompactMode = compact
+					a.state.Settings.Appearance.ReduceMotion = true
+					started := time.Date(2026, 11, 27, 8, 0, 0, 0, time.UTC)
+					a.now = func() time.Time { return started.Add(17 * time.Second) }
+					for i := range a.state.Sessions {
+						if a.state.Sessions[i].ID == "chat-0" {
+							a.state.Sessions[i].Status = contracts.Working
+						}
+					}
+					m := activityFixture()
+					m.Streaming = true
+					m.Blocks = []contracts.Block{m.Blocks[0], m.Blocks[1]}
+					a.state.Runs = []contracts.Run{{ID: m.TurnID, SessionID: m.SessionID, Status: runStatusRunning, StartedAt: started}}
+					a.state.Messages[m.SessionID] = []contracts.Message{m}
+					tt := transcriptTester(t, a, &m, width, 700, dark)
+					caption := "Reading README.md…"
+					if countExactLabels(tt.Texts(), caption) != 1 || !tt.HasText("17s") {
+						t.Fatalf("status missing or duplicated: %v", tt.Texts())
+					}
+					if tt.HasText(a.activitySummary(contracts.SummarizeActivity(m.Blocks))) {
+						t.Fatal("live group still shows its aggregate summary")
+					}
+					statusLabel := activityLabel(t, a, m.SessionID) + ": " + caption
+					if err := tt.Click(statusLabel); err != nil {
+						t.Fatal(err)
+					}
+					if !tt.HasText("Read: README.md") {
+						t.Fatal("live status did not expand the tool group")
+					}
+					header, headerOK := tt.Find(statusLabel)
+					captionBounds, captionOK := tt.Find(caption)
+					railX := captionBounds.X - activityTextGap - activityGlyphSize/2
+					if !headerOK || !captionOK || math.Abs(float64(header.X+activityTrunkX-railX)) > .01 {
+						t.Fatalf("tree root must follow the status glyph center: header=%+v caption=%+v", header, captionBounds)
+					}
+					pixel := tt.Image().RGBAAt(int(railX), int(header.Y+header.H-1))
+					if pixel.R == a.palette.Background.R && pixel.G == a.palette.Background.G && pixel.B == a.palette.Background.B {
+						t.Fatal("live rail does not continue below the status glyph")
+					}
+					// Text after the group must not create a duplicate trailer.
+					m.Blocks = append(m.Blocks, contracts.Block{ID: "update", Kind: "text", Text: "Checking the next step."})
+					a.state.Messages[m.SessionID] = []contracts.Message{m}
+					tt.Frame()
+					if countExactLabels(tt.Texts(), caption) != 1 {
+						t.Fatalf("text after tools split the status: %v", tt.Texts())
+					}
+					elapsed, ok := tt.Find("17s")
+					if !ok || elapsed.W <= 0 || elapsed.X+elapsed.W > float32(width)-24 {
+						t.Fatalf("elapsed clipped in narrow group: %+v", elapsed)
+					}
+					// Equal-width digits keep the duration and trailing arrow stable.
+					a.now = func() time.Time { return started.Add(18 * time.Second) }
+					tt.Advance(time.Second)
+					next, ok := tt.Find("18s")
+					if !ok || next != elapsed {
+						t.Fatalf("timer shifted: before=%+v after=%+v", elapsed, next)
+					}
+					m.Blocks[1].Tool.Path = strings.Repeat("nested/", 16) + "server.go"
+					tt.Frame()
+					longElapsed, ok := tt.Find("18s")
+					if !ok || math.Abs(float64(longElapsed.W-elapsed.W)) > .01 || longElapsed.X+longElapsed.W+18 > float32(width)-24 {
+						t.Fatalf("long caption clipped timer or trailing arrow: %+v", longElapsed)
+					}
+					m.Streaming = false
+					a.state.Runs[0].Status = "completed"
+					for i := range a.state.Sessions {
+						if a.state.Sessions[i].ID == m.SessionID {
+							a.state.Sessions[i].Status = contracts.Idle
+						}
+					}
+					a.state.Messages[m.SessionID] = []contracts.Message{m}
+					tt.Frame()
+					if tt.HasText(caption) || tt.HasText("18s") {
+						t.Fatal("completed group retained its runtime status")
+					}
+					settled := transcriptRows(m, compact)
+					if !tt.HasText("Activity: " + a.activitySummary(settled[0].Summary)) {
+						t.Fatalf("completed summary was not restored: %v", tt.Texts())
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestTranscriptCommandDescriptionAndExactDetails(t *testing.T) {
+	for _, status := range []string{"running", "completed", "failed", "interrupted"} {
+		t.Run(status, func(t *testing.T) {
+			a := testApp(t, "default")
+			tool := &contracts.ToolCall{ID: "command", Kind: contracts.ToolExec, Name: "Bash",
+				Summary: "Check flush callers", Command: "git grep -n flush", Status: status,
+				Args:   `{"command":"git grep -n flush","description":"Check flush callers"}`,
+				Output: "internal/engine/engine.go:301: flush()", IsError: status == "failed"}
+			m := contracts.Message{ID: "command-turn", Role: "assistant", Blocks: []contracts.Block{{ID: tool.ID, Kind: "tool", Tool: tool}}}
+			groupID := m.ID + ":activity:" + tool.ID
+			a.rememberActivityFold(groupID, true)
+			tt := transcriptTester(t, a, &m, 760, 600, false)
+			if !tt.HasText(tool.Summary) || tt.HasText(tool.Command) || tt.HasText(tool.Output) {
+				t.Fatalf("collapsed command must show only its description: %v", tt.Texts())
+			}
+			if err := tt.Click(tool.Summary); err != nil {
+				t.Fatal(err)
+			}
+			if !tt.HasText(tool.Command) || !tt.HasText(tool.Output) || tt.HasText(`"description"`) {
+				t.Fatalf("expanded command must show command and result: %v", tt.Texts())
+			}
+			tt.Key(0, ui.KeySpace)
+			if tt.HasText(tool.Command) {
+				t.Fatal("keyboard collapse retained command details")
+			}
+		})
+	}
+}
+
+func TestTranscriptWorkingStatusMovesToNewestGroup(t *testing.T) {
+	a := testApp(t, "default")
+	for i := range a.state.Sessions {
+		if a.state.Sessions[i].ID == "chat-0" {
+			a.state.Sessions[i].Status = contracts.Working
+		}
+	}
+	m := activityFixture()
+	m.Streaming = true
+	m.Blocks = []contracts.Block{
+		m.Blocks[0], {ID: "note", Kind: "text", Text: "Inspecting callers next."},
+		{ID: "cmd", Kind: "tool", Tool: &contracts.ToolCall{
+			ID: "cmd", Kind: contracts.ToolExec, Summary: "Check callers", Status: "running",
+		}},
+	}
+	a.state.Messages[m.SessionID] = []contracts.Message{m}
+	a.state.Runs = []contracts.Run{{ID: m.TurnID, SessionID: m.SessionID, Status: runStatusRunning}}
+	tt := transcriptTester(t, a, &m, 760, 600, false)
+	if countExactLabels(tt.Texts(), "Check callers…") != 1 || !tt.HasText("Activity: Thought process") {
+		t.Fatalf("status did not move to the newest group: %v", tt.Texts())
+	}
+	if err := tt.Click(activityLabel(t, a, m.SessionID) + ": Check callers…"); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.HasText("Check callers") || tt.HasText(reasoningPreview(m.Blocks[0].Text, false)) {
+		t.Fatal("live header did not toggle only the newest group")
 	}
 }
 
@@ -525,11 +675,18 @@ func TestTranscriptTreeRailHasNoDoubleAlphaSeams(t *testing.T) {
 	tt := transcriptTester(t, a, &m, 760, 900, false)
 	image := tt.Image()
 	header, _ := tt.Find("Activity: " + contracts.SummarizeActivity(m.Blocks[:len(m.Blocks)-1]).Label())
-	// Header bottom, top-pad seam, first branch, and next-row seam have the
-	// same 12% ink contribution. Overlapping round stroke caps darken seams.
-	for _, y := range []int{49, 50, 51, 52, 53, 58, 61, 62, 63, 64, 65, 68, 80, 84, 85} {
+	// Without a leading status glyph the tree starts below the header, never
+	// through its text. All subsequent seams retain one ink contribution.
+	if pixel := image.RGBAAt(int(header.X+activityTrunkX), 49); pixel.R != a.palette.Background.R {
+		t.Fatalf("settled rail intrudes into the title: %+v", pixel)
+	}
+	ink := image.RGBAAt(int(header.X+activityTrunkX), 52)
+	if ink.R == a.palette.Background.R {
+		t.Fatal("tree trunk missing")
+	}
+	for _, y := range []int{50, 51, 52, 53, 58, 61, 62, 63, 64, 65, 68, 80, 84, 85} {
 		pixel := image.RGBAAt(int(header.X+activityTrunkX), y)
-		if pixel.R != 224 || pixel.G != 224 || pixel.B != 224 {
+		if pixel != ink {
 			t.Fatalf("rail alpha seam at y=%d: %+v", y, pixel)
 		}
 	}
@@ -572,12 +729,13 @@ func TestTranscriptLogicalGeometryAtDesktopScales(t *testing.T) {
 				t.Fatalf("scaled row %+v", row)
 			}
 			label, _ := tt.Find("Read")
-			if label.X-row.X != 56 {
+			if label.X-row.X != activityGutter+activityTextGap {
 				t.Fatalf("scaled native gutter: %v", label.X-row.X)
 			}
-			if err := tt.Click("Read: README.md"); err != nil {
-				t.Fatal(err)
-			}
+			// Click the flat row's gutter, away from its independent file
+			// button; the row itself must not open a disclosure.
+			tt.Press(row.X+activityTrunkX, row.Y+row.H/2)
+			tt.Release(row.X+activityTrunkX, row.Y+row.H/2)
 			if tt.HasText("A native desktop workspace.") {
 				t.Fatal("read row opened its output instead of staying flat")
 			}

@@ -18,16 +18,17 @@ import (
 const (
 	activityHeaderHeight = float32(26)
 	activityHeaderInset  = float32(22)
-	// The inherited disclosure canvas has a leading gutter before its ink.
+	// The group keeps its existing title inset; the tree is rooted below the
+	// activity glyph, independent of the disclosure at the end of the title.
 	activityLeadingInset = float32(10)
 	activityRowHeight    = float32(32)
-	activityGutter       = float32(48)
 	activityTextGap      = float32(8)
-	activityTrunkX       = float32(12.5)
+	activityTrunkX       = activityHeaderInset + activityGlyphSize/2
 	activityBend         = float32(6)
-	activityBranchEnd    = float32(28)
-	activityIconLeft     = float32(32)
+	activityIconLeft     = activityTrunkX + 19.5
+	activityBranchEnd    = activityIconLeft - 4
 	activityIconSize     = float32(16)
+	activityGutter       = activityIconLeft + activityIconSize
 	activityDetailLines  = 24
 )
 
@@ -56,6 +57,7 @@ type transcriptPane struct {
 // entry's last row, and the pane's working trailer on the last row of all.
 func (a *App) transcriptRowView(c *ui.Context, pane transcriptPane, entries []contracts.Message, rows []conversationRow, index int, layout transcriptRowLayout) {
 	row := rows[index]
+	workingGroup := workingActivityGroup(entries, rows)
 	var message contracts.Message
 	if row.Message >= 0 {
 		message = entries[row.Message]
@@ -106,7 +108,11 @@ func (a *App) transcriptRowView(c *ui.Context, pane transcriptPane, entries []co
 			default:
 				block := a.transcriptRowAt(pane.cache, message, row.Block)
 				if len(block.Activity) > 0 {
-					a.activityGroup(c, block, message)
+					statusSession := ""
+					if index == workingGroup {
+						statusSession = pane.session
+					}
+					a.activityGroup(c, block, message, statusSession)
 					a.workflowActivityCards(c, pane.session, block.Activity, layout.width)
 				} else if block.Block != nil {
 					c.Key(block.ID)
@@ -127,11 +133,26 @@ func (a *App) transcriptRowView(c *ui.Context, pane transcriptPane, entries []co
 					a.workflowRunCards(c, message.ID, layout.width)
 				}
 			}
-			if index == len(rows)-1 {
+			if index == len(rows)-1 && workingGroup < 0 {
 				a.workingTrailer(c, pane.session)
 			}
 		})
 	})
+}
+
+// The newest group owns the active reply's status, including while text is
+// arriving after it. Earlier groups keep their completed summaries.
+func workingActivityGroup(entries []contracts.Message, rows []conversationRow) int {
+	last := len(entries) - 1
+	if last < 0 || !entries[last].Streaming || entries[last].Role != "assistant" {
+		return -1
+	}
+	for i := len(rows) - 1; i >= 0 && rows[i].Message == last; i-- {
+		if rows[i].Activity {
+			return i
+		}
+	}
+	return -1
 }
 
 // transcriptRowAt returns the projected row the list row shows. The projection
@@ -173,7 +194,7 @@ func (a *App) transcriptEntryHovered(pane, entryID string) bool {
 // Native CollapsibleBase supplies pointer/keyboard toggling, focus, expanded
 // accessibility state and reduced-motion handling. Only the source-specific
 // geometry, typography and connector rail are painted by the application.
-func (a *App) activityGroup(c *ui.Context, row transcriptRow, message contracts.Message) {
+func (a *App) activityGroup(c *ui.Context, row transcriptRow, message contracts.Message, statusSession string) {
 	root := ui.Column(c.Key(row.ID)).FillWidth().Margin(0, 0, 0, -activityLeadingInset)
 	open := ui.Local(root, "open", func() bool { return false })
 	openKey := "activity-open:" + row.ID
@@ -195,6 +216,7 @@ func (a *App) activityGroup(c *ui.Context, row transcriptRow, message contracts.
 	}
 	*open = manualOpen || !manual && autoExpand && !row.Compact && row.LiveTail
 	summary := a.activitySummary(row.Summary)
+	status, working := a.workingDisplayFor(c, statusSession)
 	title := summary
 	if row.Compact && !message.Streaming {
 		duration := message.DurationMS
@@ -219,7 +241,7 @@ func (a *App) activityGroup(c *ui.Context, row transcriptRow, message contracts.
 	}
 	headerProgress := activityRevealProgress(headerStart, now, still, activityRowRevealDuration, activityRowRevealEase)
 	shimmerPhase := float32(-1)
-	if streaming && !still && title != "" {
+	if streaming && !still && title != "" && !working {
 		shimmerStart := ui.Local(root, "shimmer-start", func() time.Time { return now })
 		shimmerPhase = activityShimmerPhase(*shimmerStart, now)
 		c.After(activityShimmerFrame)
@@ -250,6 +272,9 @@ func (a *App) activityGroup(c *ui.Context, row transcriptRow, message contracts.
 	root.Children(func() {
 		parts := ui.CollapsibleBaseWithAnimation(c.Key("activity-toggle:"+row.ID), open, activityFoldAnimation)
 		trigger := parts.Trigger.FillWidth().Justify(ui.Start).Label(tr(c, "Activity: ") + summary)
+		if working {
+			trigger.Label(a.activityStatusLabel(c, statusSession) + ": " + status.caption)
+		}
 		if headerProgress < 1 {
 			trigger.Height(activityHeaderHeight * headerProgress).ClipY().AlignItems(ui.Start)
 		} else {
@@ -258,16 +283,20 @@ func (a *App) activityGroup(c *ui.Context, row transcriptRow, message contracts.
 		trigger.OnClick(a.manualActivityFold(c, row.ID, open, ""))
 		trigger.Children(func() {
 			ui.Box(c).Size(activityHeaderInset, activityHeaderHeight).Shrink(0).Draw(func(p *ui.Painter, bounds ui.Rect) {
-				if *open {
-					p.Fill(ui.Rect{X: bounds.X + activityTrunkX - .5, Y: bounds.Y + activityHeaderHeight/2 + 6, W: 1, H: activityHeaderHeight/2 - 6}, a.activityInk(.12), 0)
+				if *open && working && !status.retry {
+					a.activityStem(p, bounds.X+activityTrunkX, bounds.Y+activityHeaderHeight/2+6, activityHeaderHeight/2-6)
 				}
 			})
 			color := a.palette.Muted
 			if trigger.Hovered() || trigger.FocusVisible() {
 				color = a.palette.Text
 			}
-			titleRow := ui.Row(c).Grow(1).MinWidth(0).Height(activityHeaderHeight).AlignItems(ui.Center)
+			titleRow := ui.Row(c).MinWidth(0).Shrink(1).Height(activityHeaderHeight).AlignItems(ui.Center).Gap(8)
 			titleRow.Children(func() {
+				if working {
+					a.workingDisplayContent(c, statusSession, status)
+					return
+				}
 				text := ui.Text(c, title).FontSize(design.TextSize(c, design.TextBase)).TextColor(color).MinWidth(0).Shrink(1).SingleLine()
 				// Compact mode shows the worked duration instead of the
 				// counts. Anchor the tip to the visible label so it points at
@@ -277,16 +306,15 @@ func (a *App) activityGroup(c *ui.Context, row transcriptRow, message contracts.
 					text = text.Tooltip(summary)
 				}
 			})
-			if shimmerPhase >= 0 {
+			if shimmerPhase >= 0 && !working {
 				a.activityShimmerTitle(c, titleRow, title, shimmerPhase)
 			}
+			a.activityDisclosure(c.Key("activity-chevron:"+row.ID), parts.Progress(), color, 14)
 		})
-		progress, tint := parts.Progress(), a.palette.Muted
-		trigger.DrawOver(func(p *ui.Painter, bounds ui.Rect) { activityChevron(p, bounds.X+5.5, bounds.Y+6, 14, progress, tint) })
 		parts.Panel(func() {
 			// Source top pad continues the trunk instead of leaving a 2px gap.
 			ui.Box(c).FillWidth().Height(2).Draw(func(p *ui.Painter, r ui.Rect) {
-				p.Fill(ui.Rect{X: r.X + activityTrunkX - .5, Y: r.Y, W: 1, H: r.H}, a.activityInk(.12), 0)
+				a.activityStem(p, r.X+activityTrunkX, r.Y, r.H)
 			})
 			for i, block := range row.Activity {
 				live := message.Streaming && i == len(row.Activity)-1 && block.ID == message.Blocks[len(message.Blocks)-1].ID
@@ -304,6 +332,12 @@ func (a *App) activityGroup(c *ui.Context, row transcriptRow, message contracts.
 				}
 			}
 		})
+	})
+}
+
+func (a *App) activityDisclosure(c *ui.Context, progress float32, color ui.Color, size float32) {
+	ui.Box(c).Size(18, 18).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
+		activityChevron(p, r.X+(r.W-size)/2, r.Y+(r.H-size)/2, size, progress, color)
 	})
 }
 
@@ -543,7 +577,10 @@ func (a *App) activityItem(c *ui.Context, id string, block contracts.Block, cont
 		}
 		accessibleLabel := tr(c, label)
 		if accessibleDetail != "" {
-			accessibleLabel += ": " + accessibleDetail
+			if accessibleLabel != "" {
+				accessibleLabel += ": "
+			}
+			accessibleLabel += accessibleDetail
 		}
 		if block.Hook != nil {
 			accessibleLabel += ", " + string(block.Hook.Event) + ", " + tr(c, hookStatusLabel(block.Hook.Status))
@@ -571,7 +608,9 @@ func (a *App) activityItem(c *ui.Context, id string, block contracts.Block, cont
 					(block.Hook == nil || block.Hook.Status != "failed" && block.Hook.Status != "blocked") {
 					text = a.palette.Text
 				}
-				ui.Text(c, tr(c, label)).FontSize(design.TextSize(c, design.TextBase)).LineHeight(1.5).TextColor(text).SingleLine().Shrink(0)
+				if label != "" {
+					ui.Text(c, tr(c, label)).FontSize(design.TextSize(c, design.TextBase)).LineHeight(1.5).TextColor(text).SingleLine().Shrink(0)
+				}
 				if activityFile(block) {
 					a.activityFileBadge(c, "activity-file:"+id, block.Tool.Path, color)
 				} else if detail != "" {
@@ -592,12 +631,7 @@ func (a *App) activityItem(c *ui.Context, id string, block contracts.Block, cont
 					ui.Text(c.Key("activity-interrupted:"+id), tr(c, "Interrupted")).Shrink(0).
 						FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Muted)
 				}
-				progress := parts.Progress()
-				tile := ui.Box(c.Key("activity-chevron:"+id)).Size(18, 18).Shrink(0)
-				if !trigger.Hovered() && !trigger.FocusVisible() {
-					tile.Opacity(0)
-				}
-				tile.Draw(func(p *ui.Painter, r ui.Rect) { activityChevron(p, r.X+3, r.Y+3, 12, progress, color) })
+				a.activityDisclosure(c.Key("activity-chevron:"+id), parts.Progress(), color, 12)
 			})
 		})
 		parts.Panel(func() {
@@ -819,6 +853,15 @@ func (a *App) activityInk(opacity float32) ui.Color {
 	return ui.Hex("#000000").Alpha(opacity)
 }
 
+// Use the same ribbon rasterization as the row rail, including when the glyph
+// center falls between pixel centers, so joined segments keep the same tint.
+func (a *App) activityStem(p *ui.Painter, x, y, height float32) {
+	x = float32(math.Floor(float64(x))) + .5
+	var path ui.Path
+	activityRibbon(&path, [][2]float32{{x, y}, {x, y + height}})
+	p.FillPath(&path, a.activityInk(.12))
+}
+
 func activityChevron(p *ui.Painter, x, y, size, progress float32, color ui.Color) {
 	angle := float64(progress) * math.Pi / 2
 	s, co := float32(math.Sin(angle)), float32(math.Cos(angle))
@@ -840,7 +883,7 @@ func activityRailPath(x, y, height float32, continues bool) *ui.Path {
 // distance along their path, so a changing branch length never speeds up.
 func activityRailRevealPath(x, y, height float32, continues bool, incoming, branch, continuation float32) *ui.Path {
 	var path ui.Path
-	trunk := x + activityTrunkX
+	trunk := float32(math.Floor(float64(x+activityTrunkX))) + .5
 	bendY := y + activityRowHeight/2 - activityBend
 	if incoming > 0 {
 		bottom := y + (activityRowHeight/2-activityBend)*incoming

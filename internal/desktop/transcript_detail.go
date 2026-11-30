@@ -99,6 +99,12 @@ func readableDetailSource(c *ui.Context, block contracts.Block, live bool) activ
 		source.command = fmt.Sprintf(tr(c, "Exit code: %d"), *block.Hook.ExitCode)
 	}
 	tool := block.Tool
+	if tool != nil && tool.Category() == contracts.ToolExec && tool.Command != "" {
+		// The collapsed row explains the intent; its detail shows the exact
+		// command and output, including for failed or interrupted commands.
+		source.args, source.path = "", ""
+		return source
+	}
 	if tool == nil || tool.IsError {
 		return source
 	}

@@ -53,6 +53,48 @@ func TestWorkingTrailerShowsContextCompaction(t *testing.T) {
 	}
 }
 
+func TestWorkingGroupSharesRetryCompactionAndStoppingStatus(t *testing.T) {
+	for _, test := range []struct {
+		name, caption string
+		retry         *model.RetryStatus
+		compacting    bool
+		stopping      bool
+	}{
+		{name: "network", caption: "Waiting for network", retry: &model.RetryStatus{Attempt: 1, Reason: model.RetryWaitingForNetwork}},
+		{name: "retry", caption: "Reconnecting... 3/10", retry: &model.RetryStatus{Attempt: 3, MaxRetries: 10, HTTPStatus: 503}},
+		{name: "compaction", caption: "Compressing context", compacting: true},
+		{name: "stopping", caption: "Stopping…", stopping: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			a := testApp(t, "default")
+			for i := range a.state.Sessions {
+				if a.state.Sessions[i].ID == "chat-0" {
+					a.state.Sessions[i].Status = contracts.Working
+					a.state.Sessions[i].ModelRetry = test.retry
+				}
+			}
+			m := activityFixture()
+			m.Streaming, m.Blocks = true, m.Blocks[:1]
+			a.state.Messages[m.SessionID] = []contracts.Message{m}
+			run := contracts.Run{ID: m.TurnID, SessionID: m.SessionID, Status: runStatusRunning, Compacting: test.compacting}
+			if test.stopping {
+				run.Status = runStatusStopping
+			}
+			a.state.Runs = []contracts.Run{run}
+			tt := transcriptTester(t, a, &m, 360, 500, false)
+			if countExactLabels(tt.Texts(), test.caption) != 1 {
+				t.Fatalf("status missing or duplicated: %v", tt.Texts())
+			}
+			if err := tt.Click(activityLabel(t, a, m.SessionID) + ": " + test.caption); err != nil {
+				t.Fatal(err)
+			}
+			if !tt.HasText("Thought process:") {
+				t.Fatal("status stopped acting as the group toggle")
+			}
+		})
+	}
+}
+
 func TestWorkingRetryVisibilityThresholdAndReset(t *testing.T) {
 	for _, appearance := range []string{"light", "dark"} {
 		t.Run(appearance, func(t *testing.T) {
@@ -227,6 +269,36 @@ func TestSideWorkingTrailerUsesChildRunAndSettlesWithIt(t *testing.T) {
 	tt.Frame()
 	if tt.HasText(childLabel) || !tt.HasText(activityLabel(t, a, a.sessionID)) {
 		t.Fatal("settling the child affected the wrong activity trailer")
+	}
+}
+
+func TestSideWorkingGroupsKeepIndependentStatus(t *testing.T) {
+	a, tt, child := sideViewTester(t)
+	started := time.Date(2026, 11, 27, 8, 0, 0, 0, time.UTC)
+	a.now = func() time.Time { return started.Add(17 * time.Second) }
+	for i, id := range []string{a.sessionID, child.ID} {
+		for j := range a.state.Sessions {
+			if a.state.Sessions[j].ID == id {
+				a.state.Sessions[j].Status = contracts.Working
+			}
+		}
+		m := contracts.Message{ID: "live-" + id, SessionID: id, TurnID: "run-" + id, Role: "assistant", Streaming: true,
+			Blocks: []contracts.Block{{ID: "tool-" + id, Kind: "tool", Tool: &contracts.ToolCall{
+				Kind: contracts.ToolExec, Summary: "Inspect " + id, Status: "running",
+			}}}}
+		a.state.Messages[id] = []contracts.Message{m}
+		a.state.Runs = append(a.state.Runs, contracts.Run{ID: m.TurnID, SessionID: id,
+			Status: runStatusRunning, StartedAt: started.Add(time.Duration(i*6) * time.Second)})
+	}
+	a.state.Revision++
+	tt.Frame()
+	for _, id := range []string{a.sessionID, child.ID} {
+		if countExactLabels(tt.Texts(), "Inspect "+id+"…") != 1 {
+			t.Fatalf("main/side group status missing or duplicated: %v", tt.Texts())
+		}
+	}
+	if !tt.HasText("17s") || !tt.HasText("11s") {
+		t.Fatalf("main and side groups lost independent timers: %v", tt.Texts())
 	}
 }
 

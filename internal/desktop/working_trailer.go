@@ -153,13 +153,7 @@ func toolPhaseText(c *ui.Context, tool *contracts.ToolCall, edited int, root str
 		// better than the whole command line. The core already publishes it as
 		// the call's summary; the command is the fallback, and the tool name is
 		// the last one so the label is never empty.
-		target := tool.Summary
-		if target == "" || target == tool.Name {
-			target = tool.Command
-		}
-		if target == "" {
-			target = tool.Name
-		}
+		target := firstNonempty(commandDescription(tool), tool.Command, tool.Name)
 		return phaseTarget(target)
 	case contracts.ToolReadFile:
 		target := tool.Path
@@ -270,10 +264,19 @@ func (a *App) activityStatusLabel(c *ui.Context, sessionID string) string {
 	return label
 }
 
-func (a *App) workingTrailer(c *ui.Context, sessionID string) {
+type workingDisplay struct {
+	caption, elapsed, tooltip string
+	retry                     bool
+}
+
+// Both the initial trailer and the active tool group read the same status.
+func (a *App) workingDisplayFor(c *ui.Context, sessionID string) (workingDisplay, bool) {
+	if sessionID == "" {
+		return workingDisplay{}, false
+	}
 	word, elapsed, visible := a.workingStateFor(c, sessionID)
 	if !visible {
-		return
+		return workingDisplay{}, false
 	}
 	// ZCode's turn loading slot keeps the first two retries as ordinary
 	// loading. From retry three it shows a stable counter, never a countdown.
@@ -294,44 +297,64 @@ func (a *App) workingTrailer(c *ui.Context, sessionID string) {
 		if retry.HTTPStatus > 0 {
 			tooltip += fmt.Sprintf(", HTTP %d", retry.HTTPStatus)
 		}
-		row := ui.Row(c).Label(a.activityStatusLabel(c, sessionID)).FillWidth().Padding(16, 0, 0, 0)
-		row.Children(func() {
-			label := ui.Text(c.Key("model-retry:"+sessionID), caption).Tooltip(tooltip).
-				FontSize(design.TextSize(c, design.TextBase)).FontWeight(500).TextColor(a.palette.Muted)
-			if !a.reduceMotion(c) {
-				now := c.Now()
-				started := ui.Local(row, "retry-shimmer-start", func() time.Time { return now })
-				a.activityShimmerInk(c, label, caption, activityShimmerPhase(*started, now), 500, a.palette.Faint, a.palette.Muted)
-				c.After(time.Second / 30)
-			}
-		})
-		return
+		return workingDisplay{caption: caption, tooltip: tooltip, retry: true}, true
 	}
 	caption := tr(c, word)
 	if strings.HasSuffix(word, "…") {
 		caption = tr(c, strings.TrimSuffix(word, "…")) + "…"
 	}
+	return workingDisplay{caption: caption, elapsed: elapsed}, true
+}
+
+func (a *App) workingTrailer(c *ui.Context, sessionID string) {
+	status, visible := a.workingDisplayFor(c, sessionID)
+	if !visible {
+		return
+	}
 	ui.Row(c).Label(a.activityStatusLabel(c, sessionID)).FillWidth().Padding(16, 0, 0, 0).Gap(8).AlignItems(ui.Center).Children(func() {
-		a.activityGlyph(c)
-		color := a.palette.Muted
-		ui.Text(c, caption).FontSize(design.TextSize(c, design.TextBase)).TextColor(color).SingleLine().MinWidth(0).Shrink(1)
-		if elapsed != "" {
-			ui.Text(c, elapsed).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).Margin(1, 0, 0, 0).FontFeatures("tnum")
-		}
+		a.workingDisplayContent(c, sessionID, status)
 	})
+}
+
+func (a *App) workingDisplayContent(c *ui.Context, sessionID string, status workingDisplay) {
+	if status.retry {
+		label := ui.Text(c.Key("model-retry:"+sessionID), status.caption).Tooltip(status.tooltip).
+			FontSize(design.TextSize(c, design.TextBase)).FontWeight(500).TextColor(a.palette.Muted).
+			SingleLine().MinWidth(0).Shrink(1)
+		if !a.reduceMotion(c) {
+			now := c.Now()
+			started := ui.Local(label, "retry-shimmer-start", func() time.Time { return now })
+			a.activityShimmerInk(c, label, status.caption, activityShimmerPhase(*started, now), 500, a.palette.Faint, a.palette.Muted)
+			c.After(time.Second / 30)
+		}
+		return
+	}
+	a.activityGlyph(c)
+	ui.Text(c.Key("activity-caption:"+sessionID), status.caption).FontSize(design.TextSize(c, design.TextBase)).
+		TextColor(a.palette.Muted).SingleLine().MinWidth(0).Shrink(1)
+	if status.elapsed != "" {
+		ui.Text(c.Key("activity-elapsed:"+sessionID), status.elapsed).FontSize(design.TextSize(c, design.TextSmall)).
+			TextColor(a.palette.Muted).Margin(1, 0, 0, 0).FontFeatures("tnum").SingleLine().Shrink(0)
+	}
 	// Elapsed time is meaningful state even when animation is disabled.
 	c.After(time.Second)
 }
 
 // Native boxes preserve the original 3x3 activity glyph and its source pulse;
 // this is display-only geometry, not a replacement input or focus widget.
+const (
+	activityGlyphDotSize = float32(2.5)
+	activityGlyphGap     = float32(1.25)
+	activityGlyphSize    = 3*activityGlyphDotSize + 2*activityGlyphGap
+)
+
 func (a *App) activityGlyph(c *ui.Context) {
 	phase := float64(c.Now().UnixNano()%int64(750*time.Millisecond)) / float64(750*time.Millisecond)
 	reduced := a.reduceMotion(c)
-	ui.Column(c).Gap(1.25).Shrink(0).Children(func() {
+	ui.Column(c).Gap(activityGlyphGap).Shrink(0).Children(func() {
 		colors := [3]ui.Color{ui.Hex("#B6D3EF"), ui.Hex("#EDB185"), ui.Hex("#F888A0")}
 		for row := 0; row < 3; row++ {
-			ui.Row(c).Gap(1.25).Children(func() {
+			ui.Row(c).Gap(activityGlyphGap).Children(func() {
 				for col := 0; col < 3; col++ {
 					opacity := float32(.6)
 					if !reduced {
@@ -346,7 +369,8 @@ func (a *App) activityGlyph(c *ui.Context) {
 							opacity = .1 + .9*float32((t-.92)/.08)
 						}
 					}
-					ui.Box(c).Size(2.5, 2.5).Radius(1.25).Background(colors[row]).Opacity(opacity)
+					ui.Box(c).Size(activityGlyphDotSize, activityGlyphDotSize).
+						Radius(activityGlyphDotSize / 2).Background(colors[row]).Opacity(opacity)
 				}
 			})
 		}
