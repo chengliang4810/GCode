@@ -204,12 +204,12 @@ adb shell "am start -a android.intent.action.VIEW \
 
 | 组 | 值 | 字段 |
 | --- | --- | --- |
-| 页边距 / 间距 / 小间距 | 16 / 12 / 4 | `PagePadding`、`Gap`、`GapSmall` |
+| 间距阶梯：小 / 中 / 块间 / 页边距 / 段间 | 4 / 8 / 12 / 16 / 24 | `GapSmall`、`GapMid`、`Gap`、`PagePadding`、`Section` |
 | 点按目标 / 按钮圆角 / 按钮横向内边距 | 44 / 10 / 16 | `TapTarget`、`ButtonRadius`、`ButtonPadX` |
-| 顶栏入口横向内边距 / 行内上下留白 / 发丝线 | 8 / 10 / 0.5 | `BarPadX`、`RowPadY`、`Hairline` |
-| 气泡圆角 / 内边距 / 行距 / 宽度上限 | 16 / 12 / 6 / 560 | `BubbleRadius`、`BubblePad`、`BubbleGap`、`BubbleMax` |
+| 顶栏入口横向内边距 / 行内上下留白 / 行内间距 / 发丝线 | 8 / 10 / 2 / 0.5 | `BarPadX`、`RowPadY`、`RowGap`、`Hairline` |
+| 气泡圆角 / 内边距 / 行距 / 宽度上限 | 16 / 12 / 8 / 560 | `BubbleRadius`、`BubblePad`、`BubbleGap`、`BubbleMax` |
 | 宽度刻度：最窄窗口 / 双栏断点 / 列表栏宽 | 320 / 600 / 280 | `Narrowest`、`WideAt`、`ListWidth` |
-| 字号：说明 / 正文 / 标题 / 大标题 | 13 / 15 / 16 / 22 | `Caption`、`Body`、`Title`、`Large` |
+| 字号：说明 / 正文 / 行标题 / 页标题 | 11 / 13 / 15 / 17 | `Caption`、`Body`、`Label`、`Title` |
 
 颜色不另起一套，全部由窗口主题派生：
 
