@@ -408,6 +408,11 @@ adb shell "am start -a android.intent.action.VIEW \
 
 ## 9. 已完成与仍未做（未做的不得当成已完成）
 
+> **当前停止点（2026-12-01 15:12）**：按 BaoCode 对照重构停在「设置页卡片化」门口——
+> 参考图与几何读数已备好、`mobile/theme.go` 有一份**未接线**的 token 草稿，
+> 卡片本身没有实现。停在哪、下一步与复现步骤见
+> `docs/investigations/mobile-baocode-2026-12-01/resume.md`。
+
 已完成（2026-12-01 真机，证据见 `docs/investigations/mygo-mobile-2026-12-01/`）：
 配对、会话列表、经公网直连宿主完成一轮真实任务（图书系统，真实供应商）、对话回看、
 竖屏截图。
