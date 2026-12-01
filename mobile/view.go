@@ -92,11 +92,36 @@ func (a *app) disconnectEntry(c *ui.Context, k tokens) {
 	barEntry(c, k, barEntryOptions{Label: a.t("Disconnect"), OnClick: a.disconnect})
 }
 
+// languageEntry switches the interface language in place. The phone reads the
+// system language at start (main.go), but a reader whose phone is English and
+// who wants the host's own wording — or the reverse — has no way to change the
+// system setting without root. One word at the end of the bar is enough: it
+// names the language it switches *to*, so the next tap is predictable.
+func (a *app) languageEntry(c *ui.Context, k tokens) {
+	label := "EN"
+	if a.language == i18n.English {
+		label = "中文"
+	}
+	barEntry(c, k, barEntryOptions{Label: label, OnClick: a.toggleLanguage})
+}
+
+func (a *app) toggleLanguage() {
+	if a.language == i18n.English {
+		a.language = i18n.Chinese
+	} else {
+		a.language = i18n.English
+	}
+	a.repaint()
+}
+
 func (a *app) sessionsView(c *ui.Context) {
 	k := phoneTokens(c.Theme())
 	mobile.TopBar(c, mobile.TopBarOptions{
-		Title:    a.t("Conversations"),
-		Leading:  func() { a.newEntry(c, k) },
+		Title:   a.t("Conversations"),
+		Leading: func() { a.newEntry(c, k) },
+		// One entry at the trailing end: two words do not fit at 320 DIP and
+		// the second one lands on top of the first. The language switch lives
+		// on the host row instead (sessionList).
 		Trailing: func() { a.disconnectEntry(c, k) },
 	})
 	a.sessionList(c, k, false)
@@ -117,8 +142,10 @@ func (a *app) sessionList(c *ui.Context, k tokens, markOpen bool) {
 	// with a test host and the real one open in turn can tell them apart without
 	// going back to the address field (device.md §6.2).
 	if label := a.link.hostLabel(); label != "" {
-		ui.Row(c).FillWidth().PaddingX(k.PagePadding).PaddingY(k.GapSmall).Children(func() {
+		ui.Row(c).FillWidth().PaddingX(k.PagePadding).PaddingY(k.GapSmall).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, a.t("Host %s", label)).FontSize(k.Caption).TextColor(k.Muted)
+			ui.Column(c).Grow(1) // keeps the switch at the row's far end
+			a.languageEntry(c, k)
 		})
 	}
 	if len(rows) == 0 {

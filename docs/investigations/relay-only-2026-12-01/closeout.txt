@@ -1,23 +1,37 @@
-# 收口（2026-12-01 11:20）
+# 收口（2026-12-01 11:30）
 
 ## HEAD 与提交
 ```
-HEAD: 871b28f7cdad5661fe3661be40ddcd338ddf9e7b
-总数（相对 origin/main）: 137
+HEAD: 4e973e675d4f7ea4bca0bbd6c6b1b89d4aabaa25
+总数（相对 origin/main）: 138
 ```
 
 ## git status
 ```
+ M docs/investigations/mobile-layout-2026-12-01/device.md
+ M docs/investigations/mobile-layout-2026-12-01/report.md
+ M docs/investigations/mobile-visual-2026-12-01/scale-and-two-pane.md
  M docs/investigations/relay-only-2026-12-01/closeout.txt
-?? docs/investigations/mobile-visual-2026-12-01/evidence/after-scale-landscape-copied.png
-?? docs/investigations/mobile-visual-2026-12-01/evidence/after-scale-landscape-copy-paste.png
-?? docs/investigations/mobile-visual-2026-12-01/evidence/after-scale-landscape-copy.png
-?? docs/investigations/mobile-visual-2026-12-01/evidence/after-scale-landscape-switch.png
-?? docs/investigations/mobile-visual-2026-12-01/evidence/after-scale-landscape.png
-?? docs/investigations/mobile-visual-2026-12-01/evidence/after-scale-landscape.xml
-?? docs/investigations/mobile-visual-2026-12-01/evidence/after-scale-portrait-sessions.png
-?? docs/investigations/mobile-visual-2026-12-01/evidence/after-scale-portrait-transcript.png
-?? docs/investigations/mobile-visual-2026-12-01/scale-and-two-pane.md
+ M docs/mobile-client.md
+ M docs/requirements-host-mobile.md
+R  mobile/tokens.go -> mobile/theme.go
+R  mobile/tokens_test.go -> mobile/theme_test.go
+ M mobile/view.go
+?? docs/investigations/mobile-layout-2026-12-01/evidence/device-scale-landscape-sessions.png
+?? docs/investigations/mobile-layout-2026-12-01/evidence/device-scale-landscape-transcript-bottom.png
+?? docs/investigations/mobile-layout-2026-12-01/evidence/device-scale-landscape-transcript-dark.png
+?? docs/investigations/mobile-layout-2026-12-01/evidence/device-scale-landscape-transcript.png
+?? docs/investigations/mobile-layout-2026-12-01/evidence/device-scale-portrait-transcript.png
+?? docs/investigations/mobile-visual-2026-12-01/evidence/lang-en-copied.png
+?? docs/investigations/mobile-visual-2026-12-01/evidence/lang-en-copied.xml
+?? docs/investigations/mobile-visual-2026-12-01/evidence/lang-en-landscape.png
+?? docs/investigations/mobile-visual-2026-12-01/evidence/lang-en-landscape.xml
+?? docs/investigations/mobile-visual-2026-12-01/evidence/lang-en-switch.png
+?? docs/investigations/mobile-visual-2026-12-01/evidence/lang-en-transcript.xml
+?? docs/investigations/mobile-visual-2026-12-01/evidence/lang-probe.png
+?? docs/investigations/mobile-visual-2026-12-01/evidence/lang-zh-portrait.png
+?? docs/investigations/mobile-visual-2026-12-01/evidence/lang-zh-portrait.xml
+?? docs/investigations/mobile-visual-2026-12-01/evidence/lang-zh-restored.png
 （空即干净）
 ```
 
@@ -30,9 +44,10 @@ ok  	gcode/internal/contracts	(cached)
 ok  	gcode/internal/relay	(cached)
 ```
 
-## 刻度与双栏
+## 刻度 / 断点 / 语言入口
 ```
 96:		PagePadding: 16, Gap: 12, GapSmall: 4, GapMid: 8, Section: 24,
-17:	// The window's width ruler, in DIPs. Below WideAt one pane fills the
-19:	// by side. WideAt is Narrowest plus the list's own width, so the
+95:		Narrowest: 320, WideAt: 600, ListWidth: 280,
+mobile/theme.go
+mobile/theme_test.go
 ```

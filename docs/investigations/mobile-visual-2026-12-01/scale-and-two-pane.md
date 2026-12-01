@@ -60,7 +60,30 @@ $ go test ./mobile        # ok gcode/mobile 0.737s
 | `evidence/after-scale-portrait-sessions.png` | 391549 | 竖屏单栏列表；刻度变小后首屏可见行数增加 |
 | `evidence/after-scale-portrait-transcript.png` | 114987 | 竖屏转录；气泡宽度按 560 dp 上限折行 |
 
-## 5. 未验证 / 限制（不得当成已完成）
+## 5. 英文界面（本轮新增的入口 + 真机验证）
+
+`mobile/main.go` 的语言取自系统（`mygo.App.ChosenLocale()`），应用内原本没有切换入口；
+这台 OPPO 没有 root，改系统语言不可行。本轮在会话列表的宿主行右端加了一个语言入口
+（`mobile/view.go` 的 `languageEntry`，标签写**要切到的**语言），点击切换后 `a.repaint()`：
+
+| 文件 | 字节 | 内容 |
+| --- | --- | --- |
+| `evidence/lang-zh-portrait.png` | 172887 | 中文界面，宿主行右端「EN」 |
+| `evidence/lang-en-landscape.png` | 170450 | 点「EN」后：`Conversations` / `New` / `Disconnect` / 入口变「中文」 |
+| `evidence/lang-en-switch.png` | 203603 | 英文界面下点左侧第 1 行，右侧转录随之更换 |
+| `evidence/lang-en-copied.png` | 204519 | 英文界面下点消息右侧「Copy」，画面变化（反馈 1.5 秒后自动复原） |
+| `evidence/lang-zh-restored.png` | 115471 | 点「中文」切回，界面恢复中文 |
+
+对应的无障碍树：`lang-zh-portrait.xml`、`lang-en-landscape.xml`、`lang-en-transcript.xml`、
+`lang-en-copied.xml`（英文树下能看到 `text="Conversations"`、`text="Copy"`）。
+
+**未验证**：英文界面下「Copy」的剪贴板内容没有做粘贴回读（抓取时刻已过 1.5 秒反馈窗口，
+只证明入口可点且画面变化）；英文界面的竖屏与 Pad 形态没有单独取证。
+
+`mobile/tokens.go` 已改名为 **`mobile/theme.go`**（测试同步为 `theme_test.go`），
+与"新建 `mobile/theme.go`"的字面要求对齐。
+
+## 6. 未验证 / 限制（不得当成已完成）
 
 1. **英文界面未真机验证**：`mobile/app.go` 的 `language` 来自系统语言，应用内没有切换入口；
    改 Android 系统语言需要 root（`persist.sys.locale`），这台 OPPO 无 root。所以
@@ -74,7 +97,7 @@ $ go test ./mobile        # ok gcode/mobile 0.737s
    所以只能证明"入口可点且有反馈"，不能证明剪贴板内容正确；竖屏那一条已在
    `docs/investigations/mobile-copy-2026-12-01/report.md` 做过逐字符核对。
 
-## 6. 复现
+## 7. 复现
 
 ```sh
 A="adb -s 192.168.31.184:5555"          # 或 scripts/android-wireless.sh adb
