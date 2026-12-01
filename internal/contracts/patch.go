@@ -283,6 +283,20 @@ func ApplyPatchReport(snapshot *Snapshot, patch PatchSet) (bool, PatchReport, er
 	staged := *snapshot
 	for _, domain := range patch.Domains {
 		field, _ := domainField[domain.Domain]
+		// messages 是唯一按订阅 scope 过滤的区段：宿主只为 scope 里、且正文已加载
+		// 的会话填这一段（contracts.SessionProjection）。所以一段没点名某会话的
+		// messages 域说的是“这一帧没带它的正文”，不是“它现在没有正文”。整段
+		// 替换会把这个区别抹掉——连接被重建后宿主的内存投影里可能暂时没有这条
+		// 会话，于是一帧元数据就把客户端正在读的历史清空。这里按会话合并：点名的
+		// 照实覆盖（含空列表，那才是“现在没有正文”），没点名的保留已持内容。
+		if domain.Domain == DomainMessages {
+			var carried map[string][]Message
+			if err := json.Unmarshal(domain.Value, &carried); err != nil {
+				return false, report, fmt.Errorf("patch domain %s: %w", domain.Domain, err)
+			}
+			staged.Messages = mergeCarriedBodies(staged.Messages, carried)
+			continue
+		}
 		// 先清零再解一整个区段：json.Unmarshal 会复用非空切片/map 的底层数组，
 		// 而副本与原件共享底层数据——不清零就等于在“副本”上改了原件。
 		if err := clearDomainField(field(&staged)); err != nil {
@@ -896,6 +910,33 @@ func applyMessageOps(snapshot *Snapshot, ops []PatchOp) (upserts, removes, noops
 		}
 	}
 	return upserts, removes, noops, messages, nil
+}
+
+// mergeCarriedBodies folds one messages section into the bodies the client
+// already holds. The section is filtered by the host to the conversations this
+// subscriber is scoped to and has loaded, so a conversation it does not name was
+// simply not carried by this frame; a conversation it does name is authoritative,
+// empty list included.
+//
+// An empty section stays an empty map rather than becoming nil: a section the
+// host sent is present, and the applier's result has to encode to the same bytes
+// as the state the host holds (engine's per-frame rebuild tests compare them).
+//
+// The map and the lists it replaces are copied: the caller's snapshot shares its
+// map with the state a rejected frame must leave untouched.
+func mergeCarriedBodies(held, carried map[string][]Message) map[string][]Message {
+	if carried == nil {
+		// 段值是 null：宿主没有这一段，已持正文照旧。
+		return held
+	}
+	next := make(map[string][]Message, len(held)+len(carried))
+	for sessionID, messages := range held {
+		next[sessionID] = messages
+	}
+	for sessionID, messages := range carried {
+		next[sessionID] = messages
+	}
+	return next
 }
 
 // storeMessageMap 写回消息映射。空映射写回 nil：快照里“没有正文”是零值，
