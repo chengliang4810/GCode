@@ -91,11 +91,31 @@ func TestRenderShapes(t *testing.T) {
 					Messages: map[string][]contracts.Message{
 						"s1": {
 							{ID: "m1", SessionID: "s1", Role: "user", Blocks: []contracts.Block{{ID: "b1", Kind: "text", Text: "list the books"}}},
-							{ID: "m2", SessionID: "s1", Role: "assistant", Blocks: []contracts.Block{
-								{ID: "b2", Kind: "text", Text: "$ python3 books.py list\n1  The Little Prince — Antoine · available\n2  Dune — Frank Herbert · available\n3  Neuromancer — William Gibson · available\n\n3 books"},
-							}},
+							// 一轮真实形状的回答：思考一行、两步各一行、正文一段、
+							// 末尾一行本轮读数。这就是「一行一步」在证据图里的样子。
+							{ID: "m2", SessionID: "s1", Role: "assistant", TurnID: "turn1", DurationMS: 65000,
+								Usage: contracts.Usage{InputTokens: 1200, OutputTokens: 380},
+								Blocks: []contracts.Block{
+									{ID: "r1", Kind: "reasoning", Text: "先看工作目录里有什么。\n再跑一遍清单脚本。"},
+									{ID: "c1", Kind: "tool", Tool: &contracts.ToolCall{
+										ID: "tool1", Kind: contracts.ToolDirectory, Path: "/srv/books",
+										Summary: "books.py, 3 books in the list", Status: "completed",
+									}},
+									{ID: "c2", Kind: "tool", Tool: &contracts.ToolCall{
+										ID: "tool2", Kind: contracts.ToolExec, Command: "python3 books.py list",
+										Output: "1  The Little Prince — Antoine · available\n2  Dune — Frank Herbert · available\n3  Neuromancer — William Gibson · available\n\n3 books",
+										Status: "completed", ExitCode: ptr(0),
+									}},
+									{ID: "b2", Kind: "text", Text: "三本书都在架上，没有借出记录。"},
+								}},
 						},
 					},
+					Metrics: map[string]contracts.ConversationMetrics{
+						"s1": {OwnTurns: map[string]contracts.ExecutionMetrics{
+							"turn1": {Totals: contracts.ModelRequestTotals{Requests: 1, DecodeTokens: 380, DecodeDuration: 4 * time.Second}},
+						}},
+					},
+					Queue: []contracts.QueuedMessage{{ID: "q1", SessionID: "s1", Text: "and then borrow one"}},
 				}
 				a.screen = screen.value
 				// The list screen shows the wide layout before anything is

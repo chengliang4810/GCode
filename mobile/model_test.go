@@ -215,16 +215,35 @@ func TestTranscriptRowsCapAndSummarizeBlocks(t *testing.T) {
 	}
 
 	tooled := []contracts.Message{{
-		ID:     "m1",
-		Role:   "assistant",
-		Blocks: []contracts.Block{textBlock("t", "done"), {ID: "c", Kind: "tool", Tool: &contracts.ToolCall{}}, {ID: "q", Kind: "question"}},
+		ID:   "m1",
+		Role: "assistant",
+		Blocks: []contracts.Block{
+			textBlock("t", "done"),
+			{ID: "c", Kind: "tool", Tool: &contracts.ToolCall{}},
+			{ID: "q", Kind: "tool", Tool: &contracts.ToolCall{Name: "AskUserQuestion"}, Question: &contracts.Question{
+				Pages: []contracts.QuestionPage{{Header: "Language", Question: "Which language?"}},
+			}},
+		},
 	}}
 	rows = transcriptRows(tooled)
 	if len(rows) != 1 || rows[0].Text != "done" {
 		t.Fatalf("text block was not kept: %+v", rows)
 	}
-	if rows[0].Tool != "Tool call, Question" {
-		t.Fatalf("tool summary = %q", rows[0].Tool)
+	// 每一步都是自己的一行，并且保持宿主给的顺序：正文、工具、提问。
+	if len(rows[0].Parts) != 3 {
+		t.Fatalf("parts = %+v", rows[0].Parts)
+	}
+	if rows[0].Parts[0].Row != nil || rows[0].Parts[0].Text != "done" {
+		t.Fatalf("the reply lost its place: %+v", rows[0].Parts[0])
+	}
+	if rows[0].Parts[1].Row == nil || rows[0].Parts[1].Row.Label != "Tool" {
+		t.Fatalf("tool part = %+v", rows[0].Parts[1])
+	}
+	if rows[0].Parts[2].Row == nil || rows[0].Parts[2].Row.Label != "Question" {
+		t.Fatalf("question part = %+v", rows[0].Parts[2])
+	}
+	if rows[0].Parts[2].Row.Detail != "Language" {
+		t.Fatalf("question detail = %q", rows[0].Parts[2].Row.Detail)
 	}
 	if rows[0].Author != "GCode" {
 		t.Fatalf("author = %q", rows[0].Author)
@@ -282,4 +301,103 @@ func TestMirrorKeepsTranscriptWhenTheFrameCarriesNoBodies(t *testing.T) {
 	if rows := transcriptRows(m.state.Messages["s1"]); len(rows) != 2 || rows[1].Text != "added Neuromancer" {
 		t.Fatalf("the reply after the frame was lost: %+v", rows)
 	}
+}
+
+// 外壳快照不带运行、排队、后台任务与计量：手机打开会话时单独拉这四个域，
+// 折进镜像。一个形状不对的回答整段拒收，留下的还是手机手里的值。
+func TestAdoptDomainFoldsTheFourLazyDomains(t *testing.T) {
+	m := newMirror()
+	started := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	if err := m.adoptDomain(contracts.DomainRuns, mustJSON([]contracts.Run{{
+		ID: "r1", SessionID: "s1", Status: contracts.RunStatusRunning, StartedAt: started,
+	}})); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.adoptDomain(contracts.DomainQueue, mustJSON([]contracts.QueuedMessage{{ID: "q1", SessionID: "s1", Text: "later"}})); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.adoptDomain(contracts.DomainBackgroundTasks, mustJSON([]contracts.BackgroundTask{{ID: "b1", SessionID: "s1", Status: "running"}})); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.adoptDomain(contracts.DomainMetrics, mustJSON(map[string]contracts.ConversationMetrics{
+		"s1": {OwnTurns: map[string]contracts.ExecutionMetrics{
+			"t1": {Totals: contracts.ModelRequestTotals{DecodeTokens: 60, DecodeDuration: time.Second}},
+		}},
+	})); err != nil {
+		t.Fatal(err)
+	}
+	status := conversationStatusOf(m.state, "s1")
+	if !status.Running || !status.Since.Equal(started) {
+		t.Fatalf("the run did not reach the status: %+v", status)
+	}
+	if len(status.Queue) != 1 || len(status.Background) != 1 {
+		t.Fatalf("queue=%d background=%d", len(status.Queue), len(status.Background))
+	}
+	if status.SpeedKnown || status.TokensKnown {
+		t.Fatalf("a metric with no message behind it reported readings: %+v", status)
+	}
+}
+
+func TestAdoptDomainRefusesAValueItCannotDecode(t *testing.T) {
+	m := newMirror()
+	m.state.Runs = []contracts.Run{{ID: "kept"}}
+	if err := m.adoptDomain(contracts.DomainRuns, json.RawMessage(`{"not":"a list"}`)); err == nil {
+		t.Fatal("a value of the wrong shape was accepted")
+	}
+	if len(m.state.Runs) != 1 || m.state.Runs[0].ID != "kept" {
+		t.Fatalf("a refused value changed the projection: %+v", m.state.Runs)
+	}
+	if err := m.adoptDomain(contracts.DomainSettings, json.RawMessage(`{}`)); err == nil {
+		t.Fatal("a domain this phone does not read lazily was accepted")
+	}
+}
+
+// 状态行只报最后一轮的读数：更早一轮的速度属于已经滚出屏幕的回答。
+func TestConversationStatusReadsOnlyTheLastTurn(t *testing.T) {
+	state := contracts.Snapshot{
+		Messages: map[string][]contracts.Message{"s1": {
+			{ID: "m1", SessionID: "s1", Role: "assistant", TurnID: "old", DurationMS: 9000,
+				Usage: contracts.Usage{InputTokens: 1, OutputTokens: 2}},
+			{ID: "m2", SessionID: "s1", Role: "assistant", TurnID: "new", DurationMS: 65000,
+				Usage: contracts.Usage{InputTokens: 100, OutputTokens: 200}},
+		}},
+		Metrics: map[string]contracts.ConversationMetrics{
+			"s1": {OwnTurns: map[string]contracts.ExecutionMetrics{
+				"new": {Totals: contracts.ModelRequestTotals{Requests: 1, DecodeTokens: 400, DecodeDuration: 4 * time.Second}},
+			}},
+		},
+	}
+	status := conversationStatusOf(state, "s1")
+	if status.Duration != 65*time.Second {
+		t.Fatalf("duration = %s, want the last turn", status.Duration)
+	}
+	if status.Tokens != 300 || !status.TokensKnown {
+		t.Fatalf("tokens = %d known=%v", status.Tokens, status.TokensKnown)
+	}
+	if !status.SpeedKnown || status.Speed != 100 {
+		t.Fatalf("speed = %f known=%v", status.Speed, status.SpeedKnown)
+	}
+}
+
+// 排队与后台任务只报这个会话的：一台宿主上还有别的对话在跑。
+func TestConversationStatusKeepsOtherConversationsOut(t *testing.T) {
+	state := contracts.Snapshot{
+		Queue:           []contracts.QueuedMessage{{ID: "q1", SessionID: "s1"}, {ID: "q2", SessionID: "s2"}},
+		BackgroundTasks: []contracts.BackgroundTask{{ID: "b1", SessionID: "s2", Status: "running"}, {ID: "b2", SessionID: "s1", Status: "done"}},
+	}
+	status := conversationStatusOf(state, "s1")
+	if len(status.Queue) != 1 || status.Queue[0].ID != "q1" {
+		t.Fatalf("queue = %+v", status.Queue)
+	}
+	if len(status.Background) != 0 {
+		t.Fatalf("a finished task or another conversation's task was listed: %+v", status.Background)
+	}
+}
+
+func mustJSON(value any) json.RawMessage {
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		panic(err)
+	}
+	return encoded
 }

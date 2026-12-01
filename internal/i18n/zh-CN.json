@@ -294,6 +294,8 @@
   "Read task output": "读取任务结果",
   "Stop task": "停止任务",
   "Background tasks": "后台任务",
+  "%d background tasks": "%d 个后台任务",
+  "%d queued": "%d 条排队",
   "Use skill": "使用技能",
   "Read goal": "读取目标",
   "Start workflow": "启动工作流",

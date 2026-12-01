@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -8,7 +9,54 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/streamtext"
+	"gcode/internal/transcript"
 )
+
+// lazyDomains are the four snapshot sections a phone reads on its own when it
+// opens a conversation. The shell snapshot carries sessions, groups and message
+// bodies only; runs, queue, background tasks and metrics are lazy, and a phone
+// that never reads them has no status line, no queue and no speed to show.
+var lazyDomains = []contracts.PatchDomain{
+	contracts.DomainMetrics, contracts.DomainRuns, contracts.DomainQueue, contracts.DomainBackgroundTasks,
+}
+
+// adoptDomain folds one lazy domain read into the projection.
+//
+// It does not write the reply's revision: a domain read and the frame stream
+// describe the same host state, and a snapshot frame that follows carries its
+// own. A value that cannot be decoded is refused whole rather than half-applied,
+// so a bad reply leaves the screens with what they already had.
+func (m *mirror) adoptDomain(domain contracts.PatchDomain, value json.RawMessage) error {
+	switch domain {
+	case contracts.DomainMetrics:
+		var metrics map[string]contracts.ConversationMetrics
+		if err := json.Unmarshal(value, &metrics); err != nil {
+			return fmt.Errorf("read metrics: %w", err)
+		}
+		m.state.Metrics = metrics
+	case contracts.DomainRuns:
+		var runs []contracts.Run
+		if err := json.Unmarshal(value, &runs); err != nil {
+			return fmt.Errorf("read runs: %w", err)
+		}
+		m.state.Runs = runs
+	case contracts.DomainQueue:
+		var queue []contracts.QueuedMessage
+		if err := json.Unmarshal(value, &queue); err != nil {
+			return fmt.Errorf("read queue: %w", err)
+		}
+		m.state.Queue = queue
+	case contracts.DomainBackgroundTasks:
+		var tasks []contracts.BackgroundTask
+		if err := json.Unmarshal(value, &tasks); err != nil {
+			return fmt.Errorf("read background tasks: %w", err)
+		}
+		m.state.BackgroundTasks = tasks
+	default:
+		return fmt.Errorf("no lazy read for domain %q", domain)
+	}
+	return nil
+}
 
 // transcriptLimit is how many of a conversation's newest messages the phone
 // builds into rows. The host still owns the whole transcript: this is a screen
@@ -279,47 +327,43 @@ func sessionSubtitle(messages int, model string) string {
 	}
 }
 
-// transcriptRow is one message as the phone draws it: one text body per
-// message, with the blocks a phone cannot render inline summarized in a line of
-// their own.
+// transcriptRow is one message as the phone draws it: the reply in a bubble and
+// every step of work as a row of its own, kept in the order the host sent them.
+// The projection comes from internal/transcript, the same one the desktop draws,
+// so a step is named the same on both (survey.md §7).
 type transcriptRow struct {
-	ID        string
-	Author    string
-	Text      string
-	Tool      string
-	Streaming bool
+	ID     string
+	Author string
+	// Text is every reply paragraph joined, which is what the copy entry takes.
+	Text  string
+	Parts []transcript.Part
 }
 
 // transcriptRows projects the newest messages of one conversation. History
 // older than transcriptLimit stays on the host: a phone screen that built
 // thousands of rows per frame could not hold 60 Hz (docs/mobile-client.md §4).
+//
+// One message becomes at most one bubble's worth of reply text plus a row per
+// step, interleaved as they happened. A message with neither projects nothing.
 func transcriptRows(messages []contracts.Message) []transcriptRow {
 	if len(messages) > transcriptLimit {
 		messages = messages[len(messages)-transcriptLimit:]
 	}
 	rows := make([]transcriptRow, 0, len(messages))
 	for _, message := range messages {
-		row := transcriptRow{ID: message.ID, Author: authorLabel(message.Role), Streaming: message.Streaming}
-		var text, tool string
-		for _, block := range message.Blocks {
-			switch block.Kind {
-			case "text":
-				text += block.Text
-			case "reasoning":
-				// Reasoning is not shown as conversation text; the reply below it is.
-				continue
-			default:
-				if line := blockSummary(block); line != "" {
-					if tool != "" {
-						tool += ", "
-					}
-					tool += line
-				}
+		row := transcriptRow{
+			ID:     message.ID,
+			Author: authorLabel(message.Role),
+			Parts:  transcript.Parts(message.Blocks, message.Streaming),
+		}
+		var text strings.Builder
+		for _, part := range row.Parts {
+			if part.Row == nil {
+				text.WriteString(part.Text)
 			}
 		}
-		row.Text = text
-		row.Tool = tool
-		if row.Text == "" && row.Tool == "" {
+		row.Text = text.String()
+		if row.Text == "" && len(row.Parts) == 0 {
 			continue
 		}
 		rows = append(rows, row)
@@ -338,33 +382,6 @@ func authorLabel(role string) string {
 			return "Host"
 		}
 		return role
-	}
-}
-
-// blockSummary is the one line a phone shows for a block it does not render: a
-// tool call, a question, a to-do list or an attachment.
-func blockSummary(block contracts.Block) string {
-	switch block.Kind {
-	case "tool":
-		if block.Tool == nil {
-			return "Tool"
-		}
-		if block.Tool.IsError {
-			return "Tool failed"
-		}
-		return "Tool call"
-	case "question":
-		return "Question"
-	case "todos":
-		return fmt.Sprintf("%d to-dos", len(block.Todos))
-	case "attachment":
-		return "Attachment"
-	case "artifact":
-		return "Artifact"
-	case "subagent":
-		return "Subagent"
-	default:
-		return block.Kind
 	}
 }
 

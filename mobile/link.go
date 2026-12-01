@@ -175,6 +175,117 @@ func (l *link) runState(sessionID string) (running, stopping bool) {
 	return false, false
 }
 
+// conversationStatus is what the open conversation says about itself: whether
+// the host is still working and since when, what the last turn took, and what
+// waits behind it. Three of the four domains behind it are lazy — the shell
+// snapshot carries none of them — so a phone reads them when a conversation is
+// opened (hydrate) and a missing value leaves its line out instead of showing a
+// zero that reads as a real measurement.
+type conversationStatus struct {
+	Running     bool
+	Stopping    bool
+	Since       time.Time
+	Duration    time.Duration
+	Tokens      int
+	TokensKnown bool
+	Speed       float64
+	SpeedKnown  bool
+	Queue       []contracts.QueuedMessage
+	Background  []contracts.BackgroundTask
+}
+
+// status projects the open conversation's own lines from the held state.
+func (l *link) status(sessionID string) conversationStatus {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return conversationStatusOf(l.mirror.state, sessionID)
+}
+
+func conversationStatusOf(state contracts.Snapshot, sessionID string) conversationStatus {
+	var status conversationStatus
+	for _, run := range state.Runs {
+		if run.SessionID != sessionID {
+			continue
+		}
+		if run.Status != contracts.RunStatusRunning && run.Status != contracts.RunStatusStopping {
+			continue
+		}
+		if !status.Running || run.StartedAt.After(status.Since) {
+			status.Running = true
+			status.Stopping = run.Status == contracts.RunStatusStopping
+			status.Since = run.StartedAt
+		}
+	}
+	// The metrics of the last turn are the only ones a phone reports: an earlier
+	// turn's speed belongs to an answer that is already off the screen.
+	messages := state.Messages[sessionID]
+	for i := len(messages) - 1; i >= 0; i-- {
+		message := messages[i]
+		if message.Role != "assistant" {
+			continue
+		}
+		status.Duration = time.Duration(message.DurationMS) * time.Millisecond
+		if tokens := message.Usage.InputTokens + message.Usage.OutputTokens; tokens > 0 {
+			status.Tokens, status.TokensKnown = tokens, true
+		}
+		if metrics, ok := state.Metrics[sessionID]; ok {
+			if turn, ok := metrics.OwnTurns[message.TurnID]; ok {
+				status.TokensKnown = status.TokensKnown || turn.Totals.Requests > 0
+				if status.Tokens == 0 {
+					status.Tokens = int(turn.Totals.Input + turn.Totals.Output)
+				}
+				if speed, known := turn.Totals.TokensPerSecond(); known {
+					status.Speed, status.SpeedKnown = speed, true
+				}
+			}
+		}
+		break
+	}
+	for _, queued := range state.Queue {
+		if queued.SessionID == sessionID {
+			status.Queue = append(status.Queue, queued)
+		}
+	}
+	for _, task := range state.BackgroundTasks {
+		if task.SessionID != sessionID || task.Status != "running" {
+			continue
+		}
+		status.Background = append(status.Background, task)
+	}
+	return status
+}
+
+// hydrate reads the lazy domains the open conversation's screen needs. It talks
+// to the host, so callers run it off the UI thread; a domain that cannot be read
+// leaves its line out rather than failing the screen.
+func (l *link) hydrate(sessionID string) error {
+	l.mu.Lock()
+	client, conn := l.client, l.conn
+	l.mu.Unlock()
+	if client == nil || conn == nil {
+		return nil
+	}
+	var firstErr error
+	for _, domain := range lazyDomains {
+		reply, err := client.State(conn, string(domain), sessionID)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		l.mu.Lock()
+		if l.client == client {
+			if err := l.mirror.adoptDomain(contracts.PatchDomain(reply.Domain), reply.Value); err != nil && firstErr == nil {
+				firstErr = err
+			}
+		}
+		l.mu.Unlock()
+	}
+	l.notify()
+	return firstErr
+}
+
 // watch points the subscription at one conversation, or at the list when
 // sessionID is empty. The host sends conversation bodies only to a subscriber
 // whose scope names them, and drops them from every other frame, so this is what

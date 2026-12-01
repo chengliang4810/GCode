@@ -224,7 +224,15 @@ func (a *app) open(sessionID string) {
 	a.notice = ""
 	a.repaint()
 	go func() {
-		if err := a.link.watch(sessionID); err != nil && a.win != nil {
+		if err := a.link.watch(sessionID); err != nil {
+			if a.win != nil {
+				a.win.Update(func() { a.notice = a.describe(err) })
+			}
+			return
+		}
+		// 外壳快照只带会话、分组与正文。运行状态、排队、后台任务与计量是懒域，
+		// 打开会话时补拉一次，否则状态行与统计行永远没有数据。
+		if err := a.link.hydrate(sessionID); err != nil && a.win != nil {
 			a.win.Update(func() { a.notice = a.describe(err) })
 		}
 	}()

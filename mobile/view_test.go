@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"gcode/internal/contracts"
+	"gcode/internal/i18n"
 )
 
 // The screens are built by a headless tester, not by a window: these tests prove
@@ -206,3 +207,158 @@ func TestScreensBuildAtPortraitLandscapeAndTabletSizes(t *testing.T) {
 		})
 	}
 }
+
+// 一步一行：工具调用是对话里自己的一行（动词 + 对象 + 第二行的退出码），
+// 输出默认收起，点开那一行才出现。手机不套桌面的活动组：360 DIP 下折叠头
+// 只是多点一次才看见第一行（survey.md §3）。
+func TestTranscriptShowsOneRowPerStepWithItsOutputShut(t *testing.T) {
+	a := newApp()
+	a.link.mirror.state = contracts.Snapshot{
+		Sessions: []contracts.Session{{ID: "s1", Title: "Build", UpdatedAt: time.Now()}},
+		Messages: map[string][]contracts.Message{"s1": {{
+			ID: "m1", SessionID: "s1", Role: "assistant",
+			Blocks: []contracts.Block{
+				{ID: "c", Kind: "tool", Tool: &contracts.ToolCall{
+					ID: "t1", Kind: contracts.ToolExec, Command: "go build ./...",
+					Output: "internal/mobile: undefined: foo", Status: "completed",
+					ExitCode: ptr(1),
+				}},
+				textBlock("r", "The build fails."),
+			},
+		}}},
+	}
+	a.screen = screenTranscript
+	a.openSession = "s1"
+	tt := build(t, a)
+
+	if !tt.HasText(a.t("Run")) || !tt.HasText("go build ./...") {
+		t.Fatalf("the step has no row of its own: %v", tt.Texts())
+	}
+	// 退出码在第二行，不和命令抢同一行。
+	if !tt.HasText(a.t("Exit code: %d", 1)) {
+		t.Fatalf("the row does not say how the command ended: %v", tt.Texts())
+	}
+	if tt.HasText("internal/mobile: undefined: foo") {
+		t.Fatalf("the output is on the screen before the row was opened: %v", tt.Texts())
+	}
+	if err := tt.Click(a.t("Run")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("internal/mobile: undefined: foo") {
+		t.Fatalf("tapping the row did not unfold its output: %v", tt.Texts())
+	}
+}
+
+// 推理行是一行标题，正文不进对话气泡：它以前被整块丢掉，等于看不见
+// （survey.md §3 推理一行）。
+func TestTranscriptShowsReasoningAsItsOwnRow(t *testing.T) {
+	a := newApp()
+	a.link.mirror.state = contracts.Snapshot{
+		Sessions: []contracts.Session{{ID: "s1", Title: "Think", UpdatedAt: time.Now()}},
+		Messages: map[string][]contracts.Message{"s1": {{
+			ID: "m1", SessionID: "s1", Role: "assistant",
+			Blocks: []contracts.Block{
+				{ID: "r", Kind: "reasoning", Text: "The import is missing.\nSo the build fails."},
+				textBlock("t", "I added the import."),
+			},
+		}}},
+	}
+	a.screen = screenTranscript
+	a.openSession = "s1"
+	tt := build(t, a)
+	if !tt.HasText(a.t("Thought process")) {
+		t.Fatalf("reasoning has no row: %v", tt.Texts())
+	}
+	if !tt.HasText("The import is missing.") {
+		t.Fatalf("the reasoning row has no preview: %v", tt.Texts())
+	}
+	if tt.HasText("So the build fails.") {
+		t.Fatalf("the reasoning text is on the screen before the row was opened: %v", tt.Texts())
+	}
+}
+
+// 对话末尾报本轮用时、速度与 tokens；metrics 域没读过就一个都不报，而不是
+// 报 0（一个 0 读起来像"真的算了，是零"，survey.md §5）。
+func TestTranscriptEndsWithWhatTheTurnCost(t *testing.T) {
+	a := newApp()
+	a.link.mirror.state = contracts.Snapshot{
+		Sessions: []contracts.Session{{ID: "s1", Title: "Cost", UpdatedAt: time.Now()}},
+		Messages: map[string][]contracts.Message{"s1": {{
+			ID: "m1", SessionID: "s1", Role: "assistant", TurnID: "t1", DurationMS: 65000,
+			Blocks: []contracts.Block{textBlock("t", "Done.")},
+			Usage:  contracts.Usage{InputTokens: 100, OutputTokens: 200},
+		}}},
+		Metrics: map[string]contracts.ConversationMetrics{
+			"s1": {OwnTurns: map[string]contracts.ExecutionMetrics{
+				"t1": {Totals: contracts.ModelRequestTotals{DecodeTokens: 400, DecodeDuration: 4 * time.Second}},
+			}},
+		},
+	}
+	a.screen = screenTranscript
+	a.openSession = "s1"
+	tt := build(t, a)
+	for _, want := range []string{
+		a.t("Time taken") + " " + i18n.Duration(a.language, 65000),
+		a.t("%s Token/s", "100"),
+		a.t("%s Token", "300"),
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("the turn's readings are missing %q: %v", want, tt.Texts())
+		}
+	}
+}
+
+func TestTranscriptWithoutMetricsShowsNoReadings(t *testing.T) {
+	a := newApp()
+	a.link.mirror.state = contracts.Snapshot{
+		Sessions: []contracts.Session{{ID: "s1", Title: "Bare", UpdatedAt: time.Now()}},
+		Messages: map[string][]contracts.Message{"s1": {{
+			ID: "m1", SessionID: "s1", Role: "assistant",
+			Blocks: []contracts.Block{textBlock("t", "Done.")},
+		}}},
+	}
+	a.screen = screenTranscript
+	a.openSession = "s1"
+	tt := build(t, a)
+	if tt.HasText(a.t("%s Token/s", "0")) {
+		t.Fatalf("a turn nobody measured reports zero speed: %v", tt.Texts())
+	}
+	if tt.HasText(a.t("Time taken") + " " + i18n.Duration(a.language, 0)) {
+		t.Fatalf("a turn nobody timed reports zero duration: %v", tt.Texts())
+	}
+}
+
+// 排队与后台任务钉在输入框上方，不属于历史。
+func TestTranscriptPinsTheQueueAndBackgroundTasksAboveTheComposer(t *testing.T) {
+	a := newApp()
+	a.link.mirror.state = contracts.Snapshot{
+		Sessions:        []contracts.Session{{ID: "s1", Title: "Busy", UpdatedAt: time.Now()}},
+		Messages:        map[string][]contracts.Message{"s1": {{ID: "m1", SessionID: "s1", Role: "assistant", Blocks: []contracts.Block{textBlock("t", "Working.")}}}},
+		Queue:           []contracts.QueuedMessage{{ID: "q1", SessionID: "s1", Text: "and then this"}},
+		BackgroundTasks: []contracts.BackgroundTask{{ID: "b1", SessionID: "s1", Title: "tests", Status: "running"}},
+	}
+	a.screen = screenTranscript
+	a.openSession = "s1"
+	tt := build(t, a)
+	queued := a.t("%d queued", 1)
+	background := a.t("%d background tasks", 1)
+	for _, want := range []string{queued, background} {
+		if !tt.HasText(want) {
+			t.Fatalf("the composer lost %q: %v", want, tt.Texts())
+		}
+	}
+	bar, ok := tt.Find(queued)
+	if !ok {
+		t.Fatal("no queue bar")
+	}
+	composer, ok := tt.Find(a.t("Send"))
+	if !ok {
+		t.Fatal("no composer")
+	}
+	if bar.Y > composer.Y {
+		t.Fatalf("the queue sits below the composer: %g > %g", bar.Y, composer.Y)
+	}
+}
+
+func ptr[T any](value T) *T { return &value }

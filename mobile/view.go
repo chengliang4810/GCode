@@ -10,6 +10,7 @@ import (
 
 	"gcode/internal/i18n"
 	"gcode/internal/mobilegate"
+	"gcode/internal/transcript"
 )
 
 // t translates one interface message. The desktop and the phone share the
@@ -442,46 +443,68 @@ func (a *app) transcriptView(c *ui.Context) {
 	a.transcriptPane(c, k)
 }
 
-// transcriptPane is the open conversation: its messages, the notice and the
-// composer. The narrow screen gives it the window under the top bar; the wide
-// layout gives it the right-hand column beside the list.
+// transcriptPane is the open conversation: its messages, the notice, the status
+// lines and the composer. The narrow screen gives it the window under the top
+// bar; the wide layout gives it the right-hand column beside the list.
+//
+// The composer is pinned to the bottom of the pane rather than being the last
+// block of the scroll: as a scroll block it stood below the whole conversation,
+// so a long one opened with the field off screen and the reader had to scroll to
+// type (survey.md §1, 要点 2). The queue and the background tasks sit directly
+// above it for the same reason: they belong to the turn that is running, not to
+// the history that scrolls away.
 func (a *app) transcriptPane(c *ui.Context, k tokens) {
 	rows := a.link.transcript(a.openSession)
-	ui.Scroll(c).Fill().Children(func() {
-		// The column fills the width the window gives it, and the composer row
-		// fills the column: on a landscape phone (2400x1080) a composer sized by
-		// its own content sits in the left corner and leaves half the screen
-		// empty (docs/investigations/mobile-shapes-2026-12-01/report.md).
-		ui.Column(c).FillWidth().Padding(k.PagePadding).Gap(k.Gap).Children(func() {
-			if len(rows) == 0 {
-				ui.Text(c, a.t("This conversation has no messages yet.")).FontSize(k.Body).TextColor(k.Muted)
-			}
-			for _, row := range rows {
-				// The author line and the copy entry stay on the page, above
-				// the bubble: a tap target on a tinted face would have to fight
-				// the tint for its own contrast, and a finger looks for the
-				// copy in the same place on every message.
-				ui.Column(c).Gap(k.GapSmall).Children(func() {
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-						ui.Text(c, a.author(row)).FontSize(k.Caption).TextColor(k.Muted).Grow(1)
-						if row.Text != "" {
-							a.copyEntry(c, row)
+	status := a.link.status(a.openSession)
+	ui.Column(c).Fill().Children(func() {
+		ui.Scroll(c).Grow(1).Basis(0).Children(func() {
+			// The column fills the width the window gives it, and the composer row
+			// fills the column: on a landscape phone (2400x1080) a composer sized by
+			// its own content sits in the left corner and leaves half the screen
+			// empty (docs/investigations/mobile-shapes-2026-12-01/report.md).
+			ui.Column(c).FillWidth().Padding(k.PagePadding).Gap(k.Gap).Children(func() {
+				if len(rows) == 0 {
+					ui.Text(c, a.t("This conversation has no messages yet.")).FontSize(k.Body).TextColor(k.Muted)
+				}
+				for _, row := range rows {
+					// The author line and the copy entry stay on the page, above
+					// the bubble: a tap target on a tinted face would have to fight
+					// the tint for its own contrast, and a finger looks for the
+					// copy in the same place on every message.
+					ui.Column(c).Gap(k.GapSmall).Children(func() {
+						ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+							ui.Text(c, a.author(row)).FontSize(k.Caption).TextColor(k.Muted).Grow(1)
+							if row.Text != "" {
+								a.copyEntry(c, row)
+							}
+						})
+						for _, part := range row.Parts {
+							if part.Row == nil {
+								messageBubble(c, k, bubbleOptions{
+									Body: part.Text,
+									// "You" is the reader's own side (model.go authorLabel).
+									Mine: row.Author == "You",
+								})
+								continue
+							}
+							a.stepRow(c, k, *part.Row)
 						}
 					})
-					messageBubble(c, k, bubbleOptions{
-						Body: row.Text,
-						Tool: row.Tool,
-						// "You" is the reader's own side (model.go authorLabel).
-						Mine: row.Author == "You",
-					})
-				})
-			}
-			if a.notice != "" {
-				// The notice is already phrased for the reader: describe (failure.go)
-				// translated it where the failure was caught.
-				ui.Text(c, a.notice).FontSize(k.Caption).TextColor(k.Muted)
-			}
-			ui.Divider(c)
+				}
+				if a.notice != "" {
+					// The notice is already phrased for the reader: describe (failure.go)
+					// translated it where the failure was caught.
+					ui.Text(c, a.notice).FontSize(k.Caption).TextColor(k.Muted)
+				}
+				a.statusLines(c, k, rows, status)
+			})
+		})
+		// 排队与后台任务不属于历史：滚动历史时它们留在原处，就在输入框上方。
+		ui.Column(c).FillWidth().Shrink(0).PaddingX(k.PagePadding).Gap(k.GapSmall).Children(func() {
+			a.waitingLines(c, k, status)
+		})
+		ui.Divider(c)
+		ui.Column(c).FillWidth().Shrink(0).Padding(k.PagePadding).Children(func() {
 			ui.Row(c).FillWidth().Gap(k.GapSmall).AlignItems(ui.Center).Children(func() {
 				ui.Row(c).Grow(1).Basis(0).Children(func() {
 					ui.TextInput(c, &a.draft).FillWidth().Placeholder(a.t("Message the host"))
@@ -509,6 +532,188 @@ func (a *app) transcriptPane(c *ui.Context, k tokens) {
 			})
 		})
 	})
+}
+
+// statusLines are what the conversation says about itself at its end: whether
+// the host is still working, and what the last turn cost. They belong to the
+// history and scroll with it; the queue and the background tasks do not
+// (survey.md §1, 要点 2).
+//
+// A domain the host has not answered for leaves its line out. A zero would read
+// as a measurement — "0 Token/s" says the turn generated nothing rather than
+// that this phone never read the metrics domain.
+func (a *app) statusLines(c *ui.Context, k tokens, rows []transcriptRow, status conversationStatus) {
+	if status.Running {
+		// 已用时每秒走一格：一秒一帧是这条读数要的全部代价。
+		c.After(time.Second)
+		line := a.t("Running")
+		if status.Stopping {
+			line = a.t("Stopping…")
+		}
+		if step := a.currentStep(rows); step != "" {
+			line += " " + step
+		}
+		if !status.Since.IsZero() {
+			line += ", " + a.t("Time taken") + " " + i18n.Duration(a.language, time.Since(status.Since).Milliseconds())
+		}
+		ui.Text(c, line).FontSize(k.Caption).TextColor(k.Muted).Label(line)
+	}
+	if !status.Running && status.Duration == 0 && !status.TokensKnown && !status.SpeedKnown {
+		return
+	}
+	timing, speed := "", ""
+	if status.Duration > 0 {
+		timing = a.t("Time taken") + " " + i18n.Duration(a.language, status.Duration.Milliseconds())
+	}
+	if status.SpeedKnown {
+		speed = a.t("%s Token/s", strings.TrimSuffix(fmt.Sprintf("%.1f", status.Speed), ".0"))
+	}
+	tokens := "—"
+	if status.TokensKnown {
+		tokens = a.t("%s Token", fmt.Sprintf("%d", status.Tokens))
+	}
+	// 窄于 400 DIP 时三项一行放不下：时长与速度一行，tokens 一行
+	// (survey.md §4b)。
+	width, _ := c.Size()
+	first := joinReading(timing, speed)
+	if width >= narrowReadings || first == "" {
+		ui.Text(c, joinReading(first, tokens)).FontSize(k.Caption).TextColor(k.Muted)
+		return
+	}
+	ui.Text(c, first).FontSize(k.Caption).TextColor(k.Muted)
+	ui.Text(c, tokens).FontSize(k.Caption).TextColor(k.Muted)
+}
+
+// narrowReadings is the width under which a reading with three parts takes two
+// lines: 328 DIP of usable width holds two of them and cuts the third.
+const narrowReadings = 400
+
+// waitingLines are the two bars that sit above the composer: what is queued
+// behind the running turn and what is running in the background. Neither is
+// history, so neither scrolls with it.
+func (a *app) waitingLines(c *ui.Context, k tokens, status conversationStatus) {
+	if len(status.Queue) > 0 {
+		line := a.t("%d queued", len(status.Queue))
+		ui.Text(c, line).FontSize(k.Caption).TextColor(k.Muted).Label(line)
+	}
+	if len(status.Background) > 0 {
+		line := a.t("%d background tasks", len(status.Background))
+		ui.Text(c, line).FontSize(k.Caption).TextColor(k.Muted).Label(line)
+	}
+}
+
+// currentStep is the step the host is working on, for the running line: the last
+// step of the conversation while it is still running.
+func (a *app) currentStep(rows []transcriptRow) string {
+	for i := len(rows) - 1; i >= 0; i-- {
+		parts := rows[i].Parts
+		for j := len(parts) - 1; j >= 0; j-- {
+			if parts[j].Row == nil {
+				continue
+			}
+			step := *parts[j].Row
+			if step.Status != transcript.StatusRunning {
+				continue
+			}
+			line := ""
+			if step.Label != "" {
+				line = a.t(step.Label)
+			}
+			if step.Detail != "" {
+				if line != "" {
+					line += " "
+				}
+				line += a.stepTarget(step)
+			}
+			return line
+		}
+	}
+	return ""
+}
+
+// stepTarget is the object of a step as a sentence reads it: a file's own name,
+// anything else as it came.
+func (a *app) stepTarget(step transcript.Row) string {
+	if step.File {
+		return transcript.Basename(step.Detail)
+	}
+	return step.Detail
+}
+
+func joinReading(parts ...string) string {
+	kept := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if part != "" {
+			kept = append(kept, part)
+		}
+	}
+	return strings.Join(kept, ", ")
+}
+
+// stepRow draws one step of work the way the phone shows every step: the action
+// word and the object it touched on one line, what the step ended in on the
+// second, and the body shut until the row is tapped.
+//
+// A file row keeps only the file's own name on the line and gives the whole path
+// to assistive technology: at 360 DIP a path takes the room the name needs, and
+// the name is what a person recognises (survey.md §4b).
+func (a *app) stepRow(c *ui.Context, k tokens, step transcript.Row) {
+	label := ""
+	if step.Label != "" {
+		label = a.t(step.Label)
+	}
+	detail, spoken := step.Detail, step.Detail
+	if step.File {
+		detail = transcript.Basename(step.Detail)
+	}
+	meta := a.stepMeta(step)
+	accessible := label
+	if spoken != "" {
+		if accessible != "" {
+			accessible += ": "
+		}
+		accessible += spoken
+	}
+	if meta != "" {
+		if accessible != "" {
+			accessible += ", "
+		}
+		accessible += meta
+	}
+	stepRow(c.Key("step:"+step.ID), k, stepOptions{
+		Label: label, Detail: detail, Meta: meta,
+		Failed: step.Status == transcript.StatusFailed,
+		Body:   step.Body, Accessible: accessible,
+	})
+}
+
+// stepMeta is the row's second line: how the step ended rather than what it
+// touched. An exit code and a duration on the first line would truncate the
+// object on every real command (survey.md §4b).
+func (a *app) stepMeta(step transcript.Row) string {
+	parts := make([]string, 0, 5)
+	switch step.Status {
+	case transcript.StatusRunning:
+		parts = append(parts, a.t("Running"))
+	case transcript.StatusInterrupted:
+		parts = append(parts, a.t("Interrupted"))
+	}
+	if step.ExitCode != nil {
+		parts = append(parts, a.t("Exit code: %d", *step.ExitCode))
+	}
+	if step.Duration > 0 {
+		parts = append(parts, i18n.Duration(a.language, step.Duration.Milliseconds()))
+	}
+	if step.ReadLines > 0 {
+		parts = append(parts, a.t("%d lines", step.ReadLines))
+	}
+	if step.Change != nil {
+		parts = append(parts, fmt.Sprintf("+%d -%d", step.Change.Additions, step.Change.Deletions))
+	}
+	if step.HookEvent != "" {
+		parts = append(parts, step.HookEvent)
+	}
+	return strings.Join(parts, ", ")
 }
 
 // copyFeedback is how long a message's copy entry shows what the tap did.

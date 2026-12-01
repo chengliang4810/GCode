@@ -148,8 +148,6 @@ func conversationRow(c *ui.Context, k tokens, o rowOptions) ui.Element {
 // bubbleOptions are what one message bubble shows.
 type bubbleOptions struct {
 	Body string
-	// Tool is the one-line summary of what the message did, under its text.
-	Tool string
 	// Mine right-aligns it on the accent tint: the reader sent it.
 	Mine bool
 }
@@ -173,11 +171,6 @@ func messageBubble(c *ui.Context, k tokens, o bubbleOptions) ui.Element {
 		bubble.Children(func() {
 			if o.Body != "" {
 				ui.Text(c, o.Body).FontSize(k.Body).Selectable()
-			}
-			if o.Tool != "" {
-				// The theme's own text, not its muted gray: a caption on a
-				// tinted face has to be read, not merely noticed.
-				ui.Text(c, o.Tool).FontSize(k.Caption).TextColor(k.Text)
 			}
 		})
 	})
@@ -289,4 +282,95 @@ func fileRow(c *ui.Context, k tokens, o fileRowOptions) ui.Element {
 		}
 	})
 	return block
+}
+
+// stepOptions are what one step of work shows on the phone.
+type stepOptions struct {
+	// Label is the action word, already translated; it is empty for a command
+	// whose own description is the line.
+	Label string
+	// Detail is the object the step touched: a file name, a command, a
+	// summary. It stays on one line and the whole value goes in Accessible.
+	Detail string
+	// Meta is the second line: how the step ended, how long it took, how much
+	// it changed. At 360 DIP the first line has no room for any of it.
+	Meta string
+	// Failed paints the line in the danger ink.
+	Failed bool
+	// Body is what the row unfolds into. Empty means the row has nothing to
+	// show and takes no tap.
+	Body string
+	// Accessible is the whole row as one sentence, including what the short
+	// line left out.
+	Accessible string
+}
+
+// How much of a body a shut-then-opened row shows: about eight caption lines,
+// which is a screenful of command output without pushing the conversation off
+// the glass. The rest scrolls inside the panel.
+const (
+	stepBodyLines  = 8
+	stepBodyHeight = 132
+)
+
+// stepRow is one step of work: a line that says what happened, a second line
+// that says how it ended, and a body that stays shut until the row is tapped.
+//
+// This is the phone's shape for what the desktop keeps inside a foldable
+// activity group (docs/investigations/mobile-baocode-2026-12-01/survey.md §3):
+// at 360 DIP a group header costs a tap before the first line is readable, and
+// one turn on a phone holds three or four steps, so the group is the screen
+// itself.
+func stepRow(c *ui.Context, k tokens, o stepOptions) ui.Element {
+	root := ui.Column(c).FillWidth()
+	open := ui.Local(root, "open", func() bool { return false })
+	color := k.Text
+	if o.Failed {
+		color = k.Danger
+	}
+	root.Children(func() {
+		parts := ui.CollapsibleBase(c, open)
+		trigger := parts.Trigger.FillWidth().MinHeight(k.TapTarget).AlignItems(ui.Center).
+			PaddingY(k.RowPadY).Label(o.Accessible)
+		if trigger.Pressed() {
+			trigger.Background(k.Hit)
+		}
+		trigger.Children(func() {
+			ui.Column(c).Grow(1).Basis(0).Gap(k.RowGap).Children(func() {
+				ui.Row(c).FillWidth().Gap(k.GapSmall).AlignItems(ui.Center).Children(func() {
+					if o.Label != "" {
+						ui.Text(c, o.Label).FontSize(k.Body).TextColor(color).Shrink(0)
+					}
+					if o.Detail != "" {
+						// One line: the object is what a person recognises, and
+						// a wrapped command pushes every later row down.
+						ui.Text(c, o.Detail).FontSize(k.Body).TextColor(k.Muted).
+							MaxLines(1).Grow(1).Basis(0)
+					}
+				})
+				if o.Meta != "" {
+					ui.Text(c, o.Meta).FontSize(k.Caption).TextColor(k.Muted).MaxLines(2)
+				}
+			})
+			if o.Body != "" {
+				arrow := "›"
+				if *open {
+					arrow = "⌄"
+				}
+				ui.Text(c, arrow).FontSize(k.Body).TextColor(k.Muted).Shrink(0)
+			}
+		})
+		if o.Body == "" {
+			return
+		}
+		parts.Panel(func() {
+			ui.Column(c).FillWidth().Background(k.Surface).Radius(k.ButtonRadius).
+				Padding(k.BubblePad).Children(func() {
+				ui.Scroll(c).FillWidth().MaxHeight(stepBodyHeight).Children(func() {
+					ui.Text(c, o.Body).FontSize(k.Caption).TextColor(color).Selectable()
+				})
+			})
+		})
+	})
+	return root
 }
