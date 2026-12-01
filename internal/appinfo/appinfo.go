@@ -7,7 +7,7 @@ const (
 	Name = "GCode"
 	// Version mirrors "version" in mygo.json; TestVersionMatchesDistribution
 	// fails when the two drift apart.
-	Version = "0.0.8-beta"
+	Version = "0.0.9-beta"
 	// UserAgent is sent by every outbound HTTP request. Without it Go's
 	// transport falls back to "Go-http-client/1.1", which hides which client
 	// a provider, registry or MCP server is serving.
