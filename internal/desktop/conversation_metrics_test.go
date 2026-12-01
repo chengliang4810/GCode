@@ -133,9 +133,9 @@ func TestConversationMetricsVisibilityFollowsUsefulData(t *testing.T) {
 		{name: "unknown failed request"},
 		{name: "reported zero", request: contracts.ModelRequest{Usage: model.Usage{Known: true}}, want: []string{"0 Token"}},
 		{name: "partial usage", request: contracts.ModelRequest{Usage: model.Usage{Input: 12}}, want: []string{"12 Token"}},
-		{name: "generation time only", request: contracts.ModelRequest{DecodeDuration: time.Second}, want: []string{"0 rounds 1 steps", "Time taken —"}},
-		{name: "wall time", request: contracts.ModelRequest{Usage: model.Usage{Known: true}}, run: 2500 * time.Millisecond, want: []string{"0 rounds 1 steps", "Time taken 2s"}},
-		{name: "known zero wall time", request: contracts.ModelRequest{Usage: model.Usage{Known: true}}, zeroRun: true, want: []string{"0 rounds 1 steps", "Time taken 0s"}},
+		{name: "generation time only", request: contracts.ModelRequest{DecodeDuration: time.Second}, want: []string{"Time taken —"}},
+		{name: "wall time", request: contracts.ModelRequest{Usage: model.Usage{Known: true}}, run: 2500 * time.Millisecond, want: []string{"Time taken 2s"}},
+		{name: "known zero wall time", request: contracts.ModelRequest{Usage: model.Usage{Known: true}}, zeroRun: true, want: []string{"Time taken 0s"}},
 		{name: "negative generation time", request: contracts.ModelRequest{DecodeDuration: -time.Second}},
 		{name: "cache without usable denominator", request: contracts.ModelRequest{Usage: model.Usage{CacheKnown: true}}},
 		{name: "cache", request: contracts.ModelRequest{Usage: model.Usage{CacheKnown: true, Input: 20, Cached: 10}}, want: []string{"20 Token", "Cache hit 50.0%"}},
@@ -256,9 +256,6 @@ func TestConversationMetricsElapsedSecondsAndStableDigits(t *testing.T) {
 									duration = fmt.Sprintf("%s%02ds", format.prefix, seconds)
 								}
 								reading := a.t("Time taken") + " " + duration
-								if !reply {
-									reading = fmt.Sprintf(a.t("%d rounds %d steps"), 2, 47) + ", " + reading
-								}
 								bounds, ok := tt.Find(a.t("Time taken") + ": " + reading)
 								if !ok {
 									t.Fatalf("integer-second reading missing: %q; got %v", reading, tt.Texts())
@@ -290,11 +287,14 @@ func TestConversationMetricsFooterThemesAndNarrowWidth(t *testing.T) {
 		publishMetricsFixture(a)
 		for _, width := range []int{320, 720} {
 			var dateLabel string
+			showReply := true
 			tt := ui.NewTester(func(c *ui.Context) {
 				c.SetTheme(a.palette.UI())
 				dateLabel = date(c, message.CreatedAt.Local(), "Jan 2, 3:04 PM")
 				ui.Column(c).Fill().Children(func() {
-					a.transcriptFooter(c, message, true)
+					if showReply {
+						a.transcriptFooter(c, message, true)
+					}
 					a.conversationMetricsView(c, "metrics")
 				})
 			}, width, 700)
@@ -307,11 +307,6 @@ func TestConversationMetricsFooterThemesAndNarrowWidth(t *testing.T) {
 				copyButton.X+copyButton.W > usage.X || usage.X+usage.W > timing.X || timing.X+timing.W > dateText.X {
 				t.Fatalf("reply footer must show copy, usage, time, date: copy=%+v usage=%+v time=%+v date=%+v",
 					copyButton, usage, timing, dateText)
-			}
-			conversationTime, timeOK := tt.Find("Time taken: 1 rounds 1 steps, Time taken 1s")
-			conversationUsage, usageOK := tt.Find("Conversation usage: 120 Token, Cache hit 50.0%")
-			if !timeOK || !usageOK || conversationTime.X+conversationTime.W > conversationUsage.X {
-				t.Fatalf("composer footer must show time before usage: time=%+v usage=%+v", conversationTime, conversationUsage)
 			}
 			if err := tt.Click("Copy message"); err != nil || tt.Clipboard() != "copy only this reply" {
 				t.Fatalf("copy action copied accounting or broke: %q %v", tt.Clipboard(), err)
@@ -339,13 +334,16 @@ func TestConversationMetricsFooterThemesAndNarrowWidth(t *testing.T) {
 			}
 			tt.Move(float32(width-1), 699)
 			tt.Advance(time.Second)
-			conversationTime, ok := tt.Find("Time taken: 1 rounds 1 steps, Time taken 1s")
-			if !ok {
-				t.Fatal("conversation time trigger missing")
+			showReply = false
+			tt.Frame()
+			conversationTime, timeOK := tt.Find("Time taken: Time taken 1s")
+			conversationUsage, usageOK := tt.Find("Conversation usage: 120 Token, Cache hit 50.0%")
+			if !timeOK || !usageOK || conversationTime.X+conversationTime.W > conversationUsage.X {
+				t.Fatalf("composer footer must show time before usage: time=%+v usage=%+v", conversationTime, conversationUsage)
 			}
 			tt.Move(conversationTime.X+conversationTime.W/2, conversationTime.Y+conversationTime.H/2)
 			tt.Advance(time.Second)
-			if !tt.HasText("Time taken") || !tt.HasText("Output speed") || !tt.HasText("1s") {
+			if !tt.HasText("Time taken") || !tt.HasText("Output speed") || !tt.HasText("1s") || !tt.HasText("1 rounds 1 steps") {
 				t.Fatalf("time panel did not open at %+v (width %d): %v", conversationTime, width, tt.Texts())
 			}
 			for _, removed := range []string{"Speed count coverage", "First-token count coverage", "Speed excludes first-token wait and tool execution."} {
@@ -395,5 +393,66 @@ func TestConversationMetricsMultiModelPanelUpdatesAndMissingTiming(t *testing.T)
 	}
 	if tt.HasText("0/3 requests") || !tt.HasText("—") || !tt.HasText("20 Token/s") || !tt.HasText("4s") {
 		t.Fatalf("historical missing timing was inferred: %v", tt.Texts())
+	}
+}
+
+func TestSubagentFooterWrapAndStop(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		a := testApp(t, "transcript")
+		a.palette = design.Palette("rcode-dark", dark)
+		child := sideSession(t, a, "showcase-agent")
+		child.SubagentType = "general"
+		child.Status = contracts.Working
+		child.ModelID = "Magipe/group/deepseek-v4.1-flash"
+		child.ReasoningLevel = "high"
+		for i := range a.state.Sessions {
+			if a.state.Sessions[i].ID == child.ID {
+				a.state.Sessions[i] = child
+			}
+		}
+		a.state.ModelRequests = []contracts.ModelRequest{metricRequest(child.ID, "turn", "Magipe", "r", 100, 20, time.Second)}
+		publishMetricsFixture(a)
+		recorder := &sideRecordingService{Service: a.service, stopOnly: true}
+		a.service = recorder
+		for _, width := range []int{720, int(design.RightMin)} {
+			tt := ui.NewTester(func(c *ui.Context) {
+				c.SetTheme(a.palette.UI())
+				a.subagentTranscriptFooter(c, child)
+			}, width, 240)
+			modelLabel := child.ModelID + " " + a.t(child.ReasoningLevel)
+			model, modelOK := tt.Find(modelLabel)
+			timing, timingOK := tt.Find("Time taken: Time taken 1s")
+			usage, usageOK := tt.Find("Conversation usage: 120 Token, Cache hit 50.0%")
+			stopLabel := "Stop response in " + child.Title
+			stop, stopOK := tt.Find(stopLabel)
+			if !modelOK || !timingOK || !usageOK || !stopOK {
+				t.Fatalf("footer missing controls at %d: %v", width, tt.Texts())
+			}
+			for _, bounds := range []ui.Rect{model, timing, usage} {
+				if bounds.X < 0 || bounds.X+bounds.W > stop.X {
+					t.Fatalf("footer content exceeds its column at %d: content=%+v stop=%+v", width, bounds, stop)
+				}
+			}
+			if width == 720 && (timing.Y >= model.Y+model.H || model.X+model.W > timing.X) {
+				t.Fatalf("model and time should share a row: model=%+v time=%+v", model, timing)
+			}
+			if usage.Y != timing.Y || timing.X+timing.W > usage.X {
+				t.Fatalf("time and usage should stay together: time=%+v usage=%+v", timing, usage)
+			}
+			if width < 720 && timing.Y < model.Y+model.H {
+				t.Fatalf("time and usage should wrap below the model: model=%+v time=%+v", model, timing)
+			}
+			if err := tt.Click(stopLabel); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if len(recorder.commands) != 2 {
+			t.Fatalf("expected two stop commands, got %+v", recorder.commands)
+		}
+		for _, command := range recorder.commands {
+			if command.Kind != "message.stop" || command.SessionID != child.ID {
+				t.Fatalf("wrong stop target: %+v", command)
+			}
+		}
 	}
 }

@@ -235,11 +235,14 @@ func TestDesktopLocalConversationMetricsPanels(t *testing.T) {
 				t.Fatalf("composer footer must show time before usage: time=%+v usage=%+v",
 					conversationTime.Bounds, conversationUsage.Bounds)
 			}
-			if got := app.waitKey(scope + ":time").Label; !strings.Contains(got, "1 轮 7 步") || !strings.Contains(got, "用时") {
+			if got := app.waitKey(scope + ":time").Label; strings.Contains(got, "1 轮 7 步") || !strings.Contains(got, "用时") {
 				t.Fatal(got)
 			}
 			app.hoverMetric(scope + ":time")
 			app.waitKey(scope + ":time-panel")
+			if got := app.waitKey(scope + ":rounds").Label; !strings.Contains(got, "1 轮 7 步") {
+				t.Fatal(got)
+			}
 			for _, key := range []string{"model-time", "tool-time", "first-token", "decode-time", "output-speed"} {
 				if label := app.waitKey(scope + ":" + key).Label; strings.Contains(label, "—") {
 					t.Fatalf("missing observed timing: %s", label)
@@ -529,6 +532,14 @@ func TestDesktopLocalConversationMetricsVisibility(t *testing.T) {
 				t.Fatal(err)
 			}
 			app.await("Escape dismisses the hovered context card", func() error { return contextPanelVisible(false) })
+			if label := app.waitKey(scope + ":time").Label; !strings.Contains(label, "Time taken") || strings.Contains(label, "steps") {
+				t.Fatalf("unexpected time trigger: %s", label)
+			}
+			app.hoverMetric(scope + ":time")
+			app.waitKey(scope + ":time-panel")
+			if label := app.waitKey(scope + ":rounds").Label; !strings.Contains(label, "rounds") || !strings.Contains(label, "steps") {
+				t.Fatalf("time panel is missing round and step counts: %s", label)
+			}
 		})
 	}
 }

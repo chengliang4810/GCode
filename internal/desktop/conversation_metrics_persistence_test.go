@@ -116,12 +116,12 @@ func TestActiveSavedMetricsRefreshClockWithoutOtherUIWork(t *testing.T) {
 		Totals: contracts.ModelRequestTotals{Requests: 1}, WallKnown: true, RunningSince: now.Add(-2 * time.Second),
 	}}}
 	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(a.palette.UI()); a.conversationMetricsView(c, "clock") }, 700, 100)
-	if !tt.HasText("0 rounds 1 steps") || !tt.HasText("Time taken 2s") {
+	if tt.HasText("0 rounds 1 steps") || !tt.HasText("Time taken 2s") {
 		t.Fatalf("missing initial saved clock: %v", tt.Texts())
 	}
 	now = now.Add(3 * time.Second)
 	tt.Advance(time.Second)
-	if !tt.HasText("0 rounds 1 steps") || !tt.HasText("Time taken 5s") {
+	if !tt.HasText("Time taken 5s") {
 		t.Fatal("active saved clock depended on another UI event")
 	}
 }
