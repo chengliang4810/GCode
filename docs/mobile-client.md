@@ -14,12 +14,12 @@
 | `mobile/main.go` | 进程入口：一个窗口、一个投影；`gcode://framegate` 深链直接打开帧率门禁场景 |
 | `mobile/link.go` | 连接与身份：配对、保存设备 token（0600）、订阅循环、发送命令（发送、停止、新建会话） |
 | `mobile/deeplink.go` | `gcode://connect?host=…&code=…` 深链：地址与配对码直接带入，不依赖软键盘输入 |
-| `mobile/model.go` | 客户端投影：把每一帧折进 `mirror`，再投影成会话行、对话行与当前 run 状态 |
+| `mobile/model.go` | 客户端投影：把每一帧折进 `mirror`，再投影成会话行、对话行、当前 run 状态与会话工作目录的文件行 |
 | `mobile/failure.go` | 失败的界面语言：可翻译的句子 + 宿主/传输原文（§3.1） |
-| `mobile/app.go` | 客户端状态机与动作（连接、断开、打开会话、发送、停止、新建会话、开始门禁运行） |
-| `mobile/theme.go`（原 `tokens.go`） | 手机自己的尺寸与面：边距、圆角、字号、点按目标、气泡宽度上限，以及由窗口主题派生的颜色（§8） |
-| `mobile/controls.go` | 手机的共享外观：顶栏入口、动作按钮、会话行、消息气泡（§8） |
-| `mobile/view.go` | 四个屏幕：连接、会话列表、对话、帧率门禁 |
+| `mobile/app.go` | 客户端状态机与动作（连接、断开、打开会话、发送、停止、新建会话、三格导航、装载文件页、开始门禁运行） |
+| `mobile/theme.go`（原 `tokens.go`） | 手机自己的尺寸与面：边距、圆角、字号、点按目标、气泡宽度上限、底栏高度，以及由窗口主题派生的颜色（§8） |
+| `mobile/controls.go` | 手机的共享外观：顶栏入口、动作按钮、会话行、消息气泡、底部导航、文件行（§8） |
+| `mobile/view.go` | 五个屏幕：会话列表、对话、文件、设置、帧率门禁 |
 | `mobile/mygo.json` | MyGo 构建配置（包名 `dev.gcode.mobile`、`gcode://` 深链、INTERNET 权限） |
 | `internal/mobilegate` | 与应用无关的门禁常量、百分位统计、平台帧统计解析（桌面与脚本共用） |
 | `scripts/mobile-frame-gate` | 真机门禁运行器：装 APK、开场景、读平台帧统计、写证据 JSON（当前仍走 `gfxinfo`，见 §4） |
@@ -288,6 +288,7 @@ adb shell "am start -a android.intent.action.VIEW \
 | token 与对比度 | `go test ./mobile -run 'TestBubbleText\|TestTheTwoBubbles\|TestThePhoneKeepsOneScale'` | 明暗两套主题 |
 | 三处基础视觉 | `go test ./mobile -run 'TestAnActionButton\|TestADisabledButton\|TestATopBarEntry\|TestTheTopBarKeeps\|TestSendFollows\|TestTheListSeparates\|TestARowShows\|TestTheRowsName\|TestAMessageStops\|TestTheReadersMessage'` | 按下/禁用按像素、发丝线按像素、气泡宽度与配色、窄窗顶栏 |
 | 宽窗双栏与刻度 | `go test ./mobile -run 'TestAWideWindow\|TestTheWideLayout\|TestTheOpenConversation\|TestANarrowWindow\|TestTheLayoutSits'` | 800×1280 与 800×360 双栏、599/600 断点、选中面色与 `checked`、窄窗单栏、2 DIP 网格 |
+| 底部导航与两个新页（§8.7） | `go test ./mobile -run 'TestTheBottomNavigation\|TestTheNavigationOpens\|TestFileEntries\|TestTheFilesTab\|TestOpeningTheFilesTab\|TestSettingsCarries\|TestReadingTheWorkingDirectory'` | 三格的底边、高度与选中态、切换目的地、文件页的投影/进退目录/缓存与刷新、设置页的语言与断开 |
 
 具体记录见 `docs/investigations/mobile-visual-2026-12-01/visual-layer.md`；
 改后真机验收（APK `40281f34…`，20 个真机文件 = 截图与无障碍树，宿主 `wpocworx`）见同目录 `after.md`，
@@ -315,6 +316,53 @@ adb shell "am start -a android.intent.action.VIEW \
    没有取证，同样等固定页脚。
 3. **平板视觉**：`wm size` 在真机上被拒，只有无窗口渲染；它证明布局能构建，**不是**视觉证据。
 4. **按下动画**：按下是即时换面色，没有涟漪；没有录像证据，也不声称有。
+
+### 8.7 底部导航与两个新页
+
+手机只有一条导航：窗口底部的三格。不设第四格「Bot」：手机是纯远程客户端，子代理是会话在
+宿主上的产物，不是手机用户的操作对象（`AGENTS.md` §3）。
+
+| Tab | 内容 | 数据来源 |
+| --- | --- | --- |
+| 对话 | 会话列表 + 打开的会话；「新建」「断开连接」仍留顶栏 | `sessions` / `messages` 域（现有） |
+| 文件 | 打开的那个会话的工作目录，一层一层浏览 | `POST /v1/session-files` |
+| 设置 | 宿主地址与配对码（原「连接」屏搬入）、界面语言、帧率门禁入口、断开连接、版本号 | 本地状态 + `mygo.App.Version()` |
+
+导航条（`mobile/controls.go` 的 `bottomNav`，尺寸取自 `theme.go` 的 `NavHeight`）：
+
+- 高 52 DIP（44 点按目标 + 上下各 4，落在间距阶梯上），整条顶边一条 0.5 DIP 发丝线，
+  背景取页面背景；三格 `Grow(1).Basis(0)` 等宽，文字 13 号居中。
+- 选中格文字用强调色、无障碍树里 `RoleTab` + `selected`；未选中用 `Muted`；按下换面色。
+  首版只有文字，没有图标：仓库没有图标资源，也不在本阶段引入（视觉工作仍在暂停）。
+- 外框 `RoleTabList`。跟随框架 `mobile.BottomBar` 的两条系统义务：让开窗口底部的安全区，
+  以及在底部 inset ≥ 120 DIP（键盘）时整条隐藏——键盘底下的目的地栏没人够得到。
+- 三格常驻在每个目的地（含宽窗双栏）下方；**唯独帧率门禁不显示它**：门禁是设置里的子页，
+  自带「返回」，量的是 Go 侧每帧开销，与宿主和目的地都无关。
+- 点当前目的地的格子回到它自己的第一屏：对话格回列表，不把上一次打开的会话留在屏幕上。
+
+文件页（`filesView`）：
+
+- 来源 `POST /v1/session-files` → `contracts.SessionFilesResult{Root, Files}`；宿主以
+  `Session.CWD` 为根走一遍目录，手机只列收到的行，不读自己的磁盘。
+- 一层一层看：根列出 `CWD` 下的直接子项，点目录进下一层（按 `fileEntry.Path` 前缀过滤），
+  「上一级」逐层返回；目录在前、其余按名字忽略大小写排序。
+- 行是名字 + 目录加 `/` + 行尾「已修改」（`contracts.File.Modified` 是"被改过"的布尔）。
+  **协议没有文件大小与修改时间**（勘察 §5），页面上不编，也不拿 `Modified` 冒充时间。
+- 顶栏：「文件」+「上一级」（根时禁用）+「刷新」（强制重读）。读到的树按会话缓存：同一会话
+  再进不重发请求，换会话、断开即清空；一个迟到的答案若会话已换人则丢弃，不显示在别人的名下。
+- 空态各有句子：没有打开的会话「先打开一个对话。」；宿主失败是可翻译句 + 宿主原文；
+  目录为空「这个目录是空的。」
+- **文件行不可点**：首版不打开内容（`POST /v1/linked-files/read` 存在，但手机还没有正文页，
+  也没有对超大文件的上限）。
+
+设置页（`settingsView`）：
+
+- 原「连接」屏的内容整体搬进来（地址、配对码、两句说明、连接按钮、状态句）：一台没连上的
+  手机也必须能到达这些字段，而导航只有三格。
+- 断开：已连接才可点（`link.connected()`）；断开后留在设置页，文件页的缓存同时清空。
+- 语言：中文 / English 两个按钮，当前语言用主按钮面。会话列表宿主行的 EN/中文 快捷入口保留，
+  两处改同一个 `a.language`。
+- 版本：`mygo.App.Version()`（打包时取自 `mobile/mygo.json`；裸 `go build` 没有版本，显示 `—`）。
 
 ## 9. 已完成与仍未做（未做的不得当成已完成）
 
@@ -351,6 +399,13 @@ adb shell "am start -a android.intent.action.VIEW \
 实现、刻度依据与证据见 `docs/investigations/mobile-layout-2026-12-01/report.md`，
 真机数据见同目录 `device.md`。
 
+已完成（2026-12-01，底部导航与两个新页，§8.7）：窗口底部三格（对话 / 文件 / 设置）常驻在三个
+目的地与宽窗双栏下方，帧率门禁作为设置子页保留自己的「返回」；原「连接」屏的内容整体搬进
+设置页（地址、配对码、语言、断开、版本号）；文件页按 `POST /v1/session-files` 一层一层列出
+打开的那个会话的工作目录。用例 `mobile/nav_test.go` 覆盖导航条的位置、高度与选中态、三格
+切换、文件页的投影与进/退目录、缓存与刷新、设置页的语言与断开。**证据档位：`ui.Tester`
+与 `TestRenderShapes` 的几何，未上真机**（本阶段未接设备）。
+
 以下仍未做：
 
 1. **门禁运行器未切到 SurfaceFlinger**：`scripts/mobile-frame-gate` 仍用 `gfxinfo`
@@ -382,3 +437,10 @@ adb shell "am start -a android.intent.action.VIEW \
    对深色页面只有 2.76:1，顶栏入口与「复制」偏暗。改前顶栏就是同一颜色，不是第 2 步引入的。
    证据与边界见 `docs/investigations/mobile-visual-2026-12-01/after.md` 与
    `docs/investigations/mobile-layout-2026-12-01/device.md`。
+10. **底部导航与两个新页未上真机（2026-12-01）**：三格、文件页、设置页只有 `ui.Tester` 与
+    `TestRenderShapes` 的几何证据（§8.7）；真机上的触达、深色选中色与软键盘收起时的底栏
+    行为都还没取。演示宿主 `internal/mock` 没有实现 `SessionFilesService`，在它上面文件页
+    会显示「宿主无法列出工作目录。」+ 501 原文，这是真实行为，不是缺陷。
+11. **文件页不打开内容**：只有树（名字、目录/文件、是否被改过）。协议没有文件大小与修改
+    时间（勘察 §5），首版也不做手机上的正文页与超大文件上限；`POST /v1/linked-files/read`
+    已存在于协议，接它要另做一页并定上限。

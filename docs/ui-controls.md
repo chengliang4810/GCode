@@ -18,10 +18,10 @@
 | 界面字号层级及等量像素偏移 | `internal/design/text.go` |
 | 聊天侧栏导航、项目/对话行与分区尺寸 | `internal/design/controls.go` 的 `Sidebar()` |
 | 对话统计入口与详情面板的尺寸、内边距和行间距 | `internal/design/controls.go` 的 `Metrics()` |
-| 手机端（`mobile/`）的尺寸、圆角、字号、宽窗断点与列表栏宽，以及气泡/按钮/会话行的外观与状态 | `mobile/tokens.go` 与 `mobile/controls.go`（`docs/mobile-client.md` §8） |
+| 手机端（`mobile/`）的尺寸、圆角、字号、宽窗断点、列表栏宽与底栏高度，以及气泡/按钮/会话行/底部导航/文件行的外观与状态 | `mobile/theme.go` 与 `mobile/controls.go`（`docs/mobile-client.md` §8） |
 
 手机是另一套观感（Material/Cupertino 的自绘控件、44 DIP 点按目标、消息气泡），
-尺寸与颜色只看 `mobile/tokens.go`（含宽窗断点与列表栏宽这类宽度刻度），**不套用**桌面
+尺寸与颜色只看 `mobile/theme.go`（含宽窗断点、列表栏宽与底栏高度这类宽度刻度），**不套用**桌面
 `internal/design` 的数值或某个主题的固定色；桌面与手机共用的只有 `internal/i18n` 的文案与语义
 （`Accent`、`Surface`、`Text`）。
 
