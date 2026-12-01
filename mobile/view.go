@@ -7,7 +7,6 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/mobile"
 
 	"gcode/internal/i18n"
 	"gcode/internal/mobilegate"
@@ -73,25 +72,15 @@ func (a *app) tabView(c *ui.Context) {
 	})
 }
 
-// topBar is the phone's own top bar. It takes the page's face rather than the
-// window's: the reference draws the bar and the page under it in the same gray,
-// so a white bar over a #F5F5F5 screen would be a seam the reference does not
-// have (theme.go).
-func (a *app) topBar(c *ui.Context, k tokens, o mobile.TopBarOptions) ui.Element {
-	page := k.Page
-	o.Background = &page
-	return mobile.TopBar(c, o)
-}
-
 // navBar is the phone's three destinations: conversations, files, settings.
 // There is no fourth one for subagents or bots: the phone is a remote client,
 // and a subagent belongs to the conversation on the host rather than to the
 // person holding the phone (AGENTS.md §3).
 func (a *app) navBar(c *ui.Context, k tokens) {
 	bottomNav(c, k, []navItem{
-		{Key: "conversations", Label: a.t("Conversations")},
-		{Key: "files", Label: a.t("Files")},
-		{Key: "settings", Label: a.t("Settings")},
+		{Key: "conversations", Label: a.t("Conversations"), Glyph: icon("chat-round-line")},
+		{Key: "files", Label: a.t("Files"), Glyph: icon("folder")},
+		{Key: "settings", Label: a.t("Settings"), Glyph: icon("settings")},
 	}, a.tab(), a.goTab)
 }
 
@@ -100,65 +89,99 @@ func (a *app) navBar(c *ui.Context, k tokens) {
 // here rather than on a screen of their own because a phone that is not
 // connected still has to reach them, and the destinations are the only
 // navigation there is.
+//
+// The page is the reference's: white cards of 52 DIP rows on the page's gray,
+// 24 DIP between cards, 16 at the edge (theme.go, theme-tokens.md §2.2).
 func (a *app) settingsView(c *ui.Context) {
 	k := phoneTokens(c.Theme())
-	a.topBar(c, k, mobile.TopBarOptions{Title: a.t("Settings")})
+	phoneBar(c, k, barOptions{Title: a.t("Settings")})
 	ui.Scroll(c).Fill().Children(func() {
-		ui.Column(c).Padding(k.PagePadding).Gap(k.Section).Children(func() {
-			a.connectionSection(c, k)
-			a.languageSection(c, k)
-			a.frameGateSection(c, k)
-			a.versionLine(c, k)
+		ui.Column(c).Padding(k.CardMargin, k.CardMargin, k.Section, k.CardMargin).Gap(k.Section).Children(func() {
+			a.connectionCard(c, k)
+			a.languageCard(c, k)
+			a.aboutCard(c, k)
+			// The one piece of guidance that is not about a field: a direct
+			// address is how a debugging session reaches a host that opens a
+			// port, and it stays on the page rather than in a doc.
+			ui.Text(c, a.t("A direct https:// address is a debugging option. It needs the host to open a public port, which it no longer does by default.")).
+				FontSize(k.Caption).TextColor(k.Faint).PaddingX(k.CardPadX)
 		})
 	})
 }
 
-// connectionSection is where the host and this phone's pairing are set: the
-// same words the connect screen used, in the settings page's own frame.
-func (a *app) connectionSection(c *ui.Context, k tokens) {
-	ui.Column(c).Gap(k.Gap).Children(func() {
-		ui.Text(c, a.t("Connect to your host")).FontSize(k.Title).Bold()
-		ui.Text(c, a.t("This app is a remote client. Conversations, runs and tools stay on the host; the phone only shows what the host sends.")).FontSize(k.Body).TextColor(k.Muted)
-		ui.Text(c, a.t("Host address")).FontSize(k.Caption).TextColor(k.Muted)
-		ui.TextInput(c, &a.host).Placeholder(a.t("wss://relay.example:27656#host-id"))
-		ui.Text(c, a.t("Enter the relay address and the host id the host shows you. The relay forwards encrypted bytes: it cannot read your conversations.")).FontSize(k.Caption).TextColor(k.Muted)
-		ui.Text(c, a.t("A direct https:// address is a debugging option. It needs the host to open a public port, which it no longer does by default.")).FontSize(k.Caption).TextColor(k.Muted)
-		ui.Text(c, a.t("Pairing code")).FontSize(k.Caption).TextColor(k.Muted)
-		ui.TextInput(c, &a.code).Placeholder(a.t("Only when this phone is new to the host"))
-		ui.Text(c, a.t("A new phone pairs over the relay too: enter the pairing code the host shows you. The host sets the code and is the only party that accepts it.")).FontSize(k.Caption).TextColor(k.Muted)
+// connectionCard is where the host and this phone's pairing are set: the host's
+// address, the pairing code and the two actions that follow from them. It is one
+// card because they are one decision; a card for each would put the button a
+// scroll away from the field it submits.
+func (a *app) connectionCard(c *ui.Context, k tokens) {
+	card(c, k, func() {
+		cardRow(c, k, cardRowOptions{Glyph: icon("laptop"), Label: a.t("Connect to your host")})
+		cardDivider(c, k)
+		cardField(c, k, a.t("Host address"),
+			a.t("Enter the relay address and the host id the host shows you. The relay forwards encrypted bytes: it cannot read your conversations."),
+			&a.host, a.t("wss://relay.example:27656#host-id"))
+		cardDivider(c, k)
+		cardField(c, k, a.t("Pairing code"),
+			a.t("A new phone pairs over the relay too: enter the pairing code the host shows you. The host sets the code and is the only party that accepts it."),
+			&a.code, a.t("Only when this phone is new to the host"))
+		cardDivider(c, k)
 		label := a.t("Connect")
 		if a.busy {
 			// One attempt at a time: the entry says it is working and
 			// stops taking taps until the answer arrives.
 			label = a.t("Connecting…")
 		}
-		actionButton(c, k, actionOptions{Label: label, Primary: true, Disabled: a.busy, OnClick: a.connect})
-		ui.Text(c, a.linkText()).FontSize(k.Body).TextColor(k.Muted)
-		actionButton(c, k, actionOptions{Label: a.t("Disconnect"), Disabled: !a.link.connected(), OnClick: a.disconnect})
+		ui.Column(c).Padding(k.Gap, 0, k.Gap, 0).Children(func() {
+			primaryRow(c, k, actionOptions{Label: label, Glyph: icon("remote-server"), Disabled: a.busy, OnClick: a.connect})
+		})
+		cardNote(c, k, a.linkText(), k.Muted)
+		cardDivider(c, k)
+		cardRow(c, k, cardRowOptions{
+			Glyph: icon("logout-2"), Label: a.t("Disconnect"),
+			Disabled: !a.link.connected(), OnClick: a.disconnect,
+		})
 	})
 }
 
-// languageSection switches the interface language in place. The phone reads the
+// languageCard switches the interface language in place. The phone reads the
 // system language at start (main.go), but a reader whose phone is English and
 // who wants the host's own wording — or the reverse — has no way to change the
 // system setting without root. The two names are each language's own, so the
 // choice reads the same whichever one is showing.
-func (a *app) languageSection(c *ui.Context, k tokens) {
-	ui.Column(c).Gap(k.Gap).Children(func() {
-		ui.Text(c, a.t("Language")).FontSize(k.Caption).TextColor(k.Muted)
-		ui.Row(c).Gap(k.GapSmall).AlignItems(ui.Center).Children(func() {
-			for _, choice := range []struct{ language, name string }{
-				{i18n.Chinese, "中文"},
-				{i18n.English, "English"},
-			} {
-				choice := choice
-				actionButton(c, k, actionOptions{
-					Label:   choice.name,
-					Primary: a.language == choice.language,
-					OnClick: func() { a.setLanguage(choice.language) },
-				})
+func (a *app) languageCard(c *ui.Context, k tokens) {
+	card(c, k, func() {
+		cardRow(c, k, cardRowOptions{Glyph: icon("global"), Label: a.t("Language")})
+		cardDivider(c, k)
+		for i, choice := range []struct{ language, name string }{
+			{i18n.Chinese, "中文"},
+			{i18n.English, "English"},
+		} {
+			choice := choice
+			if i > 0 {
+				cardDivider(c, k)
 			}
+			cardRow(c, k, cardRowOptions{
+				Label: choice.name, Radio: true, Chosen: a.language == choice.language,
+				OnClick: func() { a.setLanguage(choice.language) },
+			})
+		}
+	})
+}
+
+// aboutCard is what this build is and the way to its one measurement screen:
+// the one question a phone in a bug report has to answer without a shell, and
+// the sub-screen that measures the client's own frames.
+func (a *app) aboutCard(c *ui.Context, k tokens) {
+	card(c, k, func() {
+		cardRow(c, k, cardRowOptions{
+			Glyph: icon("tuning"), Label: a.t("Open the frame gate"), Chevron: true,
+			OnClick: func() {
+				a.screen = screenGate
+				a.repaint()
+			},
 		})
+		cardDivider(c, k)
+		cardRow(c, k, cardRowOptions{Glyph: icon("info-circle"), Label: a.t("Version"), Value: appVersion()})
 	})
 }
 
@@ -176,31 +199,12 @@ func (a *app) setLanguage(language string) {
 	a.repaint()
 }
 
-// frameGateSection is the entry to the measurement scene: it is a sub-screen,
-// not a destination, because nothing of it is about the host.
-func (a *app) frameGateSection(c *ui.Context, k tokens) {
-	ui.Column(c).Gap(k.Gap).Children(func() {
-		ui.Text(c, a.t("Frame gate")).FontSize(k.Caption).TextColor(k.Muted)
-		ui.Text(c, a.t("Measures this client's own work per frame without a host. The display's frame times need a device and the measurement script.")).FontSize(k.Body).TextColor(k.Muted)
-		actionButton(c, k, actionOptions{Label: a.t("Open the frame gate"), OnClick: func() {
-			a.screen = screenGate
-			a.repaint()
-		}})
-	})
-}
-
-// versionLine is what this build is: the one question a phone in a bug report
-// has to answer without a shell.
-func (a *app) versionLine(c *ui.Context, k tokens) {
-	ui.Text(c, a.t("Version %s", appVersion())).FontSize(k.Caption).TextColor(k.Muted)
-}
-
 // filesView is the second destination: the open conversation's working
 // directory, one level at a time. The host walks the directory and the phone
 // lists what it is sent — it reads no disk of its own (AGENTS.md §3).
 func (a *app) filesView(c *ui.Context) {
 	k := phoneTokens(c.Theme())
-	a.topBar(c, k, mobile.TopBarOptions{
+	phoneBar(c, k, barOptions{
 		Title: a.t("Files"),
 		Leading: func() {
 			// "Up" is the directory above; leaving the tab is the
@@ -211,28 +215,35 @@ func (a *app) filesView(c *ui.Context) {
 			barEntry(c, k, barEntryOptions{Label: a.t("Refresh"), Disabled: a.openSession == "", OnClick: a.refreshFiles})
 		},
 	})
+	switch {
+	case a.openSession == "":
+		a.emptyFiles(c, k, emptyOptions{
+			Glyph:   icon("folder"),
+			Heading: a.t("Open a conversation first."),
+			Detail:  a.t("The Files tab lists the working directory of the conversation you open."),
+			Action: &actionOptions{
+				Label: a.t("Conversations"), Glyph: icon("chat-round-line"),
+				OnClick: func() { a.goTab(tabConversations) },
+			},
+		})
+		return
+	case a.files.loading && !a.files.loaded:
+		a.emptyFiles(c, k, emptyOptions{Glyph: icon("folder"), Heading: a.t("Loading project files…"), Detail: a.directoryLabel()})
+		return
+	case a.files.problem != "" && !a.files.loaded:
+		a.emptyFiles(c, k, emptyOptions{Glyph: icon("danger-triangle"), Heading: a.files.problem})
+		return
+	}
+	entries := fileEntries(a.files.files, a.fileDir)
+	if len(entries) == 0 {
+		a.emptyFiles(c, k, emptyOptions{Glyph: icon("folder"), Heading: a.t("This directory is empty.")})
+		return
+	}
 	ui.Scroll(c).Fill().Children(func() {
 		ui.Column(c).FillWidth().Children(func() {
-			switch {
-			case a.openSession == "":
-				a.emptyFiles(c, k, a.t("Open a conversation first."),
-					a.t("The Files tab lists the working directory of the conversation you open."))
-				return
-			case a.files.loading && !a.files.loaded:
-				a.emptyFiles(c, k, a.t("Loading project files…"), a.directoryLabel())
-				return
-			case a.files.problem != "" && !a.files.loaded:
-				a.emptyFiles(c, k, a.files.problem, "")
-				return
-			}
 			ui.Row(c).FillWidth().PaddingX(k.PagePadding).PaddingY(k.GapSmall).Children(func() {
 				ui.Text(c, a.directoryLabel()).FontSize(k.Caption).TextColor(k.Muted).MaxLines(1)
 			})
-			entries := fileEntries(a.files.files, a.fileDir)
-			if len(entries) == 0 {
-				a.emptyFiles(c, k, a.t("This directory is empty."), "")
-				return
-			}
 			for i, entry := range entries {
 				entry := entry
 				options := fileRowOptions{
@@ -256,14 +267,11 @@ func (a *app) filesView(c *ui.Context) {
 	})
 }
 
-// emptyFiles is what the Files tab says instead of a tree.
-func (a *app) emptyFiles(c *ui.Context, k tokens, heading, detail string) {
-	ui.Column(c).Padding(k.PagePadding).Gap(k.Gap).Children(func() {
-		ui.Text(c, heading).FontSize(k.Label).Bold()
-		if detail != "" {
-			ui.Text(c, detail).FontSize(k.Body).TextColor(k.Muted)
-		}
-	})
+// emptyFiles is what the Files tab says instead of a tree. It fills the room
+// under the bar rather than scrolling: nothing here is taller than the screen,
+// and a page that can be dragged when it has nothing on it reads as broken.
+func (a *app) emptyFiles(c *ui.Context, k tokens, o emptyOptions) {
+	emptyState(c, k, o)
 }
 
 // directoryLabel is where in the working directory the Files tab stands: the
@@ -310,7 +318,7 @@ func (a *app) languageEntry(c *ui.Context, k tokens) {
 
 func (a *app) sessionsView(c *ui.Context) {
 	k := phoneTokens(c.Theme())
-	a.topBar(c, k, mobile.TopBarOptions{
+	phoneBar(c, k, barOptions{
 		Title:   a.t("Conversations"),
 		Leading: func() { a.newEntry(c, k) },
 		// One entry at the trailing end: two words do not fit at 320 DIP and
@@ -343,23 +351,29 @@ func (a *app) sessionList(c *ui.Context, k tokens, markOpen bool) {
 		})
 	}
 	if len(rows) == 0 {
-		ui.Scroll(c).Fill().Children(func() {
-			ui.Column(c).Padding(k.PagePadding).Gap(k.Gap).Children(func() {
-				// The destinations are the only navigation: a phone that is
-				// not connected has no list to wait for, so it says where the
-				// host is set instead of inviting a conversation that has
-				// nowhere to be created.
-				if !a.link.connected() {
-					ui.Text(c, a.t("Not connected to a host.")).FontSize(k.Label).Bold()
-					ui.Text(c, a.t("A conversation lives on the host: connect in Settings first.")).FontSize(k.Body).TextColor(k.Muted)
-					actionButton(c, k, actionOptions{Label: a.t("Go to settings"), OnClick: func() { a.goTab(tabSettings) }})
-					ui.Text(c, a.linkText()).FontSize(k.Caption).TextColor(k.Muted)
-					return
-				}
-				ui.Text(c, a.t("No conversations yet")).FontSize(k.Label).Bold()
-				ui.Text(c, a.t("Start one on the host; it appears here as soon as the host sends it.")).FontSize(k.Body).TextColor(k.Muted)
-				ui.Text(c, a.linkText()).FontSize(k.Caption).TextColor(k.Muted)
+		// The destinations are the only navigation: a phone that is not
+		// connected has no list to wait for, so it says where the host is set
+		// instead of inviting a conversation that has nowhere to be created.
+		if !a.link.connected() {
+			emptyState(c, k, emptyOptions{
+				Glyph:   icon("laptop"),
+				Heading: a.t("Not connected to a host."),
+				Detail:  a.t("A conversation lives on the host: connect in Settings first."),
+				Action: &actionOptions{
+					Label: a.t("Go to settings"), Glyph: icon("settings"),
+					OnClick: func() { a.goTab(tabSettings) },
+				},
 			})
+			return
+		}
+		emptyState(c, k, emptyOptions{
+			Glyph:   icon("chat-round-line"),
+			Heading: a.t("No conversations yet"),
+			Detail:  a.t("Start one on the host; it appears here as soon as the host sends it."),
+			Action: &actionOptions{
+				Label: a.t("New conversation"), Glyph: icon("add-circle"),
+				Disabled: a.busy, OnClick: a.create,
+			},
 		})
 		return
 	}
@@ -368,10 +382,9 @@ func (a *app) sessionList(c *ui.Context, k tokens, markOpen bool) {
 			for i, row := range rows {
 				row := row
 				conversationRow(c.Key(row.ID), k, rowOptions{
-					Title:    row.Title,
-					Subtitle: a.subtitleWithTime(row),
-					// The hairline goes between rows, not under the last one:
-					// the list ends where its last row does.
+					Title:     row.Title,
+					Subtitle:  row.Subtitle,
+					Time:      a.timeAgo(row),
 					Separator: i < len(rows)-1,
 					Selected:  markOpen && row.ID == a.openSession,
 					OnClick:   func() { a.open(row.ID) },
@@ -394,7 +407,7 @@ func (a *app) panesView(c *ui.Context) {
 			title = sessionTitle(session)
 		}
 	}
-	a.topBar(c, k, mobile.TopBarOptions{
+	phoneBar(c, k, barOptions{
 		Title:    title,
 		Leading:  func() { a.newEntry(c, k) },
 		Trailing: func() { a.disconnectEntry(c, k) },
@@ -420,30 +433,27 @@ func (a *app) panesView(c *ui.Context) {
 // the list stays usable, and the pane says what it wants instead of showing an
 // empty transcript under a bar that names nothing.
 func (a *app) emptyConversation(c *ui.Context, k tokens) {
-	ui.Column(c).Fill().AlignItems(ui.Center).Justify(ui.Center).Padding(k.PagePadding).Gap(k.Gap).Children(func() {
-		ui.Text(c, a.t("No conversation open")).FontSize(k.Label).Bold().TextAlign(ui.Center)
-		ui.Text(c, a.t("Choose a conversation on the left; the phone only shows what the host sends.")).FontSize(k.Body).TextColor(k.Muted).TextAlign(ui.Center)
-		if a.notice != "" {
-			ui.Text(c, a.notice).FontSize(k.Caption).TextColor(k.Muted).TextAlign(ui.Center)
-		}
+	emptyState(c, k, emptyOptions{
+		Glyph:   icon("chat-round-line"),
+		Heading: a.t("No conversation open"),
+		Detail:  a.t("Choose a conversation on the left; the phone only shows what the host sends."),
+		Note:    a.notice,
 	})
 }
 
-// subtitleWithTime adds how long ago the conversation moved, in whole seconds
-// through the shared duration format (AGENTS.md §4).
-func (a *app) subtitleWithTime(row sessionRow) string {
+// timeAgo is how long ago the conversation moved, in whole seconds through the
+// shared duration format (AGENTS.md §4). It stands at the row's top right, where
+// the reference puts the last activity; an unknown time shows nothing rather
+// than a dash that would look like a measurement.
+func (a *app) timeAgo(row sessionRow) string {
 	if row.Updated.IsZero() {
-		return row.Subtitle
+		return ""
 	}
 	ago := time.Since(row.Updated)
 	if ago < 0 {
 		ago = 0
 	}
-	elapsed := i18n.Duration(a.language, ago.Milliseconds())
-	if row.Subtitle == "" {
-		return elapsed
-	}
-	return fmt.Sprintf("%s, %s", row.Subtitle, elapsed)
+	return i18n.Duration(a.language, ago.Milliseconds())
 }
 
 func (a *app) transcriptView(c *ui.Context) {
@@ -452,7 +462,7 @@ func (a *app) transcriptView(c *ui.Context) {
 	if session, ok := a.link.session(a.openSession); ok {
 		title = sessionTitle(session)
 	}
-	a.topBar(c, k, mobile.TopBarOptions{
+	phoneBar(c, k, barOptions{
 		Title: title,
 		Leading: func() {
 			barEntry(c, k, barEntryOptions{Label: a.t("Back"), OnClick: a.back})
@@ -811,47 +821,53 @@ func (a *app) author(row transcriptRow) string {
 
 func (a *app) paintGate(c *ui.Context) {
 	k := phoneTokens(c.Theme())
-	a.topBar(c, k, mobile.TopBarOptions{
-		Title: a.t("Frame gate"),
-		Leading: func() {
-			barEntry(c, k, barEntryOptions{Label: a.t("Back"), OnClick: func() {
-				// The frame gate is entered from Settings; going back
-				// returns there, not to the conversation list.
-				a.screen = screenSettings
-				a.repaint()
-			}})
-		},
-	})
-	ui.Scroll(c).Fill().Children(func() {
-		ui.Column(c).Padding(k.PagePadding).Gap(k.Gap).Children(func() {
-			// The budget is a fraction of a frame, so it is stated in milliseconds:
-			// the whole-second duration format would round it to zero and say nothing.
-			ui.Text(c, a.t("One frame is %s at %d Hz. This client's own work on a frame must stay under %s, a quarter of it.",
-				milliseconds(mobilegate.FrameBudget), mobilegate.RefreshHz,
-				milliseconds(mobilegate.WorkBudget))).FontSize(k.Body).TextColor(k.Muted)
-			ui.Text(c, a.t("The run folds one streamed delta per frame and projects %d messages, which is what a screen costs while a turn streams.", gateMessages)).FontSize(k.Body).TextColor(k.Muted)
-			label := a.t("Start a %s run", i18n.Duration(a.language, gateDuration.Milliseconds()))
-			if a.gate.running {
-				label = a.t("Running…")
-			}
-			actionButton(c, k, actionOptions{Label: label, Primary: true, Disabled: a.gate.running, OnClick: a.startGate})
-			ui.Text(c, a.t("Frames measured: %d", a.gate.stats.Count())).FontSize(k.Body)
-			ui.Text(c, a.t("p50 %s", milliseconds(a.gate.stats.Percentile(0.5)))).FontSize(k.Body)
-			ui.Text(c, a.t("p99 %s", milliseconds(a.gate.stats.Percentile(0.99)))).FontSize(k.Body)
-			ui.Text(c, a.t("Screens built: %d, p99 %s", a.frames.Count(), milliseconds(a.frames.Percentile(0.99)))).FontSize(k.Body)
-			if ok, worst := a.gate.stats.Verdict(); a.gate.stats.Count() > 0 {
-				verdict := a.t("Over budget")
-				if ok {
-					verdict = a.t("Within budget")
+	// The gate is a sub-screen, not a destination: it has no navigation under
+	// it, but it still stands on the page's own gray. A white body under the
+	// gray bar would be the one screen with a seam the reference does not
+	// have (theme.go).
+	ui.Column(c).Fill().Background(k.Page).Children(func() {
+		phoneBar(c, k, barOptions{
+			Title: a.t("Frame gate"),
+			Leading: func() {
+				barEntry(c, k, barEntryOptions{Label: a.t("Back"), OnClick: func() {
+					// The frame gate is entered from Settings; going back
+					// returns there, not to the conversation list.
+					a.screen = screenSettings
+					a.repaint()
+				}})
+			},
+		})
+		ui.Scroll(c).Fill().Children(func() {
+			ui.Column(c).Padding(k.PagePadding).Gap(k.Gap).Children(func() {
+				// The budget is a fraction of a frame, so it is stated in milliseconds:
+				// the whole-second duration format would round it to zero and say nothing.
+				ui.Text(c, a.t("One frame is %s at %d Hz. This client's own work on a frame must stay under %s, a quarter of it.",
+					milliseconds(mobilegate.FrameBudget), mobilegate.RefreshHz,
+					milliseconds(mobilegate.WorkBudget))).FontSize(k.Body).TextColor(k.Muted)
+				ui.Text(c, a.t("The run folds one streamed delta per frame and projects %d messages, which is what a screen costs while a turn streams.", gateMessages)).FontSize(k.Body).TextColor(k.Muted)
+				label := a.t("Start a %s run", i18n.Duration(a.language, gateDuration.Milliseconds()))
+				if a.gate.running {
+					label = a.t("Running…")
 				}
-				ui.Text(c, a.t("%s: p99 %s against %s", verdict, roundMicro(worst), milliseconds(mobilegate.WorkBudget))).FontSize(k.Body)
-			}
-			ui.Text(c, a.t("This is the Go side only. Display frame times and dropped frames need a device: run scripts/mobile-frame-gate and record its report.")).FontSize(k.Caption).TextColor(k.Muted)
-			if a.notice != "" {
-				// The notice is already phrased for the reader: describe (failure.go)
-				// translated it where the failure was caught.
-				ui.Text(c, a.notice).FontSize(k.Caption).TextColor(k.Muted)
-			}
+				actionButton(c, k, actionOptions{Label: label, Primary: true, Disabled: a.gate.running, OnClick: a.startGate})
+				ui.Text(c, a.t("Frames measured: %d", a.gate.stats.Count())).FontSize(k.Body)
+				ui.Text(c, a.t("p50 %s", milliseconds(a.gate.stats.Percentile(0.5)))).FontSize(k.Body)
+				ui.Text(c, a.t("p99 %s", milliseconds(a.gate.stats.Percentile(0.99)))).FontSize(k.Body)
+				ui.Text(c, a.t("Screens built: %d, p99 %s", a.frames.Count(), milliseconds(a.frames.Percentile(0.99)))).FontSize(k.Body)
+				if ok, worst := a.gate.stats.Verdict(); a.gate.stats.Count() > 0 {
+					verdict := a.t("Over budget")
+					if ok {
+						verdict = a.t("Within budget")
+					}
+					ui.Text(c, a.t("%s: p99 %s against %s", verdict, roundMicro(worst), milliseconds(mobilegate.WorkBudget))).FontSize(k.Body)
+				}
+				ui.Text(c, a.t("This is the Go side only. Display frame times and dropped frames need a device: run scripts/mobile-frame-gate and record its report.")).FontSize(k.Caption).TextColor(k.Muted)
+				if a.notice != "" {
+					// The notice is already phrased for the reader: describe (failure.go)
+					// translated it where the failure was caught.
+					ui.Text(c, a.notice).FontSize(k.Caption).TextColor(k.Muted)
+				}
+			})
 		})
 	})
 }

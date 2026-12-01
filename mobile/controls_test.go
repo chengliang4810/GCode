@@ -189,8 +189,9 @@ func TestSendFollowsTheDraft(t *testing.T) {
 	}
 }
 
-// The list separates its rows with a hairline that starts where the title does,
-// and stops before the last row: a line under it would promise another row.
+// The list separates its rows with a hairline that starts where the name does
+// — the page's 16 plus the 48 DIP leading tile and its 12 DIP gap, the measured
+// 76 — and stops before the last row: a line under it would promise another row.
 func TestTheListSeparatesItsRowsWithAnInsetHairline(t *testing.T) {
 	a := newApp()
 	a.link.mirror.state = contracts.Snapshot{Sessions: []contracts.Session{
@@ -202,14 +203,16 @@ func TestTheListSeparatesItsRowsWithAnInsetHairline(t *testing.T) {
 	tt.SetScale(3)
 	tt.Frame()
 
+	k := phoneTokens(ui.LightTheme())
+	nameInset := k.PagePadding + k.Leading + k.RowIconGap
 	first := rowBox(t, tt, "Fix the build")
 	second := rowBox(t, tt, "New conversation")
 	page := at(tt, 360, 4, first.Y-4)
 	line, gutter := ui.Color{}, ui.Color{}
 	for _, dy := range []float32{0.1, 0.25, 0.4} {
 		y := first.Y + first.H + dy
-		line = at(tt, 360, 40, y)
-		gutter = at(tt, 360, 8, y)
+		line = at(tt, 360, nameInset+24, y)
+		gutter = at(tt, 360, nameInset-8, y)
 		if line != page {
 			break
 		}
@@ -218,12 +221,12 @@ func TestTheListSeparatesItsRowsWithAnInsetHairline(t *testing.T) {
 		t.Fatal("there is no line between the two rows")
 	}
 	if gutter != page {
-		t.Fatalf("the hairline runs into the left margin: %v at 8 DIP, the page is %v", gutter, page)
+		t.Fatalf("the hairline runs into the leading tile's gutter: %v at %g DIP, the page is %v", gutter, nameInset-8, page)
 	}
 	if towards(line, page) < 6 {
 		t.Fatalf("the hairline %v is too close to the page %v to be seen", line, page)
 	}
-	if below := at(tt, 360, 40, second.Y+second.H+2); below != page {
+	if below := at(tt, 360, nameInset+24, second.Y+second.H+2); below != page {
 		t.Fatalf("the list draws a line under its last row: %v", below)
 	}
 }

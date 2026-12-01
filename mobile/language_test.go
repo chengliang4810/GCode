@@ -1,7 +1,6 @@
 package main
 
 import (
-	"image/color"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -34,42 +33,58 @@ func TestStartupLanguageIsAlwaysOneCatalog(t *testing.T) {
 // "follow the phone", which equals neither catalog, so both names were drawn
 // unmarked on a device whose text was Chinese — the report is
 // docs/investigations/mobile-baocode-2026-12-01/after.md.
+//
+// The mark is a green check at the row's right, not a second button face: the
+// reference's settings page chooses in rows and says what is chosen with a mark,
+// never by filling the row.
 func TestSettingsMarksTheLanguageTheScreenIsIn(t *testing.T) {
 	a := newApp()
 	a.language = startupLanguage("", "zh-Hans")
 	a.screen = screenSettings
 	tt := build(t, a)
 
-	chosen, ok := tt.AccessByRole(ui.RoleButton, "中文")
+	chosen, ok := tt.AccessByRole(ui.RoleRadio, "中文")
 	if !ok {
 		t.Fatalf("no 中文 choice: %v", tt.Texts())
 	}
-	other, ok := tt.AccessByRole(ui.RoleButton, "English")
+	other, ok := tt.AccessByRole(ui.RoleRadio, "English")
 	if !ok {
 		t.Fatalf("no English choice: %v", tt.Texts())
 	}
-
-	chosenFace := buttonFace(t, tt, chosen.Bounds)
-	otherFace := buttonFace(t, tt, other.Bounds)
-	if chosenFace == otherFace {
-		t.Fatalf("both language choices are drawn the same (%v): neither is marked", chosenFace)
+	if !chosen.Checked {
+		t.Error("the language the screen is in is not marked as chosen")
 	}
-	// The marked one is the accent-filled face, which is the blue side of the
-	// theme; the other keeps the surface with a hairline around it.
-	if r, _, b, _ := chosenFace.RGBA(); b <= r {
-		t.Fatalf("the chosen choice is %v, not the accent face", chosenFace)
+	if other.Checked {
+		t.Error("both language choices are marked as chosen")
+	}
+
+	chosenGreen := greenInk(t, tt, chosen.Bounds)
+	otherGreen := greenInk(t, tt, other.Bounds)
+	if chosenGreen == 0 {
+		t.Fatal("the chosen row draws no green mark")
+	}
+	if otherGreen != 0 {
+		t.Fatalf("the unchosen row draws %d green pixels: the mark is not the choice", otherGreen)
 	}
 }
 
-// buttonFace reads one pixel inside a button's left edge: on its centre line,
-// where the corner radius no longer cuts in, and clear of its label, so what it
-// samples is the face itself.
-func buttonFace(t *testing.T, tt *ui.Tester, box ui.Rect) color.NRGBA {
+// greenInk counts the pixels of a row's right-hand end that carry the accent's
+// green: the check that marks a chosen row, whatever color its label is. The
+// window is 420 DIP wide in build, the width the row's boxes are laid out in.
+func greenInk(t *testing.T, tt *ui.Tester, box ui.Rect) int {
 	t.Helper()
 	img := tt.Image()
 	scale := float32(img.Bounds().Dx()) / 420
-	x := int((box.X + 8) * scale)
-	y := int((box.Y + box.H/2) * scale)
-	r, g, b, a := img.At(x, y).RGBA()
-	return color.NRGBA{R: uint8(r >> 8), G: uint8(g >> 8), B: uint8(b >> 8), A: uint8(a >> 8)}
+	x0, x1 := int((box.X+box.W-40)*scale), int((box.X+box.W)*scale)
+	y0, y1 := int(box.Y*scale), int((box.Y+box.H)*scale)
+	n := 0
+	for y := y0; y < y1; y++ {
+		for x := x0; x < x1; x++ {
+			r, g, b, _ := img.At(x, y).RGBA()
+			if g > r+20 && g > b+20 {
+				n++
+			}
+		}
+	}
+	return n
 }

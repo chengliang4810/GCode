@@ -372,7 +372,7 @@ func TestSettingsCarriesTheLanguageTheVersionAndTheConnection(t *testing.T) {
 	a.screen = screenSettings
 	tt := build(t, a)
 
-	for _, want := range []string{"中文", "English", a.t("Version %s", appVersion())} {
+	for _, want := range []string{"中文", "English", a.t("Version"), appVersion()} {
 		if !tt.HasText(want) {
 			t.Fatalf("settings does not show %q: %v", want, tt.Texts())
 		}

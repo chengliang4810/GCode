@@ -1648,12 +1648,10 @@
   "Provider exported": "已导出供应商",
   "Export provider as JSON": "导出供应商 JSON",
   "Connect to your host": "连接到你的宿主",
-  "This app is a remote client. Conversations, runs and tools stay on the host; the phone only shows what the host sends.": "本应用是远程客户端。对话、运行与工具都在宿主上；手机只显示宿主发来的内容。",
   "Host address": "宿主地址",
   "Only when this phone is new to the host": "仅首次连接该宿主时填写",
   "Connecting…": "连接中…",
   "Frame gate": "帧率门禁",
-  "Measures this client's own work per frame without a host. The display's frame times need a device and the measurement script.": "无需宿主即可测量本客户端每帧的工作量。显示侧的帧耗时需要真机和测量脚本。",
   "Open the frame gate": "打开帧率门禁",
   "No conversations yet": "还没有对话",
   "No conversation open": "还没有打开对话",
@@ -1719,7 +1717,6 @@
   "The Files tab lists the working directory of the conversation you open.": "文件页列出你打开的那个对话的工作目录。",
   "This directory is empty.": "这个目录是空的。",
   "The host could not list the working directory.": "宿主无法列出工作目录。",
-  "Version %s": "版本 %s",
   "A conversation lives on the host: connect in Settings first.": "对话在宿主上：请先到设置页连接。",
   "Go to settings": "去设置"
 }
