@@ -1,0 +1,43 @@
+# Measured on the OPPO PDKM00, 1080x2400 @480 (3x, 360x800 DIP).
+# Every number is DIP unless it says px. Regenerate with measure_device.py.
+
+## settings (01-settings-device.png)
+page      #F5F5F5
+card top  292 dp 97.33
+  corner dy  0.33 inset  8.67 -> r 11.4
+  corner dy  0.67 inset  7.67 -> r 11.5
+  corner dy  1.00 inset  6.67 -> r 11.3
+  corner dy  1.33 inset  6.00 -> r 11.3
+  corner dy  1.67 inset  5.67 -> r 11.7
+  corner dy  2.00 inset  5.00 -> r 11.5
+  corner dy  2.33 inset  4.67 -> r 11.7
+hairline  dp x 32.0 343.67 #E3E3E3
+primary   dp x 48.0 311.33 y 427.33 475.0 size 263.67 48.0 #07C160
+  button dy  0.33 inset  5.33 -> r  7.5
+  button dy  0.67 inset  4.67 -> r  7.8
+  button dy  1.00 inset  4.00 -> r  7.8
+  button dy  1.33 inset  3.33 -> r  7.6
+  button dy  1.67 inset  3.00 -> r  7.8
+
+## empty state (02-conversations-device.png)
+mark      #6E6E6E dp x 144.0 y 287.0
+  corner dy  0.33 inset 12.67 -> r 15.9
+  corner dy  0.67 inset 11.33 -> r 15.9
+  corner dy  1.00 inset 10.33 -> r 15.9
+  corner dy  1.33 inset  9.67 -> r 16.1
+  corner dy  1.67 inset  9.00 -> r 16.2
+  corner dy  2.00 inset  8.33 -> r 16.1
+  corner dy  2.33 inset  7.67 -> r 16.0
+  corner dy  2.67 inset  7.33 -> r 16.3
+  corner dy  3.00 inset  6.67 -> r 16.0
+action    dp x 48.0 311.67 y 450.0 497.67 size 264.0 48.0
+
+## footer (01-settings-device.png)
+nav line y 2111 dp 703.67
+tab1 ink dp x 49.33 70.33 y 711.67 747.67 h 36.33 []
+tab2 ink dp x 169.33 190.33 y 713.33 747.67 h 34.67 []
+tab3 ink dp x 289.33 310.33 y 712.33 747.67 h 35.67 [('#07C160', 700), ('#077A3C', 331)]
+
+## landscape: room under the nav line
+settings  2400x1080: 156 px 52.0 dp
+files     2400x1080: 106 px 35.33 dp
