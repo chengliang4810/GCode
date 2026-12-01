@@ -284,6 +284,7 @@ func NewWithOptions(service contracts.Service, options Options) (*App, error) {
 	a.workspace.RenderWorkflowArtifact = a.workflowArtifactView
 	a.workspace.RenderWorkflowRuns = a.workflowRunDirectoryView
 	a.workspace.RenderBackgroundTasks = a.backgroundTaskDirectoryView
+	a.workspace.RenderSessionAgents = a.sessionAgentDirectoryView
 	a.workspace.RenderBackgroundTask = a.backgroundTaskDetailView
 	a.workspace.OnCloseSession = a.dismissSideComposer
 	a.workspace.OnNewSideChat = a.newSideChat
@@ -345,6 +346,7 @@ func (a *App) Attach(win *mygo.Window) error {
 	a.workspace.RenderWorkflowArtifact = a.workflowArtifactView
 	a.workspace.RenderWorkflowRuns = a.workflowRunDirectoryView
 	a.workspace.RenderBackgroundTasks = a.backgroundTaskDirectoryView
+	a.workspace.RenderSessionAgents = a.sessionAgentDirectoryView
 	a.workspace.RenderBackgroundTask = a.backgroundTaskDetailView
 	a.workspace.OnCloseSession = a.dismissSideComposer
 	a.workspace.OnNewSideChat = a.newSideChat

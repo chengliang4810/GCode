@@ -106,6 +106,7 @@ type State struct {
 	RenderGoal        func(*ui.Context, string)
 	// RenderWorkflowRuns draws one conversation's run directory.
 	RenderWorkflowRuns    func(*ui.Context, string)
+	RenderSessionAgents   func(*ui.Context, string)
 	RenderBackgroundTasks func(*ui.Context, string)
 	RenderBackgroundTask  func(*ui.Context, string)
 	// RenderWorkflow draws the run detail tab for one run.
@@ -429,6 +430,12 @@ func (s *State) OpenChange(id string) {
 	}
 }
 
+func (s *State) OpenSessionAgents(sessionID string) {
+	if sessionID != "" && s.RenderSessionAgents != nil {
+		s.choose("session-agents", sessionID, "Agents")
+	}
+}
+
 // OpenSession opens a native side transcript when its renderer is available.
 // Hosts without a side renderer keep their existing central navigation.
 func (s *State) OpenSession(id string) {
@@ -694,6 +701,10 @@ func (s *State) view(c *ui.Context, ownTabs bool, top float32) {
 		case "workflow-runs":
 			if s.RenderWorkflowRuns != nil {
 				s.RenderWorkflowRuns(c, t.id)
+			}
+		case "session-agents":
+			if s.RenderSessionAgents != nil {
+				s.RenderSessionAgents(c, t.id)
 			}
 		case "background-tasks":
 			if s.RenderBackgroundTasks != nil {

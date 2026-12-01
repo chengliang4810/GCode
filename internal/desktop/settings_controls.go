@@ -584,12 +584,15 @@ func controlRowButton(c *ui.Context) ui.Element {
 	return b
 }
 
-func (a *App) controlSessionActivityGroup(c *ui.Context, label string, count int, expanded *bool) ui.Element {
+func controlActivityStopButton(c *ui.Context, label string) ui.Element {
+	size := design.Controls().InlineIconButtonSize
+	return controlIconButton(c, label).Size(size, size).Shrink(0).TextColor(c.Theme().TextMuted).
+		Children(func() { icon(c, "stop", design.Controls().IconSize) })
+}
+
+func (a *App) controlSessionActivityGroup(c *ui.Context, label string, count int) ui.Element {
 	size := design.Controls().IconSize
 	row := controlRowButton(c).FillWidth().Label(tr(c, label))
-	if expanded != nil {
-		row.Expanded(*expanded)
-	}
 	return row.Gap(design.Controls().ButtonGap).Children(func() {
 		ui.Box(c).Size(size, size).Shrink(0).Radius(size/2).
 			Border(design.Controls().BorderWidth, a.palette.Muted).TextColor(a.palette.Muted).
@@ -598,12 +601,8 @@ func (a *App) controlSessionActivityGroup(c *ui.Context, label string, count int
 			FontSize(design.TextSize(c, design.TextBase))
 		ui.Text(c, fmt.Sprint(count)).TextColor(a.palette.Muted).
 			FontSize(design.TextSize(c, design.TextBase))
-		glyph := "alt-arrow-right"
-		if expanded != nil && *expanded {
-			glyph = "alt-arrow-down"
-		}
 		ui.Box(c).Size(size, size).Shrink(0).TextColor(a.palette.Muted).
-			Children(func() { icon(c, glyph, size) })
+			Children(func() { icon(c, "alt-arrow-right", size) })
 	})
 }
 

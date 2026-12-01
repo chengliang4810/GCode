@@ -65,7 +65,7 @@ func (a *App) sessionInfo(c *ui.Context) {
 			Radius(10).Background(a.palette.Overlay.Alpha(.85)).Border(1, a.palette.Border).Children(func() {
 			a.infoRow(c, "monitor", a.deviceNameFor(s.DeviceID))
 			a.infoRow(c, "project-default", a.projectNameFor(s.ProjectID))
-			a.sessionAgents(s.ID)
+			agents := a.sessionAgents(s.ID)
 			adds, dels := a.sessionInfoProjection.additions, a.sessionInfoProjection.deletions
 			ui.ButtonBase(c.Key("session-info-branch-changes")).FillWidth().Padding(6, 9).Gap(8).Justify(ui.Start).Label(tr(c, "Branch changes")).OnClick(func() { a.setPanel(1, true); a.workspace.OpenSurface("changes") }).Children(func() {
 				icon(c, "git-branch", 16)
@@ -75,7 +75,6 @@ func (a *App) sessionInfo(c *ui.Context) {
 			})
 			a.sessionWorkflowRuns(c, s.ID)
 			a.sessionBackgroundTasks(c, s.ID)
-			agents := a.sessionAgents(s.ID)
 			if len(agents) == 0 {
 				return
 			}
@@ -90,15 +89,8 @@ func (a *App) sessionInfo(c *ui.Context) {
 				}
 				if ended > 0 {
 					key := "session-agents-ended:" + s.ID
-					open := a.expanded[key]
-					a.controlSessionActivityGroup(c.Key(key), "Ended", ended, &open).OnClick(func() { a.expanded[key] = !open })
-					if open {
-						for _, child := range agents {
-							if !sessionAgentActive(child) {
-								a.sessionAgentRow(c, child)
-							}
-						}
-					}
+					a.controlSessionActivityGroup(c.Key(key), "Ended", ended).
+						OnClick(func() { a.workspace.OpenSessionAgents(s.ID) })
 				}
 			})
 		})
@@ -107,7 +99,7 @@ func (a *App) sessionInfo(c *ui.Context) {
 
 func (a *App) sessionTaskStopButton(c *ui.Context, id, title string, stop func()) {
 	c.Key("session-task-stop:" + id)
-	a.controlStopButton(c, tr(c, "Stop task")+": "+title).OnClick(stop)
+	controlActivityStopButton(c, tr(c, "Stop task")+": "+title).OnClick(stop)
 }
 
 func sessionAgentActive(child contracts.Session) bool {
@@ -131,6 +123,38 @@ func (a *App) sessionAgentRow(c *ui.Context, child contracts.Session) {
 	}
 	a.sessionActivityRow(c, "session-agent:"+child.ID, child.ID, child.Title, status, metricDuration(duration, known),
 		func() { a.workspace.OpenSession(child.ID) }, stop)
+}
+
+func (a *App) sessionAgentDirectoryView(c *ui.Context, sessionID string) {
+	var running, ended []contracts.Session
+	for _, child := range a.sessionAgents(sessionID) {
+		if sessionAgentActive(child) {
+			running = append(running, child)
+		} else {
+			ended = append(ended, child)
+		}
+	}
+	ui.Scroll(c.Key("session-agent-directory:" + sessionID)).Fill().Padding(16).Gap(8).Children(func() {
+		ui.Text(c, tr(c, "Agents")).FontSize(design.TextSize(c, design.TextLarge)).FontWeight(600)
+		a.sessionAgentDirectoryGroup(c, "Running", running)
+		a.sessionAgentDirectoryGroup(c, "Ended", ended)
+	})
+}
+
+func (a *App) sessionAgentDirectoryGroup(c *ui.Context, heading string, agents []contracts.Session) {
+	if len(agents) == 0 {
+		return
+	}
+	ui.Text(c, tr(c, heading)).FontWeight(600)
+	for _, child := range agents {
+		if sessionAgentActive(child) {
+			c.After(time.Second)
+		}
+		duration, known := a.sessionAgentDuration(child.ID)
+		a.controlSessionActivity(c.Key("session-agent-directory-row:"+child.ID), child.Title,
+			sessionAgentStatus(child), metricDuration(duration, known)).
+			OnClick(func() { a.workspace.OpenSession(child.ID) })
+	}
 }
 
 func sessionAgentStatus(session contracts.Session) string {
@@ -168,7 +192,7 @@ func (a *App) sessionAgentDuration(sessionID string) (time.Duration, bool) {
 }
 
 // sessionAgents aggregates the delegation tree, including finished and archived
-// agents. Ordinary side chats and copied conversations are separate work.
+// agents. Workflow actors and their descendants belong to the workflow.
 func (a *App) sessionAgents(parentID string) []contracts.Session {
 	cached := &a.sessionInfoProjection
 	if cached.ready && cached.revision == a.state.Revision && cached.session == parentID {
@@ -179,7 +203,7 @@ func (a *App) sessionAgents(parentID string) []contracts.Session {
 	for changed := true; changed; {
 		changed = false
 		for _, session := range a.state.Sessions {
-			if session.SubagentType != "" && scope[session.ParentSessionID] && !scope[session.ID] {
+			if session.SubagentType != "" && session.SubagentType != contracts.SubagentWorkflow && scope[session.ParentSessionID] && !scope[session.ID] {
 				scope[session.ID] = true
 				changed = true
 			}

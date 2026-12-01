@@ -70,7 +70,7 @@ func (a *App) sessionWorkflowRuns(c *ui.Context, sessionID string) {
 			})
 		}
 		if ended > 0 {
-			a.controlSessionActivityGroup(c.Key("session-workflows-ended:"+sessionID), "Ended", ended, nil).
+			a.controlSessionActivityGroup(c.Key("session-workflows-ended:"+sessionID), "Ended", ended).
 				OnClick(func() { a.openWorkflowRuns(sessionID) })
 		}
 	})
@@ -117,7 +117,7 @@ func (a *App) sessionBackgroundTasks(c *ui.Context, sessionID string) {
 			})
 		}
 		if len(ended) > 0 {
-			a.controlSessionActivityGroup(c.Key("session-background-tasks-ended:"+sessionID), "Completed", len(ended), nil).
+			a.controlSessionActivityGroup(c.Key("session-background-tasks-ended:"+sessionID), "Completed", len(ended)).
 				OnClick(func() { a.workspace.OpenBackgroundTasks(sessionID) })
 		}
 	})

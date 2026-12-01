@@ -234,7 +234,7 @@ func tabIcon(kind string) string {
 		return "globe"
 	case "terminal", "background-task":
 		return "terminal"
-	case "background-tasks":
+	case "background-tasks", "session-agents":
 		return "list"
 	case "session":
 		return "chat-round-line"
