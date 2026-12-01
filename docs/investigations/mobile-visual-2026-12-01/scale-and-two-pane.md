@@ -77,16 +77,21 @@ $ go test ./mobile        # ok gcode/mobile 0.737s
 对应的无障碍树：`lang-zh-portrait.xml`、`lang-en-landscape.xml`、`lang-en-transcript.xml`、
 `lang-en-copied.xml`（英文树下能看到 `text="Conversations"`、`text="Copy"`）。
 
-**未验证（本轮再试一次仍不成立）**：英文界面下「Copy」写进剪贴板的**内容**没有核对成功。
-两条路都试过：
+**未验证（三条路都试过，都不成立）**：英文界面下「Copy」写进剪贴板的**内容**没有核对成功。
 
-1. **抓「Copied」文案**：`input tap` 之后立即 `uiautomator dump`，两次都只读到 `text="Copy"`。
-   反馈窗口是 1.5 秒，而一次 dump 在这台机器上要 1 秒以上，抓不到。
-2. **粘贴回读**：横屏下输入行被内容顶到视口外（`after.md` §5 的既有问题），
-   `EditText` 的 bounds 是 `[0,0][0,0]`，无法点开粘贴菜单；连续上滑 6 次也没把它带进视口。
+1. **抓「Copied」文案**：`input tap` 之后立即 `uiautomator dump`，竖屏与横屏各试一次，
+   四次 dump 全部只读到 `text="Copy"`。反馈窗口 1.5 秒，而这台机器一次 dump 要 1 秒以上。
+2. **长按粘贴菜单**：竖屏下把输入行滚进视口（`EditText [48,1162][837,1260]`）后长按 1.2 秒，
+   没有出现 Paste 菜单 —— MyGo 的输入框是自绘的，没有系统的文本选择手柄。
+3. **键盘剪贴板面板**：键盘已弹出（`lang-en-copy-keyboard.png`，英文界面完整：
+   `Back` / `New conversation` / `Disconnect` / `Copy` / `Message the host` / `Send`），
+   但点键盘工具栏的剪贴板图标没有打开面板（截图 116 009 B 里仍是原画面）。
 
 所以英文界面这一栏的结论是：**入口可点、有画面变化（203 603 → 204 519 B），内容未核对**。
-中文界面那一条在竖屏下做过逐字符核对（`docs/investigations/mobile-copy-2026-12-01/report.md`）。
+中文界面那一条在竖屏下做过逐字符核对（`docs/investigations/mobile-copy-2026-12-01/report.md`，199 = 199）。
+
+顺带确认：英文界面本身是完整的，`lang-en-copy-keyboard.png` 里七个界面词全部是英文，
+输入框占位是 `Message the host`、按钮 `Send`、顶栏 `Back` / `Disconnect`。
 
 `mobile/tokens.go` 已改名为 **`mobile/theme.go`**（测试同步为 `theme_test.go`），
 与"新建 `mobile/theme.go`"的字面要求对齐。
