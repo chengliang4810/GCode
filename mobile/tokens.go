@@ -27,10 +27,15 @@ type tokens struct {
 	WideAt    float32
 	ListWidth float32
 
-	// Layout, in DIPs.
+	// Layout, in DIPs. The gap ladder is 4/8/12/16/24: GapSmall inside a
+	// row, GapMid between a control and its label, Gap between blocks,
+	// PagePadding at the screen's edge, Section between the sections of a
+	// form. Five steps, no arbitrary numbers in a screen.
 	PagePadding  float32
 	Gap          float32
 	GapSmall     float32
+	GapMid       float32
+	Section      float32
 	TapTarget    float32
 	ButtonRadius float32
 	ButtonPadX   float32
@@ -49,11 +54,13 @@ type tokens struct {
 	BubbleMax    float32
 
 	// Type, in points: captions are the author, the tool summary and the
-	// list's second line; body is a message; title is a conversation's name.
+	// list's second line; body is a message; label is a row's title and an
+	// empty state's heading; title is a screen's own heading. Four steps:
+	// 11/13/15/17.
 	Caption float32
 	Body    float32
+	Label   float32
 	Title   float32
-	Large   float32
 
 	// Faces. Muted is for what the page says about itself, never for text
 	// on a bubble. Accent is a line the page draws with (an entry in a top
@@ -86,11 +93,11 @@ func phoneTokens(t *ui.Theme) tokens {
 	accent, accentHit, accentOn := accentFace(t)
 	return tokens{
 		Narrowest: 320, WideAt: 600, ListWidth: 280,
-		PagePadding: 16, Gap: 12, GapSmall: 4,
+		PagePadding: 16, Gap: 12, GapSmall: 4, GapMid: 8, Section: 24,
 		TapTarget: 44, ButtonRadius: 10, ButtonPadX: 16, BarPadX: 8,
 		RowPadY: 10, RowGap: 2, Hairline: 0.5,
-		BubbleRadius: 16, BubblePad: 12, BubbleGap: 6, BubbleMax: 560,
-		Caption: 13, Body: 15, Title: 16, Large: 22,
+		BubbleRadius: 16, BubblePad: 12, BubbleGap: 8, BubbleMax: 560,
+		Caption: 11, Body: 13, Label: 15, Title: 17,
 		Text: t.Text, Muted: t.TextMuted, Accent: t.Accent,
 		AccentFill: accent, AccentFillHit: accentHit, AccentOn: accentOn, Danger: t.Danger,
 		Surface: t.Surface, Hit: t.SurfacePressed, Border: t.Border,

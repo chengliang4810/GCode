@@ -87,8 +87,8 @@ func TestThePhoneKeepsOneScale(t *testing.T) {
 	if !(k.Hairline > 0 && k.Hairline <= 1) {
 		t.Errorf("the hairline is %g DIP, want above 0 and at most 1", k.Hairline)
 	}
-	if !(k.Caption < k.Body && k.Body < k.Title && k.Title < k.Large) {
-		t.Errorf("the type ladder is out of order: %g %g %g %g", k.Caption, k.Body, k.Title, k.Large)
+	if !(k.Caption < k.Body && k.Body < k.Label && k.Label < k.Title) {
+		t.Errorf("the type ladder is out of order: %g %g %g %g", k.Caption, k.Body, k.Label, k.Title)
 	}
 	if !(k.BubbleMax > 2*k.BubblePad) {
 		t.Errorf("a bubble stops at %g DIP, too narrow to hold its own padding", k.BubbleMax)
@@ -125,7 +125,7 @@ func TestThePhoneKeepsOneScale(t *testing.T) {
 func TestTheLayoutSitsOnOneGrid(t *testing.T) {
 	k := phoneTokens(ui.LightTheme())
 	grid := map[string]float32{
-		"PagePadding": k.PagePadding, "Gap": k.Gap, "GapSmall": k.GapSmall,
+		"PagePadding": k.PagePadding, "Gap": k.Gap, "GapSmall": k.GapSmall, "GapMid": k.GapMid, "Section": k.Section,
 		"TapTarget": k.TapTarget, "ButtonRadius": k.ButtonRadius, "ButtonPadX": k.ButtonPadX,
 		"BarPadX": k.BarPadX, "RowPadY": k.RowPadY, "RowGap": k.RowGap,
 		"BubbleRadius": k.BubbleRadius, "BubblePad": k.BubblePad, "BubbleGap": k.BubbleGap,
@@ -137,11 +137,14 @@ func TestTheLayoutSitsOnOneGrid(t *testing.T) {
 			t.Errorf("%s is %g DIP, off the phone's 2 DIP grid", name, value)
 		}
 	}
-	// Type is whole points and never below the interface floor the desktop
-	// keeps too (internal/design.MinTextSize, typography.md).
-	for name, value := range map[string]float32{"Caption": k.Caption, "Body": k.Body, "Title": k.Title, "Large": k.Large} {
-		if value < 12 {
-			t.Errorf("%s is %g pt, under the 12 pt interface floor", name, value)
+	// Type is whole points and never below the phone's floor. The phone's
+	// floor is 11, one point under the desktop's (internal/design.
+	// MinTextSize, typography.md): the four-step ladder the phone uses is
+	// 11/13/15/17, and the 11 is the author line and the tool summary, never
+	// a message body.
+	for name, value := range map[string]float32{"Caption": k.Caption, "Body": k.Body, "Label": k.Label, "Title": k.Title} {
+		if value < 11 {
+			t.Errorf("%s is %g pt, under the phone's 11 pt floor", name, value)
 		}
 		if value != float32(int(value)) {
 			t.Errorf("%s is %g pt, not a whole point", name, value)

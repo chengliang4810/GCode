@@ -126,7 +126,7 @@ func conversationRow(c *ui.Context, k tokens, o rowOptions) ui.Element {
 		}
 		row.Children(func() {
 			ui.Column(c).Grow(1).Basis(0).Gap(k.RowGap).Children(func() {
-				ui.Text(c, o.Title).FontSize(k.Title).MaxLines(2)
+				ui.Text(c, o.Title).FontSize(k.Label).MaxLines(2)
 				if o.Subtitle != "" {
 					ui.Text(c, o.Subtitle).FontSize(k.Caption).TextColor(k.Muted).MaxLines(1)
 				}

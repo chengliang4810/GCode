@@ -45,8 +45,8 @@ func (a *app) connectView(c *ui.Context) {
 	k := phoneTokens(c.Theme())
 	mobile.TopBar(c, mobile.TopBarOptions{Title: a.t("GCode")})
 	ui.Scroll(c).Fill().Children(func() {
-		ui.Column(c).Padding(k.PagePadding).Gap(k.Gap).Children(func() {
-			ui.Text(c, a.t("Connect to your host")).FontSize(k.Large).Bold()
+		ui.Column(c).Padding(k.PagePadding).Gap(k.Section).Children(func() {
+			ui.Text(c, a.t("Connect to your host")).FontSize(k.Title).Bold()
 			ui.Text(c, a.t("This app is a remote client. Conversations, runs and tools stay on the host; the phone only shows what the host sends.")).FontSize(k.Body).TextColor(k.Muted)
 			ui.Text(c, a.t("Host address")).FontSize(k.Caption).TextColor(k.Muted)
 			ui.TextInput(c, &a.host).Placeholder(a.t("wss://relay.example:27656#host-id"))
@@ -124,7 +124,7 @@ func (a *app) sessionList(c *ui.Context, k tokens, markOpen bool) {
 	if len(rows) == 0 {
 		ui.Scroll(c).Fill().Children(func() {
 			ui.Column(c).Padding(k.PagePadding).Gap(k.Gap).Children(func() {
-				ui.Text(c, a.t("No conversations yet")).FontSize(k.Title).Bold()
+				ui.Text(c, a.t("No conversations yet")).FontSize(k.Label).Bold()
 				ui.Text(c, a.t("Start one on the host; it appears here as soon as the host sends it.")).FontSize(k.Body).TextColor(k.Muted)
 				ui.Text(c, a.linkText()).FontSize(k.Caption).TextColor(k.Muted)
 			})
@@ -189,7 +189,7 @@ func (a *app) panesView(c *ui.Context) {
 // empty transcript under a bar that names nothing.
 func (a *app) emptyConversation(c *ui.Context, k tokens) {
 	ui.Column(c).Fill().AlignItems(ui.Center).Justify(ui.Center).Padding(k.PagePadding).Gap(k.Gap).Children(func() {
-		ui.Text(c, a.t("No conversation open")).FontSize(k.Title).Bold().TextAlign(ui.Center)
+		ui.Text(c, a.t("No conversation open")).FontSize(k.Label).Bold().TextAlign(ui.Center)
 		ui.Text(c, a.t("Choose a conversation on the left; the phone only shows what the host sends.")).FontSize(k.Body).TextColor(k.Muted).TextAlign(ui.Center)
 		if a.notice != "" {
 			ui.Text(c, a.notice).FontSize(k.Caption).TextColor(k.Muted).TextAlign(ui.Center)
