@@ -192,7 +192,7 @@ func (a *App) backgroundTaskDetailView(c *ui.Context, taskID string) {
 				ui.Text(c, task.Command).Wrap()
 			}
 			if task.Status == "running" {
-				textButton(c.Key("background-task-detail-stop:"+taskID), tr(c, "Stop task")).
+				a.controlStopButton(c.Key("background-task-detail-stop:"+taskID), tr(c, "Stop task")).AlignSelf(ui.Start).
 					OnClick(func() { a.stopBackgroundTask(task) })
 			} else {
 				ui.Text(c, tr(c, "Exit code: %d", task.ExitCode)).Wrap()

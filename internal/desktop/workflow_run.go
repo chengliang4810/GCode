@@ -244,7 +244,7 @@ func (a *App) workflowRunControls(c *ui.Context, view workflow.RunView, scope st
 		}
 	}
 	if view.Active() {
-		textButton(c.Key("workflow-stop"+key), tr(c, "Stop run")).OnClick(func() {
+		a.controlStopButton(c.Key("workflow-stop"+key), tr(c, "Stop run")).OnClick(func() {
 			a.dispatch(contracts.Command{Kind: "workflow.stop", Workflow: &contracts.WorkflowCommand{RunID: run.ID}})
 		})
 	}

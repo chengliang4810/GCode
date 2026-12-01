@@ -482,7 +482,7 @@ func (a *App) renderAgentIsland(c *ui.Context, displayID int64, trackPointer boo
 					})
 					ui.Row(c).Shrink(0).Children(func() {
 						if entry.Phase == "running" || entry.Phase == "needs-interaction" {
-							controlIslandStop(c.Key("island-stop-"+entry.SessionID), tr(c, "Stop")).OnClick(func() { a.dispatch(contracts.Command{Kind: "message.stop", SessionID: entry.SessionID}) })
+							a.controlStopButton(c.Key("island-stop-"+entry.SessionID), tr(c, "Stop")).OnClick(func() { a.dispatch(contracts.Command{Kind: "message.stop", SessionID: entry.SessionID}) })
 						} else {
 							textButton(c.Key("island-dismiss-"+entry.SessionID), tr(c, "Dismiss")).OnClick(func() {
 								if a.island.Dismissed == nil {

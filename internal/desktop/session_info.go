@@ -107,7 +107,7 @@ func (a *App) sessionInfo(c *ui.Context) {
 
 func (a *App) sessionTaskStopButton(c *ui.Context, id, title string, stop func()) {
 	c.Key("session-task-stop:" + id)
-	iconButton(c, "stop", tr(c, "Stop task")).Label(tr(c, "Stop task") + ": " + title).Shrink(0).OnClick(stop)
+	a.controlStopButton(c, tr(c, "Stop task")+": "+title).OnClick(stop)
 }
 
 func sessionAgentActive(child contracts.Session) bool {
