@@ -49,9 +49,10 @@ func TestRenderShapes(t *testing.T) {
 		name  string
 		value int
 	}{
-		{"connect", screenConnect},
+		{"settings", screenSettings},
 		{"sessions", screenSessions},
 		{"transcript", screenTranscript},
+		{"files", screenFiles},
 		{"gate", screenGate},
 	}
 	// The system's two appearances: a face that only works in one of them is a
@@ -102,6 +103,16 @@ func TestRenderShapes(t *testing.T) {
 				// show: the right-hand pane saying what it wants.
 				if screen.value != screenSessions {
 					a.openSession = "s1"
+				}
+				// The Files tab lists a working directory; the host is what
+				// walks it, so the picture needs the answer it would have sent.
+				a.files = filesState{
+					session: "s1", root: "/srv/books", loaded: true,
+					files: []contracts.File{
+						{ID: "f1", Path: "src", Name: "src", Kind: "directory"},
+						{ID: "f2", Path: "src/main.go", Name: "main.go", Kind: "file", Modified: true, ParentID: "f1"},
+						{ID: "f3", Path: "README.md", Name: "README.md", Kind: "file"},
+					},
 				}
 				// One failure notice, so the pictures also show how an error reads in
 				// the interface's language (failure.go).

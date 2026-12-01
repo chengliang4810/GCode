@@ -43,6 +43,9 @@ type tokens struct {
 	RowPadY      float32
 	RowGap       float32
 	Hairline     float32
+	// NavHeight is the bottom navigation's: one 44 DIP tap target with 4
+	// above and below, on the same ladder as the rest.
+	NavHeight float32
 
 	// A message bubble: its corner, its room inside, the room between its
 	// parts, and the measure it stops at on a wide screen. Without that last
@@ -95,7 +98,7 @@ func phoneTokens(t *ui.Theme) tokens {
 		Narrowest: 320, WideAt: 600, ListWidth: 280,
 		PagePadding: 16, Gap: 12, GapSmall: 4, GapMid: 8, Section: 24,
 		TapTarget: 44, ButtonRadius: 10, ButtonPadX: 16, BarPadX: 8,
-		RowPadY: 10, RowGap: 2, Hairline: 0.5,
+		RowPadY: 10, RowGap: 2, Hairline: 0.5, NavHeight: 52,
 		BubbleRadius: 16, BubblePad: 12, BubbleGap: 8, BubbleMax: 560,
 		Caption: 11, Body: 13, Label: 15, Title: 17,
 		Text: t.Text, Muted: t.TextMuted, Accent: t.Accent,

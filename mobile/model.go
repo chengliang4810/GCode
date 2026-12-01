@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"gcode/internal/contracts"
@@ -365,4 +366,74 @@ func blockSummary(block contracts.Block) string {
 	default:
 		return block.Kind
 	}
+}
+
+// fileEntry is one entry of a conversation's working directory, as the Files tab
+// lists it.
+type fileEntry struct {
+	Path     string
+	Name     string
+	Dir      bool
+	Modified bool
+}
+
+// fileEntries lists one directory of a conversation's file tree: what sits
+// directly under dir, directories first and then by name, ignoring case so a
+// folder does not jump around the list between two refreshes.
+//
+// The host answers the whole tree in one reply (contracts.SessionFilesResult,
+// POST /v1/session-files): its rows are one walk of the working directory with
+// paths relative to it, so a directory's children are the rows whose path sits
+// right under that directory and no deeper.
+func fileEntries(files []contracts.File, dir string) []fileEntry {
+	prefix := ""
+	if dir != "" {
+		prefix = dir + "/"
+	}
+	entries := make([]fileEntry, 0, len(files))
+	for _, file := range files {
+		if file.Kind != "directory" && file.Kind != "file" {
+			continue
+		}
+		relative := file.Path
+		if prefix != "" {
+			if !strings.HasPrefix(relative, prefix) {
+				continue
+			}
+			relative = relative[len(prefix):]
+		}
+		if relative == "" || strings.Contains(relative, "/") {
+			// A deeper row belongs to a directory this tab has not opened.
+			continue
+		}
+		name := file.Name
+		if name == "" {
+			name = relative
+		}
+		entries = append(entries, fileEntry{
+			Path:     file.Path,
+			Name:     name,
+			Dir:      file.Kind == "directory",
+			Modified: file.Modified,
+		})
+	}
+	sort.SliceStable(entries, func(i, j int) bool {
+		if entries[i].Dir != entries[j].Dir {
+			return entries[i].Dir
+		}
+		a, b := strings.ToLower(entries[i].Name), strings.ToLower(entries[j].Name)
+		if a != b {
+			return a < b
+		}
+		return entries[i].Name < entries[j].Name
+	})
+	return entries
+}
+
+// parentDir is the directory above one in a session tree, "" at the root.
+func parentDir(dir string) string {
+	if slash := strings.LastIndexByte(dir, '/'); slash >= 0 {
+		return dir[:slash]
+	}
+	return ""
 }

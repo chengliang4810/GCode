@@ -121,6 +121,14 @@ func (l *link) state() (linkPhase, error, int) {
 	return l.phase, l.problem, l.frames
 }
 
+// connected reports whether this phone holds a live link to a host, which is
+// what the Settings tab's "Disconnect" can act on.
+func (l *link) connected() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.phase == phaseLive
+}
+
 // hostLabel is the stable name of the host this phone is connected to: the id a
 // relay address names, or the host name of a direct address. A phone talks to
 // exactly one host per connection, so the screens have to say which one it is
@@ -654,6 +662,25 @@ func (l *link) session(sessionID string) (contracts.Session, bool) {
 		}
 	}
 	return contracts.Session{}, false
+}
+
+// sessionFiles reads one conversation's working directory from the host. The
+// host walks the directory; the phone lists what it is sent and never reads a
+// disk of its own (contracts.SessionFilesService).
+//
+// It talks to the host, so callers run it off the UI thread.
+func (l *link) sessionFiles(ctx context.Context, sessionID string) (contracts.SessionFilesResult, error) {
+	l.mu.Lock()
+	client := l.client
+	l.mu.Unlock()
+	if client == nil {
+		return contracts.SessionFilesResult{}, fail("Not connected to a host.")
+	}
+	result, err := client.ListSessionFiles(ctx, contracts.SessionFilesRequest{SessionID: sessionID})
+	if err != nil {
+		return contracts.SessionFilesResult{}, wrap(err, "The host could not list the working directory.")
+	}
+	return result, nil
 }
 
 // credentialsPath is where the device token lives: the app's own data

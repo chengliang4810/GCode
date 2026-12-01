@@ -19,8 +19,9 @@ func build(t *testing.T, a *app) *ui.Tester {
 	return tt
 }
 
-func TestConnectScreenOffersPairingAndTheFrameGate(t *testing.T) {
+func TestSettingsScreenOffersPairingAndTheFrameGate(t *testing.T) {
 	a := newApp()
+	a.screen = screenSettings
 	tt := build(t, a)
 	for _, want := range []string{
 		a.t("Connect to your host"),
@@ -29,7 +30,7 @@ func TestConnectScreenOffersPairingAndTheFrameGate(t *testing.T) {
 		a.t("Open the frame gate"),
 	} {
 		if !tt.HasText(want) {
-			t.Fatalf("the connect screen does not show %q: %v", want, tt.Texts())
+			t.Fatalf("the settings screen does not show %q: %v", want, tt.Texts())
 		}
 	}
 	if err := tt.Click(a.t("Open the frame gate")); err != nil {
@@ -41,6 +42,15 @@ func TestConnectScreenOffersPairingAndTheFrameGate(t *testing.T) {
 	}
 	if !tt.HasText(a.t("Frames measured: %d", 0)) {
 		t.Fatalf("the frame gate does not show a run: %v", tt.Texts())
+	}
+	// The gate is entered from Settings and returns there: the destinations are
+	// under the settings tab, and the gate is not one of them.
+	if err := tt.Click(a.t("Back")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.screen != screenSettings {
+		t.Fatalf("leaving the frame gate landed on screen %d, want Settings", a.screen)
 	}
 }
 

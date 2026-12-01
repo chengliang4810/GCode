@@ -1709,5 +1709,15 @@
   "New": "新建",
   "Creating…": "新建中…",
   "A new conversation is already being created.": "已经在新建一条对话了。",
-  "The host did not answer with the new conversation.": "宿主没有返回新建的对话。"
+  "The host did not answer with the new conversation.": "宿主没有返回新建的对话。",
+  "Up": "上一级",
+  "Modified": "已修改",
+  "Working directory": "工作目录",
+  "Open a conversation first.": "先打开一个对话。",
+  "The Files tab lists the working directory of the conversation you open.": "文件页列出你打开的那个对话的工作目录。",
+  "This directory is empty.": "这个目录是空的。",
+  "The host could not list the working directory.": "宿主无法列出工作目录。",
+  "Version %s": "版本 %s",
+  "A conversation lives on the host: connect in Settings first.": "对话在宿主上：请先到设置页连接。",
+  "Go to settings": "去设置"
 }

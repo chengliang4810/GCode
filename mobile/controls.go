@@ -183,3 +183,110 @@ func messageBubble(c *ui.Context, k tokens, o bubbleOptions) ui.Element {
 	})
 	return line
 }
+
+// navItem is one destination of the phone's bottom navigation. Key is the
+// destination's identity, not its label: the label is in the interface's
+// language and changes under the reader's finger, while the element has to stay
+// the same element across that change.
+type navItem struct {
+	Key   string
+	Label string
+}
+
+// keyboardInset is the window's bottom inset from which the system's keyboard is
+// up rather than its own bar. The framework's bottom bar judges it the same way
+// (mobile/bars.go, keyboardAtLeast).
+const keyboardInset = 120
+
+// bottomNav is the phone's three destinations across the bottom of the window:
+// one tap target each, the chosen one in the accent color and marked as chosen
+// for assistive technology.
+//
+// It keeps the two obligations a bar at the bottom of a phone has
+// (mobile.BottomBar): it stands above the system's own bar through the window's
+// bottom inset, and it gives the keyboard the room instead of sitting under it.
+// It is made to shrink so the screen above it keeps the rest of the height.
+func bottomNav(c *ui.Context, k tokens, items []navItem, selected int, onSelect func(int)) ui.Element {
+	_, _, bottom, _ := c.SafeArea()
+	bar := ui.Row(c).FillWidth().Shrink(0).Background(c.Theme().Background).
+		Padding(0, 0, bottom, 0).Margin(0, 0, -bottom, 0).
+		BorderWidth(k.Hairline, 0, 0, 0).BorderColor(k.Border).Role(ui.RoleTabList)
+	if bottom >= keyboardInset {
+		return bar.Hidden(true)
+	}
+	bar.Children(func() {
+		for i, item := range items {
+			i, item := i, item
+			on := i == selected
+			color := k.Muted
+			if on {
+				color = k.Accent
+			}
+			tab := ui.Column(c.Key("nav:" + item.Key)).Grow(1).Basis(0).Height(k.NavHeight).
+				AlignItems(ui.Center).Justify(ui.Center).
+				Role(ui.RoleTab).Label(item.Label).AccessSelected(on)
+			if tab.Pressed() {
+				tab.Background(k.Hit)
+			}
+			tab.Children(func() {
+				ui.Text(c, item.Label).FontSize(k.Body).TextColor(color)
+			})
+			if tab.Clicked() && !on && onSelect != nil {
+				onSelect(i)
+			}
+		}
+	})
+	return bar
+}
+
+// fileRowOptions are what one entry of a working directory shows.
+type fileRowOptions struct {
+	// Name is the entry's own name, not its path: at 360 DIP a path takes the
+	// whole line, and the name is what a person recognises.
+	Name string
+	// Directory marks a folder, which the tab opens. A file is not opened in
+	// this version, so its row carries no tap.
+	Directory bool
+	// Note is the already translated remark at the row's end, as "changed".
+	// Empty shows none. The protocol carries no modification time, so this is
+	// as much as the host can say about a file's state.
+	Note      string
+	Separator bool
+	OnClick   func()
+}
+
+// fileRow is one entry of the conversation's working directory under the Files
+// tab. It wears the conversation row's face — same height, same padding, same
+// hairline starting at the name — so the phone's two lists read as one list.
+func fileRow(c *ui.Context, k tokens, o fileRowOptions) ui.Element {
+	name := o.Name
+	if o.Directory {
+		name += "/"
+	}
+	block := ui.Column(c).FillWidth()
+	block.Children(func() {
+		row := ui.Row(c).FillWidth().MinHeight(k.TapTarget).AlignItems(ui.Center).
+			PaddingY(k.RowPadY).PaddingX(k.PagePadding).Gap(k.Gap)
+		if o.Directory {
+			row.Role(ui.RoleButton).Label(name)
+			if row.Pressed() {
+				row.Background(k.Hit)
+			}
+		} else {
+			row.Role(ui.RoleText).Label(name)
+		}
+		row.Children(func() {
+			ui.Text(c, name).FontSize(k.Body).Grow(1).MaxLines(1)
+			if o.Note != "" {
+				ui.Text(c, o.Note).FontSize(k.Caption).TextColor(k.Muted).NoWrap()
+			}
+		})
+		if o.Directory && row.Clicked() && o.OnClick != nil {
+			o.OnClick()
+		}
+		if o.Separator {
+			ui.Box(c).Height(k.Hairline).Background(k.Border).Margin(0, 0, 0, k.PagePadding)
+		}
+	})
+	return block
+}

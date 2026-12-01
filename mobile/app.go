@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -18,14 +19,31 @@ import (
 // directory; the app itself always uses MyGo's per-user data directory.
 var appPath = func(name mygo.PathName) (string, error) { return mygo.App.Path(name) }
 
+// sessionFilesFor is how the Files tab reads a conversation's working
+// directory. It is a package variable for the same reason appPath is: a screen
+// test answers it without a host.
+var sessionFilesFor = func(l *link, ctx context.Context, sessionID string) (contracts.SessionFilesResult, error) {
+	return l.sessionFiles(ctx, sessionID)
+}
+
 const userDataPath = mygo.PathUserData
 
-// Screens of the phone client.
+// Screens of the phone client. The first three are the destinations of the
+// bottom navigation; the frame gate is a sub-screen of Settings, which is where
+// its entry lives.
 const (
-	screenConnect = iota
-	screenSessions
+	screenSessions = iota
 	screenTranscript
+	screenFiles
+	screenSettings
 	screenGate
+)
+
+// The bottom navigation's destinations, in the order they are drawn.
+const (
+	tabConversations = iota
+	tabFiles
+	tabSettings
 )
 
 // app is the whole phone client: one window, one connection, one projection.
@@ -37,6 +55,13 @@ type app struct {
 
 	screen      int
 	openSession string
+
+	// fileDir is the directory of the open conversation's tree the Files tab
+	// shows; "" is the working directory itself.
+	fileDir string
+	// files is the file tree the Files tab shows, loaded when the tab opens or
+	// when the conversation changes and refreshed by hand.
+	files filesState
 
 	host  string
 	code  string
@@ -72,20 +97,13 @@ func newApp() *app {
 // view is the single build function of the window.
 func (a *app) view(c *ui.Context) {
 	started := time.Now()
-	switch {
-	case (a.screen == screenSessions || a.screen == screenTranscript) && a.wide(c):
-		// The two conversation screens share one wide shape: on a landscape
-		// phone or a tablet the list stays beside the conversation instead of
-		// being replaced by it.
-		a.panesView(c)
-	case a.screen == screenSessions:
-		a.sessionsView(c)
-	case a.screen == screenTranscript:
-		a.transcriptView(c)
-	case a.screen == screenGate:
+	if a.screen == screenGate {
+		// The frame gate is the one screen of its own: it measures what the Go
+		// side costs per frame, so it is entered from Settings and leaves with
+		// its own "Back", without the destinations under it.
 		a.gateView(c)
-	default:
-		a.connectView(c)
+	} else {
+		a.tabView(c)
 	}
 	a.frames.Observe(time.Since(started))
 }
@@ -135,6 +153,11 @@ func (a *app) connect() {
 				return
 			}
 			a.code = ""
+			// A new link is a new host: the conversation that was open and the
+			// tree that was read belong to the one before it.
+			a.openSession = ""
+			a.files = filesState{}
+			a.fileDir = ""
 			a.screen = screenSessions
 		})
 	}()
@@ -151,7 +174,7 @@ func (a *app) handleConnectLink(link connectLink) {
 	a.win.Update(func() {
 		a.host = link.Host
 		a.code = link.Code
-		a.screen = screenConnect
+		a.screen = screenSettings
 		a.connect()
 	})
 }
@@ -167,13 +190,17 @@ func (a *app) applyPendingConnect() {
 	a.pendingConnect = nil
 	a.host = link.Host
 	a.code = link.Code
-	a.screen = screenConnect
+	a.screen = screenSettings
 	a.connect()
 }
 
 func (a *app) disconnect() {
 	a.link.stop()
-	a.screen = screenConnect
+	// A disconnected phone has no host to list, so the file tree it was showing
+	// belongs to a link that no longer exists.
+	a.files = filesState{}
+	a.fileDir = ""
+	a.screen = screenSettings
 	a.openSession = ""
 	a.repaint()
 }
@@ -190,6 +217,10 @@ func (a *app) open(sessionID string) {
 	}
 	a.openSession = sessionID
 	a.screen = screenTranscript
+	// The tree belongs to the conversation that was open; another one has its
+	// own working directory.
+	a.files = filesState{}
+	a.fileDir = ""
 	a.notice = ""
 	a.repaint()
 	go func() {
@@ -209,6 +240,119 @@ func (a *app) back() {
 			a.win.Update(func() { a.notice = a.describe(err) })
 		}
 	}()
+}
+
+// tab is the destination of the bottom navigation the current screen belongs
+// to. A conversation is the first destination's, and the frame gate is a
+// sub-screen of Settings.
+func (a *app) tab() int {
+	switch a.screen {
+	case screenFiles:
+		return tabFiles
+	case screenSettings, screenGate:
+		return tabSettings
+	}
+	return tabConversations
+}
+
+// goTab moves to one of the three destinations. Choosing the destination a
+// screen is already under goes back to that destination's first screen — the
+// conversation list, never a conversation left open — and widens the
+// subscription with it (back).
+func (a *app) goTab(tab int) {
+	switch tab {
+	case tabFiles:
+		a.openFiles()
+	case tabSettings:
+		a.screen = screenSettings
+		a.notice = ""
+		a.repaint()
+	default:
+		a.back()
+	}
+}
+
+// filesState is one conversation's working directory as the Files tab shows it.
+type filesState struct {
+	// session is the conversation the tree belongs to: an answer that arrives
+	// after another one is opened is dropped instead of shown under the wrong
+	// name.
+	session string
+	root    string
+	files   []contracts.File
+	loaded  bool
+	loading bool
+	problem string
+}
+
+// openFiles shows the Files tab and asks the host for the tree when it holds
+// nothing for the open conversation yet.
+func (a *app) openFiles() {
+	a.screen = screenFiles
+	a.fileDir = ""
+	a.notice = ""
+	a.repaint()
+	a.loadFiles(false)
+}
+
+// refreshFiles asks the host again: a working directory changes while the
+// conversation runs, and the tree on screen is a photograph of one moment.
+func (a *app) refreshFiles() { a.loadFiles(true) }
+
+// upFiles goes to the directory above the one on screen.
+func (a *app) upFiles() {
+	a.fileDir = parentDir(a.fileDir)
+	a.repaint()
+}
+
+// loadFiles reads the open conversation's working directory. A tree already
+// held for that conversation is reused unless force is set: opening the tab
+// again should not cost a request.
+func (a *app) loadFiles(force bool) {
+	sessionID := a.openSession
+	if sessionID == "" {
+		return
+	}
+	if !force && a.files.session == sessionID && (a.files.loading || a.files.loaded) {
+		return
+	}
+	a.files = filesState{session: sessionID, loading: true}
+	a.repaint()
+	read := func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		result, err := sessionFilesFor(a.link, ctx, sessionID)
+		a.update(func() {
+			if a.files.session != sessionID {
+				return
+			}
+			a.files.loading = false
+			if err != nil {
+				a.files.loaded = false
+				a.files.problem = a.describe(err)
+				return
+			}
+			a.files.root, a.files.files = result.Root, result.Files
+			a.files.loaded, a.files.problem = true, ""
+		})
+	}
+	if a.win == nil {
+		// A headless test builds its screens without a window, so there is no
+		// other goroutine to hand the answer to: read it here.
+		read()
+		return
+	}
+	go read()
+}
+
+// update runs fn where the screens are built: on the window's own goroutine
+// when there is a window, and in place in a headless test.
+func (a *app) update(fn func()) {
+	if a.win == nil {
+		fn()
+		return
+	}
+	a.win.Update(fn)
 }
 
 // create starts a new conversation on the host and opens it. The host creates
@@ -410,3 +554,14 @@ func productName() string {
 	}
 	return "GCode"
 }
+
+// appVersion is the version this package was built with. A bare `go build` of
+// the package carries none, and a screen that cannot name its build should say
+// so rather than show an empty line or a zero. It is read once: the build does
+// not change under a running app.
+var appVersion = sync.OnceValue(func() string {
+	if version := mygo.App.Version(); version != "" {
+		return version
+	}
+	return "—"
+})
