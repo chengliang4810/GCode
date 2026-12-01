@@ -10,6 +10,7 @@ import (
 	"gcode/internal/design"
 	"gcode/internal/i18n"
 	"gcode/internal/model"
+	"gcode/internal/transcript"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -153,7 +154,7 @@ func toolPhaseText(c *ui.Context, tool *contracts.ToolCall, edited int, root str
 		// better than the whole command line. The core already publishes it as
 		// the call's summary; the command is the fallback, and the tool name is
 		// the last one so the label is never empty.
-		target := firstNonempty(commandDescription(tool), tool.Command, tool.Name)
+		target := firstNonempty(transcript.CommandDescription(tool), tool.Command, tool.Name)
 		return phaseTarget(target)
 	case contracts.ToolReadFile:
 		target := tool.Path

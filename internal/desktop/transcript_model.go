@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"gcode/internal/contracts"
+	"gcode/internal/transcript"
 )
 
 // transcriptRows is the presentation projection of one continuation-joined
@@ -533,12 +534,10 @@ func conversationRows(entries []contracts.Message, rowsOf func(contracts.Message
 }
 
 func activityTitle(block contracts.Block) (label, detail, glyph string) {
-	if block.Hook != nil {
-		return "Hook", block.Hook.Name, "widget"
-	}
-	if block.Kind == "reasoning" {
-		return "Thought process", "", "chat-round-line"
-	}
+	// A text block is the reply, and in compact mode the narration before it:
+	// that one is this shell's to place, so it keeps its own branch. Everything
+	// else is the shared projection, so the phone names a step exactly as the
+	// desktop does (internal/transcript).
 	if block.Kind == "text" {
 		lines := thoughtLines(block.Text, false)
 		for _, line := range lines {
@@ -548,134 +547,21 @@ func activityTitle(block contracts.Block) (label, detail, glyph string) {
 		}
 		return "Progress update", "", "pen"
 	}
-	if block.Subagent != nil {
-		return "Agent", block.Subagent.Name, "bot"
+	if label, detail, glyph, ok := transcript.Title(block); ok {
+		return label, detail, glyph
 	}
-	if block.Tool == nil {
-		return "Tool", "", "widget"
-	}
-	t := block.Tool
-	switch t.Category() {
-	case contracts.ToolExec:
-		if description := commandDescription(t); description != "" {
-			return "", description, "terminal"
-		}
-		return "Run", firstNonempty(t.Command, t.Name), "terminal"
-	case contracts.ToolReadFile:
-		return "Read", t.Path, "document"
-	case contracts.ToolWriteFile:
-		return "Write", t.Path, "document-add"
-	case contracts.ToolEditFile:
-		return "Edit", t.Path, "pen"
-	case contracts.ToolApplyPatch:
-		return "Patch", firstNonempty(t.Path, "workspace"), "document"
-	case contracts.ToolSearch:
-		return "Search", firstNonempty(t.Summary, t.Path), "magnifer"
-	case contracts.ToolGlob:
-		return "Glob", firstNonempty(t.Summary, t.Path), "folder-with-files"
-	case contracts.ToolDirectory:
-		return "List directory", firstNonempty(t.Summary, t.Path), "folder-with-files"
-	case contracts.ToolWebFetch:
-		return "Read web page", firstNonempty(t.Summary, t.Path), "global"
-	case contracts.ToolWebSearch:
-		return "Search web", t.Summary, "global"
-	case contracts.ToolTodo:
-		return "Todo", firstNonempty(t.Summary, t.Args), "checklist"
-	case contracts.ToolTaskOutput:
-		// 行里读给用户看的是任务名或命令行；任务编号是数据，不是描述。
-		return "Read task output", firstNonempty(t.Summary, t.Command), "terminal"
-	case contracts.ToolTaskStop:
-		return "Stop task", t.Summary, "terminal"
-	case contracts.ToolSkill:
-		return "Use skill", t.Summary, "widget"
-	case contracts.ToolGoalRead:
-		return "Read goal", t.Summary, "checklist"
-	case contracts.ToolWorkflow:
-		return workflowToolTitle(t), t.Summary, "git-branch"
-	case contracts.ToolAgent:
-		return "Start agent", t.Summary, "bot"
-	case contracts.ToolMCP:
-		return "Call tool", t.Summary, "widget"
-	default:
-		switch t.Name {
-		case "ContextStatus":
-			return "View context status", "", "widget"
-		case "CompressContext":
-			return "Compress context", "", "widget"
-		case "SearchContext":
-			return "Search context history", "", "widget"
-		case "DecompressContext":
-			return "Read archived context", "", "widget"
-		}
-		return "Tool", firstNonempty(t.Name, t.Summary), "widget"
-	}
-}
-
-func commandDescription(tool *contracts.ToolCall) string {
-	description := strings.TrimSpace(tool.Summary)
-	if description == strings.TrimSpace(tool.Name) {
-		return ""
-	}
-	return description
-}
-
-// workflowToolTitle 给工作流工具行一个短标题。工具行说明这一次工具动作，
-// 不复制运行图：阶段线与状态属于运行卡和详情。
-func workflowToolTitle(tool *contracts.ToolCall) string {
-	switch tool.Name {
-	case "CreateWorkflow":
-		return "Start workflow"
-	case "AmendWorkflow":
-		return "Amend workflow"
-	case "SaveWorkflow":
-		return "Save workflow"
-	case "ListSavedWorkflows":
-		return "List saved workflows"
-	case "EvalWorkflowSnippet":
-		return "Check workflow script"
-	case "ListWorkflowRuns":
-		return "List workflow runs"
-	case "GetWorkflowRun":
-		return "Read workflow run"
-	case "ResumeWorkflowRun":
-		return "Resume workflow run"
-	case "ResolveWorkflowQuestion":
-		return "Answer workflow question"
-	default:
-		return "Fill workflow hole"
-	}
+	return "Tool", "", "widget"
 }
 
 // reasoningLead 是流式思考行可以稳定引用的名字：第一段已经写完（以换行
 // 收尾）的文字。首段还没写完时返回空串，行只报动作词，不念块编号，也不
 // 拿还在追加的半个句子当名字。
 func reasoningLead(text string) string {
-	lines := strings.Split(text, "\n")
-	for i, line := range lines {
-		if strings.TrimSpace(line) == "" {
-			continue
-		}
-		if i == len(lines)-1 && !strings.HasSuffix(text, "\n") {
-			return ""
-		}
-		return strings.Join(strings.Fields(strings.ReplaceAll(line, "**", "")), " ")
-	}
-	return ""
+	return transcript.Lead(text)
 }
 
 func reasoningPreview(text string, live bool) string {
-	preview := ""
-	for _, line := range strings.Split(text, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		preview = strings.Join(strings.Fields(strings.ReplaceAll(line, "**", "")), " ")
-		if !live {
-			break
-		}
-	}
-	return preview
+	return transcript.Preview(text, live)
 }
 
 func firstNonempty(values ...string) string {
@@ -688,20 +574,9 @@ func firstNonempty(values ...string) string {
 }
 
 func activityBasename(path string) string {
-	parts := strings.FieldsFunc(strings.TrimRight(path, "/\\"), func(r rune) bool { return r == '/' || r == '\\' })
-	if len(parts) > 0 {
-		return parts[len(parts)-1]
-	}
-	return path
+	return transcript.Basename(path)
 }
 
 func activityFile(block contracts.Block) bool {
-	if block.Tool == nil || block.Tool.Path == "" {
-		return false
-	}
-	switch block.Tool.Category() {
-	case contracts.ToolReadFile, contracts.ToolWriteFile, contracts.ToolEditFile, contracts.ToolApplyPatch:
-		return true
-	}
-	return false
+	return transcript.IsFile(block)
 }
