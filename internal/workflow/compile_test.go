@@ -88,7 +88,8 @@ func TestCompileScriptRequiresInstanceNames(t *testing.T) {
 	}
 }
 
-func TestCompileScriptReportsBrokenScripts(t *testing.T) {	cases := []struct {
+func TestCompileScriptReportsBrokenScripts(t *testing.T) {
+	cases := []struct {
 		name   string
 		source string
 		code   string
