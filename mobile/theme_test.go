@@ -73,6 +73,35 @@ func TestBubbleTextStaysReadableInEveryAppearance(t *testing.T) {
 		if d := channelGap(k.Hit, k.Page); d < 8 {
 			t.Errorf("%s: a pressed row is %d from the page per channel, want at least 8", name, d)
 		}
+		// A folder is drawn, not read: 3:1 is the bar for a graphical object,
+		// and the reference's own sky blue is too light for a line.
+		if got := contrastRatio(k.Folder, k.Card); got < 3 {
+			t.Errorf("%s: a folder icon on a card is %g:1, want at least 3", name, got)
+		}
+	}
+}
+
+// A conversation's tile is a colored face under a white initial. The reference's
+// mosaic draws white on mid-tone colors; every tone has to keep that initial
+// readable, or the tile names a conversation in a color it cannot be read in.
+func TestEveryTileToneCarriesItsWhiteInitial(t *testing.T) {
+	for i, tone := range tileTones {
+		if got := contrastRatio(ui.Hex("#ffffff"), tone); got < 4.5 {
+			t.Errorf("tone %d (%v) carries a white initial at %g:1, want at least 4.5", i, tone, got)
+		}
+	}
+	// A name keeps its tone across frames, and the ladder is actually used:
+	// a hash that lands on one color is a list where every tile looks alike.
+	first := tileTone("Fix the build")
+	if again := tileTone("Fix the build"); again != first {
+		t.Error("the same conversation changed its tile tone between calls")
+	}
+	seen := map[ui.Color]bool{}
+	for _, name := range []string{"Fix the build", "New conversation", "游戏", "zeron", "octopus", "Test", "drag"} {
+		seen[tileTone(name)] = true
+	}
+	if len(seen) < 3 {
+		t.Errorf("seven names landed on %d tile tones, want a visible spread", len(seen))
 	}
 }
 
@@ -125,17 +154,34 @@ func TestThePhoneKeepsOneScale(t *testing.T) {
 		t.Errorf("a two-line row is %g DIP, not taller than the %g DIP one-line row", k.RowTallHeight, k.RowHeight)
 	}
 	// A card stands at the window's edge, so its margin is the page's: the
-	// measured 16 is both.
+	// measured 16 is both. Its own padding is the same 16 again, which is
+	// where the icon starts and the hairline under a row begins.
 	if k.CardMargin != k.PagePadding {
 		t.Errorf("a card's margin is %g DIP, the page's padding %g: the reference stands both at 16", k.CardMargin, k.PagePadding)
 	}
-	// The primary action is a pill: half its height is its corner, and its
-	// icon fits inside it.
-	if k.PrimaryRadius != k.PrimaryHeight/2 {
-		t.Errorf("a primary button's corner is %g DIP, not half its %g DIP height", k.PrimaryRadius, k.PrimaryHeight)
+	if k.CardPadX != k.PagePadding {
+		t.Errorf("a card's padding is %g DIP, the reference measures 16 inside it too", k.CardPadX)
+	}
+	// The primary action's corner is the measured 8, not half its height:
+	// the first pass guessed a pill and the reference's corner trace says
+	// otherwise (theme.go). The card's own corner is 12 and the mark's 16;
+	// the reference draws each measure, so they are not one token.
+	if k.PrimaryRadius >= k.PrimaryHeight/2 {
+		t.Errorf("a primary button's corner is %g DIP, half its %g DIP height or more: that is the pill the reference does not draw", k.PrimaryRadius, k.PrimaryHeight)
+	}
+	if k.PrimaryRadius >= k.CardRadius {
+		t.Errorf("a primary button's corner is %g DIP, the cards' is %g: the reference's button corner is the tighter one", k.PrimaryRadius, k.CardRadius)
 	}
 	if k.PrimaryIcon >= k.PrimaryHeight {
 		t.Errorf("a primary button's icon is %g DIP, as tall as the %g DIP button", k.PrimaryIcon, k.PrimaryHeight)
+	}
+	// A list row's leading visual holds the tile's initial, and the row's
+	// title starts a RowIconGap after it.
+	if k.Leading < k.RowIcon {
+		t.Errorf("a list's leading visual is %g DIP, smaller than a row's %g DIP icon", k.Leading, k.RowIcon)
+	}
+	if k.CardRadius > k.Leading/2 {
+		t.Errorf("a tile's corner %g does not fit its %g DIP side", k.CardRadius, k.Leading)
 	}
 	// An empty state's mark holds its glyph, and its detail lines fit under it.
 	if k.EmptyGlyph >= k.EmptyMark {
@@ -183,8 +229,9 @@ func TestTheLayoutSitsOnOneGrid(t *testing.T) {
 		"TapTarget": k.TapTarget, "ButtonRadius": k.ButtonRadius, "ButtonPadX": k.ButtonPadX,
 		"BarPadX": k.BarPadX, "RowPadY": k.RowPadY, "RowGap": k.RowGap,
 		"NavHeight": k.NavHeight, "NavIcon": k.NavIcon,
-		"CardRadius": k.CardRadius, "CardMargin": k.CardMargin,
+		"CardRadius": k.CardRadius, "CardMargin": k.CardMargin, "CardPadX": k.CardPadX,
 		"RowHeight": k.RowHeight, "RowTallHeight": k.RowTallHeight, "RowIcon": k.RowIcon, "RowIconGap": k.RowIconGap,
+		"Leading":       k.Leading,
 		"PrimaryHeight": k.PrimaryHeight, "PrimaryRadius": k.PrimaryRadius,
 		"PrimaryInset": k.PrimaryInset, "PrimaryIcon": k.PrimaryIcon,
 		"EmptyMark": k.EmptyMark, "EmptyRadius": k.EmptyRadius, "EmptyGlyph": k.EmptyGlyph,
@@ -224,9 +271,20 @@ func TestTheMeasuredReadingsAreTheTokens(t *testing.T) {
 		got, want float32
 	}{
 		{"PagePadding", k.PagePadding, 16},
+		{"CardPadX", k.CardPadX, 16},
 		{"Section", k.Section, 24},
 		{"RowHeight", k.RowHeight, 52},
 		{"RowTallHeight", k.RowTallHeight, 72},
+		{"Leading", k.Leading, 48},
+		{"PrimaryHeight", k.PrimaryHeight, 48},
+		{"PrimaryInset", k.PrimaryInset, 48},
+		{"PrimaryRadius", k.PrimaryRadius, 8},
+		{"CardRadius", k.CardRadius, 12},
+		{"EmptyMark", k.EmptyMark, 72},
+		{"EmptyRadius", k.EmptyRadius, 16},
+		{"NavHeight", k.NavHeight, 52},
+		{"NavIcon", k.NavIcon, 22},
+		{"Display", k.Display, 20},
 	} {
 		if reading.got != reading.want {
 			t.Errorf("%s is %g DIP, the measured reading is %g (docs/investigations/baocode-reference-2026-12-01/reference.md §7)", reading.name, reading.got, reading.want)

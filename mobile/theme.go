@@ -58,10 +58,11 @@ type tokens struct {
 	// A card is a group of settings: a white face on the page's own gray,
 	// the window's edge as its outside margin, and no margin inside it —
 	// a row draws to the card's edge so its hairline can reach it.
-	// CardMargin is the measured 16, the same as PagePadding; CardRadius is
-	// 8 by the ladder, not a reading: the reference's card corner measured
-	// about 6.3 DIP off a scan of its top edge, which is too coarse to tell
-	// 6 from 8.
+	// CardMargin is the measured 16, the same as PagePadding. CardRadius is
+	// the measured 12: the corner trace of the reference's second card runs
+	// 7.3 DIP in at 1 below its top, 5.3 at 2, 3.0 at 4 and 1.0 at 7, which
+	// is a radius of 12. The first pass guessed 8 by the ladder; that corner
+	// is the primary button's, not the card's.
 	CardRadius float32
 	CardMargin float32
 
@@ -69,21 +70,37 @@ type tokens struct {
 	// one with a subtitle under its label, both measured off the baseline:
 	// a group of three rows is 472 device pixels at 3x, which is 52 DIP a
 	// row, and the profile group of one two-line row is 72. The icon sits
-	// in its own box at the left, RowIconGap from the label, and the
-	// hairline under the row starts at the icon's right edge rather than
-	// at the window's. RowIcon is the box the reference's 22×18 DIP ink is
-	// drawn in, measured 24 wide with 16 inside the card; RowIconGap is the
-	// measured 12.
+	// in its own box at the left, RowIconGap from the label. RowIcon is the
+	// box the reference's 22×18 DIP ink is drawn in, measured 24 wide with
+	// 16 inside the card; RowIconGap is the measured 12.
+	//
+	// CardPadX is the measured 16 a card keeps inside its own edge: the
+	// icon starts there and the hairline under a row starts at the icon
+	// rather than at the card's edge (measured x 32…343.7 on a 360 DIP
+	// screen, the card itself standing at 16…344).
 	RowHeight     float32
 	RowTallHeight float32
 	RowIcon       float32
 	RowIconGap    float32
+	CardPadX      float32
 
-	// The primary action: a green pill the width of the page less
+	// A list row opens with a 48 DIP leading visual: a colored tile with
+	// the conversation's first character, or a folder's line icon. The
+	// reference's rows are 67 DIP apart with the leading visual 16…64, the
+	// name at 76 and the hairline starting where the name does; the row is
+	// RowPadY above and below the visual, which lands within a DIP of that
+	// pitch. The tile takes the card's corner: the reference uses one 12
+	// DIP corner for its white groups and its colored tiles.
+	Leading float32
+
+	// The primary action: a green button the width of the page less
 	// PrimaryInset on each side, its label at Title over its own icon. The
-	// readings: 48.3 DIP tall and 264 wide on a 360 DIP phone, so the pill
-	// stands 48 in from each edge; the corner is half the height, which is
-	// what makes it a pill. PrimaryIcon is 20 by the ladder, unmeasured.
+	// readings: 48.3 DIP tall and 264 wide on a 360 DIP phone, so the button
+	// stands 48 in from each edge. PrimaryRadius is the measured 8, not half
+	// the height: the corner trace of the reference's button runs 4.3 DIP in
+	// at 1 below its top and reaches the edge by 8 — a tighter corner than
+	// the cards' 12. The first pass derived a pill from "half the height" and
+	// was wrong. PrimaryIcon is 20 by the ladder, unmeasured.
 	PrimaryHeight float32
 	PrimaryRadius float32
 	PrimaryInset  float32
@@ -93,7 +110,8 @@ type tokens struct {
 	// in Card's color at EmptyGlyph, then the heading, the two lines of
 	// detail and the primary action under it. The mark measured 72×72 DIP
 	// of #757575, which is the Muted step rather than the lighter Faint
-	// one; EmptyRadius and EmptyGlyph follow the ladder.
+	// one (the drawn face uses Muted, 7 steps off). EmptyRadius is the
+	// measured 16 off the corner trace; EmptyGlyph is the ladder's 32.
 	EmptyMark   float32
 	EmptyRadius float32
 	EmptyGlyph  float32
@@ -145,6 +163,13 @@ type tokens struct {
 	Divider       ui.Color
 	BubbleMine    ui.Color
 	BubbleTheir   ui.Color
+	// Folder is the Files tab's own blue. The reference draws its folders
+	// as a filled sky blue (#84C7F9 measured at the body), which a 1.75
+	// stroke cannot carry on a white card: at that lightness the line is
+	// 1.9:1 and reads as a smudge. The token is the same hue taken deep
+	// enough for a line to stand on the page (theme_test.go) — derived, not
+	// measured, and only ever used for a drawn icon.
+	Folder ui.Color
 }
 
 // The palette, measured off the reference's screenshots (theme.go's header says
@@ -169,6 +194,7 @@ var (
 	lightDivider = ui.Hex("#e3e3e3")
 	lightBorder  = ui.Hex("#b8b8b8")
 	lightInk     = ui.Hex("#077a3c")
+	lightFolder  = ui.Hex("#1570ef")
 
 	darkPage    = ui.Hex("#121212")
 	darkCard    = ui.Hex("#1e1e1e")
@@ -180,6 +206,7 @@ var (
 	darkDivider = ui.Hex("#2c2c2c")
 	darkBorder  = ui.Hex("#3a3a3a")
 	darkInk     = ui.Hex("#3dd68c")
+	darkFolder  = ui.Hex("#4d9bff")
 
 	// The green both appearances share, and the two faces a primary button
 	// takes. White on it is 2.38:1, not 4.5: the reference itself draws white
@@ -201,7 +228,7 @@ type palette struct {
 	text, muted, faint         ui.Color
 	divider, border            ui.Color
 	accent, ink, fill, fillHit ui.Color
-	on                         ui.Color
+	on, folder                 ui.Color
 }
 
 // phonePalette is the reference's palette for one appearance: the measured
@@ -214,6 +241,7 @@ func phonePalette(t *ui.Theme) palette {
 			divider: darkDivider, border: darkBorder,
 			accent: accentGreen, ink: darkInk,
 			fill: accentGreen, fillHit: accentPress, on: accentOnGreen,
+			folder: darkFolder,
 		}
 	}
 	return palette{
@@ -222,6 +250,7 @@ func phonePalette(t *ui.Theme) palette {
 		divider: lightDivider, border: lightBorder,
 		accent: accentGreen, ink: lightInk,
 		fill: accentGreen, fillHit: accentPress, on: accentOnGreen,
+		folder: lightFolder,
 	}
 }
 
@@ -236,9 +265,10 @@ func phoneTokens(t *ui.Theme) tokens {
 		PagePadding: 16, Gap: 12, GapSmall: 4, GapMid: 8, Section: 24,
 		TapTarget: 44, ButtonRadius: 10, ButtonPadX: 16, BarPadX: 8,
 		RowPadY: 10, RowGap: 2, Hairline: 0.5, NavHeight: 52, NavIcon: 22,
-		CardRadius: 8, CardMargin: 16,
+		CardRadius: 12, CardMargin: 16, CardPadX: 16,
 		RowHeight: 52, RowTallHeight: 72, RowIcon: 24, RowIconGap: 12,
-		PrimaryHeight: 48, PrimaryRadius: 24, PrimaryInset: 48, PrimaryIcon: 20,
+		Leading:       48,
+		PrimaryHeight: 48, PrimaryRadius: 8, PrimaryInset: 48, PrimaryIcon: 20,
 		EmptyMark: 72, EmptyRadius: 16, EmptyGlyph: 32,
 		BubbleRadius: 16, BubblePad: 12, BubbleGap: 8, BubbleMax: 560,
 		Caption: 11, Body: 13, Label: 15, Title: 17, Display: 20,
@@ -248,9 +278,38 @@ func phoneTokens(t *ui.Theme) tokens {
 		Danger: t.Danger,
 		Page:   p.page, Surface: p.surface, Card: p.card,
 		Hit: p.hit, Border: p.border, Divider: p.divider,
+		Folder:      p.folder,
 		BubbleMine:  p.page.Mix(p.accent, bubbleTint),
 		BubbleTheir: p.card,
 	}
+}
+
+// tileTones are the colored initials the conversation list opens its rows with.
+// The reference's list draws each project as a mosaic of small colored tiles
+// under white initials; the hues below are that mosaic's families (brown, olive,
+// teal, purple, indigo, slate), each taken deep enough for white to read at 4.5:1
+// (theme_test.go). One tile per conversation instead of a mosaic of a project's
+// conversations: this list is conversations, and a mosaic would claim a grouping
+// the host does not send.
+var tileTones = []ui.Color{
+	ui.Hex("#6d4c41"),
+	ui.Hex("#827717"),
+	ui.Hex("#00695c"),
+	ui.Hex("#6a1b9a"),
+	ui.Hex("#303f9f"),
+	ui.Hex("#455a64"),
+}
+
+// tileTone is the tone a conversation's tile takes: the same name always lands
+// on the same color, so a row keeps its identity across refreshes without the
+// host sending one. FNV-1a over the name, folded into the ladder's length.
+func tileTone(name string) ui.Color {
+	var h uint32 = 2166136261
+	for _, r := range name {
+		h ^= uint32(r)
+		h *= 16777619
+	}
+	return tileTones[int(h%uint32(len(tileTones)))]
 }
 
 // contrastRatio is the WCAG ratio between two colors, from 1 to 21: how far
