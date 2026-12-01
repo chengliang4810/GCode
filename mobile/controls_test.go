@@ -348,8 +348,8 @@ func TestAMessageStopsAtItsMeasure(t *testing.T) {
 	}
 }
 
-// The reader's messages sit on the accent's tint and the host's on the control
-// surface: who said what reads before the author line does.
+// The reader's messages sit on the green's tint and the host's on the card:
+// who said what reads before the author line does.
 func TestTheReadersMessageSitsOnTheAccentsTint(t *testing.T) {
 	a, short, long := wideTranscript(t)
 	tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, 360, 800)
@@ -370,11 +370,11 @@ func TestTheReadersMessageSitsOnTheAccentsTint(t *testing.T) {
 		if onMine == onTheirs {
 			t.Fatalf("dark=%v: both sides of the conversation sit on %v", dark, onMine)
 		}
-		if onMine.B <= onMine.R+8 {
-			t.Errorf("dark=%v: the reader's bubble %v does not carry the accent's blue", dark, onMine)
+		if onMine.G <= onMine.R || onMine.G <= onMine.B {
+			t.Errorf("dark=%v: the reader's bubble %v does not carry the accent's green", dark, onMine)
 		}
 		if abs(int(onTheirs.B)-int(onTheirs.R)) > 3 {
-			t.Errorf("dark=%v: the host's bubble %v is not the neutral surface", dark, onTheirs)
+			t.Errorf("dark=%v: the host's bubble %v is not the neutral card", dark, onTheirs)
 		}
 		if onMine == onTheirs || onMine == at(tt, 360, 2, 2) {
 			t.Errorf("dark=%v: a bubble is drawn as the page itself", dark)

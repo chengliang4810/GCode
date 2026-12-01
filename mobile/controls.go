@@ -34,7 +34,9 @@ func barEntry(c *ui.Context, k tokens, o barEntryOptions) ui.Element {
 		entry.Background(k.Hit)
 	}
 	entry.Children(func() {
-		color := k.Accent
+		// An entry is a green word at 13 pt, so it takes the ink rather than
+		// the fill's green: the fill's is 2.4:1 on a light page (theme.go).
+		color := k.AccentInk
 		if o.Disabled {
 			color = k.Muted
 		}
@@ -201,9 +203,9 @@ const keyboardInset = 120
 // It is made to shrink so the screen above it keeps the rest of the height.
 func bottomNav(c *ui.Context, k tokens, items []navItem, selected int, onSelect func(int)) ui.Element {
 	_, _, bottom, _ := c.SafeArea()
-	bar := ui.Row(c).FillWidth().Shrink(0).Background(c.Theme().Background).
+	bar := ui.Row(c).FillWidth().Shrink(0).Background(k.Page).
 		Padding(0, 0, bottom, 0).Margin(0, 0, -bottom, 0).
-		BorderWidth(k.Hairline, 0, 0, 0).BorderColor(k.Border).Role(ui.RoleTabList)
+		BorderWidth(k.Hairline, 0, 0, 0).BorderColor(k.Divider).Role(ui.RoleTabList)
 	if bottom >= keyboardInset {
 		return bar.Hidden(true)
 	}
@@ -211,9 +213,12 @@ func bottomNav(c *ui.Context, k tokens, items []navItem, selected int, onSelect 
 		for i, item := range items {
 			i, item := i, item
 			on := i == selected
+			// The chosen destination is a green label at 13 pt, so it takes
+			// the ink: the reference draws it in #07C160, which is the fill's
+			// green and too light to read as a word.
 			color := k.Muted
 			if on {
-				color = k.Accent
+				color = k.AccentInk
 			}
 			tab := ui.Column(c.Key("nav:" + item.Key)).Grow(1).Basis(0).Height(k.NavHeight).
 				AlignItems(ui.Center).Justify(ui.Center).

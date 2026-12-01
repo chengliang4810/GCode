@@ -7,9 +7,10 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// The phone's faces are tints of the window's theme, so every appearance the
-// system can hand the app has to keep its text readable on them: a message on
-// the accent's tint and on the control surface alike. These tests are the guard
+// The phone's faces are the reference's palette, measured off its screenshots
+// (docs/investigations/baocode-reference-2026-12-01/reference.md §7), so every
+// appearance the system can hand the app has to keep its text readable on them:
+// a message on the green's tint and on the card alike. These tests are the guard
 // on the token file: they say what a face must satisfy, not which gray it is.
 
 // appearances is every theme the app can be given: the system's light and dark.
@@ -26,25 +27,51 @@ func TestBubbleTextStaysReadableInEveryAppearance(t *testing.T) {
 			}
 		}
 		// The caption on the page, not on the bubble: the author line and
-		// the list's second line.
-		if got := contrastRatio(k.Muted, theme.Background); got < 4.5 {
+		// the list's second line, on the gray the screen sits on.
+		if got := contrastRatio(k.Muted, k.Page); got < 4.5 {
 			t.Errorf("%s: a caption on the page is %g:1, want at least 4.5", name, got)
 		}
-		// A primary button's label has to read on the face at rest and while
-		// the finger holds it.
+		// A green word — the entry at the end of a top bar, the chosen tab —
+		// is AccentInk rather than the fill's green, because the fill's green
+		// is 2.4:1 on a light page. That is what the ink is for.
+		if got := contrastRatio(k.AccentInk, k.Page); got < 4.5 {
+			t.Errorf("%s: a green word on the page is %g:1, want at least 4.5", name, got)
+		}
+		// A primary button's label follows the reference, which draws white
+		// on #07C160: 2.38:1, not 4.5. The measured value is the requirement,
+		// so the floor here is what the reference itself achieves — a reader
+		// still reads it at 17 pt, and the fill stands apart from the page.
 		for state, color := range map[string]ui.Color{"at rest": k.AccentFill, "pressed": k.AccentFillHit} {
-			if got := contrastRatio(k.AccentOn, color); got < 4.5 {
-				t.Errorf("%s: the label of a primary button %s is %g:1, want at least 4.5", name, state, got)
+			if got := contrastRatio(k.AccentOn, color); got < 2.3 {
+				t.Errorf("%s: the label of a primary button %s is %g:1, want at least the reference's 2.38", name, state, got)
 			}
 		}
-		// An entry in a top bar is accent text on the page itself.
-		if got := contrastRatio(k.Accent, theme.Background); got < 4.5 {
-			t.Errorf("%s: a top bar entry is %g:1 on the page, want at least 4.5", name, got)
+		// The pill has to be visible as a shape on the page: a fill a step
+		// from the page under it is not a button.
+		if got := channelGap(k.AccentFill, k.Page); got < 32 {
+			t.Errorf("%s: a primary fill is %d from the page per channel, want at least 32", name, got)
 		}
 		// Pressing a primary button has to be visible: a face that barely
 		// moves leaves a tap unanswered.
 		if d := channelGap(k.AccentFill, k.AccentFillHit); d < 8 {
 			t.Errorf("%s: a pressed primary button moves %d per channel, want at least 8", name, d)
+		}
+		// A card has to stand on the page, and a hairline has to stand on the
+		// card: the reference's three faces are #FFFFFF / #F5F5F5 / #E3E3E3,
+		// and a pair that collapsed would be one face.
+		if d := channelGap(k.Card, k.Page); d < 8 {
+			t.Errorf("%s: a card is %d from the page per channel, want at least 8", name, d)
+		}
+		if d := channelGap(k.Divider, k.Card); d < 8 {
+			t.Errorf("%s: a hairline is %d from the card per channel, want at least 8", name, d)
+		}
+		// The outline of a control, and the face it takes while pressed, both
+		// have to be visible against what they sit on.
+		if d := channelGap(k.Border, k.Card); d < 8 {
+			t.Errorf("%s: a control's outline is %d from the card per channel, want at least 8", name, d)
+		}
+		if d := channelGap(k.Hit, k.Page); d < 8 {
+			t.Errorf("%s: a pressed row is %d from the page per channel, want at least 8", name, d)
 		}
 	}
 }
@@ -55,20 +82,19 @@ func TestBubbleTextStaysReadableInEveryAppearance(t *testing.T) {
 func TestTheTwoBubblesStandApartFromThePageAndEachOther(t *testing.T) {
 	for name, theme := range appearances() {
 		k := phoneTokens(theme)
-		if d := channelGap(k.BubbleMine, theme.Background); d < 8 {
+		if d := channelGap(k.BubbleMine, k.Page); d < 8 {
 			t.Errorf("%s: the reader's bubble is %d from the page, want at least 8", name, d)
 		}
-		if d := channelGap(k.BubbleTheir, theme.Background); d < 8 {
+		if d := channelGap(k.BubbleTheir, k.Page); d < 8 {
 			t.Errorf("%s: the host's bubble is %d from the page, want at least 8", name, d)
 		}
 		if d := channelGap(k.BubbleMine, k.BubbleTheir); d < 8 {
 			t.Errorf("%s: the two bubbles are %d apart, want at least 8", name, d)
 		}
-		// The reader's side leans on the accent, the host's is the neutral
-		// control surface: a person reads the side from the hue before the
-		// author line.
-		if k.BubbleMine.B <= k.BubbleMine.R {
-			t.Errorf("%s: the reader's bubble does not carry the accent's blue", name)
+		// The reader's side leans on the green, the host's is the neutral
+		// card: a person reads the side from the hue before the author line.
+		if !(k.BubbleMine.G > k.BubbleMine.R && k.BubbleMine.G > k.BubbleMine.B) {
+			t.Errorf("%s: the reader's bubble does not carry the accent's green", name)
 		}
 		if d := abs(int(k.BubbleTheir.B) - int(k.BubbleTheir.R)); d > 3 {
 			t.Errorf("%s: the host's bubble is not neutral: %d channels apart", name, d)
@@ -87,8 +113,36 @@ func TestThePhoneKeepsOneScale(t *testing.T) {
 	if !(k.Hairline > 0 && k.Hairline <= 1) {
 		t.Errorf("the hairline is %g DIP, want above 0 and at most 1", k.Hairline)
 	}
-	if !(k.Caption < k.Body && k.Body < k.Label && k.Label < k.Title) {
-		t.Errorf("the type ladder is out of order: %g %g %g %g", k.Caption, k.Body, k.Label, k.Title)
+	if !(k.Caption < k.Body && k.Body < k.Label && k.Label < k.Title && k.Title < k.Display) {
+		t.Errorf("the type ladder is out of order: %g %g %g %g %g", k.Caption, k.Body, k.Label, k.Title, k.Display)
+	}
+	// A card's row is taller than the tap target it holds, and a two-line row
+	// taller than a one-line row: the reference measures 52 and 72.
+	if k.RowHeight < k.TapTarget {
+		t.Errorf("a card row is %g DIP, under the %g DIP tap target inside it", k.RowHeight, k.TapTarget)
+	}
+	if k.RowTallHeight <= k.RowHeight {
+		t.Errorf("a two-line row is %g DIP, not taller than the %g DIP one-line row", k.RowTallHeight, k.RowHeight)
+	}
+	// A card stands at the window's edge, so its margin is the page's: the
+	// measured 16 is both.
+	if k.CardMargin != k.PagePadding {
+		t.Errorf("a card's margin is %g DIP, the page's padding %g: the reference stands both at 16", k.CardMargin, k.PagePadding)
+	}
+	// The primary action is a pill: half its height is its corner, and its
+	// icon fits inside it.
+	if k.PrimaryRadius != k.PrimaryHeight/2 {
+		t.Errorf("a primary button's corner is %g DIP, not half its %g DIP height", k.PrimaryRadius, k.PrimaryHeight)
+	}
+	if k.PrimaryIcon >= k.PrimaryHeight {
+		t.Errorf("a primary button's icon is %g DIP, as tall as the %g DIP button", k.PrimaryIcon, k.PrimaryHeight)
+	}
+	// An empty state's mark holds its glyph, and its detail lines fit under it.
+	if k.EmptyGlyph >= k.EmptyMark {
+		t.Errorf("an empty state's glyph is %g DIP, as big as the %g DIP mark", k.EmptyGlyph, k.EmptyMark)
+	}
+	if k.EmptyRadius > k.EmptyMark/2 {
+		t.Errorf("an empty state's corner %g does not fit its %g DIP mark", k.EmptyRadius, k.EmptyMark)
 	}
 	if !(k.BubbleMax > 2*k.BubblePad) {
 		t.Errorf("a bubble stops at %g DIP, too narrow to hold its own padding", k.BubbleMax)
@@ -128,6 +182,12 @@ func TestTheLayoutSitsOnOneGrid(t *testing.T) {
 		"PagePadding": k.PagePadding, "Gap": k.Gap, "GapSmall": k.GapSmall, "GapMid": k.GapMid, "Section": k.Section,
 		"TapTarget": k.TapTarget, "ButtonRadius": k.ButtonRadius, "ButtonPadX": k.ButtonPadX,
 		"BarPadX": k.BarPadX, "RowPadY": k.RowPadY, "RowGap": k.RowGap,
+		"NavHeight": k.NavHeight, "NavIcon": k.NavIcon,
+		"CardRadius": k.CardRadius, "CardMargin": k.CardMargin,
+		"RowHeight": k.RowHeight, "RowTallHeight": k.RowTallHeight, "RowIcon": k.RowIcon, "RowIconGap": k.RowIconGap,
+		"PrimaryHeight": k.PrimaryHeight, "PrimaryRadius": k.PrimaryRadius,
+		"PrimaryInset": k.PrimaryInset, "PrimaryIcon": k.PrimaryIcon,
+		"EmptyMark": k.EmptyMark, "EmptyRadius": k.EmptyRadius, "EmptyGlyph": k.EmptyGlyph,
 		"BubbleRadius": k.BubbleRadius, "BubblePad": k.BubblePad, "BubbleGap": k.BubbleGap,
 		"BubbleMax": k.BubbleMax,
 		"Narrowest": k.Narrowest, "WideAt": k.WideAt, "ListWidth": k.ListWidth,
@@ -139,16 +199,41 @@ func TestTheLayoutSitsOnOneGrid(t *testing.T) {
 	}
 	// Type is whole points and never below the phone's floor. The phone's
 	// floor is 11, one point under the desktop's (internal/design.
-	// MinTextSize, typography.md): the four-step ladder the phone uses is
-	// 11/13/15/17, and the 11 is the author line and the tool summary, never
-	// a message body.
-	for name, value := range map[string]float32{"Caption": k.Caption, "Body": k.Body, "Label": k.Label, "Title": k.Title} {
+	// MinTextSize, typography.md): the five-step ladder the phone uses is
+	// 11/13/15/17/20, and the 11 is the author line, the tool summary and the
+	// bottom navigation's label, never a message body.
+	for name, value := range map[string]float32{"Caption": k.Caption, "Body": k.Body, "Label": k.Label, "Title": k.Title, "Display": k.Display} {
 		if value < 11 {
 			t.Errorf("%s is %g pt, under the phone's 11 pt floor", name, value)
 		}
 		if value != float32(int(value)) {
 			t.Errorf("%s is %g pt, not a whole point", name, value)
 		}
+	}
+}
+
+// The three sizes the reference was measured down to (reference.md §7, "尺寸
+// 结论") are the tokens themselves, not numbers a screen re-derives: a later
+// edit that "simplifies" the page padding, the section gap or the row height
+// takes the phone off the reference it is judged against. The row height in
+// particular has its own token: RowPadY's 10 is a list row's, not this one's.
+func TestTheMeasuredReadingsAreTheTokens(t *testing.T) {
+	k := phoneTokens(ui.LightTheme())
+	for _, reading := range []struct {
+		name      string
+		got, want float32
+	}{
+		{"PagePadding", k.PagePadding, 16},
+		{"Section", k.Section, 24},
+		{"RowHeight", k.RowHeight, 52},
+		{"RowTallHeight", k.RowTallHeight, 72},
+	} {
+		if reading.got != reading.want {
+			t.Errorf("%s is %g DIP, the measured reading is %g (docs/investigations/baocode-reference-2026-12-01/reference.md §7)", reading.name, reading.got, reading.want)
+		}
+	}
+	if got := 2*k.RowPadY + k.RowGap; got == k.RowHeight {
+		t.Errorf("a card row is RowPadY's sum (%g DIP): the reference's 52 needs its own token", got)
 	}
 }
 

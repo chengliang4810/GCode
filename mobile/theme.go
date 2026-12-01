@@ -10,9 +10,13 @@ import (
 // with, in one place. A screen says what it shows and where it goes; how big
 // a corner is, and which gray a bubble is, come from here (AGENTS.md §4).
 //
-// The faces are tints of the window's theme, not a second palette: a light and
-// a dark system each get their own, and every pair here keeps the theme's text
-// readable (tokens_test.go).
+// The faces are the reference's palette, measured rather than eyeballed: three
+// device pixels are one DIP at 1080×2400
+// (docs/investigations/baocode-reference-2026-12-01/reference.md §7, and the
+// per-widget readings in .../mobile-baocode-2026-12-01/resume.md §4). The
+// reference only has a light screen, so the dark appearance is the same ladder
+// one step down: the page under the card, the text over it. Every pair a reader
+// has to read keeps its contrast (theme_test.go).
 type tokens struct {
 	// The window's width ruler, in DIPs. Below WideAt one pane fills the
 	// window at a time; from it the list and the open conversation stand side
@@ -46,13 +50,18 @@ type tokens struct {
 	// NavHeight is the bottom navigation's: one 44 DIP tap target with 4
 	// above and below, on the same ladder as the rest.
 	NavHeight float32
-	// NavIcon is the bottom navigation's glyph: 26 DIP, over the 11 pt
-	// label the bar sets in Caption.
+	// NavIcon is the bottom navigation's glyph: 22 DIP, over the 11 pt label
+	// the bar sets in Caption (22 and 11 are the measured readings; the
+	// bottom bar is 52 DIP tall, as NavHeight already was).
 	NavIcon float32
 
 	// A card is a group of settings: a white face on the page's own gray,
 	// the window's edge as its outside margin, and no margin inside it —
 	// a row draws to the card's edge so its hairline can reach it.
+	// CardMargin is the measured 16, the same as PagePadding; CardRadius is
+	// 8 by the ladder, not a reading: the reference's card corner measured
+	// about 6.3 DIP off a scan of its top edge, which is too coarse to tell
+	// 6 from 8.
 	CardRadius float32
 	CardMargin float32
 
@@ -62,22 +71,29 @@ type tokens struct {
 	// row, and the profile group of one two-line row is 72. The icon sits
 	// in its own box at the left, RowIconGap from the label, and the
 	// hairline under the row starts at the icon's right edge rather than
-	// at the window's.
+	// at the window's. RowIcon is the box the reference's 22×18 DIP ink is
+	// drawn in, measured 24 wide with 16 inside the card; RowIconGap is the
+	// measured 12.
 	RowHeight     float32
 	RowTallHeight float32
 	RowIcon       float32
 	RowIconGap    float32
 
 	// The primary action: a green pill the width of the page less
-	// PrimaryInset on each side, its label at Title over its own icon.
+	// PrimaryInset on each side, its label at Title over its own icon. The
+	// readings: 48.3 DIP tall and 264 wide on a 360 DIP phone, so the pill
+	// stands 48 in from each edge; the corner is half the height, which is
+	// what makes it a pill. PrimaryIcon is 20 by the ladder, unmeasured.
 	PrimaryHeight float32
 	PrimaryRadius float32
 	PrimaryInset  float32
 	PrimaryIcon   float32
 
-	// An empty state's mark: a rounded square painted Faint with the
-	// glyph in Card's color at EmptyGlyph, then the heading, the two lines
-	// of detail and the primary action under it.
+	// An empty state's mark: a rounded square painted Muted with the glyph
+	// in Card's color at EmptyGlyph, then the heading, the two lines of
+	// detail and the primary action under it. The mark measured 72×72 DIP
+	// of #757575, which is the Muted step rather than the lighter Faint
+	// one; EmptyRadius and EmptyGlyph follow the ladder.
 	EmptyMark   float32
 	EmptyRadius float32
 	EmptyGlyph  float32
@@ -104,12 +120,14 @@ type tokens struct {
 
 	// Faces. Muted is for what the page says about itself, never for text
 	// on a bubble; Faint is for what the page draws rather than says — a
-	// chevron, the mark of an empty state, the icon a bar did not choose —
-	// and is too light to read as a word. Accent is the green a chosen
-	// destination and a switch fill with; AccentInk is the deeper step a
-	// green *word* needs to stay readable at 11 pt; AccentFill is what a
-	// primary button is made of, which a dark theme deepens so that
-	// AccentOn reads on it.
+	// chevron, the icon a bar did not choose — and is too light to read as
+	// a word. Accent is the green a chosen destination, a switch and an
+	// icon fill with; a green *word* needs AccentInk instead, the deeper
+	// step that stays readable at 11 pt. AccentFill is what a primary
+	// button is made of and AccentFillHit the face it takes under the
+	// finger, both carrying AccentOn as their label. Page is the gray a
+	// screen sits on, Card the white a group of rows stands on, Divider the
+	// hairline between two rows.
 	Text          ui.Color
 	Muted         ui.Color
 	Faint         ui.Color
@@ -129,49 +147,110 @@ type tokens struct {
 	BubbleTheir   ui.Color
 }
 
-// bubbleTint is how much of the accent colors a message the reader sent. 14%
-// reads as a different surface on both appearances while the theme's text keeps
-// its contrast (tokens_test.go).
+// The palette, measured off the reference's screenshots (theme.go's header says
+// where). Light is the reference read literally: #07C160 is its green, not
+// GCode's blue, and #F5F5F5 is its page, not #F2F2F2 — the eyeballed values the
+// first pass used were both a step off. The grays that follow are the ones the
+// screenshot counts as its own dominant colors: #191919 for what a row says,
+// #6E6E6E for its value, #A8A8A8 for what it draws, #E3E3E3 for the hairline
+// and #B8B8B8 for a control's outline.
+//
+// Dark is the same ladder one step down, because the reference has no dark
+// screen to measure: the page under the card, the card under the text, and the
+// same green for a fill, with AccentInk lightened so that a green word still
+// reads on a near-black page.
+var (
+	lightPage    = ui.Hex("#f5f5f5")
+	lightCard    = ui.Hex("#ffffff")
+	lightHit     = ui.Hex("#e8e8e8")
+	lightText    = ui.Hex("#191919")
+	lightMuted   = ui.Hex("#6e6e6e")
+	lightFaint   = ui.Hex("#a8a8a8")
+	lightDivider = ui.Hex("#e3e3e3")
+	lightBorder  = ui.Hex("#b8b8b8")
+	lightInk     = ui.Hex("#077a3c")
+
+	darkPage    = ui.Hex("#121212")
+	darkCard    = ui.Hex("#1e1e1e")
+	darkSurface = ui.Hex("#262626")
+	darkHit     = ui.Hex("#2e2e2e")
+	darkText    = ui.Hex("#ededed")
+	darkMuted   = ui.Hex("#a8a8a8")
+	darkFaint   = ui.Hex("#6e6e6e")
+	darkDivider = ui.Hex("#2c2c2c")
+	darkBorder  = ui.Hex("#3a3a3a")
+	darkInk     = ui.Hex("#3dd68c")
+
+	// The green both appearances share, and the two faces a primary button
+	// takes. White on it is 2.38:1, not 4.5: the reference itself draws white
+	// on this green, and following it is the point (theme_test.go).
+	accentGreen   = ui.Hex("#07c160")
+	accentPress   = ui.Hex("#059a4c")
+	accentOnGreen = ui.Hex("#ffffff")
+)
+
+// bubbleTint is how much of the accent a message the reader sent leans on, over
+// the page's own gray. 14% reads as a different surface on both appearances
+// while the text keeps its contrast (theme_test.go).
 const bubbleTint = 0.14
 
-// phoneTokens returns the phone's scale for one theme. The bubbles are tints of
-// that theme's own background and surface: the reader's messages lean on the
-// accent, the host's sit on the control surface, so a person can tell who said
-// what before reading a word of it.
+// palette is one appearance's faces, before the tokens name them: what a screen
+// sits on, what a card stands on, and the green every chosen thing is.
+type palette struct {
+	page, card, surface, hit   ui.Color
+	text, muted, faint         ui.Color
+	divider, border            ui.Color
+	accent, ink, fill, fillHit ui.Color
+	on                         ui.Color
+}
+
+// phonePalette is the reference's palette for one appearance: the measured
+// light one, or the dark ladder that mirrors it.
+func phonePalette(t *ui.Theme) palette {
+	if t.Dark {
+		return palette{
+			page: darkPage, card: darkCard, surface: darkSurface, hit: darkHit,
+			text: darkText, muted: darkMuted, faint: darkFaint,
+			divider: darkDivider, border: darkBorder,
+			accent: accentGreen, ink: darkInk,
+			fill: accentGreen, fillHit: accentPress, on: accentOnGreen,
+		}
+	}
+	return palette{
+		page: lightPage, card: lightCard, surface: lightCard, hit: lightHit,
+		text: lightText, muted: lightMuted, faint: lightFaint,
+		divider: lightDivider, border: lightBorder,
+		accent: accentGreen, ink: lightInk,
+		fill: accentGreen, fillHit: accentPress, on: accentOnGreen,
+	}
+}
+
+// phoneTokens returns the phone's scale for one theme. The bubbles are the
+// reader's and the host's sides of a conversation: the reader's leans on the
+// green over the page, so a person can tell who said what before reading a word
+// of it, and the host's is the card the neutral side sits on.
 func phoneTokens(t *ui.Theme) tokens {
-	accent, accentHit, accentOn := accentFace(t)
+	p := phonePalette(t)
 	return tokens{
 		Narrowest: 320, WideAt: 600, ListWidth: 280,
 		PagePadding: 16, Gap: 12, GapSmall: 4, GapMid: 8, Section: 24,
 		TapTarget: 44, ButtonRadius: 10, ButtonPadX: 16, BarPadX: 8,
-		RowPadY: 10, RowGap: 2, Hairline: 0.5, NavHeight: 52,
+		RowPadY: 10, RowGap: 2, Hairline: 0.5, NavHeight: 52, NavIcon: 22,
+		CardRadius: 8, CardMargin: 16,
+		RowHeight: 52, RowTallHeight: 72, RowIcon: 24, RowIconGap: 12,
+		PrimaryHeight: 48, PrimaryRadius: 24, PrimaryInset: 48, PrimaryIcon: 20,
+		EmptyMark: 72, EmptyRadius: 16, EmptyGlyph: 32,
 		BubbleRadius: 16, BubblePad: 12, BubbleGap: 8, BubbleMax: 560,
-		Caption: 11, Body: 13, Label: 15, Title: 17,
-		Text: t.Text, Muted: t.TextMuted, Accent: t.Accent,
-		AccentFill: accent, AccentFillHit: accentHit, AccentOn: accentOn, Danger: t.Danger,
-		Surface: t.Surface, Hit: t.SurfacePressed, Border: t.Border,
-		BubbleMine:  t.Background.Mix(t.Accent, bubbleTint),
-		BubbleTheir: t.Surface,
+		Caption: 11, Body: 13, Label: 15, Title: 17, Display: 20,
+		Text: p.text, Muted: p.muted, Faint: p.faint,
+		Accent: p.accent, AccentInk: p.ink,
+		AccentFill: p.fill, AccentFillHit: p.fillHit, AccentOn: p.on,
+		Danger: t.Danger,
+		Page:   p.page, Surface: p.surface, Card: p.card,
+		Hit: p.hit, Border: p.border, Divider: p.divider,
+		BubbleMine:  p.page.Mix(p.accent, bubbleTint),
+		BubbleTheir: p.card,
 	}
-}
-
-// accentFace is the accent fill, the face while it is pressed, and the color of
-// its label, chosen so that the label reads at 4.5:1 at rest and while the
-// finger holds it (tokens_test.go).
-//
-// The light theme's accent takes its white label as it is. A dark theme's is
-// light enough that white reads at only 3.7:1, so the fill is the deeper blue
-// the theme already carries as its pressed face, and the press goes deeper
-// still. A theme where neither works keeps its accent and takes the dark
-// background as its label, with the press moving away from it.
-func accentFace(t *ui.Theme) (face, hit, label ui.Color) {
-	if contrastRatio(t.AccentText, t.Accent) >= 4.5 {
-		return t.Accent, t.AccentPressed, t.AccentText
-	}
-	if contrastRatio(t.AccentText, t.AccentPressed) >= 4.5 {
-		return t.AccentPressed, t.AccentPressed.Mix(t.Background, 0.4), t.AccentText
-	}
-	return t.Accent, t.Accent.Mix(t.Text, 0.16), t.Background
 }
 
 // contrastRatio is the WCAG ratio between two colors, from 1 to 21: how far
