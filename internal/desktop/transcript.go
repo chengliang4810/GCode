@@ -130,8 +130,8 @@ func (a *App) transcriptRowView(c *ui.Context, pane transcriptPane, entries []co
 				if !message.Streaming {
 					a.transcriptFooter(c, message, a.transcriptEntryHovered(pane.scope, message.ID))
 				}
+				a.workflowCompletionCards(c, message, layout.width)
 				if workflowLaunchBlock(message.Blocks) == "" {
-					a.workflowCompletionCards(c, message.ID, layout.width)
 					a.workflowRunCards(c, message.ID, layout.width)
 				}
 			}

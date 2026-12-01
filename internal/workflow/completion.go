@@ -42,12 +42,9 @@ type CompletionView struct {
 }
 
 // Completion reports whether a run has a completion card, and what it says.
-// Only a completed run that really published something has one.
+// Every successful run can show its completion facts.
 func Completion(run contracts.WorkflowRun, tokens TokenTotals) (CompletionView, bool) {
 	if run.Status != contracts.WorkflowStatusCompleted {
-		return CompletionView{}, false
-	}
-	if len(run.Artifacts) == 0 {
 		return CompletionView{}, false
 	}
 	ordered := orderArtifacts(run.Artifacts)

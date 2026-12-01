@@ -110,7 +110,6 @@ func (a *App) workflowActivityCards(c *ui.Context, sessionID string, blocks []co
 		if launch == "" || !slices.ContainsFunc(blocks, func(block contracts.Block) bool { return block.ID == launch }) {
 			continue
 		}
-		a.workflowCompletionCards(c, message.ID, width)
 		a.workflowRunCards(c, message.ID, width)
 	}
 }
@@ -132,22 +131,29 @@ func (a *App) workflowRunCards(c *ui.Context, messageID string, width float32) {
 	})
 }
 
-// workflowCompletionCards draws the completion card of every run this turn
-// launched that has already delivered something. It runs before the run cards,
-// so the turn reads: body, what was delivered, then the run itself.
-func (a *App) workflowCompletionCards(c *ui.Context, messageID string, width float32) {
-	runs := a.workflowRunsForMessage(messageID)
-	if len(runs) == 0 {
+// workflowCompletionCards attaches delivery to the finished result reply.
+func (a *App) workflowCompletionCards(c *ui.Context, message contracts.Message, width float32) {
+	if message.Streaming || message.TurnID == "" || len(a.state.WorkflowRuns) == 0 {
 		return
 	}
-	if width <= 0 {
-		width = a.chatWidth - 48
-	}
-	ui.Column(c.Key("workflow-completions:"+messageID)).FillWidth().Gap(8).Margin(8, 0, 8, 0).Children(func() {
-		for _, run := range runs {
-			a.workflowCompletionCard(c, run, width)
-		}
+	turn := slices.IndexFunc(a.state.Runs, func(run contracts.Run) bool {
+		return run.ID == message.TurnID && run.SessionID == message.SessionID &&
+			run.Status == contracts.RunStatusCompleted
 	})
+	if turn < 0 {
+		return
+	}
+	for _, run := range a.state.WorkflowRuns {
+		if run.SessionID == message.SessionID && run.Status == contracts.WorkflowStatusCompleted &&
+			a.state.Runs[turn].RequestID == contracts.WorkflowResultRequestID(run.ID) {
+			if width <= 0 {
+				width = a.chatWidth - 48
+			}
+			ui.Column(c.Key("workflow-completions:"+message.ID)).FillWidth().Margin(8, 0, 8, 0).
+				Children(func() { a.workflowCompletionCard(c, run, width) })
+			return
+		}
+	}
 }
 
 // workflowRunCard renders the run card of one run: the kind word, the name,

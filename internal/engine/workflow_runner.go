@@ -1003,14 +1003,21 @@ func (e *Engine) settleWorkflowRun(runID, status, message string) {
 	}
 	run.Status, run.Error, run.FinishedAt, run.UpdatedAt = status, message, &now, now
 	run.Result = workflowRunResult(*run)
-	if err := e.persistLocked(); err != nil {
+	queued := e.queueWorkflowResultLocked(*run)
+	if err := e.persistLocked(run.SessionID); err != nil {
 		log.Printf("workflow settle %s: %v", run.ID, err)
+		queued = false
 	}
 	e.appendWorkflowJournal(*run, workflow.JournalRecord{
 		Kind: workflow.JournalRunSettled, At: now, RunID: run.ID,
 		Data: mustEncodeWorkflowPayload(workflow.SettlePayload{Status: status, Error: message, Result: run.Result, FinishedAt: &now}),
 	})
 	e.publishLocked(contracts.Event{Kind: "workflow.changed", SessionID: run.SessionID, RunID: run.ID})
+	if queued && e.runs[run.SessionID] == nil {
+		if err := e.handoffWorkflowResultLocked(run.SessionID); err != nil {
+			log.Printf("workflow result %s: %v", runID, err)
+		}
+	}
 }
 
 // workflowStopOnCancel 把取消转成可解释的停止状态，而不是丢失的运行。

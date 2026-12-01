@@ -192,6 +192,9 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 				handoffErr = e.startAutomaticLocked(e.state.Sessions[index], "")
 			}
 		}
+		if handoffErr == nil && !e.closed && e.runs[sessionID] == nil {
+			handoffErr = e.handoffWorkflowResultLocked(sessionID)
+		}
 		e.settlePendingGoalResumeLocked(sessionID, handoffErr)
 	}()
 	return nil

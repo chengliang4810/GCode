@@ -373,3 +373,11 @@ func (p WorkflowProgram) clone() WorkflowProgram {
 	}
 	return WorkflowProgram{Phases: phases}
 }
+
+// WorkflowResultSource identifies a host-generated workflow result in the turn queue.
+const WorkflowResultSource = "workflow"
+
+// WorkflowResultRequestID links one result turn to its workflow run.
+func WorkflowResultRequestID(runID string) string {
+	return "workflow-result-" + runID
+}

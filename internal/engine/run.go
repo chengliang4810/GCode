@@ -999,6 +999,9 @@ func (e *Engine) startRunWithProvidersLocked(
 			// runtime is retired. Hand it to a new run rather than stranding it.
 			_, handoffErr = e.handoffNextQueuedLocked(session.ID, humanOnly)
 		}
+		if handoffErr == nil && !e.closed && e.runs[session.ID] == nil {
+			handoffErr = e.handoffWorkflowResultLocked(session.ID)
+		}
 		e.settlePendingGoalResumeLocked(session.ID, handoffErr)
 	}()
 	return nil

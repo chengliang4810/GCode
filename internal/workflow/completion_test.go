@@ -23,7 +23,7 @@ func completionRun(status string, artifacts []contracts.WorkflowArtifact) contra
 	}
 }
 
-func TestCompletionNeedsASuccessfulRunWithDeliveries(t *testing.T) {
+func TestCompletionNeedsASuccessfulRun(t *testing.T) {
 	artifact := []contracts.WorkflowArtifact{{ID: "art-1", Name: "report", Content: "the report", Version: 1}}
 	if _, ok := Completion(completionRun(contracts.WorkflowStatusCompleted, artifact), TokenTotals{}); !ok {
 		t.Fatal("a completed run with a delivery has a completion card")
@@ -36,8 +36,8 @@ func TestCompletionNeedsASuccessfulRunWithDeliveries(t *testing.T) {
 			t.Fatalf("a %q run has no completion card", status)
 		}
 	}
-	if _, ok := Completion(completionRun(contracts.WorkflowStatusCompleted, nil), TokenTotals{}); ok {
-		t.Fatal("a run without a delivery has no completion card")
+	if view, ok := Completion(completionRun(contracts.WorkflowStatusCompleted, nil), TokenTotals{}); !ok || view.Delivered != 0 || view.HasPrimary {
+		t.Fatal("a successful run without deliveries still has completion facts")
 	}
 }
 

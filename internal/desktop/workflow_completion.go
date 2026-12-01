@@ -14,9 +14,7 @@ import (
 
 // workflowCompletionCard draws the completion card of a finished workflow run:
 // the primary delivery first, the rest as an index, then what the run actually
-// cost. It only appears for a run that succeeded and really delivered
-// something; a failed or stopped run has no card, because it delivered
-// nothing.
+// cost. The conversation shows it after a successful result reply.
 func (a *App) workflowCompletionCard(c *ui.Context, run contracts.WorkflowRun, width float32) {
 	view, ok := workflow.Completion(run, a.workflowRunTokens(run))
 	if !ok {
@@ -29,8 +27,12 @@ func (a *App) workflowCompletionCard(c *ui.Context, run contracts.WorkflowRun, w
 			ui.Text(c, tr(c, "Workflow completed")).FontWeight(600).SingleLine()
 			ui.Text(c, view.Name).Grow(1).MinWidth(0).FontSize(design.TextSize(c, design.TextBase)).
 				TextColor(p.Muted).SingleLine()
-			ui.Text(c, fmt.Sprintf(tr(c, "%d delivered"), view.Delivered)).
-				FontSize(design.TextSize(c, design.TextSmall)).TextColor(p.Muted).SingleLine()
+			if view.Delivered > 0 {
+				ui.Text(c, fmt.Sprintf(tr(c, "%d delivered"), view.Delivered)).
+					FontSize(design.TextSize(c, design.TextSmall)).TextColor(p.Muted).SingleLine()
+			}
+			iconButton(c.Key("workflow-completion-open:"+run.ID), "alt-arrow-right", tr(c, "Open run details")).
+				OnClick(func() { a.openWorkflowRun(run.ID) })
 		})
 		if view.HasPrimary {
 			a.workflowCompletionPreview(c, run.ID, view)

@@ -15,7 +15,7 @@ type queueRowDrag struct {
 
 // Runtime results are model inputs, not user-authored queue rows.
 func isUserQueuedMessage(queued contracts.QueuedMessage) bool {
-	return queued.Source != "subagent" && queued.Source != "hook"
+	return queued.Source != "subagent" && queued.Source != "hook" && queued.Source != contracts.WorkflowResultSource
 }
 
 // queueRows draws the queued messages above the composer. A row can be
