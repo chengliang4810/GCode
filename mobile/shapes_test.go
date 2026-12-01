@@ -97,7 +97,12 @@ func TestRenderShapes(t *testing.T) {
 					},
 				}
 				a.screen = screen.value
-				a.openSession = "s1"
+				// The list screen shows the wide layout before anything is
+				// open, which is the one state the transcript shape cannot
+				// show: the right-hand pane saying what it wants.
+				if screen.value != screenSessions {
+					a.openSession = "s1"
+				}
 				// One failure notice, so the pictures also show how an error reads in
 				// the interface's language (failure.go).
 				a.notice = a.describe(fail("Not connected to a host."))
@@ -144,7 +149,10 @@ func TestRenderShapes(t *testing.T) {
 				}
 				if screen.value == screenTranscript {
 					if send, ok := tt.Find(a.t("Send")); ok {
-						tt.ClickAt(float32(shape.w)/2, send.Y+send.H/2)
+						// The middle of the conversation pane: the middle of
+						// the window when the list is not shown, and of the
+						// right-hand pane when it is.
+						tt.ClickAt(paneCentre(phoneTokens(ui.LightTheme()), shape.w), send.Y+send.H/2)
 						tt.Frame()
 						active, _ := tt.TextInputActive()
 						entry.ComposerOK = &active

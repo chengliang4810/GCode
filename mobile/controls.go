@@ -89,7 +89,11 @@ type rowOptions struct {
 	Title, Subtitle string
 	// Separator draws the hairline under it: every row but the last of a list.
 	Separator bool
-	OnClick   func()
+	// Selected marks the conversation the transcript pane is showing. In the
+	// wide layout the list never goes away, so the row is the only thing that
+	// says which conversation the right-hand pane belongs to.
+	Selected bool
+	OnClick  func()
 }
 
 // conversationRow is one conversation in the list: its name over the model and
@@ -111,6 +115,12 @@ func conversationRow(c *ui.Context, k tokens, o rowOptions) ui.Element {
 	block.Children(func() {
 		row := ui.Row(c).FillWidth().MinHeight(k.TapTarget).AlignItems(ui.Center).
 			PaddingY(k.RowPadY).PaddingX(k.PagePadding).Gap(k.Gap).Role(ui.RoleButton).Label(label)
+		if o.Selected {
+			// The open conversation sits on the control surface, the same
+			// neutral face a secondary button has; the press goes a step
+			// deeper, so a finger on the open row still answers.
+			row.Background(k.Surface).Checked(true)
+		}
 		if row.Pressed() {
 			row.Background(k.Hit)
 		}

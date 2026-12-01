@@ -314,12 +314,15 @@ func wideTranscript(t *testing.T) (*app, string, string) {
 }
 
 // On a wide window a message stops at its measure instead of running the width
-// of the glass: 2100 px a line is not a paragraph a person can read.
+// of the glass: 2100 px a line is not a paragraph a person can read. The wide
+// shape puts the conversation in the right-hand pane, so the measure starts at
+// the pane's own left edge, not at the window's.
 func TestAMessageStopsAtItsMeasure(t *testing.T) {
 	a, short, long := wideTranscript(t)
-	tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, 800, 800)
+	tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, 1000, 800)
 	tt.Frame()
 	k := phoneTokens(ui.LightTheme())
+	paneLeft := k.ListWidth
 
 	one, ok := tt.Find(short)
 	if !ok {
@@ -332,15 +335,16 @@ func TestAMessageStopsAtItsMeasure(t *testing.T) {
 	if got, want := box.W, k.BubbleMax-2*k.BubblePad; got > want+1 {
 		t.Fatalf("a message is %g DIP wide, over its measure of %g", got, want)
 	}
-	if box.W > 800-2*k.PagePadding-2*k.BubblePad {
-		t.Fatalf("a message fills the window's width: %g DIP", box.W)
+	if box.X < paneLeft+k.PagePadding {
+		t.Fatalf("a message starts at %g DIP, left of the conversation pane %g", box.X, paneLeft)
 	}
 	if box.H <= 1.5*one.H {
 		t.Fatalf("the long message takes %g DIP, the same as one line: it was cut, not wrapped", box.H)
 	}
-	// The bubble holds the text: its own box ends where the measure does.
-	if box.X+box.W > k.PagePadding+k.BubbleMax {
-		t.Fatalf("a message ends at %g DIP, past its measure", box.X+box.W)
+	// The bubble holds the text: its own box ends where the measure does,
+	// counted from the pane it sits in.
+	if box.X+box.W > paneLeft+k.PagePadding+k.BubbleMax {
+		t.Fatalf("a message ends at %g DIP, past its measure in the pane", box.X+box.W)
 	}
 }
 

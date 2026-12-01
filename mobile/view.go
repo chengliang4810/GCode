@@ -74,25 +74,44 @@ func (a *app) connectView(c *ui.Context) {
 	})
 }
 
+// newEntry is the top bar's "New": every conversation belongs to the host, so
+// the phone asks the host for one (app.create) instead of adding a row of its
+// own. The entry is one word on purpose: at 320 DIP an English "New
+// conversation" squeezes the title between the two ends of the bar.
+func (a *app) newEntry(c *ui.Context, k tokens) {
+	label := a.t("New")
+	if a.busy {
+		label = a.t("Creating…")
+	}
+	barEntry(c, k, barEntryOptions{Label: label, Disabled: a.busy, OnClick: a.create})
+}
+
+// disconnectEntry is the top bar's "Disconnect": it ends this phone's link to
+// the host and returns to the connect screen.
+func (a *app) disconnectEntry(c *ui.Context, k tokens) {
+	barEntry(c, k, barEntryOptions{Label: a.t("Disconnect"), OnClick: a.disconnect})
+}
+
 func (a *app) sessionsView(c *ui.Context) {
 	k := phoneTokens(c.Theme())
 	mobile.TopBar(c, mobile.TopBarOptions{
-		Title: a.t("Conversations"),
-		// Every conversation belongs to the host, so the phone asks the host
-		// for a new one (app.create) instead of adding a row of its own. The
-		// entry is one word on purpose: at 320 DIP an English "New conversation"
-		// squeezes the title between the two ends of the bar.
-		Leading: func() {
-			label := a.t("New")
-			if a.busy {
-				label = a.t("Creating…")
-			}
-			barEntry(c, k, barEntryOptions{Label: label, Disabled: a.busy, OnClick: a.create})
-		},
-		Trailing: func() {
-			barEntry(c, k, barEntryOptions{Label: a.t("Disconnect"), OnClick: a.disconnect})
-		},
+		Title:    a.t("Conversations"),
+		Leading:  func() { a.newEntry(c, k) },
+		Trailing: func() { a.disconnectEntry(c, k) },
 	})
+	a.sessionList(c, k, false)
+}
+
+// sessionList is the conversation list: the host it belongs to and one row per
+// conversation. The narrow screens put it under the top bar; the wide layout
+// puts it in its own column. Both see the same rows and the same hairlines, so
+// a conversation reads the same in either shape.
+//
+// markOpen marks the conversation whose transcript is on screen. The wide
+// layout marks it because a list that never goes away is the only thing that
+// says which conversation the right-hand pane belongs to; the narrow screens
+// leave the list as it was, since the conversation is the whole window there.
+func (a *app) sessionList(c *ui.Context, k tokens, markOpen bool) {
 	rows := a.link.sessions()
 	// One connection talks to one host, so the list names that host: a person
 	// with a test host and the real one open in turn can tell them apart without
@@ -122,10 +141,59 @@ func (a *app) sessionsView(c *ui.Context) {
 					// The hairline goes between rows, not under the last one:
 					// the list ends where its last row does.
 					Separator: i < len(rows)-1,
+					Selected:  markOpen && row.ID == a.openSession,
 					OnClick:   func() { a.open(row.ID) },
 				})
 			}
 		})
+	})
+}
+
+// panesView is the wide shape of the two conversation screens: the list on the
+// left and the open conversation on the right, so opening a conversation no
+// longer hides the others. The bar names the open conversation; there is no
+// "Back", because the list never went away.
+func (a *app) panesView(c *ui.Context) {
+	k := phoneTokens(c.Theme())
+	title := a.t("Conversations")
+	if a.openSession != "" {
+		title = a.t("Conversation")
+		if session, ok := a.link.session(a.openSession); ok {
+			title = sessionTitle(session)
+		}
+	}
+	mobile.TopBar(c, mobile.TopBarOptions{
+		Title:    title,
+		Leading:  func() { a.newEntry(c, k) },
+		Trailing: func() { a.disconnectEntry(c, k) },
+	})
+	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
+		// The seam is the list's own right border: the column keeps ListWidth
+		// edge to edge and the conversation gets exactly the rest, which
+		// never gets narrower than a portrait phone (tokens.go).
+		ui.Column(c).Width(k.ListWidth).Shrink(0).BorderWidth(0, k.Hairline, 0, 0).BorderColor(k.Border).Children(func() {
+			a.sessionList(c, k, true)
+		})
+		ui.Column(c).Grow(1).Basis(0).Children(func() {
+			if a.openSession == "" {
+				a.emptyConversation(c, k)
+				return
+			}
+			a.transcriptPane(c, k)
+		})
+	})
+}
+
+// emptyConversation is the right-hand pane before a conversation is chosen:
+// the list stays usable, and the pane says what it wants instead of showing an
+// empty transcript under a bar that names nothing.
+func (a *app) emptyConversation(c *ui.Context, k tokens) {
+	ui.Column(c).Fill().AlignItems(ui.Center).Justify(ui.Center).Padding(k.PagePadding).Gap(k.Gap).Children(func() {
+		ui.Text(c, a.t("No conversation open")).FontSize(k.Title).Bold().TextAlign(ui.Center)
+		ui.Text(c, a.t("Choose a conversation on the left; the phone only shows what the host sends.")).FontSize(k.Body).TextColor(k.Muted).TextAlign(ui.Center)
+		if a.notice != "" {
+			ui.Text(c, a.notice).FontSize(k.Caption).TextColor(k.Muted).TextAlign(ui.Center)
+		}
 	})
 }
 
@@ -157,10 +225,15 @@ func (a *app) transcriptView(c *ui.Context) {
 		Leading: func() {
 			barEntry(c, k, barEntryOptions{Label: a.t("Back"), OnClick: a.back})
 		},
-		Trailing: func() {
-			barEntry(c, k, barEntryOptions{Label: a.t("Disconnect"), OnClick: a.disconnect})
-		},
+		Trailing: func() { a.disconnectEntry(c, k) },
 	})
+	a.transcriptPane(c, k)
+}
+
+// transcriptPane is the open conversation: its messages, the notice and the
+// composer. The narrow screen gives it the window under the top bar; the wide
+// layout gives it the right-hand column beside the list.
+func (a *app) transcriptPane(c *ui.Context, k tokens) {
 	rows := a.link.transcript(a.openSession)
 	ui.Scroll(c).Fill().Children(func() {
 		// The column fills the width the window gives it, and the composer row

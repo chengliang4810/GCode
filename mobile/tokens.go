@@ -14,6 +14,19 @@ import (
 // a dark system each get their own, and every pair here keeps the theme's text
 // readable (tokens_test.go).
 type tokens struct {
+	// The window's width ruler, in DIPs. Below WideAt one pane fills the
+	// window at a time; from it the list and the open conversation stand side
+	// by side. WideAt is Narrowest plus the list's own width, so the
+	// conversation pane never gets narrower than the smallest window the
+	// phone is built for (Narrowest is the 320 the top bar keeps its title
+	// at). The list is a column of the same scale, not a second layout: it
+	// keeps PagePadding and the same row and type tokens the narrow list
+	// uses, and the seam is its own right border, so it stays inside
+	// ListWidth.
+	Narrowest float32
+	WideAt    float32
+	ListWidth float32
+
 	// Layout, in DIPs.
 	PagePadding  float32
 	Gap          float32
@@ -72,6 +85,7 @@ const bubbleTint = 0.14
 func phoneTokens(t *ui.Theme) tokens {
 	accent, accentHit, accentOn := accentFace(t)
 	return tokens{
+		Narrowest: 320, WideAt: 600, ListWidth: 280,
 		PagePadding: 16, Gap: 12, GapSmall: 4,
 		TapTarget: 44, ButtonRadius: 10, ButtonPadX: 16, BarPadX: 8,
 		RowPadY: 10, RowGap: 2, Hairline: 0.5,

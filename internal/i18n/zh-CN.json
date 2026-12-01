@@ -1654,6 +1654,8 @@
   "Measures this client's own work per frame without a host. The display's frame times need a device and the measurement script.": "无需宿主即可测量本客户端每帧的工作量。显示侧的帧耗时需要真机和测量脚本。",
   "Open the frame gate": "打开帧率门禁",
   "No conversations yet": "还没有对话",
+  "No conversation open": "还没有打开对话",
+  "Choose a conversation on the left; the phone only shows what the host sends.": "在左侧选择一条对话；手机只显示宿主发来的内容。",
   "Start one on the host; it appears here as soon as the host sends it.": "在宿主上新建一个；宿主发来后就会出现在这里。",
   "Not connected.": "未连接。",
   "Connecting to the host…": "正在连接宿主…",

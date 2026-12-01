@@ -72,17 +72,31 @@ func newApp() *app {
 // view is the single build function of the window.
 func (a *app) view(c *ui.Context) {
 	started := time.Now()
-	switch a.screen {
-	case screenSessions:
+	switch {
+	case (a.screen == screenSessions || a.screen == screenTranscript) && a.wide(c):
+		// The two conversation screens share one wide shape: on a landscape
+		// phone or a tablet the list stays beside the conversation instead of
+		// being replaced by it.
+		a.panesView(c)
+	case a.screen == screenSessions:
 		a.sessionsView(c)
-	case screenTranscript:
+	case a.screen == screenTranscript:
 		a.transcriptView(c)
-	case screenGate:
+	case a.screen == screenGate:
 		a.gateView(c)
 	default:
 		a.connectView(c)
 	}
 	a.frames.Observe(time.Since(started))
+}
+
+// wide says whether the window has room for the list and the open
+// conversation at once. The width comes from the phone's own ruler: WideAt is
+// the narrowest window plus the list's column, so the conversation pane is
+// never narrower than a portrait phone (tokens.go, layout_test.go).
+func (a *app) wide(c *ui.Context) bool {
+	width, _ := c.Size()
+	return width >= phoneTokens(c.Theme()).WideAt
 }
 
 // repaint schedules one build. It is safe to call from any goroutine, which is
@@ -168,6 +182,12 @@ func (a *app) disconnect() {
 // a conversation's bodies only to a subscriber whose scope names it, so opening
 // is also what makes the reply stream onto the screen (link.watch).
 func (a *app) open(sessionID string) {
+	if sessionID == a.openSession && a.screen == screenTranscript {
+		// In the wide layout the open conversation's own row stays tappable;
+		// tapping it again asks for the conversation already on screen, and a
+		// second subscribe would only churn the link.
+		return
+	}
 	a.openSession = sessionID
 	a.screen = screenTranscript
 	a.notice = ""
