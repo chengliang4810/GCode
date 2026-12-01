@@ -257,17 +257,25 @@ adb shell "am start -a android.intent.action.VIEW \
 | token 与对比度 | `go test ./mobile -run 'TestBubbleText\|TestTheTwoBubbles\|TestThePhoneKeepsOneScale'` | 明暗两套主题 |
 | 三处基础视觉 | `go test ./mobile -run 'TestAnActionButton\|TestADisabledButton\|TestATopBarEntry\|TestTheTopBarKeeps\|TestSendFollows\|TestTheListSeparates\|TestARowShows\|TestTheRowsName\|TestAMessageStops\|TestTheReadersMessage'` | 按下/禁用按像素、发丝线按像素、气泡宽度与配色、窄窗顶栏 |
 
-具体记录见 `docs/investigations/mobile-visual-2026-12-01/visual-layer.md`。
+具体记录见 `docs/investigations/mobile-visual-2026-12-01/visual-layer.md`；
+改后真机验收（APK `40281f34…`，20 个真机文件 = 截图与无障碍树，宿主 `wpocworx`）见同目录 `after.md`，
+一页式收口（提交、实测对照、未验证、复现命令）见同目录 `closeout.md`。
+
+真机已确认（2026-12-01）：按下换面色（顶栏「返回」、消息「复制」、会话行）、空输入时「发送」
+按下无反应且无障碍报 `disabled`、「复制」真的写入系统剪贴板、深色跟随系统即时切换、
+横屏气泡宽 536 dp（改前一行约 2100 px）、行间发丝线起于标题左缘 16 dp。
+第 2 步落地时列的「真机没验证」三条中，按下态与深色跟随系统两项就此补齐。
 
 仍未验证：
 
-1. **真机没有复验这一个阶段**：气泡折行、真实字体度量下的按下态与深色，都只有渲染器与单测；
-   真机取证留到视觉层的验收跑。
-2. **800×360 横屏的输入行仍在滚动内容里**：`TestRenderShapes` 在这一格仍报「composer 不在
-   行中央」，改前就是这样。把输入行改成固定页脚要一起处理软键盘遮挡（窗口 bottom inset），
-   属于布局那一步，本阶段没动。
-3. **深色是否跟随系统**：手机窗口拿不拿得到深色主题由 MyGo 与系统决定；本阶段只保证拿到
-   深色时各处都能看（上面三条命令 + 渲染图）。
+1. **横屏滚到底时输入行被内容顶出**：`TestRenderShapes` 在 `800×360` 横屏这一格报
+   「composer 不在行中央」，真机同向复现——横屏滑到底只露出 57 px 输入框上沿
+   （`after.md` §5），改后比改前更明显，因为气泡让内容更高。根因是输入行与正文一起放在
+   滚动内容里；改成固定页脚要一起处理软键盘遮挡（窗口 bottom inset），属布局步骤。
+2. **长会话 + 软键盘**：只测了空会话（输入行在顶部、未被键盘遮住）；长会话里两者同时出现
+   没有取证，同样等固定页脚。
+3. **平板视觉**：`wm size` 在真机上被拒，只有无窗口渲染；它证明布局能构建，**不是**视觉证据。
+4. **按下动画**：按下是即时换面色，没有涟漪；没有录像证据，也不声称有。
 
 ## 9. 已完成与仍未做（未做的不得当成已完成）
 
@@ -290,6 +298,11 @@ adb shell "am start -a android.intent.action.VIEW \
 真机 + 真实宿主 + 中继实测（`docs/investigations/relay-only-2026-12-01/evidence/commands-2026-12-01.txt`）；
 用例 `mobile/commands_test.go` 覆盖新建链路、停止链路、连接消失时的新建失败与
 三个形态下的入口渲染。仍未做的是英文界面与横屏下的真机复点。
+
+已完成（2026-12-01，视觉层第 2 步，§8）：token 与三处基础视觉（气泡、会话行、按钮）落到
+`mobile/tokens.go` / `mobile/controls.go`，真机逐项取证（按下换面色、禁用发送、深色跟随系统、
+行间发丝线、横屏气泡 536 dp），改前基线 `docs/investigations/mobile-visual-2026-12-01/before.md`、
+改后 `after.md`、实现与边界 `visual-layer.md`。
 
 以下仍未做：
 
@@ -317,3 +330,7 @@ adb shell "am start -a android.intent.action.VIEW \
    的原文保留在第二行不翻译；手机端自己的错误文案已全部走 i18n。仍未做的是按**错误码**
    翻译宿主错误：宿主 `error` 帧目前只发文本，没有稳定的码可映射。
 8. **后台与通知**：断开后不重连、不订阅通知，重连是用户点的动作。
+9. **视觉布局与深色强调色（2026-12-01 改后真机发现）**：宽屏仍是单栏、输入行仍随内容滚动
+   （横屏被顶出，见 §8.5）；深色下强调色仍是浅色那一支 `(0,102,139)`，对深色页面只有
+   2.76:1，顶栏入口与「复制」偏暗。改前顶栏就是同一颜色，不是第 2 步引入的。证据与边界见
+   `docs/investigations/mobile-visual-2026-12-01/after.md`。
