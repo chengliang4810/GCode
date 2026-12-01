@@ -17,6 +17,8 @@
 | `mobile/model.go` | 客户端投影：把每一帧折进 `mirror`，再投影成会话行、对话行与当前 run 状态 |
 | `mobile/failure.go` | 失败的界面语言：可翻译的句子 + 宿主/传输原文（§3.1） |
 | `mobile/app.go` | 客户端状态机与动作（连接、断开、打开会话、发送、停止、新建会话、开始门禁运行） |
+| `mobile/tokens.go` | 手机自己的尺寸与面：边距、圆角、字号、点按目标、气泡宽度上限，以及由窗口主题派生的颜色（§8） |
+| `mobile/controls.go` | 手机的共享外观：顶栏入口、动作按钮、会话行、消息气泡（§8） |
 | `mobile/view.go` | 四个屏幕：连接、会话列表、对话、帧率门禁 |
 | `mobile/mygo.json` | MyGo 构建配置（包名 `dev.gcode.mobile`、`gcode://` 深链、INTERNET 权限） |
 | `internal/mobilegate` | 与应用无关的门禁常量、百分位统计、平台帧统计解析（桌面与脚本共用） |
@@ -192,7 +194,82 @@ adb shell "am start -a android.intent.action.VIEW \
 - 真机过程、截图与这台设备输入法的触摸坐标观察见
   `docs/investigations/relay-only-2026-12-01/evidence/commands-2026-12-01.txt`。
 
-## 8. 已完成与仍未做（未做的不得当成已完成）
+## 8. 界面视觉：token 与三处基础视觉
+
+手机是自绘 UI，外观只有一个来源：`mobile/tokens.go` 给尺寸与面，`mobile/controls.go` 给四种
+共享外观（顶栏入口、动作按钮、会话行、消息气泡）。屏幕（`view.go`）只说显示什么、放在哪、
+是什么状态，不写圆角、字号或灰色——与桌面设置页同一条规矩（`docs/ui-controls.md`）。
+
+### 8.1 token
+
+| 组 | 值 | 字段 |
+| --- | --- | --- |
+| 页边距 / 间距 / 小间距 | 16 / 12 / 4 | `PagePadding`、`Gap`、`GapSmall` |
+| 点按目标 / 按钮圆角 / 按钮横向内边距 | 44 / 10 / 16 | `TapTarget`、`ButtonRadius`、`ButtonPadX` |
+| 顶栏入口横向内边距 / 行内上下留白 / 发丝线 | 8 / 10 / 0.5 | `BarPadX`、`RowPadY`、`Hairline` |
+| 气泡圆角 / 内边距 / 行距 / 宽度上限 | 16 / 12 / 6 / 560 | `BubbleRadius`、`BubblePad`、`BubbleGap`、`BubbleMax` |
+| 字号：说明 / 正文 / 标题 / 大标题 | 13 / 15 / 16 / 22 | `Caption`、`Body`、`Title`、`Large` |
+
+颜色不另起一套，全部由窗口主题派生：
+
+- 读者自己的气泡 = 页面背景混 14% 强调色；对方的气泡 = 主题的 `Surface`；发丝线 = `Border`
+  （见 `tokens.bubbleTint`）。
+- 主按钮的面：浅色主题直接取强调色配其 `AccentText`；深色主题的强调色配白字只有 3.7:1，
+  所以取主题自带的按下色（更深的蓝）作面、白字作标签，按下时再深一档。某个主题两者都
+  不达标时退回「浅底深字」，按下往亮处走（`accentFace`）。
+- 可读性由 `mobile/tokens_test.go` 盯着：正文在每个气泡面 ≥ 4.5:1、页面上的说明文字与
+  顶栏入口 ≥ 4.5:1、主按钮标签在静止面与按下面上都 ≥ 4.5:1，两个气泡与页面彼此相差
+  ≥ 8/255。改颜色先跑它，别靠眼睛。
+
+### 8.2 消息气泡
+
+`messageBubble`：作者行（作者名 + 复制入口）留在页面上，正文装在气泡里；读者的消息在右、
+宿主的在左；工具摘要作为一行小字留在气泡内（用正文色，不用 `TextMuted`——说明文字在气泡上
+要读得清）。气泡在宽窗下停在 560 DIP：改前一行横跨约 2100 px
+（`docs/investigations/mobile-visual-2026-12-01/before.md`）。
+
+### 8.3 会话行
+
+`conversationRow`：标题最多两行、副标题一行；行间是起于标题左缘的 0.5 DIP 发丝线，最后一
+行下面不画线；按下有面色（`SurfacePressed`），无障碍树里整行是一个 `button`、名字是
+「标题, 副标题」。
+
+改前用的是 MyGo 的 `mobile.ListRow` + `ui.Divider`：长标题折成三行、把副标题也挤成两行，
+分隔线满宽 1 DIP。
+
+### 8.4 按钮
+
+`actionButton`（动作按钮）与 `barEntry`（顶栏的「新建」「返回」「断开连接」）：
+
+- 点按目标 44 DIP，圆角与内边距取自 token；
+- 按下换面色（Material 的状态层就是这一层色）；
+- 做不了的动作**看得见**：`Disabled` 画半透明、不响应点按，无障碍树里也报 `disabled`。
+  现在会禁用：连接中（连接）、新建中（新建）、停止中（停止）、门禁运行中（开始）、
+  输入框为空（发送）。
+
+改前顶栏那三个字是 `ui.Text(...).OnClick`：没有面色、没有按下反馈，高度只有文字那么高。
+
+### 8.5 证据与验证
+
+| 项 | 入口 | 说明 |
+| --- | --- | --- |
+| 三形态 × 明暗两套渲染 | `GCODE_SHAPES_DIR=<dir> go test ./mobile -run TestRenderShapes` | 产物 `*-dark.png` 为深色；`shapes.json` 多一个 `appearance` 字段。**只证明几何**，不是视觉证据 |
+| token 与对比度 | `go test ./mobile -run 'TestBubbleText\|TestTheTwoBubbles\|TestThePhoneKeepsOneScale'` | 明暗两套主题 |
+| 三处基础视觉 | `go test ./mobile -run 'TestAnActionButton\|TestADisabledButton\|TestATopBarEntry\|TestTheTopBarKeeps\|TestSendFollows\|TestTheListSeparates\|TestARowShows\|TestTheRowsName\|TestAMessageStops\|TestTheReadersMessage'` | 按下/禁用按像素、发丝线按像素、气泡宽度与配色、窄窗顶栏 |
+
+具体记录见 `docs/investigations/mobile-visual-2026-12-01/visual-layer.md`。
+
+仍未验证：
+
+1. **真机没有复验这一个阶段**：气泡折行、真实字体度量下的按下态与深色，都只有渲染器与单测；
+   真机取证留到视觉层的验收跑。
+2. **800×360 横屏的输入行仍在滚动内容里**：`TestRenderShapes` 在这一格仍报「composer 不在
+   行中央」，改前就是这样。把输入行改成固定页脚要一起处理软键盘遮挡（窗口 bottom inset），
+   属于布局那一步，本阶段没动。
+3. **深色是否跟随系统**：手机窗口拿不拿得到深色主题由 MyGo 与系统决定；本阶段只保证拿到
+   深色时各处都能看（上面三条命令 + 渲染图）。
+
+## 9. 已完成与仍未做（未做的不得当成已完成）
 
 已完成（2026-12-01 真机，证据见 `docs/investigations/mygo-mobile-2026-12-01/`）：
 配对、会话列表、经公网直连宿主完成一轮真实任务（图书系统，真实供应商）、对话回看、

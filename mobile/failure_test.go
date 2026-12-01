@@ -12,7 +12,7 @@ import (
 )
 
 // 手机把连接失败交给读者能读懂的句子，原始错误留在下面：界面语言是中文时，
-// 一句话都不能是英文（docs/mobile-client.md §8.7）。
+// 一句话都不能是英文（docs/mobile-client.md §9.7）。
 func TestFailuresArePhrasedInTheReadersLanguage(t *testing.T) {
 	a := newApp()
 	a.language = i18n.Chinese
