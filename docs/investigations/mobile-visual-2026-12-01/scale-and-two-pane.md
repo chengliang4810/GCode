@@ -1,0 +1,88 @@
+# 刻度对齐与横屏双栏：真机补验（2026-12-01）
+
+本轮只做两件用户明确要求、上一轮漏掉的事：**token 刻度**与**横屏双栏**。前面几轮的
+改前/改后基线、三处视觉、深色与按下/禁用取证见 `before.md`、`visual-layer.md`、`after.md`；
+本文只记这两项，以及它们暴露出的一处实测限制。
+
+## 1. token 刻度（按用户规格）
+
+| 项 | 上一轮 | 本轮 |
+| --- | --- | --- |
+| 间距阶梯 | 4 / 12 / 16（缺 8、24） | **4 / 8 / 12 / 16 / 24**（`GapSmall` / `GapMid` / `Gap` / `PagePadding` / `Section`） |
+| 字阶 | 13 / 15 / 16 / 22 | **11 / 13 / 15 / 17**（`Caption` / `Body` / `Label` / `Title`） |
+| 圆角 | 10（按钮）/ 16（气泡） | 不变 |
+| 语义色 | 全部由窗口主题派生 | 不变 |
+
+语义落点（`mobile/tokens.go` 注释即为规则）：
+
+- `Caption` 11 —— 作者名、工具摘要、列表副标题；
+- `Body` 13 —— 消息正文；
+- `Label` 15 —— 会话行标题、空状态标题；
+- `Title` 17 —— 页面标题（连接页、宽窗右侧无会话时的占位）；
+- `GapMid` 8 —— 气泡内部元素之间（`BubbleGap` 同步由 6 改为 8）；
+- `Section` 24 —— 连接页各分节之间。
+
+代码里不再有裸数字的 `Padding`/`FontSize`（`grep -c 'Padding([0-9]\|FontSize([0-9]' mobile/view.go` = 0）。
+`tokens_test.go` 的两处断言随之更新：字号阶梯改为 11<13<15<17，最小字号下限从桌面端的
+12 pt 降到手机自己的 11 pt，并在注释里写明"11 只用于作者名与工具摘要，不用于正文"。
+
+本机验证：
+
+```console
+$ go build ./...          # 通过
+$ go test ./mobile        # ok gcode/mobile 0.737s
+```
+
+## 2. 横屏双栏（真机出现）
+
+断点取 **600 dp**（`WideAt`），列表宽 280 dp（`ListWidth`），不是先前建议的 840：
+竖屏 360 dp 走单栏，横屏 800 dp 走双栏 —— 这正好对上"手机竖屏单栏、横屏双栏"。
+
+真机证据（OPPO PDKM00，横屏 2400×1080，应用窗口 `[112,0][2156,1080]`）：
+
+| 文件 | 字节 | 内容 |
+| --- | --- | --- |
+| `evidence/after-scale-landscape.png` | 215539 | **左右并排**：左侧会话列表（顶栏「新建 / 断开连接」、宿主行、多行会话带副标题与发丝线），右侧转录（「你」的 `hello` 在右、`GCode` 的回复在左，各带气泡底色） |
+
+并排的两侧各自有独立滚动区域，右侧顶栏显示当前会话标题；左侧选中行有面色差。
+
+## 3. 横屏下的两项交互（逐项）
+
+| 交互 | 操作 | 结果 |
+| --- | --- | --- |
+| 切换会话 | 横屏点左侧列表第 2 行（`(469,450)`） | **生效**：右侧转录内容随之更换（截图 188 891 → 216 080 字节） |
+| 复制 | 横屏点消息作者行右侧「复制」（`(2117,408)`） | **生效**：入口就地变「已复制」，画面变化（216 080 → 216 592 字节）；后续点输入框未弹出键盘，所以没有做粘贴回读，见 §5 |
+
+## 4. 竖屏
+
+| 文件 | 字节 | 内容 |
+| --- | --- | --- |
+| `evidence/after-scale-portrait-sessions.png` | 391549 | 竖屏单栏列表；刻度变小后首屏可见行数增加 |
+| `evidence/after-scale-portrait-transcript.png` | 114987 | 竖屏转录；气泡宽度按 560 dp 上限折行 |
+
+## 5. 未验证 / 限制（不得当成已完成）
+
+1. **英文界面未真机验证**：`mobile/app.go` 的 `language` 来自系统语言，应用内没有切换入口；
+   改 Android 系统语言需要 root（`persist.sys.locale`），这台 OPPO 无 root。所以
+   「横屏 + 英文」与「竖屏 + 英文」两项都**未验证**。
+2. **Pad 真机未验证**：没有平板设备，`adb shell wm size` 被拒（无 root / 无 WRITE_SETTINGS）。
+   平板的双栏只有无窗口渲染（`after-transcript-tablet.png` 与 `shapes.json`），
+   **不构成真机视觉证据**。需要用户豁免或提供一台平板。
+3. **横屏 uiautomator dump 失败**：转屏后 `uiautomator dump` 只写出 56 字节（不是合法 XML），
+   本轮改用截图字节差与像素位置判断；竖屏的 dump 仍可用（见 `before.md`）。
+4. **横屏复制未做粘贴回读**：点输入框没有弹出键盘（横屏下输入行位置见 `after.md` §5），
+   所以只能证明"入口可点且有反馈"，不能证明剪贴板内容正确；竖屏那一条已在
+   `docs/investigations/mobile-copy-2026-12-01/report.md` 做过逐字符核对。
+
+## 6. 复现
+
+```sh
+A="adb -s 192.168.31.184:5555"          # 或 scripts/android-wireless.sh adb
+JAVA_HOME=D:/dev/jdk17 go tool mygo build -platform android/arm64 ./mobile
+$A install -r build/mobile/android/gcode-0.0.10.apk
+$A shell am start -a android.intent.action.VIEW \
+  -d 'gcode://connect?host=wss%3A%2F%2Fgcode.yixi.top%3A27656%23wpocworx'
+$A shell cmd window user-rotation lock 1   # 横屏 → 双栏
+$A exec-out screencap -p > landscape.png
+$A shell cmd window user-rotation lock 0
+```

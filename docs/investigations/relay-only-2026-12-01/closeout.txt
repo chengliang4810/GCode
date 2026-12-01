@@ -1,14 +1,23 @@
-# 收口（2026-12-01 09:30）
+# 收口（2026-12-01 11:20）
 
 ## HEAD 与提交
 ```
-HEAD: 9b77bcfa893b7cfb8265f6c5b598d0a54adbd420
-总数（相对 origin/main）: 121
+HEAD: 871b28f7cdad5661fe3661be40ddcd338ddf9e7b
+总数（相对 origin/main）: 137
 ```
 
 ## git status
 ```
  M docs/investigations/relay-only-2026-12-01/closeout.txt
+?? docs/investigations/mobile-visual-2026-12-01/evidence/after-scale-landscape-copied.png
+?? docs/investigations/mobile-visual-2026-12-01/evidence/after-scale-landscape-copy-paste.png
+?? docs/investigations/mobile-visual-2026-12-01/evidence/after-scale-landscape-copy.png
+?? docs/investigations/mobile-visual-2026-12-01/evidence/after-scale-landscape-switch.png
+?? docs/investigations/mobile-visual-2026-12-01/evidence/after-scale-landscape.png
+?? docs/investigations/mobile-visual-2026-12-01/evidence/after-scale-landscape.xml
+?? docs/investigations/mobile-visual-2026-12-01/evidence/after-scale-portrait-sessions.png
+?? docs/investigations/mobile-visual-2026-12-01/evidence/after-scale-portrait-transcript.png
+?? docs/investigations/mobile-visual-2026-12-01/scale-and-two-pane.md
 （空即干净）
 ```
 
@@ -16,9 +25,14 @@ HEAD: 9b77bcfa893b7cfb8265f6c5b598d0a54adbd420
 ```
 build_exit=0
 vet_exit=0
-ok  	gcode/mobile	0.705s
-ok  	gcode/internal/contracts	0.052s
+ok  	gcode/mobile	(cached)
+ok  	gcode/internal/contracts	(cached)
 ok  	gcode/internal/relay	(cached)
-ok  	gcode/internal/relaydial	(cached)
-ok  	gcode/cmd/gcode-server	1.380s
+```
+
+## 刻度与双栏
+```
+96:		PagePadding: 16, Gap: 12, GapSmall: 4, GapMid: 8, Section: 24,
+17:	// The window's width ruler, in DIPs. Below WideAt one pane fills the
+19:	// by side. WideAt is Narrowest plus the list's own width, so the
 ```
