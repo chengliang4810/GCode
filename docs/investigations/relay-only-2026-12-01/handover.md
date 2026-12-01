@@ -80,13 +80,13 @@ curl: (7) Failed to connect to gcode.yixi.top:27655 after 2062 ms: Could not con
 ### 3.4 未验证（不得当成已完成）
 
 1. **长会话 scoped 首帧体积**：打开会话的订阅带整份会话正文，协议 §5.1 的
-   "外壳 + 尾部裁剪"未实现（`docs/mobile-client.md` §6.5）。
+   "外壳 + 尾部裁剪"未实现（`docs/mobile-client.md` §8.5）。
 2. **桌面端经公网中继连真实宿主跑一轮**：`cutover.md` §6 第 2 条（经中继首次配对已有本机用例，
    见 `docs/investigations/relay-pairing-2026-12-01/report.md` §6 第 5 条）。
 3. **证书续期后宿主换证书**：未演练，宿主需重启换证书（`cutover.md` §6 第 4 条）。
 4. **帧率**：本轮未重测；上一轮数字未达标，判分基准待定（`requirements-host-mobile.md` §7）。
 5. **平板真机、`idle`/`fling` 场景、历史分页、富内容、重连与通知**：
-   `docs/mobile-client.md` §6 第 2、4–8 条。横屏真机截图已于 2026-12-01 取得
+   `docs/mobile-client.md` §8 第 2、4–8 条。横屏真机截图已于 2026-12-01 取得
    （`docs/investigations/mobile-shapes-2026-12-01/report.md` §2），平板仍不可得。
 6. **`-race`**：本机无 gcc/cgo，跑不了；Linux 侧需另跑。
 
@@ -141,11 +141,11 @@ curl -sS --noproxy '*' https://gcode.yixi.top:27656/healthz
 0. **先修 §9.4 的回归**：连接重建后发送会把对话清空。第一步不是改代码，是加桩确证
    重连后对话页订阅的 scope（宿主 `Subscribe`/`publish` 打 `(subID, scope, kind,
    messages 条数)`，或手机侧打印 `connection.connected` 后的首帧）；候选路径见 §9.4。
-1. scoped 首帧按"外壳 + 尾部"裁剪，给长会话一个体积上界（`docs/mobile-client.md` §6.5）。
+1. scoped 首帧按"外壳 + 尾部"裁剪，给长会话一个体积上界（`docs/mobile-client.md` §8.5）。
 2. 桌面端经公网中继连真实宿主跑一轮（`cutover.md` §6 第 2 条）。
 3. 门禁运行器切 SurfaceFlinger、`idle`/`fling` 场景、平板真机截图
-   （`docs/mobile-client.md` §6 第 1–2、4 条）。横屏真机截图已完成。
-4. 历史分页、富内容、重连与通知（`docs/mobile-client.md` §6 第 5–8 条）。
+   （`docs/mobile-client.md` §8 第 1–2、4 条）。横屏真机截图已完成。
+4. 历史分页、富内容、重连与通知（`docs/mobile-client.md` §8 第 5–8 条）。
 5. 手机端「停止」与「新建会话」入口：**先等业主决定是否进 v1**（§9.3），
    不是在现有界面上补一个按钮就算完——两者都需要手机端下发 run 级/会话级命令。
 
