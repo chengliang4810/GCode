@@ -42,7 +42,7 @@
 
 两次之后手机都能收发。**但有回归**：见 §2.2。
 
-### 2.2 回归：中继/宿主重启后发送，会话正文被清空
+### 2.2 回归（2026-12-01 已修）：中继/宿主重启后发送，会话正文被清空
 
 重启中继或宿主之后（手机自动重连、界面没有任何提示），在对话页发送一条消息，
 2 秒内整页变成「这个对话还没有消息。」，历史全部看不见，45 秒仍不回来；
@@ -72,6 +72,52 @@ scope 过滤后的投影。因此只要宿主把这条订阅当成无 scope，�
 已持正文整段盖掉——snapshot 那层保护挡不住。这不是"机制已定位"：宿主侧 scope 为何为空
 仍未证实，也没有抓包或加桩；下一轮第一步是加桩确证（见 `handover.md` §9.4）。
 
+**根因（一句话）**：`messages` 是唯一按订阅 scope 过滤的补丁区段，而客户端把「这一段
+没点名这条会话」读成「这条会话现在没有正文」——连接被重建后宿主的内存投影可能暂时不含
+该会话（引用归零被卸载，`internal/engine/session_views.go:150` 的 `evictSessionLocked`
+会 `delete(e.state.Messages, id)`），这一帧的 `messages` 域就是空的，整段替换
+（`internal/contracts/patch.go:284-294`，改前）把客户端正在读的历史抹掉。快照分支有
+`messagesUnchanged` 声明「这一段没带」（`internal/contracts/fold.go:64-66`），补丁分支
+没有等价声明，所以那一层保护挡不住——与 §2.2 上一段推断的代码事实一致，只是这次落到
+了「客户端如何读一段缺会话的 `messages` 域」这个契约问题上，不必先证伪宿主侧时序。
+
+**修法（两半，b 为主、a 兜底）**：
+
+- **b 契约层**：`ApplyPatchReport` 对 `messages` 域改为按会话合并（`mergeCarriedBodies`）。
+  域里点名的会话照实覆盖（空列表仍然清空——那才是宿主在说「现在没有正文」），没点名的
+  保留客户端已持正文。这条覆盖所有路径：中继/宿主重启、慢消费者重建、屏幕外会话，以及
+  第二个宿主客户端。
+- **a 客户端兜底**：`mobile/link.go` 新增 `reopen`：读循环收到 `connection.connected`
+  （只由客户端自己的重连循环发出）且当前仍在会话页时，用同一 scope 重新 open 一次，
+  让宿主重新加载并带上这条会话的正文。
+
+只做 b 也能挡住清空；a 是让「重连后宿主的内存视图重新包含这条会话」，两者互补。
+
+**回归测试**（`mobile/resubscribe_test.go`）：
+
+- `TestSendAfterTheConnectionWasRebuiltKeepsTheTranscript` —— 打开会话并显示历史 →
+  `connection.disconnected` / `connection.connected`（重建）→ 发送触发的 `queue.changed`
+  与 `run.started` 带一段**没点名该会话**的 `messages` 域 → 断言历史仍在。
+  修复前失败输出：
+  `resubscribe_test.go:78: a messages section that names no conversation cleared "s1": []`
+- 对照用例（修复前后都通过）：`TestMessagesSectionThatNamesAConversationStillClearsIt`
+  （点名 + 空列表仍然清空）、`TestDeletingAConversationDropsItsBodies`（删除会话）。
+- 链路用例：`TestReopeningAfterAReconnectResubscribesToTheOpenConversation`（真实中继 +
+  真实宿主端 + mock 核心），断言列表页重连不开会话订阅、会话页重连重新订阅同一 scope。
+
+`go test ./internal/engine ./internal/contracts/... ./internal/remote ./mobile` 全绿。
+engine 侧 `TestPatchEntryOpsFollowRealSites`、`TestPatchSiteSequenceRebuildsTheSectionsItNames`
+等逐帧重建测试要求「订阅者视图与宿主逐字节一致」，合并规则必须保留空段为 `{}`（而不是
+`nil`），否则那组测试会红——这也说明改动没有把「这一段确实为空」一起饶过。
+
+**真机结果（2026-12-01 07:53 与 08:02，真机 + 真实宿主 + 中继）**：重启宿主与重启中继各
+一次，每次等手机自动重连后在对话页发送，`t+2 s` 与 `t+45 s` 截图里历史全程在屏，新消息
+与宿主回复都到达，**没有任何一刻出现「这个对话还没有消息。」**。四张截图
+`evidence/host-restart-send-2s.png`（200 264 B）、`host-restart-send-45s.png`（199 682 B）、
+`relay-restart-send-2s.png`（185 564 B）、`relay-restart-send-45s.png`（182 731 B），
+另有回复到达后的两张与输入过程截图。操作序列、字节与 `healthz` 计数见
+`evidence/resubscribe-2026-12-01.txt`。
+
 「断开重连后不复现」只有一次样本（07:10），不足以说明这是分界线，只是它与另外三次的
 唯一差别。
 
@@ -100,7 +146,7 @@ scope 过滤后的投影。因此只要宿主把这条订阅当成无 scope，�
 | 新建会话 | **不可用：手机端没有新建入口**。会话页只有「断开连接」与每一行会话；会话由宿主创建，手机端只显示 | 实测（控件清单 `evidence/checks-list-controls.txt` + 源码 `mobile/`） |
 | 停止 | **不可用：对话页没有停止入口**。可点控件只有返回、断开连接、每条「复制」、发送；`mobile/` 里也没有 run 级命令的下发路径 | 实测（`uiautomator dump` 全量控件 + `mobile/app.go` 的动作清单） |
 | 复制文本 | **已实现**（2026-12-01）：每条消息作者行右侧一个「复制」，点按把该条正文写进系统剪贴板并就地变「已复制」1.5 秒；真机点按后粘回输入框，`uiautomator` 读到的 EditText 与那条回复逐字相等 | 实测（真机 + 单测，见 `docs/investigations/mobile-copy-2026-12-01/` 与本轮 `evidence/checks-07..09`） |
-| 发送（重启之后） | **部分可用**：消息送达宿主、回复也会生成，但发送瞬间正文被清空，需返回列表再进入才看得到 | 实测，缺陷见 §2.2 |
+| 发送（重启之后） | **可用**（2026-12-01 已修）：重启宿主、重启中继各一次，之后在对话页发送，历史全程在屏、回复照常到达；修复前同序列 5 次发送里 3 次清空。缺陷与修法见 §2.2 | 实测（真机 + 真实宿主 + 中继，`evidence/resubscribe-2026-12-01.txt`） |
 
 **未验证**：英文界面下五项交互没有逐项点（单测覆盖渲染，真机只点了中文界面）；
 横屏下五项交互没复点（横屏本轮只验证首帧与键盘）；「停止」「新建会话」不是"未验证通过"，
@@ -111,7 +157,8 @@ scope 过滤后的投影。因此只要宿主把这条订阅当成无 scope，�
 1. **横屏首帧黑屏**：真机可用但体验破相，需改 vendored MyGo 表面尺寸路径。**2026-12-01 已修**：补丁 26 在 Surface 尺寸变化后补一帧，真机不触摸直接出画，见 `docs/investigations/mobile-rotation-fix-2026-12-01/`。
 2. **平板真机未验证**：目前只有无窗口渲染，不能代表真机视觉。
 3. **恢复耗时已量化**（2026-12-01）：重启中继 1.48 s、重启宿主 1.50 s 手机重新订阅上
-   （§2.1）。但**重启之后发送会把正文清空**（**未修**），这是 `device.md` §6.1 的残余路径，见 §2.2。
+   （§2.1）。重启之后发送把正文清空的问题**已于 2026-12-01 修复**（契约层按会话合并 +
+   重连后重新进入会话），真机两次重启后各发送一条均未复现，见 §2.2。
 4. **四类错误里三类未真机实测**（证书不符、token 失效、宿主离线）。
 5. **手机端没有停止与新建会话入口**（§4）：远程客户端目前只能读列表、进会话、发消息、
    复制正文；「停止一个正在跑的 run」与「新建会话」都只在桌面端。这两项不是"未验证通过"，

@@ -22,7 +22,11 @@ a patch the applier cannot merge is reported, not guessed at.
 - `upsert` writes one list entry: an existing id is overwritten in place (its slot
   never moves), a new id is inserted where `position` says.
 - `remove` deletes by id; an absent id is counted as a no-op, not a failure.
-- `messages` uses `upsertMessage`/`removeMessage` with `sessionId`.
+- `messages` uses `upsertMessage`/`removeMessage` with `sessionId`. A whole
+  `messages` domain is folded per conversation, not replaced: the section is the
+  one a host filters by subscription scope, so a conversation it does not name was
+  not carried by this frame and the client keeps what it holds; a conversation it
+  does name is authoritative, an empty list included.
 - `position` is `head`, `tail` (default, equal to an empty value) or `index:<n>`
   (out of range falls back to tail; only plain decimal digits are accepted).
   Unknown spellings fail the whole frame with a typed error
@@ -36,7 +40,12 @@ marked `filesUnchanged`/`workflowRunsUnchanged`/`automationRunsUnchanged` for
 that subscriber. `Messages` is the same idea with a scope reason: a snapshot
 carries bodies only for the conversations the subscription is scoped to, so the
 host marks `messagesUnchanged` when it carries none and the client keeps what it
-holds. The desktop shell and the remote client mirror call it, and a
+holds. A patch's `messages` domain needs the same reading for the same reason, and
+its shape carries the answer per conversation instead of in a flag: a section that
+names a conversation replaces its bodies, a section that names none keeps every
+body the client already holds (`internal/contracts/patch.go`, `mergeCarriedBodies`).
+That is what stops a metadata frame sent right after a rebuilt connection from
+clearing a transcript the person is reading. The desktop shell and the remote client mirror call it, and a
 client must never grow a second "recompute everything from a snapshot" path.
 
 ## Ownership and events
