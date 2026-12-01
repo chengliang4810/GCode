@@ -208,6 +208,7 @@ adb shell "am start -a android.intent.action.VIEW \
 | 点按目标 / 按钮圆角 / 按钮横向内边距 | 44 / 10 / 16 | `TapTarget`、`ButtonRadius`、`ButtonPadX` |
 | 顶栏入口横向内边距 / 行内上下留白 / 发丝线 | 8 / 10 / 0.5 | `BarPadX`、`RowPadY`、`Hairline` |
 | 气泡圆角 / 内边距 / 行距 / 宽度上限 | 16 / 12 / 6 / 560 | `BubbleRadius`、`BubblePad`、`BubbleGap`、`BubbleMax` |
+| 宽度刻度：最窄窗口 / 双栏断点 / 列表栏宽 | 320 / 600 / 280 | `Narrowest`、`WideAt`、`ListWidth` |
 | 字号：说明 / 正文 / 标题 / 大标题 | 13 / 15 / 16 / 22 | `Caption`、`Body`、`Title`、`Large` |
 
 颜色不另起一套，全部由窗口主题派生：
@@ -249,13 +250,37 @@ adb shell "am start -a android.intent.action.VIEW \
 
 改前顶栏那三个字是 `ui.Text(...).OnClick`：没有面色、没有按下反馈，高度只有文字那么高。
 
-### 8.5 证据与验证
+### 8.5 宽窗双栏
+
+窗口宽度 ≥ `WideAt`（600 DIP）时，会话列表页与对话页合成一个双栏外壳：左栏是会话列表，
+右栏是打开的会话（`mobile/app.go` 的 `panesView`，`mobile/view.go`）。
+
+- **断点是宽度刻度的一部分**：`WideAt` = `Narrowest`（320，顶栏保住标题的最窄窗口）+
+  `ListWidth`（280），所以右栏在断点处正好 320 DIP，不会比最窄窗口更窄；
+  断点落在竖屏手机（360）与横屏/平板（800）之间，同一批用例两种形态各取其一。
+  所有布局 token 在 2 DIP 网格上（`TestTheLayoutSitsOnOneGrid`）。
+- **左栏是同一条列表**：同一个 `PagePadding`、同一行高、同一条起于标题左缘的发丝线；
+  右缘发丝线是左栏自己的右边框，`ListWidth` 是含分隔线的整列宽度。宽窗里打开的会话行
+  落在 `Surface` 面色上、无障碍树带 `checked`；窄窗列表不加面色（与第 2 步逐字节相同）。
+- **右栏是同一份转录**：`transcriptPane` 由窄窗与宽窗共用，气泡、作者行、复制入口、
+  输入行不另写一份。没有打开会话时右栏居中说明「还没有打开对话」，不显示空转录；
+  `notice` 也显示在这里。
+- **顶栏整窗一条**：标题是打开的会话名（没有打开时是「对话」），左侧「新建」、右侧
+  「断开连接」；宽窗没有「返回」，因为列表一直在。点击一行仍走 `a.open`（切换
+  `screen` 并把订阅指向该会话），宽窗只改变怎么画，不改变命令与订阅链路；旋到窄窗时
+  直接落到带「返回」的转录页。
+
+窄窗（竖屏手机）保持两页：列表整页 → 会话整页。同一批无窗口渲染里，竖屏列表与会话图
+与视觉层第 2 步归档图逐字节相同。
+
+### 8.6 证据与验证
 
 | 项 | 入口 | 说明 |
 | --- | --- | --- |
 | 三形态 × 明暗两套渲染 | `GCODE_SHAPES_DIR=<dir> go test ./mobile -run TestRenderShapes` | 产物 `*-dark.png` 为深色；`shapes.json` 多一个 `appearance` 字段。**只证明几何**，不是视觉证据 |
 | token 与对比度 | `go test ./mobile -run 'TestBubbleText\|TestTheTwoBubbles\|TestThePhoneKeepsOneScale'` | 明暗两套主题 |
 | 三处基础视觉 | `go test ./mobile -run 'TestAnActionButton\|TestADisabledButton\|TestATopBarEntry\|TestTheTopBarKeeps\|TestSendFollows\|TestTheListSeparates\|TestARowShows\|TestTheRowsName\|TestAMessageStops\|TestTheReadersMessage'` | 按下/禁用按像素、发丝线按像素、气泡宽度与配色、窄窗顶栏 |
+| 宽窗双栏与刻度 | `go test ./mobile -run 'TestAWideWindow\|TestTheWideLayout\|TestTheOpenConversation\|TestANarrowWindow\|TestTheLayoutSits'` | 800×1280 与 800×360 双栏、599/600 断点、选中面色与 `checked`、窄窗单栏、2 DIP 网格 |
 
 具体记录见 `docs/investigations/mobile-visual-2026-12-01/visual-layer.md`；
 改后真机验收（APK `40281f34…`，20 个真机文件 = 截图与无障碍树，宿主 `wpocworx`）见同目录 `after.md`，
@@ -266,12 +291,16 @@ adb shell "am start -a android.intent.action.VIEW \
 横屏气泡宽 536 dp（改前一行约 2100 px）、行间发丝线起于标题左缘 16 dp。
 第 2 步落地时列的「真机没验证」三条中，按下态与深色跟随系统两项就此补齐。
 
+宽窗双栏（视觉层第 3 步）没有真机：只在渲染器与本机用例里验证过。
+实现、刻度依据、渲染证据与边界见 `docs/investigations/mobile-layout-2026-12-01/report.md`。
+
 仍未验证：
 
 1. **横屏滚到底时输入行被内容顶出**：`TestRenderShapes` 在 `800×360` 横屏这一格报
    「composer 不在行中央」，真机同向复现——横屏滑到底只露出 57 px 输入框上沿
-   （`after.md` §5），改后比改前更明显，因为气泡让内容更高。根因是输入行与正文一起放在
-   滚动内容里；改成固定页脚要一起处理软键盘遮挡（窗口 bottom inset），属布局步骤。
+   （`after.md` §5），改后比改前更明显，因为气泡让内容更高。宽窗双栏（§8.5）把会话栏再缩到
+   520 DIP，横屏这一格仍报同一句失败。根因是输入行与正文一起放在滚动内容里；改成固定页脚
+   要一起处理软键盘遮挡（窗口 bottom inset），属固定页脚步骤。
 2. **长会话 + 软键盘**：只测了空会话（输入行在顶部、未被键盘遮住）；长会话里两者同时出现
    没有取证，同样等固定页脚。
 3. **平板视觉**：`wm size` 在真机上被拒，只有无窗口渲染；它证明布局能构建，**不是**视觉证据。
@@ -304,6 +333,12 @@ adb shell "am start -a android.intent.action.VIEW \
 行间发丝线、横屏气泡 536 dp），改前基线 `docs/investigations/mobile-visual-2026-12-01/before.md`、
 改后 `after.md`、实现与边界 `visual-layer.md`。
 
+已完成（2026-12-01，视觉层第 3 步，§8.5）：宽屏双栏与宽度刻度。窗口 ≥ 600 DIP 时列表与
+打开的会话并排（左栏 280、右缘发丝线），打开的会话行落在 `Surface` 面色且无障碍带 `checked`，
+没有打开时右栏说明「还没有打开对话」；窄窗仍是原来的两页，渲染与第 2 步归档图逐字节相同。
+没有真机：证据是无窗口渲染与本机用例，含一处既有失败（横屏输入行被顶出，归固定页脚步骤）。
+实现、刻度依据与证据见 `docs/investigations/mobile-layout-2026-12-01/report.md`。
+
 以下仍未做：
 
 1. **门禁运行器未切到 SurfaceFlinger**：`scripts/mobile-frame-gate` 仍用 `gfxinfo`
@@ -330,7 +365,7 @@ adb shell "am start -a android.intent.action.VIEW \
    的原文保留在第二行不翻译；手机端自己的错误文案已全部走 i18n。仍未做的是按**错误码**
    翻译宿主错误：宿主 `error` 帧目前只发文本，没有稳定的码可映射。
 8. **后台与通知**：断开后不重连、不订阅通知，重连是用户点的动作。
-9. **视觉布局与深色强调色（2026-12-01 改后真机发现）**：宽屏仍是单栏、输入行仍随内容滚动
-   （横屏被顶出，见 §8.5）；深色下强调色仍是浅色那一支 `(0,102,139)`，对深色页面只有
-   2.76:1，顶栏入口与「复制」偏暗。改前顶栏就是同一颜色，不是第 2 步引入的。证据与边界见
-   `docs/investigations/mobile-visual-2026-12-01/after.md`。
+9. **视觉布局与深色强调色（2026-12-01 改后真机发现）**：宽屏双栏已做（§8.5，只有渲染证据），
+   输入行仍随内容滚动（横屏被顶出，见 §8.6）；深色下强调色仍是浅色那一支 `(0,102,139)`，
+   对深色页面只有 2.76:1，顶栏入口与「复制」偏暗。改前顶栏就是同一颜色，不是第 2 步引入的。
+   证据与边界见 `docs/investigations/mobile-visual-2026-12-01/after.md`。

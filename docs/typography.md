@@ -33,6 +33,9 @@
 `MinTextSize`（12px）以上，因此把界面字号调到 12px 时，12/13/14 三档同处 12px，
 层级改由字重与灰阶表达（副信息用 `Muted`，节标题用 500 字重），
 `internal/design/gates_test.go` 会拦截小于 12px 的界面字号字面量与已删除档位的引用。
+手机端有自己的一套尺寸刻度（`mobile/tokens.go`），不套用桌面的字号数值，但同样遵守这条
+字号下限：`Caption` 13 / `Body` 15 / `Title` 16 / `Large` 22 均为整点，
+`TestTheLayoutSitsOnOneGrid` 校验它们不低于 12 pt。
 代码、文件、Diff 与终端渲染用户内容而非界面文案，保留各自的 8–32px 绝对字号范围。
 共享控件使用 `internal/design/controls.go`，设置标题使用
 `internal/design/settings.go`，页面不得覆盖共享控件字号。
