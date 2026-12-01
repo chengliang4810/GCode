@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"os"
@@ -80,9 +81,27 @@ type link struct {
 	token   string
 	mirror  *mirror
 	frames  int
+	// createWait is the conversation a create in flight is waiting for. The host
+	// writes the request id onto the new row (Session.CreationRequestID), which
+	// is how the frame announcing it is recognised without carrying the request
+	// id itself.
+	createWait *createWait
 	// changed is called after every frame that changed the projection, from the
 	// reading goroutine. It only schedules a repaint; it never touches UI state.
 	changed func()
+}
+
+// createWait is one conversation.create request the reading goroutine answers
+// when the host's row appears with its request id.
+type createWait struct {
+	requestID string
+	result    chan createResult
+}
+
+// createResult is what the reading goroutine hands back to a create in flight.
+type createResult struct {
+	sessionID string
+	err       error
 }
 
 func newLink() *link {
@@ -131,6 +150,21 @@ func (l *link) transcript(sessionID string) []transcriptRow {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return transcriptRows(l.mirror.state.Messages[sessionID])
+}
+
+// runState reports whether the host is running a turn in one conversation and
+// whether it is already cancelling it, which is what the transcript's stop
+// entry shows and why a second request is not sent.
+func (l *link) runState(sessionID string) (running, stopping bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	switch activeRunStatus(l.mirror.state, sessionID) {
+	case contracts.RunStatusRunning:
+		return true, false
+	case contracts.RunStatusStopping:
+		return true, true
+	}
+	return false, false
 }
 
 // watch points the subscription at one conversation, or at the list when
@@ -432,6 +466,7 @@ func (l *link) read(ctx context.Context, events <-chan contracts.Event) {
 			if changed {
 				l.frames++
 			}
+			l.settleCreateLocked()
 			l.mu.Unlock()
 			if changed || err != nil {
 				l.notify()
@@ -454,6 +489,7 @@ func (l *link) stop() {
 	l.client = nil
 	l.phase = phaseIdle
 	l.host = ""
+	l.abortCreateLocked()
 	l.mu.Unlock()
 	if stream != nil {
 		stream()
@@ -484,6 +520,7 @@ func (l *link) lost(reason error) {
 	l.conn = nil
 	l.scope = nil
 	l.client = nil
+	l.abortCreateLocked()
 	l.mu.Unlock()
 	l.notify()
 }
@@ -519,6 +556,91 @@ func (l *link) send(ctx context.Context, sessionID, text string, session contrac
 		},
 	}
 	return client.Execute(ctx, command)
+}
+
+// stopRun asks the host to stop the run it is working on in one conversation.
+// The host owns the turn: the request only asks, the run record moves to
+// "stopping" and settles on the host's schedule, and the frames that follow
+// show that. Nothing is deleted — the conversation and its transcript stay.
+func (l *link) stopRun(ctx context.Context, sessionID string) error {
+	l.mu.Lock()
+	client := l.client
+	l.mu.Unlock()
+	if client == nil {
+		return fail("Not connected to a host.")
+	}
+	return client.Execute(ctx, contracts.Command{Kind: "message.stop", SessionID: sessionID})
+}
+
+// createConversation asks the host for a new conversation and returns the id it
+// created. Conversations belong to the host, so the phone names the request
+// instead of inventing a row: the host writes the request id onto the new
+// session (Session.CreationRequestID, internal/engine/commands.go), which is
+// what makes a retried command unable to create two, and what ties the row the
+// host announces to the wait below.
+//
+// It talks to the host, so callers run it off the UI thread.
+func (l *link) createConversation(ctx context.Context) (string, error) {
+	l.mu.Lock()
+	client := l.client
+	if client == nil {
+		l.mu.Unlock()
+		return "", fail("Not connected to a host.")
+	}
+	if l.createWait != nil {
+		l.mu.Unlock()
+		return "", fail("A new conversation is already being created.")
+	}
+	wait := &createWait{requestID: "create-" + rand.Text(), result: make(chan createResult, 1)}
+	l.createWait = wait
+	l.mu.Unlock()
+	defer func() {
+		l.mu.Lock()
+		if l.createWait == wait {
+			l.createWait = nil
+		}
+		l.mu.Unlock()
+	}()
+	if err := client.Execute(ctx, contracts.Command{Kind: "session.create", RequestID: wait.requestID}); err != nil {
+		return "", err
+	}
+	select {
+	case result := <-wait.result:
+		return result.sessionID, result.err
+	case <-ctx.Done():
+		return "", wrap(ctx.Err(), "The host did not answer with the new conversation.")
+	}
+}
+
+// settleCreateLocked answers a create in flight once the host's row carrying
+// its request id is in the projection. The frame that announces a new
+// conversation names the row, not the request: the id on the row is what ties
+// the two together, and nothing is reported before the projection holds it.
+func (l *link) settleCreateLocked() {
+	wait := l.createWait
+	if wait == nil {
+		return
+	}
+	for _, session := range l.mirror.state.Sessions {
+		if session.CreationRequestID != wait.requestID {
+			continue
+		}
+		l.createWait = nil
+		wait.result <- createResult{sessionID: session.ID}
+		return
+	}
+}
+
+// abortCreateLocked ends a create in flight when the connection goes away: the
+// row may never arrive, and the screen should say so instead of waiting out its
+// own deadline.
+func (l *link) abortCreateLocked() {
+	wait := l.createWait
+	if wait == nil {
+		return
+	}
+	l.createWait = nil
+	wait.result <- createResult{err: fail("Not connected to a host.")}
 }
 
 // session returns the host's record of one conversation, which a send needs for

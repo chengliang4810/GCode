@@ -235,6 +235,27 @@ func pinnedOrder(sessions []contracts.Session, id string) int {
 	return -1
 }
 
+// activeRunStatus is the status of the run the host is still working on in one
+// conversation, or "" when it has none. The transcript offers to stop exactly
+// when this is non-empty: a phone cannot cancel a turn the host has already
+// settled, and a run in "stopping" is one the host is already cancelling.
+func activeRunStatus(state contracts.Snapshot, sessionID string) string {
+	status := ""
+	var started time.Time
+	for _, run := range state.Runs {
+		if run.SessionID != sessionID {
+			continue
+		}
+		if run.Status != contracts.RunStatusRunning && run.Status != contracts.RunStatusStopping {
+			continue
+		}
+		if status == "" || run.StartedAt.After(started) {
+			status, started = run.Status, run.StartedAt
+		}
+	}
+	return status
+}
+
 func sessionTitle(session contracts.Session) string {
 	if title := session.Title; title != "" {
 		return title

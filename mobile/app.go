@@ -191,6 +191,49 @@ func (a *app) back() {
 	}()
 }
 
+// create starts a new conversation on the host and opens it. The host creates
+// the row: the phone names the request and waits for the conversation the host
+// announces (link.createConversation), then enters it like any other.
+func (a *app) create() {
+	if a.busy {
+		return
+	}
+	a.busy = true
+	a.notice = ""
+	a.repaint()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		id, err := a.link.createConversation(ctx)
+		a.win.Update(func() {
+			a.busy = false
+			if err != nil {
+				a.notice = a.describe(err)
+				return
+			}
+			a.open(id)
+		})
+	}()
+}
+
+// stopRun ends the turn the host is running in the open conversation. Only the
+// turn ends: the conversation, its transcript and the host's process all stay.
+func (a *app) stopRun() {
+	sessionID := a.openSession
+	if sessionID == "" {
+		return
+	}
+	a.notice = ""
+	a.repaint()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := a.link.stopRun(ctx, sessionID); err != nil && a.win != nil {
+			a.win.Update(func() { a.notice = a.describe(err) })
+		}
+	}()
+}
+
 // send submits the composer's text to the host. The phone stays usable while the
 // host runs the turn; the reply arrives as frames.
 func (a *app) send() {

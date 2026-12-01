@@ -77,6 +77,17 @@ func (a *app) sessionsView(c *ui.Context) {
 	t := c.Theme()
 	mobile.TopBar(c, mobile.TopBarOptions{
 		Title: a.t("Conversations"),
+		// Every conversation belongs to the host, so the phone asks the host
+		// for a new one (app.create) instead of adding a row of its own. The
+		// entry is one word on purpose: at 320 DIP an English "New conversation"
+		// squeezes the title between the two ends of the bar.
+		Leading: func() {
+			label := a.t("New")
+			if a.busy {
+				label = a.t("Creating…")
+			}
+			ui.Text(c, label).FontSize(15).TextColor(t.Accent).PaddingX(8).OnClick(a.create)
+		},
 		Trailing: func() {
 			ui.Text(c, a.t("Disconnect")).FontSize(15).TextColor(t.Accent).PaddingX(8).OnClick(a.disconnect)
 		},
@@ -183,6 +194,19 @@ func (a *app) transcriptView(c *ui.Context) {
 				ui.Row(c).Grow(1).Basis(0).Children(func() {
 					ui.TextInput(c, &a.draft).FillWidth().Placeholder(a.t("Message the host"))
 				})
+				// The stop entry is there exactly while the host is running a
+				// turn: a request the host has already settled has nothing to
+				// cancel, and a stopped one names the phase it is in
+				// (docs/investigations/relay-only-2026-12-01/polish.md §4).
+				if running, stopping := a.link.runState(a.openSession); running {
+					label := a.t("Stop")
+					if stopping {
+						label = a.t("Stopping…")
+					}
+					if ui.Button(c, label).Clicked() && !stopping {
+						a.stopRun()
+					}
+				}
 				if ui.Button(c, a.t("Send")).Clicked() {
 					a.send()
 				}

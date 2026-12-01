@@ -2,7 +2,7 @@
   "name": "GCode",
   "slug": "gcode",
   "identifier": "dev.gcode.mobile",
-  "version": "0.0.9",
+  "version": "0.0.10",
   "main": ".",
   "out": "../build/mobile",
   "urlSchemes": ["gcode"],

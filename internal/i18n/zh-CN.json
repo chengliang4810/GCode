@@ -1703,5 +1703,9 @@
   "Could not reach the host.": "连不上宿主。",
   "The host did not accept this phone's credential.": "宿主不接受这台手机的凭据。",
   "Unexpected problem: %s": "出现了意外问题：%s",
-  "Disconnected.": "已断开。"
+  "Disconnected.": "已断开。",
+  "New": "新建",
+  "Creating…": "新建中…",
+  "A new conversation is already being created.": "已经在新建一条对话了。",
+  "The host did not answer with the new conversation.": "宿主没有返回新建的对话。"
 }
