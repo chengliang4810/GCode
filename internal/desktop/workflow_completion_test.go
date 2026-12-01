@@ -1,6 +1,8 @@
 package desktop
 
 import (
+	"bytes"
+	"strings"
 	"testing"
 	"time"
 
@@ -189,6 +191,35 @@ func TestWorkflowCompletionCardsDrawNothingWithoutRuns(t *testing.T) {
 	for _, text := range tt.Texts() {
 		if text == "Workflow completed" || text == "Deliveries" {
 			t.Fatalf("a failed run leaves no completion card: %v", tt.Texts())
+		}
+	}
+}
+
+func TestWorkflowCompletionMarkdownStaysInsidePreview(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		for _, width := range []int{360, 900} {
+			run := completionRun(contracts.WorkflowStatusCompleted)
+			run.Artifacts[0].Content = "## Report heading\n\n" +
+				strings.Repeat("Report detail.\n\n", 13)
+			app := completionApp(t, run)
+			app.palette = design.Palette("rcode", dark)
+			tt := ui.NewTester(func(c *ui.Context) {
+				c.SetTheme(app.palette.UI())
+				app.prepareTranscriptMarkdown(c)
+				ui.Column(c).Fill().Children(func() {
+					app.workflowCompletionCard(c, run, 720)
+					ui.Text(c, "Next conversation message")
+				})
+			}, width, 850)
+			if !tt.HasText("Report heading") || !tt.HasText("Next conversation message") || !tt.HasText("Deliveries") {
+				t.Fatalf("missing card or adjacent content at width %d, dark=%t", width, dark)
+			}
+			before := bytes.Clone(tt.Image().Pix)
+			run.Artifacts[0].Content += "## End of long report"
+			tt.Frame()
+			if !bytes.Equal(before, tt.Image().Pix) {
+				t.Fatalf("hidden report tail changed the rendered frame at width %d, dark=%t", width, dark)
+			}
 		}
 	}
 }

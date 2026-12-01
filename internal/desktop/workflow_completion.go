@@ -51,7 +51,7 @@ func (a *App) workflowCompletionPreview(c *ui.Context, view workflow.CompletionV
 		switch {
 		case mediaType == workflow.ContentTypeMarkdown && strings.TrimSpace(view.Primary.Content) != "":
 			options := markdown.Options{Theme: a.md.Theme, Extensions: a.md.Extensions, CodeBlock: design.MarkdownCodeBlock}
-			markdown.View(c, view.Primary.Content, &options).FillWidth().MaxHeight(240)
+			markdown.View(c, view.Primary.Content, &options).FillWidth().MaxHeight(240).Clip()
 		case workflow.IsTextContentType(mediaType) && view.Primary.Content != "":
 			ui.Text(c, view.Primary.Content).FillWidth().Selectable().MaxLines(8).
 				Font(a.state.Settings.Appearance.CodeFont).
