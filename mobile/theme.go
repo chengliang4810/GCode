@@ -46,6 +46,41 @@ type tokens struct {
 	// NavHeight is the bottom navigation's: one 44 DIP tap target with 4
 	// above and below, on the same ladder as the rest.
 	NavHeight float32
+	// NavIcon is the bottom navigation's glyph: 26 DIP, over the 11 pt
+	// label the bar sets in Caption.
+	NavIcon float32
+
+	// A card is a group of settings: a white face on the page's own gray,
+	// the window's edge as its outside margin, and no margin inside it —
+	// a row draws to the card's edge so its hairline can reach it.
+	CardRadius float32
+	CardMargin float32
+
+	// One row of a card. RowHeight is a row on one line and RowTallHeight
+	// one with a subtitle under its label, both measured off the baseline:
+	// a group of three rows is 472 device pixels at 3x, which is 52 DIP a
+	// row, and the profile group of one two-line row is 72. The icon sits
+	// in its own box at the left, RowIconGap from the label, and the
+	// hairline under the row starts at the icon's right edge rather than
+	// at the window's.
+	RowHeight     float32
+	RowTallHeight float32
+	RowIcon       float32
+	RowIconGap    float32
+
+	// The primary action: a green pill the width of the page less
+	// PrimaryInset on each side, its label at Title over its own icon.
+	PrimaryHeight float32
+	PrimaryRadius float32
+	PrimaryInset  float32
+	PrimaryIcon   float32
+
+	// An empty state's mark: a rounded square painted Faint with the
+	// glyph in Card's color at EmptyGlyph, then the heading, the two lines
+	// of detail and the primary action under it.
+	EmptyMark   float32
+	EmptyRadius float32
+	EmptyGlyph  float32
 
 	// A message bubble: its corner, its room inside, the room between its
 	// parts, and the measure it stops at on a wide screen. Without that last
@@ -56,29 +91,40 @@ type tokens struct {
 	BubbleGap    float32
 	BubbleMax    float32
 
-	// Type, in points: captions are the author, the tool summary and the
-	// list's second line; body is a message; label is a row's title and an
-	// empty state's heading; title is a screen's own heading. Four steps:
-	// 11/13/15/17.
+	// Type, in points: captions are the author, the tool summary, the
+	// list's second line and the bottom navigation's label; body is a
+	// message; label is a paragraph of detail; title is a row's label, a
+	// row's value and an empty state's heading; display is a page's own
+	// title. Five steps: 11/13/15/17/20.
 	Caption float32
 	Body    float32
 	Label   float32
 	Title   float32
+	Display float32
 
 	// Faces. Muted is for what the page says about itself, never for text
-	// on a bubble. Accent is a line the page draws with (an entry in a top
-	// bar, the copy entry); AccentFill is what a primary button is made of,
-	// which a dark theme deepens so that AccentOn reads on it.
+	// on a bubble; Faint is for what the page draws rather than says — a
+	// chevron, the mark of an empty state, the icon a bar did not choose —
+	// and is too light to read as a word. Accent is the green a chosen
+	// destination and a switch fill with; AccentInk is the deeper step a
+	// green *word* needs to stay readable at 11 pt; AccentFill is what a
+	// primary button is made of, which a dark theme deepens so that
+	// AccentOn reads on it.
 	Text          ui.Color
 	Muted         ui.Color
+	Faint         ui.Color
 	Accent        ui.Color
+	AccentInk     ui.Color
 	AccentFill    ui.Color
 	AccentFillHit ui.Color
 	AccentOn      ui.Color
 	Danger        ui.Color
+	Page          ui.Color
 	Surface       ui.Color
+	Card          ui.Color
 	Hit           ui.Color
 	Border        ui.Color
+	Divider       ui.Color
 	BubbleMine    ui.Color
 	BubbleTheir   ui.Color
 }
