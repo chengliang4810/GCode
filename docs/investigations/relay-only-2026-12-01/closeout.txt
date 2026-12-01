@@ -1,24 +1,24 @@
-# 收口（2026-12-01 07:30）
+# 收口（2026-12-01 09:30）
 
 ## HEAD 与提交
 ```
-HEAD: 88fd3a0eb76f06e6da81ca6908eb5dcabf855512
-总数（相对 origin/main）: 107
+HEAD: 9b77bcfa893b7cfb8265f6c5b598d0a54adbd420
+总数（相对 origin/main）: 121
 ```
 
 ## git status
 ```
-?? docs/investigations/relay-only-2026-12-01/closeout.txt
+ M docs/investigations/relay-only-2026-12-01/closeout.txt
+（空即干净）
 ```
 
 ## 构建与测试
 ```
 build_exit=0
 vet_exit=0
+ok  	gcode/mobile	0.705s
+ok  	gcode/internal/contracts	0.052s
 ok  	gcode/internal/relay	(cached)
 ok  	gcode/internal/relaydial	(cached)
-ok  	gcode/internal/appconfig	(cached)
-ok  	gcode/cmd/gcode-server	(cached)
-ok  	gcode/mobile	(cached)
-ok  	gcode/internal/contracts	(cached)
+ok  	gcode/cmd/gcode-server	1.380s
 ```
