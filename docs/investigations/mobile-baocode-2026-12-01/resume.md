@@ -7,39 +7,47 @@
 ## 1 一句话
 
 按 BaoCode 对照重构走到「设置页卡片化」的门口：参考图与几何读数已备好，
-`mobile/theme.go` 已声明这一层要用的 token，**但一个都没接线**——
-没有任何像素因为它改变，所以它不是可验收的实现。
+`mobile/theme.go` 的 token 已**按实测定值，并接进了三处像素**（页面灰底、顶栏与
+底栏、绿字），细节见 `theme-tokens.md`；设置页的卡片、图标、右值、空态、主按钮
+仍未接线。
+
+（本节原写「一个都没接线、没有任何像素因为它改变」——那描述的是 `54251a93` 的状态，
+已被 `theme-tokens.md` 取代。）
 
 ## 2 停在哪（事实，2026-12-01 15:12）
 
 | 项 | 值 |
 | --- | --- |
 | 分支 | `feat/gqtqplv7sssh` |
-| HEAD | `54251a93` docs: 已配对后的四张对照与两处规范修正 |
-| 工作树 | 只有 `mobile/theme.go` 未提交：+53 / −7，sha256 `b7a07e59eec3…4364e941d` |
+| HEAD | 见 `git log -1`（本页写于 `54251a93`；此后 token 已定值并接线的提交在它之上） |
+| 工作树 | 干净（`git status --short` 无输出） |
 | 构建 | `go build ./mobile/... ./internal/... ./cmd/...` 通过 |
-| 测试 | `go test ./mobile ./internal/transcript ./internal/i18n` 通过（0.9 s / cached / 0.1 s） |
+| 测试 | `go test ./mobile -count=1` 通过；`mobile` 与 `internal/i18n`、`internal/transcript` 全绿 |
 | 设备 | OPPO `192.168.31.184:5555` 在线（adb devices 可见）；最新包 `build/mobile/android/gcode-0.0.10.apk`（13:53） |
 | 宿主 | 中继 `wss://gcode.yixi.top:27656#wpocworx`（地址与配对方式见 handover §2、`docs/relay.md`） |
 
-### 2.1 未提交的 `mobile/theme.go` 是什么
+### 2.1 `mobile/theme.go` 的 token 现在是什么状态
 
-它是一份**下一阶段的字段声明**，不是半成品实现：
+已不再是「声明了但没有值」：每个字段都有值，来源分三类（细节见 `theme-tokens.md`）：
 
-- 新尺寸：`NavIcon`、`CardRadius`、`CardMargin`、`RowHeight`、`RowTallHeight`、`RowIcon`、
-  `RowIconGap`、`PrimaryHeight`、`PrimaryRadius`、`PrimaryInset`、`PrimaryIcon`、
-  `EmptyMark`、`EmptyRadius`、`EmptyGlyph`；
-- 新字号：`Display`（20 pt，页标题）；
-- 新颜色：`Faint`、`AccentInk`、`Page`、`Card`、`Divider`。
+- **量出来的**：`Page #F5F5F5`、`Card #FFFFFF`、`Text #191919`、`Muted #6E6E6E`、
+  `Faint #A8A8A8`、`Divider #E3E3E3`、`Border #B8B8B8`、`Accent #07C160`；
+  `PagePadding 16`、`CardMargin 16`、`Section 24`、`RowHeight 52`、
+  `RowTallHeight 72`、`RowIcon 24`、`PrimaryHeight 48`、`PrimaryInset 48`、
+  `EmptyMark 72`、`NavIcon 22`、`Display 20`。
+- **推导或按阶梯取**（不是读数）：`AccentInk`、`AccentFillHit`、`Hit`、`CardRadius 8`、
+  `RowIconGap 12`、`PrimaryRadius 24`、`PrimaryIcon 20`、`EmptyRadius 16`、
+  `EmptyGlyph 32`，以及全部深色值。
+- **已接线的三处**：`tabView` 的页面底色、`topBar` 与底栏的底/顶线、绿字改用
+  `AccentInk`。像素由 `TestTheScreenSitsOnTheReferenceGray` 守着（读图，不是读 token）。
 
-事实约束（继续时先认这三条）：
+继续时先认这三条：
 
-1. `phoneTokens` **没有**给这些字段赋任何值，全部是零值；现在也没有使用方。
-   也就是说：拿它当「卡片已经做了」会把 0 值当成真实设计值（黑色卡片、0 高行）。
-2. 继续的第一步是给要用的字段在 `phoneTokens` 里定值、并把对比度断言加进
-   `mobile/tokens_test.go`（正文 ≥ 4.5:1、发丝线不与面色同色），再接控件。
-3. 这份改动切中了 `docs/mobile-client.md` §8.1 的口径（外观只有 `theme.go` 一个来源），
-   所以值得保留；但**未经上面的赋值与断言之前不要提交成 `feat`**。
+1. 卡片、图标、右值、空态、主按钮**仍未接线**：拿着 token 当「已经做了」，会看到
+   一层灰底上的通栏文字，不是参考那样。
+2. 白字在 `#07C160` 上是 **2.38:1**，这是参考自己的比例，断言照它写；不要把绿色
+   调深去换好看的数字，那是另一件事，要老板点头。
+3. 「阶梯」那几项（尤其 `CardRadius`）并排比对后可能都要动；动的是值，不是结构。
 
 ## 3 下一步：设置页卡片化（唯一入口）
 

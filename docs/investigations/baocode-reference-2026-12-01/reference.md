@@ -20,6 +20,10 @@ sitting beside them, not by "it renders and the tests pass".
 
 ### 颜色
 
+> **本表已被 §7 取代。** 下面是第一版目测值，实测差一档：绿是 `#07C160` 不是
+> `#00C853`，页面底是 `#F5F5F5` 不是 `#F2F2F2`。实现以 §7 与
+> `../mobile-baocode-2026-12-01/theme-tokens.md` 为准，本表留作「目测会错多少」的证据。
+
 | 用途 | 值（目测自截图） |
 | --- | --- |
 | 页面背景 | `#F2F2F2` 级浅灰（不是纯白） |

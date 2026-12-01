@@ -213,20 +213,37 @@ adb shell "am start -a android.intent.action.VIEW \
 | 间距阶梯：小 / 中 / 块间 / 页边距 / 段间 | 4 / 8 / 12 / 16 / 24 | `GapSmall`、`GapMid`、`Gap`、`PagePadding`、`Section` |
 | 点按目标 / 按钮圆角 / 按钮横向内边距 | 44 / 10 / 16 | `TapTarget`、`ButtonRadius`、`ButtonPadX` |
 | 顶栏入口横向内边距 / 行内上下留白 / 行内间距 / 发丝线 | 8 / 10 / 2 / 0.5 | `BarPadX`、`RowPadY`、`RowGap`、`Hairline` |
+| 底栏高度 / 底栏图标 | 52 / 22 | `NavHeight`、`NavIcon` |
+| 卡片圆角 / 卡片外边距 / 卡片行高 / 两行行高 | 8 / 16 / 52 / 72 | `CardRadius`、`CardMargin`、`RowHeight`、`RowTallHeight` |
+| 行内图标框 / 图标到文字 | 24 / 12 | `RowIcon`、`RowIconGap` |
+| 主按钮高 / 圆角 / 左右缩进 / 图标 | 48 / 24 / 48 / 20 | `PrimaryHeight`、`PrimaryRadius`、`PrimaryInset`、`PrimaryIcon` |
+| 空态方块 / 圆角 / 字模 | 72 / 16 / 32 | `EmptyMark`、`EmptyRadius`、`EmptyGlyph` |
 | 气泡圆角 / 内边距 / 行距 / 宽度上限 | 16 / 12 / 8 / 560 | `BubbleRadius`、`BubblePad`、`BubbleGap`、`BubbleMax` |
 | 宽度刻度：最窄窗口 / 双栏断点 / 列表栏宽 | 320 / 600 / 280 | `Narrowest`、`WideAt`、`ListWidth` |
-| 字号：说明 / 正文 / 行标题 / 页标题 | 11 / 13 / 15 / 17 | `Caption`、`Body`、`Label`、`Title` |
+| 字号：说明 / 正文 / 行标题 / 页标题 | 11 / 13 / 15 / 17 / 20 | `Caption`、`Body`、`Label`、`Title`、`Display` |
 
-颜色不另起一套，全部由窗口主题派生：
+**卡片行高单独一个 token**：`RowHeight 52` 不能拿 `RowPadY` 凑（那是列表行的，
+凑出来约 44）；`theme_test.go` 把 16 / 24 / 52 / 72 四个读数锁住。
 
-- 读者自己的气泡 = 页面背景混 14% 强调色；对方的气泡 = 主题的 `Surface`；发丝线 = `Border`
+颜色是参考的实测调色板，不是窗口主题的派生（`internal/design` 那套只管桌面）：
+
+- 浅色按截图逐像素量出：页面 `#F5F5F5`、卡片 `#FFFFFF`、主文字 `#191919`、
+  次文字 `#6E6E6E`、画出来的东西 `#A8A8A8`、分隔线 `#E3E3E3`、描边 `#B8B8B8`、
+  主色绿 `#07C160`。深色是同一把梯子往下走一步（参考只有浅色截图）。
+- 绿有两个：`Accent` 是**面**（开关、选中的图标、主按钮），`AccentInk` 是**字**
+  （顶栏动作、选中的底栏）——`#07C160` 作文字在浅底上只有 2.4:1。
+- 读者自己的气泡 = 页面混 14% 绿；对方的气泡 = `Card`；分隔线 = `Divider`
   （见 `tokens.bubbleTint`）。
-- 主按钮的面：浅色主题直接取强调色配其 `AccentText`；深色主题的强调色配白字只有 3.7:1，
-  所以取主题自带的按下色（更深的蓝）作面、白字作标签，按下时再深一档。某个主题两者都
-  不达标时退回「浅底深字」，按下往亮处走（`accentFace`）。
-- 可读性由 `mobile/tokens_test.go` 盯着：正文在每个气泡面 ≥ 4.5:1、页面上的说明文字与
-  顶栏入口 ≥ 4.5:1、主按钮标签在静止面与按下面上都 ≥ 4.5:1，两个气泡与页面彼此相差
-  ≥ 8/255。改颜色先跑它，别靠眼睛。
+- 主按钮是白字 `#07C160`，**2.38:1**，这是参考自己的比例，断言照它写；
+  要把绿色调深得先改这条口径。按下态 `#059A4C`。
+- 可读性由 `mobile/theme_test.go` 盯着：正文在每个气泡面 ≥ 4.5:1、页面上的说明文字
+  ≥ 4.5:1、绿字（`AccentInk`）≥ 4.5:1、主按钮标签 ≥ 2.3:1（参考基线 2.38）、
+  卡片/分隔线/描边/按下态与它们的底色相差 ≥ 8/255、气泡与页面彼此相差 ≥ 8/255，
+  并且有 `TestTheScreenSitsOnTheReferenceGray` 读像素确认页面真的画成了这个灰。
+  改颜色先跑它，别靠眼睛。
+
+数值来源与「哪些是量出来的、哪些是按阶梯取」见
+`docs/investigations/mobile-baocode-2026-12-01/theme-tokens.md`。
 
 ### 8.2 消息气泡
 
