@@ -123,3 +123,34 @@ func TestWorkflowRunDirectorySaysWhenNothingRan(t *testing.T) {
 		}
 	}
 }
+
+func TestSessionInfoWorkflowRuns(t *testing.T) {
+	app := directoryApp(t)
+	runs := app.state.WorkflowRuns
+	app.selectSession("chat-0")
+	app.state.WorkflowRuns = runs
+	app.expanded["session-info-user"], app.expanded["session-info"] = true, true
+	app.state.WorkflowRuns = append(app.state.WorkflowRuns, directoryRun("run-pending", contracts.WorkflowStatusPending, app.now()))
+	other := directoryRun("other-running", contracts.WorkflowStatusRunning, app.now())
+	other.SessionID = "chat-1"
+	app.state.WorkflowRuns = append(app.state.WorkflowRuns, other)
+	app.right, app.files = false, false
+	tt := ui.NewTester(app.View, 900, 880)
+	tt.Advance(300 * time.Millisecond)
+	for _, name := range []string{"Workflows", "run-live", "run-pending", "Ended", "2"} {
+		if !tt.HasText(name) {
+			t.Fatalf("workflow card missing %q: %v", name, tt.Texts())
+		}
+	}
+	for _, name := range []string{"run-done", "run-failed", "other-running"} {
+		if tt.HasText(name) {
+			t.Fatalf("workflow card included %q", name)
+		}
+	}
+	if err := tt.Click("Ended"); err != nil {
+		t.Fatal(err)
+	}
+	if app.workspace.ActiveKind() != "workflow-runs" {
+		t.Fatal("ended count did not open the run directory")
+	}
+}

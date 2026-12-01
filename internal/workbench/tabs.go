@@ -232,8 +232,10 @@ func tabIcon(kind string) string {
 	switch kind {
 	case "browser":
 		return "globe"
-	case "terminal":
+	case "terminal", "background-task":
 		return "terminal"
+	case "background-tasks":
+		return "list"
 	case "session":
 		return "chat-round-line"
 	case "trajectory":

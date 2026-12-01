@@ -195,6 +195,21 @@ func TestDesktopLocalWorkflowDirectRunCard(t *testing.T) {
 			app.act(app.awaitKeyPrefix("workflow-run-artifact:"), "press", "")
 			app.awaitKeyPrefix("preview:workflow-artifact-")
 			app.capture("workflow-artifact-side-pane")
+
+			app.act("titlebar-right-pane", "press", "")
+			tree, err := app.client.tree()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tree.findKey("session-info-branch-changes"); err != nil {
+				app.act("titlebar-session-info", "press", "")
+			}
+			endedKey := app.awaitKeyPrefix("session-workflows-ended:")
+			pluginWaitNoKey(app, "chat-workflow-runs")
+			app.capture("workflow-ended-in-session-info")
+			app.act(endedKey, "press", "")
+			app.awaitKeyPrefix("workflow-runs-row:")
+			app.capture("workflow-directory-from-session-info")
 		})
 	}
 }

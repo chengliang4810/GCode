@@ -67,10 +67,15 @@ type Snapshot struct {
 }
 
 type BackgroundTask struct {
-	ID        string `json:"id"`
-	SessionID string `json:"sessionId"`
-	Title     string `json:"title"`
-	Status    string `json:"status"`
+	ID         string    `json:"id"`
+	SessionID  string    `json:"sessionId"`
+	Title      string    `json:"title"`
+	Status     string    `json:"status"`
+	Command    string    `json:"command,omitempty"`
+	StartedAt  time.Time `json:"startedAt,omitzero"`
+	FinishedAt time.Time `json:"finishedAt,omitzero"`
+	ExitCode   int       `json:"exitCode,omitempty"`
+	Error      string    `json:"error,omitempty"`
 }
 
 type User struct {

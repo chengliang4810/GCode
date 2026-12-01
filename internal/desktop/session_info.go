@@ -2,10 +2,11 @@ package desktop
 
 import (
 	"fmt"
+	"time"
+
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"github.com/egoist/mygo/ui"
-	"time"
 )
 
 type sessionInfoProjection struct {
@@ -60,26 +61,25 @@ func (a *App) sessionInfo(c *ui.Context) {
 	}
 	s := a.currentSession()
 	ui.Overlay(c, func() {
-		ui.Column(c).Absolute().Left(max(12, left)).Top(50).Width(sessionCardWidth).Gap(8).Children(func() {
-			ui.Column(c).FillWidth().Radius(10).Background(a.palette.Overlay.Alpha(.85)).Border(1, a.palette.Border).Children(func() {
-				a.infoRow(c, "monitor", a.deviceNameFor(s.DeviceID))
-				a.infoRow(c, "project-default", a.projectNameFor(s.ProjectID))
-				a.sessionAgents(s.ID)
-				adds, dels := a.sessionInfoProjection.additions, a.sessionInfoProjection.deletions
-				ui.ButtonBase(c.Key("session-info-branch-changes")).FillWidth().Padding(6, 9).Gap(8).Justify(ui.Start).Label(tr(c, "Branch changes")).OnClick(func() { a.setPanel(1, true); a.workspace.OpenSurface("changes") }).Children(func() {
-					icon(c, "git-branch", 16)
-					ui.Text(c, s.Branch).FontSize(design.TextSize(c, design.TextBase)).SingleLine().Grow(1)
-					ui.Text(c, fmt.Sprintf(tr(c, "+%d"), adds)).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Readable(a.palette.Success))
-					ui.Text(c, fmt.Sprintf(tr(c, "−%d"), dels)).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Readable(a.palette.Danger))
-				})
+		ui.Column(c).Absolute().Left(max(12, left)).Top(50).Width(sessionCardWidth).
+			Radius(10).Background(a.palette.Overlay.Alpha(.85)).Border(1, a.palette.Border).Children(func() {
+			a.infoRow(c, "monitor", a.deviceNameFor(s.DeviceID))
+			a.infoRow(c, "project-default", a.projectNameFor(s.ProjectID))
+			a.sessionAgents(s.ID)
+			adds, dels := a.sessionInfoProjection.additions, a.sessionInfoProjection.deletions
+			ui.ButtonBase(c.Key("session-info-branch-changes")).FillWidth().Padding(6, 9).Gap(8).Justify(ui.Start).Label(tr(c, "Branch changes")).OnClick(func() { a.setPanel(1, true); a.workspace.OpenSurface("changes") }).Children(func() {
+				icon(c, "git-branch", 16)
+				ui.Text(c, s.Branch).FontSize(design.TextSize(c, design.TextBase)).SingleLine().Grow(1)
+				ui.Text(c, fmt.Sprintf(tr(c, "+%d"), adds)).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Readable(a.palette.Success))
+				ui.Text(c, fmt.Sprintf(tr(c, "−%d"), dels)).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Readable(a.palette.Danger))
 			})
+			a.sessionWorkflowRuns(c, s.ID)
 			a.sessionBackgroundTasks(c, s.ID)
 			agents := a.sessionAgents(s.ID)
 			if len(agents) == 0 {
 				return
 			}
-			ui.Column(c).FillWidth().Radius(10).Background(a.palette.Overlay.Alpha(.85)).Border(1, a.palette.Border).Padding(10, 0).Children(func() {
-				ui.Text(c, tr(c, "Agents")).FontSize(design.TextSize(c, design.TextSmall)).FontWeight(500).TextColor(a.palette.Muted).Padding(0, 12, 4, 12)
+			a.sessionActivitySection(c, "Agents", func() {
 				ended := 0
 				for _, child := range agents {
 					if sessionAgentActive(child) {
@@ -91,7 +91,7 @@ func (a *App) sessionInfo(c *ui.Context) {
 				if ended > 0 {
 					key := "session-agents-ended:" + s.ID
 					open := a.expanded[key]
-					a.controlSessionAgentGroup(c.Key(key), ended, open).OnClick(func() { a.expanded[key] = !open })
+					a.controlSessionActivityGroup(c.Key(key), "Ended", ended, &open).OnClick(func() { a.expanded[key] = !open })
 					if open {
 						for _, child := range agents {
 							if !sessionAgentActive(child) {
@@ -101,36 +101,6 @@ func (a *App) sessionInfo(c *ui.Context) {
 					}
 				}
 			})
-		})
-	})
-}
-
-// sessionBackgroundTasks lists only running background tasks, because the
-// group exists so the user can stop work that is still in flight. Finished
-// tasks are dropped instead of shown as history.
-func (a *App) sessionBackgroundTasks(c *ui.Context, sessionID string) {
-	var running []contracts.BackgroundTask
-	for _, task := range a.state.BackgroundTasks {
-		if task.SessionID != sessionID || task.Status != "running" {
-			continue
-		}
-		running = append(running, task)
-	}
-	if len(running) == 0 {
-		return
-	}
-	ui.Column(c).FillWidth().Radius(10).Background(a.palette.Overlay.Alpha(.85)).Border(1, a.palette.Border).Padding(10, 0).Children(func() {
-		ui.Text(c, tr(c, "Background tasks")).FontSize(design.TextSize(c, design.TextSmall)).FontWeight(500).TextColor(a.palette.Muted).Padding(0, 12, 4, 12)
-		ui.Scroll(c.Key("session-background-tasks:" + sessionID)).FillWidth().MaxHeight(180).Children(func() {
-			for _, task := range running {
-				ui.Row(c.Key("background-task:"+task.ID)).FillWidth().Padding(4, 9).Gap(8).AlignItems(ui.Center).Children(func() {
-					icon(c, "terminal", 16)
-					ui.Text(c, task.Title).SingleLine().Grow(1)
-					a.sessionTaskStopButton(c, task.ID, task.Title, func() {
-						a.dispatch(contracts.Command{Kind: "task.stop", SessionID: sessionID, ID: task.ID})
-					})
-				})
-			}
 		})
 	})
 }
@@ -154,19 +124,13 @@ func (a *App) infoRow(c *ui.Context, glyph, label string) {
 func (a *App) sessionAgentRow(c *ui.Context, child contracts.Session) {
 	status := sessionAgentStatus(child)
 	duration, known := a.sessionAgentDuration(child.ID)
-	row := func() {
-		a.controlSessionAgent(c.Key("session-agent:"+child.ID), child.Title, status, metricDuration(duration, known)).
-			OnClick(func() { a.workspace.OpenSession(child.ID) })
-	}
+	var stop func()
 	if sessionAgentActive(child) {
-		ui.Row(c.Key("session-agent-active:" + child.ID)).FillWidth().AlignItems(ui.Center).Children(func() {
-			ui.Column(c).MinWidth(0).Grow(1).Children(row)
-			a.sessionTaskStopButton(c, child.ID, child.Title, func() { a.stopSideMessage(child.ID) })
-		})
+		stop = func() { a.stopSideMessage(child.ID) }
 		c.After(time.Second)
-	} else {
-		row()
 	}
+	a.sessionActivityRow(c, "session-agent:"+child.ID, child.ID, child.Title, status, metricDuration(duration, known),
+		func() { a.workspace.OpenSession(child.ID) }, stop)
 }
 
 func sessionAgentStatus(session contracts.Session) string {

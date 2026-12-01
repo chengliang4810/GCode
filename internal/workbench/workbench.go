@@ -105,7 +105,9 @@ type State struct {
 	RenderTrajectory  func(*ui.Context, string)
 	RenderGoal        func(*ui.Context, string)
 	// RenderWorkflowRuns draws one conversation's run directory.
-	RenderWorkflowRuns func(*ui.Context, string)
+	RenderWorkflowRuns    func(*ui.Context, string)
+	RenderBackgroundTasks func(*ui.Context, string)
+	RenderBackgroundTask  func(*ui.Context, string)
 	// RenderWorkflow draws the run detail tab for one run.
 	RenderWorkflow         func(*ui.Context, string)
 	RenderWorkflowArtifact func(*ui.Context, string)
@@ -692,6 +694,14 @@ func (s *State) view(c *ui.Context, ownTabs bool, top float32) {
 		case "workflow-runs":
 			if s.RenderWorkflowRuns != nil {
 				s.RenderWorkflowRuns(c, t.id)
+			}
+		case "background-tasks":
+			if s.RenderBackgroundTasks != nil {
+				s.RenderBackgroundTasks(c, t.id)
+			}
+		case "background-task":
+			if s.RenderBackgroundTask != nil {
+				s.RenderBackgroundTask(c, t.id)
 			}
 		case "workflow-artifact":
 			if s.RenderWorkflowArtifact != nil {

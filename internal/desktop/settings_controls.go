@@ -584,19 +584,22 @@ func controlRowButton(c *ui.Context) ui.Element {
 	return b
 }
 
-func (a *App) controlSessionAgentGroup(c *ui.Context, count int, expanded bool) ui.Element {
+func (a *App) controlSessionActivityGroup(c *ui.Context, label string, count int, expanded *bool) ui.Element {
 	size := design.Controls().IconSize
-	return controlRowButton(c).FillWidth().Label(tr(c, "Ended")).Expanded(expanded).
-		Gap(design.Controls().ButtonGap).Children(func() {
+	row := controlRowButton(c).FillWidth().Label(tr(c, label))
+	if expanded != nil {
+		row.Expanded(*expanded)
+	}
+	return row.Gap(design.Controls().ButtonGap).Children(func() {
 		ui.Box(c).Size(size, size).Shrink(0).Radius(size/2).
 			Border(design.Controls().BorderWidth, a.palette.Muted).TextColor(a.palette.Muted).
 			Children(func() { icon(c, "check", size) })
-		ui.Text(c, tr(c, "Ended")).SingleLine().Grow(1).MinWidth(0).
+		ui.Text(c, tr(c, label)).SingleLine().Grow(1).MinWidth(0).
 			FontSize(design.TextSize(c, design.TextBase))
 		ui.Text(c, fmt.Sprint(count)).TextColor(a.palette.Muted).
 			FontSize(design.TextSize(c, design.TextBase))
 		glyph := "alt-arrow-right"
-		if expanded {
+		if expanded != nil && *expanded {
 			glyph = "alt-arrow-down"
 		}
 		ui.Box(c).Size(size, size).Shrink(0).TextColor(a.palette.Muted).
@@ -604,7 +607,7 @@ func (a *App) controlSessionAgentGroup(c *ui.Context, count int, expanded bool) 
 	})
 }
 
-func (a *App) controlSessionAgent(c *ui.Context, title, status, duration string) ui.Element {
+func (a *App) controlSessionActivity(c *ui.Context, title, status, duration string) ui.Element {
 	color := a.palette.Muted
 	switch status {
 	case "Running":

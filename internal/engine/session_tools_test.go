@@ -61,7 +61,7 @@ func TestSessionBackgroundTaskPanelLifecycle(t *testing.T) {
 		"command": "sleep 30", "description": "Background check", "run_in_background": true,
 	})
 	id := started.Data.(map[string]any)["backgroundTaskId"].(string)
-	waitFor := func(status string) {
+	waitFor := func(status string) contracts.BackgroundTask {
 		t.Helper()
 		for {
 			select {
@@ -73,15 +73,18 @@ func TestSessionBackgroundTaskPanelLifecycle(t *testing.T) {
 				}
 				if event.Snapshot != nil {
 					for _, task := range event.Snapshot.BackgroundTasks {
-						if task == (contracts.BackgroundTask{ID: id, SessionID: session.ID, Title: "Background check", Status: status}) {
-							return
+						if task.ID == id && task.SessionID == session.ID && task.Title == "Background check" && task.Status == status {
+							return task
 						}
 					}
 				}
 			}
 		}
 	}
-	waitFor("running")
+	running := waitFor("running")
+	if running.Command != "sleep 30" || running.StartedAt.IsZero() || !running.FinishedAt.IsZero() {
+		t.Fatalf("incorrect running task details: %+v", running)
+	}
 	snapshot, err := core.Snapshot(ctx, other.ID)
 	if err != nil || len(snapshot.BackgroundTasks) != 0 {
 		t.Fatalf("task leaked into unrelated conversation: %+v, %v", snapshot.BackgroundTasks, err)
@@ -92,7 +95,10 @@ func TestSessionBackgroundTaskPanelLifecycle(t *testing.T) {
 	if err := core.Execute(ctx, contracts.Command{Kind: "task.stop", SessionID: session.ID, ID: id}); err != nil {
 		t.Fatal(err)
 	}
-	waitFor("killed")
+	stopped := waitFor("killed")
+	if !stopped.StartedAt.Equal(running.StartedAt) || stopped.FinishedAt.Before(stopped.StartedAt) || stopped.Error == "" {
+		t.Fatalf("incorrect stopped task details: %+v", stopped)
+	}
 }
 
 func TestSessionDeleteJoinsBackgroundOwnerOutsideEngineLock(t *testing.T) {

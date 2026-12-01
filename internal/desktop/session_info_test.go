@@ -122,7 +122,7 @@ func TestSessionAgentElapsedDigitsStayStable(t *testing.T) {
 			duration := "1m 11s"
 			tt := ui.NewTester(func(c *ui.Context) {
 				c.SetTheme(a.palette.UI())
-				a.controlSessionAgent(c, "Agent", "Running", duration)
+				a.controlSessionActivity(c, "Agent", "Running", duration)
 			}, 320, 80)
 			initial, ok := tt.Find(duration)
 			if !ok {
