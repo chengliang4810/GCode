@@ -4,11 +4,15 @@
 这一页记的是那个缺口的补法：**把实测数值写进 `mobile/theme.go`，接进三处像素，
 并给每一类写守卫。**
 
+> **后续**：卡片、图标、右值、空态、主按钮与底栏图标已经接线，三个页面本身也按同一批
+> 读数重画，记录在 `pages.md`。本页第 2.2 节里三个**推断**（卡片圆角、主按钮圆角、
+> 空态圆角）在那一轮被角扫描改正：12 / 8 / 16。以下保留当时的判断，改正见 `pages.md` §3.2。
+
 ## 1 一句话
 
 调色板与几何不再是目测值，而是 `../baocode-reference-2026-12-01/reference.md` §7
-与 `resume.md` §4 的读数；设置页要用的 token 全部有值；页面灰底、顶栏与底栏、
-绿字三处已接线，其余（卡片、图标、右值、空态、主按钮）等下一段接。
+与 `resume.md` §4 的读数；设置页要用的 token 全部有值。本次先接页面灰底、顶栏与底栏、
+绿字三处，其余由 `pages.md` 接完。
 
 ## 2 落地的值
 
@@ -43,18 +47,20 @@
 | --- | --- | --- |
 | `PagePadding` | 16 | 实测（卡片左右外边距 48 px ÷ 3） |
 | `CardMargin` | 16 | 实测：与页边距同一个数 |
+| `CardPadX` | 16 | 实测：发丝线从卡内 16 起（x 32…343.7） |
 | `Section` | 24 | 实测（分组间隔 72 px ÷ 3） |
 | `RowHeight` | 52 | 实测（一行 156 px ÷ 3） |
 | `RowTallHeight` | 72 | 实测（两行 216 px ÷ 3） |
 | `RowIcon` | 24 | 实测（ink 22×18，框按 24） |
 | `RowIconGap` | 12 | 阶梯 |
-| `CardRadius` | 8 | 阶梯（顶边扫描估 ≈ 6.3，粗到分不出 6 与 8） |
+| `Leading` | 48 | 实测（列表色块/文件夹前导 48，标题起于 76） |
+| `CardRadius` | 8 | ⚠️ **已改正为 12**：`pages.md` §3.2 的角扫描 |
 | `PrimaryHeight` | 48 | 实测（48.3） |
-| `PrimaryRadius` | 24 | 推导：半高＝药丸 |
+| `PrimaryRadius` | 24 | ⚠️ **已改正为 8**：「半高＝药丸」是错的，像素量出来是 8 |
 | `PrimaryInset` | 48 | 实测（360 − 264，左右各 48） |
 | `PrimaryIcon` | 20 | 阶梯（未量） |
 | `EmptyMark` | 72 | 实测（空态方块 72×72） |
-| `EmptyRadius` | 16 | 阶梯 |
+| `EmptyRadius` | 16 | ⚠️ 上一轮写「阶梯」，`pages.md` §3.2 的角扫描确认是 16 |
 | `EmptyGlyph` | 32 | 阶梯 |
 | `NavIcon` | 22 | 实测（底栏图标 22，不是目测的 26） |
 | `Display` | 20 | 实测（页标题） |
@@ -112,18 +118,13 @@ token 只有接进绘制才有意义，所以顺手接了三处**纯颜色**的�
 
 - 没有在 OPPO 真机上与 `02-settings.png` 并排比对。本轮全部证据来自 `ui.Tester`
   的软件渲染，**不证明真机的颜色管理、字体度量与截图一致**。
-- 卡片、图标、右值、空态、主按钮仍未接线：本轮只把值与守卫备好。
-- 所有「阶梯」取值（`CardRadius` 8、`PrimaryIcon` 20、`EmptyRadius` 16、
-  `EmptyGlyph` 32、`RowIconGap` 12、`Hit`）都不是读数，并排比对后可能要动。
+- 卡片、图标、右值、空态、主按钮在本轮**仍未接线**：本轮只把值与守卫备好。
+  （后续 `pages.md` 已接。）
+- 所有「阶梯」取值（`PrimaryIcon` 20、`EmptyGlyph` 32、`RowIconGap` 12、`Hit`）
+  都不是读数，并排比对后可能要动；三个圆角已在 `pages.md` 改正为实测值。
 
 ## 7 下一步
 
-接线（值已在 `theme.go` 就位，改的是 `controls.go` / `view.go`）：
-
-1. `settingsView` 的各 section 换成 `Card` 面 + `CardRadius` + `CardMargin`，
-   行高用 `RowHeight` / `RowTallHeight`，行间 `Divider` 从 `RowIcon` 右缘起。
-2. 行内：`RowIcon` 框 + `RowIconGap` + 标签 `Title` + 右值 `Title`/`Muted` + `Faint` 的 `›`。
-3. 空态：`EmptyMark` / `EmptyRadius` / `EmptyGlyph`，方块面按 `Muted`（实测 `#757575`）。
-4. 主按钮：`PrimaryHeight` / `PrimaryRadius` / `PrimaryInset` / `PrimaryIcon`。
-5. 页标题改用 `Display` 20：`mobile.TopBar` 的标题字号是它自己定死的 17，要走自绘
-   标题或给上游加一个字号选项。
+已由 `pages.md` 完成：设置页卡片、行内图标/右值/›、空态、主按钮、三页与底栏。
+仍在 `mobile-client.md` §9 未做项里的：二级页隐藏底栏、项目拼图、会话详情输入行与
+深色发送键。

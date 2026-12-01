@@ -200,11 +200,13 @@ adb shell "am start -a android.intent.action.VIEW \
 - 真机过程、截图与这台设备输入法的触摸坐标观察见
   `docs/investigations/relay-only-2026-12-01/evidence/commands-2026-12-01.txt`。
 
-## 8. 界面视觉：token 与三处基础视觉
+## 8. 界面视觉：token、三页与底栏
 
-手机是自绘 UI，外观只有一个来源：`mobile/theme.go` 给尺寸与面，`mobile/controls.go` 给四种
-共享外观（顶栏入口、动作按钮、会话行、消息气泡）。屏幕（`view.go`）只说显示什么、放在哪、
-是什么状态，不写圆角、字号或灰色——与桌面设置页同一条规矩（`docs/ui-controls.md`）。
+手机是自绘 UI，外观只有一个来源：`mobile/theme.go` 给尺寸与面，`mobile/controls.go` 给共享
+外观（顶栏与底栏、卡片与卡片行、主按钮、空态、两个列表的行、消息气泡、工作步骤）。
+屏幕（`view.go`）只说显示什么、放在哪、是什么状态，不写圆角、字号或灰色——与桌面设置页
+同一条规矩（`docs/ui-controls.md`）。2026-12-01 的三页重做见
+`docs/investigations/mobile-baocode-2026-12-01/pages.md`。
 
 ### 8.1 token
 
@@ -213,17 +215,19 @@ adb shell "am start -a android.intent.action.VIEW \
 | 间距阶梯：小 / 中 / 块间 / 页边距 / 段间 | 4 / 8 / 12 / 16 / 24 | `GapSmall`、`GapMid`、`Gap`、`PagePadding`、`Section` |
 | 点按目标 / 按钮圆角 / 按钮横向内边距 | 44 / 10 / 16 | `TapTarget`、`ButtonRadius`、`ButtonPadX` |
 | 顶栏入口横向内边距 / 行内上下留白 / 行内间距 / 发丝线 | 8 / 10 / 2 / 0.5 | `BarPadX`、`RowPadY`、`RowGap`、`Hairline` |
-| 底栏高度 / 底栏图标 | 52 / 22 | `NavHeight`、`NavIcon` |
-| 卡片圆角 / 卡片外边距 / 卡片行高 / 两行行高 | 8 / 16 / 52 / 72 | `CardRadius`、`CardMargin`、`RowHeight`、`RowTallHeight` |
-| 行内图标框 / 图标到文字 | 24 / 12 | `RowIcon`、`RowIconGap` |
-| 主按钮高 / 圆角 / 左右缩进 / 图标 | 48 / 24 / 48 / 20 | `PrimaryHeight`、`PrimaryRadius`、`PrimaryInset`、`PrimaryIcon` |
+| 底栏高度 / 底栏图标 / 标签字号 | 52 / 22 / 11 | `NavHeight`、`NavIcon`、`Caption` |
+| 卡片圆角 / 外边距 / 卡内边距 / 行高 / 两行行高 | 12 / 16 / 16 / 52 / 72 | `CardRadius`、`CardMargin`、`CardPadX`、`RowHeight`、`RowTallHeight` |
+| 行内图标框 / 图标到文字 / 列表前导视觉 | 24 / 12 / 48 | `RowIcon`、`RowIconGap`、`Leading` |
+| 主按钮高 / 圆角 / 左右缩进 / 图标 | 48 / 8 / 48 / 20 | `PrimaryHeight`、`PrimaryRadius`、`PrimaryInset`、`PrimaryIcon` |
 | 空态方块 / 圆角 / 字模 | 72 / 16 / 32 | `EmptyMark`、`EmptyRadius`、`EmptyGlyph` |
 | 气泡圆角 / 内边距 / 行距 / 宽度上限 | 16 / 12 / 8 / 560 | `BubbleRadius`、`BubblePad`、`BubbleGap`、`BubbleMax` |
 | 宽度刻度：最窄窗口 / 双栏断点 / 列表栏宽 | 320 / 600 / 280 | `Narrowest`、`WideAt`、`ListWidth` |
 | 字号：说明 / 正文 / 行标题 / 页标题 | 11 / 13 / 15 / 17 / 20 | `Caption`、`Body`、`Label`、`Title`、`Display` |
 
 **卡片行高单独一个 token**：`RowHeight 52` 不能拿 `RowPadY` 凑（那是列表行的，
-凑出来约 44）；`theme_test.go` 把 16 / 24 / 52 / 72 四个读数锁住。
+凑出来约 44）；`theme_test.go` 把 16 / 24 / 52 / 72 等读数锁住。**三个圆角不是同一个数**：
+卡片 12、主按钮 8、空态方块 16，各由参考截图的角扫描拟合（`theme_test.go` 与
+`pages_test.go` 会把「药丸」和「半径 8 的卡片」判失败）。
 
 颜色是参考的实测调色板，不是窗口主题的派生（`internal/design` 那套只管桌面）：
 
@@ -236,14 +240,19 @@ adb shell "am start -a android.intent.action.VIEW \
   （见 `tokens.bubbleTint`）。
 - 主按钮是白字 `#07C160`，**2.38:1**，这是参考自己的比例，断言照它写；
   要把绿色调深得先改这条口径。按下态 `#059A4C`。
+- `Folder` 是文件页的蓝（浅 `#1570EF`／深 `#4D9BFF`）：参考画的是实心天蓝
+  `#84C7F9`，线图标在浅底上只有 1.9:1，所以取同色系深一档并守住 ≥ 3:1。
+- 会话色块 `tileTone` 从六个深色调里按名字哈希取一格；六色都把白字压到 ≥ 4.5:1。
+  这是推导不是读数，参考的浅色拼图达不到 4.5。
 - 可读性由 `mobile/theme_test.go` 盯着：正文在每个气泡面 ≥ 4.5:1、页面上的说明文字
   ≥ 4.5:1、绿字（`AccentInk`）≥ 4.5:1、主按钮标签 ≥ 2.3:1（参考基线 2.38）、
-  卡片/分隔线/描边/按下态与它们的底色相差 ≥ 8/255、气泡与页面彼此相差 ≥ 8/255，
-  并且有 `TestTheScreenSitsOnTheReferenceGray` 读像素确认页面真的画成了这个灰。
-  改颜色先跑它，别靠眼睛。
+  卡片/分隔线/描边/按下态与它们的底色相差 ≥ 8/255、气泡与页面彼此相差 ≥ 8/255、
+  文件夹 ≥ 3:1、六个色块上的白字 ≥ 4.5:1；并有 `TestTheScreenSitsOnTheReferenceGray`
+  与 `pages_test.go` 读像素确认页面、卡片、按钮、空态真的画成了这些值。改颜色先跑它，
+  别靠眼睛。
 
-数值来源与「哪些是量出来的、哪些是按阶梯取」见
-`docs/investigations/mobile-baocode-2026-12-01/theme-tokens.md`。
+数值来源与「哪些是量出来的、哪些是推导」见
+`docs/investigations/mobile-baocode-2026-12-01/pages.md` §3 与 `theme-tokens.md`。
 
 ### 8.2 消息气泡
 
@@ -254,19 +263,26 @@ adb shell "am start -a android.intent.action.VIEW \
 
 ### 8.3 会话行
 
-`conversationRow`：标题最多两行、副标题一行；行间是起于标题左缘的 0.5 DIP 发丝线，最后一
-行下面不画线；按下有面色（`SurfacePressed`），无障碍树里整行是一个 `button`、名字是
-「标题, 副标题」。
+`conversationRow`：行首是 48 DIP 的色块（色块里是名称首字，白字 20；面色按名称哈希从六个
+深色里取，同一名字永远同色）；名称 20（最多两行）、时间 15 在右上、副标题 15 在名称下；
+行间是起于名称左缘（76 DIP）的 0.5 DIP 发丝线，最后一行下面不画线；按下有面色
+（`SurfacePressed`），无障碍树里整行是一个 `button`、名字是「标题, 副标题, 时间」。
+
+色块与参考的差异：参考是**项目**列表，一个项目把它的对话拼成 2×2；我们是对话列表，
+所以一个对话一块，不假装宿主发过项目分组（`pages.md` §4）。
 
 改前用的是 MyGo 的 `mobile.ListRow` + `ui.Divider`：长标题折成三行、把副标题也挤成两行，
 分隔线满宽 1 DIP。
 
 ### 8.4 按钮
 
-`actionButton`（动作按钮）与 `barEntry`（顶栏的「新建」「返回」「断开连接」）：
+两级按钮：`primaryRow`（页面/卡片的一个动作）与 `actionButton`（行内动作），外加顶栏的
+`barEntry`（「新建」「返回」「断开连接」）。
 
-- 点按目标 44 DIP，圆角与内边距取自 token；
-- 按下换面色（Material 的状态层就是这一层色）；
+- `primaryRow`：参考的主按钮——48 高、左右各缩 48（360 屏 ⇒ 264 宽）、圆角 8、白字 17、
+  可带一个 20 的图标；空态与设置页「连接」都用它；
+- `actionButton`：行内 44 DIP 点按目标，圆角与内边距取自 token（发送、停止、开始门禁）；
+- 两者按下都换面色（Material 的状态层就是这一层色）；
 - 做不了的动作**看得见**：`Disabled` 画半透明、不响应点按，无障碍树里也报 `disabled`。
   现在会禁用：连接中（连接）、新建中（新建）、停止中（停止）、门禁运行中（开始）、
   输入框为空（发送）。
@@ -352,14 +368,15 @@ adb shell "am start -a android.intent.action.VIEW \
 | 文件 | 打开的那个会话的工作目录，一层一层浏览 | `POST /v1/session-files` |
 | 设置 | 宿主地址与配对码（原「连接」屏搬入）、界面语言、帧率门禁入口、断开连接、版本号 | 本地状态 + `mygo.App.Version()` |
 
-导航条（`mobile/controls.go` 的 `bottomNav`，尺寸取自 `theme.go` 的 `NavHeight`）：
+导航条（`mobile/controls.go` 的 `bottomNav`，尺寸取自 `theme.go`）：
 
-- 高 52 DIP（44 点按目标 + 上下各 4，落在间距阶梯上），整条顶边一条 0.5 DIP 发丝线，
-  背景取页面背景；三格 `Grow(1).Basis(0)` 等宽，文字 13 号居中。
-- 选中格文字用强调色、无障碍树里 `RoleTab` + `selected`；未选中用 `Muted`；按下换面色。
-  首版只有文字，没有图标：仓库没有图标资源，也不在本阶段引入（视觉工作仍在暂停）。
-- 外框 `RoleTabList`。跟随框架 `mobile.BottomBar` 的两条系统义务：让开窗口底部的安全区，
-  以及在底部 inset ≥ 120 DIP（键盘）时整条隐藏——键盘底下的目的地栏没人够得到。
+- 高 52 DIP，整条顶边一条 0.5 DIP 发丝线，背景取页面背景；三格 `Grow(1).Basis(0)` 等宽。
+- 每格是图标在上、标签在下：图标 22（`NavIcon`），标签 11 pt（`Caption`），间隔 4。
+  选中格图标用实测绿 `Accent`、标签用可读绿 `AccentInk`，未选中都用 `Muted`；按下换面色。
+  图标是从桌面图标集逐字节复制的 15 个 Solar 线图标之一（`mobile/icons.go`），
+  不把桌面素材包打进 APK——手机此前没有图标来源，本阶段补上。
+- 无障碍树里每格 `RoleTab` + `selected`；外框 `RoleTabList`。跟随框架 `mobile.BottomBar`
+  的两条系统义务：让开窗口底部的安全区，以及在底部 inset ≥ 120 DIP（键盘）时整条隐藏。
 - 三格常驻在每个目的地（含宽窗双栏）下方；**唯独帧率门禁不显示它**：门禁是设置里的子页，
   自带「返回」，量的是 Go 侧每帧开销，与宿主和目的地都无关。
 - 点当前目的地的格子回到它自己的第一屏：对话格回列表，不把上一次打开的会话留在屏幕上。
@@ -370,21 +387,22 @@ adb shell "am start -a android.intent.action.VIEW \
   `Session.CWD` 为根走一遍目录，手机只列收到的行，不读自己的磁盘。
 - 一层一层看：根列出 `CWD` 下的直接子项，点目录进下一层（按 `fileEntry.Path` 前缀过滤），
   「上一级」逐层返回；目录在前、其余按名字忽略大小写排序。
-- 行是名字 + 目录加 `/` + 行尾「已修改」（`contracts.File.Modified` 是"被改过"的布尔）。
-  **协议没有文件大小与修改时间**（勘察 §5），页面上不编，也不拿 `Modified` 冒充时间。
+- 行是 48 DIP 前导视觉 + 名称 20 + 行尾「已修改」13（`contracts.File.Modified` 是"被改过"
+  的布尔）。目录是蓝色线文件夹 + `›`，文件按扩展名取 `file-code` / `file-markdown` /
+  `document`。**协议没有文件大小与修改时间**（勘察 §5），页面上不编。
 - 顶栏：「文件」+「上一级」（根时禁用）+「刷新」（强制重读）。读到的树按会话缓存：同一会话
   再进不重发请求，换会话、断开即清空；一个迟到的答案若会话已换人则丢弃，不显示在别人的名下。
-- 空态各有句子：没有打开的会话「先打开一个对话。」；宿主失败是可翻译句 + 宿主原文；
-  目录为空「这个目录是空的。」
+- 空态是参考的三段式（72 方块 + 标题 + 说明 + 主按钮）：没有打开的会话是「先打开一个对话。」
+  + 「去对话」；宿主失败是危险三角 + 可翻译句；目录为空是「这个目录是空的。」。
 - **文件行不可点**：首版不打开内容（`POST /v1/linked-files/read` 存在，但手机还没有正文页，
   也没有对超大文件的上限）。
 
 设置页（`settingsView`）：
 
-- 原「连接」屏的内容整体搬进来（地址、配对码、两句说明、连接按钮、状态句）：一台没连上的
-  手机也必须能到达这些字段，而导航只有三格。
+- 三张白卡：连接（地址、配对码、连接按钮、状态句、断开）、语言（中文 / English 两行，
+  当前语言行尾绿勾）、关于（帧率门禁入口带 `›`、版本号右值）。
 - 断开：已连接才可点（`link.connected()`）；断开后留在设置页，文件页的缓存同时清空。
-- 语言：中文 / English 两个按钮，当前语言用主按钮面。会话列表宿主行的 EN/中文 快捷入口保留，
+- 语言：两行单选（`RoleRadio` + `checked`），会话列表宿主行的 EN/中文 快捷入口保留，
   两处改同一个 `a.language`。
 - 版本：`mygo.App.Version()`（打包时取自 `mobile/mygo.json`；裸 `go build` 没有版本，显示 `—`）。
 
@@ -425,10 +443,11 @@ adb shell "am start -a android.intent.action.VIEW \
 
 ## 9. 已完成与仍未做（未做的不得当成已完成）
 
-> **当前停止点（2026-12-01 15:12）**：按 BaoCode 对照重构停在「设置页卡片化」门口——
-> 参考图与几何读数已备好、`mobile/theme.go` 有一份**未接线**的 token 草稿，
-> 卡片本身没有实现。停在哪、下一步与复现步骤见
-> `docs/investigations/mobile-baocode-2026-12-01/resume.md`。
+> **当前停止点（2026-12-01，三页重做之后）**：三个目的地与底栏已按 BaoCode 的实测读数
+> 重画（设置页白卡、两个列表的 48 前导视觉与 20 pt 名称、空态的三段 + 主按钮、底栏
+> 22 图标 + 11 pt 标签）。**证据只到软件渲染**：没有真机并排，参考也没有深色截图。
+> 停在哪、改了什么、还差哪一步见
+> `docs/investigations/mobile-baocode-2026-12-01/pages.md`。
 
 已完成（2026-12-01 真机，证据见 `docs/investigations/mygo-mobile-2026-12-01/`）：
 配对、会话列表、经公网直连宿主完成一轮真实任务（图书系统，真实供应商）、对话回看、
@@ -451,7 +470,7 @@ adb shell "am start -a android.intent.action.VIEW \
 三个形态下的入口渲染。仍未做的是英文界面与横屏下的真机复点。
 
 已完成（2026-12-01，视觉层第 2 步，§8）：token 与三处基础视觉（气泡、会话行、按钮）落到
-`mobile/tokens.go` / `mobile/controls.go`，真机逐项取证（按下换面色、禁用发送、深色跟随系统、
+`mobile/theme.go` / `mobile/controls.go`，真机逐项取证（按下换面色、禁用发送、深色跟随系统、
 行间发丝线、横屏气泡 536 dp），改前基线 `docs/investigations/mobile-visual-2026-12-01/before.md`、
 改后 `after.md`、实现与边界 `visual-layer.md`。
 
@@ -469,6 +488,16 @@ adb shell "am start -a android.intent.action.VIEW \
 打开的那个会话的工作目录。用例 `mobile/nav_test.go` 覆盖导航条的位置、高度与选中态、三格
 切换、文件页的投影与进/退目录、缓存与刷新、设置页的语言与断开。**证据档位：`ui.Tester`
 与 `TestRenderShapes` 的几何，未上真机**（本阶段未接设备）。
+
+已完成（2026-12-01，三页与导航按实测重做）：设置页改成三张白卡（连接 / 语言 / 关于）——
+卡 16 边距、24 段距、行 52、图标 24、标签与右值 17、发丝线卡内 16 起，语言用行尾绿勾；
+空页是 72 方块 + 标题 17 + 说明 13 + 264×48 的绿色主按钮；会话列表与文件列表行首是
+48 前导视觉（色块 / 蓝文件夹），名称 20、时间 15 在右上、发丝线 76 起；底栏每格是
+22 图标 + 11 pt 标签，选中图标用实测绿、字用可读绿。顶栏改成自绘 44 高、标题 20 居中
+（框架把标题钉在 17/22）。图标是从 `internal/assets/data/icons` 逐字节复制的 15 个
+Solar 线图标，不把桌面 8 MB 素材打进 APK。**证据档位：`ui.Tester` 读像素与布局盒、
+`TestRenderPages` 的 12 张软件渲染图，未上真机**。实现、读数来源与三个取舍见
+`docs/investigations/mobile-baocode-2026-12-01/pages.md`。
 
 以下仍未做：
 
@@ -496,15 +525,17 @@ adb shell "am start -a android.intent.action.VIEW \
    的原文保留在第二行不翻译；手机端自己的错误文案已全部走 i18n。仍未做的是按**错误码**
    翻译宿主错误：宿主 `error` 帧目前只发文本，没有稳定的码可映射。
 8. **后台与通知**：断开后不重连、不订阅通知，重连是用户点的动作。
-9. **视觉布局与深色强调色（2026-12-01 改后真机发现）**：宽屏双栏已做并已真机复验（§8.5），
-   输入行仍随内容滚动（横屏双栏滑到底只露 12 px，见 §8.6）；深色下强调色仍是浅色那一支 `(0,102,139)`，
-   对深色页面只有 2.76:1，顶栏入口与「复制」偏暗。改前顶栏就是同一颜色，不是第 2 步引入的。
-   证据与边界见 `docs/investigations/mobile-visual-2026-12-01/after.md` 与
-   `docs/investigations/mobile-layout-2026-12-01/device.md`。
-10. **底部导航与两个新页未上真机（2026-12-01）**：三格、文件页、设置页只有 `ui.Tester` 与
-    `TestRenderShapes` 的几何证据（§8.7）；真机上的触达、深色选中色与软键盘收起时的底栏
-    行为都还没取。演示宿主 `internal/mock` 没有实现 `SessionFilesService`，在它上面文件页
-    会显示「宿主无法列出工作目录。」+ 501 原文，这是真实行为，不是缺陷。
+9. **深色强调色与输入行（2026-12-01 部分更新）**：手机的强调色已换成参考的绿；深色下
+   绿**字**用 `AccentInk` `#3DD68C`（≥ 4.5:1），选中的底栏**图标**按参考用
+   `Accent` `#07C160`，在页面上约 2.4:1，这是照参考的取舍（`pages.md` §4）。
+   横屏输入行：本轮 `TestRenderShapes` 的三形态全过（含之前会失败的那一格），
+   **没有专门修它**，也可能只是页面内边距变化把失败点移出了采样条件；真机复验仍以
+   `docs/investigations/mobile-layout-2026-12-01/device.md` 为准。
+10. **三页与底部导航未上真机（2026-12-01）**：三格、文件页、设置页只有 `ui.Tester` 读像素/
+   布局盒与 `TestRenderPages` 的 12 张软件渲染图（`docs/investigations/mobile-baocode-2026-12-01/pages.md`）；
+   真机上的触达、深色、字体落位与软键盘收起时的底栏行为都还没取。演示宿主
+   `internal/mock` 没有实现 `SessionFilesService`，在它上面文件页会显示
+   「宿主无法列出工作目录。」+ 501 原文，这是真实行为，不是缺陷。
 11. **文件页不打开内容**：只有树（名字、目录/文件、是否被改过）。协议没有文件大小与修改
     时间（勘察 §5），首版也不做手机上的正文页与超大文件上限；`POST /v1/linked-files/read`
     已存在于协议，接它要另做一页并定上限。
