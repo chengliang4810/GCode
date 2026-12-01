@@ -12,11 +12,11 @@
 | 文件 | 职责 |
 | --- | --- |
 | `mobile/main.go` | 进程入口：一个窗口、一个投影；`gcode://framegate` 深链直接打开帧率门禁场景 |
-| `mobile/link.go` | 连接与身份：配对、保存设备 token（0600）、订阅循环、发送命令 |
+| `mobile/link.go` | 连接与身份：配对、保存设备 token（0600）、订阅循环、发送命令（发送、停止、新建会话） |
 | `mobile/deeplink.go` | `gcode://connect?host=…&code=…` 深链：地址与配对码直接带入，不依赖软键盘输入 |
-| `mobile/model.go` | 客户端投影：把每一帧折进 `mirror`，再投影成会话行与对话行 |
+| `mobile/model.go` | 客户端投影：把每一帧折进 `mirror`，再投影成会话行、对话行与当前 run 状态 |
 | `mobile/failure.go` | 失败的界面语言：可翻译的句子 + 宿主/传输原文（§3.1） |
-| `mobile/app.go` | 客户端状态机与动作（连接、断开、打开会话、发送、开始门禁运行） |
+| `mobile/app.go` | 客户端状态机与动作（连接、断开、打开会话、发送、停止、新建会话、开始门禁运行） |
 | `mobile/view.go` | 四个屏幕：连接、会话列表、对话、帧率门禁 |
 | `mobile/mygo.json` | MyGo 构建配置（包名 `dev.gcode.mobile`、`gcode://` 深链、INTERNET 权限） |
 | `internal/mobilegate` | 与应用无关的门禁常量、百分位统计、平台帧统计解析（桌面与脚本共用） |
@@ -172,7 +172,27 @@ adb shell "am start -a android.intent.action.VIEW \
 富文本格式（只给纯文本）。证据与真机过程见
 `docs/investigations/mobile-copy-2026-12-01/report.md`。
 
-## 7. 已完成与仍未做（未做的不得当成已完成）
+## 7. 停止与新建会话
+
+手机是远程客户端，这两个动作也只下发命令：宿主执行、宿主结算，手机只看帧。
+
+| 入口 | 位置 | 命令 | 客户端凭什么显示 |
+| --- | --- | --- | --- |
+| 停止 | 对话页 composer，宿主在跑这一轮时（发送左边） | `message.stop` + `sessionID` | `state.Runs` 里该会话有一条 `running` 或 `stopping` 记录；`stopping` 显示「正在停止…」且第二次点按不再发请求 |
+| 新建会话 | 会话列表页左上「新建」 | `session.create` + 客户端生成的 requestID | 宿主把 requestID 写在 `Session.CreationRequestID` 上；带这个请求号的行进了投影，手机才进入它 |
+
+- requestID 由 `crypto/rand.Text()` 生成，宿主按它幂等（`internal/engine/commands.go`
+  的 `session.create`）：同一次点击重试不会建两条。
+- 手机等的是**状态**而不是事件里的 id：`session.created` 帧只带行、不带请求号，
+  所以 `link.settleCreateLocked` 在每一帧折进 `mirror` 之后按 `CreationRequestID` 找。
+- 新建在飞时连接消失，等待立刻以可翻译的失败结束（`link.abortCreateLocked`），
+  不干等调用方的 30 秒租约。
+- 停止不删除会话、正文或宿主上的进程：它只结束这一轮，界面随后回到「输入框 + 发送」。
+- 两个动作都不写手机磁盘：requestID 只活在一次等待里，跑完就丢。
+- 真机过程、截图与这台设备输入法的触摸坐标观察见
+  `docs/investigations/relay-only-2026-12-01/evidence/commands-2026-12-01.txt`。
+
+## 8. 已完成与仍未做（未做的不得当成已完成）
 
 已完成（2026-12-01 真机，证据见 `docs/investigations/mygo-mobile-2026-12-01/`）：
 配对、会话列表、经公网直连宿主完成一轮真实任务（图书系统，真实供应商）、对话回看、
@@ -188,6 +208,11 @@ adb shell "am start -a android.intent.action.VIEW \
 手机侧入口是 `mobile/link.go` 的 `open` + `mobile/tunnel.go` 的 `pairTunnelDialer`，
 用例 `TestPairingThroughTheRelaySavesTheToken`。真机配对的证据见
 `docs/investigations/relay-pairing-2026-12-01/report.md`。
+
+已完成（2026-12-01，停止与新建会话，§7）：会话列表页「新建」与对话页「停止」，
+真机 + 真实宿主 + 中继实测（`docs/investigations/relay-only-2026-12-01/evidence/commands-2026-12-01.txt`）；
+用例 `mobile/commands_test.go` 覆盖新建链路、停止链路、连接消失时的新建失败与
+三个形态下的入口渲染。仍未做的是英文界面与横屏下的真机复点。
 
 以下仍未做：
 
