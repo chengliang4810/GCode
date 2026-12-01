@@ -206,3 +206,96 @@ func TestConversationSubscriptionCarriesItsBodies(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 }
+
+// 兜底那一半：连接被重建之后，手机重新进入它正在显示的那个会话。客户端的重连
+// 循环会把 scope 留在请求里，但新连接是一条新订阅，而宿主只在“这个订阅者要它”
+// 期间才把会话正文留在内存投影里——上一条订阅释放就可能把它卸掉
+// （internal/engine/session_views.go 的 evictSessionLocked）。重新 open 才让宿主
+// 重新加载并带上正文。
+func TestReopeningAfterAReconnectResubscribesToTheOpenConversation(t *testing.T) {
+	fixture := newRelayFixture(t)
+	certificate, roots := selfSigned(t, "127.0.0.1")
+	previousRoots := testRoots
+	testRoots = roots
+	t.Cleanup(func() { testRoots = previousRoots })
+
+	core, err := mock.New(mock.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = core.Close() })
+	handler, err := remote.Server{
+		Core:    core,
+		Devices: fixture.devices,
+		Meta:    remote.HostMeta{ID: fixture.hostID, Name: "Mobile test host"},
+		BootID:  "test-boot",
+	}.Handler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorded := &recordingHost{next: handler}
+	serveHost(t, fixture, recorded, certificate)
+
+	directory := t.TempDir()
+	previousPath := appPath
+	appPath = func(mygo.PathName) (string, error) { return directory, nil }
+	t.Cleanup(func() { appPath = previousPath })
+	address := fixture.wsURL + "#" + fixture.hostID
+	if err := saveCredentials(credentials{Host: address, Token: fixture.clientToken, Name: "phone", HostID: fixture.hostID}); err != nil {
+		t.Fatal(err)
+	}
+
+	link := newLink()
+	defer link.stop()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := link.connect(ctx, address, "", "GCode test phone"); err != nil {
+		t.Fatalf("connect through the relay: %v", err)
+	}
+	rows := link.sessions()
+	if len(rows) == 0 {
+		t.Fatal("the host sent no conversations")
+	}
+	sessionID := rows[0].ID
+	if err := link.watch(sessionID); err != nil {
+		t.Fatalf("open the conversation: %v", err)
+	}
+	deadline := time.Now().Add(20 * time.Second)
+	for len(link.transcript(sessionID)) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("the scoped subscription delivered no transcript")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	// 列表页的订阅没有 scope：重连不该凭空打开一条会话订阅。
+	if err := link.watch(""); err != nil {
+		t.Fatalf("widen the subscription: %v", err)
+	}
+	quiet := len(recorded.scopes())
+	link.reopen()
+	time.Sleep(200 * time.Millisecond)
+	if got := len(recorded.scopes()); got != quiet {
+		t.Fatalf("a reconnect on the list opened %d streams, want none", got-quiet)
+	}
+
+	// 回到会话页，然后重连：手机必须重新订阅这一条会话。
+	if err := link.watch(sessionID); err != nil {
+		t.Fatalf("reopen the conversation: %v", err)
+	}
+	before := len(recorded.scopes())
+	link.reopen()
+	for {
+		scopes := recorded.scopes()
+		if len(scopes) > before && scopes[len(scopes)-1] == "sessionId="+sessionID {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the rebuilt connection never re-opened the conversation: %v", scopes)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if len(link.transcript(sessionID)) == 0 {
+		t.Fatal("re-opening the conversation lost the history it was showing")
+	}
+}
