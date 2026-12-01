@@ -47,9 +47,13 @@ func (a *app) linkText() string {
 // content above, the phone's three destinations below. Keeping the bar outside
 // the screens is what makes it constant: a destination does not lose it by
 // opening something, and the screen above it keeps every DIP left over.
+//
+// The frame is also where the page's own gray comes from: the reference draws
+// every screen on #F5F5F5 and stands its cards on that, so the window's white
+// is the wrong face under them (theme.go).
 func (a *app) tabView(c *ui.Context) {
 	k := phoneTokens(c.Theme())
-	ui.Column(c).Fill().Children(func() {
+	ui.Column(c).Fill().Background(k.Page).Children(func() {
 		switch {
 		case (a.screen == screenSessions || a.screen == screenTranscript) && a.wide(c):
 			// The two conversation screens share one wide shape: on a
@@ -67,6 +71,16 @@ func (a *app) tabView(c *ui.Context) {
 		}
 		a.navBar(c, k)
 	})
+}
+
+// topBar is the phone's own top bar. It takes the page's face rather than the
+// window's: the reference draws the bar and the page under it in the same gray,
+// so a white bar over a #F5F5F5 screen would be a seam the reference does not
+// have (theme.go).
+func (a *app) topBar(c *ui.Context, k tokens, o mobile.TopBarOptions) ui.Element {
+	page := k.Page
+	o.Background = &page
+	return mobile.TopBar(c, o)
 }
 
 // navBar is the phone's three destinations: conversations, files, settings.
@@ -88,7 +102,7 @@ func (a *app) navBar(c *ui.Context, k tokens) {
 // navigation there is.
 func (a *app) settingsView(c *ui.Context) {
 	k := phoneTokens(c.Theme())
-	mobile.TopBar(c, mobile.TopBarOptions{Title: a.t("Settings")})
+	a.topBar(c, k, mobile.TopBarOptions{Title: a.t("Settings")})
 	ui.Scroll(c).Fill().Children(func() {
 		ui.Column(c).Padding(k.PagePadding).Gap(k.Section).Children(func() {
 			a.connectionSection(c, k)
@@ -186,7 +200,7 @@ func (a *app) versionLine(c *ui.Context, k tokens) {
 // lists what it is sent — it reads no disk of its own (AGENTS.md §3).
 func (a *app) filesView(c *ui.Context) {
 	k := phoneTokens(c.Theme())
-	mobile.TopBar(c, mobile.TopBarOptions{
+	a.topBar(c, k, mobile.TopBarOptions{
 		Title: a.t("Files"),
 		Leading: func() {
 			// "Up" is the directory above; leaving the tab is the
@@ -296,7 +310,7 @@ func (a *app) languageEntry(c *ui.Context, k tokens) {
 
 func (a *app) sessionsView(c *ui.Context) {
 	k := phoneTokens(c.Theme())
-	mobile.TopBar(c, mobile.TopBarOptions{
+	a.topBar(c, k, mobile.TopBarOptions{
 		Title:   a.t("Conversations"),
 		Leading: func() { a.newEntry(c, k) },
 		// One entry at the trailing end: two words do not fit at 320 DIP and
@@ -380,7 +394,7 @@ func (a *app) panesView(c *ui.Context) {
 			title = sessionTitle(session)
 		}
 	}
-	mobile.TopBar(c, mobile.TopBarOptions{
+	a.topBar(c, k, mobile.TopBarOptions{
 		Title:    title,
 		Leading:  func() { a.newEntry(c, k) },
 		Trailing: func() { a.disconnectEntry(c, k) },
@@ -438,7 +452,7 @@ func (a *app) transcriptView(c *ui.Context) {
 	if session, ok := a.link.session(a.openSession); ok {
 		title = sessionTitle(session)
 	}
-	mobile.TopBar(c, mobile.TopBarOptions{
+	a.topBar(c, k, mobile.TopBarOptions{
 		Title: title,
 		Leading: func() {
 			barEntry(c, k, barEntryOptions{Label: a.t("Back"), OnClick: a.back})
@@ -797,7 +811,7 @@ func (a *app) author(row transcriptRow) string {
 
 func (a *app) paintGate(c *ui.Context) {
 	k := phoneTokens(c.Theme())
-	mobile.TopBar(c, mobile.TopBarOptions{
+	a.topBar(c, k, mobile.TopBarOptions{
 		Title: a.t("Frame gate"),
 		Leading: func() {
 			barEntry(c, k, barEntryOptions{Label: a.t("Back"), OnClick: func() {
