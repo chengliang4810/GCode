@@ -25,7 +25,7 @@ func TestMessageRailProjectsUserRowsAndOwnReply(t *testing.T) {
 		}},
 		{ID: "u3", Role: "user"},
 	}
-	rows := conversationRows(entries, func(entry contracts.Message) []transcriptRow { return transcriptRows(entry, false) })
+	rows := conversationRows(entries, false, func(entry contracts.Message) []transcriptRow { return transcriptRows(entry, false) })
 	ticks := messageRailTicks(entries, rows)
 	if len(ticks) != 3 || ticks[0].Prompt != "first prompt" || ticks[0].Reply != "" {
 		t.Fatalf("user ticks or reply boundary: %+v", ticks)

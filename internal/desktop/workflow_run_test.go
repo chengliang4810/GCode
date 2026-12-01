@@ -123,7 +123,7 @@ func TestWorkflowRunCardJoinsStreamingContinuation(t *testing.T) {
 	tester := ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(app.palette.UI())
 		entries := transcriptEntries(app.state.Messages[run.SessionID])
-		rows := conversationRows(entries, func(m contracts.Message) []transcriptRow { return cache.rowsFor(m, false) })
+		rows := conversationRows(entries, false, func(m contracts.Message) []transcriptRow { return cache.rowsFor(m, false) })
 		ui.Column(c).Fill().Children(func() {
 			for i := range rows {
 				app.transcriptRowView(c, transcriptPane{cache: cache, scope: "test", session: run.SessionID}, entries, rows, i, transcriptRowLayout{width: 720})

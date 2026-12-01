@@ -366,9 +366,10 @@ func TestTranscriptEntriesJoinsLongTurnInOnePass(t *testing.T) {
 
 func TestTranscriptCacheReusesRowsUntilContentChanges(t *testing.T) {
 	cache := transcriptCache{}
+	tool := contracts.Block{ID: "t", Kind: "tool", Tool: &contracts.ToolCall{ID: "read", Name: "Read"}}
 	messages := []contracts.Message{
 		{ID: "user", Role: "user", Blocks: []contracts.Block{{ID: "u", Kind: "text", Text: "hello"}}},
-		{ID: "reply", Role: "assistant", Blocks: []contracts.Block{{ID: "t", Kind: "tool"}, {ID: "answer", Kind: "text", Text: "done"}}},
+		{ID: "reply", Role: "assistant", Blocks: []contracts.Block{tool, {ID: "answer", Kind: "text", Text: "done"}}},
 	}
 	entries := cache.entriesFor(7, "chat", messages, false)
 	if len(entries) != 2 {
@@ -384,7 +385,7 @@ func TestTranscriptCacheReusesRowsUntilContentChanges(t *testing.T) {
 	}
 	// A streamed delta clones the message it changes: that revision must show
 	// the new text, and must not reuse the old rows.
-	streamed := []contracts.Message{messages[0], {ID: "reply", Role: "assistant", Streaming: true, Blocks: []contracts.Block{{ID: "t", Kind: "tool"}, {ID: "answer", Kind: "text", Text: "done, and more"}}}}
+	streamed := []contracts.Message{messages[0], {ID: "reply", Role: "assistant", Streaming: true, Blocks: []contracts.Block{tool, {ID: "answer", Kind: "text", Text: "done, and more"}}}}
 	entries = cache.entriesFor(8, "chat", streamed, false)
 	if changed := cache.rowsFor(entries[1], false); len(changed) != 2 || changed[1].Block.Text != "done, and more" {
 		t.Fatalf("changed message kept its old text: %+v", changed)
@@ -393,7 +394,7 @@ func TestTranscriptCacheReusesRowsUntilContentChanges(t *testing.T) {
 	}
 	// Compact mode reshapes the rows.
 	entries = cache.entriesFor(8, "chat", streamed, true)
-	if rows := cache.rowsFor(entries[1], true); len(rows) != 2 || !rows[1].Compact {
+	if rows := cache.rowsFor(entries[1], true); len(rows) != 1 || !rows[0].Compact {
 		t.Fatalf("compact projection did not reshape: %+v", rows)
 	}
 }
@@ -543,7 +544,7 @@ func TestConversationWorkingGroupStaysAboveSteering(t *testing.T) {
 		{ID: "steer", Role: "user", Blocks: []contracts.Block{{Kind: "text", Text: "Keep checking"}}},
 	}
 	project := func() []conversationRow {
-		return conversationRows(entries, func(m contracts.Message) []transcriptRow { return transcriptRows(m, false) })
+		return conversationRows(entries, false, func(m contracts.Message) []transcriptRow { return transcriptRows(m, false) })
 	}
 	for _, next := range []bool{false, true} {
 		if next {
@@ -560,5 +561,49 @@ func TestConversationWorkingGroupStaysAboveSteering(t *testing.T) {
 	rows := project()
 	if rows[0].Key != "reply:activity:work" || rows[0].Working {
 		t.Fatalf("settled history order was not restored: %+v", rows)
+	}
+}
+
+func TestConversationWorkingGroupAcrossToolRounds(t *testing.T) {
+	for _, compact := range []bool{false, true} {
+		t.Run(fmt.Sprintf("compact=%t", compact), func(t *testing.T) {
+			entry := contracts.Message{ID: "reply", Role: "assistant", TurnID: "turn", Streaming: true}
+			first := contracts.Block{ID: "read", Kind: "tool", Tool: &contracts.ToolCall{Status: "running"}}
+			second := contracts.Block{ID: "write", Kind: "tool", Tool: &contracts.ToolCall{Status: "running"}}
+			assertActive := func(want bool) {
+				t.Helper()
+				rows := conversationRows([]contracts.Message{entry}, compact, func(m contracts.Message) []transcriptRow {
+					return transcriptRows(m, compact)
+				})
+				count := 0
+				for _, row := range rows {
+					if row.Trailer {
+						t.Fatalf("unexpected separate status: %+v", rows)
+					}
+					if row.Working {
+						count++
+					}
+				}
+				if count > 1 || (count == 1) != want {
+					t.Fatalf("working group present=%t, want %t: %+v", count == 1, want, rows)
+				}
+			}
+			entry.Blocks = append(entry.Blocks, first, second)
+			assertActive(true)
+			first.Tool.Status = "completed"
+			assertActive(true)
+			second.Tool.Status = "failed"
+			assertActive(true)
+			entry.Blocks = append(entry.Blocks, contracts.Block{ID: "thinking", Kind: "reasoning", Text: "Check the failure"})
+			assertActive(true)
+			entry.Blocks = append(entry.Blocks, contracts.Block{ID: "retry", Kind: "tool", Tool: &contracts.ToolCall{Status: "completed"}})
+			assertActive(true)
+			entry.Blocks = append(entry.Blocks, contracts.Block{ID: "answer", Kind: "text", Text: " "})
+			assertActive(true)
+			entry.Blocks[len(entry.Blocks)-1].Text = "The retry succeeded."
+			assertActive(compact)
+			entry.Blocks = append(entry.Blocks, contracts.Block{ID: "check", Kind: "tool", Tool: &contracts.ToolCall{Status: "running"}})
+			assertActive(true)
+		})
 	}
 }

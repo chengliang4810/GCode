@@ -367,10 +367,9 @@ func TestTranscriptWorkingStatusReplacesNewestGroupSummary(t *testing.T) {
 					if pixel.R == a.palette.Background.R && pixel.G == a.palette.Background.G && pixel.B == a.palette.Background.B {
 						t.Fatal("live rail does not continue below the status glyph")
 					}
-					// A child card and narration may arrive while the same group is active.
+					// A background child card can arrive without ending the live group.
 					m.Blocks = append(m.Blocks,
-						contracts.Block{ID: "child", Kind: "subagent", Subagent: &contracts.Subagent{ID: "child", Name: "Inspect callers", Status: "running", Background: true}},
-						contracts.Block{ID: "update", Kind: "text", Text: "Checking the next step."})
+						contracts.Block{ID: "child", Kind: "subagent", Subagent: &contracts.Subagent{ID: "child", Name: "Inspect callers", Status: "running", Background: true}})
 					tt.Frame()
 					if countExactLabels(tt.Texts(), caption) != 1 {
 						t.Fatalf("trailing blocks split the status: %v", tt.Texts())
@@ -378,9 +377,8 @@ func TestTranscriptWorkingStatusReplacesNewestGroupSummary(t *testing.T) {
 					if !compact {
 						status, statusOK := tt.Find(caption)
 						card, cardOK := tt.Find("Open agent: Inspect callers")
-						note, noteOK := tt.Find("Checking the next step.")
-						if !statusOK || !cardOK || !noteOK || card.Y+card.H > status.Y || note.Y+note.H > status.Y {
-							t.Fatalf("active group did not follow child and text: status=%+v card=%+v text=%+v", status, card, note)
+						if !statusOK || !cardOK || card.Y+card.H > status.Y {
+							t.Fatalf("active group did not follow child: status=%+v card=%+v", status, card)
 						}
 					}
 					elapsed, ok := tt.Find("17s")
@@ -400,6 +398,12 @@ func TestTranscriptWorkingStatusReplacesNewestGroupSummary(t *testing.T) {
 					if !ok || math.Abs(float64(longElapsed.W-elapsed.W)) > .01 || longElapsed.X+longElapsed.W+18 > float32(width)-24 {
 						t.Fatalf("long caption clipped timer or trailing arrow: %+v", longElapsed)
 					}
+					m.Blocks = append(m.Blocks, contracts.Block{ID: "update", Kind: "text", Text: "The check is complete."})
+					tt.Frame()
+					if !tt.HasText("The check is complete.") || tt.HasText("18s") != compact ||
+						tt.HasText("Progress update: The check is complete.") != compact {
+						t.Fatalf("unexpected streaming reply or working status: %v", tt.Texts())
+					}
 					m.Streaming = false
 					a.state.Runs[0].Status = "completed"
 					for i := range a.state.Sessions {
@@ -411,6 +415,9 @@ func TestTranscriptWorkingStatusReplacesNewestGroupSummary(t *testing.T) {
 					tt.Frame()
 					if tt.HasText(caption) || tt.HasText("18s") {
 						t.Fatal("completed group retained its runtime status")
+					}
+					if !tt.HasText("The check is complete.") || tt.HasText("Progress update: The check is complete.") {
+						t.Fatal("completed reply did not show its final text")
 					}
 					settled := transcriptRows(m, compact)
 					if !tt.HasText("Activity: " + a.activitySummary(settled[0].Summary)) {

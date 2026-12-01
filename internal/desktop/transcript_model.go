@@ -91,6 +91,14 @@ func transcriptEntries(messages []contracts.Message) []contracts.Message {
 	return entries
 }
 
+func streamingAgentText(message contracts.Message) bool {
+	if !message.Streaming || len(message.Blocks) == 0 {
+		return false
+	}
+	last := message.Blocks[len(message.Blocks)-1]
+	return last.Kind == "text" && strings.TrimSpace(last.Text) != ""
+}
+
 func transcriptRows(message contracts.Message, compact bool) []transcriptRow {
 	blocks := resolvedActivity(message.Blocks)
 	rows := make([]transcriptRow, 0, len(blocks))
@@ -408,7 +416,8 @@ func (cache *transcriptCache) updateTail(revision uint64, before, after []contra
 		}
 		entry = joined[0]
 	}
-	if entry.Streaming != cache.entries[tailIndex].Streaming {
+	previous := cache.entries[tailIndex]
+	if entry.Streaming != previous.Streaming || (!cache.compact && streamingAgentText(entry) != streamingAgentText(previous)) {
 		return // Starting or settling can change the position of the activity row.
 	}
 	entry.ID = tailID
@@ -486,7 +495,7 @@ func (cache *transcriptCache) conversationFor(entries []contracts.Message, compa
 	if cache.flat != nil {
 		return cache.flat
 	}
-	cache.flat = conversationRows(entries, func(entry contracts.Message) []transcriptRow {
+	cache.flat = conversationRows(entries, compact, func(entry contracts.Message) []transcriptRow {
 		return cache.rowsFor(entry, compact)
 	})
 	cache.rail = messageRailTicks(entries, cache.flat)
@@ -497,7 +506,7 @@ func (cache *transcriptCache) conversationFor(entries []contracts.Message, compa
 // one row per user message, one per block of an assistant message, and one for
 // an assistant message whose projection has no rows of its own, except at the
 // start of a reply where the user row already carries the waiting status.
-func conversationRows(entries []contracts.Message, rowsOf func(contracts.Message) []transcriptRow) []conversationRow {
+func conversationRows(entries []contracts.Message, compact bool, rowsOf func(contracts.Message) []transcriptRow) []conversationRow {
 	rows := make([]conversationRow, 0, len(entries))
 	for index, entry := range entries {
 		if entry.Role != "assistant" {
@@ -522,10 +531,15 @@ func conversationRows(entries []contracts.Message, rowsOf func(contracts.Message
 	// Keep the active group after other rows in its response segment without
 	// crossing a steering input or taking its workflow cards across it.
 	hasWorkingGroup := false
+	streamingText := false
 	for i := len(entries) - 1; i >= 0; i-- {
 		active := entries[i]
 		if active.Role != "assistant" {
 			continue
+		}
+		streamingText = !compact && streamingAgentText(active)
+		if streamingText {
+			break
 		}
 		if active.Streaming {
 			end := len(rows) - 1
@@ -554,7 +568,7 @@ func conversationRows(entries []contracts.Message, rowsOf func(contracts.Message
 		}
 		break
 	}
-	if !hasWorkingGroup && len(rows) > 0 {
+	if !hasWorkingGroup && !streamingText && len(rows) > 0 {
 		rows[len(rows)-1].Trailer = true
 	}
 	for i := 1; i < len(rows); i++ {

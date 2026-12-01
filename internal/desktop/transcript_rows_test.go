@@ -28,7 +28,7 @@ func rowsFixture() ([]contracts.Message, func(contracts.Message) []transcriptRow
 // transcript from block rows, and a message's footer rides its last row.
 func TestConversationRowsSplitAMessageIntoBlockRows(t *testing.T) {
 	entries, rowsOf := rowsFixture()
-	rows := conversationRows(entries, rowsOf)
+	rows := conversationRows(entries, false, rowsOf)
 	if len(rows) != 5 {
 		t.Fatalf("rows = %d, want 5", len(rows))
 	}
@@ -169,7 +169,7 @@ func TestConversationMatchesNameTheRowOfTheMatch(t *testing.T) {
 	a := testApp(t, "transcript")
 	entries, rowsOf := rowsFixture()
 	entries[1].Blocks[2].Text = "needle here"
-	rows := conversationRows(entries, rowsOf)
+	rows := conversationRows(entries, false, rowsOf)
 	var cache transcriptCache
 	matches := a.conversationMatches(&cache, entries, rows, "needle")
 	if len(matches) != 1 || matches[0] != 3 {
