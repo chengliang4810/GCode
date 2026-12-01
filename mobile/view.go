@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/mobile"
 
@@ -147,13 +148,17 @@ func (a *app) languageSection(c *ui.Context, k tokens) {
 	})
 }
 
-// setLanguage shows the interface in one language and keeps the screen: the
-// choice is this run's, as it was when it lived in the top bar.
+// setLanguage shows the interface in one language and keeps the screen. The
+// choice outlives the run: MyGo keeps the tag and reports it from ChosenLocale
+// on the next start, which is the value startupLanguage reads — without this a
+// phone switched to Chinese came back in English on every start, because the
+// only choice MyGo remembered was an older build's (after.md §5).
 func (a *app) setLanguage(language string) {
 	if a.language == language {
 		return
 	}
 	a.language = language
+	mygo.App.SetLocale(i18n.Native(language))
 	a.repaint()
 }
 

@@ -41,7 +41,13 @@ func main() {
 		})
 	})
 	mygo.App.WhenReady(func() {
-		a.language = startupLanguage(mygo.App.ChosenLocale(), mygo.App.Locale())
+		// The app is written in these two, and saying so is what lets the
+		// phone's own language win: MyGo resolves the system's preferences
+		// against this list and, told nothing, answers "en" whatever the phone
+		// is set to (locale.go appLanguages). A phone bought in Chinese opened
+		// in English for that reason alone (after.md §5).
+		mygo.App.SetLanguages(i18n.Native(i18n.Chinese), i18n.Native(i18n.English))
+		a.language = startupLanguage(mygo.App.ChosenLocale(), phoneLanguage())
 		a.win = mygo.NewWindow(mygo.WindowOptions{
 			Title:   "GCode",
 			Width:   420,
@@ -71,4 +77,15 @@ func startupLanguage(chosen, shown string) string {
 		chosen = shown
 	}
 	return i18n.Normalize(chosen)
+}
+
+// phoneLanguage is the language the phone itself asks for, first choice first.
+// Locale() is MyGo's answer of that against the languages the app declares, and
+// falls back to English when it has not been told them yet, so the app reads the
+// preference itself and leaves the choice to startupLanguage.
+func phoneLanguage() string {
+	if preferred := mygo.App.PreferredLanguages(); len(preferred) > 0 {
+		return preferred[0]
+	}
+	return mygo.App.Locale()
 }
