@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -68,8 +69,8 @@ type link struct {
 	stream context.CancelFunc
 	// scope is the conversation the current subscription is scoped to; empty
 	// means the list, which carries no conversation bodies.
-	scope   []string
-	phase   linkPhase
+	scope []string
+	phase linkPhase
 	// problem is the last failure the screen should show, kept as the error
 	// itself so the screen can phrase it (failure.go) instead of printing
 	// whatever the transport happened to write.
@@ -173,6 +174,34 @@ func (l *link) watch(sessionID string) error {
 	l.mu.Unlock()
 	go l.read(ctx, events)
 	return nil
+}
+
+// reopen re-enters the conversation the screen is showing after the client's own
+// reconnect loop re-established the stream. That loop keeps the scope in the
+// request, but a rebuilt connection starts a new subscription, and the host only
+// carries a conversation's bodies while that subscriber is the reason it holds
+// them: the previous subscription's release can unload them
+// (internal/engine/session_views.go, evictSessionLocked). Opening the
+// conversation again is what makes the host load them and send them.
+//
+// It runs off the reading goroutine: watch replaces the stream it was called
+// from, and the old reader exits through its own cancellation.
+func (l *link) reopen() {
+	l.mu.Lock()
+	scope := slices.Clone(l.scope)
+	stream := l.stream
+	l.mu.Unlock()
+	if len(scope) == 0 || stream == nil {
+		return
+	}
+	go func() {
+		if err := l.watch(scope[0]); err != nil {
+			l.mu.Lock()
+			l.problem = err
+			l.mu.Unlock()
+			l.notify()
+		}
+	}()
 }
 
 // connect pairs when a code is given and otherwise uses the token the phone
@@ -388,6 +417,12 @@ func (l *link) read(ctx context.Context, events <-chan contracts.Event) {
 				l.mu.Unlock()
 				l.notify()
 				continue
+			}
+			// 这一帧只由客户端的重连循环发出：连接被重建过，而界面没有重新
+			// 进入会话。此刻重新打开当前会话，宿主才会重新加载并带上它的正文
+			// （link.reopen；这是 §2.2 那个回归的兜底那一半）。
+			if event.Kind == "connection.connected" {
+				l.reopen()
 			}
 			l.mu.Lock()
 			changed, err := l.mirror.apply(event)
