@@ -148,7 +148,7 @@ func (a *App) sideTranscript(c *ui.Context, sessionID string) {
 	messages := cache.entriesFor(a.state.Revision, sessionID, a.projectedMessages(sessionID), a.state.Settings.General.CompactMode)
 	conversation := cache.conversationFor(messages, a.state.Settings.General.CompactMode)
 	if _, _, working := a.workingState(sessionID); len(conversation) == 0 && working {
-		conversation = []conversationRow{{Key: "side:" + sessionID + ":working", Message: -1}}
+		conversation = []conversationRow{{Key: "side:" + sessionID + ":working", Message: -1, Trailer: true}}
 	}
 	a.prepareTranscriptMarkdown(c)
 	root := ui.Column(c.Key("side-transcript:" + sessionID)).Fill()

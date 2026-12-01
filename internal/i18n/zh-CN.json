@@ -1516,8 +1516,6 @@
   "Instance model": "子代理模型",
   "Session model": "会话模型",
   "Max concurrency": "最大并发数",
-  "Default workflow concurrency": "工作流默认并发数",
-  "Maximum simultaneous instances for new workflows unless overridden for a run.": "新建工作流默认可同时运行的实例数，可按单次运行覆盖。",
   "Subagent concurrency limit": "普通子 Agent 并发上限",
   "Maximum simultaneous conversation subagents across this host.": "本宿主所有对话共享的普通子 Agent 同时运行上限。",
   "Enter a whole number of at least 1.": "请输入大于或等于 1 的整数。",

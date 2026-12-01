@@ -11,6 +11,58 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func TestLongActivityGroupDoesNotReplayHistoryOnOpen(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		t.Run(fmt.Sprintf("dark=%t", dark), func(t *testing.T) {
+			a := testApp(t, "default")
+			a.palette = design.Palette("rcode", dark)
+			a.state.Settings.Appearance.MotionPreference = "full"
+			a.state.Settings.General.AutoExpandToolGroups = false
+			const groupID = "long-group"
+			blocks := make([]contracts.Block, 240)
+			for i := range blocks {
+				blocks[i] = contracts.Block{ID: fmt.Sprint(i), Kind: "reasoning", Text: fmt.Sprintf("Activity history %d", i)}
+			}
+			count, mounted := 230, true
+			tt := ui.NewTester(func(c *ui.Context) {
+				c.SetTheme(a.palette.UI())
+				a.configureMotion(c)
+				if mounted {
+					a.activityGroup(c, transcriptRow{ID: groupID, Activity: blocks[:count]},
+						contracts.Message{ID: "message", Streaming: true, Blocks: blocks[:count]}, "")
+				}
+			}, 420, 560)
+			if tt.HasText("Activity history 0") {
+				t.Fatal("a folded group built its detail")
+			}
+			count = 235
+			tt.Frame()
+			a.expanded["activity-open:"+groupID] = true
+			tt.Frame()
+			for _, block := range blocks[:count] {
+				if start, seen := a.activityReveals[groupID+":"+block.ID]; !seen || !start.IsZero() {
+					t.Fatalf("existing row %s was scheduled to animate: %v", block.ID, start)
+				}
+			}
+			tt.Advance(activityFoldDuration)
+			count = len(blocks)
+			tt.Frame()
+			first := a.activityReveals[groupID+":235"]
+			last := a.activityReveals[groupID+":239"]
+			if first.IsZero() || last.Sub(first) != activityStaggerSteps*activityRowStagger {
+				t.Fatalf("live batch did not use a bounded stagger: first=%v last=%v", first, last)
+			}
+			mounted = false
+			tt.Frame()
+			mounted = true
+			tt.Frame()
+			if start := a.activityReveals[groupID+":239"]; !start.IsZero() {
+				t.Fatalf("reopening the pane replayed an existing row: %v", start)
+			}
+		})
+	}
+}
+
 func TestActivityManualFoldsKeepTailStableAndRestoreStreamFollowing(t *testing.T) {
 	for _, test := range []struct {
 		name    string

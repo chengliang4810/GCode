@@ -269,7 +269,7 @@ func (e *Engine) workflowConcurrency(runID string) int {
 	defer e.mu.Unlock()
 	index := e.workflowRunIndex(runID)
 	if index < 0 {
-		return e.state.Settings.General.DefaultWorkflowConcurrency()
+		return workflow.DefaultConcurrency
 	}
 	return workflow.NormalizeConcurrency(e.state.WorkflowRuns[index].Concurrency)
 }

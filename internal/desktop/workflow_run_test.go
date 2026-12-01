@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -119,9 +120,10 @@ func TestWorkflowRunCardJoinsStreamingContinuation(t *testing.T) {
 		t.Fatalf("expected a streaming merged entry: %+v", entries)
 	}
 	cache := &transcriptCache{}
-	rows := conversationRows(entries, func(m contracts.Message) []transcriptRow { return cache.rowsFor(m, false) })
 	tester := ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(app.palette.UI())
+		entries := transcriptEntries(app.state.Messages[run.SessionID])
+		rows := conversationRows(entries, func(m contracts.Message) []transcriptRow { return cache.rowsFor(m, false) })
 		ui.Column(c).Fill().Children(func() {
 			for i := range rows {
 				app.transcriptRowView(c, transcriptPane{cache: cache, scope: "test", session: run.SessionID}, entries, rows, i, transcriptRowLayout{width: 720})
@@ -136,6 +138,22 @@ func TestWorkflowRunCardJoinsStreamingContinuation(t *testing.T) {
 	status, statusOK := tester.Find("Waiting for the model…")
 	if !cardOK || !statusOK || card.Y+card.H > status.Y {
 		t.Fatalf("workflow card must precede working status: card=%+v status=%+v", card, status)
+	}
+	const followup = "Pause and answer a question"
+	for _, id := range []string{pendingMessagePrefix + "steer", "steer"} {
+		prompt := contracts.Message{ID: id, SessionID: run.SessionID, Role: "user",
+			Blocks: []contracts.Block{{ID: "prompt", Kind: "text", Text: followup}}}
+		app.state.Messages[run.SessionID] = append(slices.Clone(messages), prompt)
+		tester.Frame()
+		card, cardOK := tester.Find(run.Name)
+		status, statusOK := tester.Find("Waiting for the model…")
+		user, userOK := tester.Find(followup)
+		if !cardOK || !statusOK || !userOK || card.Y+card.H > status.Y || status.Y+status.H > user.Y {
+			t.Fatalf("%s: want card, running group, then new message: %+v %+v %+v", id, card, status, user)
+		}
+		if got := countExactLabels(tester.Texts(), "Waiting for the model…"); got != 1 {
+			t.Fatalf("%s: expected one running caption, found %d", id, got)
+		}
 	}
 }
 

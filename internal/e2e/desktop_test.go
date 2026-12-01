@@ -92,23 +92,21 @@ func TestDesktopLocalAgentConcurrencySettings(t *testing.T) {
 			binary, artifacts := testPaths(t)
 			data := filepath.Join(artifacts, "data")
 			app := startApp(t, binary, artifacts, "first-launch", data, "--local", "--appearance", appearance, "--width", "900", "--height", "700")
-			const workflowKey, subagentKey = "workflow-concurrency-input", "subagent-concurrency-input"
-			if workflow, subagent := app.waitKey(workflowKey).Value, app.waitKey(subagentKey).Value; workflow != "9" || subagent != "9" {
-				t.Fatalf("default limits = %q, %q", workflow, subagent)
+			const subagentKey = "subagent-concurrency-input"
+			if subagent := app.waitKey(subagentKey).Value; subagent != "9" {
+				t.Fatalf("default subagent limit = %q", subagent)
 			}
-			app.act(workflowKey, "focus", "")
-			app.act(workflowKey, "setValue", "12")
 			app.act(subagentKey, "focus", "")
 			app.act(subagentKey, "setValue", "7")
-			app.act(workflowKey, "focus", "")
+			app.act("Compact mode", "focus", "")
 			app.await("concurrency settings persisted", func() error {
 				snapshot, err := readFixtureSnapshot(data)
 				if err != nil {
 					return err
 				}
 				general := snapshot.Settings.General
-				if general.WorkflowConcurrency != 12 || general.SubagentConcurrency != 7 {
-					return fmt.Errorf("persisted workflow/subagent limits = %d/%d", general.WorkflowConcurrency, general.SubagentConcurrency)
+				if general.SubagentConcurrency != 7 {
+					return fmt.Errorf("persisted subagent limit = %d", general.SubagentConcurrency)
 				}
 				return nil
 			})
@@ -116,8 +114,8 @@ func TestDesktopLocalAgentConcurrencySettings(t *testing.T) {
 			app.stop()
 
 			app = startApp(t, binary, artifacts, "restart", data, "--local", "--appearance", appearance, "--width", "900", "--height", "700")
-			if workflow, subagent := app.waitKey(workflowKey).Value, app.waitKey(subagentKey).Value; workflow != "12" || subagent != "7" {
-				t.Fatalf("restored limits = %q, %q", workflow, subagent)
+			if subagent := app.waitKey(subagentKey).Value; subagent != "7" {
+				t.Fatalf("restored subagent limit = %q", subagent)
 			}
 		})
 	}

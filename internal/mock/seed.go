@@ -29,7 +29,6 @@ func DefaultSettings() contracts.Settings {
 	}
 	settings.Appearance.MotionPreference = "system"
 	settings.General.SubagentConcurrency = contracts.DefaultAgentConcurrency
-	settings.General.WorkflowConcurrency = contracts.DefaultAgentConcurrency
 	settings.Appearance.BackgroundAdjustment = contracts.BackgroundAdjustment{FocalX: .5, FocalY: .5, Zoom: 1}
 	settings.Appearance.Mode = "system"
 	settings.Appearance.ThemeID = ""
@@ -190,6 +189,7 @@ func applyScenario(s *contracts.Snapshot, opts Options) {
 		s.Messages["chat-0"] = []contracts.Message{{ID: "loading-message", SessionID: "chat-0", Role: "assistant", Streaming: true, CreatedAt: opts.Now().UTC(), Blocks: []contracts.Block{{ID: "loading-text", Kind: "text", Text: "Reviewing the workspace…"}}}}
 	case "error":
 		s.Sessions[0].Status = contracts.Errored
+		s.Sessions[0].Unread = true
 		s.Sessions[0].LastOutcome = "failed"
 		s.Messages["chat-0"] = append(s.Messages["chat-0"], contracts.Message{ID: "error-message", SessionID: "chat-0", Role: "assistant", CreatedAt: opts.Now().UTC(), Blocks: []contracts.Block{{ID: "error-block", Kind: "error", Text: "The request could not be completed. Please try again."}}})
 	case "offline":

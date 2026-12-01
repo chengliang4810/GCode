@@ -122,7 +122,7 @@ func (e *Engine) startWorkflowLocked(request *contracts.WorkflowRunRequest, defi
 	}
 	concurrency := request.Concurrency
 	if concurrency == 0 {
-		concurrency = e.state.Settings.General.DefaultWorkflowConcurrency()
+		concurrency = workflow.DefaultConcurrency
 	}
 	run := contracts.WorkflowRun{
 		ID:           id("workflow-run"),

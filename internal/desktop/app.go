@@ -978,13 +978,13 @@ func (a *App) setSelectedSession(id string, preserveWorkspace bool) {
 			} else {
 				a.checkout = "Current checkout"
 			}
+			// Opening the conversation shows the failure itself, so the row and
+			// its project stop marking it as unseen.
+			a.acknowledgeSessionFailure(s)
 			if s.Unread {
 				unread := false
 				a.dispatch(contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: id, Unread: &unread}})
 			}
-			// Opening the conversation shows the failure itself, so the row and
-			// its project stop marking it as unseen.
-			a.acknowledgeSessionFailure(s)
 			break
 		}
 	}

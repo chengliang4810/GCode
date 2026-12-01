@@ -14,12 +14,12 @@ import (
 type tabDrag struct{ Kind, ID string }
 
 const (
-	tabWidth        float32 = 112
-	maxFileTabWidth float32 = 240
-	tabPadding      float32 = 4
-	tabGap          float32 = 3
-	tabIconSlot     float32 = 18
-	tabCloseSlot    float32 = 18
+	minTabWidth  float32 = 112
+	maxTabWidth  float32 = 240
+	tabPadding   float32 = 4
+	tabGap       float32 = 3
+	tabIconSlot  float32 = 18
+	tabCloseSlot float32 = 18
 )
 
 func (s *State) syncAppearance(c *ui.Context) {
@@ -86,14 +86,9 @@ func (s *State) TabStrip(c *ui.Context, expanded bool) {
 			parts.List.Gap(4).Children(func() {
 				for i, tab := range s.tabs {
 					title := s.tabTitle(tab)
-					b := s.browsers[tab.id]
-					fileTab := tab.kind == "file" || (tab.kind == "browser" && b != nil && b.file != "")
-					width := tabWidth
-					if fileTab {
-						textWidth, _ := c.MeasureText(0, ui.Span{Text: title, Size: fontSize})
-						const chromeWidth = 2*tabPadding + 2*tabGap + tabIconSlot + tabCloseSlot
-						width = min(maxFileTabWidth, max(tabWidth, float32(math.Ceil(float64(textWidth)))+chromeWidth))
-					}
+					textWidth, _ := c.MeasureText(0, ui.Span{Text: title, Size: fontSize})
+					const chromeWidth = 2*tabPadding + 2*tabGap + tabIconSlot + tabCloseSlot
+					width := min(maxTabWidth, max(minTabWidth, float32(math.Ceil(float64(textWidth)))+chromeWidth))
 					// Keep close beside the semantic tab: MyGo treats tabs as
 					// accessibility leaves and would hide a nested button.
 					slot := ui.Box(c.Key("workspace-tab-slot:"+tab.kind+":"+tab.id)).Size(width, 24).Shrink(0)
@@ -142,10 +137,7 @@ func (s *State) TabStrip(c *ui.Context, expanded bool) {
 							if selected {
 								color = p.Text
 							}
-							label := ui.Text(c, title).SingleLine().Grow(1).MinWidth(0).FontSize(fontSize).TextColor(color)
-							if fileTab {
-								label.TruncateMiddle()
-							}
+							ui.Text(c, title).SingleLine().Grow(1).MinWidth(0).FontSize(fontSize).TextColor(color).TruncateMiddle()
 							ui.Box(c).Width(tabCloseSlot).Shrink(0)
 						})
 						close := ui.ButtonBase(c.Key("workspace-close:"+tab.kind+":"+tab.id)).Label(tr(c, "Close tab ")+title).Description(tr(c, "Close tab")).Absolute().Right(tabPadding).Top(3).Size(tabCloseSlot, tabCloseSlot).Radius(4).OnClick(func() { s.closeTab(i) })

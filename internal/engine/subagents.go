@@ -418,6 +418,8 @@ func (e *Engine) failSubagentContinuationLocked(parentID string, err error) {
 	}
 	parent := &e.state.Sessions[index]
 	parent.Status, parent.LastOutcome = contracts.Errored, "failed"
+	parent.Unread = true
+	parent.UpdatedAt = time.Now()
 	text := fmt.Sprintf("Cannot continue after a background subagent: %s. The result is saved in the queue; fix the model configuration and retry.", err)
 	if e.state.Settings.General.Language == "zh-CN" {
 		text = fmt.Sprintf("后台子 Agent 已返回，但父会话无法继续：%s。结果保留在队列中，请修正模型配置后重试。", err)

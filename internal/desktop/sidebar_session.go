@@ -90,7 +90,7 @@ func (a *App) sessionRow(c *ui.Context, session contracts.Session) {
 	row.Children(func() {
 		ui.Row(c).FillWidth().Height(design.Sidebar().RowHeight).Gap(8).MinWidth(0).AlignItems(ui.Center).Children(func() {
 			ui.Box(c).Width(design.Sidebar().ConversationLeadingWidth).Shrink(0).Center().Children(func() {
-				if session.Status != contracts.Idle || session.Unread {
+				if foldedActivity(session) != sidebarActivityNone || session.Unread {
 					a.sidebarStatusGlyph(c, session)
 				}
 			})
@@ -125,12 +125,12 @@ func (a *App) sessionRow(c *ui.Context, session contracts.Session) {
 }
 
 func (a *App) sidebarStatusGlyph(c *ui.Context, session contracts.Session) {
-	switch session.Status {
-	case contracts.Working:
+	switch foldedActivity(session) {
+	case sidebarActivityWorking:
 		ui.Spinner(c).Size(12, 12).TextColor(a.palette.Accent)
-	case contracts.AwaitingInput:
+	case sidebarActivityAwaiting:
 		ui.Box(c).Size(6, 6).Radius(3).Background(a.palette.Warning)
-	case contracts.Errored:
+	case sidebarActivityErrored:
 		ui.Box(c).TextColor(a.palette.Danger).Children(func() { icon(c, "close-circle", 12) })
 	default:
 		if session.Unread {

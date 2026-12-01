@@ -63,7 +63,7 @@ func runWorkflow(t *testing.T, core *Engine, program contracts.WorkflowProgram) 
 	return waitWorkflowState(t, core, workflowRunSettled)
 }
 
-func TestWorkflowDefaultConcurrencyUsesHostSetting(t *testing.T) {
+func TestWorkflowUsesDefaultConcurrencyWhenOmitted(t *testing.T) {
 	core := openStorageTestCore(t, t.TempDir())
 	defer core.Close()
 	start := func(explicit, want int) {
@@ -80,12 +80,6 @@ func TestWorkflowDefaultConcurrencyUsesHostSetting(t *testing.T) {
 		}
 	}
 	start(0, 9)
-	settings := contracts.DefaultSettings()
-	settings.General.WorkflowConcurrency = 5
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
-		t.Fatal(err)
-	}
-	start(0, 5)
 	start(3, 3)
 }
 

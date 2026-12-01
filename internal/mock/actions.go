@@ -700,6 +700,7 @@ func (s *Server) advanceRun(sessionID, runID, text string, done bool) bool {
 			for _, run := range s.state.Runs {
 				if run.ID == runID && run.Status == "failed" {
 					s.state.Sessions[si].Status = contracts.Errored
+					s.state.Sessions[si].Unread = true
 					s.state.Sessions[si].LastOutcome = "failed"
 				}
 			}

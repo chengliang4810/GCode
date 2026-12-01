@@ -532,7 +532,7 @@ func TestTranscriptCacheIgnoresUnrelatedRevision(t *testing.T) {
 	}
 }
 
-func TestConversationWorkingGroupStaysAtTailAcrossSteering(t *testing.T) {
+func TestConversationWorkingGroupStaysAboveSteering(t *testing.T) {
 	entries := []contracts.Message{
 		{ID: "reply", Role: "assistant", TurnID: "active", Streaming: true, Blocks: []contracts.Block{
 			{ID: "work", Kind: "reasoning", Text: "Checking"},
@@ -550,8 +550,9 @@ func TestConversationWorkingGroupStaysAtTailAcrossSteering(t *testing.T) {
 			entries = append(entries, contracts.Message{ID: "next", Role: "assistant", TurnID: "active", Streaming: true})
 		}
 		rows := project()
-		last := rows[len(rows)-1]
-		if last.Key != "reply:activity:work" || !last.Working || rows[0].Key != "reply:child" || rows[1].Key != "reply:image" || rows[2].Key != "reply:error" || rows[3].Key != "steer" {
+		if rows[3].Key != "reply:activity:work" || !rows[3].Working ||
+			rows[0].Key != "reply:child" || rows[1].Key != "reply:image" || rows[2].Key != "reply:error" ||
+			rows[4].Key != "steer" || rows[len(rows)-1].Trailer {
 			t.Fatalf("working row moved or changed identity after next response=%t: %+v", next, rows)
 		}
 	}

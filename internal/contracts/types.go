@@ -508,7 +508,6 @@ type GeneralSettings struct {
 	StopWithEscape         bool   `json:"stopWithEscape"`
 	ThreadNamingModel      string `json:"threadNamingModel"`
 	SubagentConcurrency    int    `json:"subagentConcurrency"`
-	WorkflowConcurrency    int    `json:"workflowConcurrency"`
 }
 type NotificationSettings struct {
 	Errors      bool `json:"errors"`

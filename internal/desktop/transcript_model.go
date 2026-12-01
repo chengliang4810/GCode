@@ -47,6 +47,7 @@ type conversationRow struct {
 	Last     bool
 	Activity bool
 	Working  bool
+	Trailer  bool
 	TopGap   float32
 }
 
@@ -518,16 +519,22 @@ func conversationRows(entries []contracts.Message, rowsOf func(contracts.Message
 			})
 		}
 	}
-	// The active group remains the last transcript row when a tool or
-	// narration adds a card, or a steering input arrives between responses.
+	// Keep the active group after other rows in its response segment without
+	// crossing a steering input or taking its workflow cards across it.
+	hasWorkingGroup := false
 	for i := len(entries) - 1; i >= 0; i-- {
 		active := entries[i]
 		if active.Role != "assistant" {
 			continue
 		}
 		if active.Streaming {
+			end := len(rows) - 1
 			for j := len(rows) - 1; j >= 0; j-- {
 				row := rows[j]
+				if row.User {
+					end = j - 1
+					continue
+				}
 				if row.Message > i {
 					continue
 				}
@@ -539,12 +546,16 @@ func conversationRows(entries []contracts.Message, rowsOf func(contracts.Message
 					continue
 				}
 				row.Working = true
-				copy(rows[j:], rows[j+1:])
-				rows[len(rows)-1] = row
+				copy(rows[j:end], rows[j+1:end+1])
+				rows[end] = row
+				hasWorkingGroup = true
 				break
 			}
 		}
 		break
+	}
+	if !hasWorkingGroup && len(rows) > 0 {
+		rows[len(rows)-1].Trailer = true
 	}
 	for i := 1; i < len(rows); i++ {
 		previous := rows[i-1]
