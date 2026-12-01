@@ -129,7 +129,7 @@ func (a *App) goalBanner(c *ui.Context, session contracts.Session) {
 			inlineIconButton(c.Key("goal-clear:"+session.ID), "trash-bin-minimalistic", tr(c, "Clear goal")).Disabled(pending).OnClick(func() { a.updateGoal(contracts.Command{Kind: "goal.clear", SessionID: session.ID, ID: goal.ID}) })
 			switch goal.Status {
 			case contracts.GoalActive, contracts.GoalVerifying:
-				inlineIconButton(c.Key("goal-toggle:"+session.ID), "stop", tr(c, "Pause goal")).Disabled(pending).OnClick(func() { a.updateGoal(contracts.Command{Kind: "goal.pause", SessionID: session.ID, ID: goal.ID}) })
+				inlineIconButton(c.Key("goal-toggle:"+session.ID), "action-pause", tr(c, "Pause goal")).Disabled(pending).OnClick(func() { a.updateGoal(contracts.Command{Kind: "goal.pause", SessionID: session.ID, ID: goal.ID}) })
 			case contracts.GoalPaused:
 				button := inlineIconButton(c.Key("goal-toggle:"+session.ID), "action-play", tr(c, "Resume goal")).Disabled(pending)
 				if session.Status == contracts.Working || session.Status == contracts.AwaitingInput || session.RunningSubagents > 0 {
@@ -137,7 +137,7 @@ func (a *App) goalBanner(c *ui.Context, session contracts.Session) {
 				}
 				button.OnClick(func() { a.updateGoal(contracts.Command{Kind: "goal.resume", SessionID: session.ID, ID: goal.ID}) })
 			case contracts.GoalResumePending:
-				inlineIconButton(c.Key("goal-toggle:"+session.ID), "stop", tr(c, "Cancel pending resume")).Disabled(pending).OnClick(func() { a.updateGoal(contracts.Command{Kind: "goal.pause", SessionID: session.ID, ID: goal.ID}) })
+				inlineIconButton(c.Key("goal-toggle:"+session.ID), "close", tr(c, "Cancel pending resume")).Disabled(pending).OnClick(func() { a.updateGoal(contracts.Command{Kind: "goal.pause", SessionID: session.ID, ID: goal.ID}) })
 			}
 			inlineIconButton(c.Key("goal-edit:"+session.ID), "expand-arrows", tr(c, "Edit goal")).OnClick(func() { a.openGoalEditor(session.ID) })
 		})
