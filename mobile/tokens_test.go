@@ -1,0 +1,110 @@
+package main
+
+import (
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// The phone's faces are tints of the window's theme, so every appearance the
+// system can hand the app has to keep its text readable on them: a message on
+// the accent's tint and on the control surface alike. These tests are the guard
+// on the token file: they say what a face must satisfy, not which gray it is.
+
+// appearances is every theme the app can be given: the system's light and dark.
+func appearances() map[string]*ui.Theme {
+	return map[string]*ui.Theme{"light": ui.LightTheme(), "dark": ui.DarkTheme()}
+}
+
+func TestBubbleTextStaysReadableInEveryAppearance(t *testing.T) {
+	for name, theme := range appearances() {
+		k := phoneTokens(theme)
+		for face, color := range map[string]ui.Color{"the reader's": k.BubbleMine, "the host's": k.BubbleTheir} {
+			if got := contrastRatio(k.Text, color); got < 4.5 {
+				t.Errorf("%s: text on %s bubble is %g:1, want at least 4.5", name, face, got)
+			}
+		}
+		// The caption on the page, not on the bubble: the author line and
+		// the list's second line.
+		if got := contrastRatio(k.Muted, theme.Background); got < 4.5 {
+			t.Errorf("%s: a caption on the page is %g:1, want at least 4.5", name, got)
+		}
+		// A primary button's label has to read on the face at rest and while
+		// the finger holds it.
+		for state, color := range map[string]ui.Color{"at rest": k.AccentFill, "pressed": k.AccentFillHit} {
+			if got := contrastRatio(k.AccentOn, color); got < 4.5 {
+				t.Errorf("%s: the label of a primary button %s is %g:1, want at least 4.5", name, state, got)
+			}
+		}
+		// An entry in a top bar is accent text on the page itself.
+		if got := contrastRatio(k.Accent, theme.Background); got < 4.5 {
+			t.Errorf("%s: a top bar entry is %g:1 on the page, want at least 4.5", name, got)
+		}
+		// Pressing a primary button has to be visible: a face that barely
+		// moves leaves a tap unanswered.
+		if d := channelGap(k.AccentFill, k.AccentFillHit); d < 8 {
+			t.Errorf("%s: a pressed primary button moves %d per channel, want at least 8", name, d)
+		}
+	}
+}
+
+// A bubble that is the page's own color is not a bubble: on both appearances
+// the two faces have to be apart from the page and from each other, or the
+// reader cannot see who said what without reading the author line.
+func TestTheTwoBubblesStandApartFromThePageAndEachOther(t *testing.T) {
+	for name, theme := range appearances() {
+		k := phoneTokens(theme)
+		if d := channelGap(k.BubbleMine, theme.Background); d < 8 {
+			t.Errorf("%s: the reader's bubble is %d from the page, want at least 8", name, d)
+		}
+		if d := channelGap(k.BubbleTheir, theme.Background); d < 8 {
+			t.Errorf("%s: the host's bubble is %d from the page, want at least 8", name, d)
+		}
+		if d := channelGap(k.BubbleMine, k.BubbleTheir); d < 8 {
+			t.Errorf("%s: the two bubbles are %d apart, want at least 8", name, d)
+		}
+		// The reader's side leans on the accent, the host's is the neutral
+		// control surface: a person reads the side from the hue before the
+		// author line.
+		if k.BubbleMine.B <= k.BubbleMine.R {
+			t.Errorf("%s: the reader's bubble does not carry the accent's blue", name)
+		}
+		if d := abs(int(k.BubbleTheir.B) - int(k.BubbleTheir.R)); d > 3 {
+			t.Errorf("%s: the host's bubble is not neutral: %d channels apart", name, d)
+		}
+	}
+}
+
+// The tokens are the one scale of the phone: a later edit must not quietly
+// shrink the tap target under a thumb or set a caption bigger than the body it
+// belongs to.
+func TestThePhoneKeepsOneScale(t *testing.T) {
+	k := phoneTokens(ui.LightTheme())
+	if k.TapTarget < 44 {
+		t.Errorf("the tap target is %g DIP, want at least 44", k.TapTarget)
+	}
+	if !(k.Hairline > 0 && k.Hairline <= 1) {
+		t.Errorf("the hairline is %g DIP, want above 0 and at most 1", k.Hairline)
+	}
+	if !(k.Caption < k.Body && k.Body < k.Title && k.Title < k.Large) {
+		t.Errorf("the type ladder is out of order: %g %g %g %g", k.Caption, k.Body, k.Title, k.Large)
+	}
+	if !(k.BubbleMax > 2*k.BubblePad) {
+		t.Errorf("a bubble stops at %g DIP, too narrow to hold its own padding", k.BubbleMax)
+	}
+	if k.BubbleRadius > k.BubblePad*2 {
+		t.Errorf("a bubble's corner %g does not fit its padding %g", k.BubbleRadius, k.BubblePad)
+	}
+}
+
+func abs(v int) int {
+	if v < 0 {
+		return -v
+	}
+	return v
+}
+
+// channelGap is how far apart two colors are on their widest channel.
+func channelGap(a, b ui.Color) int {
+	return max(abs(int(a.R)-int(b.R)), abs(int(a.G)-int(b.G)), abs(int(a.B)-int(b.B)))
+}

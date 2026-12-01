@@ -1,0 +1,125 @@
+package main
+
+import (
+	"math"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// tokens are the phone's own scale: the sizes and the faces a screen draws
+// with, in one place. A screen says what it shows and where it goes; how big
+// a corner is, and which gray a bubble is, come from here (AGENTS.md §4).
+//
+// The faces are tints of the window's theme, not a second palette: a light and
+// a dark system each get their own, and every pair here keeps the theme's text
+// readable (tokens_test.go).
+type tokens struct {
+	// Layout, in DIPs.
+	PagePadding  float32
+	Gap          float32
+	GapSmall     float32
+	TapTarget    float32
+	ButtonRadius float32
+	ButtonPadX   float32
+	BarPadX      float32
+	RowPadY      float32
+	RowGap       float32
+	Hairline     float32
+
+	// A message bubble: its corner, its room inside, the room between its
+	// parts, and the measure it stops at on a wide screen. Without that last
+	// one a line runs 2100 px across a landscape phone
+	// (docs/investigations/mobile-visual-2026-12-01/before.md).
+	BubbleRadius float32
+	BubblePad    float32
+	BubbleGap    float32
+	BubbleMax    float32
+
+	// Type, in points: captions are the author, the tool summary and the
+	// list's second line; body is a message; title is a conversation's name.
+	Caption float32
+	Body    float32
+	Title   float32
+	Large   float32
+
+	// Faces. Muted is for what the page says about itself, never for text
+	// on a bubble. Accent is a line the page draws with (an entry in a top
+	// bar, the copy entry); AccentFill is what a primary button is made of,
+	// which a dark theme deepens so that AccentOn reads on it.
+	Text          ui.Color
+	Muted         ui.Color
+	Accent        ui.Color
+	AccentFill    ui.Color
+	AccentFillHit ui.Color
+	AccentOn      ui.Color
+	Danger        ui.Color
+	Surface       ui.Color
+	Hit           ui.Color
+	Border        ui.Color
+	BubbleMine    ui.Color
+	BubbleTheir   ui.Color
+}
+
+// bubbleTint is how much of the accent colors a message the reader sent. 14%
+// reads as a different surface on both appearances while the theme's text keeps
+// its contrast (tokens_test.go).
+const bubbleTint = 0.14
+
+// phoneTokens returns the phone's scale for one theme. The bubbles are tints of
+// that theme's own background and surface: the reader's messages lean on the
+// accent, the host's sit on the control surface, so a person can tell who said
+// what before reading a word of it.
+func phoneTokens(t *ui.Theme) tokens {
+	accent, accentHit, accentOn := accentFace(t)
+	return tokens{
+		PagePadding: 16, Gap: 12, GapSmall: 4,
+		TapTarget: 44, ButtonRadius: 10, ButtonPadX: 16, BarPadX: 8,
+		RowPadY: 10, RowGap: 2, Hairline: 0.5,
+		BubbleRadius: 16, BubblePad: 12, BubbleGap: 6, BubbleMax: 560,
+		Caption: 13, Body: 15, Title: 16, Large: 22,
+		Text: t.Text, Muted: t.TextMuted, Accent: t.Accent,
+		AccentFill: accent, AccentFillHit: accentHit, AccentOn: accentOn, Danger: t.Danger,
+		Surface: t.Surface, Hit: t.SurfacePressed, Border: t.Border,
+		BubbleMine:  t.Background.Mix(t.Accent, bubbleTint),
+		BubbleTheir: t.Surface,
+	}
+}
+
+// accentFace is the accent fill, the face while it is pressed, and the color of
+// its label, chosen so that the label reads at 4.5:1 at rest and while the
+// finger holds it (tokens_test.go).
+//
+// The light theme's accent takes its white label as it is. A dark theme's is
+// light enough that white reads at only 3.7:1, so the fill is the deeper blue
+// the theme already carries as its pressed face, and the press goes deeper
+// still. A theme where neither works keeps its accent and takes the dark
+// background as its label, with the press moving away from it.
+func accentFace(t *ui.Theme) (face, hit, label ui.Color) {
+	if contrastRatio(t.AccentText, t.Accent) >= 4.5 {
+		return t.Accent, t.AccentPressed, t.AccentText
+	}
+	if contrastRatio(t.AccentText, t.AccentPressed) >= 4.5 {
+		return t.AccentPressed, t.AccentPressed.Mix(t.Background, 0.4), t.AccentText
+	}
+	return t.Accent, t.Accent.Mix(t.Text, 0.16), t.Background
+}
+
+// contrastRatio is the WCAG ratio between two colors, from 1 to 21: how far
+// apart two faces are for a person reading them.
+func contrastRatio(a, b ui.Color) float64 {
+	lum := func(c ui.Color) float64 {
+		channel := func(v uint8) float64 {
+			s := float64(v) / 255
+			if s <= 0.03928 {
+				return s / 12.92
+			}
+			return math.Pow((s+0.055)/1.055, 2.4)
+		}
+		return 0.2126*channel(c.R) + 0.7152*channel(c.G) + 0.0722*channel(c.B)
+	}
+	la, lb := lum(a), lum(b)
+	if la < lb {
+		la, lb = lb, la
+	}
+	return (la + 0.05) / (lb + 0.05)
+}
