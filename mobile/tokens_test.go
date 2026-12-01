@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -94,6 +95,57 @@ func TestThePhoneKeepsOneScale(t *testing.T) {
 	}
 	if k.BubbleRadius > k.BubblePad*2 {
 		t.Errorf("a bubble's corner %g does not fit its padding %g", k.BubbleRadius, k.BubblePad)
+	}
+	// The width ruler is one scale too: the wide layout may not squeeze the
+	// conversation under the narrowest window the app is built for, and the
+	// breakpoint has to sit between the three shapes the acceptance run
+	// covers — a portrait phone (360) stays one pane, a landscape phone and
+	// the tablet (both 800) get two (layout_test.go).
+	if k.Narrowest <= 0 || k.ListWidth <= 0 || k.WideAt <= 0 {
+		t.Fatalf("the width ruler is not filled in: narrowest %g, list %g, wide %g", k.Narrowest, k.ListWidth, k.WideAt)
+	}
+	if got := k.WideAt - k.ListWidth; got < k.Narrowest {
+		t.Errorf("at %g DIP the conversation pane gets %g DIP, under the narrowest window of %g", k.WideAt, got, k.Narrowest)
+	}
+	if k.WideAt <= 360 {
+		t.Errorf("the wide layout starts at %g DIP, on the portrait phone it must stay one pane", k.WideAt)
+	}
+	if k.WideAt > 800 {
+		t.Errorf("the wide layout starts at %g DIP, past the tablet it is meant for", k.WideAt)
+	}
+	if k.ListWidth < 2*k.PagePadding+k.TapTarget {
+		t.Errorf("the list's column %g is narrower than its own padding and a tap target", k.ListWidth)
+	}
+}
+
+// The phone's layout is one ruler: every size and gap is a whole number of 2
+// DIP steps, so the list column, the page padding and the controls line up with
+// each other in either shape. The hairline is the one sub-pixel line: a seam
+// that is drawn, not a size that is laid out.
+func TestTheLayoutSitsOnOneGrid(t *testing.T) {
+	k := phoneTokens(ui.LightTheme())
+	grid := map[string]float32{
+		"PagePadding": k.PagePadding, "Gap": k.Gap, "GapSmall": k.GapSmall,
+		"TapTarget": k.TapTarget, "ButtonRadius": k.ButtonRadius, "ButtonPadX": k.ButtonPadX,
+		"BarPadX": k.BarPadX, "RowPadY": k.RowPadY, "RowGap": k.RowGap,
+		"BubbleRadius": k.BubbleRadius, "BubblePad": k.BubblePad, "BubbleGap": k.BubbleGap,
+		"BubbleMax": k.BubbleMax,
+		"Narrowest": k.Narrowest, "WideAt": k.WideAt, "ListWidth": k.ListWidth,
+	}
+	for name, value := range grid {
+		if math.Mod(float64(value), 2) != 0 {
+			t.Errorf("%s is %g DIP, off the phone's 2 DIP grid", name, value)
+		}
+	}
+	// Type is whole points and never below the interface floor the desktop
+	// keeps too (internal/design.MinTextSize, typography.md).
+	for name, value := range map[string]float32{"Caption": k.Caption, "Body": k.Body, "Title": k.Title, "Large": k.Large} {
+		if value < 12 {
+			t.Errorf("%s is %g pt, under the 12 pt interface floor", name, value)
+		}
+		if value != float32(int(value)) {
+			t.Errorf("%s is %g pt, not a whole point", name, value)
+		}
 	}
 }
 
