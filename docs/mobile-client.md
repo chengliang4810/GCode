@@ -17,7 +17,7 @@
 | `mobile/model.go` | 客户端投影：把每一帧折进 `mirror`，再投影成会话行、对话行与当前 run 状态 |
 | `mobile/failure.go` | 失败的界面语言：可翻译的句子 + 宿主/传输原文（§3.1） |
 | `mobile/app.go` | 客户端状态机与动作（连接、断开、打开会话、发送、停止、新建会话、开始门禁运行） |
-| `mobile/tokens.go` | 手机自己的尺寸与面：边距、圆角、字号、点按目标、气泡宽度上限，以及由窗口主题派生的颜色（§8） |
+| `mobile/theme.go`（原 `tokens.go`） | 手机自己的尺寸与面：边距、圆角、字号、点按目标、气泡宽度上限，以及由窗口主题派生的颜色（§8） |
 | `mobile/controls.go` | 手机的共享外观：顶栏入口、动作按钮、会话行、消息气泡（§8） |
 | `mobile/view.go` | 四个屏幕：连接、会话列表、对话、帧率门禁 |
 | `mobile/mygo.json` | MyGo 构建配置（包名 `dev.gcode.mobile`、`gcode://` 深链、INTERNET 权限） |
@@ -196,7 +196,7 @@ adb shell "am start -a android.intent.action.VIEW \
 
 ## 8. 界面视觉：token 与三处基础视觉
 
-手机是自绘 UI，外观只有一个来源：`mobile/tokens.go` 给尺寸与面，`mobile/controls.go` 给四种
+手机是自绘 UI，外观只有一个来源：`mobile/theme.go` 给尺寸与面，`mobile/controls.go` 给四种
 共享外观（顶栏入口、动作按钮、会话行、消息气泡）。屏幕（`view.go`）只说显示什么、放在哪、
 是什么状态，不写圆角、字号或灰色——与桌面设置页同一条规矩（`docs/ui-controls.md`）。
 
