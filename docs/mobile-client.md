@@ -364,6 +364,9 @@ adb shell "am start -a android.intent.action.VIEW \
   两处改同一个 `a.language`。
 - 版本：`mygo.App.Version()`（打包时取自 `mobile/mygo.json`；裸 `go build` 没有版本，显示 `—`）。
 
+实现记录、证据档位（只有无窗口渲染与单测，未上真机）与待验收清单见
+`docs/investigations/mobile-baocode-2026-12-01/bottom-nav.md`。
+
 ## 9. 已完成与仍未做（未做的不得当成已完成）
 
 已完成（2026-12-01 真机，证据见 `docs/investigations/mygo-mobile-2026-12-01/`）：
