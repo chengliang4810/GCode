@@ -14,12 +14,13 @@
 | `mobile/main.go` | 进程入口：一个窗口、一个投影；`gcode://framegate` 深链直接打开帧率门禁场景 |
 | `mobile/link.go` | 连接与身份：配对、保存设备 token（0600）、订阅循环、发送命令（发送、停止、新建会话） |
 | `mobile/deeplink.go` | `gcode://connect?host=…&code=…` 深链：地址与配对码直接带入，不依赖软键盘输入 |
-| `mobile/model.go` | 客户端投影：把每一帧折进 `mirror`，再投影成会话行、对话行、当前 run 状态与会话工作目录的文件行 |
+| `mobile/model.go` | 客户端投影：把每一帧折进 `mirror`，再投影成会话行、对话行（正文与每一步工作按宿主顺序，用 `internal/transcript`）、当前 run 状态与会话工作目录的文件行 |
 | `mobile/failure.go` | 失败的界面语言：可翻译的句子 + 宿主/传输原文（§3.1） |
 | `mobile/app.go` | 客户端状态机与动作（连接、断开、打开会话、发送、停止、新建会话、三格导航、装载文件页、开始门禁运行） |
 | `mobile/theme.go`（原 `tokens.go`） | 手机自己的尺寸与面：边距、圆角、字号、点按目标、气泡宽度上限、底栏高度，以及由窗口主题派生的颜色（§8） |
-| `mobile/controls.go` | 手机的共享外观：顶栏入口、动作按钮、会话行、消息气泡、底部导航、文件行（§8） |
+| `mobile/controls.go` | 手机的共享外观：顶栏入口、动作按钮、会话行、消息气泡、步骤行、底部导航、文件行（§8） |
 | `mobile/view.go` | 五个屏幕：会话列表、对话、文件、设置、帧率门禁 |
+| `internal/transcript` | 两端共用的行投影（不 import `ui`、不 import `desktop`）：动作词、对象、状态、第二行读数与展开体；桌面与手机各画一次（§8.2） |
 | `mobile/mygo.json` | MyGo 构建配置（包名 `dev.gcode.mobile`、`gcode://` 深链、INTERNET 权限） |
 | `internal/mobilegate` | 与应用无关的门禁常量、百分位统计、平台帧统计解析（桌面与脚本共用） |
 | `scripts/mobile-frame-gate` | 真机门禁运行器：装 APK、开场景、读平台帧统计、写证据 JSON（当前仍走 `gfxinfo`，见 §4） |
@@ -46,6 +47,10 @@ host ──SSE──▶ remote.Client ──事件──▶ mirror.apply ──�
   开一条新流，中途到达的帧由新流首帧快照补上。
 - `message.delta` 不描述整份状态，由 `mirror` 用 `internal/streamtext` 按块追加；
   一旦收到整份消息或 `messages` 域的补丁，待追加的偏移立即丢弃，避免重复正文。
+- **四个懒域在打开会话时补拉**：外壳快照只带 sessions / sessionGroups / messages，
+  运行状态、排队、后台任务与计量都不在里面。`open()` 在订阅建立后调
+  `link.hydrate(sessionID)`，逐个 `GET /v1/state/{domain}` 并折进镜像；某个域读不到就
+  少一条读数，不把它报成 0（`docs/investigations/mobile-baocode-2026-12-01/blocks.md` §4）。
 - 客户端**不**调用 `LocalSnapshot()`：那会为每一帧整份深拷贝宿主状态。手机端自己
   折进 `mirror`，投影只在需要时复制被改动的切片。
 
@@ -56,7 +61,8 @@ host ──SSE──▶ remote.Client ──事件──▶ mirror.apply ──�
    会话、消息、运行记录都不落手机。
 3. token 不进 URL、不进日志；配对失败只报错误文本，不回显凭据。
 4. 手机端断开不取消宿主上的任何任务：`send()` 只提交命令就返回。
-5. 只渲染能确定的块：正文与工具/问题/待办的**一行摘要**；表格、图片、终端等留给后续。
+5. 一步一行：正文在气泡里，工具、推理、提问、待办等每一步是对话里自己的一行
+   （动词 + 对象 + 第二行读数），展开体默认收起。表格、图片、公式预览与 diff 全文留给后续。
 
 ### 3.1 失败的界面语言
 
@@ -225,8 +231,8 @@ adb shell "am start -a android.intent.action.VIEW \
 ### 8.2 消息气泡
 
 `messageBubble`：作者行（作者名 + 复制入口）留在页面上，正文装在气泡里；读者的消息在右、
-宿主的在左；工具摘要作为一行小字留在气泡内（用正文色，不用 `TextMuted`——说明文字在气泡上
-要读得清）。气泡在宽窗下停在 560 DIP：改前一行横跨约 2100 px
+宿主的在左。气泡只装正文：工具、推理、提问与待办各是气泡之外的一行（§8.5）。气泡在宽窗下
+停在 560 DIP：改前一行横跨约 2100 px
 （`docs/investigations/mobile-visual-2026-12-01/before.md`）。
 
 ### 8.3 会话行
@@ -289,6 +295,7 @@ adb shell "am start -a android.intent.action.VIEW \
 | 三处基础视觉 | `go test ./mobile -run 'TestAnActionButton\|TestADisabledButton\|TestATopBarEntry\|TestTheTopBarKeeps\|TestSendFollows\|TestTheListSeparates\|TestARowShows\|TestTheRowsName\|TestAMessageStops\|TestTheReadersMessage'` | 按下/禁用按像素、发丝线按像素、气泡宽度与配色、窄窗顶栏 |
 | 宽窗双栏与刻度 | `go test ./mobile -run 'TestAWideWindow\|TestTheWideLayout\|TestTheOpenConversation\|TestANarrowWindow\|TestTheLayoutSits'` | 800×1280 与 800×360 双栏、599/600 断点、选中面色与 `checked`、窄窗单栏、2 DIP 网格 |
 | 底部导航与两个新页（§8.7） | `go test ./mobile -run 'TestTheBottomNavigation\|TestTheNavigationOpens\|TestFileEntries\|TestTheFilesTab\|TestOpeningTheFilesTab\|TestSettingsCarries\|TestReadingTheWorkingDirectory'` | 三格的底边、高度与选中态、切换目的地、文件页的投影/进退目录/缓存与刷新、设置页的语言与断开 |
+| 一步一行与末尾读数（§8.8） | `go test ./internal/transcript`；`go test ./mobile -run 'TestTranscript\|TestAdoptDomain\|TestConversationStatus'` | 逐 kind 的动作词/对象/状态/展开体、正文与步骤的顺序、默认收起与点开、退出码第二行、三读数与「缺域不报 0」、排队条在输入框上方 |
 
 具体记录见 `docs/investigations/mobile-visual-2026-12-01/visual-layer.md`；
 改后真机验收（APK `40281f34…`，20 个真机文件 = 截图与无障碍树，宿主 `wpocworx`）见同目录 `after.md`，
@@ -366,6 +373,38 @@ adb shell "am start -a android.intent.action.VIEW \
 
 实现记录、证据档位（只有无窗口渲染与单测，未上真机）与待验收清单见
 `docs/investigations/mobile-baocode-2026-12-01/bottom-nav.md`。
+
+### 8.8 一步一行，与对话末尾的三条读数
+
+对话页不再把一条消息压成「正文 + 一句话工具摘要」。它按宿主给的顺序摊开：
+**正文在气泡里，每一项工作是自己的一行**（`docs/investigations/mobile-baocode-2026-12-01/blocks.md`）。
+
+行的来源是 `internal/transcript`：`Parts(blocks, streaming)` 按块顺序产出「一段正文」或
+「一个步骤」，`Rows` 给出不带正文的步骤列表。投影只读 `contracts.Block`，不 import `ui`、
+不 import `desktop`，输出英文键，两端各自 `i18n`；桌面的 `activityTitle` 已经是它的薄包装，
+`TestActivityRowsAreTheSharedProjection`（`internal/desktop`）盯着这件事。
+
+步骤行（`mobile/controls.go` 的 `stepRow`）：
+
+| 项 | 约定 |
+| --- | --- |
+| 第一行 | 已翻译的动作词 + 对象。对象单行省略（`MaxLines(1)`）；文件名只写 basename，完整路径进无障碍标签 |
+| 第二行 | 结束状态、退出码、耗时、行数、`+N -N`、钩子事件，逗号分隔；360 DIP 下第一行没有位置给它们 |
+| 失败色 | 工具失败、中断、错误块、钩子 failed/blocked 用 `Danger` |
+| 展开 | 整行是一个 `disclosure`，点一次展开；展开体是最多 8 行（132 DIP）的内部滚动，等宽正文不引入（手机没有代码字体 token），文字可选中 |
+| 省略 | 成本与缓存命中率、重试/分叉、提问答题表单、图片与公式预览、diff 全文、桌面折叠头那串计数 |
+
+对话末尾的两条读数：
+
+- **运行状态**：`Running`/`Stopping…` + 当前步骤 + 已用时；`c.After(time.Second)` 每秒刷新，
+  时长走 `i18n.Duration`（整秒）。
+- **本轮统计**：用时、`tok/s`、tokens。宽度 < 400 DIP 时拆成两行（用时与速度一行，tokens 一行）。
+  `tok/s` 来自 `metrics` 域的 `OwnTurns[turnID].Totals.TokensPerSecond()`，不是拿时长除输出
+  tokens。**某个域没读到就不报这一项**，绝不报 0：`0 Token/s` 读起来像"真的算了，是零"。
+- 排队与后台任务在输入框上方（不属于历史，滚动时不跟着走）。
+
+输入行从滚动区里搬出来，钉在对话页底部：它原来是滚动区最后一块，长对话一打开，
+输入框在屏幕外，得先滚到底才能打字（勘察 §1 要点 2；横屏 800×360 与竖屏长对话都复现过）。
 
 ## 9. 已完成与仍未做（未做的不得当成已完成）
 
