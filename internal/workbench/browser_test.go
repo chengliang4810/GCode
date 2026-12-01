@@ -43,7 +43,7 @@ func TestBrowserMobileToggleAndAddressFitNarrowPane(t *testing.T) {
 			if !found || address.W < 120 || address.X+address.W > design.RightMin {
 				t.Fatalf("address field is clipped: %+v", address)
 			}
-			for _, label := range []string{"iPhone SE · 375 × 667", "iPad Air 11″ · 820 × 1180", "Desktop viewport"} {
+			for _, label := range []string{"iPhone SE (375 × 667)", "iPad Air 11″ (820 × 1180)", "Desktop viewport"} {
 				if err := tt.Click("Device viewport"); err != nil {
 					t.Fatal(err)
 				}

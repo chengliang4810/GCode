@@ -1622,7 +1622,6 @@
   "All runs in this conversation": "这条对话的所有运行",
   "No background tasks": "没有后台任务",
   "Background task is no longer available": "后台任务记录已不可用",
-  "Exit code: %d": "退出码：%d",
   "Workflow runs": "工作流运行",
   "Runs of %s": "%s 的运行",
   "This conversation has not run a workflow": "这条对话还没有跑过工作流",
