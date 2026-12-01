@@ -10,6 +10,8 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+
+	"gcode/internal/i18n"
 )
 
 func main() {
@@ -39,7 +41,7 @@ func main() {
 		})
 	})
 	mygo.App.WhenReady(func() {
-		a.language = mygo.App.ChosenLocale()
+		a.language = startupLanguage(mygo.App.ChosenLocale(), mygo.App.Locale())
 		a.win = mygo.NewWindow(mygo.WindowOptions{
 			Title:   "GCode",
 			Width:   420,
@@ -56,4 +58,17 @@ func main() {
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// startupLanguage is the language the first frame is drawn in. ChosenLocale is
+// empty while the app follows the phone's own language, and Locale is what that
+// resolves to; both are BCP-47 tags rather than catalog names, so they go
+// through Normalize. Without this a phone whose reader never picked a language
+// drew Chinese text with neither Settings choice marked, because "" equals
+// neither zh-CN nor en (docs/investigations/mobile-baocode-2026-12-01/after.md).
+func startupLanguage(chosen, shown string) string {
+	if chosen == "" {
+		chosen = shown
+	}
+	return i18n.Normalize(chosen)
 }
