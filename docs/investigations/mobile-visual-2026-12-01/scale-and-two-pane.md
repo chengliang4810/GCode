@@ -77,8 +77,16 @@ $ go test ./mobile        # ok gcode/mobile 0.737s
 对应的无障碍树：`lang-zh-portrait.xml`、`lang-en-landscape.xml`、`lang-en-transcript.xml`、
 `lang-en-copied.xml`（英文树下能看到 `text="Conversations"`、`text="Copy"`）。
 
-**未验证**：英文界面下「Copy」的剪贴板内容没有做粘贴回读（抓取时刻已过 1.5 秒反馈窗口，
-只证明入口可点且画面变化）；英文界面的竖屏与 Pad 形态没有单独取证。
+**未验证（本轮再试一次仍不成立）**：英文界面下「Copy」写进剪贴板的**内容**没有核对成功。
+两条路都试过：
+
+1. **抓「Copied」文案**：`input tap` 之后立即 `uiautomator dump`，两次都只读到 `text="Copy"`。
+   反馈窗口是 1.5 秒，而一次 dump 在这台机器上要 1 秒以上，抓不到。
+2. **粘贴回读**：横屏下输入行被内容顶到视口外（`after.md` §5 的既有问题），
+   `EditText` 的 bounds 是 `[0,0][0,0]`，无法点开粘贴菜单；连续上滑 6 次也没把它带进视口。
+
+所以英文界面这一栏的结论是：**入口可点、有画面变化（203 603 → 204 519 B），内容未核对**。
+中文界面那一条在竖屏下做过逐字符核对（`docs/investigations/mobile-copy-2026-12-01/report.md`）。
 
 `mobile/tokens.go` 已改名为 **`mobile/theme.go`**（测试同步为 `theme_test.go`），
 与"新建 `mobile/theme.go`"的字面要求对齐。

@@ -1,37 +1,16 @@
-# 收口（2026-12-01 11:30）
+# 收口（2026-12-01 11:45）
 
 ## HEAD 与提交
 ```
-HEAD: 4e973e675d4f7ea4bca0bbd6c6b1b89d4aabaa25
-总数（相对 origin/main）: 138
+HEAD: d8aec61877b7f0534986c3900e7bf6d5a63521c3
+总数（相对 origin/main）: 141
 ```
 
 ## git status
 ```
- M docs/investigations/mobile-layout-2026-12-01/device.md
- M docs/investigations/mobile-layout-2026-12-01/report.md
+ M docs/investigations/mobile-visual-2026-12-01/evidence/lang-en-copied.xml
  M docs/investigations/mobile-visual-2026-12-01/scale-and-two-pane.md
  M docs/investigations/relay-only-2026-12-01/closeout.txt
- M docs/mobile-client.md
- M docs/requirements-host-mobile.md
-R  mobile/tokens.go -> mobile/theme.go
-R  mobile/tokens_test.go -> mobile/theme_test.go
- M mobile/view.go
-?? docs/investigations/mobile-layout-2026-12-01/evidence/device-scale-landscape-sessions.png
-?? docs/investigations/mobile-layout-2026-12-01/evidence/device-scale-landscape-transcript-bottom.png
-?? docs/investigations/mobile-layout-2026-12-01/evidence/device-scale-landscape-transcript-dark.png
-?? docs/investigations/mobile-layout-2026-12-01/evidence/device-scale-landscape-transcript.png
-?? docs/investigations/mobile-layout-2026-12-01/evidence/device-scale-portrait-transcript.png
-?? docs/investigations/mobile-visual-2026-12-01/evidence/lang-en-copied.png
-?? docs/investigations/mobile-visual-2026-12-01/evidence/lang-en-copied.xml
-?? docs/investigations/mobile-visual-2026-12-01/evidence/lang-en-landscape.png
-?? docs/investigations/mobile-visual-2026-12-01/evidence/lang-en-landscape.xml
-?? docs/investigations/mobile-visual-2026-12-01/evidence/lang-en-switch.png
-?? docs/investigations/mobile-visual-2026-12-01/evidence/lang-en-transcript.xml
-?? docs/investigations/mobile-visual-2026-12-01/evidence/lang-probe.png
-?? docs/investigations/mobile-visual-2026-12-01/evidence/lang-zh-portrait.png
-?? docs/investigations/mobile-visual-2026-12-01/evidence/lang-zh-portrait.xml
-?? docs/investigations/mobile-visual-2026-12-01/evidence/lang-zh-restored.png
 （空即干净）
 ```
 
@@ -44,10 +23,11 @@ ok  	gcode/internal/contracts	(cached)
 ok  	gcode/internal/relay	(cached)
 ```
 
-## 刻度 / 断点 / 语言入口
+## 已证明 / 未验证
 ```
-96:		PagePadding: 16, Gap: 12, GapSmall: 4, GapMid: 8, Section: 24,
-95:		Narrowest: 320, WideAt: 600, ListWidth: 280,
-mobile/theme.go
-mobile/theme_test.go
+已证明（真机）：竖屏单栏、横屏双栏(600dp断点)、气泡角色底色、列表发丝线与选中态、
+按钮按下/禁用、深色跟随、切换会话(中/英)、复制入口(中/英)、横屏首帧、无线 adb
+已证明（渲染）：Pad 双栏几何(800x1280dp)、刻度 4/8/12/16/24 与 11/13/15/17
+未验证：Pad 真机视觉与 dump（无设备、wm size 被拒、无 root）
+未验证：英文界面 Copy 的剪贴板内容（反馈窗口 1.5s 抓不到，横屏输入行在视口外）
 ```
