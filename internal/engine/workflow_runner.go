@@ -423,6 +423,10 @@ func (e *Engine) workflowActorPrompt(runID, phaseID string, actor contracts.Work
 	builder.WriteString("\nIf required input is missing and must be supplied by the user, reply only with " + workflow.HoleMarker + "missing input title" + workflow.HoleMarker + ".")
 	builder.WriteString("\nTo publish a deliverable you write here, add " + workflow.ArtifactMarker + "name|content" + workflow.ArtifactMarker + ". It is rendered as Markdown, so write it as Markdown.")
 	builder.WriteString("\nTo publish a file you wrote to the workspace, add " + workflow.ArtifactFileMarker + "path|name" + workflow.ArtifactFileMarker + " with a path relative to the workspace. Its type comes from the file extension. A deliverable is not the same as your reply text.")
+	builder.WriteString("\nFor the final deliverable only, add " + workflow.PrimaryArtifactMarker +
+		"exact artifact name" + workflow.PrimaryArtifactMarker + " in the same reply as its publication. " +
+		"The first accepted designation owns the primary slot. Leave supporting files unmarked. " +
+		"Write the actual outcome in your reply outside these markers.")
 	return builder.String()
 }
 
@@ -790,6 +794,13 @@ func (e *Engine) publishWorkflowArtifacts(runID string, actor contracts.Workflow
 	}
 	cwd := e.workflowArtifactWorkspaceLocked(*run)
 	dataDir := e.storage.Directory()
+	var primaryName string
+	for _, artifact := range run.Artifacts {
+		if artifact.Primary {
+			primaryName = artifact.Name
+			break
+		}
+	}
 	var published []contracts.WorkflowArtifact
 	for _, draft := range drafts {
 		artifact, err := e.workflowArtifact(*run, draft, cwd, dataDir, now)
@@ -798,7 +809,10 @@ func (e *Engine) publishWorkflowArtifacts(runID string, actor contracts.Workflow
 			continue
 		}
 		artifact.Order = len(run.Artifacts) + len(published)
-		artifact.Primary = artifact.Order == 0
+		if draft.Primary && primaryName == "" {
+			primaryName = artifact.Name
+		}
+		artifact.Primary = primaryName == artifact.Name
 		published = append(published, artifact)
 	}
 	if len(published) == 0 {
@@ -1030,11 +1044,8 @@ func (e *Engine) workflowStopOnCancel(runID string) {
 	e.publishLocked(contracts.Event{Kind: "workflow.changed", SessionID: run.SessionID, RunID: run.ID})
 }
 
-// workflowRunResult 是运行的最终摘要：产物优先，其次最后一个完成的实例结果。
+// workflowRunResult 取最后一个有结论的已完成实例。
 func workflowRunResult(run contracts.WorkflowRun) string {
-	if primary, ok := workflow.PrimaryArtifact(run.Artifacts); ok {
-		return primary.Name
-	}
 	for i := len(run.Actors) - 1; i >= 0; i-- {
 		if run.Actors[i].Status == contracts.WorkflowActorDone && run.Actors[i].Result != "" {
 			return run.Actors[i].Result

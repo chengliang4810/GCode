@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"fmt"
+	"path"
 	"slices"
 	"strings"
 
@@ -20,6 +21,17 @@ func workflowArtifactMediaType(artifact contracts.WorkflowArtifact) string {
 		return workflow.ContentTypeBinary
 	}
 	return mediaType
+}
+
+// workflowArtifactTypeLabel describes the file without changing its preview type.
+func workflowArtifactTypeLabel(c *ui.Context, artifact contracts.WorkflowArtifact) string {
+	if workflowArtifactMediaType(artifact) == workflow.ContentTypeMarkdown {
+		return "Markdown"
+	}
+	if ext := path.Ext(artifact.Path); ext != "" {
+		return strings.ToUpper(strings.TrimPrefix(ext, ".")) + " " + tr(c, "File")
+	}
+	return tr(c, "File")
 }
 
 // workflowArtifactFileRef 是二进制产物在磁盘上的引用：发布时复制进数据目录。

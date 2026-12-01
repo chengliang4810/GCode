@@ -117,11 +117,11 @@ func TestWorkflowRunExecutesActorsAndSettles(t *testing.T) {
 	if actor.ParentSessionID != run.SessionID || actor.ParentRunID != run.ID {
 		t.Fatalf("the instance session does not belong to the run: %+v", actor)
 	}
-	if len(run.Artifacts) != 1 || run.Artifacts[0].Name != "plan" || !run.Artifacts[0].Primary {
-		t.Fatalf("expected one primary artifact, got %+v", run.Artifacts)
+	if len(run.Artifacts) != 1 || run.Artifacts[0].Name != "plan" || run.Artifacts[0].Primary {
+		t.Fatalf("expected one unmarked artifact, got %+v", run.Artifacts)
 	}
-	if run.Result != "plan" {
-		t.Fatalf("expected the artifact to be the run result, got %q", run.Result)
+	if run.Result != "Plan complete" {
+		t.Fatalf("expected the actor conclusion to be the run result, got %q", run.Result)
 	}
 	for _, phase := range run.Phases {
 		if phase.Status != contracts.WorkflowPhaseDone {

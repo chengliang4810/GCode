@@ -33,7 +33,7 @@ func (a *App) workflowCompletionCard(c *ui.Context, run contracts.WorkflowRun, w
 				FontSize(design.TextSize(c, design.TextSmall)).TextColor(p.Muted).SingleLine()
 		})
 		if view.HasPrimary {
-			a.workflowCompletionPreview(c, view)
+			a.workflowCompletionPreview(c, run.ID, view)
 		}
 		a.workflowCompletionIndex(c, run, view)
 		a.workflowCompletionStats(c, view)
@@ -44,9 +44,10 @@ func (a *App) workflowCompletionCard(c *ui.Context, run contracts.WorkflowRun, w
 // The body follows the type recorded at publish time, so a Markdown delivery
 // reads as Markdown here too. A delivery without a primary has no preview, and
 // the card says so by showing only the index.
-func (a *App) workflowCompletionPreview(c *ui.Context, view workflow.CompletionView) {
+func (a *App) workflowCompletionPreview(c *ui.Context, runID string, view workflow.CompletionView) {
 	ui.Column(c.Key("workflow-completion-preview:" + view.RunID)).FillWidth().Gap(4).Children(func() {
-		ui.Text(c, view.Primary.Name).FontWeight(500).SingleLine()
+		textButton(c.Key("workflow-completion-primary:"+view.RunID), view.Primary.Name).
+			OnClick(func() { a.openWorkflowArtifact(runID, view.Primary) })
 		mediaType := workflowArtifactMediaType(view.Primary)
 		switch {
 		case mediaType == workflow.ContentTypeMarkdown && strings.TrimSpace(view.Primary.Content) != "":
@@ -58,7 +59,7 @@ func (a *App) workflowCompletionPreview(c *ui.Context, view workflow.CompletionV
 				FontSize(design.TextSize(c, design.TextSmall)).
 				Padding(8).Background(a.palette.CodeWash).Radius(8)
 		case view.Primary.ContentType != "":
-			ui.Text(c, mediaType).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
+			ui.Text(c, workflowArtifactTypeLabel(c, view.Primary)).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
 		}
 	})
 }
@@ -78,8 +79,11 @@ func (a *App) workflowCompletionIndex(c *ui.Context, run contracts.WorkflowRun, 
 				})
 			}
 			if view.Index.Overflow > 0 {
-				ui.Text(c, fmt.Sprintf(tr(c, "+%d"), view.Index.Overflow)).
-					FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).FontFeatures("tnum")
+				textButton(c.Key("workflow-completion-more:"+view.RunID), fmt.Sprintf(tr(c, "+%d"), view.Index.Overflow)).
+					OnClick(func() {
+						delete(a.workflowUI.artifactFolds, run.ID)
+						a.openWorkflowRun(run.ID)
+					})
 			}
 		})
 	})

@@ -14,7 +14,8 @@ const (
 	ArtifactMarker = "<<workflow:artifact>>"
 	// ArtifactFileMarker 发布工作区里的一个真实文件。内容产物的标记不带
 	// 种类，是因为实例回复的正文天然是 Markdown：那里不需要猜。
-	ArtifactFileMarker = "<<workflow:artifact:file>>"
+	ArtifactFileMarker    = "<<workflow:artifact:file>>"
+	PrimaryArtifactMarker = "<<workflow:artifact:primary>>"
 )
 
 // ArtifactDraft 是实例发布的一个交付物草稿。内容产物用 Name 与 Content；
@@ -24,6 +25,7 @@ type ArtifactDraft struct {
 	Name    string
 	Content string
 	Path    string
+	Primary bool
 }
 
 // ActorReply 是一次实例回复被解析后的结构。
@@ -83,6 +85,20 @@ func ParseActorReply(text string) ActorReply {
 	}
 	if value, rest, found := takeMarked(text, HoleMarker); found {
 		reply.Hole, text = strings.TrimSpace(value), rest
+	}
+	var primary string
+	for {
+		name, rest, found := takeMarked(text, PrimaryArtifactMarker)
+		if !found {
+			break
+		}
+		if primary == "" {
+			primary = strings.TrimSpace(name)
+		}
+		text = rest
+	}
+	for i := range reply.Artifacts {
+		reply.Artifacts[i].Primary = primary != "" && reply.Artifacts[i].Name == primary
 	}
 	reply.Text = strings.TrimSpace(text)
 	return reply

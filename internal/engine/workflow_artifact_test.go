@@ -48,7 +48,7 @@ func TestPublishWorkflowArtifactMarksContentAsMarkdown(t *testing.T) {
 	if artifact.Kind != contracts.WorkflowArtifactText || artifact.ContentType != workflow.ContentTypeMarkdown {
 		t.Fatalf("a content artifact is Markdown by definition: %+v", artifact)
 	}
-	if artifact.Content == "" || artifact.Size == 0 || !artifact.Primary {
+	if artifact.Content == "" || artifact.Size == 0 || artifact.Primary {
 		t.Fatalf("content artifact lost its body: %+v", artifact)
 	}
 }
@@ -110,7 +110,34 @@ func TestPublishWorkflowArtifactKeepsTheOtherDrafts(t *testing.T) {
 		{Kind: contracts.WorkflowArtifactText, Name: "report", Content: "# Report"},
 	})
 	artifacts := publishedWorkflowArtifacts(t, core)
-	if len(artifacts) != 1 || artifacts[0].Name != "report" || !artifacts[0].Primary {
+	if len(artifacts) != 1 || artifacts[0].Name != "report" || artifacts[0].Primary {
 		t.Fatalf("the readable draft should survive a rejected one: %#v", artifacts)
+	}
+}
+
+func TestPublishWorkflowArtifactUsesExplicitPrimary(t *testing.T) {
+	core, _ := workflowArtifactTestCore(t)
+	actor := contracts.WorkflowActor{ID: "actor-1"}
+	publish := func(text string) {
+		core.publishWorkflowArtifacts("run-1", actor, workflow.ParseActorReply(text).Artifacts)
+	}
+	publish("<<workflow:artifact>>before|Baseline<<workflow:artifact>>")
+	publish("<<workflow:artifact>>notes|Notes<<workflow:artifact>>")
+	if _, ok := workflow.PrimaryArtifact(publishedWorkflowArtifacts(t, core)); ok {
+		t.Fatal("multiple unmarked artifacts have no preview")
+	}
+	reply := workflow.ParseActorReply("Checks passed.\n" +
+		"<<workflow:artifact>>closeout|Final report<<workflow:artifact>>\n" +
+		"<<workflow:artifact:primary>>closeout<<workflow:artifact:primary>>")
+	if reply.Text != "Checks passed." {
+		t.Fatalf("unexpected reply text %q", reply.Text)
+	}
+	core.publishWorkflowArtifacts("run-1", actor, reply.Artifacts)
+	publish("<<workflow:artifact>>notes|New notes<<workflow:artifact>>" +
+		"<<workflow:artifact:primary>>notes<<workflow:artifact:primary>>")
+	publish("<<workflow:artifact>>closeout|Updated report<<workflow:artifact>>")
+	primary, ok := workflow.PrimaryArtifact(publishedWorkflowArtifacts(t, core))
+	if !ok || primary.Name != "closeout" || primary.Content != "Updated report" {
+		t.Fatalf("explicit primary should follow its latest publication: %+v", primary)
 	}
 }

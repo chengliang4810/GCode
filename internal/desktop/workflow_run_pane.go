@@ -45,18 +45,18 @@ func (a *App) workflowRunView(c *ui.Context, runID string) {
 			ui.Column(c).FillWidth().Padding(12, 16).Gap(12).Children(func() {
 				if run.Error != "" {
 					a.workflowRunError(c, run)
-				} else if strings.TrimSpace(run.Result) != "" {
+				} else if result := strings.TrimSpace(run.Result); result != "" {
 					ui.Column(c.Key("workflow-run-result:" + runID)).FillWidth().Gap(4).Children(func() {
 						ui.Text(c, tr(c, "Result")).FontWeight(600)
-						ui.Text(c, run.Result).FillWidth().Wrap().Selectable()
+						ui.Text(c, result).FillWidth().Wrap().Selectable()
 					})
 				}
 				a.workflowRunPhases(c, view)
 				a.workflowRunQuestions(c, view)
 				a.workflowRunHoles(c, view)
+				a.workflowRunArtifacts(c, run)
 			})
 		})
-		a.workflowRunArtifacts(c, run)
 	})
 }
 
@@ -352,9 +352,9 @@ func (a *App) workflowRunArtifacts(c *ui.Context, run contracts.WorkflowRun) {
 	folded := a.workflowUI.artifactFolds[run.ID]
 	primary, hasPrimary := workflow.PrimaryArtifact(artifacts)
 	ui.Divider(c)
-	ui.Column(c.Key("workflow-run-artifacts:"+run.ID)).FillWidth().Shrink(0).Padding(4, 12).Children(func() {
+	ui.Column(c.Key("workflow-run-artifacts:" + run.ID)).FillWidth().Children(func() {
 		controlRowButton(c.Key("workflow-artifacts-toggle:" + run.ID)).FillWidth().
-			Label(tr(c, "Artifacts")).OnClick(func() {
+			Label(tr(c, "Artifacts")).Expanded(!folded).OnClick(func() {
 			if a.workflowUI.artifactFolds == nil {
 				a.workflowUI.artifactFolds = make(map[string]bool)
 			}
@@ -372,7 +372,7 @@ func (a *App) workflowRunArtifacts(c *ui.Context, run contracts.WorkflowRun) {
 		if folded {
 			return
 		}
-		ui.Scroll(c.Key("workflow-artifact-list:" + run.ID)).FillWidth().MaxHeight(220).Gap(4).Children(func() {
+		ui.Column(c.Key("workflow-artifact-list:" + run.ID)).FillWidth().Gap(4).Children(func() {
 			if hasPrimary {
 				a.workflowRunArtifactEntry(c, run.ID, primary, true)
 				if len(artifacts) > 1 {
@@ -390,7 +390,11 @@ func (a *App) workflowRunArtifacts(c *ui.Context, run contracts.WorkflowRun) {
 
 func (a *App) workflowRunArtifactEntry(c *ui.Context, runID string, artifact contracts.WorkflowArtifact, primary bool) {
 	key := runID + ":" + artifact.ID
-	controlRowButton(c.Key("workflow-run-artifact:" + key)).FillWidth().Label(artifact.Name).OnClick(func() {
+	row := controlRowButton(c.Key("workflow-run-artifact:" + key)).FillWidth().Label(artifact.Name)
+	if artifact.Path != "" {
+		row.Tooltip(artifact.Path)
+	}
+	row.OnClick(func() {
 		a.openWorkflowArtifact(runID, artifact)
 	}).Children(func() {
 		if primary && strings.TrimSpace(artifact.Content) != "" {
@@ -404,10 +408,8 @@ func (a *App) workflowRunArtifactEntry(c *ui.Context, runID string, artifact con
 		}
 		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
 			ui.Text(c, artifact.Name).FillWidth().SingleLine().Ellipsis("…")
-			if artifact.ContentType != "" {
-				ui.Text(c, artifact.ContentType).FillWidth().SingleLine().Ellipsis("…").
-					FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
-			}
+			ui.Text(c, workflowArtifactTypeLabel(c, artifact)).FillWidth().SingleLine().Ellipsis("…").
+				FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
 		})
 	})
 }
