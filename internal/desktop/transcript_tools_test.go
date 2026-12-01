@@ -48,6 +48,10 @@ func TestSemanticToolsRenderReadableActivity(t *testing.T) {
 								TokenBudget: &budget, NextAction: "核对窄窗",
 							},
 						}},
+						{"Create goal", "创建目标", "5000", contracts.ToolCall{
+							Kind: contracts.ToolGoalCreate, Name: "goal_create", Summary: "验证登录修复",
+							Args: `{"objective":"验证登录修复","token_budget":5000}`,
+						}},
 						{"List directory", "列出目录", "README.md", contracts.ToolCall{
 							Kind: contracts.ToolDirectory, Name: "ListDirectory", Summary: "src", Path: "/workspace/src",
 							Args: `{"path":"src"}`, Output: "README.md\nmain.go",

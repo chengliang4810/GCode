@@ -629,6 +629,8 @@ func activityTitle(block contracts.Block) (label, detail, glyph string) {
 		return "Use skill", t.Summary, "widget"
 	case contracts.ToolGoalRead:
 		return "Read goal", t.Summary, "checklist"
+	case contracts.ToolGoalCreate:
+		return "Create goal", t.Summary, "checklist"
 	case contracts.ToolWorkflow:
 		return workflowToolTitle(t), t.Summary, "git-branch"
 	case contracts.ToolAgent:

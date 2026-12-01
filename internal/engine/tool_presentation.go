@@ -33,9 +33,12 @@ func toolPresentation(call model.Call, path string, started time.Time) contracts
 		Name        string `json:"name"`
 		RunID       string `json:"run_id"`
 		Question    string `json:"question"`
+		Objective   string `json:"objective"`
 	}
 	if json.Unmarshal([]byte(call.Arguments), &args) != nil {
-		tool.Summary = call.Name
+		if tool.Kind != contracts.ToolGoalCreate {
+			tool.Summary = call.Name
+		}
 		return tool
 	}
 	tool.Command = args.Command
@@ -56,6 +59,8 @@ func toolPresentation(call model.Call, path string, started time.Time) contracts
 		}
 	case contracts.ToolGoalRead:
 		tool.Summary = ""
+	case contracts.ToolGoalCreate:
+		tool.Summary = strings.Join(strings.Fields(args.Objective), " ")
 	case contracts.ToolDirectory:
 		tool.Summary = args.Path
 		if tool.Path == "" {

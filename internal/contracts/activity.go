@@ -23,6 +23,7 @@ const (
 	ToolTaskStop   ToolKind = "taskStop"
 	ToolSkill      ToolKind = "skill"
 	ToolGoalRead   ToolKind = "goalRead"
+	ToolGoalCreate ToolKind = "goalCreate"
 	ToolAgent      ToolKind = "agent"
 	ToolMCP        ToolKind = "mcp"
 	// ToolWorkflow 是工作流的模型工具。工具行只说明发生了什么，
@@ -65,6 +66,8 @@ func (t ToolCall) Category() ToolKind {
 		return ToolSkill
 	case "goal_read":
 		return ToolGoalRead
+	case "goal_create":
+		return ToolGoalCreate
 	case "agent":
 		return ToolAgent
 	case "listdirectory":

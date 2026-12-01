@@ -11,6 +11,7 @@
 | TaskStop | 停止任务 | 任务名，缺省使用命令行；都没有时只显示动作 |
 | Skill | 使用技能 | 实际调用的技能名 |
 | goal_read | 读取目标 | 本次读取的目标内容 |
+| goal_create | 创建目标 | 用户要求创建的目标内容 |
 | ListDirectory | 列出目录 | 目录路径 |
 | WebFetch | 读取网页 | 请求地址 |
 | WebSearch | 搜索网页 | 查询内容 |
