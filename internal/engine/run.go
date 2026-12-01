@@ -527,6 +527,9 @@ func (e *Engine) startRunWithProvidersLocked(
 				"The host preserves oversized final replies and delivers a preview with the full output path to your parent."
 		} else {
 			tools = append(tools, e.goalReadTool(goalScope{sessionID: session.ID}))
+			if run.goal.id == "" && (session.Goal == nil || session.Goal.Status == contracts.GoalComplete) {
+				tools = append(tools, e.goalCreateTool(session.ID, run))
+			}
 			if profiles := enabledSubagentProfiles(run.profiles); len(profiles) > 0 {
 				tools = append(tools, e.delegationTool(session.ID, run, profiles))
 			}

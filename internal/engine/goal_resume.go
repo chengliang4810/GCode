@@ -38,19 +38,30 @@ func (e *Engine) startPendingGoalLocked(session contracts.Session) error {
 		return errors.New(reason)
 	}
 	goal := previous.Clone()
-	goal.ID = id("goal")
+	if goal.InitialInputID != "" {
+		goal.ID = id("goal")
+	}
 	goal.Status, goal.Reason, goal.ResumeRequestID = contracts.GoalActive, "", ""
 	goal.UpdatedAt = time.Now()
 	history, executionContext := e.history[session.ID], e.context[session.ID]
-	todos, checkpoint := agent.ResumeGoalTodos(history, goal.InitialInputID)
-	if next := firstUnfinishedTodo(todos); next != "" {
-		goal.NextAction = next
-	}
-	message := model.Message{Role: "user", Text: goalContinuation(goal)}
-	e.history[session.ID] = append(history, checkpoint, message)
-	e.context[session.ID] = append(executionContext, checkpoint, message)
 	index := e.sessionIndex(session.ID)
 	session.Goal, e.state.Sessions[index].Goal = goal, goal
+	if goal.InitialInputID == "" {
+		// Wait for the creating turn to finish writing its execution context.
+		goal.InitialInputID = id("input")
+		e.appendTaskInputLocked(session, model.Message{
+			Role: "user", Text: goal.Objective, UserInput: true,
+			InputIDs: []string{goal.InitialInputID},
+		})
+	} else {
+		todos, checkpoint := agent.ResumeGoalTodos(history, goal.InitialInputID)
+		if next := firstUnfinishedTodo(todos); next != "" {
+			goal.NextAction = next
+		}
+		message := model.Message{Role: "user", Text: goalContinuation(goal)}
+		e.history[session.ID] = append(history, checkpoint, message)
+		e.context[session.ID] = append(executionContext, checkpoint, message)
+	}
 	if err := e.startLocked(session, previous.ResumeRequestID); err != nil {
 		e.state.Sessions[index].Goal = previous
 		e.history[session.ID], e.context[session.ID] = history, executionContext

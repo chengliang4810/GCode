@@ -267,8 +267,10 @@ verification boundaries. There is no legacy schema/profile import or migration.
 `Session.goal` is authoritative core state, cloned with snapshots. `goal.set`
 accepts `Command.Goal` (`objective`, optional positive `tokenBudget`); other goal
 commands require the current goal ID as `Command.ID` to reject stale UI actions.
-Only the user controls goal creation and lifecycle. `goal_read` is a read-only
-Agent tool; the runtime checks completion. See [goal execution](goals.md).
+The main Agent can call `goal_create` on explicit user request. It accepts an
+`objective` and optional positive `token_budget`. The runtime starts the goal
+after the current turn settles. `goal_read` reads goal state. The user controls
+replacement, pause and resume, and the runtime checks completion. See [goal execution](goals.md).
 
 The six user-level Agent settings pages share this core. `Snapshot.UserResources`
 contains the public skills, commands and MCP projections; `Command.Resource`
