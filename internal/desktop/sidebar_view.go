@@ -18,7 +18,8 @@ func (a *App) sidebarView(c *ui.Context) {
 	}).Children(func() {
 		bar := c.TitleBar()
 		ui.Row(c.Key("sidebar-titlebar")).Height(titlebarLayoutHeight(bar)).Padding(titlebarTopPadding(bar), 8, 0, titlebarNavigationLeft(bar)).Gap(4).AlignItems(ui.Center).DragWindow().Children(func() {
-			iconButton(c.Key("sidebar-toggle"), "sidebar-minimalistic", tr(c, "Toggle sidebar")).OnClick(func() { a.setPanel(0, false) })
+			iconButton(c.Key("sidebar-toggle"), "sidebar-minimalistic", tr(c, "Toggle sidebar")).Role(ui.RoleToggleButton).
+				Checked(true).OnClick(func() { a.setPanel(0, false) })
 			iconButton(c.Key("sidebar-back"), "alt-arrow-left", tr(c, "Back")).Disabled(a.historyIndex <= 0).OnClick(func() { a.back(-1) })
 			iconButton(c.Key("sidebar-forward"), "alt-arrow-right", tr(c, "Forward")).Disabled(a.historyIndex+1 >= len(a.history)).OnClick(func() { a.back(1) })
 			ui.Spacer(c)

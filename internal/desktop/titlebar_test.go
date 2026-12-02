@@ -91,6 +91,36 @@ func TestTitlebarPrimaryToggleAndSecondaryMenu(t *testing.T) {
 	}
 }
 
+func TestTitlebarPaneButtonsReportVisibleState(t *testing.T) {
+	a := testApp(t, "default")
+	a.selectSession(a.state.Sessions[0].ID)
+	a.state.Settings.Appearance.ReduceMotion = true
+	a.sidebar, a.right, a.files, a.rightExpanded = true, false, false, false
+	tt := ui.NewTester(a.View, 1800, 880)
+	check := func(label string, want bool) {
+		t.Helper()
+		if button, ok := tt.AccessByRole(ui.RoleToggleButton, label); !ok || button.Checked != want {
+			t.Fatalf("%q pressed = %t, want %t: %+v", label, button.Checked, want, button)
+		}
+	}
+	for _, test := range []struct {
+		label   string
+		initial bool
+	}{{"Toggle sidebar", true}, {"Toggle right pane", false}, {"Files", false}} {
+		check(test.label, test.initial)
+		if err := tt.Click(test.label); err != nil {
+			t.Fatal(err)
+		}
+		check(test.label, !test.initial)
+	}
+	_, infoVisible := a.infoVisibility()
+	check("Session information", infoVisible)
+	if err := tt.Click("Session information"); err != nil {
+		t.Fatal(err)
+	}
+	check("Session information", !infoVisible)
+}
+
 func TestTitlebarSlotsKeepVisibleControlsReachable(t *testing.T) {
 	for _, width := range []int{900, 1320, 1600} {
 		for _, sidebar := range []bool{false, true} {

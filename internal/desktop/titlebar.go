@@ -129,7 +129,8 @@ func (a *App) titlebarRow(c *ui.Context, overlay bool) {
 		if !a.fit.Sidebar {
 			ui.Row(c).Width(navigation).Height(height).Shrink(0).Padding(titlebarTopPadding(bar), 0, 0, titlebarNavigationLeft(bar)).Gap(5).AlignItems(ui.Center).Children(func() {
 				c.Key("titlebar-sidebar")
-				iconButton(c, "sidebar-minimalistic", tr(c, "Toggle sidebar")).Shrink(0).OnClick(func() { a.setPanel(0, true) })
+				iconButton(c, "sidebar-minimalistic", tr(c, "Toggle sidebar")).Role(ui.RoleToggleButton).
+					Checked(false).Shrink(0).OnClick(func() { a.setPanel(0, true) })
 				c.Key("titlebar-back")
 				iconButton(c, "alt-arrow-left", tr(c, "Back")).Shrink(0).OnClick(func() { a.back(-1) })
 			})
@@ -157,7 +158,9 @@ func (a *App) titlebarRow(c *ui.Context, overlay bool) {
 			})
 			if session.ID != "" {
 				c.Key("titlebar-session-info")
-				iconButton(c, "info-circle", tr(c, "Session information")).Shrink(0).OnClick(a.toggleInfo)
+				_, infoVisible := a.infoVisibility()
+				iconButton(c, "info-circle", tr(c, "Session information")).Role(ui.RoleToggleButton).
+					Checked(infoVisible).Shrink(0).OnClick(a.toggleInfo)
 			}
 		})
 		if a.route == "chat" && !onCanvas {
@@ -166,9 +169,11 @@ func (a *App) titlebarRow(c *ui.Context, overlay bool) {
 			}
 			ui.Row(c).Width(controls).Height(height).Shrink(0).Padding(titlebarTopPadding(bar), 0, 0, 0).Gap(4).Justify(ui.End).AlignItems(ui.Center).Children(func() {
 				c.Key("titlebar-files")
-				iconButton(c, "folder-tree", tr(c, "Files")).Shrink(0).OnClick(func() { a.togglePanel(2) })
+				iconButton(c, "folder-tree", tr(c, "Files")).Role(ui.RoleToggleButton).
+					Checked(a.fit.Files).Shrink(0).OnClick(func() { a.togglePanel(2) })
 				c.Key("titlebar-right-pane")
-				iconButton(c, "split-columns", tr(c, "Toggle right pane")).Shrink(0).OnClick(func() { a.togglePanel(1) }).ContextMenu(func(m *ui.Menu) {
+				iconButton(c, "split-columns", tr(c, "Toggle right pane")).Role(ui.RoleToggleButton).
+					Checked(a.fit.Right).Shrink(0).OnClick(func() { a.togglePanel(1) }).ContextMenu(func(m *ui.Menu) {
 					if m.Item(tr(c, "Expand pane")).Checked(a.rightExpanded).Chosen() {
 						a.toggleWorkspaceExpanded()
 					}
