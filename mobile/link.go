@@ -3,16 +3,18 @@ package main
 import (
 	"context"
 	"crypto/rand"
-	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/i18n"
+	"gcode/internal/model"
+	"gcode/internal/relaydial"
 	"gcode/internal/remote"
+	"gcode/internal/transcript"
 )
 
 // linkPhase is what the phone is doing with its host.
@@ -26,7 +28,7 @@ const (
 	phaseConnecting
 	// phaseLive: the subscription is running and frames are arriving.
 	phaseLive
-	// phaseLost: a connection that worked went away; retrying is the user's call.
+	// phaseLost: the host is unreachable. A live subscription may still retry.
 	phaseLost
 )
 
@@ -43,19 +45,6 @@ func (p linkPhase) String() string {
 	}
 }
 
-// credentials are what the phone keeps between runs: where the host is and the
-// device token pairing issued. Business state is never written here — sessions,
-// runs, messages and settings stay on the host, which owns them.
-type credentials struct {
-	Host  string `json:"host"`
-	Token string `json:"token"`
-	Name  string `json:"name,omitempty"`
-	// HostID is the identity the address named when the phone paired. A relay
-	// address carries it in the fragment; storing it lets a phone recognise its
-	// host after the address changes from a direct one to a relay one.
-	HostID string `json:"hostID,omitempty"`
-}
-
 // link owns the one connection the phone has to its host. Frames are folded on
 // the reading goroutine and read by the UI under the same mutex; the UI never
 // blocks on the network.
@@ -68,17 +57,20 @@ type link struct {
 	cancel context.CancelFunc
 	// stream cancels the current subscription when the scope changes.
 	stream context.CancelFunc
+	// watchAttempt orders overlapping changes; streamVersion identifies the
+	// subscription whose frames may still update the projection.
+	watchAttempt  uint64
+	streamVersion uint64
 	// scope is the conversation the current subscription is scoped to; empty
 	// means the list, which carries no conversation bodies.
-	scope []string
-	phase linkPhase
+	scope           []string
+	historyReceived string
+	phase           linkPhase
 	// problem is the last failure the screen should show, kept as the error
 	// itself so the screen can phrase it (failure.go) instead of printing
 	// whatever the transport happened to write.
 	problem error
-	device  string
 	host    string
-	token   string
 	mirror  *mirror
 	frames  int
 	// createWait is the conversation a create in flight is waiting for. The host
@@ -121,8 +113,7 @@ func (l *link) state() (linkPhase, error, int) {
 	return l.phase, l.problem, l.frames
 }
 
-// connected reports whether this phone holds a live link to a host, which is
-// what the Settings tab's "Disconnect" can act on.
+// connected reports whether this phone currently has a live subscription.
 func (l *link) connected() bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -137,7 +128,12 @@ func (l *link) hostLabel() string {
 	l.mu.Lock()
 	address := l.host
 	l.mu.Unlock()
+	return addressLabel(address)
+}
+
+func addressLabel(address string) string {
 	if _, hostID := splitFragment(address); hostID != "" {
+		hostID, _, _ = strings.Cut(hostID, "@sha256=")
 		return hostID
 	}
 	if name, err := hostName(address); err == nil && name != "" {
@@ -155,9 +151,26 @@ func (l *link) sessions() []sessionRow {
 
 // transcript projects one conversation's newest messages.
 func (l *link) transcript(sessionID string) []transcriptRow {
+	rows, _, _ := l.transcriptViewState(sessionID, false, i18n.English)
+	return rows
+}
+
+func (l *link) transcriptViewState(sessionID string, compact bool, language string) (rows []transcriptRow, status conversationStatus, pending bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return transcriptRows(l.mirror.state.Messages[sessionID])
+	state := l.mirror.state
+	rows = transcriptRows(state.Messages[sessionID], compact)
+	status = conversationStatusOf(state, sessionID)
+	status.setWorkingPhase(state, sessionID, language)
+	for i := len(rows) - 1; i >= 0; i-- {
+		if rows[i].Role == "assistant" {
+			// The last host message may have joined an earlier entry. Match
+			// the footer using the original entry ID in that case too.
+			status.ReplyID = rows[i].ID
+			break
+		}
+	}
+	return rows, status, l.client != nil && l.historyReceived != sessionID
 }
 
 // runState reports whether the host is running a turn in one conversation and
@@ -185,20 +198,18 @@ type conversationStatus struct {
 	Running     bool
 	Stopping    bool
 	Since       time.Time
+	activeRun   contracts.Run
+	Phase       string
+	Retrying    bool
 	Duration    time.Duration
+	ReplyID     string
+	ReplyTurnID string
 	Tokens      int
 	TokensKnown bool
 	Speed       float64
 	SpeedKnown  bool
 	Queue       []contracts.QueuedMessage
 	Background  []contracts.BackgroundTask
-}
-
-// status projects the open conversation's own lines from the held state.
-func (l *link) status(sessionID string) conversationStatus {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return conversationStatusOf(l.mirror.state, sessionID)
 }
 
 func conversationStatusOf(state contracts.Snapshot, sessionID string) conversationStatus {
@@ -214,6 +225,7 @@ func conversationStatusOf(state contracts.Snapshot, sessionID string) conversati
 			status.Running = true
 			status.Stopping = run.Status == contracts.RunStatusStopping
 			status.Since = run.StartedAt
+			status.activeRun = run
 		}
 	}
 	// The metrics of the last turn are the only ones a phone reports: an earlier
@@ -225,6 +237,8 @@ func conversationStatusOf(state contracts.Snapshot, sessionID string) conversati
 			continue
 		}
 		status.Duration = time.Duration(message.DurationMS) * time.Millisecond
+		status.ReplyID = message.ID
+		status.ReplyTurnID = message.TurnID
 		if tokens := message.Usage.InputTokens + message.Usage.OutputTokens; tokens > 0 {
 			status.Tokens, status.TokensKnown = tokens, true
 		}
@@ -255,14 +269,56 @@ func conversationStatusOf(state contracts.Snapshot, sessionID string) conversati
 	return status
 }
 
+func (status *conversationStatus) setWorkingPhase(state contracts.Snapshot, sessionID, language string) {
+	var session contracts.Session
+	for _, candidate := range state.Sessions {
+		if candidate.ID == sessionID {
+			session = candidate
+			break
+		}
+	}
+	if !status.Running && session.Status != contracts.Working {
+		return
+	}
+	if !status.Stopping && !status.activeRun.Compacting && session.ModelRetry != nil {
+		retry := session.ModelRetry
+		if retry.Reason == model.RetryWaitingForNetwork {
+			status.Phase = i18n.In(language, "Waiting for network")
+			status.Retrying = true
+			return
+		}
+		if retry.Attempt >= 3 {
+			status.Phase = i18n.In(language, "Reconnecting... %d/%d", retry.Attempt, retry.MaxRetries)
+			status.Retrying = true
+			return
+		}
+	}
+	root := session.CWD
+	if root == "" {
+		for _, project := range state.Projects {
+			if project.ID == session.ProjectID {
+				root = project.Path
+				break
+			}
+		}
+	}
+	status.Phase = transcript.PhaseCaption(status.activeRun, state.Messages[sessionID], root, func(key string) string {
+		return i18n.In(language, key)
+	})
+	if !status.activeRun.Compacting && !strings.HasSuffix(status.Phase, "…") {
+		status.Phase += "…"
+	}
+}
+
 // hydrate reads the lazy domains the open conversation's screen needs. It talks
 // to the host, so callers run it off the UI thread; a domain that cannot be read
 // leaves its line out rather than failing the screen.
 func (l *link) hydrate(sessionID string) error {
 	l.mu.Lock()
-	client, conn := l.client, l.conn
+	client, conn, version := l.client, l.conn, l.streamVersion
+	active := slices.Contains(l.scope, sessionID)
 	l.mu.Unlock()
-	if client == nil || conn == nil {
+	if !active || client == nil || conn == nil {
 		return nil
 	}
 	var firstErr error
@@ -275,7 +331,7 @@ func (l *link) hydrate(sessionID string) error {
 			continue
 		}
 		l.mu.Lock()
-		if l.client == client {
+		if l.client == client && l.streamVersion == version {
 			if err := l.mirror.adoptDomain(contracts.PatchDomain(reply.Domain), reply.Value); err != nil && firstErr == nil {
 				firstErr = err
 			}
@@ -296,13 +352,30 @@ func (l *link) hydrate(sessionID string) error {
 //
 // It talks to the host, so callers run it off the UI thread.
 func (l *link) watch(sessionID string) error {
+	return l.prepareWatch(sessionID, 0)()
+}
+
+// prepareWatch records the user's selection immediately. The returned task
+// dials off-thread, so different goroutine start orders cannot change scope.
+func (l *link) prepareWatch(sessionID string, current uint64) func() error {
 	l.mu.Lock()
-	client, conn, previous := l.client, l.conn, l.stream
-	l.stream = nil
-	l.mu.Unlock()
-	if previous != nil {
-		previous()
+	defer l.mu.Unlock()
+	if current != 0 && l.watchAttempt != current {
+		return func() error { return nil }
 	}
+	l.watchAttempt++
+	version := l.watchAttempt
+	return func() error { return l.subscribe(sessionID, version) }
+}
+
+func (l *link) subscribe(sessionID string, version uint64) error {
+	l.mu.Lock()
+	if l.watchAttempt != version {
+		l.mu.Unlock()
+		return nil
+	}
+	client, conn := l.client, l.conn
+	l.mu.Unlock()
 	if client == nil || conn == nil {
 		return fail("Not connected to a host.")
 	}
@@ -317,15 +390,22 @@ func (l *link) watch(sessionID string) error {
 		return err
 	}
 	l.mu.Lock()
-	if l.client != client {
+	if l.client != client || l.watchAttempt != version {
 		l.mu.Unlock()
 		cancel()
 		return fail("The connection ended while the conversation was opening.")
 	}
+	previous := l.stream
 	l.stream = cancel
+	l.streamVersion = version
 	l.scope = scope
+	l.phase = phaseLive
 	l.mu.Unlock()
-	go l.read(ctx, events)
+	if previous != nil {
+		previous()
+	}
+	l.notify()
+	go l.read(ctx, events, version)
 	return nil
 }
 
@@ -339,18 +419,25 @@ func (l *link) watch(sessionID string) error {
 //
 // It runs off the reading goroutine: watch replaces the stream it was called
 // from, and the old reader exits through its own cancellation.
-func (l *link) reopen() {
+func (l *link) reopen(version uint64) {
 	l.mu.Lock()
+	if l.streamVersion != version {
+		l.mu.Unlock()
+		return
+	}
 	scope := slices.Clone(l.scope)
 	stream := l.stream
 	l.mu.Unlock()
 	if len(scope) == 0 || stream == nil {
 		return
 	}
+	watch := l.prepareWatch(scope[0], version)
 	go func() {
-		if err := l.watch(scope[0]); err != nil {
+		if err := watch(); err != nil {
 			l.mu.Lock()
-			l.problem = err
+			if l.streamVersion == version {
+				l.problem = err
+			}
 			l.mu.Unlock()
 			l.notify()
 		}
@@ -360,7 +447,7 @@ func (l *link) reopen() {
 // connect pairs when a code is given and otherwise uses the token the phone
 // already holds. It returns once the first screen is available; the
 // subscription then runs in the background until stop.
-func (l *link) connect(ctx context.Context, address, code, deviceName string) error {
+func (l *link) connect(ctx context.Context, address, code, deviceName, password string) error {
 	l.mu.Lock()
 	if l.phase == phaseConnecting {
 		l.mu.Unlock()
@@ -371,7 +458,7 @@ func (l *link) connect(ctx context.Context, address, code, deviceName string) er
 	l.mu.Unlock()
 	l.notify()
 
-	client, token, err := l.open(ctx, address, code, deviceName)
+	client, err := l.open(ctx, address, code, deviceName, password)
 	if err != nil {
 		l.fail(err)
 		return err
@@ -382,13 +469,20 @@ func (l *link) connect(ctx context.Context, address, code, deviceName string) er
 		_ = client.Close()
 		return err
 	}
+	if password != "" && code == "" {
+		target, _ := parseTarget(address) // open already validated the address.
+		if err := saveRelayPassword(target.relayURL, password); err != nil {
+			_ = client.Close()
+			l.fail(err)
+			return err
+		}
+	}
 	conn, cancel := context.WithCancel(context.Background())
 	l.mu.Lock()
 	l.client = client
 	l.conn = conn
 	l.cancel = cancel
 	l.host = address
-	l.token = token
 	l.phase = phaseConnecting
 	l.mirror.adoptShell(shell)
 	l.mu.Unlock()
@@ -405,10 +499,6 @@ func (l *link) connect(ctx context.Context, address, code, deviceName string) er
 		_ = client.Close()
 		return err
 	}
-	l.mu.Lock()
-	l.phase = phaseLive
-	l.mu.Unlock()
-	l.notify()
 	return nil
 }
 
@@ -438,38 +528,29 @@ func (l *link) firstScreen(ctx context.Context, client *remote.Client) (contract
 	}, nil
 }
 
-// open returns a paired client and the token it presents. Pairing is the only
-// exchange that creates a credential; the token is written once, right here, so
-// a phone that pairs never has to pair again.
-//
-// The address decides how the host is reached, not what is stored: a phone that
-// paired over a direct connection keeps the same token when it is later pointed
-// at the relay, because the credential belongs to the host's device table and
-// not to a URL.
-func (l *link) open(ctx context.Context, address, code, deviceName string) (*remote.Client, string, error) {
+// open builds the client using the token that belongs to the named endpoint.
+// Pairing is the only exchange that may replace that endpoint's token.
+func (l *link) open(ctx context.Context, address, code, deviceName, password string) (*remote.Client, error) {
 	target, err := parseTarget(address)
 	if err != nil {
-		return nil, "", err
+		return nil, err
+	}
+	saved, err := readBindings()
+	if err != nil {
+		return nil, err
+	}
+	if target.relay {
+		target.relayPassword = password
+		if password == "" {
+			target.relayPassword = saved.RelayPasswords[target.relayURL]
+		}
 	}
 	if code == "" {
-		saved, err := loadCredentials()
-		if err != nil {
-			return nil, "", err
+		host, ok := saved.get(target.raw)
+		if !ok || host.Token == "" {
+			return nil, fail("This phone is not paired with this host: enter the pairing code the host shows you.")
 		}
-		if saved.Token == "" {
-			return nil, "", fail("This phone is not paired with a host yet: enter the pairing code the host shows you.")
-		}
-		if !sameHost(saved, target) {
-			return nil, "", fail("This phone is paired with a different host: pair again with a code from this one.")
-		}
-		client, err := remote.NewClientVia(target.address, saved.Token, dialerFor(target, saved.Token))
-		if err != nil {
-			return nil, "", err
-		}
-		l.mu.Lock()
-		l.device = saved.Name
-		l.mu.Unlock()
-		return client, saved.Token, nil
+		return remote.NewClientVia(target.address, host.Token, dialerFor(target, host.Token))
 	}
 	// A relay address pairs through the relay's dedicated pairing stream: no
 	// device token is checked there (there is none yet), and the host serves
@@ -477,36 +558,36 @@ func (l *link) open(ctx context.Context, address, code, deviceName string) (*rem
 	// has, over a plain connection to the host's port.
 	client, err := remote.NewPairingClientVia(target.address, pairingDialer(target))
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
+	defer client.Close()
 	pairCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	device, err := client.Pair(pairCtx, code, deviceName)
-	if err != nil {
-		return nil, "", err
+	if _, err := client.Pair(pairCtx, code, deviceName); err != nil {
+		return nil, err
 	}
 	token := client.DeviceToken()
 	// The client that paired still dials the pairing route, which serves one
 	// request and refuses everything else. Every later request needs the normal
 	// client stream, so the connection is rebuilt around the token instead of
 	// reusing the pairing dialer.
-	_ = client.Close()
 	paired, err := remote.NewClientVia(target.address, token, dialerFor(target, token))
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
-	saved := credentials{Host: target.raw, Token: token, Name: device.ID, HostID: target.hostID}
-	if err := saveCredentials(saved); err != nil {
-		// The pairing succeeded, so the connection is usable now; failing to
-		// persist it only means the next run pairs again.
-		l.mu.Lock()
-		l.problem = err
-		l.mu.Unlock()
+	identity, err := paired.Identity(pairCtx)
+	if err != nil || identity.ID == "" || target.relay && identity.ID != target.hostID {
+		_ = paired.Close()
+		if err != nil {
+			return nil, err
+		}
+		return nil, fail("Could not verify the device identity.")
 	}
-	l.mu.Lock()
-	l.device = device.ID
-	l.mu.Unlock()
-	return paired, token, nil
+	if err := saveBinding(credentials{Host: target.raw, Token: token, Name: identity.Name, ID: identity.ID}, target.relayURL, target.relayPassword); err != nil {
+		_ = paired.Close()
+		return nil, wrap(err, "Could not save the paired device.")
+	}
+	return paired, nil
 }
 
 // dialerFor returns how the client should open connections. A relay target gets
@@ -514,7 +595,7 @@ func (l *link) open(ctx context.Context, address, code, deviceName string) (*rem
 // path honest about being a plain TCP connection to the host's port.
 func dialerFor(target hostTarget, token string) remote.DialFunc {
 	if !target.relay {
-		return nil
+		return relaydial.Direct(contracts.Target{HostSPKI: target.hostSPKI, ServerName: target.serverName})
 	}
 	return tunnelDialer(target, token)
 }
@@ -524,31 +605,14 @@ func dialerFor(target hostTarget, token string) remote.DialFunc {
 // a device with no token; a direct target needs no dialer at all.
 func pairingDialer(target hostTarget) remote.DialFunc {
 	if !target.relay {
-		return nil
+		return dialerFor(target, "")
 	}
 	return pairTunnelDialer(target)
 }
 
-// sameHost reports whether a saved credential belongs to the host this address
-// names. The relay's host id is the identity; a direct address carries none, so
-// there the address itself is compared.
-//
-// A credential written while pairing over a direct address has no host id to
-// compare: that address had none to store. Refusing it would strand a phone
-// that paired directly the moment its host stops listening publicly, which is
-// exactly the move to a relay. The token is the authority there instead: the
-// host accepts only tokens in its own device table, so a phone pointed at the
-// wrong host is rejected by the host rather than let in.
-func sameHost(saved credentials, target hostTarget) bool {
-	if target.relay {
-		return saved.HostID == "" || saved.HostID == target.hostID || saved.Host == target.raw
-	}
-	return saved.Host == target.raw
-}
-
 // read folds every frame until the subscription ends. It is the only writer of
 // the projection while a connection is live.
-func (l *link) read(ctx context.Context, events <-chan contracts.Event) {
+func (l *link) read(ctx context.Context, events <-chan contracts.Event, version uint64) {
 	for {
 		select {
 		case <-ctx.Done():
@@ -561,34 +625,47 @@ func (l *link) read(ctx context.Context, events <-chan contracts.Event) {
 				if ctx.Err() != nil {
 					return
 				}
-				l.lost(fail("The host closed the event stream."))
+				l.lost(version, fail("The host closed the event stream."))
 				return
 			}
-			if event.Kind == "error" {
-				l.mu.Lock()
-				l.problem = wrap(errors.New(event.Error), "The host reported a problem.")
+			l.mu.Lock()
+			if ctx.Err() != nil || l.streamVersion != version {
 				l.mu.Unlock()
-				l.notify()
+				return
+			}
+			switch event.Kind {
+			case "error":
+				l.problem = wrap(errors.New(event.Error), "The host reported a problem.")
+			case "connection.disconnected":
+				l.phase = phaseLost
+			case "connection.connected":
+				l.phase, l.problem = phaseLive, nil
+			default:
+				changed, err := l.mirror.applyScoped(event, l.scope)
+				if err != nil {
+					l.problem = wrap(err, "The host sent a frame this phone cannot use.")
+				}
+				if err == nil && event.Snapshot != nil && !event.MessagesUnchanged && len(l.scope) == 1 &&
+					l.historyReceived != l.scope[0] {
+					l.historyReceived = l.scope[0]
+					changed = true
+				}
+				if changed {
+					l.frames++
+				}
+				l.settleCreateLocked()
+				l.mu.Unlock()
+				if changed || err != nil {
+					l.notify()
+				}
 				continue
 			}
-			// 这一帧只由客户端的重连循环发出：连接被重建过，而界面没有重新
-			// 进入会话。此刻重新打开当前会话，宿主才会重新加载并带上它的正文
-			// （link.reopen；这是 §2.2 那个回归的兜底那一半）。
-			if event.Kind == "connection.connected" {
-				l.reopen()
-			}
-			l.mu.Lock()
-			changed, err := l.mirror.apply(event)
-			if err != nil {
-				l.problem = wrap(err, "The host sent a frame this phone cannot use.")
-			}
-			if changed {
-				l.frames++
-			}
-			l.settleCreateLocked()
 			l.mu.Unlock()
-			if changed || err != nil {
-				l.notify()
+			l.notify()
+			// Reopening a conversation reloads bodies previously released by
+			// the host when the old subscription went away.
+			if event.Kind == "connection.connected" {
+				l.reopen(version)
 			}
 		}
 	}
@@ -603,8 +680,11 @@ func (l *link) stop() {
 	client := l.client
 	l.cancel = nil
 	l.stream = nil
+	l.watchAttempt++
+	l.streamVersion = 0
 	l.conn = nil
 	l.scope = nil
+	l.historyReceived = ""
 	l.client = nil
 	l.phase = phaseIdle
 	l.host = ""
@@ -630,8 +710,13 @@ func (l *link) fail(err error) {
 	l.notify()
 }
 
-func (l *link) lost(reason error) {
+func (l *link) lost(version uint64, reason error) {
 	l.mu.Lock()
+	if l.streamVersion != version {
+		l.mu.Unlock()
+		return
+	}
+	cancel, client := l.cancel, l.client
 	l.phase = phaseLost
 	l.problem = reason
 	l.cancel = nil
@@ -641,6 +726,12 @@ func (l *link) lost(reason error) {
 	l.client = nil
 	l.abortCreateLocked()
 	l.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	if client != nil {
+		_ = client.Close()
+	}
 	l.notify()
 }
 
@@ -655,7 +746,7 @@ func (l *link) notify() {
 
 // send hands one message to the host. The host runs it: the phone submits a
 // command and returns, so closing the app does not cancel the turn.
-func (l *link) send(ctx context.Context, sessionID, text string, session contracts.Session) error {
+func (l *link) send(ctx context.Context, sessionID, text string, session contracts.Session, attachments ...contracts.Attachment) error {
 	l.mu.Lock()
 	client := l.client
 	l.mu.Unlock()
@@ -672,6 +763,7 @@ func (l *link) send(ctx context.Context, sessionID, text string, session contrac
 			ReasoningLevel: session.ReasoningLevel,
 			DeviceID:       session.DeviceID,
 			Branch:         session.Branch,
+			Attachments:    attachments,
 		},
 	}
 	return client.Execute(ctx, command)
@@ -699,7 +791,7 @@ func (l *link) stopRun(ctx context.Context, sessionID string) error {
 // host announces to the wait below.
 //
 // It talks to the host, so callers run it off the UI thread.
-func (l *link) createConversation(ctx context.Context) (string, error) {
+func (l *link) createConversation(ctx context.Context, projectID string) (string, error) {
 	l.mu.Lock()
 	client := l.client
 	if client == nil {
@@ -720,7 +812,9 @@ func (l *link) createConversation(ctx context.Context) (string, error) {
 		}
 		l.mu.Unlock()
 	}()
-	if err := client.Execute(ctx, contracts.Command{Kind: "session.create", RequestID: wait.requestID}); err != nil {
+	if err := client.Execute(ctx, contracts.Command{
+		Kind: "session.create", RequestID: wait.requestID, ProjectID: projectID,
+	}); err != nil {
 		return "", err
 	}
 	select {
@@ -773,68 +867,4 @@ func (l *link) session(sessionID string) (contracts.Session, bool) {
 		}
 	}
 	return contracts.Session{}, false
-}
-
-// sessionFiles reads one conversation's working directory from the host. The
-// host walks the directory; the phone lists what it is sent and never reads a
-// disk of its own (contracts.SessionFilesService).
-//
-// It talks to the host, so callers run it off the UI thread.
-func (l *link) sessionFiles(ctx context.Context, sessionID string) (contracts.SessionFilesResult, error) {
-	l.mu.Lock()
-	client := l.client
-	l.mu.Unlock()
-	if client == nil {
-		return contracts.SessionFilesResult{}, fail("Not connected to a host.")
-	}
-	result, err := client.ListSessionFiles(ctx, contracts.SessionFilesRequest{SessionID: sessionID})
-	if err != nil {
-		return contracts.SessionFilesResult{}, wrap(err, "The host could not list the working directory.")
-	}
-	return result, nil
-}
-
-// credentialsPath is where the device token lives: the app's own data
-// directory, mode 0600. On phones the directory is already private to the app;
-// the mode keeps the file unreadable if it is ever copied to a desktop.
-func credentialsPath() (string, error) {
-	dir, err := appPath(userDataPath)
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "connect.json"), nil
-}
-
-func loadCredentials() (credentials, error) {
-	path, err := credentialsPath()
-	if err != nil {
-		return credentials{}, err
-	}
-	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return credentials{}, nil
-	}
-	if err != nil {
-		return credentials{}, err
-	}
-	var saved credentials
-	if err := json.Unmarshal(data, &saved); err != nil {
-		return credentials{}, err
-	}
-	return saved, nil
-}
-
-func saveCredentials(saved credentials) error {
-	path, err := credentialsPath()
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	data, err := json.Marshal(saved)
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(path, data, 0o600)
 }

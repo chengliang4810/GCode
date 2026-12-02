@@ -13,18 +13,12 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/mobilegate"
+	"gcode/internal/mobileqrscan"
 )
 
 // appPath and userDataPath let a test point the credential file at a temporary
 // directory; the app itself always uses MyGo's per-user data directory.
 var appPath = func(name mygo.PathName) (string, error) { return mygo.App.Path(name) }
-
-// sessionFilesFor is how the Files tab reads a conversation's working
-// directory. It is a package variable for the same reason appPath is: a screen
-// test answers it without a host.
-var sessionFilesFor = func(l *link, ctx context.Context, sessionID string) (contracts.SessionFilesResult, error) {
-	return l.sessionFiles(ctx, sessionID)
-}
 
 const userDataPath = mygo.PathUserData
 
@@ -46,27 +40,42 @@ const (
 	tabSettings
 )
 
-// app is the whole phone client: one window, one connection, one projection.
+// app is the whole phone client: one window and one selected host projection.
 // It implements no business behaviour — every conversation, run and tool call
 // belongs to the host, and the phone only shows what the host sends.
 type app struct {
-	win  *mygo.Window
-	link *link
+	scanPairingCode     func(context.Context, mobileqrscan.Labels) (string, error)
+	scanningPairingCode bool
+	win                 *mygo.Window
+	link                *link
+	phone               phoneUI
+	bindings            bindings
+	presence            devicePresence
 
-	screen      int
-	openSession string
+	screen        int
+	openSession   string
+	deviceAddress string
+	navigation    map[string]*deviceNavigation
 
-	// fileDir is the directory of the open conversation's tree the Files tab
-	// shows; "" is the working directory itself.
-	fileDir string
-	// files is the file tree the Files tab shows, loaded when the tab opens or
-	// when the conversation changes and refreshed by hand.
-	files filesState
+	projectID    string
+	projectQuery string
+	compactMode  bool
 
-	host  string
-	code  string
-	draft string
-	busy  bool
+	fileProjectID string
+	fileDir       string
+	files         filesState
+	filePreview   filePreviewState
+	fileRequestID uint64
+	cancelFile    context.CancelFunc
+	workspace     sessionWorkspace
+	chatPanel     conversationPanelState
+	replySource   replySourcePanel
+
+	host                      string
+	code                      string
+	relayPassword             string
+	inviteAddress, inviteName string
+	busy                      bool
 	// notice is the last error the user has to see. It stays until the next
 	// action, so a failed connection does not vanish on the next frame.
 	notice string
@@ -83,7 +92,7 @@ type app struct {
 	pendingGate bool
 	// pendingConnect is a gcode://connect link that arrived before the window
 	// existed, kept until the connect screen can be filled in.
-	pendingConnect *connectLink
+	pendingConnect *contracts.ConnectLink
 }
 
 func newApp() *app {
@@ -126,56 +135,17 @@ func (a *app) repaint() {
 	a.win.Update(func() {})
 }
 
-// connect starts a pairing exchange (when a code is typed) or a handshake with
-// the token the phone already holds. The network work runs off the UI thread.
-func (a *app) connect() {
-	if a.busy {
-		return
-	}
-	address := strings.TrimSpace(a.host)
-	if address == "" {
-		a.notice = a.t("Enter the relay address, for example wss://relay.example:27656#host-id")
-		a.repaint()
-		return
-	}
-	code := strings.TrimSpace(a.code)
-	a.busy = true
-	a.notice = ""
-	a.repaint()
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-		defer cancel()
-		err := a.link.connect(ctx, address, code, deviceName())
-		a.win.Update(func() {
-			a.busy = false
-			if err != nil {
-				a.notice = a.describe(err)
-				return
-			}
-			a.code = ""
-			// A new link is a new host: the conversation that was open and the
-			// tree that was read belong to the one before it.
-			a.openSession = ""
-			a.files = filesState{}
-			a.fileDir = ""
-			a.screen = screenSessions
-		})
-	}()
-}
-
-// handleConnectLink fills the connect screen from a link and connects, so a
+// handleConnectLink fills the connect screen from a link, so a
 // phone can be pointed at a host without typing its address on a soft keyboard.
 // A link that arrives before the window exists is kept for applyPendingConnect.
-func (a *app) handleConnectLink(link connectLink) {
+func (a *app) handleConnectLink(link contracts.ConnectLink) {
 	if a.win == nil {
 		a.pendingConnect = &link
 		return
 	}
 	a.win.Update(func() {
-		a.host = link.Host
-		a.code = link.Code
-		a.screen = screenSettings
-		a.connect()
+		a.pendingConnect = &link
+		a.applyPendingConnect()
 	})
 }
 
@@ -183,26 +153,15 @@ func (a *app) handleConnectLink(link connectLink) {
 // the window existed. It runs once the window is ready, when a repaint and the
 // connect action have somewhere to go.
 func (a *app) applyPendingConnect() {
-	if a.pendingConnect == nil {
+	if a.pendingConnect == nil || a.busy {
 		return
 	}
 	link := *a.pendingConnect
 	a.pendingConnect = nil
-	a.host = link.Host
-	a.code = link.Code
-	a.screen = screenSettings
-	a.connect()
-}
-
-func (a *app) disconnect() {
-	a.link.stop()
-	// A disconnected phone has no host to list, so the file tree it was showing
-	// belongs to a link that no longer exists.
-	a.files = filesState{}
-	a.fileDir = ""
-	a.screen = screenSettings
-	a.openSession = ""
-	a.repaint()
+	a.host, a.code, a.relayPassword = link.Host, link.Code, ""
+	a.screen = screenSessions
+	a.inviteAddress, a.inviteName = link.Host, link.Name
+	a.showPanel(panelPair)
 }
 
 // open shows one conversation and points the subscription at it: the host sends
@@ -216,24 +175,23 @@ func (a *app) open(sessionID string) {
 		return
 	}
 	a.openSession = sessionID
+	a.deviceNavigation().resumeSession = sessionID
 	a.screen = screenTranscript
-	// The tree belongs to the conversation that was open; another one has its
-	// own working directory.
-	a.files = filesState{}
-	a.fileDir = ""
 	a.notice = ""
 	a.repaint()
+	l := a.link
+	watch := l.prepareWatch(sessionID, 0)
 	go func() {
-		if err := a.link.watch(sessionID); err != nil {
-			if a.win != nil {
-				a.win.Update(func() { a.notice = a.describe(err) })
-			}
-			return
+		err := watch()
+		if err == nil {
+			err = l.hydrate(sessionID)
 		}
-		// 外壳快照只带会话、分组与正文。运行状态、排队、后台任务与计量是懒域，
-		// 打开会话时补拉一次，否则状态行与统计行永远没有数据。
-		if err := a.link.hydrate(sessionID); err != nil && a.win != nil {
-			a.win.Update(func() { a.notice = a.describe(err) })
+		if err != nil && a.win != nil {
+			a.win.Update(func() {
+				if a.link == l && a.openSession == sessionID && a.screen == screenTranscript {
+					a.notice = a.describe(err)
+				}
+			})
 		}
 	}()
 }
@@ -241,11 +199,18 @@ func (a *app) open(sessionID string) {
 // back returns to the list and widens the subscription again: the list is about
 // every conversation, and its frames carry no bodies.
 func (a *app) back() {
+	a.deviceNavigation().resumeSession = ""
 	a.screen = screenSessions
 	a.repaint()
+	l := a.link
+	watch := l.prepareWatch("", 0)
 	go func() {
-		if err := a.link.watch(""); err != nil && a.win != nil {
-			a.win.Update(func() { a.notice = a.describe(err) })
+		if err := watch(); err != nil && a.win != nil {
+			a.win.Update(func() {
+				if a.link == l && a.screen == screenSessions {
+					a.notice = a.describe(err)
+				}
+			})
 		}
 	}()
 }
@@ -263,94 +228,39 @@ func (a *app) tab() int {
 	return tabConversations
 }
 
-// goTab moves to one of the three destinations. Choosing the destination a
-// screen is already under goes back to that destination's first screen — the
-// conversation list, never a conversation left open — and widens the
-// subscription with it (back).
+// Returning from a different tab resumes the conversation. The Back control
+// takes the reader to the conversation list.
 func (a *app) goTab(tab int) {
 	switch tab {
 	case tabFiles:
 		a.openFiles()
 	case tabSettings:
 		a.screen = screenSettings
+		a.refreshDevicePresence()
 		a.notice = ""
 		a.repaint()
 	default:
+		if a.tab() != tabConversations && a.resumeConversation() {
+			return
+		}
+		if a.screen == screenSessions && a.projectID != "" {
+			a.closeProject()
+			return
+		}
 		a.back()
 	}
 }
 
-// filesState is one conversation's working directory as the Files tab shows it.
-type filesState struct {
-	// session is the conversation the tree belongs to: an answer that arrives
-	// after another one is opened is dropped instead of shown under the wrong
-	// name.
-	session string
-	root    string
-	files   []contracts.File
-	loaded  bool
-	loading bool
-	problem string
-}
-
-// openFiles shows the Files tab and asks the host for the tree when it holds
-// nothing for the open conversation yet.
-func (a *app) openFiles() {
-	a.screen = screenFiles
-	a.fileDir = ""
-	a.notice = ""
-	a.repaint()
-	a.loadFiles(false)
-}
-
-// refreshFiles asks the host again: a working directory changes while the
-// conversation runs, and the tree on screen is a photograph of one moment.
-func (a *app) refreshFiles() { a.loadFiles(true) }
-
-// upFiles goes to the directory above the one on screen.
-func (a *app) upFiles() {
-	a.fileDir = parentDir(a.fileDir)
-	a.repaint()
-}
-
-// loadFiles reads the open conversation's working directory. A tree already
-// held for that conversation is reused unless force is set: opening the tab
-// again should not cost a request.
-func (a *app) loadFiles(force bool) {
-	sessionID := a.openSession
-	if sessionID == "" {
-		return
+func (a *app) resumeConversation() bool {
+	id := a.deviceNavigation().resumeSession
+	if id == "" {
+		return false
 	}
-	if !force && a.files.session == sessionID && (a.files.loading || a.files.loaded) {
-		return
+	if _, exists := a.link.session(id); !exists {
+		return false
 	}
-	a.files = filesState{session: sessionID, loading: true}
-	a.repaint()
-	read := func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		result, err := sessionFilesFor(a.link, ctx, sessionID)
-		a.update(func() {
-			if a.files.session != sessionID {
-				return
-			}
-			a.files.loading = false
-			if err != nil {
-				a.files.loaded = false
-				a.files.problem = a.describe(err)
-				return
-			}
-			a.files.root, a.files.files = result.Root, result.Files
-			a.files.loaded, a.files.problem = true, ""
-		})
-	}
-	if a.win == nil {
-		// A headless test builds its screens without a window, so there is no
-		// other goroutine to hand the answer to: read it here.
-		read()
-		return
-	}
-	go read()
+	a.open(id)
+	return true
 }
 
 // update runs fn where the screens are built: on the window's own goroutine
@@ -367,18 +277,26 @@ func (a *app) update(fn func()) {
 // the row: the phone names the request and waits for the conversation the host
 // announces (link.createConversation), then enters it like any other.
 func (a *app) create() {
+	a.createForProject(a.projectID)
+}
+
+func (a *app) createForProject(projectID string) {
 	if a.busy {
 		return
 	}
 	a.busy = true
 	a.notice = ""
+	l := a.link
+	if projectID == unassignedProjectID {
+		projectID = ""
+	}
 	a.repaint()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		id, err := a.link.createConversation(ctx)
-		a.win.Update(func() {
-			a.busy = false
+		id, err := l.createConversation(ctx, projectID)
+		a.update(func() {
+			defer a.finishDeviceAction()
 			if err != nil {
 				a.notice = a.describe(err)
 				return
@@ -396,12 +314,17 @@ func (a *app) stopRun() {
 		return
 	}
 	a.notice = ""
+	l := a.link
 	a.repaint()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		if err := a.link.stopRun(ctx, sessionID); err != nil && a.win != nil {
-			a.win.Update(func() { a.notice = a.describe(err) })
+		if err := l.stopRun(ctx, sessionID); err != nil && a.win != nil {
+			a.update(func() {
+				if a.link == l && a.openSession == sessionID {
+					a.notice = a.describe(err)
+				}
+			})
 		}
 	}()
 }
@@ -409,28 +332,41 @@ func (a *app) stopRun() {
 // send submits the composer's text to the host. The phone stays usable while the
 // host runs the turn; the reply arrives as frames.
 func (a *app) send() {
-	text := strings.TrimSpace(a.draft)
-	if text == "" {
+	view := a.conversationNavigation(a.openSession)
+	draft := view.draft
+	text := strings.TrimSpace(draft)
+	attachments := view.attachments
+	if view.pickingAttachments || view.sendingAttachments || (text == "" && len(attachments) == 0) {
 		return
 	}
-	session, ok := a.link.session(a.openSession)
+	l := a.link
+	session, ok := l.session(a.openSession)
 	if !ok {
 		a.notice = a.t("This conversation is no longer on the host")
 		a.repaint()
 		return
 	}
-	a.draft = ""
+	view.draft = ""
+	view.attachments = nil
+	view.sendingAttachments = len(attachments) > 0
 	a.notice = ""
 	a.repaint()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
-		if err := a.link.send(ctx, session.ID, text, session); err != nil {
-			a.win.Update(func() {
-				a.notice = a.describe(err)
-				a.draft = text
-			})
-		}
+		err := l.send(ctx, session.ID, text, session, attachments...)
+		a.update(func() {
+			view.sendingAttachments = false
+			if err != nil {
+				if view.draft == "" {
+					view.draft = draft
+				}
+				view.attachments = append(attachments, view.attachments...)
+				if a.link == l && a.openSession == session.ID {
+					a.notice = a.describe(err)
+				}
+			}
+		})
 	}()
 }
 
@@ -501,7 +437,7 @@ func (g *gateRun) step() {
 		g.apply(contracts.Event{Kind: "message.changed", SessionID: "gate", Message: &replace})
 	}
 	sessionRows(g.mirror.state)
-	transcriptRows(g.mirror.state.Messages["gate"])
+	transcriptRows(g.mirror.state.Messages["gate"], false)
 	g.frames++
 	g.stats.Observe(time.Since(started))
 	if time.Since(g.started) < gateDuration {

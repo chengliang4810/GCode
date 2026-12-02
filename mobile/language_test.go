@@ -2,6 +2,7 @@ package main
 
 import (
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -42,10 +43,16 @@ func TestSettingsMarksTheLanguageTheScreenIsIn(t *testing.T) {
 	a.language = startupLanguage("", "zh-Hans")
 	a.screen = screenSettings
 	tt := build(t, a)
+	if err := tt.Click(a.t("Language")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Frame()
+	tt.Advance(time.Second)
 
-	chosen, ok := tt.AccessByRole(ui.RoleRadio, "中文")
+	chosen, ok := tt.AccessByRole(ui.RoleRadio, a.t("Follow system"))
 	if !ok {
-		t.Fatalf("no 中文 choice: %v", tt.Texts())
+		t.Fatalf("no system language choice: %v", tt.Texts())
 	}
 	other, ok := tt.AccessByRole(ui.RoleRadio, "English")
 	if !ok {

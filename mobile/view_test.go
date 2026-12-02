@@ -8,6 +8,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/i18n"
+	"gcode/internal/transcript"
 )
 
 // The screens are built by a headless tester, not by a window: these tests prove
@@ -20,20 +21,43 @@ func build(t *testing.T, a *app) *ui.Tester {
 	return tt
 }
 
+func TestProjectSearchAcceptsTextFromTheCenteredHint(t *testing.T) {
+	a := newApp()
+	a.language = i18n.English
+	a.link.phase = phaseLive
+	a.link.mirror.state = contracts.Snapshot{Projects: []contracts.Project{
+		{ID: "roslyn", Name: "Roslyn"}, {ID: "books", Name: "Books"},
+	}}
+	tt := build(t, a)
+	field, ok := tt.AccessByRole(ui.RoleTextField, a.t("Search"))
+	if !ok {
+		t.Fatal("search field missing")
+	}
+	tt.ClickAt(field.Bounds.X+field.Bounds.W/2, field.Bounds.Y+field.Bounds.H/2)
+	tt.Type("Roslyn")
+	tt.Frame()
+	if a.projectQuery != "Roslyn" || !tt.HasText("Roslyn") || tt.HasText("Books") {
+		t.Fatalf("query %q did not filter project list: %v", a.projectQuery, tt.Texts())
+	}
+}
+
 func TestSettingsScreenOffersPairingAndTheFrameGate(t *testing.T) {
 	a := newApp()
 	a.screen = screenSettings
 	tt := build(t, a)
 	for _, want := range []string{
-		a.t("Connect to your host"),
-		a.t("Host address"),
-		a.t("Pairing code"),
-		a.t("Open the frame gate"),
+		a.t("Connect to another device"),
+		a.t("Paired devices"),
+		a.t("About this app"),
 	} {
 		if !tt.HasText(want) {
 			t.Fatalf("the settings screen does not show %q: %v", want, tt.Texts())
 		}
 	}
+	if err := tt.Click(a.t("About this app")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	if err := tt.Click(a.t("Open the frame gate")); err != nil {
 		t.Fatal(err)
 	}
@@ -71,12 +95,15 @@ func TestSessionsScreenShowsTheHostProjection(t *testing.T) {
 	}
 	a.screen = screenSessions
 	tt := build(t, a)
-	if !tt.HasText("Fix the build") {
+	if !tt.HasText("I fixed the build.") {
 		t.Fatalf("the conversation is missing: %v", tt.Texts())
 	}
 	if tt.HasText("Old thread") {
 		t.Fatal("an archived conversation must not be listed")
 	}
+	project := rowBox(t, tt, a.t("Conversations")+" (1)")
+	tt.ClickAt(project.X+project.W/2, project.Y+project.H/2)
+	tt.Frame()
 	if err := tt.Click("Fix the build"); err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +127,7 @@ func TestSessionsScreenNamesItsHost(t *testing.T) {
 	a.link.mirror.state = contracts.Snapshot{Sessions: []contracts.Session{{ID: "s1", Title: "Fix the build", UpdatedAt: time.Now()}}}
 	a.screen = screenSessions
 	tt := build(t, a)
-	if !tt.HasText(a.t("Host %s", "wpocworx")) {
+	if _, ok := tt.AccessByRole(ui.RoleButton, "wpocworx"); !ok {
 		t.Fatalf("the list does not name its host: %v", tt.Texts())
 	}
 }
@@ -165,24 +192,19 @@ func TestScreensBuildAtPortraitLandscapeAndTabletSizes(t *testing.T) {
 
 			a.screen = screenSessions
 			tt.Frame()
-			if !tt.HasText("Fix the build") {
+			if !tt.HasText("I fixed the build.") {
 				t.Fatalf("the conversation list lost its row at %s: %v", size.name, tt.Texts())
 			}
 
 			a.screen = screenTranscript
 			a.openSession = "s1"
 			tt.Frame()
-			for _, want := range []string{"I fixed the build.", a.t("Send")} {
+			for _, want := range []string{"I fixed the build.", a.t("Message the host")} {
 				if !tt.HasText(want) {
 					t.Fatalf("the transcript lost %q at %s: %v", want, size.name, tt.Texts())
 				}
 			}
-			// Copying a message is the only way text leaves the screen, so the
-			// entry has to survive every shape, not just the portrait it was
-			// written on.
-			if boxes := copyEntries(t, tt, a.t("Copy")); len(boxes) != 1 {
-				t.Fatalf("the transcript lost its copy entry at %s: %v", size.name, tt.Texts())
-			}
+			copyMessageEntry(t, tt, a, "GCode")
 
 			// The composer row has to reach across its pane at every shape. It
 			// used to keep the width of its own content, so on a landscape phone
@@ -190,29 +212,28 @@ func TestScreensBuildAtPortraitLandscapeAndTabletSizes(t *testing.T) {
 			// tap in the middle of the row missed it
 			// (docs/investigations/mobile-shapes-2026-12-01/report.md). On a
 			// wide window the row is the conversation pane, not the glass.
-			send, ok := tt.Find(a.t("Send"))
+			input, ok := tt.Find(a.t("Message the host"))
 			if !ok {
-				t.Fatalf("the transcript lost its send button at %s", size.name)
+				t.Fatalf("the transcript lost its field at %s", size.name)
 			}
-			tt.ClickAt(paneCentre(phoneTokens(ui.LightTheme()), size.w), send.Y+send.H/2)
+			tt.ClickAt(paneCentre(phoneTokens(ui.LightTheme()), size.w), input.Y+input.H/2)
 			tt.Frame()
 			if active, _ := tt.TextInputActive(); !active {
 				t.Fatalf("a tap in the middle of the composer row missed the field at %s", size.name)
 			}
 			tt.Type("hi")
 			tt.Frame()
-			if a.draft != "hi" {
-				t.Fatalf("the field at %s did not take the text: %q", size.name, a.draft)
+			if draft := a.conversationNavigation(a.openSession).draft; draft != "hi" {
+				t.Fatalf("the field at %s did not take the text: %q", size.name, draft)
 			}
 		})
 	}
 }
 
-// 一步一行：工具调用是对话里自己的一行（动词 + 对象 + 第二行的退出码），
-// 输出默认收起，点开那一行才出现。手机不套桌面的活动组：360 DIP 下折叠头
-// 只是多点一次才看见第一行（survey.md §3）。
-func TestTranscriptShowsOneRowPerStepWithItsOutputShut(t *testing.T) {
+func TestTranscriptActivityKeepsEachToolOutputShutUntilItsRowOpens(t *testing.T) {
 	a := newApp()
+	started := time.Now()
+	finished := started.Add(17 * time.Second)
 	a.link.mirror.state = contracts.Snapshot{
 		Sessions: []contracts.Session{{ID: "s1", Title: "Build", UpdatedAt: time.Now()}},
 		Messages: map[string][]contracts.Message{"s1": {{
@@ -221,7 +242,12 @@ func TestTranscriptShowsOneRowPerStepWithItsOutputShut(t *testing.T) {
 				{ID: "c", Kind: "tool", Tool: &contracts.ToolCall{
 					ID: "t1", Kind: contracts.ToolExec, Command: "go build ./...",
 					Output: "internal/mobile: undefined: foo", Status: "completed",
-					ExitCode: ptr(1),
+					ExitCode: ptr(1), StartedAt: started, FinishedAt: &finished,
+				}},
+				{ID: "f", Kind: "tool", Tool: &contracts.ToolCall{
+					ID: "t2", Kind: contracts.ToolReadFile, Path: "mobile/main.go",
+					Output: "package main", Status: "completed", ReadLines: 37,
+					StartedAt: started, FinishedAt: &finished,
 				}},
 				textBlock("r", "The build fails."),
 			},
@@ -230,6 +256,11 @@ func TestTranscriptShowsOneRowPerStepWithItsOutputShut(t *testing.T) {
 	a.screen = screenTranscript
 	a.openSession = "s1"
 	tt := build(t, a)
+	blocks := a.link.mirror.state.Messages["s1"][0].Blocks
+	if tt.HasText("go build ./...") || tt.HasText("main.go") {
+		t.Fatalf("the activity group exposed the individual tools before it opened: %v", tt.Texts())
+	}
+	openActivity(t, tt, a, blocks[:2])
 
 	if !tt.HasText(a.t("Run")) || !tt.HasText("go build ./...") {
 		t.Fatalf("the step has no row of its own: %v", tt.Texts())
@@ -238,21 +269,28 @@ func TestTranscriptShowsOneRowPerStepWithItsOutputShut(t *testing.T) {
 	if !tt.HasText(a.t("Exit code: %d", 1)) {
 		t.Fatalf("the row does not say how the command ended: %v", tt.Texts())
 	}
+	if !tt.HasText("main.go") {
+		t.Fatalf("the read tool is missing: %v", tt.Texts())
+	}
+	for _, hidden := range []string{i18n.Duration(a.language, 17000), a.t("%d lines", 37)} {
+		if tt.HasText(hidden) {
+			t.Fatalf("the tool row renders an extra reading %q: %v", hidden, tt.Texts())
+		}
+	}
 	if tt.HasText("internal/mobile: undefined: foo") {
 		t.Fatalf("the output is on the screen before the row was opened: %v", tt.Texts())
 	}
-	if err := tt.Click(a.t("Run")); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	clickTranscriptDisclosure(t, tt, a.t("Run")+": go build ./..., "+a.t("Exit code: %d", 1))
 	if !tt.HasText("internal/mobile: undefined: foo") {
 		t.Fatalf("tapping the row did not unfold its output: %v", tt.Texts())
 	}
+	clickTranscriptDisclosure(t, tt, a.t("Read")+": mobile/main.go")
+	if !tt.HasText("package main") {
+		t.Fatalf("the read row lost its output: %v", tt.Texts())
+	}
 }
 
-// 推理行是一行标题，正文不进对话气泡：它以前被整块丢掉，等于看不见
-// （survey.md §3 推理一行）。
-func TestTranscriptShowsReasoningAsItsOwnRow(t *testing.T) {
+func TestTranscriptActivityKeepsReasoningAsItsOwnRow(t *testing.T) {
 	a := newApp()
 	a.link.mirror.state = contracts.Snapshot{
 		Sessions: []contracts.Session{{ID: "s1", Title: "Think", UpdatedAt: time.Now()}},
@@ -267,6 +305,10 @@ func TestTranscriptShowsReasoningAsItsOwnRow(t *testing.T) {
 	a.screen = screenTranscript
 	a.openSession = "s1"
 	tt := build(t, a)
+	if tt.HasText(a.t("Thought process")) {
+		t.Fatalf("the activity group exposed reasoning before it opened: %v", tt.Texts())
+	}
+	openActivity(t, tt, a, a.link.mirror.state.Messages["s1"][0].Blocks[:1])
 	if !tt.HasText(a.t("Thought process")) {
 		t.Fatalf("reasoning has no row: %v", tt.Texts())
 	}
@@ -275,6 +317,130 @@ func TestTranscriptShowsReasoningAsItsOwnRow(t *testing.T) {
 	}
 	if tt.HasText("So the build fails.") {
 		t.Fatalf("the reasoning text is on the screen before the row was opened: %v", tt.Texts())
+	}
+}
+
+func openActivity(t *testing.T, tt *ui.Tester, a *app, blocks []contracts.Block) {
+	t.Helper()
+	label := a.t("Activity: ") + transcript.SummaryLabel(a.language, contracts.SummarizeActivity(blocks))
+	clickTranscriptDisclosure(t, tt, label)
+}
+
+func clickTranscriptDisclosure(t *testing.T, tt *ui.Tester, label string) {
+	t.Helper()
+	node, ok := tt.AccessByRole(ui.RoleDisclosure, label)
+	if !ok {
+		t.Fatalf("missing transcript disclosure %q: %v", label, tt.Texts())
+	}
+	tt.ClickAt(node.Bounds.X+node.Bounds.W/2, node.Bounds.Y+node.Bounds.H/2)
+	tt.Frame()
+	tt.Advance(250 * time.Millisecond)
+}
+
+func TestTranscriptActivityChangesFromRunningToSettledInBothModes(t *testing.T) {
+	for _, mode := range []struct {
+		name    string
+		compact bool
+	}{{"normal", false}, {"compact", true}} {
+		t.Run(mode.name, func(t *testing.T) {
+			a := newApp()
+			a.language = i18n.English
+			a.compactMode = mode.compact
+			a.screen, a.openSession = screenTranscript, "s1"
+			const command = "go test ./..."
+			tool := &contracts.ToolCall{ID: "call", Kind: contracts.ToolExec, Command: command, Status: "running"}
+			blocks := []contracts.Block{
+				{ID: "tool", Kind: "tool", Tool: tool},
+				textBlock("reply", "Final result."),
+			}
+			a.link.mirror.state = contracts.Snapshot{
+				Sessions: []contracts.Session{{ID: "s1", Title: "Build"}},
+				Runs:     []contracts.Run{{ID: "turn", SessionID: "s1", Status: contracts.RunStatusRunning}},
+				Messages: map[string][]contracts.Message{"s1": {{
+					ID: "reply", SessionID: "s1", TurnID: "turn", Role: "assistant", Streaming: true, Blocks: blocks,
+				}}},
+			}
+			tt := build(t, a)
+			liveLabel := a.t("Activity status") + ": " + command + "…"
+			running, ok := tt.AccessByRole(ui.RoleDisclosure, liveLabel)
+			if !ok || running.Expanded {
+				t.Fatalf("running activity should show one collapsed status, got %+v: %v", running, tt.Texts())
+			}
+			if visible := tt.HasText("Final result."); visible == mode.compact {
+				t.Fatalf("running reply visibility = %v: %v", visible, tt.Texts())
+			}
+			tt.ClickAt(running.Bounds.X+running.Bounds.W/2, running.Bounds.Y+running.Bounds.H/2)
+			tt.Frame()
+			if opened, ok := tt.AccessByRole(ui.RoleDisclosure, liveLabel); !ok || !opened.Expanded {
+				t.Fatalf("running activity did not open: %+v", opened)
+			}
+
+			tool.Status, tool.Output = "completed", "Tool output."
+			turn := &a.link.mirror.state.Messages["s1"][0]
+			turn.Streaming, turn.DurationMS = false, 65000
+			a.link.mirror.state.Runs[0].Status = contracts.RunStatusCompleted
+			tt.Frame()
+			if _, ok := tt.AccessByRole(ui.RoleDisclosure, liveLabel); ok {
+				t.Fatalf("settled activity kept the running status: %v", tt.Texts())
+			}
+			if !tt.HasText("Final result.") {
+				t.Fatalf("settling hid the final reply: %v", tt.Texts())
+			}
+			if mode.compact && !tt.HasText(a.t("Worked for ")+i18n.Duration(a.language, 65000)) {
+				t.Fatalf("the settled compact group has no turn duration: %v", tt.Texts())
+			}
+			label := a.t("Activity: ") + transcript.SummaryLabel(a.language, contracts.SummarizeActivity(blocks[:1]))
+			activity, ok := tt.AccessByRole(ui.RoleDisclosure, label)
+			if !ok || activity.Expanded {
+				t.Fatalf("settled activity should have a collapsed summary, got %+v: %v", activity, tt.Texts())
+			}
+			openActivity(t, tt, a, blocks[:1])
+			if !tt.HasText(command) || tt.HasText("Tool output.") {
+				t.Fatalf("the settled group did not reveal a collapsed tool: %v", tt.Texts())
+			}
+		})
+	}
+}
+
+func TestTranscriptKeepsWorkingCaptionBetweenMessagesAndDuringCompaction(t *testing.T) {
+	a := newApp()
+	a.language, a.screen, a.openSession = i18n.English, screenTranscript, "s1"
+	const command = "go test ./..."
+	tool := &contracts.ToolCall{
+		ID: "call", Kind: contracts.ToolExec, Command: command, Status: "completed", Output: "ok",
+	}
+	state := &a.link.mirror.state
+	state.Sessions = []contracts.Session{{ID: "s1", Title: "Build", Status: contracts.Working}}
+	state.Runs = []contracts.Run{{ID: "turn", SessionID: "s1", Status: contracts.RunStatusRunning}}
+	state.Messages = map[string][]contracts.Message{"s1": {{
+		ID: "reply", SessionID: "s1", TurnID: "turn", Role: "assistant",
+		Blocks: []contracts.Block{{ID: "tool", Kind: "tool", Tool: tool}},
+	}}}
+	tt := build(t, a)
+	start := tt.Now()
+	state.Runs[0].StartedAt = start
+	tt.Frame()
+
+	liveLabel := a.t("Activity status") + ": " + command + "…"
+	if node, found := tt.AccessByRole(ui.RoleDisclosure, liveLabel); !found || node.Expanded {
+		t.Fatalf("tool finished but its turn is still active: %+v, %v", node, tt.Texts())
+	}
+	if _, found := tt.Find(i18n.Duration(a.language, 0)); !found {
+		t.Fatalf("a newly started turn has no timer: %v", tt.Texts())
+	}
+	tt.Advance(2 * time.Second)
+	if _, found := tt.Find(i18n.Duration(a.language, 2000)); !found {
+		t.Fatalf("the timer did not advance with the display clock: %v", tt.Texts())
+	}
+
+	state.Runs[0].Compacting = true
+	tt.Frame()
+	label := a.t("Activity status") + ": " + a.t("Compressing context")
+	if _, found := tt.AccessByRole(ui.RoleDisclosure, label); !found {
+		t.Fatalf("compaction did not replace the tool status: %v", tt.Texts())
+	}
+	if _, found := tt.Find(i18n.Duration(a.language, 2000)); !found {
+		t.Fatalf("compaction lost the turn timer: %v", tt.Texts())
 	}
 }
 
@@ -352,7 +518,7 @@ func TestTranscriptPinsTheQueueAndBackgroundTasksAboveTheComposer(t *testing.T) 
 	if !ok {
 		t.Fatal("no queue bar")
 	}
-	composer, ok := tt.Find(a.t("Send"))
+	composer, ok := tt.Find(a.t("Message the host"))
 	if !ok {
 		t.Fatal("no composer")
 	}

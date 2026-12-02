@@ -78,7 +78,7 @@ func handshakeAgainst(t *testing.T, certificate tls.Certificate, serverName stri
 		t.Fatalf("dial: %v", err)
 	}
 	defer raw.Close()
-	config := hostTLSConfig(serverName)
+	config := hostTLSConfig(serverName, "")
 	config.RootCAs = roots
 	config.InsecureSkipVerify = false
 	secure := tls.Client(raw, config)

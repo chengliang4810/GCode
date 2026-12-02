@@ -126,8 +126,9 @@ func TestRenderShapes(t *testing.T) {
 				}
 				// The Files tab lists a working directory; the host is what
 				// walks it, so the picture needs the answer it would have sent.
+				a.fileProjectID = "books"
 				a.files = filesState{
-					session: "s1", root: "/srv/books", loaded: true,
+					root: "/srv/books", loaded: true,
 					files: []contracts.File{
 						{ID: "f1", Path: "src", Name: "src", Kind: "directory"},
 						{ID: "f2", Path: "src/main.go", Name: "main.go", Kind: "file", Modified: true, ParentID: "f1"},
@@ -173,17 +174,17 @@ func TestRenderShapes(t *testing.T) {
 					File:       file,
 					Controls:   map[string][4]int{},
 				}
-				for _, label := range []string{a.t("Connect"), a.t("Send"), a.t("Open the frame gate"), a.t("Conversations")} {
+				for _, label := range []string{a.t("Connect"), a.t("Message the host"), a.t("Open the frame gate"), a.t("Conversations")} {
 					if r, ok := tt.Find(label); ok {
 						entry.Controls[label] = [4]int{int(r.X), int(r.Y), int(r.W), int(r.H)}
 					}
 				}
 				if screen.value == screenTranscript {
-					if send, ok := tt.Find(a.t("Send")); ok {
+					if input, ok := tt.Find(a.t("Message the host")); ok {
 						// The middle of the conversation pane: the middle of
 						// the window when the list is not shown, and of the
 						// right-hand pane when it is.
-						tt.ClickAt(paneCentre(phoneTokens(ui.LightTheme()), shape.w), send.Y+send.H/2)
+						tt.ClickAt(paneCentre(phoneTokens(ui.LightTheme()), shape.w), input.Y+input.H/2)
 						tt.Frame()
 						active, _ := tt.TextInputActive()
 						entry.ComposerOK = &active

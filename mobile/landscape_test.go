@@ -35,6 +35,7 @@ func TestTheWideScreenKeepsTheBarOnTheWindow(t *testing.T) {
 				ID: "s1", Title: "Fix the build",
 			}}}
 			a.openSession = "s1"
+			a.projectID = unassignedProjectID
 			a.screen = screenTranscript
 			tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, size.w, size.h)
 			tt.Frame()
@@ -55,7 +56,7 @@ func TestTheWideScreenKeepsTheBarOnTheWindow(t *testing.T) {
 			if !ok {
 				t.Fatalf("no destination bar: %v", tt.Texts())
 			}
-			last, ok := tt.AccessByRole(ui.RoleTab, a.t("Settings"))
+			last, ok := tt.AccessByRole(ui.RoleTab, a.t("My settings"))
 			if !ok {
 				t.Fatalf("no destination bar: %v", tt.Texts())
 			}

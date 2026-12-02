@@ -89,7 +89,7 @@ func TestSendAfterTheConnectionWasRebuiltKeepsTheTranscript(t *testing.T) {
 		t.Fatalf("fold the run frame: %v", err)
 	}
 
-	rows := transcriptRows(m.state.Messages["s1"])
+	rows := transcriptRows(m.state.Messages["s1"], false)
 	if len(rows) != 1 {
 		t.Fatalf("the conversation page has %d rows after sending, want the history it was showing", len(rows))
 	}

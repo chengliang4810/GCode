@@ -8,6 +8,7 @@
   "urlSchemes": ["gcode"],
   "android": {
     "permissions": ["INTERNET", "ACCESS_NETWORK_STATE"],
+    "disableNavigationBarContrast": true,
     "splash": "#101418"
   }
 }

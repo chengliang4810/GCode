@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -43,6 +44,9 @@ func rowInfo(t *testing.T, tt *ui.Tester, prefix string) ui.AccessInfo {
 // choose, the state the list is for.
 func twoConversations() *app {
 	a := newApp()
+	a.projectID = unassignedProjectID
+	a.link.phase = phaseLive
+	a.link.host = "wss://example.test#workstation"
 	a.link.mirror.state = contracts.Snapshot{
 		Sessions: []contracts.Session{
 			{ID: "s1", Title: "Fix the build", ModelID: "m", UpdatedAt: time.Now()},
@@ -91,23 +95,15 @@ func TestAWideWindowShowsTheListAndTheConversationTogether(t *testing.T) {
 	if !tt.HasText("New conversation") {
 		t.Fatalf("opening a conversation hid the list: %v", tt.Texts())
 	}
-	message, ok := tt.Find("I fixed the build.")
-	if !ok {
+	// The same text may be visible as a conversation-list preview. The
+	// transcript body must also be exposed as text inside the right pane.
+	if !slices.ContainsFunc(tt.AccessAll(), func(node ui.AccessInfo) bool {
+		return node.Role == ui.RoleText && node.Name == "I fixed the build." && node.Bounds.X >= k.ListWidth
+	}) {
 		t.Fatalf("the conversation pane lost its message: %v", tt.Texts())
 	}
-	if message.X < k.ListWidth {
-		t.Fatalf("the message starts at %g DIP, over the list's column of %g", message.X, k.ListWidth)
-	}
-	// The bar stays usable while a conversation is open, and it does not offer
-	// a way back to a list that never went away.
-	for _, want := range []string{a.t("New"), a.t("Disconnect")} {
-		if !tt.HasText(want) {
-			t.Fatalf("the wide bar lost %q: %v", want, tt.Texts())
-		}
-	}
-	if tt.HasText(a.t("Back")) {
-		t.Fatalf("the wide bar offers a way back to the list it is showing: %v", tt.Texts())
-	}
+	buttonBox(t, tt, a.t("New conversation"))
+	buttonBox(t, tt, "workstation")
 }
 
 // The breakpoint is one width for the whole app: under it the window is a

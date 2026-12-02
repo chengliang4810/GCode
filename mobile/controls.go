@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
 )
 
 // This file is the phone's shared looks: the frame a screen hangs on (the top
@@ -29,6 +30,7 @@ const barHeight = 44
 type barOptions struct {
 	Title             string
 	Leading, Trailing func()
+	Center            func()
 }
 
 // phoneBar is the phone's own top bar. It is not mobile.TopBar because the
@@ -40,16 +42,20 @@ type barOptions struct {
 func phoneBar(c *ui.Context, k tokens, o barOptions) ui.Element {
 	bar := ui.Column(c).FillWidth().Background(k.Page).Shrink(0).Role(ui.RoleGroup)
 	bar.Children(func() {
-		ui.Row(c).Height(barHeight).AlignItems(ui.Center).PaddingX(k.GapSmall).Gap(k.GapSmall).Children(func() {
-			ui.Row(c).AlignItems(ui.Center).MinWidth(k.TapTarget).Children(func() {
+		ui.Row(c).Height(barHeight).AlignItems(ui.Center).PaddingX(k.BarEdgeInset).Gap(k.GapSmall).Children(func() {
+			ui.Row(c).AlignItems(ui.Center).Width(k.BarSide).Shrink(0).Children(func() {
 				if o.Leading != nil {
 					o.Leading()
 				}
 			})
-			ui.Row(c).Grow(1).Basis(0).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-				ui.Text(c, o.Title).FontSize(k.Display).FontWeight(600).MaxLines(1).Role(ui.RoleHeading).Level(1)
+			ui.Row(c).Grow(1).Basis(0).MinWidth(0).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+				if o.Center != nil {
+					o.Center()
+				} else {
+					ui.Text(c, o.Title).FontSize(k.BarTitle).FontWeight(600).MaxLines(1).Role(ui.RoleHeading).Level(1)
+				}
 			})
-			ui.Row(c).AlignItems(ui.Center).Justify(ui.End).MinWidth(k.TapTarget).Children(func() {
+			ui.Row(c).AlignItems(ui.Center).Justify(ui.End).Width(k.BarSide).Shrink(0).Children(func() {
 				if o.Trailing != nil {
 					o.Trailing()
 				}
@@ -57,6 +63,57 @@ func phoneBar(c *ui.Context, k tokens, o barOptions) ui.Element {
 		})
 	})
 	return bar
+}
+
+func barIcon(c *ui.Context, k tokens, name, label string, disabled bool, action func()) {
+	button := ui.ButtonBase(c).Size(k.TapTarget, k.TapTarget).
+		Radius(k.ButtonRadius).Label(label).Disabled(disabled)
+	if button.Pressed() {
+		button.Background(k.Hit)
+	}
+	button.Children(func() {
+		ui.Icon(c, icon(name)).Size(k.NavIcon, k.NavIcon).TextColor(k.Text).AccessHidden(true)
+	})
+	button.OnClick(action)
+}
+
+func deviceButton(c *ui.Context, k tokens, label string, online bool, action func()) {
+	button := ui.ButtonBase(c).Height(k.TapTarget).Shrink(1).
+		PaddingX(k.GapSmall).Radius(k.ButtonRadius).Label(label)
+	if button.Pressed() {
+		button.Background(k.Hit)
+	}
+	button.Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Gap(k.GapMid).Children(func() {
+			color := k.Faint
+			if online {
+				color = k.Accent
+			}
+			ui.Box(c).Size(k.GapMid, k.GapMid).Radius(k.GapSmall).Background(color).Shrink(0)
+			ui.Text(c, label).FontSize(k.BarTitle).FontWeight(600).MaxLines(1).MinWidth(0).Shrink(1)
+			ui.Icon(c, icon("alt-arrow-down")).Size(k.Label, k.Label).TextColor(k.Muted).Shrink(0)
+		})
+	})
+	button.OnClick(action)
+}
+
+func projectSearch(c *ui.Context, k tokens, label string, value *string) {
+	input := ui.Local(c.Root(), "mobile-project-search", func() ui.Handle { return ui.Handle{} })
+	centerHint := *value == "" && !input.Focused(c)
+	ui.Row(c).FillWidth().PaddingX(k.ListPadding).Children(func() {
+		field := ui.TextInputBase(c.Key("input"), value).Grow(1).Basis(0).Height(k.SearchHeight).
+			Radius(k.CardRadius).Background(k.Card).PaddingX(k.GapMid).
+			Label(label).FontSize(k.Body).Bind(input)
+		if centerHint {
+			span := ui.Span{Text: label, Size: k.Body, Color: k.Muted}
+			field.Draw(func(p *ui.Painter, r ui.Rect) {
+				width, height := p.MeasureText(0, span)
+				x := r.X + (r.W-width-k.Body-k.GapSmall)/2
+				p.Icon(icon("magnifer"), ui.Rect{X: x, Y: r.Y + (r.H-k.Body)/2, W: k.Body, H: k.Body}, k.Muted)
+				p.RichText(x+k.Body+k.GapSmall, r.Y+(r.H-height)/2, 0, span)
+			})
+		}
+	})
 }
 
 // card is a group of settings rows: the reference's white face standing on the
@@ -87,6 +144,7 @@ type cardRowOptions struct {
 	// is a reading, never an instruction: it stands at the row's right in
 	// Muted, as the reference's "跟随系统" does.
 	Label, Value string
+	Subtitle     string
 	// Chevron marks a row that opens something. A row that acts in place
 	// (disconnect) has none: the chevron is a promise about what a tap does.
 	Chevron bool
@@ -110,14 +168,22 @@ func cardRow(c *ui.Context, k tokens, o cardRowOptions) ui.Element {
 	if o.Disabled {
 		color = k.Muted
 	}
-	row := ui.Row(c).FillWidth().MinHeight(k.RowHeight).AlignItems(ui.Center).
+	height := k.RowHeight
+	if o.Subtitle != "" {
+		height = k.RowTallHeight
+	}
+	row := ui.Row(c).FillWidth().MinHeight(height).AlignItems(ui.Center).
 		PaddingX(k.CardPadX).Gap(k.RowIconGap)
 	if o.OnClick != nil {
 		role := ui.RoleButton
 		if o.Radio {
 			role = ui.RoleRadio
 		}
-		row.Role(role).Label(o.Label).Checked(o.Radio && o.Chosen)
+		label := o.Label
+		if o.Subtitle != "" {
+			label += ", " + o.Subtitle
+		}
+		row.Role(role).Label(label).Checked(o.Radio && o.Chosen)
 		if row.Pressed() {
 			row.Background(k.Hit)
 		}
@@ -129,9 +195,14 @@ func cardRow(c *ui.Context, k tokens, o cardRowOptions) ui.Element {
 				ui.Icon(c, o.Glyph).Size(k.RowIcon, k.RowIcon).TextColor(color)
 			}
 		})
-		ui.Text(c, o.Label).FontSize(k.Title).TextColor(color).Grow(1).Basis(0).MaxLines(1)
+		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(k.RowGap).Children(func() {
+			ui.Text(c, o.Label).FontSize(k.CardText).TextColor(color).MaxLines(1)
+			if o.Subtitle != "" {
+				ui.Text(c, o.Subtitle).FontSize(k.Caption).TextColor(k.Muted).MaxLines(1)
+			}
+		})
 		if o.Value != "" {
-			ui.Text(c, o.Value).FontSize(k.Title).TextColor(k.Muted).NoWrap()
+			ui.Text(c, o.Value).FontSize(k.CardText).TextColor(k.Muted).NoWrap()
 		}
 		if o.Chosen {
 			ui.Icon(c, icon("check")).Size(k.RowIcon*5/6, k.RowIcon*5/6).TextColor(k.AccentInk)
@@ -155,6 +226,27 @@ func cardNote(c *ui.Context, k tokens, text string, tone ui.Color) ui.Element {
 	return ui.Text(c, text).FontSize(k.Body).TextColor(tone).Padding(k.GapSmall, k.CardPadX, k.GapMid, k.CardPadX)
 }
 
+func cardSwitch(c *ui.Context, k tokens, glyph, label string, enabled bool, changed func(bool)) {
+	ui.Row(c).FillWidth().MinHeight(k.RowHeight).AlignItems(ui.Center).
+		PaddingX(k.CardPadX).Gap(k.RowIconGap).Children(func() {
+		ui.Icon(c, icon(glyph)).Size(k.RowIcon, k.RowIcon).TextColor(k.Text).AccessHidden(true)
+		ui.Text(c, label).FontSize(k.CardText).Grow(1).Basis(0).MaxLines(1)
+		ui.SwitchBase(c, &enabled).Size(k.TapTarget, k.TapTarget).Label(label).
+			OnClick(func() { changed(enabled) }).Draw(func(p *ui.Painter, bounds ui.Rect) {
+			height := k.RowIcon
+			track := ui.Rect{X: bounds.X, Y: bounds.Y + (bounds.H-height)/2, W: bounds.W, H: height}
+			face, knobX := k.Border, track.X+k.GapSmall/2
+			if enabled {
+				face = k.Accent
+				knobX = track.X + track.W - height + k.GapSmall/2
+			}
+			p.Fill(track, face, height/2)
+			diameter := height - k.GapSmall
+			p.Fill(ui.Rect{X: knobX, Y: track.Y + k.GapSmall/2, W: diameter, H: diameter}, k.Card, diameter/2)
+		})
+	})
+}
+
 // cardField is one labelled input inside a card. ui.Field names the input for
 // assistive technology and puts the label above it; the description under it is
 // the short guidance the field needs (the address's shape, when a code is
@@ -163,6 +255,12 @@ func cardField(c *ui.Context, k tokens, label, description string, value *string
 	return ui.Field(c, label, func() {
 		ui.TextInput(c, value).FillWidth().Placeholder(placeholder)
 	}).Description(description).Padding(k.GapMid, k.CardPadX, k.GapMid, k.CardPadX)
+}
+
+func cardPassword(c *ui.Context, k tokens, label string, value *string) ui.Element {
+	return ui.Field(c, label, func() {
+		ui.TextInput(c, value).FillWidth().Password()
+	}).Padding(k.GapMid, k.CardPadX, k.GapMid, k.CardPadX)
 }
 
 // barEntryOptions are what a top bar entry shows.
@@ -259,7 +357,7 @@ func primaryRow(c *ui.Context, k tokens, o actionOptions) ui.Element {
 				if o.Glyph != nil {
 					ui.Icon(c, o.Glyph).Size(k.PrimaryIcon, k.PrimaryIcon).TextColor(k.AccentOn)
 				}
-				ui.Text(c, o.Label).FontSize(k.Title).TextColor(k.AccentOn)
+				ui.Text(c, o.Label).FontSize(k.Label).FontWeight(600).TextColor(k.AccentOn)
 			})
 		})
 		button.Disabled(o.Disabled)
@@ -274,7 +372,8 @@ func primaryRow(c *ui.Context, k tokens, o actionOptions) ui.Element {
 type emptyOptions struct {
 	// Glyph is the white mark's own glyph: a computer when no host is known,
 	// a folder for an empty directory, the danger triangle for a failure.
-	Glyph *ui.SVG
+	Glyph   *ui.SVG
+	Pairing bool
 	// Heading is the one line at Title in Muted, Detail the sentence under it
 	// at Body in Faint, and Note a last caption: a notice that belongs to the
 	// page rather than to the empty state's own words.
@@ -284,25 +383,35 @@ type emptyOptions struct {
 	Action *actionOptions
 }
 
-// emptyState is the reference's empty page: a 72 DIP rounded square in the
-// Muted gray with a white glyph on it, the heading, the detail and the primary
-// action, centered in the room the page has above the navigation. The block is
-// centered rather than pinned under the bar: the reference's 01-conversations
-// puts it at the middle of the content area, and a mark at the top with a
-// screenful of nothing under it would read as a page that failed to load.
+// emptyState centers an illustration and its action in the area above navigation.
 func emptyState(c *ui.Context, k tokens, o emptyOptions) ui.Element {
+	gap := k.Section
+	padTop, padBottom := k.PagePadding, k.PagePadding
+	if o.Pairing {
+		gap = k.PairingGap
+		width, height := c.Size()
+		top, _, bottom, _ := c.SafeArea()
+		if height > width && bottom < keyboardInset {
+			// Balance the portrait layout when the system bars have different
+			// heights. Controls still fit inside the native safe area.
+			padTop += max(0, bottom-top)
+			padBottom += max(0, top-bottom)
+		}
+	}
 	wrap := ui.Column(c).Fill().AlignItems(ui.Center).Justify(ui.Center).
-		Padding(k.PagePadding).Gap(k.Section)
+		Padding(padTop, k.PagePadding, padBottom, k.PagePadding).Gap(gap)
 	wrap.Children(func() {
 		mark := ui.Column(c).Width(k.EmptyMark).Height(k.EmptyMark).Shrink(0).
 			Radius(k.EmptyRadius).Background(k.Muted).AlignItems(ui.Center).Justify(ui.Center)
 		mark.Children(func() {
-			if o.Glyph != nil {
+			if o.Pairing {
+				pairingMark(c, k)
+			} else if o.Glyph != nil {
 				ui.Icon(c, o.Glyph).Size(k.EmptyGlyph, k.EmptyGlyph).TextColor(k.Card)
 			}
 		})
 		ui.Column(c).AlignItems(ui.Center).MaxWidth(300).Gap(k.GapMid).Children(func() {
-			ui.Text(c, o.Heading).FontSize(k.Title).TextColor(k.Muted).TextAlign(ui.Center)
+			ui.Text(c, o.Heading).FontSize(k.Label).TextColor(k.Muted).TextAlign(ui.Center)
 			if o.Detail != "" {
 				ui.Text(c, o.Detail).FontSize(k.Body).TextColor(k.Faint).TextAlign(ui.Center)
 			}
@@ -317,9 +426,25 @@ func emptyState(c *ui.Context, k tokens, o emptyOptions) ui.Element {
 	return wrap
 }
 
+func pairingMark(c *ui.Context, k tokens) {
+	ui.Box(c).Size(k.EmptyGlyph, k.EmptyGlyph).AccessHidden(true).Draw(func(p *ui.Painter, r ui.Rect) {
+		unit := r.W / 8
+		x, y := r.X, r.Y+unit
+		for _, part := range [][4]float32{
+			{2, 0, 4, 1}, {1, 1, 1, 1}, {6, 1, 1, 1},
+			{0, 2, 1, 3}, {7, 2, 1, 3}, {2, 3, 1, 1}, {5, 3, 1, 1},
+			{1, 5, 6, 1},
+		} {
+			p.Fill(ui.Rect{X: x + part[0]*unit, Y: y + part[1]*unit, W: part[2] * unit, H: part[3] * unit}, k.Card, 0)
+		}
+	})
+}
+
 // rowOptions are what a conversation row shows.
 type rowOptions struct {
 	Title, Subtitle string
+	Tiles           []string
+	Project         bool
 	// Time is how long ago the conversation moved, at the row's top right
 	// where the reference puts the last activity. It stays on one line: a
 	// duration that wraps would take the title's room.
@@ -347,6 +472,13 @@ type rowOptions struct {
 // different heights and the list reads as ragged
 // (docs/investigations/mobile-visual-2026-12-01/before.md).
 func conversationRow(c *ui.Context, k tokens, o rowOptions) ui.Element {
+	if o.Project {
+		k.PagePadding = k.ListPadding
+		k.Leading = k.ProjectLeading
+		k.RowPadY = k.ProjectRowPadding
+		k.Title = k.ProjectTitle
+		k.Label = k.Body
+	}
 	label := o.Title
 	if o.Subtitle != "" {
 		// Screen readers read the row as one: its two lines are one thing.
@@ -370,17 +502,16 @@ func conversationRow(c *ui.Context, k tokens, o rowOptions) ui.Element {
 			row.Background(k.Hit)
 		}
 		row.Children(func() {
-			tile := ui.Column(c).Width(k.Leading).Height(k.Leading).Shrink(0).
-				Radius(k.CardRadius).Background(tileTone(o.Title)).
-				AlignItems(ui.Center).Justify(ui.Center).AccessHidden(true)
-			tile.Children(func() {
-				ui.Text(c, initial(o.Title)).FontSize(k.Display).Bold().TextColor(k.AccentOn)
-			})
-			ui.Column(c).Grow(1).Basis(0).Gap(k.RowGap).Children(func() {
+			conversationTile(c, k, o.Title, o.Tiles, o.Project)
+			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(k.RowGap).Children(func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(k.GapSmall).Children(func() {
-					ui.Text(c, o.Title).FontSize(k.Display).MaxLines(2).Grow(1).Basis(0)
+					lines := 2
+					if o.Project {
+						lines = 1
+					}
+					ui.Text(c, o.Title).FontSize(k.Title).MaxLines(lines).Grow(1).Basis(0).MinWidth(0)
 					if o.Time != "" {
-						ui.Text(c, o.Time).FontSize(k.Label).TextColor(k.Muted).NoWrap()
+						ui.Text(c, o.Time).FontSize(k.Body).TextColor(k.Muted).NoWrap()
 					}
 				})
 				if o.Subtitle != "" {
@@ -404,6 +535,35 @@ func conversationRow(c *ui.Context, k tokens, o rowOptions) ui.Element {
 // initial is the character a conversation's tile carries: the first letter of
 // its name, upper-cased where the script has case, and a question mark for a
 // name that is only space. The tile is decorative; the row names it in words.
+func conversationTile(c *ui.Context, k tokens, title string, names []string, project bool) {
+	tile := ui.Column(c).Size(k.Leading, k.Leading).Shrink(0).Radius(k.CardRadius).
+		AlignItems(ui.Center).Justify(ui.Center).AccessHidden(true)
+	if !project || len(names) == 0 {
+		tile.Background(tileTone(title)).Children(func() {
+			ui.Text(c, initial(title)).FontSize(k.Display).Bold().TextColor(k.AccentOn)
+		})
+		return
+	}
+	columns := 3
+	if len(names) <= 4 {
+		columns = 2
+	}
+	tile.Background(k.Hit).Padding(k.ProjectTileInset).Gap(k.ProjectTileGap).
+		AlignItems(ui.Start).Justify(ui.Start).Children(func() {
+		side := (k.Leading - 2*k.ProjectTileInset - float32(columns-1)*k.ProjectTileGap) / float32(columns)
+		for start := 0; start < len(names); start += columns {
+			ui.Row(c).Gap(k.ProjectTileGap).Children(func() {
+				for _, name := range names[start:min(start+columns, len(names))] {
+					ui.Column(c).Size(side, side).Radius(k.GapSmall / 2).Background(tileTone(name)).
+						AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+						ui.Text(c, initial(name)).FontSize(k.Caption * 0.8).TextColor(k.AccentOn)
+					})
+				}
+			})
+		}
+	})
+}
+
 func initial(name string) string {
 	for _, r := range strings.TrimSpace(name) {
 		return strings.ToUpper(string(r))
@@ -411,36 +571,102 @@ func initial(name string) string {
 	return "?"
 }
 
-// bubbleOptions are what one message bubble shows.
-type bubbleOptions struct {
-	Body string
-	// Mine right-aligns it on the accent tint: the reader sent it.
-	Mine bool
-}
-
-// messageBubble is one message: a rounded surface between the page and the
-// words, on the accent tint when the reader sent it and on the control surface
-// when the host did, so who said what reads before the author line does.
-//
-// It stops at tokens.BubbleMax however wide the window is. Full width, a line on
-// a landscape phone runs 2100 px and the eye loses the next line
-// (docs/investigations/mobile-visual-2026-12-01/before.md).
-func messageBubble(c *ui.Context, k tokens, o bubbleOptions) ui.Element {
-	face, justify := k.BubbleTheir, ui.Start
-	if o.Mine {
-		face, justify = k.BubbleMine, ui.End
-	}
-	line := ui.Row(c).FillWidth().Justify(justify)
+func messageBubble(c *ui.Context, k tokens, body string) ui.Element {
+	line := ui.Row(c).FillWidth().Justify(ui.End)
+	var bubble ui.Element
 	line.Children(func() {
-		bubble := ui.Column(c).MaxWidth(k.BubbleMax).Background(face).Radius(k.BubbleRadius).
-			Padding(k.BubblePad).Gap(k.BubbleGap)
+		bubble = ui.Column(c).MaxWidthPercent(k.BubbleWidth).MaxWidth(k.BubbleMax).
+			Background(k.BubbleMine).Border(k.Hairline, k.Divider).Radius(k.BubbleRadius).Padding(k.BubblePad)
 		bubble.Children(func() {
-			if o.Body != "" {
-				ui.Text(c, o.Body).FontSize(k.Body).Selectable()
-			}
+			ui.Text(c, body).FontSize(k.Label).TextColor(k.Text)
 		})
 	})
-	return line
+	return bubble
+}
+
+var immediateTranscriptReveal = markdown.Reveal{Unit: markdown.AtOnce, Fade: -1}
+
+func assistantMessage(c *ui.Context, k tokens, body string, streaming bool) ui.Element {
+	section := ui.Column(c).FillWidth().MaxWidth(k.TranscriptMeasure)
+	look := ui.Local(section, "markdown-theme", func() markdown.Theme { return markdown.Theme{} })
+	options := ui.Local(section, "markdown-options", func() markdown.Options {
+		return markdown.Options{Theme: look, Reveal: &immediateTranscriptReveal, ShareSelection: true}
+	})
+	*look = markdown.Theme{
+		FontSize: k.Label, LineHeight: k.TranscriptLineHeight,
+		Text: k.Text, Muted: k.Muted, Link: k.AccentInk, Strong: k.Text,
+		CodeBlockBackground: k.Surface, CodeBlockBorder: k.Divider, Rule: k.Divider,
+	}
+	var rendered ui.Element
+	section.Children(func() {
+		if streaming {
+			rendered = markdown.Stream(c, body, options).FillWidth()
+		} else {
+			rendered = markdown.View(c, body, options).FillWidth()
+		}
+	})
+	return rendered
+}
+
+func messageCopyMenu(c *ui.Context, k tokens, body ui.Element, accessible, label string, open *bool, copyMessage func()) {
+	body.Role(ui.RoleGroup).Label(accessible).Description(label).Focusable().HasPopup(ui.PopupMenu)
+	held, activated := body.LongPressed(), body.Clicked()
+	if held || activated {
+		*open = true
+	}
+	menu := ui.ContextMenuBase(c, body, open)
+	menu.Popup(func(panel ui.Element) {
+		panel.Background(k.Card).Radius(k.CardRadius).Padding(k.GapSmall)
+		entry := menu.Item().Height(k.TapTarget).PaddingX(k.GapMid).
+			Radius(k.ButtonRadius).AlignItems(ui.Center).Gap(k.GapMid).Label(label)
+		entry.Children(func() {
+			ui.Icon(c, icon("copy")).Size(k.MessageActionIcon, k.MessageActionIcon).
+				TextColor(k.Text).AccessHidden(true)
+			ui.Text(c, label).FontSize(k.Label).TextColor(k.Text)
+		})
+		if entry.Clicked() {
+			copyMessage()
+		}
+	})
+}
+
+func messageCopyFeedback(c *ui.Context, k tokens, label string, failed, mine bool) {
+	color, justify := k.AccentInk, ui.Start
+	if failed {
+		color = k.Danger
+	}
+	if mine {
+		justify = ui.End
+	}
+	ui.Row(c).FillWidth().Justify(justify).Children(func() {
+		ui.Text(c, label).FontSize(k.Caption).TextColor(color)
+	})
+}
+
+func replyFooterIcon(c *ui.Context, k tokens, glyph, label string, action func()) {
+	button := ui.ButtonBase(c).Size(k.TapTarget, k.TapTarget).
+		Radius(k.ButtonRadius).AlignItems(ui.Center).Justify(ui.Center).Label(label)
+	if button.Pressed() {
+		button.Background(k.Hit)
+	}
+	button.Children(func() {
+		ui.Icon(c, icon(glyph)).Size(k.MessageActionIcon, k.MessageActionIcon).
+			TextColor(k.Muted).AccessHidden(true)
+	})
+	button.OnClick(action)
+}
+
+func replyDuration(c *ui.Context, k tokens, label, reading string) {
+	ui.Row(c).AlignItems(ui.Center).Gap(k.GapSmall).Children(func() {
+		ui.Icon(c, icon("clock-circle")).Size(k.Caption, k.Caption).TextColor(k.Muted).AccessHidden(true)
+		ui.Text(c, reading).FontSize(k.Caption).FontFeatures("tnum").TextColor(k.Muted).Label(label)
+	})
+}
+
+func replySourceText(c *ui.Context, k tokens, source string) {
+	ui.Column(c).FillWidth().Padding(k.PagePadding).Selectable().Children(func() {
+		ui.Text(c, source).FillWidth().FontSize(k.Label).TextColor(k.Text)
+	})
 }
 
 // navItem is one destination of the phone's bottom navigation. Key is the
@@ -512,11 +738,13 @@ func bottomNav(c *ui.Context, k tokens, items []navItem, selected int, onSelect 
 type fileRowOptions struct {
 	// Name is the entry's own name, not its path: at 360 DIP a path takes the
 	// whole line, and the name is what a person recognises.
-	Name string
+	Name     string
+	Subtitle string
 	// Directory marks a folder, which the tab opens and which wears the
 	// Files tab's blue. A file is not opened in this version, so its row
 	// carries no tap.
 	Directory bool
+	Project   bool
 	// Note is the already translated remark at the row's end, as "changed".
 	// Empty shows none. The protocol carries no modification time, so this is
 	// as much as the host can say about a file's state.
@@ -532,15 +760,19 @@ type fileRowOptions struct {
 // same 12 to the name, the same hairline starting at the name — so the phone's
 // two lists read as one list.
 func fileRow(c *ui.Context, k tokens, o fileRowOptions) ui.Element {
-	name := o.Name
-	if o.Directory {
-		name += "/"
+	rowPadY := k.GapMid
+	if o.Project {
+		k.PagePadding = k.ListPadding
+		k.Leading = k.ProjectLeading
+		k.Title = k.ProjectTitle
+		rowPadY = k.ProjectRowPadding
 	}
+	name := o.Name
 	block := ui.Column(c).FillWidth()
 	block.Children(func() {
 		row := ui.Row(c).FillWidth().MinHeight(k.RowHeight).AlignItems(ui.Center).
-			PaddingY(k.GapMid).PaddingX(k.PagePadding).Gap(k.RowIconGap)
-		if o.Directory {
+			PaddingY(rowPadY).PaddingX(k.PagePadding).Gap(k.RowIconGap)
+		if o.OnClick != nil {
 			row.Role(ui.RoleButton).Label(name)
 			if row.Pressed() {
 				row.Background(k.Hit)
@@ -548,15 +780,29 @@ func fileRow(c *ui.Context, k tokens, o fileRowOptions) ui.Element {
 		} else {
 			row.Role(ui.RoleText).Label(name)
 		}
+		if o.Project && o.Subtitle != "" {
+			row.Description(o.Subtitle)
+		}
 		row.Children(func() {
 			glyph, color := fileGlyph(o.Name), k.Muted
-			if o.Directory {
-				glyph, color = icon("folder"), k.Folder
-			}
 			ui.Row(c).Width(k.Leading).Shrink(0).Children(func() {
+				if o.Directory {
+					fileFolder(c, k, o.Project)
+					return
+				}
 				ui.Icon(c, glyph).Size(k.Leading, k.Leading).TextColor(color)
 			})
-			ui.Text(c, name).FontSize(k.Display).Grow(1).Basis(0).MaxLines(1)
+			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(k.RowGap).Children(func() {
+				ui.Text(c, name).FontSize(k.Title).MaxLines(1)
+				if o.Subtitle != "" {
+					subtitle := ui.Text(c, o.Subtitle).FontSize(k.Body).TextColor(k.Muted).MaxLines(1)
+					if o.Project {
+						// Keep the distinguishing directory and its nearest
+						// parents when the complete host path does not fit.
+						subtitle.SingleLine().TruncateStart()
+					}
+				}
+			})
 			if o.Note != "" {
 				ui.Text(c, o.Note).FontSize(k.Body).TextColor(k.Muted).NoWrap()
 			}
@@ -564,7 +810,7 @@ func fileRow(c *ui.Context, k tokens, o fileRowOptions) ui.Element {
 				ui.Text(c, "›").FontSize(k.Title).TextColor(k.Faint).Shrink(0).AccessHidden(true)
 			}
 		})
-		if o.Directory && row.Clicked() && o.OnClick != nil {
+		if row.Clicked() && o.OnClick != nil {
 			o.OnClick()
 		}
 		if o.Separator {
@@ -573,6 +819,30 @@ func fileRow(c *ui.Context, k tokens, o fileRowOptions) ui.Element {
 		}
 	})
 	return block
+}
+
+func fileFolder(c *ui.Context, k tokens, project bool) {
+	ui.Box(c).Size(k.Leading, k.Leading).AccessHidden(true).Draw(func(p *ui.Painter, r ui.Rect) {
+		unit := r.W / 48
+		x, y := r.X+4*unit, r.Y+9*unit
+		w, h := unit, unit
+		if project {
+			// The shorter project tile needs a fuller folder silhouette
+			// without expanding its box or moving the start of the text.
+			x, y = r.X+3.5*unit, r.Y+6.5*unit
+			w, h = 1.045*unit, 1.2*unit
+		}
+		var back ui.Path
+		back.MoveTo(x+3*w, y).LineTo(x+14*w, y).
+			LineTo(x+20*w, y+5*h).LineTo(x+33*w, y+5*h).
+			QuadTo(x+36*w, y+5*h, x+36*w, y+8*h).
+			LineTo(x+36*w, y+22*h).LineTo(x, y+22*h).
+			LineTo(x, y+3*h).QuadTo(x, y, x+3*w, y).Close()
+		p.FillPath(&back, k.FolderTab)
+		p.FillGradient(ui.Rect{X: x, Y: y + 7*h, W: 36 * w, H: 18 * h}, ui.LinearGradient{
+			From: k.FolderTop, To: k.FolderBottom, Angle: 180,
+		}, 2*unit)
+	})
 }
 
 // fileGlyph is the icon a file wears: its kind's own when the name says one, and
@@ -596,8 +866,7 @@ type stepOptions struct {
 	// Detail is the object the step touched: a file name, a command, a
 	// summary. It stays on one line and the whole value goes in Accessible.
 	Detail string
-	// Meta is the second line: how the step ended, how long it took, how much
-	// it changed. At 360 DIP the first line has no room for any of it.
+	// Meta is the optional status or result detail beneath the title.
 	Meta string
 	// Failed paints the line in the danger ink.
 	Failed bool
@@ -607,7 +876,17 @@ type stepOptions struct {
 	// Accessible is the whole row as one sentence, including what the short
 	// line left out.
 	Accessible string
+	Rail       stepRail
+	Glyph      *ui.SVG
 }
+
+type stepRail int
+
+const (
+	stepStandalone stepRail = iota
+	stepRailContinues
+	stepRailEnds
+)
 
 // How much of a body a shut-then-opened row shows: about eight caption lines,
 // which is a screenful of command output without pushing the conversation off
@@ -620,11 +899,8 @@ const (
 // stepRow is one step of work: a line that says what happened, a second line
 // that says how it ended, and a body that stays shut until the row is tapped.
 //
-// This is the phone's shape for what the desktop keeps inside a foldable
-// activity group (docs/investigations/mobile-baocode-2026-12-01/survey.md §3):
-// at 360 DIP a group header costs a tap before the first line is readable, and
-// one turn on a phone holds three or four steps, so the group is the screen
-// itself.
+// The phone uses the same row for the steps inside an activity group and for
+// standalone items such as a question or an error.
 func stepRow(c *ui.Context, k tokens, o stepOptions) ui.Element {
 	root := ui.Column(c).FillWidth()
 	open := ui.Local(root, "open", func() bool { return false })
@@ -634,13 +910,37 @@ func stepRow(c *ui.Context, k tokens, o stepOptions) ui.Element {
 	}
 	root.Children(func() {
 		parts := ui.CollapsibleBase(c, open)
-		trigger := parts.Trigger.FillWidth().MinHeight(k.TapTarget).AlignItems(ui.Center).
-			PaddingY(k.RowPadY).Label(o.Accessible)
+		height, padding := k.TapTarget, k.RowPadY
+		if o.Rail != stepStandalone {
+			height, padding = k.ActivityRowHeight, k.ActivityRowPad
+		}
+		trigger := parts.Trigger.FillWidth().MinHeight(height).AlignItems(ui.Center).
+			PaddingY(padding).Label(o.Accessible)
 		if trigger.Pressed() {
 			trigger.Background(k.Hit)
 		}
+		if o.Rail != stepStandalone {
+			base := k.ConversationPage
+			if trigger.Pressed() {
+				base = k.Hit
+			}
+			ink := base.Mix(k.Text, 0.12)
+			trigger.Draw(func(p *ui.Painter, r ui.Rect) {
+				paintStepBranch(p, r, k, ink, o.Rail == stepRailContinues)
+			})
+		}
 		trigger.Children(func() {
-			ui.Column(c).Grow(1).Basis(0).Gap(k.RowGap).Children(func() {
+			if o.Rail != stepStandalone {
+				glyphColor := k.Muted
+				if o.Failed {
+					glyphColor = color
+				}
+				ui.Row(c).Width(k.ActivityIconInset + k.ActivityIcon + k.GapMid).Shrink(0).
+					PaddingStart(k.ActivityIconInset).AlignItems(ui.Center).AccessHidden(true).Children(func() {
+					ui.Icon(c, o.Glyph).Size(k.ActivityIcon, k.ActivityIcon).TextColor(glyphColor)
+				})
+			}
+			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(k.RowGap).Children(func() {
 				ui.Row(c).FillWidth().Gap(k.GapSmall).AlignItems(ui.Center).Children(func() {
 					if o.Label != "" {
 						ui.Text(c, o.Label).FontSize(k.Body).TextColor(color).Shrink(0)
@@ -668,13 +968,41 @@ func stepRow(c *ui.Context, k tokens, o stepOptions) ui.Element {
 			return
 		}
 		parts.Panel(func() {
-			ui.Column(c).FillWidth().Background(k.Surface).Radius(k.ButtonRadius).
-				Padding(k.BubblePad).Children(func() {
-				ui.Scroll(c).FillWidth().MaxHeight(stepBodyHeight).Children(func() {
-					ui.Text(c, o.Body).FontSize(k.Caption).TextColor(color).Selectable()
+			frame := ui.Column(c).FillWidth()
+			if o.Rail != stepStandalone {
+				frame.PaddingStart(k.ActivityIconInset + k.ActivityIcon + k.GapMid)
+			}
+			if o.Rail == stepRailContinues {
+				frame.Draw(func(p *ui.Painter, r ui.Rect) {
+					x := r.X + k.ActivityTrunk
+					var stem ui.Path
+					stem.MoveTo(x, r.Y).LineTo(x, r.Y+r.H)
+					p.StrokePath(&stem, 1, k.ConversationPage.Mix(k.Text, 0.12))
+				})
+			}
+			frame.Children(func() {
+				ui.Column(c).FillWidth().Background(k.Surface).Radius(k.ButtonRadius).Border(k.Hairline, k.Divider).
+					Padding(k.BubblePad).Children(func() {
+					ui.Scroll(c).FillWidth().MaxHeight(stepBodyHeight).Children(func() {
+						ui.Text(c, o.Body).FontSize(k.Caption).TextColor(color).Selectable()
+					})
 				})
 			})
 		})
 	})
 	return root
+}
+
+func paintStepBranch(p *ui.Painter, r ui.Rect, k tokens, ink ui.Color, continues bool) {
+	x := r.X + k.ActivityTrunk
+	y := r.Y + r.H/2
+	var rail ui.Path
+	if continues {
+		rail.MoveTo(x, r.Y).LineTo(x, r.Y+r.H)
+		rail.MoveTo(x, y-k.ActivityBend)
+	} else {
+		rail.MoveTo(x, r.Y).LineTo(x, y-k.ActivityBend)
+	}
+	rail.QuadTo(x, y, x+k.ActivityBend, y).LineTo(r.X+k.ActivityIconInset-k.GapSmall, y)
+	p.StrokePath(&rail, 1, ink)
 }

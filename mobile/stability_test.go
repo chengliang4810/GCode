@@ -48,13 +48,13 @@ func phoneOnRelay(t *testing.T) (*relayFixture, *link) {
 	t.Cleanup(func() { appPath = previousPath })
 
 	address := fixture.wsURL + "#" + fixture.hostID
-	if err := saveCredentials(credentials{Host: address, Token: fixture.clientToken, Name: "phone", HostID: fixture.hostID}); err != nil {
+	if err := saveCredentials(credentials{Host: address, Token: fixture.clientToken, Name: "phone"}); err != nil {
 		t.Fatal(err)
 	}
 	phone := newLink()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if err := phone.connect(ctx, address, "", "GCode test phone"); err != nil {
+	if err := phone.connect(ctx, address, "", "GCode test phone", ""); err != nil {
 		phone.stop()
 		t.Fatalf("connect through the relay: %v", err)
 	}
@@ -108,6 +108,27 @@ func TestSwitchingBetweenConversationsRepeatedlyKeepsBothTranscripts(t *testing.
 	}
 	if phase, problem, _ := phone.state(); phase != phaseLive || problem != nil {
 		t.Fatalf("after switching: phase %v, problem %v", phase, problem)
+	}
+}
+
+func TestTheLatestConversationScopeWinsWhenWorkersStartOutOfOrder(t *testing.T) {
+	_, phone := phoneOnRelay(t)
+	rows := phone.sessions()
+	if len(rows) < 2 {
+		t.Fatalf("the host sent %d conversations, want at least 2", len(rows))
+	}
+	earlier := phone.prepareWatch(rows[0].ID, 0)
+	later := phone.prepareWatch(rows[1].ID, 0)
+	if err := later(); err != nil {
+		t.Fatal(err)
+	}
+	if err := earlier(); err != nil {
+		t.Fatal(err)
+	}
+	phone.mu.Lock()
+	defer phone.mu.Unlock()
+	if len(phone.scope) != 1 || phone.scope[0] != rows[1].ID {
+		t.Fatalf("stream scope = %v, want only the last selection %s", phone.scope, rows[1].ID)
 	}
 }
 
@@ -168,7 +189,7 @@ func TestOpeningWithoutAConnectionExplainsItself(t *testing.T) {
 func TestConnectRefusesASecondAttempt(t *testing.T) {
 	phone := newLink()
 	phone.phase = phaseConnecting
-	err := phone.connect(context.Background(), "wss://relay.example:27656#abc123", "", "GCode test phone")
+	err := phone.connect(context.Background(), "wss://relay.example:27656#abc123", "", "GCode test phone", "")
 	if err == nil {
 		t.Fatal("a second connection attempt was accepted")
 	}

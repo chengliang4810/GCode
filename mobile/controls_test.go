@@ -129,11 +129,13 @@ func towards(a, b ui.Color) int {
 // their box is a tap target even when the word inside it is short.
 func TestATopBarEntryTakesAThumb(t *testing.T) {
 	a := newApp()
+	a.link.phase = phaseLive
+	a.link.host = "wss://example.test#workstation"
 	a.link.mirror.state = contracts.Snapshot{Sessions: []contracts.Session{{ID: "s1", Title: "Fix the build", UpdatedAt: time.Now()}}}
 	a.screen = screenSessions
 	tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, 360, 800)
 	tt.Frame()
-	for _, name := range []string{a.t("New"), a.t("Disconnect")} {
+	for _, name := range []string{a.t("New conversation"), "workstation"} {
 		box := buttonBox(t, tt, name)
 		if box.H < 44 {
 			t.Errorf("%q is %g DIP tall, under the 44 a thumb finds", name, box.H)
@@ -147,37 +149,51 @@ func TestTheTopBarKeepsItsTitleAtNarrowWidths(t *testing.T) {
 	for _, language := range []string{i18n.Chinese, i18n.English} {
 		a := newApp()
 		a.language = language
+		a.link.phase = phaseLive
+		a.link.host = "wss://example.test#workstation"
 		a.link.mirror.state = contracts.Snapshot{Sessions: []contracts.Session{{ID: "s1", Title: "Fix the build", UpdatedAt: time.Now()}}}
 		a.screen = screenSessions
 		tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, 320, 640)
 		tt.Frame()
-		title, ok := tt.Find(a.t("Conversations"))
-		if !ok {
-			t.Fatalf("%s: the bar lost its title: %v", language, tt.Texts())
-		}
-		for _, name := range []string{a.t("New"), a.t("Disconnect")} {
-			box := buttonBox(t, tt, name)
-			if title.X < box.X+box.W && box.X < title.X+title.W {
-				t.Errorf("%s: %q covers the title: entry %v, title %v", language, name, box, title)
-			}
+		title := buttonBox(t, tt, "workstation")
+		box := buttonBox(t, tt, a.t("New conversation"))
+		if title.X+title.W > box.X || abs(int(title.X+title.W/2-160)) > 1 {
+			t.Errorf("%s: the title is off-center or covered: entry %v, title %v", language, box, title)
 		}
 	}
 }
 
 // The composer's send entry follows the field: nothing to send is nothing to
 // press, and the first character makes it a button again.
+func TestComposerStaysAboveKeyboard(t *testing.T) {
+	a, _, _ := wideTranscript(t)
+	a.conversationNavigation(a.openSession).draft = "Hello"
+	tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, 360, 800)
+	const keyboardHeight = 264
+	tt.SetInsets(38, 0, keyboardHeight, 0)
+	input, ok := tt.AccessByRole(ui.RoleTextField, a.t("Message the host"))
+	if !ok {
+		t.Fatal("composer input is missing")
+	}
+	send := buttonBox(t, tt, a.t("Send"))
+	for _, box := range []ui.Rect{input.Bounds, send} {
+		if box.H == 0 || box.Y+box.H > 800-keyboardHeight {
+			t.Fatalf("composer control lies behind the keyboard: %+v", box)
+		}
+	}
+}
+
 func TestSendFollowsTheDraft(t *testing.T) {
 	a, _, _ := wideTranscript(t)
 	tt := build(t, a)
-	send, ok := tt.AccessByRole(ui.RoleButton, a.t("Send"))
+	if _, ok := tt.AccessByRole(ui.RoleButton, a.t("Send")); ok {
+		t.Fatal("send is visible with an empty field")
+	}
+	input, ok := tt.AccessByRole(ui.RoleTextField, a.t("Message the host"))
 	if !ok {
-		t.Fatalf("the composer has no send entry: %v", tt.Texts())
+		t.Fatal("composer input is missing")
 	}
-	if !send.Disabled {
-		t.Fatal("send with an empty field is not disabled")
-	}
-	// The field fills the row to the left of the send entry.
-	tt.ClickAt(send.Bounds.X/2, send.Bounds.Y+send.Bounds.H/2)
+	tt.ClickAt(input.Bounds.X+input.Bounds.W/2, input.Bounds.Y+input.Bounds.H/2)
 	tt.Type("hi")
 	tt.Frame()
 	info, ok := tt.AccessByRole(ui.RoleButton, a.t("Send"))
@@ -185,7 +201,10 @@ func TestSendFollowsTheDraft(t *testing.T) {
 		t.Fatalf("the send entry is gone: %v", tt.Texts())
 	}
 	if info.Disabled {
-		t.Fatalf("send is still disabled with %q typed", a.draft)
+		t.Fatalf("send is still disabled with %q typed", a.conversationNavigation(a.openSession).draft)
+	}
+	if active, _ := tt.TextInputActive(); !active {
+		t.Fatal("the field lost focus when the send glyph appeared")
 	}
 }
 
@@ -194,6 +213,7 @@ func TestSendFollowsTheDraft(t *testing.T) {
 // 76 — and stops before the last row: a line under it would promise another row.
 func TestTheListSeparatesItsRowsWithAnInsetHairline(t *testing.T) {
 	a := newApp()
+	a.projectID = unassignedProjectID
 	a.link.mirror.state = contracts.Snapshot{Sessions: []contracts.Session{
 		{ID: "s1", Title: "Fix the build", ModelID: "m", UpdatedAt: time.Now()},
 		{ID: "s2", Title: "New conversation", ModelID: "m", UpdatedAt: time.Now().Add(-time.Hour)},
@@ -236,6 +256,7 @@ func TestTheListSeparatesItsRowsWithAnInsetHairline(t *testing.T) {
 // that stopped answering.
 func TestARowShowsItsPress(t *testing.T) {
 	a := newApp()
+	a.projectID = unassignedProjectID
 	a.link.mirror.state = contracts.Snapshot{Sessions: []contracts.Session{{ID: "s1", Title: "Fix the build", UpdatedAt: time.Now()}}}
 	a.screen = screenSessions
 	tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, 360, 800)
@@ -264,6 +285,7 @@ func TestTheRowsNameStopsAtTwoLines(t *testing.T) {
 	short := "Fix the build"
 	long := strings.TrimSpace(strings.Repeat("conversation about the relay ", 6))
 	a := newApp()
+	a.projectID = unassignedProjectID
 	a.link.mirror.state = contracts.Snapshot{Sessions: []contracts.Session{
 		{ID: "s1", Title: short, ModelID: "m", UpdatedAt: time.Now()},
 		{ID: "s2", Title: long, ModelID: "m", UpdatedAt: time.Now()},
@@ -335,25 +357,21 @@ func TestAMessageStopsAtItsMeasure(t *testing.T) {
 	if !ok {
 		t.Fatalf("the long message is missing: %v", tt.Texts())
 	}
-	if got, want := box.W, k.BubbleMax-2*k.BubblePad; got > want+1 {
-		t.Fatalf("a message is %g DIP wide, over its measure of %g", got, want)
+	if got := box.W; got > k.TranscriptMeasure+1 {
+		t.Fatalf("a reply is %g DIP wide, over its measure of %g", got, k.TranscriptMeasure)
 	}
-	if box.X < paneLeft+k.PagePadding {
+	if box.X < paneLeft+k.TranscriptInset {
 		t.Fatalf("a message starts at %g DIP, left of the conversation pane %g", box.X, paneLeft)
 	}
 	if box.H <= 1.5*one.H {
 		t.Fatalf("the long message takes %g DIP, the same as one line: it was cut, not wrapped", box.H)
 	}
-	// The bubble holds the text: its own box ends where the measure does,
-	// counted from the pane it sits in.
-	if box.X+box.W > paneLeft+k.PagePadding+k.BubbleMax {
+	if box.X+box.W > paneLeft+k.TranscriptInset+k.TranscriptMeasure+1 {
 		t.Fatalf("a message ends at %g DIP, past its measure in the pane", box.X+box.W)
 	}
 }
 
-// The reader's messages sit on the green's tint and the host's on the card:
-// who said what reads before the author line does.
-func TestTheReadersMessageSitsOnTheAccentsTint(t *testing.T) {
+func TestOnlyTheSentMessageHasABubble(t *testing.T) {
 	a, short, long := wideTranscript(t)
 	tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, 360, 800)
 	for _, dark := range []bool{false, true} {
@@ -367,19 +385,21 @@ func TestTheReadersMessageSitsOnTheAccentsTint(t *testing.T) {
 		if !ok {
 			t.Fatalf("the host's message is missing: %v", tt.Texts())
 		}
-		// Inside each bubble's own padding, beside its text.
+		// Sample beside each body, outside the text.
 		onMine := at(tt, 360, mine.X-6, mine.Y+mine.H/2)
 		onTheirs := at(tt, 360, theirs.X-6, theirs.Y+theirs.H/2)
-		if onMine == onTheirs {
-			t.Fatalf("dark=%v: both sides of the conversation sit on %v", dark, onMine)
+		page := at(tt, 360, 2, 2)
+		theme := ui.LightTheme()
+		if dark {
+			theme = ui.DarkTheme()
 		}
-		if onMine.G <= onMine.R || onMine.G <= onMine.B {
-			t.Errorf("dark=%v: the reader's bubble %v does not carry the accent's green", dark, onMine)
+		if want := phoneTokens(theme).BubbleMine; onMine != want {
+			t.Errorf("dark=%v: the reader's bubble is %v, want %v", dark, onMine, want)
 		}
-		if abs(int(onTheirs.B)-int(onTheirs.R)) > 3 {
-			t.Errorf("dark=%v: the host's bubble %v is not the neutral card", dark, onTheirs)
+		if onTheirs != page {
+			t.Errorf("dark=%v: the host's reply is on %v, want the page's %v", dark, onTheirs, page)
 		}
-		if onMine == onTheirs || onMine == at(tt, 360, 2, 2) {
+		if onMine == page {
 			t.Errorf("dark=%v: a bubble is drawn as the page itself", dark)
 		}
 	}

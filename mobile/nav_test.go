@@ -10,12 +10,11 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/i18n"
+	"gcode/internal/remote"
 )
 
-// The bottom navigation is the phone's whole navigation: three destinations,
-// one of them chosen, always under the screen. These tests read the built
-// screen — where the bar stands, what it offers, and what each destination
-// does — not how the pixels land on a device.
+// The bottom navigation connects three destinations. Narrow conversation
+// details use their Back control to return to the list.
 
 // navTab is one destination as assistive technology sees it.
 func navTab(t *testing.T, tt *ui.Tester, label string) ui.AccessInfo {
@@ -31,7 +30,7 @@ func navTab(t *testing.T, tt *ui.Tester, label string) ui.AccessInfo {
 // walk of the working directory with paths relative to it.
 func workingDirectory() filesState {
 	return filesState{
-		session: "s1", root: "/srv/books", loaded: true,
+		root: "/srv/books", loaded: true,
 		files: []contracts.File{
 			{ID: "f1", Path: "src", Name: "src", Kind: "directory"},
 			{ID: "f2", Path: "src/main.go", Name: "main.go", Kind: "file", Modified: true, ParentID: "f1"},
@@ -62,7 +61,7 @@ func TestTheBottomNavigationSitsUnderEveryDestination(t *testing.T) {
 			k := phoneTokens(ui.LightTheme())
 			const width, height = 420, 860
 
-			labels := []string{a.t("Conversations"), a.t("Files"), a.t("Settings")}
+			labels := []string{a.t("Conversations"), a.t("Files"), a.t("My settings")}
 			first := navTab(t, tt, labels[0])
 			last := navTab(t, tt, labels[2])
 			if first.Bounds.X != 0 {
@@ -90,19 +89,26 @@ func TestTheBottomNavigationSitsUnderEveryDestination(t *testing.T) {
 	}
 }
 
-// Each destination opens its own screen, and the conversation one goes back to
-// the list rather than leaving the last conversation on screen: the bar is a
-// navigation, not a history.
+// Switching between destinations keeps the active conversation. Its Back
+// button takes the reader to the list.
 func TestTheNavigationOpensItsDestination(t *testing.T) {
 	a := newApp()
 	a.language = i18n.English
 	a.link.mirror.state = contracts.Snapshot{Sessions: []contracts.Session{{
-		ID: "s1", Title: "Fix the build", CWD: "/srv/books", UpdatedAt: time.Now(),
-	}}}
-	a.openSession = "s1"
-	a.files = workingDirectory()
-	a.screen = screenTranscript
-	tt := build(t, a)
+		ID: "s1", ProjectID: "books", Title: "Fix the build", CWD: "/srv/books", UpdatedAt: time.Now(),
+	}}, Projects: []contracts.Project{{ID: "books", Name: "Books", Path: "/srv/books"}}}
+	messages := syntheticMirror(40).state.Messages["gate"]
+	a.link.mirror.state.Messages = map[string][]contracts.Message{"s1": messages}
+	a.open("s1")
+	position := a.conversationNavigation("s1")
+	position.draft = "unfinished"
+	tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, 800, 860)
+	tt.Frame()
+	tt.Scroll(480, 300, 0, 190)
+	scrollY := position.scroll.Y
+	if scrollY <= 0 {
+		t.Fatal("the transcript did not scroll before leaving")
+	}
 
 	if err := tt.Click(a.t("Files")); err != nil {
 		t.Fatal(err)
@@ -112,29 +118,72 @@ func TestTheNavigationOpensItsDestination(t *testing.T) {
 		t.Fatalf("the files destination left screen=%d tab=%d", a.screen, a.tab())
 	}
 	if !tt.HasText("/srv/books") {
-		t.Fatalf("the files destination does not list the working directory: %v", tt.Texts())
+		t.Fatalf("the files destination does not list the project directory: %v", tt.Texts())
 	}
 
-	if err := tt.Click(a.t("Settings")); err != nil {
+	if err := tt.Click(a.t("My settings")); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	if a.screen != screenSettings || a.tab() != tabSettings {
 		t.Fatalf("the settings destination left screen=%d tab=%d", a.screen, a.tab())
 	}
-	if !tt.HasText(a.t("Host address")) {
-		t.Fatalf("the settings destination does not offer the host address: %v", tt.Texts())
+	if !tt.HasText(a.t("Connect to another device")) {
+		t.Fatalf("the settings destination does not offer pairing: %v", tt.Texts())
 	}
 
 	if err := tt.Click(a.t("Conversations")); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
+	if a.screen != screenTranscript || a.openSession != "s1" || position.draft != "unfinished" {
+		t.Fatalf("the conversation tab did not restore its draft: screen %d, session %q", a.screen, a.openSession)
+	}
+	if position.scroll.Y != scrollY {
+		t.Fatalf("the transcript resumed at %g, want %g", position.scroll.Y, scrollY)
+	}
+	a.back()
+	tt.Frame()
 	if a.screen != screenSessions {
 		t.Fatalf("the conversations destination landed on screen %d, want the list", a.screen)
 	}
-	if !tt.HasText("Fix the build") {
-		t.Fatalf("the list lost its conversation: %v", tt.Texts())
+	if !tt.HasText("Books (1)") {
+		t.Fatalf("the list lost its project: %v", tt.Texts())
+	}
+}
+
+func TestNarrowConversationDetailReturnsToTabbedList(t *testing.T) {
+	a := twoMessages(t)
+	tt := build(t, a)
+	if _, ok := tt.AccessByRole(ui.RoleTab, a.t("Files")); ok {
+		t.Fatal("a narrow conversation detail still shows the destination tabs")
+	}
+	if err := tt.Click(a.t("Back")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	navTab(t, tt, a.t("Files"))
+	if a.screen != screenSessions {
+		t.Fatalf("Back landed on screen %d, want conversation list", a.screen)
+	}
+}
+
+func TestTranscriptKeepsItsOffsetWhileScopedHistoryLoads(t *testing.T) {
+	a := newApp()
+	a.openSession, a.screen = "s1", screenTranscript
+	a.link.client = &remote.Client{}
+	a.link.mirror.state.Sessions = []contracts.Session{{ID: "s1"}}
+	position := a.conversationNavigation("s1")
+	position.scroll.Y = 190
+	tt := build(t, a)
+	if position.scroll.Y != 190 {
+		t.Fatalf("the shell lost the saved position: %g", position.scroll.Y)
+	}
+	a.link.historyReceived = "s1"
+	a.link.mirror.state.Messages = map[string][]contracts.Message{"s1": syntheticMirror(40).state.Messages["gate"]}
+	tt.Frame()
+	if position.scroll.MaxY <= 190 || position.scroll.Y != 190 {
+		t.Fatalf("the scoped transcript did not resume at its saved position: %+v", position.scroll)
 	}
 }
 
@@ -178,69 +227,54 @@ func TestFileEntriesListOneDirectoryDirectoriesFirst(t *testing.T) {
 	}
 }
 
-// The Files tab opens one directory at a time and goes back up: at 360 DIP a
-// tree indented by level leaves no room for the names.
+// The Files tab asks the host for each folder, then returns to the project list
+// with the same action that takes users upward inside a project.
 func TestTheFilesTabOpensDirectoriesAndGoesBackUp(t *testing.T) {
 	a := newApp()
 	a.language = i18n.English
-	a.link.mirror.state = contracts.Snapshot{Sessions: []contracts.Session{{
-		ID: "s1", Title: "Fix the build", CWD: "/srv/books", UpdatedAt: time.Now(),
-	}}}
-	a.openSession = "s1"
-	a.files = workingDirectory()
+	a.link.mirror.state = contracts.Snapshot{
+		Projects: []contracts.Project{{ID: "books", Name: "Books", Path: "/srv/books"}},
+	}
 	a.screen = screenFiles
-	tt := build(t, a)
-
-	if !tt.HasText("/srv/books") || !tt.HasText("src/") || !tt.HasText("README.md") {
-		t.Fatalf("the working directory is not listed: %v", tt.Texts())
+	files := workingDirectory().files
+	var calls []contracts.ProjectPathRequest
+	previous := projectFilesFor
+	projectFilesFor = func(_ *link, _ context.Context, request contracts.ProjectPathRequest) (contracts.ProjectFilesResult, error) {
+		calls = append(calls, request)
+		var entries []contracts.File
+		for _, file := range files {
+			if parentDir(file.Path) == request.Path {
+				entries = append(entries, file)
+			}
+		}
+		return contracts.ProjectFilesResult{Root: "/srv/books", Files: entries}, nil
 	}
-	if tt.HasText("main.go") {
-		t.Fatalf("a deeper file is listed at the root: %v", tt.Texts())
-	}
-	if info := upEntry(t, tt, a.t("Up")); !info.Disabled {
-		t.Fatal("the root offers to go up from the root")
-	}
-
-	if err := tt.Click("src/"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	t.Cleanup(func() { projectFilesFor = previous })
+	a.openFileProject("books")
+	a.openFileDir("src")
 	if a.fileDir != "src" {
 		t.Fatalf("opening a directory left fileDir=%q", a.fileDir)
 	}
-	if !tt.HasText("main.go") || tt.HasText("README.md") {
-		t.Fatalf("src does not list just its own entries: %v", tt.Texts())
+	if entries := fileEntries(a.files.files, a.fileDir); len(entries) != 1 || entries[0].Name != "main.go" {
+		t.Fatalf("src lists %+v, want only main.go", entries)
 	}
-	// contracts.File.Modified says the conversation changed the file, not when:
-	// the protocol carries no modification time, so this is the whole of it.
-	if !tt.HasText(a.t("Modified")) {
-		t.Fatalf("a changed file does not say so: %v", tt.Texts())
-	}
-	// The directory on screen is named above its rows.
-	if !tt.HasText("src") {
-		t.Fatalf("the tab does not say which directory it is in: %v", tt.Texts())
-	}
-
-	if err := tt.Click(a.t("Up")); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	a.upFiles()
 	if a.fileDir != "" {
 		t.Fatalf("going up left fileDir=%q", a.fileDir)
 	}
-	if !tt.HasText("README.md") {
-		t.Fatalf("going up did not return to the root: %v", tt.Texts())
+	a.upFiles()
+	if a.fileProjectID != "" || a.files.loaded {
+		t.Fatalf("going up from root did not return to the project list: %q %+v", a.fileProjectID, a.files)
 	}
-}
-
-// upEntry is the "Up" entry of the Files tab, disabled at the root.
-func upEntry(t *testing.T, tt *ui.Tester, label string) ui.AccessInfo {
-	t.Helper()
-	info, ok := tt.AccessByRole(ui.RoleButton, label)
-	if !ok {
-		t.Fatalf("the files tab has no way up: %v", tt.Texts())
+	if want := []string{"", "src", ""}; len(calls) != len(want) {
+		t.Fatalf("folder requests = %+v", calls)
+	} else {
+		for i, request := range calls {
+			if request.ProjectID != "books" || request.Path != want[i] {
+				t.Fatalf("folder request %d = %+v, path should be %q", i, request, want[i])
+			}
+		}
 	}
-	return info
 }
 
 // The Files tab says what it wants instead of an empty tree: a phone with no
@@ -250,20 +284,15 @@ func TestTheFilesTabSaysWhatItNeeds(t *testing.T) {
 	a := newApp()
 	a.language = i18n.English
 	a.screen = screenFiles
+	a.fileProjectID = "books"
+	a.files = filesState{problem: a.t("The host could not list the working directory.")}
 	tt := build(t, a)
-	if !tt.HasText(a.t("Open a conversation first.")) {
-		t.Fatalf("the tab does not say a conversation is needed: %v", tt.Texts())
-	}
-
-	a.openSession = "s1"
-	a.files = filesState{session: "s1", problem: a.t("The host could not list the working directory.")}
-	tt.Frame()
 	if !tt.HasText(a.t("The host could not list the working directory.")) {
 		t.Fatalf("the host's failure is not on the screen: %v", tt.Texts())
 	}
 
 	// A directory with nothing in it is a state, not a failure.
-	a.files = filesState{session: "s1", root: "/srv/books", loaded: true}
+	a.files = filesState{root: "/srv/books", loaded: true}
 	tt.Frame()
 	if !tt.HasText(a.t("This directory is empty.")) {
 		t.Fatalf("an empty directory says nothing: %v", tt.Texts())
@@ -273,77 +302,92 @@ func TestTheFilesTabSaysWhatItNeeds(t *testing.T) {
 // Opening the tab asks the host once, reuses the answer while the conversation
 // stays open, and reads again when the reader asks: a working directory changes
 // while a turn runs, and the tree on screen is one moment of it.
-func TestOpeningTheFilesTabReadsTheWorkingDirectoryOnce(t *testing.T) {
+func TestOpeningTheFilesTabKeepsTheSelectedProject(t *testing.T) {
 	a := newApp()
 	a.language = i18n.English
-	a.link.mirror.state = contracts.Snapshot{Sessions: []contracts.Session{{
-		ID: "s1", Title: "Fix the build", CWD: "/srv/books", UpdatedAt: time.Now(),
-	}}}
-	a.openSession = "s1"
 	calls := 0
-	previous := sessionFilesFor
-	sessionFilesFor = func(l *link, ctx context.Context, sessionID string) (contracts.SessionFilesResult, error) {
+	previous := projectFilesFor
+	projectFilesFor = func(_ *link, _ context.Context, request contracts.ProjectPathRequest) (contracts.ProjectFilesResult, error) {
 		calls++
-		if sessionID != "s1" {
-			t.Errorf("read the tree of conversation %q", sessionID)
+		if request.ProjectID != "books" || request.Path != "" {
+			t.Errorf("read the directory of %+v", request)
 		}
-		return contracts.SessionFilesResult{Root: "/srv/books", Files: workingDirectory().files}, nil
+		return contracts.ProjectFilesResult{Root: "/srv/books", Files: workingDirectory().files}, nil
 	}
-	t.Cleanup(func() { sessionFilesFor = previous })
-
-	tt := build(t, a)
-	if err := tt.Click(a.t("Files")); err != nil {
-		t.Fatal(err)
+	t.Cleanup(func() { projectFilesFor = previous })
+	a.openFiles()
+	if calls != 0 {
+		t.Fatalf("opening the project list contacted the filesystem %d times", calls)
 	}
-	tt.Frame()
-	if calls != 1 {
-		t.Fatalf("opening the tab read the tree %d times", calls)
+	a.openFileProject("books")
+	if calls != 1 || a.files.root != "/srv/books" {
+		t.Fatalf("opening the project made %d reads and returned %+v", calls, a.files)
 	}
-	if !tt.HasText("/srv/books") {
-		t.Fatalf("the answer is not on the screen: %v", tt.Texts())
+	a.goTab(tabSettings)
+	a.goTab(tabFiles)
+	if calls != 1 || a.fileProjectID != "books" {
+		t.Fatalf("opening the tab again set project %q with %d reads", a.fileProjectID, calls)
 	}
-
-	if err := tt.Click(a.t("Conversations")); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if err := tt.Click(a.t("Files")); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if calls != 1 {
-		t.Fatalf("opening the tab again read the tree again: %d reads", calls)
-	}
-
-	if err := tt.Click(a.t("Refresh")); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	a.refreshFiles()
 	if calls != 2 {
 		t.Fatalf("the refresh entry read the tree %d times in all, want 2", calls)
 	}
+}
+
+func TestFileDirectoriesAreRestoredForTheirOwnDevice(t *testing.T) {
+	a := newApp()
+	previous := projectFilesFor
+	t.Cleanup(func() { projectFilesFor = previous })
+	projectFilesFor = func(_ *link, _ context.Context, request contracts.ProjectPathRequest) (contracts.ProjectFilesResult, error) {
+		return contracts.ProjectFilesResult{Root: request.ProjectID}, nil
+	}
+	switchTo := func(address string) {
+		t.Helper()
+		l := newLink()
+		l.phase = phaseLive
+		a.replaceLink(address, l)
+		a.openFiles()
+	}
+	assertPosition := func(project, dir string) {
+		t.Helper()
+		if a.fileProjectID != project || a.fileDir != dir || a.files.root != project || a.filePreview.path != "" {
+			t.Fatalf("files opened %q/%q with root %q and preview %q", a.fileProjectID, a.fileDir, a.files.root, a.filePreview.path)
+		}
+	}
+	switchTo("windows")
+	a.openFileProject("gcode-win")
+	a.openFileDir("internal")
+	a.filePreview.path = "internal/main.go"
+	switchTo("linux")
+	assertPosition("", "")
+	a.openFileProject("gcode-linux")
+	a.openFileDir("src")
+	switchTo("windows")
+	assertPosition("gcode-win", "internal")
+	switchTo("linux")
+	assertPosition("gcode-linux", "src")
 }
 
 // A phone with no host has no conversations to wait for: the list sends it to
 // Settings, where the address is, instead of inviting a conversation that has
 // nowhere to be created. A connected host with nothing on it keeps the old
 // empty state.
-func TestAnUnconnectedListPointsAtSettings(t *testing.T) {
+func TestAnUnconnectedListOffersPairing(t *testing.T) {
 	a := newApp()
 	a.language = i18n.English
 	a.screen = screenSessions
 	tt := build(t, a)
-	if !tt.HasText(a.t("A conversation lives on the host: connect in Settings first.")) {
+	if !tt.HasText(a.t("No paired computer")) {
 		t.Fatalf("the empty list does not say where the host is set: %v", tt.Texts())
 	}
-	if err := tt.Click(a.t("Go to settings")); err != nil {
+	if err := tt.Click(a.t("Connect to another device")); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.screen != screenSettings {
-		t.Fatalf("the entry left screen=%d, want settings", a.screen)
+	if !a.phone.panelOpen || a.phone.panel != panelPair {
+		t.Fatal("pairing sheet did not open")
 	}
-
+	a.phone.panelOpen = false
 	a.link.phase = phaseLive
 	a.screen = screenSessions
 	tt.Frame()
@@ -356,61 +400,80 @@ func TestAnUnconnectedListPointsAtSettings(t *testing.T) {
 // a transport error: nothing was asked, so nothing failed on the wire.
 func TestReadingTheWorkingDirectoryWithoutAHostSaysSo(t *testing.T) {
 	l := newLink()
-	if _, err := l.sessionFiles(context.Background(), "s1"); err == nil {
+	request := contracts.ProjectPathRequest{ProjectID: "books"}
+	if _, err := l.projectFiles(context.Background(), request); err == nil {
 		t.Fatal("a phone with no host read a working directory")
 	} else if !strings.Contains(err.Error(), "Not connected to a host.") {
 		t.Fatalf("the failure is not the phone's own sentence: %v", err)
 	}
 }
 
-// Settings carries what a phone has to answer about itself: where the host is,
-// which language it shows, how to measure the frame gate, whether it is
-// connected, and which build it is.
-func TestSettingsCarriesTheLanguageTheVersionAndTheConnection(t *testing.T) {
+func TestSettingsShowsDeviceAndAppearanceEntries(t *testing.T) {
 	a := newApp()
 	a.language = i18n.English
 	a.screen = screenSettings
 	tt := build(t, a)
-
-	for _, want := range []string{"中文", "English", a.t("Version"), appVersion()} {
+	for _, want := range []string{
+		a.t("Paired devices"), a.t("%d/%d online", 0, 0), a.t("Connect to another device"),
+		a.t("Language"), a.t("Follow system"), a.t("Theme"), a.t("Text size"), a.t("Current version"), appVersion(),
+	} {
 		if !tt.HasText(want) {
 			t.Fatalf("settings does not show %q: %v", want, tt.Texts())
 		}
 	}
-	// A phone that is not connected has nothing to disconnect from.
-	info, ok := tt.AccessByRole(ui.RoleButton, a.t("Disconnect"))
-	if !ok {
-		t.Fatalf("settings has no disconnect entry: %v", tt.Texts())
-	}
-	if !info.Disabled {
-		t.Fatal("a disconnected phone offers to disconnect")
-	}
+}
 
+func TestHapticFeedbackCanBeTurnedOffAndOn(t *testing.T) {
+	a := newApp()
+	a.language = i18n.English
+	a.screen = screenSettings
+	tt := build(t, a)
+	label := a.t("Haptic feedback")
+	for _, quiet := range []bool{true, false} {
+		info, ok := tt.AccessByRole(ui.RoleSwitch, label)
+		if !ok || info.Checked != quiet {
+			t.Fatalf("haptic switch before tap: %+v, want checked=%v", info, quiet)
+		}
+		tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+		tt.Frame()
+		if a.phone.prefs.NoHaptics != quiet {
+			t.Fatalf("noHaptics=%v after tap, want %v", a.phone.prefs.NoHaptics, quiet)
+		}
+	}
+}
+
+func TestDevicePickerReopensFromFilePreview(t *testing.T) {
+	a := newApp()
+	a.language = i18n.English
+	a.screen = screenFiles
+	a.fileProjectID = "books"
+	a.filePreview = filePreviewState{path: "README.md", content: "# GCode"}
+	a.link.host = "wss://relay.example#win"
 	a.link.phase = phaseLive
-	tt.Frame()
-	if info, _ := tt.AccessByRole(ui.RoleButton, a.t("Disconnect")); info.Disabled {
-		t.Fatal("a connected phone cannot disconnect from settings")
+	a.bindings = bindings{Selected: a.link.host, Hosts: []credentials{
+		{Host: a.link.host, Name: "Windows"},
+		{Host: "wss://relay.example#linux", Name: "Linux"},
+	}}
+	tt := build(t, a)
+	advanceSheet := func() {
+		for range 60 {
+			tt.Advance(16 * time.Millisecond)
+		}
 	}
-	if err := tt.Click(a.t("Disconnect")); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if a.screen != screenSettings {
-		t.Fatalf("disconnecting left screen=%d, want settings", a.screen)
-	}
-	if a.link.phase != phaseIdle {
-		t.Fatalf("disconnecting left the link at phase %v", a.link.phase)
-	}
-
-	// The language is switched in place, and the screen stays where it is.
-	if err := tt.Click("中文"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if a.language != i18n.Chinese {
-		t.Fatalf("choosing 中文 left language=%q", a.language)
-	}
-	if !tt.HasText("设置") {
-		t.Fatalf("the interface did not switch: %v", tt.Texts())
+	for range 3 {
+		picker := buttonBox(t, tt, "Windows")
+		tt.ClickAt(picker.X+picker.W/2, picker.Y+picker.H/2)
+		advanceSheet()
+		device := buttonBox(t, tt, "Linux")
+		if !a.phone.panelOpen || device.Y < 0 || device.Y+device.H > 860 {
+			t.Fatalf("device picker open=%v, row is outside viewport at %+v", a.phone.panelOpen, device)
+		}
+		if err := tt.Click(a.t("Done")); err != nil {
+			t.Fatal(err)
+		}
+		advanceSheet()
+		if a.phone.panelOpen {
+			t.Fatal("device picker remains open after Done")
+		}
 	}
 }

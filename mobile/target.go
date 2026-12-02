@@ -22,13 +22,15 @@ import (
 // different things: one relay can serve several hosts, and the relay needs to
 // know which one this phone means.
 type hostTarget struct {
+	relayPassword string
 	// relay reports whether the host is reached through a relay.
 	relay bool
 	// relayURL is the relay's websocket base, for example
 	// wss://gcode.yixi.top:27656.
 	relayURL string
 	// hostID names the host inside the relay.
-	hostID string
+	hostID   string
+	hostSPKI string
 	// address is what remote.Client takes: the host's own origin, for example
 	// https://gcode.yixi.top. It is also the TLS name the certificate must
 	// carry.
@@ -57,20 +59,13 @@ func parseTarget(raw string) (hostTarget, error) {
 	}
 	switch parsed.Scheme {
 	case "wss", "ws":
-		return parseRelayTarget(trimmed, base, parsed, hostID)
+		return parseRelayTarget(trimmed, parsed, hostID)
 	case "https", "http":
-		if hostID != "" {
-			return hostTarget{}, fail("https:// is a direct debug connection: drop the #host-id part, or use wss:// for the relay.")
-		}
-		address, err := contracts.ValidateRemoteURL(base)
+		target, err := contracts.ParseTarget(trimmed)
 		if err != nil {
 			return hostTarget{}, err
 		}
-		name, err := hostName(address)
-		if err != nil {
-			return hostTarget{}, err
-		}
-		return hostTarget{address: address, serverName: name, raw: trimmed}, nil
+		return hostTarget{address: target.Origin, serverName: target.ServerName, raw: target.Raw, hostSPKI: target.HostSPKI}, nil
 	case "":
 		return hostTarget{}, fail("The host address needs a scheme: wss://relay.example:27656#host-id, or https://host.example:27655 for a direct debug connection.")
 	default:
@@ -80,7 +75,7 @@ func parseTarget(raw string) (hostTarget, error) {
 
 // parseRelayTarget validates the relay shape. The relay speaks websocket, so the
 // address is a websocket URL; the host behind it is named by the fragment.
-func parseRelayTarget(raw, base string, parsed *url.URL, hostID string) (hostTarget, error) {
+func parseRelayTarget(raw string, parsed *url.URL, hostID string) (hostTarget, error) {
 	if parsed.User != nil || parsed.RawQuery != "" || parsed.Path != "" && parsed.Path != "/" {
 		return hostTarget{}, fail("A relay address carries no user, path or query: use wss://relay.example:27656#host-id.")
 	}
@@ -88,20 +83,24 @@ func parseRelayTarget(raw, base string, parsed *url.URL, hostID string) (hostTar
 	if hostID == "" {
 		return hostTarget{}, fail("A relay address has to name its host: put #host-id after the address, for example wss://relay.example:27656#abc123.")
 	}
-	name := parsed.Hostname()
-	if name == "" {
+	if parsed.Hostname() == "" {
 		return hostTarget{}, fail("The relay address has no host name: it should look like wss://relay.example:27656#host-id.")
+	}
+	sharedTarget, err := contracts.ParseTarget(raw)
+	if err != nil {
+		return hostTarget{}, err
 	}
 	return hostTarget{
 		relay:    true,
-		relayURL: base,
-		hostID:   hostID,
+		relayURL: sharedTarget.RelayURL,
+		hostID:   sharedTarget.HostID,
+		hostSPKI: sharedTarget.HostSPKI,
 		// The host behind the relay serves its own TLS, so the origin the
 		// protocol runs against is the host name itself. The relay's port is
 		// the relay's business, not the host's.
-		address:    "https://" + name,
-		serverName: name,
-		raw:        raw,
+		address:    sharedTarget.Origin,
+		serverName: sharedTarget.ServerName,
+		raw:        sharedTarget.Raw,
 	}, nil
 }
 

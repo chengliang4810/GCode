@@ -7,8 +7,6 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -28,10 +26,11 @@ type relayFixture struct {
 	wsURL string
 	// hostID names the host inside the relay.
 	hostID string
-	// hostToken is the admin device the host registers with.
-	hostToken string
+
+	identity remote.HostIdentity
 	// clientToken is the read-scope device the phone presents.
 	clientToken string
+	dialOptions relay.DialOptions
 
 	server *relay.Server
 	http   *http.Server
@@ -43,9 +42,9 @@ type relayFixture struct {
 func newRelayFixture(t *testing.T) *relayFixture {
 	t.Helper()
 	directory := t.TempDir()
-	identity := `{"id":"` + relayTestHostID + `","name":"Mobile relay test"}`
-	if err := os.WriteFile(filepath.Join(directory, "host.json"), []byte(identity), 0o600); err != nil {
-		t.Fatalf("write host.json: %v", err)
+	identity, err := remote.EnsureHostIdentity(directory)
+	if err != nil {
+		t.Fatal(err)
 	}
 	devices, err := remote.OpenDevices(directory)
 	if err != nil {
@@ -55,7 +54,7 @@ func newRelayFixture(t *testing.T) *relayFixture {
 	if err != nil {
 		t.Fatalf("bootstrap code: %v", err)
 	}
-	_, hostToken, err := devices.Pair(bootstrap, "mobile-test-host")
+	_, _, err = devices.Pair(bootstrap, "mobile-test-host")
 	if err != nil {
 		t.Fatalf("pair host: %v", err)
 	}
@@ -68,10 +67,9 @@ func newRelayFixture(t *testing.T) *relayFixture {
 		t.Fatalf("pair client: %v", err)
 	}
 	server, err := relay.NewServer(relay.Options{
-		Directory: directory,
-		Devices:   devices,
-		Limits:    relay.DefaultLimits(),
-		Logger:    log.New(io.Discard, "", 0),
+
+		Limits: relay.DefaultLimits(),
+		Logger: log.New(io.Discard, "", 0),
 	})
 	if err != nil {
 		t.Fatalf("new relay server: %v", err)
@@ -92,8 +90,8 @@ func newRelayFixture(t *testing.T) *relayFixture {
 	})
 	return &relayFixture{
 		wsURL:       "ws://" + listener.Addr().String(),
-		hostID:      relayTestHostID,
-		hostToken:   hostToken,
+		hostID:      identity.ID,
+		identity:    identity,
 		clientToken: clientToken,
 		server:      server,
 		http:        httpServer,
@@ -140,18 +138,18 @@ func (l *oneShotListener) Addr() net.Addr { return l.conn.LocalAddr() }
 // serveHost is the host end of the tunnel: register with the relay, then wrap
 // each accepted stream in the host's own TLS and hand it to a real http.Server.
 // This is the shape the server command uses, reduced to what a test needs.
-func serveHost(t *testing.T, fixture *relayFixture, handler http.Handler, certificate tls.Certificate) {
+func serveHost(t *testing.T, fixture *relayFixture, handler http.Handler, certificate tls.Certificate) *relay.Conn {
 	t.Helper()
-	serveHostWatchingStreams(t, fixture, handler, certificate, nil)
+	return serveHostWatchingStreams(t, fixture, handler, certificate, nil)
 }
 
 // serveHostWatchingStreams is serveHost with a look at every stream before TLS:
 // a test that cares whether the relay marked a stream as the pairing one uses it.
-func serveHostWatchingStreams(t *testing.T, fixture *relayFixture, handler http.Handler, certificate tls.Certificate, onStream func(relay.Stream)) {
+func serveHostWatchingStreams(t *testing.T, fixture *relayFixture, handler http.Handler, certificate tls.Certificate, onStream func(relay.Stream)) *relay.Conn {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	connection, err := relay.DialHost(ctx, fixture.wsURL, fixture.hostID, fixture.hostToken, relay.DialOptions{})
+	connection, err := relay.DialHost(ctx, fixture.wsURL, fixture.identity, fixture.devices.RelayGrants(), fixture.dialOptions)
 	if err != nil {
 		t.Fatalf("register the host with the relay: %v", err)
 	}
@@ -179,6 +177,7 @@ func serveHostWatchingStreams(t *testing.T, fixture *relayFixture, handler http.
 			}(stream)
 		}
 	}()
+	return connection
 }
 
 // TestTunnelCarriesTheProtocolToTheHost is the end-to-end check of the client's

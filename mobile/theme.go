@@ -35,18 +35,25 @@ type tokens struct {
 	// row, GapMid between a control and its label, Gap between blocks,
 	// PagePadding at the screen's edge, Section between the sections of a
 	// form. Five steps, no arbitrary numbers in a screen.
-	PagePadding  float32
-	Gap          float32
-	GapSmall     float32
-	GapMid       float32
-	Section      float32
-	TapTarget    float32
-	ButtonRadius float32
-	ButtonPadX   float32
-	BarPadX      float32
-	RowPadY      float32
-	RowGap       float32
-	Hairline     float32
+	PagePadding                                                  float32
+	Gap                                                          float32
+	GapSmall                                                     float32
+	GapMid                                                       float32
+	Section                                                      float32
+	TapTarget                                                    float32
+	ButtonRadius                                                 float32
+	ButtonPadX                                                   float32
+	BarPadX                                                      float32
+	BarEdgeInset                                                 float32
+	BarSide                                                      float32
+	BarTitle                                                     float32
+	ChatHeaderHeight                                             float32
+	SearchHeight                                                 float32
+	ListPadding, ProjectLeading, ProjectRowPadding, ProjectTitle float32
+	ProjectTileInset, ProjectTileGap                             float32
+	RowPadY                                                      float32
+	RowGap                                                       float32
+	Hairline                                                     float32
 	// NavHeight is the bottom navigation's: one 44 DIP tap target with 4
 	// above and below, on the same ladder as the rest.
 	NavHeight float32
@@ -65,6 +72,8 @@ type tokens struct {
 	// is the primary button's, not the card's.
 	CardRadius float32
 	CardMargin float32
+	CardGap    float32
+	CardText   float32
 
 	// One row of a card. RowHeight is a row on one line and RowTallHeight
 	// one with a subtitle under its label, both measured off the baseline:
@@ -115,15 +124,26 @@ type tokens struct {
 	EmptyMark   float32
 	EmptyRadius float32
 	EmptyGlyph  float32
+	PairingGap  float32
 
-	// A message bubble: its corner, its room inside, the room between its
-	// parts, and the measure it stops at on a wide screen. Without that last
-	// one a line runs 2100 px across a landscape phone
-	// (docs/investigations/mobile-visual-2026-12-01/before.md).
-	BubbleRadius float32
-	BubblePad    float32
-	BubbleGap    float32
-	BubbleMax    float32
+	ComposerInset, ComposerHeight, ComposerAction, ComposerIcon, ComposerFooterHeight float32
+
+	// A sent message's corner, padding and maximum width in DIPs and as a
+	// percentage. The reply's line height is a multiple of the body size.
+	BubbleRadius         float32
+	BubblePad            float32
+	BubbleMax            float32
+	BubbleWidth          float32
+	TranscriptInset      float32
+	TranscriptLineHeight float32
+	TranscriptMeasure    float32
+	MessageActionIcon    float32
+	ActivityTrunk        float32
+	ActivityBend         float32
+	ActivityIconInset    float32
+	ActivityIcon         float32
+	ActivityRowHeight    float32
+	ActivityRowPad       float32
 
 	// Type, in points: captions are the author, the tool summary, the
 	// list's second line and the bottom navigation's label; body is a
@@ -146,30 +166,31 @@ type tokens struct {
 	// finger, both carrying AccentOn as their label. Page is the gray a
 	// screen sits on, Card the white a group of rows stands on, Divider the
 	// hairline between two rows.
-	Text          ui.Color
-	Muted         ui.Color
-	Faint         ui.Color
-	Accent        ui.Color
-	AccentInk     ui.Color
-	AccentFill    ui.Color
-	AccentFillHit ui.Color
-	AccentOn      ui.Color
-	Danger        ui.Color
-	Page          ui.Color
-	Surface       ui.Color
-	Card          ui.Color
-	Hit           ui.Color
-	Border        ui.Color
-	Divider       ui.Color
-	BubbleMine    ui.Color
-	BubbleTheir   ui.Color
+	Text             ui.Color
+	Muted            ui.Color
+	Faint            ui.Color
+	Accent           ui.Color
+	AccentInk        ui.Color
+	AccentFill       ui.Color
+	AccentFillHit    ui.Color
+	AccentOn         ui.Color
+	Danger           ui.Color
+	Page             ui.Color
+	ConversationPage ui.Color
+	Surface          ui.Color
+	Card             ui.Color
+	Hit              ui.Color
+	Border           ui.Color
+	Divider          ui.Color
+	BubbleMine       ui.Color
 	// Folder is the Files tab's own blue. The reference draws its folders
 	// as a filled sky blue (#84C7F9 measured at the body), which a 1.75
 	// stroke cannot carry on a white card: at that lightness the line is
 	// 1.9:1 and reads as a smudge. The token is the same hue taken deep
 	// enough for a line to stand on the page (theme_test.go) — derived, not
 	// measured, and only ever used for a drawn icon.
-	Folder ui.Color
+	Folder                             ui.Color
+	FolderTop, FolderBottom, FolderTab ui.Color
 }
 
 // The palette, measured off the reference's screenshots (theme.go's header says
@@ -185,16 +206,17 @@ type tokens struct {
 // same green for a fill, with AccentInk lightened so that a green word still
 // reads on a near-black page.
 var (
-	lightPage    = ui.Hex("#f5f5f5")
-	lightCard    = ui.Hex("#ffffff")
-	lightHit     = ui.Hex("#e8e8e8")
-	lightText    = ui.Hex("#191919")
-	lightMuted   = ui.Hex("#6e6e6e")
-	lightFaint   = ui.Hex("#a8a8a8")
-	lightDivider = ui.Hex("#e3e3e3")
-	lightBorder  = ui.Hex("#b8b8b8")
-	lightInk     = ui.Hex("#077a3c")
-	lightFolder  = ui.Hex("#1570ef")
+	lightPage             = ui.Hex("#f5f5f5")
+	lightConversationPage = ui.Hex("#ededed")
+	lightCard             = ui.Hex("#ffffff")
+	lightHit              = ui.Hex("#e8e8e8")
+	lightText             = ui.Hex("#191919")
+	lightMuted            = ui.Hex("#6e6e6e")
+	lightFaint            = ui.Hex("#a8a8a8")
+	lightDivider          = ui.Hex("#e3e3e3")
+	lightBorder           = ui.Hex("#b8b8b8")
+	lightInk              = ui.Hex("#077a3c")
+	lightFolder           = ui.Hex("#1570ef")
 
 	darkPage    = ui.Hex("#121212")
 	darkCard    = ui.Hex("#1e1e1e")
@@ -211,15 +233,10 @@ var (
 	// The green both appearances share, and the two faces a primary button
 	// takes. White on it is 2.38:1, not 4.5: the reference itself draws white
 	// on this green, and following it is the point (theme_test.go).
-	accentGreen   = ui.Hex("#07c160")
-	accentPress   = ui.Hex("#059a4c")
+	accentGreen   = ui.Hex("#58be6a")
+	accentPress   = ui.Hex("#459a54")
 	accentOnGreen = ui.Hex("#ffffff")
 )
-
-// bubbleTint is how much of the accent a message the reader sent leans on, over
-// the page's own gray. 14% reads as a different surface on both appearances
-// while the text keeps its contrast (theme_test.go).
-const bubbleTint = 0.14
 
 // palette is one appearance's faces, before the tokens name them: what a screen
 // sits on, what a card stands on, and the green every chosen thing is.
@@ -254,33 +271,43 @@ func phonePalette(t *ui.Theme) palette {
 	}
 }
 
-// phoneTokens returns the phone's scale for one theme. The bubbles are the
-// reader's and the host's sides of a conversation: the reader's leans on the
-// green over the page, so a person can tell who said what before reading a word
-// of it, and the host's is the card the neutral side sits on.
+// phoneTokens returns the phone's scale for one theme.
 func phoneTokens(t *ui.Theme) tokens {
 	p := phonePalette(t)
+	conversationPage := lightConversationPage
+	if t.Dark {
+		conversationPage = p.page
+	}
 	return tokens{
 		Narrowest: 320, WideAt: 600, ListWidth: 280,
 		PagePadding: 16, Gap: 12, GapSmall: 4, GapMid: 8, Section: 24,
-		TapTarget: 44, ButtonRadius: 10, ButtonPadX: 16, BarPadX: 8,
+		TapTarget: 44, ButtonRadius: 10, ButtonPadX: 16, BarPadX: 8, BarEdgeInset: 12,
+		BarSide: 56, BarTitle: 16, ChatHeaderHeight: 54, SearchHeight: 32,
+		ListPadding: 12, ProjectLeading: 42, ProjectRowPadding: 7, ProjectTitle: 15,
+		ProjectTileInset: 2.5, ProjectTileGap: 1.75,
 		RowPadY: 10, RowGap: 2, Hairline: 0.5, NavHeight: 52, NavIcon: 22,
-		CardRadius: 12, CardMargin: 16, CardPadX: 16,
-		RowHeight: 52, RowTallHeight: 72, RowIcon: 24, RowIconGap: 12,
+		CardRadius: 12, CardMargin: 14, CardPadX: 14, CardGap: 22, CardText: 15,
+		RowHeight: 46, RowTallHeight: 72, RowIcon: 22, RowIconGap: 10,
 		Leading:       48,
-		PrimaryHeight: 48, PrimaryRadius: 8, PrimaryInset: 48, PrimaryIcon: 20,
-		EmptyMark: 72, EmptyRadius: 16, EmptyGlyph: 32,
-		BubbleRadius: 16, BubblePad: 12, BubbleGap: 8, BubbleMax: 560,
+		PrimaryHeight: 44, PrimaryRadius: 8, PrimaryInset: 42, PrimaryIcon: 18,
+		EmptyMark: 64, EmptyRadius: 14, EmptyGlyph: 46, PairingGap: 18,
+		ComposerInset: 12, ComposerHeight: 46, ComposerAction: 34, ComposerIcon: 24, ComposerFooterHeight: 36,
+		BubbleRadius: 16, BubblePad: 12, BubbleMax: 560, BubbleWidth: 84,
+		TranscriptInset: 20, TranscriptLineHeight: 1.65, TranscriptMeasure: 560, MessageActionIcon: 16,
+		ActivityTrunk: 5.5, ActivityBend: 6, ActivityIconInset: 24, ActivityIcon: 16,
+		ActivityRowHeight: 34, ActivityRowPad: 4,
 		Caption: 11, Body: 13, Label: 15, Title: 17, Display: 20,
 		Text: p.text, Muted: p.muted, Faint: p.faint,
 		Accent: p.accent, AccentInk: p.ink,
 		AccentFill: p.fill, AccentFillHit: p.fillHit, AccentOn: p.on,
 		Danger: t.Danger,
-		Page:   p.page, Surface: p.surface, Card: p.card,
+		Page:   p.page, ConversationPage: conversationPage, Surface: p.surface, Card: p.card,
 		Hit: p.hit, Border: p.border, Divider: p.divider,
-		Folder:      p.folder,
-		BubbleMine:  p.page.Mix(p.accent, bubbleTint),
-		BubbleTheir: p.card,
+		Folder:       p.folder,
+		FolderTop:    ui.Hex("#a1d5fa"),
+		FolderBottom: ui.Hex("#78b5e4"),
+		FolderTab:    ui.Hex("#6aa5d8"),
+		BubbleMine:   p.card,
 	}
 }
 

@@ -1,7 +1,7 @@
 package main
 
 // 新手机第一次配对：手上没有任何令牌，经中继的配对流把宿主签发的码换成设备
-// 令牌，令牌立刻写进 connect.json，并且记住的是中继地址与宿主标识。
+// 令牌，令牌立刻写进 hosts.json，绑定中继地址携带的宿主标识。
 //
 // 这里跑的是生产代码的 link.open 与 pairTunnelDialer；中继与宿主都是回环上
 // 的真实进程内实现，宿主是真实的 remote.Server，所以配对码的规则没有被伪造。
@@ -30,11 +30,17 @@ func TestPairingThroughTheRelaySavesTheToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = core.Close() })
+	var connection *relay.Conn
 	handler, err := remote.Server{
 		Core:    core,
 		Devices: fixture.devices,
 		Meta:    remote.HostMeta{ID: fixture.hostID, Name: "Mobile pairing host"},
 		BootID:  "pair-boot",
+		OnDevicesChanged: func() {
+			if err := connection.SyncGrants(fixture.devices.RelayGrants()); err != nil {
+				t.Error(err)
+			}
+		},
 	}.Handler()
 	if err != nil {
 		t.Fatal(err)
@@ -43,7 +49,7 @@ func TestPairingThroughTheRelaySavesTheToken(t *testing.T) {
 	// 宿主必须真的看到一条被标记成 pairing 的流：这是中继唯一的无令牌入口，
 	// 宿主据此把请求限制在 POST /v1/pair。
 	pairs := make(chan bool, 4)
-	serveHostWatchingStreams(t, fixture, handler, certificate, func(stream relay.Stream) {
+	connection = serveHostWatchingStreams(t, fixture, handler, certificate, func(stream relay.Stream) {
 		pairs <- stream.Pair()
 	})
 
@@ -61,11 +67,12 @@ func TestPairingThroughTheRelaySavesTheToken(t *testing.T) {
 	phone := newLink()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	client, token, err := phone.open(ctx, address, code, "Relay pairing phone")
+	client, err := phone.open(ctx, address, code, "Relay pairing phone", "")
 	if err != nil {
 		t.Fatalf("pair through the relay: %v", err)
 	}
 	defer client.Close()
+	token := client.DeviceToken()
 	if token == "" {
 		t.Fatal("pairing returned no token")
 	}
@@ -87,14 +94,15 @@ func TestPairingThroughTheRelaySavesTheToken(t *testing.T) {
 		t.Fatal("the host never saw the pairing stream")
 	}
 
-	saved, err := loadCredentials()
+	bindings, err := readBindings()
 	if err != nil {
 		t.Fatalf("load saved credentials: %v", err)
 	}
-	if saved.Token != token {
-		t.Fatalf("saved token = %q, want the one pairing issued", saved.Token)
+	saved, ok := bindings.get(address)
+	if !ok || saved.Token != token || saved.ID != fixture.hostID {
+		t.Fatal("the exact relay endpoint did not keep its issued credential")
 	}
-	if saved.HostID != fixture.hostID || saved.Host != address {
-		t.Fatalf("saved credential = %+v, want the relay address and host id", saved)
+	if saved.Name != "Mobile pairing host" {
+		t.Fatalf("binding name = %q, want the name published by the host", saved.Name)
 	}
 }

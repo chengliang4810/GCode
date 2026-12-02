@@ -3,6 +3,8 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -12,12 +14,13 @@ import (
 	"gcode/internal/transcript"
 )
 
-// lazyDomains are the four snapshot sections a phone reads on its own when it
+// lazyDomains are the snapshot sections a phone reads on its own when it
 // opens a conversation. The shell snapshot carries sessions, groups and message
-// bodies only; runs, queue, background tasks and metrics are lazy, and a phone
+// bodies only; runs, queue, background tasks, usage and metrics are lazy, and a phone
 // that never reads them has no status line, no queue and no speed to show.
 var lazyDomains = []contracts.PatchDomain{
 	contracts.DomainMetrics, contracts.DomainRuns, contracts.DomainQueue, contracts.DomainBackgroundTasks,
+	contracts.DomainContextUsage,
 }
 
 // adoptDomain folds one lazy domain read into the projection.
@@ -52,6 +55,12 @@ func (m *mirror) adoptDomain(domain contracts.PatchDomain, value json.RawMessage
 			return fmt.Errorf("read background tasks: %w", err)
 		}
 		m.state.BackgroundTasks = tasks
+	case contracts.DomainContextUsage:
+		var usage map[string]contracts.ContextUsage
+		if err := json.Unmarshal(value, &usage); err != nil {
+			return fmt.Errorf("read context usage: %w", err)
+		}
+		m.state.ContextUsage = usage
 	default:
 		return fmt.Errorf("no lazy read for domain %q", domain)
 	}
@@ -127,6 +136,32 @@ func (m *mirror) apply(event contracts.Event) (bool, error) {
 		clear(m.text)
 	}
 	return true, nil
+}
+
+// Scoped snapshots are authoritative for message bodies in the requested
+// conversation. An omitted conversation outside the scope keeps its cached
+// preview, provided the host still lists that conversation.
+func (m *mirror) applyScoped(event contracts.Event, scope []string) (bool, error) {
+	if event.Snapshot == nil || event.MessagesUnchanged || len(scope) == 0 || len(m.state.Messages) == 0 {
+		return m.apply(event)
+	}
+	snapshot := *event.Snapshot
+	snapshot.Messages = maps.Clone(snapshot.Messages)
+	for _, session := range snapshot.Sessions {
+		if slices.Contains(scope, session.ID) {
+			continue
+		}
+		messages, cached := m.state.Messages[session.ID]
+		if !cached {
+			continue
+		}
+		if snapshot.Messages == nil {
+			snapshot.Messages = make(map[string][]contracts.Message)
+		}
+		snapshot.Messages[session.ID] = messages
+	}
+	event.Snapshot = &snapshot
+	return m.apply(event)
 }
 
 // upsertMessage replaces or appends one whole message. A host sends a message
@@ -231,11 +266,14 @@ func cloneMessage(message contracts.Message) contracts.Message {
 
 // sessionRow is one line of the conversation list.
 type sessionRow struct {
-	ID       string
-	Title    string
-	Subtitle string
-	Unread   bool
-	Updated  time.Time
+	ID          string
+	ProjectID   string
+	Title       string
+	Preview     string
+	StatusLabel string
+	Unread      bool
+	Updated     time.Time
+	pinOrder    int
 }
 
 // sessionRows projects the host's conversations into the list the phone shows:
@@ -244,20 +282,36 @@ type sessionRow struct {
 // for the person holding the phone.
 func sessionRows(state contracts.Snapshot) []sessionRow {
 	rows := make([]sessionRow, 0, len(state.Sessions))
-	for _, session := range state.Sessions {
-		if session.Archived || session.SideChat || session.ParentSessionID != "" || session.SubagentType != "" {
+	active := map[string]contracts.Run{}
+	for _, run := range state.Runs {
+		if run.Status != contracts.RunStatusRunning && run.Status != contracts.RunStatusStopping {
 			continue
 		}
+		if previous, ok := active[run.SessionID]; !ok || run.StartedAt.After(previous.StartedAt) {
+			active[run.SessionID] = run
+		}
+	}
+	for _, session := range state.Sessions {
+		if session.Archived || !session.TopLevel() {
+			continue
+		}
+		order := -1
+		if session.Pinned {
+			order = session.PinOrder
+		}
 		rows = append(rows, sessionRow{
-			ID:       session.ID,
-			Title:    sessionTitle(session),
-			Subtitle: sessionSubtitle(len(state.Messages[session.ID]), session.ModelID),
-			Unread:   session.Unread,
-			Updated:  session.UpdatedAt,
+			ID:          session.ID,
+			ProjectID:   session.ProjectID,
+			Title:       sessionTitle(session),
+			Preview:     latestMessagePreview(state.Messages[session.ID]),
+			StatusLabel: sessionStatusLabel(session, active[session.ID].Status),
+			Unread:      session.Unread,
+			Updated:     session.UpdatedAt,
+			pinOrder:    order,
 		})
 	}
 	sort.SliceStable(rows, func(i, j int) bool {
-		pinnedI, pinnedJ := pinnedOrder(state.Sessions, rows[i].ID), pinnedOrder(state.Sessions, rows[j].ID)
+		pinnedI, pinnedJ := rows[i].pinOrder, rows[j].pinOrder
 		if (pinnedI >= 0) != (pinnedJ >= 0) {
 			return pinnedI >= 0
 		}
@@ -270,18 +324,6 @@ func sessionRows(state contracts.Snapshot) []sessionRow {
 		return rows[i].ID < rows[j].ID
 	})
 	return rows
-}
-
-func pinnedOrder(sessions []contracts.Session, id string) int {
-	for _, session := range sessions {
-		if session.ID == id {
-			if !session.Pinned {
-				return -1
-			}
-			return session.PinOrder
-		}
-	}
-	return -1
 }
 
 // activeRunStatus is the status of the run the host is still working on in one
@@ -312,63 +354,89 @@ func sessionTitle(session contracts.Session) string {
 	return session.ID
 }
 
-// sessionSubtitle says what the conversation is without a separator symbol:
-// the interface-copy rule forbids middle dots inside interface text.
-func sessionSubtitle(messages int, model string) string {
+// Session headers remain authoritative even when the phone has no body cache.
+// Idle without an outcome is indistinguishable from a conversation whose
+// earlier state is unknown, so it carries no status subtitle.
+func sessionStatusLabel(session contracts.Session, run string) string {
 	switch {
-	case messages == 0 && model == "":
-		return ""
-	case messages == 0:
-		return model
-	case model == "":
-		return fmt.Sprintf("%d messages", messages)
+	case run == contracts.RunStatusStopping:
+		return "Stopping…"
+	case session.Status == contracts.AwaitingInput:
+		return "Awaiting input"
+	case run == contracts.RunStatusRunning || session.Status == contracts.Working:
+		return "Running"
+	case session.Status == contracts.Errored || session.LastOutcome == contracts.RunStatusFailed:
+		return "Failed"
+	case session.LastOutcome == contracts.RunStatusCompleted:
+		return "Completed"
+	case session.LastOutcome == contracts.RunStatusInterrupted:
+		return "Interrupted"
 	default:
-		return fmt.Sprintf("%d messages, %s", messages, model)
+		return ""
 	}
 }
 
-// transcriptRow is one message as the phone draws it: the reply in a bubble and
-// every step of work as a row of its own, kept in the order the host sent them.
-// The projection comes from internal/transcript, the same one the desktop draws,
-// so a step is named the same on both (survey.md §7).
+// transcriptRow holds a continuation-joined entry and its shared layout.
 type transcriptRow struct {
-	ID     string
-	Author string
-	// Text is every reply paragraph joined, which is what the copy entry takes.
-	Text  string
-	Parts []transcript.Part
+	contracts.Message
+	Text       string
+	Layout     []transcript.LayoutRow
+	Prompts    []transcript.Row
+	HideFooter bool
 }
 
 // transcriptRows projects the newest messages of one conversation. History
 // older than transcriptLimit stays on the host: a phone screen that built
 // thousands of rows per frame could not hold 60 Hz (docs/mobile-client.md §4).
-//
-// One message becomes at most one bubble's worth of reply text plus a row per
-// step, interleaved as they happened. A message with neither projects nothing.
-func transcriptRows(messages []contracts.Message) []transcriptRow {
+func transcriptRows(messages []contracts.Message, compact bool) []transcriptRow {
 	if len(messages) > transcriptLimit {
 		messages = messages[len(messages)-transcriptLimit:]
 	}
-	rows := make([]transcriptRow, 0, len(messages))
-	for _, message := range messages {
-		row := transcriptRow{
-			ID:     message.ID,
-			Author: authorLabel(message.Role),
-			Parts:  transcript.Parts(message.Blocks, message.Streaming),
-		}
-		var text strings.Builder
-		for _, part := range row.Parts {
-			if part.Row == nil {
-				text.WriteString(part.Text)
+	entries := transcript.Entries(messages)
+	rows := make([]transcriptRow, 0, len(entries))
+	for _, entry := range entries {
+		row := transcriptRow{Message: entry}
+		var text []string
+		for _, block := range entry.Blocks {
+			if block.Kind == "text" && strings.TrimSpace(block.Text) != "" {
+				text = append(text, block.Text)
 			}
 		}
-		row.Text = text.String()
-		if row.Text == "" && len(row.Parts) == 0 {
-			continue
+		row.Text = strings.Join(text, "\n\n")
+		row.Layout = transcript.LayoutRows(entry, compact && entry.Role == "assistant")
+		// Desktop has a dedicated composer tray. Keep these host prompts readable
+		// on phones that do not have that tray yet.
+		for _, block := range entry.Blocks {
+			if block.Kind == "todo" || block.Kind == "todos" || block.Tool != nil && block.Tool.IsQuestion() && !block.Tool.Failed() {
+				if prompt, ok := transcript.RowOf(block, false); ok {
+					row.Prompts = append(row.Prompts, prompt)
+				}
+			}
 		}
 		rows = append(rows, row)
 	}
+	// The host stamps every message of a finished turn with its wall time.
+	// The final textual reply is where the reader sees that turn's footer.
+	var timedTurns map[string]struct{}
+	for i := len(rows) - 1; i >= 0; i-- {
+		row := &rows[i]
+		if row.TurnID == "" || !row.hasReplyFooter() {
+			continue
+		}
+		if _, seen := timedTurns[row.TurnID]; seen {
+			row.HideFooter = true
+			continue
+		}
+		if timedTurns == nil {
+			timedTurns = make(map[string]struct{})
+		}
+		timedTurns[row.TurnID] = struct{}{}
+	}
 	return rows
+}
+
+func (row transcriptRow) hasReplyFooter() bool {
+	return row.Role == "assistant" && !row.Streaming && !row.HideFooter && row.DurationMS > 0 && row.Text != ""
 }
 
 func authorLabel(role string) string {

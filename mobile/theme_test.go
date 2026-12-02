@@ -8,9 +8,9 @@ import (
 )
 
 // The phone's faces are the reference's palette, measured off its screenshots
-// (docs/investigations/baocode-reference-2026-12-01/reference.md §7), so every
+// (the six supplied portrait screenshots), so every
 // appearance the system can hand the app has to keep its text readable on them:
-// a message on the green's tint and on the card alike. These tests are the guard
+// a message in its bubble and on the page alike. These tests are the guard
 // on the token file: they say what a face must satisfy, not which gray it is.
 
 // appearances is every theme the app can be given: the system's light and dark.
@@ -18,12 +18,12 @@ func appearances() map[string]*ui.Theme {
 	return map[string]*ui.Theme{"light": ui.LightTheme(), "dark": ui.DarkTheme()}
 }
 
-func TestBubbleTextStaysReadableInEveryAppearance(t *testing.T) {
+func TestTranscriptTextStaysReadableInEveryAppearance(t *testing.T) {
 	for name, theme := range appearances() {
 		k := phoneTokens(theme)
-		for face, color := range map[string]ui.Color{"the reader's": k.BubbleMine, "the host's": k.BubbleTheir} {
+		for face, color := range map[string]ui.Color{"the reader's bubble": k.BubbleMine, "the reply's page": k.ConversationPage} {
 			if got := contrastRatio(k.Text, color); got < 4.5 {
-				t.Errorf("%s: text on %s bubble is %g:1, want at least 4.5", name, face, got)
+				t.Errorf("%s: text on %s is %g:1, want at least 4.5", name, face, got)
 			}
 		}
 		// The caption on the page, not on the bubble: the author line and
@@ -105,28 +105,14 @@ func TestEveryTileToneCarriesItsWhiteInitial(t *testing.T) {
 	}
 }
 
-// A bubble that is the page's own color is not a bubble: on both appearances
-// the two faces have to be apart from the page and from each other, or the
-// reader cannot see who said what without reading the author line.
-func TestTheTwoBubblesStandApartFromThePageAndEachOther(t *testing.T) {
+func TestSentBubbleStandsApartFromThePage(t *testing.T) {
 	for name, theme := range appearances() {
 		k := phoneTokens(theme)
-		if d := channelGap(k.BubbleMine, k.Page); d < 8 {
+		if d := channelGap(k.BubbleMine, k.ConversationPage); d < 8 {
 			t.Errorf("%s: the reader's bubble is %d from the page, want at least 8", name, d)
 		}
-		if d := channelGap(k.BubbleTheir, k.Page); d < 8 {
-			t.Errorf("%s: the host's bubble is %d from the page, want at least 8", name, d)
-		}
-		if d := channelGap(k.BubbleMine, k.BubbleTheir); d < 8 {
-			t.Errorf("%s: the two bubbles are %d apart, want at least 8", name, d)
-		}
-		// The reader's side leans on the green, the host's is the neutral
-		// card: a person reads the side from the hue before the author line.
-		if !(k.BubbleMine.G > k.BubbleMine.R && k.BubbleMine.G > k.BubbleMine.B) {
-			t.Errorf("%s: the reader's bubble does not carry the accent's green", name)
-		}
-		if d := abs(int(k.BubbleTheir.B) - int(k.BubbleTheir.R)); d > 3 {
-			t.Errorf("%s: the host's bubble is not neutral: %d channels apart", name, d)
+		if k.BubbleMine != k.Card {
+			t.Errorf("%s: the reader's bubble is %v, want the card surface %v", name, k.BubbleMine, k.Card)
 		}
 	}
 }
@@ -153,14 +139,8 @@ func TestThePhoneKeepsOneScale(t *testing.T) {
 	if k.RowTallHeight <= k.RowHeight {
 		t.Errorf("a two-line row is %g DIP, not taller than the %g DIP one-line row", k.RowTallHeight, k.RowHeight)
 	}
-	// A card stands at the window's edge, so its margin is the page's: the
-	// measured 16 is both. Its own padding is the same 16 again, which is
-	// where the icon starts and the hairline under a row begins.
-	if k.CardMargin != k.PagePadding {
-		t.Errorf("a card's margin is %g DIP, the page's padding %g: the reference stands both at 16", k.CardMargin, k.PagePadding)
-	}
-	if k.CardPadX != k.PagePadding {
-		t.Errorf("a card's padding is %g DIP, the reference measures 16 inside it too", k.CardPadX)
+	if k.CardMargin != k.CardPadX {
+		t.Errorf("settings card margin %g and padding %g should match", k.CardMargin, k.CardPadX)
 	}
 	// The primary action's corner is the measured 8, not half its height:
 	// the first pass guessed a pill and the reference's corner trace says
@@ -235,8 +215,8 @@ func TestTheLayoutSitsOnOneGrid(t *testing.T) {
 		"PrimaryHeight": k.PrimaryHeight, "PrimaryRadius": k.PrimaryRadius,
 		"PrimaryInset": k.PrimaryInset, "PrimaryIcon": k.PrimaryIcon,
 		"EmptyMark": k.EmptyMark, "EmptyRadius": k.EmptyRadius, "EmptyGlyph": k.EmptyGlyph,
-		"BubbleRadius": k.BubbleRadius, "BubblePad": k.BubblePad, "BubbleGap": k.BubbleGap,
-		"BubbleMax": k.BubbleMax,
+		"BubbleRadius": k.BubbleRadius, "BubblePad": k.BubblePad, "BubbleMax": k.BubbleMax,
+		"TranscriptInset": k.TranscriptInset, "TranscriptMeasure": k.TranscriptMeasure, "MessageActionIcon": k.MessageActionIcon,
 		"Narrowest": k.Narrowest, "WideAt": k.WideAt, "ListWidth": k.ListWidth,
 	}
 	for name, value := range grid {
@@ -271,23 +251,26 @@ func TestTheMeasuredReadingsAreTheTokens(t *testing.T) {
 		got, want float32
 	}{
 		{"PagePadding", k.PagePadding, 16},
-		{"CardPadX", k.CardPadX, 16},
+		{"CardPadX", k.CardPadX, 14},
+		{"CardMargin", k.CardMargin, 14},
+		{"CardGap", k.CardGap, 22},
+		{"CardText", k.CardText, 15},
 		{"Section", k.Section, 24},
-		{"RowHeight", k.RowHeight, 52},
+		{"RowHeight", k.RowHeight, 46},
 		{"RowTallHeight", k.RowTallHeight, 72},
 		{"Leading", k.Leading, 48},
-		{"PrimaryHeight", k.PrimaryHeight, 48},
-		{"PrimaryInset", k.PrimaryInset, 48},
+		{"PrimaryHeight", k.PrimaryHeight, 44},
+		{"PrimaryInset", k.PrimaryInset, 42},
 		{"PrimaryRadius", k.PrimaryRadius, 8},
 		{"CardRadius", k.CardRadius, 12},
-		{"EmptyMark", k.EmptyMark, 72},
-		{"EmptyRadius", k.EmptyRadius, 16},
+		{"EmptyMark", k.EmptyMark, 64},
+		{"EmptyRadius", k.EmptyRadius, 14},
 		{"NavHeight", k.NavHeight, 52},
 		{"NavIcon", k.NavIcon, 22},
 		{"Display", k.Display, 20},
 	} {
 		if reading.got != reading.want {
-			t.Errorf("%s is %g DIP, the measured reading is %g (docs/investigations/baocode-reference-2026-12-01/reference.md §7)", reading.name, reading.got, reading.want)
+			t.Errorf("%s is %g DIP, the measured reading is %g (the six supplied portrait screenshots)", reading.name, reading.got, reading.want)
 		}
 	}
 	if got := 2*k.RowPadY + k.RowGap; got == k.RowHeight {

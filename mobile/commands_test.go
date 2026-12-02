@@ -96,7 +96,7 @@ func TestCreatingAConversationFromThePhoneOpensIt(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	id, err := phone.createConversation(ctx)
+	id, err := phone.createConversation(ctx, "")
 	if err != nil {
 		t.Fatalf("create a conversation: %v", err)
 	}
@@ -136,11 +136,11 @@ func TestCreatingTwiceMakesTwoConversations(t *testing.T) {
 	before := len(phone.sessions())
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	first, err := phone.createConversation(ctx)
+	first, err := phone.createConversation(ctx, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := phone.createConversation(ctx)
+	second, err := phone.createConversation(ctx, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,23 +189,31 @@ func TestTranscriptOffersStopOnlyWhileTheHostRunsATurn(t *testing.T) {
 	a.openSession = "s1"
 
 	tt := build(t, a)
-	if !tt.HasText(a.t("Stop")) {
+	if _, ok := tt.AccessByRole(ui.RoleButton, a.t("Stop")); !ok {
 		t.Fatalf("a running conversation has no stop entry: %v", tt.Texts())
 	}
-	if !tt.HasText(a.t("Send")) {
-		t.Fatalf("the composer lost its send button: %v", tt.Texts())
+	if _, ok := tt.AccessByRole(ui.RoleButton, a.t("Send")); ok {
+		t.Fatal("the running conversation offers to send an empty draft")
+	}
+	a.conversationNavigation("s1").draft = "Follow up"
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleButton, a.t("Send")); !ok {
+		t.Fatalf("the composer cannot queue a nonempty draft: %v", tt.Texts())
 	}
 
 	a.link.mirror.state.Runs[0].Status = contracts.RunStatusStopping
 	tt.Frame()
-	if !tt.HasText(a.t("Stopping…")) {
+	if stop, ok := tt.AccessByRole(ui.RoleButton, a.t("Stopping…")); !ok || !stop.Disabled {
 		t.Fatalf("a stopping conversation does not say so: %v", tt.Texts())
 	}
 
 	a.link.mirror.state.Runs[0].Status = contracts.RunStatusCompleted
 	tt.Frame()
-	if tt.HasText(a.t("Stop")) || tt.HasText(a.t("Stopping…")) {
+	if _, ok := tt.AccessByRole(ui.RoleButton, a.t("Stop")); ok {
 		t.Fatalf("a settled conversation still offers to stop: %v", tt.Texts())
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, a.t("Stopping…")); ok {
+		t.Fatal("a settled conversation still has a stopping button")
 	}
 }
 
@@ -221,13 +229,12 @@ func TestSessionsScreenOffersANewConversationAtEveryShape(t *testing.T) {
 	} {
 		t.Run(size.name, func(t *testing.T) {
 			a := newApp()
+			a.link.phase = phaseLive
 			a.link.mirror.state = contracts.Snapshot{Sessions: []contracts.Session{{ID: "s1", Title: "Fix the build", UpdatedAt: time.Now()}}}
 			a.screen = screenSessions
 			tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, size.w, size.h)
 			tt.Frame()
-			if !tt.HasText(a.t("New")) {
-				t.Fatalf("the list lost its new-conversation entry at %s: %v", size.name, tt.Texts())
-			}
+			buttonBox(t, tt, a.t("New conversation"))
 		})
 	}
 }

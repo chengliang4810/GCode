@@ -191,8 +191,8 @@ func TestSessionRowsOrderAndFilter(t *testing.T) {
 	if strings.Join(ids, ",") != strings.Join(want, ",") {
 		t.Fatalf("rows = %v, want %v", ids, want)
 	}
-	if rows[1].Subtitle != "2 messages" {
-		t.Fatalf("subtitle = %q", rows[1].Subtitle)
+	if rows[1].Preview != "b" {
+		t.Fatalf("latest message preview = %q", rows[1].Preview)
 	}
 	if rows[3].Title != "untitled" {
 		t.Fatalf("an untitled session must fall back to its id: %q", rows[3].Title)
@@ -209,7 +209,7 @@ func TestTranscriptRowsCapAndSummarizeBlocks(t *testing.T) {
 			Blocks:    []contracts.Block{textBlock("b", "text")},
 		})
 	}
-	rows := transcriptRows(messages)
+	rows := transcriptRows(messages, false)
 	if len(rows) != transcriptLimit {
 		t.Fatalf("rows = %d, want the newest %d", len(rows), transcriptLimit)
 	}
@@ -225,28 +225,20 @@ func TestTranscriptRowsCapAndSummarizeBlocks(t *testing.T) {
 			}},
 		},
 	}}
-	rows = transcriptRows(tooled)
+	rows = transcriptRows(tooled, false)
 	if len(rows) != 1 || rows[0].Text != "done" {
 		t.Fatalf("text block was not kept: %+v", rows)
 	}
-	// 每一步都是自己的一行，并且保持宿主给的顺序：正文、工具、提问。
-	if len(rows[0].Parts) != 3 {
-		t.Fatalf("parts = %+v", rows[0].Parts)
+	row := rows[0]
+	if len(row.Layout) != 2 || row.Layout[0].Block == nil || row.Layout[0].Block.Text != "done" ||
+		len(row.Layout[1].Activity) != 1 || row.Layout[1].Activity[0].ID != "c" {
+		t.Fatalf("expected body followed by a tool group, got %+v", row.Layout)
 	}
-	if rows[0].Parts[0].Row != nil || rows[0].Parts[0].Text != "done" {
-		t.Fatalf("the reply lost its place: %+v", rows[0].Parts[0])
+	if len(row.Prompts) != 1 || row.Prompts[0].Label != "Question" || row.Prompts[0].Detail != "Language" {
+		t.Fatalf("question projection = %+v", row.Prompts)
 	}
-	if rows[0].Parts[1].Row == nil || rows[0].Parts[1].Row.Label != "Tool" {
-		t.Fatalf("tool part = %+v", rows[0].Parts[1])
-	}
-	if rows[0].Parts[2].Row == nil || rows[0].Parts[2].Row.Label != "Question" {
-		t.Fatalf("question part = %+v", rows[0].Parts[2])
-	}
-	if rows[0].Parts[2].Row.Detail != "Language" {
-		t.Fatalf("question detail = %q", rows[0].Parts[2].Row.Detail)
-	}
-	if rows[0].Author != "GCode" {
-		t.Fatalf("author = %q", rows[0].Author)
+	if row.Role != "assistant" {
+		t.Fatalf("role = %q", row.Role)
 	}
 }
 
@@ -289,7 +281,7 @@ func TestMirrorKeepsTranscriptWhenTheFrameCarriesNoBodies(t *testing.T) {
 	if _, err := m.apply(contracts.Event{Kind: "state.changed", Revision: 5, Snapshot: &frame, MessagesUnchanged: true}); err != nil {
 		t.Fatal(err)
 	}
-	rows := transcriptRows(m.state.Messages["s1"])
+	rows := transcriptRows(m.state.Messages["s1"], false)
 	if len(rows) != 1 || rows[0].Text != "the library has three books" {
 		t.Fatalf("a frame that carried no bodies cleared the transcript: %+v", rows)
 	}
@@ -298,7 +290,7 @@ func TestMirrorKeepsTranscriptWhenTheFrameCarriesNoBodies(t *testing.T) {
 	if _, err := m.apply(contracts.Event{Kind: "message.changed", SessionID: "s1", Revision: 6, Message: &next}); err != nil {
 		t.Fatal(err)
 	}
-	if rows := transcriptRows(m.state.Messages["s1"]); len(rows) != 2 || rows[1].Text != "added Neuromancer" {
+	if rows := transcriptRows(m.state.Messages["s1"], false); len(rows) != 2 || rows[1].Text != "added Neuromancer" {
 		t.Fatalf("the reply after the frame was lost: %+v", rows)
 	}
 }

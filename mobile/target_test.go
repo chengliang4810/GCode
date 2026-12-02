@@ -111,30 +111,6 @@ func TestParseTargetExplainsItself(t *testing.T) {
 	}
 }
 
-// TestRelayAndDirectAddressesOfOneHostNameTheSameIdentity is why a paired phone
-// keeps its token when it moves to the relay: the host id is the identity, and
-// both spellings resolve to it.
-func TestRelayAndDirectAddressesOfOneHostNameTheSameIdentity(t *testing.T) {
-	relay, err := parseTarget("wss://gcode.yixi.top:27656#abc123")
-	if err != nil {
-		t.Fatalf("parse relay address: %v", err)
-	}
-	saved := credentials{Host: "https://gcode.yixi.top:27655", Token: "t", HostID: "abc123"}
-	if !sameHost(saved, relay) {
-		t.Fatal("a host paired over a direct connection was not recognised through its relay")
-	}
-	if sameHost(credentials{Host: "wss://other:1#zzz", Token: "t", HostID: "zzz"}, relay) {
-		t.Fatal("a different host id was accepted")
-	}
-	// A phone that paired over a direct address has no host id to compare: that
-	// address carried none. It must still reach its host through the relay,
-	// because the host answers for the token, not the phone for the identity.
-	older := credentials{Host: "https://gcode.yixi.top:27655", Token: "t"}
-	if !sameHost(older, relay) {
-		t.Fatal("a credential saved by direct pairing could not move to the relay")
-	}
-}
-
 // 手机显示的宿主名来自地址本身：中继地址的 #宿主标识 优先，直连只报主机名。
 // 这是列表页那行“宿主 …”的唯一定义，地址为空（未连接）时留空，让界面不显示。
 func TestHostLabelNamesTheRelayIdentityOrTheHostName(t *testing.T) {

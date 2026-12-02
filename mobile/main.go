@@ -6,23 +6,29 @@ package main
 
 import (
 	"log"
+	"runtime"
 	"strings"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"gcode/internal/contracts"
 	"gcode/internal/i18n"
+	"gcode/internal/mobileqrscan"
 )
 
 func main() {
 	a := newApp()
+	if runtime.GOOS == "android" {
+		a.scanPairingCode = mobileqrscan.Scan
+	}
 	a.link.onChanged(a.repaint)
 	// A link opens a screen without the phone's keyboard: gcode://framegate
 	// reaches the frame gate scene, gcode://connect?host=…&code=… fills in the
-	// connect screen and connects. Both are how a run reaches a screen on a
+	// connect screen for review. Both are how a run reaches a screen on a
 	// device no one is tapping.
 	mygo.App.OnOpenURL(func(url string) {
-		if link, ok := parseConnectLink(url); ok {
+		if link, ok := contracts.ParseConnectLink(url); ok {
 			a.handleConnectLink(link)
 			return
 		}
@@ -47,23 +53,38 @@ func main() {
 		// is set to (locale.go appLanguages). A phone bought in Chinese opened
 		// in English for that reason alone (after.md §5).
 		mygo.App.SetLanguages(i18n.Native(i18n.Chinese), i18n.Native(i18n.English))
-		a.language = startupLanguage(mygo.App.ChosenLocale(), phoneLanguage())
+		chosen := mygo.App.ChosenLocale()
+		if chosen != "" {
+			a.phone.locale = i18n.Normalize(chosen)
+		}
+		a.language = startupLanguage(chosen, phoneLanguage())
+		a.loadPhonePreferences()
 		a.win = mygo.NewWindow(mygo.WindowOptions{
 			Title:   "GCode",
 			Width:   420,
 			Height:  860,
-			Content: ui.View(a.view),
+			Content: ui.View(a.windowView),
+		})
+		mygo.App.OnLocaleChanged(func(locale string) {
+			a.update(func() { a.language = i18n.Normalize(locale) })
 		})
 		if a.pendingGate {
 			a.pendingGate = false
 			a.screen = screenGate
 			a.startGate()
 		}
-		a.applyPendingConnect()
+		a.startDevices()
 	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+func (a *app) windowView(c *ui.Context) {
+	// MyGo keeps the controls inside the safe area. Its root still paints
+	// behind Android's transparent status and navigation bars.
+	c.Root().Background(phonePalette(c.Theme()).page)
+	a.view(c)
 }
 
 // startupLanguage is the language the first frame is drawn in. ChosenLocale is

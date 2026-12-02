@@ -137,8 +137,8 @@ func TestTheSettingsPageIsTheReferencesCards(t *testing.T) {
 	if got := runs[0][0]; got != float32(barHeight)+k.CardMargin {
 		t.Errorf("the first card starts at %g DIP, want %g under the bar", got, float32(barHeight)+k.CardMargin)
 	}
-	if got := runs[1][0] - runs[0][1]; got != k.Section {
-		t.Errorf("the next card starts %g DIP after the first ends, the reference's section is %g", got, k.Section)
+	if got := runs[1][0] - runs[0][1]; got != k.CardGap {
+		t.Errorf("the next card starts %g DIP after the first ends, the reference's section is %g", got, k.CardGap)
 	}
 }
 
@@ -153,7 +153,7 @@ func TestASettingsRowIsTheMeasuredHeightAndHairline(t *testing.T) {
 	tt.Frame()
 	k := phoneTokens(ui.LightTheme())
 
-	title, ok := tt.Find(a.t("Connect to your host"))
+	title, ok := tt.Find(a.t("Paired devices"))
 	if !ok {
 		t.Fatalf("the card's first row is missing: %v", tt.Texts())
 	}
@@ -163,14 +163,14 @@ func TestASettingsRowIsTheMeasuredHeightAndHairline(t *testing.T) {
 	if got := title.Y + title.H/2; got < wantCenter-1 || got > wantCenter+1 {
 		t.Errorf("a card row's label is centered at %g DIP, want the %g of a %g tall row", got, wantCenter, k.RowHeight)
 	}
-	if title.H < 20 {
-		t.Errorf("a card row's label is %g DIP tall, under the 17 pt it takes", title.H)
+	if title.H < 18 {
+		t.Errorf("a card row's label is %g DIP tall, under the 15 pt it takes", title.H)
 	}
 	// The icon sits CardPadX inside the card, in a RowIcon box. The search
 	// starts past the card's edge and stops before the label, so only the ink
 	// of the drawing is measured.
 	iconX := float32(k.CardMargin + k.CardPadX)
-	icon, n := boxOf(tt, 360, iconX-1, title.Y-2, iconX+k.RowIcon+2, title.Y+title.H+2, isNotColor(k.Card))
+	icon, n := boxOf(tt, 360, iconX, wantCenter-k.RowIcon/2, iconX+k.RowIcon, wantCenter+k.RowIcon/2, isNotColor(k.Card))
 	if n == 0 {
 		t.Fatal("the row draws no icon")
 	}
@@ -199,8 +199,8 @@ func TestASettingsRowIsTheMeasuredHeightAndHairline(t *testing.T) {
 	if at343 != k.Divider {
 		t.Errorf("the hairline stops at 343 DIP before the card's right edge: %v", at343)
 	}
-	if k.CardPadX != 16 || k.RowHeight != 52 {
-		t.Errorf("the card's padding and row are %g/%g, the measured readings are 16/52", k.CardPadX, k.RowHeight)
+	if k.CardPadX != 14 || k.RowHeight != 46 {
+		t.Errorf("the card's padding and row are %g/%g, the measured readings are 14/46", k.CardPadX, k.RowHeight)
 	}
 }
 
@@ -211,26 +211,26 @@ func TestASettingsRowIsTheMeasuredHeightAndHairline(t *testing.T) {
 func TestThePrimaryActionIsTheMeasuredButton(t *testing.T) {
 	a := newApp()
 	a.language = i18n.English
-	a.screen = screenSettings
+	a.screen = screenSessions
 	tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, 360, 800)
 	tt.Frame()
 	k := phoneTokens(ui.LightTheme())
 
-	box := buttonBox(t, tt, a.t("Connect"))
-	if box.W != 264 || box.H != k.PrimaryHeight {
-		t.Errorf("the page's action is %gx%g DIP, want the measured 264x48", box.W, box.H)
+	box := buttonBox(t, tt, a.t("Connect to another device"))
+	if box.W != 276 || box.H != k.PrimaryHeight {
+		t.Errorf("the page's action is %gx%g DIP, want the measured 276x44", box.W, box.H)
 	}
 	if box.X != k.PrimaryInset {
 		t.Errorf("the action starts at %g DIP, the reference stands it %g in", box.X, k.PrimaryInset)
 	}
-	if got := pixel(tt, box.X+40, box.Y+box.H/2); got != k.AccentFill {
+	if got := pixel(tt, box.X+40, box.Y+box.H-6); got != k.AccentFill {
 		t.Errorf("the action's face is %v, want the accent's %v", got, k.AccentFill)
 	}
 	// Two DIP below the top: a radius-8 corner has cut in under 3 DIP, so the
 	// face is green by 12; a radius-24 pill would still be page there. The
 	// button stands in a card, so its corner reveals the card's face.
-	if got := pixel(tt, box.X+2, box.Y+2); got != k.Card {
-		t.Errorf("the action's corner at (2,2) is %v, want the card's %v: the corner is not cut", got, k.Card)
+	if got := pixel(tt, box.X+1, box.Y+1); got != k.Page {
+		t.Errorf("the action's corner at (1,1) is %v, want the page's %v: the corner is not cut", got, k.Page)
 	}
 	if got := pixel(tt, box.X+12, box.Y+2); got != k.AccentFill {
 		t.Errorf("the action's face at (12,2) is %v, want the accent's %v: this is the pill corner the reference does not draw", got, k.AccentFill)
@@ -248,7 +248,7 @@ func TestTheEmptyStatePutsItsMarkAboveItsAction(t *testing.T) {
 	tt.Frame()
 	k := phoneTokens(ui.LightTheme())
 
-	heading, ok := tt.Find(a.t("Not connected to a host."))
+	heading, ok := tt.Find(a.t("No paired computer"))
 	if !ok {
 		t.Fatalf("the empty state has no heading: %v", tt.Texts())
 	}
@@ -276,25 +276,25 @@ func TestTheEmptyStatePutsItsMarkAboveItsAction(t *testing.T) {
 		t.Errorf("the mark's corner at (%g,%g) is %v, want the mark's %v", k.EmptyRadius, k.EmptyRadius, got, k.Muted)
 	}
 
-	if heading.H < 20 {
-		t.Errorf("the empty heading is %g DIP tall, under the 17 pt it takes", heading.H)
+	if heading.H < 18 {
+		t.Errorf("the empty heading is %g DIP tall, under the 15 pt it takes", heading.H)
 	}
-	if gap := heading.Y - (mark.Y + mark.H); gap < k.Section-2 || gap > k.Section+2 {
-		t.Errorf("the heading stands %g DIP under the mark, the reference's gap is %g", gap, k.Section)
+	if gap := heading.Y - (mark.Y + mark.H); gap < k.PairingGap-2 || gap > k.PairingGap+2 {
+		t.Errorf("the heading stands %g DIP under the mark, want %g", gap, k.PairingGap)
 	}
-	detail, ok := tt.Find(a.t("A conversation lives on the host: connect in Settings first."))
+	detail, ok := tt.Find(a.t("Pair GCode on a computer to view and control its conversations from this phone."))
 	if !ok {
 		t.Fatalf("the empty state has no detail: %v", tt.Texts())
 	}
 	if detail.H <= heading.H {
 		t.Errorf("the detail is %g DIP tall, not the two lines at Body the reference draws under the heading", detail.H)
 	}
-	action := buttonBox(t, tt, a.t("Go to settings"))
-	if action.W != 264 || action.H != k.PrimaryHeight {
-		t.Errorf("the empty action is %gx%g DIP, want the measured 264x48", action.W, action.H)
+	action := buttonBox(t, tt, a.t("Connect to another device"))
+	if action.W != 276 || action.H != k.PrimaryHeight {
+		t.Errorf("the empty action is %gx%g DIP, want the measured 276x44", action.W, action.H)
 	}
-	if gap := action.Y - (detail.Y + detail.H); gap < k.Section-6 || gap > k.Section+2 {
-		t.Errorf("the action stands %g DIP under the detail, the reference's gap is %g", gap, k.Section)
+	if gap := action.Y - (detail.Y + detail.H); gap < k.PairingGap-6 || gap > k.PairingGap+2 {
+		t.Errorf("the action stands %g DIP under the detail, want %g", gap, k.PairingGap)
 	}
 	// The block is centered in the room above the navigation, not pinned to
 	// the top: its middle is near the middle of that room.
@@ -302,6 +302,19 @@ func TestTheEmptyStatePutsItsMarkAboveItsAction(t *testing.T) {
 	blockTop, blockBottom := mark.Y, action.Y+action.H
 	if got, want := (blockTop+blockBottom)/2, (float32(barHeight)+navTop)/2; got < want-24 || got > want+24 {
 		t.Errorf("the empty block's middle is %g DIP, the room's is %g", got, want)
+	}
+}
+
+func TestPairingPositionBalancesPortraitSystemInsets(t *testing.T) {
+	a := newApp()
+	a.language = i18n.Chinese
+	tt := ui.NewTester(func(c *ui.Context) { a.windowView(c) }, 360, 800)
+	tt.SetInsets(45, 0, 24, 0)
+	gesture := buttonBox(t, tt, a.t("Connect to another device"))
+	tt.SetInsets(37, 0, 44, 0)
+	buttons := buttonBox(t, tt, a.t("Connect to another device"))
+	if diff := gesture.Y - buttons.Y; diff < -1 || diff > 1 {
+		t.Fatalf("changing system insets moved the pairing button by %g DIP", diff)
 	}
 }
 
@@ -316,7 +329,7 @@ func TestTheBottomNavigationCarriesItsIcons(t *testing.T) {
 	tt.Frame()
 	k := phoneTokens(ui.LightTheme())
 
-	labels := []string{a.t("Conversations"), a.t("Files"), a.t("Settings")}
+	labels := []string{a.t("Conversations"), a.t("Files"), a.t("My settings")}
 	for i, label := range labels {
 		tab := navTab(t, tt, label)
 		chosen := i == tabSettings
@@ -386,40 +399,30 @@ func TestAConversationRowCarriesItsTile(t *testing.T) {
 	tt.Frame()
 	k := phoneTokens(ui.LightTheme())
 
-	row := rowBox(t, tt, "Fix the build")
-	if row.H < k.Leading+2*k.RowPadY-1 || row.H > k.Leading+2*k.RowPadY+3 {
-		t.Errorf("a conversation row is %g DIP tall, want the 48 leading visual plus 10 above and below", row.H)
+	row := rowBox(t, tt, a.t("Conversations")+" (1)")
+	wantHeight := k.ProjectLeading + 2*k.ProjectRowPadding
+	if row.H != wantHeight {
+		t.Errorf("a project row is %g DIP tall, want %g", row.H, wantHeight)
 	}
 	tone := tileTone("Fix the build")
 	tile, n := boxOf(tt, 360, 0, row.Y, k.PagePadding+k.Leading, row.Y+row.H, isColor(tone))
 	if n == 0 {
 		t.Fatalf("the row draws no %v tile", tone)
 	}
-	if tile.W != k.Leading || tile.H != k.Leading {
-		t.Errorf("the tile is %gx%g DIP, want the %g leading square", tile.W, tile.H, k.Leading)
-	}
-	if tile.X != k.PagePadding {
-		t.Errorf("the tile starts at %g DIP, want the page's %g", tile.X, k.PagePadding)
-	}
-	// A corner of the card's radius, and the name's first character in white
-	// on it.
-	if got := pixel(tt, tile.X+1, tile.Y+1); got != k.Page {
-		t.Errorf("the tile's corner at (1,1) is %v, want the page's %v", got, k.Page)
+	if tile.W >= k.ProjectLeading/2 || tile.H >= k.ProjectLeading/2 || tile.X < k.ListPadding {
+		t.Errorf("the chat marker should fit inside the upper-left mosaic cell: %+v", tile)
 	}
 	if _, white := boxOf(tt, 360, tile.X, tile.Y, tile.X+tile.W, tile.Y+tile.H, isColor(k.AccentOn)); white == 0 {
 		t.Error("the tile carries no white initial")
 	}
-	name, ok := tt.Find("Fix the build")
+	name, ok := tt.Find(a.t("Conversations") + " (1)")
 	if !ok {
 		t.Fatalf("the row lost its name: %v", tt.Texts())
 	}
-	if name.H < 24 {
-		t.Errorf("a conversation's name is %g DIP tall, under the 20 pt Display it takes", name.H)
+	if want := k.ListPadding + k.ProjectLeading + k.RowIconGap; name.X != want {
+		t.Errorf("the name starts at %g DIP, want %g", name.X, want)
 	}
-	if name.X != tile.X+tile.W+k.RowIconGap {
-		t.Errorf("the name starts at %g DIP, want %g: the measured 76", name.X, tile.X+tile.W+k.RowIconGap)
-	}
-	timeBox, ok := tt.Find(i18n.Duration(a.language, 0))
+	timeBox, ok := tt.Find(a.activityTime(a.link.projects()[0].Updated))
 	if !ok {
 		t.Fatalf("the row has no time: %v", tt.Texts())
 	}
@@ -437,9 +440,9 @@ func TestTheFilesRowsWearTheFolder(t *testing.T) {
 	a := newApp()
 	a.language = i18n.English
 	a.screen = screenFiles
-	a.openSession = "s1"
+	a.fileProjectID = "books"
 	a.files = filesState{
-		session: "s1", root: "/srv/books", loaded: true,
+		root: "/srv/books", loaded: true,
 		files: []contracts.File{
 			{ID: "f1", Path: "src", Name: "src", Kind: "directory"},
 			{ID: "f3", Path: "README.md", Name: "README.md", Kind: "file"},
@@ -451,22 +454,22 @@ func TestTheFilesRowsWearTheFolder(t *testing.T) {
 	tt.Frame()
 	k := phoneTokens(ui.LightTheme())
 
-	dir := buttonBox(t, tt, "src/")
-	folder, n := boxOf(tt, 360, 0, dir.Y, k.PagePadding+k.Leading, dir.Y+dir.H, nearColor(k.Folder, 40))
+	dir := buttonBox(t, tt, "src")
+	folder, n := boxOf(tt, 360, 0, dir.Y, k.PagePadding+k.Leading, dir.Y+dir.H, nearColor(k.FolderBottom, 40))
 	if n < 20 {
 		t.Fatalf("the directory row draws %d blue pixels, not the Files tab's folder", n)
 	}
 	if folder.W > k.Leading || folder.H > k.Leading {
 		t.Errorf("the folder is %gx%g DIP, over its %g leading visual", folder.W, folder.H, k.Leading)
 	}
-	name, ok := tt.Find("src/")
+	name, ok := tt.Find("src")
 	if !ok {
 		t.Fatalf("the directory row lost its name: %v", tt.Texts())
 	}
-	if name.H < 24 {
-		t.Errorf("a file's name is %g DIP tall, under the 20 pt Display it takes", name.H)
+	if name.H < 20 {
+		t.Errorf("a file's name is %g DIP tall, under the 17 pt title it takes", name.H)
 	}
-	file, ok := tt.AccessByRole(ui.RoleText, "README.md")
+	file, ok := tt.AccessByRole(ui.RoleButton, "README.md")
 	if !ok {
 		t.Fatalf("the file row is missing: %v", tt.Texts())
 	}
@@ -510,9 +513,10 @@ func TestTheFilesRowsWearTheFolder(t *testing.T) {
 // and an unknown name is nil rather than a substitute glyph.
 func TestThePhonesIconsParse(t *testing.T) {
 	for _, name := range []string{
-		"chat-round-line", "folder", "settings", "laptop", "global", "tuning",
+		"chat-round-line", "folder", "settings", "laptop", "language", "tuning",
 		"info-circle", "logout-2", "check", "remote-server", "add-circle",
 		"document", "file-code", "file-markdown", "danger-triangle",
+		"conversations", "pairing", "security-lock", "appearance-palette", "type-size",
 	} {
 		svg := icon(name)
 		if svg == nil {
@@ -545,7 +549,7 @@ func TestThePhonesIconsParse(t *testing.T) {
 
 // The bar's title is the reference's 20 pt, not the framework bar's 17: the page
 // identity is one size on every screen. A 17 pt title is a fifth shorter.
-func TestTheTopBarTitleIsDisplaySize(t *testing.T) {
+func TestTheTopBarTitleIsCentered(t *testing.T) {
 	a := newApp()
 	a.language = i18n.English
 	a.screen = screenSettings
@@ -555,8 +559,8 @@ func TestTheTopBarTitleIsDisplaySize(t *testing.T) {
 	if !ok {
 		t.Fatalf("the bar has no title: %v", tt.Texts())
 	}
-	if title.H < 24 {
-		t.Errorf("the bar's title is %g DIP tall, under the 20 pt it takes", title.H)
+	if title.H < 18 {
+		t.Errorf("the bar's title is %g DIP tall, under the 16 pt it takes", title.H)
 	}
 	if title.Y+title.H > barHeight {
 		t.Errorf("the title ends at %g DIP, under the %g DIP bar", title.Y+title.H, float32(barHeight))
@@ -613,11 +617,16 @@ func TestRenderPages(t *testing.T) {
 		DIP        [2]int `json:"dip"`
 	}
 	sessions := []contracts.Session{
-		{ID: "s1", Title: "在当前工作目录用 python3 建一个最小图书管理系统", ModelID: "deepseek-v4.1-flash", UpdatedAt: time.Now().Add(-52 * time.Minute)},
-		{ID: "s2", Title: "New conversation", ModelID: "deepseek-v4.1-flash", UpdatedAt: time.Now().Add(-9 * time.Hour)},
+		{ID: "s1", ProjectID: "gcode", Title: "整理移动端的项目入口", UpdatedAt: time.Now().Add(-52 * time.Minute)},
+		{ID: "s2", ProjectID: "gcode", Title: "修复重连后列表丢失", UpdatedAt: time.Now().Add(-9 * time.Hour)},
+		{ID: "s3", ProjectID: "books", Title: "验证图书检索", UpdatedAt: time.Now().Add(-24 * time.Hour)},
+	}
+	projects := []contracts.Project{
+		{ID: "gcode", Name: "GCode", Path: `D:\projects\GCode`},
+		{ID: "books", Name: "图书系统", Path: "/srv/books"},
 	}
 	files := filesState{
-		session: "s1", root: "/srv/books", loaded: true,
+		root: "/srv/books", loaded: true,
 		files: []contracts.File{
 			{ID: "f1", Path: "src", Name: "src", Kind: "directory"},
 			{ID: "f2", Path: "src/main.go", Name: "main.go", Kind: "file", Modified: true, ParentID: "f1"},
@@ -636,16 +645,18 @@ func TestRenderPages(t *testing.T) {
 		withFiles bool
 		withList  bool
 	}{
-		{"settings-portrait", 360, 800, false, screenSettings, "form", false, "", false, false},
-		{"settings-portrait-dark", 360, 800, true, screenSettings, "form", false, "", false, false},
-		{"conversations-portrait", 360, 800, false, screenSessions, "two conversations", true, "", false, true},
-		{"conversations-portrait-dark", 360, 800, true, screenSessions, "two conversations", true, "", false, true},
+		{"settings-portrait", 360, 800, false, screenSettings, "two paired devices", true, "", false, false},
+		{"settings-portrait-dark", 360, 800, true, screenSettings, "two paired devices", true, "", false, false},
+		{"conversations-portrait", 360, 800, false, screenSessions, "two projects", true, "", false, true},
+		{"conversations-portrait-dark", 360, 800, true, screenSessions, "two projects", true, "", false, true},
 		{"conversations-empty", 360, 800, false, screenSessions, "no host paired", false, "", false, false},
 		{"conversations-empty-dark", 360, 800, true, screenSessions, "no host paired", false, "", false, false},
 		{"files-portrait", 360, 800, false, screenFiles, "one directory and two files", true, "s1", true, false},
 		{"files-portrait-dark", 360, 800, true, screenFiles, "one directory and two files", true, "s1", true, false},
-		{"files-empty", 360, 800, false, screenFiles, "no conversation open", false, "", false, false},
-		{"files-empty-dark", 360, 800, true, screenFiles, "no conversation open", false, "", false, false},
+		{"file-projects-portrait", 360, 800, false, screenFiles, "two projects", true, "", false, false},
+		{"file-projects-portrait-dark", 360, 800, true, screenFiles, "two projects", true, "", false, false},
+		{"files-empty", 360, 800, false, screenFiles, "no host paired", false, "", false, false},
+		{"files-empty-dark", 360, 800, true, screenFiles, "no host paired", false, "", false, false},
 		{"settings-narrow-320", 320, 640, false, screenSettings, "the narrowest phone", false, "", false, false},
 		{"conversations-wide-800", 800, 360, false, screenSessions, "the wide shape with one conversation open", true, "s1", false, true},
 	}
@@ -655,12 +666,17 @@ func TestRenderPages(t *testing.T) {
 		a.language = i18n.Chinese
 		a.screen = tc.screen
 		if tc.connected || tc.withList {
-			a.link.host = "wss://gcode.yixi.top:27656#wpocworx"
+			a.link.host = "wss://relay.example#workstation"
 			a.link.phase = phaseLive
-			a.link.mirror.state = contracts.Snapshot{Sessions: sessions}
+			a.link.mirror.state = contracts.Snapshot{Sessions: sessions, Projects: projects}
+			a.bindings = bindings{Selected: a.link.host, Hosts: []credentials{
+				{Host: a.link.host, Name: "办公室工作站"},
+				{Host: "wss://relay.example#debian", Name: "Linux 宿主"},
+			}}
 		}
 		a.openSession = tc.open
 		if tc.withFiles {
+			a.fileProjectID = "books"
 			a.files = files
 		}
 		tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, tc.width, tc.height)
@@ -715,18 +731,13 @@ func TestSettingsRowsFitANarrowPhone(t *testing.T) {
 	a.screen = screenSettings
 	tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, 320, 640)
 	tt.Frame()
-	row := buttonBox(t, tt, a.t("Open the frame gate"))
-	if row.W != 320-2*16 {
-		t.Errorf("a card row is %g DIP wide, want the %g a 320 DIP page leaves", row.W, float32(320-2*16))
+	row := buttonBox(t, tt, a.t("About this app"))
+	if row.W != 320-2*14 {
+		t.Errorf("a card row is %g DIP wide, want the %g a 320 DIP page leaves", row.W, float32(320-2*14))
 	}
-	for _, name := range []string{a.t("Open the frame gate")} {
-		text, ok := tt.Find(name)
-		if !ok {
-			t.Fatalf("%q is missing at 320 DIP: %v", name, tt.Texts())
-		}
-		if text.X+text.W > row.X+row.W-24 {
-			t.Errorf("%q runs to %g DIP, over the row's chevron", name, text.X+text.W)
-		}
+	if _, n := boxOf(tt, 320, row.X+row.W-24, row.Y+8, row.X+row.W-8, row.Y+row.H-8,
+		nearColor(phoneTokens(ui.LightTheme()).Faint, 28)); n == 0 {
+		t.Error("the narrow settings row lost its chevron")
 	}
 	// The version's value is at the card's right end, inside the card.
 	if !tt.HasText(appVersion()) {

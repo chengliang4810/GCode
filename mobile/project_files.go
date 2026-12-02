@@ -1,0 +1,169 @@
+package main
+
+import (
+	"context"
+	"time"
+
+	"gcode/internal/contracts"
+)
+
+var projectFilesFor = (*link).projectFiles
+var projectPreviewFor = (*link).previewProjectFile
+
+type filesState struct {
+	root      string
+	files     []contracts.File
+	loaded    bool
+	loading   bool
+	truncated bool
+	problem   string
+}
+
+type filePreviewState struct {
+	path    string
+	content string
+	loading bool
+	problem string
+}
+
+func (a *app) openProject(id string) {
+	a.deviceNavigation().resumeSession = ""
+	a.projectID = id
+	a.screen = screenSessions
+	a.repaint()
+}
+
+func (a *app) closeProject() {
+	a.projectID = ""
+	a.repaint()
+}
+
+func (a *app) resetProjectNavigation() {
+	a.projectID = ""
+	a.projectQuery = ""
+	a.closeFileProject()
+}
+
+func (a *app) closeFileProject() {
+	a.cancelFileRequest()
+	a.fileProjectID = ""
+	a.fileDir = ""
+	a.files = filesState{}
+	a.filePreview = filePreviewState{}
+}
+
+func (a *app) openFiles() {
+	a.screen = screenFiles
+	a.notice = ""
+	a.restoreFileDirectory()
+	a.repaint()
+}
+
+func (a *app) openFileProject(id string) {
+	if id == "" || id == unassignedProjectID {
+		return
+	}
+	a.fileProjectID = id
+	a.openFiles()
+	a.openFileDir("")
+}
+
+func (a *app) openFileDir(dir string) {
+	if a.fileProjectID == "" {
+		return
+	}
+	navigation := a.deviceNavigation()
+	navigation.fileProject, navigation.fileDir = a.fileProjectID, dir
+	a.fileDir = dir
+	a.filePreview = filePreviewState{}
+	a.files = filesState{loading: true}
+	a.repaint()
+	request := contracts.ProjectPathRequest{ProjectID: a.fileProjectID, Path: dir}
+	a.fetchProjectFile(func(ctx context.Context, l *link) func() {
+		result, err := projectFilesFor(l, ctx, request)
+		return func() {
+			if err != nil {
+				a.files = filesState{problem: a.describe(err)}
+				return
+			}
+			a.files = filesState{root: result.Root, files: result.Files, loaded: true, truncated: result.Truncated}
+		}
+	})
+}
+
+func (a *app) openProjectFile(file string) {
+	if a.fileProjectID == "" || file == "" {
+		return
+	}
+	a.filePreview = filePreviewState{path: file, loading: true}
+	a.repaint()
+	request := contracts.ProjectPathRequest{ProjectID: a.fileProjectID, Path: file}
+	a.fetchProjectFile(func(ctx context.Context, l *link) func() {
+		preview, err := projectPreviewFor(l, ctx, request)
+		return func() {
+			a.filePreview.loading = false
+			if err != nil {
+				a.filePreview.problem = a.describe(err)
+				return
+			}
+			a.filePreview.content = preview.Content
+		}
+	})
+}
+
+func (a *app) refreshFiles() {
+	if a.filePreview.path != "" {
+		a.openProjectFile(a.filePreview.path)
+		return
+	}
+	a.openFileDir(a.fileDir)
+}
+
+func (a *app) upFiles() {
+	switch {
+	case a.filePreview.path != "":
+		a.cancelFileRequest()
+		a.filePreview = filePreviewState{}
+	case a.fileDir != "":
+		a.openFileDir(parentDir(a.fileDir))
+		return
+	default:
+		navigation := a.deviceNavigation()
+		navigation.fileProject, navigation.fileDir = "", ""
+		a.closeFileProject()
+	}
+	a.repaint()
+}
+
+func (a *app) cancelFileRequest() {
+	a.fileRequestID++
+	if a.cancelFile != nil {
+		a.cancelFile()
+		a.cancelFile = nil
+	}
+}
+
+// File jobs capture the host and request before leaving the UI thread. An
+// obsolete result cannot replace a newer directory, preview or device.
+func (a *app) fetchProjectFile(fetch func(context.Context, *link) func()) {
+	a.cancelFileRequest()
+	requestID, l := a.fileRequestID, a.link
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	a.cancelFile = cancel
+	read := func() {
+		defer cancel()
+		apply := fetch(ctx, l)
+		a.update(func() {
+			if a.link != l || a.fileRequestID != requestID {
+				return
+			}
+			a.cancelFile = nil
+			apply()
+		})
+	}
+	if a.win == nil {
+		read()
+		return
+	}
+	go read()
+}

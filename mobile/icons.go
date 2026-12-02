@@ -10,7 +10,7 @@ import (
 // The phone draws with a handful of the desktop's bundled Solar line icons:
 // the same artwork, the same license, and the same 24-unit grid, so a folder
 // on the phone and a folder on the desktop are one drawing rather than two
-// approximations. The files are byte-for-byte copies of
+// approximations. The shared files are byte-for-byte copies of
 // internal/assets/data/icons/*.svg (see icons/README.md); the phone does not
 // import internal/assets, because that package embeds the desktop's 8 MB of
 // fonts, diagrams and brand artwork, and an APK pays for every byte of it.

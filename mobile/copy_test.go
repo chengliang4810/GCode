@@ -2,7 +2,6 @@ package main
 
 import (
 	"errors"
-	"sort"
 	"testing"
 	"time"
 
@@ -11,10 +10,7 @@ import (
 	"gcode/internal/contracts"
 )
 
-// The phone draws its own text, so nothing offers the system's selection menu:
-// the copy entry on a message is how a reader takes a reply off the screen
-// (docs/mobile-client.md §6). These tests hold the two halves that matter, that
-// a tap copies that one message and not the page, and that the tap says so.
+// A reader can open a message's Copy action without taking space from history.
 
 // twoMessages is a conversation with two bodies, the smallest page where
 // copying "the message" and copying "the page" differ.
@@ -41,51 +37,65 @@ func twoMessages(t *testing.T) *app {
 	return a
 }
 
-// copyEntries returns the copy entries of the last frame, top to bottom, as
-// boxes: one per message that has a body, which is what a person sees.
-func copyEntries(t *testing.T, tt *ui.Tester, label string) []ui.Rect {
+func copyMessageEntry(t *testing.T, tt *ui.Tester, a *app, author string) ui.Rect {
 	t.Helper()
-	var boxes []ui.Rect
-	for _, node := range tt.AccessAll() {
-		if node.Role == ui.RoleButton && node.Name == label {
-			boxes = append(boxes, node.Bounds)
-		}
+	node, found := tt.AccessByRole(ui.RoleGroup, a.t(author)+" "+a.t("Message"))
+	if !found || !node.Focusable {
+		t.Fatalf("no accessible %s copy target: %v", author, tt.AccessAll())
 	}
-	sort.Slice(boxes, func(i, j int) bool { return boxes[i].Y < boxes[j].Y })
-	return boxes
+	return node.Bounds
 }
 
-func TestEachMessageOffersOneCopyEntry(t *testing.T) {
-	a := twoMessages(t)
-	tt := build(t, a)
-	boxes := copyEntries(t, tt, a.t("Copy"))
-	if len(boxes) != 2 {
-		t.Fatalf("the conversation shows %d copy entries, want one per message: %v", len(boxes), tt.Texts())
-	}
-	if boxes[0].Y >= boxes[1].Y {
-		t.Fatalf("the copy entries are not one above the other: %v", boxes)
+func holdMessage(tt *ui.Tester, body ui.Rect) {
+	x, y := body.X+body.W/2, body.Y+body.H/2
+	tt.FingerDown(x, y)
+	tt.Advance(550 * time.Millisecond)
+	tt.Frame()
+	tt.FingerUp(x, y)
+}
+
+func chooseMessageCopy(t *testing.T, tt *ui.Tester, a *app) {
+	t.Helper()
+	if err := tt.Click(a.t("Copy message")); err != nil {
+		t.Fatalf("missing copy item: %v, texts %v", err, tt.Texts())
 	}
 }
 
-// The entry copies that one message's body: not the other message's, and not
-// the whole page.
-func TestCopyEntryCopiesOnlyItsOwnMessage(t *testing.T) {
+func TestCopyEntryCopiesOnlyItsOwnMessageOnTouch(t *testing.T) {
 	a := twoMessages(t)
 	tt := build(t, a)
-	boxes := copyEntries(t, tt, a.t("Copy"))
-	if len(boxes) != 2 {
-		t.Fatalf("the conversation shows %d copy entries, want 2", len(boxes))
+	if tt.HasText(a.t("Copy message")) {
+		t.Fatalf("the conversation has a persistent copy action: %v", tt.Texts())
 	}
+	holdMessage(tt, copyMessageEntry(t, tt, a, "You"))
+	chooseMessageCopy(t, tt, a)
+	if got := tt.Clipboard(); got != "The build is broken." {
+		t.Fatalf("the sent message copied %q", got)
+	}
+	holdMessage(tt, copyMessageEntry(t, tt, a, "GCode"))
+	chooseMessageCopy(t, tt, a)
+	if got := tt.Clipboard(); got != "I fixed the build." {
+		t.Fatalf("the reply copied %q", got)
+	}
+}
 
-	for i, want := range []string{"The build is broken.", "I fixed the build."} {
-		tt.SetClipboard("")
-		box := boxes[i]
-		tt.ClickAt(box.X+box.W/2, box.Y+box.H/2)
-		tt.Frame()
-		if got := tt.Clipboard(); got != want {
-			t.Fatalf("entry %d copied %q, want only its own body %q", i, got, want)
+func TestCopyEntryOpensFromKeyboardFocus(t *testing.T) {
+	a := twoMessages(t)
+	tt := build(t, a)
+	label := a.t("GCode") + " " + a.t("Message")
+	for range 12 {
+		tt.Key(0, ui.KeyTab)
+		node, ok := tt.AccessByRole(ui.RoleGroup, label)
+		if ok && node.Focused {
+			tt.Key(0, ui.KeyEnter)
+			chooseMessageCopy(t, tt, a)
+			if got := tt.Clipboard(); got != "I fixed the build." {
+				t.Fatalf("keyboard copy kept %q on the clipboard", got)
+			}
+			return
 		}
 	}
+	t.Fatal("Tab did not reach the assistant message")
 }
 
 // A tap says what it did, in the place the finger was, and goes back to
@@ -93,12 +103,8 @@ func TestCopyEntryCopiesOnlyItsOwnMessage(t *testing.T) {
 func TestCopyEntrySaysItCopiedThenOffersItAgain(t *testing.T) {
 	a := twoMessages(t)
 	tt := build(t, a)
-	boxes := copyEntries(t, tt, a.t("Copy"))
-	if len(boxes) == 0 {
-		t.Fatal("the conversation has no copy entry")
-	}
-	box := boxes[1]
-	tt.ClickAt(box.X+box.W/2, box.Y+box.H/2)
+	holdMessage(tt, copyMessageEntry(t, tt, a, "GCode"))
+	chooseMessageCopy(t, tt, a)
 	tt.Frame()
 	if !tt.HasText(a.t("Copied")) {
 		t.Fatalf("a tap on the copy entry says nothing: %v", tt.Texts())
@@ -109,38 +115,8 @@ func TestCopyEntrySaysItCopiedThenOffersItAgain(t *testing.T) {
 	if tt.HasText(a.t("Copied")) {
 		t.Fatalf("the copy entry is stuck on %q: %v", a.t("Copied"), tt.Texts())
 	}
-	if len(copyEntries(t, tt, a.t("Copy"))) != 2 {
-		t.Fatalf("the entries do not offer the copy again: %v", tt.Texts())
-	}
-}
-
-// A copy entry has to be visible, not only nameable. A button whose label names
-// it and paints nothing passes every reading of the accessibility tree and is
-// a blank strip on the phone: this test looks at the pixels.
-func TestCopyEntryPaintsItsLabel(t *testing.T) {
-	a := twoMessages(t)
-	tt := build(t, a)
-	boxes := copyEntries(t, tt, a.t("Copy"))
-	if len(boxes) == 0 {
-		t.Fatal("the conversation has no copy entry")
-	}
-	// The tester's image is the window in device pixels; the boxes are DIPs.
-	img := tt.Image()
-	scale := float32(img.Bounds().Dx()) / 420
-	for i, box := range boxes {
-		painted := 0
-		for y := int(box.Y * scale); y < int((box.Y+box.H)*scale); y++ {
-			for x := int(box.X * scale); x < int((box.X+box.W)*scale); x++ {
-				r, g, b, _ := img.At(x, y).RGBA()
-				if r>>8 < 240 || g>>8 < 240 || b>>8 < 240 {
-					painted++
-				}
-			}
-		}
-		if painted == 0 {
-			t.Fatalf("copy entry %d paints nothing inside %v: it is invisible on the phone", i, box)
-		}
-	}
+	holdMessage(tt, copyMessageEntry(t, tt, a, "GCode"))
+	chooseMessageCopy(t, tt, a)
 }
 
 // A clipboard the system refuses is not reported as a success: the entry says
@@ -148,13 +124,9 @@ func TestCopyEntryPaintsItsLabel(t *testing.T) {
 func TestCopyEntryReportsAFailedWrite(t *testing.T) {
 	a := twoMessages(t)
 	tt := build(t, a)
-	boxes := copyEntries(t, tt, a.t("Copy"))
-	if len(boxes) == 0 {
-		t.Fatal("the conversation has no copy entry")
-	}
 	tt.FailClipboard(errors.New("clipboard: permission denied"))
-	box := boxes[0]
-	tt.ClickAt(box.X+box.W/2, box.Y+box.H/2)
+	holdMessage(tt, copyMessageEntry(t, tt, a, "You"))
+	chooseMessageCopy(t, tt, a)
 	tt.Frame()
 	if got := tt.Clipboard(); got != "" {
 		t.Fatalf("a refused write left %q on the clipboard", got)

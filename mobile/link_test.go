@@ -71,7 +71,7 @@ func TestOpeningAConversationPointsTheSubscriptionAtIt(t *testing.T) {
 	appPath = func(mygo.PathName) (string, error) { return directory, nil }
 	t.Cleanup(func() { appPath = previousPath })
 	address := fixture.wsURL + "#" + fixture.hostID
-	if err := saveCredentials(credentials{Host: address, Token: fixture.clientToken, Name: "phone", HostID: fixture.hostID}); err != nil {
+	if err := saveCredentials(credentials{Host: address, Token: fixture.clientToken, Name: "phone"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -79,7 +79,7 @@ func TestOpeningAConversationPointsTheSubscriptionAtIt(t *testing.T) {
 	defer link.stop()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if err := link.connect(ctx, address, "", "GCode test phone"); err != nil {
+	if err := link.connect(ctx, address, "", "GCode test phone", ""); err != nil {
 		t.Fatalf("connect through the relay: %v", err)
 	}
 	rows := link.sessions()
@@ -162,14 +162,14 @@ func TestConversationSubscriptionCarriesItsBodies(t *testing.T) {
 	appPath = func(mygo.PathName) (string, error) { return directory, nil }
 	t.Cleanup(func() { appPath = previousPath })
 	address := fixture.wsURL + "#" + fixture.hostID
-	if err := saveCredentials(credentials{Host: address, Token: fixture.clientToken, Name: "phone", HostID: fixture.hostID}); err != nil {
+	if err := saveCredentials(credentials{Host: address, Token: fixture.clientToken, Name: "phone"}); err != nil {
 		t.Fatal(err)
 	}
 	link := newLink()
 	defer link.stop()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if err := link.connect(ctx, address, "", "GCode test phone"); err != nil {
+	if err := link.connect(ctx, address, "", "GCode test phone", ""); err != nil {
 		t.Fatalf("connect through the relay: %v", err)
 	}
 	rows := link.sessions()
@@ -241,7 +241,7 @@ func TestReopeningAfterAReconnectResubscribesToTheOpenConversation(t *testing.T)
 	appPath = func(mygo.PathName) (string, error) { return directory, nil }
 	t.Cleanup(func() { appPath = previousPath })
 	address := fixture.wsURL + "#" + fixture.hostID
-	if err := saveCredentials(credentials{Host: address, Token: fixture.clientToken, Name: "phone", HostID: fixture.hostID}); err != nil {
+	if err := saveCredentials(credentials{Host: address, Token: fixture.clientToken, Name: "phone"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -249,7 +249,7 @@ func TestReopeningAfterAReconnectResubscribesToTheOpenConversation(t *testing.T)
 	defer link.stop()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if err := link.connect(ctx, address, "", "GCode test phone"); err != nil {
+	if err := link.connect(ctx, address, "", "GCode test phone", ""); err != nil {
 		t.Fatalf("connect through the relay: %v", err)
 	}
 	rows := link.sessions()
@@ -273,7 +273,7 @@ func TestReopeningAfterAReconnectResubscribesToTheOpenConversation(t *testing.T)
 		t.Fatalf("widen the subscription: %v", err)
 	}
 	quiet := len(recorded.scopes())
-	link.reopen()
+	link.reopen(link.streamVersion)
 	time.Sleep(200 * time.Millisecond)
 	if got := len(recorded.scopes()); got != quiet {
 		t.Fatalf("a reconnect on the list opened %d streams, want none", got-quiet)
@@ -284,7 +284,7 @@ func TestReopeningAfterAReconnectResubscribesToTheOpenConversation(t *testing.T)
 		t.Fatalf("reopen the conversation: %v", err)
 	}
 	before := len(recorded.scopes())
-	link.reopen()
+	link.reopen(link.streamVersion)
 	for {
 		scopes := recorded.scopes()
 		if len(scopes) > before && scopes[len(scopes)-1] == "sessionId="+sessionID {
