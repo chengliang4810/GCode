@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -147,6 +148,85 @@ func fileTreeEntryDelta(before, after []contracts.File) patchEntryDelta {
 		return nil
 	}
 	return patchEntryDelta{contracts.DomainFiles: {Before: encodedBefore, Ops: fileTreeEntryOps(before, after)}}
+}
+
+// projectMetadataEntryDelta carries the non-file projection changed by a
+// completed scan. The event names the project in ResourceID, so this delta is
+// restricted to one project row and its existing repository scopes.
+func projectMetadataEntryDelta(projectID string, beforeProjects []contracts.Project, beforeRefs map[string]contracts.RepoRefs, afterProjects []contracts.Project, afterRefs map[string]contracts.RepoRefs) patchEntryDelta {
+	encodedProjects, projectErr := json.Marshal(beforeProjects)
+	encodedRefs, refsErr := json.Marshal(beforeRefs)
+	if projectErr != nil || refsErr != nil {
+		return nil
+	}
+	return patchEntryDelta{
+		contracts.DomainProjects: {
+			Before: encodedProjects,
+			Ops:    projectEntryOps(projectID, beforeProjects, afterProjects),
+		},
+		contracts.DomainRepoRefs: {
+			Before: encodedRefs,
+			Ops:    repoRefsEntryOps(projectID, beforeRefs, afterRefs),
+		},
+	}
+}
+
+func projectEntryOps(projectID string, before, after []contracts.Project) []contracts.PatchOp {
+	beforeIndex := slices.IndexFunc(before, func(project contracts.Project) bool { return project.ID == projectID })
+	afterIndex := slices.IndexFunc(after, func(project contracts.Project) bool { return project.ID == projectID })
+	if beforeIndex < 0 || afterIndex < 0 {
+		// A project scan only updates an existing project row. If that invariant
+		// is violated, replay must fail and the encoder will send the whole domain.
+		return nil
+	}
+	beforeValue, beforeErr := json.Marshal(before[beforeIndex])
+	afterValue, afterErr := json.Marshal(after[afterIndex])
+	if beforeErr != nil || afterErr != nil || bytes.Equal(beforeValue, afterValue) {
+		return nil
+	}
+	return []contracts.PatchOp{{
+		Domain: contracts.DomainProjects,
+		Op:     contracts.PatchOpUpsert,
+		ID:     projectID,
+		Value:  afterValue,
+	}}
+}
+
+func repoRefsEntryOps(projectID string, before, after map[string]contracts.RepoRefs) []contracts.PatchOp {
+	keys := make(map[string]struct{}, len(before)+len(after))
+	for key, refs := range before {
+		if refs.Scope.ProjectID == projectID {
+			keys[key] = struct{}{}
+		}
+	}
+	for key, refs := range after {
+		if refs.Scope.ProjectID == projectID {
+			keys[key] = struct{}{}
+		}
+	}
+	ops := make([]contracts.PatchOp, 0, len(keys))
+	for _, key := range slices.Sorted(maps.Keys(keys)) {
+		afterValue, afterExists := after[key]
+		if !afterExists {
+			ops = append(ops, contracts.PatchOp{Domain: contracts.DomainRepoRefs, Op: contracts.PatchOpRemove, ID: key})
+			continue
+		}
+		value, err := json.Marshal(afterValue)
+		if err != nil {
+			return nil
+		}
+		if beforeValue, ok := before[key]; ok {
+			previous, err := json.Marshal(beforeValue)
+			if err != nil {
+				return nil
+			}
+			if bytes.Equal(previous, value) {
+				continue
+			}
+		}
+		ops = append(ops, contracts.PatchOp{Domain: contracts.DomainRepoRefs, Op: contracts.PatchOpUpsert, ID: key, Value: value})
+	}
+	return ops
 }
 
 // fileTreeEntryOps 列出“从 before 变成 after”要发的条目 ops。调用方的重放校验会把

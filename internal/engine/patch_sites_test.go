@@ -494,7 +494,9 @@ func TestPatchSiteFramesNameOnlyTheirDomains(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
-		expectDomains(t, event, patchDomains("project.files.changed"))
+		// This fixture has no Git repository or repo-ref scope, so only the
+		// changed project row and file tree are named in the actual frame.
+		expectDomains(t, event, []contracts.PatchDomain{contracts.DomainProjects, contracts.DomainFiles})
 		checkPatchSiteBudget(t, "project.files.changed", bytes, whole)
 	})
 

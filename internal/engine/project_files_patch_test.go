@@ -1,0 +1,185 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"reflect"
+	"testing"
+	"time"
+
+	"gcode/internal/contracts"
+)
+
+func TestProjectFilesChangedPublishesProjectStateOnSuccessAndFailure(t *testing.T) {
+	tests := []struct {
+		name       string
+		files      []contracts.File
+		scanErr    error
+		wantStatus contracts.LoadStatus
+	}{
+		{name: "successful empty scan", wantStatus: contracts.LoadReady},
+		{name: "failed empty scan", scanErr: errors.New("fixture scan failed"), wantStatus: contracts.LoadError},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			core := projectFilesTestCore(t)
+			core.projectScanner = func(context.Context, contracts.Project) ([]contracts.File, error) {
+				return test.files, test.scanErr
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			events, err := core.Subscribe(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			initial := <-events
+			if initial.Snapshot == nil {
+				t.Fatal("subscription did not open with a full snapshot")
+			}
+			view := *initial.Snapshot
+			projectPath := t.TempDir()
+			if err := core.Execute(ctx, contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: projectPath}}); err != nil {
+				t.Fatal(err)
+			}
+			patch := awaitProjectFilesPatch(t, ctx, events, &view)
+			if patch.Patch == nil {
+				t.Fatal("project.files.changed did not carry a typed patch")
+			}
+			if len(patch.Patch.Ops) == 0 && len(patch.Patch.Domains) == 0 {
+				t.Fatal("project.files.changed carried no project/file delta")
+			}
+			state, err := core.Snapshot(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(view.Projects, state.Projects) || !reflect.DeepEqual(view.Files, state.Files) || !reflect.DeepEqual(view.RepoRefs, state.RepoRefs) {
+				t.Fatalf("project patch did not rebuild the host projection: view projects=%+v files=%+v refs=%+v; host projects=%+v files=%+v refs=%+v", view.Projects, view.Files, view.RepoRefs, state.Projects, state.Files, state.RepoRefs)
+			}
+			if len(state.Projects) != 1 || state.Projects[0].FilesState != test.wantStatus {
+				t.Fatalf("scan status = %+v, want %s", state.Projects, test.wantStatus)
+			}
+			if test.scanErr != nil && state.Projects[0].FilesError == "" {
+				t.Fatal("failed empty scan lost its diagnostic")
+			}
+			assertProjectFilesPatchDoesNotTouchConversations(t, *patch.Patch)
+		})
+	}
+}
+
+func TestProjectFilesChangedPublishesRealGitAndRepoRefs(t *testing.T) {
+	repository := temporaryGitRepository(t)
+	core := projectFilesTestCore(t)
+	if err := core.Execute(t.Context(), contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: repository}}); err != nil {
+		t.Fatal(err)
+	}
+	state := waitForProjectFiles(t, core)
+	if len(state.Projects) != 1 || !state.Projects[0].GitDetected {
+		t.Fatalf("initial scan did not detect Git: %+v", state.Projects)
+	}
+	project := state.Projects[0]
+	scope := contracts.RepoRefScope{ProjectID: project.ID, TargetID: "local", RepoPath: repository}
+	core.mu.Lock()
+	otherScope := contracts.RepoRefScope{ProjectID: "other-project", TargetID: "local", RepoPath: filepath.Join(t.TempDir(), "other")}
+	core.state.RepoRefs = map[string]contracts.RepoRefs{
+		scope.Key():      {Scope: scope, State: contracts.LoadReady, Rows: []contracts.RepoRef{{Name: "stale", Current: true}}, Generation: 1},
+		otherScope.Key(): {Scope: otherScope, State: contracts.LoadReady, Rows: []contracts.RepoRef{{Name: "other", Current: true}}, Generation: 1},
+	}
+	core.mu.Unlock()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	events, err := core.Subscribe(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial := <-events
+	if initial.Snapshot == nil {
+		t.Fatal("subscription did not open with a full snapshot")
+	}
+	view := *initial.Snapshot
+	core.mu.Lock()
+	core.startProjectFilesLocked(project)
+	core.mu.Unlock()
+	patch := awaitProjectFilesPatch(t, ctx, events, &view)
+	if patch.Patch == nil {
+		t.Fatal("Git scan did not carry a typed patch")
+	}
+	if projectPatchContainsDomain(patch.Patch.Domains, contracts.DomainRepoRefs) {
+		t.Fatalf("Git scan shipped the complete repoRefs map: %+v", patch.Patch.Domains)
+	}
+	if !projectPatchContainsOpDomain(patch.Patch.Ops, contracts.DomainRepoRefs) {
+		t.Fatalf("Git scan did not carry a repoRefs map op: %+v", patch.Patch.Ops)
+	}
+	state, err = core.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(view.Projects, state.Projects) || !reflect.DeepEqual(view.RepoRefs, state.RepoRefs) {
+		t.Fatalf("Git patch did not rebuild project/repo refs: view projects=%+v refs=%+v; host projects=%+v refs=%+v", view.Projects, view.RepoRefs, state.Projects, state.RepoRefs)
+	}
+	if !state.Projects[0].GitDetected || state.Projects[0].Branch != "main" || len(state.Projects[0].Worktrees) != 1 {
+		t.Fatalf("real Git projection was not published: %+v", state.Projects[0])
+	}
+	if len(state.RepoRefs[scope.Key()].Rows) == 0 || state.RepoRefs[scope.Key()].Rows[0].Name == "stale" {
+		t.Fatalf("real Git refs were not refreshed: %+v", state.RepoRefs[scope.Key()])
+	}
+	assertProjectFilesPatchDoesNotTouchConversations(t, *patch.Patch)
+}
+
+func awaitProjectFilesPatch(t *testing.T, ctx context.Context, events <-chan contracts.Event, view *contracts.Snapshot) contracts.Event {
+	t.Helper()
+	for {
+		select {
+		case event := <-events:
+			if event.Snapshot != nil {
+				*view = *event.Snapshot
+				continue
+			}
+			if event.Kind != "project.files.changed" {
+				continue
+			}
+			if event.Patch == nil {
+				t.Fatalf("project.files.changed shipped a full snapshot")
+			}
+			if _, err := contracts.ApplyPatch(view, *event.Patch); err != nil {
+				t.Fatalf("apply project.files.changed patch: %v", err)
+			}
+			return event
+		case <-ctx.Done():
+			t.Fatalf("project.files.changed was not published: %v", ctx.Err())
+		}
+	}
+}
+
+func assertProjectFilesPatchDoesNotTouchConversations(t *testing.T, patch contracts.PatchSet) {
+	t.Helper()
+	for _, domain := range patch.Domains {
+		if domain.Domain == contracts.DomainSessions || domain.Domain == contracts.DomainMessages {
+			t.Fatalf("project.files.changed shipped conversation domain %s", domain.Domain)
+		}
+	}
+	for _, op := range patch.Ops {
+		if op.Domain == contracts.DomainSessions || op.Domain == contracts.DomainMessages {
+			t.Fatalf("project.files.changed shipped conversation op %s", op.Domain)
+		}
+	}
+}
+
+func projectPatchContainsDomain(domains []contracts.DomainPatch, want contracts.PatchDomain) bool {
+	for _, domain := range domains {
+		if domain.Domain == want {
+			return true
+		}
+	}
+	return false
+}
+
+func projectPatchContainsOpDomain(ops []contracts.PatchOp, want contracts.PatchDomain) bool {
+	for _, op := range ops {
+		if op.Domain == want {
+			return true
+		}
+	}
+	return false
+}

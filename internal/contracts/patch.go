@@ -33,9 +33,11 @@ const (
 	DomainContextUsage        PatchDomain = "contextUsage"
 	DomainBackgroundTasks     PatchDomain = "backgroundTasks"
 	DomainTerminals           PatchDomain = "terminals"
+	DomainProjects            PatchDomain = "projects"
 	DomainFiles               PatchDomain = "files"
 	DomainChanges             PatchDomain = "changes"
 	DomainCommits             PatchDomain = "commits"
+	DomainRepoRefs            PatchDomain = "repoRefs"
 	DomainModels              PatchDomain = "models"
 	DomainProviders           PatchDomain = "providers"
 	DomainSettings            PatchDomain = "settings"
@@ -54,8 +56,8 @@ const (
 var AllPatchDomains = []PatchDomain{
 	DomainSessions, DomainSessionGroups, DomainMessages, DomainRuns, DomainQueue,
 	DomainAutomations, DomainAutomationRuns, DomainWorkflowRuns, DomainWorkflowDefinitions,
-	DomainContextUsage, DomainBackgroundTasks, DomainTerminals, DomainFiles, DomainChanges,
-	DomainCommits, DomainModels, DomainProviders, DomainSettings, DomainMetrics,
+	DomainContextUsage, DomainBackgroundTasks, DomainTerminals, DomainProjects, DomainFiles, DomainChanges,
+	DomainCommits, DomainRepoRefs, DomainModels, DomainProviders, DomainSettings, DomainMetrics,
 	DomainAttachments, DomainAppshots, DomainPlugins, DomainIntegrations, DomainModelCatalog,
 	DomainCapabilities, DomainDevices,
 }
@@ -202,6 +204,7 @@ var itemDomainIDField = map[PatchDomain]string{
 	DomainAutomationRuns: "id",
 	DomainWorkflowRuns:   "id",
 	DomainTerminals:      "id",
+	DomainProjects:       "id",
 	DomainDevices:        "id",
 	DomainFiles:          "id",
 	DomainChanges:        "id",
@@ -219,7 +222,8 @@ var itemDomainIDField = map[PatchDomain]string{
 // second key (sessionId) beside the entry id, so it keeps its own
 // `upsertMessage`/`removeMessage` spelling.
 var mapOpDomains = map[PatchDomain]bool{
-	DomainMetrics: true,
+	DomainMetrics:  true,
+	DomainRepoRefs: true,
 }
 
 // idlessPatchOps are the ops that name no single entry: `patchSettings` rewrites
@@ -989,6 +993,9 @@ func mapDomainEntries(snapshot *Snapshot, domain PatchDomain) (map[string]json.R
 	entries := make(map[string]json.RawMessage)
 	if err := json.Unmarshal(encoded, &entries); err != nil {
 		return nil, err
+	}
+	if entries == nil {
+		entries = make(map[string]json.RawMessage)
 	}
 	return entries, nil
 }

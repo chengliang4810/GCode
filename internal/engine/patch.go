@@ -18,8 +18,7 @@ import (
 //
 // 每个区段都是整段替换，所以“域集合”必须是该事件**可能**改动的全部区段：
 // 少列一个域，客户端就会在没有整份快照的情况下永久停在旧值上。
-// 快照里还存在补丁词汇表未覆盖的区段（Runtime、Projects、RepoRefs、
-// ModelRequests、UserResources、PrivacyModels、CustomProviders、
+// 快照里还存在补丁词汇表未覆盖的区段（Runtime、ModelRequests、UserResources、PrivacyModels、CustomProviders、
 // ApplicationUsage、AppshotCapabilities、Theme*、Account、Update、User）。
 // 只改动这些区段的种类一律不登记（见 patchSnapshotOnly），因为它们无法用
 // 现有域表达；改动它们**同时**改动已覆盖区段的高频种类，选择登记，
@@ -163,14 +162,10 @@ var patchDomainTable = map[string][]contracts.PatchDomain{
 	// Auto-archive can update multiple sessions in a single pass.
 	"sessions.auto-archived": patchSessions,
 
-	// 项目文件树刷新：只重写 Files。同一次扫描还改了 Projects 的
-	// FilesState/FilesError 与 RepoRefs，但这两段没有补丁域（见 patchSnapshotOnly
-	// 顶部的说明），所以这一帧本来就不是一次完整的投影——再挂上一条根本没被这次
-	// 扫描动过的 Sessions 整段，只会把 12 会话夹具下的 7 KB 白发给每个订阅者。
-	// 站点写不出这一帧的域（Projects/RepoRefs）这一点早已登记；Sessions 不在此列：
-	// project_files.go 的扫描 goroutine 只写 Files、Projects 的两个字段与 RepoRefs，
-	// 一行会话都不碰（TestPatchEntryOpsFollowTheProjectFileTree 逐区段比对兜住它）。
-	"project.files.changed": []contracts.PatchDomain{contracts.DomainFiles},
+	// 项目文件树刷新：扫描同时重写 Files、项目行的 FilesState/FilesError/Git
+	// 字段，以及已有作用域的 RepoRefs。三段都进入同一帧；扫描站点提供 before+ops，
+	// 编码器只在回放验证通过时发送条目增量。
+	"project.files.changed": []contracts.PatchDomain{contracts.DomainProjects, contracts.DomainFiles, contracts.DomainRepoRefs},
 }
 
 // 条目级 ops 的启用表与门槛。
@@ -272,8 +267,8 @@ var patchEmptyDomains = map[string]string{
 	"terminal.changed": "终端输入与清屏只写 PTY，快照区段未变",
 }
 
-// 词汇表缺口（RM4/RM5 收口，逐域水合 `GET /v1/state/{domain}`）：Projects、
-// Runtime、RepoRefs、ModelRequests、UserResources、PrivacyModels、
+// 词汇表缺口（RM4/RM5 收口，逐域水合 `GET /v1/state/{domain}`）：
+// Runtime、ModelRequests、UserResources、PrivacyModels、
 // CustomProviders、ApplicationUsage、AppshotCapabilities、Theme*、Account、
 // Update、User 都没有补丁域。高频种类（每个回合都会发生的 run/message/queue/
 // 目标/子 Agent/项目文件树刷新）仍然打补丁，这些区段随下一个整份帧刷新；
@@ -285,10 +280,10 @@ var patchSnapshotOnly = map[string]string{
 	"team.changed":           "team execution state has no patch domain",
 	"team.templates.changed": "team templates have no patch domain",
 	// state.changed 只剩一个站点：executeCommand 的派发尾部里那些写不出域的
-	// 分支（项目、供应商、文件树、会话存储重试）。其余 11 个历史站点已经各
+	// 分支（供应商、文件树、会话存储重试）。其余 11 个历史站点已经各
 	// 自声明域（§3.5「每个 publishLocked 调用点显式声明 domains」），细节见
 	// publishCommandChangedLocked 的注释。
-	"state.changed": "remaining catch-all: the command-tail branches that write Projects, customProviders, the project file state or a reloaded body",
+	"state.changed": "remaining catch-all: the command-tail branches that write customProviders, the project file state or a reloaded body",
 	// 用户资源（技能/命令/MCP 配置及测试状态）整段落在 UserResources 里，
 	// 该区段还没有补丁域（RM5 逐域水合时补）。
 	"user.resources.changed": "userResources has no patch domain",
@@ -296,8 +291,8 @@ var patchSnapshotOnly = map[string]string{
 	"storage.changed": "Runtime has no patch domain",
 	// 隐私模型状态表（privacyModels）没有域。
 	"privacy.models.changed": "privacyModels has no patch domain",
-	// Git 引用刷新写 RepoRefs，并顺带改 Projects 与会话分支。
-	"git.refs.changed": "RepoRefs and Projects have no patch domain",
+	// Git 引用刷新仍使用整帧，同时更新项目作用域和会话来源分支。
+	"git.refs.changed": "Git refs can update multiple project scopes and session source rows",
 	// 供应商变更同时刷新 customProviders（模型检查与抓取进度），它没有域；
 	// Models/Providers/Integrations 有域，但一帧不能只写一半，所以整份发。
 	"providers.changed": "customProviders (model checks and fetch progress) has no patch domain",
@@ -380,8 +375,8 @@ type patchDomainDelta struct {
 // patchEntryDelta 是站点自证的条目增量，按域索引。
 //
 // 为什么需要它：有的站点在改动的**那一刻**才知道事件前的值（目前是
-// project.files.changed 的文件树 diff：一次枚举结果要跟前一棵树比），而编码器只看
-// 得到事件后的投影。站点把“事件前 + ops”一起交上来，编码器用
+// project.files.changed 的文件树、项目行和 repoRefs diff：一次扫描结果要跟事件前的
+// 投影比，而编码器只看得到事件后的投影。站点把“事件前 + ops”一起交上来，编码器用
 // contracts.VerifyEntryOps 现场重放：重放结果与事件后区段逐字节相等才发 ops。
 //
 // 用一个不存在的域表示“站点没有自证这一段”；出现某个域（哪怕 Ops 为空）表示
@@ -415,8 +410,8 @@ func patchVerifiedEntryOps(domain contracts.PatchDomain, provided patchDomainDel
 	return provided.Ops, true
 }
 
-// patchDomainOpsLocked 返回该事件在该域上的条目级增量。ok=false 表示“证不出来
-// 或没有收益”，调用方发整域——不是错误，只是字节账上留一笔。
+// patchDomainOpsLocked 返回该事件在该域上的条目级增量。项目扫描的 Projects/RepoRefs
+// 由站点提供 before+ops；这里仅处理通用的 session/message 条目路径。
 func patchDomainOpsLocked(kind, sessionID string, projection contracts.Snapshot, domain contracts.PatchDomain) ([]contracts.PatchOp, bool) {
 	entry, registered := patchEntryOpKinds[kind]
 	if !registered {
@@ -537,12 +532,16 @@ func patchDomainValue(snapshot contracts.Snapshot, domain contracts.PatchDomain)
 		return snapshot.BackgroundTasks, true
 	case contracts.DomainTerminals:
 		return snapshot.Terminals, true
+	case contracts.DomainProjects:
+		return snapshot.Projects, true
 	case contracts.DomainFiles:
 		return snapshot.Files, true
 	case contracts.DomainChanges:
 		return snapshot.Changes, true
 	case contracts.DomainCommits:
 		return snapshot.Commits, true
+	case contracts.DomainRepoRefs:
+		return snapshot.RepoRefs, true
 	case contracts.DomainModels:
 		return snapshot.Models, true
 	case contracts.DomainProviders:

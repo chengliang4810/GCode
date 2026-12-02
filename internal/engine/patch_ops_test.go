@@ -902,14 +902,15 @@ func TestPatchEntryOpsFollowTheProjectFileTree(t *testing.T) {
 	}
 	assertPatchFileTree(t, "first scan", &view, core, ctx)
 
-	// 再扫一次：树没有变化，整段 Files 连域都不该出现。
+	// 再扫一次：文件树没有变化，但扫描仍需把 FilesState 从 loading 收敛到 ready，
+	// 所以只命名 Projects，不重复发送 Files。
 	refreshProjectFilesForTest(t, core)
 	frames = drainPatchFrames(t, events, &view, seen)
 	if len(frames) != 1 {
 		t.Fatalf("an unchanged rescan published %d frame(s): %+v", len(frames), seen)
 	}
-	if domains := patchFrameDomains(frames[0].Patch); len(domains) != 0 {
-		t.Fatalf("an unchanged rescan still named %v: %+v", domains, frames[0].Patch)
+	if domains := patchFrameDomains(frames[0].Patch); !slices.Equal(domains, []string{string(contracts.DomainProjects)}) {
+		t.Fatalf("an unchanged rescan named %v, want projects only: %+v", domains, frames[0].Patch)
 	}
 	assertPatchFileTree(t, "unchanged rescan", &view, core, ctx)
 
@@ -929,6 +930,9 @@ func TestPatchEntryOpsFollowTheProjectFileTree(t *testing.T) {
 	}
 	upserts, removes := 0, 0
 	for _, op := range frames[0].Patch.Ops {
+		if op.Domain != contracts.DomainFiles {
+			continue
+		}
 		switch op.Op {
 		case contracts.PatchOpUpsert:
 			upserts++
@@ -1315,13 +1319,13 @@ func TestPatchEntryOpsKeepTheRemainingFramesUnderR1(t *testing.T) {
 	unchanged, unchangedBytes, _ := patchSiteFrame(t, core, "project.files.changed", func() {
 		refreshProjectFilesForTest(t, core)
 	})
-	if domains := patchFrameDomains(unchanged.Patch); len(domains) != 0 {
-		t.Fatalf("an unchanged rescan still named %v: %+v", domains, unchanged.Patch)
+	if domains := patchFrameDomains(unchanged.Patch); !slices.Equal(domains, []string{string(contracts.DomainProjects)}) {
+		t.Fatalf("an unchanged rescan named %v, want projects only: %+v", domains, unchanged.Patch)
 	}
-	if unchangedBytes > 256 {
-		t.Fatalf("an unchanged rescan is %d B; a revision-only frame should be under 256 B", unchangedBytes)
+	if unchangedBytes > 2048 {
+		t.Fatalf("an unchanged rescan is %d B; project state must remain under the 2 KiB gate", unchangedBytes)
 	}
-	t.Logf("project.files.changed (unchanged rescan): %d B revision-only frame (whole tree would be %d B)",
+	t.Logf("project.files.changed (unchanged rescan): %d B project state frame (whole tree would be %d B)",
 		unchangedBytes, section(scanned, contracts.DomainFiles))
 
 	// settings：词表内的变化按字段级发（patchSettings），词表外的变化才退回整段。

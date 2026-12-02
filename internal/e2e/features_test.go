@@ -103,6 +103,10 @@ func TestDesktopLocalNamingAndWorktree(t *testing.T) {
 		_ = core.Close()
 		t.Fatal(err)
 	}
+	if len(snapshot.Projects) != 1 {
+		_ = core.Close()
+		t.Fatalf("fixture has %d projects, want one", len(snapshot.Projects))
+	}
 	settings := snapshot.Settings
 	if settings.General.ThreadNamingModel != "current-model" {
 		t.Fatalf("fresh desktop does not default to current-model naming: %q", settings.General.ThreadNamingModel)
@@ -121,6 +125,8 @@ func TestDesktopLocalNamingAndWorktree(t *testing.T) {
 
 	app := startApp(t, binary, artifacts, "conversation", data, "--local")
 	app.act("back-to-conversations", "press", "")
+	app.act("composer-project-picker", "press", "")
+	app.act("composer-project-option:"+snapshot.Projects[0].ID, "press", "")
 	app.act("composer-new-worktree", "press", "")
 	app.act("input", "setValue", "Prepare this conversation in its own checkout")
 	app.act("send", "press", "")
