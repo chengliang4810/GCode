@@ -327,6 +327,18 @@ func controlComposerFooterTrigger(c *ui.Context, glyph, text, label string, open
 	return row
 }
 
+func controlComposerFooterCopyBranch(c *ui.Context, branch string) ui.Element {
+	label := tr(c, "Copy branch")
+	button := styleComposerFooterControl(c, ui.ButtonBase(c), false).
+		MinWidth(0).Shrink(1).Label(label).Value(branch)
+	button.Tooltip(label + ": " + branch)
+	button.Children(func() {
+		icon(c, "git-branch", design.Controls().ComposerFooterIconSize)
+		ui.Text(c, branch).MinWidth(0).Shrink(1).SingleLine()
+	})
+	return button
+}
+
 func controlComposerFooterCheckbox(c *ui.Context, checked *bool, label string) ui.Element {
 	row := styleComposerFooterControl(c, ui.CheckboxBase(c, checked), false).Label(label)
 	on := *checked
