@@ -107,6 +107,9 @@ func TestSettingsTogglePersistsThroughBackend(t *testing.T) {
 	app.palette = design.Palette("rcode-dark", true)
 	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(app.palette.UI()); app.settingsView(c) }, 900, 600)
 	before := app.state.Settings.General.CompactMode
+	tt.Frame()
+	tt.Scroll(700, 400, 0, 240)
+	tt.Frame()
 	if err := tt.Click("Toggle Compact mode"); err != nil {
 		t.Fatal(err)
 	}
