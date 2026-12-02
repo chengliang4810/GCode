@@ -766,13 +766,7 @@ func transcriptCopyButton(c *ui.Context, message contracts.Message) bool {
 	}
 	button.Label(tr(c, label)).Tooltip(tr(c, label)).Children(func() { icon(c, glyph, 12) })
 	if button.Clicked() {
-		var text []string
-		for _, block := range message.Blocks {
-			if block.Kind == "text" && block.Text != "" {
-				text = append(text, block.Text)
-			}
-		}
-		c.WriteClipboardThen(strings.Join(text, "\n\n"), func(err error) {
+		c.WriteClipboardThen(contracts.MessageText(message), func(err error) {
 			state.result = "Copied"
 			if err != nil {
 				state.result = "Copy failed. Try again."

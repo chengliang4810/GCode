@@ -3,10 +3,12 @@ package desktop
 import (
 	"fmt"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/i18n"
 	"gcode/internal/linktarget"
 	"gcode/internal/workbench"
 	"github.com/egoist/mygo/ui"
@@ -177,17 +179,34 @@ func (a *App) acknowledgeConversationPress(c *ui.Context, root ui.Element) {
 // opening its own, so a selection crosses its blocks the way the list's rows
 // do.
 func (a *App) userMessage(c *ui.Context, m contracts.Message) {
-	ui.Column(c).FillWidth().AlignItems(ui.End).Gap(4).Children(func() {
-		a.userMessageBubble(c, m)
+	ui.Column(c).FillWidth().AlignItems(ui.End).Children(func() {
+		bubbleHovered := a.userMessageBubble(c, m)
+		actions := ui.Row(c.Key("user-message-actions:"+m.ID)).Padding(4, 0, 0, 0).Gap(6).AlignItems(ui.Center)
+		if !bubbleHovered && !actions.Hovered() && !actions.FocusWithin() {
+			actions.Opacity(0)
+		}
+		actions.Children(func() {
+			if !m.CreatedAt.IsZero() {
+				now := c.Now().Local()
+				nextDay := time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, now.Location())
+				c.After(nextDay.Sub(now))
+				ui.Text(c.Key("user-message-date:"+m.ID), i18n.MessageTime(a.state.Settings.General.Language, m.CreatedAt, now)).
+					FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).SingleLine()
+			}
+			if contracts.MessageText(m) != "" {
+				transcriptCopyButton(c, m)
+			}
+		})
 		a.localSendActions(c, m)
 	})
 }
 
-func (a *App) userMessageBubble(c *ui.Context, m contracts.Message) {
+func (a *App) userMessageBubble(c *ui.Context, m contracts.Message) bool {
 	bubble := ui.Hex("#000000").Alpha(.04)
 	if a.palette.Dark {
 		bubble = ui.Hex("#ffffff").Alpha(.08)
 	}
+	hovered := false
 	ui.Row(c).FillWidth().Justify(ui.End).Children(func() {
 		a.interruptedMessageAction(c, m)
 		maxWidth := min(float32(a.state.Settings.Appearance.TranscriptWidth), a.chatWidth) * .8
@@ -195,6 +214,7 @@ func (a *App) userMessageBubble(c *ui.Context, m contracts.Message) {
 			maxWidth = 590
 		}
 		root := ui.Column(c).MaxWidth(maxWidth).Padding(10, 16).Radius(16).Background(bubble).Gap(8)
+		hovered = root.Hovered()
 		root.Children(func() {
 			for _, b := range m.Blocks {
 				c.Key(b.ID)
@@ -230,6 +250,7 @@ func (a *App) userMessageBubble(c *ui.Context, m contracts.Message) {
 			}
 		})
 	})
+	return hovered
 }
 
 func (a *App) composerView(c *ui.Context, hero bool) {
