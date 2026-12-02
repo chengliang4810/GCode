@@ -737,6 +737,7 @@
   "Copy path": "复制路径",
   "Show all files (even hidden)": "显示所有文件（包括隐藏文件）",
   "Find in file": "在文件中查找",
+  "Find in source": "在源文件中查找",
   "Save file": "保存文件",
   "Read only": "只读",
   "Unsaved": "未保存",

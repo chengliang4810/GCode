@@ -929,7 +929,18 @@ func (s *State) fileView(c *ui.Context, id string) {
 		} else if d.editor.Buffer.Modified() {
 			ui.Text(c, tr(c, "Unsaved")).TextColor(p.Muted)
 		}
-		s.iconButton(c, "magnifer", "Find in file", func() { d.editor.Run(editor.Find) })
+		if d.file.Kind == "image" {
+			return
+		}
+		findLabel := "Find in file"
+		if d.preview {
+			findLabel = "Find in source"
+		}
+		s.iconButton(c, "magnifer", findLabel, func() {
+			d.preview = false
+			d.focus = false
+			d.editor.Run(editor.Find)
+		})
 		if isMarkdown(d.file.Path) {
 			label := "Preview"
 			if d.preview {
