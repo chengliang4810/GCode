@@ -151,6 +151,17 @@ func TestDesktopNativePairedDeviceSwitch(t *testing.T) {
 	send := func(device, other target) {
 		t.Helper()
 		app.act("sidebar-session:"+device.sessionID, "press", "")
+		app.await("the selected conversation has its own composer", func() error {
+			tree, err := app.client.tree()
+			if err != nil {
+				return err
+			}
+			title, err := tree.findKey("conversation-title")
+			if err != nil || title.Label != device.title {
+				return fmt.Errorf("the conversation still shows %q: %v", title.Label, err)
+			}
+			return nil
+		})
 		prompt := "Reply with exactly " + device.reply + " as plain text. Do not use any tools."
 		app.act("input", "setValue", prompt)
 		app.act("send", "press", "")
