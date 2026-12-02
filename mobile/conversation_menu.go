@@ -183,6 +183,14 @@ func (a *app) sendConversationAction(command contracts.Command) {
 	p := a.chatPanel
 	a.chatPanel.open = false
 	a.notice = ""
+	p.owner.mu.Lock()
+	connected := p.owner.client != nil
+	p.owner.mu.Unlock()
+	if !connected {
+		a.notice = a.describe(fail("Not connected to a host."))
+		a.repaint()
+		return
+	}
 	a.repaint()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
