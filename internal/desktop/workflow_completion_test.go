@@ -75,6 +75,30 @@ func TestWorkflowCompletionCardShowsPreviewIndexAndFacts(t *testing.T) {
 	}
 }
 
+func TestWorkflowCompletionHeaderKeepsNameAtNarrowLargeFont(t *testing.T) {
+	const width = 360
+	for _, mode := range []string{"light", "dark"} {
+		t.Run(mode, func(t *testing.T) {
+			a := completionApp(t, completionRun(contracts.WorkflowStatusCompleted))
+			a.palette = design.Palette("rcode-"+mode, mode == "dark")
+			view := ui.NewTester(func(c *ui.Context) {
+				theme := a.palette.UI()
+				theme.FontSize = 20
+				c.SetTheme(theme)
+				c.Root().Background(a.palette.Background).TextColor(a.palette.Text)
+				a.workflowCompletionCard(c, a.state.WorkflowRuns[0], 720)
+			}, width, 720)
+			captureFrostEvidence(t, view, "workflow-completion-"+mode+"-font-20-width-360")
+			for _, label := range []string{"Workflow completed", "Review the change", "2 delivered", "Open run details"} {
+				bounds, ok := view.Find(label)
+				if !ok || bounds.W <= 0 || bounds.X < 0 || bounds.X+bounds.W > width {
+					t.Fatalf("narrow completion header lost %q: %+v", label, bounds)
+				}
+			}
+		})
+	}
+}
+
 // 完成卡只服务成功的运行：失败和停止都没有卡，不伪造交付。
 func TestWorkflowCompletionCardNeedsASuccessfulRun(t *testing.T) {
 	for _, status := range []string{contracts.WorkflowStatusErrored, contracts.WorkflowStatusStopped, contracts.WorkflowStatusRunning} {

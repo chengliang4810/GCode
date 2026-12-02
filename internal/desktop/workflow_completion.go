@@ -23,15 +23,18 @@ func (a *App) workflowCompletionCard(c *ui.Context, run contracts.WorkflowRun, w
 	p := a.palette
 	ui.Column(c.Key("workflow-completion:"+run.ID)).FillWidth().MaxWidth(width).Gap(12).
 		Padding(12).Radius(12).Border(1, p.Border).Background(p.Card).Children(func() {
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, tr(c, "Workflow completed")).FontWeight(600).SingleLine()
-			ui.Text(c, view.Name).Grow(1).MinWidth(0).FontSize(design.TextSize(c, design.TextBase)).
-				TextColor(p.Muted).SingleLine()
-			if view.Delivered > 0 {
-				ui.Text(c, fmt.Sprintf(tr(c, "%d delivered"), view.Delivered)).
-					FontSize(design.TextSize(c, design.TextSmall)).TextColor(p.Muted).SingleLine()
-			}
-			iconButton(c.Key("workflow-completion-open:"+run.ID), "alt-arrow-right", tr(c, "Open run details")).
+		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Start).Children(func() {
+			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+				ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
+					ui.Text(c, tr(c, "Workflow completed")).FontWeight(600)
+					if view.Delivered > 0 {
+						ui.Text(c, fmt.Sprintf(tr(c, "%d delivered"), view.Delivered)).
+							FontSize(design.TextSize(c, design.TextSmall)).TextColor(p.Muted).SingleLine()
+					}
+				})
+				ui.Text(c, view.Name).FillWidth().FontSize(design.TextSize(c, design.TextBase)).TextColor(p.Muted).Wrap()
+			})
+			iconButton(c.Key("workflow-completion-open:"+run.ID), "alt-arrow-right", tr(c, "Open run details")).Shrink(0).
 				OnClick(func() { a.openWorkflowRun(run.ID) })
 		})
 		if view.HasPrimary {
