@@ -854,6 +854,7 @@
   "Cancel updating ": "取消更新 ",
   "Install ": "安装 ",
   "Rename ": "重命名 ",
+  "Rename failed": "重命名失败",
   "Copy ID": "复制 ID",
   "Of %s": "总额 %s",
   "Of %s, resets on %s": "总额 %s，%s 重置",

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"gcode/internal/contracts"
 	"github.com/egoist/mygo/ui"
@@ -66,14 +67,19 @@ func TestSidebarRenameFailureRetainsDraftAndRetries(t *testing.T) {
 			if a.sidebarUI.renameError != "fixture rename failed" || a.errorText != "" {
 				t.Fatalf("failure escaped the inline editor: inline=%q global=%q", a.sidebarUI.renameError, a.errorText)
 			}
-			if alert, ok := tt.AccessByRole(ui.RoleAlert, "fixture rename failed"); !ok || alert.Bounds.H <= 0 {
-				found, _ := tt.Find("fixture rename failed")
-				t.Fatalf("inline rename error is not visible to accessibility: %+v found=%+v text=%v nodes=%d", alert, found, tt.HasText("fixture rename failed"), len(tt.AccessAll()))
+			alert, ok := tt.AccessByRole(ui.RoleAlert, "Rename failed")
+			if !ok || alert.Bounds.H <= 0 || alert.Description != "fixture rename failed" {
+				t.Fatalf("inline rename alert lost the error details: %+v", alert)
 			}
 			if input, ok := tt.AccessByRole(ui.RoleTextField, "Session name"); !ok || !input.Focused || input.Value != "Retryable renamed title" {
 				t.Fatalf("failed rename did not keep the focused draft input: %+v", input)
 			}
 			captureSidebarRenameEvidence(t, tt, a, tc.name, "failure")
+			tt.Move(alert.Bounds.X+alert.Bounds.W/2, alert.Bounds.Y+alert.Bounds.H/2)
+			tt.Advance(time.Second)
+			if _, ok := tt.AccessByRole(ui.RoleTooltip, "fixture rename failed"); !ok {
+				t.Fatal("the sidebar hides the full error from pointer users")
+			}
 
 			a.service = backend
 			tt.Key(0, ui.KeyEnter)

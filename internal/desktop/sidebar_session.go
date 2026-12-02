@@ -148,17 +148,21 @@ func (a *App) sessionRow(c *ui.Context, session contracts.Session) {
 						row.ScrollIntoView()
 					}
 					if renameError {
-						ui.Row(c.Key("sidebar-rename-error:" + session.ID)).Role(ui.RoleAlert).Label(a.sidebarUI.renameError).FillWidth().MinWidth(0).Children(func() {
-							ui.Text(c, a.sidebarUI.renameError).FillWidth().SingleLine().FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Readable(a.palette.Danger)).Tooltip(a.sidebarUI.renameError)
+						message := tr(c, "Rename failed")
+						ui.Row(c.Key("sidebar-rename-error:" + session.ID)).Role(ui.RoleAlert).Label(message).Description(a.sidebarUI.renameError).FillWidth().MinWidth(0).Children(func() {
+							ui.Text(c, message).FillWidth().SingleLine().FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Readable(a.palette.Danger)).Tooltip(a.sidebarUI.renameError)
 						})
 					}
 				})
 			} else {
 				ui.Text(c, session.Title).Grow(1).MinWidth(0).SingleLine().FontSize(design.TextSize(c, design.TextBase)).FontWeight(500)
+				a.sidebarSessionCorner(c, session, hovered)
 			}
-			a.sidebarSessionCorner(c, session, hovered)
 		})
 	})
+	if renaming {
+		return
+	}
 	// The compact row shows the title only; location, branch and activity
 	// surface in the shared hover card.
 	infos := []sidebarHoverInfo{{Icon: "folder", Text: a.projectNameFor(session.ProjectID) + " @ " + a.deviceNameFor(session.DeviceID)}}
