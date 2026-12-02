@@ -90,9 +90,7 @@ func TestWorkflowTimelineLedgeFoldsStationsOutsideTheViewport(t *testing.T) {
 	if !ok {
 		t.Fatalf("the folded station has a ledge lamp: %v", tt.Texts())
 	}
-	if err := tt.Click("Scroll to Ship"); err != nil {
-		t.Fatal(err)
-	}
+	tt.ClickAt(rect.X+rect.W/2, rect.Y+rect.H/2-7)
 	tt.Frame()
 	state := app.workflowUI.scroll["run-ledge"]
 	if state == nil {

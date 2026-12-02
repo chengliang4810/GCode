@@ -90,13 +90,13 @@ func (a *App) workflowTimelineLedgeSide(c *ui.Context, view workflow.RunView, ti
 	if len(shown) == 0 && more == 0 {
 		return
 	}
-	ui.Row(c.Key("workflow-timeline-ledge-" + side + ":" + view.RunID)).Gap(workflow.LedgePitch - workflow.LedgeLamp).
+	ui.Row(c.Key("workflow-timeline-ledge-" + side + ":" + view.RunID)).
 		Height(workflow.LedgePitch).AlignItems(ui.Center).Children(func() {
 		for _, index := range shown {
 			station := timeline.Stations[index]
 			ui.ButtonBase(c.Key("workflow-timeline-ledge-lamp:"+view.RunID+":"+itoa(index))).
-				Size(workflow.LedgeLamp, workflow.LedgeLamp).Shrink(0).Padding(0).Radius(workflow.LedgeLamp / 2).
-				Background(a.workflowTimelineLedgeColor(station)).
+				Size(workflow.LedgePitch, workflow.LedgePitch).Shrink(0).Padding(0).Radius(workflow.LedgePitch / 2).
+				Justify(ui.Center).AlignItems(ui.Center).
 				Label(tr(c, "Scroll to") + " " + station.Name).
 				Tooltip(station.Name).OnClick(func() {
 				// 把那一站带回视口：灯心落在视口靠这一侧的边距上。
@@ -105,6 +105,9 @@ func (a *App) workflowTimelineLedgeSide(c *ui.Context, view workflow.RunView, ti
 					target = workflow.StationCenterX(station.Index) - viewport + workflow.LedgeFade
 				}
 				state.ScrollTo(max(0, target), 0, ui.Smooth)
+			}).Children(func() {
+				ui.Box(c).Size(workflow.LedgeLamp, workflow.LedgeLamp).Radius(workflow.LedgeLamp / 2).
+					Background(a.workflowTimelineLedgeColor(station))
 			})
 		}
 		if more > 0 {
