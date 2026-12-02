@@ -16,10 +16,17 @@ import (
 )
 
 func (a *App) configureWorkspaceLinks() {
+	a.workspace.OnLinkError = a.showLinkError
 	a.workspace.OnOpenExternalFile = a.openExternalWorkspaceFile
 	a.workspace.OnOpenFilePreview = a.openPreviewWorkspaceFile
 	a.workspace.OnLinkConfig = func(sessionID, documentPath string) linkui.Config {
 		return a.linkConfig(sessionID, documentPath, a.services)
+	}
+}
+
+func (a *App) showLinkError(err error) {
+	if err != nil {
+		a.notification(toastError, err.Error())
 	}
 }
 
@@ -166,9 +173,7 @@ func (a *App) linkConfig(sessionID, documentPath string, services ui.Services) l
 			} else {
 				err = a.workspace.OpenPreviewLink(sessionID, documentPath, raw)
 			}
-			if err != nil {
-				a.errorText = err.Error()
-			}
+			a.showLinkError(err)
 		},
 		SetInternal: func(internal bool) {
 			a.state.Settings.General.OpenLinksExternally = !internal

@@ -119,6 +119,7 @@ type State struct {
 	OnToggleExpand         func()
 	OnAnnotation           func(contracts.Annotation)
 	OnLinkConfig           func(sessionID, documentPath string) linkui.Config
+	OnLinkError            func(error)
 	nextAnnotation         uint32
 	nextBrowser            int
 	pendingTerminal        bool
@@ -399,7 +400,7 @@ func (s *State) OpenFile(id string) {
 func (s *State) openUnrenderedFile(f contracts.File, open func(string, contracts.LinkedFileResult) error) {
 	if s.scopeID != "" {
 		if err := s.OpenLink(s.scopeID, f.Path); err != nil {
-			s.Error = err.Error()
+			s.reportLinkError(err)
 		}
 		return
 	}
@@ -964,7 +965,7 @@ func (s *State) fileView(c *ui.Context, id string) {
 			if cfg.Open != nil {
 				target, err := linktarget.ParsePreview(raw, d.absolutePath)
 				if err != nil {
-					s.Error = err.Error()
+					s.reportLinkError(err)
 					return
 				}
 				if target.Kind == linktarget.Mail || target.Kind == linktarget.Web && !cfg.Internal {
@@ -977,7 +978,7 @@ func (s *State) fileView(c *ui.Context, id string) {
 				return
 			}
 			if err := s.openPreviewLink(d, raw, services.OpenURL); err != nil {
-				s.Error = err.Error()
+				s.reportLinkError(err)
 			}
 		}
 		preview.Children(func() {

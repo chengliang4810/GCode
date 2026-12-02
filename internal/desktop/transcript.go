@@ -645,9 +645,7 @@ func (a *App) activityFileContext(path string) (contracts.File, func()) {
 		return file, func() { a.workspace.OpenFile(id) }
 	}
 	return file, func() {
-		if err := a.workspace.OpenLink(sessionID, path); err != nil {
-			a.errorText = err.Error()
-		}
+		a.showLinkError(a.workspace.OpenLink(sessionID, path))
 	}
 }
 
