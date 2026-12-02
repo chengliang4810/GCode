@@ -48,8 +48,19 @@ func TestTeamRemoteClientDisconnectDoesNotCancelHostWork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const token = "private-team-lifecycle-fixture"
-	handler, err := (remote.Server{Core: core, Token: token}).Handler()
+	devices, err := remote.OpenDevices(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, _, err := devices.IssueCode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, token, err := devices.Pair(code, "team lifecycle fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler, err := (remote.Server{Core: core, Devices: devices}).Handler()
 	if err != nil {
 		t.Fatal(err)
 	}
