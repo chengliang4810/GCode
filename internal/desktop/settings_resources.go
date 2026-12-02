@@ -37,7 +37,6 @@ type capabilitySettingsState struct {
 	hookExec                               bool
 	hookHeaders, hookAllowedEnv, hookInput string
 	pendingHookSave                        *contracts.HookRule
-	pendingSubagentSave                    *contracts.SubagentProfile
 }
 
 func (a *App) capabilityToolbar(c *ui.Context, page, add string, action func(), importAction ...func()) string {
@@ -364,7 +363,7 @@ func (a *App) editCommand(command *contracts.UserCommand) {
 // their private draft, including credentials, out of the public snapshot.
 func (a *App) capabilityCommandFinished(command contracts.Command, err error) bool {
 	a.pluginSourceCommandFinished(command, err)
-	a.customSubagentCommandFinished(command, err)
+	handledError := a.subagentCommandFinished(command, err)
 	s := &a.capabilityUI
 	if pending := s.editorPending; pending != nil && command.Kind == pending.Kind && reflect.DeepEqual(command.Resource, pending.Resource) {
 		s.editorPending = nil
@@ -381,7 +380,6 @@ func (a *App) capabilityCommandFinished(command contracts.Command, err error) bo
 		}
 		return false
 	}
-	handledError := false
 	if command.Kind == "settings.update" && command.Settings != nil {
 		if pending := s.pendingHookSave; pending != nil {
 			for _, rule := range command.Settings.Hooks {
@@ -393,17 +391,6 @@ func (a *App) capabilityCommandFinished(command contracts.Command, err error) bo
 							s.editorError = err.Error()
 							handledError = true
 						}
-					}
-					break
-				}
-			}
-		}
-		if pending := s.pendingSubagentSave; pending != nil {
-			for _, profile := range command.Settings.Subagents {
-				if reflect.DeepEqual(profile, *pending) {
-					s.pendingSubagentSave = nil
-					if a.runtimeUI.subagent.ID == pending.ID {
-						a.runtimeUI.subagentOpen = err != nil
 					}
 					break
 				}

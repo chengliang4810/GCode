@@ -421,8 +421,11 @@ func TestSettingsEditorSaveFailureRetainsDraft(t *testing.T) {
 					t.Fatal("failed hook projected as persisted")
 				}
 			} else {
-				if app.errorText == "" {
-					t.Fatal("subagent settings failure not shown")
+				if app.runtimeUI.subagentError == "" || app.errorText != "" {
+					t.Fatal("subagent settings failure was not scoped to the editor")
+				}
+				if _, ok := tt.AccessByRole(ui.RoleAlert, app.runtimeUI.subagentError); !ok {
+					t.Fatal("subagent save error is not shown in the editor")
 				}
 				if !app.runtimeUI.subagentOpen || app.runtimeUI.subagent.Name != "Keep this agent" || app.runtimeUI.subagent.Prompt != "Do not lose this draft." {
 					t.Fatal("subagent draft lost after failure")

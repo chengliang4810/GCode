@@ -146,7 +146,7 @@ func (a *App) subagentSettingsForm(c *ui.Context) {
 	if state.subagentExisting {
 		title = "Edit subagent"
 	}
-	a.settingsEditorDialog(c, "subagent-editor-dialog", title, &state.subagentOpen, a.capabilityUI.pendingSubagentSave != nil, 800, a.errorText, func() {
+	a.settingsEditorDialog(c, "subagent-editor-dialog", title, &state.subagentOpen, state.subagentPendingID != "", 800, state.subagentError, func() {
 		a.settingsCard(c, func() {
 			ui.Column(c).FillWidth().Padding(16).Gap(10).Children(func() {
 				ui.Text(c.Key("subagent-type-id"), tr(c, "Subagent type ID")+"  "+state.subagent.ID)
@@ -213,6 +213,7 @@ func (a *App) subagentFormActions(c *ui.Context) {
 	ui.Row(c).FillWidth().Justify(ui.End).Gap(8).Children(func() {
 		textButton(c, tr(c, "Cancel")).OnClick(func() { state.subagentOpen = false })
 		primaryButton(c, tr(c, "Save")).Disabled(strings.TrimSpace(state.subagent.Description) == "" || !a.subagentSelectionValid()).OnClick(func() {
+			state.subagentError = ""
 			profile := state.subagent
 			profile.Description, profile.Prompt = strings.TrimSpace(profile.Description), strings.TrimSpace(profile.Prompt)
 			profile.Model = nil
@@ -227,12 +228,11 @@ func (a *App) subagentFormActions(c *ui.Context) {
 				profiles = append(profiles, profile)
 			}
 			if err := contracts.ValidateSubagentProfiles(profiles); err != nil {
-				a.errorText = err.Error()
+				state.subagentError = err.Error()
 				return
 			}
 			a.state.Settings.Subagents = profiles
-			a.capabilityUI.pendingSubagentSave = &contracts.CloneSubagentProfiles([]contracts.SubagentProfile{profile})[0]
-			a.saveSettings()
+			a.startSubagentSave(profile.ID, true)
 		})
 	})
 }

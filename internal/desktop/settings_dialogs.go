@@ -93,7 +93,7 @@ func (a *App) settingsRemovalDialog(c *ui.Context) {
 					a.state.Settings.Subagents = slices.DeleteFunc(contracts.CloneSubagentProfiles(a.state.Settings.Subagents),
 						func(profile contracts.SubagentProfile) bool { return profile.ID == state.ID })
 					if !contracts.IsBuiltinSubagent(state.ID) {
-						a.startCustomSubagentSave(state.ID, true)
+						a.startSubagentSave(state.ID, true)
 						return
 					}
 					a.saveSettings()
@@ -144,7 +144,7 @@ func (a *App) selectSettingsSection(section string) {
 	state.mcpOpen, state.skillOpen, state.commandOpen, state.hookOpen = false, false, false, false
 	state.skillDetailsOpen, state.skillImportOpen = false, false
 	state.mcpEnv, state.mcpHeaders, state.mcpJSON = "", "", ""
-	state.pendingHookSave, state.pendingSubagentSave = nil, nil
+	state.pendingHookSave = nil
 	a.settingsRemoval.Open = false
 	a.settingsImport = settingsImportState{}
 	a.providerImport = providerImportState{}

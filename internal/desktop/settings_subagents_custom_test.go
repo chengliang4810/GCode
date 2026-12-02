@@ -110,7 +110,7 @@ func TestCustomSubagentPendingSaveAndFailureRetainDraft(t *testing.T) {
 	if !app.runtimeUI.subagentOpen {
 		t.Fatal("Cancel discarded a draft while it was being saved")
 	}
-	app.customSubagentCommandFinished(contracts.Command{Kind: "settings.update", ID: "obsolete"}, errors.New("late failure"))
+	app.subagentCommandFinished(contracts.Command{Kind: "settings.update", ID: "obsolete"}, errors.New("late failure"))
 	if app.runtimeUI.subagentPendingID != "retry" {
 		t.Fatal("obsolete completion settled a newer save")
 	}

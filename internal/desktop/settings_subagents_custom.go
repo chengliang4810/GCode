@@ -42,8 +42,8 @@ func (a *App) customSubagentToolbar(c *ui.Context) string {
 		buttonWithIcon(c.Key("add-subagent"), tr(c, "Add subagent"), "plus", buttonPrimary).
 			Disabled(busy).OnClick(func() { a.editSubagent(nil) })
 	})
-	if a.runtimeUI.subagentError != "" {
-		ui.Text(c, a.runtimeUI.subagentError).FillWidth().TextColor(a.palette.Readable(a.palette.Danger))
+	if state := &a.runtimeUI; !state.subagentOpen && state.subagentError != "" {
+		a.settingsInlineError(c, "subagent-settings-error", state.subagentError, 126)
 	}
 	return strings.ToLower(strings.TrimSpace(*query))
 }
@@ -116,7 +116,7 @@ func (a *App) customSubagentRow(c *ui.Context, profile contracts.SubagentProfile
 		a.controlSwitch(c.Key("subagent-enabled-"+profile.ID), &enabled, tr(c, "Enable")+" "+profile.Name, busy, func(value bool) {
 			profile.Disabled = !value
 			a.storeSubagentProfile(profile)
-			a.startCustomSubagentSave(profile.ID, false)
+			a.startSubagentSave(profile.ID, false)
 		})
 		iconButton(c.Key("subagent-delete-"+profile.ID), "trash-bin-minimalistic", tr(c, "Remove subagent")+" "+profile.Name).
 			OnClick(func() { a.confirmSettingsRemoval("subagent", profile.ID, profile.Name) })
@@ -144,7 +144,7 @@ func (a *App) customSubagentForm(c *ui.Context) {
 	if state.subagentExisting {
 		title = "Edit subagent"
 	}
-	a.settingsEditorDialog(c, "subagent-editor-dialog", title, &state.subagentOpen, busy, 800, "", func() {
+	a.settingsEditorDialog(c, "subagent-editor-dialog", title, &state.subagentOpen, busy, 800, state.subagentError, func() {
 		a.settingsCard(c, func() {
 			ui.Column(c.Key("custom-subagent-form")).FillWidth().Padding(16).Gap(18).Children(func() {
 				ui.Column(c).FillWidth().Gap(18).Disabled(busy).Children(func() {
@@ -186,10 +186,6 @@ func (a *App) customSubagentForm(c *ui.Context) {
 						})
 					})
 				})
-				if state.subagentError != "" {
-					ui.Text(c, state.subagentError).FillWidth().TextColor(a.palette.Readable(a.palette.Danger))
-				}
-
 			})
 		})
 	}, func() { a.customSubagentActions(c) })
@@ -303,6 +299,7 @@ func (a *App) saveCustomSubagent() {
 	if state.subagentPendingID != "" {
 		return
 	}
+	state.subagentError = ""
 	state.subagentFieldErrors = map[string]string{}
 	profile := contracts.CloneSubagentProfiles([]contracts.SubagentProfile{state.subagent})[0]
 	profile.Name, profile.Description, profile.Prompt = strings.TrimSpace(profile.Name), strings.TrimSpace(profile.Description), strings.TrimSpace(profile.Prompt)
@@ -335,10 +332,10 @@ func (a *App) saveCustomSubagent() {
 		return
 	}
 	a.storeSubagentProfile(profile)
-	a.startCustomSubagentSave(profile.ID, true)
+	a.startSubagentSave(profile.ID, true)
 }
 
-func (a *App) startCustomSubagentSave(profileID string, closeAfter bool) {
+func (a *App) startSubagentSave(profileID string, closeAfter bool) {
 	state := &a.runtimeUI
 	state.subagentError = ""
 	state.subagentPendingID, state.subagentPendingProfile = "subagent-save-"+rand.Text(), profileID
@@ -346,21 +343,22 @@ func (a *App) startCustomSubagentSave(profileID string, closeAfter bool) {
 	a.saveSettingsWithID(state.subagentPendingID)
 }
 
-func (a *App) customSubagentCommandFinished(command contracts.Command, err error) {
+func (a *App) subagentCommandFinished(command contracts.Command, err error) bool {
 	state := &a.runtimeUI
 	if command.Kind != "settings.update" || command.ID == "" || command.ID != state.subagentPendingID {
-		return
+		return false
 	}
 	profileID, closeAfter := state.subagentPendingProfile, state.subagentCloseAfterSave
 	state.subagentPendingID, state.subagentPendingProfile, state.subagentCloseAfterSave = "", "", false
 	if err != nil {
 		state.subagentError = err.Error()
-		return
+		return true
 	}
 	state.subagentError = ""
 	if closeAfter && state.subagent.ID == profileID {
 		state.subagentOpen = false
 	}
+	return false
 }
 
 func (a *App) customSubagentActions(c *ui.Context) {
