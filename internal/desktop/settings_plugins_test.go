@@ -546,7 +546,7 @@ func TestPluginSettingsConfigurationTypesAndDefaultOwnership(t *testing.T) {
 		if err := tt.Click("Plugin configuration " + input.label); err != nil {
 			t.Fatal(err)
 		}
-		if err := tt.Click("Plugin configuration " + input.label + " " + input.option); err != nil {
+		if err := tt.Click(input.option); err != nil {
 			t.Fatal(err)
 		}
 	}

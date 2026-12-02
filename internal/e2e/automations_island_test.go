@@ -44,10 +44,10 @@ func TestDesktopLocalAutomationsAndIsland(t *testing.T) {
 				t.Fatal(err)
 			}
 			language := "en"
-			scheduleLabel := "Schedule manual"
+			scheduleLabel := "Manual"
 			if theme == "dark" {
 				language = "zh-CN"
-				scheduleLabel = "执行计划 manual"
+				scheduleLabel = "手动执行"
 			}
 			app := startApp(t, binary, artifacts, theme+"-native", data, "--local", "--appearance", theme, "--language", language)
 			app.act("back-to-conversations", "press", "")
