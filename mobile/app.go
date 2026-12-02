@@ -106,6 +106,9 @@ func newApp() *app {
 // view is the single build function of the window.
 func (a *app) view(c *ui.Context) {
 	started := time.Now()
+	if a.systemBackAvailable() {
+		c.OnWindowShortcut(0, ui.KeyBack, a.handleSystemBack)
+	}
 	if a.screen == screenGate {
 		// The frame gate is the one screen of its own: it measures what the Go
 		// side costs per frame, so it is entered from Settings and leaves with
@@ -115,6 +118,43 @@ func (a *app) view(c *ui.Context) {
 		a.tabView(c)
 	}
 	a.frames.Observe(time.Since(started))
+}
+
+// systemBackAvailable reports whether the phone has an in-app level to leave.
+// DialogBase handles open sheets first through Escape, which Android sends
+// before the Back key; the window shortcut below is therefore only registered
+// for the page levels that do not have an overlay on top.
+func (a *app) systemBackAvailable() bool {
+	if a.phone.panelOpen || a.chatPanel.open || a.workspace.open || a.replySource.open {
+		return false
+	}
+	switch a.screen {
+	case screenTranscript, screenGate:
+		return true
+	case screenSessions:
+		return a.projectID != ""
+	case screenFiles:
+		return a.fileProjectID != ""
+	default:
+		return false
+	}
+}
+
+// handleSystemBack mirrors the visible Back controls for pages without a
+// native sheet. The root destinations intentionally do nothing: MyGo then
+// reports Android's default behavior, which leaves the activity.
+func (a *app) handleSystemBack() {
+	switch a.screen {
+	case screenTranscript:
+		a.back()
+	case screenGate:
+		a.screen = screenSettings
+		a.repaint()
+	case screenSessions:
+		a.closeProject()
+	case screenFiles:
+		a.upFiles()
+	}
 }
 
 // wide says whether the window has room for the list and the open
