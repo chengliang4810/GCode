@@ -461,10 +461,7 @@ func (a *App) renderAgentIsland(c *ui.Context, displayID int64, trackPointer boo
 				controlIslandCard(c.Key("island-new-task"), tr(c, "New conversation")).FillWidth().OnClick(a.islandNewConversation).Children(func() {
 					ui.Row(c).FillWidth().Gap(14).AlignItems(ui.Center).Children(func() {
 						icon(c, "plus", 22)
-						ui.Column(c).Grow(1).Gap(4).Children(func() {
-							ui.Text(c, tr(c, "New conversation")).Bold()
-							ui.Text(c, tr(c, "Start a new task")).TextColor(c.Theme().TextMuted)
-						})
+						ui.Text(c, tr(c, "New conversation")).Bold().Grow(1).MinWidth(0).Wrap()
 					})
 				})
 			}

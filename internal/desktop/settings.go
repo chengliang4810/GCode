@@ -523,7 +523,7 @@ func (a *App) generalSettings(c *ui.Context) {
 		})
 		if a.runtimeUI.connection.ActiveURL == "" {
 			line(c)
-			a.settingsRow(c, "Auto-archive inactive chats", "Archive local chats after a period of inactivity.", func() {
+			a.settingsRow(c, "Auto-archive inactive chats", "", func() {
 				a.settingsChoice(c, "Auto-archive inactive chats", &g.AutoArchiveAfter, []settingOption{
 					{"", "Never"}, {"3d", "3 days"}, {"7d", "7 days"}, {"14d", "14 days"}, {"30d", "30 days"},
 				}, nil)

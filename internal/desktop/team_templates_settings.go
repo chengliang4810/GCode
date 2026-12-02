@@ -25,12 +25,12 @@ func (a *App) teamTemplateSettings(c *ui.Context) {
 	a.requestTeamTemplateList(false)
 	state := &a.teamTemplatesUI
 	ui.Column(c.Key("team-template-settings")).FillWidth().Gap(12).Children(func() {
-		ui.Row(c.Key("team-template-toolbar")).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, tr(c, "Global team templates")).FontWeight(600).Grow(1).MinWidth(0)
+		ui.Row(c.Key("team-template-toolbar")).FillWidth().Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, tr(c, "Global team templates")).FontWeight(600).Basis(160).Grow(1).MinWidth(0).Wrap()
+			textButton(c.Key("team-template-compose"), tr(c, "Draft template request")).
+				Shrink(0).OnClick(a.draftGlobalTeamTemplateRequest)
 			textButton(c.Key("team-template-refresh"), tr(c, "Refresh")).Disabled(state.loading).OnClick(func() { a.requestTeamTemplateList(true) })
 		})
-		ui.Text(c, tr(c, "Use /team-creator in a conversation to save or update a team template.")).
-			FillWidth().Wrap().TextColor(a.palette.Muted)
 		if state.errorText != "" {
 			ui.Text(c, state.errorText).FillWidth().Wrap().TextColor(a.palette.Readable(a.palette.Danger))
 		}
@@ -45,6 +45,25 @@ func (a *App) teamTemplateSettings(c *ui.Context) {
 			a.teamTemplateCard(c, template)
 		}
 	})
+}
+
+func (a *App) draftGlobalTeamTemplateRequest() {
+	route := "chat"
+	if a.sessionID != "" {
+		route += "/" + a.sessionID
+	}
+	a.navigate(route)
+
+	ref := contracts.PromptReference{Kind: "command", ID: "team-creator", Label: "team-creator"}
+	request := ref.Markdown() + " " + a.t("Create or update a global team template.")
+	if !strings.HasPrefix(a.draft, request) {
+		if a.draft == "" {
+			a.draft = request + " "
+		} else {
+			a.draft = request + "\n\n" + a.draft
+		}
+	}
+	a.focusComposer = true
 }
 
 func (a *App) requestTeamTemplateList(force bool) {
