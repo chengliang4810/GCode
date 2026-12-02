@@ -1,11 +1,11 @@
 package workbench
 
 import (
-	"gcode/internal/design"
 	"path"
 	"strings"
 
 	"gcode/internal/contracts"
+	"gcode/internal/design"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -52,6 +52,7 @@ func (s *State) requestFileAction(kind, id, host string) {
 	s.fileAction = kind
 	s.fileActionID = id
 	s.fileActionName = ""
+	s.fileActionPending, s.fileActionError = nil, ""
 	s.fileActionOpen = true
 	if kind == "rename" {
 		for _, f := range s.snapshot.Files {
@@ -64,6 +65,9 @@ func (s *State) requestFileAction(kind, id, host string) {
 }
 
 func (s *State) performFileAction() {
+	if s.fileActionPending != nil || s.closed.Load() {
+		return
+	}
 	command := contracts.Command{ID: s.fileActionID, ProjectID: s.ProjectID}
 	switch s.fileAction {
 	case "rename":
@@ -89,8 +93,24 @@ func (s *State) performFileAction() {
 	if s.fileAction != "delete" && strings.TrimSpace(s.fileActionName) == "" {
 		return
 	}
-	s.fileActionOpen = false
-	s.command(command)
+	s.fileActionPending, s.fileActionError = &command, ""
+	s.commandWithResult(command, func(err error) bool { return s.finishFileAction(&command, err) })
+}
+
+func (s *State) finishFileAction(command *contracts.Command, err error) bool {
+	if s.fileActionPending != command {
+		return false
+	}
+	s.fileActionPending = nil
+	if !s.fileActionOpen {
+		return false
+	}
+	if err == nil {
+		s.fileActionOpen = false
+	} else {
+		s.fileActionError = err.Error()
+	}
+	return true
 }
 
 func (s *State) fileActionDialog(c *ui.Context) {
@@ -123,9 +143,17 @@ func (s *State) fileActionDialog(c *ui.Context) {
 		} else {
 			ui.TextInputBase(c, &s.fileActionName).Label(tr(c, "Name")).Placeholder(tr(c, "Name")).AutoFocus().Padding(10, 12).Radius(6).Background(p.Input).OnSubmit(s.performFileAction)
 		}
+		if s.fileActionError != "" {
+			ui.Text(c, s.fileActionError).FillWidth().Margin(8, 0, 0, 0).TextColor(p.Readable(p.Danger)).Wrap()
+		}
+		pending := s.fileActionPending != nil
+		dismiss := "Cancel"
+		if pending {
+			dismiss = "Close"
+		}
 		ui.Row(c).Gap(8).Margin(16, 0, 0, 0).Justify(ui.End).Children(func() {
-			ui.Button(c, tr(c, "Cancel")).OnClick(func() { s.fileActionOpen = false })
-			ui.PrimaryButton(c, tr(c, button)).Disabled(s.fileAction != "delete" && strings.TrimSpace(s.fileActionName) == "").OnClick(s.performFileAction)
+			ui.Button(c, tr(c, dismiss)).OnClick(func() { s.fileActionOpen = false })
+			ui.PrimaryButton(c, tr(c, button)).Disabled(pending || s.fileAction != "delete" && strings.TrimSpace(s.fileActionName) == "").OnClick(s.performFileAction)
 		})
 	})
 }

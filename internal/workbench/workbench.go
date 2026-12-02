@@ -3,6 +3,7 @@ package workbench
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path"
 	"slices"
@@ -92,7 +93,7 @@ type State struct {
 	pendingClose       string
 	Error              string
 	ProjectID          string
-	Dispatch           func(contracts.Command)
+	Dispatch           func(contracts.Command, func(error) bool)
 	OnOpenSession      func(string)
 	OnOpenExternalFile func(string, contracts.LinkedFileResult)
 	// OnOpenFilePreview supplies the local path for a previewable file; a remote
@@ -135,6 +136,8 @@ type State struct {
 	fileActionID           string
 	fileActionName         string
 	fileActionHost         string
+	fileActionPending      *contracts.Command
+	fileActionError        string
 	imageOpen              bool
 	imageID                string
 	imageViewer            ImageViewport
@@ -283,19 +286,30 @@ func (s *State) Update(snapshot contracts.Snapshot) {
 }
 
 func (s *State) command(command contracts.Command) {
+	s.commandWithResult(command, nil)
+}
+
+func (s *State) commandWithResult(command contracts.Command, finished func(error) bool) {
 	if s.closed.Load() {
 		return
 	}
 	if s.Dispatch != nil {
-		s.Dispatch(command)
+		s.Dispatch(command, finished)
 		return
 	}
 	if s.backend == nil {
-		s.Error = "The workspace is not connected."
+		err := errors.New("The workspace is not connected.")
+		if finished == nil || !finished(err) {
+			s.Error = err.Error()
+		}
 		return
 	}
-	if err := s.backend.Execute(s.ctx, command); err != nil {
-		s.Error = err.Error()
+	err := s.backend.Execute(s.ctx, command)
+	handled := finished != nil && finished(err)
+	if err != nil {
+		if !handled {
+			s.Error = err.Error()
+		}
 		return
 	}
 	if snap, err := s.backend.Snapshot(s.ctx); err == nil {

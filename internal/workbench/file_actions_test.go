@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"testing"
@@ -10,6 +11,58 @@ import (
 	"gcode/internal/linkui"
 	"github.com/egoist/mygo/ui"
 )
+
+func TestFileActionRetainsTheNameUntilTheHostAcceptsIt(t *testing.T) {
+	s, _, snapshot := testWorkspace(t)
+	s.ProjectID = snapshot.Projects[0].ID
+	var submitted []contracts.Command
+	var finish []func(error) bool
+	s.Dispatch = func(command contracts.Command, done func(error) bool) {
+		submitted = append(submitted, command)
+		finish = append(finish, done)
+	}
+	s.requestFileAction("create", "", "workspace")
+	tt := ui.NewTester(s.FilesView, 500, 400)
+	if err := tt.Click("Name"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("report.md")
+	if err := tt.Click("Create"); err != nil {
+		t.Fatal(err)
+	}
+	s.performFileAction()
+	if len(submitted) != 1 || submitted[0].Path != "report.md" || !s.fileActionOpen {
+		t.Fatalf("pending operation lost the dialog or duplicated the write: %+v", submitted)
+	}
+	if _, ok := tt.Find("Close"); !ok {
+		t.Fatal("an already submitted operation still offers cancellation")
+	}
+	const message = "File already exists"
+	if !finish[0](errors.New(message)) {
+		t.Fatal("the dialog did not consume its own result")
+	}
+	tt.Frame()
+	if s.fileActionName != "report.md" || !tt.HasText(message) {
+		t.Fatalf("the dialog discarded the name or error: %q", s.fileActionName)
+	}
+	if err := tt.Click("Name"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("report-edited.md")
+	if err := tt.Click("Create"); err != nil {
+		t.Fatal(err)
+	}
+	if len(submitted) != 2 || submitted[1].Path != "report-edited.md" {
+		t.Fatalf("retry did not submit the corrected name as a separate request: %+v", submitted)
+	}
+	if finish[0](nil) || !s.fileActionOpen {
+		t.Fatal("an old result closed the corrected form")
+	}
+	if !finish[1](nil) || s.fileActionOpen {
+		t.Fatal("a successful retry did not close the dialog")
+	}
+}
 
 func TestFileContextRevealsOnlyLocalFiles(t *testing.T) {
 	for _, local := range []bool{true, false} {

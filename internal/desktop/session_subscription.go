@@ -27,6 +27,7 @@ type sessionScopeCapture struct {
 type appJob struct {
 	contracts.Command
 	sessionScopeCapture
+	finished func(error) bool
 }
 
 // sessionScopeIDs is computed on the UI thread from the current central

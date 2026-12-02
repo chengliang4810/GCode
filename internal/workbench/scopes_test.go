@@ -104,7 +104,7 @@ func TestSwitchFlushesEnabledAutosaveAndShutdownCapturesPendingEdits(t *testing.
 	s.OpenFile(id)
 	s.documents[id].editor.Buffer.Set("edited before switching")
 	var sent []contracts.Command
-	s.Dispatch = func(command contracts.Command) { sent = append(sent, command) }
+	s.Dispatch = func(command contracts.Command, _ func(error) bool) { sent = append(sent, command) }
 	s.SwitchSession("second")
 	if len(sent) != 1 || sent[0].Kind != "file.save" || sent[0].Text != "edited before switching" {
 		t.Fatalf("switch lost pending autosave: %+v", sent)

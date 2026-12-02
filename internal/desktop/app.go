@@ -290,9 +290,9 @@ func NewWithOptions(service contracts.Service, options Options) (*App, error) {
 	a.workspace = workbench.New(nil, service)
 	a.bottom = workbench.New(nil, service)
 	a.bottom.Update(snapshot)
-	a.bottom.Dispatch = a.dispatch
+	a.bottom.Dispatch = a.dispatchWithResult
 	a.bottom.OnCloseSurface = func() { a.terminal = false }
-	a.workspace.Dispatch = a.dispatch
+	a.workspace.Dispatch = a.dispatchWithResult
 	a.workspace.Update(snapshot)
 	a.workspace.ProjectID = a.projectID
 	a.workspace.OnOpenSurface = func() { a.setPanel(1, true) }
@@ -356,9 +356,9 @@ func (a *App) AttachDeviceView(win *mygo.Window) {
 	_ = a.bottom.Close()
 	a.bottom = workbench.New(win, a.service)
 	a.bottom.Update(a.state)
-	a.bottom.Dispatch = a.dispatch
+	a.bottom.Dispatch = a.dispatchWithResult
 	a.bottom.OnCloseSurface = func() { a.terminal = false }
-	a.workspace.Dispatch = a.dispatch
+	a.workspace.Dispatch = a.dispatchWithResult
 	a.workspace.Update(a.state)
 	a.workspace.ProjectID = a.projectID
 	a.workspace.OnOpenSurface = func() { a.setPanel(1, true) }
@@ -425,7 +425,7 @@ func (a *App) AttachDeviceView(win *mygo.Window) {
 					if a.closed {
 						return
 					}
-					a.commandFinished(job.Command, err)
+					a.finishDispatchedCommand(job, err)
 					if !a.sessionGenerationCurrent(job.generation, job.scope) {
 						return
 					}
@@ -818,14 +818,19 @@ func copySettings(settings contracts.Settings) contracts.Settings {
 	return *contracts.Command{Settings: &settings}.Clone().Settings
 }
 func (a *App) dispatch(cmd contracts.Command) {
+	a.dispatchWithResult(cmd, nil)
+}
+
+func (a *App) dispatchWithResult(cmd contracts.Command, finished func(error) bool) {
 	cmd = cmd.Clone()
 	if a.closed {
 		return
 	}
 	scope, generation := a.captureSessionScope()
+	job := appJob{Command: cmd, sessionScopeCapture: sessionScopeCapture{scope: scope, generation: generation}, finished: finished}
 	if a.win == nil {
 		err := a.service.Execute(a.ctx, cmd)
-		a.commandFinished(cmd, err)
+		a.finishDispatchedCommand(job, err)
 		if s, snapshotErr := a.service.Snapshot(a.ctx, scope...); snapshotErr == nil && a.sessionGenerationCurrent(generation, scope) {
 			a.apply(s)
 			a.creationCommandApplied(cmd, err)
@@ -834,11 +839,16 @@ func (a *App) dispatch(cmd contracts.Command) {
 		}
 		return
 	}
-	job := appJob{Command: cmd, sessionScopeCapture: sessionScopeCapture{scope: scope, generation: generation}}
 	select {
 	case a.jobs <- job:
 	default:
-		a.commandFinished(cmd, fmt.Errorf("an operation is still pending; please try again"))
+		a.finishDispatchedCommand(job, fmt.Errorf("an operation is still pending; please try again"))
+	}
+}
+
+func (a *App) finishDispatchedCommand(job appJob, err error) {
+	if job.finished == nil || !job.finished(err) {
+		a.commandFinished(job.Command, err)
 	}
 }
 func (a *App) saveSettings() {
