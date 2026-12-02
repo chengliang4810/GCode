@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -77,5 +78,38 @@ func TestTitlebarOverlayStaysClickable(t *testing.T) {
 	}
 	if a.right {
 		t.Fatal("titlebar pane toggle did not reach the button over the pane surface")
+	}
+}
+
+func TestTitlebarKeepsConversationTitleVisibleWithLongDeviceName(t *testing.T) {
+	const title = "File recovery"
+	const device = "Windows Lab Workstation - EAST-07"
+	a := testApp(t, "default")
+	a.selectSession(a.state.Sessions[0].ID)
+	a.state.Sessions[0].Title = title
+	for i := range a.state.Devices {
+		if a.state.Devices[i].ID == a.deviceID {
+			a.state.Devices[i].Name = device
+		}
+	}
+	a.state.Settings.Appearance.FontSize = 20
+	a.state.Settings.Appearance.ReduceMotion = true
+	a.sidebar, a.right, a.files, a.captionButtons = false, true, false, true
+	a.rightWidth = 520
+	tt := ui.NewTester(a.View, 900, 600)
+	a.workspace.OpenSurface("changes")
+	tt.Frame()
+	name, found := tt.Find(title)
+	host, available := tt.Find("~ @ " + device)
+	if !found || !available || name.W < 125 || host.W > 140 || host.W <= 0 || host.X < name.X+name.W {
+		t.Fatalf("conversation title and source device overlap or crowd the title: name=%+v device=%+v", name, host)
+	}
+	tt.Move(host.X+host.W/2, host.Y+host.H/2)
+	tt.Advance(time.Second)
+	if _, ok := tt.AccessByRole(ui.RoleTooltip, device); !ok {
+		t.Fatal("the truncated device name cannot be read in full")
+	}
+	if err := tt.Click("Session information"); err != nil {
+		t.Fatal(err)
 	}
 }

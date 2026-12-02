@@ -152,8 +152,12 @@ func (a *App) titlebarRow(c *ui.Context, overlay bool) {
 			}
 			ui.Row(c).Grow(1).MinWidth(0).Clip().Gap(5).AlignItems(ui.Center).Children(func() {
 				if session.ID != "" {
-					ui.Text(c.Key("conversation-title"), session.Title).FontWeight(600).SingleLine().MinWidth(0)
-					ui.Text(c, "~ @ "+a.deviceLabel()).TextColor(a.palette.Muted).SingleLine().Shrink(0)
+					title := ui.Text(c.Key("conversation-title"), session.Title).FontWeight(600).SingleLine().MinWidth(0)
+					ui.TooltipWhenTruncated(title, title, session.Title)
+					name := a.deviceLabel()
+					device := ui.Text(c.Key("conversation-device"), "~ @ "+name).TextColor(a.palette.Muted).
+						SingleLine().TruncateMiddle().MaxWidthPercent(36).Shrink(0).MinWidth(0)
+					ui.TooltipWhenTruncated(device, device, name)
 				}
 			})
 			if session.ID != "" {
