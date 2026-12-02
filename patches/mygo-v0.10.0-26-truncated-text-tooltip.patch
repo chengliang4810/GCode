@@ -1,0 +1,76 @@
+diff --git a/patch_identity.go b/patch_identity.go
+index 89e9cf15..a893e84e 100644
+--- a/patch_identity.go
++++ b/patch_identity.go
+@@ -16,7 +16,7 @@ type SourcePatch struct {
+ // These values are also recorded in the executable's Go linker settings.
+ // Development builds keep sourcePatchSHA256 empty; release verification rejects
+ // such builds and requires the complete fixed identity.
+-var sourcePatchRevision = "rcode-native-ui.30"
++var sourcePatchRevision = "rcode-native-ui.31"
+ var sourcePatchSHA256 string
+ var sourcePatchIdentity string
+ 
+@@ -26,7 +26,7 @@ func FrameworkPatch() SourcePatch {
+ }
+ 
+ func init() {
+-	if sourcePatchRevision != "rcode-native-ui.30" {
++	if sourcePatchRevision != "rcode-native-ui.31" {
+ 		panic("mygo: unexpected local patch revision: " + sourcePatchRevision)
+ 	}
+ 	if sourcePatchSHA256 != "" {
+diff --git a/ui/element.go b/ui/element.go
+index 96968c84..4ce786b9 100644
+--- a/ui/element.go
++++ b/ui/element.go
+@@ -601,7 +601,8 @@ type node struct {
+ 	// says; 0 to find it from the element.
+ 	orient Orientation
+ 	// tip marks an element with a tooltip (TooltipBase).
+-	tip bool
++	tip     bool
++	tipText *node
+ 	// highlighted is set on the option of a select the pointer or the
+ 	// arrows are on, and keepOpen on an item of a menu that leaves the
+ 	// menu open as it is chosen (KeepOpen). focusHighlights marks an
+diff --git a/ui/runtime.go b/ui/runtime.go
+index 199bf547..a0087d26 100644
+--- a/ui/runtime.go
++++ b/ui/runtime.go
+@@ -1722,7 +1722,12 @@ func (rt *engine) commitElement(e *node, clip Rect, hidden bool) {
+ 	if d := e.activeDescendant; d != nil {
+ 		s.activeDescendant = d.id
+ 	}
+-	s.cursor, s.tip = e.cursor, e.tip
++	s.cursor = e.cursor
++	tipped := e.tip && (e.tipText == nil || e.tipText.tl != nil && e.tipText.tl.Truncated)
++	if e.tipText != nil && s.tip != tipped {
++		rt.animating = true
++	}
++	s.tip = tipped
+ 	s.webView = e.webView
+ 	s.role, s.focusHighlights = e.role, e.focusHighlights
+ 	s.input, s.caret, s.takesText, s.noIME = e.inputFn, e.caret, e.takesText, e.noIME
+diff --git a/ui/tooltip.go b/ui/tooltip.go
+index 499eb88c..506d678c 100644
+--- a/ui/tooltip.go
++++ b/ui/tooltip.go
+@@ -112,6 +112,17 @@ func (rt *engine) hideTip(s *state) {
+ 	}
+ }
+ 
++// TooltipWhenTruncated adds a tooltip to anchor only while text's layout
++// truncates its content. Both elements must be from the current build.
++func TooltipWhenTruncated(anchor, text Element, s string) Element {
++	e, source := anchor.node(), text.node()
++	if e == nil || source == nil || source.kind != kindText || source.c != e.c {
++		return anchor
++	}
++	e.tipText = source
++	return wrapElement(e.Tooltip(s))
++}
++
+ // Tooltip shows s by the element when the pointer rests on it, or the
+ // keyboard focus comes to it, as TooltipBase does: above the element,
+ // centered, or below it where there is no room above. It describes the

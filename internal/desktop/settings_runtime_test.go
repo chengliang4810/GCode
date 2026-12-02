@@ -144,7 +144,7 @@ func TestRuntimeComposerDefaultsAndUnavailableReasoning(t *testing.T) {
 	}
 	app.modelID, app.reasoning = "user/first", ""
 	app.normalizeReasoning()
-	if app.reasoning != "Max" || app.modelLabel() != "First" {
+	if app.reasoning != "Low" || app.modelLabel() != "First" {
 		t.Fatalf("runtime default or label is wrong: %q / %q", app.reasoning, app.modelLabel())
 	}
 	app.reasoning = "removed-level"
@@ -182,7 +182,7 @@ func TestRuntimeComposerDefaultsAndUnavailableReasoning(t *testing.T) {
 	}
 }
 
-func TestRuntimeComposerSwitchSelectsLastConfiguredLevel(t *testing.T) {
+func TestRuntimeComposerSwitchSelectsFirstConfiguredLevel(t *testing.T) {
 	app, core := runtimeSettingsTestApp(t)
 	provider := model.Provider{ID: "user", Name: "My provider", Protocol: model.Responses, BaseURL: "https://example.com/v1", Models: []model.Model{
 		{ID: "first", ReasoningLevels: []string{"low", "high", "max"}},
@@ -194,7 +194,7 @@ func TestRuntimeComposerSwitchSelectsLastConfiguredLevel(t *testing.T) {
 	}
 	snapshot, _ := core.Snapshot(context.Background())
 	app.apply(snapshot)
-	app.modelID, app.reasoning = "user/first", "High"
+	app.modelID, app.reasoning = "user/first", "Max"
 	app.modelMenu = false
 	tt := ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(app.palette.UI())
@@ -209,7 +209,7 @@ func TestRuntimeComposerSwitchSelectsLastConfiguredLevel(t *testing.T) {
 	if err := tt.Click("Select model second"); err != nil {
 		t.Fatal(err)
 	}
-	if app.modelID != "user/second" || app.reasoning != "Extra high" {
+	if app.modelID != "user/second" || app.reasoning != "High" {
 		t.Fatalf("switch retained another model's intensity: %q / %q", app.modelID, app.reasoning)
 	}
 	if err := tt.Click("Select model"); err != nil {

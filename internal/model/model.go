@@ -65,7 +65,7 @@ func EffortID(label string) string {
 	}
 }
 
-// ResolveEffort validates an explicit level or selects the last configured level.
+// ResolveEffort validates an explicit level or selects the first configured level.
 // Only a configured none level disables thinking.
 func (m Model) ResolveEffort(value string) (string, error) {
 	if err := m.validateReasoningLevels(); err != nil {
@@ -76,7 +76,7 @@ func (m Model) ResolveEffort(value string) (string, error) {
 		if len(m.ReasoningLevels) == 0 {
 			return "", nil
 		}
-		return m.ReasoningLevels[len(m.ReasoningLevels)-1], nil
+		return m.ReasoningLevels[0], nil
 	}
 	if !slices.Contains(m.ReasoningLevels, effort) {
 		return "", fmt.Errorf("model %q does not support reasoning level %q", m.ID, effort)

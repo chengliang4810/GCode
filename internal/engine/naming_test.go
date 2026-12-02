@@ -126,6 +126,7 @@ func TestNamingUsesUserInputBeforeMainReplyWithReasoning(t *testing.T) {
 	state, _ := core.Snapshot(t.Context())
 	settings := state.Settings
 	settings.General.ThreadNamingModel = "checks/selected/model"
+	settings.General.CallTrajectoryEnabled = true
 	if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
 		t.Fatal(err)
 	}

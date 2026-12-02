@@ -43,6 +43,7 @@ func TestDisconnectDoesNotCancelHostTaskAndReconnectRestoresState(t *testing.T) 
 	}
 	settings := snapshot.Settings
 	settings.General.ThreadNamingModel = "first-message"
+	settings.General.CallTrajectoryEnabled = true
 	if err := core.Execute(context.Background(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
 		t.Fatal(err)
 	}

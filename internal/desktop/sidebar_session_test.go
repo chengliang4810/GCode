@@ -53,6 +53,13 @@ func TestSidebarSessionMenuFlatCopyAndTrajectoryOrder(t *testing.T) {
 					}
 				}
 				open()
+				if slices.Contains(tt.Menu(), a.t("Call trajectory")) {
+					t.Fatal("disabled call trajectory is visible in the sidebar menu")
+				}
+				tt.CloseMenu()
+				a.state.Settings.General.CallTrajectoryEnabled = true
+				tt.Frame()
+				open()
 				mark := "Mark unread"
 				if unread {
 					mark = "Mark read"

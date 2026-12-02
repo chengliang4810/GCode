@@ -253,6 +253,7 @@ func (a *App) commandFinished(cmd contracts.Command, err error) {
 		if a.settingsPending == 0 {
 			a.desiredSettings = nil
 			a.state.Settings = copySettings(a.authoritativeSettings)
+			a.syncCallTrajectorySetting()
 			a.syncNativeAppearance()
 			a.syncNativeLanguage()
 			a.refreshBackground()

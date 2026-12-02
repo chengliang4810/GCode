@@ -40,6 +40,7 @@ func TestCacheStableToolOutputAndManualSummaryAcrossProtocols(t *testing.T) {
 				}
 				goalResponse(w, protocol, "Done.", nil, true)
 			}))
+			setCallTrajectoryEnabled(t, core, true)
 			if err := os.WriteFile(filepath.Join(workspace, "large.txt"), []byte(strings.Repeat("important source data retained in full\n", 1800)), 0600); err != nil {
 				t.Fatal(err)
 			}

@@ -87,14 +87,16 @@ func (a *App) transcriptSubagent(c *ui.Context, agent contracts.Subagent) {
 	if agent.Status == "failed" || agent.Status == "errored" {
 		color = a.palette.Danger
 	}
-	button := ui.ButtonBase(c).FillWidth().Height(30).Padding(0, 8).Gap(8).Radius(9).Border(1, a.activityInk(.07)).Background(a.activityInk(.03)).TextColor(color).AlignItems(ui.Center).Justify(ui.Start).Label(tr(c, "Open agent: ") + agent.Name).Tooltip(agent.Task)
+	button := ui.ButtonBase(c).FillWidth().Height(30).Padding(0, 8).Gap(8).Radius(9).Border(1, a.activityInk(.07)).Background(a.activityInk(.03)).TextColor(color).AlignItems(ui.Center).Justify(ui.Start).Label(tr(c, "Open agent: ") + agent.Name)
 	if agent.SessionID != "" {
 		button.OnClick(func() { a.workspace.OpenSession(agent.SessionID) })
 	}
 	button.Children(func() {
 		ui.Row(c).Size(18, 18).Radius(5).Background(a.activityInk(.08)).AlignItems(ui.Center).Justify(ui.Center).Children(func() { icon(c, "bot", 12) })
 		ui.Text(c, tr(c, "Agent")).FontWeight(500).FontSize(design.TextSize(c, design.TextBase)).SingleLine().TextColor(color)
-		ui.Text(c, firstNonempty(agent.Task, agent.Name)).FontSize(design.TextSize(c, design.TextBase)).SingleLine().Grow(1).TextColor(color)
+		task := firstNonempty(agent.Task, agent.Name)
+		title := ui.Text(c, task).FontSize(design.TextSize(c, design.TextBase)).SingleLine().Grow(1).MinWidth(0).TextColor(color)
+		ui.TooltipWhenTruncated(button, title, task)
 		if agent.Status == "working" || agent.Status == "running" {
 			ui.Spinner(c).Size(11, 11)
 		}

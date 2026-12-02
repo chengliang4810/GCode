@@ -1,6 +1,6 @@
 # MyGo v0.10.0 固定补丁
 
-2026-11-23：从官方 v0.9.1 升级到 **v0.10.0**（提交 `ebde9399baf2734b3361856a53f4036859973d1d`）。在性能与输入订阅补丁（.30）、表面尺寸补帧（.31）的基础上，合入主线侧栏滚动修复后，源码身份为 `rcode-native-ui.33`。上游输入由 Go 模块校验，`go.mod` 替换至 `./third_party/mygo`。
+2026-11-23：从官方 v0.9.1 升级到 **v0.10.0**（提交 `ebde9399baf2734b3361856a53f4036859973d1d`）。在性能与输入订阅补丁（.30）、表面尺寸补帧（.31）的基础上，合入主线侧栏滚动修复后，再合入主线的文字省略提示后，源码身份为 `rcode-native-ui.35`。上游输入由 Go 模块校验，`go.mod` 替换至 `./third_party/mygo`。
 
 ## 补丁核对与应用顺序
 
@@ -33,6 +33,8 @@
 | 23 | [表面尺寸补帧](../patches/mygo-v0.10.0-26-surface-resize-frame.patch) | Surface 尺寸变化后，在第一帧的 `FrameCallback` 里再请求一帧：Android 的缓冲区随 Surface 调整，尺寸变化当刻的那一帧可能未被接受，此前要一次触摸才重绘（横屏首帧黑屏）。身份升级为 `.31`；真机证据见 `docs/investigations/mobile-rotation-fix-2026-12-01/`。 |
 
 | 24 | [侧栏列表标题随内容滚动](../patches/mygo-v0.10.0-sidebar-nonsticky-headers.patch) | 将主线 `5caf852a` 的列表变更纳入源码锁：仅设置 `NonStickyHeaders` 的列表取消标题吸顶。身份升级为 `.33`。 |
+
+| 25 | [文字省略提示](../patches/mygo-v0.10.0-30-merge-truncated-tooltip.patch) | 仅在单行文字实际被省略时显示全文提示。 |
 
 ## 身份与重放
 

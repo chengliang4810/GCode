@@ -367,7 +367,7 @@ func TestLiveModelChangesApplyAtUserInputBoundaries(t *testing.T) {
 				provider := state.CustomProviders[0].Provider
 				provider.APIKey = "old-fixture-key"
 				provider.Models = []model.Model{
-					{ID: "model", ReasoningLevels: []string{"low", "high"}, ContextWindow: 100000, InputPrice: 1},
+					{ID: "model", ReasoningLevels: []string{"low", "high"}, ContextWindow: 1000000, InputPrice: 1},
 					{ID: "other", ReasoningLevels: []string{"low", "high"}, ContextWindow: 200000, InputPrice: 2},
 				}
 				save := func(p model.Provider) {
@@ -463,8 +463,8 @@ func TestLiveModelChangesApplyAtUserInputBoundaries(t *testing.T) {
 						t.Fatalf("request %d used the wrong task settings: %+v", i, body)
 					}
 					encoded, _ := json.Marshal(body)
-					if i > 0 && (!strings.Contains(string(encoded), "live-write") || !strings.Contains(string(encoded), "Wrote")) {
-						t.Fatal("model/provider switch lost the tool exchange")
+					if i > 0 && (!strings.Contains(string(encoded), "Write live.txt") || !strings.Contains(string(encoded), "live-write") || !strings.Contains(string(encoded), "Wrote")) {
+						t.Fatal("model/provider switch lost the earlier user message or tool exchange")
 					}
 					path := map[model.Protocol]string{model.Chat: "/v1/chat/completions", model.Responses: "/v1/responses", model.Messages: "/v1/messages"}[expectedProtocol]
 					if capturedPaths[i] != path {
@@ -485,13 +485,13 @@ func TestLiveModelChangesApplyAtUserInputBoundaries(t *testing.T) {
 					state.ModelRequests[0].TurnID == state.ModelRequests[boundary].TurnID {
 					t.Fatalf("accounting used the old model: %+v", state.ModelRequests)
 				}
-				wantWindow, wantCost := 100000, float64(5)/1_000_000
+				wantWindow, wantCost := 1000000, float64(5)/1_000_000
 				if change == "model" || change == "provider" || change == "steer" || change == "follow-up" {
 					wantWindow, wantCost = 200000, float64(10)/1_000_000
 				} else if change == "provider-config" {
 					wantWindow, wantCost = 300000, float64(15)/1_000_000
 				}
-				if replies[0].Usage.ContextLimit != 100000 || replies[boundary].Usage.ContextLimit != wantWindow || replies[boundary].Usage.Cost != wantCost {
+				if replies[0].Usage.ContextLimit != 1000000 || replies[boundary].Usage.ContextLimit != wantWindow || replies[boundary].Usage.Cost != wantCost {
 					t.Fatalf("reply retained stale limits/prices: %+v", replies)
 				}
 			})

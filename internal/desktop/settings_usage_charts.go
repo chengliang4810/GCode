@@ -320,15 +320,20 @@ func (a *App) appUsageModels(c *ui.Context, models []appusage.Model) {
 				for i, model := range chartModels {
 					name := a.usageChartModelName(model.ID)
 					hint := fmt.Sprintf("%s, %d %s, %.1f%%", name, model.Tokens, tr(c, "Tokens"), 100*float64(model.Tokens)/float64(total))
-					ui.Row(c.Key(fmt.Sprintf("usage-model-%d", i))).FillWidth().Gap(8).AlignItems(ui.Center).Label(hint).Tooltip(hint).
-						Children(func() {
-							ui.Box(c).Size(9, 9).Radius(2).Background(a.usageChartColor(i))
-							ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-								ui.Text(c, name).SingleLine()
-								ui.Text(c, compactUsage(model.Tokens)+" "+tr(c, "Tokens")).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).FontFeatures("tnum")
-							})
-							ui.Text(c, fmt.Sprintf("%.1f%%", 100*float64(model.Tokens)/float64(total))).TextColor(a.palette.Muted)
+					compact := compactUsage(model.Tokens)
+					row := ui.Row(c.Key(fmt.Sprintf("usage-model-%d", i))).FillWidth().Gap(8).AlignItems(ui.Center).Label(hint)
+					if compact != fmt.Sprint(model.Tokens) {
+						row.Tooltip(fmt.Sprintf("%d %s", model.Tokens, tr(c, "Tokens")))
+					}
+					row.Children(func() {
+						ui.Box(c).Size(9, 9).Radius(2).Background(a.usageChartColor(i))
+						ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+							title := ui.Text(c, name).SingleLine()
+							ui.TooltipWhenTruncated(title, title, name)
+							ui.Text(c, compact+" "+tr(c, "Tokens")).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).FontFeatures("tnum")
 						})
+						ui.Text(c, fmt.Sprintf("%.1f%%", 100*float64(model.Tokens)/float64(total))).TextColor(a.palette.Muted)
+					})
 				}
 			})
 		})

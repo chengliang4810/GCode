@@ -13,6 +13,7 @@ import (
 func TestSessionDeleteFailureKeepsTrajectoryUntilIndexCommit(t *testing.T) {
 	core := openStorageTestCore(t, t.TempDir())
 	defer core.Close()
+	setCallTrajectoryEnabled(t, core, true)
 	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create"}); err != nil {
 		t.Fatal(err)
 	}

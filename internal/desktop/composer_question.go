@@ -195,6 +195,11 @@ func (a *App) questionComposer(c *ui.Context, sessionID, scope string) bool {
 					}
 				})
 				ui.Text(c, page.Question).FontWeight(600).FontSize(design.TextSize(c, design.TextBase))
+				mode := "Single choice"
+				if page.MultiSelect {
+					mode = "Multiple choices"
+				}
+				ui.Text(c, tr(c, mode)).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
 				for i, option := range page.Options {
 					selected := state.Picked[state.Page][i] && strings.TrimSpace(state.Typed[state.Page]) == ""
 					controlQuestionOption(c.Key(fmt.Sprintf("question-option-%s-%d-%d", q.ID, state.Page, i)), option, i+1, selected, page.MultiSelect).

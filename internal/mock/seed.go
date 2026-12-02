@@ -30,7 +30,6 @@ func DefaultSettings() contracts.Settings {
 	settings.Appearance.MotionPreference = "system"
 	settings.General.SubagentConcurrency = contracts.DefaultAgentConcurrency
 	settings.Appearance.BackgroundAdjustment = contracts.BackgroundAdjustment{FocalX: .5, FocalY: .5, Zoom: 1}
-	settings.Appearance.Mode = "system"
 	settings.Appearance.ThemeID = ""
 	settings.General.StopWithEscape = false
 	settings.Files.Autosave = false

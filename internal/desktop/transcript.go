@@ -600,14 +600,21 @@ func (a *App) activityItem(c *ui.Context, id string, block contracts.Block, cont
 
 func (a *App) activityFileBadge(c *ui.Context, key, path string, color ui.Color) {
 	file, open := a.activityFileContext(path)
-	badge := ui.ButtonBase(c).Height(max(22, design.TextSize(c, design.TextBase)*1.5)).MinWidth(0).Shrink(1).Padding(0, 6, 0, 1).Gap(2).Radius(5).Background(a.activityInk(.06)).TextColor(color).AlignItems(ui.Center).Justify(ui.Start).Tooltip(path).Label(tr(c, "Open file: ") + path)
+	badge := ui.ButtonBase(c).Height(max(22, design.TextSize(c, design.TextBase)*1.5)).MinWidth(0).Shrink(1).Padding(0, 6, 0, 1).Gap(2).Radius(5).Background(a.activityInk(.06)).TextColor(color).AlignItems(ui.Center).Justify(ui.Start).Label(tr(c, "Open file: ") + path)
+	name := activityBasename(path)
+	if path != name {
+		badge.Tooltip(path)
+	}
 	if key != "" {
 		badge.Key(key)
 	}
 	badge.OnClick(open)
 	badge.Children(func() {
 		ui.Row(c).Size(20, 20).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).Children(func() { ui.Icon(c, workbench.FileIcon(file, a.palette.Dark)).Size(14, 14) })
-		ui.Text(c, activityBasename(path)).MinWidth(0).Shrink(1).SingleLine().FontSize(design.TextSize(c, design.TextBase)).LineHeight(1.5).TextColor(color)
+		title := ui.Text(c, name).MinWidth(0).Shrink(1).SingleLine().FontSize(design.TextSize(c, design.TextBase)).LineHeight(1.5).TextColor(color)
+		if path == name {
+			ui.TooltipWhenTruncated(badge, title, name)
+		}
 	})
 }
 

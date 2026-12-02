@@ -112,6 +112,17 @@ func (rt *engine) hideTip(s *state) {
 	}
 }
 
+// TooltipWhenTruncated adds a tooltip to anchor only while text's layout
+// truncates its content. Both elements must be from the current build.
+func TooltipWhenTruncated(anchor, text Element, s string) Element {
+	e, source := anchor.node(), text.node()
+	if e == nil || source == nil || source.kind != kindText || source.c != e.c {
+		return anchor
+	}
+	e.tipText = source
+	return wrapElement(e.Tooltip(s))
+}
+
 // Tooltip shows s by the element when the pointer rests on it, or the
 // keyboard focus comes to it, as TooltipBase does: above the element,
 // centered, or below it where there is no room above. It describes the

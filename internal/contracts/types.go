@@ -504,7 +504,8 @@ type WebSearchSettings struct {
 }
 
 type GeneralSettings struct {
-	RecordModelWire bool `json:"recordModelWire"`
+	CallTrajectoryEnabled bool `json:"callTrajectoryEnabled"`
+	RecordModelWire       bool `json:"recordModelWire"`
 	// HierarchicalContext enables session-local, recoverable context folding.
 	HierarchicalContext bool              `json:"hierarchicalContext"`
 	WebSearch           WebSearchSettings `json:"webSearch"`

@@ -93,7 +93,7 @@ func TestModelResolveEffort(t *testing.T) {
 		{name: "undeclared display label", value: "Off", err: true},
 		{name: "unsupported capability", value: "high", err: true},
 		{name: "none requires capability", value: "none", err: true},
-		{name: "configured order defines default", levels: []string{"high", "low"}, want: "low"},
+		{name: "configured order defines default", levels: []string{"high", "low"}, want: "high"},
 		{name: "off does not select configured default", levels: []string{"low", "max"}, value: "Off", err: true},
 		{name: "label", levels: []string{"low", "xhigh"}, value: " Extra high ", want: "xhigh"},
 		{name: "minimal", levels: []string{"minimal", "high"}, value: "Minimal", want: "minimal"},
@@ -194,7 +194,7 @@ func TestAdaptersEncodeConfiguredEffort(t *testing.T) {
 					body := requestBody(t, protocol, selected, Request{Effort: level})
 					want := level
 					if want == "" {
-						want = "max"
+						want = levels[0]
 					}
 					switch protocol {
 					case Chat:
@@ -209,7 +209,7 @@ func TestAdaptersEncodeConfiguredEffort(t *testing.T) {
 						thinking := body["thinking"].(map[string]any)
 						if want == "none" {
 							if thinking["type"] != "disabled" || body["output_config"] != nil {
-								t.Fatalf("explicit no thinking = %+v", body)
+								t.Fatalf("disabled thinking = %+v", body)
 							}
 							return
 						}

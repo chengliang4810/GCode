@@ -41,7 +41,9 @@ func (e *Engine) startNamingLocked(session contracts.Session, text string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	run := &namingRun{cancel: cancel, providerID: provider.ID}
-	gateway.Observe = e.trajectoryRecorder(session, "", "naming")
+	if e.state.Settings.General.CallTrajectoryEnabled {
+		gateway.Observe = e.trajectoryRecorder(session, "", "naming")
+	}
 	e.naming[session.ID] = run
 	e.retainSessionDataLocked([]string{session.ID})
 	prompt := []rune(contracts.DisplayPrompt(text))

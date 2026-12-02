@@ -3,9 +3,9 @@
   "module": "github.com/egoist/mygo",
   "upstreamVersion": "v0.10.0",
   "upstreamSum": "h1:HpLUrlh6WES+4VYbz5K0TvUSw/v8PSdjT/ttiUYrBFM=",
-  "revision": "rcode-native-ui.33",
+  "revision": "rcode-native-ui.35",
   "sourceDir": "third_party/mygo",
-  "treeSha256": "cd38d9b4075b7da6a186635b9d695cdd361508e347cdf5a9d7fb6aaf687e775e",
+  "treeSha256": "60abcee582588f8b537fa5c0161147ecb027fc0b3bd94df5f7910ce250366494",
   "fileCount": 3051,
   "patches": [
     {
@@ -103,6 +103,10 @@
     {
       "path": "patches/mygo-v0.10.0-sidebar-nonsticky-headers.patch",
       "sha256": "31ce5b1bd26386e049c6759837c34e230d18b22278dcd77e4aadcbe115981964"
+    },
+    {
+      "path": "patches/mygo-v0.10.0-30-merge-truncated-tooltip.patch",
+      "sha256": "6ad97333463189fbcf335ec40efe7b0b5463e7bcd91373452947aaeb5a05b42b"
     }
   ]
 }

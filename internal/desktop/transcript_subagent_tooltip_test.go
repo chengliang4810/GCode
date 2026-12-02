@@ -1,0 +1,49 @@
+package desktop
+
+import (
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"gcode/internal/contracts"
+)
+
+func TestSubagentTooltipOnlyWhenTitleIsTruncated(t *testing.T) {
+	const task = "Implement the desktop call trajectory toggle"
+	for _, theme := range []string{"dark", "light"} {
+		t.Run(theme, func(t *testing.T) {
+			a := testApp(t, "default")
+			tt := ui.NewTester(func(c *ui.Context) {
+				viewTheme := ui.LightTheme()
+				if theme == "dark" {
+					viewTheme = ui.DarkTheme()
+				}
+				ui.Themed(c, viewTheme).Children(func() {
+					ui.Column(c).Padding(40, 12).Children(func() {
+						a.transcriptSubagent(c, contracts.Subagent{Name: "Worker", Task: task})
+					})
+				})
+			}, 600, 200)
+			assertTip := func(want bool) {
+				t.Helper()
+				tt.Advance(time.Second)
+				count := 0
+				for _, text := range tt.Texts() {
+					if text == task {
+						count++
+					}
+				}
+				if (count > 1) != want {
+					t.Fatalf("tooltip expected %v, texts %q", want, tt.Texts())
+				}
+			}
+			tt.Move(75, 55)
+			assertTip(false)
+			tt.SetSize(200, 200)
+			assertTip(true)
+			tt.SetSize(600, 200)
+			assertTip(false)
+		})
+	}
+}

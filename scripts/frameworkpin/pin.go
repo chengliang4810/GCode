@@ -21,11 +21,11 @@ import (
 const (
 	ModulePath      = "github.com/egoist/mygo"
 	UpstreamVersion = "v0.10.0"
-	Revision        = "rcode-native-ui.33"
+	Revision        = "rcode-native-ui.35"
 	Replacement     = "./third_party/mygo"
 	UpstreamSum     = "h1:HpLUrlh6WES+4VYbz5K0TvUSw/v8PSdjT/ttiUYrBFM="
 
-	ExpectedTreeSHA256 = "cd38d9b4075b7da6a186635b9d695cdd361508e347cdf5a9d7fb6aaf687e775e"
+	ExpectedTreeSHA256 = "60abcee582588f8b537fa5c0161147ecb027fc0b3bd94df5f7910ce250366494"
 )
 
 // patchChain lists the reviewed local patches in application order over
@@ -55,6 +55,7 @@ var patchChain = []Patch{
 	{Path: "patches/mygo-v0.10.0-25-performance-lifetimes.patch", SHA256: "03112e738ae79300d129f403bc7c5bd45df85d1a7108792e39400c785405f8b9"},
 	{Path: "patches/mygo-v0.10.0-26-surface-resize-frame.patch", SHA256: "d5c38a7596207bbbc561c168904bea3e49fec7468e9609303d6a84f66e6e1b39"},
 	{Path: "patches/mygo-v0.10.0-sidebar-nonsticky-headers.patch", SHA256: "31ce5b1bd26386e049c6759837c34e230d18b22278dcd77e4aadcbe115981964"},
+	{Path: "patches/mygo-v0.10.0-30-merge-truncated-tooltip.patch", SHA256: "6ad97333463189fbcf335ec40efe7b0b5463e7bcd91373452947aaeb5a05b42b"},
 }
 
 type Patch struct {

@@ -296,9 +296,9 @@ func (a *App) workingDisplayFor(c *ui.Context, sessionID string) (workingDisplay
 		if waiting {
 			caption = tr(c, "Waiting for network")
 		}
-		tooltip := caption
+		var tooltip string
 		if retry.HTTPStatus > 0 {
-			tooltip += fmt.Sprintf(", HTTP %d", retry.HTTPStatus)
+			tooltip = fmt.Sprintf("%s, HTTP %d", caption, retry.HTTPStatus)
 		}
 		return workingDisplay{caption: caption, tooltip: tooltip, retry: true}, true
 	}
@@ -321,9 +321,14 @@ func (a *App) workingTrailer(c *ui.Context, sessionID string) {
 
 func (a *App) workingDisplayContent(c *ui.Context, sessionID string, status workingDisplay) {
 	if status.retry {
-		label := ui.Text(c.Key("model-retry:"+sessionID), status.caption).Tooltip(status.tooltip).
+		label := ui.Text(c.Key("model-retry:"+sessionID), status.caption).
 			FontSize(design.TextSize(c, design.TextBase)).FontWeight(500).TextColor(a.palette.Muted).
 			SingleLine().MinWidth(0).Shrink(1)
+		if status.tooltip != "" {
+			label.Tooltip(status.tooltip)
+		} else {
+			ui.TooltipWhenTruncated(label, label, status.caption)
+		}
 		if !a.reduceMotion(c) {
 			now := c.Now()
 			started := ui.Local(label, "retry-shimmer-start", func() time.Time { return now })

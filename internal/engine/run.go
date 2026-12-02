@@ -1153,17 +1153,21 @@ func (e *Engine) applyAgentEventLocked(sessionID, runID string, current *string,
 				m := run.model
 				message.Usage.ContextLimit = m.ContextWindow
 				message.Usage.Cost = (float64(event.Usage.Input)*m.InputPrice + float64(event.Usage.Output)*m.OutputPrice) / 1_000_000
-				// An unreported input is unknown, not a real zero.
-				usage := contracts.ContextUsage{}
-				if event.Usage.Known || event.Usage.Input > 0 {
-					tokens := uint64(max(event.Usage.Input, 0))
-					usage.Tokens = &tokens
+				reported := event.Usage.Known || event.Usage.Input > 0
+				// Keep the last measured usage and its matching window together
+				// until a model reports a new input count.
+				if reported || e.state.ContextUsage[sessionID].Tokens == nil {
+					usage := contracts.ContextUsage{}
+					if reported {
+						tokens := uint64(max(event.Usage.Input, 0))
+						usage.Tokens = &tokens
+					}
+					if m.ContextWindow > 0 {
+						window := uint64(m.ContextWindow)
+						usage.Window = &window
+					}
+					e.state.ContextUsage[sessionID] = usage
 				}
-				if m.ContextWindow > 0 {
-					window := uint64(m.ContextWindow)
-					usage.Window = &window
-				}
-				e.state.ContextUsage[sessionID] = usage
 			}
 		}
 	case "tool.start":

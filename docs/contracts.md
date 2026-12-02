@@ -122,7 +122,7 @@ are local to that provider. The host validates both IDs against its current
 configuration and persists the resulting order, preserving credentials and all
 model metadata. Settings lists and the model picker use this same order.
 Each configured model owns its `reasoningLevels` array. An empty array exposes
-no reasoning control; a new selection defaults to the last configured entry.
+no reasoning control; a new selection defaults to the first configured entry.
 Explicit unsupported levels fail validation. The former `reasoning` boolean
 has been removed without legacy parsing or migration.
 

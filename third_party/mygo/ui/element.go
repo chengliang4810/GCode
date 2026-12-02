@@ -601,7 +601,8 @@ type node struct {
 	// says; 0 to find it from the element.
 	orient Orientation
 	// tip marks an element with a tooltip (TooltipBase).
-	tip bool
+	tip     bool
+	tipText *node
 	// highlighted is set on the option of a select the pointer or the
 	// arrows are on, and keepOpen on an item of a menu that leaves the
 	// menu open as it is chosen (KeepOpen). focusHighlights marks an
