@@ -302,7 +302,7 @@ func (a *app) previewView(c *ui.Context, k tokens, key string, preview filePrevi
 
 func filePathHeading(c *ui.Context, k tokens, path string) {
 	ui.Text(c, path).FillWidth().FontSize(k.Body).TextColor(k.Muted).
-		MaxLines(1).PaddingX(k.PagePadding).PaddingY(k.GapMid)
+		SingleLine().TruncateStart().PaddingX(k.PagePadding).PaddingY(k.GapMid)
 }
 
 func (a *app) directoryLabel() string {
