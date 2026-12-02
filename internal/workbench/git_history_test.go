@@ -4,14 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"gcode/internal/contracts"
-	localize "gcode/internal/i18n/view"
-	"github.com/egoist/mygo/ui"
 	"image/png"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"gcode/internal/contracts"
+	localize "gcode/internal/i18n/view"
+	"github.com/egoist/mygo/ui"
 )
 
 type historyTestService struct {
@@ -126,5 +127,58 @@ func TestGitHistoryThemesWidthsAndDetails(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+func TestGitHistoryCompactToolsKeepsSubjectAndMovesMetadataToDetails(t *testing.T) {
+	s, _, _ := testWorkspace(t)
+	const subject = "A commit subject that must remain readable"
+	const author = "compact author"
+	const sha = "1234567890abcdef"
+	s.gitHistory.result = contracts.GitHistoryResult{
+		Repository: true,
+		Commits: []contracts.Commit{{
+			SHA:        sha,
+			Subject:    subject,
+			Author:     author,
+			AuthoredAt: time.Now(),
+			Refs:       []string{"HEAD -> main", "tag: v1", "topic/long-running"},
+		}},
+	}
+
+	tt := ui.NewTester(s.historyView, 360, 600)
+	if !tt.HasText(subject) {
+		t.Fatalf("compact history hid the commit subject: %v", tt.Texts())
+	}
+	if tt.HasText(author) || tt.HasText(shortSHA(sha)) || tt.HasText("topic/long-running") {
+		t.Fatalf("compact history still spent list space on metadata: %v", tt.Texts())
+	}
+	if err := tt.Click(subject); err != nil {
+		t.Fatal(err)
+	}
+	if !s.commitOpen || !tt.HasText(author) || !tt.HasText(sha) || !tt.HasText("topic/long-running") {
+		t.Fatalf("commit details did not restore metadata: %v", tt.Texts())
+	}
+}
+
+func TestGitHistoryCompactToolsScrollsToOlderCommits(t *testing.T) {
+	s, _, _ := testWorkspace(t)
+	commits := make([]contracts.Commit, 50)
+	for i := range commits {
+		commits[i] = contracts.Commit{SHA: fmt.Sprintf("%040x", i+1), Subject: fmt.Sprintf("History entry %d", i+1)}
+	}
+	s.gitHistory.result = contracts.GitHistoryResult{Repository: true, Commits: commits}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Row(c).Fill().Children(func() {
+			ui.Box(c).Grow(1)
+			ui.Column(c).Width(360).FillHeight().Children(func() { s.historyView(c) })
+		})
+	}, 900, 600)
+	tt.Scroll(800, 320, 0, 2500)
+	if err := tt.Click(commits[len(commits)-1].Subject); err != nil {
+		t.Fatal(err)
+	}
+	if s.commitID != commits[len(commits)-1].SHA || !s.commitOpen {
+		t.Fatal("scrolling to an older commit did not open its details")
 	}
 }

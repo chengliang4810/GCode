@@ -3,6 +3,7 @@ package workbench
 import (
 	"slices"
 	"strings"
+	"time"
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
@@ -145,73 +146,98 @@ func (s *State) historyView(c *ui.Context) {
 	p := s.palette()
 	rows, columns := layoutHistory(s.gitHistory.result.Commits)
 	graphWidth := max(float32(48), float32(columns)*12+18)
-	ui.Row(c).Height(36).Padding(0, 12).AlignItems(ui.Center).Gap(8).Children(func() {
-		ui.Text(c, tr(c, "History")).FontWeight(500)
-		ui.Spacer(c)
-		ui.Button(c.Key("history-refresh"), tr(c, "Refresh")).Disabled(s.gitHistory.loading).OnClick(func() { s.refreshGitHistory(true) })
-		ui.TextInputBase(c, &s.historySearch).Label(tr(c, "Search commits")).Placeholder(tr(c, "Search commits")).Width(196).Padding(5, 8).Radius(6).Background(p.Input)
-	})
-	ui.Row(c).Height(28).Padding(0, 8).TextColor(p.Muted).FontSize(design.TextSize(c, design.TextSmall)).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
-		ui.Box(c).Width(graphWidth)
-		ui.Text(c, tr(c, "Commit")).Grow(1)
-		ui.Text(c, tr(c, "Author")).Width(88)
-		ui.Text(c, tr(c, "Date")).Width(88)
-		ui.Text(c, tr(c, "SHA")).Width(74)
-	})
-	if s.gitHistory.loading {
-		ui.Text(c, tr(c, "Loading Git history…"))
-		return
+	viewport := ui.Column(c.Key("history-surface")).Grow(1).MinHeight(0).FillWidth()
+	width := viewport.Bounds().W
+	if width <= 0 {
+		width, _ = c.Size()
 	}
-	if s.gitHistory.error != "" {
-		ui.Text(c, tr(c, "Could not load Git history")).TextColor(p.Danger)
-		ui.Text(c, s.gitHistory.error)
-		return
+	lastWidth := ui.Local(viewport, "width", func() float32 { return -1 })
+	if *lastWidth != width {
+		*lastWidth = width
+		c.After(time.Millisecond)
 	}
-	if !s.gitHistory.result.Repository {
-		ui.Text(c, tr(c, "The current directory is not a Git repository."))
-		return
-	}
-	if len(s.gitHistory.result.Commits) == 0 {
-		ui.Text(c, tr(c, "This repository has no commits yet."))
-		return
-	}
-	if s.gitHistory.result.Truncated {
-		ui.Text(c, tr(c, "Showing the latest 500 commits."))
-	}
-	matched := false
-	for _, commit := range s.gitHistory.result.Commits {
-		if strings.Contains(strings.ToLower(commit.SHA+commit.Subject+commit.Author), strings.ToLower(s.historySearch)) {
-			matched = true
-			break
-		}
-	}
-	if !matched {
-		ui.Text(c, tr(c, "No matching commits."))
-		return
-	}
-	ui.Scroll(c).Grow(1).FillWidth().Padding(0, 8).Children(func() {
-		for i, commit := range s.gitHistory.result.Commits {
-			if !strings.Contains(strings.ToLower(commit.SHA+commit.Subject+commit.Author), strings.ToLower(s.historySearch)) {
-				continue
+	// Leave metadata in the commit details when the tools pane is narrow.
+	compact := width > 0 && width < 400
+	viewport.Children(func() {
+		ui.Row(c).Height(36).Padding(0, 12).AlignItems(ui.Center).Gap(8).Children(func() {
+			if !compact {
+				ui.Text(c, tr(c, "History")).FontWeight(500)
 			}
-			c.Key(commit.SHA)
-			ui.ButtonBase(c).Label(commit.Subject).FillWidth().Height(36).OnClick(func() { s.commitID = commit.SHA; s.commitOpen = true }).Children(func() {
-				historyGraph(c, rows[i], columns, commitIsHead(commit), p)
-				ui.Row(c).Grow(1).Gap(5).AlignItems(ui.Center).Children(func() {
-					for _, ref := range commit.Refs {
-						ui.Text(c, ref).FontSize(design.TextSize(c, design.TextSmall)).Padding(2, 5).Radius(4).Background(p.Active).TextColor(p.Readable(p.Accent)).SingleLine().MaxWidth(112)
-					}
-					ui.Text(c, commit.Subject).Grow(1).SingleLine()
-				})
-				ui.Text(c, commit.Author).Width(88).SingleLine().TextColor(p.Muted).FontSize(design.TextSize(c, design.TextSmall))
-				ui.Text(c, date(c, commit.AuthoredAt, "Jan 2")).Width(88).SingleLine().TextColor(p.Muted).FontSize(design.TextSize(c, design.TextSmall))
-				ui.Text(c, shortSHA(commit.SHA)).Width(74).Font("Geist Mono").FontSize(design.TextSize(c, design.TextSmall)).TextColor(p.Muted)
-			}).ContextMenu(func(m *ui.Menu) {
-				if m.Item(tr(c, "Copy commit SHA")).Chosen() {
-					c.Services().WriteClipboard(commit.SHA)
-				}
-			})
+			ui.Spacer(c)
+			ui.Button(c.Key("history-refresh"), tr(c, "Refresh")).Disabled(s.gitHistory.loading).OnClick(func() { s.refreshGitHistory(true) })
+			ui.TextInputBase(c, &s.historySearch).Label(tr(c, "Search commits")).Placeholder(tr(c, "Search commits")).
+				Width(196).MinWidth(0).Shrink(1).Padding(5, 8).Radius(6).Background(p.Input)
+		})
+		ui.Row(c).Height(28).Padding(0, 8).TextColor(p.Muted).FontSize(design.TextSize(c, design.TextSmall)).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
+			ui.Box(c).Width(graphWidth)
+			ui.Text(c, tr(c, "Commit")).Grow(1)
+			if !compact {
+				ui.Text(c, tr(c, "Author")).Width(88)
+				ui.Text(c, tr(c, "Date")).Width(88)
+				ui.Text(c, tr(c, "SHA")).Width(74)
+			}
+		})
+		if s.gitHistory.loading {
+			ui.Text(c, tr(c, "Loading Git history…"))
+			return
 		}
+		if s.gitHistory.error != "" {
+			ui.Text(c, tr(c, "Could not load Git history")).TextColor(p.Danger)
+			ui.Text(c, s.gitHistory.error)
+			return
+		}
+		if !s.gitHistory.result.Repository {
+			ui.Text(c, tr(c, "The current directory is not a Git repository."))
+			return
+		}
+		if len(s.gitHistory.result.Commits) == 0 {
+			ui.Text(c, tr(c, "This repository has no commits yet."))
+			return
+		}
+		if s.gitHistory.result.Truncated {
+			ui.Text(c, tr(c, "Showing the latest 500 commits."))
+		}
+		matched := false
+		for _, commit := range s.gitHistory.result.Commits {
+			if strings.Contains(strings.ToLower(commit.SHA+commit.Subject+commit.Author), strings.ToLower(s.historySearch)) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			ui.Text(c, tr(c, "No matching commits."))
+			return
+		}
+		ui.Scroll(c).Grow(1).FillWidth().Padding(0, 8).Children(func() {
+			for i, commit := range s.gitHistory.result.Commits {
+				if !strings.Contains(strings.ToLower(commit.SHA+commit.Subject+commit.Author), strings.ToLower(s.historySearch)) {
+					continue
+				}
+				row := ui.ButtonBase(c.Key(commit.SHA)).Label(commit.Subject).FillWidth().Height(36).
+					OnClick(func() { s.commitID = commit.SHA; s.commitOpen = true })
+				row.Children(func() {
+					historyGraph(c, rows[i], columns, commitIsHead(commit), p)
+					ui.Row(c).Grow(1).MinWidth(0).Gap(5).AlignItems(ui.Center).Children(func() {
+						if !compact {
+							for _, ref := range commit.Refs {
+								ui.Text(c, ref).FontSize(design.TextSize(c, design.TextSmall)).Padding(2, 5).Radius(4).Background(p.Active).TextColor(p.Readable(p.Accent)).SingleLine().MaxWidth(112)
+							}
+						}
+						title := ui.Text(c, commit.Subject).Grow(1).MinWidth(0).SingleLine()
+						ui.TooltipWhenTruncated(row, title, commit.Subject)
+					})
+					if !compact {
+						ui.Text(c, commit.Author).Width(88).SingleLine().TextColor(p.Muted).FontSize(design.TextSize(c, design.TextSmall))
+						ui.Text(c, date(c, commit.AuthoredAt, "Jan 2")).Width(88).SingleLine().TextColor(p.Muted).FontSize(design.TextSize(c, design.TextSmall))
+						ui.Text(c, shortSHA(commit.SHA)).Width(74).Font("Geist Mono").FontSize(design.TextSize(c, design.TextSmall)).TextColor(p.Muted)
+					}
+				}).ContextMenu(func(m *ui.Menu) {
+					if m.Item(tr(c, "Copy commit SHA")).Chosen() {
+						c.Services().WriteClipboard(commit.SHA)
+					}
+				})
+			}
+		})
 	})
 	ui.Modal(c, &s.commitOpen, func() {
 		for _, commit := range s.gitHistory.result.Commits {
@@ -220,6 +246,11 @@ func (s *State) historyView(c *ui.Context) {
 			}
 			ui.Text(c, commit.Subject).FontSize(design.TextSize(c, design.TextXL)).FontWeight(600)
 			ui.Text(c, commit.SHA).Font("Geist Mono").FontSize(design.TextSize(c, design.TextSmall)).Selectable()
+			if len(commit.Refs) > 0 {
+				refs := strings.Join(commit.Refs, ", ")
+				label := ui.Text(c, refs).Wrap().MaxLines(3).Selectable()
+				ui.TooltipWhenTruncated(label, label, refs)
+			}
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, commit.Author)
 				ui.Text(c, tr(c, date(c, commit.AuthoredAt, "Jan 2, 2006 15:04")))
