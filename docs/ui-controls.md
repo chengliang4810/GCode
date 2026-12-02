@@ -186,7 +186,7 @@ FillWidth、Margin 等内容/行为/布局属性。禁止在页面覆写控件�
 主对话和侧聊使用同一套规则。
 口径与证据见 `conversation-metrics.md`。
 
-耗时显示遵循 `AGENTS.md` 的整秒规范，唯一格式化入口为
+耗时显示遵循 [MyGo 技能的 GCode UI 规则](../.agents/skills/mygo-maintenance/references/gcode-ui.md)中的整秒规范，唯一格式化入口为
 `internal/i18n/format.go` 的 `Duration`。覆盖主对话与侧聊、回复、智能体、
 运行状态、“已工作”记录、目标、用量统计及其详情和悬停提示；
 日历时间、相对日期及原始诊断数据保留各自语义。
@@ -289,7 +289,7 @@ Windows 窗口通过 `mygo.WindowOptions.HideWindowButtons` 隐藏系统标题�
 
 ## 新增与编辑弹窗
 
-默认交互及供应商设置例外以 `AGENTS.md` 为准。实现复用 `settings_dialogs.go` 的
+默认交互及供应商设置例外见[MyGo 技能的 GCode UI 规则](../.agents/skills/mygo-maintenance/references/gcode-ui.md)。实现复用 `settings_dialogs.go` 的
 `settingsEditorDialog`：正文位于内部滚动区，操作按钮通过固定底栏传入；
 保存期间禁用输入和操作，并阻止 Esc、背景点击及关闭按钮丢弃待保存草稿。
 

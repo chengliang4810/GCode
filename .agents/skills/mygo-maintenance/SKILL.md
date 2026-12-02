@@ -1,6 +1,6 @@
 ---
 name: mygo-maintenance
-description: Maintain Go applications using github.com/egoist/mygo, including UI changes, crash fixes, and dependency upgrades. Apply MyGo-specific lifetime, identity, threading, and testing practices.
+description: Maintain Go applications using github.com/egoist/mygo, including UI changes, crash fixes, dependency upgrades, or changes inside the vendored MyGo framework. Apply MyGo-specific lifetime, identity, threading, and testing practices.
 ---
 
 # MyGo app maintenance
@@ -35,3 +35,11 @@ The native UI rules below apply where the app uses package `ui`; preserve a web 
 - Reproduce UI failures with `ui.NewTester`. Exercise extra frames while elements disappear and return, plus relevant focus, typing, and shortcut behavior.
 - Run targeted regression tests, `go tool mygo vet .` for stored build values and goroutine captures, and `CGO_ENABLED=0 go test ./...`. Use race checks when changing shared state, and inspect rendered output or the native app when changing layout/platform behavior, respecting the user's verification preferences.
 - For upgrades, preview with `go tool mygo migrate-ui .`, apply with `-write`, and review persistent identity/services, separately assigned keys and derived bound values manually. Verify affected API/lifecycle assumptions against the new pinned source and rerun relevant UI tests. Report remaining platform-specific verification limits.
+
+## GCode UI and desktop automation
+
+Before changing GCode UI, read [统一控件](../../../docs/ui-controls.md) for shared entry points and review equivalent pages. For desktop end-to-end tests, read [桌面测试](../../../docs/desktop-testing.md). Apply the [GCode UI and verification rules](references/gcode-ui.md) to relevant changes.
+
+## Vendored MyGo framework
+
+When editing the framework itself, read its [architecture guide](../../../third_party/mygo/docs/architecture.md) and follow GCode's [patch and lock workflow](../../../docs/mygo-patches.md). For platform-specific verification, Objective-C, native modules, plugins, generated outputs, and releases, read the relevant paragraphs in [framework maintenance](references/framework-maintenance.md).
