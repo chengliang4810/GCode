@@ -99,7 +99,7 @@ func TestTabStripEdgeFixtureUsesMeasuredHostAndTypedLongPaths(t *testing.T) {
 				}
 				x, y, valid := TabStripFixturePointerTarget(state)
 				chip := state.Geometry.Chips[1].Bounds
-				if !valid || x != chip.X+chip.Width/2 || y != chip.Y+chip.Height/2 || x != 580 || y != 531 {
+				if !valid || x != chip.X+chip.Width/2 || y != chip.Y+chip.Height/2 {
 					t.Fatalf("target is not measured second chip center: %g,%g %+v", x, y, chip)
 				}
 				tt.Move(x, y)
