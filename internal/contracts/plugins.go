@@ -161,6 +161,10 @@ func (c Command) validatePlugins() error {
 		return errors.New("plugin operations accept only their typed plugin payload")
 	}
 	switch c.Kind {
+	case "plugins.source.refresh-all":
+		if c.ID != "" || c.Plugin != nil {
+			return errors.New("refreshing all marketplaces accepts no source ID or payload")
+		}
 	case "plugins.source.save":
 		if c.Plugin == nil || c.Plugin.Marketplace == nil || c.Plugin.Install != nil ||
 			c.Plugin.Configuration != nil || strings.TrimSpace(c.Plugin.Marketplace.Source) == "" {

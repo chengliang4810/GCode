@@ -141,6 +141,7 @@ type Engine struct {
 	maintenanceDone    chan struct{}
 	flushDone          chan struct{}
 	plugins            *plugins.Manager
+	pluginProjectionMu sync.Mutex
 	pluginOperations   map[string]context.CancelFunc
 	pluginConfig       map[string]map[string]string
 	sessionHookOnce    map[string]*agent.HookOnceState
