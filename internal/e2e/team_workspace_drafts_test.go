@@ -180,8 +180,8 @@ func TestDesktopLocalTeamWorkspaceKeepsDraftsPerTeam(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if selected.Value != first.Members[0].ID {
-		t.Fatalf("first team's recipient=%q, want %q", selected.Value, first.Members[0].ID)
+	if selected.Value != first.Members[0].Name {
+		t.Fatalf("first team's recipient=%q, want the displayed name %q", selected.Value, first.Members[0].Name)
 	}
 	const firstDraft = "Unsent review note for the first team"
 	app.act("team-direct-message", "setValue", firstDraft)
@@ -207,7 +207,7 @@ func TestDesktopLocalTeamWorkspaceKeepsDraftsPerTeam(t *testing.T) {
 		}
 		return nil
 	}
-	app.await("the second team opens with a separate form", func() error { return checkForm("", "") })
+	app.await("the second team opens with a separate form", func() error { return checkForm("所有成员", "") })
 
 	app.act("team-direct-message", "setValue", "Send to the second team")
 	app.act("team-direct-send", "scrollIntoView", "")
@@ -229,7 +229,7 @@ func TestDesktopLocalTeamWorkspaceKeepsDraftsPerTeam(t *testing.T) {
 	openTeam(firstSession, first)
 	app.act("team-direct-to", "scrollIntoView", "")
 	app.await("returning to the first team restores its unsent note and recipient", func() error {
-		return checkForm(first.Members[0].ID, firstDraft)
+		return checkForm(first.Members[0].Name, firstDraft)
 	})
 	app.capture("team-a-draft-restored")
 }
