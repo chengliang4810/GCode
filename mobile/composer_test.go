@@ -113,3 +113,39 @@ func TestComposerOffersSendForAnAttachmentWithoutDraftText(t *testing.T) {
 		t.Fatal("send is active before the attachment picker finishes")
 	}
 }
+
+func TestComposerKeepsLineBreaksAndSendAboveTheKeyboard(t *testing.T) {
+	a, _, _ := wideTranscript(t)
+	position := a.conversationNavigation(a.openSession)
+	tt := ui.NewTester(a.view, 360, 800)
+	const keyboardTop = 536
+	tt.SetInsets(38, 0, 800-keyboardTop, 0)
+	label := a.t("Message the host")
+	first, ok := tt.AccessByRole(ui.RoleTextField, label)
+	if !ok || first.Bounds.H <= 0 {
+		t.Fatal("missing composer input")
+	}
+	if err := tt.Click(label); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("Read the file")
+	tt.Key(0, ui.KeyEnter)
+	tt.Type("Check the result")
+	if position.draft != "Read the file\nCheck the result" {
+		t.Fatalf("Enter did not keep a newline in the draft: %q", position.draft)
+	}
+	second, ok := tt.AccessByRole(ui.RoleTextField, label)
+	if !ok || second.Bounds.H <= first.Bounds.H {
+		t.Fatal("the second line did not gain any room")
+	}
+	for range 9 {
+		tt.Key(0, ui.KeyEnter)
+		tt.Type("More context")
+	}
+	field, ok := tt.AccessByRole(ui.RoleTextField, label)
+	send, sendVisible := tt.AccessByRole(ui.RoleButton, a.t("Send"))
+	if !ok || !sendVisible || send.Disabled || field.Bounds.H <= 0 || field.Bounds.H > 132.5 ||
+		field.Bounds.Y+field.Bounds.H > keyboardTop || send.Bounds.Y+send.Bounds.H > keyboardTop {
+		t.Fatalf("a long draft should scroll with Send above the keyboard: input=%+v send=%+v", field, send)
+	}
+}

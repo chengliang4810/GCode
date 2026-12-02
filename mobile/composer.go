@@ -52,16 +52,19 @@ func (l *link) composerModels() []contracts.Model {
 // conversationComposer stays pinned below the message history. Each draft's
 // stable key keeps its native caret and selection as the send icon appears.
 func (a *app) conversationComposer(c *ui.Context, k tokens, position *conversationNavigation, status conversationStatus) {
+	lineHeight := k.Title * k.TranscriptLineHeight
+	padY := max(k.GapSmall, (k.TapTarget-lineHeight)/2)
 	ui.Column(c).FillWidth().Shrink(0).Padding(0, k.ComposerInset, 0, k.ComposerInset).
 		Children(func() {
 			a.conversationAttachments(c, k)
-			ui.Row(c).FillWidth().MinHeight(k.ComposerHeight).AlignItems(ui.Center).
+			ui.Row(c).FillWidth().MinHeight(k.ComposerHeight).AlignItems(ui.End).
 				Background(k.Card).Radius(k.ComposerHeight/2).Border(k.Hairline, k.Border).Children(func() {
 				composerAction(c.Key("composer-add"), k, a.t("Add files"), "plus", composerActionOptions{
 					disabled: position.pickingAttachments, action: a.openComposerAdd,
 				})
-				ui.TextInputBase(c.Key(position), &position.draft).
-					Grow(1).Basis(0).MinWidth(0).Height(k.TapTarget).PaddingX(k.GapSmall).
+				ui.TextAreaBase(c.Key(position), &position.draft).
+					Grow(1).Basis(0).MinWidth(0).MinHeight(k.TapTarget).MaxHeight(k.TapTarget*3).
+					Lines(1, 4).FixedLineHeight(lineHeight).Padding(padY, k.GapSmall).
 					Label(a.t("Message the host")).Placeholder(a.t("Message…")).
 					FontSize(k.Title).PlaceholderColor(k.Faint).CaretColor(k.AccentInk)
 				if status.Running {
