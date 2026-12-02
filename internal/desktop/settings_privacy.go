@@ -174,10 +174,9 @@ func (a *App) privacyRules(c *ui.Context) {
 			}
 			ui.Column(c.Key("privacy-rule-new")).FillWidth().Gap(8).Padding(12).Children(func() {
 				controlTextInput(c.Key("privacy-rule-kind"), &draft.Kind).FillWidth().Label(tr(c, "Rule kind")).Placeholder("CUSTOM")
+				shown := tr(c, map[string]string{"prefix": "Prefix", "regex": "Regular expression"}[draft.Mode])
 				sel := controlSelect(c.Key("privacy-rule-mode"), &draft.Mode)
-				sel.Trigger.Label(tr(c, "Rule matching")).Children(func() {
-					ui.Text(c, tr(c, map[string]string{"prefix": "Prefix", "regex": "Regular expression"}[draft.Mode]))
-				})
+				sel.Trigger.Label(tr(c, "Rule matching")).Value(shown).Children(func() { ui.Text(c, shown) })
 				sel.Popup(func(panel ui.Element) {
 					controlSelectPopup(c, panel).Children(func() {
 						for _, option := range []settingOption{{"prefix", "Prefix"}, {"regex", "Regular expression"}} {

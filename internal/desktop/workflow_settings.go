@@ -98,7 +98,7 @@ func (a *App) workflowModelChoices(c *ui.Context, key, sessionModel string, curr
 		}
 	}
 	selectModel := controlSelect(c.Key(key), current)
-	selectModel.Trigger.FillWidth().Label(tr(c, "Instance model")).OnChange(func() { pick(*current) }).Children(func() {
+	selectModel.Trigger.FillWidth().Label(tr(c, "Instance model")).Value(label).OnChange(func() { pick(*current) }).Children(func() {
 		ui.Text(c, label).Grow(1).MinWidth(0).SingleLine()
 		icon(c, "alt-arrow-down", 13)
 	})

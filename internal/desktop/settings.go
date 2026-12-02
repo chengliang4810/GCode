@@ -229,18 +229,19 @@ func (a *App) settingsChoice(c *ui.Context, label string, value *string, options
 		}
 	}
 	sel := controlSelect(c.Key(label), value)
+	shown := a.settingOptionText(c, label, selected, display)
 	searchable := label == "Interface font" || label == "Terminal font" || label == "Code & diff font"
 	filter := ui.Local(sel.Trigger, "font-filter", func() string { return "" })
 	if !sel.Open() {
 		*filter = ""
 	}
-	sel.Trigger.Label(tr(c, "Choose ") + tr(c, label)).MinWidth(124).OnChange(func() {
+	sel.Trigger.Label(tr(c, "Choose ") + tr(c, label)).Value(shown).MinWidth(124).OnChange(func() {
 		if after != nil {
 			after()
 		}
 		a.saveSettings()
 	}).Children(func() {
-		ui.Text(c, a.settingOptionText(c, label, selected, display)).Grow(1).SingleLine()
+		ui.Text(c, shown).Grow(1).SingleLine()
 		icon(c, "alt-arrow-down", 13)
 	})
 	if searchable {
@@ -285,10 +286,11 @@ func (a *App) settingsChoice(c *ui.Context, label string, value *string, options
 func (a *App) settingsEffortTheme(c *ui.Context) {
 	value := &a.state.Settings.Appearance.EffortTheme
 	current := contracts.NormalizeEffortTheme(*value)
+	shown := tr(c, design.EffortThemeLabel(current))
 	sel := controlSelect(c.Key("Reasoning theme"), value)
-	sel.Trigger.Label(tr(c, "Choose ") + tr(c, "Reasoning theme")).MinWidth(148).OnChange(a.saveSettings).Children(func() {
+	sel.Trigger.Label(tr(c, "Choose ") + tr(c, "Reasoning theme")).Value(shown).MinWidth(148).OnChange(a.saveSettings).Children(func() {
 		controlEffortSwatch(c, design.EffortPaletteFor(current, a.palette))
-		ui.Text(c, tr(c, design.EffortThemeLabel(current))).Grow(1).SingleLine()
+		ui.Text(c, shown).Grow(1).SingleLine()
 		icon(c, "alt-arrow-down", 13)
 	})
 	sel.Popup(func(panel ui.Element) {
@@ -320,11 +322,11 @@ func (a *App) settingsActivityIndicator(c *ui.Context) {
 	const label = "Loading indicator"
 	value := &a.state.Settings.Appearance.ActivityIndicator
 	current := *value
+	shown := a.settingOptionText(c, label, current, activityIndicatorLabel(current))
 	sel := controlSelect(c.Key(label), value)
-	sel.Trigger.Label(tr(c, "Choose ") + tr(c, label)).MinWidth(148).OnChange(a.saveSettings).Children(func() {
-		text := a.settingOptionText(c, label, current, activityIndicatorLabel(current))
+	sel.Trigger.Label(tr(c, "Choose ") + tr(c, label)).Value(shown).MinWidth(148).OnChange(a.saveSettings).Children(func() {
 		a.controlIndicatorPreview(c, current)
-		ui.Text(c, text).Grow(1).SingleLine()
+		ui.Text(c, shown).Grow(1).SingleLine()
 		icon(c, "alt-arrow-down", 13)
 	})
 	sel.Popup(func(panel ui.Element) {
@@ -827,14 +829,18 @@ func (a *App) settingsSizeChoice(c *ui.Context, label string, value *float64, va
 	if label == "Math size" {
 		unit = "%"
 	}
+	format := func(size float64) string { return fmt.Sprintf(tr(c, "%g%s"), size, unit) }
+	shown := format(selected)
 	sel := controlSelect(c.Key(label), value)
-	sel.Trigger.Label(tr(c, "Choose ") + tr(c, label)).OnChange(a.saveSettings).Children(func() { ui.Text(c, fmt.Sprintf(tr(c, "%g%s"), selected, unit)); icon(c, "alt-arrow-down", 13) })
+	sel.Trigger.Label(tr(c, "Choose ") + tr(c, label)).Value(shown).OnChange(a.saveSettings).Children(func() {
+		ui.Text(c, shown)
+		icon(c, "alt-arrow-down", 13)
+	})
 	sel.Popup(func(panel ui.Element) {
 		controlSelectPopup(c, panel).Children(func() {
 			ui.Scroll(c).MaxHeight(280).Children(func() {
 				for _, size := range values {
-					item := controlSelectItem(c, sel.Item(size))
-					item.Children(func() { ui.Text(c, fmt.Sprintf(tr(c, "%g%s"), size, unit)) })
+					controlSelectItem(c, sel.Item(size)).Children(func() { ui.Text(c, format(size)) })
 				}
 			})
 		})
@@ -1069,16 +1075,17 @@ func (a *App) fileSettings(c *ui.Context) {
 		if f.Autosave {
 			line(c)
 			a.settingsRow(c, "Autosave delay", "", func() {
+				lang := a.state.Settings.General.Language
+				shown := autosaveDelayLabel(f.AutosaveDelay, lang)
 				sel := controlSelect(c.Key("autosave-delay"), &f.AutosaveDelay)
-				sel.Trigger.Label(tr(c, "Choose Autosave delay")).OnChange(a.saveSettings).Children(func() {
-					ui.Text(c, autosaveDelayLabel(f.AutosaveDelay, a.state.Settings.General.Language))
+				sel.Trigger.Label(tr(c, "Choose Autosave delay")).Value(shown).OnChange(a.saveSettings).Children(func() {
+					ui.Text(c, shown)
 					icon(c, "alt-arrow-down", 13)
 				})
 				sel.Popup(func(panel ui.Element) {
 					controlSelectPopup(c, panel).Children(func() {
 						for _, delay := range []int{300, 600, 900, 1500, 3000} {
-							item := controlSelectItem(c, sel.Item(delay))
-							item.Children(func() { ui.Text(c, autosaveDelayLabel(delay, a.state.Settings.General.Language)) })
+							controlSelectItem(c, sel.Item(delay)).Children(func() { ui.Text(c, autosaveDelayLabel(delay, lang)) })
 						}
 					})
 				})

@@ -210,7 +210,7 @@ func (a *App) renderSubagentReasoning(c *ui.Context, levels []string, reasoning 
 	if len(levels) == 0 {
 		if width > 0 {
 			sel := controlSelect(c.Key("subagent-reasoning"), reasoning)
-			sel.Trigger.Width(width).Disabled(true).Label(tr(c, "Subagent reasoning level") + " " + name).Children(func() {
+			sel.Trigger.Width(width).Disabled(true).Label(tr(c, "Subagent reasoning level") + " " + name).Value(tr(c, "Unavailable")).Children(func() {
 				ui.Text(c, "—").Grow(1)
 				icon(c, "alt-arrow-down", 13)
 			})
@@ -223,20 +223,26 @@ func (a *App) renderSubagentReasoning(c *ui.Context, levels []string, reasoning 
 	}
 	label := *reasoning
 	unavailable := !slices.Contains(levels, label)
-	sel.Trigger.Label(strings.TrimSpace(tr(c, "Subagent reasoning level") + " " + name)).OnChange(changed).Children(func() {
+	shown := tr(c, label)
+	value := shown
+	if unavailable {
+		value = strings.TrimSpace(tr(c, "Unavailable") + " " + shown)
+	}
+	sel.Trigger.Label(strings.TrimSpace(tr(c, "Subagent reasoning level") + " " + name)).Value(value).OnChange(changed).Children(func() {
 		ui.Row(c).Grow(1).MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
 			if unavailable {
 				ui.Text(c, tr(c, "Unavailable")).Shrink(0)
 			}
-			ui.Text(c, tr(c, label)).MinWidth(0).SingleLine()
+			ui.Text(c, shown).MinWidth(0).SingleLine()
 		})
 		icon(c, "alt-arrow-down", 13)
 	})
 	sel.Popup(func(panel ui.Element) {
 		controlSelectPopup(c, panel).Children(func() {
 			for _, level := range levels {
-				controlSelectItem(c, sel.Item(level)).Label(tr(c, "Subagent reasoning level") + " " + level).Children(func() {
-					ui.Text(c, tr(c, level))
+				text := tr(c, level)
+				controlSelectItem(c, sel.Item(level)).Label(tr(c, "Subagent reasoning level") + " " + text).Children(func() {
+					ui.Text(c, text)
 				})
 			}
 		})
@@ -254,14 +260,15 @@ func (a *App) customSubagentToolPicker(c *ui.Context) {
 	if state.subagentToolsCustom {
 		label = "Custom tools"
 	}
-	sel.Trigger.Label(tr(c, "Tool access")).OnChange(func() {
+	shown := tr(c, label)
+	sel.Trigger.Label(tr(c, "Tool access")).Value(shown).OnChange(func() {
 		delete(state.subagentFieldErrors, "tools")
 		state.subagentToolsCustom = mode == "custom"
 		if state.subagentToolsCustom && len(state.subagent.Tools) == 0 {
 			state.subagent.Tools = slices.Clone(customSubagentTools)
 		}
 	}).Children(func() {
-		ui.Text(c, tr(c, label)).Grow(1)
+		ui.Text(c, shown).Grow(1)
 		icon(c, "alt-arrow-down", 13)
 	})
 	sel.Popup(func(panel ui.Element) {

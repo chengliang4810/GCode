@@ -376,11 +376,17 @@ func TestFilesAutosaveOnlyShowsOriginalDelayChoices(t *testing.T) {
 	if err := tt.Click("Toggle Autosave"); err != nil {
 		t.Fatal(err)
 	}
+	if trigger, ok := tt.AccessByRole(ui.RolePopUpButton, "Choose Autosave delay"); !ok || trigger.Value != "900 ms" {
+		t.Fatalf("autosave trigger does not expose its unit: %+v", trigger)
+	}
 	if err := tt.Click("Choose Autosave delay"); err != nil {
 		t.Fatal(err)
 	}
 	if !tt.HasText("1.5 s") || !tt.HasText("600 ms") || tt.HasText("10000 ms") {
 		t.Fatal("autosave options differ from the reference")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleOption, "1.5 s"); !ok {
+		t.Fatal("autosave option does not expose the displayed unit")
 	}
 	if err := tt.Click("600 ms"); err != nil {
 		t.Fatal(err)
