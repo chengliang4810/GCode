@@ -158,9 +158,9 @@ FillWidth、Margin 等内容/行为/布局属性。禁止在页面覆写控件�
 
 会话表格的浮动横向滚动条使用共享 `controlHorizontalScrollbar`，尺寸在 `Controls()` 的
 `ScrollbarHeight`、`ScrollbarMinThumb` 统一定义，保留原生滑块键盘、拖动和可访问范围。
-表格卡片在鼠标悬停时显示右上角工具栏，预留固定高度，窄栏只显示图标。
+表格卡片在鼠标悬停时将工具栏浮在表格右上角，窄栏只显示图标。
 工具栏可将 Markdown 表格追加到对话草稿、打开全屏尺寸的表格预览或下载包含全部行列的 PNG。
-复制 Markdown 和下载 CSV 位于更多操作菜单。
+「下载」菜单提供 CSV 和 PNG 两种格式。表格右键菜单提供复制 Markdown 和宽度切换。
 
 主对话区的消息导航条使用共享 `controlMessageRailTick` 与 `controlMessageRailPreview`，
 几何在 `MessageRail()` 统一定义；宽度门槛、消息分桶和列表定位见 `message-rail.md`。

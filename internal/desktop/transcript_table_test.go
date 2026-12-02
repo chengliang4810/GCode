@@ -14,6 +14,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	localize "gcode/internal/i18n/view"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
@@ -126,7 +127,9 @@ func TestTranscriptTableNativeActionsAndPreview(t *testing.T) {
 			app.palette = design.Palette("rcode", dark)
 			export := filepath.Join(t.TempDir(), "table.png")
 			app.chooseTableExportPath = func() (string, error) { return export, nil }
+			language := "en"
 			tt := ui.NewTester(func(c *ui.Context) {
+				localize.Set(c, language)
 				c.SetTheme(app.palette.UI())
 				c.Root().Background(app.palette.Background).TextColor(app.palette.Text)
 				app.prepareTranscriptMarkdown(c)
@@ -142,22 +145,42 @@ func TestTranscriptTableNativeActionsAndPreview(t *testing.T) {
 			if !ok || frame.X < 0 || frame.X+frame.W > 901 {
 				t.Fatalf("table escaped viewport: %+v", frame)
 			}
-			if _, ok := tt.Find("Download table as PNG"); ok {
+			if _, ok := tt.Find("Download"); ok {
 				t.Fatal("toolbar visible before hover")
 			}
 			tableFrame, _ := tt.Find("Table frame")
+			if tableFrame.Y != frame.Y {
+				t.Fatalf("space above the table: card=%+v table=%+v", frame, tableFrame)
+			}
 			tt.Move(frame.X+frame.W/2, frame.Y+frame.H/2)
 			if after, _ := tt.Find("Table frame"); after != tableFrame {
 				t.Fatalf("toolbar shifted the table: before=%+v after=%+v", tableFrame, after)
 			}
 			app.draft = "Existing draft"
+			add, addOK := tt.Find("Add table to conversation")
+			download, downloadOK := tt.Find("Download")
+			zoom, zoomOK := tt.Find("Zoom in")
+			if !addOK || !downloadOK || !zoomOK || !(add.X < download.X && download.X < zoom.X) {
+				t.Fatalf("unexpected toolbar order: add=%+v download=%+v zoom=%+v", add, download, zoom)
+			}
 			if err := tt.Click("Add table to conversation"); err != nil {
 				t.Fatal(err)
 			}
 			if want := "Existing draft\n\n" + parsedTranscriptTable(t, transcriptTableFixture).markdownText() + "\n\n"; app.draft != want {
 				t.Fatalf("table not appended to the draft: %q", app.draft)
 			}
-			if err := tt.Click("Download table as PNG"); err != nil {
+			if err := tt.Click("Download"); err != nil {
+				t.Fatal(err)
+			}
+			item, ok := tt.Find("Download image")
+			if !ok || !slices.Equal(tt.Menu(), []string{"Download CSV", "Download image"}) {
+				t.Fatalf("unexpected download menu: %v", tt.Menu())
+			}
+			tt.Move(item.X+item.W/2, item.Y+item.H/2)
+			if _, ok := tt.Find("Download"); !ok {
+				t.Fatal("toolbar disappeared while the download menu was open")
+			}
+			if err := tt.Click("Download image"); err != nil {
 				t.Fatal(err)
 			}
 			file, err := os.Open(export)
@@ -173,7 +196,7 @@ func TestTranscriptTableNativeActionsAndPreview(t *testing.T) {
 				math.Abs(float64(got.Y)-float64(tableFrame.H)) > 2 {
 				t.Fatalf("PNG bounds %v do not match table bounds %+v", got, tableFrame)
 			}
-			if err := tt.Click("Expand table"); err != nil {
+			if err := tt.Click("Zoom in"); err != nil {
 				t.Fatal(err)
 			}
 			if _, ok := tt.Find("Close table preview"); !ok {
@@ -186,7 +209,7 @@ func TestTranscriptTableNativeActionsAndPreview(t *testing.T) {
 				t.Fatal("preview did not close")
 			}
 			tt.Move(frame.X+frame.W/2, frame.Y+frame.H/2)
-			if err := tt.Click("More table actions"); err != nil {
+			if err := tt.RightClick("修订感知"); err != nil {
 				t.Fatal(err)
 			}
 			if err := tt.ChooseMenuItem("Copy table as Markdown"); err != nil {
@@ -198,10 +221,10 @@ func TestTranscriptTableNativeActionsAndPreview(t *testing.T) {
 			csvPath := filepath.Join(t.TempDir(), "table.csv")
 			app.chooseTableExportPath = func() (string, error) { return csvPath, nil }
 			tt.Move(frame.X+frame.W/2, frame.Y+frame.H/2)
-			if err := tt.Click("More table actions"); err != nil {
+			if err := tt.Click("Download"); err != nil {
 				t.Fatal(err)
 			}
-			if err := tt.ChooseMenuItem("Download table as CSV"); err != nil {
+			if err := tt.ChooseMenuItem("Download CSV"); err != nil {
 				t.Fatal(err)
 			}
 			payload, err := os.ReadFile(csvPath)
@@ -211,9 +234,19 @@ func TestTranscriptTableNativeActionsAndPreview(t *testing.T) {
 			tt.Move(frame.X+frame.W/2, frame.Y+frame.H/2)
 			writeTranscriptTableEvidence(t, tt, "table-"+map[bool]string{false: "light", true: "dark"}[dark])
 			tt.Move(0, 0)
-			if _, ok := tt.Find("Download table as PNG"); ok {
+			if _, ok := tt.Find("Download"); ok {
 				t.Fatal("toolbar stayed visible after pointer left")
 			}
+			language = "zh-CN"
+			tt.Frame()
+			tt.Move(frame.X+frame.W/2, frame.Y+frame.H/2)
+			if err := tt.Click("下载"); err != nil {
+				t.Fatal(err)
+			}
+			if menu := tt.Menu(); !slices.Equal(menu, []string{"下载 CSV", "下载图片"}) {
+				t.Fatalf("unexpected Chinese download menu: %v", menu)
+			}
+			writeTranscriptTableEvidence(t, tt, "table-download-"+map[bool]string{false: "light", true: "dark"}[dark])
 		})
 	}
 }
@@ -321,20 +354,24 @@ func TestTranscriptWideTableScrollAndPreviewHeader(t *testing.T) {
 	tt.Frame()
 	card, _ := tt.Find("Markdown table")
 	tt.Move(card.X+card.W/2, card.Y+20)
-	if err := tt.Click("Use conversation width"); err != nil {
+	tableFrame, _ := tt.Find("Table frame")
+	tt.RightClickAt(tableFrame.X+4, tableFrame.Y+16)
+	if err := tt.ChooseMenuItem("Use conversation width"); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := tt.Find("Restore table width"); !ok {
+	widened, _ := tt.Find("Table frame")
+	if widened.W <= tableFrame.W {
 		t.Fatal("wide table did not expand into the conversation")
 	}
 	app.nestedMarkdownTable = true
 	tt.Frame()
-	if _, ok := tt.Find("Restore table width"); ok {
+	nested, _ := tt.Find("Table frame")
+	if nested.W != tableFrame.W {
 		t.Fatal("nested table borrowed the main conversation's width")
 	}
 	app.nestedMarkdownTable = false
 	tt.Frame()
-	if err := tt.Click("Expand table"); err != nil {
+	if err := tt.Click("Zoom in"); err != nil {
 		t.Fatal(err)
 	}
 	before, ok := tt.Find("Table preview header")
@@ -367,7 +404,7 @@ func TestTranscriptTableStreamingAndWidthAllocation(t *testing.T) {
 	tt.Advance(2 * time.Second)
 	card, _ := tt.Find("Markdown table")
 	tt.Move(card.X+card.W/2, card.Y+20)
-	if _, ok := tt.Find("Download table as PNG"); !ok {
+	if _, ok := tt.Find("Download"); !ok {
 		t.Fatal("streamed table did not gain native actions")
 	}
 	source += "\n| longer value | more |"

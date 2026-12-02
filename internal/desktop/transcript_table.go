@@ -34,7 +34,7 @@ type transcriptTableState struct {
 	scroll, preview                   ui.ScrollState
 	widths                            []float32
 	measurement                       ui.Rect
-	expanded, opened                  bool
+	expanded, opened, downloadOpen    bool
 	position                          float64
 	lastScroll                        float32
 }
@@ -107,17 +107,6 @@ func (a *App) transcriptTableBlock(c *ui.Context, document *parser.Document, ind
 	}
 	widths := fitTranscriptTableWidths(natural, drawWidth)
 	root.Children(func() {
-		actions := ui.Row(c.Key("table-actions")).FillWidth().Height(controlButtonHeight(c)).Shrink(0).
-			Justify(ui.End).AlignItems(ui.Center)
-		if root.Hovered() {
-			actions.Children(func() {
-				controls := design.Controls()
-				ui.Row(c).AlignItems(ui.Center).Padding(0, 2).Radius(controls.ButtonRadius).
-					Border(controls.BorderWidth, a.palette.Border).Background(a.palette.Card).Children(func() {
-					a.transcriptTableActions(c, table, state, widths, width, canExpand)
-				})
-			})
-		}
 		container := ui.Column(c).FillWidth().MinWidth(0).Shrink(0)
 		if expanded {
 			container.Width(drawWidth).Margin(0, 0, 0, -left)
@@ -125,6 +114,24 @@ func (a *App) transcriptTableBlock(c *ui.Context, document *parser.Document, ind
 		container.Children(func() {
 			frame := ui.Column(c.Key(state.key("table-frame"))).Bind(&state.frame).FillWidth().MinWidth(0).Shrink(0).
 				Radius(12).Border(1, a.palette.Border).Background(a.palette.Background).Clip().Role(ui.RoleTable).Label(tr(c, "Table frame"))
+			services := c.Services()
+			frame.PopoverMenu(func(menu *ui.Menu) {
+				if menu.Item(tr(c, "Copy table as Markdown")).Chosen() {
+					services.WriteClipboard(table.markdownText())
+					a.notification(toastSuccess, a.t("Table copied"))
+				}
+				if canExpand {
+					label := "Use conversation width"
+					if state.expanded {
+						label = "Restore table width"
+					}
+					if menu.Item(tr(c, label)).Chosen() {
+						state.expanded = !state.expanded
+						state.measurement = ui.Rect{}
+					}
+				}
+				menu.EditItems()
+			})
 			frame.Children(func() {
 				scroll := ui.ScrollHorizontal(c.Key(state.key("table-content"))).TrackScroll(&state.scroll).Scrollbars(false).Shrink(0).
 					FillWidth().Label(tr(c, "Table contents"))
@@ -148,6 +155,14 @@ func (a *App) transcriptTableBlock(c *ui.Context, document *parser.Document, ind
 				}
 			}
 		})
+		if root.Hovered() || state.downloadOpen {
+			controls := design.Controls()
+			ui.Row(c.Key("table-actions")).Absolute().Top(2).Right(2).ZIndex(1).
+				AlignItems(ui.Center).Padding(0, 2).Radius(controls.ButtonRadius).
+				Border(controls.BorderWidth, a.palette.Border).Background(a.palette.Card).Children(func() {
+				a.transcriptTableActions(c, table, state, widths, width)
+			})
+		}
 	})
 	a.transcriptTablePreview(c, table, state, natural)
 	return true
@@ -342,14 +357,11 @@ func drawTranscriptTableRow(c *ui.Context, cells []transcriptTableCell, widths [
 	return row
 }
 
-func (a *App) transcriptTableActions(c *ui.Context, table transcriptTableData, state *transcriptTableState, widths []float32, width float32, expandable bool) {
-	const add, expand, download = "Add table to conversation", "Expand table", "Download table as PNG"
+func (a *App) transcriptTableActions(c *ui.Context, table transcriptTableData, state *transcriptTableState, widths []float32, width float32) {
+	const add, download, expand = "Add table to conversation", "Download", "Zoom in"
 	controls := design.Controls()
-	required := 6 + controls.IconButtonSize // Group border, padding and overflow.
-	if expandable {
-		required += controls.IconButtonSize
-	}
-	for _, label := range []string{add, expand, download} {
+	required := float32(6) // Group border and padding.
+	for _, label := range []string{add, download, expand} {
 		textWidth, _ := c.MeasureText(0, ui.Span{Text: tr(c, label), Size: design.TextSize(c, controls.FontSize)})
 		required += textWidth + controls.IconSize + controls.ButtonGap + 2*controls.ButtonPaddingX
 	}
@@ -364,33 +376,22 @@ func (a *App) transcriptTableActions(c *ui.Context, table transcriptTableData, s
 	button("table-add", "plus", add).OnClick(func() {
 		a.addTranscriptTableToDraft(session, table.markdownText())
 	})
-	button("table-preview", "expand-arrows", expand).OnClick(func() {
-		state.opened = true
-		state.preview.X, state.preview.Y = 0, 0
-	})
 	image := transcriptTableImage{
 		widths: widths, palette: a.palette, theme: *a.md.Theme, extensions: a.md.Extensions,
 	}
-	button("table-export", "arrow-down", download).OnClick(func() { a.exportTranscriptTable(table, &image) })
-	if expandable {
-		label, glyph := "Use conversation width", "arrow-right"
-		if state.expanded {
-			label, glyph = "Restore table width", "arrow-left"
-		}
-		iconButton(c.Key(state.key("table-expand-width")), glyph, tr(c, label)).OnClick(func() {
-			state.expanded = !state.expanded
-			state.measurement = ui.Rect{}
-		})
-	}
-	services := c.Services()
-	iconButton(c.Key(state.key("table-more")), "menu-dots", tr(c, "More table actions")).Menu(func(menu *ui.Menu) {
-		if menu.Item(tr(c, "Copy table as Markdown")).Chosen() {
-			services.WriteClipboard(table.markdownText())
-			a.notification(toastSuccess, a.t("Table copied"))
-		}
-		if menu.Item(tr(c, "Download table as CSV")).Chosen() {
+	button("table-export", "arrow-down", download).PopoverMenuButton(func(menu *ui.Menu) {
+		if menu.Item(tr(c, "Download CSV")).Chosen() {
 			a.exportTranscriptTable(table, nil)
 		}
+		if menu.Item(tr(c, "Download image")).Chosen() {
+			a.exportTranscriptTable(table, &image)
+		}
+	}, ui.PopoverMenuButtonOptions{
+		At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd, Open: &state.downloadOpen,
+	})
+	button("table-preview", "expand-arrows", expand).OnClick(func() {
+		state.opened = true
+		state.preview.X, state.preview.Y = 0, 0
 	})
 }
 
