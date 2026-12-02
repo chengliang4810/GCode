@@ -151,10 +151,18 @@ func windowCloseButton(c *ui.Context, label string) ui.Element {
 		Children(func() { icon(c, "caption-close", design.Controls().IconSize) })
 }
 
-func inlineIconButton(c *ui.Context, name, label string) ui.Element {
+func inlineIconButtonBase(c *ui.Context, label string) ui.Element {
 	size := design.Controls().InlineIconButtonSize
-	return controlIconButton(c, label).Size(size, size).
+	return controlIconButton(c, label).Size(size, size)
+}
+
+func inlineIconButton(c *ui.Context, name, label string) ui.Element {
+	return inlineIconButtonBase(c, label).
 		Children(func() { icon(c, name, design.Controls().IconSize) })
+}
+
+func userMessageActionIcon(c *ui.Context, name string) {
+	icon(c, name, design.Controls().UserMessageActionIconSize)
 }
 
 func chipDismissButton(c *ui.Context, label string) ui.Element {

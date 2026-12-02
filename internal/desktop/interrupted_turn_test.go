@@ -45,6 +45,10 @@ func TestInterruptedMessageEditor(t *testing.T) {
 			if !hasTime || !hasCopy || !hasEdit || at.X+at.W > copyButton.X || copyButton.X+copyButton.W > editButton.X {
 				t.Fatalf("incorrect footer layout: time=%+v copy=%+v edit=%+v", at, copyButton, editButton)
 			}
+			size := design.Controls().InlineIconButtonSize
+			if copyButton.W != size || copyButton.H != size || editButton.W != size || editButton.H != size || copyButton.Y != editButton.Y {
+				t.Fatalf("action sizes or alignment differ: copy=%+v edit=%+v", copyButton, editButton)
+			}
 			bubble, hasBubble := tt.Find("Original question")
 			if !hasBubble {
 				t.Fatal("missing user bubble")
