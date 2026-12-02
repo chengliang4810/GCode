@@ -253,3 +253,47 @@ func TestAutomationHistoryPagesKeepAllRunsAccessible(t *testing.T) {
 		t.Fatalf("only %d/%d runs reachable", len(seen), len(runs))
 	}
 }
+
+func TestAutomationDeleteConfirmationEscapeRestoresSafeState(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		t.Run(fmt.Sprintf("%s-900x600-20px", map[bool]string{false: "light", true: "dark"}[dark]), func(t *testing.T) {
+			app := testApp(t, "default")
+			app.state.Settings.Appearance.Mode = "light"
+			if dark {
+				app.state.Settings.Appearance.Mode = "dark"
+			}
+			app.state.Settings.Appearance.FontSize = 20
+			app.state.Automations = []contracts.Automation{{
+				ID: "delete-escape-fixture", Name: "Delete escape fixture", Prompt: "echo safe", Mode: "manual", Enabled: true,
+			}}
+			app.automationUI.SelectedID = "delete-escape-fixture"
+			app.navigate("automations")
+			tt := ui.NewTester(app.View, 900, 600)
+
+			if err := tt.Click("Delete"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			if app.automationUI.DeleteID != "delete-escape-fixture" {
+				t.Fatalf("delete confirmation did not open: %q", app.automationUI.DeleteID)
+			}
+			if !tt.HasText("Confirm delete") {
+				t.Fatal("delete confirmation action is not visible")
+			}
+			captureFrostEvidence(t, tt, fmt.Sprintf("automation-delete-before-escape-%s", map[bool]string{false: "light", true: "dark"}[dark]))
+
+			tt.Key(0, ui.KeyEscape)
+			tt.Frame()
+			if app.automationUI.DeleteID != "" {
+				t.Fatalf("Escape left delete confirmation open: %q", app.automationUI.DeleteID)
+			}
+			if !tt.HasText("Delete") || tt.HasText("Confirm delete") {
+				t.Fatal("Escape did not restore the ordinary delete action")
+			}
+			if len(app.state.Automations) != 1 || app.state.Automations[0].ID != "delete-escape-fixture" {
+				t.Fatal("Escape changed the automation instead of only clearing confirmation")
+			}
+			captureFrostEvidence(t, tt, fmt.Sprintf("automation-delete-after-escape-%s", map[bool]string{false: "light", true: "dark"}[dark]))
+		})
+	}
+}

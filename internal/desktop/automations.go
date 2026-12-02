@@ -212,8 +212,9 @@ func (a *App) automationPage(c *ui.Context) {
 					})
 					if s.DeleteID == job.ID {
 						ui.Text(c, tr(c, "Delete this automation and its run history? Conversations are kept.")).Wrap()
-						ui.Row(c).Gap(8).Children(func() {
-							textButton(c, tr(c, "Cancel")).OnClick(func() { s.DeleteID = "" })
+						ui.Row(c.Key("automation-delete-confirm-"+job.ID)).Gap(8).
+							OnShortcut(0, ui.KeyEscape, func() { s.DeleteID = "" }).Children(func() {
+							textButton(c, tr(c, "Cancel")).AutoFocus().OnClick(func() { s.DeleteID = "" })
 							textButton(c, tr(c, "Confirm delete")).Disabled(s.Busy).OnClick(func() {
 								a.automationAction(contracts.Command{Kind: "automation.delete", ID: job.ID}, func() { s.DeleteID = "" })
 							})
