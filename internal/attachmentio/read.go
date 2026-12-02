@@ -4,8 +4,10 @@ package attachmentio
 import (
 	"errors"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"gcode/internal/contracts"
 )
@@ -14,10 +16,12 @@ var ErrLimit = errors.New("attachment exceeds its size limit")
 
 type File struct {
 	Path, Name string
+	Reference  bool
+	Size       int64
 }
 
-// Plan checks the entire batch using metadata, without opening or retaining
-// file bodies. Clipboard bytes reserve their share of the batch first.
+// Plan checks the entire batch before loading file bodies. Local references
+// inspect a bounded header to distinguish images from ordinary files.
 func Plan(request contracts.AttachmentImportRequest) ([]File, error) {
 	count := len(request.Paths)
 	var total int64
@@ -40,6 +44,22 @@ func Plan(request contracts.AttachmentImportRequest) ([]File, error) {
 		if !info.Mode().IsRegular() {
 			return nil, errors.New("attachment must be a regular file")
 		}
+		file := File{Path: path, Name: filepath.Base(path), Size: info.Size()}
+		if request.ReferenceFiles {
+			image, err := isImage(path)
+			if err != nil {
+				return nil, err
+			}
+			if !image {
+				file.Path, err = filepath.Abs(path)
+				if err != nil {
+					return nil, err
+				}
+				file.Reference = true
+				files = append(files, file)
+				continue
+			}
+		}
 		if info.Size() > contracts.MaxAttachmentBytes {
 			return nil, ErrLimit
 		}
@@ -47,9 +67,23 @@ func Plan(request contracts.AttachmentImportRequest) ([]File, error) {
 		if total > contracts.MaxAttachmentBatchBytes {
 			return nil, errors.New("attachment batch exceeds 96 MiB")
 		}
-		files = append(files, File{Path: path, Name: filepath.Base(path)})
+		files = append(files, file)
 	}
 	return files, nil
+}
+
+func isImage(path string) (bool, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return false, err
+	}
+	defer file.Close()
+	var header [512]byte
+	n, err := io.ReadFull(file, header[:])
+	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+		return false, err
+	}
+	return strings.HasPrefix(http.DetectContentType(header[:n]), "image/"), nil
 }
 
 // Open rechecks the remaining allowance in case the source changed after Plan.

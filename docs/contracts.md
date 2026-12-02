@@ -235,12 +235,13 @@ This bounded byte replay is not an exact terminal screen snapshot for arbitrary
 full-screen programs. Remote output and input cross authenticated binary HTTP
 endpoints; resizing and explicit close use the existing command interface.
 
-New draft attachments are stored under the active data root. Imports for an
-existing conversation use that conversation's bound root. Each attachment and
-managed resource reference includes its storage root identity, so changing the
-active root does not redirect historical reads. Live imports accept PNG/JPEG/GIF
-images and UTF-8 text, with 24 MiB per item, 20 items, 96 MiB per batch and image
-pixel/dimension limits. This is narrower than the historical mock media showcase.
+New draft attachment records bind to the active data root. Imports for an
+existing conversation use that conversation's bound root. Managed resource
+references also carry the storage root identity. Local desktop imports keep
+ordinary files as absolute paths on the execution host and pass the name and path
+to the agent. Images and remote uploads keep managed copies. Batches admit up
+to 20 items, with 24 MiB per managed item, 96 MiB of managed content per batch
+and image pixel/dimension limits.
 Discarding a draft import sends `attachment.release` with its ID. The core
 collects it only after checking current and unloaded historical conversations,
 queues and workflow references. Deleting the last referencing conversation also

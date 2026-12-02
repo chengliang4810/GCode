@@ -75,6 +75,43 @@ func TestFileAttachmentsPassManagedPathsInsteadOfContents(t *testing.T) {
 	}
 }
 
+func TestLocalFileReferencesKeepImagesManaged(t *testing.T) {
+	core, _, _ := linkedFileTestCore(t)
+	dir := t.TempDir()
+	picture := filepath.Join(dir, "picture.png")
+	var data bytes.Buffer
+	if err := png.Encode(&data, image.NewRGBA(image.Rect(0, 0, 2, 3))); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(picture, data.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ordinary := filepath.Join(dir, "notes.txt")
+	if err := os.WriteFile(ordinary, []byte("notes"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	items, err := core.ImportAttachments(t.Context(), contracts.AttachmentImportRequest{
+		Paths: []string{picture, ordinary, picture}, ReferenceFiles: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 3 || items[0].MIME != "image/png" || items[0].AssetRef == "" ||
+		items[1].LocalPath != ordinary || items[1].AssetRef != "" ||
+		items[2].MIME != "image/png" || items[2].AssetRef == "" {
+		t.Fatalf("mixed imports lost order or input type: %+v", items)
+	}
+	if err := os.Remove(picture); err != nil {
+		t.Fatal(err)
+	}
+	core.mu.Lock()
+	message, err := core.inputMessageLocked("", items)
+	core.mu.Unlock()
+	if err != nil || len(message.Images) != 2 || !strings.Contains(message.Text, fmt.Sprintf("path=%q", ordinary)) {
+		t.Fatalf("mixed imports did not reach agent input: %+v, %v", message, err)
+	}
+}
+
 func TestClipboardBinaryAttachmentAndImageKeepTheirInputTypes(t *testing.T) {
 	core, _, _ := linkedFileTestCore(t)
 	var picture bytes.Buffer

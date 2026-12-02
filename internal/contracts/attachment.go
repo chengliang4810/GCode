@@ -24,6 +24,8 @@ type AttachmentImportRequest struct {
 	SessionID string               `json:"sessionId,omitempty"`
 	Paths     []string             `json:"paths,omitempty"`
 	Clipboard *ClipboardAttachment `json:"clipboard,omitempty"`
+	// ReferenceFiles keeps non-image paths on the local execution host.
+	ReferenceFiles bool `json:"-"`
 	// Transfer simulates a cancellable backend transfer after local ingestion.
 	Transfer bool `json:"transfer"`
 }
@@ -39,8 +41,8 @@ func (r AttachmentImportRequest) Clone() AttachmentImportRequest {
 	return r
 }
 
-// AttachmentImporter stages user-selected paths or native clipboard bytes in
-// the backend's independent managed store. It never sends data to a model.
+// AttachmentImporter stages user-selected paths or native clipboard bytes.
+// Local file references retain their source path. Imports never send model requests.
 type AttachmentImporter interface {
 	ImportAttachments(context.Context, AttachmentImportRequest) ([]Attachment, error)
 }

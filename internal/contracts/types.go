@@ -268,6 +268,7 @@ type Subagent struct {
 	ReasoningLevel string `json:"reasoningLevel,omitempty"`
 }
 type Attachment struct {
+	LocalPath     string `json:"localPath,omitempty"`
 	StorageRootID string `json:"storageRootId,omitempty"`
 	ID            string `json:"id"`
 	Name          string `json:"name"`

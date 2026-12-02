@@ -100,12 +100,15 @@ func TestClipboardFilesReachModelThroughRealCore(t *testing.T) {
 			tt.Type("Inspect the files")
 			directory := t.TempDir()
 			var sources []string
-			for _, name := range []string{"报告 空格.pdf", "sheet.xlsx", "archive.zip"} {
+			for _, name := range []string{"报告 空格.pdf", "sheet.xlsx", "large.apk"} {
 				path := filepath.Join(directory, name)
 				if err := os.WriteFile(path, []byte("BINARY_PAYLOAD\x00\xff"), 0600); err != nil {
 					t.Fatal(err)
 				}
 				sources = append(sources, path)
+			}
+			if err := os.Truncate(sources[2], contracts.MaxAttachmentBytes+1); err != nil {
+				t.Fatal(err)
 			}
 			data, err := transfer.FileData(sources...)
 			if err != nil {
@@ -123,8 +126,10 @@ func TestClipboardFilesReachModelThroughRealCore(t *testing.T) {
 			if len(items) != 3 || draft != "Inspect the files" {
 				t.Fatalf("file paste lost attachments or draft: %+v, %q, %s", items, draft, a.errorText)
 			}
-			if err := os.RemoveAll(directory); err != nil {
-				t.Fatal(err)
+			for index, item := range items {
+				if item.LocalPath != sources[index] || item.AssetRef != "" || !tt.HasText(item.Name) {
+					t.Fatalf("composer did not show the local reference: %+v", item)
+				}
 			}
 			tt.Key(0, ui.KeyEnter)
 			select {
@@ -132,13 +137,9 @@ func TestClipboardFilesReachModelThroughRealCore(t *testing.T) {
 				if !strings.HasPrefix(prompt, "Inspect the files") || strings.Contains(prompt, "BINARY_PAYLOAD") {
 					t.Fatalf("unexpected model prompt: %q", prompt)
 				}
-				for _, item := range items {
-					path := filepath.Join(store.Directory(), "uploads", item.ID)
-					if !strings.Contains(prompt, fmt.Sprintf("name=%q path=%q", item.Name, path)) {
+				for index, item := range items {
+					if !strings.Contains(prompt, fmt.Sprintf("name=%q path=%q", item.Name, sources[index])) {
 						t.Fatalf("model did not receive the host path for %q: %q", item.Name, prompt)
-					}
-					if payload, err := os.ReadFile(path); err != nil || string(payload) != "BINARY_PAYLOAD\x00\xff" {
-						t.Fatalf("model attachment path is unreadable: %q, %v", payload, err)
 					}
 				}
 			case <-time.After(5 * time.Second):
