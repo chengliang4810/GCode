@@ -141,9 +141,7 @@ func TestMessageRailNavigationPreviewAndFollow(t *testing.T) {
 			if !tt.HasText("Reply 00 paragraph 00") || !tt.HasText("Prompt 00") {
 				t.Fatal("hover preview lacks its prompt and reply")
 			}
-			if err := tt.Click(firstLabel); err != nil {
-				t.Fatal(err)
-			}
+			tt.ClickAt(firstMark.X+firstMark.W/2, firstMark.Y+firstMark.H/2-6)
 			first, _ = a.messages.Visible()
 			if first != a.transcriptCache.rail[0].Row || !tt.HasText("Reply 00 paragraph 00") {
 				t.Fatal("click did not navigate from the tail to the first prompt")

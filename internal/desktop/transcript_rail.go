@@ -100,7 +100,7 @@ func messageRailBuckets(count int, height float32) []messageRailBucket {
 		return nil
 	}
 	s := design.MessageRail()
-	capacity := max(1, int((max(s.SlotHeight, height-2*s.VerticalMargin)+s.Gap)/(s.SlotHeight+s.Gap)))
+	capacity := max(1, int((height-2*s.VerticalMargin)/s.SlotHeight))
 	capacity = min(capacity, s.MaxMarks, count)
 	buckets := make([]messageRailBucket, capacity)
 	for index := range buckets {
@@ -142,7 +142,7 @@ func (a *App) messageRail(c *ui.Context, ticks []messageRailTick) {
 		}
 	}
 	ui.Column(c.Key("message-rail")).Absolute().Left(s.Left).Top(0).Width(s.Width).Height(viewport.H).
-		Justify(ui.Center).AlignItems(ui.Start).Gap(s.Gap).Role(ui.RoleGroup).Label(tr(c, "Conversation outline")).Children(func() {
+		Justify(ui.Center).AlignItems(ui.Start).Role(ui.RoleGroup).Label(tr(c, "Conversation outline")).Children(func() {
 		var previewAnchor ui.Element
 		var previewPrompt, previewReply, previewCount string
 		hovered := false

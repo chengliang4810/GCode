@@ -122,7 +122,7 @@ func Metrics() MetricsTokens {
 // preview geometry together with the other shared controls.
 type MessageRailTokens struct {
 	MinContainerWidth, Left, Width, VerticalMargin          float32
-	SlotHeight, Gap, MarkWidth, HoverWidth, MarkHeight      float32
+	SlotHeight, MarkWidth, HoverWidth, MarkHeight           float32
 	PreviewWidth, PreviewGap, PreviewPadding, PreviewRadius float32
 	MaxMarks                                                int
 }
@@ -130,7 +130,7 @@ type MessageRailTokens struct {
 func MessageRail() MessageRailTokens {
 	return MessageRailTokens{
 		MinContainerWidth: 768, Left: 16, Width: 26, VerticalMargin: 24,
-		SlotHeight: 10, Gap: 3, MarkWidth: 12, HoverWidth: 20, MarkHeight: 2,
+		SlotHeight: 13, MarkWidth: 12, HoverWidth: 20, MarkHeight: 2,
 		PreviewWidth: 280, PreviewGap: 6, PreviewPadding: 12, PreviewRadius: 12,
 		MaxMarks: 12,
 	}
