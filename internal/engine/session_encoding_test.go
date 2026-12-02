@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -30,9 +31,13 @@ func TestSessionEncodingMatchesCurrentRecordAcrossMutations(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var a, b any
-		if json.Unmarshal(got, &a) != nil || json.Unmarshal(want, &b) != nil || !reflect.DeepEqual(a, b) {
-			t.Fatalf("cached encoding changed record semantics:\ngot %s\nwant %s", got, want)
+		var restored sessionDisk
+		if err := decodeSessionRecord(got, &restored); err != nil {
+			t.Fatal(err)
+		}
+		actual, err := json.Marshal(restored)
+		if err != nil || !bytes.Equal(actual, want) {
+			t.Fatalf("cached encoding changed record semantics:\ngot %s\nwant %s", actual, want)
 		}
 	}
 	check()
@@ -48,6 +53,69 @@ func TestSessionEncodingMatchesCurrentRecordAcrossMutations(t *testing.T) {
 	disk.Messages = []contracts.Message{}
 	disk.History = nil
 	check()
+}
+
+func TestSessionEncodingSharesOnlyIdenticalExecutionViews(t *testing.T) {
+	var continuation model.Continuation
+	if err := json.Unmarshal([]byte(`{"scope":"test","data":{"signature":"preserve" }}`), &continuation); err != nil {
+		t.Fatal(err)
+	}
+	history := []model.Message{
+		{Role: "assistant", Calls: []model.Call{{ID: "1", Name: "Read", Arguments: "a"}, {ID: "2", Name: "Read", Arguments: "b"}}, Continuation: &continuation},
+		{Role: "tool", CallID: "1", Images: []model.Image{{MIME: "image/png", BlobSHA256: strings.Repeat("a", 64), BlobSize: 8}}},
+		{Role: "tool", CallID: "2", ContextRef: "m2", InputIDs: []string{"user"}},
+	}
+	for _, tt := range []struct {
+		name   string
+		change func([]model.Message) []model.Message
+		shared bool
+	}{
+		{"equal", func(v []model.Message) []model.Message { return v }, true},
+		{"calls reordered", func(v []model.Message) []model.Message {
+			v[0].Calls[0], v[0].Calls[1] = v[0].Calls[1], v[0].Calls[0]
+			return v
+		}, false},
+		{"continuation removed", func(v []model.Message) []model.Message { v[0].Continuation = nil; return v }, false},
+		{"different image", func(v []model.Message) []model.Message { v[1].Images[0].BlobSHA256 = strings.Repeat("b", 64); return v }, false},
+		{"changed host reference", func(v []model.Message) []model.Message { v[2].ContextRef = "m3"; return v }, false},
+		{"compacted", func(v []model.Message) []model.Message {
+			return []model.Message{{Role: "user", Text: "摘要", Summary: true}, v[2]}
+		}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			d := sessionDisk{History: history, Context: tt.change(model.CloneMessages(history))}
+			raw, err := (&Engine{}).marshalSessionRecord(d)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(raw, &fields); err != nil {
+				t.Fatal(err)
+			}
+			if (fields["context"] == nil) != tt.shared || (string(fields["contextFromHistory"]) == "true") != tt.shared {
+				t.Fatal("wrong on-disk context representation")
+			}
+			var restored sessionDisk
+			if err := decodeSessionRecord(raw, &restored); err != nil {
+				t.Fatal(err)
+			}
+			for _, pair := range [][2][]model.Message{{history, restored.History}, {d.Context, restored.Context}} {
+				a, _ := json.Marshal(pair[0])
+				b, _ := json.Marshal(pair[1])
+				if !bytes.Equal(a, b) {
+					t.Fatal("model input changed on reopen")
+				}
+			}
+			if tt.shared {
+				restored.Context[0].Calls[0].ID = "changed"
+				restored.Context[1].Images[0].Width++
+				restored.Context[2].InputIDs[0] = "different"
+				if reflect.DeepEqual(restored.Context[0].Calls, restored.History[0].Calls) || restored.History[1].Images[0].Width != 0 || restored.History[2].InputIDs[0] != "user" {
+					t.Fatal("loaded context aliases mutable execution history")
+				}
+			}
+		})
+	}
 }
 
 func TestSessionEncodingCacheIsBoundedAndEvictsInactiveOwners(t *testing.T) {

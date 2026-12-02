@@ -21,32 +21,41 @@ import (
 	"gcode/internal/storage"
 )
 
-const engineDiskFormat = 2
+// The same decoder reads inline records and compact records. The new write
+// version prevents older executables from dropping references they cannot read.
+const (
+	inlineDiskFormat = 2
+	engineDiskFormat = 3
+)
 
 // 配置与小型索引固定在入口；完整对话必须留在创建时绑定的运行根。
 type diskState struct {
-	Format    int               `json:"format"`
-	Snapshot  persistedSnapshot `json:"snapshot"`
-	Providers []model.Provider  `json:"providers"`
-	Records   map[string]string `json:"records"`
+	Format       int                         `json:"format"`
+	Snapshot     persistedSnapshot           `json:"snapshot"`
+	Providers    []model.Provider            `json:"providers"`
+	Records      map[string]string           `json:"records"`
+	Images       map[string]sessionImageRefs `json:"images,omitempty"`
+	ImageGarbage []rootImage                 `json:"imageGarbage,omitempty"`
 }
 
 type sessionDisk struct {
-	Format        int                       `json:"format"`
-	SessionID     string                    `json:"sessionId"`
-	RootID        string                    `json:"rootId"`
-	Session       contracts.Session         `json:"session"`
-	Messages      []contracts.Message       `json:"messages"`
-	History       []model.Message           `json:"history"`
-	Context       []model.Message           `json:"context"`
-	ContextMemory agent.ContextMemory       `json:"contextMemory"`
-	Prompt        model.Prompt              `json:"prompt"`
-	Runs          []contracts.Run           `json:"runs"`
-	ModelRequests []contracts.ModelRequest  `json:"modelRequests"`
-	Queue         []contracts.QueuedMessage `json:"queue"`
-	ContextUsage  contracts.ContextUsage    `json:"contextUsage"`
-	Changes       []contracts.Change        `json:"changes"`
-	Terminals     []contracts.Terminal      `json:"terminals"`
+	Format             int                       `json:"format"`
+	SessionID          string                    `json:"sessionId"`
+	RootID             string                    `json:"rootId"`
+	Session            contracts.Session         `json:"session"`
+	Messages           []contracts.Message       `json:"messages"`
+	History            []model.Message           `json:"history"`
+	Context            []model.Message           `json:"context"`
+	ContextFromHistory bool                      `json:"contextFromHistory,omitempty"`
+	ChangeTexts        []storedChangeText        `json:"changeTexts,omitempty"`
+	ContextMemory      agent.ContextMemory       `json:"contextMemory"`
+	Prompt             model.Prompt              `json:"prompt"`
+	Runs               []contracts.Run           `json:"runs"`
+	ModelRequests      []contracts.ModelRequest  `json:"modelRequests"`
+	Queue              []contracts.QueuedMessage `json:"queue"`
+	ContextUsage       contracts.ContextUsage    `json:"contextUsage"`
+	Changes            []contracts.Change        `json:"changes"`
+	Terminals          []contracts.Terminal      `json:"terminals"`
 }
 
 func (e *Engine) loadPersistence() error {
@@ -64,12 +73,13 @@ func (e *Engine) loadPersistence() error {
 	if err := json.Unmarshal(data, &disk); err != nil {
 		return fmt.Errorf("read engine index: %w", err)
 	}
-	if disk.Format != engineDiskFormat || disk.Snapshot.SchemaVersion != contracts.SchemaVersion {
+	if (disk.Format != inlineDiskFormat && disk.Format != engineDiskFormat) || disk.Snapshot.SchemaVersion != contracts.SchemaVersion {
 		return errors.New("unsupported engine storage format; existing data was not changed")
 	}
 	e.indexHash, e.indexHashKnown = sha256.Sum256(data), true
 	e.state, e.providers = disk.Snapshot.restore(e.state), disk.Providers
 	e.sessionRecords = disk.Records
+	e.sessionImages = disk.Images
 	if e.sessionRecords == nil {
 		return errors.New("engine index is missing conversation records")
 	}
@@ -84,6 +94,9 @@ func (e *Engine) loadPersistence() error {
 			return errors.New("session index has invalid storage identity")
 		}
 		seen[session.ID] = true
+		if refs, ok := disk.Images[session.ID]; ok && (refs.RootID != session.StorageRootID || !refs.valid()) {
+			return errors.New("session index has invalid image references")
+		}
 		session.ModelRetry = nil
 		session.RunningSubagents = 0
 		if session.Status == contracts.Working || session.Status == contracts.AwaitingInput {
@@ -93,6 +106,19 @@ func (e *Engine) loadPersistence() error {
 			session.StorageError = err.Error()
 		}
 	}
+	for id := range disk.Images {
+		if !seen[id] {
+			return errors.New("image references have no owning conversation")
+		}
+	}
+	candidates := make(map[rootImage]struct{}, len(disk.ImageGarbage))
+	for _, image := range disk.ImageGarbage {
+		if _, ok := e.storage.Root(image.RootID); !ok || !validRecordHash(image.Hash) {
+			return errors.New("invalid pending conversation image cleanup")
+		}
+		candidates[image] = struct{}{}
+	}
+	e.imageGarbage = e.collectSessionImages(unreferencedImages(e.sessionImages, candidates))
 	return nil
 }
 
@@ -133,10 +159,10 @@ func (e *Engine) readSessionDisk(session contracts.Session, record string) (sess
 	if hex.EncodeToString(hash[:]) != record {
 		return disk, errors.New("conversation record checksum does not match its index")
 	}
-	if err := json.Unmarshal(data, &disk); err != nil {
+	if err := decodeSessionRecord(data, &disk); err != nil {
 		return disk, fmt.Errorf("read conversation %s: %w", session.ID, err)
 	}
-	if disk.Format != engineDiskFormat || disk.SessionID != session.ID || disk.RootID != session.StorageRootID ||
+	if (disk.Format != inlineDiskFormat && disk.Format != engineDiskFormat) || disk.SessionID != session.ID || disk.RootID != session.StorageRootID ||
 		disk.Session.ID != session.ID || disk.Session.StorageRootID != session.StorageRootID {
 		return disk, errors.New("conversation storage identity does not match its index")
 	}
@@ -213,6 +239,11 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 	e.persistErrors = nil
 	records := maps.Clone(e.sessionRecords)
 	hashes := maps.Clone(e.sessionHashes)
+	images := maps.Clone(e.sessionImages)
+	if images == nil {
+		images = make(map[string]sessionImageRefs)
+	}
+	imageCandidates := make(map[rootImage]struct{})
 	dirty := maps.Clone(e.sessionDirty)
 	if records == nil {
 		records = map[string]string{}
@@ -231,6 +262,7 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 		for _, record := range written {
 			e.removeSessionRecord(record.rootID, record.sessionID, record.name)
 		}
+		e.collectSessionImages(unreferencedImages(e.sessionImages, imageCandidates))
 	}()
 	for _, session := range e.state.Sessions {
 		if !e.loadedSessions[session.ID] {
@@ -276,18 +308,23 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 		}
 		// Records are machine-owned JSON. Avoid a second full-body formatting
 		// pass and its allocations on every progress save.
-		data, err := e.marshalSessionRecord(disk)
-		if err != nil {
-			return err
-		}
-		hash := sha256.Sum256(data)
-		if previous, ok := e.sessionHashes[session.ID]; ok && previous == hash {
-			saved[session.ID] = struct{}{}
-			continue
-		}
-		record := hex.EncodeToString(hash[:])
 		previous := records[session.ID]
-		err = e.writeSessionRecord(session, record, data)
+		var hash [32]byte
+		var record string
+		imageHashes, err := e.storeSessionImages(&disk, imageCandidates)
+		if err == nil {
+			data, encodeErr := e.marshalSessionRecord(disk)
+			if encodeErr != nil {
+				return encodeErr
+			}
+			hash = sha256.Sum256(data)
+			if committed, ok := e.sessionHashes[session.ID]; ok && committed == hash {
+				record = previous
+			} else {
+				record = hex.EncodeToString(hash[:])
+				err = e.writeSessionRecord(session, record, data)
+			}
+		}
 		if err != nil {
 			e.state.Sessions[e.sessionIndex(session.ID)].StorageError = err.Error()
 			e.persistErrors = append(e.persistErrors, fmt.Errorf("save conversation %s: %w", session.ID, err))
@@ -298,7 +335,10 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 			unavailable = append(unavailable, session.ID)
 			continue
 		}
-		written = append(written, pendingRecord{session.StorageRootID, session.ID, previous, record})
+		if record != previous {
+			written = append(written, pendingRecord{session.StorageRootID, session.ID, previous, record})
+		}
+		updateSessionImageRefs(images, session.ID, session.StorageRootID, imageHashes, imageCandidates)
 		records[session.ID], hashes[session.ID] = record, hash
 		saved[session.ID] = struct{}{}
 	}
@@ -309,6 +349,7 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 		if e.sessionIndex(sessionID) < 0 {
 			delete(records, sessionID)
 			delete(hashes, sessionID)
+			updateSessionImageRefs(images, sessionID, "", nil, imageCandidates)
 		}
 	}
 	if err := e.persistStandaloneTerminals(&snapshot); err != nil {
@@ -360,7 +401,11 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 			}
 		}
 	}
-	index, err := json.Marshal(diskState{Format: engineDiskFormat, Snapshot: durable, Providers: e.providers, Records: records})
+	for _, candidate := range e.imageGarbage {
+		imageCandidates[candidate] = struct{}{}
+	}
+	imageGarbage := unreferencedImages(images, imageCandidates)
+	index, err := json.Marshal(diskState{Format: engineDiskFormat, Snapshot: durable, Providers: e.providers, Records: records, Images: images, ImageGarbage: imageGarbage})
 	if err != nil {
 		return err
 	}
@@ -372,11 +417,19 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 	}
 	if !unchanged {
 		if err := storage.WriteJSONBytes(indexPath, index); err != nil {
+			if errors.Is(err, storage.ErrReplacementNotSynced) {
+				// The new index is visible, but either index could survive a crash.
+				// Keep all record and image bytes until a later durable commit.
+				written = nil
+				clear(imageCandidates)
+			}
 			return err
 		}
 		e.indexHash, e.indexHashKnown = indexHash, true
 	}
 	e.sessionRecords, e.sessionHashes = records, hashes
+	e.sessionImages = images
+	e.imageGarbage = e.collectSessionImages(imageGarbage)
 	e.commitStandaloneTerminals(&snapshot)
 	for sessionID := range saved {
 		delete(e.sessionDirty, sessionID)

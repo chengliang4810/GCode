@@ -688,6 +688,9 @@ func (e *Engine) startRunWithProvidersLocked(
 			}
 		}
 		if runErr == nil && !startupStopped {
+			history, runErr = e.executionImages(session.StorageRootID, history)
+		}
+		if runErr == nil && !startupStopped {
 			var memory *agent.ContextMemory
 			if hierarchicalContext {
 				memory = &contextMemory

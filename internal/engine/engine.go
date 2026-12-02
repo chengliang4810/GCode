@@ -91,6 +91,8 @@ type Engine struct {
 	indexHash          [32]byte
 	indexHashKnown     bool
 	sessionRecords     map[string]string
+	sessionImages      map[string]sessionImageRefs
+	imageGarbage       []rootImage
 	persistErrors      []error
 	persistLiveRead    bool
 	loadedSessions     map[string]bool

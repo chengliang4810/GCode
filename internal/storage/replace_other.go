@@ -18,5 +18,8 @@ func replaceFile(source, target string) error {
 	}
 	// Flushing file contents does not make the replacement directory entry
 	// durable. Keep the opened parent alive through rename and its fsync.
-	return errors.Join(parent.Sync(), parent.Close())
+	if err := errors.Join(parent.Sync(), parent.Close()); err != nil {
+		return errors.Join(ErrReplacementNotSynced, err)
+	}
+	return nil
 }

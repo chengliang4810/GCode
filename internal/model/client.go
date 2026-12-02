@@ -225,6 +225,13 @@ func (g *Gateway) StreamWithAttempts(ctx context.Context, input Request, emit fu
 	if input.RequiredTool != "" && !slices.ContainsFunc(input.Tools, func(tool Tool) bool { return tool.Name == input.RequiredTool }) {
 		return Result{}, fmt.Errorf("required tool %q is not in the request", input.RequiredTool)
 	}
+	for _, message := range input.History {
+		for _, image := range message.Images {
+			if image.BlobSHA256 != "" || image.BlobSize != 0 {
+				return Result{}, fmt.Errorf("unresolved conversation image %s", image.BlobSHA256)
+			}
+		}
+	}
 	target := g.target
 	target.model.MaxOutput = target.model.RequestOutputLimit(g.provider.Protocol, input.ContextChange == "summary")
 	if input.AutomaticSummary {

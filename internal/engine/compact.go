@@ -98,6 +98,9 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 			}
 		}
 		if err == nil {
+			history, err = e.executionImages(session.StorageRootID, history)
+		}
+		if err == nil {
 			request := model.Request{System: prompt.System, Tools: prompt.Tools, Effort: prompt.Effort, History: history}
 			if hierarchicalContext {
 				compacted, contextMemory, err = agent.CompactContext(ctx, bound, request, contextMemory)

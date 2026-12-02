@@ -122,6 +122,7 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 	providers := slices.Clone(e.providers)
 	taskModels := maps.Clone(e.taskModels)
 	history, executionContext := maps.Clone(e.history), maps.Clone(e.context)
+	memories := maps.Clone(e.contextMemories)
 	hashes, records, loaded := maps.Clone(e.sessionHashes), maps.Clone(e.sessionRecords), maps.Clone(e.loadedSessions)
 	dirty := maps.Clone(e.sessionDirty)
 	var answerChannel chan []contracts.QuestionAnswer
@@ -147,6 +148,7 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 				}
 			}
 			e.state, e.providers, e.history, e.context = before, providers, history, executionContext
+			e.contextMemories = memories
 			e.taskModels = taskModels
 			e.sessionHashes, e.sessionRecords, e.loadedSessions = hashes, records, loaded
 			e.sessionDirty = dirty
@@ -510,6 +512,11 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 				messages[i].Streaming = false
 			}
 			e.state.Messages[session.ID] = messages
+		}
+		if session.StorageRootID != parent.StorageRootID {
+			if err := e.copyBranchImagesLocked(session.ID, parent.StorageRootID); err != nil {
+				return err
+			}
 		}
 		if checkout != nil {
 			e.applyGitProjectLocked(session.ProjectID, checkout.repo)
