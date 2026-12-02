@@ -85,7 +85,8 @@ func (a *App) customProviderSettings(c *ui.Context) {
 					button := controlNavButton(c.Key("select"), tr(c, "Select provider")+" "+provider.Name, a.modelsUI.selected == provider.ID).Grow(1).MinWidth(0)
 					button.Children(func() {
 						providerLogo(c, provider.Logo, 16)
-						ui.Text(c, provider.Name).Grow(1).MinWidth(0).SingleLine().FontWeight(500)
+						name := ui.Text(c, provider.Name).Grow(1).MinWidth(0).SingleLine().TruncateMiddle().FontWeight(500)
+						ui.TooltipWhenTruncated(button, name, provider.Name)
 						color, status := a.palette.Success, "Configured"
 						if provider.Disabled {
 							color, status = a.palette.Muted, "Disabled"
