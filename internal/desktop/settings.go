@@ -690,19 +690,26 @@ func (a *App) appearanceSettings(c *ui.Context) {
 		line(c)
 		a.settingsRow(c, "Reasoning theme", "", func() { a.settingsEffortTheme(c) })
 		line(c)
-		description := "Theme default"
-		if p.Accent != "" && p.Accent != "theme" {
-			description = strings.ToUpper(p.Accent[:1]) + p.Accent[1:]
+		choices := []settingOption{
+			{"theme", "Theme default"}, {"rcode", "GCode"}, {"orange", "Orange"}, {"amber", "Amber"},
+			{"green", "Green"}, {"cyan", "Cyan"}, {"blue", "Blue"}, {"pink", "Pink"},
 		}
-		a.settingsRow(c, "Accent color", description, func() {
-			ui.Row(c).Gap(8).Children(func() {
-				for _, selection := range []string{"theme", "rcode", "orange", "amber", "green", "cyan", "blue", "pink"} {
-					selection := selection
-					tokens := design.ApplyAccent(a.palette, selection)
-					b := controlAccentSwatch(c.Key("accent-"+selection), tr(c, "Accent ")+tr(c, selection), tokens, p.Accent == selection, selection == "theme")
-					b.OnClick(func() { p.Accent = selection; a.saveSettings() })
+		current := choices[0]
+		for _, choice := range choices {
+			if choice.value == p.Accent {
+				current = choice
+				break
+			}
+		}
+		a.settingsRow(c, "Accent color", current.label, func() {
+			ui.RadioGroup(c.Key("accent-colors"), func() {
+				for _, choice := range choices {
+					selected := choice.value == current.value
+					tokens := design.ApplyAccent(a.palette, choice.value)
+					controlAccentSwatch(c.Key("accent-"+choice.value), tr(c, choice.label), tokens, selected, choice.value == "theme").
+						Role(ui.RoleRadio).Checked(selected).OnClick(func() { p.Accent = choice.value; a.saveSettings() })
 				}
-			})
+			}).Row().Gap(8).Label(tr(c, "Accent color"))
 		})
 	})
 	sectionTitle(c, tr(c, "Material and background"))

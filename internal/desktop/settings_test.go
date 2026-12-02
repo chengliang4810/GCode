@@ -181,6 +181,31 @@ func TestAppearanceSelectionChangesModeAndClearsOverride(t *testing.T) {
 	}
 }
 
+func TestAppearanceAccentArrowsSelectAndPersistColor(t *testing.T) {
+	app, backend := settingsTestApp(t)
+	app.section = "Appearance"
+	app.state.Settings.Appearance.Accent = "theme"
+	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(app.palette.UI()); app.settingsView(c) }, 900, 900)
+	if _, ok := tt.AccessByRole(ui.RoleRadioGroup, "Accent color"); !ok {
+		t.Fatal("accent choices are not grouped")
+	}
+	choice, ok := tt.AccessByRole(ui.RoleRadio, "Theme default")
+	if !ok || !choice.Checked {
+		t.Fatalf("theme default is not checked: %+v", choice)
+	}
+	tt.ClickAt(choice.Bounds.X+choice.Bounds.W/2, choice.Bounds.Y+choice.Bounds.H/2)
+	for range 2 {
+		tt.Key(0, ui.KeyRight)
+	}
+	if orange, ok := tt.AccessByRole(ui.RoleRadio, "Orange"); !ok || !orange.Checked || !orange.Focused {
+		t.Fatalf("arrow keys did not select and focus Orange: %+v", orange)
+	}
+	snapshot, err := backend.Snapshot(t.Context())
+	if err != nil || snapshot.Settings.Appearance.Accent != "orange" {
+		t.Fatalf("saved accent = %q, err = %v", snapshot.Settings.Appearance.Accent, err)
+	}
+}
+
 func TestShortcutRecorderCapturesNativeKeysAndPersists(t *testing.T) {
 	app, backend := settingsTestApp(t)
 	app.section = "Shortcuts"
