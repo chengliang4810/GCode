@@ -226,10 +226,11 @@ func (a *App) metricsUsageFields(c *ui.Context, scope string, t contracts.ModelR
 	}
 	tokens := func(key, label string, count int64, unknown bool) {
 		exact := footerCount(uint64(count))
-		if unknown && count == 0 {
-			exact = "—"
+		value := a.metricTokens(c, count, unknown)
+		field := controlMetricField(c.Key(scope+":"+key), tr(c, label), value)
+		if (!unknown || count != 0) && exact != a.metricNumber(count) {
+			field.Tooltip(exact)
 		}
-		controlMetricField(c.Key(scope+":"+key), tr(c, label), a.metricTokens(c, count, unknown)).Tooltip(exact)
 	}
 	tokens("input", "Input Token", t.Input, t.UnknownUsage > 0 || t.Unrecorded)
 	tokens("cached", "Cache read", t.CacheReadTokens, t.CacheRequests == 0)

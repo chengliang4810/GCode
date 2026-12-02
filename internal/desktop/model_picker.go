@@ -758,7 +758,7 @@ func (a *composerController) modelListPanel(c *ui.Context, budget, providerWidth
 					}
 					label = strings.TrimSpace(base + " " + m.ID)
 				}
-				button := ui.ButtonBase(c.Key("model-choice:"+m.ID)).FillWidth().Height(rowHeight).Padding(0, 4, 0, 8).Radius(7).Gap(4).AlignItems(ui.Center).Justify(ui.SpaceBetween).Label(label).Tooltip(m.Label).TextColor(a.palette.Text)
+				button := ui.ButtonBase(c.Key("model-choice:"+m.ID)).FillWidth().Height(rowHeight).Padding(0, 4, 0, 8).Radius(7).Gap(4).AlignItems(ui.Center).Justify(ui.SpaceBetween).Label(label).TextColor(a.palette.Text)
 				if button.Hovered() {
 					button.Background(a.palette.Hover)
 				}
@@ -766,7 +766,8 @@ func (a *composerController) modelListPanel(c *ui.Context, budget, providerWidth
 					a.modelCursor = i
 				}
 				button.Children(func() {
-					ui.Text(c, m.Label).MinWidth(0).Shrink(1).SingleLine().FontSize(design.TextSize(c, design.TextBase)).FontWeight(500)
+					title := ui.Text(c, m.Label).MinWidth(0).Shrink(1).SingleLine().FontSize(design.TextSize(c, design.TextBase)).FontWeight(500)
+					ui.TooltipWhenTruncated(button, title, m.Label)
 					ui.Box(c).Size(12, 12).Children(func() {
 						if a.modelID == m.ID {
 							icon(c, "check", 12)

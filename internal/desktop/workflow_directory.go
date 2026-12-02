@@ -63,7 +63,8 @@ func (a *App) workflowDirectoryGroup(c *ui.Context, sessionID, heading string, r
 						name = status
 					}
 					ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-						ui.Text(c, name).FillWidth().SingleLine().Ellipsis("…").Tooltip(name)
+						label := ui.Text(c, name).FillWidth().SingleLine().Ellipsis("…")
+						ui.TooltipWhenTruncated(label, label, name)
 						if unnamed {
 							// 状态词已经做了标题，不再重复一行。
 							return

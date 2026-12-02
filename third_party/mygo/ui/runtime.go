@@ -1722,7 +1722,12 @@ func (rt *engine) commitElement(e *node, clip Rect, hidden bool) {
 	if d := e.activeDescendant; d != nil {
 		s.activeDescendant = d.id
 	}
-	s.cursor, s.tip = e.cursor, e.tip
+	s.cursor = e.cursor
+	tipped := e.tip && (e.tipText == nil || e.tipText.tl != nil && e.tipText.tl.Truncated)
+	if e.tipText != nil && s.tip != tipped {
+		rt.animating = true
+	}
+	s.tip = tipped
 	s.webView = e.webView
 	s.role, s.focusHighlights = e.role, e.focusHighlights
 	s.input, s.caret, s.takesText, s.noIME = e.inputFn, e.caret, e.takesText, e.noIME

@@ -122,8 +122,10 @@ func (a *App) goalBanner(c *ui.Context, session contracts.Session) {
 		}
 		row.Children(func() {
 			icon(c, "goal", 13)
-			ui.Text(c, tr(c, goalHeaderLabel(goal.Status))).Shrink(0).SingleLine().FontSize(design.TextSize(c, design.TextSmall)).FontWeight(500)
-			ui.Text(c.Key("goal-objective:"+session.ID), goal.Objective).Grow(1).MinWidth(0).SingleLine().FontSize(design.TextSize(c, design.TextSmall)).Tooltip(goal.Objective + ", " + fmt.Sprintf(tr(c, "Round %d"), goal.Iteration))
+			ui.Text(c, tr(c, goalHeaderLabel(goal.Status))).Shrink(0).SingleLine().FontSize(design.TextSize(c, design.TextSmall)).FontWeight(500).
+				Tooltip(fmt.Sprintf(tr(c, "Round %d"), goal.Iteration))
+			objective := ui.Text(c.Key("goal-objective:"+session.ID), goal.Objective).Grow(1).MinWidth(0).SingleLine().FontSize(design.TextSize(c, design.TextSmall))
+			ui.TooltipWhenTruncated(objective, objective, goal.Objective)
 			ui.Text(c.Key("goal-duration:"+session.ID), i18n.Duration(a.state.Settings.General.Language, goalElapsed(goal, a.now()))).Shrink(0).SingleLine().FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).FontFeatures("tnum")
 			pending := a.goalActions[session.ID]
 			inlineIconButton(c.Key("goal-clear:"+session.ID), "trash-bin-minimalistic", tr(c, "Clear goal")).Disabled(pending).OnClick(func() { a.updateGoal(contracts.Command{Kind: "goal.clear", SessionID: session.ID, ID: goal.ID}) })

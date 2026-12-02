@@ -341,15 +341,14 @@ func (a *App) workflowAgentPill(c *ui.Context, view workflow.RunView, station wo
 	if model == "" {
 		model = view.ModelID
 	}
-	tooltip := label
-	if model != "" {
-		tooltip += "\n" + a.workflowModelLabel(model)
-	}
 	pill := ui.ButtonBase(c.Key("workflow-pill:"+view.RunID+":"+entry.ActorID)).
 		Height(workflow.PillHeight).Padding(0, 10).Radius(999).Gap(6).AlignItems(ui.Center).
 		Justify(ui.Start).
 		Border(1, a.palette.Border).Background(a.palette.Background).
-		Label(label).Tooltip(tooltip).TextColor(a.palette.Text)
+		Label(label).TextColor(a.palette.Text)
+	if model != "" {
+		pill.Tooltip(a.workflowModelLabel(model))
+	}
 	dot := a.workflowActorDotColor(entry.Status)
 	pill.Children(func() {
 		lamp := ui.Box(c).Size(8, 8).Shrink(0)
@@ -365,7 +364,10 @@ func (a *App) workflowAgentPill(c *ui.Context, view workflow.RunView, station wo
 			}
 			painter.FillPath((&ui.Path{}).Circle(x, y, 4), dot)
 		})
-		ui.Text(c, label).Grow(1).MinWidth(0).FontSize(design.TextSize(c, design.TextSmall)).SingleLine().Ellipsis("…")
+		title := ui.Text(c, label).Grow(1).MinWidth(0).FontSize(design.TextSize(c, design.TextSmall)).SingleLine().Ellipsis("…")
+		if model == "" {
+			ui.TooltipWhenTruncated(pill, title, label)
+		}
 	})
 	if actor != nil && actor.SessionID != "" {
 		pill.OnClick(func() { a.workspace.OpenSession(actor.SessionID) })

@@ -338,7 +338,8 @@ func (s *State) browserView(c *ui.Context, id string) {
 				if b.pageTitle != "" && b.pageTitle != filepath.Base(b.file) {
 					label = b.file + " — " + b.pageTitle
 				}
-				ui.Text(c, label).FontSize(design.TextSize(c, design.TextBase)).TextColor(p.Muted).SingleLine().TruncateMiddle().Shrink(1).MinWidth(0).Tooltip(label)
+				address := ui.Text(c, label).FontSize(design.TextSize(c, design.TextBase)).TextColor(p.Muted).SingleLine().TruncateMiddle().Shrink(1).MinWidth(0)
+				ui.TooltipWhenTruncated(address, address, label)
 				return
 			}
 			ui.Icon(c, assets.Icon("globe")).Size(12, 12).TextColor(p.Faint)

@@ -65,8 +65,9 @@ func (a *App) workflowRunPaneHeader(c *ui.Context, run contracts.WorkflowRun, vi
 	ui.Row(c).FillWidth().Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
 		// 没有名字的运行说它的状态：面板标题不空着，也不显示运行编号。
 		title := a.workflowRunLabel(c, view)
-		ui.Text(c, title).Grow(1).MinWidth(112).FontSize(design.TextSize(c, design.TextLarge)).
-			FontWeight(600).SingleLine().Ellipsis("…").Tooltip(title)
+		label := ui.Text(c, title).Grow(1).MinWidth(112).FontSize(design.TextSize(c, design.TextLarge)).
+			FontWeight(600).SingleLine().Ellipsis("…")
+		ui.TooltipWhenTruncated(label, label, title)
 		// 保存/再次运行、恢复、配置、停止走与运行卡同一个控制器：
 		// 同一份运行不会一个面上写「保存」、另一个面上写「再次运行」。
 		a.workflowRunControls(c, view, "workflow-pane")
@@ -105,8 +106,9 @@ func (a *App) workflowRunStatusLine(c *ui.Context, run contracts.WorkflowRun, vi
 		ui.Text(c, a.workflowRunKindWord(c, view)).FontSize(design.TextSize(c, design.TextSmall)).
 			TextColor(a.palette.Readable(a.workflowRunStatusColor(view))).SingleLine()
 		for _, part := range parts {
-			ui.Text(c, part).MaxWidthPercent(100).FontSize(design.TextSize(c, design.TextSmall)).
-				TextColor(a.palette.Muted).SingleLine().Ellipsis("…").Tooltip(part)
+			label := ui.Text(c, part).MaxWidthPercent(100).FontSize(design.TextSize(c, design.TextSmall)).
+				TextColor(a.palette.Muted).SingleLine().Ellipsis("…")
+			ui.TooltipWhenTruncated(label, label, part)
 		}
 		ui.Text(c.Key("workflow-run-elapsed:"+view.RunID), a.workflowElapsed(c, view)).
 			FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).
@@ -176,7 +178,8 @@ func (a *App) workflowRunPhases(c *ui.Context, view workflow.RunView) {
 				}
 				header.FillWidth().Children(func() {
 					phaseLabel := workflowPhaseLabel(c, phase)
-					ui.Text(c, phaseLabel).Grow(1).MinWidth(0).FontWeight(600).SingleLine().Ellipsis("…").Tooltip(phaseLabel)
+					label := ui.Text(c, phaseLabel).Grow(1).MinWidth(0).FontWeight(600).SingleLine().Ellipsis("…")
+					ui.TooltipWhenTruncated(label, label, phaseLabel)
 					ui.Text(c, a.workflowPhaseCountLabel(c, phase)).FontSize(design.TextSize(c, design.TextSmall)).
 						TextColor(a.palette.Muted).FontFeatures("tnum").SingleLine()
 					if hasActors {
@@ -224,7 +227,7 @@ func (a *App) workflowRunActorRow(c *ui.Context, view workflow.RunView, actor wo
 	}
 	tooltip := tr(c, "Open agent conversation")
 	if model != "" {
-		tooltip = label + "\n" + a.workflowModelLabel(model)
+		tooltip = a.workflowModelLabel(model)
 	}
 	c = c.Key("workflow-run-actor:" + view.RunID + ":" + actor.ID)
 	var row ui.Element
@@ -391,7 +394,8 @@ func (a *App) workflowRunArtifacts(c *ui.Context, run contracts.WorkflowRun) {
 func (a *App) workflowRunArtifactEntry(c *ui.Context, runID string, artifact contracts.WorkflowArtifact, primary bool) {
 	key := runID + ":" + artifact.ID
 	row := controlRowButton(c.Key("workflow-run-artifact:" + key)).FillWidth().Label(artifact.Name)
-	if artifact.Path != "" {
+	hasPathDetail := artifact.Path != "" && artifact.Path != artifact.Name
+	if hasPathDetail {
 		row.Tooltip(artifact.Path)
 	}
 	row.OnClick(func() {
@@ -407,7 +411,10 @@ func (a *App) workflowRunArtifactEntry(c *ui.Context, runID string, artifact con
 			icon(c, "document", design.Controls().IconSize)
 		}
 		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-			ui.Text(c, artifact.Name).FillWidth().SingleLine().Ellipsis("…")
+			label := ui.Text(c, artifact.Name).FillWidth().SingleLine().Ellipsis("…")
+			if !hasPathDetail {
+				ui.TooltipWhenTruncated(row, label, artifact.Name)
+			}
 			ui.Text(c, workflowArtifactTypeLabel(c, artifact)).FillWidth().SingleLine().Ellipsis("…").
 				FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
 		})

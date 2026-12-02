@@ -84,13 +84,14 @@ func textButton(c *ui.Context, label string) ui.Element {
 }
 
 func workflowArtifactTag(c *ui.Context, label string) ui.Element {
-	button := controlButton(c, label, buttonPlain).MaxWidth(250).MaxWidthPercent(100).MinWidth(0).Tooltip(label)
+	button := controlButton(c, label, buttonPlain).MaxWidth(250).MaxWidthPercent(100).MinWidth(0)
 	if !button.Hovered() && !button.Pressed() {
 		button.Background(c.Theme().Surface)
 	}
 	return button.Children(func() {
 		icon(c, "document", design.Controls().IconSize)
-		ui.Text(c, label).MinWidth(0).SingleLine().Ellipsis("…")
+		title := ui.Text(c, label).MinWidth(0).SingleLine().Ellipsis("…")
+		ui.TooltipWhenTruncated(button, title, label)
 	})
 }
 
@@ -173,7 +174,7 @@ func disclosureIconButton(c *ui.Context, name, label string) ui.Element {
 // wide disclosure and task rows need their own shared layout definitions.
 func controlAttachedToggle(c *ui.Context, label string) ui.Element {
 	s, t := design.AttachedPanels(), c.Theme()
-	button := ui.ButtonBase(c).Label(label).Tooltip(label).Height(max(s.Height-s.Overlap-2, design.TextSize(c, design.TextSmall)*1.5)).
+	button := ui.ButtonBase(c).Label(label).Height(max(s.Height-s.Overlap-2, design.TextSize(c, design.TextSmall)*1.5)).
 		Padding(0, s.RowPaddingX).Radius(design.Controls().ButtonRadius).Gap(8).AlignItems(ui.Center).Justify(ui.Start).
 		TextColor(t.Text).FontSize(design.TextSize(c, design.TextSmall))
 	if button.Hovered() || button.FocusVisible() {
@@ -618,11 +619,10 @@ func (a *App) controlSessionActivity(c *ui.Context, title, status, duration stri
 	case "Failed":
 		color = a.palette.Danger
 	}
-	reading := tr(c, status) + ", " + tr(c, "Time taken") + " " + duration
-	return controlRowButton(c).FillWidth().Label(title).Tooltip(reading).
+	return controlRowButton(c).FillWidth().Label(title).
 		Gap(design.Controls().ButtonGap).Children(func() {
 		size := design.Controls().IconSize
-		ui.Box(c).Size(size, size).Shrink(0).TextColor(color).Label(tr(c, status)).Children(func() {
+		ui.Box(c).Size(size, size).Shrink(0).TextColor(color).Label(tr(c, status)).Tooltip(tr(c, status)).Children(func() {
 			if status == "Running" {
 				ui.Spinner(c).Size(size, size).TextColor(color)
 				return
@@ -640,8 +640,9 @@ func (a *App) controlSessionActivity(c *ui.Context, title, status, duration stri
 			}
 			icon(c, glyph, size)
 		})
-		ui.Text(c, title).SingleLine().Grow(1).MinWidth(0).
+		label := ui.Text(c, title).SingleLine().Grow(1).MinWidth(0).
 			FontSize(design.TextSize(c, design.TextBase))
+		ui.TooltipWhenTruncated(label, label, title)
 		ui.Text(c, duration).SingleLine().Shrink(0).
 			TextColor(a.palette.Muted).FontSize(design.TextSize(c, design.TextSmall)).FontFeatures("tnum")
 	})
@@ -931,10 +932,11 @@ func controlMetricHeading(c *ui.Context, glyph, title, value string) {
 // stay separate texts divided by the shared gap.
 func controlMetricField(c *ui.Context, label string, values ...string) ui.Element {
 	joined := strings.Join(values, ", ")
-	return ui.Row(c).FillWidth().Gap(design.Controls().ButtonGap).Label(label + ": " + joined).Tooltip(joined).Children(func() {
+	return ui.Row(c).FillWidth().Gap(design.Controls().ButtonGap).Label(label + ": " + joined).Children(func() {
 		ui.Text(c, label).FontSize(design.TextSize(c, design.TextSmall)).TextColor(c.Theme().TextMuted).Shrink(0)
 		for i, value := range values {
 			text := ui.Text(c, value).MinWidth(0).SingleLine().FontSize(design.TextSize(c, design.TextBase)).Selectable().FontFeatures("tnum")
+			ui.TooltipWhenTruncated(text, text, value)
 			if i == len(values)-1 {
 				text = text.Grow(1).TextAlign(ui.End)
 			} else {

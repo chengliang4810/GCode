@@ -77,8 +77,8 @@ func (a *App) workflowArtifactView(c *ui.Context, key string) {
 			a.workflowUI.artifactVersions[key] = versions[index].Version
 		}
 		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, artifact.Name).Grow(1).MinWidth(0).SingleLine().Ellipsis("…").
-				Tooltip(artifact.Name).FontWeight(600)
+			label := ui.Text(c, artifact.Name).Grow(1).MinWidth(0).SingleLine().Ellipsis("…").FontWeight(600)
+			ui.TooltipWhenTruncated(label, label, artifact.Name)
 			iconButton(c.Key("run:"+key), "alt-arrow-left", tr(c, "Open run details")).OnClick(func() { a.openWorkflowRun(runID) })
 			if artifact.Content != "" {
 				services := c.Services()

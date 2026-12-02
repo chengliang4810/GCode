@@ -97,6 +97,9 @@ func (s *State) TabStrip(c *ui.Context, expanded bool) {
 						detail := s.tabDetail(tab)
 						chip := parts.Tab(i).Label(title).Description(detail).Width(width).Height(24).Padding(0, tabPadding).Gap(tabGap).Radius(6).Drag(tabDrag{tab.kind, tab.id}).OnClick(func() { s.selectTab(i) })
 						s.tabObserver.bind("chip", tab.id, chip)
+						if detail == title && textWidth <= width-chromeWidth {
+							detail = ""
+						}
 						s.tabTooltip.observe(c, &tips, i, false, detail, chip, slot.Hovered())
 						selected := i == s.active
 						if selected || slot.Hovered() {

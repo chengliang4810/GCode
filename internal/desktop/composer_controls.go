@@ -156,12 +156,17 @@ func (a *composerController) modelTrigger(c *ui.Context) (anchor, panel ui.Eleme
 		label = "Model management"
 	}
 	button := ui.ButtonBase(c.Key("model-trigger")).Height(32).Padding(0, 6).Radius(8).MaxWidth(248).MinWidth(24).Shrink(1).Gap(6).AlignItems(ui.Center).FontWeight(500).Label(tr(c, a.controlLabel(label)))
-	if model := a.selectedModel(); model.ID != "" {
-		identity := model.Label
+	visibleLabel := a.modelLabel()
+	var identity string
+	if model := a.selectedModel(); model.ID != "" && !manageModels {
+		identity = model.Label
 		if provider := a.selectedProvider(); provider.Name != "" {
 			identity = provider.Name + ", " + model.Label
 		}
-		button.Value(identity).Tooltip(identity)
+		button.Value(identity)
+		if identity != visibleLabel {
+			button.Tooltip(identity)
+		}
 	}
 	if a.modelMenu || button.Hovered() {
 		button.Background(a.palette.Hover)
@@ -170,7 +175,10 @@ func (a *composerController) modelTrigger(c *ui.Context) (anchor, panel ui.Eleme
 		if !manageModels && a.selectedProvider().ID != "" {
 			providerLogo(c, a.selectedProvider().Logo, 16)
 		}
-		ui.Text(c, a.modelLabel()).SingleLine().MinWidth(0).Shrink(1).FontSize(design.TextSize(c, design.TextBase)).FontWeight(500)
+		text := ui.Text(c, visibleLabel).SingleLine().MinWidth(0).Shrink(1).FontSize(design.TextSize(c, design.TextBase)).FontWeight(500)
+		if identity == "" || identity == visibleLabel {
+			ui.TooltipWhenTruncated(button, text, visibleLabel)
+		}
 	})
 	button.OnClick(func() {
 		if manageModels {
