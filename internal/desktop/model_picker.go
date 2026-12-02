@@ -17,6 +17,7 @@ import (
 const (
 	modelPickerMaxWidth   float32 = 440
 	modelPickerGap        float32 = 6
+	composerSelectorInset float32 = 8
 	providerPanelMinWidth float32 = 120
 	providerPanelMaxWidth float32 = 240
 	modelPanelMinWidth    float32 = 192
@@ -241,7 +242,8 @@ func (a *composerController) modelPopover(c *ui.Context, anchor ui.Element) ui.E
 		if a.picker == nil {
 			providerWidth = max(providerWidth, trigger.W)
 		}
-		width := min(providerWidth+modelPickerGap+modelWidth, min(modelPickerMaxWidth, max(float32(0), viewportWidth-16)))
+		availableWidth := max(float32(0), viewportWidth-2*composerSelectorInset)
+		width := min(providerWidth+modelPickerGap+modelWidth, modelPickerMaxWidth, availableWidth)
 		providerWidth = min(providerWidth, max(float32(0), width-modelPickerGap))
 		if a.picker != nil {
 			providerWidth = min(providerWidth, width*.55)
@@ -250,11 +252,23 @@ func (a *composerController) modelPopover(c *ui.Context, anchor ui.Element) ui.E
 		providerOffset := providerWidth / 2
 		// Keep the provider card's centerline on the trigger. The model list
 		// goes beside it, to the right unless the window lacks that room.
-		modelsOnLeft := trigger.X+trigger.W/2+width-providerOffset > viewportWidth-8
+		center := trigger.X + trigger.W/2
+		modelsOnLeft := center+width-providerOffset > viewportWidth-composerSelectorInset
 		if modelsOnLeft {
 			providerOffset = width - providerOffset
 		}
-		panel.Left(width - providerOffset - trigger.W/2)
+		left := max(composerSelectorInset, min(center-providerOffset, viewportWidth-width-composerSelectorInset))
+		// MyGo applies relative offsets after snapping the end-aligned popup.
+		// Offset from that fitted origin so the two cards stay inside the window.
+		right := trigger.X + trigger.W
+		attachedLeft := right - width
+		if right > viewportWidth {
+			attachedLeft = viewportWidth - width - composerSelectorInset
+		}
+		if attachedLeft < 0 {
+			attachedLeft = composerSelectorInset
+		}
+		panel.Left(left - attachedLeft)
 		panel.Label(tr(c, a.controlLabel("Model picker"))).Width(width).MaxHeight(budget).Padding(0).FontWeight(500)
 		a.modelListPanel(c, budget, providerWidth, modelWidth, modelsOnLeft)
 	})
@@ -266,7 +280,7 @@ func placeComposerSelector(panel, anchor ui.Element, below bool) {
 	} else {
 		panel.AttachTo(anchor, ui.AnchorTopEnd, ui.AnchorBottomEnd).Margin(0, 0, 6, 0)
 	}
-	panel.SnapToWindow(8)
+	panel.SnapToWindow(composerSelectorInset)
 }
 
 func (a *composerController) reasoningTrigger(c *ui.Context) (anchor, panel ui.Element) {

@@ -28,6 +28,10 @@ func TestModelPickerFixtureProductionMatrix(t *testing.T) {
 				}
 				panel, ok := tt.Find("Model picker")
 				anchor, _ := tt.Find("Select model")
+				popup := state.Geometry.Popup
+				if popup.X < composerSelectorInset || popup.X+popup.Width > float32(width)-composerSelectorInset+.5 {
+					t.Fatalf("rendered popup extends past the client inset: %+v", popup)
+				}
 				if !ok || panel.W <= 0 || panel.W > min(modelPickerMaxWidth, float32(width-16))+.5 || panel.X < 0 || panel.X+panel.W > float32(width) || panel.Y < 0 || panel.Y+panel.H > anchor.Y {
 					t.Fatalf("production popover outside client/above anchor: %+v / %+v", panel, anchor)
 				}
@@ -129,7 +133,14 @@ func TestModelPickerFixturePublishesCommittedSceneGeometry(t *testing.T) {
 	}
 	tt.SetSize(360, 560)
 	if state := fixture.State(); state.Appearance == "light" && state.Width == 360 {
-		t.Fatal("new scene was published together with previous-frame geometry")
+		// SetSize can complete extra builds immediately. A published new scene
+		// must carry its own measured boxes even before they stabilize.
+		row, _ := tt.Find("Fixture trigger row")
+		popup, _ := tt.Find("Model picker")
+		if row.W != 312 || state.Geometry.Row != modelPickerFixtureBounds(row) ||
+			state.Geometry.Popup != modelPickerFixtureBounds(popup) {
+			t.Fatalf("new scene was published together with previous-frame geometry: %+v", state.Geometry)
+		}
 	}
 	tt.Advance(time.Second)
 	state := fixture.State()
