@@ -795,6 +795,8 @@
   "pending": "等待中",
   "Browser": "浏览器",
   "Website address": "网站地址",
+  "enter a website address": "请输入网站地址",
+  "enter an HTTP or HTTPS website address": "请输入 HTTP 或 HTTPS 网站地址",
   "Enter URL": "输入网址",
   "Go to address": "前往网址",
   "Forward": "前进",

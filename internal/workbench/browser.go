@@ -27,6 +27,7 @@ type browser struct {
 	// its tab title but shows the document title beside the path.
 	pageTitle    string
 	address      string
+	addressError string
 	pageURL      string
 	nextURLCheck time.Time
 	device       int
@@ -294,6 +295,7 @@ func (s *State) browserView(c *ui.Context, id string) {
 	}
 	b.refreshPageURL(c)
 	p := s.palette()
+	addressError := tr(c, b.addressError)
 	if b.annotation != nil {
 		c.OnShortcut(0, ui.KeyEscape, b.stopAnnotation)
 	}
@@ -343,7 +345,10 @@ func (s *State) browserView(c *ui.Context, id string) {
 				return
 			}
 			ui.Icon(c, assets.Icon("globe")).Size(12, 12).TextColor(p.Faint)
-			in := ui.TextInputBase(c.Key("browser-address:"+id), &b.address).Bind(&b.addressInput).Label(tr(c, "Website address")).Placeholder(tr(c, "Enter URL")).Grow(1).MinWidth(0).FontSize(design.TextSize(c, design.TextBase)).OnSubmit(func() { s.navigateBrowser(b) })
+			in := ui.TextInputBase(c.Key("browser-address:"+id), &b.address).Bind(&b.addressInput).
+				Label(tr(c, "Website address")).Placeholder(tr(c, "Enter URL")).Grow(1).MinWidth(0).
+				FontSize(design.TextSize(c, design.TextBase)).Invalid(addressError != "").Description(addressError).
+				OnChange(func() { b.addressError = "" }).OnSubmit(func() { s.navigateBrowser(b) })
 			if b.focusAddress {
 				in.Focus()
 				b.focusAddress = false
@@ -386,6 +391,12 @@ func (s *State) browserView(c *ui.Context, id string) {
 			ui.ButtonBase(c.Key("browser-external:"+id)).Label(tr(c, "Open in default browser")).Tooltip(tr(c, "Open in default browser")).Disabled(b.data.URL == "").Size(24, 24).Radius(6).OnClick(func() { services.OpenURL(b.data.URL) }).Children(func() { ui.Icon(c, assets.Icon("arrow-up-right")).Size(14, 14).TextColor(p.Muted) })
 		}
 	})
+	if addressError != "" {
+		ui.Row(c.Key("browser-address-error:"+id)).Role(ui.RoleAlert).Label(addressError).
+			FillWidth().Padding(5, 8).Background(p.Shell).Children(func() {
+			ui.Text(c, addressError).FillWidth().Wrap().TextColor(p.Readable(p.Danger))
+		})
+	}
 	if b.data.Error != "" {
 		ui.Column(c).Grow(1).FillWidth().Center().Gap(12).Children(func() {
 			ui.Text(c, tr(c, "This page could not be loaded.")).FontSize(design.TextSize(c, design.TextLarge))
@@ -448,8 +459,8 @@ func (s *State) navigateBrowser(b *browser) {
 	if s.closed.Load() || s.browsers[b.data.ID] != b {
 		return
 	}
-	b.stopAnnotation()
 	if b.file != "" {
+		b.stopAnnotation()
 		b.focusBody = true
 		b.data.Error = ""
 		if b.view == nil {
@@ -465,10 +476,12 @@ func (s *State) navigateBrowser(b *browser) {
 	}
 	address, err := NormalizeURL(b.address)
 	if err != nil {
-		b.data.Error = err.Error()
+		b.addressError = err.Error()
 		return
 	}
+	b.stopAnnotation()
 	b.address = address
+	b.addressError = ""
 	b.data.URL = address
 	b.data.Error = ""
 	b.focusBody = true
