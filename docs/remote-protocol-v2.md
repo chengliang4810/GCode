@@ -228,6 +228,8 @@ POST /v1/commands
 | `notifications` | 新增（§9） | 通知条目 | S5 |
 | `storage` | `storage.changed`、`storage.unavailable`（`commands.go:111,151,360`） | 数据根与故障整域 | S3 |
 
+当前的 `project.files.changed` 帧同时更新 `projects`、`files` 和 `repoRefs`。`resourceId` 指向完成扫描的项目。扫描点用项目行更新和仓库引用 map 条目更新同步文件状态、分支、工作树等内容。变化可用条目表示时保留原有的小帧预算。首次扫描导入整棵文件树，帧大小仍随树增长。
+
 `state.changed` 是当前的兜底 kind（自动化、目录、设置、命令共用）。v2 **必须**按调用点拆成
 上表的具体域，不允许保留"整份状态"语义的兜底帧；拆分后 `state.changed` 从协议中删除。
 
