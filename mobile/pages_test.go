@@ -412,8 +412,13 @@ func TestAConversationRowCarriesItsTile(t *testing.T) {
 	if tile.W >= k.ProjectLeading/2 || tile.H >= k.ProjectLeading/2 || tile.X < k.ListPadding {
 		t.Errorf("the chat marker should fit inside the upper-left mosaic cell: %+v", tile)
 	}
-	if _, white := boxOf(tt, 360, tile.X, tile.Y, tile.X+tile.W, tile.Y+tile.H, func(c ui.Color) bool { return c.R > 225 && c.G > 225 && c.B > 225 }); white == 0 {
-		t.Error("the tile carries no white initial")
+	// Sample only the center, away from rounded corners. At this size a
+	// glyph may consist entirely of antialiased pixels blended with the tile.
+	_, ink := boxOf(tt, 360, tile.X+tile.W/4, tile.Y+tile.H/4, tile.X+3*tile.W/4, tile.Y+3*tile.H/4, func(c ui.Color) bool {
+		return int(c.R)+int(c.G)+int(c.B) > int(tone.R)+int(tone.G)+int(tone.B)+24
+	})
+	if ink == 0 {
+		t.Error("the tile carries no visible initial")
 	}
 	name, ok := tt.Find(a.t("Conversations") + " (1)")
 	if !ok {
