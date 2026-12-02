@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"crypto/rand"
 	"fmt"
 	"slices"
 	"strings"
@@ -20,9 +21,15 @@ type pluginSettingsState struct {
 	source                      contracts.PluginMarketplaceInput
 	sourcePending, sourceError  string
 	sourceEpoch                 uint64
-	configID                    string
+	configID, configRequestID   string
+	configError                 string
 	config                      map[string]*string
 	removeConfig                []string
+}
+
+func (s *pluginSettingsState) closeConfig() {
+	s.configID, s.configRequestID, s.configError = "", "", ""
+	s.config, s.removeConfig = nil, nil
 }
 
 func (a *App) pluginSettings(c *ui.Context) {
@@ -357,7 +364,8 @@ func (a *App) pluginInstalled(c *ui.Context) {
 				a.pluginAction(c, "uninstall", "Uninstall", "plugins.uninstall", installed.ID)
 				if len(installed.Config) > 0 {
 					textButton(c.Key("plugin-configure-"+installed.ID), tr(c, "Configure")).Label(tr(c, "Configure") + " " + installed.ID).OnClick(func() {
-						s.configID, s.config, s.removeConfig = installed.ID, make(map[string]*string), nil
+						s.closeConfig()
+						s.configID, s.config = installed.ID, make(map[string]*string)
 					})
 				}
 			})
@@ -370,87 +378,112 @@ func (a *App) pluginInstalled(c *ui.Context) {
 
 func (a *App) pluginConfig(c *ui.Context, installed contracts.InstalledPlugin) {
 	s := &a.capabilityUI.plugins
-	for _, field := range installed.Config {
-		if s.config[field.Key] == nil {
-			s.config[field.Key] = new(string)
-		}
-		value := s.config[field.Key]
-		label := field.Title
-		if label == "" {
-			label = field.Key
-		}
-		format := ""
-		switch {
-		case field.Multiple:
-			format = "JSON string[]"
-		case field.Type == "number":
-			format = tr(c, "Number")
-			if field.Min != nil {
-				format += fmt.Sprintf(" ≥ %g", *field.Min)
+	pending := s.configRequestID != ""
+	ui.Column(c.Key("plugin-config-fields")).FillWidth().Gap(8).Disabled(pending).Children(func() {
+		for _, field := range installed.Config {
+			if s.config[field.Key] == nil {
+				s.config[field.Key] = new(string)
 			}
-			if field.Max != nil {
-				format += fmt.Sprintf(" ≤ %g", *field.Max)
+			value := s.config[field.Key]
+			label := field.Title
+			if label == "" {
+				label = field.Key
 			}
-		case field.Type == "boolean":
-			format = "true / false"
-		}
-		title := label
-		if format != "" {
-			title += " (" + format + ")"
-		}
-		ui.Text(c, title).FontWeight(500)
-		if field.Description != "" {
-			ui.Text(c, field.Description).TextColor(a.palette.Muted).FontSize(design.TextSize(c, design.TextSmall))
-		}
-		placeholder := ""
-		if field.Configured {
-			placeholder = tr(c, "Configured; leave blank to keep")
-		}
-		if field.Saved {
-			remove := slices.Contains(s.removeConfig, field.Key)
-			controlCheckbox(c.Key("plugin-config-remove-"+field.Key), &remove, tr(c, "Remove saved value")+" "+label).
-				OnClick(func() {
-					if remove {
-						s.removeConfig = append(s.removeConfig, field.Key)
-					} else {
-						s.removeConfig = slices.DeleteFunc(s.removeConfig, func(key string) bool { return key == field.Key })
-					}
-				})
-		}
-		if format != "" {
-			placeholder = pluginSummary(placeholder, format)
-		}
-		inputLabel := tr(c, "Plugin configuration") + " " + label
-		if field.Sensitive {
-			controlSecretInput(c.Key("plugin-config-"+field.Key), value, false, false, func(input ui.Element) {
-				input.FillWidth().Label(inputLabel).Placeholder(placeholder)
-			}, nil)
-		} else if !field.Multiple && (field.Type == "boolean" || len(field.Options) > 0) {
-			options := []settingOption{{"", "Leave unchanged"}}
-			values := field.Options
-			if field.Type == "boolean" {
-				values = []string{"true", "false"}
+			format := ""
+			switch {
+			case field.Multiple:
+				format = "JSON string[]"
+			case field.Type == "number":
+				format = tr(c, "Number")
+				if field.Min != nil {
+					format += fmt.Sprintf(" ≥ %g", *field.Min)
+				}
+				if field.Max != nil {
+					format += fmt.Sprintf(" ≤ %g", *field.Max)
+				}
+			case field.Type == "boolean":
+				format = "true / false"
 			}
-			for _, option := range values {
-				options = append(options, settingOption{option, option})
+			title := label
+			if format != "" {
+				title += " (" + format + ")"
 			}
-			a.resourceSelect(c, "plugin-config-"+field.Key, inputLabel, value, options)
-		} else {
-			controlTextInput(c.Key("plugin-config-"+field.Key), value).FillWidth().Label(inputLabel).Placeholder(placeholder)
+			ui.Text(c, title).FontWeight(500)
+			if field.Description != "" {
+				ui.Text(c, field.Description).TextColor(a.palette.Muted).FontSize(design.TextSize(c, design.TextSmall))
+			}
+			placeholder := ""
+			if field.Configured {
+				placeholder = tr(c, "Configured; leave blank to keep")
+			}
+			if field.Saved {
+				remove := slices.Contains(s.removeConfig, field.Key)
+				controlCheckbox(c.Key("plugin-config-remove-"+field.Key), &remove, tr(c, "Remove saved value")+" "+label).
+					OnClick(func() {
+						if remove {
+							s.removeConfig = append(s.removeConfig, field.Key)
+						} else {
+							s.removeConfig = slices.DeleteFunc(s.removeConfig, func(key string) bool { return key == field.Key })
+						}
+					})
+			}
+			if format != "" {
+				placeholder = pluginSummary(placeholder, format)
+			}
+			inputLabel := tr(c, "Plugin configuration") + " " + label
+			if field.Sensitive {
+				controlSecretInput(c.Key("plugin-config-"+field.Key), value, false, false, func(input ui.Element) {
+					input.FillWidth().Label(inputLabel).Placeholder(placeholder)
+				}, nil)
+			} else if !field.Multiple && (field.Type == "boolean" || len(field.Options) > 0) {
+				options := []settingOption{{"", "Leave unchanged"}}
+				values := field.Options
+				if field.Type == "boolean" {
+					values = []string{"true", "false"}
+				}
+				for _, option := range values {
+					options = append(options, settingOption{option, option})
+				}
+				a.resourceSelect(c, "plugin-config-"+field.Key, inputLabel, value, options)
+			} else {
+				controlTextInput(c.Key("plugin-config-"+field.Key), value).FillWidth().Label(inputLabel).Placeholder(placeholder)
+			}
 		}
+	})
+	if s.configError != "" {
+		a.settingsInlineError(c, "plugin-config-error", s.configError, 126)
 	}
 	ui.Row(c).Gap(8).Children(func() {
-		textButton(c.Key("plugin-config-cancel"), tr(c, "Cancel")).OnClick(func() { s.configID, s.config = "", nil })
-		primaryButton(c.Key("plugin-config-save"), tr(c, "Save")).Label(tr(c, "Save plugin configuration")).
-			Disabled(pluginBusy(a.state.Plugins, installed.ID)).OnClick(func() {
+		cancel, save := "Cancel", "Save"
+		if pending {
+			cancel, save = "Close", "Saving…"
+		}
+		textButton(c.Key("plugin-config-cancel"), tr(c, cancel)).OnClick(s.closeConfig)
+		primaryButton(c.Key("plugin-config-save"), tr(c, save)).Label(tr(c, "Save plugin configuration")).
+			Disabled(pluginBusy(a.state.Plugins, installed.ID) || pending).OnClick(func() {
+			if s.configRequestID != "" {
+				return
+			}
 			values := make(map[string]string)
 			for key, value := range s.config {
 				if *value != "" && !slices.Contains(s.removeConfig, key) {
 					values[key] = *value
 				}
 			}
-			a.dispatch(contracts.Command{Kind: "plugins.configure", ID: installed.ID, Plugin: &contracts.PluginInput{Configuration: values, RemoveConfigKeys: s.removeConfig}})
-			s.configID, s.config, s.removeConfig = "", nil, nil
+			requestID := "plugin-config-" + rand.Text()
+			s.configRequestID, s.configError = requestID, ""
+			a.dispatchWithResult(contracts.Command{Kind: "plugins.configure", RequestID: requestID, ID: installed.ID,
+				Plugin: &contracts.PluginInput{Configuration: values, RemoveConfigKeys: s.removeConfig}}, func(err error) bool {
+				if s.configRequestID != requestID {
+					return true
+				}
+				if err != nil {
+					s.configRequestID, s.configError = "", err.Error()
+				} else {
+					s.closeConfig()
+				}
+				return true
+			})
 		})
 	})
 }

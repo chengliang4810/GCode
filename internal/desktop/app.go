@@ -958,7 +958,7 @@ func (a *App) OpenRoute(route string) {
 			}
 			return
 		}
-		a.capabilityUI.plugins.configID, a.capabilityUI.plugins.config = "", nil
+		a.capabilityUI.plugins.closeConfig()
 	}
 	// A session pick or annotation may leave settings before the next View.
 	// Retire that visit before replacing the old route with Cloud again.

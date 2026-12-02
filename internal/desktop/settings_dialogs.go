@@ -44,16 +44,7 @@ func (a *App) drawSettingsDialog(c *ui.Context, key, title string, open *bool, w
 		ui.Scroll(c.Key("dialog-content")).FillWidth().MaxHeight(max(float32(120), h-reserve)).Gap(12).
 			Children(draw)
 		if errorText != "" {
-			theme := c.Theme()
-			ui.Column(c.Key(key+"-error")).Role(ui.RoleAlert).Label(errorText).
-				FillWidth().Padding(8, 12).Radius(8).
-				Background(theme.Danger.Alpha(.08).Over(theme.Surface)).
-				Border(1, theme.Danger.Alpha(.4).Over(theme.Border)).Children(func() {
-				ui.Scroll(c.Key(key + "-error-content")).FillWidth().MaxHeight(errorLimit - 18).
-					Focusable().Label(tr(c, "Error details")).Children(func() {
-					ui.Text(c, errorText).FillWidth().Wrap().Selectable().TextColor(a.palette.Readable(a.palette.Danger))
-				})
-			})
+			a.settingsInlineError(c, key+"-error", errorText, errorLimit-18)
 		}
 		if footer != nil {
 			footer()
@@ -62,6 +53,18 @@ func (a *App) drawSettingsDialog(c *ui.Context, key, title string, open *bool, w
 	if !busy && !visible {
 		*open = false
 	}
+}
+
+func (a *App) settingsInlineError(c *ui.Context, key, message string, maxHeight float32) {
+	theme := c.Theme()
+	ui.Column(c.Key(key)).Role(ui.RoleAlert).Label(message).FillWidth().Padding(8, 12).Radius(8).
+		Background(theme.Danger.Alpha(.08).Over(theme.Surface)).
+		Border(1, theme.Danger.Alpha(.4).Over(theme.Border)).Children(func() {
+		ui.Scroll(c.Key(key + "-content")).FillWidth().MaxHeight(maxHeight).
+			Focusable().Label(tr(c, "Error details")).Children(func() {
+			ui.Text(c, message).FillWidth().Wrap().Selectable().TextColor(a.palette.Readable(a.palette.Danger))
+		})
+	})
 }
 
 func (a *App) confirmSettingsRemoval(kind, id, name string) {
@@ -133,7 +136,7 @@ func (a *App) selectSettingsSection(section string) {
 	a.modelsUI.revealedKey, a.modelsUI.keyLoading = "", false
 	a.modelsUI.keyRequest++
 	state := &a.capabilityUI
-	state.plugins.configID, state.plugins.config, state.plugins.removeConfig = "", nil, nil
+	state.plugins.closeConfig()
 	state.plugins.detailsID, state.plugins.detailsOpen = "", false
 	state.plugins.sourcesOpen, state.plugins.sourceOpen = false, false
 	state.plugins.source = contracts.PluginMarketplaceInput{}
