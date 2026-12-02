@@ -155,15 +155,16 @@ func TestDesktopLocalTeamWorkspaceKeepsDraftsPerTeam(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	app.capture("team-recipient-choices")
 	var firstRecipient accessNode
 	for _, node := range tree.Nodes {
-		if node.Role == "listItem" && strings.Contains(node.Label, first.Members[0].ID) {
+		if node.Role == "listItem" && node.Label == first.Members[0].Name {
 			firstRecipient = node
 			break
 		}
 	}
 	if firstRecipient.ID == "" {
-		t.Fatalf("first team's recipient option missing: %s", first.Members[0].ID)
+		t.Fatalf("first team's recipient option is not named %q", first.Members[0].Name)
 	}
 	if err := app.client.call("act", map[string]any{"id": firstRecipient.ID, "action": "press"}, nil); err != nil {
 		t.Fatal(err)

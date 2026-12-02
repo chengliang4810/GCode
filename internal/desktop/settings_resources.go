@@ -322,7 +322,8 @@ func (a *App) resourceSelect(c *ui.Context, key, label string, value *string, op
 	sel.Popup(func(panel ui.Element) {
 		controlSelectPopup(c, panel).Children(func() {
 			for _, option := range options {
-				controlSelectItem(c, sel.Item(option.value)).Label(tr(c, label) + " " + option.value).Children(func() { ui.Text(c, tr(c, option.label)) })
+				name := tr(c, option.label)
+				controlSelectItem(c, sel.Item(option.value)).Label(name).Children(func() { ui.Text(c, name) })
 			}
 		})
 	})
