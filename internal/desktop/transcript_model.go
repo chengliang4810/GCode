@@ -73,6 +73,9 @@ func transcriptEntries(messages []contracts.Message) []contracts.Message {
 				// event; owned is that copy.
 				last.Blocks = append(last.Blocks, message.Blocks...)
 				last.Streaming = message.Streaming
+				if len(message.FileChanges) > 0 {
+					last.FileChanges = message.FileChanges
+				}
 				last.DurationMS = max(last.DurationMS, message.DurationMS)
 				last.Usage.InputTokens += message.Usage.InputTokens
 				last.Usage.OutputTokens += message.Usage.OutputTokens

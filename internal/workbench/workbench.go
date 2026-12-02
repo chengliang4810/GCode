@@ -599,7 +599,7 @@ func (s *State) closeTab(index int) {
 		}
 		delete(s.browsers, t.id)
 	}
-	if t.kind == "diff" {
+	if t.kind == "diff" || t.kind == "reply-diff" {
 		delete(s.diffs, t.id)
 	}
 	if t.kind == "terminal" {
@@ -673,8 +673,8 @@ func (s *State) view(c *ui.Context, ownTabs bool, top float32) {
 			s.fileView(c, t.id)
 		case "files":
 			s.FilesView(c)
-		case "diff":
-			s.diffView(c, t.id)
+		case "diff", "reply-diff":
+			s.diffView(c, t)
 		case "changes":
 			s.changesView(c)
 		case "history":
@@ -1101,13 +1101,15 @@ func (s *State) closeConfirmation(c *ui.Context) {
 	})
 }
 
-func (s *State) diffView(c *ui.Context, id string) {
-	d := s.diffs[id]
+func (s *State) diffView(c *ui.Context, tab surface) {
+	d := s.diffs[tab.id]
 	if d == nil {
 		return
 	}
-	if ch := s.fileChange(id); ch != nil {
-		ch.refreshDiff(d)
+	if tab.kind == "diff" {
+		if ch := s.fileChange(tab.id); ch != nil {
+			ch.refreshDiff(d)
+		}
 	}
 	ui.Row(c).Height(34).Padding(4, 12).AlignItems(ui.Center).Gap(8).Children(func() {
 		ui.Text(c, tr(c, "Changes")).TextColor(s.palette().Muted)
@@ -1117,7 +1119,7 @@ func (s *State) diffView(c *ui.Context, id string) {
 	})
 	d.Font = s.codeFont()
 	d.Theme = codeTheme(c.Theme(), s.palette())
-	editor.DiffView(c, d).Grow(1).FillWidth()
+	editor.DiffView(c.Key("workspace-diff:"+tab.id), d).Grow(1).FillWidth().Label(tr(c, "Change details"))
 }
 
 func (s *State) changesView(c *ui.Context) {

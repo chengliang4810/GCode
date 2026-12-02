@@ -128,6 +128,7 @@ func (a *App) transcriptRowView(c *ui.Context, pane transcriptPane, entries []co
 			}
 			if row.Last && !row.User && row.Message >= 0 {
 				if !message.Streaming {
+					a.replyFileSummary(c, message)
 					a.transcriptFooter(c, message, a.transcriptEntryHovered(pane.scope, message.ID))
 				}
 				a.workflowCompletionCards(c, message, layout.width)

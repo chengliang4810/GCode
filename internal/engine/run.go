@@ -829,7 +829,10 @@ func (e *Engine) startRunWithProvidersLocked(
 		}
 		e.mu.Lock()
 		run.output = finalReply(e.history[session.ID])
+		captured := run.replyChanges
+		run.replyChanges = nil
 		e.mu.Unlock()
+		fileChanges := summarizeReplyFiles(captured)
 		if child != nil && runErr == nil {
 			// Preserve accepted child results before publishing completion.
 			// File I/O stays outside the core lock, including after cancellation.
@@ -909,7 +912,11 @@ func (e *Engine) startRunWithProvidersLocked(
 			}
 		}
 		for i := range e.state.Messages[session.ID] {
-			e.state.Messages[session.ID][i].Streaming = false
+			message := &e.state.Messages[session.ID][i]
+			message.Streaming = false
+			if message.ID == run.messageID {
+				message.FileChanges = fileChanges
+			}
 			for j := range e.state.Messages[session.ID][i].Blocks {
 				tool := e.state.Messages[session.ID][i].Blocks[j].Tool
 				if question := e.state.Messages[session.ID][i].Blocks[j].Question; question != nil && e.state.Messages[session.ID][i].TurnID == run.id {
@@ -1213,6 +1220,9 @@ func (e *Engine) applyAgentEventLocked(sessionID, runID string, current *string,
 				// the engine never reports a command as a file edit.
 				if index := e.sessionIndex(sessionID); index >= 0 {
 					e.installNetChangesLocked(e.state.Sessions[index], plans)
+					if run != nil {
+						run.recordReplyFiles(changes)
+					}
 				}
 				if len(changes) > 0 && carriesToolDiff(block.Tool.Kind) {
 					block.Tool.Diff = &changes[0]

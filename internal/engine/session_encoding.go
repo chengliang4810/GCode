@@ -123,8 +123,7 @@ func (p messageEncodingParts) appendTo(out []byte) []byte {
 }
 
 func cloneDisplayMessage(message contracts.Message) contracts.Message {
-	message.Blocks = contracts.CloneBlocks(message.Blocks)
-	return message
+	return message.Clone()
 }
 func cloneExecutionMessage(message model.Message) model.Message {
 	return model.CloneMessages([]model.Message{message})[0]

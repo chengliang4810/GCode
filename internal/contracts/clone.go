@@ -73,7 +73,7 @@ func CloneSnapshot(v Snapshot) Snapshot {
 	for key, ms := range v.Messages {
 		out := slices.Clone(ms)
 		for i := range out {
-			out[i].Blocks = CloneBlocks(out[i].Blocks)
+			out[i] = out[i].Clone()
 		}
 		messages[key] = out
 	}
@@ -149,6 +149,12 @@ func RemoveBranchTodos(messages []Message) {
 				block.Tool != nil && (block.Tool.Kind == ToolTodo || block.Tool.Name == "TodoWrite")
 		})
 	}
+}
+
+func (m Message) Clone() Message {
+	m.Blocks = CloneBlocks(m.Blocks)
+	m.FileChanges = slices.Clone(m.FileChanges)
+	return m
 }
 
 func CloneBlocks(src []Block) []Block {

@@ -622,7 +622,7 @@ func (a *App) applyEvent(event contracts.Event) {
 		if event.Message != nil {
 			delete(a.streamText, event.SessionID)
 			message := *event.Message
-			message.Blocks = contracts.CloneBlocks(message.Blocks)
+			message = message.Clone()
 			index := slices.IndexFunc(messages, func(m contracts.Message) bool { return m.ID == message.ID })
 			if index < 0 {
 				messages = append(messages, message)

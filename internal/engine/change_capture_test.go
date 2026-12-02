@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -327,5 +328,37 @@ func TestChangeCaptureCoversPatchToolCalls(t *testing.T) {
 	tool := core.state.Messages["session"][0].Blocks[0].Tool
 	if tool == nil || tool.Kind != contracts.ToolApplyPatch || tool.Diff == nil || tool.Diff.ID != change.ID {
 		t.Fatalf("patch block lost its change: %+v", tool)
+	}
+}
+func TestChangeCaptureReplySummaryMergesToolsAndDropsRestoredFiles(t *testing.T) {
+	dir := t.TempDir()
+	core, current := newChangeCore(t, dir)
+	write := func(path, content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, path), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("edited.txt", "original\n")
+	write("restored.txt", "restore me\n")
+	runExecTool(t, core, current, "first", func() {
+		write("edited.txt", "intermediate version\n")
+		write("restored.txt", "temporary version\n")
+		write("added.txt", "created\n")
+	})
+	runExecTool(t, core, current, "second", func() {
+		write("edited.txt", "final version\n")
+		write("restored.txt", "restore me\n")
+	})
+	got := summarizeReplyFiles(core.runs["session"].replyChanges)
+	want := []contracts.ReplyFileChange{
+		{Path: "added.txt", Status: "added", Additions: 1, HasDiff: true, After: "created\n"},
+		{Path: "edited.txt", Status: "modified", Additions: 1, Deletions: 1, HasDiff: true, Before: "original\n", After: "final version\n"},
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("summary = %+v, want %+v", got, want)
+	}
+	if len(core.state.Messages["session"][0].FileChanges) != 0 {
+		t.Fatal("an active reply should not publish a final file summary")
 	}
 }

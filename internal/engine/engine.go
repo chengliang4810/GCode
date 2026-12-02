@@ -44,6 +44,7 @@ type activeRun struct {
 	id           string
 	answers      map[string]chan []contracts.QuestionAnswer
 	edits        map[string]editBefore
+	replyChanges map[string]replyFileChange
 	compacting   bool
 	done         chan struct{}
 	err          error
@@ -607,7 +608,7 @@ func (e *Engine) publishLocked(event contracts.Event) {
 		if event.Message != nil {
 			if slices.Contains(scope, event.SessionID) {
 				message := *event.Message
-				message.Blocks = contracts.CloneBlocks(message.Blocks)
+				message = message.Clone()
 				owned.Message = &message
 			} else {
 				owned.Message = nil

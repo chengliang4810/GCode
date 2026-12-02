@@ -177,18 +177,19 @@ type SessionGroup struct {
 	Order int    `json:"order"`
 }
 type Message struct {
-	RequestID      string    `json:"requestId,omitempty"`
-	ModelID        string    `json:"modelId,omitempty"`
-	ContinuationOf string    `json:"continuationOf,omitempty"`
-	DurationMS     int64     `json:"durationMs,omitempty"`
-	ID             string    `json:"id"`
-	SessionID      string    `json:"sessionId"`
-	TurnID         string    `json:"turnId"`
-	Role           string    `json:"role"`
-	CreatedAt      time.Time `json:"createdAt"`
-	Blocks         []Block   `json:"blocks"`
-	Streaming      bool      `json:"streaming"`
-	Usage          Usage     `json:"usage"`
+	RequestID      string            `json:"requestId,omitempty"`
+	ModelID        string            `json:"modelId,omitempty"`
+	ContinuationOf string            `json:"continuationOf,omitempty"`
+	DurationMS     int64             `json:"durationMs,omitempty"`
+	ID             string            `json:"id"`
+	SessionID      string            `json:"sessionId"`
+	TurnID         string            `json:"turnId"`
+	Role           string            `json:"role"`
+	CreatedAt      time.Time         `json:"createdAt"`
+	Blocks         []Block           `json:"blocks"`
+	Streaming      bool              `json:"streaming"`
+	Usage          Usage             `json:"usage"`
+	FileChanges    []ReplyFileChange `json:"fileChanges,omitempty"`
 }
 
 // Block is a tagged union. Exactly the payload matching Kind is populated.
