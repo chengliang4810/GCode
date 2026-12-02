@@ -133,7 +133,10 @@ func TestTranscriptTableNativeActionsAndPreview(t *testing.T) {
 				c.SetTheme(app.palette.UI())
 				c.Root().Background(app.palette.Background).TextColor(app.palette.Text)
 				app.prepareTranscriptMarkdown(c)
-				ui.Column(c).Fill().Padding(24).Children(func() { markdown.View(c, transcriptTableFixture, &app.md) })
+				ui.Column(c).Fill().Padding(24).Children(func() {
+					markdown.View(c, transcriptTableFixture, &app.md)
+					ui.Button(c, "Continue")
+				})
 			}, 900, 700)
 			tt.Advance(time.Second)
 			for _, text := range []string{"修订感知", "当前状态", "internal/storage/store.go", "说明"} {
@@ -233,9 +236,12 @@ func TestTranscriptTableNativeActionsAndPreview(t *testing.T) {
 			}
 			tt.Move(frame.X+frame.W/2, frame.Y+frame.H/2)
 			writeTranscriptTableEvidence(t, tt, "table-"+map[bool]string{false: "light", true: "dark"}[dark])
+			if err := tt.Click("Continue"); err != nil {
+				t.Fatal(err)
+			}
 			tt.Move(0, 0)
 			if _, ok := tt.Find("Download"); ok {
-				t.Fatal("toolbar stayed visible after pointer left")
+				t.Fatal("toolbar stayed visible after pointer and focus left")
 			}
 			language = "zh-CN"
 			tt.Frame()
