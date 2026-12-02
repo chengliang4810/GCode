@@ -133,24 +133,46 @@ func TestDesktopLocalProjectNewConversation(t *testing.T) {
 			})
 			hover := func() accessNode {
 				t.Helper()
-				row := app.waitKey(rowKey)
-				if err := app.client.call("input", map[string]any{"events": []map[string]any{{"type": "pointerMove", "x": row.Bounds.X + 40, "y": row.Bounds.Y + row.Bounds.Height/2}}}, nil); err != nil {
-					t.Fatal(err)
-				}
-				button := app.waitKey(actionKey)
-				if button.Bounds.X+button.Bounds.Width > row.Bounds.X+row.Bounds.Width || button.Bounds.X < row.Bounds.X+row.Bounds.Width/2 {
-					t.Fatalf("new button is not at project row's end: row=%+v button=%+v", row.Bounds, button.Bounds)
-				}
+				var button accessNode
+				app.await("project hover exposes its new-conversation action", func() error {
+					tree, err := app.client.tree()
+					if err != nil {
+						return err
+					}
+					row, err := tree.findKey(rowKey)
+					if err != nil {
+						return err
+					}
+					button, err = tree.findKey(actionKey)
+					if err != nil {
+						if moveErr := app.client.call("input", map[string]any{"events": []map[string]any{{"type": "pointerMove", "x": row.Bounds.X + 40, "y": row.Bounds.Y + row.Bounds.Height/2}}}, nil); moveErr != nil {
+							return moveErr
+						}
+						return err
+					}
+					if button.Bounds.X+button.Bounds.Width > row.Bounds.X+row.Bounds.Width || button.Bounds.X < row.Bounds.X+row.Bounds.Width/2 {
+						return fmt.Errorf("new button is not at the end of the project row: row=%+v button=%+v", row.Bounds, button.Bounds)
+					}
+					return nil
+				})
 				return button
 			}
-			button := hover()
+			hover()
 			if err := app.client.call("idle", map[string]int{"timeout": 2000}, nil); err != nil {
 				t.Fatal(err)
 			}
 			app.capture("project-hover")
-			// Real pointer press/release must activate only the nested button.
+			// The screenshot can outlast the original hover. Put the pointer back
+			// over the current action and wait for its render before pressing it.
+			button := hover()
 			if err := app.client.call("input", map[string]any{"events": []map[string]any{
 				{"type": "pointerMove", "x": button.Bounds.X + button.Bounds.Width/2, "y": button.Bounds.Y + button.Bounds.Height/2},
+			}}, nil); err != nil {
+				t.Fatal(err)
+			}
+			button = app.waitKey(actionKey)
+			// Real pointer press/release must activate only the nested button.
+			if err := app.client.call("input", map[string]any{"events": []map[string]any{
 				{"type": "pointerDown", "x": button.Bounds.X + button.Bounds.Width/2, "y": button.Bounds.Y + button.Bounds.Height/2},
 				{"type": "pointerUp", "x": button.Bounds.X + button.Bounds.Width/2, "y": button.Bounds.Y + button.Bounds.Height/2},
 			}}, nil); err != nil {
