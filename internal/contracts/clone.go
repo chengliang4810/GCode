@@ -31,6 +31,7 @@ func CloneSnapshot(v Snapshot) Snapshot {
 
 	v.Plugins = v.Plugins.Clone()
 	v.UserResources = v.UserResources.Clone()
+	v.SkillImportPreview = copyPointer(v.SkillImportPreview)
 	if v.Runtime != nil {
 		info := *v.Runtime
 		v.Runtime = &info

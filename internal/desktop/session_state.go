@@ -198,6 +198,12 @@ func (a *App) restoreSessionView(id string) {
 	a.messages = v.Messages
 }
 func (a *App) commandFinished(cmd contracts.Command, err error) {
+	if cmd.Kind == "resource.skill.preview" {
+		if p := &a.capabilityUI.skillPreview; err != nil && p.requestID == cmd.ID {
+			p.requestID, p.err = "", err.Error()
+		}
+		return
+	}
 	if cmd.Send != nil && cmd.Send.ReplaceMessageID != "" {
 		if state := &a.messageEditor; state.requestID == cmd.Send.RequestID {
 			state.requestID = ""

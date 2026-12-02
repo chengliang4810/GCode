@@ -31,6 +31,7 @@ type Snapshot struct {
 	ApplicationUsage    *ApplicationUsage              `json:"applicationUsage,omitempty"`
 	Plugins             PluginState                    `json:"plugins"`
 	UserResources       UserResourceState              `json:"userResources"`
+	SkillImportPreview  *SkillImportPreview            `json:"skillImportPreview,omitempty"`
 	Runtime             *RuntimeInfo                   `json:"runtime,omitempty"`
 	CustomProviders     []ProviderConfiguration        `json:"customProviders,omitempty"`
 	Integrations        IntegrationState               `json:"integrations"`

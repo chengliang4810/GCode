@@ -75,11 +75,18 @@ type MCPServerInput struct {
 	RemoveHeaderKeys []string          `json:"removeHeaderKeys,omitempty"`
 }
 
+type SkillImportPreview struct {
+	RequestID   string `json:"requestId"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+}
+
 type ResourceInput struct {
-	Skill      *UserSkill      `json:"skill,omitempty"`
-	Command    *UserCommand    `json:"command,omitempty"`
-	MCP        *MCPServerInput `json:"mcp,omitempty"`
-	ImportPath string          `json:"importPath,omitempty"`
+	Skill            *UserSkill      `json:"skill,omitempty"`
+	Command          *UserCommand    `json:"command,omitempty"`
+	MCP              *MCPServerInput `json:"mcp,omitempty"`
+	ImportPath       string          `json:"importPath,omitempty"`
+	MetadataReviewed bool            `json:"metadataReviewed,omitempty"`
 }
 
 func (r UserResourceState) Clone() UserResourceState {
@@ -128,6 +135,11 @@ func (c Command) validateResource() error {
 		return errors.New("resource commands accept only their resource payload")
 	}
 	switch c.Kind {
+	case "resource.skill.preview":
+		if c.ID == "" || c.Resource == nil || strings.TrimSpace(c.Resource.ImportPath) == "" ||
+			c.Resource.Skill != nil || c.Resource.Command != nil || c.Resource.MCP != nil {
+			return errors.New("skill preview requires a request ID and import directory")
+		}
 	case "resource.skill.save", "resource.skill.import":
 		if c.Resource == nil || c.Resource.Skill == nil || c.Resource.Command != nil || c.Resource.MCP != nil {
 			return errors.New("skill payload is required")

@@ -11,6 +11,11 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+type skillPreviewState struct {
+	requestID, path, name, description, err string
+	reviewed                                bool
+}
+
 func (a *App) editSkill(skill *contracts.UserSkill) {
 	s := &a.capabilityUI
 	s.skillOpen, s.skillDetailsOpen, s.skillImportOpen = true, false, false
@@ -33,6 +38,7 @@ func (a *App) importSkill() {
 	s := &a.capabilityUI
 	s.skill = contracts.UserSkill{ID: "skill-" + rand.Text(), Enabled: true}
 	s.skillImport = ""
+	s.skillPreview = skillPreviewState{}
 	s.skillImportOpen, s.skillDetailsOpen, s.skillOpen = true, false, false
 }
 
@@ -80,19 +86,43 @@ func (a *App) skillSettings(c *ui.Context) {
 	}
 	a.skillDetailsDialog(c)
 	a.settingsDialog(c, "skill-import", tr(c, "Import skill"), &s.skillImportOpen, 600, func() {
-		resourceText(c, "skill-import", "Import directory", &s.skillImport)
-		textButton(c, tr(c, "Browse…")).Disabled(a.state.Runtime != nil && a.state.Runtime.Remote).OnClick(a.browseSkillDirectory)
-		if a.state.Runtime != nil && a.state.Runtime.Remote {
+		ui.Column(c.Key("skill-import-field")).FillWidth().Gap(4).Children(func() {
+			label := tr(c, "Import directory")
+			ui.Text(c, label).FontSize(design.TextSize(c, design.TextBase)).TextColor(c.Theme().TextMuted)
+			controlTextInput(c.Key("skill-import"), &s.skillImport).FillWidth().Label(label).
+				OnChange(a.skillImportPathChanged).OnSubmit(a.previewSkillDirectory)
+		})
+		remote := a.state.Runtime != nil && a.state.Runtime.Remote
+		ui.Row(c.Key("skill-import-actions")).FillWidth().Justify(ui.Center).Gap(8).Children(func() {
+			if !remote {
+				textButton(c, tr(c, "Browse…")).OnClick(a.browseSkillDirectory)
+			}
+			textButton(c, tr(c, "Preview")).Disabled(strings.TrimSpace(s.skillImport) == "" ||
+				s.skillPreview.requestID != "").OnClick(a.previewSkillDirectory)
+		})
+		if remote {
 			ui.Text(c, tr(c, "The import directory is on the remote host.")).FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Muted)
 		}
 		resourceText(c, "skill-import-name", "Skill name", &s.skill.Name)
-		resourceText(c, "skill-import-description", "Description", &s.skill.Description)
+		ui.Column(c.Key("skill-import-description-field")).FillWidth().Gap(4).Children(func() {
+			label := tr(c, "Description")
+			ui.Text(c, label).FontSize(design.TextSize(c, design.TextBase)).TextColor(c.Theme().TextMuted)
+			controlTextArea(c.Key("skill-import-description"), &s.skill.Description).FillWidth().Height(100).Label(label)
+		})
+		if s.skillPreview.requestID != "" {
+			ui.Text(c, tr(c, "Reading %s", "SKILL.md")).TextColor(a.palette.Muted)
+		} else if s.skillPreview.err != "" {
+			ui.Text(c, s.skillPreview.err).FillWidth()
+		}
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(8).Children(func() {
 			textButton(c, tr(c, "Cancel")).OnClick(func() { s.skillImportOpen = false })
-			primaryButton(c, tr(c, "Import")).Disabled(strings.TrimSpace(s.skillImport) == "").OnClick(func() {
+			primaryButton(c, tr(c, "Import")).Disabled(strings.TrimSpace(s.skillImport) == "" ||
+				s.skillPreview.requestID != "").OnClick(func() {
 				value := s.skill
 				s.skillImportOpen = false
-				a.dispatch(contracts.Command{Kind: "resource.skill.import", Resource: &contracts.ResourceInput{Skill: &value, ImportPath: s.skillImport}})
+				a.dispatch(contracts.Command{Kind: "resource.skill.import", Resource: &contracts.ResourceInput{
+					Skill: &value, ImportPath: strings.TrimSpace(s.skillImport), MetadataReviewed: s.skillPreview.reviewed,
+				}})
 			})
 		})
 	})
@@ -178,8 +208,60 @@ func (a *App) browseSkillDirectory() {
 			if err != nil {
 				a.errorText = err.Error()
 			} else if len(paths) > 0 {
-				a.capabilityUI.skillImport = paths[0]
+				a.selectSkillImportDirectory(paths[0])
 			}
 		})
 	}()
+}
+
+func (a *App) selectSkillImportDirectory(path string) {
+	a.capabilityUI.skillImport = path
+	a.skillImportPathChanged()
+	a.previewSkillDirectory()
+}
+
+func (a *App) skillImportPathChanged() {
+	s := &a.capabilityUI
+	p := s.skillPreview
+	if p.path == strings.TrimSpace(s.skillImport) {
+		return
+	}
+	if p.reviewed && s.skill.Name == p.name {
+		s.skill.Name = ""
+	}
+	if p.reviewed && s.skill.Description == p.description {
+		s.skill.Description = ""
+	}
+	s.skillPreview = skillPreviewState{}
+}
+
+func (a *App) previewSkillDirectory() {
+	a.skillImportPathChanged()
+	s := &a.capabilityUI
+	path := strings.TrimSpace(s.skillImport)
+	if !s.skillImportOpen || path == "" || s.skillPreview.requestID != "" {
+		return
+	}
+	p := &s.skillPreview
+	p.requestID, p.path, p.err = rand.Text(), path, ""
+	a.dispatch(contracts.Command{
+		Kind: "resource.skill.preview", ID: p.requestID, Resource: &contracts.ResourceInput{ImportPath: path},
+	})
+}
+
+func (a *App) applySkillImportPreview(preview *contracts.SkillImportPreview) {
+	s := &a.capabilityUI
+	p := &s.skillPreview
+	if !s.skillImportOpen || preview == nil || p.requestID != preview.RequestID ||
+		p.path != strings.TrimSpace(s.skillImport) {
+		return
+	}
+	if s.skill.Name == "" || p.reviewed && s.skill.Name == p.name {
+		s.skill.Name = preview.Name
+	}
+	if s.skill.Description == "" && !p.reviewed || p.reviewed && s.skill.Description == p.description {
+		s.skill.Description = preview.Description
+	}
+	p.requestID, p.reviewed = "", true
+	p.name, p.description = preview.Name, preview.Description
 }

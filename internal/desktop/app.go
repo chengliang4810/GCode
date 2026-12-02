@@ -516,6 +516,7 @@ func (a *App) apply(s contracts.Snapshot) {
 		a.notifications.Observe(s, a.notificationWindowFocused())
 		filesChanged := !slices.Equal(a.state.Files, s.Files)
 		a.state = s
+		a.applySkillImportPreview(s.SkillImportPreview)
 		a.syncMenuBar()
 		a.syncAgentIsland()
 		a.sessionInfoProjection = sessionInfoProjection{}

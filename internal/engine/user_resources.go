@@ -266,12 +266,12 @@ func (e *Engine) resourceCommandLocked(command contracts.Command) error {
 				return err
 			}
 			skill.Content, skill.Files = string(data["SKILL.md"]), files
-			if skill.Name == "" || skill.Description == "" {
+			if skill.Name == "" || skill.Description == "" && !command.Resource.MetadataReviewed {
 				name, description := skillImportMetadata(source, skill.Content)
 				if skill.Name == "" {
 					skill.Name = name
 				}
-				if skill.Description == "" {
+				if skill.Description == "" && !command.Resource.MetadataReviewed {
 					skill.Description = description
 				}
 			}
@@ -440,6 +440,20 @@ func (e *Engine) resourceCommandLocked(command contracts.Command) error {
 				e.state.UserResources.MCPServers[i].Test = contracts.MCPTestResult{State: "idle"}
 			}
 		}
+	}
+	e.publishLocked(contracts.Event{Kind: "state.changed"})
+	return nil
+}
+
+func (e *Engine) previewSkillImportLocked(command contracts.Command) error {
+	source := command.Resource.ImportPath
+	data, _, err := readSkillImport(source)
+	if err != nil {
+		return err
+	}
+	name, description := skillImportMetadata(source, string(data["SKILL.md"]))
+	e.state.SkillImportPreview = &contracts.SkillImportPreview{
+		RequestID: command.ID, Name: name, Description: description,
 	}
 	e.publishLocked(contracts.Event{Kind: "state.changed"})
 	return nil

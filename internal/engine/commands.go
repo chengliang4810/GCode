@@ -169,6 +169,8 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		return e.startModelCheckLocked(command.ID)
 	case "provider.models.fetch":
 		return e.startModelFetchLocked(command.ID)
+	case "resource.skill.preview":
+		return e.previewSkillImportLocked(command)
 	case "resource.refresh", "resource.skill.save", "resource.skill.import", "resource.skill.delete", "resource.skill.toggle",
 		"resource.command.save", "resource.command.delete", "resource.command.toggle",
 		"resource.mcp.save", "resource.mcp.delete", "resource.mcp.toggle", "resource.mcp.test":

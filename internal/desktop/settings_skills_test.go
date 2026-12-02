@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
+	"gcode/internal/design"
 	localize "gcode/internal/i18n/view"
 	"github.com/egoist/mygo/ui"
 )
@@ -70,7 +71,14 @@ func TestSkillDetailsAndEditorUseSeparateModalDialogs(t *testing.T) {
 }
 
 func TestSkillImportDialogPreservesMetadataAndSupportFiles(t *testing.T) {
+	t.Run("dark regular window", func(t *testing.T) { testSkillImportDialog(t, true, 1000) })
+	t.Run("light narrow window", func(t *testing.T) { testSkillImportDialog(t, false, 440) })
+}
+
+func testSkillImportDialog(t *testing.T, dark bool, width int) {
+	t.Helper()
 	app, core := runtimeSettingsTestApp(t)
+	app.palette = design.Palette("rcode", dark)
 	directory := t.TempDir()
 	if err := os.WriteFile(filepath.Join(directory, "SKILL.md"), []byte("---\nname: local-review\ndescription: Imported review instructions\n---\n\nRead supporting examples."), 0644); err != nil {
 		t.Fatal(err)
@@ -84,14 +92,24 @@ func TestSkillImportDialogPreservesMetadataAndSupportFiles(t *testing.T) {
 	tt := ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(app.palette.UI())
 		ui.Column(c).Fill().Padding(16).Gap(12).Children(func() { app.skillSettings(c) })
-	}, 1000, 800)
+	}, width, 800)
 	if err := tt.Click("Import skill"); err != nil {
 		t.Fatal(err)
 	}
 	if !app.capabilityUI.skillImportOpen || app.capabilityUI.skillOpen || tt.HasText("SKILL.md") {
 		t.Fatal("import action did not open its own directory dialog")
 	}
-	app.capabilityUI.skillImport = directory
+	app.selectSkillImportDirectory(directory)
+	tt.Frame()
+	draft := app.capabilityUI.skill
+	if draft.Name != "local-review" || draft.Description != "Imported review instructions" {
+		t.Fatalf("directory selection did not fill the import form: %+v", draft)
+	}
+	before, err := core.Snapshot(context.Background())
+	if err != nil || len(before.UserResources.Skills) != 0 {
+		t.Fatalf("preview saved a skill: %+v, %v", before.UserResources.Skills, err)
+	}
+	app.capabilityUI.skill.Name = "Renamed review"
 	tt.Frame()
 	if err := tt.Click("Import"); err != nil {
 		t.Fatal(err)
@@ -104,10 +122,10 @@ func TestSkillImportDialogPreservesMetadataAndSupportFiles(t *testing.T) {
 		t.Fatalf("directory import failed: %s", app.errorText)
 	}
 	got := snapshot.UserResources.Skills[0]
-	if got.Name != "local-review" || got.Description != "Imported review instructions" || !slices.Contains(got.Files, "examples/review.md") {
+	if got.Name != "Renamed review" || got.Description != "Imported review instructions" || !slices.Contains(got.Files, "examples/review.md") {
 		t.Fatalf("import lost skill metadata or support files: %+v", got)
 	}
-	if err := tt.Click("Skill details local-review"); err != nil {
+	if err := tt.Click("Skill details Renamed review"); err != nil {
 		t.Fatal(err)
 	}
 	if !tt.HasText("examples/review.md") || !tt.HasText("Imported review instructions") || got.Path == "" || !tt.HasText(got.Path) {
