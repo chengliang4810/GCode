@@ -251,6 +251,7 @@ func (a *App) composerView(c *ui.Context, hero bool) {
 	ui.Row(c.Key("main-composer")).FillWidth().Padding(0, reserve, 0, 0).Justify(ui.Center).Children(func() {
 		block := ui.Column(c.Key("main-composer-block")).FillWidth().MaxWidth(outerWidth).Padding(0, 16, 16, 16)
 		block.Children(func() {
+			a.remoteConnectionStatus(c)
 			a.queueRows(c, a.sessionID)
 			if a.questionComposer(c, a.sessionID, "main:"+a.sessionID) {
 				return

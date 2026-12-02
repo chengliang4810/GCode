@@ -674,7 +674,11 @@ func (a *App) applyEventState(event contracts.Event) bool {
 }
 
 func (a *App) applyEvent(event contracts.Event) {
+	restored := event.Kind == "connection.connected" && a.remoteConnectionStatusVisible()
 	a.notifications.ObserveEvent(event, a.state.Settings, a.notificationWindowFocused())
+	if restored {
+		a.notification(toastSuccess, "Remote connection restored")
+	}
 	if event.Kind == "message.delta" && !a.sessionScopeContains(event.SessionID) {
 		return
 	}
