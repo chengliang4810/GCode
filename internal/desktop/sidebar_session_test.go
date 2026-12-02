@@ -32,7 +32,7 @@ func TestConversationPressMarksCurrentSessionRead(t *testing.T) {
 	}
 }
 
-func TestSidebarSessionMenuFlatCopyAndTrajectoryOrder(t *testing.T) {
+func TestSidebarSessionMenuOrderAndCopy(t *testing.T) {
 	for _, language := range []string{"en", "zh-CN"} {
 		for _, unread := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s-unread%t", language, unread), func(t *testing.T) {
@@ -52,34 +52,26 @@ func TestSidebarSessionMenuFlatCopyAndTrajectoryOrder(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				open()
-				if slices.Contains(tt.Menu(), a.t("Call trajectory")) {
-					t.Fatal("disabled call trajectory is visible in the sidebar menu")
-				}
-				tt.CloseMenu()
 				a.state.Settings.General.CallTrajectoryEnabled = true
-				tt.Frame()
 				open()
-				mark := "Mark unread"
-				if unread {
-					mark = "Mark read"
-				}
 				menu := tt.Menu()
-				index := slices.Index(menu, a.t(mark))
-				if index < 0 || index+1 >= len(menu) || menu[index+1] != a.t("Call trajectory") {
-					t.Fatalf("trajectory must follow the read action: %v", menu)
+				want := []string{
+					a.t("Rename"), a.t("Unpin"), a.t("Move to group"),
+					"-", a.t("Branch chat"), a.t("Copy"), a.t("Call trajectory"),
+					"-", a.t("Archive"), "-", a.t("Delete"),
 				}
-				if slices.Contains(menu, a.t("Copy")) {
-					t.Fatalf("copy submenu remains: %v", menu)
+				if !slices.Equal(menu, want) {
+					t.Fatalf("menu = %v, want %v", menu, want)
 				}
 				tt.CloseMenu()
 				for _, copy := range []struct{ label, want string }{
 					{"Copy title", session.Title},
 					{"Copy session ID", session.ID},
+					{"Copy session link", (contracts.PromptReference{Kind: "session", ID: session.ID, Label: session.Title}).Markdown()},
 					{"Copy branch", session.Branch},
 				} {
 					open()
-					if err := tt.ChooseMenuItem(a.t(copy.label)); err != nil {
+					if err := tt.ChooseMenuItem(a.t("Copy"), a.t(copy.label)); err != nil {
 						t.Fatal(err)
 					}
 					if got := tt.Clipboard(); got != copy.want {
