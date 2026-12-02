@@ -26,6 +26,17 @@ func sidebarSession(t *testing.T, a *App, id string) contracts.Session {
 	return contracts.Session{}
 }
 
+func TestSidebarLongTitleHoverCardWraps(t *testing.T) {
+	const title = "Local workspace review with a deliberately long conversation title that must remain identifiable"
+	tt := ui.NewTester(func(c *ui.Context) {
+		controlSidebarHoverCard(c, title, []sidebarHoverInfo{{Icon: "folder", Text: "No project @ Local host"}})
+	}, 320, 240)
+	rect, ok := tt.Find(title)
+	if !ok || rect.H <= 20 {
+		t.Fatalf("the hover card does not wrap the long title: %+v", rect)
+	}
+}
+
 func TestSidebarRowHeightStaysCompact(t *testing.T) {
 	a := testApp(t, "default")
 	tt := ui.NewTester(a.View, 1320, 880)

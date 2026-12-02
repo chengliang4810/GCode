@@ -814,7 +814,7 @@ func controlSidebarHoverCard(c *ui.Context, title string, infos []sidebarHoverIn
 	card := ui.Column(c).MinWidth(180).MaxWidth(300).Gap(6).Padding(12, 14).Radius(10).
 		Background(c.Theme().Surface).Border(1, c.Theme().Border)
 	card.Children(func() {
-		ui.Text(c, title).SingleLine().FontSize(design.TextSize(c, design.TextBase)).FontWeight(500)
+		ui.Text(c, title).FillWidth().Wrap().FontSize(design.TextSize(c, design.TextBase)).FontWeight(500)
 		for _, info := range infos {
 			line := info
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
