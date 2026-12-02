@@ -1315,7 +1315,7 @@ func (a *App) View(c *ui.Context) {
 }
 
 func (a *App) mainView(c *ui.Context) {
-	ui.Column(c).Grow(1).FillHeight().AlignItems(ui.Stretch).Children(func() {
+	ui.Column(c).Grow(1).MinWidth(0).FillHeight().AlignItems(ui.Stretch).Children(func() {
 		if a.route == "automations" {
 			a.titlebar(c)
 			a.automationsView(c)

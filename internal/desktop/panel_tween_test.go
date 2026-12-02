@@ -5,10 +5,58 @@ import (
 	"testing"
 	"time"
 
+	"gcode/internal/contracts"
 	"gcode/internal/design"
 
 	"github.com/egoist/mygo/ui"
 )
+
+func TestCaptionStaysInsideWindowDuringWorkspaceTakeover(t *testing.T) {
+	if !HideNativeWindowButtons {
+		t.Skip("the platform draws its own window caption buttons")
+	}
+	app := testApp(t, "default")
+	app.selectSession("chat-0")
+	app.captionButtons = true
+	app.sidebar, app.files, app.right = true, false, false
+	team := contracts.TeamRun{ID: "team", SessionID: "chat-0", Name: "Team workspace", Status: "paused"}
+	second := contracts.TeamRun{ID: "other-team", SessionID: "chat-1", Name: "Another team", Status: "paused"}
+	app.state.TeamRuns = []contracts.TeamRun{team, second}
+	const width, height = 900, 960
+	view := ui.NewTester(app.View, width, height)
+	view.SetTitleBar(ui.TitleBar{})
+	view.Frame()
+	settled, ok := view.Find("Close window")
+	if !ok || settled.X+settled.W > width {
+		t.Fatalf("missing window caption before opening the workspace: %+v", settled)
+	}
+	app.openTeamWorkspace(team)
+	check := func(stage string) {
+		t.Helper()
+		for frame := range 17 {
+			view.Advance(16 * time.Millisecond)
+			if stage == "switching teams during a close" && frame == 8 {
+				captureFrostEvidence(t, view, "workspace-caption-mid-animation")
+			}
+			close, ok := view.Find("Close window")
+			if !ok || close.X > settled.X+1 || close.X+close.W > width {
+				t.Errorf("%s frame %d: window close = %+v, normal = %+v", stage, frame, close, settled)
+			}
+		}
+	}
+	check("opening")
+	if err := view.Click("Close tab " + team.Name); err != nil {
+		t.Fatal(err)
+	}
+	view.Advance(32 * time.Millisecond)
+	app.selectSession(second.SessionID)
+	app.openTeamWorkspace(second)
+	check("switching teams during a close")
+	if err := view.Click("Collapse workspace"); err != nil {
+		t.Fatal(err)
+	}
+	check("leaving")
+}
 
 // Width tweens must preserve the pane's full-height layout on every frame,
 // including the footer's bottom anchor, rather than expanding vertically only
