@@ -846,6 +846,9 @@ func (a *App) OpenRoute(route string) {
 	if strings.HasPrefix(route, "trajectory/") && !a.state.Settings.General.CallTrajectoryEnabled {
 		return
 	}
+	if a.route == "settings" && route != "settings" && !strings.HasPrefix(route, "settings/") {
+		a.teamTemplatesUI.loadedKey = ""
+	}
 	if route != "settings" && !strings.HasPrefix(route, "settings/") {
 		if a.route == "settings" && a.section == "Model settings" && (a.modelsUI.inlineDirty || a.modelsUI.inlineSaving) {
 			a.modelsUI.nextRoute = route
@@ -1209,7 +1212,6 @@ func (a *App) View(c *ui.Context) {
 	a.sidebarMobileDialog(c)
 	a.imageDialog(c)
 	a.workflowSaveDialog(c)
-	a.teamSetupDialog(c)
 	a.teamResolveDialog(c)
 	a.toastView(c)
 	a.userMessageEditDialog(c)

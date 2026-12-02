@@ -8,88 +8,52 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func TestTeamTemplateSettingsCRUDThroughCore(t *testing.T) {
+func TestTeamTemplateSettingsShowsGlobalTemplatesReadOnly(t *testing.T) {
 	app, core := runtimeSettingsTestApp(t)
-	app.teamTemplatesUI.scope, app.teamTemplatesUI.projectID = "global", ""
-	app.requestTeamTemplateList(true)
-	if app.teamTemplatesUI.loading {
-		t.Fatal("template list remained busy after synchronous command")
+	template := contracts.TeamTemplate{
+		ID: "release-review", Name: "Release review", Description: "Review the release", Scope: "global",
+		Members: []contracts.TeamMemberDefinition{
+			{Name: "Reviewer", Role: "Inspect release risks", ProfileID: "general-purpose"},
+			{Name: "Verifier", ProfileID: "general-purpose"},
+		},
 	}
-
-	app.editTeamTemplate(nil)
-	app.teamTemplatesUI.draft.Name = "Release review"
-	app.teamTemplatesUI.draft.Description = "Review the release"
-	app.teamTemplatesUI.draft.Instructions = "Inspect changes and report risks."
-	app.saveTeamTemplateSettings()
-
+	if err := core.Execute(context.Background(), contracts.Command{Kind: "team.template.save", Team: &contracts.TeamCommand{
+		Scope: "global", Template: &template, Action: "save",
+	}}); err != nil {
+		t.Fatal(err)
+	}
 	snapshot, err := core.Snapshot(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	var saved contracts.TeamTemplate
-	for _, template := range snapshot.TeamTemplates {
-		if template.Name == "Release review" {
-			saved = template
-			break
-		}
-	}
-	if saved.ID == "" || saved.Scope != "global" || saved.Instructions == "" {
-		t.Fatalf("template was not saved through the core: %+v", snapshot.TeamTemplates)
-	}
 	app.apply(snapshot)
+	app.state.TeamTemplates = append(app.state.TeamTemplates, contracts.TeamTemplate{ID: "project-only", Name: "Project only", ProjectID: "project-1", Scope: "project"})
 
-	page := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(app.palette.UI())
 		app.teamTemplateSettings(c)
-	}, 900, 1000)
-	page.Frame()
-	if !page.HasText("Release review") || !page.HasText("All projects") {
-		t.Fatalf("saved template is not visible in settings: %v", page.Texts())
-	}
-
-	clone := contracts.CloneTeamTemplate(saved)
-	app.teamTemplatesUI.pendingDelete = &clone
-	app.confirmSettingsRemoval("team-template", saved.ID, saved.Name)
-	removal := ui.NewTester(func(c *ui.Context) {
-		c.SetTheme(app.palette.UI())
-		app.settingsRemovalDialog(c)
-	}, 900, 500)
-	if err := removal.Click("Confirm delete"); err != nil {
-		t.Fatal(err)
-	}
-	snapshot, err = core.Snapshot(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, template := range snapshot.TeamTemplates {
-		if template.ID == saved.ID {
-			t.Fatalf("template was not deleted: %+v", snapshot.TeamTemplates)
+	}, 900, 900)
+	tt.Frame()
+	for _, label := range []string{
+		"Release review", "Open file", "2 members", "Reviewer", "Inspect release risks", "Verifier", "No role specified",
+	} {
+		if !tt.HasText(label) {
+			t.Fatalf("global template card is missing %q: %v", label, tt.Texts())
 		}
+	}
+	if tt.HasText("Project only") || tt.HasText("New template") || tt.HasText("Remove") {
+		t.Fatalf("settings page exposed project or mutation controls: %v", tt.Texts())
 	}
 }
 
-func TestTeamTaskDetailsAndHostRestartReason(t *testing.T) {
+func TestTeamTemplateSettingsListIsGlobalOnly(t *testing.T) {
 	app := testApp(t, "default")
-	app.state.Settings.General.Language = "en"
-	app.state.TeamRuns = []contracts.TeamRun{{
-		ID: "team-details", SessionID: "chat-0", Name: "Release team", Status: "paused", Reason: "host-restarted",
-		Members: []contracts.TeamMember{{ID: "member-a", Name: "Builder", Status: "idle"}},
-		Tasks: []contracts.TeamTask{
-			{ID: "task-a", Title: "Inspect changes", Status: "completed", OwnerID: "member-a", Result: "No regressions found."},
-			{ID: "task-b", Title: "Publish release", Status: "pending", DependsOn: []string{"task-a"}},
-		},
-	}}
-	tt := ui.NewTester(func(c *ui.Context) {
-		c.SetTheme(app.palette.UI())
-		app.teamWorkspaceView(c, "team-details")
-	}, 900, 900)
-	tt.Frame()
-	for _, text := range []string{"Builder", "Inspect changes", "No regressions found.", "Publish release", "Depends on: Inspect changes", "Host restarted; team is ready to continue"} {
-		if !tt.HasText(text) {
-			t.Fatalf("team detail missing %q: %v", text, tt.Texts())
-		}
+	app.state.TeamTemplates = []contracts.TeamTemplate{
+		{ID: "global", Name: "Global", Scope: "global"},
+		{ID: "project", Name: "Project", ProjectID: "project-1", Scope: "project"},
 	}
-	if tt.HasText("Review team result") {
-		t.Fatal("host restart was incorrectly rendered as a result review")
+	got := app.globalTeamTemplates()
+	if len(got) != 1 || got[0].ID != "global" {
+		t.Fatalf("unexpected global template projection: %+v", got)
 	}
 }

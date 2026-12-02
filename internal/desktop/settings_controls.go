@@ -5,6 +5,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"gcode/internal/assets"
 	"gcode/internal/contracts"
@@ -907,6 +909,43 @@ func controlResourceAvatar(c *ui.Context, glyph string) ui.Element {
 		Shrink(0).Radius(s.TileRadius).Center().
 		Background(c.Theme().Surface).TextColor(c.Theme().TextMuted).Children(func() {
 		icon(c, glyph, s.IconSize)
+	})
+}
+
+func controlResourceCard(c *ui.Context, title string) ui.Element {
+	s, t := design.Controls(), c.Theme()
+	return ui.Column(c).Role(ui.RoleGroup).Label(title).FillWidth().MinWidth(0).
+		Padding(s.ResourceCardPadding).Gap(s.ResourceCardGap).Radius(s.ResourceCardRadius).
+		Border(s.BorderWidth, t.Border).Background(t.Surface)
+}
+
+func controlResourceMember(c *ui.Context, name, role string) ui.Element {
+	s, t := design.Controls(), c.Theme()
+	return ui.Row(c).Role(ui.RoleGroup).Label(name).MinWidth(0).AlignItems(ui.Center).
+		Padding(s.TilePadding).Gap(s.ResourceCardGap).Radius(s.TileRadius).
+		Background(t.SurfaceHover).Children(func() {
+		controlInitialAvatar(c, name)
+		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+			ui.Text(c, name).FillWidth().Wrap().FontWeight(600)
+			ui.Text(c, role).FillWidth().Wrap().
+				FontSize(design.TextSize(c, design.TextCaption)).TextColor(t.TextMuted)
+		})
+	})
+}
+
+func controlInitialAvatar(c *ui.Context, name string) {
+	s, t := design.Controls(), c.Theme()
+	size := s.ResourceIconSize
+	ui.Box(c).Size(size, size).Shrink(0).Radius(size / 2).
+		Background(t.Accent.Alpha(.18).Over(t.SurfaceHover)).
+		Center().AccessHidden(true).Children(func() {
+		initial, _ := utf8.DecodeRuneInString(strings.TrimSpace(name))
+		if initial == utf8.RuneError {
+			icon(c, "bot", s.IconSize)
+			return
+		}
+		ui.Text(c, string(unicode.ToUpper(initial))).FontSize(design.TextSize(c, design.TextLarge)).
+			FontWeight(600).TextColor(t.Text)
 	})
 }
 

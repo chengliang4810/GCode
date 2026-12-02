@@ -33,7 +33,7 @@ func TestTeamStatusLabels(t *testing.T) {
 	}
 }
 
-func TestTeamComposerPromptAndTranscriptCard(t *testing.T) {
+func TestTeamTranscriptCard(t *testing.T) {
 	a := testApp(t, "default")
 	a.selectSession("chat-0")
 	a.palette = design.Palette("rcode-light", false)
@@ -55,28 +55,45 @@ func TestTeamComposerPromptAndTranscriptCard(t *testing.T) {
 		}
 	}
 
-	a.state.TeamRuns[0].Status = "ended"
-	a.state.TeamRuns[1].Status = "ended"
-	prompt := ui.NewTester(func(c *ui.Context) {
-		c.SetTheme(a.palette.UI())
-		a.teamComposerCard(c)
-	}, 720, 120)
-	prompt.Frame()
-	if !prompt.HasText("Build another team") {
-		t.Fatalf("ended team did not leave a new-team prompt: %v", prompt.Texts())
+}
+
+func TestTeamMemberStatusForRun(t *testing.T) {
+	member := contracts.TeamMember{Status: "idle"}
+	if got := teamMemberStatusForRun(contracts.TeamRun{Status: "finished"}, member); got != "Completed" {
+		t.Fatalf("finished run member status=%q, want Completed", got)
+	}
+	if got := teamMemberStatusForRun(contracts.TeamRun{Status: "ended"}, member); got != "Stopped" {
+		t.Fatalf("ended run member status=%q, want Stopped", got)
+	}
+	if got := teamMemberStatusForRun(contracts.TeamRun{Status: "active"}, member); got != "Pending" {
+		t.Fatalf("active run member status=%q, want Pending", got)
 	}
 }
 
-func TestTeamTemplateProjectFiltering(t *testing.T) {
-	a := testApp(t, "default")
-	a.projectID = "project-1"
-	a.state.TeamTemplates = []contracts.TeamTemplate{
-		{ID: "global", Name: "Global"},
-		{ID: "project", Name: "Project", ProjectID: "project-1"},
-		{ID: "other", Name: "Other", ProjectID: "project-2"},
+func TestTeamTaskProgress(t *testing.T) {
+	completed, total := teamTaskProgress(contracts.TeamRun{Tasks: []contracts.TeamTask{
+		{Status: "completed"}, {Status: "running"}, {Status: "done"},
+	}})
+	if completed != 2 || total != 3 {
+		t.Fatalf("team task progress=%d/%d, want 2/3", completed, total)
 	}
-	got := a.teamTemplatesForProject()
-	if len(got) != 2 || got[0].ID != "global" || got[1].ID != "project" {
-		t.Fatalf("unexpected project template filter: %+v", got)
+}
+
+func TestTeamParticipantName(t *testing.T) {
+	a := testApp(t, "default")
+	run := contracts.TeamRun{SessionID: "lead-session", Members: []contracts.TeamMember{{ID: "member-1", SessionID: "member-session", Name: "Researcher"}}}
+	for _, tc := range []struct {
+		input, want string
+	}{
+		{"member-1", "Researcher"},
+		{"member-session", "Researcher"},
+		{"lead", "Team lead"},
+		{"lead-session", "Team lead"},
+		{"user", "User"},
+		{"*", "All members"},
+	} {
+		if got := a.teamParticipantName(run, tc.input); got != tc.want {
+			t.Fatalf("teamParticipantName(%q)=%q, want %q", tc.input, got, tc.want)
+		}
 	}
 }

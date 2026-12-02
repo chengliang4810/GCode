@@ -50,7 +50,8 @@ type promptEditor struct {
 	// blockedReason is the inline reason the send key last met. It holds only
 	// while the composer still reports that reason, so fixing the condition
 	// clears it on the next snapshot without a timer or a toast.
-	blockedReason string
+	blockedReason   string
+	teamChoiceScope string
 }
 
 func (a *App) promptReferenceLabel(ref contracts.PromptReference) string {
@@ -62,6 +63,8 @@ func (a *App) promptReferenceLabel(ref contracts.PromptReference) string {
 			return a.t("Goal mode")
 		case "compact":
 			return a.t("Compact")
+		case "team-creator":
+			return "team-creator"
 		case workflowCommandName:
 			return a.t("Workflow")
 		}
@@ -234,6 +237,7 @@ func (a *App) promptChoices(trigger, query, sessionID string) []promptChoice {
 		builtin("init", "Create workspace instructions")
 		builtin("goal", "Start a goal")
 		builtin("compact", "Compact conversation context")
+		builtin("team-creator", "Save a team template")
 		if workflowCommandOffered(a.state.Settings.WorkflowMode) {
 			builtin(workflowCommandName, "Design and run a workflow")
 		}
@@ -260,6 +264,13 @@ func (a *App) promptChoices(trigger, query, sessionID string) []promptChoice {
 				projectID = session.ProjectID
 				break
 			}
+		}
+		for _, team := range a.state.TeamTemplateChoices[contracts.TeamTemplateChoiceScope(sessionID, projectID)] {
+			label := a.t("Global team")
+			if team.Scope == "project" {
+				label = a.t("Project team")
+			}
+			add("team", team.ID, team.Name, label)
 		}
 		pluginLabel, sessionLabel := a.t("Plugin"), a.t("Conversation")
 		for _, plugin := range a.state.Plugins.Installed {
@@ -343,6 +354,17 @@ func (a *App) promptInput(c *ui.Context, input ui.Element, p composerSurfaceProp
 	s.end = end
 	s.choices = a.promptChoices(s.trigger, s.query, p.controls.sessionID)
 	s.open = ok && !s.state.Composing && start == end && (p.input.FocusWithin(c) || s.panel.FocusWithin(c)) && s.dismissed != s.signature()
+	if s.open && s.trigger == "@" {
+		sessionID, projectID := p.controls.sessionID, a.projectID
+		scope := contracts.TeamTemplateChoiceScope(sessionID, projectID)
+		if scope != s.teamChoiceScope {
+			s.teamChoiceScope = scope
+			a.dispatch(contracts.Command{Kind: "team.template.choices",
+				Team: &contracts.TeamCommand{SessionID: sessionID, ProjectID: projectID}})
+		}
+	} else {
+		s.teamChoiceScope = ""
+	}
 	if oldStart != s.start || oldEnd != s.end || oldQuery != s.query {
 		s.selected = 0
 	}
@@ -477,7 +499,7 @@ func (a *App) promptPanel(c *ui.Context, anchor ui.Element, p composerSurfacePro
 // 同名用户命令既不列出也不展开，插件不能顶替它们的含义。
 func builtinCommandName(name string) bool {
 	switch name {
-	case "init", "goal", "compact", workflowCommandName:
+	case "init", "goal", "compact", "team-creator", workflowCommandName:
 		return true
 	}
 	return false
@@ -501,6 +523,8 @@ func promptGlyph(ref contracts.PromptReference) string {
 		return "chat-round-line"
 	case "plugin":
 		return "command"
+	case "team":
+		return "bot"
 	}
 	if ref.ID == "goal" {
 		return "checklist"

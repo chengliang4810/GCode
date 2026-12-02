@@ -16,19 +16,6 @@ import (
 // templates remain owned by the core snapshot, so a reconnect cannot leave a
 // second, stale copy in the desktop client.
 type teamUIState struct {
-	open            bool
-	name            string
-	goal            string
-	instructions    string
-	scope           string
-	templateID      string
-	members         []contracts.TeamMemberDefinition
-	newMember       contracts.TeamMemberDefinition
-	saveTemplate    bool
-	saving          bool
-	pendingTemplate *contracts.TeamTemplate
-	pendingCreate   *contracts.TeamCommand
-	errorText       string
 	messageDraft    string
 	directTo        string
 	taskTitle       string
@@ -150,6 +137,25 @@ func teamMemberStatus(member contracts.TeamMember) string {
 	}
 }
 
+// teamMemberStatusForRun avoids showing a stale pending/working projection once
+// the run itself has reached a terminal state. The core may leave an idle
+// member status behind when it closes the run, but the run status still tells
+// the user whether that work finished or was stopped.
+func teamMemberStatusForRun(run contracts.TeamRun, member contracts.TeamMember) string {
+	status := teamMemberStatus(member)
+	if status != "Pending" && status != "Running" && status != "Awaiting input" {
+		return status
+	}
+	switch teamStatusLabel(run.Status) {
+	case "Finished":
+		return "Completed"
+	case "Ended":
+		return "Stopped"
+	default:
+		return status
+	}
+}
+
 func teamMemberNeedsReview(member contracts.TeamMember) bool {
 	return strings.Contains(strings.ToLower(member.Reason), "needs review:")
 }
@@ -177,116 +183,14 @@ func teamTaskStatus(status string) string {
 	}
 }
 
-func (a *App) teamTemplatesForProject() []contracts.TeamTemplate {
-	result := make([]contracts.TeamTemplate, 0, len(a.state.TeamTemplates))
-	for _, template := range a.state.TeamTemplates {
-		if template.ProjectID != "" && template.ProjectID != a.projectID {
-			continue
-		}
-		result = append(result, contracts.CloneTeamTemplate(template))
-	}
-	return result
-}
-
-func (a *App) teamDefaultMembers() []contracts.TeamMemberDefinition {
-	profiles := contracts.EffectiveSubagentProfiles(a.state.Settings.Subagents)
-	profileID := "general-purpose"
-	if len(profiles) > 0 {
-		profileID = profiles[0].ID
-	}
-	return []contracts.TeamMemberDefinition{{Name: "Researcher", Role: "Research", ProfileID: profileID}}
-}
-
-func (a *App) openTeamSetup() {
-	if a.sessionID == "" {
-		return
-	}
-	goal := a.currentSession().Title
-	a.teamUI = teamUIState{open: true, name: a.t("New team"), goal: goal, instructions: goal, scope: "project", members: a.teamDefaultMembers()}
-	a.dispatch(contracts.Command{Kind: "team.template.list", SessionID: a.sessionID, ProjectID: a.projectID, Team: &contracts.TeamCommand{
-		SessionID: a.sessionID, ProjectID: a.projectID, Scope: "", Action: "list",
-	}})
-	if templates := a.teamTemplatesForProject(); len(templates) > 0 {
-		template := templates[0]
-		a.teamUI.templateID = template.ID
-		a.teamUI.name = template.Name
-		a.teamUI.goal = template.Description
-		a.teamUI.instructions = template.Instructions
-		if a.teamUI.instructions == "" {
-			a.teamUI.instructions = template.Description
-		}
-		a.teamUI.members = slices.Clone(template.Members)
-		if len(a.teamUI.members) == 0 {
-			a.teamUI.members = a.teamDefaultMembers()
+func teamTaskProgress(run contracts.TeamRun) (completed, total int) {
+	total = len(run.Tasks)
+	for _, task := range run.Tasks {
+		if teamTaskStatus(task.Status) == "Completed" {
+			completed++
 		}
 	}
-}
-
-func (a *App) applyTeamTemplate(id string) {
-	for _, template := range a.teamTemplatesForProject() {
-		if template.ID != id {
-			continue
-		}
-		a.teamUI.name = template.Name
-		a.teamUI.goal = template.Description
-		a.teamUI.instructions = template.Instructions
-		if a.teamUI.instructions == "" {
-			a.teamUI.instructions = template.Description
-		}
-		a.teamUI.scope = template.Scope
-		if a.teamUI.scope == "" {
-			a.teamUI.scope = "project"
-		}
-		a.teamUI.members = slices.Clone(template.Members)
-		if len(a.teamUI.members) == 0 {
-			a.teamUI.members = a.teamDefaultMembers()
-		}
-		return
-	}
-}
-
-func (a *App) teamProfileOptions() []settingOption {
-	options := []settingOption{{value: "", label: "Use conversation model"}}
-	for _, profile := range contracts.EffectiveSubagentProfiles(a.state.Settings.Subagents) {
-		if profile.Disabled {
-			continue
-		}
-		name := profile.Name
-		if name == "" {
-			name = profile.ID
-		}
-		options = append(options, settingOption{value: profile.ID, label: name})
-	}
-	return options
-}
-
-func (a *App) teamMemberProfilePicker(c *ui.Context, key string, value *string) {
-	a.resourceSelect(c, key, "Member profile", value, a.teamProfileOptions())
-}
-
-func (a *App) teamComposerCard(c *ui.Context) {
-	if a.sessionID == "" {
-		return
-	}
-	run, ok := a.teamForSession(a.sessionID)
-	if !ok || teamStatusLabel(run.Status) == "Finished" || teamStatusLabel(run.Status) == "Ended" {
-		prompt := "Delegate this conversation to a team"
-		button := "Build team"
-		if ok {
-			prompt = "Start another team for this conversation"
-			button = "Build another team"
-		}
-		ui.Row(c.Key("team-setup-prompt")).FillWidth().Margin(0, 0, 8, 0).Padding(8, 12).
-			Radius(9).Border(1, a.palette.Border).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Box(c).Size(22, 22).Radius(7).Background(a.palette.Accent.Alpha(.12)).Center().Children(func() { icon(c, "bot", 14) })
-			ui.Text(c, tr(c, prompt)).Grow(1).MinWidth(0).SingleLine()
-			textButton(c.Key("team-setup-open"), tr(c, button)).OnClick(a.openTeamSetup)
-		})
-		return
-	}
-	// A running team's card is anchored to the user message that created it;
-	// keeping the composer prompt only for the pre-team state avoids duplicating
-	// the same durable run in two places.
+	return completed, total
 }
 
 func (a *App) teamTranscriptCard(c *ui.Context, message contracts.Message) {
@@ -311,6 +215,9 @@ func (a *App) teamRunCard(c *ui.Context, run contracts.TeamRun) {
 				ui.Text(c, tr(c, teamStatusLabel(run.Status))).FontSize(design.TextSize(c, design.TextSmall)).TextColor(teamStatusColor(a.palette, run.Status)).SingleLine()
 			})
 			ui.Text(c, fmt.Sprintf(tr(c, "%d members"), len(run.Members))).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).SingleLine()
+			if completed, total := teamTaskProgress(run); total > 0 {
+				ui.Text(c, fmt.Sprintf(tr(c, "Tasks %d/%d"), completed, total)).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).SingleLine()
+			}
 		})
 		if run.Goal != "" {
 			ui.Text(c, run.Goal).FillWidth().Wrap().TextColor(a.palette.Muted).MaxHeight(42)
@@ -328,7 +235,7 @@ func (a *App) teamRunCard(c *ui.Context, run contracts.TeamRun) {
 		}
 		ui.Row(c.Key("team-card-members:" + run.ID)).FillWidth().Gap(6).Wrap().Children(func() {
 			for _, member := range run.Members {
-				status := teamMemberStatus(member)
+				status := teamMemberStatusForRun(run, member)
 				ui.Row(c.Key("team-card-member:"+member.ID)).Padding(4, 7).Radius(6).Background(a.palette.Text.Alpha(.05)).Gap(5).AlignItems(ui.Center).Children(func() {
 					ui.Box(c).Size(6, 6).Radius(3).Background(teamStatusColor(a.palette, status)).Shrink(0)
 					ui.Text(c, member.Name).SingleLine().MaxWidth(150)
@@ -366,177 +273,6 @@ func (a *App) openTeamWorkspace(run contracts.TeamRun) {
 	if !a.rightExpanded {
 		a.toggleWorkspaceExpanded()
 	}
-}
-
-func (a *App) teamSetupDialog(c *ui.Context) {
-	state := &a.teamUI
-	if !state.open {
-		return
-	}
-	a.settingsEditorDialog(c, "team-setup-dialog", "Build team", &state.open, state.saving, 720, state.errorText, func() {
-		ui.Column(c).FillWidth().Gap(12).Children(func() {
-			controlTextInput(c.Key("team-name"), &state.name).Label(tr(c, "Team name")).Placeholder(tr(c, "Team name"))
-			controlTextArea(c.Key("team-goal"), &state.goal).Label(tr(c, "Team goal")).Placeholder(tr(c, "Describe what the team should accomplish")).Height(96)
-			controlTextArea(c.Key("team-instructions"), &state.instructions).Label(tr(c, "Instructions")).Placeholder(tr(c, "Describe how the team should work")).Height(100)
-			if templates := a.teamTemplatesForProject(); len(templates) > 0 {
-				var options []settingOption
-				options = append(options, settingOption{value: "", label: "Custom team"})
-				for _, template := range templates {
-					options = append(options, settingOption{value: template.ID, label: template.Name})
-				}
-				teamTemplateSelect(c, &state.templateID, options, func() { a.applyTeamTemplate(state.templateID) })
-			}
-			a.resourceSelect(c, "team-scope", "Template scope", &state.scope, []settingOption{{value: "project", label: "This project"}, {value: "global", label: "All projects"}})
-			ui.Row(c.Key("team-member-heading")).FillWidth().AlignItems(ui.Center).Children(func() {
-				ui.Text(c, tr(c, "Temporary members")).FontWeight(600).Grow(1)
-				ui.Text(c, tr(c, "These members are used only by this team")).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).SingleLine()
-			})
-			for i := range state.members {
-				a.teamMemberDefinitionRow(c, i, &state.members[i])
-			}
-			ui.Column(c.Key("team-member-add")).FillWidth().Padding(8).Gap(8).Radius(8).Border(1, a.palette.Border).Children(func() {
-				ui.Text(c, tr(c, "Add a temporary member")).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
-				ui.Row(c).FillWidth().Gap(8).Wrap().Children(func() {
-					controlTextInput(c.Key("team-new-member-name"), &state.newMember.Name).Label(tr(c, "Name")).Placeholder(tr(c, "Member name")).Grow(1)
-					controlTextInput(c.Key("team-new-member-role"), &state.newMember.Role).Label(tr(c, "Role")).Placeholder(tr(c, "Role")).Grow(1)
-				})
-				a.teamMemberProfilePicker(c, "team-new-member-profile", &state.newMember.ProfileID)
-				textButton(c.Key("team-add-member"), tr(c, "Add member")).Disabled(strings.TrimSpace(state.newMember.Name) == "").OnClick(func() {
-					member := state.newMember
-					member.Name, member.Role = strings.TrimSpace(member.Name), strings.TrimSpace(member.Role)
-					state.members = append(state.members, member)
-					state.newMember = contracts.TeamMemberDefinition{}
-				})
-			})
-			controlCheckbox(c.Key("team-save-template"), &state.saveTemplate, tr(c, "Save this team as a template"))
-		})
-	}, func() {
-		ui.Row(c).FillWidth().Justify(ui.End).Gap(8).Children(func() {
-			textButton(c.Key("team-setup-cancel"), tr(c, "Cancel")).OnClick(func() { state.open = false })
-			primaryButton(c.Key("team-setup-create"), tr(c, "Start team")).Disabled(strings.TrimSpace(state.name) == "" || strings.TrimSpace(state.goal) == "" || len(state.members) == 0).OnClick(a.createTeam)
-		})
-	})
-}
-
-func teamTemplateSelect(c *ui.Context, value *string, options []settingOption, changed func()) {
-	sel := controlSelect(c.Key("team-template-select"), value)
-	display := *value
-	for _, option := range options {
-		if option.value == display {
-			display = option.label
-			break
-		}
-	}
-	sel.Trigger.FillWidth().Label(tr(c, "Team template")).OnChange(changed).Children(func() {
-		ui.Text(c, tr(c, display)).Grow(1).MinWidth(0).SingleLine()
-		icon(c, "alt-arrow-down", 13)
-	})
-	sel.Popup(func(panel ui.Element) {
-		controlSelectPopup(c, panel).Children(func() {
-			for _, option := range options {
-				controlSelectItem(c, sel.Item(option.value)).Label(tr(c, "Team template") + " " + option.value).Children(func() { ui.Text(c, tr(c, option.label)) })
-			}
-		})
-	})
-}
-
-func (a *App) teamMemberDefinitionRow(c *ui.Context, index int, member *contracts.TeamMemberDefinition) {
-	state := &a.teamUI
-	ui.Column(c.Key(fmt.Sprintf("team-member-definition:%d", index))).FillWidth().Padding(8).Gap(8).Radius(8).Border(1, a.palette.Border).Children(func() {
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, fmt.Sprintf(tr(c, "Member %d"), index+1)).FontWeight(600).Grow(1)
-			inlineIconButton(c.Key(fmt.Sprintf("team-member-remove:%d", index)), "close", tr(c, "Remove member")).OnClick(func() {
-				state.members = append(state.members[:index], state.members[index+1:]...)
-			})
-		})
-		ui.Row(c).FillWidth().Gap(8).Wrap().Children(func() {
-			controlTextInput(c.Key(fmt.Sprintf("team-member-name:%d", index)), &member.Name).Label(tr(c, "Name")).Grow(1)
-			controlTextInput(c.Key(fmt.Sprintf("team-member-role:%d", index)), &member.Role).Label(tr(c, "Role")).Grow(1)
-		})
-		a.teamMemberProfilePicker(c, fmt.Sprintf("team-member-profile:%d", index), &member.ProfileID)
-	})
-}
-
-func (a *App) createTeam() {
-	state := &a.teamUI
-	if a.sessionID == "" || len(state.members) == 0 {
-		return
-	}
-	name, goal := strings.TrimSpace(state.name), strings.TrimSpace(state.goal)
-	if name == "" || goal == "" {
-		state.errorText = a.t("Enter a team name and goal.")
-		return
-	}
-	templateID := state.templateID
-	templateProjectID := ""
-	if state.scope == "project" {
-		templateProjectID = a.projectID
-	}
-	instructions := strings.TrimSpace(state.instructions)
-	if instructions == "" {
-		instructions = goal
-	}
-	template := contracts.TeamTemplate{ID: templateID, Name: name, Description: goal, Instructions: instructions, Scope: state.scope, ProjectID: templateProjectID, Members: slices.Clone(state.members)}
-	initialTask := contracts.TeamTask{ID: "team-task-" + rand.Text(), Title: goal, Status: "pending"}
-	teamCommand := contracts.TeamCommand{
-		SessionID: a.sessionID, ProjectID: a.projectID, Name: name, Goal: goal, Scope: state.scope, TemplateID: templateID,
-		MessageID: a.latestUserMessageID(a.sessionID), Template: &template, TaskID: initialTask.ID, Task: &initialTask, Action: "create",
-	}
-	if state.saveTemplate {
-		template.ID = "team-template-" + strings.ToLower(rand.Text())
-		teamCommand.TemplateID = template.ID
-		teamCommand.Template = &template
-		state.pendingTemplate = &template
-	}
-	state.pendingCreate = &teamCommand
-	state.saving, state.errorText = true, ""
-	if state.pendingTemplate != nil {
-		a.dispatch(contracts.Command{Kind: "team.template.save", SessionID: a.sessionID, ProjectID: templateProjectID, Team: &contracts.TeamCommand{
-			SessionID: a.sessionID, ProjectID: templateProjectID, Scope: state.scope, Template: state.pendingTemplate, Action: "save",
-		}})
-		return
-	}
-	a.dispatch(contracts.Command{Kind: "team.create", SessionID: a.sessionID, ProjectID: a.projectID, Team: state.pendingCreate})
-}
-
-// teamCommandFinished serializes the optional template save before the team
-// create. This keeps a failed template write visible in the form instead of
-// starting a run that claims to have been saved as a template.
-func (a *App) teamCommandFinished(command contracts.Command, err error) {
-	a.teamTemplateSettingsCommandFinished(command, err)
-	state := &a.teamUI
-	if command.Kind == "team.template.save" && state.pendingTemplate != nil {
-		if err != nil {
-			state.errorText, state.saving = err.Error(), false
-			state.pendingTemplate, state.pendingCreate = nil, nil
-			return
-		}
-		state.pendingTemplate = nil
-		if state.pendingCreate != nil {
-			create := *state.pendingCreate
-			a.dispatch(contracts.Command{Kind: "team.create", SessionID: create.SessionID, ProjectID: create.ProjectID, Team: &create})
-		}
-		return
-	}
-	if command.Kind == "team.create" && state.pendingCreate != nil {
-		if err != nil {
-			state.errorText, state.saving = err.Error(), false
-			state.pendingCreate = nil
-			return
-		}
-		state.open, state.saving = false, false
-		state.pendingCreate = nil
-	}
-}
-
-func (a *App) latestUserMessageID(sessionID string) string {
-	messages := a.state.Messages[sessionID]
-	for i := len(messages) - 1; i >= 0; i-- {
-		if messages[i].Role == "user" && messages[i].ID != "" {
-			return messages[i].ID
-		}
-	}
-	return ""
 }
 
 func (a *App) sidebarTeamStatus(c *ui.Context, run contracts.TeamRun) {
@@ -630,7 +366,7 @@ func (a *App) teamWorkspaceMembers(c *ui.Context, run contracts.TeamRun) {
 		}
 		for _, member := range run.Members {
 			member := member
-			status := teamMemberStatus(member)
+			status := teamMemberStatusForRun(run, member)
 			row := controlRowButton(c.Key("team-member-row:" + member.ID)).FillWidth().Label(member.Name).Gap(8)
 			if member.SessionID != "" {
 				row.OnClick(func() { a.workspace.OpenSession(member.SessionID) })
@@ -795,6 +531,34 @@ func (a *App) teamTaskDependencyNames(run contracts.TeamRun, dependencyIDs []str
 	return strings.Join(names, ", ")
 }
 
+func (a *App) teamParticipantName(run contracts.TeamRun, participant string) string {
+	participant = strings.TrimSpace(participant)
+	if participant == "" {
+		return ""
+	}
+	if participant == run.SessionID {
+		return a.t("Team lead")
+	}
+	switch participant {
+	case "lead":
+		return a.t("Team lead")
+	case "user":
+		return a.t("User")
+	case "*":
+		return a.t("All members")
+	}
+	for _, member := range run.Members {
+		if member.ID != participant && member.SessionID != participant {
+			continue
+		}
+		if name := strings.TrimSpace(member.Name); name != "" {
+			return name
+		}
+		return participant
+	}
+	return participant
+}
+
 func (a *App) createTeamTask(run contracts.TeamRun) {
 	title := strings.TrimSpace(a.teamUI.taskTitle)
 	if title == "" {
@@ -825,11 +589,13 @@ func (a *App) teamWorkspaceMessages(c *ui.Context, run contracts.TeamRun) {
 			return
 		}
 		for _, message := range run.Messages {
+			from := a.teamParticipantName(run, message.From)
+			to := a.teamParticipantName(run, message.To)
 			ui.Column(c.Key("team-message:"+message.ID)).FillWidth().Gap(2).Padding(6, 8).Radius(7).Background(a.palette.Text.Alpha(.04)).Children(func() {
 				ui.Row(c).FillWidth().Gap(6).Children(func() {
-					ui.Text(c, message.From).FontWeight(500).SingleLine()
-					if message.To != "" {
-						ui.Text(c, "→ "+message.To).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).SingleLine()
+					ui.Text(c, from).FontWeight(500).SingleLine()
+					if to != "" {
+						ui.Text(c, "→ "+to).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).SingleLine()
 					}
 					if !message.At.IsZero() {
 						ui.Text(c, i18n.MessageTime(a.state.Settings.General.Language, message.At, a.now())).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).SingleLine()

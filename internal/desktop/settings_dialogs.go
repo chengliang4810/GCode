@@ -56,9 +56,6 @@ func (a *App) settingsRemovalDialog(c *ui.Context) {
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(8).Children(func() {
 			textButton(c.Key("settings-remove-cancel"), tr(c, "Cancel")).OnClick(func() {
 				state.Open = false
-				if state.Kind == "team-template" {
-					a.teamTemplatesUI.pendingDelete = nil
-				}
 			})
 			textButton(c.Key("settings-remove-confirm-action"), tr(c, "Remove")).Label(tr(c, "Confirm delete")).OnClick(func() {
 				state.Open = false
@@ -82,13 +79,6 @@ func (a *App) settingsRemovalDialog(c *ui.Context) {
 					a.state.Settings.Hooks = slices.DeleteFunc(contracts.CloneHookRules(a.state.Settings.Hooks),
 						func(rule contracts.HookRule) bool { return rule.ID == state.ID })
 					a.saveSettings()
-				case "team-template":
-					if template := a.teamTemplatesUI.pendingDelete; template != nil {
-						clone := contracts.CloneTeamTemplate(*template)
-						a.dispatch(contracts.Command{Kind: "team.template.delete", SessionID: a.sessionID, ProjectID: clone.ProjectID, Team: &contracts.TeamCommand{
-							SessionID: a.sessionID, ProjectID: clone.ProjectID, Scope: clone.Scope, TemplateID: clone.ID, Template: &clone, Action: "delete",
-						}})
-					}
 				}
 			})
 		})
@@ -96,6 +86,9 @@ func (a *App) settingsRemovalDialog(c *ui.Context) {
 }
 
 func (a *App) selectSettingsSection(section string) {
+	if section == "Team templates" && a.section != section {
+		a.teamTemplatesUI.loadedKey = ""
+	}
 	if a.section == "Personalization" && section != a.section && a.agentsDraft != a.agentsSaved {
 		a.saveGlobalAgentsDraft()
 	}
@@ -131,7 +124,6 @@ func (a *App) selectSettingsSection(section string) {
 	state.mcpEnv, state.mcpHeaders, state.mcpJSON = "", "", ""
 	state.pendingHookSave, state.pendingSubagentSave = nil, nil
 	a.settingsRemoval.Open = false
-	a.teamTemplatesUI.pendingDelete = nil
 	a.settingsImport = settingsImportState{}
 	a.providerImport = providerImportState{}
 	a.providerExport = providerExportState{}
