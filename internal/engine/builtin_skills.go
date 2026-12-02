@@ -11,7 +11,7 @@ import (
 var builtinSkillFiles embed.FS
 
 func (r *runtimeResources) loadBuiltinSkills() error {
-	for _, name := range []string{"skill-creator", "plugin-creator"} {
+	for _, name := range []string{"skill-creator", "plugin-creator", "agent-creator"} {
 		source := "builtin_skills/" + name + "/SKILL.md"
 		data, err := builtinSkillFiles.ReadFile(source)
 		if err != nil {

@@ -22,6 +22,7 @@ func TestBuiltinCreatorSkillsOnCleanHost(t *testing.T) {
 	for name, expected := range map[string]string{
 		"skill-creator":  ".agents/skills/<name>/SKILL.md",
 		"plugin-creator": ".claude-plugin/marketplace.json",
+		"agent-creator":  ".agents/agents/<name>.md",
 	} {
 		t.Run(name, func(t *testing.T) {
 			if !strings.Contains(resources.instructions(), "\n- "+name+":") {

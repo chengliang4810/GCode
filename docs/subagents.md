@@ -7,6 +7,9 @@ ZCode 的工作流、`ListModels`、`subagent_model` 和 `$level` 语法不在�
 
 ## 设置与选择
 
+在对话中输入 `/agent-creator <需求>`，可以创建或修改项目级、全局的子 Agent 文件。
+未指定范围时，内置技能默认创建项目级文件。
+
 也可以直接创建 Markdown 文件。个人全局文件放在 GCode 固定配置目录的
 `agents/`（默认 `~/.gcode/agents/`），项目文件放在 `.agents/agents/`。
 例如 `.agents/agents/reviewer.md`：
