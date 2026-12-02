@@ -246,6 +246,29 @@ func TestComposerFooterRefSwitchErrorRetainsMenuAndRetry(t *testing.T) {
 	}
 }
 
+func TestComposerFooterRefPickerThirdRowIsMouseReachableAt900x600(t *testing.T) {
+	a := footerGitTestApp(t, "switch-error")
+	tt := ui.NewTester(a.View, 900, 600)
+	if err := tt.Click(a.t("Select ref")); err != nil {
+		t.Fatal(err)
+	}
+
+	third, ok := tt.Find(a.t("Ref ") + "fieldnotes/settings-search")
+	if !ok || third.W <= 0 || third.H <= 0 {
+		t.Fatalf("third branch is not mouse reachable at 900x600: rect=%+v texts=%v", third, tt.Texts())
+	}
+	tt.ClickAt(third.X+third.W/2, third.Y+third.H/2)
+	if !a.footerGit.RefOpen || a.footerGit.SwitchError == "" || a.state.Projects[0].Branch != "main" {
+		t.Fatalf("failed third-row switch lost recovery state: %+v project=%q", a.footerGit, a.state.Projects[0].Branch)
+	}
+	if err := tt.Click(a.t("Ref ") + "main"); err != nil {
+		t.Fatal(err)
+	}
+	if a.footerGit.RefOpen || a.footerGit.SwitchError != "" {
+		t.Fatalf("current-ref recovery did not close the picker: %+v", a.footerGit)
+	}
+}
+
 func TestComposerFooterUncheckSwitchFailureKeepsActualBranch(t *testing.T) {
 	a := footerGitTestApp(t, "switch-error")
 	tt := footerGitTester(a)

@@ -523,7 +523,10 @@ func (a *App) footerRefPopover(c *ui.Context, anchor ui.Element) {
 				// pickers.rs caps the filtered rows and keyboard cursor at 300.
 				f.Cursor = max(0, min(f.Cursor, min(len(rows), 300)-1))
 				f.CursorRef = rows[f.Cursor].Name
-				ui.Scroll(c).FillWidth().MaxHeight(max(float32(0), min(budget-144, 224))).Gap(2).Children(func() {
+				// Leave room for the 32-DIP search field and the card's inset.
+				// The list can shrink further when an error or result count is shown.
+				listBudget := max(float32(0), min(budget-42, 224))
+				ui.Scroll(c).FillWidth().MaxHeight(listBudget).MinHeight(0).Shrink(1).Gap(2).Children(func() {
 					for i, row := range rows[:min(len(rows), 300)] {
 						row := row
 						b := ui.ButtonBase(c.Key(row.Name)).FillWidth().Height(32).Padding(0, 8).Gap(8).Radius(7).Justify(ui.Start).Label(tr(c, "Ref ") + row.Name).Disabled(f.Switching != "" || f.PendingRef != "")
