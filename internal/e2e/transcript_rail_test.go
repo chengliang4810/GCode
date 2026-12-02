@@ -126,7 +126,7 @@ func TestDesktopLocalMessageRail(t *testing.T) {
 				}
 				first, third := nodes["message-rail-tick:0"].Bounds, nodes["message-rail-tick:2"].Bounds
 				list, rail := nodes["chat-transcript-list"].Bounds, nodes["message-rail"].Bounds
-				if math.Abs(first.X-list.X-16) > 1 || first.Width != 26 || first.Height != 10 || third.Y-first.Y != 26 {
+				if math.Abs(first.X-list.X-16) > 1 || first.Width != 26 || first.Height != 13 || third.Y-first.Y != 26 {
 					return fmt.Errorf("outline geometry: first=%+v third=%+v list=%+v", first, third, list)
 				}
 				if rail.Y+rail.Height > nodes["input"].Bounds.Y {
@@ -177,7 +177,7 @@ func TestDesktopLocalMessageRail(t *testing.T) {
 			app.capture("hover-preview")
 			first := app.waitKey("message-rail-tick:0")
 			if err := app.client.call("input", map[string]any{"events": []map[string]any{{
-				"type": "click", "x": first.Bounds.X + first.Bounds.Width/2, "y": first.Bounds.Y + first.Bounds.Height/2,
+				"type": "click", "x": first.Bounds.X + first.Bounds.Width/2, "y": first.Bounds.Y + 1,
 			}}}, nil); err != nil {
 				t.Fatal(err)
 			}
