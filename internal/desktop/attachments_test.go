@@ -273,3 +273,27 @@ func TestNativeFileDropTargetsTheComposer(t *testing.T) {
 		t.Fatal("titlebar accepted composer file drop")
 	}
 }
+
+func TestClippedAttachmentNameCanBeReadInFull(t *testing.T) {
+	a := testApp(t, "default")
+	name := "2026 quarterly delivery - production handoff and verification notes - configuration screenshots from engineering and operations.md"
+	path := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(path, []byte("# Review\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	tt := ui.NewTester(a.View, 900, 600)
+	message, ok := tt.Find("Message")
+	if !ok || !tt.DropFiles(message.X+10, message.Y+10, path) {
+		t.Fatal("composer did not accept the attachment")
+	}
+	tt.Frame()
+	label, ok := tt.Find(name)
+	if !ok || label.W <= 0 {
+		t.Fatal("missing attachment name")
+	}
+	tt.Move(label.X+label.W/2, label.Y+label.H/2)
+	tt.Advance(time.Second)
+	if _, ok := tt.AccessByRole(ui.RoleTooltip, name); !ok {
+		t.Fatal("clipped attachment name has no complete-name tooltip")
+	}
+}

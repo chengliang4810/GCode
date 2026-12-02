@@ -410,7 +410,8 @@ func (a *App) attachmentChip(c *ui.Context, item contracts.Attachment, removable
 		} else {
 			icon(c, "document", 14)
 		}
-		ui.Text(c, item.Name).FontSize(design.TextSize(c, design.TextSmall)).SingleLine()
+		name := ui.Text(c, item.Name).FontSize(design.TextSize(c, design.TextSmall)).SingleLine().TruncateMiddle()
+		ui.TooltipWhenTruncated(name, name, item.Name)
 		if item.Status == "uploading" || item.Status == "transferring" {
 			ui.Spinner(c).Size(12, 12)
 		}
