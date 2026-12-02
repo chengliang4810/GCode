@@ -6,12 +6,15 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
+	"gcode/internal/assets"
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"github.com/egoist/mygo/ui"
@@ -59,6 +62,36 @@ func TestTabStripSourceControlGeometry(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestTabStripSizesTitlesUsingWindowTypography(t *testing.T) {
+	if err := assets.RegisterFonts(); err != nil {
+		t.Fatal(err)
+	}
+	for _, title := range []string{"README.md", "diagram.png", strings.Repeat("目录/", 20) + "report.md"} {
+		t.Run(title, func(t *testing.T) {
+			s, _, _ := testWorkspace(t)
+			s.choose("file", "tab-file", title)
+			var measuredWidth float32
+			tt := ui.NewTester(func(c *ui.Context) {
+				theme := s.palette().UI()
+				c.SetTheme(theme)
+				c.Root().Font(theme.Font).FontSize(theme.FontSize)
+				design.ApplyReferenceTypography(c)
+				measuredWidth, _ = c.MeasureText(0, ui.Span{
+					Text: title, Size: design.TextSize(c, design.TextBase),
+					Features: design.ReferenceFontFeatures(), Lang: c.Locale(),
+				})
+				ui.Column(c).Fill().Children(func() { s.TabStrip(c, false) })
+			}, 520, 80)
+			bounds, ok := tt.Find(title)
+			const chromeWidth = 2*tabPadding + 2*tabGap + tabIconSlot + tabCloseSlot
+			want := min(maxTabWidth, max(minTabWidth, float32(math.Ceil(float64(measuredWidth)))+chromeWidth))
+			if !ok || bounds.W != want {
+				t.Fatalf("tab width=%g, want %g with the window's typography", bounds.W, want)
+			}
+		})
 	}
 }
 

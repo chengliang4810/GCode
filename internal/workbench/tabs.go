@@ -86,7 +86,9 @@ func (s *State) TabStrip(c *ui.Context, expanded bool) {
 			parts.List.Gap(4).Children(func() {
 				for i, tab := range s.tabs {
 					title := s.tabTitle(tab)
-					textWidth, _ := c.MeasureText(0, ui.Span{Text: title, Size: fontSize})
+					textWidth, _ := c.MeasureText(0, ui.Span{
+						Text: title, Size: fontSize, Features: design.ReferenceFontFeatures(), Lang: c.Locale(),
+					})
 					const chromeWidth = 2*tabPadding + 2*tabGap + tabIconSlot + tabCloseSlot
 					width := min(maxTabWidth, max(minTabWidth, float32(math.Ceil(float64(textWidth)))+chromeWidth))
 					// Keep close beside the semantic tab: MyGo treats tabs as
