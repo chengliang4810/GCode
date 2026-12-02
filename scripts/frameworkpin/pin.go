@@ -55,6 +55,7 @@ var patchChain = []Patch{
 	{Path: "patches/mygo-v0.10.0-25-performance-lifetimes.patch", SHA256: "03112e738ae79300d129f403bc7c5bd45df85d1a7108792e39400c785405f8b9"},
 	{Path: "patches/mygo-v0.10.0-26-truncated-text-tooltip.patch", SHA256: "01cea039533ee9f90dc6cb85474e79662c44d9d7643e0e5992471d0d2ef09e58"},
 	{Path: "patches/mygo-v0.10.0-27-agent-instructions.patch", SHA256: "1f8b6b4a49830e936b4cbf0f7dad397959cda6a19abbf447a02035fd7a85807d"},
+	{Path: "patches/mygo-v0.10.0-28-list-nonsticky-headers.patch", SHA256: "b023412623bbc9728ed247c9e230072d39cf0e8779a0493a616ab04f40b7c423"},
 }
 
 type Patch struct {

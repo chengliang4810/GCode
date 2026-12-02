@@ -4,7 +4,7 @@
 
 ## 补丁核对与应用顺序
 
-24 项补丁按源码锁顺序重放，适配新版弹层尺寸、触屏合成事件、Windows WebView2 状态和字形批处理。构建身份之后还有列表无障碍防护与性能修订。
+25 项补丁按源码锁顺序重放，适配新版弹层尺寸、触屏合成事件、Windows WebView2 状态和字形批处理。构建身份之后还有列表无障碍防护与性能修订。
 
 | 顺序 | 功能 | v0.10.0 处理 |
 | --- | --- | --- |
@@ -32,6 +32,7 @@
 | 22 | [性能与输入订阅](../patches/mygo-v0.10.0-25-performance-lifetimes.patch) | 富文本显示正文与精确内容高度按文本版本、排版及组合状态缓存；跨段选择复用不变 spans 与拖拽工作 map；新增只因指针按下而唤醒构建的 InputPressActivity，完整 InputActivity 保留 tooltip 移动语义。新增只读 ScrolledBounds 用于自然高度表格的同帧可见行定位，保持 Bounds 语义；固定无边框 panel 的 WM_WINDOWPOSCHANGING 自行按 DPI 执行显式尺寸约束，避免 DefWindowProc 系统最小高度钳制，普通/可 resize 窗口保留原路由；包含生成 API、新回归与 `.30` 身份。 |
 | 23 | [文字省略提示](../patches/mygo-v0.10.0-26-truncated-text-tooltip.patch) | 仅当实际排版省略单行文字时启用全文提示。 |
 | 24 | [精简维护指令](../patches/mygo-v0.10.0-27-agent-instructions.patch) | 更新上游指令文件及树指纹，沿用框架运行时代码修订号。 |
+| 25 | [列表非吸顶标题](../patches/mygo-v0.10.0-28-list-nonsticky-headers.patch) | 补录侧栏已在使用的列表能力，恢复源码树的完整重放。 |
 
 ## 身份与重放
 
@@ -40,8 +41,12 @@
 锁包含上游模块校验和、补丁顺序与各补丁 SHA-256、源码文件数和树指纹。
 树指纹对 UTF-8 路径按字节排序，再逐项哈希 `路径 + NUL + 文件 SHA-256 十六进制 + LF`。
 
-从校验过的官方 v0.10.0 模块源码开始，设置 `core.autocrlf=false`，按锁内顺序执行 `git apply --check` 与 `git apply`，
-得到的文件集合及每个文件字节必须与当前 `third_party/mygo` 完全一致。
+从校验过的官方 v0.10.0 模块 zip 解压到临时目录，在解压出的模块根目录按锁内顺序应用补丁。使用补丁文件的绝对路径：
+
+- 补丁头以 `a/third_party/mygo/` 开头时，先执行 `git -c core.autocrlf=false apply -p3 --check <patch>`，再去掉 `--check` 应用。
+- 补丁头路径直接相对模块根目录时，同样先检查再应用，使用 `-p1`。
+
+回到 GCode 根目录，运行 `go run ./scripts/check-framework.go -fingerprint -fingerprint-path <模块根目录>`。重放结果的树指纹与文件数必须匹配源码锁。
 公开 API 包装在新增公开 API 的补丁之后生成。
 
 ```sh

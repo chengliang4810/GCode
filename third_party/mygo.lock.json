@@ -103,6 +103,10 @@
     {
       "path": "patches/mygo-v0.10.0-27-agent-instructions.patch",
       "sha256": "1f8b6b4a49830e936b4cbf0f7dad397959cda6a19abbf447a02035fd7a85807d"
+    },
+    {
+      "path": "patches/mygo-v0.10.0-28-list-nonsticky-headers.patch",
+      "sha256": "b023412623bbc9728ed247c9e230072d39cf0e8779a0493a616ab04f40b7c423"
     }
   ]
 }
