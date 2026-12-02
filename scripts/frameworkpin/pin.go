@@ -25,7 +25,7 @@ const (
 	Replacement     = "./third_party/mygo"
 	UpstreamSum     = "h1:HpLUrlh6WES+4VYbz5K0TvUSw/v8PSdjT/ttiUYrBFM="
 
-	ExpectedTreeSHA256 = "7158f31b86ae1f78594bafc43a2c31a9ebf8a0a9e699b26f1c83024d16613156"
+	ExpectedTreeSHA256 = "a7d3ee060b4952cd14698245edc12fc7598323569e404fda441d83715fe10ec6"
 )
 
 // patchChain lists the reviewed local patches in application order over
@@ -54,6 +54,7 @@ var patchChain = []Patch{
 	{Path: "patches/mygo-v0.10.0-24-list-state-a11y-guard.patch", SHA256: "374af148dc024bf82fe0b916f412684963747b0fa4cbee7d64678d17b1dbbe29"},
 	{Path: "patches/mygo-v0.10.0-25-performance-lifetimes.patch", SHA256: "03112e738ae79300d129f403bc7c5bd45df85d1a7108792e39400c785405f8b9"},
 	{Path: "patches/mygo-v0.10.0-26-truncated-text-tooltip.patch", SHA256: "01cea039533ee9f90dc6cb85474e79662c44d9d7643e0e5992471d0d2ef09e58"},
+	{Path: "patches/mygo-v0.10.0-27-agent-instructions.patch", SHA256: "1f8b6b4a49830e936b4cbf0f7dad397959cda6a19abbf447a02035fd7a85807d"},
 }
 
 type Patch struct {

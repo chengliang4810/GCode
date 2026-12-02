@@ -5,7 +5,7 @@
   "upstreamSum": "h1:HpLUrlh6WES+4VYbz5K0TvUSw/v8PSdjT/ttiUYrBFM=",
   "revision": "rcode-native-ui.31",
   "sourceDir": "third_party/mygo",
-  "treeSha256": "7158f31b86ae1f78594bafc43a2c31a9ebf8a0a9e699b26f1c83024d16613156",
+  "treeSha256": "a7d3ee060b4952cd14698245edc12fc7598323569e404fda441d83715fe10ec6",
   "fileCount": 3051,
   "patches": [
     {
@@ -99,6 +99,10 @@
     {
       "path": "patches/mygo-v0.10.0-26-truncated-text-tooltip.patch",
       "sha256": "01cea039533ee9f90dc6cb85474e79662c44d9d7643e0e5992471d0d2ef09e58"
+    },
+    {
+      "path": "patches/mygo-v0.10.0-27-agent-instructions.patch",
+      "sha256": "1f8b6b4a49830e936b4cbf0f7dad397959cda6a19abbf447a02035fd7a85807d"
     }
   ]
 }

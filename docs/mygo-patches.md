@@ -4,7 +4,7 @@
 
 ## 补丁核对与应用顺序
 
-23 项补丁按源码锁顺序重放，适配新版弹层尺寸、触屏合成事件、Windows WebView2 状态和字形批处理。构建身份之后还有列表无障碍防护与性能修订。
+24 项补丁按源码锁顺序重放，适配新版弹层尺寸、触屏合成事件、Windows WebView2 状态和字形批处理。构建身份之后还有列表无障碍防护与性能修订。
 
 | 顺序 | 功能 | v0.10.0 处理 |
 | --- | --- | --- |
@@ -31,6 +31,7 @@
 | 21 | [列表无障碍防护](../patches/mygo-v0.10.0-24-list-state-a11y-guard.patch) | 保护列表状态释放后的无障碍读取。 |
 | 22 | [性能与输入订阅](../patches/mygo-v0.10.0-25-performance-lifetimes.patch) | 富文本显示正文与精确内容高度按文本版本、排版及组合状态缓存；跨段选择复用不变 spans 与拖拽工作 map；新增只因指针按下而唤醒构建的 InputPressActivity，完整 InputActivity 保留 tooltip 移动语义。新增只读 ScrolledBounds 用于自然高度表格的同帧可见行定位，保持 Bounds 语义；固定无边框 panel 的 WM_WINDOWPOSCHANGING 自行按 DPI 执行显式尺寸约束，避免 DefWindowProc 系统最小高度钳制，普通/可 resize 窗口保留原路由；包含生成 API、新回归与 `.30` 身份。 |
 | 23 | [文字省略提示](../patches/mygo-v0.10.0-26-truncated-text-tooltip.patch) | 仅当实际排版省略单行文字时启用全文提示。 |
+| 24 | [精简维护指令](../patches/mygo-v0.10.0-27-agent-instructions.patch) | 更新上游指令文件及树指纹，沿用框架运行时代码修订号。 |
 
 ## 身份与重放
 
