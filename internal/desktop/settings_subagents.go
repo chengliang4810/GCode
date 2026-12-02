@@ -79,20 +79,18 @@ func (a *App) subagentSettings(c *ui.Context) {
 		if !contracts.IsBuiltinSubagent(profile.ID) {
 			continue
 		}
-		name, description := a.subagentDisplayText(profile)
-		if !matchesResource(query, profile.ID, profile.Name, profile.Description, name, description) {
+		id := profile.ID
+		if !matchesResource(query, id, profile.Description) {
 			continue
 		}
 		ui.Row(c.Key("subagent-row-"+profile.ID)).FillWidth().Wrap().AlignItems(ui.Center).Gap(8).Padding(10, 4).BorderWidth(0, 0, 1, 0).BorderColor(a.palette.Border).Children(func() {
-			controlRowButton(c).Grow(1).Width(180).MinWidth(0).Label(tr(c, "Edit subagent") + " " + name).OnClick(func() { a.editSubagent(&profile) }).Children(func() {
+			controlRowButton(c).Grow(1).Width(180).MinWidth(0).Label(tr(c, "Edit subagent") + " " + id).OnClick(func() { a.editSubagent(&profile) }).Children(func() {
 				ui.Column(c).MinWidth(0).Gap(3).Children(func() {
 					ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, name).FontWeight(500)
-						if contracts.IsBuiltinSubagent(profile.ID) {
-							ui.Text(c, tr(c, "Built-in")).FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Muted)
-						}
+						ui.Text(c, id).FontWeight(500)
+						ui.Text(c, tr(c, "Built-in")).FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Muted)
 					})
-					ui.Text(c, description).MinWidth(0).Wrap().FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Muted)
+					ui.Text(c, profile.Description).MinWidth(0).Wrap().FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Muted)
 				})
 			})
 			modelID, reasoning := "", ""
@@ -107,15 +105,15 @@ func (a *App) subagentSettings(c *ui.Context) {
 				a.storeSubagentProfile(profile)
 				a.saveSettings()
 			}
-			a.renderSubagentModelPicker(c, &modelID, name, 180, func() {
+			a.renderSubagentModelPicker(c, &modelID, id, 180, func() {
 				reasoning = defaultSubagentReasoning(a.subagentModelByID(modelID))
 				saveSelection()
 			})
 			if modelID != "" {
-				a.renderSubagentReasoning(c, a.subagentModelByID(modelID).ReasoningLevels, &reasoning, name, 112, saveSelection)
+				a.renderSubagentReasoning(c, a.subagentModelByID(modelID).ReasoningLevels, &reasoning, id, 112, saveSelection)
 			}
 			enabled := !profile.Disabled
-			a.controlSwitch(c.Key("enabled"), &enabled, tr(c, "Enable")+" "+name, false, func(enabled bool) {
+			a.controlSwitch(c.Key("enabled"), &enabled, tr(c, "Enable")+" "+id, false, func(enabled bool) {
 				profile.Disabled = !enabled
 				a.storeSubagentProfile(profile)
 				a.saveSettings()
@@ -129,22 +127,6 @@ func (a *App) subagentSettings(c *ui.Context) {
 			a.customSubagentForm(c)
 		}
 	}
-}
-
-func (a *App) subagentDisplayText(profile contracts.SubagentProfile) (string, string) {
-	for _, builtin := range contracts.DefaultSubagentProfiles() {
-		if profile.ID == builtin.ID {
-			name, description := profile.Name, profile.Description
-			if name == builtin.Name {
-				name = a.t(name)
-			}
-			if description == builtin.Description {
-				description = a.t(description)
-			}
-			return name, description
-		}
-	}
-	return profile.Name, profile.Description
 }
 
 func (a *App) storeSubagentProfile(profile contracts.SubagentProfile) {
@@ -167,7 +149,7 @@ func (a *App) subagentSettingsForm(c *ui.Context) {
 	a.settingsEditorDialog(c, "subagent-editor-dialog", title, &state.subagentOpen, a.capabilityUI.pendingSubagentSave != nil, 800, a.errorText, func() {
 		a.settingsCard(c, func() {
 			ui.Column(c).FillWidth().Padding(16).Gap(10).Children(func() {
-				controlTextInput(c.Key("subagent-name"), &state.subagent.Name).Label(tr(c, "Subagent name")).Placeholder(tr(c, "Name"))
+				ui.Text(c.Key("subagent-type-id"), tr(c, "Subagent type ID")+"  "+state.subagent.ID)
 				controlTextInput(c.Key("subagent-description"), &state.subagent.Description).Label(tr(c, "Subagent description")).Placeholder(tr(c, "Description"))
 				controlTextArea(c.Key("subagent-prompt"), &state.subagent.Prompt).Label(tr(c, "Subagent prompt")).Placeholder(tr(c, "Prompt")).Height(140)
 				useProject := !state.subagent.SkipProjectInstructions
@@ -230,9 +212,9 @@ func (a *App) subagentFormActions(c *ui.Context) {
 	state := &a.runtimeUI
 	ui.Row(c).FillWidth().Justify(ui.End).Gap(8).Children(func() {
 		textButton(c, tr(c, "Cancel")).OnClick(func() { state.subagentOpen = false })
-		primaryButton(c, tr(c, "Save")).Disabled(strings.TrimSpace(state.subagent.Name) == "" || strings.TrimSpace(state.subagent.Description) == "" || !a.subagentSelectionValid()).OnClick(func() {
+		primaryButton(c, tr(c, "Save")).Disabled(strings.TrimSpace(state.subagent.Description) == "" || !a.subagentSelectionValid()).OnClick(func() {
 			profile := state.subagent
-			profile.Name, profile.Description, profile.Prompt = strings.TrimSpace(profile.Name), strings.TrimSpace(profile.Description), strings.TrimSpace(profile.Prompt)
+			profile.Description, profile.Prompt = strings.TrimSpace(profile.Description), strings.TrimSpace(profile.Prompt)
 			profile.Model = nil
 			if state.subagentModel != "" {
 				profile.Model = &contracts.ModelSelection{ModelID: state.subagentModel, Reasoning: state.subagentReasoning}

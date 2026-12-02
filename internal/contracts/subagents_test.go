@@ -20,7 +20,7 @@ func TestEffectiveSubagentsIncludeBuiltinsAndOwnedOverrides(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			before := CloneSubagentProfiles(test.configured)
 			profiles := EffectiveSubagentProfiles(test.configured)
-			if len(profiles) < 4 || profiles[0].ID != "general-purpose" || profiles[1].ID != "Explore" || profiles[2].ID != "Plan" || profiles[3].ID != "claude" {
+			if len(profiles) < 3 || profiles[0].ID != "general-purpose" || profiles[1].ID != "Explore" || profiles[2].ID != "Plan" {
 				t.Fatal("built-in catalog disappeared")
 			}
 			if !IsBuiltinSubagent(profiles[0].ID) || IsBuiltinSubagent("review") {
@@ -57,6 +57,14 @@ func TestEffectiveSubagentsIncludeBuiltinsAndOwnedOverrides(t *testing.T) {
 				t.Fatal("effective profiles share mutable configuration or built-in catalog")
 			}
 		})
+	}
+}
+
+func TestRetiredClaudeSubagentIsNotExposed(t *testing.T) {
+	configured := []SubagentProfile{{ID: "claude", Name: "General", Description: "Old built-in"}}
+	profiles := EffectiveSubagentProfiles(configured)
+	if len(profiles) != 3 || IsBuiltinSubagent("claude") {
+		t.Fatalf("retired Claude subagent is still available: %+v", profiles)
 	}
 }
 

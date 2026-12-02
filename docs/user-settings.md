@@ -159,7 +159,7 @@ GCode 寓意「Go Code，去编码」，也代表构建它的 Go 语言。
 | 命令 | 名称、描述、参数提示、提示词；搜索、增删改、启停、刷新 | `/name 参数` 展开给模型，聊天显示原始输入；支持 `$ARGUMENTS`、从 `$0` 起的索引及声明的命名参数 |
 | 钩子 | 从共享事件定义生成事件目录；command/http/prompt/agent/mcp_tool，匹配、参数、超时、异步、条件及失败策略 | 使用 Claude 事件/输入输出契约执行；不支持的事件/类型组合明确提示并由执行器跳过 |
 
-内置子智能体类型为 `general-purpose`、`Explore`、`Plan`、`claude`。
+内置子智能体类型为 `general-purpose`、`Explore`、`Plan`。
 Explore 与 Plan 保持只读工具边界，自定义类型仍支持独立增删改。
 插件中的 `sonnet`、`opus`、`haiku` 和 `inherit` 在当前执行上下文中继承模型；
 明确指定子智能体类型时，优先采用用户为该类型保存的模型配置。
