@@ -58,6 +58,38 @@ func TestCaptionStaysInsideWindowDuringWorkspaceTakeover(t *testing.T) {
 	check("leaving")
 }
 
+func TestBrowserViewportMenuStaysUsableWhileWorkspaceExpands(t *testing.T) {
+	app := testApp(t, "default")
+	app.selectSession("chat-0")
+	app.sidebar, app.right, app.files = true, true, false
+	app.workspace.OpenBrowser("")
+	view := ui.NewTester(app.View, 900, 600)
+	if err := view.Click("Expand workspace"); err != nil {
+		t.Fatal(err)
+	}
+	view.Advance(64 * time.Millisecond)
+	if !app.panelAnimating(1) {
+		t.Fatal("expansion finished before the browser toolbar was exercised")
+	}
+	for _, name := range []string{"Reload page", "Device viewport", "Open in default browser"} {
+		bounds, ok := view.Find(name)
+		if !ok || bounds.X < 0 || bounds.W <= 0 || bounds.X+bounds.W > 900 {
+			t.Fatalf("%s escaped the viewport during expansion: %+v", name, bounds)
+		}
+	}
+	if err := view.Click("Device viewport"); err != nil {
+		t.Fatal(err)
+	}
+	const option = "iPhone 13 / 14 (390 × 844)"
+	if _, ok := view.AccessByRole(ui.RoleMenuItemRadio, option); !ok {
+		t.Fatal("click did not open the browser viewport menu during expansion")
+	}
+	view.Advance(500 * time.Millisecond)
+	if _, ok := view.AccessByRole(ui.RoleMenuItemRadio, option); !ok {
+		t.Fatal("browser viewport menu closed when the workspace finished expanding")
+	}
+}
+
 // Width tweens must preserve the pane's full-height layout on every frame,
 // including the footer's bottom anchor, rather than expanding vertically only
 // after the width has settled.

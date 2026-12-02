@@ -1381,26 +1381,27 @@ func (a *App) mainView(c *ui.Context) {
 			})
 		}
 		content := func() {
-			// Takeover takes the whole column once its widening tween has
-			// landed; until then the split shows the conversation leaving.
-			if a.fit.Right && a.rightExpanded && !a.panelAnimating(1) {
-				workspaceView()
+			takeover := a.workspaceTakeover()
+			if takeover || a.fit.Right && a.panelAnimating(1) && columns.Right > 0.5 {
+				workspaceWidth := columns.Right
+				if !a.rightExpanded {
+					workspaceWidth = a.panelContent[1]
+				}
+				// During expansion both ends of the toolbar follow the visible
+				// column. Keep the same control scope when it reaches full width.
+				ui.Row(c.Key("conversation-workspace-split")).Fill().AlignItems(ui.Stretch).Children(func() {
+					chat := ui.Column(c).Grow(1).MinWidth(0)
+					if !takeover {
+						chat.Children(conversation)
+					}
+					ui.Box(c).Width(columns.Right).Shrink(0).Clip().Children(func() {
+						ui.Box(c).Width(workspaceWidth).FillHeight().Shrink(0).Clip().Children(workspaceView)
+					})
+				})
 				return
 			}
 			if a.fit.Right && columns.Right > 0.5 {
 				chatWidth := columns.Chat
-				if a.panelAnimating(1) {
-					c.Key("conversation-workspace-split")
-					// A plain row paints the easing column all the way to zero;
-					// the split would stop ten DIPs short for its grip.
-					ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
-						ui.Column(c).Grow(1).Children(conversation)
-						ui.Box(c).Width(columns.Right).Shrink(0).Clip().Children(func() {
-							a.panelContentBox(c, 1, workspaceView)
-						})
-					})
-					return
-				}
 				// The conversation pane keeps at least its own minimum, and
 				// the pane beside it keeps at least the right pane's.
 				maxChat := columns.Chat + columns.Right - design.RightMin
