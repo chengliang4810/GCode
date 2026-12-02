@@ -86,6 +86,9 @@ func (e *Engine) prepareRuntimeResources(configRoot string, session contracts.Se
 
 func buildRuntimeResources(configRoot, runtimeRoot, cwd, sessionID string, bundles []plugins.Bundle, config map[string]map[string]string, profiles []contracts.SubagentProfile) (runtimeResources, error) {
 	r := runtimeResources{skills: map[string]runtimeSkill{}, configRoot: configRoot}
+	if err := r.loadBuiltinSkills(); err != nil {
+		return r, err
+	}
 	// Runtime storage belongs to the conversation root, independently of the
 	// fixed configuration and immutable plugin installation directories.
 	root, err := os.OpenRoot(runtimeRoot)
@@ -759,7 +762,11 @@ func (e *Engine) executeRuntimeSkill(ctx context.Context, session contracts.Sess
 		return output, err
 	}
 	e.skillInvoked(session.ID, run.id, skill)
-	return model.ToolOutput{Text: "Skill " + skill.name + "\nBase directory: " + filepath.Dir(skill.component.Path) + "\n\n" + text}, nil
+	header := "Skill " + skill.name
+	if skill.component.Path != "" {
+		header += "\nBase directory: " + filepath.Dir(skill.component.Path)
+	}
+	return model.ToolOutput{Text: header + "\n\n" + text}, nil
 }
 
 func (e *Engine) skillInvoked(sessionID, runID string, skill runtimeSkill) {
