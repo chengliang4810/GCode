@@ -528,7 +528,7 @@ func controlSelectItem(c *ui.Context, item ui.Element) ui.Element {
 	// definition even for numeric, string and enum selects.
 	s := design.Controls()
 	item.Padding(s.OptionPaddingY, s.OptionPaddingX).
-		Radius(s.OptionRadius)
+		Gap(s.ButtonGap).Radius(s.OptionRadius)
 	if item.Highlighted() {
 		item.Background(c.Theme().SurfaceHover)
 	}
