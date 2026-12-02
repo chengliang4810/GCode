@@ -96,7 +96,7 @@ func (a *composerController) normalizeReasoning() {
 	model := a.selectedModel()
 	if a.state.Runtime != nil {
 		if a.reasoning == "" && len(model.ReasoningLevels) > 0 {
-			a.reasoning = model.ReasoningLevels[len(model.ReasoningLevels)-1]
+			a.reasoning = model.ReasoningLevels[0]
 		}
 		return
 	}
