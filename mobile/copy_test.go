@@ -56,16 +56,18 @@ func holdMessage(tt *ui.Tester, body ui.Rect) {
 
 func chooseMessageCopy(t *testing.T, tt *ui.Tester, a *app) {
 	t.Helper()
-	if err := tt.Click(a.t("Copy message")); err != nil {
-		t.Fatalf("missing copy item: %v, texts %v", err, tt.Texts())
+	entry, ok := tt.AccessByRole(ui.RoleMenuItem, a.t("Copy message"))
+	if !ok {
+		t.Fatalf("missing copy menu item: %v", tt.AccessAll())
 	}
+	tt.ClickAt(entry.Bounds.X+entry.Bounds.W/2, entry.Bounds.Y+entry.Bounds.H/2)
 }
 
 func TestCopyEntryCopiesOnlyItsOwnMessageOnTouch(t *testing.T) {
 	a := twoMessages(t)
 	tt := build(t, a)
-	if tt.HasText(a.t("Copy message")) {
-		t.Fatalf("the conversation has a persistent copy action: %v", tt.Texts())
+	if _, ok := tt.AccessByRole(ui.RoleMenuItem, a.t("Copy message")); ok {
+		t.Fatalf("the conversation has an open copy menu: %v", tt.AccessAll())
 	}
 	holdMessage(tt, copyMessageEntry(t, tt, a, "You"))
 	chooseMessageCopy(t, tt, a)
@@ -80,22 +82,32 @@ func TestCopyEntryCopiesOnlyItsOwnMessageOnTouch(t *testing.T) {
 }
 
 func TestCopyEntryOpensFromKeyboardFocus(t *testing.T) {
-	a := twoMessages(t)
-	tt := build(t, a)
-	label := a.t("GCode") + " " + a.t("Message")
-	for range 12 {
-		tt.Key(0, ui.KeyTab)
-		node, ok := tt.AccessByRole(ui.RoleGroup, label)
-		if ok && node.Focused {
-			tt.Key(0, ui.KeyEnter)
-			chooseMessageCopy(t, tt, a)
-			if got := tt.Clipboard(); got != "I fixed the build." {
-				t.Fatalf("keyboard copy kept %q on the clipboard", got)
+	for name, tc := range map[string]struct {
+		key  ui.Key
+		mods ui.Modifiers
+	}{
+		"context-menu-key": {key: ui.KeyContextMenu},
+		"shift-f10":        {key: ui.KeyF10, mods: ui.Shift},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := twoMessages(t)
+			tt := build(t, a)
+			for range 16 {
+				tt.Key(0, ui.KeyTab)
+				node, ok := tt.AccessByRole(ui.RoleGroup, a.t("GCode")+" "+a.t("Message"))
+				if ok && node.Focused {
+					tt.Key(tc.mods, tc.key)
+					tt.Frame()
+					chooseMessageCopy(t, tt, a)
+					if got := tt.Clipboard(); got != "I fixed the build." {
+						t.Fatalf("keyboard copy kept %q on the clipboard", got)
+					}
+					return
+				}
 			}
-			return
-		}
+			t.Fatal("Tab did not reach the assistant message")
+		})
 	}
-	t.Fatal("Tab did not reach the assistant message")
 }
 
 // A tap says what it did, in the place the finger was, and goes back to

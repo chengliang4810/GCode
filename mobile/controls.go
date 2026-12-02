@@ -610,8 +610,7 @@ func assistantMessage(c *ui.Context, k tokens, body string, streaming bool) ui.E
 
 func messageCopyMenu(c *ui.Context, k tokens, body ui.Element, accessible, label string, open *bool, copyMessage func()) {
 	body.Role(ui.RoleGroup).Label(accessible).Description(label).Focusable().HasPopup(ui.PopupMenu)
-	held, activated := body.LongPressed(), body.Clicked()
-	if held || activated {
+	if body.LongPressed() {
 		*open = true
 	}
 	menu := ui.ContextMenuBase(c, body, open)
