@@ -140,8 +140,13 @@ func (a *App) automationPage(c *ui.Context) {
 			list.Children(func() {
 				ui.Row(c).FillWidth().Gap(4).Wrap().Children(func() {
 					for _, option := range []struct{ value, label string }{{"", "All"}, {"active", "Active"}, {"paused", "Paused"}} {
-						option := option
-						textButton(c.Key("automation-filter-"+option.value), tr(c, option.label)).OnClick(func() { s.Filter = option.value })
+						label, active := tr(c, option.label), s.Filter == option.value
+						variant := buttonPlain
+						if active {
+							variant = buttonSecondary
+						}
+						controlButton(c.Key("automation-filter-"+option.value), label, variant).Checked(active).
+							Children(func() { ui.Text(c, label).SingleLine() }).OnClick(func() { s.Filter = option.value })
 					}
 				})
 				ui.Scroll(c.Key("automation-task-list")).Grow(1).FillWidth().Gap(8).Children(func() {
@@ -166,7 +171,14 @@ func (a *App) automationPage(c *ui.Context) {
 						})
 					}
 					if len(jobs) == 0 {
-						ui.Text(c, tr(c, "No automations")).TextColor(c.Theme().TextMuted).Wrap()
+						label := "No automations"
+						switch s.Filter {
+						case "active":
+							label = "No active automations"
+						case "paused":
+							label = "No paused automations"
+						}
+						ui.Text(c, tr(c, label)).TextColor(c.Theme().TextMuted).Wrap()
 					}
 				})
 			})
@@ -178,8 +190,6 @@ func (a *App) automationPage(c *ui.Context) {
 			}
 			ui.Scroll(c.Key("automation-detail")).Grow(1).MinWidth(0).Padding(24).Gap(20).Justify(ui.Start).Children(func() {
 				if selected == nil {
-					ui.Text(c, tr(c, "Automate your recurring work")).Bold()
-					ui.Text(c, tr(c, "Create an automation to schedule a task and review its runs here.")).TextColor(c.Theme().TextMuted).Wrap()
 					return
 				}
 				job := *selected

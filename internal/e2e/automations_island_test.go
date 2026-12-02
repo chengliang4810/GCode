@@ -78,6 +78,35 @@ func TestDesktopLocalAutomationsAndIsland(t *testing.T) {
 				return nil
 			})
 			app.capture("automation-history")
+			app.act("automation-filter-paused", "press", "")
+			app.await("the paused filter hides the enabled automation", func() error {
+				tree, err := app.client.tree()
+				if err != nil {
+					return err
+				}
+				if _, err := tree.findKey(runKey); err == nil {
+					return fmt.Errorf("the enabled automation is still shown")
+				}
+				return nil
+			})
+			app.capture("automation-paused-empty")
+			if !app.waitKey("automation-filter-paused").checked() {
+				t.Error("the paused filter does not expose its active state")
+			}
+			tree, err := app.client.tree()
+			if err != nil {
+				t.Fatal(err)
+			}
+			emptyLabel := "No paused automations"
+			if language == "zh-CN" {
+				emptyLabel = "暂无已暂停的自动化"
+			}
+			if !activityTreeContains(tree, emptyLabel) {
+				t.Errorf("the empty state did not identify the filter: %q", emptyLabel)
+			}
+			app.act("automation-filter-active", "press", "")
+			app.waitKey(runKey)
+			app.capture("automation-active-results")
 			app.act("sidebar-settings", "press", "")
 			app.act("settings-nav-Dynamic Island", "press", "")
 			foregroundMainWindow(app.cmd.Process.Pid)
