@@ -141,9 +141,9 @@ func TestDesktopLocalLiveModelChanges(t *testing.T) {
 				app.act("model-trigger", "press", "")
 				app.act("model-provider:beta", "press", "")
 				app.act("model-choice:beta/test", "press", "")
-				waitSelection("beta/test", "Max")
+				waitSelection("beta/test", "Low")
 				app.act("reasoning-trigger", "press", "")
-				app.act("effort-slider", "decrement", "")
+				app.act("effort-slider", "increment", "")
 				waitSelection("beta/test", "High")
 				app.capture("running-selection-changed")
 				waitTasks := func(count int) {
