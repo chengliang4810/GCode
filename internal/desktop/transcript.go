@@ -9,7 +9,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
-	"gcode/internal/linktarget"
+	"gcode/internal/transcript"
 	"gcode/internal/workbench"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -637,7 +637,7 @@ func (a *App) activityFileContext(path string) (contracts.File, func()) {
 		file, ok := a.transcriptFiles(sourceProject).files[activityFileKey(candidate)]
 		return file, ok
 	}
-	for _, candidate := range []string{path, activityRelativePath(path, projectPath)} {
+	for _, candidate := range []string{path, transcript.RelativeActivityPath(path, projectPath)} {
 		if candidate == "" {
 			continue
 		}
@@ -654,20 +654,6 @@ func (a *App) activityFileContext(path string) (contracts.File, func()) {
 	return file, func() {
 		a.showLinkError(a.workspace.OpenLink(sessionID, path))
 	}
-}
-
-// activityRelativePath turns an absolute tool path into the project-relative
-// path the file index uses. Paths already relative, or outside the project,
-// yield no candidate; the caller then falls back to a linked open.
-func activityRelativePath(path, projectPath string) string {
-	if projectPath == "" {
-		return ""
-	}
-	_, relative, inside, err := linktarget.ResolveFile(path, projectPath)
-	if err != nil || !inside {
-		return ""
-	}
-	return relative
 }
 
 func (a *App) activityDetail(c *ui.Context, block contracts.Block, live bool) {

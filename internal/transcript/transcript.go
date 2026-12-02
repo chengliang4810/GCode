@@ -173,88 +173,6 @@ func Title(block contracts.Block) (label, detail, glyph string, ok bool) {
 	}
 }
 
-// Part is one piece of a message in the order the host sent it: either a
-// paragraph the assistant wrote, or one step of work.
-type Part struct {
-	// Text is a reply paragraph. A part with a Row is never a reply: narration
-	// arrives as a row, so a caller never has to guess which text was the answer.
-	Text string
-	// Row is a step of work, including a narration row (KindNote).
-	Row *Row
-}
-
-// Parts projects one message in the order the host sent it: the reply the
-// assistant wrote and every step of work it took, interleaved as they happened.
-// A run of adjacent reply blocks is one paragraph.
-//
-// Narration that sits between two steps is a row of its own (KindNote) rather
-// than part of the bubble: it is a progress update, and folding it into the
-// answer makes a sentence that was written half an hour earlier read as the
-// conclusion (survey.md §3 进度更新).
-func Parts(blocks []contracts.Block, streaming bool) []Part {
-	// The reply is the last run of non-empty text blocks: everything before it
-	// that is text was narration between steps.
-	replyStart := -1
-	for i := len(blocks) - 1; i >= 0; i-- {
-		if blocks[i].Kind == "text" && strings.TrimSpace(blocks[i].Text) != "" {
-			replyStart = i
-			for replyStart > 0 && blocks[replyStart-1].Kind == "text" && strings.TrimSpace(blocks[replyStart-1].Text) != "" {
-				replyStart--
-			}
-			break
-		}
-	}
-	// Only the last step can still be arriving.
-	live := -1
-	if streaming {
-		for i := len(blocks) - 1; i >= 0; i-- {
-			if blocks[i].Kind != "text" {
-				live = i
-				break
-			}
-		}
-	}
-	parts := make([]Part, 0, len(blocks))
-	var reply strings.Builder
-	flush := func() {
-		if reply.Len() == 0 {
-			return
-		}
-		parts = append(parts, Part{Text: reply.String()})
-		reply.Reset()
-	}
-	for i, block := range blocks {
-		if block.Kind == "text" {
-			if strings.TrimSpace(block.Text) == "" {
-				continue
-			}
-			if replyStart >= 0 && i >= replyStart {
-				reply.WriteString(block.Text)
-				continue
-			}
-		}
-		flush()
-		if row, ok := RowOf(block, i == live); ok {
-			parts = append(parts, Part{Row: &row})
-		}
-	}
-	flush()
-	return parts
-}
-
-// Rows projects every step of one message, dropping the reply: the shaped list a
-// caller that draws its own bubble needs.
-func Rows(blocks []contracts.Block, streaming bool) []Row {
-	parts := Parts(blocks, streaming)
-	rows := make([]Row, 0, len(parts))
-	for _, part := range parts {
-		if part.Row != nil {
-			rows = append(rows, *part.Row)
-		}
-	}
-	return rows
-}
-
 // RowOf projects one block into a row. The bool is false for a block this
 // package does not name, which a caller draws itself or not at all.
 func RowOf(block contracts.Block, live bool) (Row, bool) {
@@ -277,8 +195,7 @@ func RowOf(block contracts.Block, live bool) (Row, bool) {
 			row.Status = StatusDone
 		}
 	case block.Kind == "text":
-		// Narrative between steps, never the reply: Parts decides which text is
-		// the answer and hands this kind only the rest.
+		// LayoutRows includes progress narration in a compact activity group.
 		row.Kind, row.Glyph, row.Label = KindNote, "pen", "Progress update"
 		row.Detail = Preview(block.Text, live)
 		row.Body = strings.TrimSpace(block.Text)

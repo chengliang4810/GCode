@@ -152,78 +152,48 @@ func TestTitleLeavesTheReplyToTheCaller(t *testing.T) {
 	}
 }
 
-func TestRowsKeepEveryStepAndSkipTheReply(t *testing.T) {
-	blocks := []contracts.Block{
-		{ID: "r", Kind: "reasoning", Text: "The build fails.\nThe import is missing."},
-		textBlock("n", "I'll read the file first."),
-		toolBlock("c", contracts.ToolExec, func(t *contracts.ToolCall) { t.Command = "go build ./..."; exit := 1; t.ExitCode = &exit }),
-		textBlock("a", "The import is missing."),
-		textBlock("b", "I added it."),
+func TestRowOfNarrationAndFailedCommand(t *testing.T) {
+	note, ok := RowOf(textBlock("n", "I'll read the file first.\nA second sentence."), false)
+	if !ok || note.Kind != KindNote || note.Detail != "I'll read the file first." ||
+		note.Body != "I'll read the file first.\nA second sentence." {
+		t.Fatalf("narration row = %+v", note)
 	}
-	rows := Rows(blocks, false)
-	if len(rows) != 3 {
-		t.Fatalf("rows = %d, want the reasoning, the narration and the command: %+v", len(rows), rows)
+	exit := 1
+	block := toolBlock("c", contracts.ToolExec, func(t *contracts.ToolCall) {
+		t.Command = "go build ./..."
+		t.ExitCode = &exit
+	})
+	command, ok := RowOf(block, false)
+	if !ok || command.Kind != KindTool || !command.Toggle || command.Body != "$ go build ./..." {
+		t.Fatalf("command row = %+v", command)
 	}
-	if rows[0].Kind != KindReasoning || rows[0].Detail != "The build fails." {
-		t.Fatalf("reasoning row = %+v", rows[0])
-	}
-	if rows[1].Kind != KindNote || rows[1].Detail != "I'll read the file first." {
-		t.Fatalf("narration row = %+v", rows[1])
-	}
-	if rows[2].Kind != KindTool || !rows[2].Toggle {
-		t.Fatalf("command row = %+v", rows[2])
-	}
-	if rows[2].Body != "$ go build ./..." {
-		t.Fatalf("command body = %q", rows[2].Body)
-	}
-	if rows[2].Status != StatusFailed || rows[2].ExitCode == nil || *rows[2].ExitCode != 1 {
-		t.Fatalf("a command that exited 1 must be failed with its code: %+v", rows[2])
+	if command.Status != StatusFailed || command.ExitCode == nil || *command.ExitCode != 1 {
+		t.Fatalf("a command that exited 1 must be failed with its code: %+v", command)
 	}
 }
 
-// 一条消息最后一段连续正文是回答，之前的 text 是过程中说的话：前者放气泡，
-// 后者是自己的一行「过程说明」。投影保持宿主给的顺序，正文不会跑到工具前面去。
-func TestPartsKeepTheOrderAndTheReplyBoundary(t *testing.T) {
-	blocks := []contracts.Block{
-		textBlock("n1", "Let me look."),
-		toolBlock("c", contracts.ToolExec, nil),
-		textBlock("n2", "Now I'll fix it."),
-		toolBlock("d", contracts.ToolEditFile, nil),
-		textBlock("a", "Fixed."),
-		textBlock("b", "The build passes."),
-	}
-	parts := Parts(blocks, false)
-	if len(parts) != 5 {
-		t.Fatalf("parts = %d, want the narration, two steps, the second narration and the reply: %+v", len(parts), parts)
-	}
-	if parts[0].Row == nil || parts[0].Row.Kind != KindNote || parts[0].Row.Detail != "Let me look." {
-		t.Fatalf("narration was not a row of its own: %+v", parts[0])
-	}
-	if parts[1].Row == nil || parts[1].Row.Kind != KindTool {
-		t.Fatalf("the first step lost its place: %+v", parts[1])
-	}
-	if parts[2].Row == nil || parts[2].Row.Kind != KindNote {
-		t.Fatalf("the second narration was not a row: %+v", parts[2])
-	}
-	if parts[3].Row == nil || parts[3].Row.Kind != KindTool {
-		t.Fatalf("the second step lost its place: %+v", parts[3])
-	}
-	if parts[4].Row != nil || parts[4].Text != "Fixed.The build passes." {
-		t.Fatalf("the reply is not one paragraph at the end: %+v", parts[4])
-	}
-}
-
-func TestPartsWithoutAReplyEndOnTheLastStep(t *testing.T) {
-	parts := Parts([]contracts.Block{toolBlock("c", contracts.ToolExec, nil)}, false)
-	if len(parts) != 1 || parts[0].Row == nil || parts[0].Row.Kind != KindTool {
-		t.Fatalf("parts = %+v", parts)
-	}
-}
-
-func TestPartsOfBlankTextKeepOnlyTheSteps(t *testing.T) {
-	parts := Parts([]contracts.Block{textBlock("a", "  "), toolBlock("c", contracts.ToolExec, nil)}, false)
-	if len(parts) != 1 || parts[0].Row == nil {
-		t.Fatalf("a blank block became a part: %+v", parts)
+func TestLayoutRowsWithoutAReplyKeepsOnlyActivity(t *testing.T) {
+	for _, mode := range []struct {
+		name    string
+		compact bool
+	}{{"normal", false}, {"compact", true}} {
+		t.Run(mode.name, func(t *testing.T) {
+			message := contracts.Message{ID: "entry", Blocks: []contracts.Block{
+				textBlock("blank", "  "),
+				toolBlock("a", contracts.ToolReadFile, nil),
+				{ID: "r", Kind: "reasoning", Text: "thinking"},
+				toolBlock("b", contracts.ToolExec, nil),
+			}}
+			rows := LayoutRows(message, mode.compact)
+			if len(rows) != 1 || rows[0].Block != nil || len(rows[0].Activity) != 3 {
+				t.Fatalf("want one activity group without a reply: %+v", rows)
+			}
+			for index, id := range []string{"a", "r", "b"} {
+				if row := rows[0].Activity[index]; row.ID != id {
+					t.Fatalf("activity at %d is %q, want %q", index, row.ID, id)
+				}
+			}
+		})
 	}
 }
 
@@ -371,18 +341,6 @@ func TestRowOfAHookSaysWhichEventAndHowItEnded(t *testing.T) {
 	}
 	if row.Body != "gofmt found 2 files" {
 		t.Fatalf("body = %q", row.Body)
-	}
-}
-
-func TestRowsKeepTheOrderTheHostSent(t *testing.T) {
-	blocks := []contracts.Block{
-		toolBlock("a", contracts.ToolReadFile, nil),
-		{ID: "r", Kind: "reasoning", Text: "thinking"},
-		toolBlock("b", contracts.ToolExec, nil),
-	}
-	rows := Rows(blocks, false)
-	if len(rows) != 3 || rows[0].ID != "a" || rows[1].ID != "r" || rows[2].ID != "b" {
-		t.Fatalf("rows = %+v", rows)
 	}
 }
 

@@ -72,151 +72,27 @@ func (a *App) sessionRunInFlight(sessionID string) bool {
 	return ok && (run.Status == runStatusRunning || run.Status == runStatusStopping)
 }
 
-// phaseLabel names the step the session's latest run is on, from the activity
-// that run actually produced instead of a decorative word.
+// phaseLabel names the step the session's latest run is on.
 func (a *App) phaseLabel(c *ui.Context, session contracts.Session) string {
-	run, ok := a.latestRun(session.ID)
-	if !ok {
-		return phaseText(c, "Waiting for the model")
-	}
-	if run.Status == runStatusStopping {
-		return phaseText(c, "Stopping…")
-	}
-	if run.Status == runStatusRunning && run.Compacting {
-		return phaseText(c, "Compressing context")
-	}
-	// Prefer a blocking child in this turn, then fall back to its latest activity.
-	last, edited, found := turnPhaseActivity(a.state.Messages[session.ID], run.ID)
-	if !found {
-		return phaseText(c, "Waiting for the model")
-	}
-	switch {
-	case foregroundSubagentRunning(last.Subagent):
-		return phaseText(c, "Waiting for the subagent")
-	case last.Tool != nil:
-		root := session.CWD
-		if root == "" {
-			for _, project := range a.state.Projects {
-				if project.ID == session.ProjectID {
-					root = project.Path
-					break
-				}
+	run, _ := a.latestRun(session.ID)
+	root := session.CWD
+	if root == "" {
+		for _, project := range a.state.Projects {
+			if project.ID == session.ProjectID {
+				root = project.Path
+				break
 			}
 		}
-		return toolPhaseText(c, last.Tool, edited, root)
-	case last.Kind == "reasoning":
-		return phaseText(c, "Thinking")
-	default:
-		return phaseText(c, "Waiting for the model")
 	}
+	return transcript.PhaseCaption(run, a.state.Messages[session.ID], root, func(key string) string {
+		return phaseText(c, key)
+	})
 }
 
-// toolPhaseLabel names a tool call from what it does and what it touches.
 func toolPhaseLabel(c *ui.Context, tool *contracts.ToolCall, turn []contracts.Block, root string) string {
-	return toolPhaseText(c, tool, editedFileCount(turn), root)
-}
-
-func foregroundSubagentRunning(child *contracts.Subagent) bool {
-	return child != nil && !child.Background && child.Status == "running"
-}
-
-func turnPhaseActivity(messages []contracts.Message, turnID string) (contracts.Block, int, bool) {
-	var last contracts.Block
-	paths := map[string]bool{}
-	edited, found := 0, false
-	for _, message := range messages {
-		if message.Role != "assistant" || message.TurnID != turnID {
-			continue
-		}
-		for _, block := range message.Blocks {
-			if foregroundSubagentRunning(block.Subagent) {
-				return block, 0, true
-			}
-			if block.Tool != nil {
-				switch block.Tool.Category() {
-				case contracts.ToolEditFile, contracts.ToolWriteFile, contracts.ToolApplyPatch:
-					if block.Tool.Path != "" {
-						paths[block.Tool.Path] = true
-					}
-				}
-			}
-			switch block.Kind {
-			case "reasoning", "tool", "toolCall", "toolResult", "todo", "todos", "subagent", "question":
-				last, edited, found = block, max(1, len(paths)), true
-			}
-		}
-	}
-	return last, edited, found
-}
-
-func toolPhaseText(c *ui.Context, tool *contracts.ToolCall, edited int, root string) string {
-	switch category := tool.Category(); category {
-	case contracts.ToolExec:
-		// The run's own description says what the command is for, which reads
-		// better than the whole command line. The core already publishes it as
-		// the call's summary; the command is the fallback, and the tool name is
-		// the last one so the label is never empty.
-		target := firstNonempty(transcript.CommandDescription(tool), tool.Command, tool.Name)
-		return phaseTarget(target)
-	case contracts.ToolReadFile:
-		target := tool.Path
-		if target == "" {
-			target = tool.Summary
-		} else if relative := activityRelativePath(target, root); relative != "" {
-			target = relative
-		}
-		return fmt.Sprintf(phaseText(c, "Reading %s"), phaseTarget(target))
-	case contracts.ToolEditFile, contracts.ToolWriteFile, contracts.ToolApplyPatch:
-		return fmt.Sprintf(phaseText(c, "Editing %d files"), edited)
-	case contracts.ToolSearch, contracts.ToolGlob:
-		target := tool.Summary
-		if target == "" {
-			target = tool.Path
-		}
-		return fmt.Sprintf(phaseText(c, "Searching %s"), phaseTarget(target))
-	default:
-		label, detail, _ := activityTitle(contracts.Block{Tool: tool})
-		if category == contracts.ToolTodo {
-			detail = tool.Summary
-		}
-		caption := phaseText(c, label)
-		if detail = phaseTarget(detail); detail != "" {
-			return caption + " " + detail
-		}
-		return caption
-	}
-}
-
-// phaseTarget keeps a phase caption on one line and within a readable width:
-// a shell command is often multi-line and a description can be long, and the
-// trailer is a single status row rather than a log.
-func phaseTarget(text string) string {
-	text = strings.Join(strings.Fields(text), " ")
-	if text == "" {
-		return ""
-	}
-	const limit = 60
-	if len([]rune(text)) <= limit {
-		return text
-	}
-	return string([]rune(text)[:limit]) + "…"
-}
-
-// editedFileCount is how many distinct files the turn has changed.
-func editedFileCount(turn []contracts.Block) int {
-	paths := map[string]bool{}
-	for _, block := range turn {
-		if block.Tool == nil {
-			continue
-		}
-		switch block.Tool.Category() {
-		case contracts.ToolEditFile, contracts.ToolWriteFile, contracts.ToolApplyPatch:
-			if block.Tool.Path != "" {
-				paths[block.Tool.Path] = true
-			}
-		}
-	}
-	return max(len(paths), 1)
+	return transcript.ToolPhaseCaption(tool, turn, root, func(key string) string {
+		return phaseText(c, key)
+	})
 }
 
 // workingState reports the session's activity for callers without a frame, in

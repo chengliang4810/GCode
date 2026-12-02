@@ -8,19 +8,7 @@ import (
 	"gcode/internal/transcript"
 )
 
-// transcriptRows is the presentation projection of one continuation-joined
-// message. It follows rows_for_entry in the pinned GPUI source: ordinary work
-// forms a tree; compact mode moves narration into that tree as progress updates.
-// DTO order is authoritative, including input/error rows interleaved with work.
-// A standalone row references its immutable message block rather than copying it.
-type transcriptRow struct {
-	ID       string
-	Block    *contracts.Block
-	Activity []contracts.Block
-	Summary  contracts.ActivitySummary
-	LiveTail bool
-	Compact  bool
-}
+type transcriptRow = transcript.LayoutRow
 
 // The gaps a transcript row opens above itself, following top_gap_for in the
 // pinned GPUI source: a turn starts on a larger step, a tool group gets room
@@ -53,43 +41,7 @@ type conversationRow struct {
 }
 
 func transcriptEntries(messages []contracts.Message) []contracts.Message {
-	entries := make([]contracts.Message, 0, len(messages))
-	previousID := ""
-	// owned tells that the last entry's blocks are a copy this projection may
-	// grow. The first join copies them away from the snapshot; later joins
-	// append in place, so a turn of n messages copies its blocks once instead
-	// of once per message.
-	owned := false
-	for _, message := range messages {
-		if len(entries) > 0 && message.Role == "assistant" {
-			last := &entries[len(entries)-1]
-			if last.Role == "assistant" && ((message.TurnID != "" && message.TurnID == last.TurnID) || (message.ContinuationOf != "" && message.ContinuationOf == previousID)) {
-				if !owned {
-					blocks := make([]contracts.Block, len(last.Blocks), len(last.Blocks)+len(message.Blocks))
-					copy(blocks, last.Blocks)
-					last.Blocks = blocks
-					owned = true
-				}
-				// Appending to a snapshot-owned backing array would corrupt a later
-				// event; owned is that copy.
-				last.Blocks = append(last.Blocks, message.Blocks...)
-				last.Streaming = message.Streaming
-				last.DurationMS = max(last.DurationMS, message.DurationMS)
-				last.Usage.InputTokens += message.Usage.InputTokens
-				last.Usage.OutputTokens += message.Usage.OutputTokens
-				last.Usage.CachedTokens += message.Usage.CachedTokens
-				last.Usage.Cost += message.Usage.Cost
-				last.Usage.ContextTokens = message.Usage.ContextTokens
-				last.Usage.ContextLimit = message.Usage.ContextLimit
-				previousID = message.ID
-				continue
-			}
-		}
-		entries = append(entries, message)
-		owned = false
-		previousID = message.ID
-	}
-	return entries
+	return transcript.Entries(messages)
 }
 
 func streamingAgentText(message contracts.Message) bool {
@@ -101,79 +53,7 @@ func streamingAgentText(message contracts.Message) bool {
 }
 
 func transcriptRows(message contracts.Message, compact bool) []transcriptRow {
-	blocks := resolvedActivity(message.Blocks)
-	rows := make([]transcriptRow, 0, len(blocks))
-	var work []contracts.Block
-	groupPosition, groupLast := -1, -1
-	flush := func() {
-		if len(work) == 0 {
-			return
-		}
-		rows = append(rows, transcriptRow{
-			ID: message.ID + ":activity:" + work[0].ID, Activity: work, Summary: contracts.SummarizeActivity(work),
-			LiveTail: message.Streaming && groupLast == len(blocks)-1,
-			Compact:  compact,
-		})
-		work = nil
-	}
-	// This deliberately uses the source's trailing text-run boundary, not the
-	// last tool position: a generated image may follow a final text reply.
-	replyStart := -1
-	if compact && !message.Streaming {
-		for i := len(blocks) - 1; i >= 0; i-- {
-			if blocks[i].Kind == "text" && strings.TrimSpace(blocks[i].Text) != "" {
-				replyStart = i
-				for replyStart > 0 && blocks[replyStart-1].Kind == "text" && strings.TrimSpace(blocks[replyStart-1].Text) != "" {
-					replyStart--
-				}
-				break
-			}
-		}
-	}
-	for i := range blocks {
-		block := &blocks[i]
-		// Checklists belong to the selected chat's composer tray. The tool
-		// record remains in the activity tree, including its historical output.
-		if block.Kind == "todo" || block.Kind == "todos" {
-			continue
-		}
-		if block.Tool != nil && block.Tool.IsQuestion() {
-			if !block.Tool.Failed() {
-				continue
-			}
-			block = &contracts.Block{ID: block.ID, Kind: "error", Text: block.Tool.Output}
-		}
-		ordinary := block.Tool != nil || block.Hook != nil || block.Kind == "reasoning"
-		note := compact && block.Kind == "text" && (replyStart < 0 || i < replyStart)
-		spawn := compact && block.Subagent != nil
-		if ordinary || note || spawn {
-			if (block.Kind == "text" || block.Kind == "reasoning") && strings.TrimSpace(block.Text) == "" {
-				continue
-			}
-			if compact && groupPosition < 0 {
-				groupPosition = len(rows)
-			}
-			work = append(work, *block)
-			groupLast = i
-			continue
-		}
-		if !compact {
-			flush()
-		}
-		if (block.Kind == "text" || block.Kind == "reasoning") && strings.TrimSpace(block.Text) == "" {
-			continue
-		}
-		rows = append(rows, transcriptRow{ID: message.ID + ":" + block.ID, Block: block})
-	}
-	if compact && len(work) > 0 {
-		group := transcriptRow{ID: message.ID + ":activity:" + work[0].ID, Activity: work, Summary: contracts.SummarizeActivity(work), Compact: true}
-		rows = append(rows, transcriptRow{})
-		copy(rows[groupPosition+1:], rows[groupPosition:])
-		rows[groupPosition] = group
-	} else {
-		flush()
-	}
-	return rows
+	return transcript.LayoutRows(message, compact)
 }
 
 // hideEarlierRunErrors operates on the joined presentation entries so an
@@ -206,36 +86,7 @@ func hideEarlierRunErrors(entries []contracts.Message) []contracts.Message {
 // Some adapters emit a separate result block rather than updating their call.
 // Retain the first timeline position while rendering the latest typed payload.
 func resolvedActivity(blocks []contracts.Block) []contracts.Block {
-	var result []contracts.Block
-	var positions map[string]int
-	for index, block := range blocks {
-		if block.Tool != nil && block.Tool.ID != "" {
-			if i, exists := positions[block.Tool.ID]; exists {
-				if result == nil {
-					result = make([]contracts.Block, index, len(blocks)-1)
-					copy(result, blocks[:index])
-				}
-				block.ID = result[i].ID
-				result[i] = block
-				continue
-			}
-			if positions == nil {
-				positions = make(map[string]int)
-			}
-			position := index
-			if result != nil {
-				position = len(result)
-			}
-			positions[block.Tool.ID] = position
-		}
-		if result != nil {
-			result = append(result, block)
-		}
-	}
-	if result == nil {
-		return blocks
-	}
-	return result
+	return transcript.ResolvedActivity(blocks)
 }
 
 // transcriptCache projects immutable message snapshots. A content delta that
