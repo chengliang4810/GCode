@@ -1,7 +1,7 @@
 package contracts
 
-// ContextUsage is a host-reported occupancy snapshot for one session. It is
-// independent of the cumulative accounting counters on Message.Usage.
+// ContextUsage holds the latest reported occupancy and its window for a session.
+// It is independent of the cumulative accounting counters on Message.Usage.
 // A nil field is unreported; a non-nil Tokens pointing to zero is a real zero.
 type ContextUsage struct {
 	Tokens *uint64 `json:"tokens,omitempty"`

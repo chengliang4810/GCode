@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"gcode/internal/agent"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
 	"gcode/internal/storage"
@@ -34,8 +35,9 @@ func TestContextUsageFollowsReportedInput(t *testing.T) {
 			tokens: &reported,
 		},
 		{
-			// Output alone cannot turn an unreported input into a real zero.
+			// Output alone leaves the last measured input visible.
 			name:     "unreported input",
+			tokens:   &reported,
 			chat:     "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}],\"usage\":{\"completion_tokens\":7}}\n\ndata: [DONE]\n\n",
 			messages: `data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":7}}` + "\n\ndata: {\"type\":\"message_stop\"}\n\n",
 		},
@@ -120,4 +122,46 @@ func contextInput(value *uint64) string {
 		return "unknown"
 	}
 	return fmt.Sprint(*value)
+}
+
+func TestContextUsageKeepsPreviousWindowUntilNewModelReportsInput(t *testing.T) {
+	const sessionID, runID = "session", "run"
+	run := &activeRun{id: runID, model: model.Model{ContextWindow: 1000000}}
+	core := &Engine{
+		state: contracts.Snapshot{
+			Sessions:     []contracts.Session{{ID: sessionID}},
+			Runs:         []contracts.Run{{ID: runID, SessionID: sessionID, Status: contracts.RunStatusRunning}},
+			Messages:     map[string][]contracts.Message{},
+			ContextUsage: map[string]contracts.ContextUsage{},
+		},
+		runs: map[string]*activeRun{sessionID: run},
+	}
+	var current string
+	for _, step := range []struct {
+		event      agent.Event
+		window     int
+		wantWindow uint64
+		tokens     string
+	}{
+		{agent.Event{Kind: "message.start"}, 1000000, 0, "unknown"},
+		{agent.Event{Kind: "message.end"}, 1000000, 1000000, "unknown"},
+		{agent.Event{Kind: "message.end", Usage: model.Usage{Known: true, Input: 329000}}, 1000000, 1000000, "329000"},
+		{agent.Event{Kind: "context.compacting"}, 200000, 1000000, "329000"},
+		{agent.Event{Kind: "message.start"}, 200000, 1000000, "329000"},
+		{agent.Event{Kind: "message.end", Usage: model.Usage{Output: 10}}, 200000, 1000000, "329000"},
+		{agent.Event{Kind: "message.end", Usage: model.Usage{Known: true, Input: 17000}}, 200000, 200000, "17000"},
+	} {
+		run.model.ContextWindow = step.window
+		if err := core.applyAgentEventLocked(sessionID, runID, &current, step.event, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+		usage := core.state.ContextUsage[sessionID]
+		var window uint64
+		if usage.HasWindow() {
+			window = *usage.Window
+		}
+		if window != step.wantWindow || contextInput(usage.Tokens) != step.tokens {
+			t.Fatalf("%s: usage=%s/%d, want %s/%d", step.event.Kind, contextInput(usage.Tokens), window, step.tokens, step.wantWindow)
+		}
+	}
 }
