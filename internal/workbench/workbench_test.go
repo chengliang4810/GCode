@@ -100,7 +100,7 @@ func TestConflictPreservesLocalBuffer(t *testing.T) {
 		t.Fatal("server update destroyed unsaved local content")
 	}
 	s.save(file.ID)
-	if s.Error == "" {
+	if d.saveError == "" || s.Error != "" {
 		t.Fatal("stale version was accepted")
 	}
 }
@@ -158,6 +158,58 @@ func TestConflictReloadRequiresConfirmationAndUsesLatestVersion(t *testing.T) {
 	click("Discard and reload")
 	if d.conflict != nil || d.editor.Buffer.Modified() || d.file.Version != file.Version || d.editor.Buffer.String() != file.Content {
 		t.Fatalf("reloaded version %d with content %q", d.file.Version, d.editor.Buffer.String())
+	}
+}
+
+func TestFileSaveFailureCanReadTheCurrentVersionWithoutLosingDraft(t *testing.T) {
+	s, _, snapshot := testWorkspace(t)
+	file := contracts.File{ID: "notes", Path: "notes.txt", Name: "notes.txt", Content: "original", Kind: "file", Loaded: true, Version: 1}
+	snapshot.Files = []contracts.File{file}
+	s.Update(snapshot)
+	s.OpenFile(file.ID)
+	d := s.documents[file.ID]
+	d.editor.Buffer.Set("unsaved changes")
+	var finishRead func(error) bool
+	s.Dispatch = func(cmd contracts.Command, finished func(error) bool) {
+		if cmd.ID != file.ID {
+			t.Fatalf("command targeted a different file: %+v", cmd)
+		}
+		switch cmd.Kind {
+		case "file.save":
+			finished(errors.New("version changed on disk"))
+		case "file.open":
+			finishRead = finished
+		default:
+			t.Fatalf("unexpected file command: %q", cmd.Kind)
+		}
+	}
+	tt := ui.NewTester(s.View, 360, 600)
+	s.save(file.ID)
+	tt.Frame()
+	if d.saveError != "version changed on disk" || s.Error != "" {
+		t.Fatal("save failure was not kept in the editor")
+	}
+	if err := tt.Click("Read current file"); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.HasText("Reading file…") || !d.checkingFile || finishRead == nil {
+		t.Fatal("the read request was not shown in the editor")
+	}
+	finishRead(errors.New("the file is temporarily unavailable"))
+	tt.Frame()
+	if d.checkingFile || !tt.HasText("the file is temporarily unavailable") {
+		t.Fatal("read failure did not restore the retry action")
+	}
+	if err := tt.Click("Read current file"); err != nil {
+		t.Fatal(err)
+	}
+	finishRead(nil)
+	file.Content, file.Version = "latest version on disk", 2
+	snapshot.Files = []contracts.File{file}
+	s.Update(snapshot)
+	tt.Frame()
+	if d.editor.Buffer.String() != "unsaved changes" || !d.editor.Buffer.Modified() || !tt.HasText("Reload…") || d.saveError != "" {
+		t.Fatal("reading the current file did not preserve the draft and expose reload")
 	}
 }
 

@@ -747,6 +747,8 @@
   "Reload file?": "重新加载文件？",
   "Reloading %s will discard your unsaved changes.": "重新加载 %s 将丢弃未保存的更改。",
   "Discard and reload": "丢弃更改并重新加载",
+  "Read current file": "读取当前文件",
+  "Reading file…": "正在读取文件…",
   "This file no longer exists.": "此文件已不存在。",
   "Save changes to %s?": "保存对 %s 的更改？",
   "Your changes will be lost if you close without saving.": "关闭而不保存将丢失更改。",

@@ -39,6 +39,8 @@ type document struct {
 	editor          *editor.State
 	conflict        *contracts.File
 	reloadOpen      bool
+	saveError       string
+	checkingFile    bool
 	closeAfterSave  bool
 	image           ui.ImageSource
 	imageError      string
@@ -225,6 +227,7 @@ func (s *State) Update(snapshot contracts.Snapshot) {
 			if f.Content == d.editor.Buffer.String() {
 				d.editor.Buffer.MarkSaved()
 				d.conflict = nil
+				d.saveError = ""
 				d.file = f
 				if d.closeAfterSave {
 					s.removeFile(id)
@@ -233,6 +236,7 @@ func (s *State) Update(snapshot contracts.Snapshot) {
 				d.file, d.conflict = f, nil
 			} else if d.editor.Buffer.Modified() {
 				d.conflict = &f
+				d.saveError = ""
 			} else {
 				d.editor.Buffer.Reset(f.Content)
 				d.file, d.conflict = f, nil
@@ -970,8 +974,19 @@ func (s *State) fileView(c *ui.Context, id string) {
 			text := tr(c, label)
 			ui.ButtonBase(c).Label(text).Padding(4, 8).OnClick(func() { d.preview = !d.preview }).Children(func() { ui.Text(c, text) })
 		}
-		ui.ButtonBase(c).Label(tr(c, "Save file")).Disabled(d.file.ReadOnly || !d.editor.Buffer.Modified()).Padding(4, 8).OnClick(func() { s.save(id) }).Children(func() { ui.Text(c, tr(c, "Save")) })
+		ui.ButtonBase(c).Label(tr(c, "Save file")).Disabled(d.file.ReadOnly || d.checkingFile || !d.editor.Buffer.Modified()).Padding(4, 8).OnClick(func() { s.save(id) }).Children(func() { ui.Text(c, tr(c, "Save")) })
 	})
+	if d.saveError != "" && d.conflict == nil && !d.deleted {
+		ui.Row(c).Padding(8, 12).Gap(8).AlignItems(ui.Center).Children(func() {
+			message := ui.Text(c, d.saveError).Role(ui.RoleAlert).Label(d.saveError).TextColor(p.Readable(p.Danger)).Grow(1).MinWidth(0).Wrap().MaxLines(3)
+			ui.TooltipWhenTruncated(message, message, d.saveError)
+			label := "Read current file"
+			if d.checkingFile {
+				label = "Reading file…"
+			}
+			ui.Button(c, tr(c, label)).Shrink(0).Disabled(d.checkingFile).OnClick(func() { s.checkFileVersion(d) })
+		})
+	}
 	canReload := d.conflict != nil && d.conflict.Loaded && !d.deleted
 	if d.conflict != nil && !d.deleted {
 		ui.Row(c).Padding(8, 12).Gap(8).AlignItems(ui.Center).Children(func() {
@@ -1123,10 +1138,29 @@ func (s *State) imagePreview(c *ui.Context, f contracts.File) {
 
 func (s *State) save(id string) {
 	d := s.documents[id]
-	if d == nil || d.file.ReadOnly || !d.editor.Buffer.Modified() {
+	if d == nil || d.file.ReadOnly || d.checkingFile || !d.editor.Buffer.Modified() {
 		return
 	}
-	s.command(contracts.Command{Kind: "file.save", ID: id, Text: d.editor.Buffer.String(), Version: d.file.Version})
+	s.commandWithResult(contracts.Command{Kind: "file.save", ID: id, Text: d.editor.Buffer.String(), Version: d.file.Version}, func(err error) bool {
+		if err != nil {
+			d.closeAfterSave = false
+			d.saveError = err.Error()
+		} else {
+			d.saveError = ""
+		}
+		return true
+	})
+}
+
+func (s *State) checkFileVersion(d *document) {
+	d.checkingFile = true
+	s.commandWithResult(contracts.Command{Kind: "file.open", ID: d.file.ID}, func(err error) bool {
+		d.checkingFile = false
+		if err != nil {
+			d.saveError = err.Error()
+		}
+		return true
+	})
 }
 
 func (s *State) reloadConfirmation(c *ui.Context, d *document) {
@@ -1144,6 +1178,7 @@ func (s *State) reloadConfirmation(c *ui.Context, d *document) {
 				d.file = *d.conflict
 				d.editor.Buffer.Reset(d.file.Content)
 				d.conflict, d.reloadOpen, d.closeAfterSave = nil, false, false
+				d.saveError = ""
 				d.focus = true
 			})
 		})
@@ -1162,7 +1197,7 @@ func (s *State) closeConfirmation(c *ui.Context) {
 		ui.Row(c).Gap(8).Children(func() {
 			ui.Button(c, tr(c, "Cancel")).OnClick(func() { s.pendingClose = "" })
 			ui.Button(c, tr(c, "Don't save")).OnClick(func() { id := s.pendingClose; s.pendingClose = ""; s.removeFile(id) })
-			ui.PrimaryButton(c, tr(c, "Save")).OnClick(func() { id := s.pendingClose; s.pendingClose = ""; d.closeAfterSave = true; s.save(id) })
+			ui.PrimaryButton(c, tr(c, "Save")).Disabled(d.checkingFile).OnClick(func() { id := s.pendingClose; s.pendingClose = ""; d.closeAfterSave = true; s.save(id) })
 		})
 	})
 }
