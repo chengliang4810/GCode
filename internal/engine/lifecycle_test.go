@@ -47,7 +47,7 @@ func TestGeneratedConversationIDsAreLowercase(t *testing.T) {
 	}
 	seen := map[string]bool{}
 	for _, session := range snapshot.Sessions {
-		if len(session.ID) != 12 || strings.Trim(session.ID, "abcdefghijklmnopqrstuvwxyz0123456789") != "" || seen[session.ID] {
+		if !strings.HasPrefix(session.ID, "session-") || !validSessionDirectoryID(session.ID) || seen[session.ID] {
 			t.Fatalf("invalid generated conversation ID: %s", session.ID)
 		}
 		seen[session.ID] = true

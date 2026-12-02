@@ -556,9 +556,13 @@ func openRealDirectory(parent *os.Root, name string) (*os.Root, error) {
 	return folder, nil
 }
 
+const sessionIDPrefix = "session-"
+
 func newShortID() string { return strings.ToLower(rand.Text())[:12] }
 
 func validSessionDirectoryID(value string) bool {
+	// Persisted directory identities are used verbatim when opening a conversation.
+	value = strings.TrimPrefix(value, sessionIDPrefix)
 	if len(value) != 12 {
 		return false
 	}
@@ -589,7 +593,7 @@ func (e *Engine) reserveSessionLocked(rootID string) (string, string, error) {
 	}
 	defer parent.Close()
 	for {
-		sessionID := newShortID()
+		sessionID := sessionIDPrefix + newShortID()
 		if e.sessionIndex(sessionID) >= 0 {
 			continue
 		}
