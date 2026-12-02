@@ -60,8 +60,14 @@ func TestDesktopLocalPanelToggleHeight(t *testing.T) {
 				"--appearance", appearance, "--width", "1600", "--height", "1000")
 			app.act("back-to-conversations", "press", "")
 			app.act("sidebar-session:"+snapshot.Sessions[0].ID, "press", "")
+			app.waitKey("conversation-title")
 			app.act("titlebar-right-pane", "press", "")
+			app.waitChecked("titlebar-right-pane", true)
+			if err := app.client.call("idle", map[string]any{"timeout": 1500}, nil); err != nil {
+				t.Fatal(err)
+			}
 			app.act("titlebar-files", "press", "")
+			app.waitChecked("titlebar-files", true)
 			if err := app.client.call("idle", map[string]any{"timeout": 1500}, nil); err != nil {
 				t.Fatal(err)
 			}
@@ -88,8 +94,8 @@ func TestDesktopLocalPanelToggleHeight(t *testing.T) {
 					start := time.Now()
 					app.act(direction.key, "press", "")
 					var samples []panelMotionSample
-					captured := false
-					motionSamples := 0
+					intermediate := 0
+					lastIntermediate := float64(0)
 					for time.Since(start) < 340*time.Millisecond {
 						// Keep sampling real input-driven frames if another
 						// window obscures this owned test process. MyGo holds
@@ -134,12 +140,14 @@ func TestDesktopLocalPanelToggleHeight(t *testing.T) {
 							VisibleWidth: visibleWidth,
 							FooterY:      button.Bounds.Y, FooterHeight: button.Bounds.Height,
 						})
-						if visibleWidth > 1 && visibleWidth < initial.Bounds.Width-1 {
-							motionSamples++
-						}
-						if !captured && motionSamples >= 2 && visibleWidth > initial.Bounds.Width*0.2 && visibleWidth < initial.Bounds.Width*0.8 {
-							app.capture(panel.name + "-" + direction.name + "-during")
-							captured = true
+						if visibleWidth > 1 && visibleWidth < initial.Bounds.Width-1 && math.Abs(visibleWidth-lastIntermediate) > 1 {
+							intermediate++
+							lastIntermediate = visibleWidth
+							// Encoding a native screenshot can take longer than the tween.
+							// Record two distinct widths before asking for an image.
+							if intermediate == 2 {
+								app.capture(panel.name + "-" + direction.name + "-during")
+							}
 						}
 						time.Sleep(12 * time.Millisecond) // Sampling cadence, not a completion condition.
 					}
@@ -147,7 +155,6 @@ func TestDesktopLocalPanelToggleHeight(t *testing.T) {
 					if err := storage.WriteJSON(filepath.Join(app.artifacts, name+"-samples.json"), samples); err != nil {
 						t.Fatal(err)
 					}
-					intermediate := 0
 					for _, sample := range samples {
 						if !sample.Present || sample.VisibleWidth <= 0.5 {
 							continue
@@ -158,12 +165,9 @@ func TestDesktopLocalPanelToggleHeight(t *testing.T) {
 						if panel.name == "sidebar" && sample.FooterHeight > 0 && math.Abs(sample.FooterY-footer.Bounds.Y) > 1 {
 							t.Errorf("%s footer moved vertically: initial=%g sample=%+v", name, footer.Bounds.Y, sample)
 						}
-						if sample.VisibleWidth > 1 && sample.VisibleWidth < initial.Bounds.Width-1 {
-							intermediate++
-						}
 					}
-					if intermediate < 2 || !captured {
-						t.Fatalf("%s did not observe the real width transition: %d intermediate samples, capture=%t", name, intermediate, captured)
+					if intermediate < 2 {
+						t.Fatalf("%s did not observe the real width transition: %d distinct intermediate widths", name, intermediate)
 					}
 					if err := app.client.call("idle", map[string]any{"timeout": 1500}, nil); err != nil {
 						t.Fatal(err)
