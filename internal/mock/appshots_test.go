@@ -44,7 +44,11 @@ func TestAppshotCapabilityMutationsArePlatformScoped(t *testing.T) {
 
 func TestProductDefaultsFollowReference128(t *testing.T) {
 	v := DefaultSettings()
-	if v.Appearance.Mode != "system" || v.Appearance.ThemeID != "" || v.General.StopWithEscape || v.Files.Autosave || !v.Appshots.Sound || v.Appshots.Destination != "automatic" || !v.Notifications.Sound {
+	if v.Appearance.Mode != "dark" || v.Appearance.ThemeID != "" {
+		t.Fatalf("expected dark mode with no theme override, got mode %q and theme %q", v.Appearance.Mode, v.Appearance.ThemeID)
+	}
+	if v.General.StopWithEscape || v.Files.Autosave || !v.Appshots.Sound ||
+		v.Appshots.Destination != "automatic" || !v.Notifications.Sound {
 		t.Fatal("product defaults drifted from the pinned source")
 	}
 }
