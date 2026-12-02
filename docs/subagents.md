@@ -7,6 +7,24 @@ ZCode 的工作流、`ListModels`、`subagent_model` 和 `$level` 语法不在�
 
 ## 设置与选择
 
+也可以直接创建 Markdown 文件。个人全局文件放在 GCode 固定配置目录的
+`agents/`（默认 `~/.gcode/agents/`），项目文件放在 `.agents/agents/`。
+例如 `.agents/agents/reviewer.md`：
+
+```markdown
+---
+name: reviewer
+description: 审查代码改动并报告缺陷和缺失的测试
+tools: [Read, ListDirectory, Glob, Grep]
+---
+
+阅读改动及相关测试，按严重程度报告问题并给出文件位置。
+```
+
+Markdown 正文是子智能体的任务提示词。GCode 在准备运行时发现文件，
+可在对话中要求主智能体把任务交给 `reviewer`。项目文件优先于同名全局文件，
+项目 `.claude/agents/` 也可作为兼容来源。
+
 1. 设置 → 服务商：逐模型保存 请求模型 ID、容量、输出上限、输入类型及思考档位。
 2. 设置 → 子 Agent：新增或编辑类型的名称、描述、任务提示词与模型。
 3. 选择“跟随主模型”，会连同主运行的思考档位一起继承。

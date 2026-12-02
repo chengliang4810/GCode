@@ -257,9 +257,13 @@ ZCode 当前代码与其诊断文档有两处明确不一致：
   `bootstrap/src/custom-command-prompt.ts:41–69` 在存在 executionPort 时执行展开。
 
 参考的命令服务列表先项目后用户，而 CLI 实际发现先用户后项目。
-当前按 Claude 公开规则解析项目 `.claude/skills`、`.claude/commands`、
-`.claude/agents`。项目 `.agents/skills` 也使用同一技能加载机制；
-同名项目技能以 `.claude/skills` 为准，项目同名资源覆盖个人资源。
+每次准备运行时，自动扫描个人 `~/.agents/skills/<名称>/SKILL.md` 和项目
+`.agents/skills/<名称>/SKILL.md`。项目技能优先于个人技能，项目内的
+`.claude/skills` 继续优先于 `.agents/skills`。
+子智能体从固定配置目录的 `agents/*.md`（默认 `~/.gcode/agents/*.md`）
+和项目 `.agents/agents/*.md` 自动加载。项目 `.claude/agents` 作为兼容来源，
+同名时项目 `.agents/agents` 优先，其次是项目 `.claude/agents`，最后是全局文件。
+已保存的子智能体设置仍可按同一 ID 覆盖文件定义。项目 `.claude/commands` 继续加载命令。
 插件资源使用插件命名空间。
 旧文档中的“只有用户级目录”“不支持动态 shell”“七个事件”和一基参数占位
 已经不符合本次实现，上文已同步修正。历史验收日期下的结果仍只对应当时版本。

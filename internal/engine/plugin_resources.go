@@ -196,6 +196,16 @@ func buildRuntimeResources(configRoot, runtimeRoot, cwd, sessionID string, bundl
 			r.warnings = append(r.warnings, redactPluginConfigText(b.ID+": "+issue.String(), configSecrets))
 		}
 	}
+	if home, err := os.UserHomeDir(); err == nil {
+		if err := r.loadMarkdownResources(filepath.Join(home, ".agents", "skills"), "skills", false); err != nil {
+			return r, err
+		}
+	}
+	if configRoot != "" {
+		if err := r.loadMarkdownResources(filepath.Join(configRoot, "agents"), "agents", false); err != nil {
+			return r, err
+		}
+	}
 	user, err := readResourceCatalog(configRoot)
 	if err != nil {
 		return r, err
@@ -232,7 +242,7 @@ func buildRuntimeResources(configRoot, runtimeRoot, cwd, sessionID string, bundl
 	if err := r.loadProjectResources(cwd); err != nil {
 		return r, err
 	}
-	// Built-ins, plugin/project definitions, then explicit user profiles.
+	// Built-ins, plugin and disk definitions, then explicit user profiles.
 	all := contracts.DefaultSubagentProfiles()
 	for _, p := range append(r.profiles, profiles...) {
 		index := slices.IndexFunc(all, func(v contracts.SubagentProfile) bool { return v.ID == p.ID })
@@ -250,54 +260,74 @@ func (r *runtimeResources) loadProjectResources(cwd string) error {
 	if cwd == "" {
 		return nil
 	}
-	// Project resources override personal and plugin resources, with the
-	// existing .claude names taking precedence over .agents on collisions.
+	// Keep existing skill precedence. Native agent files override Claude imports.
 	for _, source := range []struct{ root, kind string }{
 		{".agents", "skills"},
 		{".claude", "skills"},
 		{".claude", "commands"},
 		{".claude", "agents"},
+		{".agents", "agents"},
 	} {
 		directory := filepath.Join(cwd, source.root, source.kind)
-		if info, err := os.Lstat(filepath.Dir(directory)); err == nil && info.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("project resource symbolic links are not allowed: %s", filepath.Dir(directory))
-		}
-		err := filepath.WalkDir(directory, func(path string, entry os.DirEntry, walkErr error) error {
-			if errors.Is(walkErr, os.ErrNotExist) {
-				return nil
-			}
-			if walkErr != nil {
-				return walkErr
-			}
-			if entry.Type()&os.ModeSymlink != 0 {
-				return errors.New("project resource symbolic links are not allowed")
-			}
-			if entry.IsDir() {
-				return nil
-			}
-			if source.kind == "skills" && entry.Name() != "SKILL.md" || source.kind != "skills" && !strings.HasSuffix(entry.Name(), ".md") {
-				return nil
-			}
-			c, err := plugins.ParseMarkdown(path)
-			if err != nil {
-				return err
-			}
-			relative, _ := filepath.Rel(directory, path)
-			pathIdentity := strings.TrimSuffix(filepath.ToSlash(relative), ".md")
-			if source.kind == "skills" {
-				pathIdentity = filepath.Base(filepath.Dir(relative))
-			}
-			c.Name = plugins.ComponentName(source.kind, "", pathIdentity, c.Metadata.Name)
-			if source.kind == "agents" {
-				r.profiles = append(r.profiles, contracts.SubagentProfile{ID: c.Name, Name: c.Name, Description: c.Metadata.Description, Prompt: c.Content, Tools: frontmatterTools(c.Frontmatter["tools"]), DisallowedTools: frontmatterTools(c.Frontmatter["disallowedTools"])})
-			} else {
-				r.skills[c.Name] = runtimeSkill{name: c.Name, component: c}
-			}
-			return nil
-		})
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := r.loadMarkdownResources(directory, source.kind, true); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+func (r *runtimeResources) loadMarkdownResources(directory, kind string, project bool) error {
+	if info, err := os.Lstat(filepath.Dir(directory)); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		if !project {
+			return nil
+		}
+		return fmt.Errorf("project resource symbolic links are not allowed: %s", filepath.Dir(directory))
+	}
+	err := filepath.WalkDir(directory, func(path string, entry os.DirEntry, walkErr error) error {
+		if errors.Is(walkErr, os.ErrNotExist) {
+			return nil
+		}
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.Type()&os.ModeSymlink != 0 {
+			if !project {
+				return nil
+			}
+			return errors.New("project resource symbolic links are not allowed")
+		}
+		if entry.IsDir() {
+			return nil
+		}
+		if !entry.Type().IsRegular() || kind == "skills" && entry.Name() != "SKILL.md" || kind != "skills" && !strings.HasSuffix(entry.Name(), ".md") {
+			return nil
+		}
+		c, err := plugins.ParseMarkdown(path)
+		if err != nil {
+			if !project {
+				r.warnings = append(r.warnings, err.Error())
+				return nil
+			}
+			return err
+		}
+		relative, _ := filepath.Rel(directory, path)
+		pathIdentity := strings.TrimSuffix(filepath.ToSlash(relative), ".md")
+		if kind == "skills" {
+			pathIdentity = filepath.Base(filepath.Dir(relative))
+		}
+		c.Name = plugins.ComponentName(kind, "", pathIdentity, c.Metadata.Name)
+		if kind == "agents" {
+			r.profiles = append(r.profiles, contracts.SubagentProfile{
+				ID: c.Name, Name: c.Name, Description: c.Metadata.Description, Prompt: c.Content,
+				Tools: frontmatterTools(c.Frontmatter["tools"]), DisallowedTools: frontmatterTools(c.Frontmatter["disallowedTools"]),
+			})
+		} else {
+			r.skills[c.Name] = runtimeSkill{name: c.Name, component: c}
+		}
+		return nil
+	})
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
 	return nil
 }
