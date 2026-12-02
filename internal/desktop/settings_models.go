@@ -318,7 +318,15 @@ func (a *App) configuredModelRow(c *ui.Context, config contracts.ProviderConfigu
 		Label(tr(c, "Model row")+" "+candidate.ID).BorderWidth(0, 0, 1, 0).BorderColor(a.palette.Border)
 	row.Children(func() {
 		ui.Row(c).FillWidth().Gap(5).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, candidate.ID).Grow(1).MinWidth(0).SingleLine().FontWeight(500)
+			ui.Row(c).Grow(1).MinWidth(0).Gap(5).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, candidate.ID).Shrink(1).MinWidth(0).SingleLine().FontWeight(500)
+				if label := modelContextBadge(candidate.ContextWindow); label != "" {
+					controlResourceBadge(c, label).Shrink(0)
+				}
+				if slices.Contains(candidate.InputTypes, "image") {
+					controlResourceBadge(c, tr(c, "Vision")).Shrink(0)
+				}
+			})
 			iconButton(c.Key("test-model-"+provider.ID+"/"+candidate.ID), "action-test", tr(c, "Test model")+" "+candidate.ID).
 				Disabled(a.modelSettingsBusy() || !provider.Ready() || candidate.Disabled || modelCheckRunning(config, provider.ID+"/"+candidate.ID)).
 				OnClick(func() { a.dispatch(contracts.Command{Kind: "provider.test", ID: provider.ID + "/" + candidate.ID}) })
@@ -345,6 +353,17 @@ func (a *App) configuredModelRow(c *ui.Context, config contracts.ProviderConfigu
 		}
 	})
 	a.providerReorderTarget(c, row, provider.ID, candidate.ID)
+}
+
+func modelContextBadge(tokens int) string {
+	switch {
+	case tokens <= 0:
+		return ""
+	case tokens >= 1_000_000:
+		return "1M"
+	default:
+		return strconv.Itoa(max(1, tokens/1_000)) + "K"
+	}
 }
 
 type settingsReorderDrag struct{ ProviderID, SourceID string }

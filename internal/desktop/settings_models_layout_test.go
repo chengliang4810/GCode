@@ -50,7 +50,10 @@ func TestModelSettingsReferenceLayout(t *testing.T) {
 				provider := model.Provider{ID: "layout-" + string(rune('a'+i)), Name: name, Protocol: model.Messages}
 				if i != 7 || test.configured {
 					provider.BaseURL = "https://api.example.com/v1"
-					provider.Models = []model.Model{{ID: "deep-model", ContextWindow: 200000, MaxOutput: 16000, ReasoningLevels: []string{"low", "high", "max"}}}
+					provider.Models = []model.Model{
+						{ID: "deep-model", ContextWindow: 200000, MaxOutput: 16000, InputTypes: []string{"text", "image"}, ReasoningLevels: []string{"low", "high", "max"}},
+						{ID: "text-model", ContextWindow: 2_000_000, InputTypes: []string{"text"}},
+					}
 				}
 				app.state.CustomProviders = append(app.state.CustomProviders, contracts.ProviderConfiguration{Provider: provider})
 			}
@@ -115,6 +118,24 @@ func TestModelSettingsReferenceLayout(t *testing.T) {
 			}
 			if !tt.HasText("deep-model") {
 				t.Fatal("selecting a provider did not display its configured models")
+			}
+			var badgeEnd float32
+			for _, label := range []string{"deep-model", "200K", "视觉"} {
+				r, ok := tt.Find(label)
+				if !ok || r.W <= 0 || r.X < badgeEnd {
+					t.Fatalf("model name and badges must appear in order: %s=%+v", label, r)
+				}
+				badgeEnd = r.X + r.W
+			}
+			texts := tt.Texts()
+			visionCount := 0
+			for _, text := range texts {
+				if text == "视觉" {
+					visionCount++
+				}
+			}
+			if !slices.Contains(texts, "1M") || visionCount != 1 {
+				t.Fatalf("expected capped context and a vision badge only for the image model: %v", texts)
 			}
 			var previous ui.Rect
 			for _, action := range []string{"Test model", "Edit model", "Remove model"} {
