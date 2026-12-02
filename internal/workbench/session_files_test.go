@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ type sessionFilesBackend struct {
 	contracts.Service
 	requests []string
 	opened   contracts.LinkedFileRequest
+	failure  error
 }
 
 func (b *sessionFilesBackend) ReadLinkedFile(_ context.Context, request contracts.LinkedFileRequest) (contracts.LinkedFileResult, error) {
@@ -30,7 +32,30 @@ func (b *sessionFilesBackend) ListSessionFiles(_ context.Context, request contra
 	return contracts.SessionFilesResult{Root: "/sessions/" + id, Files: []contracts.File{
 		{ID: id + ":docs", Name: "docs", Path: "docs", Kind: "directory"},
 		{ID: id + ":file", ParentID: id + ":docs", Name: id + ".txt", Path: "docs/" + id + ".txt", Kind: "file"},
-	}}, nil
+	}}, b.failure
+}
+
+func TestSessionExplorerCanRetryWithoutClosingTheFilesPane(t *testing.T) {
+	s, _, snapshot := testWorkspace(t)
+	backend := &sessionFilesBackend{Service: s.backend, failure: errors.New("temporary directory access failure")}
+	s.backend = backend
+	snapshot.Sessions = []contracts.Session{{ID: "focused", CWD: "/sessions/focused"}}
+	s.Update(snapshot)
+	s.SwitchSession("focused")
+	tt := ui.NewTester(s.FilesView, 220, 600)
+	if _, ok := tt.AccessByRole(ui.RoleAlert, "File loading incomplete: temporary directory access failure"); !ok {
+		t.Fatal("scan error must stay visible above partial files")
+	}
+	if !tt.HasText("docs") {
+		t.Fatal("scan error removed partial files from the current directory")
+	}
+	backend.failure = nil
+	if err := tt.Click("Retry"); err != nil {
+		t.Fatal(err)
+	}
+	if len(backend.requests) != 2 || backend.requests[1] != "focused" || tt.HasText("temporary directory access failure") {
+		t.Fatalf("retry did not recover the same session directory: %v", backend.requests)
+	}
 }
 
 func TestSessionExplorerSeparatesRootsAndPreservesFolderState(t *testing.T) {

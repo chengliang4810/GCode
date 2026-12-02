@@ -69,7 +69,7 @@ func (s *State) projectFilesStatus(c *ui.Context) {
 		if s.sessionFiles.loading {
 			ui.Text(c, tr(c, "Loading project files…")).Padding(8)
 		} else if s.sessionFiles.error != "" {
-			ui.Text(c, tr(c, "File loading incomplete")+": "+s.sessionFiles.error).Padding(8)
+			s.fileScanError(c.Key("session-files-error:"+s.scopeID), s.sessionFiles.error, s.RefreshFiles)
 		}
 		return
 	}
@@ -83,14 +83,19 @@ func (s *State) projectFilesStatus(c *ui.Context) {
 				Label(tr(c, "Loading project files…")).TextColor(s.palette().Muted).
 				Padding(8).FillWidth().FontSize(design.TextSize(c, design.TextBase))
 		case contracts.LoadError:
-			ui.Row(c.Key("project-files-error:" + project.ID)).FillWidth().Padding(8).Gap(4).Children(func() {
-				ui.Text(c, tr(c, "File loading incomplete")+": "+tr(c, project.FilesError)).
-					Label(tr(c, "File loading incomplete") + ": " + tr(c, project.FilesError)).
-					TextColor(s.palette().Muted).Grow(1).MinWidth(0).FontSize(design.TextSize(c, design.TextBase))
-				s.iconButton(c, "refresh", "Retry", func() {
-					s.command(contracts.Command{Kind: "project.files.refresh", ID: project.ID})
-				})
+			s.fileScanError(c.Key("project-files-error:"+project.ID), project.FilesError, func() {
+				s.command(contracts.Command{Kind: "project.files.refresh", ID: project.ID})
 			})
 		}
 	}
+}
+
+func (s *State) fileScanError(c *ui.Context, detail string, retry func()) {
+	message := tr(c, "File loading incomplete") + ": " + tr(c, detail)
+	ui.Row(c).FillWidth().Padding(8).Gap(6).AlignItems(ui.Start).Children(func() {
+		label := ui.Text(c, message).Role(ui.RoleAlert).Label(message).TextColor(s.palette().Muted).
+			Grow(1).MinWidth(0).Wrap().MaxLines(3).TruncateMiddle().FontSize(design.TextSize(c, design.TextBase))
+		ui.TooltipWhenTruncated(label, label, message)
+		s.iconButton(c, "refresh", "Retry", retry)
+	})
 }
