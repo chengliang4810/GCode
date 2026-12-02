@@ -118,7 +118,7 @@ func (a *App) privacyListInput(c *ui.Context, key, label string, draft *privacyL
 	draft.saved = lastSaved
 	ui.Column(c.Key(key)).FillWidth().Children(func() {
 		input := controlTextArea(c.Key(key+"-input"), &draft.text).FillWidth().Height(120).Label(tr(c, label)).Placeholder(tr(c, label))
-		a.settingsInputCommit(input, &draft.text, func() {
+		a.settingsInputCommit(input, func() {
 			before := a.state.Settings.Privacy.Clone()
 			parsed := privacyLines(draft.text)
 			set(parsed)
@@ -128,6 +128,10 @@ func (a *App) privacyListInput(c *ui.Context, key, label string, draft *privacyL
 				return
 			}
 			draft.text = strings.Join(parsed, "\n")
+			after := a.state.Settings.Privacy
+			if slices.Equal(before.Words, after.Words) && slices.Equal(before.Allow, after.Allow) {
+				return
+			}
 			a.saveSettings()
 		})
 	})

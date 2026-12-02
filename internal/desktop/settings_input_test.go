@@ -179,7 +179,7 @@ func TestSettingsInputCommitOnlyOnChangedBlur(t *testing.T) {
 				} else {
 					input = controlTextInput(c.Key("field"), &value)
 				}
-				app.settingsInputCommit(input.Label("Field"), &value, func() {
+				app.settingsInputCommit(input.Label("Field"), func() {
 					saved = value
 					count++
 				})

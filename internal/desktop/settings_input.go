@@ -42,7 +42,7 @@ func (a *App) worktreeBranchPrefixSetting(c *ui.Context) {
 		}
 		input := controlTextInput(c.Key(key+"-input"), &draft.text).
 			Label(tr(c, "Edit worktree branch prefix")).Placeholder(contracts.DefaultWorktreeBranchPrefix).FillWidth()
-		a.settingsInputCommit(input, &draft.text, commit).OnSubmit(commit)
+		a.settingsInputCommit(input, commit).OnSubmit(commit)
 	})
 }
 
@@ -72,17 +72,8 @@ func (a *App) settingsPositiveInteger(c *ui.Context, key, label string, value in
 			}
 		}
 		input := controlTextInput(c.Key(key+"-input"), &draft.text).FillWidth().Label(tr(c, label))
-		if !input.FocusWithin() && draft.text != strconv.Itoa(value) {
-			commit()
-		}
-		input.OnSubmit(commit)
+		a.settingsInputCommit(input, commit).OnSubmit(commit)
 	})
-}
-
-type settingsInputFocus struct {
-	focused bool
-	dirty   bool
-	initial string
 }
 
 func (a *App) flushSettingsEdits() {
@@ -99,30 +90,20 @@ func (a *App) flushSettingsEdits() {
 
 // A section change can remove a focused editor before its blur is rendered.
 // Remember the latest edited field so navigation can commit it explicitly.
-func (a *App) settingsInputCommit(input ui.Element, value *string, commit func()) ui.Element {
-	state := ui.Local(input, "settings-input-focus", func() settingsInputFocus {
-		return settingsInputFocus{initial: *value}
-	})
-	focused := input.FocusWithin()
-	if focused && !state.focused {
-		state.initial = *value
-	}
+func (a *App) settingsInputCommit(input ui.Element, commit func()) ui.Element {
+	dirty := ui.Local(input, "settings-input-dirty", func() bool { return false })
 	flush := func() {
-		if !state.dirty {
+		if !*dirty {
 			return
 		}
-		state.dirty = false
-		if state.initial != *value {
-			state.initial = *value
-			commit()
-		}
+		*dirty = false
+		commit()
 	}
-	state.focused = focused
-	if !focused {
+	if !input.FocusWithin() {
 		flush()
 	}
 	return input.OnChange(func() {
-		state.dirty = true
+		*dirty = true
 		a.pendingSettingsInputCommit = flush
 	})
 }

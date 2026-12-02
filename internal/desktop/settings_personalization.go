@@ -82,5 +82,5 @@ func (a *App) personalizationSettings(c *ui.Context) {
 		sectionTitle(c, tr(c, "Global instructions"))
 	})
 	input := controlTextArea(c.Key("agents-draft"), &a.agentsDraft).FillWidth().Height(360).Label("AGENTS.md").Disabled(a.agentsLoading)
-	a.settingsInputCommit(input, &a.agentsDraft, a.saveGlobalAgentsDraft)
+	a.settingsInputCommit(input, a.saveGlobalAgentsDraft)
 }
