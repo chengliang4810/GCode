@@ -187,8 +187,7 @@ func TestDesktopLocalConversationMetricsPanels(t *testing.T) {
 				t.Fatalf("reply footer must show copy, usage, time, date: copy=%+v usage=%+v time=%+v date=%+v",
 					copyButton.Bounds, usageTrigger.Bounds, timing.Bounds, dateText.Bounds)
 			}
-			app.hoverMetric(scope + ":usage")
-			panel := app.waitKey(scope + ":usage-panel")
+			panel := app.hoverMetricPanel(scope + ":usage")
 			trigger := app.waitKey(scope + ":usage")
 			for key, want := range map[string]string{"input": "9.2万 Token", "cached": "2万 Token", "output": "1.6千 Token", "cache-hit": "34.0%", "model": "Metrics fixture, model"} {
 				if got := app.waitKey(scope + ":" + key).Label; !strings.Contains(got, want) {
@@ -206,7 +205,7 @@ func TestDesktopLocalConversationMetricsPanels(t *testing.T) {
 				t.Fatal(err)
 			}
 			app.capture("reply-usage-panel")
-			panel = app.waitKey(scope + ":usage-panel")
+			panel = app.hoverMetricPanel(scope + ":usage")
 			if err := app.client.call("input", map[string]any{"events": []map[string]any{{
 				"type": "pointerMove", "x": panel.Bounds.X + panel.Bounds.Width/2, "y": panel.Bounds.Y + panel.Bounds.Height/2,
 			}}}, nil); err != nil {
@@ -216,8 +215,7 @@ func TestDesktopLocalConversationMetricsPanels(t *testing.T) {
 				t.Fatal(err)
 			}
 			app.waitKey(scope + ":usage-panel")
-			app.hoverMetric(scope + ":time")
-			app.waitKey(scope + ":time-panel")
+			app.hoverMetricPanel(scope + ":time")
 			app.waitKey(scope + ":output-speed")
 			if label := app.waitKey(scope + ":decode-time").Label; !strings.Contains(label, i18n.Duration(i18n.English, generationDuration.Milliseconds())) {
 				t.Fatalf("reply time panel does not show the observed generation time: %s", label)
@@ -239,8 +237,7 @@ func TestDesktopLocalConversationMetricsPanels(t *testing.T) {
 			if got := app.waitKey(scope + ":time").Label; strings.Contains(got, "1 轮 7 步") || !strings.Contains(got, "用时") {
 				t.Fatal(got)
 			}
-			app.hoverMetric(scope + ":time")
-			app.waitKey(scope + ":time-panel")
+			app.hoverMetricPanel(scope + ":time")
 			if got := app.waitKey(scope + ":rounds").Label; !strings.Contains(got, "1 轮 7 步") {
 				t.Fatal(got)
 			}
@@ -275,7 +272,35 @@ func TestDesktopLocalConversationMetricsPanels(t *testing.T) {
 
 func (app *nativeApp) hoverMetric(key string) {
 	app.t.Helper()
-	node := app.waitKey(key)
+	app.movePointerToMetric(app.waitKey(key))
+}
+
+func (app *nativeApp) hoverMetricPanel(key string) accessNode {
+	app.t.Helper()
+	var panel accessNode
+	app.await("hover panel for "+key, func() error {
+		tree, err := app.client.tree()
+		if err != nil {
+			return err
+		}
+		panel, err = tree.findKey(key + "-panel")
+		if err == nil {
+			return nil
+		}
+		trigger, err := tree.findKey(key)
+		if err != nil {
+			return err
+		}
+		// A real mouse move may arrive between native captures. Re-enter the
+		// rendered trigger before checking that the pointer can reach the panel.
+		app.movePointerToMetric(trigger)
+		return fmt.Errorf("waiting for the metrics panel")
+	})
+	return panel
+}
+
+func (app *nativeApp) movePointerToMetric(node accessNode) {
+	app.t.Helper()
 	if err := app.client.call("input", map[string]any{"events": []map[string]any{{
 		"type": "pointerMove", "x": node.Bounds.X + node.Bounds.Width/2, "y": node.Bounds.Y + node.Bounds.Height/2,
 	}}}, nil); err != nil {
@@ -477,8 +502,7 @@ func TestDesktopLocalConversationMetricsVisibility(t *testing.T) {
 			}
 			app.capture("first-useful-metrics")
 			scope := "conversation-metrics:" + sessionID
-			app.hoverMetric(scope + ":usage")
-			app.waitKey(scope + ":usage-panel")
+			app.hoverMetricPanel(scope + ":usage")
 			app.assertNoMetricCoverage()
 			app.capture("partial-usage-panel")
 			if contextRing := app.waitKey(contextKey); contextRing.Bounds.Width != 28 {
@@ -539,8 +563,7 @@ func TestDesktopLocalConversationMetricsVisibility(t *testing.T) {
 			if label := app.waitKey(scope + ":time").Label; strings.Count(label, "Time taken") != 1 || strings.Contains(label, "steps") {
 				t.Fatalf("unexpected time trigger: %s", label)
 			}
-			app.hoverMetric(scope + ":time")
-			app.waitKey(scope + ":time-panel")
+			app.hoverMetricPanel(scope + ":time")
 			if label := app.waitKey(scope + ":rounds").Label; !strings.Contains(label, "rounds") || !strings.Contains(label, "steps") {
 				t.Fatalf("time panel is missing round and step counts: %s", label)
 			}
