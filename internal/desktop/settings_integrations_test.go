@@ -39,14 +39,14 @@ func TestProviderPreferencesAndAccountAuthorizationReachBackend(t *testing.T) {
 		t.Fatal("source provider catalog is incomplete")
 	}
 	integrationClick(t, tt, "Claude Code preferences")
-	for _, label := range []string{"Completion", "Use $ for skills", "Separate / commands", "Delegation", "Native subagents", "Updates", "Update policy", "Accounts", "In use"} {
+	for _, label := range []string{"Delegation", "Native subagents", "Updates", "Update policy", "Accounts", "In use"} {
 		if !tt.HasText(label) {
 			t.Fatalf("missing provider detail %s", label)
 		}
 	}
-	integrationClick(t, tt, "Claude Code: Use $ for skills")
-	if d, _ := a.providerDetails("claude"); d.DollarSkills {
-		t.Fatal("completion switch did not mutate backend")
+	integrationClick(t, tt, "Claude Code: Native subagents")
+	if d, _ := a.providerDetails("claude"); d.NativeSubagents {
+		t.Fatal("delegation switch did not mutate backend")
 	}
 	integrationClick(t, tt, "Add account")
 	if !tt.HasText("Sign in to Claude Code") || !tt.HasText("Authorization code") {

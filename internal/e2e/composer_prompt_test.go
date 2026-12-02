@@ -100,12 +100,12 @@ func TestDesktopLocalPromptReferences(t *testing.T) {
 			app.act("input", "focus", "")
 			// insertText is an explicit automation protocol action. Text events
 			// require OS window focus, which the runner does not take from the user.
-			if err := app.client.call("act", map[string]any{"key": "input", "action": "insertText", "text": "请检查 @doc"}, nil); err != nil {
+			if err := app.client.call("act", map[string]any{"key": "input", "action": "insertText", "text": "请检查 /doc"}, nil); err != nil {
 				t.Fatal(err)
 			}
 			app.waitKey("prompt-choice:skill:docs")
 			app.assertPromptAbove()
-			app.capture("mention-picker")
+			app.capture("skill-picker")
 			app.act("prompt-choice:skill:docs", "press", "")
 			app.await("resource selection inserts the skill atom", func() error {
 				tree, err := app.client.tree()
@@ -201,6 +201,7 @@ func TestDesktopLocalPromptReferences(t *testing.T) {
 				}
 				return nil
 			})
+			restarted.act("input", "focus", "")
 			if err := restarted.client.call("act", map[string]any{"key": "input", "action": "insertText", "text": "/go"}, nil); err != nil {
 				t.Fatal(err)
 			}

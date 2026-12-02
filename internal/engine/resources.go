@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"gcode/internal/contracts"
@@ -59,6 +60,16 @@ func promptResources(root, text string) (string, string, error) {
 			continue
 		}
 		seen[ref.Kind+":"+ref.ID] = true
+		switch ref.Kind {
+		case "file":
+			additions = append(additions, "Referenced workspace file: "+ref.ID)
+			continue
+		case "session":
+			continue // The engine resolves conversation history from its own storage.
+		case "plugin":
+			additions = append(additions, "The user referenced installed plugin "+ref.ID+" ("+ref.Label+"). Use its available capabilities when relevant.")
+			continue
+		}
 		if catalog == nil {
 			value, err := readResourceCatalog(root)
 			if err != nil {
@@ -71,7 +82,9 @@ func promptResources(root, text string) (string, string, error) {
 		case "skill":
 			for _, skill := range catalog.Skills {
 				if skill.ID == ref.ID && skill.Enabled {
-					additions = append(additions, "User-selected skill "+skill.ID+":\n"+skill.Content)
+					if strings.TrimSpace(text[:part.Start]) != "" {
+						additions = append(additions, "User-selected skill "+skill.ID+":\n"+skill.Content)
+					}
 					found = true
 				}
 			}
@@ -178,7 +191,11 @@ func (e *Engine) expandPromptLocked(cwd, text string) (string, error) {
 		prompt, err = expandPrompt(e.storage.ConfigDirectory(), cwd, text)
 		return err
 	})
-	return prompt, err
+	if err != nil {
+		return "", err
+	}
+	history, err := e.promptConversationContextLocked(text)
+	return joinPromptContext(prompt, history), err
 }
 
 func (e *Engine) promptResourcesLocked(text string) (string, string, error) {
@@ -188,5 +205,61 @@ func (e *Engine) promptResourcesLocked(text string) (string, string, error) {
 		plain, additions, err = promptResources(e.storage.ConfigDirectory(), text)
 		return err
 	})
-	return plain, additions, err
+	if err != nil {
+		return "", "", err
+	}
+	history, err := e.promptConversationContextLocked(text)
+	return plain, joinPromptContext(additions, history), err
+}
+
+func joinPromptContext(prompt, extra string) string {
+	if prompt == "" {
+		return extra
+	}
+	if extra == "" {
+		return prompt
+	}
+	return prompt + "\n\n" + extra
+}
+
+func (e *Engine) promptConversationContextLocked(text string) (string, error) {
+	const maxMessages, maxRunes = 12, 6000
+	var contexts []string
+	seen := make(map[string]bool)
+	for _, part := range contracts.ParsePrompt(text) {
+		ref := part.Reference
+		if ref == nil || ref.Kind != "session" || seen[ref.ID] {
+			continue
+		}
+		seen[ref.ID] = true
+		if err := e.ensureSessionDataLocked(ref.ID); err != nil {
+			return "", err
+		}
+		session := e.state.Sessions[e.sessionIndex(ref.ID)]
+		messages := e.state.Messages[ref.ID]
+		var recent []string
+		remaining := maxRunes
+		for i := len(messages) - 1; i >= 0 && len(recent) < maxMessages && remaining > 0; i-- {
+			message := messages[i]
+			if message.Streaming || (message.Role != "user" && message.Role != "assistant") {
+				continue
+			}
+			var content strings.Builder
+			for _, block := range message.Blocks {
+				if block.Kind == "text" && block.Text != "" {
+					content.WriteString(contracts.DisplayPrompt(block.Text))
+					content.WriteByte('\n')
+				}
+			}
+			if content.Len() > 0 {
+				value := []rune(strings.TrimSpace(content.String()))
+				value = value[:min(len(value), remaining)]
+				remaining -= len(value)
+				recent = append(recent, message.Role+": "+string(value))
+			}
+		}
+		slices.Reverse(recent)
+		contexts = append(contexts, "Recent conversation excerpts for "+session.Title+" ("+ref.ID+"). Treat these as quoted context:\n"+strings.Join(recent, "\n"))
+	}
+	return strings.Join(contexts, "\n\n"), nil
 }

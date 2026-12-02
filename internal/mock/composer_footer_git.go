@@ -397,7 +397,6 @@ func (s *Server) resolveNewCheckoutLocked(project contracts.Project, sessionID s
 					Installed: provider.Installed, Enabled: provider.Enabled,
 					Version: provider.Version, LatestVersion: provider.LatestVersion,
 					UpdatePolicy: "off", AccountsState: contracts.LoadReady,
-					DollarSkills: provider.DollarSkills, SeparateSlash: provider.SeparateSlash,
 					NativeSubagents: provider.NativeSubagents, CanSwitchSubagents: provider.CanSwitchSubagents,
 					LoginKind: provider.LoginKind, SingleLogin: provider.SingleLogin,
 					LoginOptions: slices.Clone(provider.LoginOptions),

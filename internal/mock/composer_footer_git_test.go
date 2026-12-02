@@ -189,7 +189,7 @@ func TestComposerFooterCloudHostCopiesCapabilitiesWithoutAccountsOrPreferences(t
 				t.Fatalf("new Cloud host has foreign or duplicate provider: %+v", provider)
 			}
 			seen[provider.ProviderID] = true
-			if provider.Installed != want.Installed || provider.Enabled != want.Enabled || provider.CanInstall != want.CanInstall || provider.DollarSkills != want.DollarSkills || provider.SeparateSlash != want.SeparateSlash || provider.NativeSubagents != want.NativeSubagents || provider.CanSwitchSubagents != want.CanSwitchSubagents || !reflect.DeepEqual(provider.LoginOptions, want.LoginOptions) {
+			if provider.Installed != want.Installed || provider.Enabled != want.Enabled || provider.CanInstall != want.CanInstall || provider.NativeSubagents != want.NativeSubagents || provider.CanSwitchSubagents != want.CanSwitchSubagents || !reflect.DeepEqual(provider.LoginOptions, want.LoginOptions) {
 				t.Fatalf("new Cloud host lost template capabilities: got=%+v want=%+v", provider, want)
 			}
 			if provider.AccountNote != "" || provider.AccountsError != "" || provider.Warning != "" || provider.Error != "" || provider.AccountsState != contracts.LoadReady || provider.UpdatePolicy != "off" {

@@ -16,7 +16,7 @@ func TestComposerOffersTheWorkflowCommandUnlessWorkflowsAreOff(t *testing.T) {
 		{Name: "workflow", Description: "A user command with the same name", Enabled: true},
 		{Name: "review", Description: "Review the change", Enabled: true},
 	}
-	choices := a.promptChoices("/", "")
+	choices := a.promptChoices("/", "", "")
 	found := 0
 	for _, choice := range choices {
 		if choice.ref.Kind != "command" {
@@ -42,12 +42,12 @@ func TestComposerOffersTheWorkflowCommandUnlessWorkflowsAreOff(t *testing.T) {
 		t.Fatal("the workflow command has its own glyph")
 	}
 	a.state.Settings.WorkflowMode = contracts.WorkflowModeDisabled
-	for _, choice := range a.promptChoices("/", "") {
+	for _, choice := range a.promptChoices("/", "", "") {
 		if choice.ref.Kind == "command" && choice.ref.ID == "workflow" {
 			t.Fatal("the disabled mode hides the workflow command")
 		}
 	}
-	if len(a.promptChoices("/", "workflow")) != 0 {
+	if len(a.promptChoices("/", "workflow", "")) != 0 {
 		t.Fatal("a user command cannot take the reserved name")
 	}
 }
@@ -56,7 +56,7 @@ func TestComposerOffersTheWorkflowCommandUnlessWorkflowsAreOff(t *testing.T) {
 func TestComposerKeepsTheWorkflowCommandInOnDemandMode(t *testing.T) {
 	a := testApp(t, "default")
 	a.state.Settings.WorkflowMode = contracts.WorkflowModeOnDemand
-	choices := a.promptChoices("/", "workflow")
+	choices := a.promptChoices("/", "workflow", "")
 	if len(choices) != 1 || choices[0].ref.ID != "workflow" {
 		t.Fatalf("the on-demand mode still offers the command: %+v", choices)
 	}

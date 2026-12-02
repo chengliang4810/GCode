@@ -42,8 +42,6 @@ type ProviderDetails struct {
 	LatestVersion      string                `json:"latestVersion"`
 	UpdateState        string                `json:"updateState"`
 	UpdatePolicy       string                `json:"updatePolicy"`
-	DollarSkills       bool                  `json:"dollarSkills"`
-	SeparateSlash      bool                  `json:"separateSlash"`
 	NativeSubagents    bool                  `json:"nativeSubagents"`
 	CanSwitchSubagents bool                  `json:"canSwitchSubagents"`
 	AccountsState      LoadStatus            `json:"accountsState"`

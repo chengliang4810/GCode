@@ -219,7 +219,7 @@ Stop/SubagentStop 的阻止或附加上下文会继续执行，连续最多 8 �
 | `user-resources.json` | 用户技能/命令目录及正文元数据、MCP 私有配置 |
 | `skills/<ID>/SKILL.md` 与支持文件 | 导入或编辑后的技能文件 |
 
-输入框 `/`、`@`、`$` 候选与引用的发送、排队和渲染语义见
+输入框 `/`、`@` 候选与引用的发送、排队和渲染语义见
 [输入框命令与资源引用](prompt-references.md)。
 
 原有 `mcp.json`、`prompts/` 及项目 `.agents/prompts`、

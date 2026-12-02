@@ -21,6 +21,10 @@ func TestPromptReferencesResolveHostResources(t *testing.T) {
 	saveResource(t, core, "resource.mcp.save", &contracts.ResourceInput{MCP: &contracts.MCPServerInput{ID: "tools", Name: "tools", Transport: "stdio", Command: "unstarted-test-command", Enabled: true}})
 	ref := contracts.PromptReference{Kind: "skill", ID: "docs", Label: "文档"}
 	mcp := contracts.PromptReference{Kind: "mcp", ID: "tools", Label: "工具"}
+	leading, err := expandPrompt(root, "", ref.Markdown()+" task")
+	if err != nil || leading != skill.Content+"\n\ntask" {
+		t.Fatalf("leading skill command expansion: %q %v", leading, err)
+	}
 	prompt, err := expandPrompt(root, "", "/review task "+ref.Markdown()+" "+ref.Markdown()+" "+mcp.Markdown())
 	if err != nil || !strings.HasPrefix(prompt, "Review task ") || strings.Count(prompt, skill.Content) != 1 || !strings.Contains(prompt, "MCP server tools") || strings.Contains(prompt, "gcode://") {
 		t.Fatalf("resource expansion: %q %v", prompt, err)
@@ -74,6 +78,42 @@ func TestPromptRegisteredCommandStillExpands(t *testing.T) {
 	saveResource(t, core, "resource.command.save", &contracts.ResourceInput{Command: &command})
 	if prompt, err := expandPrompt(root, "", "/review these changes"); err != nil || prompt != "Review these changes" {
 		t.Fatalf("registered command = %q, %v", prompt, err)
+	}
+}
+
+func TestPromptMentionAddsFilePluginAndConversationContext(t *testing.T) {
+	core, _ := resourceCore(t)
+	if err := core.Execute(context.Background(), contracts.Command{Kind: "session.create"}); err != nil {
+		t.Fatal(err)
+	}
+	core.mu.Lock()
+	defer core.mu.Unlock()
+	session := core.state.Sessions[0]
+	if err := core.ensureSessionDataLocked(session.ID); err != nil {
+		t.Fatal(err)
+	}
+	core.state.Messages[session.ID] = []contracts.Message{
+		{Role: "user", Blocks: []contracts.Block{{Kind: "text", Text: "Previous question"}}},
+		{Role: "assistant", Blocks: []contracts.Block{{Kind: "text", Text: "Previous decision"}, {Kind: "tool", Text: "hidden tool output"}}},
+		{Role: "assistant", Streaming: true, Blocks: []contracts.Block{{Kind: "text", Text: "unfinished draft"}}},
+	}
+	file := contracts.PromptReference{Kind: "file", ID: "docs/design notes.md", Label: "Design notes"}
+	plugin := contracts.PromptReference{Kind: "plugin", ID: "docs@market", Label: "Docs"}
+	conversation := contracts.PromptReference{Kind: "session", ID: session.ID, Label: session.Title}
+	raw := "Continue with " + file.Markdown() + " " + plugin.Markdown() + " " + conversation.Markdown() + " " + conversation.Markdown()
+	prompt, err := core.expandPromptLocked("", raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Referenced workspace file: docs/design notes.md", "installed plugin docs@market", "user: Previous question\nassistant: Previous decision"} {
+		if strings.Count(prompt, want) != 1 {
+			t.Fatalf("expected one occurrence of %q in %q", want, prompt)
+		}
+	}
+	for _, unexpected := range []string{"hidden tool output", "unfinished draft", "gcode://"} {
+		if strings.Contains(prompt, unexpected) {
+			t.Fatalf("unexpected %q in %q", unexpected, prompt)
+		}
 	}
 }
 

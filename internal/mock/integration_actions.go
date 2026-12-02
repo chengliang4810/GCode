@@ -87,10 +87,6 @@ func (s *Server) integrationCommandLocked(c contracts.Command) error {
 			return nil
 		case "provider.preference":
 			switch c.Name {
-			case "dollar":
-				d.DollarSkills = c.Enabled
-			case "slash":
-				d.SeparateSlash = c.Enabled
 			case "subagents":
 				if !d.CanSwitchSubagents || r.TargetID == "cloud-1" {
 					return errors.New("native subagents cannot be changed on the selected device")

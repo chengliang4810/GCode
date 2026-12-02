@@ -148,6 +148,10 @@ func TestPromptMarkdownDrawObjectsPaintNonInteractiveReferenceIcons(t *testing.T
 	} {
 		t.Run(reference.Kind, func(t *testing.T) {
 			source := reference.Markdown()
+			label := reference.Label
+			if reference.Kind == "command" {
+				label = "Goal mode"
+			}
 			tt := ui.NewTester(func(c *ui.Context) {
 				c.SetTheme(a.palette.UI())
 				c.Root().Background(a.palette.Background)
@@ -157,9 +161,9 @@ func TestPromptMarkdownDrawObjectsPaintNonInteractiveReferenceIcons(t *testing.T
 					ui.Button(c, "After reference")
 				})
 			}, 600, 180)
-			r, ok := tt.Find(reference.Label + "\n")
+			r, ok := tt.Find(label + "\n")
 			if !ok {
-				t.Fatalf("reference label %q is missing: %v", reference.Label, tt.Texts())
+				t.Fatalf("reference label %q is missing: %v", label, tt.Texts())
 			}
 			ink := 0
 			image := tt.Image()
