@@ -110,6 +110,11 @@ func (e *Engine) autoArchiveProtectedLocked() map[string]bool {
 	for _, queued := range e.state.Queue {
 		protect(queued.SessionID)
 	}
+	for _, team := range e.state.TeamRuns {
+		if team.Status == "active" || team.Status == "paused" {
+			protect(team.SessionID)
+		}
+	}
 	for _, workflow := range e.state.WorkflowRuns {
 		if workflow.Status == contracts.WorkflowStatusPending || workflow.Status == contracts.WorkflowStatusRunning {
 			protect(workflow.SessionID)

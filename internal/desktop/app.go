@@ -61,6 +61,8 @@ type App struct {
 	menuBar             menuBarState
 	trajectoryViews     map[string]*trajectoryViewState
 	workflowUI          workflowUIState
+	teamUI              teamUIState
+	teamTemplatesUI     teamTemplateSettingsState
 	footerGit           composerFooterGitState
 	sideComposers       map[string]*sideComposerState
 	questionForms       map[string]*questionFormState
@@ -285,6 +287,7 @@ func NewWithOptions(service contracts.Service, options Options) (*App, error) {
 	a.workspace.RenderWorkflowRuns = a.workflowRunDirectoryView
 	a.workspace.RenderBackgroundTasks = a.backgroundTaskDirectoryView
 	a.workspace.RenderSessionAgents = a.sessionAgentDirectoryView
+	a.workspace.RenderTeam = a.teamWorkspaceView
 	a.workspace.RenderBackgroundTask = a.backgroundTaskDetailView
 	a.workspace.OnCloseSession = a.dismissSideComposer
 	a.workspace.OnNewSideChat = a.newSideChat
@@ -347,6 +350,7 @@ func (a *App) Attach(win *mygo.Window) error {
 	a.workspace.RenderWorkflowRuns = a.workflowRunDirectoryView
 	a.workspace.RenderBackgroundTasks = a.backgroundTaskDirectoryView
 	a.workspace.RenderSessionAgents = a.sessionAgentDirectoryView
+	a.workspace.RenderTeam = a.teamWorkspaceView
 	a.workspace.RenderBackgroundTask = a.backgroundTaskDetailView
 	a.workspace.OnCloseSession = a.dismissSideComposer
 	a.workspace.OnNewSideChat = a.newSideChat
@@ -842,6 +846,9 @@ func (a *App) OpenRoute(route string) {
 	if strings.HasPrefix(route, "trajectory/") && !a.state.Settings.General.CallTrajectoryEnabled {
 		return
 	}
+	if a.route == "settings" && route != "settings" && !strings.HasPrefix(route, "settings/") {
+		a.teamTemplatesUI.loadedKey = ""
+	}
 	if route != "settings" && !strings.HasPrefix(route, "settings/") {
 		if a.route == "settings" && a.section == "Model settings" && (a.modelsUI.inlineDirty || a.modelsUI.inlineSaving) {
 			a.modelsUI.nextRoute = route
@@ -1205,6 +1212,7 @@ func (a *App) View(c *ui.Context) {
 	a.sidebarMobileDialog(c)
 	a.imageDialog(c)
 	a.workflowSaveDialog(c)
+	a.teamResolveDialog(c)
 	a.toastView(c)
 	a.userMessageEditDialog(c)
 	a.flushPaneSave(c)

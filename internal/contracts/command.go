@@ -14,6 +14,7 @@ import (
 func (c Command) Clone() Command {
 	c.Automation = copyPointer(c.Automation)
 	c.Workflow = c.Workflow.Clone()
+	c.Team = c.Team.Clone()
 	c.QuestionAnswers = CloneQuestionAnswers(c.QuestionAnswers)
 	c.Plugin = c.Plugin.Clone()
 	c.Resource = c.Resource.Clone()
@@ -151,6 +152,30 @@ func validateWorkflowCommand(kind string, w *WorkflowCommand) error {
 
 // Validate rejects ambiguous tagged payloads before any state is mutated.
 func (c Command) Validate() error {
+	if strings.HasPrefix(c.Kind, "team.") {
+		if c.Team == nil {
+			return errors.New("team payload is required")
+		}
+		switch c.Kind {
+		case "team.template.list", "team.template.choices", "team.template.save", "team.template.delete":
+			return nil
+		case "team.create":
+			if c.Team.SessionID == "" && c.SessionID == "" {
+				return errors.New("team leader session is required")
+			}
+			return nil
+		case "team.pause", "team.resume", "team.end", "team.send", "team.task", "team.resolve":
+			if c.Team.TeamID == "" {
+				return errors.New("team ID is required")
+			}
+			return nil
+		default:
+			return errors.New("unknown team command")
+		}
+	}
+	if c.Team != nil {
+		return errors.New("team payload does not match command")
+	}
 	if c.Automation != nil && c.Kind != "automation.save" {
 		return errors.New("automation payload does not match command")
 	}

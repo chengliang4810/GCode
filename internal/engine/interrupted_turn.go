@@ -22,6 +22,13 @@ func (e *Engine) replaceUserMessageLocked(send *contracts.SendRequest) error {
 	if at < 0 {
 		return errors.New("this message cannot be edited right now")
 	}
+	for _, team := range e.state.TeamRuns {
+		if team.SessionID == id && slices.ContainsFunc(messages[at:], func(message contracts.Message) bool {
+			return message.ID == team.MessageID
+		}) {
+			return errors.New("this message anchors a team run; send a follow-up to revise the request")
+		}
+	}
 
 	history, view := e.history[id], e.context[id]
 	h := executionInputForEdit(history, messages, at)

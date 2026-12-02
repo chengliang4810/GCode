@@ -34,6 +34,12 @@ type Options struct {
 }
 
 type activeRun struct {
+	teamIntent     bool
+	teamInput      string
+	teamMessageID  string
+	teamAuthorized bool
+	teamCallID     string
+
 	messageID    string
 	messageIndex int
 	textBlocks   [2]streamtext.Buffer
@@ -79,6 +85,10 @@ type activeRun struct {
 }
 
 type Engine struct {
+	teamCheckpoints    map[string]teamCheckpoint
+	teamBodiesPending  map[string]bool
+	teamWorkspaceGates sync.Map
+
 	localDesktop       bool
 	performance        enginePerformance
 	privacyModelJobs   map[string]bool
@@ -221,6 +231,7 @@ func Open(options Options) (*Engine, error) {
 	if err := e.recoverWorkflowRunsLocked(time.Now()); err != nil {
 		return nil, err
 	}
+	e.loadTeamRunsLocked()
 	e.loadStandaloneTerminals()
 	hostname, _ := os.Hostname()
 	e.state.Devices = []contracts.Device{{ID: "local", Name: hostname, Platform: runtime.GOOS, Architecture: runtime.GOARCH, Current: true, Status: "connected", LastSeen: time.Now()}}

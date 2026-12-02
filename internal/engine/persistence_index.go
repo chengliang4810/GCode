@@ -9,6 +9,7 @@ import (
 // persistedSnapshot contains owned settings and identities, never refreshable
 // file trees or conversation bodies. Conversation records commit separately.
 type persistedSnapshot struct {
+	Teams            []contracts.TeamRun                      `json:"teams,omitempty"`
 	Automations      []contracts.Automation                   `json:"automations"`
 	AutomationRuns   []contracts.AutomationRun                `json:"automationRuns"`
 	Metrics          map[string]contracts.ConversationMetrics `json:"metrics"`
@@ -49,6 +50,7 @@ func persistenceIndex(snapshot contracts.Snapshot) persistedSnapshot {
 	}
 	workflowDefinitions, workflowRuns := cloneWorkflowStateForDisk(snapshot.WorkflowDefinitions, snapshot.WorkflowRuns)
 	return persistedSnapshot{
+		Teams:       teamRunIndex(snapshot.TeamRuns),
 		Automations: snapshot.Automations, AutomationRuns: snapshot.AutomationRuns,
 		Metrics: snapshot.Metrics, ApplicationUsage: snapshot.ApplicationUsage,
 		SchemaVersion: snapshot.SchemaVersion, Revision: snapshot.Revision,
@@ -61,6 +63,7 @@ func persistenceIndex(snapshot contracts.Snapshot) persistedSnapshot {
 }
 
 func (disk persistedSnapshot) restore(defaults contracts.Snapshot) contracts.Snapshot {
+	defaults.TeamRuns = disk.Teams
 	defaults.Automations, defaults.AutomationRuns = disk.Automations, disk.AutomationRuns
 	defaults.Metrics, defaults.ApplicationUsage = disk.Metrics, disk.ApplicationUsage
 	defaults.SchemaVersion, defaults.Revision = disk.SchemaVersion, disk.Revision

@@ -59,7 +59,14 @@ type Options struct {
 	Tools            []Tool
 	ToolAllowed      func(string) bool
 	// Record commits complete execution messages before the next effect.
-	Record         func(model.Message) error
+	Record func(model.Message) error
+	// ResumeCalls contains only saved calls without a recorded result.
+	ResumeCalls    []model.Call
+	ResumeFinal    bool
+	ResumeTurn     bool
+	BeforeTool     func(context.Context, model.Call) (context.Context, func(), error)
+	ValidateTool   func(context.Context, model.Call, json.RawMessage) error
+	Checkpointing  func() bool
 	ReplaceContext func([]model.Message) error
 	// Memory is a worker-owned snapshot; nil keeps ordinary compaction.
 	// ReplaceMemory atomically persists both the view and archive before use.
@@ -156,11 +163,11 @@ func Run(ctx context.Context, options Options) (runErr error) {
 		return options.Hook(ctx, input)
 	}
 	initialHooks := []HookInput{}
-	if !options.SkipSessionStart {
+	if !options.SkipSessionStart && !options.ResumeTurn {
 		initialHooks = append(initialHooks, HookInput{Event: contracts.HookSessionStart, Source: options.HookSource})
 	}
 	initialUserIndex := -1
-	if len(request.History) > 0 {
+	if len(request.History) > 0 && !options.ResumeTurn {
 		last := request.History[len(request.History)-1]
 		if last.UserInput {
 			initialUserIndex = len(request.History) - 1
@@ -255,6 +262,13 @@ func Run(ctx context.Context, options Options) (runErr error) {
 	stopContinuations := 0
 	recoverOverflow, triedOverflow := false, false
 	todoClosures := 0
+	if len(options.ResumeCalls) > 0 {
+		if err := executeTools(ctx, options, tools, options.ResumeCalls, record); err != nil {
+			return err
+		}
+	} else if options.ResumeFinal {
+		return nil
+	}
 	for {
 		if err := ctx.Err(); err != nil {
 			return err

@@ -39,6 +39,8 @@ type diskState struct {
 }
 
 type sessionDisk struct {
+	Teams              []contracts.TeamRun       `json:"teams,omitempty"`
+	TeamCheckpoint     *teamCheckpoint           `json:"teamCheckpoint,omitempty"`
 	Format             int                       `json:"format"`
 	SessionID          string                    `json:"sessionId"`
 	RootID             string                    `json:"rootId"`
@@ -187,6 +189,7 @@ func (e *Engine) installSessionDiskLocked(disk sessionDisk, record string) {
 	e.state.Terminals = append(e.state.Terminals, disk.Terminals...)
 	e.state.Sessions[e.sessionIndex(session.ID)] = disk.Session
 	e.loadedSessions[session.ID] = true
+	e.installTeamSessionLocked(disk)
 	// 之前用过工作流的会话不因为重启而失去这个能力。
 	e.activateWorkflowSessionWithHistoryLocked(session.ID)
 	// Record the committed bytes before recovery changes any shared slices.
@@ -273,6 +276,7 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 		}
 		disk := sessionDisk{
 			Format: engineDiskFormat, SessionID: session.ID, RootID: session.StorageRootID,
+			Teams: e.teamRunsForSessionLocked(session.ID), TeamCheckpoint: e.savedTeamCheckpointLocked(session.ID),
 			Session:  session,
 			Messages: e.state.Messages[session.ID], History: e.history[session.ID], Context: e.context[session.ID],
 			ContextMemory: e.contextMemories[session.ID],

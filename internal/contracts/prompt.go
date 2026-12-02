@@ -19,7 +19,7 @@ type PromptPart struct {
 	Reference  *PromptReference
 }
 
-var promptReferencePattern = regexp.MustCompile(`\[((?:\\.|[^\]\\\r\n])*)\]\(gcode://(command|skill|mcp|file|session|plugin)/([A-Za-z0-9._%~-]+)\)`)
+var promptReferencePattern = regexp.MustCompile(`\[((?:\\.|[^\]\\\r\n])*)\]\(gcode://(command|skill|mcp|file|session|plugin|team)/([A-Za-z0-9._%~-]+)\)`)
 
 func (r PromptReference) Markdown() string {
 	label := strings.NewReplacer(

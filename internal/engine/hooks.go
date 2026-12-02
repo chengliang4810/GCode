@@ -178,7 +178,7 @@ func (e *Engine) runHookRunner(session contracts.Session, run *activeRun, rules 
 				input.AgentTranscriptPath = childPath
 			}
 		}
-		result, err := runner.Run(ctx, input)
+		result, err := e.runTeamHook(ctx, session, input, runner.Run)
 		result = e.redactHookResult(contracts.HookRule{}, result)
 		redactionsMu.Lock()
 		currentRedactions := make([]func(string) string, 0, len(redactions))
