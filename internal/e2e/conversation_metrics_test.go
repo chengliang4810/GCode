@@ -206,8 +206,9 @@ func TestDesktopLocalConversationMetricsPanels(t *testing.T) {
 				t.Fatal(err)
 			}
 			app.capture("reply-usage-panel")
+			panel = app.waitKey(scope + ":usage-panel")
 			if err := app.client.call("input", map[string]any{"events": []map[string]any{{
-				"type": "pointerMove", "x": panel.Bounds.X + 2, "y": panel.Bounds.Y + 2,
+				"type": "pointerMove", "x": panel.Bounds.X + panel.Bounds.Width/2, "y": panel.Bounds.Y + panel.Bounds.Height/2,
 			}}}, nil); err != nil {
 				t.Fatal(err)
 			}
@@ -519,8 +520,11 @@ func TestDesktopLocalConversationMetricsVisibility(t *testing.T) {
 				return nil
 			})
 			app.capture("context-details-on-hover")
+			if err := contextPanelVisible(true); err != nil {
+				t.Fatal(err)
+			}
 			if err := app.client.call("input", map[string]any{"events": []map[string]any{{
-				"type": "pointerMove", "x": contextPanel.Bounds.X + 8, "y": contextPanel.Bounds.Y + 8,
+				"type": "pointerMove", "x": contextPanel.Bounds.X + contextPanel.Bounds.Width/2, "y": contextPanel.Bounds.Y + contextPanel.Bounds.Height/2,
 			}}}, nil); err != nil {
 				t.Fatal(err)
 			}
