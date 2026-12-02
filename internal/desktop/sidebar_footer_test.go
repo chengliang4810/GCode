@@ -36,7 +36,7 @@ func TestSidebarFooterSettingsAndUpdates(t *testing.T) {
 						t.Fatalf("removed sidebar control remains: %q", label)
 					}
 				}
-				labels := []string{"Check for updates…", "Mobile", "Usage statistics", "Settings"}
+				labels := []string{"Check for updates…", "Allow other devices to connect", "Usage statistics", "Settings"}
 				var previous ui.Rect
 				for i, label := range labels {
 					button, ok := tt.Find(a.t(label))
@@ -82,11 +82,11 @@ func TestSidebarFooterMobileDialog(t *testing.T) {
 	a := testApp(t, "default")
 	tt := ui.NewTester(a.View, 900, 600)
 	for range 2 {
-		if err := tt.Click(a.t("Mobile")); err != nil {
+		if err := tt.Click(a.t("Allow other devices to connect")); err != nil {
 			t.Fatal(err)
 		}
 		tt.Frame()
-		if !a.sidebarUI.mobileOpen || !tt.HasText(a.t("Mobile")) {
+		if !a.sidebarUI.mobileOpen || !tt.HasText(a.t("Allow other devices to connect")) {
 			t.Fatal("mobile action did not open its dialog")
 		}
 		if err := tt.Click(a.t("Close dialog")); err != nil {

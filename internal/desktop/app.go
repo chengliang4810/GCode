@@ -18,6 +18,7 @@ import (
 	"gcode/internal/i18n"
 	localize "gcode/internal/i18n/view"
 	"gcode/internal/linkui"
+	"gcode/internal/pairinvite"
 	"gcode/internal/streamtext"
 	"gcode/internal/workbench"
 	"github.com/egoist/mygo"
@@ -32,8 +33,14 @@ type App struct {
 	math                                               mathViewState
 	notifications                                      *desktopNotifications
 	wallpaper                                          wallpaperState
+	localSharing                                       contracts.LocalSharingService
+	sharingForm                                        sharingEditor
+	issuePairingInvitation                             func() (pairinvite.Invitation, error)
 	checkForUpdates                                    func()
 	onCloseStart                                       func()
+	keepServiceOpen                                    bool
+	detachWindow                                       []func()
+	switchDevice                                       func(string, func(error))
 	connections                                        contracts.ConnectionSettingsService
 	runtimeUI                                          runtimeSettingsState
 	modelsUI                                           modelSettingsState
@@ -206,9 +213,14 @@ type App struct {
 }
 
 type Options struct {
-	Now             func() time.Time
-	Connections     contracts.ConnectionSettingsService
-	CheckForUpdates func()
+	KeepServiceOpen        bool
+	BootstrapContext       context.Context
+	SwitchDevice           func(string, func(error))
+	LocalSharing           contracts.LocalSharingService
+	IssuePairingInvitation func() (pairinvite.Invitation, error)
+	Now                    func() time.Time
+	Connections            contracts.ConnectionSettingsService
+	CheckForUpdates        func()
 	// OnCloseStart runs once before any UI or backend cleanup can block.
 	OnCloseStart func()
 }
@@ -218,7 +230,11 @@ func New(service contracts.Service) (*App, error) { return NewWithOptions(servic
 func NewWithOptions(service contracts.Service, options Options) (*App, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	ctx = externalFilesContext(ctx)
-	snapshot, err := service.Bootstrap(ctx)
+	bootstrap := options.BootstrapContext
+	if bootstrap == nil {
+		bootstrap = ctx
+	}
+	snapshot, err := service.Bootstrap(bootstrap)
 	if err != nil {
 		cancel()
 		return nil, err
@@ -237,7 +253,11 @@ func NewWithOptions(service contracts.Service, options Options) (*App, error) {
 	a.connections = options.Connections
 	a.notifications = newDesktopNotifications(snapshot)
 	a.checkForUpdates = options.CheckForUpdates
+	a.issuePairingInvitation = options.IssuePairingInvitation
+	a.localSharing = options.LocalSharing
 	a.onCloseStart = options.OnCloseStart
+	a.keepServiceOpen = options.KeepServiceOpen
+	a.switchDevice = options.SwitchDevice
 	if a.connections != nil {
 		info, infoErr := a.connections.ConnectionInfo(ctx)
 		if infoErr != nil {
@@ -300,6 +320,12 @@ func (a *App) Attach(win *mygo.Window) error {
 	if err := setApplicationIcon(win); err != nil {
 		return fmt.Errorf("set application icon: %w", err)
 	}
+	a.AttachDeviceView(win)
+	return nil
+}
+
+// AttachDeviceView attaches a new device projection to an existing window.
+func (a *App) AttachDeviceView(win *mygo.Window) {
 	a.win = win
 	a.captionButtons = HideNativeWindowButtons
 	a.systemDark = mygo.Theme.IsDark()
@@ -314,16 +340,13 @@ func (a *App) Attach(win *mygo.Window) error {
 			}
 		})
 	})
-	win.OnClosed(offTheme)
+	a.detachWindow = append(a.detachWindow, offTheme)
 	// The title bar swaps the maximize and restore glyphs with the window
 	// state, so a state change from any source (caption button, Snap Layouts,
 	// double-click or the window menu) redraws it.
 	offMaximize := win.OnMaximize(win.Invalidate)
 	offUnmaximize := win.OnUnmaximize(win.Invalidate)
-	win.OnClosed(func() {
-		offMaximize()
-		offUnmaximize()
-	})
+	a.detachWindow = append(a.detachWindow, offMaximize, offUnmaximize)
 	_ = a.workspace.Close()
 	a.workspace = workbench.New(win, a.service)
 	_ = a.bottom.Close()
@@ -366,11 +389,7 @@ func (a *App) Attach(win *mygo.Window) error {
 		win.OnFocus(refreshIsland),
 		win.OnBlur(refreshIsland),
 	}
-	win.OnClosed(func() {
-		for _, off := range offIslandVisibility {
-			off()
-		}
-	})
+	a.detachWindow = append(a.detachWindow, offIslandVisibility...)
 	a.syncAgentIsland()
 	go func() {
 		ticker := time.NewTicker(time.Second)
@@ -414,15 +433,30 @@ func (a *App) Attach(win *mygo.Window) error {
 			}
 		}
 	}()
-	win.OnClosed(a.startClose)
+	a.detachWindow = append(a.detachWindow, win.OnClosed(a.startClose))
 	a.prefetchMedia(snapshotMediaRefs(a.state))
-	return nil
 }
 
 func (a *App) Close() {
 	a.startClose()
 	// main joins after MyGo's event loop stops, before leaving the process.
 	<-a.closeDone
+}
+
+// RetireDeviceView releases a projection without announcing application exit.
+func (a *App) RetireDeviceView() <-chan struct{} {
+	a.onCloseStart = nil
+	a.startClose()
+	return a.closeDone
+}
+
+func (a *App) ReloadDeviceConnections() {
+	if a.connections == nil {
+		return
+	}
+	if info, err := a.connections.ConnectionInfo(a.ctx); err == nil {
+		a.runtimeUI.connection, a.runtimeUI.remoteURL = info, info.URL
+	}
 }
 
 func (a *App) startClose() {
@@ -445,6 +479,10 @@ func (a *App) startClose() {
 		instructionsDone := a.agentsSaveDone
 		autosaves := append(a.workspace.PendingAutosaves(), a.bottom.PendingAutosaves()...)
 		a.closed = true
+		for _, off := range a.detachWindow {
+			off()
+		}
+		a.detachWindow = nil
 		a.closeMenuBar()
 		a.closeIslandWindows()
 		if a.sessionSubscriptionCancel != nil {
@@ -493,7 +531,9 @@ func (a *App) startClose() {
 				_ = a.service.Execute(ctx, contracts.Command{Kind: "settings.update", Settings: &settings})
 				cancel()
 			}
-			_ = a.service.Close()
+			if !a.keepServiceOpen {
+				_ = a.service.Close()
+			}
 		}()
 	})
 }
@@ -1234,6 +1274,7 @@ func (a *App) View(c *ui.Context) {
 	a.projectRemoveDialog(c)
 	a.projectRenameDialog(c)
 	a.sidebarMobileDialog(c)
+	a.localSharingDialog(c)
 	a.imageDialog(c)
 	a.workflowSaveDialog(c)
 	a.toastView(c)

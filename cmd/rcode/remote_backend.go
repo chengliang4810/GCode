@@ -13,13 +13,14 @@ import (
 // request then opens one relay stream and runs the host's own TLS inside it. An
 // https:// address is the explicitly chosen debug path and keeps net/http's
 // dialer, so a direct connection stays a plain TCP connection to the host port.
-func openRemoteBackend(address, token string) (contracts.Service, error) {
+func openRemoteBackend(address, token, password string) (contracts.Service, error) {
 	target, err := contracts.ParseTarget(address)
 	if err != nil {
 		return nil, err
 	}
-	var dial remote.DialFunc
+	dial := relaydial.Direct(target)
 	if target.Relay {
+		target.RelayPassword = password
 		dial = relaydial.Tunnel(target, token)
 	}
 	return remote.NewClientVia(target.Origin, token, dial)

@@ -120,6 +120,38 @@ func NewPairingClientVia(address string, dial DialFunc) (*Client, error) {
 // desktop has to persist after pairing, so it is explicit rather than implicit.
 func (c *Client) DeviceToken() string { return c.token }
 
+// Identity reads the stable, public name of the host this client reaches.
+func (c *Client) Identity(ctx context.Context) (HostIdentity, error) {
+	response, err := c.request(ctx, http.MethodGet, "/v1/handshake", nil)
+	if err != nil {
+		return HostIdentity{}, err
+	}
+	defer response.Body.Close()
+	var handshake handshakeBody
+	if err := json.NewDecoder(io.LimitReader(response.Body, HandshakeBudget)).Decode(&handshake); err != nil {
+		return HostIdentity{}, err
+	}
+	return HostIdentity{ID: handshake.HostID, Name: handshake.HostName}, nil
+}
+
+// CheckHealth verifies that an authenticated host can serve requests without
+// loading a snapshot or starting a subscription.
+func (c *Client) CheckHealth(ctx context.Context) error {
+	response, err := c.request(ctx, http.MethodGet, "/v1/health", nil)
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	var health healthBody
+	if err := json.NewDecoder(io.LimitReader(response.Body, 2<<10)).Decode(&health); err != nil {
+		return err
+	}
+	if !health.OK {
+		return errors.New("remote host did not report healthy status")
+	}
+	return nil
+}
+
 func NewClient(address, token string) (*Client, error) {
 	return NewClientVia(address, token, nil)
 }

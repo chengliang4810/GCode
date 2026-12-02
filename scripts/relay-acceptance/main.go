@@ -48,11 +48,6 @@ import (
 // The whole run is bounded: a hung process must not hold a terminal forever.
 const overallTimeout = 3 * time.Minute
 
-// relayTokenFile is where the host's registration token lives. The host reads it
-// from a file on purpose (a command line is visible in the process list), so the
-// acceptance run must exercise that path rather than an environment variable.
-const relayTokenFile = "relay-token"
-
 func main() {
 	relayBinary := flag.String("relay-bin", "", "path to gcode-relay (built here when empty)")
 	hostBinary := flag.String("host-bin", "", "path to gcode-server (built here when empty)")
@@ -226,7 +221,7 @@ func run(relayBinary, hostBinary, workDirectory string, keep bool) error {
 	}
 	step("host started on %s as %s", hostOrigin, hostID)
 
-	// 2. 配对两台设备：第一台是 admin（中继要它才能登记宿主），第二台是客户端。
+	// 2. 配对两台设备：第一台是 admin，第二台是客户端。
 	adminToken, err := pairFirstDevice(hostDirectory, hostOrigin)
 	if err != nil {
 		return err
@@ -237,17 +232,7 @@ func run(relayBinary, hostBinary, workDirectory string, keep bool) error {
 	}
 	step("paired one admin device and one client device")
 
-	// 3. 中继拿的是宿主设备表的副本（docs/relay.md §2）。
 	host.stop()
-	if err := os.WriteFile(filepath.Join(base, relayTokenFile), []byte(adminToken+"\n"), 0o600); err != nil {
-		return err
-	}
-	for _, name := range []string{"host.json", "devices.json"} {
-		if err := copyFile(filepath.Join(hostDirectory, name), filepath.Join(relayDirectory, name)); err != nil {
-			return err
-		}
-	}
-	step("copied host.json and devices.json into the relay's own directory")
 
 	relayPort, err := freePort()
 	if err != nil {
@@ -271,9 +256,7 @@ func run(relayBinary, hostBinary, workDirectory string, keep bool) error {
 		"--data-dir", hostDirectory,
 		"--listen", "127.0.0.1:"+hostPort,
 		"--tls-self-signed",
-		"--relay", relayOrigin,
-		"--relay-host-id", hostID,
-		"--relay-token-file", filepath.Join(base, relayTokenFile))
+		"--relay", relayOrigin)
 	if err != nil {
 		return err
 	}
@@ -718,17 +701,6 @@ func tunnelStatus(ctx context.Context, client *http.Client, url, token string) (
 	defer response.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 1<<20))
 	return response.StatusCode, nil
-}
-
-func copyFile(from, to string) error {
-	data, err := os.ReadFile(from)
-	if err != nil {
-		return fmt.Errorf("read %s: %w", from, err)
-	}
-	if err := os.WriteFile(to, data, 0o600); err != nil {
-		return fmt.Errorf("write %s: %w", to, err)
-	}
-	return nil
 }
 
 func step(format string, args ...any) {

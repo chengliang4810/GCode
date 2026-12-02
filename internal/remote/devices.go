@@ -131,6 +131,25 @@ func (d *Devices) emptyLocked() bool {
 	return true
 }
 
+// RelayGrant contains only the credential digest and scope needed to admit a
+// device to an encrypted stream. The host still authorizes each inner request.
+type RelayGrant struct {
+	TokenHash string `json:"tokenHash"`
+	Scope     Scope  `json:"scope"`
+}
+
+func (d *Devices) RelayGrants() []RelayGrant {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	grants := make([]RelayGrant, 0, maxDevices)
+	for _, record := range d.records {
+		if record.RevokedAt == nil {
+			grants = append(grants, RelayGrant{TokenHash: record.TokenHash, Scope: record.Scope})
+		}
+	}
+	return grants
+}
+
 // List returns the live devices. Revoked devices are gone, and no token or hash
 // is reachable from the result, so it is safe to encode straight to a client.
 func (d *Devices) List() []Device {
@@ -245,9 +264,7 @@ func newDeviceToken(deviceID string) (string, error) {
 
 // tokenHash is the only form in which a token reaches the disk.
 // TokenHash is the stored form of a device token: the host keeps only this, so
-// a table copied to a relay never carries a plaintext credential. A host
-// announcing a freshly paired device to its relay sends this form for the same
-// reason.
+// synchronization to a relay never carries a plaintext credential.
 func TokenHash(token string) string { return tokenHash(token) }
 
 func tokenHash(token string) string {

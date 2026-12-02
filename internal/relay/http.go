@@ -1,14 +1,14 @@
 package relay
 
 import (
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"log"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
-	"time"
 
 	"gcode/internal/remote"
 )
@@ -16,77 +16,64 @@ import (
 // Server is the relay's HTTP surface: two authenticated upgrade routes, one
 // unauthenticated pairing route and one unauthenticated health probe.
 type Server struct {
-	devices *remote.Devices
-	hostID  string
-	hub     *Hub
-	pairs   *pairGate
-	logger  *log.Logger
+	registering      chan struct{}
+	passwordHash     [sha256.Size]byte
+	passwordRequired bool
+	hub              *Hub
+	pairs            *pairGate
+	logger           *log.Logger
 }
 
-// Options configures a relay server. Directory is the configuration entry the
-// relay reads: host.json names the identity it serves and devices.json holds the
-// device table copied from the host (hashes only, never tokens).
+// Options configures relay admission and resource limits.
 type Options struct {
-	Directory string
-	Devices   *remote.Devices
-	HostID    string
-	Limits    Limits
-	// PairLimits bounds the unauthenticated pairing streams. Zero values take
-	// DefaultPairLimits, so a caller cannot open that route without a window.
+	Password   string
+	Limits     Limits
 	PairLimits PairLimits
 	Logger     *log.Logger
 }
 
-// NewServer opens the device table and resolves the host identity. It never
-// creates host.json: a relay that cannot name its host is misconfigured, not
-// fresh.
 func NewServer(options Options) (*Server, error) {
-	devices := options.Devices
-	if devices == nil {
-		if options.Directory == "" {
-			return nil, errors.New("relay needs a configuration directory or an open device table")
-		}
-		opened, err := remote.OpenDevices(options.Directory)
-		if err != nil {
-			return nil, err
-		}
-		devices = opened
-	}
-	hostID := options.HostID
-	if hostID == "" {
-		resolved, err := readHostID(options.Directory)
-		if err != nil {
-			return nil, err
-		}
-		hostID = resolved
-	}
 	logger := options.Logger
 	if logger == nil {
 		logger = log.New(os.Stderr, "gcode-relay: ", log.LstdFlags)
 	}
+	hub := NewHub(options.Limits)
 	return &Server{
-		devices: devices,
-		hostID:  hostID,
-		hub:     NewHub(options.Limits),
-		pairs:   newPairGate(options.PairLimits),
-		logger:  logger,
+		passwordHash:     sha256.Sum256([]byte(options.Password)),
+		passwordRequired: options.Password != "",
+		hub:              hub,
+		pairs:            newPairGate(options.PairLimits),
+		logger:           logger,
+		registering:      make(chan struct{}, hub.Limits().MaxHosts),
 	}, nil
 }
 
-// Hub exposes the routing table for shutdown and diagnostics.
 func (s *Server) Hub() *Hub { return s.hub }
-
-// HostID is the identity this relay serves.
-func (s *Server) HostID() string { return s.hostID }
 
 // Handler returns the mux the relay process serves.
 func (s *Server) Handler() (http.Handler, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", s.handleHealth)
-	mux.HandleFunc("/v1/relay/host", s.handleHost)
-	mux.HandleFunc("/v1/relay/client", s.handleClient)
-	mux.HandleFunc("/v1/relay/pair", s.handlePair)
+	mux.HandleFunc("/v1/relay/host", s.requirePassword(s.handleHost))
+	mux.HandleFunc("/v1/relay/client", s.requirePassword(s.handleClient))
+	mux.HandleFunc("/v1/relay/pair", s.requirePassword(s.handlePair))
 	return mux, nil
+}
+
+// requirePassword checks admission before looking up a host, starting a pairing
+// window, or inspecting a device token.
+func (s *Server) requirePassword(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.passwordRequired {
+			provided, err := base64.RawStdEncoding.DecodeString(r.Header.Get(passwordHeader))
+			hash := sha256.Sum256(provided)
+			if err != nil || subtle.ConstantTimeCompare(hash[:], s.passwordHash[:]) != 1 {
+				writeError(w, http.StatusUnauthorized, CodeRelayPassword, "the relay requires its configured access password")
+				return
+			}
+		}
+		next(w, r)
+	}
 }
 
 // handleHealth answers an unauthenticated liveness probe. It reads only the
@@ -108,110 +95,74 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(body)
 }
 
-// handleHost upgrades a host connection. Only an admin-scoped device whose
-// identity matches the configured host id may register.
+// handleHost upgrades a socket for a bounded identity proof. The hub only
+// publishes the host once its proof and initial grants have been validated.
 func (s *Server) handleHost(w http.ResponseWriter, r *http.Request) {
-	device, ok := s.authenticate(w, r, remote.ScopeAdmin)
-	if !ok {
+	hostID := r.URL.Query().Get("host")
+	if !validDigest(hostID) {
+		writeError(w, http.StatusBadRequest, CodeUnknownHost, "invalid host identity")
 		return
 	}
-	if host := r.URL.Query().Get("host"); host != s.hostID {
-		s.logger.Printf("relay refused host registration from %s: host id does not match", r.RemoteAddr)
-		writeError(w, http.StatusNotFound, CodeUnknownHost, "this relay does not serve that host id")
-		return
-	}
-	if s.hub.HostCount() >= s.hub.Limits().MaxHosts && !s.hub.HasHost(s.hostID) {
-		writeError(w, http.StatusTooManyRequests, CodeTooManyHosts, "the relay already holds its maximum number of hosts")
+	select {
+	case s.registering <- struct{}{}:
+	default:
+		writeError(w, http.StatusTooManyRequests, CodeTooManyHosts, "too many pending registrations")
 		return
 	}
 	conn, err := upgrade(w, r)
 	if err != nil {
-		s.logger.Printf("relay host upgrade failed for device %s from %s: %v", device.ID, r.RemoteAddr, err)
-		writeError(w, http.StatusBadRequest, CodeUpgradeFailed, "websocket upgrade failed: "+err.Error())
+		<-s.registering
+		writeError(w, http.StatusBadRequest, CodeUpgradeFailed, "websocket upgrade failed")
 		return
 	}
-	s.logger.Printf("relay host connected: host=%s device=%s from=%s", s.hostID, device.ID, r.RemoteAddr)
-	s.hub.serveHost(conn, s.hostID)
-	s.logger.Printf("relay host disconnected: host=%s", s.hostID)
+	grants, err := verifyHost(conn, hostID)
+	<-s.registering
+	if err != nil {
+		_ = conn.WriteClose(closePolicyViolation, CodeUnauthorized)
+		return
+	}
+	s.hub.serveHost(conn, hostID, grants)
 }
 
-// handleClient upgrades a client stream. The host must be online, because a
-// registration that can never be served would otherwise look successful until
-// the first frame.
-func (s *Server) handleClient(w http.ResponseWriter, r *http.Request) {
-	device, ok := s.authenticate(w, r, remote.ScopeRead)
-	if !ok {
-		return
+func (s *Server) targetHost(w http.ResponseWriter, r *http.Request) *peer {
+	id := r.URL.Query().Get("host")
+	if !validDigest(id) {
+		writeError(w, http.StatusNotFound, CodeUnknownHost, "invalid host identity")
+		return nil
 	}
-	host := r.URL.Query().Get("host")
-	if host != s.hostID {
-		writeError(w, http.StatusNotFound, CodeUnknownHost, "this relay does not serve that host id")
-		return
-	}
-	if !s.hub.HasHost(host) {
+	host := s.hub.host(id)
+	if host == nil || host.closing.Load() {
 		writeError(w, http.StatusServiceUnavailable, CodeHostOffline, "the target host is not connected to the relay")
-		return
+		return nil
 	}
-	if s.hub.StreamsFor(host) >= s.hub.Limits().MaxStreamsPerHost {
-		writeError(w, http.StatusTooManyRequests, CodeTooManyStreams, "this host already has the maximum number of relay streams")
-		return
-	}
-	conn, err := upgrade(w, r)
-	if err != nil {
-		s.logger.Printf("relay client upgrade failed for device %s from %s: %v", device.ID, r.RemoteAddr, err)
-		writeError(w, http.StatusBadRequest, CodeUpgradeFailed, "websocket upgrade failed: "+err.Error())
-		return
-	}
-	s.hub.serveClient(conn, host)
+	return host
 }
 
-// authenticate resolves a token against the copied device table first, then
-// against the credentials the host announced over its own connection. Wrong,
-// unknown and revoked tokens all answer the same 401 so a probe cannot learn
-// which device ids exist.
-//
-// The second table is what lets a device that paired through this relay connect
-// immediately: its hash reaches the relay on the host's authenticated
-// connection, while the copied devices.json only changes when an operator syncs
-// it.
-//
-// The catch-up window exists because the announcement and the new device's next
-// connection travel on different sockets. It is open only shortly after a real
-// announcement, so an ordinary unknown token is still refused at once.
-func (s *Server) authenticate(w http.ResponseWriter, r *http.Request, need remote.Scope) (remote.Device, bool) {
+func (s *Server) handleClient(w http.ResponseWriter, r *http.Request) {
+	host := s.targetHost(w, r)
+	if host == nil {
+		return
+	}
 	token := bearerToken(r)
 	if token == "" {
 		writeError(w, http.StatusUnauthorized, CodeUnauthorized, "a device token is required")
-		return remote.Device{}, false
-	}
-	if device, err := s.devices.Authorize(token); err == nil {
-		return s.scoped(w, device, need)
+		return
 	}
 	hash := remote.TokenHash(token)
-	if device, ok := s.hub.paired.lookup(hash); ok {
-		return s.scoped(w, device, need)
+	if !host.grants.allows(r.Context(), hash) {
+		writeError(w, http.StatusUnauthorized, CodeUnauthorized, "the device token is unknown or revoked")
+		return
 	}
-	if s.hub.paired.warm() {
-		deadline := time.Now().Add(pairedCatchUp)
-		for time.Now().Before(deadline) {
-			time.Sleep(pairedPoll)
-			if device, ok := s.hub.paired.lookup(hash); ok {
-				return s.scoped(w, device, need)
-			}
-		}
+	if s.hub.StreamsFor(host.id) >= s.hub.Limits().MaxStreamsPerHost {
+		writeError(w, http.StatusTooManyRequests, CodeTooManyStreams, "the device has reached its stream limit")
+		return
 	}
-	writeError(w, http.StatusUnauthorized, CodeUnauthorized, "the device token is unknown or revoked")
-	return remote.Device{}, false
-}
-
-// scoped answers the scope question for a device that authenticated, from
-// whichever table admitted it.
-func (s *Server) scoped(w http.ResponseWriter, device remote.Device, need remote.Scope) (remote.Device, bool) {
-	if !remote.Allows(device.Scope, need) {
-		writeError(w, http.StatusForbidden, CodeScopeDenied, "this device lacks the required scope")
-		return remote.Device{}, false
+	conn, err := upgrade(w, r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, CodeUpgradeFailed, "websocket upgrade failed")
+		return
 	}
-	return device, true
+	s.hub.serveStream(conn, host, hash, false, "")
 }
 
 // bearerToken extracts a bearer credential. It is a local copy because the host
@@ -224,28 +175,6 @@ func bearerToken(r *http.Request) string {
 		return ""
 	}
 	return strings.TrimSpace(value[len(prefix):])
-}
-
-// readHostID reads the identity the host wrote on first start. Missing or
-// unreadable means the operator has not staged the host's configuration.
-func readHostID(directory string) (string, error) {
-	if directory == "" {
-		return "", errors.New("relay needs --data-dir pointing at the host's configuration entry")
-	}
-	data, err := os.ReadFile(filepath.Join(directory, "host.json"))
-	if err != nil {
-		return "", err
-	}
-	var identity struct {
-		ID string `json:"id"`
-	}
-	if err := json.Unmarshal(data, &identity); err != nil {
-		return "", err
-	}
-	if identity.ID == "" {
-		return "", errors.New("host.json has no id")
-	}
-	return identity.ID, nil
 }
 
 // apiError is the typed body every refused handshake carries.

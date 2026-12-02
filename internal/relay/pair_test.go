@@ -7,14 +7,9 @@ package relay
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
-	"log"
-	"net"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
@@ -246,60 +241,6 @@ func TestPairGateCountsAttemptsOnArrival(t *testing.T) {
 	}
 }
 
-// TestPairRouteNeedsTheDeviceTableNotAToken 说明这条路由的接线：它注册在同一个
-// mux 上，但不经过 authenticate，所以没有 token 也能拿到 101（而不是 401）。
-// 反过来，普通客户端路由在没有 token 时仍然是 401。
-func TestPairRouteNeedsTheDeviceTableNotAToken(t *testing.T) {
-	directory := t.TempDir()
-	if err := os.WriteFile(filepath.Join(directory, "host.json"), []byte(`{"id":"`+testHostID+`"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	devices, err := remote.OpenDevices(directory)
-	if err != nil {
-		t.Fatal(err)
-	}
-	server, err := NewServer(Options{Devices: devices, HostID: testHostID, Logger: log.New(io.Discard, "", 0)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	handler, err := server.Handler()
-	if err != nil {
-		t.Fatal(err)
-	}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	httpServer := &http.Server{Handler: handler}
-	go func() { _ = httpServer.Serve(listener) }()
-	t.Cleanup(func() {
-		server.Hub().Close()
-		_ = httpServer.Close()
-	})
-
-	// 宿主离线：配对流不会 401，而是明确说宿主不在线。
-	get := func(path string) (int, apiError) {
-		request, err := http.NewRequest(http.MethodGet, "http://"+listener.Addr().String()+path, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		response, err := http.DefaultClient.Do(request)
-		if err != nil {
-			t.Fatalf("GET %s: %v", path, err)
-		}
-		defer response.Body.Close()
-		var body apiError
-		_ = json.NewDecoder(io.LimitReader(response.Body, handshakeBodyLimit)).Decode(&body)
-		return response.StatusCode, body
-	}
-	if status, body := get("/v1/relay/pair?host=" + testHostID); status != http.StatusServiceUnavailable || body.Error.Code != CodeHostOffline {
-		t.Fatalf("pair without a token = %d %s, want 503 %s", status, body.Error.Code, CodeHostOffline)
-	}
-	if status, body := get("/v1/relay/client?host=" + testHostID); status != http.StatusUnauthorized || body.Error.Code != CodeUnauthorized {
-		t.Fatalf("client without a token = %d %s, want 401 %s", status, body.Error.Code, CodeUnauthorized)
-	}
-}
-
 // TestAnnouncedDeviceIsAcceptedWithoutTheCopiedTable：中继的 devices.json 是
 // 启动时的快照，刚配对出来的设备不在里面。宿主在自己的已认证连接上把令牌
 // 哈希推过来之后，中继必须放行——否则"配对成功"和"能用"之间隔着一份手工
@@ -319,7 +260,7 @@ func TestAnnouncedDeviceIsAcceptedWithoutTheCopiedTable(t *testing.T) {
 	token := "announced-" + "device-" + "token-for-the-relay"
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := host.AnnounceDevice("dev_announced", "control", remote.TokenHash(token)); err != nil {
+	if err := host.SyncGrants([]remote.RelayGrant{{TokenHash: remote.TokenHash(token), Scope: remote.ScopeControl}}); err != nil {
 		t.Fatalf("announce the device: %v", err)
 	}
 
@@ -340,7 +281,7 @@ func TestAnnouncedDeviceIsAcceptedWithoutTheCopiedTable(t *testing.T) {
 func TestAnnouncementCannotReachAHostThatIsNotRegistered(t *testing.T) {
 	f := newFixtureWithPairLimits(t, Limits{}, PairLimits{})
 	if _, err := DialClient(context.Background(), f.baseURL, "somebodyelse",
-		"unknown-host-" + "token-" + "value", DialOptions{}); err == nil {
+		"unknown-host-"+"token-"+"value", DialOptions{}); err == nil {
 		t.Fatal("a stream to an unknown host was accepted")
 	}
 }

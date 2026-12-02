@@ -116,6 +116,8 @@ func TestParseTargetExplainsItself(t *testing.T) {
 func TestParseTargetNormalisesOneAddressToOneString(t *testing.T) {
 	for _, test := range []struct{ raw, want string }{
 		{"wss://relay.example:27656#h1/", "wss://relay.example:27656#h1"},
+		{"wss://Relay.Example:443/#h1", "wss://relay.example#h1"},
+		{"wss://[2001:db8::1]:443/#h1", "wss://[2001:db8::1]#h1"},
 		{" https://host.example:27655/ ", "https://host.example:27655"},
 	} {
 		target, err := ParseTarget(test.raw)

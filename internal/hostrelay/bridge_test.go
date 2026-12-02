@@ -1,4 +1,4 @@
-package main
+package hostrelay
 
 import (
 	"bufio"
@@ -10,22 +10,25 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"gcode/internal/contracts"
 	"gcode/internal/relay"
 	"gcode/internal/remote"
 )
+
+type stubCore struct{ contracts.Service }
 
 // relayHarness 是回环上的一个真中继：它用宿主的设备表认证，行为与部署环境
 // 一致，只是地址是本机临时端口。
 type relayHarness struct {
 	hostID      string
 	baseURL     string
-	adminToken  string
+	identity    remote.HostIdentity
+	devices     *remote.Devices
 	clientToken string
 	server      *relay.Server
 }
@@ -33,10 +36,9 @@ type relayHarness struct {
 func newRelayHarness(t *testing.T) *relayHarness {
 	t.Helper()
 	directory := t.TempDir()
-	const hostID = "relaytest"
-	identity := `{"id":"` + hostID + `","name":"Relay harness"}`
-	if err := os.WriteFile(filepath.Join(directory, "host.json"), []byte(identity), 0o600); err != nil {
-		t.Fatalf("write host.json: %v", err)
+	identity, err := remote.EnsureHostIdentity(directory)
+	if err != nil {
+		t.Fatal(err)
 	}
 	devices, err := remote.OpenDevices(directory)
 	if err != nil {
@@ -46,7 +48,7 @@ func newRelayHarness(t *testing.T) *relayHarness {
 	if err != nil {
 		t.Fatalf("bootstrap code: %v", err)
 	}
-	_, adminToken, err := devices.Pair(bootstrap, "relay-host")
+	_, _, err = devices.Pair(bootstrap, "relay-host")
 	if err != nil {
 		t.Fatalf("pair host: %v", err)
 	}
@@ -59,9 +61,8 @@ func newRelayHarness(t *testing.T) *relayHarness {
 		t.Fatalf("pair client: %v", err)
 	}
 	server, err := relay.NewServer(relay.Options{
-		Directory: directory,
-		Devices:   devices,
-		Logger:    log.New(io.Discard, "", 0),
+
+		Logger: log.New(io.Discard, "", 0),
 	})
 	if err != nil {
 		t.Fatalf("new relay server: %v", err)
@@ -81,9 +82,10 @@ func newRelayHarness(t *testing.T) *relayHarness {
 		_ = httpServer.Close()
 	})
 	return &relayHarness{
-		hostID:      hostID,
+		hostID:      identity.ID,
 		baseURL:     "ws://" + listener.Addr().String(),
-		adminToken:  adminToken,
+		identity:    identity,
+		devices:     devices,
 		clientToken: clientToken,
 		server:      server,
 	}
@@ -104,20 +106,21 @@ func tunnelCertificate(t *testing.T) *tls.Config {
 }
 
 // startBridge 把宿主接到中继上，等到中继确实登记了这个宿主再返回。
-// 它跑的是生产代码里的 relayBridge，只是中继地址指向回环。
+// 它跑的是生产代码里的 Bridge，只是中继地址指向回环。
 func startBridge(t *testing.T, h *relayHarness, server *http.Server, tlsConfig *tls.Config) {
 	t.Helper()
 	wrapped := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		server.Handler.ServeHTTP(w, r)
 	})
-	bridge := &relayBridge{
+	bridge := &Bridge{
 		server:      server,
 		tlsConfig:   tlsConfig,
 		pairHandler: wrapped,
-	logger:      log.New(io.Discard, "", 0),
+		logger:      log.New(io.Discard, "", 0),
 		hostID:      h.hostID,
+		devices:     h.devices,
 		dial: func(ctx context.Context) (*relay.Conn, error) {
-			return relay.DialHost(ctx, h.baseURL, h.hostID, h.adminToken, relay.DialOptions{Timeout: 5 * time.Second})
+			return relay.DialHost(ctx, h.baseURL, h.identity, h.devices.RelayGrants(), relay.DialOptions{Timeout: 5 * time.Second})
 		},
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -247,42 +250,17 @@ func TestLocalAndTunnelListenersShareOneServer(t *testing.T) {
 	}
 }
 
-// token 只能来自文件：命令行会留在进程列表和 shell 历史里。
-func TestReadRelayTokenNeverUsesAnEmptyPath(t *testing.T) {
-	if _, err := readRelayToken(""); err == nil {
-		t.Fatal("an empty token file path must be refused")
-	}
-	empty := filepath.Join(t.TempDir(), "empty")
-	if err := os.WriteFile(empty, []byte("  \n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := readRelayToken(empty); err == nil {
-		t.Fatal("an empty token file must be refused")
-	}
-	written := filepath.Join(t.TempDir(), "token")
-	if err := os.WriteFile(written, []byte("secret-token\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	token, err := readRelayToken(written)
-	if err != nil {
-		t.Fatalf("read relay token: %v", err)
-	}
-	if token != "secret-token" {
-		t.Fatalf("token = %q, want the trimmed file contents", token)
-	}
-}
-
 // 隧道内必须 TLS：没有证书时宁可拒绝启动，也不能让凭据明文穿过中继。
 func TestTunnelRefusesToStartWithoutTLS(t *testing.T) {
 	directory := t.TempDir()
-	certificate, material, err := tunnelTLSConfig("", "", false, directory, &net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: 27655})
+	certificate, material, err := TLSConfig("", "", false, directory, &net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: 27655})
 	if err != nil {
-		t.Fatalf("tunnelTLSConfig without a certificate: %v", err)
+		t.Fatalf("TLSConfig without a certificate: %v", err)
 	}
 	if certificate != nil || material != nil {
-		t.Fatal("tunnelTLSConfig invented a certificate")
+		t.Fatal("TLSConfig invented a certificate")
 	}
-	if _, _, err := tunnelTLSConfig("/nonexistent.pem", "/nonexistent.key", false, directory, &net.TCPAddr{}); err == nil {
+	if _, _, err := TLSConfig("/nonexistent.pem", "/nonexistent.key", false, directory, &net.TCPAddr{}); err == nil {
 		t.Fatal("a missing certificate file must be reported")
 	}
 }
@@ -291,7 +269,7 @@ func TestTunnelRefusesToStartWithoutTLS(t *testing.T) {
 func TestTunnelTLSConfigUsesTheSelfSignedCertificate(t *testing.T) {
 	directory := t.TempDir()
 	address := &net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: 27655}
-	config, material, err := tunnelTLSConfig("", "", true, directory, address)
+	config, material, err := TLSConfig("", "", true, directory, address)
 	if err != nil {
 		t.Fatalf("self-signed tunnel config: %v", err)
 	}
@@ -323,14 +301,14 @@ func TestRelayBackoffDoublesUpToTheCeiling(t *testing.T) {
 // 默认的本地监听退到回环：没有 --relay 时必须能在日志里说清"仅本机可访问"。
 func TestLoopbackListenerRecognizesTheDefaultAddress(t *testing.T) {
 	loopback := &net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: 27655}
-	if !loopbackListener(loopback) {
+	if !LoopbackListener(loopback) {
 		t.Fatal("127.0.0.1 must count as loopback")
 	}
 	all := &net.TCPAddr{IP: net.IPv4zero, Port: 27655}
-	if loopbackListener(all) {
+	if LoopbackListener(all) {
 		t.Fatal("0.0.0.0 must not count as loopback")
 	}
-	if loopbackListener(nil) {
+	if LoopbackListener(nil) {
 		t.Fatal("an unknown address must not claim to be loopback")
 	}
 }
@@ -338,7 +316,7 @@ func TestLoopbackListenerRecognizesTheDefaultAddress(t *testing.T) {
 // 中继拨号失败不是致命错误：bridge 要退避重试，而不是让宿主退出。
 func TestRelayBridgeRetriesAFailedDial(t *testing.T) {
 	attempts := make(chan struct{}, 8)
-	bridge := &relayBridge{
+	bridge := &Bridge{
 		server:    &http.Server{Handler: http.NotFoundHandler()},
 		tlsConfig: tunnelCertificate(t),
 		logger:    log.New(io.Discard, "", 0),

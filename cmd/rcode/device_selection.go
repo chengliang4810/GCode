@@ -1,0 +1,152 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+
+	"gcode/internal/appconfig"
+	"gcode/internal/contracts"
+	"gcode/internal/desktop"
+)
+
+type preparedDeviceView struct {
+	app     *desktop.App
+	address string
+	err     error
+}
+
+// desktopDeviceSelection keeps the local engine separate from replaceable
+// device views. Only the UI thread installs an app or touches the window.
+type desktopDeviceSelection struct {
+	connections *appconfig.Connections
+	local       contracts.Service
+	active      **desktop.App
+	window      *mygo.Window
+	options     desktop.Options
+	ctx         context.Context
+	cancel      context.CancelFunc
+	workers     sync.WaitGroup
+	mu          sync.Mutex
+	pending     *preparedDeviceView
+	closed      bool
+	retired     []<-chan struct{}
+	generation  uint64
+}
+
+func newDesktopDeviceSelection(manager *appconfig.Connections, local contracts.Service, app **desktop.App, options desktop.Options) *desktopDeviceSelection {
+	ctx, cancel := context.WithCancel(context.Background())
+	d := &desktopDeviceSelection{connections: manager, local: local, active: app, ctx: ctx, cancel: cancel}
+	options.SwitchDevice = d.request
+	d.options = options
+	return d
+}
+
+func (d *desktopDeviceSelection) prepare(address string) preparedDeviceView {
+	ctx, cancel := context.WithTimeout(d.ctx, 15*time.Second)
+	defer cancel()
+	backend := d.local
+	if address != "" {
+		credentials, ok := d.connections.CredentialsFor(address)
+		if !ok {
+			return preparedDeviceView{err: errors.New("this device has no saved pairing")}
+		}
+		var err error
+		backend, err = openRemoteBackend(credentials.URL, credentials.Token, credentials.RelayPassword)
+		if err != nil {
+			return preparedDeviceView{err: err}
+		}
+	}
+	options := d.options
+	options.KeepServiceOpen = address == ""
+	options.BootstrapContext = ctx
+	app, err := desktop.NewWithOptions(backend, options)
+	if err != nil {
+		if address != "" {
+			_ = backend.Close()
+		}
+		return preparedDeviceView{err: err}
+	}
+	if err := d.connections.SelectDevice(ctx, address); err != nil {
+		<-app.RetireDeviceView()
+		return preparedDeviceView{err: err}
+	}
+	return preparedDeviceView{app: app, address: address}
+}
+
+func (d *desktopDeviceSelection) request(address string, finish func(error)) {
+	if d.window == nil || d.ctx.Err() != nil {
+		finish(errors.New("device view is unavailable"))
+		return
+	}
+	window := d.window
+	d.workers.Go(func() {
+		result := d.prepare(address)
+		d.mu.Lock()
+		if d.closed {
+			d.mu.Unlock()
+			if result.app != nil {
+				<-result.app.RetireDeviceView()
+			}
+			return
+		}
+		d.pending = &result
+		d.mu.Unlock()
+		window.Update(func() {
+			d.mu.Lock()
+			current := d.pending
+			d.pending = nil
+			d.mu.Unlock()
+			if current == nil {
+				return
+			}
+			if current.err != nil {
+				finish(current.err)
+				return
+			}
+			old := *d.active
+			d.retired = slices.DeleteFunc(d.retired, func(done <-chan struct{}) bool {
+				select {
+				case <-done:
+					return true
+				default:
+					return false
+				}
+			})
+			d.retired = append(d.retired, old.RetireDeviceView())
+			d.connections.Activate(current.address)
+			*d.active = current.app
+			d.generation++
+			current.app.ReloadDeviceConnections()
+			current.app.AttachDeviceView(window)
+		})
+	})
+}
+
+func (d *desktopDeviceSelection) View(c *ui.Context) {
+	ui.Column(c.Key("device-view-" + strconv.FormatUint(d.generation, 10))).Fill().Children(func() {
+		(*d.active).View(c)
+	})
+}
+
+func (d *desktopDeviceSelection) Close() {
+	d.cancel()
+	d.mu.Lock()
+	d.closed = true
+	pending := d.pending
+	d.pending = nil
+	d.mu.Unlock()
+	d.workers.Wait()
+	if pending != nil && pending.app != nil {
+		<-pending.app.RetireDeviceView()
+	}
+	for _, done := range d.retired {
+		<-done
+	}
+}

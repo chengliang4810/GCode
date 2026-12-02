@@ -1,7 +1,10 @@
 package contracts
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"net"
 	"net/url"
 	"strings"
 )
@@ -20,6 +23,8 @@ import (
 // different things: one relay can serve several hosts, and the relay needs to
 // know which one this client means.
 type Target struct {
+	// RelayPassword is supplied by the caller from local configuration.
+	RelayPassword string
 	// Relay reports whether the host is reached through a relay.
 	Relay bool
 	// RelayURL is the relay's websocket base, for example
@@ -27,6 +32,8 @@ type Target struct {
 	RelayURL string
 	// HostID names the host inside the relay; empty for a direct target.
 	HostID string
+	// HostSPKI pins the inner host TLS key when its certificate is self-signed.
+	HostSPKI string
 	// Origin is the HTTP origin the protocol runs against, for example
 	// https://relay.example or https://host.example:27655. It is also what the
 	// remote client stores and what the request URL is built from.
@@ -57,10 +64,16 @@ func ParseTarget(raw string) (Target, error) {
 	}
 	switch parsed.Scheme {
 	case "wss", "ws":
-		return parseRelayTarget(trimmed, base, parsed, hostID)
+		return parseRelayTarget(parsed, hostID)
 	case "https", "http":
+		pin := ""
 		if hostID != "" {
-			return Target{}, errors.New("https:// is a direct debug connection: drop the #host-id part, or use wss:// for the relay")
+			value, ok := strings.CutPrefix(hostID, "sha256=")
+			decoded, err := hex.DecodeString(value)
+			if !ok || parsed.Scheme != "https" || err != nil || len(decoded) != sha256.Size {
+				return Target{}, errors.New("HTTPS direct addresses only support a #sha256= certificate fingerprint")
+			}
+			pin = strings.ToLower(value)
 		}
 		address, err := ValidateRemoteURL(base)
 		if err != nil {
@@ -70,7 +83,11 @@ func ParseTarget(raw string) (Target, error) {
 		if err != nil {
 			return Target{}, err
 		}
-		return Target{Origin: address, ServerName: name, Raw: address}, nil
+		raw := address
+		if pin != "" {
+			raw += "#sha256=" + pin
+		}
+		return Target{Origin: address, ServerName: name, HostSPKI: pin, Raw: raw}, nil
 	case "":
 		return Target{}, errors.New("the host address needs a scheme: wss://relay.example:27656#host-id, or https://host.example:27655 for a direct debug connection")
 	default:
@@ -80,26 +97,48 @@ func ParseTarget(raw string) (Target, error) {
 
 // parseRelayTarget validates the relay shape. The relay speaks websocket, so the
 // address is a websocket URL; the host behind it is named by the fragment.
-func parseRelayTarget(raw, base string, parsed *url.URL, hostID string) (Target, error) {
+func parseRelayTarget(parsed *url.URL, hostID string) (Target, error) {
 	if parsed.User != nil || parsed.RawQuery != "" || parsed.Path != "" && parsed.Path != "/" {
 		return Target{}, errors.New("accept a relay address with no user, path or query: wss://relay.example:27656#host-id")
 	}
 	hostID = strings.TrimSpace(hostID)
+	hostID, pin, pinned := strings.Cut(hostID, "@sha256=")
 	if hostID == "" {
 		return Target{}, errors.New("a relay address has to name its host: put #host-id after the address, for example wss://relay.example:27656#abc123")
 	}
-	name := parsed.Hostname()
+	if pinned {
+		if decoded, err := hex.DecodeString(pin); err != nil || len(decoded) != sha256.Size {
+			return Target{}, errors.New("the host fingerprint after @sha256= must contain 64 hexadecimal characters")
+		}
+		pin = strings.ToLower(pin)
+	}
+	name := strings.ToLower(parsed.Hostname())
 	if name == "" {
 		return Target{}, errors.New("the relay address has no host name: it should look like wss://relay.example:27656#host-id")
+	}
+	originHost := name
+	if strings.Contains(name, ":") {
+		originHost = "[" + name + "]"
+	}
+	relayHost := originHost
+	port := parsed.Port()
+	if port != "" && !(parsed.Scheme == "wss" && port == "443") && !(parsed.Scheme == "ws" && port == "80") {
+		relayHost = net.JoinHostPort(name, port)
+	}
+	base := (&url.URL{Scheme: parsed.Scheme, Host: relayHost}).String()
+	raw := base + "#" + hostID
+	if pinned {
+		raw += "@sha256=" + pin
 	}
 	return Target{
 		Relay:    true,
 		RelayURL: base,
 		HostID:   hostID,
+		HostSPKI: pin,
 		// The host behind the relay serves its own TLS, so the origin the
 		// protocol runs against is that host name itself. The relay's port is
 		// the relay's business, not the host's.
-		Origin:     "https://" + name,
+		Origin:     (&url.URL{Scheme: "https", Host: originHost}).String(),
 		ServerName: name,
 		Raw:        raw,
 	}, nil

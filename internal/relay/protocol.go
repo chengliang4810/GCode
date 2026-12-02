@@ -9,6 +9,8 @@
 // opaque here and never interpreted.
 package relay
 
+import "gcode/internal/remote"
+
 // Frame limits. They are the relay's own ceilings, chosen to match the protocol
 // budgets so the relay never refuses a frame the host would accept:
 //
@@ -35,9 +37,7 @@ const (
 	// concurrent request is either a duplicate or an attempt to occupy the
 	// host; both are refused rather than queued.
 	MaxPairStreamsPerHost = 1
-	// MaxHosts matches the protocol's paired-device ceiling. A relay serves one
-	// host, but the ceiling keeps a misconfigured or hostile client from
-	// registering an unbounded number of host identities.
+	// MaxHosts bounds concurrent registered devices and pending identity proofs.
 	MaxHosts = 16
 	// StreamIDBytes is the fixed stream prefix a forwarded frame carries. 16 hex
 	// characters give 64 bits, so a stream id never collides within one process
@@ -79,12 +79,12 @@ const (
 	// window. It is a rate answer, not an authentication answer: the pairing
 	// code is still the only authority, and a refused request never reached it.
 	CodeTooManyPairs  = "too-many-pairs"
-	CodeTooManyHosts   = "too-many-hosts"
-	CodeStreamUnknown  = "stream-unknown"
-	CodeFrameTooLarge  = "frame-too-large"
-	CodeQueueOverflow  = "queue-overflow"
-	CodeReplaced       = "replaced"
-	CodeUpgradeFailed  = "upgrade-failed"
+	CodeTooManyHosts  = "too-many-hosts"
+	CodeStreamUnknown = "stream-unknown"
+	CodeFrameTooLarge = "frame-too-large"
+	CodeQueueOverflow = "queue-overflow"
+	CodeReplaced      = "replaced"
+	CodeUpgradeFailed = "upgrade-failed"
 )
 
 // controlFrame is the only structured message the relay sends. It never carries
@@ -95,9 +95,7 @@ const (
 // client address the relay saw on that stream, so the host counts pairing
 // attempts per origin instead of counting every phone as the relay itself.
 //
-// DeviceID, Scope and TokenHash belong to the host-to-relay direction: a host
-// announces the device its pairing exchange just admitted, so the relay can let
-// the new credential through before its copied device table catches up.
+// Grants replaces the authorization snapshot for the sending host.
 type controlFrame struct {
 	Type    string `json:"type"`
 	Stream  string `json:"stream,omitempty"`
@@ -107,16 +105,15 @@ type controlFrame struct {
 	Pair    bool   `json:"pair,omitempty"`
 	Origin  string `json:"origin,omitempty"`
 
-	DeviceID  string `json:"deviceId,omitempty"`
-	Scope     string `json:"scope,omitempty"`
-	TokenHash string `json:"tokenHash,omitempty"`
+	Grants []remote.RelayGrant `json:"grants,omitempty"`
 }
 
 const (
 	controlHello      = "hello"
 	controlStream     = "stream"
 	controlError      = "error"
-	controlDevice     = "device"
+	controlGrants     = "grants"
+	controlReady      = "ready"
 	controlStreamOpen = "open"
 	controlStreamShut = "close"
 )

@@ -16,11 +16,18 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"gcode/internal/remote"
 )
 
 // handshakeBodyLimit bounds how much of a refused handshake's body the client
 // reads while looking for a typed error code.
 const handshakeBodyLimit = 4 << 10
+
+const passwordHeader = "GCode-Relay-Password"
+
+// CodeRelayPassword indicates that the relay password was missing or incorrect.
+const CodeRelayPassword = "relay-password-required"
 
 // HandshakeError is a refused upgrade. Status is the HTTP status and Code is the
 // relay's stable identifier (see protocol.go), so a host or client can tell
@@ -40,6 +47,8 @@ func (e *HandshakeError) Error() string {
 
 // DialOptions configures one relay connection.
 type DialOptions struct {
+	// Password is sent to the relay over WSS, independently of the device token.
+	Password string
 	// Token is the paired device token. It travels in the Authorization header,
 	// never in the query string, so it cannot land in an access log.
 	Token string
@@ -72,9 +81,48 @@ type Conn struct {
 // DialHost connects to the relay as the host. The URL is the relay's base
 // address, for example wss://relay.example:27656; the route and query are added
 // here so both roles share one URL convention.
-func DialHost(ctx context.Context, baseURL, hostID, token string, options DialOptions) (*Conn, error) {
-	options.HostID = hostID
-	return dial(ctx, baseURL, "host", token, options)
+func DialHost(ctx context.Context, baseURL string, identity remote.HostIdentity, grants []remote.RelayGrant, options DialOptions) (*Conn, error) {
+	options.HostID = identity.ID
+	conn, err := dial(ctx, baseURL, "host", "", options)
+	if err != nil {
+		return nil, err
+	}
+	if err := conn.proveHost(ctx, identity, grants); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	return conn, nil
+}
+
+func (c *Conn) proveHost(ctx context.Context, identity remote.HostIdentity, grants []remote.RelayGrant) error {
+	deadline := time.Now().Add(registrationTimeout)
+	if earlier, ok := ctx.Deadline(); ok && earlier.Before(deadline) {
+		deadline = earlier
+	}
+	_ = c.SetReadDeadline(deadline)
+	defer c.SetReadDeadline(time.Time{})
+	var challenge []byte
+	if err := readRegistration(c.ws, &challenge); err != nil {
+		return fmt.Errorf("read relay challenge: %w", err)
+	}
+	if len(challenge) != 32 {
+		return errors.New("invalid relay challenge")
+	}
+	signature, err := identity.SignRegistration(registrationMessage(challenge))
+	if err != nil {
+		return err
+	}
+	if err := writeRegistration(c.ws, hostProof{PublicKey: identity.PublicKey(), Signature: signature, Grants: grants}); err != nil {
+		return err
+	}
+	var result controlFrame
+	if err := readRegistration(c.ws, &result); err != nil {
+		return fmt.Errorf("relay registration failed: %w", err)
+	}
+	if result.Type != controlReady {
+		return errors.New("relay did not confirm registration")
+	}
+	return nil
 }
 
 // DialClient connects to the relay as a client and completes the hello
@@ -104,6 +152,9 @@ func dial(ctx context.Context, baseURL, role, token string, options DialOptions)
 	}
 	if target.Scheme != "ws" && target.Scheme != "wss" {
 		return nil, fmt.Errorf("relay URL must use ws or wss, got %q", target.Scheme)
+	}
+	if options.Password != "" && target.Scheme != "wss" {
+		return nil, errors.New("a relay password requires wss")
 	}
 	hostID := options.HostID
 	if hostID == "" {
@@ -166,6 +217,9 @@ func dial(ctx context.Context, baseURL, role, token string, options DialOptions)
 	// reader to think a credential had been checked.
 	if token != "" {
 		request += "Authorization: Bearer " + token + "\r\n"
+	}
+	if options.Password != "" {
+		request += passwordHeader + ": " + base64.RawStdEncoding.EncodeToString([]byte(options.Password)) + "\r\n"
 	}
 	request += "\r\n"
 	_ = raw.SetWriteDeadline(time.Now().Add(timeout))
@@ -275,24 +329,9 @@ func (c *Conn) SendControl(frame controlFrame) error {
 	return c.ws.WriteMessage(opText, payload)
 }
 
-// AnnounceDevice tells the relay that the host has just admitted this device.
-// Only the token hash is sent: the relay compares hashes exactly like the
-// copied device table does, so it never learns a credential it could replay.
-//
-// It is the one control frame a host sends outside of a stream's lifetime, and
-// it exists because the relay's device table is a snapshot: without it, a device
-// that paired a second ago would be refused by the relay that carried the
-// pairing.
-func (c *Conn) AnnounceDevice(deviceID, scope, tokenHash string) error {
-	if deviceID == "" || tokenHash == "" {
-		return errors.New("a device announcement needs a device id and a token hash")
-	}
-	return c.SendControl(controlFrame{
-		Type:      controlDevice,
-		DeviceID:  deviceID,
-		Scope:     scope,
-		TokenHash: tokenHash,
-	})
+// SyncGrants sends the current device authorization snapshot.
+func (c *Conn) SyncGrants(grants []remote.RelayGrant) error {
+	return c.SendControl(controlFrame{Type: controlGrants, Grants: grants})
 }
 
 // Receive returns the next frame. A forwarded payload is returned as a binary

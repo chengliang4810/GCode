@@ -65,7 +65,15 @@ func main() {
 	width := flag.Int("width", 1320, "Window client width in logical pixels")
 	height := flag.Int("height", 880, "Window client height in logical pixels")
 	scale := flag.Float64("scale", 1, "Scale for headless captures")
+	var hostRelay desktopHostRelayOptions
+	hostRelay.addFlags()
 	flag.Parse()
+	if err := hostRelay.validate(); err != nil {
+		log.Fatal(err)
+	}
+	if hostRelay.url != "" && (*scenario != "" || *headless || *dump != "") {
+		log.Fatal("desktop host sharing requires the native window and its local core")
+	}
 	shutdown := newShutdownDeadline(desktopShutdownTimeout, forceDesktopShutdown)
 	// Registered before the other defers: the deadline also covers teardown
 	// after MyGo's OnQuit callbacks, and is disarmed only as main returns.
@@ -99,6 +107,10 @@ func main() {
 	var store *storage.Store
 	var stopLogging func()
 	var stopClientMaintenance func()
+	var localCore contracts.Service
+	var sharing *desktopSharing
+	var viewingRemote bool
+	var connectionManager *appconfig.Connections
 	if *scenario != "" {
 		if *connect != "" {
 			log.Fatal("--connect cannot be combined with a deterministic scenario")
@@ -118,6 +130,7 @@ func main() {
 			manager, err = appconfig.OpenConnections(store)
 			if err == nil {
 				connections = manager
+				connectionManager = manager
 				if *local && *connect != "" {
 					log.Fatal("--local and --connect are mutually exclusive")
 				}
@@ -134,14 +147,22 @@ func main() {
 				if err == nil {
 					cfg := manager.Credentials()
 					if cfg.Enabled {
-						stopClientMaintenance, err = startClientRuntimeMaintenance(store)
+						viewingRemote = true
+						if *headless || *dump != "" {
+							stopClientMaintenance, err = startClientRuntimeMaintenance(store)
+							if err == nil {
+								defer stopClientMaintenance()
+							}
+						} else {
+							localCore, err = engine.Open(engine.Options{Storage: store})
+						}
 						if err == nil {
-							defer stopClientMaintenance()
 							manager.Activate(cfg.URL)
-							backend, err = openRemoteBackend(cfg.URL, cfg.Token)
+							backend, err = openRemoteBackend(cfg.URL, cfg.Token, cfg.RelayPassword)
 						}
 					} else {
 						backend, err = engine.Open(engine.Options{Storage: store})
+						localCore = backend
 					}
 				}
 			}
@@ -149,6 +170,12 @@ func main() {
 	}
 	if err != nil {
 		log.Fatal(err)
+	}
+	if localCore != nil && !*headless && *dump == "" {
+		sharing, err = openDesktopSharing(store, localCore, hostRelay)
+		if err != nil {
+			log.Fatal(err)
+		}
 	}
 	if *language != "" && *language != "zh-CN" && *language != "en" {
 		log.Fatal("language must be zh-CN or en")
@@ -210,16 +237,47 @@ func main() {
 		return
 	}
 	desktopOptions := desktop.Options{Now: opts.Now, Connections: connections, OnCloseStart: shutdown.Start}
+	if sharing != nil {
+		desktopOptions.LocalSharing = sharing
+		desktopOptions.IssuePairingInvitation = sharing.Invite
+	}
 	if *scenario == "" && !*headless {
 		mygo.Use(native.Plugin)
 		desktopOptions.CheckForUpdates = updater.CheckForUpdates
 	}
-	app, err := desktop.NewWithOptions(backend, desktopOptions)
+	var app *desktop.App
+	var selection *desktopDeviceSelection
+	if localCore != nil && connectionManager != nil && !*headless {
+		selection = newDesktopDeviceSelection(connectionManager, localCore, &app, desktopOptions)
+		desktopOptions = selection.options
+		desktopOptions.KeepServiceOpen = !viewingRemote
+	}
+	bootstrapCtx, cancelBootstrap := context.WithTimeout(context.Background(), 15*time.Second)
+	desktopOptions.BootstrapContext = bootstrapCtx
+	app, err = desktop.NewWithOptions(backend, desktopOptions)
+	cancelBootstrap()
+	if err != nil && selection != nil && viewingRemote {
+		log.Printf("selected device unavailable, opening this device: %v", err)
+		_ = backend.Close()
+		connectionManager.Activate("")
+		desktopOptions.KeepServiceOpen = true
+		desktopOptions.BootstrapContext = nil
+		app, err = desktop.NewWithOptions(localCore, desktopOptions)
+	}
 	if err != nil {
 		log.Fatal(err)
 	}
 	finishClose := sync.OnceFunc(func() {
+		if selection != nil {
+			selection.Close()
+		}
+		if sharing != nil {
+			sharing.Close()
+		}
 		app.Close()
+		if selection != nil && localCore != nil {
+			_ = localCore.Close()
+		}
 		if stopClientMaintenance != nil {
 			stopClientMaintenance()
 		}
@@ -311,7 +369,16 @@ func main() {
 		}
 		window := mygo.NewWindow(mygo.WindowOptions{Title: "GCode", Width: *width, Height: *height, MinWidth: 900, MinHeight: 600, UseContentSize: true,
 			TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: 38, HideWindowButtons: desktop.HideNativeWindowButtons, TrafficLightPosition: &mygo.Point{X: 14, Y: 14}, Vibrancy: app.NativeVibrancy(),
-			Content: ui.View(app.View), StateKey: stateKey})
+			Content: ui.View(func(c *ui.Context) {
+				if selection != nil {
+					selection.View(c)
+				} else {
+					app.View(c)
+				}
+			}), StateKey: stateKey})
+		if selection != nil {
+			selection.window = window
+		}
 		// Start before native window/WebView destruction as well as backend
 		// cleanup. OnCloseStart is also used by headless/direct Close paths.
 		window.OnClose(func(*mygo.CloseEvent) { shutdown.Start() })

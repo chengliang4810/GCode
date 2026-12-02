@@ -31,6 +31,18 @@ import (
 // unreachable rather than slow.
 const dialTimeout = 15 * time.Second
 
+// Direct returns a TLS dialer for an explicitly pinned direct connection.
+func Direct(target contracts.Target) remote.DialFunc {
+	if target.HostSPKI == "" {
+		return nil
+	}
+	dialer := tls.Dialer{
+		NetDialer: &net.Dialer{Timeout: dialTimeout},
+		Config:    HostTLSConfig(target, nil),
+	}
+	return dialer.DialContext
+}
+
 // Tunnel returns the dialer that reaches target through the relay it names.
 // The caller keeps the remote client unchanged: the connection it receives
 // already finished the host's handshake, which is why it belongs on
@@ -57,14 +69,14 @@ func PairTunnel(target contracts.Target) remote.DialFunc {
 // certificate it made itself.
 func tunnelWithRoots(target contracts.Target, token string, roots *x509.CertPool) remote.DialFunc {
 	return tunnel(target, roots, func(ctx context.Context) (*relay.Conn, error) {
-		return relay.DialClient(ctx, target.RelayURL, target.HostID, token, relay.DialOptions{Timeout: dialTimeout})
+		return relay.DialClient(ctx, target.RelayURL, target.HostID, token, relay.DialOptions{Timeout: dialTimeout, Password: target.RelayPassword})
 	})
 }
 
 // pairTunnelWithRoots is PairTunnel with an explicit trust store, for tests.
 func pairTunnelWithRoots(target contracts.Target, roots *x509.CertPool) remote.DialFunc {
 	return tunnel(target, roots, func(ctx context.Context) (*relay.Conn, error) {
-		return relay.DialPair(ctx, target.RelayURL, target.HostID, relay.DialOptions{Timeout: dialTimeout})
+		return relay.DialPair(ctx, target.RelayURL, target.HostID, relay.DialOptions{Timeout: dialTimeout, Password: target.RelayPassword})
 	})
 }
 
@@ -85,13 +97,42 @@ func tunnel(target contracts.Target, roots *x509.CertPool, connect func(context.
 			_ = connection.Close()
 			return nil, fmt.Errorf("the relay connected but would not open a stream: %w", err)
 		}
-		secure := tls.Client(stream, hostTLSConfig(target.ServerName, roots))
+		config := HostTLSConfig(target, roots)
+		secure := tls.Client(stream, config)
 		if err := secure.HandshakeContext(ctx); err != nil {
 			_ = stream.Close()
 			return nil, DescribeTLSError(err, target.ServerName)
 		}
 		return secure, nil
 	}
+}
+
+// HostTLSConfig verifies the inner host independently of the relay.
+func HostTLSConfig(target contracts.Target, roots *x509.CertPool) *tls.Config {
+	config := hostTLSConfig(target.ServerName, roots)
+	if target.HostSPKI == "" {
+		return config
+	}
+	// A pinned host is identified by its TLS key. The relay's domain names
+	// the relay, so a self-signed host certificate need not carry that name.
+	// VerifyConnection replaces the default hostname/CA verification only
+	// when the operator supplied a full out-of-band fingerprint.
+	config.InsecureSkipVerify = true
+	config.VerifyConnection = func(state tls.ConnectionState) error {
+		if len(state.PeerCertificates) == 0 {
+			return errors.New("the host did not present a TLS certificate")
+		}
+		leaf := state.PeerCertificates[0]
+		actual, err := remote.SelfSignedFingerprint(*leaf)
+		if err != nil || actual != target.HostSPKI {
+			return errors.New("the host TLS key does not match the configured fingerprint")
+		}
+		trusted := x509.NewCertPool()
+		trusted.AddCert(leaf)
+		_, err = leaf.Verify(x509.VerifyOptions{Roots: trusted})
+		return err
+	}
+	return config
 }
 
 // hostTLSConfig is the client half of the end-to-end handshake. Roots are the
@@ -118,6 +159,8 @@ func DescribeRefusal(err error) error {
 		return fmt.Errorf("could not reach the relay: %v", err)
 	}
 	switch refusal.Code {
+	case relay.CodeRelayPassword:
+		return fmt.Errorf("enter or update the relay access password: %w", refusal)
 	case relay.CodeUnauthorized:
 		return errors.New("the relay does not recognize this device's token: pair with the host again")
 	case relay.CodeHostOffline:

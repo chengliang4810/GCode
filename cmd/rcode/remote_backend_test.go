@@ -12,7 +12,7 @@ func TestOpenRemoteBackendAcceptsBothAddressShapes(t *testing.T) {
 		"wss://relay.example:27656#host-id",
 		"https://host.example:27655",
 	} {
-		backend, err := openRemoteBackend(address, token)
+		backend, err := openRemoteBackend(address, token, "")
 		if err != nil {
 			t.Fatalf("open %q: %v", address, err)
 		}
@@ -31,7 +31,7 @@ func TestOpenRemoteBackendRejectsAnUnusableAddress(t *testing.T) {
 		"host.example:27655",
 		"http://host.example:27655",
 	} {
-		if _, err := openRemoteBackend(address, "test-only-token-value-0000000000"); err == nil {
+		if _, err := openRemoteBackend(address, "test-only-token-value-0000000000", ""); err == nil {
 			t.Fatalf("%q was accepted", address)
 		}
 	}

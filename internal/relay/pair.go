@@ -116,17 +116,11 @@ func trimBefore(times []time.Time, cutoff time.Time) []time.Time {
 // tunnel is the host's business and the host refuses everything but POST
 // /v1/pair.
 func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
-	host := r.URL.Query().Get("host")
-	if host != s.hostID {
-		s.logger.Printf("relay refused a pairing stream from %s: host id does not match", r.RemoteAddr)
-		writeError(w, http.StatusNotFound, CodeUnknownHost, "this relay does not serve that host id")
+	host := s.targetHost(w, r)
+	if host == nil {
 		return
 	}
-	if !s.hub.HasHost(host) {
-		writeError(w, http.StatusServiceUnavailable, CodeHostOffline, "the target host is not connected to the relay")
-		return
-	}
-	if s.hub.PairsFor(host) >= MaxPairStreamsPerHost {
+	if s.hub.PairsFor(host.id) >= MaxPairStreamsPerHost {
 		writeError(w, http.StatusTooManyRequests, CodeTooManyPairs, "another pairing request is running for this host; finish it or try again shortly")
 		return
 	}
@@ -148,10 +142,8 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 	// The catch-up window starts here: the host announces the new device before
 	// it answers, but that frame and the device's next connection travel on
 	// different connections.
-	s.hub.paired.notePairing()
-	s.logger.Printf("relay pairing stream opened: host=%s from=%s", s.hostID, origin)
-	s.hub.servePair(conn, s.hostID, origin)
-	s.logger.Printf("relay pairing stream closed: host=%s from=%s", s.hostID, origin)
+	host.grants.notePairing()
+	s.hub.serveStream(conn, host, "", true, origin)
 }
 
 // pairOrigin is the address a pairing attempt is counted against and the host is

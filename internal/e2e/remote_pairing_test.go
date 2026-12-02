@@ -5,118 +5,22 @@ package e2e
 import (
 	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
+
+	"gcode/internal/contracts"
+	"gcode/internal/relaydial"
+	"gcode/internal/remote"
 )
-
-// hostSnapshot 用桌面自己保存的设备令牌去问宿主：这是"这次操作真的到达宿主"的唯一硬证据。
-// 只读、只用 HTTP，不经过产品代码路径，因此不会把被测行为伪装成通过。
-type hostSnapshot struct {
-	IDs []string
-}
-
-// readScopedAssistantLen 只读一个会话的正文长度：协议要求带 sessionId 作用域才会返回正文。
-func readScopedAssistantLen(t *testing.T, base, token, sessionID string) int {
-	t.Helper()
-	if sessionID == "" {
-		return 0
-	}
-	request, err := http.NewRequest(http.MethodGet, strings.TrimRight(base, "/")+"/v1/snapshot?sessionId="+sessionID, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	request.Header.Set("Authorization", "Bearer "+token)
-	request.Header.Set("X-GCode-Protocol", "2")
-	client := &http.Client{Timeout: 10 * time.Second}
-	response, err := client.Do(request)
-	if err != nil {
-		t.Fatalf("host snapshot(scope): %v", err)
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return 0
-	}
-	var body struct {
-		Messages map[string][]struct {
-			Role   string `json:"role"`
-			Blocks []struct{ Text string }
-		} `json:"messages"`
-	}
-	if err := json.NewDecoder(io.LimitReader(response.Body, 8<<20)).Decode(&body); err != nil {
-		t.Fatal(err)
-	}
-	total := 0
-	for _, messages := range body.Messages {
-		for _, message := range messages {
-			if message.Role != "assistant" {
-				continue
-			}
-			for _, block := range message.Blocks {
-				total += len(block.Text)
-			}
-		}
-	}
-	return total
-}
-
-func minInt(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
-}
-
-func readHostSnapshot(t *testing.T, base, token string) hostSnapshot {
-	t.Helper()
-	request, err := http.NewRequest(http.MethodGet, strings.TrimRight(base, "/")+"/v1/snapshot", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	request.Header.Set("Authorization", "Bearer "+token)
-	request.Header.Set("X-GCode-Protocol", "2")
-	client := &http.Client{Timeout: 10 * time.Second}
-	response, err := client.Do(request)
-	if err != nil {
-		t.Fatalf("host snapshot: %v", err)
-	}
-	defer response.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(response.Body, 8<<20))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if response.StatusCode != http.StatusOK {
-		t.Fatalf("host snapshot = %d: %s", response.StatusCode, string(raw[:minInt(len(raw), 200)]))
-	}
-	var body struct {
-		Sessions []struct {
-			ID string `json:"id"`
-		} `json:"sessions"`
-		Messages map[string][]struct {
-			Role   string                        `json:"role"`
-			Blocks []struct{ Kind, Text string } `json:"blocks"`
-		} `json:"messages"`
-	}
-	if err := json.Unmarshal(raw, &body); err != nil {
-		t.Fatal(err)
-	}
-	snapshot := hostSnapshot{}
-	for _, session := range body.Sessions {
-		snapshot.IDs = append(snapshot.IDs, session.ID)
-	}
-	return snapshot
-}
 
 // 真实宿主 + 真实桌面 UI + 真实供应商。需要：
 //
-//	RCODE_E2E_REMOTE_URL   桌面要连的宿主地址（回环明文，例如 http://127.0.0.1:27655）
-//	RCODE_E2E_REMOTE_CODE  宿主 --pair 生成的一次性配对码
+//	RCODE_E2E_REMOTE_URL   桌面要连的宿主地址（例如带证书指纹的 HTTPS 地址）
+//	RCODE_E2E_REMOTE_CODE  宿主为本次测试生成的一次性配对码
 //
-// 断言分两层：界面（真人看得见的）与宿主快照（HTTP 直查，证明这次操作真的到了宿主）。
+// 断言分两层：界面（真人看得见的）与宿主快照（独立客户端直查，证明这次操作到达宿主）。
 // 只有这样才算"桌面真的连上了真实宿主"，而不是界面自己演了一遍。
 func TestDesktopRemotePairingAndConversation(t *testing.T) {
 	url := strings.TrimSpace(os.Getenv("RCODE_E2E_REMOTE_URL"))
@@ -140,44 +44,50 @@ func TestDesktopRemotePairingAndConversation(t *testing.T) {
 	app.act("pair-code", "setValue", code)
 	app.act("pair-device-name", "setValue", "e2e-desktop")
 	app.act("connection-pair-submit", "press", "")
-	app.await("宿主接受了配对码", func() error {
-		tree, err := app.client.tree()
+	var connectionToken string
+	app.await("host accepted the code and desktop saved the binding", func() error {
+		var connection struct {
+			Selected string `json:"selected"`
+			Enabled  bool   `json:"enabled"`
+			Devices  []struct {
+				URL   string `json:"url"`
+				Token string `json:"token"`
+			} `json:"devices"`
+		}
+		raw, err := os.ReadFile(filepath.Join(data, "connection.json"))
 		if err != nil {
 			return err
 		}
-		for _, node := range tree.Nodes {
-			if node.Label == "Connection successful" {
+		if err := json.Unmarshal(raw, &connection); err != nil {
+			return err
+		}
+		for _, binding := range connection.Devices {
+			if connection.Enabled && binding.URL == connection.Selected && binding.Token != "" {
+				connectionToken = binding.Token
 				return nil
 			}
-			if strings.Contains(strings.ToLower(node.Label), "invalid") || strings.Contains(node.Label, "无效") {
-				return fmt.Errorf("宿主拒绝了配对：%q", node.Label)
-			}
 		}
-		return fmt.Errorf("界面上还没有配对结果")
+		return fmt.Errorf("desktop has not saved an active binding")
 	})
 	app.capture("paired")
 	app.stop()
 
-	// 配对保存后读取令牌：后面用它直接问宿主，作为"真的连上"的独立证据。
-	var connection struct {
-		URL     string `json:"url"`
-		Token   string `json:"token"`
-		Enabled bool   `json:"enabled"`
-	}
-	raw, err := os.ReadFile(filepath.Join(data, "connection.json"))
+	target, err := contracts.ParseTarget(url)
 	if err != nil {
-		t.Fatalf("connection.json: %v", err)
-	}
-	if err := json.Unmarshal(raw, &connection); err != nil {
 		t.Fatal(err)
 	}
-	if !connection.Enabled || connection.Token == "" {
-		t.Fatalf("配对了但没有可用连接：enabled=%v hasToken=%v", connection.Enabled, connection.Token != "")
+	host, err := remote.NewClientVia(target.Origin, connectionToken, relaydial.Direct(target))
+	if err != nil {
+		t.Fatal(err)
 	}
-	before := readHostSnapshot(t, url, connection.Token)
-	beforeSet := make(map[string]bool, len(before.IDs))
-	for _, id := range before.IDs {
-		beforeSet[id] = true
+	t.Cleanup(func() { _ = host.Close() })
+	before, err := host.Snapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeSet := make(map[string]bool, len(before.Sessions))
+	for _, session := range before.Sessions {
+		beforeSet[session.ID] = true
 	}
 
 	// 二、重启后连接生效，真人新建一次对话、选模型、说一句话。
@@ -213,23 +123,37 @@ func TestDesktopRemotePairingAndConversation(t *testing.T) {
 	//   3) 界面上能看到回复。
 	var newSessionID string
 	app.await("宿主出现这次新建的会话", func() error {
-		now := readHostSnapshot(t, url, connection.Token)
-		for _, id := range now.IDs {
-			if !beforeSet[id] {
-				newSessionID = id
+		now, err := host.Snapshot(t.Context())
+		if err != nil {
+			return err
+		}
+		for _, session := range now.Sessions {
+			if !beforeSet[session.ID] {
+				newSessionID = session.ID
 				return nil
 			}
 		}
-		return fmt.Errorf("宿主没有出现新会话（之前 %d 条）", len(before.IDs))
+		return fmt.Errorf("宿主没有出现新会话（之前 %d 条）", len(before.Sessions))
 	})
 	app.await("新会话拿到真实 assistant 正文", func() error {
 		if newSessionID == "" {
 			return fmt.Errorf("还没有确定新会话")
 		}
-		if length := readScopedAssistantLen(t, url, connection.Token, newSessionID); length == 0 {
-			return fmt.Errorf("会话 %s 还没有 assistant 正文", newSessionID)
+		snapshot, err := host.Snapshot(t.Context(), newSessionID)
+		if err != nil {
+			return err
 		}
-		return nil
+		for _, message := range snapshot.Messages[newSessionID] {
+			if message.Role != "assistant" || message.Streaming {
+				continue
+			}
+			for _, block := range message.Blocks {
+				if strings.Contains(block.Text, "收到") {
+					return nil
+				}
+			}
+		}
+		return fmt.Errorf("会话 %s 还没有完整的助手回复", newSessionID)
 	})
 	app.await("界面渲染了真实回复", func() error {
 		tree, err := app.client.tree()

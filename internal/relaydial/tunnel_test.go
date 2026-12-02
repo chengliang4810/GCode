@@ -14,8 +14,6 @@ import (
 	"math/big"
 	"net"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -36,8 +34,8 @@ type relayFixture struct {
 	wsURL string
 	// hostID names the host inside the relay.
 	hostID string
-	// hostToken is the admin device the host registers with.
-	hostToken string
+
+	identity remote.HostIdentity
 	// clientToken is the read-scope device the client presents.
 	clientToken string
 
@@ -52,9 +50,9 @@ type relayFixture struct {
 func newRelayFixture(t *testing.T) *relayFixture {
 	t.Helper()
 	directory := t.TempDir()
-	identity := `{"id":"` + testHostID + `","name":"Relay dial test"}`
-	if err := os.WriteFile(filepath.Join(directory, "host.json"), []byte(identity), 0o600); err != nil {
-		t.Fatalf("write host.json: %v", err)
+	identity, err := remote.EnsureHostIdentity(directory)
+	if err != nil {
+		t.Fatal(err)
 	}
 	devices, err := remote.OpenDevices(directory)
 	if err != nil {
@@ -64,7 +62,7 @@ func newRelayFixture(t *testing.T) *relayFixture {
 	if err != nil {
 		t.Fatalf("bootstrap code: %v", err)
 	}
-	_, hostToken, err := devices.Pair(bootstrap, "relay-dial-host")
+	_, _, err = devices.Pair(bootstrap, "relay-dial-host")
 	if err != nil {
 		t.Fatalf("pair host: %v", err)
 	}
@@ -77,10 +75,9 @@ func newRelayFixture(t *testing.T) *relayFixture {
 		t.Fatalf("pair client: %v", err)
 	}
 	server, err := relay.NewServer(relay.Options{
-		Directory: directory,
-		Devices:   devices,
-		Limits:    relay.DefaultLimits(),
-		Logger:    log.New(io.Discard, "", 0),
+
+		Limits: relay.DefaultLimits(),
+		Logger: log.New(io.Discard, "", 0),
 	})
 	if err != nil {
 		t.Fatalf("new relay server: %v", err)
@@ -101,8 +98,8 @@ func newRelayFixture(t *testing.T) *relayFixture {
 	})
 	return &relayFixture{
 		wsURL:       "ws://" + listener.Addr().String(),
-		hostID:      testHostID,
-		hostToken:   hostToken,
+		hostID:      identity.ID,
+		identity:    identity,
 		clientToken: clientToken,
 		server:      server,
 		http:        httpServer,
@@ -149,11 +146,11 @@ func (l *oneShotListener) Addr() net.Addr { return l.conn.LocalAddr() }
 // serveHost is the host end of the tunnel: register with the relay, then wrap
 // each accepted stream in the host's own TLS and hand it to a real http.Server.
 // This is the shape cmd/gcode-server uses, reduced to what a test needs.
-func serveHost(t *testing.T, fixture *relayFixture, handler http.Handler, certificate tls.Certificate) {
+func serveHost(t *testing.T, fixture *relayFixture, handler http.Handler, certificate tls.Certificate) *relay.Conn {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	connection, err := relay.DialHost(ctx, fixture.wsURL, fixture.hostID, fixture.hostToken, relay.DialOptions{})
+	connection, err := relay.DialHost(ctx, fixture.wsURL, fixture.identity, fixture.devices.RelayGrants(), relay.DialOptions{})
 	if err != nil {
 		t.Fatalf("register the host with the relay: %v", err)
 	}
@@ -178,6 +175,7 @@ func serveHost(t *testing.T, fixture *relayFixture, handler http.Handler, certif
 			}(stream)
 		}
 	}()
+	return connection
 }
 
 // selfSigned makes a certificate for the given names and a pool that trusts it,
@@ -336,6 +334,36 @@ func TestTunnelRejectsAnUntrustedCertificate(t *testing.T) {
 	}
 }
 
+func TestTunnelVerifiesExplicitHostSPKIPin(t *testing.T) {
+	fixture := newRelayFixture(t)
+	certificate, _ := selfSigned(t, "desktop-host.example")
+	serveHost(t, fixture, http.NotFoundHandler(), certificate)
+	pin, err := remote.SelfSignedFingerprint(*certificate.Leaf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := fixture.wsURL + "#" + fixture.hostID + "@sha256="
+	target, err := contracts.ParseTarget(address + strings.ToUpper(pin))
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := Tunnel(target, fixture.clientToken)(context.Background(), "tcp", target.Origin)
+	if err != nil {
+		t.Fatalf("a matching pinned key must work without a trusted CA or relay-name SAN: %v", err)
+	}
+	_ = conn.Close()
+
+	otherCertificate, _ := selfSigned(t, "desktop-host.example")
+	target.HostSPKI, _ = remote.SelfSignedFingerprint(*otherCertificate.Leaf)
+	if _, err := Tunnel(target, fixture.clientToken)(context.Background(), "tcp", target.Origin); err == nil ||
+		!strings.Contains(err.Error(), "does not match the configured fingerprint") {
+		t.Fatalf("unexpected result for a mismatched pin: %v", err)
+	}
+	if _, err := contracts.ParseTarget(address + pin[:16]); err == nil {
+		t.Fatal("a shortened pin was accepted")
+	}
+}
+
 // TestTunnelExplainsTheRelaysRefusals tells the two common deployment mistakes
 // apart from a network failure: the host is not registered, and the address
 // names a different host id.
@@ -399,6 +427,7 @@ func TestPairTunnelRedeemsACodeThroughTheRelay(t *testing.T) {
 	if err != nil {
 		t.Fatalf("issue a pairing code: %v", err)
 	}
+	var connection *relay.Conn
 	handler := http.NewServeMux()
 	handler.HandleFunc("POST /v1/pair", func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
@@ -414,13 +443,17 @@ func TestPairTunnelRedeemsACodeThroughTheRelay(t *testing.T) {
 			http.Error(w, err.Error(), http.StatusUnauthorized)
 			return
 		}
+		if err := connection.SyncGrants(fixture.devices.RelayGrants()); err != nil {
+			http.Error(w, "relay unavailable", http.StatusServiceUnavailable)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(struct {
 			Device remote.Device `json:"device"`
 			Token  string        `json:"token"`
 		}{device, token})
 	})
-	serveHost(t, fixture, handler, certificate)
+	connection = serveHost(t, fixture, handler, certificate)
 
 	target, err := contracts.ParseTarget(fixture.wsURL + "#" + fixture.hostID)
 	if err != nil {

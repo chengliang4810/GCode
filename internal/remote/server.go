@@ -32,13 +32,8 @@ type Server struct {
 	// time.Now; a test injects a controllable clock to exercise the ten-minute
 	// window without sleeping.
 	Now func() time.Time
-	// OnPaired is told about every device the pairing exchange admits, with the
-	// token it was just issued. It exists for the relay bridge: a relay
-	// authenticates clients against its own copy of the device table, which
-	// cannot learn about a brand-new device by itself, so the host announces the
-	// new credential to it. The token is passed here and nowhere else; the
-	// callback must not log it.
-	OnPaired func(Device, string)
+	// OnDevicesChanged publishes authorization changes at the network boundary.
+	OnDevicesChanged func()
 }
 
 func (s Server) Handler() (http.Handler, error) {
@@ -61,6 +56,7 @@ func (s Server) Handler() (http.Handler, error) {
 	s.deviceHandlers(mux)
 	s.resourceHandlers(mux)
 	s.linkedFileHandlers(mux)
+	s.workspaceFileHandlers(mux)
 	s.gitHistoryHandlers(mux)
 	s.terminalHandlers(mux)
 	s.providerKeyHandlers(mux)
@@ -419,8 +415,8 @@ func (s Server) pairingHandlers(mux *http.ServeMux) {
 		// device that connects back immediately is not refused by a table that
 		// has not caught up yet. The callback gets the token because the relay
 		// only needs to store its hash; nothing here logs it.
-		if s.OnPaired != nil {
-			s.OnPaired(device, token)
+		if s.OnDevicesChanged != nil {
+			s.OnDevicesChanged()
 		}
 		writeJSON(w, struct {
 			Device Device `json:"device"`
@@ -464,7 +460,11 @@ func (s Server) deviceHandlers(mux *http.ServeMux) {
 			})
 			return
 		}
-		if err := s.Devices.Revoke(request.ID); err != nil {
+		err := s.Devices.Revoke(request.ID)
+		if s.OnDevicesChanged != nil && !errors.Is(err, errDeviceNotFound) {
+			s.OnDevicesChanged()
+		}
+		if err != nil {
 			failure := ProtocolError{Error: "unknown-device", Message: "设备不存在或已被撤销"}
 			if !errors.Is(err, errDeviceNotFound) {
 				failure = ProtocolError{Error: "device-revoke-failed", Message: "设备已在本进程内失效，但写入设备表失败"}

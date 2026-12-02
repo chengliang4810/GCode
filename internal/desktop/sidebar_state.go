@@ -8,6 +8,8 @@ import (
 type sidebarState struct {
 	projection            sidebarProjectionCache
 	mobileOpen            bool
+	pairing               invitationView
+	pairingVersion        uint64
 	selection             int
 	selectedSession       string
 	initialized           bool

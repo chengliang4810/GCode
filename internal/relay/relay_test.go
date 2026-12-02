@@ -11,8 +11,6 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -30,7 +28,8 @@ const testHostID = "relaytest"
 type fixture struct {
 	directory    string
 	hostID       string
-	adminToken   string
+	identity     remote.HostIdentity
+	devices      *remote.Devices
 	controlToken string
 	baseURL      string
 	httpURL      string
@@ -46,9 +45,9 @@ func newFixture(t *testing.T, limits Limits) *fixture {
 func newFixtureWithPairLimits(t *testing.T, limits Limits, pairLimits PairLimits) *fixture {
 	t.Helper()
 	directory := t.TempDir()
-	identity := `{"id":"` + testHostID + `","name":"Relay test"}`
-	if err := os.WriteFile(filepath.Join(directory, "host.json"), []byte(identity), 0o600); err != nil {
-		t.Fatalf("write host.json: %v", err)
+	identity, err := remote.EnsureHostIdentity(directory)
+	if err != nil {
+		t.Fatal(err)
 	}
 	devices, err := remote.OpenDevices(directory)
 	if err != nil {
@@ -58,7 +57,7 @@ func newFixtureWithPairLimits(t *testing.T, limits Limits, pairLimits PairLimits
 	if err != nil {
 		t.Fatalf("bootstrap code: %v", err)
 	}
-	_, adminToken, err := devices.Pair(bootstrap, "relay-host")
+	_, _, err = devices.Pair(bootstrap, "relay-host")
 	if err != nil {
 		t.Fatalf("pair host: %v", err)
 	}
@@ -71,8 +70,7 @@ func newFixtureWithPairLimits(t *testing.T, limits Limits, pairLimits PairLimits
 		t.Fatalf("pair client: %v", err)
 	}
 	server, err := NewServer(Options{
-		Directory:  directory,
-		Devices:    devices,
+
 		Limits:     limits,
 		PairLimits: pairLimits,
 		Logger:     log.New(io.Discard, "", 0),
@@ -93,8 +91,9 @@ func newFixtureWithPairLimits(t *testing.T, limits Limits, pairLimits PairLimits
 	base := "http://" + listener.Addr().String()
 	f := &fixture{
 		directory:    directory,
-		hostID:       testHostID,
-		adminToken:   adminToken,
+		hostID:       identity.ID,
+		identity:     identity,
+		devices:      devices,
 		controlToken: controlToken,
 		baseURL:      "ws://" + listener.Addr().String(),
 		httpURL:      base,
@@ -112,7 +111,7 @@ func (f *fixture) dialHost(t *testing.T) *Conn {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	conn, err := DialHost(ctx, f.baseURL, f.hostID, f.adminToken, DialOptions{})
+	conn, err := DialHost(ctx, f.baseURL, f.identity, f.devices.RelayGrants(), DialOptions{})
 	if err != nil {
 		t.Fatalf("dial host: %v", err)
 	}
@@ -190,6 +189,7 @@ func TestRelayForwardsFramesBothWays(t *testing.T) {
 
 func TestRelayRejectsUnknownToken(t *testing.T) {
 	f := newFixture(t, Limits{})
+	f.dialHost(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_, err := DialClient(ctx, f.baseURL, f.hostID, "not-a-real-device-token-000000", DialOptions{})
@@ -216,31 +216,21 @@ func TestRelayRefusesClientWhenHostOffline(t *testing.T) {
 	}
 }
 
-func TestRelayRefusesHostWithoutAdminScope(t *testing.T) {
+func TestRelayRefusesHostWithMismatchedKey(t *testing.T) {
 	f := newFixture(t, Limits{})
+	other, err := remote.EnsureHostIdentity(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	other.ID = f.hostID
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_, err := DialHost(ctx, f.baseURL, f.hostID, f.controlToken, DialOptions{})
-	var refusal *HandshakeError
-	if !errors.As(err, &refusal) {
-		t.Fatalf("expected a handshake error, got %v", err)
+	if conn, err := DialHost(ctx, f.baseURL, other, nil, DialOptions{}); err == nil {
+		_ = conn.Close()
+		t.Fatal("relay accepted a different identity key")
 	}
-	if refusal.Status != http.StatusForbidden || refusal.Code != CodeScopeDenied {
-		t.Fatalf("unexpected refusal: %+v", refusal)
-	}
-}
-
-func TestRelayRejectsUnknownHostID(t *testing.T) {
-	f := newFixture(t, Limits{})
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	_, err := DialHost(ctx, f.baseURL, "someoneelse", f.adminToken, DialOptions{})
-	var refusal *HandshakeError
-	if !errors.As(err, &refusal) {
-		t.Fatalf("expected a handshake error, got %v", err)
-	}
-	if refusal.Status != http.StatusNotFound || refusal.Code != CodeUnknownHost {
-		t.Fatalf("unexpected refusal: %+v", refusal)
+	if f.server.Hub().HasHost(f.hostID) {
+		t.Fatal("unverified host became visible")
 	}
 }
 

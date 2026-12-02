@@ -83,15 +83,18 @@ type outFrame struct {
 // that stream so the host can rate-limit the pairing attempts it actually
 // receives.
 type peer struct {
-	hub    *Hub
-	id     string
-	role   string
-	hostID string
-	pair   bool
-	origin string
-	conn   *wsConn
-	out    chan outFrame
-	queued atomic.Int64
+	hub       *Hub
+	id        string
+	role      string
+	hostID    string
+	hostPeer  *peer
+	grants    grantRegistry
+	tokenHash string
+	pair      bool
+	origin    string
+	conn      *wsConn
+	out       chan outFrame
+	queued    atomic.Int64
 	// closing is set before the closing frame is queued, so a late send cannot
 	// slip a payload in behind the close.
 	closing atomic.Bool
@@ -105,11 +108,11 @@ type peer struct {
 
 func newPeer(hub *Hub, id, role, hostID string, conn *wsConn, limits Limits) *peer {
 	return &peer{
-		hub:    hub,
-		id:     id,
-		role:   role,
-		hostID: hostID,
-		conn:   conn,
+		hub:      hub,
+		id:       id,
+		role:     role,
+		hostID:   hostID,
+		conn:     conn,
 		out:      make(chan outFrame, limits.MaxQueuedFrames),
 		done:     make(chan struct{}),
 		finished: make(chan struct{}),
@@ -210,10 +213,6 @@ type Hub struct {
 	limits  Limits
 	closed  bool
 	frames  atomic.Int64
-	// paired remembers devices a host announced over its own connection. It is
-	// the answer to "the relay's copied device table cannot know about a device
-	// that paired a second ago".
-	paired *pairedRegistry
 }
 
 // NewHub returns an empty routing table.
@@ -222,7 +221,6 @@ func NewHub(limits Limits) *Hub {
 		hosts:   make(map[string]*peer),
 		streams: make(map[string]*peer),
 		limits:  limits.normalize(),
-		paired:  newPairedRegistry(),
 	}
 }
 
@@ -258,8 +256,10 @@ func (h *Hub) Stats() Stats {
 // serveHost registers a host connection and forwards frames from it to the
 // client stream named by each frame's prefix. It blocks until the connection
 // ends.
-func (h *Hub) serveHost(conn *wsConn, hostID string) {
+func (h *Hub) serveHost(conn *wsConn, hostID string, grants []remote.RelayGrant) {
 	p := newPeer(h, hostID, "host", hostID, conn, h.limits)
+	p.grants.replace(grants)
+	p.sendControl(controlFrame{Type: controlReady})
 	if !h.registerHost(p) {
 		_ = conn.WriteClose(closePolicyViolation, CodeTooManyHosts)
 		return
@@ -275,24 +275,25 @@ func (h *Hub) serveHost(conn *wsConn, hostID string) {
 			return
 		}
 		if opcode == opText {
-			// 宿主用 stream{op:close} 主动收尾一条流：把它变成对客户端连接的
-			// 正常关闭，客户端才能在握手层看到 close 而不是一直等字节。
-			// 宿主也会用 type=device 通告它刚配对出来的设备：那条连接已经用
-			// admin 令牌认证过，所以中继接受这条通告，而它带来的只是哈希。
+			if len(frame) > ControlFrameBytes {
+				p.close(closeMessageTooBig, CodeFrameTooLarge)
+				return
+			}
 			var control controlFrame
 			if json.Unmarshal(frame, &control) != nil {
 				continue
 			}
 			switch {
 			case control.Type == controlStream && control.Op == controlStreamShut:
-				if client := h.takeClient(control.Stream); client != nil {
+				if client := h.takeClient(p, control.Stream); client != nil {
 					client.close(closeNormal, "host closed the stream")
 				}
-			case control.Type == controlDevice:
-				h.paired.add(remote.Device{
-					ID:    control.DeviceID,
-					Scope: remote.Scope(control.Scope),
-				}, control.TokenHash)
+			case control.Type == controlGrants:
+				if !validGrants(control.Grants) {
+					p.close(closePolicyViolation, CodeUnauthorized)
+					return
+				}
+				h.updateGrants(p, control.Grants)
 			}
 			continue
 		}
@@ -305,7 +306,7 @@ func (h *Hub) serveHost(conn *wsConn, hostID string) {
 			return
 		}
 		stream := string(frame[:StreamIDBytes])
-		client := h.client(stream)
+		client := h.client(p, stream)
 		if client == nil {
 			p.sendControl(controlFrame{
 				Type:    controlError,
@@ -324,32 +325,16 @@ func (h *Hub) serveHost(conn *wsConn, hostID string) {
 	}
 }
 
-// serveClient registers one client stream against a host and forwards frames
-// upstream. It blocks until the connection ends.
-func (h *Hub) serveClient(conn *wsConn, hostID string) {
-	h.serveStream(conn, hostID, false, "")
-}
-
-// servePair serves the one unauthenticated stream a new device uses for the
-// host's pairing exchange. The relay cannot read the request inside the tunnel,
-// so the restriction lives where the plaintext is: the host serves only
-// POST /v1/pair on a stream marked pair and refuses everything else. What the
-// relay enforces here is the shape and the rate: one stream at a time per host,
-// no device table lookup, and the origin the host counts attempts against.
-func (h *Hub) servePair(conn *wsConn, hostID, origin string) {
-	h.serveStream(conn, hostID, true, origin)
-}
-
-// serveStream is the single body both client kinds share. A pair stream differs
-// in three places only: its accounting slot, the flag it carries to the host, and
-// the fact that no token was ever checked for it.
-func (h *Hub) serveStream(conn *wsConn, hostID string, pair bool, origin string) {
+// serveStream binds a client to the exact host connection authorized by HTTP.
+func (h *Hub) serveStream(conn *wsConn, host *peer, tokenHash string, pair bool, origin string) {
 	streamID, ok := h.newStreamID()
 	if !ok {
 		_ = conn.WriteClose(closeTryAgainLater, "could not allocate a stream id")
 		return
 	}
-	p := newPeer(h, streamID, "client", hostID, conn, h.limits)
+	p := newPeer(h, streamID, "client", host.id, conn, h.limits)
+	p.hostPeer = host
+	p.tokenHash = tokenHash
 	p.pair = pair
 	p.origin = origin
 	if !h.registerStream(p) {
@@ -375,8 +360,8 @@ func (h *Hub) serveStream(conn *wsConn, hostID string, pair bool, origin string)
 			_ = conn.WriteClose(closeStreamUnknown, CodeStreamUnknown)
 			return
 		}
-		host := h.host(hostID)
-		if host == nil {
+		host := p.hostPeer
+		if host.closing.Load() {
 			p.sendControl(controlFrame{
 				Type:    controlError,
 				Code:    CodeHostOffline,
@@ -423,7 +408,7 @@ func (h *Hub) unregisterHost(p *peer) {
 	}
 	dropped := make([]*peer, 0, len(h.streams))
 	for id, stream := range h.streams {
-		if stream.hostID == p.id {
+		if stream.hostPeer == p {
 			dropped = append(dropped, stream)
 			delete(h.streams, id)
 		}
@@ -446,7 +431,8 @@ func (h *Hub) registerStream(p *peer) bool {
 	if h.closed {
 		return false
 	}
-	if h.hosts[p.hostID] == nil {
+	if h.hosts[p.hostID] != p.hostPeer || p.hostPeer.closing.Load() ||
+		!p.pair && !p.hostPeer.grants.has(p.tokenHash) {
 		return false
 	}
 	limit := h.limits.MaxStreamsPerHost
@@ -455,7 +441,7 @@ func (h *Hub) registerStream(p *peer) bool {
 	}
 	attached := 0
 	for _, stream := range h.streams {
-		if stream.hostID == p.hostID && stream.pair == p.pair {
+		if stream.hostPeer == p.hostPeer && stream.pair == p.pair {
 			attached++
 		}
 	}
@@ -464,6 +450,24 @@ func (h *Hub) registerStream(p *peer) bool {
 	}
 	h.streams[p.id] = p
 	return true
+}
+
+// updateGrants replaces the host's authorization snapshot and closes revoked
+// streams. Holding the hub lock also serializes stream admission with revocation.
+func (h *Hub) updateGrants(host *peer, grants []remote.RelayGrant) {
+	h.mu.Lock()
+	host.grants.replace(grants)
+	var revoked []*peer
+	for id, stream := range h.streams {
+		if stream.hostPeer == host && !stream.pair && !host.grants.has(stream.tokenHash) {
+			delete(h.streams, id)
+			revoked = append(revoked, stream)
+		}
+	}
+	h.mu.Unlock()
+	for _, stream := range revoked {
+		stream.close(closePolicyViolation, CodeUnauthorized)
+	}
 }
 
 // unregisterStream removes a client stream and tells the host it is gone.
@@ -480,8 +484,8 @@ func (h *Hub) unregisterStream(p *peer) {
 // notifyStream sends the host a stream open/close notification. A host that is
 // gone has nothing to notify, so a missing host is not an error.
 func (h *Hub) notifyStream(p *peer, op string) {
-	host := h.host(p.hostID)
-	if host == nil {
+	host := p.hostPeer
+	if host == nil || host.closing.Load() {
 		return
 	}
 	frame := controlFrame{Type: controlStream, Op: op, Stream: p.id}
@@ -498,22 +502,27 @@ func (h *Hub) host(id string) *peer {
 	return h.hosts[id]
 }
 
-func (h *Hub) client(id string) *peer {
+func (h *Hub) client(host *peer, id string) *peer {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.streams[id]
+	client := h.streams[id]
+	if client != nil && client.hostPeer == host {
+		return client
+	}
+	return nil
 }
 
 // takeClient removes a client stream from the routing table and returns it.
 // The host uses it when it finishes a stream itself: the client connection is
 // closed once, and the later unregister from serveClient finds nothing to drop.
-func (h *Hub) takeClient(id string) *peer {
+func (h *Hub) takeClient(host *peer, id string) *peer {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	client := h.streams[id]
-	if client != nil {
-		delete(h.streams, id)
+	if client == nil || client.hostPeer != host {
+		return nil
 	}
+	delete(h.streams, id)
 	return client
 }
 

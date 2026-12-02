@@ -9,7 +9,7 @@
 #
 # ExecStart 只用 cmd/gcode-server 现在真实存在、且适合常驻运行的旗标：--data-dir、--listen、
 # --tls-cert/--tls-key、--tls-self-signed、--allow-insecure-listen。
-# 一次性命令（不进 ExecStart，用 systemctl stop 后手工跑）：--version、--verify、--probe、--pair。
+# 以服务账户运行 gcode-server configure 修改配置，重启后用 gcode-server pair 生成邀请。
 # 没有共享 token：客户端靠设备令牌认证，首台设备由 --pair 或配置入口的 pairing-code 文件引导。
 # 尚无 --data-root（见 docs/host-deployment.md §5：首个数据根是配置入口，之后用 storage.change 切到
 # /opt/gcode/data）；不要把不存在的旗标写进 ExecStart：flag 解析失败会让进程直接起不来。
@@ -49,7 +49,7 @@ LimitNOFILE=65535
 LimitCORE=0
 
 # 默认形态（T1）：只监听回环，客户端经 SSH 隧道到达。明文只走本机回环，不需要证书。
-ExecStart=/opt/gcode/bin/gcode-server --data-dir /opt/gcode/config --listen 127.0.0.1:27655
+ExecStart=/opt/gcode/bin/gcode-server --data-dir /opt/gcode/config
 
 # 变体 A —— 反向代理终止 TLS（T2）：仍只监听回环，https 与证书都在代理上，ExecStart 不用改。
 #   代理必须关闭响应缓冲，否则 SSE 会被攒住，表现为“首帧之后就没了更新”。
@@ -78,7 +78,7 @@ ExecStart=/opt/gcode/bin/gcode-server --data-dir /opt/gcode/config --listen 127.
 #   丢了只能清空 devices.json 重新配对。
 #   中继那边的 `--data-dir` 另有一份 host.json 与 devices.json 的副本（docs/relay.md §2），
 #   同步后要重启中继。
-#   ExecStart=/opt/gcode/bin/gcode-server --data-dir /opt/gcode/config --listen 127.0.0.1:27655 --tls-cert /opt/gcode/config/tls/fullchain.pem --tls-key /opt/gcode/config/tls/privkey.pem --relay wss://relay.example:27656 --relay-host-id <hostID> --relay-token-file /opt/gcode/relay/host-token
+#   ExecStart=/opt/gcode/bin/gcode-server --data-dir /opt/gcode/config --listen 127.0.0.1:27655 --tls-cert /opt/gcode/config/tls/fullchain.pem --tls-key /opt/gcode/config/tls/privkey.pem --relay wss://relay.example:27656 --relay-password-file /opt/gcode/config/relay-password
 #
 #   切到这个形态后，公网侧只剩中继的 27656：`ss -lntp | grep 27655` 只应出现
 #   127.0.0.1，外来连接必须**连不上**（不是 401）。关停步骤与实测见

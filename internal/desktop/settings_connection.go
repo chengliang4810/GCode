@@ -21,10 +21,12 @@ type devicePairing = contracts.DevicePairing
 // connectionPairingState 是配对弹窗的草稿。草稿归 UI 所有，只有宿主接受配对后
 // 才改动保存的连接；配对码在提交成功、关闭或配对失败重试之外不会留存。
 type connectionPairingState struct {
-	open       bool
-	code, name string
-	busy       bool
-	err        string
+	relayPassword             string
+	inviteAddress, inviteName string
+	open                      bool
+	code, name                string
+	busy                      bool
+	err                       string
 }
 
 func (a *App) runtimeDeviceSettings(c *ui.Context) {
@@ -69,7 +71,7 @@ func (a *App) remoteConnectionSettings(c *ui.Context) *connectionPairingState {
 			return connectionPairingState{name: localDeviceName()}
 		})
 		owner.Children(func() {
-			a.settingsRow(c, "Remote host", address, func() {
+			a.settingsRow(c, "Remote device", address, func() {
 				ui.Text(c, tr(c, enabled)).FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Muted)
 			})
 			a.settingsRow(c, "Credentials", credentials, func() {
@@ -79,46 +81,113 @@ func (a *App) remoteConnectionSettings(c *ui.Context) *connectionPairingState {
 			})
 			line(c)
 			ui.Row(c).FillWidth().Padding(12, 16).Gap(8).Children(func() {
-				primaryButton(c.Key("connection-pair"), tr(c, "Pair this device")).
+				primaryButton(c.Key("connection-pair"), tr(c, "Connect to another device")).
 					Disabled(state.connectionSaving || !canPair || pairing.busy).
 					OnClick(func() {
 						// 打开时把地址草稿重置为已保存的地址，取消不会留下脏草稿。
 						a.runtimeUI.remoteURL = info.URL
 						pairing.open, pairing.code, pairing.err = true, "", ""
+						pairing.inviteName = ""
 					})
 				textButton(c.Key("connection-disconnect"), tr(c, "Disconnect")).
 					Disabled(state.connectionSaving || !info.Enabled && info.ActiveURL == "").
-					OnClick(func() { a.disconnectConnection() })
+					OnClick(func() {
+						if a.switchDevice != nil {
+							a.requestDeviceSwitch("")
+						} else {
+							a.disconnectConnection()
+						}
+					})
 			})
-			if info.Pending {
+			if info.Pending && a.switchDevice == nil {
 				ui.Text(c, tr(c, "Restart the desktop app to apply the connection change. Host tasks continue running.")).
 					FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Muted).Margin(0, 16, 12, 16)
 			}
 		})
 	})
+	if a.switchDevice != nil {
+		a.pairedConnectionSettings(c)
+	}
 	return pairing
+}
+
+func (a *App) pairedConnectionSettings(c *ui.Context) {
+	info := a.runtimeUI.connection
+	sectionTitle(c, "Paired devices")
+	a.settingsCard(c, func() {
+		a.settingsRow(c, "This device", "", func() {
+			textButton(c.Key("connection-select-local"), tr(c, "Open device")).
+				Disabled(info.ActiveURL == "" || a.runtimeUI.connectionSaving).
+				OnClick(func() { a.requestDeviceSwitch("") })
+		})
+		for _, device := range info.Devices {
+			name := device.Name
+			if name == "" {
+				name = device.URL
+			}
+			a.settingsRow(c, name, device.URL, func() {
+				textButton(c.Key("connection-select-"+device.URL), tr(c, "Open device")).
+					Disabled(info.ActiveURL == device.URL || a.runtimeUI.connectionSaving).
+					OnClick(func() { a.requestDeviceSwitch(device.URL) })
+			})
+		}
+	})
+}
+
+func (a *App) requestDeviceSwitch(address string) {
+	if a.runtimeUI.connectionSaving || a.switchDevice == nil {
+		return
+	}
+	a.runtimeUI.connectionSaving = true
+	a.switchDevice(address, func(err error) {
+		a.runtimeUI.connectionSaving = false
+		if err != nil {
+			a.errorText = err.Error()
+		}
+	})
 }
 
 // connectionPairingDialog 承载地址、配对码与设备名称。错误由宿主原样报出：
 // 配对码无效或过期、限流、指纹不符和网络不可达都是用户要看到的真实原因。
 func (a *App) connectionPairingDialog(c *ui.Context, pairing *connectionPairingState) {
-	a.settingsEditorDialog(c, "connection-pairing-dialog", "Pair this device", &pairing.open, pairing.busy, 520, pairing.err, func() {
+	clipboard := c.Services()
+	a.settingsEditorDialog(c, "connection-pairing-dialog", "Connect to another device", &pairing.open, pairing.busy, 520, pairing.err, func() {
 		controlTextInput(c.Key("pair-address"), &a.runtimeUI.remoteURL).
-			Label(tr(c, "Remote host")).Placeholder("wss://relay.example:27656#host-id").AutoFocus()
+			Label(tr(c, "Device address")).AutoFocus()
+		textButton(c.Key("connection-paste-invite"), tr(c, "Paste pairing link")).Disabled(pairing.busy).OnClick(func() {
+			link, ok := contracts.ParseConnectLink(strings.TrimSpace(clipboard.ReadClipboard()))
+			if !ok {
+				pairing.err = tr(c, "Copy a GCode pairing link first.")
+				return
+			}
+			target, err := contracts.ParseTarget(link.Host)
+			if err != nil {
+				pairing.err = err.Error()
+				return
+			}
+			a.runtimeUI.remoteURL = target.Raw
+			pairing.code, pairing.relayPassword, pairing.err = link.Code, "", ""
+			pairing.inviteAddress, pairing.inviteName = target.Raw, link.Name
+		})
+		if pairing.inviteName != "" && strings.TrimSpace(a.runtimeUI.remoteURL) == pairing.inviteAddress {
+			ui.Text(c, pairing.inviteName).Wrap()
+		}
 		// 配对码在界面上按密码显示，避免落在截图与录屏证据里。
 		controlTextInput(c.Key("pair-code"), &pairing.code).
-			Label(tr(c, "Pairing code")).Placeholder(tr(c, "Enter the code the host prints")).Password()
+			Label(tr(c, "Pairing code")).Password()
+		controlTextInput(c.Key("pair-relay-password"), &pairing.relayPassword).Label(tr(c, "Relay password (optional)")).Password()
+		if strings.HasPrefix(a.runtimeUI.remoteURL, "wss://") {
+			ui.Text(c, tr(c, "For an already paired device, leave the pairing code empty to update the relay password.")).TextColor(a.palette.Muted).Wrap()
+		}
 		controlTextInput(c.Key("pair-device-name"), &pairing.name).Label(tr(c, "Device name"))
-		ui.Text(c, tr(c, "The host shows the pairing code in its console or writes it to the pairing-code file beside its configuration. It works once and expires after 10 minutes.")).
-			FontSize(design.TextSize(c, design.TextBase)).LineHeight(1.5).TextColor(a.palette.Muted)
-		ui.Text(c, tr(c, "Only the first device pairs with --pair. Later devices are approved by an admin device.")).
+		ui.Text(c, tr(c, "On the other device, open its sharing window or run gcode-server pair to get a new invitation.")).
 			FontSize(design.TextSize(c, design.TextBase)).LineHeight(1.5).TextColor(a.palette.Muted)
 	}, func() {
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(8).Children(func() {
 			textButton(c.Key("connection-pair-cancel"), tr(c, "Cancel")).Disabled(pairing.busy).OnClick(func() {
-				pairing.open, pairing.code, pairing.err = false, "", ""
+				pairing.open, pairing.code, pairing.err, pairing.relayPassword = false, "", "", ""
 			})
-			primaryButton(c.Key("connection-pair-submit"), tr(c, "Pair this device")).Disabled(pairing.busy).OnClick(func() {
+			primaryButton(c.Key("connection-pair-submit"), tr(c, "Connect")).Disabled(pairing.busy).OnClick(func() {
 				a.pairConnectionDevice(c, pairing)
 			})
 		})
@@ -136,28 +205,34 @@ func (a *App) pairConnectionDevice(c *ui.Context, pairing *connectionPairingStat
 	address := strings.TrimSpace(a.runtimeUI.remoteURL)
 	code := strings.TrimSpace(pairing.code)
 	name := strings.TrimSpace(pairing.name)
+	password := pairing.relayPassword
 	if address == "" {
-		pairing.err = tr(c, "Enter the host address.")
+		pairing.err = tr(c, "Enter the device address.")
 		return
 	}
-	if len(code) != pairingCodeLength {
+	updatingPassword := code == "" && password != "" && strings.HasPrefix(address, "wss://")
+	if len(code) != pairingCodeLength && !updatingPassword {
 		pairing.err = tr(c, "Enter the 8-character pairing code.")
 		return
 	}
 	pairing.busy, pairing.err = true, ""
 	ctx := a.ctx
 	a.backgroundTask(func() func() {
-		info, err := pairer.PairDevice(ctx, contracts.PairDeviceInput{Address: address, PairingCode: code, DeviceName: name})
+		info, err := pairer.PairDevice(ctx, contracts.PairDeviceInput{Address: address, PairingCode: code, DeviceName: name, RelayPassword: password})
 		return func() {
 			pairing.busy = false
 			if err != nil {
 				pairing.err = err.Error()
 				return
 			}
-			pairing.open, pairing.code, pairing.err = false, "", ""
+			pairing.open, pairing.code, pairing.err, pairing.relayPassword = false, "", "", ""
 			a.runtimeUI.connection = info
 			a.runtimeUI.remoteURL = info.URL
-			a.notification(toastSuccess, a.t("Connection successful"))
+			if a.switchDevice != nil {
+				a.requestDeviceSwitch(info.URL)
+			} else {
+				a.notification(toastSuccess, a.t("Connection successful"))
+			}
 		}
 	})
 }

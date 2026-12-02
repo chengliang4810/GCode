@@ -63,6 +63,7 @@ type pairingCode struct {
 	scope    Scope
 	expires  time.Time
 	fromFile bool
+	local    bool
 }
 
 // pairingSource is one origin's pairing history. Failures are consecutive:
@@ -99,6 +100,30 @@ func (d *Devices) IssueCode() (string, time.Time, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.issueLocked(d.now(), ScopeControl, false)
+}
+
+// RefreshLocalPairingCode replaces the invitation shown on the local console
+// or desktop. Its privileges are determined under the device table lock.
+func (d *Devices) RefreshLocalPairingCode() (string, time.Time, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	now := d.now()
+	d.pruneCodesLocked(now)
+	scope := ScopeControl
+	if d.emptyLocked() {
+		scope = ScopeAdmin
+	}
+	code, expiry, err := d.issueLocked(now, scope, false)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	d.codes[len(d.codes)-1].local = true
+	for i := len(d.codes) - 2; i >= 0; i-- {
+		if d.codes[i].local || d.codes[i].scope == ScopeAdmin {
+			d.dropCodeLocked(i)
+		}
+	}
+	return code, expiry, nil
 }
 
 func (d *Devices) issueLocked(now time.Time, scope Scope, fromFile bool) (string, time.Time, error) {
@@ -151,6 +176,10 @@ func (d *Devices) pairFrom(source, code, name string) (Device, string, error) {
 		return Device{}, "", &pairingLimitError{reason: "device limit reached"}
 	}
 	pending := d.codes[matched]
+	if pending.scope == ScopeAdmin && !d.emptyLocked() {
+		d.dropCodeLocked(matched)
+		return Device{}, "", ErrPairingCode
+	}
 	id := newDeviceID()
 	token, err := newDeviceToken(id)
 	if err != nil {

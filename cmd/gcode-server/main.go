@@ -23,6 +23,8 @@ import (
 	"gcode/internal/applog"
 	"gcode/internal/contracts"
 	"gcode/internal/engine"
+	"gcode/internal/hostrelay"
+	"gcode/internal/pairinvite"
 	"gcode/internal/relay"
 	"gcode/internal/remote"
 	"gcode/internal/storage"
@@ -65,6 +67,14 @@ func (c codedError) Error() string { return c.err.Error() }
 func (c codedError) Unwrap() error { return c.err }
 
 func run() (result error) {
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "configure":
+			return configureSharing(os.Args[2:])
+		case "pair":
+			return requestInvitation(os.Args[2:])
+		}
+	}
 	var store *storage.Store
 	var stopLogging func()
 	errorReported := false
@@ -89,11 +99,15 @@ func run() (result error) {
 	selfSigned := flag.Bool("tls-self-signed", false, "Serve a self-signed certificate generated on first start; clients pin its SPKI fingerprint")
 	allowInsecure := flag.Bool("allow-insecure-listen", false, "Allow a non-loopback listener without TLS when a secure tunnel or reverse proxy terminates TLS")
 	relayURL := flag.String("relay", "", "Relay base URL, for example wss://gcode.yixi.top:27656; the host dials out and serves inside the tunnel")
-	relayHostID := flag.String("relay-host-id", "", "Host id registered with the relay (defaults to this host's identity)")
-	relayTokenFile := flag.String("relay-token-file", "", "File holding the paired admin device token used to register with the relay; the token is never passed on the command line")
+	directAddress := flag.String("advertise", "", "Reachable HTTPS address used in direct pairing links")
+	relayPasswordFile := flag.String("relay-password-file", "", "File containing the optional relay access password")
 	showVersion := flag.Bool("version", false, "Print build, schema and protocol versions and exit")
 	verify := flag.Bool("verify", false, "Check the configuration entry and active data root without changing anything, then exit")
 	probe := flag.Bool("probe", false, "Probe the running server's handshake endpoint and exit")
+	flag.Usage = func() {
+		fmt.Fprintln(flag.CommandLine.Output(), "Usage: gcode-server [flags] | configure [--data-dir directory] | pair [--data-dir directory]")
+		flag.PrintDefaults()
+	}
 	flag.Parse()
 
 	if *showVersion {
@@ -103,8 +117,40 @@ func run() (result error) {
 	if *verify {
 		return verifyEntry(*directory)
 	}
+	configPath, err := storage.ConfigDirectoryFor(storage.Options{Directory: *directory})
+	if err != nil {
+		return err
+	}
+	config, err := loadSharingConfig(configPath)
+	if err != nil {
+		return err
+	}
+	explicit := map[string]bool{}
+	flag.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
+	if !explicit["relay"] {
+		*relayURL = config.Relay
+	}
+	if !explicit["listen"] && config.Listen != "" {
+		*listen = config.Listen
+	}
+	if !explicit["advertise"] {
+		*directAddress = config.DirectAddress
+	}
+	if *directAddress != "" && *relayURL == "" {
+		if _, err := pairinvite.DirectAddress(*directAddress); err != nil {
+			return err
+		}
+		if !explicit["listen"] && (explicit["advertise"] || config.Listen == "") {
+			*listen = listenForDirectAddress(*directAddress)
+		}
+		host, _, err := net.SplitHostPort(*listen)
+		if err == nil && (strings.EqualFold(host, "localhost") || net.ParseIP(host).IsLoopback()) {
+			return errors.New("a direct pairing address requires a listener reachable from another device")
+		}
+	}
+	autoTLS := *certificate == "" && (*relayURL != "" || *directAddress != "")
 	if *probe {
-		return probeServer(*listen, *certificate != "" || *selfSigned)
+		return probeServer(*listen, *certificate != "" || *selfSigned || autoTLS)
 	}
 	if *pair {
 		return runPairing(*directory)
@@ -113,7 +159,6 @@ func run() (result error) {
 		return errors.New("choose either --tls-self-signed or --tls-cert/--tls-key")
 	}
 
-	var err error
 	store, err = storage.Open(storage.Options{Directory: *directory})
 	if err != nil {
 		return err
@@ -125,7 +170,13 @@ func run() (result error) {
 	configDirectory := store.ConfigDirectory()
 	// 没有任何设备时，宿主在监听前就把第一台设备的引导码交给运维；
 	// pairingOpen 之后固定下来，日志只说"配对是否还开着"，不带任何凭据。
-	devices, pairingOpen, err := bootstrapPairingCode(configDirectory, os.Stdout, outputIsTerminal(os.Stdout))
+	var devices *remote.Devices
+	var pairingOpen bool
+	if *relayURL != "" || *directAddress != "" {
+		devices, err = remote.OpenDevices(configDirectory)
+	} else {
+		devices, pairingOpen, err = bootstrapPairingCode(configDirectory, os.Stdout, outputIsTerminal(os.Stdout))
+	}
 	if err != nil {
 		return err
 	}
@@ -136,7 +187,7 @@ func run() (result error) {
 	version, commit := remote.MetaFromBuildInfo()
 	meta := remote.HostMeta{
 		ID: identity.ID, Name: identity.Name, Version: version, Commit: commit,
-		StartedAt: time.Now(), TLS: *selfSigned || *certificate != "",
+		StartedAt: time.Now(), TLS: *selfSigned || *certificate != "" || autoTLS,
 	}
 	core, err := engine.Open(engine.Options{Storage: store})
 	if err != nil {
@@ -154,11 +205,11 @@ func run() (result error) {
 	// The relay bridge is created further down, but the pairing handler has to
 	// know about it now: a device that pairs through the relay must be
 	// announced before its very next connection is authenticated by the relay.
-	var announcePaired func(remote.Device, string)
+	var bridge *hostrelay.Bridge
 	backend := remote.Server{Core: core, Devices: devices, Meta: meta, BootID: shortBootID()}
-	backend.OnPaired = func(device remote.Device, token string) {
-		if announcePaired != nil {
-			announcePaired(device, remote.TokenHash(token))
+	backend.OnDevicesChanged = func() {
+		if bridge != nil {
+			bridge.SyncDevices()
 		}
 	}
 	handler, err := backend.Handler()
@@ -184,12 +235,12 @@ func run() (result error) {
 	if (*certificate == "") != (*privateKey == "") {
 		return errors.New("provide both --tls-cert and --tls-key")
 	}
-	if err := checkListenerSecurity(listener.Addr(), *certificate != "" || *selfSigned, *allowInsecure); err != nil {
+	if err := checkListenerSecurity(listener.Addr(), *certificate != "" || *selfSigned || autoTLS, *allowInsecure); err != nil {
 		return err
 	}
 	// 隧道内必须 TLS：中继只转字节，端到端加密由宿主在流内完成。证书与本地
 	// 监听共用一份，客户端走哪条路径看到的都是同一张。
-	tunnelTLS, selfSignedMaterial, err := tunnelTLSConfig(*certificate, *privateKey, *selfSigned, store.ConfigDirectory(), listener.Addr())
+	tunnelTLS, selfSignedMaterial, err := hostrelay.TLSConfig(*certificate, *privateKey, *selfSigned || autoTLS, store.ConfigDirectory(), listener.Addr())
 	if err != nil {
 		return err
 	}
@@ -197,45 +248,67 @@ func run() (result error) {
 		return errors.New("--relay needs TLS inside the tunnel: pass --tls-cert and --tls-key, or --tls-self-signed")
 	}
 	if *relayURL != "" {
-		token, err := readRelayToken(*relayTokenFile)
-		if err != nil {
-			return err
+		password := config.RelayPassword
+		if explicit["relay"] && *relayURL != config.Relay {
+			password = ""
 		}
-		hostID := *relayHostID
-		if hostID == "" {
-			hostID = identity.ID
+		if explicit["relay-password-file"] {
+			password, err = relay.ReadPassword(*relayPasswordFile)
+			if err != nil {
+				return err
+			}
 		}
-		bridge := &relayBridge{
-			server:      server,
-			tlsConfig:   tunnelTLS,
-			pairHandler: handler,
-			logger:      log.Default(),
-			hostID:      hostID,
-			dial: func(ctx context.Context) (*relay.Conn, error) {
-				return relay.DialHost(ctx, *relayURL, hostID, token, relay.DialOptions{})
-			},
-		}
+		bridge = hostrelay.NewBridge(server, tunnelTLS, handler, *relayURL, identity, devices, password)
 		log.Printf("GCode host registers with the relay at %s as host %s; clients can reach this host through that tunnel",
-			*relayURL, hostID)
-		announcePaired = bridge.announceDevice
+			*relayURL, identity.ID)
 		go func() {
 			if err := bridge.Run(ctx); err != nil {
 				log.Printf("relay bridge stopped: %v", err)
 			}
 		}()
-		if !loopbackListener(listener.Addr()) {
+		if !hostrelay.LoopbackListener(listener.Addr()) {
 			// 混合形态是迁移期的临时状态，不是推荐形态：运维要能从日志看出
 			// 这台宿主仍然有一个公网入口，免得"已改走中继"被误读成"公网端口已关"。
 			log.Printf("the local listener %s is publicly reachable as well; close it once every client can reach this host through the relay",
 				listener.Addr())
 		}
-	} else if loopbackListener(listener.Addr()) {
+	} else if hostrelay.LoopbackListener(listener.Addr()) {
 		// 默认只监听回环时，运维必须从这句话看出"别人连不上"。
-		log.Printf("no --relay configured: %s accepts this machine's connections only; reach this host from another device through a relay",
+		log.Printf("%s accepts this machine's connections only; use gcode-server configure to enable remote access",
 			listener.Addr())
 	}
+	issue := func() (pairinvite.Invitation, error) {
+		address := *directAddress
+		if bridge != nil {
+			if online, reason := bridge.Status(); !online {
+				if reason != nil {
+					return pairinvite.Invitation{}, fmt.Errorf("relay connection unavailable: %w", reason)
+				}
+				return pairinvite.Invitation{}, errors.New("relay is connecting; try again shortly")
+			}
+			address = strings.TrimRight(*relayURL, "/") + "#" + identity.ID
+			if selfSignedMaterial != nil {
+				address += "@sha256=" + selfSignedMaterial.Fingerprint
+			}
+		} else {
+			if address == "" || tunnelTLS == nil {
+				return pairinvite.Invitation{}, errors.New("configure a reachable HTTPS direct address with gcode-server configure or --advertise")
+			}
+			if selfSignedMaterial != nil {
+				address += "#sha256=" + selfSignedMaterial.Fingerprint
+			}
+		}
+		return pairinvite.Issue(devices, identity.Name, address)
+	}
+	if runtime.GOOS != "windows" && (*relayURL != "" || *directAddress != "") {
+		closePairing, err := startPairingSocket(configDirectory, issue)
+		if err != nil {
+			return err
+		}
+		defer closePairing()
+	}
 	switch {
-	case *selfSigned:
+	case selfSignedMaterial != nil:
 		// 指纹是客户端钉扎的唯一依据：必须打印出来，且不进任何自动化日志之外的地方。
 		log.Printf("self-signed certificate: fingerprint sha256=%s short=%s notAfter=%s cert=%s",
 			selfSignedMaterial.Fingerprint, remote.ShortFingerprint(selfSignedMaterial.Fingerprint),

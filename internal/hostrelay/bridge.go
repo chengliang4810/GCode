@@ -1,4 +1,4 @@
-package main
+package hostrelay
 
 // 宿主的出站接入：宿主主动拨号到中继，把自己"挂"在中继上；外部客户端连中继，
 // 中继把每条客户端连接变成宿主上的一条字节流。宿主在这条流里跑真正的 TLS
@@ -14,12 +14,9 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"log"
 	"net"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -39,23 +36,6 @@ const (
 	relayStreamHandshakeTimeout = 15 * time.Second
 )
 
-// readRelayToken 从文件读设备 token。它只能来自文件：命令行会留在进程列表、
-// shell 历史和编排器日志里，那三处都不该出现凭据。
-func readRelayToken(path string) (string, error) {
-	if strings.TrimSpace(path) == "" {
-		return "", errors.New("--relay needs --relay-token-file; the token is read from a file so it never reaches a command line or a log")
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return "", fmt.Errorf("read relay token file: %w", err)
-	}
-	token := strings.TrimSpace(string(data))
-	if token == "" {
-		return "", errors.New("relay token file is empty")
-	}
-	return token, nil
-}
-
 // nextRelayBackoff doubles the wait up to the ceiling.
 func nextRelayBackoff(current time.Duration) time.Duration {
 	next := current * 2
@@ -65,13 +45,13 @@ func nextRelayBackoff(current time.Duration) time.Duration {
 	return next
 }
 
-// tunnelTLSConfig builds the certificate the host presents inside the tunnel.
+// TLSConfig builds the certificate the host presents inside the tunnel.
 // It is the same material the local listener uses, so a client sees one
 // certificate whichever path it takes. A nil result means the operator
 // configured no certificate at all: a plaintext local listener is still allowed
 // on loopback, but a tunnel is then refused by the caller because the relay
 // would otherwise carry cleartext credentials.
-func tunnelTLSConfig(certificate, privateKey string, selfSigned bool, configDirectory string, address net.Addr) (*tls.Config, *remote.SelfSignedCertificate, error) {
+func TLSConfig(certificate, privateKey string, selfSigned bool, configDirectory string, address net.Addr) (*tls.Config, *remote.SelfSignedCertificate, error) {
 	switch {
 	case certificate != "":
 		pair, err := tls.LoadX509KeyPair(certificate, privateKey)
@@ -94,10 +74,10 @@ func tunnelTLSConfig(certificate, privateKey string, selfSigned bool, configDire
 	}
 }
 
-// loopbackListener reports whether a listener only accepts this machine's
+// LoopbackListener reports whether a listener only accepts this machine's
 // connections. It decides which startup sentence the operator sees, so it errs
 // towards "not loopback" rather than claiming a private listener that is not.
-func loopbackListener(address net.Addr) bool {
+func LoopbackListener(address net.Addr) bool {
 	tcp, ok := address.(*net.TCPAddr)
 	return ok && tcp.IP.IsLoopback()
 }
@@ -114,11 +94,11 @@ func sleepContext(ctx context.Context, d time.Duration) bool {
 	}
 }
 
-// relayBridge keeps one host connection to the relay alive and hands every
+// Bridge keeps one host connection to the relay alive and hands every
 // accepted stream to the HTTP server as a TLS connection. A dropped relay
 // connection never stops the host: sessions, tasks and storage live in memory
 // and on disk, not in the tunnel.
-type relayBridge struct {
+type Bridge struct {
 	server    *http.Server
 	tlsConfig *tls.Config
 	logger    *log.Logger
@@ -128,23 +108,42 @@ type relayBridge struct {
 	pairHandler http.Handler
 	// dial is the registration step. It is a field so a test can drive the
 	// bridge without a live relay.
-	dial   func(context.Context) (*relay.Conn, error)
-	hostID string
-	// mu guards conn: announceDevice runs on the pairing request's goroutine,
-	// while Run swaps the connection on every reconnect.
-	mu   sync.Mutex
-	conn *relay.Conn
+	dial    func(context.Context) (*relay.Conn, error)
+	hostID  string
+	devices *remote.Devices
+	// mu serializes connection replacement with grant synchronization.
+	mu            sync.Mutex
+	conn          *relay.Conn
+	lastDialError error
+}
+
+// NewBridge connects the supplied server to a relay without adding a TCP listener.
+func NewBridge(server *http.Server, tlsConfig *tls.Config, pairHandler http.Handler, relayURL string, identity remote.HostIdentity, devices *remote.Devices, password string) *Bridge {
+	return &Bridge{
+		server:      server,
+		tlsConfig:   tlsConfig,
+		pairHandler: pairHandler,
+		logger:      log.Default(),
+		hostID:      identity.ID,
+		devices:     devices,
+		dial: func(ctx context.Context) (*relay.Conn, error) {
+			return relay.DialHost(ctx, relayURL, identity, devices.RelayGrants(), relay.DialOptions{Password: password})
+		},
+	}
 }
 
 // Run dials until ctx ends, serving inside the tunnel while it lasts. It only
 // returns nil: a relay outage is retried, never fatal.
-func (b *relayBridge) Run(ctx context.Context) error {
+func (b *Bridge) Run(ctx context.Context) error {
 	backoff := relayInitialBackoff
 	for {
 		if ctx.Err() != nil {
 			return nil
 		}
 		conn, err := b.dial(ctx)
+		b.mu.Lock()
+		b.lastDialError = err
+		b.mu.Unlock()
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil
@@ -190,34 +189,35 @@ func (b *relayBridge) Run(ctx context.Context) error {
 	}
 }
 
-// setConn records the live relay connection for announcements. A nil value
-// means the tunnel is down, so an announcement is dropped rather than queued:
-// the copied device table and a later sync remain the durable path.
-func (b *relayBridge) setConn(conn *relay.Conn) {
+// Status reports whether the current relay connection can accept clients.
+func (b *Bridge) Status() (bool, error) {
 	b.mu.Lock()
-	b.conn = conn
-	b.mu.Unlock()
+	defer b.mu.Unlock()
+	return b.conn != nil, b.lastDialError
 }
 
-// announceDevice tells the relay about a device the pairing exchange just
-// admitted. Only the token hash travels: the relay authenticates by comparing
-// hashes, so it never needs the credential itself and cannot forge one.
-//
-// The announcement is best effort. A host that is not connected to a relay has
-// nothing to announce to, and a frame that fails to write is not a pairing
-// failure - the device holds a token the host already wrote to its own table.
-func (b *relayBridge) announceDevice(device remote.Device, tokenHash string) {
-	if tokenHash == "" {
-		return
-	}
+// setConn publishes the new connection and synchronizes device changes that
+// happened while the registration proof was in flight.
+func (b *Bridge) setConn(conn *relay.Conn) {
 	b.mu.Lock()
-	conn := b.conn
-	b.mu.Unlock()
-	if conn == nil {
+	defer b.mu.Unlock()
+	b.conn = conn
+	b.syncDevicesLocked()
+}
+
+func (b *Bridge) SyncDevices() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.syncDevicesLocked()
+}
+
+func (b *Bridge) syncDevicesLocked() {
+	if b.conn == nil {
 		return
 	}
-	if err := conn.AnnounceDevice(device.ID, string(device.Scope), tokenHash); err != nil {
-		b.logger.Printf("relay device announcement failed: %v", err)
+	if err := b.conn.SyncGrants(b.devices.RelayGrants()); err != nil {
+		b.logger.Printf("relay device synchronization failed: %v", err)
+		_ = b.conn.Close()
 	}
 }
 

@@ -1,6 +1,6 @@
 // gcode-relay forwards frames between a GCode host behind NAT and the clients
 // that need it. It owns no sessions and stores no bodies: it authenticates
-// connections against the host's device table and copies frames.
+// host identity proofs and device grants before copying frames.
 package main
 
 import (
@@ -34,12 +34,13 @@ func main() {
 }
 
 func run() error {
-	dataDirectory := flag.String("data-dir", "", "Read-only copy of the host's configuration entry (host.json and devices.json); defaults to ~/.gcode")
+	dataDirectory := flag.String("data-dir", "", "Directory for the relay certificate; defaults to ~/.gcode")
 	listen := flag.String("listen", "127.0.0.1:27656", "Relay listen address; a public relay needs TLS")
 	certificate := flag.String("tls-cert", "", "TLS certificate PEM")
 	privateKey := flag.String("tls-key", "", "TLS private key PEM")
 	selfSigned := flag.Bool("tls-self-signed", false, "Serve a self-signed certificate generated on first start; clients pin its SPKI fingerprint")
 	allowInsecure := flag.Bool("allow-insecure-listen", false, "Allow a non-loopback listener without TLS when a reverse proxy terminates TLS")
+	passwordFile := flag.String("password-file", "", "File containing the optional relay access password")
 	showVersion := flag.Bool("version", false, "Print build and commit and exit")
 	flag.Parse()
 
@@ -65,7 +66,14 @@ func run() error {
 		}
 		directory = filepath.Join(home, ".gcode")
 	}
-	server, err := relay.NewServer(relay.Options{Directory: directory})
+	password, err := relay.ReadPassword(*passwordFile)
+	if err != nil {
+		return err
+	}
+	if password != "" && !*selfSigned && *certificate == "" && !*allowInsecure {
+		return errors.New("a relay password requires TLS or an HTTPS reverse proxy")
+	}
+	server, err := relay.NewServer(relay.Options{Password: password})
 	if err != nil {
 		return fmt.Errorf("open relay configuration in %s: %w", directory, err)
 	}
@@ -99,7 +107,10 @@ func run() error {
 		server.Hub().Close()
 		_ = httpServer.Shutdown(shutdown)
 	}()
-	log.Printf("GCode relay listening on %s; host=%s devices=%s", listener.Addr(), server.HostID(), directory)
+	log.Printf("GCode relay listening on %s", listener.Addr())
+	if password == "" {
+		log.Print("Relay password disabled; reachable devices can register their own identity")
+	}
 	var serveErr error
 	switch {
 	case *selfSigned:

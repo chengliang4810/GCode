@@ -43,7 +43,13 @@ type ModelMetadataService interface {
 	LookupModelMetadata(context.Context, modelcatalog.Query) (modelcatalog.Metadata, error)
 }
 
+type PairedConnection struct {
+	URL  string
+	Name string
+}
+
 type ConnectionInfo struct {
+	Devices   []PairedConnection
 	URL       string
 	ActiveURL string
 	Enabled   bool
@@ -51,6 +57,7 @@ type ConnectionInfo struct {
 	Pending   bool
 }
 type ConnectionInput struct {
+	RelayPassword string
 	URL           string
 	Token         string
 	Enabled       bool
@@ -71,7 +78,8 @@ type DevicePairing interface {
 // PairDeviceInput is what a user types into the pairing form: an address, the
 // short code the host printed, and a name that identifies this client.
 type PairDeviceInput struct {
-	Address     string
-	PairingCode string
-	DeviceName  string
+	RelayPassword string
+	Address       string
+	PairingCode   string
+	DeviceName    string
 }
