@@ -25,21 +25,37 @@ var sidebarSessionMenuIcons = func() map[string]*mygo.MenuIcon {
 func (a *App) sessionRow(c *ui.Context, session contracts.Session) {
 	c.Key("sidebar-session:" + session.ID)
 	settings := a.state.Settings
-	row := controlSidebarConversationRow(c, session.Title, sidebarConversationStyle{
-		Selected: a.sessionID == session.ID,
-	})
+	renameActive := a.sidebarUI.renameID == session.ID
+	renameError := renameActive && a.sidebarUI.renameError != ""
+	rowHeight := design.Sidebar().RowHeight
+	var row ui.Element
+	if renameActive {
+		rowHeight += max(0, design.TextSize(c, design.TextBase)-design.TextBase) * 1.5
+		if renameError {
+			rowHeight += design.TextSize(c, design.TextSmall)*1.5 + 4
+		}
+		// Button roles are leaves in the accessibility tree. The editor and
+		// its error therefore need a neutral row container while editing so
+		// keyboard and screen-reader users can reach them.
+		row = styleSidebarRow(c, ui.Row(c), session.Title, a.sessionID == session.ID).
+			Height(rowHeight)
+	} else {
+		row = controlSidebarConversationRow(c, session.Title, sidebarConversationStyle{
+			Selected: a.sessionID == session.ID,
+		})
+	}
 	hovered := row.Hovered()
-	if row.DoubleClicked() {
+	if row.DoubleClicked() && !renameActive {
 		a.startSidebarRename(session.ID)
 	}
-	renaming := a.sidebarUI.renameID == session.ID
+	renaming := renameActive
 	row.OnClick(func() {
 		if !renaming {
 			a.navigate("chat/" + session.ID)
 		}
 	})
 	row.ContextMenu(func(menu *ui.Menu) {
-		if menu.Item(tr(c, "Rename")).Icon(sidebarSessionMenuIcons["pen"]).Chosen() {
+		if !renameActive && menu.Item(tr(c, "Rename")).Icon(sidebarSessionMenuIcons["pen"]).Chosen() {
 			a.startSidebarRename(session.ID)
 		}
 		pinLabel := "Pin"
@@ -115,7 +131,7 @@ func (a *App) sessionRow(c *ui.Context, session contracts.Session) {
 		row.Label(session.Title + ", " + tr(c, "Team") + ": " + tr(c, teamStatusLabel(team.Status)))
 	}
 	row.Children(func() {
-		ui.Row(c).FillWidth().Height(design.Sidebar().RowHeight).Gap(8).MinWidth(0).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).FillWidth().Height(rowHeight).Gap(8).MinWidth(0).AlignItems(ui.Center).Children(func() {
 			ui.Box(c).Width(design.Sidebar().ConversationLeadingWidth).Shrink(0).Center().Children(func() {
 				if hasTeam {
 					a.sidebarTeamStatus(c, team)
@@ -124,12 +140,19 @@ func (a *App) sessionRow(c *ui.Context, session contracts.Session) {
 				}
 			})
 			if renaming {
-				input := ui.TextInputBase(c, &a.sidebarUI.renameTitle).Label(tr(c, "Session name")).Grow(1).MinWidth(0).FontSize(design.TextSize(c, design.TextBase)).OnSubmit(a.commitSidebarRename).OnShortcut(0, ui.KeyEscape, func() { a.sidebarUI.renameID = "" })
-				if a.sidebarUI.focusRename {
-					input.Focus().SetTextSelection(0, len([]rune(a.sidebarUI.renameTitle)))
-					a.sidebarUI.focusRename = false
-					row.ScrollIntoView()
-				}
+				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+					input := ui.TextInputBase(c, &a.sidebarUI.renameTitle).Label(tr(c, "Session name")).FillWidth().MinWidth(0).FontSize(design.TextSize(c, design.TextBase)).OnSubmit(a.commitSidebarRename).OnShortcut(0, ui.KeyEscape, func() { a.cancelSidebarRename(session.ID) })
+					if a.sidebarUI.focusRename {
+						input.Focus().SetTextSelection(0, len([]rune(a.sidebarUI.renameTitle)))
+						a.sidebarUI.focusRename = false
+						row.ScrollIntoView()
+					}
+					if renameError {
+						ui.Row(c.Key("sidebar-rename-error:" + session.ID)).Role(ui.RoleAlert).Label(a.sidebarUI.renameError).FillWidth().MinWidth(0).Children(func() {
+							ui.Text(c, a.sidebarUI.renameError).FillWidth().SingleLine().FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Readable(a.palette.Danger)).Tooltip(a.sidebarUI.renameError)
+						})
+					}
+				})
 			} else {
 				ui.Text(c, session.Title).Grow(1).MinWidth(0).SingleLine().FontSize(design.TextSize(c, design.TextBase)).FontWeight(500)
 			}

@@ -1,17 +1,24 @@
 package desktop
 
 import (
+	"crypto/rand"
+	"sort"
+	"strings"
+
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"github.com/egoist/mygo/ui"
-	"sort"
-	"strings"
 )
 
 func (a *App) startSidebarRename(id string) {
+	if a.sidebarUI.renameID == id {
+		return
+	}
 	for _, session := range a.state.Sessions {
 		if session.ID == id {
 			a.revealSidebarSession(session)
+			a.sidebarUI.renameRequestID = ""
+			a.sidebarUI.renameError = ""
 			a.sidebarUI.renameID = id
 			a.sidebarUI.renameTitle = session.Title
 			a.sidebarUI.focusRename = true
@@ -24,6 +31,8 @@ func (a *App) startSidebarRename(id string) {
 func (a *App) startSidebarGroupRename(id string) {
 	for _, group := range a.state.SessionGroups {
 		if group.ID == id {
+			a.sidebarUI.renameRequestID = ""
+			a.sidebarUI.renameError = ""
 			a.sidebarUI.renameID = "group:" + id
 			a.sidebarUI.renameTitle = group.Title
 			a.sidebarUI.focusRename = true
@@ -68,21 +77,63 @@ func (a *App) revealSidebarSession(session contracts.Session) {
 }
 
 func (a *App) commitSidebarRename() {
-	id, title := a.sidebarUI.renameID, strings.TrimSpace(a.sidebarUI.renameTitle)
-	a.sidebarUI.renameID = ""
-	if id == "" || title == "" {
+	state := &a.sidebarUI
+	id, title := state.renameID, strings.TrimSpace(state.renameTitle)
+	if id == "" || state.renameRequestID != "" {
 		return
 	}
 	if groupID, ok := strings.CutPrefix(id, "group:"); ok {
-		a.dispatch(contracts.Command{Kind: "group.rename", ID: groupID, Text: title})
+		state.renameID = ""
+		if title != "" {
+			a.dispatch(contracts.Command{Kind: "group.rename", ID: groupID, Text: title})
+		}
+		return
+	}
+	if title == "" {
 		return
 	}
 	for _, session := range a.state.Sessions {
 		if session.ID == id && session.Title == title {
+			state.renameID, state.renameRequestID, state.renameError = "", "", ""
 			return
 		}
 	}
-	a.dispatch(contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: id, Title: &title}})
+	requestID := "sidebar-rename-" + rand.Text()
+	state.renameRequestID, state.renameError = requestID, ""
+	a.dispatchWithResult(contracts.Command{Kind: "session.update", ID: requestID,
+		Session: &contracts.SessionUpdate{ID: id, Title: &title}}, func(err error) bool {
+		return a.sidebarRenameCommandFinished(requestID, id, title, err)
+	})
+}
+
+func (a *App) sidebarRenameCommandFinished(requestID, sessionID, title string, err error) bool {
+	state := &a.sidebarUI
+	if requestID == "" || state.renameRequestID != requestID {
+		// This completion belongs to an editor that was cancelled or replaced.
+		// It must never reopen or overwrite the newer rename draft.
+		return true
+	}
+	state.renameRequestID = ""
+	if state.renameID != sessionID {
+		return true
+	}
+	if err != nil {
+		state.renameError = err.Error()
+		return true
+	}
+	if strings.TrimSpace(state.renameTitle) != title {
+		return true
+	}
+	state.renameID, state.renameError, state.focusRename = "", "", false
+	return true
+}
+
+func (a *App) cancelSidebarRename(sessionID string) {
+	state := &a.sidebarUI
+	if state.renameID != sessionID {
+		return
+	}
+	state.renameID, state.renameRequestID, state.renameError, state.focusRename = "", "", "", false
 }
 
 // archiveSidebarSession archives a conversation. The archived data leaves the

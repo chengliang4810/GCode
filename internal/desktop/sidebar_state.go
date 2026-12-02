@@ -18,6 +18,8 @@ type sidebarState struct {
 	revealGroup           string
 	revealProject         *contracts.ProjectCreate
 	renameID, renameTitle string
+	renameRequestID       string
+	renameError           string
 	focusRename           bool
 	deleteID              string
 	deleteOpen            bool
