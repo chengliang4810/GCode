@@ -510,7 +510,7 @@ POST /v1/scope {"sessions":["s_7","s_9"]}
 | 作用域 | 含义 | 路由 |
 | --- | --- | --- |
 | 无（限流） | 配对前可达 | `/v1/handshake`、`/v1/pair` |
-| `read` | 读取与订阅 | `/v1/snapshot`、`/v1/events`、`/v1/scope`、`/v1/state/{domain}`、`/v1/sessions/{id}/messages`、`/v1/tool-output`、`/v1/resources`、`/v1/model-metadata`、`/v1/model-trajectory`、`/v1/git-history`、`/v1/instructions`(GET)、`/v1/workflow-journal`、`/v1/application-usage`、`/v1/terminals/{id}/stream`、`/v1/notifications`、`/v1/health`、`/v1/devices` |
+| `read` | 读取与订阅 | `/v1/snapshot`、`/v1/events`、`/v1/scope`、`/v1/state/{domain}`、`/v1/sessions/{id}/messages`、`/v1/tool-output`、`/v1/resources`、`/v1/model-metadata`、`/v1/model-trajectory`、`/v1/git-history`、`/v1/instructions`(GET)、`/v1/workflow-journal`、`/v1/application-usage`、`/v1/terminals/{id}/stream`、`/v1/notifications`、`/v1/health`、`/v1/devices`、`/v1/project-files`、`/v1/project-files/preview`、`/v1/session-directory`、`/v1/session-directory/preview` |
 | `control` | 驱动会话 | `/v1/commands`（会话/消息/队列/问题/文件保存/终端输入）、`/v1/attachments`、`/v1/directories`、`/v1/directory-locations`、`/v1/directory-create`、`/v1/search`、`/v1/linked-files/read`、`/v1/session-files`、`/v1/notifications/read` |
 | `admin` | 改宿主配置 | `/v1/commands`（`settings.update`、`provider.*`、`storage.change`、`plugin.*`、`automation.*`；`background.install` 保持拒绝）、`/v1/provider-key/reveal`、`/v1/provider-logo`、`/v1/instructions`(PUT)、`DELETE /v1/devices/{id}` |
 
@@ -915,6 +915,10 @@ D-2=桌面可监听（开关默认关闭）、D-3=取消静态共享 token、D-4
 | `/v1/directory-create` | POST | control | 现状 |
 | `/v1/search` | POST | control | 现状 |
 | `/v1/session-files` | POST | control | 现状 |
+| `/v1/project-files` | POST | read | 读取已登记项目的一层目录 |
+| `/v1/project-files/preview` | POST | read | 读取已登记项目内的文本文件 |
+| `/v1/session-directory` | POST | read | 读取实际会话工作目录的一层内容 |
+| `/v1/session-directory/preview` | POST | read | 读取实际会话工作目录内的文本文件 |
 | `/v1/linked-files/read` | POST | control | 现状 |
 | `/v1/git-history` | POST | read | 现状 |
 | `/v1/model-metadata` | GET | read | 现状 |
@@ -925,6 +929,10 @@ D-2=桌面可监听（开关默认关闭）、D-3=取消静态共享 token、D-4
 | `/v1/provider-logo` | POST | admin（抓取外网） | 现状 |
 | `/v1/terminals/{id}/stream` | GET | read | 现状 |
 | `/v1/terminals/{id}/input` | POST | control | 现状 |
+
+项目文件的两个入口都接收 `{"projectId":"…","path":"src/main.go"}`。宿主根据项目 ID 查找根目录，路径以 `/` 分隔且必须相对项目根。列目录时空路径表示项目根。目录响应含 `root`、`files` 与可选的 `truncated`，最多返回 500 项，目录在前。预览只读合法 UTF-8 文本，最多 1 MiB，响应为 `{"content":"…"}`。宿主拒绝项目外路径与应用凭据文件的预览。这两个入口无需会话 ID，也不改动宿主中的文件缓冲区。
+
+会话工作区入口接收 `{"sessionId":"…","path":"src/main.go"}`，沿用项目入口的响应格式与读取限制。根目录由宿主从会话的实际工作目录解析，支持会话专用 Git 工作树。客户端提供相对路径，列目录时空路径表示工作区根。
 
 ## 附录 D：Go 形状（草案）
 

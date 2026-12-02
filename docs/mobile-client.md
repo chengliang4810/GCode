@@ -12,8 +12,9 @@
 | 文件 | 职责 |
 | --- | --- |
 | `mobile/main.go` | 进程入口：一个窗口、一个投影；`gcode://framegate` 深链直接打开帧率门禁场景 |
-| `mobile/link.go` | 连接与身份：配对、保存设备 token（0600）、订阅循环、发送命令（发送、停止、新建会话） |
-| `mobile/deeplink.go` | `gcode://connect?host=…&code=…` 深链：地址与配对码直接带入，不依赖软键盘输入 |
+| `mobile/link.go` | 单宿主连接：配对、订阅循环、发送命令（发送、停止、新建会话） |
+| `mobile/devices.go` | 已配对宿主、名称、选中项与逐宿主令牌（0600），以及启动恢复和切换 |
+| `mobile/deeplink.go` | `gcode://connect?host=…&code=…` 深链与配对表单的「粘贴配对链接」。粘贴先填入地址和配对码，点「连接」后才发起请求 |
 | `mobile/model.go` | 客户端投影：把每一帧折进 `mirror`，再投影成会话行、对话行（正文与每一步工作按宿主顺序，用 `internal/transcript`）、当前 run 状态与会话工作目录的文件行 |
 | `mobile/failure.go` | 失败的界面语言：可翻译的句子 + 宿主/传输原文（§3.1） |
 | `mobile/app.go` | 客户端状态机与动作（连接、断开、打开会话、发送、停止、新建会话、三格导航、装载文件页、开始门禁运行） |
@@ -23,7 +24,7 @@
 | `internal/transcript` | 两端共用的行投影（不 import `ui`、不 import `desktop`）：动作词、对象、状态、第二行读数与展开体；桌面与手机各画一次（§8.2） |
 | `mobile/mygo.json` | MyGo 构建配置（包名 `dev.gcode.mobile`、`gcode://` 深链、INTERNET 权限） |
 | `internal/mobilegate` | 与应用无关的门禁常量、百分位统计、平台帧统计解析（桌面与脚本共用） |
-| `scripts/mobile-frame-gate` | 真机门禁运行器：装 APK、开场景、读平台帧统计、写证据 JSON（当前仍走 `gfxinfo`，见 §4） |
+| `scripts/mobile-frame-gate` | 真机门禁运行器：核对 APK、开场景、采集 SurfaceFlinger 呈现时间、写证据 JSON（§4） |
 
 ## 2. 帧路径（只有一条）
 
@@ -57,12 +58,16 @@ host ──SSE──▶ remote.Client ──事件──▶ mirror.apply ──�
 ## 3. 边界（违反即返工）
 
 1. 不导入 `internal/desktop`，不实现对话执行、任务调度、工具进程。
-2. 不持久化业务状态：磁盘上只有 `connect.json`（宿主地址 + 设备 token，0600）。
+2. 不持久化业务状态：`hosts.json` 保存已配对宿主地址、显示名称、设备 token 和选中项，
+   以 0600 原子写入。主题和字号保存在 appearance.json。每个端点独立选择凭据，切换时停止旧订阅并加载目标宿主的投影。
+   「解绑」删除手机本地的绑定，宿主管理员可单独撤销其授权。
    会话、消息、运行记录都不落手机。
+   对话草稿、滚动位置和文件页目录保留在当前窗口内存，按设备及会话隔离。切回文件页时恢复目录，换设备后重新向宿主读取该目录。
 3. token 不进 URL、不进日志；配对失败只报错误文本，不回显凭据。
 4. 手机端断开不取消宿主上的任何任务：`send()` 只提交命令就返回。
-5. 一步一行：正文在气泡里，工具、推理、提问、待办等每一步是对话里自己的一行
-   （动词 + 对象 + 第二行读数），展开体默认收起。表格、图片、公式预览与 diff 全文留给后续。
+   对话页的「工作区」在抽屉内列出该会话的实际目录，支持文本预览。系统返回键可关闭抽屉，回到原会话和未发送草稿。
+5. 发出的消息用右侧气泡，助手正文用原生 Markdown。手机与桌面共用正文与工具分组规则。
+   「我的」里的紧凑模式默认关闭，选择保存在本机。远程图片保留说明文字，公式保留 TeX。
 
 ### 3.1 失败的界面语言
 
@@ -86,7 +91,7 @@ golden 图都不构成帧率证据。
 | 半边 | 预算 | 谁测 | 命令 |
 | --- | --- | --- | --- |
 | Go 侧每帧工作 | ≤ 1/4 帧（60 Hz 下 4.17 ms）的 p99 | 应用内门禁场景（`screenGate`） | 应用日志 `frame gate: …` |
-| 显示侧每帧 | p99 ≤ 1 帧（16.67 ms）且**零掉帧** | 平台帧统计（真机：`dumpsys SurfaceFlinger --latency` 的 BLAST 图层；`gfxinfo` 对 MyGo 无效） | 运行器待切到该入口；本轮手动采样 + `-evidence` |
+| 显示侧每帧 | p99 ≤ 1 帧（16.67 ms）且**零掉帧** | 平台帧统计（真机：`dumpsys SurfaceFlinger --latency` 的 BLAST 图层） | 自动轮询该图层，并记录原始呈现时间戳 |
 
 - 预算定义在 `internal/mobilegate`（60 Hz 基准、Go 侧 1/4、最少 600 帧），
   应用与脚本读同一份常量，不各写一遍。
@@ -105,8 +110,7 @@ golden 图都不构成帧率证据。
   屏幕上的结论只是提示。
 - 运行器会拒绝含糊的结论：少于 600 帧、缺 Go 侧日志时，
   报告写进 `unverified` 并**不通过**——"带备注的通过"和通过没有区别。
-- 判分永远从数字重算：报告带 `frameNanos`（版本 `2`），`-evidence <文件>` 可以复评
-  一份旧报告，不信里面写的 `withinGate`。
+- `-evidence <文件>` 按报告中保存的设备刷新率与 `frameNanos` 复评。版本 3 另存已安装 APK 的 SHA-256、实际呈现时间戳、期间的 SurfaceFlinger 刷新周期及数据完整性问题。
 - 退出码：`0` 通过，`1` 实测未通过，`2` 这台设备不算证据。
 - 证据要求写明设备型号、Android 版本、刷新率及其来源、APK 提交、两半的数字与判定。
 
@@ -120,13 +124,13 @@ golden 图都不构成帧率证据。
 自有 EGL，不经 HWUI。真帧在 `SurfaceView[dev.gcode.mobile/dev.mygo.MyGoActivity](BLAST)`
 图层，必须用 `dumpsys SurfaceFlinger --latency` 取（第一行是 vsync 周期，之后每行
 `desired, actual, ready`；一次只保留最近 128 帧，采样间隔要小于 2 s），详见
-`docs/investigations/mygo-mobile-2026-12-01/report.md` §6。运行器
-`scripts/mobile-frame-gate` 仍是 `gfxinfo` 实现，**下一轮第一件事是切到 SurfaceFlinger**；
-本轮的真机数字由手动采样 + `-evidence` 复评得到，运行器端到端因此仍未走通。
+`docs/investigations/mygo-mobile-2026-12-01/report.md` §6。运行器于 2026-12-02 切换到 SurfaceFlinger，并在 OPPO 实际跑通采集与复评。最新记录见 [六屏与双宿主验收](investigations/mobile-screenshot-chain-2026-12-01.md)。
 
 在那之前，任何"帧率已达成"的表述都属违规。
 
 ## 5. 构建与运行
+
+在 Android 的「连接其他设备」中可以选择「扫码配对」或「粘贴配对链接」。扫码只在用户打开扫描窗口时请求相机权限，镜头帧在手机本地用于识别。识别结果与系统相机打开的 GCode 链接都先填入目标确认表单，点「连接」后才提交。拒绝相机权限时仍可粘贴同一邀请链接。
 
 ```sh
 # 桌面平台编译（最快的一层，证明类型与投影逻辑）
@@ -141,8 +145,8 @@ go run ./scripts/mobile-frame-gate -seconds 20 -out docs/investigations/<主题>
 # 复评一份已写下的报告（从 frameNanos 重算，不信文件里的结论）
 go run ./scripts/mobile-frame-gate -evidence docs/investigations/<主题>/evidence/frame-gate.json
 
-# 配对与连接（配对码由宿主 --pair 现签，或由 admin 设备 POST /v1/pair/code 现签）；
-# 设备无法注入键盘时走深链。中继地址也能直接配对：首次配对不需要先直连。
+# 配对邀请来自桌面左下角手机窗口或运行中的 gcode-server pair。
+# 调试时也可用深链打开确认画面，然后点「连接」。
 adb shell "am start -a android.intent.action.VIEW \
   -d 'gcode://connect?host=wss%3A%2F%2F<relay>%3A27656%23<hostID>&code=<CODE>' dev.gcode.mobile"
 adb shell "am start -a android.intent.action.VIEW \
@@ -158,27 +162,26 @@ adb shell "am start -a android.intent.action.VIEW \
 放进包装器缓存并在 `mobile/.mygo/android/` 放一个等价的 `gradlew.bat`（该目录被
 `.gitignore` 忽略，不进仓库）。上游补齐后删除该绕过。
 
+### Android 扫码验收（2026-12-02）
+
+Android arm64 和 amd64 安装包均构建成功。amd64 包在 Android 36 模拟器上读取虚拟相机提供的二维码，填写设备名、HTTPS 地址和指纹并等待确认。手动确认后，与 Windows 本机独立配置的真实 GCode 核心完成首次绑定。运行中的设备表有一条管理员绑定，首次邀请已消耗。手机新建会话后冷启动，自动重连并显示同一条会话。
+
+组件测试覆盖扫码结果进入确认、取消保持草稿、拒绝相机权限时提示粘贴。模拟器证据位于本机 `output/_mobile-pairing-camera/`，其中 `reconnected.png` 是冷启动后会话列表。此轮未使用物理镜头、真实模型供应商、Linux 运行期终端或 macOS 原生窗口。
+
+在 Windows 上构建时使用 JDK 17。MyGo `rcode-native-ui.32` 从 APK 中过滤未构建 Go 库的架构。重新构建后确认 arm64 APK 只包含 `arm64-v8a`，x86_64 APK 只包含 `x86_64`。
+
 ## 6. 复制正文
 
-手机是 MyGo 自绘 UI，文本没有系统的选择手柄：长按选不中，也没有「复制」菜单，所以读者
-拿不走正文（`docs/investigations/relay-only-2026-12-01/polish.md` §4 记的就是这条）。
-做法是**每条消息一个可见入口**，不做拖选：
+长按消息打开「复制消息」菜单。键盘或辅助技术也可聚焦消息并打开菜单。已结束且宿主记录了用时的回复，
+在正文下方提供复制和选择文本。选择文本打开可选中的原始 Markdown，底部可全部复制。
 
 | 项 | 约定 |
 | --- | --- |
-| 位置 | 对话页每条有正文的消息，作者行右侧（`mobile/view.go` 的 `copyEntry`，作者名 `Grow(1)` 把入口推到右边） |
-| 内容 | 该条消息的 `row.Text`：多个 text 块按顺序拼接；工具摘要与推理文本不复制 |
+| 入口 | 正文支持长按和焦点激活（`mobile/controls.go` 的 `messageCopyMenu`） |
+| 内容 | 该条消息的 `row.Text`：多个 text 块按顺序拼接，保留 Markdown 源码 |
 | 写入 | `ui.Context.WriteClipboardThen` → `ui/window.go` 的 `windowHost` → Android `HostImpl.setClipboardText`（MyGo 侧无需补丁） |
-| 反馈 | 就地变「已复制」1.5 秒再变回「复制」；写入失败变「复制失败，请重试」。不用 toast：手机上的 toast 在底部，会盖住输入行 |
-| 文案 | 复用 `internal/i18n/zh-CN.json` 的 `Copy`/`Copied`/`Copy failed. Try again.`，没有新增条目 |
-
-**入口必须自己画字**：`Element.Label` 只给无障碍树起名字、不画像素。第一版只写了
-`button.Label("复制")`，无障碍树里有这个按钮，真机上那块是纯白（截图比对才发现）。
-现在按钮里放一个 `ui.Text` 子元素，并由 `TestCopyEntryPaintsItsLabel` 按像素盯着。
-
-仍未做：拖选与只复制一句（自绘文本没有系统选择手柄，要做得自己实现选择与手柄）；
-富文本格式（只给纯文本）。证据与真机过程见
-`docs/investigations/mobile-copy-2026-12-01/report.md`。
+| 反馈 | 消息下方显示「已复制」或「复制失败，请重试」1.5 秒，同时向辅助技术播报 |
+| 文案 | 复用 `internal/i18n/zh-CN.json` 的 `Copy message`／`Copied`／`Copy failed. Try again.` |
 
 ## 7. 停止与新建会话
 
@@ -220,7 +223,8 @@ adb shell "am start -a android.intent.action.VIEW \
 | 行内图标框 / 图标到文字 / 列表前导视觉 | 24 / 12 / 48 | `RowIcon`、`RowIconGap`、`Leading` |
 | 主按钮高 / 圆角 / 左右缩进 / 图标 | 48 / 8 / 48 / 20 | `PrimaryHeight`、`PrimaryRadius`、`PrimaryInset`、`PrimaryIcon` |
 | 空态方块 / 圆角 / 字模 | 72 / 16 / 32 | `EmptyMark`、`EmptyRadius`、`EmptyGlyph` |
-| 气泡圆角 / 内边距 / 行距 / 宽度上限 | 16 / 12 / 8 / 560 | `BubbleRadius`、`BubblePad`、`BubbleGap`、`BubbleMax` |
+| 气泡圆角 / 内边距 / 宽度上限 | 16 / 12 / 560，且不超过正文区 84% | `BubbleRadius`、`BubblePad`、`BubbleMax`、`BubbleWidth` |
+| 回复左右边距 / 宽度上限 / 行高 | 20 / 560 / 正文字号的 1.65 倍 | `TranscriptInset`、`TranscriptMeasure`、`TranscriptLineHeight` |
 | 宽度刻度：最窄窗口 / 双栏断点 / 列表栏宽 | 320 / 600 / 280 | `Narrowest`、`WideAt`、`ListWidth` |
 | 字号：说明 / 正文 / 行标题 / 页标题 | 11 / 13 / 15 / 17 / 20 | `Caption`、`Body`、`Label`、`Title`、`Display` |
 
@@ -236,8 +240,8 @@ adb shell "am start -a android.intent.action.VIEW \
   主色绿 `#07C160`。深色是同一把梯子往下走一步（参考只有浅色截图）。
 - 绿有两个：`Accent` 是**面**（开关、选中的图标、主按钮），`AccentInk` 是**字**
   （顶栏动作、选中的底栏）——`#07C160` 作文字在浅底上只有 2.4:1。
-- 读者自己的气泡 = 页面混 14% 绿；对方的气泡 = `Card`；分隔线 = `Divider`
-  （见 `tokens.bubbleTint`）。
+- 读者自己的气泡使用卡片底色和细边框。对话底色在浅色用 `#EDEDED`，
+  深色沿用页面底色。会话列表、文件和设置继续使用 `Page`。
 - 主按钮是白字 `#07C160`，**2.38:1**，这是参考自己的比例，断言照它写；
   要把绿色调深得先改这条口径。按下态 `#059A4C`。
 - `Folder` 是文件页的蓝（浅 `#1570EF`／深 `#4D9BFF`）：参考画的是实心天蓝
@@ -254,12 +258,11 @@ adb shell "am start -a android.intent.action.VIEW \
 数值来源与「哪些是量出来的、哪些是推导」见
 `docs/investigations/mobile-baocode-2026-12-01/pages.md` §3 与 `theme-tokens.md`。
 
-### 8.2 消息气泡
+### 8.2 消息正文
 
-`messageBubble`：作者行（作者名 + 复制入口）留在页面上，正文装在气泡里；读者的消息在右、
-宿主的在左。气泡只装正文：工具、推理、提问与待办各是气泡之外的一行（§8.5）。气泡在宽窗下
-停在 560 DIP：改前一行横跨约 2100 px
-（`docs/investigations/mobile-visual-2026-12-01/before.md`）。
+`messageBubble` 将发出的纯文本消息右对齐；`assistantMessage` 让回复沿正文区左边缘展开，
+用 MyGo Markdown 渲染标题、列表、强调、链接和代码块。流式更新复用同一条消息的解析状态，
+内容随宿主增量显示。活动组和组内工具输出都可以展开，复制从正文菜单进入。
 
 ### 8.3 会话行
 
@@ -301,7 +304,7 @@ adb shell "am start -a android.intent.action.VIEW \
 - **左栏是同一条列表**：同一个 `PagePadding`、同一行高、同一条起于标题左缘的发丝线；
   右缘发丝线是左栏自己的右边框，`ListWidth` 是含分隔线的整列宽度。宽窗里打开的会话行
   落在 `Surface` 面色上、无障碍树带 `checked`；窄窗列表不加面色（与第 2 步逐字节相同）。
-- **右栏是同一份转录**：`transcriptPane` 由窄窗与宽窗共用，气泡、作者行、复制入口、
+- **右栏是同一份转录**：`transcriptPane` 由窄窗与宽窗共用，气泡、Markdown、复制入口、
   输入行不另写一份。没有打开会话时右栏居中说明「还没有打开对话」，不显示空转录；
   `notice` 也显示在这里。
 - **顶栏整窗一条**：标题是打开的会话名（没有打开时是「对话」），左侧「新建」、右侧
@@ -309,8 +312,7 @@ adb shell "am start -a android.intent.action.VIEW \
   `screen` 并把订阅指向该会话），宽窗只改变怎么画，不改变命令与订阅链路；旋到窄窗时
   直接落到带「返回」的转录页。
 
-窄窗（竖屏手机）保持两页：列表整页 → 会话整页。同一批无窗口渲染里，竖屏列表与会话图
-与视觉层第 2 步归档图逐字节相同。
+窄窗（竖屏手机）保持两页：列表整页 → 会话整页。进入会话时隐藏底部三栏，返回后恢复。
 
 **真机（2026-12-01）**：竖屏 360 DIP 单栏；横屏 **681 DIP**（`[112,0][2156,1080]`）进双栏——
 左栏占 **280 DIP**、右缘一个像素的发丝线 `(217,217,222)`、右栏 **401 DIP**、
@@ -324,11 +326,11 @@ adb shell "am start -a android.intent.action.VIEW \
 | 项 | 入口 | 说明 |
 | --- | --- | --- |
 | 三形态 × 明暗两套渲染 | `GCODE_SHAPES_DIR=<dir> go test ./mobile -run TestRenderShapes` | 产物 `*-dark.png` 为深色；`shapes.json` 多一个 `appearance` 字段。**只证明几何**，不是视觉证据 |
-| token 与对比度 | `go test ./mobile -run 'TestBubbleText\|TestTheTwoBubbles\|TestThePhoneKeepsOneScale'` | 明暗两套主题 |
-| 三处基础视觉 | `go test ./mobile -run 'TestAnActionButton\|TestADisabledButton\|TestATopBarEntry\|TestTheTopBarKeeps\|TestSendFollows\|TestTheListSeparates\|TestARowShows\|TestTheRowsName\|TestAMessageStops\|TestTheReadersMessage'` | 按下/禁用按像素、发丝线按像素、气泡宽度与配色、窄窗顶栏 |
+| token 与对比度 | `go test ./mobile -run 'TestTranscriptText\|TestSentBubble\|TestThePhoneKeepsOneScale'` | 明暗两套主题 |
+| 三处基础视觉 | `go test ./mobile -run 'TestAnActionButton\|TestADisabledButton\|TestATopBarEntry\|TestTheTopBarKeeps\|TestSendFollows\|TestTheListSeparates\|TestARowShows\|TestTheRowsName\|TestAMessageStops\|TestOnlyTheSentMessage'` | 按下/禁用按像素、发丝线按像素、正文宽度与配色、窄窗顶栏 |
 | 宽窗双栏与刻度 | `go test ./mobile -run 'TestAWideWindow\|TestTheWideLayout\|TestTheOpenConversation\|TestANarrowWindow\|TestTheLayoutSits'` | 800×1280 与 800×360 双栏、599/600 断点、选中面色与 `checked`、窄窗单栏、2 DIP 网格 |
-| 底部导航与两个新页（§8.7） | `go test ./mobile -run 'TestTheBottomNavigation\|TestTheNavigationOpens\|TestFileEntries\|TestTheFilesTab\|TestOpeningTheFilesTab\|TestSettingsCarries\|TestReadingTheWorkingDirectory'` | 三格的底边、高度与选中态、切换目的地、文件页的投影/进退目录/缓存与刷新、设置页的语言与断开 |
-| 一步一行与末尾读数（§8.8） | `go test ./internal/transcript`；`go test ./mobile -run 'TestTranscript\|TestAdoptDomain\|TestConversationStatus'` | 逐 kind 的动作词/对象/状态/展开体、正文与步骤的顺序、默认收起与点开、退出码第二行、三读数与「缺域不报 0」、排队条在输入框上方 |
+| 底部导航与两个新页（§8.7） | `go test ./mobile -run 'TestTheBottomNavigation\|TestTheNavigationOpens\|TestNarrowConversation\|TestFileEntries\|TestTheFilesTab\|TestOpeningTheFilesTab\|TestSettingsCarries\|TestReadingTheWorkingDirectory'` | 三格的底边、高度与选中态、窄窗进入和返回、切换目的地、文件页的投影/进退目录/缓存与刷新、设置页的语言与断开 |
+| 工具分组与末尾读数（§8.8） | `go test ./internal/transcript`；`go test ./mobile -run 'TestTranscript\|TestPhoneCompactMode\|TestAdoptDomain\|TestConversationStatus'` | 分组顺序、紧凑模式流式与完成态、默认收起与点开、退出码、三读数、排队条位置 |
 
 具体记录见 `docs/investigations/mobile-visual-2026-12-01/visual-layer.md`；
 改后真机验收（APK `40281f34…`，20 个真机文件 = 截图与无障碍树，宿主 `wpocworx`）见同目录 `after.md`，
@@ -357,82 +359,39 @@ adb shell "am start -a android.intent.action.VIEW \
 3. **平板视觉**：`wm size` 在真机上被拒，只有无窗口渲染；它证明布局能构建，**不是**视觉证据。
 4. **按下动画**：按下是即时换面色，没有涟漪；没有录像证据，也不声称有。
 
-### 8.7 底部导航与两个新页
+### 8.7 底部导航、项目和设备
 
-手机只有一条导航：窗口底部的三格。不设第四格「Bot」：手机是纯远程客户端，子代理是会话在
-宿主上的产物，不是手机用户的操作对象（`AGENTS.md` §3）。
+窗口底部常驻「对话 / 文件 / 我的」。对话与文件共享同一个居中设备选择器，设备名称旁的绿点表示当前连接已建立。选择设备后保留当前目的地，替换订阅和投影，并恢复目标设备的会话或浏览目录。草稿和滚动位置按设备及会话放在窗口内存。打开设备选择器或设置时，用各自的凭据向未选中的设备查询 `GET /v1/health`。在线统计由当前订阅与近 30 秒内的检查组成。首次配对从对话空态或「我的」打开表单，也接受配对深链。解绑只移除本机的配对记录和浏览位置。
 
-| Tab | 内容 | 数据来源 |
+| 入口 | 内容 | 数据来源 |
 | --- | --- | --- |
-| 对话 | 会话列表 + 打开的会话；「新建」「断开连接」仍留顶栏 | `sessions` / `messages` 域（现有） |
-| 文件 | 打开的那个会话的工作目录，一层一层浏览 | `POST /v1/session-files` |
-| 设置 | 宿主地址与配对码（原「连接」屏搬入）、界面语言、帧率门禁入口、断开连接、版本号 | 本地状态 + `mygo.App.Version()` |
+| 对话 | 按项目呈现会话数量、最新标题与活动时间，支持按项目名或会话标题搜索；进入项目后选择会话。新建会话从顶栏发起，已选项目时将项目身份交给宿主。 | `projects`、`sessions`、`messages` |
+| 文件 | 列出宿主已登记的项目目录，逐层打开并只读预览受支持的 UTF‑8 文本。 | `POST /v1/project-files`、`POST /v1/project-files/preview` |
+| 我的 | 管理已配对设备、添加、重命名、解绑；界面主题、语言、字号；版本和帧率门禁。 | 逐宿主绑定、应用显示偏好和构建版本 |
 
-导航条（`mobile/controls.go` 的 `bottomNav`，尺寸取自 `theme.go`）：
+目录列表在宿主按请求读取一层，目录优先。进目录或查看文本时，顶栏左侧提供返回；文件首页保留设备选择器。宿主以已登记的项目根限制读取，文件请求受超时、并发和大小限制。手机在离开项目或切换设备时丢弃过期结果。
 
-- 高 52 DIP，整条顶边一条 0.5 DIP 发丝线，背景取页面背景；三格 `Grow(1).Basis(0)` 等宽。
-- 每格是图标在上、标签在下：图标 22（`NavIcon`），标签 11 pt（`Caption`），间隔 4。
-  选中格图标用实测绿 `Accent`、标签用可读绿 `AccentInk`，未选中都用 `Muted`；按下换面色。
-  图标是从桌面图标集逐字节复制的 15 个 Solar 线图标之一（`mobile/icons.go`），
-  不把桌面素材包打进 APK——手机此前没有图标来源，本阶段补上。
-- 无障碍树里每格 `RoleTab` + `selected`；外框 `RoleTabList`。跟随框架 `mobile.BottomBar`
-  的两条系统义务：让开窗口底部的安全区，以及在底部 inset ≥ 120 DIP（键盘）时整条隐藏。
-- 三格常驻在每个目的地（含宽窗双栏）下方；**唯独帧率门禁不显示它**：门禁是设置里的子页，
-  自带「返回」，量的是 Go 侧每帧开销，与宿主和目的地都无关。
-- 点当前目的地的格子回到它自己的第一屏：对话格回列表，不把上一次打开的会话留在屏幕上。
+三格导航使用 `mobile/controls.go` 的 `bottomNav`，高 52 DIP，图标 22 DIP，标签通过共享 tokens 设置。键盘出现时让出底部空间。当前目的地在无障碍中使用 `RoleTab` 的 selected 状态。帧率门禁是「我的」的子页，自带返回。
 
-文件页（`filesView`）：
+### 8.8 工具分组与对话读数
 
-- 来源 `POST /v1/session-files` → `contracts.SessionFilesResult{Root, Files}`；宿主以
-  `Session.CWD` 为根走一遍目录，手机只列收到的行，不读自己的磁盘。
-- 一层一层看：根列出 `CWD` 下的直接子项，点目录进下一层（按 `fileEntry.Path` 前缀过滤），
-  「上一级」逐层返回；目录在前、其余按名字忽略大小写排序。
-- 行是 48 DIP 前导视觉 + 名称 20 + 行尾「已修改」13（`contracts.File.Modified` 是"被改过"
-  的布尔）。目录是蓝色线文件夹 + `›`，文件按扩展名取 `file-code` / `file-markdown` /
-  `document`。**协议没有文件大小与修改时间**（勘察 §5），页面上不编。
-- 顶栏：「文件」+「上一级」（根时禁用）+「刷新」（强制重读）。读到的树按会话缓存：同一会话
-  再进不重发请求，换会话、断开即清空；一个迟到的答案若会话已换人则丢弃，不显示在别人的名下。
-- 空态是参考的三段式（72 方块 + 标题 + 说明 + 主按钮）：没有打开的会话是「先打开一个对话。」
-  + 「去对话」；宿主失败是危险三角 + 可翻译句；目录为空是「这个目录是空的。」。
-- **文件行不可点**：首版不打开内容（`POST /v1/linked-files/read` 存在，但手机还没有正文页，
-  也没有对超大文件的上限）。
-
-设置页（`settingsView`）：
-
-- 三张白卡：连接（地址、配对码、连接按钮、状态句、断开）、语言（中文 / English 两行，
-  当前语言行尾绿勾）、关于（帧率门禁入口带 `›`、版本号右值）。
-- 断开：已连接才可点（`link.connected()`）；断开后留在设置页，文件页的缓存同时清空。
-- 语言：两行单选（`RoleRadio` + `checked`），会话列表宿主行的 EN/中文 快捷入口保留，
-  两处改同一个 `a.language`。
-- 版本：`mygo.App.Version()`（打包时取自 `mobile/mygo.json`；裸 `go build` 没有版本，显示 `—`）。
-
-实现记录、证据档位（只有无窗口渲染与单测，未上真机）与待验收清单见
-`docs/investigations/mobile-baocode-2026-12-01/bottom-nav.md`。
-
-### 8.8 一步一行，与对话末尾的三条读数
-
-对话页不再把一条消息压成「正文 + 一句话工具摘要」。它按宿主给的顺序摊开：
-**正文在气泡里，每一项工作是自己的一行**（`docs/investigations/mobile-baocode-2026-12-01/blocks.md`）。
-
-行的来源是 `internal/transcript`：`Parts(blocks, streaming)` 按块顺序产出「一段正文」或
-「一个步骤」，`Rows` 给出不带正文的步骤列表。投影只读 `contracts.Block`，不 import `ui`、
-不 import `desktop`，输出英文键，两端各自 `i18n`；桌面的 `activityTitle` 已经是它的薄包装，
-`TestActivityRowsAreTheSharedProjection`（`internal/desktop`）盯着这件事。
+`internal/transcript` 为桌面和手机合并同轮的续接消息，决定正文块、工具组及组内步骤的顺序。
+默认模式按正文分隔相邻工具、思考和钩子。紧凑模式把中途说明收入工具组，结尾正文在回复结束后单独显示。
+两种模式的活动组默认收起，展开后可继续查看工具输出。模式开关位于手机「我的」页的「字号」下方。
 
 步骤行（`mobile/controls.go` 的 `stepRow`）：
 
 | 项 | 约定 |
 | --- | --- |
 | 第一行 | 已翻译的动作词 + 对象。对象单行省略（`MaxLines(1)`）；文件名只写 basename，完整路径进无障碍标签 |
-| 第二行 | 结束状态、退出码、耗时、行数、`+N -N`、钩子事件，逗号分隔；360 DIP 下第一行没有位置给它们 |
+| 第二行 | 按需显示步骤状态、退出码、`+N -N`、钩子事件。步骤耗时和读取行数从工具行省略 |
 | 失败色 | 工具失败、中断、错误块、钩子 failed/blocked 用 `Danger` |
 | 展开 | 整行是一个 `disclosure`，点一次展开；展开体是最多 8 行（132 DIP）的内部滚动，等宽正文不引入（手机没有代码字体 token），文字可选中 |
-| 省略 | 成本与缓存命中率、重试/分叉、提问答题表单、图片与公式预览、diff 全文、桌面折叠头那串计数 |
+| 省略 | 成本与缓存命中率、重试/分叉、提问答题表单、图片与公式预览、diff 全文 |
 
 对话末尾的两条读数：
 
-- **运行状态**：`Running`/`Stopping…` + 当前步骤 + 已用时；`c.After(time.Second)` 每秒刷新，
-  时长走 `i18n.Duration`（整秒）。
+- **运行状态**显示在当前活动组或对话末尾，时长每秒按 `i18n.Duration` 刷新。
 - **本轮统计**：用时、`tok/s`、tokens。宽度 < 400 DIP 时拆成两行（用时与速度一行，tokens 一行）。
   `tok/s` 来自 `metrics` 域的 `OwnTurns[turnID].Totals.TokensPerSecond()`，不是拿时长除输出
   tokens。**某个域没读到就不报这一项**，绝不报 0：`0 Token/s` 读起来像"真的算了，是零"。
@@ -443,11 +402,7 @@ adb shell "am start -a android.intent.action.VIEW \
 
 ## 9. 已完成与仍未做（未做的不得当成已完成）
 
-> **当前停止点（2026-12-01，三页重做之后）**：三个目的地与底栏已按 BaoCode 的实测读数
-> 重画（设置页白卡、两个列表的 48 前导视觉与 20 pt 名称、空态的三段 + 主按钮、底栏
-> 22 图标 + 11 pt 标签）。**证据只到软件渲染**：没有真机并排，参考也没有深色截图。
-> 停在哪、改了什么、还差哪一步见
-> `docs/investigations/mobile-baocode-2026-12-01/pages.md`。
+此前设备上的验证记录如下。本轮的项目导航、双宿主与截图验证以本轮证据为准。
 
 已完成（2026-12-01 真机，证据见 `docs/investigations/mygo-mobile-2026-12-01/`）：
 配对、会话列表、经公网直连宿主完成一轮真实任务（图书系统，真实供应商）、对话回看、
@@ -501,8 +456,7 @@ Solar 线图标，不把桌面 8 MB 素材打进 APK。**证据档位：`ui.Test
 
 以下仍未做：
 
-1. **门禁运行器未切到 SurfaceFlinger**：`scripts/mobile-frame-gate` 仍用 `gfxinfo`
-   （真机只报 1 帧）；真机数字是手动采样 + `-evidence` 复评得到的，运行器端到端未走通。
+1. **真机呈现帧率仍低于面板刷新率**：`scripts/mobile-frame-gate` 已采集 SurfaceFlinger，见 §4。
 2. **横屏已取得真机截图，平板仍不可得**：`wm size` / `settings put` 仍被拒
    （`WRITE_SECURE_SETTINGS` / `WRITE_SETTINGS`），但 `adb shell cmd window user-rotation lock 1`
    可用，所以横屏能在真机上复现（2026-12-01 实测，见
