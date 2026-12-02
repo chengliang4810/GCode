@@ -177,7 +177,7 @@ func TestDesktopLocalConversationMetricsPanels(t *testing.T) {
 				}
 			}
 			if body.ID == "" || disclosure.ID == "" ||
-				disclosure.Bounds.X+10 != body.Bounds.X || copyButton.Bounds.X != body.Bounds.X {
+				disclosure.Bounds.X != body.Bounds.X || copyButton.Bounds.X != body.Bounds.X {
 				t.Fatalf("tool disclosure/copy must align with body: body=%+v disclosure=%+v copy=%+v",
 					body.Bounds, disclosure.Bounds, copyButton.Bounds)
 			}
