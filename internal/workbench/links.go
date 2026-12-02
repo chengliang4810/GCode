@@ -291,14 +291,14 @@ func (s *State) openDocument(file contracts.File, sessionID, absolute string, li
 		if linked {
 			if d.editor.Buffer.Modified() {
 				if file.Content != d.file.Content {
-					d.conflict = true
+					d.conflict = &file
 				}
 			} else {
 				if file.Content != d.editor.Buffer.String() {
 					d.editor.Buffer.Reset(file.Content)
 				}
 				imageChanged := file.Kind == "image" && (imageResourceChanged(d.file, file) || d.image == nil)
-				d.file, d.deleted, d.conflict = file, false, false
+				d.file, d.deleted, d.conflict = file, false, nil
 				if imageChanged {
 					d.image, d.imageError = nil, ""
 					s.loadDocumentImage(d)

@@ -96,12 +96,68 @@ func TestConflictPreservesLocalBuffer(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Update(current)
-	if !d.conflict || d.editor.Buffer.String() != "local edit" {
+	if d.conflict == nil || d.editor.Buffer.String() != "local edit" {
 		t.Fatal("server update destroyed unsaved local content")
 	}
 	s.save(file.ID)
 	if s.Error == "" {
 		t.Fatal("stale version was accepted")
+	}
+}
+
+func TestConflictReloadRequiresConfirmationAndUsesLatestVersion(t *testing.T) {
+	s, _, snapshot := testWorkspace(t)
+	file := contracts.File{
+		ID: "incident", Kind: "file", Path: "incident.go", Name: "incident.go",
+		Content: "// Baseline version\n", Version: 1, Loaded: true,
+	}
+	snapshot.Files = []contracts.File{file}
+	s.Update(snapshot)
+	s.OpenFile(file.ID)
+	d := s.documents[file.ID]
+	draft := "// Work in progress: investigate reconnects\n"
+	d.editor.Buffer.Set(draft)
+	file.Content, file.Version = "// A teammate updated this file\n", 2
+	snapshot.Files = []contracts.File{file}
+	s.Update(snapshot)
+	tt := ui.NewTester(func(c *ui.Context) {
+		theme := s.palette().UI()
+		theme.FontSize = 20
+		c.SetTheme(theme)
+		s.View(c)
+	}, 360, 600)
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+	}
+	assertDraft := func() {
+		t.Helper()
+		if !d.editor.Buffer.Modified() || d.editor.Buffer.String() != draft {
+			t.Fatal("reload confirmation discarded the draft")
+		}
+	}
+	click("Reload…")
+	assertDraft()
+	if !tt.HasText("Reload file?") {
+		t.Fatal("the reload confirmation did not open")
+	}
+	for _, key := range []ui.Key{ui.KeyEnter, ui.KeyEscape} {
+		tt.Key(0, key)
+		assertDraft()
+		if tt.HasText("Reload file?") {
+			t.Fatalf("the reload confirmation stayed open after %v", key)
+		}
+		click("Reload…")
+	}
+	file.Content, file.Version = "// A newer version arrived\n", 3
+	snapshot.Files = []contracts.File{file}
+	s.Update(snapshot)
+	tt.Frame()
+	click("Discard and reload")
+	if d.conflict != nil || d.editor.Buffer.Modified() || d.file.Version != file.Version || d.editor.Buffer.String() != file.Content {
+		t.Fatalf("reloaded version %d with content %q", d.file.Version, d.editor.Buffer.String())
 	}
 }
 
@@ -226,7 +282,7 @@ func TestFileActionsCreateRenameDelete(t *testing.T) {
 	s.fileActionName = "journal.md"
 	s.performFileAction()
 	d := s.documents[created.ID]
-	if d.file.Name != "journal.md" || d.conflict || d.editor.Buffer.String() != "local draft" {
+	if d.file.Name != "journal.md" || d.conflict != nil || d.editor.Buffer.String() != "local draft" {
 		t.Fatal("rename lost local edit or introduced conflict")
 	}
 	s.requestFileAction("delete", created.ID, "workspace")

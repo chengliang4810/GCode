@@ -430,17 +430,44 @@ func TestReopeningLinkedFilePreservesDraftAndRefreshesReadOnlyContent(t *testing
 	}
 	d := s.documents["document"]
 	d.editor.Buffer.Set("draft")
-	if err := s.OpenLink("root", "notes.md"); err != nil || d.editor.Buffer.String() != "draft" || d.conflict {
+	if err := s.OpenLink("root", "notes.md"); err != nil || d.editor.Buffer.String() != "draft" || d.conflict != nil {
 		t.Fatal("reopening unchanged file replaced an unsaved draft")
 	}
 	service.result.File.Content = "external change"
-	if err := s.OpenLink("root", "notes.md"); err != nil || d.editor.Buffer.String() != "draft" || !d.conflict {
+	if err := s.OpenLink("root", "notes.md"); err != nil || d.editor.Buffer.String() != "draft" || d.conflict == nil {
 		t.Fatal("reopening changed file did not preserve draft and conflict")
 	}
 	d.editor.Buffer.Reset("original")
 	service.result.File.ReadOnly = true
 	if err := s.OpenLink("root", "notes.md"); err != nil || d.editor.Buffer.String() != "external change" {
 		t.Fatal("read-only file did not refresh")
+	}
+}
+
+func TestConflictReloadWorksForLinkedFileOutsideSnapshot(t *testing.T) {
+	s := linkWorkspace(t)
+	service := &linkedTestService{result: contracts.LinkedFileResult{
+		File:         contracts.File{ID: "external", Path: "notes.go", Name: "notes.go", Content: "original", Loaded: true},
+		AbsolutePath: "/workspace/notes.go",
+	}}
+	s.backend = service
+	if err := s.OpenLink("root", "notes.go"); err != nil {
+		t.Fatal(err)
+	}
+	d := s.documents["external"]
+	d.editor.Buffer.Set("my edit")
+	service.result.File.Content = "external edit"
+	if err := s.OpenLink("root", "notes.go"); err != nil {
+		t.Fatal(err)
+	}
+	tt := ui.NewTester(s.View, 360, 600)
+	for _, label := range []string{"Reload…", "Discard and reload"} {
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if d.conflict != nil || d.editor.Buffer.Modified() || d.editor.Buffer.String() != "external edit" {
+		t.Fatalf("linked document still shows %q", d.editor.Buffer.String())
 	}
 }
 
@@ -689,7 +716,7 @@ func TestSameVersionFileRestorationRefreshesMetadataAndPreservesDraft(t *testing
 			d := s.documents[file.ID]
 			if dirty {
 				d.editor.Buffer.Set("unsaved draft")
-				d.conflict = true
+				d.conflict = &file
 			}
 			deleted := s.snapshot
 			deleted.Files = nil
@@ -707,7 +734,7 @@ func TestSameVersionFileRestorationRefreshesMetadataAndPreservesDraft(t *testing
 			if dirty {
 				want = "unsaved draft"
 			}
-			if d.editor.Buffer.String() != want || d.editor.Buffer.Modified() != dirty || d.conflict != dirty {
+			if d.editor.Buffer.String() != want || d.editor.Buffer.Modified() != dirty || (d.conflict != nil) != dirty {
 				t.Fatal("metadata update changed the buffer, saved status, or conflict")
 			}
 			if d.file.Content != file.Content || d.file.Version != file.Version {
@@ -721,7 +748,7 @@ func TestSameVersionFileRestorationRefreshesMetadataAndPreservesDraft(t *testing
 			if d.file.Loaded || !d.file.ReadOnly || !d.editor.ReadOnly || d.file.Name != metadata.Name || d.editor.Label != metadata.Name {
 				t.Fatal("same-version metadata was ignored")
 			}
-			if d.editor.Buffer.String() != want || d.file.Content != file.Content || d.file.Version != file.Version || d.conflict != dirty {
+			if d.editor.Buffer.String() != want || d.file.Content != file.Content || d.file.Version != file.Version || (d.conflict != nil) != dirty {
 				t.Fatal("access metadata discarded the edit baseline or draft")
 			}
 		})

@@ -37,7 +37,8 @@ type FileDrag struct {
 type document struct {
 	file            contracts.File
 	editor          *editor.State
-	conflict        bool
+	conflict        *contracts.File
+	reloadOpen      bool
 	closeAfterSave  bool
 	image           ui.ImageSource
 	imageError      string
@@ -205,7 +206,7 @@ func (s *State) Update(snapshot contracts.Snapshot) {
 			d.deleted = false
 			if f.Kind == "image" {
 				changed := imageResourceChanged(d.file, f)
-				d.file, d.conflict = f, false
+				d.file, d.conflict = f, nil
 				if changed {
 					d.image, d.imageError = nil, ""
 					s.loadDocumentImage(d)
@@ -223,19 +224,18 @@ func (s *State) Update(snapshot contracts.Snapshot) {
 			}
 			if f.Content == d.editor.Buffer.String() {
 				d.editor.Buffer.MarkSaved()
-				d.conflict = false
+				d.conflict = nil
 				d.file = f
 				if d.closeAfterSave {
 					s.removeFile(id)
 				}
 			} else if f.Content == d.file.Content {
-				d.file = f
+				d.file, d.conflict = f, nil
 			} else if d.editor.Buffer.Modified() {
-				d.conflict = true
+				d.conflict = &f
 			} else {
 				d.editor.Buffer.Reset(f.Content)
-				d.file = f
-				d.conflict = false
+				d.file, d.conflict = f, nil
 			}
 		}
 		if !found && !d.linked {
@@ -365,6 +365,13 @@ func (s *State) selectTab(index int) {
 		return
 	}
 	s.cancelLink()
+	if index != s.active && s.active >= 0 && s.active < len(s.tabs) {
+		if current := s.tabs[s.active]; current.kind == "file" {
+			if d := s.documents[current.id]; d != nil {
+				d.reloadOpen = false
+			}
+		}
+	}
 	s.active = index
 	s.revealTab = true
 	t := s.tabs[index]
@@ -965,20 +972,17 @@ func (s *State) fileView(c *ui.Context, id string) {
 		}
 		ui.ButtonBase(c).Label(tr(c, "Save file")).Disabled(d.file.ReadOnly || !d.editor.Buffer.Modified()).Padding(4, 8).OnClick(func() { s.save(id) }).Children(func() { ui.Text(c, tr(c, "Save")) })
 	})
-	if d.conflict {
-		ui.Row(c).Padding(8, 12).Gap(8).Children(func() {
-			ui.Text(c, tr(c, "This file changed since it was opened.")).TextColor(p.Readable(p.Warning))
-			ui.Spacer(c)
-			ui.Button(c, tr(c, "Reload")).OnClick(func() {
-				for _, f := range s.snapshot.Files {
-					if f.ID == id {
-						d.file = f
-						d.editor.Buffer.Reset(f.Content)
-						d.conflict = false
-					}
-				}
-			})
+	canReload := d.conflict != nil && d.conflict.Loaded && !d.deleted
+	if d.conflict != nil && !d.deleted {
+		ui.Row(c).Padding(8, 12).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, tr(c, "This file changed since it was opened.")).TextColor(p.Readable(p.Warning)).Grow(1).MinWidth(0).Wrap()
+			ui.Button(c, tr(c, "Reload…")).Shrink(0).Disabled(!canReload).OnClick(func() { d.reloadOpen = true })
 		})
+	}
+	if canReload {
+		s.reloadConfirmation(c, d)
+	} else {
+		d.reloadOpen = false
 	}
 	if d.deleted {
 		ui.Text(c, tr(c, "This file no longer exists.")).TextColor(p.Readable(p.Warning)).Padding(8, 12)
@@ -1063,7 +1067,7 @@ func (s *State) scheduleAutosave(id string) {
 			return
 		}
 		s.win.Update(func() {
-			if !s.closed.Load() && s.documents[id] == d && s.snapshot.Settings.Files.Autosave && !d.conflict {
+			if !s.closed.Load() && s.documents[id] == d && s.snapshot.Settings.Files.Autosave && d.conflict == nil {
 				s.save(id)
 			}
 		})
@@ -1123,6 +1127,27 @@ func (s *State) save(id string) {
 		return
 	}
 	s.command(contracts.Command{Kind: "file.save", ID: id, Text: d.editor.Buffer.String(), Version: d.file.Version})
+}
+
+func (s *State) reloadConfirmation(c *ui.Context, d *document) {
+	p := s.palette()
+	w, _ := c.Size()
+	title := tr(c, "Reload file?")
+	ui.DialogBase(c.Key("file-reload-confirmation"), &d.reloadOpen, func(backdrop, panel ui.Element) {
+		backdrop.Background(ui.RGBA(0, 0, 0, .4))
+		panel.Width(min(380, w-32)).Padding(20).Gap(12).Radius(12).Background(p.Dialog).Border(1, p.Border).Label(title)
+		ui.Text(c, title).FillWidth().Wrap().FontSize(design.TextSize(c, design.TextXL)).FontWeight(600)
+		ui.Text(c, fmt.Sprintf(tr(c, "Reloading %s will discard your unsaved changes."), d.file.Name)).FillWidth().Wrap().TextColor(p.Muted)
+		ui.Row(c).FillWidth().Wrap().Gap(8).Justify(ui.End).Children(func() {
+			ui.Button(c, tr(c, "Cancel")).AutoFocus().OnClick(func() { d.reloadOpen = false })
+			ui.Button(c, tr(c, "Discard and reload")).OnClick(func() {
+				d.file = *d.conflict
+				d.editor.Buffer.Reset(d.file.Content)
+				d.conflict, d.reloadOpen, d.closeAfterSave = nil, false, false
+				d.focus = true
+			})
+		})
+	})
 }
 
 func (s *State) closeConfirmation(c *ui.Context) {

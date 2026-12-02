@@ -39,6 +39,7 @@ func (s *State) SwitchSession(id string) {
 		s.command(command)
 	}
 	for _, document := range s.documents {
+		document.reloadOpen = false
 		if document.autosave != nil {
 			document.autosave.Stop()
 			document.autosave = nil
@@ -92,7 +93,7 @@ func (s *State) currentAutosaves() []contracts.Command {
 func documentAutosaves(documents map[string]*document) []contracts.Command {
 	var commands []contracts.Command
 	for id, d := range documents {
-		if d.editor != nil && d.editor.Buffer != nil && d.editor.Buffer.Modified() && !d.file.ReadOnly && !d.conflict {
+		if d.editor != nil && d.editor.Buffer != nil && d.editor.Buffer.Modified() && !d.file.ReadOnly && d.conflict == nil {
 			commands = append(commands, contracts.Command{Kind: "file.save", ID: id, Text: d.editor.Buffer.String(), Version: d.file.Version})
 		}
 	}
