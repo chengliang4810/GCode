@@ -402,6 +402,14 @@ func (a *App) registerSettingsShortcuts(c *ui.Context) {
 	if a.shortcutRecording() {
 		return
 	}
+	findOpen := a.route == "chat" && a.expanded["conversation-find"]
+	if findOpen {
+		c.OnShortcut(0, ui.KeyEscape, func() {
+			if !a.cancelPaneDrag(c) {
+				a.closeConversationFind()
+			}
+		})
+	}
 	for _, binding := range a.state.Settings.Shortcuts {
 		mods, key, ok := parseSettingsShortcut(binding.Keys)
 		if !ok {
@@ -422,9 +430,9 @@ func (a *App) registerSettingsShortcuts(c *ui.Context) {
 		case "terminal":
 			action = a.toggleTerminal
 		case "find":
-			action = func() { a.expanded["conversation-find"] = !a.expanded["conversation-find"] }
+			action = func() { a.openConversationFind(c) }
 		case "stop":
-			if key == ui.KeyEscape && !a.state.Settings.General.StopWithEscape {
+			if key == ui.KeyEscape && (!a.state.Settings.General.StopWithEscape || findOpen && mods == 0) {
 				continue
 			}
 			if key == ui.KeyEscape {

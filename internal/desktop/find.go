@@ -1,10 +1,67 @@
 package desktop
 
 import (
+	"fmt"
 	"strings"
 
 	"gcode/internal/contracts"
+	"gcode/internal/design"
+	"github.com/egoist/mygo/ui"
 )
+
+func (a *App) openConversationFind(c *ui.Context) {
+	if a.route != "chat" || a.sessionID == "" {
+		return
+	}
+	if a.expanded["conversation-find"] {
+		a.findInput.SelectAll(c)
+		return
+	}
+	a.expanded["conversation-find"] = true
+}
+
+func (a *App) closeConversationFind() {
+	a.expanded["conversation-find"] = false
+	a.focusComposer = true
+}
+
+func (a *App) conversationFindBar(c *ui.Context, messages []contracts.Message, rows []conversationRow) {
+	matches := a.conversationMatches(&a.transcriptCache, messages, rows, a.conversationQuery)
+	previous := func() { a.moveConversationFind(matches, -1) }
+	next := func() { a.moveConversationFind(matches, 1) }
+	ui.Row(c.Key("conversation-find-bar")).FillWidth().Padding(4, 12).Gap(6).AlignItems(ui.Center).Children(func() {
+		label := tr(c, "Find in conversation")
+		ui.TextInput(c.Key("conversation-find-query"), &a.conversationQuery).Bind(&a.findInput).
+			Placeholder(label).Label(label).AutoFocus().Grow(1).MinWidth(0).
+			OnChange(func() { a.findIndex = -1 }).OnSubmit(next).
+			OnShortcut(ui.Shift, ui.KeyEnter, previous)
+		if a.conversationQuery != "" {
+			count := fmt.Sprintf(tr(c, "%d matches"), len(matches))
+			if a.findIndex >= 0 && a.findIndex < len(matches) {
+				count = fmt.Sprintf(tr(c, "%d of %d matches"), a.findIndex+1, len(matches))
+			}
+			ui.Text(c, count).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).FontFeatures("tnum")
+		}
+		iconButton(c, "alt-arrow-up", tr(c, "Previous match")).Disabled(len(matches) == 0).OnClick(previous)
+		iconButton(c, "alt-arrow-down", tr(c, "Next match")).Disabled(len(matches) == 0).OnClick(next)
+		iconButton(c, "close", tr(c, "Close find")).OnClick(a.closeConversationFind)
+	})
+}
+
+func (a *App) moveConversationFind(matches []int, delta int) {
+	if len(matches) == 0 {
+		return
+	}
+	if a.findIndex < 0 || a.findIndex >= len(matches) {
+		a.findIndex = 0
+		if delta < 0 {
+			a.findIndex = len(matches) - 1
+		}
+	} else {
+		a.findIndex = (a.findIndex + delta + len(matches)) % len(matches)
+	}
+	a.messages.ScrollIntoView(matches[a.findIndex])
+}
 
 // conversationMatches returns the rows whose text holds the query, as the list
 // indices the transcript scrolls to. Rows are blocks, so a hit names the block

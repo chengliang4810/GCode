@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"fmt"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -25,7 +24,7 @@ func (a *App) chatView(c *ui.Context) {
 	for _, side := range a.sideComposers {
 		composerFocused = composerFocused || side.Input.Focused(c)
 	}
-	if !composerFocused {
+	if !composerFocused && !a.expanded["conversation-find"] {
 		// Escape cancels a live pane drag before it is a request to stop the
 		// run: a drag that crossed a limit must be undoable without asking the
 		// engine to end a turn the user never meant to touch.
@@ -79,20 +78,7 @@ func (a *App) chatView(c *ui.Context) {
 		ui.Column(c).FillWidth().Padding(0, reserve, 0, 0).Children(func() {
 			a.sessionStorageNotice(c, a.currentSession())
 			if a.expanded["conversation-find"] {
-				ui.Row(c).FillWidth().Padding(4, 12).Gap(6).AlignItems(ui.Center).Children(func() {
-					ui.TextInput(c, &a.conversationQuery).Placeholder(tr(c, "Find in conversation")).Label(tr(c, "Find in conversation")).Grow(1)
-					matches := a.conversationMatches(&a.transcriptCache, messages, rows, a.conversationQuery)
-					ui.Text(c, fmt.Sprintf(tr(c, "%d matches"), len(matches))).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).FontFeatures("tnum")
-					move := func(delta int) {
-						if len(matches) > 0 {
-							a.findIndex = (a.findIndex + delta + len(matches)) % len(matches)
-							a.messages.ScrollIntoView(matches[a.findIndex])
-						}
-					}
-					iconButton(c, "alt-arrow-up", tr(c, "Previous match")).OnClick(func() { move(-1) })
-					iconButton(c, "alt-arrow-down", tr(c, "Next match")).OnClick(func() { move(1) })
-					iconButton(c, "close", tr(c, "Close find")).OnClick(func() { a.expanded["conversation-find"] = false })
-				})
+				a.conversationFindBar(c, messages, rows)
 			}
 		})
 		if docked {
