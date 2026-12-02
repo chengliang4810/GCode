@@ -124,7 +124,7 @@ func TestTranscriptTableNativeActionsAndPreview(t *testing.T) {
 		t.Run(map[bool]string{false: "light", true: "dark"}[dark], func(t *testing.T) {
 			app := testApp(t, "default")
 			app.palette = design.Palette("rcode", dark)
-			export := filepath.Join(t.TempDir(), "table.csv")
+			export := filepath.Join(t.TempDir(), "table.png")
 			app.chooseTableExportPath = func() (string, error) { return export, nil }
 			tt := ui.NewTester(func(c *ui.Context) {
 				c.SetTheme(app.palette.UI())
@@ -142,18 +142,36 @@ func TestTranscriptTableNativeActionsAndPreview(t *testing.T) {
 			if !ok || frame.X < 0 || frame.X+frame.W > 901 {
 				t.Fatalf("table escaped viewport: %+v", frame)
 			}
-			if err := tt.Click("Copy table as Markdown"); err != nil {
+			if _, ok := tt.Find("Download table as PNG"); ok {
+				t.Fatal("toolbar visible before hover")
+			}
+			tableFrame, _ := tt.Find("Table frame")
+			tt.Move(frame.X+frame.W/2, frame.Y+frame.H/2)
+			if after, _ := tt.Find("Table frame"); after != tableFrame {
+				t.Fatalf("toolbar shifted the table: before=%+v after=%+v", tableFrame, after)
+			}
+			app.draft = "Existing draft"
+			if err := tt.Click("Add table to conversation"); err != nil {
 				t.Fatal(err)
 			}
-			if tt.Clipboard() != parsedTranscriptTable(t, transcriptTableFixture).markdownText() {
-				t.Fatal("copy action did not publish displayed table Markdown")
+			if want := "Existing draft\n\n" + parsedTranscriptTable(t, transcriptTableFixture).markdownText() + "\n\n"; app.draft != want {
+				t.Fatalf("table not appended to the draft: %q", app.draft)
 			}
-			if err := tt.Click("Download table as CSV"); err != nil {
+			if err := tt.Click("Download table as PNG"); err != nil {
 				t.Fatal(err)
 			}
-			payload, err := os.ReadFile(export)
-			if err != nil || string(payload) != parsedTranscriptTable(t, transcriptTableFixture).csvText() {
-				t.Fatalf("CSV action did not write its selected path: %v", err)
+			file, err := os.Open(export)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer file.Close()
+			image, err := png.Decode(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := image.Bounds().Size(); math.Abs(float64(got.X)-float64(tableFrame.W)) > 2 ||
+				math.Abs(float64(got.Y)-float64(tableFrame.H)) > 2 {
+				t.Fatalf("PNG bounds %v do not match table bounds %+v", got, tableFrame)
 			}
 			if err := tt.Click("Expand table"); err != nil {
 				t.Fatal(err)
@@ -167,7 +185,35 @@ func TestTranscriptTableNativeActionsAndPreview(t *testing.T) {
 			if _, ok := tt.Find("Close table preview"); ok {
 				t.Fatal("preview did not close")
 			}
+			tt.Move(frame.X+frame.W/2, frame.Y+frame.H/2)
+			if err := tt.Click("More table actions"); err != nil {
+				t.Fatal(err)
+			}
+			if err := tt.ChooseMenuItem("Copy table as Markdown"); err != nil {
+				t.Fatal(err)
+			}
+			if tt.Clipboard() != parsedTranscriptTable(t, transcriptTableFixture).markdownText() {
+				t.Fatal("copy action did not publish rendered table Markdown")
+			}
+			csvPath := filepath.Join(t.TempDir(), "table.csv")
+			app.chooseTableExportPath = func() (string, error) { return csvPath, nil }
+			tt.Move(frame.X+frame.W/2, frame.Y+frame.H/2)
+			if err := tt.Click("More table actions"); err != nil {
+				t.Fatal(err)
+			}
+			if err := tt.ChooseMenuItem("Download table as CSV"); err != nil {
+				t.Fatal(err)
+			}
+			payload, err := os.ReadFile(csvPath)
+			if err != nil || string(payload) != parsedTranscriptTable(t, transcriptTableFixture).csvText() {
+				t.Fatalf("CSV action did not write its selected path: %v", err)
+			}
+			tt.Move(frame.X+frame.W/2, frame.Y+frame.H/2)
 			writeTranscriptTableEvidence(t, tt, "table-"+map[bool]string{false: "light", true: "dark"}[dark])
+			tt.Move(0, 0)
+			if _, ok := tt.Find("Download table as PNG"); ok {
+				t.Fatal("toolbar stayed visible after pointer left")
+			}
 		})
 	}
 }
@@ -208,6 +254,37 @@ func TestTranscriptTableColumnsFollowPanelWidthOnFirstFrame(t *testing.T) {
 	}
 }
 
+func TestTranscriptTablePNGContainsRowsAndColumnsOutsideViewport(t *testing.T) {
+	app := testApp(t, "default")
+	app.palette = design.Palette("rcode", true)
+	source := "| Heading | Second | Third |\n|---|---|---|\n"
+	for i := 0; i < 80; i++ {
+		source += fmt.Sprintf("| Row %03d | Side text abcdefghijklmnopqrstuvwxyz | Right column %03d |\n", i, i)
+	}
+	var render transcriptTableImage
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(app.palette.UI())
+		app.prepareTranscriptMarkdown(c)
+		render = transcriptTableImage{
+			widths: []float32{90, 320, 180}, palette: app.palette, theme: *app.md.Theme, extensions: app.md.Extensions,
+		}
+		ui.Scroll(c).Fill().Children(func() { markdown.View(c, source, &app.md) })
+	}, 320, 240)
+	const tail = "Right column 079"
+	tt.Advance(time.Second)
+	if tt.HasText(tail) {
+		t.Fatal("test fixture's last row unexpectedly mounted in the transcript")
+	}
+	image := render.render(parsedTranscriptTable(t, source))
+	if image == nil || image.Bounds().Dx() != 592 || image.Bounds().Dy() < 81*16 {
+		t.Fatalf("export did not include all rows and columns: %v", image != nil)
+	}
+	short := render.render(parsedTranscriptTable(t, strings.TrimSuffix(source, "| Row 079 | Side text abcdefghijklmnopqrstuvwxyz | Right column 079 |\n")))
+	if short == nil || short.Bounds().Dy() >= image.Bounds().Dy() {
+		t.Fatal("removing the last row did not shorten the PNG")
+	}
+}
+
 func TestTranscriptWideTableScrollAndPreviewHeader(t *testing.T) {
 	app := testApp(t, "default")
 	app.palette = design.Palette("rcode-light", false)
@@ -242,6 +319,8 @@ func TestTranscriptWideTableScrollAndPreviewHeader(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyEnd)
 	tt.Frame()
+	card, _ := tt.Find("Markdown table")
+	tt.Move(card.X+card.W/2, card.Y+20)
 	if err := tt.Click("Use conversation width"); err != nil {
 		t.Fatal(err)
 	}
@@ -286,7 +365,9 @@ func TestTranscriptTableStreamingAndWidthAllocation(t *testing.T) {
 		markdown.Stream(c, source, &app.md)
 	}, 500, 300)
 	tt.Advance(2 * time.Second)
-	if _, ok := tt.Find("Copy table as Markdown"); !ok {
+	card, _ := tt.Find("Markdown table")
+	tt.Move(card.X+card.W/2, card.Y+20)
+	if _, ok := tt.Find("Download table as PNG"); !ok {
 		t.Fatal("streamed table did not gain native actions")
 	}
 	source += "\n| longer value | more |"

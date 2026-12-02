@@ -34,9 +34,14 @@ var (
 
 // Component constructors own appearance. Callers may supply content, layout,
 // stable identity and behavior, but must not restyle the returned control.
+func controlButtonHeight(c *ui.Context) float32 {
+	s := design.Controls()
+	return max(s.ButtonHeight, design.TextSize(c, s.FontSize)*1.5+s.ButtonPaddingY*2)
+}
+
 func controlButton(c *ui.Context, label string, variant buttonVariant) ui.Element {
 	s, t := design.Controls(), c.Theme()
-	b := ui.ButtonBase(c).Height(max(s.ButtonHeight, design.TextSize(c, s.FontSize)*1.5+s.ButtonPaddingY*2)).
+	b := ui.ButtonBase(c).Height(controlButtonHeight(c)).
 		Padding(s.ButtonPaddingY, s.ButtonPaddingX).
 		Radius(s.ButtonRadius).Gap(s.ButtonGap).
 		FontSize(design.TextSize(c, s.FontSize)).Label(label).AlignItems(ui.Center).Justify(ui.Center)
