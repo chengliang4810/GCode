@@ -119,8 +119,16 @@ func TestAutoArchiveRunsOnLocalStartup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var snapshotView contracts.Snapshot
 	for event := range events {
-		if event.Snapshot != nil && event.Snapshot.Sessions[0].Archived {
+		if event.Snapshot != nil {
+			snapshotView = *event.Snapshot
+		} else if event.Patch != nil {
+			if _, err := contracts.ApplyPatch(&snapshotView, *event.Patch); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if len(snapshotView.Sessions) > 0 && snapshotView.Sessions[0].Archived {
 			return
 		}
 	}

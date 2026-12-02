@@ -77,7 +77,10 @@ func scanPatchSites(t *testing.T) []patchSite {
 // 自己说明为什么写不出域，不能沿用上一个站点的理由。
 var residualSites = map[string]map[string]int{
 	// executeCommand 尾部里写不出域的分支（项目、供应商、文件树、会话存储重试）。
-	"state.changed": {"commands.go": 1},
+	"state.changed": {"commands.go": 1, "user_resources.go": 1},
+	// Team state and templates are not represented in the patch protocol yet.
+	"team.changed":           {"team_leader.go": 1, "team_scheduler.go": 2, "team_transaction.go": 1},
+	"team.templates.changed": {"team_choices.go": 1, "team_transaction.go": 1},
 	// 技能/命令/MCP 配置与测试状态：UserResources 没有补丁域。
 	"user.resources.changed": {"user_resources.go": 4},
 	// storage.change 改 Runtime。

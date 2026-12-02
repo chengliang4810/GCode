@@ -158,6 +158,10 @@ var patchDomainTable = map[string][]contracts.PatchDomain{
 
 	// 待回答的问题：会话改状态，正文里追加问题块。
 	"input.requested": patchMessage,
+	"input.answered":  patchMessage,
+
+	// Auto-archive can update multiple sessions in a single pass.
+	"sessions.auto-archived": patchSessions,
 
 	// 项目文件树刷新：只重写 Files。同一次扫描还改了 Projects 的
 	// FilesState/FilesError 与 RepoRefs，但这两段没有补丁域（见 patchSnapshotOnly
@@ -278,6 +282,8 @@ var patchEmptyDomains = map[string]string{
 // patchSnapshotOnly 登记仍然发整份快照的种类与原因。这张表是**解释**，不是豁免：
 // 每个条目都必须指明未覆盖的快照区段。
 var patchSnapshotOnly = map[string]string{
+	"team.changed":           "team execution state has no patch domain",
+	"team.templates.changed": "team templates have no patch domain",
 	// state.changed 只剩一个站点：executeCommand 的派发尾部里那些写不出域的
 	// 分支（项目、供应商、文件树、会话存储重试）。其余 11 个历史站点已经各
 	// 自声明域（§3.5「每个 publishLocked 调用点显式声明 domains」），细节见
