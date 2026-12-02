@@ -9,10 +9,16 @@ import (
 )
 
 func (a *App) deviceSettings(c *ui.Context) {
-	if a.localSharing != nil {
+	if a.localSharing != nil || a.issuePairingInvitation != nil {
 		a.settingsCard(c, func() {
 			a.settingsRow(c, "Remote access on this device", "", func() {
-				textButton(c.Key("local-sharing-configure"), tr(c, "Configure remote access")).OnClick(a.editLocalSharing)
+				if a.localSharing != nil {
+					textButton(c.Key("local-sharing-configure"), tr(c, "Configure remote access")).OnClick(a.editLocalSharing)
+				}
+				textButton(c.Key("settings-local-pairing"), tr(c, "Allow other devices to connect")).OnClick(func() {
+					a.sidebarUI.mobileOpen = true
+					a.refreshLocalInvitation()
+				})
 			})
 		})
 	}

@@ -204,7 +204,7 @@ func TestDesktopNativePairedDeviceSwitch(t *testing.T) {
 	app.act("connection-select-"+first.address, "press", "")
 	expect(first.title, second.title)
 	app.capture("returned-to-first")
-	// The sidebar invitation must still use the local service while the
+	// The invitation must still use the local service while the
 	// conversation shown above belongs to the first remote device.
 	reserved, err := net.Listen("tcp", ":0")
 	if err != nil {
@@ -212,7 +212,8 @@ func TestDesktopNativePairedDeviceSwitch(t *testing.T) {
 	}
 	port := reserved.Addr().(*net.TCPAddr).Port
 	_ = reserved.Close()
-	app.act("sidebar-mobile", "press", "")
+	app.act("sidebar-devices", "press", "")
+	app.act("settings-local-pairing", "press", "")
 	app.act("pairing-configure-sharing", "press", "")
 	app.act("local-sharing-direct-address", "setValue", fmt.Sprintf("https://192.0.2.20:%d", port))
 	app.act("local-sharing-enabled", "press", "")

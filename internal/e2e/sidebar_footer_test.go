@@ -22,7 +22,7 @@ func TestDesktopLocalSidebarFooter(t *testing.T) {
 			binary, artifacts := testPaths(t)
 			app := startApp(t, binary, artifacts, "local", filepath.Join(artifacts, "data"),
 				"--local", "--language", test.language, "--appearance", test.appearance, "--width", test.width)
-			for _, key := range []string{"sidebar-updates", "sidebar-mobile", "sidebar-usage", "sidebar-settings"} {
+			for _, key := range []string{"sidebar-updates", "sidebar-devices", "sidebar-usage", "sidebar-settings"} {
 				app.waitKey(key)
 			}
 			assertFooterActions(t, app)
@@ -74,17 +74,17 @@ func TestDesktopLocalSidebarFooter(t *testing.T) {
 				t.Fatal(err)
 			}
 			app.capture("wide-sidebar-footer")
-			app.act("sidebar-mobile", "press", "")
-			app.waitKey("dialog-close")
-			app.capture("mobile-dialog")
-			app.act("dialog-close", "press", "")
-			app.await("mobile dialog closed", func() error {
+			app.act("sidebar-devices", "press", "")
+			app.waitKey("settings-local-pairing")
+			app.capture("devices-settings")
+			app.act("back-to-conversations", "press", "")
+			app.await("devices settings closed", func() error {
 				tree, err := app.client.tree()
 				if err != nil {
 					return err
 				}
-				if _, err := tree.findKey("dialog-close"); err == nil {
-					return fmt.Errorf("mobile dialog remains open")
+				if _, err := tree.findKey("settings-local-pairing"); err == nil {
+					return fmt.Errorf("devices settings remain open")
 				}
 				return nil
 			})
@@ -93,6 +93,7 @@ func TestDesktopLocalSidebarFooter(t *testing.T) {
 			app.capture("footer-update-check")
 			app.act("ok", "press", "")
 			app.act("sidebar-settings", "press", "")
+			app.act("settings-nav-General", "press", "")
 			app.waitKey("Compact mode")
 			app.act("sidebar-usage", "press", "")
 			if node := app.waitKey("usage-total"); node.Label != "0" {
@@ -151,7 +152,7 @@ func assertFooterActions(t *testing.T, app *nativeApp) {
 		t.Fatal("removed Git menu remains")
 	}
 	var previous accessNode
-	for i, key := range []string{"sidebar-updates", "sidebar-mobile", "sidebar-usage", "sidebar-settings"} {
+	for i, key := range []string{"sidebar-updates", "sidebar-devices", "sidebar-usage", "sidebar-settings"} {
 		node, err := tree.findKey(key)
 		if err != nil {
 			t.Fatal(err)

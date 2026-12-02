@@ -28,6 +28,7 @@ func TestDesktopRemoteAccessSettingAppliesThroughLocalService(t *testing.T) {
 		}
 		fixture := &sharingFixture{settings: contracts.LocalSharing{Relay: "wss://relay.example:27656"}}
 		app.localSharing = fixture
+		app.navigate("settings/Devices")
 		tt := ui.NewTester(app.View, 900, 600)
 		if err := tt.Click(app.t("Allow other devices to connect")); err != nil {
 			t.Fatal(err)

@@ -88,11 +88,8 @@ func (a *App) sidebarView(c *ui.Context) {
 		ui.Row(c.Key("sidebar-footer")).Role(ui.RoleGroup).Height(54).Padding(10, 12).Justify(ui.End).Gap(design.Sidebar().FooterGap).AlignItems(ui.Center).Children(func() {
 			updateIconButton(c.Key("sidebar-updates"), tr(c, "Check for updates…")).
 				Disabled(a.checkForUpdates == nil).OnClick(a.checkForUpdates)
-			iconButton(c.Key("sidebar-mobile"), "smartphone", tr(c, "Allow other devices to connect")).
-				OnClick(func() {
-					a.sidebarUI.mobileOpen = true
-					a.refreshLocalInvitation()
-				})
+			iconButton(c.Key("sidebar-devices"), settingsIcon("Devices"), tr(c, "Devices")).
+				OnClick(func() { a.navigate("settings/Devices") })
 			usageIconButton(c.Key("sidebar-usage"), tr(c, "Usage statistics")).OnClick(func() { a.navigate("settings/Usage statistics") })
 			iconButton(c.Key("sidebar-settings"), "settings", tr(c, "Settings")).OnClick(func() { a.navigate("settings") })
 		})
