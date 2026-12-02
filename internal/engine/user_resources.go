@@ -21,6 +21,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/mcp"
+	"gcode/internal/plugins"
 	"gcode/internal/storage"
 )
 
@@ -123,6 +124,9 @@ func validateSkill(skill contracts.UserSkill) error {
 	if !resourceIDPattern.MatchString(skill.ID) {
 		return errors.New("skill ID must use 1–50 letters, numbers, underscores or hyphens")
 	}
+	if isProtectedBuiltinSkillName(skill.ID) {
+		return errors.New("skill ID is reserved by a built-in skill")
+	}
 	if strings.TrimSpace(skill.Name) == "" || len(skill.Name) > 200 || len(skill.Description) > 4096 {
 		return errors.New("skill name is required and its metadata must fit the size limit")
 	}
@@ -144,7 +148,7 @@ func validateUserCommand(command contracts.UserCommand) error {
 	if !resourceIDPattern.MatchString(command.ID) || !resourceIDPattern.MatchString(command.Name) {
 		return errors.New("command ID and name must use 1–50 letters, numbers, underscores or hyphens")
 	}
-	if command.Name == "init" || command.Name == "goal" || command.Name == "compact" || command.Name == "skill" {
+	if command.Name == "init" || command.Name == "goal" || command.Name == "compact" || command.Name == "skill" || isProtectedBuiltinSkillName(command.Name) {
 		return errors.New("command name is reserved")
 	}
 	if strings.TrimSpace(command.Content) == "" || len(command.Content) > maxResourceText || !utf8.ValidString(command.Content) {
@@ -268,14 +272,14 @@ func (e *Engine) resourceCommandLocked(command contracts.Command) error {
 				return err
 			}
 			skill.Content, skill.Files = string(data["SKILL.md"]), files
-			if skill.Name == "" {
-				skill.Name = skillMetadata(skill.Content, "name")
+			if skill.Name == "" || skill.Description == "" && !command.Resource.MetadataReviewed {
+				name, description := skillImportMetadata(source, skill.Content)
 				if skill.Name == "" {
-					skill.Name = skill.ID
+					skill.Name = name
 				}
-			}
-			if skill.Description == "" {
-				skill.Description = skillMetadata(skill.Content, "description")
+				if skill.Description == "" && !command.Resource.MetadataReviewed {
+					skill.Description = description
+				}
 			}
 			apply = func() (func(bool), error) { return e.replaceSkillDirectory(skill.ID, data) }
 		} else {
@@ -449,20 +453,30 @@ func (e *Engine) resourceCommandLocked(command contracts.Command) error {
 	return nil
 }
 
-func skillMetadata(content, key string) string {
-	lines := strings.Split(content, "\n")
-	if len(lines) == 0 || strings.TrimSpace(lines[0]) != "---" {
-		return ""
+func (e *Engine) previewSkillImportLocked(command contracts.Command) error {
+	source := command.Resource.ImportPath
+	data, _, err := readSkillImport(source)
+	if err != nil {
+		return err
 	}
-	for _, line := range lines[1:] {
-		if strings.TrimSpace(line) == "---" {
-			break
-		}
-		if value, ok := strings.CutPrefix(line, key+":"); ok {
-			return strings.Trim(strings.TrimSpace(value), `"'`)
-		}
+	name, description := skillImportMetadata(source, string(data["SKILL.md"]))
+	e.state.SkillImportPreview = &contracts.SkillImportPreview{
+		RequestID: command.ID, Name: name, Description: description,
 	}
-	return ""
+	e.publishLocked(contracts.Event{Kind: "state.changed"})
+	return nil
+}
+
+func skillImportMetadata(source, content string) (name, description string) {
+	// Import only uses the text fields, even if other plugin metadata fails validation.
+	parsed, _ := plugins.ParseMarkdownText(content, filepath.Join(source, "SKILL.md"))
+	name, _ = parsed.Frontmatter["name"].(string)
+	description, _ = parsed.Frontmatter["description"].(string)
+	name = strings.TrimSpace(name)
+	if name == "" {
+		name = filepath.Base(filepath.Clean(source))
+	}
+	return name, strings.TrimSpace(description)
 }
 
 func readSkillImport(source string) (map[string][]byte, []string, error) {

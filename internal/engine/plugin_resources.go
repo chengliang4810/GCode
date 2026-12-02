@@ -86,6 +86,9 @@ func (e *Engine) prepareRuntimeResources(configRoot string, session contracts.Se
 
 func buildRuntimeResources(configRoot, runtimeRoot, cwd, sessionID string, bundles []plugins.Bundle, config map[string]map[string]string, profiles []contracts.SubagentProfile) (runtimeResources, error) {
 	r := runtimeResources{skills: map[string]runtimeSkill{}, configRoot: configRoot}
+	if err := r.loadBuiltinSkills(); err != nil {
+		return r, err
+	}
 	// Runtime storage belongs to the conversation root, independently of the
 	// fixed configuration and immutable plugin installation directories.
 	root, err := os.OpenRoot(runtimeRoot)
@@ -137,6 +140,9 @@ func buildRuntimeResources(configRoot, runtimeRoot, cwd, sessionID string, bundl
 		}
 		for _, c := range append(slices.Clone(b.Commands), b.Skills...) {
 			name := c.Name
+			if isProtectedBuiltinSkillName(name) {
+				continue
+			}
 			r.skills[name] = runtimeSkill{name: name, component: c, bundle: &b, data: data, config: values}
 		}
 		for _, c := range b.Agents {
@@ -196,12 +202,25 @@ func buildRuntimeResources(configRoot, runtimeRoot, cwd, sessionID string, bundl
 			r.warnings = append(r.warnings, redactPluginConfigText(b.ID+": "+issue.String(), configSecrets))
 		}
 	}
+	if home, err := os.UserHomeDir(); err == nil {
+		if err := r.loadMarkdownResources(filepath.Join(home, ".agents", "skills"), "skills", false); err != nil {
+			return r, err
+		}
+	}
+	if configRoot != "" {
+		if err := r.loadMarkdownResources(filepath.Join(configRoot, "agents"), "agents", false); err != nil {
+			return r, err
+		}
+	}
 	user, err := readResourceCatalog(configRoot)
 	if err != nil {
 		return r, err
 	}
 	for _, s := range user.Skills {
 		if !s.Enabled {
+			continue
+		}
+		if isProtectedBuiltinSkillName(s.ID) {
 			continue
 		}
 		path := filepath.Join(configRoot, "skills", s.ID, "SKILL.md")
@@ -220,6 +239,9 @@ func buildRuntimeResources(configRoot, runtimeRoot, cwd, sessionID string, bundl
 		if !c.Enabled {
 			continue
 		}
+		if isProtectedBuiltinSkillName(c.Name) {
+			continue
+		}
 		component, err := plugins.ParseMarkdownText(c.Content, filepath.Join(configRoot, "commands", c.Name+".md"))
 		if err != nil {
 			return r, err
@@ -232,7 +254,7 @@ func buildRuntimeResources(configRoot, runtimeRoot, cwd, sessionID string, bundl
 	if err := r.loadProjectResources(cwd); err != nil {
 		return r, err
 	}
-	// Built-ins, plugin/project definitions, then explicit user profiles.
+	// Built-ins, plugin and disk definitions, then explicit user profiles.
 	all := contracts.DefaultSubagentProfiles()
 	for _, p := range append(r.profiles, profiles...) {
 		index := slices.IndexFunc(all, func(v contracts.SubagentProfile) bool { return v.ID == p.ID })
@@ -250,54 +272,77 @@ func (r *runtimeResources) loadProjectResources(cwd string) error {
 	if cwd == "" {
 		return nil
 	}
-	// Project resources override personal and plugin resources, with the
-	// existing .claude names taking precedence over .agents on collisions.
+	// Keep existing skill precedence. Native agent files override Claude imports.
 	for _, source := range []struct{ root, kind string }{
 		{".agents", "skills"},
 		{".claude", "skills"},
 		{".claude", "commands"},
 		{".claude", "agents"},
+		{".agents", "agents"},
 	} {
 		directory := filepath.Join(cwd, source.root, source.kind)
-		if info, err := os.Lstat(filepath.Dir(directory)); err == nil && info.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("project resource symbolic links are not allowed: %s", filepath.Dir(directory))
-		}
-		err := filepath.WalkDir(directory, func(path string, entry os.DirEntry, walkErr error) error {
-			if errors.Is(walkErr, os.ErrNotExist) {
-				return nil
-			}
-			if walkErr != nil {
-				return walkErr
-			}
-			if entry.Type()&os.ModeSymlink != 0 {
-				return errors.New("project resource symbolic links are not allowed")
-			}
-			if entry.IsDir() {
-				return nil
-			}
-			if source.kind == "skills" && entry.Name() != "SKILL.md" || source.kind != "skills" && !strings.HasSuffix(entry.Name(), ".md") {
-				return nil
-			}
-			c, err := plugins.ParseMarkdown(path)
-			if err != nil {
-				return err
-			}
-			relative, _ := filepath.Rel(directory, path)
-			pathIdentity := strings.TrimSuffix(filepath.ToSlash(relative), ".md")
-			if source.kind == "skills" {
-				pathIdentity = filepath.Base(filepath.Dir(relative))
-			}
-			c.Name = plugins.ComponentName(source.kind, "", pathIdentity, c.Metadata.Name)
-			if source.kind == "agents" {
-				r.profiles = append(r.profiles, contracts.SubagentProfile{ID: c.Name, Name: c.Name, Description: c.Metadata.Description, Prompt: c.Content, Tools: frontmatterTools(c.Frontmatter["tools"]), DisallowedTools: frontmatterTools(c.Frontmatter["disallowedTools"])})
-			} else {
-				r.skills[c.Name] = runtimeSkill{name: c.Name, component: c}
-			}
-			return nil
-		})
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := r.loadMarkdownResources(directory, source.kind, true); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+func (r *runtimeResources) loadMarkdownResources(directory, kind string, project bool) error {
+	if info, err := os.Lstat(filepath.Dir(directory)); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		if !project {
+			return nil
+		}
+		return fmt.Errorf("project resource symbolic links are not allowed: %s", filepath.Dir(directory))
+	}
+	err := filepath.WalkDir(directory, func(path string, entry os.DirEntry, walkErr error) error {
+		if errors.Is(walkErr, os.ErrNotExist) {
+			return nil
+		}
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.Type()&os.ModeSymlink != 0 {
+			if !project {
+				return nil
+			}
+			return errors.New("project resource symbolic links are not allowed")
+		}
+		if entry.IsDir() {
+			return nil
+		}
+		if !entry.Type().IsRegular() || kind == "skills" && entry.Name() != "SKILL.md" || kind != "skills" && !strings.HasSuffix(entry.Name(), ".md") {
+			return nil
+		}
+		c, err := plugins.ParseMarkdown(path)
+		if err != nil {
+			if !project {
+				r.warnings = append(r.warnings, err.Error())
+				return nil
+			}
+			return err
+		}
+		relative, _ := filepath.Rel(directory, path)
+		pathIdentity := strings.TrimSuffix(filepath.ToSlash(relative), ".md")
+		if kind == "skills" {
+			pathIdentity = filepath.Base(filepath.Dir(relative))
+		}
+		c.Name = plugins.ComponentName(kind, "", pathIdentity, c.Metadata.Name)
+		if isProtectedBuiltinSkillName(c.Name) {
+			return nil
+		}
+		if kind == "agents" {
+			r.profiles = append(r.profiles, contracts.SubagentProfile{
+				ID: c.Name, Name: c.Name, Description: c.Metadata.Description, Prompt: c.Content,
+				Tools: frontmatterTools(c.Frontmatter["tools"]), DisallowedTools: frontmatterTools(c.Frontmatter["disallowedTools"]),
+			})
+		} else {
+			r.skills[c.Name] = runtimeSkill{name: c.Name, component: c}
+		}
+		return nil
+	})
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
 	return nil
 }
@@ -522,7 +567,7 @@ func (r runtimeResources) expand(ctx context.Context, skill runtimeSkill, argume
 	if err != nil {
 		return "", err
 	}
-	env := map[string]string{"CLAUDE_SESSION_ID": sessionID, "CLAUDE_SKILL_DIR": filepath.Dir(skill.component.Path), "CLAUDE_PROJECT_DIR": cwd, "RCODE_SESSION_ENV_FILE": r.envFile}
+	env := map[string]string{"CLAUDE_SESSION_ID": sessionID, "CLAUDE_SKILL_DIR": filepath.Dir(skill.component.Path), "CLAUDE_PROJECT_DIR": cwd, "RCODE_CONFIG_DIR": r.configRoot, "RCODE_SESSION_ENV_FILE": r.envFile}
 	if skill.bundle != nil {
 		env["CLAUDE_PLUGIN_ROOT"], env["CLAUDE_PLUGIN_DATA"] = skill.bundle.Root, skill.data
 	}
@@ -586,7 +631,12 @@ func (r runtimeResources) expand(ctx context.Context, skill runtimeSkill, argume
 		expanded, err := expandPluginText(text, *skill.bundle, skill.data, skill.component.Path, sessionID, skill.config, false)
 		return skill.redactor()(expanded), err
 	}
-	return strings.NewReplacer("${CLAUDE_SKILL_DIR}", filepath.Dir(skill.component.Path), "${CLAUDE_SESSION_ID}", sessionID).Replace(text), nil
+	return strings.NewReplacer(
+		"${CLAUDE_SKILL_DIR}", filepath.Dir(skill.component.Path),
+		"${CLAUDE_SESSION_ID}", sessionID,
+		"${CLAUDE_PROJECT_DIR}", cwd,
+		"${RCODE_CONFIG_DIR}", r.configRoot,
+	).Replace(text), nil
 }
 
 type dynamicContextTool struct {
@@ -729,7 +779,11 @@ func (e *Engine) executeRuntimeSkill(ctx context.Context, session contracts.Sess
 		return output, err
 	}
 	e.skillInvoked(session.ID, run.id, skill)
-	return model.ToolOutput{Text: "Skill " + skill.name + "\nBase directory: " + filepath.Dir(skill.component.Path) + "\n\n" + text}, nil
+	header := "Skill " + skill.name
+	if skill.component.Path != "" {
+		header += "\nBase directory: " + filepath.Dir(skill.component.Path)
+	}
+	return model.ToolOutput{Text: header + "\n\n" + text}, nil
 }
 
 func (e *Engine) skillInvoked(sessionID, runID string, skill runtimeSkill) {

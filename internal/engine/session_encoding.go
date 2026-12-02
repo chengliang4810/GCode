@@ -2,6 +2,7 @@ package engine
 
 import (
 	"encoding/json"
+	"errors"
 	"reflect"
 	"time"
 
@@ -22,13 +23,14 @@ type encodedMessage[T any] struct {
 }
 type encodedMessages[T any] struct{ entries []encodedMessage[T] }
 type sessionEncoding struct {
-	messages encodedMessages[contracts.Message]
-	history  encodedMessages[model.Message]
-	context  encodedMessages[model.Message]
-	bytes    int
-	weight   int
-	entries  int
-	used     uint64
+	messages     encodedMessages[contracts.Message]
+	history      encodedMessages[model.Message]
+	context      encodedMessages[model.Message]
+	imageDigests map[string]imageBlob
+	bytes        int
+	weight       int
+	entries      int
+	used         uint64
 }
 type sessionEncodingStore struct {
 	sessions map[string]*sessionEncoding
@@ -59,16 +61,19 @@ func (s *sessionEncodingStore) session(id string) *sessionEncoding {
 	return entry
 }
 
-// marshalSessionRecord retains the current JSON format. Completed messages
-// reuse their encoding; changed suffixes are re-encoded. Deep comparison copies
-// prevent in-place block mutations from hiding behind slice identity. The
-// bounded cache is also released when a conversation is evicted. Records still
-// commit as complete atomic, checksummed files.
-func (e *Engine) marshalSessionRecord(disk sessionDisk) ([]byte, error) {
+func (e *Engine) recordEncoding(id string) *sessionEncoding {
 	if e.performance.encoding == nil {
 		e.performance.encoding = &sessionEncodingStore{}
 	}
-	cache := e.performance.encoding.session(disk.SessionID)
+	return e.performance.encoding.session(id)
+}
+
+// Completed messages reuse their encoding. Frozen comparison values detect
+// in-place changes; each record still commits as a complete checksummed file.
+func (e *Engine) marshalSessionRecord(disk sessionDisk) ([]byte, error) {
+	cache := e.recordEncoding(disk.SessionID)
+	disk.packChangeTexts()
+	disk.ContextFromHistory = len(disk.History) > 0 && reflect.DeepEqual(disk.History, disk.Context)
 	metadata := struct {
 		*sessionDisk
 		Messages *json.RawMessage `json:"messages,omitempty"`
@@ -87,7 +92,11 @@ func (e *Engine) marshalSessionRecord(disk sessionDisk) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	executionContext, err := encodeMessageParts(disk.Context, &cache.context, cache, cloneExecutionMessage)
+	context := disk.Context
+	if disk.ContextFromHistory {
+		context = nil
+	}
+	executionContext, err := encodeMessageParts(context, &cache.context, cache, cloneExecutionMessage)
 	if err != nil {
 		return nil, err
 	}
@@ -97,9 +106,25 @@ func (e *Engine) marshalSessionRecord(disk sessionDisk) ([]byte, error) {
 	out = messages.appendTo(out)
 	out = append(out, `,"history":`...)
 	out = history.appendTo(out)
-	out = append(out, `,"context":`...)
-	out = executionContext.appendTo(out)
+	if !disk.ContextFromHistory {
+		out = append(out, `,"context":`...)
+		out = executionContext.appendTo(out)
+	}
 	return append(out, '}'), nil
+}
+
+func decodeSessionRecord(data []byte, disk *sessionDisk) error {
+	if err := json.Unmarshal(data, disk); err != nil {
+		return err
+	}
+	if disk.ContextFromHistory {
+		if disk.Context != nil || disk.History == nil {
+			return errors.New("invalid shared conversation context")
+		}
+		disk.Context = model.CloneMessages(disk.History)
+		disk.ContextFromHistory = false
+	}
+	return disk.unpackChangeTexts()
 }
 
 type messageEncodingParts struct {
@@ -123,8 +148,7 @@ func (p messageEncodingParts) appendTo(out []byte) []byte {
 }
 
 func cloneDisplayMessage(message contracts.Message) contracts.Message {
-	message.Blocks = contracts.CloneBlocks(message.Blocks)
-	return message
+	return message.Clone()
 }
 func cloneExecutionMessage(message model.Message) model.Message {
 	return model.CloneMessages([]model.Message{message})[0]

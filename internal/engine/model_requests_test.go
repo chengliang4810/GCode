@@ -18,6 +18,9 @@ import (
 func TestModelRequestsAccountRetriesToolsModelsAndRestart(t *testing.T) {
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The assertions below require a measurable physical attempt even on
+		// hosts where an immediate loopback response fits in one clock tick.
+		time.Sleep(20 * time.Millisecond)
 		w.Header().Set("Content-Type", "text/event-stream")
 		// Keep each response measurable even on hosts with a coarse clock.
 		time.Sleep(20 * time.Millisecond)

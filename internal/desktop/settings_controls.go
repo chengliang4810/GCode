@@ -5,6 +5,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"gcode/internal/assets"
 	"gcode/internal/contracts"
@@ -34,9 +36,14 @@ var (
 
 // Component constructors own appearance. Callers may supply content, layout,
 // stable identity and behavior, but must not restyle the returned control.
+func controlButtonHeight(c *ui.Context) float32 {
+	s := design.Controls()
+	return max(s.ButtonHeight, design.TextSize(c, s.FontSize)*1.5+s.ButtonPaddingY*2)
+}
+
 func controlButton(c *ui.Context, label string, variant buttonVariant) ui.Element {
 	s, t := design.Controls(), c.Theme()
-	b := ui.ButtonBase(c).Height(max(s.ButtonHeight, design.TextSize(c, s.FontSize)*1.5+s.ButtonPaddingY*2)).
+	b := ui.ButtonBase(c).Height(controlButtonHeight(c)).
 		Padding(s.ButtonPaddingY, s.ButtonPaddingX).
 		Radius(s.ButtonRadius).Gap(s.ButtonGap).
 		FontSize(design.TextSize(c, s.FontSize)).Label(label).AlignItems(ui.Center).Justify(ui.Center)
@@ -146,10 +153,18 @@ func windowCloseButton(c *ui.Context, label string) ui.Element {
 		Children(func() { icon(c, "caption-close", design.Controls().IconSize) })
 }
 
-func inlineIconButton(c *ui.Context, name, label string) ui.Element {
+func inlineIconButtonBase(c *ui.Context, label string) ui.Element {
 	size := design.Controls().InlineIconButtonSize
-	return controlIconButton(c, label).Size(size, size).
+	return controlIconButton(c, label).Size(size, size)
+}
+
+func inlineIconButton(c *ui.Context, name, label string) ui.Element {
+	return inlineIconButtonBase(c, label).
 		Children(func() { icon(c, name, design.Controls().IconSize) })
+}
+
+func userMessageActionIcon(c *ui.Context, name string) {
+	icon(c, name, design.Controls().UserMessageActionIconSize)
 }
 
 func chipDismissButton(c *ui.Context, label string) ui.Element {
@@ -312,6 +327,18 @@ func controlComposerFooterTrigger(c *ui.Context, glyph, text, label string, open
 		icon(c, "alt-arrow-down", size)
 	})
 	return row
+}
+
+func controlComposerFooterCopyBranch(c *ui.Context, branch string) ui.Element {
+	label := tr(c, "Copy branch")
+	button := styleComposerFooterControl(c, ui.ButtonBase(c), false).
+		MinWidth(0).Shrink(1).Label(label).Value(branch)
+	button.Tooltip(label + ": " + branch)
+	button.Children(func() {
+		icon(c, "git-branch", design.Controls().ComposerFooterIconSize)
+		ui.Text(c, branch).MinWidth(0).Shrink(1).SingleLine()
+	})
+	return button
 }
 
 func controlComposerFooterCheckbox(c *ui.Context, checked *bool, label string) ui.Element {
@@ -882,6 +909,43 @@ func controlResourceAvatar(c *ui.Context, glyph string) ui.Element {
 		Shrink(0).Radius(s.TileRadius).Center().
 		Background(c.Theme().Surface).TextColor(c.Theme().TextMuted).Children(func() {
 		icon(c, glyph, s.IconSize)
+	})
+}
+
+func controlResourceCard(c *ui.Context, title string) ui.Element {
+	s, t := design.Controls(), c.Theme()
+	return ui.Column(c).Role(ui.RoleGroup).Label(title).FillWidth().MinWidth(0).
+		Padding(s.ResourceCardPadding).Gap(s.ResourceCardGap).Radius(s.ResourceCardRadius).
+		Border(s.BorderWidth, t.Border).Background(t.Surface)
+}
+
+func controlResourceMember(c *ui.Context, name, role string) ui.Element {
+	s, t := design.Controls(), c.Theme()
+	return ui.Row(c).Role(ui.RoleGroup).Label(name).MinWidth(0).AlignItems(ui.Center).
+		Padding(s.TilePadding).Gap(s.ResourceCardGap).Radius(s.TileRadius).
+		Background(t.SurfaceHover).Children(func() {
+		controlInitialAvatar(c, name)
+		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+			ui.Text(c, name).FillWidth().Wrap().FontWeight(600)
+			ui.Text(c, role).FillWidth().Wrap().
+				FontSize(design.TextSize(c, design.TextCaption)).TextColor(t.TextMuted)
+		})
+	})
+}
+
+func controlInitialAvatar(c *ui.Context, name string) {
+	s, t := design.Controls(), c.Theme()
+	size := s.ResourceIconSize
+	ui.Box(c).Size(size, size).Shrink(0).Radius(size / 2).
+		Background(t.Accent.Alpha(.18).Over(t.SurfaceHover)).
+		Center().AccessHidden(true).Children(func() {
+		initial, _ := utf8.DecodeRuneInString(strings.TrimSpace(name))
+		if initial == utf8.RuneError {
+			icon(c, "bot", s.IconSize)
+			return
+		}
+		ui.Text(c, string(unicode.ToUpper(initial))).FontSize(design.TextSize(c, design.TextLarge)).
+			FontWeight(600).TextColor(t.Text)
 	})
 }
 

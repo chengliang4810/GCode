@@ -77,6 +77,7 @@ type accessNode struct {
 		X, Y, Width, Height float64
 	} `json:"bounds"`
 	ID      string          `json:"id"`
+	Parent  string          `json:"parent,omitempty"`
 	Key     json.RawMessage `json:"key,omitempty"`
 	Role    string          `json:"role"`
 	Label   string          `json:"label,omitempty"`

@@ -27,7 +27,7 @@ func TestIntegrationsProviderPreferencesAndLoginPreserveCurrentAccount(t *testin
 	s := newTestServer(t, Options{Instant: true})
 	ctx := context.Background()
 	cmd := integrationRequest("provider.preference", "claude")
-	cmd.Name = "dollar"
+	cmd.Name = "subagents"
 	cmd.Enabled = false
 	executeIntegration(t, s, cmd)
 	executeIntegration(t, s, integrationRequest("provider.login.start", "claude"))
@@ -77,7 +77,7 @@ func TestIntegrationsProviderPreferencesAndLoginPreserveCurrentAccount(t *testin
 	executeIntegration(t, s, cmd)
 	v, _ = s.Snapshot(ctx)
 	for _, d := range v.Integrations.Providers {
-		if d.TargetID == "local" && d.ProviderID == "claude" && d.DollarSkills {
+		if d.TargetID == "local" && d.ProviderID == "claude" && d.NativeSubagents {
 			t.Fatal("account updates lost per-agent preference")
 		}
 	}
@@ -93,7 +93,7 @@ func TestIntegrationsTargetScopeLastAgentAndOffline(t *testing.T) {
 		t.Fatal("last installed agent could be disabled")
 	}
 	cmd = integrationRequest("provider.preference", "claude")
-	cmd.Name = "slash"
+	cmd.Name = "subagents"
 	cmd.Integration.TargetID = "remote"
 	if err := s.Execute(context.Background(), cmd); err == nil {
 		t.Fatal("offline device accepted a preference write")
@@ -102,7 +102,7 @@ func TestIntegrationsTargetScopeLastAgentAndOffline(t *testing.T) {
 	executeIntegration(t, s, cmd)
 	v, _ := s.Snapshot(context.Background())
 	for _, d := range v.Integrations.Providers {
-		if d.ProviderID == "claude" && d.TargetID == "local" && !d.SeparateSlash {
+		if d.ProviderID == "claude" && d.TargetID == "local" && !d.NativeSubagents {
 			t.Fatal("remote preference affected local device")
 		}
 	}
@@ -232,7 +232,7 @@ func TestIntegrationsPersistenceCopiesAndNoCredentialStorage(t *testing.T) {
 
 func TestIntegrationCommandValidationOwnsPayload(t *testing.T) {
 	cmd := integrationRequest("provider.preference", "claude")
-	cmd.Name = "dollar"
+	cmd.Name = "subagents"
 	copy := cmd.Clone()
 	cmd.Integration.TargetID = "changed"
 	if copy.Integration.TargetID != "local" {

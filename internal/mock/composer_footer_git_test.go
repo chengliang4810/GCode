@@ -37,7 +37,7 @@ func TestComposerFooterNewCheckoutCreatesUniqueWorktreesFromHEAD(t *testing.T) {
 		created := false
 		for _, tree := range footerGitProject(t, after, project.ID).Worktrees {
 			if tree.ID == session.WorktreeID {
-				created = tree.Path == session.CWD && tree.Branch == session.Branch && tree.BaseRef == "HEAD" && strings.HasPrefix(tree.Branch, "rcode/")
+				created = tree.Path == session.CWD && tree.Branch == session.Branch && tree.BaseRef == "HEAD" && strings.HasPrefix(tree.Branch, "feat/")
 			}
 		}
 		if path.Dir(session.CWD) != path.Join("~/.gcode", "worktrees", path.Base(project.Path)) {
@@ -189,7 +189,7 @@ func TestComposerFooterCloudHostCopiesCapabilitiesWithoutAccountsOrPreferences(t
 				t.Fatalf("new Cloud host has foreign or duplicate provider: %+v", provider)
 			}
 			seen[provider.ProviderID] = true
-			if provider.Installed != want.Installed || provider.Enabled != want.Enabled || provider.CanInstall != want.CanInstall || provider.DollarSkills != want.DollarSkills || provider.SeparateSlash != want.SeparateSlash || provider.NativeSubagents != want.NativeSubagents || provider.CanSwitchSubagents != want.CanSwitchSubagents || !reflect.DeepEqual(provider.LoginOptions, want.LoginOptions) {
+			if provider.Installed != want.Installed || provider.Enabled != want.Enabled || provider.CanInstall != want.CanInstall || provider.NativeSubagents != want.NativeSubagents || provider.CanSwitchSubagents != want.CanSwitchSubagents || !reflect.DeepEqual(provider.LoginOptions, want.LoginOptions) {
 				t.Fatalf("new Cloud host lost template capabilities: got=%+v want=%+v", provider, want)
 			}
 			if provider.AccountNote != "" || provider.AccountsError != "" || provider.Warning != "" || provider.Error != "" || provider.AccountsState != contracts.LoadReady || provider.UpdatePolicy != "off" {

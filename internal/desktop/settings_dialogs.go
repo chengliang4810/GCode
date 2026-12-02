@@ -54,7 +54,9 @@ func (a *App) settingsRemovalDialog(c *ui.Context) {
 	a.settingsDialog(c, "settings-remove-confirm", "Confirm removal", &state.Open, 440, func() {
 		ui.Text(c, fmt.Sprintf(tr(c, "Remove “%s”?"), state.Name)).FillWidth()
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(8).Children(func() {
-			textButton(c.Key("settings-remove-cancel"), tr(c, "Cancel")).OnClick(func() { state.Open = false })
+			textButton(c.Key("settings-remove-cancel"), tr(c, "Cancel")).OnClick(func() {
+				state.Open = false
+			})
 			textButton(c.Key("settings-remove-confirm-action"), tr(c, "Remove")).Label(tr(c, "Confirm delete")).OnClick(func() {
 				state.Open = false
 				switch state.Kind {
@@ -84,6 +86,9 @@ func (a *App) settingsRemovalDialog(c *ui.Context) {
 }
 
 func (a *App) selectSettingsSection(section string) {
+	if section == "Team templates" && a.section != section {
+		a.teamTemplatesUI.loadedKey = ""
+	}
 	if a.section == "Personalization" && section != a.section && a.agentsDraft != a.agentsSaved {
 		a.saveGlobalAgentsDraft()
 	}

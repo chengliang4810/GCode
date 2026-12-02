@@ -104,6 +104,107 @@ func TestAgentsProjectSkillResolution(t *testing.T) {
 	}
 }
 
+func TestFileResourceDiscoveryAcrossScopes(t *testing.T) {
+	home, root, cwd := t.TempDir(), t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	writePluginFile(t, home, ".agents/skills/check/SKILL.md",
+		"---\nname: personal-check\ndescription: Personal checklist\n---\nGLOBAL CHECK $ARGUMENTS")
+	writePluginFile(t, home, ".agents/skills/shared/SKILL.md", "GLOBAL SHARED")
+	writePluginFile(t, cwd, ".agents/skills/shared/SKILL.md", "PROJECT SHARED")
+	writePluginFile(t, root, "agents/global.md",
+		"---\nname: global-review\ndescription: Global reviewer\ntools: [Read, Grep]\n---\nGLOBAL REVIEW")
+	writePluginFile(t, root, "agents/reviewer.md", "GLOBAL REVIEWER")
+	writePluginFile(t, cwd, ".claude/agents/reviewer.md", "CLAUDE REVIEWER")
+	writePluginFile(t, cwd, ".agents/agents/reviewer.md", "PROJECT REVIEWER")
+	writePluginFile(t, cwd, ".claude/agents/legacy.md", "CLAUDE ONLY")
+	for _, project := range []string{"", cwd} {
+		resources, err := buildRuntimeResources(root, t.TempDir(), project, "test", nil, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(resources.instructions(), "personal-check: Personal checklist") {
+			t.Fatal("global skill was not advertised to the model")
+		}
+		const invocation = "/personal-check current changes"
+		input, err := (&Engine{}).prepareRuntimeInput(context.Background(),
+			model.Message{Role: "user", Text: invocation, SourceText: invocation},
+			contracts.Session{ID: "test", CWD: project}, &activeRun{id: "test-run"}, resources, nil, nil)
+		if err != nil || !strings.HasSuffix(input.Text, "\n\nGLOBAL CHECK current changes") ||
+			!strings.Contains(input.Text, filepath.Join(home, ".agents", "skills", "check")) {
+			t.Fatalf("global skill invocation = %q (%v)", input.Text, err)
+		}
+		profiles := make(map[string]contracts.SubagentProfile)
+		for _, profile := range resources.profiles {
+			profiles[profile.ID] = profile
+		}
+		global := profiles["global-review"]
+		if global.Prompt != "GLOBAL REVIEW" || global.Description != "Global reviewer" || strings.Join(global.Tools, ",") != "Read,Grep" {
+			t.Fatalf("global agent was not parsed: %+v", global)
+		}
+		wantSkill, wantAgent, wantLegacy := "GLOBAL SHARED", "GLOBAL REVIEWER", ""
+		if project != "" {
+			wantSkill, wantAgent, wantLegacy = "PROJECT SHARED", "PROJECT REVIEWER", "CLAUDE ONLY"
+		}
+		if resources.skills["shared"].component.Content != wantSkill ||
+			profiles["reviewer"].Prompt != wantAgent || profiles["legacy"].Prompt != wantLegacy {
+			t.Fatalf("unexpected resource precedence for project %q", project)
+		}
+	}
+}
+
+func TestProjectAgentFileIsDelegatedWithItsInstructions(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	var parentCalls, childCalls atomic.Int32
+	core, cwd := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		body := subagentRequest(t, request)
+		tools, _ := json.Marshal(body["tools"])
+		if strings.Contains(string(tools), `"name":"Agent"`) {
+			if parentCalls.Add(1) == 1 {
+				schema, _ := json.Marshal(delegationSchema(t, body))
+				for _, name := range []string{`"global-review"`, `"reviewer"`} {
+					if !strings.Contains(string(schema), name) {
+						t.Errorf("Agent tool is missing file-based type %s", name)
+					}
+				}
+				subagentCall(w, `{"description":"Review changes","prompt":"Inspect the diff","subagent_type":"reviewer"}`)
+				return
+			}
+			subagentText(w, model.Chat, "Reviewed.")
+			return
+		}
+		childCalls.Add(1)
+		messages, _ := json.Marshal(body["messages"])
+		if !strings.Contains(string(messages), "PROJECT REVIEW POLICY") {
+			t.Error("child did not receive the project agent instructions")
+		}
+		subagentText(w, model.Chat, "Review complete.")
+	}))
+	writePluginFile(t, core.storage.ConfigDirectory(), "agents/global-review.md",
+		"---\nname: global-review\ndescription: Global reviewer\n---\nGLOBAL REVIEW POLICY")
+	writePluginFile(t, cwd, ".agents/agents/reviewer.md",
+		"---\nname: reviewer\ndescription: Project reviewer\ntools: [Read]\n---\nPROJECT REVIEW POLICY")
+	state, err := core.Snapshot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := core.Execute(context.Background(), contracts.Command{
+		Kind: "message.send", Send: &contracts.SendRequest{
+			ProjectID: state.Projects[0].ID, ModelID: "goal/model", Text: "Ask reviewer to review the diff.",
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	state = waitSubagentState(t, core, func(snapshot contracts.Snapshot) bool {
+		return len(snapshot.Runs) == 2 && runsFinished(snapshot)
+	})
+	if parentCalls.Load() != 2 || childCalls.Load() != 1 {
+		t.Fatalf("file agent did not complete delegation: %+v", state.Runs)
+	}
+}
+
 func TestAgentsProjectSkillRejectsSymlinkedConfigDirectory(t *testing.T) {
 	root, cwd, external := t.TempDir(), t.TempDir(), t.TempDir()
 	writePluginFile(t, external, "skills/shared/SKILL.md", "EXTERNAL SKILL")

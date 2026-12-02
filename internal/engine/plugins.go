@@ -214,7 +214,13 @@ func (e *Engine) startPluginOperationLocked(command contracts.Command) error {
 		}
 	}
 	for _, op := range e.state.Plugins.Operations {
-		if op.State == "running" && op.TargetID == command.ID && command.ID != "" {
+		if op.State != "running" {
+			continue
+		}
+		if op.Kind == "plugins.source.refresh-all" && command.Kind == op.Kind {
+			return errors.New("marketplace refresh is already running")
+		}
+		if op.TargetID == command.ID && command.ID != "" {
 			return errors.New("a plugin operation for this target is already running")
 		}
 	}
@@ -246,6 +252,11 @@ func (e *Engine) startPluginOperationLocked(command contracts.Command) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	e.pluginOperations[operationID] = cancel
+	if command.Kind == "plugins.source.refresh-all" {
+		e.state.Plugins.Operations = slices.DeleteFunc(e.state.Plugins.Operations, func(op contracts.PluginOperation) bool {
+			return op.Kind == command.Kind
+		})
+	}
 	e.state.Plugins.Operations = append(e.state.Plugins.Operations, contracts.PluginOperation{ID: operationID, Kind: command.Kind, TargetID: target, State: "running", StartedAt: time.Now()})
 	if len(e.state.Plugins.Operations) > 64 {
 		e.state.Plugins.Operations = slices.Clone(e.state.Plugins.Operations[len(e.state.Plugins.Operations)-64:])
@@ -271,6 +282,8 @@ func (e *Engine) startPluginOperationLocked(command contracts.Command) error {
 			err = e.plugins.RemoveSource(ctx, command.ID)
 		case "plugins.source.refresh":
 			_, err = e.plugins.Refresh(ctx, command.ID)
+		case "plugins.source.refresh-all":
+			err = e.plugins.RefreshAll(ctx)
 		case "plugins.install":
 			i := command.Plugin.Install
 			_, err = e.plugins.Install(ctx, i.Marketplace, i.Name)
@@ -283,6 +296,8 @@ func (e *Engine) startPluginOperationLocked(command contracts.Command) error {
 		case "plugins.uninstall":
 			err = e.plugins.Uninstall(ctx, install.ID)
 		}
+		e.pluginProjectionMu.Lock()
+		defer e.pluginProjectionMu.Unlock()
 		projection := e.pluginProjection()
 		e.mu.Lock()
 		defer e.mu.Unlock()

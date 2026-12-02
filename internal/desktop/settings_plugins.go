@@ -37,7 +37,14 @@ func (a *App) pluginSettings(c *ui.Context) {
 
 func (a *App) pluginMarketplaceActions(c *ui.Context) {
 	ui.Row(c.Key("plugin-marketplace-actions")).Gap(8).AlignItems(ui.Center).Children(func() {
-		iconButton(c.Key("plugin-source-manage"), "list", tr(c, "Manage marketplace sources")).OnClick(func() {
+		refreshing := slices.ContainsFunc(a.state.Plugins.Operations, func(op contracts.PluginOperation) bool {
+			return op.Kind == "plugins.source.refresh-all" && op.State == "running"
+		})
+		iconButton(c.Key("plugin-source-refresh-all"), "refresh", tr(c, "Refresh all marketplace sources")).
+			Disabled(refreshing || len(a.state.Plugins.Marketplaces) == 0).OnClick(func() {
+			a.dispatch(contracts.Command{Kind: "plugins.source.refresh-all"})
+		})
+		iconButton(c.Key("plugin-source-manage"), "storefront", tr(c, "Manage marketplace sources")).OnClick(func() {
 			a.capabilityUI.plugins.sourcesOpen = true
 			a.capabilityUI.plugins.sourceOpen = false
 		})
@@ -57,7 +64,8 @@ func (a *App) pluginOperations(c *ui.Context) {
 		}
 		labels := map[string]string{
 			"plugins.source.save": "Save marketplace", "plugins.source.refresh": "Refresh marketplace",
-			"plugins.source.remove": "Remove marketplace", "plugins.install": "Install",
+			"plugins.source.refresh-all": "Refresh all marketplace sources",
+			"plugins.source.remove":      "Remove marketplace", "plugins.install": "Install",
 			"plugins.update": "Update", "plugins.uninstall": "Uninstall",
 			"plugins.enable": "Enable", "plugins.disable": "Disable", "plugins.configure": "Configure",
 		}
@@ -65,7 +73,7 @@ func (a *App) pluginOperations(c *ui.Context) {
 		if operation.Error != "" {
 			stateLabel = "Failed"
 		}
-		parts := []string{tr(c, labels[operation.Kind]), operation.TargetID, tr(c, stateLabel)}
+		parts := pluginSummaryParts(tr(c, labels[operation.Kind]), operation.TargetID, tr(c, stateLabel))
 		if operation.Error != "" {
 			parts = append(parts, operation.Error)
 		}

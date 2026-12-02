@@ -103,6 +103,7 @@ func (a *App) transcriptRowView(c *ui.Context, pane transcriptPane, entries []co
 			switch {
 			case row.User:
 				a.userMessage(c, message)
+				a.teamTranscriptCard(c, message)
 			case row.Message < 0:
 				// The pane's working row holds only the trailer below.
 			case row.Bare:
@@ -128,6 +129,7 @@ func (a *App) transcriptRowView(c *ui.Context, pane transcriptPane, entries []co
 			}
 			if row.Last && !row.User && row.Message >= 0 {
 				if !message.Streaming {
+					a.replyFileSummary(c, message)
 					a.transcriptFooter(c, message, a.transcriptEntryHovered(pane.scope, message.ID))
 				}
 				a.workflowCompletionCards(c, message, layout.width)
@@ -733,7 +735,13 @@ type messageCopyFeedback struct {
 }
 
 func transcriptCopyButton(c *ui.Context, message contracts.Message) bool {
-	button := ui.ButtonBase(c.Key("copy-message:"+message.ID)).Size(16, 16).AlignItems(ui.Center).Justify(ui.Start)
+	c.Key("copy-message:" + message.ID)
+	var button ui.Element
+	if message.Role == "user" {
+		button = inlineIconButtonBase(c, tr(c, "Copy message"))
+	} else {
+		button = ui.ButtonBase(c).Size(16, 16).AlignItems(ui.Center).Justify(ui.Start)
+	}
 	state := ui.Local(button, "feedback", func() messageCopyFeedback { return messageCopyFeedback{} })
 	label, glyph := "Copy message", "copy"
 	if state.announce {
@@ -750,15 +758,15 @@ func transcriptCopyButton(c *ui.Context, message contracts.Message) bool {
 		}
 		c.After(state.until.Sub(c.Now()))
 	}
-	button.Label(tr(c, label)).Tooltip(tr(c, label)).Children(func() { icon(c, glyph, 12) })
-	if button.Clicked() {
-		var text []string
-		for _, block := range message.Blocks {
-			if block.Kind == "text" && block.Text != "" {
-				text = append(text, block.Text)
-			}
+	button.Label(tr(c, label)).Tooltip(tr(c, label)).Children(func() {
+		if message.Role == "user" {
+			userMessageActionIcon(c, glyph)
+		} else {
+			icon(c, glyph, 12)
 		}
-		c.WriteClipboardThen(strings.Join(text, "\n\n"), func(err error) {
+	})
+	if button.Clicked() {
+		c.WriteClipboardThen(contracts.MessageText(message), func(err error) {
 			state.result = "Copied"
 			if err != nil {
 				state.result = "Copy failed. Try again."

@@ -1,9 +1,25 @@
 package workbench
 
 import (
+	"path"
+
 	"gcode/internal/contracts"
 	"github.com/egoist/mygo/ui/editor"
 )
+
+// OpenReplyDiff shows the versions captured in a reply. Its tab remains
+// independent of subsequent edits and of the workspace's cumulative diff.
+func (s *State) OpenReplyDiff(messageID string, change contracts.ReplyFileChange) {
+	if s.closed.Load() || !change.HasDiff {
+		return
+	}
+	id := "reply:" + messageID + ":" + change.Path
+	if s.diffs[id] == nil {
+		source := fileChange{Path: change.Path, OldContent: change.Before, NewContent: change.After}
+		s.diffs[id] = source.diff()
+	}
+	s.choose("reply-diff", id, path.Base(change.Path))
+}
 
 type fileChange struct {
 	ID, ProjectID, Path    string

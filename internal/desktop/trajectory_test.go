@@ -25,7 +25,7 @@ func (s *trajectoryFixtureService) ReadModelTrajectory(_ context.Context, id str
 	return data, s.err
 }
 
-func TestConversationTitleTrajectoryMenuAndWorkspace(t *testing.T) {
+func TestSidebarTrajectoryAndWorkspace(t *testing.T) {
 	a := testApp(t, "default")
 	now := time.Now()
 	fixture := &trajectoryFixtureService{Service: a.service, data: contracts.ModelTrajectory{Records: []contracts.ModelInvocation{
@@ -39,27 +39,28 @@ func TestConversationTitleTrajectoryMenuAndWorkspace(t *testing.T) {
 	a.service = fixture
 	a.setSelectedSession(a.state.Sessions[0].ID, false)
 	sid := a.sessionID
-	a.sidebar = false
 	tt := ui.NewTester(a.View, 1700, 1100)
-	if err := tt.RightClick(a.state.Sessions[0].Title); err != nil {
-		t.Fatal(err)
+	openMenu := func() {
+		t.Helper()
+		if err := rightClickAccessible(tt, ui.RoleButton, a.state.Sessions[0].Title); err != nil {
+			t.Fatal(err)
+		}
 	}
+	openMenu()
 	if slices.Contains(tt.Menu(), a.t("Call trajectory")) {
-		t.Fatal("disabled call trajectory is visible in the title menu")
+		t.Fatal("disabled call trajectory is visible")
 	}
 	tt.CloseMenu()
 	a.state.Settings.General.CallTrajectoryEnabled = true
 	tt.Frame()
-	if err := tt.RightClick(a.state.Sessions[0].Title); err != nil {
-		t.Fatal(err)
-	}
+	openMenu()
 	if err := tt.ChooseMenuItem(a.t("Call trajectory")); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	if a.sessionID != sid || !tt.HasText("SECOND_RESULT") || !tt.HasText("Call trajectory:") {
-		t.Fatalf("right-click trajectory did not open the conversation-bound workspace tab: session=%s right=%v texts=%v", a.sessionID, a.right, tt.Texts())
+		t.Fatalf("sidebar trajectory did not open the conversation-bound workspace tab: session=%s right=%v texts=%v", a.sessionID, a.right, tt.Texts())
 	}
 	if err := tt.Click("Expand all"); err != nil {
 		t.Fatal(err)
@@ -101,14 +102,8 @@ func TestConversationTitleTrajectoryMenuAndWorkspace(t *testing.T) {
 	}
 	fixture.err, fixture.data.Records = nil, nil
 	a.trajectoryViews[sid].search = ""
-	a.setPanel(0, true)
-	tt.Advance(300 * time.Millisecond)
-	bounds, ok := tt.Find(a.state.Sessions[0].Title)
-	if !ok || bounds.X >= a.visibleSidebarWidth {
-		t.Fatal("sidebar conversation title is not available")
-	}
-	tt.RightClickAt(bounds.X+bounds.W/2, bounds.Y+bounds.H/2)
-	if err := tt.ChooseMenuItem("Call trajectory"); err != nil {
+	openMenu()
+	if err := tt.ChooseMenuItem(a.t("Call trajectory")); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(300 * time.Millisecond)

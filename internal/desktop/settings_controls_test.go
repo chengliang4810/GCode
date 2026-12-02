@@ -39,7 +39,7 @@ func TestSettingsControlsSwitchGeometryAcrossPages(t *testing.T) {
 				{"General", "Toggle Call trajectory"},
 				{"Model settings", "Enable provider Shared provider"},
 				{"MCP servers", "Enable Shared MCP"},
-				{"Subagents", "Enable " + app.state.Settings.Subagents[0].Name},
+				{"Subagents", "Enable " + app.state.Settings.Subagents[0].ID},
 			} {
 				app.selectSettingsSection(page.section)
 				tt.Frame()

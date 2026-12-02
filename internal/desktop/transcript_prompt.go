@@ -64,7 +64,7 @@ func (a *App) promptMarkdownBlock(c *ui.Context, document *parser.Document, inde
 	promptRuns := make([]promptInlineRun, 0, len(runs)+1)
 	for _, run := range runs {
 		if strings.HasPrefix(run.link, "gcode://") {
-			parts := contracts.ParsePrompt("[token](" + run.link + ")")
+			parts := contracts.ParsePrompt("[](" + run.link + ")")
 			if len(parts) == 1 && parts[0].Reference != nil {
 				promptRuns = append(promptRuns, promptInlineRun{
 					// Match MyGo's inline-icon baseline: keep part of the
@@ -74,9 +74,14 @@ func (a *App) promptMarkdownBlock(c *ui.Context, document *parser.Document, inde
 					glyph: promptGlyph(*parts[0].Reference),
 				})
 				// Keep the icon with the reference's first word at a wrap.
+				if label := a.promptReferenceLabel(*parts[0].Reference); label != "" {
+					run.span.Text = label
+				}
 				run.span.Text = "\u2060" + run.span.Text
 				run.span.Color, run.span.Weight = a.palette.Accent, 600
-				run.link = ""
+				if parts[0].Reference.Kind != "session" {
+					run.link = ""
+				}
 			}
 		} else if run.link != "" {
 			run.span.Color = theme.Link
@@ -95,11 +100,11 @@ func (a *App) promptMarkdownBlock(c *ui.Context, document *parser.Document, inde
 		display.WriteString(run.span.Text)
 		runeOffset += utf8.RuneCountInString(run.span.Text)
 	}
-	element := ui.RichText(c).Font(theme.Font).FontSize(size).FixedLineHeight(theme.FixedLineHeight).Label(promptDisplay(document.Lines(index)))
+	element := ui.RichText(c).Font(theme.Font).FontSize(size).FixedLineHeight(theme.FixedLineHeight).Label(a.promptDisplay(document.Lines(index)))
 	element.Children(func() {
 		config := a.linkConfig(a.linkSource, "", c.Services())
 		for _, run := range promptRuns {
-			if run.link == "" || strings.HasPrefix(run.link, "gcode://") {
+			if run.link == "" {
 				ui.RichText(c, run.span)
 			} else {
 				if destination, ok := config.Resolve(run.link); ok {

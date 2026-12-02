@@ -58,6 +58,7 @@ GCode 是一个用 Go + [MyGo](https://github.com/egoist/mygo) 实现的原生�
 - **只读子代理**：受限工具集，不能改文件。
 - **Git 能力**：会话绑定真实仓库工作树，支持历史搜索、刷新、提交详情与远程宿主读取。
 - **原生工作流**：脚本检查 → 运行确认 → 执行进度 → 问题作答 → 留白补全 → 产物与运行目录。
+- **智能体团队**：主对话带队，成员共享任务板并可互相发消息。执行宿主重启后，在团队卡片上点击一次即可继续。
 
 ### 自动化与桌面体验
 
@@ -207,6 +208,7 @@ third_party/mygo    带本地补丁的 MyGo
 | [决策简报（结论）](docs/investigations/linux-headless-mobile-2026-11-24/decision-brief.md) | 现状与缺口、两部分可交付范围、推荐里程碑、待确认问题与最小下一步 |
 | [界面契约](docs/contracts.md) | UI 与核心之间的类型边界 |
 | [桌面测试](docs/desktop-testing.md) | 原生 E2E 工作流与证据规范 |
+| [智能体团队](docs/agent-teams.md) | 组队、团队模板、任务协作与重启续跑 |
 | [更新与发布](docs/updates.md) | 签名、构建与发布流程 |
 | [命名与归属](docs/branding.md) | GCode / rcode / 上游来源的命名约定 |
 | [换机恢复](docs/machine-handoff.md) | 迁移到另一台机器的步骤 |

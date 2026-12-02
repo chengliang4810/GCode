@@ -25,7 +25,7 @@ const (
 	Replacement     = "./third_party/mygo"
 	UpstreamSum     = "h1:HpLUrlh6WES+4VYbz5K0TvUSw/v8PSdjT/ttiUYrBFM="
 
-	ExpectedTreeSHA256 = "8bdaf40a67d0cea1d641ba3bfa8816d958d8c8ca5a93045c03afb55fef959b2b"
+	ExpectedTreeSHA256 = "2bcf229124f8e4f2cb98b5f7eff774308a1cb111962421f0fc4d30fd901788ff"
 )
 
 // patchChain lists the reviewed local patches in application order over
@@ -59,6 +59,7 @@ var patchChain = []Patch{
 	{Path: "patches/mygo-v0.10.0-29-android-apk-abi-filters.patch", SHA256: "81e61cb284f0684e7f5cb4e7b361ec5ccd5bb14405128b017f9b06866f85e3e2"},
 	{Path: "patches/mygo-v0.10.0-sidebar-nonsticky-headers.patch", SHA256: "393e7280ca43283d32f0efe364236c5dbf43d4251e533b01974b87a91c1e07e0"},
 	{Path: "patches/mygo-v0.10.0-30-merge-truncated-tooltip.patch", SHA256: "45d3412d16aaf497e0671a5e22a65b0bd6aa8ef540e70198c07130f8705236a9"},
+	{Path: "patches/mygo-v0.10.0-27-agent-instructions.patch", SHA256: "1f8b6b4a49830e936b4cbf0f7dad397959cda6a19abbf447a02035fd7a85807d"},
 }
 
 type Patch struct {

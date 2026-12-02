@@ -364,6 +364,7 @@ func (e *Engine) branchCheckout(ctx context.Context, command contracts.Command) 
 	if command.RequestID != "" {
 		e.checkoutRequests[command.RequestID] = true
 	}
+	general := e.state.Settings.General
 	jobCtx, finish := e.gitOperationLocked(ctx)
 	e.mu.Unlock()
 	defer finish()
@@ -373,7 +374,7 @@ func (e *Engine) branchCheckout(ctx context.Context, command contracts.Command) 
 		delete(e.checkoutRequests, command.RequestID)
 		e.mu.Unlock()
 	}()
-	checkout, err := prepareCheckout(jobCtx, project, *command.Checkout, dataDirectory)
+	checkout, err := prepareCheckout(jobCtx, general, project, *command.Checkout, dataDirectory)
 	if err != nil {
 		return errors.Join(err, cleanupUnacceptedCheckout(checkout))
 	}
@@ -505,6 +506,7 @@ func (e *Engine) checkoutSend(ctx context.Context, command contracts.Command) er
 	if command.Send.RequestID != "" {
 		e.checkoutRequests[command.Send.RequestID] = true
 	}
+	general := e.state.Settings.General
 	jobCtx, finish := e.gitOperationLocked(ctx)
 	e.mu.Unlock()
 	defer finish()
@@ -514,7 +516,7 @@ func (e *Engine) checkoutSend(ctx context.Context, command contracts.Command) er
 		delete(e.checkoutRequests, command.Send.RequestID)
 		e.mu.Unlock()
 	}()
-	checkout, err := prepareCheckout(jobCtx, project, *command.Send.Checkout, dataDirectory)
+	checkout, err := prepareCheckout(jobCtx, general, project, *command.Send.Checkout, dataDirectory)
 	if err != nil {
 		return errors.Join(err, cleanupUnacceptedCheckout(checkout))
 	}
@@ -531,7 +533,7 @@ func (e *Engine) checkoutSend(ctx context.Context, command contracts.Command) er
 	return nil
 }
 
-func prepareCheckout(ctx context.Context, project contracts.Project, plan contracts.CheckoutPlan, dataDirectory string) (*checkoutResult, error) {
+func prepareCheckout(ctx context.Context, general contracts.GeneralSettings, project contracts.Project, plan contracts.CheckoutPlan, dataDirectory string) (*checkoutResult, error) {
 	if plan.Kind == contracts.CheckoutCloud {
 		return nil, errors.New("cloud checkouts are not available on this host")
 	}
@@ -594,7 +596,7 @@ func prepareCheckout(ctx context.Context, project contracts.Project, plan contra
 			}
 			break
 		}
-		checkout.branch, checkout.worktreeID = "feat/"+name, worktreeIdentity(checkout.cwd)
+		checkout.branch, checkout.worktreeID = general.WorktreeBranchName(name), worktreeIdentity(checkout.cwd)
 		checkout.baseSHA, checkout.projectPath = sha, project.Path
 		if _, err := gitOutput(ctx, project.Path, "show-ref", "--verify", "--quiet", "refs/heads/"+checkout.branch); err == nil {
 			_ = worktrees.Remove(name)

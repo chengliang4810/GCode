@@ -27,6 +27,9 @@ const (
 )
 
 type Snapshot struct {
+	TeamTemplateChoices map[string][]TeamTemplate      `json:"teamTemplateChoices,omitempty"`
+	TeamRuns            []TeamRun                      `json:"teamRuns,omitempty"`
+	TeamTemplates       []TeamTemplate                 `json:"teamTemplates,omitempty"`
 	BackgroundTasks     []BackgroundTask               `json:"backgroundTasks,omitempty"`
 	Automations         []Automation                   `json:"automations"`
 	AutomationRuns      []AutomationRun                `json:"automationRuns"`
@@ -37,6 +40,7 @@ type Snapshot struct {
 	ApplicationUsage    *ApplicationUsage              `json:"applicationUsage,omitempty"`
 	Plugins             PluginState                    `json:"plugins"`
 	UserResources       UserResourceState              `json:"userResources"`
+	SkillImportPreview  *SkillImportPreview            `json:"skillImportPreview,omitempty"`
 	Runtime             *RuntimeInfo                   `json:"runtime,omitempty"`
 	CustomProviders     []ProviderConfiguration        `json:"customProviders,omitempty"`
 	Integrations        IntegrationState               `json:"integrations"`
@@ -131,6 +135,8 @@ type Device struct {
 	LastSeen     time.Time `json:"lastSeen"`
 }
 type Session struct {
+	TeamID            string                     `json:"teamId,omitempty"`
+	TeamMemberID      string                     `json:"teamMemberId,omitempty"`
 	ModelRetry        *model.RetryStatus         `json:"modelRetry,omitempty"`
 	StorageRootID     string                     `json:"storageRootId"`
 	StorageError      string                     `json:"storageError,omitempty"`
@@ -173,7 +179,7 @@ type Session struct {
 // another session, so only top-level ones take a place in the conversation list
 // and manual ordering.
 func (s Session) TopLevel() bool {
-	return s.ParentSessionID == "" && !s.SideChat && s.SubagentType == ""
+	return s.ParentSessionID == "" && !s.SideChat && s.SubagentType == "" && s.TeamID == ""
 }
 
 type SessionGroup struct {
@@ -182,18 +188,19 @@ type SessionGroup struct {
 	Order int    `json:"order"`
 }
 type Message struct {
-	RequestID      string    `json:"requestId,omitempty"`
-	ModelID        string    `json:"modelId,omitempty"`
-	ContinuationOf string    `json:"continuationOf,omitempty"`
-	DurationMS     int64     `json:"durationMs,omitempty"`
-	ID             string    `json:"id"`
-	SessionID      string    `json:"sessionId"`
-	TurnID         string    `json:"turnId"`
-	Role           string    `json:"role"`
-	CreatedAt      time.Time `json:"createdAt"`
-	Blocks         []Block   `json:"blocks"`
-	Streaming      bool      `json:"streaming"`
-	Usage          Usage     `json:"usage"`
+	RequestID      string            `json:"requestId,omitempty"`
+	ModelID        string            `json:"modelId,omitempty"`
+	ContinuationOf string            `json:"continuationOf,omitempty"`
+	DurationMS     int64             `json:"durationMs,omitempty"`
+	ID             string            `json:"id"`
+	SessionID      string            `json:"sessionId"`
+	TurnID         string            `json:"turnId"`
+	Role           string            `json:"role"`
+	CreatedAt      time.Time         `json:"createdAt"`
+	Blocks         []Block           `json:"blocks"`
+	Streaming      bool              `json:"streaming"`
+	Usage          Usage             `json:"usage"`
+	FileChanges    []ReplyFileChange `json:"fileChanges,omitempty"`
 }
 
 // Block is a tagged union. Exactly the payload matching Kind is populated.
@@ -323,6 +330,7 @@ const (
 )
 
 type Run struct {
+	TeamID               string          `json:"teamId,omitempty"`
 	RequestID            string          `json:"requestId,omitempty"`
 	DurationMS           int64           `json:"durationMs"`
 	Summary              ActivitySummary `json:"summary"`
@@ -504,8 +512,10 @@ type WebSearchSettings struct {
 }
 
 type GeneralSettings struct {
-	CallTrajectoryEnabled bool `json:"callTrajectoryEnabled"`
-	RecordModelWire       bool `json:"recordModelWire"`
+	WorktreeBranchPrefix  string `json:"worktreeBranchPrefix,omitempty"`
+	AutoArchiveAfter      string `json:"autoArchiveAfter,omitempty"`
+	CallTrajectoryEnabled bool   `json:"callTrajectoryEnabled"`
+	RecordModelWire       bool   `json:"recordModelWire"`
 	// HierarchicalContext enables session-local, recoverable context folding.
 	HierarchicalContext bool              `json:"hierarchicalContext"`
 	WebSearch           WebSearchSettings `json:"webSearch"`
@@ -628,6 +638,7 @@ type SessionUpdate struct {
 
 // Command is a typed action envelope used by the application coordinator.
 type Command struct {
+	Team            *TeamCommand          `json:"team,omitempty"`
 	Automation      *Automation           `json:"automation,omitempty"`
 	QuestionAnswers []QuestionAnswer      `json:"questionAnswers,omitempty"`
 	Plugin          *PluginInput          `json:"plugin,omitempty"`

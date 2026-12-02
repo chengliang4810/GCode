@@ -13,6 +13,8 @@ func Date(language string, at time.Time, layout string) string {
 		switch layout {
 		case "Mon":
 			return [...]string{"周日", "周一", "周二", "周三", "周四", "周五", "周六"}[at.Weekday()]
+		case "2 15:04":
+			layout = "2日 15:04"
 		case "Jan 2":
 			layout = "1月2日"
 		case "Jan 2, 2006 15:04":
@@ -47,4 +49,21 @@ func Duration(language string, milliseconds int64) string {
 		parts = append(parts, fmt.Sprintf("%0*d%s", width, unit.value, In(language, unit.label)))
 	}
 	return strings.Join(parts, " ")
+}
+
+// MessageTime omits calendar fields shared with the current local date.
+func MessageTime(language string, sent, now time.Time) string {
+	sent = sent.In(now.Location())
+	year, month, day := sent.Date()
+	currentYear, currentMonth, currentDay := now.Date()
+	layout := "15:04"
+	switch {
+	case year != currentYear:
+		layout = "Jan 2, 2006 15:04"
+	case month != currentMonth:
+		layout = "Jan 2, 15:04"
+	case day != currentDay:
+		layout = "2 15:04"
+	}
+	return Date(language, sent, layout)
 }

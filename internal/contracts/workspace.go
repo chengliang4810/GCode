@@ -37,6 +37,17 @@ type Change struct {
 	NewContent string     `json:"newContent"`
 	Hunks      []DiffHunk `json:"hunks"`
 }
+
+// ReplyFileChange describes the net file change captured during one reply.
+type ReplyFileChange struct {
+	Path      string `json:"path"`
+	Status    string `json:"status"`
+	Additions int    `json:"additions"`
+	Deletions int    `json:"deletions"`
+	HasDiff   bool   `json:"hasDiff"`
+	Before    string `json:"before,omitempty"`
+	After     string `json:"after,omitempty"`
+}
 type DiffHunk struct {
 	Header   string     `json:"header"`
 	OldStart int        `json:"oldStart"`

@@ -154,14 +154,14 @@ func main() {
 								defer stopClientMaintenance()
 							}
 						} else {
-							localCore, err = engine.Open(engine.Options{Storage: store})
+							localCore, err = engine.Open(engine.Options{Storage: store, LocalDesktop: true})
 						}
 						if err == nil {
 							manager.Activate(cfg.URL)
 							backend, err = openRemoteBackend(cfg.URL, cfg.Token, cfg.RelayPassword)
 						}
 					} else {
-						backend, err = engine.Open(engine.Options{Storage: store})
+						backend, err = engine.Open(engine.Options{Storage: store, LocalDesktop: true})
 						localCore = backend
 					}
 				}

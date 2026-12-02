@@ -231,6 +231,41 @@ func TestPluginSettingsFiltersAndSources(t *testing.T) {
 	}
 }
 
+func TestPluginMarketplaceRefreshAllToolbar(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		for _, width := range []int{360, 900} {
+			t.Run(fmt.Sprintf("dark=%v/width=%d", dark, width), func(t *testing.T) {
+				app, service := pluginUIFixture(t)
+				app.section = "Marketplace"
+				app.palette = design.Palette("rcode", dark)
+				app.capabilityUI.plugins.marketplace = "community"
+				tt := ui.NewTester(func(c *ui.Context) {
+					localize.Set(c, app.state.Settings.General.Language)
+					c.SetTheme(app.palette.UI())
+					app.settingsView(c)
+				}, width, 900)
+				refresh, ok := tt.Find("Refresh all marketplace sources")
+				manage, found := tt.Find("Manage marketplace sources")
+				if !ok || !found || refresh.X >= manage.X || refresh.Y != manage.Y {
+					t.Fatalf("expected refresh beside and to the left of manage: %v, %v", refresh, manage)
+				}
+				if err := tt.Click("Refresh all marketplace sources"); err != nil {
+					t.Fatal(err)
+				}
+				if len(service.commands) != 1 || service.commands[0].Kind != "plugins.source.refresh-all" || service.commands[0].ID != "" {
+					t.Fatalf("refresh must target all sources even with a filter selected: %+v", service.commands)
+				}
+				if err := tt.Click("Manage marketplace sources"); err != nil {
+					t.Fatal(err)
+				}
+				if !app.capabilityUI.plugins.sourcesOpen || app.capabilityUI.plugins.sourceOpen {
+					t.Fatal("manage must open the source list")
+				}
+			})
+		}
+	}
+}
+
 func TestPluginSettingsLargeCatalogBuildIsBounded(t *testing.T) {
 	app, _ := pluginUIFixture(t)
 	app.section = "Marketplace"

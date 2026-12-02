@@ -1,8 +1,11 @@
 package engine
 
 import (
+	"errors"
 	"maps"
 	"slices"
+
+	"gcode/internal/storage"
 )
 
 // persistLocked requires mu on entry and returns with it still held. The
@@ -33,9 +36,10 @@ func (e *Engine) persistWithWriterLocked(required []string, readLive bool, commi
 	state.Terminals = slices.Clone(state.Terminals)
 	writer := &Engine{
 		storage: e.storage, state: state, providers: e.providers,
-		history: e.history, context: e.context, contextMemories: e.contextMemories,
+		teamCheckpoints: e.teamCheckpoints,
+		history:         e.history, context: e.context, contextMemories: e.contextMemories,
 		prompts: e.prompts, loadedSessions: e.loadedSessions,
-		sessionRecords: e.sessionRecords, sessionHashes: e.sessionHashes,
+		sessionRecords: e.sessionRecords, sessionHashes: e.sessionHashes, sessionImages: e.sessionImages, imageGarbage: e.imageGarbage,
 		sessionDirty: maps.Clone(e.sessionDirty),
 		indexHash:    e.indexHash, indexHashKnown: e.indexHashKnown,
 	}
@@ -66,8 +70,12 @@ func (e *Engine) persistWithWriterLocked(required []string, readLive bool, commi
 	e.state.Terminals = writer.state.Terminals
 	if err == nil {
 		e.sessionRecords, e.sessionHashes = writer.sessionRecords, writer.sessionHashes
+		e.sessionImages = writer.sessionImages
+		e.imageGarbage = writer.imageGarbage
 		e.sessionDirty = writer.sessionDirty
 		e.indexHash, e.indexHashKnown = writer.indexHash, writer.indexHashKnown
+	} else if errors.Is(err, storage.ErrReplacementNotSynced) {
+		e.indexHashKnown = false
 	}
 	return err
 }

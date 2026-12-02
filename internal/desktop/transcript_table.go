@@ -1,7 +1,9 @@
 package desktop
 
 import (
+	"bytes"
 	"fmt"
+	"image/png"
 	"math"
 	"os"
 	"reflect"
@@ -32,7 +34,7 @@ type transcriptTableState struct {
 	scroll, preview                   ui.ScrollState
 	widths                            []float32
 	measurement                       ui.Rect
-	expanded, opened                  bool
+	expanded, opened, downloadOpen    bool
 	position                          float64
 	lastScroll                        float32
 }
@@ -105,7 +107,6 @@ func (a *App) transcriptTableBlock(c *ui.Context, document *parser.Document, ind
 	}
 	widths := fitTranscriptTableWidths(natural, drawWidth)
 	root.Children(func() {
-		a.transcriptTableActions(c, table, state, canExpand)
 		container := ui.Column(c).FillWidth().MinWidth(0).Shrink(0)
 		if expanded {
 			container.Width(drawWidth).Margin(0, 0, 0, -left)
@@ -113,6 +114,24 @@ func (a *App) transcriptTableBlock(c *ui.Context, document *parser.Document, ind
 		container.Children(func() {
 			frame := ui.Column(c.Key(state.key("table-frame"))).Bind(&state.frame).FillWidth().MinWidth(0).Shrink(0).
 				Radius(12).Border(1, a.palette.Border).Background(a.palette.Background).Clip().Role(ui.RoleTable).Label(tr(c, "Table frame"))
+			services := c.Services()
+			frame.PopoverMenu(func(menu *ui.Menu) {
+				if menu.Item(tr(c, "Copy table as Markdown")).Chosen() {
+					services.WriteClipboard(table.markdownText())
+					a.notification(toastSuccess, a.t("Table copied"))
+				}
+				if canExpand {
+					label := "Use conversation width"
+					if state.expanded {
+						label = "Restore table width"
+					}
+					if menu.Item(tr(c, label)).Chosen() {
+						state.expanded = !state.expanded
+						state.measurement = ui.Rect{}
+					}
+				}
+				menu.EditItems()
+			})
 			frame.Children(func() {
 				scroll := ui.ScrollHorizontal(c.Key(state.key("table-content"))).TrackScroll(&state.scroll).Scrollbars(false).Shrink(0).
 					FillWidth().Label(tr(c, "Table contents"))
@@ -136,6 +155,14 @@ func (a *App) transcriptTableBlock(c *ui.Context, document *parser.Document, ind
 				}
 			}
 		})
+		if root.Hovered() || state.downloadOpen {
+			controls := design.Controls()
+			ui.Row(c.Key("table-actions")).Absolute().Top(2).Right(2).ZIndex(1).
+				AlignItems(ui.Center).Padding(0, 2).Radius(controls.ButtonRadius).
+				Border(controls.BorderWidth, a.palette.Border).Background(a.palette.Card).Children(func() {
+				a.transcriptTableActions(c, table, state, widths, width)
+			})
+		}
 	})
 	a.transcriptTablePreview(c, table, state, natural)
 	return true
@@ -272,13 +299,6 @@ func (a *App) transcriptTableRows(c *ui.Context, table transcriptTableData, widt
 }
 
 func (a *App) transcriptTableRow(c *ui.Context, cells []transcriptTableCell, widths []float32, aligns []parser.Align, header, last bool) ui.Element {
-	row := ui.Row(c).Width(sumTableWidths(widths)).Shrink(0).AlignItems(ui.Stretch).Role(ui.RoleRow)
-	if !last {
-		row.BorderWidth(0, 0, 1, 0).BorderColor(a.palette.Border)
-	}
-	if row.Hovered() && !header {
-		row.Background(a.palette.Hover.Alpha(.2))
-	}
 	theme := *a.md.Theme
 	if header {
 		theme.Text, theme.Strong, theme.Link = a.palette.Muted, a.palette.Muted, a.palette.Muted
@@ -297,14 +317,32 @@ func (a *App) transcriptTableRow(c *ui.Context, cells []transcriptTableCell, wid
 		}
 		return a.linkMarkdownBlock(c, document, index, &theme)
 	}
+	return drawTranscriptTableRow(c, cells, widths, aligns, header, last, a.palette, options, true)
+}
+
+func drawTranscriptTableRow(c *ui.Context, cells []transcriptTableCell, widths []float32, aligns []parser.Align, header, last bool, palette design.Tokens, options *markdown.Options, interactive bool) ui.Element {
+	row := ui.Row(c).Width(sumTableWidths(widths)).Shrink(0).AlignItems(ui.Stretch).Role(ui.RoleRow)
+	if !last {
+		row.BorderWidth(0, 0, 1, 0).BorderColor(palette.Border)
+	}
+	if header {
+		row.Background(palette.Background)
+	} else if interactive && row.Hovered() {
+		row.Background(palette.Hover.Alpha(.2))
+	} else {
+		row.Background(palette.Card)
+	}
 	row.Children(func() {
 		for col, cell := range cells {
 			c.Key(col)
-			role, color := ui.RoleCell, a.palette.Text
+			role, color := ui.RoleCell, palette.Text
 			if header {
-				role, color = ui.RoleColumnHeader, a.palette.Muted
+				role, color = ui.RoleColumnHeader, palette.Muted
 			}
 			box := ui.Column(c).Width(widths[col]).Shrink(0).Padding(8, 12).TextColor(color).Role(role).Label(cell.text)
+			if col < len(cells)-1 {
+				box.BorderWidth(0, 1, 0, 0).BorderColor(palette.Border)
+			}
 			align := ui.Start
 			if aligns[col] == parser.AlignCenter {
 				align = ui.Center
@@ -319,29 +357,59 @@ func (a *App) transcriptTableRow(c *ui.Context, cells []transcriptTableCell, wid
 	return row
 }
 
-func (a *App) transcriptTableActions(c *ui.Context, table transcriptTableData, state *transcriptTableState, expandable bool) {
-	services := c.Services()
-	ui.Row(c).FillWidth().Justify(ui.End).Gap(2).Children(func() {
-		iconButton(c.Key(state.key("table-copy")), "copy", tr(c, "Copy table as Markdown")).OnClick(func() {
-			services.WriteClipboard(table.markdownText())
-			a.notification(toastSuccess, a.t("Table copied"))
-		})
-		iconButton(c.Key(state.key("table-export")), "arrow-down", tr(c, "Download table as CSV")).OnClick(func() { a.exportTranscriptTable(table) })
-		iconButton(c.Key(state.key("table-preview")), "expand-arrows", tr(c, "Expand table")).OnClick(func() {
-			state.opened = true
-			state.preview.X, state.preview.Y = 0, 0
-		})
-		if expandable {
-			label, glyph := "Use conversation width", "arrow-right"
-			if state.expanded {
-				label, glyph = "Restore table width", "arrow-left"
-			}
-			iconButton(c.Key(state.key("table-expand-width")), glyph, tr(c, label)).OnClick(func() {
-				state.expanded = !state.expanded
-				state.measurement = ui.Rect{}
-			})
+func (a *App) transcriptTableActions(c *ui.Context, table transcriptTableData, state *transcriptTableState, widths []float32, width float32) {
+	const add, download, expand = "Add table to conversation", "Download", "Zoom in"
+	controls := design.Controls()
+	required := float32(6) // Group border and padding.
+	for _, label := range []string{add, download, expand} {
+		textWidth, _ := c.MeasureText(0, ui.Span{Text: tr(c, label), Size: design.TextSize(c, controls.FontSize)})
+		required += textWidth + controls.IconSize + controls.ButtonGap + 2*controls.ButtonPaddingX
+	}
+	button := func(key, glyph, label string) ui.Element {
+		label = tr(c, label)
+		if width < required {
+			return iconButton(c.Key(state.key(key)), glyph, label)
 		}
+		return buttonWithIcon(c.Key(state.key(key)), label, glyph, buttonPlain)
+	}
+	session := a.linkSource
+	button("table-add", "plus", add).OnClick(func() {
+		a.addTranscriptTableToDraft(session, table.markdownText())
 	})
+	image := transcriptTableImage{
+		widths: widths, palette: a.palette, theme: *a.md.Theme, extensions: a.md.Extensions,
+	}
+	button("table-export", "arrow-down", download).PopoverMenuButton(func(menu *ui.Menu) {
+		if menu.Item(tr(c, "Download CSV")).Chosen() {
+			a.exportTranscriptTable(table, nil)
+		}
+		if menu.Item(tr(c, "Download image")).Chosen() {
+			a.exportTranscriptTable(table, &image)
+		}
+	}, ui.PopoverMenuButtonOptions{
+		At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd, Open: &state.downloadOpen,
+	})
+	button("table-preview", "expand-arrows", expand).OnClick(func() {
+		state.opened = true
+		state.preview.X, state.preview.Y = 0, 0
+	})
+}
+
+func (a *App) addTranscriptTableToDraft(sessionID, table string) {
+	draft, focus := &a.draft, &a.focusComposer
+	if side := a.sideComposers[sessionID]; sessionID != a.sessionID && side != nil {
+		for _, session := range a.state.Sessions {
+			if session.ID == sessionID && session.SubagentType == "" {
+				draft, focus = &side.Draft, &side.FocusPending
+				break
+			}
+		}
+	}
+	if *draft != "" {
+		*draft = strings.TrimRight(*draft, "\n") + "\n\n"
+	}
+	*draft += table + "\n\n"
+	*focus = true
 }
 
 func (a *App) tableEdgeShadows(frame ui.Element, offset, maximum float32) {
@@ -411,24 +479,44 @@ func (a *App) transcriptTablePreview(c *ui.Context, table transcriptTableData, s
 	})
 }
 
-func (a *App) exportTranscriptTable(table transcriptTableData) {
-	window, choose, title := a.win, a.chooseTableExportPath, a.t("Download table as CSV")
-	content := []byte(table.csvText())
+func (a *App) exportTranscriptTable(table transcriptTableData, image *transcriptTableImage) {
+	window, choose := a.win, a.chooseTableExportPath
+	extension, format := "csv", "CSV"
+	if image != nil {
+		extension, format = "png", "PNG"
+	}
+	title := a.t("Download table as CSV")
+	if image != nil {
+		title = a.t("Download table as PNG")
+	}
+	tooLarge := a.t("This table is too large to export as a PNG")
 	a.backgroundTask(func() func() {
 		var path string
 		var err error
 		if choose != nil {
 			path, err = choose()
 		} else if window != nil {
-			path, err = mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: window, Title: title, DefaultPath: "table.csv",
-				Filters: []mygo.FileFilter{{Name: "CSV", Extensions: []string{"csv"}}}})
+			path, err = mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: window, Title: title, DefaultPath: "table." + extension,
+				Filters: []mygo.FileFilter{{Name: format, Extensions: []string{extension}}}})
 		}
 		if err == nil && path != "" {
-			err = os.WriteFile(path, content, 0600)
+			var content []byte
+			if image == nil {
+				content = []byte(table.csvText())
+			} else if rendered := image.render(table); rendered != nil {
+				var encoded bytes.Buffer
+				err = png.Encode(&encoded, rendered)
+				content = encoded.Bytes()
+			} else {
+				err = fmt.Errorf("%s", tooLarge)
+			}
+			if err == nil {
+				err = os.WriteFile(path, content, 0600)
+			}
 		}
 		return func() {
 			if err != nil {
-				a.errorText = err.Error()
+				a.notification(toastError, err.Error())
 			} else if path != "" {
 				a.notification(toastSuccess, a.t("Table exported"))
 			}

@@ -247,7 +247,7 @@ func tabIcon(kind string) string {
 		return "checklist"
 	case "history":
 		return "git-branch"
-	case "diff", "changes":
+	case "diff", "reply-diff", "changes":
 		return "list"
 	case "files":
 		return "folder"

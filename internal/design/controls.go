@@ -29,7 +29,7 @@ type ControlTokens struct {
 	FontSize, BorderWidth                                      float32
 	ButtonHeight, ButtonRadius, ButtonPaddingX, ButtonPaddingY float32
 	ButtonGap, IconButtonSize, IconSize                        float32
-	InlineIconButtonSize                                       float32
+	InlineIconButtonSize, UserMessageActionIconSize            float32
 	ChipDismissSize, AttachmentDismissSize                     float32
 	DisclosureWidth, DisclosureHeight, CompactButtonPaddingX   float32
 	ComposerTargetIconSize, ComposerTargetGap                  float32
@@ -53,6 +53,8 @@ type ControlTokens struct {
 	IndicatorSize                                  float32
 	ReorderIndicatorWidth                          float32
 	ResourceIconSize, BadgePaddingX, BadgePaddingY float32
+	ResourceCardPadding, ResourceCardRadius        float32
+	ResourceCardGap                                float32
 }
 
 // Controls defines shared component geometry. Change it here rather than in a
@@ -73,8 +75,9 @@ func Controls() ControlTokens {
 		// it, and controlButton keeps its max() so nothing clips.
 		ButtonHeight: 32, ButtonRadius: 6, ButtonPaddingX: 8, ButtonPaddingY: 4,
 		ButtonGap: 6, IconButtonSize: 28, IconSize: 16,
-		InlineIconButtonSize: 24,
-		ChipDismissSize:      16, AttachmentDismissSize: 20,
+		InlineIconButtonSize:      24,
+		UserMessageActionIconSize: 14,
+		ChipDismissSize:           16, AttachmentDismissSize: 20,
 		DisclosureWidth: 20, DisclosureHeight: 16, CompactButtonPaddingX: 6,
 		ComposerTargetIconSize: 12, ComposerTargetGap: 5,
 		ComposerTargetPaddingX: 4, ComposerTargetPaddingY: 3, ComposerTargetRadius: 5,
@@ -98,6 +101,7 @@ func Controls() ControlTokens {
 		IndicatorSize:         12,
 		ReorderIndicatorWidth: 2,
 		ResourceIconSize:      36, BadgePaddingX: 6, BadgePaddingY: 2,
+		ResourceCardPadding: 16, ResourceCardRadius: 12, ResourceCardGap: 12,
 	}
 }
 

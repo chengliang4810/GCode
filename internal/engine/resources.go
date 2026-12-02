@@ -2,6 +2,7 @@ package engine
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -59,6 +60,18 @@ func promptResources(root, text string) (string, string, error) {
 			continue
 		}
 		seen[ref.Kind+":"+ref.ID] = true
+		switch ref.Kind {
+		case "file":
+			additions = append(additions, "Referenced workspace file: "+ref.ID)
+			continue
+		case "session":
+			continue // The engine resolves conversation history from its own storage.
+		case "team":
+			continue // The send path resolves the saved team against its execution CWD.
+		case "plugin":
+			additions = append(additions, "The user referenced installed plugin "+ref.ID+" ("+ref.Label+"). Use its available capabilities when relevant.")
+			continue
+		}
 		if catalog == nil {
 			value, err := readResourceCatalog(root)
 			if err != nil {
@@ -71,7 +84,9 @@ func promptResources(root, text string) (string, string, error) {
 		case "skill":
 			for _, skill := range catalog.Skills {
 				if skill.ID == ref.ID && skill.Enabled {
-					additions = append(additions, "User-selected skill "+skill.ID+":\n"+skill.Content)
+					if strings.TrimSpace(text[:part.Start]) != "" {
+						additions = append(additions, "User-selected skill "+skill.ID+":\n"+skill.Content)
+					}
 					found = true
 				}
 			}
@@ -108,6 +123,11 @@ func parseCommandInvocation(text string) (name, token string, ok bool) {
 	return name, token, true
 }
 
+func isExplicitTeamCreatorCommand(text string) bool {
+	name, _, ok := parseCommandInvocation(contracts.PlainPrompt(text))
+	return ok && (name == "team-creator" || name == "skill:team-creator")
+}
+
 func expandCommand(root, cwd string, text string) (string, error) {
 	name, token, ok := parseCommandInvocation(text)
 	if !ok {
@@ -137,6 +157,11 @@ func expandCommand(root, cwd string, text string) (string, error) {
 		}
 		// An unregistered name is prose, not a failed command: a leading slash
 		// must never keep a prompt from being sent.
+		return text, nil
+	}
+	if isProtectedBuiltinSkillName(name) {
+		// Built-in creator commands are expanded by the runtime skill path. Do
+		// not let a same-name catalog entry or project command replace them.
 		return text, nil
 	}
 	if cwd != "" {
@@ -178,7 +203,11 @@ func (e *Engine) expandPromptLocked(cwd, text string) (string, error) {
 		prompt, err = expandPrompt(e.storage.ConfigDirectory(), cwd, text)
 		return err
 	})
-	return prompt, err
+	if err != nil {
+		return "", err
+	}
+	references, err := e.promptSessionMetadataLocked(text)
+	return joinPromptContext(prompt, references), err
 }
 
 func (e *Engine) promptResourcesLocked(text string) (string, string, error) {
@@ -188,5 +217,38 @@ func (e *Engine) promptResourcesLocked(text string) (string, string, error) {
 		plain, additions, err = promptResources(e.storage.ConfigDirectory(), text)
 		return err
 	})
-	return plain, additions, err
+	if err != nil {
+		return "", "", err
+	}
+	references, err := e.promptSessionMetadataLocked(text)
+	return plain, joinPromptContext(additions, references), err
+}
+
+func joinPromptContext(prompt, extra string) string {
+	if prompt == "" {
+		return extra
+	}
+	if extra == "" {
+		return prompt
+	}
+	return prompt + "\n\n" + extra
+}
+
+func (e *Engine) promptSessionMetadataLocked(text string) (string, error) {
+	var references []string
+	seen := make(map[string]bool)
+	for _, part := range contracts.ParsePrompt(text) {
+		ref := part.Reference
+		if ref == nil || ref.Kind != "session" || seen[ref.ID] {
+			continue
+		}
+		seen[ref.ID] = true
+		index := e.sessionIndex(ref.ID)
+		if index < 0 || !e.state.Sessions[index].TopLevel() {
+			return "", errors.New("referenced session not found: " + ref.ID)
+		}
+		session := e.state.Sessions[index]
+		references = append(references, fmt.Sprintf("Referenced session: id=%q, name=%q, host working directory=%q. Use ReadSession to read its messages when needed.", session.ID, session.Title, session.CWD))
+	}
+	return strings.Join(references, "\n"), nil
 }

@@ -65,6 +65,27 @@ func TestToolErrorsDropImagesAndKeepDisplayText(t *testing.T) {
 	}
 }
 
+func TestCheckpointFailureLeavesToolCallPending(t *testing.T) {
+	tool := probeTool{name: "Write", execute: func(context.Context) error {
+		t.Error("tool executed before its intent was durable")
+		return nil
+	}}
+	err := executeTools(t.Context(), Options{
+		Emit:          func(Event) error { return nil },
+		Checkpointing: func() bool { return true },
+		BeforeTool: func(ctx context.Context, _ model.Call) (context.Context, func(), error) {
+			return ctx, nil, ErrToolCheckpoint
+		},
+	}, map[string]Tool{tool.name: tool}, []model.Call{{ID: "write-1", Name: tool.name, Arguments: "{}"}},
+		func(model.Message) error {
+			t.Error("failed checkpoint fabricated a tool result")
+			return nil
+		})
+	if !errors.Is(err, ErrToolCheckpoint) {
+		t.Fatalf("checkpoint failure was lost: %v", err)
+	}
+}
+
 func (t probeTool) Definition() model.Tool {
 	return model.Tool{Name: t.name, DisplayName: t.displayName}
 }

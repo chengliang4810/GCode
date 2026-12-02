@@ -85,6 +85,84 @@ func TestGeneralSettingsDoNotOfferCustomWorktreeStorage(t *testing.T) {
 	}
 }
 
+func TestGeneralSettingsWorktreeBranchPrefix(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		t.Run(fmt.Sprintf("dark-%t", dark), func(t *testing.T) {
+			app, backend := settingsTestApp(t)
+			app.section = "General"
+			app.palette = design.Palette("rcode-light", dark)
+			tt := ui.NewTester(func(c *ui.Context) {
+				c.SetTheme(app.palette.UI())
+				app.settingsView(c)
+			}, 690, 1000)
+			for _, edit := range []struct{ input, want string }{
+				{"team/task/", "team/task"}, {"bad prefix", "team/task"}, {"", ""},
+			} {
+				if err := tt.Click("Edit worktree branch prefix"); err != nil {
+					t.Fatal(err)
+				}
+				if !tt.Focused("Edit worktree branch prefix") {
+					t.Fatal("worktree branch prefix field did not receive focus")
+				}
+				tt.Key(ui.Cmd, ui.KeyA)
+				tt.Type(edit.input)
+				if edit.input == "" {
+					tt.Key(0, ui.KeyBackspace)
+				}
+				if err := tt.Click("Choose Language"); err != nil {
+					t.Fatal(err)
+				}
+				tt.Key(0, ui.KeyEscape)
+				snapshot, err := backend.Snapshot(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := snapshot.Settings.General.WorktreeBranchPrefix; got != edit.want {
+					t.Fatalf("prefix after entering %q = %q, want %q", edit.input, got, edit.want)
+				}
+			}
+		})
+	}
+}
+
+func TestGeneralSettingsAutoArchive(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		t.Run(fmt.Sprintf("dark-%t", dark), func(t *testing.T) {
+			app, backend := settingsTestApp(t)
+			app.section = "General"
+			app.palette = design.Palette("rcode-light", dark)
+			const title = "Auto-archive inactive chats"
+			tt := ui.NewTester(func(c *ui.Context) {
+				c.SetTheme(app.palette.UI())
+				app.settingsView(c)
+			}, 900, 1200)
+			if !tt.HasText(title) || !tt.HasText("Never") {
+				t.Fatal("local settings did not show the default auto-archive choice")
+			}
+			for _, option := range []struct{ label, value string }{{"7 days", "7d"}, {"Never", ""}} {
+				if err := tt.Click("Choose " + title); err != nil {
+					t.Fatal(err)
+				}
+				if err := tt.Click(option.label); err != nil {
+					t.Fatal(err)
+				}
+				snapshot, err := backend.Snapshot(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !tt.HasText(option.label) || snapshot.Settings.General.AutoArchiveAfter != option.value {
+					t.Fatalf("auto-archive choice %q was not displayed and saved", option.label)
+				}
+			}
+			app.runtimeUI.connection.ActiveURL = "http://remote.test"
+			tt.Frame()
+			if tt.HasText(title) {
+				t.Fatal("remote settings exposed the local auto-archive choice")
+			}
+		})
+	}
+}
+
 func TestCustomProviderModelsHaveIndependentCapabilities(t *testing.T) {
 	app, core := runtimeSettingsTestApp(t)
 	app.addCustomProvider()

@@ -15,7 +15,7 @@ import (
 type settingOption struct{ value, label string }
 
 func (a *App) sections() []string {
-	s := []string{"General", "Appearance", "Notifications", "Devices", "Dynamic Island", "Shortcuts"}
+	s := []string{"General", "Team templates", "Appearance", "Notifications", "Devices", "Dynamic Island", "Shortcuts"}
 	if a.state.Runtime != nil {
 		s = append(s, "Model settings", "Marketplace", "Personalization", "Plugins", "Subagents", "Skills", "Commands", "Hooks", "MCP servers")
 	} else {
@@ -37,6 +37,8 @@ func settingsIcon(section string) string {
 		return "island"
 	case "General":
 		return "settings"
+	case "Team templates":
+		return "checklist"
 	case "Appearance":
 		return "tuning"
 	case "Privacy":
@@ -150,6 +152,8 @@ func (a *App) settingsView(c *ui.Context) {
 			case "General":
 				a.generalSettings(c)
 				a.dataDirectorySettings(c)
+			case "Team templates":
+				a.teamTemplateSettings(c)
 			case "Appearance":
 				a.appearanceSettings(c)
 			case "Privacy":
@@ -516,6 +520,19 @@ func (a *App) generalSettings(c *ui.Context) {
 	a.settingsCard(c, func() {
 		a.settingsRow(c, "Language", "", func() {
 			a.settingsChoice(c, "Language", &g.Language, []settingOption{{"zh-CN", "简体中文"}, {"en", "English"}}, nil)
+		})
+		if a.runtimeUI.connection.ActiveURL == "" {
+			line(c)
+			a.settingsRow(c, "Auto-archive inactive chats", "Archive local chats after a period of inactivity.", func() {
+				a.settingsChoice(c, "Auto-archive inactive chats", &g.AutoArchiveAfter, []settingOption{
+					{"", "Never"}, {"3d", "3 days"}, {"7d", "7 days"}, {"14d", "14 days"}, {"30d", "30 days"},
+				}, nil)
+			})
+		}
+	})
+	a.settingsCard(c, func() {
+		a.settingsRow(c, "Worktree branch prefix", "Used for new worktree branches. Leave blank to use feat.", func() {
+			a.worktreeBranchPrefixSetting(c)
 		})
 	})
 	a.settingsCard(c, func() {

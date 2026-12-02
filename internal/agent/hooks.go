@@ -319,6 +319,13 @@ func (h *HookRunner) MatchesInput(input HookInput) bool {
 	return false
 }
 
+type inlineHooksKey struct{}
+
+// WithInlineHooks makes all matching hooks part of the caller's checkpoint.
+func WithInlineHooks(ctx context.Context) context.Context {
+	return context.WithValue(ctx, inlineHooksKey{}, true)
+}
+
 func (h *HookRunner) Run(ctx context.Context, input HookInput) (HookResult, error) {
 	type outcome struct {
 		result HookResult
@@ -355,6 +362,12 @@ func (h *HookRunner) Run(ctx context.Context, input HookInput) (HookResult, erro
 			if skip {
 				continue
 			}
+		}
+		if ctx.Value(inlineHooksKey{}) != nil {
+			execution, fatal := h.execute(ctx, hookTimeout(rule), rule, input)
+			h.completeOnce(rule, execution)
+			outcomes[index] = outcome{execution.Result, fatal}
+			continue
 		}
 		if rule.Async || rule.AsyncRewake {
 			// Background hooks run on the host context so they outlive the turn,
@@ -571,9 +584,10 @@ func userPromptHook(message model.Message) HookInput {
 
 type hookedTool struct {
 	Tool
-	hook         func(context.Context, HookInput) (HookResult, error)
-	callID       string
-	inputUpdated func(json.RawMessage)
+	hook          func(context.Context, HookInput) (HookResult, error)
+	callID        string
+	inputUpdated  func(json.RawMessage)
+	beforeExecute func(context.Context, json.RawMessage) error
 }
 
 // ExecuteHookedTool applies the same tool permission and hook boundary to
@@ -639,6 +653,11 @@ func (t hookedTool) Execute(ctx context.Context, cwd string, raw json.RawMessage
 	}
 	raw = prepared
 	input.ToolInput = slices.Clone(raw)
+	if t.beforeExecute != nil {
+		if err := t.beforeExecute(ctx, raw); err != nil {
+			return model.ToolOutput{}, err
+		}
+	}
 	output, toolErr := t.Tool.Execute(ctx, cwd, raw)
 	input.Event, input.ToolOutput = contracts.HookPostToolUse, output.Text
 	if output.Data != nil {

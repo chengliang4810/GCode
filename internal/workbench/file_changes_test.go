@@ -75,3 +75,37 @@ func TestUnrelatedSnapshotsReuseNetDiffAndClosedTabReleasesBuffers(t *testing.T)
 		t.Fatal("closed diff retained buffers")
 	}
 }
+
+func TestReplyDiffTabsKeepEachRepliesCapturedVersions(t *testing.T) {
+	s := New(nil, nil)
+	defer s.Close()
+
+	first := contracts.ReplyFileChange{Path: "src/file.go", HasDiff: true, Before: "original", After: "first"}
+	second := contracts.ReplyFileChange{Path: first.Path, HasDiff: true, Before: "first", After: "second"}
+	s.OpenReplyDiff("first-message", first)
+	firstTab := s.tabs[s.active]
+	firstDiff := s.diffs[firstTab.id]
+	firstDiff.Layout = editor.DiffSplit
+
+	s.OpenReplyDiff("second-message", second)
+	secondTab := s.tabs[s.active]
+	secondDiff := s.diffs[secondTab.id]
+	if s.TabCount() != 2 || firstDiff == secondDiff || secondDiff.Old.String() != "first" || secondDiff.New.String() != "second" {
+		t.Fatal("the second reply did not open its own captured versions")
+	}
+
+	s.Update(contracts.Snapshot{Changes: []contracts.Change{{
+		ID: "current", Path: first.Path, OldContent: "original", NewContent: "later edit",
+	}}})
+	s.OpenChange("current")
+	s.OpenReplyDiff("first-message", first)
+	if s.TabCount() != 3 || s.tabs[s.active] != firstTab || s.diffs[firstTab.id] != firstDiff ||
+		firstDiff.Layout != editor.DiffSplit || firstDiff.Old.String() != "original" || firstDiff.New.String() != "first" {
+		t.Fatal("reopening the first reply replaced its versions, layout or tab")
+	}
+
+	s.CloseActive()
+	if s.diffs[firstTab.id] != nil || s.diffs[secondTab.id] != secondDiff {
+		t.Fatal("closing the reply diff did not release only its own buffers")
+	}
+}

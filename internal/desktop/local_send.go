@@ -256,7 +256,7 @@ func (a *App) localSendActions(c *ui.Context, message contracts.Message) {
 	if send.failure == "" {
 		return
 	}
-	ui.Row(c.Key("send-status:" + message.RequestID)).Gap(8).AlignItems(ui.Center).Children(func() {
+	ui.Row(c.Key("send-status:"+message.RequestID)).Margin(4, 0, 0, 0).Gap(8).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, tr(c, "Send failed")).Tooltip(send.failure).
 			FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Readable(a.palette.Danger))
 		textButton(c.Key("retry-send:"+message.RequestID), tr(c, "Retry")).OnClick(func() { a.retryLocalSend(message.RequestID) })

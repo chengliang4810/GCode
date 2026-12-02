@@ -69,6 +69,10 @@ func EnabledSubagentProfiles(profiles []SubagentProfile) []SubagentProfile {
 func EffectiveSubagentProfiles(configured []SubagentProfile) []SubagentProfile {
 	profiles := DefaultSubagentProfiles()
 	for _, profile := range CloneSubagentProfiles(configured) {
+		// A saved copy of the retired built-in must not become a custom type.
+		if profile.ID == "claude" {
+			continue
+		}
 		index := slices.IndexFunc(profiles, func(candidate SubagentProfile) bool { return candidate.ID == profile.ID })
 		if index < 0 {
 			profiles = append(profiles, profile)
@@ -103,11 +107,6 @@ func DefaultSubagentProfiles() []SubagentProfile {
 			Description:             "Investigate requirements and design an implementation plan without modifying files.",
 			Prompt:                  "Inspect the relevant code and project instructions. Explain an actionable implementation plan, important files, dependencies and checks. This is a read-only planning task; do not execute changes.",
 			SkipProjectInstructions: true,
-		},
-		{
-			ID: "claude", Name: "General",
-			Description: "Handle a task with the invoking conversation's model and a separate execution context.",
-			Prompt:      "Complete the delegated task using the available tools. Preserve unrelated work, verify observable results and report evidence and limitations.",
 		},
 	}
 }

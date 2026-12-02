@@ -31,10 +31,13 @@ func TestBuiltinSubagentExecutesAfterReopeningWithNoSavedProfiles(t *testing.T) 
 		if isParent {
 			if parentCalls.Add(1) == 1 {
 				schema, _ := json.Marshal(delegationSchema(t, body))
-				for _, id := range []string{"general-purpose", "Explore", "Plan", "claude"} {
+				for _, id := range []string{"general-purpose", "Explore", "Plan"} {
 					if !strings.Contains(string(schema), `"`+id+`"`) {
 						t.Errorf("unsaved built-in %s is missing from the actual tool schema", id)
 					}
+				}
+				if strings.Contains(string(schema), `"claude"`) {
+					t.Error("retired built-in is still in the tool schema")
 				}
 				subagentCall(w, `{"description":"Investigate files","prompt":"Report the evidence.","subagent_type":"Explore"}`)
 				return

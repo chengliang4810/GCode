@@ -155,6 +155,7 @@ func (e *Engine) evictSessionLocked(id string, index int) {
 	delete(e.performance.hookTranscripts, id)
 	e.performance.hookMu.Unlock()
 	delete(e.loadedSessions, id)
+	delete(e.teamCheckpoints, id)
 	delete(e.history, id)
 	delete(e.context, id)
 	delete(e.contextMemories, id)

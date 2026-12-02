@@ -159,7 +159,7 @@ GCode 寓意「Go Code，去编码」，也代表构建它的 Go 语言。
 | 命令 | 名称、描述、参数提示、提示词；搜索、增删改、启停、刷新 | `/name 参数` 展开给模型，聊天显示原始输入；支持 `$ARGUMENTS`、从 `$0` 起的索引及声明的命名参数 |
 | 钩子 | 从共享事件定义生成事件目录；command/http/prompt/agent/mcp_tool，匹配、参数、超时、异步、条件及失败策略 | 使用 Claude 事件/输入输出契约执行；不支持的事件/类型组合明确提示并由执行器跳过 |
 
-内置子智能体类型为 `general-purpose`、`Explore`、`Plan`、`claude`。
+内置子智能体类型为 `general-purpose`、`Explore`、`Plan`。
 Explore 与 Plan 保持只读工具边界，自定义类型仍支持独立增删改。
 插件中的 `sonnet`、`opus`、`haiku` 和 `inherit` 在当前执行上下文中继承模型；
 明确指定子智能体类型时，优先采用用户为该类型保存的模型配置。
@@ -219,7 +219,7 @@ Stop/SubagentStop 的阻止或附加上下文会继续执行，连续最多 8 �
 | `user-resources.json` | 用户技能/命令目录及正文元数据、MCP 私有配置 |
 | `skills/<ID>/SKILL.md` 与支持文件 | 导入或编辑后的技能文件 |
 
-输入框 `/`、`@`、`$` 候选与引用的发送、排队和渲染语义见
+输入框 `/`、`@` 候选与引用的发送、排队和渲染语义见
 [输入框命令与资源引用](prompt-references.md)。
 
 原有 `mcp.json`、`prompts/` 及项目 `.agents/prompts`、
@@ -233,6 +233,7 @@ Stop/SubagentStop 的阻止或附加上下文会继续执行，连续最多 8 �
 不会改变这些配置路径，也不会复制旧数据。切换在重启后生效，新会话使用新根，
 已有会话的续聊、执行和附件继续写入其原有根。工作树目录不再单独设置，
 新建工作树统一位于 `<运行数据根>/worktrees/<项目名>/<短ID>`。
+在「设置 → 通用 → 工作树分支前缀」可以修改新建工作树的分支名开头。默认是 `feat`，例如 `feat/<短ID>`。填写 `team/task` 后，新分支会使用 `team/task/<短ID>`。
 项目名取实际 Git 仓库根文件夹名（安全处理特殊字符），不随显示名或会话标题改变；
 短ID仍为 12 位随机小写字母数字。只影响新建，已有/复用工作树保持原路径，不搬迁。
 不在参考仓库或其他项目写入用户配置。
@@ -257,9 +258,13 @@ ZCode 当前代码与其诊断文档有两处明确不一致：
   `bootstrap/src/custom-command-prompt.ts:41–69` 在存在 executionPort 时执行展开。
 
 参考的命令服务列表先项目后用户，而 CLI 实际发现先用户后项目。
-当前按 Claude 公开规则解析项目 `.claude/skills`、`.claude/commands`、
-`.claude/agents`。项目 `.agents/skills` 也使用同一技能加载机制；
-同名项目技能以 `.claude/skills` 为准，项目同名资源覆盖个人资源。
+每次准备运行时，自动扫描个人 `~/.agents/skills/<名称>/SKILL.md` 和项目
+`.agents/skills/<名称>/SKILL.md`。项目技能优先于个人技能，项目内的
+`.claude/skills` 继续优先于 `.agents/skills`。
+子智能体从固定配置目录的 `agents/*.md`（默认 `~/.gcode/agents/*.md`）
+和项目 `.agents/agents/*.md` 自动加载。项目 `.claude/agents` 作为兼容来源，
+同名时项目 `.agents/agents` 优先，其次是项目 `.claude/agents`，最后是全局文件。
+已保存的子智能体设置仍可按同一 ID 覆盖文件定义。项目 `.claude/commands` 继续加载命令。
 插件资源使用插件命名空间。
 旧文档中的“只有用户级目录”“不支持动态 shell”“七个事件”和一基参数占位
 已经不符合本次实现，上文已同步修正。历史验收日期下的结果仍只对应当时版本。

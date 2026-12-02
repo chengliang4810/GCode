@@ -587,6 +587,10 @@ func lockAt(directory, name string) (*os.File, error) {
 // WriteJSON replaces one application-owned file after flushing its contents.
 func WriteJSON(path string, value any) error { return writeJSON(path, value) }
 
+// ErrReplacementNotSynced means rename succeeded but synchronizing its parent
+// failed. Either generation can survive a crash; keep both sets of dependencies.
+var ErrReplacementNotSynced = errors.New("replacement directory entry could not be synchronized")
+
 func writeJSON(path string, value any) error {
 	data, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {

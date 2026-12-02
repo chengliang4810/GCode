@@ -57,7 +57,8 @@ choice/switch; a deleted ref produces an error instead of choosing another branc
 - `reuseWorktree` verifies the path, branch and optional identity against Git's
   registered worktrees in that repository.
 - `newWorktree` resolves the requested base to a commit (`HEAD` when empty), then
-  runs `git worktree add -b` with a unique `feat/` branch. Its path is always
+  runs `git worktree add -b` with a unique branch named `<prefix>/<short-id>`.
+  The General setting for the worktree branch prefix defaults to `feat`. Its path is always
   `<host-data-directory>/worktrees/<project-name>/<short-id>`; there is no custom
   worktree directory setting. The project name comes from the actual Git checkout
   root folder, not the project display name or conversation title. Unicode letters,

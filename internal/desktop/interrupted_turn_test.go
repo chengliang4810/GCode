@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"testing"
+	"time"
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
@@ -29,30 +30,81 @@ func TestInterruptedMessageEditor(t *testing.T) {
 			a.draft = "Unrelated draft"
 			tt := ui.NewTester(func(c *ui.Context) {
 				c.SetTheme(a.palette.UI())
-				a.userMessage(c, original)
-				a.interruptedMessageDialog(c)
+				message := original
+				if theme == "dark" {
+					message.ID = "side:" + message.SessionID + ":" + message.ID
+				}
+				now := c.Now().Local()
+				message.CreatedAt = time.Date(now.Year(), now.Month(), now.Day(), 15, 26, 0, 0, now.Location())
+				a.userMessage(c, message)
+				a.userMessageEditDialog(c)
 			}, 360, 500)
+			at, hasTime := tt.Find("15:26")
+			copyButton, hasCopy := tt.Find("Copy message")
+			editButton, hasEdit := tt.Find("Edit message")
+			if !hasTime || !hasCopy || !hasEdit || at.X+at.W > copyButton.X || copyButton.X+copyButton.W > editButton.X {
+				t.Fatalf("incorrect footer layout: time=%+v copy=%+v edit=%+v", at, copyButton, editButton)
+			}
+			size := design.Controls().InlineIconButtonSize
+			if copyButton.W != size || copyButton.H != size || editButton.W != size || editButton.H != size || copyButton.Y != editButton.Y {
+				t.Fatalf("action sizes or alignment differ: copy=%+v edit=%+v", copyButton, editButton)
+			}
+			bubble, hasBubble := tt.Find("Original question")
+			if !hasBubble {
+				t.Fatal("missing user bubble")
+			}
+			idle := tt.Image()
+			hasVisibleTime := func() bool {
+				current := tt.Image()
+				for y := int(at.Y); y < int(at.Y+at.H); y++ {
+					for x := int(at.X); x < int(at.X+at.W); x++ {
+						if current.RGBAAt(x, y) != idle.RGBAAt(x, y) {
+							return true
+						}
+					}
+				}
+				return false
+			}
+			tt.Move(bubble.X+bubble.W/2, bubble.Y+bubble.H/2)
+			if !hasVisibleTime() {
+				t.Fatal("hovering over the bubble did not reveal the actions")
+			}
+			tt.Move(at.X+at.W/2, at.Y+at.H/2)
+			if !hasVisibleTime() {
+				t.Fatal("moving to the action row hid it")
+			}
+			tt.Move(5, at.Y+at.H/2)
+			if hasVisibleTime() {
+				t.Fatal("the action row remained visible after the pointer left")
+			}
+			tt.Move(bubble.X+bubble.W/2, bubble.Y+bubble.H/2)
+			if err := tt.Click("Copy message"); err != nil {
+				t.Fatal(err)
+			}
+			if got := tt.Clipboard(); got != "Original question" {
+				t.Fatalf("clipboard = %q", got)
+			}
 			if err := tt.Click("Edit message"); err != nil {
 				t.Fatal(err)
 			}
-			if a.interruptedEditor.text != "Original question" {
-				t.Fatalf("incorrect prefilled text: %q", a.interruptedEditor.text)
+			if a.messageEditor.text != "Original question" {
+				t.Fatalf("incorrect prefilled text: %q", a.messageEditor.text)
 			}
 			if err := tt.Click("Cancel"); err != nil {
 				t.Fatal(err)
 			}
-			if a.interruptedEditor.open || a.state.Messages[a.sessionID][i].ID != original.ID {
+			if a.messageEditor.open || a.state.Messages[a.sessionID][i].ID != original.ID {
 				t.Fatal("cancel changed history")
 			}
 			if err := tt.Click("Edit message"); err != nil {
 				t.Fatal(err)
 			}
-			a.interruptedEditor.text = "Revised input"
+			a.messageEditor.text = "Revised input"
 			if err := tt.Click("Replace and resend"); err != nil {
 				t.Fatal(err)
 			}
-			if a.interruptedEditor.open || a.draft != "Unrelated draft" {
-				t.Fatalf("unexpected editor or draft state: %+v", a.interruptedEditor)
+			if a.messageEditor.open || a.draft != "Unrelated draft" {
+				t.Fatalf("unexpected editor or draft state: %+v", a.messageEditor)
 			}
 			messages = a.state.Messages[a.sessionID]
 			if messages[i].ID == original.ID || messages[i].Blocks[0].Text != "Revised input" {

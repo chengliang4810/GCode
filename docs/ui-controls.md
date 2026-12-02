@@ -43,7 +43,7 @@
 设置文本框和选择器；修改 `SwitchWidth` / `SwitchHeight` 会同时更新普通设置、
 集成设置、供应商与资源列表开关。开关绘制按统一尺寸缩放。
 通用设置的「调用轨迹」复用共享开关，默认关闭，与「记录原始模型请求和响应」独立。
-开启后，对话标题和侧栏会话的右键菜单才显示「调用轨迹」；关闭时移除所有工作区中的轨迹标签，
+开启后，侧栏对话右键菜单直接显示「调用轨迹」；关闭时移除所有工作区中的轨迹标签，
 清空桌面已加载的轨迹，并丢弃尚未返回的读取结果。重新开启不会自动恢复标签。
 底部提问面板使用 `controlQuestionOption`（基于 `controlRowButton`）、
 `controlTextArea`、`textButton` 和 `primaryButton`；选项的内边距、圆角、字号和
@@ -164,6 +164,9 @@ FillWidth、Margin 等内容/行为/布局属性。禁止在页面覆写控件�
 
 会话表格的浮动横向滚动条使用共享 `controlHorizontalScrollbar`，尺寸在 `Controls()` 的
 `ScrollbarHeight`、`ScrollbarMinThumb` 统一定义，保留原生滑块键盘、拖动和可访问范围。
+表格卡片在鼠标悬停时将工具栏浮在表格右上角，窄栏只显示图标。
+工具栏可将 Markdown 表格追加到对话草稿、打开全屏尺寸的表格预览或下载包含全部行列的 PNG。
+「下载」菜单提供 CSV 和 PNG 两种格式。表格右键菜单提供复制 Markdown 和宽度切换。
 
 主对话区的消息导航条使用共享 `controlMessageRailTick` 与 `controlMessageRailPreview`，
 几何在 `MessageRail()` 统一定义；宽度门槛、消息分桶和列表定位见 `message-rail.md`。
@@ -189,7 +192,7 @@ FillWidth、Margin 等内容/行为/布局属性。禁止在页面覆写控件�
 主对话和侧聊使用同一套规则。
 口径与证据见 `conversation-metrics.md`。
 
-耗时显示遵循 `AGENTS.md` 的整秒规范，唯一格式化入口为
+耗时显示遵循 [MyGo 技能的 GCode UI 规则](../.agents/skills/mygo-maintenance/references/gcode-ui.md)中的整秒规范，唯一格式化入口为
 `internal/i18n/format.go` 的 `Duration`。覆盖主对话与侧聊、回复、智能体、
 运行状态、“已工作”记录、目标、用量统计及其详情和悬停提示；
 日历时间、相对日期及原始诊断数据保留各自语义。
@@ -292,7 +295,7 @@ Windows 窗口通过 `mygo.WindowOptions.HideWindowButtons` 隐藏系统标题�
 
 ## 新增与编辑弹窗
 
-默认交互及供应商设置例外以 `AGENTS.md` 为准。实现复用 `settings_dialogs.go` 的
+默认交互及供应商设置例外见[MyGo 技能的 GCode UI 规则](../.agents/skills/mygo-maintenance/references/gcode-ui.md)。实现复用 `settings_dialogs.go` 的
 `settingsEditorDialog`：正文位于内部滚动区，操作按钮通过固定底栏传入；
 保存期间禁用输入和操作，并阻止 Esc、背景点击及关闭按钮丢弃待保存草稿。
 

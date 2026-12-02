@@ -191,10 +191,14 @@ type Call struct {
 }
 
 type Image struct {
-	MIME           string `json:"mime"`
-	Data           string `json:"data"`
-	Width          int    `json:"width,omitempty"`
-	Height         int    `json:"height,omitempty"`
+	MIME   string `json:"mime"`
+	Data   string `json:"data"`
+	Width  int    `json:"width,omitempty"`
+	Height int    `json:"height,omitempty"`
+	// BlobSHA256 and BlobSize refer to prepared bytes in the session's data
+	// root. The host resolves them before passing a history to the agent.
+	BlobSHA256     string `json:"blobSha256,omitempty"`
+	BlobSize       int64  `json:"blobSize,omitempty"`
 	hashSource     imageContent
 	dataHash       string
 	diagnosticHash string
@@ -217,6 +221,7 @@ type ToolOutput struct {
 
 // Message is execution history, not a reconstruction from display summaries.
 type Message struct {
+	TeamMessageID string `json:"teamMessageId,omitempty"`
 	// ContextRef is a stable host-owned context-management reference.
 	// Provider adapters never serialize this field.
 	ContextRef string `json:"contextRef,omitempty"`

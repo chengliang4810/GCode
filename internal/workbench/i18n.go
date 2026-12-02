@@ -21,7 +21,7 @@ func (s *State) tabTitle(tab surface) string {
 		return s.t("Call trajectory") + ": " + tab.title
 	case "goal":
 		return s.t("Goal") + ": " + tab.title
-	case "files", "changes", "history", "picker", "terminal", "background-tasks", "session-agents":
+	case "files", "changes", "history", "picker", "terminal", "background-tasks", "session-agents", "team":
 		return s.t(tab.title)
 	}
 	return tab.title

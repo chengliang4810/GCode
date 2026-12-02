@@ -27,6 +27,7 @@ type capabilitySettingsState struct {
 	skillDetailsOpen, skillImportOpen      bool
 	skill                                  contracts.UserSkill
 	skillImport                            string
+	skillPreview                           skillPreviewState
 	commandOpen                            bool
 	command                                contracts.UserCommand
 	hookOpen                               bool

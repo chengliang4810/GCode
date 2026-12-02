@@ -11,6 +11,7 @@ func (e *Engine) reconcileSessionLocked(sessionID string) {
 	}
 	dirty := false
 	session := &e.state.Sessions[index]
+	teamTurn := e.hasRecoverableTeamTurnLocked(sessionID)
 	if session.ModelRetry != nil {
 		session.ModelRetry = nil
 		dirty = true
@@ -69,7 +70,7 @@ func (e *Engine) reconcileSessionLocked(sessionID string) {
 		}
 		for j := range messages[i].Blocks {
 			block := &messages[i].Blocks[j]
-			if block.Question != nil && !block.Question.Resolved {
+			if block.Question != nil && !block.Question.Resolved && !teamTurn {
 				block.Question.Resolved = true
 				dirty = true
 			}
@@ -85,6 +86,13 @@ func (e *Engine) reconcileSessionLocked(sessionID string) {
 		}
 	}
 	e.state.Messages[sessionID] = messages
+	if teamTurn {
+		e.reconcileTeamToolDisplaysLocked(sessionID)
+		if dirty {
+			e.markSessionDirtyLocked(sessionID)
+		}
+		return
+	}
 	history := closeInterruptedCalls(e.history[sessionID])
 	if len(history) != len(e.history[sessionID]) {
 		dirty = true

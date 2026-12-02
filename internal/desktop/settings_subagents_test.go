@@ -18,7 +18,7 @@ func TestSubagentBuiltinsRemainVisibleWithoutSavedProfiles(t *testing.T) {
 		c.SetTheme(app.palette.UI())
 		app.subagentSettings(c)
 	}, 1000, 800)
-	for _, name := range []string{"General purpose", "Explore"} {
+	for _, name := range []string{"general-purpose", "Explore", "Plan"} {
 		if !tt.HasText(name) {
 			t.Errorf("built-in subagent %q is missing without saved overrides", name)
 		}
@@ -26,7 +26,7 @@ func TestSubagentBuiltinsRemainVisibleWithoutSavedProfiles(t *testing.T) {
 			t.Error("built-in profile has a delete action")
 		}
 	}
-	if err := tt.Click("Enable General purpose"); err != nil {
+	if err := tt.Click("Enable general-purpose"); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, _ := core.Snapshot(context.Background())
@@ -35,6 +35,12 @@ func TestSubagentBuiltinsRemainVisibleWithoutSavedProfiles(t *testing.T) {
 	}
 	if err := tt.Click("Edit subagent Explore"); err != nil {
 		t.Fatal(err)
+	}
+	if !tt.HasText("Subagent type ID  Explore") {
+		t.Fatal("built-in editor does not show its type ID")
+	}
+	if _, editable := tt.Find("Subagent name"); editable {
+		t.Fatal("built-in editor exposes an editable name")
 	}
 	app.runtimeUI.subagent.Description = "Inspect the evidence."
 	app.runtimeUI.subagent.Prompt = "Use read tools and report paths."
@@ -49,9 +55,9 @@ func TestSubagentBuiltinsRemainVisibleWithoutSavedProfiles(t *testing.T) {
 	app.state.Settings.General.Language = "zh-CN"
 	app.route, app.section = "settings", "Subagents"
 	tt = ui.NewTester(app.View, 1180, 900)
-	for _, text := range []string{"通用智能体", "探索智能体", "内置"} {
+	for _, text := range []string{"general-purpose", "Explore", "Plan", "内置", "Inspect the evidence.", "Implement, investigate or verify an independent coding task."} {
 		if !tt.HasText(text) {
-			t.Errorf("missing localized built-in text %q", text)
+			t.Errorf("missing built-in text %q", text)
 		}
 	}
 }
@@ -90,20 +96,20 @@ func TestSubagentProfileModelSwitchAndInheritance(t *testing.T) {
 			t.Fatalf("built-in model = %+v, want %+v", profile.Model, want)
 		}
 	}
-	click("Subagent model General purpose")
+	click("Subagent model general-purpose")
 	if _, expanded := tt.Find("Subagent model user/first"); expanded {
 		t.Fatal("inheriting the conversation model should not expand the first provider")
 	}
 	click("My provider")
 	click("Subagent model user/first")
 	assertBuiltinModel(&contracts.ModelSelection{ModelID: "user/first", Reasoning: "Max"})
-	click("Subagent reasoning level General purpose")
+	click("Subagent reasoning level general-purpose")
 	click("Subagent reasoning level High")
 	assertBuiltinModel(&contracts.ModelSelection{ModelID: "user/first", Reasoning: "High"})
-	click("Subagent model General purpose")
+	click("Subagent model general-purpose")
 	click("Choose Inherit conversation model")
 	assertBuiltinModel(nil)
-	if _, ok := tt.Find("Subagent reasoning level General purpose"); ok {
+	if _, ok := tt.Find("Subagent reasoning level general-purpose"); ok {
 		t.Fatal("inherited built-in model exposed a reasoning picker")
 	}
 

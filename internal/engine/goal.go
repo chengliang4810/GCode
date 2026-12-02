@@ -81,15 +81,14 @@ func (e *Engine) goalCommandLocked(command contracts.Command) error {
 		}
 		var selected strings.Builder
 		for _, ref := range command.Goal.References {
-			if ref.Kind != "skill" && ref.Kind != "mcp" {
-				return errors.New("goal references must be skills or MCP servers")
-			}
-			if !resourceIDPattern.MatchString(ref.ID) {
+			markup := ref.Markdown()
+			parts := contracts.ParsePrompt(markup)
+			if ref.Kind == "command" || len(parts) != 1 || parts[0].Reference == nil || *parts[0].Reference != ref {
 				return errors.New("invalid goal resource reference ID")
 			}
-			selected.WriteString(ref.Markdown() + " ")
+			selected.WriteString(markup + " ")
 		}
-		_, instructions, err := e.promptResourcesLocked(selected.String())
+		_, instructions, err := e.promptResourcesLocked("/goal " + selected.String())
 		if err != nil {
 			return err
 		}

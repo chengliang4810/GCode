@@ -17,7 +17,7 @@ func (s *Server) ensureIntegrationsLocked() {
 	for _, device := range s.state.Devices {
 		for _, p := range s.state.Providers {
 			installed := (p.ID == "claude" || p.ID == "openai") && device.Status == "connected"
-			d := contracts.ProviderDetails{TargetID: device.ID, ProviderID: p.ID, Installed: installed, CanInstall: device.Current, Enabled: p.Enabled, InstallState: "idle", Version: "1.0.0", LatestVersion: "1.0.0", UpdateState: "idle", UpdatePolicy: "notify", DollarSkills: true, SeparateSlash: true, NativeSubagents: true, CanSwitchSubagents: p.ID == "claude" || p.ID == "openai", AccountsState: contracts.LoadReady, LoginKind: "browser"}
+			d := contracts.ProviderDetails{TargetID: device.ID, ProviderID: p.ID, Installed: installed, CanInstall: device.Current, Enabled: p.Enabled, InstallState: "idle", Version: "1.0.0", LatestVersion: "1.0.0", UpdateState: "idle", UpdatePolicy: "notify", NativeSubagents: true, CanSwitchSubagents: p.ID == "claude" || p.ID == "openai", AccountsState: contracts.LoadReady, LoginKind: "browser"}
 			if p.ID == "claude" {
 				d.LoginKind = "code"
 				d.Version = "2.1.31"
@@ -64,7 +64,7 @@ func (s *Server) ensureIntegrationsLocked() {
 	s.regenerateCloudUsageLocked("7d")
 	for _, p := range s.state.Providers {
 		if p.ID == "claude" || p.ID == "openai" {
-			s.state.Integrations.Providers = append(s.state.Integrations.Providers, contracts.ProviderDetails{ProviderID: p.ID, TargetID: "cloud-1", Installed: true, Enabled: true, AccountsState: contracts.LoadReady, LoginKind: "browser", DollarSkills: true, SeparateSlash: true, UpdatePolicy: "off"})
+			s.state.Integrations.Providers = append(s.state.Integrations.Providers, contracts.ProviderDetails{ProviderID: p.ID, TargetID: "cloud-1", Installed: true, Enabled: true, AccountsState: contracts.LoadReady, LoginKind: "browser", UpdatePolicy: "off"})
 		}
 	}
 	if v.Cloud.State == "ready" {

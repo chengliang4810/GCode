@@ -14,10 +14,14 @@ import (
 func TestTranscriptContinuationJoinsOnlyAdjacentTurn(t *testing.T) {
 	first := contracts.Message{ID: "first", TurnID: "turn", Role: "assistant", Blocks: []contracts.Block{{ID: "thought", Kind: "reasoning", Text: "Check geometry"}}, Streaming: true}
 	second := contracts.Message{ID: "second", TurnID: "turn", ContinuationOf: "first", Role: "assistant", Blocks: []contracts.Block{{ID: "reply", Kind: "text", Text: "Done"}}, DurationMS: 9200}
+	second.FileChanges = []contracts.ReplyFileChange{{Path: "changed.go"}}
 	user := contracts.Message{ID: "user", Role: "user"}
 	joined := transcriptEntries([]contracts.Message{first, second, user, second})
 	if len(joined) != 3 || len(joined[0].Blocks) != 2 || joined[0].ID != first.ID || joined[0].Streaming || joined[0].DurationMS != 9200 {
 		t.Fatalf("joined entry lost timeline identity or completion: %+v", joined)
+	}
+	if !slices.Equal(joined[0].FileChanges, second.FileChanges) {
+		t.Fatalf("joined entry lost the final file summary: %+v", joined[0])
 	}
 	joined[0].Blocks[0].Text = "changed view"
 	if first.Blocks[0].Text != "Check geometry" {

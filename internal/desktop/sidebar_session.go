@@ -1,10 +1,26 @@
 package desktop
 
 import (
+	"gcode/internal/assets"
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
+
+var sidebarSessionMenuIcons = func() map[string]*mygo.MenuIcon {
+	icons := make(map[string]*mygo.MenuIcon)
+	for _, name := range []string{
+		"pen", "pin", "folder", "minus", "git-branch", "laptop", "worktree", "copy",
+		"document", "tag", "list", "archive-minimalistic", "trash-bin-minimalistic",
+	} {
+		menuIcon, err := mygo.NewMenuIconSVG(assets.Icon(name), true)
+		if err == nil {
+			icons[name] = menuIcon
+		}
+	}
+	return icons
+}()
 
 func (a *App) sessionRow(c *ui.Context, session contracts.Session) {
 	c.Key("sidebar-session:" + session.ID)
@@ -23,74 +39,87 @@ func (a *App) sessionRow(c *ui.Context, session contracts.Session) {
 		}
 	})
 	row.ContextMenu(func(menu *ui.Menu) {
-		if menu.Item(tr(c, "Rename")).Chosen() {
+		if menu.Item(tr(c, "Rename")).Icon(sidebarSessionMenuIcons["pen"]).Chosen() {
 			a.startSidebarRename(session.ID)
 		}
 		pinLabel := "Pin"
 		if session.Pinned {
 			pinLabel = "Unpin"
 		}
-		if menu.Item(tr(c, pinLabel)).Chosen() {
+		if menu.Item(tr(c, pinLabel)).Icon(sidebarSessionMenuIcons["pin"]).Chosen() {
 			pin := !session.Pinned
 			target := session
 			target.Pinned = pin
 			a.revealSidebarSession(target)
 			a.dispatch(contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: session.ID, Pinned: &pin}})
 		}
-		if menu.Item(tr(c, "Archive")).Chosen() {
-			a.archiveSidebarSession(session.ID)
-		}
-		if a.canBranchSession(session) {
-			if menu.Item(tr(c, "Branch chat")).Chosen() {
-				a.branchSession(session, false)
-			}
-			if menu.Item(tr(c, "Branch chat in a new worktree")).Disabled(!a.canBranchSessionWorktree(session)).Chosen() {
-				a.branchSession(session, true)
-			}
-		}
-		if menu.Item(tr(c, "Copy title")).Chosen() {
-			c.Services().WriteClipboard(session.Title)
-		}
-		if menu.Item(tr(c, "Copy session ID")).Chosen() {
-			c.Services().WriteClipboard(session.ID)
-		}
-		if menu.Item(tr(c, "Copy branch")).Disabled(session.Branch == "").Chosen() {
-			c.Services().WriteClipboard(session.Branch)
-		}
 		if len(a.state.SessionGroups) > 0 || session.GroupID != "" {
 			menu.Submenu(tr(c, "Move to group"), func(menu *ui.Menu) {
 				for _, group := range a.orderedSessionGroups() {
 					group := group
-					if menu.Item(group.Title).Checked(session.GroupID == group.ID).Chosen() {
+					if menu.Item(group.Title).Icon(sidebarSessionMenuIcons["folder"]).Checked(session.GroupID == group.ID).Chosen() {
 						a.assignSidebarSessionGroup(session.ID, group.ID)
 					}
 				}
-				if menu.Item(tr(c, "Remove from group")).Disabled(session.GroupID == "").Chosen() {
+				if session.GroupID != "" && menu.Item(tr(c, "Remove from group")).Icon(sidebarSessionMenuIcons["minus"]).Chosen() {
 					a.assignSidebarSessionGroup(session.ID, "")
 				}
-			})
+			}).Icon(sidebarSessionMenuIcons["folder"])
 		}
-		unreadLabel := "Mark unread"
-		if session.Unread {
-			unreadLabel = "Mark read"
+		menu.Separator()
+		if a.canBranchSession(session) {
+			if a.canBranchSessionWorktree(session) {
+				menu.Submenu(tr(c, "Branch chat"), func(menu *ui.Menu) {
+					if menu.Item(tr(c, "Branch chat")).Icon(sidebarSessionMenuIcons["laptop"]).Chosen() {
+						a.branchSession(session, false)
+					}
+					if menu.Item(tr(c, "Branch chat in a new worktree")).Icon(sidebarSessionMenuIcons["worktree"]).Chosen() {
+						a.branchSession(session, true)
+					}
+				}).Icon(sidebarSessionMenuIcons["git-branch"])
+			} else if menu.Item(tr(c, "Branch chat")).Icon(sidebarSessionMenuIcons["git-branch"]).Chosen() {
+				a.branchSession(session, false)
+			}
 		}
-		if menu.Item(tr(c, unreadLabel)).Chosen() {
-			value := !session.Unread
-			a.dispatch(contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: session.ID, Unread: &value}})
-		}
-		if a.state.Settings.General.CallTrajectoryEnabled && menu.Item(tr(c, "Call trajectory")).Chosen() {
+		menu.Submenu(tr(c, "Copy"), func(menu *ui.Menu) {
+			services := c.Services()
+			if menu.Item(tr(c, "Copy title")).Icon(sidebarSessionMenuIcons["document"]).Chosen() {
+				services.WriteClipboard(session.Title)
+			}
+			if menu.Item(tr(c, "Copy session ID")).Icon(sidebarSessionMenuIcons["tag"]).Chosen() {
+				services.WriteClipboard(session.ID)
+			}
+			if menu.Item(tr(c, "Copy session link")).Icon(sidebarSessionMenuIcons["copy"]).Chosen() {
+				ref := contracts.PromptReference{Kind: "session", ID: session.ID, Label: session.Title}
+				services.WriteClipboard(ref.Markdown())
+			}
+			if session.Branch != "" && menu.Item(tr(c, "Copy branch")).Icon(sidebarSessionMenuIcons["git-branch"]).Chosen() {
+				services.WriteClipboard(session.Branch)
+			}
+		}).Icon(sidebarSessionMenuIcons["copy"])
+		if a.state.Settings.General.CallTrajectoryEnabled && menu.Item(tr(c, "Call trajectory")).Icon(sidebarSessionMenuIcons["list"]).Chosen() {
 			a.openModelTrajectory(session.ID)
 		}
 		menu.Separator()
-		if menu.Item(tr(c, "Delete")).Chosen() {
+		if menu.Item(tr(c, "Archive")).Icon(sidebarSessionMenuIcons["archive-minimalistic"]).Chosen() {
+			a.archiveSidebarSession(session.ID)
+		}
+		menu.Separator()
+		if menu.Item(tr(c, "Delete")).Icon(sidebarSessionMenuIcons["trash-bin-minimalistic"]).Chosen() {
 			a.sidebarUI.deleteID = session.ID
 			a.sidebarUI.deleteOpen = true
 		}
 	})
+	team, hasTeam := a.teamForSession(session.ID)
+	if hasTeam {
+		row.Label(session.Title + ", " + tr(c, "Team") + ": " + tr(c, teamStatusLabel(team.Status)))
+	}
 	row.Children(func() {
 		ui.Row(c).FillWidth().Height(design.Sidebar().RowHeight).Gap(8).MinWidth(0).AlignItems(ui.Center).Children(func() {
 			ui.Box(c).Width(design.Sidebar().ConversationLeadingWidth).Shrink(0).Center().Children(func() {
-				if foldedActivity(session) != sidebarActivityNone || session.Unread {
+				if hasTeam {
+					a.sidebarTeamStatus(c, team)
+				} else if foldedActivity(session) != sidebarActivityNone || session.Unread {
 					a.sidebarStatusGlyph(c, session)
 				}
 			})
@@ -110,6 +139,9 @@ func (a *App) sessionRow(c *ui.Context, session contracts.Session) {
 	// The compact row shows the title only; location, branch and activity
 	// surface in the shared hover card.
 	infos := []sidebarHoverInfo{{Icon: "folder", Text: a.projectNameFor(session.ProjectID) + " @ " + a.deviceNameFor(session.DeviceID)}}
+	if hasTeam {
+		infos = append(infos, sidebarHoverInfo{Icon: "bot", Text: tr(c, "Team") + ": " + tr(c, teamStatusLabel(team.Status))})
+	}
 	if session.Branch != "" {
 		infos = append(infos, sidebarHoverInfo{Icon: "git-branch", Text: session.Branch, Mono: true})
 	}

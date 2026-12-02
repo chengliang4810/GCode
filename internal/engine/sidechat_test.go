@@ -127,13 +127,18 @@ func TestSideChatSnapshotIsHiddenIndependentAndPersistent(t *testing.T) {
 	beforeHistory := model.CloneMessages(core.history[side.ID])
 	beforeContext := model.CloneMessages(core.context[side.ID])
 	core.history[parent.ID][1].Calls[0].Name = "changed-parent"
-	core.context[parent.ID][2].Images[0].Data = "changed-parent"
+	core.context[parent.ID][2].Images[0].Width = 128
 	core.history[parent.ID] = append(core.history[parent.ID], model.Message{Role: "user", Text: "later parent input"})
 	if !reflect.DeepEqual(core.history[side.ID], beforeHistory) || !reflect.DeepEqual(core.context[side.ID], beforeContext) {
 		t.Fatal("parent changes mutated the side chat snapshot")
 	}
-	core.history[side.ID][2].Images[0].Data = "changed-child"
-	if core.history[parent.ID][2].Images[0].Data != "original" || core.context[side.ID][2].Images[0].Data != "original" {
+	core.history[side.ID][2].Images[0].Width = 256
+	sideContext, err := core.executionImages(side.StorageRootID, core.context[side.ID])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if core.history[parent.ID][2].Images[0].Width != 0 || sideContext[2].Images[0].Width != 0 ||
+		core.history[parent.ID][2].Images[0].Data != "original" || sideContext[2].Images[0].Data != "original" {
 		t.Fatal("side chat mutations leaked into parent or execution context")
 	}
 	if err = core.Execute(ctx, contracts.Command{Kind: "session.sidechat", SessionID: parent.ID, RequestID: "side-once"}); err != nil {

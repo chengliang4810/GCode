@@ -103,8 +103,16 @@ func TestDesktopLocalTranscriptEditLineCounts(t *testing.T) {
 				t.Fatal(err)
 			}
 			groupID := ""
+			summaryID := ""
 			changes := map[string]*contracts.Change{}
 			for _, message := range snapshot.Messages[sessionID] {
+				if len(message.FileChanges) > 0 {
+					if summaryID != "" || message.Streaming || len(message.FileChanges) != 2 ||
+						message.FileChanges[0].Path != filename || message.FileChanges[1].Path != "new_file.go" {
+						t.Fatalf("unexpected reply file summary: %+v", message.FileChanges)
+					}
+					summaryID = message.ID
+				}
 				for _, block := range message.Blocks {
 					if block.Tool != nil && groupID == "" {
 						groupID = message.ID + ":activity:" + block.ID
@@ -114,7 +122,7 @@ func TestDesktopLocalTranscriptEditLineCounts(t *testing.T) {
 					}
 				}
 			}
-			if groupID == "" || requests.Load() != 3 {
+			if groupID == "" || summaryID == "" || requests.Load() != 3 {
 				t.Fatalf("missing completed real tools: group=%q requests=%d", groupID, requests.Load())
 			}
 			if edit, write := changes["edit-lines"], changes["write-lines"]; edit == nil || write == nil ||
@@ -145,6 +153,24 @@ func TestDesktopLocalTranscriptEditLineCounts(t *testing.T) {
 			app.waitKey("activity-diff-viewport:" + editRow)
 			app.capture("expanded-edit-diff")
 			app.act("activity-item-toggle:"+editRow, "press", "")
+			app.act("activity-toggle:"+groupID, "press", "")
+			entryID, _, _ := strings.Cut(groupID, ":activity:")
+			summaryKey := "reply-file-summary-toggle:" + entryID
+			if node := app.waitKey(summaryKey); node.Label != "2 个文件已更改" {
+				t.Fatalf("unexpected file summary label: %q", node.Label)
+			}
+			app.act(summaryKey, "press", "")
+			fileKey := entryID + ":" + filename
+			app.waitKey("reply-file-open:" + fileKey)
+			app.waitKey("reply-file-open:" + entryID + ":new_file.go")
+			app.act("reply-file-open:"+fileKey, "press", "")
+			app.waitKey("reply-diff:reply:" + fileKey)
+			app.waitKey("workspace-diff:reply:" + fileKey)
+			app.waitKey("reply-file-open:" + fileKey)
+			app.capture("reply-file-workspace-diff")
+			secondFileKey := entryID + ":new_file.go"
+			app.act("reply-file-open:"+secondFileKey, "press", "")
+			app.waitKey("workspace-diff:reply:" + secondFileKey)
 		})
 	}
 }

@@ -26,13 +26,20 @@ import (
 )
 
 type Options struct {
-	ToolGuard ToolGuard
-	Storage   *storage.Store
-	Client    *model.Client
-	Catalog   *modelcatalog.Cache
+	LocalDesktop bool
+	ToolGuard    ToolGuard
+	Storage      *storage.Store
+	Client       *model.Client
+	Catalog      *modelcatalog.Cache
 }
 
 type activeRun struct {
+	teamIntent     bool
+	teamInput      string
+	teamMessageID  string
+	teamAuthorized bool
+	teamCallID     string
+
 	messageID    string
 	messageIndex int
 	textBlocks   [2]streamtext.Buffer
@@ -44,6 +51,7 @@ type activeRun struct {
 	id           string
 	answers      map[string]chan []contracts.QuestionAnswer
 	edits        map[string]editBefore
+	replyChanges map[string]replyFileChange
 	compacting   bool
 	done         chan struct{}
 	err          error
@@ -77,6 +85,11 @@ type activeRun struct {
 }
 
 type Engine struct {
+	teamCheckpoints    map[string]teamCheckpoint
+	teamBodiesPending  map[string]bool
+	teamWorkspaceGates sync.Map
+
+	localDesktop       bool
 	performance        enginePerformance
 	privacyModelJobs   map[string]bool
 	trajectoryMu       sync.Mutex
@@ -90,6 +103,8 @@ type Engine struct {
 	indexHash          [32]byte
 	indexHashKnown     bool
 	sessionRecords     map[string]string
+	sessionImages      map[string]sessionImageRefs
+	imageGarbage       []rootImage
 	persistErrors      []error
 	persistLiveRead    bool
 	loadedSessions     map[string]bool
@@ -136,6 +151,7 @@ type Engine struct {
 	maintenanceDone    chan struct{}
 	flushDone          chan struct{}
 	plugins            *plugins.Manager
+	pluginProjectionMu sync.Mutex
 	pluginOperations   map[string]context.CancelFunc
 	pluginConfig       map[string]map[string]string
 	sessionHookOnce    map[string]*agent.HookOnceState
@@ -173,6 +189,7 @@ func Open(options Options) (*Engine, error) {
 		client = model.NewClient()
 	}
 	e := &Engine{toolGuard: options.ToolGuard, storage: options.Storage, client: client, runs: map[string]*activeRun{}, subs: map[uint64]chan contracts.Event{}, done: make(chan struct{}), history: map[string][]model.Message{}, context: map[string][]model.Message{}, terminals: map[string]*terminalhost.Session{}}
+	e.localDesktop = options.LocalDesktop
 	e.prompts = map[string]model.Prompt{}
 	e.contextMemories = map[string]agent.ContextMemory{}
 	e.modelChecks, e.modelCheckResults = map[string]*modelCheckRun{}, map[string]contracts.ModelCheck{}
@@ -214,6 +231,7 @@ func Open(options Options) (*Engine, error) {
 	if err := e.recoverWorkflowRunsLocked(time.Now()); err != nil {
 		return nil, err
 	}
+	e.loadTeamRunsLocked()
 	e.loadStandaloneTerminals()
 	hostname, _ := os.Hostname()
 	e.state.Devices = []contracts.Device{{ID: "local", Name: hostname, Platform: runtime.GOOS, Architecture: runtime.GOARCH, Current: true, Status: "connected", LastSeen: time.Now()}}
@@ -308,6 +326,10 @@ func Open(options Options) (*Engine, error) {
 	go e.flushRunningConversations(ctx)
 	e.automationDone = make(chan struct{})
 	go e.runAutomationScheduler()
+	if e.localDesktop {
+		e.wg.Add(1)
+		go e.runAutoArchive()
+	}
 	return e, nil
 }
 
@@ -638,7 +660,7 @@ func (e *Engine) publishWithEntryOpsLocked(event contracts.Event, delta patchEnt
 		if event.Message != nil {
 			if slices.Contains(scope, event.SessionID) {
 				message := *event.Message
-				message.Blocks = contracts.CloneBlocks(message.Blocks)
+				message = message.Clone()
 				owned.Message = &message
 			} else {
 				owned.Message = nil

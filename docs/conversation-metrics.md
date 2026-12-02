@@ -61,7 +61,7 @@ Anthropic 的缓存创建也已在协议层并入输入，不能再次累加。
 用时入口与面板标题显示统计范围内的总墙钟耗时：每个运行从开始到结束，
 只合并当前会话的运行区间，重叠部分只计一次；主对话等待子智能体的时间仍属于主对话运行时段。
 入口、面板标题及模型请求、工具、首字等待、生成耗时明细均遵循
-`AGENTS.md` 的整秒规范，复用 `internal/i18n/format.go` 的 `Duration`；
+[MyGo 技能的 GCode UI 规则](../.agents/skills/mygo-maintenance/references/gcode-ui.md)中的整秒规范，复用 `internal/i18n/format.go` 的 `Duration`；
 示例与跨页面规则见 `ui-controls.md`。内部测量、计算和持久化精度保持不变。
 共享统计入口及面板数值使用等宽数字，避免同位数更新时改变控件宽度和相邻元素位置。
 该值包含首字等待、模型请求、工具执行与等待，不等于各次请求时间之和；

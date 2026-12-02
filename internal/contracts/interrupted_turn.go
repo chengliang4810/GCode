@@ -1,6 +1,9 @@
 package contracts
 
-import "slices"
+import (
+	"slices"
+	"strings"
+)
 
 // EditableTurnMessage returns the transcript anchor of the latest stopped or failed run.
 func EditableTurnMessage(session Session, messages []Message, runs []Run) int {
@@ -39,4 +42,28 @@ func EditableTurnMessage(session Session, messages []Message, runs []Run) int {
 		break
 	}
 	return -1
+}
+
+// CanEditUserMessages reports whether the conversation can accept a replacement.
+func CanEditUserMessages(session Session) bool {
+	return session.ID != "" && !session.Archived && session.SubagentType == "" && session.Goal == nil &&
+		session.Status != Working && session.Status != AwaitingInput
+}
+
+// UserMessageIndex locates a user message in its original transcript.
+func UserMessageIndex(messages []Message, id string) int {
+	return slices.IndexFunc(messages, func(message Message) bool {
+		return message.ID == id && message.Role == "user"
+	})
+}
+
+// MessageText returns the source text of the message blocks in order.
+func MessageText(message Message) string {
+	var parts []string
+	for _, block := range message.Blocks {
+		if block.Kind == "text" && block.Text != "" {
+			parts = append(parts, block.Text)
+		}
+	}
+	return strings.Join(parts, "\n\n")
 }

@@ -69,6 +69,15 @@ func TestDesktopLocalPluginManagement(t *testing.T) {
 	if err := core.Close(); err != nil {
 		t.Fatal(err)
 	}
+	manager, err := plugins.NewManager(filepath.Join(data, "plugins"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, source := range manager.Sources() {
+		if err := manager.RemoveSource(t.Context(), source.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
 	readInstalled := func() ([]plugins.Installation, error) {
 		payload, err := os.ReadFile(filepath.Join(data, "plugins", "registry.json"))
 		if err != nil {
@@ -97,9 +106,10 @@ func TestDesktopLocalPluginManagement(t *testing.T) {
 	app.act("plugin-source-location", "setValue", sourceURL)
 	app.act("plugin-source-save", "press", "")
 	app.waitKey("plugin-marketplace-native-market")
-	app.act("plugin-source-manage", "press", "")
-	app.waitKey("plugin-refresh-native-market")
-	app.act("plugin-refresh-native-market", "press", "")
+	write(".claude-plugin/marketplace.json", `{"name":"native-market","owner":{"name":"Native test"},"plugins":[{"name":"fixture","source":"./fixture","description":"Refreshed native fixture skill"}]}`)
+	git("add", ".")
+	git("-c", "user.name=GCode test", "-c", "user.email=rcode-test@example.invalid", "commit", "-m", "Refresh fixture catalog")
+	app.act("plugin-source-refresh-all", "press", "")
 	app.await("private Git marketplace catalog", func() error {
 		payload, err := os.ReadFile(filepath.Join(data, "plugins", "registry.json"))
 		if err != nil {
@@ -112,12 +122,15 @@ func TestDesktopLocalPluginManagement(t *testing.T) {
 			return err
 		}
 		if !slices.ContainsFunc(registry.Catalogs, func(c plugins.Catalog) bool {
-			return c.Marketplace.Name == "native-market" && len(c.Marketplace.Plugins) == 1
+			return c.Marketplace.Name == "native-market" && len(c.Marketplace.Plugins) == 1 &&
+				c.Marketplace.Plugins[0].Description == "Refreshed native fixture skill"
 		}) {
 			return fmt.Errorf("private catalog not refreshed")
 		}
 		return nil
 	})
+	app.act("plugin-source-manage", "press", "")
+	app.waitKey("plugin-refresh-native-market")
 	pluginCapture(app, "marketplace-sources")
 	app.act("dialog-close", "press", "")
 	pluginWaitNoKey(app, "plugin-refresh-native-market")

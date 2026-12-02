@@ -65,6 +65,33 @@ func TestComposerPromptPickerKeyboardAndDismissal(t *testing.T) {
 	}
 }
 
+func TestComposerPromptBuiltinLabelsFollowLanguage(t *testing.T) {
+	a := testApp(t, "default")
+	a.state.Settings.WorkflowMode = contracts.WorkflowModeOnDemand
+	a.state.Settings.General.Language = "zh-CN"
+	for id, label := range map[string]string{
+		"init": "初始化", "goal": "目标模式", "compact": "压缩上下文", "workflow": "工作流",
+	} {
+		for _, query := range []string{id, label} {
+			choices := a.promptChoices("/", query, "")
+			if len(choices) != 1 || choices[0].ref.ID != id || choices[0].ref.Label != label {
+				t.Fatalf("search %q returned %+v, want %s (%s)", query, choices, label, id)
+			}
+		}
+	}
+	ref := contracts.PromptReference{Kind: "command", ID: "goal", Label: "Goal"}
+	raw := ref.Markdown()
+	attachment := a.promptAttachment(ref)
+	if attachment.Name != "目标模式" || a.promptDisplay(raw) != attachment.Name {
+		t.Fatalf("stored command was not localized: %q", attachment.Name)
+	}
+	a.state.Settings.General.Language = "en"
+	a.stylePromptAttachment(attachment, ref)
+	if attachment.Name != "Goal mode" || a.promptDisplay(raw) != attachment.Name || contracts.PlainPrompt(raw) != "/goal" {
+		t.Fatalf("language switch changed command identity or failed to update label: %q", attachment.Name)
+	}
+}
+
 func TestComposerPromptSendsTextWithoutMatchingChoice(t *testing.T) {
 	a := testApp(t, "default")
 	sends, stops := 0, 0
@@ -94,7 +121,7 @@ func TestComposerPromptAtomicUndoAndSameNameIdentity(t *testing.T) {
 	sends, stops := 0, 0
 	tt := promptTester(t, a, 600, &sends, &stops)
 	_ = tt.Click("Draft")
-	tt.Type("@two")
+	tt.Type("/two")
 	tt.Key(0, ui.KeyTab)
 	if !strings.Contains(a.draft, "gcode://skill/two") {
 		t.Fatalf("wrong same-name resource selected: %q", a.draft)
@@ -112,6 +139,57 @@ func TestComposerPromptAtomicUndoAndSameNameIdentity(t *testing.T) {
 	tt.Frame()
 	if a.draft != "Same" {
 		t.Fatalf("plain text acquired an old identity: %q", a.draft)
+	}
+}
+
+func TestComposerPromptMentionResources(t *testing.T) {
+	a := testApp(t, "default")
+	a.projectID = "project"
+	a.state.Files = []contracts.File{
+		{ProjectID: "project", Name: "notes.md", Path: "docs/design notes.md"},
+		{ProjectID: "project", Name: "docs", Path: "docs", Kind: "directory"},
+		{ProjectID: "other", Name: "another.md", Path: "another.md"},
+	}
+	a.state.Sessions = []contracts.Session{
+		{ID: "current", Title: "Current", ProjectID: "project"},
+		{ID: "prior", Title: "Prior"},
+		{ID: "child", Title: "Child", ParentSessionID: "prior"},
+	}
+	a.state.Plugins.Installed = []contracts.InstalledPlugin{
+		{ID: "enabled", Name: "Enabled", Enabled: true},
+		{ID: "disabled", Name: "Disabled"},
+	}
+	a.state.UserResources.Skills = []contracts.UserSkill{{ID: "skill", Name: "Skill", Enabled: true}}
+	a.state.UserResources.MCPServers = []contracts.MCPServer{{ID: "tools", Name: "Tools", Enabled: true}}
+	choices := a.promptChoices("@", "", "current")
+	want := map[string]string{"file": "docs/design notes.md", "session": "prior", "plugin": "enabled", "mcp": "tools"}
+	if len(choices) != len(want) {
+		t.Fatalf("unexpected @ choices: %+v", choices)
+	}
+	for _, choice := range choices {
+		ref := choice.ref
+		parts := contracts.ParsePrompt(ref.Markdown())
+		if want[ref.Kind] != ref.ID || len(parts) != 1 || parts[0].Reference == nil || *parts[0].Reference != ref {
+			t.Fatalf("unexpected or invalid reference: %+v", ref)
+		}
+		delete(want, ref.Kind)
+	}
+
+	sends, stops := 0, 0
+	tt := promptTester(t, a, 360, &sends, &stops)
+	if err := tt.Click("Draft"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("$skill")
+	if a.prompt.open || a.draft != "$skill" {
+		t.Fatalf("dollar input opened the picker or changed the draft: %q", a.draft)
+	}
+	a.draft = ""
+	tt.Frame()
+	tt.Type("@notes")
+	tt.Key(0, ui.KeyEnter)
+	if sends != 0 || !strings.Contains(a.draft, "gcode://file/docs%2Fdesign%20notes.md") {
+		t.Fatalf("file choice did not insert a reference: %q", a.draft)
 	}
 }
 
@@ -134,7 +212,7 @@ func TestComposerPromptIMEAndMiddleCompletion(t *testing.T) {
 	a.prompt.doc.SetSelection(3, 3)
 	tt.Frame()
 	tt.Key(0, ui.KeyTab)
-	if promptDisplay(a.draft) != "Goal " {
+	if a.promptDisplay(a.draft) != "Goal mode " {
 		t.Fatalf("completion left a suffix: %q", a.draft)
 	}
 	tt.Compose("你好", 2)
@@ -192,7 +270,7 @@ func TestComposerPromptPickerAboveAndCoversGoalTodos(t *testing.T) {
 	}{
 		{"home-light", "/", 600, 350, true, false, false},
 		{"home-narrow-dark", "@", 360, 350, true, false, true},
-		{"thread-short-dark", "$", 600, 130, false, false, true},
+		{"thread-short-dark", "/", 600, 130, false, false, true},
 		{"side-narrow-light", "/", 360, 350, false, true, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {

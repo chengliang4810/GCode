@@ -14,7 +14,9 @@ func (image Image) content() imageContent {
 }
 
 // Equal compares pixels and metadata, independently of derived cache state.
-func (image Image) Equal(other Image) bool { return image.content() == other.content() }
+func (image Image) Equal(other Image) bool {
+	return image.content() == other.content() && image.BlobSHA256 == other.BlobSHA256 && image.BlobSize == other.BlobSize
+}
 
 // WithCachedHashes returns a private enriched value. It never changes a shared
 // image, and changing Data or metadata makes the old cache inapplicable.
@@ -47,6 +49,9 @@ func (image *Image) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &decoded); err != nil {
 		return err
 	}
-	*image = Image(decoded).WithCachedHashes()
+	*image = Image(decoded)
+	if image.BlobSHA256 == "" {
+		*image = image.WithCachedHashes()
+	}
 	return nil
 }

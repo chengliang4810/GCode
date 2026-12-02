@@ -159,6 +159,22 @@ func (m *Manager) RemoveSource(ctx context.Context, id string) error {
 	return m.commit(next)
 }
 
+func (m *Manager) RefreshAll(ctx context.Context) error {
+	var failures []error
+	for _, source := range m.Sources() {
+		if !source.Enabled {
+			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return errors.Join(append(failures, err)...)
+		}
+		if _, err := m.Refresh(ctx, source.ID); err != nil {
+			failures = append(failures, fmt.Errorf("%s: %w", source.Name, err))
+		}
+	}
+	return errors.Join(failures...)
+}
+
 func (m *Manager) Refresh(ctx context.Context, id string) (Catalog, error) {
 	m.opMu.Lock()
 	defer m.opMu.Unlock()

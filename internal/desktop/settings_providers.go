@@ -197,25 +197,6 @@ func providerVersion(d contracts.ProviderDetails) string {
 
 func (a *App) providerDetailsView(c *ui.Context, p contracts.Provider, d contracts.ProviderDetails) {
 	ui.Column(c.Key("provider-details-"+p.ID)).FillWidth().Padding(0, 16, 16, 64).Gap(20).Children(func() {
-		ui.Column(c).FillWidth().Children(func() {
-			a.integrationLabel(c, "Completion")
-			for i, row := range []struct {
-				key, title, description string
-				value                   bool
-			}{{"dollar", "Use $ for skills", "Type $ in the composer to pick a skill.", d.DollarSkills}, {"slash", "Separate / commands", "Keep skills out of the / menu.", d.SeparateSlash}} {
-				if i > 0 {
-					line(c)
-				}
-				a.providerPreferenceRow(c, row.title, row.description, func() {
-					a.integrationToggle(c, p.ID+row.key, p.Name+": "+row.title, row.value, false, func(on bool) {
-						cmd := a.integrationCommand("provider.preference", p.ID)
-						cmd.Name = row.key
-						cmd.Enabled = on
-						a.dispatch(cmd)
-					})
-				})
-			}
-		})
 		if d.CanSwitchSubagents && d.TargetID != "cloud-1" {
 			ui.Column(c).FillWidth().Children(func() {
 				a.integrationLabel(c, "Delegation")

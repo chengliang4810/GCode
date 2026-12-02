@@ -13,6 +13,7 @@ import (
 // This avoids serializing thousands of historical messages on each UI update.
 func CloneSnapshot(v Snapshot) Snapshot {
 	cloneSnapshotCalls.Add(1)
+	cloneTeams(&v)
 	v.BackgroundTasks = slices.Clone(v.BackgroundTasks)
 	v.Automations = slices.Clone(v.Automations)
 	v.AutomationRuns = slices.Clone(v.AutomationRuns)
@@ -33,6 +34,7 @@ func CloneSnapshot(v Snapshot) Snapshot {
 
 	v.Plugins = v.Plugins.Clone()
 	v.UserResources = v.UserResources.Clone()
+	v.SkillImportPreview = copyPointer(v.SkillImportPreview)
 	if v.Runtime != nil {
 		info := *v.Runtime
 		v.Runtime = &info
@@ -74,7 +76,7 @@ func CloneSnapshot(v Snapshot) Snapshot {
 	for key, ms := range v.Messages {
 		out := slices.Clone(ms)
 		for i := range out {
-			out[i].Blocks = CloneBlocks(out[i].Blocks)
+			out[i] = out[i].Clone()
 		}
 		messages[key] = out
 	}
@@ -150,6 +152,12 @@ func RemoveBranchTodos(messages []Message) {
 				block.Tool != nil && (block.Tool.Kind == ToolTodo || block.Tool.Name == "TodoWrite")
 		})
 	}
+}
+
+func (m Message) Clone() Message {
+	m.Blocks = CloneBlocks(m.Blocks)
+	m.FileChanges = slices.Clone(m.FileChanges)
+	return m
 }
 
 func CloneBlocks(src []Block) []Block {

@@ -50,11 +50,38 @@ type promptEditor struct {
 	// blockedReason is the inline reason the send key last met. It holds only
 	// while the composer still reports that reason, so fixing the condition
 	// clears it on the next snapshot without a timer or a toast.
-	blockedReason string
+	blockedReason   string
+	teamChoiceScope string
 }
 
-func promptDisplay(raw string) string {
-	return contracts.DisplayPrompt(raw)
+func (a *App) promptReferenceLabel(ref contracts.PromptReference) string {
+	if ref.Kind == "command" {
+		switch ref.ID {
+		case "init":
+			return a.t("Init")
+		case "goal":
+			return a.t("Goal mode")
+		case "compact":
+			return a.t("Compact")
+		case "team-creator":
+			return "team-creator"
+		case workflowCommandName:
+			return a.t("Workflow")
+		}
+	}
+	return ref.Label
+}
+
+func (a *App) promptDisplay(raw string) string {
+	var display strings.Builder
+	for _, part := range contracts.ParsePrompt(raw) {
+		if part.Reference == nil {
+			display.WriteString(part.Text)
+		} else {
+			display.WriteString(a.promptReferenceLabel(*part.Reference))
+		}
+	}
+	return display.String()
 }
 
 func promptCanonical(text richtext.Text) string {
@@ -76,21 +103,23 @@ func promptCanonical(text richtext.Text) string {
 }
 
 func (a *App) promptAttachment(ref contracts.PromptReference) *richtext.Attachment {
-	attachment := &richtext.Attachment{Name: ref.Label, URL: ref.Markdown(), Data: ref}
+	attachment := &richtext.Attachment{URL: ref.Markdown(), Data: ref}
 	a.stylePromptAttachment(attachment, ref)
 	return attachment
 }
 
 func (a *App) stylePromptAttachment(attachment *richtext.Attachment, ref contracts.PromptReference) {
+	label := a.promptReferenceLabel(ref)
+	attachment.Name = label
 	size := float32(a.state.Settings.Appearance.FontSize)
 	if size <= 0 {
 		size = design.UIFontSize
 	}
 	font := ui.Font{Family: design.Font(a.state.Settings.Appearance.Font), Size: size, Weight: 500}
-	key := promptShapeKey{ref.Label, font}
+	key := promptShapeKey{label, font}
 	shape, found := a.promptShapes[key]
 	if !found {
-		shape.layout = ui.ShapeText(ref.Label, font, 0)
+		shape.layout = ui.ShapeText(label, font, 0)
 		shape.width, _ = shape.layout.Size()
 		shape.ascent = font.Metrics().Ascent
 		if lines := shape.layout.Lines(); len(lines) > 0 {
@@ -182,37 +211,45 @@ func promptQuery(text string, caret int) (start int, trigger, query string, ok b
 	for start > 0 && !unicode.IsSpace(runes[start-1]) {
 		start--
 	}
-	if start == caret || runes[start] != '/' && runes[start] != '@' && runes[start] != '$' {
+	if start == caret || runes[start] != '/' && runes[start] != '@' {
 		return
 	}
 	trigger, query, ok = string(runes[start]), string(runes[start+1:caret]), true
 	return
 }
 
-func (a *App) promptChoices(trigger, query string) []promptChoice {
-	if trigger != "/" && trigger != "@" && trigger != "$" {
+func (a *App) promptChoices(trigger, query, sessionID string) []promptChoice {
+	if trigger != "/" && trigger != "@" {
 		return nil
 	}
-	var all []promptChoice
+	query = strings.ToLower(query)
+	var result []promptChoice
 	add := func(kind, id, label, description string) {
-		all = append(all, promptChoice{contracts.PromptReference{Kind: kind, ID: id, Label: label}, description})
+		if query == "" || strings.Contains(strings.ToLower(label), query) ||
+			strings.Contains(strings.ToLower(id), query) || strings.Contains(strings.ToLower(description), query) {
+			result = append(result, promptChoice{contracts.PromptReference{Kind: kind, ID: id, Label: label}, description})
+		}
 	}
 	if trigger == "/" {
-		add("command", "init", "Init", a.t("Create workspace instructions"))
-		add("command", "goal", "Goal", a.t("Start a goal"))
-		add("command", "compact", "Compact", a.t("Compact conversation context"))
+		builtin := func(id, description string) {
+			add("command", id, a.promptReferenceLabel(contracts.PromptReference{Kind: "command", ID: id}), a.t(description))
+		}
+		builtin("init", "Create workspace instructions")
+		builtin("goal", "Start a goal")
+		builtin("compact", "Compact conversation context")
+		builtin("team-creator", "Save a team template")
 		if workflowCommandOffered(a.state.Settings.WorkflowMode) {
-			add("command", "workflow", "Workflow", a.t("Design and run a workflow"))
+			builtin(workflowCommandName, "Design and run a workflow")
 		}
 		for _, entry := range a.state.UserResources.Commands {
 			if entry.Enabled && !builtinCommandName(entry.Name) {
 				add("command", entry.Name, entry.Name, entry.Description)
 			}
 		}
-	}
-	for _, entry := range a.state.UserResources.Skills {
-		if entry.Enabled {
-			add("skill", entry.ID, entry.Name, entry.Description)
+		for _, entry := range a.state.UserResources.Skills {
+			if entry.Enabled {
+				add("skill", entry.ID, entry.Name, entry.Description)
+			}
 		}
 	}
 	if trigger == "@" {
@@ -221,12 +258,35 @@ func (a *App) promptChoices(trigger, query string) []promptChoice {
 				add("mcp", entry.ID, entry.Name, "MCP")
 			}
 		}
-	}
-	query = strings.ToLower(query)
-	var result []promptChoice
-	for _, choice := range all {
-		if strings.Contains(strings.ToLower(choice.ref.Label+" "+choice.ref.ID+" "+choice.description), query) {
-			result = append(result, choice)
+		projectID := a.projectID
+		for _, session := range a.state.Sessions {
+			if session.ID == sessionID {
+				projectID = session.ProjectID
+				break
+			}
+		}
+		for _, team := range a.state.TeamTemplateChoices[contracts.TeamTemplateChoiceScope(sessionID, projectID)] {
+			label := a.t("Global team")
+			if team.Scope == "project" {
+				label = a.t("Project team")
+			}
+			add("team", team.ID, team.Name, label)
+		}
+		pluginLabel, sessionLabel := a.t("Plugin"), a.t("Conversation")
+		for _, plugin := range a.state.Plugins.Installed {
+			if plugin.Enabled {
+				add("plugin", plugin.ID, plugin.Name, pluginLabel)
+			}
+		}
+		for _, session := range a.state.Sessions {
+			if session.ID != sessionID && session.TopLevel() {
+				add("session", session.ID, session.Title, sessionLabel)
+			}
+		}
+		for _, file := range a.state.Files {
+			if projectID != "" && file.ProjectID == projectID && file.Kind != "directory" && file.Path != "" {
+				add("file", file.Path, file.Name, file.Path)
+			}
 		}
 	}
 	return result
@@ -292,8 +352,19 @@ func (a *App) promptInput(c *ui.Context, input ui.Element, p composerSurfaceProp
 	var ok bool
 	s.start, s.trigger, s.query, ok = promptQuery(s.doc.Text().String(), end)
 	s.end = end
-	s.choices = a.promptChoices(s.trigger, s.query)
+	s.choices = a.promptChoices(s.trigger, s.query, p.controls.sessionID)
 	s.open = ok && !s.state.Composing && start == end && (p.input.FocusWithin(c) || s.panel.FocusWithin(c)) && s.dismissed != s.signature()
+	if s.open && s.trigger == "@" {
+		sessionID, projectID := p.controls.sessionID, a.projectID
+		scope := contracts.TeamTemplateChoiceScope(sessionID, projectID)
+		if scope != s.teamChoiceScope {
+			s.teamChoiceScope = scope
+			a.dispatch(contracts.Command{Kind: "team.template.choices",
+				Team: &contracts.TeamCommand{SessionID: sessionID, ProjectID: projectID}})
+		}
+	} else {
+		s.teamChoiceScope = ""
+	}
 	if oldStart != s.start || oldEnd != s.end || oldQuery != s.query {
 		s.selected = 0
 	}
@@ -428,7 +499,7 @@ func (a *App) promptPanel(c *ui.Context, anchor ui.Element, p composerSurfacePro
 // 同名用户命令既不列出也不展开，插件不能顶替它们的含义。
 func builtinCommandName(name string) bool {
 	switch name {
-	case "init", "goal", "compact", workflowCommandName:
+	case "init", "goal", "compact", "team-creator", workflowCommandName:
 		return true
 	}
 	return false
@@ -441,11 +512,19 @@ func workflowCommandOffered(mode string) bool {
 }
 
 func promptGlyph(ref contracts.PromptReference) string {
-	if ref.Kind == "skill" {
+	switch ref.Kind {
+	case "skill":
 		return "magic-stick-3"
-	}
-	if ref.Kind == "mcp" {
+	case "mcp":
 		return "remote-server"
+	case "file":
+		return "document"
+	case "session":
+		return "chat-round-line"
+	case "plugin":
+		return "command"
+	case "team":
+		return "bot"
 	}
 	if ref.ID == "goal" {
 		return "checklist"

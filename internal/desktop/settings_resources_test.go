@@ -363,7 +363,7 @@ func TestSubagentUserControlsPersist(t *testing.T) {
 	if !got.SkipProjectInstructions || !slices.Equal(got.Tools, []string{"ListDirectory", "Glob", "Grep"}) {
 		t.Fatalf("subagent controls not saved: %+v", got)
 	}
-	if err := tt.Click("Enable " + profile.Name); err != nil {
+	if err := tt.Click("Enable " + profile.ID); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, err = core.Snapshot(context.Background())

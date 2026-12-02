@@ -81,6 +81,58 @@ func TestFileWriteToolsStayInsideWorkingDirectory(t *testing.T) {
 	}
 }
 
+func TestScopedFileWritesAllowConfiguredResourceRootOnly(t *testing.T) {
+	workspace, configured, outside := t.TempDir(), t.TempDir(), t.TempDir()
+	path := filepath.Join(configured, "teams", "review-team.md")
+	root, err := os.OpenRoot(configured)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	tools := ScopeResourceWrites([]Tool{fileTool{name: "Write"}, fileTool{name: "Edit"}}, root)
+
+	write := tools[0]
+	writeRaw, err := json.Marshal(map[string]any{"file_path": path, "content": "initial"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := write.Execute(context.Background(), workspace, writeRaw); err != nil {
+		t.Fatalf("configured root write was rejected: %v", err)
+	}
+	edit := tools[1]
+	editRaw, err := json.Marshal(map[string]any{"file_path": path, "old_string": "initial", "new_string": "updated"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := edit.Execute(context.Background(), workspace, editRaw); err != nil {
+		t.Fatalf("configured root edit was rejected: %v", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != "updated" {
+		t.Fatalf("configured root content = %q, %v", data, err)
+	}
+
+	escaping := filepath.Join(outside, "not-allowed.md")
+	raw, err := json.Marshal(map[string]any{"file_path": escaping, "content": "escape"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := write.Execute(context.Background(), workspace, raw); err == nil {
+		t.Fatal("write outside the workspace and configured root succeeded")
+	}
+	if _, err := os.Stat(escaping); !os.IsNotExist(err) {
+		t.Fatalf("outside file was created: %v", err)
+	}
+
+	workspaceRaw, err := json.Marshal(map[string]any{"file_path": "team.md", "content": "workspace"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := write.Execute(context.Background(), workspace, workspaceRaw); err != nil {
+		t.Fatalf("workspace write was rejected after scoping: %v", err)
+	}
+}
+
 func TestEditReplacesAllMatchesAndCreatesOnlyEmptyFiles(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "all.txt")
