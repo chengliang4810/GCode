@@ -170,18 +170,17 @@ func testDesktopSameNameProviderSwitch(t *testing.T, appearance string) {
 	capture("current-model-without-hover")
 	pointerClick("model-provider:provider-1")
 	capture("provider-filter-without-model-hover")
-	movePointer := func(key string) {
+	movePointer := func(node accessNode) {
 		t.Helper()
-		node := app.waitKey(key)
 		if err := app.client.call("input", map[string]any{"events": []map[string]any{{
 			"type": "pointerMove", "x": node.Bounds.X + node.Bounds.Width/2, "y": node.Bounds.Y + node.Bounds.Height/2,
 		}}}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
-	movePointer("model-choice:provider-1/same-name")
+	movePointer(app.waitKey("model-choice:provider-1/same-name"))
 	capture("model-hover")
-	movePointer("model-provider:provider-1")
+	movePointer(app.waitKey("model-provider:provider-1"))
 	capture("model-hover-cleared")
 	pointerClick("model-choice:provider-1/same-name")
 	app.await("same-name model switches provider and closes picker", func() error {
@@ -206,13 +205,8 @@ func testDesktopSameNameProviderSwitch(t *testing.T, appearance string) {
 	if identity := app.waitKey("model-trigger").Value; identity != "provider-1, same-name" {
 		t.Fatalf("same-name models lack visible provider identity: %s", identity)
 	}
-	// Hover the button to verify the identity is available to sighted users too.
-	node := app.waitKey("model-trigger")
-	if err := app.client.call("input", map[string]any{"events": []map[string]any{{
-		"type": "pointerMove", "x": node.Bounds.X + 2, "y": node.Bounds.Y + 2,
-	}}}, nil); err != nil {
-		t.Fatal(err)
-	}
+	// Use the visible center: the corners of the rounded button are outside its hit area.
+	movePointer(app.waitKey("model-trigger"))
 	app.await("selected provider and model appear on hover", func() error {
 		tree, err := app.client.tree()
 		if err != nil {
@@ -223,6 +217,11 @@ func testDesktopSameNameProviderSwitch(t *testing.T, appearance string) {
 				return nil
 			}
 		}
+		trigger, err := tree.findKey("model-trigger")
+		if err != nil {
+			return err
+		}
+		movePointer(trigger)
 		return fmt.Errorf("selected provider tooltip missing")
 	})
 	capture("selected-provider-tooltip")
