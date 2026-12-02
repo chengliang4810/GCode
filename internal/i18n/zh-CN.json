@@ -1639,6 +1639,7 @@
   "This run is no longer available.": "这次运行已经不在了。",
   "Artifacts": "产物",
   "Error": "错误",
+  "Error details": "错误详情",
   "Result": "结果",
   "This artifact has no bytes to preview.": "这个产物没有可供预览的字节。",
   "Open this file": "打开此文件",

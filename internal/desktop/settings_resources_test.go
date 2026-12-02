@@ -295,14 +295,14 @@ func TestResourceSaveFailureRetainsCurrentDraft(t *testing.T) {
 	if err := tt.Click("Save"); err != nil {
 		t.Fatal(err)
 	}
-	if app.errorText == "" || !app.capabilityUI.mcpOpen || app.capabilityUI.mcp.Name != "invalid name" || app.capabilityUI.mcpEnv != `{"TOKEN":"retry-secret"}` {
-		t.Fatalf("failed draft lost: %+v %s", app.capabilityUI, app.errorText)
+	if app.capabilityUI.editorError == "" || app.errorText != "" || !app.capabilityUI.mcpOpen || app.capabilityUI.mcp.Name != "invalid name" || app.capabilityUI.mcpEnv != `{"TOKEN":"retry-secret"}` {
+		t.Fatalf("failed draft or inline error lost: %+v, global error=%q", app.capabilityUI, app.errorText)
 	}
 	old := contracts.Command{Kind: "resource.mcp.save", Resource: &contracts.ResourceInput{MCP: &contracts.MCPServerInput{ID: app.capabilityUI.mcp.ID}}}
 	app.editMCP(nil)
 	id := app.capabilityUI.mcp.ID
 	app.capabilityCommandFinished(old, context.Canceled)
-	if app.capabilityUI.mcp.ID != id {
+	if app.capabilityUI.mcp.ID != id || app.capabilityUI.editorError != "" {
 		t.Fatal("late failure replaced a new draft")
 	}
 }
@@ -322,12 +322,12 @@ func TestMCPModalJSONValidationRetainsEditor(t *testing.T) {
 	app.capabilityUI.mcpJSON = `{"name":`
 	tt.Frame()
 	for _, action := range []string{"Edit JSON", "Save"} {
-		app.errorText = ""
+		app.capabilityUI.editorError = ""
 		tt.Frame()
 		if err := tt.Click(action); err != nil {
 			t.Fatal(err)
 		}
-		if app.errorText == "" || !app.capabilityUI.mcpOpen || !app.capabilityUI.mcpJSONMode || app.capabilityUI.mcpJSON != `{"name":` {
+		if app.capabilityUI.editorError == "" || app.errorText != "" || !app.capabilityUI.mcpOpen || !app.capabilityUI.mcpJSONMode || app.capabilityUI.mcpJSON != `{"name":` {
 			t.Fatalf("%s discarded the invalid JSON draft", action)
 		}
 		if _, ok := tt.AccessByRole(ui.RoleDialog, "Add MCP server"); !ok {

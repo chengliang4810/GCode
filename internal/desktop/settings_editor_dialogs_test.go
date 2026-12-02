@@ -5,6 +5,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"gcode/internal/contracts"
@@ -124,5 +125,56 @@ func TestEditorModalCannotDismissOrResubmitDuringSave(t *testing.T) {
 	tt.Frame()
 	if app.capabilityUI.mcpOpen {
 		t.Fatal("Cancel failed after pending save settled")
+	}
+}
+
+func TestEditorModalKeepsSaveErrorsVisibleAfterFormScroll(t *testing.T) {
+	app, _ := runtimeSettingsTestApp(t)
+	app.state.Settings.Appearance.FontSize = 20
+	app.editCommand(nil)
+	app.capabilityUI.command.Content = "Keep this draft"
+	tt := ui.NewTester(func(c *ui.Context) {
+		theme := app.palette.UI()
+		theme.FontSize = 20
+		c.SetTheme(theme)
+		app.commandSettings(c)
+	}, 900, 600)
+	modal, ok := tt.AccessByRole(ui.RoleDialog, "Add command")
+	if !ok {
+		t.Fatal("missing command editor")
+	}
+	tt.Scroll(modal.Bounds.X+modal.Bounds.W/2, modal.Bounds.Y+modal.Bounds.H/2, 0, 10000)
+	if err := tt.Click("Save"); err != nil {
+		t.Fatal(err)
+	}
+	if app.capabilityUI.editorError == "" || app.errorText != "" || !app.capabilityUI.commandOpen || app.capabilityUI.command.Content != "Keep this draft" {
+		t.Fatal("invalid save did not preserve the command draft and report the error")
+	}
+	short, ok := tt.AccessByRole(ui.RoleAlert, app.capabilityUI.editorError)
+	if !ok || short.Bounds.H <= 0 || short.Bounds.H > 80 {
+		t.Fatalf("short error does not fit in a compact visible alert: %+v", short.Bounds)
+	}
+
+	app.capabilityUI.editorError = strings.Repeat("The command could not be saved because its definition is invalid. ", 30)
+	tt.Frame()
+	long, ok := tt.AccessByRole(ui.RoleAlert, app.capabilityUI.editorError)
+	if !ok || long.Bounds.H <= short.Bounds.H || long.Bounds.H > 144 || long.Bounds.Y+long.Bounds.H > 600 {
+		t.Fatalf("long error escaped the alert viewport: %+v", long.Bounds)
+	}
+	for _, label := range []string{"Save", "Cancel", "Close dialog"} {
+		action, ok := tt.AccessByRole(ui.RoleButton, label)
+		if !ok || action.Disabled || action.Bounds.H <= 0 || action.Bounds.Y+action.Bounds.H > 600 {
+			t.Fatalf("%s is unavailable after save failure: %+v", label, action)
+		}
+	}
+	for i := 0; i < 16 && !tt.Focused("Error details"); i++ {
+		tt.Key(0, ui.KeyTab)
+	}
+	if !tt.Focused("Error details") {
+		t.Fatal("Tab could not reach the error details")
+	}
+	tt.Key(0, ui.KeyEnd)
+	if !tt.Focused("Error details") {
+		t.Fatal("scrolling the error details moved focus outside the error")
 	}
 }

@@ -221,7 +221,7 @@ func (a *App) commandFinished(cmd contracts.Command, err error) {
 		return
 	}
 	a.workflowCommandFinished(cmd, err)
-	a.capabilityCommandFinished(cmd, err)
+	editorHandledError := a.capabilityCommandFinished(cmd, err)
 	a.modelSettingsCommandFinished(cmd, err)
 	a.settingsImportCommandFinished(cmd, err)
 	a.providerImportCommandFinished(cmd, err)
@@ -271,7 +271,7 @@ func (a *App) commandFinished(cmd contracts.Command, err error) {
 		// host that cannot settle it must not interrupt with an error.
 		return
 	}
-	if err == nil {
+	if err == nil || editorHandledError {
 		return
 	}
 	if cmd.Send == nil || a.localSendByRequest(cmd.Send.RequestID) == nil {

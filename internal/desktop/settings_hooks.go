@@ -15,8 +15,8 @@ import (
 )
 
 func (a *App) editHook(hook *contracts.HookRule) {
-	a.errorText = ""
 	s := &a.capabilityUI
+	s.editorError = ""
 	s.hookOpen = true
 	s.hook = contracts.HookRule{ID: "hook-" + rand.Text(), Event: contracts.HookPreToolUse, Type: "command", Enabled: true, TimeoutSeconds: 30}
 	if hook != nil {
@@ -143,7 +143,7 @@ func (a *App) hookSettingsForm(c *ui.Context) {
 	}, func() {
 		hook, err := a.hookDraft()
 		if err != nil {
-			a.errorText = err.Error()
+			s.editorError = err.Error()
 			return
 		}
 		hooks := contracts.CloneHookRules(a.state.Settings.Hooks)
@@ -154,10 +154,11 @@ func (a *App) hookSettingsForm(c *ui.Context) {
 			hooks[index] = hook
 		}
 		if err := contracts.ValidateHookRules(hooks); err != nil {
-			a.errorText = err.Error()
+			s.editorError = err.Error()
 			return
 		}
 		a.state.Settings.Hooks = hooks
+		s.editorError = ""
 		s.pendingHookSave = &contracts.CloneHookRules([]contracts.HookRule{hook})[0]
 		a.saveSettings()
 	})

@@ -16,6 +16,7 @@ import (
 
 type capabilitySettingsState struct {
 	editorPending                          *contracts.Command
+	editorError                            string
 	plugins                                pluginSettingsState
 	queries                                map[string]*string
 	mcpOpen, mcpJSONMode                   bool
@@ -85,7 +86,7 @@ func (a *App) resourceRow(c *ui.Context, id, title, detail string, enabled bool,
 }
 
 func (a *App) resourceEditor(c *ui.Context, key, title string, open *bool, busy bool, width float32, draw func(), save func()) {
-	a.settingsEditorDialog(c, key+"-dialog", title, open, busy, width, a.errorText, draw, func() {
+	a.settingsEditorDialog(c, key+"-dialog", title, open, busy, width, a.capabilityUI.editorError, draw, func() {
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(8).Children(func() {
 			textButton(c.Key("editor-cancel"), tr(c, "Cancel")).OnClick(func() { *open = false })
 			caption := tr(c, "Save")
@@ -134,8 +135,8 @@ func parseStringArgs(value string) ([]string, error) {
 }
 
 func (a *App) editMCP(server *contracts.MCPServer) {
-	a.errorText = ""
 	s := &a.capabilityUI
+	s.editorError = ""
 	s.mcpOpen, s.mcpJSONMode = true, false
 	s.mcp = contracts.MCPServerInput{ID: "mcp-" + rand.Text(), Transport: "stdio", Enabled: true}
 	s.mcpArgs, s.mcpEnv, s.mcpHeaders, s.mcpJSON = "[]", "", "", ""
@@ -251,7 +252,7 @@ func (a *App) mcpSettingsForm(c *ui.Context) {
 			if !s.mcpJSONMode {
 				value, err := a.mcpDraft()
 				if err != nil {
-					a.errorText = err.Error()
+					s.editorError = err.Error()
 					return
 				}
 				encoded, _ := json.MarshalIndent(value, "", "  ")
@@ -259,7 +260,7 @@ func (a *App) mcpSettingsForm(c *ui.Context) {
 			} else {
 				value, err := a.mcpDraft()
 				if err != nil {
-					a.errorText = err.Error()
+					s.editorError = err.Error()
 					return
 				}
 				s.mcp = value
@@ -280,6 +281,7 @@ func (a *App) mcpSettingsForm(c *ui.Context) {
 				}
 				s.mcpRemoveEnv, s.mcpRemoveHeaders = value.RemoveEnvKeys, value.RemoveHeaderKeys
 			}
+			s.editorError = ""
 			s.mcpJSONMode = !s.mcpJSONMode
 		})
 		if s.mcpJSONMode {
@@ -302,7 +304,7 @@ func (a *App) mcpSettingsForm(c *ui.Context) {
 	}, func() {
 		value, err := a.mcpDraft()
 		if err != nil {
-			a.errorText = err.Error()
+			s.editorError = err.Error()
 			return
 		}
 		a.saveResourceEditor(contracts.Command{Kind: "resource.mcp.save", Resource: &contracts.ResourceInput{MCP: &value}})
@@ -349,8 +351,8 @@ func (a *App) credentialKeys(c *ui.Context, key string, keys []string, removed *
 }
 
 func (a *App) editCommand(command *contracts.UserCommand) {
-	a.errorText = ""
 	s := &a.capabilityUI
+	s.editorError = ""
 	s.commandOpen = true
 	s.command = contracts.UserCommand{ID: "command-" + rand.Text(), Enabled: true}
 	if command != nil {
@@ -360,23 +362,26 @@ func (a *App) editCommand(command *contracts.UserCommand) {
 
 // Editors stay open until their submitted command settles. Failed saves keep
 // their private draft, including credentials, out of the public snapshot.
-func (a *App) capabilityCommandFinished(command contracts.Command, err error) {
+func (a *App) capabilityCommandFinished(command contracts.Command, err error) bool {
 	a.pluginSourceCommandFinished(command, err)
 	a.customSubagentCommandFinished(command, err)
 	s := &a.capabilityUI
 	if pending := s.editorPending; pending != nil && command.Kind == pending.Kind && reflect.DeepEqual(command.Resource, pending.Resource) {
 		s.editorPending = nil
-		if err == nil {
-			switch command.Kind {
-			case "resource.mcp.save":
-				s.mcpOpen = false
-				s.mcpEnv, s.mcpHeaders, s.mcpJSON = "", "", ""
-			case "resource.command.save":
-				s.commandOpen = false
-			}
+		if err != nil {
+			s.editorError = err.Error()
+			return true
 		}
-		return
+		switch command.Kind {
+		case "resource.mcp.save":
+			s.mcpOpen = false
+			s.mcpEnv, s.mcpHeaders, s.mcpJSON = "", "", ""
+		case "resource.command.save":
+			s.commandOpen = false
+		}
+		return false
 	}
+	handledError := false
 	if command.Kind == "settings.update" && command.Settings != nil {
 		if pending := s.pendingHookSave; pending != nil {
 			for _, rule := range command.Settings.Hooks {
@@ -384,6 +389,10 @@ func (a *App) capabilityCommandFinished(command contracts.Command, err error) {
 					s.pendingHookSave = nil
 					if s.hook.ID == pending.ID {
 						s.hookOpen = err != nil
+						if err != nil {
+							s.editorError = err.Error()
+							handledError = true
+						}
 					}
 					break
 				}
@@ -402,7 +411,7 @@ func (a *App) capabilityCommandFinished(command contracts.Command, err error) {
 		}
 	}
 	if err == nil || command.Resource == nil {
-		return
+		return handledError
 	}
 	switch command.Kind {
 	case "resource.skill.save":
@@ -413,8 +422,8 @@ func (a *App) capabilityCommandFinished(command contracts.Command, err error) {
 		if command.Resource.Skill != nil && command.Resource.Skill.ID == s.skill.ID {
 			s.skillImportOpen = true
 		}
-
 	}
+	return handledError
 }
 
 func (a *App) commandSettings(c *ui.Context) {
@@ -459,6 +468,6 @@ func (a *App) saveResourceEditor(command contracts.Command) {
 	}
 	frozen := command.Clone()
 	s.editorPending = &frozen
-	a.errorText = ""
+	s.editorError = ""
 	a.dispatch(frozen)
 }

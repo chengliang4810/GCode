@@ -18,9 +18,12 @@ func (a *App) settingsDialog(c *ui.Context, key, title string, open *bool, width
 	a.settingsDialogWithFooter(c, key, title, open, width, draw, nil)
 }
 
-func (a *App) settingsDialogWithFooter(c *ui.Context, key, title string, open *bool, width float32, draw, footer func(), saving ...bool) {
+func (a *App) settingsDialogWithFooter(c *ui.Context, key, title string, open *bool, width float32, draw, footer func()) {
+	a.drawSettingsDialog(c, key, title, open, width, false, "", draw, footer)
+}
+
+func (a *App) drawSettingsDialog(c *ui.Context, key, title string, open *bool, width float32, busy bool, errorText string, draw, footer func()) {
 	w, h := c.Size()
-	busy := len(saving) > 0 && saving[0]
 	visible := *open
 	ui.DialogBase(c.Key(key), &visible, func(backdrop, panel ui.Element) {
 		backdrop.Background(ui.RGBA(0, 0, 0, .45))
@@ -34,8 +37,24 @@ func (a *App) settingsDialogWithFooter(c *ui.Context, key, title string, open *b
 		if footer != nil {
 			reserve += 48
 		}
+		errorLimit := min(float32(144), h/4)
+		if errorText != "" {
+			reserve += errorLimit + 16
+		}
 		ui.Scroll(c.Key("dialog-content")).FillWidth().MaxHeight(max(float32(120), h-reserve)).Gap(12).
 			Children(draw)
+		if errorText != "" {
+			theme := c.Theme()
+			ui.Column(c.Key(key+"-error")).Role(ui.RoleAlert).Label(errorText).
+				FillWidth().Padding(8, 12).Radius(8).
+				Background(theme.Danger.Alpha(.08).Over(theme.Surface)).
+				Border(1, theme.Danger.Alpha(.4).Over(theme.Border)).Children(func() {
+				ui.Scroll(c.Key(key + "-error-content")).FillWidth().MaxHeight(errorLimit - 18).
+					Focusable().Label(tr(c, "Error details")).Children(func() {
+					ui.Text(c, errorText).FillWidth().Wrap().Selectable().TextColor(a.palette.Readable(a.palette.Danger))
+				})
+			})
+		}
 		if footer != nil {
 			footer()
 		}
@@ -138,10 +157,7 @@ func (a *App) selectSettingsSection(section string) {
 
 func (a *App) settingsEditorDialog(c *ui.Context, key, title string, open *bool, busy bool, width float32, errorText string, draw, footer func()) {
 	actions := func() { ui.Column(c).FillWidth().Disabled(busy).Children(footer) }
-	a.settingsDialogWithFooter(c, key, title, open, width, func() {
+	a.drawSettingsDialog(c, key, title, open, width, busy, errorText, func() {
 		ui.Column(c).FillWidth().Gap(12).Disabled(busy).Children(draw)
-		if errorText != "" {
-			ui.Text(c, errorText).FillWidth().Wrap().TextColor(a.palette.Readable(a.palette.Danger))
-		}
-	}, actions, busy)
+	}, actions)
 }
