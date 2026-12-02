@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -167,7 +168,23 @@ func TestDesktopLocalWorkflowQuestionShowsAndIsAnswered(t *testing.T) {
 			app.capture("workflow-question-detail")
 
 			// 主代理在下一轮作答。
-			app.act("input", "setValue", "Answer the open question")
+			const answerPrompt = "Answer the open question"
+			app.act("input", "setValue", answerPrompt)
+			app.await("the follow-up draft is ready to send", func() error {
+				tree, err := app.client.tree()
+				if err != nil {
+					return err
+				}
+				input, err := tree.findKey("input")
+				if err != nil || input.Value != answerPrompt {
+					return fmt.Errorf("the follow-up draft is still settling: %v", err)
+				}
+				send, err := tree.findKey("send")
+				if err != nil || !slices.Contains(send.Actions, "press") {
+					return fmt.Errorf("the send action is still disabled: %v", err)
+				}
+				return nil
+			})
 			app.act("send", "press", "")
 			app.await("the answer reached the instance and the run finished", func() error {
 				state, err := readFixtureSnapshot(data)
