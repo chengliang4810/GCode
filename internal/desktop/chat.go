@@ -157,7 +157,6 @@ func (a *App) chatView(c *ui.Context) {
 		}
 		ui.Box(c).Height(composerBottomInset)
 	})
-	a.interruptedMessageDialog(c)
 }
 
 func (a *App) acknowledgeConversationPress(c *ui.Context, root ui.Element) {
@@ -196,6 +195,7 @@ func (a *App) userMessage(c *ui.Context, m contracts.Message) {
 			if contracts.MessageText(m) != "" {
 				transcriptCopyButton(c, m)
 			}
+			a.userMessageEditButton(c, m)
 		})
 		a.localSendActions(c, m)
 	})
@@ -208,7 +208,6 @@ func (a *App) userMessageBubble(c *ui.Context, m contracts.Message) bool {
 	}
 	hovered := false
 	ui.Row(c).FillWidth().Justify(ui.End).Children(func() {
-		a.interruptedMessageAction(c, m)
 		maxWidth := min(float32(a.state.Settings.Appearance.TranscriptWidth), a.chatWidth) * .8
 		if maxWidth <= 0 {
 			maxWidth = 590

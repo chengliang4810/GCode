@@ -70,7 +70,7 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendRequest, checkout *ch
 		}
 	}
 	if replacing {
-		if err := e.replaceInterruptedTurnLocked(&send); err != nil {
+		if err := e.replaceUserMessageLocked(&send); err != nil {
 			return err
 		}
 	}
@@ -191,10 +191,11 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendRequest, checkout *ch
 		}
 	}
 	message.SourceText = send.Text
-	e.appendTaskInputLocked(session, message)
 	e.appendUserLocked(sessionID, send.Text)
 	messages := e.state.Messages[sessionID]
 	messages[len(messages)-1].RequestID = send.RequestID
+	message.InputIDs = []string{messages[len(messages)-1].ID}
+	e.appendTaskInputLocked(session, message)
 	if len(send.Attachments) > 0 {
 		messages := e.state.Messages[sessionID]
 		for _, item := range send.Attachments {

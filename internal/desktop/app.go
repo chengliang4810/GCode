@@ -66,7 +66,7 @@ type App struct {
 	questionForms       map[string]*questionFormState
 	todoPanels          map[string]*todoPanelState
 	goalEditors         map[string]*goalEditorState
-	interruptedEditor   interruptedEditorState
+	messageEditor       messageEditorState
 	goalActions         map[string]bool
 	background          backgroundSettingsState
 	pickAttachmentFiles func() ([]string, error)
@@ -1205,6 +1205,7 @@ func (a *App) View(c *ui.Context) {
 	a.imageDialog(c)
 	a.workflowSaveDialog(c)
 	a.toastView(c)
+	a.userMessageEditDialog(c)
 	a.flushPaneSave(c)
 }
 

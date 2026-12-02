@@ -199,10 +199,10 @@ func (a *App) restoreSessionView(id string) {
 }
 func (a *App) commandFinished(cmd contracts.Command, err error) {
 	if cmd.Send != nil && cmd.Send.ReplaceMessageID != "" {
-		if state := &a.interruptedEditor; state.requestID == cmd.Send.RequestID {
+		if state := &a.messageEditor; state.requestID == cmd.Send.RequestID {
 			state.requestID = ""
 			if err == nil {
-				*state = interruptedEditorState{}
+				*state = messageEditorState{}
 			} else {
 				state.err = err.Error()
 			}
