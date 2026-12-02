@@ -106,12 +106,18 @@ func TestQuestionComposerReplacesMessageAndRestoresDraft(t *testing.T) {
 				if count != 1 {
 					t.Fatalf("interactive question duplicated into transcript: %d", count)
 				}
+				if !tt.HasText("Single choice") || tt.HasText("Multiple choices") {
+					t.Fatal("single-choice page should show its selection mode before any option is picked")
+				}
 				if err := tt.Click("Approach A"); err != nil {
 					t.Fatal(err)
 				}
 				tt.Advance(questionAutoAdvance)
 				if !tt.HasText("2/2") || !tt.HasText("Which features?") || len(service.commands) != 0 {
 					t.Fatal("first page submitted before the whole request was answered")
+				}
+				if !tt.HasText("Multiple choices") || tt.HasText("Single choice") {
+					t.Fatal("multiple-choice page should show its selection mode before any option is picked")
 				}
 				if err := tt.Click("Skills"); err != nil {
 					t.Fatal(err)

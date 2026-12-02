@@ -669,24 +669,37 @@ func controlPromptChoice(c *ui.Context, selected bool) ui.Element {
 }
 
 func controlQuestionOption(c *ui.Context, option contracts.QuestionOption, number int, selected, multi bool) ui.Element {
-	return controlPromptChoice(c, selected).Selected(selected).FillWidth().Label(option.Label).Gap(design.Controls().ButtonGap).Children(func() {
-		if multi {
-			if selected {
-				icon(c, "check", design.Controls().IconSize)
-			} else {
-				ui.Box(c).Size(design.Controls().IconSize, design.Controls().IconSize)
-			}
+	s := design.Controls()
+	theme := c.Theme()
+	muted := theme.TextMuted
+	button := controlRowButton(c).Selected(selected).FillWidth().Label(option.Label).Gap(s.ButtonGap)
+	if selected {
+		muted = theme.AccentText
+	}
+	return button.Children(func() {
+		radius := s.ButtonRadius / 2
+		if !multi {
+			radius = s.IconSize / 2
 		}
+		ui.Box(c).Size(s.IconSize, s.IconSize).Shrink(0).Radius(radius).
+			Border(s.BorderWidth, muted).Center().TextColor(muted).Children(func() {
+			if selected && multi {
+				icon(c, "check", s.IconSize)
+			} else if selected {
+				dot := s.IconSize / 2
+				ui.Box(c).Size(dot, dot).Radius(dot / 2).Background(muted)
+			}
+		})
 		ui.Column(c).Grow(1).MinWidth(0).Gap(design.Controls().ButtonGap).Children(func() {
 			ui.Text(c, option.Label).FontWeight(500)
 			if option.Description != "" {
-				ui.Text(c, option.Description).FontSize(design.TextSize(c, design.TextSmall)).TextColor(c.Theme().TextMuted)
+				ui.Text(c, option.Description).FontSize(design.TextSize(c, design.TextSmall)).TextColor(muted)
 			}
 			if option.Preview != "" {
 				ui.Text(c, option.Preview).FontSize(design.TextSize(c, design.TextSmall)).Selectable()
 			}
 		})
-		ui.Text(c, fmt.Sprint(number)).FontSize(design.TextSize(c, design.TextSmall)).TextColor(c.Theme().TextMuted).Shrink(0)
+		ui.Text(c, fmt.Sprint(number)).FontSize(design.TextSize(c, design.TextSmall)).TextColor(muted).Shrink(0)
 	})
 }
 
