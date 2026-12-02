@@ -117,7 +117,7 @@ func (a *App) skillSettings(c *ui.Context) {
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(8).Children(func() {
 			textButton(c, tr(c, "Cancel")).OnClick(func() { s.skillImportOpen = false })
 			primaryButton(c, tr(c, "Import")).Disabled(strings.TrimSpace(s.skillImport) == "" ||
-				s.skillPreview.requestID != "").OnClick(func() {
+				s.skillPreview.requestID != "" || s.skillPreview.err != "").OnClick(func() {
 				value := s.skill
 				s.skillImportOpen = false
 				a.dispatch(contracts.Command{Kind: "resource.skill.import", Resource: &contracts.ResourceInput{
