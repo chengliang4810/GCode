@@ -146,9 +146,9 @@ func TestDesktopLocalTeamManualResume(t *testing.T) {
 				}
 				return nil
 			})
+			release()
 			app.awaitKeyPrefix("team-card-details:")
 			app.stop()
-			release()
 			before := calls.Load()
 
 			restarted := startApp(t, binary, artifacts, theme+"-after", data, args...)
