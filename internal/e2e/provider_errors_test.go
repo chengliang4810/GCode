@@ -70,6 +70,15 @@ func testDesktopSameNameProviderSwitch(t *testing.T, appearance string) {
 			t.Fatal(err)
 		}
 	}
+	settingsSnapshot, err := core.Snapshot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := settingsSnapshot.Settings
+	settings.General.CallTrajectoryEnabled = true
+	if err := core.Execute(context.Background(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+		t.Fatal(err)
+	}
 	requestID := "provider-failure"
 	if err := core.Execute(context.Background(), contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
 		RequestID: requestID, ModelID: "provider-0/same-name", Text: "First provider failure",

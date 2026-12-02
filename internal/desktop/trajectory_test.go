@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -40,6 +41,15 @@ func TestConversationTitleTrajectoryMenuAndWorkspace(t *testing.T) {
 	sid := a.sessionID
 	a.sidebar = false
 	tt := ui.NewTester(a.View, 1700, 1100)
+	if err := tt.RightClick(a.state.Sessions[0].Title); err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(tt.Menu(), a.t("Call trajectory")) {
+		t.Fatal("disabled call trajectory is visible in the title menu")
+	}
+	tt.CloseMenu()
+	a.state.Settings.General.CallTrajectoryEnabled = true
+	tt.Frame()
 	if err := tt.RightClick(a.state.Sessions[0].Title); err != nil {
 		t.Fatal(err)
 	}
@@ -104,5 +114,62 @@ func TestConversationTitleTrajectoryMenuAndWorkspace(t *testing.T) {
 	tt.Advance(300 * time.Millisecond)
 	if !tt.HasText("No recorded model calls") {
 		t.Fatal("sidebar entry did not open the empty historical trajectory")
+	}
+	// Park one trajectory and leave another in the current workspace.
+	a.workspace.SwitchSession("other-scope")
+	a.openModelTrajectory(sid)
+	snapshot := a.state
+	snapshot.Revision++
+	snapshot.Settings.General.CallTrajectoryEnabled = false
+	a.apply(snapshot)
+	tt.Frame()
+	if a.sessionID != sid || len(a.trajectoryViews) != 0 || tt.HasText("Call trajectory:") {
+		t.Fatal("host disable did not clear the active trajectory without changing conversation")
+	}
+	a.workspace.SwitchSession(sid)
+	a.setPanel(1, true)
+	tt.Advance(300 * time.Millisecond)
+	if tt.HasText("Call trajectory:") {
+		t.Fatal("host disable left a trajectory in the parked workspace")
+	}
+}
+
+type delayedTrajectoryService struct {
+	contracts.Service
+	read func(context.Context) contracts.ModelTrajectory
+}
+
+func (s delayedTrajectoryService) ReadModelTrajectory(ctx context.Context, _ string) (contracts.ModelTrajectory, error) {
+	return s.read(ctx), nil
+}
+
+func TestCallTrajectoryRejectsResultAfterDisableAndReopen(t *testing.T) {
+	a := testApp(t, "default")
+	sid := a.state.Sessions[0].ID
+	a.setSelectedSession(sid, false)
+	calls := 0
+	a.service = delayedTrajectoryService{Service: a.service, read: func(ctx context.Context) contracts.ModelTrajectory {
+		calls++
+		if calls > 1 {
+			return contracts.ModelTrajectory{}
+		}
+		a.refreshModelTrajectory(sid) // Mark the first read dirty before disabling.
+		a.state.Settings.General.CallTrajectoryEnabled = false
+		a.syncCallTrajectorySetting()
+		if !errors.Is(ctx.Err(), context.Canceled) {
+			t.Fatal("disabling did not cancel the in-flight read")
+		}
+		a.OpenRoute("trajectory/other-session")
+		if a.sessionID != sid || len(a.trajectoryViews) != 0 {
+			t.Fatal("disabled trajectory route changed the conversation or reopened the tab")
+		}
+		a.state.Settings.General.CallTrajectoryEnabled = true
+		a.openModelTrajectory(sid)
+		return contracts.ModelTrajectory{Records: []contracts.ModelInvocation{{}}}
+	}}
+	a.state.Settings.General.CallTrajectoryEnabled = true
+	a.openModelTrajectory(sid)
+	if state := a.trajectoryViews[sid]; calls != 2 || !state.loaded || len(state.data.Records) != 0 {
+		t.Fatalf("late read committed or triggered a new read: calls=%d, records=%d", calls, len(state.data.Records))
 	}
 }

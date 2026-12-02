@@ -78,7 +78,7 @@ func (a *App) sessionRow(c *ui.Context, session contracts.Session) {
 			value := !session.Unread
 			a.dispatch(contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: session.ID, Unread: &value}})
 		}
-		if menu.Item(tr(c, "Call trajectory")).Chosen() {
+		if a.state.Settings.General.CallTrajectoryEnabled && menu.Item(tr(c, "Call trajectory")).Chosen() {
 			a.openModelTrajectory(session.ID)
 		}
 		menu.Separator()

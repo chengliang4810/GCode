@@ -1097,6 +1097,7 @@
   "Check for updates…": "检查更新…",
   "Usage statistics": "用量统计",
   "Call trajectory": "调用轨迹",
+  "Record model calls for troubleshooting. May include sensitive content. Off by default.": "记录模型调用以便排查问题。记录可能包含敏感内容，默认关闭。",
   "Main conversation": "主对话",
   "Conversation naming": "对话命名",
   "Search call trajectory": "搜索调用轨迹",

@@ -75,7 +75,15 @@ func TestDesktopLocalCallTrajectory(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			snapshot, _ := core.Snapshot(ctx)
+			snapshot, err := core.Snapshot(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			settings := snapshot.Settings
+			settings.General.CallTrajectoryEnabled = true
+			if err := core.Execute(ctx, contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+				t.Fatal(err)
+			}
 			sessionID := ""
 			for count, prompt := range []string{"TRACE_PROMPT", "FAILURE_PROMPT"} {
 				requestID := fmt.Sprintf("trajectory-%d", count)

@@ -4,7 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +18,95 @@ import (
 	"gcode/internal/model"
 	"gcode/internal/storage"
 )
+
+func setCallTrajectoryEnabled(t testing.TB, core *Engine, enabled bool) {
+	t.Helper()
+	state, err := core.Snapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := state.Settings
+	settings.General.CallTrajectoryEnabled = enabled
+	if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCallTrajectoryTogglePreservesHistory(t *testing.T) {
+	core, _ := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		goalResponse(w, model.Chat, "reply", nil, true)
+	}))
+	ctx := t.Context()
+	state, err := core.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.Settings.General.CallTrajectoryEnabled {
+		t.Fatal("call trajectory is enabled by default")
+	}
+	sendGoal(t, core, "Default disabled")
+	state = waitSubagentState(t, core, runsFinished)
+	session := state.Sessions[0]
+	send := func(text string) {
+		t.Helper()
+		if err := core.Execute(ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+			SessionID: session.ID, ModelID: "goal/model", Text: text,
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		state = waitSubagentState(t, core, runsFinished, session.ID)
+		if state.Sessions[0].LastOutcome != "completed" {
+			t.Fatalf("model turn %q did not complete: %s", text, state.Sessions[0].LastOutcome)
+		}
+	}
+	read := func() contracts.ModelTrajectory {
+		t.Helper()
+		report, err := core.ReadModelTrajectory(ctx, session.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return report
+	}
+	assertHidden := func() {
+		t.Helper()
+		if report := read(); report.SessionID != session.ID || len(report.Records) != 0 || report.Truncated {
+			t.Fatalf("disabled trajectory returned a nonempty report: %+v", report)
+		}
+	}
+	if session.LastOutcome != "completed" {
+		t.Fatalf("default-disabled model turn did not complete: %s", session.LastOutcome)
+	}
+	dir := filepath.Join(core.storage.Directory(), "sessions", session.ID, "trajectory")
+	if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("default-disabled turn created trajectory storage or lookup failed: %v", err)
+	}
+	// A regular file in place of the directory would make an enabled read fail.
+	if err := os.WriteFile(dir, []byte("not a directory"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	assertHidden()
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+
+	setCallTrajectoryEnabled(t, core, true)
+	send("Enabled")
+	before := read()
+	if len(before.Records) != 1 || before.Records[0].CompletedAt == nil || before.Records[0].Response == nil ||
+		before.Records[0].Response.Message.Text != "reply" {
+		t.Fatalf("enabled turn did not return one completed model call: %+v", before)
+	}
+	staleRecorder := core.trajectoryRecorder(session, "stale-turn", "main")
+	setCallTrajectoryEnabled(t, core, false)
+	staleRecorder(model.Invocation{ID: "stale", Attempt: 1, StartedAt: time.Now()})
+	send("Disabled again")
+	assertHidden()
+
+	setCallTrajectoryEnabled(t, core, true)
+	if after := read(); !reflect.DeepEqual(after, before) {
+		t.Fatalf("re-enabling did not restore exactly the original trajectory: before=%d after=%d", len(before.Records), len(after.Records))
+	}
+}
 
 func TestTrajectoryEncodedContentAndTruncation(t *testing.T) {
 	store, err := storage.Open(storage.Options{Home: t.TempDir()})
@@ -25,6 +119,7 @@ func TestTrajectoryEncodedContentAndTruncation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer core.Close()
+	setCallTrajectoryEnabled(t, core, true)
 	if err := core.Execute(context.Background(), contracts.Command{Kind: "session.create", Name: "Encoding"}); err != nil {
 		t.Fatal(err)
 	}
@@ -90,6 +185,7 @@ func TestTrajectoryOwnershipRetentionAndMissingHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer core.Close()
+	setCallTrajectoryEnabled(t, core, true)
 	ctx := context.Background()
 	if err := core.Execute(ctx, contracts.Command{Kind: "session.create", Name: "Trace"}); err != nil {
 		t.Fatal(err)

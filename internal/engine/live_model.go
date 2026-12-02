@@ -107,7 +107,9 @@ func (m sessionModel) Stream(ctx context.Context, request model.Request, emit fu
 	} else if request.ContextChange == goalVerificationContext {
 		source = goalVerificationContext
 	}
-	gateway.Observe = e.trajectoryRecorder(session, m.run.id, source)
+	if e.state.Settings.General.CallTrajectoryEnabled {
+		gateway.Observe = e.trajectoryRecorder(session, m.run.id, source)
+	}
 	if m.trackReply && emit != nil {
 		messages := e.state.Messages[session.ID]
 		if index := m.run.messageIndex; index < len(messages) && messages[index].ID == m.run.messageID && messages[index].ModelID != session.ModelID {

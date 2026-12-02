@@ -30,7 +30,7 @@ var trajectoryFilename = regexp.MustCompile(`^call-[0-9]+-[A-Za-z0-9]+-[0-9]+\.j
 func (e *Engine) trajectoryRecorder(session contracts.Session, turnID, source string) func(model.Invocation) {
 	return func(invocation model.Invocation) {
 		e.mu.Lock()
-		if e.closed || e.sessionIndex(session.ID) < 0 {
+		if e.closed || !e.state.Settings.General.CallTrajectoryEnabled || e.sessionIndex(session.ID) < 0 {
 			e.mu.Unlock()
 			return
 		}
@@ -197,6 +197,10 @@ func (e *Engine) ReadModelTrajectory(ctx context.Context, sessionID string) (con
 	if index < 0 {
 		e.mu.Unlock()
 		return result, errors.New("conversation not found")
+	}
+	if !e.state.Settings.General.CallTrajectoryEnabled {
+		e.mu.Unlock()
+		return result, nil
 	}
 	session := e.state.Sessions[index]
 	activeTurn := ""

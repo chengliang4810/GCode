@@ -533,6 +533,7 @@ func (a *App) apply(s contracts.Snapshot) {
 		a.prefetchMedia(mediaRefs)
 		a.workspace.Update(s)
 		a.bottom.Update(s)
+		a.syncCallTrajectorySetting()
 		if a.sessionID == "" && a.projectID != "" {
 			if _, found := a.footerGitProject(); !found {
 				a.clearComposerProject()
@@ -837,6 +838,9 @@ func (a *App) saveSettingsWithID(requestID string) {
 	a.refreshBackground()
 }
 func (a *App) OpenRoute(route string) {
+	if strings.HasPrefix(route, "trajectory/") && !a.state.Settings.General.CallTrajectoryEnabled {
+		return
+	}
 	if route != "settings" && !strings.HasPrefix(route, "settings/") {
 		if a.route == "settings" && a.section == "Model settings" && (a.modelsUI.inlineDirty || a.modelsUI.inlineSaving) {
 			a.modelsUI.nextRoute = route

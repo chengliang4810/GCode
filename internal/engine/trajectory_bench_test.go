@@ -11,6 +11,7 @@ import (
 
 func BenchmarkWriteTrajectory(b *testing.B) {
 	core := benchmarkSessionPersistenceCore(b, 1)
+	setCallTrajectoryEnabled(b, core, true)
 	session := core.state.Sessions[0]
 	record := contracts.ModelInvocation{
 		SessionID: session.ID,

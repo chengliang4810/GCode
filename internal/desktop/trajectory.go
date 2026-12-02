@@ -14,6 +14,7 @@ import (
 )
 
 type trajectoryViewState struct {
+	cancel     context.CancelFunc
 	data       contracts.ModelTrajectory
 	loading    bool
 	dirty      bool
@@ -27,7 +28,23 @@ type trajectoryViewState struct {
 	toolText   []string
 }
 
+func (a *App) syncCallTrajectorySetting() {
+	if a.state.Settings.General.CallTrajectoryEnabled {
+		return
+	}
+	for _, view := range a.trajectoryViews {
+		if view.cancel != nil {
+			view.cancel()
+		}
+	}
+	a.trajectoryViews = nil
+	a.workspace.CloseTrajectories()
+}
+
 func (a *App) openModelTrajectory(sessionID string) {
+	if !a.state.Settings.General.CallTrajectoryEnabled {
+		return
+	}
 	for _, session := range a.state.Sessions {
 		if session.ID != sessionID {
 			continue
@@ -46,7 +63,7 @@ func (a *App) openModelTrajectory(sessionID string) {
 
 func (a *App) refreshModelTrajectory(sessionID string) {
 	state := a.trajectoryViews[sessionID]
-	if state == nil {
+	if !a.state.Settings.General.CallTrajectoryEnabled || state == nil {
 		return
 	}
 	if state.loading {
@@ -60,8 +77,9 @@ func (a *App) refreshModelTrajectory(sessionID string) {
 	}
 	state.loading, state.dirty = true, false
 	scope, generation := a.captureSessionScope()
+	ctx, cancel := context.WithTimeout(a.ctx, 30*time.Second)
+	state.cancel = cancel
 	a.backgroundTask(func() func() {
-		ctx, cancel := context.WithTimeout(a.ctx, 30*time.Second)
 		defer cancel()
 		data, err := service.ReadModelTrajectory(ctx, sessionID)
 		copies, searchable, toolText := make([]string, len(data.Records)), make([]string, len(data.Records)), make([]string, len(data.Records))
@@ -78,6 +96,11 @@ func (a *App) refreshModelTrajectory(sessionID string) {
 			toolText[i] = string(tools)
 		}
 		return func() {
+			// A disable/re-enable cycle creates a new view even for the same session.
+			if !a.state.Settings.General.CallTrajectoryEnabled || a.trajectoryViews[sessionID] != state {
+				return
+			}
+			state.cancel = nil
 			if !a.sessionGenerationCurrent(generation, scope) {
 				state.loading = false
 				return
@@ -100,7 +123,7 @@ func (a *App) refreshModelTrajectory(sessionID string) {
 
 func (a *App) modelTrajectoryView(c *ui.Context, sessionID string) {
 	state := a.trajectoryViews[sessionID]
-	if state == nil {
+	if !a.state.Settings.General.CallTrajectoryEnabled || state == nil {
 		return
 	}
 	p := a.palette
