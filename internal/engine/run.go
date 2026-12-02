@@ -654,6 +654,9 @@ func (e *Engine) startRunWithProvidersLocked(
 		}
 		run.toolAllowed = toolAllowed
 		tools = append(tools, e.guardTool(e.runtimeSkillTool(session, run, resources, invokeHook, activateSkill)))
+		if child == nil {
+			tools = append(tools, e.guardTool(e.readSessionTool(session.ID)))
+		}
 		if child != nil {
 			tools = filterSubagentTools(tools, child.profile)
 		}

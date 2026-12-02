@@ -17,6 +17,26 @@ import (
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
+func TestTranscriptSessionLinkNavigatesToReferencedSession(t *testing.T) {
+	a := testApp(t, "default")
+	source, target := a.state.Sessions[0].ID, a.state.Sessions[1].ID
+	a.selectSession(source)
+	ref := contracts.PromptReference{Kind: "session", ID: target, Label: "Linked chat"}
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(a.palette.UI())
+		a.prepareTranscriptMarkdown(c)
+		markdown.View(c, ref.Markdown(), a.transcriptOptions(c, source, true))
+	}, 500, 180)
+	bounds, ok := tt.Find("Linked chat\n")
+	if !ok {
+		t.Fatalf("session reference is not visible: %v", tt.Texts())
+	}
+	tt.ClickAt(bounds.X+48, bounds.Y+bounds.H/2)
+	if a.sessionID != target {
+		t.Fatalf("link selected %q, want %q", a.sessionID, target)
+	}
+}
+
 func TestTranscriptInlineObjectsCopySource(t *testing.T) {
 	review := (contracts.PromptReference{Kind: "command", ID: "review", Label: "review"}).Markdown()
 	docs := (contracts.PromptReference{Kind: "skill", ID: "docs", Label: "文档"}).Markdown()

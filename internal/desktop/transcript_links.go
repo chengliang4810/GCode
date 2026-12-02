@@ -97,6 +97,17 @@ func (a *App) openTranscriptLink(sessionID, raw string) {
 	}
 }
 
+func transcriptSessionLinkID(raw string) string {
+	if !strings.HasPrefix(raw, "gcode://session/") {
+		return ""
+	}
+	parts := contracts.ParsePrompt("[](" + raw + ")")
+	if len(parts) == 1 && parts[0].Reference != nil && parts[0].Reference.Kind == "session" {
+		return parts[0].Reference.ID
+	}
+	return ""
+}
+
 func (a *App) linkConfig(sessionID, documentPath string, services ui.Services) linkui.Config {
 	parse := func(raw string) (linktarget.Target, error) {
 		if documentPath != "" {
@@ -122,6 +133,9 @@ func (a *App) linkConfig(sessionID, documentPath string, services ui.Services) l
 		return contracts.Session{}, "", fmt.Errorf("link source conversation is unavailable")
 	}
 	resolve := func(raw string) (linkui.Destination, bool) {
+		if id := transcriptSessionLinkID(raw); id != "" {
+			return linkui.Destination{Raw: raw}, a.hasSession(id)
+		}
 		target, err := parse(raw)
 		if err != nil {
 			return linkui.Destination{}, false
@@ -167,6 +181,12 @@ func (a *App) linkConfig(sessionID, documentPath string, services ui.Services) l
 	config := linkui.Config{
 		Resolve: resolve, Internal: !a.state.Settings.General.OpenLinksExternally, Selection: a.linkSelection,
 		Open: func(raw string) {
+			if id := transcriptSessionLinkID(raw); id != "" {
+				if a.hasSession(id) {
+					a.navigate("chat/" + id)
+				}
+				return
+			}
 			var err error
 			if documentPath == "" {
 				err = a.workspace.OpenLink(sessionID, raw)

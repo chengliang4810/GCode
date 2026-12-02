@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -81,7 +82,7 @@ func TestPromptRegisteredCommandStillExpands(t *testing.T) {
 	}
 }
 
-func TestPromptMentionAddsFilePluginAndConversationContext(t *testing.T) {
+func TestPromptMentionAddsFilePluginAndSessionMetadata(t *testing.T) {
 	core, _ := resourceCore(t)
 	if err := core.Execute(context.Background(), contracts.Command{Kind: "session.create"}); err != nil {
 		t.Fatal(err)
@@ -89,9 +90,7 @@ func TestPromptMentionAddsFilePluginAndConversationContext(t *testing.T) {
 	core.mu.Lock()
 	defer core.mu.Unlock()
 	session := core.state.Sessions[0]
-	if err := core.ensureSessionDataLocked(session.ID); err != nil {
-		t.Fatal(err)
-	}
+	wasLoaded := core.loadedSessions[session.ID]
 	core.state.Messages[session.ID] = []contracts.Message{
 		{Role: "user", Blocks: []contracts.Block{{Kind: "text", Text: "Previous question"}}},
 		{Role: "assistant", Blocks: []contracts.Block{{Kind: "text", Text: "Previous decision"}, {Kind: "tool", Text: "hidden tool output"}}},
@@ -105,12 +104,17 @@ func TestPromptMentionAddsFilePluginAndConversationContext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"Referenced workspace file: docs/design notes.md", "installed plugin docs@market", "user: Previous question\nassistant: Previous decision"} {
+	for _, want := range []string{"Referenced workspace file: docs/design notes.md", "installed plugin docs@market", "Referenced session: id=", "ReadSession"} {
 		if strings.Count(prompt, want) != 1 {
 			t.Fatalf("expected one occurrence of %q in %q", want, prompt)
 		}
 	}
-	for _, unexpected := range []string{"hidden tool output", "unfinished draft", "gcode://"} {
+	if !strings.Contains(prompt, "name="+strconv.Quote(session.Title)) ||
+		!strings.Contains(prompt, "host working directory="+strconv.Quote(session.CWD)) ||
+		core.loadedSessions[session.ID] != wasLoaded {
+		t.Fatalf("reference metadata is incomplete or opened the transcript: %q", prompt)
+	}
+	for _, unexpected := range []string{"Previous question", "Previous decision", "hidden tool output", "unfinished draft", "gcode://"} {
 		if strings.Contains(prompt, unexpected) {
 			t.Fatalf("unexpected %q in %q", unexpected, prompt)
 		}
