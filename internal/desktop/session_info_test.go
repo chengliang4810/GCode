@@ -206,3 +206,79 @@ func TestSessionInfoHidesEmptyAgentCard(t *testing.T) {
 		t.Fatal("session details disappeared with empty agent card")
 	}
 }
+
+// Page-local overlays are constructed before the persistent session card in View.
+func TestSessionInfoBelowPageOverlays(t *testing.T) {
+	for _, mode := range []string{"light", "dark"} {
+		for _, width := range []int{900, 1700} {
+			for _, kind := range []string{"table", "popup", "tooltip"} {
+				t.Run(fmt.Sprintf("%s/%d/%s", mode, width, kind), func(t *testing.T) {
+					a := testApp(t, "default")
+					a.selectSession("chat-0")
+					a.palette = design.Palette("rcode-"+mode, mode == "dark")
+					a.chatWidth = float32(width)
+					a.expanded["session-info-user"], a.expanded["session-info"] = true, true
+					table := parsedTranscriptTable(t, "| A | B |\n|---|---|\n| value | data |")
+					state := transcriptTableState{opened: true}
+					show := false
+					tt := ui.NewTester(func(c *ui.Context) {
+						c.SetTheme(a.palette.UI())
+						a.prepareTranscriptMarkdown(c)
+						c.Root().Background(a.palette.Background)
+						ui.Box(c).Fill()
+						if show {
+							if kind == "table" {
+								a.transcriptTablePreview(c, table, &state, []float32{120, 120})
+							} else if kind == "tooltip" {
+								anchor := ui.ButtonBase(c).Absolute().Left(float32(width) - sessionCardWidth - 12).Top(10).Width(sessionCardWidth).Height(30).Label("tooltip anchor")
+								ui.TooltipBase(c, anchor, func(tip ui.Element) {
+									tip.AttachTo(anchor, ui.AnchorBottom, ui.AnchorTop).Width(sessionCardWidth).Height(140).Background(ui.RGB(230, 40, 80))
+								})
+							} else {
+								ui.Overlay(c, func() {
+									ui.Box(c).Absolute().Left(float32(width) - sessionCardWidth - 12).Top(50).Width(sessionCardWidth).Height(140).Background(ui.RGB(230, 40, 80))
+								})
+							}
+
+						}
+						a.sessionInfo(c)
+					}, width, 600)
+					tt.Frame()
+					info, ok := tt.Find("Branch changes")
+					if !ok {
+						t.Fatal("session info missing")
+					}
+					x, y := int(info.X+3), int(info.Y+3)
+					show = true
+					tt.Frame()
+					if kind == "tooltip" {
+						tt.Move(float32(width)-sessionCardWidth/2-12, 25)
+					}
+					tt.Advance(time.Second)
+					withCard := tt.Image().RGBAAt(x, y)
+					captureWorkbenchAudit(t, tt, fmt.Sprintf("session-layer-%s-%d-%s", mode, width, kind))
+					a.expanded["session-info"] = false
+					tt.Frame()
+					tt.Advance(time.Second)
+					withoutCard := tt.Image().RGBAAt(x, y)
+					if withCard != withoutCard {
+						t.Fatalf("%s covered by session info: with=%v without=%v", kind, withCard, withoutCard)
+					}
+					a.expanded["session-info"] = true
+					tt.Frame()
+					if kind == "table" {
+						tt.ClickAt(info.X+info.W/2, info.Y+info.H/2)
+						if a.right {
+							t.Fatal("table preview allowed session-info click through")
+						}
+						tt.Key(0, ui.KeyEscape)
+						tt.Frame()
+						if state.opened {
+							t.Fatal("preview did not close")
+						}
+					}
+				})
+			}
+		}
+	}
+}
