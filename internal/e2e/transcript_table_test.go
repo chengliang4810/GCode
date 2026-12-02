@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -64,29 +63,32 @@ func TestDesktopLocalMarkdownTables(t *testing.T) {
 				"--width", fmt.Sprint(scene.width), "--height", fmt.Sprint(scene.height))
 			app.act("back-to-conversations", "press", "")
 			app.act("sidebar-session:"+sessionID, "press", "")
-			var previews []string
-			app.await("both Markdown tables expose independent actions", func() error {
+			var tables []string
+			app.await("both Markdown tables are present in the transcript", func() error {
 				tree, err := app.client.tree()
 				if err != nil {
 					return err
 				}
-				previews = tableActionKeys(tree, "table-preview:")
-				if len(previews) != 2 || len(tableActionKeys(tree, "table-copy:")) != 2 || len(tableActionKeys(tree, "table-export:")) != 2 {
-					return fmt.Errorf("table controls missing: previews=%v", previews)
+				tables = tableActionKeys(tree, "markdown-table:")
+				if len(tables) != 2 {
+					return fmt.Errorf("table groups=%v, want two", tables)
 				}
 				return nil
 			})
-			// Accessibility scroll actions are scoped to the test's own window.
-			scrollTableActionIntoView(app, previews[0])
-			app.capture("inline-table")
-			app.act(previews[0], "press", "")
-			firstID := strings.TrimPrefix(previews[0], "table-preview:")
+			scrollTableToolbarIntoView(app, tables[0])
+			app.capture("inline-table-before-focus")
+			firstID := focusTableActions(app, tables[0])
+			app.capture("inline-table-keyboard-actions")
+			tabToTablePreview(app, firstID)
+			if err := app.client.call("input", map[string]any{"events": []map[string]any{{"type": "key", "key": "Enter"}}}, nil); err != nil {
+				t.Fatal(err)
+			}
 			app.waitKey("table-preview-close:" + firstID)
 			app.capture("table-preview")
 			app.act("table-preview-close:"+firstID, "press", "")
 
-			scrollTableActionIntoView(app, previews[1])
-			secondID := strings.TrimPrefix(previews[1], "table-preview:")
+			scrollTableToolbarIntoView(app, tables[1])
+			secondID := focusTableActions(app, tables[1])
 			app.await("wide table scrollbar stays above the composer", func() error {
 				tree, err := app.client.tree()
 				if err != nil {
@@ -137,7 +139,8 @@ func TestDesktopLocalMarkdownTables(t *testing.T) {
 				})
 				app.capture("expanded-width")
 			}
-			app.act(previews[1], "press", "")
+			secondID = focusTableActions(app, tables[1])
+			app.act("table-preview:"+secondID, "press", "")
 			header := app.waitKey("table-preview-header:" + secondID)
 			content := app.waitKey("table-preview-content:" + secondID)
 			if err := app.client.call("input", map[string]any{"events": []map[string]any{{
@@ -251,8 +254,37 @@ func tableActionKeys(tree accessTree, prefix string) []string {
 	return keys
 }
 
-func scrollTableActionIntoView(app *nativeApp, key string) {
-	app.await("table action is in the visible conversation", func() error {
+func focusTableActions(app *nativeApp, key string) string {
+	app.t.Helper()
+	app.act(key, "focus", "")
+	id := app.waitKey(key).ID
+	for _, action := range []string{"table-add:", "table-export:", "table-preview:"} {
+		app.waitKey(action + id)
+	}
+	return id
+}
+
+func tabToTablePreview(app *nativeApp, id string) {
+	app.t.Helper()
+	for range 12 {
+		tree, err := app.client.tree()
+		if err != nil {
+			app.t.Fatal(err)
+		}
+		preview, err := tree.findKey("table-preview:" + id)
+		if err == nil && tree.Focus == preview.ID {
+			return
+		}
+		if err := app.client.call("input", map[string]any{"events": []map[string]any{{"type": "key", "key": "Tab"}}}, nil); err != nil {
+			app.t.Fatal(err)
+		}
+	}
+	app.t.Fatal("Tab could not reach the table preview action from its table")
+}
+
+func scrollTableToolbarIntoView(app *nativeApp, key string) {
+	app.t.Helper()
+	app.await("table header is in the visible conversation", func() error {
 		tree, err := app.client.tree()
 		if err != nil {
 			return err
@@ -261,25 +293,16 @@ func scrollTableActionIntoView(app *nativeApp, key string) {
 		if err != nil {
 			return err
 		}
-		input, err := tree.findKey("input")
+		viewport, err := tree.findKey("chat-transcript-list")
 		if err != nil {
 			return err
 		}
-		if node.Bounds.Y >= 48 && node.Bounds.Y+node.Bounds.Height <= input.Bounds.Y-8 {
+		if node.Bounds.Y >= viewport.Bounds.Y && node.Bounds.Y+36 <= viewport.Bounds.Y+viewport.Bounds.Height-8 {
 			return nil
 		}
-		if slices.Contains(node.Actions, "scrollIntoView") {
-			if err := app.client.call("act", map[string]any{"key": key, "action": "scrollIntoView"}, nil); err != nil {
-				return err
-			}
-			return fmt.Errorf("waiting for table action to become visible")
-		}
-		delta := node.Bounds.Y - 72
-		if node.Bounds.Y > input.Bounds.Y {
-			delta = node.Bounds.Y - input.Bounds.Y + 64
-		}
 		if err := app.client.call("input", map[string]any{"events": []map[string]any{{
-			"type": "wheel", "x": input.Bounds.X + input.Bounds.Width/2, "y": 100, "dy": delta, "precise": true,
+			"type": "wheel", "x": viewport.Bounds.X + viewport.Bounds.Width - 10, "y": viewport.Bounds.Y + 20,
+			"dy": node.Bounds.Y - viewport.Bounds.Y - 36, "precise": true,
 		}}}, nil); err != nil {
 			return err
 		}

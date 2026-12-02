@@ -54,7 +54,7 @@ func (a *App) transcriptTableBlock(c *ui.Context, document *parser.Document, ind
 		return false
 	}
 	root := ui.Column(c.Key(fmt.Sprintf("markdown-table:%d", document.Block(index).Start))).FillWidth().MinWidth(0).Shrink(0).Gap(8).
-		Label(tr(c, "Markdown table"))
+		Label(tr(c, "Markdown table")).Focusable()
 	state := ui.Local(root, "state", func() transcriptTableState { return transcriptTableState{} })
 	if state.dataGeneration == 0 || state.dataSource != document.Source() || state.dataIndex != index || state.data.live != (document.Streaming() && document.Block(index).Open) {
 		// Streaming text outside this table can move an enclosing following List.
@@ -155,7 +155,7 @@ func (a *App) transcriptTableBlock(c *ui.Context, document *parser.Document, ind
 				}
 			}
 		})
-		if root.Hovered() || state.downloadOpen {
+		if root.Hovered() || root.FocusWithin() || state.downloadOpen {
 			controls := design.Controls()
 			ui.Row(c.Key("table-actions")).Absolute().Top(2).Right(2).ZIndex(1).
 				AlignItems(ui.Center).Padding(0, 2).Radius(controls.ButtonRadius).
