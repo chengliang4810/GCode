@@ -505,14 +505,21 @@ func (a *App) commandPalette(c *ui.Context) {
 			} else {
 				ui.Column(c).Padding(24, 16).Gap(6).AlignItems(ui.Center).Children(func() {
 					title, hint := "No results", "Try a command, chat title, project, or device."
-					if p.tab == 3 && a.paletteQuery == "" {
+					switch {
+					case p.error != "":
+						title, hint = "Search unavailable", p.error
+					case p.loading:
+						title, hint = "Searching…", ""
+					case p.tab == 3 && a.paletteQuery == "":
 						title, hint = "No recent files", "Files you open or change in this workspace show up here."
 					}
 					ui.Text(c, tr(c, title))
-					ui.Text(c, tr(c, hint)).TextColor(a.palette.Muted)
+					if hint != "" {
+						ui.Text(c, tr(c, hint)).TextColor(a.palette.Muted)
+					}
 				})
 			}
-			if p.loading || p.error != "" {
+			if len(rows) > 0 && (p.loading || p.error != "") {
 				status := "Searching…"
 				if p.error != "" {
 					status = p.error

@@ -1,0 +1,43 @@
+package desktop
+
+import (
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+)
+
+func TestCommandPaletteSearchStatusStates(t *testing.T) {
+	for _, mode := range []string{"light", "dark"} {
+		for _, test := range []struct {
+			name, query, err, want string
+			tab                    int
+			loading                bool
+		}{
+			{"recent-files-loading", "", "", "Searching…", 3, true},
+			{"query-loading", "zzzz-no-match", "", "Searching…", 0, true},
+			{"query-error", "zzzz-no-match", "workspace search is unavailable", "Search unavailable", 0, false},
+			{"no-recent-files", "", "", "No recent files", 3, false},
+			{"no-matches", "zzzz-no-match", "", "No results", 0, false},
+		} {
+			t.Run(mode+"/"+test.name, func(t *testing.T) {
+				a := testApp(t, "default")
+				a.selectSession("chat-0")
+				a.paletteOpen = true
+				a.paletteQuery = test.query
+				a.state.Settings.Appearance.Mode = mode
+				a.state.Settings.Appearance.ThemeID = "rcode-" + mode
+				a.commands = commandPaletteState{tab: test.tab, loading: test.loading, error: test.err}
+				view := ui.NewTester(a.View, 900, 700)
+				captureFrostEvidence(t, view, "palette-"+mode+"-"+test.name)
+				for _, status := range []string{"Searching…", "Search unavailable", "No recent files", "No results"} {
+					if view.HasText(status) != (status == test.want) {
+						t.Fatalf("want %q only, status %q has incorrect visibility: %v", test.want, status, view.Texts())
+					}
+				}
+				if test.err != "" && !view.HasText(test.err) {
+					t.Fatalf("error detail is missing: %v", view.Texts())
+				}
+			})
+		}
+	}
+}
