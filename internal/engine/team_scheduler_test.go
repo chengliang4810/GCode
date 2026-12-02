@@ -1,10 +1,29 @@
 package engine
 
 import (
+	"context"
 	"testing"
 
 	"gcode/internal/contracts"
 )
+
+func TestTeamHostShutdownRetainsTaskForManualResume(t *testing.T) {
+	member := contracts.Session{ID: "worker", TeamMemberID: "member", TeamID: "team"}
+	core := &Engine{closed: true, state: contracts.Snapshot{
+		Sessions: []contracts.Session{{ID: "lead"}, member},
+		TeamRuns: []contracts.TeamRun{{
+			ID: "team", SessionID: "lead", Status: teamStatusActive,
+			Tasks:   []contracts.TeamTask{{ID: "task", OwnerID: "member", Status: teamTaskRunning}},
+			Members: []contracts.TeamMember{{ID: "member", SessionID: "worker", Status: teamMemberRunning}},
+		}},
+	}}
+	core.teamRunSettledLocked(member, &activeRun{}, context.Canceled)
+	team := &core.state.TeamRuns[0]
+	recoverTeamRun(team)
+	if team.Status != teamStatusPaused || team.Tasks[0].Status != teamTaskRunning || team.Members[0].Status != teamMemberIdle {
+		t.Fatalf("shutdown failed the active task instead of preserving it: %+v", team)
+	}
+}
 
 func TestTeamRunSettlementRequiresExplicitTaskCompletion(t *testing.T) {
 	core := &Engine{state: contracts.Snapshot{

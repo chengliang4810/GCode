@@ -224,6 +224,12 @@ func (e *Engine) beforeTeamTool(ctx context.Context, session contracts.Session, 
 	e.mu.Lock()
 	team := e.executingTeamLocked(session.ID)
 	if team == nil {
+		checkpoint := e.teamCheckpoints[session.ID]
+		if session.TeamID != "" || (run.teamAuthorized && checkpoint.TeamID != "" &&
+			call.Name != "TeamFinish" && call.Name != "TeamCreate" && e.runs[session.ID] == run) {
+			e.mu.Unlock()
+			return ctx, nil, fmt.Errorf("%w: team has ended", agent.ErrToolCheckpoint)
+		}
 		if call.Name == "TeamCreate" {
 			run.teamCallID = call.ID
 			if err := e.persistLocked(session.ID); err != nil {

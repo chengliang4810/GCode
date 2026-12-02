@@ -249,3 +249,25 @@ func TestTeamUsageCountsOnlyItsOwnRuns(t *testing.T) {
 		t.Fatalf("team usage was double counted or aliased: %+v", team)
 	}
 }
+
+func TestTeamUnknownEffectWithoutHistoryStillBlocks(t *testing.T) {
+	core := &Engine{
+		teamCheckpoints: map[string]teamCheckpoint{
+			"worker": {Effects: map[string]teamEffect{
+				"interrupted": {Call: model.Call{ID: "interrupted", Name: "Bash"}},
+			}},
+		},
+	}
+	if blocked := core.teamSessionBlockLocked("worker"); blocked == "" {
+		t.Fatal("an unconfirmed effect became replayable after losing its tool history")
+	}
+	if err := core.stageTeamEffectLocked("worker", "interrupted", "retry", ""); err == nil {
+		t.Fatal("an absent tool call was accepted for retry")
+	}
+	if err := core.stageTeamEffectLocked("worker", "interrupted", "completed", "Verified"); err != nil {
+		t.Fatal(err)
+	}
+	if blocked := core.teamSessionBlockLocked("worker"); blocked != "" {
+		t.Fatalf("confirmed effect remains blocked: %s", blocked)
+	}
+}

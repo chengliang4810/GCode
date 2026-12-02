@@ -1080,6 +1080,12 @@ func (e *Engine) startRunWithProvidersLocked(
 				for i := range e.state.TeamRuns {
 					if e.state.TeamRuns[i].ID == teamBeforeSettlement.ID {
 						e.state.TeamRuns[i] = *teamBeforeSettlement
+						team := &e.state.TeamRuns[i]
+						team.Status, team.Reason = "paused", "storage-error: "+persistErr.Error()
+						if member := e.teamMemberLocked(team, session.TeamMemberID); member != nil {
+							member.Status, member.Reason = "idle", team.Reason
+						}
+						e.teamChangedLocked(team)
 						break
 					}
 				}

@@ -43,7 +43,7 @@ func (e *Engine) teamRunSettledLocked(session contracts.Session, run *activeRun,
 		if task.Status != teamTaskRunning {
 			continue
 		}
-		if team.Status == teamStatusPaused {
+		if team.Status == teamStatusPaused || e.closed || errors.Is(runErr, context.Canceled) {
 			// Pause owns the task context even if the model happens to finish
 			// concurrently with cancellation. Resume must replay the same task,
 			// never convert it into an unconfirmed completion.

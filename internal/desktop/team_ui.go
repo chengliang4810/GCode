@@ -315,6 +315,9 @@ func (a *App) teamRunCard(c *ui.Context, run contracts.TeamRun) {
 		if run.Goal != "" {
 			ui.Text(c, run.Goal).FillWidth().Wrap().TextColor(a.palette.Muted).MaxHeight(42)
 		}
+		if run.Summary != "" {
+			ui.Text(c.Key("team-card-summary:"+run.ID), run.Summary).FillWidth().Wrap()
+		}
 		if run.Reason != "" {
 			ui.Row(c.Key("team-card-reason:"+run.ID)).FillWidth().Gap(6).Padding(6, 8).Radius(7).Background(a.palette.Warning.Alpha(.10)).Children(func() {
 				ui.Text(c, teamReasonLabel(c, run.Reason)).Grow(1).MinWidth(0).Wrap().TextColor(a.palette.Readable(a.palette.Warning))
@@ -337,7 +340,7 @@ func (a *App) teamRunCard(c *ui.Context, run contracts.TeamRun) {
 			switch teamStatusLabel(run.Status) {
 			case "Running":
 				secondaryButton(c.Key("team-card-pause:"+run.ID), tr(c, "Pause team")).OnClick(func() { a.teamAction(run, "pause") })
-			case "Paused", "Finished":
+			case "Paused":
 				primaryButton(c.Key("team-card-resume:"+run.ID), tr(c, "Continue team")).OnClick(func() { a.teamAction(run, "resume") })
 			}
 			if teamStatusLabel(run.Status) == "Running" || teamStatusLabel(run.Status) == "Paused" {
@@ -569,7 +572,7 @@ func (a *App) teamWorkspaceView(c *ui.Context, teamID string) {
 			})
 			if teamStatusLabel(run.Status) == "Running" {
 				secondaryButton(c.Key("team-workspace-pause"), tr(c, "Pause team")).OnClick(func() { a.teamAction(run, "pause") })
-			} else if teamStatusLabel(run.Status) == "Paused" || teamStatusLabel(run.Status) == "Finished" {
+			} else if teamStatusLabel(run.Status) == "Paused" {
 				primaryButton(c.Key("team-workspace-resume"), tr(c, "Continue team")).OnClick(func() { a.teamAction(run, "resume") })
 			}
 			if teamStatusLabel(run.Status) == "Running" || teamStatusLabel(run.Status) == "Paused" {
@@ -844,7 +847,7 @@ func (a *App) teamWorkspaceCommand(c *ui.Context, run contracts.TeamRun) {
 	}
 	a.teamWorkspaceSection(c, "team-command-section:"+run.ID, "Send a direct instruction", func() {
 		if len(run.Members) > 0 {
-			options := []settingOption{{value: "", label: "All members"}}
+			options := []settingOption{{value: "", label: "All members"}, {value: "lead", label: "Team lead"}}
 			for _, member := range run.Members {
 				options = append(options, settingOption{value: member.ID, label: member.Name})
 			}
@@ -860,8 +863,8 @@ func (a *App) sendTeamMessage(run contracts.TeamRun) {
 	if text == "" {
 		return
 	}
-	a.dispatch(contracts.Command{Kind: "team.send", SessionID: run.SessionID, ProjectID: run.ProjectID, Team: &contracts.TeamCommand{
-		TeamID: run.ID, SessionID: run.SessionID, To: a.teamUI.directTo, MemberID: a.teamUI.directTo, Text: text, Action: "send",
-	}})
+	recipient := a.teamUI.directTo
 	a.teamUI.messageDraft = ""
+	a.dispatch(contracts.Command{Kind: "team.send", RequestID: "team-send-" + rand.Text(), SessionID: run.SessionID, ProjectID: run.ProjectID,
+		Team: &contracts.TeamCommand{TeamID: run.ID, SessionID: run.SessionID, To: recipient, Text: text, Action: "send"}})
 }

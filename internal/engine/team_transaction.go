@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"gcode/internal/contracts"
 )
@@ -35,6 +36,12 @@ func (e *Engine) executeTeamCommandLocked(command contracts.Command) (resultErr 
 			return err
 		}
 		leaderID = team.SessionID
+		if payload.SessionID != "" && payload.SessionID != leaderID {
+			actor := e.teamMemberIDForSessionLocked(team, payload.SessionID)
+			if actor == "" || command.Kind != "team.task" && command.Kind != "team.send" {
+				return errors.New("the request must come from this team's authorized conversation")
+			}
+		}
 	}
 	if err := e.ensureSessionDataLocked(leaderID); err != nil {
 		return err
@@ -103,6 +110,16 @@ func (e *Engine) executeTeamCommandLocked(command contracts.Command) (resultErr 
 			team.MessageID = messages[len(messages)-1].ID
 		}
 	}
+	if command.Kind == "team.end" && payload.Action == "finish" && team != nil && team.Summary != "" {
+		anchor := contracts.Message{
+			ID: id("message"), SessionID: leaderID, Role: "assistant", CreatedAt: time.Now(),
+			Blocks: []contracts.Block{{ID: id("block"), Kind: "text", Text: team.Summary}},
+		}
+		if run := e.runs[leaderID]; run != nil {
+			anchor.TurnID = run.id
+		}
+		e.state.Messages[leaderID] = append(e.state.Messages[leaderID], anchor)
+	}
 	if callID != "" {
 		checkpoint := e.teamCheckpoints[actorID]
 		if team != nil && checkpoint.TeamID != team.ID {
@@ -118,8 +135,8 @@ func (e *Engine) executeTeamCommandLocked(command contracts.Command) (resultErr 
 	if err := e.persistLocked(leaderID, actorID); err != nil {
 		return err
 	}
-	if team != nil && (command.Kind == "team.pause" || command.Kind == "team.end" && payload.Action != "finish") {
-		if run := e.runs[leaderID]; run != nil {
+	if team != nil && (command.Kind == "team.pause" || command.Kind == "team.end") {
+		if run := e.runs[leaderID]; run != nil && payload.Action != "finish" {
 			run.cancel()
 		}
 		for _, member := range team.Members {

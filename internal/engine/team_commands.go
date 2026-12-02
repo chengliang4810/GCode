@@ -404,9 +404,6 @@ func (e *Engine) teamEndLocked(command contracts.TeamCommand) error {
 		}
 		team.Status, team.Summary = teamStatusFinished, strings.TrimSpace(command.Text)
 		team.Reason = strings.TrimSpace(command.Scope)
-		if team.Reason == "" {
-			team.Reason = "finished by team lead"
-		}
 	} else {
 		team.Status, team.Reason = teamStatusEnded, strings.TrimSpace(command.Text)
 		if team.Reason == "" {
@@ -418,7 +415,15 @@ func (e *Engine) teamEndLocked(command contracts.TeamCommand) error {
 			team.Tasks[i].Status = teamTaskCancelled
 		}
 	}
+	if effect := e.teamSessionBlockLocked(team.SessionID); effect != "" {
+		team.Reason = "Lead tool needs review: " + effect
+	}
 	for i := range team.Members {
+		member := &team.Members[i]
+		if effect := e.teamSessionBlockLocked(member.SessionID); effect != "" {
+			member.Status, member.Reason = teamMemberBlocked, "Team tool needs review: "+effect
+			continue
+		}
 		if team.Members[i].Status == teamMemberRunning {
 			team.Members[i].Status = teamMemberIdle
 		}
@@ -589,11 +594,28 @@ func (e *Engine) teamTaskCommandLocked(command contracts.TeamCommand) error {
 
 func (e *Engine) teamResolveLocked(command contracts.TeamCommand) error {
 	team := e.executingTeamLocked(command.SessionID)
-	if team == nil || team.ID != command.TeamID {
+	if team == nil {
+		team, _ = e.requireTeamLocked(command.TeamID)
+	}
+	if team == nil || team.ID != command.TeamID ||
+		(team.SessionID != command.SessionID && e.teamMemberLocked(team, command.SessionID) == nil) {
 		return errors.New("team session does not belong to this team")
+	}
+	if command.Action == "retry" && (team.Status == teamStatusEnded || team.Status == teamStatusFinished) {
+		return errors.New("confirm the effect's outcome for the closed team")
 	}
 	if err := e.stageTeamEffectLocked(command.SessionID, command.CallID, command.Action, command.Text); err != nil {
 		return err
+	}
+	if team.Status == teamStatusEnded || team.Status == teamStatusFinished {
+		if team.SessionID == command.SessionID && e.teamSessionBlockLocked(command.SessionID) == "" {
+			team.Reason = ""
+		}
+		if member := e.teamMemberLocked(team, command.SessionID); member != nil && e.teamSessionBlockLocked(command.SessionID) == "" {
+			member.Status, member.Reason = teamMemberIdle, ""
+		}
+		e.teamChangedLocked(team)
+		return nil
 	}
 	if command.SessionID == team.SessionID {
 		team.Reason = ""

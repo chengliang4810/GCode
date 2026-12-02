@@ -192,15 +192,9 @@ func (e *Engine) pendingTeamCreateLocked(sessionID string) bool {
 
 func (e *Engine) teamSessionBlockLocked(sessionID string) string {
 	checkpoint := e.teamCheckpoints[sessionID]
-	for callID, effect := range checkpoint.Effects {
-		if effect.Hook {
-			return fmt.Sprintf("%s (%s)", effect.Call.Name, callID)
-		}
-	}
-	for _, call := range pendingTeamCalls(e.context[sessionID]) {
-		if effect, ok := checkpoint.Effects[call.ID]; ok {
-			return fmt.Sprintf("%s (%s)", effect.Call.Name, call.ID)
-		}
+	for _, callID := range slices.Sorted(maps.Keys(checkpoint.Effects)) {
+		effect := checkpoint.Effects[callID]
+		return fmt.Sprintf("%s (%s)", effect.Call.Name, callID)
 	}
 	return ""
 }
@@ -239,10 +233,14 @@ func (e *Engine) stageTeamEffectLocked(sessionID, callID, action, text string) e
 	if action != "completed" && action != "retry" && action != "end" {
 		return errors.New("invalid team tool resolution")
 	}
+	pending := slices.ContainsFunc(pendingTeamCalls(e.context[sessionID]), func(call model.Call) bool { return call.ID == callID })
+	if action == "retry" && !pending {
+		return errors.New("this tool call is absent from execution history; verify the outcome or end the task")
+	}
 	checkpoint.Effects = maps.Clone(checkpoint.Effects)
 	delete(checkpoint.Effects, callID)
 	e.setTeamCheckpointLocked(sessionID, checkpoint)
-	if action != "retry" && !effect.Hook {
+	if action != "retry" && !effect.Hook && pending {
 		if action == "end" {
 			text = "The user ended this tool call. Its external outcome is unknown."
 		}
@@ -256,19 +254,19 @@ func (e *Engine) stageTeamEffectLocked(sessionID, callID, action, text string) e
 func (e *Engine) recordTeamExecutionLocked(sessionID, displayID string, message model.Message) (bool, error) {
 	team := e.executingTeamLocked(sessionID)
 	if team == nil {
-		return false, nil
+		return e.recordClosedTeamToolLocked(sessionID, message)
 	}
 	checkpoint := e.teamCheckpoints[sessionID]
 	old := checkpoint
 	if checkpoint.TeamID != "" && checkpoint.TeamID != team.ID {
-		checkpoint = teamCheckpoint{}
+		checkpoint = teamCheckpoint{Receipts: old.Receipts}
 	}
 	var delivery *contracts.TeamMessage
 	var previousDelivery []string
 	if message.TeamMessageID != "" {
 		for i := range team.Messages {
 			candidate := &team.Messages[i]
-			if candidate.ID == message.TeamMessageID {
+			if candidate.ID == message.TeamMessageID && !slices.Contains(candidate.Delivered, sessionID) {
 				delivery, previousDelivery = candidate, candidate.Delivered
 				candidate.Delivered = append(slices.Clone(candidate.Delivered), sessionID)
 				break
@@ -298,6 +296,25 @@ func (e *Engine) recordTeamExecutionLocked(sessionID, displayID string, message 
 			delivery.Delivered = previousDelivery
 		}
 		e.setTeamCheckpointLocked(sessionID, old)
+		return true, err
+	}
+	return true, nil
+}
+
+// A tool may settle after the user ends a team. Keep that receipt durable
+// while preventing any new effects from running for the closed team.
+func (e *Engine) recordClosedTeamToolLocked(sessionID string, message model.Message) (bool, error) {
+	previous := e.teamCheckpoints[sessionID]
+	if previous.TeamID == "" || message.Role != "tool" ||
+		(previous.Effects[message.CallID].Call.ID == "" && !previous.Receipts["team.end\x00"+message.CallID]) {
+		return false, nil
+	}
+	checkpoint := previous
+	checkpoint.Effects = maps.Clone(previous.Effects)
+	delete(checkpoint.Effects, message.CallID)
+	e.setTeamCheckpointLocked(sessionID, checkpoint)
+	if err := e.persistLocked(sessionID); err != nil {
+		e.setTeamCheckpointLocked(sessionID, previous)
 		return true, err
 	}
 	return true, nil
