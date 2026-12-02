@@ -13,6 +13,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -32,7 +33,7 @@ import (
 
 // reportVersion names the shape of the evidence file. It changes whenever a
 // reader would have to change: a report is evidence, not a scratch file.
-const reportVersion = 2
+const reportVersion = 3
 
 // Report is what one run writes, and what -evidence re-grades. The two halves of
 // the gate stay apart: what the Go side spent per frame, and what the display
@@ -49,10 +50,12 @@ type Report struct {
 	Display    mobilegate.DisplayReport `json:"display"`
 	// FrameNanos is every graded frame's duration, so a reviewer re-grades the
 	// numbers instead of trusting the verdict written beside them.
-	FrameNanos  []int64   `json:"frameNanos,omitempty"`
-	WithinGate  bool      `json:"withinGate"`
-	Unverified  []string  `json:"unverified,omitempty"`
-	CollectedAt time.Time `json:"collectedAt"`
+	FrameNanos  []int64         `json:"frameNanos,omitempty"`
+	Surface     *SurfaceCapture `json:"surface,omitempty"`
+	APKSHA256   string          `json:"apkSha256,omitempty"`
+	WithinGate  bool            `json:"withinGate"`
+	Unverified  []string        `json:"unverified,omitempty"`
+	CollectedAt time.Time       `json:"collectedAt"`
 }
 
 // GoSide is what the app logged about its own frame work.
@@ -68,7 +71,7 @@ func main() {
 	apk := flag.String("apk", "", "APK to install (default: the newest under build/mobile)")
 	pkg := flag.String("package", "dev.gcode.mobile", "Android package name")
 	serial := flag.String("serial", "", "adb device serial (default: the only connected device)")
-	seconds := flag.Int("seconds", 20, "How long the scene runs before the frame timings are read")
+	seconds := flag.Int("seconds", 20, "Seconds to sample SurfaceFlinger after launching the scene")
 	hz := flag.Float64("hz", 0, "The display's refresh rate; 0 reads it from the device")
 	skipInstall := flag.Bool("skip-install", false, "Use the version already installed")
 	out := flag.String("out", "", "Write the report here as JSON")
@@ -86,6 +89,7 @@ func main() {
 	}
 
 	device, source := deviceProvenance(*serial, *hz)
+	device.RefreshSource = source
 	result := Report{
 		Version:     reportVersion,
 		Package:     *pkg,
@@ -119,19 +123,29 @@ func main() {
 			fail("install %s: %v", *apk, err)
 		}
 	}
-	if _, err := run(adb(device.Serial, "shell", "dumpsys", "gfxinfo", *pkg, "reset")...); err != nil {
-		fail("reset frame statistics: %v", err)
+	digest, err := installedAPKDigest(device.Serial, *pkg, *apk)
+	if err != nil {
+		fail("verify installed APK: %v", err)
 	}
+	result.APKSHA256 = digest
 	// The log is read from this moment on instead of being cleared: the device is
 	// shared with whoever else is using it, and their session is not this gate's
 	// to throw away.
-	startedEpoch, err := run(adb(device.Serial, "shell", "date", "+%s")...)
+	startedEpoch, err := run(adb(device.Serial, "shell", "date", "+%s.%N")...)
 	if err != nil {
 		fail("read the device clock: %v", err)
 	}
 	startedAt := strings.TrimSpace(startedEpoch)
+	if !epochTimestamp.MatchString(startedAt) {
+		fail("the device did not return an epoch timestamp with fractional seconds")
+	}
+	baseline, err := surfaceBaseline(device.Serial, *pkg)
+	if err != nil {
+		fail("read the pre-run SurfaceFlinger state: %v", err)
+	}
 
-	startOutput, err := run(adb(device.Serial, "shell", "am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", "gcode://framegate", *pkg)...)
+	// Waiting for a draw here would delay the first ring sample on cold starts.
+	startOutput, err := run(adb(device.Serial, "shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", "gcode://framegate", *pkg)...)
 	if err != nil {
 		fail("start the frame gate scene: %v", err)
 	}
@@ -140,27 +154,14 @@ func main() {
 	if reason := amStartFailed(startOutput); reason != "" {
 		fail("the frame gate scene did not start (%s). Is %s installed with its gcode:// link?", reason, *pkg)
 	}
-	// The scene runs for its own fixed duration; wait for it to finish so the
-	// statistics cover the whole run.
-	time.Sleep(time.Duration(*seconds) * time.Second)
-
-	dump, err := run(adb(device.Serial, "shell", "dumpsys", "gfxinfo", *pkg, "framestats")...)
+	capture, frames := collectSurface(device.Serial, *pkg, time.Duration(*seconds)*time.Second, baseline)
+	logText, err := run(adb(device.Serial, "logcat", "-d", "-T", startedAt, "-s", "mygo:I")...)
 	if err != nil {
-		fail("read frame statistics: %v", err)
+		capture.Issues = append(capture.Issues, "could not read the Go-side Android log for this run")
 	}
-	frames, err := mobilegate.ParseFrameStats(dump)
-	if err != nil {
-		fail("%v: the app must be on screen with the scene running", err)
-	}
-	logText, _ := run(adb(device.Serial, "logcat", "-d", "-T", startedAt)...)
-
-	result.Display = mobilegate.GradeFrameTimesAt(frames, device.RefreshHz)
-	result.FrameNanos = make([]int64, len(frames))
-	for i, frame := range frames {
-		result.FrameNanos[i] = int64(frame)
-	}
+	result.Surface, result.FrameNanos = &capture, frames
 	result.GoSide = parseGoSide(logText)
-	decide(&result)
+	grade(&result)
 	write(&result, *out)
 	if !result.WithinGate {
 		os.Exit(1)
@@ -177,6 +178,9 @@ func main() {
 // the Go side to half of that.
 func decide(r *Report) {
 	r.Unverified = nil
+	if r.Surface != nil {
+		r.Unverified = append(r.Unverified, r.Surface.Issues...)
+	}
 	hz := r.Device.RefreshHz
 	if r.Display.Frames < mobilegate.MinFrames {
 		r.Unverified = append(r.Unverified, fmt.Sprintf(
@@ -203,6 +207,15 @@ func decide(r *Report) {
 	r.WithinGate = r.Admissible && len(r.Unverified) == 0 && r.Display.WithinGate
 }
 
+func grade(r *Report) {
+	frames := make([]time.Duration, len(r.FrameNanos))
+	for i, nanos := range r.FrameNanos {
+		frames[i] = time.Duration(nanos)
+	}
+	r.Display = mobilegate.GradeFrameTimesAt(frames, r.Device.RefreshHz)
+	decide(r)
+}
+
 // regrade re-grades a written report from its frame numbers. The verdict in the
 // file is never trusted: a number written once must still be able to argue for
 // itself.
@@ -218,12 +231,15 @@ func regrade(path string) {
 	if len(r.FrameNanos) == 0 {
 		fail("%s: the report carries no frame numbers, so it cannot be re-graded", path)
 	}
-	frames := make([]time.Duration, len(r.FrameNanos))
-	for i, nanos := range r.FrameNanos {
-		frames[i] = time.Duration(nanos)
+	if r.Device.RefreshHz <= 0 {
+		fail("%s: the report has no recorded device refresh rate, so it cannot be re-graded", path)
 	}
-	r.Display = mobilegate.GradeFrameTimes(frames)
-	decide(&r)
+	for _, nanos := range r.FrameNanos {
+		if nanos <= 0 {
+			fail("%s: the report contains an invalid presentation interval", path)
+		}
+	}
+	grade(&r)
 	encoded, err := json.MarshalIndent(r, "", "  ")
 	if err != nil {
 		fail("%v", err)
@@ -273,6 +289,7 @@ func deviceProvenance(serial string, hz float64) (frameprovenance.Device, string
 
 // goReportPattern reads the line the app logs when a gate run finishes.
 var goReportPattern = regexp.MustCompile(`frame gate: frames=(\d+) p50=(\S+) p99=(\S+) budget=(\S+) verdict=(\w+)`)
+var epochTimestamp = regexp.MustCompile(`^\d+\.\d{1,9}$`)
 
 func parseGoSide(logText string) GoSide {
 	matches := goReportPattern.FindAllStringSubmatch(logText, -1)
@@ -306,10 +323,14 @@ func adb(serial string, args ...string) []string {
 }
 
 func run(command ...string) (string, error) {
+	return runContext(context.Background(), command...)
+}
+
+func runContext(ctx context.Context, command ...string) (string, error) {
 	if len(command) == 0 {
 		return "", errors.New("empty command")
 	}
-	cmd := exec.Command(command[0], command[1:]...)
+	cmd := exec.CommandContext(ctx, command[0], command[1:]...)
 	out, err := cmd.CombinedOutput()
 	text := string(out)
 	if err != nil {

@@ -1,7 +1,6 @@
 package mobilegate
 
 import (
-	"strings"
 	"testing"
 	"time"
 )
@@ -94,40 +93,5 @@ func TestGradeFrameTimesFailsOnTheTail(t *testing.T) {
 	}
 	if report := GradeFrameTimes(nil); report.WithinGate {
 		t.Fatal("an empty scene must not pass")
-	}
-}
-
-func TestParseFrameStats(t *testing.T) {
-	// Two drawn frames 16.7 ms each, one drawn frame that took 33 ms, and one row
-	// the platform marks as a skipped frame, which the user never waited for.
-	dump := strings.Join([]string{
-		"Applications Graphics Acceleration Info:",
-		"Some header the platform prints",
-		"---PROFILEDATA---",
-		"Flags,IntendedVsync,Vsync,OldestInputEvent,NewestInputEvent,HandleInputStart,AnimationStart,PerformTraversalsStart,DrawStart,SyncQueued,SyncStart,IssueDrawCommandsStart,SwapBuffers,FrameCompleted",
-		"0,1000000,1000000,0,0,1000000,1000000,1000000,1000000,1000000,1000000,1000000,1000000,17666667",
-		"0,17666667,17666667,0,0,17666667,17666667,17666667,17666667,17666667,17666667,17666667,17666667,34333334",
-		"0,34333334,34333334,0,0,34333334,34333334,34333334,34333334,34333334,34333334,34333334,34333334,67666667",
-		"3,67666667,67666667,0,0,67666667,67666667,67666667,67666667,67666667,67666667,67666667,67666667,84333334",
-		"---PROFILEDATA---",
-	}, "\n")
-	frames, err := ParseFrameStats(dump)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(frames) != 3 {
-		t.Fatalf("frames = %d: a skipped frame must not count%v", len(frames), frames)
-	}
-	if frames[0] != 16666667*time.Nanosecond {
-		t.Fatalf("first frame = %v", frames[0])
-	}
-	if frames[2] != 33333333*time.Nanosecond {
-		t.Fatalf("slow frame = %v", frames[2])
-	}
-}
-
-func TestParseFrameStatsWithoutData(t *testing.T) {
-	if _, err := ParseFrameStats("No process found for dev.gcode.mobile"); err == nil {
-		t.Fatal("a dump without timings must be an error, not an empty pass")
 	}
 }

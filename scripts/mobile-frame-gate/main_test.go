@@ -109,6 +109,21 @@ func TestDecideGradesAtTheDevicesOwnRefreshRate(t *testing.T) {
 	}
 }
 
+func TestRegradeUsesStoredDeviceRateAndPreservesCaptureIssues(t *testing.T) {
+	fast := phone
+	fast.RefreshHz = 120
+	r := &Report{
+		Admissible: true, Device: fast, FrameNanos: steadyFrames(900),
+		GoSide:  GoSide{Frames: 900, P99: "1ms", Verdict: "pass"},
+		Display: mobilegate.DisplayReport{RefreshHz: 60, WithinGate: true}, WithinGate: true,
+		Surface: &SurfaceCapture{Issues: []string{"frame ring has a gap"}},
+	}
+	grade(r)
+	if r.Display.RefreshHz != 120 || r.Display.Jank != 900 || r.WithinGate || len(r.Unverified) != 1 {
+		t.Fatalf("regrade trusted an old rate or dropped the collection issue: %+v", r)
+	}
+}
+
 func TestAmStartFailureIsReadFromItsOutput(t *testing.T) {
 	failed := "Starting: Intent { act=android.intent.action.VIEW dat=gcode://framegate pkg=dev.gcode.mobile }\n" +
 		"Error: Activity not started, unable to resolve Intent { act=android.intent.action.VIEW dat=gcode://framegate pkg=dev.gcode.mobile }\n"

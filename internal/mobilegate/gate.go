@@ -1,19 +1,15 @@
 // Package mobilegate is the phone client's frame gate: the budget one frame has,
-// the statistics a run is graded by, and the parser for the platform's own frame
-// timings. The app and scripts/mobile-frame-gate read the same constants, so the
-// number the app reports and the number the script grades cannot drift.
+// and the statistics a run is graded by. The app and scripts/mobile-frame-gate
+// read the same constants so their budgets stay aligned.
 //
 // None of this measures a frame rate by itself: the display's numbers come from a
-// device (adb dumpsys gfxinfo), and a desktop, an emulator or a golden image is
+// device (adb dumpsys SurfaceFlinger), and a desktop, an emulator or a golden image is
 // not evidence for them (docs/requirements-host-mobile.md §7).
 package mobilegate
 
 import (
-	"errors"
 	"fmt"
 	"sort"
-	"strconv"
-	"strings"
 	"time"
 )
 
@@ -175,69 +171,6 @@ func GradeFrameTimesAt(frames []time.Duration, hz float64) DisplayReport {
 	report.JankRate = float64(report.Jank) / float64(len(frames))
 	report.WithinGate = report.P99 <= report.Budget && report.Jank == 0
 	return report
-}
-
-// The columns ParseFrameStats reads from `adb shell dumpsys gfxinfo <package>
-// framestats`, in the order the platform prints them.
-const (
-	columnFlags      = 0
-	columnIntended   = 1
-	columnCompleted  = 13
-	framestatsHeader = "Flags,IntendedVsync"
-)
-
-// ErrNoFrameData is returned when the dump carries no profile table, which is
-// what a package that never drew a frame answers.
-var ErrNoFrameData = errors.New("the dump carries no frame timings (is the app on screen?)")
-
-// ParseFrameStats reads the frame times out of the CSV table of
-// `adb shell dumpsys gfxinfo <package> framestats`. One row is one frame; its
-// duration is from the vsync the frame was intended for to the moment it was
-// completed, which is the number the platform's jank accounting uses.
-func ParseFrameStats(output string) ([]time.Duration, error) {
-	var (
-		frames []time.Duration
-		inData bool
-		header bool
-	)
-	for _, line := range strings.Split(output, "\n") {
-		line = strings.TrimSpace(line)
-		switch {
-		case line == "---PROFILEDATA---":
-			inData = !inData
-			header = false
-			continue
-		case !inData || line == "":
-			continue
-		case strings.HasPrefix(line, framestatsHeader):
-			header = true
-			continue
-		case !header:
-			continue
-		}
-		fields := strings.Split(line, ",")
-		if len(fields) <= columnCompleted {
-			continue
-		}
-		intended, err := strconv.ParseInt(fields[columnIntended], 10, 64)
-		if err != nil || intended <= 0 {
-			continue
-		}
-		completed, err := strconv.ParseInt(fields[columnCompleted], 10, 64)
-		if err != nil || completed <= intended {
-			continue
-		}
-		// Flags 0/1 are a frame drawn normally; a skipped or cancelled frame is not
-		// a frame the user waited for.
-		if flags, err := strconv.Atoi(fields[columnFlags]); err == nil && flags > 1 {
-			continue
-		}
-		frames = append(frames, time.Duration(completed-intended))
-	}
-	if len(frames) == 0 {
-		return nil, ErrNoFrameData
-	}
-	return frames, nil
 }
 
 // String renders a report the way the gate's evidence records it.
