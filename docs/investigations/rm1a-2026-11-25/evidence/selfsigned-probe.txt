@@ -1,0 +1,18 @@
+### 自签启动日志
+2026/11/25 05:01:49 GCode server listening on 127.0.0.1:27701; data: C:\Users\chengliang\.gcode\tmp\processes\vvaqudeon4up\tmp.qTEcyJV5Lt\data
+2026/11/25 05:01:49 self-signed certificate: fingerprint sha256=<省略> short=b221036069b2b520 notAfter=2029-02-26T21:01:49Z cert=C:\Users\chengliang\.gcode\tmp\processes\vvaqudeon4up\tmp.qTEcyJV5Lt\data\tls\tls-cert.pem
+sha256=<省略>
+
+### --probe（存活探针）
+ok hostId=4cvddhkn protocol=1
+exit=0
+
+### --verify（运行中，预期 exit 75）
+}
+files=10
+2026/11/25 05:01:56 verification passed but the configuration entry is in use by a running host
+
+### tls 目录权限
+total 2
+-rw-r--r-- 1 chengliang 197121 639 Nov 25 05:01 tls-cert.pem
+-rw-r--r-- 1 chengliang 197121 241 Nov 25 05:01 tls-key.pem

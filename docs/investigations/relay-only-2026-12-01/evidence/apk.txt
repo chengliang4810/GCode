@@ -1,0 +1,9 @@
+$ ls -l build/mobile/android/gcode-0.0.8.apk
+-rw-r--r-- 1 chengliang 197121 16342771 Dec  1 01:12 build/mobile/android/gcode-0.0.8.apk
+
+$ sha256sum build/mobile/android/gcode-0.0.8.apk
+a314f9652487f1d79a89d2571186ab6fcee0514ce42ba16e7a6654179b3cc329 *build/mobile/android/gcode-0.0.8.apk
+
+$ adb install -r build/mobile/android/gcode-0.0.8.apk
+Performing Streamed Install
+Success

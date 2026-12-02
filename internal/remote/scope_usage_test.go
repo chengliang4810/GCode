@@ -19,8 +19,8 @@ func TestScopedSnapshotSubscriptionAndUsageRoundTrip(t *testing.T) {
 	}
 	defer backend.Close()
 
-	token := strings.Repeat("host", 8)
-	handler, err := (Server{Core: backend, Token: token}).Handler()
+	devices, token := testPairedDevices(t, ScopeAdmin)
+	handler, err := (Server{Core: backend, Devices: devices}).Handler()
 	if err != nil {
 		t.Fatal(err)
 	}

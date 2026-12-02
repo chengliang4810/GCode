@@ -1,0 +1,21 @@
+2026/11/30 23:49:42 GCode server listening on [::]:27655; data: /opt/gcode/config devices=5 pairing=closed (a paired admin client issues codes with POST /v1/pair/code)
+2026/11/30 23:49:42 GCode host registers with the relay at wss://gcode.yixi.top:27656 as host wpocworx; the public entry is the relay, not a local port
+2026/11/30 23:49:42 relay connected: host=wpocworx remote=162.14.111.215:27656
+2026/11/30 23:51:23 relay disconnected: host=wpocworx cause=peer closed the connection; retrying in 1s
+Stopping gcode-server.service - GCode headless host (authenticated remote API for GCode clients)...
+gcode-server.service: Deactivated successfully.
+Stopped gcode-server.service - GCode headless host (authenticated remote API for GCode clients).
+Started gcode-server.service - GCode headless host (authenticated remote API for GCode clients).
+2026/11/30 23:51:24 GCode server listening on [::]:27655; data: /opt/gcode/config devices=5 pairing=closed (a paired admin client issues codes with POST /v1/pair/code)
+2026/11/30 23:51:24 GCode host registers with the relay at wss://gcode.yixi.top:27656 as host wpocworx; clients can reach this host through that tunnel
+2026/11/30 23:51:24 the local listener [::]:27655 is publicly reachable as well; close it once every client can reach this host through the relay
+2026/11/30 23:51:24 relay connected: host=wpocworx remote=162.14.111.215:27656
+=== relay
+gcode-relay: 2026/11/30 23:49:42 relay host connected: host=wpocworx device=dev_xxkt4wwd from=162.14.111.215:55238
+gcode-relay: 2026/11/30 23:51:23 relay host disconnected: host=wpocworx
+Stopping gcode-relay.service - GCode relay (frame forwarding for GCode hosts behind NAT)...
+gcode-relay.service: Deactivated successfully.
+Stopped gcode-relay.service - GCode relay (frame forwarding for GCode hosts behind NAT).
+Started gcode-relay.service - GCode relay (frame forwarding for GCode hosts behind NAT).
+2026/11/30 23:51:23 GCode relay listening on [::]:27656; host=wpocworx devices=/opt/gcode/relay
+gcode-relay: 2026/11/30 23:51:24 relay host connected: host=wpocworx device=dev_xxkt4wwd from=162.14.111.215:33436

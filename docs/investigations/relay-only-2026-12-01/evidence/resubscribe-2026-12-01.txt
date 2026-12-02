@@ -1,0 +1,72 @@
+连接被重建后发送不清空正文（2026-12-01 07:44–08:06，真机复验）
+====================================================================
+
+设备：MZUSYDUOMF5TDIU8（OPPO PDKM00，Android 12，adb 直连）
+宿主：wpocworx（wss://gcode.yixi.top:27656），中继 gcode-relay @ 162.14.111.215:27656
+被测包：dev.gcode.mobile 0.0.9（含本轮修复）
+
+## 1. 重打包与安装
+
+```console
+$ go build -o $TEMP/mygo.exe github.com/egoist/mygo/cmd/mygo
+$ JAVA_HOME=D:/dev/jdk17 \
+  CC=/d/dev/android-sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/windows-x86_64/bin/aarch64-linux-android24-clang.cmd \
+  GOOS=android GOARCH=arm64 CGO_ENABLED=1 $TEMP/mygo.exe build -platform android/arm64 ./mobile
+  √ Built GCode 0.0.9 in 6.3s
+    build/mobile/android/  gcode-0.0.9.aab 7.4 MB / gcode-0.0.9.apk 15.6 MB
+$ adb install -r build/mobile/android/gcode-0.0.9.apk
+  Success
+```
+
+- APK：16 369 875 字节，sha256 `1b6e2f1678dcaec6f23f83cba9c640c82d8bff633d9355c14c9845e5d36c2047`
+- 连接深链：`gcode://connect?host=wss%3A%2F%2Fgcode.yixi.top%3A27656%23wpocworx`
+
+## 2. 重启宿主 gcode-server（07:53:22）
+
+```console
+$ ssh root@162.14.111.215 'systemctl restart gcode-server'
+07:53:24 healthz {"hosts":1,"streams":1,"frames":139}
+```
+
+手机未出现错误提示，帧计数冻结后恢复（`frames` 139 → 141 → 142）。会话页历史完整
+（`rs-07-after-host-restart.png`，188 737 B）。
+
+07:54:54 在对话页发送 `ho`（点系统键盘 h、o 两键，`host-restart-typed.png` 178 423 B）：
+
+| 时刻 | 截图 | 字节 | 屏幕 |
+| --- | --- | --- | --- |
+| 07:54:57（t+2 s） | `host-restart-send-2s.png` | 200 264 | **历史在**，末尾多出「你 / ho」，其下已在流式生成回复 |
+| 07:55:40（t+45 s） | `host-restart-send-45s.png` | 199 682 | **历史在**，「你 / ho」在，历史彻底可见 |
+| 07:57:01（t+95 s） | `host-restart-send-95s.png` | 199 813 | 同上，回复行在导航栏下方 |
+| 07:59（滚到底） | `host-restart-send-reply.png` | 189 364 | 回复完整：`"ho" isn't something I can act on — did you mean to list the books again, or add/lend/return one?` |
+
+发送后 2 秒 `healthz`：`{"streams":2,"frames":189}`；回复到达后回到 `streams:1`。
+
+## 3. 重启中继 gcode-relay（08:02:27）
+
+```console
+$ ssh root@162.14.111.215 'systemctl restart gcode-relay'
+08:02:53 healthz {"hosts":1,"streams":1,"frames":36}   # 中继进程重启，计数归零
+```
+
+手机自动重连、界面无提示（`frames` 36 → 38 …），会话页仍是完整历史。
+
+08:03:33 发送 `j`（点系统键盘 j 键，`relay-restart-typed.png` 203 573 B）：
+
+| 时刻 | 截图 | 字节 | 屏幕 |
+| --- | --- | --- | --- |
+| 08:03:36（t+2 s） | `relay-restart-send-2s.png` | 185 564 | **历史在**，末尾多出「你 / j」 |
+| 08:04:20（t+45 s） | `relay-restart-send-45s.png` | 182 731 | **历史在**，「你 / j」在，回复行在其下 |
+| 08:06:22（滚到底） | `relay-restart-send-reply.png` | 191 230 | 回复完整：`Just a stray keystroke? Let me know what you'd like to do with the library. 🙂` |
+
+发送后 2 秒 `healthz`：`{"streams":2,"frames":52}`。
+
+## 4. 结论
+
+两次重启之后在对话页发送，**没有任何一刻出现「这个对话还没有消息。」**：历史全程在屏，
+新消息与回复都到达。修复前同一条操作序列在真机 5 次发送里 3 次清空
+（`polish.md` §2.2 的表）。
+
+**口径**：`streams` 的 1 / 2 只是观察值。中继重启后 `streams:1` 且 `frames` 缓慢增长，
+说明手机那条流已重建；发送瞬间的 `streams:2` 与重连后重新订阅有关，本轮不据此推断
+旧流的回收时刻（`docs/relay.md` 已记该观察项）。

@@ -1,7 +1,29 @@
-diff --git a/ui/list.go b/ui/list.go
-index b2ea1b6e898a8ac9bd8caac4c2e50ad577c2e3c6..3ca7c2858639c669883712f4d163ab5c61450044 100644
---- a/ui/list.go
-+++ b/ui/list.go
+diff --git a/third_party/mygo/patch_identity.go b/third_party/mygo/patch_identity.go
+index a893e84e..d2b29028 100644
+--- a/third_party/mygo/patch_identity.go
++++ b/third_party/mygo/patch_identity.go
+@@ -16,7 +16,7 @@ type SourcePatch struct {
+ // These values are also recorded in the executable's Go linker settings.
+ // Development builds keep sourcePatchSHA256 empty; release verification rejects
+ // such builds and requires the complete fixed identity.
+-var sourcePatchRevision = "rcode-native-ui.32"
++var sourcePatchRevision = "rcode-native-ui.34"
+ var sourcePatchSHA256 string
+ var sourcePatchIdentity string
+ 
+@@ -26,7 +26,7 @@ func FrameworkPatch() SourcePatch {
+ }
+ 
+ func init() {
+-	if sourcePatchRevision != "rcode-native-ui.32" {
++	if sourcePatchRevision != "rcode-native-ui.34" {
+ 		panic("mygo: unexpected local patch revision: " + sourcePatchRevision)
+ 	}
+ 	if sourcePatchSHA256 != "" {
+diff --git a/third_party/mygo/ui/list.go b/third_party/mygo/ui/list.go
+index b2ea1b6e..3ca7c285 100644
+--- a/third_party/mygo/ui/list.go
++++ b/third_party/mygo/ui/list.go
 @@ -113,8 +113,10 @@ type ListState struct {
  	// Header, when set, reports whether row i heads a section: the header
  	// of the section at the top of the list stays there while the rows of

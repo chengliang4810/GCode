@@ -181,6 +181,7 @@ func expandWorkflowProgram(run *contracts.WorkflowRun, program contracts.Workflo
 				ID:      instance.ID,
 				PhaseID: phase.ID,
 				Name:    instance.Name,
+				Prompt:  instance.Prompt,
 				Status:  contracts.WorkflowActorPending,
 				ModelID: instance.ModelID,
 			})

@@ -1,0 +1,14 @@
+run directory: D:\.gcode\tmp\processes\nkiqolgku6um\gcode-relay-acceptance-3208080272
+OK  host started on http://127.0.0.1:48131 as jl5zjzfz
+OK  paired one admin device and one client device
+OK  copied host.json and devices.json into the relay's own directory
+OK  relay listening on http://127.0.0.1:48134
+OK  host registered with the relay; the public entry is the tunnel, not a local port
+OK  client completed TLS with the host inside a relay stream and read /v1/handshake
+OK  authenticated request through the tunnel returned 200
+OK  a device with no token paired through the relay and used its new token
+OK  the pairing route refused a non-pairing request with 403
+OK  a fresh stream still reaches the host after the previous client left
+OK  relay counters: hosts=1 streams=2 frames=37
+OK  host reconnected after a relay restart and the tunnel serves again
+relay acceptance: PASS

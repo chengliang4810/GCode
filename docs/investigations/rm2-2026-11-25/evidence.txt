@@ -1,0 +1,28 @@
+### 首台设备配对（admin）
+device dev_mvy4o7gc admin tokenLength 63
+### 码文件是否已删除
+pairing-code removed after use
+### 设备列表（admin）
+{"devices":[{"id":"dev_mvy4o7gc","name":"ops-laptop","scope":"admin","createdAt":"2026-11-24T22:35:03.705357096Z","lastSeen":"2026-11-24T22:35:03.82502865Z"}]}
+
+### admin 签发第二台设备的码，并以 control 配对
+device dev_3mtkwjis control
+### 码复用必须失败（单次）
+reuse=401
+### 作用域：control 不能 reveal provider key（admin only）
+control-reveal=403
+### 作用域：control 可以读快照
+control-snapshot=200
+### 吊销后下一个请求必须 401（不重启）
+revoke=200
+revoked-read=401
+### devices.json 只存哈希
+format 1 devices 2 fields ['createdAt', 'id', 'lastSeen', 'name', 'scope', 'tokenHash']
+0
+plaintext token absent from devices.json
+600 gcode:gcode /opt/gcode/config/devices.json
+### 健康端点（admin）
+{"ok":true,"hostId":"wpocworx","bootId":"vtqpe2aklvs4","rev":1,"seq":0,"startedAt":"2026-11-24T22:34:14Z","uptimeSeconds":49}
+
+### 本机失败的 PTY 用例在 Linux 复跑
+PASS

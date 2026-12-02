@@ -56,7 +56,8 @@ func (e *Engine) watchModelCatalog(ctx context.Context) {
 		changes := e.catalog.Changes()
 		e.mu.Lock()
 		if e.settleModelCatalogLocked() {
-			e.publishLocked(contracts.Event{Kind: "state.changed"})
+			// Only ModelCatalog moved: the loading/ready/error edge is the whole change.
+			e.publishLocked(contracts.Event{Kind: "catalog.changed"})
 		}
 		e.mu.Unlock()
 		select {
@@ -87,7 +88,8 @@ func (e *Engine) startModelCatalogRefreshLocked() {
 		e.mu.Lock()
 		e.catalogPending = false
 		if e.settleModelCatalogLocked() {
-			e.publishLocked(contracts.Event{Kind: "state.changed"})
+			// The refresh settled: only the catalog state moved.
+			e.publishLocked(contracts.Event{Kind: "catalog.changed"})
 		}
 		e.mu.Unlock()
 	}()

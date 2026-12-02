@@ -1,0 +1,12 @@
+# 采集时刻：2026-12-01 01:16（手机发消息之前）
+$ ls -l /opt/gcode/data/live-workspace
+-rw-r--r-- 1 gcode gcode  237 Nov 30 21:50 books.json
+-rw------- 1 gcode gcode 3764 Nov 30 21:49 books.py
+-rw------- 1 gcode gcode 7467 Nov 30 17:38 mgr.py
+drwxr-xr-x 2 root  root   4096 Nov 30 17:43 __pycache__
+-rw------- 1 gcode gcode 2830 Nov 30 17:39 README.md
+drwx------ 3 root  root   4096 Nov 30 17:43 tests
+
+$ python3 /opt/gcode/data/live-workspace/books.py list
+  1  The Little Prince — Antoine  · available
+  2  Dune — Frank Herbert  · available

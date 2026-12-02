@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
+	"gcode/internal/transcript"
 )
 
 func TestTranscriptContinuationJoinsOnlyAdjacentTurn(t *testing.T) {
@@ -565,6 +566,37 @@ func TestConversationWorkingGroupStaysAboveSteering(t *testing.T) {
 	rows := project()
 	if rows[0].Key != "reply:activity:work" || rows[0].Working {
 		t.Fatalf("settled history order was not restored: %+v", rows)
+	}
+}
+
+// 两端画的是同一份行投影：手机的行来自 internal/transcript，桌面的行标题也
+// 来自那里。谁再各写一份 kind 分支，这个测试与 phone 的用例就会先各自炸
+// （docs/investigations/mobile-baocode-2026-12-01/survey.md §7 第 4 条）。
+func TestActivityRowsAreTheSharedProjection(t *testing.T) {
+	blocks := []contracts.Block{
+		{ID: "hook", Kind: "hook", Hook: &contracts.HookRecord{Name: "format", Event: contracts.HookEvent("Stop"), Status: "passed"}},
+		{ID: "reason", Kind: "reasoning", Text: "The import is missing."},
+		{ID: "agent", Kind: "subagent", Subagent: &contracts.Subagent{Name: "audit"}},
+		{ID: "exec", Kind: "tool", Tool: &contracts.ToolCall{Kind: contracts.ToolExec, Command: "go build ./..."}},
+		{ID: "read", Kind: "tool", Tool: &contracts.ToolCall{Kind: contracts.ToolReadFile, Path: "src/main.go"}},
+		{ID: "edit", Kind: "tool", Tool: &contracts.ToolCall{Kind: contracts.ToolEditFile, Path: "src/main.go"}},
+		{ID: "mcp", Kind: "tool", Tool: &contracts.ToolCall{Kind: contracts.ToolMCP, Summary: "server.query"}},
+	}
+	for _, block := range blocks {
+		row, ok := transcript.RowOf(block, false)
+		if !ok {
+			t.Fatalf("%s: the phone draws no row for a block this shell names", block.ID)
+		}
+		label, detail, glyph := activityTitle(block)
+		if block.Kind == "reasoning" {
+			// 收起时的思考行用第一行预览当对象，与手机的行同一条规则
+			// （transcript.go activityItem）。
+			detail = transcript.Preview(block.Text, false)
+		}
+		if row.Label != label || row.Detail != detail || row.Glyph != glyph {
+			t.Fatalf("%s: the phone says %q %q %q, this shell says %q %q %q",
+				block.ID, row.Label, row.Detail, row.Glyph, label, detail, glyph)
+		}
 	}
 }
 

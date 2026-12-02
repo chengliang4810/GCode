@@ -1,0 +1,8 @@
+gcode-server: build OK — CGO_ENABLED=0 GOOS=linux go build ./cmd/gcode-server (27.9 MiB static binary, linux/amd64)
+gcode-server: packages 295
+gcode-server: boundary OK — no desktop, design, workbench, e2e, MyGo, webview or GL package in the graph
+gcode-relay: build OK — CGO_ENABLED=0 GOOS=linux go build ./cmd/gcode-relay (12.6 MiB static binary, linux/amd64)
+gcode-relay: packages 257
+gcode-relay: boundary OK — no desktop, design, workbench, e2e, MyGo, webview or GL package in the graph
+boundary: 边界通过 — gcode-server 与 gcode-relay 都不含 desktop / design / workbench / e2e / MyGo / webview / GL
+exit=0

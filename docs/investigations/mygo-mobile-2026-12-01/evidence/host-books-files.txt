@@ -1,0 +1,50 @@
+-rw-r--r-- 1 root  root   237 Nov 30 21:50 books.json
+-rw------- 1 gcode gcode 3764 Nov 30 21:49 books.py
+--- books.json ---
+{
+  "books": [
+    {
+      "id": 1,
+      "title": "The Little Prince",
+      "author": "Antoine",
+      "borrower": ""
+    },
+    {
+      "id": 2,
+      "title": "Dune",
+      "author": "Frank Herbert",
+      "borrower": ""
+    }
+  ]
+}
+--- books.py head ---
+#!/usr/bin/env python3
+"""books - a minimal book library, kept in books.json beside this script.
+
+    python3 books.py add "The Little Prince" "Antoine de Saint-Exupery"
+    python3 books.py list
+    python3 books.py lend 1 Ada
+    python3 books.py return 1
+"""
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+DB = Path(__file__).resolve().parent / "books.json"
+
+
+def load(path):
+    if not path.exists():
+        return []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        sys.exit(f"books: cannot read {path}: {exc}")
+    books = data.get("books", []) if isinstance(data, dict) else data
+    if not isinstance(books, list) or not all(isinstance(b, dict) for b in books):
+        sys.exit(f"books: {path} is not a library file")
+    return books
+

@@ -182,6 +182,7 @@ See [Linux](distribution.md#linux).
 | `appLinks` | | the domains the app opens links of, as `example.com` |
 | `adaptiveIcon` | | the launcher's icon, in layers: `foreground`, a square PNG, and `background`, a color |
 | `splash` | the theme's | the color that shows as the app launches, as `#102030` |
+| `disableNavigationBarContrast` | `false` | let the app supply the three-button navigation bar background without Android's contrast scrim on Android 10 and later |
 
 See [Building and publishing for phones](mobile/building.md).
 

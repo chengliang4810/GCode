@@ -1,0 +1,3 @@
+OK  tunnel reached host wpocworx over wss://gcode.yixi.top:27656 and its certificate verified against the system store
+OK  authenticated request through the deployed tunnel returned 200
+deployed relay acceptance: PASS

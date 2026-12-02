@@ -1,0 +1,12 @@
+run directory: C:/Users/chengliang/.gcode/tmp/processes/vvaqudeon4up/relay-acceptance-run
+OK  host started on http://127.0.0.1:9695 as g4lfygyo
+OK  paired one admin device and one client device
+OK  copied host.json and devices.json into the relay's own directory
+OK  relay listening on http://127.0.0.1:9698
+OK  host registered with the relay; the public entry is the tunnel, not a local port
+OK  client completed TLS with the host inside a relay stream and read /v1/handshake
+OK  authenticated request through the tunnel returned 200
+OK  a fresh stream still reaches the host after the previous client left
+OK  relay counters: hosts=1 streams=1 frames=15
+OK  host reconnected after a relay restart and the tunnel serves again
+relay acceptance: PASS

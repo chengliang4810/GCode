@@ -1,0 +1,83 @@
+# GCode 中继（公网转发）systemd 单元。
+#
+# 安装、证书与排障见 docs/relay.md。
+# /opt/gcode/relay 用于中继自身的 TLS 文件与可选密码文件。
+# 设备和授权由在线宿主登记，重启后由宿主重连重建。
+
+[Unit]
+Description=GCode relay (frame forwarding for GCode hosts behind NAT)
+Documentation=https://github.com/chengliang4810/GCode
+Wants=network-online.target
+After=network-online.target
+# 120 s 内连续失败 10 次后停止自动重启。
+StartLimitIntervalSec=120
+StartLimitBurst=10
+
+[Service]
+Type=simple
+User=gcode
+Group=gcode
+# data-dir 与 HOME 指向中继自己的配置目录。
+WorkingDirectory=/opt/gcode/relay
+Environment=HOME=/opt/gcode/relay
+Environment=TZ=Asia/Shanghai
+# 新建密钥文件默认 0600。
+UMask=0077
+# 一条宿主连接、每条客户端流各占读写两个 fd 加一个监听套接字，默认 1024 不够。
+LimitNOFILE=65535
+# 内存里有设备表与转发中的帧，禁止 core dump 把它们写到磁盘。
+LimitCORE=0
+
+# 中继直接终止 TLS，对外监听。可附加 --password-file /opt/gcode/relay/relay-password。
+ExecStart=/opt/gcode/bin/gcode-relay --data-dir /opt/gcode/relay --listen 0.0.0.0:27656 --tls-cert /etc/letsencrypt/live/<域名>/fullchain.pem --tls-key /etc/letsencrypt/live/<域名>/privkey.pem
+
+# 变体 R1 —— 反向代理终止 TLS：中继只监听回环，明文只在本机回环上。
+#   代理必须关闭响应缓冲并转发 Upgrade/Connection 头，否则 WebSocket 握手失败。
+#   ExecStart=/opt/gcode/bin/gcode-relay --data-dir /opt/gcode/relay --listen 127.0.0.1:27656
+
+# 变体 R3 —— 自签证书 + SPKI 钉扎（无域名的公网中继）：首次启动在
+#   /opt/gcode/relay/relay-tls 生成 ECDSA P-256 证书（SAN 覆盖监听地址与主机名），
+#   私钥 0600；启动日志与 stdout 各打印一次 fingerprint sha256=…，客户端按它钉扎。
+#   ExecStart=/opt/gcode/bin/gcode-relay --data-dir /opt/gcode/relay --listen 0.0.0.0:27656 --tls-self-signed
+
+# 变体 R4 —— 明文对外（不推荐）：仅当上游（隧道或反代）已经终止 TLS。
+#   它只多打一行告警，token 与全部会话正文都不加密。
+#   ExecStart=/opt/gcode/bin/gcode-relay --data-dir /opt/gcode/relay --listen 0.0.0.0:27656 --allow-insecure-listen
+
+# SIGTERM 走 main.go 的同一条路径：先关 Hub（结束所有已劫持连接），再用 10 s 排空
+# listener。30 s 是外层安全上限，不是预期值。
+KillSignal=SIGTERM
+KillMode=control-group
+TimeoutStopSec=30s
+Restart=on-failure
+RestartSec=5s
+SyslogIdentifier=gcode-relay
+StandardOutput=journal
+StandardError=journal
+# 没有 ExecReload / WatchdogSec：进程没有 SIGHUP 热加载路径也没有 sd_notify。
+# 证书换新后必须 systemctl restart gcode-relay（续期钩子见 docs/relay.md §7）。
+
+# ---- 加固 ----
+NoNewPrivileges=yes
+PrivateTmp=yes
+# 整个文件系统只读，可写面只有中继自己的配置目录。
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectKernelLogs=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictRealtime=yes
+# 中继不执行子进程，也不落盘正文：不需要保留任何 capability。
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+ReadWritePaths=/opt/gcode/relay
+
+[Install]
+WantedBy=multi-user.target

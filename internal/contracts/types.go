@@ -11,6 +11,12 @@ import (
 
 const SchemaVersion = 1
 
+// RemoteProtocolVersion is the wire protocol the remote adapter speaks. It is a
+// protocol fact, not a storage fact: SchemaVersion keeps the persisted meaning.
+// RM4 turned it over from 1 to 2 in one commit with the frame shapes; there is
+// deliberately no downgrade branch (AGENTS.md §1, protocol §11.1).
+const RemoteProtocolVersion = 2
+
 type SessionStatus string
 
 const (
@@ -556,30 +562,47 @@ type Shortcut struct {
 	Group string `json:"group"`
 }
 
+// Event is one frame on a subscription. It does not repeat the protocol
+// version: the client states it on every request and the handshake agrees on it,
+// while Snapshot.SchemaVersion keeps the persisted-shape meaning.
 type Event struct {
-	ResourceID    string    `json:"resourceId,omitempty"`
-	PluginID      string    `json:"pluginId,omitempty"`
-	ComponentID   string    `json:"componentId,omitempty"`
-	ExitCode      *int      `json:"exitCode,omitempty"`
-	Error         string    `json:"error,omitempty"`
-	Message       *Message  `json:"message,omitempty"`
-	MessageID     string    `json:"messageId,omitempty"`
-	BlockKind     string    `json:"blockKind,omitempty"`
-	SchemaVersion int       `json:"schemaVersion"`
-	EventID       string    `json:"eventId"`
-	Sequence      uint64    `json:"sequence"`
-	Revision      uint64    `json:"revision"`
-	Kind          string    `json:"kind"`
-	SessionID     string    `json:"sessionId,omitempty"`
-	RunID         string    `json:"runId,omitempty"`
-	RequestID     string    `json:"requestId,omitempty"`
-	Text          string    `json:"text,omitempty"`
-	Snapshot      *Snapshot `json:"snapshot,omitempty"`
+	ResourceID  string   `json:"resourceId,omitempty"`
+	PluginID    string   `json:"pluginId,omitempty"`
+	ComponentID string   `json:"componentId,omitempty"`
+	ExitCode    *int     `json:"exitCode,omitempty"`
+	Error       string   `json:"error,omitempty"`
+	Message     *Message `json:"message,omitempty"`
+	MessageID   string   `json:"messageId,omitempty"`
+	BlockKind   string   `json:"blockKind,omitempty"`
+	// Patch 是元数据事件的类型化增量。设了 Patch 就不要再带 Snapshot：
+	// 一个事件只允许一种权威形状，客户端按帧种类选择应用路径。
+	Patch     *PatchSet `json:"patch,omitempty"`
+	EventID   string    `json:"eventId"`
+	Sequence  uint64    `json:"sequence"`
+	Revision  uint64    `json:"revision"`
+	Kind      string    `json:"kind"`
+	SessionID string    `json:"sessionId,omitempty"`
+	RunID     string    `json:"runId,omitempty"`
+	RequestID string    `json:"requestId,omitempty"`
+	Text      string    `json:"text,omitempty"`
+	Snapshot  *Snapshot `json:"snapshot,omitempty"`
 	// FilesUnchanged makes this event's snapshot a partial projection: retain
 	// the subscriber's existing Files. Initial/recovery snapshots are complete.
 	FilesUnchanged          bool `json:"filesUnchanged,omitempty"`
 	WorkflowRunsUnchanged   bool `json:"workflowRunsUnchanged,omitempty"`
 	AutomationRunsUnchanged bool `json:"automationRunsUnchanged,omitempty"`
+	// MessagesUnchanged 声明这一帧不携带任何会话正文：订阅没有会话 scope 时，
+	// 快照里的 Messages 必然为空，而"空"在折叠语义里等于"所有会话都没有消息"。
+	// 有 scope 的订阅者收到的正文只覆盖 scope 内的会话，两个订阅者的同一个空 map
+	// 含义不同，所以由宿主说清楚哪一种是"没带"，客户端据此保留已持有的正文
+	// （docs/contracts.md，帧折叠）。
+	MessagesUnchanged bool `json:"messagesUnchanged,omitempty"`
+	// CommandID 与 OK 只服务于 command.applied 送达回执帧（协议 §4.3）：回执回答
+	// "客户端提交的那条命令有结果了"，它不描述任何状态，所以这类帧既没有 Patch
+	// 也没有 Snapshot。OK 用指针而不是 bool，是因为其余每一种事件都为 nil 且不
+	// 上线——否则每一帧都要多付 10 字节常量字段（R1/D1 按帧字节计）。
+	CommandID string `json:"commandId,omitempty"`
+	OK        *bool  `json:"ok,omitempty"`
 }
 type SendRequest struct {
 	ReplaceMessageID string        `json:"replaceMessageId,omitempty"`

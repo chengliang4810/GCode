@@ -10,6 +10,44 @@ The production implementation is `internal/engine`. Deterministic scenarios use
 fixture contract describes those scenes, not live
 model, tool, account or workspace capabilities.
 
+## Patch frames and item ops
+
+Metadata events carry a typed delta (`contracts.PatchSet`) instead of a whole
+snapshot. A patch either replaces one section (`domains`) or rewrites entries by
+id (`ops`); both may appear in one frame, whole sections first, then ops in wire
+order. One frame carries one authoritative shape: a patch or a snapshot, never
+both; a domain the patch does not name keeps the consumer's current value, while
+a patch the applier cannot merge is reported, not guessed at.
+
+- `upsert` writes one list entry: an existing id is overwritten in place (its slot
+  never moves), a new id is inserted where `position` says.
+- `remove` deletes by id; an absent id is counted as a no-op, not a failure.
+- `messages` uses `upsertMessage`/`removeMessage` with `sessionId`. A whole
+  `messages` domain is folded per conversation, not replaced: the section is the
+  one a host filters by subscription scope, so a conversation it does not name was
+  not carried by this frame and the client keeps what it holds; a conversation it
+  does name is authoritative, an empty list included.
+- `position` is `head`, `tail` (default, equal to an empty value) or `index:<n>`
+  (out of range falls back to tail; only plain decimal digits are accepted).
+  Unknown spellings fail the whole frame with a typed error
+  (`ErrPatchOpPosition` in Go, `op-position` in Dart).
+- Moving rows (`session.reorder`) is not an item op: it still replaces the whole
+  section, because one upsert cannot express a reordering of many entries.
+
+Both shapes reach a client's state through the single `contracts.FoldEvent`
+entry: a patch merges on a copy, and a snapshot keeps the collections the host
+marked `filesUnchanged`/`workflowRunsUnchanged`/`automationRunsUnchanged` for
+that subscriber. `Messages` is the same idea with a scope reason: a snapshot
+carries bodies only for the conversations the subscription is scoped to, so the
+host marks `messagesUnchanged` when it carries none and the client keeps what it
+holds. A patch's `messages` domain needs the same reading for the same reason, and
+its shape carries the answer per conversation instead of in a flag: a section that
+names a conversation replaces its bodies, a section that names none keeps every
+body the client already holds (`internal/contracts/patch.go`, `mergeCarriedBodies`).
+That is what stops a metadata frame sent right after a rebuilt connection from
+clearing a transcript the person is reading. The desktop shell and the remote client mirror call it, and a
+client must never grow a second "recompute everything from a snapshot" path.
+
 ## Ownership and events
 
 The engine owns providers, sessions, queued input, runs, full execution history,
@@ -24,7 +62,10 @@ events may omit unchanged `Files`, `WorkflowRuns`, and `AutomationRuns` collecti
 with the corresponding `filesUnchanged`, `workflowRunsUnchanged`, and
 `automationRunsUnchanged` flags. Consumers retain their previous collection only
 when its flag is true; an empty collection without that flag replaces the old
-one. Collection generations track delivery separately for each subscriber.
+one. `Messages` follows `messagesUnchanged` for the same reason: an unscoped
+subscriber receives no bodies, and an empty map there is "not carried", not
+"every conversation is empty". Collection generations track delivery separately
+for each subscriber.
 A slow subscriber receives a complete fresh snapshot and resets its delivered
 generations instead of an undetectable event gap. Remote reconnection sends `Last-Event-ID`
 and replays the bounded in-memory event window for the same host epoch, then sends

@@ -11,3 +11,4 @@ patches/*.patch -text -whitespace
 scripts/*.sh text eol=lf
 resources/licenses/** -text
 resources/THIRD_PARTY_NOTICES.md -text
+mobile/icons/** -text

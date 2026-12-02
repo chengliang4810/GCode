@@ -130,6 +130,9 @@ func execute(out, filter string, timeout time.Duration) (resultErr error) {
 	if len(passed) == 0 {
 		return errors.New("no desktop tests passed; check the -run filter (skipped tests do not count)")
 	}
+	if os.Getenv("RCODE_E2E_DEVICE_MODEL_PROVIDER_FILE") != "" && slices.Contains(passed, "TestDesktopNativePairedDeviceSwitch") {
+		report.RealProvider = "passed-two-device-task-round-trips"
+	}
 	report.Status = "passed"
 	fmt.Printf("Desktop E2E passed (%d tests). Evidence: %s\n", len(passed), runDir)
 	return nil

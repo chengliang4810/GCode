@@ -31,6 +31,11 @@ requires a compatible C compiler. `scripts/race.ps1 -Compiler <gcc.exe>` sets
 CGO/CC/PATH temporarily and restores them. The four principal packages passed
 with portable w64devkit2.10.1/GCC16.2.0; evidence is in reference/validation.
 
+Remote host and relay acceptance is outside this runbook: `go run ./scripts/relay-acceptance`
+drives the real host and relay binaries on loopback, and its `-client` mode checks a
+deployed relay with the system trust store. Scope and evidence boundaries are in
+[relay.md](relay.md) §9.
+
 ## Fixed scenes and implementation captures
 
 ```powershell

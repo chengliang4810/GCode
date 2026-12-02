@@ -2,8 +2,6 @@ package main
 
 import (
 	"bytes"
-	"encoding/json"
-	"flag"
 	"log"
 	"net"
 	"os"
@@ -49,22 +47,8 @@ func TestListenerSecurityRequiresTLSOutsideLoopback(t *testing.T) {
 func TestServerStartupFailurePersistsAndReleasesRuntimeLog(t *testing.T) {
 	// This owns an ephemeral listener and profile, never an existing service.
 	directory := t.TempDir()
-	console, err := os.CreateTemp(t.TempDir(), "stderr")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer console.Close()
-	previousArgs, previousFlags := os.Args, flag.CommandLine
-	previousStderr, previousLog := os.Stderr, log.Writer()
-	os.Args = []string{"gcode-server", "--data-dir", directory, "--listen", "127.0.0.1:0", "--tls-cert", "unused.pem"}
-	flag.CommandLine = flag.NewFlagSet("gcode-server-test", flag.ContinueOnError)
-	os.Stderr = console
-	defer func() {
-		os.Args, flag.CommandLine = previousArgs, previousFlags
-		os.Stderr = previousStderr
-		log.SetOutput(previousLog)
-	}()
-	err = run()
+	previousLog := log.Writer()
+	stdout, stderr, err := runCLI(t, false, "--data-dir", directory, "--listen", "127.0.0.1:0", "--tls-cert", "unused.pem")
 	if err == nil || !strings.Contains(err.Error(), "provide both --tls-cert and --tls-key") {
 		t.Fatalf("run = %v", err)
 	}
@@ -75,28 +59,34 @@ func TestServerStartupFailurePersistsAndReleasesRuntimeLog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	consoleData, err := os.ReadFile(console.Name())
-	if err != nil {
-		t.Fatal(err)
-	}
 	for _, text := range []string{"GCode server listening", "provide both --tls-cert and --tls-key"} {
-		if !strings.Contains(string(logData), text) || !strings.Contains(string(consoleData), text) {
-			t.Fatalf("missing %q in log %q or stderr %q", text, logData, consoleData)
+		if !strings.Contains(string(logData), text) || !strings.Contains(stderr, text) {
+			t.Fatalf("missing %q in log %q or stderr %q", text, logData, stderr)
 		}
 	}
-	if strings.Contains(string(consoleData), "runtime log write failed") {
-		t.Fatalf("shutdown wrote after storage was closed: %s", consoleData)
+	if strings.Contains(stderr, "runtime log write failed") {
+		t.Fatalf("shutdown wrote after storage was closed: %s", stderr)
 	}
-	var config struct{ Token string }
-	data, err := os.ReadFile(filepath.Join(directory, "server.json"))
+	// 静态 token 已取消：首启只交付一次性配对码，且码不进任何日志或控制台。
+	if _, err := os.Stat(filepath.Join(directory, "server.json")); !os.IsNotExist(err) {
+		t.Fatalf("startup still writes the removed static token file: %v", err)
+	}
+	codeData, err := os.ReadFile(pairingCodePath(directory))
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("first start wrote no pairing code file: %v", err)
 	}
-	if err := json.Unmarshal(data, &config); err != nil {
-		t.Fatal(err)
+	code := strings.TrimSpace(string(codeData))
+	if code == "" {
+		t.Fatal("first start wrote an empty pairing code file")
 	}
-	if config.Token == "" || strings.Contains(string(logData), config.Token) || strings.Contains(string(consoleData), config.Token) {
-		t.Fatal("server token is missing or was exposed in diagnostics")
+	for _, output := range []struct{ name, text string }{
+		{"runtime log", string(logData)},
+		{"stdout", stdout},
+		{"stderr", stderr},
+	} {
+		if strings.Contains(output.text, code) {
+			t.Fatalf("first start leaked the pairing code into %s: %q", output.name, output.text)
+		}
 	}
 	replacement, err := storage.Open(storage.Options{Directory: directory})
 	if err != nil {

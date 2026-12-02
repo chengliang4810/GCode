@@ -21,11 +21,11 @@ import (
 const (
 	ModulePath      = "github.com/egoist/mygo"
 	UpstreamVersion = "v0.10.0"
-	Revision        = "rcode-native-ui.31"
+	Revision        = "rcode-native-ui.36"
 	Replacement     = "./third_party/mygo"
 	UpstreamSum     = "h1:HpLUrlh6WES+4VYbz5K0TvUSw/v8PSdjT/ttiUYrBFM="
 
-	ExpectedTreeSHA256 = "a7d3ee060b4952cd14698245edc12fc7598323569e404fda441d83715fe10ec6"
+	ExpectedTreeSHA256 = "2bcf229124f8e4f2cb98b5f7eff774308a1cb111962421f0fc4d30fd901788ff"
 )
 
 // patchChain lists the reviewed local patches in application order over
@@ -53,9 +53,13 @@ var patchChain = []Patch{
 	{Path: "patches/mygo-v0.10.0-19-patch-identity.patch", SHA256: "a9de6ab17518774c6b4cbccc2ab72d2ef2e608c7ddf78e4275027663b4ed83e9"},
 	{Path: "patches/mygo-v0.10.0-24-list-state-a11y-guard.patch", SHA256: "374af148dc024bf82fe0b916f412684963747b0fa4cbee7d64678d17b1dbbe29"},
 	{Path: "patches/mygo-v0.10.0-25-performance-lifetimes.patch", SHA256: "03112e738ae79300d129f403bc7c5bd45df85d1a7108792e39400c785405f8b9"},
-	{Path: "patches/mygo-v0.10.0-26-truncated-text-tooltip.patch", SHA256: "01cea039533ee9f90dc6cb85474e79662c44d9d7643e0e5992471d0d2ef09e58"},
+	{Path: "patches/mygo-v0.10.0-26-surface-resize-frame.patch", SHA256: "d5c38a7596207bbbc561c168904bea3e49fec7468e9609303d6a84f66e6e1b39"},
+	{Path: "patches/mygo-v0.10.0-27-android-navigation-theme.patch", SHA256: "183e18f2cfee1f1df7d758cb6be2af443c4945641b001894be4a1883d44d1a76"},
+	{Path: "patches/mygo-v0.10.0-28-overlay-back-key.patch", SHA256: "0e39135183a00d93e94a26f18d3bd7fa8480dcbf7a303e63200a9d7ef9f97e0f"},
+	{Path: "patches/mygo-v0.10.0-29-android-apk-abi-filters.patch", SHA256: "81e61cb284f0684e7f5cb4e7b361ec5ccd5bb14405128b017f9b06866f85e3e2"},
+	{Path: "patches/mygo-v0.10.0-sidebar-nonsticky-headers.patch", SHA256: "393e7280ca43283d32f0efe364236c5dbf43d4251e533b01974b87a91c1e07e0"},
+	{Path: "patches/mygo-v0.10.0-30-merge-truncated-tooltip.patch", SHA256: "45d3412d16aaf497e0671a5e22a65b0bd6aa8ef540e70198c07130f8705236a9"},
 	{Path: "patches/mygo-v0.10.0-27-agent-instructions.patch", SHA256: "1f8b6b4a49830e936b4cbf0f7dad397959cda6a19abbf447a02035fd7a85807d"},
-	{Path: "patches/mygo-v0.10.0-28-list-nonsticky-headers.patch", SHA256: "b023412623bbc9728ed247c9e230072d39cf0e8779a0493a616ab04f40b7c423"},
 }
 
 type Patch struct {

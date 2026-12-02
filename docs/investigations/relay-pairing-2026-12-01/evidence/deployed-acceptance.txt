@@ -1,0 +1,17 @@
+OK  tunnel reached host wpocworx over wss://gcode.yixi.top:27656 and its certificate verified against the system store
+OK  authenticated request through the deployed tunnel returned 200
+OK  a new device paired through the deployed relay and the host issued it device dev_4zy2lfzh
+OK  the freshly paired device used its new token on the deployed relay
+deployed relay acceptance: PASS
+== host pairing log ==
+Dec 01 05:16:49 VM-0-7-debian gcode-server[3409998]: 2026/12/01 05:16:49 relay connected: host=wpocworx remote=162.14.111.215:27656
+== healthz ==
+{"status":"ok","hosts":1,"streams":1,"pairs":0,"frames":226}
+
+== relay pairing log (journalctl -u gcode-relay) ==
+Dec 01 05:10:19 relay pairing stream opened: host=wpocworx from=<phone-egress-ip>
+Dec 01 05:10:19 relay pairing stream closed: host=wpocworx from=<phone-egress-ip>
+Dec 01 05:15:53 relay pairing stream opened: host=wpocworx from=<phone-egress-ip>
+Dec 01 05:15:53 relay pairing stream closed: host=wpocworx from=<phone-egress-ip>
+Dec 01 05:16:57 relay pairing stream opened: host=wpocworx from=162.14.111.215
+Dec 01 05:16:57 relay pairing stream closed: host=wpocworx from=162.14.111.215

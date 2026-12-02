@@ -313,8 +313,8 @@ func TestRealCoreSettingsAndTypedMessageProjection(t *testing.T) {
 	}
 	app.OpenRoute("settings/Devices")
 	tt.Frame()
-	if _, ok := tt.Find("Remote host"); !ok {
-		t.Fatal("remote connection form missing")
+	if _, ok := tt.Find("Connect to another device"); !ok {
+		t.Fatal("remote pairing entry missing")
 	}
 	// Fine-grained events are delivered only for the active detail scope.
 	app.sessionSubscriptionGeneration++

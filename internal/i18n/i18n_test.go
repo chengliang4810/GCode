@@ -94,9 +94,9 @@ func TestCatalogPreservesFormatArguments(t *testing.T) {
 // Keep literal interface call sites covered as the application grows. Business
 // content is deliberately outside translation calls and outside this audit.
 func TestLiteralInterfaceMessagesHaveTranslations(t *testing.T) {
-	technical := map[string]bool{"Git": true, "GitHub": true, "SHA": true, "mermaid": true, "PR #%d · %s": true}
+	technical := map[string]bool{"Git": true, "GitHub": true, "SHA": true, "mermaid": true, "GCode": true, "PR #%d · %s": true}
 	letters := regexp.MustCompile(`[A-Za-z]{2}`)
-	for _, directory := range []string{"../desktop", "../workbench"} {
+	for _, directory := range []string{"../desktop", "../workbench", "../../mobile"} {
 		files, err := os.ReadDir(directory)
 		if err != nil {
 			t.Fatal(err)
@@ -131,6 +131,18 @@ func TestLiteralInterfaceMessagesHaveTranslations(t *testing.T) {
 				case *ast.Ident:
 					if fun.Name == "tr" {
 						index = 1
+					}
+					// The phone states its own failures in sentences the screens
+					// translate (mobile/failure.go): fail("…") and wrap(cause, "…")
+					// are the only places those sentences start, so they are held to
+					// the same catalog as a rendered label.
+					if directory == "../../mobile" {
+						if fun.Name == "fail" {
+							index = 0
+						}
+						if fun.Name == "wrap" {
+							index = 1
+						}
 					}
 				case *ast.SelectorExpr:
 					if fun.Sel.Name == "t" {

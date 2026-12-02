@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"strings"
+	"strconv"
 	"testing"
 	"time"
 
@@ -51,20 +51,25 @@ func TestDisconnectDoesNotCancelHostTaskAndReconnectRestoresState(t *testing.T) 
 	if err := core.Execute(context.Background(), contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: config}}); err != nil {
 		t.Fatal(err)
 	}
-	token := strings.Repeat("test", 8)
-	handler, err := (Server{Core: core, Token: token}).Handler()
+	devices, token := testPairedDevices(t, ScopeAdmin)
+	handler, err := (Server{Core: core, Devices: devices}).Handler()
 	if err != nil {
 		t.Fatal(err)
 	}
 	host := httptest.NewServer(handler)
 	defer host.Close()
-	unauthorized, err := http.Get(host.URL + "/v1/snapshot")
+	anonymous, err := http.NewRequestWithContext(t.Context(), http.MethodGet, host.URL+"/v1/snapshot", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	anonymous.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
+	unauthorized, err := http.DefaultClient.Do(anonymous)
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = unauthorized.Body.Close()
 	if unauthorized.StatusCode != 401 {
-		t.Fatal("unauthenticated request accepted")
+		t.Fatalf("unauthenticated request answered %d", unauthorized.StatusCode)
 	}
 	client, err := NewClient(host.URL, token)
 	if err != nil {

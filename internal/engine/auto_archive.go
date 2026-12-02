@@ -84,7 +84,7 @@ func (e *Engine) scanAutoArchive(now time.Time) {
 		log.Printf("auto-archive inactive conversations: %v", err)
 		return
 	}
-	e.publishLocked(contracts.Event{Kind: "state.changed"})
+	e.publishLocked(contracts.Event{Kind: "sessions.auto-archived"})
 }
 
 func (e *Engine) autoArchiveProtectedLocked() map[string]bool {

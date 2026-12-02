@@ -248,7 +248,15 @@ func (s *Server) Subscribe(ctx context.Context, sessionIDs ...string) (<-chan co
 	sessionIDs = uniqueSessionIDs(sessionIDs)
 	s.subSessions[id] = slices.Clone(sessionIDs)
 	snap := cloneSnapshot(contracts.SessionProjection(s.state, sessionIDs))
-	ch <- contracts.Event{SchemaVersion: contracts.SchemaVersion, EventID: fmt.Sprintf("snapshot-%d", id), Sequence: s.sequence, Revision: snap.Revision, Kind: "snapshot", Snapshot: &snap}
+	// The projection carries bodies only for the sessions the subscription is
+	// scoped to; the frame says so instead of an empty map reading as "all
+	// histories are gone" (contracts.Event.MessagesUnchanged).
+	initial := contracts.Event{EventID: fmt.Sprintf("snapshot-%d", id), Sequence: s.sequence, Revision: snap.Revision, Kind: "snapshot"}
+	if len(sessionIDs) == 0 {
+		initial.MessagesUnchanged = true
+	}
+	initial.Snapshot = &snap
+	ch <- initial
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
@@ -286,8 +294,13 @@ func (s *Server) publishLocked(kind, sessionID, runID, requestID, text string) {
 func (s *Server) deliverLocked(kind, sessionID, runID, requestID, text string) {
 	s.sequence++
 	for id, ch := range s.subs {
-		snap := cloneSnapshot(contracts.SessionProjection(s.state, s.subSessions[id]))
-		ev := contracts.Event{SchemaVersion: contracts.SchemaVersion, EventID: fmt.Sprintf("event-%d", s.sequence), Sequence: s.sequence, Revision: s.state.Revision, Kind: kind, SessionID: sessionID, RunID: runID, RequestID: requestID, Text: text, Snapshot: &snap}
+		scope := s.subSessions[id]
+		snap := cloneSnapshot(contracts.SessionProjection(s.state, scope))
+		ev := contracts.Event{EventID: fmt.Sprintf("event-%d", s.sequence), Sequence: s.sequence, Revision: s.state.Revision, Kind: kind, SessionID: sessionID, RunID: runID, RequestID: requestID, Text: text}
+		if len(scope) == 0 {
+			ev.MessagesUnchanged = true
+		}
+		ev.Snapshot = &snap
 		select {
 		case ch <- ev:
 		default:
@@ -458,7 +471,7 @@ func (s *Server) Execute(ctx context.Context, c contracts.Command) error {
 		_, err := s.Retry(ctx, c.SessionID)
 		return err
 	case "session.create":
-		_, err := s.CreateSession(ctx, c.ProjectID)
+		_, err := s.CreateSession(ctx, c.ProjectID, c.RequestID)
 		return err
 	case "session.update":
 		if c.Session == nil {

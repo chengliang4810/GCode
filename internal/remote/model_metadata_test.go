@@ -4,9 +4,10 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"strings"
+	"strconv"
 	"testing"
 
+	"gcode/internal/contracts"
 	"gcode/internal/engine"
 	"gcode/internal/modelcatalog"
 	"gcode/internal/storage"
@@ -22,20 +23,25 @@ func TestRemoteModelMetadataReadsHostCacheAndRequiresAuthentication(t *testing.T
 		t.Fatal(err)
 	}
 	defer core.Close()
-	token := strings.Repeat("metadata", 4)
-	handler, err := (Server{Core: core, Token: token}).Handler()
+	devices, token := testPairedDevices(t, ScopeAdmin)
+	handler, err := (Server{Core: core, Devices: devices}).Handler()
 	if err != nil {
 		t.Fatal(err)
 	}
 	host := httptest.NewServer(handler)
 	defer host.Close()
-	response, err := http.Get(host.URL + "/v1/model-metadata?id=deepseek-v4-pro")
+	anonymous, err := http.NewRequestWithContext(t.Context(), http.MethodGet, host.URL+"/v1/model-metadata?id=deepseek-v4-pro", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	anonymous.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
+	response, err := http.DefaultClient.Do(anonymous)
 	if err != nil {
 		t.Fatal(err)
 	}
 	response.Body.Close()
 	if response.StatusCode != http.StatusUnauthorized {
-		t.Fatal("metadata endpoint bypassed authentication")
+		t.Fatalf("metadata endpoint answered %d without a device token", response.StatusCode)
 	}
 	client, err := NewClient(host.URL, token)
 	if err != nil {

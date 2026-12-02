@@ -22,7 +22,7 @@ func (s *Server) sessionIndexLocked(id string) int {
 	return -1
 }
 
-func (s *Server) CreateSession(ctx context.Context, projectID string) (contracts.Session, error) {
+func (s *Server) CreateSession(ctx context.Context, projectID, requestID string) (contracts.Session, error) {
 	if err := ctx.Err(); err != nil {
 		return contracts.Session{}, err
 	}
@@ -30,6 +30,17 @@ func (s *Server) CreateSession(ctx context.Context, projectID string) (contracts
 	if s.closed {
 		s.mu.Unlock()
 		return contracts.Session{}, ErrClosed
+	}
+	// A retried create names the same request, and the host's row carries it:
+	// the second command answers with the first row instead of making another
+	// (internal/engine/commands.go, session.create).
+	if requestID != "" {
+		for _, existing := range s.state.Sessions {
+			if existing.CreationRequestID == requestID {
+				s.mu.Unlock()
+				return existing, nil
+			}
+		}
 	}
 	var project contracts.Project
 	if projectID != "" {
@@ -47,7 +58,7 @@ func (s *Server) CreateSession(ctx context.Context, projectID string) (contracts
 		}
 	}
 	now := s.opts.Now().UTC()
-	v := contracts.Session{ID: s.idLocked("session"), Title: "New session", ProjectID: projectID, DeviceID: project.DeviceID, CWD: project.Path, ModelID: "claude-opus-4-6", Branch: project.Branch, Status: contracts.Idle, CreatedAt: now, UpdatedAt: now, ReasoningLevel: "High"}
+	v := contracts.Session{ID: s.idLocked("session"), Title: "New session", ProjectID: projectID, DeviceID: project.DeviceID, CWD: project.Path, ModelID: "claude-opus-4-6", Branch: project.Branch, Status: contracts.Idle, CreatedAt: now, UpdatedAt: now, ReasoningLevel: "High", CreationRequestID: requestID}
 	if v.DeviceID == "" {
 		v.DeviceID = "local"
 	}

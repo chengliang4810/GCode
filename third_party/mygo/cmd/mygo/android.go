@@ -237,7 +237,7 @@ func androidManifest(c *Config, plugins mobilePlugins) []byte {
 	for _, p := range perms {
 		fmt.Fprintf(&b, "    <uses-permission android:name=%q />\n", p)
 	}
-	theme := "Theme.MyGo"
+	theme := c.Android.windowTheme()
 	if c.Android.Splash != "" {
 		theme = androidSplashTheme
 	}
@@ -387,13 +387,42 @@ func flattenAdaptiveIcon(fg image.Image, background string) (image.Image, error)
 // its source set, with the splash screen's color.
 const androidSplashTheme = "Theme.MyGo.Splash"
 
+const androidTransparentNavigationTheme = "Theme.MyGo.TransparentNavigation"
+
+func (o Android) windowTheme() string {
+	if o.DisableNavigationBarContrast {
+		return androidTransparentNavigationTheme
+	}
+	return "Theme.MyGo"
+}
+
+func writeAndroidTheme(res string, options Android) error {
+	if options.DisableNavigationBarContrast {
+		style := func(items string) string {
+			return "<resources>\n    <style name=\"" + androidTransparentNavigationTheme +
+				"\" parent=\"Theme.MyGo\">\n" + items + "    </style>\n</resources>\n"
+		}
+		const item = "        <item name=\"android:enforceNavigationBarContrast\">false</item>\n"
+		if err := writeResFiles(res, map[string]string{
+			filepath.Join("values", "mygo_navigation.xml"):     style(""),
+			filepath.Join("values-v29", "mygo_navigation.xml"): style(item),
+		}); err != nil {
+			return err
+		}
+	}
+	if options.Splash != "" {
+		return writeAndroidSplash(res, options.Splash, options.windowTheme())
+	}
+	return nil
+}
+
 // writeAndroidSplash writes the style of the splash screen into res. Android
 // 12 and later take its color from windowSplashScreenBackground, and
 // earlier systems show the window's background while the app starts.
-func writeAndroidSplash(res, background string) error {
+func writeAndroidSplash(res, background, parent string) error {
 	style := func(items string) string {
 		return `<resources>
-    <style name="` + androidSplashTheme + `" parent="Theme.MyGo">
+    <style name="` + androidSplashTheme + `" parent="` + parent + `">
         <item name="android:windowBackground">@color/mygo_splash</item>
 ` + items + `    </style>
 </resources>
@@ -445,10 +474,8 @@ func (t *androidToolchain) gradle(ctx context.Context, c, dc *Config, dir, work,
 	if err != nil {
 		return err
 	}
-	if dc.Android.Splash != "" {
-		if err := writeAndroidSplash(res, dc.Android.Splash); err != nil {
-			return err
-		}
+	if err := writeAndroidTheme(res, dc.Android); err != nil {
+		return err
 	}
 	plugins, err := c.mobilePlugins("android")
 	if err != nil {

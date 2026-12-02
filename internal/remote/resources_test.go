@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -28,8 +29,8 @@ func TestBinaryFileUploadStoresBytesOnHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer core.Close()
-	token := strings.Repeat("fixture-token", 3)
-	handler, err := (Server{Core: core, Token: token}).Handler()
+	devices, token := testPairedDevices(t, ScopeAdmin)
+	handler, err := (Server{Core: core, Devices: devices}).Handler()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,8 +139,8 @@ func (generatedUpload) Read(data []byte) (int, error) {
 
 func TestAttachmentChunkedUploadRejectsActualOversize(t *testing.T) {
 	core := &attachmentUploadCore{}
-	token := strings.Repeat("upload-test", 3)
-	handler, err := (Server{Core: core, Token: token}).Handler()
+	devices, token := testPairedDevices(t, ScopeAdmin)
+	handler, err := (Server{Core: core, Devices: devices}).Handler()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,6 +149,7 @@ func TestAttachmentChunkedUploadRejectsActualOversize(t *testing.T) {
 	request.ContentLength = -1
 	request.Header.Set("Content-Type", "application/octet-stream")
 	request.Header.Set("Authorization", "Bearer "+token)
+	request.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
 	if response.Code != http.StatusRequestEntityTooLarge || core.calls != 0 {
@@ -170,8 +172,8 @@ func TestAttachmentUploadEnforcesBinaryBoundaryBeforeImport(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			core := &attachmentUploadCore{}
-			token := strings.Repeat("upload-test", 3)
-			handler, err := (Server{Core: core, Token: token}).Handler()
+			devices, token := testPairedDevices(t, ScopeAdmin)
+			handler, err := (Server{Core: core, Devices: devices}).Handler()
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -183,6 +185,7 @@ func TestAttachmentUploadEnforcesBinaryBoundaryBeforeImport(t *testing.T) {
 			request.ContentLength = tc.length
 			request.Header.Set("Content-Type", tc.contentType)
 			request.Header.Set("Authorization", "Bearer "+token)
+			request.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
 			response := httptest.NewRecorder()
 			handler.ServeHTTP(response, request)
 			if response.Code != tc.want || (tc.want == http.StatusOK) != (core.calls == 1) {

@@ -5,9 +5,10 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
+	"strconv"
 	"testing"
 
+	"gcode/internal/contracts"
 	"gcode/internal/engine"
 	"gcode/internal/storage"
 )
@@ -22,8 +23,8 @@ func TestGlobalInstructionsRemoteHostAndAuthentication(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer core.Close()
-	token := strings.Repeat("x", 24)
-	handler, err := (Server{Core: core, Token: token}).Handler()
+	devices, token := testPairedDevices(t, ScopeAdmin)
+	handler, err := (Server{Core: core, Devices: devices}).Handler()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,12 +46,17 @@ func TestGlobalInstructionsRemoteHostAndAuthentication(t *testing.T) {
 	if err != nil || string(data) != text {
 		t.Fatalf("host file mismatch: %q %v", data, err)
 	}
-	response, err := http.Get(host.URL + "/v1/instructions")
+	anonymous, err := http.NewRequestWithContext(t.Context(), http.MethodGet, host.URL+"/v1/instructions", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	anonymous.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
+	response, err := http.DefaultClient.Do(anonymous)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusUnauthorized {
-		t.Fatal("unauthenticated instructions exposed")
+		t.Fatalf("unauthenticated instructions answered %d", response.StatusCode)
 	}
 }

@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -133,12 +134,23 @@ func TestModelCatalogReportsLoadingBeforeFirstRefresh(t *testing.T) {
 	if upstream.calls.Load() == 0 {
 		t.Fatal("the catalog settled without contacting the upstream")
 	}
-	// The settled edge reaches subscribers as a published snapshot event.
+	// 结算边沿必须作为事件到达订阅者：补丁或整份快照都算，但要带着 modelCatalog 的新状态。
 	deadline := time.After(10 * time.Second)
+	view := contracts.Snapshot{}
 	for {
 		select {
 		case event := <-events:
-			if event.Snapshot != nil && event.Snapshot.ModelCatalog.State == contracts.CatalogReady {
+			switch {
+			case event.Snapshot != nil:
+				view = *event.Snapshot
+			case event.Patch != nil:
+				if _, err := contracts.ApplyPatch(&view, *event.Patch); err != nil && !errors.Is(err, contracts.ErrStalePatch) {
+					t.Fatalf("catalog patch does not apply: %v", err)
+				}
+			default:
+				continue
+			}
+			if view.ModelCatalog.State == contracts.CatalogReady {
 				return
 			}
 		case <-deadline:

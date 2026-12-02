@@ -70,6 +70,27 @@ pin与五门槛、canonical四目标候选包构建/校验已通过；installer�
 `reference/scenes.json` 为准。清单“automated-regression-only”表示实现回归，
 不能读成原生/视觉验收通过。
 
+### 远程宿主与中继（2026-12-01 补记）
+
+本页原交接只覆盖桌面 UI。远程那条线已经落地，新会话不要从“还没做”开始：
+
+| 部件 | 入口 | 现状 |
+| --- | --- | --- |
+| 无界面宿主 | `cmd/gcode-server` | 可部署到 Linux（`deploy/systemd/`），会话/任务归宿主 |
+| 中继 | `cmd/gcode-relay` | 公共入口：设备鉴权、字节流隧道、帧计数；契约见 `docs/relay.md` |
+| 手机客户端 | `mobile/` | Go+MyGo 纯远程客户端；`wss://<中继>#<宿主标识>` 走中继，`https://` 是调试直连 |
+
+- **公网现状**：`gcode.yixi.top:27656` 中继在线，宿主以 `--relay` 注册（`hosts:1`）。
+  **公网 `27655` 已关闭**（2026-12-01 cutover：宿主只听 `127.0.0.1:27655`，外网连不上，
+  中继 `frames` 随真实会话增长），外部客户端一律填 `wss://<中继>#<宿主标识>`；
+  三条硬验证的原始输出与回滚脚本见 `docs/investigations/relay-only-2026-12-01/cutover.md`。
+- **中继凭据**：宿主用 `/opt/gcode/relay/host-token`（0600、gcode:gcode）注册，不在命令行；
+  同一枚令牌在 `/opt/gcode/config/relay-token` 另有一份，留给客户端验收取用。
+  中继的 admin 令牌是首台设备配对时一次性可见的值，丢了只能清空 `devices.json`
+  重新配对（`docs/relay.md` §7 第 6 条）。
+- **未验证**：真实手机经中继连接、中继与宿主分处两台机器；证据与复现命令见
+  `docs/investigations/relay-acceptance-2026-12-01/`。
+
 ## 下一阶段优先项
 
 1. 建立同尺寸/DPI/主题/时间/数据的独立参考截图，先解决公共几何、字体、

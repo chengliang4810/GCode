@@ -1,0 +1,238 @@
+//go:build e2e
+
+package e2e
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"gcode/internal/contracts"
+	"gcode/internal/engine"
+	"gcode/internal/model"
+	"gcode/internal/remote"
+	"gcode/internal/storage"
+)
+
+func TestDesktopNativePairedDeviceSwitch(t *testing.T) {
+	binary, artifacts := testPaths(t)
+	var liveProvider model.Provider
+	if path := os.Getenv("RCODE_E2E_DEVICE_MODEL_PROVIDER_FILE"); path != "" {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(data, &liveProvider); err != nil {
+			t.Fatal(err)
+		}
+		if liveProvider.ID == "" || len(liveProvider.Models) != 1 {
+			t.Fatal("supply one configured provider with exactly one model")
+		}
+		t.Log("Using an explicitly selected live model provider")
+	}
+	type target struct {
+		address, code, title, sessionID, reply string
+		core                                   *engine.Engine
+	}
+	host := func(label string) target {
+		t.Helper()
+		title := "Fixture device " + label
+		dir := t.TempDir()
+		store, err := storage.Open(storage.Options{Directory: dir})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = store.Close() })
+		core, err := engine.Open(engine.Options{Storage: store})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = core.Close() })
+		reply := "GCODE_DEVICE_" + strings.ToUpper(label)
+		config := liveProvider
+		if config.ID == "" {
+			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPost || r.URL.Path != "/v1/chat/completions" {
+					http.NotFound(w, r)
+					return
+				}
+				payload, _ := json.Marshal(reply)
+				w.Header().Set("Content-Type", "text/event-stream")
+				fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"content\":%s},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n", payload)
+			}))
+			t.Cleanup(provider.Close)
+			config = model.Provider{ID: "pairing-fixture", Name: "Pairing fixture", Protocol: model.Chat,
+				BaseURL: provider.URL, Models: []model.Model{{ID: "test"}}}
+		}
+		if err := core.Execute(t.Context(), contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{
+			Provider: config,
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create", Name: title}); err != nil {
+			t.Fatal(err)
+		}
+		snapshot, err := core.Snapshot(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		sessionID := snapshot.Sessions[0].ID
+		modelID := config.ID + "/" + config.Models[0].ID
+		if err := core.Execute(t.Context(), contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: sessionID, ModelID: &modelID}}); err != nil {
+			t.Fatal(err)
+		}
+		id, err := remote.EnsureHostIdentity(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		devices, err := remote.OpenDevices(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		code, _, err := devices.RefreshLocalPairingCode()
+		if err != nil {
+			t.Fatal(err)
+		}
+		handler, err := (remote.Server{Core: core, Devices: devices, Meta: remote.HostMeta{ID: id.ID, Name: title, TLS: true}}).Handler()
+		if err != nil {
+			t.Fatal(err)
+		}
+		server := httptest.NewTLSServer(handler)
+		t.Cleanup(server.Close)
+		address := fmt.Sprintf("%s#sha256=%x", server.URL, sha256.Sum256(server.Certificate().RawSubjectPublicKeyInfo))
+		return target{address, code, title, sessionID, reply, core}
+	}
+	first, second := host("Alpha"), host("Beta")
+	app := startAppReady(t, binary, artifacts, "paired-device-switch", filepath.Join(artifacts, "data"), "connection-pair",
+		"--route", "settings/Devices", "--language", "en")
+	initialTree, err := app.client.tree()
+	if err != nil {
+		t.Fatal(err)
+	}
+	expect := func(want, other string) {
+		t.Helper()
+		app.await("visible conversation from "+want, func() error {
+			tree, err := app.client.tree()
+			if err != nil {
+				return err
+			}
+			if tree.Window != initialTree.Window {
+				return fmt.Errorf("device switch replaced native window %d with %d", initialTree.Window, tree.Window)
+			}
+			found, foreign := false, false
+			for _, node := range tree.Nodes {
+				found = found || node.Label == want
+				foreign = foreign || node.Label == other
+			}
+			if !found || foreign {
+				return fmt.Errorf("found %s=%t, %s=%t", want, found, other, foreign)
+			}
+			return nil
+		})
+	}
+	settings := func() {
+		app.act("sidebar-settings", "press", "")
+		app.act("settings-nav-Devices", "press", "")
+		app.waitKey("connection-pair")
+	}
+	pair := func(device target) {
+		app.act("connection-pair", "press", "")
+		app.act("pair-address", "setValue", device.address)
+		app.act("pair-code", "setValue", device.code)
+		app.act("connection-pair-submit", "press", "")
+	}
+	send := func(device, other target) {
+		t.Helper()
+		app.act("sidebar-session:"+device.sessionID, "press", "")
+		prompt := "Reply with exactly " + device.reply + " as plain text. Do not use any tools."
+		app.act("input", "setValue", prompt)
+		app.act("send", "press", "")
+		app.await("task and reply on "+device.title, func() error {
+			snapshot, err := device.core.Snapshot(t.Context(), device.sessionID)
+			if err != nil {
+				return err
+			}
+			var sawPrompt, sawReply bool
+			for _, message := range snapshot.Messages[device.sessionID] {
+				for _, block := range message.Blocks {
+					sawPrompt = sawPrompt || message.Role == "user" && block.Text == prompt
+					sawReply = sawReply || message.Role == "assistant" && !message.Streaming && strings.Contains(block.Text, device.reply)
+				}
+			}
+			if !sawPrompt || !sawReply {
+				return fmt.Errorf("target core task=%t reply=%t", sawPrompt, sawReply)
+			}
+			tree, err := app.client.tree()
+			if err != nil {
+				return err
+			}
+			for _, node := range tree.Nodes {
+				if node.Label != prompt && strings.Contains(node.Label, device.reply) {
+					return nil
+				}
+			}
+			return fmt.Errorf("the routed reply is missing from the native conversation")
+		})
+		snapshot, err := other.core.Snapshot(t.Context(), other.sessionID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, message := range snapshot.Messages[other.sessionID] {
+			for _, block := range message.Blocks {
+				if block.Text == prompt {
+					t.Fatalf("task for %s reached %s", device.title, other.title)
+				}
+			}
+		}
+	}
+	pair(first)
+	expect(first.title, second.title)
+	send(first, second)
+	settings()
+	pair(second)
+	expect(second.title, first.title)
+	send(second, first)
+	app.capture("second-device")
+	settings()
+	app.act("connection-select-"+first.address, "press", "")
+	expect(first.title, second.title)
+	app.capture("returned-to-first")
+	// The sidebar invitation must still use the local service while the
+	// conversation shown above belongs to the first remote device.
+	reserved, err := net.Listen("tcp", ":0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := reserved.Addr().(*net.TCPAddr).Port
+	_ = reserved.Close()
+	app.act("sidebar-mobile", "press", "")
+	app.act("pairing-configure-sharing", "press", "")
+	app.act("local-sharing-direct-address", "setValue", fmt.Sprintf("https://192.0.2.20:%d", port))
+	app.act("local-sharing-enabled", "press", "")
+	app.act("local-sharing-save", "press", "")
+	app.waitKey("pairing-qr")
+	app.waitKey("copy-pairing-link")
+	app.capture("local-invitation-while-viewing-remote")
+	app.act("dialog-close", "press", "")
+	settings()
+	app.act("connection-select-local", "press", "")
+	app.await("local view is restored", func() error {
+		tree, err := app.client.tree()
+		if err != nil {
+			return err
+		}
+		for _, node := range tree.Nodes {
+			if node.Label == first.title || node.Label == second.title {
+				return fmt.Errorf("remote conversation remains visible")
+			}
+		}
+		return nil
+	})
+}

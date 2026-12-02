@@ -43,7 +43,13 @@ type ModelMetadataService interface {
 	LookupModelMetadata(context.Context, modelcatalog.Query) (modelcatalog.Metadata, error)
 }
 
+type PairedConnection struct {
+	URL  string
+	Name string
+}
+
 type ConnectionInfo struct {
+	Devices   []PairedConnection
 	URL       string
 	ActiveURL string
 	Enabled   bool
@@ -51,6 +57,7 @@ type ConnectionInfo struct {
 	Pending   bool
 }
 type ConnectionInput struct {
+	RelayPassword string
 	URL           string
 	Token         string
 	Enabled       bool
@@ -59,4 +66,20 @@ type ConnectionInput struct {
 type ConnectionSettingsService interface {
 	ConnectionInfo(context.Context) (ConnectionInfo, error)
 	ConfigureConnection(context.Context, ConnectionInput) error
+}
+
+// DevicePairing exchanges a host pairing code for this client's own device
+// credential and stores it with the connection. It is the only path that turns
+// a code into a credential, and it keeps the plaintext token on the client.
+type DevicePairing interface {
+	PairDevice(context.Context, PairDeviceInput) (ConnectionInfo, error)
+}
+
+// PairDeviceInput is what a user types into the pairing form: an address, the
+// short code the host printed, and a name that identifies this client.
+type PairDeviceInput struct {
+	RelayPassword string
+	Address       string
+	PairingCode   string
+	DeviceName    string
 }

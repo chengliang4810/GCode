@@ -1,0 +1,122 @@
+[
+  {
+    "file": "settings-portrait.png",
+    "screen": "settings",
+    "state": "form",
+    "appearance": "light",
+    "dip": [
+      360,
+      800
+    ]
+  },
+  {
+    "file": "settings-portrait-dark.png",
+    "screen": "settings",
+    "state": "form",
+    "appearance": "dark",
+    "dip": [
+      360,
+      800
+    ]
+  },
+  {
+    "file": "conversations-portrait.png",
+    "screen": "conversations",
+    "state": "two conversations",
+    "appearance": "light",
+    "dip": [
+      360,
+      800
+    ]
+  },
+  {
+    "file": "conversations-portrait-dark.png",
+    "screen": "conversations",
+    "state": "two conversations",
+    "appearance": "dark",
+    "dip": [
+      360,
+      800
+    ]
+  },
+  {
+    "file": "conversations-empty.png",
+    "screen": "conversations",
+    "state": "no host paired",
+    "appearance": "light",
+    "dip": [
+      360,
+      800
+    ]
+  },
+  {
+    "file": "conversations-empty-dark.png",
+    "screen": "conversations",
+    "state": "no host paired",
+    "appearance": "dark",
+    "dip": [
+      360,
+      800
+    ]
+  },
+  {
+    "file": "files-portrait.png",
+    "screen": "files",
+    "state": "one directory and two files",
+    "appearance": "light",
+    "dip": [
+      360,
+      800
+    ]
+  },
+  {
+    "file": "files-portrait-dark.png",
+    "screen": "files",
+    "state": "one directory and two files",
+    "appearance": "dark",
+    "dip": [
+      360,
+      800
+    ]
+  },
+  {
+    "file": "files-empty.png",
+    "screen": "files",
+    "state": "no conversation open",
+    "appearance": "light",
+    "dip": [
+      360,
+      800
+    ]
+  },
+  {
+    "file": "files-empty-dark.png",
+    "screen": "files",
+    "state": "no conversation open",
+    "appearance": "dark",
+    "dip": [
+      360,
+      800
+    ]
+  },
+  {
+    "file": "settings-narrow-320.png",
+    "screen": "settings",
+    "state": "the narrowest phone",
+    "appearance": "light",
+    "dip": [
+      320,
+      640
+    ]
+  },
+  {
+    "file": "conversations-wide-800.png",
+    "screen": "conversations",
+    "state": "the wide shape with one conversation open",
+    "appearance": "light",
+    "dip": [
+      800,
+      360
+    ]
+  }
+]

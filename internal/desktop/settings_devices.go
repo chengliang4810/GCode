@@ -9,7 +9,14 @@ import (
 )
 
 func (a *App) deviceSettings(c *ui.Context) {
-	if a.state.Runtime != nil {
+	if a.localSharing != nil {
+		a.settingsCard(c, func() {
+			a.settingsRow(c, "Remote access on this device", "", func() {
+				textButton(c.Key("local-sharing-configure"), tr(c, "Configure remote access")).OnClick(a.editLocalSharing)
+			})
+		})
+	}
+	if a.state.Runtime != nil || a.connections != nil {
 		a.runtimeDeviceSettings(c)
 		return
 	}

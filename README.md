@@ -162,7 +162,8 @@ go run ./cmd/gcode-server --help
 | `--tls-cert` / `--tls-key` | TLS 证书与私钥（配合安全隧道或反向代理） |
 | `--allow-insecure-listen` | 允许无 TLS 的非回环监听 |
 | `--data-dir <path>` | 指定配置/状态目录，默认 `~/.gcode` |
-| `--show-token` | 打印本地远程 API 令牌后退出 |
+| `--pair` | 生成引导首台设备的配对码（非 TTY 时写 0600 文件）后退出 |
+| `--version` / `--verify` / `--probe` | 打印构建信息 / 只读校验配置入口 / 存活探针（退出码 0·1·75） |
 
 `--scenario` 始终使用隔离的确定性 mock，`--data-dir` 只选择显式的 profile/状态目录。
 
@@ -171,6 +172,7 @@ go run ./cmd/gcode-server --help
 ```
 cmd/rcode           桌面端入口
 cmd/gcode-server    无桌面远程服务入口
+cmd/gcode-relay     NAT 后的宿主经公网接入时使用的中继
 internal/desktop    MyGo 原生界面
 internal/engine     Agent 执行引擎与系统提示词
 internal/contracts  核心与 UI 之间的强类型契约
@@ -178,6 +180,7 @@ internal/model      三种模型协议适配
 internal/mcp        MCP 服务器集成
 internal/plugins    插件、技能与钩子
 internal/remote     远程协议适配
+internal/relay      公网中继：设备鉴权、流路由与帧转发
 internal/i18n       简中 / English 文案
 docs/               设计与验收文档
 third_party/mygo    带本地补丁的 MyGo
@@ -196,6 +199,13 @@ third_party/mygo    带本地补丁的 MyGo
 | [自动化与灵动岛](docs/automations-and-island.md) | 任务调度与桌面呈现 |
 | [菜单栏与用量](docs/menubar-tasks-and-usage.md) | 任务面板与 Token 统计 |
 | [远程服务](docs/backend-v1.md) | HTTP/SSE 协议、TLS、任务归属与限制 |
+| [中继](docs/relay.md) | NAT 后的宿主经公网中继接入：帧形状、鉴权、上限与部署 |
+| [移动端客户端](docs/mobile-client.md) | Go + MyGo 手机端：纯远程客户端、共享折帧入口、构建与帧率门禁 |
+| [本轮交付报告](docs/investigations/delivery-2026-12-01/report.md) | 宿主、中继、手机端与帧率的交付状态、实测数字和未验证项 |
+| [中继验收报告](docs/investigations/relay-acceptance-2026-12-01/report.md) | 宿主拨号接入中继的验收：三进程回环、公网 `hosts:1` 实测、文档与代码不一致的九处、现场发现与未验证项 |
+| [远程协议 v2](docs/remote-protocol-v2.md) | 桌面与移动共用：传输、补丁帧、续接重建、配对鉴权、多设备、推送与版本演进；RM1b–RM4 已实现并部署，RM5/RM6 未开始 |
+| [实施路线图](docs/roadmap-remote-v2.md) | 宿主运维 → 协议 v2 的分阶段计划、性能门禁、风险与回退、待决策项；RM0.1–RM4 已完成，移动端（Go+MyGo）已立项，骨架在 `mobile/` |
+| [决策简报（结论）](docs/investigations/linux-headless-mobile-2026-11-24/decision-brief.md) | 现状与缺口、两部分可交付范围、推荐里程碑、待确认问题与最小下一步 |
 | [界面契约](docs/contracts.md) | UI 与核心之间的类型边界 |
 | [桌面测试](docs/desktop-testing.md) | 原生 E2E 工作流与证据规范 |
 | [智能体团队](docs/agent-teams.md) | 组队、团队模板、任务协作与重启续跑 |

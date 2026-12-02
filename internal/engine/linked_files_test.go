@@ -203,8 +203,19 @@ func TestReadLinkedFilePublishesLoadedFileBeforeLaterDeltas(t *testing.T) {
 	default:
 		t.Fatal("linked file returned without publishing its authoritative file event")
 	}
-	if read.Kind != "file.read" || read.Snapshot == nil || read.Revision <= initial.Revision ||
-		read.Snapshot.Revision != read.Revision || read.Snapshot.Files[0] != result.File {
+	// 事件可以带补丁或整份快照，但两种形状都必须带出宿主返回的那份已载入文件。
+	projected := *initial.Snapshot
+	if read.Patch != nil {
+		if _, err := contracts.ApplyPatch(&projected, *read.Patch); err != nil {
+			t.Fatalf("file event patch does not apply: %v", err)
+		}
+	} else if read.Snapshot != nil {
+		projected = *read.Snapshot
+	} else {
+		t.Fatalf("file event carries neither a patch nor a snapshot: %+v", read)
+	}
+	if read.Kind != "file.read" || read.Revision <= initial.Revision ||
+		projected.Revision != read.Revision || len(projected.Files) == 0 || projected.Files[0] != result.File {
 		t.Fatalf("file event does not own the returned loaded buffer: %+v", read)
 	}
 	core.mu.Lock()

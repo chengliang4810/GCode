@@ -1,0 +1,25 @@
+total 32
+-rw------- 1 gcode gcode  350 Dec  1 01:17 books.json
+-rw------- 1 gcode gcode 4275 Dec  1 01:17 books.py
+-rw------- 1 gcode gcode 7467 Nov 30 17:38 mgr.py
+drwxr-xr-x 2 root  root  4096 Nov 30 17:43 __pycache__
+-rw------- 1 gcode gcode 2830 Nov 30 17:39 README.md
+drwx------ 3 gcode gcode 4096 Nov 30 17:43 tests
+
+$ python3 books.py list
+  1  The Little Prince — Antoine  · available
+  2  Dune — Frank Herbert  · available
+  3  Neuromancer — William Gibson  · available
+
+3 books
+
+$ python3 books.py search gibson
+  3  Neuromancer — William Gibson  · available
+
+1 book
+
+$ grep -n search books.py
+6:    python3 books.py search gibson
+119:    search = sub.add_parser("search", help="search title and author")
+120:    search.add_argument("query")
+121:    search.set_defaults(func=cmd_list)

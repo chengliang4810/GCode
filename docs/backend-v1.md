@@ -106,7 +106,7 @@ Engine 不再解释或清除协议字段。该内部结构直接更新，没有�
 | --- | --- | --- |
 | 配置入口 | engine.json | 设置、供应商与小型会话索引，不保存全部会话正文 |
 | 会话绑定根 | sessions/会话ID/内容摘要.json | 消息、执行历史、模型上下文、目标、运行、队列、会话改动及终端历史；索引提交后清理旧正文版本 |
-| 配置入口 | connection.json、server.json | 远程配置及宿主认证配置 |
+| 配置入口 | connection.json、devices.json、pairing-code | 远程配置、已配对设备（只存令牌哈希）与一次性配对码 |
 | 配置入口 | user-resources.json、skills/ | 用户技能、命令和私有 MCP 配置 |
 | 配置入口 | plugins/registry.json | 市场来源、缓存目录和安装记录 |
 | 会话绑定根；无会话操作用当前根 | plugins/data/、plugins/sessions/ | 插件持久数据及受管会话环境文件 |
@@ -272,12 +272,37 @@ stdio MCP 是真正外部工具边界，不是 UI 与本机 Go 核心的桥接�
 
 ```sh
 go build -o gcode-server ./cmd/gcode-server
-./gcode-server --show-token
+./gcode-server --version          # 构建信息、schema 与协议版本，退出码 0
+./gcode-server --verify           # 只读校验配置入口与活动数据根，不改任何文件
+./gcode-server --probe            # 对运行中的监听做 /v1/handshake 存活检查
+./gcode-server --tls-self-signed  # 首次启动生成自签证书并打印 SPKI 指纹供客户端钉扎
+./gcode-server --pair             # 引导第一台设备（打印/写一次性配对码）
 ./gcode-server --listen 127.0.0.1:27655
 ```
 
-`--show-token` 显式输出该配置入口 `server.json` 中的认证 token；
-切换运行数据根不会更换 token。服务运行时不同时打开同一配置入口。
+服务不需要显示服务、MyGo 或 cgo，可直接交叉编译成静态二进制：
+`GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o gcode-server ./cmd/gcode-server`。
+运行期仍需要 `HOME`（默认配置入口 `~/.gcode`）、首次为空的绝对 `--data-dir`，以及
+`git` 与 `bash`；远程终端使用 `/dev/ptmx`。
+`--verify` 走非变更路径（不 `MkdirAll`、不初始化 `location.json`、不提交 pending 根、不改
+`NextAt`），并在前后对配置目录做内容指纹比对；退出码 `0` 通过、`1` 有问题、`75` 通过但配置
+入口正被运行中的宿主占用。部署形态与运维语义（systemd、容器、时钟、升级、凭据）见
+[gcode-server 无界面运行与部署运维核查](investigations/linux-headless-2026-11-24/report.md)
+与 [宿主部署](host-deployment.md)（`deploy/`）。
+
+存活探针分两层：`GET /v1/handshake` 无需凭据、不碰引擎与磁盘、体积 ≤512 B，适合容器/代理
+探活；`GET /v1/health` 需要 Bearer，返回 `ok`、`hostId`、`bootId`、`rev`、`seq`、启动时间与
+运行秒数，引擎不可用时返回 503。协议版本由握手给出（当前 `2`；RM4 已于 2026-11-25 翻牌，
+客户端只支持 `2`），客户端按 `protocol.current` 决定能否连接，不静默降级；
+缺失或不等于 `2` 时受保护路由一律 `426`，体为 `{"error":"protocol-unsupported","accept":[2],…}`。
+`--tls-self-signed` 与 `--tls-cert/--tls-key` 互斥；自签证书首启生成（SAN 覆盖监听 IP、主机名与
+回环名，有效期 825 天），私钥 0600 落在配置入口 `tls/`，启动时打印
+`sha256=<SPKI 指纹>` 与 16 位短指纹供配对时人工比对。没有域名时这是唯一可用的 TLS 形态；
+它没有吊销机制，换证书等于所有已配对设备需要重新配对；浏览器与 H5 无法接受自签
+证书，远程客户端走钉扎，H5 开发链路只用回环明文。
+
+`--pair` 生成引导第一台设备的一次性配对码（10 分钟有效、用后即删）；
+切换运行数据根不会更换设备令牌；配对码与会话都留在该配置入口。服务运行时不同时打开同一配置入口。
 默认监听回环地址。跨设备可用安全隧道/反向代理，或直接指定
 `--listen 0.0.0.0:27655 --tls-cert cert.pem --tls-key key.pem`。
 非回环监听且未配置 TLS 时服务拒绝启动，必须显式声明
@@ -304,7 +329,8 @@ go run ./cmd/rcode --local
 
 | API | 用途 |
 | --- | --- |
-| `GET /v1/snapshot` | 完整状态 |
+| `GET /v1/snapshot` | 完整状态；`?shell=1` 取首屏外壳（会话 + 尾部正文，其余域按需逐域取） |
+| `GET /v1/state/{domain}` | 单个域的值；`messages` 另接受 `limit`/`after` 做正文分页 |
 | `POST /v1/commands` | 强类型命令的远程 JSON 表示 |
 | `GET /v1/events` | SSE 快照及增量事件 |
 | `GET /v1/instructions` / `PUT /v1/instructions` | 读取与原子保存宿主全局指令 |
@@ -365,6 +391,12 @@ WAYLAND_DISPLAY、DBUS_SESSION_BUS_ADDRESS，Agent、storage、model、engine、
 MCP、remote 六包通过。独立服务 CLI 也已验证默认 HOME/.gcode、认证 HTTP/SSE、
 SIGTERM 正常关闭和重启后配置/会话保留。Linux amd64/arm64 交叉编译通过，
 服务依赖图无 MyGo、desktop、workbench 或 design。arm64 尚未实机运行。
+
+2026-11-24 在无 Linux 运行时的 Windows 主机上复核了服务端二进制：交叉编译、依赖边界、
+隔离数据目录实跑（认证 HTTP/SSE、单实例锁、TLS 门槛、格式拒绝、时区与不补跑）、
+凭据落盘与升级/时钟语义已实测；Linux/arm64 实跑、SIGTERM 停机、systemd/容器形态
+仍属未验证，且仓库内没有 unit 或 Containerfile。逐项证据与缺口见
+[gcode-server 无界面运行与部署运维核查](investigations/linux-headless-2026-11-24/report.md)。
 
 公网/TLS 证书、macOS、手机均未作为已验证环境。基础回归使用本地协议夹具；
 真实模型验证单独记录在下方。会话命名模型、Git refs 与 worktree 已接入真实核心，

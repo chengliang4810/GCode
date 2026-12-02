@@ -6,6 +6,7 @@ import (
 	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -28,7 +29,7 @@ func TestProviderLogoRemoteFetchPersistenceAndAuthentication(t *testing.T) {
 	}))
 	defer website.Close()
 	home := t.TempDir()
-	token := strings.Repeat("provider-logo-", 3)
+	devices, token := testPairedDevices(t, ScopeAdmin)
 	var saved string
 	for attempt := range 2 {
 		func() {
@@ -41,7 +42,7 @@ func TestProviderLogoRemoteFetchPersistenceAndAuthentication(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer core.Close()
-			handler, err := (Server{Core: core, Token: token}).Handler()
+			handler, err := (Server{Core: core, Devices: devices}).Handler()
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -53,13 +54,19 @@ func TestProviderLogoRemoteFetchPersistenceAndAuthentication(t *testing.T) {
 			}
 			defer client.Close()
 			if attempt == 0 {
-				response, err := http.Post(host.URL+"/v1/provider-logo", "application/json", strings.NewReader(`{"baseUrl":"`+website.URL+`/v1"}`))
+				anonymous, err := http.NewRequestWithContext(t.Context(), http.MethodPost, host.URL+"/v1/provider-logo", strings.NewReader(`{"baseUrl":"`+website.URL+`/v1"}`))
+				if err != nil {
+					t.Fatal(err)
+				}
+				anonymous.Header.Set("Content-Type", "application/json")
+				anonymous.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
+				response, err := http.DefaultClient.Do(anonymous)
 				if err != nil {
 					t.Fatal(err)
 				}
 				response.Body.Close()
 				if response.StatusCode != http.StatusUnauthorized {
-					t.Fatal("website logo endpoint bypassed host authentication")
+					t.Fatalf("website logo endpoint answered %d without a device token", response.StatusCode)
 				}
 				saved, err = client.FetchProviderLogo(t.Context(), website.URL+"/v1")
 				if err != nil || !strings.HasPrefix(saved, "data:image/png;base64,") {

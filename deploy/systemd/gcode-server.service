@@ -1,0 +1,140 @@
+# GCode 无界面宿主（Linux）systemd 单元。
+#
+# 安装、权限、备份与排障见 docs/host-deployment.md。本单元假定目录布局已按文档建好：
+#   /opt/gcode/bin/gcode-server   静态 amd64 二进制（CGO_ENABLED=0 GOOS=linux 交叉编译）
+#   /opt/gcode/config             配置入口（--data-dir）：devices.json（每设备令牌哈希）、engine.json
+#                                 （含供应商 API key）、skills/、plugins/；同时是服务进程的 HOME
+#   /opt/gcode/data               运行数据根：会话正文、workspace、uploads、tmp/processes、logs/
+#   系统用户 gcode（不可登录、无 shell）；以上两个目录属主 gcode、权限 0700
+#
+# ExecStart 只用 cmd/gcode-server 现在真实存在、且适合常驻运行的旗标：--data-dir、--listen、
+# --tls-cert/--tls-key、--tls-self-signed、--allow-insecure-listen。
+# 以服务账户运行 gcode-server configure 修改配置，重启后用 gcode-server pair 生成邀请。
+# 没有共享 token：客户端靠设备令牌认证，首台设备由 --pair 或配置入口的 pairing-code 文件引导。
+# 尚无 --data-root（见 docs/host-deployment.md §5：首个数据根是配置入口，之后用 storage.change 切到
+# /opt/gcode/data）；不要把不存在的旗标写进 ExecStart：flag 解析失败会让进程直接起不来。
+
+[Unit]
+Description=GCode headless host (authenticated remote API for GCode clients)
+Documentation=https://github.com/chengliang4810/GCode
+# 模型请求要 DNS 与出站网络；自动化按宿主墙钟计算下一次触发，所以等时钟同步完成。
+Wants=network-online.target
+After=network-online.target time-sync.target
+# 退出码：--verify/--probe 已区分 0/1/75，但服务主路径的错误仍是 exit 1
+# （cmd/gcode-server/main.go 把 run() 的普通错误一律当 1），所以 systemd 还区分不了
+# “改配置才能好”和“等一下就好”。因此暂不设 RestartPreventExitStatus（那会让端口暂占用也不再重启），
+# 反复重启交给启动限流：120 s 内失败 10 次后停在 failed，不会 5 秒一次刷屏。
+StartLimitIntervalSec=120
+StartLimitBurst=10
+
+[Service]
+Type=simple
+User=gcode
+Group=gcode
+# HOME 决定工具子进程的 HOME（internal/processutil 的变量白名单含 HOME），
+# 也保证不带 --data-dir 时仍落在同一个配置入口，不会漂到 /home。
+Environment=HOME=/opt/gcode/config
+# 工具子进程只需要系统路径上的 git/bash；不继承宿主 root 的 PATH。
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+# TZ 只影响 time.Local、日志时间戳与工具子进程；定时任务用任务自带的 IANA 时区，
+# 见 docs/investigations/linux-headless-2026-11-24/host-operations-design.md §7。按宿主实际时区填。
+Environment=TZ=Asia/Shanghai
+# 配置入口是密钥边界：新建文件默认 0600（写文件的代码另有显式 0600 + fsync + rename）。
+UMask=0077
+WorkingDirectory=/opt/gcode/config
+# 单实例：一个配置入口只允许一个进程（flock）。不要起第二个副本，也不要让桌面版共用这个配置入口。
+# 每个 SSE 订阅、终端 PTY、工具子进程都占 fd，默认 1024 余量太小。
+LimitNOFILE=65535
+# 内存里有 bearer token 与供应商 API key，禁止 core dump 把它们写到磁盘。
+LimitCORE=0
+
+# 默认形态（T1）：只监听回环，客户端经 SSH 隧道到达。明文只走本机回环，不需要证书。
+ExecStart=/opt/gcode/bin/gcode-server --data-dir /opt/gcode/config
+
+# 变体 A —— 反向代理终止 TLS（T2）：仍只监听回环，https 与证书都在代理上，ExecStart 不用改。
+#   代理必须关闭响应缓冲，否则 SSE 会被攒住，表现为“首帧之后就没了更新”。
+
+# 变体 B —— 服务端直接 TLS（T3）：对外监听，证书与私钥必须成对给出（只给一个会直接退出）。
+#   ExecStart=/opt/gcode/bin/gcode-server --data-dir /opt/gcode/config --listen 0.0.0.0:27655 --tls-cert /opt/gcode/config/tls/fullchain.pem --tls-key /opt/gcode/config/tls/privkey.pem
+#   证书换新后必须 systemctl restart（代码没有 SIGHUP 热加载）。
+
+# 变体 B2 —— 服务端自签证书 + SPKI 钉扎（无域名部署的唯一可用路径，决策 D-11）。
+#   首次启动在 /opt/gcode/config/tls 生成 ECDSA P-256 证书（SAN 覆盖监听地址与主机名），
+#   私钥 0600；启动日志打印 fingerprint sha256=… short=…，stdout 也打印一行 sha256=…
+#   客户端侧必须按该指纹钉扎/先信任证书，否则握手直接失败（没有“继续访问”这种按钮）。
+#   ExecStart=/opt/gcode/bin/gcode-server --data-dir /opt/gcode/config --listen 0.0.0.0:27655 --tls-self-signed
+
+# 变体 C —— 明文对外（不推荐）：只有上游已经终止 TLS（隧道或反向代理）时才允许。
+#   它只多打一行告警，不会加密 token、API key 与全部会话正文。
+#   ExecStart=/opt/gcode/bin/gcode-server --data-dir /opt/gcode/config --listen 0.0.0.0:27655 --allow-insecure-listen
+
+# 变体 D —— 只拨中继（对外推荐形态）：宿主主动出站连 `gcode-relay`，公网入口
+#   只剩中继；本地监听保持回环，只给本机运维与排障。没有需要放开的入站端口。
+#   隧道里必须有 TLS（中继只转字节，明文等于把 Bearer token 交给中继）：证书用
+#   --tls-cert/--tls-key（公网域名）或 --tls-self-signed；两者都不给会拒绝启动。
+#   `/opt/gcode/relay/host-token` 放**已配对设备的 admin 令牌**（0600、gcode:gcode）：
+#   令牌在命令行会进进程列表与 journald，所以只从文件读。中继要的是 admin 作用域，
+#   而只有首台设备是 admin —— 这个令牌是首台设备配对时那一次拿到的值，务必当时留存；
+#   丢了只能清空 devices.json 重新配对。
+#   中继那边的 `--data-dir` 另有一份 host.json 与 devices.json 的副本（docs/relay.md §2），
+#   同步后要重启中继。
+#   ExecStart=/opt/gcode/bin/gcode-server --data-dir /opt/gcode/config --listen 127.0.0.1:27655 --tls-cert /opt/gcode/config/tls/fullchain.pem --tls-key /opt/gcode/config/tls/privkey.pem --relay wss://relay.example:27656 --relay-password-file /opt/gcode/config/relay-password
+#
+#   切到这个形态后，公网侧只剩中继的 27656：`ss -lntp | grep 27655` 只应出现
+#   127.0.0.1，外来连接必须**连不上**（不是 401）。关停步骤与实测见
+#   docs/investigations/relay-only-2026-12-01/cutover.md。
+#
+#   断线由宿主自己按 1/2/4/8/16/30 秒退避重连，不要写 Restart=always 去“帮它重连”：
+#   重连不触碰已接受的会话与任务，重启进程才会把它们标成 interrupted。
+
+# SIGTERM 走 main.go 的同一条路径：HTTP 10 s 排空 → 取消在跑执行并标 interrupted →
+# 最终持久化 → 释放 flock。120 s 是安全上限而不是预期值，实测后按 A2 收紧。
+KillSignal=SIGTERM
+# 远程终端是 Setsid + Setctty 的独立会话，只有 cgroup 级回收能把它们一起带走。
+KillMode=control-group
+TimeoutStopSec=120s
+Restart=on-failure
+RestartSec=5s
+SyslogIdentifier=gcode-server
+StandardOutput=journal
+StandardError=journal
+# 没有 ExecReload / WatchdogSec：代码没有 SIGHUP 重开路径也没有 sd_notify，写了不会生效。
+
+# ---- 加固 ----
+# 工具子进程（git、bash、MCP）不得借 setuid/setgid 提权。
+NoNewPrivileges=yes
+# 独立 /dev：只保留 null/zero/random/tty 与伪终端子系统，不暴露宿主块设备。
+# 远程终端要 /dev/ptmx + /dev/pts；本单元依赖 systemd 在私有 /dev 里保留 pty 子系统。
+# 首次部署必须跑一次终端用例（A10）；若终端起不来，把本行改为 no，其余加固不受影响。
+PrivateDevices=yes
+# 私有 /tmp 与 /var/tmp：工具临时文件不落到宿主共享目录，也不与其他服务互相覆盖。
+PrivateTmp=yes
+# 整个文件系统只读，可写面只有下面 ReadWritePaths 列出的两个目录（数据根与配置入口）。
+ProtectSystem=strict
+# 服务不需要读 /home、/root、/run/user：配置与数据都在 /opt/gcode。
+# 代价：放在 /home 下的项目目录对 Agent 不可见；项目请放 /srv 或 /opt/gcode/data，
+# 或把本行改成 read-only（可读不可写），或在 ReadWritePaths 里显式加项目目录。
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectKernelLogs=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictRealtime=yes
+# 不保留任何 capability：服务只需要文件与网络。
+CapabilityBoundingSet=
+# 只允许常规服务会用的地址族与系统调用；命中白名单外的调用返回 EPERM 而不是直接杀进程，
+# 便于从 journald 看出是哪个调用被拦。
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+# 只有配置入口与数据根可写（ProtectSystem=strict 之后其他路径一律只读）。
+ReadWritePaths=/opt/gcode/config /opt/gcode/data
+# 刻意不加 MemoryDenyWriteExecute：Agent 跑的工具（node、某些运行时）会申请可执行内存，
+# 打开它会造成难以定位的“工具莫名失败”。
+
+[Install]
+WantedBy=multi-user.target

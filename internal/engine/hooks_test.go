@@ -313,7 +313,9 @@ func TestGoalHookRejectionClearsOnlyTheInitialGoalInput(t *testing.T) {
 			for goalID == "" {
 				select {
 				case event := <-events:
-					if event.Kind != "run.started" || event.Snapshot == nil {
+					// A run.started frame carries the goal session as a typed
+					// delta; the authoritative read below is the snapshot query.
+					if event.Kind != "run.started" || (event.Snapshot == nil && event.Patch == nil) {
 						continue
 					}
 					scoped, err := core.Snapshot(context.Background(), event.SessionID)

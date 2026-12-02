@@ -1,4 +1,4 @@
-.PHONY: run test vet build controls e2e
+.PHONY: run test vet build controls check-server-deps e2e mobile mobile-apk mobile-gate
 
 DESKTOP_BINARY := .mygo/run/GCode
 ifeq ($(OS),Windows_NT)
@@ -17,5 +17,13 @@ build:
 	go tool mygo build
 controls:
 	go test ./internal/desktop -run 'Test(SettingsControls|InspectSettingsControls)'
+check-server-deps:
+	go run scripts/check-server-deps.go
 e2e:
 	go run ./scripts/desktop-e2e
+mobile:
+	go build ./mobile
+mobile-apk:
+	go tool mygo build -platform android/arm64 ./mobile
+mobile-gate:
+	go run ./scripts/mobile-frame-gate

@@ -1,0 +1,26 @@
+# 中继存活探针（curl -sS --noproxy '*' https://gcode.yixi.top:27656/healthz）
+# 每条都是当次命令的原始响应体。
+
+2026-12-01 01:08  连接前基线
+{"status":"ok","hosts":1,"streams":0,"frames":78}
+
+2026-12-01 01:12  深链连接后 10 秒（只有宿主注册 + 手机客户端注册）
+{"status":"ok","hosts":1,"streams":1,"frames":110}
+
+2026-12-01 01:17  第一条消息发送前
+{"status":"ok","hosts":1,"streams":1,"frames":142}
+
+2026-12-01 01:17  第一条消息发送后 6 秒（请求流已开：streams 1 -> 2）
+{"status":"ok","hosts":1,"streams":2,"frames":151}
+
+2026-12-01 01:17  第一条消息执行中
+{"status":"ok","hosts":1,"streams":2,"frames":237}
+
+2026-12-01 01:18  第一条消息执行完（回复已到手机）
+{"status":"ok","hosts":1,"streams":2,"frames":260}
+
+2026-12-01 01:19  第二条消息发送后 5 秒
+{"status":"ok","hosts":1,"streams":2,"frames":274}
+
+2026-12-01 01:20  第二条消息执行中
+{"status":"ok","hosts":1,"streams":2,"frames":293}

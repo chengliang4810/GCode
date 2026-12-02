@@ -1,0 +1,27 @@
+== device ==
+PDKM00
+12
+
+== installed package ==
+    versionName=0.0.8
+    lastUpdateTime=2026-12-01 05:15:38
+
+== apk ==
+97ac38ef94ab2f3864694c275d2ddbed7f597683361ade3573886b3affbabece *build/mobile/android/gcode-0.0.8.apk
+16350643 bytes
+
+== relay healthz (after pairing) ==
+{"status":"ok","hosts":1,"streams":1,"pairs":0,"frames":239}
+
+== host list ==
+Python was not found; run without arguments to install from the Microsoft Store, or disable this shortcut from Settings > Apps > Advanced app settings > App execution aliases.
+9 devices (name/scope only; ids shortened)
+dev_mvy4o7g…  ops-laptop  scope=admin
+dev_hdb63jc…  GCode Mobile  scope=admin
+dev_6gqnx2q…  acceptance-phone-3  scope=admin
+dev_vrhy4cw…  GCode on GCode  scope=admin
+dev_xxkt4ww…  relay-host  scope=admin
+dev_dc33rt7…  relay-acceptance-public-device  scope=control
+dev_lewtzrc…  GCode on GCode  scope=control
+dev_zyhlm3d…  GCode on GCode  scope=control
+dev_4zy2lfz…  relay-acceptance-public-device  scope=control

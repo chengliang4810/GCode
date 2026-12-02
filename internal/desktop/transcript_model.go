@@ -5,21 +5,10 @@ import (
 	"strings"
 
 	"gcode/internal/contracts"
+	"gcode/internal/transcript"
 )
 
-// transcriptRows is the presentation projection of one continuation-joined
-// message. It follows rows_for_entry in the pinned GPUI source: ordinary work
-// forms a tree; compact mode moves narration into that tree as progress updates.
-// DTO order is authoritative, including input/error rows interleaved with work.
-// A standalone row references its immutable message block rather than copying it.
-type transcriptRow struct {
-	ID       string
-	Block    *contracts.Block
-	Activity []contracts.Block
-	Summary  contracts.ActivitySummary
-	LiveTail bool
-	Compact  bool
-}
+type transcriptRow = transcript.LayoutRow
 
 // The gaps a transcript row opens above itself, following top_gap_for in the
 // pinned GPUI source: a turn starts on a larger step, a tool group gets room
@@ -52,46 +41,7 @@ type conversationRow struct {
 }
 
 func transcriptEntries(messages []contracts.Message) []contracts.Message {
-	entries := make([]contracts.Message, 0, len(messages))
-	previousID := ""
-	// owned tells that the last entry's blocks are a copy this projection may
-	// grow. The first join copies them away from the snapshot; later joins
-	// append in place, so a turn of n messages copies its blocks once instead
-	// of once per message.
-	owned := false
-	for _, message := range messages {
-		if len(entries) > 0 && message.Role == "assistant" {
-			last := &entries[len(entries)-1]
-			if last.Role == "assistant" && ((message.TurnID != "" && message.TurnID == last.TurnID) || (message.ContinuationOf != "" && message.ContinuationOf == previousID)) {
-				if !owned {
-					blocks := make([]contracts.Block, len(last.Blocks), len(last.Blocks)+len(message.Blocks))
-					copy(blocks, last.Blocks)
-					last.Blocks = blocks
-					owned = true
-				}
-				// Appending to a snapshot-owned backing array would corrupt a later
-				// event; owned is that copy.
-				last.Blocks = append(last.Blocks, message.Blocks...)
-				last.Streaming = message.Streaming
-				if len(message.FileChanges) > 0 {
-					last.FileChanges = message.FileChanges
-				}
-				last.DurationMS = max(last.DurationMS, message.DurationMS)
-				last.Usage.InputTokens += message.Usage.InputTokens
-				last.Usage.OutputTokens += message.Usage.OutputTokens
-				last.Usage.CachedTokens += message.Usage.CachedTokens
-				last.Usage.Cost += message.Usage.Cost
-				last.Usage.ContextTokens = message.Usage.ContextTokens
-				last.Usage.ContextLimit = message.Usage.ContextLimit
-				previousID = message.ID
-				continue
-			}
-		}
-		entries = append(entries, message)
-		owned = false
-		previousID = message.ID
-	}
-	return entries
+	return transcript.Entries(messages)
 }
 
 func streamingAgentText(message contracts.Message) bool {
@@ -103,79 +53,7 @@ func streamingAgentText(message contracts.Message) bool {
 }
 
 func transcriptRows(message contracts.Message, compact bool) []transcriptRow {
-	blocks := resolvedActivity(message.Blocks)
-	rows := make([]transcriptRow, 0, len(blocks))
-	var work []contracts.Block
-	groupPosition, groupLast := -1, -1
-	flush := func() {
-		if len(work) == 0 {
-			return
-		}
-		rows = append(rows, transcriptRow{
-			ID: message.ID + ":activity:" + work[0].ID, Activity: work, Summary: contracts.SummarizeActivity(work),
-			LiveTail: message.Streaming && groupLast == len(blocks)-1,
-			Compact:  compact,
-		})
-		work = nil
-	}
-	// This deliberately uses the source's trailing text-run boundary, not the
-	// last tool position: a generated image may follow a final text reply.
-	replyStart := -1
-	if compact && !message.Streaming {
-		for i := len(blocks) - 1; i >= 0; i-- {
-			if blocks[i].Kind == "text" && strings.TrimSpace(blocks[i].Text) != "" {
-				replyStart = i
-				for replyStart > 0 && blocks[replyStart-1].Kind == "text" && strings.TrimSpace(blocks[replyStart-1].Text) != "" {
-					replyStart--
-				}
-				break
-			}
-		}
-	}
-	for i := range blocks {
-		block := &blocks[i]
-		// Checklists belong to the selected chat's composer tray. The tool
-		// record remains in the activity tree, including its historical output.
-		if block.Kind == "todo" || block.Kind == "todos" {
-			continue
-		}
-		if block.Tool != nil && block.Tool.IsQuestion() {
-			if !block.Tool.Failed() {
-				continue
-			}
-			block = &contracts.Block{ID: block.ID, Kind: "error", Text: block.Tool.Output}
-		}
-		ordinary := block.Tool != nil || block.Hook != nil || block.Kind == "reasoning"
-		note := compact && block.Kind == "text" && (replyStart < 0 || i < replyStart)
-		spawn := compact && block.Subagent != nil
-		if ordinary || note || spawn {
-			if (block.Kind == "text" || block.Kind == "reasoning") && strings.TrimSpace(block.Text) == "" {
-				continue
-			}
-			if compact && groupPosition < 0 {
-				groupPosition = len(rows)
-			}
-			work = append(work, *block)
-			groupLast = i
-			continue
-		}
-		if !compact {
-			flush()
-		}
-		if (block.Kind == "text" || block.Kind == "reasoning") && strings.TrimSpace(block.Text) == "" {
-			continue
-		}
-		rows = append(rows, transcriptRow{ID: message.ID + ":" + block.ID, Block: block})
-	}
-	if compact && len(work) > 0 {
-		group := transcriptRow{ID: message.ID + ":activity:" + work[0].ID, Activity: work, Summary: contracts.SummarizeActivity(work), Compact: true}
-		rows = append(rows, transcriptRow{})
-		copy(rows[groupPosition+1:], rows[groupPosition:])
-		rows[groupPosition] = group
-	} else {
-		flush()
-	}
-	return rows
+	return transcript.LayoutRows(message, compact)
 }
 
 // hideEarlierRunErrors operates on the joined presentation entries so an
@@ -208,36 +86,7 @@ func hideEarlierRunErrors(entries []contracts.Message) []contracts.Message {
 // Some adapters emit a separate result block rather than updating their call.
 // Retain the first timeline position while rendering the latest typed payload.
 func resolvedActivity(blocks []contracts.Block) []contracts.Block {
-	var result []contracts.Block
-	var positions map[string]int
-	for index, block := range blocks {
-		if block.Tool != nil && block.Tool.ID != "" {
-			if i, exists := positions[block.Tool.ID]; exists {
-				if result == nil {
-					result = make([]contracts.Block, index, len(blocks)-1)
-					copy(result, blocks[:index])
-				}
-				block.ID = result[i].ID
-				result[i] = block
-				continue
-			}
-			if positions == nil {
-				positions = make(map[string]int)
-			}
-			position := index
-			if result != nil {
-				position = len(result)
-			}
-			positions[block.Tool.ID] = position
-		}
-		if result != nil {
-			result = append(result, block)
-		}
-	}
-	if result == nil {
-		return blocks
-	}
-	return result
+	return transcript.ResolvedActivity(blocks)
 }
 
 // transcriptCache projects immutable message snapshots. A content delta that
@@ -589,12 +438,10 @@ func conversationRows(entries []contracts.Message, compact bool, rowsOf func(con
 }
 
 func activityTitle(block contracts.Block) (label, detail, glyph string) {
-	if block.Hook != nil {
-		return "Hook", block.Hook.Name, "widget"
-	}
-	if block.Kind == "reasoning" {
-		return "Thought process", "", "chat-round-line"
-	}
+	// A text block is the reply, and in compact mode the narration before it:
+	// that one is this shell's to place, so it keeps its own branch. Everything
+	// else is the shared projection, so the phone names a step exactly as the
+	// desktop does (internal/transcript).
 	if block.Kind == "text" {
 		lines := thoughtLines(block.Text, false)
 		for _, line := range lines {
@@ -604,136 +451,21 @@ func activityTitle(block contracts.Block) (label, detail, glyph string) {
 		}
 		return "Progress update", "", "pen"
 	}
-	if block.Subagent != nil {
-		return "Agent", block.Subagent.Name, "bot"
+	if label, detail, glyph, ok := transcript.Title(block); ok {
+		return label, detail, glyph
 	}
-	if block.Tool == nil {
-		return "Tool", "", "widget"
-	}
-	t := block.Tool
-	switch t.Category() {
-	case contracts.ToolExec:
-		if description := commandDescription(t); description != "" {
-			return "", description, "terminal"
-		}
-		return "Run", firstNonempty(t.Command, t.Name), "terminal"
-	case contracts.ToolReadFile:
-		return "Read", t.Path, "document"
-	case contracts.ToolWriteFile:
-		return "Write", t.Path, "document-add"
-	case contracts.ToolEditFile:
-		return "Edit", t.Path, "pen"
-	case contracts.ToolApplyPatch:
-		return "Patch", firstNonempty(t.Path, "workspace"), "document"
-	case contracts.ToolSearch:
-		return "Search", firstNonempty(t.Summary, t.Path), "magnifer"
-	case contracts.ToolGlob:
-		return "Glob", firstNonempty(t.Summary, t.Path), "folder-with-files"
-	case contracts.ToolDirectory:
-		return "List directory", firstNonempty(t.Summary, t.Path), "folder-with-files"
-	case contracts.ToolWebFetch:
-		return "Read web page", firstNonempty(t.Summary, t.Path), "global"
-	case contracts.ToolWebSearch:
-		return "Search web", t.Summary, "global"
-	case contracts.ToolTodo:
-		return "Todo", firstNonempty(t.Summary, t.Args), "checklist"
-	case contracts.ToolTaskOutput:
-		// 行里读给用户看的是任务名或命令行；任务编号是数据，不是描述。
-		return "Read task output", firstNonempty(t.Summary, t.Command), "terminal"
-	case contracts.ToolTaskStop:
-		return "Stop task", t.Summary, "terminal"
-	case contracts.ToolSkill:
-		return "Use skill", t.Summary, "widget"
-	case contracts.ToolGoalRead:
-		return "Read goal", t.Summary, "checklist"
-	case contracts.ToolGoalCreate:
-		return "Create goal", t.Summary, "checklist"
-	case contracts.ToolWorkflow:
-		return workflowToolTitle(t), t.Summary, "git-branch"
-	case contracts.ToolAgent:
-		return "Start agent", t.Summary, "bot"
-	case contracts.ToolMCP:
-		return "Call tool", t.Summary, "widget"
-	default:
-		switch t.Name {
-		case "ContextStatus":
-			return "View context status", "", "widget"
-		case "CompressContext":
-			return "Compress context", "", "widget"
-		case "SearchContext":
-			return "Search context history", "", "widget"
-		case "DecompressContext":
-			return "Read archived context", "", "widget"
-		}
-		return "Tool", firstNonempty(t.Name, t.Summary), "widget"
-	}
-}
-
-func commandDescription(tool *contracts.ToolCall) string {
-	description := strings.TrimSpace(tool.Summary)
-	if description == strings.TrimSpace(tool.Name) {
-		return ""
-	}
-	return description
-}
-
-// workflowToolTitle 给工作流工具行一个短标题。工具行说明这一次工具动作，
-// 不复制运行图：阶段线与状态属于运行卡和详情。
-func workflowToolTitle(tool *contracts.ToolCall) string {
-	switch tool.Name {
-	case "CreateWorkflow":
-		return "Start workflow"
-	case "AmendWorkflow":
-		return "Amend workflow"
-	case "SaveWorkflow":
-		return "Save workflow"
-	case "ListSavedWorkflows":
-		return "List saved workflows"
-	case "EvalWorkflowSnippet":
-		return "Check workflow script"
-	case "ListWorkflowRuns":
-		return "List workflow runs"
-	case "GetWorkflowRun":
-		return "Read workflow run"
-	case "ResumeWorkflowRun":
-		return "Resume workflow run"
-	case "ResolveWorkflowQuestion":
-		return "Answer workflow question"
-	default:
-		return "Fill workflow hole"
-	}
+	return "Tool", "", "widget"
 }
 
 // reasoningLead 是流式思考行可以稳定引用的名字：第一段已经写完（以换行
 // 收尾）的文字。首段还没写完时返回空串，行只报动作词，不念块编号，也不
 // 拿还在追加的半个句子当名字。
 func reasoningLead(text string) string {
-	lines := strings.Split(text, "\n")
-	for i, line := range lines {
-		if strings.TrimSpace(line) == "" {
-			continue
-		}
-		if i == len(lines)-1 && !strings.HasSuffix(text, "\n") {
-			return ""
-		}
-		return strings.Join(strings.Fields(strings.ReplaceAll(line, "**", "")), " ")
-	}
-	return ""
+	return transcript.Lead(text)
 }
 
 func reasoningPreview(text string, live bool) string {
-	preview := ""
-	for _, line := range strings.Split(text, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		preview = strings.Join(strings.Fields(strings.ReplaceAll(line, "**", "")), " ")
-		if !live {
-			break
-		}
-	}
-	return preview
+	return transcript.Preview(text, live)
 }
 
 func firstNonempty(values ...string) string {
@@ -746,20 +478,9 @@ func firstNonempty(values ...string) string {
 }
 
 func activityBasename(path string) string {
-	parts := strings.FieldsFunc(strings.TrimRight(path, "/\\"), func(r rune) bool { return r == '/' || r == '\\' })
-	if len(parts) > 0 {
-		return parts[len(parts)-1]
-	}
-	return path
+	return transcript.Basename(path)
 }
 
 func activityFile(block contracts.Block) bool {
-	if block.Tool == nil || block.Tool.Path == "" {
-		return false
-	}
-	switch block.Tool.Category() {
-	case contracts.ToolReadFile, contracts.ToolWriteFile, contracts.ToolEditFile, contracts.ToolApplyPatch:
-		return true
-	}
-	return false
+	return transcript.IsFile(block)
 }

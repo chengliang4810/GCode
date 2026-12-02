@@ -99,8 +99,16 @@ func (e *Engine) startProjectFilesLocked(project contracts.Project) {
 			return
 		}
 		e.applyGitProjectLocked(project.ID, repository)
+		var delta patchEntryDelta
 		if files != nil || scanErr == nil {
-			e.applyProjectFilesLocked(project, files)
+			// applyProjectFilesLocked 交回“事件前的文件树 + 条目增量”，发布路径会
+			// 现场重放一遍：重放不出事件后的树就退回整段 Files（见 patch.go 的
+			// patchVerifiedEntryOps）。没有变化时整段 Files 直接省略。
+			delta = e.applyProjectFilesLocked(project, files)
+		} else {
+			// 枚举失败且没有带回任何结果：文件树一行都没动，所以整段 Files 不必出现
+			// （这一帧真正变的是 Projects 的 FilesState/FilesError，那两段没有补丁域）。
+			delta = fileTreeEntryDelta(e.state.Files, e.state.Files)
 		}
 		e.state.Projects[index].FilesState = contracts.LoadReady
 		if scanErr != nil {
@@ -116,6 +124,6 @@ func (e *Engine) startProjectFilesLocked(project contracts.Project) {
 		if scan.rescan {
 			e.scheduleProjectFilesLocked(project)
 		}
-		e.publishLocked(contracts.Event{Kind: "project.files.changed", ResourceID: project.ID})
+		e.publishWithEntryOpsLocked(contracts.Event{Kind: "project.files.changed", ResourceID: project.ID}, delta)
 	}()
 }

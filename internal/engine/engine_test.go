@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -324,6 +325,9 @@ func waitIdle(t *testing.T, core *Engine, sessionIDs ...string) contracts.Snapsh
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The subscription opens with a full snapshot; metadata events then carry
+	// typed deltas, so this wait keeps a client view through contracts.ApplyPatch
+	// exactly like a real consumer instead of expecting a snapshot per event.
 	var last contracts.Snapshot
 	for {
 		select {
@@ -331,10 +335,16 @@ func waitIdle(t *testing.T, core *Engine, sessionIDs ...string) contracts.Snapsh
 			if !ok {
 				t.Fatalf("engine subscription closed before the run settled: %+v", last.Runs)
 			}
-			if event.Snapshot == nil {
+			switch {
+			case event.Snapshot != nil:
+				last = *event.Snapshot
+			case event.Patch != nil:
+				if _, err := contracts.ApplyPatch(&last, *event.Patch); err != nil && !errors.Is(err, contracts.ErrStalePatch) {
+					t.Fatalf("apply %s patch: %v", event.Kind, err)
+				}
+			default:
 				continue
 			}
-			last = *event.Snapshot
 			// Stopping is still live: a stop request only settles the run once
 			// the turn ends, so it must not count as idle.
 			if len(last.Runs) == 0 || last.Runs[len(last.Runs)-1].Status == contracts.RunStatusRunning || last.Runs[len(last.Runs)-1].Status == contracts.RunStatusStopping {

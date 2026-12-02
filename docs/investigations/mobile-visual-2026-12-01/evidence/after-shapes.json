@@ -1,0 +1,524 @@
+[
+  {
+    "shape": "portrait-1080x2400",
+    "screen": "connect",
+    "appearance": "light",
+    "dip": [
+      360,
+      800
+    ],
+    "pixels": [
+      1080,
+      2400
+    ],
+    "file": "connect-portrait-1080x2400.png",
+    "controls": {
+      "打开帧率门禁": [
+        135,
+        647,
+        90,
+        20
+      ],
+      "连接": [
+        165,
+        465,
+        30,
+        20
+      ]
+    }
+  },
+  {
+    "shape": "portrait-1080x2400",
+    "screen": "connect",
+    "appearance": "dark",
+    "dip": [
+      360,
+      800
+    ],
+    "pixels": [
+      1080,
+      2400
+    ],
+    "file": "connect-portrait-1080x2400-dark.png",
+    "controls": {
+      "打开帧率门禁": [
+        135,
+        647,
+        90,
+        20
+      ],
+      "连接": [
+        165,
+        465,
+        30,
+        20
+      ]
+    }
+  },
+  {
+    "shape": "portrait-1080x2400",
+    "screen": "sessions",
+    "appearance": "light",
+    "dip": [
+      360,
+      800
+    ],
+    "pixels": [
+      1080,
+      2400
+    ],
+    "file": "sessions-portrait-1080x2400.png",
+    "controls": {
+      "对话": [
+        56,
+        13,
+        44,
+        29
+      ]
+    }
+  },
+  {
+    "shape": "portrait-1080x2400",
+    "screen": "sessions",
+    "appearance": "dark",
+    "dip": [
+      360,
+      800
+    ],
+    "pixels": [
+      1080,
+      2400
+    ],
+    "file": "sessions-portrait-1080x2400-dark.png",
+    "controls": {
+      "对话": [
+        56,
+        13,
+        44,
+        29
+      ]
+    }
+  },
+  {
+    "shape": "portrait-1080x2400",
+    "screen": "transcript",
+    "appearance": "light",
+    "dip": [
+      360,
+      800
+    ],
+    "pixels": [
+      1080,
+      2400
+    ],
+    "file": "transcript-portrait-1080x2400.png",
+    "controls": {
+      "发送": [
+        298,
+        433,
+        30,
+        20
+      ]
+    },
+    "composerReachesMiddle": true
+  },
+  {
+    "shape": "portrait-1080x2400",
+    "screen": "transcript",
+    "appearance": "dark",
+    "dip": [
+      360,
+      800
+    ],
+    "pixels": [
+      1080,
+      2400
+    ],
+    "file": "transcript-portrait-1080x2400-dark.png",
+    "controls": {
+      "发送": [
+        298,
+        433,
+        30,
+        20
+      ]
+    },
+    "composerReachesMiddle": true
+  },
+  {
+    "shape": "portrait-1080x2400",
+    "screen": "gate",
+    "appearance": "light",
+    "dip": [
+      360,
+      800
+    ],
+    "pixels": [
+      1080,
+      2400
+    ],
+    "file": "gate-portrait-1080x2400.png"
+  },
+  {
+    "shape": "portrait-1080x2400",
+    "screen": "gate",
+    "appearance": "dark",
+    "dip": [
+      360,
+      800
+    ],
+    "pixels": [
+      1080,
+      2400
+    ],
+    "file": "gate-portrait-1080x2400-dark.png"
+  },
+  {
+    "shape": "landscape-2400x1080",
+    "screen": "connect",
+    "appearance": "light",
+    "dip": [
+      800,
+      360
+    ],
+    "pixels": [
+      2400,
+      1080
+    ],
+    "file": "connect-landscape-2400x1080.png",
+    "controls": {
+      "打开帧率门禁": [
+        355,
+        555,
+        0,
+        0
+      ],
+      "连接": [
+        385,
+        393,
+        0,
+        0
+      ]
+    }
+  },
+  {
+    "shape": "landscape-2400x1080",
+    "screen": "connect",
+    "appearance": "dark",
+    "dip": [
+      800,
+      360
+    ],
+    "pixels": [
+      2400,
+      1080
+    ],
+    "file": "connect-landscape-2400x1080-dark.png",
+    "controls": {
+      "打开帧率门禁": [
+        355,
+        555,
+        0,
+        0
+      ],
+      "连接": [
+        385,
+        393,
+        0,
+        0
+      ]
+    }
+  },
+  {
+    "shape": "landscape-2400x1080",
+    "screen": "sessions",
+    "appearance": "light",
+    "dip": [
+      800,
+      360
+    ],
+    "pixels": [
+      2400,
+      1080
+    ],
+    "file": "sessions-landscape-2400x1080.png",
+    "controls": {
+      "对话": [
+        56,
+        13,
+        44,
+        29
+      ]
+    }
+  },
+  {
+    "shape": "landscape-2400x1080",
+    "screen": "sessions",
+    "appearance": "dark",
+    "dip": [
+      800,
+      360
+    ],
+    "pixels": [
+      2400,
+      1080
+    ],
+    "file": "sessions-landscape-2400x1080-dark.png",
+    "controls": {
+      "对话": [
+        56,
+        13,
+        44,
+        29
+      ]
+    }
+  },
+  {
+    "shape": "landscape-2400x1080",
+    "screen": "transcript",
+    "appearance": "light",
+    "dip": [
+      800,
+      360
+    ],
+    "pixels": [
+      2400,
+      1080
+    ],
+    "file": "transcript-landscape-2400x1080.png",
+    "controls": {
+      "发送": [
+        738,
+        433,
+        0,
+        0
+      ]
+    },
+    "composerReachesMiddle": false
+  },
+  {
+    "shape": "landscape-2400x1080",
+    "screen": "transcript",
+    "appearance": "dark",
+    "dip": [
+      800,
+      360
+    ],
+    "pixels": [
+      2400,
+      1080
+    ],
+    "file": "transcript-landscape-2400x1080-dark.png",
+    "controls": {
+      "发送": [
+        738,
+        433,
+        0,
+        0
+      ]
+    },
+    "composerReachesMiddle": false
+  },
+  {
+    "shape": "landscape-2400x1080",
+    "screen": "gate",
+    "appearance": "light",
+    "dip": [
+      800,
+      360
+    ],
+    "pixels": [
+      2400,
+      1080
+    ],
+    "file": "gate-landscape-2400x1080.png"
+  },
+  {
+    "shape": "landscape-2400x1080",
+    "screen": "gate",
+    "appearance": "dark",
+    "dip": [
+      800,
+      360
+    ],
+    "pixels": [
+      2400,
+      1080
+    ],
+    "file": "gate-landscape-2400x1080-dark.png"
+  },
+  {
+    "shape": "tablet-1600x2560",
+    "screen": "connect",
+    "appearance": "light",
+    "dip": [
+      800,
+      1280
+    ],
+    "pixels": [
+      2400,
+      3840
+    ],
+    "file": "connect-tablet-1600x2560.png",
+    "controls": {
+      "打开帧率门禁": [
+        355,
+        555,
+        90,
+        20
+      ],
+      "连接": [
+        385,
+        393,
+        30,
+        20
+      ]
+    }
+  },
+  {
+    "shape": "tablet-1600x2560",
+    "screen": "connect",
+    "appearance": "dark",
+    "dip": [
+      800,
+      1280
+    ],
+    "pixels": [
+      2400,
+      3840
+    ],
+    "file": "connect-tablet-1600x2560-dark.png",
+    "controls": {
+      "打开帧率门禁": [
+        355,
+        555,
+        90,
+        20
+      ],
+      "连接": [
+        385,
+        393,
+        30,
+        20
+      ]
+    }
+  },
+  {
+    "shape": "tablet-1600x2560",
+    "screen": "sessions",
+    "appearance": "light",
+    "dip": [
+      800,
+      1280
+    ],
+    "pixels": [
+      2400,
+      3840
+    ],
+    "file": "sessions-tablet-1600x2560.png",
+    "controls": {
+      "对话": [
+        56,
+        13,
+        44,
+        29
+      ]
+    }
+  },
+  {
+    "shape": "tablet-1600x2560",
+    "screen": "sessions",
+    "appearance": "dark",
+    "dip": [
+      800,
+      1280
+    ],
+    "pixels": [
+      2400,
+      3840
+    ],
+    "file": "sessions-tablet-1600x2560-dark.png",
+    "controls": {
+      "对话": [
+        56,
+        13,
+        44,
+        29
+      ]
+    }
+  },
+  {
+    "shape": "tablet-1600x2560",
+    "screen": "transcript",
+    "appearance": "light",
+    "dip": [
+      800,
+      1280
+    ],
+    "pixels": [
+      2400,
+      3840
+    ],
+    "file": "transcript-tablet-1600x2560.png",
+    "controls": {
+      "发送": [
+        738,
+        433,
+        30,
+        20
+      ]
+    },
+    "composerReachesMiddle": true
+  },
+  {
+    "shape": "tablet-1600x2560",
+    "screen": "transcript",
+    "appearance": "dark",
+    "dip": [
+      800,
+      1280
+    ],
+    "pixels": [
+      2400,
+      3840
+    ],
+    "file": "transcript-tablet-1600x2560-dark.png",
+    "controls": {
+      "发送": [
+        738,
+        433,
+        30,
+        20
+      ]
+    },
+    "composerReachesMiddle": true
+  },
+  {
+    "shape": "tablet-1600x2560",
+    "screen": "gate",
+    "appearance": "light",
+    "dip": [
+      800,
+      1280
+    ],
+    "pixels": [
+      2400,
+      3840
+    ],
+    "file": "gate-tablet-1600x2560.png"
+  },
+  {
+    "shape": "tablet-1600x2560",
+    "screen": "gate",
+    "appearance": "dark",
+    "dip": [
+      800,
+      1280
+    ],
+    "pixels": [
+      2400,
+      3840
+    ],
+    "file": "gate-tablet-1600x2560-dark.png"
+  }
+]

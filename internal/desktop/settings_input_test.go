@@ -6,7 +6,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -50,8 +49,21 @@ func TestSettingsGlobalInstructionsRemoteHostDoesNotTouchLocalPath(t *testing.T)
 			t.Run(fmt.Sprintf("dark=%v/width=%d", dark, width), func(t *testing.T) {
 				app, core := runtimeSettingsTestApp(t)
 				t.Cleanup(func() { _ = core.Close() })
-				token := strings.Repeat("x", 24)
-				handler, err := (remote.Server{Core: core, Token: token}).Handler()
+				// The host is a paired-device listener: pair one client in a
+				// temporary configuration entrance instead of a shared token.
+				devices, err := remote.OpenDevices(t.TempDir())
+				if err != nil {
+					t.Fatal(err)
+				}
+				code, _, err := devices.IssueCode()
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, token, err := devices.Pair(code, "instructions client")
+				if err != nil {
+					t.Fatal(err)
+				}
+				handler, err := (remote.Server{Core: core, Devices: devices}).Handler()
 				if err != nil {
 					t.Fatal(err)
 				}

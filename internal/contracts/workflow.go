@@ -189,9 +189,11 @@ type WorkflowPhase struct {
 
 // WorkflowActor 是阶段内一个子 Agent 实例的事实。表外实例也在名单里，只是不出现在卡片表内。
 type WorkflowActor struct {
-	ID         string     `json:"id"`
-	PhaseID    string     `json:"phaseId"`
-	Name       string     `json:"name"`
+	ID      string `json:"id"`
+	PhaseID string `json:"phaseId"`
+	Name    string `json:"name"`
+	// Prompt 是脚本给这个实例的任务说明，实例运行开始时原样进入模型请求。
+	Prompt     string     `json:"prompt,omitempty"`
 	Status     string     `json:"status"`
 	ModelID    string     `json:"modelId,omitempty"`
 	SessionID  string     `json:"sessionId,omitempty"`

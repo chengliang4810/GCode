@@ -3,9 +3,9 @@
   "module": "github.com/egoist/mygo",
   "upstreamVersion": "v0.10.0",
   "upstreamSum": "h1:HpLUrlh6WES+4VYbz5K0TvUSw/v8PSdjT/ttiUYrBFM=",
-  "revision": "rcode-native-ui.31",
+  "revision": "rcode-native-ui.36",
   "sourceDir": "third_party/mygo",
-  "treeSha256": "a7d3ee060b4952cd14698245edc12fc7598323569e404fda441d83715fe10ec6",
+  "treeSha256": "2bcf229124f8e4f2cb98b5f7eff774308a1cb111962421f0fc4d30fd901788ff",
   "fileCount": 3051,
   "patches": [
     {
@@ -97,16 +97,32 @@
       "sha256": "03112e738ae79300d129f403bc7c5bd45df85d1a7108792e39400c785405f8b9"
     },
     {
-      "path": "patches/mygo-v0.10.0-26-truncated-text-tooltip.patch",
-      "sha256": "01cea039533ee9f90dc6cb85474e79662c44d9d7643e0e5992471d0d2ef09e58"
+      "path": "patches/mygo-v0.10.0-26-surface-resize-frame.patch",
+      "sha256": "d5c38a7596207bbbc561c168904bea3e49fec7468e9609303d6a84f66e6e1b39"
+    },
+    {
+      "path": "patches/mygo-v0.10.0-27-android-navigation-theme.patch",
+      "sha256": "183e18f2cfee1f1df7d758cb6be2af443c4945641b001894be4a1883d44d1a76"
+    },
+    {
+      "path": "patches/mygo-v0.10.0-28-overlay-back-key.patch",
+      "sha256": "0e39135183a00d93e94a26f18d3bd7fa8480dcbf7a303e63200a9d7ef9f97e0f"
+    },
+    {
+      "path": "patches/mygo-v0.10.0-29-android-apk-abi-filters.patch",
+      "sha256": "81e61cb284f0684e7f5cb4e7b361ec5ccd5bb14405128b017f9b06866f85e3e2"
+    },
+    {
+      "path": "patches/mygo-v0.10.0-sidebar-nonsticky-headers.patch",
+      "sha256": "393e7280ca43283d32f0efe364236c5dbf43d4251e533b01974b87a91c1e07e0"
+    },
+    {
+      "path": "patches/mygo-v0.10.0-30-merge-truncated-tooltip.patch",
+      "sha256": "45d3412d16aaf497e0671a5e22a65b0bd6aa8ef540e70198c07130f8705236a9"
     },
     {
       "path": "patches/mygo-v0.10.0-27-agent-instructions.patch",
       "sha256": "1f8b6b4a49830e936b4cbf0f7dad397959cda6a19abbf447a02035fd7a85807d"
-    },
-    {
-      "path": "patches/mygo-v0.10.0-28-list-nonsticky-headers.patch",
-      "sha256": "b023412623bbc9728ed247c9e230072d39cf0e8779a0493a616ab04f40b7c423"
     }
   ]
 }

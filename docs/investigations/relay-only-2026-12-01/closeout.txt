@@ -1,0 +1,34 @@
+# 收口（2026-12-01 12:00）
+
+## HEAD 与提交
+```
+HEAD: 9dc4c5318f177fa8055a066422b923be045a1075
+总数（相对 origin/main）: 142
+```
+
+## git status
+```
+（提交后为空）
+```
+
+## 构建与测试
+```
+build_exit=0
+ok  	gcode/mobile	(cached)
+ok  	gcode/internal/contracts	(cached)
+ok  	gcode/internal/relay	(cached)
+```
+
+## 已证明 / 未验证（中 / EN）
+```
+已证明（真机 / device）：
+  竖屏单栏 portrait single column、横屏双栏(600dp) landscape two-pane、
+  气泡角色底色 role-tinted bubbles、列表发丝线与选中态 hairline + selected row、
+  按钮按下/禁用 pressed + disabled、深色跟随 dark follows system、
+  切换会话(中/英) switching、复制入口(中/英) copy entry、横屏首帧 first frame ok、无线 adb
+已证明（渲染 / render-only）：
+  Pad 双栏几何 pad geometry(800x1280dp)、刻度 4/8/12/16/24 与 11/13/15/17 scale
+未验证 / unverified：
+  Pad 真机截图与 dump —— 无平板设备、wm size 被拒、无 root（需业主书面豁免或提供设备）
+  英文界面 Copy 的剪贴板内容 —— 三条路径均失败（dump 慢于 1.5s、长按无菜单、剪贴板面板打不开）
+```

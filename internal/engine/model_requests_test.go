@@ -22,6 +22,8 @@ func TestModelRequestsAccountRetriesToolsModelsAndRestart(t *testing.T) {
 		// hosts where an immediate loopback response fits in one clock tick.
 		time.Sleep(20 * time.Millisecond)
 		w.Header().Set("Content-Type", "text/event-stream")
+		// Keep each response measurable even on hosts with a coarse clock.
+		time.Sleep(20 * time.Millisecond)
 		switch calls.Add(1) {
 		case 1:
 			// Reported usage remains billable when this attempt is interrupted.

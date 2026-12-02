@@ -1,0 +1,34 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GCode · 从零到配对成功</title>
+<style>*{box-sizing:border-box}body{margin:0;background:#f4f5f0;color:#19382f;font:16px/1.65 "Microsoft YaHei",sans-serif}main{max-width:1040px;margin:auto;padding:40px 20px}small{color:#52685e}h1{font-size:clamp(28px,5vw,46px);margin:8px 0}h2{margin:0 0 12px}section,article{background:white;border:1px solid #cdd8cf;border-radius:14px;padding:22px;margin:18px 0}label{display:inline-grid;gap:4px;margin:6px 16px 6px 0}select,input,button{font:inherit;padding:8px 12px;border:1px solid #a7b8ad;border-radius:7px;background:white;color:inherit}button{cursor:pointer}button.primary{background:#12593f;color:white}button:disabled{opacity:.45}nav{display:flex;gap:8px;flex-wrap:wrap}nav button[aria-current=true]{border:2px solid #15764d;background:#e2f3e9}footer{display:flex;gap:12px;margin-top:20px}#panel{min-height:220px}code{overflow-wrap:anywhere}output{display:block;color:#904214}svg{width:85px;vertical-align:middle;margin-right:15px}p{margin:8px 0}</style>
+<main><small>GCode / 连接流程原型</small><h1>从零到设备连接成功</h1><p>选择一条连接路径，按步骤体验两台设备上分别要做什么。此页使用演示数据，所有操作仅在浏览器内模拟。</p>
+<section><label>连接方式<select id="route"><option>有密码中继</option><option>无密码中继</option><option>直连</option></select></label><label>要连接哪台设备<select id="host"><option>Windows 桌面</option><option>macOS 桌面</option><option>Linux 无桌面</option></select></label><label>从哪台设备连接<select id="client"><option>手机</option><option>Windows 桌面</option><option>macOS 桌面</option></select></label><p id="path"></p></section><nav id="steps" aria-label="流程总览"></nav><article aria-live="polite"><small id="actor"></small><h2 id="title"></h2><div id="panel"></div><footer><button id="prev">上一步</button><button class="primary" id="next"></button></footer></article></main>
+<script>
+const el=id=>document.getElementById(id), route=el('route'),host=el('host'),client=el('client');
+const names=['准备入口','开启远程访问','生成邀请','连接其他设备','设备配对','连接成功'];
+let step=0,serial=1,saved=false;
+function fresh(){step=0;serial=1;saved=false;draw()}
+function draw(){
+const relay=route.selectedIndex!==2,locked=route.selectedIndex===0,linux=host.selectedIndex===2,phone=client.selectedIndex===0;
+const target='工作站 '+serial,address=relay?'wss://relay.example':'https://workstation.example:27655';
+const invite='gcode-demo://pair?host=workstation-'+serial+'&amp;invite=sample-'+serial;
+el('path').textContent=client.value+' → '+(relay?'中继 → ':'')+host.value+'（'+target+'）';
+el('steps').innerHTML=names.map((n,i)=>'<button aria-current="'+(step===i)+'" onclick="jump('+i+')">'+(i+1)+' · '+n+'</button>').join('');
+el('actor').textContent=[relay?'中继部署者':'提供远程访问的设备',host.value,host.value,client.value,client.value,client.value][step]+'　/　'+(step+1)+' of 6';
+el('title').textContent=names[step];
+const action=linux?'在 Linux 终端执行「生成配对邀请」命令（命令名待定）':'打开桌面左下角的手机图标窗口';
+const qr='<svg viewBox="0 0 80 80" aria-label="二维码示意"><rect width="80" height="80" fill="#eee"/><path d="M7 7h20v20H7z M53 7h20v20H53z M7 53h20v20H7z M35 12h8v26h-8z M45 45h12v9H45z M60 60h10v10H60z" fill="#19382f"/></svg>';
+el('panel').innerHTML=[
+relay?'<p>部署并启动中继，准备一个两台设备都能访问的地址。</p><p>中继地址　<code>'+address+'</code></p><p>'+(locked?'设置中继访问密码。本演示使用 <b>gcode123</b>。通过独立渠道把密码交给使用者。':'部署时将访问密码留空。')+'</p>':'<p>在要连接的设备上开启远程访问，准备客户端可达的 HTTPS 地址和受信任的设备证书。</p><p>示例地址　<code>'+address+'</code></p>',
+'<p>'+(linux?'在 Linux 的服务配置中':'在桌面设置的远程访问入口中')+(relay?'填写中继地址'+(locked?'，并填写部署者设置的中继密码':'')+'。保存并启动设备连接。':'留空中继地址，选择对外提供服务的监听地址，并确认邀请使用的直连地址。')+'</p><p>'+ (relay?'GCode 首次开启远程访问时自动生成唯一设备标识和身份密钥，并保存在本机。再次启动沿用同一身份。设备主动连接中继，登记成功后显示在线。':'设备开始监听，手机或另一台桌面必须能从所在网络访问该地址。')+'</p>',
+'<p>'+action+'。'+(linux?'终端':'窗口')+'同时显示二维码和可复制链接，两者代表同一份一次性邀请。</p><p>'+qr+'二维码示意（不可扫描）</p><code>'+invite+'</code> <button id="copy">复制示例链接</button><p><small>正式邀请包含连接地址、设备和一次性配对信息。上方为演示格式。</small></p>',
+'<p>'+(phone?'在手机选择「连接其他设备」，扫码或粘贴邀请链接。':'在桌面选择「连接其他设备」，粘贴邀请链接。')+'</p><p>从邀请识别目标　<b>'+target+'</b>　<code>'+address+'</code></p>'+(locked&&!saved?'<label>中继密码（演示密码 gcode123）<input id="pwd" type="password" autocomplete="off"></label><output id="error"></output>':locked?'<p>已保存此中继的密码，直接继续。</p>':'<p>此路径无需输入中继密码。</p>'),
+'<p>确认绑定「'+target+'」。客户端'+(relay?'通过中继隧道':'通过直连 HTTPS')+'将一次性配对信息提交给设备。</p><p>设备验证邀请，签发该设备专属的令牌。客户端保存设备地址和令牌，供以后重连使用。</p>',
+'<p>● 已连接　<b>'+target+'</b></p><p>现在可以查看这台设备的会话并发送任务。下次选择已绑定的设备即可重连。</p><p>要连接第二台设备，请在那台机器上生成新的邀请。'+(locked?'使用同一中继时可复用已保存的中继密码，每台设备仍需分别配对。':'每台设备分别配对。')+'</p>'
+][step];
+if(el('copy'))el('copy').onclick=async e=>{try{await navigator.clipboard.writeText(invite.replace('&amp;','&'));e.target.textContent='已复制'}catch{e.target.textContent='请选中左侧链接复制'}};
+el('prev').disabled=!step;el('next').textContent=['配置远程访问','查看配对邀请','在客户端添加','继续配对','确认绑定','连接另一台设备'][step];
+}
+function jump(i){step=i;draw()}
+el('next').onclick=()=>{if(step===3&&el('pwd')){if(el('pwd').value!=='gcode123'){el('error').textContent='中继密码不正确，请重新输入。';return}saved=true}if(step===5){serial++;step=1}else step++;draw()};
+el('prev').onclick=()=>jump(step-1);for(const s of [route,host,client])s.onchange=fresh;draw();
+</script></html>

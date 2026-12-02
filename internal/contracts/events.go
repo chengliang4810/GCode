@@ -8,3 +8,10 @@ import "context"
 type EventResumeService interface {
 	SubscribeFrom(context.Context, uint64, ...string) (<-chan Event, error)
 }
+
+// CommandAppliedKind is the delivery receipt of one submitted command. The frame
+// carries CommandID, OK and (on failure) Error, and nothing else: a receipt says
+// what happened to a command, never what the state is. It exists because a
+// client on a retrying network cannot otherwise tell "the host never got it"
+// from "the host ran it and the answer was lost" (§4.3, gate R14).
+const CommandAppliedKind = "command.applied"

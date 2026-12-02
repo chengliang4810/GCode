@@ -1,0 +1,587 @@
+package remote
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"gcode/internal/contracts"
+)
+
+// recordingCore is a countable contracts.Service: it records every command that
+// reaches the core, which is how these tests assert "executed once" without
+// depending on any business side effect.
+type recordingCore struct {
+	mu       sync.Mutex
+	executed []contracts.Command
+	failure  error
+	// gate, when set, holds every Execute open until it is closed, so a test can
+	// keep a first submission in flight and observe how a second one behaves.
+	gate    chan struct{}
+	entered chan struct{}
+}
+
+func (c *recordingCore) Execute(_ context.Context, command contracts.Command) error {
+	c.mu.Lock()
+	gate, entered := c.gate, c.entered
+	c.mu.Unlock()
+	if entered != nil {
+		select {
+		case entered <- struct{}{}:
+		default:
+		}
+	}
+	if gate != nil {
+		<-gate
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.executed = append(c.executed, command)
+	return c.failure
+}
+
+// hold makes Execute block after announcing that it started, which is the only
+// way to test the in-flight window deterministically.
+func (c *recordingCore) hold() (gate chan struct{}, started <-chan struct{}) {
+	g := make(chan struct{})
+	entered := make(chan struct{}, 4)
+	c.mu.Lock()
+	c.gate, c.entered = g, entered
+	c.mu.Unlock()
+	return g, entered
+}
+
+func (c *recordingCore) release() {
+	c.mu.Lock()
+	c.gate, c.entered = nil, nil
+	c.mu.Unlock()
+}
+
+func (c *recordingCore) Bootstrap(context.Context) (contracts.Snapshot, error) {
+	return contracts.Snapshot{}, nil
+}
+
+func (c *recordingCore) Snapshot(context.Context, ...string) (contracts.Snapshot, error) {
+	return contracts.Snapshot{}, nil
+}
+
+// Subscribe keeps one stream open and opens with a snapshot frame. The server
+// registers the receipt subscriber before it reads from a stream, so a client
+// that has seen this frame can no longer race a receipt it caused.
+func (c *recordingCore) Subscribe(context.Context, ...string) (<-chan contracts.Event, error) {
+	events := make(chan contracts.Event, 1)
+	events <- contracts.Event{Kind: "snapshot"}
+	return events, nil
+}
+
+func (c *recordingCore) Close() error { return nil }
+
+func (c *recordingCore) count() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.executed)
+}
+
+func (c *recordingCore) fail(err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.failure = err
+}
+
+// testClock is the controllable clock behind the ledger's ten-minute window, so
+// expiry is exercised by advancing time instead of sleeping ten minutes.
+type testClock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func (c *testClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *testClock) advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(d)
+}
+
+// commandHost is one listener over the recording core with a control device, the
+// scope POST /v1/commands requires.
+type commandHost struct {
+	server *httptest.Server
+	client *Client
+	core   *recordingCore
+	clock  *testClock
+	token  string
+}
+
+func newCommandHost(t *testing.T) *commandHost {
+	t.Helper()
+	core := &recordingCore{}
+	clock := &testClock{now: time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)}
+	devices, token := testPairedDevices(t, ScopeControl)
+	handler, err := (Server{Core: core, Devices: devices, Now: clock.Now}).Handler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+	client, err := NewClient(server.URL, token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	return &commandHost{server: server, client: client, core: core, clock: clock, token: token}
+}
+
+// textCommand is a command shape the ledger only has to fingerprint; the
+// recording core never validates it.
+func textCommand(text string) contracts.Command {
+	return contracts.Command{Kind: "session.rename", ID: "s1", Text: text}
+}
+
+// post submits one command submission over the real handler: device token,
+// protocol header and control scope are all part of the behaviour under test.
+func (h *commandHost) post(submission contracts.CommandSubmission) (int, map[string]any, error) {
+	payload, err := json.Marshal(submission)
+	if err != nil {
+		return 0, nil, err
+	}
+	request, err := http.NewRequestWithContext(context.Background(), http.MethodPost, h.server.URL+"/v1/commands", bytes.NewReader(payload))
+	if err != nil {
+		return 0, nil, err
+	}
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Authorization", "Bearer "+h.token)
+	request.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
+	response, err := h.server.Client().Do(request)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer response.Body.Close()
+	var body map[string]any
+	if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
+		return response.StatusCode, nil, err
+	}
+	return response.StatusCode, body, nil
+}
+
+// submit is post for the test goroutine, where a transport failure is fatal.
+func (h *commandHost) submit(t *testing.T, submission contracts.CommandSubmission) (int, map[string]any) {
+	t.Helper()
+	status, body, err := h.post(submission)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return status, body
+}
+
+// sseFrame is one frame off the event stream: the cursor line (empty when the
+// frame carried none) and the JSON payload.
+type sseFrame struct {
+	id     string
+	data   []byte
+	header http.Header
+}
+
+func (f sseFrame) event(t *testing.T) contracts.Event {
+	t.Helper()
+	var event contracts.Event
+	if err := json.Unmarshal(f.data, &event); err != nil {
+		t.Fatalf("frame %q is not an event: %v", f.data, err)
+	}
+	return event
+}
+
+// openStream subscribes over the real protocol, optionally scoped to sessions.
+func (h *commandHost) openStream(t *testing.T, sessionIDs ...string) <-chan sseFrame {
+	t.Helper()
+	path := "/v1/events"
+	if len(sessionIDs) > 0 {
+		query := make(url.Values)
+		for _, id := range sessionIDs {
+			query.Add("sessionId", id)
+		}
+		path += "?" + query.Encode()
+	}
+	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, h.server.URL+path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Authorization", "Bearer "+h.token)
+	request.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
+	response, err := h.server.Client().Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = response.Body.Close() })
+	frames := make(chan sseFrame, 16)
+	go func() {
+		defer close(frames)
+		scanner := bufio.NewScanner(response.Body)
+		scanner.Buffer(make([]byte, 4096), 1<<20)
+		var id string
+		for scanner.Scan() {
+			line := scanner.Text()
+			switch {
+			case strings.HasPrefix(line, "id: "):
+				id = strings.TrimPrefix(line, "id: ")
+			case strings.HasPrefix(line, "data: "):
+				frames <- sseFrame{id: id, data: []byte(strings.TrimPrefix(line, "data: ")), header: response.Header}
+				// A frame that states no cursor must arrive with an empty id, so
+				// the assertion "the receipt did not advance the cursor" is real.
+				id = ""
+			}
+		}
+	}()
+	return frames
+}
+
+// receiptQuiet is how long a stream has to stay silent to prove a receipt was
+// not delivered to it.
+const receiptQuiet = 300 * time.Millisecond
+
+func nextFrame(t *testing.T, frames <-chan sseFrame) sseFrame {
+	t.Helper()
+	select {
+	case frame, ok := <-frames:
+		if !ok {
+			t.Fatal("the event stream closed before the expected frame")
+		}
+		return frame
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for an event frame")
+	}
+	return sseFrame{}
+}
+
+func expectNoFrame(t *testing.T, frames <-chan sseFrame, what string) {
+	t.Helper()
+	select {
+	case frame, ok := <-frames:
+		if !ok {
+			t.Fatalf("%s: the event stream closed", what)
+		}
+		t.Fatalf("%s: received a %q frame", what, frame.event(t).Kind)
+	case <-time.After(receiptQuiet):
+	}
+}
+
+// TestCommandIdempotencyReplaysExecuteOnce is gate R14: ten submissions of one
+// commandId execute once, and every replay answers the first result.
+func TestCommandIdempotencyReplaysExecuteOnce(t *testing.T) {
+	host := newCommandHost(t)
+	submission := contracts.CommandSubmission{CommandID: "c_replay", Command: textCommand("first")}
+	status, body := host.submit(t, submission)
+	if status != http.StatusAccepted || body["ok"] != true || body["replayed"] != nil {
+		t.Fatalf("first submission = %d %+v", status, body)
+	}
+	for replay := 1; replay < 10; replay++ {
+		status, body = host.submit(t, submission)
+		if status != http.StatusOK || body["replayed"] != true || body["ok"] != true || body["commandId"] != "c_replay" {
+			t.Fatalf("replay %d = %d %+v", replay, status, body)
+		}
+	}
+	if got := host.core.count(); got != 1 {
+		t.Fatalf("the core executed %d commands, want 1", got)
+	}
+}
+
+// TestCommandIdempotencyRequiresCommandID is the rule that there is no silent
+// exemption: a submission without an id is refused instead of running unguarded.
+func TestCommandIdempotencyRequiresCommandID(t *testing.T) {
+	host := newCommandHost(t)
+	status, body := host.submit(t, contracts.CommandSubmission{Command: textCommand("no id")})
+	if status != http.StatusBadRequest || body["error"] != errCommandIDRequired.Error() {
+		t.Fatalf("a submission without commandId = %d %+v", status, body)
+	}
+	if got := host.core.count(); got != 0 {
+		t.Fatalf("the core executed %d commands for an id-less submission", got)
+	}
+}
+
+// TestCommandIdempotencyRejectsConflictingBody is the other half of the key:
+// the id names one submission, so reusing it for a different body is a conflict
+// and runs nothing.
+func TestCommandIdempotencyRejectsConflictingBody(t *testing.T) {
+	host := newCommandHost(t)
+	first := contracts.CommandSubmission{CommandID: "c_conflict", Command: textCommand("first")}
+	if status, body := host.submit(t, first); status != http.StatusAccepted {
+		t.Fatalf("first submission = %d %+v", status, body)
+	}
+	status, body := host.submit(t, contracts.CommandSubmission{CommandID: "c_conflict", Command: textCommand("second")})
+	if status != http.StatusConflict || body["error"] != errCommandIDConflict.Error() {
+		t.Fatalf("a conflicting body = %d %+v", status, body)
+	}
+	if got := host.core.count(); got != 1 {
+		t.Fatalf("the core executed %d commands, want 1", got)
+	}
+	// The original body still replays: the conflict is about the body, not a
+	// poisoned id.
+	if status, body := host.submit(t, first); status != http.StatusOK || body["replayed"] != true {
+		t.Fatalf("the original body after a conflict = %d %+v", status, body)
+	}
+}
+
+// TestCommandIdempotencyExpiresAfterTTL documents the bounded window: inside ten
+// minutes a replay is deduplicated, after it the same id is a new command.
+func TestCommandIdempotencyExpiresAfterTTL(t *testing.T) {
+	host := newCommandHost(t)
+	submission := contracts.CommandSubmission{CommandID: "c_ttl", Command: textCommand("expiring")}
+	if status, body := host.submit(t, submission); status != http.StatusAccepted {
+		t.Fatalf("first submission = %d %+v", status, body)
+	}
+	host.clock.advance(idempotencyTTL - time.Second)
+	if status, body := host.submit(t, submission); status != http.StatusOK || body["replayed"] != true {
+		t.Fatalf("inside the window = %d %+v, want a replay", status, body)
+	}
+	host.clock.advance(2 * time.Second)
+	status, body := host.submit(t, submission)
+	if status != http.StatusAccepted || body["replayed"] != nil {
+		t.Fatalf("after the window = %d %+v, want a fresh execution", status, body)
+	}
+	if got := host.core.count(); got != 2 {
+		t.Fatalf("the core executed %d commands, want 2 (one per window)", got)
+	}
+}
+
+// TestCommandIdempotencyEvictsOldestAtCapacity documents the other bound: 256
+// rows, oldest insertion evicted, and an evicted id is a new command again.
+func TestCommandIdempotencyEvictsOldestAtCapacity(t *testing.T) {
+	host := newCommandHost(t)
+	oldest := contracts.CommandSubmission{CommandID: "c_oldest", Command: textCommand("oldest")}
+	if status, body := host.submit(t, oldest); status != http.StatusAccepted {
+		t.Fatalf("the oldest submission = %d %+v", status, body)
+	}
+	for i := range idempotencyEntries {
+		submission := contracts.CommandSubmission{CommandID: fmt.Sprintf("c_filler_%03d", i), Command: textCommand(fmt.Sprintf("filler %d", i))}
+		if status, body := host.submit(t, submission); status != http.StatusAccepted {
+			t.Fatalf("filler %d = %d %+v", i, status, body)
+		}
+	}
+	// The ledger holds 256 rows and the oldest one just fell out of it.
+	status, body := host.submit(t, oldest)
+	if status != http.StatusAccepted || body["replayed"] != nil {
+		t.Fatalf("an evicted id = %d %+v, want a fresh execution", status, body)
+	}
+	if got := host.core.count(); got != idempotencyEntries+2 {
+		t.Fatalf("the core executed %d commands, want %d", got, idempotencyEntries+2)
+	}
+}
+
+// TestCommandIdempotencyConcurrentReplays is the race the ledger exists for: ten
+// simultaneous submissions of one id execute once. The first submission is held
+// in flight while the other nine arrive, so they really are replays of a command
+// that is still running, and the test still asserts every one of them answers.
+// Run under -race this also covers the ledger's locking.
+func TestCommandIdempotencyConcurrentReplays(t *testing.T) {
+	t.Parallel()
+	host := newCommandHost(t)
+	submission := contracts.CommandSubmission{CommandID: "c_concurrent", Command: textCommand("racing")}
+	gate, started := host.core.hold()
+	const replays = 10
+	statuses := make([]int, replays)
+	failures := make([]error, replays)
+	var waiting sync.WaitGroup
+	submit := func(index int) {
+		statuses[index], _, failures[index] = host.post(submission)
+	}
+	waiting.Add(1)
+	go func() {
+		defer waiting.Done()
+		submit(0)
+	}()
+	<-started
+	for replay := 1; replay < replays; replay++ {
+		waiting.Add(1)
+		go func() {
+			defer waiting.Done()
+			submit(replay)
+		}()
+	}
+	// Give the nine replays time to reach the ledger and wait for the first
+	// result, then let the first submission finish.
+	time.Sleep(50 * time.Millisecond)
+	close(gate)
+	host.core.release()
+	waiting.Wait()
+	accepted := 0
+	for replay := range replays {
+		if failures[replay] != nil {
+			t.Fatalf("submission %d failed: %v", replay, failures[replay])
+		}
+		switch statuses[replay] {
+		case http.StatusAccepted:
+			accepted++
+		case http.StatusOK:
+		default:
+			t.Fatalf("submission %d answered %d", replay, statuses[replay])
+		}
+	}
+	if accepted != 1 {
+		t.Fatalf("%d submissions were treated as new, want 1", accepted)
+	}
+	if got := host.core.count(); got != 1 {
+		t.Fatalf("the core executed %d commands, want 1", got)
+	}
+}
+
+// TestCommandReceiptFrameCarriesNoState is the receipt shape: a command.applied
+// frame with the id and the outcome, no cursor, no snapshot and no patch.
+func TestCommandReceiptFrameCarriesNoState(t *testing.T) {
+	host := newCommandHost(t)
+	frames := host.openStream(t)
+	if initial := nextFrame(t, frames).event(t); initial.Kind != "snapshot" {
+		t.Fatalf("the stream opened with %q, want the initial snapshot", initial.Kind)
+	}
+	if status, body := host.submit(t, contracts.CommandSubmission{CommandID: "c_receipt", Command: textCommand("hello")}); status != http.StatusAccepted {
+		t.Fatalf("submission = %d %+v", status, body)
+	}
+	frame := nextFrame(t, frames)
+	if nosniff := frame.header.Get("X-Content-Type-Options"); nosniff != "nosniff" {
+		t.Fatalf("the stream skipped the authorize gate: X-Content-Type-Options = %q", nosniff)
+	}
+	if protocol := frame.header.Get(ProtocolHeader); protocol != strconv.Itoa(contracts.RemoteProtocolVersion) {
+		t.Fatalf("the stream skipped the protocol header gate: %q", protocol)
+	}
+	if frame.id != "" {
+		t.Fatalf("the receipt frame advanced the resume cursor to %q", frame.id)
+	}
+	// A receipt says nothing about the state, so it must not be big enough to
+	// smuggle one, and it must name no state section.
+	if len(frame.data) > 512 {
+		t.Fatalf("the receipt frame is %d B, want a state-free frame under 512 B: %s", len(frame.data), frame.data)
+	}
+	if bytes.Contains(frame.data, []byte(`"snapshot"`)) || bytes.Contains(frame.data, []byte(`"patch"`)) {
+		t.Fatalf("the receipt frame carries state: %s", frame.data)
+	}
+	receipt := frame.event(t)
+	if receipt.Kind != contracts.CommandAppliedKind || receipt.CommandID != "c_receipt" {
+		t.Fatalf("receipt = %+v", receipt)
+	}
+	if receipt.OK == nil || !*receipt.OK || receipt.Error != "" {
+		t.Fatalf("a successful receipt = %+v", receipt)
+	}
+	if receipt.Snapshot != nil || receipt.Patch != nil {
+		t.Fatal("a receipt frame carried a snapshot or a patch")
+	}
+}
+
+// TestCommandReceiptReportsFailure is the other receipt shape: a refused command
+// still gets a receipt, with ok=false and the error text.
+func TestCommandReceiptReportsFailure(t *testing.T) {
+	host := newCommandHost(t)
+	host.core.fail(errors.New("rename rejected"))
+	frames := host.openStream(t)
+	nextFrame(t, frames)
+	status, body := host.submit(t, contracts.CommandSubmission{CommandID: "c_failed", Command: textCommand("boom")})
+	if status != http.StatusBadRequest || body["ok"] != false || body["error"] != "rename rejected" {
+		t.Fatalf("a failing submission = %d %+v", status, body)
+	}
+	receipt := nextFrame(t, frames).event(t)
+	if receipt.Kind != contracts.CommandAppliedKind || receipt.CommandID != "c_failed" {
+		t.Fatalf("receipt = %+v", receipt)
+	}
+	if receipt.OK == nil || *receipt.OK || receipt.Error != "rename rejected" {
+		t.Fatalf("a failing receipt = %+v", receipt)
+	}
+}
+
+// TestCommandReceiptScopeFiltering is the delivery rule: a receipt goes to the
+// subscriptions whose session scope owns the command, and a command that belongs
+// to no session goes to every subscriber.
+func TestCommandReceiptScopeFiltering(t *testing.T) {
+	host := newCommandHost(t)
+	ownerStream := host.openStream(t, "s-owner")
+	otherStream := host.openStream(t, "s-other")
+	nextFrame(t, ownerStream)
+	nextFrame(t, otherStream)
+	owned := contracts.CommandSubmission{
+		CommandID: "c_owned",
+		Command:   contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{SessionID: "s-owner", Text: "scoped", RequestID: "r1"}},
+	}
+	if status, body := host.submit(t, owned); status != http.StatusAccepted {
+		t.Fatalf("scoped submission = %d %+v", status, body)
+	}
+	if receipt := nextFrame(t, ownerStream).event(t); receipt.CommandID != "c_owned" || receipt.SessionID != "s-owner" {
+		t.Fatalf("the owning subscription received %+v", receipt)
+	}
+	expectNoFrame(t, otherStream, "a subscription scoped to another session")
+
+	// settings.update belongs to no session, so every subscriber sees its
+	// receipt: no subscription is a better owner of a host-wide command.
+	hostWide := contracts.CommandSubmission{CommandID: "c_global", Command: contracts.Command{Kind: "settings.update", Settings: &contracts.Settings{}}}
+	if status, body := host.submit(t, hostWide); status != http.StatusAccepted {
+		t.Fatalf("host-wide submission = %d %+v", status, body)
+	}
+	if receipt := nextFrame(t, ownerStream).event(t); receipt.CommandID != "c_global" || receipt.SessionID != "" {
+		t.Fatalf("the owning subscription received %+v for a host-wide command", receipt)
+	}
+	if receipt := nextFrame(t, otherStream).event(t); receipt.CommandID != "c_global" {
+		t.Fatalf("the other subscription received %+v for a host-wide command", receipt)
+	}
+}
+
+// TestCommandIdempotencyClientPath keeps the bundled client honest: it always
+// states an id, so the host accepts its submissions, and re-issuing the same id
+// executes once.
+func TestCommandIdempotencyClientPath(t *testing.T) {
+	host := newCommandHost(t)
+	command := textCommand("via client")
+	if err := host.client.ExecuteWithID(t.Context(), "c_client", command); err != nil {
+		t.Fatal(err)
+	}
+	if err := host.client.ExecuteWithID(t.Context(), "c_client", command); err != nil {
+		t.Fatal(err)
+	}
+	if got := host.core.count(); got != 1 {
+		t.Fatalf("the core executed %d commands for one client id, want 1", got)
+	}
+	// Execute mints a fresh id per call, which is the right choice for a caller
+	// that means "submit once" rather than "retry the same submission".
+	if err := host.client.Execute(t.Context(), command); err != nil {
+		t.Fatal(err)
+	}
+	if got := host.core.count(); got != 2 {
+		t.Fatalf("the core executed %d commands, want 2", got)
+	}
+}
+
+// TestCommandIdempotencyBudgetMatchesGates keeps the two numbers the ledger hardcodes in
+// step with the machine-readable budget the gate file publishes.
+func TestCommandIdempotencyBudgetMatchesGates(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "docs", "remote-protocol-v2-gates.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gates struct {
+		Budgets struct {
+			IdempotencyEntries int `json:"idempotencyEntries"`
+			IdempotencySeconds int `json:"idempotencySeconds"`
+		} `json:"budgets"`
+	}
+	if err := json.Unmarshal(data, &gates); err != nil {
+		t.Fatal(err)
+	}
+	if gates.Budgets.IdempotencyEntries != idempotencyEntries {
+		t.Fatalf("the ledger keeps %d entries, the budget says %d", idempotencyEntries, gates.Budgets.IdempotencyEntries)
+	}
+	if seconds := int(idempotencyTTL / time.Second); seconds != gates.Budgets.IdempotencySeconds {
+		t.Fatalf("the ledger keeps rows for %d s, the budget says %d", seconds, gates.Budgets.IdempotencySeconds)
+	}
+}

@@ -8,6 +8,48 @@ import (
 	"gcode/internal/contracts"
 )
 
+func TestCreateSessionRequestPersistsAndRetriesWithoutDuplicates(t *testing.T) {
+	ctx := context.Background()
+	options := Options{StatePath: filepath.Join(t.TempDir(), "state.json"), Instant: true}
+	s, err := New(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, _ := s.Snapshot(ctx)
+	command := contracts.Command{Kind: "session.create", RequestID: "create-once"}
+	if err := s.Execute(ctx, command); err != nil {
+		t.Fatal(err)
+	}
+	after, _ := s.Snapshot(ctx)
+	if len(after.Sessions) != len(before.Sessions)+1 {
+		t.Fatalf("one create made %d conversations", len(after.Sessions)-len(before.Sessions))
+	}
+	created := after.Sessions[0]
+	if created.CreationRequestID != command.RequestID {
+		t.Fatal("the new row lost its request identity")
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = New(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := s.Execute(ctx, command); err != nil {
+		t.Fatal(err)
+	}
+	retried, _ := s.Snapshot(ctx)
+	if len(retried.Sessions) != len(after.Sessions) {
+		t.Fatalf("repeating the creation request made %d conversations", len(retried.Sessions)-len(after.Sessions))
+	}
+	for _, session := range retried.Sessions {
+		if session.CreationRequestID == command.RequestID && session.ID != created.ID {
+			t.Fatal("retry changed the created conversation's identity")
+		}
+	}
+}
+
 func TestBranchCreationRequestPersistsAndRetriesWithoutDuplicates(t *testing.T) {
 	ctx := context.Background()
 	options := Options{StatePath: filepath.Join(t.TempDir(), "state.json"), Instant: true}

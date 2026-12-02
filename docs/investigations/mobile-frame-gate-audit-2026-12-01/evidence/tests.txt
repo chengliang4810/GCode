@@ -1,0 +1,9 @@
+$ go test -count=1 ./scripts/frameprovenance
+ok  	gcode/scripts/frameprovenance	0.015s
+
+$ go test -count=1 ./internal/mobilegate ./mobile
+ok  	gcode/internal/mobilegate	0.015s
+ok  	gcode/mobile	0.026s
+
+$ go build ./scripts/mobile-frame-gate ./mobile
+build OK

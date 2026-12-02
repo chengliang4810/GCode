@@ -1,0 +1,332 @@
+{
+  "document": "docs/remote-protocol-v2.md",
+  "baseline": "3d85108f",
+  "date": "2026-12-01",
+  "status": "design-only",
+  "note": "本文件是 docs/remote-protocol-v2.md §12.1 与 docs/roadmap-remote-v2.md §4.2 / §4.4 的机器可读镜像，供实现期的门禁测试读取（对应章节见 canonicalSources）。所有 status 为 not-implemented / blocked / partial 的条目都没有证据；不得把 design 值当作实测。体积门禁是确定性断言，CPU/帧率/内存门禁只比较相对值或确定性计数。移动端场景门禁 S1–S9 已随 Flutter 客户端移除（2026-12-01），Go+MyGo 移动端立项后重新定义。",
+  "budgets": {
+    "patchFrameBytes": 2048,
+    "roundBytes": 65536,
+    "shellSnapshotBytes": 16384,
+    "shellSnapshotGzipBytes": 4096,
+    "firstScreenBytes": 131072,
+    "deltaEnvelopeBytes": 512,
+    "deltaTextBytes": 8192,
+    "toolOutputInlineBytes": 8192,
+    "pageBytes": 131072,
+    "replayBytes": 204800,
+    "replayEntries": 4096,
+    "replayTotalBytes": 2097152,
+    "replayMinAgeSeconds": 60,
+    "subscriberPendingBytes": 1048576,
+    "decompressedFrameBytes": 1048576,
+    "maxStreamsPerDevice": 4,
+    "maxDevices": 16,
+    "domainValueSmallBytes": 4096,
+    "domainStateMaxBytes": {
+      "providers": 524288,
+      "plugins": 524288,
+      "workflows": 524288,
+      "default": 65536
+    },
+    "scopeSessions": 128,
+    "commandBytes": 4194304,
+    "attachmentBytes": 25165824,
+    "pairingCodeLength": 8,
+    "pairingTTLSeconds": 600,
+    "pairingFailuresPerSource": 5,
+    "pairingGlobalPerMinute": 20,
+    "idempotencyEntries": 256,
+    "idempotencySeconds": 600,
+    "notificationsRetained": 500,
+    "notificationsRetentionDays": 7
+  },
+  "gates": [
+    {
+      "id": "R1",
+      "claim": "single metadata patch frame stays within the mobile budget",
+      "threshold": "<= 2048 B raw",
+      "current": "item-level ops keep registered-domain frames ≤2048 B (767–1238 B on the 12-session and live fixtures); settings/metrics and the reorder branch still whole-section",
+      "status": "implemented",
+      "phase": "S2",
+      "test": "internal/remote/protocol_budget_test.go",
+      "evidence": "internal/engine/patch_test.go TestPatchTurnStaysWithinByteGates"
+    },
+    {
+      "id": "R2",
+      "claim": "one conversation round of 10 events stays within the mobile budget",
+      "threshold": "<= 65536 B raw",
+      "current": "mock turn ≤65536 B with ops (3188 B over four registered frames); real long-session fixture still pending",
+      "status": "implemented",
+      "phase": "S2",
+      "test": "internal/remote/protocol_budget_test.go",
+      "evidence": "internal/engine/patch_test.go TestPatchTurnStaysWithinByteGates"
+    },
+    {
+      "id": "R3",
+      "claim": "shell snapshot excludes lazy domains and tail-free bodies",
+      "threshold": "<= 16384 B raw and <= 4096 B gzip",
+      "current": "shell (GET /v1/snapshot?shell=1): 14359 B raw / 1045 B gzip with a 12-session x 40-message x 400 B fixture (tail trimmed to 1, tailTruncated=true); 13425 B raw with 12 x 2 short messages (tail=20, no truncation). Shell carries sessions, sessionGroups, tails and the lazy list only",
+      "status": "implemented",
+      "phase": "S3",
+      "test": "internal/remote/protocol_v2_test.go",
+      "evidence": "TestProtocolV2ShellStaysWithinBudgetAndReportsTruncatedTail"
+    },
+    {
+      "id": "R4",
+      "claim": "first screen (shell + 20 tail messages) stays within budget",
+      "threshold": "<= 131072 B raw",
+      "current": "556940 B for a 500-round session (inherited)",
+      "status": "not-implemented",
+      "phase": "S3",
+      "test": "internal/remote/protocol_budget_test.go"
+    },
+    {
+      "id": "R5",
+      "claim": "text delta envelope does not regress",
+      "threshold": "<= 512 B envelope + <= 8192 B text",
+      "current": "189 B raw / 161 B gzip (this round)",
+      "status": "regression-baseline",
+      "phase": "S2",
+      "test": "internal/remote/protocol_budget_test.go"
+    },
+    {
+      "id": "R6",
+      "claim": "tool output above 8 KiB is referenced, not inlined",
+      "threshold": "inline <= 8192 B, larger outputs carry outputRef",
+      "current": "65866 B message.changed with the 64000 B boundedOutput payload (this round)",
+      "status": "not-implemented",
+      "phase": "S2",
+      "test": "internal/remote/protocol_budget_test.go"
+    },
+    {
+      "id": "R7",
+      "claim": "fan-out cost no longer scales per subscriber",
+      "threshold": "8 same-scope devices <= 1.2x the single-device CPU baseline per event",
+      "current": "engine constructs one typed PatchSet per event (RM5); encoding happens only in internal/remote. Today: one projection+clone+marshal per subscriber, 391-501 us/op/subscriber (inherited)",
+      "status": "not-implemented",
+      "phase": "S4",
+      "test": "internal/engine/BenchmarkFanout (relative comparison only)"
+    },
+    {
+      "id": "R8",
+      "claim": "bounded replay plus one catch-up stays within budget",
+      "threshold": "<= 204800 B raw",
+      "current": "replay entries already drop bodies (internal/engine/engine.go:516-523), catch-up is an unbounded full snapshot",
+      "status": "not-implemented",
+      "phase": "S3",
+      "test": "internal/remote/protocol_budget_test.go"
+    },
+    {
+      "id": "R9",
+      "claim": "gzip event stream flushes per frame",
+      "threshold": "each frame arrives before the next one is produced (<= 50 ms locally)",
+      "current": "gzip on the event stream with per-frame flush; removing gzip.Flush() fails the test (first and later frames ≤50 ms locally)",
+      "status": "implemented",
+      "phase": "S2",
+      "test": "internal/remote/TestEventGzipFlushesEveryFrame"
+    },
+    {
+      "id": "R10",
+      "claim": "resume never leaves an event gap",
+      "threshold": "appliedSeq == hostSeq after 2000 randomized disconnects",
+      "current": "128-entry in-memory window, oversize event wipes it (internal/engine/engine.go:528-537)",
+      "status": "partial",
+      "phase": "S3",
+      "test": "internal/engine/TestResumeNoGap"
+    },
+    {
+      "id": "R11",
+      "claim": "pairing enforces TTL, single use, rate limits and constant-time compares",
+      "threshold": "table-driven cases all pass; non-TTY --pair prints no pairing code and writes pairing-code with mode 0600, deleted after use and after TTL",
+      "current": "pairing codes with TTL, single use, rate limit and constant-time compare; non-TTY --pair writes pairing-code 0600 and removes it after use (rm2 host run)",
+      "status": "implemented",
+      "phase": "S1",
+      "test": "internal/remote/pairing_test.go"
+    },
+    {
+      "id": "R12",
+      "claim": "revocation takes effect on the next request",
+      "threshold": "first request after revoke returns 401; 1000 authenticated requests perform 0 disk reads with p99 <= 5 ms on the reference machine (revocation via in-memory epoch)",
+      "current": "a revoked device's next request is 401 without a restart (rm2); established SSE streams are not closed (bye{reason:revoked} pending)",
+      "status": "not-implemented",
+      "phase": "S1",
+      "test": "internal/remote/pairing_test.go"
+    },
+    {
+      "id": "R13",
+      "claim": "every route and command kind enforces its scope",
+      "threshold": "route x scope matrix allows/denies as documented",
+      "current": "one token means full authority (internal/remote/server.go:195-203)",
+      "status": "not-implemented",
+      "phase": "S1",
+      "test": "internal/remote/authz_test.go"
+    },
+    {
+      "id": "R14",
+      "claim": "mutating commands are idempotent per commandId",
+      "threshold": "10 replays execute once",
+      "current": "ledger 256 entries / 600 s + command.applied receipt (internal/remote/idempotency.go); replay of 10 identical posts executes once (TestCommandIdempotencyReplaysExecuteOnce)",
+      "status": "implemented",
+      "phase": "S2",
+      "test": "internal/remote/TestCommandIdempotency",
+      "evidence": "internal/remote/idempotency_test.go"
+    },
+    {
+      "id": "R15",
+      "claim": "a client disconnect never cancels or reruns host work",
+      "threshold": "send, disconnect, complete, reconnect reconstructs the result with no tool rerun",
+      "current": "host owns tasks by design; no protocol-level test",
+      "status": "partial",
+      "phase": "S3",
+      "test": "internal/engine/TestTaskSurvivesClientDisconnect + cmd/gcode-server integration"
+    },
+    {
+      "id": "R16",
+      "claim": "protocol mismatch is rejected with an actionable typed error",
+      "threshold": "426 + typed body for every protected route",
+      "current": "every protected route answers 426 {error:protocol-unsupported, accept:[2], got, message} when the header is missing or is not 2; the handshake reports current=2/min=2; the mobile client refuses any host whose stated version is not 2 instead of downgrading",
+      "status": "implemented",
+      "phase": "S0",
+      "test": "internal/remote/protocol_v2_test.go"
+    },
+    {
+      "id": "R17",
+      "claim": "route, scope, version and limit tables never drift from docs",
+      "threshold": "protocol.go equals the appendix table entry by entry",
+      "current": "no shared source of truth",
+      "status": "not-implemented",
+      "phase": "S0",
+      "test": "TestProtocolTablesMatchDocs"
+    },
+    {
+      "id": "R18",
+      "claim": "tokens, provider keys and pairing codes never appear in logs or evidence",
+      "threshold": "0 hits scanning a full session's logs, journald output and artifacts (pairing code pattern included)",
+      "current": "holds today per the operations review; must be preserved",
+      "status": "regression-baseline",
+      "phase": "S1",
+      "test": "TestLogsContainNoSecrets"
+    },
+    {
+      "id": "D1",
+      "claim": "single metadata event on the wire stays within the mobile budget",
+      "threshold": "<= 16384 B raw; the stricter R1 byte-sum <= 2048 B per event frame (envelope included) governs; assert before and after gzip",
+      "current": "73-562 KB per metadata event (internal/engine/engine.go:552-567)",
+      "status": "not-implemented",
+      "phase": "S2",
+      "test": "internal/remote/protocol_budget_test.go"
+    },
+    {
+      "id": "D2",
+      "claim": "one conversation round of 10 events stays within the mobile budget",
+      "threshold": "<= 65536 B raw (assert before and after gzip)",
+      "current": "768010 B (synthetic 10 x 76650 B, this round) / 0.73-5.6 MB (inherited)",
+      "status": "not-implemented",
+      "phase": "S2",
+      "test": "internal/remote/protocol_budget_test.go"
+    },
+    {
+      "id": "D4",
+      "claim": "visible-window patch stays within one frame budget",
+      "threshold": "<= 16384 B per frame",
+      "current": "design value; not measured",
+      "status": "not-implemented",
+      "phase": "S3"
+    },
+    {
+      "id": "D5",
+      "claim": "cache cold-start read of a 200-round session stays within budget",
+      "threshold": "<= 150 ms",
+      "current": "not measured; measurable on desktop, needs a device for the phone claim",
+      "status": "not-implemented",
+      "phase": "M4 equivalent"
+    },
+    {
+      "id": "R19",
+      "claim": "host-side protocol rebuild of a 200-round session stays within budget",
+      "threshold": "<= 300 ms measured inside the host process (mock fixture)",
+      "current": "not measured; distinct from mobile S8",
+      "status": "not-implemented",
+      "phase": "S3",
+      "test": "internal/engine/BenchmarkResumeRebuild"
+    },
+    {
+      "id": "G1",
+      "claim": "publishing one patch does not clone the snapshot or allocate heavily",
+      "threshold": "0 CloneSnapshot calls per event (counted) and <= 8192 B allocated per event; wall time only compared to the same baseline via benchstat (<= 0.5x)",
+      "current": "current publish path does one projection+clone per subscriber (391-501 us/op/subscriber, inherited)",
+      "status": "not-implemented",
+      "phase": "S2",
+      "test": "internal/engine/BenchmarkPublishPatch"
+    },
+    {
+      "id": "G2",
+      "claim": "applying text deltas is not slower than today's fast path",
+      "threshold": "applying 1000 message.delta allocations and time <= 1.1x the current desktop fast path",
+      "current": "no benchmark for the desktop fast path (internal/desktop/app.go:591-625)",
+      "status": "not-implemented",
+      "phase": "S2",
+      "test": "internal/contracts/BenchmarkApplyDelta"
+    },
+    {
+      "id": "G3",
+      "claim": "replay eviction keeps steady-state memory bounded",
+      "threshold": "4096-entry replay window <= 2 MiB steady-state growth and <= 1 MiB per stream",
+      "current": "no bound today: 128-entry window, oversize event wipes it (internal/engine/engine.go:528-537)",
+      "status": "not-implemented",
+      "phase": "S3",
+      "test": "internal/engine/BenchmarkEvictionReplay"
+    },
+    {
+      "id": "D3",
+      "claim": "single frame decode stays within 2 ms on the host side",
+      "threshold": "<= 2 ms per frame on the target device",
+      "current": "host-side decode is measurable on this machine; the Go+MyGo phone client now exists (mobile/) but the on-device decode measurement has not run: no APK was built here (the Gradle project needs a Java 17 toolchain, only JDK 21 is installed)",
+      "status": "blocked",
+      "blockedBy": "no Java 17 toolchain on this machine, no APK built; device coverage waits for one frame-gate run (scripts/mobile-frame-gate)",
+      "phase": "M5 equivalent",
+      "test": "internal/remote/protocol_budget_test.go"
+    }
+  ],
+  "compatibility": {
+    "hostProtocol": 2,
+    "clientProtocols": {
+      "1": "rejected with 426 Upgrade Required",
+      "2": "only supported path"
+    },
+    "dualStack": false,
+    "forwardTolerance": [
+      "unknown optional fields are decoded and ignored",
+      "unknown event kinds are ignored",
+      "unknown patch domains trigger GET /v1/state/{domain}"
+    ],
+    "persistedFormats": {
+      "host.json": 1,
+      "devices.json": 1,
+      "connections.json": 1,
+      "engine.json": "existing format, unchanged"
+    },
+    "removed": [
+      "server.json bearer token",
+      "gcode-server --show-token",
+      "remote.Server.Token",
+      "Event.Snapshot on incremental events",
+      "Event.SchemaVersion per frame",
+      "128-entry/64 KiB replay rule"
+    ],
+    "clientProtocolsNote": "clientProtocols 描述 RM4 翻牌之后的目标态，且该翻牌已于 2026-11-25 完成：宿主 handshake 报 current=2/min=2，受保护路由要求 X-GCode-Protocol: 2，客户端只支持 2。见 pendingProtocolFlip。",
+    "pendingProtocolFlip": {
+      "milestone": "RM4",
+      "from": 1,
+      "to": 2,
+      "done": true,
+      "date": "2026-11-25"
+    }
+  },
+  "canonicalSources": {
+    "R1-R19": "docs/remote-protocol-v2.md §12.1",
+    "D1-D5": "docs/roadmap-remote-v2.md §4.2",
+    "G1-G3": "docs/roadmap-remote-v2.md §4.4"
+  }
+}

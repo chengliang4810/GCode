@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -126,6 +127,46 @@ func TestWorkflowRunExecutesActorsAndSettles(t *testing.T) {
 	for _, phase := range run.Phases {
 		if phase.Status != contracts.WorkflowPhaseDone {
 			t.Fatalf("expected a settled phase, got %+v", phase)
+		}
+	}
+}
+
+// 实例自己写的 prompt 必须到达模型：脚本里的任务说明不是装饰字段。
+// 没写 prompt 的实例退回通用任务说明，两种情形都带上返回约定。
+func TestWorkflowInstancePromptReachesTheModel(t *testing.T) {
+	var body string
+	core, _ := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		payload, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+		}
+		if strings.Contains(string(payload), "You are the workflow instance") {
+			body = string(payload)
+		}
+		goalResponse(w, model.Chat, "Surveyed", nil, true)
+	}))
+	program := contracts.WorkflowProgram{Phases: []contracts.WorkflowPhaseSpec{{
+		ID: "phase-1", Name: "Survey",
+		Instances: []contracts.WorkflowActorSpec{{
+			ID: "actor-1", Name: "Baseline", Prompt: "Inventory the server CLI",
+		}},
+	}}}
+	state := runWorkflow(t, core, program)
+	if run := state.WorkflowRuns[0]; run.Status != contracts.WorkflowStatusCompleted {
+		t.Fatalf("expected a completed run, got %q (%s)", run.Status, run.Error)
+	}
+	if body == "" {
+		t.Fatal("the instance request was never captured")
+	}
+	if !strings.Contains(body, "Inventory the server CLI") {
+		t.Fatalf("the instance prompt did not reach the model: %s", body)
+	}
+	if !strings.Contains(body, "Survey") {
+		t.Fatalf("the phase name is missing from the instance prompt: %s", body)
+	}
+	for _, marker := range []string{"workflow:question", "workflow:hole", "workflow:artifact"} {
+		if !strings.Contains(body, marker) {
+			t.Fatalf("the reply convention %q is missing: %s", marker, body)
 		}
 	}
 }

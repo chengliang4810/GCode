@@ -2,12 +2,14 @@ package remote
 
 import (
 	"context"
-	"gcode/internal/contracts"
-	"gcode/internal/mock"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
+
+	"gcode/internal/contracts"
+	"gcode/internal/mock"
 )
 
 type historyHostService struct {
@@ -27,8 +29,8 @@ func TestRemoteGitHistoryUsesHostAndAuthentication(t *testing.T) {
 	}
 	defer base.Close()
 	host := &historyHostService{Service: base}
-	token := strings.Repeat("h", 32)
-	handler, err := (Server{Core: host, Token: token}).Handler()
+	devices, token := testPairedDevices(t, ScopeAdmin)
+	handler, err := (Server{Core: host, Devices: devices}).Handler()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,6 +46,7 @@ func TestRemoteGitHistoryUsesHostAndAuthentication(t *testing.T) {
 		t.Fatalf("remote history: %+v %v", result, err)
 	}
 	request := httptest.NewRequest(http.MethodPost, "/v1/git-history", strings.NewReader(`{"sessionId":"host-session"}`))
+	request.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
 	if response.Code != http.StatusUnauthorized {

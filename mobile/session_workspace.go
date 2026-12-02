@@ -1,0 +1,211 @@
+package main
+
+import (
+	"context"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	uimobile "github.com/egoist/mygo/ui/mobile"
+
+	"gcode/internal/contracts"
+)
+
+// The workspace sits over the existing conversation, keeping its subscription,
+// scroll and composer mounted. Only the host resolves its working directory.
+type sessionWorkspace struct {
+	open      bool
+	owner     *link
+	sessionID string
+	dir       string
+	listing   filesState
+	preview   filePreviewState
+	requestID uint64
+	cancel    context.CancelFunc
+}
+
+var sessionDirectoryFor = (*link).sessionDirectory
+var sessionPreviewFor = (*link).previewSessionFile
+
+func (a *app) sessionWorkspaceEntry(c *ui.Context, k tokens) {
+	if a.openSession == "" {
+		return
+	}
+	barIcon(c.Key("conversation-workspace"), k, "folder", a.t("Work area"), !a.link.connected(), a.openSessionWorkspace)
+}
+
+func (a *app) openSessionWorkspace() {
+	if a.openSession == "" || !a.link.connected() {
+		return
+	}
+	w := &a.workspace
+	w.open, w.owner, w.sessionID = true, a.link, a.openSession
+	a.openSessionDirectory("")
+}
+
+func (a *app) closeSessionWorkspace() {
+	a.workspace.open = false
+	a.workspace.cancelPending()
+	a.repaint()
+}
+
+func (a *app) sessionWorkspaceSheet(c *ui.Context, k tokens) {
+	w := &a.workspace
+	if w.owner != nil && (w.owner != a.link || w.sessionID != a.openSession || a.screen != screenTranscript) {
+		w.cancelPending()
+		*w = sessionWorkspace{requestID: w.requestID}
+	}
+	title := a.t("Work area")
+	uimobile.Sheet(c, &w.open, uimobile.SheetOptions{
+		Label: title, Background: &k.Page, Detents: []float32{0.92},
+	}, func() {
+		opts := barOptions{Title: title, Trailing: func() {
+			barEntry(c.Key("workspace-done"), k, barEntryOptions{Label: a.t("Done"), OnClick: a.closeSessionWorkspace})
+		}}
+		if w.preview.path != "" || w.dir != "" {
+			opts.Leading = func() {
+				barIcon(c.Key("workspace-up"), k, "alt-arrow-left", a.t("Up"), false, a.upSessionWorkspace)
+			}
+		}
+		phoneBar(c, k, opts)
+		if w.preview.path != "" {
+			a.previewView(c, k, "workspace-preview:"+w.sessionID, w.preview, a.refreshSessionWorkspace)
+			return
+		}
+		label := w.dir
+		if label == "" {
+			label = w.listing.root
+		}
+		a.directoryView(c, k, directoryViewOptions{
+			id: "workspace-files:" + w.sessionID, path: w.dir, label: label,
+			loadingLabel: a.t("Loading working directory…"), listing: w.listing,
+			refresh: a.refreshSessionWorkspace, openDir: a.openSessionDirectory, openFile: a.openSessionFile,
+		})
+	})
+	if !w.open {
+		// Native Back, a backdrop tap and dragging dismiss through MyGo.
+		w.cancelPending()
+	}
+}
+
+func (a *app) openSessionDirectory(dir string) {
+	w := &a.workspace
+	if !w.open {
+		return
+	}
+	w.dir, w.listing, w.preview = dir, filesState{loading: true}, filePreviewState{}
+	request := contracts.SessionPathRequest{SessionID: w.sessionID, Path: dir}
+	a.readSessionWorkspace(func(ctx context.Context, l *link) func() {
+		result, err := sessionDirectoryFor(l, ctx, request)
+		return func() {
+			if err != nil {
+				w.listing = filesState{problem: a.describe(err)}
+				return
+			}
+			w.listing = filesState{root: result.Root, files: result.Files, loaded: true, truncated: result.Truncated}
+		}
+	})
+}
+
+func (a *app) openSessionFile(path string) {
+	w := &a.workspace
+	if !w.open || path == "" {
+		return
+	}
+	w.preview = filePreviewState{path: path, loading: true}
+	request := contracts.SessionPathRequest{SessionID: w.sessionID, Path: path}
+	a.readSessionWorkspace(func(ctx context.Context, l *link) func() {
+		result, err := sessionPreviewFor(l, ctx, request)
+		return func() {
+			w.preview.loading = false
+			if err != nil {
+				w.preview.problem = a.describe(err)
+				return
+			}
+			w.preview.content = result.Content
+		}
+	})
+}
+
+func (a *app) upSessionWorkspace() {
+	w := &a.workspace
+	if w.preview.path != "" {
+		w.cancelPending()
+		w.preview = filePreviewState{}
+		a.repaint()
+		return
+	}
+	if w.dir != "" {
+		a.openSessionDirectory(parentDir(w.dir))
+	}
+}
+
+func (a *app) refreshSessionWorkspace() {
+	if path := a.workspace.preview.path; path != "" {
+		a.openSessionFile(path)
+		return
+	}
+	a.openSessionDirectory(a.workspace.dir)
+}
+
+func (w *sessionWorkspace) cancelPending() {
+	if w.cancel != nil {
+		w.requestID++
+		w.cancel()
+		w.cancel = nil
+	}
+}
+
+func (a *app) readSessionWorkspace(fetch func(context.Context, *link) func()) {
+	w := &a.workspace
+	w.cancelPending()
+	w.requestID++
+	requestID, owner := w.requestID, w.owner
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	w.cancel = cancel
+	a.repaint()
+	read := func() {
+		defer cancel()
+		apply := fetch(ctx, owner)
+		a.update(func() {
+			if !w.open || a.screen != screenTranscript || w.sessionID != a.openSession ||
+				a.link != owner || w.requestID != requestID {
+				return
+			}
+			w.cancel = nil
+			apply()
+		})
+	}
+	if a.win == nil {
+		read()
+		return
+	}
+	go read()
+}
+
+func (l *link) sessionDirectory(ctx context.Context, req contracts.SessionPathRequest) (contracts.ProjectFilesResult, error) {
+	l.mu.Lock()
+	client := l.client
+	l.mu.Unlock()
+	if client == nil {
+		return contracts.ProjectFilesResult{}, fail("Not connected to a host.")
+	}
+	result, err := client.ListSessionDirectory(ctx, req)
+	if err != nil {
+		return contracts.ProjectFilesResult{}, wrap(err, "The host could not list the working directory.")
+	}
+	return result, nil
+}
+
+func (l *link) previewSessionFile(ctx context.Context, req contracts.SessionPathRequest) (contracts.ProjectFilePreview, error) {
+	l.mu.Lock()
+	client := l.client
+	l.mu.Unlock()
+	if client == nil {
+		return contracts.ProjectFilePreview{}, fail("Not connected to a host.")
+	}
+	result, err := client.PreviewSessionFile(ctx, req)
+	if err != nil {
+		return contracts.ProjectFilePreview{}, wrap(err, "The host could not preview the file.")
+	}
+	return result, nil
+}

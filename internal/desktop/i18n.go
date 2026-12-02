@@ -4,6 +4,7 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/i18n"
 	localize "gcode/internal/i18n/view"
+	"gcode/internal/transcript"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"strings"
@@ -61,26 +62,7 @@ func (a *App) syncNativeLanguage() {
 }
 
 func (a *App) activitySummary(summary contracts.ActivitySummary) string {
-	if i18n.Normalize(a.state.Settings.General.Language) == i18n.English {
-		return summary.Label()
-	}
-	var parts []string
-	for _, item := range []struct {
-		count int
-		key   string
-	}{
-		{summary.Thoughts, "Thought %d times"}, {summary.Notes, "%d progress updates"},
-		{summary.Hooks, "Ran %d hooks"},
-		{summary.Commands, "Ran %d commands"}, {summary.EditedFiles, "Edited %d files"},
-		{summary.Reads, "Read %d files"}, {summary.Searches, "Searched %d times"},
-		{summary.Fetches, "Fetched %d pages"}, {summary.Todos, "Updated %d todos"},
-		{summary.Other, "Called %d tools"}, {summary.Failed, "%d failed"},
-	} {
-		if item.count > 0 {
-			parts = append(parts, i18n.In(a.state.Settings.General.Language, item.key, item.count))
-		}
-	}
-	return strings.Join(parts, ", ")
+	return transcript.SummaryLabel(a.state.Settings.General.Language, summary)
 }
 
 func (a *App) annotationLabel(index uint32) string {

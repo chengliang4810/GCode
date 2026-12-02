@@ -18,6 +18,7 @@ import (
 	"gcode/internal/i18n"
 	localize "gcode/internal/i18n/view"
 	"gcode/internal/linkui"
+	"gcode/internal/pairinvite"
 	"gcode/internal/streamtext"
 	"gcode/internal/workbench"
 	"github.com/egoist/mygo"
@@ -32,8 +33,14 @@ type App struct {
 	math                                               mathViewState
 	notifications                                      *desktopNotifications
 	wallpaper                                          wallpaperState
+	localSharing                                       contracts.LocalSharingService
+	sharingForm                                        sharingEditor
+	issuePairingInvitation                             func() (pairinvite.Invitation, error)
 	checkForUpdates                                    func()
 	onCloseStart                                       func()
+	keepServiceOpen                                    bool
+	detachWindow                                       []func()
+	switchDevice                                       func(string, func(error))
 	connections                                        contracts.ConnectionSettingsService
 	runtimeUI                                          runtimeSettingsState
 	modelsUI                                           modelSettingsState
@@ -208,9 +215,14 @@ type App struct {
 }
 
 type Options struct {
-	Now             func() time.Time
-	Connections     contracts.ConnectionSettingsService
-	CheckForUpdates func()
+	KeepServiceOpen        bool
+	BootstrapContext       context.Context
+	SwitchDevice           func(string, func(error))
+	LocalSharing           contracts.LocalSharingService
+	IssuePairingInvitation func() (pairinvite.Invitation, error)
+	Now                    func() time.Time
+	Connections            contracts.ConnectionSettingsService
+	CheckForUpdates        func()
 	// OnCloseStart runs once before any UI or backend cleanup can block.
 	OnCloseStart func()
 }
@@ -220,7 +232,11 @@ func New(service contracts.Service) (*App, error) { return NewWithOptions(servic
 func NewWithOptions(service contracts.Service, options Options) (*App, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	ctx = externalFilesContext(ctx)
-	snapshot, err := service.Bootstrap(ctx)
+	bootstrap := options.BootstrapContext
+	if bootstrap == nil {
+		bootstrap = ctx
+	}
+	snapshot, err := service.Bootstrap(bootstrap)
 	if err != nil {
 		cancel()
 		return nil, err
@@ -239,7 +255,11 @@ func NewWithOptions(service contracts.Service, options Options) (*App, error) {
 	a.connections = options.Connections
 	a.notifications = newDesktopNotifications(snapshot)
 	a.checkForUpdates = options.CheckForUpdates
+	a.issuePairingInvitation = options.IssuePairingInvitation
+	a.localSharing = options.LocalSharing
 	a.onCloseStart = options.OnCloseStart
+	a.keepServiceOpen = options.KeepServiceOpen
+	a.switchDevice = options.SwitchDevice
 	if a.connections != nil {
 		info, infoErr := a.connections.ConnectionInfo(ctx)
 		if infoErr != nil {
@@ -303,6 +323,12 @@ func (a *App) Attach(win *mygo.Window) error {
 	if err := setApplicationIcon(win); err != nil {
 		return fmt.Errorf("set application icon: %w", err)
 	}
+	a.AttachDeviceView(win)
+	return nil
+}
+
+// AttachDeviceView attaches a new device projection to an existing window.
+func (a *App) AttachDeviceView(win *mygo.Window) {
 	a.win = win
 	a.captionButtons = HideNativeWindowButtons
 	a.systemDark = mygo.Theme.IsDark()
@@ -317,16 +343,13 @@ func (a *App) Attach(win *mygo.Window) error {
 			}
 		})
 	})
-	win.OnClosed(offTheme)
+	a.detachWindow = append(a.detachWindow, offTheme)
 	// The title bar swaps the maximize and restore glyphs with the window
 	// state, so a state change from any source (caption button, Snap Layouts,
 	// double-click or the window menu) redraws it.
 	offMaximize := win.OnMaximize(win.Invalidate)
 	offUnmaximize := win.OnUnmaximize(win.Invalidate)
-	win.OnClosed(func() {
-		offMaximize()
-		offUnmaximize()
-	})
+	a.detachWindow = append(a.detachWindow, offMaximize, offUnmaximize)
 	_ = a.workspace.Close()
 	a.workspace = workbench.New(win, a.service)
 	_ = a.bottom.Close()
@@ -370,11 +393,7 @@ func (a *App) Attach(win *mygo.Window) error {
 		win.OnFocus(refreshIsland),
 		win.OnBlur(refreshIsland),
 	}
-	win.OnClosed(func() {
-		for _, off := range offIslandVisibility {
-			off()
-		}
-	})
+	a.detachWindow = append(a.detachWindow, offIslandVisibility...)
 	a.syncAgentIsland()
 	go func() {
 		ticker := time.NewTicker(time.Second)
@@ -418,15 +437,30 @@ func (a *App) Attach(win *mygo.Window) error {
 			}
 		}
 	}()
-	win.OnClosed(a.startClose)
+	a.detachWindow = append(a.detachWindow, win.OnClosed(a.startClose))
 	a.prefetchMedia(snapshotMediaRefs(a.state))
-	return nil
 }
 
 func (a *App) Close() {
 	a.startClose()
 	// main joins after MyGo's event loop stops, before leaving the process.
 	<-a.closeDone
+}
+
+// RetireDeviceView releases a projection without announcing application exit.
+func (a *App) RetireDeviceView() <-chan struct{} {
+	a.onCloseStart = nil
+	a.startClose()
+	return a.closeDone
+}
+
+func (a *App) ReloadDeviceConnections() {
+	if a.connections == nil {
+		return
+	}
+	if info, err := a.connections.ConnectionInfo(a.ctx); err == nil {
+		a.runtimeUI.connection, a.runtimeUI.remoteURL = info, info.URL
+	}
 }
 
 func (a *App) startClose() {
@@ -449,6 +483,10 @@ func (a *App) startClose() {
 		instructionsDone := a.agentsSaveDone
 		autosaves := append(a.workspace.PendingAutosaves(), a.bottom.PendingAutosaves()...)
 		a.closed = true
+		for _, off := range a.detachWindow {
+			off()
+		}
+		a.detachWindow = nil
 		a.closeMenuBar()
 		a.closeIslandWindows()
 		if a.sessionSubscriptionCancel != nil {
@@ -497,7 +535,9 @@ func (a *App) startClose() {
 				_ = a.service.Execute(ctx, contracts.Command{Kind: "settings.update", Settings: &settings})
 				cancel()
 			}
-			_ = a.service.Close()
+			if !a.keepServiceOpen {
+				_ = a.service.Close()
+			}
 		}()
 	})
 }
@@ -580,6 +620,48 @@ func (a *App) apply(s contracts.Snapshot) {
 	}
 }
 
+// applyEventState folds one subscription frame into the projected desktop state
+// and reports whether it did. This is the single applier for both shapes a host
+// can send: a whole snapshot, for the kinds that have no typed form yet and for
+// a deliberate resynchronization, and a typed patch, which is merged into an
+// in-memory copy of the held snapshot. Both end in the same apply, so the render
+// pipeline has one entry.
+//
+// Nothing here serializes the snapshot: desktop and core are the same process,
+// so a patch arrives as Go values. The only decode is the per-domain Value
+// bytes landing in their typed field, which is what the patch contract allows.
+// The streaming tail in applyEvent stays outside on purpose: it appends the text
+// of one block of one message and must not re-apply a whole domain.
+func (a *App) applyEventState(event contracts.Event) bool {
+	// The fold itself lives in contracts: the remote client folds the same frame
+	// the same way, and a partial snapshot must never mean "clear" in one client
+	// and "keep" in the other.
+	next, changed, err := contracts.FoldEvent(a.state, event)
+	if err != nil {
+		// The frame names a domain this build cannot merge, so the two sides
+		// disagree about the schema. Reporting beats projecting a wrong state.
+		a.errorText = err.Error()
+		return false
+	}
+	if !changed {
+		return false
+	}
+	if event.Snapshot != nil {
+		a.streamText = nil
+		a.apply(next)
+		return true
+	}
+	if slices.ContainsFunc(event.Patch.Domains, func(domain contracts.DomainPatch) bool {
+		return domain.Domain == contracts.DomainMessages
+	}) {
+		// Patched message bodies are authoritative. Dropping the pending
+		// stream offsets stops a later delta from appending text twice.
+		a.streamText = nil
+	}
+	a.apply(next)
+	return true
+}
+
 func (a *App) applyEvent(event contracts.Event) {
 	a.notifications.ObserveEvent(event, a.state.Settings, a.notificationWindowFocused())
 	if event.Kind == "message.delta" && !a.sessionScopeContains(event.SessionID) {
@@ -602,20 +684,10 @@ func (a *App) applyEvent(event contracts.Event) {
 			a.refreshModelTrajectory(event.SessionID)
 		}
 	}
-	if event.Snapshot != nil {
-		a.streamText = nil
-		snapshot := *event.Snapshot
-		if event.FilesUnchanged {
-			snapshot.Files = a.state.Files
-		}
-		if event.WorkflowRunsUnchanged {
-			snapshot.WorkflowRuns = a.state.WorkflowRuns
-		}
-		if event.AutomationRunsUnchanged {
-			snapshot.AutomationRuns = a.state.AutomationRuns
-		}
-		a.apply(snapshot)
-	} else if event.Revision > a.state.Revision && (event.Message != nil || event.Kind == "message.delta") {
+	// applyEventState owns every authoritative frame. Only a frame it did not
+	// consume reaches the streaming tail below, which appends the text of one
+	// block of one message instead of re-applying a domain.
+	if !a.applyEventState(event) && event.Revision > a.state.Revision && (event.Message != nil || event.Kind == "message.delta") {
 		a.sessionDetailsLoaded(event.SessionID)
 		// Streaming updates copy only the affected message, never serialize or
 		// clone the entire conversation history between the Go core and UI.
@@ -1210,6 +1282,7 @@ func (a *App) View(c *ui.Context) {
 	a.projectRemoveDialog(c)
 	a.projectRenameDialog(c)
 	a.sidebarMobileDialog(c)
+	a.localSharingDialog(c)
 	a.imageDialog(c)
 	a.workflowSaveDialog(c)
 	a.teamResolveDialog(c)

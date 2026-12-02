@@ -246,7 +246,10 @@ func (e *Engine) resourceCommandLocked(command contracts.Command) error {
 		for i := range e.state.UserResources.MCPServers {
 			e.state.UserResources.MCPServers[i].Test = contracts.MCPTestResult{State: "idle"}
 		}
-		e.publishLocked(contracts.Event{Kind: "state.changed"})
+		// Only UserResources moved, and that section has no patch domain yet
+		// (see patchSnapshotOnly): the kind still names the changed section so
+		// the gate knows where it comes from.
+		e.publishLocked(contracts.Event{Kind: "user.resources.changed"})
 		return nil
 	}
 	if command.Kind == "resource.mcp.test" {
@@ -444,7 +447,9 @@ func (e *Engine) resourceCommandLocked(command contracts.Command) error {
 			}
 		}
 	}
-	e.publishLocked(contracts.Event{Kind: "state.changed"})
+	// The committed catalog only rewrites UserResources, which has no patch
+	// domain yet (see patchSnapshotOnly).
+	e.publishLocked(contracts.Event{Kind: "user.resources.changed"})
 	return nil
 }
 
@@ -631,7 +636,9 @@ func (e *Engine) startMCPTestLocked(serverID string) error {
 	processConfig := mcpProcessEnvironment(config, environment)
 	started := time.Now()
 	e.state.UserResources.MCPServers[publicIndex].Test = contracts.MCPTestResult{State: "testing", TestedAt: started}
-	e.publishLocked(contracts.Event{Kind: "state.changed"})
+	// The test state lives in UserResources, which has no patch domain yet (see
+	// patchSnapshotOnly).
+	e.publishLocked(contracts.Event{Kind: "user.resources.changed"})
 	root := e.storage.ConfigDirectory()
 	e.wg.Add(1)
 	go func() {
@@ -691,7 +698,9 @@ func (e *Engine) startMCPTestLocked(serverID string) error {
 				}
 			}
 		}
-		e.publishLocked(contracts.Event{Kind: "state.changed"})
+		// The MCP test result settles inside UserResources, which has no patch
+		// domain yet (see patchSnapshotOnly).
+		e.publishLocked(contracts.Event{Kind: "user.resources.changed"})
 	}()
 	return nil
 }

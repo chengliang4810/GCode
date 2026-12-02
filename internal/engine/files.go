@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -75,7 +77,11 @@ func collectProjectFiles(ctx context.Context, project contracts.Project) ([]cont
 	return files, err
 }
 
-func (e *Engine) applyProjectFilesLocked(project contracts.Project, files []contracts.File) {
+// applyProjectFilesLocked 用一次枚举结果重写某个项目的文件行，并返回这一段“条目增量
+// 与事件前状态”的自证（见 patch.go 的 patchEntryDelta）。证不出来时返回的 ops 会让
+// 重放校验失败，发布路径就退回整域。
+func (e *Engine) applyProjectFilesLocked(project contracts.Project, files []contracts.File) patchEntryDelta {
+	before := slices.Clone(e.state.Files)
 	// Keep already opened, unmodified buffers while refreshing tree metadata.
 	opened := make(map[string]contracts.File)
 	for _, existing := range e.state.Files {
@@ -96,8 +102,112 @@ func (e *Engine) applyProjectFilesLocked(project contracts.Project, files []cont
 			files = append(files, file)
 		}
 	}
-	e.state.Files = slices.DeleteFunc(e.state.Files, func(file contracts.File) bool { return file.ProjectID == project.ID })
-	e.state.Files = append(e.state.Files, files...)
+	// Replace this project's rows **where they are**. An entry-level delta can
+	// only insert and edit, never move a retained row, so deleting the block and
+	// appending it would make every rescan of a non-last project a reorder the
+	// frame cannot express — and the honest fallback for that is the whole tree.
+	e.state.Files = replaceProjectFiles(e.state.Files, project.ID, files)
+	return fileTreeEntryDelta(before, e.state.Files)
+}
+
+// replaceProjectFiles 把 projectID 的那一段换成 files，保持这一段在列表里的位置
+// （第一个旧行的下标）。项目在列表里还没有行时追加到尾部。
+func replaceProjectFiles(current []contracts.File, projectID string, files []contracts.File) []contracts.File {
+	first := slices.IndexFunc(current, func(file contracts.File) bool { return file.ProjectID == projectID })
+	if first < 0 {
+		return append(slices.Clone(current), files...)
+	}
+	replaced := make([]contracts.File, 0, len(current)-countProjectFiles(current, projectID)+len(files))
+	replaced = append(replaced, current[:first]...)
+	replaced = append(replaced, files...)
+	rest := slices.Clone(current[first:])
+	rest = slices.DeleteFunc(rest, func(file contracts.File) bool { return file.ProjectID == projectID })
+	return append(replaced, rest...)
+}
+
+func countProjectFiles(files []contracts.File, projectID string) int {
+	kept := 0
+	for _, file := range files {
+		if file.ProjectID == projectID {
+			kept++
+		}
+	}
+	return kept
+}
+
+// fileTreeEntryDelta 把“文件树从 before 变成 after”表达成条目增量：删掉的条目发
+// remove，值变了的条目原地 upsert，新条目按**事件后的下标**插入（position:index）。
+//
+// 顺序声明靠重放校验兜底：保留条目的相对顺序变了（例如枚举顺序不同）时，这组 ops
+// 重放不出事件后的树，patchVerifiedEntryOps 会把整段退回 Files。所以这里不需要、也
+// 不应该声称“文件树永远只是增删改”。
+func fileTreeEntryDelta(before, after []contracts.File) patchEntryDelta {
+	encodedBefore, err := json.Marshal(before)
+	if err != nil {
+		return nil
+	}
+	return patchEntryDelta{contracts.DomainFiles: {Before: encodedBefore, Ops: fileTreeEntryOps(before, after)}}
+}
+
+// fileTreeEntryOps 列出“从 before 变成 after”要发的条目 ops。调用方的重放校验会把
+// 证不出来的结果整段退回，所以这里可以按字节便宜行事：
+//
+// 累计估算一旦超过整棵树的编码大小就提前放弃（返回 nil）。首扫一棵大树就是这个形态：
+// 上万条 upsert 只会比整段更大，没必要先把它堆出来再比一次大小。
+func fileTreeEntryOps(before, after []contracts.File) []contracts.PatchOp {
+	previous := make(map[string]string, len(before))
+	for _, file := range before {
+		encoded, err := json.Marshal(file)
+		if err != nil {
+			return nil
+		}
+		previous[file.ID] = string(encoded)
+	}
+	index := make(map[string]int, len(after))
+	budget := 0
+	encodedAfter := make([]json.RawMessage, len(after))
+	for i, file := range after {
+		index[file.ID] = i
+		encoded, err := json.Marshal(file)
+		if err != nil {
+			return nil
+		}
+		encodedAfter[i] = encoded
+		budget += len(encoded)
+	}
+	// perOp 是 ops 信封的固定开销（domain + op + id + 引号与逗号）的保守估计。
+	const perOp = 96
+	used := 0
+	ops := make([]contracts.PatchOp, 0, len(after))
+	for _, file := range before {
+		if _, keep := index[file.ID]; keep {
+			continue
+		}
+		used += perOp + len(file.ID)
+		if used > budget {
+			return nil
+		}
+		ops = append(ops, contracts.PatchOp{Domain: contracts.DomainFiles, Op: contracts.PatchOpRemove, ID: file.ID})
+	}
+	for i, file := range after {
+		was, existed := previous[file.ID]
+		if existed && was == string(encodedAfter[i]) {
+			// 值与位置都没变：一条 op 都不发。
+			continue
+		}
+		used += perOp + len(file.ID) + len(encodedAfter[i])
+		if used > budget {
+			return nil
+		}
+		op := contracts.PatchOp{
+			Domain: contracts.DomainFiles, Op: contracts.PatchOpUpsert, ID: file.ID, Value: encodedAfter[i],
+		}
+		if !existed {
+			op.Position = contracts.PatchPositionIndexPrefix + strconv.Itoa(i)
+		}
+		ops = append(ops, op)
+	}
+	return ops
 }
 func fileVersion(data []byte) uint64 {
 	hash := sha256.Sum256(data)

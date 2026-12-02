@@ -1,0 +1,18 @@
+### host
+Linux 6.12.95+deb13-amd64 x86_64
+gcode-server v0.0.8-beta.0.20261126191637-ac87c8b29d2c commit=ac87c8b29d2c
+### provider（不打印 key）
+providers 1
+[('provider-MINS7GKAWLT2GLMJMLCSRGRFYP', '大碗饭', 'openai-chat', 'https://fun.zionlin.com', ['deepseek-v4.1-flash'], 'keyStored', 'keyLen', 38)]
+### 真实对话（deepseek-v4.1-flash）
+user | 1 blocks | [('text', '', '用一句话回答：这个宿主是否正在真实工作？')]
+assistant | 2 blocks | [('reasoning', '', 'The user asks: "Answer in one sentence: is this host really working?" I need to determine. Let me check the working dire'), ('tool', '', '')]
+assistant | 1 blocks | [('text', '', '是的——宿主正在真实运行：我刚刚在其 Linux 环境（`/opt/gcode/data/live-workspace`，Debian 内核 6.12.95）中实际执行了命令，并取得了真实的系统输出（`uname`、`pwd`、`ls` 的')]
+runs: [('completed', ''), ('completed', ''), ('completed', '')]
+revision: 111
+### 定时任务运行记录
+automations: [('live-interval', 'interval', True)]
+runs: [('completed', '2026-11-27T03:24:50.312517216+08:00'), ('completed', '2026-11-27T03:25:27.334950528+08:00')]
+### 服务状态
+active
+NRestarts=0

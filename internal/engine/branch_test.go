@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -157,6 +158,37 @@ func TestBranchIntoNewWorktreeTakesOwnCheckout(t *testing.T) {
 	actual, err := gitOutput(ctx, branch.CWD, "symbolic-ref", "--short", "HEAD")
 	if err != nil || actual != branch.Branch {
 		t.Fatalf("branch checkout does not carry its branch: %q, %v", actual, err)
+	}
+	const marker = "worktree-only.txt"
+	const content = "only this checkout"
+	if err := os.WriteFile(filepath.Join(branch.CWD, marker), []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+	request := contracts.SessionPathRequest{SessionID: branch.ID}
+	listing, err := core.ListSessionDirectory(ctx, request)
+	if err != nil || listing.Root != branch.CWD {
+		t.Fatalf("session listing used the wrong checkout: %+v %v", listing, err)
+	}
+	var found bool
+	for _, entry := range listing.Files {
+		if entry.Name == ".git" {
+			t.Fatal("session listing exposed the worktree's Git metadata marker")
+		}
+		if entry.Name == marker && entry.ReadOnly && entry.ProjectID == project.ID {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("file from the conversation worktree missing: %+v", listing.Files)
+	}
+	request.Path = marker
+	preview, err := core.PreviewSessionFile(ctx, request)
+	if err != nil || preview.Content != content {
+		t.Fatalf("session file preview = %+v %v", preview, err)
+	}
+	request.SessionID = parent.ID
+	if _, err := core.PreviewSessionFile(ctx, request); err == nil {
+		t.Fatal("parent conversation reached a file in another checkout")
 	}
 	parentAfter, _ := core.Snapshot(ctx)
 	for _, session := range parentAfter.Sessions {

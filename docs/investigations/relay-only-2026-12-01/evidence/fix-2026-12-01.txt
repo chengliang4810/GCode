@@ -1,0 +1,85 @@
+手机经中继复验“发送后不清空、回复流到手机”（2026-12-01 02:00–02:12，真机）
+============================================================================
+
+设备：MZUSYDUOMF5TDIU8（OPPO PDKM00，Android 12，adb 直连）
+宿主：wpocworx（wss://gcode.yixi.top:27656），工作目录 /opt/gcode/data/live-workspace
+中继：gcode-relay @ 162.14.111.215:27656
+
+## 1. 重打包与安装
+
+```console
+$ go build -o $TEMP/mygo.exe github.com/egoist/mygo/cmd/mygo
+$ JAVA_HOME=D:/dev/jdk17 \
+  CC=/d/dev/android-sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/windows-x86_64/bin/aarch64-linux-android24-clang.cmd \
+  GOOS=android GOARCH=arm64 CGO_ENABLED=1 mygo.exe build -platform android/arm64 ./mobile
+  √ Built GCode 0.0.8 in 6.2s
+    ../build/mobile/android/  gcode-0.0.8.aab 7.4 MB / gcode-0.0.8.apk 15.6 MB
+$ adb install -r build/mobile/android/gcode-0.0.8.apk
+  Success
+```
+
+- APK：16 339 923 字节，sha256 `67fde86654b6f698620f52a2982f40276acaa90657b1c70778d3b190102efe26`
+- 构建时间 01:55（本地），安装一次 `Success`
+
+## 2. 连接与列表（`phone-fix-sessions.png`）
+
+```console
+$ adb shell am start -a android.intent.action.VIEW \
+    -d "gcode://connect?host=wss%3A%2F%2Fgcode.yixi.top%3A27656%23wpocworx" dev.gcode.mobile
+```
+
+- 列表页标题下一行固定显示 `宿主 wpocworx`（§6.2 的修正生效）
+- 会话列表带模型名与相对时间（`deepseek-v4.1-flash, 36分 28秒`）
+- 中继计数：连接前 `{"streams":0,"frames":444}` → 连接后 `{"streams":1,"frames":477}`
+
+## 3. 打开会话（`phone-fix-transcript.png`）
+
+点第一条会话后立刻有完整历史（含上一轮的工具调用行与回复）。此时中继 `frames`
+继续增长（477 → 497），`streams=1`：这一次是带会话 scope 的订阅，正文来自它自己的
+首帧快照。
+
+## 4. 发送与回复（`phone-fix-typed.png` / `phone-fix-sent.png` / `phone-fix-reply.png`）
+
+输入手段仍是点系统键盘（`adb shell input text` 对 MyGo 自绘输入框无效）：
+
+- 键盘几何：q 行 y=1715、a 行 y=1859、z 行 y=2023、空格 y=2188；q=65, w=170, … p=1012
+  （本机实测坐标，与 `typetext.py` 的旧坐标相差 ≤ 20 px，本轮以实测为准）
+- 输入 `list the books`（`phone-fix-typed.png`），点发送
+
+时间线（中继 `frames`）：
+
+| 时刻 | healthz | 手机屏幕 |
+| --- | --- | --- |
+| 02:06 发送前 | `streams:1,frames:533` | 历史完整 |
+| 02:06 发送后 2 秒 | `streams:2,frames:545` | **历史仍在**，末尾多出“你 / list the books”（`phone-fix-sent.png`） |
+| 02:08 | `streams:2,frames:590` | 回复开始流式到达（Tool call 行） |
+| 02:09 | `streams:1,frames:597` | 回复完整：`$ python3 books.py list` + 三本书 + `Same three books as before …`（`phone-fix-reply.png`） |
+
+**没有任何一刻出现“这个对话还没有消息。”**——上一轮 §6.1 的缺陷在本轮未复现。
+
+## 5. 返回列表与重新进入（`phone-fix-back-list.png` / `phone-fix-reopen.png`）
+
+- 点“返回”：列表仍在，宿主名在，第一条会话时间变为 `3分 56秒`（刚活动）
+- 再点开同一会话：历史与刚产生的回复都在（`phone-fix-reopen.png`），不需要任何“重拉”
+
+## 6. 宿主侧核对（只读）
+
+```console
+$ ssh -i ~/.ssh/gcode_host root@gcode.yixi.top \
+    "cd /opt/gcode/data/live-workspace && ls -l books.py books.json && python3 books.py list"
+  -rw------- 1 gcode gcode  350 Dec  1 01:17 books.json
+  -rw------- 1 gcode gcode 4275 Dec  1 01:17 books.py
+  1  The Little Prince — Antoine  · available
+  2  Dune — Frank Herbert  · available
+  3  Neuromancer — William Gibson  · available
+
+3 books
+```
+
+与手机上的回复逐字一致；两个文件时间戳仍是 01:17，说明本轮任务只读、没有改动宿主数据。
+
+## 7. 本轮未覆盖
+
+- 长会话的 scoped 首帧体积（协议目标的外壳 + 尾部裁剪未实现，见 `docs/mobile-client.md` §6.5）
+- 新手机首次配对（§6.3，待决策）
+- 帧率：本轮不涉及，数字与判据仍见 `docs/requirements-host-mobile.md` §7
