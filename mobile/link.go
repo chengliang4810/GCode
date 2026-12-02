@@ -342,6 +342,32 @@ func (l *link) hydrate(sessionID string) error {
 	return firstErr
 }
 
+// refreshMetrics reads only the open conversation. The run.finished frame
+// omits the metrics domain to keep long turn histories off the event stream.
+func (l *link) refreshMetrics(ctx context.Context, sessionID string, version, requiredRevision uint64) {
+	l.mu.Lock()
+	client := l.client
+	active := l.streamVersion == version && len(l.scope) == 1 && l.scope[0] == sessionID
+	l.mu.Unlock()
+	if !active || client == nil {
+		return
+	}
+	metrics, err := client.ReadConversationMetrics(ctx, sessionID)
+	if err != nil {
+		return
+	}
+	l.mu.Lock()
+	active = l.client == client && l.streamVersion == version && len(l.scope) == 1 && l.scope[0] == sessionID
+	changed := active && metrics.Revision >= requiredRevision
+	if changed {
+		l.mirror.adoptMetrics(sessionID, metrics)
+	}
+	l.mu.Unlock()
+	if changed {
+		l.notify()
+	}
+}
+
 // watch points the subscription at one conversation, or at the list when
 // sessionID is empty. The host sends conversation bodies only to a subscriber
 // whose scope names them, and drops them from every other frame, so this is what
@@ -406,6 +432,9 @@ func (l *link) subscribe(sessionID string, version uint64) error {
 	}
 	l.notify()
 	go l.read(ctx, events, version)
+	if sessionID != "" {
+		go l.refreshMetrics(ctx, sessionID, version, 0)
+	}
 	return nil
 }
 
@@ -610,8 +639,7 @@ func pairingDialer(target hostTarget) remote.DialFunc {
 	return pairTunnelDialer(target)
 }
 
-// read folds every frame until the subscription ends. It is the only writer of
-// the projection while a connection is live.
+// read folds every frame until the subscription ends.
 func (l *link) read(ctx context.Context, events <-chan contracts.Event, version uint64) {
 	for {
 		select {
@@ -650,6 +678,7 @@ func (l *link) read(ctx context.Context, events <-chan contracts.Event, version 
 					l.historyReceived = l.scope[0]
 					changed = true
 				}
+				refreshMetrics := err == nil && event.Kind == "run.finished" && len(l.scope) == 1 && event.SessionID == l.scope[0]
 				if changed {
 					l.frames++
 				}
@@ -657,6 +686,9 @@ func (l *link) read(ctx context.Context, events <-chan contracts.Event, version 
 				l.mu.Unlock()
 				if changed || err != nil {
 					l.notify()
+				}
+				if refreshMetrics {
+					go l.refreshMetrics(ctx, event.SessionID, version, event.Revision)
 				}
 				continue
 			}

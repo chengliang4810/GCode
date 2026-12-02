@@ -16,10 +16,10 @@ import (
 
 // lazyDomains are the snapshot sections a phone reads on its own when it
 // opens a conversation. The shell snapshot carries sessions, groups and message
-// bodies only; runs, queue, background tasks, usage and metrics are lazy, and a phone
-// that never reads them has no status line, no queue and no speed to show.
+// bodies only. The conversation reads these sections when opened and reads
+// turn metrics again when a run finishes.
 var lazyDomains = []contracts.PatchDomain{
-	contracts.DomainMetrics, contracts.DomainRuns, contracts.DomainQueue, contracts.DomainBackgroundTasks,
+	contracts.DomainRuns, contracts.DomainQueue, contracts.DomainBackgroundTasks,
 	contracts.DomainContextUsage,
 }
 
@@ -31,12 +31,6 @@ var lazyDomains = []contracts.PatchDomain{
 // so a bad reply leaves the screens with what they already had.
 func (m *mirror) adoptDomain(domain contracts.PatchDomain, value json.RawMessage) error {
 	switch domain {
-	case contracts.DomainMetrics:
-		var metrics map[string]contracts.ConversationMetrics
-		if err := json.Unmarshal(value, &metrics); err != nil {
-			return fmt.Errorf("read metrics: %w", err)
-		}
-		m.state.Metrics = metrics
 	case contracts.DomainRuns:
 		var runs []contracts.Run
 		if err := json.Unmarshal(value, &runs); err != nil {
@@ -67,6 +61,22 @@ func (m *mirror) adoptDomain(domain contracts.PatchDomain, value json.RawMessage
 	return nil
 }
 
+func (m *mirror) adoptMetrics(sessionID string, snapshot contracts.ConversationMetricsSnapshot) {
+	if snapshot.Revision < m.metricsRevision {
+		return
+	}
+	m.metricsRevision = snapshot.Revision
+	value, ok := snapshot.Metrics[sessionID]
+	if !ok {
+		delete(m.state.Metrics, sessionID)
+		return
+	}
+	if m.state.Metrics == nil {
+		m.state.Metrics = make(map[string]contracts.ConversationMetrics)
+	}
+	m.state.Metrics[sessionID] = value
+}
+
 // transcriptLimit is how many of a conversation's newest messages the phone
 // builds into rows. The host still owns the whole transcript: this is a screen
 // budget, not a state budget, and it keeps one frame's row building bounded on
@@ -82,6 +92,10 @@ const transcriptLimit = 200
 // "clear" on the phone and "keep" on the desktop (docs/contracts.md §帧折叠).
 type mirror struct {
 	state contracts.Snapshot
+	// metricsRevision is the newest host revision whose metrics domain is held.
+	// It is separate from state.Revision because lazy domain reads do not advance
+	// the snapshot revision of the stream projection.
+	metricsRevision uint64
 	// text holds the append-only text of the blocks a host streams as
 	// message.delta frames. A delta carries no message body, so the buffer keeps
 	// the offsets straight and a retried reply cannot duplicate text.
@@ -128,6 +142,14 @@ func (m *mirror) apply(event contracts.Event) (bool, error) {
 	}
 	if !changed {
 		return false, nil
+	}
+	if event.Snapshot != nil {
+		// A snapshot can omit the metrics the scoped HTTP read just supplied.
+		if len(next.Metrics) == 0 || next.Revision < m.metricsRevision {
+			next.Metrics = m.state.Metrics
+		} else {
+			m.metricsRevision = next.Revision
+		}
 	}
 	m.state = next
 	// Patched or replaced message bodies are authoritative: dropping the pending

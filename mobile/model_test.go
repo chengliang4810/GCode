@@ -295,7 +295,7 @@ func TestMirrorKeepsTranscriptWhenTheFrameCarriesNoBodies(t *testing.T) {
 	}
 }
 
-// 外壳快照不带运行、排队、后台任务与计量：手机打开会话时单独拉这四个域，
+// 外壳快照不带运行、排队、后台任务与上下文占用：手机打开会话时单独拉这四个域，
 // 折进镜像。一个形状不对的回答整段拒收，留下的还是手机手里的值。
 func TestAdoptDomainFoldsTheFourLazyDomains(t *testing.T) {
 	m := newMirror()
@@ -311,12 +311,11 @@ func TestAdoptDomainFoldsTheFourLazyDomains(t *testing.T) {
 	if err := m.adoptDomain(contracts.DomainBackgroundTasks, mustJSON([]contracts.BackgroundTask{{ID: "b1", SessionID: "s1", Status: "running"}})); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.adoptDomain(contracts.DomainMetrics, mustJSON(map[string]contracts.ConversationMetrics{
-		"s1": {OwnTurns: map[string]contracts.ExecutionMetrics{
-			"t1": {Totals: contracts.ModelRequestTotals{DecodeTokens: 60, DecodeDuration: time.Second}},
-		}},
-	})); err != nil {
+	if err := m.adoptDomain(contracts.DomainContextUsage, json.RawMessage(`{"s1":{"tokens":30,"window":4000}}`)); err != nil {
 		t.Fatal(err)
+	}
+	if got := m.state.ContextUsage["s1"]; !got.HasWindow() || *got.Window != 4000 {
+		t.Fatalf("context usage did not reach the projection: %+v", got)
 	}
 	status := conversationStatusOf(m.state, "s1")
 	if !status.Running || !status.Since.Equal(started) {
@@ -341,6 +340,47 @@ func TestAdoptDomainRefusesAValueItCannotDecode(t *testing.T) {
 	}
 	if err := m.adoptDomain(contracts.DomainSettings, json.RawMessage(`{}`)); err == nil {
 		t.Fatal("a domain this phone does not read lazily was accepted")
+	}
+}
+
+func TestMirrorMetricsRejectsAnOlderRead(t *testing.T) {
+	m := newMirror()
+	m.state.Messages = map[string][]contracts.Message{"s1": {{
+		ID: "m1", SessionID: "s1", Role: "assistant", TurnID: "t1", Usage: contracts.Usage{OutputTokens: 20},
+	}}}
+	m.adoptMetrics("s1", contracts.ConversationMetricsSnapshot{Revision: 12, Metrics: map[string]contracts.ConversationMetrics{
+		"s1": {OwnTurns: map[string]contracts.ExecutionMetrics{
+			"t1": {Totals: contracts.ModelRequestTotals{DecodeTokens: 20, DecodeDuration: time.Second}},
+		}},
+	}})
+	m.adoptMetrics("s1", contracts.ConversationMetricsSnapshot{Revision: 11, Metrics: map[string]contracts.ConversationMetrics{
+		"s1": {OwnTurns: map[string]contracts.ExecutionMetrics{
+			"t1": {Totals: contracts.ModelRequestTotals{DecodeTokens: 2, DecodeDuration: time.Second}},
+		}},
+	}})
+	status := conversationStatusOf(m.state, "s1")
+	if !status.SpeedKnown || status.Speed != 20 {
+		t.Fatalf("older metrics read replaced newer speed: %+v", status)
+	}
+}
+
+func TestMirrorSnapshotKeepsOmittedMetrics(t *testing.T) {
+	m := newMirror()
+	m.state.Messages = map[string][]contracts.Message{"s1": {{
+		ID: "m1", SessionID: "s1", Role: "assistant", TurnID: "t1", Usage: contracts.Usage{OutputTokens: 20},
+	}}}
+	m.adoptMetrics("s1", contracts.ConversationMetricsSnapshot{Revision: 12, Metrics: map[string]contracts.ConversationMetrics{
+		"s1": {OwnTurns: map[string]contracts.ExecutionMetrics{
+			"t1": {Totals: contracts.ModelRequestTotals{DecodeTokens: 20, DecodeDuration: time.Second}},
+		}},
+	}})
+	snapshot := contracts.Snapshot{Revision: 13, Messages: m.state.Messages}
+	if _, err := m.apply(contracts.Event{Kind: "snapshot", Revision: 13, Snapshot: &snapshot}); err != nil {
+		t.Fatal(err)
+	}
+	status := conversationStatusOf(m.state, "s1")
+	if !status.SpeedKnown || status.Speed != 20 {
+		t.Fatalf("snapshot erased metrics read separately: %+v", status)
 	}
 }
 
