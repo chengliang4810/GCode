@@ -82,6 +82,7 @@ type accessNode struct {
 	Role    string          `json:"role"`
 	Label   string          `json:"label,omitempty"`
 	Value   string          `json:"value,omitempty"`
+	Current string          `json:"current,omitempty"`
 	States  []string        `json:"states,omitempty"`
 	Actions []string        `json:"actions,omitempty"`
 }

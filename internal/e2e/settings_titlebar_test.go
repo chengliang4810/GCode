@@ -19,6 +19,25 @@ func TestDesktopSettingsTitlebarSidebarMotion(t *testing.T) {
 				"--local", "--appearance", mode, "--width", "900", "--height", "600")
 			app.act("settings-nav-Appearance", "press", "")
 			app.waitKey("appearance-mode-dark")
+			app.capture("settings-current-page")
+			app.await("only the open settings page is marked current", func() error {
+				tree, err := app.client.tree()
+				if err != nil {
+					return err
+				}
+				appearance, err := tree.findKey("settings-nav-Appearance")
+				if err != nil {
+					return err
+				}
+				general, err := tree.findKey("settings-nav-General")
+				if err != nil {
+					return err
+				}
+				if appearance.Current != "page" || general.Current == "page" {
+					return fmt.Errorf("Appearance current=%q, General current=%q", appearance.Current, general.Current)
+				}
+				return nil
+			})
 			// The sidebar's first button already clears the platform's native controls.
 			minimumX := app.waitKey("sidebar-toggle").Bounds.X
 			openX := app.waitKey("settings-title").Bounds.X

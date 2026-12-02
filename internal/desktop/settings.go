@@ -104,7 +104,11 @@ func (a *App) settingsNavigation(c *ui.Context) {
 				if name == "Providers" || name == "Personalization" || name == "Files" {
 					ui.Spacer(c).Height(12)
 				}
-				b := controlNavButton(c.Key("settings-nav-"+section), tr(c, section), a.section == section).FillWidth()
+				active := a.section == section
+				b := controlNavButton(c.Key("settings-nav-"+section), tr(c, section), active).FillWidth()
+				if active {
+					b.Current(ui.CurrentPage)
+				}
 				b.Children(func() {
 					icon(c, settingsIcon(section), 18)
 					ui.Text(c, tr(c, section)).FontSize(design.TextSize(c, design.TextBase)).FontWeight(500)
