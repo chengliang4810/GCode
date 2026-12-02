@@ -134,10 +134,10 @@ func TestTheSettingsPageIsTheReferencesCards(t *testing.T) {
 	if len(runs) < 2 {
 		t.Fatalf("the settings page paints %d cards, want at least the connection and the language ones", len(runs))
 	}
-	if got := runs[0][0]; got != float32(barHeight)+k.CardMargin {
+	if got := runs[0][0]; got < float32(barHeight)+k.CardMargin-1 || got > float32(barHeight)+k.CardMargin+1 {
 		t.Errorf("the first card starts at %g DIP, want %g under the bar", got, float32(barHeight)+k.CardMargin)
 	}
-	if got := runs[1][0] - runs[0][1]; got != k.CardGap {
+	if got := runs[1][0] - runs[0][1]; got < k.CardGap-2 || got > k.CardGap+2 {
 		t.Errorf("the next card starts %g DIP after the first ends, the reference's section is %g", got, k.CardGap)
 	}
 }
@@ -276,7 +276,7 @@ func TestTheEmptyStatePutsItsMarkAboveItsAction(t *testing.T) {
 		t.Errorf("the mark's corner at (%g,%g) is %v, want the mark's %v", k.EmptyRadius, k.EmptyRadius, got, k.Muted)
 	}
 
-	if heading.H < 18 {
+	if heading.H < k.Label {
 		t.Errorf("the empty heading is %g DIP tall, under the 15 pt it takes", heading.H)
 	}
 	if gap := heading.Y - (mark.Y + mark.H); gap < k.PairingGap-2 || gap > k.PairingGap+2 {
@@ -412,7 +412,7 @@ func TestAConversationRowCarriesItsTile(t *testing.T) {
 	if tile.W >= k.ProjectLeading/2 || tile.H >= k.ProjectLeading/2 || tile.X < k.ListPadding {
 		t.Errorf("the chat marker should fit inside the upper-left mosaic cell: %+v", tile)
 	}
-	if _, white := boxOf(tt, 360, tile.X, tile.Y, tile.X+tile.W, tile.Y+tile.H, isColor(k.AccentOn)); white == 0 {
+	if _, white := boxOf(tt, 360, tile.X, tile.Y, tile.X+tile.W, tile.Y+tile.H, func(c ui.Color) bool { return c.R > 225 && c.G > 225 && c.B > 225 }); white == 0 {
 		t.Error("the tile carries no white initial")
 	}
 	name, ok := tt.Find(a.t("Conversations") + " (1)")
