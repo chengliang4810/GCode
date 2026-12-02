@@ -12,10 +12,49 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"gcode/internal/i18n"
 	"gcode/internal/mock"
 	"gcode/internal/relay"
 	"gcode/internal/remote"
 )
+
+func TestPairingNoticeStaysInTheFormAndRestoresSettingsNotice(t *testing.T) {
+	a := newApp()
+	a.language = i18n.English
+	a.screen = screenSettings
+	a.notice = "The selected host is reconnecting."
+	a.startPairing()
+	a.connect()
+
+	want := a.t("Enter the host address: wss://relay.example:27656#host-id, or https://host.example:27655 for a direct debug connection.")
+	if a.phone.pairingNotice != want || a.notice != "The selected host is reconnecting." {
+		t.Fatalf("empty address notice = %q, global notice = %q, want form-only validation", a.phone.pairingNotice, a.notice)
+	}
+
+	tt := build(t, a)
+	if !tt.HasText(want) {
+		t.Fatalf("pairing form does not show its validation notice: %v", tt.Texts())
+	}
+
+	a.phone.panelOpen = false
+	tt = build(t, a)
+	if tt.HasText(want) || !tt.HasText("The selected host is reconnecting.") {
+		t.Fatalf("closing pairing leaked the form notice or lost the Settings notice: %v", tt.Texts())
+	}
+
+	a.startPairing()
+	if a.phone.pairingNotice != "" || a.notice != "The selected host is reconnecting." {
+		t.Fatalf("new pairing form retained a notice: form=%q global=%q", a.phone.pairingNotice, a.notice)
+	}
+	a.host = "https://host.example:27655"
+	a.connect()
+	if got := a.phone.pairingNotice; got != a.t("This phone is not paired with this host: enter the pairing code the host shows you.") {
+		t.Fatalf("corrected address notice = %q", got)
+	}
+	if a.notice != "The selected host is reconnecting." {
+		t.Fatalf("correcting the form changed the global Settings notice: %q", a.notice)
+	}
+}
 
 func TestMobileRePairingReplacesTheRouteForTheSameDevice(t *testing.T) {
 	const oldRoute = "https://desktop.example:27655"
@@ -167,8 +206,8 @@ func TestMobileDevicesKeepIndependentBindingsAndRestoreSelection(t *testing.T) {
 			phone.relayPassword = "wrong-password"
 			tt.ClickAt(connect.X+connect.W/2, connect.Y+connect.H/2)
 			tt.Frame()
-			if phone.notice != phone.t("Enter or update the relay access password.") || phone.code != code || len(phone.devices()) != 0 {
-				t.Fatalf("wrong password did not leave the invitation ready to retry: %q", phone.notice)
+			if phone.phone.pairingNotice != phone.t("Enter or update the relay access password.") || phone.code != code || len(phone.devices()) != 0 {
+				t.Fatalf("wrong password did not leave the invitation ready to retry: %q", phone.phone.pairingNotice)
 			}
 			phone.relayPassword = password
 		}

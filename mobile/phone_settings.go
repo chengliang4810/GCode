@@ -32,14 +32,15 @@ const (
 )
 
 type phoneUI struct {
-	panelOpen bool
-	panel     phonePanel
-	deviceID  string
-	name      string
-	locale    string
-	prefs     phonePreferences
-	prefsMu   sync.Mutex
-	prefsRev  atomic.Uint64
+	panelOpen     bool
+	panel         phonePanel
+	deviceID      string
+	name          string
+	locale        string
+	prefs         phonePreferences
+	prefsMu       sync.Mutex
+	prefsRev      atomic.Uint64
+	pairingNotice string
 }
 
 type phonePreferences struct {
@@ -140,6 +141,9 @@ func (a *app) savePhonePreferences() {
 }
 
 func (a *app) showPanel(panel phonePanel) {
+	if panel == panelPair {
+		a.phone.pairingNotice = ""
+	}
 	a.phone.panel = panel
 	a.phone.panelOpen = true
 	if panel == panelPick || panel == panelManage {
@@ -152,9 +156,14 @@ func (a *app) startPairing() {
 	if a.busy {
 		return
 	}
-	a.host, a.code, a.notice, a.relayPassword = "", "", "", ""
+	a.host, a.code, a.relayPassword = "", "", ""
 	a.inviteAddress, a.inviteName = "", ""
 	a.showPanel(panelPair)
+}
+
+func (a *app) closePairingPanel() {
+	a.phone.pairingNotice = ""
+	a.phone.panelOpen = false
 }
 
 func (a *app) deviceCenter(c *ui.Context, k tokens, fallback string) {
@@ -287,6 +296,9 @@ func (a *app) panelTitle() string {
 }
 
 func (a *app) phoneSheet(c *ui.Context, k tokens) {
+	if !a.phone.panelOpen {
+		a.phone.pairingNotice = ""
+	}
 	title := a.panelTitle()
 	_, height := c.Size()
 	_, _, safeBottom, _ := c.SafeArea()
@@ -296,7 +308,13 @@ func (a *app) phoneSheet(c *ui.Context, k tokens) {
 			Background(k.Page).Radius(k.CardRadius, k.CardRadius, 0, 0)
 		ui.Column(c).Fill().Padding(0, 0, min(safeBottom, height*0.25), 0).Children(func() {
 			phoneBar(c, k, barOptions{Title: title, Trailing: func() {
-				barEntry(c, k, barEntryOptions{Label: a.t("Done"), OnClick: func() { a.phone.panelOpen = false }})
+				barEntry(c, k, barEntryOptions{Label: a.t("Done"), OnClick: func() {
+					if a.phone.panel == panelPair {
+						a.closePairingPanel()
+						return
+					}
+					a.phone.panelOpen = false
+				}})
 			}})
 			ui.Scroll(c.Key(a.phone.panel)).Fill().Children(func() {
 				ui.Column(c).FillWidth().Padding(k.CardMargin).Gap(k.Gap).Children(func() {

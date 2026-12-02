@@ -137,8 +137,8 @@ func (a *app) connectionCard(c *ui.Context, k tokens) {
 		ui.Column(c).Padding(k.Gap, 0, k.Gap, 0).Children(func() {
 			primaryRow(c, k, actionOptions{Label: label, Glyph: icon("remote-server"), Disabled: a.busy || a.scanningPairingCode, OnClick: a.connect})
 		})
-		if a.notice != "" {
-			cardNote(c, k, a.notice, k.Muted)
+		if a.phone.pairingNotice != "" {
+			cardNote(c, k, a.phone.pairingNotice, k.Muted)
 		}
 	})
 }

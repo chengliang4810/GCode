@@ -95,7 +95,7 @@ func TestInvalidPairingClipboardPreservesManualFields(t *testing.T) {
 		if a.host != "wss://relay.example#working" || a.code != "previous-code" {
 			t.Fatalf("invalid clipboard unexpectedly changed manual fields")
 		}
-		if a.notice == "" || strings.Contains(a.notice, raw) {
+		if a.phone.pairingNotice == "" || strings.Contains(a.phone.pairingNotice, raw) {
 			t.Fatalf("expected a safe, actionable notice for invalid clipboard")
 		}
 	}

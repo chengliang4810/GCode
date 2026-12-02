@@ -12,7 +12,8 @@ func (a *app) scanInvitation() {
 	if scan == nil || a.scanningPairingCode || a.busy {
 		return
 	}
-	a.scanningPairingCode, a.notice = true, ""
+	a.scanningPairingCode = true
+	a.phone.pairingNotice = ""
 	labels := mobileqrscan.Labels{
 		Title:  a.t("Scan pairing QR code"),
 		Hint:   a.t("Point the camera at the GCode pairing QR code."),
@@ -29,9 +30,9 @@ func (a *app) scanInvitation() {
 			}
 			switch {
 			case errors.Is(err, mobileqrscan.ErrPermission):
-				a.notice = a.t("Camera access is denied. Allow camera access in Android settings or paste the pairing link.")
+				a.phone.pairingNotice = a.t("Camera access is denied. Allow camera access in Android settings or paste the pairing link.")
 			case err != nil:
-				a.notice = a.t("Could not open the pairing scanner. You can paste the pairing link.")
+				a.phone.pairingNotice = a.t("Could not open the pairing scanner. You can paste the pairing link.")
 			case link != "":
 				a.prefillPairingLink(link)
 			}

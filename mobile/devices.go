@@ -401,15 +401,11 @@ func (a *app) connect() {
 	if a.busy {
 		return
 	}
+	a.phone.pairingNotice = ""
 	address := strings.TrimSpace(a.host)
-	if address == "" {
-		a.notice = a.t("Enter the relay address, for example wss://relay.example:27656#host-id")
-		a.repaint()
-		return
-	}
 	target, err := parseTarget(address)
 	if err != nil {
-		a.notice = a.describe(err)
+		a.phone.pairingNotice = a.describe(err)
 		a.repaint()
 		return
 	}
@@ -426,12 +422,12 @@ func (a *app) connect() {
 				return
 			}
 		} else {
-			a.notice = a.t("This phone is not paired with this host: enter the pairing code the host shows you.")
+			a.phone.pairingNotice = a.t("This phone is not paired with this host: enter the pairing code the host shows you.")
 			a.repaint()
 			return
 		}
 	}
-	a.busy, a.notice = true, ""
+	a.busy = true
 	a.repaint()
 	l := newLink()
 	a.deviceWork(func() {
@@ -455,7 +451,7 @@ func (a *app) connect() {
 					a.bindings = saved
 					a.code = ""
 				}
-				a.notice = a.describe(err)
+				a.phone.pairingNotice = a.describe(err)
 				return
 			}
 			a.bindings = saved
@@ -463,7 +459,7 @@ func (a *app) connect() {
 			a.replaceLink(address, l)
 			a.restoreDeviceView()
 			if a.phone.panel == panelPair {
-				a.phone.panelOpen = false
+				a.closePairingPanel()
 			}
 		})
 	})

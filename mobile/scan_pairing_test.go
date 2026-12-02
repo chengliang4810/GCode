@@ -40,7 +40,7 @@ func TestPairingScannerDenialAndCancel(t *testing.T) {
 		if app.scanningPairingCode || app.host != "https://device.example" {
 			t.Fatal("scanner cancel or denial changed the existing draft")
 		}
-		if (app.notice != "") != (err != nil) {
+		if (app.phone.pairingNotice != "") != (err != nil) {
 			t.Fatal("camera permission denial was not reported")
 		}
 	}
