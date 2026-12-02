@@ -115,17 +115,22 @@ func TestDesktopLocalProjectNewConversation(t *testing.T) {
 			target := projects["target-project"]
 			rowKey := "sidebar-project-row:" + target.ID
 			actionKey := "sidebar-project-new-conversation:" + target.ID
-			assertAbsent := func() {
-				t.Helper()
+			input := app.waitKey("input")
+			if err := app.client.call("input", map[string]any{"events": []map[string]any{{
+				"type": "pointerMove", "x": input.Bounds.X + input.Bounds.Width/2, "y": input.Bounds.Y + input.Bounds.Height/2,
+			}}}, nil); err != nil {
+				t.Fatal(err)
+			}
+			app.await("new conversation action stays hidden away from its project row", func() error {
 				tree, err := app.client.tree()
 				if err != nil {
-					t.Fatal(err)
+					return err
 				}
 				if _, err := tree.findKey(actionKey); err == nil {
-					t.Fatal("new-conversation action visible without project hover")
+					return fmt.Errorf("new-conversation action visible without project hover")
 				}
-			}
-			assertAbsent()
+				return nil
+			})
 			hover := func() accessNode {
 				t.Helper()
 				row := app.waitKey(rowKey)
