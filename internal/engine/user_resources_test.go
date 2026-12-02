@@ -41,6 +41,40 @@ func saveResource(t *testing.T, core *Engine, kind string, resource *contracts.R
 	}
 }
 
+func TestUserSkillImportName(t *testing.T) {
+	for _, tc := range []struct {
+		label, content, name, wantName, wantDescription string
+	}{
+		{"YAML metadata", "\ufeff---\r\n  name: \"original: name\" # comment\r\n  description: >\r\n    First line\r\n    continued.\r\n---\r\n# Body", "", "original: name", "First line continued."},
+		{"missing name", "---\n description: Still available\n---\n", "", "original-folder", "Still available"},
+		{"invalid YAML", "---\nname: [unfinished\n---\n", "", "original-folder", ""},
+		{"manual override", "---\nname: original-name\n---\n", "Manually named", "Manually named", ""},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			core, _ := resourceCore(t)
+			source := filepath.Join(t.TempDir(), "original-folder")
+			if err := os.Mkdir(source, 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(source, "SKILL.md"), []byte(tc.content), 0600); err != nil {
+				t.Fatal(err)
+			}
+			saveResource(t, core, "resource.skill.import", &contracts.ResourceInput{
+				Skill: &contracts.UserSkill{ID: "skill-generated", Name: tc.name, Enabled: true}, ImportPath: source,
+			})
+			snapshot, err := core.Snapshot(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			skill := snapshot.UserResources.Skills[0]
+			if skill.Name != tc.wantName || skill.Description != tc.wantDescription {
+				t.Fatalf("imported name and description = %q, %q; want %q, %q",
+					skill.Name, skill.Description, tc.wantName, tc.wantDescription)
+			}
+		})
+	}
+}
+
 func TestUserSkillImportEditToggleAndDelete(t *testing.T) {
 	core, root := resourceCore(t)
 	source := t.TempDir()

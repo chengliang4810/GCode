@@ -21,6 +21,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/mcp"
+	"gcode/internal/plugins"
 	"gcode/internal/storage"
 )
 
@@ -265,14 +266,14 @@ func (e *Engine) resourceCommandLocked(command contracts.Command) error {
 				return err
 			}
 			skill.Content, skill.Files = string(data["SKILL.md"]), files
-			if skill.Name == "" {
-				skill.Name = skillMetadata(skill.Content, "name")
+			if skill.Name == "" || skill.Description == "" {
+				name, description := skillImportMetadata(source, skill.Content)
 				if skill.Name == "" {
-					skill.Name = skill.ID
+					skill.Name = name
 				}
-			}
-			if skill.Description == "" {
-				skill.Description = skillMetadata(skill.Content, "description")
+				if skill.Description == "" {
+					skill.Description = description
+				}
 			}
 			apply = func() (func(bool), error) { return e.replaceSkillDirectory(skill.ID, data) }
 		} else {
@@ -444,20 +445,16 @@ func (e *Engine) resourceCommandLocked(command contracts.Command) error {
 	return nil
 }
 
-func skillMetadata(content, key string) string {
-	lines := strings.Split(content, "\n")
-	if len(lines) == 0 || strings.TrimSpace(lines[0]) != "---" {
-		return ""
+func skillImportMetadata(source, content string) (name, description string) {
+	// Import only uses the text fields, even if other plugin metadata fails validation.
+	parsed, _ := plugins.ParseMarkdownText(content, filepath.Join(source, "SKILL.md"))
+	name, _ = parsed.Frontmatter["name"].(string)
+	description, _ = parsed.Frontmatter["description"].(string)
+	name = strings.TrimSpace(name)
+	if name == "" {
+		name = filepath.Base(filepath.Clean(source))
 	}
-	for _, line := range lines[1:] {
-		if strings.TrimSpace(line) == "---" {
-			break
-		}
-		if value, ok := strings.CutPrefix(line, key+":"); ok {
-			return strings.Trim(strings.TrimSpace(value), `"'`)
-		}
-	}
-	return ""
+	return name, strings.TrimSpace(description)
 }
 
 func readSkillImport(source string) (map[string][]byte, []string, error) {
