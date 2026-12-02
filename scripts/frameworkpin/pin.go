@@ -21,11 +21,11 @@ import (
 const (
 	ModulePath      = "github.com/egoist/mygo"
 	UpstreamVersion = "v0.10.0"
-	Revision        = "rcode-native-ui.35"
+	Revision        = "rcode-native-ui.36"
 	Replacement     = "./third_party/mygo"
 	UpstreamSum     = "h1:HpLUrlh6WES+4VYbz5K0TvUSw/v8PSdjT/ttiUYrBFM="
 
-	ExpectedTreeSHA256 = "60abcee582588f8b537fa5c0161147ecb027fc0b3bd94df5f7910ce250366494"
+	ExpectedTreeSHA256 = "8bdaf40a67d0cea1d641ba3bfa8816d958d8c8ca5a93045c03afb55fef959b2b"
 )
 
 // patchChain lists the reviewed local patches in application order over
@@ -54,8 +54,11 @@ var patchChain = []Patch{
 	{Path: "patches/mygo-v0.10.0-24-list-state-a11y-guard.patch", SHA256: "374af148dc024bf82fe0b916f412684963747b0fa4cbee7d64678d17b1dbbe29"},
 	{Path: "patches/mygo-v0.10.0-25-performance-lifetimes.patch", SHA256: "03112e738ae79300d129f403bc7c5bd45df85d1a7108792e39400c785405f8b9"},
 	{Path: "patches/mygo-v0.10.0-26-surface-resize-frame.patch", SHA256: "d5c38a7596207bbbc561c168904bea3e49fec7468e9609303d6a84f66e6e1b39"},
-	{Path: "patches/mygo-v0.10.0-sidebar-nonsticky-headers.patch", SHA256: "31ce5b1bd26386e049c6759837c34e230d18b22278dcd77e4aadcbe115981964"},
-	{Path: "patches/mygo-v0.10.0-30-merge-truncated-tooltip.patch", SHA256: "6ad97333463189fbcf335ec40efe7b0b5463e7bcd91373452947aaeb5a05b42b"},
+	{Path: "patches/mygo-v0.10.0-27-android-navigation-theme.patch", SHA256: "183e18f2cfee1f1df7d758cb6be2af443c4945641b001894be4a1883d44d1a76"},
+	{Path: "patches/mygo-v0.10.0-28-overlay-back-key.patch", SHA256: "0e39135183a00d93e94a26f18d3bd7fa8480dcbf7a303e63200a9d7ef9f97e0f"},
+	{Path: "patches/mygo-v0.10.0-29-android-apk-abi-filters.patch", SHA256: "81e61cb284f0684e7f5cb4e7b361ec5ccd5bb14405128b017f9b06866f85e3e2"},
+	{Path: "patches/mygo-v0.10.0-sidebar-nonsticky-headers.patch", SHA256: "393e7280ca43283d32f0efe364236c5dbf43d4251e533b01974b87a91c1e07e0"},
+	{Path: "patches/mygo-v0.10.0-30-merge-truncated-tooltip.patch", SHA256: "45d3412d16aaf497e0671a5e22a65b0bd6aa8ef540e70198c07130f8705236a9"},
 }
 
 type Patch struct {

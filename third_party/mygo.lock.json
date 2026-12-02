@@ -3,9 +3,9 @@
   "module": "github.com/egoist/mygo",
   "upstreamVersion": "v0.10.0",
   "upstreamSum": "h1:HpLUrlh6WES+4VYbz5K0TvUSw/v8PSdjT/ttiUYrBFM=",
-  "revision": "rcode-native-ui.35",
+  "revision": "rcode-native-ui.36",
   "sourceDir": "third_party/mygo",
-  "treeSha256": "60abcee582588f8b537fa5c0161147ecb027fc0b3bd94df5f7910ce250366494",
+  "treeSha256": "8bdaf40a67d0cea1d641ba3bfa8816d958d8c8ca5a93045c03afb55fef959b2b",
   "fileCount": 3051,
   "patches": [
     {
@@ -101,12 +101,24 @@
       "sha256": "d5c38a7596207bbbc561c168904bea3e49fec7468e9609303d6a84f66e6e1b39"
     },
     {
+      "path": "patches/mygo-v0.10.0-27-android-navigation-theme.patch",
+      "sha256": "183e18f2cfee1f1df7d758cb6be2af443c4945641b001894be4a1883d44d1a76"
+    },
+    {
+      "path": "patches/mygo-v0.10.0-28-overlay-back-key.patch",
+      "sha256": "0e39135183a00d93e94a26f18d3bd7fa8480dcbf7a303e63200a9d7ef9f97e0f"
+    },
+    {
+      "path": "patches/mygo-v0.10.0-29-android-apk-abi-filters.patch",
+      "sha256": "81e61cb284f0684e7f5cb4e7b361ec5ccd5bb14405128b017f9b06866f85e3e2"
+    },
+    {
       "path": "patches/mygo-v0.10.0-sidebar-nonsticky-headers.patch",
-      "sha256": "31ce5b1bd26386e049c6759837c34e230d18b22278dcd77e4aadcbe115981964"
+      "sha256": "393e7280ca43283d32f0efe364236c5dbf43d4251e533b01974b87a91c1e07e0"
     },
     {
       "path": "patches/mygo-v0.10.0-30-merge-truncated-tooltip.patch",
-      "sha256": "6ad97333463189fbcf335ec40efe7b0b5463e7bcd91373452947aaeb5a05b42b"
+      "sha256": "45d3412d16aaf497e0671a5e22a65b0bd6aa8ef540e70198c07130f8705236a9"
     }
   ]
 }

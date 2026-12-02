@@ -121,6 +121,33 @@ func TestBackGestureCommits(t *testing.T) {
 	}
 }
 
+// Android asks whether Escape was taken before deciding to leave the app.
+// An overlay's shortcut must claim that key as well as dismissing on the
+// next frame.
+func TestSystemBackIsTakenByOverlayEscape(t *testing.T) {
+	open := true
+	tt := coreNewTester(func(c *context) {
+		if open {
+			coreOverlay(c, func() {
+				if coreBox(c).Fill().Modal().OverlayShortcut(0, KeyEscape) {
+					open = false
+				}
+			})
+		}
+	}, 400, 400)
+	tt.Frame()
+	if !tt.rt.keyDown(0, KeyEscape, false) {
+		t.Error("system back was reported unhandled with an Escape overlay")
+	}
+	tt.Frame()
+	if open {
+		t.Fatal("system back did not dismiss the overlay")
+	}
+	if tt.rt.keyDown(0, KeyEscape, false) {
+		t.Fatal("system back stayed handled after the overlay closed")
+	}
+}
+
 // A tap while something springs back doesn't leave it stretched.
 func TestTapCatchingBounceLetsItGo(t *testing.T) {
 	defer func(k overscroll) { overscrollKind = k }(overscrollKind)

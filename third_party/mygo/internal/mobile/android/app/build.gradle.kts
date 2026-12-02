@@ -15,6 +15,10 @@ android {
         applicationId = prop("mygoApplicationId") ?: "dev.mygo.app"
         minSdk = (prop("mygoMinSdk") ?: "26").toInt()
         targetSdk = 36
+        // Plugins may bundle libraries for ABIs without a Go entry point.
+        prop("mygoAbis")?.split(',')?.filter(String::isNotEmpty)?.let { abis ->
+            ndk { abiFilters += abis }
+        }
         versionCode = (prop("mygoVersionCode") ?: "1").toInt()
         versionName = prop("mygoVersionName") ?: "1.0"
         manifestPlaceholders["mygoAppName"] = prop("mygoAppName") ?: "MyGo"

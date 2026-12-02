@@ -31,6 +31,10 @@
 | 21 | [列表无障碍防护](../patches/mygo-v0.10.0-24-list-state-a11y-guard.patch) | 保护列表状态释放后的无障碍读取。 |
 | 22 | [性能与输入订阅](../patches/mygo-v0.10.0-25-performance-lifetimes.patch) | 富文本显示正文与精确内容高度按文本版本、排版及组合状态缓存；跨段选择复用不变 spans 与拖拽工作 map；新增只因指针按下而唤醒构建的 InputPressActivity，完整 InputActivity 保留 tooltip 移动语义。新增只读 ScrolledBounds 用于自然高度表格的同帧可见行定位，保持 Bounds 语义；固定无边框 panel 的 WM_WINDOWPOSCHANGING 自行按 DPI 执行显式尺寸约束，避免 DefWindowProc 系统最小高度钳制，普通/可 resize 窗口保留原路由；包含生成 API、新回归与 `.30` 身份。 |
 | 23 | [表面尺寸补帧](../patches/mygo-v0.10.0-26-surface-resize-frame.patch) | Surface 尺寸变化后，在第一帧的 `FrameCallback` 里再请求一帧：Android 的缓冲区随 Surface 调整，尺寸变化当刻的那一帧可能未被接受，此前要一次触摸才重绘（横屏首帧黑屏）。身份升级为 `.31`；真机证据见 `docs/investigations/mobile-rotation-fix-2026-12-01/`。 |
+| 24 | [Android 导航栏主题](../patches/mygo-v0.10.0-27-android-navigation-theme.patch) | 将工作树已有的导航栏对比度开关、原生主题及回归纳入源码锁。 |
+| 25 | [浮层返回键](../patches/mygo-v0.10.0-28-overlay-back-key.patch) | 将工作树已有的 Android 返回键与浮层路由修复及回归纳入源码锁。 |
+| 26 | [Android 安装包架构筛选](../patches/mygo-v0.10.0-29-android-apk-abi-filters.patch) | APK 按实际构建 Go 库的架构打包，避免原生插件单独声明无法启动的架构。身份升级为 `.32`。 |
+
 
 | 24 | [侧栏列表标题随内容滚动](../patches/mygo-v0.10.0-sidebar-nonsticky-headers.patch) | 将主线 `5caf852a` 的列表变更纳入源码锁：仅设置 `NonStickyHeaders` 的列表取消标题吸顶。身份升级为 `.33`。 |
 
@@ -53,6 +57,9 @@ go tool mygo vet .
 ```
 
 ## 验证
+
+2026-12-02：从校验通过的 v0.10.0 模块重放 26 项补丁，得到 `rcode-native-ui.32` 的 3,051 个文件和树指纹
+`a765c07abb8bb5b20fc632c1c6c1324605962addd4bf878993ee8124617c4970`，与当前源码锁一致。
 
 2026-12-01：23 项补丁从 Go 模块校验通过的 v0.10.0 zip 逐项 `git apply --check` 与应用，
 重建 3,051 个文件，树指纹 `c59fa3cabfbb308e49684c4a8013292e619b046d0930b4f54f6939511fdd3195`

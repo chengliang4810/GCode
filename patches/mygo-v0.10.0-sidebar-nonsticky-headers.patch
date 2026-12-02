@@ -6,8 +6,8 @@ index a893e84e..d2b29028 100644
  // These values are also recorded in the executable's Go linker settings.
  // Development builds keep sourcePatchSHA256 empty; release verification rejects
  // such builds and requires the complete fixed identity.
--var sourcePatchRevision = "rcode-native-ui.31"
-+var sourcePatchRevision = "rcode-native-ui.33"
+-var sourcePatchRevision = "rcode-native-ui.32"
++var sourcePatchRevision = "rcode-native-ui.34"
  var sourcePatchSHA256 string
  var sourcePatchIdentity string
  
@@ -15,8 +15,8 @@ index a893e84e..d2b29028 100644
  }
  
  func init() {
--	if sourcePatchRevision != "rcode-native-ui.31" {
-+	if sourcePatchRevision != "rcode-native-ui.33" {
+-	if sourcePatchRevision != "rcode-native-ui.32" {
++	if sourcePatchRevision != "rcode-native-ui.34" {
  		panic("mygo: unexpected local patch revision: " + sourcePatchRevision)
  	}
  	if sourcePatchSHA256 != "" {

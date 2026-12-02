@@ -352,6 +352,8 @@ export interface AndroidConfig {
   adaptiveIcon?: AndroidAdaptiveIcon;
   /** The color of the screen the system shows while the app starts, as `#102030` (default: the theme's). */
   splash?: string;
+  /** Let the app supply the three-button navigation bar background on Android 10 and later (default: `false`). */
+  disableNavigationBarContrast?: boolean;
 }
 
 /** An icon of two layers. */

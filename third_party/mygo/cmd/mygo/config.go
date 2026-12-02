@@ -321,6 +321,9 @@ type Android struct {
 	// Splash is the color of the screen the system shows while the app
 	// starts, as "#102030" (default: the theme's).
 	Splash string `json:"splash"`
+	// DisableNavigationBarContrast lets app content supply the background
+	// for the three-button navigation bar on Android 10 and later.
+	DisableNavigationBarContrast bool `json:"disableNavigationBarContrast"`
 }
 
 // AndroidAdaptiveIcon is an icon of two layers.
