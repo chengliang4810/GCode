@@ -53,8 +53,7 @@ type modelSettingsState struct {
 }
 
 func (a *App) customProviderSettings(c *ui.Context) {
-	ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Margin(8, 0, 0, 0).Children(func() {
-		ui.Text(c, tr(c, "Manage custom model providers for use in chat.")).Grow(1).MinWidth(0).TextColor(a.palette.Muted).FontSize(design.TextSize(c, design.TextBase))
+	ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Justify(ui.End).Margin(8, 0, 0, 0).Children(func() {
 		iconButton(c.Key("refresh-providers"), "refresh", tr(c, "Refresh providers")).Shrink(0).
 			OnClick(func() { a.dispatch(contracts.Command{Kind: "providers.refresh"}) })
 		buttonWithIcon(c.Key("import-provider"), tr(c, "Import provider"), "document", buttonSecondary).Shrink(0).

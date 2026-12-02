@@ -1149,7 +1149,6 @@
   "Edit MCP server": "编辑 MCP 服务器",
   "Edit command": "编辑命令",
   "Edit hook": "编辑钩子",
-  "Manage custom model providers for use in chat.": "管理自定义模型供应商，配置后可在聊天时选择使用。",
   "Custom providers": "自定义供应商",
   "API format": "API 格式",
   "Model list": "模型列表",
