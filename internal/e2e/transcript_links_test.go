@@ -415,8 +415,8 @@ tablet.addEventListener('change', updateRoute);
 			app.act("expand-workspace", "press", "")
 			mobileKey := app.awaitKeyPrefix("browser-mobile:")
 			for _, device := range []struct{ label, hash string }{
-				{"iPhone 13 / 14 · 390 × 844", "#phone"},
-				{"iPad Air 11″ · 820 × 1180", "#tablet"},
+				{"iPhone 13 / 14 (390 × 844)", "#phone"},
+				{"iPad Air 11″ (820 × 1180)", "#tablet"},
 				{"Desktop viewport", "#desktop"},
 			} {
 				app.act(mobileKey, "press", "")
