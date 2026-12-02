@@ -407,10 +407,13 @@ func TestSettingsEditorSaveFailureRetainsDraft(t *testing.T) {
 			if err := tt.Click("Save"); err != nil {
 				t.Fatal(err)
 			}
-			if app.errorText == "" {
-				t.Fatal("settings failure not shown")
-			}
 			if page == "Hooks" {
+				if app.capabilityUI.editorError == "" || app.errorText != "" {
+					t.Fatal("hook save error was not scoped to the editor")
+				}
+				if _, ok := tt.AccessByRole(ui.RoleAlert, app.capabilityUI.editorError); !ok {
+					t.Fatal("hook save error is not shown in the editor")
+				}
 				if !app.capabilityUI.hookOpen || app.capabilityUI.hook.Name != "Keep this hook" || app.capabilityUI.hook.Command != "echo retained" {
 					t.Fatal("hook draft lost after failure")
 				}
@@ -418,6 +421,9 @@ func TestSettingsEditorSaveFailureRetainsDraft(t *testing.T) {
 					t.Fatal("failed hook projected as persisted")
 				}
 			} else {
+				if app.errorText == "" {
+					t.Fatal("subagent settings failure not shown")
+				}
 				if !app.runtimeUI.subagentOpen || app.runtimeUI.subagent.Name != "Keep this agent" || app.runtimeUI.subagent.Prompt != "Do not lose this draft." {
 					t.Fatal("subagent draft lost after failure")
 				}
