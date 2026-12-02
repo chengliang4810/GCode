@@ -439,6 +439,9 @@ func TestSubagentFooterWrapAndStop(t *testing.T) {
 			if usage.Y != timing.Y || timing.X+timing.W > usage.X {
 				t.Fatalf("time and usage should stay together: time=%+v usage=%+v", timing, usage)
 			}
+			if gap := stop.X - (usage.X + usage.W); gap < 5.5 || gap > 6.5 {
+				t.Fatalf("metrics should align right beside stop at %d: usage=%+v stop=%+v", width, usage, stop)
+			}
 			if width < 720 && timing.Y < model.Y+model.H {
 				t.Fatalf("time and usage should wrap below the model: model=%+v time=%+v", model, timing)
 			}

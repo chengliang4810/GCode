@@ -198,7 +198,11 @@ func (a *App) subagentTranscriptFooter(c *ui.Context, session contracts.Session)
 		ui.Row(c).Grow(1).MinWidth(0).Wrap().Gap(design.Metrics().Gap).AlignItems(ui.Center).Children(func() {
 			ui.Text(c.Key("subagent-model:"+session.ID), label).MaxWidthPercent(100).Wrap().
 				FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Muted)
-			a.conversationMetricsView(c, session.ID)
+			if stats := a.metricsFor(session.ID, ""); metricsAvailable(stats) {
+				ui.Row(c.Key("subagent-metrics:" + session.ID)).MinWidth(0).MarginStart(ui.Auto).Children(func() {
+					a.metricsGroup(c, "conversation-metrics:"+session.ID, stats, false)
+				})
+			}
 		})
 		if session.Status == contracts.Working || session.Status == contracts.AwaitingInput {
 			a.controlStopButton(c.Key("subagent-stop:"+session.ID), tr(c, "Stop response in ")+session.Title).
