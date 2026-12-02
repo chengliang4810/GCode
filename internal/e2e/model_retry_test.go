@@ -117,15 +117,23 @@ func TestDesktopLocalModelRetry(t *testing.T) {
 					advance <- struct{}{}
 				}
 			}
+			movePointer := func(x, y float64) {
+				t.Helper()
+				if err := app.client.call("input", map[string]any{"events": []map[string]any{{
+					"type": "pointerMove", "x": x, "y": y,
+				}}}, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// Enter the rendered status from outside so an inherited pointer
+			// position and the trailer's opening frame cannot start the hover.
+			movePointer(1, 1)
+			if err := app.client.call("idle", map[string]int{"timeout": 2000}, nil); err != nil {
+				t.Fatal(err)
+			}
 			status := app.waitKey("model-retry:" + sessionID)
 			if status.Label != "重新连接中... 3/10" {
 				t.Fatalf("incorrect retry caption: %+v", status)
-			}
-			// A real pointer hover checks the HTTP status tooltip.
-			if err := app.client.call("input", map[string]any{"events": []map[string]any{{
-				"type": "pointerMove", "x": status.Bounds.X + status.Bounds.Width/2, "y": status.Bounds.Y + status.Bounds.Height/2,
-			}}}, nil); err != nil {
-				t.Fatal(err)
 			}
 			app.await("HTTP retry tooltip", func() error {
 				tree, err := app.client.tree()
@@ -137,6 +145,13 @@ func TestDesktopLocalModelRetry(t *testing.T) {
 						return nil
 					}
 				}
+				status, err := tree.findKey("model-retry:" + sessionID)
+				if err != nil {
+					return err
+				}
+				// The runner can receive a real desktop mouse move while
+				// waiting. Keep the pointer on the currently rendered label.
+				movePointer(status.Bounds.X+status.Bounds.Width/2, status.Bounds.Y+status.Bounds.Height/2)
 				return fmt.Errorf("retry tooltip missing")
 			})
 			app.capture("third-retry")
