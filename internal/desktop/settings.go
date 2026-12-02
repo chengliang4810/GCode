@@ -620,8 +620,7 @@ func (a *App) generalSettings(c *ui.Context) {
 func (a *App) appearanceSettings(c *ui.Context) {
 	p := &a.state.Settings.Appearance
 	sectionTitle(c, tr(c, "Color scheme"))
-	choices := ui.Row(c.Key("color-scheme")).FillWidth().Gap(16)
-	choices.Children(func() {
+	ui.RadioGroup(c.Key("color-scheme"), func() {
 		for _, choice := range []struct{ value, label, icon string }{{"system", "System", "monitor"}, {"light", "Light", "sun"}, {"dark", "Dark", "moon"}} {
 			choice := choice
 			selected := strings.EqualFold(p.Mode, choice.value)
@@ -631,7 +630,12 @@ func (a *App) appearanceSettings(c *ui.Context) {
 				border = a.palette.Accent
 				labelColor = a.palette.Accent
 			}
-			controlPreviewButton(c.Key("appearance-mode-"+choice.value), tr(c, "Appearance ")+tr(c, choice.label)).Grow(1).MinWidth(0).OnClick(func() { p.Mode = choice.value; p.ThemeID = ""; a.saveSettings() }).Children(func() {
+			controlPreviewButton(c.Key("appearance-mode-"+choice.value), tr(c, "Appearance ")+tr(c, choice.label)).
+				Role(ui.RoleRadio).Checked(selected).Grow(1).MinWidth(0).OnClick(func() {
+				p.Mode = choice.value
+				p.ThemeID = ""
+				a.saveSettings()
+			}).Children(func() {
 				ui.Column(c).FillWidth().Gap(8).Children(func() {
 					// The miniature sits inside controlPreviewButton, which rounds
 					// its own corner with TileRadius and pads nothing, so the
@@ -660,7 +664,7 @@ func (a *App) appearanceSettings(c *ui.Context) {
 				})
 			})
 		}
-	})
+	}).Row().FillWidth().Gap(16).Label(tr(c, "Color scheme"))
 	a.settingsCard(c, func() {
 		for index, isDark := range []bool{false, true} {
 			dark := isDark

@@ -158,6 +158,12 @@ func TestAppearanceSelectionChangesModeAndClearsOverride(t *testing.T) {
 	app.state.Settings.Appearance.Mode = "dark"
 	app.state.Settings.Appearance.ThemeID = "rcode-dark"
 	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(app.palette.UI()); app.settingsView(c) }, 900, 600)
+	if _, ok := tt.AccessByRole(ui.RoleRadioGroup, "Color scheme"); !ok {
+		t.Fatal("color scheme choices are not grouped")
+	}
+	if dark, ok := tt.AccessByRole(ui.RoleRadio, "Appearance Dark"); !ok || !dark.Checked {
+		t.Fatalf("the current dark scheme is not checked: %+v", dark)
+	}
 	if err := tt.Click("Appearance Light"); err != nil {
 		t.Fatal(err)
 	}
@@ -168,6 +174,10 @@ func TestAppearanceSelectionChangesModeAndClearsOverride(t *testing.T) {
 	}
 	if snapshot.Settings.Appearance.Mode != "light" || snapshot.Settings.Appearance.ThemeID != "" {
 		t.Fatalf("mode selection not persisted: %+v", snapshot.Settings.Appearance)
+	}
+	tt.Key(0, ui.KeyRight)
+	if dark, ok := tt.AccessByRole(ui.RoleRadio, "Appearance Dark"); !ok || !dark.Checked || !dark.Focused {
+		t.Fatalf("Right did not select and focus Dark: %+v", dark)
 	}
 }
 
