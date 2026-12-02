@@ -1,6 +1,7 @@
 package contracts
 
 import (
+	"context"
 	"slices"
 	"time"
 )
@@ -47,6 +48,16 @@ type ConversationMetrics struct {
 	Own      ExecutionMetrics            `json:"own"`
 	Turns    map[string]ExecutionMetrics `json:"turns,omitempty"`
 	OwnTurns map[string]ExecutionMetrics `json:"ownTurns,omitempty"`
+}
+
+type ConversationMetricsSnapshot struct {
+	Revision uint64
+	Metrics  map[string]ConversationMetrics
+}
+
+// ConversationMetricsService reads the saved metrics of visible sessions on demand.
+type ConversationMetricsService interface {
+	ReadConversationMetrics(ctx context.Context, sessionIDs ...string) (ConversationMetricsSnapshot, error)
 }
 
 // Merge adds every durable ModelRequestTotals field. Boolean completeness is

@@ -250,6 +250,7 @@ func (a *App) refreshSessionSubscription() {
 		a.sessionSubscriptionCancel = nil
 	}
 	a.sessionSubscriptionGeneration++
+	a.conversationMetricsRead = conversationMetricsRead{}
 	generation := a.sessionSubscriptionGeneration
 	a.sessionSubscriptionScope = slices.Clone(scope)
 	a.releaseUnrequestedSessionProjections(scope)

@@ -108,6 +108,32 @@ func domainStatePath(domain contracts.PatchDomain, sessionIDs ...string) string 
 	return path
 }
 
+func TestReadConversationMetricsUsesExistingScopedDomain(t *testing.T) {
+	core := newDomainStateCore()
+	core.snapshot.Metrics = map[string]contracts.ConversationMetrics{
+		"s_7": {OwnTurns: map[string]contracts.ExecutionMetrics{"turn": {Totals: contracts.ModelRequestTotals{Input: 120}}}},
+		"s_9": {Own: contracts.ExecutionMetrics{Totals: contracts.ModelRequestTotals{Input: 40}}},
+	}
+	fixture := newDomainStateHost(t, core)
+	host := httptest.NewServer(fixture.handler)
+	t.Cleanup(host.Close)
+	client, err := NewClient(host.URL, fixture.tokens[ScopeRead])
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	result, err := client.ReadConversationMetrics(t.Context(), "s_7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Revision != core.snapshot.Revision || len(result.Metrics) != 1 || result.Metrics["s_7"].OwnTurns["turn"].Totals.Input != 120 {
+		t.Fatalf("conversation metrics = %+v", result)
+	}
+	if scopes := core.recordedScopes(); !reflect.DeepEqual(scopes, [][]string{{"s_7"}}) {
+		t.Fatalf("metrics request scope = %v", scopes)
+	}
+}
+
 func decodeDomainReply(t *testing.T, recorder *httptest.ResponseRecorder) contracts.DomainValueReply {
 	t.Helper()
 	if recorder.Code != http.StatusOK {

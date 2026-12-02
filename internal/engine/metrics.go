@@ -1,10 +1,30 @@
 package engine
 
 import (
+	"context"
+	"time"
+
 	"gcode/internal/accounting"
 	"gcode/internal/contracts"
-	"time"
 )
+
+func (e *Engine) ReadConversationMetrics(ctx context.Context, sessionIDs ...string) (contracts.ConversationMetricsSnapshot, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if err := e.checkLocked(ctx); err != nil {
+		return contracts.ConversationMetricsSnapshot{}, err
+	}
+	snapshot := contracts.ConversationMetricsSnapshot{
+		Revision: e.state.Revision,
+		Metrics:  make(map[string]contracts.ConversationMetrics, len(sessionIDs)),
+	}
+	for _, id := range sessionIDs {
+		if metrics, ok := e.state.Metrics[id]; ok {
+			snapshot.Metrics[id] = metrics.Clone()
+		}
+	}
+	return snapshot, nil
+}
 
 // refreshStatisticsLocked is the single publication preparation for changed
 // execution records, including parents changed while a child is finishing.

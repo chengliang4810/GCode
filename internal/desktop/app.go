@@ -30,6 +30,7 @@ type App struct {
 	island                                             agentIslandState
 	automationUI                                       automationPageState
 	sessionInfoProjection                              sessionInfoProjection
+	conversationMetricsRead                            conversationMetricsRead
 	math                                               mathViewState
 	notifications                                      *desktopNotifications
 	wallpaper                                          wallpaperState
@@ -548,6 +549,10 @@ type transcriptStreamText struct {
 }
 
 func (a *App) apply(s contracts.Snapshot) {
+	a.applyProjection(s, true)
+}
+
+func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 	applySnapshot := s.Revision > a.state.Revision || s.Revision == a.state.Revision && a.snapshotAddsDetails(s)
 	if applySnapshot {
 		a.authoritativeSettings = copySettings(s.Settings)
@@ -559,6 +564,9 @@ func (a *App) apply(s contracts.Snapshot) {
 		a.projectFooterAccountSwitches(&s)
 		a.notifications.Observe(s, a.notificationWindowFocused())
 		filesChanged := !slices.Equal(a.state.Files, s.Files)
+		if metricsAuthoritative {
+			a.adoptSnapshotConversationMetrics(&s)
+		}
 		a.state = s
 		a.applySkillImportPreview(s.SkillImportPreview)
 		a.syncMenuBar()
@@ -658,7 +666,7 @@ func (a *App) applyEventState(event contracts.Event) bool {
 		// stream offsets stops a later delta from appending text twice.
 		a.streamText = nil
 	}
-	a.apply(next)
+	a.applyProjection(next, false)
 	return true
 }
 
@@ -754,6 +762,9 @@ func (a *App) applyEvent(event contracts.Event) {
 			a.workspace.Update(s)
 			a.bottom.Update(s)
 		}
+	}
+	if event.Kind == "run.finished" {
+		a.refreshSettledConversationMetrics(event)
 	}
 	a.reconcileLocalSends()
 	if event.Kind == "workflow.changed" {

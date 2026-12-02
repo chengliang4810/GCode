@@ -1,12 +1,56 @@
 package desktop
 
 import (
+	"context"
 	"testing"
 	"time"
 
 	"gcode/internal/contracts"
 	"github.com/egoist/mygo/ui"
 )
+
+type conversationMetricsReadService struct {
+	contracts.Service
+	read func(...string) contracts.ConversationMetricsSnapshot
+}
+
+func (s conversationMetricsReadService) ReadConversationMetrics(_ context.Context, scope ...string) (contracts.ConversationMetricsSnapshot, error) {
+	return s.read(scope...), nil
+}
+
+func TestSettledChildRefreshesVisibleParentMetrics(t *testing.T) {
+	a := &App{
+		state: contracts.Snapshot{
+			Revision: 4,
+			Sessions: []contracts.Session{
+				{ID: "parent"}, {ID: "child", ParentSessionID: "parent", SubagentType: "worker"}, {ID: "other"},
+			},
+		},
+		sessionSubscriptionScope:      []string{"parent"},
+		sessionSubscriptionGeneration: 1,
+	}
+	reads := 0
+	a.service = conversationMetricsReadService{read: func(scope ...string) contracts.ConversationMetricsSnapshot {
+		reads++
+		if len(scope) != 1 || scope[0] != "parent" {
+			t.Fatalf("metrics scope = %v, want visible parent", scope)
+		}
+		return contracts.ConversationMetricsSnapshot{Revision: 7, Metrics: map[string]contracts.ConversationMetrics{
+			"parent": {Own: contracts.ExecutionMetrics{Totals: contracts.ModelRequestTotals{Input: 120}}},
+		}}
+	}}
+	a.refreshSettledConversationMetrics(contracts.Event{SessionID: "other", Revision: 5})
+	a.refreshSettledConversationMetrics(contracts.Event{SessionID: "child", Revision: 6})
+	a.refreshSettledConversationMetrics(contracts.Event{SessionID: "parent", Revision: 7})
+	if reads != 1 || a.state.Revision != 4 || a.metricsFor("parent", "").totals.Input != 120 {
+		t.Fatalf("scoped read disturbed the event stream or left metrics stale: reads=%d, state=%+v", reads, a.state)
+	}
+	late := contracts.Snapshot{Revision: 6}
+	a.adoptSnapshotConversationMetrics(&late)
+	if late.Metrics["parent"].Own.Totals.Input != 120 {
+		t.Fatal("late snapshot would roll back freshly read metrics")
+	}
+}
 
 func TestStoppedConversationMetricsDoNotRecalculateOnScroll(t *testing.T) {
 	start := time.Date(2026, 11, 13, 0, 0, 0, 0, time.UTC)
