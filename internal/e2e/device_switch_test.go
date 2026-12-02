@@ -65,7 +65,7 @@ func TestDesktopNativePairedDeviceSwitch(t *testing.T) {
 				}
 				payload, _ := json.Marshal(reply)
 				w.Header().Set("Content-Type", "text/event-stream")
-				fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"content\":%s},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n", payload)
+				fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"content\":%s},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":20}}\n\ndata: [DONE]\n\n", payload)
 			}))
 			t.Cleanup(provider.Close)
 			config = model.Provider{ID: "pairing-fixture", Name: "Pairing fixture", Protocol: model.Chat,
@@ -180,6 +180,22 @@ func TestDesktopNativePairedDeviceSwitch(t *testing.T) {
 			}
 			return fmt.Errorf("the routed reply is missing from the native conversation")
 		})
+		if liveProvider.ID == "" {
+			app.await("routed conversation shows its newly settled usage", func() error {
+				tree, err := app.client.tree()
+				if err != nil {
+					return err
+				}
+				metric, err := tree.findKey("conversation-metrics:" + device.sessionID + ":usage")
+				if err != nil {
+					return err
+				}
+				if !strings.Contains(metric.Label, "120 Token") {
+					return fmt.Errorf("usage in %s = %q", device.title, metric.Label)
+				}
+				return nil
+			})
+		}
 		snapshot, err := other.core.Snapshot(t.Context(), other.sessionID)
 		if err != nil {
 			t.Fatal(err)
@@ -195,6 +211,7 @@ func TestDesktopNativePairedDeviceSwitch(t *testing.T) {
 	pair(first)
 	expect(first.title, second.title)
 	send(first, second)
+	app.capture("first-device")
 	settings()
 	pair(second)
 	expect(second.title, first.title)
