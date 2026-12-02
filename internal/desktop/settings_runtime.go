@@ -73,7 +73,7 @@ func (a *App) dataDirectorySettings(c *ui.Context) {
 		a.settingsRow(c, "Data directory", current, func() {})
 		ui.Column(c).Padding(0, 16, 12, 16).Gap(8).Children(func() {
 			input := controlTextInput(c.Key("data-directory"), &state.directory).Label(tr(c, "Data directory")).FillWidth()
-			settingsInputCommit(input, &state.directory, func() {
+			a.settingsInputCommit(input, &state.directory, func() {
 				a.dispatch(contracts.Command{Kind: "storage.change", Path: state.directory})
 			})
 			ui.Row(c).Gap(8).Children(func() {

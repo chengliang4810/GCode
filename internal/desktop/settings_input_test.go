@@ -169,6 +169,7 @@ func TestSettingsGlobalInstructionsCloseFlushesDraft(t *testing.T) {
 func TestSettingsInputCommitOnlyOnChangedBlur(t *testing.T) {
 	for _, multiline := range []bool{false, true} {
 		t.Run(map[bool]string{false: "input", true: "textarea"}[multiline], func(t *testing.T) {
+			app := &App{}
 			value, saved := "initial", ""
 			count := 0
 			tt := ui.NewTester(func(c *ui.Context) {
@@ -178,7 +179,7 @@ func TestSettingsInputCommitOnlyOnChangedBlur(t *testing.T) {
 				} else {
 					input = controlTextInput(c.Key("field"), &value)
 				}
-				settingsInputCommit(input.Label("Field"), &value, func() {
+				app.settingsInputCommit(input.Label("Field"), &value, func() {
 					saved = value
 					count++
 				})

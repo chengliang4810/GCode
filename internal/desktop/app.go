@@ -48,6 +48,8 @@ type App struct {
 	capabilityUI                                       capabilitySettingsState
 	settingsRemoval                                    settingsRemovalState
 	settingsImport                                     settingsImportState
+	pendingSettingsInputCommit                         func()
+	privacyWordsDraft, privacyAllowDraft               privacyListDraft
 	providerImport                                     providerImportState
 	providerExport                                     providerExportState
 	chooseProviderImportPath, chooseProviderExportPath func() (string, error)
@@ -961,8 +963,8 @@ func (a *App) OpenRoute(route string) {
 	defer a.syncCloudSettingsPage()
 	a.refreshBackground()
 	if route != "settings" && !strings.HasPrefix(route, "settings/") {
-		if a.route == "settings" && a.section == "Personalization" && a.agentsDraft != a.agentsSaved {
-			a.saveGlobalAgentsDraft()
+		if a.route == "settings" {
+			a.flushSettingsEdits()
 		}
 		a.clearShortcutRecording()
 		if a.chatWorkspacePending {

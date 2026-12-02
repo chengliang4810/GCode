@@ -47,7 +47,7 @@ func TestPrivacyWordsSaveOnBlurAndActionSelectionPersists(t *testing.T) {
 	app, backend := settingsTestApp(t)
 	tester := ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(app.palette.UI())
-		app.privacyListInput(c, "test-words", "Sensitive words", app.state.Settings.Privacy.Words, func(values []string) {
+		app.privacyListInput(c, "test-words", "Sensitive words", &app.privacyWordsDraft, app.authoritativeSettings.Privacy.Words, func(values []string) {
 			app.state.Settings.Privacy.Words = values
 		})
 		textButton(c, "Other")

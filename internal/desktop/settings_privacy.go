@@ -70,7 +70,7 @@ func (a *App) privacySettings(c *ui.Context) {
 		})
 	}
 	sectionTitle(c, tr(c, "Custom sensitive words"))
-	a.privacyListInput(c, "privacy-words", "One sensitive word per line", p.Words, func(values []string) { p.Words = values })
+	a.privacyListInput(c, "privacy-words", "One sensitive word per line", &a.privacyWordsDraft, a.authoritativeSettings.Privacy.Words, func(values []string) { p.Words = values })
 	a.settingsCard(c, func() {
 		a.settingsRow(c, "Ignore word case", "", func() {
 			a.settingsToggle(c, "Ignore word case", &p.WordsAnyCase)
@@ -84,7 +84,7 @@ func (a *App) privacySettings(c *ui.Context) {
 	a.privacyLocalModels(c)
 	sectionTitle(c, tr(c, "Allowlist"))
 	ui.Text(c, tr(c, "These whole values are sent unchanged, regardless of detection rules. Matching ignores case.")).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
-	a.privacyListInput(c, "privacy-allow", "One allowed value per line", p.Allow, func(values []string) { p.Allow = values })
+	a.privacyListInput(c, "privacy-allow", "One allowed value per line", &a.privacyAllowDraft, a.authoritativeSettings.Privacy.Allow, func(values []string) { p.Allow = values })
 	a.privacyActions(c)
 }
 
@@ -106,19 +106,28 @@ func privacyLines(text string) []string {
 	return values
 }
 
-func (a *App) privacyListInput(c *ui.Context, key, label string, values []string, set func([]string)) {
-	owner := ui.Column(c.Key(key)).FillWidth()
-	state := ui.Local(owner, "draft", func() string { return strings.Join(values, "\n") })
-	owner.Children(func() {
-		input := controlTextArea(c.Key(key+"-input"), state).FillWidth().Height(120).Label(tr(c, label)).Placeholder(tr(c, label))
-		settingsInputCommit(input, state, func() {
+type privacyListDraft struct {
+	text, saved string
+}
+
+func (a *App) privacyListInput(c *ui.Context, key, label string, draft *privacyListDraft, values []string, set func([]string)) {
+	lastSaved := strings.Join(values, "\n")
+	if draft.text == draft.saved {
+		draft.text = lastSaved
+	}
+	draft.saved = lastSaved
+	ui.Column(c.Key(key)).FillWidth().Children(func() {
+		input := controlTextArea(c.Key(key+"-input"), &draft.text).FillWidth().Height(120).Label(tr(c, label)).Placeholder(tr(c, label))
+		a.settingsInputCommit(input, &draft.text, func() {
 			before := a.state.Settings.Privacy.Clone()
-			set(privacyLines(*state))
+			parsed := privacyLines(draft.text)
+			set(parsed)
 			if err := a.state.Settings.Privacy.Validate(); err != nil {
 				a.state.Settings.Privacy = before
 				a.notification(toastError, err.Error())
 				return
 			}
+			draft.text = strings.Join(parsed, "\n")
 			a.saveSettings()
 		})
 	})

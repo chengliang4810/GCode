@@ -89,9 +89,6 @@ func (a *App) selectSettingsSection(section string) {
 	if section == "Team templates" && a.section != section {
 		a.teamTemplatesUI.loadedKey = ""
 	}
-	if a.section == "Personalization" && section != a.section && a.agentsDraft != a.agentsSaved {
-		a.saveGlobalAgentsDraft()
-	}
 	if a.section == "Model settings" && section != a.section && a.modelsUI.inlineID != "" {
 		if a.modelsUI.inlineSaving {
 			a.modelsUI.nextSection = section
@@ -104,6 +101,9 @@ func (a *App) selectSettingsSection(section string) {
 			}
 			return
 		}
+	}
+	if section != a.section {
+		a.flushSettingsEdits()
 	}
 	a.runtimeUI.subagentOpen = false
 	a.runtimeUI.key, a.runtimeUI.provider.ID, a.runtimeUI.subagent.ID = "", "", ""
