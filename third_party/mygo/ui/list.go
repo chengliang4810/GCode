@@ -113,8 +113,10 @@ type ListState struct {
 	// Header, when set, reports whether row i heads a section: the header
 	// of the section at the top of the list stays there while the rows of
 	// its section scroll under it, until the next header pushes it away.
-	// Give headers a background. Headers are not chosen.
+	// Give sticky headers a background. Headers are not chosen.
 	Header func(row int) bool
+	// NonStickyHeaders lets headers scroll with the other rows.
+	NonStickyHeaders bool
 	// Reorder, when set, lets the user drag rows to another place in the
 	// list: the rows chosen, when the row dragged is one, else that row,
 	// which the list passes in order, and the row they go before, the
@@ -634,7 +636,7 @@ func buildList(c *context, e, owner *node, s *ListState, n int, row func(i int),
 		if d := &s.dragSel; d.on && d.from < n && (d.from < first || d.from >= last) && (!ok || d.from != focus) {
 			f.build(d.from)
 		}
-		if s.Header != nil && n > 0 {
+		if s.Header != nil && !s.NonStickyHeaders && n > 0 {
 			if h := s.headerAbove(a, n); h >= 0 && (h < first || h >= last) && (!ok || h != focus) {
 				f.build(h)
 			}
@@ -1597,7 +1599,7 @@ func (e *node) layoutList(w, h float32) {
 		// The header pinned over the row's section hides the top of the
 		// list: the row shows below it.
 		shown, start := top, padTop
-		if s.Header != nil && !s.Header(a) {
+		if s.Header != nil && !s.NonStickyHeaders && !s.Header(a) {
 			if hh := s.headerAbove(a, n); hh >= 0 && ensure(hh) {
 				shown = top + ht(hh)
 				start = max(start, shown)
@@ -1713,7 +1715,7 @@ func (e *node) layoutList(w, h float32) {
 	}
 	inset := padTop - f.rows[f.at[first]].y
 	var pinned *node
-	if s.Header != nil && last >= first {
+	if s.Header != nil && !s.NonStickyHeaders && last >= first {
 		pinned = e.pinHeader(first, hi, top)
 	}
 
