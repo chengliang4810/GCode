@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -94,6 +95,9 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendRequest, checkout *ch
 			}
 		}
 		session = e.state.Sessions[index]
+		if e.runs[sessionID] == nil && e.hasRecoverableTeamTurnLocked(sessionID) {
+			return errors.New("continue the interrupted team turn before sending another message")
+		}
 		if session.SubagentType != "" && !(workflowActor && session.SubagentType == contracts.SubagentWorkflow) {
 			return errors.New("subagent sessions are read-only")
 		}
@@ -272,6 +276,12 @@ func (e *Engine) startRunWithProvidersLocked(
 	if err := e.ensureSessionDataLocked(session.ID); err != nil {
 		return err
 	}
+	teamCalls, teamFinal, err := e.beginTeamTurnLocked(session.ID)
+	if err != nil {
+		return err
+	}
+	resumeTeamTurn := e.hasRecoverableTeamTurnLocked(session.ID)
+	resumeTeamMessage := e.teamCheckpoints[session.ID].MessageID
 	for _, refs := range e.state.RepoRefs {
 		if refs.Scope.ProjectID == session.ProjectID && refs.Switching != "" {
 			return errors.New("wait for the project's branch switch to finish")
@@ -310,6 +320,21 @@ func (e *Engine) startRunWithProvidersLocked(
 		selection: contracts.ModelSelection{ModelID: session.ModelID, Reasoning: session.ReasoningLevel},
 		profiles:  contracts.EffectiveSubagentProfiles(e.state.Settings.Subagents), model: m,
 	}
+	for _, message := range slices.Backward(e.history[session.ID]) {
+		if message.UserInput {
+			run.teamInput = message.SourceText
+			if run.teamInput == "" {
+				run.teamInput = message.Text
+			}
+			break
+		}
+	}
+	for _, message := range slices.Backward(e.state.Messages[session.ID]) {
+		if message.Role == "user" {
+			run.teamMessageID = message.ID
+			break
+		}
+	}
 	goalInputID := ""
 	if child != nil {
 		run.goal = child.goal
@@ -335,17 +360,42 @@ func (e *Engine) startRunWithProvidersLocked(
 		goal.ActiveSince, goal.LastSeenAt, goal.UpdatedAt = &now, now, now
 	}
 	e.state.Runs = append(e.state.Runs, contracts.Run{ID: run.id, SessionID: session.ID, RequestID: requestID, Status: contracts.RunStatusRunning, StartedAt: time.Now()})
-	e.history[session.ID] = closeInterruptedCalls(e.history[session.ID])
-	e.context[session.ID] = closeInterruptedCalls(e.context[session.ID])
+	if team := e.executingTeamLocked(session.ID); team != nil {
+		e.state.Runs[len(e.state.Runs)-1].TeamID = team.ID
+	}
+	if !e.hasRecoverableTeamTurnLocked(session.ID) {
+		e.history[session.ID] = closeInterruptedCalls(e.history[session.ID])
+		e.context[session.ID] = closeInterruptedCalls(e.context[session.ID])
+	}
 	run.sideChatHistory = throughLatestHumanInput(e.history[session.ID])
 	run.sideChatContext = throughLatestHumanInput(e.context[session.ID])
 	history := model.CloneMessages(e.context[session.ID])
-	if err := e.persistLocked(session.ID); err != nil {
+	priorCheckpoint := e.savedTeamCheckpointLocked(session.ID)
+	requiredAtStart := []string{session.ID}
+	if team := e.executingTeamLocked(session.ID); team != nil {
+		if team.SessionID != session.ID {
+			requiredAtStart = append(requiredAtStart, team.SessionID)
+		}
+		if !resumeTeamTurn {
+			checkpoint := e.teamCheckpoints[session.ID]
+			if checkpoint.TeamID != team.ID {
+				checkpoint = teamCheckpoint{TeamID: team.ID, Receipts: checkpoint.Receipts}
+			}
+			checkpoint.Continue, checkpoint.Final = true, false
+			e.setTeamCheckpointLocked(session.ID, checkpoint)
+		}
+	}
+	if err := e.persistLocked(requiredAtStart...); err != nil {
 		delete(e.runs, session.ID)
 		e.state.Sessions[index] = priorSession
 		e.state.Runs = e.state.Runs[:priorRunCount]
 		e.history[session.ID], e.context[session.ID] = priorHistory, priorContext
 		e.sessionDirty = priorDirty
+		if priorCheckpoint != nil {
+			e.setTeamCheckpointLocked(session.ID, *priorCheckpoint)
+		} else {
+			delete(e.teamCheckpoints, session.ID)
+		}
 		cancel()
 		return err
 	}
@@ -392,7 +442,9 @@ func (e *Engine) startRunWithProvidersLocked(
 	go func() {
 		defer e.wg.Done()
 		defer cancel()
-		defer e.signalSubagentStarted(child)
+		if session.TeamID == "" {
+			defer e.signalSubagentStarted(child)
+		}
 		if err := e.refreshRunSource(runCtx, session, run, inspectRunSource); err != nil {
 			log.Printf("save conversation source context: %v", err)
 		}
@@ -454,6 +506,12 @@ func (e *Engine) startRunWithProvidersLocked(
 			system += "\n\n" + sideChatInstructions
 		}
 		currentMessage := ""
+		if len(teamCalls) != 0 {
+			currentMessage = resumeTeamMessage
+			if currentMessage == "" {
+				_ = e.applyAgentEvent(session.ID, run.id, &currentMessage, agent.Event{Kind: "message.start"})
+			}
+		}
 		var tools []agent.Tool
 		closeTools := func() {}
 		var toolErr error
@@ -522,10 +580,14 @@ func (e *Engine) startRunWithProvidersLocked(
 		}
 		if child != nil {
 			system += "\n\nSubagent task instructions:\n" + child.profile.Prompt
-			system += "\nYou are a subagent. Return a concise result with key findings, evidence, " +
-				"relevant file paths and unfinished work directly in your final reply; you cannot delegate further. " +
-				"Do not create report or summary files merely to return your answer. " +
-				"The host preserves oversized final replies and delivers a preview with the full output path to your parent."
+			if session.TeamID != "" {
+				system += "\nYou are a team member. Check TeamTask for your assignment and its dependencies. Use SendMessage for coordination. Report evidence and mark the task complete only when done."
+			} else {
+				system += "\nYou are a subagent. Return a concise result with key findings, evidence, " +
+					"relevant file paths and unfinished work directly in your final reply; you cannot delegate further. " +
+					"Do not create report or summary files merely to return your answer. " +
+					"The host preserves oversized final replies and delivers a preview with the full output path to your parent."
+			}
 		} else {
 			tools = append(tools, e.goalReadTool(goalScope{sessionID: session.ID}))
 			if run.goal.id == "" && (session.Goal == nil || session.Goal.Status == contracts.GoalComplete) {
@@ -538,8 +600,25 @@ func (e *Engine) startRunWithProvidersLocked(
 				system += "\n\n" + goalContinuation(session.Goal)
 			}
 		}
-		tools = append(tools, agent.QuestionTool{Ask: func(ctx context.Context, questions []contracts.QuestionPage) ([]contracts.QuestionAnswer, error) {
+		questionTool := agent.QuestionTool{Ask: func(ctx context.Context, questions []contracts.QuestionPage) ([]contracts.QuestionAnswer, error) {
 			e.mu.Lock()
+			if saved := e.teamCheckpoints[session.ID].QuestionID; saved != "" {
+				if question := e.lookupTeamQuestionLocked(session.ID, saved); question != nil {
+					if question.Resolved {
+						value := contracts.CloneQuestionAnswers(question.Answers)
+						e.mu.Unlock()
+						return value, nil
+					}
+					answer := make(chan []contracts.QuestionAnswer, 1)
+					run.answers[saved] = answer
+					if index := e.sessionIndex(session.ID); index >= 0 {
+						e.state.Sessions[index].Status = contracts.AwaitingInput
+					}
+					e.publishLocked(contracts.Event{Kind: "input.requested", SessionID: session.ID})
+					e.mu.Unlock()
+					return e.teamQuestionWait(ctx, session.ID, run, answer, saved)
+				}
+			}
 			questionID := id("question")
 			request := &contracts.Question{ID: questionID, Pages: questions}
 			answer := make(chan []contracts.QuestionAnswer, 1)
@@ -558,6 +637,7 @@ func (e *Engine) startRunWithProvidersLocked(
 			if index := e.sessionIndex(session.ID); index >= 0 {
 				e.state.Sessions[index].Status = contracts.AwaitingInput
 			}
+			e.saveTeamQuestionLocked(session.ID, questionID)
 			if err := e.persistLocked(session.ID); err != nil {
 				delete(run.answers, questionID)
 				e.mu.Unlock()
@@ -565,21 +645,9 @@ func (e *Engine) startRunWithProvidersLocked(
 			}
 			e.publishLocked(contracts.Event{Kind: "input.requested", SessionID: session.ID})
 			e.mu.Unlock()
-			defer func() {
-				e.mu.Lock()
-				delete(run.answers, questionID)
-				if index := e.sessionIndex(session.ID); index >= 0 {
-					e.state.Sessions[index].Status = contracts.Working
-				}
-				e.mu.Unlock()
-			}()
-			select {
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			case value := <-answer:
-				return value, nil
-			}
-		}})
+			return e.teamQuestionWait(ctx, session.ID, run, answer, questionID)
+		}}
+		tools = append(tools, questionTool)
 		if child != nil {
 			tools = filterSubagentTools(tools, child.profile)
 		}
@@ -629,6 +697,9 @@ func (e *Engine) startRunWithProvidersLocked(
 		}
 		toolAllowed := func(name string) bool {
 			if child != nil {
+				if session.TeamID != "" && (name == "TeamTask" || name == "SendMessage" || name == "AskUserQuestion") {
+					return true
+				}
 				if contracts.IsReadOnlySubagent(child.profile.ID) &&
 					!slices.Contains([]string{"Read", "ListDirectory", "Glob", "Grep"}, name) {
 					return false
@@ -657,8 +728,18 @@ func (e *Engine) startRunWithProvidersLocked(
 		if child != nil {
 			tools = filterSubagentTools(tools, child.profile)
 		}
+		tools = e.teamTools(session, run, tools)
+		system += e.teamPrompt(session.ID, run)
+		if session.TeamID != "" && !slices.ContainsFunc(tools, func(tool agent.Tool) bool {
+			return tool.Definition().Name == "AskUserQuestion"
+		}) {
+			tools = append(tools, e.guardTool(questionTool))
+		}
+		if runErr == nil {
+			tools, runErr = e.teamMemberTools(session, tools, teamCalls, resources.profiles)
+		}
 		startupStopped := false
-		if child != nil {
+		if child != nil && session.TeamID == "" {
 			started, startErr := e.subagentStartHook(runCtx, session, child)
 			runErr = errors.Join(runErr, startErr)
 			startupStopped = started.Continue != nil && !*started.Continue
@@ -751,6 +832,18 @@ func (e *Engine) startRunWithProvidersLocked(
 					return e.persistLocked(session.ID)
 				},
 				Model: bound, ContextLimits: liveModel.contextLimits,
+				ResumeCalls: teamCalls, ResumeFinal: teamFinal, ResumeTurn: resumeTeamTurn,
+				BeforeTool: func(ctx context.Context, call model.Call) (context.Context, func(), error) {
+					return e.beforeTeamTool(ctx, session, run, call, len(hookRules) != 0)
+				},
+				ValidateTool: func(ctx context.Context, call model.Call, raw json.RawMessage) error {
+					return e.validateTeamTool(ctx, session, call, raw)
+				},
+				Checkpointing: func() bool {
+					e.mu.Lock()
+					defer e.mu.Unlock()
+					return run.teamIntent || run.teamAuthorized || e.executingTeamLocked(session.ID) != nil
+				},
 				Request: model.Request{System: system, History: history, Effort: session.ReasoningLevel},
 				CWD:     session.CWD, Tools: tools,
 				StoreToolOutput: func(ctx context.Context, text string) (string, error) {
@@ -759,8 +852,15 @@ func (e *Engine) startRunWithProvidersLocked(
 				Record: func(message model.Message) error {
 					e.mu.Lock()
 					defer e.mu.Unlock()
+					history, executionContext := e.history[session.ID], e.context[session.ID]
 					e.history[session.ID] = append(e.history[session.ID], message)
 					e.context[session.ID] = append(e.context[session.ID], message)
+					if handled, err := e.recordTeamExecutionLocked(session.ID, currentMessage, message); handled {
+						if err != nil {
+							e.history[session.ID], e.context[session.ID] = history, executionContext
+						}
+						return err
+					}
 					if message.Role == "tool" || message.UserInput {
 						run.goalTodoContinuations = 0
 					}
@@ -792,6 +892,11 @@ func (e *Engine) startRunWithProvidersLocked(
 				Pending: func(idle bool) []model.Message {
 					e.mu.Lock()
 					defer e.mu.Unlock()
+					if run.teamAuthorized {
+						if messages := e.pendingTeamMessageLocked(session.ID); len(messages) != 0 {
+							return messages
+						}
+					}
 					return e.drainPendingLocked(session.ID, idle)
 				},
 				BeforeStep: func(ctx context.Context, idle bool) (bool, error) {
@@ -922,7 +1027,8 @@ func (e *Engine) startRunWithProvidersLocked(
 			}
 			for j := range e.state.Messages[session.ID][i].Blocks {
 				tool := e.state.Messages[session.ID][i].Blocks[j].Tool
-				if question := e.state.Messages[session.ID][i].Blocks[j].Question; question != nil && e.state.Messages[session.ID][i].TurnID == run.id {
+				if question := e.state.Messages[session.ID][i].Blocks[j].Question; question != nil && e.state.Messages[session.ID][i].TurnID == run.id &&
+					question.ID != e.teamCheckpoints[session.ID].QuestionID {
 					question.Resolved = true
 				}
 				if tool != nil && tool.Status == "running" {
@@ -951,12 +1057,36 @@ func (e *Engine) startRunWithProvidersLocked(
 			e.state.Messages[session.ID] = append(e.state.Messages[session.ID], message)
 		}
 		delete(e.runs, session.ID)
-		if child != nil {
+		var teamBeforeSettlement *contracts.TeamRun
+		teamBeforeCheckpoint := e.savedTeamCheckpointLocked(session.ID)
+		requiredSessions := []string{session.ID}
+		if team := e.executingTeamLocked(session.ID); team != nil {
+			previous := contracts.CloneTeamRun(*team)
+			teamBeforeSettlement = &previous
+			e.settleTeamLeadLocked(team, session.ID, runErr)
+			if team.SessionID != session.ID {
+				requiredSessions = append(requiredSessions, team.SessionID)
+			}
+		}
+		e.teamRunSettledLocked(session, run, runErr)
+		e.settleTeamCheckpointLocked(session.ID, runErr)
+		if child != nil && session.TeamID == "" {
 			e.finishSubagentLocked(session, run, runErr)
 		}
 		e.refreshProjectFilesLocked(session.ProjectID)
-		persistErr := e.persistLocked(session.ID)
+		persistErr := e.persistLocked(requiredSessions...)
 		if persistErr != nil {
+			if teamBeforeSettlement != nil {
+				for i := range e.state.TeamRuns {
+					if e.state.TeamRuns[i].ID == teamBeforeSettlement.ID {
+						e.state.TeamRuns[i] = *teamBeforeSettlement
+						break
+					}
+				}
+				if teamBeforeCheckpoint != nil {
+					e.setTeamCheckpointLocked(session.ID, *teamBeforeCheckpoint)
+				}
+			}
 			runErr = errors.Join(runErr, fmt.Errorf("cannot save execution history: %w", persistErr))
 			for i := range e.state.Runs {
 				if e.state.Runs[i].ID == run.id {
@@ -969,13 +1099,13 @@ func (e *Engine) startRunWithProvidersLocked(
 				e.state.Sessions[index].Status = contracts.Errored
 				e.state.Sessions[index].LastOutcome = "failed"
 			}
-			if child != nil {
+			if child != nil && session.TeamID == "" {
 				e.finishSubagentLocked(session, run, runErr)
 			}
 			e.refreshStatisticsLocked()
 		}
 		run.err = runErr
-		if child != nil {
+		if child != nil && session.TeamID == "" {
 			e.publishLocked(contracts.Event{Kind: "subagent.finished", SessionID: child.parentSessionID})
 			parentErr := persistErr
 			if parentErr == nil {
@@ -1014,6 +1144,9 @@ func (e *Engine) startRunWithProvidersLocked(
 			handoffErr = e.handoffWorkflowResultLocked(session.ID)
 		}
 		e.settlePendingGoalResumeLocked(session.ID, handoffErr)
+		if persistErr == nil && !e.closed {
+			e.scheduleTeamsLocked()
+		}
 	}()
 	return nil
 }
@@ -1191,7 +1324,13 @@ func (e *Engine) applyAgentEventLocked(sessionID, runID string, current *string,
 		if name := e.toolReadableNameLocked(sessionID, tool); name != "" {
 			tool.Summary = name
 		}
-		message.Blocks = append(message.Blocks, contracts.Block{ID: event.Call.ID, Kind: "tool", Tool: &tool})
+		block := contracts.Block{ID: event.Call.ID, Kind: "tool", Tool: &tool}
+		existing := slices.IndexFunc(message.Blocks, func(previous contracts.Block) bool { return previous.Tool != nil && previous.Tool.ID == event.Call.ID })
+		if existing >= 0 {
+			message.Blocks[existing] = block
+		} else {
+			message.Blocks = append(message.Blocks, block)
+		}
 	case "tool.input.changed":
 		path := e.toolPathLocked(sessionID, event.Call)
 		for i := range message.Blocks {

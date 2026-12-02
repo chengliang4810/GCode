@@ -21,6 +21,8 @@ const (
 )
 
 type Snapshot struct {
+	TeamRuns            []TeamRun                      `json:"teamRuns,omitempty"`
+	TeamTemplates       []TeamTemplate                 `json:"teamTemplates,omitempty"`
 	BackgroundTasks     []BackgroundTask               `json:"backgroundTasks,omitempty"`
 	Automations         []Automation                   `json:"automations"`
 	AutomationRuns      []AutomationRun                `json:"automationRuns"`
@@ -126,6 +128,8 @@ type Device struct {
 	LastSeen     time.Time `json:"lastSeen"`
 }
 type Session struct {
+	TeamID            string                     `json:"teamId,omitempty"`
+	TeamMemberID      string                     `json:"teamMemberId,omitempty"`
 	ModelRetry        *model.RetryStatus         `json:"modelRetry,omitempty"`
 	StorageRootID     string                     `json:"storageRootId"`
 	StorageError      string                     `json:"storageError,omitempty"`
@@ -168,7 +172,7 @@ type Session struct {
 // another session, so only top-level ones take a place in the conversation list
 // and manual ordering.
 func (s Session) TopLevel() bool {
-	return s.ParentSessionID == "" && !s.SideChat && s.SubagentType == ""
+	return s.ParentSessionID == "" && !s.SideChat && s.SubagentType == "" && s.TeamID == ""
 }
 
 type SessionGroup struct {
@@ -319,6 +323,7 @@ const (
 )
 
 type Run struct {
+	TeamID               string          `json:"teamId,omitempty"`
 	RequestID            string          `json:"requestId,omitempty"`
 	DurationMS           int64           `json:"durationMs"`
 	Summary              ActivitySummary `json:"summary"`
@@ -609,6 +614,7 @@ type SessionUpdate struct {
 
 // Command is a typed action envelope used by the application coordinator.
 type Command struct {
+	Team            *TeamCommand          `json:"team,omitempty"`
 	Automation      *Automation           `json:"automation,omitempty"`
 	QuestionAnswers []QuestionAnswer      `json:"questionAnswers,omitempty"`
 	Plugin          *PluginInput          `json:"plugin,omitempty"`

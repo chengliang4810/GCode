@@ -11,6 +11,7 @@ import (
 // CloneSnapshot deliberately shares only immutable strings and time values.
 // This avoids serializing thousands of historical messages on each UI update.
 func CloneSnapshot(v Snapshot) Snapshot {
+	cloneTeams(&v)
 	v.BackgroundTasks = slices.Clone(v.BackgroundTasks)
 	v.Automations = slices.Clone(v.Automations)
 	v.AutomationRuns = slices.Clone(v.AutomationRuns)

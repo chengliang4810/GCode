@@ -81,6 +81,9 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 	if strings.HasPrefix(command.Kind, "privacy.model.") {
 		return e.privacyModelCommandLocked(command)
 	}
+	if strings.HasPrefix(command.Kind, "team.") {
+		return e.executeTeamCommandLocked(command)
+	}
 	if checkout != nil {
 		found := false
 		for _, project := range e.state.Projects {
@@ -201,6 +204,9 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		}
 		return e.sendWithCheckoutLocked(send, checkout, false)
 	case "message.stop":
+		if team := e.executingTeamLocked(command.SessionID); team != nil {
+			return e.executeTeamCommandLocked(contracts.Command{Kind: "team.pause", Team: &contracts.TeamCommand{TeamID: team.ID}})
+		}
 		if run := e.runs[command.SessionID]; run != nil {
 			if goal := e.goalLocked(run.goal); run.goal.sessionID == command.SessionID && goal != nil &&
 				(goal.Status == contracts.GoalActive || goal.Status == contracts.GoalVerifying) {
@@ -267,6 +273,9 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 			}
 		}
 		if answerChannel == nil || len(answerChannel) != 0 {
+			if handled, err := e.answerPausedTeamQuestionLocked(command); handled {
+				return err
+			}
 			return errors.New("question is no longer waiting for an answer")
 		}
 		foundQuestion := false
@@ -456,6 +465,7 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		// A side chat stays a child of its parent; a branch is the user's own
 		// conversation and takes a place in the conversation list.
 		session.ParentSessionID = ""
+		session.TeamID, session.TeamMemberID = "", ""
 		if side {
 			session.ParentSessionID = parentID
 		}
@@ -540,6 +550,9 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 			session.Pinned = *change.Pinned
 		}
 		if change.Archived != nil {
+			if *change.Archived && e.executingTeamLocked(session.ID) != nil {
+				return errors.New("end the team before archiving its conversation")
+			}
 			session.Archived = *change.Archived
 			if *change.Archived {
 				e.state.Queue = slices.DeleteFunc(e.state.Queue, func(q contracts.QueuedMessage) bool { return q.SessionID == session.ID })
@@ -640,6 +653,9 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 			}
 		}
 	case "session.delete":
+		if team := e.executingTeamLocked(command.ID); team != nil {
+			return errors.New("end the team before deleting one of its conversations")
+		}
 		if run := e.runs[command.ID]; run != nil {
 			return errors.New("stop the session before deleting it")
 		}
@@ -651,6 +667,9 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		e.cancelNamingLocked(command.ID)
 		if index := e.sessionIndex(command.ID); index >= 0 {
 			deletedSession = e.state.Sessions[index]
+			if deletedSession.TeamID != "" {
+				return errors.New("a team member conversation belongs to its team's history")
+			}
 			deletedRecord = e.sessionRecords[command.ID]
 			deletedAttachmentIDs = e.sessionAttachmentCandidatesLocked(deletedSession)
 			if disk, err := e.sessionDiskForCleanupLocked(deletedSession); err == nil {
@@ -661,6 +680,7 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 			e.markSessionDirtyLocked(deletedSession.ParentSessionID)
 		}
 		e.state.Sessions = slices.DeleteFunc(e.state.Sessions, func(s contracts.Session) bool { return s.ID == command.ID })
+		e.state.TeamRuns = slices.DeleteFunc(e.state.TeamRuns, func(team contracts.TeamRun) bool { return team.SessionID == command.ID })
 		delete(e.state.Messages, command.ID)
 		e.state.ModelRequests = slices.DeleteFunc(e.state.ModelRequests, func(request contracts.ModelRequest) bool { return request.SessionID == command.ID })
 		e.state.Runs = slices.DeleteFunc(e.state.Runs, func(run contracts.Run) bool { return run.SessionID == command.ID })

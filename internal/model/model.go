@@ -221,6 +221,7 @@ type ToolOutput struct {
 
 // Message is execution history, not a reconstruction from display summaries.
 type Message struct {
+	TeamMessageID string `json:"teamMessageId,omitempty"`
 	// ContextRef is a stable host-owned context-management reference.
 	// Provider adapters never serialize this field.
 	ContextRef string `json:"contextRef,omitempty"`

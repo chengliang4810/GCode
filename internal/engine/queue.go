@@ -137,6 +137,10 @@ func (e *Engine) handoffQueuedLocked(sessionID string, queued contracts.QueuedMe
 			return err
 		}
 	}
+	if e.runs[sessionID] == nil && e.hasRecoverableTeamTurnLocked(sessionID) {
+		e.state.Queue = append(e.state.Queue, queued)
+		return errors.New("continue the interrupted team turn before delivering another input")
+	}
 	before := contracts.CloneSnapshot(e.state)
 	history, executionContext := model.CloneMessages(e.history[sessionID]), model.CloneMessages(e.context[sessionID])
 	var err error

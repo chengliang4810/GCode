@@ -18,6 +18,9 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 	if err := e.ensureSessionDataLocked(sessionID); err != nil {
 		return err
 	}
+	if e.hasRecoverableTeamTurnLocked(sessionID) {
+		return errors.New("finish the interrupted team turn before compacting its context")
+	}
 	index := e.sessionIndex(sessionID)
 	if index < 0 {
 		return errors.New("select a conversation before compacting")
