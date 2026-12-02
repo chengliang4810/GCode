@@ -36,6 +36,10 @@ func (a *App) pruneSessionUIState() {
 	pruneSessionMap(a.sideTranscripts, exists)
 	pruneSessionMap(a.streamText, exists)
 	pruneSessionMap(a.messageProjections, exists)
+	maps.DeleteFunc(a.teamUI.drafts, func(id string, _ *teamWorkspaceDraft) bool {
+		_, found := a.teamRun(id)
+		return !found
+	})
 	streaming := make(map[string]bool)
 	for id, messages := range a.state.Messages {
 		for _, message := range messages {

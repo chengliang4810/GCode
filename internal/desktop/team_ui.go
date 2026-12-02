@@ -16,16 +16,41 @@ import (
 // templates remain owned by the core snapshot, so a reconnect cannot leave a
 // second, stale copy in the desktop client.
 type teamUIState struct {
-	messageDraft    string
-	directTo        string
-	taskTitle       string
-	taskDescription string
-	taskOwner       string
+	drafts          map[string]*teamWorkspaceDraft
 	resolveOpen     bool
 	resolveTeamID   string
 	resolveMemberID string
 	resolveAction   string
 	resolveText     string
+}
+
+type teamWorkspaceDraft struct {
+	messageDraft    string
+	directTo        string
+	taskTitle       string
+	taskDescription string
+	taskOwner       string
+}
+
+func (s *teamUIState) draft(run contracts.TeamRun) *teamWorkspaceDraft {
+	draft := s.drafts[run.ID]
+	if draft == nil {
+		if s.drafts == nil {
+			s.drafts = make(map[string]*teamWorkspaceDraft)
+		}
+		draft = &teamWorkspaceDraft{}
+		s.drafts[run.ID] = draft
+	}
+	hasMember := func(id string) bool {
+		return slices.ContainsFunc(run.Members, func(member contracts.TeamMember) bool { return member.ID == id })
+	}
+	if draft.directTo != "" && draft.directTo != "lead" && !hasMember(draft.directTo) {
+		draft.directTo = ""
+	}
+	if draft.taskOwner != "" && !hasMember(draft.taskOwner) {
+		draft.taskOwner = ""
+	}
+	return draft
 }
 
 func (a *App) teamRun(id string) (contracts.TeamRun, bool) {
@@ -299,6 +324,7 @@ func (a *App) teamWorkspaceView(c *ui.Context, teamID string) {
 		ui.Text(c, tr(c, "Team is no longer available")).Padding(16).Wrap()
 		return
 	}
+	draft := a.teamUI.draft(run)
 	ui.Scroll(c.Key("team-workspace:" + teamID)).Fill().Padding(16).Gap(12).Children(func() {
 		ui.Row(c.Key("team-workspace-header:" + teamID)).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.Box(c).Size(28, 28).Radius(9).Background(a.palette.Accent.Alpha(.12)).Center().Children(func() { icon(c, "bot", 17) })
@@ -328,9 +354,9 @@ func (a *App) teamWorkspaceView(c *ui.Context, teamID string) {
 		}
 		a.teamWorkspaceUsage(c, run)
 		a.teamWorkspaceMembers(c, run)
-		a.teamWorkspaceTasks(c, run)
+		a.teamWorkspaceTasks(c, run, draft)
 		a.teamWorkspaceMessages(c, run)
-		a.teamWorkspaceCommand(c, run)
+		a.teamWorkspaceCommand(c, run, draft)
 	})
 }
 
@@ -450,7 +476,7 @@ func (a *App) teamResolveDialog(c *ui.Context) {
 	})
 }
 
-func (a *App) teamWorkspaceTasks(c *ui.Context, run contracts.TeamRun) {
+func (a *App) teamWorkspaceTasks(c *ui.Context, run contracts.TeamRun, draft *teamWorkspaceDraft) {
 	a.teamWorkspaceSection(c, "team-tasks-section:"+run.ID, "Tasks", func() {
 		if len(run.Tasks) == 0 {
 			ui.Text(c, tr(c, "No tasks yet")).TextColor(a.palette.Muted)
@@ -481,16 +507,16 @@ func (a *App) teamWorkspaceTasks(c *ui.Context, run contracts.TeamRun) {
 		}
 		if teamCanMutate(run) {
 			ui.Column(c.Key("team-task-new:"+run.ID)).FillWidth().Gap(8).Padding(8, 0, 0, 0).Children(func() {
-				controlTextInput(c.Key("team-task-title"), &a.teamUI.taskTitle).Label(tr(c, "New task")).Placeholder(tr(c, "Task title"))
-				controlTextArea(c.Key("team-task-description"), &a.teamUI.taskDescription).Label(tr(c, "Description")).Placeholder(tr(c, "Optional details")).Height(64)
+				controlTextInput(c.Key("team-task-title"), &draft.taskTitle).Label(tr(c, "New task")).Placeholder(tr(c, "Task title"))
+				controlTextArea(c.Key("team-task-description"), &draft.taskDescription).Label(tr(c, "Description")).Placeholder(tr(c, "Optional details")).Height(64)
 				if len(run.Members) > 0 {
 					options := []settingOption{{value: "", label: "Assign later"}}
 					for _, member := range run.Members {
 						options = append(options, settingOption{value: member.ID, label: member.Name})
 					}
-					a.resourceSelect(c, "team-task-owner", "Owner", &a.teamUI.taskOwner, options)
+					a.resourceSelect(c, "team-task-owner", "Owner", &draft.taskOwner, options)
 				}
-				textButton(c.Key("team-task-create"), tr(c, "Add task")).Disabled(strings.TrimSpace(a.teamUI.taskTitle) == "").OnClick(func() { a.createTeamTask(run) })
+				textButton(c.Key("team-task-create"), tr(c, "Add task")).Disabled(strings.TrimSpace(draft.taskTitle) == "").OnClick(func() { a.createTeamTask(run, draft) })
 			})
 		}
 	})
@@ -559,16 +585,16 @@ func (a *App) teamParticipantName(run contracts.TeamRun, participant string) str
 	return participant
 }
 
-func (a *App) createTeamTask(run contracts.TeamRun) {
-	title := strings.TrimSpace(a.teamUI.taskTitle)
+func (a *App) createTeamTask(run contracts.TeamRun, draft *teamWorkspaceDraft) {
+	title := strings.TrimSpace(draft.taskTitle)
 	if title == "" {
 		return
 	}
-	task := contracts.TeamTask{ID: "team-task-" + rand.Text(), Title: title, Description: strings.TrimSpace(a.teamUI.taskDescription), OwnerID: a.teamUI.taskOwner, Status: "pending"}
+	task := contracts.TeamTask{ID: "team-task-" + rand.Text(), Title: title, Description: strings.TrimSpace(draft.taskDescription), OwnerID: draft.taskOwner, Status: "pending"}
 	a.dispatch(contracts.Command{Kind: "team.task", SessionID: run.SessionID, ProjectID: run.ProjectID, Team: &contracts.TeamCommand{
 		TeamID: run.ID, SessionID: run.SessionID, TaskID: task.ID, Action: "add", Task: &task,
 	}})
-	a.teamUI.taskTitle, a.teamUI.taskDescription = "", ""
+	draft.taskTitle, draft.taskDescription = "", ""
 }
 
 func (a *App) retryTeamTask(run contracts.TeamRun, task contracts.TeamTask) {
@@ -607,7 +633,7 @@ func (a *App) teamWorkspaceMessages(c *ui.Context, run contracts.TeamRun) {
 	})
 }
 
-func (a *App) teamWorkspaceCommand(c *ui.Context, run contracts.TeamRun) {
+func (a *App) teamWorkspaceCommand(c *ui.Context, run contracts.TeamRun, draft *teamWorkspaceDraft) {
 	if !teamCanMutate(run) {
 		return
 	}
@@ -617,20 +643,20 @@ func (a *App) teamWorkspaceCommand(c *ui.Context, run contracts.TeamRun) {
 			for _, member := range run.Members {
 				options = append(options, settingOption{value: member.ID, label: member.Name})
 			}
-			a.resourceSelect(c, "team-direct-to", "Recipient", &a.teamUI.directTo, options)
+			a.resourceSelect(c, "team-direct-to", "Recipient", &draft.directTo, options)
 		}
-		controlTextArea(c.Key("team-direct-message"), &a.teamUI.messageDraft).Label(tr(c, "Instruction")).Placeholder(tr(c, "Tell the team or a member what to do next")).Height(80)
-		primaryButton(c.Key("team-direct-send"), tr(c, "Send instruction")).Disabled(strings.TrimSpace(a.teamUI.messageDraft) == "").OnClick(func() { a.sendTeamMessage(run) })
+		controlTextArea(c.Key("team-direct-message"), &draft.messageDraft).Label(tr(c, "Instruction")).Placeholder(tr(c, "Tell the team or a member what to do next")).Height(80)
+		primaryButton(c.Key("team-direct-send"), tr(c, "Send instruction")).Disabled(strings.TrimSpace(draft.messageDraft) == "").OnClick(func() { a.sendTeamMessage(run, draft) })
 	})
 }
 
-func (a *App) sendTeamMessage(run contracts.TeamRun) {
-	text := strings.TrimSpace(a.teamUI.messageDraft)
+func (a *App) sendTeamMessage(run contracts.TeamRun, draft *teamWorkspaceDraft) {
+	text := strings.TrimSpace(draft.messageDraft)
 	if text == "" {
 		return
 	}
-	recipient := a.teamUI.directTo
-	a.teamUI.messageDraft = ""
+	recipient := draft.directTo
+	draft.messageDraft = ""
 	a.dispatch(contracts.Command{Kind: "team.send", RequestID: "team-send-" + rand.Text(), SessionID: run.SessionID, ProjectID: run.ProjectID,
 		Team: &contracts.TeamCommand{TeamID: run.ID, SessionID: run.SessionID, To: recipient, Text: text, Action: "send"}})
 }
