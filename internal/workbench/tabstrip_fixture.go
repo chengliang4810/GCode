@@ -525,7 +525,7 @@ func (s *tabStripFixtureService) Subscribe(ctx context.Context, sessionIDs ...st
 		return nil, err
 	}
 	ch := make(chan contracts.Event, 1)
-	ch <- contracts.Event{SchemaVersion: contracts.SchemaVersion, Kind: "snapshot", Revision: snapshot.Revision, Snapshot: &snapshot}
+	ch <- contracts.Event{Kind: "snapshot", Revision: snapshot.Revision, Snapshot: &snapshot}
 	close(ch)
 	return ch, nil
 }

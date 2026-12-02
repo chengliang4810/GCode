@@ -291,7 +291,7 @@ func (s *modelPickerFixtureService) Subscribe(ctx context.Context, sessionIDs ..
 		return nil, err
 	}
 	events := make(chan contracts.Event, 1)
-	events <- contracts.Event{SchemaVersion: contracts.SchemaVersion, Kind: "snapshot", Revision: snapshot.Revision, Snapshot: &snapshot}
+	events <- contracts.Event{Kind: "snapshot", Revision: snapshot.Revision, Snapshot: &snapshot}
 	close(events)
 	return events, nil
 }
