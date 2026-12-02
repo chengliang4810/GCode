@@ -26,10 +26,11 @@ import (
 )
 
 type Options struct {
-	ToolGuard ToolGuard
-	Storage   *storage.Store
-	Client    *model.Client
-	Catalog   *modelcatalog.Cache
+	LocalDesktop bool
+	ToolGuard    ToolGuard
+	Storage      *storage.Store
+	Client       *model.Client
+	Catalog      *modelcatalog.Cache
 }
 
 type activeRun struct {
@@ -78,6 +79,7 @@ type activeRun struct {
 }
 
 type Engine struct {
+	localDesktop       bool
 	performance        enginePerformance
 	privacyModelJobs   map[string]bool
 	trajectoryMu       sync.Mutex
@@ -176,6 +178,7 @@ func Open(options Options) (*Engine, error) {
 		client = model.NewClient()
 	}
 	e := &Engine{toolGuard: options.ToolGuard, storage: options.Storage, client: client, runs: map[string]*activeRun{}, subs: map[uint64]chan contracts.Event{}, done: make(chan struct{}), history: map[string][]model.Message{}, context: map[string][]model.Message{}, terminals: map[string]*terminalhost.Session{}}
+	e.localDesktop = options.LocalDesktop
 	e.prompts = map[string]model.Prompt{}
 	e.contextMemories = map[string]agent.ContextMemory{}
 	e.modelChecks, e.modelCheckResults = map[string]*modelCheckRun{}, map[string]contracts.ModelCheck{}
@@ -311,6 +314,10 @@ func Open(options Options) (*Engine, error) {
 	go e.flushRunningConversations(ctx)
 	e.automationDone = make(chan struct{})
 	go e.runAutomationScheduler()
+	if e.localDesktop {
+		e.wg.Add(1)
+		go e.runAutoArchive()
+	}
 	return e, nil
 }
 

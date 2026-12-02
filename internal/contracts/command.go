@@ -398,6 +398,11 @@ func (c Command) Validate() error {
 		if err := ValidateWorktreeBranchPrefix(c.Settings.General.WorktreeBranchPrefix); err != nil {
 			return err
 		}
+		switch c.Settings.General.AutoArchiveAfter {
+		case "", "3d", "7d", "14d", "30d":
+		default:
+			return errors.New("invalid automatic archive interval")
+		}
 		return ValidateSubagentProfiles(c.Settings.Subagents)
 	case "attachment.add":
 		if c.Attachment == nil || c.Attachment.ID == "" {

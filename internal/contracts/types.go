@@ -501,6 +501,7 @@ type WebSearchSettings struct {
 
 type GeneralSettings struct {
 	WorktreeBranchPrefix  string `json:"worktreeBranchPrefix,omitempty"`
+	AutoArchiveAfter      string `json:"autoArchiveAfter,omitempty"`
 	CallTrajectoryEnabled bool   `json:"callTrajectoryEnabled"`
 	RecordModelWire       bool   `json:"recordModelWire"`
 	// HierarchicalContext enables session-local, recoverable context folding.

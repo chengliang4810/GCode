@@ -142,7 +142,7 @@ func main() {
 							backend, err = remote.NewClient(cfg.URL, cfg.Token)
 						}
 					} else {
-						backend, err = engine.Open(engine.Options{Storage: store})
+						backend, err = engine.Open(engine.Options{Storage: store, LocalDesktop: true})
 					}
 				}
 			}

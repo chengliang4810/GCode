@@ -125,6 +125,44 @@ func TestGeneralSettingsWorktreeBranchPrefix(t *testing.T) {
 	}
 }
 
+func TestGeneralSettingsAutoArchive(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		t.Run(fmt.Sprintf("dark-%t", dark), func(t *testing.T) {
+			app, backend := settingsTestApp(t)
+			app.section = "General"
+			app.palette = design.Palette("rcode-light", dark)
+			const title = "Auto-archive inactive chats"
+			tt := ui.NewTester(func(c *ui.Context) {
+				c.SetTheme(app.palette.UI())
+				app.settingsView(c)
+			}, 900, 1200)
+			if !tt.HasText(title) || !tt.HasText("Never") {
+				t.Fatal("local settings did not show the default auto-archive choice")
+			}
+			for _, option := range []struct{ label, value string }{{"7 days", "7d"}, {"Never", ""}} {
+				if err := tt.Click("Choose " + title); err != nil {
+					t.Fatal(err)
+				}
+				if err := tt.Click(option.label); err != nil {
+					t.Fatal(err)
+				}
+				snapshot, err := backend.Snapshot(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !tt.HasText(option.label) || snapshot.Settings.General.AutoArchiveAfter != option.value {
+					t.Fatalf("auto-archive choice %q was not displayed and saved", option.label)
+				}
+			}
+			app.runtimeUI.connection.ActiveURL = "http://remote.test"
+			tt.Frame()
+			if tt.HasText(title) {
+				t.Fatal("remote settings exposed the local auto-archive choice")
+			}
+		})
+	}
+}
+
 func TestCustomProviderModelsHaveIndependentCapabilities(t *testing.T) {
 	app, core := runtimeSettingsTestApp(t)
 	app.addCustomProvider()

@@ -581,6 +581,9 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		if index < 0 {
 			return errors.New("session not found")
 		}
+		if e.localDesktop && e.state.Sessions[index].Archived && !command.Enabled {
+			e.state.Sessions[index].UpdatedAt = time.Now()
+		}
 		e.state.Sessions[index].Archived = command.Enabled
 		if command.Enabled {
 			e.state.Queue = slices.DeleteFunc(e.state.Queue, func(q contracts.QueuedMessage) bool { return q.SessionID == command.ID })
@@ -701,6 +704,9 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 	}
 	if err := e.persistLocked(requiredSessions...); err != nil {
 		return err
+	}
+	if command.Kind == "settings.update" && e.localDesktop && before.Settings.General.AutoArchiveAfter != e.state.Settings.General.AutoArchiveAfter {
+		outsideLock = append(outsideLock, func() { e.scanAutoArchive(time.Now()) })
 	}
 	if command.Kind == "project.create" {
 		e.startProjectFilesLocked(e.state.Projects[len(e.state.Projects)-1])
