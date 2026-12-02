@@ -23,7 +23,8 @@ func (a *App) userMessageEditButton(c *ui.Context, m contracts.Message) {
 	if !ok || at < 0 || session.Archived || session.SubagentType != "" {
 		return
 	}
-	inlineIconButton(c.Key("edit-message:"+m.ID), "pen", tr(c, "Edit message")).
+	inlineIconButtonBase(c.Key("edit-message:"+m.ID), tr(c, "Edit message")).
+		Children(func() { userMessageActionIcon(c, "pen") }).
 		Disabled(!contracts.CanEditUserMessages(session) || a.hasLocalSend(m.SessionID)).
 		OnClick(func() {
 			state := messageEditorState{open: true, session: m.SessionID, message: id,

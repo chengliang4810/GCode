@@ -57,9 +57,9 @@ it. Removing a queued message prevents its execution.
 Desktop side-chat creation lives in the right workspace's empty launcher and
 its `+` menu. Each explicit action creates a new child tab and focuses its
 independent composer without replacing the parent selection or draft.
-A conversation's sidebar context menu offers `Branch chat` and
-`Branch chat in a new worktree`; both create top-level conversations, and the
-worktree item needs a project with Git detected. Session information only
+A conversation's sidebar context menu offers `Branch chat`. When the project
+has Git and supports worktree creation, it offers current workspace and new
+worktree choices. Both create top-level conversations. Session information
 navigates to existing children. See [side-chats.md](side-chats.md).
 
 ## Live capabilities

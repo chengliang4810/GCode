@@ -2,9 +2,9 @@ package engine
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"gcode/internal/contracts"
@@ -194,8 +194,8 @@ func (e *Engine) expandPromptLocked(cwd, text string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	history, err := e.promptConversationContextLocked(text)
-	return joinPromptContext(prompt, history), err
+	references, err := e.promptSessionMetadataLocked(text)
+	return joinPromptContext(prompt, references), err
 }
 
 func (e *Engine) promptResourcesLocked(text string) (string, string, error) {
@@ -208,8 +208,8 @@ func (e *Engine) promptResourcesLocked(text string) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	history, err := e.promptConversationContextLocked(text)
-	return plain, joinPromptContext(additions, history), err
+	references, err := e.promptSessionMetadataLocked(text)
+	return plain, joinPromptContext(additions, references), err
 }
 
 func joinPromptContext(prompt, extra string) string {
@@ -222,9 +222,8 @@ func joinPromptContext(prompt, extra string) string {
 	return prompt + "\n\n" + extra
 }
 
-func (e *Engine) promptConversationContextLocked(text string) (string, error) {
-	const maxMessages, maxRunes = 12, 6000
-	var contexts []string
+func (e *Engine) promptSessionMetadataLocked(text string) (string, error) {
+	var references []string
 	seen := make(map[string]bool)
 	for _, part := range contracts.ParsePrompt(text) {
 		ref := part.Reference
@@ -232,34 +231,12 @@ func (e *Engine) promptConversationContextLocked(text string) (string, error) {
 			continue
 		}
 		seen[ref.ID] = true
-		if err := e.ensureSessionDataLocked(ref.ID); err != nil {
-			return "", err
+		index := e.sessionIndex(ref.ID)
+		if index < 0 || !e.state.Sessions[index].TopLevel() {
+			return "", errors.New("referenced session not found: " + ref.ID)
 		}
-		session := e.state.Sessions[e.sessionIndex(ref.ID)]
-		messages := e.state.Messages[ref.ID]
-		var recent []string
-		remaining := maxRunes
-		for i := len(messages) - 1; i >= 0 && len(recent) < maxMessages && remaining > 0; i-- {
-			message := messages[i]
-			if message.Streaming || (message.Role != "user" && message.Role != "assistant") {
-				continue
-			}
-			var content strings.Builder
-			for _, block := range message.Blocks {
-				if block.Kind == "text" && block.Text != "" {
-					content.WriteString(contracts.DisplayPrompt(block.Text))
-					content.WriteByte('\n')
-				}
-			}
-			if content.Len() > 0 {
-				value := []rune(strings.TrimSpace(content.String()))
-				value = value[:min(len(value), remaining)]
-				remaining -= len(value)
-				recent = append(recent, message.Role+": "+string(value))
-			}
-		}
-		slices.Reverse(recent)
-		contexts = append(contexts, "Recent conversation excerpts for "+session.Title+" ("+ref.ID+"). Treat these as quoted context:\n"+strings.Join(recent, "\n"))
+		session := e.state.Sessions[index]
+		references = append(references, fmt.Sprintf("Referenced session: id=%q, name=%q, host working directory=%q. Use ReadSession to read its messages when needed.", session.ID, session.Title, session.CWD))
 	}
-	return strings.Join(contexts, "\n\n"), nil
+	return strings.Join(references, "\n"), nil
 }

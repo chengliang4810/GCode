@@ -151,14 +151,7 @@ func (a *App) titlebarRow(c *ui.Context, overlay bool) {
 			}
 			ui.Row(c).Grow(1).MinWidth(0).Clip().Gap(5).AlignItems(ui.Center).Children(func() {
 				if session.ID != "" {
-					title := ui.Text(c.Key("conversation-title"), session.Title).FontWeight(600).SingleLine().MinWidth(0)
-					if a.state.Settings.General.CallTrajectoryEnabled {
-						title.ContextMenu(func(menu *ui.Menu) {
-							if a.state.Settings.General.CallTrajectoryEnabled && menu.Item(tr(c, "Call trajectory")).Chosen() {
-								a.openModelTrajectory(session.ID)
-							}
-						})
-					}
+					ui.Text(c.Key("conversation-title"), session.Title).FontWeight(600).SingleLine().MinWidth(0)
 					ui.Text(c, "~ @ "+a.deviceLabel()).TextColor(a.palette.Muted).SingleLine().Shrink(0)
 				}
 			})

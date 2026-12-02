@@ -376,11 +376,16 @@ func (a *App) composerFooterGit(c *ui.Context) {
 			label, glyph = "Worktree", "worktree"
 		}
 		footerGitLabel(c, a.palette, glyph, tr(c, label), "Session checkout", 160)
-		branch := session.Branch
-		if branch == "" {
-			branch = tr(c, "No ref")
+		if session.Branch == "" {
+			footerGitLabel(c, a.palette, "git-branch", tr(c, "No ref"), "Session ref", 0)
+			return
 		}
-		footerGitLabel(c, a.palette, "git-branch", branch, "Session ref", 0)
+		services := c.Services()
+		controlComposerFooterCopyBranch(c.Key("composer-copy-branch"), session.Branch).
+			OnClick(func() {
+				services.WriteClipboard(session.Branch)
+				a.notification(toastSuccess, "Copied")
+			})
 		return
 	}
 	a.ensureComposerFooterRefs(false)

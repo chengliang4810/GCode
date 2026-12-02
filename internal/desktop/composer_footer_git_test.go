@@ -188,7 +188,7 @@ func TestComposerFooterCheckboxLayoutAndSelection(t *testing.T) {
 	}
 }
 
-func TestComposerFooterReuseWorktreeAndReadonlySession(t *testing.T) {
+func TestComposerFooterReuseWorktreeAndCopySessionBranch(t *testing.T) {
 	a := footerGitTestApp(t, "")
 	initial := len(a.state.Projects[0].Worktrees)
 	tt := ui.NewTester(a.View, 1320, 880)
@@ -206,6 +206,10 @@ func TestComposerFooterReuseWorktreeAndReadonlySession(t *testing.T) {
 	}
 	if _, ok := tt.Find("Session checkout"); !ok || !tt.HasText("Worktree") {
 		t.Fatal("readonly session did not project cwd-derived worktree kind")
+	}
+	footerGitClick(t, tt, "Copy branch")
+	if got := tt.Clipboard(); got != session.Branch || got == "" {
+		t.Fatalf("clipboard = %q, want branch %q", got, session.Branch)
 	}
 	a.pickComposerFooterCheckout(contracts.CheckoutNew)
 	a.pickComposerFooterRef(contracts.RepoRef{Name: "main", Current: true})

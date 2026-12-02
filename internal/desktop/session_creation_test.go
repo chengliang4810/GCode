@@ -258,10 +258,10 @@ func TestSidebarBranchMenuOffersBothBranchActions(t *testing.T) {
 		t.Fatal(err)
 	}
 	labels := tt.Menu()
-	if !slices.Contains(labels, a.t("Branch chat")) || !slices.Contains(labels, a.t("Branch chat in a new worktree")) {
+	if !slices.Contains(labels, a.t("Branch chat")) {
 		t.Fatalf("conversation menu lacks the branch actions: %v", labels)
 	}
-	if err := tt.ChooseMenuItem(a.t("Branch chat in a new worktree")); err != nil {
+	if err := tt.ChooseMenuItem(a.t("Branch chat"), a.t("Branch chat in a new worktree")); err != nil {
 		t.Fatal(err)
 	}
 	opened := sidebarSession(t, a, a.sessionID)
@@ -292,7 +292,7 @@ func TestSidebarBranchWorktreeNeedsGitRepository(t *testing.T) {
 	if err := rightClickAccessible(tt, ui.RoleButton, parent.Title); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.ChooseMenuItem(a.t("Branch chat in a new worktree")); err == nil {
+	if err := tt.ChooseMenuItem(a.t("Branch chat"), a.t("Branch chat in a new worktree")); err == nil {
 		t.Fatal("the worktree variant was usable without Git")
 	}
 	tt.CloseMenu()

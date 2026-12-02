@@ -29,7 +29,7 @@ type ControlTokens struct {
 	FontSize, BorderWidth                                      float32
 	ButtonHeight, ButtonRadius, ButtonPaddingX, ButtonPaddingY float32
 	ButtonGap, IconButtonSize, IconSize                        float32
-	InlineIconButtonSize                                       float32
+	InlineIconButtonSize, UserMessageActionIconSize            float32
 	ChipDismissSize, AttachmentDismissSize                     float32
 	DisclosureWidth, DisclosureHeight, CompactButtonPaddingX   float32
 	ComposerTargetIconSize, ComposerTargetGap                  float32
@@ -73,8 +73,9 @@ func Controls() ControlTokens {
 		// it, and controlButton keeps its max() so nothing clips.
 		ButtonHeight: 32, ButtonRadius: 6, ButtonPaddingX: 8, ButtonPaddingY: 4,
 		ButtonGap: 6, IconButtonSize: 28, IconSize: 16,
-		InlineIconButtonSize: 24,
-		ChipDismissSize:      16, AttachmentDismissSize: 20,
+		InlineIconButtonSize:      24,
+		UserMessageActionIconSize: 14,
+		ChipDismissSize:           16, AttachmentDismissSize: 20,
 		DisclosureWidth: 20, DisclosureHeight: 16, CompactButtonPaddingX: 6,
 		ComposerTargetIconSize: 12, ComposerTargetGap: 5,
 		ComposerTargetPaddingX: 4, ComposerTargetPaddingY: 3, ComposerTargetRadius: 5,

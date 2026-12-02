@@ -79,7 +79,9 @@ func (a *App) promptMarkdownBlock(c *ui.Context, document *parser.Document, inde
 				}
 				run.span.Text = "\u2060" + run.span.Text
 				run.span.Color, run.span.Weight = a.palette.Accent, 600
-				run.link = ""
+				if parts[0].Reference.Kind != "session" {
+					run.link = ""
+				}
 			}
 		} else if run.link != "" {
 			run.span.Color = theme.Link
@@ -102,7 +104,7 @@ func (a *App) promptMarkdownBlock(c *ui.Context, document *parser.Document, inde
 	element.Children(func() {
 		config := a.linkConfig(a.linkSource, "", c.Services())
 		for _, run := range promptRuns {
-			if run.link == "" || strings.HasPrefix(run.link, "gcode://") {
+			if run.link == "" {
 				ui.RichText(c, run.span)
 			} else {
 				if destination, ok := config.Resolve(run.link); ok {

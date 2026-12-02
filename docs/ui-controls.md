@@ -37,7 +37,7 @@
 设置文本框和选择器；修改 `SwitchWidth` / `SwitchHeight` 会同时更新普通设置、
 集成设置、供应商与资源列表开关。开关绘制按统一尺寸缩放。
 通用设置的「调用轨迹」复用共享开关，默认关闭，与「记录原始模型请求和响应」独立。
-开启后，对话标题和侧栏会话的右键菜单才显示「调用轨迹」；关闭时移除所有工作区中的轨迹标签，
+开启后，侧栏对话右键菜单直接显示「调用轨迹」；关闭时移除所有工作区中的轨迹标签，
 清空桌面已加载的轨迹，并丢弃尚未返回的读取结果。重新开启不会自动恢复标签。
 底部提问面板使用 `controlQuestionOption`（基于 `controlRowButton`）、
 `controlTextArea`、`textButton` 和 `primaryButton`；选项的内边距、圆角、字号和
@@ -158,6 +158,9 @@ FillWidth、Margin 等内容/行为/布局属性。禁止在页面覆写控件�
 
 会话表格的浮动横向滚动条使用共享 `controlHorizontalScrollbar`，尺寸在 `Controls()` 的
 `ScrollbarHeight`、`ScrollbarMinThumb` 统一定义，保留原生滑块键盘、拖动和可访问范围。
+表格卡片在鼠标悬停时将工具栏浮在表格右上角，窄栏只显示图标。
+工具栏可将 Markdown 表格追加到对话草稿、打开全屏尺寸的表格预览或下载包含全部行列的 PNG。
+「下载」菜单提供 CSV 和 PNG 两种格式。表格右键菜单提供复制 Markdown 和宽度切换。
 
 主对话区的消息导航条使用共享 `controlMessageRailTick` 与 `controlMessageRailPreview`，
 几何在 `MessageRail()` 统一定义；宽度门槛、消息分桶和列表定位见 `message-rail.md`。

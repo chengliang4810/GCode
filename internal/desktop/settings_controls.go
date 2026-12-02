@@ -34,9 +34,14 @@ var (
 
 // Component constructors own appearance. Callers may supply content, layout,
 // stable identity and behavior, but must not restyle the returned control.
+func controlButtonHeight(c *ui.Context) float32 {
+	s := design.Controls()
+	return max(s.ButtonHeight, design.TextSize(c, s.FontSize)*1.5+s.ButtonPaddingY*2)
+}
+
 func controlButton(c *ui.Context, label string, variant buttonVariant) ui.Element {
 	s, t := design.Controls(), c.Theme()
-	b := ui.ButtonBase(c).Height(max(s.ButtonHeight, design.TextSize(c, s.FontSize)*1.5+s.ButtonPaddingY*2)).
+	b := ui.ButtonBase(c).Height(controlButtonHeight(c)).
 		Padding(s.ButtonPaddingY, s.ButtonPaddingX).
 		Radius(s.ButtonRadius).Gap(s.ButtonGap).
 		FontSize(design.TextSize(c, s.FontSize)).Label(label).AlignItems(ui.Center).Justify(ui.Center)
@@ -146,10 +151,18 @@ func windowCloseButton(c *ui.Context, label string) ui.Element {
 		Children(func() { icon(c, "caption-close", design.Controls().IconSize) })
 }
 
-func inlineIconButton(c *ui.Context, name, label string) ui.Element {
+func inlineIconButtonBase(c *ui.Context, label string) ui.Element {
 	size := design.Controls().InlineIconButtonSize
-	return controlIconButton(c, label).Size(size, size).
+	return controlIconButton(c, label).Size(size, size)
+}
+
+func inlineIconButton(c *ui.Context, name, label string) ui.Element {
+	return inlineIconButtonBase(c, label).
 		Children(func() { icon(c, name, design.Controls().IconSize) })
+}
+
+func userMessageActionIcon(c *ui.Context, name string) {
+	icon(c, name, design.Controls().UserMessageActionIconSize)
 }
 
 func chipDismissButton(c *ui.Context, label string) ui.Element {
@@ -312,6 +325,18 @@ func controlComposerFooterTrigger(c *ui.Context, glyph, text, label string, open
 		icon(c, "alt-arrow-down", size)
 	})
 	return row
+}
+
+func controlComposerFooterCopyBranch(c *ui.Context, branch string) ui.Element {
+	label := tr(c, "Copy branch")
+	button := styleComposerFooterControl(c, ui.ButtonBase(c), false).
+		MinWidth(0).Shrink(1).Label(label).Value(branch)
+	button.Tooltip(label + ": " + branch)
+	button.Children(func() {
+		icon(c, "git-branch", design.Controls().ComposerFooterIconSize)
+		ui.Text(c, branch).MinWidth(0).Shrink(1).SingleLine()
+	})
+	return button
 }
 
 func controlComposerFooterCheckbox(c *ui.Context, checked *bool, label string) ui.Element {
