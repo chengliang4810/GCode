@@ -256,7 +256,7 @@ func TestConversationMetricsElapsedSecondsAndStableDigits(t *testing.T) {
 									duration = fmt.Sprintf("%s%02ds", format.prefix, seconds)
 								}
 								reading := a.t("Time taken") + " " + duration
-								bounds, ok := tt.Find(a.t("Time taken") + ": " + reading)
+								bounds, ok := tt.Find(reading)
 								if !ok {
 									t.Fatalf("integer-second reading missing: %q; got %v", reading, tt.Texts())
 								}
@@ -299,7 +299,7 @@ func TestConversationMetricsFooterThemesAndNarrowWidth(t *testing.T) {
 				})
 			}, width, 700)
 			tt.Advance(time.Second)
-			timing, timingOK := tt.Find("Time taken: Time taken 1s")
+			timing, timingOK := tt.Find("Time taken 1s")
 			usage, usageOK := tt.Find("Turn usage: Usage 120 Token")
 			copyButton, copyOK := tt.Find("Copy message")
 			dateText, dateOK := tt.Find(dateLabel)
@@ -336,7 +336,7 @@ func TestConversationMetricsFooterThemesAndNarrowWidth(t *testing.T) {
 			tt.Advance(time.Second)
 			showReply = false
 			tt.Frame()
-			conversationTime, timeOK := tt.Find("Time taken: Time taken 1s")
+			conversationTime, timeOK := tt.Find("Time taken 1s")
 			conversationUsage, usageOK := tt.Find("Conversation usage: 120 Token, Cache hit 50.0%")
 			if !timeOK || !usageOK || conversationTime.X+conversationTime.W > conversationUsage.X {
 				t.Fatalf("composer footer must show time before usage: time=%+v usage=%+v", conversationTime, conversationUsage)
@@ -388,7 +388,7 @@ func TestConversationMetricsMultiModelPanelUpdatesAndMissingTiming(t *testing.T)
 		t.Fatalf("open panel did not update with new accounting: %v", tt.Texts())
 	}
 	tt.Key(0, ui.KeyEscape)
-	if err := tt.Click("Time taken: Time taken 4s"); err != nil {
+	if err := tt.Click("Time taken 4s"); err != nil {
 		t.Fatal(err)
 	}
 	if tt.HasText("0/3 requests") || !tt.HasText("—") || !tt.HasText("20 Token/s") || !tt.HasText("4s") {
@@ -421,7 +421,7 @@ func TestSubagentFooterWrapAndStop(t *testing.T) {
 			}, width, 240)
 			modelLabel := child.ModelID + " " + a.t(child.ReasoningLevel)
 			model, modelOK := tt.Find(modelLabel)
-			timing, timingOK := tt.Find("Time taken: Time taken 1s")
+			timing, timingOK := tt.Find("Time taken 1s")
 			usage, usageOK := tt.Find("Conversation usage: 120 Token, Cache hit 50.0%")
 			stopLabel := "Stop response in " + child.Title
 			stop, stopOK := tt.Find(stopLabel)

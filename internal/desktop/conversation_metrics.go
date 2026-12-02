@@ -148,11 +148,13 @@ func (a *App) metricsGroup(c *ui.Context, scope string, stats conversationMetric
 				label = tr(c, "Turn usage")
 				reading = []string{tr(c, "Usage") + " " + tokens}
 			}
+			spoken := label + ": " + strings.Join(reading, ", ")
 			if timing {
 				reading, label, glyph, kind = timeReading, tr(c, "Time taken"), "clock-circle", "time"
+				spoken = timeReading[0]
 			}
 			selected := state.open && state.timing == timing
-			trigger := controlMetricButton(c.Key(scope+":"+kind), glyph, label+": "+strings.Join(reading, ", "), reading, selected)
+			trigger := controlMetricButton(c.Key(scope+":"+kind), glyph, spoken, reading, selected)
 			pointer := trigger.Hovered()
 			if pointer {
 				hovered = true

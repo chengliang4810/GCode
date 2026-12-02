@@ -532,7 +532,7 @@ func TestDesktopLocalConversationMetricsVisibility(t *testing.T) {
 				t.Fatal(err)
 			}
 			app.await("Escape dismisses the hovered context card", func() error { return contextPanelVisible(false) })
-			if label := app.waitKey(scope + ":time").Label; !strings.Contains(label, "Time taken") || strings.Contains(label, "steps") {
+			if label := app.waitKey(scope + ":time").Label; strings.Count(label, "Time taken") != 1 || strings.Contains(label, "steps") {
 				t.Fatalf("unexpected time trigger: %s", label)
 			}
 			app.hoverMetric(scope + ":time")
