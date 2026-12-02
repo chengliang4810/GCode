@@ -84,10 +84,10 @@ func (a *App) remoteConnectionSettings(c *ui.Context) *connectionPairingState {
 				primaryButton(c.Key("connection-pair"), tr(c, "Connect to another device")).
 					Disabled(state.connectionSaving || !canPair || pairing.busy).
 					OnClick(func() {
-						// 打开时把地址草稿重置为已保存的地址，取消不会留下脏草稿。
+						// 每次打开都用当前连接信息和本机名称初始化草稿。
 						a.runtimeUI.remoteURL = info.URL
 						pairing.open, pairing.code, pairing.err = true, "", ""
-						pairing.inviteName = ""
+						pairing.name, pairing.inviteName = localDeviceName(), ""
 					})
 				textButton(c.Key("connection-disconnect"), tr(c, "Disconnect")).
 					Disabled(state.connectionSaving || !info.Enabled && info.ActiveURL == "").
