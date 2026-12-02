@@ -395,6 +395,9 @@ func (c Command) Validate() error {
 		if c.Settings.General.SubagentConcurrency < 0 {
 			return errors.New("subagent concurrency cannot be negative")
 		}
+		if err := ValidateWorktreeBranchPrefix(c.Settings.General.WorktreeBranchPrefix); err != nil {
+			return err
+		}
 		return ValidateSubagentProfiles(c.Settings.Subagents)
 	case "attachment.add":
 		if c.Attachment == nil || c.Attachment.ID == "" {

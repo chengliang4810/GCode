@@ -132,6 +132,11 @@ func TestBranchIntoNewWorktreeTakesOwnCheckout(t *testing.T) {
 	}
 	snapshot, _ := core.Snapshot(ctx)
 	parent := snapshot.Sessions[0]
+	settings := snapshot.Settings
+	settings.General.WorktreeBranchPrefix = "fix"
+	if err = core.Execute(ctx, contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+		t.Fatal(err)
+	}
 	if err = core.Execute(ctx, contracts.Command{Kind: "session.branch", SessionID: parent.ID,
 		Name: "Worktree branch", Checkout: &contracts.CheckoutPlan{Kind: contracts.CheckoutNew, Base: "main"}}); err != nil {
 		t.Fatal(err)
@@ -140,7 +145,7 @@ func TestBranchIntoNewWorktreeTakesOwnCheckout(t *testing.T) {
 	branch := after.Sessions[0]
 	if branch.ID == parent.ID || !branch.TopLevel() || branch.CWD == parent.CWD ||
 		branch.WorktreeID == "" || branch.WorktreeID == parent.WorktreeID ||
-		branch.Branch == parent.Branch || !strings.HasPrefix(branch.Branch, "feat/") {
+		branch.Branch == parent.Branch || branch.Branch != "fix/"+filepath.Base(branch.CWD) {
 		t.Fatalf("branch did not take its own worktree: %+v", branch)
 	}
 	if filepath.Dir(branch.CWD) != filepath.Join(store.Directory(), "worktrees", filepath.Base(repository)) {

@@ -5,7 +5,46 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+
+	"gcode/internal/contracts"
 )
+
+func (a *App) worktreeBranchPrefixSetting(c *ui.Context) {
+	const key = "worktree-branch-prefix"
+	value := &a.state.Settings.General.WorktreeBranchPrefix
+	owner := ui.Column(c.Key(key)).Width(144).Shrink(0)
+	type branchPrefixDraft struct {
+		saved string
+		text  string
+	}
+	draft := ui.Local(owner, "draft", func() branchPrefixDraft {
+		return branchPrefixDraft{saved: *value, text: *value}
+	})
+	if draft.saved != *value {
+		draft.saved, draft.text = *value, *value
+	}
+	owner.Children(func() {
+		commit := func() {
+			prefix := strings.TrimSpace(draft.text)
+			if len(prefix) > 1 {
+				prefix = strings.TrimSuffix(prefix, "/")
+			}
+			if err := contracts.ValidateWorktreeBranchPrefix(prefix); err != nil {
+				draft.text = *value
+				a.notification(toastError, a.t("Use letters, digits, hyphens, underscores and slash-separated segments for the branch prefix."))
+				return
+			}
+			draft.saved, draft.text = prefix, prefix
+			if prefix != *value {
+				*value = prefix
+				a.saveSettings()
+			}
+		}
+		input := controlTextInput(c.Key(key+"-input"), &draft.text).
+			Label(tr(c, "Edit worktree branch prefix")).Placeholder(contracts.DefaultWorktreeBranchPrefix).FillWidth()
+		settingsInputCommit(input, &draft.text, commit).OnSubmit(commit)
+	})
+}
 
 func (a *App) settingsPositiveInteger(c *ui.Context, key, label string, value int, save func(int)) {
 	owner := ui.Column(c.Key(key)).Width(88).Shrink(0)

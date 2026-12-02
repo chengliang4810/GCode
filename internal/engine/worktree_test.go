@@ -48,6 +48,11 @@ func TestWorktreeDataDirectoryRealGitAndRestart(t *testing.T) {
 	if !project.GitDetected || project.Branch != "main" || len(project.Worktrees) != 1 {
 		t.Fatalf("project Git detection failed: %+v", project)
 	}
+	settings := before.Settings
+	settings.General.WorktreeBranchPrefix = "team/task"
+	if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+		t.Fatal(err)
+	}
 	send := contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
 		RequestID: "create-tree", ProjectID: project.ID, ModelID: "checks/unselected", Text: "Inspect checkout",
 		Checkout: &contracts.CheckoutPlan{Kind: contracts.CheckoutNew, Base: "main"},
@@ -69,7 +74,7 @@ func TestWorktreeDataDirectoryRealGitAndRestart(t *testing.T) {
 	after := waitIdle(t, core, summary.Sessions[0].ID)
 	session := after.Sessions[0]
 	if filepath.Dir(session.CWD) != filepath.Join(store.Directory(), "worktrees", filepath.Base(repository)) || session.CWD == repository ||
-		!strings.HasPrefix(session.Branch, "feat/") || session.WorktreeID == "" || session.SourceContext == nil ||
+		session.Branch != "team/task/"+filepath.Base(session.CWD) || session.WorktreeID == "" || session.SourceContext == nil ||
 		session.SourceContext.CWD != session.CWD || session.SourceContext.CheckoutID != session.WorktreeID {
 		t.Fatalf("checkout selection did not reach session execution: %+v", session)
 	}
@@ -298,7 +303,7 @@ func TestWorktreeRejectsInvalidSelectionAndUnavailableDataDirectory(t *testing.T
 		{name: "changed branch", plan: contracts.CheckoutPlan{Kind: contracts.CheckoutCurrent, Branch: "topic"}, path: t.TempDir()},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			_, err := prepareCheckout(context.Background(), project, test.plan, test.path)
+			_, err := prepareCheckout(context.Background(), contracts.GeneralSettings{}, project, test.plan, test.path)
 			if err == nil {
 				t.Fatal("invalid checkout was silently accepted")
 			}
@@ -415,7 +420,7 @@ func TestWorktreeNewRejectsSourceRepositoryNesting(t *testing.T) {
 			treesBefore := runGitTest(t, source, "worktree", "list", "--porcelain")
 			statusBefore := runGitTest(t, source, "status", "--porcelain", "--untracked-files=all")
 			project := contracts.Project{Path: source, GitDetected: true}
-			checkout, err := prepareCheckout(t.Context(), project, contracts.CheckoutPlan{Kind: contracts.CheckoutNew}, data)
+			checkout, err := prepareCheckout(t.Context(), contracts.GeneralSettings{}, project, contracts.CheckoutPlan{Kind: contracts.CheckoutNew}, data)
 			if err == nil || !strings.Contains(err.Error(), "must be outside source repository") {
 				t.Fatalf("nested checkout was not explicitly rejected: checkout=%+v error=%v", checkout, err)
 			}
@@ -476,7 +481,7 @@ func TestWorktreeNewAllowsSiblingAndExternalData(t *testing.T) {
 				t.Fatal(err)
 			}
 			project := contracts.Project{Path: repository, GitDetected: true}
-			checkout, err := prepareCheckout(t.Context(), project, contracts.CheckoutPlan{Kind: contracts.CheckoutNew}, data)
+			checkout, err := prepareCheckout(t.Context(), contracts.GeneralSettings{}, project, contracts.CheckoutPlan{Kind: contracts.CheckoutNew}, data)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -531,7 +536,7 @@ func TestWorktreeNewGroupsByRepositoryNotProjectTitle(t *testing.T) {
 			t.Fatal(err)
 		}
 		project := contracts.Project{Path: subdirectory, Name: "Renamed display title", GitDetected: true}
-		checkout, err := prepareCheckout(t.Context(), project, contracts.CheckoutPlan{Kind: contracts.CheckoutNew}, data)
+		checkout, err := prepareCheckout(t.Context(), contracts.GeneralSettings{}, project, contracts.CheckoutPlan{Kind: contracts.CheckoutNew}, data)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -672,11 +677,11 @@ func TestWorktreeNewDirectoriesFollowRootAndReuseKeepsOriginalPath(t *testing.T)
 	repository := temporaryGitRepository(t)
 	project := contracts.Project{Path: repository, GitDetected: true}
 	firstRoot, secondRoot := t.TempDir(), t.TempDir()
-	first, err := prepareCheckout(context.Background(), project, contracts.CheckoutPlan{Kind: contracts.CheckoutNew}, firstRoot)
+	first, err := prepareCheckout(context.Background(), contracts.GeneralSettings{}, project, contracts.CheckoutPlan{Kind: contracts.CheckoutNew}, firstRoot)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := prepareCheckout(context.Background(), project, contracts.CheckoutPlan{Kind: contracts.CheckoutNew}, secondRoot)
+	second, err := prepareCheckout(context.Background(), contracts.GeneralSettings{}, project, contracts.CheckoutPlan{Kind: contracts.CheckoutNew}, secondRoot)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -686,7 +691,7 @@ func TestWorktreeNewDirectoriesFollowRootAndReuseKeepsOriginalPath(t *testing.T)
 		first.branch == second.branch {
 		t.Fatalf("new worktrees did not use independently owned data directories: first=%+v second=%+v", first, second)
 	}
-	reused, err := prepareCheckout(context.Background(), project, contracts.CheckoutPlan{
+	reused, err := prepareCheckout(context.Background(), contracts.GeneralSettings{}, project, contracts.CheckoutPlan{
 		Kind: contracts.CheckoutReuse, Path: first.cwd, Branch: first.branch, WorktreeID: first.worktreeID,
 	}, secondRoot)
 	if err != nil {
@@ -715,7 +720,7 @@ func TestWorktreeExistingNestedCurrentAndReuseKeepPaths(t *testing.T) {
 		{name: "reuse", plan: contracts.CheckoutPlan{Kind: contracts.CheckoutReuse, Path: original, Branch: "existing"}, cwd: original},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			checkout, err := prepareCheckout(t.Context(), project, test.plan, data)
+			checkout, err := prepareCheckout(t.Context(), contracts.GeneralSettings{}, project, test.plan, data)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -744,7 +749,7 @@ func TestWorktreeReuseKeepsRegisteredPathOutsideProjectGrouping(t *testing.T) {
 	original := filepath.Join(data, "worktrees", "existing-checkout")
 	runGitTest(t, repository, "worktree", "add", "-b", "existing", "--", original, "HEAD")
 	project := contracts.Project{Path: repository, GitDetected: true}
-	reused, err := prepareCheckout(t.Context(), project, contracts.CheckoutPlan{
+	reused, err := prepareCheckout(t.Context(), contracts.GeneralSettings{}, project, contracts.CheckoutPlan{
 		Kind: contracts.CheckoutReuse, Path: original, Branch: "existing",
 	}, t.TempDir())
 	if err != nil {
@@ -843,7 +848,7 @@ func TestWorktreePersistFailureRollsBackOnlyOwnedCheckout(t *testing.T) {
 
 func TestWorktreeRollbackPreservesChangedAndReusedCheckouts(t *testing.T) {
 	repository := temporaryGitRepository(t)
-	checkout, err := prepareCheckout(context.Background(), contracts.Project{Path: repository, GitDetected: true},
+	checkout, err := prepareCheckout(context.Background(), contracts.GeneralSettings{}, contracts.Project{Path: repository, GitDetected: true},
 		contracts.CheckoutPlan{Kind: contracts.CheckoutNew}, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -857,7 +862,7 @@ func TestWorktreeRollbackPreservesChangedAndReusedCheckouts(t *testing.T) {
 	if data, _ := os.ReadFile(filepath.Join(checkout.cwd, "user.txt")); string(data) != "preserve" {
 		t.Fatal("cleanup removed user changes")
 	}
-	reused, err := prepareCheckout(context.Background(), contracts.Project{Path: repository, GitDetected: true},
+	reused, err := prepareCheckout(context.Background(), contracts.GeneralSettings{}, contracts.Project{Path: repository, GitDetected: true},
 		contracts.CheckoutPlan{Kind: contracts.CheckoutReuse, Path: checkout.cwd, Branch: checkout.branch}, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -876,7 +881,7 @@ func TestWorktreeCurrentKeepsProjectSubdirectory(t *testing.T) {
 	if err := os.Mkdir(subdirectory, 0700); err != nil {
 		t.Fatal(err)
 	}
-	checkout, err := prepareCheckout(context.Background(), contracts.Project{Path: subdirectory, GitDetected: true},
+	checkout, err := prepareCheckout(context.Background(), contracts.GeneralSettings{}, contracts.Project{Path: subdirectory, GitDetected: true},
 		contracts.CheckoutPlan{Kind: contracts.CheckoutCurrent, Branch: "main"}, t.TempDir())
 	if err != nil {
 		t.Fatal(err)

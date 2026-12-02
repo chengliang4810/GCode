@@ -37,7 +37,7 @@ func TestComposerFooterNewCheckoutCreatesUniqueWorktreesFromHEAD(t *testing.T) {
 		created := false
 		for _, tree := range footerGitProject(t, after, project.ID).Worktrees {
 			if tree.ID == session.WorktreeID {
-				created = tree.Path == session.CWD && tree.Branch == session.Branch && tree.BaseRef == "HEAD" && strings.HasPrefix(tree.Branch, "rcode/")
+				created = tree.Path == session.CWD && tree.Branch == session.Branch && tree.BaseRef == "HEAD" && strings.HasPrefix(tree.Branch, "feat/")
 			}
 		}
 		if path.Dir(session.CWD) != path.Join("~/.gcode", "worktrees", path.Base(project.Path)) {
