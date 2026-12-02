@@ -519,6 +519,11 @@ func (a *App) generalSettings(c *ui.Context) {
 		})
 	})
 	a.settingsCard(c, func() {
+		a.settingsRow(c, "Worktree branch prefix", "Used for new worktree branches. Leave blank to use feat.", func() {
+			a.worktreeBranchPrefixSetting(c)
+		})
+	})
+	a.settingsCard(c, func() {
 		a.settingsRow(c, "Workflows", "On demand makes workflow tools available when you use /workflow. Always on makes them available in every conversation.", func() {
 			a.settingsChoice(c, "Workflows", &a.state.Settings.WorkflowMode, []settingOption{
 				{contracts.WorkflowModeOnDemand, "On demand"},

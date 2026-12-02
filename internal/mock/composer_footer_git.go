@@ -366,7 +366,7 @@ func (s *Server) resolveNewCheckoutLocked(project contracts.Project, sessionID s
 		if base != "HEAD" && !slices.Contains(project.Branches, base) {
 			return session, errors.New("worktree base no longer exists")
 		}
-		branch := "rcode/" + sessionID
+		branch := s.state.Settings.General.WorktreeBranchName(sessionID)
 		directory := "~/.gcode"
 		if s.state.Runtime != nil && s.state.Runtime.DataDirectory != "" {
 			directory = s.state.Runtime.DataDirectory
