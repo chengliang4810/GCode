@@ -105,7 +105,10 @@ type State struct {
 	RenderTrajectory  func(*ui.Context, string)
 	RenderGoal        func(*ui.Context, string)
 	// RenderWorkflowRuns draws one conversation's run directory.
-	RenderWorkflowRuns func(*ui.Context, string)
+	RenderWorkflowRuns    func(*ui.Context, string)
+	RenderSessionAgents   func(*ui.Context, string)
+	RenderBackgroundTasks func(*ui.Context, string)
+	RenderBackgroundTask  func(*ui.Context, string)
 	// RenderWorkflow draws the run detail tab for one run.
 	RenderWorkflow         func(*ui.Context, string)
 	RenderWorkflowArtifact func(*ui.Context, string)
@@ -116,6 +119,7 @@ type State struct {
 	OnToggleExpand         func()
 	OnAnnotation           func(contracts.Annotation)
 	OnLinkConfig           func(sessionID, documentPath string) linkui.Config
+	OnLinkError            func(error)
 	nextAnnotation         uint32
 	nextBrowser            int
 	pendingTerminal        bool
@@ -396,7 +400,7 @@ func (s *State) OpenFile(id string) {
 func (s *State) openUnrenderedFile(f contracts.File, open func(string, contracts.LinkedFileResult) error) {
 	if s.scopeID != "" {
 		if err := s.OpenLink(s.scopeID, f.Path); err != nil {
-			s.Error = err.Error()
+			s.reportLinkError(err)
 		}
 		return
 	}
@@ -424,6 +428,12 @@ func (s *State) OpenChange(id string) {
 			ch.refreshDiff(s.diffs[id])
 		}
 		s.choose("diff", id, path.Base(ch.Path))
+	}
+}
+
+func (s *State) OpenSessionAgents(sessionID string) {
+	if sessionID != "" && s.RenderSessionAgents != nil {
+		s.choose("session-agents", sessionID, "Agents")
 	}
 }
 
@@ -693,6 +703,18 @@ func (s *State) view(c *ui.Context, ownTabs bool, top float32) {
 			if s.RenderWorkflowRuns != nil {
 				s.RenderWorkflowRuns(c, t.id)
 			}
+		case "session-agents":
+			if s.RenderSessionAgents != nil {
+				s.RenderSessionAgents(c, t.id)
+			}
+		case "background-tasks":
+			if s.RenderBackgroundTasks != nil {
+				s.RenderBackgroundTasks(c, t.id)
+			}
+		case "background-task":
+			if s.RenderBackgroundTask != nil {
+				s.RenderBackgroundTask(c, t.id)
+			}
 		case "workflow-artifact":
 			if s.RenderWorkflowArtifact != nil {
 				s.RenderWorkflowArtifact(c, t.id)
@@ -943,7 +965,7 @@ func (s *State) fileView(c *ui.Context, id string) {
 			if cfg.Open != nil {
 				target, err := linktarget.ParsePreview(raw, d.absolutePath)
 				if err != nil {
-					s.Error = err.Error()
+					s.reportLinkError(err)
 					return
 				}
 				if target.Kind == linktarget.Mail || target.Kind == linktarget.Web && !cfg.Internal {
@@ -956,7 +978,7 @@ func (s *State) fileView(c *ui.Context, id string) {
 				return
 			}
 			if err := s.openPreviewLink(d, raw, services.OpenURL); err != nil {
-				s.Error = err.Error()
+				s.reportLinkError(err)
 			}
 		}
 		preview.Children(func() {

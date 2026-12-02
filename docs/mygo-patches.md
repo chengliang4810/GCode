@@ -1,10 +1,10 @@
 # MyGo v0.10.0 固定补丁
 
-2026-11-23：从官方 v0.9.1 升级到 **v0.10.0**（提交 `ebde9399baf2734b3361856a53f4036859973d1d`）。2026-12-01 本地修订更新为 `rcode-native-ui.31`，新增性能与输入订阅补丁（.30）与表面尺寸补帧（.31）。上游输入由 Go 模块校验，`go.mod` 替换至 `./third_party/mygo`。
+2026-11-23：从官方 v0.9.1 升级到 **v0.10.0**（提交 `ebde9399baf2734b3361856a53f4036859973d1d`）。在性能与输入订阅补丁（.30）、表面尺寸补帧（.31）的基础上，合入主线侧栏滚动修复后，源码身份为 `rcode-native-ui.33`。上游输入由 Go 模块校验，`go.mod` 替换至 `./third_party/mygo`。
 
 ## 补丁核对与应用顺序
 
-23 项补丁按源码锁顺序重放，适配新版弹层尺寸、触屏合成事件、Windows WebView2 状态和字形批处理。构建身份之后还有列表无障碍防护、性能修订与表面尺寸补帧。
+补丁按源码锁顺序重放，适配新版弹层尺寸、触屏合成事件、Windows WebView2 状态和字形批处理。
 
 | 顺序 | 功能 | v0.10.0 处理 |
 | --- | --- | --- |
@@ -31,6 +31,8 @@
 | 21 | [列表无障碍防护](../patches/mygo-v0.10.0-24-list-state-a11y-guard.patch) | 保护列表状态释放后的无障碍读取。 |
 | 22 | [性能与输入订阅](../patches/mygo-v0.10.0-25-performance-lifetimes.patch) | 富文本显示正文与精确内容高度按文本版本、排版及组合状态缓存；跨段选择复用不变 spans 与拖拽工作 map；新增只因指针按下而唤醒构建的 InputPressActivity，完整 InputActivity 保留 tooltip 移动语义。新增只读 ScrolledBounds 用于自然高度表格的同帧可见行定位，保持 Bounds 语义；固定无边框 panel 的 WM_WINDOWPOSCHANGING 自行按 DPI 执行显式尺寸约束，避免 DefWindowProc 系统最小高度钳制，普通/可 resize 窗口保留原路由；包含生成 API、新回归与 `.30` 身份。 |
 | 23 | [表面尺寸补帧](../patches/mygo-v0.10.0-26-surface-resize-frame.patch) | Surface 尺寸变化后，在第一帧的 `FrameCallback` 里再请求一帧：Android 的缓冲区随 Surface 调整，尺寸变化当刻的那一帧可能未被接受，此前要一次触摸才重绘（横屏首帧黑屏）。身份升级为 `.31`；真机证据见 `docs/investigations/mobile-rotation-fix-2026-12-01/`。 |
+
+| 24 | [侧栏列表标题随内容滚动](../patches/mygo-v0.10.0-sidebar-nonsticky-headers.patch) | 将主线 `5caf852a` 的列表变更纳入源码锁：仅设置 `NonStickyHeaders` 的列表取消标题吸顶。身份升级为 `.33`。 |
 
 ## 身份与重放
 

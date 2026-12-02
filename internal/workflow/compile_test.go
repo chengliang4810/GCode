@@ -21,7 +21,7 @@ const compileFixture = `{
       "name": "Collect",
       "instances": [
         {"id": "reader", "name": "Reader", "prompt": "Read {{target}}", "modelId": "fast"},
-        {"id": "scout"}
+        {"id": "scout", "name": "Scout"}
       ],
       "edges": [
         {"from": "collect", "to": "review", "kind": "next", "when": "phase.collect.status == \"done\""}
@@ -29,7 +29,7 @@ const compileFixture = `{
     },
     {
       "id": "review",
-      "instances": [{"id": "critic"}],
+      "instances": [{"id": "critic", "name": "Critic"}],
       "edges": [{"to": "collect", "kind": "loop", "label": "again", "when": "phase.review.status != \"done\""}]
     }
   ]
@@ -59,8 +59,8 @@ func TestCompileScriptBuildsTheDeclaredProgram(t *testing.T) {
 	if collect.ID != "collect" || collect.Name != "Collect" || len(collect.Instances) != 2 {
 		t.Fatalf("first phase = %#v", collect)
 	}
-	// 没写名字的实例保持空名：界面用它在阶段里的序号称呼它，不拿 id 顶替。
-	if collect.Instances[0].ModelID != "fast" || collect.Instances[1].Name != "" {
+	// 实例名是必填项，原样保留；阶段名仍可省略，界面用阶段序号称呼它。
+	if collect.Instances[0].ModelID != "fast" || collect.Instances[1].Name != "Scout" {
 		t.Fatalf("instances = %#v", collect.Instances)
 	}
 	if review := compiled.Program.Phases[1]; review.Name != "" {
@@ -73,6 +73,18 @@ func TestCompileScriptBuildsTheDeclaredProgram(t *testing.T) {
 	review := compiled.Program.Phases[1]
 	if review.Edges[0].From != "review" || review.Edges[0].Kind != "loop" || review.Edges[0].Label != "again" {
 		t.Fatalf("loop edge = %#v", review.Edges[0])
+	}
+}
+
+// 实例没写名字是编译错误。它曾经是警告，而警告会被"已经启动成功"盖过去，
+// 卡片上的名字就永远补不上。
+func TestCompileScriptRequiresInstanceNames(t *testing.T) {
+	compiled := CompileScript(`{"phases":[{"id":"plan","instances":[{"id":"reader","name":"Reader"},{"id":"scout"}]}]}`)
+	if !compiled.Failed() {
+		t.Fatal("an unnamed instance must fail the compile")
+	}
+	if !strings.Contains(compiled.ErrorText(), "plan/scout") {
+		t.Fatalf("the error names the instance: %s", compiled.ErrorText())
 	}
 }
 

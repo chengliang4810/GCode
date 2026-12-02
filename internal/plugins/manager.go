@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"gcode/internal/appinfo"
 	"gcode/internal/processutil"
 )
 
@@ -653,6 +654,8 @@ func materialize(ctx context.Context, source Source, target string, headers map[
 		if err != nil {
 			return "", err
 		}
+		// Announce GCode before the source's own headers, so a configured value wins.
+		req.Header.Set("User-Agent", appinfo.UserAgent)
 		for k, v := range headers {
 			req.Header.Set(k, v)
 		}

@@ -111,7 +111,7 @@ func (s *State) refreshSessionFiles() {
 func (s *State) openExplorerFile(file contracts.File) {
 	if s.sessionFiles.active {
 		if err := s.OpenLink(s.scopeID, file.Path); err != nil {
-			s.Error = err.Error()
+			s.reportLinkError(err)
 		}
 		return
 	}

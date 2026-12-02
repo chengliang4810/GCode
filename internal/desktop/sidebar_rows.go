@@ -195,7 +195,9 @@ func foldedActivity(session contracts.Session) sidebarActivity {
 	case contracts.AwaitingInput:
 		return sidebarActivityAwaiting
 	case contracts.Errored:
-		return sidebarActivityErrored
+		if session.Unread {
+			return sidebarActivityErrored
+		}
 	case contracts.Working:
 		return sidebarActivityWorking
 	}

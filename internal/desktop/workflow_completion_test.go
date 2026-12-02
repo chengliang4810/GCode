@@ -1,12 +1,15 @@
 package desktop
 
 import (
+	"bytes"
+	"strings"
 	"testing"
 	"time"
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/model"
+	"gcode/internal/workflow"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -26,8 +29,10 @@ func completionRun(status string) contracts.WorkflowRun {
 			{ID: "actor-1", PhaseID: "phase-1", Name: "Reviewer", Status: contracts.WorkflowActorDone, SessionID: "actor-1"},
 		},
 		Artifacts: []contracts.WorkflowArtifact{
-			{ID: "art-1", RunID: "run-completed", Name: "report", Content: "the report body", Version: 1, Primary: true},
-			{ID: "art-2", RunID: "run-completed", Name: "diff", Content: "the diff", Version: 1, Order: 1},
+			{ID: "art-1", RunID: "run-completed", Name: "report", Kind: contracts.WorkflowArtifactText,
+				ContentType: workflow.ContentTypeMarkdown, Content: "the report body", Version: 1, Primary: true},
+			{ID: "art-2", RunID: "run-completed", Name: "diff", Kind: contracts.WorkflowArtifactText,
+				ContentType: workflow.ContentTypeMarkdown, Content: "the diff", Version: 1, Order: 1},
 		},
 	}
 }
@@ -83,14 +88,14 @@ func TestWorkflowCompletionCardNeedsASuccessfulRun(t *testing.T) {
 }
 
 // 没有交付的运行也没有卡：没有东西可交付时，没什么可展示的。
-func TestWorkflowCompletionCardNeedsADelivery(t *testing.T) {
+func TestWorkflowCompletionCardWithoutDeliveryShowsFacts(t *testing.T) {
 	run := completionRun(contracts.WorkflowStatusCompleted)
 	run.Artifacts = nil
 	app := completionApp(t, run)
 	tt := completionTester(app)
 	tt.Frame()
-	if tt.HasText("Workflow completed") {
-		t.Fatalf("a run without a delivery has no completion card: %v", tt.Texts())
+	if !tt.HasText("Workflow completed") || tt.HasText("Deliveries") {
+		t.Fatalf("expected completion facts without a delivery list: %v", tt.Texts())
 	}
 }
 
@@ -133,8 +138,10 @@ func TestWorkflowCompletionCardShowsKnownZeroDuration(t *testing.T) {
 func TestWorkflowCompletionCardWithoutPrimaryShowsTheIndexOnly(t *testing.T) {
 	run := completionRun(contracts.WorkflowStatusCompleted)
 	run.Artifacts = []contracts.WorkflowArtifact{
-		{ID: "art-1", RunID: run.ID, Name: "report", Content: "the report body", Version: 1},
-		{ID: "art-2", RunID: run.ID, Name: "diff", Content: "the diff", Version: 1, Order: 1},
+		{ID: "art-1", RunID: run.ID, Name: "report", Kind: contracts.WorkflowArtifactText,
+			ContentType: workflow.ContentTypeMarkdown, Content: "the report body", Version: 1},
+		{ID: "art-2", RunID: run.ID, Name: "diff", Kind: contracts.WorkflowArtifactText,
+			ContentType: workflow.ContentTypeMarkdown, Content: "the diff", Version: 1, Order: 1},
 	}
 	app := completionApp(t, run)
 	tt := completionTester(app)
@@ -149,27 +156,32 @@ func TestWorkflowCompletionCardWithoutPrimaryShowsTheIndexOnly(t *testing.T) {
 	}
 }
 
-// 完成卡排在运行卡前面：先看见交付，再看见产生它的那次运行。
-func TestWorkflowCompletionCardComesBeforeTheRunCard(t *testing.T) {
-	app := completionApp(t, completionRun(contracts.WorkflowStatusCompleted))
+func TestWorkflowCompletionCardFollowsFinishedResultReply(t *testing.T) {
+	workflowRun := completionRun(contracts.WorkflowStatusCompleted)
+	app := completionApp(t, workflowRun)
+	app.state.Runs = append(app.state.Runs, contracts.Run{
+		ID: "result-turn", SessionID: workflowRun.SessionID, Status: contracts.RunStatusRunning,
+		RequestID: contracts.WorkflowResultRequestID(workflowRun.ID),
+	})
+	reply := contracts.Message{ID: "result-reply", SessionID: workflowRun.SessionID, TurnID: "result-turn", Streaming: true}
 	tt := ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(app.palette.UI())
 		ui.Column(c).Fill().Gap(8).Children(func() {
-			app.workflowCompletionCards(c, "reply-1", 720)
 			app.workflowRunCards(c, "reply-1", 720)
+			app.workflowCompletionCards(c, reply, 720)
 		})
 	}, 900, 1200)
 	tt.Frame()
+	if tt.HasText("Workflow completed") {
+		t.Fatal("completion was drawn before the result reply finished")
+	}
+	reply.Streaming = false
+	app.state.Runs[len(app.state.Runs)-1].Status = contracts.RunStatusCompleted
+	tt.Frame()
 	completion, ok := tt.Find("Workflow completed")
-	if !ok {
-		t.Fatalf("completion card missing: %v", tt.Texts())
-	}
-	run, ok := tt.Find("Completed")
-	if !ok {
-		t.Fatalf("run card missing: %v", tt.Texts())
-	}
-	if completion.Y > run.Y {
-		t.Fatalf("the completion card sits above the run card: %g vs %g", completion.Y, run.Y)
+	run, hasRun := tt.Find("Completed")
+	if !ok || !hasRun || completion.Y <= run.Y {
+		t.Fatalf("completion should follow the original run card: %v", tt.Texts())
 	}
 }
 
@@ -178,12 +190,41 @@ func TestWorkflowCompletionCardsDrawNothingWithoutRuns(t *testing.T) {
 	app := completionApp(t, completionRun(contracts.WorkflowStatusErrored))
 	tt := ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(app.palette.UI())
-		ui.Column(c).Fill().Children(func() { app.workflowCompletionCards(c, "reply-1", 720) })
+		ui.Column(c).Fill().Children(func() { app.workflowCompletionCards(c, contracts.Message{ID: "reply-1"}, 720) })
 	}, 900, 400)
 	tt.Frame()
 	for _, text := range tt.Texts() {
 		if text == "Workflow completed" || text == "Deliveries" {
 			t.Fatalf("a failed run leaves no completion card: %v", tt.Texts())
+		}
+	}
+}
+
+func TestWorkflowCompletionMarkdownStaysInsidePreview(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		for _, width := range []int{360, 900} {
+			run := completionRun(contracts.WorkflowStatusCompleted)
+			run.Artifacts[0].Content = "## Report heading\n\n" +
+				strings.Repeat("Report detail.\n\n", 13)
+			app := completionApp(t, run)
+			app.palette = design.Palette("rcode", dark)
+			tt := ui.NewTester(func(c *ui.Context) {
+				c.SetTheme(app.palette.UI())
+				app.prepareTranscriptMarkdown(c)
+				ui.Column(c).Fill().Children(func() {
+					app.workflowCompletionCard(c, run, 720)
+					ui.Text(c, "Next conversation message")
+				})
+			}, width, 850)
+			if !tt.HasText("Report heading") || !tt.HasText("Next conversation message") || !tt.HasText("Deliveries") {
+				t.Fatalf("missing card or adjacent content at width %d, dark=%t", width, dark)
+			}
+			before := bytes.Clone(tt.Image().Pix)
+			run.Artifacts[0].Content += "## End of long report"
+			tt.Frame()
+			if !bytes.Equal(before, tt.Image().Pix) {
+				t.Fatalf("hidden report tail changed the rendered frame at width %d, dark=%t", width, dark)
+			}
 		}
 	}
 }

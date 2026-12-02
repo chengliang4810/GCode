@@ -148,7 +148,7 @@ func (a *App) sideTranscript(c *ui.Context, sessionID string) {
 	messages := cache.entriesFor(a.state.Revision, sessionID, a.projectedMessages(sessionID), a.state.Settings.General.CompactMode)
 	conversation := cache.conversationFor(messages, a.state.Settings.General.CompactMode)
 	if _, _, working := a.workingState(sessionID); len(conversation) == 0 && working {
-		conversation = []conversationRow{{Key: "side:" + sessionID + ":working", Message: -1}}
+		conversation = []conversationRow{{Key: "side:" + sessionID + ":working", Message: -1, Trailer: true}}
 	}
 	a.prepareTranscriptMarkdown(c)
 	root := ui.Column(c.Key("side-transcript:" + sessionID)).Fill()
@@ -173,31 +173,41 @@ func (a *App) sideTranscript(c *ui.Context, sessionID string) {
 			}
 		})
 		if session.SubagentType != "" {
-			ui.Row(c).FillWidth().Padding(12, 16).Gap(10).AlignItems(ui.Center).Children(func() {
-				label := session.ModelID
-				for _, candidate := range a.state.Models {
-					if candidate.ID == session.ModelID {
-						label = a.runtimeModelLabel(candidate)
-					}
-				}
-				ui.Row(c).Grow(1).MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, label).Shrink(1).SingleLine().FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Muted)
-					if session.ReasoningLevel != "" {
-						ui.Text(c, tr(c, session.ReasoningLevel)).Shrink(0).SingleLine().FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Muted)
-					}
-				})
-				if session.Status == contracts.Working || session.Status == contracts.AwaitingInput {
-					textButton(c, tr(c, "Stop response")).Label(tr(c, "Stop response in ") + session.Title).OnClick(func() { a.stopSideMessage(session.ID) })
-				}
-			})
-			ui.Row(c).FillWidth().Height(composerFooterHeight).Justify(ui.End).Padding(0, 16).Children(func() {
-				a.conversationMetricsView(c, session.ID)
-			})
+			a.subagentTranscriptFooter(c, session)
 			ui.Box(c).Height(composerBottomInset)
 			return
 		}
 		a.sideQueuedMessages(c, sessionID, state)
 		a.sideComposerView(c, session, state)
+	})
+}
+
+func (a *App) subagentTranscriptFooter(c *ui.Context, session contracts.Session) {
+	label := session.ModelID
+	for _, candidate := range a.state.Models {
+		if candidate.ID == session.ModelID {
+			label = a.runtimeModelLabel(candidate)
+			break
+		}
+	}
+	if session.ReasoningLevel != "" {
+		label += " " + tr(c, session.ReasoningLevel)
+	}
+	ui.Row(c.Key("subagent-footer:"+session.ID)).FillWidth().Padding(12, 16, 0, 16).
+		Gap(6).AlignItems(ui.Start).Children(func() {
+		ui.Row(c).Grow(1).MinWidth(0).Wrap().Gap(design.Metrics().Gap).AlignItems(ui.Center).Children(func() {
+			ui.Text(c.Key("subagent-model:"+session.ID), label).MaxWidthPercent(100).Wrap().
+				FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Muted)
+			if stats := a.metricsFor(session.ID, ""); metricsAvailable(stats) {
+				ui.Row(c.Key("subagent-metrics:" + session.ID)).MinWidth(0).MarginStart(ui.Auto).Children(func() {
+					a.metricsGroup(c, "conversation-metrics:"+session.ID, stats, false)
+				})
+			}
+		})
+		if session.Status == contracts.Working || session.Status == contracts.AwaitingInput {
+			a.controlStopButton(c.Key("subagent-stop:"+session.ID), tr(c, "Stop response in ")+session.Title).
+				OnClick(func() { a.stopSideMessage(session.ID) })
+		}
 	})
 }
 

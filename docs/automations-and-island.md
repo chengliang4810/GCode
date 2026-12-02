@@ -99,8 +99,8 @@ go build ./cmd/gcode-server
 
 ### 2026-11-30 前台隐藏与 Windows 顶边贴合
 
-- 灵动岛在主窗口聚焦且应用处于前台时隐藏，失焦后重新显示。该判断取代原先仅全屏隐藏，Windows 最大化窗口同样不再被浮窗遮挡。
+- 灵动岛在主窗口聚焦且应用处于前台时隐藏，失焦后重新显示。该判断取代原先仅全屏隐藏，Windows 最大化窗口同样不再被浮窗遮挡；最小化窗口不视为前台，因为 Windows 可能让它继续保持前台状态。
 - Windows 上用 `DwmSetWindowAttribute` 关闭灵动岛的窗口圆角与 DWM 边框；此前浅色主题会在胶囊顶边留下约 1 DIP 的浅色边缘，窗口位置本身始终在屏幕 `Y=0`。
-- 原生 E2E `TestDesktopLocalAutomationsAndIsland` 已改为先在应用前台断言灵动岛隐藏，再最小化主窗口验证真实浮窗的几何、展开、任务卡、悬停收起和关闭设置后的窗口销毁。浅色和深色两组通过，证据 `output/desktop-e2e/20261130-192827-2520398298`。
+- 原生 E2E `TestDesktopLocalAutomationsAndIsland` 先在主窗口实际获得焦点时断言灵动岛隐藏，再最小化主窗口验证真实浮窗的几何、展开、任务卡、悬停收起和关闭设置后的窗口销毁。共享桌面会话中其他进程可能持有前台，所以未聚焦时只记录 `checked=false`，不把环境差异写成通过。浅色和深色两组连续四次通过，最终证据 `output/desktop-e2e/20261130-194715-780438684`。
 - 隔离实例的屏幕像素检查保存于 `output/island-foreground-20261130/`：`before-dwm-border.png` 为修复前同一位置的 2 物理像素浅色边缘，`after-dwm-border-app.png` 为关闭 DWM 边框后胶囊直接贴住屏幕顶边。两者都是本机真实窗口截屏，不是 mock 或 golden 图。
-- 桌面定向回归、`go tool mygo vet ./internal/desktop`、E2E 包 `go vet`、桌面与服务构建通过。非 Windows 平台无法在 E2E 中把应用切到后台，因此真实浮窗断言只在 Windows 执行；前台隐藏断言在所有平台保留。
+- `TestAgentIslandHidesOnlyForTheForegroundApp` 覆盖前台、后台、最小化与应用未激活四种隐藏判断；桌面完整回归、`go tool mygo vet ./internal/desktop`、E2E 包 `go vet`、桌面与服务构建通过。非 Windows 平台无法在 E2E 中把应用切到后台，因此真实浮窗断言只在 Windows 执行；前台隐藏判断在所有平台保留。

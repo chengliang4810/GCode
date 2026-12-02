@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"slices"
 	"strings"
 
 	"gcode/internal/contracts"
@@ -47,6 +48,7 @@ type conversationRow struct {
 	Last     bool
 	Activity bool
 	Working  bool
+	Trailer  bool
 	TopGap   float32
 }
 
@@ -88,6 +90,14 @@ func transcriptEntries(messages []contracts.Message) []contracts.Message {
 		previousID = message.ID
 	}
 	return entries
+}
+
+func streamingAgentText(message contracts.Message) bool {
+	if !message.Streaming || len(message.Blocks) == 0 {
+		return false
+	}
+	last := message.Blocks[len(message.Blocks)-1]
+	return last.Kind == "text" && strings.TrimSpace(last.Text) != ""
 }
 
 func transcriptRows(message contracts.Message, compact bool) []transcriptRow {
@@ -164,6 +174,33 @@ func transcriptRows(message contracts.Message, compact bool) []transcriptRow {
 		flush()
 	}
 	return rows
+}
+
+// hideEarlierRunErrors operates on the joined presentation entries so an
+// error-only continuation cannot leave an empty row or break the reply.
+func hideEarlierRunErrors(entries []contracts.Message) []contracts.Message {
+	lastUser := len(entries) - 1
+	for ; lastUser >= 0; lastUser-- {
+		if entries[lastUser].Role == "user" && !strings.HasPrefix(entries[lastUser].ID, pendingMessagePrefix) {
+			break
+		}
+	}
+	if lastUser <= 0 {
+		return entries
+	}
+	isRunError := func(block contracts.Block) bool { return block.Kind == "error" }
+	visible := entries[:0]
+	for i, entry := range entries {
+		if i < lastUser && entry.Role == "assistant" && slices.ContainsFunc(entry.Blocks, isRunError) {
+			entry.Blocks = slices.DeleteFunc(slices.Clone(entry.Blocks), isRunError)
+			if len(entry.Blocks) == 0 && !entry.Streaming {
+				continue
+			}
+		}
+		visible = append(visible, entry)
+	}
+	clear(entries[len(visible):])
+	return visible
 }
 
 // Some adapters emit a separate result block rather than updating their call.
@@ -319,7 +356,7 @@ func (cache *transcriptCache) entriesFor(revision uint64, session string, messag
 		cache.rowKeys, cache.rowVictim = nil, 0
 	}
 	cache.revision, cache.session, cache.source, cache.compact = revision, session, messages, compact
-	cache.entries, cache.flat, cache.rail = transcriptEntries(messages), nil, nil
+	cache.entries, cache.flat, cache.rail = hideEarlierRunErrors(transcriptEntries(messages)), nil, nil
 	if cache.prefix != "" {
 		for i := range cache.entries {
 			cache.entries[i].ID = cache.prefix + cache.entries[i].ID
@@ -380,7 +417,8 @@ func (cache *transcriptCache) updateTail(revision uint64, before, after []contra
 		}
 		entry = joined[0]
 	}
-	if entry.Streaming != cache.entries[tailIndex].Streaming {
+	previous := cache.entries[tailIndex]
+	if entry.Streaming != previous.Streaming || (!cache.compact && streamingAgentText(entry) != streamingAgentText(previous)) {
 		return // Starting or settling can change the position of the activity row.
 	}
 	entry.ID = tailID
@@ -458,7 +496,7 @@ func (cache *transcriptCache) conversationFor(entries []contracts.Message, compa
 	if cache.flat != nil {
 		return cache.flat
 	}
-	cache.flat = conversationRows(entries, func(entry contracts.Message) []transcriptRow {
+	cache.flat = conversationRows(entries, compact, func(entry contracts.Message) []transcriptRow {
 		return cache.rowsFor(entry, compact)
 	})
 	cache.rail = messageRailTicks(entries, cache.flat)
@@ -469,7 +507,7 @@ func (cache *transcriptCache) conversationFor(entries []contracts.Message, compa
 // one row per user message, one per block of an assistant message, and one for
 // an assistant message whose projection has no rows of its own, except at the
 // start of a reply where the user row already carries the waiting status.
-func conversationRows(entries []contracts.Message, rowsOf func(contracts.Message) []transcriptRow) []conversationRow {
+func conversationRows(entries []contracts.Message, compact bool, rowsOf func(contracts.Message) []transcriptRow) []conversationRow {
 	rows := make([]conversationRow, 0, len(entries))
 	for index, entry := range entries {
 		if entry.Role != "assistant" {
@@ -491,16 +529,27 @@ func conversationRows(entries []contracts.Message, rowsOf func(contracts.Message
 			})
 		}
 	}
-	// The active group remains the last transcript row when a tool or
-	// narration adds a card, or a steering input arrives between responses.
+	// Keep the active group after other rows in its response segment without
+	// crossing a steering input or taking its workflow cards across it.
+	hasWorkingGroup := false
+	streamingText := false
 	for i := len(entries) - 1; i >= 0; i-- {
 		active := entries[i]
 		if active.Role != "assistant" {
 			continue
 		}
+		streamingText = !compact && streamingAgentText(active)
+		if streamingText {
+			break
+		}
 		if active.Streaming {
+			end := len(rows) - 1
 			for j := len(rows) - 1; j >= 0; j-- {
 				row := rows[j]
+				if row.User {
+					end = j - 1
+					continue
+				}
 				if row.Message > i {
 					continue
 				}
@@ -512,12 +561,16 @@ func conversationRows(entries []contracts.Message, rowsOf func(contracts.Message
 					continue
 				}
 				row.Working = true
-				copy(rows[j:], rows[j+1:])
-				rows[len(rows)-1] = row
+				copy(rows[j:end], rows[j+1:end+1])
+				rows[end] = row
+				hasWorkingGroup = true
 				break
 			}
 		}
 		break
+	}
+	if !hasWorkingGroup && !streamingText && len(rows) > 0 {
+		rows[len(rows)-1].Trailer = true
 	}
 	for i := 1; i < len(rows); i++ {
 		previous := rows[i-1]

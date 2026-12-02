@@ -236,14 +236,29 @@ type WorkflowHole struct {
 	FilledAt  *time.Time `json:"filledAt,omitempty"`
 }
 
+// 产物种类。内容产物是实例内联的正文；文件产物是工作区里的一个真实文件，
+// 发布时被读成字节，来源路径只作出处记录。
+const (
+	WorkflowArtifactText = "text"
+	WorkflowArtifactFile = "file"
+)
+
 // WorkflowArtifact 是已发布的交付物。产物不等于脚本 return 或内部 report。
+// ContentType 在发布那一刻定下，是这条链路唯一的类型真相：界面按它分派
+// 渲染，不按名字后缀再猜一次。
 type WorkflowArtifact struct {
-	ID          string    `json:"id"`
-	RunID       string    `json:"runId"`
-	Name        string    `json:"name"`
-	MIME        string    `json:"mime,omitempty"`
-	Path        string    `json:"path,omitempty"`
-	Content     string    `json:"content,omitempty"`
+	ID          string `json:"id"`
+	RunID       string `json:"runId"`
+	Name        string `json:"name"`
+	Kind        string `json:"kind"`
+	ContentType string `json:"contentType"`
+	// Path 是文件产物在工作区里的相对路径，只作出处；内容产物为空。
+	Path string `json:"path,omitempty"`
+	// Content 是内容产物的正文，以及文本类文件产物解码后的文本；二进制
+	// 文件产物为空。
+	Content string `json:"content,omitempty"`
+	// AssetRef 指向已复制进数据目录的文件字节，只有二进制文件产物有值。
+	AssetRef    string    `json:"assetRef,omitempty"`
 	Primary     bool      `json:"primary,omitempty"`
 	Version     int       `json:"version"`
 	Order       int       `json:"order"`
@@ -359,4 +374,12 @@ func (p WorkflowProgram) clone() WorkflowProgram {
 		phases[i] = v
 	}
 	return WorkflowProgram{Phases: phases}
+}
+
+// WorkflowResultSource identifies a host-generated workflow result in the turn queue.
+const WorkflowResultSource = "workflow"
+
+// WorkflowResultRequestID links one result turn to its workflow run.
+func WorkflowResultRequestID(runID string) string {
+	return "workflow-result-" + runID
 }

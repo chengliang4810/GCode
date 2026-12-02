@@ -305,6 +305,41 @@ func (a *App) settingsEffortTheme(c *ui.Context) {
 	})
 }
 
+// settingsActivityIndicator chooses the indicator in front of a running tool
+// group: the built-in dots, or one of the loading plugin's indicators. The
+// trigger and every row show the indicator itself, moving as it does there.
+func (a *App) settingsActivityIndicator(c *ui.Context) {
+	const label = "Loading indicator"
+	value := &a.state.Settings.Appearance.ActivityIndicator
+	current := *value
+	sel := controlSelect(c.Key(label), value)
+	sel.Trigger.Label(tr(c, "Choose ") + tr(c, label)).MinWidth(148).OnChange(a.saveSettings).Children(func() {
+		text := a.settingOptionText(c, label, current, activityIndicatorLabel(current))
+		a.controlIndicatorPreview(c, current)
+		ui.Text(c, text).Grow(1).SingleLine()
+		icon(c, "alt-arrow-down", 13)
+	})
+	sel.Popup(func(panel ui.Element) {
+		controlSelectPopup(c, panel).MinWidth(200).Children(func() {
+			ui.Scroll(c.Key("loading-indicator-options")).MaxHeight(280).Children(func() {
+				ui.Column(c).Gap(2).Children(func() {
+					for _, option := range activityIndicatorOptions() {
+						text := a.settingOptionText(c, label, option.value, option.label)
+						item := controlSelectItem(c, sel.Item(option.value)).Label(tr(c, "Select ") + tr(c, label) + " " + text)
+						item.Children(func() {
+							a.controlIndicatorPreview(c, option.value)
+							ui.Text(c, text).Grow(1).SingleLine()
+							if option.value == current {
+								icon(c, "check", 13)
+							}
+						})
+					}
+				})
+			})
+		})
+	})
+}
+
 func stringOptions(values ...string) []settingOption {
 	out := make([]settingOption, len(values))
 	for i, v := range values {
@@ -492,13 +527,6 @@ func (a *App) generalSettings(c *ui.Context) {
 			}, nil)
 		})
 		line(c)
-		a.settingsRow(c, "Default workflow concurrency", "Maximum simultaneous instances for new workflows unless overridden for a run.", func() {
-			a.settingsPositiveInteger(c, "workflow-concurrency", "Default workflow concurrency", g.DefaultWorkflowConcurrency(), func(value int) {
-				g.WorkflowConcurrency = value
-				a.saveSettings()
-			})
-		})
-		line(c)
 		a.settingsRow(c, "Subagent concurrency limit", "Maximum simultaneous conversation subagents across this host.", func() {
 			a.settingsPositiveInteger(c, "subagent-concurrency", "Subagent concurrency limit", g.SubagentConcurrencyLimit(), func(value int) {
 				g.SubagentConcurrency = value
@@ -666,6 +694,8 @@ func (a *App) appearanceSettings(c *ui.Context) {
 		})
 		line(c)
 		a.settingsRow(c, "Pause animations in background", "Hold animations still while GCode isn't the focused window.", func() { a.settingsToggle(c, "Pause animations in background", &p.PauseInBackground) })
+		line(c)
+		a.settingsRow(c, "Loading indicator", "The animation shown in front of a running tool group.", func() { a.settingsActivityIndicator(c) })
 	})
 	a.themeLibrary(c)
 	sectionTitle(c, tr(c, "Fonts and layout"))

@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"time"
 
+	"gcode/internal/appinfo"
 	"gcode/internal/contracts"
 )
 
@@ -117,6 +118,7 @@ func (s *terminalStream) writeChunk(data []byte) (int, error) {
 	}
 	request.Header.Set("Authorization", "Bearer "+s.client.token)
 	request.Header.Set("Content-Type", "application/octet-stream")
+	request.Header.Set("User-Agent", appinfo.UserAgent)
 	response, err := s.client.http.Do(request)
 	if err != nil {
 		return 0, err

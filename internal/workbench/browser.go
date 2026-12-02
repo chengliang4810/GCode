@@ -361,7 +361,7 @@ func (s *State) browserView(c *ui.Context, id string) {
 				for index, device := range browserDevices {
 					label := tr(c, device.name)
 					if index != 0 {
-						label = fmt.Sprintf("%s · %d × %d", label, device.width, device.height)
+						label = fmt.Sprintf("%s (%d × %d)", label, device.width, device.height)
 					}
 					if menu.Item(label).Radio(index == b.device).Chosen() && index != b.device {
 						b.stopAnnotation()

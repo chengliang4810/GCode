@@ -23,7 +23,7 @@ func TestSessionInfoBackgroundTasks(t *testing.T) {
 				a.expanded["session-info-user"], a.expanded["session-info"] = true, true
 				a.state.BackgroundTasks = []contracts.BackgroundTask{
 					{ID: "active", SessionID: "chat-0", Title: "Active check", Status: "running"},
-					{ID: "done", SessionID: "chat-0", Title: "Finished check", Status: "completed"},
+					{ID: "done", SessionID: "chat-0", Title: "Finished check", Status: "completed", Command: "echo result"},
 					{ID: "failed", SessionID: "chat-0", Title: "Failed check", Status: "failed"},
 					{ID: "other", SessionID: "chat-1", Title: "Unrelated check", Status: "running"},
 				}
@@ -44,12 +44,38 @@ func TestSessionInfoBackgroundTasks(t *testing.T) {
 				if _, ok := tt.Find("停止任务: Finished check"); ok {
 					t.Fatal("completed task offers a stop action")
 				}
+				if !tt.HasText("2") {
+					t.Fatal("expected the completed and failed records in the finished count")
+				}
+				if err := tt.Click("已完成"); err != nil {
+					t.Fatal(err)
+				}
+				if a.workspace.ActiveKind() != "background-tasks" {
+					t.Fatal("finished count did not open the background tasks tab")
+				}
+				workspace := ui.NewTester(a.workspace.View, width, 880)
+				workspace.Frame()
+				for _, label := range []string{"Active check", "Finished check", "Failed check"} {
+					if !workspace.HasText(label) {
+						t.Fatalf("background tasks tab did not list %q", label)
+					}
+				}
+				if workspace.HasText("Unrelated check") {
+					t.Fatal("background tasks tab included another conversation")
+				}
+				if err := workspace.Click("Finished check"); err != nil {
+					t.Fatal(err)
+				}
+				if a.workspace.ActiveKind() != "background-task" || !workspace.HasText("echo result") {
+					t.Fatalf("task details did not open: %v", workspace.Texts())
+				}
+
 			})
 		}
 	}
 }
 
-func TestSessionInfoHidesBackgroundTaskGroupWithoutRunningTasks(t *testing.T) {
+func TestSessionInfoKeepsBackgroundTaskHistoryWithoutRunningTasks(t *testing.T) {
 	a := testApp(t, "default")
 	a.selectSession("chat-0")
 	a.state.Settings.General.Language = "zh-CN"
@@ -60,8 +86,8 @@ func TestSessionInfoHidesBackgroundTaskGroupWithoutRunningTasks(t *testing.T) {
 	}
 	tt := ui.NewTester(a.View, 1400, 880)
 	tt.Advance(300 * time.Millisecond)
-	if tt.HasText("后台任务") || tt.HasText("Finished check") {
-		t.Fatal("background task group stayed visible without running tasks")
+	if !tt.HasText("后台任务") || !tt.HasText("已完成") || tt.HasText("Finished check") {
+		t.Fatal("finished-only group should show its history link with no inline task")
 	}
 }
 

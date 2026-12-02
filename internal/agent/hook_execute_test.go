@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"gcode/internal/appinfo"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
 )
@@ -50,6 +51,9 @@ func TestHookHTTPTransmitsJSONAndRestrictsEnvironment(t *testing.T) {
 		}
 		if r.Header.Get("Authorization") != "Bearer token" || r.Header.Get("X-Private") != "" {
 			t.Errorf("header expansion: %v", r.Header)
+		}
+		if r.Header.Get("User-Agent") != appinfo.UserAgent {
+			t.Errorf("HTTP hook announced %q, want %q", r.Header.Get("User-Agent"), appinfo.UserAgent)
 		}
 		if err := json.NewDecoder(r.Body).Decode(&received); err != nil {
 			t.Error(err)

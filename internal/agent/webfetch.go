@@ -18,6 +18,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"gcode/internal/appinfo"
 	"gcode/internal/model"
 )
 
@@ -90,7 +91,7 @@ func (t webFetchTool) Execute(ctx context.Context, _ string, raw json.RawMessage
 	if err != nil {
 		return model.ToolOutput{}, fmt.Errorf("cannot fetch %s: %w", url, err)
 	}
-	request.Header.Set("User-Agent", "gcode-agent/1.0")
+	request.Header.Set("User-Agent", appinfo.UserAgent)
 	client := &http.Client{
 		Timeout: webFetchTimeout,
 		CheckRedirect: func(_ *http.Request, via []*http.Request) error {

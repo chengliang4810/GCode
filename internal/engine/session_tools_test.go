@@ -65,7 +65,7 @@ func TestSessionBackgroundTaskPanelLifecycle(t *testing.T) {
 	// The subscriber keeps its own view: the first frame is a full snapshot and
 	// every later metadata frame is the typed delta of the sections it changed.
 	var view contracts.Snapshot
-	waitFor := func(status string) {
+	waitFor := func(status string) contracts.BackgroundTask {
 		t.Helper()
 		for {
 			select {
@@ -86,14 +86,17 @@ func TestSessionBackgroundTaskPanelLifecycle(t *testing.T) {
 					continue
 				}
 				for _, task := range view.BackgroundTasks {
-					if task == (contracts.BackgroundTask{ID: id, SessionID: session.ID, Title: "Background check", Status: status}) {
-						return
+					if task.ID == id && task.SessionID == session.ID && task.Title == "Background check" && task.Status == status {
+						return task
 					}
 				}
 			}
 		}
 	}
-	waitFor("running")
+	running := waitFor("running")
+	if running.Command != "sleep 30" || running.StartedAt.IsZero() || !running.FinishedAt.IsZero() {
+		t.Fatalf("incorrect running task details: %+v", running)
+	}
 	snapshot, err := core.Snapshot(ctx, other.ID)
 	if err != nil || len(snapshot.BackgroundTasks) != 0 {
 		t.Fatalf("task leaked into unrelated conversation: %+v, %v", snapshot.BackgroundTasks, err)
@@ -104,7 +107,10 @@ func TestSessionBackgroundTaskPanelLifecycle(t *testing.T) {
 	if err := core.Execute(ctx, contracts.Command{Kind: "task.stop", SessionID: session.ID, ID: id}); err != nil {
 		t.Fatal(err)
 	}
-	waitFor("killed")
+	stopped := waitFor("killed")
+	if !stopped.StartedAt.Equal(running.StartedAt) || stopped.FinishedAt.Before(stopped.StartedAt) || stopped.Error == "" {
+		t.Fatalf("incorrect stopped task details: %+v", stopped)
+	}
 }
 
 func TestSessionDeleteJoinsBackgroundOwnerOutsideEngineLock(t *testing.T) {
@@ -124,9 +130,9 @@ func TestSessionDeleteJoinsBackgroundOwnerOutsideEngineLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	started := callSessionTestTool(t, tools, "Bash", map[string]any{"command": "sleep 30", "run_in_background": true})
+	started := callSessionTestTool(t, tools, "Bash", map[string]any{"description": "Run test command", "command": "sleep 30", "run_in_background": true})
 	taskID := started.Data.(map[string]any)["backgroundTaskId"].(string)
-	otherStarted := callSessionTestTool(t, otherTools, "Bash", map[string]any{"command": "sleep 0.1; printf survived", "run_in_background": true})
+	otherStarted := callSessionTestTool(t, otherTools, "Bash", map[string]any{"description": "Run test command", "command": "sleep 0.1; printf survived", "run_in_background": true})
 	otherID := otherStarted.Data.(map[string]any)["backgroundTaskId"].(string)
 	lockReleased := false
 	core.mu.Lock()
@@ -168,7 +174,7 @@ func TestSessionDeleteJoinsBackgroundOwnerOutsideEngineLock(t *testing.T) {
 	if out.Data.(map[string]any)["task"].(map[string]any)["output"] != "survived" {
 		t.Fatalf("unrelated owner was cancelled: %s", out.Text)
 	}
-	out = callSessionTestTool(t, otherTools, "Bash", map[string]any{"command": "printf still-open"})
+	out = callSessionTestTool(t, otherTools, "Bash", map[string]any{"description": "Run test command", "command": "printf still-open"})
 	if out.Data.(map[string]any)["stdout"] != "still-open" {
 		t.Fatalf("unrelated owner cannot accept further work: %s", out.Text)
 	}
@@ -188,7 +194,7 @@ func TestSessionDeletePersistenceFailureKeepsBackgroundOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	started := callSessionTestTool(t, tools, "Bash", map[string]any{"command": "sleep 30", "run_in_background": true})
+	started := callSessionTestTool(t, tools, "Bash", map[string]any{"description": "Run test command", "command": "sleep 30", "run_in_background": true})
 	id := started.Data.(map[string]any)["backgroundTaskId"].(string)
 	core.mu.Lock()
 	core.sessionStarted[session.ID] = true
@@ -224,7 +230,7 @@ func TestSessionDeletePersistenceFailureKeepsBackgroundOwner(t *testing.T) {
 	if !strings.Contains(out.Text, `"status":"running"`) {
 		t.Fatalf("failed delete killed accepted background work: %s", out.Text)
 	}
-	out = callSessionTestTool(t, tools, "Bash", map[string]any{"command": "printf retained"})
+	out = callSessionTestTool(t, tools, "Bash", map[string]any{"description": "Run test command", "command": "printf retained"})
 	if out.Data.(map[string]any)["stdout"] != "retained" {
 		t.Fatalf("failed delete closed its owner: %s", out.Text)
 	}

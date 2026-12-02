@@ -13,6 +13,7 @@ func TestSidebarProjectActivityIncludesHiddenConversations(t *testing.T) {
 		name                    string
 		pinned, child, archived bool
 		status                  contracts.SessionStatus
+		unread                  bool
 		want                    sidebarActivity
 	}{
 		{name: "working", status: contracts.Working, want: sidebarActivityWorking},
@@ -21,11 +22,12 @@ func TestSidebarProjectActivityIncludesHiddenConversations(t *testing.T) {
 		{name: "archived", archived: true, status: contracts.Working},
 		{name: "idle", status: contracts.Idle},
 		{name: "awaiting input", status: contracts.AwaitingInput, want: sidebarActivityAwaiting},
-		{name: "error", status: contracts.Errored, want: sidebarActivityErrored},
+		{name: "unread error", status: contracts.Errored, unread: true, want: sidebarActivityErrored},
+		{name: "read error", status: contracts.Errored},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := sidebarLayoutApp(t)
-			a.state.Sessions = []contracts.Session{{ID: "activity", ProjectID: "0", Status: tc.status, Pinned: tc.pinned, Archived: tc.archived}}
+			a.state.Sessions = []contracts.Session{{ID: "activity", ProjectID: "0", Status: tc.status, Unread: tc.unread, Pinned: tc.pinned, Archived: tc.archived}}
 			if tc.child {
 				a.state.Sessions[0].ParentSessionID = "parent"
 			}
@@ -71,7 +73,7 @@ func TestSidebarCollapsedProjectActivityPriority(t *testing.T) {
 	if got := activity(); got != sidebarActivityErrored {
 		t.Fatalf("activity=%v want error", got)
 	}
-	a.state.Sessions[1].Status = contracts.Idle
+	a.state.Sessions[1].Unread = false
 	if got := activity(); got != sidebarActivityWorking {
 		t.Fatalf("activity=%v want working", got)
 	}
@@ -123,8 +125,13 @@ func TestSidebarCollapsedProjectActivityLifecycle(t *testing.T) {
 	a.state.Sessions[1].Status = contracts.AwaitingInput
 	assertActivity("等待授权", "运行中")
 	a.state.Sessions[1].Status = contracts.Errored
+	a.state.Sessions[1].Unread = true
 	assertActivity("失败", "等待授权")
-	a.state.Sessions[1].Status = contracts.Idle
+	a.state.Sessions[1].Status = contracts.Working
+	assertActivity("运行中", "失败")
+	a.state.Sessions[1].Status = contracts.Errored
+	assertActivity("失败", "运行中")
+	a.state.Sessions[1].Unread = false
 	tt.Frame()
 	if _, got := tt.Find("失败"); got {
 		t.Fatal("error badge survived recovery")

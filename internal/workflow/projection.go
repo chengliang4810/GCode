@@ -44,9 +44,11 @@ type RunPhaseView struct {
 }
 
 // RunActorView 是一枚可点的实例药丸。会话缺席即它还没有自己的时间线。
+// Order 是运行内匿名序位：只有这次运行里存在两条以上匿名实例时才有值。
 type RunActorView struct {
 	ID        string
 	Name      string
+	Order     int
 	Status    string
 	SessionID string
 	ModelID   string
@@ -73,6 +75,7 @@ func ProjectRun(run contracts.WorkflowRun) RunView {
 		Holes:       append([]contracts.WorkflowHole(nil), run.Holes...),
 		Artifacts:   CardArtifacts(run.Artifacts),
 	}
+	orders := AnonymousOrders(run.Actors)
 	for _, phase := range run.Phases {
 		actors := phaseActorList(run.Actors, phase.ID)
 		host := RunPhaseView{
@@ -85,10 +88,12 @@ func ProjectRun(run contracts.WorkflowRun) RunView {
 			Rounds:   phase.Rounds,
 			Roster:   BuildRoster(actors),
 		}
+		host.Roster.ApplyAnonymousOrders(orders)
 		for _, actor := range actors {
 			host.Actors = append(host.Actors, RunActorView{
 				ID:        actor.ID,
 				Name:      actor.Name,
+				Order:     orders[actor.ID],
 				Status:    ActorState(actor.Status),
 				SessionID: actor.SessionID,
 				ModelID:   actor.ModelID,

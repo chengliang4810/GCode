@@ -74,6 +74,58 @@ func TestGoalSelectedCommandPosition(t *testing.T) {
 	}
 }
 
+func TestGoalCreateToolStartsGoalFromConversation(t *testing.T) {
+	for _, protocol := range []model.Protocol{model.Chat, model.Responses, model.Messages} {
+		t.Run(string(protocol), func(t *testing.T) {
+			var calls atomic.Int32
+			core, _ := goalTestCore(t, protocol, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body := subagentRequest(t, r)
+				if isGoalVerification(body) {
+					goalVerdictResponse(w, protocol, `{"passed":true,"reason":"The requested check passed."}`, true)
+					return
+				}
+				tools := fmt.Sprint(body["tools"])
+				switch calls.Add(1) {
+				case 1:
+					if !strings.Contains(tools, "goal_create") {
+						t.Error("conversation did not offer goal_create")
+					}
+					goalResponse(w, protocol, "", &model.Call{
+						ID: "create", Name: "goal_create",
+						Arguments: `{"objective":"Verify the fixture","token_budget":5000}`,
+					}, true)
+				case 2:
+					goalResponse(w, protocol, "", &model.Call{
+						ID: "duplicate", Name: "goal_create",
+						Arguments: `{"objective":"Replace the fixture goal"}`,
+					}, true)
+				case 3:
+					goalResponse(w, protocol, "Goal created.", nil, true)
+				default:
+					if strings.Contains(tools, "goal_create") {
+						t.Error("active goal run offered goal_create")
+					}
+					goalResponse(w, protocol, "The fixture was verified.", nil, true)
+				}
+			}))
+			sendGoal(t, core, "Please create a goal to verify the fixture with a 5000 token budget.")
+			summary, err := core.Snapshot(t.Context())
+			if err != nil || len(summary.Sessions) != 1 {
+				t.Fatalf("conversation was not created: %+v, %v", summary.Sessions, err)
+			}
+			state := waitSubagentState(t, core, func(s contracts.Snapshot) bool {
+				return runsFinished(s) && len(s.Sessions) == 1 && s.Sessions[0].Goal != nil &&
+					len(s.Runs) == 2
+			}, summary.Sessions[0].ID)
+			goal := state.Sessions[0].Goal
+			if goal.Status != contracts.GoalComplete || goal.Objective != "Verify the fixture" || goal.InitialInputID == "" ||
+				goal.TokenBudget == nil || *goal.TokenBudget != 5000 || len(state.Runs) != 2 {
+				t.Fatalf("unexpected conversation goal or execution: %+v, runs=%d", goal, len(state.Runs))
+			}
+		})
+	}
+}
+
 func TestGoalExecutesVerifiesAndContinuesAcrossProtocols(t *testing.T) {
 	for _, protocol := range []model.Protocol{model.Chat, model.Responses, model.Messages} {
 		t.Run(string(protocol), func(t *testing.T) {

@@ -3,6 +3,7 @@ package workbench
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -10,6 +11,46 @@ import (
 	"gcode/internal/design"
 	"github.com/egoist/mygo/ui"
 )
+
+func TestTabStripFitsNonFileTitles(t *testing.T) {
+	for _, tc := range []struct {
+		kind, title, mode string
+		viewport          int
+		capped            bool
+	}{
+		{"session", "Workflow draft review", "light", 280, false},
+		{"browser", "Project documentation", "dark", 320, false},
+		{"terminal", strings.Repeat("Long command ", 8), "dark", 280, true},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			s, _, snapshot := testWorkspace(t)
+			snapshot.Settings.Appearance.Mode = tc.mode
+			snapshot.Settings.Appearance.ThemeID = "rcode-" + tc.mode
+			s.Update(snapshot)
+			s.tabs = []surface{{kind: tc.kind, id: "title-fit", title: tc.title}}
+			var textWidth float32
+			tt := ui.NewTester(func(c *ui.Context) {
+				c.SetTheme(s.palette().UI())
+				textWidth, _ = c.MeasureText(0, ui.Span{Text: tc.title, Size: design.TextSize(c, design.TextBase)})
+				ui.Column(c).Fill().Children(func() { s.TabStrip(c, false) })
+			}, tc.viewport, 80)
+			chip, ok := tt.Find(tc.title)
+			if !ok {
+				t.Fatalf("missing tab %q", tc.title)
+			}
+			if tc.capped {
+				if chip.W != 240 {
+					t.Fatalf("long title needs a 240 DIP tab, got %.2f", chip.W)
+				}
+				return
+			}
+			close, ok := tt.Find("Close tab " + tc.title)
+			if !ok || chip.W <= 112 || close.X-chip.X-28 < textWidth {
+				t.Fatalf("title needs %.2f DIP, tab and close control are %+v and %+v", textWidth, chip, close)
+			}
+		})
+	}
+}
 
 func TestTabStripFitsFileNames(t *testing.T) {
 	for _, tc := range []struct {

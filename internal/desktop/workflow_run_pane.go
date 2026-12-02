@@ -45,18 +45,18 @@ func (a *App) workflowRunView(c *ui.Context, runID string) {
 			ui.Column(c).FillWidth().Padding(12, 16).Gap(12).Children(func() {
 				if run.Error != "" {
 					a.workflowRunError(c, run)
-				} else if strings.TrimSpace(run.Result) != "" {
+				} else if result := strings.TrimSpace(run.Result); result != "" {
 					ui.Column(c.Key("workflow-run-result:" + runID)).FillWidth().Gap(4).Children(func() {
 						ui.Text(c, tr(c, "Result")).FontWeight(600)
-						ui.Text(c, run.Result).FillWidth().Wrap().Selectable()
+						ui.Text(c, result).FillWidth().Wrap().Selectable()
 					})
 				}
 				a.workflowRunPhases(c, view)
 				a.workflowRunQuestions(c, view)
 				a.workflowRunHoles(c, view)
+				a.workflowRunArtifacts(c, run)
 			})
 		})
-		a.workflowRunArtifacts(c, run)
 	})
 }
 
@@ -189,8 +189,8 @@ func (a *App) workflowRunPhases(c *ui.Context, view workflow.RunView) {
 				})
 				if hasActors && !folded {
 					ui.Column(c).FillWidth().Gap(4).Children(func() {
-						for index, actor := range phase.Actors {
-							a.workflowRunActorRow(c, view, actor, index+1)
+						for _, actor := range phase.Actors {
+							a.workflowRunActorRow(c, view, actor)
 							for _, question := range view.Questions {
 								if question.ActorID == actor.ID {
 									a.workflowRunQuestion(c, view.RunID, question)
@@ -213,13 +213,23 @@ func (a *App) workflowPhaseCountLabel(c *ui.Context, phase workflow.RunPhaseView
 	return tr(c, "%d/%d settled", phase.Settled, phase.Observed)
 }
 
-// workflowRunActorRow draws one instance row of the detail spine.
-func (a *App) workflowRunActorRow(c *ui.Context, view workflow.RunView, actor workflow.RunActorView, order int) {
-	label := workflowActorLabel(c, order, actor.Name)
+// workflowRunActorRow draws one instance row of the detail spine. The row's
+// tooltip names the model the instance ran on, so two unnamed instances stay
+// distinguishable without inventing a role for either.
+func (a *App) workflowRunActorRow(c *ui.Context, view workflow.RunView, actor workflow.RunActorView) {
+	label := workflowActorLabel(c, actor.Order, actor.Name)
+	model := actor.ModelID
+	if model == "" {
+		model = view.ModelID
+	}
+	tooltip := tr(c, "Open agent conversation")
+	if model != "" {
+		tooltip = label + "\n" + a.workflowModelLabel(model)
+	}
 	c = c.Key("workflow-run-actor:" + view.RunID + ":" + actor.ID)
 	var row ui.Element
 	if actor.SessionID != "" {
-		row = controlRowButton(c).Label(label).Tooltip(tr(c, "Open agent conversation")).
+		row = controlRowButton(c).Label(label).Tooltip(tooltip).
 			OnClick(func() { a.workspace.OpenSession(actor.SessionID) })
 	} else {
 		row = ui.Row(c).MinHeight(design.Controls().ButtonHeight).Gap(8).AlignItems(ui.Center)
@@ -342,9 +352,9 @@ func (a *App) workflowRunArtifacts(c *ui.Context, run contracts.WorkflowRun) {
 	folded := a.workflowUI.artifactFolds[run.ID]
 	primary, hasPrimary := workflow.PrimaryArtifact(artifacts)
 	ui.Divider(c)
-	ui.Column(c.Key("workflow-run-artifacts:"+run.ID)).FillWidth().Shrink(0).Padding(4, 12).Children(func() {
+	ui.Column(c.Key("workflow-run-artifacts:" + run.ID)).FillWidth().Children(func() {
 		controlRowButton(c.Key("workflow-artifacts-toggle:" + run.ID)).FillWidth().
-			Label(tr(c, "Artifacts")).OnClick(func() {
+			Label(tr(c, "Artifacts")).Expanded(!folded).OnClick(func() {
 			if a.workflowUI.artifactFolds == nil {
 				a.workflowUI.artifactFolds = make(map[string]bool)
 			}
@@ -362,7 +372,7 @@ func (a *App) workflowRunArtifacts(c *ui.Context, run contracts.WorkflowRun) {
 		if folded {
 			return
 		}
-		ui.Scroll(c.Key("workflow-artifact-list:" + run.ID)).FillWidth().MaxHeight(220).Gap(4).Children(func() {
+		ui.Column(c.Key("workflow-artifact-list:" + run.ID)).FillWidth().Gap(4).Children(func() {
 			if hasPrimary {
 				a.workflowRunArtifactEntry(c, run.ID, primary, true)
 				if len(artifacts) > 1 {
@@ -380,7 +390,11 @@ func (a *App) workflowRunArtifacts(c *ui.Context, run contracts.WorkflowRun) {
 
 func (a *App) workflowRunArtifactEntry(c *ui.Context, runID string, artifact contracts.WorkflowArtifact, primary bool) {
 	key := runID + ":" + artifact.ID
-	controlRowButton(c.Key("workflow-run-artifact:" + key)).FillWidth().Label(artifact.Name).OnClick(func() {
+	row := controlRowButton(c.Key("workflow-run-artifact:" + key)).FillWidth().Label(artifact.Name)
+	if artifact.Path != "" {
+		row.Tooltip(artifact.Path)
+	}
+	row.OnClick(func() {
 		a.openWorkflowArtifact(runID, artifact)
 	}).Children(func() {
 		if primary && strings.TrimSpace(artifact.Content) != "" {
@@ -394,10 +408,8 @@ func (a *App) workflowRunArtifactEntry(c *ui.Context, runID string, artifact con
 		}
 		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
 			ui.Text(c, artifact.Name).FillWidth().SingleLine().Ellipsis("…")
-			if artifact.MIME != "" {
-				ui.Text(c, artifact.MIME).FillWidth().SingleLine().Ellipsis("…").
-					FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
-			}
+			ui.Text(c, workflowArtifactTypeLabel(c, artifact)).FillWidth().SingleLine().Ellipsis("…").
+				FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
 		})
 	})
 }

@@ -82,6 +82,36 @@ func TestLatestTodoWriteKeepsClearBoundaryAndChatOwnership(t *testing.T) {
 	}
 }
 
+func TestTodoPanelKeepsStateWhileSwitchingBackToLoadingSession(t *testing.T) {
+	a := testApp(t, "default")
+	const parent, branch = "chat-0", "branch"
+	messages := []contracts.Message{{ID: "write", Role: "assistant", Blocks: []contracts.Block{
+		{ID: "todo", Kind: "todos", Todos: testTodos(2, 0)},
+	}}}
+	a.state.Messages[parent] = messages
+	state := a.todoPanel("main", parent)
+	if !state.visible() {
+		t.Fatal("parent checklist missing")
+	}
+	state.expanded = true
+	a.releaseUnrequestedSessionProjections([]string{branch})
+	a.state.Messages[branch] = nil
+	a.state.Revision++
+	if a.todoPanel("main", branch).visible() {
+		t.Fatal("branch showed the parent's checklist")
+	}
+	a.releaseUnrequestedSessionProjections([]string{parent})
+	a.markSessionDetailsLoading([]string{parent})
+	if pending := a.todoPanel("main", parent); !pending.visible() || !pending.expanded {
+		t.Fatal("loading the parent briefly hid or collapsed its checklist")
+	}
+	a.state.Messages[parent] = messages
+	a.sessionDetailsLoaded(parent)
+	if loaded := a.todoPanel("main", parent); !loaded.visible() || !loaded.expanded {
+		t.Fatal("loading the same checklist reset its display state")
+	}
+}
+
 func TestComposerAttachedGoalTodoGeometryAndInteraction(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		for _, width := range []int{360, 740} {

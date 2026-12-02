@@ -1,6 +1,10 @@
 package workflow
 
-import "gcode/internal/contracts"
+import (
+	"strings"
+
+	"gcode/internal/contracts"
+)
 
 // The reference timeline measures: station width, gap and pitch; pill height
 // and gap; track and platform rows; arc spacing and base; the lamp inset from
@@ -49,10 +53,14 @@ const RosterInlineLimit = 6
 // RosterFixedSlots is how many named pills a crowded phase keeps.
 const RosterFixedSlots = 5
 
-// RosterEntry is one named pill on a card or in a phase head.
+// RosterEntry is one named pill on a card or in a phase head. Order is the
+// run-wide ordinal of an unnamed instance; zero means the entry needs no
+// number (it has a name, or it is the run's only unnamed instance).
 type RosterEntry struct {
 	ActorID string
 	Name    string
+	Order   int
+	ModelID string
 	Status  string
 }
 
@@ -68,6 +76,40 @@ type Roster struct {
 	Pending int
 }
 
+// AnonymousOrders gives every unnamed instance of a run a 1-based ordinal.
+// Nothing is numbered while the run has fewer than two unnamed instances: one
+// unnamed instance has nothing to be told apart from, so the number alone
+// would be noise. The ordinal counts unnamed instances across the whole run,
+// not inside one phase, so two phases never both show "Unnamed agent 1".
+func AnonymousOrders(actors []contracts.WorkflowActor) map[string]int {
+	unnamed := 0
+	for _, actor := range actors {
+		if strings.TrimSpace(actor.Name) == "" {
+			unnamed++
+		}
+	}
+	if unnamed < 2 {
+		return nil
+	}
+	orders := make(map[string]int, unnamed)
+	next := 1
+	for _, actor := range actors {
+		if strings.TrimSpace(actor.Name) != "" {
+			continue
+		}
+		orders[actor.ID] = next
+		next++
+	}
+	return orders
+}
+
+// ApplyAnonymousOrders writes the run-wide ordinal onto the projected pills.
+func (r *Roster) ApplyAnonymousOrders(orders map[string]int) {
+	for i := range r.Entries {
+		r.Entries[i].Order = orders[r.Entries[i].ActorID]
+	}
+}
+
 // BuildRoster projects a phase's instances onto at most RosterInlineLimit
 // pills. Beyond the limit it keeps RosterFixedSlots fixed slots ordered by
 // asking, running, failed, then participant order, and reports the rest.
@@ -77,7 +119,7 @@ func BuildRoster(actors []contracts.WorkflowActor) Roster {
 		roster.Entries = make([]RosterEntry, 0, len(actors))
 		for _, actor := range actors {
 			state := ActorState(actor.Status)
-			roster.Entries = append(roster.Entries, RosterEntry{ActorID: actor.ID, Name: actor.Name, Status: state})
+			roster.Entries = append(roster.Entries, RosterEntry{ActorID: actor.ID, Name: actor.Name, ModelID: actor.ModelID, Status: state})
 			if state == contracts.WorkflowActorPending {
 				roster.Pending++
 			}
@@ -95,7 +137,7 @@ func BuildRoster(actors []contracts.WorkflowActor) Roster {
 			break
 		}
 		state := ActorState(actor.Status)
-		roster.Entries = append(roster.Entries, RosterEntry{ActorID: actor.ID, Name: actor.Name, Status: state})
+		roster.Entries = append(roster.Entries, RosterEntry{ActorID: actor.ID, Name: actor.Name, ModelID: actor.ModelID, Status: state})
 		shown[actor.ID] = true
 	}
 	for _, actor := range actors {

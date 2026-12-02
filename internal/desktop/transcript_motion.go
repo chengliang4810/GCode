@@ -14,7 +14,7 @@ const activityFoldDuration = 140 * time.Millisecond
 const (
 	activityRowRevealDuration  = 360 * time.Millisecond
 	activityConnectorDuration  = 480 * time.Millisecond
-	activityFirstRowDelay      = 90 * time.Millisecond
+	activityStaggerSteps       = 3
 	activityRowStagger         = 65 * time.Millisecond
 	activityShimmerPeriod      = 3400 * time.Millisecond
 	activityShimmerFrame       = 33 * time.Millisecond

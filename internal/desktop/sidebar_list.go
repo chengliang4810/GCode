@@ -24,6 +24,7 @@ func (a *App) prepareSidebarList(rows []sidebarRow) {
 	}
 	a.sidebarList.Selected = &a.sidebarUI.selection
 	a.sidebarList.Header = func(i int) bool { return a.sidebarHeaderText(rows[i]) != "" || rows[i].More || rows[i].Empty }
+	a.sidebarList.NonStickyHeaders = true
 	a.sidebarList.Key = func(i int) any { return "sidebar-list-row:" + rows[i].Key }
 	a.sidebarList.Label = func(i int) string {
 		if rows[i].Empty {

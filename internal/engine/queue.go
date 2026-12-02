@@ -55,7 +55,7 @@ func (e *Engine) handoffUserInputLocked(sessionID string, run *activeRun, idle b
 		return false
 	}
 	for _, queued := range e.state.Queue {
-		if queued.SessionID != sessionID || queued.Source == "subagent" || queued.Source == "hook" ||
+		if queued.SessionID != sessionID || queued.Source == "subagent" || queued.Source == "hook" || queued.Source == contracts.WorkflowResultSource ||
 			(!idle && queued.Delivery != "steer") {
 			continue
 		}
@@ -103,9 +103,21 @@ func (e *Engine) sendQueuedNowLocked(id string) error {
 	return nil
 }
 
+func (e *Engine) handoffWorkflowResultLocked(sessionID string) error {
+	for i, queued := range e.state.Queue {
+		if queued.SessionID == sessionID && queued.Source == contracts.WorkflowResultSource {
+			e.state.Queue = slices.Delete(e.state.Queue, i, i+1)
+			err := e.handoffQueuedLocked(sessionID, queued)
+			e.publishLocked(contracts.Event{Kind: "queue.changed", SessionID: sessionID})
+			return err
+		}
+	}
+	return nil
+}
+
 func (e *Engine) handoffNextQueuedLocked(sessionID string, humanOnly bool) (bool, error) {
 	for i, queued := range e.state.Queue {
-		internal := queued.Source == "subagent" || queued.Source == "hook"
+		internal := queued.Source == "subagent" || queued.Source == "hook" || queued.Source == contracts.WorkflowResultSource
 		if queued.SessionID == sessionID && (!humanOnly || !internal) {
 			e.state.Queue = slices.Delete(e.state.Queue, i, i+1)
 			return true, e.handoffQueuedLocked(sessionID, queued)
@@ -118,9 +130,15 @@ func (e *Engine) handoffNextQueuedLocked(sessionID string, humanOnly bool) (bool
 // already left the queue. The row returns to the queue if the turn cannot
 // start, mirroring the automatic handoff at the end of a run.
 func (e *Engine) handoffQueuedLocked(sessionID string, queued contracts.QueuedMessage) error {
+	internal := queued.Source == "subagent" || queued.Source == "hook" || queued.Source == contracts.WorkflowResultSource
+	if internal {
+		if err := e.ensureSessionDataLocked(sessionID); err != nil {
+			e.state.Queue = append(e.state.Queue, queued)
+			return err
+		}
+	}
 	before := contracts.CloneSnapshot(e.state)
 	history, executionContext := model.CloneMessages(e.history[sessionID]), model.CloneMessages(e.context[sessionID])
-	internal := queued.Source == "subagent" || queued.Source == "hook"
 	var err error
 	if internal {
 		e.history[sessionID] = append(e.history[sessionID], model.Message{Role: "user", Text: queued.Text})
@@ -129,7 +147,7 @@ func (e *Engine) handoffQueuedLocked(sessionID string, queued contracts.QueuedMe
 		if index < 0 {
 			err = errors.New("session not found")
 		} else {
-			err = e.startAutomaticLocked(e.state.Sessions[index], "")
+			err = e.startAutomaticLocked(e.state.Sessions[index], queued.RequestID)
 		}
 	} else {
 		err = e.startQueuedUserLocked(sessionID, queued)

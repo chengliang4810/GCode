@@ -134,9 +134,8 @@ func (a *App) metricsGroup(c *ui.Context, scope string, stats conversationMetric
 	state := ui.Local(group, "panel", func() metricPanelState { return metricPanelState{} })
 	t := stats.totals
 	tokens := a.metricTokens(c, t.Input+t.Output, t.UnknownUsage > 0 || t.Unrecorded)
-	counts := fmt.Sprintf(tr(c, "%d rounds %d steps"), stats.turns, t.Requests)
 	duration := metricDuration(stats.wallDuration, stats.wallKnown)
-	timeReading := []string{counts, tr(c, "Time taken") + " " + duration}
+	timeReading := []string{tr(c, "Time taken") + " " + duration}
 	usageReading := []string{tokens}
 	if _, known := t.CacheHitFraction(); known {
 		usageReading = append(usageReading, fmt.Sprintf(tr(c, "Cache hit %s"), metricCache(t)))
@@ -151,9 +150,6 @@ func (a *App) metricsGroup(c *ui.Context, scope string, stats conversationMetric
 			}
 			if timing {
 				reading, label, glyph, kind = timeReading, tr(c, "Time taken"), "clock-circle", "time"
-				if reply {
-					reading = []string{tr(c, "Time taken") + " " + duration}
-				}
 			}
 			selected := state.open && state.timing == timing
 			trigger := controlMetricButton(c.Key(scope+":"+kind), glyph, label+": "+strings.Join(reading, ", "), reading, selected)

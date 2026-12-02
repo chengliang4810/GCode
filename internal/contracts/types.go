@@ -73,10 +73,15 @@ type Snapshot struct {
 }
 
 type BackgroundTask struct {
-	ID        string `json:"id"`
-	SessionID string `json:"sessionId"`
-	Title     string `json:"title"`
-	Status    string `json:"status"`
+	ID         string    `json:"id"`
+	SessionID  string    `json:"sessionId"`
+	Title      string    `json:"title"`
+	Status     string    `json:"status"`
+	Command    string    `json:"command,omitempty"`
+	StartedAt  time.Time `json:"startedAt,omitzero"`
+	FinishedAt time.Time `json:"finishedAt,omitzero"`
+	ExitCode   int       `json:"exitCode,omitempty"`
+	Error      string    `json:"error,omitempty"`
 }
 
 type User struct {
@@ -269,6 +274,7 @@ type Subagent struct {
 	ReasoningLevel string `json:"reasoningLevel,omitempty"`
 }
 type Attachment struct {
+	LocalPath     string `json:"localPath,omitempty"`
 	StorageRootID string `json:"storageRootId,omitempty"`
 	ID            string `json:"id"`
 	Name          string `json:"name"`
@@ -482,6 +488,9 @@ type AppearanceSettings struct {
 	BackgroundAdjustment BackgroundAdjustment `json:"backgroundAdjustment"`
 	BackgroundEffect     string               `json:"backgroundEffect"`
 	ReduceMotion         bool                 `json:"reduceMotion"`
+	// ActivityIndicator names the loading plugin indicator shown in front of
+	// a running tool group, by its Spinner.Name. Empty is the built-in dots.
+	ActivityIndicator string `json:"activityIndicator"`
 }
 
 // WebSearchSettings configures the WebSearch tool's backend. The endpoint and
@@ -511,7 +520,6 @@ type GeneralSettings struct {
 	StopWithEscape         bool   `json:"stopWithEscape"`
 	ThreadNamingModel      string `json:"threadNamingModel"`
 	SubagentConcurrency    int    `json:"subagentConcurrency"`
-	WorkflowConcurrency    int    `json:"workflowConcurrency"`
 }
 type NotificationSettings struct {
 	Errors      bool `json:"errors"`

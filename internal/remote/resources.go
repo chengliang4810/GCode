@@ -114,6 +114,8 @@ func (c *Client) ImportAttachments(ctx context.Context, request contracts.Attach
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	// A client path is not a path on the execution host.
+	request.ReferenceFiles = false
 	files, err := attachmentio.Plan(request)
 	if err != nil {
 		return nil, err

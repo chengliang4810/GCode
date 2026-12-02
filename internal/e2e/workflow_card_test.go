@@ -41,7 +41,12 @@ func TestDesktopLocalWorkflowDirectRunCard(t *testing.T) {
 					fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"workflow-call\",\"function\":{\"name\":\"CreateWorkflow\",\"arguments\":%s}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n", mustJSONString(args))
 					return
 				}
-				if strings.Contains(readRequestBody(r), "You are the workflow instance") {
+				body := readRequestBody(r)
+				if strings.Contains(body, "Background workflow result.") {
+					fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Workflow result summarized in the main conversation\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+					return
+				}
+				if strings.Contains(body, "You are the workflow instance") {
 					select {
 					case <-release:
 					case <-r.Context().Done():
@@ -167,6 +172,7 @@ func TestDesktopLocalWorkflowDirectRunCard(t *testing.T) {
 				if theme == "dark" {
 					want = []string{"工作流已完成", "report", "the native report", "耗时", "Token", "子代理", "进入阶段"}
 				}
+				want = append(want, "Workflow result summarized in the main conversation")
 				for _, want := range want {
 					if !labels[want] {
 						return fmt.Errorf("completion card is missing %q", want)
@@ -195,6 +201,21 @@ func TestDesktopLocalWorkflowDirectRunCard(t *testing.T) {
 			app.act(app.awaitKeyPrefix("workflow-run-artifact:"), "press", "")
 			app.awaitKeyPrefix("preview:workflow-artifact-")
 			app.capture("workflow-artifact-side-pane")
+
+			app.act("titlebar-right-pane", "press", "")
+			tree, err := app.client.tree()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tree.findKey("session-info-branch-changes"); err != nil {
+				app.act("titlebar-session-info", "press", "")
+			}
+			endedKey := app.awaitKeyPrefix("session-workflows-ended:")
+			pluginWaitNoKey(app, "chat-workflow-runs")
+			app.capture("workflow-ended-in-session-info")
+			app.act(endedKey, "press", "")
+			app.awaitKeyPrefix("workflow-runs-row:")
+			app.capture("workflow-directory-from-session-info")
 		})
 	}
 }

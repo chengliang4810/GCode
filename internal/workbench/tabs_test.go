@@ -288,7 +288,7 @@ func TestTabStripBottomClicksAfterWheelAndHover(t *testing.T) {
 				tt.Wheel(scroll.X+scroll.W/2, scroll.Y+scroll.H/2, 10000, 0)
 				tt.Advance(250 * time.Millisecond)
 				chip, ok := tt.Find(s.tabs[len(s.tabs)-2].title)
-				if !ok || chip.Y != 9 || chip.H != 24 || chip.W != 112 {
+				if !ok || chip.Y != 9 || chip.H != 24 || chip.X < scroll.X || chip.X+chip.W > scroll.X+scroll.W {
 					t.Fatalf("fixture lost the fully visible 24px chip: %+v", chip)
 				}
 				plus, _ := tt.Find("New surface")
@@ -914,7 +914,7 @@ func TestExplorerPreservesHostRootMaterialAndTheme(t *testing.T) {
 	}
 }
 
-func TestOverflowTabsKeepFixedGeometryAndKeyboardReveal(t *testing.T) {
+func TestOverflowTabsKeepHeightAndKeyboardReveal(t *testing.T) {
 	s, _, _ := testWorkspace(t)
 	for i := 0; i < 14; i++ {
 		s.choose("changes", fmt.Sprint(i), fmt.Sprintf("Long workspace tab %02d", i))
@@ -925,7 +925,7 @@ func TestOverflowTabsKeepFixedGeometryAndKeyboardReveal(t *testing.T) {
 	}
 	last, ok := tt.Find(s.tabs[s.active].title)
 	scroll, _ := tt.Find("Scroll workspace tabs")
-	if !ok || last.W != 112 || last.H != 24 || last.X < scroll.X || last.X+last.W > scroll.X+scroll.W {
+	if !ok || last.W <= 112 || last.H != 24 || last.X < scroll.X || last.X+last.W > scroll.X+scroll.W {
 		t.Fatalf("active tab was not revealed: %+v", last)
 	}
 	// The add-tab button belongs to the strip's content, after the last chip.

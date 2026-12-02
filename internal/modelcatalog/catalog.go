@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"gcode/internal/appinfo"
 	"gcode/internal/storage"
 )
 
@@ -320,6 +321,7 @@ func (c *Cache) Refresh(ctx context.Context) (resultErr error) {
 	}
 	request.Header.Set("If-None-Match", state.ETag)
 	request.Header.Set("If-Modified-Since", state.LastModified)
+	request.Header.Set("User-Agent", appinfo.UserAgent)
 	response, err := c.client.Do(request)
 	if err != nil {
 		return err

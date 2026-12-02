@@ -14,6 +14,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"gcode/internal/appinfo"
 )
 
 const maxMessageBytes = 24 << 20
@@ -31,6 +33,8 @@ func (c *Client) newRequest(ctx context.Context, method, target string, data []b
 		req.Header.Set("Content-Type", "application/json")
 	}
 	req.Header.Set("Accept", "application/json, text/event-stream")
+	// Announce GCode before the configured headers, so an explicit value wins.
+	req.Header.Set("User-Agent", appinfo.UserAgent)
 	for k, v := range c.config.Headers {
 		req.Header.Set(k, v)
 	}

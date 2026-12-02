@@ -223,51 +223,33 @@ func (a *App) nativeComposerSurface(c *ui.Context, p composerSurfaceProps) {
 				p.controls.modelTrigger(c)
 				p.controls.reasoningTrigger(c)
 			})
+			c.Key(p.keyPrefix + "send")
+			if p.sendMode == composerStop {
+				a.controlStopButton(c, tr(c, p.stopLabel)).Absolute().Right(inset).Bottom(actionBottom + 2).OnClick(p.onStop)
+				return
+			}
 			label := p.sendLabel
 			switch p.sendMode {
-			case composerStop:
-				label = p.stopLabel
 			case composerSteer:
 				label = p.steerLabel
 			case composerQueue:
 				label = p.queueLabel
 			}
-			c.Key(p.keyPrefix + "send")
-			// The send control is the one primary action of the window, so it
-			// carries the accent and its hover/pressed states. The stop control
-			// keeps the plain ink: stopping is not a primary action, and the
-			// accent already marks both the action and the run indicators.
-			primary := p.sendMode != composerStop
-			tint, ink := composerActionInk(a, p.sendMode).tint, composerActionInk(a, p.sendMode).ink
-			button := ui.ButtonBase(c).Absolute().Right(inset).Bottom(actionBottom+2).Size(28, 28).Radius(14).Label(tr(c, label)).Tooltip(tr(c, label)).Center().Background(tint).TextColor(ink)
-			if primary && button.Hovered() {
-				button.Background(a.palette.AccentStrong)
-			}
-			if primary && button.Pressed() {
+			colors := composerActionInk(a, p.sendMode)
+			button := ui.ButtonBase(c).Absolute().Right(inset).Bottom(actionBottom+2).Size(28, 28).Radius(14).
+				Label(tr(c, label)).Tooltip(tr(c, label)).Center().Background(colors.tint).TextColor(colors.ink)
+			if button.Hovered() || button.Pressed() {
 				button.Background(a.palette.AccentStrong)
 			}
 			button.Children(func() {
-				// A send already in flight spins in the button instead of only
-				// greying it out, so the click is answered where it landed.
-				if p.sendMode == composerStop {
-					// The stop control is a block, not a circle: its corner
-					// stays well under half its 11px size so it keeps the
-					// square silhouette that reads as "stop" against the
-					// button's own round 28px target.
-					ui.Box(c).Size(11, 11).Radius(3).Background(a.palette.Background)
-				} else if p.sending {
-					ui.Spinner(c).Size(12, 12).TextColor(ink)
+				// Show the send in flight inside the button.
+				if p.sending {
+					ui.Spinner(c).Size(12, 12).TextColor(colors.ink)
 				} else {
 					icon(c, "arrow-up", 14)
 				}
 			})
-			button.Disabled(p.sendMode != composerStop && !p.canSend).OnClick(func() {
-				if p.sendMode == composerStop {
-					p.onStop()
-				} else {
-					p.onSend(*p.draft)
-				}
-			})
+			button.Disabled(!p.canSend).OnClick(func() { p.onSend(*p.draft) })
 		})
 	})
 	a.promptPanel(c, composer, p, prompt)

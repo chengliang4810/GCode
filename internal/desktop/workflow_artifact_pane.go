@@ -2,23 +2,47 @@ package desktop
 
 import (
 	"fmt"
-	"path/filepath"
+	"path"
 	"slices"
 	"strings"
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/workflow"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 )
 
-func workflowArtifactPreview(artifact contracts.WorkflowArtifact) (title, content string, isMarkdown bool) {
-	title = strings.TrimSpace(artifact.Name)
-	isMarkdown = strings.EqualFold(filepath.Ext(title), ".md") ||
-		strings.EqualFold(filepath.Ext(artifact.Path), ".md") ||
-		strings.EqualFold(strings.TrimSpace(strings.SplitN(artifact.MIME, ";", 2)[0]), "text/markdown")
-	content = artifact.Content
-	return
+// workflowArtifactMediaType 是产物记录上的类型，去掉 MIME 参数。空值按
+// octet-stream：一条没有类型的事实不能被猜成 Markdown。
+func workflowArtifactMediaType(artifact contracts.WorkflowArtifact) string {
+	mediaType := strings.ToLower(strings.TrimSpace(strings.SplitN(artifact.ContentType, ";", 2)[0]))
+	if mediaType == "" {
+		return workflow.ContentTypeBinary
+	}
+	return mediaType
+}
+
+// workflowArtifactTypeLabel describes the file without changing its preview type.
+func workflowArtifactTypeLabel(c *ui.Context, artifact contracts.WorkflowArtifact) string {
+	if workflowArtifactMediaType(artifact) == workflow.ContentTypeMarkdown {
+		return "Markdown"
+	}
+	if ext := path.Ext(artifact.Path); ext != "" {
+		return strings.ToUpper(strings.TrimPrefix(ext, ".")) + " " + tr(c, "File")
+	}
+	return tr(c, "File")
+}
+
+// workflowArtifactFileRef 是二进制产物在磁盘上的引用：发布时复制进数据目录。
+func workflowArtifactFileRef(artifact contracts.WorkflowArtifact) string {
+	if artifact.AssetRef == "" {
+		return ""
+	}
+	if strings.HasPrefix(artifact.AssetRef, "file://") {
+		return artifact.AssetRef
+	}
+	return "file://" + artifact.AssetRef
 }
 
 func (a *App) workflowArtifactView(c *ui.Context, key string) {
@@ -46,7 +70,6 @@ func (a *App) workflowArtifactView(c *ui.Context, key string) {
 			}
 		}
 		artifact := versions[index]
-		title, content, isMarkdown := workflowArtifactPreview(artifact)
 		selectVersion := func(index int) {
 			if a.workflowUI.artifactVersions == nil {
 				a.workflowUI.artifactVersions = make(map[string]int)
@@ -54,11 +77,12 @@ func (a *App) workflowArtifactView(c *ui.Context, key string) {
 			a.workflowUI.artifactVersions[key] = versions[index].Version
 		}
 		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, title).Grow(1).MinWidth(0).SingleLine().Ellipsis("…").Tooltip(title).FontWeight(600)
+			ui.Text(c, artifact.Name).Grow(1).MinWidth(0).SingleLine().Ellipsis("…").
+				Tooltip(artifact.Name).FontWeight(600)
 			iconButton(c.Key("run:"+key), "alt-arrow-left", tr(c, "Open run details")).OnClick(func() { a.openWorkflowRun(runID) })
-			if content != "" {
+			if artifact.Content != "" {
 				services := c.Services()
-				iconButton(c.Key("copy:"+key), "copy", tr(c, "Copy")).OnClick(func() { services.WriteClipboard(content) })
+				iconButton(c.Key("copy:"+key), "copy", tr(c, "Copy")).OnClick(func() { services.WriteClipboard(artifact.Content) })
 			}
 		})
 		if len(versions) > 1 {
@@ -75,21 +99,78 @@ func (a *App) workflowArtifactView(c *ui.Context, key string) {
 		}
 		ui.Divider(c)
 		ui.Scroll(c.Key("preview:" + artifact.ID)).FillWidth().Grow(1).Children(func() {
-			if strings.TrimSpace(content) == "" {
-				message := "No preview available for this file."
-				if strings.TrimSpace(artifact.Path) == "" {
-					message = "This artifact was published without content or a file."
-				}
-				ui.Text(c, tr(c, message)).FillWidth().Wrap().TextColor(a.palette.Muted)
-				return
-			}
-			if isMarkdown {
-				options := markdown.Options{Theme: a.md.Theme, Extensions: a.md.Extensions, CodeBlock: design.MarkdownCodeBlock}
-				markdown.View(c, content, &options).FillWidth().Selectable()
-				return
-			}
-			ui.Text(c, content).FillWidth().Wrap().Selectable().
-				FontSize(design.TextSize(c, design.TextSmall))
+			a.workflowArtifactBody(c, artifact)
 		})
+	})
+}
+
+// workflowArtifactBody 按发布时记下的类型分派预览。它不再看名字后缀：
+// 命名的习惯因人而异，记录上的类型是发布那一刻唯一的事实。看不懂或
+// 预览不了的产物给一张文件卡，而不是假装把它当文本读。
+func (a *App) workflowArtifactBody(c *ui.Context, artifact contracts.WorkflowArtifact) {
+	mediaType := workflowArtifactMediaType(artifact)
+	switch {
+	case mediaType == workflow.ContentTypeMarkdown:
+		if strings.TrimSpace(artifact.Content) == "" {
+			a.workflowArtifactFileCard(c, artifact)
+			return
+		}
+		options := markdown.Options{Theme: a.md.Theme, Extensions: a.md.Extensions, CodeBlock: design.MarkdownCodeBlock}
+		markdown.View(c, artifact.Content, &options).FillWidth().Selectable()
+	case workflow.IsTextContentType(mediaType):
+		ui.Text(c, artifact.Content).FillWidth().Wrap().Selectable().
+			FontSize(design.TextSize(c, design.TextSmall))
+	case strings.HasPrefix(mediaType, "image/"):
+		a.workflowArtifactImage(c, artifact)
+	default:
+		// 没有类型的记录不猜成 Markdown，但它已有的正文仍然可读：原样
+		// 显示，而不是把内容藏进一张文件卡。
+		if artifact.Content != "" {
+			ui.Text(c, artifact.Content).FillWidth().Wrap().Selectable().
+				FontSize(design.TextSize(c, design.TextSmall))
+			return
+		}
+		a.workflowArtifactFileCard(c, artifact)
+	}
+}
+
+// workflowArtifactImage renders an image artifact from the bytes kept at
+// publish time. It reads the same media cache as the rest of the app.
+func (a *App) workflowArtifactImage(c *ui.Context, artifact contracts.WorkflowArtifact) {
+	ref := workflowArtifactFileRef(artifact)
+	if ref == "" {
+		a.workflowArtifactFileCard(c, artifact)
+		return
+	}
+	image := loadMedia(ref)
+	if image.svg != nil {
+		ui.Image(c, image.svg).FillWidth().MaxHeight(540).Fit(ui.Contain)
+		return
+	}
+	if image.bitmap != nil {
+		ui.Image(c, image.bitmap).FillWidth().MaxHeight(540).Fit(ui.Contain)
+		return
+	}
+	a.workflowArtifactFileCard(c, artifact)
+}
+
+// workflowArtifactFileCard names what the pane cannot render and offers the
+// only honest next step: open the file with the app's own viewer.
+func (a *App) workflowArtifactFileCard(c *ui.Context, artifact contracts.WorkflowArtifact) {
+	ui.Column(c.Key("workflow-artifact-file:"+artifact.ID)).FillWidth().Gap(8).
+		Padding(16).Radius(10).Border(1, a.palette.Border).Background(a.palette.Raised).Children(func() {
+		ui.Text(c, artifact.Name).FillWidth().SingleLine().Ellipsis("…").FontWeight(600)
+		mediaType := workflowArtifactMediaType(artifact)
+		ui.Text(c, mediaType).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
+		if artifact.Path != "" {
+			ui.Text(c, artifact.Path).FillWidth().Wrap().Selectable().TextColor(a.palette.Muted)
+		}
+		if artifact.AssetRef == "" {
+			ui.Text(c, tr(c, "This artifact has no bytes to preview.")).
+				FillWidth().Wrap().TextColor(a.palette.Muted)
+			return
+		}
+		iconButton(c.Key("workflow-artifact-open:"+artifact.ID), "document", tr(c, "Open this file")).
+			OnClick(func() { _ = a.workspace.OpenFilePreview(artifact.AssetRef, artifact.Name) })
 	})
 }

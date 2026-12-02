@@ -17,6 +17,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"gcode/internal/appinfo"
 	"gcode/internal/model"
 )
 
@@ -129,7 +130,7 @@ func (t webSearchTool) Execute(ctx context.Context, _ string, raw json.RawMessag
 		return model.ToolOutput{}, fmt.Errorf("search failed: %w", err)
 	}
 	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("User-Agent", "gcode-agent/1.0")
+	request.Header.Set("User-Agent", appinfo.UserAgent)
 	if token := strings.TrimSpace(t.config.Token); token != "" {
 		request.Header.Set("Authorization", "Bearer "+token)
 	}

@@ -150,6 +150,8 @@ func Title(block contracts.Block) (label, detail, glyph string, ok bool) {
 		return "Use skill", t.Summary, "widget", true
 	case contracts.ToolGoalRead:
 		return "Read goal", t.Summary, "checklist", true
+	case contracts.ToolGoalCreate:
+		return "Create goal", t.Summary, "checklist", true
 	case contracts.ToolWorkflow:
 		return workflowToolTitle(t), t.Summary, "git-branch", true
 	case contracts.ToolAgent:

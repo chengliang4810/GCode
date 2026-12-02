@@ -26,7 +26,7 @@ func TestTurnStaysStreamingAcrossToolRounds(t *testing.T) {
 	fixture := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		if calls.Add(1) == 1 {
-			sendSSE(w, map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"tool_calls": []any{map[string]any{"index": 0, "id": "probe-1", "function": map[string]any{"name": "Bash", "arguments": `{"command":"printf probe"}`}}}}, "finish_reason": "tool_calls"}}})
+			sendSSE(w, map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"tool_calls": []any{map[string]any{"index": 0, "id": "probe-1", "function": map[string]any{"name": "Bash", "arguments": `{"description":"Run test command","command":"printf probe"}`}}}}, "finish_reason": "tool_calls"}}})
 			fmt.Fprint(w, "data: [DONE]\n\n")
 			return
 		}

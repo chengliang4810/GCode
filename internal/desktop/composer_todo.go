@@ -116,8 +116,13 @@ func (a *App) todoPanel(scope, sessionID string) *todoPanelState {
 		state = &todoPanelState{}
 		a.todoPanels[key] = state
 	}
+	messages, loaded := a.state.Messages[sessionID]
+	if !loaded && a.sessionDetailsLoading[sessionID] {
+		state.observed = false
+		return state
+	}
 	if !state.observed || state.revision != a.state.Revision {
-		state.observe(latestTodoWrite(a.state.Messages[sessionID]))
+		state.observe(latestTodoWrite(messages))
 		state.observed, state.revision = true, a.state.Revision
 	}
 	return state

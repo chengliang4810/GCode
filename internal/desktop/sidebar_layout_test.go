@@ -223,6 +223,41 @@ func TestSidebarProjectAccordionPreservesDraftAndComposerTarget(t *testing.T) {
 	}
 }
 
+func TestSidebarProjectHeaderScrollsWithConversations(t *testing.T) {
+	for _, mode := range []string{"light", "dark"} {
+		t.Run(mode, func(t *testing.T) {
+			app := sidebarLayoutApp(t)
+			app.sidebarWidth = 264
+			app.state.Settings.Appearance.Mode = mode
+			app.state.Settings.Appearance.ThemeID = ""
+			tt := ui.NewTester(app.View, 1000, 420)
+			list, ok := tt.Find("对话列表")
+			if !ok {
+				t.Fatal("conversation list toolbar missing")
+			}
+			header, ok := tt.Find("fnbot")
+			if !ok {
+				t.Fatal("project header missing before scroll")
+			}
+			const title = "了解对话输出目录内容"
+			first, ok := tt.Find(title)
+			if !ok {
+				t.Fatal("first conversation missing before scroll")
+			}
+			delta := header.Y + header.H/2 - (list.Y + list.H)
+			tt.Scroll(first.X+20, first.Y+5, 0, delta)
+			tt.Frame()
+			after, ok := tt.Find(title)
+			if !ok || after.Y >= first.Y {
+				t.Fatalf("first conversation did not scroll into the top of the list: before=%+v after=%+v", first, after)
+			}
+			if header, ok := tt.Find("fnbot"); ok && header.Y+header.H > after.Y {
+				t.Fatalf("project header overlaps the first conversation: header=%+v conversation=%+v", header, after)
+			}
+		})
+	}
+}
+
 func TestSidebarLayoutRenderEvidence(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		for _, width := range []float32{264, 350} {

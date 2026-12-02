@@ -3,9 +3,9 @@
   "module": "github.com/egoist/mygo",
   "upstreamVersion": "v0.10.0",
   "upstreamSum": "h1:HpLUrlh6WES+4VYbz5K0TvUSw/v8PSdjT/ttiUYrBFM=",
-  "revision": "rcode-native-ui.31",
+  "revision": "rcode-native-ui.33",
   "sourceDir": "third_party/mygo",
-  "treeSha256": "c59fa3cabfbb308e49684c4a8013292e619b046d0930b4f54f6939511fdd3195",
+  "treeSha256": "cd38d9b4075b7da6a186635b9d695cdd361508e347cdf5a9d7fb6aaf687e775e",
   "fileCount": 3051,
   "patches": [
     {
@@ -99,6 +99,10 @@
     {
       "path": "patches/mygo-v0.10.0-26-surface-resize-frame.patch",
       "sha256": "d5c38a7596207bbbc561c168904bea3e49fec7468e9609303d6a84f66e6e1b39"
+    },
+    {
+      "path": "patches/mygo-v0.10.0-sidebar-nonsticky-headers.patch",
+      "sha256": "31ce5b1bd26386e049c6759837c34e230d18b22278dcd77e4aadcbe115981964"
     }
   ]
 }

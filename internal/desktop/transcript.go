@@ -19,13 +19,18 @@ const (
 	activityHeaderHeight = float32(26)
 	activityRowHeight    = float32(32)
 	activityTextGap      = float32(8)
-	activityTrunkX       = activityGlyphSize / 2
 	activityBend         = float32(6)
-	activityIconLeft     = activityTrunkX + 19.5
-	activityBranchEnd    = activityIconLeft - 4
 	activityIconSize     = float32(16)
-	activityGutter       = activityIconLeft + activityIconSize
 	activityDetailLines  = 24
+)
+
+// The trunk, the branch and the icons of a group hang off the center of the
+// indicator slot in its title, so they follow the shared indicator size.
+var (
+	activityTrunkX    = activityGlyphSize / 2
+	activityIconLeft  = activityTrunkX + 19.5
+	activityBranchEnd = activityIconLeft - 4
+	activityGutter    = activityIconLeft + activityIconSize
 )
 
 // transcriptRowLayout is how one pane frames its rows: the main conversation
@@ -50,7 +55,7 @@ type transcriptPane struct {
 // projected block of an assistant entry, or an assistant entry that projected
 // no rows. The list builds only the rows in view, so a row carries everything
 // it shows: its share of the message, the message's footer when it is the
-// entry's last row, and the pane's working trailer on the last row of all.
+// entry's last row, and the pane's working trailer when there is no active group.
 func (a *App) transcriptRowView(c *ui.Context, pane transcriptPane, entries []contracts.Message, rows []conversationRow, index int, layout transcriptRowLayout) {
 	row := rows[index]
 	workingGroup := row.Working
@@ -125,14 +130,14 @@ func (a *App) transcriptRowView(c *ui.Context, pane transcriptPane, entries []co
 				if !message.Streaming {
 					a.transcriptFooter(c, message, a.transcriptEntryHovered(pane.scope, message.ID))
 				}
+				a.workflowCompletionCards(c, message, layout.width)
 				if workflowLaunchBlock(message.Blocks) == "" {
-					a.workflowCompletionCards(c, message.ID, layout.width)
 					a.workflowRunCards(c, message.ID, layout.width)
 				}
 			}
 			if workingGroup {
 				a.activityGroup(c, liveActivity, message, pane.session)
-			} else if index == len(rows)-1 {
+			} else if row.Trailer {
 				a.workingTrailer(c, pane.session)
 			}
 		})
@@ -208,22 +213,20 @@ func (a *App) activityGroup(c *ui.Context, row transcriptRow, message contracts.
 			title = a.workedFor(duration)
 		}
 	}
-	// Rows streamed into the group that is still receiving the message's
-	// latest work arrive with the reveal; history and settled work render
-	// whole. The sweep starts with the group and keeps the summary legible
-	// while its work runs. A frame with animations disabled (restoring
-	// state, fixtures) renders every row settled and marks it seen.
+	// A group first seen or reopened already has its activity. Reveal only
+	// additions to a live group that was open in the previous build.
 	reduce := a.reduceMotion(c)
 	still := reduce || c.Instant()
 	now := c.Now()
 	streaming := message.Streaming && len(row.Activity) > 0 && len(message.Blocks) > 0 &&
 		row.Activity[len(row.Activity)-1].ID == message.Blocks[len(message.Blocks)-1].ID
-	var headerStart time.Time
+	wasOpen := ui.Local(root, "activity-was-open", func() bool { return false })
+	animate := *wasOpen && *open && !still
+	*wasOpen = *open
 	var starts []time.Time
 	if message.Streaming {
-		headerStart, starts = a.activityRevealStarts(row.ID, row.Activity, streaming, streaming && !still, now)
+		starts = a.activityRevealStarts(row.ID, row.Activity, streaming, animate, now)
 	}
-	headerProgress := activityRevealProgress(headerStart, now, still, activityRowRevealDuration, activityRowRevealEase)
 	shimmerPhase := float32(-1)
 	if streaming && !still && title != "" && !working {
 		shimmerStart := ui.Local(root, "shimmer-start", func() time.Time { return now })
@@ -234,7 +237,7 @@ func (a *App) activityGroup(c *ui.Context, row transcriptRow, message contracts.
 	if message.Streaming {
 		motions = make([]activityRowMotion, len(row.Activity))
 	}
-	animating := headerProgress < 1
+	animating := false
 	for i := range motions {
 		progress := activityRevealProgress(starts[i], now, still, activityRowRevealDuration, activityRowRevealEase)
 		connector := activityRevealProgress(starts[i], now, still, activityConnectorDuration, activityConnectorEase)
@@ -259,11 +262,7 @@ func (a *App) activityGroup(c *ui.Context, row transcriptRow, message contracts.
 		if working {
 			trigger.Label(a.activityStatusLabel(c, statusSession) + ": " + status.caption)
 		}
-		if headerProgress < 1 {
-			trigger.Height(activityHeaderHeight * headerProgress).ClipY().AlignItems(ui.Start)
-		} else {
-			trigger.Height(activityHeaderHeight).AlignItems(ui.Center)
-		}
+		trigger.Height(activityHeaderHeight).AlignItems(ui.Center)
 		trigger.OnClick(a.manualActivityFold(c, row.ID, open, ""))
 		trigger.Children(func() {
 			color := a.palette.Muted
@@ -336,74 +335,37 @@ func (a *App) rememberActivityFold(id string, open bool) {
 	a.expanded["activity-open:"+id] = open
 }
 
-// activityRevealStarts returns the group header's and each activity row's
-// reveal start time. Rows streamed into a live group animate in with a
-// stagger; history and settled work render whole. A streaming group read
-// with animations disabled (animate false) marks its rows seen without
-// starting them, so a snapshot restored mid-stream never replays.
-func (a *App) activityRevealStarts(rowID string, blocks []contracts.Block, streaming, animate bool, now time.Time) (time.Time, []time.Time) {
+// activityRevealStarts records the first observation of each row. A zero
+// start means the row was already present or arrived while the group was closed.
+func (a *App) activityRevealStarts(rowID string, blocks []contracts.Block, streaming, animate bool, now time.Time) []time.Time {
 	if a.activityReveals == nil {
 		a.activityReveals = map[string]time.Time{}
 	}
 	starts := make([]time.Time, len(blocks))
-	headerStart := a.activityReveals[rowID]
-	hadAny := !headerStart.IsZero()
-	if !hadAny {
-		for _, block := range blocks {
-			if _, ok := a.activityReveals[rowID+":"+block.ID]; ok {
-				hadAny = true
-				break
-			}
-		}
-	}
-	if !streaming {
-		// Keep a reveal that is still running alive, and drop the entries
-		// once it settles so replayed history and old sessions accumulate
-		// nothing.
-		for i, block := range blocks {
-			key := rowID + ":" + block.ID
-			if start, ok := a.activityReveals[key]; ok {
-				starts[i] = start
-				if now.Sub(start) > activityRevealSettleBuffer {
-					delete(a.activityReveals, key)
-					delete(a.activityRevealOwners, key)
-				}
-			}
-		}
-		if !headerStart.IsZero() && now.Sub(headerStart) > activityRevealSettleBuffer {
-			delete(a.activityReveals, rowID)
-			delete(a.activityRevealOwners, rowID)
-			headerStart = time.Time{}
-		}
-		return headerStart, starts
-	}
-	if !hadAny && animate {
-		headerStart = now
-		a.storeActivityReveal(rowID, headerStart)
-	}
-	delay := activityFirstRowDelay
-	if hadAny {
-		delay = 0
-	}
 	arrival := 0
 	for i, block := range blocks {
 		key := rowID + ":" + block.ID
-		if start, ok := a.activityReveals[key]; ok {
-			starts[i] = start
-			continue
+		start, seen := a.activityReveals[key]
+		switch {
+		case !streaming:
+			if !animate || now.Sub(start) > activityRevealSettleBuffer {
+				delete(a.activityReveals, key)
+				delete(a.activityRevealOwners, key)
+				start = time.Time{}
+			}
+		case !animate:
+			if !seen || !start.IsZero() {
+				a.storeActivityReveal(key, time.Time{})
+			}
+			start = time.Time{}
+		case !seen:
+			start = now.Add(time.Duration(min(arrival, activityStaggerSteps)) * activityRowStagger)
+			a.storeActivityReveal(key, start)
+			arrival++
 		}
-		if !animate {
-			// Mark the row seen without animating it: it reached the view
-			// in a frame that renders changes settled.
-			a.storeActivityReveal(key, now.Add(-activityRevealSettleBuffer))
-			continue
-		}
-		start := now.Add(delay + time.Duration(arrival)*activityRowStagger)
-		a.storeActivityReveal(key, start)
 		starts[i] = start
-		arrival++
 	}
-	return headerStart, starts
+	return starts
 }
 
 func (a *App) storeActivityReveal(key string, start time.Time) {
@@ -683,9 +645,7 @@ func (a *App) activityFileContext(path string) (contracts.File, func()) {
 		return file, func() { a.workspace.OpenFile(id) }
 	}
 	return file, func() {
-		if err := a.workspace.OpenLink(sessionID, path); err != nil {
-			a.errorText = err.Error()
-		}
+		a.showLinkError(a.workspace.OpenLink(sessionID, path))
 	}
 }
 

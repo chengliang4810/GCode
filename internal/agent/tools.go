@@ -42,11 +42,11 @@ func CoreTools() []Tool {
 		globTool{},
 		grepTool{},
 		fileTool{"Bash", shellDescription(), map[string]any{
-			"command": text("Bash script"), "description": text("Brief description of the command"),
+			"command": text("Bash script"), "description": text("Short, user-facing description of what the command does"),
 			"timeout":                   map[string]any{"type": "integer", "minimum": 1, "maximum": 600000, "description": "Timeout in milliseconds, default 120000"},
 			"run_in_background":         map[string]any{"type": "boolean", "description": "Background execution is currently unsupported"},
 			"dangerouslyDisableSandbox": map[string]any{"type": "boolean", "description": "Sandbox override is currently unsupported"},
-		}, []string{"command"}, nil},
+		}, []string{"command", "description"}, nil},
 		todoWriteTool{},
 		webFetchTool{},
 	}
@@ -300,6 +300,9 @@ func executeDirectoryList(path string) (model.ToolOutput, error) {
 func executeBash(ctx context.Context, args fileToolArgs, cwd string) (model.ToolOutput, error) {
 	if strings.TrimSpace(args.Command) == "" {
 		return model.ToolOutput{}, errors.New("command is required")
+	}
+	if strings.TrimSpace(args.Description) == "" {
+		return model.ToolOutput{}, errors.New("description is required")
 	}
 	if args.RunInBackground {
 		return model.ToolOutput{}, errors.New("run_in_background is not supported by this host")

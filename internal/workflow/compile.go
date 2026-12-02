@@ -280,7 +280,28 @@ func compilePhases(compiled *Compiled, raw json.RawMessage) contracts.WorkflowPr
 	}
 	// 边的目标可能在后面才声明，因此等所有阶段都收集完再校验一次。
 	validateEdgeTargets(compiled, phases)
+	requireInstanceNames(compiled, phases)
 	return contracts.WorkflowProgram{Phases: phases}
+}
+
+// requireInstanceNames 要求每个实例都有名字。名字是卡片上唯一的辨认依据：
+// 没有名字的实例只能按匿名序位称呼，读的人分不清它做什么。这条是错误而
+// 不是警告——警告会被"已经启动成功"盖过去，名字就永远补不上。
+func requireInstanceNames(compiled *Compiled, phases []contracts.WorkflowPhaseSpec) {
+	var unnamed []string
+	for _, phase := range phases {
+		for _, instance := range phase.Instances {
+			if strings.TrimSpace(instance.Name) == "" {
+				unnamed = append(unnamed, phase.ID+"/"+instance.ID)
+			}
+		}
+	}
+	if len(unnamed) == 0 {
+		return
+	}
+	compiled.errorf("instance_name_missing", "phases",
+		"Instances without a name: %s. Give every instance a short name that says what it does; the card cannot tell unnamed instances apart.",
+		strings.Join(unnamed, ", "))
 }
 
 // compileInstances 编译阶段内的实例。实例身份只在阶段内唯一。

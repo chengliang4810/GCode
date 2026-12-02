@@ -11,6 +11,8 @@ import (
 	"gcode/internal/i18n"
 	"gcode/internal/model"
 	"gcode/internal/transcript"
+
+	"github.com/egoist/mygo/plugins/loading"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -330,7 +332,7 @@ func (a *App) workingDisplayContent(c *ui.Context, sessionID string, status work
 		}
 		return
 	}
-	a.activityGlyph(c)
+	a.activityIndicator(c, a.state.Settings.Appearance.ActivityIndicator, tr(c, "Working"), a.palette.Muted)
 	ui.Text(c.Key("activity-caption:"+sessionID), status.caption).FontSize(design.TextSize(c, design.TextBase)).
 		TextColor(a.palette.Muted).SingleLine().MinWidth(0).Shrink(1)
 	if status.elapsed != "" {
@@ -341,15 +343,72 @@ func (a *App) workingDisplayContent(c *ui.Context, sessionID string, status work
 	c.After(time.Second)
 }
 
+// activityGlyphSize is the square slot of the indicator in front of a working
+// row. It is the shared control size, so the settings preview draws the same
+// indicators at it, and the trunk under a running group starts at its center
+// whichever indicator is chosen.
+var activityGlyphSize = design.Controls().IndicatorSize
+
+// activityIndicators are the loading plugin's indicators, by name, as the
+// appearance setting names them.
+var activityIndicators = loading.All()
+
+// activityIndicatorOptions lists the appearance setting's choices: the
+// built-in dots first, then the loading plugin's indicators.
+func activityIndicatorOptions() []settingOption {
+	options := []settingOption{{"", activityIndicatorLabel("")}}
+	for _, s := range activityIndicators {
+		options = append(options, settingOption{s.Name, activityIndicatorLabel(s.Name)})
+	}
+	return options
+}
+
+// activityIndicatorLabel is the text of a setting value: the dots' name, or
+// the indicator's own.
+func activityIndicatorLabel(name string) string {
+	if name == "" {
+		return "Dots"
+	}
+	return name
+}
+
+// activityIndicator draws the indicator name in a slot of activityGlyphSize:
+// the built-in dots for "", else the loading plugin's indicator of that name,
+// and the dots again for a name the plugin does not have. The slot keeps the
+// row's geometry, as the plugin's rows of dots are wider than they are tall.
+// The plugin holds still under the system's reduced motion, as the dots do
+// under the app's. A label names the indicator for assistive technology;
+// without one it is decoration, as a preview beside its own name is.
+func (a *App) activityIndicator(c *ui.Context, name, label string, color ui.Color) ui.Element {
+	slot := ui.Box(c).Size(activityGlyphSize, activityGlyphSize).Shrink(0).Center()
+	slot.Children(func() {
+		if name == "" {
+			a.activityDots(c)
+			return
+		}
+		for _, s := range activityIndicators {
+			if s.Name == name {
+				e := s.New(c, loading.Options{Size: activityGlyphSize, Color: color})
+				if label != "" {
+					e.Label(label)
+				}
+				return
+			}
+		}
+		a.activityDots(c)
+	})
+	return slot
+}
+
 // Native boxes preserve the original 3x3 activity glyph and its source pulse;
 // this is display-only geometry, not a replacement input or focus widget.
 const (
 	activityGlyphDotSize = float32(2.5)
 	activityGlyphGap     = float32(1.25)
-	activityGlyphSize    = 3*activityGlyphDotSize + 2*activityGlyphGap
+	activityDotsSize     = 3*activityGlyphDotSize + 2*activityGlyphGap
 )
 
-func (a *App) activityGlyph(c *ui.Context) {
+func (a *App) activityDots(c *ui.Context) {
 	phase := float64(c.Now().UnixNano()%int64(750*time.Millisecond)) / float64(750*time.Millisecond)
 	reduced := a.reduceMotion(c)
 	ui.Column(c).Gap(activityGlyphGap).Shrink(0).Children(func() {

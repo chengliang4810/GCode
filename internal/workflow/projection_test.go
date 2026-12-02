@@ -36,6 +36,48 @@ func projectionRun() contracts.WorkflowRun {
 	}
 }
 
+func TestProjectRunNumbersUnnamedInstancesAcrossTheRun(t *testing.T) {
+	run := projectionRun()
+	run.Actors[0].Name = ""
+	run.Actors[1].Name = ""
+	view := ProjectRun(run)
+	// 编号数的是这次运行里的匿名实例，不是阶段内的位置：第二阶段的匿名
+	// 实例接着第一阶段数，不会两个阶段都叫「未命名智能体 1」。
+	if got := view.Phases[0].Actors[0].Order; got != 1 {
+		t.Fatalf("first unnamed instance = %d, want 1", got)
+	}
+	if got := view.Phases[1].Actors[0].Order; got != 2 {
+		t.Fatalf("second unnamed instance = %d, want 2", got)
+	}
+	if got := view.Phases[1].Actors[1].Order; got != 0 {
+		t.Fatalf("a named instance keeps no ordinal: %d", got)
+	}
+	if got := view.Phases[0].Roster.Entries[0].Order; got != 1 {
+		t.Fatalf("the roster carries the same ordinal: %d", got)
+	}
+}
+
+func TestProjectRunLeavesASingleUnnamedInstanceUnnumbered(t *testing.T) {
+	run := projectionRun()
+	run.Actors[0].Name = ""
+	view := ProjectRun(run)
+	if got := view.Phases[0].Actors[0].Order; got != 0 {
+		t.Fatalf("one unnamed instance needs no number, got %d", got)
+	}
+}
+
+func TestBuildTimelineNumbersUnnamedInstancesLikeTheProjection(t *testing.T) {
+	run := projectionRun()
+	run.Actors[0].Name, run.Actors[1].Name = "", ""
+	timeline := BuildTimeline(run)
+	if got := timeline.Stations[0].Roster.Entries[0].Order; got != 1 {
+		t.Fatalf("timeline roster ordinal = %d, want 1", got)
+	}
+	if got := timeline.Stations[1].Roster.Entries[0].Order; got != 2 {
+		t.Fatalf("timeline roster ordinal = %d, want 2", got)
+	}
+}
+
 func TestProjectRunReportsPhasesAgentsAndPendingWork(t *testing.T) {
 	view := ProjectRun(projectionRun())
 	if len(view.Phases) != 2 {

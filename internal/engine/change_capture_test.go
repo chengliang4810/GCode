@@ -291,7 +291,7 @@ func TestChangeCaptureFollowsRealShellRedirection(t *testing.T) {
 	if shell == nil {
 		t.Fatal("the shell tool is unavailable")
 	}
-	call := model.Call{ID: "call-real-shell", Name: "Bash", Arguments: `{"command":"echo hi > file.txt"}`}
+	call := model.Call{ID: "call-real-shell", Name: "Bash", Arguments: `{"command":"echo hi > file.txt","description":"Write text using shell redirection"}`}
 	applyChangeEvent(t, core, current, agent.Event{Kind: "tool.start", Call: call})
 	output, err := shell.Execute(t.Context(), dir, json.RawMessage(call.Arguments))
 	applyChangeEvent(t, core, current, agent.Event{Kind: "tool.end", Call: call, Output: output.Text, Data: output.Data, Error: err != nil})

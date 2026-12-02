@@ -109,6 +109,8 @@ func toolKind(name string) contracts.ToolKind {
 		return contracts.ToolSkill
 	case "goal_read":
 		return contracts.ToolGoalRead
+	case "goal_create":
+		return contracts.ToolGoalCreate
 	case "Agent":
 		return contracts.ToolAgent
 	case "WebFetch":

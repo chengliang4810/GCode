@@ -72,6 +72,9 @@ func TestWorkingTrailerStaysBelowUserUntilReplyHasContent(t *testing.T) {
 				if !tt.HasText("首段可见回复") {
 					t.Fatal("the reply stayed hidden after receiving content")
 				}
+				if tt.HasText("Waiting for the model…") {
+					t.Fatal("the waiting status remained under streaming reply text")
+				}
 			})
 		}
 	}

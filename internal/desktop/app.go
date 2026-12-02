@@ -283,6 +283,9 @@ func NewWithOptions(service contracts.Service, options Options) (*App, error) {
 	a.workspace.RenderWorkflow = a.workflowRunView
 	a.workspace.RenderWorkflowArtifact = a.workflowArtifactView
 	a.workspace.RenderWorkflowRuns = a.workflowRunDirectoryView
+	a.workspace.RenderBackgroundTasks = a.backgroundTaskDirectoryView
+	a.workspace.RenderSessionAgents = a.sessionAgentDirectoryView
+	a.workspace.RenderBackgroundTask = a.backgroundTaskDetailView
 	a.workspace.OnCloseSession = a.dismissSideComposer
 	a.workspace.OnNewSideChat = a.newSideChat
 	a.workspace.CanNewSideChat = a.canNewSideChat
@@ -342,6 +345,9 @@ func (a *App) Attach(win *mygo.Window) error {
 	a.workspace.RenderWorkflow = a.workflowRunView
 	a.workspace.RenderWorkflowArtifact = a.workflowArtifactView
 	a.workspace.RenderWorkflowRuns = a.workflowRunDirectoryView
+	a.workspace.RenderBackgroundTasks = a.backgroundTaskDirectoryView
+	a.workspace.RenderSessionAgents = a.sessionAgentDirectoryView
+	a.workspace.RenderBackgroundTask = a.backgroundTaskDetailView
 	a.workspace.OnCloseSession = a.dismissSideComposer
 	a.workspace.OnNewSideChat = a.newSideChat
 	a.workspace.CanNewSideChat = a.canNewSideChat
@@ -1010,13 +1016,13 @@ func (a *App) setSelectedSession(id string, preserveWorkspace bool) {
 			} else {
 				a.checkout = "Current checkout"
 			}
+			// Opening the conversation shows the failure itself, so the row and
+			// its project stop marking it as unseen.
+			a.acknowledgeSessionFailure(s)
 			if s.Unread {
 				unread := false
 				a.dispatch(contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: id, Unread: &unread}})
 			}
-			// Opening the conversation shows the failure itself, so the row and
-			// its project stop marking it as unseen.
-			a.acknowledgeSessionFailure(s)
 			break
 		}
 	}

@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"gcode/internal/appinfo"
 	"github.com/fyne-io/image/ico"
 )
 
@@ -37,6 +38,9 @@ func TestFetchProviderLogoUsesWebsiteOriginWithoutCredentials(t *testing.T) {
 		requests.Add(1)
 		if r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" || r.URL.RawQuery != "" {
 			t.Error("website request carried credentials")
+		}
+		if r.Header.Get("User-Agent") != appinfo.UserAgent {
+			t.Errorf("website request announced %q, want %q", r.Header.Get("User-Agent"), appinfo.UserAgent)
 		}
 		switch r.URL.Path {
 		case "/":

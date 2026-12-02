@@ -24,6 +24,8 @@ func TestSessionInfoOnlyAggregatesAgents(t *testing.T) {
 					contracts.Session{ID: "active-agent", Title: "Active agent", ParentSessionID: "chat-0", SubagentType: "Explore", SideChat: true, Status: contracts.Working},
 					contracts.Session{ID: "finished-agent", Title: "Finished agent", ParentSessionID: "chat-0", SubagentType: "Explore", SideChat: true, LastOutcome: "completed"},
 					contracts.Session{ID: "ended-agent", Title: "Ended agent", ParentSessionID: "chat-0", SubagentType: "Explore", SideChat: true, Archived: true, LastOutcome: "cancelled"},
+					contracts.Session{ID: "workflow-actor", Title: "Workflow actor", ParentSessionID: "chat-0", SubagentType: contracts.SubagentWorkflow, Status: contracts.Working},
+					contracts.Session{ID: "workflow-descendant", Title: "Workflow descendant", ParentSessionID: "workflow-actor", SubagentType: "Explore", LastOutcome: "completed"},
 					contracts.Session{ID: "ordinary-side", Title: "Ordinary side chat", ParentSessionID: "chat-0", SideChat: true},
 					contracts.Session{ID: "copied-chat", Title: "Copied conversation", ParentSessionID: "chat-0"},
 					contracts.Session{ID: "unrelated-agent", Title: "Unrelated agent", ParentSessionID: "chat-1", SubagentType: "Explore"},
@@ -57,34 +59,33 @@ func TestSessionInfoOnlyAggregatesAgents(t *testing.T) {
 				if err := tt.Click("Ended"); err != nil {
 					t.Fatal(err)
 				}
+				if a.workspace.ActiveKind() != "session-agents" || tt.HasText("Finished agent") || tt.HasText("Workflow actor") {
+					t.Fatal("expected a separate agent directory tab without an inline list")
+				}
+				directory := ui.NewTester(a.workspace.View, int(width), 900)
+				directory.Frame()
 				for _, label := range []string{"Active agent", "Finished agent", "Ended agent", "Nested finished agent"} {
-					if _, ok := tt.Find(label); !ok {
+					if _, ok := directory.Find(label); !ok {
 						t.Fatalf("missing %q", label)
 					}
 				}
-				for _, label := range []string{"Ordinary side chat", "Copied conversation", "Unrelated agent", "Side chat agent", "Fork chat", "SIDE CHATS"} {
-					if _, ok := tt.Find(label); ok {
+				for _, label := range []string{"Ordinary side chat", "Copied conversation", "Unrelated agent", "Side chat agent", "Workflow actor", "Workflow descendant", "Fork chat", "SIDE CHATS"} {
+					if _, ok := directory.Find(label); ok {
 						t.Fatalf("unexpected %q", label)
 					}
 				}
 				for _, text := range []string{"12s", "8s", "—"} {
-					if !tt.HasText(text) {
+					if !directory.HasText(text) {
 						t.Fatalf("missing agent metadata %q", text)
 					}
 				}
 				now := a.now()
 				a.now = func() time.Time { return now.Add(3 * time.Second) }
-				tt.Advance(time.Second)
-				if !tt.HasText("15s") || !tt.HasText("8s") {
+				directory.Advance(time.Second)
+				if !directory.HasText("15s") || !directory.HasText("8s") {
 					t.Fatal("running time did not update or completed time changed")
 				}
-				writeModelSurfaceEvidence(t, fmt.Sprintf("session-agents-%s-%g", theme, width), tt, map[string]any{"scope": "agent state and elapsed time"})
-				if err := tt.Click("Ended"); err != nil {
-					t.Fatal(err)
-				}
-				if _, ok := tt.Find("Finished agent"); ok {
-					t.Fatal("group did not collapse")
-				}
+				writeModelSurfaceEvidence(t, fmt.Sprintf("session-agents-%s-%g", theme, width), directory, map[string]any{"scope": "agent state and elapsed time"})
 				for i := range a.state.Sessions {
 					if a.state.Sessions[i].ID == "active-agent" {
 						a.state.Sessions[i].Status = contracts.Idle
@@ -102,10 +103,11 @@ func TestSessionInfoOnlyAggregatesAgents(t *testing.T) {
 				if err := tt.Click("Ended"); err != nil {
 					t.Fatal(err)
 				}
-				if err := tt.Click("Ended agent"); err != nil {
+				directory.Frame()
+				if err := directory.Click("Ended agent"); err != nil {
 					t.Fatal(err)
 				}
-				tt.Advance(300 * time.Millisecond)
+				directory.Advance(300 * time.Millisecond)
 				if a.workspace.ActiveKind() != "session" || a.sessionID != "chat-0" || a.draft != "Keep parent draft" {
 					t.Fatal("archived agent did not open independently")
 				}
@@ -122,7 +124,7 @@ func TestSessionAgentElapsedDigitsStayStable(t *testing.T) {
 			duration := "1m 11s"
 			tt := ui.NewTester(func(c *ui.Context) {
 				c.SetTheme(a.palette.UI())
-				a.controlSessionAgent(c, "Agent", "Running", duration)
+				a.controlSessionActivity(c, "Agent", "Running", duration)
 			}, 320, 80)
 			initial, ok := tt.Find(duration)
 			if !ok {
@@ -202,5 +204,81 @@ func TestSessionInfoHidesEmptyAgentCard(t *testing.T) {
 	}
 	if _, ok := tt.Find("Branch changes"); !ok {
 		t.Fatal("session details disappeared with empty agent card")
+	}
+}
+
+// Page-local overlays are constructed before the persistent session card in View.
+func TestSessionInfoBelowPageOverlays(t *testing.T) {
+	for _, mode := range []string{"light", "dark"} {
+		for _, width := range []int{900, 1700} {
+			for _, kind := range []string{"table", "popup", "tooltip"} {
+				t.Run(fmt.Sprintf("%s/%d/%s", mode, width, kind), func(t *testing.T) {
+					a := testApp(t, "default")
+					a.selectSession("chat-0")
+					a.palette = design.Palette("rcode-"+mode, mode == "dark")
+					a.chatWidth = float32(width)
+					a.expanded["session-info-user"], a.expanded["session-info"] = true, true
+					table := parsedTranscriptTable(t, "| A | B |\n|---|---|\n| value | data |")
+					state := transcriptTableState{opened: true}
+					show := false
+					tt := ui.NewTester(func(c *ui.Context) {
+						c.SetTheme(a.palette.UI())
+						a.prepareTranscriptMarkdown(c)
+						c.Root().Background(a.palette.Background)
+						ui.Box(c).Fill()
+						if show {
+							if kind == "table" {
+								a.transcriptTablePreview(c, table, &state, []float32{120, 120})
+							} else if kind == "tooltip" {
+								anchor := ui.ButtonBase(c).Absolute().Left(float32(width) - sessionCardWidth - 12).Top(10).Width(sessionCardWidth).Height(30).Label("tooltip anchor")
+								ui.TooltipBase(c, anchor, func(tip ui.Element) {
+									tip.AttachTo(anchor, ui.AnchorBottom, ui.AnchorTop).Width(sessionCardWidth).Height(140).Background(ui.RGB(230, 40, 80))
+								})
+							} else {
+								ui.Overlay(c, func() {
+									ui.Box(c).Absolute().Left(float32(width) - sessionCardWidth - 12).Top(50).Width(sessionCardWidth).Height(140).Background(ui.RGB(230, 40, 80))
+								})
+							}
+
+						}
+						a.sessionInfo(c)
+					}, width, 600)
+					tt.Frame()
+					info, ok := tt.Find("Branch changes")
+					if !ok {
+						t.Fatal("session info missing")
+					}
+					x, y := int(info.X+3), int(info.Y+3)
+					show = true
+					tt.Frame()
+					if kind == "tooltip" {
+						tt.Move(float32(width)-sessionCardWidth/2-12, 25)
+					}
+					tt.Advance(time.Second)
+					withCard := tt.Image().RGBAAt(x, y)
+					captureWorkbenchAudit(t, tt, fmt.Sprintf("session-layer-%s-%d-%s", mode, width, kind))
+					a.expanded["session-info"] = false
+					tt.Frame()
+					tt.Advance(time.Second)
+					withoutCard := tt.Image().RGBAAt(x, y)
+					if withCard != withoutCard {
+						t.Fatalf("%s covered by session info: with=%v without=%v", kind, withCard, withoutCard)
+					}
+					a.expanded["session-info"] = true
+					tt.Frame()
+					if kind == "table" {
+						tt.ClickAt(info.X+info.W/2, info.Y+info.H/2)
+						if a.right {
+							t.Fatal("table preview allowed session-info click through")
+						}
+						tt.Key(0, ui.KeyEscape)
+						tt.Frame()
+						if state.opened {
+							t.Fatal("preview did not close")
+						}
+					}
+				})
+			}
+		}
 	}
 }

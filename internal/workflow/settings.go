@@ -2,6 +2,9 @@ package workflow
 
 import "gcode/internal/contracts"
 
+// DefaultConcurrency is used when a new workflow omits its concurrency.
+const DefaultConcurrency = 9
+
 // NormalizeConcurrency applies the only rule the reference applies: the value
 // must be an integer of at least one. It never clamps to a maximum.
 func NormalizeConcurrency(value int) int {

@@ -315,7 +315,7 @@ func TestLinksRejectUnrelatedOrMissingSources(t *testing.T) {
 	}
 }
 
-func TestSuccessfulLinkedFileReadClearsPreviousError(t *testing.T) {
+func TestFailedLinkedFileReadDoesNotLeaveWorkspaceError(t *testing.T) {
 	for _, retrySameFile := range []bool{false, true} {
 		t.Run(fmt.Sprintf("retrySameFile=%t", retrySameFile), func(t *testing.T) {
 			s := linkWorkspace(t)
@@ -327,8 +327,11 @@ func TestSuccessfulLinkedFileReadClearsPreviousError(t *testing.T) {
 			if retrySameFile {
 				failedPath = "缺口说明.txt"
 			}
-			if err := s.OpenLink("root", failedPath); err == nil || s.Error != message {
-				t.Fatalf("failed read did not expose its error: %v, %q", err, s.Error)
+			if err := s.OpenLink("root", failedPath); err == nil || err.Error() != message {
+				t.Fatalf("failed read returned %v, want %q", err, message)
+			}
+			if tt := ui.NewTester(s.View, 700, 500); s.Error != "" || tt.HasText(message) {
+				t.Fatalf("failed read left a workspace banner: %q", s.Error)
 			}
 			service.err = nil
 			service.result = contracts.LinkedFileResult{

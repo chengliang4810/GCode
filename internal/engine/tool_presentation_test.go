@@ -24,6 +24,8 @@ func TestToolPresentationDecodesReadableFieldsAndPreservesArguments(t *testing.T
 		{"task stop", "TaskStop", `{"task_id":"task-check"}`, "", ""},
 		{"skill", "Skill", `{"skill":"review-code","args":"src"}`, "src", "review-code"},
 		{"goal", "goal_read", `{}`, "", ""},
+		{"create goal", "goal_create", `{"objective":"  Verify the login fix\nRun the regression tests.  ","token_budget":5000}`, "", "Verify the login fix Run the regression tests."},
+		{"invalid create goal", "goal_create", `{"objective":`, "", ""},
 		{"agent", "Agent", `{"description":"Inspect layout","prompt":"Check the controls"}`, "Check the controls", "Inspect layout"},
 		{"fetch", "WebFetch", `{"url":"https://example.test/docs"}`, "", "https://example.test/docs"},
 		{"web", "WebSearch", `{"query":"Go documentation"}`, "", "Go documentation"},

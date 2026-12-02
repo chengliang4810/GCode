@@ -100,6 +100,12 @@ func (s *State) OpenLink(sessionID, raw string) error {
 	return s.openLinkTarget(sessionID, target)
 }
 
+func (s *State) reportLinkError(err error) {
+	if err != nil && s.OnLinkError != nil {
+		s.OnLinkError(err)
+	}
+}
+
 func (s *State) openLinkTarget(sessionID string, target linktarget.Target) error {
 	if _, err := s.linkSession(sessionID); err != nil {
 		return err
@@ -148,18 +154,17 @@ func (s *State) openLinkTarget(sessionID string, target linktarget.Target) error
 		ctx, cancel := context.WithCancel(s.ctx)
 		s.linkCancel = cancel
 		generation, scope := s.linkGeneration, s.scopeID
-		finish := func(result contracts.LinkedFileResult, readErr error) {
+		finish := func(result contracts.LinkedFileResult, readErr error) error {
 			if s.closed.Load() || ctx.Err() != nil || generation != s.linkGeneration || scope != s.scopeID {
-				return
+				return nil
 			}
 			defer cancel()
 			s.linkCancel = nil
 			if _, err := s.linkSession(sessionID); err != nil {
-				return
+				return nil
 			}
 			if readErr != nil {
-				s.Error = readErr.Error()
-				return
+				return readErr
 			}
 			s.Error = ""
 			if result.File.Kind == contracts.FileExternal || result.File.Kind == contracts.FilePreview {
@@ -167,26 +172,23 @@ func (s *State) openLinkTarget(sessionID string, target linktarget.Target) error
 				if result.File.Kind == contracts.FilePreview {
 					open = s.openPreviewFile
 				}
-				if err := open(sessionID, result); err != nil {
-					s.Error = err.Error()
-				}
-				return
+				return open(sessionID, result)
 			}
 			s.openDocument(result.File, sessionID, result.AbsolutePath, true)
 			s.navigateDocument(s.documents[result.File.ID], target)
 			s.choose("file", result.File.ID, result.File.Name)
+			return nil
 		}
 		request := contracts.LinkedFileRequest{SessionID: sessionID, Path: target.Path}
 		if s.win == nil {
 			result, readErr := service.ReadLinkedFile(ctx, request)
-			finish(result, readErr)
-			return readErr
+			return finish(result, readErr)
 		}
 		win := s.win
 		go func() {
 			result, readErr := service.ReadLinkedFile(ctx, request)
 			if ctx.Err() == nil {
-				win.Update(func() { finish(result, readErr) })
+				win.Update(func() { s.reportLinkError(finish(result, readErr)) })
 			}
 		}()
 		return nil

@@ -32,17 +32,26 @@ func (e *Engine) ImportAttachments(ctx context.Context, request contracts.Attach
 		return nil, err
 	}
 	request = request.Clone()
-	var staged []struct {
-		name string
-		data []byte
+	type stagedFile struct {
+		name  string
+		data  []byte
+		index int
 	}
+	var staged []stagedFile
+	attachments := make([]contracts.Attachment, len(files))
 	remaining := int64(contracts.MaxAttachmentBatchBytes)
 	if request.Clipboard != nil {
 		remaining -= int64(len(request.Clipboard.Data))
 	}
-	for _, file := range files {
+	for index, file := range files {
 		if err := ctx.Err(); err != nil {
 			return nil, err
+		}
+		if file.Reference {
+			attachments[index] = contracts.Attachment{
+				ID: id("attachment"), Name: file.Name, LocalPath: file.Path, Size: file.Size, Status: "ready",
+			}
+			continue
 		}
 		f, size, err := attachmentio.Open(file, remaining)
 		if err != nil {
@@ -54,17 +63,12 @@ func (e *Engine) ImportAttachments(ctx context.Context, request contracts.Attach
 			return nil, readErr
 		}
 		remaining -= int64(len(data))
-		staged = append(staged, struct {
-			name string
-			data []byte
-		}{file.Name, data})
+		staged = append(staged, stagedFile{name: file.Name, data: data, index: index})
 	}
 	if request.Clipboard != nil {
 		data := request.Clipboard.Data
-		staged = append(staged, struct {
-			name string
-			data []byte
-		}{request.Clipboard.Name, data})
+		staged = append(staged, stagedFile{name: request.Clipboard.Name, data: data, index: len(attachments)})
+		attachments = append(attachments, contracts.Attachment{})
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -81,7 +85,9 @@ func (e *Engine) ImportAttachments(ctx context.Context, request contracts.Attach
 		rootID = session.StorageRootID
 	}
 	var uploads *os.Root
-	var attachments []contracts.Attachment
+	for index := range attachments {
+		attachments[index].StorageRootID = rootID
+	}
 	var paths []string
 	cleanup := func() {
 		if uploads != nil {
@@ -91,6 +97,9 @@ func (e *Engine) ImportAttachments(ctx context.Context, request contracts.Attach
 		}
 	}
 	err = e.withStateUnlocked(true, func() error {
+		if len(staged) == 0 {
+			return nil
+		}
 		directory, err := e.storage.Resolve(rootID)
 		if err != nil {
 			return err
@@ -131,7 +140,7 @@ func (e *Engine) ImportAttachments(ctx context.Context, request contracts.Attach
 				cleanup()
 				return err
 			}
-			attachments = append(attachments, item)
+			attachments[file.index] = item
 		}
 		return nil
 	})
@@ -272,7 +281,9 @@ func (e *Engine) inputMessage(text string, attachments []contracts.Attachment) (
 		if stored == nil {
 			return message, errors.New("attachment not found")
 		}
-		if strings.HasPrefix(stored.MIME, "image/") {
+		if stored.LocalPath != "" {
+			message.Text += fmt.Sprintf("\n\n<attachment name=%q path=%q />", stored.Name, stored.LocalPath)
+		} else if strings.HasPrefix(stored.MIME, "image/") {
 			data, err := e.resourceLocked(stored.AssetRef)
 			if err != nil {
 				return message, err

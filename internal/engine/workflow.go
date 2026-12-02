@@ -3,6 +3,7 @@ package engine
 import (
 	"errors"
 	"fmt"
+	"log"
 	"regexp"
 	"slices"
 	"strings"
@@ -122,7 +123,7 @@ func (e *Engine) startWorkflowLocked(request *contracts.WorkflowRunRequest, defi
 	}
 	concurrency := request.Concurrency
 	if concurrency == 0 {
-		concurrency = e.state.Settings.General.DefaultWorkflowConcurrency()
+		concurrency = workflow.DefaultConcurrency
 	}
 	run := contracts.WorkflowRun{
 		ID:           id("workflow-run"),
@@ -282,7 +283,10 @@ func (e *Engine) workflowStopLocked(payload *contracts.WorkflowCommand) error {
 			run.Actors[i].Status = contracts.WorkflowActorPending
 		}
 	}
-	if err := e.persistLocked(); err != nil {
+	previousQueue := e.state.Queue
+	queued := e.queueWorkflowResultLocked(*run)
+	if err := e.persistLocked(run.SessionID); err != nil {
+		e.state.Queue = previousQueue
 		return err
 	}
 	e.appendWorkflowJournal(*run, workflow.JournalRecord{
@@ -292,6 +296,11 @@ func (e *Engine) workflowStopLocked(payload *contracts.WorkflowCommand) error {
 		Data:  mustEncodeWorkflowPayload(workflow.SettlePayload{Status: run.Status, StopReason: run.StopReason}),
 	})
 	e.publishLocked(contracts.Event{Kind: "workflow.changed", SessionID: run.SessionID, RunID: run.ID})
+	if queued && e.runs[run.SessionID] == nil {
+		if err := e.handoffWorkflowResultLocked(run.SessionID); err != nil {
+			log.Printf("workflow result %s: %v", runID, err)
+		}
+	}
 	return nil
 }
 

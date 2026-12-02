@@ -99,6 +99,11 @@ func TestTitleNamesEveryToolKind(t *testing.T) {
 			label: "Read goal", detail: "Ship it", glyph: "checklist",
 		},
 		{
+			name:  "create goal",
+			block: tool(contracts.ToolGoalCreate, func(t *contracts.ToolCall) { t.Summary = "Ship it" }),
+			label: "Create goal", detail: "Ship it", glyph: "checklist",
+		},
+		{
 			name:  "workflow names the step",
 			block: tool(contracts.ToolWorkflow, func(t *contracts.ToolCall) { t.Name = "ResumeWorkflowRun"; t.Summary = "run_7" }),
 			label: "Resume workflow run", detail: "run_7", glyph: "git-branch",

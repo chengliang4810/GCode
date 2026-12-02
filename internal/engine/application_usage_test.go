@@ -134,7 +134,7 @@ func TestRestoreUnavailableUsageKeepsCommittedSessionLedger(t *testing.T) {
 }
 
 func TestRefreshApplicationUsageLockedPreservesRunOrderWhenUnchanged(t *testing.T) {
-	now := time.Now()
+	now := time.Date(2026, time.November, 30, 12, 0, 0, 0, time.Local)
 	engine := &Engine{
 		state: contracts.Snapshot{
 			Sessions: []contracts.Session{{ID: "first"}, {ID: "second"}},
@@ -160,8 +160,9 @@ func TestRefreshApplicationUsageLockedPreservesRunOrderWhenUnchanged(t *testing.
 		},
 		loadedSessions: map[string]bool{"first": true, "second": true},
 	}
+	engine.refreshApplicationUsageAtLocked([]string{"first", "second"}, now)
 	before := engine.state.ApplicationUsage.GeneratedAt
-	engine.refreshApplicationUsageLocked([]string{"first", "second"})
+	engine.refreshApplicationUsageAtLocked([]string{"first", "second"}, now.Add(time.Second))
 	if !engine.state.ApplicationUsage.GeneratedAt.Equal(before) {
 		t.Fatal("unchanged dirty sessions rebuilt the durable usage report")
 	}

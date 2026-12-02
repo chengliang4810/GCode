@@ -34,6 +34,7 @@ func (a *App) attachmentWork(request contracts.AttachmentImportRequest, pick boo
 	}
 	request = request.Clone()
 	request.SessionID = a.sessionID
+	request.ReferenceFiles = true
 	if pick && a.attachmentOpen {
 		return
 	}

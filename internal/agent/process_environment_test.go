@@ -22,7 +22,7 @@ func TestBashUsesOwnedTemporaryDirectory(t *testing.T) {
 		"TEMP": temporary, "TMP": temporary, "TMPDIR": temporary,
 	}})
 	defer cleanup()
-	raw := json.RawMessage(`{"command":"test \"$TEMP\" = \"$TMP\" && test \"$TMP\" = \"$TMPDIR\" && mktemp \"$TMPDIR/owned.XXXXXXXX\""}`)
+	raw := json.RawMessage(`{"description":"Run test command","command":"test \"$TEMP\" = \"$TMP\" && test \"$TMP\" = \"$TMPDIR\" && mktemp \"$TMPDIR/owned.XXXXXXXX\""}`)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	out, err := ownedTool(t, tools, "Bash").Execute(ctx, "", raw)
@@ -31,7 +31,7 @@ func TestBashUsesOwnedTemporaryDirectory(t *testing.T) {
 	}
 	path := strings.TrimSpace(out.Data.(map[string]any)["stdout"].(string))
 	// Git Bash may print /c/...; let the same shell verify the created file's owner.
-	raw, _ = json.Marshal(map[string]string{"command": "test -f '" + strings.ReplaceAll(path, "'", "'\\''") + "' && case '" + strings.ReplaceAll(path, "'", "'\\''") + "' in \"$TMPDIR\"/*) printf OWNED;; *) exit 9;; esac"})
+	raw, _ = json.Marshal(map[string]string{"description": "Run test command", "command": "test -f '" + strings.ReplaceAll(path, "'", "'\\''") + "' && case '" + strings.ReplaceAll(path, "'", "'\\''") + "' in \"$TMPDIR\"/*) printf OWNED;; *) exit 9;; esac"})
 	out, err = ownedTool(t, tools, "Bash").Execute(ctx, "", raw)
 	if err != nil || !strings.Contains(out.Text, "OWNED") {
 		t.Fatalf("mktemp escaped owned directory: %q %s %v", path, out.Text, err)

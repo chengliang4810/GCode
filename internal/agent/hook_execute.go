@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"gcode/internal/appinfo"
 	"gcode/internal/contracts"
 	"gcode/internal/processutil"
 )
@@ -320,6 +321,8 @@ func (h *HookRunner) executeHookHTTP(ctx context.Context, rule contracts.HookRul
 		return HookEvaluation{}, err
 	}
 	request.Header.Set("Content-Type", "application/json")
+	// Announce GCode before the rule's own headers, so a configured value wins.
+	request.Header.Set("User-Agent", appinfo.UserAgent)
 	for key, value := range rule.Headers {
 		value = os.Expand(value, func(name string) string {
 			if slices.Contains(rule.AllowedEnvVars, name) {

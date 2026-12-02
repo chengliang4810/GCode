@@ -56,6 +56,7 @@ type backgroundTask struct {
 	mu                       sync.Mutex
 	status                   string
 	exitCode                 int
+	startedAt, finishedAt    time.Time
 	err                      error
 }
 
@@ -114,7 +115,14 @@ func (r *runTasks) List() []contracts.BackgroundTask {
 	tasks := make([]contracts.BackgroundTask, 0, len(r.tasks))
 	for _, task := range r.tasks {
 		task.mu.Lock()
-		tasks = append(tasks, contracts.BackgroundTask{ID: task.id, Title: firstTaskTitle(task), Status: task.status})
+		detail := contracts.BackgroundTask{
+			ID: task.id, Title: firstTaskTitle(task), Status: task.status, Command: task.command,
+			StartedAt: task.startedAt, FinishedAt: task.finishedAt, ExitCode: task.exitCode,
+		}
+		if task.err != nil {
+			detail.Error = task.err.Error()
+		}
+		tasks = append(tasks, detail)
 		task.mu.Unlock()
 	}
 	slices.SortFunc(tasks, func(a, b contracts.BackgroundTask) int { return strings.Compare(a.ID, b.ID) })
@@ -166,6 +174,9 @@ func (t runBashTool) Execute(ctx context.Context, _ string, raw json.RawMessage)
 	}
 	if err := t.owner.ctx.Err(); err != nil {
 		return model.ToolOutput{}, err
+	}
+	if strings.TrimSpace(args.Description) == "" {
+		return model.ToolOutput{}, errors.New("description is required")
 	}
 	if args.DisableSandbox {
 		return model.ToolOutput{}, errors.New("dangerouslyDisableSandbox is not supported by this host")
@@ -228,6 +239,7 @@ func (r *runTasks) start(command, description string, timeout time.Duration) (*b
 		cancel()
 		return nil, err
 	}
+	task.startedAt = time.Now()
 	r.tasks[task.id] = task
 	notify = true
 	r.active++
@@ -239,6 +251,7 @@ func (r *runTasks) start(command, description string, timeout time.Duration) (*b
 		err := cmd.Wait()
 		err = errors.Join(err, task.output.Close())
 		task.mu.Lock()
+		task.finishedAt = time.Now()
 		task.exitCode = cmd.ProcessState.ExitCode()
 		task.err = err
 		switch {

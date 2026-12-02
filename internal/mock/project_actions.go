@@ -69,6 +69,7 @@ func (s *Server) branchSessionLocked(c contracts.Command) error {
 	ms := []contracts.Message{}
 	if !v.SideChat {
 		ms = cloneSnapshot(s.state).Messages[parent]
+		contracts.RemoveBranchTodos(ms)
 		messageIDs := make(map[string]string, len(ms))
 		turnIDs := make(map[string]string)
 		for _, message := range ms {

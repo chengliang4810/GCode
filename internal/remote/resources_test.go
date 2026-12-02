@@ -46,7 +46,9 @@ func TestBinaryFileUploadStoresBytesOnHost(t *testing.T) {
 	if err := os.WriteFile(source, payload, 0600); err != nil {
 		t.Fatal(err)
 	}
-	items, err := client.ImportAttachments(t.Context(), contracts.AttachmentImportRequest{Paths: []string{source}})
+	items, err := client.ImportAttachments(t.Context(), contracts.AttachmentImportRequest{
+		Paths: []string{source}, ReferenceFiles: true,
+	})
 	if err != nil || len(items) != 1 {
 		t.Fatalf("binary file upload failed: %+v, %v", items, err)
 	}

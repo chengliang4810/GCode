@@ -584,27 +584,29 @@ func controlRowButton(c *ui.Context) ui.Element {
 	return b
 }
 
-func (a *App) controlSessionAgentGroup(c *ui.Context, count int, expanded bool) ui.Element {
+func controlActivityStopButton(c *ui.Context, label string) ui.Element {
+	size := design.Controls().InlineIconButtonSize
+	return controlIconButton(c, label).Size(size, size).Shrink(0).TextColor(c.Theme().TextMuted).
+		Children(func() { icon(c, "stop", design.Controls().IconSize) })
+}
+
+func (a *App) controlSessionActivityGroup(c *ui.Context, label string, count int) ui.Element {
 	size := design.Controls().IconSize
-	return controlRowButton(c).FillWidth().Label(tr(c, "Ended")).Expanded(expanded).
-		Gap(design.Controls().ButtonGap).Children(func() {
+	row := controlRowButton(c).FillWidth().Label(tr(c, label))
+	return row.Gap(design.Controls().ButtonGap).Children(func() {
 		ui.Box(c).Size(size, size).Shrink(0).Radius(size/2).
 			Border(design.Controls().BorderWidth, a.palette.Muted).TextColor(a.palette.Muted).
 			Children(func() { icon(c, "check", size) })
-		ui.Text(c, tr(c, "Ended")).SingleLine().Grow(1).MinWidth(0).
+		ui.Text(c, tr(c, label)).SingleLine().Grow(1).MinWidth(0).
 			FontSize(design.TextSize(c, design.TextBase))
 		ui.Text(c, fmt.Sprint(count)).TextColor(a.palette.Muted).
 			FontSize(design.TextSize(c, design.TextBase))
-		glyph := "alt-arrow-right"
-		if expanded {
-			glyph = "alt-arrow-down"
-		}
 		ui.Box(c).Size(size, size).Shrink(0).TextColor(a.palette.Muted).
-			Children(func() { icon(c, glyph, size) })
+			Children(func() { icon(c, "alt-arrow-right", size) })
 	})
 }
 
-func (a *App) controlSessionAgent(c *ui.Context, title, status, duration string) ui.Element {
+func (a *App) controlSessionActivity(c *ui.Context, title, status, duration string) ui.Element {
 	color := a.palette.Muted
 	switch status {
 	case "Running":
@@ -957,6 +959,14 @@ func controlEffortSwatch(c *ui.Context, palette design.EffortPalette) ui.Element
 	return swatch
 }
 
+// controlIndicatorPreview shows one activity indicator at the shared size, as
+// the working rows draw it in front of a running tool group, for the appearance
+// setting's choices. It is decoration beside the choice's own text, which
+// names it, so assistive technology skips it.
+func (a *App) controlIndicatorPreview(c *ui.Context, name string) ui.Element {
+	return a.activityIndicator(c, name, "", a.palette.Muted).AccessHidden(true)
+}
+
 func controlAccentSwatch(c *ui.Context, label string, palette design.Tokens, selected, gradient bool) ui.Element {
 	b := controlColorSwatch(c, label, palette.Accent, selected)
 	if gradient {
@@ -1074,17 +1084,14 @@ func controlIslandCompact(c *ui.Context, label string) ui.Element {
 	return b
 }
 
-// controlIslandStop mirrors the composer's round button and square stop glyph.
-func controlIslandStop(c *ui.Context, label string) ui.Element {
-	b := ui.ButtonBase(c).Label(label).Tooltip(label).Size(design.Controls().IconButtonSize, design.Controls().IconButtonSize).
-		Radius(design.Controls().IconButtonSize / 2).Background(c.Theme().Text).Center()
-	if b.Hovered() {
-		b.Background(c.Theme().TextMuted)
-	}
-	b.Children(func() {
-		ui.Box(c).Size(11, 11).Radius(3).Background(c.Theme().Surface)
+// controlStopButton shares the composer stop action across the desktop.
+func (a *App) controlStopButton(c *ui.Context, label string) ui.Element {
+	size := design.Controls().IconButtonSize
+	colors := composerActionInk(a, composerStop)
+	return ui.ButtonBase(c).Label(label).Tooltip(label).Size(size, size).Radius(size / 2).
+		Shrink(0).Background(colors.tint).Center().Children(func() {
+		ui.Box(c).Size(11, 11).Radius(3).Background(colors.ink)
 	})
-	return b
 }
 
 // controlToast uses semantic colors and icons so meaning does not rely on color.

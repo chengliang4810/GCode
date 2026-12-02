@@ -115,10 +115,10 @@ func TestCoreToolsRejectObsoleteFieldsAndUnsupportedShellModes(t *testing.T) {
 		{"write old path", "Write", `{"path":"lost.txt","content":"x"}`},
 		{"write unrelated field", "Write", `{"file_path":"lost.txt","content":"x","command":"ignored"}`},
 		{"edit old fields", "Edit", `{"file_path":"lost.txt","oldText":"x","newText":"y"}`},
-		{"shell background", "Bash", `{"command":"exit 0","run_in_background":true}`},
-		{"shell sandbox override", "Bash", `{"command":"exit 0","dangerouslyDisableSandbox":true}`},
-		{"shell zero timeout", "Bash", `{"command":"exit 0","timeout":0}`},
-		{"shell oversized timeout", "Bash", `{"command":"exit 0","timeout":600001}`},
+		{"shell background", "Bash", `{"description":"Run test command","command":"exit 0","run_in_background":true}`},
+		{"shell sandbox override", "Bash", `{"description":"Run test command","command":"exit 0","dangerouslyDisableSandbox":true}`},
+		{"shell zero timeout", "Bash", `{"description":"Run test command","command":"exit 0","timeout":0}`},
+		{"shell oversized timeout", "Bash", `{"description":"Run test command","command":"exit 0","timeout":600001}`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if _, err := (fileTool{name: test.tool}).Execute(context.Background(), t.TempDir(), json.RawMessage(test.raw)); err == nil {
@@ -141,7 +141,7 @@ func TestBashTimeoutIsMillisecondsAndNeverLoadsBashEnv(t *testing.T) {
 		t.Fatalf("shell profile leaked: %q %v", out.Text, err)
 	}
 	started := time.Now()
-	_, err = tool.Execute(context.Background(), root, json.RawMessage(`{"command":"sleep 20","timeout":100}`))
+	_, err = tool.Execute(context.Background(), root, json.RawMessage(`{"description":"Run test command","command":"sleep 20","timeout":100}`))
 	if err == nil || time.Since(started) > 5*time.Second {
 		t.Fatalf("timeout was not milliseconds: %v", err)
 	}
@@ -173,7 +173,7 @@ func TestFileAndBashOutputsExposeStructuredHookResponses(t *testing.T) {
 	if e["oldString"] != "second" || e["newString"] != "next" || e["originalFile"] != "first\nsecond" {
 		t.Fatalf("Edit data: %+v", e)
 	}
-	bash, err := (fileTool{name: "Bash"}).Execute(context.Background(), root, json.RawMessage(`{"command":"printf out; printf err >&2"}`))
+	bash, err := (fileTool{name: "Bash"}).Execute(context.Background(), root, json.RawMessage(`{"description":"Run test command","command":"printf out; printf err >&2"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,14 +187,14 @@ func TestShellCancellationAndUnicode(t *testing.T) {
 	tool := fileTool{name: "Bash"}
 	command := "printf '你好'"
 
-	raw, _ := json.Marshal(map[string]any{"command": command})
+	raw, _ := json.Marshal(map[string]any{"description": "Run test command", "command": command})
 	output, err := tool.Execute(context.Background(), root, raw)
 	if err != nil || !strings.Contains(output.Text, "你好") {
 		t.Fatalf("%s %v", output.Text, err)
 	}
 	command = "sleep 30"
 
-	raw, _ = json.Marshal(map[string]any{"command": command})
+	raw, _ = json.Marshal(map[string]any{"description": "Run test command", "command": command})
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 	start := time.Now()
@@ -229,7 +229,7 @@ func TestUnifiedShellUsesWorkingDirectoryAndReportsExit(t *testing.T) {
 	}
 	command := `printf 'Bash|中文' > shell.txt; printf 'shell-completed'`
 
-	raw, _ := json.Marshal(map[string]any{"command": command})
+	raw, _ := json.Marshal(map[string]any{"description": "Run test command", "command": command})
 	tool := fileTool{name: "Bash"}
 	output, err := tool.Execute(context.Background(), root, raw)
 	if err != nil || !strings.Contains(output.Text, "shell-completed") {
@@ -242,7 +242,7 @@ func TestUnifiedShellUsesWorkingDirectoryAndReportsExit(t *testing.T) {
 
 	command = "printf 'diagnostic'; exit 7"
 
-	raw, _ = json.Marshal(map[string]any{"command": command})
+	raw, _ = json.Marshal(map[string]any{"description": "Run test command", "command": command})
 	output, err = tool.Execute(context.Background(), root, raw)
 	if err == nil || !strings.Contains(output.Text, "diagnostic") {
 		t.Fatalf("shell failure lost its exit status or output: %s %v", output.Text, err)
