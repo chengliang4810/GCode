@@ -19,6 +19,8 @@ func TestModelRequestsAccountRetriesToolsModelsAndRestart(t *testing.T) {
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
+		// Keep each response measurable even on hosts with a coarse clock.
+		time.Sleep(20 * time.Millisecond)
 		switch calls.Add(1) {
 		case 1:
 			// Reported usage remains billable when this attempt is interrupted.
