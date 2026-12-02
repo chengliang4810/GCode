@@ -682,7 +682,7 @@ func TestTabStripSourceHoverAndExpandedGlyph(t *testing.T) {
 			if !expanded || calls != 1 {
 				t.Fatal("expand click did not invoke its host once")
 			}
-			if got, _ := tt.Find("Expand workspace"); got != expand {
+			if got, _ := tt.Find("Collapse workspace"); got != expand {
 				t.Fatalf("expanded control moved: %+v -> %+v", expand, got)
 			}
 			if reflect.DeepEqual(initialGlyph, tabStripGlyphPixels(tt.Image(), expand, 16)) {

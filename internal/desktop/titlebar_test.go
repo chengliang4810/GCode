@@ -179,7 +179,7 @@ func TestTitlebarTakeoverRemovesAndRestoresSessionChrome(t *testing.T) {
 		t.Fatal("takeover still built session-info button")
 	}
 	titlebarGeometry(t, tt, 1320-108-6)
-	if err := tt.Click("Expand workspace"); err != nil {
+	if err := tt.Click("Collapse workspace"); err != nil {
 		t.Fatal(err)
 	}
 	if a.rightExpanded || !a.right || !tt.HasText("Unique header title for takeover") {
@@ -378,7 +378,7 @@ func TestTitlebarCanvasKeepsDraftVisibleWithoutSessionPanels(t *testing.T) {
 				a.draft = "Canvas draft"
 				tt := ui.NewTester(a.View, 1320, 880)
 				tt.SetTitleBar(ui.TitleBar{Right: 108})
-				for _, label := range []string{"Session information", "Workspace tabs", "Expand workspace", "New surface", "Files", "Toggle right pane", "Tools workspace", "Files explorer"} {
+				for _, label := range []string{"Session information", "Workspace tabs", "Expand workspace", "Collapse workspace", "New surface", "Files", "Toggle right pane", "Tools workspace", "Files explorer"} {
 					if _, ok := tt.Find(label); ok {
 						t.Fatalf("canvas retained session panel %q", label)
 					}
@@ -474,7 +474,7 @@ func TestCanvasRoundTripRestoresWorkspaceAndUnsavedEditor(t *testing.T) {
 	if tt.Clipboard() != "R10 unsaved workspace buffer" {
 		t.Fatalf("workspace buffer did not survive unmount/remount: %q", tt.Clipboard())
 	}
-	if err := tt.Click("Expand workspace"); err != nil {
+	if err := tt.Click("Collapse workspace"); err != nil {
 		t.Fatal(err)
 	}
 	if a.rightExpanded || !a.right {
@@ -532,7 +532,7 @@ func titlebarRect(t *testing.T, tt *ui.Tester, label string) ui.Rect {
 func titlebarGeometry(t *testing.T, tt *ui.Tester, rightEdge float32) map[string]ui.Rect {
 	t.Helper()
 	geometry := map[string]ui.Rect{}
-	labels := []string{"Files", "Toggle right pane", "Expand workspace", "New surface", "Session information", "Toggle sidebar", "Back"}
+	labels := []string{"Files", "Toggle right pane", "Expand workspace", "Collapse workspace", "New surface", "Session information", "Toggle sidebar", "Back"}
 	for _, label := range labels {
 		r, ok := tt.Find(label)
 		if !ok {

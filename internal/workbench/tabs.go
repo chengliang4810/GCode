@@ -188,11 +188,11 @@ func (s *State) TabStrip(c *ui.Context, expanded bool) {
 			parts.List.OnChange(func() { s.selectTab(s.active) })
 		})
 		if s.OnToggleExpand != nil {
-			icon, tooltip := "expand-arrows", "Expand panel"
+			icon, label := "expand-arrows", "Expand workspace"
 			if expanded {
-				icon, tooltip = "collapse-arrows", "Collapse panel"
+				icon, label = "collapse-arrows", "Collapse workspace"
 			}
-			expand := tabStripButton(c, "expand-workspace", "Expand workspace", tooltip, icon, 28, 16, p, reduceMotion).OnClick(s.OnToggleExpand)
+			expand := tabStripButton(c, "expand-workspace", label, label, icon, 28, 16, p, reduceMotion).OnClick(s.OnToggleExpand)
 			s.tabObserver.bind("expand", "", expand)
 		}
 	})
