@@ -9,12 +9,11 @@ const gcodeGitHubURL = "https://github.com/chengliang4810/GCode"
 
 func (a *App) aboutSettings(c *ui.Context) {
 	services := c.Services()
+	a.aboutVersion(c)
 	a.settingsCard(c, func() {
 		ui.Column(c.Key("about-introduction")).FillWidth().Label(tr(c, "About GCode")).Padding(12, 16).Gap(16).Children(func() {
 			ui.Column(c).FillWidth().Gap(8).Children(func() {
 				ui.Text(c, "GCode").FontSize(design.TextSize(c, design.TextTitle)).FontWeight(600)
-				ui.Text(c, tr(c, "A native AI coding workbench.")).
-					FontSize(design.TextSize(c, design.TextBase)).TextColor(c.Theme().TextMuted)
 				ui.Text(c, tr(c, "GCode means “Go Code” — an invitation to start coding — and also stands for Go, the language it is built with.")).
 					FontSize(design.TextSize(c, design.TextBase)).TextColor(c.Theme().TextMuted)
 			})
@@ -37,11 +36,5 @@ func (a *App) aboutSettings(c *ui.Context) {
 			textButton(c.Key("about-github"), tr(c, "View on GitHub")).
 				OnClick(func() { services.OpenURL(gcodeGitHubURL) })
 		})
-		line(c)
-		a.settingsRow(c, "Support GCode", "If GCode helps you, give it a Star on GitHub so more people can discover it.", func() {
-			primaryButton(c.Key("about-star"), tr(c, "Star on GitHub")).
-				OnClick(func() { services.OpenURL(gcodeGitHubURL) })
-		})
 	})
-	a.softwareUpdateSettings(c)
 }

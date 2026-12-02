@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"gcode/internal/appinfo"
 	"gcode/internal/design"
 )
 
@@ -128,7 +129,16 @@ func TestDesktopLocalSidebarFooter(t *testing.T) {
 			}
 			app.act("settings-nav-About", "press", "")
 			app.waitKey("about-github")
-			app.waitKey("about-star")
+			app.await("About shows the installed version", func() error {
+				tree, err := app.client.tree()
+				if err != nil {
+					return err
+				}
+				if !activityTreeContains(tree, appinfo.Version) {
+					return fmt.Errorf("About does not show version %s", appinfo.Version)
+				}
+				return nil
+			})
 			app.capture("about")
 			app.act("check-for-updates", "press", "")
 			app.waitKey("ok") // The raw E2E build cannot self-update or contact a feed.

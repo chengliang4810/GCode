@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	"gcode/internal/appinfo"
 	"gcode/internal/i18n"
 	"github.com/egoist/mygo/ui"
 )
@@ -27,7 +28,7 @@ func TestSettingsAboutNavigationLinksAndUpdates(t *testing.T) {
 						t.Fatalf("last settings section = %q", sections[len(sections)-1])
 					}
 					tt := ui.NewTester(app.View, width, 800)
-					if tt.HasText(app.t("Software updates")) {
+					if tt.HasText(app.t("Current version")) {
 						t.Fatal("software updates remain in General")
 					}
 					navigation, ok := tt.Find(app.t("Settings navigation"))
@@ -40,7 +41,7 @@ func TestSettingsAboutNavigationLinksAndUpdates(t *testing.T) {
 						t.Fatal(err)
 					}
 					tt.Frame()
-					for _, text := range []string{"GCode", gcodeGitHubURL, app.t("Support GCode"), app.t("Software updates")} {
+					for _, text := range []string{"GCode", gcodeGitHubURL, app.t("Current version"), appinfo.Version} {
 						if !tt.HasText(text) {
 							t.Fatalf("missing About content: %q", text)
 						}
@@ -66,7 +67,7 @@ func TestSettingsAboutNavigationLinksAndUpdates(t *testing.T) {
 					if tt.HasText(app.t("Choose any provider")) {
 						t.Fatal("About still renders the marketing feature grid")
 					}
-					for _, label := range []string{"View on GitHub", "Star on GitHub", "Check for updates…"} {
+					for _, label := range []string{"View on GitHub", "Check for updates…"} {
 						bounds, ok := tt.Find(app.t(label))
 						if !ok || bounds.X < 0 || bounds.X+bounds.W > float32(width) || bounds.Y+bounds.H > 800 {
 							t.Fatalf("About action %q missing or overflowing: %+v", label, bounds)
@@ -75,14 +76,12 @@ func TestSettingsAboutNavigationLinksAndUpdates(t *testing.T) {
 					if checks != 0 || len(tt.OpenedURLs()) != 0 {
 						t.Fatal("rendering triggered an external action")
 					}
-					for _, label := range []string{"View on GitHub", "Star on GitHub"} {
-						if err := tt.Click(app.t(label)); err != nil {
-							t.Fatal(err)
-						}
-						tt.Frame()
+					if err := tt.Click(app.t("View on GitHub")); err != nil {
+						t.Fatal(err)
 					}
-					if !slices.Equal(tt.OpenedURLs(), []string{gcodeGitHubURL, gcodeGitHubURL}) {
-						t.Fatalf("GitHub actions opened %v", tt.OpenedURLs())
+					tt.Frame()
+					if !slices.Equal(tt.OpenedURLs(), []string{gcodeGitHubURL}) {
+						t.Fatalf("GitHub action opened %v", tt.OpenedURLs())
 					}
 					if err := tt.Click(app.t("Check for updates…")); err != nil {
 						t.Fatal(err)
@@ -104,11 +103,14 @@ func TestSettingsAboutWithoutUpdater(t *testing.T) {
 	if sections[len(sections)-1] != "About" {
 		t.Fatal("About must be last for the real runtime too")
 	}
-	tt := ui.NewTester(app.View, 900, 600)
-	if tt.HasText("Software updates") {
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(app.palette.UI())
+		app.settingsView(c)
+	}, 900, 600)
+	if tt.HasText("Check for updates…") {
 		t.Fatal("unavailable updater action is visible")
 	}
-	if !tt.HasText("View on GitHub") || !tt.HasText("Star on GitHub") {
-		t.Fatal("GitHub links must remain available without an updater")
+	if !tt.HasText("View on GitHub") || !tt.HasText(appinfo.Version) {
+		t.Fatal("the repository link or current version is missing")
 	}
 }
