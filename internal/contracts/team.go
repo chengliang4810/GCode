@@ -144,4 +144,21 @@ func cloneTeams(snapshot *Snapshot) {
 	for i := range snapshot.TeamTemplates {
 		snapshot.TeamTemplates[i] = CloneTeamTemplate(snapshot.TeamTemplates[i])
 	}
+	if snapshot.TeamTemplateChoices != nil {
+		choices := make(map[string][]TeamTemplate, len(snapshot.TeamTemplateChoices))
+		for scope, rows := range snapshot.TeamTemplateChoices {
+			choices[scope] = slices.Clone(rows)
+			for i := range choices[scope] {
+				choices[scope][i] = CloneTeamTemplate(choices[scope][i])
+			}
+		}
+		snapshot.TeamTemplateChoices = choices
+	}
+}
+
+func TeamTemplateChoiceScope(sessionID, projectID string) string {
+	if sessionID != "" {
+		return "session:" + sessionID
+	}
+	return "project:" + projectID
 }

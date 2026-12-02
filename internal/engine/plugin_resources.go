@@ -140,6 +140,9 @@ func buildRuntimeResources(configRoot, runtimeRoot, cwd, sessionID string, bundl
 		}
 		for _, c := range append(slices.Clone(b.Commands), b.Skills...) {
 			name := c.Name
+			if isProtectedBuiltinSkillName(name) {
+				continue
+			}
 			r.skills[name] = runtimeSkill{name: name, component: c, bundle: &b, data: data, config: values}
 		}
 		for _, c := range b.Agents {
@@ -217,6 +220,9 @@ func buildRuntimeResources(configRoot, runtimeRoot, cwd, sessionID string, bundl
 		if !s.Enabled {
 			continue
 		}
+		if isProtectedBuiltinSkillName(s.ID) {
+			continue
+		}
 		path := filepath.Join(configRoot, "skills", s.ID, "SKILL.md")
 		c, err := plugins.ParseMarkdownText(s.Content, path)
 		if err != nil {
@@ -231,6 +237,9 @@ func buildRuntimeResources(configRoot, runtimeRoot, cwd, sessionID string, bundl
 	}
 	for _, c := range user.Commands {
 		if !c.Enabled {
+			continue
+		}
+		if isProtectedBuiltinSkillName(c.Name) {
 			continue
 		}
 		component, err := plugins.ParseMarkdownText(c.Content, filepath.Join(configRoot, "commands", c.Name+".md"))
@@ -319,6 +328,9 @@ func (r *runtimeResources) loadMarkdownResources(directory, kind string, project
 			pathIdentity = filepath.Base(filepath.Dir(relative))
 		}
 		c.Name = plugins.ComponentName(kind, "", pathIdentity, c.Metadata.Name)
+		if isProtectedBuiltinSkillName(c.Name) {
+			return nil
+		}
 		if kind == "agents" {
 			r.profiles = append(r.profiles, contracts.SubagentProfile{
 				ID: c.Name, Name: c.Name, Description: c.Metadata.Description, Prompt: c.Content,
@@ -555,7 +567,7 @@ func (r runtimeResources) expand(ctx context.Context, skill runtimeSkill, argume
 	if err != nil {
 		return "", err
 	}
-	env := map[string]string{"CLAUDE_SESSION_ID": sessionID, "CLAUDE_SKILL_DIR": filepath.Dir(skill.component.Path), "CLAUDE_PROJECT_DIR": cwd, "RCODE_SESSION_ENV_FILE": r.envFile}
+	env := map[string]string{"CLAUDE_SESSION_ID": sessionID, "CLAUDE_SKILL_DIR": filepath.Dir(skill.component.Path), "CLAUDE_PROJECT_DIR": cwd, "RCODE_CONFIG_DIR": r.configRoot, "RCODE_SESSION_ENV_FILE": r.envFile}
 	if skill.bundle != nil {
 		env["CLAUDE_PLUGIN_ROOT"], env["CLAUDE_PLUGIN_DATA"] = skill.bundle.Root, skill.data
 	}
@@ -619,7 +631,12 @@ func (r runtimeResources) expand(ctx context.Context, skill runtimeSkill, argume
 		expanded, err := expandPluginText(text, *skill.bundle, skill.data, skill.component.Path, sessionID, skill.config, false)
 		return skill.redactor()(expanded), err
 	}
-	return strings.NewReplacer("${CLAUDE_SKILL_DIR}", filepath.Dir(skill.component.Path), "${CLAUDE_SESSION_ID}", sessionID).Replace(text), nil
+	return strings.NewReplacer(
+		"${CLAUDE_SKILL_DIR}", filepath.Dir(skill.component.Path),
+		"${CLAUDE_SESSION_ID}", sessionID,
+		"${CLAUDE_PROJECT_DIR}", cwd,
+		"${RCODE_CONFIG_DIR}", r.configRoot,
+	).Replace(text), nil
 }
 
 type dynamicContextTool struct {

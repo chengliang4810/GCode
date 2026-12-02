@@ -157,7 +157,7 @@ func (c Command) Validate() error {
 			return errors.New("team payload is required")
 		}
 		switch c.Kind {
-		case "team.template.list", "team.template.save", "team.template.delete":
+		case "team.template.list", "team.template.choices", "team.template.save", "team.template.delete":
 			return nil
 		case "team.create":
 			if c.Team.SessionID == "" && c.SessionID == "" {

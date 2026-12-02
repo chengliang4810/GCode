@@ -21,6 +21,7 @@ const (
 )
 
 type Snapshot struct {
+	TeamTemplateChoices map[string][]TeamTemplate      `json:"teamTemplateChoices,omitempty"`
 	TeamRuns            []TeamRun                      `json:"teamRuns,omitempty"`
 	TeamTemplates       []TeamTemplate                 `json:"teamTemplates,omitempty"`
 	BackgroundTasks     []BackgroundTask               `json:"backgroundTasks,omitempty"`

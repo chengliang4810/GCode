@@ -66,6 +66,8 @@ func promptResources(root, text string) (string, string, error) {
 			continue
 		case "session":
 			continue // The engine resolves conversation history from its own storage.
+		case "team":
+			continue // The send path resolves the saved team against its execution CWD.
 		case "plugin":
 			additions = append(additions, "The user referenced installed plugin "+ref.ID+" ("+ref.Label+"). Use its available capabilities when relevant.")
 			continue
@@ -121,6 +123,11 @@ func parseCommandInvocation(text string) (name, token string, ok bool) {
 	return name, token, true
 }
 
+func isExplicitTeamCreatorCommand(text string) bool {
+	name, _, ok := parseCommandInvocation(contracts.PlainPrompt(text))
+	return ok && (name == "team-creator" || name == "skill:team-creator")
+}
+
 func expandCommand(root, cwd string, text string) (string, error) {
 	name, token, ok := parseCommandInvocation(text)
 	if !ok {
@@ -150,6 +157,11 @@ func expandCommand(root, cwd string, text string) (string, error) {
 		}
 		// An unregistered name is prose, not a failed command: a leading slash
 		// must never keep a prompt from being sent.
+		return text, nil
+	}
+	if isProtectedBuiltinSkillName(name) {
+		// Built-in creator commands are expanded by the runtime skill path. Do
+		// not let a same-name catalog entry or project command replace them.
 		return text, nil
 	}
 	if cwd != "" {

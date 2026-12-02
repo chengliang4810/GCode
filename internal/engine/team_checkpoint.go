@@ -156,6 +156,9 @@ func (e *Engine) teamPrompt(sessionID string, run *activeRun) string {
 	var text strings.Builder
 	fmt.Fprintf(&text, "\n\nTeam %q has ID %s. Use that exact ID for team tools. Team goal: %s.\n", team.Name, team.ID, team.Goal)
 	if team.SessionID == sessionID {
+		if instructions := strings.TrimSpace(team.Template.Instructions); instructions != "" {
+			fmt.Fprintf(&text, "Team template instructions:\n%s\n", instructions)
+		}
 		text.WriteString("You are the team lead. Break the goal into tasks, assign members, and use TeamFinish with the final user-facing summary after all required tasks are completed. Coordinate in their shared task list and mailbox.\n")
 	} else {
 		text.WriteString("Use SendMessage with recipient lead to report findings. Read your assigned task before work, and use TeamTask to report completion or a blocker.\n")

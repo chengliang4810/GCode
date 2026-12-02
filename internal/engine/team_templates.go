@@ -337,6 +337,25 @@ func (e *Engine) saveTeamTemplateLocked(template contracts.TeamTemplate, session
 	return nil
 }
 
+func openTeamTemplateWriteRoot(configRoot string) (*os.Root, error) {
+	directory := filepath.Join(configRoot, teamTemplateDirectory)
+	if err := rejectTeamTemplateSymlinks(directory); err != nil {
+		return nil, err
+	}
+	config, err := os.OpenRoot(configRoot)
+	if err != nil {
+		return nil, err
+	}
+	defer config.Close()
+	if err := config.MkdirAll(teamTemplateDirectory, 0700); err != nil {
+		return nil, err
+	}
+	if err := rejectTeamTemplateSymlinks(directory); err != nil {
+		return nil, err
+	}
+	return config.OpenRoot(teamTemplateDirectory)
+}
+
 func (e *Engine) deleteTeamTemplateLocked(template contracts.TeamTemplate, sessionID string) error {
 	path, err := teamTemplatePath(e, template, sessionID)
 	if err != nil {

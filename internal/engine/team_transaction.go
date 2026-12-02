@@ -21,6 +21,9 @@ func (e *Engine) executeTeamCommandLocked(command contracts.Command) (resultErr 
 	if payload.SessionID == "" {
 		payload.SessionID = command.SessionID
 	}
+	if command.Kind == "team.template.choices" {
+		return e.teamTemplateChoicesLocked(command)
+	}
 	if strings.HasPrefix(command.Kind, "team.template.") {
 		if err := e.teamCommandLocked(command); err != nil {
 			return err

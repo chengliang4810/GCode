@@ -2,6 +2,7 @@ package engine
 
 import (
 	"errors"
+	"maps"
 	"slices"
 
 	"gcode/internal/contracts"
@@ -143,6 +144,7 @@ func (e *Engine) handoffQueuedLocked(sessionID string, queued contracts.QueuedMe
 	}
 	before := contracts.CloneSnapshot(e.state)
 	history, executionContext := model.CloneMessages(e.history[sessionID]), model.CloneMessages(e.context[sessionID])
+	dirty, checkpoints := maps.Clone(e.sessionDirty), maps.Clone(e.teamCheckpoints)
 	var err error
 	if internal {
 		e.history[sessionID] = append(e.history[sessionID], model.Message{Role: "user", Text: queued.Text})
@@ -159,6 +161,7 @@ func (e *Engine) handoffQueuedLocked(sessionID string, queued contracts.QueuedMe
 	if err != nil {
 		e.state = before
 		e.history[sessionID], e.context[sessionID] = history, executionContext
+		e.sessionDirty, e.teamCheckpoints = dirty, checkpoints
 		e.state.Queue = append(e.state.Queue, queued)
 		if queued.Source == "subagent" {
 			e.failSubagentContinuationLocked(sessionID, err)
@@ -206,6 +209,15 @@ func (e *Engine) startQueuedUserLocked(sessionID string, queued contracts.Queued
 	for _, item := range queued.Attachments {
 		attachment := item
 		messages[len(messages)-1].Blocks = append(messages[len(messages)-1].Blocks, contracts.Block{ID: id("block"), Kind: "attachment", Attachment: &attachment})
+	}
+	teamReference, err := teamReferenceInPrompt(queued.Text)
+	if err != nil {
+		return err
+	}
+	if teamReference != nil {
+		if err := e.createReferencedTeamLocked(session, *teamReference, queued.ID, teamTaskText(queued.Text)); err != nil {
+			return err
+		}
 	}
 	if err := e.startLocked(session, queued.ID); err != nil {
 		return err

@@ -23,10 +23,22 @@ type fileTool struct {
 	properties        map[string]any
 	required          []string
 	memoryRoot        *os.Root
+	resourceRoot      *os.Root
 }
 
 func (t fileTool) Definition() model.Tool {
-	return model.Tool{Name: t.name, Description: t.description, Parameters: map[string]any{"type": "object", "properties": t.properties, "required": t.required, "additionalProperties": false}}
+	description := t.description
+	if t.name == "Write" || t.name == "Edit" {
+		scopes := []string{"the session working directory"}
+		if t.memoryRoot != nil {
+			scopes = append(scopes, "the project memory directory specified in the system prompt")
+		}
+		if t.resourceRoot != nil {
+			scopes = append(scopes, "the host's resource directory specified in the skill")
+		}
+		description += " Paths must stay inside " + strings.Join(scopes, " or ") + "."
+	}
+	return model.Tool{Name: t.name, Description: description, Parameters: map[string]any{"type": "object", "properties": t.properties, "required": t.required, "additionalProperties": false}}
 }
 func (t fileTool) Concurrent() bool {
 	return t.name == "ListDirectory"
@@ -36,32 +48,40 @@ func CoreTools() []Tool {
 	text := func(description string) any { return map[string]any{"type": "string", "description": description} }
 	tools := []Tool{
 		readTool{},
-		fileTool{"Write", "Create or replace a file with the supplied complete content. Paths must stay inside the session working directory.", map[string]any{"file_path": text("File path"), "content": text("Complete content")}, []string{"file_path", "content"}, nil},
-		fileTool{"Edit", "Replace an exact old_string with new_string. Read the file first. The match must be unique unless replace_all is true. CRLF and LF match equivalently. Paths must stay inside the session working directory.", map[string]any{"file_path": text("File path"), "old_string": text("Exact old text"), "new_string": text("Replacement"), "replace_all": map[string]any{"type": "boolean", "default": false}}, []string{"file_path", "old_string", "new_string"}, nil},
-		fileTool{"ListDirectory", "List directory entries. GCode extension.", map[string]any{"path": text("Directory path")}, []string{"path"}, nil},
+		fileTool{name: "Write", description: "Create or replace a file with the supplied complete content.", properties: map[string]any{"file_path": text("File path"), "content": text("Complete content")}, required: []string{"file_path", "content"}},
+		fileTool{name: "Edit", description: "Replace an exact old_string with new_string. Read the file first. The match must be unique unless replace_all is true. CRLF and LF match equivalently.", properties: map[string]any{"file_path": text("File path"), "old_string": text("Exact old text"), "new_string": text("Replacement"), "replace_all": map[string]any{"type": "boolean", "default": false}}, required: []string{"file_path", "old_string", "new_string"}},
+		fileTool{name: "ListDirectory", description: "List directory entries. GCode extension.", properties: map[string]any{"path": text("Directory path")}, required: []string{"path"}},
 		globTool{},
 		grepTool{},
-		fileTool{"Bash", shellDescription(), map[string]any{
+		fileTool{name: "Bash", description: shellDescription(), properties: map[string]any{
 			"command": text("Bash script"), "description": text("Short, user-facing description of what the command does"),
 			"timeout":                   map[string]any{"type": "integer", "minimum": 1, "maximum": 600000, "description": "Timeout in milliseconds, default 120000"},
 			"run_in_background":         map[string]any{"type": "boolean", "description": "Background execution is currently unsupported"},
 			"dangerouslyDisableSandbox": map[string]any{"type": "boolean", "description": "Sandbox override is currently unsupported"},
-		}, []string{"command", "description"}, nil},
+		}, required: []string{"command", "description"}},
 		todoWriteTool{},
 		webFetchTool{},
 	}
 	return tools
 }
 
+// ScopeResourceWrites binds a host-owned resource directory to Write and Edit
+// for one run. The caller owns the root and its lifetime.
+func ScopeResourceWrites(tools []Tool, root *os.Root) []Tool {
+	return scopeFileWrites(tools, func(t *fileTool) { t.resourceRoot = root })
+}
+
 // ScopeMemoryWrites binds the engine-owned memory directory to the existing
 // writing tools for one run. The caller owns the root and its lifetime.
 func ScopeMemoryWrites(tools []Tool, root *os.Root) []Tool {
+	return scopeFileWrites(tools, func(t *fileTool) { t.memoryRoot = root })
+}
+
+func scopeFileWrites(tools []Tool, change func(*fileTool)) []Tool {
 	tools = slices.Clone(tools)
 	for i, tool := range tools {
 		if t, ok := tool.(fileTool); ok && (t.name == "Write" || t.name == "Edit") {
-			t.memoryRoot = root
-			t.description = strings.TrimSuffix(t.description, " Paths must stay inside the session working directory.") +
-				" Paths must stay inside the session working directory or the project memory directory specified in the system prompt."
+			change(&t)
 			tools[i] = t
 		}
 	}
@@ -85,9 +105,10 @@ func EnvironmentInstructions(cwd string) string {
 	return fmt.Sprintf("Host operating system: %s.\nWorking directory: %q.\nShell execution: %s", runtime.GOOS, cwd, shellExecutionDescription())
 }
 
-// fileEffectRoot confines a writing file tool to the session working directory.
-// The relative name is opened through os.Root, so a symlink inside the
-// workspace cannot redirect the effect outside it.
+// fileEffectRoot confines a writing file tool to the session working directory
+// and any explicitly configured write roots. The relative name is opened
+// through os.Root, so a symlink inside an allowed root cannot redirect the
+// effect outside that root.
 func (t fileTool) effectRoot(cwd, path string) (*os.Root, string, error) {
 	if cwd == "" {
 		return nil, "", errors.New("file tools require a session working directory")
@@ -100,12 +121,16 @@ func (t fileTool) effectRoot(cwd, path string) (*os.Root, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	if t.memoryRoot != nil {
-		relative, err := filepath.Rel(t.memoryRoot.Name(), target)
-		if err == nil && relative != "." && filepath.IsLocal(relative) {
-			root, err := t.memoryRoot.OpenRoot(".")
-			return root, relative, err
+	for _, allowedRoot := range []*os.Root{t.memoryRoot, t.resourceRoot} {
+		if allowedRoot == nil {
+			continue
 		}
+		relative, err := filepath.Rel(allowedRoot.Name(), target)
+		if err != nil || relative == "." || !filepath.IsLocal(relative) {
+			continue
+		}
+		root, err := allowedRoot.OpenRoot(".")
+		return root, relative, err
 	}
 	relative, err := filepath.Rel(base, target)
 	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {

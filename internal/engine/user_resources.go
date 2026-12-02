@@ -124,6 +124,9 @@ func validateSkill(skill contracts.UserSkill) error {
 	if !resourceIDPattern.MatchString(skill.ID) {
 		return errors.New("skill ID must use 1–50 letters, numbers, underscores or hyphens")
 	}
+	if isProtectedBuiltinSkillName(skill.ID) {
+		return errors.New("skill ID is reserved by a built-in skill")
+	}
 	if strings.TrimSpace(skill.Name) == "" || len(skill.Name) > 200 || len(skill.Description) > 4096 {
 		return errors.New("skill name is required and its metadata must fit the size limit")
 	}
@@ -145,7 +148,7 @@ func validateUserCommand(command contracts.UserCommand) error {
 	if !resourceIDPattern.MatchString(command.ID) || !resourceIDPattern.MatchString(command.Name) {
 		return errors.New("command ID and name must use 1–50 letters, numbers, underscores or hyphens")
 	}
-	if command.Name == "init" || command.Name == "goal" || command.Name == "compact" || command.Name == "skill" {
+	if command.Name == "init" || command.Name == "goal" || command.Name == "compact" || command.Name == "skill" || isProtectedBuiltinSkillName(command.Name) {
 		return errors.New("command name is reserved")
 	}
 	if strings.TrimSpace(command.Content) == "" || len(command.Content) > maxResourceText || !utf8.ValidString(command.Content) {

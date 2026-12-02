@@ -128,6 +128,7 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 	memories := maps.Clone(e.contextMemories)
 	hashes, records, loaded := maps.Clone(e.sessionHashes), maps.Clone(e.sessionRecords), maps.Clone(e.loadedSessions)
 	dirty := maps.Clone(e.sessionDirty)
+	checkpoints := maps.Clone(e.teamCheckpoints)
 	var answerChannel chan []contracts.QuestionAnswer
 	var answerOwner *activeRun
 	// A deleted conversation keeps its stored body until the index commit
@@ -155,6 +156,7 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 			e.taskModels = taskModels
 			e.sessionHashes, e.sessionRecords, e.loadedSessions = hashes, records, loaded
 			e.sessionDirty = dirty
+			e.teamCheckpoints = checkpoints
 			for i := range e.state.Sessions {
 				if message := storageErrors[e.state.Sessions[i].ID]; message != "" {
 					e.state.Sessions[i].StorageError = message

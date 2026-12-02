@@ -122,6 +122,31 @@ func TestTeamTemplatesDiscoverProjectOverrideAndSave(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(projectTemplateRoot, "worktree-only.md")); !os.IsNotExist(err) {
 		t.Fatalf("template unexpectedly changed the project checkout: %v", err)
 	}
+
+	for _, command := range []contracts.Command{
+		{Kind: "team.template.list", Team: &contracts.TeamCommand{Scope: "global"}},
+		{Kind: "team.template.choices", Team: &contracts.TeamCommand{ProjectID: projectID}},
+		{Kind: "team.template.choices", Team: &contracts.TeamCommand{SessionID: leader.ID}},
+	} {
+		if err := core.Execute(t.Context(), command); err != nil {
+			t.Fatal(err)
+		}
+	}
+	snapshot, err = core.Snapshot(t.Context(), leader.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snapshot.TeamTemplates) != 2 || snapshot.TeamTemplates[1].Name != "Global review" {
+		t.Fatalf("project lookup changed the global settings catalog: %+v", snapshot.TeamTemplates)
+	}
+	projectChoices := snapshot.TeamTemplateChoices[contracts.TeamTemplateChoiceScope("", projectID)]
+	if len(projectChoices) != 3 || projectChoices[2].Name != "Project review" || len(projectChoices[2].Members) != 0 {
+		t.Fatalf("unexpected project picker choices: %+v", projectChoices)
+	}
+	worktreeChoices := snapshot.TeamTemplateChoices[contracts.TeamTemplateChoiceScope(leader.ID, projectID)]
+	if len(worktreeChoices) != 3 || worktreeChoices[1].Name != "Global review" || worktreeChoices[2].ID != "worktree-only" {
+		t.Fatalf("unexpected worktree picker choices: %+v", worktreeChoices)
+	}
 }
 
 func containsSubagentProfile(profiles []contracts.SubagentProfile, id string) bool {

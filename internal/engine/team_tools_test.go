@@ -38,6 +38,9 @@ func TestTeamPromptIntentRequiresAnExplicitCommand(t *testing.T) {
 		{name: "Chinese how-to question", text: "如何组队", want: false},
 		{name: "quoted example", text: `不要执行 "create an agent team"`, want: false},
 		{name: "inline code", text: "Run `create an agent team` as documentation", want: false},
+		{name: "team creator command", text: "/team-creator create an agent team template", want: false},
+		{name: "explicit skill team creator command", text: "/skill:team-creator create an agent team template", want: false},
+		{name: "expanded team creator instructions", text: "Skill team-creator\n\nCreate a team template; do not start a live team.", want: false},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

@@ -156,10 +156,8 @@ func (e *Engine) teamCreateLocked(command contracts.TeamCommand) error {
 	if !leader.TopLevel() || leader.Archived {
 		return errors.New("only an active top-level conversation can lead a team")
 	}
-	for _, existing := range e.state.TeamRuns {
-		if existing.SessionID == leaderID && existing.Status != teamStatusFinished && existing.Status != teamStatusEnded {
-			return errors.New("the team leader already has an unfinished team")
-		}
+	if e.unfinishedTeamForLeaderLocked(leaderID) != nil {
+		return errors.New("the team leader already has an unfinished team")
 	}
 	template, err := e.resolveTeamTemplateLocked(command, e.state.Sessions[index].ProjectID)
 	if err != nil {

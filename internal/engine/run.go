@@ -39,6 +39,10 @@ func (e *Engine) sendWorkflowActorLocked(send contracts.SendRequest) error {
 
 func (e *Engine) sendWithCheckoutLocked(send contracts.SendRequest, checkout *checkoutResult, workflowActor bool) error {
 	replacing := send.ReplaceMessageID != ""
+	teamReference, err := teamReferenceInPrompt(send.Text)
+	if err != nil {
+		return err
+	}
 	for _, refs := range e.state.RepoRefs {
 		if refs.Scope.ProjectID == send.ProjectID && refs.Switching != "" {
 			return errors.New("wait for the project's branch switch to finish")
@@ -93,6 +97,9 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendRequest, checkout *ch
 			if send.RequestID != "" && message.RequestID == send.RequestID {
 				return nil
 			}
+		}
+		if teamReference != nil && e.unfinishedTeamForLeaderLocked(sessionID) != nil {
+			return errors.New("the team leader already has an unfinished team")
 		}
 		session = e.state.Sessions[index]
 		if e.runs[sessionID] == nil && e.hasRecoverableTeamTurnLocked(sessionID) {
@@ -205,6 +212,15 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendRequest, checkout *ch
 		for _, item := range send.Attachments {
 			attachment := item
 			messages[len(messages)-1].Blocks = append(messages[len(messages)-1].Blocks, contracts.Block{ID: id("block"), Kind: "attachment", Attachment: &attachment})
+		}
+	}
+	if teamReference != nil {
+		messages := e.state.Messages[sessionID]
+		if len(messages) == 0 {
+			return errors.New("team task message was not recorded")
+		}
+		if err := e.createReferencedTeamLocked(session, *teamReference, messages[len(messages)-1].ID, teamTaskText(send.Text)); err != nil {
+			return err
 		}
 	}
 	if err := e.startLocked(session, send.RequestID); err != nil {
@@ -540,6 +556,18 @@ func (e *Engine) startRunWithProvidersLocked(
 		tools = runtimeTools
 		if memoryRoot != nil {
 			tools = agent.ScopeMemoryWrites(tools, memoryRoot)
+		}
+		if child == nil && isExplicitTeamCreatorCommand(run.teamInput) {
+			if session.ProjectID == "" {
+				system += "\nThis conversation has no project. If the user wants project scope, ask them to open a project conversation. Use global scope only if requested."
+			}
+			teamRoot, err := openTeamTemplateWriteRoot(root)
+			if err != nil {
+				system += "\nCould not open the host's global team template directory: " + err.Error()
+			} else {
+				defer teamRoot.Close()
+				tools = agent.ScopeResourceWrites(tools, teamRoot)
+			}
 		}
 		// Add optional tools after selecting the session-owned runtime set.
 		// Search credentials remain independent of the model provider.

@@ -118,6 +118,17 @@ func (e *Engine) teamTools(session contracts.Session, run *activeRun, tools []ag
 // normal delegation language as authorization. The GUI path authorizes a run
 // by creating its TeamRun before the worker reaches this function.
 func teamPromptIntent(text string) bool {
+	trimmed := strings.TrimSpace(text)
+	lower := strings.ToLower(trimmed)
+	if strings.HasPrefix(lower, "skill team-creator") || strings.HasPrefix(lower, "skill skill:team-creator") {
+		// Runtime skill output is instructions, not a fresh user authorization.
+		return false
+	}
+	if isExplicitTeamCreatorCommand(trimmed) {
+		// /team-creator is a resource command for editing a reusable Markdown
+		// template. Its arguments must never authorize a live team by accident.
+		return false
+	}
 	text = strings.ToLower(strings.TrimSpace(maskTeamPromptLiterals(text)))
 	if text == "" {
 		return false
