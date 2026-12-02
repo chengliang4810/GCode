@@ -111,16 +111,29 @@ func TestDesktopLocalMessageRail(t *testing.T) {
 				app.capture("narrow-hidden")
 				return
 			}
-			rail := app.waitKey("message-rail")
-			first := app.waitKey("message-rail-tick:0")
-			third := app.waitKey("message-rail-tick:2")
-			if math.Abs(first.Bounds.X-list.Bounds.X-16) > 1 || first.Bounds.Width != 26 ||
-				first.Bounds.Height != 10 || third.Bounds.Y-first.Bounds.Y != 26 {
-				t.Fatalf("native outline geometry is wrong: first=%+v third=%+v list=%+v", first.Bounds, third.Bounds, list.Bounds)
-			}
-			if rail.Bounds.Y+rail.Bounds.Height > app.waitKey("input").Bounds.Y {
-				t.Fatal("outline extends into the composer")
-			}
+			app.await("message outline and transcript have committed their layout", func() error {
+				tree, err := app.client.tree()
+				if err != nil {
+					return err
+				}
+				nodes := make(map[string]accessNode)
+				for _, key := range []string{"message-rail", "message-rail-tick:0", "message-rail-tick:2", "chat-transcript-list", "input"} {
+					node, err := tree.findKey(key)
+					if err != nil {
+						return err
+					}
+					nodes[key] = node
+				}
+				first, third := nodes["message-rail-tick:0"].Bounds, nodes["message-rail-tick:2"].Bounds
+				list, rail := nodes["chat-transcript-list"].Bounds, nodes["message-rail"].Bounds
+				if math.Abs(first.X-list.X-16) > 1 || first.Width != 26 || first.Height != 10 || third.Y-first.Y != 26 {
+					return fmt.Errorf("outline geometry: first=%+v third=%+v list=%+v", first, third, list)
+				}
+				if rail.Y+rail.Height > nodes["input"].Bounds.Y {
+					return fmt.Errorf("outline extends into the composer")
+				}
+				return nil
+			})
 			const draft = "KEEP NATIVE RAIL DRAFT"
 			app.act("input", "setValue", draft)
 			app.await("draft has committed before measuring hover geometry", func() error {
@@ -162,7 +175,7 @@ func TestDesktopLocalMessageRail(t *testing.T) {
 				return fmt.Errorf("hover preview has not appeared")
 			})
 			app.capture("hover-preview")
-			first = app.waitKey("message-rail-tick:0")
+			first := app.waitKey("message-rail-tick:0")
 			if err := app.client.call("input", map[string]any{"events": []map[string]any{{
 				"type": "click", "x": first.Bounds.X + first.Bounds.Width/2, "y": first.Bounds.Y + first.Bounds.Height/2,
 			}}}, nil); err != nil {
