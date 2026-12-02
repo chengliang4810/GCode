@@ -266,6 +266,7 @@ func (a *App) composerView(c *ui.Context, hero bool) {
 		block := ui.Column(c.Key("main-composer-block")).FillWidth().MaxWidth(outerWidth).Padding(0, 16, 16, 16)
 		block.Children(func() {
 			a.queueRows(c, a.sessionID)
+			a.teamComposerCard(c)
 			if a.questionComposer(c, a.sessionID, "main:"+a.sessionID) {
 				return
 			}

@@ -105,8 +105,10 @@ type State struct {
 	RenderTrajectory  func(*ui.Context, string)
 	RenderGoal        func(*ui.Context, string)
 	// RenderWorkflowRuns draws one conversation's run directory.
-	RenderWorkflowRuns    func(*ui.Context, string)
-	RenderSessionAgents   func(*ui.Context, string)
+	RenderWorkflowRuns  func(*ui.Context, string)
+	RenderSessionAgents func(*ui.Context, string)
+	// RenderTeam draws one conversation's team run detail.
+	RenderTeam            func(*ui.Context, string)
 	RenderBackgroundTasks func(*ui.Context, string)
 	RenderBackgroundTask  func(*ui.Context, string)
 	// RenderWorkflow draws the run detail tab for one run.
@@ -437,6 +439,16 @@ func (s *State) OpenSessionAgents(sessionID string) {
 	}
 }
 
+// OpenTeam opens the durable team detail for a run. The tab is keyed by the
+// team run ID, so a state refresh updates the existing tab instead of making a
+// second copy of the team.
+func (s *State) OpenTeam(teamID, title string) {
+	if teamID == "" || s.RenderTeam == nil {
+		return
+	}
+	s.choose("team", teamID, title)
+}
+
 // OpenSession opens a native side transcript when its renderer is available.
 // Hosts without a side renderer keep their existing central navigation.
 func (s *State) OpenSession(id string) {
@@ -706,6 +718,10 @@ func (s *State) view(c *ui.Context, ownTabs bool, top float32) {
 		case "session-agents":
 			if s.RenderSessionAgents != nil {
 				s.RenderSessionAgents(c, t.id)
+			}
+		case "team":
+			if s.RenderTeam != nil {
+				s.RenderTeam(c, t.id)
 			}
 		case "background-tasks":
 			if s.RenderBackgroundTasks != nil {

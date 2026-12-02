@@ -61,6 +61,8 @@ type App struct {
 	menuBar             menuBarState
 	trajectoryViews     map[string]*trajectoryViewState
 	workflowUI          workflowUIState
+	teamUI              teamUIState
+	teamTemplatesUI     teamTemplateSettingsState
 	footerGit           composerFooterGitState
 	sideComposers       map[string]*sideComposerState
 	questionForms       map[string]*questionFormState
@@ -285,6 +287,7 @@ func NewWithOptions(service contracts.Service, options Options) (*App, error) {
 	a.workspace.RenderWorkflowRuns = a.workflowRunDirectoryView
 	a.workspace.RenderBackgroundTasks = a.backgroundTaskDirectoryView
 	a.workspace.RenderSessionAgents = a.sessionAgentDirectoryView
+	a.workspace.RenderTeam = a.teamWorkspaceView
 	a.workspace.RenderBackgroundTask = a.backgroundTaskDetailView
 	a.workspace.OnCloseSession = a.dismissSideComposer
 	a.workspace.OnNewSideChat = a.newSideChat
@@ -347,6 +350,7 @@ func (a *App) Attach(win *mygo.Window) error {
 	a.workspace.RenderWorkflowRuns = a.workflowRunDirectoryView
 	a.workspace.RenderBackgroundTasks = a.backgroundTaskDirectoryView
 	a.workspace.RenderSessionAgents = a.sessionAgentDirectoryView
+	a.workspace.RenderTeam = a.teamWorkspaceView
 	a.workspace.RenderBackgroundTask = a.backgroundTaskDetailView
 	a.workspace.OnCloseSession = a.dismissSideComposer
 	a.workspace.OnNewSideChat = a.newSideChat
@@ -1205,6 +1209,8 @@ func (a *App) View(c *ui.Context) {
 	a.sidebarMobileDialog(c)
 	a.imageDialog(c)
 	a.workflowSaveDialog(c)
+	a.teamSetupDialog(c)
+	a.teamResolveDialog(c)
 	a.toastView(c)
 	a.userMessageEditDialog(c)
 	a.flushPaneSave(c)

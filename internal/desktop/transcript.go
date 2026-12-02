@@ -103,6 +103,7 @@ func (a *App) transcriptRowView(c *ui.Context, pane transcriptPane, entries []co
 			switch {
 			case row.User:
 				a.userMessage(c, message)
+				a.teamTranscriptCard(c, message)
 			case row.Message < 0:
 				// The pane's working row holds only the trailer below.
 			case row.Bare:

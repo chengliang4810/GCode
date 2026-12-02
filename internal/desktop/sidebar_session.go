@@ -87,10 +87,16 @@ func (a *App) sessionRow(c *ui.Context, session contracts.Session) {
 			a.sidebarUI.deleteOpen = true
 		}
 	})
+	team, hasTeam := a.teamForSession(session.ID)
+	if hasTeam {
+		row.Label(session.Title + ", " + tr(c, "Team") + ": " + tr(c, teamStatusLabel(team.Status)))
+	}
 	row.Children(func() {
 		ui.Row(c).FillWidth().Height(design.Sidebar().RowHeight).Gap(8).MinWidth(0).AlignItems(ui.Center).Children(func() {
 			ui.Box(c).Width(design.Sidebar().ConversationLeadingWidth).Shrink(0).Center().Children(func() {
-				if foldedActivity(session) != sidebarActivityNone || session.Unread {
+				if hasTeam {
+					a.sidebarTeamStatus(c, team)
+				} else if foldedActivity(session) != sidebarActivityNone || session.Unread {
 					a.sidebarStatusGlyph(c, session)
 				}
 			})
@@ -110,6 +116,9 @@ func (a *App) sessionRow(c *ui.Context, session contracts.Session) {
 	// The compact row shows the title only; location, branch and activity
 	// surface in the shared hover card.
 	infos := []sidebarHoverInfo{{Icon: "folder", Text: a.projectNameFor(session.ProjectID) + " @ " + a.deviceNameFor(session.DeviceID)}}
+	if hasTeam {
+		infos = append(infos, sidebarHoverInfo{Icon: "bot", Text: tr(c, "Team") + ": " + tr(c, teamStatusLabel(team.Status))})
+	}
 	if session.Branch != "" {
 		infos = append(infos, sidebarHoverInfo{Icon: "git-branch", Text: session.Branch, Mono: true})
 	}
