@@ -100,6 +100,28 @@ func TestTeamMemberToolsAreLimitedToOwnTeam(t *testing.T) {
 	}
 }
 
+func TestTeamMemberToolKeepsOtherMembersPrivateMessagesOutOfModelContext(t *testing.T) {
+	team := contracts.TeamRun{
+		ID: "team", Members: []contracts.TeamMember{{ID: "one", Profile: contracts.SubagentProfile{Prompt: "private profile"}}},
+		Messages: []contracts.TeamMessage{
+			{From: "lead", To: "two", Text: "private message"},
+			{From: "lead", To: "one", Text: "for member"},
+			{From: "lead", To: "*", Text: "for team"},
+		},
+	}
+	tool := teamModelTool{
+		engine:  &Engine{state: contracts.Snapshot{TeamRuns: []contracts.TeamRun{team}}},
+		session: contracts.Session{TeamID: team.ID, TeamMemberID: "one"},
+	}
+	output, err := teamJSONOutput(teamData(*tool.findTeam(team.ID)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(output.Text, "private") || !strings.Contains(output.Text, "for member") || !strings.Contains(output.Text, "for team") {
+		t.Fatalf("incorrect member tool projection: %s", output.Text)
+	}
+}
+
 func TestTeamCreateReplaysExistingTeamForStableCallID(t *testing.T) {
 	core := &Engine{
 		context: map[string][]model.Message{

@@ -443,7 +443,7 @@ func (t teamModelTool) addMember(ctx context.Context, raw json.RawMessage) (mode
 	}
 	data := teamData(*team)
 	if member != nil {
-		data["member"] = *member
+		data["member"] = map[string]string{"id": member.ID, "name": member.Name, "role": member.Role, "status": member.Status}
 	}
 	data["call_id"] = callID
 	return teamJSONOutput(data)
@@ -735,6 +735,16 @@ func (t teamModelTool) findTeam(teamID string) *contracts.TeamRun {
 	for i := len(t.engine.state.TeamRuns) - 1; i >= 0; i-- {
 		if t.engine.state.TeamRuns[i].ID == teamID {
 			team := contracts.CloneTeamRun(t.engine.state.TeamRuns[i])
+			if t.session.TeamID != "" {
+				memberID := t.session.TeamMemberID
+				if memberID == "" {
+					team.Messages = nil
+				} else {
+					team.Messages = slices.DeleteFunc(team.Messages, func(message contracts.TeamMessage) bool {
+						return message.From != memberID && message.To != memberID && message.To != "*"
+					})
+				}
+			}
 			return &team
 		}
 	}
@@ -754,11 +764,21 @@ func (t teamModelTool) findTeamByLeader() *contracts.TeamRun {
 }
 
 func teamData(team contracts.TeamRun) map[string]any {
+	type rosterEntry struct {
+		ID     string `json:"id"`
+		Name   string `json:"name"`
+		Role   string `json:"role"`
+		Status string `json:"status"`
+	}
+	roster := make([]rosterEntry, 0, len(team.Members))
+	for _, member := range team.Members {
+		roster = append(roster, rosterEntry{ID: member.ID, Name: member.Name, Role: member.Role, Status: member.Status})
+	}
 	return map[string]any{
 		"ok": true, "team_id": team.ID, "message_id": team.MessageID,
 		"name": team.Name, "goal": team.Goal, "status": team.Status,
 		"reason": team.Reason, "summary": team.Summary,
-		"members": team.Members, "tasks": team.Tasks, "messages": team.Messages,
+		"members": roster, "tasks": team.Tasks, "messages": team.Messages,
 	}
 }
 
