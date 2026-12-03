@@ -57,6 +57,15 @@ func (a *app) transcriptHistoryView(c *ui.Context, k tokens, navigation *convers
 	if ready && navigation.scroll.Y == math.MaxFloat32 {
 		list.ScrollToEnd()
 	}
+	if ready && a.conversationFindOpen() && a.find.jump.rowID != "" {
+		for index := range count {
+			if list.Key(index) == a.find.jump.rowID {
+				list.ScrollTo(index, ui.Center)
+				a.find.jump = conversationFindMatch{}
+				break
+			}
+		}
+	}
 	pane.Children(func() {
 		element := ui.List(c.Key(ready), list, count).
 			Grow(1).Basis(0).PaddingX(k.TranscriptInset).PaddingY(k.Gap).Gap(k.Gap)

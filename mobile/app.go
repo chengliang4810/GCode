@@ -72,6 +72,7 @@ type app struct {
 	cancelFile    context.CancelFunc
 	workspace     sessionWorkspace
 	chatPanel     conversationPanelState
+	find          conversationFindState
 	trajectory    trajectoryPanel
 	replySource   replySourcePanel
 
@@ -110,8 +111,14 @@ func newApp() *app {
 // view is the single build function of the window.
 func (a *app) view(c *ui.Context) {
 	started := time.Now()
+	if a.find.owner != nil && !a.conversationFindOpen() {
+		a.find = conversationFindState{}
+	}
 	if a.systemBackAvailable() && !a.conversationActionSheetOpen(c) {
 		c.OnWindowShortcut(0, ui.KeyBack, a.handleSystemBack)
+		if a.conversationFindOpen() {
+			c.OnWindowShortcut(0, ui.KeyEscape, a.closeConversationFind)
+		}
 	}
 	if a.screen == screenGate {
 		// The frame gate is the one screen of its own: it measures what the Go
@@ -148,6 +155,10 @@ func (a *app) systemBackAvailable() bool {
 // native sheet. The root destinations intentionally do nothing: MyGo then
 // reports Android's default behavior, which leaves the activity.
 func (a *app) handleSystemBack() {
+	if a.conversationFindOpen() {
+		a.closeConversationFind()
+		return
+	}
 	switch a.screen {
 	case screenTranscript:
 		a.backFromConversation()

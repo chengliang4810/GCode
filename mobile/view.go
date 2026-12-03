@@ -555,9 +555,16 @@ func (a *app) transcriptView(c *ui.Context) {
 // above it for the same reason: they belong to the turn that is running, not to
 // the history that scrolls away.
 func (a *app) transcriptPane(c *ui.Context, k tokens) {
-	rows, status, history := a.link.transcriptViewState(a.openSession, a.compactMode, a.language)
 	position := a.conversationNavigation(a.openSession)
 	ui.Column(c).Fill().Children(func() {
+		finding := a.conversationFindOpen()
+		if finding {
+			a.conversationFindBar(c, k)
+		}
+		rows, status, history := a.link.transcriptViewState(a.openSession, a.compactMode, a.language)
+		if finding && a.compactMode {
+			a.find.revealCompactMatch(rows)
+		}
 		a.transcriptHistoryView(c, k, position, rows, status, history)
 		if a.childConversationFooter(c, k) {
 			return

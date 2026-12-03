@@ -65,6 +65,40 @@ func (l *link) revealEarlier(sessionID string) {
 	l.history.first[sessionID] = messages[start].ID
 }
 
+// findHistory reads the same immutable projection as the transcript, before
+// the viewport window is applied. The mirror replaces messages on updates.
+func (l *link) findHistory(sessionID string) ([]contracts.Message, historyView) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	messages := l.mirror.state.Messages[sessionID]
+	history := l.historyViewLocked(sessionID, messages)
+	if history.loading || history.unavailable {
+		return nil, history
+	}
+	return messages, history
+}
+
+func (l *link) revealHistoryEntry(sessionID, entryID string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	messages := l.mirror.state.Messages[sessionID]
+	history := l.historyViewLocked(sessionID, messages)
+	if history.loading || history.unavailable {
+		return false
+	}
+	index := slices.IndexFunc(messages, func(message contracts.Message) bool { return message.ID == entryID })
+	if index < 0 {
+		return false
+	}
+	if index < history.start {
+		if l.history.first == nil {
+			l.history.first = make(map[string]string)
+		}
+		l.history.first[sessionID] = messages[historyEntryStart(messages, index)].ID
+	}
+	return true
+}
+
 func recentHistoryStart(messages []contracts.Message) int {
 	return historyEntryStart(messages, max(0, len(messages)-transcriptLimit))
 }

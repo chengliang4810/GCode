@@ -115,7 +115,7 @@ func (a *app) conversationSheet(c *ui.Context, k tokens) {
 	showTitle := p.kind != conversationMore && p.kind != conversationAdd
 	rows := float32(2)
 	if p.kind == conversationMore {
-		rows = 7
+		rows = 8
 		if p.copyState != "" {
 			rows++
 		}
@@ -241,6 +241,12 @@ func (a *app) conversationSheetContent(c *ui.Context, k tokens) {
 				OnClick: func() { a.openConversationPanel(conversationSideChatPicker) },
 			})
 		}
+		cardRow(c.Key("conversation-find"), k, cardRowOptions{
+			Glyph: icon("magnifer"), Label: a.t("Find in conversation"), OnClick: func() {
+				p.open = false
+				a.openConversationFind()
+			},
+		})
 		row("browse", "folder", "Browse project files", openWorkspace)
 		pin, label := !session.Pinned, "Pin"
 		if session.Pinned {
