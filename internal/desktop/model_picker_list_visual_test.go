@@ -233,7 +233,8 @@ func TestModelSubmenuHeightDoesNotMoveProviders(t *testing.T) {
 					c.SetTheme(a.palette.UI())
 					c.DisableAnimations()
 					c.Root().Background(a.palette.Shell)
-					ui.Row(c).Absolute().Left(x).Top(300).Children(func() {
+					// Leave the two management actions above the bottom anchor while the long submenu extends past the rail.
+					ui.Row(c).Absolute().Left(x).Top(346).Children(func() {
 						a.centralControls().modelTrigger(c)
 					})
 				}, 900, 380)

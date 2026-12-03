@@ -8,6 +8,7 @@ import (
 type settingsModelPicker struct {
 	label       string
 	optionLabel string
+	placeholder string
 	choices     []settingOption
 	providers   []contracts.Provider
 	models      []contracts.Model
@@ -45,6 +46,9 @@ func (a *App) renderSettingsModelPicker(c *ui.Context, id string, width float32,
 	state.modelID = id
 	controller := &composerController{App: a, composerControls: state, picker: &picker}
 	label := id
+	if id == "" && picker.placeholder != "" {
+		label = tr(c, picker.placeholder)
+	}
 	found := false
 	for _, choice := range picker.choices {
 		if choice.value == id {
@@ -70,6 +74,9 @@ func (a *App) renderSettingsModelPicker(c *ui.Context, id string, width float32,
 		if state.modelMenu {
 			state.modelQuery, state.modelProvider = "", ""
 			state.modelSearchOpen = false
+			if picker.placeholder != "" && len(picker.providers) > 0 {
+				state.modelProvider = picker.providers[0].ID
+			}
 			controller.openModelList()
 		}
 	})

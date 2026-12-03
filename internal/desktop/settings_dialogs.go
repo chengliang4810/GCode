@@ -82,6 +82,8 @@ func (a *App) settingsRemovalDialog(c *ui.Context) {
 			textButton(c.Key("settings-remove-confirm-action"), tr(c, "Remove")).Label(tr(c, "Confirm delete")).OnClick(func() {
 				state.Open = false
 				switch state.Kind {
+				case "virtualRoute":
+					a.dispatch(contracts.Command{Kind: "virtualRoute.delete", ID: state.ID})
 				case "provider":
 					a.dispatch(contracts.Command{Kind: "provider.delete", ID: state.ID})
 				case "mcp", "skill", "command":
@@ -149,6 +151,7 @@ func (a *App) selectSettingsSection(section string) {
 	a.settingsImport = settingsImportState{}
 	a.providerImport = providerImportState{}
 	a.providerExport = providerExportState{}
+	a.routeEditor.open = false
 	a.section = section
 	if section == "Personalization" {
 		a.loadGlobalAgentsDraft()
