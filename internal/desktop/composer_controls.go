@@ -92,6 +92,12 @@ func (a *composerController) controlLabel(label string) string {
 	return a.t(label)
 }
 
+// composerControlHeight accommodates the effective interface size in both triggers.
+func composerControlHeight(c *ui.Context) float32 {
+	controls := design.Controls()
+	return max(controls.ButtonHeight, design.TextSize(c, design.TextBase)*1.5+controls.ButtonPaddingY*2)
+}
+
 func (a *composerController) normalizeReasoning() {
 	model := a.selectedModel()
 	if a.state.Runtime != nil {
@@ -155,7 +161,7 @@ func (a *composerController) modelTrigger(c *ui.Context) (anchor, panel ui.Eleme
 	if manageModels {
 		label = "Model management"
 	}
-	button := ui.ButtonBase(c.Key("model-trigger")).Height(32).Padding(0, 6).Radius(8).MaxWidth(248).MinWidth(24).Shrink(1).Gap(6).AlignItems(ui.Center).FontWeight(500).Label(tr(c, a.controlLabel(label)))
+	button := ui.ButtonBase(c.Key("model-trigger")).Height(composerControlHeight(c)).Padding(0, 6).Radius(8).MaxWidth(248).MinWidth(24).Shrink(1).Gap(6).AlignItems(ui.Center).FontWeight(500).Label(tr(c, a.controlLabel(label)))
 	visibleLabel := a.modelLabel()
 	var identity string
 	if model := a.selectedModel(); model.ID != "" && !manageModels {

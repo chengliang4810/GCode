@@ -293,7 +293,7 @@ func (a *composerController) reasoningTrigger(c *ui.Context) (anchor, panel ui.E
 	if effort.unavailable == "" {
 		label = effort.label()
 	}
-	button := ui.ButtonBase(c.Key("reasoning-trigger")).Height(32).Padding(0, 6).Radius(8).MinWidth(24).MaxWidth(100).Shrink(0).Gap(4).AlignItems(ui.Center).Label(tr(c, a.controlLabel("Select reasoning effort"))).Tooltip(tr(c, a.controlLabel("Reasoning effort")))
+	button := ui.ButtonBase(c.Key("reasoning-trigger")).Height(composerControlHeight(c)).Padding(0, 6).Radius(8).MinWidth(24).MaxWidth(100).Shrink(0).Gap(4).AlignItems(ui.Center).Label(tr(c, a.controlLabel("Select reasoning effort"))).Tooltip(tr(c, a.controlLabel("Reasoning effort")))
 	if a.effortMenu || button.Hovered() {
 		button.Background(a.palette.Hover)
 	}

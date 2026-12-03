@@ -24,6 +24,18 @@ const (
 	activityDetailLines  = 24
 )
 
+// Activity rows are compact at the normal 14px UI size, but the system text
+// scale and the in-app font preference can both make their labels taller. Keep
+// the tree geometry in sync with the text instead of clipping the label inside
+// the historical fixed heights.
+func activityHeaderHeightFor(c *ui.Context) float32 {
+	return max(activityHeaderHeight, design.TextSize(c, design.TextBase)*1.5+4)
+}
+
+func activityRowHeightFor(c *ui.Context) float32 {
+	return max(activityRowHeight, design.TextSize(c, design.TextBase)*1.5+8)
+}
+
 // The trunk, the branch and the icons of a group hang off the center of the
 // indicator slot in its title, so they follow the shared indicator size.
 var (
@@ -186,6 +198,7 @@ func (a *App) transcriptEntryHovered(pane, entryID string) bool {
 // accessibility state and reduced-motion handling. Only the source-specific
 // geometry, typography and connector rail are painted by the application.
 func (a *App) activityGroup(c *ui.Context, row transcriptRow, message contracts.Message, statusSession string) {
+	headerHeight := activityHeaderHeightFor(c)
 	root := ui.Column(c.Key(row.ID)).FillWidth()
 	open := ui.Local(root, "open", func() bool { return false })
 	openKey := "activity-open:" + row.ID
@@ -264,17 +277,17 @@ func (a *App) activityGroup(c *ui.Context, row transcriptRow, message contracts.
 		if working {
 			trigger.Label(a.activityStatusLabel(c, statusSession) + ": " + status.caption)
 		}
-		trigger.Height(activityHeaderHeight).AlignItems(ui.Center)
+		trigger.Height(headerHeight).AlignItems(ui.Center)
 		trigger.OnClick(a.manualActivityFold(c, row.ID, open, ""))
 		trigger.Children(func() {
 			color := a.palette.Muted
 			if trigger.Hovered() || trigger.FocusVisible() {
 				color = a.palette.Text
 			}
-			titleRow := ui.Row(c).MinWidth(0).Shrink(1).Height(activityHeaderHeight).AlignItems(ui.Center).Gap(8)
+			titleRow := ui.Row(c).MinWidth(0).Shrink(1).Height(headerHeight).AlignItems(ui.Center).Gap(8)
 			if working && !status.retry && *open {
 				titleRow.Draw(func(p *ui.Painter, bounds ui.Rect) {
-					a.activityStem(p, bounds.X+activityTrunkX, bounds.Y+activityHeaderHeight/2+6, activityHeaderHeight/2-6)
+					a.activityStem(p, bounds.X+activityTrunkX, bounds.Y+headerHeight/2+6, headerHeight/2-6)
 				})
 			}
 			titleRow.Children(func() {
@@ -417,24 +430,25 @@ func (a *App) activityShimmerInk(c *ui.Context, el ui.Element, title string, pha
 // use, and the file name opens the file itself. No disclosure key, chevron or
 // detail viewport belongs to it.
 func (a *App) activityReadItem(c *ui.Context, id string, block contracts.Block, continues bool, motion activityRowMotion) {
+	rowHeight := activityRowHeightFor(c)
 	tool := block.Tool
 	color := a.palette.Muted
 	if tool.Failed() {
 		color = a.palette.Danger
 	}
 	root := ui.Column(c.Key(id)).FillWidth()
-	root.Draw(func(p *ui.Painter, r ui.Rect) { a.activityRail(p, r, continues, motion) })
+	root.Draw(func(p *ui.Painter, r ui.Rect) { a.activityRail(p, r, continues, motion, rowHeight) })
 	root.Children(func() {
 		row := ui.Row(c).FillWidth().Justify(ui.Start).Label(tr(c, "Read") + ": " + tool.Path)
 		if motion.settled {
-			row.Height(activityRowHeight).AlignItems(ui.Center)
+			row.Height(rowHeight).AlignItems(ui.Center)
 		} else {
-			row.Height(activityRowHeight*motion.progress).ClipY().AlignItems(ui.Start).
+			row.Height(rowHeight*motion.progress).ClipY().AlignItems(ui.Start).
 				Opacity(motion.content).Margin(activityRevealLift*(1-motion.content), 0, 0, 0)
 		}
 		row.Children(func() {
-			a.activityRowIcon(c, "document", color)
-			ui.Row(c).Grow(1).MinWidth(0).Height(activityRowHeight).Margin(0, 0, 0, activityTextGap).AlignItems(ui.Center).Gap(8).TextColor(color).Children(func() {
+			a.activityRowIcon(c, "document", color, rowHeight)
+			ui.Row(c).Grow(1).MinWidth(0).Height(rowHeight).Margin(0, 0, 0, activityTextGap).AlignItems(ui.Center).Gap(8).TextColor(color).Children(func() {
 				ui.Text(c, tr(c, "Read")).FontSize(design.TextSize(c, design.TextBase)).LineHeight(1.5).TextColor(color).SingleLine().Shrink(0)
 				a.activityFileBadge(c, "activity-file:"+id, tool.Path, color)
 				if summary := activityReadSummary(c, *tool); summary != "" {
@@ -446,18 +460,18 @@ func (a *App) activityReadItem(c *ui.Context, id string, block contracts.Block, 
 }
 
 // activityRail fills one activity row's share of the tree, settled or growing.
-func (a *App) activityRail(p *ui.Painter, r ui.Rect, continues bool, motion activityRowMotion) {
+func (a *App) activityRail(p *ui.Painter, r ui.Rect, continues bool, motion activityRowMotion, rowHeight float32) {
 	if motion.settled {
-		p.FillPath(activityRailPath(r.X, r.Y, r.H, continues), a.activityInk(.12))
+		p.FillPath(activityRailPath(r.X, r.Y, r.H, continues, rowHeight), a.activityInk(.12))
 		return
 	}
-	p.FillPath(activityRailRevealPath(r.X, r.Y, r.H, continues, motion.incoming, motion.content, motion.continuation), a.activityInk(.12))
+	p.FillPath(activityRailRevealPath(r.X, r.Y, r.H, continues, motion.incoming, motion.content, motion.continuation, rowHeight), a.activityInk(.12))
 }
 
 // activityRowIcon places a row's icon in the shared tree gutter.
-func (a *App) activityRowIcon(c *ui.Context, glyph string, color ui.Color) {
-	ui.Box(c).Width(activityGutter).Height(activityRowHeight).Shrink(0).Children(func() {
-		ui.Row(c).Absolute().Left(activityIconLeft).Top(8).Size(activityIconSize, activityIconSize).TextColor(color).Children(func() { icon(c, glyph, activityIconSize) })
+func (a *App) activityRowIcon(c *ui.Context, glyph string, color ui.Color, rowHeight float32) {
+	ui.Box(c).Width(activityGutter).Height(rowHeight).Shrink(0).Children(func() {
+		ui.Row(c).Absolute().Left(activityIconLeft).Top(max(0, (rowHeight-activityIconSize)/2)).Size(activityIconSize, activityIconSize).TextColor(color).Children(func() { icon(c, glyph, activityIconSize) })
 	})
 }
 
@@ -484,6 +498,7 @@ func firstLine(text string) string {
 }
 
 func (a *App) activityItem(c *ui.Context, id string, block contracts.Block, continues, live bool, motion activityRowMotion) {
+	rowHeight := activityRowHeightFor(c)
 	if block.Tool != nil && block.Tool.Category() == contracts.ToolReadFile {
 		a.activityReadItem(c, id, block, continues, motion)
 		return
@@ -508,10 +523,10 @@ func (a *App) activityItem(c *ui.Context, id string, block contracts.Block, cont
 	}
 	root.Draw(func(p *ui.Painter, r ui.Rect) {
 		if motion.settled {
-			p.FillPath(activityRailPath(r.X, r.Y, r.H, continues), a.activityInk(.12))
+			p.FillPath(activityRailPath(r.X, r.Y, r.H, continues, rowHeight), a.activityInk(.12))
 			return
 		}
-		p.FillPath(activityRailRevealPath(r.X, r.Y, r.H, continues, motion.incoming, motion.content, motion.continuation), a.activityInk(.12))
+		p.FillPath(activityRailRevealPath(r.X, r.Y, r.H, continues, motion.incoming, motion.content, motion.continuation, rowHeight), a.activityInk(.12))
 	})
 	root.Children(func() {
 		parts := ui.CollapsibleBaseWithAnimation(c.Key("activity-item-toggle:"+id), open, activityFoldAnimation)
@@ -545,19 +560,19 @@ func (a *App) activityItem(c *ui.Context, id string, block contracts.Block, cont
 		}
 		trigger := parts.Trigger.FillWidth().Justify(ui.Start).Label(accessibleLabel)
 		if motion.settled {
-			trigger.Height(activityRowHeight).AlignItems(ui.Center)
+			trigger.Height(rowHeight).AlignItems(ui.Center)
 		} else {
 			// The row grows in while its content fades and lifts with the
 			// branch leg of the slower connector draw.
-			trigger.Height(activityRowHeight*motion.progress).ClipY().AlignItems(ui.Start).
+			trigger.Height(rowHeight*motion.progress).ClipY().AlignItems(ui.Start).
 				Opacity(motion.content).Margin(activityRevealLift*(1-motion.content), 0, 0, 0)
 		}
 		trigger.OnClick(a.manualActivityFold(c, id, open, strings.TrimSuffix(id, ":"+block.ID)))
 		trigger.Children(func() {
-			ui.Box(c).Width(activityGutter).Height(activityRowHeight).Shrink(0).Children(func() {
-				ui.Row(c).Absolute().Left(activityIconLeft).Top(8).Size(activityIconSize, activityIconSize).TextColor(color).Children(func() { icon(c, glyph, activityIconSize) })
+			ui.Box(c).Width(activityGutter).Height(rowHeight).Shrink(0).Children(func() {
+				ui.Row(c).Absolute().Left(activityIconLeft).Top(max(0, (rowHeight-activityIconSize)/2)).Size(activityIconSize, activityIconSize).TextColor(color).Children(func() { icon(c, glyph, activityIconSize) })
 			})
-			ui.Row(c).Grow(1).MinWidth(0).Height(activityRowHeight).Margin(0, 0, 0, activityTextGap).AlignItems(ui.Center).Gap(8).TextColor(color).Children(func() {
+			ui.Row(c).Grow(1).MinWidth(0).Height(rowHeight).Margin(0, 0, 0, activityTextGap).AlignItems(ui.Center).Gap(8).TextColor(color).Children(func() {
 				text := color
 				if trigger.Hovered() && (block.Tool == nil || !block.Tool.Failed()) &&
 					(block.Hook == nil || block.Hook.Status != "failed" && block.Hook.Status != "blocked") {
@@ -826,22 +841,22 @@ func activityChevron(p *ui.Painter, x, y, size, progress float32, color ui.Color
 
 // The source unions clockwise 1px ribbons to avoid double-alpha intersections.
 // FillPath's nonzero contour fill gives the same single contribution at forks.
-func activityRailPath(x, y, height float32, continues bool) *ui.Path {
-	return activityRailRevealPath(x, y, height, continues, 1, 1, 1)
+func activityRailPath(x, y, height float32, continues bool, rowHeight float32) *ui.Path {
+	return activityRailRevealPath(x, y, height, continues, 1, 1, 1, rowHeight)
 }
 
 // activityRailRevealPath draws the trunk, bend and branch ribbons
 // progressively: incoming grows the trunk to the bend, continuation extends
 // it toward the next arrival, and branch reveals the elbow and tip by
 // distance along their path, so a changing branch length never speeds up.
-func activityRailRevealPath(x, y, height float32, continues bool, incoming, branch, continuation float32) *ui.Path {
+func activityRailRevealPath(x, y, height float32, continues bool, incoming, branch, continuation, rowHeight float32) *ui.Path {
 	var path ui.Path
 	trunk := float32(math.Floor(float64(x+activityTrunkX))) + .5
-	bendY := y + activityRowHeight/2 - activityBend
+	bendY := y + rowHeight/2 - activityBend
 	if incoming > 0 {
-		bottom := y + (activityRowHeight/2-activityBend)*incoming
+		bottom := y + (rowHeight/2-activityBend)*incoming
 		if incoming >= 1 && continues && continuation > 0 {
-			bottom = bendY + max(height-(activityRowHeight/2-activityBend), 0)*continuation
+			bottom = bendY + max(height-(rowHeight/2-activityBend), 0)*continuation
 		}
 		activityRibbon(&path, [][2]float32{{trunk, y}, {trunk, bottom}})
 	}

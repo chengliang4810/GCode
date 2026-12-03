@@ -78,9 +78,11 @@ func (a *App) nativeComposerSurface(c *ui.Context, p composerSurfaceProps) {
 	controlWidth = min(controlWidth, width*.45)
 	font := ui.Font{Family: design.Font(a.state.Settings.Appearance.Font), Size: design.TextSize(c, design.TextBase)}
 	lineHeight := font.Size * 1.625
-	compactHeight := composerCompactHeight - 2
-	// Center the line in the fixed single-row box. Fixed 12 px top/bottom
-	// padding leaves too little room once the interface font reaches 16 px.
+	controlHeight := composerControlHeight(c)
+	compactHeight := max(composerCompactHeight-2, lineHeight, controlHeight+8)
+	// Center the line in the compact box while keeping the box at least as
+	// tall as the effective line height. The system text scale can be larger
+	// than the historical 14px single-row geometry.
 	compactPaddingY := max(0, (compactHeight-lineHeight)/2)
 	displayText := prompt.doc.Text().String()
 	if layout.hasDisplayText && layout.committedText == *p.draft {
@@ -99,10 +101,12 @@ func (a *App) nativeComposerSurface(c *ui.Context, p composerSurfaceProps) {
 	if p.hero {
 		inputFloor = 76
 	}
+	inputFloor = max(inputFloor, lineHeight+20)
 	inputHeight := min(260, max(inputFloor, prompt.state.ContentHeight+20))
-	natural := composerCompactHeight + 2
+	actionSpace := max(composerActionsHeight, controlHeight+8)
+	natural := compactHeight + 2
 	if expanded {
-		natural = inputHeight + composerActionsHeight + 2
+		natural = inputHeight + actionSpace + 2
 	}
 	morph := p.handoff.Amount > 0 && p.handoff.Height > 0
 	var geometry composerMorphGeometry
@@ -211,7 +215,7 @@ func (a *App) nativeComposerSurface(c *ui.Context, p composerSurfaceProps) {
 				*p.focusPending = false
 			}
 			if expanded && !morph {
-				ui.Box(c.Key("action-space")).Height(composerActionsHeight).Shrink(0)
+				ui.Box(c.Key("action-space")).Height(actionSpace).Shrink(0)
 			}
 			c.Key(p.keyPrefix + "attach")
 			attach := ui.ButtonBase(c).Absolute().Left(inset).Bottom(actionBottom+2).Size(28, 28).Radius(14).Label(tr(c, p.attachLabel)).Tooltip(tr(c, p.attachLabel)).Center().TextColor(a.palette.Muted)
@@ -219,7 +223,7 @@ func (a *App) nativeComposerSurface(c *ui.Context, p composerSurfaceProps) {
 				attach.Background(a.palette.Hover)
 			}
 			attach.Children(func() { icon(c, "paperclip", 18) }).OnClick(p.onChooseAttach)
-			ui.Row(c.Key("controls")).Bind(&layout.controls).Absolute().Right(inset + 28 + 8).Bottom(actionBottom).Height(32).MinWidth(0).MaxWidth(width * .45).Gap(4).AlignItems(ui.Center).Children(func() {
+			ui.Row(c.Key("controls")).Bind(&layout.controls).Absolute().Right(inset + 28 + 8).Bottom(actionBottom).Height(controlHeight).MinWidth(0).MaxWidth(width * .45).Gap(4).AlignItems(ui.Center).Children(func() {
 				p.controls.modelTrigger(c)
 				p.controls.reasoningTrigger(c)
 			})

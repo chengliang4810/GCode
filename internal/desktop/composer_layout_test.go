@@ -163,10 +163,12 @@ func TestComposerCompactHasNoVerticalOverflow(t *testing.T) {
 				a := testApp(t, "default")
 				a.palette = design.Palette("rcode", dark)
 				var surface ui.Rect
+				var actionSpace float32
 				tt := ui.NewTester(func(c *ui.Context) {
 					theme := a.palette.UI()
 					theme.FontSize = size
 					c.SetTheme(theme)
+					actionSpace = max(composerActionsHeight, composerControlHeight(c)+8)
 					c.Root().Background(theme.Background).TextColor(theme.Text)
 					ui.Column(c).Width(1200).Children(func() {
 						a.nativeComposerSurface(c, composerSurfaceProps{
@@ -189,8 +191,12 @@ func TestComposerCompactHasNoVerticalOverflow(t *testing.T) {
 					tt.Frame()
 					input, ok := tt.Find("Draft")
 					long := strings.Contains(text, "\n")
+					wantSurface := float32(49)
+					if long {
+						wantSurface = 260 + actionSpace + 2
+					}
 					if !ok || (!long && (input.H != 47 || surface.H != 49)) ||
-						(long && (input.H != 260 || surface.H != 304)) {
+						(long && (input.H != 260 || surface.H != wantSurface)) {
 						t.Fatalf("unexpected draft geometry (long=%v length=%d): surface=%+v input=%+v", long, len(text), surface, input)
 					}
 					// The editor paints its scrollbar in this otherwise empty
