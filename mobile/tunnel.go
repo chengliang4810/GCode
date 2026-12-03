@@ -26,11 +26,15 @@ import (
 // so the certificate the phone checks is the host's own; the relay could not
 // read the session even if it wanted to.
 func tunnelDialer(target hostTarget, token string) func(ctx context.Context, network, address string) (net.Conn, error) {
+	// A transport may finish dialing after its owner's context is canceled.
+	// Capture the immutable trust configuration before any worker starts.
+	options := relayDialOptions(target.relayPassword)
+	tlsConfig := hostTLSConfig(target.serverName, target.hostSPKI)
 	return func(ctx context.Context, _, _ string) (net.Conn, error) {
 		// The tunnel has one destination, so the address net/http passes is
 		// ignored on purpose: it names the host's origin, which only the TLS
 		// name and the Host header need.
-		connection, err := relay.DialClient(ctx, target.relayURL, target.hostID, token, relayDialOptions(target.relayPassword))
+		connection, err := relay.DialClient(ctx, target.relayURL, target.hostID, token, options)
 		if err != nil {
 			return nil, describeRelayRefusal(err)
 		}
@@ -39,7 +43,7 @@ func tunnelDialer(target hostTarget, token string) func(ctx context.Context, net
 			_ = connection.Close()
 			return nil, fmt.Errorf("the relay connected but would not open a stream: %w", err)
 		}
-		secure := tls.Client(stream, hostTLSConfig(target.serverName, target.hostSPKI))
+		secure := tls.Client(stream, tlsConfig)
 		if err := secure.HandshakeContext(ctx); err != nil {
 			_ = stream.Close()
 			return nil, describeTLSFailure(err, target.serverName)
@@ -56,8 +60,10 @@ func tunnelDialer(target hostTarget, token string) func(ctx context.Context, net
 // the one request a new phone can make. The host's certificate is still checked
 // inside the tunnel, so the code travels encrypted and the relay sees nothing.
 func pairTunnelDialer(target hostTarget) func(ctx context.Context, network, address string) (net.Conn, error) {
+	options := relayDialOptions(target.relayPassword)
+	tlsConfig := hostTLSConfig(target.serverName, target.hostSPKI)
 	return func(ctx context.Context, _, _ string) (net.Conn, error) {
-		connection, err := relay.DialPair(ctx, target.relayURL, target.hostID, relayDialOptions(target.relayPassword))
+		connection, err := relay.DialPair(ctx, target.relayURL, target.hostID, options)
 		if err != nil {
 			return nil, describeRelayRefusal(err)
 		}
@@ -66,7 +72,7 @@ func pairTunnelDialer(target hostTarget) func(ctx context.Context, network, addr
 			_ = connection.Close()
 			return nil, fmt.Errorf("the relay connected but would not open a stream: %w", err)
 		}
-		secure := tls.Client(stream, hostTLSConfig(target.serverName, target.hostSPKI))
+		secure := tls.Client(stream, tlsConfig)
 		if err := secure.HandshakeContext(ctx); err != nil {
 			_ = stream.Close()
 			return nil, describeTLSFailure(err, target.serverName)
