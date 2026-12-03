@@ -59,8 +59,16 @@ func transcriptPositions(rows []transcriptRow, activeTurn string) (positions []t
 	if working >= 0 {
 		pos := positions[working]
 		pos.working = true
-		copy(positions[working:], positions[working+1:])
-		positions[len(positions)-1] = pos
+		// Keep the running header at the end of its reply without moving it
+		// past later messages, such as a user steering the current turn.
+		end := working
+		for end+1 < len(positions) && positions[end+1].entry == pos.entry {
+			end++
+		}
+		pos.last = positions[end].last
+		positions[end].last = false
+		copy(positions[working:end], positions[working+1:end+1])
+		positions[end] = pos
 	}
 	return positions, streamingText
 }
@@ -202,24 +210,11 @@ func (a *app) workingDisplay(c *ui.Context, status conversationStatus) mobileWor
 
 func drawWorkingContent(c *ui.Context, k tokens, display mobileWorkingDisplay) {
 	if !display.retry {
-		workingIndicator(c)
+		workingIndicator(c.Key("working-indicator"))
 	}
 	ui.Text(c.Key("working-caption"), display.caption).FontSize(k.Body).TextColor(k.Muted).MinWidth(0).Shrink(1).SingleLine()
 	if display.elapsed != "" {
 		ui.Text(c.Key("working-elapsed"), display.elapsed).FontSize(k.Caption).TextColor(k.Muted).
 			FontFeatures("tnum").SingleLine().Shrink(0)
 	}
-}
-
-func workingIndicator(c *ui.Context) {
-	colors := [...]ui.Color{ui.Hex("#B6D3EF"), ui.Hex("#EDB185"), ui.Hex("#F888A0")}
-	ui.Column(c).Shrink(0).Gap(1.25).AccessHidden(true).Children(func() {
-		for range 3 {
-			ui.Row(c).Gap(1.25).Children(func() {
-				for _, color := range colors {
-					ui.Box(c).Size(2.5, 2.5).Radius(1.25).Background(color)
-				}
-			})
-		}
-	})
 }

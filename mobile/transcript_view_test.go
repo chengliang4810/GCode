@@ -1,0 +1,160 @@
+package main
+
+import (
+	"image/color"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"gcode/internal/contracts"
+	"gcode/internal/i18n"
+	"gcode/internal/transcript"
+)
+
+func TestTranscriptActivityIndicatorAnimatesWithoutRelayout(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		width  int
+		dark   bool
+		reduce bool
+	}{
+		{name: "narrow light", width: 320},
+		{name: "wide dark", width: 680, dark: true},
+		{name: "reduced motion", width: 320, reduce: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const command = "go test ./..."
+			const caption = command + "…"
+			start := time.Unix(100, 0)
+			a := newApp()
+			a.language, a.screen, a.openSession = i18n.English, screenTranscript, "s1"
+			tool := &contracts.ToolCall{ID: "call", Kind: contracts.ToolExec, Command: command, Status: "running"}
+			blocks := []contracts.Block{{ID: "tool", Kind: "tool", Tool: tool}}
+			a.link.mirror.state = contracts.Snapshot{
+				Sessions: []contracts.Session{{ID: "s1", Title: "Build"}},
+				Runs: []contracts.Run{{
+					ID: "turn", SessionID: "s1", Status: contracts.RunStatusRunning, StartedAt: start,
+				}},
+				Messages: map[string][]contracts.Message{"s1": {{
+					ID: "reply", TurnID: "turn", Role: "assistant", Streaming: true, Blocks: blocks,
+				}}},
+			}
+			builds := 0
+			tt := ui.NewTesterWith(func(c *ui.Context) {
+				builds++
+				a.view(c)
+			}, tc.width, 800, ui.TesterOptions{
+				Now: start, Dark: tc.dark, Preferences: ui.Preferences{ReduceMotion: tc.reduce},
+			})
+			label := a.t("Activity status") + ": " + caption
+			header, ok := tt.AccessByRole(ui.RoleDisclosure, label)
+			if !ok {
+				t.Fatalf("missing live activity header: %v", tt.Texts())
+			}
+			captionBounds, ok := tt.Find(caption)
+			if !ok {
+				t.Fatalf("missing working caption: %v", tt.Texts())
+			}
+			elapsedBounds, ok := tt.Find("0s")
+			if !ok {
+				t.Fatalf("missing initial duration: %v", tt.Texts())
+			}
+			before := activityIndicatorPixels(tt, header.Bounds)
+			if !hasActivityIndicatorInk(before) {
+				t.Fatal("the running disclosure has no colored indicator")
+			}
+			initialBuilds := builds
+			tt.Advance(250 * time.Millisecond)
+			after := activityIndicatorPixels(tt, header.Bounds)
+			if (before != after) == tc.reduce {
+				t.Fatalf("indicator pixels changed = %v with reduced motion = %v", before != after, tc.reduce)
+			}
+			if builds != initialBuilds {
+				t.Fatalf("animation rebuilt the transcript %d times", builds-initialBuilds)
+			}
+			tt.Advance(750 * time.Millisecond)
+			if got, found := tt.Find("1s"); !found || got != elapsedBounds {
+				t.Fatalf("duration after one second = %+v, found %v, want %+v", got, found, elapsedBounds)
+			}
+			if got, found := tt.Find(caption); !found || got != captionBounds {
+				t.Fatalf("animation moved the caption: got %+v, want %+v", got, captionBounds)
+			}
+			if got, found := tt.AccessByRole(ui.RoleDisclosure, label); !found || got.Bounds != header.Bounds {
+				t.Fatalf("animation moved the disclosure: got %+v, want %+v", got.Bounds, header.Bounds)
+			}
+
+			tool.Status = "completed"
+			a.link.mirror.state.Runs[0].Status = contracts.RunStatusCompleted
+			a.link.mirror.state.Messages["s1"][0].Streaming = false
+			tt.Frame()
+			summary := transcript.SummaryLabel(a.language, contracts.SummarizeActivity(blocks))
+			settled, ok := tt.AccessByRole(ui.RoleDisclosure, a.t("Activity: ")+summary)
+			summaryBounds, found := tt.Find(summary)
+			if !ok || !found || summaryBounds.X >= captionBounds.X {
+				t.Fatalf("settled activity retained the indicator slot or lost its summary: %v", tt.Texts())
+			}
+			settledPixels := activityIndicatorPixels(tt, settled.Bounds)
+			tt.Advance(250 * time.Millisecond)
+			if got := activityIndicatorPixels(tt, settled.Bounds); got != settledPixels {
+				t.Fatal("settled activity still animates")
+			}
+		})
+	}
+}
+
+// Read the leading 10 DIP slot of the disclosure independently of its label.
+func activityIndicatorPixels(tt *ui.Tester, header ui.Rect) [100]color.RGBA {
+	img := tt.Image()
+	left, top := int(header.X), int(header.Y+(header.H-10)/2)
+	var pixels [100]color.RGBA
+	for y := range 10 {
+		for x := range 10 {
+			pixels[y*10+x] = img.RGBAAt(left+x, top+y)
+		}
+	}
+	return pixels
+}
+
+func hasActivityIndicatorInk(pixels [100]color.RGBA) bool {
+	for _, pixel := range pixels {
+		if max(pixel.R, pixel.G, pixel.B)-min(pixel.R, pixel.G, pixel.B) >= 12 {
+			return true
+		}
+	}
+	return false
+}
+
+func TestTranscriptActivityStaysBeforeLaterUserMessage(t *testing.T) {
+	const steering = "Please check the tests too."
+	const narration = "The first check passed."
+	const caption = "Waiting for the model…"
+	a := newApp()
+	a.language, a.screen, a.openSession = i18n.English, screenTranscript, "s1"
+	a.link.mirror.state = contracts.Snapshot{
+		Sessions: []contracts.Session{{ID: "s1", Title: "Build"}},
+		Runs:     []contracts.Run{{ID: "turn", SessionID: "s1", Status: contracts.RunStatusRunning}},
+		Messages: map[string][]contracts.Message{"s1": {
+			{ID: "reply", Role: "assistant", TurnID: "turn", Streaming: true, Blocks: []contracts.Block{
+				{ID: "tool", Kind: "tool", Tool: &contracts.ToolCall{
+					ID: "call", Kind: contracts.ToolExec, Command: "go test ./...", Status: "running",
+				}},
+				textBlock("progress", narration),
+				{ID: "todos", Kind: "todo", Todos: []contracts.Todo{{Text: "Check tests"}}},
+			}},
+			{ID: "steering", Role: "user", TurnID: "turn", Blocks: []contracts.Block{textBlock("body", steering)}},
+		}},
+	}
+	tt := build(t, a)
+	header, headerOK := tt.AccessByRole(ui.RoleDisclosure, a.t("Activity status")+": "+caption)
+	before, beforeOK := tt.Find(narration)
+	after, afterOK := tt.Find(steering)
+	prompt, promptOK := tt.AccessByRole(ui.RoleDisclosure, a.t("Todo")+": 0/1")
+	if !headerOK || !beforeOK || !afterOK || !promptOK {
+		t.Fatalf("missing transcript rows: %v", tt.Texts())
+	}
+	if !(before.Y < header.Bounds.Y && header.Bounds.Y < prompt.Bounds.Y && prompt.Bounds.Y < after.Y) {
+		t.Fatalf("want narration, activity, prompts, then steering; y = %g, %g, %g, %g",
+			before.Y, header.Bounds.Y, prompt.Bounds.Y, after.Y)
+	}
+}
