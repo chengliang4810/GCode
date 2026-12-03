@@ -21,6 +21,7 @@ const (
 	conversationModel
 	conversationUsage
 	conversationReasoning
+	conversationBranchPicker
 )
 
 type conversationPanelState struct {
@@ -32,6 +33,7 @@ type conversationPanelState struct {
 	notice    string
 	busy      bool
 	panelID   uint64
+	branch    conversationBranchState
 }
 
 func (a *app) conversationHeader(c *ui.Context, k tokens, back bool) {
@@ -79,7 +81,12 @@ func (a *app) openConversationPanel(kind conversationPanel) {
 	if session.TitlePlaceholder {
 		title = ""
 	}
+	pending := a.chatPanel.branch.pending
+	if pending != nil && pending.owner != a.link {
+		pending = nil
+	}
 	a.chatPanel = conversationPanelState{
+		branch:    conversationBranchState{pending: pending},
 		open:      true,
 		kind:      kind,
 		owner:     a.link,
@@ -95,7 +102,10 @@ func (a *app) conversationSheet(c *ui.Context, k tokens) {
 	if p.owner != a.link || p.sessionID != a.openSession || a.screen != screenTranscript {
 		p.open = false
 	}
-	labels := [...]string{"Conversation actions", "Add files", "Rename", "Archive conversation", "Select model", "Context usage", "Reasoning effort"}
+	labels := [...]string{
+		"Conversation actions", "Add files", "Rename", "Archive conversation",
+		"Select model", "Context usage", "Reasoning effort", "Branch chat",
+	}
 	title := a.t(labels[p.kind])
 	_, height := c.Size()
 	_, _, safeBottom, _ := c.SafeArea()
@@ -103,6 +113,11 @@ func (a *app) conversationSheet(c *ui.Context, k tokens) {
 	rows := float32(2)
 	if p.kind == conversationMore {
 		rows = 5
+		if session, ok := a.link.session(p.sessionID); ok && canBranchConversation(session) {
+			rows++
+		}
+	} else if p.kind == conversationBranchPicker && p.branch.pending != nil {
+		rows++
 	} else if p.open && p.kind == conversationModel {
 		rows = float32(min(7, max(1, len(a.link.composerModels()))))
 	} else if p.open && p.kind == conversationReasoning {
@@ -171,6 +186,8 @@ func (a *app) conversationSheetContent(c *ui.Context, k tokens) {
 		if p.notice != "" {
 			cardNote(c, k, p.notice, k.Danger)
 		}
+	case conversationBranchPicker:
+		a.branchPickerRows(c, k, session, online)
 	case conversationArchive:
 		ui.Text(c, a.t("Archive this conversation?"))
 		actionButton(c.Key("conversation-archive-confirm"), k, actionOptions{Label: a.t("Archive"), Primary: true, Disabled: !online || p.busy, OnClick: func() {
@@ -181,6 +198,13 @@ func (a *app) conversationSheetContent(c *ui.Context, k tokens) {
 		}
 	default:
 		row("new", "pen", "New conversation", func() { p.open = false; a.createForProject(session.ProjectID) })
+		if canBranchConversation(session) {
+			cardRow(c.Key("conversation-branch"), k, cardRowOptions{
+				Glyph: icon("git-branch"), Label: a.t("Branch chat"), Chevron: true,
+				Disabled: !online || p.branch.pending != nil,
+				OnClick:  func() { a.openConversationPanel(conversationBranchPicker) },
+			})
+		}
 		row("browse", "folder", "Browse project files", openWorkspace)
 		pin, label := !session.Pinned, "Pin"
 		if session.Pinned {

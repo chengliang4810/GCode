@@ -1,0 +1,191 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"gcode/internal/contracts"
+	"gcode/internal/remote"
+)
+
+const (
+	branchCurrent = iota
+	branchWorktree
+	branchTargetCount
+)
+
+type conversationBranchState struct {
+	pending *conversationBranchRequest
+	// Reuse the logical creation ID when retrying either choice in this sheet,
+	// in case the host created the branch but its response was lost.
+	requestIDs [branchTargetCount]string
+}
+
+type conversationBranchRequest struct {
+	owner   *link
+	client  *remote.Client
+	panelID uint64
+	command contracts.Command
+}
+
+func canBranchConversation(session contracts.Session) bool {
+	return session.ID != "" && !session.Archived && session.TopLevel()
+}
+
+func (l *link) branchHasWorktreeChoice(projectID string) bool {
+	if projectID == "" {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, project := range l.mirror.state.Projects {
+		if project.ID == projectID {
+			return project.GitDetected
+		}
+	}
+	return false
+}
+
+func (a *app) branchPickerRows(c *ui.Context, k tokens, session contracts.Session, online bool) {
+	p := &a.chatPanel
+	panelID := p.panelID
+	busy := p.branch.pending != nil
+	disabled := busy || !online || !canBranchConversation(session)
+	cardRow(c.Key("branch-current"), k, cardRowOptions{
+		Glyph: icon("git-branch"), Label: a.t("Current checkout"), Disabled: disabled,
+		OnClick: func() { a.submitConversationBranch(panelID, branchCurrent) },
+	})
+	if a.link.branchHasWorktreeChoice(session.ProjectID) {
+		cardRow(c.Key("branch-worktree"), k, cardRowOptions{
+			Glyph: icon("folder"), Label: a.t("New worktree"), Disabled: disabled,
+			OnClick: func() { a.submitConversationBranch(panelID, branchWorktree) },
+		})
+	}
+	if busy {
+		cardNote(c.Key("branch-pending"), k, a.t("Creating…"), k.Muted)
+	}
+	if p.notice != "" {
+		cardNote(c.Key("branch-error"), k, p.notice, k.Danger)
+	}
+}
+
+func (a *app) submitConversationBranch(panelID uint64, target int) {
+	p := &a.chatPanel
+	if !a.ownsBranchPicker(panelID) || p.branch.pending != nil {
+		return
+	}
+	owner := p.owner
+	session, _ := owner.session(p.sessionID)
+	if !canBranchConversation(session) || target == branchWorktree && !owner.branchHasWorktreeChoice(session.ProjectID) {
+		return
+	}
+	owner.mu.Lock()
+	client, connection, live := owner.client, owner.conn, owner.phase == phaseLive
+	owner.mu.Unlock()
+	if !live || client == nil || connection == nil {
+		p.notice = a.describe(fail("Not connected to a host."))
+		a.repaint()
+		return
+	}
+	if p.branch.requestIDs[target] == "" {
+		p.branch.requestIDs[target] = "branch:" + rand.Text()
+	}
+	command := contracts.Command{
+		Kind: "session.branch", SessionID: session.ID, RequestID: p.branch.requestIDs[target],
+		Name: a.t("Branch of %s", sessionTitle(session)),
+	}
+	if target == branchWorktree {
+		command.Checkout = &contracts.CheckoutPlan{Kind: contracts.CheckoutNew}
+	}
+	request := &conversationBranchRequest{owner: owner, client: client, panelID: panelID, command: command}
+	p.branch.pending, p.notice = request, ""
+	a.repaint()
+	a.deviceWork(func() {
+		ctx, cancel := context.WithTimeout(connection, 30*time.Second)
+		defer cancel()
+		err := request.execute(ctx)
+		a.update(func() { a.settleConversationBranch(request, err) })
+	})
+}
+
+func (a *app) ownsBranchPicker(panelID uint64) bool {
+	p := &a.chatPanel
+	activeConversation := a.screen == screenTranscript && !a.drafting && a.openSession == p.sessionID
+	return activeConversation && p.open && p.kind == conversationBranchPicker && p.panelID == panelID && a.link == p.owner
+}
+
+func (a *app) settleConversationBranch(request *conversationBranchRequest, err error) {
+	p := &a.chatPanel
+	if p.branch.pending != request {
+		return
+	}
+	p.branch.pending = nil
+	if !a.ownsBranchPicker(request.panelID) {
+		return
+	}
+	if err == nil {
+		var id string
+		id, err = request.result()
+		if id != "" {
+			p.open = false
+			a.open(id)
+			return
+		}
+		if err == nil {
+			err = fail("The new conversation is no longer available.")
+		}
+	}
+	p.notice = a.describe(err)
+	a.repaint()
+}
+
+func (r *conversationBranchRequest) execute(ctx context.Context) error {
+	if id, err := r.result(); id != "" || err != nil {
+		return err
+	}
+	commandErr := r.client.Execute(ctx, r.command)
+	// The existing subscription can publish the row before the command response.
+	// Wait for it without issuing more network requests or changing the scope.
+	ticker := time.NewTicker(50 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if id, err := r.result(); id != "" || err != nil {
+			return err
+		}
+		if commandErr != nil {
+			return commandErr
+		}
+		select {
+		case <-ctx.Done():
+			if ctx.Err() == context.Canceled {
+				return fail("Not connected to a host.")
+			}
+			return fail("The host did not answer with the new conversation.")
+		case <-ticker.C:
+		}
+	}
+}
+
+func (r *conversationBranchRequest) result() (string, error) {
+	l := r.owner
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.client != r.client {
+		return "", fail("Not connected to a host.")
+	}
+	for _, session := range l.mirror.state.Sessions {
+		if session.ID == "" || session.ID == r.command.SessionID || !session.TopLevel() {
+			continue
+		}
+		if session.CreationRequestID == r.command.RequestID {
+			if session.Archived {
+				return "", fail("The new conversation is no longer available.")
+			}
+			return session.ID, nil
+		}
+	}
+	return "", nil
+}
