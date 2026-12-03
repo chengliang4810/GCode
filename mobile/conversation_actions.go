@@ -19,21 +19,25 @@ const (
 	chatQueueItem
 	chatQueueEdit
 	chatAgents
+	chatEditMessage
 )
 
 type chatActionState struct {
-	owner            *link
-	sessionID        string
-	sheet            *chatActionSheet
-	retrying         bool
-	acceptedRetryRun string
-	movingDrafts     map[*conversationNavigation]bool
+	owner               *link
+	sessionID           string
+	sheet               *chatActionSheet
+	retrying            bool
+	acceptedRetryRun    string
+	acceptedEditMessage string
+	movingDrafts        map[*conversationNavigation]bool
 }
 
 type chatActionSheet struct {
 	open     bool
 	kind     chatActionPanel
 	queuedID string
+	edit     messageEditTarget
+	request  contracts.SendRequest
 	text     string
 	busy     bool
 	notice   string
@@ -98,6 +102,10 @@ func (a *app) conversationActionSheet(c *ui.Context, k tokens) {
 	}
 	if a.screen != screenTranscript || state.sessionID == "" {
 		panel.open = false
+		return
+	}
+	if panel.kind == chatEditMessage {
+		a.messageEditSheet(c, k, state, panel)
 		return
 	}
 	var queue []contracts.QueuedMessage

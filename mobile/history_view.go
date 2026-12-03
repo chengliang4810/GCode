@@ -20,8 +20,10 @@ func (a *app) transcriptHistoryView(c *ui.Context, k tokens, navigation *convers
 			status.Duration = 0
 		}
 	}
+	editTarget := a.link.editableTurnTarget(a.openSession)
 	count := len(positions)
-	if a.notice != "" || working.caption != "" && !runningHeader || status.Duration > 0 || status.TokensKnown || status.SpeedKnown || a.link.retryableConversationRun(a.openSession) != "" {
+	if a.notice != "" || working.caption != "" && !runningHeader || status.Duration > 0 || status.TokensKnown ||
+		status.SpeedKnown || editTarget.messageID != "" || a.link.retryableConversationRun(a.openSession) != "" {
 		count++
 	}
 	showHistoryState := len(rows) == 0 || history.loading || history.unavailable
@@ -75,6 +77,7 @@ func (a *app) transcriptHistoryView(c *ui.Context, k tokens, navigation *convers
 				}
 				a.statusLines(c, k, status, working, runningHeader)
 				a.conversationRecovery(c, k)
+				a.messageEditEntry(c, k, editTarget)
 				return
 			}
 			pos := positions[index]

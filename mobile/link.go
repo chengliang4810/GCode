@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -862,6 +863,7 @@ func (l *link) send(ctx context.Context, sessionID, text string, session contrac
 		ProjectID: session.ProjectID,
 		Send: &contracts.SendRequest{
 			SessionID:      sessionID,
+			RequestID:      "mobile:" + rand.Text(),
 			Text:           text,
 			DeviceID:       session.DeviceID,
 			Branch:         session.Branch,
