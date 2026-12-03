@@ -139,6 +139,9 @@ go build ./mobile
 # Android APK（需要 SDK + NDK + JDK；输出在 build/mobile/）
 go tool mygo build -platform android/arm64 ./mobile
 
+# iOS 模拟器应用（需要 macOS + Xcode）
+go tool mygo build -platform ios/simulator ./mobile
+
 # 真机门禁（先判准入，再装包测）
 go run ./scripts/mobile-frame-gate -seconds 20 -out docs/investigations/<主题>/evidence/frame-gate.json
 
@@ -152,6 +155,10 @@ adb shell "am start -a android.intent.action.VIEW \
 adb shell "am start -a android.intent.action.VIEW \
   -d 'gcode://connect?host=https%3A%2F%2F<host>%3A27655&code=<CODE>' dev.gcode.mobile"
 ```
+
+Android 和 iOS 的启动器图标由 `mobile/mygo.json` 的 `icon` 指向桌面共用的
+`internal/assets/branding/app-icon.png`。MyGo 打包时为 Android 生成各密度的图标，
+为 iOS 生成不带透明通道的 `AppIcon`。
 
 `mygo dev -platform android ./mobile` 可在真机/模拟器上带热重载运行（功能链路可用模拟器，
 帧率不行）。门禁的 `gfxinfo` 入口在真机上拿不到数，切到 `SurfaceFlinger --latency`

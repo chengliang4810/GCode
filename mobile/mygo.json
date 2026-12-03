@@ -5,6 +5,7 @@
   "version": "0.0.10",
   "main": ".",
   "out": "../build/mobile",
+  "icon": "../internal/assets/branding/app-icon.png",
   "urlSchemes": ["gcode"],
   "android": {
     "permissions": ["INTERNET", "ACCESS_NETWORK_STATE"],
