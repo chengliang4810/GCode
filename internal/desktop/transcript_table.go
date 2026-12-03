@@ -78,7 +78,7 @@ func (a *App) transcriptTableBlock(c *ui.Context, document *parser.Document, ind
 		state.source = source
 		c.After(time.Millisecond)
 	}
-	windowWidth, _ := c.Size()
+	windowWidth, windowHeight := c.Size()
 	width := bounds.W
 	if width <= 0 {
 		width = max(64, min(736, windowWidth-64))
@@ -143,6 +143,31 @@ func (a *App) transcriptTableBlock(c *ui.Context, document *parser.Document, ind
 					a.transcriptTableRows(c, table, widths, true, &state.rows)
 				})
 			})
+			ui.Overlay(c, func() {
+				actions := ui.Row(c.Key(state.key("table-actions"))).Absolute()
+				if !root.Hovered() && !root.FocusWithin() && !actions.Hovered() && !actions.FocusWithin() && !state.downloadOpen {
+					return
+				}
+				frameBounds := state.frame.Bounds(c)
+				if frameBounds.W <= 0 {
+					return
+				}
+				controls := design.Controls()
+				toolbarHeight := max(controls.ButtonHeight, design.TextSize(c, controls.FontSize)*1.5+2*controls.ButtonPaddingY) + 2*controls.BorderWidth
+				bottom := frameBounds.Y + frameBounds.H
+				// Keep the toolbar outside the table even when its top is near
+				// the window edge, where AttachTo could flip or clamp it.
+				if frameBounds.Y < toolbarHeight && windowHeight-bottom >= toolbarHeight {
+					actions.Top(bottom)
+				} else {
+					actions.Bottom(windowHeight - frameBounds.Y)
+				}
+				actions.Right(windowWidth-frameBounds.X-frameBounds.W).
+					AlignItems(ui.Center).Padding(0, 2).Radius(controls.ButtonRadius).
+					Border(controls.BorderWidth, a.palette.Border).Background(a.palette.Card).Children(func() {
+					a.transcriptTableActions(c, table, state, widths, drawWidth)
+				})
+			})
 			a.tableEdgeShadows(frame, state.scroll.X, state.scroll.MaxX)
 			sticky, y := a.tableStickyScrollbar(c, state)
 			sticky = sticky && !a.nestedMarkdownTable
@@ -159,14 +184,6 @@ func (a *App) transcriptTableBlock(c *ui.Context, document *parser.Document, ind
 				}
 			}
 		})
-		if root.Hovered() || root.FocusWithin() || state.downloadOpen {
-			controls := design.Controls()
-			ui.Row(c.Key("table-actions")).Absolute().Top(2).Right(2).ZIndex(1).
-				AlignItems(ui.Center).Padding(0, 2).Radius(controls.ButtonRadius).
-				Border(controls.BorderWidth, a.palette.Border).Background(a.palette.Card).Children(func() {
-				a.transcriptTableActions(c, table, state, widths, width)
-			})
-		}
 	})
 	a.transcriptTablePreview(c, table, state, natural)
 	return true

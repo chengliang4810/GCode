@@ -133,7 +133,7 @@ func TestTranscriptTableNativeActionsAndPreview(t *testing.T) {
 				c.SetTheme(app.palette.UI())
 				c.Root().Background(app.palette.Background).TextColor(app.palette.Text)
 				app.prepareTranscriptMarkdown(c)
-				ui.Column(c).Fill().Padding(24).Children(func() {
+				ui.Column(c).Fill().Padding(64, 24, 24, 24).Children(func() {
 					markdown.View(c, transcriptTableFixture, &app.md)
 					ui.Button(c, "Continue")
 				})
@@ -165,6 +165,13 @@ func TestTranscriptTableNativeActionsAndPreview(t *testing.T) {
 			zoom, zoomOK := tt.Find("Zoom in")
 			if !addOK || !downloadOK || !zoomOK || !(add.X < download.X && download.X < zoom.X) {
 				t.Fatalf("unexpected toolbar order: add=%+v download=%+v zoom=%+v", add, download, zoom)
+			}
+			if download.Y+download.H > tableFrame.Y {
+				t.Fatalf("toolbar covers table: button=%+v table=%+v", download, tableFrame)
+			}
+			tt.Move(download.X+download.W/2, download.Y+download.H/2)
+			if _, ok := tt.Find("Download"); !ok {
+				t.Fatal("toolbar disappeared when pointer entered the toolbar outside the table")
 			}
 			if err := tt.Click("Add table to conversation"); err != nil {
 				t.Fatal(err)
@@ -199,6 +206,7 @@ func TestTranscriptTableNativeActionsAndPreview(t *testing.T) {
 				math.Abs(float64(got.Y)-float64(tableFrame.H)) > 2 {
 				t.Fatalf("PNG bounds %v do not match table bounds %+v", got, tableFrame)
 			}
+			tt.Move(frame.X+frame.W/2, frame.Y+frame.H/2)
 			if err := tt.Click("Zoom in"); err != nil {
 				t.Fatal(err)
 			}
@@ -347,7 +355,7 @@ func TestTranscriptWideTableScrollAndPreviewHeader(t *testing.T) {
 		c.SetTheme(app.palette.UI())
 		c.Root().Background(app.palette.Background).TextColor(app.palette.Text)
 		app.prepareTranscriptMarkdown(c)
-		ui.Column(c).Fill().Padding(20).Children(func() {
+		ui.Column(c).Fill().Padding(64, 20, 20, 20).Children(func() {
 			ui.Column(c).FillWidth().Height(400).Bind(&app.conversationViewport).Children(func() {
 				ui.Scroll(c).Fill().Children(func() {
 					ui.Column(c).Width(320).Children(func() { markdown.View(c, source, &app.md) })
@@ -389,6 +397,12 @@ func TestTranscriptWideTableScrollAndPreviewHeader(t *testing.T) {
 	}
 	app.nestedMarkdownTable = false
 	tt.Frame()
+	tt.Move(card.X+card.W/2, card.Y+20)
+	zoom, ok := tt.Find("Zoom in")
+	if !ok {
+		t.Fatal("wide table toolbar missing")
+	}
+	tt.Move(zoom.X+zoom.W/2, zoom.Y+zoom.H/2)
 	if err := tt.Click("Zoom in"); err != nil {
 		t.Fatal(err)
 	}
