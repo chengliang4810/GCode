@@ -1,9 +1,55 @@
 package model
 
 import (
+	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 )
+
+func TestResponsesInstructionsLeadReplayableHistory(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name       string
+		system     string
+		wantSystem string
+	}{
+		{name: "instructions", system: "stable rules" + SystemPromptDynamicBoundary + "context", wantSystem: "stable rules\n\ncontext"},
+		{name: "empty"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := json.RawMessage(`[{"type":"function_call","call_id":"call-1","name":"Read","arguments":"{}"}]`)
+			request := Request{System: tc.system, History: []Message{
+				{Role: "user", Text: "inspect"},
+				{Role: "assistant", Continuation: &Continuation{scope: "target", data: raw}},
+				{Role: "tool", CallID: "call-1", Text: "file contents"},
+			}}
+			payload, err := (responsesAdapter{}).encode(request, adapterTarget{scope: "target", model: Model{ID: "custom-model"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, exists := payload["instructions"]; exists {
+				t.Fatal("instructions must travel in input")
+			}
+			items := payload["input"].([]any)
+			offset := 0
+			if tc.wantSystem != "" {
+				offset = 1
+				if !reflect.DeepEqual(items[0], map[string]any{"role": "developer", "content": tc.wantSystem}) {
+					t.Fatalf("first message = %#v", items[0])
+				}
+			}
+			if len(items) != 3+offset {
+				t.Fatalf("input length = %d", len(items))
+			}
+			if items[offset].(map[string]any)["role"] != "user" ||
+				string(items[offset+1].(json.RawMessage)) != `{"type":"function_call","call_id":"call-1","name":"Read","arguments":"{}"}` ||
+				items[offset+2].(map[string]any)["call_id"] != "call-1" {
+				t.Fatalf("history order or replay changed: %#v", items)
+			}
+		})
+	}
+}
 
 func TestResponsesUsageDoesNotAddCachedTokens(t *testing.T) {
 	t.Parallel()

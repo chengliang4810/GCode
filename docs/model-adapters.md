@@ -59,8 +59,13 @@ Messages 的 `minimal` 配置无效。实际模型接受哪些等级仍由用户
 | 文件 | 协议与鉴权 | 主要转换 |
 | --- | --- | --- |
 | `internal/model/chat.go` | Chat Completions；Bearer | system 消息、function tools、tool_calls、tool 结果 |
-| `internal/model/responses.go` | Responses；Bearer | instructions、input、function_call、function_call_output |
+| `internal/model/responses.go` | Responses；Bearer | input 首条 developer 指令、function_call、function_call_output |
 | `internal/model/messages.go` | Anthropic Messages；x-api-key | system、content blocks、tool_use、tool_result |
+
+Responses 将系统提示词统一编码为 `input` 的第一条 `developer` 消息，后接完整对话历史，
+不发送顶层 `instructions`，也不按模型名称分支。这样让可复用指令位于输入前缀；
+系统提示词为空时不添加空消息。缓存诊断从该消息提取系统指纹，工具调用及不透明续接数据仍按原顺序回放。
+此结构不保证第三方服务的实际缓存命中率，效果须以服务返回的用量及调用轨迹验证。
 
 共同请求类型为 `model.Request`，流式展示增量为 `model.Delta`，完整结果为 `model.Result`。
 工具调用统一为 ID、名称和 JSON 对象参数。停止原因归一为正常完成或需要工具；

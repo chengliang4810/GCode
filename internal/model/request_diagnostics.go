@@ -80,7 +80,11 @@ func requestDiagnostics(payload map[string]any, body []byte, request Request) Re
 	result := RequestDiagnostics{Bytes: len(body), SHA256: diagnosticHash(body), ToolsHash: diagnosticValueHash(payload["tools"])}
 	system := payload["system"]
 	if system == nil {
-		system = payload["instructions"]
+		if input, ok := payload["input"].([]any); ok && len(input) > 0 {
+			if first, ok := input[0].(map[string]any); ok && first["role"] == "developer" {
+				system = first["content"]
+			}
+		}
 	}
 	if system == nil {
 		if messages, ok := payload["messages"].([]any); ok && len(messages) > 0 {
@@ -101,7 +105,7 @@ func requestDiagnostics(payload map[string]any, body []byte, request Request) Re
 					result.MessageHashes = append(result.MessageHashes, diagnosticValueHash(withoutCacheMarkers(message)))
 				}
 			}
-		case "system", "instructions", "tools":
+		case "system", "tools":
 		default:
 			parameters[key] = value
 		}

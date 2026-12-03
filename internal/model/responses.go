@@ -22,6 +22,10 @@ func (responsesAdapter) encode(r Request, target adapterTarget) (map[string]any,
 		return nil, err
 	}
 	items := []any{}
+	// Keep reusable instructions at the start of the cacheable input prefix.
+	if system := systemWithoutBoundary(r.System); system != "" {
+		items = append(items, map[string]any{"role": "developer", "content": system})
+	}
 	for _, m := range r.History {
 		if m.Role == "tool" {
 			var output any = m.Text
@@ -77,7 +81,7 @@ func (responsesAdapter) encode(r Request, target adapterTarget) (map[string]any,
 		}
 	}
 	body := map[string]any{
-		"model": target.model.ID, "instructions": systemWithoutBoundary(r.System), "input": items,
+		"model": target.model.ID, "input": items,
 		"stream": true, "store": false, "include": []string{"reasoning.encrypted_content"},
 	}
 	tools := []any{}
