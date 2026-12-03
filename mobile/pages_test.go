@@ -142,29 +142,33 @@ func TestTheSettingsPageIsTheReferencesCards(t *testing.T) {
 	}
 }
 
-// A settings row is the measured 52 DIP tall, with its hairline CardPadX inside
-// the card and running to the card's edge; its icon stands in a 24 DIP box there
+// A settings row is the measured 46 DIP tall, with its hairline CardPadX inside
+// the card and running to the card's edge; its icon stands in a 22 DIP box there
 // and its label starts a RowIconGap after it.
 func TestASettingsRowIsTheMeasuredHeightAndHairline(t *testing.T) {
 	a := newApp()
 	a.language = i18n.English
 	a.screen = screenSettings
-	tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, 360, 800)
+	label := a.t("Paired devices")
+	var lineHeight float32
+	tt := ui.NewTester(func(c *ui.Context) {
+		_, lineHeight = c.MeasureText(0, ui.Span{Text: label, Size: 15})
+		a.view(c)
+	}, 360, 800)
 	tt.Frame()
 	k := phoneTokens(ui.LightTheme())
 
-	title, ok := tt.Find(a.t("Paired devices"))
+	title, ok := tt.Find(label)
 	if !ok {
 		t.Fatalf("the card's first row is missing: %v", tt.Texts())
 	}
-	// The row's own 52: its label is one line centered in it, under a card
-	// that starts at bar + margin.
+	// The label is one line centered in the row under the card's top margin.
 	wantCenter := float32(barHeight) + k.CardMargin + k.RowHeight/2
 	if got := title.Y + title.H/2; got < wantCenter-1 || got > wantCenter+1 {
 		t.Errorf("a card row's label is centered at %g DIP, want the %g of a %g tall row", got, wantCenter, k.RowHeight)
 	}
-	if title.H < 18 {
-		t.Errorf("a card row's label is %g DIP tall, under the 15 pt it takes", title.H)
+	if lineHeight <= 0 || title.H < lineHeight-.5 || title.H > lineHeight+.5 {
+		t.Errorf("card label height = %g DIP, want one 15 pt line (%g DIP)", title.H, lineHeight)
 	}
 	// The icon sits CardPadX inside the card, in a RowIcon box. The search
 	// starts past the card's edge and stops before the label, so only the ink
