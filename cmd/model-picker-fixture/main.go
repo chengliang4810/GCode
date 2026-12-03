@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"gcode/internal/appinfo"
 	"gcode/internal/design"
 	"gcode/internal/desktop"
 	"github.com/egoist/mygo"
@@ -250,18 +251,18 @@ func captureScenes(ctx context.Context, window *mygo.Window, nativeHandle uintpt
 		fmt.Println(filepath.Join(root, file))
 	}
 	return writeJSON(filepath.Join(root, "evidence.json"), struct {
-		SchemaVersion       int              `json:"schemaVersion"`
-		ReferenceCommit     string           `json:"referenceCommit"`
-		ReferenceFixture    string           `json:"referenceFixture"`
-		Status              string           `json:"status"`
-		Renderer            string           `json:"renderer"`
-		ReferenceComparison string           `json:"referenceComparison"`
-		WindowFrame         string           `json:"windowFrame"`
-		GeometrySpace       string           `json:"geometrySpace"`
-		CaptureMode         string           `json:"captureMode"`
-		CaptureBridgeSHA256 string           `json:"captureBridgeSHA256,omitempty"`
-		Framework           mygo.SourcePatch `json:"framework"`
-		Captures            []capture        `json:"captures"`
+		SchemaVersion       int                 `json:"schemaVersion"`
+		ReferenceCommit     string              `json:"referenceCommit"`
+		ReferenceFixture    string              `json:"referenceFixture"`
+		Status              string              `json:"status"`
+		Renderer            string              `json:"renderer"`
+		ReferenceComparison string              `json:"referenceComparison"`
+		WindowFrame         string              `json:"windowFrame"`
+		GeometrySpace       string              `json:"geometrySpace"`
+		CaptureMode         string              `json:"captureMode"`
+		CaptureBridgeSHA256 string              `json:"captureBridgeSHA256,omitempty"`
+		Framework           appinfo.SourcePatch `json:"framework"`
+		Captures            []capture           `json:"captures"`
 	}{
 		SchemaVersion: 2, ReferenceCommit: design.SourceCommit,
 		ReferenceFixture: "crates/ui/examples/compact-picker-fixture.rs + pickers.rs::fixture_compact_catalog",
@@ -269,7 +270,7 @@ func captureScenes(ctx context.Context, window *mygo.Window, nativeHandle uintpt
 		ReferenceComparison: "pending", WindowFrame: captureFrame(settings.mode),
 		GeometrySpace: "committed layout boxes in window client DIPs",
 		CaptureMode:   settings.mode, CaptureBridgeSHA256: settings.bridgeSHA256,
-		Framework: mygo.FrameworkPatch(), Captures: captures,
+		Framework: appinfo.FrameworkPatch(), Captures: captures,
 	})
 }
 

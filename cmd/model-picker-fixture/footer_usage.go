@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"gcode/internal/appinfo"
 	"gcode/internal/design"
 	"gcode/internal/desktop"
 	"github.com/egoist/mygo"
@@ -129,10 +130,10 @@ func captureFooterUsageScenes(ctx context.Context, window *mygo.Window, handle u
 		Status              string                 `json:"status"`
 		CaptureMode         string                 `json:"captureMode"`
 		CaptureBridgeSHA256 string                 `json:"captureBridgeSHA256,omitempty"`
-		Framework           mygo.SourcePatch       `json:"framework"`
+		Framework           appinfo.SourcePatch    `json:"framework"`
 		InputAcceptance     string                 `json:"inputAcceptance"`
 		Captures            []footerFixtureCapture `json:"captures"`
-	}{1, design.SourceCommit, "implementation production footer captures; reference comparison pending", settings.mode, settings.bridgeSHA256, mygo.FrameworkPatch(), "Scene DTOs control popup state; native input is not established by this capture harness", captures})
+	}{1, design.SourceCommit, "implementation production footer captures; reference comparison pending", settings.mode, settings.bridgeSHA256, appinfo.FrameworkPatch(), "Scene DTOs control popup state; native input is not established by this capture harness", captures})
 }
 
 func footerFixturePause(ctx context.Context, delay time.Duration) error {

@@ -1,0 +1,449 @@
+diff --git a/cmd/mygo/android.go b/cmd/mygo/android.go
+index efd72d9beb048ff710835d6160b8267483f1c362..36a2d2d1eb824df4d1bafcfff21cc42b3850c6ed 100644
+--- a/cmd/mygo/android.go
++++ b/cmd/mygo/android.go
+@@ -276,7 +276,7 @@ func androidManifest(c *Config, plugins mobilePlugins) []byte {
+ 	for _, p := range perms {
+ 		fmt.Fprintf(&b, "    <uses-permission android:name=%q />\n", p)
+ 	}
+-	theme := "Theme.MyGo"
++	theme := c.Android.windowTheme()
+ 	if c.Android.Splash != "" {
+ 		theme = androidSplashTheme
+ 	}
+@@ -426,13 +426,42 @@ func flattenAdaptiveIcon(fg image.Image, background string) (image.Image, error)
+ // its source set, with the splash screen's color.
+ const androidSplashTheme = "Theme.MyGo.Splash"
+ 
++const androidTransparentNavigationTheme = "Theme.MyGo.TransparentNavigation"
++
++func (o Android) windowTheme() string {
++	if o.DisableNavigationBarContrast {
++		return androidTransparentNavigationTheme
++	}
++	return "Theme.MyGo"
++}
++
++func writeAndroidTheme(res string, options Android) error {
++	if options.DisableNavigationBarContrast {
++		style := func(items string) string {
++			return "<resources>\n    <style name=\"" + androidTransparentNavigationTheme +
++				"\" parent=\"Theme.MyGo\">\n" + items + "    </style>\n</resources>\n"
++		}
++		const item = "        <item name=\"android:enforceNavigationBarContrast\">false</item>\n"
++		if err := writeResFiles(res, map[string]string{
++			filepath.Join("values", "mygo_navigation.xml"):     style(""),
++			filepath.Join("values-v29", "mygo_navigation.xml"): style(item),
++		}); err != nil {
++			return err
++		}
++	}
++	if options.Splash != "" {
++		return writeAndroidSplash(res, options.Splash, options.windowTheme())
++	}
++	return nil
++}
++
+ // writeAndroidSplash writes the style of the splash screen into res. Android
+ // 12 and later take its color from windowSplashScreenBackground, and
+ // earlier systems show the window's background while the app starts.
+-func writeAndroidSplash(res, background string) error {
++func writeAndroidSplash(res, background, parent string) error {
+ 	style := func(items string) string {
+ 		return `<resources>
+-    <style name="` + androidSplashTheme + `" parent="Theme.MyGo">
++    <style name="` + androidSplashTheme + `" parent="` + parent + `">
+         <item name="android:windowBackground">@color/mygo_splash</item>
+ ` + items + `    </style>
+ </resources>
+@@ -496,10 +525,8 @@ func (t *androidToolchain) gradle(ctx context.Context, c, dc *Config, dir, work,
+ 	if err != nil {
+ 		return err
+ 	}
+-	if dc.Android.Splash != "" {
+-		if err := writeAndroidSplash(res, dc.Android.Splash); err != nil {
+-			return err
+-		}
++	if err := writeAndroidTheme(res, dc.Android); err != nil {
++		return err
+ 	}
+ 	plugins, err := c.mobilePlugins("android")
+ 	if err != nil {
+diff --git a/cmd/mygo/config.go b/cmd/mygo/config.go
+index c09c11813d843f3629ad0c4d02b760a62740c0e6..e07a38cc2562ecfd2426a6784dae4dcfe80b1fc3 100644
+--- a/cmd/mygo/config.go
++++ b/cmd/mygo/config.go
+@@ -384,6 +384,9 @@ type Android struct {
+ 	// it out from minSdk 24, but some phones' installers still refuse an
+ 	// APK without it.
+ 	V1Signing bool `json:"v1Signing"`
++	// DisableNavigationBarContrast lets app content supply the background
++	// for the three-button navigation bar on Android 10 and later.
++	DisableNavigationBarContrast bool `json:"disableNavigationBarContrast"`
+ }
+ 
+ // AndroidAdaptiveIcon is an icon of two layers.
+diff --git a/cmd/mygo/deb_test.go b/cmd/mygo/deb_test.go
+index 4be11d822425202f6c591a6e5909f440a8c2fae6..987777cefc7c9477ce8e67d2d6bfdae1eea9a32d 100644
+--- a/cmd/mygo/deb_test.go
++++ b/cmd/mygo/deb_test.go
+@@ -208,7 +208,7 @@ func TestLinuxFormats(t *testing.T) {
+ 	const (
+ 		deb     = "note-pad_1.2.0_amd64.deb"
+ 		rpm     = "note-pad-1.2.0-1.x86_64.rpm"
+-		archive = "note-pad-1.2.0-linux-amd64.tar.gz"
++		archive = "note-pad-1.2.0-linux-x86.tar.gz"
+ 	)
+ 	for _, tc := range []struct {
+ 		formats string // in mygo.json
+@@ -366,7 +366,7 @@ func TestBuildLinuxSlug(t *testing.T) {
+ 		t.Fatal(err)
+ 	}
+ 	out := filepath.Join(dir, "build", "linux-amd64")
+-	for _, name := range []string{"cloud-music", "cloud-music.desktop", "cloud-music-0.1.0-linux-amd64.tar.gz", "cloud-music_0.1.0_amd64.deb", pkgbuildName, "cloud-music-0.1.0-1.x86_64.rpm"} {
++	for _, name := range []string{"cloud-music", "cloud-music.desktop", "cloud-music-0.1.0-linux-x86.tar.gz", "cloud-music_0.1.0_amd64.deb", pkgbuildName, "cloud-music-0.1.0-1.x86_64.rpm"} {
+ 		if _, err := os.Stat(filepath.Join(out, name)); err != nil {
+ 			t.Error(err)
+ 		}
+@@ -380,7 +380,7 @@ func TestBuildLinuxSlug(t *testing.T) {
+ 	}
+ 	// The list of what the version installs, from which its update knows
+ 	// what to remove, is in the app's archive.
+-	f, err := os.Open(filepath.Join(out, "cloud-music-0.1.0-linux-amd64.tar.gz"))
++	f, err := os.Open(filepath.Join(out, "cloud-music-0.1.0-linux-x86.tar.gz"))
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+@@ -404,7 +404,7 @@ func TestBuildLinuxSlug(t *testing.T) {
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	if !strings.Contains(string(pkgbuild), "\npkgname='cloud-music'\n") || !strings.Contains(string(pkgbuild), "\nsource=('cloud-music-0.1.0-linux-amd64.tar.gz')\n") || !strings.Contains(string(pkgbuild), "\ndepends=('gtk3')\n") {
++	if !strings.Contains(string(pkgbuild), "\npkgname='cloud-music'\n") || !strings.Contains(string(pkgbuild), "\nsource=('cloud-music-0.1.0-linux-x86.tar.gz')\n") || !strings.Contains(string(pkgbuild), "\ndepends=('gtk3')\n") {
+ 		t.Errorf("the PKGBUILD does not package cloud-music:\n%s", pkgbuild)
+ 	}
+ 	if rpm, err := exec.LookPath("rpm"); err == nil {
+diff --git a/cmd/mygo/dmg.go b/cmd/mygo/dmg.go
+index 6867784bcf247d98fd0b474343ed21bf77b13c77..6f5a9a2d1e8ea578ef52076220920338fc428425 100644
+--- a/cmd/mygo/dmg.go
++++ b/cmd/mygo/dmg.go
+@@ -26,7 +26,7 @@ func dmgFileName(c *Config, goarch string) string {
+ 	if goarch == "universal" {
+ 		return c.slug() + "-" + fsName(c.Version) + ".dmg"
+ 	}
+-	return c.slug() + "-" + fsName(c.Version) + "-" + goarch + ".dmg"
++	return c.slug() + "-" + fsName(c.Version) + "-" + installerArch(goarch) + ".dmg"
+ }
+ 
+ // buildDMG packages app, built for goarch, into a compressed, read-only
+diff --git a/cmd/mygo/dmg_test.go b/cmd/mygo/dmg_test.go
+index d5dc4aa2a92ddddc235f118528895c6f95772e4e..2cdcaff0f975640a7eb5b9a7138b3b069a328393 100644
+--- a/cmd/mygo/dmg_test.go
++++ b/cmd/mygo/dmg_test.go
+@@ -165,12 +165,12 @@ func TestCreateDMGFallsBackToAPFS(t *testing.T) {
+ // where they are uploaded. A universal disk image is for every Mac.
+ func TestInstallerNames(t *testing.T) {
+ 	c := &Config{Name: "A/B: C", Version: "1.0"}
+-	for goarch, want := range map[string]string{"arm64": "a-b-c-1.0-arm64.dmg", "amd64": "a-b-c-1.0-amd64.dmg", "universal": "a-b-c-1.0.dmg"} {
++	for goarch, want := range map[string]string{"arm64": "a-b-c-1.0-arm64.dmg", "amd64": "a-b-c-1.0-x86.dmg", "universal": "a-b-c-1.0.dmg"} {
+ 		if got := dmgFileName(c, goarch); got != want {
+ 			t.Errorf("dmgFileName(%s) = %q, want %q", goarch, got, want)
+ 		}
+ 	}
+-	for goarch, want := range map[string]string{"amd64": "a-b-c-setup-1.0-amd64.exe", "arm64": "a-b-c-setup-1.0-arm64.exe"} {
++	for goarch, want := range map[string]string{"amd64": "a-b-c-setup-1.0-x86.exe", "arm64": "a-b-c-setup-1.0-arm64.exe"} {
+ 		if got := installerFileName(c, goarch); got != want {
+ 			t.Errorf("installerFileName(%s) = %q, want %q", goarch, got, want)
+ 		}
+@@ -276,7 +276,7 @@ esac
+ // checks what it shows and returns where it is mounted.
+ func checkDMG(t *testing.T, dmg string, icns []byte) string {
+ 	t.Helper()
+-	if filepath.Base(dmg) != "dmg-test-1.2.3-"+runtime.GOARCH+".dmg" {
++	if filepath.Base(dmg) != dmgFileName(&Config{Name: "DMG Test", Version: "1.2.3"}, runtime.GOARCH) {
+ 		t.Errorf("dmg = %s", dmg)
+ 	}
+ 	mnt := attachDMG(t, dmg)
+diff --git a/cmd/mygo/installps1.go b/cmd/mygo/installps1.go
+index 074c2d1d3c2da7c2adcc5e7faed6d70eea7bd688..2f52172e08db60bfee269a5ad9829311b6e60c46 100644
+--- a/cmd/mygo/installps1.go
++++ b/cmd/mygo/installps1.go
+@@ -154,7 +154,7 @@ function Get-Arch {
+ 	}
+ 	switch ($arch) {
+ 		'ARM64' { return 'arm64' }
+-		'AMD64' { return 'amd64' }
++		'AMD64' { return 'x86' }
+ 		default { throw "$appName is not made for $arch" }
+ 	}
+ }
+diff --git a/cmd/mygo/installscript.go b/cmd/mygo/installscript.go
+index c3749640cc32c3b376dc3aa1ae6fc350e5c6d89e..1b4ca5da64f0e3c8a45d03c44d6b4f99eb4738a1 100644
+--- a/cmd/mygo/installscript.go
++++ b/cmd/mygo/installscript.go
+@@ -260,12 +260,14 @@ linux() {
+ 	trap 'rm -rf "$work" "$staging"' EXIT
+ 	trap 'exit 1' HUP INT TERM
+ 
++	archive_target="$target"
++	[ "$target" != linux-amd64 ] || archive_target=linux-x86
+ 	archive="${1:-}"
+-	if [ -z "$archive" ] && [ -f "$0" ] && [ -f "$(dirname -- "$0")/$name-$version-$target.tar.gz" ]; then
+-		archive="$(dirname -- "$0")/$name-$version-$target.tar.gz"
++	if [ -z "$archive" ] && [ -f "$0" ] && [ -f "$(dirname -- "$0")/$name-$version-$archive_target.tar.gz" ]; then
++		archive="$(dirname -- "$0")/$name-$version-$archive_target.tar.gz"
+ 	fi
+ 	if [ -z "$archive" ]; then
+-		[ -n "$releases" ] || fail "no $name-$version-$target.tar.gz next to this script: pass the archive to install"
++		[ -n "$releases" ] || fail "no $name-$version-$archive_target.tar.gz next to this script: pass the archive to install"
+ {{- if .Updates}}
+ 		command -v curl >/dev/null 2>&1 || command -v wget >/dev/null 2>&1 || fail "downloading $app_name needs curl or wget"
+ 		if [ -n "$api" ]; then
+@@ -276,7 +278,7 @@ linux() {
+ 			manifest="${releases}update-$target.json"
+ 		fi
+ 		# Fail before downloading when nothing here checks Ed25519.
+-		has_ed25519 || fail "checking the signature of $app_name needs OpenSSL 3.0 or later (the openssl command): install it, or download $name-<version>-$target.tar.gz and run sh install.sh with it"
++		has_ed25519 || fail "checking the signature of $app_name needs OpenSSL 3.0 or later (the openssl command): install it, or download $name-<version>-$archive_target.tar.gz and run sh install.sh with it"
+ 		fetch "$manifest" >"$work/update.json" || fail "could not download $manifest"
+ 		latest="$(field version)"
+ 		url="$(field url)"
+diff --git a/cmd/mygo/installscript_test.go b/cmd/mygo/installscript_test.go
+index 3913e2259cfe440b1e1e42d455b690ee41f5e920..199e9c680e468a0735da0e2d6f4221e9205eac36 100644
+--- a/cmd/mygo/installscript_test.go
++++ b/cmd/mygo/installscript_test.go
+@@ -174,7 +174,7 @@ func TestInstallScript(t *testing.T) {
+ 	c.Updates = &Updates{PublicKey: base64.StdEncoding.EncodeToString(pub), URL: srv.URL, Deltas: &none}
+ 	c.Linux.Command = commandNames{"my-app", "ma"}
+ 	published := build(c, "1.1.0")
+-	for _, name := range []string{"my-app-1.1.0-linux-amd64.tar.gz", "update-linux-amd64.json"} {
++	for _, name := range []string{"my-app-1.1.0-linux-x86.tar.gz", "update-linux-amd64.json"} {
+ 		b, err := os.ReadFile(filepath.Join(published, name))
+ 		if err != nil {
+ 			t.Fatal(err)
+@@ -210,7 +210,7 @@ func TestInstallScript(t *testing.T) {
+ 	if _, err := writeInstallScript(c, withNotes); err != nil {
+ 		t.Fatal(err)
+ 	}
+-	if out := run(filepath.Join(withNotes, "install.sh"), filepath.Join(local, "my-app-1.0.0-linux-amd64.tar.gz")); !strings.Contains(out, "Leaving "+notes+" alone: it is not My App's\n") ||
++	if out := run(filepath.Join(withNotes, "install.sh"), filepath.Join(local, "my-app-1.0.0-linux-x86.tar.gz")); !strings.Contains(out, "Leaving "+notes+" alone: it is not My App's\n") ||
+ 		!strings.HasSuffix(out, "open it from the applications menu, or run "+filepath.Join(binDir, "ma")+"\n") {
+ 		t.Errorf("install.sh printed:\n%s", out)
+ 	}
+@@ -222,7 +222,7 @@ func TestInstallScript(t *testing.T) {
+ 	// the PATH, it says to run the command by its name.
+ 	path := os.Getenv("PATH")
+ 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+path)
+-	if out := run(alone, filepath.Join(local, "my-app-1.0.0-linux-amd64.tar.gz")); !strings.HasSuffix(out, "open it from the applications menu, or run my-app\n") {
++	if out := run(alone, filepath.Join(local, "my-app-1.0.0-linux-x86.tar.gz")); !strings.HasSuffix(out, "open it from the applications menu, or run my-app\n") {
+ 		t.Errorf("install.sh printed:\n%s", out)
+ 	}
+ 	t.Setenv("PATH", path)
+@@ -241,7 +241,7 @@ func TestInstallScript(t *testing.T) {
+ 		{libs: libc + "\tlibgtk-3.so.0 (libc6,x86-64) => /lib/x86_64-linux-gnu/libgtk-3.so.0\n", warns: true},
+ 	} {
+ 		t.Setenv("LD_CACHE", cache.libs)
+-		out := run(alone, filepath.Join(local, "my-app-1.0.0-linux-amd64.tar.gz"))
++		out := run(alone, filepath.Join(local, "my-app-1.0.0-linux-x86.tar.gz"))
+ 		if warns := strings.Contains(out, "My App needs WebKitGTK, which is not installed. Install it with:\n  "); warns != cache.warns {
+ 			t.Errorf("with the library cache\n%s\ninstall.sh printed:\n%s", cache.libs, out)
+ 		}
+@@ -355,7 +355,7 @@ cat "$file"
+ 	}
+ 	release := filepath.Join(served, "desktop-v1.1.0")
+ 	os.MkdirAll(release, 0o755)
+-	for _, name := range []string{"my-app-1.1.0-linux-amd64.tar.gz", "update-linux-amd64.json"} {
++	for _, name := range []string{"my-app-1.1.0-linux-x86.tar.gz", "update-linux-amd64.json"} {
+ 		b, err := os.ReadFile(filepath.Join(stage, name))
+ 		if err != nil {
+ 			t.Fatal(err)
+diff --git a/cmd/mygo/mobile_config_test.go b/cmd/mygo/mobile_config_test.go
+index b07baf1c4b5032c85e017488153fa7cb7e94bce8..f19bac3483b1f7be54a596290c6cb9c9fe763735 100644
+--- a/cmd/mygo/mobile_config_test.go
++++ b/cmd/mygo/mobile_config_test.go
+@@ -169,7 +169,7 @@ func TestAndroidIconsWithoutOne(t *testing.T) {
+ // another of the same name there would clash with.
+ func TestAndroidSplash(t *testing.T) {
+ 	res := t.TempDir()
+-	if err := writeAndroidSplash(res, "#102030"); err != nil {
++	if err := writeAndroidTheme(res, Android{Splash: "#102030"}); err != nil {
+ 		t.Fatal(err)
+ 	}
+ 	read := func(name string) string {
+@@ -190,6 +190,37 @@ func TestAndroidSplash(t *testing.T) {
+ 	}
+ }
+ 
++func TestAndroidNavigationContrastIsAnOptInThemeAttribute(t *testing.T) {
++	c := &Config{Android: Android{DisableNavigationBarContrast: true}}
++	if m := string(androidManifest(c, nil)); !strings.Contains(m, `android:theme="@style/`+androidTransparentNavigationTheme+`"`) {
++		t.Fatalf("manifest does not opt into the navigation theme:\n%s", m)
++	}
++	c.Android.Splash = "#102030"
++	res := t.TempDir()
++	if err := writeAndroidTheme(res, c.Android); err != nil {
++		t.Fatal(err)
++	}
++	read := func(name string) string {
++		t.Helper()
++		data, err := os.ReadFile(filepath.Join(res, name))
++		if err != nil {
++			t.Fatal(err)
++		}
++		return string(data)
++	}
++	if s := read("values/mygo_navigation.xml"); strings.Contains(s, "enforceNavigationBarContrast") {
++		t.Errorf("the contrast attribute is unavailable before Android 10:\n%s", s)
++	}
++	if s := read("values-v29/mygo_navigation.xml"); !strings.Contains(s, `name="android:enforceNavigationBarContrast">false<`) {
++		t.Errorf("the navigation theme still enforces contrast:\n%s", s)
++	}
++	for _, version := range []string{"values", "values-v31"} {
++		if s := read(filepath.Join(version, "mygo_splash.xml")); !strings.Contains(s, `parent="`+androidTransparentNavigationTheme+`"`) {
++			t.Errorf("splash theme did not inherit contrast opt-in:\n%s", s)
++		}
++	}
++}
++
+ func TestLaunchScreen(t *testing.T) {
+ 	dir := t.TempDir()
+ 	writeBytes(t, filepath.Join(dir, "logo.png"), solidPNG(t, 30, color.White))
+@@ -444,9 +475,24 @@ func TestAndroidABIs(t *testing.T) {
+ 			t.Errorf("%q: %v, %v, want %v", tc.arch, got, err, tc.want)
+ 		}
+ 	}
+-	if all, err := (Android{}).buildABIs(""); err != nil || len(all) != len(androidABIs) {
++	if all, err := (Android{}).buildABIs(""); err != nil || !slices.Equal(all, []string{"arm64-v8a", "armeabi-v7a", "x86_64"}) {
+ 		t.Errorf("default: %v, %v", all, err)
+ 	}
++	for _, tc := range []struct {
++		arch, abi string
++	}{
++		{"arm64", "arm64-v8a"},
++		{"arm64-v8a", "arm64-v8a"},
++		{"arm", "armeabi-v7a"},
++		{"armeabi-v7a", "armeabi-v7a"},
++		{"amd64", "x86_64"},
++		{"x86_64", "x86_64"},
++	} {
++		got, err := (Android{}).buildABIs(tc.arch)
++		if err != nil || !slices.Equal(got, []string{tc.abi}) {
++			t.Errorf("%q: %v, %v, want %s", tc.arch, got, err, tc.abi)
++		}
++	}
+ 	if !c.Android.allows("x86_64") || c.Android.allows("armeabi-v7a") || !(Android{}).allows("armeabi-v7a") {
+ 		t.Error("allows")
+ 	}
+@@ -460,9 +506,13 @@ func TestAndroidABIs(t *testing.T) {
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	if want := `prop("mygoAbis")?.let { ndk { abiFilters +=`; !strings.Contains(string(src), want) {
++	gradle := string(src)
++	if want := `prop("mygoAbis")?.let { ndk { abiFilters +=`; !strings.Contains(gradle, want) {
+ 		t.Errorf("build.gradle.kts has no %s", want)
+ 	}
++	if got := strings.Count(gradle, `prop("mygoAbis")`); got != 1 {
++		t.Errorf("build.gradle.kts applies mygoAbis %d times, want once", got)
++	}
+ }
+ 
+ // android.v1Signing reaches the host's Gradle build as a property, which
+diff --git a/cmd/mygo/nsis.go b/cmd/mygo/nsis.go
+index b5336c9f2c92fc83cd7a3cfdb0dff16a15c0fb1f..19b883889522e53b497aaf3a5d84c49df388e883 100644
+--- a/cmd/mygo/nsis.go
++++ b/cmd/mygo/nsis.go
+@@ -95,11 +95,18 @@ func downloadFile(t *task, url, sum string) fetch.File {
+ }
+ 
+ // installerFileName is "<slug>-setup-<version>-<arch>.exe", as
+-// "my-app-setup-1.2.0-amd64.exe": each architecture's installer is named
++// "my-app-setup-1.2.0-x86.exe": each architecture's installer is named
+ // apart, so that the builds of two, uploaded to one release or bucket,
+ // keep both. install.ps1 finds it by installerPrefix.
+ func installerFileName(c *Config, goarch string) string {
+-	return installerPrefix(c) + fsName(c.Version) + "-" + goarch + ".exe"
++	return installerPrefix(c) + fsName(c.Version) + "-" + installerArch(goarch) + ".exe"
++}
++
++func installerArch(goarch string) string {
++	if goarch == "amd64" {
++		return "x86"
++	}
++	return goarch
+ }
+ 
+ // installerPrefix is what the names of the app's installers start with,
+diff --git a/cmd/mygo/nsis_test.go b/cmd/mygo/nsis_test.go
+index d2d9e52e579f40b49dfda10289bedab08bc90ff2..d9815a8caf84b7382c6fafe9f3d2bfdb3f65add1 100644
+--- a/cmd/mygo/nsis_test.go
++++ b/cmd/mygo/nsis_test.go
+@@ -121,7 +121,7 @@ func TestWindowsInstaller(t *testing.T) {
+ 		"resources/icon.png":   string(defaultIcon()),
+ 	})
+ 	setup := artifacts[len(artifacts)-1]
+-	if filepath.Base(setup) != "setup-test-setup-2.0.0-amd64.exe" {
++	if filepath.Base(setup) != "setup-test-setup-2.0.0-x86.exe" {
+ 		t.Fatalf("artifacts = %q", artifacts)
+ 	}
+ 	// The executable, the uninstaller that makensis made, then the
+@@ -131,7 +131,7 @@ func TestWindowsInstaller(t *testing.T) {
+ 	for _, line := range strings.Split(strings.TrimSpace(string(listed)), "\n") {
+ 		signed = append(signed, filepath.Base(strings.Trim(line, "\r \"")))
+ 	}
+-	if len(signed) != 3 || signed[0] != "Setup Test.exe" || signed[1] == signed[0] || signed[1] == signed[2] || signed[2] != "setup-test-setup-2.0.0-amd64.exe" {
++	if len(signed) != 3 || signed[0] != "Setup Test.exe" || signed[1] == signed[0] || signed[1] == signed[2] || signed[2] != "setup-test-setup-2.0.0-x86.exe" {
+ 		t.Errorf("signed %q", signed)
+ 	}
+ 	// The finish page uses a LangString, defined for every wizard language.
+@@ -311,7 +311,7 @@ func TestWindowsInstallerDisplayName(t *testing.T) {
+ 		"mygo.json": `{"name": "Display Test", "identifier": "com.example.displaytest", "version": "1.0.0", "windows": {"displayName": "显示测试: Beta"}}`,
+ 	})
+ 	setup := artifacts[len(artifacts)-1]
+-	if filepath.Base(setup) != "display-test-setup-1.0.0-amd64.exe" {
++	if filepath.Base(setup) != "display-test-setup-1.0.0-x86.exe" {
+ 		t.Fatalf("artifacts = %q", artifacts)
+ 	}
+ 	if runtime.GOOS != "windows" || runtime.GOARCH != "amd64" {
+diff --git a/cmd/mygo/updates.go b/cmd/mygo/updates.go
+index 16cec87244446e3d275c3054baae719773731347..fd63568767cf7798070be29dc7599966f28c5fb5 100644
+--- a/cmd/mygo/updates.go
++++ b/cmd/mygo/updates.go
+@@ -220,7 +220,11 @@ func writeArchive(c *Config, stage, target string, entries []string) ([]string,
+ 			return nil, err
+ 		}
+ 	}
+-	name := c.slug() + "-" + c.Version + "-" + target + ".tar.gz"
++	archiveTarget := target
++	if arch, ok := strings.CutPrefix(target, "linux-"); ok {
++		archiveTarget = "linux-" + installerArch(arch)
++	}
++	name := c.slug() + "-" + c.Version + "-" + archiveTarget + ".tar.gz"
+ 	archive := filepath.Join(stage, name)
+ 	size, sig, err := writeSigned(archive, key, func(w io.Writer) error {
+ 		return update.WriteArchive(w, stage, entries)
+diff --git a/docs/configuration.md b/docs/configuration.md
+index 021604c2d2be8ae433bd9737e0b0a3903ffc5563..bb6ea826ada44a01e53c864a437f5b1e3fb30c39 100644
+--- a/docs/configuration.md
++++ b/docs/configuration.md
+@@ -189,6 +189,7 @@ See [Linux](distribution.md#linux).
+ | `extractNativeLibs` | `false` | extracts the native libraries on install, so the app can exec an executable it ships as `lib<name>.so` (see [Executables](mobile/building.md#executables)) |
+ | `abis` | all three | the ABIs the app is built for, as `arm64`, `arm` or `amd64`: for native modules with prebuilt libraries for some only, as an executable (see [Executables](mobile/building.md#executables)) |
+ | `v1Signing` | `false` | signs the APK with the JAR signature (v1) too, which some phones' installers still ask for |
++| `disableNavigationBarContrast` | `false` | let the app supply the three-button navigation bar background without Android's contrast scrim on Android 10 and later |
+ 
+ See [Building and publishing for phones](mobile/building.md).
+ 
+diff --git a/packages/cli/index.d.ts b/packages/cli/index.d.ts
+index e9ce10b047d7fda714327d7c564159434d609b33..c8600442c96a13860e08186d82c14de8ced711e8 100644
+--- a/packages/cli/index.d.ts
++++ b/packages/cli/index.d.ts
+@@ -410,6 +410,8 @@ export interface AndroidConfig {
+    * (default: `false`).
+    */
+   v1Signing?: boolean;
++  /** Let the app supply the three-button navigation bar background on Android 10 and later (default: `false`). */
++  disableNavigationBarContrast?: boolean;
+ }
+ 
+ /** An icon of two layers. */

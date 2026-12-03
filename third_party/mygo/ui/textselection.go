@@ -1,9 +1,10 @@
 package ui
 
 import (
-	"runtime"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/egoist/mygo/internal/platform"
 )
 
 // textPoint identifies a rune of a paragraph by its stable element ID.
@@ -188,6 +189,12 @@ func (rt *engine) textSpanAt(id uint64) (textSpan, bool) {
 // click that never moved selects nothing, as does one whose whole range is
 // an empty paragraph.
 func (rt *engine) textSelectionSelected() bool {
+	if rt.selection.anchor.id != rt.selection.caret.id && len(rt.selection.spans) > 1 {
+		// The newline between two paragraphs is selected even when the caret
+		// is at the end of one and the start of the next, so both paragraph
+		// spans have an empty local range.
+		return true
+	}
 	for _, span := range rt.selection.spans {
 		if span.to > span.from {
 			return true
@@ -646,7 +653,7 @@ func (rt *engine) textSelectionCommand(s *state, name string) bool {
 // selectedTexts returns the parts of paragraphs the selection of
 // container scope holds.
 func (rt *engine) selectedTexts(scope uint64) []SelectedText {
-	if rt.selection.scope != scope {
+	if rt.selection.scope != scope || !rt.textSelectionSelected() {
 		return nil
 	}
 	parts := make([]SelectedText, 0, len(rt.selection.spans))
@@ -687,7 +694,7 @@ func (rt *engine) textSelectionKey(s *state, k keyEvent) bool {
 	s = rt.states[t.caret.id]
 	ed, at := s.editor, t.caret.at
 	mods := k.mods &^ Shift
-	if (runtime.GOOS == "darwin" && mods == Cmd && (k.key == KeyUp || k.key == KeyDown)) ||
+	if (platform.MacKeys && mods == Cmd && (k.key == KeyUp || k.key == KeyDown)) ||
 		(mods == Ctrl && (k.key == KeyHome || k.key == KeyEnd)) {
 		direction := 1
 		if k.key == KeyUp || k.key == KeyHome {
@@ -733,7 +740,7 @@ func (rt *engine) textSelectionKey(s *state, k keyEvent) bool {
 		return true
 	}
 	t.hasDesired = false
-	if (k.key == KeyLeft && at == 0 || k.key == KeyRight && at == ed.buf.n) && !(runtime.GOOS == "darwin" && mods == Cmd) {
+	if (k.key == KeyLeft && at == 0 || k.key == KeyRight && at == ed.buf.n) && !(platform.MacKeys && mods == Cmd) {
 		direction := 1
 		if k.key == KeyLeft {
 			direction = -1

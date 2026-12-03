@@ -13,7 +13,6 @@ func MarkdownCodeBlock(c *ui.Context, block *markdown.CodeBlockView) {
 	if language := editor.LanguageNamed(block.Language); language != nil && language.TabSize > 0 {
 		tabSize = language.TabSize
 	}
-	ui.Column(c).AlignSelf(ui.Stretch).TabSize(float32(tabSize)).Children(func() {
-		markdown.DefaultCodeBlock(c, block)
-	})
+	block.TabSize = float32(tabSize)
+	markdown.DefaultCodeBlock(c, block)
 }
