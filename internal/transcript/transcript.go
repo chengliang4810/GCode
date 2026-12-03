@@ -209,14 +209,14 @@ func RowOf(block contracts.Block, live bool) (Row, bool) {
 		row.Detail = firstNonempty(block.Subagent.Name, block.Subagent.Task)
 		row.Body = strings.TrimSpace(block.Subagent.Task)
 		row.Status = subagentStatus(block.Subagent.Status)
-	case block.Tool != nil && block.Tool.IsQuestion():
+	case block.Question != nil || block.Tool != nil && block.Tool.IsQuestion():
 		row.Kind, row.Glyph, row.Label = KindQuestion, "widget", "Question"
 		row.Detail = questionDetail(block.Question)
 		row.Body = questionBody(block.Question)
 		if block.Question != nil && block.Question.Resolved {
 			row.Status = StatusDone
-		} else if block.Tool.Failed() {
-			row.Status = StatusFailed
+		} else if block.Tool != nil {
+			row.Status = toolStatus(block.Tool)
 		} else {
 			row.Status = StatusRunning
 		}

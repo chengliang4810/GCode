@@ -317,6 +317,19 @@ func TestRowOfAQuestionNamesWhatWasAsked(t *testing.T) {
 	}
 }
 
+func TestQuestionRecordAndSettledToolReportCompletion(t *testing.T) {
+	blocks := []contracts.Block{
+		{Kind: "question", Question: &contracts.Question{Resolved: true}},
+		{Kind: "tool", Tool: &contracts.ToolCall{Name: "AskUserQuestion", Status: "completed"}},
+	}
+	for _, block := range blocks {
+		row, ok := RowOf(block, false)
+		if !ok || row.Kind != KindQuestion || row.Status != StatusDone {
+			t.Fatalf("settled %s projected as %+v", block.Kind, row)
+		}
+	}
+}
+
 func TestRowOfAnErrorKeepsItsFirstLineOnTheRow(t *testing.T) {
 	block := contracts.Block{ID: "e", Kind: "error", Text: "The provider refused.\nTry again later."}
 	row, _ := RowOf(block, false)
