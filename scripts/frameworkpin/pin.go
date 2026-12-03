@@ -15,26 +15,28 @@ import (
 	"sort"
 	"strings"
 
+	"gcode/internal/appinfo"
 	"gcode/internal/processutil"
 )
 
 const (
 	ModulePath      = "github.com/egoist/mygo"
-	UpstreamVersion = "v0.11.1"
-	Revision        = "rcode-native-ui.39"
+	UpstreamVersion = appinfo.FrameworkVersion
+	Revision        = appinfo.FrameworkRevision
 	Replacement     = "./third_party/mygo"
 	UpstreamSum     = "h1:rbPpwg532rFy+ZMYJq8OsY/2W1b9UdVi/zhCBJSyArU="
 
-	ExpectedTreeSHA256 = "d4ad16366ce5afd6e9ffc766b5433220c726e4062272ff2680e2d1d58e9b5bcc"
+	stampPackage = "gcode/internal/appinfo"
+
+	ExpectedTreeSHA256 = "b987cb6632a8ae8f458104d308a633938d5ca6f1e470bdeb44f65e373b58c732"
 )
 
 // patchChain lists the reviewed local patches in application order over
-// upstream v0.11.1, including the pinned framework identity and later fixes.
+// the pinned upstream module.
 var patchChain = []Patch{
 	{Path: "patches/mygo-v0.11.1-01-native-ui.patch", SHA256: "04a950af64113df06757785cdcab88c840eb904883000531941046ef09ff56b8"},
 	{Path: "patches/mygo-v0.11.1-02-platform.patch", SHA256: "c3ce2b4e26079cbcb4ac62e3c947f74543608cf3f112900cf83657e39e1e0bd5"},
 	{Path: "patches/mygo-v0.11.1-03-build-and-packaging.patch", SHA256: "358109b4e5c2526ca36215951d9d71a3b4ac306774d2e3b5436df8de962f99a6"},
-	{Path: "patches/mygo-v0.11.1-04-framework-identity.patch", SHA256: "e0d0aa3aaa5d12f045c452755541ddeb8d3d88522ed8f6a81d8ddfcda06e4f77"},
 }
 
 type Patch struct {
@@ -166,15 +168,27 @@ func VerifySource(root string) (Lock, error) {
 }
 
 func LinkerFlags(lock Lock) string {
-	return "-X " + ModulePath + ".sourcePatchRevision=" + lock.Revision + " -X " + ModulePath + ".sourcePatchSHA256=" + lock.TreeSHA256 + " -X " + ModulePath + ".sourcePatchIdentity=" + BinaryStamp(lock)
+	return "-X " + strings.Join(linkerAssignments(lock), " -X ")
+}
+
+func linkerAssignments(lock Lock) []string {
+	return []string{
+		stampPackage + ".sourcePatchRevision=" + lock.Revision,
+		stampPackage + ".sourcePatchSHA256=" + lock.TreeSHA256,
+		stampPackage + ".sourcePatchIdentity=" + BinaryStamp(lock),
+	}
 }
 
 func BinaryStamp(lock Lock) string {
-	return "RCODE_MYGO_PATCH[" + UpstreamVersion + "|" + lock.Revision + "|" + lock.TreeSHA256 + "]"
+	return appinfo.SourcePatch{
+		UpstreamVersion: UpstreamVersion,
+		Revision:        lock.Revision,
+		SourceSHA256:    lock.TreeSHA256,
+	}.BinaryStamp()
 }
 
 // VerifyBinaryStamp works with -trimpath builds, which omit -ldflags from Go
-// build settings. The stamped variable is retained by MyGo's init validation.
+// build settings. GCode's init validation retains the stamped variable.
 // Pass one PE or Mach-O slice at a time, including for a Universal application.
 func VerifyBinaryStamp(binary []byte, lock Lock) error {
 	if bytes.Count(binary, []byte(BinaryStamp(lock))) != 1 {
@@ -185,7 +199,7 @@ func VerifyBinaryStamp(binary []byte, lock Lock) error {
 
 // VerifyBuildInfo requires the exact replacement and validates linker settings
 // when Go retains them. Also call VerifyBinaryStamp: -trimpath omits those
-// settings, while the fingerprint remains in the executable's framework data.
+// settings, while the fingerprint remains in the executable.
 func VerifyBuildInfo(info *debug.BuildInfo, lock Lock) error {
 	if info.GoVersion != "go1.27.3" {
 		return fmt.Errorf("unexpected Go version: %s", info.GoVersion)
@@ -212,7 +226,7 @@ func VerifyBuildInfo(info *debug.BuildInfo, lock Lock) error {
 	if ldflags == "" {
 		return nil
 	}
-	for _, value := range []string{ModulePath + ".sourcePatchRevision=" + lock.Revision, ModulePath + ".sourcePatchSHA256=" + lock.TreeSHA256, ModulePath + ".sourcePatchIdentity=" + BinaryStamp(lock)} {
+	for _, value := range linkerAssignments(lock) {
 		key := strings.SplitN(value, "=", 2)[0] + "="
 		found := false
 		fields := strings.Fields(ldflags)
