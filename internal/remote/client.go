@@ -589,6 +589,7 @@ func (c *Client) Subscribe(ctx context.Context, sessionIDs ...string) (<-chan co
 		}
 		var reconnect reconnectBackoff
 		var lastID string
+		disconnected := false
 		for {
 			var pendingID string
 			scanner := bufio.NewScanner(body)
@@ -617,7 +618,16 @@ func (c *Client) Subscribe(ctx context.Context, sessionIDs ...string) (<-chan co
 						Sequence: event.Sequence,
 					}
 				}
-				reconnect.reset()
+				if event.Kind != "" && event.Kind != "error" {
+					// Headers can arrive even when the body is cut off. Only a
+					// usable event proves the subscription has recovered.
+					if disconnected && !publishConnection("connection.connected") {
+						_ = body.Close()
+						return
+					}
+					disconnected = false
+					reconnect.reset()
+				}
 				select {
 				case events <- event:
 					if pendingID != "" {
@@ -630,8 +640,14 @@ func (c *Client) Subscribe(ctx context.Context, sessionIDs ...string) (<-chan co
 				}
 			}
 			_ = body.Close()
-			if streamCtx.Err() != nil || !publishConnection("connection.disconnected") {
+			if streamCtx.Err() != nil {
 				return
+			}
+			if !disconnected {
+				if !publishConnection("connection.disconnected") {
+					return
+				}
+				disconnected = true
 			}
 			for {
 				if !waitReconnect(streamCtx, reconnect.next()) {
@@ -649,12 +665,6 @@ func (c *Client) Subscribe(ctx context.Context, sessionIDs ...string) (<-chan co
 				}
 				break
 			}
-			if !publishConnection("connection.connected") {
-				_ = body.Close()
-				return
-			}
-			// The server replays available events before an authoritative
-			// snapshot. Expired cursors and a restarted host rebuild directly.
 		}
 	}()
 	return events, nil

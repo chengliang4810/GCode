@@ -61,6 +61,53 @@ func TestReconnectWaitStopsOnCancellation(t *testing.T) {
 	})
 }
 
+func TestSubscriptionStaysOfflineUntilRetryDeliversAnEvent(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		client, err := NewClient("https://fixture.invalid", strings.Repeat("x", 24))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer client.Close()
+		const snapshot = "id: host:7\ndata: {\"kind\":\"snapshot\",\"snapshot\":{\"revision\":1}}\n\n"
+		var attempts int
+		client.http.Transport = subscriptionTransport(func(request *http.Request) (*http.Response, error) {
+			attempts++
+			if attempts > 1 && request.Header.Get("Last-Event-ID") != "host:7" {
+				t.Errorf("retry %d did not keep the last complete event", attempts)
+			}
+			var body io.ReadCloser
+			switch attempts {
+			case 1:
+				body = io.NopCloser(strings.NewReader(snapshot))
+			case 2, 3:
+				// HTTP opens successfully, then the response drops midway through the next frame.
+				body = io.NopCloser(strings.NewReader("id: host:8\ndata: {\"kind\":\"snapshot\",\"snapshot\":"))
+			default:
+				body = &subscriptionBody{ctx: request.Context(), reader: strings.NewReader(snapshot)}
+			}
+			return &http.Response{StatusCode: http.StatusOK, Body: body}, nil
+		})
+		events, err := client.Subscribe(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, kind := range []string{"snapshot", "connection.disconnected", "connection.connected", "snapshot"} {
+			select {
+			case event := <-events:
+				if event.Kind != kind {
+					t.Fatalf("event kind = %q, want %q", event.Kind, kind)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatalf("timed out waiting for %q", kind)
+			}
+		}
+		synctest.Wait()
+		if attempts != 4 {
+			t.Fatalf("recovery attempts = %d, want 4", attempts)
+		}
+	})
+}
+
 func TestSubscriptionBackoffRecoversAndClientCloseCancels(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		client, err := NewClient("https://fixture.invalid", strings.Repeat("x", 24))
