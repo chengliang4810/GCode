@@ -102,7 +102,7 @@ type composerActionOptions struct {
 }
 
 func composerAction(c *ui.Context, k tokens, label, glyph string, options composerActionOptions) {
-	button := ui.ButtonBase(c).Size(k.TapTarget, k.TapTarget).Shrink(0).
+	button := ui.ButtonBase(c).Size(k.TapTarget, k.TapTarget).Shrink(0).KeepFocus().
 		AlignItems(ui.Center).Justify(ui.Center).Label(label).Disabled(options.disabled)
 	button.Children(func() {
 		if !options.circle {

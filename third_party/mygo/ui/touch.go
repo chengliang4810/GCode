@@ -3,6 +3,7 @@ package ui
 import (
 	"math"
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -212,10 +213,14 @@ func (rt *engine) touchEvent(ev platform.SurfaceEvent, x, y float32) bool {
 			t.selBefore = s.textAdapter.Selection().Range
 		}
 		if rt.flinging.on {
-			// A finger stops content flinging, and taps nothing.
+			target := rt.flinging.target
 			rt.flinging.on = false
-			t.swallow, t.caught = true, true
-			return true
+			// Catching the moving content consumes the tap. Fixed controls
+			// outside the scrolling area still receive their own presses.
+			if slices.Contains(rt.hitChain(x, y), target) {
+				t.swallow, t.caught = true, true
+				return true
+			}
 		}
 		t.holds = rt.longPressTarget(x, y)
 		if rt.overScroller(x, y) {
@@ -322,11 +327,11 @@ func (rt *engine) touchEvent(ev platform.SurfaceEvent, x, y float32) bool {
 		if was.waiting {
 			// A tap quicker than the delay: it presses, and lets go.
 			rt.pressNow(was)
-			rt.afterTap(&was)
+			rt.afterTap(&was, x, y)
 			return false
 		}
 		if !was.panning {
-			rt.afterTap(&was)
+			rt.afterTap(&was, x, y)
 			return false
 		}
 		t.sample(rt.now(), x, y)
@@ -438,10 +443,13 @@ func (rt *engine) releaseCaught(was *touchPan) {
 }
 
 // afterTap notes what a finger's tap did to a text input.
-func (rt *engine) afterTap(was *touchPan) {
+func (rt *engine) afterTap(was *touchPan, x, y float32) {
 	s := rt.states[rt.focused]
 	if s == nil || s.textAdapter == nil {
 		rt.touchText.id = 0
+		return
+	}
+	if !slices.Contains(rt.hitChain(x, y), rt.focused) {
 		return
 	}
 	rt.textTapped(s, was.textBefore == rt.focused, was.menuBefore, was.selBefore)

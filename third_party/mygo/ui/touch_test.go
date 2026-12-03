@@ -80,6 +80,35 @@ func TestTouchPans(t *testing.T) {
 	}
 }
 
+func TestTouchTapsFixedButtonDuringFling(t *testing.T) {
+	clicks := 0
+	tt := coreNewTester(func(c *context) {
+		coreColumn(c).Fill().Children(func() {
+			coreScroll(c).Grow(1).Basis(0).Children(func() {
+				coreBox(c).Height(1000).Shrink(0)
+			})
+			if coreButtonBase(c).FillWidth().Height(44).Clicked() {
+				clicks++
+			}
+		})
+	}, 200, 200)
+	tt.FingerDown(100, 130)
+	tt.Advance(16 * time.Millisecond)
+	tt.FingerMove(100, 80)
+	tt.Advance(16 * time.Millisecond)
+	tt.FingerUp(100, 30)
+	tt.Advance(50 * time.Millisecond)
+	if !tt.rt.flinging.on {
+		t.Fatal("the list did not start a fling")
+	}
+	tt.FingerDown(100, 178)
+	tt.FingerUp(100, 178)
+	tt.Frame()
+	if clicks != 1 || tt.rt.flinging.on {
+		t.Fatalf("fixed button clicked %d times, fling active: %t", clicks, tt.rt.flinging.on)
+	}
+}
+
 // A finger that lands on a fling stops it and taps nothing, but pans once
 // it moves past the slop, as UIKit's scroll views follow the finger that
 // stops their deceleration: flicking again and again keeps the content
