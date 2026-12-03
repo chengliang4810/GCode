@@ -18,7 +18,7 @@
   模型工具结果仍使用 `questions` 与按题目文本索引的 `answers`。
 
 共享入口是 `settings_controls.go` 的 `controlQuestionOption`、
-`controlTextArea`、`textButton` 和 `primaryButton`。
+`designsystem.TextArea`、`textButton` 和 `primaryButton`。
 
 ## 验证
 

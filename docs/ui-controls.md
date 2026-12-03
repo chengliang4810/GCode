@@ -18,7 +18,8 @@
 | --- | --- |
 | 设置页最大宽度、居中、外层内边距、页面间距和标题规格 | `internal/design/settings.go` 的 `SettingsPage()` |
 | 单行高度、图标按钮尺寸、圆角、字号、内部间距、开关/复选框/滑块尺寸 | `internal/design/controls.go` 的 `Controls()` |
-| 主/次/普通/危险按钮及输入、选择、开关等状态和绘制 | `internal/desktop/settings_controls.go` |
+| 按钮、文本输入、复选框、开关、选择器、滑块、滚动条、搜索头行及状态和绘制 | `internal/designsystem`，搜索头行几何由 `design.SearchHeader()` 维护 |
+| 桌面外观适配及其他复合和领域控件 | `internal/desktop/settings_controls.go` |
 | 主题语义颜色及 UI 字体映射 | `internal/design/themes.json` 与 `internal/design/design.go` |
 | 玻璃壳、浮层毛玻璃与侧边栏 tone 的配方（tint、模糊半径、发丝线） | `internal/design/material.go`；绘制入口 `internal/desktop/frost.go` |
 | 界面字号层级及等量像素偏移 | `internal/design/text.go` |
@@ -46,7 +47,7 @@
 开启后，侧栏对话右键菜单直接显示「调用轨迹」；关闭时移除所有工作区中的轨迹标签，
 清空桌面已加载的轨迹，并丢弃尚未返回的读取结果。重新开启不会自动恢复标签。
 底部提问面板使用 `controlQuestionOption`（基于 `controlRowButton`）、
-`controlTextArea`、`textButton` 和 `primaryButton`；选项的内边距、圆角、字号和
+`designsystem.TextArea`、`textButton` 和 `primaryButton`；选项的内边距、圆角、字号和
 选择状态在共享控件中维护。单选使用圆形标记，多选使用方形标记，选中行的说明和快捷键编号使用强调色对应前景。业务面板显示选择模式并负责分页、答案草稿和提交。
 标题栏的图标槽位也读取 `IconButtonSize`，不另写一份 28 px 宽度。
 工作区标签的共用实现在 `internal/workbench/tabs.go`。所有标签按当前字号的标题和两侧控件
@@ -78,7 +79,7 @@
 和 `controlComposerTargetClear`；紧凑尺寸统一由 `Controls().ComposerTarget*` 维护。
 文件夹与清除按钮共用同一图标槽，悬停替换时不移动项目名；清除按钮与选择按钮独立处理点击。
 项目弹层打开时保持文件夹图标，不再显示快捷清除按钮。
-项目弹层使用共享 `controlSelectPopup`、`controlMenuSearch`、`controlProjectMenuRow`
+项目弹层使用共享 `designsystem.SelectPopup`、`controlMenuSearch`、`controlProjectMenuRow`
 和 `controlMenuDivider`。顶部按项目名搜索，中间列表最多显示五行并独立滚动，
 当前项目右侧显示勾号，底部固定“新建项目…”；仅已选项目时显示“不使用项目”。
 弹层优先在选择器上方打开，与包含文件夹的选择器整体左侧对齐；右侧空间不足时缩窄，
@@ -111,13 +112,13 @@
 
 ```go
 primaryButton(c.Key("save"), tr(c, "Save")).Disabled(saving).OnClick(save)
-controlTextInput(c.Key("name"), &draft.Name).FillWidth().Label(tr(c, "Name"))
+designsystem.TextInput(c.Key("name"), &draft.Name).FillWidth().Label(tr(c, "Name"))
 a.controlSwitch(c.Key("enabled"), &enabled, label, saving, func(value bool) {
     // 这里提交本业务的类型化命令。
 })
 ```
 
-选择器使用 `controlSelect`、`controlSelectPopup` 和 `controlSelectItem`；
+选择器使用 `designsystem.Select`、`designsystem.SelectPopup` 和 `designsystem.SelectItem`；
 原生菜单型选择器使用 `controlMenuButton`。三色预设预览使用
 `controlEffortSwatch`，宽高由 `Controls().GradientSwatchWidth` /
 `GradientSwatchHeight` 统一维护，下拉触发器和每一行共用同一实现。
@@ -151,18 +152,18 @@ FillWidth、Margin 等内容/行为/布局属性。禁止在页面覆写控件�
 它拒绝直接创建 MyGo 原始表单控件以及对共享控件的局部外观覆盖，
 识别调用链、局部变量/函数别名、选择器 Trigger / Popup / Item。
 普通容器、文本及对话框的布局不受影响，不保存历史违规基线。
-另外扫描整个 `internal/desktop` 对共享文字/图标按钮及语义变体的外观覆盖，
-包括调用链和局部别名；其他区域的专用原生控件不因此被禁止。
+另外扫描整个 `internal/desktop`，禁止直接使用 `ui.TextInput` / `ui.TextArea` / `ui.Checkbox` / `ui.Switch` / `ui.Slider` / `ui.StepSlider`，
+并检查共享按钮、输入和搜索行的外观覆盖，包括调用链和局部别名；其他区域的专用原生控件不因此被禁止。
 紧凑图标、正文展开入口和紧凑文字按钮的原有几何统一在
 `Controls()` 与 `settings_controls.go` 的语义变体中维护。
 门禁在普通 `go test ./...` 中运行；`make controls` 可单独运行。
 
-原始表单控件门禁约束设置页；共享按钮外观门禁覆盖整个桌面包。
+原始表单控件门禁约束设置页；标准输入和共享控件外观门禁覆盖整个桌面包。
 其他桌面区域已有的专用编辑器、会话导航、工具栏等不在本次
 逐页迁移范围；它们调用的共享文字/图标按钮会采用统一定义。
 这不代表整个桌面的每一种定制交互都已迁移或已经过视觉验收。
 
-会话表格的浮动横向滚动条使用共享 `controlHorizontalScrollbar`，尺寸在 `Controls()` 的
+会话表格的浮动横向滚动条使用共享 `designsystem.HorizontalScrollbar`，尺寸在 `Controls()` 的
 `ScrollbarHeight`、`ScrollbarMinThumb` 统一定义，保留原生滑块键盘、拖动和可访问范围。
 表格卡片在鼠标悬停或键盘焦点进入表格时将工具栏浮在表格右上角，窄栏只显示图标。
 工具栏可将 Markdown 表格追加到对话草稿、打开全屏尺寸的表格预览或下载包含全部行列的 PNG。
@@ -248,7 +249,7 @@ FillWidth、Margin 等内容/行为/布局属性。禁止在页面覆写控件�
 该轮流程在输入框过渡高度断言失败，测试增加渲染空闲等待后，
 `output/model-trigger-icons-final/20261103-165807-4170076404/` 的浅色 2/12 模型流程通过，
 深色仍有对话切换与供应商悬停等待失败，未记作完整原生回归通过。
-模型输入类型和推理等级共用 `controlCheckboxOption` 边框勾选项；文本输入固定勾选。
+模型输入类型和推理等级共用 `designsystem.CheckboxOption` 边框勾选项；文本输入固定勾选。
 保留拖拽排序手柄，不显示模型启停开关或上下移动箭头。
 测试、编辑和删除使用共享图标按钮，保留悬停提示与可访问名称。
 
