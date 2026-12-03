@@ -83,6 +83,7 @@ func (a *app) tabView(c *ui.Context) {
 			a.navBar(c, k)
 		}
 	})
+	a.conversationSearchSheet(c, k)
 	a.phoneSheet(c, k)
 	a.sessionWorkspaceSheet(c, k)
 	a.conversationSheet(c, k)
@@ -373,6 +374,8 @@ func (a *app) conversationBar(c *ui.Context, k tokens) barOptions {
 		options.Leading = func() {
 			barIcon(c.Key("project-back"), k, "alt-arrow-left", a.t("Back"), false, a.closeProject)
 		}
+	} else if a.link.canSearchConversations() {
+		options.Leading = func() { a.conversationSearchButton(c, k) }
 	}
 	if a.link.connected() {
 		options.Trailing = func() {
