@@ -251,3 +251,47 @@ data: [DONE]
 		t.Fatalf("filtered response was re-routed: %+v", s.Runs)
 	}
 }
+
+func TestVirtualRouteAutomaticResultKeepsAcceptedMember(t *testing.T) {
+	var parentCalls, otherCalls atomic.Int32
+	parent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		parentCalls.Add(1)
+		w.Header().Set("Content-Type", "text/event-stream")
+		subagentText(w, model.Chat, "Completed")
+	}))
+	defer parent.Close()
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		otherCalls.Add(1)
+		w.Header().Set("Content-Type", "text/event-stream")
+		subagentText(w, model.Chat, "Other")
+	}))
+	defer other.Close()
+	core, _ := subagentCore(t, parent.URL, other.URL, model.Chat)
+	route := contracts.VirtualRoute{ID: "cycle", Name: "Cycle", Strategy: contracts.RouteRotate, Members: []contracts.VirtualRouteMember{{ModelID: "parent/parent-model"}, {ModelID: "child/child-model"}}}
+	execute := func(c contracts.Command) {
+		t.Helper()
+		if err := core.Execute(t.Context(), c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	execute(contracts.Command{Kind: "virtualRoute.save", VirtualRoute: &route})
+	s, _ := core.Snapshot(t.Context())
+	execute(contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{ProjectID: s.Projects[0].ID, ModelID: route.ModelKey(), Text: "Start"}})
+	s = waitSubagentState(t, core, runsFinished)
+	parentSession := s.Sessions[0]
+	execute(contracts.Command{Kind: "virtualRoute.delete", ID: route.ID})
+	core.mu.Lock()
+	fallback := core.parentTargetLocked(parentSession.ID)
+	err := core.startAutomaticLocked(parentSession, "background-result")
+	core.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fallback == nil || fallback.key() != "parent/parent-model" {
+		t.Fatal("idle leader lost its actual model when its route was removed")
+	}
+	waitSubagentState(t, core, func(s contracts.Snapshot) bool { return len(s.Runs) == 2 && runsFinished(s) })
+	if parentCalls.Load() != 2 || otherCalls.Load() != 0 {
+		t.Fatalf("background result rotated: %d / %d", parentCalls.Load(), otherCalls.Load())
+	}
+}

@@ -58,7 +58,7 @@ func resolveRoute(routes []contracts.VirtualRoute, providers []model.Provider, k
 				continue
 			}
 			t, err := concreteTarget(providers, member.ModelID, effort)
-			if err != nil {
+			if err != nil || t.provider.Validate() != nil {
 				continue
 			}
 			t.weight = max(1, member.Weight)
@@ -113,14 +113,22 @@ func (e *Engine) parentTargetLocked(parentID string) *routeTarget {
 		}
 		return nil
 	}
-	plan, err := resolveRoute(e.state.VirtualRoutes, e.providers, parent.ModelID, parent.ReasoningLevel, nil)
-	if err != nil {
-		return nil
+	if accepted, ok := e.taskModels[parentID]; ok && accepted.selection.ModelID == parent.ModelID && accepted.route != nil && accepted.route.chosen {
+		member := accepted.route.current
+		return &member
 	}
+	plan, _ := resolveRoute(e.state.VirtualRoutes, e.providers, parent.ModelID, parent.ReasoningLevel, nil)
 	// An idle team leader may already have completed its turn.
 	for _, msg := range slices.Backward(e.state.Messages[parentID]) {
 		if msg.Role != "assistant" {
 			continue
+		}
+		if plan == nil {
+			t, err := concreteTarget(e.providers, msg.ModelID, parent.ReasoningLevel)
+			if err == nil {
+				return &t
+			}
+			break
 		}
 		for _, t := range plan.targets {
 			if t.key() == msg.ModelID {
@@ -128,6 +136,9 @@ func (e *Engine) parentTargetLocked(parentID string) *routeTarget {
 			}
 		}
 		break
+	}
+	if plan == nil {
+		return nil
 	}
 	return &plan.current
 }

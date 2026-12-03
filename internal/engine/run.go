@@ -286,16 +286,15 @@ func (e *Engine) startRunLocked(
 	requestID string,
 	child *subagentExecution,
 ) error {
-	return e.startRunWithProvidersLocked(ctx, session, requestID, child, nil, nil)
+	return e.startRunWithModelLocked(ctx, session, requestID, child, nil)
 }
 
-func (e *Engine) startRunWithProvidersLocked(
+func (e *Engine) startRunWithModelLocked(
 	ctx context.Context,
 	session contracts.Session,
 	requestID string,
 	child *subagentExecution,
-	providers []model.Provider,
-	routes []contracts.VirtualRoute,
+	accepted *taskModel,
 ) error {
 	if err := e.ensureSessionDataLocked(session.ID); err != nil {
 		return err
@@ -311,8 +310,9 @@ func (e *Engine) startRunWithProvidersLocked(
 			return errors.New("wait for the project's branch switch to finish")
 		}
 	}
-	if providers == nil {
-		providers, routes = e.providers, e.state.VirtualRoutes
+	providers, routes := e.providers, e.state.VirtualRoutes
+	if accepted != nil {
+		providers, routes = accepted.providers, accepted.routes
 	}
 	if child != nil {
 		providers = child.providers
@@ -324,6 +324,11 @@ func (e *Engine) startRunWithProvidersLocked(
 	plan, target, err := e.selectRunModelLocked(session, providers, routes)
 	if err != nil {
 		return err
+	}
+	if plan != nil && accepted != nil && accepted.route != nil && accepted.route.chosen {
+		// Background tool results belong to the same accepted user turn.
+		plan.current, plan.chosen = accepted.route.current, true
+		target = plan.current
 	}
 	if plan == nil {
 		session.ReasoningLevel = model.ReasoningLabel(target.effort)
@@ -427,7 +432,7 @@ func (e *Engine) startRunWithProvidersLocked(
 		if e.taskModels == nil {
 			e.taskModels = make(map[string]taskModel)
 		}
-		e.taskModels[session.ID] = taskModel{selection: run.selection, providers: run.providers, routes: run.routes}
+		e.taskModels[session.ID] = taskModel{selection: run.selection, providers: run.providers, routes: run.routes, route: run.route}
 	}
 	e.publishLocked(contracts.Event{Kind: "run.started", SessionID: session.ID, RunID: run.id, RequestID: requestID})
 	root := e.storage.ConfigDirectory()

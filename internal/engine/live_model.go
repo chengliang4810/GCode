@@ -14,6 +14,7 @@ type taskModel struct {
 	selection contracts.ModelSelection
 	providers []model.Provider
 	routes    []contracts.VirtualRoute
+	route     *modelRoute
 }
 
 // Automatic results resume the task's accepted model, even if the picker now
@@ -24,7 +25,7 @@ func (e *Engine) startAutomaticLocked(session contracts.Session, requestID strin
 		return e.startLocked(session, requestID)
 	}
 	session.ModelID, session.ReasoningLevel = accepted.selection.ModelID, accepted.selection.Reasoning
-	return e.startRunWithProvidersLocked(context.Background(), session, requestID, nil, accepted.providers, accepted.routes)
+	return e.startRunWithModelLocked(context.Background(), session, requestID, nil, &accepted)
 }
 
 // setSessionModelLocked validates the next selection without changing an
@@ -211,6 +212,9 @@ func (m sessionModel) streamTarget(ctx context.Context, request model.Request, e
 	tools := make([]model.Tool, 0, len(request.Tools))
 	for _, tool := range request.Tools {
 		if warning := mcpToolProtocolWarning(tool.Name, provider.Protocol); warning != "" {
+			if m.run.route != nil && tool.Name == request.RequiredTool {
+				return model.Result{}, &model.RouteAttemptError{Err: fmt.Errorf("%s cannot encode the required tool %s", provider.Protocol, tool.Name)}
+			}
 			request.System += "\n" + warning
 			continue
 		}
