@@ -13,7 +13,7 @@ func TestHiddenCommandHasNoConsoleAndRetainsOutput(t *testing.T) {
 	for _, mode := range []string{"1", "nested"} {
 		t.Run(mode, func(t *testing.T) {
 			command := exec.Command(os.Args[0], "-test.run=^TestConsoleProbe$")
-			command.Env = append(os.Environ(), "RCODE_TEST_CONSOLE_PROBE="+mode)
+			command.Env = append(os.Environ(), "GCODE_TEST_CONSOLE_PROBE="+mode)
 			HideConsole(command)
 			output, err := command.CombinedOutput()
 			if err != nil || strings.TrimSpace(string(output)) != "console=0" {
@@ -24,12 +24,12 @@ func TestHiddenCommandHasNoConsoleAndRetainsOutput(t *testing.T) {
 }
 
 func TestConsoleProbe(t *testing.T) {
-	mode := os.Getenv("RCODE_TEST_CONSOLE_PROBE")
+	mode := os.Getenv("GCODE_TEST_CONSOLE_PROBE")
 	if mode == "nested" {
 		// Match build tools that launch further console programs without
 		// setting process flags themselves.
 		child := exec.Command(os.Args[0], "-test.run=^TestConsoleProbe$")
-		child.Env = append(os.Environ(), "RCODE_TEST_CONSOLE_PROBE=1")
+		child.Env = append(os.Environ(), "GCODE_TEST_CONSOLE_PROBE=1")
 		child.Stdout, child.Stderr = os.Stdout, os.Stderr
 		if err := child.Run(); err != nil {
 			os.Exit(1)
@@ -50,7 +50,7 @@ func TestConsoleProbe(t *testing.T) {
 
 func TestHiddenCommandRetainsFailureStatusAndStderr(t *testing.T) {
 	command := exec.Command(os.Args[0], "-test.run=^TestConsoleProbe$")
-	command.Env = append(os.Environ(), "RCODE_TEST_CONSOLE_PROBE=failure")
+	command.Env = append(os.Environ(), "GCODE_TEST_CONSOLE_PROBE=failure")
 	HideConsole(command)
 	output, err := command.CombinedOutput()
 	exit, ok := err.(*exec.ExitError)

@@ -77,7 +77,7 @@ func TestPromptReferenceIconAlignsWithLabelInk(t *testing.T) {
 			} {
 				t.Run(fmt.Sprintf("dark=%t/size=%.0f/%s", dark, size, ref.Kind), func(t *testing.T) {
 					a := testApp(t, "default")
-					a.palette = design.Palette("rcode", dark)
+					a.palette = design.Palette("gcode", dark)
 					tt := ui.NewTester(func(c *ui.Context) {
 						theme := a.palette.UI()
 						theme.FontSize = size
@@ -115,7 +115,7 @@ func TestPromptReferenceIconAlignsWithLabelInk(t *testing.T) {
 					if math.Abs(iconCenter-labelCenter) > 1.5 {
 						t.Fatalf("icon and label are misaligned: icon=%v label=%v, center delta=%.1fpx", icon, label, iconCenter-labelCenter)
 					}
-					if directory := os.Getenv("RCODE_PROMPT_EVIDENCE"); directory != "" {
+					if directory := os.Getenv("GCODE_PROMPT_EVIDENCE"); directory != "" {
 						if err := os.MkdirAll(directory, 0755); err != nil {
 							t.Fatal(err)
 						}
@@ -161,7 +161,7 @@ func TestPromptMarkdownPreservesEscapedNamesAndSurroundingText(t *testing.T) {
 
 func TestPromptMarkdownDrawObjectsPaintNonInteractiveReferenceIcons(t *testing.T) {
 	a := testApp(t, "default")
-	a.palette = design.Palette("rcode", false)
+	a.palette = design.Palette("gcode", false)
 	for _, reference := range []contracts.PromptReference{
 		{Kind: "skill", ID: "docs", Label: "文档"},
 		{Kind: "command", ID: "goal", Label: "目标"},

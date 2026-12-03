@@ -131,13 +131,13 @@ type nativeApp struct {
 
 func testPaths(t *testing.T) (binary, artifacts string) {
 	t.Helper()
-	binary = os.Getenv("RCODE_E2E_BINARY")
-	artifacts = os.Getenv("RCODE_E2E_ARTIFACTS")
+	binary = os.Getenv("GCODE_E2E_BINARY")
+	artifacts = os.Getenv("GCODE_E2E_ARTIFACTS")
 	if binary == "" || artifacts == "" {
-		t.Fatal("native E2E requires RCODE_E2E_BINARY and RCODE_E2E_ARTIFACTS; run go run ./scripts/desktop-e2e (a graphical desktop is required)")
+		t.Fatal("native E2E requires GCODE_E2E_BINARY and GCODE_E2E_ARTIFACTS; run go run ./scripts/desktop-e2e (a graphical desktop is required)")
 	}
 	if !filepath.IsAbs(binary) || !filepath.IsAbs(artifacts) {
-		t.Fatal("RCODE_E2E_BINARY and RCODE_E2E_ARTIFACTS must be absolute paths")
+		t.Fatal("GCODE_E2E_BINARY and GCODE_E2E_ARTIFACTS must be absolute paths")
 	}
 	if info, err := os.Stat(binary); err != nil || info.IsDir() {
 		t.Fatalf("native E2E binary %q is not a file: %v", binary, err)
@@ -171,7 +171,7 @@ func startAppReady(t *testing.T, binary, artifacts, phase, data, readyKey string
 	if err != nil {
 		t.Fatal(err)
 	}
-	socketRoot, err := os.MkdirTemp(socketParent, ".rcode-e2e-")
+	socketRoot, err := os.MkdirTemp(socketParent, ".gcode-e2e-")
 	if err != nil {
 		t.Fatal(err)
 	}

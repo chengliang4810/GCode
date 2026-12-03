@@ -1174,7 +1174,7 @@ func (a *App) modelLabel() string {
 		return a.centralControls().modelLabel()
 	}
 	if a.sessionID == "" && a.modelNoAgents() {
-		return a.t("Model management")
+		return a.t("Configure models")
 	}
 	for _, m := range a.state.Models {
 		if m.ID == a.modelID {

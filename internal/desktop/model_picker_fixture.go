@@ -105,7 +105,7 @@ func (f *ModelPickerFixture) SetScene(appearance string) error {
 	}
 	f.appearance = appearance
 	f.app.state.Settings.Appearance.Mode = appearance
-	f.app.state.Settings.Appearance.ThemeID = "rcode-" + appearance
+	f.app.state.Settings.Appearance.ThemeID = "gcode-" + appearance
 	f.app.modelMenu, f.app.effortMenu = true, false
 	f.app.modelQuery, f.app.modelProvider = "", ""
 	f.app.centralControls().openModelList()
@@ -140,7 +140,7 @@ func (f *ModelPickerFixture) View(c *ui.Context) {
 	stable := observed == f.observed && observed.Geometry.Ready()
 	f.observed, f.rendered = observed, observed
 	f.rendered.GeometryStable = stable
-	a.palette = design.Palette("rcode-"+f.appearance, f.appearance == "dark")
+	a.palette = design.Palette("gcode-"+f.appearance, f.appearance == "dark")
 	c.SetTheme(a.palette.UI())
 	c.SetMotionPreferences(&ui.MotionPreferences{Motion: ui.MotionReduced})
 	c.DisableAnimations()
@@ -204,7 +204,7 @@ func modelPickerFixtureBounds(r ui.Rect) ModelPickerFixtureBounds {
 func modelPickerFixtureCatalog() contracts.Snapshot {
 	settings := mock.DefaultSettings()
 	settings.General.Language = "en" // Frozen reference fixture language.
-	settings.Appearance.Mode, settings.Appearance.ThemeID = "dark", "rcode-dark"
+	settings.Appearance.Mode, settings.Appearance.ThemeID = "dark", "gcode-dark"
 	settings.Appearance.Surface, settings.Appearance.MotionPreference = "opaque", "reduced"
 	settings.ModelPicker = contracts.ModelPickerSettings{
 		ProviderID: "codex", Options: map[string]string{},

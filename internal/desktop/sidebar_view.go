@@ -114,17 +114,18 @@ func (a *App) sidebarNavigation(c *ui.Context) {
 	left := sidebarLeftInset(c.TitleBar())
 	ui.Column(c.Key("sidebar-primary-navigation")).FillWidth().
 		Padding(s.NavigationPaddingY, s.PaddingX, s.NavigationPaddingY, left).Children(func() {
-		controlSidebarRow(c.Key("sidebar-new-conversation"), tr(c, "New conversation"), false).
-			OnClick(a.newConversation).Children(func() {
-			icon(c, "add-circle", s.IconSize)
-			ui.Text(c, tr(c, "New conversation")).Grow(1).MinWidth(0).SingleLine()
-			for _, shortcut := range a.state.Settings.Shortcuts {
-				if shortcut.ID == "newSession" {
-					ui.Text(c.Key("sidebar-new-shortcut"), paletteShortcut(shortcut.Keys)).
-						FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
-					break
-				}
+		label := tr(c, "New conversation")
+		newConversation := controlSidebarRow(c.Key("sidebar-new-conversation"), label, false).OnClick(a.newConversation)
+		for _, shortcut := range a.state.Settings.Shortcuts {
+			if shortcut.ID == "newSession" {
+				newConversation.Description(paletteShortcut(shortcut.Keys))
+				break
 			}
+		}
+		newConversation.Children(func() {
+			icon(c, "add-circle", s.IconSize)
+			text := ui.Text(c.Key("sidebar-new-conversation-label"), label).Grow(1).MinWidth(0).SingleLine()
+			ui.TooltipWhenTruncated(newConversation, text, label)
 		})
 		controlSidebarRow(c.Key("sidebar-automations"), tr(c, "Automations"), a.route == "automations").OnClick(func() { a.navigate("automations") }).Children(func() {
 			icon(c, "action-play", s.IconSize)

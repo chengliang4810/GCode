@@ -26,7 +26,7 @@ func TestWorkflowToolRowsSummarizeTheActionNotTheRun(t *testing.T) {
 		{"FillWorkflowHole", "Fill workflow hole"},
 	}
 	a := testApp(t, "default")
-	a.palette = design.Palette("rcode-light", false)
+	a.palette = design.Palette("gcode-light", false)
 	for _, test := range cases {
 		block := contracts.Block{Kind: "tool", Tool: &contracts.ToolCall{
 			Kind: contracts.ToolWorkflow, Name: test.name, Summary: "Review", Args: `{"script":` + script + `}`,

@@ -10,8 +10,8 @@ import (
 // pill's tint, the floating card's tint, the sidebar's wash, and the
 // hairline the pill carries instead of the plain border.
 func TestFrostedSurfacesFollowTheFrozenRecipes(t *testing.T) {
-	dark := Palette("rcode-dark", true)
-	light := Palette("rcode-light", false)
+	dark := Palette("gcode-dark", true)
+	light := Palette("gcode-light", false)
 	if Frost(dark, "theme", false) || Frost(dark, "opaque", true) {
 		t.Fatal("frost must need both the preference and the window material")
 	}
@@ -63,10 +63,10 @@ func TestPanelBackgroundFromFrozenSurfaceRecipes(t *testing.T) {
 		dark                 bool
 		want                 ui.Color
 	}{
-		{"light glass", "rcode-light", "theme", false, ui.Color{R: 255, G: 255, B: 255, A: 102}},
-		{"dark glass", "rcode-dark", "theme", true, ui.Color{R: 6, G: 6, B: 6, A: 102}},
-		{"light opaque", "rcode-light", "opaque", false, ui.Color{R: 255, G: 255, B: 255, A: 255}},
-		{"dark opaque", "rcode-dark", "opaque", true, ui.Color{R: 6, G: 6, B: 6, A: 255}},
+		{"light glass", "gcode-light", "theme", false, ui.Color{R: 255, G: 255, B: 255, A: 102}},
+		{"dark glass", "gcode-dark", "theme", true, ui.Color{R: 6, G: 6, B: 6, A: 102}},
+		{"light opaque", "gcode-light", "opaque", false, ui.Color{R: 255, G: 255, B: 255, A: 255}},
+		{"dark opaque", "gcode-dark", "opaque", true, ui.Color{R: 6, G: 6, B: 6, A: 255}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := PanelBackground(Palette(tc.theme, tc.dark), tc.surface); got != tc.want {

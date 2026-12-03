@@ -7,6 +7,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -205,7 +206,7 @@ func (a *App) questionComposer(c *ui.Context, sessionID, scope string) bool {
 					controlQuestionOption(c.Key(fmt.Sprintf("question-option-%s-%d-%d", q.ID, state.Page, i)), option, i+1, selected, page.MultiSelect).
 						Disabled(state.Pending).OnClick(func() { selectOption(i) })
 				}
-				input := controlTextArea(c.Key(fmt.Sprintf("question-answer-%s-%d", q.ID, state.Page)), &state.Typed[state.Page]).
+				input := designsystem.TextArea(c.Key(fmt.Sprintf("question-answer-%s-%d", q.ID, state.Page)), &state.Typed[state.Page]).
 					Bind(&state.Input).FillWidth().Height(64).Label(tr(c, "Your answer")).
 					Placeholder(tr(c, "Type your own answer…")).Disabled(state.Pending).
 					OnChange(func() { state.AdvanceAt = time.Time{} })

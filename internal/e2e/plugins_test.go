@@ -52,7 +52,7 @@ func TestDesktopLocalPluginManagement(t *testing.T) {
 	}
 	git("init", "-b", "main")
 	git("add", ".")
-	git("-c", "user.name=GCode test", "-c", "user.email=rcode-test@example.invalid", "commit", "-m", "Fixture")
+	git("-c", "user.name=GCode test", "-c", "user.email=gcode-test@example.invalid", "commit", "-m", "Fixture")
 	store, err := storage.Open(storage.Options{Directory: data})
 	if err != nil {
 		t.Fatal(err)
@@ -108,7 +108,7 @@ func TestDesktopLocalPluginManagement(t *testing.T) {
 	app.waitKey("plugin-marketplace-native-market")
 	write(".claude-plugin/marketplace.json", `{"name":"native-market","owner":{"name":"Native test"},"plugins":[{"name":"fixture","source":"./fixture","description":"Refreshed native fixture skill"}]}`)
 	git("add", ".")
-	git("-c", "user.name=GCode test", "-c", "user.email=rcode-test@example.invalid", "commit", "-m", "Refresh fixture catalog")
+	git("-c", "user.name=GCode test", "-c", "user.email=gcode-test@example.invalid", "commit", "-m", "Refresh fixture catalog")
 	app.act("plugin-source-refresh-all", "press", "")
 	app.await("private Git marketplace catalog", func() error {
 		payload, err := os.ReadFile(filepath.Join(data, "plugins", "registry.json"))
@@ -182,7 +182,7 @@ func TestDesktopLocalPluginManagement(t *testing.T) {
 	})
 	write("fixture/.claude-plugin/plugin.json", `{"name":"fixture","version":"1.1.0","userConfig":{"token":{"type":"string","title":"Fixture token","sensitive":true}}}`)
 	git("add", ".")
-	git("-c", "user.name=GCode test", "-c", "user.email=rcode-test@example.invalid", "commit", "-m", "Update fixture")
+	git("-c", "user.name=GCode test", "-c", "user.email=gcode-test@example.invalid", "commit", "-m", "Update fixture")
 	app.act("plugin-update-"+id, "press", "")
 	app.await("plugin update refreshes the private Git source", func() error {
 		installed, err := readInstalled()

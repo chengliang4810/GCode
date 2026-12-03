@@ -9,6 +9,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"gcode/internal/model"
 	"github.com/egoist/mygo/ui"
 )
@@ -17,7 +18,7 @@ func TestSettingsControlsSwitchGeometryAcrossPages(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		for _, fontSize := range []float32{12, 14, 20} {
 			app, _ := runtimeSettingsTestApp(t)
-			app.palette = design.Palette("rcode", dark)
+			app.palette = design.Palette("gcode", dark)
 			app.state.Settings.Appearance.ReduceMotion = true
 			app.state.CustomProviders = []contracts.ProviderConfiguration{{Provider: model.Provider{
 				ID: "shared-controls", Name: "Shared provider", Protocol: model.Chat,
@@ -63,7 +64,7 @@ func TestSettingsControlsKeyboardAndDisabledState(t *testing.T) {
 	tt := ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(app.palette.UI())
 		ui.Column(c).Fill().Padding(16).Gap(12).Children(func() {
-			controlCheckbox(c.Key("check"), &checked, "Shared check").Disabled(disabled)
+			designsystem.Checkbox(c.Key("check"), &checked, "Shared check").Disabled(disabled)
 			app.controlSwitch(c.Key("switch"), &enabled, "Shared switch", disabled, func(bool) { changes++ })
 		})
 	}, 500, 300)
@@ -104,7 +105,7 @@ func TestSettingsControlsCompactButtonGeometryAndInput(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		for _, fontSize := range []float32{14, 20} {
 			for _, width := range []int{240, 800} {
-				theme := design.Palette("rcode", dark).UI()
+				theme := design.Palette("gcode", dark).UI()
 				theme.FontSize = fontSize
 				clicks, disabled := 0, false
 				tt := ui.NewTester(func(c *ui.Context) {
@@ -167,7 +168,7 @@ func TestSettingsControlsCompactButtonGeometryAndInput(t *testing.T) {
 func TestSettingsControlsGallery(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		app, _ := runtimeSettingsTestApp(t)
-		app.palette = design.Palette("rcode", dark)
+		app.palette = design.Palette("gcode", dark)
 		app.state.Settings.Appearance.ReduceMotion = true
 		text, secret, selected := "Shared text input", "", "Choice"
 		on, off, check := true, false, true
@@ -188,21 +189,21 @@ func TestSettingsControlsGallery(t *testing.T) {
 					app.controlSwitch(c.Key("on"), &on, "Enabled switch", false, nil)
 					app.controlSwitch(c.Key("off"), &off, "Off switch", false, nil)
 					app.controlSwitch(c.Key("disabled"), &on, "Disabled switch", true, nil)
-					controlCheckbox(c.Key("check"), &check, "Checkbox")
+					designsystem.Checkbox(c.Key("check"), &check, "Checkbox")
 				})
-				controlTextInput(c.Key("text"), &text).FillWidth().Label("Text field")
-				controlTextInput(c.Key("disabled-input"), &text).FillWidth().Label("Disabled field").Disabled(true)
+				designsystem.TextInput(c.Key("text"), &text).FillWidth().Label("Text field")
+				designsystem.TextInput(c.Key("disabled-input"), &text).FillWidth().Label("Disabled field").Disabled(true)
 				controlSecretInput(c.Key("secret"), &secret, false, secret != "", func(input ui.Element) {
 					input.Label("Secret field").Placeholder("API Key")
 				}, func() {})
-				sel := controlSelect(c.Key("select"), &selected)
+				sel := designsystem.Select(c.Key("select"), &selected)
 				sel.Trigger.FillWidth().Label("Choice field").Children(func() {
 					ui.Text(c, selected).Grow(1)
 					icon(c, "alt-arrow-down", 13)
 				})
 				sel.Popup(func(panel ui.Element) {
-					controlSelectPopup(c, panel).Children(func() {
-						controlSelectItem(c, sel.Item("Choice")).Children(func() { ui.Text(c, "Choice") })
+					designsystem.SelectPopup(c, panel).Children(func() {
+						designsystem.SelectItem(c, sel.Item("Choice")).Children(func() { ui.Text(c, "Choice") })
 					})
 				})
 			})
@@ -223,7 +224,7 @@ func TestSettingsControlsGallery(t *testing.T) {
 				t.Fatalf("%s button variant differs from the shared height: %+v", label, r)
 			}
 		}
-		if directory := os.Getenv("RCODE_CONTROL_EVIDENCE"); directory != "" {
+		if directory := os.Getenv("GCODE_CONTROL_EVIDENCE"); directory != "" {
 			if err := os.MkdirAll(directory, 0755); err != nil {
 				t.Fatal(err)
 			}
@@ -248,7 +249,7 @@ func TestSettingsControlsPrimaryUsesAccent(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		for _, accent := range []string{"theme", "blue"} {
 			app, _ := runtimeSettingsTestApp(t)
-			app.palette = design.ApplyAccent(design.Palette("rcode", dark), accent)
+			app.palette = design.ApplyAccent(design.Palette("gcode", dark), accent)
 			app.state.CustomProviders = []contracts.ProviderConfiguration{{Provider: model.Provider{
 				ID: "accent-provider", Name: "Accent provider", Protocol: model.Chat,
 			}}}
@@ -282,7 +283,7 @@ func TestSettingsControlsSliderReservesNativeTickHeight(t *testing.T) {
 		tt := ui.NewTester(func(c *ui.Context) {
 			c.SetTheme(theme)
 			ui.Column(c).Fill().Padding(16).Children(func() {
-				controlStepSlider(c, &value, 1, 4, .1).Width(168).Label("Ticked slider")
+				designsystem.StepSlider(c, &value, 1, 4, .1).Width(168).Label("Ticked slider")
 			})
 		}, 400, 160)
 		r, ok := tt.Find("Ticked slider")
@@ -299,7 +300,7 @@ func TestDangerButtonResolvesTheThemesMutedTone(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		for _, accent := range []string{"theme", "blue"} {
 			app, _ := runtimeSettingsTestApp(t)
-			app.palette = design.ApplyAccent(design.Palette("rcode", dark), accent)
+			app.palette = design.ApplyAccent(design.Palette("gcode", dark), accent)
 			tones := design.SemanticTonesFor(app.palette.UI())
 			if tones.Danger != app.palette.Danger || tones.DangerMuted != app.palette.DangerMuted {
 				t.Fatalf("dark=%v accent=%s: danger %v/%v, want the palette's %v/%v", dark, accent,
@@ -318,7 +319,7 @@ func TestHorizontalScrollbarRingsItsThumb(t *testing.T) {
 	tt := ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(app.palette.UI())
 		ui.Column(c).Fill().Padding(16).Children(func() {
-			controlHorizontalScrollbar(c.Key("scroll"), &value, 100, 200).FillWidth().Label("Scroll table horizontally")
+			designsystem.HorizontalScrollbar(c.Key("scroll"), &value, 100, 200).FillWidth().Label("Scroll table horizontally")
 		})
 	}, 400, 80)
 	tt.Key(0, ui.KeyTab)

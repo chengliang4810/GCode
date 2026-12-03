@@ -60,10 +60,10 @@ func TestReferenceArtifactsPresentAndRethemed(t *testing.T) {
 	updated := snapshotForSessions(t, s, "chat-0")
 	for _, m := range updated.Messages["chat-0"] {
 		for _, b := range m.Blocks {
-			if b.Kind == "math" && !strings.Contains(b.Artifact.AssetRef, "math-euler-rcode-light.svg") {
+			if b.Kind == "math" && !strings.Contains(b.Artifact.AssetRef, "math-euler-gcode-light.svg") {
 				t.Fatalf("formula did not follow theme/font: %s", b.Artifact.AssetRef)
 			}
-			if b.Kind == "diagram" && !strings.Contains(b.Artifact.AssetRef, "diagram-rcode-light.svg") {
+			if b.Kind == "diagram" && !strings.Contains(b.Artifact.AssetRef, "diagram-gcode-light.svg") {
 				t.Fatal("diagram did not follow selected light palette")
 			}
 		}

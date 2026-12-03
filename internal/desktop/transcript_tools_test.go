@@ -23,7 +23,7 @@ func TestSemanticToolsRenderReadableActivity(t *testing.T) {
 				name := fmt.Sprintf("%s-dark-%t-%d", language, dark, width)
 				t.Run(name, func(t *testing.T) {
 					a := testApp(t, "default")
-					a.palette = design.Palette("rcode", dark)
+					a.palette = design.Palette("gcode", dark)
 					a.state.Settings.General.Language = language
 					cases := []struct {
 						label, chinese, want string
@@ -112,7 +112,7 @@ func TestSemanticToolsRenderReadableActivity(t *testing.T) {
 							t.Fatalf("raw tool identity or known parameters leaked: %q", text)
 						}
 					}
-					if directory := os.Getenv("RCODE_TOOL_LABEL_EVIDENCE"); directory != "" {
+					if directory := os.Getenv("GCODE_TOOL_LABEL_EVIDENCE"); directory != "" {
 						if err := os.MkdirAll(directory, 0755); err != nil {
 							t.Fatal(err)
 						}
@@ -140,7 +140,7 @@ func TestContextToolsRenderReadableActivity(t *testing.T) {
 			for _, width := range []int{300, 900} {
 				t.Run(fmt.Sprintf("%s-dark-%t-%d", language, dark, width), func(t *testing.T) {
 					a := testApp(t, "default")
-					a.palette = design.Palette("rcode", dark)
+					a.palette = design.Palette("gcode", dark)
 					cases := []struct{ name, english, chinese string }{
 						{"ContextStatus", "View context status", "查看上下文状态"},
 						{"CompressContext", "Compress context", "压缩上下文"},
@@ -216,7 +216,7 @@ func TestInterruptedToolRowLabelsItsState(t *testing.T) {
 			t.Run(language+"/"+status, func(t *testing.T) {
 				a := testApp(t, "default")
 				a.state.Settings.General.Language = language
-				a.palette = design.Palette("rcode", true)
+				a.palette = design.Palette("gcode", true)
 				tool := contracts.ToolCall{Kind: contracts.ToolEditFile, Status: status, Path: "/workspace/file.go"}
 				block := contracts.Block{ID: "interrupted-row", Kind: "tool", Tool: &tool}
 				tt := ui.NewTester(func(c *ui.Context) {
@@ -249,7 +249,7 @@ func TestInterruptedToolRowLabelsItsState(t *testing.T) {
 		for _, width := range []int{360, 900} {
 			t.Run(fmt.Sprintf("dark-%t-%d", dark, width), func(t *testing.T) {
 				a := testApp(t, "default")
-				a.palette = design.Palette("rcode", dark)
+				a.palette = design.Palette("gcode", dark)
 				tool := contracts.ToolCall{Kind: contracts.ToolEditFile, Status: "interrupted", Path: "/workspace/internal/a_very_long_file_name.go"}
 				block := contracts.Block{ID: "interrupted-narrow", Kind: "tool", Tool: &tool}
 				tt := ui.NewTester(func(c *ui.Context) {
@@ -274,7 +274,7 @@ func TestEditActivityShowsPerCallLineCountsBesidePath(t *testing.T) {
 			for _, kind := range []contracts.ToolKind{contracts.ToolEditFile, contracts.ToolWriteFile, contracts.ToolApplyPatch} {
 				t.Run(fmt.Sprintf("%s-dark-%t-%d", kind, dark, width), func(t *testing.T) {
 					a := testApp(t, "default")
-					a.palette = design.Palette("rcode", dark)
+					a.palette = design.Palette("gcode", dark)
 					path := "/workspace/internal/a_very_long_conversation_metrics_filename.go"
 					tool := contracts.ToolCall{Kind: kind, Status: "completed", Path: path,
 						Args: `{"old_string":"raw edit parameters"}`, Output: "Edited /workspace/file.go",

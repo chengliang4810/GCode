@@ -38,7 +38,7 @@ func ledgeRun() contracts.WorkflowRun {
 func ledgeApp(t *testing.T) *App {
 	t.Helper()
 	app := testApp(t, "default")
-	app.palette = design.Palette("rcode-light", false)
+	app.palette = design.Palette("gcode-light", false)
 	app.state.WorkflowRuns = []contracts.WorkflowRun{ledgeRun()}
 	return app
 }
@@ -105,7 +105,7 @@ func TestWorkflowTimelineLedgeFoldsStationsOutsideTheViewport(t *testing.T) {
 // 放得下的阶段线不画边檐。
 func TestWorkflowTimelineLedgeStaysAwayWhenEverythingFits(t *testing.T) {
 	app := testApp(t, "default")
-	app.palette = design.Palette("rcode-light", false)
+	app.palette = design.Palette("gcode-light", false)
 	run := ledgeRun()
 	run.Phases = run.Phases[:2]
 	app.state.WorkflowRuns = []contracts.WorkflowRun{run}

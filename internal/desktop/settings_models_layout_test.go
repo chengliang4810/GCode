@@ -38,13 +38,13 @@ func TestModelSettingsReferenceLayout(t *testing.T) {
 			app, _ := runtimeSettingsTestApp(t)
 			app.state.Settings.General.Language = "zh-CN"
 			app.route, app.section = "settings", "Model settings"
-			app.palette = design.Palette("rcode-light", false)
+			app.palette = design.Palette("gcode-light", false)
 			app.state.Settings.Appearance.Mode = "Light"
-			app.state.Settings.Appearance.ThemeID = "rcode-light"
+			app.state.Settings.Appearance.ThemeID = "gcode-light"
 			if test.dark {
-				app.palette = design.Palette("rcode-dark", true)
+				app.palette = design.Palette("gcode-dark", true)
 				app.state.Settings.Appearance.Mode = "Dark"
-				app.state.Settings.Appearance.ThemeID = "rcode-dark"
+				app.state.Settings.Appearance.ThemeID = "gcode-dark"
 			}
 			for i, name := range []string{"工作模型", "代码助手", "本地服务", "快速模型", "测试网关", "开发服务", "备用服务", "新供应商 2"} {
 				provider := model.Provider{ID: "layout-" + string(rune('a'+i)), Name: name, Protocol: model.Messages}
@@ -175,7 +175,7 @@ func TestModelSettingsReferenceLayout(t *testing.T) {
 
 func writeModelSettingsLayoutEvidence(t *testing.T, tt *ui.Tester, name string, width, height int, bounds map[string]ui.Rect) {
 	t.Helper()
-	directory := os.Getenv("RCODE_MODEL_SETTINGS_EVIDENCE")
+	directory := os.Getenv("GCODE_MODEL_SETTINGS_EVIDENCE")
 	if directory == "" {
 		return
 	}

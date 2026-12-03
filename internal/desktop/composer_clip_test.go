@@ -16,7 +16,7 @@ func TestComposerLongDraftPaintClipped(t *testing.T) {
 			for _, hero := range []bool{false, true} {
 				t.Run(fmt.Sprintf("dark=%v/width=%g/hero=%v", dark, width, hero), func(t *testing.T) {
 					a := testApp(t, "default")
-					a.palette = design.Palette("rcode", dark)
+					a.palette = design.Palette("gcode", dark)
 					a.draft = strings.Repeat("中文 internal/engine/files.go long wrapped paragraph ", 200)
 					var input ui.Rect
 					tt := ui.NewTester(func(c *ui.Context) {

@@ -74,6 +74,7 @@ type settingsControlViolation struct {
 type settingsControlOrigin struct {
 	control     bool
 	textArea    bool
+	popup       bool
 	selection   bool
 	pageFrame   bool
 	constructor string
@@ -81,8 +82,19 @@ type settingsControlOrigin struct {
 
 type settingsControlInspector struct {
 	uiPackages        map[string]bool
+	designPackages    map[string]bool
 	bindings          map[*ast.Object]settingsControlOrigin
 	sharedButtonsOnly bool
+}
+
+var designSystemControls = map[string]bool{
+	"Button": true, "TextButton": true, "InlineIconButton": true, "TextInput": true, "TextArea": true, "Checkbox": true,
+	"CheckboxOption": true, "Switch": true, "SearchHeader": true, "SearchInput": true,
+	"ResourceListRow": true, "RowButton": true, "PromptChoice": true, "TeamMemberRow": true,
+	"ComposerTrigger": true,
+	"ResultRow":       true,
+	"Select":          true, "SelectTrigger": true, "SelectButton": true,
+	"SelectPopup": true, "SelectItem": true, "StepSlider": true, "HorizontalScrollbar": true,
 }
 
 func inspectSettingsControls(filename string, source []byte) ([]settingsControlViolation, error) {
@@ -97,26 +109,34 @@ func inspectSettingsControlsScope(filename string, source []byte, sharedButtonsO
 	}
 	inspector := settingsControlInspector{
 		uiPackages:        map[string]bool{},
+		designPackages:    map[string]bool{},
 		bindings:          map[*ast.Object]settingsControlOrigin{},
 		sharedButtonsOnly: sharedButtonsOnly,
 	}
 	violations := []settingsControlViolation{}
 	for _, imported := range file.Imports {
 		path, err := strconv.Unquote(imported.Path.Value)
-		if err != nil || path != "github.com/egoist/mygo/ui" {
+		if err != nil || (path != "github.com/egoist/mygo/ui" && path != "gcode/internal/designsystem") {
 			continue
 		}
 		name := "ui"
+		if path == "gcode/internal/designsystem" {
+			name = "designsystem"
+		}
 		if imported.Name != nil {
 			name = imported.Name.Name
 		}
-		if name == "." && !sharedButtonsOnly {
+		if name == "." {
 			violations = append(violations, settingsControlViolation{
 				position: files.Position(imported.Pos()),
-				message:  "dot-importing MyGo UI bypasses the shared-control boundary",
+				message:  "dot-importing UI or design system bypasses the shared-control boundary",
 			})
 		}
-		inspector.uiPackages[name] = true
+		if path == "gcode/internal/designsystem" {
+			inspector.designPackages[name] = true
+		} else {
+			inspector.uiPackages[name] = true
+		}
 	}
 
 	// Resolve local aliases to a fixed point, including aliases captured by
@@ -160,7 +180,7 @@ func inspectSettingsControlsScope(filename string, source []byte, sharedButtonsO
 	wrappedSelectItems := map[*ast.CallExpr]bool{}
 	ast.Inspect(file, func(node ast.Node) bool {
 		call, ok := node.(*ast.CallExpr)
-		if !ok || settingsControlFunctionName(call.Fun) != "controlSelectItem" {
+		if !ok || !inspector.isDesignSystemSelectItem(call.Fun) {
 			return true
 		}
 		for _, argument := range call.Args {
@@ -201,11 +221,11 @@ func inspectSettingsControlsScope(filename string, source []byte, sharedButtonsO
 		if receiver.selection && selector.Sel.Name == "Item" && !wrappedSelectItems[call] {
 			violations = append(violations, settingsControlViolation{
 				position: files.Position(call.Pos()),
-				message:  "Select.Item must be passed directly to controlSelectItem",
+				message:  "Select.Item must be passed directly to designsystem.SelectItem",
 			})
 		}
 		pageOverride := receiver.pageFrame && settingsPageFrameStyleMethod(selector.Sel.Name)
-		if receiver.control && (settingsControlStyleMethod(selector.Sel.Name, receiver.textArea) || pageOverride) {
+		if receiver.control && (settingsControlStyleMethod(selector.Sel.Name, receiver.textArea || receiver.popup) || pageOverride) {
 			violations = append(violations, settingsControlViolation{
 				position: files.Position(selector.Sel.Pos()),
 				message: fmt.Sprintf(
@@ -222,6 +242,22 @@ func inspectSettingsControlsScope(filename string, source []byte, sharedButtonsO
 	return violations, nil
 }
 
+func (inspector *settingsControlInspector) isDesignSystemSelectItem(expression ast.Expr) bool {
+	for {
+		parentheses, ok := expression.(*ast.ParenExpr)
+		if !ok {
+			break
+		}
+		expression = parentheses.X
+	}
+	selector, ok := expression.(*ast.SelectorExpr)
+	if !ok || selector.Sel.Name != "SelectItem" {
+		return false
+	}
+	name, ok := selector.X.(*ast.Ident)
+	return ok && name.Obj == nil && inspector.designPackages[name.Name]
+}
+
 func (inspector *settingsControlInspector) bind(left, right ast.Expr) bool {
 	return inspector.bindOrigin(left, inspector.origin(right))
 }
@@ -234,8 +270,10 @@ func (inspector *settingsControlInspector) bindOrigin(left ast.Expr, after setti
 	before := inspector.bindings[name.Obj]
 	if before.control && after.control {
 		after.textArea = after.textArea && before.textArea
+		after.popup = after.popup && before.popup
 	} else if before.control {
 		after.textArea = before.textArea
+		after.popup = before.popup
 	}
 	after.control = after.control || before.control
 	after.selection = after.selection || before.selection
@@ -254,14 +292,26 @@ func (inspector *settingsControlInspector) origin(expression ast.Expr) settingsC
 	switch expression := expression.(type) {
 	case *ast.ParenExpr:
 		return inspector.origin(expression.X)
+	case *ast.IndexExpr:
+		return inspector.origin(expression.X)
+	case *ast.IndexListExpr:
+		return inspector.origin(expression.X)
 	case *ast.Ident:
 		if expression.Obj != nil {
 			return inspector.bindings[expression.Obj]
 		}
 		return inspector.sharedOrigin(expression.Name)
 	case *ast.SelectorExpr:
+		if namespace, ok := expression.X.(*ast.Ident); ok && namespace.Obj == nil && inspector.designPackages[namespace.Name] {
+			if designSystemControls[expression.Sel.Name] {
+				return settingsControlOrigin{control: true, textArea: expression.Sel.Name == "TextArea", popup: expression.Sel.Name == "SelectPopup", selection: expression.Sel.Name == "Select"}
+			}
+		}
 		if namespace, ok := expression.X.(*ast.Ident); ok &&
-			namespace.Obj == nil && inspector.uiPackages[namespace.Name] && !inspector.sharedButtonsOnly {
+			namespace.Obj == nil && inspector.uiPackages[namespace.Name] {
+			if inspector.sharedButtonsOnly && expression.Sel.Name != "Button" && expression.Sel.Name != "PrimaryButton" && expression.Sel.Name != "TextInput" && expression.Sel.Name != "TextArea" && expression.Sel.Name != "Checkbox" && expression.Sel.Name != "Switch" && expression.Sel.Name != "Radio" && expression.Sel.Name != "MenuButton" && expression.Sel.Name != "SelectBase" && expression.Sel.Name != "Slider" && expression.Sel.Name != "StepSlider" && expression.Sel.Name != "Toggle" {
+				return settingsControlOrigin{}
+			}
 			switch expression.Sel.Name {
 			case "ButtonBase", "Button", "PrimaryButton", "TextInput", "TextInputBase",
 				"TextArea", "TextAreaBase", "Checkbox", "CheckboxBase",
@@ -299,9 +349,7 @@ func settingsSharedControlOrigin(name string) settingsControlOrigin {
 	}
 	if strings.HasPrefix(name, "control") {
 		return settingsControlOrigin{
-			control:   true,
-			textArea:  name == "controlTextArea",
-			selection: name == "controlSelect",
+			control: true,
 		}
 	}
 	return settingsControlOrigin{}
@@ -312,7 +360,7 @@ func sharedButtonConstructor(name string) bool {
 	case "textButton", "compactTextButton", "iconButton", "inlineIconButton",
 		"chipDismissButton", "attachmentDismissButton", "disclosureIconButton",
 		"windowCloseButton", "updateIconButton", "usageIconButton",
-		"primaryButton", "secondaryButton", "dangerButton", "buttonWithIcon":
+		"primaryButton", "secondaryButton", "dangerButton", "buttonWithIcon", "controlScopeChoice", "controlSwitch":
 		return true
 	}
 	return false
@@ -323,16 +371,6 @@ func (inspector *settingsControlInspector) sharedOrigin(name string) settingsCon
 		return settingsControlOrigin{}
 	}
 	return settingsSharedControlOrigin(name)
-}
-
-func settingsControlFunctionName(expression ast.Expr) string {
-	switch expression := expression.(type) {
-	case *ast.Ident:
-		return expression.Name
-	case *ast.SelectorExpr:
-		return expression.Sel.Name
-	}
-	return ""
 }
 
 func settingsControlStyleMethod(name string, textArea bool) bool {
@@ -429,23 +467,23 @@ func TestInspectSettingsControls(t *testing.T) {
 		},
 		{
 			name:       "shared function alias",
-			source:     `func page() { constructor := controlTextInput; b := constructor(c, &value); b.Radius(4) }`,
+			source:     `func page() { constructor := ds.TextInput; b := constructor(c, &value); b.Radius(4) }`,
 			violations: 1,
 		},
 		{
 			name:       "selection trigger override",
-			source:     `func page() { sel := controlSelect(c, &value); sel.Trigger.Padding(8, 12) }`,
+			source:     `func page() { sel := ds.Select(c, &value); sel.Trigger.Padding(8, 12) }`,
 			violations: 1,
 		},
 		{
 			name:       "selection trigger alias override",
-			source:     `func page() { sel := controlSelect(c, &value); trigger := sel.Trigger; trigger.FontSize(15) }`,
+			source:     `func page() { sel := ds.Select(c, &value); trigger := sel.Trigger; trigger.FontSize(15) }`,
 			violations: 1,
 		},
 		{
 			name: "selection popup parameter style override",
 			source: `func page() {
-				sel := controlSelect(c, &value)
+				sel := ds.Select(c, &value)
 				sel.Popup(func(panel native.Element) { panel.Padding(8).Background(red) })
 			}`,
 			violations: 2,
@@ -453,7 +491,7 @@ func TestInspectSettingsControls(t *testing.T) {
 		{
 			name: "selection popup parameter alias override",
 			source: `func page() {
-				sel := controlSelect(c, &value); alias := sel
+				sel := ds.Select(c, &value); alias := sel
 				alias.Popup(func(panel native.Element) { body := panel; body.Radius(8) })
 			}`,
 			violations: 1,
@@ -461,7 +499,7 @@ func TestInspectSettingsControls(t *testing.T) {
 		{
 			name: "selection item requires shared style",
 			source: `func page() {
-				sel := controlSelect(c, &value)
+				sel := ds.Select(c, &value)
 				sel.Item("x").Children(draw)
 			}`,
 			violations: 1,
@@ -469,10 +507,10 @@ func TestInspectSettingsControls(t *testing.T) {
 		{
 			name: "shared popup and item helpers are allowed",
 			source: `func page() {
-				sel := controlSelect(c, &value)
+				sel := ds.Select(c, &value)
 				sel.Popup(func(panel native.Element) {
-					controlSelectPopup(c, panel).Children(func() {
-						controlSelectItem(c, sel.Item("x")).Label("X").Children(draw)
+					ds.SelectPopup(c, panel).Children(func() {
+						ds.SelectItem(c, sel.Item("x")).Label("X").Children(draw)
 					})
 				})
 			}`,
@@ -502,15 +540,15 @@ func TestInspectSettingsControls(t *testing.T) {
 		{
 			name: "layout and behavior are allowed",
 			source: `func page() {
-				controlTextInput(c, &value).FillWidth().Grow(1).Width(200).MinWidth(100).MaxWidth(400).Margin(4, 0)
+				ds.TextInput(c, &value).FillWidth().Grow(1).Width(200).MinWidth(100).MaxWidth(400).Margin(4, 0)
 				primaryButton(c, "Save").Label("Save").Disabled(busy).OnClick(save)
-				sel := controlSelect(c, &value); sel.Trigger.FillWidth().OnChange(save)
+				sel := ds.Select(c, &value); sel.Trigger.FillWidth().OnChange(save)
 			}`,
 		},
 		{
 			name: "text area height belongs to content layout",
 			source: `func page() {
-				controlTextArea(c, &value).FillWidth().Height(200).MinHeight(100).MaxHeight(400)
+				ds.TextArea(c, &value).FillWidth().Height(200).MinHeight(100).MaxHeight(400)
 			}`,
 		},
 		{
@@ -520,12 +558,12 @@ func TestInspectSettingsControls(t *testing.T) {
 		},
 		{
 			name:       "text area visual style remains shared",
-			source:     `func page() { controlTextArea(c, &value).Radius(4) }`,
+			source:     `func page() { ds.TextArea(c, &value).Radius(4) }`,
 			violations: 1,
 		},
 		{
 			name:       "alternate padding and border APIs are not loopholes",
-			source:     `func page() { controlTextInput(c, &value).PaddingX(8).BorderColor(red).DrawOver(draw) }`,
+			source:     `func page() { ds.TextInput(c, &value).PaddingX(8).BorderColor(red).DrawOver(draw) }`,
 			violations: 3,
 		},
 		{
@@ -553,7 +591,7 @@ func TestInspectSettingsControls(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			source := "package example\nimport native \"github.com/egoist/mygo/ui\"\n" + test.source
+			source := "package example\nimport native \"github.com/egoist/mygo/ui\"\nimport ds \"gcode/internal/designsystem\"\n" + test.source
 			violations, err := inspectSettingsControls("settings_example.go", []byte(source))
 			if err != nil {
 				t.Fatal(err)
@@ -572,6 +610,17 @@ func TestInspectSettingsControlsSharedButtonsScope(t *testing.T) {
 		want   int
 	}{
 		{"specialized native control", `native.ButtonBase(c).Height(24).Padding(4)`, 0},
+		{"raw button", `native.Button(c, "Save")`, 1},
+		{"raw primary button", `native.PrimaryButton(c, "Save")`, 1},
+		{"raw single-line input", `native.TextInput(c, &value)`, 1},
+		{"raw multiline input", `native.TextArea(c, &value)`, 1},
+		{"raw checkbox", `native.Checkbox(c, &value, "Option")`, 1},
+		{"raw switch", `native.Switch(c, &value)`, 1},
+		{"raw radio", `native.Radio(c, &value, "Option")`, 1},
+		{"raw menu button", `native.MenuButton(c, "Menu")`, 1},
+		{"raw select", `native.SelectBase(c, &value)`, 1},
+		{"raw slider", `native.StepSlider(c, &value, 0, 1, .1)`, 1},
+		{"raw toggle", `native.Toggle(c, &value, "Toggle")`, 1},
 		{"shared icon alias", `b := iconButton(c, "close", "Close"); alias := b; alias.Size(20, 20)`, 1},
 		{"shared text constructor alias", `makeButton := textButton; makeButton(c, "Retry").Border(1, red)`, 1},
 		{"compact shared control", `compactTextButton(c, "Folder").Padding(4, 6)`, 1},
@@ -589,6 +638,115 @@ func TestInspectSettingsControlsSharedButtonsScope(t *testing.T) {
 				t.Fatalf("violations=%v want=%d", got, test.want)
 			}
 		})
+	}
+}
+
+func TestInspectSettingsControlsDesignSystemButton(t *testing.T) {
+	for _, test := range []struct {
+		name, body string
+		want       int
+	}{
+		{"direct override", `ds.Button(c, "Save", ds.ButtonPrimary).Background(red)`, 1},
+		{"constructor alias", `makeButton := ds.Button; makeButton(c, "Save", ds.ButtonPrimary).Height(20)`, 1},
+		{"layout and behavior", `ds.Button(c, "Save", ds.ButtonPrimary).FillWidth().OnClick(save)`, 0},
+		{"text button appearance", `ds.TextButton(c, "Save", ds.ButtonPlain).Padding(4)`, 1},
+		{"text button layout and behavior", `ds.TextButton(c, "Save", ds.ButtonPlain).FillWidth().OnClick(save)`, 0},
+		{"input appearance", `ds.TextInput(c, &value).Padding(4)`, 1},
+		{"input alias", `input := ds.TextInput(c, &value); input.Height(20)`, 1},
+		{"multiline height", `ds.TextArea(c, &value).Height(100)`, 0},
+		{"multiline appearance", `ds.TextArea(c, &value).Radius(4)`, 1},
+		{"search input appearance", `ds.SearchInput(c, &value).FontSize(20)`, 1},
+		{"search header appearance", `ds.SearchHeader(c, border, ink, body).Padding(4)`, 1},
+		{"resource row appearance", `ds.ResourceListRow(c, border).Gap(4)`, 1},
+		{"row button appearance", `ds.RowButton(c).Padding(4)`, 1},
+		{"prompt choice appearance", `ds.PromptChoice(c, selected).Background(red)`, 1},
+		{"team member row appearance", `ds.TeamMemberRow(c).Gap(4)`, 1},
+		{"composer model trigger appearance", `ds.ComposerTrigger(c, ds.ComposerModelTrigger, active, hover).Padding(4)`, 1},
+		{"composer reasoning trigger appearance", `ds.ComposerTrigger(c, ds.ComposerReasoningTrigger, active, hover).Radius(4)`, 1},
+		{"result row appearance", `ds.ResultRow(c, ds.CommandPaletteResultRow, 30, selected, selection, hover).Gap(4)`, 1},
+		{"checkbox option appearance", `ds.CheckboxOption(c, &value, "Option").Border(1, red)`, 1},
+		{"selector trigger appearance", `ds.Select(c, &value).Trigger.Padding(4)`, 1},
+		{"selector explicit type argument", `ds.Select[string](c, &value).Trigger.Padding(4)`, 1},
+		{"selector explicit type argument list", `ds.Select[string, int](c, &value).Trigger.Padding(4)`, 1},
+		{"fake selector wrapper", `SelectItem := func(item any) any { return item }; sel := ds.Select(c, &value); SelectItem(sel.Item("x"))`, 1},
+		{"other package selector wrapper", `sel := ds.Select(c, &value); other.SelectItem(sel.Item("x"))`, 1},
+		{"popup height is layout", `ds.SelectPopup(c, panel).MaxHeight(300)`, 0},
+		{"popup appearance", `ds.SelectPopup(c, panel).Padding(4)`, 1},
+		{"slider appearance", `ds.StepSlider(c, &value, 0, 1, .1).Height(10)`, 1},
+		{"switch appearance", `ds.Switch(c, &value, "Option", false, changed, appearance).Size(20, 20)`, 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			source := []byte("package example\nimport ds \"gcode/internal/designsystem\"\nfunc page() {" + test.body + "}")
+			violations, err := inspectSettingsControlsScope("page.go", source, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(violations) != test.want {
+				t.Fatalf("violations=%v want=%d", violations, test.want)
+			}
+		})
+	}
+}
+
+func TestSettingsControlsDesignSystemConstructorsAreRegistered(t *testing.T) {
+	files, err := filepath.Glob("../designsystem/*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := map[string]bool{}
+	for _, filename := range files {
+		if strings.HasSuffix(filename, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), filename, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		uiNames := map[string]bool{}
+		for _, imported := range file.Imports {
+			path, err := strconv.Unquote(imported.Path.Value)
+			if err != nil || path != "github.com/egoist/mygo/ui" {
+				continue
+			}
+			name := "ui"
+			if imported.Name != nil {
+				name = imported.Name.Name
+			}
+			if name == "." {
+				t.Errorf("%s: dot-importing MyGo UI prevents constructor registration", filename)
+			}
+			uiNames[name] = true
+		}
+		for _, declaration := range file.Decls {
+			fn, ok := declaration.(*ast.FuncDecl)
+			if !ok || fn.Recv != nil || !fn.Name.IsExported() || fn.Type.Results == nil {
+				continue
+			}
+			for _, result := range fn.Type.Results.List {
+				resultType := result.Type
+				if indexed, ok := resultType.(*ast.IndexExpr); ok {
+					resultType = indexed.X
+				}
+				selector, ok := resultType.(*ast.SelectorExpr)
+				if !ok || (selector.Sel.Name != "Element" && selector.Sel.Name != "SelectParts") {
+					continue
+				}
+				pkg, ok := selector.X.(*ast.Ident)
+				if ok && uiNames[pkg.Name] {
+					found[fn.Name.Name] = true
+				}
+			}
+		}
+	}
+	for name := range found {
+		if !designSystemControls[name] {
+			t.Errorf("design system constructor %s is not protected by the control gate", name)
+		}
+	}
+	for name := range designSystemControls {
+		if !found[name] {
+			t.Errorf("control gate registers absent design system constructor %s", name)
+		}
 	}
 }
 

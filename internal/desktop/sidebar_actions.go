@@ -7,6 +7,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -237,7 +238,7 @@ func (a *App) projectRenameDialog(c *ui.Context) {
 		a.floatingSurface(c, panel, 12)
 		ui.Column(c).Gap(16).Children(func() {
 			ui.Text(c, tr(c, "Rename project")).FontSize(design.TextSize(c, design.TextXL)).FontWeight(600)
-			input := controlTextInput(c.Key("project-rename-name"), &s.renameProjectName).
+			input := designsystem.TextInput(c.Key("project-rename-name"), &s.renameProjectName).
 				FillWidth().Label(tr(c, "Project name")).AutoFocus().OnSubmit(save)
 			if s.renameProjectFocus {
 				input.Focus().SetTextSelection(0, len([]rune(s.renameProjectName)))

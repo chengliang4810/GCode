@@ -50,7 +50,7 @@ func TestModelTriggerOpenAndHoverWash(t *testing.T) {
 			a := modelSurfaceTestApp(t, tc.appearance)
 			a.modelMenu, a.effortMenu = true, false
 			tt := ui.NewTester(func(c *ui.Context) {
-				a.palette = design.Palette("rcode-"+tc.appearance, tc.appearance == "dark")
+				a.palette = design.Palette("gcode-"+tc.appearance, tc.appearance == "dark")
 				c.SetTheme(a.palette.UI())
 				c.DisableAnimations()
 				c.Root().Background(a.palette.Shell).Font("Geist").FontSize(13)
@@ -92,7 +92,7 @@ func TestModelRowsOnlyPaintBackgroundOnPointerHover(t *testing.T) {
 			a.modelProvider, a.modelID = "claude", "gpt-5.4"
 			a.modelCursor = 0
 			tt := ui.NewTester(func(c *ui.Context) {
-				a.palette = design.Palette("rcode-"+appearance, appearance == "dark")
+				a.palette = design.Palette("gcode-"+appearance, appearance == "dark")
 				c.SetTheme(a.palette.UI())
 				c.DisableAnimations()
 				c.Root().Background(a.palette.Shell).Font("Geist").FontSize(13)
@@ -165,7 +165,7 @@ func modelSurfaceTestApp(t *testing.T, appearance string) *App {
 	a := testApp(t, "default")
 	a.state.Settings.Appearance.Surface = "opaque"
 	a.state.Settings.Appearance.Mode = appearance
-	a.state.Settings.Appearance.ThemeID = "rcode-" + appearance
+	a.state.Settings.Appearance.ThemeID = "gcode-" + appearance
 	a.state.Settings.ModelPicker.ProviderID = "openai"
 	a.state.Settings.ModelPicker.Selections = map[string]contracts.ModelSelection{"openai": {ModelID: "gpt-5.4", Reasoning: "High"}}
 	for i := range a.state.Models {
@@ -187,7 +187,7 @@ func imagePoint(x, y float32) [2]int {
 
 func writeModelSurfaceEvidence(t *testing.T, name string, tt *ui.Tester, evidence map[string]any) {
 	t.Helper()
-	dir := os.Getenv("RCODE_MODEL_SURFACE_EVIDENCE")
+	dir := os.Getenv("GCODE_MODEL_SURFACE_EVIDENCE")
 	if dir == "" {
 		return
 	}

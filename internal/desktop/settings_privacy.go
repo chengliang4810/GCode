@@ -7,6 +7,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"gcode/third_party/magpie/pii"
 	"gcode/third_party/magpie/redact"
 	"github.com/egoist/mygo/ui"
@@ -117,7 +118,7 @@ func (a *App) privacyListInput(c *ui.Context, key, label string, draft *privacyL
 	}
 	draft.saved = lastSaved
 	ui.Column(c.Key(key)).FillWidth().Children(func() {
-		input := controlTextArea(c.Key(key+"-input"), &draft.text).FillWidth().Height(120).Label(tr(c, label)).Placeholder(tr(c, label))
+		input := designsystem.TextArea(c.Key(key+"-input"), &draft.text).FillWidth().Height(120).Label(tr(c, label)).Placeholder(tr(c, label))
 		a.settingsInputCommit(input, func() {
 			before := a.state.Settings.Privacy.Clone()
 			parsed := privacyLines(draft.text)
@@ -173,18 +174,18 @@ func (a *App) privacyRules(c *ui.Context) {
 				})
 			}
 			ui.Column(c.Key("privacy-rule-new")).FillWidth().Gap(8).Padding(12).Children(func() {
-				controlTextInput(c.Key("privacy-rule-kind"), &draft.Kind).FillWidth().Label(tr(c, "Rule kind")).Placeholder("CUSTOM")
+				designsystem.TextInput(c.Key("privacy-rule-kind"), &draft.Kind).FillWidth().Label(tr(c, "Rule kind")).Placeholder("CUSTOM")
 				shown := tr(c, map[string]string{"prefix": "Prefix", "regex": "Regular expression"}[draft.Mode])
-				sel := controlSelect(c.Key("privacy-rule-mode"), &draft.Mode)
+				sel := designsystem.Select(c.Key("privacy-rule-mode"), &draft.Mode)
 				sel.Trigger.Label(tr(c, "Rule matching")).Value(shown).Children(func() { ui.Text(c, shown) })
 				sel.Popup(func(panel ui.Element) {
-					controlSelectPopup(c, panel).Children(func() {
+					designsystem.SelectPopup(c, panel).Children(func() {
 						for _, option := range []settingOption{{"prefix", "Prefix"}, {"regex", "Regular expression"}} {
-							controlSelectItem(c, sel.Item(option.value)).Children(func() { ui.Text(c, tr(c, option.label)) })
+							designsystem.SelectItem(c, sel.Item(option.value)).Children(func() { ui.Text(c, tr(c, option.label)) })
 						}
 					})
 				})
-				controlTextInput(c.Key("privacy-rule-pattern"), &draft.Pattern).FillWidth().Label(tr(c, "Rule pattern")).Placeholder(tr(c, "Prefix or regular expression"))
+				designsystem.TextInput(c.Key("privacy-rule-pattern"), &draft.Pattern).FillWidth().Label(tr(c, "Rule pattern")).Placeholder(tr(c, "Prefix or regular expression"))
 				label := "Add masking rule"
 				if draft.Editing >= 0 {
 					label = "Update masking rule"

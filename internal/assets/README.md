@@ -21,7 +21,7 @@ D:/zeron at commit ab189159f10cf8e63c0502be75a59bbc487e0eaf. The manifest record
 their SHA-256, size and original repository path. Original icons and typefaces
 are not redrawn.
 
-`data/app-icon.png` and `data/icons/rcode-logo.svg` remain unmodified upstream
+`data/app-icon.png` and `data/icons/gcode-logo.svg` remain unmodified upstream
 artwork for provenance; they are not the GCode desktop application icon.
 
 `data/artifacts/` additionally contains generated vector resources from the

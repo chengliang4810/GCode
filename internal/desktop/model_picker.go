@@ -10,6 +10,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -293,10 +294,8 @@ func (a *composerController) reasoningTrigger(c *ui.Context) (anchor, panel ui.E
 	if effort.unavailable == "" {
 		label = effort.label()
 	}
-	button := ui.ButtonBase(c.Key("reasoning-trigger")).Height(composerControlHeight(c)).Padding(0, 6).Radius(8).MinWidth(24).MaxWidth(100).Shrink(0).Gap(4).AlignItems(ui.Center).Label(tr(c, a.controlLabel("Select reasoning effort"))).Tooltip(tr(c, a.controlLabel("Reasoning effort")))
-	if a.effortMenu || button.Hovered() {
-		button.Background(a.palette.Hover)
-	}
+	button := designsystem.ComposerTrigger(c.Key("reasoning-trigger"), designsystem.ComposerReasoningTrigger, a.effortMenu, a.palette.Hover).
+		Label(tr(c, a.controlLabel("Select reasoning effort"))).Tooltip(tr(c, a.controlLabel("Reasoning effort")))
 	button.Children(func() {
 		icon(c, "brain", 14)
 		ui.Text(c, tr(c, label)).SingleLine().MinWidth(0).Shrink(1).FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Muted)
@@ -688,7 +687,7 @@ func (a *composerController) modelListPanel(c *ui.Context, budget, providerWidth
 				if a.picker != nil {
 					for _, option := range a.picker.choices {
 						label := tr(c, option.label)
-						controlPromptChoice(c.Key("model-special:"+option.value), false).FillWidth().Label(tr(c, "Choose ") + label).Children(func() {
+						designsystem.PromptChoice(c.Key("model-special:"+option.value), false).FillWidth().Label(tr(c, "Choose ") + label).Children(func() {
 							ui.Text(c, label).SingleLine().MinWidth(0).Shrink(1)
 							if a.modelID == option.value {
 								icon(c, "check", 12)
@@ -716,7 +715,7 @@ func (a *composerController) modelListPanel(c *ui.Context, budget, providerWidth
 				{"model-settings", "Model management", "settings", a.openModelSettings},
 				{"model-route-settings", "Configure virtual routes", "fork", func() { a.modelMenu, a.effortMenu = false, false; a.navigate("settings/Virtual routes") }},
 			} {
-				controlPromptChoice(c.Key(action.key), false).FillWidth().Label(tr(c, action.label)).Children(func() {
+				designsystem.PromptChoice(c.Key(action.key), false).FillWidth().Label(tr(c, action.label)).Children(func() {
 					icon(c, action.glyph, 14)
 					ui.Text(c, tr(c, action.label)).SingleLine().MinWidth(0).Shrink(1)
 				}).OnClick(action.open)
@@ -949,7 +948,7 @@ func (a *composerController) modelGroupButton(c *ui.Context, id, label string) u
 	if current == "" {
 		current = a.selectedProvider().ID
 	}
-	b := controlPromptChoice(c.Key("model-provider:"+id), current == id).FillWidth().Label(label).Children(func() {
+	b := designsystem.PromptChoice(c.Key("model-provider:"+id), current == id).FillWidth().Label(label).Children(func() {
 		for _, provider := range a.pickerProviders() {
 			if provider.ID == id {
 				providerLogo(c, provider.Logo, 16)

@@ -32,7 +32,7 @@ func activityFixture() contracts.Message {
 
 func transcriptTester(t *testing.T, a *App, message *contracts.Message, width, height int, dark bool) *ui.Tester {
 	t.Helper()
-	a.palette = design.Palette("rcode", dark)
+	a.palette = design.Palette("gcode", dark)
 	return ui.NewTester(func(c *ui.Context) {
 		c.DisableAnimations()
 		c.SetTheme(a.palette.UI())
@@ -166,7 +166,7 @@ func TestTranscriptContentLeftAlignment(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := testApp(t, "default")
-			a.palette = design.Palette("rcode", tc.dark)
+			a.palette = design.Palette("gcode", tc.dark)
 			a.state.Settings.General.CompactMode = tc.compact
 			message := activityFixture()
 			tt := ui.NewTester(func(c *ui.Context) {
@@ -807,7 +807,7 @@ func TestTranscriptLogicalGeometryAtDesktopScales(t *testing.T) {
 
 func TestTranscriptOfficialFoldHonorsReducedMotionAndParks(t *testing.T) {
 	a := testApp(t, "default")
-	a.palette = design.Palette("rcode", false)
+	a.palette = design.Palette("gcode", false)
 	m := activityFixture()
 	builds, paints := 0, 0
 	tt := ui.NewTester(func(c *ui.Context) {
@@ -856,9 +856,9 @@ func TestTranscriptOfficialFoldHonorsReducedMotionAndParks(t *testing.T) {
 // Opt-in implementation screenshots. These are evidence of this renderer only;
 // they never become reference goldens or imply native GPUI pixel parity.
 func TestTranscriptRenderEvidence(t *testing.T) {
-	directory := os.Getenv("RCODE_TRANSCRIPT_EVIDENCE")
+	directory := os.Getenv("GCODE_TRANSCRIPT_EVIDENCE")
 	if directory == "" {
-		t.Skip("set RCODE_TRANSCRIPT_EVIDENCE for native-widget implementation PNGs")
+		t.Skip("set GCODE_TRANSCRIPT_EVIDENCE for native-widget implementation PNGs")
 	}
 	if err := os.MkdirAll(directory, 0755); err != nil {
 		t.Fatal(err)

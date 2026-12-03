@@ -10,6 +10,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"gcode/internal/model"
 	"gcode/internal/modelcatalog"
 	"github.com/egoist/mygo/ui"
@@ -19,15 +20,15 @@ func (a *App) modelMetadataFields(c *ui.Context) {
 	draft := &a.modelsUI.draft
 	ui.Column(c.Key("model-metadata-fields")).FillWidth().Gap(16).Children(func() {
 		a.modelMetadataField(c, "Model ID", func() {
-			controlTextInput(c.Key("id"), &draft.model.ID).FillWidth().MinWidth(0).
+			designsystem.TextInput(c.Key("id"), &draft.model.ID).FillWidth().MinWidth(0).
 				Label(tr(c, "Model ID")).Placeholder(tr(c, "Model ID")).OnChange(a.lookupModelMetadata)
 		})
 		a.modelMetadataField(c, "Context window", func() {
-			controlTextInput(c.Key("context"), &draft.context).FillWidth().MinWidth(0).
+			designsystem.TextInput(c.Key("context"), &draft.context).FillWidth().MinWidth(0).
 				Label(tr(c, "Context window")).OnChange(a.cancelModelMetadataLookup)
 		})
 		a.modelMetadataField(c, "Maximum output Token", func() {
-			controlTextInput(c.Key("output"), &draft.output).FillWidth().MinWidth(0).
+			designsystem.TextInput(c.Key("output"), &draft.output).FillWidth().MinWidth(0).
 				Label(tr(c, "Maximum output Token")).OnChange(a.cancelModelMetadataLookup)
 		})
 		a.modelMetadataField(c, "Input types", func() {
@@ -36,7 +37,7 @@ func (a *App) modelMetadataFields(c *ui.Context) {
 					{"text", "Text"}, {"image", "Image"}, {"audio", "Audio"}, {"video", "Video"}, {"pdf", "PDF"},
 				} {
 					checked := item.id == "text" || slices.Contains(draft.model.InputTypes, item.id)
-					controlCheckboxOption(c.Key("model-input:"+item.id), &checked, tr(c, item.label)).
+					designsystem.CheckboxOption(c.Key("model-input:"+item.id), &checked, tr(c, item.label)).
 						Disabled(item.id == "text").OnClick(func() {
 						a.cancelModelMetadataLookup()
 						draft.model.InputTypes = modelMetadataSelection(draft.model.InputTypes, item.id, checked, []string{"text", "image", "audio", "video", "pdf"})
@@ -48,7 +49,7 @@ func (a *App) modelMetadataFields(c *ui.Context) {
 			ui.Row(c).FillWidth().Wrap().Gap(8).Children(func() {
 				for _, level := range configurableReasoningLevels {
 					checked := slices.Contains(draft.model.ReasoningLevels, level)
-					controlCheckboxOption(c.Key("model-reasoning:"+level), &checked, tr(c, model.ReasoningLabel(level))).
+					designsystem.CheckboxOption(c.Key("model-reasoning:"+level), &checked, tr(c, model.ReasoningLabel(level))).
 						Label(fmt.Sprintf(a.t("Model reasoning %s"), model.ReasoningLabel(level))).
 						OnClick(func() {
 							a.cancelModelMetadataLookup()

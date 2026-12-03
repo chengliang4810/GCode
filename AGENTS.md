@@ -16,11 +16,12 @@
 | 用途 | 规则 / 入口 |
 | --- | --- |
 | 应用显示名、可执行文件、安装包、bundle | `GCode` |
-| 现有内部命令/包、主题及代码标识 | `rcode`；环境变量前缀 `RCODE`；仓库风格 slug `r-code` |
+| 内部命令/包、主题及代码标识 | `gcode`；环境变量前缀 `GCODE`；仓库风格 slug `g-code` |
 | 上游来源、许可证、冻结参考代码及历史验收证据 | 保留 Zeron 名称 |
 | Go 开发 | `.agents/skills/golang-how-to/SKILL.md` |
 | 原生 MyGo 修改 | `.agents/skills/mygo-maintenance/SKILL.md` |
 | UI 修改（先读，确认同类页面及共享入口） | `docs/ui-controls.md` |
+| 设计系统清单、组件分层与迁移边界 | `docs/design-system.md` |
 | 原生桌面端到端测试 | `docs/desktop-testing.md` |
 | 当前交付目标、已定决策与验收口径（换会话/换机先读） | `docs/requirements-host-mobile.md` |
 
@@ -45,7 +46,9 @@
 | --- | --- |
 | 设置页外框、最大宽度、居中、内边距、间距和标题 | 外框 `settingsPageViewport` / `settingsPageContent` / `settingsPageHeading` 在 `internal/desktop/settings_page.go`；规格在 `internal/design/settings.go` 的 `SettingsPage()` |
 | 控件尺寸、圆角、字体、内部间距 | `internal/design/controls.go` |
-| 控件外观与状态（含桌面 `textButton` / `iconButton`） | `internal/desktop/settings_controls.go`；颜色使用现有主题语义色 |
+| 基础按钮、文本输入、复选框、开关、选择器、滑块、滚动条与搜索行 | `internal/designsystem`；颜色使用现有主题语义色 |
+| 桌面复合与领域控件（含 `textButton` / `iconButton`） | `internal/desktop/settings_controls.go` |
+| 工作区标准文本按钮 | `internal/designsystem` 的 `TextButton`；工作区页面只负责内容、布局与行为 |
 
 - **新增/编辑默认使用弹出表单**：除用户明确指定其他交互外，新增、编辑操作统一使用模态弹窗承载表单，保留原页面和列表上下文，不使用独立表单页替换列表。弹窗复用现有共享组件，表单较长时在弹窗内部滚动。专项文档中旧的独立表单页约定与本条冲突时，以本条为准。
 - **供应商设置例外**：设置页供应商模块的现有布局与新增、编辑交互已确定，保持现状，不因上述默认规则进行改造。
@@ -53,6 +56,7 @@
 - 业务页面只配置内容、稳定 key/label、状态、布局及业务回调；不得覆盖控件 `Height`、`Size`、`Padding`、`Radius`、`Border`、`Background`、`Font`、`Draw` 等视觉属性。
 - 控件宽度、外边距属于布局；多行编辑区可按内容设高度，单行高度只能改统一定义。新增视觉变体进入共享定义，不单页复制、自绘或增加逐页豁免。
 - 共享控件不内置业务持久化；开关等由调用方通过类型化回调保存。
+- 新增 UI 必须基于设计系统组件：有现成组件时直接复用，确有新交互或视觉变体时先进入对应的共享入口，再由业务页面组合。不得复制页面私有控件绕过组件库；移动端继续使用自身共享控件和 token。
 - **耗时统一到整秒**：对话、回复、智能体、目标、运行状态、统计及其详情/提示中的持续时间，最小单位为秒，截断小数，按 60 秒、60 分钟、24 小时逐级换算；省略值为零的单位，其余已显示单位在最高单位以下补足两位。已知不足一秒显示 `0s`（按界面语言本地化），未知显示 `—`，内部测量、持久化和原始诊断保留真实精度。
 - **格式与防抖共用入口**：持续时间一律由 `internal/i18n/format.go` 的 `Duration` 格式化。实时耗时读数使用等宽数字（`tnum`），控件外观仍由共享定义维护；同位数更新保持控件及相邻元素位置稳定，窄窗优先换行整个统计项，避免拆开数值与单位。修改时逐一核对所有同类入口及测试，确认精度、进位和宽度行为一致；详细范围见 `docs/ui-controls.md`。
 

@@ -25,7 +25,7 @@ func TestCommandPaletteSearchStatusStates(t *testing.T) {
 				a.paletteOpen = true
 				a.paletteQuery = test.query
 				a.state.Settings.Appearance.Mode = mode
-				a.state.Settings.Appearance.ThemeID = "rcode-" + mode
+				a.state.Settings.Appearance.ThemeID = "gcode-" + mode
 				a.commands = commandPaletteState{tab: test.tab, loading: test.loading, error: test.err}
 				view := ui.NewTester(a.View, 900, 700)
 				captureFrostEvidence(t, view, "palette-"+mode+"-"+test.name)

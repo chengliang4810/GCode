@@ -37,7 +37,7 @@ HTTP/JSON 市场和单个清单文件没有可解析的本地插件树，清单�
 运行依赖安装在实际业务宿主上；连接远程服务时，在远程主机配置，客户端本机安装不能替代。
 GitHub/Git 来源需要宿主 `PATH` 中有 `git`，凭据由该宿主的 Git 配置或凭据管理器提供。
 `Glob` 与 `Grep` 在进程内自行遍历目录并匹配，不需要 `PATH` 中有 ripgrep（`rg`）。
-`Bash` 工具在 Windows 使用 Git Bash，可通过 `RCODE_GIT_BASH_PATH` 指定 `bash.exe`；
+`Bash` 工具在 Windows 使用 Git Bash，可通过 `GCODE_GIT_BASH_PATH` 指定 `bash.exe`；
 不会把 Bash 脚本翻译成 PowerShell，也不会静默交给 Windows 的 WSL 启动器。
 Linux/macOS 的 `Bash` 工具需要 `PATH` 中有 `bash`。
 command Hook 的默认解释器另由 Hook 执行器决定：Windows 优先 Git Bash，缺少时当前会选

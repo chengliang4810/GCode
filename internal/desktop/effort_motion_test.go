@@ -147,7 +147,7 @@ func TestReasoningSliderEasesToTheChosenStop(t *testing.T) {
 // The filled rail carries the reference's travelling light: two phases of it
 // paint different light.
 func TestEffortFlowMovesTheLightWithThePhase(t *testing.T) {
-	theme := design.Palette("rcode-dark", true)
+	theme := design.Palette("gcode-dark", true)
 	effort := design.EffortPaletteFor("aurora", theme)
 	paint := func(phase float32) *color.RGBA {
 		tt := ui.NewTester(func(c *ui.Context) {

@@ -39,7 +39,7 @@ deployed relay with the system trust store. Scope and evidence boundaries are in
 ## Fixed scenes and implementation captures
 
 ```powershell
-go run ./cmd/rcode --scenario showcase --appearance dark --dump-scene reference/fixtures/showcase.json
+go run ./cmd/gcode --scenario showcase --appearance dark --dump-scene reference/fixtures/showcase.json
 ./scripts/capture-implementation.ps1 -AllThemes -BoundarySizes
 ./build/windows-amd64/GCode.exe --scenario questions --route chat/chat-0 --appearance light
 ./build/windows-amd64/GCode.exe --scenario transcript --route chat/chat-0 --appearance light

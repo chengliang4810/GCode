@@ -40,7 +40,7 @@ func TestTranscriptActivityRowsGrowForLargeInterfaceText(t *testing.T) {
 	for _, fontSize := range []float32{14, 20, 28} {
 		t.Run(fmt.Sprint(fontSize), func(t *testing.T) {
 			a := testApp(t, "default")
-			a.palette = design.Palette("rcode", false)
+			a.palette = design.Palette("gcode", false)
 			tool := contracts.ToolCall{Kind: contracts.ToolReadFile, Path: "a-long-file-name.md", Status: "completed", ReadLines: 12}
 			block := contracts.Block{ID: "scaled-read", Kind: "tool", Tool: &tool}
 			tt := ui.NewTester(func(c *ui.Context) {

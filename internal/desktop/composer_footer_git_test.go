@@ -37,7 +37,7 @@ func footerGitTestApp(t *testing.T, scenario string) *App {
 
 func footerGitTester(a *App) *ui.Tester {
 	return ui.NewTester(func(c *ui.Context) {
-		a.palette = design.Palette("rcode-dark", true)
+		a.palette = design.Palette("gcode-dark", true)
 		c.SetTheme(a.palette.UI())
 		c.Root().Font("Geist").FontSize(13).TextColor(a.palette.Text)
 		design.ApplyReferenceTypography(c)
@@ -611,7 +611,7 @@ func TestComposerFooterScopeAndGenerationRejectLateSwitch(t *testing.T) {
 	a := footerGitTestApp(t, "")
 	oldScope, oldSequence := a.footerGit.Scope, a.footerGit.Sequence
 	a.footerGit.Kind = contracts.CheckoutNew
-	a.projectID = "rcode"
+	a.projectID = "gcode"
 	a.syncComposerFooterGit()
 	if a.footerGit.HeldRef == nil || a.footerGit.HeldRef.Name != "main" {
 		t.Fatal("project transition lost the held display ref")
@@ -646,10 +646,10 @@ func TestComposerFooterScopeAndGenerationRejectLateSwitch(t *testing.T) {
 
 func TestComposerFooterCloudLossAndNonGit(t *testing.T) {
 	a := footerGitTestApp(t, "")
-	a.state.Integrations.Cloud.Repositories = []contracts.CloudRepository{{ID: "repo", Name: "r-code/fieldnotes", Authorized: true}}
+	a.state.Integrations.Cloud.Repositories = []contracts.CloudRepository{{ID: "repo", Name: "g-code/fieldnotes", Authorized: true}}
 	a.deviceID = "cloud-1"
 	tt := footerGitTester(a)
-	if plan := a.composerFooterCheckoutPlan(); plan.Kind != contracts.CheckoutCloud || a.footerGit.Scope.CloudRepository != "r-code/fieldnotes" {
+	if plan := a.composerFooterCheckoutPlan(); plan.Kind != contracts.CheckoutCloud || a.footerGit.Scope.CloudRepository != "g-code/fieldnotes" {
 		t.Fatalf("reachable Cloud target did not resolve a Cloud plan: %+v", plan)
 	}
 	if _, ok := tt.Find("New worktree"); ok {

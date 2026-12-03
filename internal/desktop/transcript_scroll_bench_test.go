@@ -76,12 +76,12 @@ func BenchmarkTranscriptWheel(b *testing.B) {
 	}
 }
 
-// RCODE_SCROLL_SESSION_FILE is a read-only session record. Only display data is
+// GCODE_SCROLL_SESSION_FILE is a read-only session record. Only display data is
 // decoded; the mock service never opens the user's runtime or provider config.
 func BenchmarkStoredTranscriptWheel(b *testing.B) {
-	path := os.Getenv("RCODE_SCROLL_SESSION_FILE")
+	path := os.Getenv("GCODE_SCROLL_SESSION_FILE")
 	if path == "" {
-		b.Skip("set RCODE_SCROLL_SESSION_FILE to a session record")
+		b.Skip("set GCODE_SCROLL_SESSION_FILE to a session record")
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -192,9 +192,9 @@ func BenchmarkStoredTranscriptWheel(b *testing.B) {
 }
 
 func BenchmarkStoredConversationMetrics(b *testing.B) {
-	path := os.Getenv("RCODE_SCROLL_SESSION_FILE")
+	path := os.Getenv("GCODE_SCROLL_SESSION_FILE")
 	if path == "" {
-		b.Skip("set RCODE_SCROLL_SESSION_FILE to a session record")
+		b.Skip("set GCODE_SCROLL_SESSION_FILE to a session record")
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {

@@ -10,7 +10,7 @@ import (
 // accentPresets is the original AccentPreset/AccentRoles table: the first
 // value is the dark background pair, the second the light one.
 var accentPresets = map[string][2]string{
-	"rcode": {"#8b7cf6", "#5b43e8"}, "orange": {"#fb923c", "#c2410c"}, "amber": {"#fbbf24", "#a16207"},
+	"gcode": {"#8b7cf6", "#5b43e8"}, "orange": {"#fb923c", "#c2410c"}, "amber": {"#fbbf24", "#a16207"},
 	"green": {"#4ade80", "#15803d"}, "cyan": {"#22d3ee", "#0e7490"}, "blue": {"#60a5fa", "#2563eb"}, "pink": {"#f472b6", "#be185d"},
 }
 

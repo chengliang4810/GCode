@@ -15,7 +15,7 @@ func TestSidebarRemoveProjectKeepsChatsAndDraft(t *testing.T) {
 	}{{"light", 1320, 880}, {"dark", 900, 720}} {
 		t.Run(tc.theme, func(t *testing.T) {
 			a := testApp(t, "default")
-			a.state.Settings.Appearance.ThemeID = "rcode-" + tc.theme
+			a.state.Settings.Appearance.ThemeID = "gcode-" + tc.theme
 			project := a.state.Projects[0]
 			a.newProjectConversation(project.ID)
 			a.draft = "Keep this draft"

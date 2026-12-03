@@ -6,6 +6,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -118,7 +119,7 @@ func (a *App) goalEditorView(c *ui.Context, sessionID string) {
 				OnClick(func() { a.saveGoalEditor(sessionID, state) })
 		})
 		ui.Scroll(c).Grow(1).FillWidth().Padding(16).Children(func() {
-			controlTextArea(c.Key("goal-editor-input:"+sessionID), &state.draft).Bind(&state.input).FillWidth().Height(280).Label(tr(c, "Goal objective"))
+			designsystem.TextArea(c.Key("goal-editor-input:"+sessionID), &state.draft).Bind(&state.input).FillWidth().Height(280).Label(tr(c, "Goal objective"))
 			if state.focusPending {
 				state.input.Focus(c)
 				state.focusPending = false

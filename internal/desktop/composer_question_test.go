@@ -214,7 +214,7 @@ func TestQuestionComposerPassiveHistoryAndStoppedRun(t *testing.T) {
 	app.state.Sessions[0].Status = contracts.Idle
 	question.Resolved = true
 	app.state.Settings.General.Language = i18n.Chinese
-	app.palette = design.Palette("rcode", true)
+	app.palette = design.Palette("gcode", true)
 	tt := ui.NewTester(app.View, 900, 600)
 	if _, ok := tt.Find("Message"); !ok {
 		// The localized composer label is checked through the actual UI below.

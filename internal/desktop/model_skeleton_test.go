@@ -25,7 +25,7 @@ func TestModelCatalogSkeletonBreathesInLockstep(t *testing.T) {
 			a.state.ModelCatalog.State = contracts.CatalogLoading
 			a.state.Settings.Appearance.Surface = "opaque"
 			a.state.Settings.Appearance.Mode = appearance
-			a.state.Settings.Appearance.ThemeID = "rcode-" + appearance
+			a.state.Settings.Appearance.ThemeID = "gcode-" + appearance
 			a.state.Settings.Appearance.ReduceMotion = reduced
 			a = modelSnapshotApp(t, a.state)
 			a.modelMenu, a.effortMenu = true, false

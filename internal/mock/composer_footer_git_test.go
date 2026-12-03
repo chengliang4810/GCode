@@ -106,7 +106,7 @@ func TestComposerFooterCloudCheckoutRequiresRepositoryAndOwnsHost(t *testing.T) 
 				}
 			}
 			if !test.cloudOrigin {
-				s.state.Integrations.Cloud.Repositories = []contracts.CloudRepository{{ID: "reachable", Name: "r-code/fieldnotes", Authorized: true}}
+				s.state.Integrations.Cloud.Repositories = []contracts.CloudRepository{{ID: "reachable", Name: "g-code/fieldnotes", Authorized: true}}
 			}
 			s.mu.Unlock()
 			before := footerGitSnapshot(t, s)
@@ -147,7 +147,7 @@ func TestComposerFooterCloudHostCopiesCapabilitiesWithoutAccountsOrPreferences(t
 	t.Parallel()
 	s := newTestServer(t, Options{TokenInterval: time.Hour})
 	s.mu.Lock()
-	s.state.Integrations.Cloud.Repositories = []contracts.CloudRepository{{Name: "r-code/fieldnotes", Authorized: true}}
+	s.state.Integrations.Cloud.Repositories = []contracts.CloudRepository{{Name: "g-code/fieldnotes", Authorized: true}}
 	for i := range s.state.Integrations.Providers {
 		provider := &s.state.Integrations.Providers[i]
 		if provider.TargetID == "cloud-1" {
@@ -253,7 +253,7 @@ func TestComposerFooterStandardGithubAuthorizationReachesCanonicalProject(t *tes
 			footerGitExecute(t, s, contracts.Command{Kind: "cloud.authorize", Enabled: true, Integration: &contracts.IntegrationRequest{ProviderID: "github"}})
 			footerGitExecute(t, s, contracts.Command{Kind: "cloud.repositories.choose"})
 			selected := footerGitSnapshot(t, s)
-			for _, id := range []string{"fieldnotes", "rcode"} {
+			for _, id := range []string{"fieldnotes", "gcode"} {
 				want := footerGitProject(t, selected, id)
 				if want.CloudRepository == "" || !slices.ContainsFunc(selected.Integrations.Cloud.Repositories, func(repo contracts.CloudRepository) bool {
 					return repo.ID == want.ID && repo.Authorized && repo.Name == want.CloudRepository
@@ -308,21 +308,27 @@ func TestComposerFooterCloudRepositoryMatchesCanonicalName(t *testing.T) {
 		name, cloudState string
 		repository       contracts.CloudRepository
 		cloudOrigin      bool
+		caseFold         bool
 		allowed          bool
 	}{
-		{name: "canonical name ignores ASCII case", cloudState: "ready", repository: contracts.CloudRepository{ID: "fieldnotes", Name: "R-CoDe/FiElDnOtEs", Authorized: true}, allowed: true},
-		{name: "canonical-looking ID cannot replace wrong name", cloudState: "ready", repository: contracts.CloudRepository{ID: "r-code/fieldnotes", Name: "other-owner/fieldnotes", Authorized: true}},
-		{name: "matching name still requires authorization", cloudState: "ready", repository: contracts.CloudRepository{ID: "fieldnotes", Name: "r-code/fieldnotes"}},
-		{name: "Cloud off rejects stale authorized rows", cloudState: "off", repository: contracts.CloudRepository{ID: "fieldnotes", Name: "r-code/fieldnotes", Authorized: true}},
-		{name: "Cloud provisioning rejects stale authorized rows", cloudState: "provisioning", repository: contracts.CloudRepository{ID: "fieldnotes", Name: "r-code/fieldnotes", Authorized: true}},
+		{name: "canonical name ignores ASCII case", cloudState: "ready", repository: contracts.CloudRepository{ID: "fieldnotes", Authorized: true}, caseFold: true, allowed: true},
+		{name: "canonical-looking ID cannot replace wrong name", cloudState: "ready", repository: contracts.CloudRepository{ID: "g-code/fieldnotes", Name: "other-owner/fieldnotes", Authorized: true}},
+		{name: "matching name still requires authorization", cloudState: "ready", repository: contracts.CloudRepository{ID: "fieldnotes", Name: "g-code/fieldnotes"}},
+		{name: "Cloud off rejects stale authorized rows", cloudState: "off", repository: contracts.CloudRepository{ID: "fieldnotes", Name: "g-code/fieldnotes", Authorized: true}},
+		{name: "Cloud provisioning rejects stale authorized rows", cloudState: "provisioning", repository: contracts.CloudRepository{ID: "fieldnotes", Name: "g-code/fieldnotes", Authorized: true}},
 		{name: "Cloud-origin project needs no local repository authorization", cloudState: "off", cloudOrigin: true, allowed: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			s := newTestServer(t, Options{TokenInterval: time.Hour})
+			repository := test.repository
+			if test.caseFold {
+				project := footerGitProject(t, footerGitSnapshot(t, s), "fieldnotes")
+				repository.Name = strings.ToUpper(project.CloudRepository)
+			}
 			s.mu.Lock()
 			s.state.Integrations.Cloud.State = test.cloudState
-			s.state.Integrations.Cloud.Repositories = []contracts.CloudRepository{test.repository}
+			s.state.Integrations.Cloud.Repositories = []contracts.CloudRepository{repository}
 			if test.cloudOrigin {
 				for i := range s.state.Projects {
 					if s.state.Projects[i].ID == "fieldnotes" {
@@ -370,7 +376,7 @@ func TestComposerFooterCheckoutFailuresDoNotCreateConversations(t *testing.T) {
 		{name: "reuse wrong branch", plan: contracts.CheckoutPlan{Kind: contracts.CheckoutReuse, Path: "~/worktrees/fieldnotes-workspace", Branch: "main", WorktreeID: "workspace-tree"}},
 		{name: "Cloud unreachable repository", plan: contracts.CheckoutPlan{Kind: contracts.CheckoutCloud}},
 		{name: "Cloud unauthorized repository", plan: contracts.CheckoutPlan{Kind: contracts.CheckoutCloud}, setup: func(s *Server) {
-			s.state.Integrations.Cloud.Repositories = []contracts.CloudRepository{{Name: "r-code/fieldnotes", Authorized: false}}
+			s.state.Integrations.Cloud.Repositories = []contracts.CloudRepository{{Name: "g-code/fieldnotes", Authorized: false}}
 		}},
 		{name: "non Git new worktree", plan: contracts.CheckoutPlan{Kind: contracts.CheckoutNew}, setup: func(s *Server) {
 			for i := range s.state.Projects {
@@ -404,7 +410,7 @@ func TestComposerFooterExistingSendLocksTargetButUpdatesRunConfiguration(t *test
 	s := newTestServer(t, Options{TokenInterval: time.Hour})
 	before := footerGitSnapshot(t, s)
 	owned := footerGitSession(t, before, "chat-0")
-	request := contracts.SendRequest{SessionID: owned.ID, ProjectID: "rcode", DeviceID: "unknown-host", Branch: "wrong-ref", WorktreeID: "wrong-tree", Checkout: &contracts.CheckoutPlan{Kind: contracts.CheckoutNew}, Text: "Inspect existing checkout", ModelID: "gpt-5.4", ReasoningLevel: "Medium"}
+	request := contracts.SendRequest{SessionID: owned.ID, ProjectID: "gcode", DeviceID: "unknown-host", Branch: "wrong-ref", WorktreeID: "wrong-tree", Checkout: &contracts.CheckoutPlan{Kind: contracts.CheckoutNew}, Text: "Inspect existing checkout", ModelID: "gpt-5.4", ReasoningLevel: "Medium"}
 	if _, err := s.Send(context.Background(), request); err != nil {
 		t.Fatal(err)
 	}
@@ -673,7 +679,7 @@ func TestComposerFooterLegacyGitMetadataMigrationRespectsFieldPresence(t *testin
 		legacy.Sessions[i].SourceContext = nil
 	}
 	for i := range legacy.Projects {
-		if legacy.Projects[i].ID == "rcode" {
+		if legacy.Projects[i].ID == "gcode" {
 			legacy.Projects[i].GitDetected = false
 		}
 	}
@@ -706,10 +712,10 @@ func TestComposerFooterLegacyGitMetadataMigrationRespectsFieldPresence(t *testin
 	restored := newTestServer(t, Options{StatePath: statePath})
 	after := footerGitSnapshot(t, restored)
 	known := footerGitProject(t, after, "fieldnotes")
-	if !known.GitDetected || known.CloudRepository != "r-code/fieldnotes" || known.DefaultBranch != "main" {
+	if !known.GitDetected || known.CloudRepository != "g-code/fieldnotes" || known.DefaultBranch != "main" {
 		t.Errorf("missing known mock Git metadata was not migrated: %+v", known)
 	}
-	if got := footerGitProject(t, after, "rcode"); got.GitDetected {
+	if got := footerGitProject(t, after, "gcode"); got.GitDetected {
 		t.Error("explicit false GitDetected was overwritten by seed metadata")
 	}
 	if got := footerGitProject(t, after, "user-project"); got.GitDetected || got.CloudRepository != "" || got.DefaultBranch != "" {

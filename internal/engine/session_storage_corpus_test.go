@@ -13,11 +13,11 @@ import (
 	"gcode/internal/storage"
 )
 
-// Point RCODE_TEST_SESSION_CORPUS at a read-only snapshot containing
+// Point GCODE_TEST_SESSION_CORPUS at a read-only snapshot containing
 // <root>/<session>/<sha256>.json. Writes only to t.TempDir. Count shared objects
 // once per root and charge the additional index bytes at every optimized stage.
 func TestSessionStorageCorpus(t *testing.T) {
-	dir := os.Getenv("RCODE_TEST_SESSION_CORPUS")
+	dir := os.Getenv("GCODE_TEST_SESSION_CORPUS")
 	if dir == "" {
 		t.Skip("no session corpus supplied")
 	}

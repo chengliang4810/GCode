@@ -52,12 +52,12 @@ func newShellCommand(ctx context.Context, cwd, shell, command string, env map[st
 			return nil, err
 		}
 		program = path
-		if env["RCODE_SESSION_ENV_FILE"] != "" {
-			command = "if [ -f \"$RCODE_SESSION_ENV_FILE\" ]; then source \"$RCODE_SESSION_ENV_FILE\" || exit $?; fi\n" + command
+		if env["GCODE_SESSION_ENV_FILE"] != "" {
+			command = "if [ -f \"$GCODE_SESSION_ENV_FILE\" ]; then source \"$GCODE_SESSION_ENV_FILE\" || exit $?; fi\n" + command
 		}
 		argv = []string{"--noprofile", "--norc", "-o", "pipefail", "-c", command}
 	case "powershell":
-		if env["RCODE_SESSION_ENV_FILE"] != "" {
+		if env["GCODE_SESSION_ENV_FILE"] != "" {
 			return nil, errors.New("session Bash environment files are not supported by PowerShell")
 		}
 		program = "pwsh"
@@ -94,7 +94,7 @@ func newShellCommand(ctx context.Context, cwd, shell, command string, env map[st
 			return nil, fmt.Errorf("invalid shell environment variable %q", name)
 		}
 		key := normalize(name)
-		if name == "RCODE_SESSION_ENV_FILE" {
+		if name == "GCODE_SESSION_ENV_FILE" {
 			value = filepath.ToSlash(value)
 		}
 		merged[key] = value
@@ -120,9 +120,9 @@ func bashExecutable() (string, error) {
 		}
 		return path, nil
 	}
-	if configured := os.Getenv("RCODE_GIT_BASH_PATH"); configured != "" {
+	if configured := os.Getenv("GCODE_GIT_BASH_PATH"); configured != "" {
 		if info, err := os.Stat(configured); err != nil || info.IsDir() {
-			return "", fmt.Errorf("RCODE_GIT_BASH_PATH does not identify a Bash executable: %q", configured)
+			return "", fmt.Errorf("GCODE_GIT_BASH_PATH does not identify a Bash executable: %q", configured)
 		}
 		return configured, nil
 	}
@@ -149,5 +149,5 @@ func bashExecutable() (string, error) {
 			return candidate, nil
 		}
 	}
-	return "", errors.New("Bash requires Git Bash on Windows; install Git for Windows or set RCODE_GIT_BASH_PATH")
+	return "", errors.New("Bash requires Git Bash on Windows; install Git for Windows or set GCODE_GIT_BASH_PATH")
 }

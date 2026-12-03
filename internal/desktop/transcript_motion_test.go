@@ -15,7 +15,7 @@ func TestLongActivityGroupDoesNotReplayHistoryOnOpen(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(fmt.Sprintf("dark=%t", dark), func(t *testing.T) {
 			a := testApp(t, "default")
-			a.palette = design.Palette("rcode", dark)
+			a.palette = design.Palette("gcode", dark)
 			a.state.Settings.Appearance.MotionPreference = "full"
 			a.state.Settings.General.AutoExpandToolGroups = false
 			const groupID = "long-group"
@@ -76,7 +76,7 @@ func TestActivityManualFoldsKeepTailStableAndRestoreStreamFollowing(t *testing.T
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			a := testApp(t, "default")
-			a.palette = design.Palette("rcode", test.dark)
+			a.palette = design.Palette("gcode", test.dark)
 			a.state.Settings.Appearance.MotionPreference = "off"
 			a.state.Settings.Appearance.ReduceMotion = test.reduced
 			message := activityFixture()

@@ -13,9 +13,9 @@ func TestHierarchicalContextSettingsSwitch(t *testing.T) {
 		for _, width := range []int{600, 900, 1320} {
 			t.Run(fmt.Sprintf("dark-%t-width-%d", dark, width), func(t *testing.T) {
 				app, backend := settingsTestApp(t)
-				theme := "rcode-light"
+				theme := "gcode-light"
 				if dark {
-					theme = "rcode-dark"
+					theme = "gcode-dark"
 				}
 				app.palette = design.Palette(theme, dark)
 				tt := ui.NewTester(func(c *ui.Context) {

@@ -26,7 +26,7 @@ func largeTable(t testing.TB) transcriptTableData {
 
 func TestTranscriptTableVirtualRowsKeepHeightAndSelection(t *testing.T) {
 	a := testApp(t, "default")
-	a.palette = design.Palette("rcode", false)
+	a.palette = design.Palette("gcode", false)
 	table := largeTable(t)
 	var rows transcriptTableRowsState
 	var scroll ui.ScrollState
@@ -106,7 +106,7 @@ func TestTranscriptTableVirtualRowsKeepHeightAndSelection(t *testing.T) {
 
 func TestTranscriptTableVirtualRowsInsideListJump(t *testing.T) {
 	a := testApp(t, "default")
-	a.palette = design.Palette("rcode", false)
+	a.palette = design.Palette("gcode", false)
 	table := largeTable(t)
 	var rows transcriptTableRowsState
 	var list ui.ListState
@@ -136,7 +136,7 @@ func TestTranscriptTableVirtualRowsInsideListJump(t *testing.T) {
 func TestTranscriptTableAsyncCellHeightStaysFullyMounted(t *testing.T) {
 	for _, source := range []string{"| A | B |\n|---|---|\n| ![image](asset:pending) | text |", "| A | B |\n|---|---|\n| $x^2$ | text |"} {
 		a := testApp(t, "default")
-		a.palette = design.Palette("rcode", false)
+		a.palette = design.Palette("gcode", false)
 		a.state.Settings.Appearance.RenderMath = true
 		table := parsedTranscriptTable(t, source)
 		var rows transcriptTableRowsState
@@ -172,7 +172,7 @@ func BenchmarkTranscriptTableWarmRows(b *testing.B) {
 				b.Fatal(err)
 			}
 			a.state = snapshot
-			a.palette = design.Palette("rcode", false)
+			a.palette = design.Palette("gcode", false)
 			table := largeTable(b)
 			var rows transcriptTableRowsState
 			tt := ui.NewTester(func(c *ui.Context) {
@@ -200,7 +200,7 @@ func BenchmarkTranscriptTableWarmRows(b *testing.B) {
 
 func TestTranscriptTableVirtualRowsFollowStreamingTail(t *testing.T) {
 	a := testApp(t, "default")
-	a.palette = design.Palette("rcode", false)
+	a.palette = design.Palette("gcode", false)
 	table := largeTable(t)
 	source := table.markdownText() + "\nTail\n"
 	list := ui.ListState{FollowEnd: true}

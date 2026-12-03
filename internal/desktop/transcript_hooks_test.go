@@ -99,7 +99,7 @@ func TestTranscriptHookUnknownStatusIsNotCompleted(t *testing.T) {
 		{ID: "silent", Kind: "hook", Hook: &contracts.HookRecord{Name: "silent", Event: contracts.HookStop}},
 		{ID: "text", Kind: "text", Text: "Reply only."},
 	}}
-	a.palette = design.Palette("rcode", true)
+	a.palette = design.Palette("gcode", true)
 	tt := ui.NewTester(func(c *ui.Context) {
 		c.DisableAnimations()
 		c.SetTheme(a.palette.UI())
@@ -129,7 +129,7 @@ func TestTranscriptHookStatusAndFoldState(t *testing.T) {
 			Name: "check", Event: contracts.HookStop, Status: "failed", Details: "FAILURE_REASON",
 		}},
 	}}
-	a.palette = design.Palette("rcode", true)
+	a.palette = design.Palette("gcode", true)
 	tt := ui.NewTester(func(c *ui.Context) {
 		c.DisableAnimations()
 		c.SetTheme(a.palette.UI())

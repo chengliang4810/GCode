@@ -18,10 +18,10 @@ func TestSettingsUsageThemesAndNarrowWindows(t *testing.T) {
 				app := testApp(t, "default")
 				app.state.Settings.General.Language = "zh-CN"
 				app.state.Settings.Appearance.Mode = "Light"
-				app.state.Settings.Appearance.ThemeID = "rcode-light"
+				app.state.Settings.Appearance.ThemeID = "gcode-light"
 				if dark {
 					app.state.Settings.Appearance.Mode = "Dark"
-					app.state.Settings.Appearance.ThemeID = "rcode-dark"
+					app.state.Settings.Appearance.ThemeID = "gcode-dark"
 				}
 				app.state.Messages = make(map[string][]contracts.Message)
 				now := app.now()
@@ -61,7 +61,7 @@ func TestSettingsUsageThemesAndNarrowWindows(t *testing.T) {
 					t.Fatal(err)
 				}
 				tt.Frame()
-				if directory := os.Getenv("RCODE_USAGE_EVIDENCE"); directory != "" {
+				if directory := os.Getenv("GCODE_USAGE_EVIDENCE"); directory != "" {
 					if err := os.MkdirAll(directory, 0755); err != nil {
 						t.Fatal(err)
 					}

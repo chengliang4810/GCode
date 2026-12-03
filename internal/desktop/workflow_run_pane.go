@@ -7,6 +7,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"gcode/internal/i18n"
 	"gcode/internal/workflow"
 	"github.com/egoist/mygo/ui"
@@ -167,7 +168,7 @@ func (a *App) workflowRunPhases(c *ui.Context, view workflow.RunView) {
 				headerContext := c.Key("workflow-run-phase-toggle:" + view.RunID + ":" + phase.ID)
 				var header ui.Element
 				if hasActors {
-					header = controlRowButton(headerContext).Label(workflowPhaseLabel(c, phase)).OnClick(func() {
+					header = designsystem.RowButton(headerContext).Label(workflowPhaseLabel(c, phase)).OnClick(func() {
 						if a.workflowUI.foldedPhases == nil {
 							a.workflowUI.foldedPhases = make(map[[2]string]bool)
 						}
@@ -232,7 +233,7 @@ func (a *App) workflowRunActorRow(c *ui.Context, view workflow.RunView, actor wo
 	c = c.Key("workflow-run-actor:" + view.RunID + ":" + actor.ID)
 	var row ui.Element
 	if actor.SessionID != "" {
-		row = controlRowButton(c).Label(label).Tooltip(tooltip).
+		row = designsystem.RowButton(c).Label(label).Tooltip(tooltip).
 			OnClick(func() { a.workspace.OpenSession(actor.SessionID) })
 	} else {
 		row = ui.Row(c).MinHeight(design.Controls().ButtonHeight).Gap(8).AlignItems(ui.Center)
@@ -356,7 +357,7 @@ func (a *App) workflowRunArtifacts(c *ui.Context, run contracts.WorkflowRun) {
 	primary, hasPrimary := workflow.PrimaryArtifact(artifacts)
 	ui.Divider(c)
 	ui.Column(c.Key("workflow-run-artifacts:" + run.ID)).FillWidth().Children(func() {
-		controlRowButton(c.Key("workflow-artifacts-toggle:" + run.ID)).FillWidth().
+		designsystem.RowButton(c.Key("workflow-artifacts-toggle:" + run.ID)).FillWidth().
 			Label(tr(c, "Artifacts")).Expanded(!folded).OnClick(func() {
 			if a.workflowUI.artifactFolds == nil {
 				a.workflowUI.artifactFolds = make(map[string]bool)
@@ -393,7 +394,7 @@ func (a *App) workflowRunArtifacts(c *ui.Context, run contracts.WorkflowRun) {
 
 func (a *App) workflowRunArtifactEntry(c *ui.Context, runID string, artifact contracts.WorkflowArtifact, primary bool) {
 	key := runID + ":" + artifact.ID
-	row := controlRowButton(c.Key("workflow-run-artifact:" + key)).FillWidth().Label(artifact.Name)
+	row := designsystem.RowButton(c.Key("workflow-run-artifact:" + key)).FillWidth().Label(artifact.Name)
 	hasPathDetail := artifact.Path != "" && artifact.Path != artifact.Name
 	if hasPathDetail {
 		row.Tooltip(artifact.Path)

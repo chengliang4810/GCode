@@ -77,6 +77,51 @@ func barIcon(c *ui.Context, k tokens, name, label string, disabled bool, action 
 	button.OnClick(action)
 }
 
+type composerActionOptions struct {
+	circle, disabled bool
+	action           func()
+}
+
+func composerAction(c *ui.Context, k tokens, label, glyph string, options composerActionOptions) {
+	button := ui.ButtonBase(c).Size(k.TapTarget, k.TapTarget).Shrink(0).
+		AlignItems(ui.Center).Justify(ui.Center).Label(label).Disabled(options.disabled)
+	button.Children(func() {
+		if !options.circle {
+			ink := k.Text
+			if button.Pressed() {
+				ink = k.Muted
+			}
+			ui.Icon(c, icon(glyph)).Size(k.ComposerIcon, k.ComposerIcon).TextColor(ink).AccessHidden(true)
+			return
+		}
+		fill := k.AccentFill
+		if button.Pressed() || options.disabled {
+			fill = k.Muted
+		}
+		face := ui.Column(c).Size(k.ComposerAction, k.ComposerAction).Radius(k.ComposerAction / 2).
+			Background(fill).AlignItems(ui.Center).Justify(ui.Center).AccessHidden(true)
+		face.Children(func() {
+			size := k.ComposerIcon
+			if glyph == "stop" {
+				size = k.Body
+			}
+			ui.Icon(c, icon(glyph)).Size(size, size).TextColor(k.AccentOn)
+		})
+	})
+	button.OnClick(options.action)
+}
+
+// composerFooterAction shares the touch feedback and geometry of composer
+// footer actions. The caller supplies content, layout and behavior.
+func composerFooterAction(c *ui.Context, k tokens, label string) ui.Element {
+	button := ui.ButtonBase(c).Height(k.ComposerFooterHeight).Radius(k.ButtonRadius).
+		AlignItems(ui.Center).Gap(k.GapSmall).Label(label)
+	if button.Pressed() {
+		button.Background(k.Hit)
+	}
+	return button
+}
+
 func deviceButton(c *ui.Context, k tokens, label string, online bool, action func()) {
 	button := ui.ButtonBase(c).Height(k.TapTarget).Shrink(1).
 		PaddingX(k.GapSmall).Radius(k.ButtonRadius).Label(label)

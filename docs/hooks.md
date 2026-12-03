@@ -43,7 +43,7 @@ Messages/Responses 最多 128 字符。超长工具不改名，跳过原因与�
 Unix shell form 默认 `sh`，可用 `shell: "bash"`；Windows 优先 Git Bash，
 没有 Git Bash 时使用 PowerShell。`shell: "bash"`/`"powershell"` 明确选择对应 shell。
 `CLAUDE_CODE_GIT_BASH_PATH` 可指定 Git Bash；项目的 Bash 工具共用本机路径定位，
-因此也识别 `RCODE_GIT_BASH_PATH`。exec form 在 Windows 不接受 `.cmd`/`.bat`。
+因此也识别 `GCODE_GIT_BASH_PATH`。exec form 在 Windows 不接受 `.cmd`/`.bat`。
 脚本内容不进行 Bash 与 PowerShell 语法互译。
 这是 Hook 自身的公开约定；名为 `Bash` 的业务工具仍要求真正的 Bash，
 不能把两者的默认 shell 混为一谈。

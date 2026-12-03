@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"gcode/internal/contracts"
+	"gcode/internal/designsystem"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -152,7 +153,7 @@ func (a *App) settingsImportDialog(c *ui.Context) {
 	}
 	a.settingsDialog(c, "settings-resource-import", title, &s.open, 680, func() {
 		ui.Column(c.Key("settings-import-fields")).FillWidth().Gap(12).Children(func() {
-			controlTextArea(c.Key("settings-import-json"), &s.json).
+			designsystem.TextArea(c.Key("settings-import-json"), &s.json).
 				FillWidth().Height(320).Label(tr(c, "Configuration JSON")).
 				Disabled(s.pendingID != "")
 			if s.errorText != "" {

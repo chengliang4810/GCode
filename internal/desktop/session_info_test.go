@@ -15,7 +15,7 @@ func TestSessionInfoOnlyAggregatesAgents(t *testing.T) {
 		for _, width := range []float32{900, 1600} {
 			t.Run(fmt.Sprintf("%s/%g", theme, width), func(t *testing.T) {
 				a := testApp(t, "default")
-				a.palette = design.Palette("rcode-"+theme, theme == "dark")
+				a.palette = design.Palette("gcode-"+theme, theme == "dark")
 				a.selectSession("chat-0")
 				a.draft = "Keep parent draft"
 				a.expanded["session-info-user"], a.expanded["session-info"] = true, true
@@ -120,7 +120,7 @@ func TestSessionAgentElapsedDigitsStayStable(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(fmt.Sprintf("dark=%v", dark), func(t *testing.T) {
 			a := testApp(t, "default")
-			a.palette = design.Palette("rcode-dark", dark)
+			a.palette = design.Palette("gcode-dark", dark)
 			duration := "1m 11s"
 			tt := ui.NewTester(func(c *ui.Context) {
 				c.SetTheme(a.palette.UI())
@@ -215,7 +215,7 @@ func TestSessionInfoBelowPageOverlays(t *testing.T) {
 				t.Run(fmt.Sprintf("%s/%d/%s", mode, width, kind), func(t *testing.T) {
 					a := testApp(t, "default")
 					a.selectSession("chat-0")
-					a.palette = design.Palette("rcode-"+mode, mode == "dark")
+					a.palette = design.Palette("gcode-"+mode, mode == "dark")
 					a.chatWidth = float32(width)
 					a.expanded["session-info-user"], a.expanded["session-info"] = true, true
 					table := parsedTranscriptTable(t, "| A | B |\n|---|---|\n| value | data |")

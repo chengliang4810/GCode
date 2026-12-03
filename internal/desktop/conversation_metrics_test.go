@@ -227,7 +227,7 @@ func TestConversationMetricsElapsedSecondsAndStableDigits(t *testing.T) {
 				t.Run(fmt.Sprintf("%s/dark=%v/reply=%v", language, dark, reply), func(t *testing.T) {
 					a := testApp(t, "default")
 					a.state.Settings.General.Language = language
-					a.palette = design.Palette("rcode-dark", dark)
+					a.palette = design.Palette("gcode-dark", dark)
 					stats := conversationMetrics{turns: 2, wallKnown: true, totals: contracts.ModelRequestTotals{Requests: 47, Input: 100}}
 					tt := ui.NewTester(func(c *ui.Context) {
 						localize.Set(c, language)
@@ -278,7 +278,7 @@ func TestConversationMetricsElapsedSecondsAndStableDigits(t *testing.T) {
 func TestConversationMetricsFooterThemesAndNarrowWidth(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		a := testApp(t, "default")
-		a.palette = design.Palette("rcode-dark", dark)
+		a.palette = design.Palette("gcode-dark", dark)
 		a.state.ModelRequests = []contracts.ModelRequest{metricRequest("metrics", "turn", "Custom provider", "r", 100, 20, time.Second)}
 		turnStarted, turnFinished := a.now().Add(-time.Second), a.now()
 		a.state.Runs = []contracts.Run{{ID: "turn", SessionID: "metrics", StartedAt: turnStarted, FinishedAt: &turnFinished, DurationMS: 1000}}
@@ -399,7 +399,7 @@ func TestConversationMetricsMultiModelPanelUpdatesAndMissingTiming(t *testing.T)
 func TestSubagentFooterWrapAndStop(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		a := testApp(t, "transcript")
-		a.palette = design.Palette("rcode-dark", dark)
+		a.palette = design.Palette("gcode-dark", dark)
 		child := sideSession(t, a, "showcase-agent")
 		child.SubagentType = "general"
 		child.Status = contracts.Working

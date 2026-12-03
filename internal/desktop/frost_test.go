@@ -51,11 +51,11 @@ func TestComposerPillFollowsTheFrost(t *testing.T) {
 	captureFrostEvidence(t, tt, "composer-frosted")
 }
 
-// captureFrostEvidence writes the frame under RCODE_FROST_EVIDENCE, the
+// captureFrostEvidence writes the frame under GCODE_FROST_EVIDENCE, the
 // desktop audit convention (see layout_test.go).
 func captureFrostEvidence(t *testing.T, tt *ui.Tester, name string) {
 	t.Helper()
-	dir := os.Getenv("RCODE_FROST_EVIDENCE")
+	dir := os.Getenv("GCODE_FROST_EVIDENCE")
 	if dir == "" {
 		return
 	}

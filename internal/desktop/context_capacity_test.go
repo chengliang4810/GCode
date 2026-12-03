@@ -22,7 +22,7 @@ func TestContextCapacityReferenceLayout(t *testing.T) {
 		a := testApp(t, "default")
 		a.state.Settings.General.Language = "zh-CN"
 		tt := ui.NewTester(func(c *ui.Context) {
-			a.palette = design.Palette("rcode", dark)
+			a.palette = design.Palette("gcode", dark)
 			c.SetTheme(a.palette.UI())
 			localize.Set(c, "zh-CN")
 			c.Root().Font("Geist").FontSize(13).Background(a.palette.Background)
@@ -33,7 +33,7 @@ func TestContextCapacityReferenceLayout(t *testing.T) {
 		if !ok || bar.W != 344 || bar.H != 8 {
 			t.Fatalf("progress geometry: %+v", bar)
 		}
-		if dir := os.Getenv("RCODE_CONTEXT_EVIDENCE"); dir != "" {
+		if dir := os.Getenv("GCODE_CONTEXT_EVIDENCE"); dir != "" {
 			if err := os.MkdirAll(dir, 0755); err != nil {
 				t.Fatal(err)
 			}

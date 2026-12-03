@@ -128,7 +128,7 @@ func indicatorPaintsIn(tt *ui.Tester, r ui.Rect, background ui.Color) bool {
 func TestAppearanceActivityIndicatorSelectionPersists(t *testing.T) {
 	app, backend := settingsTestApp(t)
 	app.section = "Appearance"
-	app.palette = design.Palette("rcode-dark", true)
+	app.palette = design.Palette("gcode-dark", true)
 	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(app.palette.UI()); app.settingsView(c) }, 1000, 1400)
 	if !tt.HasText("Loading indicator") {
 		t.Fatal("appearance page lost the loading indicator row")

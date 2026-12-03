@@ -463,7 +463,7 @@ func TestUserResourceSettingsRenderBothLanguages(t *testing.T) {
 			if tt.HasText("Project") || tt.HasText("项目级") {
 				t.Fatal("unexpected project settings")
 			}
-			directory := os.Getenv("RCODE_SETTINGS_EVIDENCE")
+			directory := os.Getenv("GCODE_SETTINGS_EVIDENCE")
 			if directory == "" {
 				return
 			}

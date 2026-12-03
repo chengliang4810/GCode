@@ -12,7 +12,7 @@ func TestComposerCompactReservesScaledLineHeight(t *testing.T) {
 	for _, fontSize := range []float32{14, 20, 30, 40} {
 		t.Run(fmt.Sprint(fontSize), func(t *testing.T) {
 			a := testApp(t, "default")
-			a.palette = design.Palette("rcode", false)
+			a.palette = design.Palette("gcode", false)
 			var surface ui.Rect
 			var wantControl float32
 			tt := ui.NewTester(func(c *ui.Context) {

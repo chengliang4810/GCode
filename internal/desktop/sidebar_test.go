@@ -46,7 +46,7 @@ func TestSidebarProjectSectionCollapsesChildrenAndPreservesComposer(t *testing.T
 
 func TestSidebarVirtualizesStressRowsAndPreservesGroups(t *testing.T) {
 	a := testApp(t, "stress")
-	a.sidebarUI.limits = map[string]int{"project:rcode": 2000, "project:fieldnotes": 2000, "conversations": 2000}
+	a.sidebarUI.limits = map[string]int{"project:gcode": 2000, "project:fieldnotes": 2000, "conversations": 2000}
 	tt := ui.NewTester(a.View, 1320, 880)
 	rows := a.sidebarRows()
 	if len(rows) < 990 {

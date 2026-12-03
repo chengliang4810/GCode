@@ -5,6 +5,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -56,7 +57,7 @@ func (a *App) replyFileSummaryRow(c *ui.Context, messageID string, change contra
 		a.replyFileSummaryLabel(c, change)
 		return
 	}
-	controlRowButton(c.Key("reply-file-open:" + messageID + ":" + change.Path)).
+	designsystem.RowButton(c.Key("reply-file-open:" + messageID + ":" + change.Path)).
 		FillWidth().Label(change.Path).
 		OnClick(func() { a.workspace.OpenReplyDiff(messageID, change) }).
 		Children(func() { a.replyFileSummaryLabel(c, change) })

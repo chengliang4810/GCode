@@ -22,10 +22,10 @@ func (s *Server) ensureComposerFooterGitLocked(restored bool) {
 	}
 	for i := range s.state.Projects {
 		p := &s.state.Projects[i]
-		if !restored && (p.ID == "fieldnotes" || p.ID == "rcode" || p.ID == "backend") {
+		if !restored && (p.ID == "fieldnotes" || p.ID == "gcode" || p.ID == "backend") {
 			p.GitDetected = true
 			p.DefaultBranch = "main"
-			p.CloudRepository = "r-code/" + p.ID
+			p.CloudRepository = "g-code/" + p.ID
 		}
 	}
 	for i := range s.state.Sessions {
@@ -77,13 +77,13 @@ func (s *Server) migrateComposerFooterGitProjects(data []byte) {
 		return
 	}
 	for _, old := range saved.Snapshot.Projects {
-		if old.GitDetected != nil || old.ID != "fieldnotes" && old.ID != "rcode" && old.ID != "backend" {
+		if old.GitDetected != nil || old.ID != "fieldnotes" && old.ID != "gcode" && old.ID != "backend" {
 			continue
 		}
 		for i := range s.state.Projects {
 			project := &s.state.Projects[i]
 			if project.ID == old.ID {
-				project.GitDetected, project.DefaultBranch, project.CloudRepository = true, "main", "r-code/"+project.ID
+				project.GitDetected, project.DefaultBranch, project.CloudRepository = true, "main", "g-code/"+project.ID
 			}
 		}
 	}

@@ -15,7 +15,7 @@ func TestTranscriptHistoryTextDoesNotReplayDuringActiveTurn(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(fmt.Sprintf("dark=%t", dark), func(t *testing.T) {
 			a := testApp(t, "default")
-			a.palette = design.Palette("rcode", dark)
+			a.palette = design.Palette("gcode", dark)
 			a.state.Settings.Appearance.MotionPreference = "full"
 			const history = "Earlier completed narration must remain fully visible when scrolling back through a running task."
 			messages := []contracts.Message{

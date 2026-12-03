@@ -594,7 +594,7 @@ func titlebarNear(a, b float32) bool { return math.Abs(float64(a-b)) < .02 }
 
 func captureTitlebarImage(t *testing.T, name string, tt *ui.Tester) {
 	t.Helper()
-	dir := os.Getenv("RCODE_TITLEBAR_AUDIT_DIR")
+	dir := os.Getenv("GCODE_TITLEBAR_AUDIT_DIR")
 	if dir == "" {
 		return
 	}
@@ -613,7 +613,7 @@ func captureTitlebarImage(t *testing.T, name string, tt *ui.Tester) {
 
 func captureTitlebarGeometry(t *testing.T, name string, geometry map[string]ui.Rect) {
 	t.Helper()
-	dir := os.Getenv("RCODE_TITLEBAR_AUDIT_DIR")
+	dir := os.Getenv("GCODE_TITLEBAR_AUDIT_DIR")
 	if dir == "" {
 		return
 	}

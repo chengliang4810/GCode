@@ -29,7 +29,7 @@ func TestTranscriptScrollbarTracksConversationPaneEdge(t *testing.T) {
 				a.state.Settings.Appearance.ReduceMotion = true
 				a.state.Messages[a.sessionID] = railFixtureMessages(3)
 				a.state.Revision++
-				a.palette = design.Palette("rcode", dark)
+				a.palette = design.Palette("gcode", dark)
 				var viewport ui.Rect
 				tt := ui.NewTester(func(c *ui.Context) {
 					c.SetTheme(a.palette.UI())

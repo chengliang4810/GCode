@@ -9,6 +9,7 @@ import (
 	"gcode/internal/assets"
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -420,9 +421,8 @@ func (a *App) newProjectDialog(c *ui.Context) {
 				placeholder = "Search folders…"
 			}
 			var input ui.Element
-			ui.Row(c).Height(44).Padding(8, 16).Gap(10).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(a.palette.Border).Children(func() {
-				ui.Icon(c, assets.Icon("palette-search")).Size(16, 16).TextColor(a.palette.Muted)
-				input = ui.TextInputBase(c, &p.query).Bind(&p.input).Label(tr(c, "New project search")).Placeholder(tr(c, placeholder)).AutoFocus().Grow(1).MinWidth(0).FontSize(design.TextSize(c, design.TextBase)).OnChange(func() {
+			designsystem.SearchHeader(c, a.palette.Border, a.palette.Muted, func() {
+				input = designsystem.SearchInput(c, &p.query).Bind(&p.input).Label(tr(c, "New project search")).Placeholder(tr(c, placeholder)).AutoFocus().OnChange(func() {
 					p.selected = 0
 					if strings.HasSuffix(p.query, "/") {
 						for _, directory := range p.listing.Entries {
@@ -510,18 +510,14 @@ func (a *App) newProjectDialog(c *ui.Context) {
 				ui.List(c, &p.list, len(rows), func(i int) {
 					row := rows[i]
 					ui.Column(c).FillWidth().Padding(0, 8).Children(func() {
-						button := ui.ButtonBase(c.Key("project-picker-row:"+row.key)).Label(tr(c, "Project folder: ")+tr(c, row.title)).Height(30).FillWidth().Padding(4, 8).Gap(8).Radius(10).AlignItems(ui.Center).OnClick(func() { a.chooseProjectPicker(row) }).HandleInput(func(event ui.InputEvent) bool {
+						button := designsystem.ResultRow(c.Key("project-picker-row:"+row.key), designsystem.ProjectPickerResultRow, 0, i == p.selected, paletteSelection(a.palette.Dark), a.palette.Hover).
+							Label(tr(c, "Project folder: ") + tr(c, row.title)).OnClick(func() { a.chooseProjectPicker(row) }).HandleInput(func(event ui.InputEvent) bool {
 							if event.Kind == ui.InputPointerMove && event.Button < 0 {
 								p.selected = i
 								return true
 							}
 							return false
 						})
-						if i == p.selected {
-							button.Background(paletteSelection(a.palette.Dark))
-						} else if button.Hovered() {
-							button.Background(a.palette.Hover)
-						}
 						button.Children(func() {
 							ui.Icon(c, assets.Icon(row.glyph)).Size(16, 16).TextColor(a.palette.Muted)
 							paletteHighlight(c, row.title, p.query, a.palette.Accent).SingleLine().MinWidth(0).Grow(1).FontSize(design.TextSize(c, design.TextBase))

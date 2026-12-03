@@ -31,7 +31,7 @@ func (s *sessionStorageNoticeService) Execute(_ context.Context, command contrac
 
 func TestSessionStorageErrorVisibleInBothConversationPanes(t *testing.T) {
 	for _, pane := range []string{"main", "side"} {
-		for _, theme := range []string{"rcode-light", "rcode-dark"} {
+		for _, theme := range []string{"gcode-light", "gcode-dark"} {
 			t.Run(pane+"/"+theme, func(t *testing.T) {
 				app := testApp(t, "transcript")
 				app.selectSession("chat-0")
@@ -48,7 +48,7 @@ func TestSessionStorageErrorVisibleInBothConversationPanes(t *testing.T) {
 					err: errors.New("original data root is still offline"),
 				}
 				app.service = service
-				app.palette = design.Palette(theme, theme == "rcode-dark")
+				app.palette = design.Palette(theme, theme == "gcode-dark")
 				tt := ui.NewTester(func(c *ui.Context) {
 					c.SetTheme(app.palette.UI())
 					if pane == "main" {

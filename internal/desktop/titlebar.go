@@ -16,7 +16,7 @@ const (
 // HideNativeWindowButtons reports whether the app window hides its native
 // caption controls so the title bar draws the shared SVG buttons. Windows
 // draws them in the title bar; macOS keeps its traffic lights and Linux
-// keeps the platform's controls. cmd/rcode passes it as
+// keeps the platform's controls. cmd/gcode passes it as
 // mygo.WindowOptions.HideWindowButtons, so both sides agree on the layout.
 const HideNativeWindowButtons = runtime.GOOS == "windows"
 

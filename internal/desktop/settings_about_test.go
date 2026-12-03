@@ -19,7 +19,7 @@ func TestSettingsAboutNavigationLinksAndUpdates(t *testing.T) {
 					app.route, app.section = "settings", "General"
 					app.state.Settings.General.Language = language
 					app.state.Settings.Appearance.Mode = appearance
-					app.state.Settings.Appearance.ThemeID = "rcode-" + appearance
+					app.state.Settings.Appearance.ThemeID = "gcode-" + appearance
 					app.saveSettings()
 					checks := 0
 					app.checkForUpdates = func() { checks++ }

@@ -11,6 +11,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -50,7 +51,7 @@ func (a *App) capabilityToolbar(c *ui.Context, page, add string, action func(), 
 		state.queries[page] = query
 	}
 	ui.Row(c.Key("resource-toolbar-content-" + page)).FillWidth().Gap(8).Children(func() {
-		controlTextInput(c.Key("resource-search-"+page), query).Grow(1).Label(tr(c, "Search "+page)).Placeholder(tr(c, "Search"))
+		designsystem.TextInput(c.Key("resource-search-"+page), query).Grow(1).Label(tr(c, "Search "+page)).Placeholder(tr(c, "Search"))
 		textButton(c, tr(c, "Refresh")).OnClick(func() { a.dispatch(contracts.Command{Kind: "resource.refresh"}) })
 		if len(importAction) > 0 {
 			textButton(c, tr(c, "Import")).OnClick(importAction[0])
@@ -65,8 +66,8 @@ func matchesResource(query string, parts ...string) bool {
 }
 
 func (a *App) resourceRow(c *ui.Context, id, title, detail string, enabled bool, edit, toggle, remove func(), extra func()) {
-	ui.Row(c.Key(id)).FillWidth().AlignItems(ui.Center).Gap(8).Padding(10, 4).BorderWidth(0, 0, 1, 0).BorderColor(a.palette.Border).Children(func() {
-		controlRowButton(c.Key("open")).Grow(1).MinWidth(0).Label(tr(c, "Edit") + " " + title).Children(func() {
+	designsystem.ResourceListRow(c.Key(id), a.palette.Border).Children(func() {
+		designsystem.RowButton(c.Key("open")).Grow(1).MinWidth(0).Label(tr(c, "Edit") + " " + title).Children(func() {
 			ui.Column(c).Grow(1).Gap(3).Children(func() {
 				ui.Text(c, title).FontWeight(500)
 				if detail != "" {
@@ -100,7 +101,7 @@ func (a *App) resourceEditor(c *ui.Context, key, title string, open *bool, busy 
 func resourceText(c *ui.Context, key, label string, value *string) {
 	ui.Column(c.Key(key + "-field")).FillWidth().Gap(4).Children(func() {
 		ui.Text(c, tr(c, label)).FontSize(design.TextSize(c, design.TextBase)).TextColor(c.Theme().TextMuted)
-		controlTextInput(c.Key(key), value).FillWidth().Label(tr(c, label))
+		designsystem.TextInput(c.Key(key), value).FillWidth().Label(tr(c, label))
 	})
 }
 
@@ -284,7 +285,7 @@ func (a *App) mcpSettingsForm(c *ui.Context) {
 			s.mcpJSONMode = !s.mcpJSONMode
 		})
 		if s.mcpJSONMode {
-			controlTextArea(c.Key("mcp-json"), &s.mcpJSON).FillWidth().Height(320).Label(tr(c, "MCP JSON"))
+			designsystem.TextArea(c.Key("mcp-json"), &s.mcpJSON).FillWidth().Height(320).Label(tr(c, "MCP JSON"))
 			return
 		}
 		resourceText(c, "mcp-name", "Server name", &s.mcp.Name)
@@ -311,7 +312,7 @@ func (a *App) mcpSettingsForm(c *ui.Context) {
 }
 
 func (a *App) resourceSelect(c *ui.Context, key, label string, value *string, options []settingOption) {
-	sel := controlSelect(c.Key(key), value)
+	sel := designsystem.Select(c.Key(key), value)
 	display := *value
 	for _, option := range options {
 		if option.value == display {
@@ -325,10 +326,10 @@ func (a *App) resourceSelect(c *ui.Context, key, label string, value *string, op
 		icon(c, "alt-arrow-down", 13)
 	})
 	sel.Popup(func(panel ui.Element) {
-		controlSelectPopup(c, panel).Children(func() {
+		designsystem.SelectPopup(c, panel).Children(func() {
 			for _, option := range options {
 				name := tr(c, option.label)
-				controlSelectItem(c, sel.Item(option.value)).Label(name).Children(func() { ui.Text(c, name) })
+				designsystem.SelectItem(c, sel.Item(option.value)).Label(name).Children(func() { ui.Text(c, name) })
 			}
 		})
 	})
@@ -337,7 +338,7 @@ func (a *App) resourceSelect(c *ui.Context, key, label string, value *string, op
 func (a *App) credentialKeys(c *ui.Context, key string, keys []string, removed *[]string) {
 	for _, name := range keys {
 		value := slices.Contains(*removed, name)
-		controlCheckbox(c.Key(key+"-"+name), &value, tr(c, "Remove saved key")+" "+name).OnClick(func() {
+		designsystem.Checkbox(c.Key(key+"-"+name), &value, tr(c, "Remove saved key")+" "+name).OnClick(func() {
 			if value {
 				if !slices.Contains(*removed, name) {
 					*removed = append(*removed, name)
@@ -441,7 +442,7 @@ func (a *App) commandSettingsForm(c *ui.Context) {
 		resourceText(c, "command-name", "Command name", &s.command.Name)
 		resourceText(c, "command-description", "Description", &s.command.Description)
 		resourceText(c, "command-argument-hint", "Argument hint", &s.command.ArgumentHint)
-		controlTextArea(c.Key("command-content"), &s.command.Content).FillWidth().Height(260).Label(tr(c, "Command prompt")).Placeholder(tr(c, "Command prompt"))
+		designsystem.TextArea(c.Key("command-content"), &s.command.Content).FillWidth().Height(260).Label(tr(c, "Command prompt")).Placeholder(tr(c, "Command prompt"))
 	}, func() {
 		value := s.command
 		a.saveResourceEditor(contracts.Command{Kind: "resource.command.save", Resource: &contracts.ResourceInput{Command: &value}})

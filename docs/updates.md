@@ -33,14 +33,14 @@ GCode 使用仓库内 MyGo v0.11.1 的 `plugins/updater/native`。
 ## 更新签名
 
 本次已生成专用 Ed25519 密钥对，公钥已写入 `mygo.json`。
-私钥在本机用户目录 `~/.rcode/update-keys/mygo-update.key`，
+私钥在本机用户目录 `~/.gcode/update-keys/mygo-update.key`，
 公钥副本在同目录的 `mygo-update.pub`。Windows 私钥及目录只授予当前用户访问。
 密钥不在 Git 仓库内，`.gitignore` 也排除了 `mygo-update.key`。
 
 备份私钥到安全位置；发布后不能随意重新生成或更换，否则已安装的应用不会接受新签名。
 换机时恢复同一私钥，而非再运行 keygen。
 `MYGO_UPDATER_PRIVATE_KEY` 为 MyGo 上游要求的构建变量，内容是私钥本身。
-本项目脚本也支持 `RCODE_UPDATE_PRIVATE_KEY_FILE`，其值为私钥文件路径。
+本项目脚本也支持 `GCODE_UPDATE_PRIVATE_KEY_FILE`，其值为私钥文件路径。
 两者均未设置时，脚本读取上述本机默认路径。
 凭据不写入程序和更新清单。
 
@@ -98,7 +98,7 @@ PR 的 Windows/macOS 全仓 race 测试、静态检查和共享控件门禁必�
 push 工作流，因此创建标签和发布都在同一次 `main` 工作流内完成。
 
 工作流只覆盖桌面发布，不部署 Linux 无桌面宿主。本地构建不会创建标签或发布 Release。
-开发运行 `go run ./cmd/rcode` 不携带发布元数据，不能自更新。
+开发运行 `go run ./cmd/gcode` 不携带发布元数据，不能自更新。
 此前本机构建的 `0.1.0` 是开发阶段包，语义版本高于新的起始版本；首次切换到
 `0.0.1-beta` 需要安装本次 Release，之后再按递增版本正常更新。
 

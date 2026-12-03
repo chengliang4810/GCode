@@ -37,7 +37,7 @@ func TestSidebarRenameFailureRetainsDraftAndRetries(t *testing.T) {
 			a := testApp(t, "default")
 			a.selectSession("chat-0")
 			a.state.Settings.Appearance.Mode = tc.mode
-			a.state.Settings.Appearance.ThemeID = "rcode-" + tc.mode
+			a.state.Settings.Appearance.ThemeID = "gcode-" + tc.mode
 			a.state.Settings.Appearance.FontSize = 20
 			backend := a.service
 			settings := a.state.Settings
@@ -166,7 +166,7 @@ func TestSidebarRenameAcknowledgementKeepsNewerInput(t *testing.T) {
 
 func captureSidebarRenameEvidence(t *testing.T, tt *ui.Tester, a *App, theme, phase string) {
 	t.Helper()
-	directory := os.Getenv("RCODE_SIDEBAR_RENAME_EVIDENCE")
+	directory := os.Getenv("GCODE_SIDEBAR_RENAME_EVIDENCE")
 	if directory == "" {
 		return
 	}

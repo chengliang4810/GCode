@@ -84,7 +84,7 @@ func TestWorkspaceRenderedColumnOrderAndResizeRestoration(t *testing.T) {
 				a := testApp(t, "default")
 				a.selectSession(a.state.Sessions[0].ID)
 				a.state.Settings.Appearance.Mode = mode
-				a.state.Settings.Appearance.ThemeID = "rcode-" + mode
+				a.state.Settings.Appearance.ThemeID = "gcode-" + mode
 				a.workspace.Update(a.state)
 				a.workspace.OpenSurface("changes")
 				a.files, a.right = true, true
@@ -118,7 +118,7 @@ func TestWorkspaceRenderedColumnOrderAndResizeRestoration(t *testing.T) {
 
 func captureWorkbenchAudit(t *testing.T, tt *ui.Tester, name string) {
 	t.Helper()
-	dir := os.Getenv("RCODE_WORKBENCH_EVIDENCE")
+	dir := os.Getenv("GCODE_WORKBENCH_EVIDENCE")
 	if dir == "" {
 		return
 	}
@@ -230,7 +230,7 @@ func TestWorkspaceOverflowEvidence(t *testing.T) {
 			a := testApp(t, "default")
 			a.selectSession(a.state.Sessions[0].ID)
 			a.state.Settings.Appearance.Mode = mode
-			a.state.Settings.Appearance.ThemeID = "rcode-" + mode
+			a.state.Settings.Appearance.ThemeID = "gcode-" + mode
 			for i := 0; i < 18; i++ {
 				a.state.Files = append(a.state.Files, contracts.File{ID: fmt.Sprintf("audit-file-%d", i), ProjectID: a.projectID, Name: fmt.Sprintf("workspace-file-%02d.go", i), Path: fmt.Sprintf("src/workspace-file-%02d.go", i), Kind: "file", Content: "package workspace\n", Version: 1})
 			}

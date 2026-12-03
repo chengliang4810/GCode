@@ -80,7 +80,7 @@ func TestPluginIssueShowsHookFieldAndTranslatesWithoutReload(t *testing.T) {
 		for _, width := range []int{360, 900} {
 			t.Run(fmt.Sprintf("dark=%v/width=%d", dark, width), func(t *testing.T) {
 				app := testApp(t, "default")
-				app.palette = design.Palette("rcode", dark)
+				app.palette = design.Palette("gcode", dark)
 				issues := []contracts.PluginIssue{{
 					Component: "hooks", Path: "SessionStart.powershell",
 					Message: "Unrecognized hook field; retained but ignored during execution.",
@@ -237,7 +237,7 @@ func TestPluginMarketplaceRefreshAllToolbar(t *testing.T) {
 			t.Run(fmt.Sprintf("dark=%v/width=%d", dark, width), func(t *testing.T) {
 				app, service := pluginUIFixture(t)
 				app.section = "Marketplace"
-				app.palette = design.Palette("rcode", dark)
+				app.palette = design.Palette("gcode", dark)
 				app.capabilityUI.plugins.marketplace = "community"
 				tt := ui.NewTester(func(c *ui.Context) {
 					localize.Set(c, app.state.Settings.General.Language)
@@ -357,9 +357,9 @@ func TestPluginSettingsPaginationThemesAndNarrowWindows(t *testing.T) {
 			app, service := pluginUIFixture(t)
 			app.section = "Marketplace"
 			app.state.Settings.General.Language = test.language
-			app.palette = design.Palette("rcode-light", false)
+			app.palette = design.Palette("gcode-light", false)
 			if test.dark {
-				app.palette = design.Palette("rcode-dark", true)
+				app.palette = design.Palette("gcode-dark", true)
 			}
 			for i := range 31 {
 				name := fmt.Sprintf("page-plugin-%02d", i)
@@ -570,9 +570,9 @@ func TestPluginSettingsThemesNarrowAndOperationState(t *testing.T) {
 	}{{"light", 1320, false}, {"dark", 1320, true}, {"narrow-dark", 700, true}} {
 		t.Run(test.name, func(t *testing.T) {
 			app, _ := pluginUIFixture(t)
-			app.palette = design.Palette("rcode-light", false)
+			app.palette = design.Palette("gcode-light", false)
 			if test.dark {
-				app.palette = design.Palette("rcode-dark", true)
+				app.palette = design.Palette("gcode-dark", true)
 			}
 			app.section = "Plugins"
 			app.state.Plugins.Operations = []contracts.PluginOperation{
@@ -620,7 +620,7 @@ func TestPluginSettingsThemesNarrowAndOperationState(t *testing.T) {
 						t.Fatalf("marketplace dialog overflows: %+v", rect)
 					}
 				}
-				if os.Getenv("RCODE_CAPTURE_PLUGIN_SETTINGS") == "1" {
+				if os.Getenv("GCODE_CAPTURE_PLUGIN_SETTINGS") == "1" {
 					folder := filepath.Join("..", "..", "output", "plugin-settings-split")
 					if err := os.MkdirAll(folder, 0o755); err != nil {
 						t.Fatal(err)

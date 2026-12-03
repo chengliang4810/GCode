@@ -292,7 +292,7 @@ curl -sS -m 8 --noproxy '*' https://<域名或IP>:27655/healthz   # 期望 Faile
 **未实跑**：真实手机经中继连接、中继与宿主分处两台机器。**公网 27655 已于 2026-12-01
 关闭**（宿主缩回回环，`--relay-token-file` 换成 `/opt/gcode/relay/host-token`），三条硬判据
 与外网经中继的真实会话见 `docs/investigations/relay-only-2026-12-01/cutover.md`。桌面端的
-拨号器也已落地（`cmd/rcode/remote_backend.go` 按保存的地址形态选拨号方式，中继形态走
+拨号器也已落地（`cmd/gcode/remote_backend.go` 按保存的地址形态选拨号方式，中继形态走
 `internal/relaydial`），桌面远程模式只填 `wss://<中继域名>:27656#<宿主标识>` 即可；仍按
 `https://<域名>:27655` 配置的老客户端会连不上，必须改地址形态。回滚脚本在
 `/opt/gcode/backup/rollback-public-listen.sh`。

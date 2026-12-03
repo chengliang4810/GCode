@@ -55,7 +55,7 @@ D-3 落地的口径是**一次性切换，不留迁移窗口**：RM2 上线后 `
 | --- | --- |
 | 服务器 | Debian 13 (trixie)，x86_64，2 vCPU，3.6 GiB（可用 ~1.7 GiB），69 G 盘用 11%，时区 `Asia/Shanghai`，chrony 已同步；`go` 未装、`docker` 已装 |
 | 服务器既有服务 | frps、sub2api、octopus、workbuddy2api —— **不得触碰** |
-| 旧部署 | 已按用户要求**完全删除**（原 Rust 实验部署 `/opt/rcode-debug` 3.8 G、`/root/.rcode`、端口 27654/27655/7331 已释放） |
+| 旧部署 | 已按用户要求**完全删除**（原 Rust 实验部署 `/opt/gcode-debug` 3.8 G、`/root/.gcode`、端口 27654/27655/7331 已释放） |
 | 本机 | Windows 11，Go 1.27.3，Android SDK 36，emulator 37.3.10.0，系统镜像 `system-images;android-36;google_apis;x86_64`；**Flutter SDK 与 AVD `gcode-60fps` 已不再需要**（2026-12-01 移除 Flutter 客户端） |
 | 移动端构建 | JDK 17 在 `D:/dev/jdk17`。MyGo v0.11.1 的 Android 主机工程通过自带的 Gradle 包装器使用 Gradle 9.1.0，Windows 入口为 `gradlew.bat` |
 | 本机缺口 | iOS 不可能（需要 macOS）；真机只在验收时临时接入（2026-11-30/12-01：OPPO PDKM00，Android 12），平时不在 |

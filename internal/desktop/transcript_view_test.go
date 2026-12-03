@@ -43,7 +43,7 @@ func TestTranscriptCodeBlockUsesNativeTabs(t *testing.T) {
 			{ID: "b", Kind: "text", Text: "```go\nfunc main() {\n\tif x {\n\t\tpanic(1)\n\t}\n}\n```"},
 		}},
 	}
-	a.palette = design.Palette("rcode", false)
+	a.palette = design.Palette("gcode", false)
 	tt := ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(a.palette.UI())
 		a.transcriptMessageForTest(c, a.state.Messages[a.sessionID][0])

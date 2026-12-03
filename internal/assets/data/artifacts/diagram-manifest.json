@@ -1,10 +1,10 @@
 {
   "diagrams": [
     {
-      "asset": "artifacts/diagram-rcode-light.svg",
+      "asset": "artifacts/diagram-gcode-light.svg",
       "backgroundColor": "#ffffff",
       "height": 139.9095,
-      "id": "rcode-light",
+      "id": "gcode-light",
       "labels": [
         {
           "bounds": {
@@ -74,10 +74,10 @@
       "width": 381.6848
     },
     {
-      "asset": "artifacts/diagram-rcode-dark.svg",
+      "asset": "artifacts/diagram-gcode-dark.svg",
       "backgroundColor": "#060606",
       "height": 139.9095,
-      "id": "rcode-dark",
+      "id": "gcode-dark",
       "labels": [
         {
           "bounds": {

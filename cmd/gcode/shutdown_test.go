@@ -73,7 +73,7 @@ type blockedShutdownLog struct{}
 func (blockedShutdownLog) Write([]byte) (int, error) { select {} }
 
 func TestShutdownDeadlineExitsBlockedProcess(t *testing.T) {
-	if os.Getenv("RCODE_TEST_SHUTDOWN_PROCESS") == "1" {
+	if os.Getenv("GCODE_TEST_SHUTDOWN_PROCESS") == "1" {
 		deadline := newShutdownDeadline(desktopShutdownTimeout, forceDesktopShutdown)
 		deadline.Start()
 		// The normal logger is deliberately unusable. A logging deadlock
@@ -84,7 +84,7 @@ func TestShutdownDeadlineExitsBlockedProcess(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 9*time.Second)
 	defer cancel()
 	command := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestShutdownDeadlineExitsBlockedProcess$")
-	command.Env = append(os.Environ(), "RCODE_TEST_SHUTDOWN_PROCESS=1")
+	command.Env = append(os.Environ(), "GCODE_TEST_SHUTDOWN_PROCESS=1")
 	processutil.HideConsole(command)
 	started := time.Now()
 	err := command.Run()

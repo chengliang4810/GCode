@@ -108,7 +108,7 @@ func TestPanelToggleKeepsContentHeight(t *testing.T) {
 					a := testApp(t, "default")
 					a.selectSession("chat-0")
 					a.state.Settings.Appearance.Mode = mode
-					a.state.Settings.Appearance.ThemeID = "rcode-" + mode
+					a.state.Settings.Appearance.ThemeID = "gcode-" + mode
 					a.workspace.OpenSurface("changes")
 					a.sidebar, a.right, a.files = panel.index == 0, panel.index == 1, panel.index == 2
 					tt := ui.NewTester(a.View, size.width, size.height)

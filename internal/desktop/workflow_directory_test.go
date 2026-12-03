@@ -21,7 +21,7 @@ func directoryRun(id, status string, updated time.Time) contracts.WorkflowRun {
 func directoryApp(t *testing.T) *App {
 	t.Helper()
 	app := testApp(t, "default")
-	app.palette = design.Palette("rcode-dark", true)
+	app.palette = design.Palette("gcode-dark", true)
 	base := time.Date(2026, 11, 23, 15, 0, 0, 0, time.UTC)
 	// 用场景里已有的那条会话，只换标题：目录按会话标题命名。
 	found := false
@@ -108,7 +108,7 @@ func TestWorkflowRunPaneOpensTheDirectory(t *testing.T) {
 // 没跑过工作流的对话说清楚，不画一张空表。
 func TestWorkflowRunDirectorySaysWhenNothingRan(t *testing.T) {
 	app := testApp(t, "default")
-	app.palette = design.Palette("rcode-dark", true)
+	app.palette = design.Palette("gcode-dark", true)
 	tt := ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(app.palette.UI())
 		app.workflowRunDirectoryView(c, "chat-0")

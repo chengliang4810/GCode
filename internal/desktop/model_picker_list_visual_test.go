@@ -20,7 +20,7 @@ func TestModelSearchFontAndLineHeightFollowPreference(t *testing.T) {
 			a.modelSearchOpen = true
 			var expectedAdvance float32
 			tt := ui.NewTester(func(c *ui.Context) {
-				a.palette = design.Palette("rcode-dark", true)
+				a.palette = design.Palette("gcode-dark", true)
 				theme := a.palette.UI()
 				theme.FontSize = size
 				c.SetTheme(theme)

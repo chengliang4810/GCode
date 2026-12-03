@@ -32,10 +32,10 @@ func TestSettingsControlsPageFrameAcrossSections(t *testing.T) {
 			app, _ := runtimeSettingsTestApp(t)
 			app.route, app.sidebar = "settings", !test.hidden
 			app.state.Settings.Appearance.Mode = "Light"
-			app.state.Settings.Appearance.ThemeID = "rcode-light"
+			app.state.Settings.Appearance.ThemeID = "gcode-light"
 			if test.dark {
 				app.state.Settings.Appearance.Mode = "Dark"
-				app.state.Settings.Appearance.ThemeID = "rcode-dark"
+				app.state.Settings.Appearance.ThemeID = "gcode-dark"
 			}
 			app.state.CustomProviders = []contracts.ProviderConfiguration{{Provider: model.Provider{
 				ID: "page-layout", Name: "Shared layout", Protocol: model.Chat,
@@ -87,7 +87,7 @@ func TestSettingsControlsPageFrameAcrossSections(t *testing.T) {
 
 func writeSettingsPageFrameEvidence(t *testing.T, tt *ui.Tester, name, section string, bounds map[string]ui.Rect) {
 	t.Helper()
-	directory := os.Getenv("RCODE_SETTINGS_PAGE_EVIDENCE")
+	directory := os.Getenv("GCODE_SETTINGS_PAGE_EVIDENCE")
 	if directory == "" {
 		return
 	}

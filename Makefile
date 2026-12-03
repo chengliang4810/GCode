@@ -6,7 +6,7 @@ DESKTOP_BINARY := $(DESKTOP_BINARY).exe
 endif
 
 run:
-	go build -o "$(DESKTOP_BINARY)" ./cmd/rcode
+	go build -o "$(DESKTOP_BINARY)" ./cmd/gcode
 	"$(DESKTOP_BINARY)"
 test:
 	go test ./... -timeout 30m

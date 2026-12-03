@@ -7,6 +7,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -84,7 +85,7 @@ func (a *App) subagentSettings(c *ui.Context) {
 			continue
 		}
 		ui.Row(c.Key("subagent-row-"+profile.ID)).FillWidth().Wrap().AlignItems(ui.Center).Gap(8).Padding(10, 4).BorderWidth(0, 0, 1, 0).BorderColor(a.palette.Border).Children(func() {
-			controlRowButton(c).Grow(1).Width(180).MinWidth(0).Label(tr(c, "Edit subagent") + " " + id).OnClick(func() { a.editSubagent(&profile) }).Children(func() {
+			designsystem.RowButton(c).Grow(1).Width(180).MinWidth(0).Label(tr(c, "Edit subagent") + " " + id).OnClick(func() { a.editSubagent(&profile) }).Children(func() {
 				ui.Column(c).MinWidth(0).Gap(3).Children(func() {
 					ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 						ui.Text(c, id).FontWeight(500)
@@ -150,13 +151,13 @@ func (a *App) subagentSettingsForm(c *ui.Context) {
 		a.settingsCard(c, func() {
 			ui.Column(c).FillWidth().Padding(16).Gap(10).Children(func() {
 				ui.Text(c.Key("subagent-type-id"), tr(c, "Subagent type ID")+"  "+state.subagent.ID)
-				controlTextInput(c.Key("subagent-description"), &state.subagent.Description).Label(tr(c, "Subagent description")).Placeholder(tr(c, "Description"))
-				controlTextArea(c.Key("subagent-prompt"), &state.subagent.Prompt).Label(tr(c, "Subagent prompt")).Placeholder(tr(c, "Prompt")).Height(140)
+				designsystem.TextInput(c.Key("subagent-description"), &state.subagent.Description).Label(tr(c, "Subagent description")).Placeholder(tr(c, "Description"))
+				designsystem.TextArea(c.Key("subagent-prompt"), &state.subagent.Prompt).Label(tr(c, "Subagent prompt")).Placeholder(tr(c, "Prompt")).Height(140)
 				useProject := !state.subagent.SkipProjectInstructions
-				controlCheckbox(c.Key("subagent-project-instructions"), &useProject, tr(c, "Use project instructions")).OnClick(func() { state.subagent.SkipProjectInstructions = !useProject })
+				designsystem.Checkbox(c.Key("subagent-project-instructions"), &useProject, tr(c, "Use project instructions")).OnClick(func() { state.subagent.SkipProjectInstructions = !useProject })
 				ui.Text(c, tr(c, "Available tools")).FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Muted)
 				all := len(state.subagent.Tools) == 0
-				controlCheckbox(c.Key("subagent-all-tools"), &all, tr(c, "All default tools")).OnClick(func() {
+				designsystem.Checkbox(c.Key("subagent-all-tools"), &all, tr(c, "All default tools")).OnClick(func() {
 					if all {
 						state.subagent.Tools = nil
 					} else {
@@ -172,7 +173,7 @@ func (a *App) subagentSettingsForm(c *ui.Context) {
 					ui.Row(c).Gap(12).Children(func() {
 						for _, name := range group {
 							enabled := len(state.subagent.Tools) == 0 || slices.Contains(state.subagent.Tools, name)
-							controlCheckbox(c.Key("subagent-tool-"+name), &enabled, name).Label(tr(c, "Available tools") + " " + name).Disabled(all).OnClick(func() {
+							designsystem.Checkbox(c.Key("subagent-tool-"+name), &enabled, name).Label(tr(c, "Available tools") + " " + name).Disabled(all).OnClick(func() {
 								if enabled {
 									if !slices.Contains(state.subagent.Tools, name) {
 										state.subagent.Tools = append(state.subagent.Tools, name)

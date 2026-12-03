@@ -29,7 +29,7 @@ func Load(path string) (Config, error) {
 }
 
 func (c Config) Validate() error {
-	if c.Name != "GCode" || c.Identifier != "dev.gcode.rcode" || c.Version == "" || strings.ContainsAny(c.Version, "/\\") {
+	if c.Name != "GCode" || c.Identifier != "dev.gcode.gcode" || c.Version == "" || strings.ContainsAny(c.Version, "/\\") {
 		return fmt.Errorf("unexpected application identity")
 	}
 	if c.Name == "" || c.Name != strings.TrimSpace(c.Name) || strings.ContainsAny(c.Name, "/\\:*?\"<>|\r\n") || strings.HasSuffix(c.Name, ".") {

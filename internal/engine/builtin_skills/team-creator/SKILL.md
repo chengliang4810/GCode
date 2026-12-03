@@ -31,10 +31,10 @@ Global templates belong at the host's fixed configuration directory, not in
 the project checkout:
 
 ```
-${RCODE_CONFIG_DIR}/teams/<id>.md
+${GCODE_CONFIG_DIR}/teams/<id>.md
 ```
 
-The host supplies `RCODE_CONFIG_DIR`; do not replace it with a guessed home
+The host supplies `GCODE_CONFIG_DIR`; do not replace it with a guessed home
 directory or a path from another machine. The `Write` tool is allowed to write
 both the session workspace and this explicitly configured global resource
 directory. Never write a global template to an arbitrary path requested by a

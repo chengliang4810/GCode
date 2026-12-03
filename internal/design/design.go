@@ -159,7 +159,7 @@ func Palette(themeID string, dark bool) Tokens {
 	}
 	if chosen == nil {
 		for i := range variants {
-			if variants[i].ID == "rcode-"+appearance {
+			if variants[i].ID == "gcode-"+appearance {
 				chosen = &variants[i]
 				break
 			}

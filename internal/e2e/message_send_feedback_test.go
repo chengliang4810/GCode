@@ -123,8 +123,18 @@ func TestDesktopLocalMessageSendFeedback(t *testing.T) {
 				}
 				count := 0
 				for _, node := range tree.Nodes {
-					if node.Role == "listItem" && node.Label == prompt && !strings.Contains(string(node.Key), "sidebar-") {
-						count++
+					// MyGo names a list row from all of its content, including
+					// the timestamp, message actions and live activity. Match the
+					// body text under the transcript row instead of that composite
+					// accessible name.
+					if node.Role != "text" || node.Label != prompt {
+						continue
+					}
+					for _, row := range tree.Nodes {
+						if row.ID == node.Parent && row.Role == "listItem" && !strings.Contains(string(row.Key), "sidebar-") {
+							count++
+							break
+						}
 					}
 				}
 				if count != 1 {

@@ -14,7 +14,7 @@ func TestSidebarPairingCopiesTheDisplayedInvitation(t *testing.T) {
 		a := testApp(t, "default")
 		if dark {
 			a.state.Settings.Appearance.Mode = "dark"
-			a.state.Settings.Appearance.ThemeID = "rcode-dark"
+			a.state.Settings.Appearance.ThemeID = "gcode-dark"
 		}
 		invite := pairinvite.Invitation{
 			Name:      "Workstation",

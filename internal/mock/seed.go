@@ -11,7 +11,7 @@ import (
 
 func DefaultSettings() contracts.Settings {
 	settings := contracts.Settings{
-		Appearance:    contracts.AppearanceSettings{RenderMath: true, MathFont: "Fira Math", MathScale: 100, Mode: "dark", ThemeID: "rcode-dark", LightThemeID: "rcode-light", DarkThemeID: "rcode-dark", Accent: "theme", EffortTheme: contracts.EffortThemePurple, Surface: "theme", Font: "Geist", FontSize: 14, CodeFont: "Geist Mono", CodeFontSize: 12, TerminalFont: "Geist Mono", TerminalFontSize: 13, TranscriptWidth: 736, BackgroundEffect: "none"},
+		Appearance:    contracts.AppearanceSettings{RenderMath: true, MathFont: "Fira Math", MathScale: 100, Mode: "dark", ThemeID: "gcode-dark", LightThemeID: "gcode-light", DarkThemeID: "gcode-dark", Accent: "theme", EffortTheme: contracts.EffortThemePurple, Surface: "theme", Font: "Geist", FontSize: 14, CodeFont: "Geist Mono", CodeFontSize: 12, TerminalFont: "Geist Mono", TerminalFontSize: 13, TranscriptWidth: 736, BackgroundEffect: "none"},
 		General:       contracts.GeneralSettings{Language: i18n.Chinese, SendBehavior: "enter", ActiveTurnSendBehavior: "steer", StopWithEscape: true, ThreadNamingModel: "current-model"},
 		Notifications: contracts.NotificationSettings{Errors: true, Enabled: true, Completion: true, Questions: true, Sound: false},
 		Files:         contracts.FileSettings{Autosave: true, AutosaveDelay: 900, LineNumbers: true, FontSize: 12},
@@ -50,7 +50,7 @@ func seed(opts Options) contracts.Snapshot {
 		Settings:            DefaultSettings(), Messages: make(map[string][]contracts.Message),
 		Projects: []contracts.Project{
 			{ID: "fieldnotes", Name: "Fieldnotes", Path: "~/projects/fieldnotes", DeviceID: "local", Branch: "main", Branches: []string{"main", "fieldnotes/workspace", "fieldnotes/settings-search"}, Worktrees: []contracts.Worktree{{ID: "checkout", Name: "Current checkout", Path: "~/projects/fieldnotes", Branch: "main"}, {ID: "workspace-tree", Name: "Workspace design", Path: "~/worktrees/fieldnotes-workspace", Branch: "fieldnotes/workspace"}}},
-			{ID: "rcode", Name: "GCode", Path: "~/projects/rcode", DeviceID: "local", Branch: "main", Branches: []string{"main", "refine-composer", "native-workspace"}},
+			{ID: "gcode", Name: "GCode", Path: "~/projects/gcode", DeviceID: "local", Branch: "main", Branches: []string{"main", "refine-composer", "native-workspace"}},
 			{ID: "backend", Name: "API server", Path: "/projects/backend", DeviceID: "remote", Branch: "main", Branches: []string{"main", "api/auth"}},
 		},
 		Devices: []contracts.Device{{ID: "local", Name: "This device", Platform: opts.Platform, Architecture: opts.Architecture, Status: "connected", Current: true, LastSeen: now}, {ID: "macbook", Name: "MacBook Pro", Platform: "darwin", Architecture: "arm64", Status: "connected", LastSeen: now.Add(-2 * time.Minute)}, {ID: "remote", Name: "Build server", Platform: "linux", Architecture: "amd64", Status: "offline", LastSeen: now.Add(-2 * time.Hour)}},
@@ -70,7 +70,7 @@ func seed(opts Options) contracts.Snapshot {
 		id := fmt.Sprintf("chat-%d", i)
 		project := "fieldnotes"
 		if i == 6 || i == 7 {
-			project = "rcode"
+			project = "gcode"
 		}
 		if i == 8 {
 			project = "backend"

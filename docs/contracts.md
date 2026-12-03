@@ -235,7 +235,7 @@ persistence. The loading slot exposes its retry counter from retry 3, without a
 countdown. See [model retry](model-retry.md).
 
 The shell tool is named `Bash` on every platform. On Windows it runs Git Bash
-(`RCODE_GIT_BASH_PATH` selects the executable and Windows System32 WSL `bash.exe`
+(`GCODE_GIT_BASH_PATH` selects the executable and Windows System32 WSL `bash.exe`
 is rejected); on Linux/macOS it runs `bash`. PowerShell is not the Bash executor.
 Tool definitions and the system prompt describe the actual host syntax and paths;
 no script translation or second shell alias is provided. Each call starts a new

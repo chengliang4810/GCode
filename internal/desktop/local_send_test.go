@@ -22,7 +22,7 @@ func TestSteeringMessageShowsContentWithoutStatusOrCancel(t *testing.T) {
 	for _, mode := range []string{"light", "dark"} {
 		t.Run(mode, func(t *testing.T) {
 			a := testApp(t, "default")
-			a.palette = design.Palette("rcode-"+mode, mode == "dark")
+			a.palette = design.Palette("gcode-"+mode, mode == "dark")
 			m := steeringMessage(contracts.QueuedMessage{ID: "correction", Text: "Use the smaller file"})
 			tt := ui.NewTester(func(c *ui.Context) {
 				c.SetTheme(a.palette.UI())

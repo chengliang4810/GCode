@@ -17,9 +17,9 @@ func TestQueueRowsStayInsideComposerWidth(t *testing.T) {
 			for _, empty := range []bool{false, true} {
 				t.Run(fmt.Sprintf("width=%d/dark=%t/empty=%t", width, dark, empty), func(t *testing.T) {
 					a, _ := queueRowApp(t)
-					a.state.Settings.Appearance.ThemeID = "rcode-light"
+					a.state.Settings.Appearance.ThemeID = "gcode-light"
 					if dark {
-						a.state.Settings.Appearance.ThemeID = "rcode-dark"
+						a.state.Settings.Appearance.ThemeID = "gcode-dark"
 					}
 					if empty {
 						a.state.Messages[a.sessionID] = nil

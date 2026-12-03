@@ -208,7 +208,7 @@ func TestModelSettingsKeySavesOnlyOnBlur(t *testing.T) {
 		for _, width := range []int{700, 1000} {
 			t.Run(fmt.Sprintf("dark=%t/width=%d", dark, width), func(t *testing.T) {
 				app, core := runtimeSettingsTestApp(t)
-				app.palette = design.Palette("rcode-dark", dark)
+				app.palette = design.Palette("gcode-dark", dark)
 				provider := model.Provider{ID: "auto-key", Name: "Auto key", Protocol: model.Chat}
 				app.dispatch(contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}})
 				tt := ui.NewTester(func(c *ui.Context) {
@@ -253,7 +253,7 @@ func TestModelSettingsRevealSavedKey(t *testing.T) {
 		for _, width := range []int{700, 1000} {
 			t.Run(fmt.Sprintf("dark=%v/width=%v", dark, width), func(t *testing.T) {
 				app, core := runtimeSettingsTestApp(t)
-				app.palette = design.Palette("rcode", dark)
+				app.palette = design.Palette("gcode", dark)
 				provider := model.Provider{ID: "saved-key", Name: "Saved key", Protocol: model.Chat,
 					BaseURL: "https://example.com/v1", APIKey: "saved-original-secret"}
 				app.dispatch(contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}})

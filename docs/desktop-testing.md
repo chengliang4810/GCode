@@ -70,7 +70,7 @@ Markdown 表格、设置持久化、面板开合和拖拽关闭共 8 组原生�
 `output/go.mod` 将生成证据隔离为
 独立模块，保留其中的中文测试工作区，避免其成为主模块的 Go 导入路径。
 
-桌面退出总时限按用户选择固定为 5 秒；`cmd/rcode/shutdown_test.go` 覆盖精确截止、
+桌面退出总时限按用户选择固定为 5 秒；`cmd/gcode/shutdown_test.go` 覆盖精确截止、
 重复关闭不延长、正常清理撤销与真实阻塞子进程强退（含日志阻塞）。
 当前原生正常关闭、重启及设置保留证据为
 `output/shutdown-5s-native-complete/20261105-105234-2600549520/evidence.json`。
@@ -119,14 +119,14 @@ Linux CI 可在配置好依赖的 Xvfb 环境中运行
 纯 SSH、容器或无桌面服务器环境不能直接作为原生桌面验收环境。
 没有匹配或只有跳过的用例会失败，不将“没有执行测试”记录为通过。
 
-直接运行测试时必须设置 `RCODE_E2E_BINARY` 和 `RCODE_E2E_ARTIFACTS`，
+直接运行测试时必须设置 `GCODE_E2E_BINARY` 和 `GCODE_E2E_ARTIFACTS`，
 分别指向测试程序和证据目录；缺少配置会失败，不会静默跳过。
 统一 Go 入口会自动配置这两个环境变量，只传给子进程，不修改当前 shell。
 Linux/macOS 支持相同入口和客户端，但尚未完成对应平台的实机验证。
 
 ## 规范
 
-- 在 `cmd/rcode/automation_e2e.go` 中按 `e2e` build tag 导入插件。普通构建不导入；
+- 在 `cmd/gcode/automation_e2e.go` 中按 `e2e` build tag 导入插件。普通构建不导入；
   无桌面服务也不依赖插件。不要将测试 tag 加入发布构建配置。
 - 使用稳定、唯一的控件 key；重新查询当前树，不跨帧保存数值节点 ID。
   控件新增 key 应在构造前设置，沿用共享组件，不能为测试修改外观。

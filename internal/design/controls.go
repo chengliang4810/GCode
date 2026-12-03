@@ -55,6 +55,7 @@ type ControlTokens struct {
 	ResourceIconSize, BadgePaddingX, BadgePaddingY float32
 	ResourceCardPadding, ResourceCardRadius        float32
 	ResourceCardGap                                float32
+	TeamMemberGap                                  float32
 }
 
 // Controls defines shared component geometry. Change it here rather than in a
@@ -102,7 +103,54 @@ func Controls() ControlTokens {
 		ReorderIndicatorWidth: 2,
 		ResourceIconSize:      36, BadgePaddingX: 6, BadgePaddingY: 2,
 		ResourceCardPadding: 16, ResourceCardRadius: 12, ResourceCardGap: 12,
+		TeamMemberGap: 8,
 	}
+}
+
+// SearchHeaderTokens describes the search row in palette-style dialogs.
+type SearchHeaderTokens struct {
+	Height, PaddingX, PaddingY, Gap, IconSize, BorderWidth float32
+}
+
+func SearchHeader() SearchHeaderTokens {
+	return SearchHeaderTokens{Height: 44, PaddingX: 16, PaddingY: 8, Gap: 10, IconSize: 16, BorderWidth: 1}
+}
+
+// ResourceListRowTokens describes rows in the settings resource lists.
+type ResourceListRowTokens struct {
+	PaddingX, PaddingY, Gap, BorderWidth float32
+}
+
+func ResourceListRow() ResourceListRowTokens {
+	return ResourceListRowTokens{PaddingX: 4, PaddingY: 10, Gap: 8, BorderWidth: 1}
+}
+
+// ComposerTriggerTokens keeps the model and reasoning trigger variants on
+// their existing compact geometry while leaving labels and actions to callers.
+type ComposerTriggerTokens struct {
+	PaddingX, PaddingY, Radius, MinWidth                     float32
+	ModelMaxWidth, ReasoningMaxWidth, ModelGap, ReasoningGap float32
+	ModelShrink, ReasoningShrink                             float32
+	ModelFontWeight                                          int
+}
+
+func ComposerTrigger() ComposerTriggerTokens {
+	return ComposerTriggerTokens{
+		PaddingX: 6, PaddingY: 0, Radius: 8, MinWidth: 24,
+		ModelMaxWidth: 248, ReasoningMaxWidth: 100,
+		ModelGap: 6, ReasoningGap: 4, ModelShrink: 1, ReasoningShrink: 0,
+		ModelFontWeight: 500,
+	}
+}
+
+// ResultRowTokens describes the shared result-list row geometry. Command
+// palette rows use a smaller concentric radius than project picker rows.
+type ResultRowTokens struct {
+	Height, PaddingX, PaddingY, Gap, CommandRadius, ProjectRadius float32
+}
+
+func ResultRow() ResultRowTokens {
+	return ResultRowTokens{Height: 30, PaddingX: 8, PaddingY: 4, Gap: 8, CommandRadius: 8, ProjectRadius: 10}
 }
 
 // Metrics keeps conversation and reply readings on the same shared control.

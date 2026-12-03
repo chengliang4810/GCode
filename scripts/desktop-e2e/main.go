@@ -97,7 +97,7 @@ func execute(out, filter string, timeout time.Duration) (resultErr error) {
 	if err != nil {
 		return err
 	}
-	deps := exec.Command("go", "list", "-deps", "./cmd/rcode")
+	deps := exec.Command("go", "list", "-deps", "./cmd/gcode")
 	processutil.HideConsole(deps)
 	deps.Dir = root
 	dependencies, err := deps.Output()
@@ -112,7 +112,7 @@ func execute(out, filter string, timeout time.Duration) (resultErr error) {
 	if err != nil {
 		return err
 	}
-	build := exec.Command("go", "build", "-tags", "e2e", "-ldflags", linkerFlags(runtime.GOOS, frameworkpin.LinkerFlags(lock)), "-o", binary, "./cmd/rcode")
+	build := exec.Command("go", "build", "-tags", "e2e", "-ldflags", linkerFlags(runtime.GOOS, frameworkpin.LinkerFlags(lock)), "-o", binary, "./cmd/gcode")
 	processutil.HideConsole(build)
 	build.Dir = root
 	build.Stdout, build.Stderr = io.MultiWriter(os.Stdout, buildLog), io.MultiWriter(os.Stderr, buildLog)
@@ -130,7 +130,7 @@ func execute(out, filter string, timeout time.Duration) (resultErr error) {
 	if len(passed) == 0 {
 		return errors.New("no desktop tests passed; check the -run filter (skipped tests do not count)")
 	}
-	if os.Getenv("RCODE_E2E_DEVICE_MODEL_PROVIDER_FILE") != "" && slices.Contains(passed, "TestDesktopNativePairedDeviceSwitch") {
+	if os.Getenv("GCODE_E2E_DEVICE_MODEL_PROVIDER_FILE") != "" && slices.Contains(passed, "TestDesktopNativePairedDeviceSwitch") {
 		report.RealProvider = "passed-two-device-task-round-trips"
 	}
 	report.Status = "passed"
@@ -198,9 +198,9 @@ func collectResults(reader io.Reader, output io.Writer) ([]string, error) {
 
 func binaryName(goos string) string {
 	if goos == "windows" {
-		return "rcode-e2e.exe"
+		return "gcode-e2e.exe"
 	}
-	return "rcode-e2e"
+	return "gcode-e2e"
 }
 
 func linkerFlags(goos, stamp string) string {
@@ -214,11 +214,11 @@ func testEnvironment(env []string, binary, artifacts string) []string {
 	result := make([]string, 0, len(env)+2)
 	for _, entry := range env {
 		key, _, _ := strings.Cut(entry, "=")
-		if !strings.EqualFold(key, "RCODE_E2E_BINARY") && !strings.EqualFold(key, "RCODE_E2E_ARTIFACTS") {
+		if !strings.EqualFold(key, "GCODE_E2E_BINARY") && !strings.EqualFold(key, "GCODE_E2E_ARTIFACTS") {
 			result = append(result, entry)
 		}
 	}
-	return append(result, "RCODE_E2E_BINARY="+binary, "RCODE_E2E_ARTIFACTS="+artifacts)
+	return append(result, "GCODE_E2E_BINARY="+binary, "GCODE_E2E_ARTIFACTS="+artifacts)
 }
 
 func checkoutRoot() (string, error) {

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"gcode/internal/linkui"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -370,7 +371,7 @@ func (a *App) transcriptTableActions(c *ui.Context, table transcriptTableData, s
 		if width < required {
 			return iconButton(c.Key(state.key(key)), glyph, label)
 		}
-		return buttonWithIcon(c.Key(state.key(key)), label, glyph, buttonPlain)
+		return buttonWithIcon(c.Key(state.key(key)), label, glyph, designsystem.ButtonPlain)
 	}
 	session := a.linkSource
 	button("table-add", "plus", add).OnClick(func() {
@@ -447,7 +448,7 @@ func (a *App) transcriptTableScrollbar(c *ui.Context, state *transcriptTableStat
 		state.position = float64(state.scroll.X)
 	}
 	state.lastScroll = state.scroll.X
-	controlHorizontalScrollbar(c.Key(state.key("table-horizontal-scroll")), &state.position, state.scroll.MaxX, width).
+	designsystem.HorizontalScrollbar(c.Key(state.key("table-horizontal-scroll")), &state.position, state.scroll.MaxX, width).
 		FillWidth().Label(tr(c, "Scroll table horizontally")).OnChange(func() {
 		state.scroll.X = float32(state.position)
 		state.lastScroll = state.scroll.X

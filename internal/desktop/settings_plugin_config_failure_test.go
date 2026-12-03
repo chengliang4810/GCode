@@ -61,7 +61,7 @@ func TestPluginConfigurationFailureKeepsMaskedDraftAndInlineError(t *testing.T) 
 
 func capturePluginConfigurationEvidence(t *testing.T, app *App) {
 	t.Helper()
-	directory := os.Getenv("RCODE_SETTINGS_EVIDENCE")
+	directory := os.Getenv("GCODE_SETTINGS_EVIDENCE")
 	if directory == "" {
 		return
 	}

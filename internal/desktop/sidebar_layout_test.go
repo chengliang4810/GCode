@@ -278,7 +278,7 @@ func TestSidebarLayoutRenderEvidence(t *testing.T) {
 					if _, ok := tt.Find("搜索对话"); !ok {
 						t.Fatal("conversation search action is missing")
 					}
-					dir := os.Getenv("RCODE_SIDEBAR_EVIDENCE")
+					dir := os.Getenv("GCODE_SIDEBAR_EVIDENCE")
 					if dir == "" {
 						return
 					}

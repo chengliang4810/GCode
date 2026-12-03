@@ -7,6 +7,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"gcode/internal/workflow"
 	"github.com/egoist/mygo/ui"
 )
@@ -52,7 +53,7 @@ func (a *App) workflowDirectoryGroup(c *ui.Context, sessionID, heading string, r
 		ui.Text(c, heading).FontWeight(600)
 		for _, row := range rows {
 			row := row
-			controlRowButton(c.Key("workflow-runs-row:" + row.RunID)).FillWidth().
+			designsystem.RowButton(c.Key("workflow-runs-row:" + row.RunID)).FillWidth().
 				Label(tr(c, "Open run details")).Children(func() {
 				ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
 					// 没有名字的运行用状态词作标题：运行编号不是名字。

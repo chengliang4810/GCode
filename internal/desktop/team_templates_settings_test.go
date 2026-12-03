@@ -65,7 +65,7 @@ func TestTeamTemplateSettingsDraftsGlobalRequest(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(fmt.Sprintf("dark-%t", dark), func(t *testing.T) {
 			app := testApp(t, "default")
-			app.palette = design.Palette("rcode-light", dark)
+			app.palette = design.Palette("gcode-light", dark)
 			app.route, app.section = "settings", "Team templates"
 			app.teamTemplatesUI.loadedKey = "global|"
 			app.draft = "Keep this draft"

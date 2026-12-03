@@ -188,7 +188,7 @@ func TestCustomSubagentEditorLayoutAcrossWindowsAndThemes(t *testing.T) {
 			if bounds["Subagent description"].Y <= chosen.Y || bounds["Subagent prompt"].Y <= bounds["Tool access"].Y {
 				t.Fatal("description/tools/prompt order does not follow the form hierarchy")
 			}
-			if directory := os.Getenv("RCODE_CUSTOM_SUBAGENT_EVIDENCE"); directory != "" {
+			if directory := os.Getenv("GCODE_CUSTOM_SUBAGENT_EVIDENCE"); directory != "" {
 				writeCustomSubagentImage(t, tt, directory, test.name+"-form")
 				app.runtimeUI.subagentOpen = false
 				tt.Frame()

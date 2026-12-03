@@ -6,6 +6,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -31,7 +32,7 @@ func (a *App) conversationFindBar(c *ui.Context, messages []contracts.Message, r
 	next := func() { a.moveConversationFind(matches, 1) }
 	ui.Row(c.Key("conversation-find-bar")).FillWidth().Padding(4, 12).Gap(6).AlignItems(ui.Center).Children(func() {
 		label := tr(c, "Find in conversation")
-		ui.TextInput(c.Key("conversation-find-query"), &a.conversationQuery).Bind(&a.findInput).
+		designsystem.TextInput(c.Key("conversation-find-query"), &a.conversationQuery).Bind(&a.findInput).
 			Placeholder(label).Label(label).AutoFocus().Grow(1).MinWidth(0).
 			OnChange(func() { a.findIndex = -1 }).OnSubmit(next).
 			OnShortcut(ui.Shift, ui.KeyEnter, previous)

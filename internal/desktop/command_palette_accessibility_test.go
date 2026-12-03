@@ -51,7 +51,7 @@ func TestCommandPaletteRowsHaveRoomAt200PercentText(t *testing.T) {
 	if !ok {
 		t.Fatal("missing command palette result row")
 	}
-	wantRowHeight := textSize + 2*paletteResultPaddingY
+	wantRowHeight := textSize + 2*design.ResultRow().PaddingY
 	if row.Bounds.H+0.01 < wantRowHeight {
 		t.Fatalf("200%% text clips command row: bounds=%+v, text=%g, want height >= %g", row.Bounds, textSize, wantRowHeight)
 	}
@@ -115,7 +115,7 @@ func TestCommandPaletteThreadRowsHaveRoomAt200PercentText(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing accessible thread result row %q", label)
 	}
-	wantRowHeight := textSize + 2*paletteResultPaddingY
+	wantRowHeight := textSize + 2*design.ResultRow().PaddingY
 	if row.Bounds.H+0.01 < wantRowHeight {
 		t.Fatalf("200%% text clips thread row: bounds=%+v, text=%g, want height >= %g", row.Bounds, textSize, wantRowHeight)
 	}

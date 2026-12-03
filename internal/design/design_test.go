@@ -45,10 +45,10 @@ func TestFrozenResolvedThemeCatalog(t *testing.T) {
 }
 
 func TestPaletteResolutionAndCopyIsolation(t *testing.T) {
-	if p := Palette("not-a-theme", false); p.ID != "rcode-light" || p.Background != ui.Hex("#ffffff") {
+	if p := Palette("not-a-theme", false); p.ID != "gcode-light" || p.Background != ui.Hex("#ffffff") {
 		t.Fatal("bad light fallback")
 	}
-	if p := Palette("rcode", true); p.ID != "rcode-dark" || p.Background != ui.Hex("#060606") {
+	if p := Palette("gcode", true); p.ID != "gcode-dark" || p.Background != ui.Hex("#060606") {
 		t.Fatal("bad dark family resolution")
 	}
 	themes := Themes()
@@ -56,9 +56,9 @@ func TestPaletteResolutionAndCopyIsolation(t *testing.T) {
 	if Palette(themes[0].ID, false).Background == ui.Hex("#ff0000") {
 		t.Fatal("caller changed embedded registry")
 	}
-	first := Palette("rcode-dark", true)
+	first := Palette("gcode-dark", true)
 	first.Syntax["keyword"] = ui.Hex("#ff0000")
-	if Palette("rcode-dark", true).Syntax["keyword"] == ui.Hex("#ff0000") {
+	if Palette("gcode-dark", true).Syntax["keyword"] == ui.Hex("#ff0000") {
 		t.Fatal("palette maps are shared")
 	}
 }
@@ -114,7 +114,7 @@ func TestSettingsPageHeadingFollowsTheFrameTokens(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			tt := ui.NewTester(func(c *ui.Context) {
-				c.SetTheme(Palette("rcode-light", false).UI())
+				c.SetTheme(Palette("gcode-light", false).UI())
 				ui.Column(c).Fill().Children(func() {
 					s.Heading(c, "Usage statistics", "Settings page heading")
 					ui.Text(c, "Usage statistics").Label("Native font minimum").

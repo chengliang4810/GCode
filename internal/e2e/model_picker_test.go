@@ -156,11 +156,7 @@ func TestDesktopLocalModelPickerLayout(t *testing.T) {
 						t.Fatalf("obsolete favorites or duplicate settings entry: %+v", node)
 					}
 					if node.Role == "text" && strings.Contains(node.Label, "Ctrl+") {
-						var key string
-						_ = json.Unmarshal(node.Key, &key)
-						if key != "sidebar-new-shortcut" {
-							t.Fatalf("unwanted secondary row text: %+v", node)
-						}
+						t.Fatalf("unwanted secondary row text: %+v", node)
 					}
 					if node.Role == "slider" {
 						t.Fatal("model list contains reasoning slider")
