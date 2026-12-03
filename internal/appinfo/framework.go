@@ -7,7 +7,7 @@ import (
 
 const (
 	FrameworkVersion  = "v0.11.1"
-	FrameworkRevision = "rcode-native-ui.40"
+	FrameworkRevision = "rcode-native-ui.41"
 )
 
 // SourcePatch identifies the MyGo source used to build GCode.

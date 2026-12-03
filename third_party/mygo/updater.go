@@ -217,6 +217,10 @@ func (u *UpdaterModule) SetPrereleases(on bool) { prereleases.Store(on) }
 // Prereleases reports whether Check offers prereleases (SetPrereleases).
 func (u *UpdaterModule) Prereleases() bool { return prereleases.Load() }
 
+// CompareUpdateVersions orders release versions as Updater.Check does. It
+// returns -1, 0, or 1 when a is older than, the same as, or newer than b.
+func CompareUpdateVersions(a, b string) int { return update.Compare(a, b) }
+
 // feedSource is the update feed that mygo.config.ts configures, the URL of
 // a manifest or a feed that update.ResolveFeed resolves.
 type feedSource string
@@ -250,7 +254,7 @@ func checkUpdate(ctx context.Context, src UpdateSource, key, current string, pre
 	if m.Version == "" || m.URL == "" || m.Signature == "" {
 		return nil, errors.New("mygo: checking for updates: incomplete manifest")
 	}
-	if update.Compare(m.Version, current) <= 0 {
+	if CompareUpdateVersions(m.Version, current) <= 0 {
 		return nil, nil
 	}
 	up := &Update{Version: m.Version, Notes: m.Notes, manifest: m, key: key, current: current, source: src}

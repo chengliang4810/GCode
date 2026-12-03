@@ -70,6 +70,10 @@ type Strings struct {
 	Relaunch     string // "Relaunch Now"
 }
 
+// LocalizedStrings returns the same translated text used by the default
+// update window, for clients presenting the check in their own native view.
+func LocalizedStrings(locale string) Strings { return newText(locale, nil).Strings }
+
 // formats lists the Strings that are formats, with the number of their
 // arguments.
 var formats = map[string]int{

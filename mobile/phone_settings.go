@@ -41,6 +41,7 @@ type phoneUI struct {
 	prefsMu       sync.Mutex
 	prefsRev      atomic.Uint64
 	pairingNotice string
+	updates       phoneUpdateUI
 }
 
 type phonePreferences struct {
@@ -397,8 +398,11 @@ func (a *app) phoneSheetContent(c *ui.Context, k tokens) {
 		})
 	case panelAbout:
 		card(c, k, func() {
-			cardRow(c, k, cardRowOptions{Glyph: icon("info-circle"), Label: "GCode", Value: appVersion()})
+			cardRow(c.Key("current-version"), k, cardRowOptions{Glyph: icon("info-circle"), Label: a.t("Current version"), Value: appVersion()})
 			cardDivider(c, k)
+			a.phoneUpdateRows(c, k)
+		})
+		card(c, k, func() {
 			cardRow(c, k, cardRowOptions{
 				Glyph: icon("tuning"), Label: a.t("Open the frame gate"), Chevron: true,
 				OnClick: func() {

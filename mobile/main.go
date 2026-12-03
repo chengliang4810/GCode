@@ -65,6 +65,7 @@ func main() {
 			Height:  860,
 			Content: ui.View(a.windowView),
 		})
+		a.initPhoneUpdateCheck(runtime.GOOS, runtime.GOARCH)
 		mygo.App.OnLocaleChanged(func(locale string) {
 			a.update(func() { a.language = i18n.Normalize(locale) })
 		})
