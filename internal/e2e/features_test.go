@@ -44,7 +44,7 @@ func TestDesktopLocalNamingAndWorktree(t *testing.T) {
 		t.Fatal(err)
 	}
 	git("add", "--", "README.md")
-	git("-c", "user.name=GCode test", "-c", "user.email=rcode-test@example.invalid", "commit", "-m", "Initial fixture")
+	git("-c", "user.name=GCode test", "-c", "user.email=gcode-test@example.invalid", "commit", "-m", "Initial fixture")
 
 	var namingRequests, chatRequests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

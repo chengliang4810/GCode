@@ -24,7 +24,7 @@ func TestDesktopRemoteAccessSettingAppliesThroughLocalService(t *testing.T) {
 		app := testApp(t, "default")
 		if dark {
 			app.state.Settings.Appearance.Mode = "dark"
-			app.state.Settings.Appearance.ThemeID = "rcode-dark"
+			app.state.Settings.Appearance.ThemeID = "gcode-dark"
 		}
 		fixture := &sharingFixture{settings: contracts.LocalSharing{Relay: "wss://relay.example:27656"}}
 		app.localSharing = fixture

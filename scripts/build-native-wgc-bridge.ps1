@@ -26,7 +26,7 @@ function Resolve-BridgeWrite([string]$Path) {
 }
 $taskOutput = Resolve-BridgeWrite $OutputDirectory
 $taskTarget = Resolve-BridgeWrite (Join-Path $taskOutput 'target')
-$taskDLL = Resolve-BridgeWrite (Join-Path $taskOutput 'rcode_fixture_wgc.dll')
+$taskDLL = Resolve-BridgeWrite (Join-Path $taskOutput 'gcode_fixture_wgc.dll')
 $taskLog = Resolve-BridgeWrite (Join-Path $taskOutput 'build.log')
 $taskProvenance = Resolve-BridgeWrite (Join-Path $taskRoot 'reference/validation/native-wgc-bridge.json')
 foreach ($taskSubdirectory in @('debug/build', 'debug/deps', 'debug/.fingerprint', 'debug/incremental', 'debug/rcode_fixture_wgc.dll')) { $null = Resolve-BridgeWrite (Join-Path $taskTarget $taskSubdirectory) }

@@ -1,113 +1,113 @@
 [
   {
-    "assetRef": "asset://artifacts/diagram-rcode-light.svg",
+    "assetRef": "asset://artifacts/diagram-gcode-light.svg",
     "baseline": 0.0,
     "height": 139.9095,
-    "id": "diagram-rcode-light",
+    "id": "diagram-gcode-light",
     "source": "flowchart LR\n A[Request] --> B{Ready?}\n B -->|Yes| C[Response]\n B -->|No| D[Wait]",
     "width": 381.6848
   },
   {
-    "assetRef": "asset://artifacts/math-fira-rcode-light.svg",
+    "assetRef": "asset://artifacts/math-fira-gcode-light.svg",
     "baseline": 28.820640563964844,
     "height": 46.10063934326172,
-    "id": "math-fira-rcode-light",
+    "id": "math-fira-gcode-light",
     "source": "\\frac{a}{b} + \\sqrt{x^2+y^2}",
     "width": 129.34292602539062
   },
   {
-    "assetRef": "asset://artifacts/math-stixTwo-rcode-light.svg",
+    "assetRef": "asset://artifacts/math-stixTwo-gcode-light.svg",
     "baseline": 26.856000900268555,
     "height": 42.50400161743164,
-    "id": "math-stixTwo-rcode-light",
+    "id": "math-stixTwo-gcode-light",
     "source": "\\frac{a}{b} + \\sqrt{x^2+y^2}",
     "width": 139.81173706054688
   },
   {
-    "assetRef": "asset://artifacts/math-computerModern-rcode-light.svg",
+    "assetRef": "asset://artifacts/math-computerModern-gcode-light.svg",
     "baseline": 26.855998992919922,
     "height": 43.58399963378906,
-    "id": "math-computerModern-rcode-light",
+    "id": "math-computerModern-gcode-light",
     "source": "\\frac{a}{b} + \\sqrt{x^2+y^2}",
     "width": 149.0997314453125
   },
   {
-    "assetRef": "asset://artifacts/math-libertinus-rcode-light.svg",
+    "assetRef": "asset://artifacts/math-libertinus-gcode-light.svg",
     "baseline": 31.043996810913086,
     "height": 48.0839958190918,
-    "id": "math-libertinus-rcode-light",
+    "id": "math-libertinus-gcode-light",
     "source": "\\frac{a}{b} + \\sqrt{x^2+y^2}",
     "width": 131.99732971191406
   },
   {
-    "assetRef": "asset://artifacts/math-pagella-rcode-light.svg",
+    "assetRef": "asset://artifacts/math-pagella-gcode-light.svg",
     "baseline": 29.51831817626953,
     "height": 45.93431854248047,
-    "id": "math-pagella-rcode-light",
+    "id": "math-pagella-gcode-light",
     "source": "\\frac{a}{b} + \\sqrt{x^2+y^2}",
     "width": 138.6021270751953
   },
   {
-    "assetRef": "asset://artifacts/math-euler-rcode-light.svg",
+    "assetRef": "asset://artifacts/math-euler-gcode-light.svg",
     "baseline": 27.43199920654297,
     "height": 44.13600158691406,
-    "id": "math-euler-rcode-light",
+    "id": "math-euler-gcode-light",
     "source": "\\frac{a}{b} + \\sqrt{x^2+y^2}",
     "width": 147.97174072265625
   },
   {
-    "assetRef": "asset://artifacts/diagram-rcode-dark.svg",
+    "assetRef": "asset://artifacts/diagram-gcode-dark.svg",
     "baseline": 0.0,
     "height": 139.9095,
-    "id": "diagram-rcode-dark",
+    "id": "diagram-gcode-dark",
     "source": "flowchart LR\n A[Request] --> B{Ready?}\n B -->|Yes| C[Response]\n B -->|No| D[Wait]",
     "width": 381.6848
   },
   {
-    "assetRef": "asset://artifacts/math-fira-rcode-dark.svg",
+    "assetRef": "asset://artifacts/math-fira-gcode-dark.svg",
     "baseline": 28.820640563964844,
     "height": 46.10063934326172,
-    "id": "math-fira-rcode-dark",
+    "id": "math-fira-gcode-dark",
     "source": "\\frac{a}{b} + \\sqrt{x^2+y^2}",
     "width": 129.34292602539062
   },
   {
-    "assetRef": "asset://artifacts/math-stixTwo-rcode-dark.svg",
+    "assetRef": "asset://artifacts/math-stixTwo-gcode-dark.svg",
     "baseline": 26.856000900268555,
     "height": 42.50400161743164,
-    "id": "math-stixTwo-rcode-dark",
+    "id": "math-stixTwo-gcode-dark",
     "source": "\\frac{a}{b} + \\sqrt{x^2+y^2}",
     "width": 139.81173706054688
   },
   {
-    "assetRef": "asset://artifacts/math-computerModern-rcode-dark.svg",
+    "assetRef": "asset://artifacts/math-computerModern-gcode-dark.svg",
     "baseline": 26.855998992919922,
     "height": 43.58399963378906,
-    "id": "math-computerModern-rcode-dark",
+    "id": "math-computerModern-gcode-dark",
     "source": "\\frac{a}{b} + \\sqrt{x^2+y^2}",
     "width": 149.0997314453125
   },
   {
-    "assetRef": "asset://artifacts/math-libertinus-rcode-dark.svg",
+    "assetRef": "asset://artifacts/math-libertinus-gcode-dark.svg",
     "baseline": 31.043996810913086,
     "height": 48.0839958190918,
-    "id": "math-libertinus-rcode-dark",
+    "id": "math-libertinus-gcode-dark",
     "source": "\\frac{a}{b} + \\sqrt{x^2+y^2}",
     "width": 131.99732971191406
   },
   {
-    "assetRef": "asset://artifacts/math-pagella-rcode-dark.svg",
+    "assetRef": "asset://artifacts/math-pagella-gcode-dark.svg",
     "baseline": 29.51831817626953,
     "height": 45.93431854248047,
-    "id": "math-pagella-rcode-dark",
+    "id": "math-pagella-gcode-dark",
     "source": "\\frac{a}{b} + \\sqrt{x^2+y^2}",
     "width": 138.6021270751953
   },
   {
-    "assetRef": "asset://artifacts/math-euler-rcode-dark.svg",
+    "assetRef": "asset://artifacts/math-euler-gcode-dark.svg",
     "baseline": 27.43199920654297,
     "height": 44.13600158691406,
-    "id": "math-euler-rcode-dark",
+    "id": "math-euler-gcode-dark",
     "source": "\\frac{a}{b} + \\sqrt{x^2+y^2}",
     "width": 147.97174072265625
   },

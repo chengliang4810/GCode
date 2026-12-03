@@ -112,7 +112,7 @@ func messageRailTester(t *testing.T, width int, dark bool, turns int) (*App, *ui
 	a := testApp(t, "transcript")
 	a.selectSession("chat-0")
 	a.state.Messages[a.sessionID] = railFixtureMessages(turns)
-	a.palette = design.Palette("rcode", dark)
+	a.palette = design.Palette("gcode", dark)
 	a.draft = "KEEP RAIL DRAFT"
 	tt := ui.NewTester(func(c *ui.Context) {
 		c.DisableAnimations()

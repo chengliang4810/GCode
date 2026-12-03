@@ -82,7 +82,7 @@ func TestImageAttachmentFocusRingIsVisibleInBothThemes(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := testApp(t, "default")
-			a.palette = design.Palette("rcode-"+tc.name, tc.dark)
+			a.palette = design.Palette("gcode-"+tc.name, tc.dark)
 			ref := "test://focus-ring-" + tc.name
 			cacheKeyboardTestImage(t, ref)
 			item := contracts.Attachment{Name: "focus.png", AssetRef: ref, Width: 32, Height: 24}

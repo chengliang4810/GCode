@@ -86,9 +86,9 @@ func TestSettingsGlobalInstructionsRemoteHostDoesNotTouchLocalPath(t *testing.T)
 					t.Fatal(err)
 				}
 				app.selectSettingsSection("Personalization")
-				theme := "rcode-light"
+				theme := "gcode-light"
 				if dark {
-					theme = "rcode-dark"
+					theme = "gcode-dark"
 				}
 				app.palette = design.Palette(theme, dark)
 				tt := ui.NewTester(func(c *ui.Context) {

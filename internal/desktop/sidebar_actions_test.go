@@ -17,7 +17,7 @@ func TestSessionInfoBackgroundTasks(t *testing.T) {
 				a := testApp(t, "default")
 				a.selectSession("chat-0")
 				a.state.Settings.Appearance.Mode = mode
-				a.state.Settings.Appearance.ThemeID = "rcode-" + mode
+				a.state.Settings.Appearance.ThemeID = "gcode-" + mode
 				a.state.Settings.General.Language = "zh-CN"
 				a.right, a.files = false, false
 				a.expanded["session-info-user"], a.expanded["session-info"] = true, true
@@ -98,7 +98,7 @@ func TestSessionDeleteDialogDimsSessionInfo(t *testing.T) {
 				a := testApp(t, "default")
 				a.selectSession("chat-0")
 				a.state.Settings.Appearance.Mode = mode
-				a.state.Settings.Appearance.ThemeID = "rcode-" + mode
+				a.state.Settings.Appearance.ThemeID = "gcode-" + mode
 				a.state.Settings.General.Language = "zh-CN"
 				a.right, a.files = false, false
 				a.expanded["session-info-user"], a.expanded["session-info"] = true, true

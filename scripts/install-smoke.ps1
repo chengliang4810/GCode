@@ -8,7 +8,7 @@ $taskInstall=Join-Path $taskOutput 'application'
 foreach ($taskPath in @($taskRelease,$taskOutput,$taskInstall)) {
     if (-not $taskPath.StartsWith($taskRoot+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)) { throw 'Smoke paths must stay in this checkout.' }
 }
-$taskRegistry='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\dev.gcode.rcode'
+$taskRegistry='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\dev.gcode.gcode'
 $taskShortcut=Join-Path ([Environment]::GetFolderPath('Programs')) 'GCode.lnk'
 $taskOriginalShortcut=Join-Path ([Environment]::GetFolderPath('Programs')) 'Zeron.lnk'
 if ((Test-Path -LiteralPath $taskRegistry) -or (Test-Path -LiteralPath $taskShortcut)) { throw 'An existing replica installation must be preserved; smoke test skipped.' }

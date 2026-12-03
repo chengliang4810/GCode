@@ -31,7 +31,7 @@ func completedRun(script string) contracts.WorkflowRun {
 // 跑完的运行卡上出现「保存」；还没有保存过就不该出现「再次运行」。
 func TestWorkflowRunCardOffersSaveOnAFinishedRun(t *testing.T) {
 	app := workflowCardApp(t)
-	app.palette = design.Palette("rcode-dark", true)
+	app.palette = design.Palette("gcode-dark", true)
 	run := completedRun(`{"phases":[]}`)
 	app.state.WorkflowRuns = []contracts.WorkflowRun{run}
 	tt := ui.NewTester(func(c *ui.Context) {
@@ -52,7 +52,7 @@ func TestWorkflowRunCardOffersSaveOnAFinishedRun(t *testing.T) {
 // 已经保存过的运行反过来：显示「已保存」与「再次运行」，不再显示「保存」。
 func TestWorkflowRunCardOffersRunAgainOnceSaved(t *testing.T) {
 	app := workflowCardApp(t)
-	app.palette = design.Palette("rcode-dark", true)
+	app.palette = design.Palette("gcode-dark", true)
 	run := completedRun(`{"phases":[]}`)
 	run.DefinitionID = "definition-1"
 	app.state.WorkflowRuns = []contracts.WorkflowRun{run}
@@ -78,7 +78,7 @@ func TestWorkflowRunCardOffersRunAgainOnceSaved(t *testing.T) {
 // 同一个 run 在卡片与详情上说的是同一件事：两处都给「再次运行」。
 func TestWorkflowSavedRunSaysTheSameOnBothFaces(t *testing.T) {
 	app := workflowCardApp(t)
-	app.palette = design.Palette("rcode-dark", true)
+	app.palette = design.Palette("gcode-dark", true)
 	run := completedRun(`{"phases":[]}`)
 	run.DefinitionID = "definition-1"
 	app.state.WorkflowRuns = []contracts.WorkflowRun{run}
@@ -99,7 +99,7 @@ func TestWorkflowSavedRunSaysTheSameOnBothFaces(t *testing.T) {
 // 停下来的运行可以恢复：恢复入口只在核心说它能继续时出现。
 func TestWorkflowRunCardOffersResumeOnAResumableRun(t *testing.T) {
 	app := workflowCardApp(t)
-	app.palette = design.Palette("rcode-dark", true)
+	app.palette = design.Palette("gcode-dark", true)
 	run := completedRun(`{"phases":[]}`)
 	run.Status = contracts.WorkflowStatusStopped
 	run.StopReason = contracts.WorkflowStopUser
@@ -120,7 +120,7 @@ func TestWorkflowRunCardOffersResumeOnAResumableRun(t *testing.T) {
 // 被修订后继替代的运行不给恢复：看到 stopped 不等于能继续。
 func TestWorkflowRunCardHidesResumeWhenSuperseded(t *testing.T) {
 	app := workflowCardApp(t)
-	app.palette = design.Palette("rcode-dark", true)
+	app.palette = design.Palette("gcode-dark", true)
 	run := completedRun(`{"phases":[]}`)
 	run.Status = contracts.WorkflowStatusStopped
 	run.StopReason = contracts.WorkflowStopSuperseded
@@ -141,7 +141,7 @@ func TestWorkflowRunCardHidesResumeWhenSuperseded(t *testing.T) {
 // 保存表单：名字、作用域、说明与落点预览都在，草稿按运行名预填。
 func TestWorkflowSaveSheetPrefillsFromTheRun(t *testing.T) {
 	app := workflowCardApp(t)
-	app.palette = design.Palette("rcode-dark", true)
+	app.palette = design.Palette("gcode-dark", true)
 	run := completedRun(`{"phases":[]}`)
 	app.state.WorkflowRuns = []contracts.WorkflowRun{run}
 	app.openWorkflowSave(run.ID)

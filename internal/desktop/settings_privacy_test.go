@@ -167,7 +167,7 @@ func TestPrivacyDetailPanelsRender(t *testing.T) {
 					{Model: "astrlink-guard", Supported: true, Size: 38958270},
 					{Model: "privacy-filter", Supported: true, Size: 1637572192},
 				}
-				app.palette = design.Palette(map[bool]string{true: "rcode-dark", false: "rcode-light"}[dark], dark)
+				app.palette = design.Palette(map[bool]string{true: "gcode-dark", false: "gcode-light"}[dark], dark)
 				tester := ui.NewTester(func(c *ui.Context) {
 					localize.Set(c, "zh-CN")
 					c.SetTheme(app.palette.UI())
@@ -186,7 +186,7 @@ func TestPrivacyDetailPanelsRender(t *testing.T) {
 						}
 					}
 				}
-				directory := os.Getenv("RCODE_PRIVACY_EVIDENCE")
+				directory := os.Getenv("GCODE_PRIVACY_EVIDENCE")
 				if directory != "" {
 					if err := os.MkdirAll(directory, 0755); err != nil {
 						t.Fatal(err)
@@ -215,7 +215,7 @@ func TestPrivacySettingsRenderThemesAndNarrowWindows(t *testing.T) {
 					app, _ := settingsTestApp(t)
 					app.state.Settings.Privacy = privacy.Settings{Enabled: true, Secrets: true, Personal: true}
 					app.section = "Privacy"
-					app.palette = design.Palette(map[bool]string{true: "rcode-dark", false: "rcode-light"}[dark], dark)
+					app.palette = design.Palette(map[bool]string{true: "gcode-dark", false: "gcode-light"}[dark], dark)
 					tester := ui.NewTester(func(c *ui.Context) {
 						localize.Set(c, language)
 						c.SetTheme(app.palette.UI())
@@ -232,7 +232,7 @@ func TestPrivacySettingsRenderThemesAndNarrowWindows(t *testing.T) {
 							t.Fatalf("missing or clipped %q: %+v", label, bounds)
 						}
 					}
-					directory := os.Getenv("RCODE_PRIVACY_EVIDENCE")
+					directory := os.Getenv("GCODE_PRIVACY_EVIDENCE")
 					if directory != "" {
 						if err := os.MkdirAll(directory, 0755); err != nil {
 							t.Fatal(err)

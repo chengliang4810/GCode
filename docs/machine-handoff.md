@@ -138,9 +138,9 @@ go tool mygo vet .
 先直接从当前源码运行固定的新场景，避免历史 profile 混入旧模板：
 
 ```powershell
-go run ./cmd/rcode --scenario default --route chat/chat-0 --appearance light
-go run ./cmd/rcode --scenario transcript --route chat/chat-0 --appearance light
-go run ./cmd/rcode --scenario live --route chat/chat-0 --appearance dark
+go run ./cmd/gcode --scenario default --route chat/chat-0 --appearance light
+go run ./cmd/gcode --scenario transcript --route chat/chat-0 --appearance light
+go run ./cmd/gcode --scenario live --route chat/chat-0 --appearance dark
 ```
 
 构建检查包时使用新的输出目录，防止 Windows 覆盖已有 Universal 目录失败：
@@ -150,7 +150,7 @@ go run ./cmd/rcode --scenario live --route chat/chat-0 --appearance dark
 ./scripts/review-ui.ps1 -ReleaseDir build/machine-check/windows-amd64
 ```
 
-普通运行 `go run ./cmd/rcode` 使用 `~/.gcode` 配置入口；引擎设置、供应商和会话索引
+普通运行 `go run ./cmd/gcode` 使用 `~/.gcode` 配置入口；引擎设置、供应商和会话索引
 保存在其中的 `engine.json`，会话正文与运行时数据写入设置中选择的当前数据根。
 `state.json` 只用于带 `--data-dir` 的确定性场景。原版 Zeron
 的数据目录和副本各自独立；迁移源码不会自动带入个人账号、正常 profile 或凭据。

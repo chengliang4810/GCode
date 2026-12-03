@@ -446,7 +446,7 @@ func TestTabStripOpaqueFadesUseSourceBoundsAndThresholds(t *testing.T) {
 
 func TestTabStripGlassDoesNotPaintAnOpaqueFade(t *testing.T) {
 	s, _, snapshot := testWorkspace(t)
-	snapshot.Settings.Appearance.Mode, snapshot.Settings.Appearance.ThemeID = "light", "rcode-light"
+	snapshot.Settings.Appearance.Mode, snapshot.Settings.Appearance.ThemeID = "light", "gcode-light"
 	snapshot.Settings.Appearance.Surface = "frosted"
 	s.Update(snapshot)
 	for i := 0; i < 8; i++ {
@@ -882,7 +882,7 @@ func TestTabStripMotionGuardFollowsAppearanceSettings(t *testing.T) {
 
 func captureTabStripGeometry(t *testing.T, geometry any) {
 	t.Helper()
-	dir := os.Getenv("RCODE_TABSTRIP_AUDIT_DIR")
+	dir := os.Getenv("GCODE_TABSTRIP_AUDIT_DIR")
 	if dir == "" {
 		return
 	}
@@ -905,10 +905,10 @@ func TestSystemThemeUsesHostAppearanceForAllWorkspaceSurfaces(t *testing.T) {
 			s, _, snapshot := testWorkspace(t)
 			snapshot.Settings.Appearance.Mode = "system"
 			snapshot.Settings.Appearance.ThemeID = ""
-			snapshot.Settings.Appearance.LightThemeID = "rcode-light"
-			snapshot.Settings.Appearance.DarkThemeID = "rcode-dark"
+			snapshot.Settings.Appearance.LightThemeID = "gcode-light"
+			snapshot.Settings.Appearance.DarkThemeID = "gcode-dark"
 			s.Update(snapshot)
-			host := design.Palette("rcode", dark)
+			host := design.Palette("gcode", dark)
 			tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(host.UI()); s.View(c) }, 520, 600)
 			if s.palette().Dark != dark || s.palette().Background != host.Background {
 				t.Fatal("workspace ignored the host's resolved system appearance")
@@ -931,7 +931,7 @@ func TestSystemThemeUsesHostAppearanceForAllWorkspaceSurfaces(t *testing.T) {
 
 func TestExplorerPreservesHostRootMaterialAndTheme(t *testing.T) {
 	s, _, _ := testWorkspace(t)
-	host := design.Palette("rcode-light", false).UI()
+	host := design.Palette("gcode-light", false).UI()
 	rootColor := ui.RGB(23, 45, 67)
 	tt := ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(host)

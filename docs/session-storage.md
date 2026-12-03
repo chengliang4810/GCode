@@ -147,7 +147,7 @@ Windows WebView2 网站目录已接入 `browser`；macOS/Linux 网站数据仍�
 
 最终大小包含 436 个图片对象（115,417,049 字节）和 36,307 字节新增的引用索引。
 测试读取样本副本，正式数据根的实际占用取决于哪些会话随后保存。
-复测可将 `RCODE_TEST_SESSION_CORPUS` 指向包含 `<根>/<会话短ID>/<sha256>.json` 的只读样本目录，
+复测可将 `GCODE_TEST_SESSION_CORPUS` 指向包含 `<根>/<会话短ID>/<sha256>.json` 的只读样本目录，
 运行 `go test ./internal/engine -run '^TestSessionStorageCorpus$' -count=1 -v`。输出只包含计数和大小。
 
 ## 已保存的统计投影

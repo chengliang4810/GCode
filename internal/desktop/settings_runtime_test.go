@@ -37,7 +37,7 @@ func runtimeSettingsTestApp(t *testing.T) (*App, *engine.Engine) {
 	t.Cleanup(app.Close)
 	app.state.Settings.General.Language = "en"
 	app.saveSettings()
-	app.palette = design.Palette("rcode-dark", true)
+	app.palette = design.Palette("gcode-dark", true)
 	return app, core
 }
 
@@ -51,9 +51,9 @@ func TestDataDirectorySettingsPendingRestartKeepsOriginalConversations(t *testin
 	for _, dark := range []bool{false, true} {
 		for _, width := range []float64{900, 1320} {
 			t.Run(fmt.Sprintf("dark-%t-width-%.0f", dark, width), func(t *testing.T) {
-				theme := "rcode-light"
+				theme := "gcode-light"
 				if dark {
-					theme = "rcode-dark"
+					theme = "gcode-dark"
 				}
 				app.palette = design.Palette(theme, dark)
 				tt := ui.NewTester(func(c *ui.Context) {
@@ -90,7 +90,7 @@ func TestGeneralSettingsWorktreeBranchPrefix(t *testing.T) {
 		t.Run(fmt.Sprintf("dark-%t", dark), func(t *testing.T) {
 			app, backend := settingsTestApp(t)
 			app.section = "General"
-			app.palette = design.Palette("rcode-light", dark)
+			app.palette = design.Palette("gcode-light", dark)
 			tt := ui.NewTester(func(c *ui.Context) {
 				c.SetTheme(app.palette.UI())
 				app.settingsView(c)
@@ -130,7 +130,7 @@ func TestGeneralSettingsAutoArchive(t *testing.T) {
 		t.Run(fmt.Sprintf("dark-%t", dark), func(t *testing.T) {
 			app, backend := settingsTestApp(t)
 			app.section = "General"
-			app.palette = design.Palette("rcode-light", dark)
+			app.palette = design.Palette("gcode-light", dark)
 			const title = "Auto-archive inactive chats"
 			tt := ui.NewTester(func(c *ui.Context) {
 				c.SetTheme(app.palette.UI())

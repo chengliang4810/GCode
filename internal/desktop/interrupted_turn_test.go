@@ -20,7 +20,7 @@ func TestInterruptedMessageEditor(t *testing.T) {
 				t.Fatal(err)
 			}
 			a.dispatch(contracts.Command{Kind: "message.stop", SessionID: a.sessionID})
-			a.palette = design.Palette("rcode-"+theme, theme == "dark")
+			a.palette = design.Palette("gcode-"+theme, theme == "dark")
 			messages := a.state.Messages[a.sessionID]
 			i := contracts.EditableTurnMessage(a.currentSession(), messages, a.state.Runs)
 			if i < 0 {

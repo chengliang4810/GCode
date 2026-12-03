@@ -15,7 +15,7 @@ func TestComposerWidthFollowsConversationSetting(t *testing.T) {
 		for _, windowWidth := range []int{900, 1680} {
 			t.Run(fmt.Sprintf("dark=%t/window=%d", dark, windowWidth), func(t *testing.T) {
 				a := testApp(t, "default")
-				a.palette = design.Palette("rcode", dark)
+				a.palette = design.Palette("gcode", dark)
 				a.selectSession("chat-0")
 				a.expanded["session-info-user"] = true
 				a.expanded["session-info"] = false

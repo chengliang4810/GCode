@@ -23,8 +23,8 @@ func TestEnforceSingleInstance(t *testing.T) {
 		{"environ ignored with allow", "", false, "1", "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("RCODE_ALLOW_MULTIPLE_INSTANCE", tc.allow)
-			t.Setenv("RCODE_ENFORCE_SINGLE_INSTANCE", tc.enforce)
+			t.Setenv("GCODE_ALLOW_MULTIPLE_INSTANCE", tc.allow)
+			t.Setenv("GCODE_ENFORCE_SINGLE_INSTANCE", tc.enforce)
 			if mygo.App.IsPackaged() {
 				t.Skip("packaged test binary: the unpackaged default does not apply")
 			}

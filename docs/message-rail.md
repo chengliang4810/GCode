@@ -1,7 +1,7 @@
 # 消息导航条
 
-2026-11-03：按用户截图补齐旧 RCode 的 `MessageRail`（对话大纲）。
-本次参考为只读的 `D:/projects/RCode/crates/ui/src/rail.rs`，
+2026-11-03：按用户截图补齐旧 GCode 的 `MessageRail`（对话大纲）。
+本次参考为只读的 `D:/projects/GCode/crates/ui/src/rail.rs`，
 检视时 HEAD 为 `e8399dc38ee669e60e8b87916a0bfd8f580270b6`。这是用户明确要求的
 单项补齐；整体视觉一致性目标继续暂停。
 

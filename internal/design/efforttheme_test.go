@@ -9,7 +9,7 @@ import (
 )
 
 func TestEffortThemesKeepTheirSourcePalette(t *testing.T) {
-	theme := Palette("rcode-dark", true)
+	theme := Palette("gcode-dark", true)
 	cases := []struct {
 		theme  contracts.EffortTheme
 		colors [3]ui.Color
@@ -41,7 +41,7 @@ func TestEffortThemesKeepTheirSourcePalette(t *testing.T) {
 }
 
 func TestEffortPaletteSamplesThreeStopsAndTracksTheAccent(t *testing.T) {
-	palette := EffortPaletteFor(contracts.EffortThemeAurora, Palette("rcode-dark", true))
+	palette := EffortPaletteFor(contracts.EffortThemeAurora, Palette("gcode-dark", true))
 	first, middle, last := palette.Colors[0], palette.Colors[1], palette.Colors[2]
 	if palette.ColorAt(-1) != first || palette.ColorAt(0) != first || palette.ColorAt(.5) != middle || palette.ColorAt(1) != last || palette.ColorAt(2) != last {
 		t.Fatal("gradient sampling left its three stops")
@@ -50,7 +50,7 @@ func TestEffortPaletteSamplesThreeStopsAndTracksTheAccent(t *testing.T) {
 		t.Fatal("gradient steps instead of mixing between stops")
 	}
 
-	theme := Palette("rcode-dark", true)
+	theme := Palette("gcode-dark", true)
 	recolored := theme
 	recolored.Accent, recolored.AccentStrong = ui.Hex("#ff0000"), ui.Hex("#ff0000")
 	if EffortPaletteFor(contracts.EffortThemePurple, theme).Colors != EffortPaletteFor(contracts.EffortThemePurple, recolored).Colors {

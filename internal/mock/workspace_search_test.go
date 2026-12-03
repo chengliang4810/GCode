@@ -40,7 +40,7 @@ func TestWorkspaceSearchUsesMutableFilesAndByteLocations(t *testing.T) {
 	if err != nil || len(result.Content) != 3 {
 		t.Fatalf("per-file cap: %+v %v", result, err)
 	}
-	request.ProjectID = "rcode"
+	request.ProjectID = "gcode"
 	result, err = s.SearchWorkspace(ctx, request)
 	if err != nil || len(result.Content) != 0 {
 		t.Fatalf("cross-project leak: %+v %v", result, err)

@@ -241,9 +241,9 @@ func TestProviderImportExportDialogsFitEveryThemeAndWidth(t *testing.T) {
 	app.modelsUI.selected = "narrow"
 	for _, dark := range []bool{false, true} {
 		for _, width := range []int{520, 1100} {
-			theme := "rcode-light"
+			theme := "gcode-light"
 			if dark {
-				theme = "rcode-dark"
+				theme = "gcode-dark"
 			}
 			app.palette = design.Palette(theme, dark)
 			app.providerImport, app.providerExport = providerImportState{}, providerExportState{}

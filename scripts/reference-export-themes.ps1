@@ -14,11 +14,11 @@ if ($LASTEXITCODE -ne 0) { throw 'Original theme registry export failed.' }
 $taskRegistry = ($taskJSON -join "`n") | ConvertFrom-Json
 foreach ($taskFamily in $taskRegistry.families) {
     if ($taskFamily.id -ne 'zeron') { continue }
-    $taskFamily.id = 'rcode'
+    $taskFamily.id = 'gcode'
     $taskFamily.name = 'GCode'
     foreach ($taskVariant in $taskFamily.variants) {
-        $taskVariant.id = $taskVariant.id.Replace('zeron-', 'rcode-')
-        $taskVariant.familyId = 'rcode'
+        $taskVariant.id = $taskVariant.id.Replace('zeron-', 'gcode-')
+        $taskVariant.familyId = 'gcode'
         $taskVariant.name = $taskVariant.name.Replace('Zeron', 'GCode')
     }
 }

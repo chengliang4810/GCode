@@ -24,7 +24,7 @@ import (
 func TestDesktopNativePairedDeviceSwitch(t *testing.T) {
 	binary, artifacts := testPaths(t)
 	var liveProvider model.Provider
-	if path := os.Getenv("RCODE_E2E_DEVICE_MODEL_PROVIDER_FILE"); path != "" {
+	if path := os.Getenv("GCODE_E2E_DEVICE_MODEL_PROVIDER_FILE"); path != "" {
 		data, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)

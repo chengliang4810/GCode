@@ -41,10 +41,10 @@ func enforceSingleInstance(scenario string, headless bool) bool {
 	if scenario != "" || headless {
 		return false
 	}
-	if os.Getenv("RCODE_ALLOW_MULTIPLE_INSTANCE") == "1" {
+	if os.Getenv("GCODE_ALLOW_MULTIPLE_INSTANCE") == "1" {
 		return false
 	}
-	return mygo.App.IsPackaged() || os.Getenv("RCODE_ENFORCE_SINGLE_INSTANCE") == "1"
+	return mygo.App.IsPackaged() || os.Getenv("GCODE_ENFORCE_SINGLE_INSTANCE") == "1"
 }
 
 func main() {

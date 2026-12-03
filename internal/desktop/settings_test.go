@@ -60,7 +60,7 @@ func TestSettingsPagesRenderWithoutVoiceOrHorizontalOverflow(t *testing.T) {
 	for _, section := range app.sections() {
 		t.Run(section, func(t *testing.T) {
 			app.section = section
-			app.palette = design.Palette("rcode-dark", true)
+			app.palette = design.Palette("gcode-dark", true)
 			tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(app.palette.UI()); app.settingsView(c) }, 900, 600)
 			if !tt.HasText(section) {
 				t.Fatal("missing page heading")
@@ -104,7 +104,7 @@ func TestSettingsAppearanceSupportsAllOriginalPalettes(t *testing.T) {
 func TestSettingsTogglePersistsThroughBackend(t *testing.T) {
 	app, backend := settingsTestApp(t)
 	app.section = "General"
-	app.palette = design.Palette("rcode-dark", true)
+	app.palette = design.Palette("gcode-dark", true)
 	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(app.palette.UI()); app.settingsView(c) }, 900, 600)
 	before := app.state.Settings.General.CompactMode
 	tt.Frame()
@@ -154,9 +154,9 @@ func TestSettingsAutoExpandToolGroupsPersists(t *testing.T) {
 func TestAppearanceSelectionChangesModeAndClearsOverride(t *testing.T) {
 	app, backend := settingsTestApp(t)
 	app.section = "Appearance"
-	app.palette = design.Palette("rcode-dark", true)
+	app.palette = design.Palette("gcode-dark", true)
 	app.state.Settings.Appearance.Mode = "dark"
-	app.state.Settings.Appearance.ThemeID = "rcode-dark"
+	app.state.Settings.Appearance.ThemeID = "gcode-dark"
 	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(app.palette.UI()); app.settingsView(c) }, 900, 600)
 	if _, ok := tt.AccessByRole(ui.RoleRadioGroup, "Color scheme"); !ok {
 		t.Fatal("color scheme choices are not grouped")
@@ -209,7 +209,7 @@ func TestAppearanceAccentArrowsSelectAndPersistColor(t *testing.T) {
 func TestShortcutRecorderCapturesNativeKeysAndPersists(t *testing.T) {
 	app, backend := settingsTestApp(t)
 	app.section = "Shortcuts"
-	app.palette = design.Palette("rcode-dark", true)
+	app.palette = design.Palette("gcode-dark", true)
 	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(app.palette.UI()); app.settingsView(c) }, 900, 600)
 	if err := tt.Click("Edit shortcut for New session"); err != nil {
 		t.Fatal(err)
@@ -234,7 +234,7 @@ func TestShortcutRecorderCapturesNativeKeysAndPersists(t *testing.T) {
 func TestShortcutRecorderRejectsDuplicatesAndEscapeCancels(t *testing.T) {
 	app, _ := settingsTestApp(t)
 	app.section = "Shortcuts"
-	app.palette = design.Palette("rcode-dark", true)
+	app.palette = design.Palette("gcode-dark", true)
 	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(app.palette.UI()); app.settingsView(c) }, 900, 600)
 	if err := tt.Click("Edit shortcut for New session"); err != nil {
 		t.Fatal(err)
@@ -252,7 +252,7 @@ func TestShortcutRecorderRejectsDuplicatesAndEscapeCancels(t *testing.T) {
 func TestThemeImportDialogUsesBackendPreviewAndLibrary(t *testing.T) {
 	app, backend := settingsTestApp(t)
 	app.section = "Appearance"
-	app.palette = design.Palette("rcode-dark", true)
+	app.palette = design.Palette("gcode-dark", true)
 	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(app.palette.UI()); app.settingsView(c) }, 900, 1800)
 	if err := tt.Click("Add theme"); err != nil {
 		t.Fatal(err)
@@ -301,7 +301,7 @@ func TestPersistedShortcutIsUsedAndRecorderSuppressesGlobalActions(t *testing.T)
 	app, _ := settingsTestApp(t)
 	app.section = "Shortcuts"
 	app.route = "settings"
-	app.palette = design.Palette("rcode-dark", true)
+	app.palette = design.Palette("gcode-dark", true)
 	app.state.Settings.Shortcuts[0].Keys = "Mod+Shift+P"
 	app.saveSettings()
 	tt := ui.NewTester(func(c *ui.Context) {
@@ -331,7 +331,7 @@ func TestPersistedShortcutIsUsedAndRecorderSuppressesGlobalActions(t *testing.T)
 func TestFontPickerFiltersAndPersistsSelection(t *testing.T) {
 	app, backend := settingsTestApp(t)
 	app.section = "Appearance"
-	app.palette = design.Palette("rcode-dark", true)
+	app.palette = design.Palette("gcode-dark", true)
 	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(app.palette.UI()); app.settingsView(c) }, 900, 1800)
 	if err := tt.Click("Choose Interface font"); err != nil {
 		t.Fatal(err)
@@ -363,7 +363,7 @@ func TestFontPickerFiltersAndPersistsSelection(t *testing.T) {
 func TestNotificationChildrenFollowParentAvailability(t *testing.T) {
 	app, backend := settingsTestApp(t)
 	app.section = "Notifications"
-	app.palette = design.Palette("rcode-dark", true)
+	app.palette = design.Palette("gcode-dark", true)
 	app.state.Settings.Notifications.Sound = false
 	app.state.Settings.Notifications.Completion = true
 	app.state.Settings.Notifications.Enabled = false
@@ -401,7 +401,7 @@ func TestNotificationChildrenFollowParentAvailability(t *testing.T) {
 func TestFilesAutosaveOnlyShowsOriginalDelayChoices(t *testing.T) {
 	app, backend := settingsTestApp(t)
 	app.section = "Files"
-	app.palette = design.Palette("rcode-dark", true)
+	app.palette = design.Palette("gcode-dark", true)
 	app.state.Settings.Files.Autosave = false
 	app.saveSettings()
 	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(app.palette.UI()); app.settingsView(c) }, 900, 600)
@@ -449,7 +449,7 @@ func TestAppshotsUsesNativeRecordingAndBackendPermissionStates(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(app.Close)
-	app.palette = design.Palette("rcode-dark", true)
+	app.palette = design.Palette("gcode-dark", true)
 	tt := ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(app.palette.UI())
 		ui.Scroll(c).FillWidth().FillHeight().Children(func() {

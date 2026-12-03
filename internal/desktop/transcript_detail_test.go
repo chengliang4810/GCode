@@ -22,7 +22,7 @@ func TestTaskOutputDetailShowsTaskAndOutputInsteadOfJSON(t *testing.T) {
 				name := fmt.Sprintf("%s-dark-%t-%d", language, dark, width)
 				t.Run(name, func(t *testing.T) {
 					a := testApp(t, "default")
-					a.palette = design.Palette("rcode", dark)
+					a.palette = design.Palette("gcode", dark)
 					zero := 0
 					block := contracts.Block{ID: "task-output", Kind: "tool", Tool: &contracts.ToolCall{
 						ID: "task-output", Kind: contracts.ToolTaskOutput, Name: "TaskOutput",
@@ -57,7 +57,7 @@ func TestTaskOutputDetailShowsTaskAndOutputInsteadOfJSON(t *testing.T) {
 							t.Fatalf("internal protocol leaked into task detail: %q", text)
 						}
 					}
-					if directory := os.Getenv("RCODE_TASK_OUTPUT_EVIDENCE"); directory != "" {
+					if directory := os.Getenv("GCODE_TASK_OUTPUT_EVIDENCE"); directory != "" {
 						if err := os.MkdirAll(directory, 0755); err != nil {
 							t.Fatal(err)
 						}
@@ -183,7 +183,7 @@ func TestTranscriptDetailsScrollCompleteContentWithinTwentyFourLines(t *testing.
 	for _, kind := range []string{"reasoning", "text", "invocation", "output"} {
 		t.Run(kind, func(t *testing.T) {
 			a := testApp(t, "default")
-			a.palette = design.Palette("rcode", false)
+			a.palette = design.Palette("gcode", false)
 			var content strings.Builder
 			for i := 0; i < 100; i++ {
 				fmt.Fprintf(&content, "record %03d  \n", i)
@@ -305,7 +305,7 @@ func TestTranscriptDetailViewportAdaptsToThemeWidthAndFont(t *testing.T) {
 			for _, size := range []float32{12, 20} {
 				t.Run(fmt.Sprintf("dark=%t/width=%d/font=%g", dark, width, size), func(t *testing.T) {
 					a := testApp(t, "default")
-					a.palette = design.Palette("rcode", dark)
+					a.palette = design.Palette("gcode", dark)
 					a.state.Settings.Appearance.CodeFontSize = float64(size)
 					for _, count := range []int{1, 25} {
 						block := contracts.Block{Tool: &contracts.ToolCall{Output: strings.Repeat("界 long text\n", count)}}
@@ -329,7 +329,7 @@ func TestTranscriptDetailViewportAdaptsToThemeWidthAndFont(t *testing.T) {
 
 func TestTranscriptDiffUsesOneBoundedScrollingViewport(t *testing.T) {
 	a := testApp(t, "default")
-	a.palette = design.Palette("rcode", false)
+	a.palette = design.Palette("gcode", false)
 	var old, current strings.Builder
 	for i := range 120 {
 		fmt.Fprintf(&old, "old %03d\n", i)
@@ -396,7 +396,7 @@ func TestActivityDiffFillsViewportWidth(t *testing.T) {
 		for _, dark := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%d-dark-%t", width, dark), func(t *testing.T) {
 				a := testApp(t, "default")
-				a.palette = design.Palette("rcode", dark)
+				a.palette = design.Palette("gcode", dark)
 				block := contracts.Block{ID: "edit", Tool: &contracts.ToolCall{Kind: contracts.ToolEditFile, Status: "completed", Path: "file.go", Diff: &contracts.Change{OldContent: "old\n", NewContent: "new\n"}}}
 				tt := ui.NewTester(func(c *ui.Context) {
 					c.SetTheme(a.palette.UI())

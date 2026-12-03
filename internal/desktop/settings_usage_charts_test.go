@@ -51,10 +51,10 @@ func TestUsageChartsDisplayProviderAndModel(t *testing.T) {
 					app.state.Settings.General.Language = language
 					tokens := app.t("Tokens")
 					app.state.Settings.Appearance.Mode = "Light"
-					app.state.Settings.Appearance.ThemeID = "rcode-light"
+					app.state.Settings.Appearance.ThemeID = "gcode-light"
 					if dark {
 						app.state.Settings.Appearance.Mode = "Dark"
-						app.state.Settings.Appearance.ThemeID = "rcode-dark"
+						app.state.Settings.Appearance.ThemeID = "gcode-dark"
 					}
 					app.state.Providers = []contracts.Provider{
 						{ID: "provider-one", Name: "第一供应商"},

@@ -9,15 +9,15 @@
 ## 启动与配置
 
 ```powershell
-go run ./cmd/rcode
+go run ./cmd/gcode
 go run ./cmd/gcode-server
 ```
 
 打包安装的桌面程序在一台电脑上只运行一个实例：再次启动会把命令行交给正在运行的
 实例、聚焦其窗口后自己退出。开发构建（`go run`、普通 `go build`）不带打包元数据，
 默认可以多开；确定性场景（`--scenario`）与无窗口渲染（`--headless`）不参与单实例。
-`RCODE_ENFORCE_SINGLE_INSTANCE=1` 让开发构建也单实例；
-`RCODE_ALLOW_MULTIPLE_INSTANCE=1` 让打包版允许再开一个。
+`GCODE_ENFORCE_SINGLE_INSTANCE=1` 让开发构建也单实例；
+`GCODE_ALLOW_MULTIPLE_INSTANCE=1` 让打包版允许再开一个。
 单实例锁按用户区分（socket 位于用户临时目录），不同 Windows 账户互不影响。
 
 桌面默认简体中文，语言设置可选择英文。设置 → 模型设置中新增自定义供应商，填写名称、
@@ -149,7 +149,7 @@ JSON 仍使用临时文件与原子替换；Windows 有界重试不会先删除�
   不保留旧小写名与旧字段别名。Read 支持 UTF-8 文本和 PNG/JPEG/GIF/WebP/BMP 图片，
   图像处理与三协议附件边界见 [Read 工具](read-tool.md)。
 - `Bash` 在 Windows 明确使用 Git Bash；Unix 使用 bash。Windows 可通过
-  `RCODE_GIT_BASH_PATH` 指定可执行文件，不把 Bash 脚本交给 PowerShell。
+  `GCODE_GIT_BASH_PATH` 指定可执行文件，不把 Bash 脚本交给 PowerShell。
   超时单位为毫秒，默认 120000，最大 600000；不加载用户 profile 或 BASH_ENV。
   SessionStart Hook 收到受管 CLAUDE_ENV_FILE 后可向其写入 Bash 环境，后续命令显式加载
   该会话文件；不会使用用户任意 BASH_ENV。PowerShell 不加载这份 Bash 环境文件。
@@ -316,8 +316,8 @@ go build -o gcode-server ./cmd/gcode-server
 桌面设置 → 设备填写地址与 token，保存后重启桌面生效。或：
 
 ```powershell
-go run ./cmd/rcode --connect https://host:27655 --token-file C:\private\host-token.txt
-go run ./cmd/rcode --local
+go run ./cmd/gcode --connect https://host:27655 --token-file C:\private\host-token.txt
+go run ./cmd/gcode --local
 ```
 
 连接配置属于客户端自己的固定配置入口。模型凭据、项目、工具进程与运行状态属于远程宿主。

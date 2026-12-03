@@ -219,7 +219,7 @@ func (rule boundaryRule) matches(packagePath string) bool {
 // webview and no MyGo.
 func serverBoundaryRules() []boundaryRule {
 	return []boundaryRule{
-		{path: "gcode/internal/desktop", reason: "desktop UI belongs to cmd/rcode only"},
+		{path: "gcode/internal/desktop", reason: "desktop UI belongs to cmd/gcode only"},
 		{path: "gcode/internal/design", reason: "shared desktop control specs and fold thresholds are UI material"},
 		{path: "gcode/internal/workbench", reason: "workbench views are desktop-only"},
 		{path: "gcode/internal/e2e", reason: "the end-to-end test harness must not ship in the host binary"},

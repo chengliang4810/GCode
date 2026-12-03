@@ -122,7 +122,7 @@ func (f *FooterUsageFixture) View(c *ui.Context) {
 	width, height := c.Size()
 	row := modelPickerFixtureBounds(f.row.Bounds(c))
 	stable := row.Width > 0 && row == f.previous.Row && f.previous.Appearance == f.appearance && f.previous.Scene == f.scene
-	a.palette = design.Palette("rcode-"+f.appearance, f.appearance == "dark")
+	a.palette = design.Palette("gcode-"+f.appearance, f.appearance == "dark")
 	c.SetTheme(a.palette.UI())
 	c.SetMotionPreferences(&ui.MotionPreferences{Motion: ui.MotionReduced})
 	c.DisableAnimations()

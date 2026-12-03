@@ -156,7 +156,7 @@ func TestSubagentListShowsFailedToggleWithoutAnEditor(t *testing.T) {
 
 func captureFixedSubagentFrame(t *testing.T, tt *ui.Tester, app *App, kind, phase string) {
 	t.Helper()
-	directory := os.Getenv("RCODE_SUBAGENT_FAILURE_EVIDENCE")
+	directory := os.Getenv("GCODE_SUBAGENT_FAILURE_EVIDENCE")
 	if directory == "" {
 		return
 	}

@@ -7,7 +7,7 @@
 也没有 PCRE2）。三种模型协议收到相同定义。旧小写名称和 `find` 工具没有兼容别名；
 会话内查找快捷键的 ID `find` 不属于 Agent 工具。
 
-实现参照原版 RCode（`crates/agent/src/tools/glob.rs`、`grep.rs`）：那边同样在
+实现参照原版 GCode（`crates/agent/src/tools/glob.rs`、`grep.rs`）：那边同样在
 Rust 里遍历目录并用 `regex` crate 匹配，明确写着“so the tool works on a machine
 with no search binary installed”。
 

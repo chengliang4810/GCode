@@ -33,9 +33,9 @@ func TestEditorModalsDismissScrollAndKeepActionsVisible(t *testing.T) {
 					t.Run(fmt.Sprintf("%s-%s-%t-%d", page.name, language, dark, size.w), func(t *testing.T) {
 						app, _ := settingsTestApp(t)
 						app.state.Settings.General.Language = language
-						theme := "rcode-light"
+						theme := "gcode-light"
 						if dark {
-							theme = "rcode-dark"
+							theme = "gcode-dark"
 						}
 						app.palette = design.Palette(theme, dark)
 						page.open(app)
@@ -61,7 +61,7 @@ func TestEditorModalsDismissScrollAndKeepActionsVisible(t *testing.T) {
 						if save != after {
 							t.Fatalf("scroll moved Save footer: before=%+v after=%+v", save, after)
 						}
-						if dir := os.Getenv("RCODE_EDITOR_MODAL_EVIDENCE"); dir != "" {
+						if dir := os.Getenv("GCODE_EDITOR_MODAL_EVIDENCE"); dir != "" {
 							if err := os.MkdirAll(dir, 0755); err != nil {
 								t.Fatal(err)
 							}

@@ -401,13 +401,13 @@ func TestMCPUserSettingsStdioAndCredentialRemoval(t *testing.T) {
 		t.Fatal(err)
 	}
 	input := contracts.MCPServerInput{ID: "stdio-id", Name: "stdio", Transport: "stdio", Command: executable,
-		Args: []string{"-test.run=^TestUserResourceStdioHelper$"}, Env: map[string]string{"RCODE_TEST_USER_MCP": "yes", "REMOVE_ME": "secret"}, Enabled: true}
+		Args: []string{"-test.run=^TestUserResourceStdioHelper$"}, Env: map[string]string{"GCODE_TEST_USER_MCP": "yes", "REMOVE_ME": "secret"}, Enabled: true}
 	saveResource(t, core, "resource.mcp.save", &contracts.ResourceInput{MCP: &input})
 	input.Env = nil
 	input.RemoveEnvKeys = []string{"REMOVE_ME"}
 	saveResource(t, core, "resource.mcp.save", &contracts.ResourceInput{MCP: &input})
 	catalog, err := readResourceCatalog(root)
-	if err != nil || catalog.MCP[0].Env["RCODE_TEST_USER_MCP"] != "yes" || catalog.MCP[0].Env["REMOVE_ME"] != "" {
+	if err != nil || catalog.MCP[0].Env["GCODE_TEST_USER_MCP"] != "yes" || catalog.MCP[0].Env["REMOVE_ME"] != "" {
 		t.Fatalf("credential merge/removal failed: %+v %v", catalog.MCP, err)
 	}
 	if err := core.Execute(context.Background(), contracts.Command{Kind: "resource.mcp.test", ID: input.ID}); err != nil {
@@ -420,7 +420,7 @@ func TestMCPUserSettingsStdioAndCredentialRemoval(t *testing.T) {
 }
 
 func TestUserResourceStdioHelper(t *testing.T) {
-	if os.Getenv("RCODE_TEST_USER_MCP") != "yes" {
+	if os.Getenv("GCODE_TEST_USER_MCP") != "yes" {
 		return
 	}
 	scanner := bufio.NewScanner(os.Stdin)

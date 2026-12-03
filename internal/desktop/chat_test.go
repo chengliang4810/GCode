@@ -9,11 +9,11 @@ import (
 )
 
 func TestChatFailureOnlyAppearsInTranscript(t *testing.T) {
-	for _, theme := range []string{"rcode-light", "rcode-dark"} {
+	for _, theme := range []string{"gcode-light", "gcode-dark"} {
 		t.Run(theme, func(t *testing.T) {
 			a := testApp(t, "transcript")
 			a.selectSession("chat-0")
-			a.palette = design.Palette(theme, theme == "rcode-dark")
+			a.palette = design.Palette(theme, theme == "gcode-dark")
 			for i := range a.state.Sessions {
 				if a.state.Sessions[i].ID == a.sessionID {
 					a.state.Sessions[i].Status = contracts.Errored

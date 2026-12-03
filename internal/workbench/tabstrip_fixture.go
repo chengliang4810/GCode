@@ -449,7 +449,7 @@ var _ contracts.ApplicationUsageService = (*tabStripFixtureService)(nil)
 func (s *tabStripFixtureService) setScene(scene TabStripFixtureScene, styleCase string) {
 	settings := mock.DefaultSettings()
 	settings.General.Language = "en" // Frozen reference fixture language.
-	settings.Appearance.Mode, settings.Appearance.ThemeID = scene.Appearance, "rcode-"+scene.Appearance
+	settings.Appearance.Mode, settings.Appearance.ThemeID = scene.Appearance, "gcode-"+scene.Appearance
 	settings.Appearance.Surface, settings.Appearance.MotionPreference = "opaque", "reduced"
 	settings.Appearance.Font, settings.Appearance.FontSize = "Geist", 13
 	state := contracts.Snapshot{SchemaVersion: contracts.SchemaVersion, Revision: 1, Settings: settings}

@@ -35,7 +35,7 @@ GCode 是一个用 Go + [MyGo](https://github.com/egoist/mygo) 实现的原生�
 
 | 形态 | 入口 | 说明 |
 | --- | --- | --- |
-| 桌面端 | `GCode`（源码 `cmd/rcode`） | 原生窗口 + 完整 UI |
+| 桌面端 | `GCode`（源码 `cmd/gcode`） | 原生窗口 + 完整 UI |
 | 无桌面服务 | `cmd/gcode-server` | 认证的 HTTP/SSE 服务，依赖图里不含 MyGo 与任何图形/窗口包，可部署在无显示器的 Linux 主机 |
 
 桌面端可以连到远程服务；会话、任务、工作目录、工具进程和持久化都归**宿主**，客户端断开不会打断已接受的任务。
@@ -128,8 +128,8 @@ make e2e      # 原生桌面端到端测试
 不用 Make 时：
 
 ```bash
-go build -o GCode ./cmd/rcode && ./GCode          # macOS / Linux
-go build -o GCode.exe ./cmd/rcode && GCode.exe    # Windows
+go build -o GCode ./cmd/gcode && ./GCode          # macOS / Linux
+go build -o GCode.exe ./cmd/gcode && GCode.exe    # Windows
 ```
 
 无桌面服务：
@@ -140,7 +140,7 @@ go run ./cmd/gcode-server --help
 
 ### 命令行选项
 
-桌面端（`cmd/rcode`）：
+桌面端（`cmd/gcode`）：
 
 | 选项 | 作用 |
 | --- | --- |
@@ -170,7 +170,7 @@ go run ./cmd/gcode-server --help
 ## 项目结构
 
 ```
-cmd/rcode           桌面端入口
+cmd/gcode           桌面端入口
 cmd/gcode-server    无桌面远程服务入口
 cmd/gcode-relay     NAT 后的宿主经公网接入时使用的中继
 internal/desktop    MyGo 原生界面
@@ -210,7 +210,7 @@ third_party/mygo    带本地补丁的 MyGo
 | [桌面测试](docs/desktop-testing.md) | 原生 E2E 工作流与证据规范 |
 | [智能体团队](docs/agent-teams.md) | 组队、团队模板、任务协作与重启续跑 |
 | [更新与发布](docs/updates.md) | 签名、构建与发布流程 |
-| [命名与归属](docs/branding.md) | GCode / rcode / 上游来源的命名约定 |
+| [命名与归属](docs/branding.md) | GCode / gcode / 上游来源的命名约定 |
 | [换机恢复](docs/machine-handoff.md) | 迁移到另一台机器的步骤 |
 
 ## 已知限制

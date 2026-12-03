@@ -385,7 +385,7 @@ RM1a 落地时作用域机制还不存在（RM2 才有），`/v1/health` 先用�
 
 结论：功能链路已有真机证据（经公网直连宿主完成真实任务），**帧率仍未达标**。
 中继接入已实现并跑通：宿主 `--relay` 拨入、手机端与桌面端都用
-`wss://<中继>#<宿主标识>`（桌面入口 `cmd/rcode/remote_backend.go` + `internal/relaydial`，
+`wss://<中继>#<宿主标识>`（桌面入口 `cmd/gcode/remote_backend.go` + `internal/relaydial`，
 见 `docs/relay.md` §5.4），本机回环与公网中继都有实测（`docs/relay.md` §9）。
 **剩下的只有真实手机经中继那一步**，所以公网 `27655` 暂未关闭，D-13 的目标形态
 还差关停与三条硬验证（`docs/investigations/relay-only-2026-12-01/`）。

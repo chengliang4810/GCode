@@ -567,7 +567,7 @@ func (r runtimeResources) expand(ctx context.Context, skill runtimeSkill, argume
 	if err != nil {
 		return "", err
 	}
-	env := map[string]string{"CLAUDE_SESSION_ID": sessionID, "CLAUDE_SKILL_DIR": filepath.Dir(skill.component.Path), "CLAUDE_PROJECT_DIR": cwd, "RCODE_CONFIG_DIR": r.configRoot, "RCODE_SESSION_ENV_FILE": r.envFile}
+	env := map[string]string{"CLAUDE_SESSION_ID": sessionID, "CLAUDE_SKILL_DIR": filepath.Dir(skill.component.Path), "CLAUDE_PROJECT_DIR": cwd, "GCODE_CONFIG_DIR": r.configRoot, "GCODE_SESSION_ENV_FILE": r.envFile}
 	if skill.bundle != nil {
 		env["CLAUDE_PLUGIN_ROOT"], env["CLAUDE_PLUGIN_DATA"] = skill.bundle.Root, skill.data
 	}
@@ -586,7 +586,7 @@ func (r runtimeResources) expand(ctx context.Context, skill runtimeSkill, argume
 		}
 		for key, value := range skill.config {
 			sum := sha256.Sum256([]byte(key))
-			envKey := "RCODE_PLUGIN_OPTION_" + strings.ToUpper(hex.EncodeToString(sum[:8]))
+			envKey := "GCODE_PLUGIN_OPTION_" + strings.ToUpper(hex.EncodeToString(sum[:8]))
 			env[envKey] = value
 			reference := "${" + envKey + "}"
 			if shell == "powershell" {
@@ -595,7 +595,7 @@ func (r runtimeResources) expand(ctx context.Context, skill runtimeSkill, argume
 			script = strings.ReplaceAll(script, "${user_config."+key+"}", reference)
 		}
 		if shell == "powershell" {
-			delete(env, "RCODE_SESSION_ENV_FILE")
+			delete(env, "GCODE_SESSION_ENV_FILE")
 			for _, name := range []string{"CLAUDE_SESSION_ID", "CLAUDE_SKILL_DIR", "CLAUDE_PROJECT_DIR", "CLAUDE_PLUGIN_ROOT", "CLAUDE_PLUGIN_DATA"} {
 				script = strings.ReplaceAll(script, "${"+name+"}", "${env:"+name+"}")
 			}
@@ -635,7 +635,7 @@ func (r runtimeResources) expand(ctx context.Context, skill runtimeSkill, argume
 		"${CLAUDE_SKILL_DIR}", filepath.Dir(skill.component.Path),
 		"${CLAUDE_SESSION_ID}", sessionID,
 		"${CLAUDE_PROJECT_DIR}", cwd,
-		"${RCODE_CONFIG_DIR}", r.configRoot,
+		"${GCODE_CONFIG_DIR}", r.configRoot,
 	).Replace(text), nil
 }
 

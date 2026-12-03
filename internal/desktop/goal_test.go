@@ -369,7 +369,7 @@ func TestGoalBannerRenderEvidence(t *testing.T) {
 			}
 			tt := ui.NewTester(func(c *ui.Context) {
 				localize.Set(c, language)
-				a.palette = design.Palette("rcode-light", false)
+				a.palette = design.Palette("gcode-light", false)
 				c.SetTheme(a.palette.UI())
 				c.Root().Font("Geist").FontSize(13).Background(a.palette.Background).TextColor(a.palette.Text)
 				ui.Column(c).Fill().Children(func() { a.goalBanner(c, session) })
@@ -389,7 +389,7 @@ func TestGoalBannerRenderEvidence(t *testing.T) {
 
 func writeGoalRenderEvidence(t *testing.T, tt *ui.Tester, language string) {
 	t.Helper()
-	directory := os.Getenv("RCODE_GOAL_EVIDENCE")
+	directory := os.Getenv("GCODE_GOAL_EVIDENCE")
 	if directory == "" {
 		return
 	}

@@ -17,7 +17,7 @@ func TestSettingsControlsSwitchGeometryAcrossPages(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		for _, fontSize := range []float32{12, 14, 20} {
 			app, _ := runtimeSettingsTestApp(t)
-			app.palette = design.Palette("rcode", dark)
+			app.palette = design.Palette("gcode", dark)
 			app.state.Settings.Appearance.ReduceMotion = true
 			app.state.CustomProviders = []contracts.ProviderConfiguration{{Provider: model.Provider{
 				ID: "shared-controls", Name: "Shared provider", Protocol: model.Chat,
@@ -104,7 +104,7 @@ func TestSettingsControlsCompactButtonGeometryAndInput(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		for _, fontSize := range []float32{14, 20} {
 			for _, width := range []int{240, 800} {
-				theme := design.Palette("rcode", dark).UI()
+				theme := design.Palette("gcode", dark).UI()
 				theme.FontSize = fontSize
 				clicks, disabled := 0, false
 				tt := ui.NewTester(func(c *ui.Context) {
@@ -167,7 +167,7 @@ func TestSettingsControlsCompactButtonGeometryAndInput(t *testing.T) {
 func TestSettingsControlsGallery(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		app, _ := runtimeSettingsTestApp(t)
-		app.palette = design.Palette("rcode", dark)
+		app.palette = design.Palette("gcode", dark)
 		app.state.Settings.Appearance.ReduceMotion = true
 		text, secret, selected := "Shared text input", "", "Choice"
 		on, off, check := true, false, true
@@ -223,7 +223,7 @@ func TestSettingsControlsGallery(t *testing.T) {
 				t.Fatalf("%s button variant differs from the shared height: %+v", label, r)
 			}
 		}
-		if directory := os.Getenv("RCODE_CONTROL_EVIDENCE"); directory != "" {
+		if directory := os.Getenv("GCODE_CONTROL_EVIDENCE"); directory != "" {
 			if err := os.MkdirAll(directory, 0755); err != nil {
 				t.Fatal(err)
 			}
@@ -248,7 +248,7 @@ func TestSettingsControlsPrimaryUsesAccent(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		for _, accent := range []string{"theme", "blue"} {
 			app, _ := runtimeSettingsTestApp(t)
-			app.palette = design.ApplyAccent(design.Palette("rcode", dark), accent)
+			app.palette = design.ApplyAccent(design.Palette("gcode", dark), accent)
 			app.state.CustomProviders = []contracts.ProviderConfiguration{{Provider: model.Provider{
 				ID: "accent-provider", Name: "Accent provider", Protocol: model.Chat,
 			}}}
@@ -299,7 +299,7 @@ func TestDangerButtonResolvesTheThemesMutedTone(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		for _, accent := range []string{"theme", "blue"} {
 			app, _ := runtimeSettingsTestApp(t)
-			app.palette = design.ApplyAccent(design.Palette("rcode", dark), accent)
+			app.palette = design.ApplyAccent(design.Palette("gcode", dark), accent)
 			tones := design.SemanticTonesFor(app.palette.UI())
 			if tones.Danger != app.palette.Danger || tones.DangerMuted != app.palette.DangerMuted {
 				t.Fatalf("dark=%v accent=%s: danger %v/%v, want the palette's %v/%v", dark, accent,

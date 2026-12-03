@@ -24,12 +24,12 @@ try {
     $env:NO_COLOR = '1'
     $env:GOWORK = 'off'
     if (-not $env:MYGO_UPDATER_PRIVATE_KEY) {
-        $taskUpdateKeyFile = $env:RCODE_UPDATE_PRIVATE_KEY_FILE
+        $taskUpdateKeyFile = $env:GCODE_UPDATE_PRIVATE_KEY_FILE
         if (-not $taskUpdateKeyFile) {
-            $taskUpdateKeyFile = Join-Path ([Environment]::GetFolderPath('UserProfile')) '.rcode/update-keys/mygo-update.key'
+            $taskUpdateKeyFile = Join-Path ([Environment]::GetFolderPath('UserProfile')) '.gcode/update-keys/mygo-update.key'
         }
         if (-not (Test-Path -LiteralPath $taskUpdateKeyFile -PathType Leaf)) {
-            throw 'Release signing key missing. Set MYGO_UPDATER_PRIVATE_KEY or RCODE_UPDATE_PRIVATE_KEY_FILE; see docs/updates.md.'
+            throw 'Release signing key missing. Set MYGO_UPDATER_PRIVATE_KEY or GCODE_UPDATE_PRIVATE_KEY_FILE; see docs/updates.md.'
         }
         $env:MYGO_UPDATER_PRIVATE_KEY = [IO.File]::ReadAllText($taskUpdateKeyFile).Trim()
     }

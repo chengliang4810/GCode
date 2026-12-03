@@ -16,7 +16,7 @@ import (
 )
 
 func TestCaptureModelPickerAudit(t *testing.T) {
-	if os.Getenv("RCODE_MODEL_AUDIT_DIR") == "" {
+	if os.Getenv("GCODE_MODEL_AUDIT_DIR") == "" {
 		t.Skip("explicit audit capture directory required")
 	}
 	for _, appearance := range []string{"light", "dark"} {
@@ -130,7 +130,7 @@ func TestModelPickerProviderFiltersDoNotChangeSelection(t *testing.T) {
 }
 
 func TestCaptureModelCatalogAudit(t *testing.T) {
-	dir := os.Getenv("RCODE_MODEL_AUDIT_DIR")
+	dir := os.Getenv("GCODE_MODEL_AUDIT_DIR")
 	if dir == "" {
 		t.Skip("explicit audit capture directory required")
 	}
@@ -142,7 +142,7 @@ func TestCaptureModelCatalogAudit(t *testing.T) {
 			a := testApp(t, "default")
 			a.state.Settings.Appearance.Mode = mode
 			a.state.Settings.Appearance.ReduceMotion = true
-			a.state.Settings.Appearance.ThemeID = "rcode-" + mode
+			a.state.Settings.Appearance.ThemeID = "gcode-" + mode
 			a.state.ModelCatalog = contracts.ModelCatalogState{State: status, Error: "The model catalog could not be loaded."}
 			if status == contracts.CatalogEmpty || status == contracts.CatalogNoAgents {
 				a.state.Models = nil

@@ -276,7 +276,7 @@ func TestComposerPromptPickerAboveAndCoversGoalTodos(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			a := testApp(t, "default")
 			a.selectSession("chat-0")
-			a.palette = design.Palette("rcode", test.dark)
+			a.palette = design.Palette("gcode", test.dark)
 			for i := range 20 {
 				id := fmt.Sprintf("choice-%02d", i)
 				a.state.UserResources.Commands = append(a.state.UserResources.Commands, contracts.UserCommand{ID: id, Name: id, Enabled: true})
@@ -365,7 +365,7 @@ func TestComposerPromptPickerAboveAndCoversGoalTodos(t *testing.T) {
 // baseline as the prose typed beside them, not float above it.
 func TestComposerPromptChipSitsOnTheProseBaseline(t *testing.T) {
 	a := testApp(t, "default")
-	a.palette = design.Palette("rcode-light", false)
+	a.palette = design.Palette("gcode-light", false)
 	ref := contracts.PromptReference{Kind: "command", ID: "goal", Label: "Goal"}
 	at := a.promptAttachment(ref)
 	var box ui.Rect

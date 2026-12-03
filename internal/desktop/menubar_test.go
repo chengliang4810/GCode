@@ -39,9 +39,9 @@ func TestMenuBarViewsAndActions(t *testing.T) {
 			t.Run(fmt.Sprintf("%s-%t", language, dark), func(t *testing.T) {
 				app, _ := settingsTestApp(t)
 				app.state.Settings.General.Language = language
-				theme := "rcode-light"
+				theme := "gcode-light"
 				if dark {
-					theme = "rcode-dark"
+					theme = "gcode-dark"
 				}
 				app.palette = design.Palette(theme, dark)
 				sessionID := app.state.Sessions[0].ID

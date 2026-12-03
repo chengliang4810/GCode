@@ -1,18 +1,20 @@
 # GCode 命名
 
 2026-10-30 按用户最新要求，应用展示名称与生成文件统一使用 **GCode**。
-现有内部命令、主题 ID、代码标识和资源文件名使用 `rcode`；
-环境变量前缀使用 `RCODE_`；需要连字符的仓库式 slug 使用 `r-code`。
+现有内部命令、主题 ID、代码标识和资源文件名使用 `gcode`；
+环境变量前缀使用 `GCODE_`；需要连字符的仓库式 slug 使用 `g-code`。
 
 开发启动使用 `make run`：先构建 `.mygo/run/GCode`（Windows 为 `GCode.exe`），
 再启动该程序，确保 macOS Dock 使用 GCode 名称。
-直接 `go run ./cmd/rcode` 会以内部命令名 `rcode` 创建临时程序；
+直接 `go run ./cmd/gcode` 会以内部命令名 `gcode` 创建临时程序；
 `App.SetName("GCode")` 不会改变这个临时文件名及其 Dock 名称。
 安装名为 `GCode`，程序名为
-`GCode.exe`，macOS 应用包为 `GCode.app`，应用标识为 `dev.gcode.rcode`。模块名 `gcode`、服务入口
+`GCode.exe`，macOS 应用包为 `GCode.app`，应用标识为 `dev.gcode.gcode`。模块名 `gcode`、服务入口
 `cmd/gcode-server` 和数据目录 `~/.gcode` 保持现有实现。主题为
-`rcode-light` / `rcode-dark`，网页批注链接为
-`rcode-annotation:`。不提供旧品牌字段或标识的兼容读取。
+`gcode-light` / `gcode-dark`，网页批注链接为
+`gcode-annotation:`。不提供旧品牌字段或标识的兼容读取。
+本地脚本和 CI 配置中使用的旧环境变量需改为 `GCODE_` 前缀；
+旧安装使用不同的应用标识，不应假定新安装包会自动覆盖旧安装。
 
 上游仍为只读 Zeron v0.2.128，提交
 `ab189159f10cf8e63c0502be75a59bbc487e0eaf`。原仓库 URL、源码路径、版权和许可、

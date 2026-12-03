@@ -22,7 +22,7 @@ const mathMessageSource = "An inline formula \\(x^2+\\alpha\\) appears inside a 
 
 func mathMessageTester(t *testing.T, a *App, width int, dark bool) *ui.Tester {
 	t.Helper()
-	a.palette = design.Palette("rcode", dark)
+	a.palette = design.Palette("gcode", dark)
 	message := contracts.Message{ID: "math-message", Role: "assistant"}
 	block := contracts.Block{ID: "math-text", Kind: "text", Text: mathMessageSource}
 	return ui.NewTester(func(c *ui.Context) {
@@ -60,7 +60,7 @@ func TestMathFontChangesActualMessageGlyphsAndSize(t *testing.T) {
 				if formula == nil || formula.result.svg == nil || formula.result.err != nil {
 					t.Fatalf("%s did not render the actual message expression: %+v", family, formula)
 				}
-				if directory := os.Getenv("RCODE_MATH_EVIDENCE"); directory != "" {
+				if directory := os.Getenv("GCODE_MATH_EVIDENCE"); directory != "" {
 					if err := os.MkdirAll(directory, 0755); err != nil {
 						t.Fatal(err)
 					}
@@ -129,7 +129,7 @@ func TestMathMarkdownPreservesNativeFallbackAndLinkedObjects(t *testing.T) {
 
 func TestMathDrawObjectsPreserveRichTextAndLinkedFormulas(t *testing.T) {
 	a := linkTestApp(t)
-	a.palette = design.Palette("rcode", false)
+	a.palette = design.Palette("gcode", false)
 	a.state.Settings.Appearance.RenderMath = true
 	a.state.Settings.Appearance.MathFont = "STIX Two"
 	source := "中文 **粗体 \\(x^2\\)**，链接 [公式 \\(y+1\\)](https://example.invalid)。\n下一行。"

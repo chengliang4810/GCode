@@ -25,7 +25,7 @@ func TestBlockPreservesLabelsStylesAndKnownFileCode(t *testing.T) {
 	const source = "Read [**original label**](https://example.com/very/long/path), `/workspace/docs/guide.md:9`, and `ordinary_code()`."
 	for _, dark := range []bool{false, true} {
 		t.Run(map[bool]string{false: "light", true: "dark"}[dark], func(t *testing.T) {
-			th := design.Palette("rcode", dark)
+			th := design.Palette("gcode", dark)
 			var opened string
 			cfg := Config{Resolve: resolveTest, Internal: true, Open: func(raw string) { opened = raw }}
 			options := markdown.Options{Block: func(c *ui.Context, document *parser.Document, index int) bool {
@@ -112,7 +112,7 @@ func TestBlockRunsInsideListAndKeepsHeadingGeometry(t *testing.T) {
 
 func TestInlinePiecesKeepsNonFileCodeAndExplicitLabels(t *testing.T) {
 	doc := parser.Parse("[visible **label**](https://example.com) `/workspace/docs/guide.md:9` `plain()`")
-	th := markdown.DefaultTheme(design.Palette("rcode", false).UI())
+	th := markdown.DefaultTheme(design.Palette("gcode", false).UI())
 	pieces, linked := inlinePieces(doc.Inlines(1), Config{Resolve: resolveTest}, th, ui.Span{Size: 14})
 	if !linked {
 		t.Fatal("links were not recognized")
@@ -153,7 +153,7 @@ func TestGeneratedAbsoluteFileCodeResolvesWithoutProjectIndex(t *testing.T) {
 				},
 			}
 			document := parser.Parse("**`" + raw + "`**")
-			th := markdown.DefaultTheme(design.Palette("rcode", false).UI())
+			th := markdown.DefaultTheme(design.Palette("gcode", false).UI())
 			pieces, linked := inlinePieces(document.Inlines(1), cfg, th, ui.Span{Size: 14})
 			if !linked || len(pieces) != 1 || pieces[0].destination == nil {
 				t.Fatalf("generated absolute file is not a link: %+v", pieces)
@@ -168,7 +168,7 @@ func TestGeneratedAbsoluteFileCodeResolvesWithoutProjectIndex(t *testing.T) {
 }
 
 func TestUnknownRelativeCodeKeepsCodeStyle(t *testing.T) {
-	th := markdown.DefaultTheme(design.Palette("rcode", false).UI())
+	th := markdown.DefaultTheme(design.Palette("gcode", false).UI())
 	cfg := Config{Resolve: func(raw string) (Destination, bool) {
 		target, err := linktarget.Parse(raw)
 		return Destination{Raw: raw, Kind: target.Kind}, err == nil

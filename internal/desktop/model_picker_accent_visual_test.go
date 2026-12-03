@@ -42,7 +42,7 @@ func TestModelAccentPlateSourceOuterRimAtTwoX(t *testing.T) {
 		{"dark", ui.RGB(39, 39, 42), color.RGBA{170, 158, 248, 255}, color.RGBA{148, 133, 248, 255}, color.RGBA{153, 140, 245, 255}},
 	} {
 		t.Run(tc.appearance, func(t *testing.T) {
-			palette := design.Palette("rcode-"+tc.appearance, tc.appearance == "dark")
+			palette := design.Palette("gcode-"+tc.appearance, tc.appearance == "dark")
 			tt := ui.NewTester(func(c *ui.Context) {
 				c.SetTheme(palette.UI())
 				c.DisableAnimations()

@@ -15,10 +15,10 @@ import (
 )
 
 func TestModelSettingsDragReordersProvidersAndModels(t *testing.T) {
-	for _, theme := range []string{"rcode-light", "rcode-dark"} {
+	for _, theme := range []string{"gcode-light", "gcode-dark"} {
 		t.Run(theme, func(t *testing.T) {
 			app, core := runtimeSettingsTestApp(t)
-			app.palette = design.Palette(theme, theme == "rcode-dark")
+			app.palette = design.Palette(theme, theme == "gcode-dark")
 			for _, id := range []string{"a", "b", "c"} {
 				app.dispatch(contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{
 					Provider: model.Provider{ID: id, Name: id, Protocol: model.Chat,

@@ -92,7 +92,7 @@ func TestSidebarNativeViewMenuMutatesBackend(t *testing.T) {
 func TestSidebarRecencyOrderingAndLiteralSearch(t *testing.T) {
 	a := testApp(t, "default")
 	base := time.Date(2026, 10, 28, 8, 0, 0, 0, time.UTC)
-	a.state.Sessions = []contracts.Session{{ID: "a", Title: "Pinned workshop", ProjectID: "rcode", CreatedAt: base, UpdatedAt: base.Add(time.Hour)}, {ID: "b", Title: "Second", ProjectID: "rcode", CreatedAt: base.Add(time.Minute), UpdatedAt: base}, {ID: "child", Title: "Child", ParentSessionID: "a", CreatedAt: base, UpdatedAt: base.Add(2 * time.Hour)}}
+	a.state.Sessions = []contracts.Session{{ID: "a", Title: "Pinned workshop", ProjectID: "gcode", CreatedAt: base, UpdatedAt: base.Add(time.Hour)}, {ID: "b", Title: "Second", ProjectID: "gcode", CreatedAt: base.Add(time.Minute), UpdatedAt: base}, {ID: "child", Title: "Child", ParentSessionID: "a", CreatedAt: base, UpdatedAt: base.Add(2 * time.Hour)}}
 	if sessions := a.visibleSessions(); sessions[0].ID != "a" {
 		t.Fatalf("project conversations are not activity ordered: %+v", sessions)
 	}
@@ -254,7 +254,7 @@ func TestSidebarAuditEvidence(t *testing.T) {
 			t.Run(fmt.Sprintf("%s-%s", mode, group), func(t *testing.T) {
 				a := testApp(t, "default")
 				a.state.Settings.Appearance.Mode = mode
-				a.state.Settings.Appearance.ThemeID = "rcode-" + mode
+				a.state.Settings.Appearance.ThemeID = "gcode-" + mode
 				a.selectSession("chat-0")
 				tt := ui.NewTester(a.View, 1320, 880)
 				captureWorkbenchAudit(t, tt, fmt.Sprintf("sidebar-%s-%s", mode, group))

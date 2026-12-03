@@ -224,12 +224,12 @@ func TestBackgroundTaskOwnerCancellationDoesNotAffectAnotherOwner(t *testing.T) 
 
 func TestRunShellKeepsEnvironmentLocalAndUsesExplicitShell(t *testing.T) {
 	root := t.TempDir()
-	before := os.Getenv("RCODE_TEST_CHILD_ONLY")
-	out, err := RunShell(context.Background(), root, "bash", `printf '%s' "$RCODE_TEST_CHILD_ONLY"`, map[string]string{"RCODE_TEST_CHILD_ONLY": "child value"}, 10*time.Second, nil)
-	if err != nil || out.Text != "child value" || os.Getenv("RCODE_TEST_CHILD_ONLY") != before {
+	before := os.Getenv("GCODE_TEST_CHILD_ONLY")
+	out, err := RunShell(context.Background(), root, "bash", `printf '%s' "$GCODE_TEST_CHILD_ONLY"`, map[string]string{"GCODE_TEST_CHILD_ONLY": "child value"}, 10*time.Second, nil)
+	if err != nil || out.Text != "child value" || os.Getenv("GCODE_TEST_CHILD_ONLY") != before {
 		t.Fatalf("child env: %q %v", out.Text, err)
 	}
-	out, err = RunShell(context.Background(), root, "powershell", `[Console]::Write($env:RCODE_TEST_CHILD_ONLY)`, map[string]string{"RCODE_TEST_CHILD_ONLY": "powershell value"}, 60*time.Second, nil)
+	out, err = RunShell(context.Background(), root, "powershell", `[Console]::Write($env:GCODE_TEST_CHILD_ONLY)`, map[string]string{"GCODE_TEST_CHILD_ONLY": "powershell value"}, 60*time.Second, nil)
 	_, pwshErr := exec.LookPath("pwsh")
 	_, powershellErr := exec.LookPath("powershell")
 	if pwshErr != nil && powershellErr != nil {
@@ -247,16 +247,16 @@ func TestRunShellKeepsEnvironmentLocalAndUsesExplicitShell(t *testing.T) {
 func TestRunToolsSourceOnlyManagedSessionEnvFile(t *testing.T) {
 	root := t.TempDir()
 	envFile := filepath.Join(root, "session env.sh")
-	if err := os.WriteFile(envFile, []byte("export RCODE_PLUGIN_SESSION_VALUE='session value'\n"), 0600); err != nil {
+	if err := os.WriteFile(envFile, []byte("export GCODE_PLUGIN_SESSION_VALUE='session value'\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	tools, cleanup := RunToolSet(context.Background(), root, RunToolOptions{EnvFile: envFile, Env: map[string]string{"RCODE_PLUGIN_ARGUMENT": "argument"}})
+	tools, cleanup := RunToolSet(context.Background(), root, RunToolOptions{EnvFile: envFile, Env: map[string]string{"GCODE_PLUGIN_ARGUMENT": "argument"}})
 	defer cleanup()
-	out := executeOwned(t, ownedTool(t, tools, "Bash"), map[string]any{"description": "Run test command", "command": `printf '%s|%s' "$RCODE_PLUGIN_SESSION_VALUE" "$RCODE_PLUGIN_ARGUMENT"`})
+	out := executeOwned(t, ownedTool(t, tools, "Bash"), map[string]any{"description": "Run test command", "command": `printf '%s|%s' "$GCODE_PLUGIN_SESSION_VALUE" "$GCODE_PLUGIN_ARGUMENT"`})
 	if out.Text != "session value|argument" {
 		t.Fatalf("session environment: %s", out.Text)
 	}
-	if _, err := RunShell(context.Background(), root, "powershell", "echo x", map[string]string{"RCODE_SESSION_ENV_FILE": envFile}, time.Second, nil); err == nil {
+	if _, err := RunShell(context.Background(), root, "powershell", "echo x", map[string]string{"GCODE_SESSION_ENV_FILE": envFile}, time.Second, nil); err == nil {
 		t.Fatal("PowerShell accepted Bash environment file")
 	}
 }

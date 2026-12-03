@@ -9,7 +9,7 @@ export CGO_ENABLED=0
 export NO_COLOR=1
 export GOWORK=off
 if [ -z "${MYGO_UPDATER_PRIVATE_KEY:-}" ]; then
-    TASK_UPDATE_KEY_FILE=${RCODE_UPDATE_PRIVATE_KEY_FILE:-"$HOME/.rcode/update-keys/mygo-update.key"}
+    TASK_UPDATE_KEY_FILE=${GCODE_UPDATE_PRIVATE_KEY_FILE:-"$HOME/.gcode/update-keys/mygo-update.key"}
     [ -f "$TASK_UPDATE_KEY_FILE" ] || { echo "Release signing key missing; see docs/updates.md." >&2; exit 1; }
     MYGO_UPDATER_PRIVATE_KEY=$(cat "$TASK_UPDATE_KEY_FILE")
     export MYGO_UPDATER_PRIVATE_KEY

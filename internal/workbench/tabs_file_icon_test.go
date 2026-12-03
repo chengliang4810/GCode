@@ -25,7 +25,7 @@ func TestTabStripFitsNonFileTitles(t *testing.T) {
 		t.Run(tc.kind, func(t *testing.T) {
 			s, _, snapshot := testWorkspace(t)
 			snapshot.Settings.Appearance.Mode = tc.mode
-			snapshot.Settings.Appearance.ThemeID = "rcode-" + tc.mode
+			snapshot.Settings.Appearance.ThemeID = "gcode-" + tc.mode
 			s.Update(snapshot)
 			s.tabs = []surface{{kind: tc.kind, id: "title-fit", title: tc.title}}
 			var textWidth float32
@@ -70,7 +70,7 @@ func TestTabStripFitsFileNames(t *testing.T) {
 			name := tc.fileName
 			path := filepath.Join(t.TempDir(), name)
 			snapshot.Settings.Appearance.Mode = tc.mode
-			snapshot.Settings.Appearance.ThemeID = "rcode-" + tc.mode
+			snapshot.Settings.Appearance.ThemeID = "gcode-" + tc.mode
 			snapshot.Files = append(snapshot.Files, contracts.File{ID: "name-fit", Name: name, Path: path, Loaded: true})
 			s.Update(snapshot)
 			s.OnToggleExpand = func() {}
@@ -163,9 +163,9 @@ func TestTabStripFileImageOpacityFollowsSelection(t *testing.T) {
 						t.Fatal("real file resource did not open")
 					}
 				}
-				snapshot.Settings.Appearance.Mode, snapshot.Settings.Appearance.ThemeID = "light", "rcode-light"
+				snapshot.Settings.Appearance.Mode, snapshot.Settings.Appearance.ThemeID = "light", "gcode-light"
 				if dark {
-					snapshot.Settings.Appearance.Mode, snapshot.Settings.Appearance.ThemeID = "dark", "rcode-dark"
+					snapshot.Settings.Appearance.Mode, snapshot.Settings.Appearance.ThemeID = "dark", "gcode-dark"
 				}
 				s.Update(snapshot)
 				s.selectTab(0)

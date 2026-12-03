@@ -1,6 +1,6 @@
 # 底部提问面板
 
-2026-11-04：按旧版 RCode `e8399dc` 的交互结构恢复，参考
+2026-11-04：按旧版 GCode `e8399dc` 的交互结构恢复，参考
 `crates/ui/src/composer.rs` 的 Wizard 和 `transcript.rs` 的 InputChip。
 使用当前 Go/MyGo 与共享控件实现；不改变其他页面的视觉布局。
 

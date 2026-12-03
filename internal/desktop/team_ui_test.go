@@ -36,7 +36,7 @@ func TestTeamStatusLabels(t *testing.T) {
 func TestTeamTranscriptCard(t *testing.T) {
 	a := testApp(t, "default")
 	a.selectSession("chat-0")
-	a.palette = design.Palette("rcode-light", false)
+	a.palette = design.Palette("gcode-light", false)
 	message := contracts.Message{ID: "team-launch", SessionID: a.sessionID, Role: "user", Blocks: []contracts.Block{{ID: "text", Kind: "text", Text: "delegate"}}}
 	a.state.Messages[a.sessionID] = []contracts.Message{message}
 	a.state.TeamRuns = []contracts.TeamRun{{

@@ -34,7 +34,7 @@ func linkTestApp(t *testing.T) *App {
 
 func linkMessageTester(t *testing.T, a *App, message contracts.Message, dark bool) *ui.Tester {
 	t.Helper()
-	a.palette = design.Palette("rcode", dark)
+	a.palette = design.Palette("gcode", dark)
 	return ui.NewTester(func(c *ui.Context) {
 		c.DisableAnimations()
 		c.SetTheme(a.palette.UI())

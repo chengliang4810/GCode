@@ -692,7 +692,7 @@ func (a *App) appearanceSettings(c *ui.Context) {
 		a.settingsRow(c, "Reasoning theme", "", func() { a.settingsEffortTheme(c) })
 		line(c)
 		choices := []settingOption{
-			{"theme", "Theme default"}, {"rcode", "GCode"}, {"orange", "Orange"}, {"amber", "Amber"},
+			{"theme", "Theme default"}, {"gcode", "GCode"}, {"orange", "Orange"}, {"amber", "Amber"},
 			{"green", "Green"}, {"cyan", "Cyan"}, {"blue", "Blue"}, {"pink", "Pink"},
 		}
 		current := choices[0]

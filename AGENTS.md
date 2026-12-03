@@ -16,7 +16,7 @@
 | 用途 | 规则 / 入口 |
 | --- | --- |
 | 应用显示名、可执行文件、安装包、bundle | `GCode` |
-| 现有内部命令/包、主题及代码标识 | `rcode`；环境变量前缀 `RCODE`；仓库风格 slug `r-code` |
+| 内部命令/包、主题及代码标识 | `gcode`；环境变量前缀 `GCODE`；仓库风格 slug `g-code` |
 | 上游来源、许可证、冻结参考代码及历史验收证据 | 保留 Zeron 名称 |
 | Go 开发 | `.agents/skills/golang-how-to/SKILL.md` |
 | 原生 MyGo 修改 | `.agents/skills/mygo-maintenance/SKILL.md` |

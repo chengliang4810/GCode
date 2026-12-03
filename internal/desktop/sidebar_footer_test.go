@@ -21,10 +21,10 @@ func TestSidebarFooterSettingsAndUpdates(t *testing.T) {
 				a := testApp(t, "default")
 				a.state.Settings.General.Language = language
 				a.state.Settings.Appearance.Mode = "light"
-				a.state.Settings.Appearance.ThemeID = "rcode-light"
+				a.state.Settings.Appearance.ThemeID = "gcode-light"
 				if size.dark {
 					a.state.Settings.Appearance.Mode = "dark"
-					a.state.Settings.Appearance.ThemeID = "rcode-dark"
+					a.state.Settings.Appearance.ThemeID = "gcode-dark"
 				}
 				a.saveSettings()
 				a.sidebarWidth = size.sidebar

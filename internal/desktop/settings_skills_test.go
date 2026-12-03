@@ -78,7 +78,7 @@ func TestSkillImportDialogPreservesMetadataAndSupportFiles(t *testing.T) {
 func testSkillImportDialog(t *testing.T, dark bool, width int) {
 	t.Helper()
 	app, core := runtimeSettingsTestApp(t)
-	app.palette = design.Palette("rcode", dark)
+	app.palette = design.Palette("gcode", dark)
 	directory := t.TempDir()
 	if err := os.WriteFile(filepath.Join(directory, "SKILL.md"), []byte("---\nname: local-review\ndescription: Imported review instructions\n---\n\nRead supporting examples."), 0644); err != nil {
 		t.Fatal(err)
@@ -175,16 +175,16 @@ func TestSkillDialogSaveFailuresKeepTheCorrectDraft(t *testing.T) {
 }
 
 func TestSkillDialogsRenderBothLanguages(t *testing.T) {
-	directory := os.Getenv("RCODE_SETTINGS_EVIDENCE")
+	directory := os.Getenv("GCODE_SETTINGS_EVIDENCE")
 	if directory == "" {
-		t.Skip("set RCODE_SETTINGS_EVIDENCE to record rendered evidence")
+		t.Skip("set GCODE_SETTINGS_EVIDENCE to record rendered evidence")
 	}
 	for _, language := range []string{"en", "zh-CN"} {
 		t.Run(language, func(t *testing.T) {
 			app, _ := runtimeSettingsTestApp(t)
 			app.state.Settings.General.Language = language
 			app.route, app.section = "settings", "Skills"
-			app.state.UserResources.Skills = []contracts.UserSkill{{ID: "review", Name: "Review change", Description: "Check changes before release.", Content: "# Review\nRead and test changed behavior.", Enabled: true, Path: `C:\Users\user\.rcode\skills\review\SKILL.md`, Files: []string{"examples/review.md", "scripts/check.ps1"}}}
+			app.state.UserResources.Skills = []contracts.UserSkill{{ID: "review", Name: "Review change", Description: "Check changes before release.", Content: "# Review\nRead and test changed behavior.", Enabled: true, Path: `C:\Users\user\.gcode\skills\review\SKILL.md`, Files: []string{"examples/review.md", "scripts/check.ps1"}}}
 			tt := ui.NewTester(func(c *ui.Context) {
 				localize.Set(c, language)
 				c.SetTheme(app.palette.UI())

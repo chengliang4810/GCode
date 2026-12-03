@@ -127,7 +127,7 @@ func TestTaskOutputPresentationFollowsCommandAndSubagentResults(t *testing.T) {
 	}{
 		{"completed command", "completed", "ok desktop\n", "Verify desktop controls", "go test ./internal/desktop", true, 0},
 		{"failed command", "failed", "assertion failed\n", "", "go test ./...", true, float64(1)},
-		{"running command", "running", "first line\n", "Compile desktop", "go build ./cmd/rcode", true, nil},
+		{"running command", "running", "first line\n", "Compile desktop", "go build ./cmd/gcode", true, nil},
 		{"stopped command", "killed", "", "Cancelled build", "go build ./...", true, 137},
 		{"completed subagent", "completed", "Found the layout entry point.", "Investigate layout", "", false, nil},
 		{"running subagent", "running", "", "", "", false, nil},

@@ -15,9 +15,9 @@ func TestPluginSettingsCardsAdaptAndTruncate(t *testing.T) {
 		t.Run(fmt.Sprintf("dark=%t", dark), func(t *testing.T) {
 			app, _ := pluginUIFixture(t)
 			app.section = "Marketplace"
-			app.palette = design.Palette("rcode-light", false)
+			app.palette = design.Palette("gcode-light", false)
 			if dark {
-				app.palette = design.Palette("rcode-dark", true)
+				app.palette = design.Palette("gcode-dark", true)
 			}
 			description := strings.Repeat("A long plugin description that must end with an ellipsis on the card. ", 12)
 			app.state.Plugins.Catalog = nil

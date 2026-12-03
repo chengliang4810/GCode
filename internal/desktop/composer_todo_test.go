@@ -128,7 +128,7 @@ func TestComposerAttachedGoalTodoGeometryAndInteraction(t *testing.T) {
 				var todoBounds, goalBounds, inputBounds ui.Rect
 				tt := ui.NewTester(func(c *ui.Context) {
 					c.DisableAnimations()
-					a.palette = design.Palette("rcode", dark)
+					a.palette = design.Palette("gcode", dark)
 					c.SetTheme(a.palette.UI())
 					ui.Column(c).Fill().Justify(ui.End).Children(func() {
 						a.composerAttachedPanels(c, session, "main")
@@ -243,9 +243,9 @@ func TestAttachedPanelsStayInsideRealComposer(t *testing.T) {
 				}}}
 				a.state.Revision++
 				a.state.Settings.Appearance.FontSize = 16
-				a.state.Settings.Appearance.ThemeID = "rcode-light"
+				a.state.Settings.Appearance.ThemeID = "gcode-light"
 				if dark {
-					a.state.Settings.Appearance.ThemeID = "rcode-dark"
+					a.state.Settings.Appearance.ThemeID = "gcode-dark"
 				}
 				var surface ui.Rect
 				tt := ui.NewTester(func(c *ui.Context) {

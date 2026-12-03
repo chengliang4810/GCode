@@ -18,9 +18,9 @@ func TestSoftwareUpdatesUseDesktopCallback(t *testing.T) {
 					app, _ := settingsTestApp(t)
 					// General no longer holds the updater; About does.
 					app.section = "About"
-					app.palette = design.Palette("rcode-light", false)
+					app.palette = design.Palette("gcode-light", false)
 					if dark {
-						app.palette = design.Palette("rcode-dark", true)
+						app.palette = design.Palette("gcode-dark", true)
 					}
 					checks := 0
 					app.checkForUpdates = func() { checks++ }
@@ -56,7 +56,7 @@ func TestSoftwareUpdatesUseDesktopCallback(t *testing.T) {
 func TestSoftwareUpdatesAbsentWithoutDesktopUpdater(t *testing.T) {
 	app, _ := settingsTestApp(t)
 	app.section = "General"
-	app.palette = design.Palette("rcode-light", false)
+	app.palette = design.Palette("gcode-light", false)
 	tt := ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(app.palette.UI())
 		app.settingsView(c)

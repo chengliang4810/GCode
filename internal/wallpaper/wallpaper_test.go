@@ -116,7 +116,7 @@ func TestWatchPublishesImageChangeAndStopsOnCancellation(t *testing.T) {
 }
 
 func TestLiveWallpaperEvidence(t *testing.T) {
-	if os.Getenv("RCODE_WALLPAPER_EVIDENCE") == "" {
+	if os.Getenv("GCODE_WALLPAPER_EVIDENCE") == "" {
 		t.Skip("opt-in read of this machine's desktop wallpaper")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

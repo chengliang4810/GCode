@@ -1014,7 +1014,7 @@ func (s *Server) TerminalInput(ctx context.Context, id, input string) (string, e
 			case "git status":
 				output = "On branch main\r\nChanges not staged for commit:\r\n  \x1b[31mmodified: internal/layout.go\x1b[0m\r\n"
 			case "go test ./...":
-				output = "\x1b[32mok\x1b[0m  rcode/internal/layout  0.012s\r\n\x1b[32mok\x1b[0m  rcode/internal/session  0.008s\r\n"
+				output = "\x1b[32mok\x1b[0m  gcode/internal/layout  0.012s\r\n\x1b[32mok\x1b[0m  gcode/internal/session  0.008s\r\n"
 			case "help":
 				output = "Available commands: pwd, ls, git status, go test ./..., echo, clear\r\n"
 			case "":

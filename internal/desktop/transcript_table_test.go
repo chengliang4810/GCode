@@ -35,7 +35,7 @@ func TestCollapsedUserTableDoesNotFloatScrollbarAboveComposer(t *testing.T) {
 		for _, width := range []int{380, 900} {
 			t.Run(fmt.Sprintf("dark=%t/width=%d", dark, width), func(t *testing.T) {
 				app := testApp(t, "default")
-				app.palette = design.Palette("rcode", dark)
+				app.palette = design.Palette("gcode", dark)
 				source := "| Column 1 | Column 2 | Column 3 | Column 4 | Column 5 |\n|---|---|---|---|---|\n"
 				source += strings.Repeat("| long-cell-abcdefghijklmnopqrstuvwxyz | first | second | third | long-cell-abcdefghijklmnopqrstuvwxyz |\n", 24)
 				message := contracts.Message{ID: "user-table", SessionID: app.sessionID, Role: "user",
@@ -124,7 +124,7 @@ func TestTranscriptTableNativeActionsAndPreview(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(map[bool]string{false: "light", true: "dark"}[dark], func(t *testing.T) {
 			app := testApp(t, "default")
-			app.palette = design.Palette("rcode", dark)
+			app.palette = design.Palette("gcode", dark)
 			export := filepath.Join(t.TempDir(), "table.png")
 			app.chooseTableExportPath = func() (string, error) { return export, nil }
 			language := "en"
@@ -261,7 +261,7 @@ func TestTranscriptTableColumnsFollowPanelWidthOnFirstFrame(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(fmt.Sprintf("dark=%t", dark), func(t *testing.T) {
 			app := testApp(t, "default")
-			app.palette = design.Palette("rcode", dark)
+			app.palette = design.Palette("gcode", dark)
 			layout := transcriptRowLayout{width: 736, padding: 24, viewport: 900}
 			mount := 0
 			tt := ui.NewTester(func(c *ui.Context) {
@@ -295,7 +295,7 @@ func TestTranscriptTableColumnsFollowPanelWidthOnFirstFrame(t *testing.T) {
 
 func TestTranscriptTablePNGContainsRowsAndColumnsOutsideViewport(t *testing.T) {
 	app := testApp(t, "default")
-	app.palette = design.Palette("rcode", true)
+	app.palette = design.Palette("gcode", true)
 	source := "| Heading | Second | Third |\n|---|---|---|\n"
 	for i := 0; i < 80; i++ {
 		source += fmt.Sprintf("| Row %03d | Side text abcdefghijklmnopqrstuvwxyz | Right column %03d |\n", i, i)
@@ -326,7 +326,7 @@ func TestTranscriptTablePNGContainsRowsAndColumnsOutsideViewport(t *testing.T) {
 
 func TestTranscriptWideTableScrollAndPreviewHeader(t *testing.T) {
 	app := testApp(t, "default")
-	app.palette = design.Palette("rcode-light", false)
+	app.palette = design.Palette("gcode-light", false)
 	source := "| Column 1 | Column 2 | Column 3 | Column 4 | Column 5 |\n|---|---|---|---|---|\n"
 	for i := 0; i < 24; i++ {
 		source += "| long-cell-abcdefghijklmnopqrstuvwxyz | first | second | third | long-cell-abcdefghijklmnopqrstuvwxyz |\n"
@@ -399,7 +399,7 @@ func TestTranscriptWideTableScrollAndPreviewHeader(t *testing.T) {
 
 func TestTranscriptTableStreamingAndWidthAllocation(t *testing.T) {
 	app := testApp(t, "default")
-	app.palette = design.Palette("rcode-light", false)
+	app.palette = design.Palette("gcode-light", false)
 	source := "| A | B |\n|---|---|\n| value | data |"
 	tt := ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(app.palette.UI())
@@ -428,7 +428,7 @@ func TestTranscriptTableStreamingAndWidthAllocation(t *testing.T) {
 
 func writeTranscriptTableEvidence(t *testing.T, tt *ui.Tester, name string) {
 	t.Helper()
-	dir := os.Getenv("RCODE_TABLE_EVIDENCE")
+	dir := os.Getenv("GCODE_TABLE_EVIDENCE")
 	if dir == "" {
 		return
 	}

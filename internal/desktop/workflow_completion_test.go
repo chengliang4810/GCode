@@ -40,7 +40,7 @@ func completionRun(status string) contracts.WorkflowRun {
 func completionApp(t *testing.T, run contracts.WorkflowRun) *App {
 	t.Helper()
 	app := testApp(t, "default")
-	app.palette = design.Palette("rcode-dark", true)
+	app.palette = design.Palette("gcode-dark", true)
 	app.state.WorkflowRuns = []contracts.WorkflowRun{run}
 	app.state.Sessions = append(app.state.Sessions,
 		contracts.Session{ID: "actor-1", ParentRunID: run.ID, Title: "Reviewer", ProjectID: ""})
@@ -80,7 +80,7 @@ func TestWorkflowCompletionHeaderKeepsNameAtNarrowLargeFont(t *testing.T) {
 	for _, mode := range []string{"light", "dark"} {
 		t.Run(mode, func(t *testing.T) {
 			a := completionApp(t, completionRun(contracts.WorkflowStatusCompleted))
-			a.palette = design.Palette("rcode-"+mode, mode == "dark")
+			a.palette = design.Palette("gcode-"+mode, mode == "dark")
 			view := ui.NewTester(func(c *ui.Context) {
 				theme := a.palette.UI()
 				theme.FontSize = 20
@@ -231,7 +231,7 @@ func TestWorkflowCompletionMarkdownStaysInsidePreview(t *testing.T) {
 			run.Artifacts[0].Content = "## Report heading\n\n" +
 				strings.Repeat("Report detail.\n\n", 13)
 			app := completionApp(t, run)
-			app.palette = design.Palette("rcode", dark)
+			app.palette = design.Palette("gcode", dark)
 			tt := ui.NewTester(func(c *ui.Context) {
 				c.SetTheme(app.palette.UI())
 				app.prepareTranscriptMarkdown(c)

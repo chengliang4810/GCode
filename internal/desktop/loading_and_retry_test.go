@@ -79,7 +79,7 @@ func TestRetryFooterDispatchesRetryForFailedReply(t *testing.T) {
 	for _, status := range []string{runStatusFailed, runStatusInterrupted} {
 		t.Run(status, func(t *testing.T) {
 			a, recorder, message := retryFixture(t, status)
-			a.palette = design.Palette("rcode-light", false)
+			a.palette = design.Palette("gcode-light", false)
 			tt := transcriptTester(t, a, &message, 760, 900, false)
 			if _, ok := tt.Find("Retry response"); !ok {
 				t.Fatalf("a %s reply has no retry action: %v", status, tt.Texts())
@@ -100,7 +100,7 @@ func TestRetryFooterDispatchesRetryForFailedReply(t *testing.T) {
 // A completed reply keeps the footer it always had: copy and the date.
 func TestRetryFooterAbsentForCompletedReply(t *testing.T) {
 	a, recorder, message := retryFixture(t, "completed")
-	a.palette = design.Palette("rcode-light", false)
+	a.palette = design.Palette("gcode-light", false)
 	tt := transcriptTester(t, a, &message, 760, 900, false)
 	if tt.HasText("Retry response") {
 		t.Fatal("a completed reply offers a retry")
@@ -118,7 +118,7 @@ func TestRetryFooterAbsentForCompletedReply(t *testing.T) {
 func TestStoppingLabelReflectsPendingStop(t *testing.T) {
 	a := testApp(t, "transcript")
 	a.selectSession("chat-0")
-	a.palette = design.Palette("rcode-light", false)
+	a.palette = design.Palette("gcode-light", false)
 	for i := range a.state.Sessions {
 		if a.state.Sessions[i].ID == a.sessionID {
 			a.state.Sessions[i].Status = contracts.Working

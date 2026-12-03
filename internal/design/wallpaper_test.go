@@ -8,7 +8,7 @@ import (
 func TestWallpaperPaletteKeepsReadableAccentAndRestoresWithoutSample(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(map[bool]string{false: "light", true: "dark"}[dark], func(t *testing.T) {
-			base := ApplyAccent(Palette("rcode", dark), "blue")
+			base := ApplyAccent(Palette("gcode", dark), "blue")
 			unchanged := ApplyWallpaperColors(base, color.NRGBA{})
 			if unchanged.Accent != base.Accent || unchanged.Background != base.Background {
 				t.Fatal("missing wallpaper changed selected theme")

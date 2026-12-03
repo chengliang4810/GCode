@@ -23,7 +23,7 @@ func TestProjectSelectSearchKeyboardAndFixedActions(t *testing.T) {
 			a.state.Projects[16].Name = "中文项目"
 			a.projectID, a.draft = "0", "Keep this draft"
 			tt := ui.NewTester(func(c *ui.Context) {
-				a.palette = design.Palette("rcode-"+appearance, appearance == "dark")
+				a.palette = design.Palette("gcode-"+appearance, appearance == "dark")
 				c.SetTheme(a.palette.UI())
 				c.DisableAnimations()
 				design.ApplyReferenceTypography(c)

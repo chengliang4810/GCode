@@ -13,7 +13,7 @@ import (
 func TestAppearanceReasoningThemeSelectionPersists(t *testing.T) {
 	app, backend := settingsTestApp(t)
 	app.section = "Appearance"
-	app.palette = design.Palette("rcode-dark", true)
+	app.palette = design.Palette("gcode-dark", true)
 	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(app.palette.UI()); app.settingsView(c) }, 1000, 1400)
 	if !tt.HasText("Reasoning theme") {
 		t.Fatal("appearance page lost the reasoning theme row")
@@ -80,7 +80,7 @@ func TestAppearanceReasoningThemeChineseNarrowPage(t *testing.T) {
 }
 
 func TestEffortSwatchUsesSharedGeometryAndPreset(t *testing.T) {
-	theme := design.Palette("rcode-dark", true)
+	theme := design.Palette("gcode-dark", true)
 	effort := design.EffortPaletteFor(contracts.EffortThemeAurora, theme)
 	tt := ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(theme.UI())
@@ -104,7 +104,7 @@ func TestEffortSwatchUsesSharedGeometryAndPreset(t *testing.T) {
 }
 
 func TestReasoningSliderPainterUsesSelectedEffortPalette(t *testing.T) {
-	theme := design.Palette("rcode-dark", true)
+	theme := design.Palette("gcode-dark", true)
 	for _, preset := range []contracts.EffortTheme{contracts.EffortThemePurple, contracts.EffortThemeGold, contracts.EffortThemeAurora} {
 		t.Run(string(preset), func(t *testing.T) {
 			effort := design.EffortPaletteFor(preset, theme)

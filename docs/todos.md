@@ -1,6 +1,6 @@
 # 待办与目标附着面板
 
-本轮按 `D:/projects/RCode` 的实际源码复刻布局和交互，参考提交为
+本轮按 `D:/projects/GCode` 的实际源码复刻布局和交互，参考提交为
 `e8399dc38ee669e60e8b87916a0bfd8f580270b6`。只读核对了
 `crates/ui/src/todo_panel.rs`、`composer/goal.rs`、`composer/attached.rs`、
 `shell/goal_panel.rs` 以及 `composer.rs` 的分层装配，并查看原版已有的
@@ -76,7 +76,7 @@ GCode 已有的验证中、预算耗尽状态继续保留。Token、预算、未
 
 ## 文档修正与验收边界
 
-上一轮只把工具接到了正文里的列表，并未复刻 RCode 的附着面板；旧版 `todos.md`
+上一轮只把工具接到了正文里的列表，并未复刻 GCode 的附着面板；旧版 `todos.md`
 对此写成「每次更新在时间线上显示列表」，现已撤掉该行为与说明。
 `goals.md` 先前的「聊天上方展开详情」同步更新为底部目标栏和右侧编辑页。
 

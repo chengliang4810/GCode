@@ -2877,7 +2877,7 @@
       "sha256": "5eba164c0977268ddae33bbbeed7c48bc88eec41dc9080915bbaef66cba44041"
     },
     {
-      "path": "icons/rcode-logo.svg",
+      "path": "icons/gcode-logo.svg",
       "source": "crates/ui/assets/icons/zeron-logo.svg",
       "bytes": 1982,
       "sha256": "ebe6d980be6c76503c18d99f2c9e7ceba9ffb695fab72d0f75a45d9bcb69ce8a"

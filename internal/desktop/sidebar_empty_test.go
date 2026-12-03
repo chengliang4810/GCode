@@ -49,7 +49,7 @@ func TestSidebarEmptyProjectsAndConversationEntry(t *testing.T) {
 						t.Fatalf("project empty state gap=%g", gap)
 					}
 
-					if dir := os.Getenv("RCODE_SIDEBAR_EVIDENCE"); dir != "" && scenario == "empty" {
+					if dir := os.Getenv("GCODE_SIDEBAR_EVIDENCE"); dir != "" && scenario == "empty" {
 						if err := os.MkdirAll(dir, 0755); err != nil {
 							t.Fatal(err)
 						}

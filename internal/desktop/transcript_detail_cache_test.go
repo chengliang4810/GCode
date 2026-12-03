@@ -12,7 +12,7 @@ import (
 
 func TestActivityDetailTenThousandLinesShapesOnlyVisibleRows(t *testing.T) {
 	a := testApp(t, "default")
-	a.palette = design.Palette("rcode", false)
+	a.palette = design.Palette("gcode", false)
 	var text strings.Builder
 	for i := range 10000 {
 		fmt.Fprintf(&text, "%05d\n", i)
@@ -92,7 +92,7 @@ func TestActivityDetailsCacheInvalidatesSourceAndFontWithoutCrossingSessions(t *
 
 func TestActivityDetailWidthsPreserveUnicodeMixedStylesAndHorizontalTail(t *testing.T) {
 	a := testApp(t, "default")
-	a.palette = design.Palette("rcode", false)
+	a.palette = design.Palette("gcode", false)
 	source := "**WWW mixed bold** 普通 中文 e\u0301 👩‍💻\n\n" + strings.Repeat("宽", 96)
 	block := contracts.Block{ID: "mixed-width", Kind: "reasoning", Text: source}
 	var exact float32

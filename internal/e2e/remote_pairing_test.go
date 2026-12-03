@@ -17,16 +17,16 @@ import (
 
 // 真实宿主 + 真实桌面 UI + 真实供应商。需要：
 //
-//	RCODE_E2E_REMOTE_URL   桌面要连的宿主地址（例如带证书指纹的 HTTPS 地址）
-//	RCODE_E2E_REMOTE_CODE  宿主为本次测试生成的一次性配对码
+//	GCODE_E2E_REMOTE_URL   桌面要连的宿主地址（例如带证书指纹的 HTTPS 地址）
+//	GCODE_E2E_REMOTE_CODE  宿主为本次测试生成的一次性配对码
 //
 // 断言分两层：界面（真人看得见的）与宿主快照（独立客户端直查，证明这次操作到达宿主）。
 // 只有这样才算"桌面真的连上了真实宿主"，而不是界面自己演了一遍。
 func TestDesktopRemotePairingAndConversation(t *testing.T) {
-	url := strings.TrimSpace(os.Getenv("RCODE_E2E_REMOTE_URL"))
-	code := strings.TrimSpace(os.Getenv("RCODE_E2E_REMOTE_CODE"))
+	url := strings.TrimSpace(os.Getenv("GCODE_E2E_REMOTE_URL"))
+	code := strings.TrimSpace(os.Getenv("GCODE_E2E_REMOTE_CODE"))
 	if url == "" || code == "" {
-		t.Skip("RCODE_E2E_REMOTE_URL and RCODE_E2E_REMOTE_CODE are required for the live desktop run")
+		t.Skip("GCODE_E2E_REMOTE_URL and GCODE_E2E_REMOTE_CODE are required for the live desktop run")
 	}
 	// 断言分三层：宿主出现**新的会话 id**（id 集合差，不受别处新增干扰）→ 该会话的
 	// assistant 正文非空（真实供应商回复真的落盘）→ 界面上出现回复气泡。

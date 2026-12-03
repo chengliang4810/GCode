@@ -8,7 +8,7 @@ import (
 )
 
 func replica() Config {
-	return Config{Name: "GCode", Identifier: "dev.gcode.rcode", Version: "0.1.0"}
+	return Config{Name: "GCode", Identifier: "dev.gcode.gcode", Version: "0.1.0"}
 }
 
 func TestExternalNamesDoNotRenameExecutable(t *testing.T) {

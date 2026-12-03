@@ -66,7 +66,7 @@ func TestTranscriptListBuildsOnlyTheRowsInView(t *testing.T) {
 		blocks = append(blocks, contracts.Block{ID: fmt.Sprintf("b%02d", i), Kind: "text", Text: fmt.Sprintf("Paragraph %02d of the reply", i)})
 	}
 	a.state.Messages[a.sessionID] = []contracts.Message{{ID: "long", SessionID: a.sessionID, Role: "assistant", Blocks: blocks}}
-	a.palette = design.Palette("rcode", false)
+	a.palette = design.Palette("gcode", false)
 	tt := ui.NewTester(func(c *ui.Context) {
 		c.DisableAnimations()
 		c.SetTheme(a.palette.UI())
@@ -100,7 +100,7 @@ func TestTranscriptSelectionCopiesAfterItsRowsScrollOut(t *testing.T) {
 		blocks = append(blocks, contracts.Block{ID: fmt.Sprintf("b%02d", i), Kind: "text", Text: fmt.Sprintf("Paragraph %02d of the reply", i)})
 	}
 	a.state.Messages[a.sessionID] = []contracts.Message{{ID: "long", SessionID: a.sessionID, Role: "assistant", Blocks: blocks}}
-	a.palette = design.Palette("rcode", false)
+	a.palette = design.Palette("gcode", false)
 	tt := ui.NewTester(func(c *ui.Context) {
 		c.DisableAnimations()
 		c.SetTheme(a.palette.UI())
@@ -142,7 +142,7 @@ func TestTranscriptFooterFollowsTheMessageRows(t *testing.T) {
 		{ID: "b2", Kind: "text", Text: "Second block of the reply"},
 		{ID: "b3", Kind: "text", Text: "Third block of the reply"},
 	}}}
-	a.palette = design.Palette("rcode", false)
+	a.palette = design.Palette("gcode", false)
 	tt := ui.NewTester(func(c *ui.Context) {
 		c.DisableAnimations()
 		c.SetTheme(a.palette.UI())

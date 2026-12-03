@@ -57,7 +57,7 @@ func TestFooterContextDetailsKeepUnknownZeroAndOverCapacity(t *testing.T) {
 			t.Errorf("details = %q, want %q", got, tc.want)
 		}
 	}
-	p := design.Palette("rcode-dark", true)
+	p := design.Palette("gcode-dark", true)
 	for _, tc := range []struct {
 		fraction float64
 		account  bool
@@ -87,7 +87,7 @@ func footerUsageTester(t *testing.T, usage contracts.ContextUsage) (*App, *ui.Te
 	a.state.ContextUsage[a.sessionID] = usage
 	a.footerUsage = composerUsageState{session: a.sessionID, target: "local", provider: provider, loaded: true}
 	tt := ui.NewTester(func(c *ui.Context) {
-		a.palette = design.Palette("rcode-dark", true)
+		a.palette = design.Palette("gcode-dark", true)
 		c.SetTheme(a.palette.UI())
 		c.Root().Font("Geist").FontSize(13).TextColor(a.palette.Text)
 		design.ApplyReferenceTypography(c)

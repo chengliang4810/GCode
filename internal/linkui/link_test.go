@@ -17,7 +17,7 @@ import (
 
 func linkTester(d Destination, cfg *Config, dark bool) *ui.Tester {
 	return ui.NewTester(func(c *ui.Context) {
-		c.SetTheme(design.Palette("rcode", dark).UI())
+		c.SetTheme(design.Palette("gcode", dark).UI())
 		ui.Column(c).Fill().Padding(24).Background(c.Theme().Background).Selectable().Children(func() {
 			ui.RichText(c).Children(func() {
 				ui.Text(c, "Read ")
@@ -275,7 +275,7 @@ func TestLinkTooltipThemeFontAndNarrowWindow(t *testing.T) {
 		for _, width := range []int{260, 420} {
 			var previousHeight float32
 			for _, fontSize := range []float32{14, 20} {
-				theme := design.Palette("rcode", dark).UI()
+				theme := design.Palette("gcode", dark).UI()
 				theme.FontSize = fontSize
 				d := Destination{Raw: "https://example.com/guide", Kind: linktarget.Web}
 				tt := ui.NewTester(func(c *ui.Context) {
@@ -315,7 +315,7 @@ func TestLinkTooltipThemeFontAndNarrowWindow(t *testing.T) {
 
 func writeEvidence(t *testing.T, tt *ui.Tester, name string) {
 	t.Helper()
-	directory := os.Getenv("RCODE_LINK_EVIDENCE")
+	directory := os.Getenv("GCODE_LINK_EVIDENCE")
 	if directory == "" {
 		return
 	}

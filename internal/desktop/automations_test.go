@@ -73,9 +73,9 @@ func TestAutomationSettingsInvalidDraftAndRender(t *testing.T) {
 		for _, width := range []int{900, 1320} {
 			t.Run(fmt.Sprintf("%t-%d", dark, width), func(t *testing.T) {
 				app, _ := runtimeSettingsTestApp(t)
-				theme := "rcode-light"
+				theme := "gcode-light"
 				if dark {
-					theme = "rcode-dark"
+					theme = "gcode-dark"
 				}
 				app.palette = design.Palette(theme, dark)
 				app.editAutomation(nil)
@@ -177,9 +177,9 @@ func TestAutomationMasterDetailLayout(t *testing.T) {
 		for _, width := range []int{620, 1100} {
 			t.Run(fmt.Sprintf("%t-%d", dark, width), func(t *testing.T) {
 				app, _ := settingsTestApp(t)
-				theme := "rcode-light"
+				theme := "gcode-light"
 				if dark {
-					theme = "rcode-dark"
+					theme = "gcode-dark"
 				}
 				app.palette = design.Palette(theme, dark)
 				now := time.Now()

@@ -81,7 +81,7 @@ func RunToolSetWithTasks(ctx context.Context, cwd string, options ...RunToolOpti
 			owner.env[key] = value
 		}
 		if option.EnvFile != "" {
-			owner.env["RCODE_SESSION_ENV_FILE"] = option.EnvFile
+			owner.env["GCODE_SESSION_ENV_FILE"] = option.EnvFile
 		}
 		if option.OpenOutput != nil {
 			owner.openOutput = option.OpenOutput

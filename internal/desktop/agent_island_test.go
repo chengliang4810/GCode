@@ -138,9 +138,9 @@ func TestAgentIslandControlsAndRender(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(fmt.Sprint(dark), func(t *testing.T) {
 			app, _ := settingsTestApp(t)
-			theme := "rcode-light"
+			theme := "gcode-light"
 			if dark {
-				theme = "rcode-dark"
+				theme = "gcode-dark"
 			}
 			app.palette = design.Palette(theme, dark)
 			sessionID := app.state.Sessions[0].ID

@@ -61,7 +61,7 @@ func showDesktopNotice(ctx context.Context, notice desktopNotice) error {
 	// Sounds are controlled separately and played even when foreground
 	// banners are disabled. Suppress the system's extra notification sound.
 	return mygo.NewNotification(mygo.NotificationOptions{
-		ID: notice.ID, Group: "rcode-sessions", Title: notice.Title,
+		ID: notice.ID, Group: "gcode-sessions", Title: notice.Title,
 		Body: notice.Body, Silent: true,
 	}).ShowContext(ctx)
 }

@@ -52,7 +52,7 @@ func TestWorkflowRunPaneElapsedTicksWithoutRunUpdates(t *testing.T) {
 		t.Run(fmt.Sprintf("dark=%t", dark), func(t *testing.T) {
 			app := workflowCardApp(t)
 			app.state.Settings.General.Language = "zh-CN"
-			app.palette = design.Palette("rcode", dark)
+			app.palette = design.Palette("gcode", dark)
 			run := workflowCardRun()
 			run.StartedAt = time.Time{}
 			tt := ui.NewTester(func(c *ui.Context) {
@@ -162,9 +162,9 @@ func TestWorkflowRunCardShowsRunFacts(t *testing.T) {
 		for _, width := range []int{900, 1320} {
 			t.Run(fmt.Sprintf("%t-%d", dark, width), func(t *testing.T) {
 				app := workflowCardApp(t)
-				theme := "rcode-light"
+				theme := "gcode-light"
 				if dark {
-					theme = "rcode-dark"
+					theme = "gcode-dark"
 				}
 				app.palette = design.Palette(theme, dark)
 				tt := ui.NewTester(func(c *ui.Context) {
@@ -193,7 +193,7 @@ func TestWorkflowRunCardShowsRunFacts(t *testing.T) {
 
 func TestWorkflowRunPaneShowsPhasesQuestionsAndArtifacts(t *testing.T) {
 	app := workflowCardApp(t)
-	app.palette = design.Palette("rcode-dark", true)
+	app.palette = design.Palette("gcode-dark", true)
 	tt := ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(app.palette.UI())
 		app.workflowRunView(c, "workflow-run-1")
@@ -275,7 +275,7 @@ func TestWorkflowSettingsSheetOnlySendsChangedFields(t *testing.T) {
 // 留白是一座独立的站：它插在所属阶段之后，名字就是留白的标题。
 func TestWorkflowRunCardShowsAHoleStation(t *testing.T) {
 	app := workflowCardApp(t)
-	app.palette = design.Palette("rcode-dark", true)
+	app.palette = design.Palette("gcode-dark", true)
 	run := workflowCardRun()
 	run.Holes = []contracts.WorkflowHole{{
 		ID: "h-1", RunID: run.ID, PhaseID: "phase-1", Title: "Missing target", Status: contracts.WorkflowHoleWaiting,
@@ -298,7 +298,7 @@ func TestWorkflowRunCardShowsAHoleStation(t *testing.T) {
 // 留白芯片点开的是这次运行：补全由主代理写代码，用户在这里看不到输入框。
 func TestWorkflowHolesChipOpensTheRun(t *testing.T) {
 	app := workflowCardApp(t)
-	app.palette = design.Palette("rcode-dark", true)
+	app.palette = design.Palette("gcode-dark", true)
 	tt := ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(app.palette.UI())
 		ui.Column(c).Fill().Gap(8).Children(func() {
@@ -317,7 +317,7 @@ func TestWorkflowHolesChipOpensTheRun(t *testing.T) {
 // 详情页分得清等着补全的留白和已经补上的留白。
 func TestWorkflowRunPaneSeparatesFilledHoles(t *testing.T) {
 	app := workflowCardApp(t)
-	app.palette = design.Palette("rcode-dark", true)
+	app.palette = design.Palette("gcode-dark", true)
 	run := workflowCardRun()
 	run.Holes = []contracts.WorkflowHole{
 		{ID: "h-1", RunID: run.ID, PhaseID: "phase-1", Title: "Missing target", Status: contracts.WorkflowHoleWaiting},

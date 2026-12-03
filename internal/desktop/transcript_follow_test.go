@@ -66,7 +66,7 @@ func TestTranscriptStreamingKeepsHistoryAnchor(t *testing.T) {
 				a.selectSession("chat-0")
 				a.state.Settings.Appearance.ReduceMotion = true
 				a.expanded["session-info-user"], a.expanded["session-info"] = true, false
-				a.palette = design.Palette("rcode", dark)
+				a.palette = design.Palette("gcode", dark)
 				history := railFixtureMessages(32)
 				reply := &history[len(history)-1]
 				reply.Blocks = []contracts.Block{{ID: "active-text", Kind: "text", Text: "FINAL REPLY"}}

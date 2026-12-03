@@ -161,7 +161,7 @@ func TestComposerCompactHasNoVerticalOverflow(t *testing.T) {
 		for _, size := range []float32{12, 14, 16, 18, 20} {
 			t.Run(strconv.FormatBool(dark)+"/"+strconv.Itoa(int(size)), func(t *testing.T) {
 				a := testApp(t, "default")
-				a.palette = design.Palette("rcode", dark)
+				a.palette = design.Palette("gcode", dark)
 				var surface ui.Rect
 				var actionSpace float32
 				tt := ui.NewTester(func(c *ui.Context) {
