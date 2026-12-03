@@ -87,6 +87,11 @@ ownership survive a host restart. An existing conversation keeps its own checkou
 when a later send carries a draft checkout choice. Duplicate accepted request IDs
 do not create additional worktrees.
 
+A residual directory also counts as removed when its `.git` is absent and the
+project's Git registry confirms both its worktree entry and recorded branch have
+been deleted. Residual files are retained; a registered worktree, surviving branch,
+permission failure or replacement Git repository does not meet this condition.
+
 When a bound worktree has been removed externally, opening its conversation
 retains the last execution path, branch and source context and marks the worktree
 as removed. Viewing history never rebinds it. The next independently accepted

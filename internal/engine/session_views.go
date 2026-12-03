@@ -39,7 +39,7 @@ func (e *Engine) prepareSessionView(ctx context.Context, ids []string) error {
 			e.mu.Unlock()
 			return err
 		}
-		e.refreshViewedWorkspace(id)
+		e.refreshViewedWorkspace(ctx, id)
 	}
 	return nil
 }

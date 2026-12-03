@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"gcode/internal/contracts"
 )
@@ -16,7 +18,7 @@ func linkedSessionWorkspace(session contracts.Session, project contracts.Project
 
 // Views observe availability without changing the last execution location.
 // Run preparation owns rebinding; the client never probes host paths itself.
-func (e *Engine) refreshViewedWorkspace(id string) {
+func (e *Engine) refreshViewedWorkspace(ctx context.Context, id string) {
 	e.mu.Lock()
 	index := e.sessionIndex(id)
 	if index < 0 {
@@ -24,12 +26,21 @@ func (e *Engine) refreshViewedWorkspace(id string) {
 		return
 	}
 	session := e.state.Sessions[index]
+	var project contracts.Project
+	for _, candidate := range e.state.Projects {
+		if candidate.ID == session.ProjectID {
+			project = candidate
+			break
+		}
+	}
 	e.mu.Unlock()
 	if session.WorktreeID == "" || session.CWD == "" {
 		return
 	}
-	_, err := os.Stat(session.CWD)
-	missing := errors.Is(err, os.ErrNotExist)
+	missing, err := sessionWorkspaceRemoved(ctx, session, project)
+	if err != nil {
+		return
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	index = e.sessionIndex(id)
@@ -37,6 +48,48 @@ func (e *Engine) refreshViewedWorkspace(id string) {
 		e.state.Sessions[index].WorktreeID == session.WorktreeID {
 		e.state.Sessions[index].WorktreeMissing = missing
 	}
+}
+
+// A leftover folder is not a checkout. Treat it as removed only when Git
+// confirms both its worktree registration and recorded branch are gone.
+func sessionWorkspaceRemoved(ctx context.Context, session contracts.Session, project contracts.Project) (bool, error) {
+	info, err := os.Stat(session.CWD)
+	if errors.Is(err, os.ErrNotExist) {
+		return true, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("session worktree: %w", err)
+	}
+	if !info.IsDir() {
+		return false, errors.New("session worktree path is no longer a directory")
+	}
+	if !linkedSessionWorkspace(session, project) {
+		return false, nil
+	}
+	if _, err := os.Lstat(filepath.Join(session.CWD, ".git")); err == nil {
+		return false, nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return false, fmt.Errorf("session worktree metadata: %w", err)
+	}
+	probe, cancel := context.WithTimeout(ctx, runSourceTimeout)
+	defer cancel()
+	trees, err := gitOutput(probe, project.Path, "worktree", "list", "--porcelain", "-z")
+	if err != nil {
+		return false, err
+	}
+	for _, field := range strings.Split(trees, "\x00") {
+		if path, ok := strings.CutPrefix(field, "worktree "); ok && sameCheckoutPath(path, session.CWD) {
+			return false, nil
+		}
+	}
+	if session.Branch == "" {
+		return false, nil
+	}
+	_, err = gitOutput(probe, project.Path, "show-ref", "--verify", "--quiet", "refs/heads/"+session.Branch)
+	if gitSourceExitOne(err) {
+		return true, nil
+	}
+	return false, err
 }
 
 // Prepare outside the state view lock before loading instructions, hooks or tools.
@@ -48,11 +101,11 @@ func prepareSessionWorkspace(ctx context.Context, session contracts.Session, pro
 	if !linkedSessionWorkspace(session, project) {
 		return session, nil
 	}
-	info, err := os.Stat(session.CWD)
-	if err == nil {
-		if !info.IsDir() {
-			return session, errors.New("session worktree path is no longer a directory")
-		}
+	removed, err := sessionWorkspaceRemoved(ctx, session, project)
+	if err != nil {
+		return session, err
+	}
+	if !removed {
 		probe, cancel := context.WithTimeout(ctx, runSourceTimeout)
 		defer cancel()
 		repo, err := inspectRunSource(probe, session.CWD)
@@ -75,8 +128,8 @@ func prepareSessionWorkspace(ctx context.Context, session contracts.Session, pro
 		}
 		return session, nil
 	}
-	if !errors.Is(err, os.ErrNotExist) || !allowMove {
-		return session, fmt.Errorf("session worktree: %w", err)
+	if !allowMove {
+		return session, errors.New("session worktree has been removed")
 	}
 	probe, cancel := context.WithTimeout(ctx, runSourceTimeout)
 	defer cancel()

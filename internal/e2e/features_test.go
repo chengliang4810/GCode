@@ -173,6 +173,12 @@ func TestDesktopLocalNamingAndWorktree(t *testing.T) {
 	}
 	git("worktree", "remove", accepted.CWD)
 	git("branch", "-D", accepted.Branch)
+	if err := os.MkdirAll(filepath.Join(accepted.CWD, "output"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(accepted.CWD, "output", "retained.txt"), []byte("retained evidence"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	git("switch", "-c", "project-next-task")
 	resumed := startApp(t, binary, artifacts, "removed-worktree", data, "--local")
 	resumed.act("back-to-conversations", "press", "")

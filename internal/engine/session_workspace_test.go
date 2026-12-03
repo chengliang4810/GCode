@@ -61,6 +61,14 @@ func TestRemovedWorktreeReturnsOnNextTask(t *testing.T) {
 	core.mu.Unlock()
 	runGitTest(t, repository, "worktree", "remove", original.CWD)
 	runGitTest(t, repository, "branch", "-D", original.Branch)
+	// External cleanup can remove Git metadata while retaining generated files.
+	if err := os.MkdirAll(filepath.Join(original.CWD, "output"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	residual := filepath.Join(original.CWD, "output", "evidence.txt")
+	if err := os.WriteFile(residual, []byte("keep evidence"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	historical, err := core.Snapshot(t.Context(), original.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -133,8 +141,11 @@ func TestRemovedWorktreeReturnsOnNextTask(t *testing.T) {
 	if err != nil || string(data) != "main workspace" {
 		t.Fatalf("tool used wrong workspace: %q %v", data, err)
 	}
-	if _, err := os.Stat(original.CWD); !os.IsNotExist(err) {
-		t.Fatal("removed worktree was recreated")
+	if content, err := os.ReadFile(residual); err != nil || string(content) != "keep evidence" {
+		t.Fatal("residual files were changed")
+	}
+	if _, err := os.Stat(filepath.Join(original.CWD, ".git")); !os.IsNotExist(err) {
+		t.Fatal("removed Git metadata was recreated")
 	}
 	if len(after.Messages[original.ID]) < 4 {
 		t.Fatal("historical conversation was lost")
