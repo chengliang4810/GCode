@@ -10,6 +10,7 @@ import (
 	"gcode/internal/assets"
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"gcode/internal/i18n"
 	localize "gcode/internal/i18n/view"
 	"github.com/egoist/mygo"
@@ -245,7 +246,7 @@ func (a *App) menuPanelView(c *ui.Context) {
 			})
 		})
 		ui.Row(c).FillWidth().Gap(8).Children(func() {
-			buttonWithIcon(c.Key("menubar-open-app"), tr(c, "Open GCode"), "action-play", buttonSecondary).Grow(1).OnClick(func() { a.menuPanelNavigate("") })
+			buttonWithIcon(c.Key("menubar-open-app"), tr(c, "Open GCode"), "action-play", designsystem.ButtonSecondary).Grow(1).OnClick(func() { a.menuPanelNavigate("") })
 			iconButton(c.Key("menubar-settings"), "settings", tr(c, "Menu bar settings")).OnClick(func() { a.menuPanelNavigate("settings/Usage statistics") })
 		})
 	})

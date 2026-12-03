@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"gcode/internal/contracts"
+	"gcode/internal/designsystem"
 )
 
 func (a *App) worktreeBranchPrefixSetting(c *ui.Context) {
@@ -40,7 +41,7 @@ func (a *App) worktreeBranchPrefixSetting(c *ui.Context) {
 				a.saveSettings()
 			}
 		}
-		input := controlTextInput(c.Key(key+"-input"), &draft.text).
+		input := designsystem.TextInput(c.Key(key+"-input"), &draft.text).
 			Label(tr(c, "Edit worktree branch prefix")).Placeholder(contracts.DefaultWorktreeBranchPrefix).FillWidth()
 		a.settingsInputCommit(input, commit).OnSubmit(commit)
 	})
@@ -71,7 +72,7 @@ func (a *App) settingsPositiveInteger(c *ui.Context, key, label string, value in
 				save(number)
 			}
 		}
-		input := controlTextInput(c.Key(key+"-input"), &draft.text).FillWidth().Label(tr(c, label))
+		input := designsystem.TextInput(c.Key(key+"-input"), &draft.text).FillWidth().Label(tr(c, label))
 		a.settingsInputCommit(input, commit).OnSubmit(commit)
 	})
 }

@@ -5,6 +5,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"gcode/internal/workflow"
 	"github.com/egoist/mygo/ui"
 )
@@ -50,7 +51,7 @@ func (a *App) workflowSettingsPopover(c *ui.Context, anchor ui.Element, run cont
 			ui.Text(c, tr(c, "Max concurrency")).FillWidth().FontWeight(500)
 			ui.Text(c, tr(c, "The limit only has a lower bound of one.")).FillWidth().
 				FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).Wrap()
-			controlTextInput(c.Key("workflow-settings-concurrency:"+run.ID), &state.concurrencyText).
+			designsystem.TextInput(c.Key("workflow-settings-concurrency:"+run.ID), &state.concurrencyText).
 				FillWidth().Placeholder(strconv.Itoa(state.concurrency)).
 				Label(tr(c, "Max concurrency"))
 			if consequence := a.workflowSettingsConsequence(run, state); consequence != "" {
@@ -97,16 +98,16 @@ func (a *App) workflowModelChoices(c *ui.Context, key, sessionModel string, curr
 			choices[0].label = sessionLabel + " (" + modelLabel + ")"
 		}
 	}
-	selectModel := controlSelect(c.Key(key), current)
+	selectModel := designsystem.Select(c.Key(key), current)
 	selectModel.Trigger.FillWidth().Label(tr(c, "Instance model")).Value(label).OnChange(func() { pick(*current) }).Children(func() {
 		ui.Text(c, label).Grow(1).MinWidth(0).SingleLine()
 		icon(c, "alt-arrow-down", 13)
 	})
 	selectModel.Popup(func(panel ui.Element) {
-		controlSelectPopup(c, panel).Children(func() {
+		designsystem.SelectPopup(c, panel).Children(func() {
 			ui.Scroll(c.Key("models-scroll")).MaxHeight(240).Children(func() {
 				for _, choice := range choices {
-					controlSelectItem(c, selectModel.Item(choice.value)).Label(choice.label).Children(func() {
+					designsystem.SelectItem(c, selectModel.Item(choice.value)).Label(choice.label).Children(func() {
 						ui.Text(c, choice.label).Grow(1).MinWidth(0).SingleLine()
 						if *current == choice.value {
 							icon(c, "check", 13)

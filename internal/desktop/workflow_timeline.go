@@ -6,6 +6,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"gcode/internal/workflow"
 	"github.com/egoist/mygo/ui"
 )
@@ -161,7 +162,7 @@ func (a *App) workflowTimelineScrollbar(c *ui.Context, view workflow.RunView, st
 		return
 	}
 	*position = float64(state.X)
-	controlHorizontalScrollbar(c.Key("workflow-timeline-scrollbar:"+view.RunID), position, state.MaxX, viewport).
+	designsystem.HorizontalScrollbar(c.Key("workflow-timeline-scrollbar:"+view.RunID), position, state.MaxX, viewport).
 		FillWidth().MinWidth(0).Label(tr(c, "Scroll the workflow stages")).OnChange(func() {
 		state.X = float32(*position)
 	})

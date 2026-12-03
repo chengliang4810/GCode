@@ -8,6 +8,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"gcode/internal/i18n"
 	"github.com/egoist/mygo/ui"
 )
@@ -393,7 +394,7 @@ func (a *App) teamWorkspaceMembers(c *ui.Context, run contracts.TeamRun) {
 		for _, member := range run.Members {
 			member := member
 			status := teamMemberStatusForRun(run, member)
-			row := controlRowButton(c.Key("team-member-row:" + member.ID)).FillWidth().Label(member.Name).Gap(8)
+			row := designsystem.TeamMemberRow(c.Key("team-member-row:" + member.ID)).FillWidth().Label(member.Name)
 			if member.SessionID != "" {
 				row.OnClick(func() { a.workspace.OpenSession(member.SessionID) })
 			}
@@ -462,7 +463,7 @@ func (a *App) teamResolveDialog(c *ui.Context) {
 	}
 	a.settingsEditorDialog(c, "team-resolve-dialog", "Review team result", &state.resolveOpen, false, 560, "", func() {
 		ui.Text(c, tr(c, "Provide the verified result before completing this tool call.")).FillWidth().Wrap().TextColor(a.palette.Muted)
-		controlTextArea(c.Key("team-resolve-result"), &state.resolveText).Label(tr(c, "Result")).Placeholder(tr(c, "What was verified?")).Height(120)
+		designsystem.TextArea(c.Key("team-resolve-result"), &state.resolveText).Label(tr(c, "Result")).Placeholder(tr(c, "What was verified?")).Height(120)
 	}, func() {
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(8).Children(func() {
 			textButton(c.Key("team-resolve-cancel"), tr(c, "Cancel")).OnClick(func() { state.resolveOpen = false })
@@ -507,8 +508,8 @@ func (a *App) teamWorkspaceTasks(c *ui.Context, run contracts.TeamRun, draft *te
 		}
 		if teamCanMutate(run) {
 			ui.Column(c.Key("team-task-new:"+run.ID)).FillWidth().Gap(8).Padding(8, 0, 0, 0).Children(func() {
-				controlTextInput(c.Key("team-task-title"), &draft.taskTitle).Label(tr(c, "New task")).Placeholder(tr(c, "Task title"))
-				controlTextArea(c.Key("team-task-description"), &draft.taskDescription).Label(tr(c, "Description")).Placeholder(tr(c, "Optional details")).Height(64)
+				designsystem.TextInput(c.Key("team-task-title"), &draft.taskTitle).Label(tr(c, "New task")).Placeholder(tr(c, "Task title"))
+				designsystem.TextArea(c.Key("team-task-description"), &draft.taskDescription).Label(tr(c, "Description")).Placeholder(tr(c, "Optional details")).Height(64)
 				if len(run.Members) > 0 {
 					options := []settingOption{{value: "", label: "Assign later"}}
 					for _, member := range run.Members {
@@ -645,7 +646,7 @@ func (a *App) teamWorkspaceCommand(c *ui.Context, run contracts.TeamRun, draft *
 			}
 			a.resourceSelect(c, "team-direct-to", "Recipient", &draft.directTo, options)
 		}
-		controlTextArea(c.Key("team-direct-message"), &draft.messageDraft).Label(tr(c, "Instruction")).Placeholder(tr(c, "Tell the team or a member what to do next")).Height(80)
+		designsystem.TextArea(c.Key("team-direct-message"), &draft.messageDraft).Label(tr(c, "Instruction")).Placeholder(tr(c, "Tell the team or a member what to do next")).Height(80)
 		primaryButton(c.Key("team-direct-send"), tr(c, "Send instruction")).Disabled(strings.TrimSpace(draft.messageDraft) == "").OnClick(func() { a.sendTeamMessage(run, draft) })
 	})
 }

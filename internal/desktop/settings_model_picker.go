@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"gcode/internal/contracts"
+	"gcode/internal/designsystem"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -35,7 +36,7 @@ func (a *composerController) chooseSettingsModel(id string) {
 }
 
 func (a *App) renderSettingsModelPicker(c *ui.Context, id string, width float32, picker settingsModelPicker) {
-	trigger := controlSelectButton(c.Key("settings-model-trigger")).Label(picker.label)
+	trigger := designsystem.SelectButton(c.Key("settings-model-trigger")).Label(picker.label)
 	if width > 0 {
 		trigger.Width(width)
 	} else {

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"gcode/internal/contracts"
+	"gcode/internal/designsystem"
 	"gcode/internal/model"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -163,7 +164,7 @@ func (a *App) providerImportDialog(c *ui.Context) {
 	s := &a.providerImport
 	a.settingsDialog(c, "settings-provider-import", "Import provider", &s.open, 680, func() {
 		ui.Column(c.Key("provider-import-fields")).FillWidth().Gap(12).Children(func() {
-			controlTextArea(c.Key("provider-import-json"), &s.text).
+			designsystem.TextArea(c.Key("provider-import-json"), &s.text).
 				FillWidth().Height(320).Label(tr(c, "Provider JSON")).
 				Disabled(s.loading || s.pendingID != "")
 			ui.Text(c, tr(c, "A new provider ID is assigned on import; the API key is stored encrypted.")).
@@ -172,7 +173,7 @@ func (a *App) providerImportDialog(c *ui.Context) {
 				ui.Text(c, s.errorText).TextColor(a.palette.Readable(a.palette.Danger))
 			}
 			ui.Row(c.Key("provider-import-actions")).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-				buttonWithIcon(c.Key("provider-import-file"), tr(c, "Choose file"), "document", buttonSecondary).
+				buttonWithIcon(c.Key("provider-import-file"), tr(c, "Choose file"), "document", designsystem.ButtonSecondary).
 					Disabled(s.loading || s.pendingID != "").OnClick(a.chooseProviderJSON)
 				ui.Spacer(c).Grow(1)
 				textButton(c, tr(c, "Cancel")).OnClick(a.dismissProviderImport)
@@ -290,7 +291,7 @@ func (a *App) providerExportDialog(c *ui.Context) {
 			if state.loading {
 				ui.Text(c, tr(c, "Reading the API key…")).TextColor(a.palette.Muted)
 			} else {
-				controlTextArea(c.Key("provider-export-json"), &state.json).
+				designsystem.TextArea(c.Key("provider-export-json"), &state.json).
 					FillWidth().Height(320).Label(tr(c, "Provider JSON"))
 			}
 			ui.Text(c, tr(c, "This JSON contains the API key in plain text. Keep the file private.")).
@@ -299,7 +300,7 @@ func (a *App) providerExportDialog(c *ui.Context) {
 				ui.Text(c, state.errorText).TextColor(a.palette.Readable(a.palette.Danger))
 			}
 			ui.Row(c.Key("provider-export-actions")).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-				buttonWithIcon(c.Key("provider-export-file"), tr(c, "Save as file"), "floppy-disk", buttonSecondary).
+				buttonWithIcon(c.Key("provider-export-file"), tr(c, "Save as file"), "floppy-disk", designsystem.ButtonSecondary).
 					Disabled(state.loading || state.json == "").OnClick(a.saveProviderExportFile)
 				ui.Spacer(c).Grow(1)
 				textButton(c, tr(c, "Close")).OnClick(a.dismissProviderExport)

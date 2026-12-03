@@ -6,6 +6,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -152,7 +153,7 @@ func (a *App) requestDeviceSwitch(address string) {
 func (a *App) connectionPairingDialog(c *ui.Context, pairing *connectionPairingState) {
 	clipboard := c.Services()
 	a.settingsEditorDialog(c, "connection-pairing-dialog", "Connect to another device", &pairing.open, pairing.busy, 520, pairing.err, func() {
-		controlTextInput(c.Key("pair-address"), &a.runtimeUI.remoteURL).
+		designsystem.TextInput(c.Key("pair-address"), &a.runtimeUI.remoteURL).
 			Label(tr(c, "Device address")).AutoFocus()
 		textButton(c.Key("connection-paste-invite"), tr(c, "Paste pairing link")).Disabled(pairing.busy).OnClick(func() {
 			link, ok := contracts.ParseConnectLink(strings.TrimSpace(clipboard.ReadClipboard()))
@@ -173,13 +174,13 @@ func (a *App) connectionPairingDialog(c *ui.Context, pairing *connectionPairingS
 			ui.Text(c, pairing.inviteName).Wrap()
 		}
 		// 配对码在界面上按密码显示，避免落在截图与录屏证据里。
-		controlTextInput(c.Key("pair-code"), &pairing.code).
+		designsystem.TextInput(c.Key("pair-code"), &pairing.code).
 			Label(tr(c, "Pairing code")).Password()
-		controlTextInput(c.Key("pair-relay-password"), &pairing.relayPassword).Label(tr(c, "Relay password (optional)")).Password()
+		designsystem.TextInput(c.Key("pair-relay-password"), &pairing.relayPassword).Label(tr(c, "Relay password (optional)")).Password()
 		if strings.HasPrefix(a.runtimeUI.remoteURL, "wss://") {
 			ui.Text(c, tr(c, "For an already paired device, leave the pairing code empty to update the relay password.")).TextColor(a.palette.Muted).Wrap()
 		}
-		controlTextInput(c.Key("pair-device-name"), &pairing.name).Label(tr(c, "Device name"))
+		designsystem.TextInput(c.Key("pair-device-name"), &pairing.name).Label(tr(c, "Device name"))
 		ui.Text(c, tr(c, "On the other device, open its sharing window or run gcode-server pair to get a new invitation.")).
 			FontSize(design.TextSize(c, design.TextBase)).LineHeight(1.5).TextColor(a.palette.Muted)
 	}, func() {

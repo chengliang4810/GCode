@@ -8,6 +8,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -123,7 +124,7 @@ func (a *App) pluginAction(c *ui.Context, key, label, kind, id string) {
 
 func (a *App) pluginCatalog(c *ui.Context) {
 	s := &a.capabilityUI.plugins
-	controlTextInput(c.Key("plugin-search"), &s.query).FillWidth().Label(tr(c, "Search plugins")).Placeholder(tr(c, "Search plugins"))
+	designsystem.TextInput(c.Key("plugin-search"), &s.query).FillWidth().Label(tr(c, "Search plugins")).Placeholder(tr(c, "Search plugins"))
 	if s.marketplace != "" && !slices.ContainsFunc(a.state.Plugins.Marketplaces, func(source contracts.PluginMarketplace) bool {
 		return source.ID == s.marketplace
 	}) {
@@ -418,7 +419,7 @@ func (a *App) pluginConfig(c *ui.Context, installed contracts.InstalledPlugin) {
 			}
 			if field.Saved {
 				remove := slices.Contains(s.removeConfig, field.Key)
-				controlCheckbox(c.Key("plugin-config-remove-"+field.Key), &remove, tr(c, "Remove saved value")+" "+label).
+				designsystem.Checkbox(c.Key("plugin-config-remove-"+field.Key), &remove, tr(c, "Remove saved value")+" "+label).
 					OnClick(func() {
 						if remove {
 							s.removeConfig = append(s.removeConfig, field.Key)
@@ -446,7 +447,7 @@ func (a *App) pluginConfig(c *ui.Context, installed contracts.InstalledPlugin) {
 				}
 				a.resourceSelect(c, "plugin-config-"+field.Key, inputLabel, value, options)
 			} else {
-				controlTextInput(c.Key("plugin-config-"+field.Key), value).FillWidth().Label(inputLabel).Placeholder(placeholder)
+				designsystem.TextInput(c.Key("plugin-config-"+field.Key), value).FillWidth().Label(inputLabel).Placeholder(placeholder)
 			}
 		}
 	})

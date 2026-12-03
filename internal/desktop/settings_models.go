@@ -11,6 +11,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"gcode/internal/model"
 	"github.com/egoist/mygo/ui"
 )
@@ -56,9 +57,9 @@ func (a *App) customProviderSettings(c *ui.Context) {
 	ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Justify(ui.End).Margin(8, 0, 0, 0).Children(func() {
 		iconButton(c.Key("refresh-providers"), "refresh", tr(c, "Refresh providers")).Shrink(0).
 			OnClick(func() { a.dispatch(contracts.Command{Kind: "providers.refresh"}) })
-		buttonWithIcon(c.Key("import-provider"), tr(c, "Import provider"), "document", buttonSecondary).Shrink(0).
+		buttonWithIcon(c.Key("import-provider"), tr(c, "Import provider"), "document", designsystem.ButtonSecondary).Shrink(0).
 			Disabled(a.modelSettingsBusy()).OnClick(a.openProviderImport)
-		buttonWithIcon(c.Key("add-provider"), tr(c, "Add provider"), "plus", buttonPrimary).Shrink(0).
+		buttonWithIcon(c.Key("add-provider"), tr(c, "Add provider"), "plus", designsystem.ButtonPrimary).Shrink(0).
 			Disabled(a.modelSettingsBusy()).OnClick(a.addCustomProvider)
 	})
 	if a.modelsUI.reorderError != "" {
@@ -218,7 +219,7 @@ func (a *App) customProviderDetail(c *ui.Context, config contracts.ProviderConfi
 			Disabled(a.modelSettingsBusy()).Children(func() {
 			providerLogo(c, a.runtimeUI.provider.Logo, 19)
 		}).OnClick(a.openProviderLogo)
-		controlTextInput(c.Key("custom-provider-name"), &a.runtimeUI.provider.Name).Grow(1).MinWidth(0).
+		designsystem.TextInput(c.Key("custom-provider-name"), &a.runtimeUI.provider.Name).Grow(1).MinWidth(0).
 			Label(tr(c, "Provider name")).Bind(&state.inputs[0]).OnChange(func() { a.inlineProviderInputChanged(0) })
 		enabled := !provider.Disabled
 		a.controlSwitch(c.Key("provider-enabled"), &enabled, tr(c, "Enable provider")+" "+provider.Name, a.modelSettingsBusy(), func(value bool) {
@@ -237,7 +238,7 @@ func (a *App) customProviderDetail(c *ui.Context, config contracts.ProviderConfi
 	})
 	ui.Column(c).FillWidth().Gap(7).Children(func() {
 		ui.Text(c, tr(c, "Base URL")).TextColor(a.palette.Muted).FontSize(design.TextSize(c, design.TextBase))
-		controlTextInput(c.Key("custom-provider-url"), &a.runtimeUI.provider.BaseURL).FillWidth().MinWidth(0).Label(tr(c, "Provider Base URL")).Placeholder("https://api.example.com").
+		designsystem.TextInput(c.Key("custom-provider-url"), &a.runtimeUI.provider.BaseURL).FillWidth().MinWidth(0).Label(tr(c, "Provider Base URL")).Placeholder("https://api.example.com").
 			Bind(&state.inputs[1]).OnChange(func() { a.inlineProviderInputChanged(1) })
 	})
 	ui.Column(c).FillWidth().Gap(7).Children(func() {
@@ -279,10 +280,10 @@ func (a *App) customProviderDetail(c *ui.Context, config contracts.ProviderConfi
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
 			ui.Text(c, tr(c, "Model list")).Grow(1).TextColor(a.palette.Muted).FontSize(design.TextSize(c, design.TextBase))
 			fetching := config.ModelFetch != nil && config.ModelFetch.State == "fetching"
-			buttonWithIcon(c.Key("fetch-models"), tr(c, "Fetch models"), "list", buttonSecondary).
+			buttonWithIcon(c.Key("fetch-models"), tr(c, "Fetch models"), "list", designsystem.ButtonSecondary).
 				Disabled(a.modelSettingsBusy() || fetching).
 				OnClick(func() { a.fetchProviderModels(provider.ID) })
-			buttonWithIcon(c.Key("add-model"), tr(c, "Add model"), "plus", buttonPrimary).
+			buttonWithIcon(c.Key("add-model"), tr(c, "Add model"), "plus", designsystem.ButtonPrimary).
 				Disabled(a.modelSettingsBusy()).OnClick(func() { a.openSavedModel(provider.ID, "") })
 		})
 		if len(provider.Models) == 0 {

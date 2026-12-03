@@ -9,6 +9,7 @@ import (
 	"gcode/internal/assets"
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"gcode/internal/workflow"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
@@ -460,7 +461,7 @@ func (a *App) promptPanel(c *ui.Context, anchor ui.Element, p composerSurfacePro
 	ui.PopoverBase(c, anchor, &s.open, func(panel ui.Element) {
 		panel.Bind(&s.panel)
 		budget := promptMenuHeight(c, panel, anchor)
-		controlSelectPopup(c, panel).Key("prompt-picker").Width(min(float32(420), max(float32(160), anchor.Bounds().W))).MaxHeight(budget).
+		designsystem.SelectPopup(c, panel).Key("prompt-picker").Width(min(float32(420), max(float32(160), anchor.Bounds().W))).MaxHeight(budget).
 			AttachTo(anchor, ui.AnchorTopStart, ui.AnchorBottomStart).Margin(0, 0, 6, 0).SnapToWindow(8)
 		panel.Children(func() {
 			if len(s.choices) == 0 {
@@ -471,7 +472,7 @@ func (a *App) promptPanel(c *ui.Context, anchor ui.Element, p composerSurfacePro
 			ui.List(c, &s.list, len(s.choices), func(i int) {
 				choice := s.choices[i]
 				key := "prompt-choice:" + choice.ref.Kind + ":" + choice.ref.ID
-				button := controlPromptChoice(c.Key(key), i == s.selected).FillWidth().Label(choice.ref.Label)
+				button := designsystem.PromptChoice(c.Key(key), i == s.selected).FillWidth().Label(choice.ref.Label)
 				button.Children(func() {
 					icon(c, promptGlyph(choice.ref), 15)
 					// 名称是这一行的主标识：它按内容定宽、不参与压缩，中间

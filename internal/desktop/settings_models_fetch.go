@@ -10,6 +10,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"gcode/internal/model"
 	"gcode/internal/modelcatalog"
 	"github.com/egoist/mygo/ui"
@@ -220,7 +221,7 @@ func (a *App) modelFetchSelection(c *ui.Context) {
 	for _, row := range state.fetchRows {
 		all = all && row.Checked
 	}
-	controlCheckbox(c.Key("fetched-select-all"), &all, tr(c, "Select all models")).OnClick(func() {
+	designsystem.Checkbox(c.Key("fetched-select-all"), &all, tr(c, "Select all models")).OnClick(func() {
 		for i := range state.fetchRows {
 			state.fetchRows[i].Checked = all
 		}
@@ -231,13 +232,13 @@ func (a *App) modelFetchRow(c *ui.Context, row *fetchedModelRow) {
 	disabled := a.modelsUI.fetchMetadataLoading || a.modelSettingsBusy()
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Padding(8, 0).
 		BorderWidth(1, 0, 0, 0).BorderColor(a.palette.Border).Children(func() {
-		controlCheckbox(c.Key("fetched-model-"+row.ID), &row.Checked, "").Label(row.ID).Shrink(0)
+		designsystem.Checkbox(c.Key("fetched-model-"+row.ID), &row.Checked, "").Label(row.ID).Shrink(0)
 		ui.Text(c, row.ID).Grow(1).MinWidth(0).SingleLine()
 		ui.Text(c, tr(c, "Context")).Shrink(0).TextColor(a.palette.Muted).FontSize(design.TextSize(c, design.TextBase))
-		controlTextInput(c.Key("fetched-context-"+row.ID), &row.Draft.context).Width(136).Shrink(0).
+		designsystem.TextInput(c.Key("fetched-context-"+row.ID), &row.Draft.context).Width(136).Shrink(0).
 			Label(fmt.Sprintf(tr(c, "Context window for %s"), row.ID)).Disabled(disabled)
 		image := slices.Contains(row.Draft.model.InputTypes, "image")
-		controlCheckboxOption(c.Key("fetched-input-"+row.ID+":image"), &image, tr(c, "Image")).Shrink(0).
+		designsystem.CheckboxOption(c.Key("fetched-input-"+row.ID+":image"), &image, tr(c, "Image")).Shrink(0).
 			Label(fmt.Sprintf(tr(c, "%s input for %s"), tr(c, "Image"), row.ID)).Disabled(disabled).OnClick(func() {
 			row.Draft.model.InputTypes = modelMetadataSelection(row.Draft.model.InputTypes, "image", image, []string{"text", "image", "audio", "video", "pdf"})
 		})

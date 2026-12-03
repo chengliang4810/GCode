@@ -3,6 +3,7 @@ package desktop
 import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -92,10 +93,10 @@ func (a *composerController) controlLabel(label string) string {
 	return a.t(label)
 }
 
-// composerControlHeight accommodates the effective interface size in both triggers.
+// composerControlHeight keeps the model and reasoning triggers large enough
+// for the effective interface font while preserving the compact 32px default.
 func composerControlHeight(c *ui.Context) float32 {
-	controls := design.Controls()
-	return max(controls.ButtonHeight, design.TextSize(c, design.TextBase)*1.5+controls.ButtonPaddingY*2)
+	return designsystem.ComposerTriggerHeight(c)
 }
 
 func (a *composerController) normalizeReasoning() {
@@ -161,7 +162,8 @@ func (a *composerController) modelTrigger(c *ui.Context) (anchor, panel ui.Eleme
 	if manageModels {
 		label = "Model management"
 	}
-	button := ui.ButtonBase(c.Key("model-trigger")).Height(composerControlHeight(c)).Padding(0, 6).Radius(8).MaxWidth(248).MinWidth(24).Shrink(1).Gap(6).AlignItems(ui.Center).FontWeight(500).Label(tr(c, a.controlLabel(label)))
+	button := designsystem.ComposerTrigger(c.Key("model-trigger"), designsystem.ComposerModelTrigger, a.modelMenu, a.palette.Hover).
+		Label(tr(c, a.controlLabel(label)))
 	visibleLabel := a.modelLabel()
 	var identity string
 	if model := a.selectedModel(); model.ID != "" && !manageModels {
@@ -173,9 +175,6 @@ func (a *composerController) modelTrigger(c *ui.Context) (anchor, panel ui.Eleme
 		if identity != visibleLabel {
 			button.Tooltip(identity)
 		}
-	}
-	if a.modelMenu || button.Hovered() {
-		button.Background(a.palette.Hover)
 	}
 	button.Children(func() {
 		if !manageModels && a.selectedProvider().ID != "" {

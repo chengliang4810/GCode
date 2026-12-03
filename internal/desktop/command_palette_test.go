@@ -7,6 +7,7 @@ import (
 
 	"gcode/internal/assets"
 	"gcode/internal/contracts"
+	"gcode/internal/design"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -162,7 +163,7 @@ func TestCommandPaletteRowRadiiStayConcentricWithThePanel(t *testing.T) {
 		radius  float32
 	}{
 		{"tab row", 6, paletteTabRadius},
-		{"result row", 8, paletteRowRadius},
+		{"result row", 8, design.ResultRow().CommandRadius},
 		{"footer chip", 7, paletteChipRadius},
 	} {
 		// The inner radius may not exceed the derived one: a larger corner

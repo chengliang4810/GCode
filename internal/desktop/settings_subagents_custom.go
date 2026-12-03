@@ -8,6 +8,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -35,11 +36,11 @@ func (a *App) customSubagentToolbar(c *ui.Context) string {
 			ui.Text(c, tr(c, "Custom subagents")).FontWeight(500)
 			ui.Text(c, fmt.Sprint(count)).FontWeight(500)
 		})
-		controlTextInput(c.Key("resource-search-Subagents"), query).Width(240).MinWidth(120).
+		designsystem.TextInput(c.Key("resource-search-Subagents"), query).Width(240).MinWidth(120).
 			Label(tr(c, "Search Subagents")).Placeholder(tr(c, "Search"))
 		iconButton(c.Key("refresh-subagents"), "refresh", tr(c, "Refresh")).Disabled(busy).
 			OnClick(func() { a.dispatch(contracts.Command{Kind: "resource.refresh"}) })
-		buttonWithIcon(c.Key("add-subagent"), tr(c, "Add subagent"), "plus", buttonPrimary).
+		buttonWithIcon(c.Key("add-subagent"), tr(c, "Add subagent"), "plus", designsystem.ButtonPrimary).
 			Disabled(busy).OnClick(func() { a.editSubagent(nil) })
 	})
 	if state := &a.runtimeUI; !state.subagentOpen && state.subagentError != "" {
@@ -97,7 +98,7 @@ func (a *App) customSubagentRow(c *ui.Context, profile contracts.SubagentProfile
 		Label(tr(c, "Custom subagent") + " " + profile.ID).Disabled(busy).
 		OnClick(func() { a.editSubagent(&profile) }).Children(func() {
 		controlResourceAvatar(c.Key("avatar"), "bot")
-		controlRowButton(c.Key("subagent-edit-" + profile.ID)).Grow(1).MinWidth(0).
+		designsystem.RowButton(c.Key("subagent-edit-" + profile.ID)).Grow(1).MinWidth(0).
 			Label(tr(c, "Edit subagent") + " " + profile.Name).OnClick(func() { a.editSubagent(&profile) }).Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).Gap(5).Children(func() {
 				ui.Row(c).FillWidth().Wrap().Gap(6).AlignItems(ui.Center).Children(func() {
@@ -153,7 +154,7 @@ func (a *App) customSubagentForm(c *ui.Context) {
 					ui.Row(c.Key("subagent-identity-fields")).FillWidth().Wrap().Gap(16).AlignItems(ui.Start).Children(func() {
 						ui.Column(c).Basis(220).Grow(1).MinWidth(180).Children(func() {
 							a.customSubagentField(c, "Name", "name", func() {
-								controlTextInput(c.Key("subagent-name"), &state.subagent.Name).FillWidth().
+								designsystem.TextInput(c.Key("subagent-name"), &state.subagent.Name).FillWidth().
 									Label(tr(c, "Subagent name")).Placeholder(tr(c, "Name")).
 									OnChange(func() { delete(state.subagentFieldErrors, "name") })
 							})
@@ -168,13 +169,13 @@ func (a *App) customSubagentForm(c *ui.Context) {
 						})
 					})
 					a.customSubagentField(c, "Description", "description", func() {
-						controlTextInput(c.Key("subagent-description"), &state.subagent.Description).FillWidth().
+						designsystem.TextInput(c.Key("subagent-description"), &state.subagent.Description).FillWidth().
 							Label(tr(c, "Subagent description")).Placeholder(tr(c, "Subagent description")).
 							OnChange(func() { delete(state.subagentFieldErrors, "description") })
 					})
 					a.customSubagentField(c, "Available tools", "tools", func() { a.customSubagentToolPicker(c) })
 					a.customSubagentField(c, "System prompt", "prompt", func() {
-						controlTextArea(c.Key("subagent-prompt"), &state.subagent.Prompt).FillWidth().Height(140).
+						designsystem.TextArea(c.Key("subagent-prompt"), &state.subagent.Prompt).FillWidth().Height(140).
 							Label(tr(c, "Subagent prompt")).Placeholder(tr(c, "Subagent prompt")).
 							OnChange(func() { delete(state.subagentFieldErrors, "prompt") })
 					})
@@ -205,7 +206,7 @@ func (a *App) customSubagentReasoning(c *ui.Context) {
 func (a *App) renderSubagentReasoning(c *ui.Context, levels []string, reasoning *string, name string, width float32, changed func()) {
 	if len(levels) == 0 {
 		if width > 0 {
-			sel := controlSelect(c.Key("subagent-reasoning"), reasoning)
+			sel := designsystem.Select(c.Key("subagent-reasoning"), reasoning)
 			sel.Trigger.Width(width).Disabled(true).Label(tr(c, "Subagent reasoning level") + " " + name).Value(tr(c, "Unavailable")).Children(func() {
 				ui.Text(c, "—").Grow(1)
 				icon(c, "alt-arrow-down", 13)
@@ -213,7 +214,7 @@ func (a *App) renderSubagentReasoning(c *ui.Context, levels []string, reasoning 
 		}
 		return
 	}
-	sel := controlSelect(c.Key("subagent-reasoning"), reasoning)
+	sel := designsystem.Select(c.Key("subagent-reasoning"), reasoning)
 	if width > 0 {
 		sel.Trigger.Width(width)
 	}
@@ -234,10 +235,10 @@ func (a *App) renderSubagentReasoning(c *ui.Context, levels []string, reasoning 
 		icon(c, "alt-arrow-down", 13)
 	})
 	sel.Popup(func(panel ui.Element) {
-		controlSelectPopup(c, panel).Children(func() {
+		designsystem.SelectPopup(c, panel).Children(func() {
 			for _, level := range levels {
 				text := tr(c, level)
-				controlSelectItem(c, sel.Item(level)).Label(tr(c, "Subagent reasoning level") + " " + text).Children(func() {
+				designsystem.SelectItem(c, sel.Item(level)).Label(tr(c, "Subagent reasoning level") + " " + text).Children(func() {
 					ui.Text(c, text)
 				})
 			}
@@ -251,7 +252,7 @@ func (a *App) customSubagentToolPicker(c *ui.Context) {
 	if state.subagentToolsCustom {
 		mode = "custom"
 	}
-	sel := controlSelect(c.Key("subagent-tools-mode"), &mode)
+	sel := designsystem.Select(c.Key("subagent-tools-mode"), &mode)
 	label := "All default tools"
 	if state.subagentToolsCustom {
 		label = "Custom tools"
@@ -268,9 +269,9 @@ func (a *App) customSubagentToolPicker(c *ui.Context) {
 		icon(c, "alt-arrow-down", 13)
 	})
 	sel.Popup(func(panel ui.Element) {
-		controlSelectPopup(c, panel).Children(func() {
+		designsystem.SelectPopup(c, panel).Children(func() {
 			for _, option := range []struct{ value, label string }{{"all", "All default tools"}, {"custom", "Custom tools"}} {
-				controlSelectItem(c, sel.Item(option.value)).Label(tr(c, option.label)).Children(func() { ui.Text(c, tr(c, option.label)) })
+				designsystem.SelectItem(c, sel.Item(option.value)).Label(tr(c, option.label)).Children(func() { ui.Text(c, tr(c, option.label)) })
 			}
 		})
 	})
@@ -278,7 +279,7 @@ func (a *App) customSubagentToolPicker(c *ui.Context) {
 		ui.Row(c.Key("subagent-custom-tools")).FillWidth().Wrap().Gap(10).Children(func() {
 			for _, name := range customSubagentTools {
 				enabled := slices.Contains(state.subagent.Tools, name)
-				controlCheckbox(c.Key("subagent-tool-"+name), &enabled, name).Width(148).
+				designsystem.Checkbox(c.Key("subagent-tool-"+name), &enabled, name).Width(148).
 					Label(tr(c, "Available tools") + " " + name).OnClick(func() {
 					delete(state.subagentFieldErrors, "tools")
 					if enabled {
@@ -366,7 +367,7 @@ func (a *App) customSubagentActions(c *ui.Context) {
 	busy := state.subagentPendingID != ""
 	ui.Row(c.Key("subagent-form-actions")).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
 		if state.subagentExisting {
-			buttonWithIcon(c.Key("delete-subagent"), tr(c, "Remove"), "trash-bin-minimalistic", buttonDanger).
+			buttonWithIcon(c.Key("delete-subagent"), tr(c, "Remove"), "trash-bin-minimalistic", designsystem.ButtonDanger).
 				Label(tr(c, "Remove subagent") + " " + state.subagent.Name).Disabled(busy).
 				OnClick(func() { a.confirmSettingsRemoval("subagent", state.subagent.ID, state.subagent.Name) })
 		}

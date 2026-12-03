@@ -13,6 +13,7 @@ import (
 	"gcode/internal/assets"
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"gcode/internal/workbench"
 	"github.com/egoist/mygo/ui"
 )
@@ -48,8 +49,6 @@ const (
 	paletteRadius float32 = 16
 	// The tab row pads 6 from the panel: 16 − 6 = 10 → 8.
 	paletteTabRadius float32 = 8
-	// The list pads 8 from the panel: 16 − 8 = 8.
-	paletteRowRadius float32 = 8
 	// The footer pads 7 from the panel: 16 − 7 = 9 → 8.
 	paletteChipRadius float32 = 8
 )
@@ -119,10 +118,8 @@ func paletteSessionHeight(session contracts.Session, settings contracts.Settings
 	return design.Sidebar().RowHeight
 }
 
-const paletteResultPaddingY = 4
-
 func paletteResultHeight(c *ui.Context, row paletteRow, settings contracts.Settings) float32 {
-	height := max(float32(30), design.TextSize(c, design.TextBase)*1.5+2*paletteResultPaddingY)
+	height := max(design.ResultRow().Height, design.TextSize(c, design.TextBase)*1.5+2*design.ResultRow().PaddingY)
 	if row.session != nil {
 		height = max(paletteSessionHeight(*row.session, settings), height)
 	}
@@ -430,9 +427,8 @@ func (a *App) commandPalette(c *ui.Context) {
 		panel.Label(tr(c, "Command palette")).Width(min(560, width-32)).Radius(paletteRadius).Border(1, a.palette.Border).Background(a.palette.Raised).Clip()
 		ui.Column(c).FillWidth().Children(func() {
 			var input ui.Element
-			ui.Row(c).Height(44).Padding(8, 16).Gap(10).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(a.palette.Border).Children(func() {
-				ui.Icon(c, assets.Icon("palette-search")).Size(16, 16).TextColor(a.palette.Muted)
-				input = ui.TextInputBase(c.Key("command-search"), &a.paletteQuery).Bind(&p.input).Label(tr(c, "Command search")).Placeholder(tr(c, "Search anything…")).Grow(1).MinWidth(0).FontSize(design.TextSize(c, design.TextBase)).OnChange(func() { p.selected = 0; p.activeKey = ""; a.refreshPaletteSearch() })
+			designsystem.SearchHeader(c, a.palette.Border, a.palette.Muted, func() {
+				input = designsystem.SearchInput(c.Key("command-search"), &a.paletteQuery).Bind(&p.input).Label(tr(c, "Command search")).Placeholder(tr(c, "Search anything…")).OnChange(func() { p.selected = 0; p.activeKey = ""; a.refreshPaletteSearch() })
 				ui.Text(c, paletteShortcut("Mod+K")).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
 			})
 			changeTab := func(index int) {
@@ -549,7 +545,8 @@ func (a *App) paletteResult(c *ui.Context, row paletteRow, index int, selected b
 }
 func (a *App) paletteResultRow(c *ui.Context, row paletteRow, index int, selected bool, execute func()) {
 	height := paletteResultHeight(c, row, a.state.Settings)
-	button := ui.ButtonBase(c.Key(row.key)).Label(tr(c, "Command: ")+a.paletteRowTitle(row)).FillWidth().MinWidth(0).Height(height).Padding(paletteResultPaddingY, 8).Gap(8).Radius(paletteRowRadius).AlignItems(ui.Center).Justify(ui.Start).OnClick(func() { a.commands.selected = index; execute() })
+	button := designsystem.ResultRow(c.Key(row.key), designsystem.CommandPaletteResultRow, height, selected, paletteSelection(a.palette.Dark), a.palette.Hover).
+		Label(tr(c, "Command: ") + a.paletteRowTitle(row)).OnClick(func() { a.commands.selected = index; execute() })
 	button.HandleInput(func(event ui.InputEvent) bool {
 		if event.Kind == ui.InputPointerMove && event.Button < 0 {
 			a.commands.selected = index
@@ -558,11 +555,6 @@ func (a *App) paletteResultRow(c *ui.Context, row paletteRow, index int, selecte
 		}
 		return false
 	})
-	if selected {
-		button.Background(paletteSelection(a.palette.Dark))
-	} else if button.Hovered() {
-		button.Background(a.palette.Hover)
-	}
 	button.Children(func() {
 		if row.session != nil {
 			a.paletteThread(c, *row.session)

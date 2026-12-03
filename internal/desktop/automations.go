@@ -9,6 +9,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"gcode/internal/i18n"
 	"github.com/egoist/mygo/ui"
 )
@@ -116,7 +117,7 @@ func (a *App) automationPage(c *ui.Context) {
 			ui.Text(c, tr(c, "Automations")).Bold()
 			ui.Text(c, fmt.Sprintf("%d", len(a.state.Automations))).TextColor(c.Theme().TextMuted)
 			ui.Spacer(c).Grow(1)
-			buttonWithIcon(c.Key("automation-new"), tr(c, "New automation"), "plus", buttonPrimary).Disabled(s.Busy).OnClick(func() { a.editAutomation(nil) })
+			buttonWithIcon(c.Key("automation-new"), tr(c, "New automation"), "plus", designsystem.ButtonPrimary).Disabled(s.Busy).OnClick(func() { a.editAutomation(nil) })
 		})
 		ui.Box(c).FillWidth().Height(1).Background(c.Theme().Border)
 		if s.Error != "" && !s.Open {
@@ -141,11 +142,11 @@ func (a *App) automationPage(c *ui.Context) {
 				ui.Row(c).FillWidth().Gap(4).Wrap().Children(func() {
 					for _, option := range []struct{ value, label string }{{"", "All"}, {"active", "Active"}, {"paused", "Paused"}} {
 						label, active := tr(c, option.label), s.Filter == option.value
-						variant := buttonPlain
+						variant := designsystem.ButtonPlain
 						if active {
-							variant = buttonSecondary
+							variant = designsystem.ButtonSecondary
 						}
-						controlButton(c.Key("automation-filter-"+option.value), label, variant).Checked(active).
+						designsystem.Button(c.Key("automation-filter-"+option.value), label, variant).Checked(active).
 							Children(func() { ui.Text(c, label).SingleLine() }).OnClick(func() { s.Filter = option.value })
 					}
 				})
@@ -199,7 +200,7 @@ func (a *App) automationPage(c *ui.Context) {
 						automationSummaryTexts(c, slices.Concat(a.automationSummary(c, job), []string{job.ModelID})...)
 					})
 					ui.Row(c).FillWidth().Wrap().Gap(8).Children(func() {
-						buttonWithIcon(c.Key("automation-run-"+job.ID), tr(c, "Run now"), "action-play", buttonPlain).Disabled(s.Busy).OnClick(func() { a.automationAction(contracts.Command{Kind: "automation.run", ID: job.ID}, nil) })
+						buttonWithIcon(c.Key("automation-run-"+job.ID), tr(c, "Run now"), "action-play", designsystem.ButtonPlain).Disabled(s.Busy).OnClick(func() { a.automationAction(contracts.Command{Kind: "automation.run", ID: job.ID}, nil) })
 						textButton(c.Key("automation-edit-"+job.ID), tr(c, "Edit")).Disabled(s.Busy).OnClick(func() { a.editAutomation(&job) })
 						label := "Resume"
 						if job.Enabled {
@@ -305,7 +306,7 @@ func (a *App) automationForm(c *ui.Context) {
 	resourceText(c, "automation-name", "Automation name", &d.Name)
 	ui.Column(c).FillWidth().Gap(4).Children(func() {
 		ui.Text(c, tr(c, "Prompt")).TextColor(a.palette.Muted)
-		controlTextArea(c.Key("automation-prompt"), &d.Prompt).Height(140).FillWidth().Label(tr(c, "Automation prompt"))
+		designsystem.TextArea(c.Key("automation-prompt"), &d.Prompt).Height(140).FillWidth().Label(tr(c, "Automation prompt"))
 	})
 	projects := []settingOption{{"", "No project"}}
 	for _, p := range a.state.Projects {
@@ -336,7 +337,7 @@ func (a *App) automationForm(c *ui.Context) {
 	}
 	automationSection(c, "Session behavior", func() {
 		a.automationSelect(c, "automation-target", "Bind existing session", &d.TargetSessionID, targets)
-		controlCheckbox(c.Key("automation-continuous"), &d.Continuous, tr(c, "Continue the same session"))
+		designsystem.Checkbox(c.Key("automation-continuous"), &d.Continuous, tr(c, "Continue the same session"))
 	})
 	automationSection(c, "Trigger settings", func() {
 		ui.Row(c.Key("automation-trigger-fields")).FillWidth().Wrap().Gap(12).Children(func() {
@@ -355,8 +356,8 @@ func (a *App) automationForm(c *ui.Context) {
 			ui.Text(c, tr(c, "Example: 0 9 * * 1-5 runs at 09:00 on weekdays.")).Wrap().TextColor(a.palette.Muted)
 		}
 		ui.Row(c).FillWidth().Wrap().Gap(12).Children(func() {
-			controlCheckbox(c.Key("automation-once"), &d.Once, tr(c, "Run once"))
-			controlCheckbox(c.Key("automation-enabled"), &d.Enabled, tr(c, "Enabled"))
+			designsystem.Checkbox(c.Key("automation-once"), &d.Once, tr(c, "Run once"))
+			designsystem.Checkbox(c.Key("automation-enabled"), &d.Enabled, tr(c, "Enabled"))
 		})
 	})
 }

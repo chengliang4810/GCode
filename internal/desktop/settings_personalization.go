@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"gcode/internal/contracts"
+	"gcode/internal/designsystem"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -81,6 +82,6 @@ func (a *App) personalizationSettings(c *ui.Context) {
 	ui.Row(c.Key("agents-actions")).FillWidth().AlignItems(ui.Center).Children(func() {
 		sectionTitle(c, tr(c, "Global instructions"))
 	})
-	input := controlTextArea(c.Key("agents-draft"), &a.agentsDraft).FillWidth().Height(360).Label("AGENTS.md").Disabled(a.agentsLoading)
+	input := designsystem.TextArea(c.Key("agents-draft"), &a.agentsDraft).FillWidth().Height(360).Label("AGENTS.md").Disabled(a.agentsLoading)
 	a.settingsInputCommit(input, a.saveGlobalAgentsDraft)
 }
