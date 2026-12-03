@@ -4,13 +4,15 @@ package e2e
 
 import (
 	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
 	"gcode/internal/contracts"
 	"gcode/internal/engine"
 	"gcode/internal/model"
 	"gcode/internal/storage"
-	"path/filepath"
-	"strings"
-	"testing"
 )
 
 func virtualRouteFixture(t *testing.T, artifacts string) string {
@@ -56,9 +58,10 @@ func TestDesktopLocalVirtualRoutes(t *testing.T) {
 			app.act("settings-nav-Virtual routes", "press", "")
 			app.act("add-virtual-route", "press", "")
 			app.act("route-name", "setValue", "日常开发")
+			app.act("route-add-models", "press", "")
+			captureRouteView(app, "add-members")
 			for _, m := range []struct{ provider, model string }{{"local", "Qwen3.5"}, {"team", "GPT-5.4"}} {
-				app.act("settings-model-trigger", "press", "")
-				app.act("model-choice:"+m.provider+"/"+m.model, "press", "")
+				app.act("route-add-member:"+m.provider+"/"+m.model, "press", "")
 				app.await("member appeared in editor", func() error {
 					tree, err := app.client.tree()
 					if err != nil {
@@ -139,6 +142,19 @@ func TestDesktopLocalVirtualRoutes(t *testing.T) {
 			reopened.act("edit-route-"+route.ID, "press", "")
 			reopened.act("route-name", "setValue", "审阅")
 			reopened.act("route-strategy", "press", "")
+			reopened.await("six routing strategies available", func() error {
+				tree, err := reopened.client.tree()
+				if err != nil {
+					return err
+				}
+				for _, name := range []string{"按顺序", "轮询", "加权轮询", "手动指定", "按上下文大小", "响应速度优先"} {
+					if !slices.ContainsFunc(tree.Nodes, func(n accessNode) bool { return n.Label == name && slices.Contains(n.Actions, "press") }) {
+						return fmt.Errorf("strategy %s missing", name)
+					}
+				}
+				return nil
+			})
+			captureRouteView(reopened, "strategies")
 			pluginActLabel(reopened, "加权轮询")
 			pluginActLabel(reopened, "提高权重 本地模型 / Qwen3.5")
 			pluginActLabel(reopened, "上移 团队服务 / GPT-5.4")
@@ -178,6 +194,22 @@ func TestDesktopLocalVirtualRoutes(t *testing.T) {
 					}
 				}
 				return fmt.Errorf("edit has not persisted")
+			})
+			reopened.act("edit-route-"+route.ID, "press", "")
+			reopened.act("route-strategy", "press", "")
+			pluginActLabel(reopened, "手动指定")
+			reopened.act("route-active-model", "press", "")
+			pluginActLabel(reopened, "团队服务 / GPT-5.4")
+			reopened.act("route-save", "press", "")
+			reopened.await("manual member saved", func() error {
+				_, s, _, err := readFixtureIndex(data)
+				if err != nil {
+					return err
+				}
+				if len(s.VirtualRoutes) != 1 || s.VirtualRoutes[0].Strategy != contracts.RouteManual || s.VirtualRoutes[0].ManualModelID != "team/GPT-5.4" {
+					return fmt.Errorf("manual selection not saved")
+				}
+				return nil
 			})
 			reopened.act("delete-route-"+route.ID, "press", "")
 			reopened.act("settings-remove-confirm-action", "press", "")

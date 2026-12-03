@@ -9,6 +9,7 @@
   "Route members": "成员模型",
   "%s (%d members)": "%s（%d 个成员模型）",
   "Add a model": "添加模型",
+  "Hide model list": "收起模型列表",
   "In order": "按顺序",
   "Round robin": "轮询",
   "Weighted round robin": "加权轮询",

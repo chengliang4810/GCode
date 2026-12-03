@@ -5,14 +5,17 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 
 	"gcode/internal/contracts"
-
+	"gcode/internal/design"
 	"github.com/egoist/mygo/ui"
 )
 
 type virtualRouteEditor struct {
 	open, busy, existing bool
+	choosing             bool
+	query                string
 	errorText            string
 	draft                contracts.VirtualRoute
 }
@@ -109,41 +112,73 @@ func (a *App) virtualRouteSettings(c *ui.Context) {
 }
 
 func (a *App) addRouteMemberPicker(c *ui.Context, r *contracts.VirtualRoute) {
-	var models []contracts.Model
-	var providers []contracts.Provider
+	state := &a.routeEditor
+	selected := make(map[string]bool, len(r.Members))
+	for _, m := range r.Members {
+		selected[m.ModelID] = true
+	}
+	providers := make(map[string]string, len(a.state.Providers))
 	for _, p := range a.state.Providers {
-		if p.ID == contracts.VirtualRouteProviderID {
+		providers[p.ID] = p.Name
+	}
+	var available []settingOption
+	for _, m := range a.state.Models {
+		if m.ProviderID == contracts.VirtualRouteProviderID || selected[m.ID] {
 			continue
 		}
-		count := len(models)
-		for _, m := range a.state.Models {
-			if m.ProviderID != p.ID || slices.ContainsFunc(r.Members, func(member contracts.VirtualRouteMember) bool { return member.ModelID == m.ID }) {
-				continue
-			}
-			models = append(models, m)
-		}
-		if len(models) > count {
-			providers = append(providers, p)
-		}
+		available = append(available, settingOption{m.ID, providers[m.ProviderID] + " / " + m.Label})
 	}
-	if len(models) == 0 {
+	if len(available) == 0 {
 		if len(r.Members) == 0 {
 			ui.Text(c, tr(c, "Enable a provider model in Model settings to add a route member.")).Wrap().TextColor(a.palette.Muted)
 		}
 		return
 	}
-	a.renderSettingsModelPicker(c, "", 0, settingsModelPicker{
-		label: tr(c, "Add a model"), optionLabel: tr(c, "Route members"),
-		placeholder: "Add a model", providers: providers, models: models,
-		selectID: func(id string) {
-			if id == "" {
-				return
-			}
-			r.Members = append(r.Members, contracts.VirtualRouteMember{ModelID: id, Weight: 1})
-			if r.ManualModelID == "" {
-				r.ManualModelID = id
-			}
-		},
+	label := "Add a model"
+	if state.choosing {
+		label = "Hide model list"
+	}
+	ui.Row(c).FillWidth().Children(func() {
+		textButton(c.Key("route-add-models"), tr(c, label)).OnClick(func() { state.choosing = !state.choosing; state.query = "" })
+	})
+	if !state.choosing {
+		return
+	}
+	// Keep multi-selection inside the form so the changing rows never move a floating
+	// picker underneath the pointer or cover the dialog actions.
+	if len(available) > 5 || state.query != "" {
+		controlMenuSearch(c.Key("route-member-search"), &state.query, tr(c, "Search models"))
+	}
+	query := strings.ToLower(strings.TrimSpace(state.query))
+	var matches []settingOption
+	for _, choice := range available {
+		if strings.Contains(strings.ToLower(choice.label), query) {
+			matches = append(matches, choice)
+		}
+	}
+	if len(matches) == 0 {
+		ui.Text(c, tr(c, "No models found")).TextColor(a.palette.Muted)
+		return
+	}
+	height := float32(min(5, len(matches))) * (design.Controls().ButtonHeight + 4)
+	ui.Scroll(c.Key("route-member-choices")).FillWidth().Height(height).Gap(4).Children(func() {
+		for _, choice := range matches {
+			item := textButton(c.Key("route-add-member:"+choice.value), choice.label).FillWidth().Justify(ui.Start).Label(tr(c, "Add a model") + " " + choice.label).Tooltip(choice.label)
+			item.Children(func() { ui.Spacer(c).Grow(1); icon(c, "plus", design.Controls().IconSize) })
+			item.OnClick(func() {
+				if slices.ContainsFunc(r.Members, func(m contracts.VirtualRouteMember) bool { return m.ModelID == choice.value }) {
+					return
+				}
+				r.Members = append(r.Members, contracts.VirtualRouteMember{ModelID: choice.value, Weight: 1})
+				if r.ManualModelID == "" {
+					r.ManualModelID = choice.value
+				}
+				if len(available) == 1 {
+					state.choosing = false
+					state.query = ""
+				}
+			})
+		}
 	})
 }
 
