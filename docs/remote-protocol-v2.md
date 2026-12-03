@@ -354,8 +354,8 @@ v2.<hostId>.<bootId>.<seq>
 - 空作用的快照按投影规则**不带任何正文**（`contracts.SessionProjection`），所以外壳自己派生
   尾部作用域：核心顺序里前 12 个顶层会话（`shellTailSessions`）。更靠下的会话其正文改用分页取；
   派生作用域之外的会话在外壳里按投影规则不带私有目标。
-- 连"零尾部"都超出预算的外壳如实拒绝：`500 {"error":"shell-over-budget"}`，不返回一个
-  客户端以为很小、实际几十 KB 的体。
+- 连零尾部都超出预算时，外壳返回 `500 {"error":"shell-over-budget"}`。手机改为单独请求
+  `sessions` 和 `sessionGroups` 两个域。会话正文在打开对话后加载。
 - `shell` 只接受 `1`；其它值 `400 {"error":"invalid-request"}`，绝不猜成"给完整快照"。
 - 实测（2026-11-25，`internal/remote/protocol_v2_test.go`，mock 夹具）：12 会话 × 40 条 × 400 B
   → **14,359 B raw / 1,045 B gzip，`tail:1`、`tailTruncated:true`**；12 会话 × 2 条短文

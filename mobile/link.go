@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -532,12 +534,9 @@ func (l *link) connect(ctx context.Context, address, code, deviceName, password 
 	return nil
 }
 
-// firstScreen is the state the phone shows before the subscription starts. A
-// host holding many conversations cannot fit even the conversation list in a
-// shell snapshot: it answers ErrShellOverBudget and names the full snapshot as
-// the fallback, which is what the phone takes. Neither shape carries every
-// conversation's body, and it does not have to: the bodies arrive with the
-// conversation subscription that opening one starts (watch).
+// firstScreen loads the conversation list before subscribing. If the list alone
+// exceeds the shell budget, read only the list and its groups. A full snapshot
+// can include much larger unrelated domains, such as workflow history.
 func (l *link) firstScreen(ctx context.Context, client *remote.Client) (contracts.ShellSnapshot, error) {
 	shell, err := client.Shell(ctx)
 	if err == nil {
@@ -546,16 +545,26 @@ func (l *link) firstScreen(ctx context.Context, client *remote.Client) (contract
 	if !errors.Is(err, contracts.ErrShellOverBudget) {
 		return contracts.ShellSnapshot{}, err
 	}
-	snapshot, err := client.Snapshot(ctx)
+	sessions, err := client.State(ctx, string(contracts.DomainSessions))
 	if err != nil {
-		return contracts.ShellSnapshot{}, err
+		return contracts.ShellSnapshot{}, fmt.Errorf("read sessions: %w", err)
 	}
-	return contracts.ShellSnapshot{
-		SchemaVersion: snapshot.SchemaVersion,
-		Revision:      snapshot.Revision,
-		Sessions:      snapshot.Sessions,
-		SessionGroups: snapshot.SessionGroups,
-	}, nil
+	groups, err := client.State(ctx, string(contracts.DomainSessionGroups))
+	if err != nil {
+		return contracts.ShellSnapshot{}, fmt.Errorf("read session groups: %w", err)
+	}
+	shell = contracts.ShellSnapshot{
+		SchemaVersion: contracts.SchemaVersion,
+		Revision:      min(sessions.Revision, groups.Revision),
+		Sequence:      min(sessions.Sequence, groups.Sequence),
+	}
+	if err := json.Unmarshal(sessions.Value, &shell.Sessions); err != nil {
+		return contracts.ShellSnapshot{}, fmt.Errorf("decode sessions: %w", err)
+	}
+	if err := json.Unmarshal(groups.Value, &shell.SessionGroups); err != nil {
+		return contracts.ShellSnapshot{}, fmt.Errorf("decode session groups: %w", err)
+	}
+	return shell, nil
 }
 
 // open builds the client using the token that belongs to the named endpoint.
