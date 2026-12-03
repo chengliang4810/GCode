@@ -223,6 +223,8 @@ func Open(options Options) (*Engine, error) {
 		return nil, err
 	}
 	e.state = contracts.Snapshot{SchemaVersion: contracts.SchemaVersion, Revision: 1, Settings: contracts.DefaultSettings(), Messages: map[string][]contracts.Message{}, ContextUsage: map[string]contracts.ContextUsage{}, Capabilities: contracts.Capabilities{Browser: true}, User: contracts.User{ID: "local", Name: "Local", Initials: "G"}, ModelCatalog: contracts.ModelCatalogState{State: contracts.CatalogEmpty}, Integrations: contracts.IntegrationState{ProvidersState: contracts.LoadReady}}
+	hostname, _ := os.Hostname()
+	e.state.Devices = []contracts.Device{{ID: "local", Name: hostname, Platform: runtime.GOOS, Architecture: runtime.GOARCH, Current: true, Status: "connected", LastSeen: time.Now()}}
 	if err := e.loadPersistence(); err != nil {
 		return nil, err
 	}
@@ -237,8 +239,6 @@ func Open(options Options) (*Engine, error) {
 	}
 	e.loadTeamRunsLocked()
 	e.loadStandaloneTerminals()
-	hostname, _ := os.Hostname()
-	e.state.Devices = []contracts.Device{{ID: "local", Name: hostname, Platform: runtime.GOOS, Architecture: runtime.GOARCH, Current: true, Status: "connected", LastSeen: time.Now()}}
 	e.refreshProvidersLocked()
 	for i := range e.state.Terminals {
 		if e.state.Terminals[i].Status == "running" {

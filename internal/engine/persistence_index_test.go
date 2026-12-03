@@ -9,6 +9,26 @@ import (
 	"gcode/internal/contracts"
 )
 
+func TestLocalDeviceRenameSurvivesRestart(t *testing.T) {
+	home := t.TempDir()
+	core := openStorageTestCore(t, home)
+	if err := core.Execute(t.Context(), contracts.Command{Kind: "device.rename", ID: "local", Name: "Studio PC"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := core.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened := openStorageTestCore(t, home)
+	defer reopened.Close()
+	snapshot, err := reopened.Snapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snapshot.Devices) != 1 || !snapshot.Devices[0].Current || snapshot.Devices[0].Name != "Studio PC" {
+		t.Fatalf("local device name was not restored: %+v", snapshot.Devices)
+	}
+}
+
 func TestPersistenceIndexExcludesRefreshableFileTree(t *testing.T) {
 	core := openStorageTestCore(t, t.TempDir())
 	defer core.Close()

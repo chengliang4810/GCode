@@ -16,6 +16,7 @@ type persistedSnapshot struct {
 	ApplicationUsage *contracts.ApplicationUsage              `json:"applicationUsage,omitempty"`
 	SchemaVersion    int                                      `json:"schemaVersion"`
 	Revision         uint64                                   `json:"revision"`
+	LocalDeviceName  string                                   `json:"localDeviceName,omitempty"`
 	User             contracts.User                           `json:"user"`
 	Projects         []contracts.Project                      `json:"projects"`
 	Sessions         []contracts.Session                      `json:"sessions"`
@@ -50,9 +51,17 @@ func persistenceIndex(snapshot contracts.Snapshot) persistedSnapshot {
 		runs[i].Error = ""
 	}
 	workflowDefinitions, workflowRuns := cloneWorkflowStateForDisk(snapshot.WorkflowDefinitions, snapshot.WorkflowRuns)
+	var localDeviceName string
+	for _, device := range snapshot.Devices {
+		if device.ID == "local" {
+			localDeviceName = device.Name
+			break
+		}
+	}
 	return persistedSnapshot{
-		Teams:       teamRunIndex(snapshot.TeamRuns),
-		Automations: snapshot.Automations, AutomationRuns: snapshot.AutomationRuns,
+		LocalDeviceName: localDeviceName,
+		Teams:           teamRunIndex(snapshot.TeamRuns),
+		Automations:     snapshot.Automations, AutomationRuns: snapshot.AutomationRuns,
 		Metrics: snapshot.Metrics, ApplicationUsage: snapshot.ApplicationUsage,
 		SchemaVersion: snapshot.SchemaVersion, Revision: snapshot.Revision,
 		User: snapshot.User, Projects: projects, Sessions: sessions,
@@ -64,6 +73,14 @@ func persistenceIndex(snapshot contracts.Snapshot) persistedSnapshot {
 }
 
 func (disk persistedSnapshot) restore(defaults contracts.Snapshot) contracts.Snapshot {
+	if disk.LocalDeviceName != "" {
+		for i := range defaults.Devices {
+			if defaults.Devices[i].ID == "local" {
+				defaults.Devices[i].Name = disk.LocalDeviceName
+				break
+			}
+		}
+	}
 	defaults.VirtualRoutes = disk.VirtualRoutes
 	defaults.TeamRuns = disk.Teams
 	defaults.Automations, defaults.AutomationRuns = disk.Automations, disk.AutomationRuns
