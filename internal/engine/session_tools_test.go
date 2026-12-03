@@ -171,8 +171,10 @@ func TestSessionDeleteJoinsBackgroundOwnerOutsideEngineLock(t *testing.T) {
 		t.Fatalf("delete returned before owned task exited: %s", out.Text)
 	}
 	out = callSessionTestTool(t, otherTools, "TaskOutput", map[string]any{"task_id": otherID, "timeout": 10000})
-	if out.Data.(map[string]any)["task"].(map[string]any)["output"] != "survived" {
-		t.Fatalf("unrelated owner was cancelled: %s", out.Text)
+	otherTask := out.Data.(map[string]any)["task"].(map[string]any)
+	// Background output includes shell startup warnings from stderr.
+	if otherTask["status"] != "completed" || otherTask["exit_code"] != 0 || !strings.HasSuffix(otherTask["output"].(string), "survived") {
+		t.Fatalf("unrelated task did not complete successfully: %s", out.Text)
 	}
 	out = callSessionTestTool(t, otherTools, "Bash", map[string]any{"description": "Run test command", "command": "printf still-open"})
 	if out.Data.(map[string]any)["stdout"] != "still-open" {
