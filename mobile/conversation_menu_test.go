@@ -101,6 +101,23 @@ func settleConversationSuccess(a *app, command contracts.Command) {
 	a.settleConversationAction(a.link, a.openSession, a.chatPanel.panelID, command, nil)
 }
 
+func TestConversationCopyLinkWritesDesktopReference(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		a := conversationActionApp(t)
+		// Copying the known session reference does not need an active host command.
+		a.link.phase = phaseIdle
+		a.openConversationPanel(conversationMore)
+		tt := ui.NewTesterWith(func(c *ui.Context) { a.view(c) }, 320, 860, ui.TesterOptions{Dark: dark})
+		if err := tt.Click(a.t("Copy session link")); err != nil {
+			t.Fatal(err)
+		}
+		ref := contracts.PromptReference{Kind: "session", ID: "s1", Label: "Original title"}
+		if got := tt.Clipboard(); got != ref.Markdown() || !tt.HasText(a.t("Copied")) {
+			t.Fatalf("clipboard = %q, visible text = %v", got, tt.Texts())
+		}
+	}
+}
+
 func TestConversationRenameFailureKeepsPanelAndDraft(t *testing.T) {
 	a := conversationActionApp(t)
 	tt := build(t, a)

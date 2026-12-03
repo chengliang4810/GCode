@@ -34,6 +34,7 @@ type conversationPanelState struct {
 	busy      bool
 	panelID   uint64
 	branch    conversationBranchState
+	copyState string
 }
 
 func (a *app) conversationHeader(c *ui.Context, k tokens, back bool) {
@@ -112,7 +113,10 @@ func (a *app) conversationSheet(c *ui.Context, k tokens) {
 	showTitle := p.kind != conversationMore && p.kind != conversationAdd
 	rows := float32(2)
 	if p.kind == conversationMore {
-		rows = 5
+		rows = 6
+		if p.copyState != "" {
+			rows++
+		}
 		if session, ok := a.link.session(p.sessionID); ok && canBranchConversation(session) {
 			rows++
 		}
@@ -214,6 +218,33 @@ func (a *app) conversationSheetContent(c *ui.Context, k tokens) {
 			a.sendConversationAction(contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: session.ID, Pinned: &pin}})
 		})
 		row("rename", "pen", "Rename", func() { a.openConversationPanel(conversationRename) })
+		cardRow(c.Key("conversation-copy-link"), k, cardRowOptions{
+			Glyph: icon("copy"), Label: a.t("Copy session link"), OnClick: func() {
+				panelID := p.panelID
+				title := session.Title
+				if session.TitlePlaceholder || title == "" {
+					title = a.t("New conversation")
+				}
+				ref := contracts.PromptReference{Kind: "session", ID: session.ID, Label: title}
+				c.WriteClipboardThen(ref.Markdown(), func(err error) {
+					if !p.open || p.panelID != panelID {
+						return
+					}
+					p.copyState = "Copied"
+					if err != nil {
+						p.copyState = "Copy failed. Try again."
+					}
+					a.repaint()
+				})
+			},
+		})
+		if p.copyState != "" {
+			ink := k.Muted
+			if p.copyState != "Copied" {
+				ink = k.Danger
+			}
+			cardNote(c.Key("conversation-copy-status"), k, a.t(p.copyState), ink)
+		}
 		row("archive", "archive-minimalistic", "Archive", func() { a.openConversationPanel(conversationArchive) })
 	}
 }
