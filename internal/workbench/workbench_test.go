@@ -76,6 +76,42 @@ func TestFileSaveAndUnsavedClose(t *testing.T) {
 	}
 }
 
+func TestUnsavedCloseKeepsKeyboardControlsReachableInNarrowWindow(t *testing.T) {
+	s, _, snapshot := testWorkspace(t)
+	file := contracts.File{
+		ID: "notes", Path: "notes.go", Name: strings.Repeat("long-file-name-", 5) + "notes.go",
+		Kind: "file", Loaded: true, Content: "// Original\n",
+	}
+	snapshot.Files = []contracts.File{file}
+	s.Update(snapshot)
+	s.OpenFile(file.ID)
+	d := s.documents[file.ID]
+	d.editor.Buffer.Set("// Unsaved draft\n")
+	tt := ui.NewTester(func(c *ui.Context) {
+		theme := s.palette().UI()
+		theme.FontSize = 20
+		c.SetTheme(theme)
+		s.View(c)
+	}, 300, 600)
+	for _, key := range []ui.Key{ui.KeyEscape, ui.KeyEnter} {
+		s.CloseActive()
+		tt.Frame()
+		for _, label := range []string{"Cancel", "Don't save", "Save"} {
+			button, ok := tt.AccessByRole(ui.RoleButton, label)
+			if !ok || button.Bounds.W <= 0 || button.Bounds.X < 0 || button.Bounds.X+button.Bounds.W > 300 {
+				t.Fatalf("%q is not reachable within the confirmation: %+v", label, button)
+			}
+		}
+		if !tt.Focused("Cancel") {
+			t.Fatal("closing an unsaved file did not focus Cancel")
+		}
+		tt.Key(0, key)
+		if s.pendingClose != "" || s.TabCount() != 1 || d.editor.Buffer.String() != "// Unsaved draft\n" {
+			t.Fatalf("%v did not return to the original draft", key)
+		}
+	}
+}
+
 func TestConflictPreservesLocalBuffer(t *testing.T) {
 	s, backend, snapshot := testWorkspace(t)
 	var file contracts.File

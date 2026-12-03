@@ -696,10 +696,6 @@ func (s *State) view(c *ui.Context, ownTabs bool, top float32) {
 		if s.Error != "" {
 			ui.Text(c, s.Error).TextColor(p.Readable(p.Danger)).Padding(8, 12)
 		}
-		if s.pendingClose != "" {
-			s.closeConfirmation(c)
-			return
-		}
 		if len(s.tabs) == 0 {
 			s.picker(c)
 			return
@@ -765,6 +761,9 @@ func (s *State) view(c *ui.Context, ownTabs bool, top float32) {
 		}
 	})
 	s.imageDialog(c)
+	if s.pendingClose != "" {
+		s.closeConfirmation(c)
+	}
 }
 
 func (s *State) iconButton(c *ui.Context, icon, label string, action func()) {
@@ -1186,20 +1185,48 @@ func (s *State) reloadConfirmation(c *ui.Context, d *document) {
 }
 
 func (s *State) closeConfirmation(c *ui.Context) {
-	d := s.documents[s.pendingClose]
+	id := s.pendingClose
+	d := s.documents[id]
 	if d == nil {
 		s.pendingClose = ""
 		return
 	}
-	ui.Column(c).Grow(1).FillWidth().Center().Gap(16).Children(func() {
-		ui.Text(c, fmt.Sprintf(tr(c, "Save changes to %s?"), d.file.Name)).FontSize(design.TextSize(c, design.TextLarge)).FontWeight(500)
-		ui.Text(c, tr(c, "Your changes will be lost if you close without saving.")).TextColor(s.palette().Muted)
-		ui.Row(c).Gap(8).Children(func() {
-			ui.Button(c, tr(c, "Cancel")).OnClick(func() { s.pendingClose = "" })
-			ui.Button(c, tr(c, "Don't save")).OnClick(func() { id := s.pendingClose; s.pendingClose = ""; s.removeFile(id) })
-			ui.PrimaryButton(c, tr(c, "Save")).Disabled(d.checkingFile).OnClick(func() { id := s.pendingClose; s.pendingClose = ""; d.closeAfterSave = true; s.save(id) })
+	p := s.palette()
+	w, _ := c.Size()
+	title := fmt.Sprintf(tr(c, "Save changes to %s?"), d.file.Name)
+	cancel := func() {
+		s.pendingClose = ""
+		if s.activeFile() == id && !d.preview {
+			d.focus = true
+		}
+	}
+	open := true
+	ui.DialogBase(c.Key("file-close-confirmation"), &open, func(backdrop, panel ui.Element) {
+		backdrop.Background(ui.RGBA(0, 0, 0, .4))
+		panel.Width(min(400, w-32)).Padding(20).Gap(12).Radius(12).Background(p.Dialog).Border(1, p.Border).Label(title)
+		name := ui.Text(c, title).FillWidth().Wrap().MaxLines(3).FontSize(design.TextSize(c, design.TextXL)).FontWeight(600)
+		ui.TooltipWhenTruncated(name, name, title)
+		ui.Text(c, tr(c, "Your changes will be lost if you close without saving.")).FillWidth().Wrap().TextColor(p.Muted)
+		ui.Row(c).FillWidth().Wrap().Gap(8).Justify(ui.End).Children(func() {
+			ui.Button(c, tr(c, "Cancel")).AutoFocus().OnClick(cancel)
+			ui.Button(c, tr(c, "Don't save")).OnClick(func() {
+				s.pendingClose = ""
+				s.removeFile(id)
+			})
+			ui.PrimaryButton(c, tr(c, "Save")).Disabled(d.checkingFile || d.file.ReadOnly).OnClick(func() {
+				s.pendingClose = ""
+				if !d.editor.Buffer.Modified() {
+					s.removeFile(id)
+					return
+				}
+				d.closeAfterSave = true
+				s.save(id)
+			})
 		})
 	})
+	if !open {
+		cancel()
+	}
 }
 
 func (s *State) diffView(c *ui.Context, tab surface) {
