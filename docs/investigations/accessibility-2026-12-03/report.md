@@ -19,8 +19,8 @@
 | 环境及范围 | 结果与证据 | 限制 |
 | --- | --- | --- |
 | 移动组件 | `go test ./mobile ./internal/transcript ./internal/mobilegate -count=1`、`go tool mygo vet ./mobile` 通过 | 测试环境，非设备验收 |
-| 手机/平板形状 | `TestRenderShapes`：360×800、800×360、800×1280 DIP，设置、会话、对话、文件和帧率门禁，深浅主题共 30 组；输入框中心点击均可激活 | MyGo 无窗口渲染，不是设备字体或物理屏幕；证据在 `C:/Users/chengliang/.codex/visualizations/2026/12/03/01a23966-f7ac-7350-8e12-efc7b6d1b222/mobile-audit-20261203/evidence/shapes/` |
-| 移动 2 倍系统文字 | 360×800、800×360 DIP 的设置、列表、对话共 6 个场景；截图在同目录 `evidence/text-scale-2x/`，检查了横屏设置和对话 | 测试字体不是 Android 实际字体；横屏可见区域较小，会话列表需要滚动 |
+| 手机/平板形状 | `TestRenderShapes`：360×800、800×360、800×1280 DIP，设置、会话、对话、文件和帧率门禁，深浅主题共 30 组；输入框中心点击均可激活 | MyGo 无窗口渲染，不是设备字体或物理屏幕。另有[早期形状截图与测量](evidence/original-shapes/)，使用合成数据，生成于移动端改动完成前 |
+| 移动 2 倍系统文字 | 360×800、800×360 DIP 的设置、列表、对话共 6 个场景，检查了横屏设置和对话。用 GCODE_TEXT_SCALE_DIR 指定输出目录即可重新生成截图 | 测试字体不是 Android 实际字体；横屏可见区域较小，会话列表需要滚动 |
 | 命令面板 | `go test ./internal/desktop -run 'TestCommandPalette(TabsExposeTheirKeyboardShortcuts|FourTabsAndSourceSections|ContentSearchAndThemeAction)$'` 通过 | 检查 MyGo 无障碍树，非屏幕阅读器 |
 | 图片与键盘 | `TestImageAttachmentIsKeyboardAccessibleAndRestoresFocus`、`TestImageAttachmentFocusRingIsVisibleInBothThemes` 通过 | 组件事件和绘制，不是系统级键盘或读屏验证 |
 | 桌面放大文字 | `go test ./internal/desktop -run '^TestComposer' -count=1` 和 `go test ./internal/desktop -run '^TestTranscript|^TestActivity' -count=1` 通过；`go vet ./internal/desktop` 与 `go tool mygo vet ./internal/desktop` 通过 | `ui.Tester` 几何；未在 Windows 修改系统字号后实测 |
@@ -42,7 +42,7 @@ go run ./scripts/desktop-e2e -run '^(TestDesktopScenarioSettings|TestDesktopLoca
 
 ## Android 真机补验
 
-- OPPO PDKM00（Android 12、1080×2400、480 dpi）使用独立测试包 `dev.gcode.mobile.audit`。通过 ColorOS「字体与显示」将系统字号从 1.0 调到可选最大档 1.6，`settings get system font_scale` 确认 1.6。检查了竖屏和横屏的设置、未配对会话、文件页，以及竖屏配对表单及软键盘。短横屏可滚动到设置页下部，底栏保持可达。首轮截图和系统无障碍树位于 `C:/Users/chengliang/.codex/visualizations/2026/12/03/01a23966-f7ac-7350-8e12-efc7b6d1b222/mobile-audit-20261203/physical/`，`settings-portrait-2x` 是系统拒绝写入后的诊断捕获，不计入矩阵。
+- OPPO PDKM00（Android 12、1080×2400、480 dpi）使用独立测试包 `dev.gcode.mobile.audit`。通过 ColorOS「字体与显示」将系统字号从 1.0 调到可选最大档 1.6，`settings get system font_scale` 确认 1.6。检查了竖屏和横屏的设置、未配对会话、文件页，以及竖屏配对表单及软键盘。短横屏可滚动到设置页下部，底栏保持可达。首轮另保存了截图和系统无障碍树。`settings-portrait-2x` 是系统拒绝写入后的诊断捕获，不计入矩阵。
 - 真机发现未配对说明文字太淡。空态说明统一改用已有的次要文字色，文字与页面对比从浅色 2.18:1 提升至 4.68:1，从深色 3.67:1 提升至 7.88:1，`TestEmptyStateInstructionsHaveReadableContrast` 使用渲染像素复验。
 - 组件检查复现移动端底栏选项无法用 Tab 聚焦。底栏现在提供焦点环，Tab / Shift+Tab 可以移动，Enter / Space 可以选中，`TestBottomNavigationCanBeOperatedWithKeyboard` 通过。使用包含两处修复的 arm64 APK 完成下面的真机补测。APK SHA-256 为 `bf90b2b5a478d7a56247f67f06e0149dfe75187cb68160c890b81ac0b4f7e8a2`。底栏的外接物理键盘仍待设备实测。
 - 最新包通过测试深链预填地址与指纹，在手机上点击连接，直连隔离的 Windows GCode 宿主，并由真机新建会话。160% 竖屏时能在系统软键盘上录入测试草稿并显示发送按钮，旋转至横屏双栏后草稿保留；工作区读取该会话的真实空目录。横屏系统输入法默认以浮窗盖住编辑区的一部分，发送按钮仍可见。恢复 100% 后点击发送，未配置模型的宿主返回错误，客户端保留草稿；错误仍暴露 HTTP/JSON 细节，未验证成功模型回复。见[竖屏软键盘](../../../output/accessibility-review-20261203/android-final-build/evidence/keyboard-portrait-160.png)、[横屏草稿](../../../output/accessibility-review-20261203/android-final-build/evidence/conversation-rotation-160.png)、[横屏浮动键盘](../../../output/accessibility-review-20261203/android-final-build/evidence/keyboard-landscape-160-recheck.png)和[工作区系统树](../../../output/accessibility-review-20261203/android-final-build/evidence/workspace-connected-landscape-160.xml)。
