@@ -56,6 +56,17 @@ func PrepareRuntime(store *Store) error {
 	return prepareRuntime(root)
 }
 
+// OpenPerformanceDirectory opens the app-owned diagnostics directory under the
+// verified active runtime root. The caller owns the returned handle.
+func OpenPerformanceDirectory(store *Store) (*os.Root, error) {
+	root, _, err := openRuntimeRoot(store)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	return openRuntimeDirectory(root, "logs/performance")
+}
+
 func prepareRuntime(root *os.Root) error {
 	for _, name := range []string{"logs", runtimeCacheDirectory, runtimeTempDirectory, "browser", "downloads"} {
 		if err := ensureRuntimeDirectory(root, name); err != nil {

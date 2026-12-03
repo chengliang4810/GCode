@@ -194,6 +194,8 @@ func run() (result error) {
 		return err
 	}
 	defer core.Close()
+	stopPerformance := applog.StartPerformance()
+	defer stopPerformance()
 	// Engine.Close also closes the store. Persist the final error while its
 	// registered root can still be resolved, then allow engine shutdown to run.
 	defer func() {
