@@ -1,0 +1,131 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"gcode/internal/contracts"
+	"gcode/internal/i18n"
+	"gcode/internal/remote"
+)
+
+func reasoningTestCatalog() []contracts.Model {
+	return []contracts.Model{
+		{ID: "provider/first", Label: "First model", ReasoningLevels: []string{"Low", "High", "Extra high"}},
+		{ID: "provider/second", Label: "Second model", ReasoningLevels: []string{"Medium", "High"}},
+		{ID: "provider/basic", Label: "Plain model"},
+	}
+}
+
+func clickComposerChoice(t *testing.T, tt *ui.Tester, role ui.Role, label string, checked bool) {
+	t.Helper()
+	node, ok := tt.AccessByRole(role, label)
+	if !ok || node.Disabled || node.Checked != checked || node.Bounds.W <= 0 || node.Bounds.H <= 0 {
+		t.Fatalf("choice %q unavailable: %+v; visible=%v", label, node, tt.Texts())
+	}
+	tt.ClickAt(node.Bounds.X+node.Bounds.W/2, node.Bounds.Y+node.Bounds.H/2)
+	tt.Advance(time.Second)
+}
+
+func TestDraftComposerSelectsModelAndReasoningLocally(t *testing.T) {
+	for _, shape := range []struct {
+		name          string
+		width, height int
+		dark          bool
+	}{
+		{name: "narrow light", width: 320, height: 720},
+		{name: "landscape dark", width: 800, height: 360, dark: true},
+	} {
+		t.Run(shape.name, func(t *testing.T) {
+			a := newApp()
+			a.language = i18n.English
+			a.screen, a.drafting = screenTranscript, true
+			a.link.phase = phaseLive
+			a.link.mirror.state.Models = reasoningTestCatalog()
+			draft := &a.deviceNavigation().newChat
+			draft.position.draft = "First message"
+			tt := ui.NewTesterWith(a.view, shape.width, shape.height, ui.TesterOptions{Dark: shape.dark})
+			tt.Frame()
+			chooseEffort := a.t("Select reasoning effort")
+			clickComposerChoice(t, tt, ui.RoleButton, chooseEffort, false)
+			if low, ok := tt.AccessByRole(ui.RoleRadio, "Low"); !ok || !low.Checked {
+				t.Fatal("the first configured effort should be selected for a fresh draft")
+			}
+			clickComposerChoice(t, tt, ui.RoleRadio, "Extra high", false)
+			if draft.modelID != "provider/first" || draft.reasoningLevel != "Extra high" || !tt.HasText("Extra high") {
+				t.Fatalf("effort choice did not reach the draft: model=%q effort=%q", draft.modelID, draft.reasoningLevel)
+			}
+			clickComposerChoice(t, tt, ui.RoleButton, "First model", false)
+			clickComposerChoice(t, tt, ui.RoleRadio, "Second model", false)
+			if draft.modelID != "provider/second" || draft.reasoningLevel != "Medium" || !tt.HasText("Medium") {
+				t.Fatalf("changing model retained the old effort: model=%q effort=%q", draft.modelID, draft.reasoningLevel)
+			}
+			clickComposerChoice(t, tt, ui.RoleButton, "Second model", false)
+			clickComposerChoice(t, tt, ui.RoleRadio, "Plain model", false)
+			if _, ok := tt.AccessByRole(ui.RoleButton, chooseEffort); ok || draft.reasoningLevel != "" {
+				t.Fatal("a model without thinking levels still offers or retains a level")
+			}
+			if len(a.link.mirror.state.Sessions) != 0 || a.openSession != "" || draft.position.draft != "First message" || a.notice != "" {
+				t.Fatal("choosing a model or thinking level changed the draft text or tried to write a session")
+			}
+		})
+	}
+}
+
+func TestExistingComposerSendsReasoningUpdateAndFollowsHostProjection(t *testing.T) {
+	a := conversationActionApp(t)
+	state := &a.link.mirror.state
+	state.Models = reasoningTestCatalog()
+	state.Sessions[0].ModelID = "provider/first"
+	state.Sessions[0].ReasoningLevel = "low"
+	submissions := make(chan contracts.Command, 1)
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body contracts.CommandSubmission
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/commands" || json.NewDecoder(r.Body).Decode(&body) != nil {
+			http.Error(w, "unexpected request", http.StatusBadRequest)
+			return
+		}
+		submissions <- body.Command
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer host.Close()
+	client, err := remote.NewClient(host.URL, strings.Repeat("x", 24))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	a.link.client = client
+	tt := build(t, a)
+	chooseEffort := a.t("Select reasoning effort")
+	clickComposerChoice(t, tt, ui.RoleButton, chooseEffort, false)
+	if low, ok := tt.AccessByRole(ui.RoleRadio, "Low"); !ok || !low.Checked {
+		t.Fatal("the picker should mark the host's current effort")
+	}
+	clickComposerChoice(t, tt, ui.RoleRadio, "High", false)
+	select {
+	case command := <-submissions:
+		change := command.Session
+		if command.Kind != "session.update" || change == nil || change.ID != a.openSession ||
+			change.ModelID != nil || change.ReasoningLevel == nil || *change.ReasoningLevel != "High" {
+			t.Fatalf("unexpected reasoning update: kind=%q session=%+v", command.Kind, change)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the host never received the selected thinking level")
+	}
+	if state.Sessions[0].ReasoningLevel != "low" || !tt.HasText("Low") {
+		t.Fatal("the client changed its projection before a host frame")
+	}
+	a.link.mu.Lock()
+	state.Sessions[0].ReasoningLevel = "High"
+	a.link.mu.Unlock()
+	tt.Frame()
+	if current, ok := tt.AccessByRole(ui.RoleButton, chooseEffort); !ok || current.Value != "High" {
+		t.Fatalf("effort trigger did not follow the host projection: %+v", current)
+	}
+}

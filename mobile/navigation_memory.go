@@ -10,6 +10,8 @@ import (
 type deviceNavigation struct {
 	conversations map[string]*conversationNavigation
 	resumeSession string
+	resumeDraft   bool
+	newChat       newConversationDraft
 	fileProject   string
 	fileDir       string
 }

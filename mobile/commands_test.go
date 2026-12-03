@@ -88,79 +88,54 @@ func TestStopWithoutAConnectionExplainsItself(t *testing.T) {
 	}
 }
 
-// 新建会话由宿主创建：手机只报一个请求，宿主把新行连同请求号发回来，手机据此
-// 进入这条会话（polish.md §4 的「新建会话」行）。
-func TestCreatingAConversationFromThePhoneOpensIt(t *testing.T) {
+func TestDraftDoesNotCreateAConversationUntilFirstSend(t *testing.T) {
 	_, phone := phoneOnRelay(t)
+	a := newApp()
+	a.link = phone
 	before := len(phone.sessions())
 
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	id, err := phone.createConversation(ctx, "")
-	if err != nil {
-		t.Fatalf("create a conversation: %v", err)
+	a.create()
+	if !a.drafting || a.openSession != "" || a.screen != screenTranscript {
+		t.Fatal("new conversation did not open a draft")
 	}
-	if id == "" {
-		t.Fatal("the host named no conversation")
-	}
-	rows := phone.sessions()
-	if len(rows) != before+1 {
-		t.Fatalf("the list holds %d conversations, want %d: %+v", len(rows), before+1, rows)
-	}
-	found := false
-	for _, row := range rows {
-		if row.ID == id {
-			found = true
-			break
-		}
-	}
-	if !found {
-		t.Fatalf("the new conversation %q is not in the list: %+v", id, rows)
+	a.back()
+	a.create()
+	if got := len(phone.sessions()); got != before {
+		t.Fatalf("opening drafts changed the number of host conversations from %d to %d", before, got)
 	}
 
-	// 进入新会话和进入任何一条一样：一条空正文，不报问题。
-	if err := phone.watch(id); err != nil {
-		t.Fatalf("open the new conversation: %v", err)
+	const text = "Summarize the workspace"
+	a.composerPosition().draft = text
+	a.send()
+	id := a.openSession
+	if a.drafting || id == "" || a.notice != "" {
+		t.Fatalf("first send left draft=%t, session=%q, notice=%q", a.drafting, id, a.notice)
 	}
-	if _, problem, _ := phone.state(); problem != nil {
-		t.Fatalf("opening the new conversation reported a problem: %v", problem)
+	if row, ok := phone.session(id); !ok || row.Title != text || row.TitlePlaceholder {
+		t.Fatalf("host did not create and name the conversation from the first message: %+v", row)
 	}
-	if got := phone.transcript(id); len(got) != 0 {
-		t.Fatalf("a new conversation shows %d messages", len(got))
+	if got := len(phone.sessions()); got != before+1 {
+		t.Fatalf("the list holds %d conversations, want %d", got, before+1)
 	}
-	session, ok := phone.session(id)
-	if !ok || !session.TitlePlaceholder {
-		t.Fatalf("the projected conversation should still have a placeholder: %+v", session)
-	}
-	const title = "Summarize the workspace"
-	if err := phone.send(ctx, id, title, session); err != nil {
-		t.Fatal(err)
-	}
-	eventually(t, 5*time.Second, "the host's first-message title", func() bool {
-		row, ok := phone.session(id)
-		return ok && row.Title == title && !row.TitlePlaceholder
-	})
 }
 
-// 两次新建不是同一条：手机的入口每次给一个新的请求号，宿主建两条会话。
-func TestCreatingTwiceMakesTwoConversations(t *testing.T) {
+func TestRepeatedFirstSendResolvesToOneConversation(t *testing.T) {
 	_, phone := phoneOnRelay(t)
 	before := len(phone.sessions())
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	first, err := phone.createConversation(ctx, "")
+
+	send := contracts.SendRequest{RequestID: "mobile-test-first-send", Text: "Hello once"}
+	first, err := phone.sendFirst(ctx, send)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := phone.createConversation(ctx, "")
+	second, err := phone.sendFirst(ctx, send)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first == second {
-		t.Fatalf("two creates named one conversation %q", first)
-	}
-	if got := len(phone.sessions()); got != before+2 {
-		t.Fatalf("the list holds %d conversations, want %d", got, before+2)
+	if first == "" || first != second || len(phone.sessions()) != before+1 {
+		t.Fatalf("retry resolved to %q and %q with %d conversations, want one new conversation", first, second, len(phone.sessions()))
 	}
 }
 

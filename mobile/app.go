@@ -51,8 +51,10 @@ type app struct {
 	phone               phoneUI
 	bindings            bindings
 	presence            devicePresence
+	notifications       mobileNotifications
 
 	screen        int
+	drafting      bool
 	openSession   string
 	deviceAddress string
 	navigation    map[string]*deviceNavigation
@@ -107,7 +109,7 @@ func newApp() *app {
 // view is the single build function of the window.
 func (a *app) view(c *ui.Context) {
 	started := time.Now()
-	if a.systemBackAvailable() {
+	if a.systemBackAvailable() && !a.conversationActionSheetOpen(c) {
 		c.OnWindowShortcut(0, ui.KeyBack, a.handleSystemBack)
 	}
 	if a.screen == screenGate {
@@ -126,7 +128,7 @@ func (a *app) view(c *ui.Context) {
 // before the Back key; the window shortcut below is therefore only registered
 // for the page levels that do not have an overlay on top.
 func (a *app) systemBackAvailable() bool {
-	if a.phone.panelOpen || a.chatPanel.open || a.workspace.open || a.replySource.open || a.newProject != nil && a.newProject.open {
+	if a.phone.panelOpen || a.chatPanel.open || a.workspace.open || a.replySource.open || a.newProject != nil && a.newProject.open || a.draftTargetSheetOpen() || a.notifications.question.open {
 		return false
 	}
 	switch a.screen {
@@ -147,7 +149,7 @@ func (a *app) systemBackAvailable() bool {
 func (a *app) handleSystemBack() {
 	switch a.screen {
 	case screenTranscript:
-		a.back()
+		a.backFromConversation()
 	case screenGate:
 		a.screen = screenSettings
 		a.repaint()
@@ -209,13 +211,15 @@ func (a *app) applyPendingConnect() {
 // a conversation's bodies only to a subscriber whose scope names it, so opening
 // is also what makes the reply stream onto the screen (link.watch).
 func (a *app) open(sessionID string) {
-	if sessionID == a.openSession && a.screen == screenTranscript {
+	if sessionID == a.openSession && a.screen == screenTranscript && !a.drafting {
 		// In the wide layout the open conversation's own row stays tappable;
 		// tapping it again asks for the conversation already on screen, and a
 		// second subscribe would only churn the link.
 		return
 	}
+	a.drafting = false
 	a.openSession = sessionID
+	a.deviceNavigation().resumeDraft = false
 	a.deviceNavigation().resumeSession = sessionID
 	a.screen = screenTranscript
 	a.notice = ""
@@ -240,6 +244,11 @@ func (a *app) open(sessionID string) {
 // back returns to the list and widens the subscription again: the list is about
 // every conversation, and its frames carry no bodies.
 func (a *app) back() {
+	if a.drafting {
+		a.openSession = ""
+	}
+	a.drafting = false
+	a.deviceNavigation().resumeDraft = false
 	a.deviceNavigation().resumeSession = ""
 	a.screen = screenSessions
 	a.repaint()
@@ -293,7 +302,13 @@ func (a *app) goTab(tab int) {
 }
 
 func (a *app) resumeConversation() bool {
-	id := a.deviceNavigation().resumeSession
+	navigation := a.deviceNavigation()
+	if navigation.resumeDraft {
+		a.drafting, a.openSession, a.screen = true, "", screenTranscript
+		a.repaint()
+		return true
+	}
+	id := navigation.resumeSession
 	if id == "" {
 		return false
 	}
@@ -314,9 +329,6 @@ func (a *app) update(fn func()) {
 	a.win.Update(fn)
 }
 
-// create starts a new conversation on the host and opens it. The host creates
-// the row: the phone names the request and waits for the conversation the host
-// announces (link.createConversation), then enters it like any other.
 func (a *app) create() {
 	a.createForProject(a.projectID)
 }
@@ -325,26 +337,20 @@ func (a *app) createForProject(projectID string) {
 	if a.busy {
 		return
 	}
-	a.busy = true
-	a.notice = ""
-	l := a.link
 	if projectID == unassignedProjectID {
 		projectID = ""
 	}
+	navigation := a.deviceNavigation()
+	if !navigation.newChat.submitting {
+		navigation.newChat.setProject(projectID)
+	}
+	navigation.resumeDraft, navigation.resumeSession = true, ""
+	a.drafting, a.openSession, a.screen = true, "", screenTranscript
+	a.notice = ""
 	a.repaint()
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		id, err := l.createConversation(ctx, projectID)
-		a.update(func() {
-			defer a.finishDeviceAction()
-			if err != nil {
-				a.notice = a.describe(err)
-				return
-			}
-			a.open(id)
-		})
-	}()
+	l := a.link
+	watch := l.prepareWatch("", 0)
+	go func() { _ = watch() }()
 }
 
 // stopRun ends the turn the host is running in the open conversation. Only the
@@ -373,7 +379,11 @@ func (a *app) stopRun() {
 // send submits the composer's text to the host. The phone stays usable while the
 // host runs the turn; the reply arrives as frames.
 func (a *app) send() {
-	view := a.conversationNavigation(a.openSession)
+	if a.drafting {
+		a.sendDraft()
+		return
+	}
+	view := a.composerPosition()
 	draft := view.draft
 	text := strings.TrimSpace(draft)
 	attachments := view.attachments

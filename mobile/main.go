@@ -22,7 +22,18 @@ func main() {
 	if runtime.GOOS == "android" {
 		a.scanPairingCode = mobileqrscan.Scan
 	}
-	a.link.onChanged(a.repaint)
+	if runtime.GOOS == "android" || runtime.GOOS == "ios" {
+		mygo.Power.OnSuspend(func() { a.notifications.background = true })
+		mygo.Power.OnResume(func() { a.notifications.background = false })
+		mygo.App.OnNotificationClick(func(id string) {
+			if target, ok := parseNotificationID(id); ok {
+				a.notifications.pendingOpen = &target
+				if a.win != nil {
+					a.openPendingNotification()
+				}
+			}
+		})
+	}
 	// A link opens a screen without the phone's keyboard: gcode://framegate
 	// reaches the frame gate scene, gcode://connect?host=…&code=… fills in the
 	// connect screen for review. Both are how a run reaches a screen on a
@@ -65,6 +76,11 @@ func main() {
 			Height:  860,
 			Content: ui.View(a.windowView),
 		})
+		a.bindNotificationLink(a.link)
+		if (runtime.GOOS == "android" || runtime.GOOS == "ios") && mygo.NotificationsSupported() {
+			a.notifications.start()
+			a.win.OnClosed(a.notifications.cancel)
+		}
 		a.initPhoneUpdateCheck(runtime.GOOS, runtime.GOARCH)
 		mygo.App.OnLocaleChanged(func(locale string) {
 			a.update(func() { a.language = i18n.Normalize(locale) })

@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -67,6 +66,7 @@ type link struct {
 	// means the list, which carries no conversation bodies.
 	scope           []string
 	historyReceived string
+	history         transcriptHistory
 	phase           linkPhase
 	// problem is the last failure the screen should show, kept as the error
 	// itself so the screen can phrase it (failure.go) instead of printing
@@ -75,14 +75,12 @@ type link struct {
 	host    string
 	mirror  *mirror
 	frames  int
-	// createWait is the conversation a create in flight is waiting for. The host
-	// writes the request id onto the new row (Session.CreationRequestID), which
-	// is how the frame announcing it is recognised without carrying the request
-	// id itself.
+	// createWait correlates a draft's first send with the host run it starts.
 	createWait *createWait
 	// changed is called after every frame that changed the projection, from the
 	// reading goroutine. It only schedules a repaint; it never touches UI state.
-	changed func()
+	changed    func()
+	runNotices func([]runNotice)
 }
 
 // createWait is one conversation.create request the reading goroutine answers
@@ -151,18 +149,20 @@ func (l *link) sessions() []sessionRow {
 	return sessionRows(l.mirror.state)
 }
 
-// transcript projects one conversation's newest messages.
+// transcript projects the visible window of one conversation's history.
 func (l *link) transcript(sessionID string) []transcriptRow {
 	rows, _, _ := l.transcriptViewState(sessionID, false, i18n.English)
 	return rows
 }
 
-func (l *link) transcriptViewState(sessionID string, compact bool, language string) (rows []transcriptRow, status conversationStatus, pending bool) {
+func (l *link) transcriptViewState(sessionID string, compact bool, language string) ([]transcriptRow, conversationStatus, historyView) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	state := l.mirror.state
-	rows = transcriptRows(state.Messages[sessionID], compact)
-	status = conversationStatusOf(state, sessionID)
+	messages := state.Messages[sessionID]
+	history := l.historyViewLocked(sessionID, messages)
+	rows := transcriptWindowRows(messages[history.start:], compact)
+	status := conversationStatusOf(state, sessionID)
 	status.setWorkingPhase(state, sessionID, language)
 	for i := len(rows) - 1; i >= 0; i-- {
 		if rows[i].Role == "assistant" {
@@ -172,7 +172,7 @@ func (l *link) transcriptViewState(sessionID string, compact bool, language stri
 			break
 		}
 	}
-	return rows, status, l.client != nil && l.historyReceived != sessionID
+	return rows, status, history
 }
 
 // runState reports whether the host is running a turn in one conversation and
@@ -393,7 +393,14 @@ func (l *link) prepareWatch(sessionID string, current uint64) func() error {
 	}
 	l.watchAttempt++
 	version := l.watchAttempt
-	return func() error { return l.subscribe(sessionID, version, nil) }
+	l.history.watchFailed = false
+	return func() error {
+		err := l.subscribe(sessionID, version, nil)
+		if err != nil && sessionID != "" {
+			l.noteHistoryWatchError(version)
+		}
+		return err
+	}
 }
 
 // connect passes its deadline for the first snapshot. Scope changes keep the
@@ -720,6 +727,7 @@ func (l *link) read(ctx context.Context, events <-chan contracts.Event, version 
 			case "connection.connected":
 				l.phase, l.problem = phaseLive, nil
 			default:
+				before := l.mirror.state
 				changed, err := l.mirror.applyScoped(event, l.scope)
 				if err != nil {
 					l.problem = wrap(err, "The host sent a frame this phone cannot use.")
@@ -738,7 +746,15 @@ func (l *link) read(ctx context.Context, events <-chan contracts.Event, version 
 					l.frames++
 				}
 				l.settleCreateLocked()
+				deliver := l.runNotices
+				var notices []runNotice
+				if changed && err == nil && l.phase == phaseLive && deliver != nil {
+					notices = changedRunNotices(before, l.mirror.state, event)
+				}
 				l.mu.Unlock()
+				if len(notices) > 0 {
+					deliver(notices)
+				}
 				if changed || restored || err != nil {
 					l.notify()
 				}
@@ -772,6 +788,7 @@ func (l *link) stop() {
 	l.conn = nil
 	l.scope = nil
 	l.historyReceived = ""
+	l.history = transcriptHistory{}
 	l.client = nil
 	l.phase = phaseIdle
 	l.host = ""
@@ -846,8 +863,6 @@ func (l *link) send(ctx context.Context, sessionID, text string, session contrac
 		Send: &contracts.SendRequest{
 			SessionID:      sessionID,
 			Text:           text,
-			ModelID:        session.ModelID,
-			ReasoningLevel: session.ReasoningLevel,
 			DeviceID:       session.DeviceID,
 			Branch:         session.Branch,
 			Attachments:    attachments,
@@ -870,15 +885,10 @@ func (l *link) stopRun(ctx context.Context, sessionID string) error {
 	return client.Execute(ctx, contracts.Command{Kind: "message.stop", SessionID: sessionID})
 }
 
-// createConversation asks the host for a new conversation and returns the id it
-// created. Conversations belong to the host, so the phone names the request
-// instead of inventing a row: the host writes the request id onto the new
-// session (Session.CreationRequestID, internal/engine/commands.go), which is
-// what makes a retried command unable to create two, and what ties the row the
-// host announces to the wait below.
-//
-// It talks to the host, so callers run it off the UI thread.
-func (l *link) createConversation(ctx context.Context, projectID string) (string, error) {
+// sendFirst submits the draft as a first message. The host creates and names
+// the session in the same path desktop uses. The request ID also identifies
+// the resulting run if the subscription reconnects before receiving it.
+func (l *link) sendFirst(ctx context.Context, send contracts.SendRequest) (string, error) {
 	l.mu.Lock()
 	client := l.client
 	if client == nil {
@@ -889,8 +899,9 @@ func (l *link) createConversation(ctx context.Context, projectID string) (string
 		l.mu.Unlock()
 		return "", fail("A new conversation is already being created.")
 	}
-	wait := &createWait{requestID: "create-" + rand.Text(), result: make(chan createResult, 1)}
+	wait := &createWait{requestID: send.RequestID, result: make(chan createResult, 1)}
 	l.createWait = wait
+	l.settleCreateLocked()
 	l.mu.Unlock()
 	defer func() {
 		l.mu.Lock()
@@ -899,8 +910,13 @@ func (l *link) createConversation(ctx context.Context, projectID string) (string
 		}
 		l.mu.Unlock()
 	}()
+	select {
+	case result := <-wait.result:
+		return result.sessionID, result.err
+	default:
+	}
 	if err := client.Execute(ctx, contracts.Command{
-		Kind: "session.create", RequestID: wait.requestID, ProjectID: projectID,
+		Kind: "message.send", ProjectID: send.ProjectID, Send: &send,
 	}); err != nil {
 		return "", err
 	}
@@ -912,22 +928,22 @@ func (l *link) createConversation(ctx context.Context, projectID string) (string
 	}
 }
 
-// settleCreateLocked answers a create in flight once the host's row carrying
-// its request id is in the projection. The frame that announces a new
-// conversation names the row, not the request: the id on the row is what ties
-// the two together, and nothing is reported before the projection holds it.
+// settleCreateLocked reports the session only after the projection contains
+// both the first run and its conversation.
 func (l *link) settleCreateLocked() {
 	wait := l.createWait
 	if wait == nil {
 		return
 	}
-	for _, session := range l.mirror.state.Sessions {
-		if session.CreationRequestID != wait.requestID {
+	for _, run := range l.mirror.state.Runs {
+		if run.RequestID != wait.requestID {
 			continue
 		}
-		l.createWait = nil
-		wait.result <- createResult{sessionID: session.ID}
-		return
+		if slices.ContainsFunc(l.mirror.state.Sessions, func(session contracts.Session) bool { return session.ID == run.SessionID }) {
+			l.createWait = nil
+			wait.result <- createResult{sessionID: run.SessionID}
+			return
+		}
 	}
 }
 

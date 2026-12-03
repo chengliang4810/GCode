@@ -393,6 +393,7 @@ func (a *app) startDevices() {
 			} else if a.screen == screenSettings {
 				a.refreshDevicePresence()
 			}
+			a.openPendingNotification()
 		})
 	})
 }
@@ -570,8 +571,11 @@ func (a *app) replaceLink(address string, l *link) {
 	a.link.stop()
 	a.link = l
 	a.deviceAddress = address
-	l.onChanged(a.repaint)
+	a.notifications.items = nil
+	a.notifications.question = mobileQuestionForm{}
+	a.bindNotificationLink(l)
 	a.resetProjectNavigation()
+	a.drafting = false
 	a.openSession = ""
 	if a.screen == screenTranscript {
 		a.screen = screenSessions
@@ -581,6 +585,7 @@ func (a *app) replaceLink(address string, l *link) {
 func (a *app) finishDeviceAction() {
 	a.busy = false
 	a.applyPendingConnect()
+	a.openPendingNotification()
 	if a.screen == screenSettings || a.phone.panelOpen && (a.phone.panel == panelManage || a.phone.panel == panelPick) {
 		a.refreshDevicePresence()
 	}

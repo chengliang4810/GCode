@@ -15,7 +15,7 @@ import (
 
 func (a *app) pickConversationFiles() {
 	id, owner, address := a.openSession, a.link, a.deviceAddress
-	if id == "" || a.win == nil {
+	if id == "" && !a.drafting || a.win == nil {
 		return
 	}
 	owner.mu.Lock()
@@ -26,7 +26,7 @@ func (a *app) pickConversationFiles() {
 		a.repaint()
 		return
 	}
-	view := a.conversationNavigation(id)
+	view := a.composerPosition()
 	if view.pickingAttachments || view.sendingAttachments {
 		return
 	}
@@ -65,7 +65,7 @@ func (a *app) pickConversationFiles() {
 
 func (a *app) hasAttachmentDraft(address, id string, view *conversationNavigation) bool {
 	drafts := a.navigation[address]
-	return drafts != nil && drafts.conversations[id] == view
+	return drafts != nil && (id == "" && &drafts.newChat.position == view || id != "" && drafts.conversations[id] == view)
 }
 
 func uploadConversationFiles(ctx context.Context, importer contracts.AttachmentImporter, id string, paths []string, remainingCount int, remainingBytes int64) ([]contracts.Attachment, error) {
@@ -98,7 +98,7 @@ func uploadConversationFiles(ctx context.Context, importer contracts.AttachmentI
 }
 
 func (a *app) conversationAttachments(c *ui.Context, k tokens) {
-	view := a.conversationNavigation(a.openSession)
+	view := a.composerPosition()
 	if len(view.attachments) > 0 {
 		ui.Scroll(c.Key("composer-attachments")).FillWidth().MaxHeight(2 * k.TapTarget).Children(func() {
 			for _, item := range view.attachments {

@@ -1,0 +1,256 @@
+package main
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+
+	"gcode/internal/contracts"
+)
+
+type draftTargetPicker struct {
+	open     bool
+	branches bool
+	query    string
+}
+
+// A different project resets the branch. Each project's worktree preference
+// stays with that project, and the rest of the draft stays as typed.
+func (d *newConversationDraft) setProject(id string) {
+	if id == unassignedProjectID {
+		id = ""
+	}
+	if d.projectID == id {
+		return
+	}
+	d.projectID, d.branch = id, ""
+	d.targetPicker = draftTargetPicker{}
+}
+
+func (d *newConversationDraft) setNewWorktree(project contracts.Project, enabled bool) {
+	if enabled {
+		if d.newWorktree == nil {
+			d.newWorktree = make(map[string]bool)
+		}
+		d.newWorktree[project.ID] = true
+		return
+	}
+	delete(d.newWorktree, project.ID)
+	if d.branch != "" && d.branch != project.Branch && worktreeForBranch(project, d.branch).Path == "" {
+		// Sending with the project checkout cannot switch it to a different
+		// branch. Fall back to the current checkout when leaving this mode.
+		d.branch = ""
+	}
+}
+
+func (l *link) draftProject(id string) (contracts.Project, projectRow) {
+	if id == "" {
+		return contracts.Project{}, projectRow{}
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, project := range l.mirror.state.Projects {
+		if project.ID != id {
+			continue
+		}
+		row := registeredProjectRows([]contracts.Project{project})[0]
+		project.Branches = slices.Clone(project.Branches)
+		project.Worktrees = slices.Clone(project.Worktrees)
+		return project, row
+	}
+	return contracts.Project{}, projectRow{}
+}
+
+func (l *link) draftProjects() []projectRow {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return registeredProjectRows(l.mirror.state.Projects)
+}
+
+func worktreeForBranch(project contracts.Project, branch string) contracts.Worktree {
+	for _, tree := range project.Worktrees {
+		if tree.Branch == branch && tree.Path != "" {
+			return tree
+		}
+	}
+	return contracts.Worktree{}
+}
+
+func draftProjectSupportsCheckout(project contracts.Project) bool {
+	return project.GitDetected && project.Path != "" && (project.DeviceID == "" || project.DeviceID == "local")
+}
+
+func (d *newConversationDraft) checkoutPlan(project contracts.Project) (*contracts.CheckoutPlan, bool) {
+	branch, worktree := d.branch, d.newWorktree[d.projectID]
+	if !draftProjectSupportsCheckout(project) {
+		return nil, branch == "" && !worktree
+	}
+	if branch != "" && !slices.Contains(project.Branches, branch) {
+		return nil, false
+	}
+	if worktree {
+		return &contracts.CheckoutPlan{Kind: contracts.CheckoutNew, Base: branch}, true
+	}
+	if branch == "" || branch == project.Branch {
+		return &contracts.CheckoutPlan{Kind: contracts.CheckoutCurrent, Branch: branch}, true
+	}
+	if tree := worktreeForBranch(project, branch); tree.Path != "" {
+		return &contracts.CheckoutPlan{
+			Kind: contracts.CheckoutReuse, Branch: branch, Path: tree.Path, WorktreeID: tree.ID,
+		}, true
+	}
+	return nil, false
+}
+
+func (a *app) draftTargetEntry(c *ui.Context, k tokens, draft *newConversationDraft) {
+	project, row := a.link.draftProject(draft.projectID)
+	label := row.Name
+	if label == "" {
+		label = a.t("No project")
+		if draft.projectID != "" {
+			label = draft.projectID
+		}
+	}
+	openPicker := func(branches bool) {
+		draft.targetPicker = draftTargetPicker{open: true, branches: branches}
+	}
+	disabled := draft.submitting || !a.link.connected()
+	card(c.Key("draft-target"), k, func() {
+		cardRow(c.Key("draft-project"), k, cardRowOptions{
+			Glyph: icon("folder"), Label: a.t("Project"), Value: label, Chevron: true,
+			Disabled: disabled, OnClick: func() { openPicker(false) },
+		})
+		if !draftProjectSupportsCheckout(project) {
+			return
+		}
+		branch := draft.branch
+		if branch == "" {
+			branch = project.Branch
+		}
+		if branch == "" {
+			branch = a.t("Current checkout")
+		}
+		var subtitle string
+		if draft.newWorktree[project.ID] {
+			subtitle = a.t("New worktree")
+		}
+		cardDivider(c, k)
+		cardRow(c.Key("draft-branch"), k, cardRowOptions{
+			Label: a.t("Branch"), Value: branch, Subtitle: subtitle, Chevron: true,
+			Disabled: disabled, OnClick: func() { openPicker(true) },
+		})
+	})
+}
+
+// A visible dialog handles Escape first on Android, before the app handles Back.
+func (a *app) draftTargetSheetOpen() bool {
+	return a.drafting && a.screen == screenTranscript && a.deviceNavigation().newChat.targetPicker.open
+}
+
+func (a *app) draftTargetSheet(c *ui.Context, k tokens, draft *newConversationDraft) {
+	picker := &draft.targetPicker
+	if !picker.open {
+		return
+	}
+	if draft.submitting || a.chatPanel.open || a.phone.panelOpen || !a.link.connected() {
+		picker.open = false
+		return
+	}
+	title, search := a.t("Select project"), a.t("Search projects")
+	var project contracts.Project
+	if picker.branches {
+		project, _ = a.link.draftProject(draft.projectID)
+		if !draftProjectSupportsCheckout(project) {
+			picker.open = false
+			return
+		}
+		title, search = a.t("Branch"), a.t("Search refs")
+	}
+	phoneBottomSheet(c.Key("draft-target-sheet"), k, &picker.open, title, func() {
+		phoneBar(c, k, barOptions{Title: title, Trailing: func() {
+			barEntry(c.Key("draft-target-close"), k, barEntryOptions{
+				Label: a.t("Done"), OnClick: func() { picker.open = false },
+			})
+		}})
+		ui.Column(c).FillWidth().Shrink(0).Children(func() {
+			if picker.branches {
+				cardSwitch(c.Key("draft-new-worktree"), k, "folder", a.t("New worktree"),
+					draft.newWorktree[project.ID], func(enabled bool) { draft.setNewWorktree(project, enabled) })
+			}
+			cardField(c.Key("draft-target-search"), k, search, "", &picker.query, "")
+		})
+		ui.Scroll(c.Key(picker.branches)).FillWidth().Grow(1).Basis(0).MinHeight(0).Children(func() {
+			query := strings.ToLower(strings.TrimSpace(picker.query))
+			if picker.branches {
+				a.draftBranchRows(c, k, draft, project, query)
+				return
+			}
+			a.draftProjectRows(c, k, draft, query)
+		})
+	})
+}
+
+func (a *app) draftProjectRows(c *ui.Context, k tokens, draft *newConversationDraft, query string) {
+	if draft.projectID != "" {
+		cardRow(c.Key("draft-project-none"), k, cardRowOptions{
+			Label: a.t("No project"), Radio: true, OnClick: func() { a.pickDraftProject(draft, "") },
+		})
+	}
+	found := false
+	for _, row := range a.link.draftProjects() {
+		if !strings.Contains(strings.ToLower(row.Name), query) {
+			continue
+		}
+		found = true
+		cardRow(c.Key("draft-project:"+row.ID), k, cardRowOptions{
+			Glyph: icon("folder"), Label: row.Name, Subtitle: row.Path, Radio: true, Chosen: row.ID == draft.projectID,
+			OnClick: func() { a.pickDraftProject(draft, row.ID) },
+		})
+	}
+	if !found {
+		label := "No projects added"
+		if query != "" {
+			label = "No matching projects or conversations"
+		}
+		cardNote(c, k, a.t(label), k.Muted)
+	}
+}
+
+func (a *app) pickDraftProject(draft *newConversationDraft, id string) {
+	draft.setProject(id)
+	draft.targetPicker.open = false
+	a.notice = ""
+}
+
+func (a *app) draftBranchRows(c *ui.Context, k tokens, draft *newConversationDraft, project contracts.Project, query string) {
+	pick := func(branch string) {
+		draft.branch = branch
+		draft.targetPicker.open = false
+		a.notice = ""
+	}
+	cardRow(c.Key("draft-branch-current"), k, cardRowOptions{
+		Label: a.t("Current checkout"), Value: project.Branch, Radio: true, Chosen: draft.branch == "",
+		OnClick: func() { pick("") },
+	})
+	found := false
+	newWorktree := draft.newWorktree[project.ID]
+	for _, branch := range project.Branches {
+		if !strings.Contains(strings.ToLower(branch), query) {
+			continue
+		}
+		found = true
+		needsWorktree := !newWorktree && branch != project.Branch && worktreeForBranch(project, branch).Path == ""
+		var subtitle string
+		if needsWorktree {
+			subtitle = a.t("New worktree")
+		}
+		cardRow(c.Key("draft-branch:"+branch), k, cardRowOptions{
+			Label: branch, Subtitle: subtitle, Radio: true, Chosen: branch == draft.branch,
+			Disabled: needsWorktree, OnClick: func() { pick(branch) },
+		})
+	}
+	if !found && query != "" {
+		cardNote(c, k, a.t("No refs found."), k.Muted)
+	}
+}

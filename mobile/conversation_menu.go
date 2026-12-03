@@ -20,6 +20,7 @@ const (
 	conversationArchive
 	conversationModel
 	conversationUsage
+	conversationReasoning
 )
 
 type conversationPanelState struct {
@@ -41,8 +42,8 @@ func (a *app) conversationHeader(c *ui.Context, k tokens, back bool) {
 	}
 	ui.Row(c).FillWidth().MinHeight(k.ChatHeaderHeight).Shrink(0).
 		PaddingX(k.BarEdgeInset).Gap(k.GapSmall).AlignItems(ui.Center).Children(func() {
-		if back {
-			barIcon(c.Key("conversation-back"), k, "alt-arrow-left", a.t("Back"), false, a.back)
+		if back || session.SubagentType != "" {
+			barIcon(c.Key("conversation-back"), k, "alt-arrow-left", a.t("Back"), false, a.backFromConversation)
 		}
 		ui.Column(c).Grow(1).Basis(0).MinWidth(0).AlignItems(ui.Center).Children(func() {
 			if !session.TitlePlaceholder && session.Title != "" {
@@ -53,7 +54,7 @@ func (a *app) conversationHeader(c *ui.Context, k tokens, back bool) {
 			}
 		})
 		a.sessionWorkspaceEntry(c, k)
-		if exists {
+		if exists && session.SubagentType == "" {
 			barIcon(c.Key("conversation-more"), k, "more-horizontal", a.t("Conversation actions"), false, func() {
 				a.openConversationPanel(conversationMore)
 			})
@@ -62,6 +63,10 @@ func (a *app) conversationHeader(c *ui.Context, k tokens, back bool) {
 }
 
 func (a *app) openComposerAdd() {
+	if a.drafting {
+		a.pickConversationFiles()
+		return
+	}
 	a.openConversationPanel(conversationAdd)
 }
 
@@ -90,7 +95,7 @@ func (a *app) conversationSheet(c *ui.Context, k tokens) {
 	if p.owner != a.link || p.sessionID != a.openSession || a.screen != screenTranscript {
 		p.open = false
 	}
-	labels := [...]string{"Conversation actions", "Add files", "Rename", "Archive conversation", "Select model", "Context usage"}
+	labels := [...]string{"Conversation actions", "Add files", "Rename", "Archive conversation", "Select model", "Context usage", "Reasoning effort"}
 	title := a.t(labels[p.kind])
 	_, height := c.Size()
 	_, _, safeBottom, _ := c.SafeArea()
@@ -98,8 +103,10 @@ func (a *app) conversationSheet(c *ui.Context, k tokens) {
 	rows := float32(2)
 	if p.kind == conversationMore {
 		rows = 5
-	} else if p.kind == conversationModel {
+	} else if p.open && p.kind == conversationModel {
 		rows = float32(min(7, max(1, len(a.link.composerModels()))))
+	} else if p.open && p.kind == conversationReasoning {
+		rows = float32(min(7, max(1, len(a.currentComposerMetadata().selectedModel.ReasoningLevels))))
 	}
 	panelHeight := rows*k.RowHeight + k.Section
 	if showTitle {
@@ -130,6 +137,10 @@ func (a *app) conversationSheet(c *ui.Context, k tokens) {
 
 func (a *app) conversationSheetContent(c *ui.Context, k tokens) {
 	p := &a.chatPanel
+	if p.kind == conversationModel || p.kind == conversationReasoning {
+		a.composerPickerRows(c, k)
+		return
+	}
 	session, ok := a.link.session(p.sessionID)
 	if !ok || p.owner != a.link {
 		return
@@ -147,26 +158,6 @@ func (a *app) conversationSheetContent(c *ui.Context, k tokens) {
 		}
 		if usage.HasWindow() {
 			cardRow(c.Key("context-window"), k, cardRowOptions{Label: a.t("Context window"), Value: strconv.FormatUint(*usage.Window, 10)})
-		}
-	case conversationModel:
-		for _, model := range a.link.composerModels() {
-			label := model.Label
-			if label == "" {
-				label = model.ID
-			}
-			id := model.ID
-			cardRow(c.Key(id), k, cardRowOptions{
-				Label: label, Radio: true, Chosen: session.ModelID == id, Disabled: !online,
-				OnClick: func() {
-					if session.ModelID == id {
-						p.open = false
-						return
-					}
-					a.sendConversationAction(contracts.Command{
-						Kind: "session.update", Session: &contracts.SessionUpdate{ID: session.ID, ModelID: &id},
-					})
-				},
-			})
 		}
 	case conversationAdd:
 		row("phone-files", "smartphone", "Files on this phone", func() { p.open = false; a.pickConversationFiles() })

@@ -1,0 +1,186 @@
+package main
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+
+	"gcode/internal/contracts"
+	"gcode/internal/model"
+)
+
+func composerModelLabel(id string, catalogModel contracts.Model) string {
+	if catalogModel.Label != "" {
+		return catalogModel.Label
+	}
+	// Provider-local model IDs omit the prefix the host uses for routing.
+	if _, local, ok := strings.Cut(id, "/"); ok && local != "" {
+		return local
+	}
+	return id
+}
+
+// matchComposerEffort returns the host catalog's spelling of the selection.
+func matchComposerEffort(levels []string, current string) string {
+	id := model.EffortID(current)
+	for _, level := range levels {
+		if model.EffortID(level) == id {
+			return level
+		}
+	}
+	return ""
+}
+
+func defaultComposerEffort(entry contracts.Model, current string) string {
+	if level := matchComposerEffort(entry.ReasoningLevels, current); level != "" {
+		return level
+	}
+	if len(entry.ReasoningLevels) != 0 {
+		return entry.ReasoningLevels[0]
+	}
+	return ""
+}
+
+func (a *app) composerEffortLabel(level string) string {
+	id := model.EffortID(level)
+	if label := model.ReasoningLabel(id); label != id {
+		return a.t(label)
+	}
+	return a.t(level)
+}
+
+func findComposerModel(models []contracts.Model, id string) contracts.Model {
+	if n := slices.IndexFunc(models, func(entry contracts.Model) bool { return entry.ID == id }); n >= 0 {
+		return models[n]
+	}
+	return contracts.Model{}
+}
+
+func (a *app) isDraftComposer() bool {
+	return a.openSession == "" && a.drafting
+}
+
+func (a *app) currentComposerMetadata() composerMetadata {
+	if !a.isDraftComposer() {
+		return a.link.composerMetadata(a.openSession)
+	}
+	draft := &a.deviceNavigation().newChat
+	return a.link.draftComposerMetadata(draft)
+}
+
+func (l *link) draftComposerMetadata(draft *newConversationDraft) composerMetadata {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	models := l.mirror.state.Models
+	id := draft.modelID
+	if id == "" && len(models) != 0 {
+		id = models[0].ID
+	}
+	entry := findComposerModel(models, id)
+	return composerMetadata{
+		model:         composerModelLabel(id, entry),
+		selectedModel: entry,
+		effort:        defaultComposerEffort(entry, draft.reasoningLevel),
+		canPickModel:  l.phase == phaseLive && len(models) != 0 && !draft.submitting,
+	}
+}
+
+func (a *app) composerEffortTrigger(c *ui.Context, k tokens, metadata composerMetadata) {
+	if len(metadata.selectedModel.ReasoningLevels) == 0 {
+		return
+	}
+	label := a.composerEffortLabel(metadata.effort)
+	if metadata.effort == "" {
+		label = a.t("Reasoning effort")
+	}
+	composerFooterAction(c.Key("composer-reasoning"), k, a.t("Select reasoning effort")).
+		Value(label).MinWidth(0).Disabled(!metadata.canPickModel).
+		OnClick(func() { a.openComposerPicker(conversationReasoning) }).Children(func() {
+		ui.Text(c, label).MinWidth(0).FontSize(k.Body).TextColor(k.Muted).SingleLine().Ellipsis("…")
+	})
+}
+
+func (a *app) openComposerPicker(kind conversationPanel) {
+	if !a.currentComposerMetadata().canPickModel {
+		return
+	}
+	if !a.isDraftComposer() {
+		a.openConversationPanel(kind)
+		return
+	}
+	a.chatPanel = conversationPanelState{
+		open: true, kind: kind, owner: a.link, panelID: a.chatPanel.panelID + 1,
+	}
+	a.repaint()
+}
+
+func (a *app) composerPickerRows(c *ui.Context, k tokens) {
+	metadata := a.currentComposerMetadata()
+	if a.chatPanel.kind == conversationModel {
+		for _, entry := range a.link.composerModels() {
+			cardRow(c.Key(entry.ID), k, cardRowOptions{
+				Label: composerModelLabel(entry.ID, entry), Radio: true,
+				Chosen: entry.ID == metadata.selectedModel.ID, Disabled: !metadata.canPickModel,
+				OnClick: func() { a.pickComposerModel(entry.ID) },
+			})
+		}
+		return
+	}
+	entry := metadata.selectedModel
+	selected := matchComposerEffort(entry.ReasoningLevels, metadata.effort)
+	for _, level := range entry.ReasoningLevels {
+		cardRow(c.Key(level), k, cardRowOptions{
+			Label: a.composerEffortLabel(level), Radio: true, Chosen: level == selected,
+			Disabled: !metadata.canPickModel,
+			OnClick:  func() { a.pickComposerEffort(entry.ID, level) },
+		})
+	}
+}
+
+func (a *app) pickComposerModel(id string) {
+	metadata := a.currentComposerMetadata()
+	if !metadata.canPickModel {
+		return
+	}
+	entry := findComposerModel(a.link.composerModels(), id)
+	if entry.ID == "" {
+		return
+	}
+	if metadata.selectedModel.ID == id {
+		a.chatPanel.open = false
+		return
+	}
+	if a.isDraftComposer() {
+		draft := &a.deviceNavigation().newChat
+		draft.modelID = id
+		draft.reasoningLevel = defaultComposerEffort(entry, "")
+		a.chatPanel.open = false
+		return
+	}
+	// The host resets the previous effort and selects the new model's default.
+	a.sendConversationAction(contracts.Command{
+		Kind: "session.update", Session: &contracts.SessionUpdate{ID: a.openSession, ModelID: &id},
+	})
+}
+
+func (a *app) pickComposerEffort(modelID, level string) {
+	metadata := a.currentComposerMetadata()
+	entry := metadata.selectedModel
+	if !metadata.canPickModel || entry.ID != modelID || !slices.Contains(entry.ReasoningLevels, level) {
+		return
+	}
+	if matchComposerEffort(entry.ReasoningLevels, metadata.effort) == level {
+		a.chatPanel.open = false
+		return
+	}
+	if a.isDraftComposer() {
+		draft := &a.deviceNavigation().newChat
+		draft.modelID, draft.reasoningLevel = modelID, level
+		a.chatPanel.open = false
+		return
+	}
+	a.sendConversationAction(contracts.Command{
+		Kind: "session.update", Session: &contracts.SessionUpdate{ID: a.openSession, ReasoningLevel: &level},
+	})
+}

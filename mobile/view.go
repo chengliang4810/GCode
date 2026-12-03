@@ -58,6 +58,7 @@ func (a *app) tabView(c *ui.Context) {
 		// Keep the destination content in its own flex item. Without this
 		// boundary a large-text list can make its scroll child consume the
 		// whole column, placing the fixed navigation bar after the window.
+		a.notificationBanner(c, k)
 		content := ui.Column(c).FillWidth().Grow(1).Basis(0).MinWidth(0).MinHeight(0)
 		content.Children(func() {
 			switch {
@@ -68,6 +69,8 @@ func (a *app) tabView(c *ui.Context) {
 				a.panesView(c)
 			case a.screen == screenSessions:
 				showNavigation = !a.sessionsView(c)
+			case a.screen == screenTranscript && a.drafting:
+				a.draftPane(c, k, true)
 			case a.screen == screenTranscript:
 				a.transcriptView(c)
 			case a.screen == screenFiles:
@@ -83,6 +86,8 @@ func (a *app) tabView(c *ui.Context) {
 	a.phoneSheet(c, k)
 	a.sessionWorkspaceSheet(c, k)
 	a.conversationSheet(c, k)
+	a.conversationActionSheet(c, k)
+	a.notificationQuestionSheet(c, k)
 	a.replySourceSheet(c, k)
 	a.newProjectSheet(c, k)
 }
@@ -482,10 +487,14 @@ func (a *app) panesView(c *ui.Context) {
 			a.sessionList(c, k, true)
 		})
 		pane := ui.Column(c).Grow(1).Basis(0)
-		if a.openSession != "" {
+		if a.openSession != "" || a.drafting {
 			pane.Background(k.ConversationPage)
 		}
 		pane.Children(func() {
+			if a.drafting {
+				a.draftPane(c, k, false)
+				return
+			}
 			if a.openSession == "" {
 				a.emptyConversation(c, k)
 				return
@@ -542,49 +551,20 @@ func (a *app) transcriptView(c *ui.Context) {
 // above it for the same reason: they belong to the turn that is running, not to
 // the history that scrolls away.
 func (a *app) transcriptPane(c *ui.Context, k tokens) {
-	rows, status, pending := a.link.transcriptViewState(a.openSession, a.compactMode, a.language)
-	positions, streamingText := transcriptPositions(rows, status.activeRun.ID)
-	working := a.workingDisplay(c, status)
+	rows, status, history := a.link.transcriptViewState(a.openSession, a.compactMode, a.language)
 	position := a.conversationNavigation(a.openSession)
 	ui.Column(c).Fill().Children(func() {
-		scroll := ui.Scroll(c.Key(position)).Grow(1).Basis(0)
-		// The initial shell may fit on one screen. Let scoped history arrive
-		// before giving layout the saved offset to clamp to the content.
-		if !pending {
-			scroll.TrackScroll(&position.scroll)
+		a.transcriptHistoryView(c, k, position, rows, status, history)
+		if a.childConversationFooter(c, k) {
+			return
 		}
-		scroll.Children(func() {
-			ui.Column(c).FillWidth().PaddingX(k.TranscriptInset).PaddingY(k.Gap).Gap(k.Gap).Children(func() {
-				if len(rows) == 0 {
-					ui.Text(c, a.t("This conversation has no messages yet.")).FontSize(k.Body).TextColor(k.Muted)
-				}
-				runningHeader := false
-				for _, pos := range positions {
-					row := rows[pos.entry]
-					groupStatus := mobileWorkingDisplay{}
-					if pos.working && working.caption != "" {
-						groupStatus = working
-						runningHeader = true
-					}
-					a.drawTranscriptRow(c, k, row, pos, streamingText, groupStatus)
-					if pos.last && row.hasReplyFooter() &&
-						(row.ID == status.ReplyID || row.TurnID != "" && row.TurnID == status.ReplyTurnID) {
-						status.Duration = 0
-					}
-				}
-				if a.notice != "" {
-					// The notice is already phrased for the reader: describe (failure.go)
-					// translated it where the failure was caught.
-					ui.Text(c, a.notice).FontSize(k.Caption).TextColor(k.Muted)
-				}
-				a.statusLines(c, k, status, working, runningHeader)
-			})
-		})
 		// 排队与后台任务不属于历史：滚动历史时它们留在原处，就在输入框上方。
 		ui.Column(c).FillWidth().Shrink(0).PaddingX(k.PagePadding).Gap(k.GapSmall).Children(func() {
 			a.waitingLines(c, k, status)
 		})
-		a.conversationComposer(c, k, position, status)
+		if !a.pendingQuestionEntry(c, k) {
+			a.conversationComposer(c, k, position, status)
+		}
 	})
 }
 
@@ -636,10 +616,7 @@ const narrowReadings = 400
 // behind the running turn and what is running in the background. Neither is
 // history, so neither scrolls with it.
 func (a *app) waitingLines(c *ui.Context, k tokens, status conversationStatus) {
-	if len(status.Queue) > 0 {
-		line := a.t("%d queued", len(status.Queue))
-		ui.Text(c, line).FontSize(k.Caption).TextColor(k.Muted).Label(line)
-	}
+	a.conversationQueue(c, k, status)
 	if len(status.Background) > 0 {
 		line := a.t("%d background tasks", len(status.Background))
 		ui.Text(c, line).FontSize(k.Caption).TextColor(k.Muted).Label(line)

@@ -11,9 +11,11 @@ import (
 )
 
 type composerMetadata struct {
-	model        string
-	canPickModel bool
-	usage        contracts.ContextUsage
+	model         string
+	selectedModel contracts.Model
+	effort        string
+	canPickModel  bool
+	usage         contracts.ContextUsage
 }
 
 func (l *link) composerMetadata(sessionID string) composerMetadata {
@@ -23,21 +25,14 @@ func (l *link) composerMetadata(sessionID string) composerMetadata {
 	info := composerMetadata{usage: state.ContextUsage[sessionID]}
 	for _, session := range state.Sessions {
 		if session.ID == sessionID {
-			info.model = session.ModelID
+			info.selectedModel = findComposerModel(state.Models, session.ModelID)
+			info.model = composerModelLabel(session.ModelID, info.selectedModel)
+			info.effort = session.ReasoningLevel
+			if info.effort == "" {
+				info.effort = defaultComposerEffort(info.selectedModel, "")
+			}
 			info.canPickModel = l.phase == phaseLive && len(state.Models) != 0 && session.SubagentType == ""
 			break
-		}
-	}
-	if info.model != "" {
-		for _, model := range state.Models {
-			if model.ID == info.model && model.Label != "" {
-				info.model = model.Label
-				return info
-			}
-		}
-		// Provider-local model ids omit the prefix the host uses for routing.
-		if _, local, ok := strings.Cut(info.model, "/"); ok && local != "" {
-			info.model = local
 		}
 	}
 	return info
@@ -54,17 +49,19 @@ func (l *link) composerModels() []contracts.Model {
 func (a *app) conversationComposer(c *ui.Context, k tokens, position *conversationNavigation, status conversationStatus) {
 	lineHeight := k.Title * k.TranscriptLineHeight
 	padY := max(k.GapSmall, (k.TapTarget-lineHeight)/2)
+	pendingEdit := a.queueEditPending(c, position)
+	pendingDraft := a.drafting && a.deviceNavigation().newChat.submitting
 	ui.Column(c).FillWidth().Shrink(0).Padding(0, k.ComposerInset, 0, k.ComposerInset).
 		Children(func() {
 			a.conversationAttachments(c, k)
 			ui.Row(c).FillWidth().MinHeight(k.ComposerHeight).AlignItems(ui.End).
 				Background(k.Card).Radius(k.ComposerHeight/2).Border(k.Hairline, k.Border).Children(func() {
 				composerAction(c.Key("composer-add"), k, a.t("Add files"), "plus", composerActionOptions{
-					disabled: position.pickingAttachments, action: a.openComposerAdd,
+					disabled: position.pickingAttachments || pendingEdit || pendingDraft, action: a.openComposerAdd,
 				})
 				ui.TextAreaBase(c.Key(position), &position.draft).
 					Grow(1).Basis(0).MinWidth(0).MinHeight(k.TapTarget).MaxHeight(k.TapTarget*3).
-					Lines(1, 4).FixedLineHeight(lineHeight).Padding(padY, k.GapSmall).
+					Lines(1, 4).FixedLineHeight(lineHeight).Padding(padY, k.GapSmall).Disabled(pendingEdit || pendingDraft).
 					Label(a.t("Message the host")).Placeholder(a.t("Message…")).
 					FontSize(k.Title).PlaceholderColor(k.Faint).CaretColor(k.AccentInk)
 				if status.Running {
@@ -78,13 +75,13 @@ func (a *app) conversationComposer(c *ui.Context, k tokens, position *conversati
 				}
 				if strings.TrimSpace(position.draft) != "" || len(position.attachments) != 0 {
 					composerAction(c.Key("composer-send"), k, a.t("Send"), "arrow-up", composerActionOptions{
-						circle: true, disabled: position.pickingAttachments || position.sendingAttachments, action: a.send,
+						circle: true, disabled: position.pickingAttachments || position.sendingAttachments || pendingEdit || pendingDraft, action: a.send,
 					})
 				} else if !status.Running {
 					ui.Box(c).Width(k.GapSmall).Shrink(0)
 				}
 			})
-			a.composerFooter(c, k, a.link.composerMetadata(a.openSession))
+			a.composerFooter(c, k, a.currentComposerMetadata())
 		})
 }
 
@@ -97,6 +94,7 @@ func (a *app) composerFooter(c *ui.Context, k tokens, metadata composerMetadata)
 		PaddingX(k.GapSmall).Gap(k.GapMid).Children(func() {
 		model := ui.Row(c).Grow(1).Basis(0).MinWidth(0)
 		model.Children(func() { a.composerModelTrigger(c, k, metadata) })
+		a.composerEffortTrigger(c, k, metadata)
 		a.composerUsage(c, k, metadata.usage)
 	})
 }
@@ -117,7 +115,7 @@ func (a *app) composerModelTrigger(c *ui.Context, k tokens, metadata composerMet
 		title = a.t("Select model")
 	}
 	button := composerFooterAction(c.Key("composer-model"), k, title).FillWidth().Description(a.t("Select model")).
-		OnClick(func() { a.openConversationPanel(conversationModel) })
+		OnClick(func() { a.openComposerPicker(conversationModel) })
 	button.Children(func() { show(title) })
 }
 

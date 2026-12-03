@@ -1,0 +1,142 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"gcode/internal/contracts"
+)
+
+type newConversationDraft struct {
+	position       conversationNavigation
+	projectID      string
+	branch         string
+	newWorktree    map[string]bool
+	targetPicker   draftTargetPicker
+	modelID        string
+	reasoningLevel string
+	submitting     bool
+	pending        *contracts.SendRequest
+}
+
+func (a *app) composerPosition() *conversationNavigation {
+	if a.drafting {
+		return &a.deviceNavigation().newChat.position
+	}
+	return a.conversationNavigation(a.openSession)
+}
+
+func (a *app) draftPane(c *ui.Context, k tokens, back bool) {
+	draft := &a.deviceNavigation().newChat
+	ui.Column(c).Fill().Background(k.ConversationPage).Children(func() {
+		bar := barOptions{Title: a.t("New conversation")}
+		if back {
+			bar.Leading = func() { barIcon(c.Key("draft-back"), k, "alt-arrow-left", a.t("Back"), false, a.back) }
+		}
+		phoneBar(c, k, bar)
+		ui.Scroll(c.Key("draft-body")).Grow(1).Basis(0).Children(func() {
+			ui.Column(c).FillWidth().Padding(k.PagePadding).Gap(k.GapSmall).Children(func() {
+				a.draftTargetEntry(c, k, draft)
+			})
+		})
+		if a.notice != "" {
+			cardNote(c, k, a.notice, k.Danger)
+		}
+		a.conversationComposer(c, k, &draft.position, conversationStatus{})
+	})
+	a.draftTargetSheet(c, k, draft)
+}
+
+func (a *app) sendDraft() {
+	draft := &a.deviceNavigation().newChat
+	position := &draft.position
+	text := strings.TrimSpace(position.draft)
+	if draft.submitting || position.pickingAttachments || text == "" && len(position.attachments) == 0 {
+		return
+	}
+	if !a.link.connected() {
+		a.notice = a.t("Not connected to a host.")
+		a.repaint()
+		return
+	}
+	modelID := draft.modelID
+	if modelID == "" {
+		models := a.link.composerModels()
+		if len(models) == 0 {
+			a.notice = a.t("Select model")
+			a.repaint()
+			return
+		}
+		modelID = models[0].ID
+	}
+	project, _ := a.link.draftProject(draft.projectID)
+	if draft.projectID != "" && project.ID == "" {
+		a.notice = a.t("Select project")
+		a.repaint()
+		return
+	}
+	checkout, available := draft.checkoutPlan(project)
+	if !available {
+		a.notice = a.t("Selected ref is no longer available. Choose another ref.")
+		a.repaint()
+		return
+	}
+	request := contracts.SendRequest{
+		RequestID: "mobile:" + rand.Text(), ProjectID: draft.projectID, Checkout: checkout,
+		Text: text, ModelID: modelID, ReasoningLevel: draft.reasoningLevel,
+		Attachments: append([]contracts.Attachment(nil), position.attachments...),
+	}
+	if previous := draft.pending; previous != nil && sameDraftSend(*previous, request) {
+		request.RequestID = previous.RequestID
+	}
+	draft.pending = &request
+	draft.submitting = true
+	a.notice = ""
+	a.repaint()
+	owner := a.link
+	a.deviceWork(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		defer cancel()
+		id, err := owner.sendFirst(ctx, request)
+		a.update(func() {
+			draft.submitting = false
+			current := a.link == owner && a.drafting && a.composerPosition() == position
+			if err != nil {
+				if current && a.screen == screenTranscript {
+					a.notice = a.describe(err)
+				}
+				return
+			}
+			*draft = newConversationDraft{}
+			if !current {
+				return
+			}
+			if a.screen == screenTranscript {
+				a.open(id)
+			} else {
+				navigation := a.deviceNavigation()
+				navigation.resumeDraft, navigation.resumeSession = false, id
+				a.drafting = false
+			}
+		})
+	})
+}
+
+func sameDraftSend(a, b contracts.SendRequest) bool {
+	if a.Text != b.Text || a.ModelID != b.ModelID || a.ReasoningLevel != b.ReasoningLevel || a.ProjectID != b.ProjectID || len(a.Attachments) != len(b.Attachments) {
+		return false
+	}
+	if (a.Checkout == nil) != (b.Checkout == nil) || a.Checkout != nil && *a.Checkout != *b.Checkout {
+		return false
+	}
+	for i := range a.Attachments {
+		if a.Attachments[i].ID != b.Attachments[i].ID {
+			return false
+		}
+	}
+	return true
+}

@@ -77,12 +77,6 @@ func (m *mirror) adoptMetrics(sessionID string, snapshot contracts.ConversationM
 	m.state.Metrics[sessionID] = value
 }
 
-// transcriptLimit is how many of a conversation's newest messages the phone
-// builds into rows. The host still owns the whole transcript: this is a screen
-// budget, not a state budget, and it keeps one frame's row building bounded on
-// a 60 Hz display (docs/mobile-client.md §4).
-const transcriptLimit = 200
-
 // mirror is the client-side projection: the last complete host state plus every
 // frame applied since. It never writes to the host and never re-sends a frame;
 // the host remains the owner of sessions, runs and messages.
@@ -407,13 +401,12 @@ type transcriptRow struct {
 	HideFooter bool
 }
 
-// transcriptRows projects the newest messages of one conversation. History
-// older than transcriptLimit stays on the host: a phone screen that built
-// thousands of rows per frame could not hold 60 Hz (docs/mobile-client.md §4).
+// transcriptRows projects the initial window of a conversation's history.
 func transcriptRows(messages []contracts.Message, compact bool) []transcriptRow {
-	if len(messages) > transcriptLimit {
-		messages = messages[len(messages)-transcriptLimit:]
-	}
+	return transcriptWindowRows(messages[recentHistoryStart(messages):], compact)
+}
+
+func transcriptWindowRows(messages []contracts.Message, compact bool) []transcriptRow {
 	entries := transcript.Entries(messages)
 	rows := make([]transcriptRow, 0, len(entries))
 	for _, entry := range entries {

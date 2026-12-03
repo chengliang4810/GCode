@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"gcode/internal/contracts"
 	"gcode/internal/i18n"
 	"gcode/internal/mock"
 	"gcode/internal/relay"
@@ -220,7 +221,7 @@ func TestMobileDevicesKeepIndependentBindingsAndRestoreSelection(t *testing.T) {
 	pair(first, firstCode, "Desktop host", true)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	firstOnly, err := phone.link.createConversation(ctx, "")
+	firstOnly, err := phone.link.sendFirst(ctx, contracts.SendRequest{RequestID: "phone-desktop-fixture", Text: "Desktop host only"})
 	if err != nil {
 		t.Fatal(err)
 	}
