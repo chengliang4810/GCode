@@ -211,6 +211,18 @@ func TestTranscriptTableNativeActionsAndPreview(t *testing.T) {
 			if _, ok := tt.Find("Close table preview"); ok {
 				t.Fatal("preview did not close")
 			}
+			cell, ok := tt.Find("修订感知")
+			if !ok {
+				t.Fatal("table cell missing")
+			}
+			y := cell.Y + cell.H/2
+			tt.Press(cell.X+13, y)
+			tt.Move(cell.X+88, y)
+			tt.Release(cell.X+88, y)
+			tt.Key(ui.Cmd, ui.KeyC)
+			if got := strings.TrimSpace(tt.Clipboard()); got != "修订感知" {
+				t.Fatalf("selected table text copy = %q", got)
+			}
 			tt.Move(frame.X+frame.W/2, frame.Y+frame.H/2)
 			if err := tt.RightClick("修订感知"); err != nil {
 				t.Fatal(err)

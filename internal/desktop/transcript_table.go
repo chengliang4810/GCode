@@ -114,7 +114,7 @@ func (a *App) transcriptTableBlock(c *ui.Context, document *parser.Document, ind
 		}
 		container.Children(func() {
 			frame := ui.Column(c.Key(state.key("table-frame"))).Bind(&state.frame).FillWidth().MinWidth(0).Shrink(0).
-				Radius(12).Border(1, a.palette.Border).Background(a.palette.Background).Clip().Role(ui.RoleTable).Label(tr(c, "Table frame"))
+				Radius(12).Border(1, a.palette.Border).Background(a.palette.Background).Clip().Selectable().Role(ui.RoleTable).Label(tr(c, "Table frame"))
 			services := c.Services()
 			frame.PopoverMenu(func(menu *ui.Menu) {
 				if menu.Item(tr(c, "Copy table as Markdown")).Chosen() {
@@ -134,6 +134,9 @@ func (a *App) transcriptTableBlock(c *ui.Context, document *parser.Document, ind
 				menu.EditItems()
 			})
 			frame.Children(func() {
+				previous := a.linkSelection
+				a.linkSelection = linkui.BeginSelection(frame)
+				defer func() { a.linkSelection = previous }()
 				scroll := ui.ScrollHorizontal(c.Key(state.key("table-content"))).TrackScroll(&state.scroll).Scrollbars(false).Shrink(0).
 					FillWidth().Label(tr(c, "Table contents"))
 				scroll.Children(func() {
@@ -466,7 +469,11 @@ func (a *App) transcriptTablePreview(c *ui.Context, table transcriptTableData, s
 			iconButton(c.Key(state.key("table-preview-close")), "close", tr(c, "Close table preview")).OnClick(func() { state.opened = false })
 		})
 		widths := fitTranscriptTableWidths(natural, width-82)
-		ui.Column(c).FillWidth().Grow(1).MinHeight(0).Border(1, a.palette.Border).Radius(12).Clip().Role(ui.RoleTable).Children(func() {
+		scope := ui.Column(c).FillWidth().Grow(1).MinHeight(0).Border(1, a.palette.Border).Radius(12).Clip().Selectable().Role(ui.RoleTable)
+		previous := a.linkSelection
+		a.linkSelection = linkui.BeginSelection(scope)
+		defer func() { a.linkSelection = previous }()
+		scope.Children(func() {
 			if len(table.rows) > 0 {
 				ui.Column(c.Key(state.key("table-preview-header"))).FillWidth().ClipX().Label(tr(c, "Table preview header")).Children(func() {
 					ui.Column(c).Width(sumTableWidths(widths)).Shrink(0).Margin(0, 0, 0, -state.preview.X).Children(func() {
@@ -477,6 +484,7 @@ func (a *App) transcriptTablePreview(c *ui.Context, table transcriptTableData, s
 			ui.ScrollBoth(c.Key(state.key("table-preview-content"))).TrackScroll(&state.preview).FillWidth().Grow(1).MinHeight(0).
 				Label(tr(c, "Table preview contents")).Children(func() { a.transcriptTableRows(c, table, widths, false, &state.previewRows) })
 		})
+		a.linkSelection.Menu(c, scope)
 	})
 }
 
