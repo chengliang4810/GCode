@@ -63,16 +63,24 @@ func TestSettingsNavigationLabelsStayInRowsWhenScaled(t *testing.T) {
 					t.Fatalf("unexpected navigation geometry at %gpx: %+v", fontSize, general)
 				}
 				if fontSize > design.UIFontSize {
+					viewport, ok := tt.Find("Settings navigation")
+					if !ok {
+						t.Fatal("settings navigation viewport is missing")
+					}
 					for _, section := range []string{"Team templates", "Dynamic Island", "Personalization"} {
 						row, ok := tt.Find(section)
+						// Find reports the visible part of a row at the scroll edge.
+						if !ok || row.Y+row.H >= viewport.Y+viewport.H-.5 {
+							tt.Scroll(viewport.X+viewport.W/2, viewport.Y+viewport.H/2, 0, viewport.H/2)
+							tt.Frame()
+							row, ok = tt.Find(section)
+						}
 						if !ok || row.H <= general.H+1 {
 							t.Fatalf("scaled %q did not grow naturally: row=%+v general=%+v", section, row, general)
 						}
 					}
-					if height == 1100 {
-						if err := tt.Click("Personalization"); err != nil || !tt.Focused("Personalization") {
-							t.Fatalf("scaled navigation lost keyboard focus: err=%v focused=%v", err, tt.Focused("Personalization"))
-						}
+					if err := tt.Click("Personalization"); err != nil || !tt.Focused("Personalization") {
+						t.Fatalf("scaled navigation lost keyboard focus: err=%v focused=%v", err, tt.Focused("Personalization"))
 					}
 				}
 			})
