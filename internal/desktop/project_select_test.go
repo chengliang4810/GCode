@@ -79,6 +79,18 @@ func TestProjectSelectSearchKeyboardAndFixedActions(t *testing.T) {
 			if a.projectID != "16" || !a.projectMenu {
 				t.Fatal("empty search selected another project")
 			}
+			tt.Key(0, ui.KeyEscape)
+			if a.projectSelect.query != "" || !a.projectMenu || a.draft != "Keep this draft" {
+				t.Fatal("Escape did not clear project search while preserving the menu and draft")
+			}
+			if _, ok := tt.Find("Project 00"); !ok {
+				t.Fatal("clearing project search did not restore project results")
+			}
+			tt.Type("Project 01")
+			if _, ok := tt.Find("Project 01"); !ok {
+				t.Fatal("project search lost focus after keyboard clear")
+			}
+			tt.Key(0, ui.KeyEscape)
 			if err := tt.Click("Don't work in a project"); err != nil {
 				t.Fatal(err)
 			}
@@ -95,6 +107,30 @@ func TestProjectSelectSearchKeyboardAndFixedActions(t *testing.T) {
 				t.Fatal("new-project action did not replace project selection with creation")
 			}
 		})
+	}
+}
+
+func TestProjectSelectEmptyState(t *testing.T) {
+	a := testApp(t, "default")
+	a.newConversation()
+	a.state.Projects = nil
+	a.projectID = ""
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.DisableAnimations()
+		ui.Column(c).Fill().Padding(20).Justify(ui.End).Children(func() { a.projectPicker(c) })
+	}, 380, 600)
+	label := "Select project: " + a.projectLabel()
+	if err := tt.Click(label); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := tt.Find("No projects added"); !ok {
+		t.Fatal("empty project profile did not show the no-projects state")
+	}
+	if _, ok := tt.Find("No results"); ok {
+		t.Fatal("empty project profile still showed the filtered-results state")
+	}
+	if _, ok := tt.Find("New project…"); !ok {
+		t.Fatal("new project action missing from the empty project state")
 	}
 }
 
