@@ -83,10 +83,14 @@ func (a *App) commitSidebarRename() {
 		return
 	}
 	if groupID, ok := strings.CutPrefix(id, "group:"); ok {
-		state.renameID = ""
-		if title != "" {
-			a.dispatch(contracts.Command{Kind: "group.rename", ID: groupID, Text: title})
+		if title == "" {
+			return
 		}
+		requestID := "sidebar-group-rename-" + rand.Text()
+		state.renameRequestID, state.renameError = requestID, ""
+		a.dispatchWithResult(contracts.Command{Kind: "group.rename", ID: groupID, Text: title}, func(err error) bool {
+			return a.sidebarGroupRenameCommandFinished(requestID, groupID, title, err)
+		})
 		return
 	}
 	if title == "" {
@@ -122,6 +126,24 @@ func (a *App) sidebarRenameCommandFinished(requestID, sessionID, title string, e
 		return true
 	}
 	if strings.TrimSpace(state.renameTitle) != title {
+		return true
+	}
+	state.renameID, state.renameError, state.focusRename = "", "", false
+	return true
+}
+
+func (a *App) sidebarGroupRenameCommandFinished(requestID, groupID, title string, err error) bool {
+	state := &a.sidebarUI
+	if requestID == "" || state.renameRequestID != requestID {
+		return true
+	}
+	state.renameRequestID = ""
+	if state.renameID != "group:"+groupID || strings.TrimSpace(state.renameTitle) != title {
+		return true
+	}
+	if err != nil {
+		state.renameError = err.Error()
+		state.focusRename = true
 		return true
 	}
 	state.renameID, state.renameError, state.focusRename = "", "", false

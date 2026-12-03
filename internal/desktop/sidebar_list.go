@@ -87,6 +87,31 @@ func (a *App) sidebarHeader(c *ui.Context, row sidebarRow, index int) {
 	if !closed && !timeline {
 		below = 2
 	}
+	if row.SessionGroup && a.sidebarUI.renameID == "group:"+row.GroupID {
+		rowHeight := design.Sidebar().HeaderHeight
+		if a.sidebarUI.renameError != "" {
+			rowHeight += design.TextSize(c, design.TextSmall)*1.5 + 4
+		}
+		editor := styleSidebarRow(c, ui.Row(c), a.sidebarHeaderText(row), false).
+			Margin(above, 0, below, 0).Height(rowHeight)
+		editor.Children(func() {
+			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+				input := ui.TextInputBase(c, &a.sidebarUI.renameTitle).Label(tr(c, "Group name")).FillWidth().MinWidth(0).FontSize(design.TextSize(c, design.TextBase)).OnSubmit(a.commitSidebarRename).OnShortcut(0, ui.KeyEscape, func() { a.cancelSidebarRename("group:" + row.GroupID) })
+				if a.sidebarUI.focusRename {
+					input.Focus().SetTextSelection(0, len([]rune(a.sidebarUI.renameTitle)))
+					a.sidebarUI.focusRename = false
+					editor.ScrollIntoView()
+				}
+				if a.sidebarUI.renameError != "" {
+					message := tr(c, "Rename failed")
+					ui.Row(c.Key("sidebar-group-rename-error:" + row.GroupID)).Role(ui.RoleAlert).Label(message).Description(a.sidebarUI.renameError).FillWidth().MinWidth(0).Children(func() {
+						ui.Text(c, message).FillWidth().SingleLine().FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Readable(a.palette.Danger)).Tooltip(a.sidebarUI.renameError)
+					})
+				}
+			})
+		})
+		return
+	}
 	heading := controlSidebarHeading(c.Key(row.Key+":toggle"), a.sidebarHeaderText(row)).FillWidth().Margin(above, 0, below, 0).OnClick(func() {
 		a.expanded[row.Key] = !a.expanded[row.Key]
 	})
@@ -104,15 +129,7 @@ func (a *App) sidebarHeader(c *ui.Context, row sidebarRow, index int) {
 		if row.ProjectID != "" && a.state.Settings.ShowIcons {
 			icon(c, "folder", 13)
 		}
-		if renaming := row.SessionGroup && a.sidebarUI.renameID == "group:"+row.GroupID; renaming {
-			input := ui.TextInputBase(c, &a.sidebarUI.renameTitle).Label(tr(c, "Group name")).Grow(1).MinWidth(0).FontSize(design.TextSize(c, design.TextBase)).OnSubmit(a.commitSidebarRename).OnShortcut(0, ui.KeyEscape, func() { a.sidebarUI.renameID = "" })
-			if a.sidebarUI.focusRename {
-				input.Focus().SetTextSelection(0, len([]rune(a.sidebarUI.renameTitle)))
-				a.sidebarUI.focusRename = false
-			}
-		} else {
-			ui.Text(c, a.sidebarHeaderText(row)).FontSize(design.TextSize(c, design.TextBase)).FontWeight(500)
-		}
+		ui.Text(c, a.sidebarHeaderText(row)).FontSize(design.TextSize(c, design.TextBase)).FontWeight(500)
 		if closed && !timeline {
 			ui.Text(c, fmt.Sprint(row.Count)).FontSize(design.TextSize(c, design.TextSmall)).Font("Geist Mono").Padding(0, 4).Radius(4).Background(a.palette.Hover)
 		}
