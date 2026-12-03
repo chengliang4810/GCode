@@ -262,8 +262,8 @@ func (a *App) composerView(c *ui.Context, hero bool) {
 			if a.questionComposer(c, a.sessionID, "main:"+a.sessionID) {
 				return
 			}
-			if hero {
-				a.composerGreeting(c)
+			if frame.Selectors > .001 {
+				a.composerGreeting(c, frame.Selectors)
 			}
 			if selectors := frame.Selectors; selectors > .001 {
 				// The blank canvas's target selectors leave before the pill

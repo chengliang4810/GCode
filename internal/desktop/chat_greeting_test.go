@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -25,6 +26,62 @@ func TestComposerGreeting(t *testing.T) {
 	input, ok := tt.Find("Message")
 	if !ok || heading.Y+heading.H > input.Y {
 		t.Fatal("greeting must appear above the input")
+	}
+}
+
+func TestComposerGreetingCollapsesDuringSend(t *testing.T) {
+	for _, tc := range []struct {
+		name, theme, language string
+		width                 int
+	}{
+		{"light-narrow", "light", "en", 900},
+		{"dark-wide", "dark", "en", 1600},
+		{"light-wide-Chinese", "light", "zh-CN", 1600},
+		{"dark-narrow-Chinese", "dark", "zh-CN", 900},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := testApp(t, "default")
+			a.state.Settings.Appearance.Mode = tc.theme
+			a.state.Settings.Appearance.ThemeID = "gcode-" + tc.theme
+			a.state.Settings.Appearance.MotionPreference = "full"
+			a.state.Settings.Appearance.ReduceMotion = false
+			a.state.Settings.General.Language = tc.language
+			a.saveSettings()
+			tt := ui.NewTester(a.View, tc.width, 880)
+			message := a.t("Message")
+			greeting := a.t(composerGreetingKey(tt.Now().Local().Hour()))
+			if err := tt.Click(message); err != nil {
+				t.Fatal(err)
+			}
+			tt.Type("Send with a greeting")
+			before, ok := tt.Find(message)
+			if !ok {
+				t.Fatal("composer is missing")
+			}
+			tt.Key(0, ui.KeyEnter)
+			if _, ok := tt.Find(greeting); !ok {
+				t.Fatal("greeting disappeared before its exit animation")
+			}
+			captureWorkbenchAudit(t, tt, "greeting-send-start-"+tc.name)
+			previous := before.Y
+			for frame := 0; frame < 40; frame++ {
+				tt.Advance(16 * time.Millisecond)
+				box, ok := tt.Find(message)
+				if !ok || box.Y < previous-.5 {
+					t.Fatalf("frame %d: composer jumped upward from %g to %g", frame, previous, box.Y)
+				}
+				previous = box.Y
+				if frame == 3 {
+					captureWorkbenchAudit(t, tt, "greeting-send-transition-"+tc.name)
+				}
+			}
+			if _, ok := tt.Find(greeting); ok {
+				t.Fatal("greeting remained after docking")
+			}
+			if !tt.Focused(message) {
+				t.Fatal("send animation lost editor focus")
+			}
+		})
 	}
 }
 
