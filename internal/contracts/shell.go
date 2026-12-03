@@ -74,7 +74,7 @@ var shellDomains = []PatchDomain{DomainSessions, DomainSessionGroups, DomainMess
 // zero or less means ShellTailMessages. The result carries fewer messages only
 // when the encoded shell would leave budget, and then TailTruncated is set.
 // A shell that does not fit even without tails is ErrShellOverBudget.
-func ShellOf(snapshot Snapshot, tail int) (ShellSnapshot, error) {
+func ShellOf(snapshot Snapshot, tail int, sequence uint64) (ShellSnapshot, error) {
 	if tail <= 0 || tail > ShellTailMessages {
 		tail = ShellTailMessages
 	}
@@ -101,6 +101,7 @@ func ShellOf(snapshot Snapshot, tail int) (ShellSnapshot, error) {
 		return ShellSnapshot{
 			SchemaVersion: snapshot.SchemaVersion,
 			Revision:      snapshot.Revision,
+			Sequence:      sequence,
 			Sessions:      snapshot.Sessions,
 			SessionGroups: snapshot.SessionGroups,
 			Messages:      messages,

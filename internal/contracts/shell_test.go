@@ -33,9 +33,26 @@ func newShellSnapshotFixture(n, count, textBytes int) Snapshot {
 }
 
 // 外壳只保留尾部、只带三节，懒域清单不重不漏；预算内不裁剪，预算外按会话统一削减。
+func TestShellBudgetIncludesSequence(t *testing.T) {
+	source := newShellSnapshotFixture(1, 0, 0)
+	source.Messages = nil
+	shell, err := ShellOf(source, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	size, err := shell.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	source.Sessions[0].Title += strings.Repeat("x", ShellSnapshotBytes-size)
+	if _, err := ShellOf(source, 0, 123456); !errors.Is(err, ErrShellOverBudget) {
+		t.Fatalf("sequence pushed shell over budget, got %v", err)
+	}
+}
+
 func TestShellOfKeepsTailsAndReportsTrimming(t *testing.T) {
 	t.Run("short transcripts are kept whole", func(t *testing.T) {
-		shell, err := ShellOf(newShellSnapshotFixture(12, 2, 16), 0)
+		shell, err := ShellOf(newShellSnapshotFixture(12, 2, 16), 0, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -50,7 +67,7 @@ func TestShellOfKeepsTailsAndReportsTrimming(t *testing.T) {
 	})
 
 	t.Run("a long transcript keeps the newest tail only", func(t *testing.T) {
-		shell, err := ShellOf(newShellSnapshotFixture(2, 40, 32), 0)
+		shell, err := ShellOf(newShellSnapshotFixture(2, 40, 32), 0, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -72,7 +89,7 @@ func TestShellOfKeepsTailsAndReportsTrimming(t *testing.T) {
 
 	t.Run("the budget trims the tail and says so", func(t *testing.T) {
 		source := newShellSnapshotFixture(12, 40, 400)
-		shell, err := ShellOf(source, 0)
+		shell, err := ShellOf(source, 0, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -99,7 +116,7 @@ func TestShellOfKeepsTailsAndReportsTrimming(t *testing.T) {
 	})
 
 	t.Run("lazy lists every domain the shell omits, in order", func(t *testing.T) {
-		shell, err := ShellOf(newShellSnapshotFixture(1, 1, 8), 0)
+		shell, err := ShellOf(newShellSnapshotFixture(1, 1, 8), 0, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -137,7 +154,7 @@ func TestShellOfKeepsTailsAndReportsTrimming(t *testing.T) {
 		for index := range source.Sessions {
 			source.Sessions[index].Goal = &SessionGoal{ID: fmt.Sprintf("g_%02d", index), Objective: strings.Repeat("目标正文 ", 400)}
 		}
-		if _, err := ShellOf(source, 0); !errors.Is(err, ErrShellOverBudget) {
+		if _, err := ShellOf(source, 0, 0); !errors.Is(err, ErrShellOverBudget) {
 			t.Fatalf("over-budget shell error = %v", err)
 		}
 	})

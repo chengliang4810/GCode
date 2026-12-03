@@ -213,7 +213,7 @@ func (s Server) shellSnapshot(w http.ResponseWriter, r *http.Request, snapshot c
 	if !ok {
 		return
 	}
-	shell, err := contracts.ShellOf(snapshot, contracts.ShellTailMessages)
+	shell, err := contracts.ShellOf(snapshot, contracts.ShellTailMessages, status.Sequence)
 	if err != nil {
 		if errors.Is(err, contracts.ErrShellOverBudget) {
 			// The conversation list alone does not fit: refusing honestly beats
@@ -227,7 +227,6 @@ func (s Server) shellSnapshot(w http.ResponseWriter, r *http.Request, snapshot c
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	shell.Sequence = status.Sequence
 	writeJSON(w, shell)
 }
 
