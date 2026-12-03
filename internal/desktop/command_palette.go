@@ -119,6 +119,16 @@ func paletteSessionHeight(session contracts.Session, settings contracts.Settings
 	return design.Sidebar().RowHeight
 }
 
+const paletteResultPaddingY = 4
+
+func paletteResultHeight(c *ui.Context, row paletteRow, settings contracts.Settings) float32 {
+	height := max(float32(30), design.TextSize(c, design.TextBase)*1.5+2*paletteResultPaddingY)
+	if row.session != nil {
+		height = max(paletteSessionHeight(*row.session, settings), height)
+	}
+	return height
+}
+
 func (a *App) toggleCommandPalette() {
 	a.paletteOpen = !a.paletteOpen
 	if !a.paletteOpen {
@@ -422,7 +432,7 @@ func (a *App) commandPalette(c *ui.Context) {
 			var input ui.Element
 			ui.Row(c).Height(44).Padding(8, 16).Gap(10).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(a.palette.Border).Children(func() {
 				ui.Icon(c, assets.Icon("palette-search")).Size(16, 16).TextColor(a.palette.Muted)
-				input = ui.TextInputBase(c.Key("command-search"), &a.paletteQuery).Bind(&p.input).Label(tr(c, "Command search")).Placeholder(tr(c, "Search anything…")).AutoFocus().Grow(1).MinWidth(0).FontSize(design.TextSize(c, design.TextBase)).OnChange(func() { p.selected = 0; p.activeKey = ""; a.refreshPaletteSearch() })
+				input = ui.TextInputBase(c.Key("command-search"), &a.paletteQuery).Bind(&p.input).Label(tr(c, "Command search")).Placeholder(tr(c, "Search anything…")).Grow(1).MinWidth(0).FontSize(design.TextSize(c, design.TextBase)).OnChange(func() { p.selected = 0; p.activeKey = ""; a.refreshPaletteSearch() })
 				ui.Text(c, paletteShortcut("Mod+K")).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
 			})
 			changeTab := func(index int) {
@@ -432,9 +442,10 @@ func (a *App) commandPalette(c *ui.Context) {
 				p.list.ScrollTo(0, ui.Start)
 				p.input.Focus()
 			}
-			ui.Row(c).Padding(6, 12).Gap(4).BorderWidth(0, 0, 1, 0).BorderColor(a.palette.Border).Children(func() {
+			ui.Row(c).Padding(6, 12).Gap(4).Wrap().BorderWidth(0, 0, 1, 0).BorderColor(a.palette.Border).Children(func() {
 				for i, title := range paletteTabs {
-					row := ui.ButtonBase(c.Key(fmt.Sprintf("command-tab-%d", i))).Label(tr(c, "Command tab: ")+tr(c, title)).Padding(4, 8).Height(max(26, design.TextSize(c, design.TextBase)*1.5+8)).Radius(paletteTabRadius).Gap(6).AlignItems(ui.Center).OnClick(func() { changeTab(i) })
+					key := ui.Key1 + ui.Key(i)
+					row := ui.ButtonBase(c.Key(fmt.Sprintf("command-tab-%d", i))).Label(tr(c, "Command tab: ")+tr(c, title)).KeyShortcuts(ui.Cmd, key).Padding(4, 8).Height(max(26, design.TextSize(c, design.TextBase)*1.5+8)).Radius(paletteTabRadius).Gap(6).AlignItems(ui.Center).OnClick(func() { changeTab(i) })
 					if p.tab == i {
 						row.Background(sourcePaletteWash(a.palette.Dark, .1))
 					}
@@ -483,11 +494,7 @@ func (a *App) commandPalette(c *ui.Context) {
 						listHeight += 16
 					}
 				}
-				height := float32(32)
-				if row.session != nil {
-					height = paletteSessionHeight(*row.session, a.state.Settings)
-				}
-				listHeight += height
+				listHeight += paletteResultHeight(c, row, a.state.Settings)
 			}
 			if len(rows) > 0 {
 				ui.List(c, &p.list, len(rows), func(i int) {
@@ -497,7 +504,7 @@ func (a *App) commandPalette(c *ui.Context) {
 							if i > 0 {
 								ui.Box(c).Height(1).FillWidth().Background(a.palette.Border).Margin(8, 0)
 							}
-							ui.Text(c, tr(c, row.section)).Height(20).Padding(2, 16, 4).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
+							ui.Text(c, tr(c, row.section)).Height(max(float32(20), design.TextSize(c, design.TextSmall)+6)).Padding(2, 16, 4).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
 						}
 						a.paletteResult(c, row, i, p.selected == i, execute)
 					})
@@ -541,11 +548,8 @@ func (a *App) paletteResult(c *ui.Context, row paletteRow, index int, selected b
 	ui.Column(c).FillWidth().Padding(0, 8).Children(func() { a.paletteResultRow(c, row, index, selected, execute) })
 }
 func (a *App) paletteResultRow(c *ui.Context, row paletteRow, index int, selected bool, execute func()) {
-	height := float32(30)
-	if row.session != nil {
-		height = paletteSessionHeight(*row.session, a.state.Settings)
-	}
-	button := ui.ButtonBase(c.Key(row.key)).Label(tr(c, "Command: ")+a.paletteRowTitle(row)).FillWidth().MinWidth(0).Height(height).Padding(4, 8).Gap(8).Radius(paletteRowRadius).AlignItems(ui.Center).Justify(ui.Start).OnClick(func() { a.commands.selected = index; execute() })
+	height := paletteResultHeight(c, row, a.state.Settings)
+	button := ui.ButtonBase(c.Key(row.key)).Label(tr(c, "Command: ")+a.paletteRowTitle(row)).FillWidth().MinWidth(0).Height(height).Padding(paletteResultPaddingY, 8).Gap(8).Radius(paletteRowRadius).AlignItems(ui.Center).Justify(ui.Start).OnClick(func() { a.commands.selected = index; execute() })
 	button.HandleInput(func(event ui.InputEvent) bool {
 		if event.Kind == ui.InputPointerMove && event.Button < 0 {
 			a.commands.selected = index
@@ -628,7 +632,7 @@ func paletteHighlightRanges(c *ui.Context, text string, ranges []contracts.Match
 }
 func (a *App) paletteThread(c *ui.Context, session contracts.Session) {
 	settings := a.state.Settings
-	ui.Row(c).Height(17).Gap(4).MinWidth(0).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Height(max(float32(17), design.TextSize(c, design.TextBase)*1.5)).Gap(4).MinWidth(0).AlignItems(ui.Center).Children(func() {
 		a.sidebarStatusGlyph(c, session)
 		if settings.ShowIcons {
 			icon(c, "folder", 13)
