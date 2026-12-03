@@ -1,0 +1,4 @@
+interface:
+  display_name: "GCode 可访问性复审"
+  short_description: "Review accessibility and responsive layouts"
+  default_prompt: "检查 GCode 核心流程的多端适配和可访问性，记录证据与风险。"
