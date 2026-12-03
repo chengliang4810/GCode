@@ -28,6 +28,9 @@ type conversationPanelState struct {
 	owner     *link
 	sessionID string
 	title     string
+	notice    string
+	busy      bool
+	panelID   uint64
 }
 
 func (a *app) conversationHeader(c *ui.Context, k tokens, back bool) {
@@ -66,7 +69,14 @@ func (a *app) openConversationPanel(kind conversationPanel) {
 	if !ok {
 		return
 	}
-	a.chatPanel = conversationPanelState{open: true, kind: kind, owner: a.link, sessionID: session.ID, title: sessionTitle(session)}
+	a.chatPanel = conversationPanelState{
+		open:      true,
+		kind:      kind,
+		owner:     a.link,
+		sessionID: session.ID,
+		title:     sessionTitle(session),
+		panelID:   a.chatPanel.panelID + 1,
+	}
 	a.repaint()
 }
 
@@ -89,6 +99,9 @@ func (a *app) conversationSheet(c *ui.Context, k tokens) {
 	panelHeight := rows*k.RowHeight + k.Section
 	if showTitle {
 		panelHeight += k.ChatHeaderHeight + k.GapMid
+	}
+	if p.notice != "" {
+		panelHeight += k.RowHeight
 	}
 	ui.DialogBase(c.Key("conversation-dialog"), &p.open, func(backdrop, panel ui.Element) {
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.33))
@@ -156,14 +169,20 @@ func (a *app) conversationSheetContent(c *ui.Context, k tokens) {
 	case conversationRename:
 		cardField(c.Key("conversation-title"), k, a.t("Conversation title"), "", &p.title, "")
 		name := strings.TrimSpace(p.title)
-		actionButton(c.Key("conversation-rename-save"), k, actionOptions{Label: a.t("Save"), Primary: true, Disabled: name == "" || !online, OnClick: func() {
+		actionButton(c.Key("conversation-rename-save"), k, actionOptions{Label: a.t("Save"), Primary: true, Disabled: name == "" || !online || p.busy, OnClick: func() {
 			a.sendConversationAction(contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: session.ID, Title: &name}})
 		}})
+		if p.notice != "" {
+			cardNote(c, k, p.notice, k.Danger)
+		}
 	case conversationArchive:
 		ui.Text(c, a.t("Archive this conversation?"))
-		actionButton(c.Key("conversation-archive-confirm"), k, actionOptions{Label: a.t("Archive"), Primary: true, Disabled: !online, OnClick: func() {
+		actionButton(c.Key("conversation-archive-confirm"), k, actionOptions{Label: a.t("Archive"), Primary: true, Disabled: !online || p.busy, OnClick: func() {
 			a.sendConversationAction(contracts.Command{Kind: "session.archive", ID: session.ID, Enabled: true})
 		}})
+		if p.notice != "" {
+			cardNote(c, k, p.notice, k.Danger)
+		}
 	default:
 		row("new", "pen", "New conversation", func() { p.open = false; a.createForProject(session.ProjectID) })
 		row("browse", "folder", "Browse project files", openWorkspace)
@@ -179,14 +198,64 @@ func (a *app) conversationSheetContent(c *ui.Context, k tokens) {
 	}
 }
 
+func conversationActionKeepsPanel(command contracts.Command) bool {
+	if command.Kind == "session.archive" {
+		return true
+	}
+	return command.Kind == "session.update" && command.Session != nil && command.Session.Title != nil
+}
+
+func (a *app) settleConversationAction(owner *link, sessionID string, panelID uint64, command contracts.Command, err error) {
+	if a.link != owner || a.openSession != sessionID || a.screen != screenTranscript {
+		return
+	}
+	if conversationActionKeepsPanel(command) {
+		p := &a.chatPanel
+		if !p.open || !p.busy || p.panelID != panelID {
+			return
+		}
+		p.busy = false
+		if err != nil {
+			p.notice = a.describe(err)
+			return
+		}
+		if command.Session != nil && command.Session.Title != nil && strings.TrimSpace(p.title) != *command.Session.Title {
+			return
+		}
+		p.open = false
+		if command.Kind == "session.archive" {
+			a.back()
+		}
+		return
+	}
+	if err != nil {
+		a.notice = a.describe(err)
+	}
+}
+
 func (a *app) sendConversationAction(command contracts.Command) {
 	p := a.chatPanel
-	a.chatPanel.open = false
+	keepPanel := conversationActionKeepsPanel(command)
+	if keepPanel {
+		if !p.open || p.busy {
+			return
+		}
+		a.chatPanel.busy = true
+		a.chatPanel.notice = ""
+	} else {
+		a.chatPanel.open = false
+	}
 	a.notice = ""
 	p.owner.mu.Lock()
 	connected := p.owner.client != nil
 	p.owner.mu.Unlock()
 	if !connected {
+		if keepPanel {
+			a.chatPanel.busy = false
+			a.chatPanel.notice = a.describe(fail("Not connected to a host."))
+			a.repaint()
+			return
+		}
 		a.notice = a.describe(fail("Not connected to a host."))
 		a.repaint()
 		return
@@ -197,16 +266,7 @@ func (a *app) sendConversationAction(command contracts.Command) {
 		defer cancel()
 		err := p.owner.executeConversationAction(ctx, command)
 		a.update(func() {
-			if a.link != p.owner || a.openSession != p.sessionID || a.screen != screenTranscript {
-				return
-			}
-			if err != nil {
-				a.notice = a.describe(err)
-				return
-			}
-			if command.Kind == "session.archive" {
-				a.back()
-			}
+			a.settleConversationAction(p.owner, p.sessionID, p.panelID, command, err)
 		})
 	}()
 }
