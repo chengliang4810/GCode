@@ -2,9 +2,29 @@ package desktop
 
 import (
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
+
+var dialogEnterAnimation = ui.Animation{
+	Duration: 180 * time.Millisecond,
+	Ease:     ui.CubicBezier(0.22, 1, 0.36, 1),
+}
+
+func (a *App) animateDialogEntry(c *ui.Context, panel ui.Element) {
+	if a.reduceMotion(c) {
+		return
+	}
+	entered := ui.Local(panel, "dialog-entered", func() bool { return false })
+	pose := ui.Pose{}
+	if !*entered {
+		pose = ui.Pose{Scale: .96, Fade: .24}
+		*entered = true
+		c.Invalidate()
+	}
+	panel.AnimatePose(pose, dialogEnterAnimation)
+}
 
 func (a *App) configureMotion(c *ui.Context) {
 	settings := a.state.Settings.Appearance

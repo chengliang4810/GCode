@@ -29,6 +29,7 @@ func (a *App) drawSettingsDialog(c *ui.Context, key, title string, open *bool, w
 		backdrop.Background(ui.RGBA(0, 0, 0, .45))
 		panel.Width(min(width, w-40)).MaxHeight(h - 40).Padding(20).Gap(16).Radius(12).Label(tr(c, title))
 		panel.Background(design.FloatingSurface(a.palette, "opaque", false)).Border(1, a.palette.Border)
+		a.animateDialogEntry(c, panel)
 		ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, tr(c, title)).Grow(1).MinWidth(0).FontSize(design.TextSize(c, design.TextXL)).FontWeight(600)
 			iconButton(c.Key("dialog-close"), "close", tr(c, "Close dialog")).Disabled(busy).OnClick(func() { *open = false })
