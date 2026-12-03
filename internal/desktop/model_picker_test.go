@@ -325,7 +325,7 @@ func TestAllDisabledProvidersHaveNoAgentsButKeepExistingChatModel(t *testing.T) 
 		a.state.Integrations.Providers[i].Enabled = false
 	}
 	a = modelSnapshotApp(t, a.state)
-	if !a.modelNoAgents() || a.modelLabel() != "Model management" {
+	if !a.modelNoAgents() || a.modelLabel() != "Configure models" {
 		t.Fatal("all-disabled catalog remained a perpetual loading list")
 	}
 	a.selectSession("chat-0")

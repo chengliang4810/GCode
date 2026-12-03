@@ -1071,6 +1071,7 @@
   "Complete": "已完成",
   "%s / %s Token": "%s / %s Token",
   "Model management": "模型管理",
+  "Configure models": "配置模型",
   "Model settings": "模型设置",
   "MCP servers": "MCP 服务器",
   "Skills": "技能",

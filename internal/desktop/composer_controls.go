@@ -60,7 +60,7 @@ func (a *composerController) selectedModel() contracts.Model {
 
 func (a *composerController) modelLabel() string {
 	if a.sessionID == "" && a.modelNoAgents() {
-		return a.t("Model management")
+		return a.t("Configure models")
 	}
 	if model := a.selectedModel(); model.Label != "" {
 		return model.Label
@@ -160,7 +160,7 @@ func (a *composerController) modelTrigger(c *ui.Context) (anchor, panel ui.Eleme
 	label := "Select model"
 	manageModels := a.sessionID == "" && a.modelNoAgents()
 	if manageModels {
-		label = "Model management"
+		label = "Configure models"
 	}
 	button := designsystem.ComposerTrigger(c.Key("model-trigger"), designsystem.ComposerModelTrigger, a.modelMenu, a.palette.Hover).
 		Label(tr(c, a.controlLabel(label)))
