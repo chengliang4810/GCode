@@ -552,6 +552,13 @@ func (s *Server) mutate(ctx context.Context, c contracts.Command) error {
 }
 
 func (s *Server) applyLocked(c contracts.Command) error {
+	if c.Kind == "virtualRoute.save" || c.Kind == "virtualRoute.delete" {
+		if err := s.state.UpdateVirtualRoute(c); err != nil {
+			return err
+		}
+		s.state.ProjectVirtualRoutes()
+		return nil
+	}
 	if contracts.IsIntegrationCommand(c.Kind) {
 		return s.integrationCommandLocked(c)
 	}

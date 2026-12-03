@@ -326,6 +326,11 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		if err := e.fileCommandLocked(command); err != nil {
 			return err
 		}
+	case "virtualRoute.save", "virtualRoute.delete":
+		if err := e.state.UpdateVirtualRoute(command); err != nil {
+			return err
+		}
+		e.refreshProvidersLocked()
 	case "provider.save":
 		config := model.CloneProvider(command.Provider.Provider)
 		index := -1
@@ -788,6 +793,12 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		}
 		delete(e.sessionHookOnce, command.ID)
 		delete(e.sessionStarted, command.ID)
+	}
+	if command.Kind == "virtualRoute.save" {
+		delete(e.routeRotation, command.VirtualRoute.ID)
+	}
+	if command.Kind == "virtualRoute.delete" {
+		delete(e.routeRotation, command.ID)
 	}
 	if command.Kind == "provider.save" {
 		e.cancelProviderNamingLocked(command.Provider.Provider.ID)

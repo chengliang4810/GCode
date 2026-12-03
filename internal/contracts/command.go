@@ -24,6 +24,10 @@ func (c Command) Clone() Command {
 		c.Goal.TokenBudget = copyPointer(c.Goal.TokenBudget)
 		c.Goal.References = slices.Clone(c.Goal.References)
 	}
+	c.VirtualRoute = copyPointer(c.VirtualRoute)
+	if c.VirtualRoute != nil {
+		c.VirtualRoute.Members = slices.Clone(c.VirtualRoute.Members)
+	}
 	c.Provider = copyPointer(c.Provider)
 	c.Reorder = copyPointer(c.Reorder)
 	c.Checkout = copyPointer(c.Checkout)
@@ -152,6 +156,9 @@ func validateWorkflowCommand(kind string, w *WorkflowCommand) error {
 
 // Validate rejects ambiguous tagged payloads before any state is mutated.
 func (c Command) Validate() error {
+	if c.VirtualRoute != nil && c.Kind != "virtualRoute.save" {
+		return errors.New("virtual route does not match command")
+	}
 	if strings.HasPrefix(c.Kind, "team.") {
 		if c.Team == nil {
 			return errors.New("team payload is required")
@@ -269,9 +276,22 @@ func (c Command) Validate() error {
 		return errors.New("provider configuration does not match command")
 	}
 	switch c.Kind {
+	case "virtualRoute.save":
+		if c.VirtualRoute == nil {
+			return errors.New("virtual route configuration is required")
+		}
+		return c.VirtualRoute.Validate()
+	case "virtualRoute.delete":
+		if c.ID == "" {
+			return errors.New("virtual route ID is required")
+		}
+		return nil
 	case "provider.save":
 		if c.Provider == nil {
 			return errors.New("provider configuration is required")
+		}
+		if c.Provider.Provider.ID == VirtualRouteProviderID {
+			return errors.New("this provider ID is reserved for virtual routes")
 		}
 		return c.Provider.Provider.Validate()
 	case "provider.delete", "provider.test", "provider.models.fetch":

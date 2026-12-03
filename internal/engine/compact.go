@@ -29,11 +29,12 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 		return errors.New("stop the current run before compacting")
 	}
 	session := e.state.Sessions[index]
-	provider, m, err := e.resolveModel(session.ModelID)
+	providers := model.CloneProviders(e.providers)
+	plan, target, err := e.selectRunModelLocked(session, providers, e.state.VirtualRoutes)
 	if err != nil {
 		return err
 	}
-	if _, err := e.bindModelLocked(provider, m); err != nil {
+	if _, err := e.bindModelLocked(target.provider, target.model); err != nil {
 		return err
 	}
 	history := model.CloneMessages(e.context[sessionID])
@@ -51,11 +52,8 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 		return errors.New("not enough history to compact")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	run := &activeRun{id: id("run"), cancel: cancel, answers: map[string]chan []contracts.QuestionAnswer{}, compacting: true, pending: map[string]contracts.QueuedMessage{}, wake: make(chan struct{}, 1), model: m,
+	run := &activeRun{id: id("run"), cancel: cancel, answers: map[string]chan []contracts.QuestionAnswer{}, compacting: true, pending: map[string]contracts.QueuedMessage{}, wake: make(chan struct{}, 1), model: target.model, route: plan, providers: providers, routes: contracts.CloneVirtualRoutes(e.state.VirtualRoutes),
 		selection: contracts.ModelSelection{ModelID: session.ModelID, Reasoning: session.ReasoningLevel}}
-	for _, configured := range e.providers {
-		run.providers = append(run.providers, model.CloneProvider(configured))
-	}
 	hookRules := contracts.CloneHookRules(e.state.Settings.Hooks)
 	configSnapshot := clonePluginConfig(e.pluginConfig)
 	profileSnapshot := contracts.CloneSubagentProfiles(e.state.Settings.Subagents)
