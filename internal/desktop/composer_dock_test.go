@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"fmt"
 	"math"
 	"testing"
 	"time"
@@ -134,6 +135,49 @@ func TestComposerMorphGeometryMeetsBothRoutes(t *testing.T) {
 	half := composerMorphGeometryOf(committed, previous, .5, 49, compactPad, 200)
 	if math.Abs(float64(half.height-84.5)) > .01 {
 		t.Fatalf("halfway height = %v, want 84.5", half.height)
+	}
+}
+
+func TestNewConversationInputKeepsHorizontalPosition(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		for _, width := range []int{900, 1600} {
+			a := testApp(t, "default")
+			a.state.Settings.Appearance.MotionPreference = "full"
+			a.state.Settings.Appearance.ReduceMotion = false
+			a.state.Settings.Appearance.Mode = "light"
+			a.state.Settings.Appearance.ThemeID = "gcode-light"
+			if dark {
+				a.state.Settings.Appearance.Mode = "dark"
+				a.state.Settings.Appearance.ThemeID = "gcode-dark"
+			}
+			a.saveSettings()
+			a.selectSession("chat-0")
+			tt := ui.NewTester(a.View, width, 880)
+			tt.Advance(time.Second)
+			if a.sessionID == "" || a.composerFrame.Amount != 1 {
+				t.Fatalf("test did not start from a docked conversation: %q %+v", a.sessionID, a.composerFrame)
+			}
+			if err := tt.Click("New conversation"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Advance(time.Millisecond)
+			if a.sessionID != "" {
+				t.Fatal("test did not open the new conversation")
+			}
+			first, ok := tt.Find("Message")
+			if !ok {
+				t.Fatal("new conversation input is missing")
+			}
+			captureWorkbenchAudit(t, tt, fmt.Sprintf("new-conversation-first-%v-%d", dark, width))
+			for frame := 0; frame < 40; frame++ {
+				tt.Advance(16 * time.Millisecond)
+				box, ok := tt.Find("Message")
+				if !ok || math.Abs(float64(box.X-first.X)) > .5 {
+					t.Fatalf("dark=%v width=%d frame=%d: input moved horizontally from %g to %g", dark, width, frame, first.X, box.X)
+				}
+			}
+			captureWorkbenchAudit(t, tt, fmt.Sprintf("new-conversation-settled-%v-%d", dark, width))
+		}
 	}
 }
 

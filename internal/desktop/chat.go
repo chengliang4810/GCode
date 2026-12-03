@@ -46,6 +46,12 @@ func (a *App) chatView(c *ui.Context) {
 	// the host to mint the session, so the composer answers the key at once.
 	docked := a.sessionID != "" || a.launchingNewSession || a.hasLocalSend(a.sessionID)
 	reduced := a.reduceMotion(c)
+	if !docked && a.composerDock.docked {
+		// Navigation reveals a new empty editor, rather than moving the old
+		// session's placeholder through its compact insets and controls.
+		a.composerDock.snap(false, c.Now())
+		a.composerHandoff = composerHandoff{}
+	}
 	frame := a.composerDock.tick(c.Now(), docked, reduced)
 	if reduced {
 		// Without motion the pill switches modes in one frame: the handoff
