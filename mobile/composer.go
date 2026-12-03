@@ -88,40 +88,6 @@ func (a *app) conversationComposer(c *ui.Context, k tokens, position *conversati
 		})
 }
 
-type composerActionOptions struct {
-	circle, disabled bool
-	action           func()
-}
-
-func composerAction(c *ui.Context, k tokens, label, glyph string, options composerActionOptions) {
-	button := ui.ButtonBase(c).Size(k.TapTarget, k.TapTarget).Shrink(0).
-		AlignItems(ui.Center).Justify(ui.Center).Label(label).Disabled(options.disabled)
-	button.Children(func() {
-		if !options.circle {
-			ink := k.Text
-			if button.Pressed() {
-				ink = k.Muted
-			}
-			ui.Icon(c, icon(glyph)).Size(k.ComposerIcon, k.ComposerIcon).TextColor(ink).AccessHidden(true)
-			return
-		}
-		fill := k.AccentFill
-		if button.Pressed() || options.disabled {
-			fill = k.Muted
-		}
-		face := ui.Column(c).Size(k.ComposerAction, k.ComposerAction).Radius(k.ComposerAction / 2).
-			Background(fill).AlignItems(ui.Center).Justify(ui.Center).AccessHidden(true)
-		face.Children(func() {
-			size := k.ComposerIcon
-			if glyph == "stop" {
-				size = k.Body
-			}
-			ui.Icon(c, icon(glyph)).Size(size, size).TextColor(k.AccentOn)
-		})
-	})
-	button.OnClick(options.action)
-}
-
 func (a *app) composerFooter(c *ui.Context, k tokens, metadata composerMetadata) {
 	if metadata.model == "" && !metadata.canPickModel && metadata.usage.Tokens == nil && !metadata.usage.HasWindow() {
 		ui.Box(c).Height(k.GapMid).Shrink(0)
@@ -150,8 +116,7 @@ func (a *app) composerModelTrigger(c *ui.Context, k tokens, metadata composerMet
 	if title == "" {
 		title = a.t("Select model")
 	}
-	button := ui.ButtonBase(c.Key("composer-model")).FillWidth().Height(k.ComposerFooterHeight).
-		AlignItems(ui.Center).Gap(k.GapSmall).Label(title).Description(a.t("Select model")).
+	button := composerFooterAction(c.Key("composer-model"), k, title).FillWidth().Description(a.t("Select model")).
 		OnClick(func() { a.openConversationPanel(conversationModel) })
 	button.Children(func() { show(title) })
 }
@@ -169,8 +134,7 @@ func (a *app) composerUsage(c *ui.Context, k tokens, usage contracts.ContextUsag
 	}
 	label := used + " / " + limit
 	fraction, known := usage.Fraction()
-	ui.ButtonBase(c.Key("composer-context")).Height(k.ComposerFooterHeight).AlignItems(ui.Center).Shrink(0).Gap(k.GapSmall).
-		Label(a.t("Context usage") + " " + label).
+	composerFooterAction(c.Key("composer-context"), k, a.t("Context usage")+" "+label).Shrink(0).
 		OnClick(func() { a.openConversationPanel(conversationUsage) }).Children(func() {
 		if known {
 			ui.Box(c).Size(k.Label, k.Label).AccessHidden(true).Draw(func(p *ui.Painter, bounds ui.Rect) {

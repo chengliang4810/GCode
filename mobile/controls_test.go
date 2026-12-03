@@ -111,6 +111,39 @@ func TestAnActionButtonShowsItsPressAndGivesItBack(t *testing.T) {
 	}
 }
 
+func TestComposerFooterActionShowsPressAndRunsOnce(t *testing.T) {
+	for name, theme := range map[string]*ui.Theme{"light": ui.LightTheme(), "dark": ui.DarkTheme()} {
+		t.Run(name, func(t *testing.T) {
+			clicks := 0
+			tt := ui.NewTester(func(c *ui.Context) {
+				c.SetTheme(theme)
+				k := phoneTokens(theme)
+				ui.Column(c).Fill().Background(k.Page).Children(func() {
+					composerFooterAction(c.Key("footer-action"), k, "Context usage").Width(160).
+						OnClick(func() { clicks++ })
+				})
+			}, 240, 100)
+			tt.Frame()
+			box := buttonBox(t, tt, "Context usage")
+			if box.H != phoneTokens(theme).ComposerFooterHeight {
+				t.Fatalf("footer height = %g, want %g", box.H, phoneTokens(theme).ComposerFooterHeight)
+			}
+			x, y := box.X+box.W/2, box.Y+box.H/2
+			rest := at(tt, 240, x, y)
+			tt.Press(x, y)
+			tt.Frame()
+			if held := at(tt, 240, x, y); held == rest {
+				t.Fatalf("footer action has no pressed feedback: %v", held)
+			}
+			tt.Release(x, y)
+			tt.Frame()
+			if clicks != 1 || at(tt, 240, x, y) != rest {
+				t.Fatalf("clicks = %d; pressed feedback did not return to rest", clicks)
+			}
+		})
+	}
+}
+
 func TestADisabledButtonSaysSoAndDoesNothing(t *testing.T) {
 	clicks, off := 0, true
 	tt := ui.NewTester(func(c *ui.Context) {
