@@ -249,6 +249,13 @@ func (e *Engine) appendUserLocked(sessionID, text string) {
 }
 
 func (e *Engine) resolveModel(key string) (model.Provider, model.Model, error) {
+	if contracts.IsVirtualModel(key) {
+		plan, err := resolveRoute(e.state.VirtualRoutes, e.providers, key, "", nil)
+		if err != nil {
+			return model.Provider{}, model.Model{}, err
+		}
+		return plan.current.provider, plan.current.model, nil
+	}
 	return resolveConfiguredModel(e.providers, key)
 }
 
@@ -279,15 +286,15 @@ func (e *Engine) startRunLocked(
 	requestID string,
 	child *subagentExecution,
 ) error {
-	return e.startRunWithProvidersLocked(ctx, session, requestID, child, nil)
+	return e.startRunWithModelLocked(ctx, session, requestID, child, nil)
 }
 
-func (e *Engine) startRunWithProvidersLocked(
+func (e *Engine) startRunWithModelLocked(
 	ctx context.Context,
 	session contracts.Session,
 	requestID string,
 	child *subagentExecution,
-	providers []model.Provider,
+	accepted *taskModel,
 ) error {
 	if err := e.ensureSessionDataLocked(session.ID); err != nil {
 		return err
@@ -303,23 +310,31 @@ func (e *Engine) startRunWithProvidersLocked(
 			return errors.New("wait for the project's branch switch to finish")
 		}
 	}
-	if providers == nil {
-		providers = e.providers
+	providers, routes := e.providers, e.state.VirtualRoutes
+	if accepted != nil {
+		providers, routes = accepted.providers, accepted.routes
 	}
 	if child != nil {
 		providers = child.providers
+		if parent := e.runs[child.parentSessionID]; parent != nil {
+			routes = parent.routes
+		}
 	}
-	provider, m, err := resolveConfiguredModel(providers, session.ModelID)
+	providers, routes = model.CloneProviders(providers), contracts.CloneVirtualRoutes(routes)
+	plan, target, err := e.selectRunModelLocked(session, providers, routes)
 	if err != nil {
 		return err
 	}
-	effort, err := m.ResolveEffort(session.ReasoningLevel)
-	if err != nil {
-		return err
+	if plan != nil && accepted != nil && accepted.route != nil && accepted.route.chosen {
+		// Background tool results belong to the same accepted user turn.
+		plan.current, plan.chosen = accepted.route.current, true
+		target = plan.current
 	}
-	session.ReasoningLevel = model.ReasoningLabel(effort)
-	if _, err := e.bindModelLocked(provider, m); err != nil {
-		return err
+	if plan == nil {
+		session.ReasoningLevel = model.ReasoningLabel(target.effort)
+		if _, err := e.bindModelLocked(target.provider, target.model); err != nil {
+			return err
+		}
 	}
 	if _, err := os.Stat(session.CWD); err != nil {
 		return fmt.Errorf("workspace directory: %w", err)
@@ -334,7 +349,8 @@ func (e *Engine) startRunWithProvidersLocked(
 		done: make(chan struct{}), subagent: child,
 		wake: make(chan struct{}, 1), pending: map[string]contracts.QueuedMessage{},
 		selection: contracts.ModelSelection{ModelID: session.ModelID, Reasoning: session.ReasoningLevel},
-		profiles:  contracts.EffectiveSubagentProfiles(e.state.Settings.Subagents), model: m,
+		profiles:  contracts.EffectiveSubagentProfiles(e.state.Settings.Subagents),
+		model:     target.model, route: plan, routes: routes, providers: providers,
 	}
 	for _, message := range slices.Backward(e.history[session.ID]) {
 		if message.UserInput {
@@ -357,9 +373,6 @@ func (e *Engine) startRunWithProvidersLocked(
 	} else if session.Goal != nil && session.Goal.Status == contracts.GoalActive {
 		run.goal = goalScope{session.ID, session.Goal.ID}
 		goalInputID = session.Goal.InitialInputID
-	}
-	for _, provider := range providers {
-		run.providers = append(run.providers, model.CloneProvider(provider))
 	}
 	e.runs[session.ID] = run
 	index := e.sessionIndex(session.ID)
@@ -419,7 +432,7 @@ func (e *Engine) startRunWithProvidersLocked(
 		if e.taskModels == nil {
 			e.taskModels = make(map[string]taskModel)
 		}
-		e.taskModels[session.ID] = taskModel{selection: run.selection, providers: run.providers}
+		e.taskModels[session.ID] = taskModel{selection: run.selection, providers: run.providers, routes: run.routes, route: run.route}
 	}
 	e.publishLocked(contracts.Event{Kind: "run.started", SessionID: session.ID, RunID: run.id, RequestID: requestID})
 	root := e.storage.ConfigDirectory()

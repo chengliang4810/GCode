@@ -54,9 +54,17 @@ type adapter interface {
 	decoder() streamDecoder
 }
 
+// RouteAttemptError marks an upstream attempt that another route member can service.
+type RouteAttemptError struct{ Err error }
+
+func (e *RouteAttemptError) Error() string { return e.Err.Error() }
+func (e *RouteAttemptError) Unwrap() error { return e.Err }
+
 // Gateway binds a frozen channel/model configuration to one protocol adapter.
 // Its Stream input and output contain no endpoint, credentials or protocol choice.
 type Gateway struct {
+	// SingleAttempt delegates failover to the virtual route after one upstream request.
+	SingleAttempt        bool
 	WireCaptureDirectory string
 	Observe              func(Invocation)
 	Privacy              privacy.Settings
@@ -240,6 +248,9 @@ func (g *Gateway) StreamWithAttempts(ctx context.Context, input Request, emit fu
 	}
 	payload, err := g.adapter.encode(input, target)
 	if err != nil {
+		if g.SingleAttempt {
+			return Result{}, &RouteAttemptError{Err: err}
+		}
 		return Result{}, err
 	}
 	body, err := json.Marshal(payload)
@@ -294,6 +305,12 @@ func (g *Gateway) StreamWithAttempts(ctx context.Context, input Request, emit fu
 			return result, consumerErr
 		}
 		failure := ClassifyFailure(err)
+		if g.SingleAttempt && err != nil {
+			if failure.Reason == "content_filter" || failure.Reason == "cancelled" {
+				return result, err
+			}
+			return result, &RouteAttemptError{Err: err}
+		}
 		waiting := failure.Reason == RetryWaitingForNetwork
 		if err == nil || !failure.Retryable || (!waiting && retries >= g.retry.MaxRetries) {
 			return result, err

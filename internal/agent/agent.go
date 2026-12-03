@@ -400,6 +400,9 @@ func Run(ctx context.Context, options Options) (runErr error) {
 			}
 			return err
 		}
+		if result.ContextModelKey != "" {
+			limits.ModelKey = result.ContextModelKey
+		}
 		result.Message.GoalInputID = options.GoalInputID
 		result.Message.ContextUsage = &model.ContextUsage{
 			Known: result.Usage.Known, InputTokens: result.Usage.Input, OutputTokens: result.Usage.Output,

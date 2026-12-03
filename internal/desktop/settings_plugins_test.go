@@ -108,8 +108,8 @@ func TestPluginSettingsNavigationAndEmptyState(t *testing.T) {
 	app, _ := pluginUIFixture(t)
 	sections := app.sections()
 	models := slices.Index(sections, "Model settings")
-	if models < 0 || sections[models+1] != "Marketplace" || !slices.Contains(sections, "Plugins") {
-		t.Fatalf("marketplace must immediately follow model settings: %v", sections)
+	if models < 0 || models+2 >= len(sections) || sections[models+1] != "Virtual routes" || sections[models+2] != "Marketplace" || !slices.Contains(sections, "Plugins") {
+		t.Fatalf("virtual routes and marketplace must follow model settings: %v", sections)
 	}
 	app.state.Plugins.Installed = nil
 	tt := pluginUITester(app)

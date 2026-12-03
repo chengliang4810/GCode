@@ -58,6 +58,8 @@ type activeRun struct {
 	output       string
 	outputFile   string
 	subagent     *subagentExecution
+	route        *modelRoute
+	routes       []contracts.VirtualRoute
 	selection    contracts.ModelSelection
 	profiles     []contracts.SubagentProfile
 	providers    []model.Provider
@@ -108,6 +110,8 @@ type Engine struct {
 	persistErrors      []error
 	persistLiveRead    bool
 	loadedSessions     map[string]bool
+	routeRotation      map[string]*routeRotation
+	routeSpeed         map[string]routeSpeedSample
 	client             *model.Client
 	state              contracts.Snapshot
 	providers          []model.Provider
@@ -552,6 +556,7 @@ func (e *Engine) refreshProvidersLocked() {
 		e.state.Providers = append(e.state.Providers, provider)
 		e.state.Integrations.Providers = append(e.state.Integrations.Providers, contracts.ProviderDetails{ProviderID: config.ID, TargetID: "local", Installed: true, Enabled: !config.Disabled, InstallState: "idle", AccountsState: contracts.LoadReady})
 	}
+	e.state.ProjectVirtualRoutes()
 	e.settleModelCatalogLocked()
 }
 

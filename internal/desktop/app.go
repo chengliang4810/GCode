@@ -44,6 +44,7 @@ type App struct {
 	switchDevice                                       func(string, func(error))
 	connections                                        contracts.ConnectionSettingsService
 	runtimeUI                                          runtimeSettingsState
+	routeEditor                                        virtualRouteEditor
 	modelsUI                                           modelSettingsState
 	capabilityUI                                       capabilitySettingsState
 	settingsRemoval                                    settingsRemovalState

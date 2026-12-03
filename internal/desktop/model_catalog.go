@@ -107,6 +107,9 @@ func (a *composerController) modelTarget() string {
 }
 
 func (a *composerController) modelProviderDetails(id string) contracts.ProviderDetails {
+	if id == contracts.VirtualRouteProviderID {
+		return contracts.ProviderDetails{ProviderID: id, Installed: true, Enabled: true}
+	}
 	target := a.modelTarget()
 	for _, provider := range a.state.Integrations.Providers {
 		if provider.TargetID == target && provider.ProviderID == id {

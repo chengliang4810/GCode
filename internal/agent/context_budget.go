@@ -42,6 +42,9 @@ func estimateMessages(messages []model.Message) int {
 	return characters/2 + len(messages)*16
 }
 
+// EstimateContextTokens estimates input size before any provider has measured it.
+func EstimateContextTokens(request model.Request) int { return contextTokens(request) }
+
 func contextTokens(request model.Request) int {
 	// UTF-8 bytes keep the fallback conservative for CJK and other multibyte
 	// text. Provider-reported usage remains the authoritative baseline.
