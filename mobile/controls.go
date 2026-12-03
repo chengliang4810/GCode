@@ -67,12 +67,13 @@ func phoneBar(c *ui.Context, k tokens, o barOptions) ui.Element {
 
 func phoneBottomSheet(c *ui.Context, k tokens, open *bool, title string, content func()) {
 	_, height := c.Size()
-	_, _, safeBottom, _ := c.SafeArea()
+	safeTop, _, safeBottom, _ := c.SafeArea()
 	ui.DialogBase(c, open, func(backdrop, panel ui.Element) {
 		backdrop.Background(ui.RGBA(0, 0, 0, 0.33))
-		panel.Label(title).Absolute().Left(0).Right(0).Bottom(0).Height(height*0.92).
+		panel.Label(title).Absolute().Left(0).Right(0).Bottom(safeBottom).
+			Height(max(0, min(height*0.92, height-safeTop-safeBottom))).
 			Background(k.Page).Radius(k.CardRadius, k.CardRadius, 0, 0)
-		ui.Column(c).Fill().Padding(0, 0, min(safeBottom, height*0.25), 0).Children(content)
+		ui.Column(c).Fill().Children(content)
 	})
 }
 
