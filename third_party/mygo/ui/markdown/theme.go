@@ -127,7 +127,6 @@ func DefaultTheme(t *ui.Theme) *Theme {
 		Code:                t.Text,
 		CodeBackground:      t.Text.Alpha(0.07),
 		CodeSize:            0.875,
-		InlineCodeSize:      0.875,
 		BlockSpacing:        0.75,
 		ItemSpacing:         0.25,
 		ListIndent:          1.6,

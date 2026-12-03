@@ -2,7 +2,7 @@
 
 GCode 固定使用 [MyGo v0.11.1](https://github.com/egoist/mygo/releases/tag/v0.11.1)，
 上游提交 `a6b1443931c10e6308c5fec726ec9544ee54bba5`。Go 校验上游模块，
-`go.mod` 使用 `./third_party/mygo` 的本地源码，补丁身份为 `rcode-native-ui.38`。
+`go.mod` 使用 `./third_party/mygo` 的本地源码，补丁身份为 `rcode-native-ui.39`。
 迁移前的 0.10.0 补丁及历史验收可从本次升级的父提交查看。
 
 | 顺序 | 补丁 | 本地行为 |
@@ -14,6 +14,8 @@ GCode 固定使用 [MyGo v0.11.1](https://github.com/egoist/mygo/releases/tag/v0
 
 上游已经实现 Android 返回键对现有浮层路由的检查，合并时保留上游的实现。
 Windows 无阴影的固定小窗口使用上游的尺寸处理（[#2573](https://github.com/egoist/mygo/pull/2573)）。
+Markdown 默认行内代码大小由上游决定（[#2231](https://github.com/egoist/mygo/pull/2231)）。
+GCode 对话正文仍显式使用与周围文字相同的字号。
 Windows Android 构建使用上游自带的 Gradle 包装器。
 
 ## 身份与重放

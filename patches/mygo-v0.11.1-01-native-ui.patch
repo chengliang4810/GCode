@@ -3136,7 +3136,7 @@ index 0000000000000000000000000000000000000000..05b8bd2ca123ecefcb134e283f12a7b9
 +	}
 +}
 diff --git a/ui/markdown/theme.go b/ui/markdown/theme.go
-index 3f819ea801a30b2b7416b0d1debfacbb18b6aaa0..e37d9d9260a1a500f1d86811c9258dcd90ddc62a 100644
+index 3f819ea801a30b2b7416b0d1debfacbb18b6aaa0..c32a313e20acdb3f654c3c5ea0b29f8ad07352da 100644
 --- a/ui/markdown/theme.go
 +++ b/ui/markdown/theme.go
 @@ -20,9 +20,12 @@ type Theme struct {
@@ -3164,14 +3164,6 @@ index 3f819ea801a30b2b7416b0d1debfacbb18b6aaa0..e37d9d9260a1a500f1d86811c9258dcd
  	// Size is their size in ems, and Weight their weight.
  	Size   float32
  	Weight int
-@@ -121,6 +127,7 @@ func DefaultTheme(t *ui.Theme) *Theme {
- 		Code:                t.Text,
- 		CodeBackground:      t.Text.Alpha(0.07),
- 		CodeSize:            0.875,
-+		InlineCodeSize:      0.875,
- 		BlockSpacing:        0.75,
- 		ItemSpacing:         0.25,
- 		ListIndent:          1.6,
 diff --git a/ui/markdown/view.go b/ui/markdown/view.go
 index cc091618ac010778aa65cea445a0b8536c5e9e08..e66e5eace1c72c96ec683ae4bbbf57c133a7610a 100644
 --- a/ui/markdown/view.go

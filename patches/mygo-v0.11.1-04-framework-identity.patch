@@ -1,6 +1,6 @@
 diff --git a/patch_identity.go b/patch_identity.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..12948634f43b966f9f39af078b6ef63712a3eb41
+index 0000000000000000000000000000000000000000..ff5c6cf5c4751999345158a8b652bba596933300
 --- /dev/null
 +++ b/patch_identity.go
 @@ -0,0 +1,41 @@
@@ -22,7 +22,7 @@ index 0000000000000000000000000000000000000000..12948634f43b966f9f39af078b6ef637
 +// These values are also recorded in the executable's Go linker settings.
 +// Development builds keep sourcePatchSHA256 empty; release verification rejects
 +// such builds and requires the complete fixed identity.
-+var sourcePatchRevision = "rcode-native-ui.38"
++var sourcePatchRevision = "rcode-native-ui.39"
 +var sourcePatchSHA256 string
 +var sourcePatchIdentity string
 +
@@ -32,7 +32,7 @@ index 0000000000000000000000000000000000000000..12948634f43b966f9f39af078b6ef637
 +}
 +
 +func init() {
-+	if sourcePatchRevision != "rcode-native-ui.38" {
++	if sourcePatchRevision != "rcode-native-ui.39" {
 +		panic("mygo: unexpected local patch revision: " + sourcePatchRevision)
 +	}
 +	if sourcePatchSHA256 != "" {
