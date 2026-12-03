@@ -84,6 +84,7 @@ func (a *app) tabView(c *ui.Context) {
 	a.sessionWorkspaceSheet(c, k)
 	a.conversationSheet(c, k)
 	a.replySourceSheet(c, k)
+	a.newProjectSheet(c, k)
 }
 
 // navBar is the phone's three destinations: conversations, files, settings.
@@ -400,6 +401,7 @@ func (a *app) sessionList(c *ui.Context, k tokens, markOpen bool) {
 		})
 		return
 	}
+	projectListHeading(c, k, a.t("Projects"), a.t("New project"), !a.link.connected() || a.busy, a.openNewProject)
 	projectSearch(c.Key("project-search"), k, a.t("Search"), &a.projectQuery)
 	projects := a.visibleProjects()
 	if len(projects) == 0 {

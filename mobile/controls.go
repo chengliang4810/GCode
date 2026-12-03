@@ -65,6 +65,24 @@ func phoneBar(c *ui.Context, k tokens, o barOptions) ui.Element {
 	return bar
 }
 
+func phoneBottomSheet(c *ui.Context, k tokens, open *bool, title string, content func()) {
+	_, height := c.Size()
+	_, _, safeBottom, _ := c.SafeArea()
+	ui.DialogBase(c, open, func(backdrop, panel ui.Element) {
+		backdrop.Background(ui.RGBA(0, 0, 0, 0.33))
+		panel.Label(title).Absolute().Left(0).Right(0).Bottom(0).Height(height*0.92).
+			Background(k.Page).Radius(k.CardRadius, k.CardRadius, 0, 0)
+		ui.Column(c).Fill().Padding(0, 0, min(safeBottom, height*0.25), 0).Children(content)
+	})
+}
+
+func projectListHeading(c *ui.Context, k tokens, title, addLabel string, disabled bool, add func()) {
+	ui.Row(c).FillWidth().Shrink(0).PaddingX(k.ListPadding).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, title).Grow(1).MinWidth(0).FontSize(k.Title).Bold().MaxLines(1).Role(ui.RoleHeading).Level(1)
+		barIcon(c.Key("new-project"), k, "plus", addLabel, disabled, add)
+	})
+}
+
 func barIcon(c *ui.Context, k tokens, name, label string, disabled bool, action func()) {
 	button := ui.ButtonBase(c).Size(k.TapTarget, k.TapTarget).
 		Radius(k.ButtonRadius).Label(label).Disabled(disabled)
@@ -801,6 +819,7 @@ type fileRowOptions struct {
 	// as much as the host can say about a file's state.
 	Note      string
 	Separator bool
+	Disabled  bool
 	OnClick   func()
 }
 
@@ -824,7 +843,7 @@ func fileRow(c *ui.Context, k tokens, o fileRowOptions) ui.Element {
 		row := ui.Row(c).FillWidth().MinHeight(k.RowHeight).AlignItems(ui.Center).
 			PaddingY(rowPadY).PaddingX(k.PagePadding).Gap(k.RowIconGap)
 		if o.OnClick != nil {
-			row.Role(ui.RoleButton).Label(name)
+			row.Role(ui.RoleButton).Label(name).Disabled(o.Disabled)
 			if row.Pressed() {
 				row.Background(k.Hit)
 			}

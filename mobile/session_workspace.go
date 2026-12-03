@@ -54,35 +54,28 @@ func (a *app) sessionWorkspaceSheet(c *ui.Context, k tokens) {
 		*w = sessionWorkspace{requestID: w.requestID}
 	}
 	title := a.t("Work area")
-	_, height := c.Size()
-	_, _, safeBottom, _ := c.SafeArea()
-	ui.DialogBase(c.Key("workspace-dialog"), &w.open, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, 0.33))
-		panel.Label(title).Absolute().Left(0).Right(0).Bottom(0).Height(height*0.92).
-			Background(k.Page).Radius(k.CardRadius, k.CardRadius, 0, 0)
-		ui.Column(c).Fill().Padding(0, 0, min(safeBottom, height*0.25), 0).Children(func() {
-			opts := barOptions{Title: title, Trailing: func() {
-				barEntry(c.Key("workspace-done"), k, barEntryOptions{Label: a.t("Done"), OnClick: a.closeSessionWorkspace})
-			}}
-			if w.preview.path != "" || w.dir != "" {
-				opts.Leading = func() {
-					barIcon(c.Key("workspace-up"), k, "alt-arrow-left", a.t("Up"), false, a.upSessionWorkspace)
-				}
+	phoneBottomSheet(c.Key("workspace-dialog"), k, &w.open, title, func() {
+		opts := barOptions{Title: title, Trailing: func() {
+			barEntry(c.Key("workspace-done"), k, barEntryOptions{Label: a.t("Done"), OnClick: a.closeSessionWorkspace})
+		}}
+		if w.preview.path != "" || w.dir != "" {
+			opts.Leading = func() {
+				barIcon(c.Key("workspace-up"), k, "alt-arrow-left", a.t("Up"), false, a.upSessionWorkspace)
 			}
-			phoneBar(c, k, opts)
-			if w.preview.path != "" {
-				a.previewView(c, k, "workspace-preview:"+w.sessionID, w.preview, a.refreshSessionWorkspace)
-				return
-			}
-			label := w.dir
-			if label == "" {
-				label = w.listing.root
-			}
-			a.directoryView(c, k, directoryViewOptions{
-				id: "workspace-files:" + w.sessionID, path: w.dir, label: label,
-				loadingLabel: a.t("Loading working directory…"), listing: w.listing,
-				refresh: a.refreshSessionWorkspace, openDir: a.openSessionDirectory, openFile: a.openSessionFile,
-			})
+		}
+		phoneBar(c, k, opts)
+		if w.preview.path != "" {
+			a.previewView(c, k, "workspace-preview:"+w.sessionID, w.preview, a.refreshSessionWorkspace)
+			return
+		}
+		label := w.dir
+		if label == "" {
+			label = w.listing.root
+		}
+		a.directoryView(c, k, directoryViewOptions{
+			id: "workspace-files:" + w.sessionID, path: w.dir, label: label,
+			loadingLabel: a.t("Loading working directory…"), listing: w.listing,
+			refresh: a.refreshSessionWorkspace, openDir: a.openSessionDirectory, openFile: a.openSessionFile,
 		})
 	})
 	if !w.open {

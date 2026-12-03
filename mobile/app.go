@@ -59,6 +59,7 @@ type app struct {
 
 	projectID    string
 	projectQuery string
+	newProject   *projectPicker
 	compactMode  bool
 
 	fileProjectID string
@@ -125,7 +126,7 @@ func (a *app) view(c *ui.Context) {
 // before the Back key; the window shortcut below is therefore only registered
 // for the page levels that do not have an overlay on top.
 func (a *app) systemBackAvailable() bool {
-	if a.phone.panelOpen || a.chatPanel.open || a.workspace.open || a.replySource.open {
+	if a.phone.panelOpen || a.chatPanel.open || a.workspace.open || a.replySource.open || a.newProject != nil && a.newProject.open {
 		return false
 	}
 	switch a.screen {
