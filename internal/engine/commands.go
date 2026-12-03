@@ -721,7 +721,11 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		delete(e.taskModels, command.ID)
 		e.state.Queue = slices.DeleteFunc(e.state.Queue, func(q contracts.QueuedMessage) bool { return q.SessionID == command.ID })
 	case "queue.remove":
-		e.state.Queue = slices.DeleteFunc(e.state.Queue, func(q contracts.QueuedMessage) bool { return q.ID == command.ID })
+		index := slices.IndexFunc(e.state.Queue, func(q contracts.QueuedMessage) bool { return q.ID == command.ID })
+		if index < 0 || command.SessionID != "" && e.state.Queue[index].SessionID != command.SessionID {
+			return errors.New("queued message not found")
+		}
+		e.state.Queue = slices.Delete(e.state.Queue, index, index+1)
 	case "queue.send":
 		return e.sendQueuedNowLocked(command.ID)
 	case "queue.move":

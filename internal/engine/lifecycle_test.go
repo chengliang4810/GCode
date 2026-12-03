@@ -278,8 +278,12 @@ func TestRemoveQueuedMessagePreventsExecutionAndStopCancels(t *testing.T) {
 	if len(state.Queue) != 1 {
 		t.Fatal("missing queued message")
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "queue.remove", ID: state.Queue[0].ID}); err != nil {
+	remove := contracts.Command{Kind: "queue.remove", ID: state.Queue[0].ID, SessionID: sid}
+	if err := core.Execute(ctx, remove); err != nil {
 		t.Fatal(err)
+	}
+	if err := core.Execute(ctx, remove); err == nil {
+		t.Fatal("a stale removal must not transfer a message back to a client's draft")
 	}
 	if err := core.Execute(ctx, contracts.Command{Kind: "message.stop", SessionID: sid}); err != nil {
 		t.Fatal(err)
