@@ -23,7 +23,8 @@ func (a *app) transcriptHistoryView(c *ui.Context, k tokens, navigation *convers
 	editTarget := a.link.editableTurnTarget(a.openSession)
 	count := len(positions)
 	if a.notice != "" || working.caption != "" && !runningHeader || status.Duration > 0 || status.TokensKnown ||
-		status.SpeedKnown || editTarget.messageID != "" || a.link.retryableConversationRun(a.openSession) != "" {
+		status.SpeedKnown || editTarget.messageID != "" || a.link.retryableConversationRun(a.openSession) != "" ||
+		len(a.link.childConversations(a.openSession)) != 0 {
 		count++
 	}
 	showHistoryState := len(rows) == 0 || history.loading || history.unavailable

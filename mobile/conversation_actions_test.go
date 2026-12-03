@@ -122,14 +122,7 @@ func TestMobileChildConversationIsReachableAndReadOnly(t *testing.T) {
 		contracts.Session{ID: "flow", ParentSessionID: "s1", SubagentType: contracts.SubagentWorkflow, Title: "Workflow"},
 	)
 	a.conversationNavigation("s1").draft = "Parent draft"
-	tt := ui.NewTester(func(c *ui.Context) {
-		k := a.phoneTokens(c)
-		a.conversationRecovery(c, k)
-		if a.childConversationFooter(c, k) {
-			barIcon(c.Key("test-back"), k, "alt-arrow-left", "Back", false, a.backFromConversation)
-		}
-		a.conversationActionSheet(c, k)
-	}, 360, 600)
+	tt := ui.NewTester(a.view, 360, 600)
 	tt.Frame()
 	if err := tt.Click("Agents"); err != nil {
 		t.Fatal(err)
