@@ -30,11 +30,7 @@ func TestDesktopRemoteAccessSettingAppliesThroughLocalService(t *testing.T) {
 		app.localSharing = fixture
 		app.navigate("settings/Devices")
 		tt := ui.NewTester(app.View, 900, 600)
-		if err := tt.Click(app.t("Allow other devices to connect")); err != nil {
-			t.Fatal(err)
-		}
-		tt.Frame()
-		if err := tt.Click(app.t("Configure remote access")); err != nil {
+		if err := tt.Click(app.t("Enable remote access")); err != nil {
 			t.Fatal(err)
 		}
 		tt.Frame()

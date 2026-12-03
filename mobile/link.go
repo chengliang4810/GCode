@@ -494,6 +494,7 @@ func (l *link) connect(ctx context.Context, address, code, deviceName, password 
 	}
 	shell, err := l.firstScreen(ctx, client)
 	if err != nil {
+		err = wrap(err, "Could not load the conversation list.")
 		l.fail(err)
 		_ = client.Close()
 		return err

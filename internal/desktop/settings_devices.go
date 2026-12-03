@@ -9,16 +9,36 @@ import (
 )
 
 func (a *App) deviceSettings(c *ui.Context) {
-	if a.localSharing != nil || a.issuePairingInvitation != nil {
-		a.settingsCard(c, func() {
-			a.settingsRow(c, "Remote access on this device", "", func() {
-				if a.localSharing != nil {
-					textButton(c.Key("local-sharing-configure"), tr(c, "Configure remote access")).OnClick(a.editLocalSharing)
-				}
-				textButton(c.Key("settings-local-pairing"), tr(c, "Allow other devices to connect")).OnClick(func() {
-					a.sidebarUI.mobileOpen = true
-					a.refreshLocalInvitation()
+	if a.state.Runtime != nil || a.connections != nil {
+		for _, device := range a.state.Devices {
+			if device.Current {
+				a.settingsCard(c, func() {
+					a.settingsDataRow(c, a.deviceDisplayName(device), devicePlatform(device.Platform), func() {
+						controlResourceBadge(c, tr(c, "Current device"))
+						textButton(c.Key("rename-current-device"), tr(c, "Rename")).OnClick(func() {
+							a.integrationUI.RenameID = device.ID
+							a.integrationUI.RenameText = device.Name
+							a.integrationUI.RenameOpen = true
+						})
+					})
 				})
+			}
+		}
+	}
+	if a.localSharing != nil || a.issuePairingInvitation != nil {
+		sectionTitle(c, "Connect your phone to this computer")
+		a.settingsCard(c, func() {
+			label := "Remote access is off"
+			enabled := a.issuePairingInvitation != nil && (a.localSharing == nil || a.localSharing.Settings().Enabled)
+			if enabled {
+				label = "Remote access is on"
+			}
+			a.settingsRow(c, label, "", func() {
+				if enabled {
+					primaryButton(c.Key("settings-local-pairing"), tr(c, "Show pairing QR code")).OnClick(a.openLocalPairing)
+				} else if a.localSharing != nil {
+					primaryButton(c.Key("local-sharing-configure"), tr(c, "Enable remote access")).OnClick(a.editLocalSharing)
+				}
 			})
 		})
 	}

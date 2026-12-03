@@ -241,7 +241,6 @@ func TestDesktopNativePairedDeviceSwitch(t *testing.T) {
 	port := reserved.Addr().(*net.TCPAddr).Port
 	_ = reserved.Close()
 	app.act("sidebar-devices", "press", "")
-	app.act("settings-local-pairing", "press", "")
 	app.act("pairing-configure-sharing", "press", "")
 	app.act("local-sharing-direct-address", "setValue", fmt.Sprintf("https://192.0.2.20:%d", port))
 	app.act("local-sharing-enabled", "press", "")

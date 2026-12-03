@@ -76,16 +76,16 @@ func TestDesktopLocalSidebarFooter(t *testing.T) {
 			}
 			app.capture("wide-sidebar-footer")
 			app.act("sidebar-devices", "press", "")
-			app.waitKey("settings-local-pairing")
-			app.capture("devices-settings")
-			app.act("back-to-conversations", "press", "")
-			app.await("devices settings closed", func() error {
+			app.waitKey("pairing-configure-sharing")
+			app.capture("device-pairing")
+			app.act("dialog-close", "press", "")
+			app.await("device pairing closed", func() error {
 				tree, err := app.client.tree()
 				if err != nil {
 					return err
 				}
-				if _, err := tree.findKey("settings-local-pairing"); err == nil {
-					return fmt.Errorf("devices settings remain open")
+				if _, err := tree.findKey("pairing-configure-sharing"); err == nil {
+					return fmt.Errorf("device pairing remains open")
 				}
 				return nil
 			})
@@ -94,6 +94,9 @@ func TestDesktopLocalSidebarFooter(t *testing.T) {
 			app.capture("footer-update-check")
 			app.act("ok", "press", "")
 			app.act("sidebar-settings", "press", "")
+			app.act("settings-nav-Devices", "press", "")
+			app.waitKey("connection-pair")
+			app.capture("devices-layout")
 			app.act("settings-nav-General", "press", "")
 			app.waitKey("Compact mode")
 			app.act("sidebar-usage", "press", "")

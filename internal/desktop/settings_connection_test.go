@@ -112,7 +112,7 @@ func TestRemoteConnectionSettingsShowsStatusAndPairingActions(t *testing.T) {
 	// colours and pixel alignment still need a real window.
 	for _, size := range []struct{ w, h int }{{600, 720}, {900, 720}, {1320, 880}} {
 		tt := remoteConnectionTester(app, size.w, size.h)
-		for _, text := range []string{"Remote device", "Credentials", "Saved", "Enabled", "Connect to another device", "Disconnect"} {
+		for _, text := range []string{"Connect to a remote host", "Connected", "Connect device", "Disconnect"} {
 			if !tt.HasText(text) {
 				t.Fatalf("%d wide: connection status is missing %q: %v", size.w, text, tt.Texts())
 			}
@@ -123,7 +123,7 @@ func TestRemoteConnectionSettingsShowsStatusAndPairingActions(t *testing.T) {
 				t.Fatalf("%d wide: settings still offer the removed static token form %q", size.w, text)
 			}
 		}
-		pair, ok := tt.AccessByRole(ui.RoleButton, "Connect to another device")
+		pair, ok := tt.AccessByRole(ui.RoleButton, "Connect device")
 		if !ok {
 			t.Fatalf("%d wide: pairing action is not an accessible button", size.w)
 		}
@@ -147,12 +147,12 @@ func TestRemoteConnectionSettingsShowsChinesePairingCopy(t *testing.T) {
 	connections := connectedFixture()
 	app := pairingTestApp(t, connections)
 	tt := localizedRemoteConnectionTester(app, "zh-CN", 900, 720)
-	for _, text := range []string{"远程设备", "凭据", "已保存", "启用", "连接其他设备", "断开连接"} {
+	for _, text := range []string{"连接其他设备", "已连接", "连接设备", "断开连接"} {
 		if !tt.HasText(text) {
 			t.Fatalf("Chinese connection status is missing %q: %v", text, tt.Texts())
 		}
 	}
-	if err := tt.Click("连接其他设备"); err != nil {
+	if err := tt.Click("连接设备"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -167,7 +167,7 @@ func TestPairingOpensModalWithFocusedAddressAndRejectsEmptyCode(t *testing.T) {
 	connections := connectedFixture()
 	app := pairingTestApp(t, connections)
 	tt := remoteConnectionTester(app, 900, 720)
-	if err := tt.Click("Connect to another device"); err != nil {
+	if err := tt.Click("Connect device"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -201,7 +201,7 @@ func TestPairingSubmitSendsCodeAndSavesDevice(t *testing.T) {
 	connections := connectedFixture()
 	app := pairingTestApp(t, connections)
 	tt := remoteConnectionTester(app, 900, 720)
-	if err := tt.Click("Connect to another device"); err != nil {
+	if err := tt.Click("Connect device"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -237,7 +237,7 @@ func TestPairingShowsHostRejectionMessage(t *testing.T) {
 	connections.pairErr = errors.New("remote host returned HTTP 401: pairing-code-invalid")
 	app := pairingTestApp(t, connections)
 	tt := remoteConnectionTester(app, 900, 720)
-	if err := tt.Click("Connect to another device"); err != nil {
+	if err := tt.Click("Connect device"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -282,7 +282,7 @@ func TestPairingEntryNeedsThePairingCommand(t *testing.T) {
 	connections := &staticTokenConnections{info: contracts.ConnectionInfo{URL: "https://host.example:27655", Enabled: true}}
 	app := pairingTestApp(t, connections)
 	tt := remoteConnectionTester(app, 900, 720)
-	pair, ok := tt.AccessByRole(ui.RoleButton, "Connect to another device")
+	pair, ok := tt.AccessByRole(ui.RoleButton, "Connect device")
 	if !ok || !pair.Disabled {
 		t.Fatalf("pairing entry must stay closed without the pairing command: %+v", pair)
 	}

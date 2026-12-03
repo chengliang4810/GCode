@@ -22,9 +22,8 @@ func TestSidebarPairingCopiesTheDisplayedInvitation(t *testing.T) {
 			ExpiresAt: time.Now().Add(time.Minute),
 		}
 		a.issuePairingInvitation = func() (pairinvite.Invitation, error) { return invite, nil }
-		a.navigate("settings/Devices")
 		tt := ui.NewTester(a.View, 900, 600)
-		if err := tt.Click(a.t("Allow other devices to connect")); err != nil {
+		if err := tt.Click(a.t("Devices")); err != nil {
 			t.Fatal(err)
 		}
 		deadline := time.Now().Add(time.Second)

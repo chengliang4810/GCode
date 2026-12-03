@@ -313,7 +313,7 @@ func TestRealCoreSettingsAndTypedMessageProjection(t *testing.T) {
 	}
 	app.OpenRoute("settings/Devices")
 	tt.Frame()
-	if _, ok := tt.Find("Connect to another device"); !ok {
+	if _, ok := tt.Find("Connect device"); !ok {
 		t.Fatal("remote pairing entry missing")
 	}
 	// Fine-grained events are delivered only for the active detail scope.

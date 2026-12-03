@@ -78,15 +78,15 @@ func TestSidebarFooterSettingsAndUpdates(t *testing.T) {
 	}
 }
 
-func TestSidebarFooterOpensDevices(t *testing.T) {
+func TestSidebarFooterOpensPairing(t *testing.T) {
 	a := testApp(t, "default")
 	tt := ui.NewTester(a.View, 900, 600)
 	if err := tt.Click(a.t("Devices")); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.route != "settings" || a.section != "Devices" {
-		t.Fatalf("devices action landed on %q / %q", a.route, a.section)
+	if !a.sidebarUI.mobileOpen || a.route == "settings" {
+		t.Fatalf("devices action did not open pairing over the current page: %q", a.route)
 	}
 }
 

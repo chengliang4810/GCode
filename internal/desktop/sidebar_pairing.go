@@ -20,6 +20,11 @@ type invitationView struct {
 	err        string
 }
 
+func (a *App) openLocalPairing() {
+	a.sidebarUI.mobileOpen = true
+	a.refreshLocalInvitation()
+}
+
 func (a *App) refreshLocalInvitation() {
 	view := &a.sidebarUI.pairing
 	if a.issuePairingInvitation == nil || view.busy {

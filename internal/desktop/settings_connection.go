@@ -32,6 +32,9 @@ type connectionPairingState struct {
 
 func (a *App) runtimeDeviceSettings(c *ui.Context) {
 	for _, device := range a.state.Devices {
+		if device.Current {
+			continue
+		}
 		a.settingsCard(c, func() {
 			a.settingsRow(c, device.Name, devicePlatform(device.Platform), func() { ui.Text(c, tr(c, "Online")).TextColor(a.palette.Muted) })
 		})
@@ -54,17 +57,7 @@ func (a *App) remoteConnectionSettings(c *ui.Context) *connectionPairingState {
 	if address == "" {
 		address = info.URL
 	}
-	if address == "" {
-		address = "Not connected"
-	}
-	enabled := "Disabled"
-	if info.Enabled {
-		enabled = "Enabled"
-	}
-	credentials := "Not connected"
-	if info.HasToken {
-		credentials = "Saved"
-	}
+	sectionTitle(c, "Connect to a remote host")
 	var pairing *connectionPairingState
 	a.settingsCard(c, func() {
 		owner := ui.Column(c.Key("remote-connection"))
@@ -72,17 +65,18 @@ func (a *App) remoteConnectionSettings(c *ui.Context) *connectionPairingState {
 			return connectionPairingState{name: localDeviceName()}
 		})
 		owner.Children(func() {
-			a.settingsRow(c, "Remote device", address, func() {
-				ui.Text(c, tr(c, enabled)).FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Muted)
-			})
-			a.settingsRow(c, "Credentials", credentials, func() {
+			if address != "" {
+				status := "Not connected"
 				if info.Pending {
-					ui.Text(c, tr(c, "Pending")).FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Muted)
+					status = "Pending"
+				} else if info.ActiveURL != "" {
+					status = "Connected"
 				}
-			})
-			line(c)
+				a.settingsRow(c, status, address, func() {})
+				line(c)
+			}
 			ui.Row(c).FillWidth().Padding(12, 16).Gap(8).Children(func() {
-				primaryButton(c.Key("connection-pair"), tr(c, "Connect to another device")).
+				primaryButton(c.Key("connection-pair"), tr(c, "Connect device")).
 					Disabled(state.connectionSaving || !canPair || pairing.busy).
 					OnClick(func() {
 						// 每次打开都用当前连接信息和本机名称初始化草稿。
@@ -90,15 +84,17 @@ func (a *App) remoteConnectionSettings(c *ui.Context) *connectionPairingState {
 						pairing.open, pairing.code, pairing.err = true, "", ""
 						pairing.name, pairing.inviteName = localDeviceName(), ""
 					})
-				textButton(c.Key("connection-disconnect"), tr(c, "Disconnect")).
-					Disabled(state.connectionSaving || !info.Enabled && info.ActiveURL == "").
-					OnClick(func() {
-						if a.switchDevice != nil {
-							a.requestDeviceSwitch("")
-						} else {
-							a.disconnectConnection()
-						}
-					})
+				if info.Enabled || info.ActiveURL != "" {
+					textButton(c.Key("connection-disconnect"), tr(c, "Disconnect")).
+						Disabled(state.connectionSaving || !info.Enabled && info.ActiveURL == "").
+						OnClick(func() {
+							if a.switchDevice != nil {
+								a.requestDeviceSwitch("")
+							} else {
+								a.disconnectConnection()
+							}
+						})
+				}
 			})
 			if info.Pending && a.switchDevice == nil {
 				ui.Text(c, tr(c, "Restart the desktop app to apply the connection change. Host tasks continue running.")).
@@ -106,7 +102,7 @@ func (a *App) remoteConnectionSettings(c *ui.Context) *connectionPairingState {
 			}
 		})
 	})
-	if a.switchDevice != nil {
+	if a.switchDevice != nil && (info.ActiveURL != "" || len(info.Devices) > 0) {
 		a.pairedConnectionSettings(c)
 	}
 	return pairing
