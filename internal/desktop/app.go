@@ -1174,7 +1174,7 @@ func (a *App) modelLabel() string {
 		return a.centralControls().modelLabel()
 	}
 	if a.sessionID == "" && a.modelNoAgents() {
-		return a.t("Model management")
+		return a.t("Configure models")
 	}
 	for _, m := range a.state.Models {
 		if m.ID == a.modelID {
@@ -1226,6 +1226,13 @@ func (a *App) View(c *ui.Context) {
 	}
 	if settings.FontSize > 0 {
 		theme.FontSize = float32(settings.FontSize)
+	}
+	// The application owns its palette and therefore replaces MyGo's default
+	// theme.  Custom themes do not inherit the desktop text scale automatically;
+	// apply it after the user's in-app base size so every design.TextSize call
+	// and native widget sees the effective size for this window.
+	if scale := c.Preferences().TextScale; scale > 0 && scale != 1 {
+		theme.FontSize *= scale
 	}
 	c.SetTheme(theme)
 	c.Root().Background(a.palette.Background).Font(theme.Font).FontSize(theme.FontSize).TextColor(theme.Text)
