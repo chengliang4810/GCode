@@ -7,8 +7,10 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -261,6 +263,28 @@ func TestTunnelCarriesTheProtocolToTheHost(t *testing.T) {
 
 // TestTunnelReportsAMissingHost tells the common deployment mistake apart from a
 // network failure: the relay is reachable, the host is not registered.
+func TestTunnelRetriesWhenRelayIsReleasingAStream(t *testing.T) {
+	var attempts atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if attempts.Add(1) == 1 {
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = io.WriteString(w, `{"error":{"code":"too-many-streams"}}`)
+			return
+		}
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = io.WriteString(w, `{"error":{"code":"unauthorized"}}`)
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	target := hostTarget{relayURL: "ws" + strings.TrimPrefix(server.URL, "http"), hostID: relayTestHostID}
+	_, err := tunnelDialer(target, "test-token")(ctx, "tcp", "unused")
+	if err == nil || !strings.Contains(err.Error(), "does not recognize") || attempts.Load() != 2 {
+		t.Fatalf("dial = %v after %d attempts, want one retry and then an authentication error", err, attempts.Load())
+	}
+}
+
 func TestTunnelReportsAMissingHost(t *testing.T) {
 	fixture := newRelayFixture(t)
 	target, err := parseTarget(fixture.wsURL + "#" + fixture.hostID)

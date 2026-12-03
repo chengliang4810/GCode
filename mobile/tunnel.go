@@ -34,9 +34,9 @@ func tunnelDialer(target hostTarget, token string) func(ctx context.Context, net
 		// The tunnel has one destination, so the address net/http passes is
 		// ignored on purpose: it names the host's origin, which only the TLS
 		// name and the Host header need.
-		connection, err := relay.DialClient(ctx, target.relayURL, target.hostID, token, options)
+		connection, err := dialPhoneRelay(ctx, target, token, options)
 		if err != nil {
-			return nil, describeRelayRefusal(err)
+			return nil, err
 		}
 		stream, err := connection.OpenStream()
 		if err != nil {
@@ -49,6 +49,27 @@ func tunnelDialer(target hostTarget, token string) func(ctx context.Context, net
 			return nil, describeTLSFailure(err, target.serverName)
 		}
 		return secure, nil
+	}
+}
+
+// dialPhoneRelay gives canceled sockets time to release their relay slots
+// during a quick scope change. A refused upgrade has not sent a host request.
+func dialPhoneRelay(ctx context.Context, target hostTarget, token string, options relay.DialOptions) (*relay.Conn, error) {
+	backoff := [...]time.Duration{25 * time.Millisecond, 50 * time.Millisecond, 100 * time.Millisecond}
+	for attempt := 0; ; attempt++ {
+		connection, err := relay.DialClient(ctx, target.relayURL, target.hostID, token, options)
+		if err == nil {
+			return connection, nil
+		}
+		var refusal *relay.HandshakeError
+		if attempt == len(backoff) || !errors.As(err, &refusal) || refusal.Code != relay.CodeTooManyStreams {
+			return nil, describeRelayRefusal(err)
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(backoff[attempt]):
+		}
 	}
 }
 
