@@ -769,14 +769,41 @@ func isGoalVerification(body map[string]any) bool {
 		}
 	}
 	if system == "" {
-		if value, ok := body["instructions"].(string); ok {
-			system = value
-		} else if messages, ok := body["messages"].([]any); ok && len(messages) > 0 {
+		messages, _ := body["messages"].([]any)
+		if len(messages) == 0 {
+			messages, _ = body["input"].([]any)
+		}
+		if len(messages) > 0 {
 			first, _ := messages[0].(map[string]any)
-			system, _ = first["content"].(string)
+			if role, _ := first["role"].(string); role == "system" || role == "developer" {
+				system, _ = first["content"].(string)
+			}
 		}
 	}
 	return strings.HasPrefix(system, "Review whether the objective below is fully satisfied")
+}
+
+func TestGoalVerificationRequestDetection(t *testing.T) {
+	const review = "Review whether the objective below is fully satisfied using the supplied evidence."
+	for _, test := range []struct {
+		name string
+		body map[string]any
+		want bool
+	}{
+		{name: "chat", body: map[string]any{"messages": []any{map[string]any{"role": "system", "content": review}}}, want: true},
+		{name: "responses", body: map[string]any{"input": []any{map[string]any{"role": "developer", "content": review}}}, want: true},
+		{name: "messages", body: map[string]any{"system": []any{map[string]any{"type": "text", "text": review}}}, want: true},
+		{name: "messages without cache blocks", body: map[string]any{"system": review}, want: true},
+		{name: "responses executor", body: map[string]any{"input": []any{map[string]any{"role": "developer", "content": "Execute the task."}, map[string]any{"role": "user", "content": review}}}},
+		{name: "user quoting review prompt", body: map[string]any{"input": []any{map[string]any{"role": "user", "content": review}}}},
+		{name: "empty", body: map[string]any{}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := isGoalVerification(test.body); got != test.want {
+				t.Fatalf("verification request = %v, want %v", got, test.want)
+			}
+		})
+	}
 }
 
 func goalVerdictResponse(w http.ResponseWriter, protocol model.Protocol, arguments string, known bool) {
