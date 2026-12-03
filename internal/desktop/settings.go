@@ -105,13 +105,14 @@ func (a *App) settingsNavigation(c *ui.Context) {
 					ui.Spacer(c).Height(12)
 				}
 				active := a.section == section
-				b := controlNavButton(c.Key("settings-nav-"+section), tr(c, section), active).FillWidth()
+				b := controlNavButtonNatural(c.Key("settings-nav-"+section), tr(c, section), active).FillWidth()
 				if active {
 					b.Current(ui.CurrentPage)
 				}
 				b.Children(func() {
 					icon(c, settingsIcon(section), 18)
-					ui.Text(c, tr(c, section)).FontSize(design.TextSize(c, design.TextBase)).FontWeight(500)
+					ui.Text(c, tr(c, section)).MinWidth(0).Shrink(1).LineHeight(1.5).
+						FontSize(design.TextSize(c, design.TextBase)).FontWeight(500)
 				})
 				b.OnClick(func() { a.clearShortcutRecording(); a.selectSettingsSection(section) })
 			}

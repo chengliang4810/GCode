@@ -732,8 +732,27 @@ func controlQuestionOption(c *ui.Context, option contracts.QuestionOption, numbe
 }
 
 func controlNavButton(c *ui.Context, label string, selected bool) ui.Element {
+	return controlNavButtonVariant(c, label, selected, false)
+}
+
+// controlNavButtonNatural keeps the shared navigation surface and focus
+// behavior while allowing a scaled label to wrap and grow the row naturally.
+// The regular controlNavButton remains fixed to its existing single-line
+// geometry for callers whose labels are known to fit.
+func controlNavButtonNatural(c *ui.Context, label string, selected bool) ui.Element {
+	return controlNavButtonVariant(c, label, selected, true)
+}
+
+func controlNavButtonVariant(c *ui.Context, label string, selected, naturalHeight bool) ui.Element {
 	s := design.Controls()
-	b := ui.ButtonBase(c).Height(max(s.NavigationHeight, design.TextSize(c, s.FontSize)*1.5)).Padding(0, s.NavigationPaddingX).
+	b := ui.ButtonBase(c)
+	height := max(s.NavigationHeight, design.TextSize(c, s.FontSize)*1.5)
+	if naturalHeight {
+		b.MinHeight(height).LineHeight(1.5)
+	} else {
+		b.Height(height)
+	}
+	b.Padding(0, s.NavigationPaddingX).
 		Gap(s.NavigationGap).Radius(s.InputRadius).
 		FontSize(design.TextSize(c, s.FontSize)).Label(label).AlignItems(ui.Center).Justify(ui.Start)
 	if selected {
