@@ -1265,6 +1265,11 @@ func TestPatchEntryOpsKeepTheRemainingFramesUnderR1(t *testing.T) {
 		t.Fatalf("automation.due patch (%d B) is not smaller than the whole projection (%d B)", bytes, whole)
 	}
 
+	// Automation settlement schedules its own scan. Finish it before measuring
+	// the frames from the three explicit scans below.
+	waitRunSettled(t, core, event.SessionID)
+	waitForProjectFiles(t, core)
+
 	// project.files.changed：一棵 20 个文件的树，先首扫（整段，等于树本身），再改一条
 	// （只发那一条 upsert），最后无变化再扫（整段 Files 连域都不出现）。
 	projectID := base.Projects[0].ID
