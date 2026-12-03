@@ -375,11 +375,14 @@ func (a *app) childConversationFooter(c *ui.Context, k tokens) bool {
 }
 
 func (a *app) backFromConversation() {
-	if session, ok := a.link.session(a.openSession); ok && session.SubagentType != "" && session.ParentSessionID != "" {
-		if _, found := a.link.session(session.ParentSessionID); found {
-			a.open(session.ParentSessionID)
-			return
-		}
+	session, _ := a.link.session(a.openSession)
+	parentID := sideChatParentID(session)
+	if session.SubagentType != "" && session.ParentSessionID != session.ID {
+		parentID = session.ParentSessionID
+	}
+	if _, found := a.link.session(parentID); found {
+		a.open(parentID)
+		return
 	}
 	a.back()
 }

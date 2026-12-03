@@ -22,6 +22,7 @@ const (
 	conversationUsage
 	conversationReasoning
 	conversationBranchPicker
+	conversationSideChatPicker
 )
 
 type conversationPanelState struct {
@@ -45,7 +46,7 @@ func (a *app) conversationHeader(c *ui.Context, k tokens, back bool) {
 	}
 	ui.Row(c).FillWidth().MinHeight(k.ChatHeaderHeight).Shrink(0).
 		PaddingX(k.BarEdgeInset).Gap(k.GapSmall).AlignItems(ui.Center).Children(func() {
-		if back || session.SubagentType != "" {
+		if back || session.SubagentType != "" || sideChatParentID(session) != "" {
 			barIcon(c.Key("conversation-back"), k, "alt-arrow-left", a.t("Back"), false, a.backFromConversation)
 		}
 		ui.Column(c).Grow(1).Basis(0).MinWidth(0).AlignItems(ui.Center).Children(func() {
@@ -105,7 +106,7 @@ func (a *app) conversationSheet(c *ui.Context, k tokens) {
 	}
 	labels := [...]string{
 		"Conversation actions", "Add files", "Rename", "Archive conversation",
-		"Select model", "Context usage", "Reasoning effort", "Branch chat",
+		"Select model", "Context usage", "Reasoning effort", "Branch chat", "Side chat",
 	}
 	title := a.t(labels[p.kind])
 	_, height := c.Size()
@@ -117,8 +118,17 @@ func (a *app) conversationSheet(c *ui.Context, k tokens) {
 		if p.copyState != "" {
 			rows++
 		}
-		if session, ok := a.link.session(p.sessionID); ok && canBranchConversation(session) {
-			rows++
+		if session, ok := a.link.session(p.sessionID); ok {
+			if canBranchConversation(session) {
+				rows++
+			}
+			if a.canOpenSideChatPicker(session) {
+				rows++
+			}
+		}
+	} else if p.kind == conversationSideChatPicker {
+		if session, ok := a.link.session(p.sessionID); ok {
+			rows = float32(a.sideChatPickerRowCount(session))
 		}
 	} else if p.kind == conversationBranchPicker && p.branch.pending != nil {
 		rows++
@@ -192,6 +202,8 @@ func (a *app) conversationSheetContent(c *ui.Context, k tokens) {
 		}
 	case conversationBranchPicker:
 		a.branchPickerRows(c, k, session, online)
+	case conversationSideChatPicker:
+		a.sideChatPickerRows(c, k, session, online)
 	case conversationArchive:
 		ui.Text(c, a.t("Archive this conversation?"))
 		actionButton(c.Key("conversation-archive-confirm"), k, actionOptions{Label: a.t("Archive"), Primary: true, Disabled: !online || p.busy, OnClick: func() {
@@ -207,6 +219,12 @@ func (a *app) conversationSheetContent(c *ui.Context, k tokens) {
 				Glyph: icon("git-branch"), Label: a.t("Branch chat"), Chevron: true,
 				Disabled: !online || p.branch.pending != nil,
 				OnClick:  func() { a.openConversationPanel(conversationBranchPicker) },
+			})
+		}
+		if a.canOpenSideChatPicker(session) {
+			cardRow(c.Key("conversation-side-chat"), k, cardRowOptions{
+				Glyph: icon("chat-round-line"), Label: a.t("Side chat"), Chevron: true,
+				OnClick: func() { a.openConversationPanel(conversationSideChatPicker) },
 			})
 		}
 		row("browse", "folder", "Browse project files", openWorkspace)
@@ -275,7 +293,7 @@ func (a *app) settleConversationAction(owner *link, sessionID string, panelID ui
 		}
 		p.open = false
 		if command.Kind == "session.archive" {
-			a.back()
+			a.backFromConversation()
 		}
 		return
 	}

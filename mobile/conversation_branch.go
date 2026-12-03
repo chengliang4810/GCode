@@ -21,14 +21,16 @@ type conversationBranchState struct {
 	pending *conversationBranchRequest
 	// Reuse the logical creation ID when retrying either choice in this sheet,
 	// in case the host created the branch but its response was lost.
-	requestIDs [branchTargetCount]string
+	requestIDs        [branchTargetCount]string
+	sideChatRequestID string
 }
 
 type conversationBranchRequest struct {
-	owner   *link
-	client  *remote.Client
-	panelID uint64
-	command contracts.Command
+	owner     *link
+	client    *remote.Client
+	panelID   uint64
+	panelKind conversationPanel
+	command   contracts.Command
 }
 
 func canBranchConversation(session contracts.Session) bool {
@@ -74,14 +76,25 @@ func (a *app) branchPickerRows(c *ui.Context, k tokens, session contracts.Sessio
 
 func (a *app) submitConversationBranch(panelID uint64, target int) {
 	p := &a.chatPanel
-	if !a.ownsBranchPicker(panelID) || p.branch.pending != nil {
+	if !a.ownsRelatedConversationPicker(panelID, conversationBranchPicker) || p.branch.pending != nil {
 		return
 	}
+	session, _ := p.owner.session(p.sessionID)
+	if !canBranchConversation(session) || target == branchWorktree && !p.owner.branchHasWorktreeChoice(session.ProjectID) {
+		return
+	}
+	command := contracts.Command{
+		Kind: "session.branch", SessionID: session.ID, Name: a.t("Branch of %s", sessionTitle(session)),
+	}
+	if target == branchWorktree {
+		command.Checkout = &contracts.CheckoutPlan{Kind: contracts.CheckoutNew}
+	}
+	a.submitRelatedConversation(command, &p.branch.requestIDs[target])
+}
+
+func (a *app) submitRelatedConversation(command contracts.Command, requestID *string) {
+	p := &a.chatPanel
 	owner := p.owner
-	session, _ := owner.session(p.sessionID)
-	if !canBranchConversation(session) || target == branchWorktree && !owner.branchHasWorktreeChoice(session.ProjectID) {
-		return
-	}
 	owner.mu.Lock()
 	client, connection, live := owner.client, owner.conn, owner.phase == phaseLive
 	owner.mu.Unlock()
@@ -90,40 +103,36 @@ func (a *app) submitConversationBranch(panelID uint64, target int) {
 		a.repaint()
 		return
 	}
-	if p.branch.requestIDs[target] == "" {
-		p.branch.requestIDs[target] = "branch:" + rand.Text()
+	if *requestID == "" {
+		*requestID = "branch:" + rand.Text()
 	}
-	command := contracts.Command{
-		Kind: "session.branch", SessionID: session.ID, RequestID: p.branch.requestIDs[target],
-		Name: a.t("Branch of %s", sessionTitle(session)),
+	command.RequestID = *requestID
+	request := &conversationBranchRequest{
+		owner: owner, client: client, panelID: p.panelID, panelKind: p.kind, command: command,
 	}
-	if target == branchWorktree {
-		command.Checkout = &contracts.CheckoutPlan{Kind: contracts.CheckoutNew}
-	}
-	request := &conversationBranchRequest{owner: owner, client: client, panelID: panelID, command: command}
 	p.branch.pending, p.notice = request, ""
 	a.repaint()
 	a.deviceWork(func() {
 		ctx, cancel := context.WithTimeout(connection, 30*time.Second)
 		defer cancel()
 		err := request.execute(ctx)
-		a.update(func() { a.settleConversationBranch(request, err) })
+		a.update(func() { a.settleRelatedConversation(request, err) })
 	})
 }
 
-func (a *app) ownsBranchPicker(panelID uint64) bool {
+func (a *app) ownsRelatedConversationPicker(panelID uint64, kind conversationPanel) bool {
 	p := &a.chatPanel
 	activeConversation := a.screen == screenTranscript && !a.drafting && a.openSession == p.sessionID
-	return activeConversation && p.open && p.kind == conversationBranchPicker && p.panelID == panelID && a.link == p.owner
+	return activeConversation && p.open && p.kind == kind && p.panelID == panelID && a.link == p.owner
 }
 
-func (a *app) settleConversationBranch(request *conversationBranchRequest, err error) {
+func (a *app) settleRelatedConversation(request *conversationBranchRequest, err error) {
 	p := &a.chatPanel
 	if p.branch.pending != request {
 		return
 	}
 	p.branch.pending = nil
-	if !a.ownsBranchPicker(request.panelID) {
+	if !a.ownsRelatedConversationPicker(request.panelID, request.panelKind) {
 		return
 	}
 	if err == nil {
@@ -177,15 +186,27 @@ func (r *conversationBranchRequest) result() (string, error) {
 		return "", fail("Not connected to a host.")
 	}
 	for _, session := range l.mirror.state.Sessions {
-		if session.ID == "" || session.ID == r.command.SessionID || !session.TopLevel() {
+		if !r.matches(session) {
 			continue
 		}
-		if session.CreationRequestID == r.command.RequestID {
-			if session.Archived {
-				return "", fail("The new conversation is no longer available.")
-			}
-			return session.ID, nil
+		if session.Archived {
+			return "", fail("The new conversation is no longer available.")
 		}
+		return session.ID, nil
 	}
 	return "", nil
+}
+
+func (r *conversationBranchRequest) matches(session contracts.Session) bool {
+	if session.ID == "" || session.ID == r.command.SessionID || session.CreationRequestID != r.command.RequestID {
+		return false
+	}
+	switch r.command.Kind {
+	case "session.branch":
+		return session.TopLevel()
+	case "session.sidechat":
+		return sideChatParentID(session) == r.command.SessionID
+	default:
+		return false
+	}
 }

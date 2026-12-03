@@ -169,14 +169,15 @@ func TestConversationBranchCompletionCannotTakeOverAnotherPanel(t *testing.T) {
 	} {
 		a := conversationActionApp(t)
 		a.openConversationPanel(conversationBranchPicker)
-		request := &conversationBranchRequest{owner: a.link, panelID: a.chatPanel.panelID, command: contracts.Command{
-			Kind: "session.branch", SessionID: a.openSession, RequestID: "wanted",
-		}}
+		request := &conversationBranchRequest{
+			owner: a.link, panelID: a.chatPanel.panelID, panelKind: conversationBranchPicker,
+			command: contracts.Command{Kind: "session.branch", SessionID: a.openSession, RequestID: "wanted"},
+		}
 		a.chatPanel.branch.pending = request
 		a.link.mirror.state.Sessions = append(a.link.mirror.state.Sessions, contracts.Session{ID: "branch", CreationRequestID: "wanted"})
 		leave(a)
 		screen, panel := a.screen, a.chatPanel.kind
-		a.settleConversationBranch(request, nil)
+		a.settleRelatedConversation(request, nil)
 		if a.openSession != "s1" || a.screen != screen || a.chatPanel.kind != panel || a.chatPanel.branch.pending != nil {
 			t.Fatalf("stale branch completion took over the screen: %+v", a.chatPanel)
 		}
@@ -184,6 +185,28 @@ func TestConversationBranchCompletionCannotTakeOverAnotherPanel(t *testing.T) {
 }
 
 func TestConversationBranchOpensAHostCreatedConversation(t *testing.T) {
+	a := conversationActionApp(t)
+	core, source := mountConversationCreationHost(t, a)
+	tt := build(t, a)
+	clickComposerChoice(t, tt, ui.RoleButton, a.t("Conversation actions"), false)
+	clickComposerChoice(t, tt, ui.RoleButton, a.t("Branch chat"), false)
+	clickComposerChoice(t, tt, ui.RoleButton, a.t("Current checkout"), false)
+	if a.chatPanel.open || a.openSession == source.ID || a.chatPanel.notice != "" {
+		t.Fatalf("phone did not navigate to the new conversation: %q, %+v", a.openSession, a.chatPanel)
+	}
+	state, err := core.Snapshot(t.Context())
+	if err != nil || len(state.Sessions) != 2 {
+		t.Fatalf("expected the source and one branch on the host: %d, %v", len(state.Sessions), err)
+	}
+	branch := state.Sessions[0]
+	if branch.ID != a.openSession || branch.CreationRequestID == "" || !branch.TopLevel() || branch.CWD != source.CWD ||
+		branch.WorktreeID != source.WorktreeID || branch.Title != "Branch of Source conversation" {
+		t.Fatalf("wrong host branch: %+v", branch)
+	}
+}
+
+func mountConversationCreationHost(t *testing.T, a *app) (*engine.Engine, contracts.Session) {
+	t.Helper()
 	store, err := storage.Open(storage.Options{Home: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
@@ -220,7 +243,6 @@ func TestConversationBranchOpensAHostCreatedConversation(t *testing.T) {
 	}
 	host := httptest.NewServer(handler)
 	t.Cleanup(host.Close)
-	a := conversationActionApp(t)
 	a.link = newLink()
 	attachBranchTestClient(t, a.link, host.URL, token)
 	if err := a.link.watch(source.ID); err != nil {
@@ -231,22 +253,7 @@ func TestConversationBranchOpensAHostCreatedConversation(t *testing.T) {
 		return ok
 	})
 	a.openSession = source.ID
-	tt := build(t, a)
-	clickComposerChoice(t, tt, ui.RoleButton, a.t("Conversation actions"), false)
-	clickComposerChoice(t, tt, ui.RoleButton, a.t("Branch chat"), false)
-	clickComposerChoice(t, tt, ui.RoleButton, a.t("Current checkout"), false)
-	if a.chatPanel.open || a.openSession == source.ID || a.chatPanel.notice != "" {
-		t.Fatalf("phone did not navigate to the new conversation: %q, %+v", a.openSession, a.chatPanel)
-	}
-	state, err = core.Snapshot(ctx)
-	if err != nil || len(state.Sessions) != 2 {
-		t.Fatalf("expected the source and one branch on the host: %d, %v", len(state.Sessions), err)
-	}
-	branch := state.Sessions[0]
-	if branch.ID != a.openSession || branch.CreationRequestID == "" || !branch.TopLevel() || branch.CWD != source.CWD ||
-		branch.WorktreeID != source.WorktreeID || branch.Title != "Branch of Source conversation" {
-		t.Fatalf("wrong host branch: %+v", branch)
-	}
+	return core, source
 }
 
 func attachBranchTestClient(t *testing.T, owner *link, address, token string) *remote.Client {
