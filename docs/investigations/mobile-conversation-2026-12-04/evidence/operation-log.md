@@ -18,6 +18,15 @@
 
 日志由测试服务读取请求后输出。手机里的测试回复也回显了这两个字段。
 
+## 第二轮真机与宿主交叉核对
+
+| 手机操作 | 宿主结果 |
+| --- | --- |
+| 对 `audit:queue` 先排队两条消息，移除 `audit:queue-remove`，再立即发送 `audit:queue-send` | 原运行状态为 `interrupted`，下一次运行为 `completed`。对话正文含 `AUDIT_QUEUE_SENT`，没有被移除的用户消息 |
+| 搜索已归档的 `audit:delayed-question-phone`，从对话菜单点「还原」 | 该会话恢复为活动状态，会话总数没有增加 |
+| 确认删除一次性会话 `audit:success-delete-disposable` | 该会话从宿主快照消失，手机回到对话首页 |
+| 对项目会话创建聊天分支，选「新建工作树」 | Git 新增独立工作树与对应分支，原项目仍检出 `main` |
+
 ## 其他宿主留档
 
 - 仅附件首发的会话正文有一条用户消息和一个 `GCode-audit-note.txt` 附件，用户消息没有文字，运行状态为 `completed`，与先前真机截图对应。
