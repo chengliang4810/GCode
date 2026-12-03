@@ -97,6 +97,27 @@ func TestByteStreamCarriesPayloadBothWays(t *testing.T) {
 	}
 }
 
+func TestClientReceiveOverflowReleasesRelayStream(t *testing.T) {
+	f := newFixture(t, Limits{MaxStreamsPerHost: 1})
+	host := f.dialHost(t)
+	client := f.dialClient(t)
+	accepted := acceptWithin(t, host)
+	stream, err := client.OpenStream()
+	if err != nil {
+		t.Fatal(err)
+	}
+	hostStream := awaitAccepted(t, accepted)
+	_ = hostStream.SetReadDeadline(time.Now().Add(time.Second))
+
+	stream.(*acceptedStream).deliver(make([]byte, hostStreamQueueBytes+1))
+	if _, err := stream.Read(make([]byte, 1)); !errors.Is(err, ErrStreamOverflow) {
+		t.Fatalf("client read = %v, want receive overflow", err)
+	}
+	if _, err := hostStream.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
+		t.Fatalf("host read = %v, want EOF after the client releases its relay slot", err)
+	}
+}
+
 // 两条并发流互不串包：宿主必须按 16 字节前缀把帧分给正确的流。
 func TestByteStreamsStaySeparate(t *testing.T) {
 	f := newFixture(t, Limits{})

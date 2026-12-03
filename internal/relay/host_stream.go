@@ -449,8 +449,12 @@ func (s *acceptedStream) deliver(payload []byte) {
 func (s *acceptedStream) abort(err error) {
 	s.closeOnce.Do(func() {
 		s.fail(err)
-		_ = s.conn.SendControl(controlFrame{Type: controlStream, Op: controlStreamShut, Stream: s.id})
 		s.conn.removeStream(s.id)
+		if s.closeConn {
+			_ = s.conn.Close()
+			return
+		}
+		_ = s.conn.SendControl(controlFrame{Type: controlStream, Op: controlStreamShut, Stream: s.id})
 	})
 }
 
