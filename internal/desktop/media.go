@@ -140,12 +140,13 @@ func (a *App) imageAttachment(c *ui.Context, item contracts.Attachment) {
 	w *= scale
 	h *= scale
 	ui.Column(c).Gap(6).Children(func() {
-		drawMedia(c, image, w, h).Radius(10).Label(tr(c, "Open ") + item.Name).OnClick(func() { a.imageRef = item.AssetRef; a.imageZoom = 1; a.imageOpen = true })
+		drawMedia(c, image, w, h).Radius(10).Focusable().FocusRing(true).Role(ui.RoleButton).Label(tr(c, "Open ") + item.Name).OnClick(func() { a.imageRef = item.AssetRef; a.imageZoom = 1; a.imageOpen = true })
 		ui.Text(c, item.Name).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
 	})
 }
 func (a *App) imageDialog(c *ui.Context) {
 	ui.DialogBase(c, &a.imageOpen, func(back, panel ui.Element) {
+		panel.OnShortcut(0, ui.KeyEscape, func() { a.imageOpen = false })
 		width, height := c.Size()
 		back.Background(ui.RGBA(0, 0, 0, .8))
 		panel.Width(max(320, width-100)).Height(max(280, height-100)).Padding(12).Radius(12).Background(a.palette.Background)
