@@ -9,6 +9,7 @@ import (
 	"gcode/internal/assets"
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -420,9 +421,8 @@ func (a *App) newProjectDialog(c *ui.Context) {
 				placeholder = "Search folders…"
 			}
 			var input ui.Element
-			ui.Row(c).Height(44).Padding(8, 16).Gap(10).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(a.palette.Border).Children(func() {
-				ui.Icon(c, assets.Icon("palette-search")).Size(16, 16).TextColor(a.palette.Muted)
-				input = ui.TextInputBase(c, &p.query).Bind(&p.input).Label(tr(c, "New project search")).Placeholder(tr(c, placeholder)).AutoFocus().Grow(1).MinWidth(0).FontSize(design.TextSize(c, design.TextBase)).OnChange(func() {
+			designsystem.SearchHeader(c, a.palette.Border, a.palette.Muted, func() {
+				input = designsystem.SearchInput(c, &p.query).Bind(&p.input).Label(tr(c, "New project search")).Placeholder(tr(c, placeholder)).AutoFocus().OnChange(func() {
 					p.selected = 0
 					if strings.HasSuffix(p.query, "/") {
 						for _, directory := range p.listing.Entries {

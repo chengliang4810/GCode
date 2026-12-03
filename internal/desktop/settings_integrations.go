@@ -7,6 +7,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"gcode/internal/i18n"
 	"github.com/egoist/mygo/ui"
 )
@@ -83,7 +84,7 @@ func (a *App) integrationDialogs(c *ui.Context) {
 		a.floatingSurface(c, panel, 16)
 		ui.Column(c).Gap(12).Children(func() {
 			ui.Text(c, tr(c, "Rename device")).FontSize(design.TextSize(c, design.TextLarge)).FontWeight(600)
-			controlTextInput(c, &s.RenameText).Label(tr(c, "Device name")).Placeholder(tr(c, "Device name")).AutoFocus().OnSubmit(func() { a.renameDevice() })
+			designsystem.TextInput(c, &s.RenameText).Label(tr(c, "Device name")).Placeholder(tr(c, "Device name")).AutoFocus().OnSubmit(func() { a.renameDevice() })
 			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
 				textButton(c, tr(c, "Cancel")).OnClick(func() { s.RenameOpen = false })
 				textButton(c, tr(c, "Rename")).Disabled(strings.TrimSpace(s.RenameText) == "").OnClick(a.renameDevice)
@@ -147,7 +148,7 @@ func (a *App) integrationDialogs(c *ui.Context) {
 			} else {
 				textButton(c, tr(c, "Reopen the sign-in page")).OnClick(func() { a.dispatch(contracts.Command{Kind: "provider.login.poll", ID: login.ID, Integration: req}) })
 				if login.Kind == "code" {
-					controlTextInput(c, &s.LoginCode).Label(tr(c, "Authorization code")).Placeholder(tr(c, "Paste the authorization code")).AutoFocus().OnSubmit(func() {
+					designsystem.TextInput(c, &s.LoginCode).Label(tr(c, "Authorization code")).Placeholder(tr(c, "Paste the authorization code")).AutoFocus().OnSubmit(func() {
 						a.dispatch(contracts.Command{Kind: "provider.login.submit", ID: login.ID, Text: s.LoginCode, Integration: req})
 					})
 				} else {

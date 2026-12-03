@@ -7,6 +7,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -51,7 +52,7 @@ func (a *App) skillSettings(c *ui.Context) {
 		s.queries["Skills"] = new(string)
 	}
 	ui.Row(c.Key("skill-toolbar")).FillWidth().Gap(8).Children(func() {
-		controlTextInput(c.Key("resource-search-Skills"), s.queries["Skills"]).Grow(1).Label(tr(c, "Search Skills")).Placeholder(tr(c, "Search"))
+		designsystem.TextInput(c.Key("resource-search-Skills"), s.queries["Skills"]).Grow(1).Label(tr(c, "Search Skills")).Placeholder(tr(c, "Search"))
 		textButton(c, tr(c, "Refresh")).OnClick(func() { a.dispatch(contracts.Command{Kind: "resource.refresh"}) })
 		textButton(c, tr(c, "Import skill")).OnClick(a.importSkill)
 		primaryButton(c, tr(c, "Add skill")).OnClick(func() { a.editSkill(nil) })
@@ -63,7 +64,7 @@ func (a *App) skillSettings(c *ui.Context) {
 			continue
 		}
 		found++
-		ui.Row(c.Key("skill-"+skill.ID)).FillWidth().AlignItems(ui.Center).Gap(8).Padding(10, 4).BorderWidth(0, 0, 1, 0).BorderColor(a.palette.Border).Children(func() {
+		designsystem.ResourceListRow(c.Key("skill-"+skill.ID), a.palette.Border).Children(func() {
 			controlRowButton(c.Key("details")).Grow(1).MinWidth(0).Label(tr(c, "Skill details") + " " + skill.Name).Children(func() {
 				ui.Column(c).Grow(1).Gap(3).Children(func() {
 					ui.Text(c, skill.Name).FontWeight(500)
@@ -89,7 +90,7 @@ func (a *App) skillSettings(c *ui.Context) {
 		ui.Column(c.Key("skill-import-field")).FillWidth().Gap(4).Children(func() {
 			label := tr(c, "Import directory")
 			ui.Text(c, label).FontSize(design.TextSize(c, design.TextBase)).TextColor(c.Theme().TextMuted)
-			controlTextInput(c.Key("skill-import"), &s.skillImport).FillWidth().Label(label).
+			designsystem.TextInput(c.Key("skill-import"), &s.skillImport).FillWidth().Label(label).
 				OnChange(a.skillImportPathChanged).OnSubmit(a.previewSkillDirectory)
 		})
 		remote := a.state.Runtime != nil && a.state.Runtime.Remote
@@ -107,7 +108,7 @@ func (a *App) skillSettings(c *ui.Context) {
 		ui.Column(c.Key("skill-import-description-field")).FillWidth().Gap(4).Children(func() {
 			label := tr(c, "Description")
 			ui.Text(c, label).FontSize(design.TextSize(c, design.TextBase)).TextColor(c.Theme().TextMuted)
-			controlTextArea(c.Key("skill-import-description"), &s.skill.Description).FillWidth().Height(100).Label(label)
+			designsystem.TextArea(c.Key("skill-import-description"), &s.skill.Description).FillWidth().Height(100).Label(label)
 		})
 		if s.skillPreview.requestID != "" {
 			ui.Text(c, tr(c, "Reading %s", "SKILL.md")).TextColor(a.palette.Muted)
@@ -136,7 +137,7 @@ func (a *App) skillSettings(c *ui.Context) {
 	a.settingsDialog(c, "skill-editor", title, &s.skillOpen, 680, func() {
 		resourceText(c, "skill-name", "Skill name", &s.skill.Name)
 		resourceText(c, "skill-description", "Description", &s.skill.Description)
-		controlTextArea(c.Key("skill-content"), &s.skill.Content).FillWidth().Height(260).Label("SKILL.md").Placeholder("SKILL.md")
+		designsystem.TextArea(c.Key("skill-content"), &s.skill.Content).FillWidth().Height(260).Label("SKILL.md").Placeholder("SKILL.md")
 		for _, file := range s.skill.Files {
 			ui.Text(c, file).FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Muted)
 		}

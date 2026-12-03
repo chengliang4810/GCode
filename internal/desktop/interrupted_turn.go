@@ -7,6 +7,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -56,7 +57,7 @@ func (a *App) userMessageEditDialog(c *ui.Context) {
 			ui.Text(c, tr(c, "Resending replaces the conversation from this message onward.")).TextColor(a.palette.Muted).
 				FontSize(design.TextSize(c, design.TextSmall))
 		}
-		controlTextArea(c.Key("edit-message-text"), &s.text).FillWidth().Height(160).Label(tr(c, "Message"))
+		designsystem.TextArea(c.Key("edit-message-text"), &s.text).FillWidth().Height(160).Label(tr(c, "Message"))
 	}, func() {
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(8).Children(func() {
 			textButton(c.Key("cancel-message-edit"), tr(c, "Cancel")).OnClick(func() { s.open = false })

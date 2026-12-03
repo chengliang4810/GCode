@@ -6,6 +6,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"gcode/internal/workflow"
 	"github.com/egoist/mygo/ui"
 )
@@ -108,7 +109,7 @@ func (a *App) workflowSaveSheet(c *ui.Context, run contracts.WorkflowRun, state 
 			ui.Text(c, tr(c, "Name")).FillWidth().FontWeight(500)
 			ui.Text(c, tr(c, "Letters, digits and dashes, dots or underscores.")).FillWidth().
 				FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).Wrap()
-			ui.TextInput(c.Key("workflow-save-name:"+run.ID), &state.name).
+			designsystem.TextInput(c.Key("workflow-save-name:"+run.ID), &state.name).
 				FillWidth().Placeholder(tr(c, "Workflow name")).Label(tr(c, "Name")).OnChange(func() { a.refreshWorkflowSaveTaken(run, state) })
 			if nameInvalid {
 				ui.Text(c, tr(c, "This name cannot be a file name.")).FillWidth().Wrap().
@@ -117,7 +118,7 @@ func (a *App) workflowSaveSheet(c *ui.Context, run contracts.WorkflowRun, state 
 			ui.Text(c, tr(c, "Scope")).FillWidth().FontWeight(500)
 			a.workflowSaveScopeChoices(c, run, state)
 			ui.Text(c, tr(c, "Description")).FillWidth().FontWeight(500)
-			ui.TextInput(c.Key("workflow-save-description:"+run.ID), &state.description).
+			designsystem.TextInput(c.Key("workflow-save-description:"+run.ID), &state.description).
 				FillWidth().Placeholder(tr(c, "What this workflow does")).Label(tr(c, "Description"))
 			if name != "" {
 				// 落点预览：用户要能一眼看出这份定义会落在哪儿。
@@ -157,10 +158,7 @@ func (a *App) workflowSaveScopeChoices(c *ui.Context, run contracts.WorkflowRun,
 	}
 	ui.Row(c.Key("workflow-save-scopes:" + run.ID)).FillWidth().Gap(8).Children(func() {
 		for _, choice := range choices {
-			option := controlButton(c, choice.label, buttonSecondary).Grow(1)
-			if state.scope == choice.value {
-				option.Background(a.palette.Active)
-			}
+			option := controlScopeChoice(c, choice.label, state.scope == choice.value, a.palette.Active).Grow(1)
 			chosen := choice.value
 			option.OnClick(func() {
 				state.scope = chosen

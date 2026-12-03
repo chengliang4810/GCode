@@ -105,6 +105,24 @@ func Controls() ControlTokens {
 	}
 }
 
+// SearchHeaderTokens describes the search row in palette-style dialogs.
+type SearchHeaderTokens struct {
+	Height, PaddingX, PaddingY, Gap, IconSize, BorderWidth float32
+}
+
+func SearchHeader() SearchHeaderTokens {
+	return SearchHeaderTokens{Height: 44, PaddingX: 16, PaddingY: 8, Gap: 10, IconSize: 16, BorderWidth: 1}
+}
+
+// ResourceListRowTokens describes rows in the settings resource lists.
+type ResourceListRowTokens struct {
+	PaddingX, PaddingY, Gap, BorderWidth float32
+}
+
+func ResourceListRow() ResourceListRowTokens {
+	return ResourceListRowTokens{PaddingX: 4, PaddingY: 10, Gap: 8, BorderWidth: 1}
+}
+
 // Metrics keeps conversation and reply readings on the same shared control.
 type MetricsTokens struct {
 	Height, PaddingX, PaddingY, Gap, IconSize, Radius float32

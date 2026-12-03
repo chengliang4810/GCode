@@ -6,6 +6,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -308,7 +309,7 @@ func (a *App) providerAccounts(c *ui.Context, p contracts.Provider, d contracts.
 		}
 		if a.integrationUI.APIProvider == p.ID {
 			ui.Column(c).FillWidth().Gap(8).Padding(8, 0).Children(func() {
-				controlTextInput(c, &a.integrationUI.APIKey).Password().Label(tr(c, "API key")).Placeholder(tr(c, "Paste an API key")).AutoFocus()
+				designsystem.TextInput(c, &a.integrationUI.APIKey).Password().Label(tr(c, "API key")).Placeholder(tr(c, "Paste an API key")).AutoFocus()
 				ui.Text(c, tr(c, "Stored encrypted in your account for Cloud. It becomes the account used by your Cloud sessions.")).TextColor(a.palette.Muted)
 				ui.Row(c).Justify(ui.End).Gap(8).Children(func() {
 					textButton(c, tr(c, "Cancel")).OnClick(func() { a.integrationUI.APIProvider = ""; a.integrationUI.APIKey = "" })

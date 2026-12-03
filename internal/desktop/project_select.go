@@ -5,6 +5,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -106,7 +107,7 @@ func (a *App) projectPopover(c *ui.Context, anchor ui.Element) {
 		rows := a.projectSelectRows()
 		visibleRows := min(5, max(1, len(rows)), max(0, int((budget-fixedHeight)/rowHeight)))
 		listHeight := float32(visibleRows) * rowHeight
-		controlSelectPopup(c, panel).Width(min(float32(320), availableWidth)).
+		designsystem.SelectPopup(c, panel).Width(min(float32(320), availableWidth)).
 			MaxHeight(budget).SnapToWindow(8).Clip().Label(tr(c, "Select project"))
 		a.floatingSurface(c, panel, s.PopupRadius)
 		controlMenuSearch(c.Key("composer-project-search"), &a.projectSelect.query, tr(c, "Search projects")).

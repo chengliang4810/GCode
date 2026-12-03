@@ -11,6 +11,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"gcode/internal/remote"
 	"github.com/egoist/mygo/ui"
 )
@@ -175,9 +176,9 @@ func TestSettingsInputCommitOnlyOnChangedBlur(t *testing.T) {
 			tt := ui.NewTester(func(c *ui.Context) {
 				var input ui.Element
 				if multiline {
-					input = controlTextArea(c.Key("multiline"), &value).Height(100)
+					input = designsystem.TextArea(c.Key("multiline"), &value).Height(100)
 				} else {
-					input = controlTextInput(c.Key("field"), &value)
+					input = designsystem.TextInput(c.Key("field"), &value)
 				}
 				app.settingsInputCommit(input.Label("Field"), func() {
 					saved = value

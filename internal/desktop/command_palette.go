@@ -13,6 +13,7 @@ import (
 	"gcode/internal/assets"
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"gcode/internal/workbench"
 	"github.com/egoist/mygo/ui"
 )
@@ -420,9 +421,8 @@ func (a *App) commandPalette(c *ui.Context) {
 		panel.Label(tr(c, "Command palette")).Width(min(560, width-32)).Radius(paletteRadius).Border(1, a.palette.Border).Background(a.palette.Raised).Clip()
 		ui.Column(c).FillWidth().Children(func() {
 			var input ui.Element
-			ui.Row(c).Height(44).Padding(8, 16).Gap(10).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(a.palette.Border).Children(func() {
-				ui.Icon(c, assets.Icon("palette-search")).Size(16, 16).TextColor(a.palette.Muted)
-				input = ui.TextInputBase(c.Key("command-search"), &a.paletteQuery).Bind(&p.input).Label(tr(c, "Command search")).Placeholder(tr(c, "Search anything…")).AutoFocus().Grow(1).MinWidth(0).FontSize(design.TextSize(c, design.TextBase)).OnChange(func() { p.selected = 0; p.activeKey = ""; a.refreshPaletteSearch() })
+			designsystem.SearchHeader(c, a.palette.Border, a.palette.Muted, func() {
+				input = designsystem.SearchInput(c.Key("command-search"), &a.paletteQuery).Bind(&p.input).Label(tr(c, "Command search")).Placeholder(tr(c, "Search anything…")).AutoFocus().OnChange(func() { p.selected = 0; p.activeKey = ""; a.refreshPaletteSearch() })
 				ui.Text(c, paletteShortcut("Mod+K")).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
 			})
 			changeTab := func(index int) {
@@ -434,7 +434,8 @@ func (a *App) commandPalette(c *ui.Context) {
 			}
 			ui.Row(c).Padding(6, 12).Gap(4).BorderWidth(0, 0, 1, 0).BorderColor(a.palette.Border).Children(func() {
 				for i, title := range paletteTabs {
-					row := ui.ButtonBase(c.Key(fmt.Sprintf("command-tab-%d", i))).Label(tr(c, "Command tab: ")+tr(c, title)).Padding(4, 8).Height(max(26, design.TextSize(c, design.TextBase)*1.5+8)).Radius(paletteTabRadius).Gap(6).AlignItems(ui.Center).OnClick(func() { changeTab(i) })
+					key := ui.Key1 + ui.Key(i)
+					row := ui.ButtonBase(c.Key(fmt.Sprintf("command-tab-%d", i))).Label(tr(c, "Command tab: ")+tr(c, title)).KeyShortcuts(ui.Cmd, key).Padding(4, 8).Height(max(26, design.TextSize(c, design.TextBase)*1.5+8)).Radius(paletteTabRadius).Gap(6).AlignItems(ui.Center).OnClick(func() { changeTab(i) })
 					if p.tab == i {
 						row.Background(sourcePaletteWash(a.palette.Dark, .1))
 					}

@@ -6,6 +6,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -65,7 +66,7 @@ func (a *App) pluginSourceAddForm(c *ui.Context) {
 	remote := a.state.Runtime != nil && a.state.Runtime.Remote
 	drop := ui.Column(c.Key("plugin-source-drop")).FillWidth().Gap(16).
 		Label(tr(c, "Marketplace source drop area")).Children(func() {
-		controlTextInput(c.Key("plugin-source-location"), &s.source.Source).
+		designsystem.TextInput(c.Key("plugin-source-location"), &s.source.Source).
 			FillWidth().AutoFocus().Disabled(busy).
 			Label(tr(c, "Marketplace source")).
 			Placeholder(tr(c, "GitHub repository, Git URL, file or directory")).
@@ -90,13 +91,13 @@ func (a *App) pluginSourceAddForm(c *ui.Context) {
 		ui.Text(c.Key("plugin-source-error"), s.sourceError).FillWidth().TextColor(a.palette.Readable(a.palette.Danger)).Selectable()
 	}
 	ui.Row(c.Key("plugin-source-add-actions")).FillWidth().Wrap().Justify(ui.End).Gap(8).Children(func() {
-		buttonWithIcon(c.Key("plugin-source-choose-directory"), tr(c, "Choose directory"), "folder", buttonSecondary).
+		buttonWithIcon(c.Key("plugin-source-choose-directory"), tr(c, "Choose directory"), "folder", designsystem.ButtonSecondary).
 			Disabled(remote || busy).OnClick(a.choosePluginMarketplaceDirectory)
 		label := "Add plugin marketplace"
 		if busy {
 			label = "Adding marketplace…"
 		}
-		buttonWithIcon(c.Key("plugin-source-save"), tr(c, label), "plus", buttonPrimary).
+		buttonWithIcon(c.Key("plugin-source-save"), tr(c, label), "plus", designsystem.ButtonPrimary).
 			Disabled(busy || strings.TrimSpace(s.source.Source) == "").OnClick(a.addPluginMarketplace)
 	})
 }

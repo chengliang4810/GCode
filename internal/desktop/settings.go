@@ -7,6 +7,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"gcode/internal/i18n"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -232,7 +233,7 @@ func (a *App) settingsChoice(c *ui.Context, label string, value *string, options
 			break
 		}
 	}
-	sel := controlSelect(c.Key(label), value)
+	sel := designsystem.Select(c.Key(label), value)
 	shown := a.settingOptionText(c, label, selected, display)
 	searchable := label == "Interface font" || label == "Terminal font" || label == "Code & diff font"
 	filter := ui.Local(sel.Trigger, "font-filter", func() string { return "" })
@@ -252,10 +253,10 @@ func (a *App) settingsChoice(c *ui.Context, label string, value *string, options
 		sel.Trigger.Width(220)
 	}
 	sel.Popup(func(panel ui.Element) {
-		controlSelectPopup(c, panel).MinWidth(200).Children(func() {
+		designsystem.SelectPopup(c, panel).MinWidth(200).Children(func() {
 			if searchable {
 				panel.Width(220)
-				controlTextInput(c.Key("font-search"), filter).Label(tr(c, "Search fonts")).Placeholder(tr(c, "Search fonts")).FillWidth().AutoFocus().Margin(3, 3, 6, 3)
+				designsystem.TextInput(c.Key("font-search"), filter).Label(tr(c, "Search fonts")).Placeholder(tr(c, "Search fonts")).FillWidth().AutoFocus().Margin(3, 3, 6, 3)
 			}
 			ui.Scroll(c.Key("options-scroll")).MaxHeight(280).Children(func() {
 				ui.Column(c).Gap(2).Children(func() {
@@ -265,7 +266,7 @@ func (a *App) settingsChoice(c *ui.Context, label string, value *string, options
 							continue
 						}
 						matches++
-						item := controlSelectItem(c, sel.Item(option.value)).Label(a.settingOptionText(c, label, option.value, option.label))
+						item := designsystem.SelectItem(c, sel.Item(option.value)).Label(a.settingOptionText(c, label, option.value, option.label))
 						if searchable {
 							item.Label(tr(c, "Select ") + tr(c, label) + " " + a.settingOptionText(c, label, option.value, option.label))
 						}
@@ -291,20 +292,20 @@ func (a *App) settingsEffortTheme(c *ui.Context) {
 	value := &a.state.Settings.Appearance.EffortTheme
 	current := contracts.NormalizeEffortTheme(*value)
 	shown := tr(c, design.EffortThemeLabel(current))
-	sel := controlSelect(c.Key("Reasoning theme"), value)
+	sel := designsystem.Select(c.Key("Reasoning theme"), value)
 	sel.Trigger.Label(tr(c, "Choose ") + tr(c, "Reasoning theme")).Value(shown).MinWidth(148).OnChange(a.saveSettings).Children(func() {
 		controlEffortSwatch(c, design.EffortPaletteFor(current, a.palette))
 		ui.Text(c, shown).Grow(1).SingleLine()
 		icon(c, "alt-arrow-down", 13)
 	})
 	sel.Popup(func(panel ui.Element) {
-		controlSelectPopup(c, panel).MinWidth(200).Children(func() {
+		designsystem.SelectPopup(c, panel).MinWidth(200).Children(func() {
 			ui.Scroll(c.Key("effort-theme-options")).MaxHeight(280).Children(func() {
 				ui.Column(c).Gap(2).Children(func() {
 					for _, theme := range contracts.EffortThemeValues() {
 						theme := theme
 						label := tr(c, design.EffortThemeLabel(theme))
-						item := controlSelectItem(c, sel.Item(theme)).Label(tr(c, "Select ") + tr(c, "Reasoning theme") + " " + label)
+						item := designsystem.SelectItem(c, sel.Item(theme)).Label(tr(c, "Select ") + tr(c, "Reasoning theme") + " " + label)
 						item.Children(func() {
 							controlEffortSwatch(c, design.EffortPaletteFor(theme, a.palette))
 							ui.Text(c, label).Grow(1).SingleLine()
@@ -327,19 +328,19 @@ func (a *App) settingsActivityIndicator(c *ui.Context) {
 	value := &a.state.Settings.Appearance.ActivityIndicator
 	current := *value
 	shown := a.settingOptionText(c, label, current, activityIndicatorLabel(current))
-	sel := controlSelect(c.Key(label), value)
+	sel := designsystem.Select(c.Key(label), value)
 	sel.Trigger.Label(tr(c, "Choose ") + tr(c, label)).Value(shown).MinWidth(148).OnChange(a.saveSettings).Children(func() {
 		a.controlIndicatorPreview(c, current)
 		ui.Text(c, shown).Grow(1).SingleLine()
 		icon(c, "alt-arrow-down", 13)
 	})
 	sel.Popup(func(panel ui.Element) {
-		controlSelectPopup(c, panel).MinWidth(200).Children(func() {
+		designsystem.SelectPopup(c, panel).MinWidth(200).Children(func() {
 			ui.Scroll(c.Key("loading-indicator-options")).MaxHeight(280).Children(func() {
 				ui.Column(c).Gap(2).Children(func() {
 					for _, option := range activityIndicatorOptions() {
 						text := a.settingOptionText(c, label, option.value, option.label)
-						item := controlSelectItem(c, sel.Item(option.value)).Label(tr(c, "Select ") + tr(c, label) + " " + text)
+						item := designsystem.SelectItem(c, sel.Item(option.value)).Label(tr(c, "Select ") + tr(c, label) + " " + text)
 						item.Children(func() {
 							a.controlIndicatorPreview(c, option.value)
 							ui.Text(c, text).Grow(1).SingleLine()
@@ -766,7 +767,7 @@ func (a *App) appearanceSettings(c *ui.Context) {
 		})
 		line(c)
 		a.settingsRow(c, "Conversation width", "Maximum width for messages and the composer.", func() {
-			controlStepSlider(c.Key("conversation-width"), &p.TranscriptWidth, 560, 1200, 16).Width(150).Label(tr(c, "Conversation width")).OnChange(a.saveSettings)
+			designsystem.StepSlider(c.Key("conversation-width"), &p.TranscriptWidth, 560, 1200, 16).Width(150).Label(tr(c, "Conversation width")).OnChange(a.saveSettings)
 			textButton(c, tr(c, "Reset")).OnClick(func() { p.TranscriptWidth = 736; a.saveSettings() })
 		})
 		line(c)
@@ -846,16 +847,16 @@ func (a *App) settingsSizeChoice(c *ui.Context, label string, value *float64, va
 	}
 	format := func(size float64) string { return fmt.Sprintf(tr(c, "%g%s"), size, unit) }
 	shown := format(selected)
-	sel := controlSelect(c.Key(label), value)
+	sel := designsystem.Select(c.Key(label), value)
 	sel.Trigger.Label(tr(c, "Choose ") + tr(c, label)).Value(shown).OnChange(a.saveSettings).Children(func() {
 		ui.Text(c, shown)
 		icon(c, "alt-arrow-down", 13)
 	})
 	sel.Popup(func(panel ui.Element) {
-		controlSelectPopup(c, panel).Children(func() {
+		designsystem.SelectPopup(c, panel).Children(func() {
 			ui.Scroll(c).MaxHeight(280).Children(func() {
 				for _, size := range values {
-					controlSelectItem(c, sel.Item(size)).Children(func() { ui.Text(c, format(size)) })
+					designsystem.SelectItem(c, sel.Item(size)).Children(func() { ui.Text(c, format(size)) })
 				}
 			})
 		})
@@ -934,7 +935,7 @@ func (a *App) themeLibrary(c *ui.Context) {
 			}
 		})
 		ui.Row(c).Gap(8).Children(func() {
-			controlTextInput(c.Key("theme-source-path"), &state.Path).Placeholder(tr(c, "Theme file, package.json, or extension folder")).Label(tr(c, "Theme source path")).Grow(1).AutoFocus()
+			designsystem.TextInput(c.Key("theme-source-path"), &state.Path).Placeholder(tr(c, "Theme file, package.json, or extension folder")).Label(tr(c, "Theme source path")).Grow(1).AutoFocus()
 			textButton(c, tr(c, "Browse")).OnClick(func() {
 				if a.win == nil {
 					return
@@ -952,7 +953,7 @@ func (a *App) themeLibrary(c *ui.Context) {
 			for _, variant := range preview.Variants {
 				variant := variant
 				selected := variant.Selected
-				controlCheckbox(c.Key("theme-import-"+variant.ID), &selected, variant.Name).OnClick(func() { a.dispatch(contracts.Command{Kind: "theme.select", ID: variant.ID, Enabled: selected}) })
+				designsystem.Checkbox(c.Key("theme-import-"+variant.ID), &selected, variant.Name).OnClick(func() { a.dispatch(contracts.Command{Kind: "theme.select", ID: variant.ID, Enabled: selected}) })
 			}
 			for _, warning := range preview.Warnings {
 				ui.Text(c, warning).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Readable(a.palette.Warning))
@@ -1092,15 +1093,15 @@ func (a *App) fileSettings(c *ui.Context) {
 			a.settingsRow(c, "Autosave delay", "", func() {
 				lang := a.state.Settings.General.Language
 				shown := autosaveDelayLabel(f.AutosaveDelay, lang)
-				sel := controlSelect(c.Key("autosave-delay"), &f.AutosaveDelay)
+				sel := designsystem.Select(c.Key("autosave-delay"), &f.AutosaveDelay)
 				sel.Trigger.Label(tr(c, "Choose Autosave delay")).Value(shown).OnChange(a.saveSettings).Children(func() {
 					ui.Text(c, shown)
 					icon(c, "alt-arrow-down", 13)
 				})
 				sel.Popup(func(panel ui.Element) {
-					controlSelectPopup(c, panel).Children(func() {
+					designsystem.SelectPopup(c, panel).Children(func() {
 						for _, delay := range []int{300, 600, 900, 1500, 3000} {
-							controlSelectItem(c, sel.Item(delay)).Children(func() { ui.Text(c, autosaveDelayLabel(delay, lang)) })
+							designsystem.SelectItem(c, sel.Item(delay)).Children(func() { ui.Text(c, autosaveDelayLabel(delay, lang)) })
 						}
 					})
 				})

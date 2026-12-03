@@ -9,6 +9,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"gcode/internal/model"
 	"github.com/egoist/mygo/ui"
 )
@@ -142,7 +143,7 @@ func (a *App) modelTrajectoryView(c *ui.Context, sessionID string) {
 			iconButton(c.Key("trajectory-refresh"), "refresh", tr(c, "Refresh")).Disabled(state.loading).
 				OnClick(func() { a.refreshModelTrajectory(sessionID) })
 		})
-		controlTextInput(c.Key("trajectory-search"), &state.search).FillWidth().
+		designsystem.TextInput(c.Key("trajectory-search"), &state.search).FillWidth().
 			Placeholder(tr(c, "Search call trajectory")).Label(tr(c, "Search call trajectory"))
 		if state.error != "" {
 			ui.Text(c.Key("trajectory-error"), state.error).FillWidth().TextColor(p.Readable(p.Danger)).Selectable()

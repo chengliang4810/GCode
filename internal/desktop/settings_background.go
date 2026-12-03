@@ -9,6 +9,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -363,7 +364,7 @@ func (a *App) backgroundAdjustmentDialog(c *ui.Context, state *backgroundSetting
 			})
 			ui.Spacer(c)
 			textButton(c, "−").Label(tr(c, "Background zoom out")).Disabled(!ready).OnClick(func() { zoom(state.Draft.Zoom-.1, pw/2, ph/2) })
-			controlStepSlider(c.Key("background-zoom"), &state.ZoomValue, 1, 4, .1).Width(168).Label(tr(c, "Background zoom")).Disabled(!ready).OnChange(func() { zoom(float32(state.ZoomValue), pw/2, ph/2) })
+			designsystem.StepSlider(c.Key("background-zoom"), &state.ZoomValue, 1, 4, .1).Width(168).Label(tr(c, "Background zoom")).Disabled(!ready).OnChange(func() { zoom(float32(state.ZoomValue), pw/2, ph/2) })
 			ui.Text(c, fmt.Sprintf(tr(c, "%.0f%%"), state.Draft.Zoom*100)).Width(52).FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Muted)
 			textButton(c, "+").Label(tr(c, "Background zoom in")).Disabled(!ready).OnClick(func() { zoom(state.Draft.Zoom+.1, pw/2, ph/2) })
 		})

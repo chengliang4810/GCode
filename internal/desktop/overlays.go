@@ -4,6 +4,7 @@ import (
 	"gcode/internal/assets"
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 	"strings"
@@ -16,7 +17,7 @@ func (a *App) overlays(c *ui.Context) {
 		panel.Width(400).Padding(24).Radius(12).Background(a.palette.Raised)
 		ui.Column(c).Gap(16).Children(func() {
 			ui.Text(c, tr(c, "Rename session")).FontSize(design.TextSize(c, design.TextXL)).FontWeight(600)
-			ui.TextInput(c, &a.renameText).Label(tr(c, "Session name")).AutoFocus()
+			designsystem.TextInput(c, &a.renameText).Label(tr(c, "Session name")).AutoFocus()
 			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
 				textButton(c, tr(c, "Cancel")).OnClick(func() { a.renameOpen = false })
 				textButton(c, tr(c, "Rename")).OnClick(func() {

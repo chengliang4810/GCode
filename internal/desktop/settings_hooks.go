@@ -11,6 +11,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -88,12 +89,12 @@ func (a *App) hookSettingsForm(c *ui.Context) {
 		}
 		// Event is copied back by the select's deferred action, not during the
 		// build, because input updates after construction.
-		sel := controlSelect(c.Key("hook-event"), &s.hookEvent)
+		sel := designsystem.Select(c.Key("hook-event"), &s.hookEvent)
 		sel.Trigger.FillWidth().Label(tr(c, "Hook event")).OnChange(func() { s.hook.Event = contracts.HookEvent(s.hookEvent) }).Children(func() { ui.Text(c, s.hookEvent).Grow(1); icon(c, "alt-arrow-down", 13) })
 		sel.Popup(func(panel ui.Element) {
-			controlSelectPopup(c, panel).Children(func() {
+			designsystem.SelectPopup(c, panel).Children(func() {
 				for _, option := range options {
-					controlSelectItem(c, sel.Item(option.value)).Label(tr(c, "Hook event") + " " + option.value).Children(func() { ui.Text(c, option.label) })
+					designsystem.SelectItem(c, sel.Item(option.value)).Label(tr(c, "Hook event") + " " + option.value).Children(func() { ui.Text(c, option.label) })
 				}
 			})
 		})
@@ -103,7 +104,7 @@ func (a *App) hookSettingsForm(c *ui.Context) {
 		})
 		switch s.hook.Type {
 		case "command":
-			controlCheckbox(c.Key("hook-exec"), &s.hookExec, tr(c, "Execute program directly"))
+			designsystem.Checkbox(c.Key("hook-exec"), &s.hookExec, tr(c, "Execute program directly"))
 			label := "Shell command"
 			if s.hookExec {
 				label = "Executable"
@@ -114,28 +115,28 @@ func (a *App) hookSettingsForm(c *ui.Context) {
 			} else {
 				a.resourceSelect(c, "hook-shell", "Shell", &s.hook.Shell, []settingOption{{"", "Default"}, {"bash", "Bash"}, {"powershell", "PowerShell"}})
 			}
-			controlCheckbox(c.Key("hook-async"), &s.hook.Async, tr(c, "Run asynchronously"))
-			controlCheckbox(c.Key("hook-async-rewake"), &s.hook.AsyncRewake, tr(c, "Wake agent after asynchronous hook"))
+			designsystem.Checkbox(c.Key("hook-async"), &s.hook.Async, tr(c, "Run asynchronously"))
+			designsystem.Checkbox(c.Key("hook-async-rewake"), &s.hook.AsyncRewake, tr(c, "Wake agent after asynchronous hook"))
 			ui.Text(c, tr(c, "Hooks execute local commands with your user permissions.")).FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Muted)
 		case "http":
 			resourceText(c, "hook-url", "Hook URL", &s.hook.URL)
 			resourceText(c, "hook-headers", "Headers (JSON object)", &s.hookHeaders)
 			resourceText(c, "hook-allowed-env", "Allowed environment variables (JSON array)", &s.hookAllowedEnv)
 		case "prompt", "agent":
-			controlTextArea(c.Key("hook-prompt"), &s.hook.Prompt).FillWidth().Height(120).Label(tr(c, "Hook prompt"))
+			designsystem.TextArea(c.Key("hook-prompt"), &s.hook.Prompt).FillWidth().Height(120).Label(tr(c, "Hook prompt"))
 			resourceText(c, "hook-model", "Model alias", &s.hook.Model)
-			controlCheckbox(c.Key("hook-continue-block"), &s.hook.ContinueOnBlock, tr(c, "Continue after block"))
+			designsystem.Checkbox(c.Key("hook-continue-block"), &s.hook.ContinueOnBlock, tr(c, "Continue after block"))
 		case "mcp_tool":
 			resourceText(c, "hook-mcp-server", "MCP server", &s.hook.MCPServer)
 			resourceText(c, "hook-mcp-tool", "MCP tool name", &s.hook.ToolName)
-			controlTextArea(c.Key("hook-mcp-input"), &s.hookInput).FillWidth().Height(100).Label(tr(c, "MCP input (JSON)"))
+			designsystem.TextArea(c.Key("hook-mcp-input"), &s.hookInput).FillWidth().Height(100).Label(tr(c, "MCP input (JSON)"))
 		}
 		resourceText(c, "hook-timeout", "Timeout seconds (0 = default)", &s.hookTimeout)
 		resourceText(c, "hook-status", "Status message", &s.hook.StatusMessage)
 		resourceText(c, "hook-condition", "Condition", &s.hook.If)
 		a.resourceSelect(c, "hook-on-failure", "On failure", &s.hook.OnFailure, []settingOption{{"", "Default"}, {"continue", "Continue"}, {"block", "Block"}})
 		if s.hook.Source == "skill" {
-			controlCheckbox(c.Key("hook-once"), &s.hook.Once, tr(c, "Run once"))
+			designsystem.Checkbox(c.Key("hook-once"), &s.hook.Once, tr(c, "Run once"))
 		}
 		if !contracts.HookTypeSupported(s.hook.Event, s.hook.Type) {
 			ui.Text(c, tr(c, "This event does not support the selected hook type; execution will skip it.")).TextColor(a.palette.Readable(a.palette.Warning))

@@ -8,6 +8,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"gcode/internal/model"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -72,7 +73,7 @@ func (a *App) dataDirectorySettings(c *ui.Context) {
 		}
 		a.settingsRow(c, "Data directory", current, func() {})
 		ui.Column(c).Padding(0, 16, 12, 16).Gap(8).Children(func() {
-			input := controlTextInput(c.Key("data-directory"), &state.directory).Label(tr(c, "Data directory")).FillWidth()
+			input := designsystem.TextInput(c.Key("data-directory"), &state.directory).Label(tr(c, "Data directory")).FillWidth()
 			a.settingsInputCommit(input, func() {
 				if state.directory != activeDirectory {
 					a.dispatch(contracts.Command{Kind: "storage.change", Path: state.directory})
