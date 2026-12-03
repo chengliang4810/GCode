@@ -1,7 +1,7 @@
 {
   "name": "GCode",
   "identifier": "dev.gcode.gcode",
-  "version": "0.0.10-beta",
+  "version": "0.0.11-beta",
   "main": "./cmd/gcode",
   "out": "build",
   "icon": "internal/assets/branding/app-icon.png",
