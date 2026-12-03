@@ -55,21 +55,27 @@ func (a *app) tabView(c *ui.Context) {
 	wide := a.wide(c)
 	showNavigation := wide || a.screen != screenTranscript
 	ui.Column(c).Fill().Background(k.Page).Children(func() {
-		switch {
-		case (a.screen == screenSessions || a.screen == screenTranscript) && wide:
-			// The two conversation screens share one wide shape: on a
-			// landscape phone or a tablet the list stays beside the
-			// conversation instead of being replaced by it.
-			a.panesView(c)
-		case a.screen == screenSessions:
-			showNavigation = !a.sessionsView(c)
-		case a.screen == screenTranscript:
-			a.transcriptView(c)
-		case a.screen == screenFiles:
-			a.filesView(c)
-		default:
-			a.settingsView(c)
-		}
+		// Keep the destination content in its own flex item. Without this
+		// boundary a large-text list can make its scroll child consume the
+		// whole column, placing the fixed navigation bar after the window.
+		content := ui.Column(c).FillWidth().Grow(1).Basis(0).MinWidth(0).MinHeight(0)
+		content.Children(func() {
+			switch {
+			case (a.screen == screenSessions || a.screen == screenTranscript) && wide:
+				// The two conversation screens share one wide shape: on a
+				// landscape phone or a tablet the list stays beside the
+				// conversation instead of being replaced by it.
+				a.panesView(c)
+			case a.screen == screenSessions:
+				showNavigation = !a.sessionsView(c)
+			case a.screen == screenTranscript:
+				a.transcriptView(c)
+			case a.screen == screenFiles:
+				a.filesView(c)
+			default:
+				a.settingsView(c)
+			}
+		})
 		if showNavigation {
 			a.navBar(c, k)
 		}
@@ -241,7 +247,7 @@ func (a *app) directoryView(c *ui.Context, k tokens, o directoryViewOptions) {
 		emptyState(c, k, emptyOptions{Glyph: icon("folder"), Heading: a.t("This directory is empty.")})
 		return
 	}
-	ui.Scroll(c.Key(o.id + ":" + o.path)).Fill().Children(func() {
+	ui.Scroll(c.Key(o.id + ":" + o.path)).FillWidth().Grow(1).Basis(0).MinHeight(0).Children(func() {
 		ui.Column(c).FillWidth().Children(func() {
 			for i, entry := range entries {
 				onClick := func() { o.openFile(entry.Path) }
@@ -269,7 +275,7 @@ func (a *app) fileProjects(c *ui.Context, k tokens) {
 		}
 		return
 	}
-	ui.Scroll(c.Key("file-projects")).Fill().Children(func() {
+	ui.Scroll(c.Key("file-projects")).FillWidth().Grow(1).Basis(0).MinHeight(0).Children(func() {
 		ui.Column(c).FillWidth().Children(func() {
 			for i, project := range projects {
 				fileRow(c.Key(project.ID), k, fileRowOptions{
@@ -294,7 +300,7 @@ func (a *app) previewView(c *ui.Context, k tokens, key string, preview filePrevi
 	case preview.content == "":
 		emptyState(c, k, emptyOptions{Glyph: icon("document"), Heading: a.t("This file is empty.")})
 	default:
-		ui.Scroll(c.Key(key + ":" + preview.path)).Fill().Children(func() {
+		ui.Scroll(c.Key(key + ":" + preview.path)).FillWidth().Grow(1).Basis(0).MinHeight(0).Children(func() {
 			ui.Text(c, preview.content).FillWidth().FontSize(k.Body).Padding(k.PagePadding)
 		})
 	}
@@ -404,7 +410,7 @@ func (a *app) sessionList(c *ui.Context, k tokens, markOpen bool) {
 		emptyState(c, k, emptyOptions{Glyph: icon("chat-round-line"), Heading: heading})
 		return
 	}
-	ui.Scroll(c.Key("conversation-projects")).Fill().Children(func() {
+	ui.Scroll(c.Key("conversation-projects")).FillWidth().Grow(1).Basis(0).MinHeight(0).Children(func() {
 		ui.Column(c).FillWidth().Padding(k.GapMid, 0, 0, 0).Children(func() {
 			for i, project := range projects {
 				title := a.projectName(project)
@@ -442,7 +448,7 @@ func (a *app) projectSessions(c *ui.Context, k tokens, project projectRow, markO
 		emptyState(c, k, emptyOptions{Glyph: icon("chat-round-line"), Heading: a.t("No conversations yet")})
 		return
 	}
-	ui.Scroll(c.Key("project-conversations:" + project.ID)).Fill().Children(func() {
+	ui.Scroll(c.Key("project-conversations:" + project.ID)).FillWidth().Grow(1).Basis(0).MinHeight(0).Children(func() {
 		ui.Column(c).FillWidth().Children(func() {
 			for i, row := range rows {
 				subtitle := row.Preview
@@ -768,7 +774,7 @@ func (a *app) paintGate(c *ui.Context) {
 				}})
 			},
 		})
-		ui.Scroll(c).Fill().Children(func() {
+		ui.Scroll(c).FillWidth().Grow(1).Basis(0).MinHeight(0).Children(func() {
 			ui.Column(c).Padding(k.PagePadding).Gap(k.Gap).Children(func() {
 				// The budget is a fraction of a frame, so it is stated in milliseconds:
 				// the whole-second duration format would round it to zero and say nothing.

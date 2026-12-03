@@ -89,6 +89,28 @@ func TestTheBottomNavigationSitsUnderEveryDestination(t *testing.T) {
 	}
 }
 
+func TestBottomNavigationCanBeOperatedWithKeyboard(t *testing.T) {
+	selected := tabConversations
+	items := []navItem{{Key: "conversations", Label: "Conversations"}, {Key: "files", Label: "Files"}, {Key: "settings", Label: "My settings"}}
+	tt := ui.NewTester(func(c *ui.Context) {
+		bottomNav(c, phoneTokens(c.Theme()), items, selected, func(i int) { selected = i })
+	}, 360, 100)
+	tt.Key(0, ui.KeyTab)
+	if first := navTab(t, tt, "Conversations"); !first.Focusable || !first.Focused {
+		t.Fatalf("first tab did not get keyboard focus: %+v", first)
+	}
+	tt.Key(0, ui.KeyTab)
+	tt.Key(0, ui.KeyEnter)
+	if files := navTab(t, tt, "Files"); !files.Focused || !files.Selected {
+		t.Fatalf("Enter did not activate the focused tab: %+v", files)
+	}
+	tt.Key(ui.Shift, ui.KeyTab)
+	tt.Key(0, ui.KeySpace)
+	if first := navTab(t, tt, "Conversations"); !first.Focused || !first.Selected {
+		t.Fatalf("Space did not activate the tab reached with Shift+Tab: %+v", first)
+	}
+}
+
 // Switching between destinations keeps the active conversation. Its Back
 // button takes the reader to the list.
 func TestTheNavigationOpensItsDestination(t *testing.T) {
@@ -464,7 +486,9 @@ func TestDevicePickerReopensFromFilePreview(t *testing.T) {
 		picker := buttonBox(t, tt, "Windows")
 		tt.ClickAt(picker.X+picker.W/2, picker.Y+picker.H/2)
 		advanceSheet()
-		device := buttonBox(t, tt, "Linux")
+		// Device rows now expose their current status with the name so a
+		// screen reader can distinguish the same computer in different states.
+		device := rowBox(t, tt, "Linux")
 		if !a.phone.panelOpen || device.Y < 0 || device.Y+device.H > 860 {
 			t.Fatalf("device picker open=%v, row is outside viewport at %+v", a.phone.panelOpen, device)
 		}

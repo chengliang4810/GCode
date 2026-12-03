@@ -60,6 +60,14 @@ func (a *app) chooseTab(tab int) {
 func (a *app) phoneTokens(c *ui.Context) tokens {
 	k := phoneTokens(c.Theme())
 	scale := float32(a.fontPercent()) / 100
+	systemScale := c.Preferences().TextScale
+	// MyGo forwards Android's fontScale through Context.Preferences. The
+	// mobile UI sets explicit FontSize values, so the framework cannot apply
+	// that accessibility preference for us; fold it into the same token scale
+	// as the phone's in-app text-size choice.
+	if systemScale > 0 {
+		scale *= systemScale
+	}
 	k.Caption *= scale
 	k.Body *= scale
 	k.Label *= scale
@@ -68,6 +76,20 @@ func (a *app) phoneTokens(c *ui.Context) tokens {
 	k.BarTitle *= scale
 	k.ProjectTitle *= scale
 	k.CardText *= scale
+	// The bottom bar's icon and tap target remain fixed, but its label follows
+	// the system text size. Give the label its measured line plus breathing room
+	// instead of letting the text paint below the window edge.
+	k.NavHeight = max(k.NavHeight, k.NavIcon+k.GapSmall+k.Caption*1.35+k.GapSmall*2)
+	k.ComposerFooterHeight = max(k.ComposerFooterHeight, k.Body*1.4)
+	if systemScale > 1 {
+		_, height := c.Size()
+		if height <= 400 {
+			// A landscape phone has only a few rows above its enlarged bottom
+			// bar. Keep the two settings cards separated, but do not start the
+			// second card with a row already hidden behind that bar.
+			k.CardGap = k.GapSmall
+		}
+	}
 	return k
 }
 
@@ -193,7 +215,7 @@ func (a *app) deviceStatus(d pairedDevice) string {
 func (a *app) settingsView(c *ui.Context) {
 	k := a.phoneTokens(c)
 	phoneBar(c, k, barOptions{Title: a.t("Settings")})
-	ui.Scroll(c).Fill().Children(func() {
+	ui.Scroll(c).FillWidth().Grow(1).Basis(0).MinHeight(0).Children(func() {
 		ui.Column(c).FillWidth().Padding(k.CardMargin, k.CardMargin, k.Section, k.CardMargin).Gap(k.CardGap).Children(func() {
 			devices := a.devices()
 			online := 0

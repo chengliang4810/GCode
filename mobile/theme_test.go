@@ -26,8 +26,7 @@ func TestTranscriptTextStaysReadableInEveryAppearance(t *testing.T) {
 				t.Errorf("%s: text on %s is %g:1, want at least 4.5", name, face, got)
 			}
 		}
-		// The caption on the page, not on the bubble: the author line and
-		// the list's second line, on the gray the screen sits on.
+		// Captions and empty-state instructions use Muted on the page.
 		if got := contrastRatio(k.Muted, k.Page); got < 4.5 {
 			t.Errorf("%s: a caption on the page is %g:1, want at least 4.5", name, got)
 		}
@@ -37,13 +36,13 @@ func TestTranscriptTextStaysReadableInEveryAppearance(t *testing.T) {
 		if got := contrastRatio(k.AccentInk, k.Page); got < 4.5 {
 			t.Errorf("%s: a green word on the page is %g:1, want at least 4.5", name, got)
 		}
-		// A primary button's label follows the reference, which draws white
-		// on #07C160: 2.38:1, not 4.5. The measured value is the requirement,
-		// so the floor here is what the reference itself achieves — a reader
-		// still reads it at 17 pt, and the fill stands apart from the page.
+		// A primary button's label must remain readable in both its resting and
+		// pressed faces. The reference's white label was only 2.34:1/3.50:1 on
+		// the current green, so AccentOn is a separate dark ink token. The
+		// reference does not override the accessibility floor for an action.
 		for state, color := range map[string]ui.Color{"at rest": k.AccentFill, "pressed": k.AccentFillHit} {
-			if got := contrastRatio(k.AccentOn, color); got < 2.3 {
-				t.Errorf("%s: the label of a primary button %s is %g:1, want at least the reference's 2.38", name, state, got)
+			if got := contrastRatio(k.AccentOn, color); got < 4.5 {
+				t.Errorf("%s: the label of a primary button %s is %g:1, want at least 4.5", name, state, got)
 			}
 		}
 		// The pill has to be visible as a shape on the page: a fill a step
@@ -85,9 +84,10 @@ func TestTranscriptTextStaysReadableInEveryAppearance(t *testing.T) {
 // mosaic draws white on mid-tone colors; every tone has to keep that initial
 // readable, or the tile names a conversation in a color it cannot be read in.
 func TestEveryTileToneCarriesItsWhiteInitial(t *testing.T) {
+	tileInk := phoneTokens(ui.LightTheme()).TileOn
 	for i, tone := range tileTones {
-		if got := contrastRatio(ui.Hex("#ffffff"), tone); got < 4.5 {
-			t.Errorf("tone %d (%v) carries a white initial at %g:1, want at least 4.5", i, tone, got)
+		if got := contrastRatio(tileInk, tone); got < 4.5 {
+			t.Errorf("tone %d (%v) carries its initial at %g:1, want at least 4.5", i, tone, got)
 		}
 	}
 	// A name keeps its tone across frames, and the ladder is actually used:

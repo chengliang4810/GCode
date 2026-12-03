@@ -25,6 +25,38 @@ func at(tt *ui.Tester, width int, x, y float32) ui.Color {
 	return ui.RGB(c.R, c.G, c.B)
 }
 
+func TestEmptyStateInstructionsHaveReadableContrast(t *testing.T) {
+	const detail = "Connect a device to see your conversations."
+	for name, theme := range appearances() {
+		t.Run(name, func(t *testing.T) {
+			k := phoneTokens(theme)
+			tt := ui.NewTester(func(c *ui.Context) {
+				c.SetTheme(theme)
+				ui.Column(c).Fill().Background(k.Page).Children(func() {
+					emptyState(c, k, emptyOptions{Heading: "No devices", Detail: detail})
+				})
+			}, 360, 400)
+			tt.SetScale(3)
+			tt.Frame()
+			bounds, ok := tt.Find(detail)
+			if !ok || bounds.W <= 0 || bounds.H <= 0 {
+				t.Fatalf("empty-state instructions are missing: %+v", bounds)
+			}
+			img := tt.Image()
+			contrast := 0.0
+			for y := int(bounds.Y * 3); y < int((bounds.Y+bounds.H)*3); y++ {
+				for x := int(bounds.X * 3); x < int((bounds.X+bounds.W)*3); x++ {
+					p := img.RGBAAt(x, y)
+					contrast = max(contrast, contrastRatio(ui.RGB(p.R, p.G, p.B), k.Page))
+				}
+			}
+			if contrast < 4.5 {
+				t.Fatalf("visible instruction ink has %.2f:1 contrast with the page", contrast)
+			}
+		})
+	}
+}
+
 // buttonBox is the box of the button named name, as assistive technology sees
 // it.
 func buttonBox(t *testing.T, tt *ui.Tester, name string) ui.Rect {

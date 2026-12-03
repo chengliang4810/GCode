@@ -166,14 +166,18 @@ type tokens struct {
 	// finger, both carrying AccentOn as their label. Page is the gray a
 	// screen sits on, Card the white a group of rows stands on, Divider the
 	// hairline between two rows.
-	Text             ui.Color
-	Muted            ui.Color
-	Faint            ui.Color
-	Accent           ui.Color
-	AccentInk        ui.Color
-	AccentFill       ui.Color
-	AccentFillHit    ui.Color
-	AccentOn         ui.Color
+	Text          ui.Color
+	Muted         ui.Color
+	Faint         ui.Color
+	Accent        ui.Color
+	AccentInk     ui.Color
+	AccentFill    ui.Color
+	AccentFillHit ui.Color
+	AccentOn      ui.Color
+	// TileOn is the ink on the colored initials in the conversation list. It is
+	// deliberately separate from AccentOn: the green action fill uses dark ink
+	// for readable button labels, while the darker conversation tiles use white.
+	TileOn           ui.Color
 	Danger           ui.Color
 	Page             ui.Color
 	ConversationPage ui.Color
@@ -231,11 +235,14 @@ var (
 	darkFolder  = ui.Hex("#4d9bff")
 
 	// The green both appearances share, and the two faces a primary button
-	// takes. White on it is 2.38:1, not 4.5: the reference itself draws white
-	// on this green, and following it is the point (theme_test.go).
+	// takes. The button uses dark ink rather than the reference's white label:
+	// white on the measured green is only 2.34:1 at rest and 3.50:1 pressed,
+	// below the ordinary-text contrast floor. Conversation tiles keep their own
+	// white ink (TileOn), because those tones are dark enough for it.
 	accentGreen   = ui.Hex("#58be6a")
 	accentPress   = ui.Hex("#459a54")
-	accentOnGreen = ui.Hex("#ffffff")
+	accentOnGreen = ui.Hex("#191919")
+	tileOn        = ui.Hex("#ffffff")
 )
 
 // palette is one appearance's faces, before the tokens name them: what a screen
@@ -308,6 +315,7 @@ func phoneTokens(t *ui.Theme) tokens {
 		FolderBottom: ui.Hex("#78b5e4"),
 		FolderTab:    ui.Hex("#6aa5d8"),
 		BubbleMine:   p.card,
+		TileOn:       tileOn,
 	}
 }
 
