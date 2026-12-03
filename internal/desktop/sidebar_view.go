@@ -239,6 +239,9 @@ func (a *App) sidebarProjectRow(c *ui.Context, row sidebarRow) {
 			inlineIconButton(c.Key("sidebar-project-actions:"+row.ProjectID), "more-horizontal", tr(c, "Project actions")).
 				Menu(func(menu *ui.Menu) {
 					if menu.Item(tr(c, "Rename project")).Chosen() {
+						a.sidebarUI.renameProjectRequestID = ""
+						a.sidebarUI.renameProjectError = ""
+						a.sidebarUI.renameProjectFocus = false
 						a.sidebarUI.renameProjectID = project.ID
 						a.sidebarUI.renameProjectName = project.Name
 						a.sidebarUI.renameProjectOpen = true

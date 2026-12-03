@@ -6,31 +6,34 @@ import (
 )
 
 type sidebarState struct {
-	projection            sidebarProjectionCache
-	mobileOpen            bool
-	pairing               invitationView
-	pairingVersion        uint64
-	selection             int
-	selectedSession       string
-	initialized           bool
-	focusList             bool
-	revealID              string
-	revealGroup           string
-	revealProject         *contracts.ProjectCreate
-	renameID, renameTitle string
-	renameRequestID       string
-	renameError           string
-	focusRename           bool
-	deleteID              string
-	deleteOpen            bool
-	removeProject         contracts.Project
-	removeProjectOpen     bool
-	renameProjectID       string
-	renameProjectName     string
-	renameProjectOpen     bool
-	projectsClosed        bool
-	conversationsClosed   bool
-	limits                map[string]int
+	projection             sidebarProjectionCache
+	mobileOpen             bool
+	pairing                invitationView
+	pairingVersion         uint64
+	selection              int
+	selectedSession        string
+	initialized            bool
+	focusList              bool
+	revealID               string
+	revealGroup            string
+	revealProject          *contracts.ProjectCreate
+	renameID, renameTitle  string
+	renameRequestID        string
+	renameError            string
+	focusRename            bool
+	deleteID               string
+	deleteOpen             bool
+	removeProject          contracts.Project
+	removeProjectOpen      bool
+	renameProjectID        string
+	renameProjectName      string
+	renameProjectRequestID string
+	renameProjectError     string
+	renameProjectFocus     bool
+	renameProjectOpen      bool
+	projectsClosed         bool
+	conversationsClosed    bool
+	limits                 map[string]int
 }
 
 // sidebarViewMenu is the single radio choice between sidebar views, matching

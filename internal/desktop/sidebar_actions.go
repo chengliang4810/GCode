@@ -158,6 +158,14 @@ func (a *App) cancelSidebarRename(sessionID string) {
 	state.renameID, state.renameRequestID, state.renameError, state.focusRename = "", "", "", false
 }
 
+func (a *App) cancelSidebarProjectRename() {
+	state := &a.sidebarUI
+	state.renameProjectOpen = false
+	state.renameProjectRequestID = ""
+	state.renameProjectError = ""
+	state.renameProjectFocus = false
+}
+
 func (a *App) archiveSidebarSession(id string) {
 	a.removeSidebarSession(contracts.Command{Kind: "session.archive", ID: id, Enabled: true})
 }
@@ -213,25 +221,58 @@ func (a *App) projectRenameDialog(c *ui.Context) {
 	s := &a.sidebarUI
 	save := func() {
 		name := strings.TrimSpace(s.renameProjectName)
-		if name != "" {
-			s.renameProjectOpen = false
-			a.dispatch(contracts.Command{Kind: "project.rename", ID: s.renameProjectID, Name: name})
+		if name == "" || s.renameProjectRequestID != "" {
+			return
 		}
+		id := s.renameProjectID
+		requestID := "sidebar-project-rename-" + rand.Text()
+		s.renameProjectRequestID, s.renameProjectError, s.renameProjectFocus = requestID, "", false
+		a.dispatchWithResult(contracts.Command{Kind: "project.rename", ID: id, Name: name}, func(err error) bool {
+			return a.sidebarProjectRenameCommandFinished(requestID, id, name, err)
+		})
 	}
-	ui.DialogBase(c.Key("project-rename-dialog"), &s.renameProjectOpen, func(back, panel ui.Element) {
+	panel := ui.DialogBase(c.Key("project-rename-dialog"), &s.renameProjectOpen, func(back, panel ui.Element) {
 		back.Background(ui.RGBA(0, 0, 0, .35))
 		panel.Width(400).Padding(24).Radius(12).Label(tr(c, "Rename project"))
 		a.floatingSurface(c, panel, 12)
 		ui.Column(c).Gap(16).Children(func() {
 			ui.Text(c, tr(c, "Rename project")).FontSize(design.TextSize(c, design.TextXL)).FontWeight(600)
-			controlTextInput(c.Key("project-rename-name"), &s.renameProjectName).
+			input := controlTextInput(c.Key("project-rename-name"), &s.renameProjectName).
 				FillWidth().Label(tr(c, "Project name")).AutoFocus().OnSubmit(save)
+			if s.renameProjectFocus {
+				input.Focus().SetTextSelection(0, len([]rune(s.renameProjectName)))
+				s.renameProjectFocus = false
+			}
+			if s.renameProjectError != "" {
+				a.settingsInlineError(c, "project-rename-error", s.renameProjectError, 96)
+			}
 			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-				textButton(c.Key("project-rename-cancel"), tr(c, "Cancel")).OnClick(func() { s.renameProjectOpen = false })
-				textButton(c.Key("project-rename-save"), tr(c, "Save")).Disabled(strings.TrimSpace(s.renameProjectName) == "").OnClick(save)
+				textButton(c.Key("project-rename-cancel"), tr(c, "Cancel")).OnClick(a.cancelSidebarProjectRename)
+				textButton(c.Key("project-rename-save"), tr(c, "Save")).Disabled(s.renameProjectRequestID != "" || strings.TrimSpace(s.renameProjectName) == "").OnClick(save)
 			})
 		})
 	})
+	if panel.Dismissed() {
+		a.cancelSidebarProjectRename()
+	}
+}
+
+func (a *App) sidebarProjectRenameCommandFinished(requestID, projectID, name string, err error) bool {
+	state := &a.sidebarUI
+	if requestID == "" || state.renameProjectRequestID != requestID {
+		return true
+	}
+	state.renameProjectRequestID = ""
+	if state.renameProjectID != projectID || strings.TrimSpace(state.renameProjectName) != name {
+		return true
+	}
+	if err != nil {
+		state.renameProjectError = err.Error()
+		state.renameProjectFocus = true
+		return true
+	}
+	state.renameProjectOpen, state.renameProjectError, state.renameProjectFocus = false, "", false
+	return true
 }
 
 func (a *App) projectRemoveDialog(c *ui.Context) {
