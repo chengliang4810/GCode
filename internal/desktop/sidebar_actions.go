@@ -136,13 +136,17 @@ func (a *App) cancelSidebarRename(sessionID string) {
 	state.renameID, state.renameRequestID, state.renameError, state.focusRename = "", "", "", false
 }
 
-// archiveSidebarSession archives a conversation. The archived data leaves the
-// sidebar immediately; restoring and deleting it happens in settings.
 func (a *App) archiveSidebarSession(id string) {
-	a.dispatch(contracts.Command{Kind: "session.archive", ID: id, Enabled: true})
-	if a.sessionID == id {
-		a.nextSidebarSession(id)
-	}
+	a.removeSidebarSession(contracts.Command{Kind: "session.archive", ID: id, Enabled: true})
+}
+
+func (a *App) removeSidebarSession(command contracts.Command) {
+	a.dispatchWithResult(command, func(err error) bool {
+		if err == nil && a.route == "chat" && a.sessionID == command.ID {
+			a.nextSidebarSession(command.ID)
+		}
+		return false
+	})
 }
 
 // assignSidebarSessionGroup moves one conversation into a session group, or
@@ -176,10 +180,7 @@ func (a *App) sessionDeleteDialog(c *ui.Context) {
 				dangerButton(c.Key("session-delete-confirm"), tr(c, "Delete")).OnClick(func() {
 					id := a.sidebarUI.deleteID
 					a.sidebarUI.deleteOpen = false
-					a.dispatch(contracts.Command{Kind: "session.delete", ID: id})
-					if a.sessionID == id {
-						a.nextSidebarSession(id)
-					}
+					a.removeSidebarSession(contracts.Command{Kind: "session.delete", ID: id})
 				})
 			})
 		})
