@@ -266,6 +266,42 @@ func TestConversationArchiveCompletionLeavesAnotherScreenOpen(t *testing.T) {
 	}
 }
 
+func TestConversationRestoreKeepsCurrentConversationOpen(t *testing.T) {
+	a := conversationActionApp(t)
+	a.link.mirror.state.Sessions[0].Archived = true
+	a.openConversationPanel(conversationMore)
+	tt := ui.NewTester(a.view, 360, 800)
+	tt.Frame()
+	if !tt.HasText(a.t("Restore")) || tt.HasText(a.t("Archive")) {
+		t.Fatalf("archived actions = %v", tt.Texts())
+	}
+	settleConversationSuccess(a, contracts.Command{Kind: "session.archive", ID: "s1"})
+	if a.chatPanel.open || a.screen != screenTranscript || a.openSession != "s1" {
+		t.Fatal("restoring changed the active conversation")
+	}
+}
+
+func TestConversationDeleteRequiresConfirmationAndReturnsToList(t *testing.T) {
+	a := conversationActionApp(t)
+	a.openConversationPanel(conversationMore)
+	tt := ui.NewTester(a.view, 360, 800)
+	if err := tt.Click(a.t("Delete")); err != nil {
+		t.Fatal(err)
+	}
+	if a.chatPanel.kind != conversationDelete || a.chatPanel.busy || !tt.HasText(a.t("Delete session?")) {
+		t.Fatal("delete skipped confirmation")
+	}
+	command := contracts.Command{Kind: "session.delete", ID: "s1"}
+	settleConversationFailure(a, command)
+	if !a.chatPanel.open || a.chatPanel.notice == "" {
+		t.Fatal("failed delete closed the confirmation or hid its error")
+	}
+	settleConversationSuccess(a, command)
+	if a.chatPanel.open || a.screen != screenSessions {
+		t.Fatal("deleted conversation remained open")
+	}
+}
+
 func TestConversationArchiveSuccessReturnsToList(t *testing.T) {
 	a := conversationActionApp(t)
 	a.openConversationPanel(conversationArchive)

@@ -23,6 +23,7 @@ const (
 	conversationReasoning
 	conversationBranchPicker
 	conversationSideChatPicker
+	conversationDelete
 )
 
 type conversationPanelState struct {
@@ -106,7 +107,7 @@ func (a *app) conversationSheet(c *ui.Context, k tokens) {
 	}
 	labels := [...]string{
 		"Conversation actions", "Add files", "Rename", "Archive conversation",
-		"Select model", "Context usage", "Reasoning effort", "Branch chat", "Side chat",
+		"Select model", "Context usage", "Reasoning effort", "Branch chat", "Side chat", "Delete session?",
 	}
 	title := a.t(labels[p.kind])
 	_, height := c.Size()
@@ -114,7 +115,7 @@ func (a *app) conversationSheet(c *ui.Context, k tokens) {
 	showTitle := p.kind != conversationMore && p.kind != conversationAdd
 	rows := float32(2)
 	if p.kind == conversationMore {
-		rows = 6
+		rows = 7
 		if p.copyState != "" {
 			rows++
 		}
@@ -129,6 +130,8 @@ func (a *app) conversationSheet(c *ui.Context, k tokens) {
 				rows++
 			}
 		}
+	} else if p.kind == conversationDelete {
+		rows = 3
 	} else if p.kind == conversationSideChatPicker {
 		if session, ok := a.link.session(p.sessionID); ok {
 			rows = float32(a.sideChatPickerRowCount(session))
@@ -207,6 +210,14 @@ func (a *app) conversationSheetContent(c *ui.Context, k tokens) {
 		a.branchPickerRows(c, k, session, online)
 	case conversationSideChatPicker:
 		a.sideChatPickerRows(c, k, session, online)
+	case conversationDelete:
+		cardNote(c, k, a.t("Once deleted, this conversation cannot be recovered. To hide it from the list instead, use Archive."), k.Muted)
+		actionButton(c.Key("conversation-delete-confirm"), k, actionOptions{Label: a.t("Delete"), Disabled: !online || p.busy, OnClick: func() {
+			a.sendConversationAction(contracts.Command{Kind: "session.delete", ID: session.ID})
+		}})
+		if p.notice != "" {
+			cardNote(c, k, p.notice, k.Danger)
+		}
 	case conversationArchive:
 		ui.Text(c, a.t("Archive this conversation?"))
 		actionButton(c.Key("conversation-archive-confirm"), k, actionOptions{Label: a.t("Archive"), Primary: true, Disabled: !online || p.busy, OnClick: func() {
@@ -272,12 +283,22 @@ func (a *app) conversationSheetContent(c *ui.Context, k tokens) {
 				a.openCallTrajectory(&a.trajectory, session.ID)
 			})
 		}
-		row("archive", "archive-minimalistic", "Archive", func() { a.openConversationPanel(conversationArchive) })
+		if session.Archived {
+			row("restore", "archive-minimalistic", "Restore", func() {
+				a.sendConversationAction(contracts.Command{Kind: "session.archive", ID: session.ID})
+			})
+		} else {
+			row("archive", "archive-minimalistic", "Archive", func() { a.openConversationPanel(conversationArchive) })
+		}
+		row("delete", "trash-bin-minimalistic", "Delete", func() { a.openConversationPanel(conversationDelete) })
+		if p.notice != "" {
+			cardNote(c, k, p.notice, k.Danger)
+		}
 	}
 }
 
 func conversationActionKeepsPanel(command contracts.Command) bool {
-	if command.Kind == "session.archive" {
+	if command.Kind == "session.archive" || command.Kind == "session.delete" {
 		return true
 	}
 	return command.Kind == "session.update" && command.Session != nil && command.Session.Title != nil
@@ -301,7 +322,7 @@ func (a *app) settleConversationAction(owner *link, sessionID string, panelID ui
 			return
 		}
 		p.open = false
-		if command.Kind == "session.archive" {
+		if command.Kind == "session.delete" || command.Kind == "session.archive" && command.Enabled {
 			a.backFromConversation()
 		}
 		return
