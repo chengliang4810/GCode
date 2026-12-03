@@ -20,6 +20,7 @@ import (
 	"reflect"
 	"time"
 
+	"gcode/internal/appinfo"
 	"gcode/internal/design"
 	"gcode/internal/workbench"
 	"github.com/egoist/mygo"
@@ -383,18 +384,18 @@ func captureScenes(ctx context.Context, window *mygo.Window, hwnd uintptr, fixtu
 		return err
 	}
 	return writeJSONFresh(filepath.Join(o.out, "evidence.json"), struct {
-		SchemaVersion   int              `json:"schemaVersion"`
-		ReferenceCommit string           `json:"referenceCommit"`
-		Status          string           `json:"status"`
-		Renderer        string           `json:"renderer"`
-		CaptureMode     string           `json:"captureMode"`
-		ExpectedScale   float64          `json:"expectedScale"`
-		BridgeSHA256    string           `json:"captureBridgeSHA256,omitempty"`
-		Framework       mygo.SourcePatch `json:"framework"`
-		SourceStamp     string           `json:"sourceStamp"`
-		BinarySHA256    string           `json:"binarySHA256"`
-		Captures        []captureRecord  `json:"captures"`
-	}{1, design.SourceCommit, "implementation-native-tabstrip-fixture; reference comparison pending", "production workbench.State.TabStrip", o.mode, o.expectedScale, o.bridgeSHA, mygo.FrameworkPatch(), fixtureSourceStamp, digest(binary), captures})
+		SchemaVersion   int                 `json:"schemaVersion"`
+		ReferenceCommit string              `json:"referenceCommit"`
+		Status          string              `json:"status"`
+		Renderer        string              `json:"renderer"`
+		CaptureMode     string              `json:"captureMode"`
+		ExpectedScale   float64             `json:"expectedScale"`
+		BridgeSHA256    string              `json:"captureBridgeSHA256,omitempty"`
+		Framework       appinfo.SourcePatch `json:"framework"`
+		SourceStamp     string              `json:"sourceStamp"`
+		BinarySHA256    string              `json:"binarySHA256"`
+		Captures        []captureRecord     `json:"captures"`
+	}{1, design.SourceCommit, "implementation-native-tabstrip-fixture; reference comparison pending", "production workbench.State.TabStrip", o.mode, o.expectedScale, o.bridgeSHA, appinfo.FrameworkPatch(), fixtureSourceStamp, digest(binary), captures})
 }
 
 func confirmCapturedState(ctx context.Context, window *mygo.Window, fixture *workbench.TabStripFixture, expected workbench.TabStripFixtureState, before windowMetrics) (resultSnapshot, error) {

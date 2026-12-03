@@ -26,7 +26,7 @@ func TestBuildInfoAcceptsOnlyFixedPatchedRelease(t *testing.T) {
 			case "wrong hash":
 				flags = strings.ReplaceAll(flags, ExpectedTreeSHA256, strings.Repeat("0", 64))
 			case "duplicate stamp":
-				flags += " -X " + ModulePath + ".sourcePatchRevision=other"
+				flags += " -X " + stampPackage + ".sourcePatchRevision=other"
 			case "hash suffix":
 				flags += "suffix"
 			}

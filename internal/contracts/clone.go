@@ -39,6 +39,7 @@ func CloneSnapshot(v Snapshot) Snapshot {
 		info := *v.Runtime
 		v.Runtime = &info
 	}
+	v.VirtualRoutes = CloneVirtualRoutes(v.VirtualRoutes)
 	v.CustomProviders = slices.Clone(v.CustomProviders)
 	for i := range v.CustomProviders {
 		v.CustomProviders[i].Provider = model.CloneProvider(v.CustomProviders[i].Provider)

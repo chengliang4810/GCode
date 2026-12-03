@@ -219,16 +219,18 @@ func (e *Engine) spawnSubagentLocked(
 	if profile.Model != nil {
 		selectedModel, reasoning = profile.Model.ModelID, profile.Model.Reasoning
 	}
-	_, selected, err := resolveConfiguredModel(parentRun.providers, selectedModel)
-	if err != nil {
-		return contracts.Session{}, nil, fmt.Errorf("subagent %q model is unavailable: %w", profile.Name, err)
+	if profile.Model == nil && parentRun.route != nil {
+		selectedModel, reasoning = parentRun.route.current.key(), parentRun.route.current.effort
 	}
-	if profile.Model != nil && len(selected.ReasoningLevels) > 0 && strings.TrimSpace(reasoning) == "" {
-		return contracts.Session{}, nil, fmt.Errorf("choose a reasoning level for subagent %q in Settings", profile.Name)
-	}
-	effort, err := selected.ResolveEffort(reasoning)
-	if err != nil {
-		return contracts.Session{}, nil, fmt.Errorf("subagent %q: %w", profile.Name, err)
+	if !contracts.IsVirtualModel(selectedModel) {
+		t, err := concreteTarget(parentRun.providers, selectedModel, reasoning)
+		if err != nil {
+			return contracts.Session{}, nil, fmt.Errorf("subagent %q model is unavailable: %w", profile.Name, err)
+		}
+		if profile.Model != nil && len(t.model.ReasoningLevels) > 0 && strings.TrimSpace(reasoning) == "" {
+			return contracts.Session{}, nil, fmt.Errorf("choose a reasoning level for subagent %q in Settings", profile.Name)
+		}
+		reasoning = model.ReasoningLabel(t.effort)
 	}
 	// agent is a serial tool, so exactly one parent invocation is in flight.
 	// Keep its stable call ID when replacing the generic row with a child link.
@@ -257,7 +259,7 @@ func (e *Engine) spawnSubagentLocked(
 		ID: childID, StorageRootID: parent.StorageRootID, ParentSessionID: parentID, ParentRunID: parentRun.id, SubagentType: profile.ID, SideChat: true,
 		Title: description, ProjectID: parent.ProjectID, DeviceID: parent.DeviceID,
 		CWD: parent.CWD, Branch: parent.Branch, WorktreeID: parent.WorktreeID,
-		ModelID: selectedModel, ReasoningLevel: model.ReasoningLabel(effort),
+		ModelID: selectedModel, ReasoningLevel: reasoning,
 		Status: contracts.Idle, CreatedAt: now, UpdatedAt: now,
 	}
 	execution := &subagentExecution{

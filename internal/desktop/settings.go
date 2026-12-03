@@ -18,9 +18,9 @@ type settingOption struct{ value, label string }
 func (a *App) sections() []string {
 	s := []string{"General", "Team templates", "Appearance", "Notifications", "Devices", "Dynamic Island", "Shortcuts"}
 	if a.state.Runtime != nil {
-		s = append(s, "Model settings", "Marketplace", "Personalization", "Plugins", "Subagents", "Skills", "Commands", "Hooks", "MCP servers")
+		s = append(s, "Model settings", "Virtual routes", "Marketplace", "Personalization", "Plugins", "Subagents", "Skills", "Commands", "Hooks", "MCP servers")
 	} else {
-		s = append(s, "Providers", "Personalization")
+		s = append(s, "Providers", "Virtual routes", "Personalization")
 	}
 	if a.state.Capabilities.Cloud && a.state.User.SignedIn {
 		s = append(s, "Cloud", "Billing")
@@ -52,6 +52,8 @@ func settingsIcon(section string) string {
 		return "keyboard"
 	case "Providers", "Model settings":
 		return "widget"
+	case "Virtual routes":
+		return "fork"
 	case "Subagents":
 		return "git-branch"
 	case "MCP servers":
@@ -172,6 +174,8 @@ func (a *App) settingsView(c *ui.Context) {
 				a.shortcutSettings(c)
 			case "Providers", "Model settings":
 				a.providerSettings(c)
+			case "Virtual routes":
+				a.virtualRouteSettings(c)
 			case "Subagents":
 				a.subagentSettings(c)
 			case "MCP servers":

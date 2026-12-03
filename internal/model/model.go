@@ -111,6 +111,15 @@ type Provider struct {
 	Models   []Model  `json:"models"`
 }
 
+// CloneProviders freezes the configured models and capabilities for an accepted task.
+func CloneProviders(providers []Provider) []Provider {
+	providers = slices.Clone(providers)
+	for i, p := range providers {
+		providers[i] = CloneProvider(p)
+	}
+	return providers
+}
+
 // CloneProvider freezes the caller-owned model and reasoning-level slices.
 func CloneProvider(provider Provider) Provider {
 	provider.Models = slices.Clone(provider.Models)
@@ -318,9 +327,11 @@ type Delta struct {
 }
 
 type Result struct {
-	Message Message
-	Usage   Usage
-	Stop    StopReason
+	// ContextModelKey identifies the concrete target that actually produced the measured usage.
+	ContextModelKey string `json:"-"`
+	Message         Message
+	Usage           Usage
+	Stop            StopReason
 	// DecodeDuration spans the first output delta through protocol completion.
 	// Zero means no observed streaming output, never request wall time.
 	DecodeDuration time.Duration

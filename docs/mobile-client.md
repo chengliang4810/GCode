@@ -157,10 +157,8 @@ adb shell "am start -a android.intent.action.VIEW \
 帧率不行）。门禁的 `gfxinfo` 入口在真机上拿不到数，切到 `SurfaceFlinger --latency`
 之前，只能按 §4 的手动采样办法取证。
 
-**Windows 构建注意**：MyGo v0.10.0 的 Android 主机工程只带 `gradlew`（POSIX），
-`mygo build` 在 Windows 上会去找 `gradlew.bat` 并失败。本机绕过方式是把 Gradle 发行版
-放进包装器缓存并在 `mobile/.mygo/android/` 放一个等价的 `gradlew.bat`（该目录被
-`.gitignore` 忽略，不进仓库）。上游补齐后删除该绕过。
+**Windows 构建**使用 JDK 17。MyGo v0.11.1 为生成的 Android 工程提供 `gradlew.bat`，
+可直接运行 `go tool mygo build -platform android/amd64 ./mobile`。
 
 ### Android 扫码验收（2026-12-02）
 

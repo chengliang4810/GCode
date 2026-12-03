@@ -193,11 +193,11 @@ func (a *composerController) modelPickerColumns(c *ui.Context) (providerWidth, m
 	providerWidth = providerPanelMinWidth
 	for _, provider := range a.pickerProviders() {
 		if a.modelProviderOffered(provider) {
-			providerWidth = max(providerWidth, measure(provider.Name, 400)+providerRowChrome)
+			providerWidth = max(providerWidth, measure(a.pickerProviderName(provider), 400)+providerRowChrome)
 		}
 	}
 	if a.picker == nil {
-		providerWidth = max(providerWidth, measure(tr(c, "Model management"), 400)+managementRowChrome)
+		providerWidth = max(providerWidth, measure(tr(c, "Model management"), 400)+managementRowChrome, measure(tr(c, "Configure virtual routes"), 400)+managementRowChrome)
 	} else {
 		for _, choice := range a.picker.choices {
 			providerWidth = max(providerWidth, measure(tr(c, choice.label), 400)+modelRowChrome)
@@ -641,7 +641,7 @@ func (a *composerController) modelListPanel(c *ui.Context, budget, providerWidth
 	}
 	rowHeight := float32(32)
 	supplierHeight := design.Controls().ButtonHeight
-	leftHeight := min(float32(providerCount)*(supplierHeight+2)+supplierHeight+20, budget)
+	leftHeight := min(float32(providerCount)*(supplierHeight+2)+2*supplierHeight+20, budget)
 	if a.picker != nil {
 		leftHeight = min(float32(providerCount+len(a.picker.choices))*(supplierHeight+2)+20, budget)
 	}
@@ -697,7 +697,7 @@ func (a *composerController) modelListPanel(c *ui.Context, budget, providerWidth
 				}
 				for _, provider := range a.pickerProviders() {
 					if a.modelProviderOffered(provider) {
-						row := a.modelGroupButton(c, provider.ID, provider.Name)
+						row := a.modelGroupButton(c, provider.ID, a.pickerProviderName(provider))
 						if provider.ID == providerID {
 							activeProvider = row
 						}
@@ -708,10 +708,18 @@ func (a *composerController) modelListPanel(c *ui.Context, budget, providerWidth
 				return
 			}
 			ui.Box(c).FillWidth().Height(1).Margin(3, 0).Background(palette.Border)
-			designsystem.PromptChoice(c.Key("model-settings"), false).FillWidth().Label(tr(c, "Model management")).Children(func() {
-				icon(c, "settings", 14)
-				ui.Text(c, tr(c, "Model management")).SingleLine().MinWidth(0).Shrink(1)
-			}).OnClick(a.openModelSettings)
+			for _, action := range []struct {
+				key, label, glyph string
+				open              func()
+			}{
+				{"model-settings", "Model management", "settings", a.openModelSettings},
+				{"model-route-settings", "Configure virtual routes", "fork", func() { a.modelMenu, a.effortMenu = false, false; a.navigate("settings/Virtual routes") }},
+			} {
+				designsystem.PromptChoice(c.Key(action.key), false).FillWidth().Label(tr(c, action.label)).Children(func() {
+					icon(c, action.glyph, 14)
+					ui.Text(c, tr(c, action.label)).SingleLine().MinWidth(0).Shrink(1)
+				}).OnClick(action.open)
+			}
 		})
 	}
 	models := func() {
@@ -895,6 +903,13 @@ type modelRow struct {
 	provider contracts.Provider
 }
 
+func (a *composerController) pickerProviderName(p contracts.Provider) string {
+	if p.ID == contracts.VirtualRouteProviderID {
+		return a.t("Virtual routes")
+	}
+	return p.Name
+}
+
 func (a *composerController) modelRows() []modelRow {
 	var rows []modelRow
 	query := strings.ToLower(strings.TrimSpace(a.modelQuery))
@@ -915,7 +930,7 @@ func (a *composerController) modelRows() []modelRow {
 			}
 			matches := true
 			for _, word := range strings.Fields(query) {
-				if !strings.Contains(strings.ToLower(model.Label+" "+model.Description+" "+provider.Name), word) {
+				if !strings.Contains(strings.ToLower(model.Label+" "+model.Description+" "+a.pickerProviderName(provider)), word) {
 					matches = false
 					break
 				}

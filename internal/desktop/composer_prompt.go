@@ -459,9 +459,9 @@ func (a *App) promptPanel(c *ui.Context, anchor ui.Element, p composerSurfacePro
 		return
 	}
 	ui.PopoverBase(c, anchor, &s.open, func(panel ui.Element) {
-		panel.Bind(&s.panel)
+		panel.Key("prompt-picker").Bind(&s.panel)
 		budget := promptMenuHeight(c, panel, anchor)
-		designsystem.SelectPopup(c, panel).Key("prompt-picker").Width(min(float32(420), max(float32(160), anchor.Bounds().W))).MaxHeight(budget).
+		designsystem.SelectPopup(c, panel).Width(min(float32(420), max(float32(160), anchor.Bounds().W))).MaxHeight(budget).
 			AttachTo(anchor, ui.AnchorTopStart, ui.AnchorBottomStart).Margin(0, 0, 6, 0).SnapToWindow(8)
 		panel.Children(func() {
 			if len(s.choices) == 0 {
