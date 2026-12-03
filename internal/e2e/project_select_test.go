@@ -128,6 +128,45 @@ func TestDesktopLocalProjectSelectionMenu(t *testing.T) {
 			idle()
 			app.capture("project-menu-scrolled")
 			// Search uses the visible native text input and preserves fixed actions.
+			app.act("search", "setValue", "no-such-project")
+			app.await("project search shows a distinct no-match state", func() error {
+				tree, err := app.client.tree()
+				if err != nil {
+					return err
+				}
+				noMatch, noProjects := false, false
+				for _, node := range tree.Nodes {
+					noMatch = noMatch || node.Label == "没有结果"
+					noProjects = noProjects || node.Label == "未添加项目"
+				}
+				if !noMatch || noProjects {
+					return fmt.Errorf("no-match=%t no-projects=%t", noMatch, noProjects)
+				}
+				return nil
+			})
+			if err := app.client.call("input", map[string]any{"events": []map[string]any{{"type": "key", "key": "Escape"}}}, nil); err != nil {
+				t.Fatal(err)
+			}
+			app.await("Escape clears project search without closing the menu", func() error {
+				tree, err := app.client.tree()
+				if err != nil {
+					return err
+				}
+				search, err := tree.findKey("search")
+				if err != nil {
+					return err
+				}
+				if search.Value != "" || tree.Focus != search.ID {
+					return fmt.Errorf("search value=%q focus=%q want=%q", search.Value, tree.Focus, search.ID)
+				}
+				if _, err := tree.findKey("composer-project-menu"); err != nil {
+					return fmt.Errorf("project menu closed: %w", err)
+				}
+				if _, err := tree.findKey("composer-project-option:" + snapshot.Projects[0].ID); err != nil {
+					return fmt.Errorf("cleared search did not restore project rows: %w", err)
+				}
+				return nil
+			})
 			app.act("search", "setValue", "中文")
 			app.waitKey("composer-project-option:" + target.ID)
 			if after := app.waitKey("composer-project-new"); math.Abs(after.Bounds.Y-footer.Bounds.Y) > 1 {
@@ -140,6 +179,9 @@ func TestDesktopLocalProjectSelectionMenu(t *testing.T) {
 				node := app.waitKey("composer-project-picker")
 				if node.Label != "选择项目: 中文项目" {
 					return fmt.Errorf("project label=%q", node.Label)
+				}
+				if draft := app.waitKey("input"); draft.Value != "切换项目时保留草稿" {
+					return fmt.Errorf("draft=%q", draft.Value)
 				}
 				return nil
 			})
@@ -166,6 +208,55 @@ func TestDesktopLocalProjectSelectionMenu(t *testing.T) {
 			app.waitKey("project-picker-row:local")
 			idle()
 			app.capture("new-project-opened")
+		})
+	}
+}
+
+func TestDesktopLocalProjectSelectionMenuEmptyProfile(t *testing.T) {
+	for _, appearance := range []string{"light", "dark"} {
+		t.Run(appearance, func(t *testing.T) {
+			binary, artifacts := testPaths(t)
+			data := filepath.Join(artifacts, "profile")
+			app := startApp(t, binary, artifacts, "empty-select", data, "--local", "--appearance", appearance,
+				"--language", "zh-CN", "--width", "900", "--height", "800")
+			app.act("back-to-conversations", "press", "")
+			app.act("sidebar-new-conversation", "press", "")
+			app.act("composer-project-picker", "press", "")
+			app.waitKey("search")
+			app.await("empty project profile shows the no-projects state", func() error {
+				tree, err := app.client.tree()
+				if err != nil {
+					return err
+				}
+				noProjects, noMatch := false, false
+				for _, node := range tree.Nodes {
+					noProjects = noProjects || node.Label == "未添加项目"
+					noMatch = noMatch || node.Label == "没有结果"
+				}
+				if !noProjects || noMatch {
+					return fmt.Errorf("no-projects=%t no-match=%t", noProjects, noMatch)
+				}
+				if _, err := tree.findKey("composer-project-new"); err != nil {
+					return fmt.Errorf("new project action missing: %w", err)
+				}
+				if _, err := tree.findKey("composer-project-none"); err == nil {
+					return fmt.Errorf("no-project action should be hidden for an empty profile")
+				}
+				return nil
+			})
+			if err := app.client.call("input", map[string]any{"events": []map[string]any{{"type": "key", "key": "Escape"}}}, nil); err != nil {
+				t.Fatal(err)
+			}
+			app.await("Escape closes the empty project menu", func() error {
+				tree, err := app.client.tree()
+				if err != nil {
+					return err
+				}
+				if _, err := tree.findKey("composer-project-menu"); err == nil {
+					return fmt.Errorf("empty project menu remains open")
+				}
+				return nil
+			})
 		})
 	}
 }

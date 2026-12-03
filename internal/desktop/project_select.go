@@ -40,6 +40,12 @@ func (a *App) projectSelectRows() []contracts.Project {
 	return rows
 }
 
+func (a *App) clearProjectSelectSearch() {
+	a.projectSelect.query = ""
+	a.projectSelect.cursor, a.projectSelect.keyboard = 0, false
+	a.projectSelect.list.ScrollIntoView(0)
+}
+
 func (a *App) selectComposerProject(p contracts.Project) {
 	a.projectID, a.deviceID, a.branch = p.ID, p.DeviceID, p.Branch
 	a.projectMenu, a.branchMenu, a.deviceMenu = false, false, false
@@ -108,13 +114,22 @@ func (a *App) projectPopover(c *ui.Context, anchor ui.Element) {
 			a.projectSelect.cursor, a.projectSelect.keyboard = 0, false
 			a.projectSelect.list.ScrollIntoView(0)
 		}).OnTextKey(func(k ui.TextKey) bool {
+			if k.Key == ui.KeyEscape && k.Text() != "" {
+				k.SetText("")
+				a.clearProjectSelectSearch()
+				return true
+			}
 			a.projectSelect.query = k.Text()
 			return a.projectSelectKey(k.Key)
 		})
 		controlMenuDivider(c)
 		if len(rows) == 0 {
+			emptyLabel := "No results"
+			if len(a.state.Projects) == 0 {
+				emptyLabel = "No projects added"
+			}
 			ui.Box(c.Key("composer-project-empty")).FillWidth().Height(listHeight).Center().Children(func() {
-				ui.Text(c, tr(c, "No results")).TextColor(c.Theme().TextMuted)
+				ui.Text(c, tr(c, emptyLabel)).TextColor(c.Theme().TextMuted)
 			})
 		} else {
 			p := &a.projectSelect
