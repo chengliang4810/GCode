@@ -67,9 +67,13 @@ func (a *App) sessionInfo(c *ui.Context) {
 		a.infoRow(c, "project-default", a.projectNameFor(s.ProjectID))
 		agents := a.sessionAgents(s.ID)
 		adds, dels := a.sessionInfoProjection.additions, a.sessionInfoProjection.deletions
-		ui.ButtonBase(c.Key("session-info-branch-changes")).FillWidth().Padding(6, 9).Gap(8).Justify(ui.Start).Label(tr(c, "Branch changes")).OnClick(func() { a.setPanel(1, true); a.workspace.OpenSurface("changes") }).Children(func() {
-			icon(c, "git-branch", 16)
-			ui.Text(c, s.Branch).FontSize(design.TextSize(c, design.TextBase)).SingleLine().Grow(1)
+		label, glyph, action := s.Branch, "git-branch", "Branch changes"
+		if label == "" {
+			label, glyph, action = tr(c, "Changes"), "document", "Changes"
+		}
+		ui.ButtonBase(c.Key("session-info-branch-changes")).FillWidth().Padding(6, 9).Gap(8).Justify(ui.Start).Label(tr(c, action)).OnClick(func() { a.setPanel(1, true); a.workspace.OpenSurface("changes") }).Children(func() {
+			icon(c, glyph, 16)
+			ui.Text(c, label).FontSize(design.TextSize(c, design.TextBase)).SingleLine().Grow(1)
 			ui.Text(c, fmt.Sprintf(tr(c, "+%d"), adds)).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Readable(a.palette.Success))
 			ui.Text(c, fmt.Sprintf(tr(c, "−%d"), dels)).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Readable(a.palette.Danger))
 		})
@@ -220,7 +224,8 @@ func (a *App) sessionAgents(parentID string) []contracts.Session {
 			continue
 		}
 		for _, change := range a.state.Changes {
-			if change.ProjectID == session.ProjectID {
+			if (session.ProjectID != "" && change.ProjectID == session.ProjectID) ||
+				(session.ProjectID == "" && change.SessionID == session.ID) {
 				cached.additions += change.Additions
 				cached.deletions += change.Deletions
 			}

@@ -10,6 +10,41 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func TestSessionInfoWithoutBranchScopesChangesToSession(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		t.Run(fmt.Sprintf("dark=%v", dark), func(t *testing.T) {
+			a := testApp(t, "default")
+			a.palette = design.Palette("gcode-light", dark)
+			a.state.Sessions = []contracts.Session{{ID: "no-project"}, {ID: "other"}}
+			a.sessionID, a.route = "no-project", "chat"
+			a.state.Changes = []contracts.Change{
+				{SessionID: "no-project", Additions: 3, Deletions: 1},
+				{SessionID: "other", Additions: 61, Deletions: 9},
+				{Additions: 100},
+			}
+			a.expanded["session-info-user"], a.expanded["session-info"] = true, true
+			tt := ui.NewTester(func(c *ui.Context) {
+				c.SetTheme(a.palette.UI())
+				a.chatWidth = 900
+				a.sessionInfo(c)
+			}, 900, 700)
+			tt.Frame()
+			if !tt.HasText("Changes") || !tt.HasText("+3") || !tt.HasText("−1") {
+				t.Fatal("missing descriptive change label or session-specific counts")
+			}
+			if a.sessionInfoProjection.additions != 3 || a.sessionInfoProjection.deletions != 1 {
+				t.Fatal("unrelated projectless changes leaked into this session")
+			}
+			if err := tt.Click("Changes"); err != nil {
+				t.Fatal(err)
+			}
+			if a.workspace.ActiveKind() != "changes" {
+				t.Fatal("change summary no longer opens changes")
+			}
+		})
+	}
+}
+
 func TestSessionInfoOnlyAggregatesAgents(t *testing.T) {
 	for _, theme := range []string{"light", "dark"} {
 		for _, width := range []float32{900, 1600} {
