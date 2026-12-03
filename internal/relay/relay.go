@@ -94,6 +94,7 @@ type peer struct {
 	origin    string
 	conn      *wsConn
 	out       chan outFrame
+	drained   chan struct{}
 	queued    atomic.Int64
 	// closing is set before the closing frame is queued, so a late send cannot
 	// slip a payload in behind the close.
@@ -114,6 +115,7 @@ func newPeer(hub *Hub, id, role, hostID string, conn *wsConn, limits Limits) *pe
 		hostID:   hostID,
 		conn:     conn,
 		out:      make(chan outFrame, limits.MaxQueuedFrames),
+		drained:  make(chan struct{}, 1),
 		done:     make(chan struct{}),
 		finished: make(chan struct{}),
 	}
@@ -135,6 +137,10 @@ func (p *peer) run() {
 				return
 			}
 			p.queued.Add(-int64(len(frame.payload)))
+			select {
+			case p.drained <- struct{}{}:
+			default:
+			}
 			if err := p.conn.WriteMessage(frame.opcode, frame.payload); err != nil {
 				_ = p.conn.WriteClose(closeGoingAway, "write failed")
 				return
@@ -148,10 +154,51 @@ func (p *peer) run() {
 	}
 }
 
-// send queues one frame. It refuses to grow without bound: a peer that cannot
-// drain MaxQueuedBytes or MaxQueuedFrames is closed with 1013, because keeping
-// the bytes would cost the relay memory it does not need to hold.
+// send queues control traffic or traffic heading into the shared host socket.
+// These paths cannot wait on another writer.
 func (p *peer) send(opcode byte, payload []byte) bool {
+	return p.sendWithin(opcode, payload, 0)
+}
+
+// forwardToClient gives the client writer a brief chance to drain a burst from
+// the host. The queue limits still apply, and a stalled client has only a
+// short window to make room before the relay closes its stream.
+func (p *peer) forwardToClient(payload []byte) bool {
+	return p.sendWithin(opBinary, payload, 100*time.Millisecond)
+}
+
+func (p *peer) sendWithin(opcode byte, payload []byte, wait time.Duration) bool {
+	if len(payload) > p.hub.limits.MaxQueuedBytes {
+		p.close(closeTryAgainLater, CodeQueueOverflow)
+		return false
+	}
+	if p.trySend(opcode, payload) {
+		return true
+	}
+	if wait > 0 {
+		timer := time.NewTimer(wait)
+		defer timer.Stop()
+		for {
+			select {
+			case <-p.drained:
+				if p.trySend(opcode, payload) {
+					return true
+				}
+			case <-p.done:
+				return false
+			case <-p.finished:
+				return false
+			case <-timer.C:
+				p.close(closeTryAgainLater, CodeQueueOverflow)
+				return false
+			}
+		}
+	}
+	p.close(closeTryAgainLater, CodeQueueOverflow)
+	return false
+}
+
+func (p *peer) trySend(opcode byte, payload []byte) bool {
 	if p.closing.Load() {
 		return false
 	}
@@ -163,7 +210,6 @@ func (p *peer) send(opcode byte, payload []byte) bool {
 	total := p.queued.Add(int64(len(payload)))
 	if total > int64(p.hub.limits.MaxQueuedBytes) {
 		p.queued.Add(-int64(len(payload)))
-		p.close(closeTryAgainLater, CodeQueueOverflow)
 		return false
 	}
 	select {
@@ -171,7 +217,6 @@ func (p *peer) send(opcode byte, payload []byte) bool {
 		return true
 	default:
 		p.queued.Add(-int64(len(payload)))
-		p.close(closeTryAgainLater, CodeQueueOverflow)
 		return false
 	}
 }
@@ -317,7 +362,7 @@ func (h *Hub) serveHost(conn *wsConn, hostID string, grants []remote.RelayGrant)
 			continue
 		}
 		h.frames.Add(1)
-		if !client.send(opBinary, frame) {
+		if !client.forwardToClient(frame) {
 			// The client queue overflowed and closed itself; the host learns
 			// about it from the stream close notification.
 			continue

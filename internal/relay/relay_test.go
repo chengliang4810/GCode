@@ -455,6 +455,36 @@ func (c *captureConn) closeCode(t *testing.T) int {
 	return int(binary.BigEndian.Uint16(data[2:4]))
 }
 
+func TestPeerQueueAbsorbsBurstOfSmallTunnelFrames(t *testing.T) {
+	hub := NewHub(Limits{})
+	peer := newTestPeer(hub, &captureConn{})
+	// Small TLS records or flushed gzip chunks can produce well over 64
+	// WebSocket messages before the other socket drains the first burst.
+	for i := range 256 {
+		if !peer.send(opBinary, make([]byte, 1024)) {
+			t.Fatalf("frame %d closed the stream at only %d bytes", i, i*1024)
+		}
+	}
+}
+
+func TestForwardToClientWaitsForWriterToDrain(t *testing.T) {
+	hub := NewHub(Limits{MaxQueuedFrames: 1})
+	p := newTestPeer(hub, &captureConn{})
+	if !p.send(opBinary, []byte("first")) {
+		t.Fatal("first frame was not queued")
+	}
+	result := make(chan bool, 1)
+	go func() { result <- p.forwardToClient([]byte("second")) }()
+	go p.run()
+	defer func() {
+		p.close(closeNormal, "test complete")
+		<-p.finished
+	}()
+	if !<-result {
+		t.Fatal("a client draining its queue should receive the next frame")
+	}
+}
+
 // TestPeerQueueLimitsCloseSlowConsumers pins the two backpressure ceilings: a
 // peer that cannot drain its queue is closed rather than allowed to grow the
 // relay's memory. The close itself now travels through the queue when there is

@@ -25,8 +25,10 @@ import "gcode/internal/remote"
 const (
 	// MaxFrameBytes caps one forwarded message, stream prefix included.
 	MaxFrameBytes = 4 << 20
-	// MaxQueuedFrames caps the number of frames waiting for one peer.
-	MaxQueuedFrames = 64
+	// MaxQueuedFrames bounds queue entries independently of MaxQueuedBytes.
+	// TLS records from a compressed snapshot can arrive in bursts of hundreds
+	// of small frames while still fitting in the byte budget.
+	MaxQueuedFrames = 512
 	// MaxQueuedBytes caps the bytes waiting for one peer.
 	MaxQueuedBytes = 1 << 20
 	// MaxStreamsPerHost matches the protocol's maxStreamsPerDevice so a device
