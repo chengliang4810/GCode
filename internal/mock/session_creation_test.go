@@ -25,6 +25,9 @@ func TestCreateSessionRequestPersistsAndRetriesWithoutDuplicates(t *testing.T) {
 		t.Fatalf("one create made %d conversations", len(after.Sessions)-len(before.Sessions))
 	}
 	created := after.Sessions[0]
+	if !created.TitlePlaceholder {
+		t.Fatal("the mock exposed its list label as the conversation title")
+	}
 	if created.CreationRequestID != command.RequestID {
 		t.Fatal("the new row lost its request identity")
 	}

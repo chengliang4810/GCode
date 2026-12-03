@@ -130,8 +130,15 @@ func TestNamingUsesUserInputBeforeMainReplyWithReasoning(t *testing.T) {
 	if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
 		t.Fatal(err)
 	}
+	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create", ProjectID: project.ID}); err != nil {
+		t.Fatal(err)
+	}
+	created, err := core.Snapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := core.Execute(t.Context(), contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
-		ProjectID: project.ID, ModelID: "checks/unselected", Text: "这两个文件的内容都有啥",
+		SessionID: created.Sessions[0].ID, ModelID: "checks/unselected", Text: "这两个文件的内容都有啥",
 	}}); err != nil {
 		t.Fatal(err)
 	}

@@ -488,6 +488,7 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		session.CreationRequestID = command.RequestID
 		session.SideChat = side
 		session.Title = command.Name
+		session.TitlePlaceholder = false
 		session.Status = contracts.Idle
 		session.Pinned = false
 		session.PinOrder = 0
@@ -557,6 +558,7 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		if change.Title != nil {
 			e.cancelNamingLocked(session.ID)
 			session.Title = *change.Title
+			session.TitlePlaceholder = false
 		}
 		if change.Pinned != nil {
 			session.Pinned = *change.Pinned
@@ -953,7 +955,8 @@ func (e *Engine) automationOwnsRunLocked(record contracts.Run) bool {
 }
 
 func (e *Engine) newSessionLocked(projectID, title, rootID string) (contracts.Session, error) {
-	if title == "" {
+	placeholder := strings.TrimSpace(title) == ""
+	if placeholder {
 		title = "New conversation"
 	}
 	if rootID == "" {
@@ -1002,7 +1005,10 @@ func (e *Engine) newSessionLocked(projectID, title, rootID string) (contracts.Se
 		}
 	}
 	now := time.Now()
-	session := contracts.Session{ID: sessionID, StorageRootID: rootID, Title: title, ProjectID: projectID, CWD: cwd, DeviceID: "local", Status: contracts.Idle, CreatedAt: now, UpdatedAt: now}
+	session := contracts.Session{
+		ID: sessionID, StorageRootID: rootID, Title: title, TitlePlaceholder: placeholder,
+		ProjectID: projectID, CWD: cwd, DeviceID: "local", Status: contracts.Idle, CreatedAt: now, UpdatedAt: now,
+	}
 	if len(e.state.Models) > 0 {
 		session.ModelID = e.state.Models[0].ID
 	}

@@ -29,6 +29,42 @@ func conversationActionApp(t *testing.T) *app {
 	return a
 }
 
+func TestConversationHeadingShowsOnlyAnActualHostTitle(t *testing.T) {
+	for _, shape := range []struct {
+		name  string
+		width int
+		dark  bool
+	}{
+		{name: "narrow light", width: 320},
+		{name: "wide dark", width: 1050, dark: true},
+	} {
+		t.Run(shape.name, func(t *testing.T) {
+			a := conversationActionApp(t)
+			row := &a.link.mirror.state.Sessions[0]
+			row.Title = "New conversation"
+			row.TitlePlaceholder = true
+			tt := ui.NewTesterWith(func(c *ui.Context) { a.view(c) }, shape.width, 860, ui.TesterOptions{Dark: shape.dark})
+			tt.Frame()
+			if _, ok := tt.AccessByRole(ui.RoleHeading, row.Title); ok {
+				t.Fatal("the header showed the list placeholder")
+			}
+			if _, ok := tt.AccessByRole(ui.RoleButton, a.t("Conversation actions")); !ok {
+				t.Fatal("the conversation actions disappeared with the title")
+			}
+			row.Title, row.TitlePlaceholder = "Summarize the workspace", false
+			tt.Frame()
+			if _, ok := tt.AccessByRole(ui.RoleHeading, row.Title); !ok {
+				t.Fatalf("the header did not display the host title: %v", tt.Texts())
+			}
+			row.Title = "New conversation"
+			tt.Frame()
+			if _, ok := tt.AccessByRole(ui.RoleHeading, row.Title); !ok {
+				t.Fatal("the header hid an explicit title that matched the placeholder spelling")
+			}
+		})
+	}
+}
+
 func writeConversationActionShot(t *testing.T, tt *ui.Tester, name string) {
 	t.Helper()
 	dir := os.Getenv("GCODE_CONVERSATION_MENU_EVIDENCE_DIR")

@@ -35,9 +35,8 @@ type conversationPanelState struct {
 
 func (a *app) conversationHeader(c *ui.Context, k tokens, back bool) {
 	session, exists := a.link.session(a.openSession)
-	title, project := a.t("Conversation"), ""
+	project := ""
 	if exists {
-		title = sessionTitle(session)
 		project = a.link.conversationProjectName(session.ProjectID)
 	}
 	ui.Row(c).FillWidth().MinHeight(k.ChatHeaderHeight).Shrink(0).
@@ -46,7 +45,9 @@ func (a *app) conversationHeader(c *ui.Context, k tokens, back bool) {
 			barIcon(c.Key("conversation-back"), k, "alt-arrow-left", a.t("Back"), false, a.back)
 		}
 		ui.Column(c).Grow(1).Basis(0).MinWidth(0).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, title).FontSize(k.Title).FontWeight(600).MaxLines(1).Role(ui.RoleHeading).Level(1)
+			if !session.TitlePlaceholder && session.Title != "" {
+				ui.Text(c.Key("conversation-heading"), session.Title).FontSize(k.Title).FontWeight(600).MaxLines(1).Role(ui.RoleHeading).Level(1)
+			}
 			if project != "" {
 				ui.Text(c, project).FontSize(k.Caption).TextColor(k.Muted).MaxLines(1)
 			}
@@ -69,12 +70,16 @@ func (a *app) openConversationPanel(kind conversationPanel) {
 	if !ok {
 		return
 	}
+	title := session.Title
+	if session.TitlePlaceholder {
+		title = ""
+	}
 	a.chatPanel = conversationPanelState{
 		open:      true,
 		kind:      kind,
 		owner:     a.link,
 		sessionID: session.ID,
-		title:     sessionTitle(session),
+		title:     title,
 		panelID:   a.chatPanel.panelID + 1,
 	}
 	a.repaint()

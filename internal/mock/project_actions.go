@@ -49,6 +49,7 @@ func (s *Server) branchSessionLocked(c contracts.Command) error {
 	v.Goal = nil
 	v.CreatedAt = s.opts.Now().UTC()
 	v.UpdatedAt = v.CreatedAt
+	v.TitlePlaceholder = false
 	if c.Name != "" {
 		v.Title = c.Name
 	} else if v.SideChat {

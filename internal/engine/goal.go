@@ -112,7 +112,9 @@ func (e *Engine) goalCommandLocked(command contracts.Command) error {
 		}
 		message := model.Message{Role: "user", Text: prompt, UserInput: true, InputIDs: []string{initialInputID}}
 		e.appendTaskInputLocked(*session, message)
-		return e.startLocked(*session, command.RequestID)
+		start := *session
+		start.SetInitialTitle(session.Goal.Objective)
+		return e.startLocked(start, command.RequestID)
 	}
 	goal := session.Goal
 	if goal == nil || goal.ID != command.ID {
@@ -262,7 +264,7 @@ func (e *Engine) goalTextLocked(send contracts.SendRequest, checkout *checkoutRe
 		if checkout != nil {
 			rootID = checkout.storageRootID
 		}
-		session, err := e.newSessionLocked(send.ProjectID, string([]rune(input.Objective)[:min(48, len([]rune(input.Objective)))]), rootID)
+		session, err := e.newSessionLocked(send.ProjectID, "", rootID)
 		if err != nil {
 			return true, err
 		}

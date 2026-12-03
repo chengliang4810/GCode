@@ -73,6 +73,12 @@ an authoritative scoped snapshot. An expired cursor, oversized gap or restarted
 host skips replay and rebuilds from the snapshot; there is no cross-restart
 persistent event log.
 
+`Session.titlePlaceholder` marks a temporary list label for an unnamed conversation.
+An accepted first message with title text commits its initial title in the same
+run-start update. An initial goal uses its objective as the title. Explicit
+creation names and renames are actual titles, even if they match the list label.
+The mobile conversation heading only displays actual titles from the host.
+
 `SendRequest.requestId` correlates a new send with its `Run`; branch creation uses
 `Command.requestId` and `Session.creationRequestId`. A side chat forks a snapshot
 of the parent's model history and compacted context into a new, independently

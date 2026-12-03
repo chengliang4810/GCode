@@ -109,10 +109,6 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendRequest, checkout *ch
 			return errors.New("subagent sessions are read-only")
 		}
 	} else {
-		title := []rune(strings.TrimSpace(contracts.DisplayPrompt(send.Text)))
-		if len(title) > 48 {
-			title = title[:48]
-		}
 		rootID := ""
 		if checkout != nil {
 			rootID = checkout.storageRootID
@@ -126,7 +122,7 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendRequest, checkout *ch
 			}
 		}
 		var err error
-		session, err = e.newSessionLocked(send.ProjectID, string(title), rootID)
+		session, err = e.newSessionLocked(send.ProjectID, "", rootID)
 		if err != nil {
 			return err
 		}
@@ -227,13 +223,14 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendRequest, checkout *ch
 			return err
 		}
 	}
+	initialTitle := session.SetInitialTitle(contracts.DisplayPrompt(send.Text))
 	if err := e.startLocked(session, send.RequestID); err != nil {
 		return err
 	}
 	if checkout != nil {
 		checkout.accepted = true
 	}
-	if created {
+	if initialTitle {
 		e.startNamingLocked(session, send.Text)
 	}
 	return nil
@@ -389,6 +386,9 @@ func (e *Engine) startRunWithModelLocked(
 	index := e.sessionIndex(session.ID)
 	priorSession := e.state.Sessions[index]
 	priorSession.Goal = priorSession.Goal.Clone()
+	// Commit the initial title in the same transaction as the accepted turn.
+	e.state.Sessions[index].Title = session.Title
+	e.state.Sessions[index].TitlePlaceholder = session.TitlePlaceholder
 	e.state.Sessions[index].CWD = session.CWD
 	e.state.Sessions[index].Branch = session.Branch
 	e.state.Sessions[index].WorktreeID = session.WorktreeID

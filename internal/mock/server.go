@@ -471,7 +471,7 @@ func (s *Server) Execute(ctx context.Context, c contracts.Command) error {
 		_, err := s.Retry(ctx, c.SessionID)
 		return err
 	case "session.create":
-		_, err := s.CreateSession(ctx, c.ProjectID, c.RequestID)
+		_, err := s.createSession(ctx, c.ProjectID, c.RequestID, c.Name)
 		return err
 	case "session.update":
 		if c.Session == nil {

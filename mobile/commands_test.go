@@ -128,6 +128,18 @@ func TestCreatingAConversationFromThePhoneOpensIt(t *testing.T) {
 	if got := phone.transcript(id); len(got) != 0 {
 		t.Fatalf("a new conversation shows %d messages", len(got))
 	}
+	session, ok := phone.session(id)
+	if !ok || !session.TitlePlaceholder {
+		t.Fatalf("the projected conversation should still have a placeholder: %+v", session)
+	}
+	const title = "Summarize the workspace"
+	if err := phone.send(ctx, id, title, session); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 5*time.Second, "the host's first-message title", func() bool {
+		row, ok := phone.session(id)
+		return ok && row.Title == title && !row.TitlePlaceholder
+	})
 }
 
 // 两次新建不是同一条：手机的入口每次给一个新的请求号，宿主建两条会话。

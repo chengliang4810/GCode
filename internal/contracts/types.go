@@ -3,6 +3,7 @@ package contracts
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"gcode/internal/model"
@@ -174,6 +175,24 @@ type Session struct {
 	// for this session. Activation is one way: compacting the conversation
 	// does not take it away.
 	WorkflowActivated bool `json:"workflowActivated,omitempty"`
+	// TitlePlaceholder marks the list label of an unnamed conversation. It is
+	// cleared when the host accepts an initial title or the user names it.
+	TitlePlaceholder bool `json:"titlePlaceholder,omitempty"`
+}
+
+// SetInitialTitle replaces an unnamed conversation's list label with up to 48
+// characters of display text. An explicit or previously generated title wins.
+func (s *Session) SetInitialTitle(text string) bool {
+	if !s.TitlePlaceholder {
+		return false
+	}
+	title := []rune(strings.TrimSpace(text))
+	if len(title) == 0 {
+		return false
+	}
+	s.Title = string(title[:min(48, len(title))])
+	s.TitlePlaceholder = false
+	return true
 }
 
 // TopLevel reports whether the session is a conversation the user started on

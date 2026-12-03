@@ -22,7 +22,7 @@ func (s *Server) sessionIndexLocked(id string) int {
 	return -1
 }
 
-func (s *Server) CreateSession(ctx context.Context, projectID, requestID string) (contracts.Session, error) {
+func (s *Server) createSession(ctx context.Context, projectID, requestID, title string) (contracts.Session, error) {
 	if err := ctx.Err(); err != nil {
 		return contracts.Session{}, err
 	}
@@ -58,7 +58,14 @@ func (s *Server) CreateSession(ctx context.Context, projectID, requestID string)
 		}
 	}
 	now := s.opts.Now().UTC()
-	v := contracts.Session{ID: s.idLocked("session"), Title: "New session", ProjectID: projectID, DeviceID: project.DeviceID, CWD: project.Path, ModelID: "claude-opus-4-6", Branch: project.Branch, Status: contracts.Idle, CreatedAt: now, UpdatedAt: now, ReasoningLevel: "High", CreationRequestID: requestID}
+	placeholder := strings.TrimSpace(title) == ""
+	if placeholder {
+		title = "New session"
+	}
+	v := contracts.Session{ID: s.idLocked("session"), Title: title, TitlePlaceholder: placeholder,
+		ProjectID: projectID, DeviceID: project.DeviceID, CWD: project.Path, ModelID: "claude-opus-4-6",
+		Branch: project.Branch, Status: contracts.Idle, CreatedAt: now, UpdatedAt: now,
+		ReasoningLevel: "High", CreationRequestID: requestID}
 	if v.DeviceID == "" {
 		v.DeviceID = "local"
 	}
@@ -185,6 +192,7 @@ func (s *Server) UpdateSession(ctx context.Context, u contracts.SessionUpdate) e
 	v := &s.state.Sessions[i]
 	if u.Title != nil {
 		v.Title = strings.TrimSpace(*u.Title)
+		v.TitlePlaceholder = false
 	}
 	if u.Pinned != nil {
 		v.Pinned = *u.Pinned
@@ -482,7 +490,8 @@ func (s *Server) Send(ctx context.Context, req contracts.SendRequest) (contracts
 			return contracts.Run{}, err
 		}
 		v := resolved
-		v.Title, v.ModelID, v.Status = "New session", "claude-opus-4-6", contracts.Idle
+		v.Title, v.TitlePlaceholder = "New session", true
+		v.ModelID, v.Status = "claude-opus-4-6", contracts.Idle
 		v.CreatedAt, v.UpdatedAt, v.ReasoningLevel = now, now, "High"
 		s.state.Sessions = append([]contracts.Session{v}, s.state.Sessions...)
 		s.state.Messages[v.ID] = []contracts.Message{}
@@ -589,12 +598,8 @@ func (s *Server) startContinuationLocked(i int, req contracts.SendRequest, addUs
 			}
 		}
 	}
-	if session.Title == "New session" && req.Text != "" {
-		title := []rune(req.Text)
-		if len(title) > 56 {
-			title = append(title[:55], '…')
-		}
-		session.Title = string(title)
+	if addUser {
+		session.SetInitialTitle(contracts.DisplayPrompt(req.Text))
 	}
 	session.Status = contracts.Working
 	session.UpdatedAt = now
