@@ -96,13 +96,20 @@ func TestTitlebarKeepsConversationTitleVisibleWithLongDeviceName(t *testing.T) {
 	a.state.Settings.Appearance.ReduceMotion = true
 	a.sidebar, a.right, a.files, a.captionButtons = false, true, false, true
 	a.rightWidth = 520
-	tt := ui.NewTester(a.View, 900, 600)
+	tt := ui.NewTester(a.View, 1600, 600)
 	a.workspace.OpenSurface("changes")
+	tt.Frame()
+	// The same title has a different natural width on each platform.
+	fullTitle, found := tt.Find(title)
+	if !found || fullTitle.W <= 0 {
+		t.Fatal("unconstrained conversation title missing")
+	}
+	tt.SetSize(900, 600)
 	tt.Frame()
 	name, found := tt.Find(title)
 	host, available := tt.Find("~ @ " + device)
-	if !found || !available || name.W < 125 || host.W > 140 || host.W <= 0 || host.X < name.X+name.W {
-		t.Fatalf("conversation title and source device overlap or crowd the title: name=%+v device=%+v", name, host)
+	if !found || !available || name.W+.5 < fullTitle.W || host.W > 140 || host.W <= 0 || host.X < name.X+name.W {
+		t.Fatalf("conversation title and source device overlap or crowd the title: name=%+v full width=%v device=%+v", name, fullTitle.W, host)
 	}
 	tt.Move(host.X+host.W/2, host.Y+host.H/2)
 	tt.Advance(time.Second)
