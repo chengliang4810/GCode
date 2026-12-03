@@ -3,6 +3,8 @@ package engine
 import (
 	"context"
 	"errors"
+	"slices"
+	"strings"
 	"time"
 
 	"gcode/internal/contracts"
@@ -65,6 +67,10 @@ func (e *Engine) startModelFetchLocked(providerID string) error {
 			fetch.Error = modelFetchError(callErr)
 		} else {
 			fetch.State = "ready"
+			// Upstreams may echo credentials in successful responses as well as errors.
+			if provider.APIKey != "" {
+				models = slices.DeleteFunc(models, func(id string) bool { return strings.Contains(id, provider.APIKey) })
+			}
 			fetch.Models = models
 			if len(models) == 0 {
 				fetch.Error = "The provider returned no models."

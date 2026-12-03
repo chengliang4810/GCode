@@ -3,6 +3,7 @@ package remote
 
 import (
 	"compress/gzip"
+	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -60,6 +61,7 @@ func (s Server) Handler() (http.Handler, error) {
 	s.gitHistoryHandlers(mux)
 	s.terminalHandlers(mux)
 	s.providerKeyHandlers(mux)
+	s.providerConfigurationHandlers(mux)
 	s.providerLogoHandlers(mux)
 	s.modelMetadataHandlers(mux)
 	s.trajectoryHandlers(mux)
@@ -306,6 +308,9 @@ func (s Server) authorize(mux *http.ServeMux) http.Handler {
 		if !Allows(device.Scope, need) {
 			ScopeDenied(w)
 			return
+		}
+		if pattern == "POST /v1/commands" || pattern == "GET /v1/provider-configurations" {
+			r = r.WithContext(context.WithValue(r.Context(), deviceScopeKey{}, device.Scope))
 		}
 		mux.ServeHTTP(w, r)
 	})

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -231,6 +232,15 @@ func (s Server) commandHandler(ledger *idempotencyLedger, receipts *receiptHub) 
 			return
 		}
 		command := submission.Command
+		if strings.HasPrefix(command.Kind, "provider.") {
+			if !Allows(requestDeviceScope(r), ScopeAdmin) {
+				ScopeDenied(w)
+				return
+			}
+			if command.Provider != nil {
+				command.Provider.Remote = true
+			}
+		}
 		digest, err := commandDigest(command)
 		if err != nil {
 			writeJSONStatus(w, http.StatusBadRequest, commandRejection{Error: "invalid-command"})

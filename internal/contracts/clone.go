@@ -5,8 +5,6 @@ import (
 	"slices"
 	"sync/atomic"
 	"time"
-
-	"gcode/internal/model"
 )
 
 // CloneSnapshot deliberately shares only immutable strings and time values.
@@ -40,12 +38,7 @@ func CloneSnapshot(v Snapshot) Snapshot {
 		v.Runtime = &info
 	}
 	v.VirtualRoutes = CloneVirtualRoutes(v.VirtualRoutes)
-	v.CustomProviders = slices.Clone(v.CustomProviders)
-	for i := range v.CustomProviders {
-		v.CustomProviders[i].Provider = model.CloneProvider(v.CustomProviders[i].Provider)
-		v.CustomProviders[i].ModelChecks = CloneModelChecks(v.CustomProviders[i].ModelChecks)
-		v.CustomProviders[i].ModelFetch = CloneModelFetch(v.CustomProviders[i].ModelFetch)
-	}
+	v.CustomProviders = CloneProviderConfigurations(v.CustomProviders)
 	v.Integrations = cloneIntegrations(v.Integrations)
 	v.ThemeLibrary = slices.Clone(v.ThemeLibrary)
 	for i := range v.ThemeLibrary {

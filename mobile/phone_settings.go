@@ -29,6 +29,7 @@ const (
 	panelFont
 	panelSecurity
 	panelAbout
+	panelModels
 )
 
 type phoneUI struct {
@@ -42,6 +43,7 @@ type phoneUI struct {
 	prefsRev      atomic.Uint64
 	pairingNotice string
 	updates       phoneUpdateUI
+	models        *modelManagement
 }
 
 type phonePreferences struct {
@@ -255,6 +257,11 @@ func (a *app) settingsView(c *ui.Context) {
 					}
 				})
 			})
+			card(c, k, func() {
+				cardRow(c.Key("model-management"), k, cardRowOptions{
+					Glyph: icon("bot"), Label: a.t("Model management"), Chevron: true, OnClick: a.openModelManagement,
+				})
+			})
 			a.aboutCard(c, k)
 			if a.notice != "" {
 				cardNote(c, k, a.notice, k.Muted)
@@ -313,6 +320,8 @@ func (a *app) panelTitle() string {
 		return a.t("Text size")
 	case panelAbout:
 		return a.t("About this app")
+	case panelModels:
+		return a.modelManagementTitle()
 	default:
 		return a.t("Security")
 	}
@@ -321,6 +330,7 @@ func (a *app) panelTitle() string {
 func (a *app) phoneSheet(c *ui.Context, k tokens) {
 	if !a.phone.panelOpen {
 		a.phone.pairingNotice = ""
+		a.closeModelManagement()
 	}
 	title := a.panelTitle()
 	_, height := c.Size()
@@ -330,13 +340,14 @@ func (a *app) phoneSheet(c *ui.Context, k tokens) {
 		panel.Label(title).Absolute().Left(0).Right(0).Bottom(0).Height(height*0.7).
 			Background(k.Page).Radius(k.CardRadius, k.CardRadius, 0, 0)
 		ui.Column(c).Fill().Padding(0, 0, min(safeBottom, height*0.25), 0).Children(func() {
-			phoneBar(c, k, barOptions{Title: title, Trailing: func() {
+			phoneBar(c, k, barOptions{Title: title, Leading: a.modelManagementBack(c, k), Trailing: func() {
 				barEntry(c, k, barEntryOptions{Label: a.t("Done"), OnClick: func() {
 					if a.phone.panel == panelPair {
 						a.closePairingPanel()
 						return
 					}
 					a.phone.panelOpen = false
+					a.closeModelManagement()
 				}})
 			}})
 			ui.Scroll(c.Key(a.phone.panel)).FillWidth().Grow(1).Basis(0).MinHeight(0).Children(func() {
@@ -346,6 +357,9 @@ func (a *app) phoneSheet(c *ui.Context, k tokens) {
 			})
 		})
 	})
+	if a.phone.panelOpen && a.phone.panel == panelModels {
+		a.modelManagementEditor(c, k)
+	}
 }
 
 func (a *app) phoneSheetContent(c *ui.Context, k tokens) {
@@ -396,6 +410,8 @@ func (a *app) phoneSheetContent(c *ui.Context, k tokens) {
 			cardRow(c, k, cardRowOptions{Glyph: icon("security-lock"), Label: a.t("End-to-end encryption")})
 			cardNote(c, k, a.t("The relay forwards encrypted bytes. Your computer decrypts the connection."), k.Muted)
 		})
+	case panelModels:
+		a.modelManagementContent(c, k)
 	case panelAbout:
 		card(c, k, func() {
 			cardRow(c.Key("current-version"), k, cardRowOptions{Glyph: icon("info-circle"), Label: a.t("Current version"), Value: appVersion()})

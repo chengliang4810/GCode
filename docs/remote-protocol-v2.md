@@ -927,7 +927,8 @@ D-2=桌面可监听（开关默认关闭）、D-3=取消静态共享 token、D-4
 | `/v1/model-trajectory` | GET | read | 现状 |
 | `/v1/application-usage` | GET | read | 现状 |
 | `/v1/workflow-journal` | GET | read | 现状 |
-| `/v1/provider-key/reveal` | POST | admin | 现状 |
+| `/v1/provider-configurations` | GET | read | 读取供应商及模型配置、测试结果和当前设备管理权限。只给出密钥是否已保存 |
+| `/v1/provider-key/reveal` | POST | admin | 桌面显式查看凭据时调用 |
 | `/v1/provider-logo` | POST | admin（抓取外网） | 现状 |
 | `/v1/terminals/{id}/stream` | GET | read | 现状 |
 | `/v1/terminals/{id}/input` | POST | control | 现状 |

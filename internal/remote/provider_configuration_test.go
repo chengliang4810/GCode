@@ -1,0 +1,142 @@
+package remote
+
+import (
+	"crypto/rand"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"gcode/internal/contracts"
+	"gcode/internal/engine"
+	"gcode/internal/model"
+	"gcode/internal/storage"
+)
+
+func TestRemoteProviderConfigurationLifecycle(t *testing.T) {
+	key := rand.Text()
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+key {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		switch r.URL.Path {
+		case "/v1/models":
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": []map[string]string{{"id": "selected/model"}, {"id": key}}})
+		case "/v1/chat/completions":
+			w.Header().Set("Content-Type", "text/event-stream")
+			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"OK\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer upstream.Close()
+	store, err := storage.Open(storage.Options{Home: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	core, err := engine.Open(engine.Options{Storage: store})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer core.Close()
+	devices, adminToken := testPairedDevices(t, ScopeAdmin)
+	controlToken := testDeviceToken(t, devices, ScopeControl)
+	handler, err := (Server{Core: core, Devices: devices}).Handler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := httptest.NewTLSServer(handler)
+	defer host.Close()
+	clientFor := func(token string) *Client {
+		t.Helper()
+		client, err := NewClient(host.URL, token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		client.http = &http.Client{Transport: protocolTransport{next: host.Client().Transport}}
+		t.Cleanup(func() { _ = client.Close() })
+		return client
+	}
+	admin, control := clientFor(adminToken), clientFor(controlToken)
+	ctx := t.Context()
+	config := model.Provider{ID: "parity", Name: "Fixture", Protocol: model.Chat, BaseURL: upstream.URL + "/v1", APIKey: key}
+	version := ""
+	save := func(p model.Provider, preserve bool, client *Client) error {
+		return client.Execute(ctx, contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{
+			Provider: p, PreserveKey: preserve, BaseVersion: &version,
+		}})
+	}
+	if err := save(config, false, admin); err != nil {
+		t.Fatal(err)
+	}
+	read := func(client *Client, wantManage bool) contracts.ProviderConfiguration {
+		t.Helper()
+		result, err := client.ProviderConfigurations(ctx)
+		if err != nil || result.CanManage != wantManage || len(result.Providers) != 1 {
+			t.Fatalf("unexpected management access or provider count, error = %v", err)
+		}
+		encoded, err := json.Marshal(result)
+		if err != nil || strings.Contains(string(encoded), key) || !result.Providers[0].HasAPIKey {
+			t.Fatal("provider projection exposed a credential or omitted its presence")
+		}
+		return result.Providers[0]
+	}
+	before := read(control, false)
+	read(admin, true)
+	config = before.Provider
+	version = contracts.ProviderConfigurationVersion(config, before.HasAPIKey)
+	config.Models = []model.Model{{ID: "selected/model", ReasoningLevels: []string{"low", "high"}}}
+	if err := save(config, true, control); err == nil || !strings.Contains(err.Error(), "HTTP 403") {
+		t.Fatalf("control device could edit provider: %v", err)
+	}
+	if err := save(config, true, admin); err != nil {
+		t.Fatal(err)
+	}
+	if err := save(config, true, admin); err == nil || !strings.Contains(err.Error(), contracts.ErrProviderConfigurationChanged.Error()) {
+		t.Fatalf("stale editor did not fail with provider conflict: %v", err)
+	}
+	version = contracts.ProviderConfigurationVersion(config, true)
+	moved := config
+	moved.BaseURL += "/different"
+	if err := save(moved, true, admin); err == nil {
+		t.Fatal("host allowed the saved key to follow a changed endpoint")
+	}
+	for _, command := range []contracts.Command{{Kind: "provider.test", ID: "parity/selected/model"}, {Kind: "provider.models.fetch", ID: "parity"}} {
+		if err := admin.Execute(ctx, command); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		current := read(admin, true)
+		if current.ModelFetch != nil && current.ModelFetch.State == "ready" && len(current.ModelChecks) == 1 && current.ModelChecks[0].State == "ready" {
+			if !slices.Equal(current.ModelFetch.Models, []string{"selected/model"}) {
+				t.Fatal("unexpected fetched model list")
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("upstream fetch or model connection test did not finish successfully")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	config.Models = nil
+	if err := save(config, true, admin); err != nil {
+		t.Fatal(err)
+	}
+	if len(read(admin, true).Provider.Models) != 0 {
+		t.Fatal("removed model remains configured")
+	}
+	if err := admin.Execute(ctx, contracts.Command{Kind: "provider.delete", ID: config.ID}); err != nil {
+		t.Fatal(err)
+	}
+	result, err := admin.ProviderConfigurations(ctx)
+	if err != nil || len(result.Providers) != 0 {
+		t.Fatalf("provider deletion did not settle: %v", err)
+	}
+}

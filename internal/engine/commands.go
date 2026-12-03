@@ -340,8 +340,23 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 				break
 			}
 		}
+		if expected := command.Provider.BaseVersion; expected != nil {
+			currentVersion := ""
+			if index >= 0 {
+				current := e.providers[index]
+				currentVersion = contracts.ProviderConfigurationVersion(current, current.APIKey != "")
+			}
+			if *expected != currentVersion {
+				return contracts.ErrProviderConfigurationChanged
+			}
+		}
 		if index >= 0 && command.Provider.PreserveKey {
-			config.APIKey = e.providers[index].APIKey
+			current := e.providers[index]
+			if command.Provider.Remote && current.APIKey != "" &&
+				(current.BaseURL != config.BaseURL || current.Protocol != config.Protocol) {
+				return errors.New("replace or remove the saved API key before changing the provider address or protocol")
+			}
+			config.APIKey = current.APIKey
 		}
 		if index < 0 {
 			e.providers = append(e.providers, config)

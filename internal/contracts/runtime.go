@@ -24,6 +24,11 @@ type ProviderConfiguration struct {
 type ProviderInput struct {
 	Provider    model.Provider `json:"provider"`
 	PreserveKey bool           `json:"preserveKey"`
+	// BaseVersion protects a remote editor from replacing a concurrently changed
+	// provider. An empty version requires a new provider ID.
+	BaseVersion *string `json:"baseVersion,omitempty"`
+	// Remote is set at the host boundary, never accepted on the wire.
+	Remote bool `json:"-"`
 }
 
 // ProviderKeyService reveals a saved credential to one explicit user action.

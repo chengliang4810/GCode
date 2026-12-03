@@ -33,6 +33,7 @@ func (c Command) Clone() Command {
 	c.Checkout = copyPointer(c.Checkout)
 	if c.Provider != nil {
 		c.Provider.Provider = model.CloneProvider(c.Provider.Provider)
+		c.Provider.BaseVersion = copyPointer(c.Provider.BaseVersion)
 	}
 	c.ProjectCreate = copyPointer(c.ProjectCreate)
 	c.Integration = copyPointer(c.Integration)
