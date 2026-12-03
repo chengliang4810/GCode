@@ -7,6 +7,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -164,7 +165,7 @@ func (s *State) historyView(c *ui.Context) {
 				ui.Text(c, tr(c, "History")).FontWeight(500)
 			}
 			ui.Spacer(c)
-			ui.Button(c.Key("history-refresh"), tr(c, "Refresh")).Disabled(s.gitHistory.loading).OnClick(func() { s.refreshGitHistory(true) })
+			designsystem.TextButton(c.Key("history-refresh"), tr(c, "Refresh"), designsystem.ButtonPlain).Disabled(s.gitHistory.loading).OnClick(func() { s.refreshGitHistory(true) })
 			ui.TextInputBase(c, &s.historySearch).Label(tr(c, "Search commits")).Placeholder(tr(c, "Search commits")).
 				Width(196).MinWidth(0).Shrink(1).Padding(5, 8).Radius(6).Background(p.Input)
 		})
@@ -257,8 +258,8 @@ func (s *State) historyView(c *ui.Context) {
 			})
 			ui.Text(c, tr(c, "Parents: ")+tr(c, strings.Join(commit.Parents, ", "))).FontSize(design.TextSize(c, design.TextSmall)).Selectable()
 			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-				ui.Button(c, tr(c, "Copy SHA")).OnClick(func() { c.Services().WriteClipboard(commit.SHA) })
-				ui.Button(c, tr(c, "Close")).OnClick(func() { s.commitOpen = false })
+				designsystem.TextButton(c, tr(c, "Copy SHA"), designsystem.ButtonPlain).OnClick(func() { c.Services().WriteClipboard(commit.SHA) })
+				designsystem.TextButton(c, tr(c, "Close"), designsystem.ButtonPlain).OnClick(func() { s.commitOpen = false })
 			})
 		}
 	})

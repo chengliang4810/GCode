@@ -12,6 +12,7 @@ import (
 	"gcode/internal/assets"
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"gcode/internal/linktarget"
 
 	"github.com/egoist/mygo"
@@ -401,7 +402,7 @@ func (s *State) browserView(c *ui.Context, id string) {
 		ui.Column(c).Grow(1).FillWidth().Center().Gap(12).Children(func() {
 			ui.Text(c, tr(c, "This page could not be loaded.")).FontSize(design.TextSize(c, design.TextLarge))
 			ui.Text(c, b.data.Error).TextColor(p.Muted).MaxWidth(400)
-			ui.Button(c, tr(c, "Try again")).OnClick(func() { s.navigateBrowser(b) })
+			designsystem.TextButton(c, tr(c, "Try again"), designsystem.ButtonPlain).OnClick(func() { s.navigateBrowser(b) })
 		})
 		return
 	}

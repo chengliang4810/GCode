@@ -6,6 +6,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -152,8 +153,8 @@ func (s *State) fileActionDialog(c *ui.Context) {
 			dismiss = "Close"
 		}
 		ui.Row(c).Gap(8).Margin(16, 0, 0, 0).Justify(ui.End).Children(func() {
-			ui.Button(c, tr(c, dismiss)).OnClick(func() { s.fileActionOpen = false })
-			ui.PrimaryButton(c, tr(c, button)).Disabled(pending || s.fileAction != "delete" && strings.TrimSpace(s.fileActionName) == "").OnClick(s.performFileAction)
+			designsystem.TextButton(c, tr(c, dismiss), designsystem.ButtonPlain).OnClick(func() { s.fileActionOpen = false })
+			designsystem.TextButton(c, tr(c, button), designsystem.ButtonPrimary).Disabled(pending || s.fileAction != "delete" && strings.TrimSpace(s.fileActionName) == "").OnClick(s.performFileAction)
 		})
 	})
 }

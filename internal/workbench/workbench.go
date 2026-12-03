@@ -14,6 +14,7 @@ import (
 	"gcode/internal/assets"
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"gcode/internal/filepreview"
 	"gcode/internal/linktarget"
 	"gcode/internal/linkui"
@@ -767,7 +768,7 @@ func (s *State) view(c *ui.Context, ownTabs bool, top float32) {
 }
 
 func (s *State) iconButton(c *ui.Context, icon, label string, action func()) {
-	ui.ButtonBase(c).Label(tr(c, label)).Size(24, 24).Radius(6).Tooltip(tr(c, label)).OnClick(action).Children(func() { ui.Icon(c, assets.Icon(icon)).Size(16, 16) })
+	designsystem.InlineIconButton(c, tr(c, label)).OnClick(action).Children(func() { ui.Icon(c, assets.Icon(icon)).Size(design.Controls().IconSize, design.Controls().IconSize) })
 }
 
 func (s *State) picker(c *ui.Context) {
@@ -847,7 +848,7 @@ func (s *State) filesView(c *ui.Context, host string, controls *fileExplorerCont
 		ui.Row(c).Height(38).Padding(0, 8).Gap(4).AlignItems(ui.Center).BorderWidth(1, 0, 1, 0).BorderColor(p.Border).Background(p.Shell).Children(func() {
 			ui.Row(c).Grow(1).Height(24).Padding(0, 8).Gap(6).AlignItems(ui.Center).Radius(6).Background(sourceInk(p.Dark, .035)).Children(func() {
 				ui.Icon(c, assets.Icon("magnifer")).Size(12, 12).TextColor(p.Faint)
-				input := ui.TextInputBase(c, &s.fileSearch).Bind(&controls.input).Placeholder(tr(c, "Search files")).Label(tr(c, "Search files")).Grow(1).FontSize(design.TextSize(c, design.TextBase)).OnChange(s.refreshFileSearch).OnShortcut(0, ui.KeyEscape, func() { s.clearFileSearch(); controls.tree.Focus() })
+				input := designsystem.SearchInput(c, &s.fileSearch).Bind(&controls.input).Placeholder(tr(c, "Search files")).Label(tr(c, "Search files")).OnChange(s.refreshFileSearch).OnShortcut(0, ui.KeyEscape, func() { s.clearFileSearch(); controls.tree.Focus() })
 				input.OnShortcut(0, ui.KeyDown, func() { s.moveFileSearch(1, controls) }).OnShortcut(0, ui.KeyUp, func() { s.moveFileSearch(-1, controls) }).OnSubmit(s.activateFileSearch)
 			})
 			icon, label := "eye-closed", "Show all files (even hidden)"
@@ -983,14 +984,14 @@ func (s *State) fileView(c *ui.Context, id string) {
 			if d.checkingFile {
 				label = "Reading file…"
 			}
-			ui.Button(c, tr(c, label)).Shrink(0).Disabled(d.checkingFile).OnClick(func() { s.checkFileVersion(d) })
+			designsystem.TextButton(c, tr(c, label), designsystem.ButtonPlain).Shrink(0).Disabled(d.checkingFile).OnClick(func() { s.checkFileVersion(d) })
 		})
 	}
 	canReload := d.conflict != nil && d.conflict.Loaded && !d.deleted
 	if d.conflict != nil && !d.deleted {
 		ui.Row(c).Padding(8, 12).Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, tr(c, "This file changed since it was opened.")).TextColor(p.Readable(p.Warning)).Grow(1).MinWidth(0).Wrap()
-			ui.Button(c, tr(c, "Reload…")).Shrink(0).Disabled(!canReload).OnClick(func() { d.reloadOpen = true })
+			designsystem.TextButton(c, tr(c, "Reload…"), designsystem.ButtonPlain).Shrink(0).Disabled(!canReload).OnClick(func() { d.reloadOpen = true })
 		})
 	}
 	if canReload {
@@ -1172,8 +1173,8 @@ func (s *State) reloadConfirmation(c *ui.Context, d *document) {
 		ui.Text(c, title).FillWidth().Wrap().FontSize(design.TextSize(c, design.TextXL)).FontWeight(600)
 		ui.Text(c, fmt.Sprintf(tr(c, "Reloading %s will discard your unsaved changes."), d.file.Name)).FillWidth().Wrap().TextColor(p.Muted)
 		ui.Row(c).FillWidth().Wrap().Gap(8).Justify(ui.End).Children(func() {
-			ui.Button(c, tr(c, "Cancel")).AutoFocus().OnClick(func() { d.reloadOpen = false })
-			ui.Button(c, tr(c, "Discard and reload")).OnClick(func() {
+			designsystem.TextButton(c, tr(c, "Cancel"), designsystem.ButtonPlain).AutoFocus().OnClick(func() { d.reloadOpen = false })
+			designsystem.TextButton(c, tr(c, "Discard and reload"), designsystem.ButtonPlain).OnClick(func() {
 				d.file = *d.conflict
 				d.editor.Buffer.Reset(d.file.Content)
 				d.conflict, d.reloadOpen, d.closeAfterSave = nil, false, false
@@ -1208,12 +1209,12 @@ func (s *State) closeConfirmation(c *ui.Context) {
 		ui.TooltipWhenTruncated(name, name, title)
 		ui.Text(c, tr(c, "Your changes will be lost if you close without saving.")).FillWidth().Wrap().TextColor(p.Muted)
 		ui.Row(c).FillWidth().Wrap().Gap(8).Justify(ui.End).Children(func() {
-			ui.Button(c, tr(c, "Cancel")).AutoFocus().OnClick(cancel)
-			ui.Button(c, tr(c, "Don't save")).OnClick(func() {
+			designsystem.TextButton(c, tr(c, "Cancel"), designsystem.ButtonPlain).AutoFocus().OnClick(cancel)
+			designsystem.TextButton(c, tr(c, "Don't save"), designsystem.ButtonPlain).OnClick(func() {
 				s.pendingClose = ""
 				s.removeFile(id)
 			})
-			ui.PrimaryButton(c, tr(c, "Save")).Disabled(d.checkingFile || d.file.ReadOnly).OnClick(func() {
+			designsystem.TextButton(c, tr(c, "Save"), designsystem.ButtonPrimary).Disabled(d.checkingFile || d.file.ReadOnly).OnClick(func() {
 				s.pendingClose = ""
 				if !d.editor.Buffer.Modified() {
 					s.removeFile(id)
@@ -1242,8 +1243,8 @@ func (s *State) diffView(c *ui.Context, tab surface) {
 	ui.Row(c).Height(34).Padding(4, 12).AlignItems(ui.Center).Gap(8).Children(func() {
 		ui.Text(c, tr(c, "Changes")).TextColor(s.palette().Muted)
 		ui.Spacer(c)
-		ui.Button(c, tr(c, "Unified")).OnClick(func() { d.Layout = editor.DiffUnified })
-		ui.Button(c, tr(c, "Split")).OnClick(func() { d.Layout = editor.DiffSplit })
+		designsystem.TextButton(c, tr(c, "Unified"), designsystem.ButtonPlain).OnClick(func() { d.Layout = editor.DiffUnified })
+		designsystem.TextButton(c, tr(c, "Split"), designsystem.ButtonPlain).OnClick(func() { d.Layout = editor.DiffSplit })
 	})
 	d.Font = s.codeFont()
 	d.Theme = codeTheme(c.Theme(), s.palette())
