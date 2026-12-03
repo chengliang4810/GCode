@@ -100,7 +100,7 @@ func deviceButton(c *ui.Context, k tokens, label string, online bool, action fun
 func projectSearch(c *ui.Context, k tokens, label string, value *string) {
 	input := ui.Local(c.Root(), "mobile-project-search", func() ui.Handle { return ui.Handle{} })
 	centerHint := *value == "" && !input.Focused(c)
-	ui.Row(c).FillWidth().PaddingX(k.ListPadding).Children(func() {
+	ui.Row(c).FillWidth().Shrink(0).PaddingX(k.ListPadding).Children(func() {
 		field := ui.TextInputBase(c.Key("input"), value).Grow(1).Basis(0).Height(k.SearchHeight).
 			Radius(k.CardRadius).Background(k.Card).PaddingX(k.GapMid).
 			Label(label).FontSize(k.Body).Bind(input)
@@ -183,6 +183,9 @@ func cardRow(c *ui.Context, k tokens, o cardRowOptions) ui.Element {
 		if o.Subtitle != "" {
 			label += ", " + o.Subtitle
 		}
+		if o.Value != "" {
+			label += ", " + o.Value
+		}
 		row.Role(role).Label(label).Checked(o.Radio && o.Chosen)
 		if row.Pressed() {
 			row.Background(k.Hit)
@@ -196,13 +199,14 @@ func cardRow(c *ui.Context, k tokens, o cardRowOptions) ui.Element {
 			}
 		})
 		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(k.RowGap).Children(func() {
-			ui.Text(c, o.Label).FontSize(k.CardText).TextColor(color).MaxLines(1)
+			ui.Text(c, o.Label).FontSize(k.CardText).TextColor(color).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 			if o.Subtitle != "" {
-				ui.Text(c, o.Subtitle).FontSize(k.Caption).TextColor(k.Muted).MaxLines(1)
+				ui.Text(c, o.Subtitle).FontSize(k.Caption).TextColor(k.Muted).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 			}
 		})
 		if o.Value != "" {
-			ui.Text(c, o.Value).FontSize(k.CardText).TextColor(k.Muted).NoWrap()
+			ui.Text(c, o.Value).FontSize(k.CardText).TextColor(k.Muted).
+				SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).TextAlign(ui.End)
 		}
 		if o.Chosen {
 			ui.Icon(c, icon("check")).Size(k.RowIcon*5/6, k.RowIcon*5/6).TextColor(k.AccentInk)
@@ -230,7 +234,8 @@ func cardSwitch(c *ui.Context, k tokens, glyph, label string, enabled bool, chan
 	ui.Row(c).FillWidth().MinHeight(k.RowHeight).AlignItems(ui.Center).
 		PaddingX(k.CardPadX).Gap(k.RowIconGap).Children(func() {
 		ui.Icon(c, icon(glyph)).Size(k.RowIcon, k.RowIcon).TextColor(k.Text).AccessHidden(true)
-		ui.Text(c, label).FontSize(k.CardText).Grow(1).Basis(0).MaxLines(1)
+		ui.Text(c, label).FontSize(k.CardText).Grow(1).Basis(0).MinWidth(0).
+			SingleLine().Ellipsis("…")
 		ui.SwitchBase(c, &enabled).Size(k.TapTarget, k.TapTarget).Label(label).
 			OnClick(func() { changed(enabled) }).Draw(func(p *ui.Painter, bounds ui.Rect) {
 			height := k.RowIcon
@@ -540,7 +545,7 @@ func conversationTile(c *ui.Context, k tokens, title string, names []string, pro
 		AlignItems(ui.Center).Justify(ui.Center).AccessHidden(true)
 	if !project || len(names) == 0 {
 		tile.Background(tileTone(title)).Children(func() {
-			ui.Text(c, initial(title)).FontSize(k.Display).Bold().TextColor(k.AccentOn)
+			ui.Text(c, initial(title)).FontSize(k.Display).Bold().TextColor(k.TileOn)
 		})
 		return
 	}
@@ -556,7 +561,7 @@ func conversationTile(c *ui.Context, k tokens, title string, names []string, pro
 				for _, name := range names[start:min(start+columns, len(names))] {
 					ui.Column(c).Size(side, side).Radius(k.GapSmall / 2).Background(tileTone(name)).
 						AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-						ui.Text(c, initial(name)).FontSize(k.Caption * 0.8).TextColor(k.AccentOn)
+						ui.Text(c, initial(name)).FontSize(k.Caption * 0.8).TextColor(k.TileOn)
 					})
 				}
 			})
@@ -723,7 +728,8 @@ func bottomNav(c *ui.Context, k tokens, items []navItem, selected int, onSelect 
 				if item.Glyph != nil {
 					ui.Icon(c, item.Glyph).Size(k.NavIcon, k.NavIcon).TextColor(glyph)
 				}
-				ui.Text(c, item.Label).FontSize(k.Caption).TextColor(color)
+				ui.Text(c, item.Label).FillWidth().FontSize(k.Caption).TextColor(color).
+					SingleLine().Ellipsis("…").TextAlign(ui.Center)
 			})
 			if tab.Clicked() && !on && onSelect != nil {
 				onSelect(i)

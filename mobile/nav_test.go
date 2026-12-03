@@ -464,7 +464,9 @@ func TestDevicePickerReopensFromFilePreview(t *testing.T) {
 		picker := buttonBox(t, tt, "Windows")
 		tt.ClickAt(picker.X+picker.W/2, picker.Y+picker.H/2)
 		advanceSheet()
-		device := buttonBox(t, tt, "Linux")
+		// Device rows now expose their current status with the name so a
+		// screen reader can distinguish the same computer in different states.
+		device := rowBox(t, tt, "Linux")
 		if !a.phone.panelOpen || device.Y < 0 || device.Y+device.H > 860 {
 			t.Fatalf("device picker open=%v, row is outside viewport at %+v", a.phone.panelOpen, device)
 		}
