@@ -925,6 +925,7 @@ D-2=桌面可监听（开关默认关闭）、D-3=取消静态共享 token、D-4
 | `/v1/git-history` | POST | read | 现状 |
 | `/v1/model-metadata` | GET | read | 现状 |
 | `/v1/model-trajectory` | GET | read | 现状 |
+| `/v1/model-trajectory/summary` | GET | read | 按 `sessionId` 读取单个会话的调用摘要。沿用宿主调用轨迹开关，响应只含元数据和用量 |
 | `/v1/application-usage` | GET | read | 现状 |
 | `/v1/workflow-journal` | GET | read | 现状 |
 | `/v1/provider-configurations` | GET | read | 读取供应商及模型配置、测试结果和当前设备管理权限。只给出密钥是否已保存 |

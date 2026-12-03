@@ -125,6 +125,9 @@ func (a *app) conversationSheet(c *ui.Context, k tokens) {
 			if a.canOpenSideChatPicker(session) {
 				rows++
 			}
+			if a.callTrajectoryAvailable(session.ID) {
+				rows++
+			}
 		}
 	} else if p.kind == conversationSideChatPicker {
 		if session, ok := a.link.session(p.sessionID); ok {
@@ -262,6 +265,12 @@ func (a *app) conversationSheetContent(c *ui.Context, k tokens) {
 				ink = k.Danger
 			}
 			cardNote(c.Key("conversation-copy-status"), k, a.t(p.copyState), ink)
+		}
+		if a.callTrajectoryAvailable(session.ID) {
+			row("call-trajectory", "list", "Call trajectory", func() {
+				p.open = false
+				a.openCallTrajectory(&a.trajectory, session.ID)
+			})
 		}
 		row("archive", "archive-minimalistic", "Archive", func() { a.openConversationPanel(conversationArchive) })
 	}

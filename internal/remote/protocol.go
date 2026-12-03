@@ -164,6 +164,7 @@ var RouteScopes = map[string]Scope{
 	"GET /v1/model-metadata":             ScopeRead,
 	"POST /v1/provider-logo":             ScopeRead,
 	"GET /v1/model-trajectory":           ScopeRead,
+	"GET /v1/model-trajectory/summary":   ScopeRead,
 	"GET /v1/application-usage":          ScopeRead,
 	"GET /v1/workflow-journal":           ScopeRead,
 	"PUT /v1/instructions":               ScopeControl,

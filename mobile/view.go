@@ -87,6 +87,7 @@ func (a *app) tabView(c *ui.Context) {
 	a.phoneSheet(c, k)
 	a.sessionWorkspaceSheet(c, k)
 	a.conversationSheet(c, k)
+	a.callTrajectorySheet(c, k, &a.trajectory)
 	a.conversationActionSheet(c, k)
 	a.notificationQuestionSheet(c, k)
 	a.replySourceSheet(c, k)

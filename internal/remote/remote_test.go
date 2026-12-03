@@ -132,6 +132,18 @@ func TestDisconnectDoesNotCancelHostTaskAndReconnectRestoresState(t *testing.T) 
 	if _, err := reconnected.ReadModelTrajectory(context.Background(), "../foreign"); err == nil {
 		t.Fatal("remote trajectory accepted an invalid conversation")
 	}
+	summary, err := reconnected.ReadModelTrajectorySummary(t.Context(), state.Sessions[0].ID)
+	if err != nil || len(summary.Calls) != 1 || summary.Calls[0].Status != contracts.ModelCallCompleted {
+		t.Fatalf("completed summary not available from the host: %+v, %v", summary, err)
+	}
+	settings.General.CallTrajectoryEnabled = false
+	if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+		t.Fatal(err)
+	}
+	summary, err = reconnected.ReadModelTrajectorySummary(t.Context(), state.Sessions[0].ID)
+	if err != nil || len(summary.Calls) != 0 {
+		t.Fatalf("disabled trajectory returned a call summary: %+v, %v", summary, err)
+	}
 	target := t.TempDir()
 	if err := reconnected.Execute(context.Background(), contracts.Command{Kind: "storage.change", Path: target}); err != nil {
 		t.Fatal(err)

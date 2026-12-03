@@ -72,6 +72,7 @@ type app struct {
 	cancelFile    context.CancelFunc
 	workspace     sessionWorkspace
 	chatPanel     conversationPanelState
+	trajectory    trajectoryPanel
 	replySource   replySourcePanel
 
 	host                      string
@@ -128,7 +129,7 @@ func (a *app) view(c *ui.Context) {
 // before the Back key; the window shortcut below is therefore only registered
 // for the page levels that do not have an overlay on top.
 func (a *app) systemBackAvailable() bool {
-	if a.phone.panelOpen || a.chatPanel.open || a.workspace.open || a.replySource.open || a.newProject != nil && a.newProject.open || a.draftTargetSheetOpen() || a.notifications.question.open {
+	if a.phone.panelOpen || a.chatPanel.open || a.workspace.open || a.trajectory.open || a.replySource.open || a.newProject != nil && a.newProject.open || a.draftTargetSheetOpen() || a.notifications.question.open {
 		return false
 	}
 	switch a.screen {
