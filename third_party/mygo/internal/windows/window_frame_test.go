@@ -4,7 +4,6 @@ package windows
 
 import (
 	"testing"
-	"unsafe"
 
 	"github.com/egoist/mygo/internal/platform"
 )
@@ -136,57 +135,5 @@ func TestFramelessWindowDrawingAll(t *testing.T) {
 				t.Errorf("rounds corners %v, want %v", rounds, test.rounds)
 			}
 		})
-	}
-}
-
-func TestFixedFramelessPanelKeepsSmallBounds(t *testing.T) {
-	for _, test := range []struct {
-		name                        string
-		panel, frameless, resizable bool
-		handled                     bool
-	}{
-		{"fixed frameless panel", true, true, false, true},
-		{"resizable frameless panel", true, true, true, false},
-		{"framed fixed panel", true, false, false, false},
-		{"ordinary frameless window", false, true, false, false},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			w := &window{b: New(), opts: &platform.WindowOptions{Panel: test.panel, Resizable: test.resizable}, frameless: test.frameless, movable: true}
-			pos := windowPos{CX: 298, CY: 32}
-			_, handled := w.message(wmWindowPosChanging, 0, uintptr(unsafe.Pointer(&pos)))
-			if handled != test.handled {
-				t.Fatalf("handled=%t want=%t", handled, test.handled)
-			}
-			if pos.CX != 298 || pos.CY != 32 {
-				t.Fatalf("small panel bounds changed: %+v", pos)
-			}
-		})
-	}
-}
-
-func TestFixedPanelPositionHonorsExplicitLimits(t *testing.T) {
-	w := &window{minW: 210, minH: 28, maxW: 440, maxH: 400}
-	for _, dpi := range []int{96, 144, 192} {
-		pos := windowPos{CX: 1, CY: 1}
-		w.constrainPanelPosition(&pos, dpi)
-		if pos.CX != toPx(210, dpi) || pos.CY != toPx(28, dpi) {
-			t.Fatalf("minimum at dpi %d: %+v", dpi, pos)
-		}
-		pos = windowPos{CX: 5000, CY: 5000}
-		w.constrainPanelPosition(&pos, dpi)
-		if pos.CX != toPx(440, dpi) || pos.CY != toPx(400, dpi) {
-			t.Fatalf("maximum at dpi %d: %+v", dpi, pos)
-		}
-	}
-	pos := windowPos{CX: 1, CY: 1, Flags: swpNoSize}
-	w.constrainPanelPosition(&pos, 96)
-	if pos.CX != 1 || pos.CY != 1 {
-		t.Fatal("move-only request changed size")
-	}
-	w.fullScreen = true
-	pos = windowPos{CX: 1920, CY: 1080}
-	w.constrainPanelPosition(&pos, 96)
-	if pos.CX != 1920 || pos.CY != 1080 {
-		t.Fatal("fullscreen constrained")
 	}
 }

@@ -21,20 +21,20 @@ import (
 const (
 	ModulePath      = "github.com/egoist/mygo"
 	UpstreamVersion = "v0.11.1"
-	Revision        = "rcode-native-ui.37"
+	Revision        = "rcode-native-ui.38"
 	Replacement     = "./third_party/mygo"
 	UpstreamSum     = "h1:rbPpwg532rFy+ZMYJq8OsY/2W1b9UdVi/zhCBJSyArU="
 
-	ExpectedTreeSHA256 = "f1f6740db8cd29de25cda7af5d32f6270a5f1585089221f2f17b30ced47fc9b2"
+	ExpectedTreeSHA256 = "2d5c190818043689b292921b10e00f65f5b5c8406dfadd556353e0134e7b556f"
 )
 
 // patchChain lists the reviewed local patches in application order over
 // upstream v0.11.1, including the pinned framework identity and later fixes.
 var patchChain = []Patch{
 	{Path: "patches/mygo-v0.11.1-01-native-ui.patch", SHA256: "2cbe97e9ff76f7d0b5305838532e0a61dcea9a654a178ca2189d0d4808c8cd71"},
-	{Path: "patches/mygo-v0.11.1-02-platform.patch", SHA256: "9c64dee75b23a589f0fc0507e851dcf7e31e73b11ec50e3b973fd39c60e984f6"},
+	{Path: "patches/mygo-v0.11.1-02-platform.patch", SHA256: "c3ce2b4e26079cbcb4ac62e3c947f74543608cf3f112900cf83657e39e1e0bd5"},
 	{Path: "patches/mygo-v0.11.1-03-build-and-packaging.patch", SHA256: "358109b4e5c2526ca36215951d9d71a3b4ac306774d2e3b5436df8de962f99a6"},
-	{Path: "patches/mygo-v0.11.1-04-framework-identity.patch", SHA256: "963405f8887a9695e6e64408f471328d674c1f0ec2da011a0d1f904cc93db9bd"},
+	{Path: "patches/mygo-v0.11.1-04-framework-identity.patch", SHA256: "6376492909636808319e010610bfd9812bafacaa5716f9817f054a9ecc7a9fff"},
 }
 
 type Patch struct {
