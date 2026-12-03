@@ -86,7 +86,7 @@ func TestSwitchingBetweenConversationsRepeatedlyKeepsBothTranscripts(t *testing.
 		t.Fatalf("the host sent %d conversations, want at least 2", len(rows))
 	}
 	first, second := rows[0].ID, rows[1].ID
-	for round := 1; round <= 3; round++ {
+	for round := 1; round <= 10; round++ {
 		for _, id := range []string{first, second} {
 			if err := phone.watch(id); err != nil {
 				t.Fatalf("round %d: subscribe to %s: %v", round, id, err)

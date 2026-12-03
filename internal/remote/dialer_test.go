@@ -5,9 +5,11 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // TestClientViaOpensConnectionsThroughTheDialer pins the contract a tunnel
@@ -30,6 +32,57 @@ func TestClientViaOpensConnectionsThroughTheDialer(t *testing.T) {
 	}
 	if calls.Load() == 0 {
 		t.Fatal("the client did not use the supplied dialer")
+	}
+}
+
+func TestTunnelClientQueuesRequestsBeforeExhaustingRelayStreams(t *testing.T) {
+	started := make(chan struct{}, 4)
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		started <- struct{}{}
+		<-release
+		_, _ = w.Write([]byte(`{"devices":[]}`))
+	}))
+	defer server.Close()
+	defer close(release)
+	var dials atomic.Int64
+	dial := func(ctx context.Context, _, _ string) (net.Conn, error) {
+		dials.Add(1)
+		return (&net.Dialer{}).DialContext(ctx, "tcp", server.Listener.Addr().String())
+	}
+	client, err := NewClientVia(strings.Replace(server.URL, "http://", "https://", 1), strings.Repeat("x", 24), dial)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	finished := make(chan struct{}, 3)
+	for range 3 {
+		go func() { _, _ = client.Devices(ctx); finished <- struct{}{} }()
+	}
+	for range 3 {
+		select {
+		case <-started:
+		case <-time.After(5 * time.Second):
+			t.Fatal("three permitted connections did not open")
+		}
+	}
+	queued, cancelQueued := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancelQueued()
+	if _, err := client.Devices(queued); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("queued request did not honor cancellation: %v", err)
+	}
+	if got := dials.Load(); got != 3 {
+		t.Fatalf("opened %d connections instead of queuing behind the three active streams", got)
+	}
+	cancel()
+	for range 3 {
+		select {
+		case <-finished:
+		case <-time.After(5 * time.Second):
+			t.Fatal("canceled request did not exit")
+		}
 	}
 }
 

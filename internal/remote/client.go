@@ -86,6 +86,11 @@ func clientOn(host, token string, dial DialFunc) *Client {
 		// the request instead of the tunnel - the dialer would never run - so
 		// the proxy is cleared rather than left to the environment.
 		transport.Proxy = nil
+		// A relay stream is a whole connection. Desktop uses metadata and
+		// conversation subscriptions together; leave a third slot for ordinary
+		// requests and scope changes, and room in the four-stream relay quota
+		// for a canceled connection whose close is still reaching the relay.
+		transport.MaxConnsPerHost = 3
 	}
 	return &Client{
 		url:   host,
