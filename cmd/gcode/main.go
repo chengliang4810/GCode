@@ -177,6 +177,11 @@ func main() {
 			log.Fatal(err)
 		}
 	}
+	var stopPerformance func()
+	if store != nil {
+		stopPerformance = applog.StartPerformance()
+		defer stopPerformance()
+	}
 	if *language != "" && *language != "zh-CN" && *language != "en" {
 		log.Fatal("language must be zh-CN or en")
 	}
@@ -237,6 +242,13 @@ func main() {
 		return
 	}
 	desktopOptions := desktop.Options{Now: opts.Now, Connections: connections, OnCloseStart: shutdown.Start}
+	if stopPerformance != nil {
+		desktopOptions.OnCloseStart = func() { shutdown.Start(); stopPerformance() }
+	}
+	if store != nil && !*headless {
+		desktopOptions.PerformanceLogDirectory = filepath.Join(store.Directory(), "logs")
+		desktopOptions.CapturePerformance = func(ctx context.Context) (string, error) { return applog.CapturePerformance(ctx, store) }
+	}
 	if sharing != nil {
 		desktopOptions.LocalSharing = sharing
 		desktopOptions.IssuePairingInvitation = sharing.Invite
@@ -268,6 +280,9 @@ func main() {
 		log.Fatal(err)
 	}
 	finishClose := sync.OnceFunc(func() {
+		if stopPerformance != nil {
+			stopPerformance()
+		}
 		if selection != nil {
 			selection.Close()
 		}

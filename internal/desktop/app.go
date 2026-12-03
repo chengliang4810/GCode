@@ -38,6 +38,11 @@ type App struct {
 	sharingForm                                        sharingEditor
 	issuePairingInvitation                             func() (pairinvite.Invitation, error)
 	checkForUpdates                                    func()
+	capturePerformance                                 func(context.Context) (string, error)
+	performanceLogDirectory                            string
+	performanceCapturing                               bool
+	performanceResult                                  string
+	performanceDone                                    chan struct{}
 	onCloseStart                                       func()
 	keepServiceOpen                                    bool
 	detachWindow                                       []func()
@@ -220,14 +225,16 @@ type App struct {
 }
 
 type Options struct {
-	KeepServiceOpen        bool
-	BootstrapContext       context.Context
-	SwitchDevice           func(string, func(error))
-	LocalSharing           contracts.LocalSharingService
-	IssuePairingInvitation func() (pairinvite.Invitation, error)
-	Now                    func() time.Time
-	Connections            contracts.ConnectionSettingsService
-	CheckForUpdates        func()
+	KeepServiceOpen         bool
+	BootstrapContext        context.Context
+	SwitchDevice            func(string, func(error))
+	LocalSharing            contracts.LocalSharingService
+	IssuePairingInvitation  func() (pairinvite.Invitation, error)
+	Now                     func() time.Time
+	Connections             contracts.ConnectionSettingsService
+	CheckForUpdates         func()
+	CapturePerformance      func(context.Context) (string, error)
+	PerformanceLogDirectory string
 	// OnCloseStart runs once before any UI or backend cleanup can block.
 	OnCloseStart func()
 }
@@ -260,6 +267,8 @@ func NewWithOptions(service contracts.Service, options Options) (*App, error) {
 	a.connections = options.Connections
 	a.notifications = newDesktopNotifications(snapshot)
 	a.checkForUpdates = options.CheckForUpdates
+	a.capturePerformance = options.CapturePerformance
+	a.performanceLogDirectory = options.PerformanceLogDirectory
 	a.issuePairingInvitation = options.IssuePairingInvitation
 	a.localSharing = options.LocalSharing
 	a.onCloseStart = options.OnCloseStart
@@ -487,6 +496,7 @@ func (a *App) startClose() {
 		saveInstructions := a.agentsDraft != a.agentsSaved
 		instructionsDone := a.agentsSaveDone
 		autosaves := append(a.workspace.PendingAutosaves(), a.bottom.PendingAutosaves()...)
+		performanceDone := a.performanceDone
 		a.closed = true
 		for _, off := range a.detachWindow {
 			off()
@@ -505,6 +515,9 @@ func (a *App) startClose() {
 		_ = a.bottom.Close()
 		go func() {
 			defer close(a.closeDone)
+			if performanceDone != nil {
+				<-performanceDone
+			}
 			if len(autosaves) > 0 {
 				ctx, cancel := context.WithTimeout(context.WithoutCancel(a.ctx), 2*time.Second)
 				for _, command := range autosaves {

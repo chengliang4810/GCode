@@ -208,6 +208,7 @@ third_party/mygo    带本地补丁的 MyGo
 | [决策简报（结论）](docs/investigations/linux-headless-mobile-2026-11-24/decision-brief.md) | 现状与缺口、两部分可交付范围、推荐里程碑、待确认问题与最小下一步 |
 | [界面契约](docs/contracts.md) | UI 与核心之间的类型边界 |
 | [桌面测试](docs/desktop-testing.md) | 原生 E2E 工作流与证据规范 |
+| [性能诊断](docs/performance-diagnostics.md) | 资源日志、CPU/内存采集、保留上限与排查方法 |
 | [智能体团队](docs/agent-teams.md) | 组队、团队模板、任务协作与重启续跑 |
 | [更新与发布](docs/updates.md) | 签名、构建与发布流程 |
 | [命名与归属](docs/branding.md) | GCode / gcode / 上游来源的命名约定 |

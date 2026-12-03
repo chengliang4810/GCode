@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"gcode/internal/design"
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -37,4 +38,68 @@ func (a *App) aboutSettings(c *ui.Context) {
 				OnClick(func() { services.OpenURL(gcodeGitHubURL) })
 		})
 	})
+	a.performanceSettings(c)
+}
+
+func (a *App) performanceSettings(c *ui.Context) {
+	if a.capturePerformance == nil {
+		return
+	}
+	a.settingsCard(c, func() {
+		a.settingsRow(c, "Performance diagnostics", "Records local process resources every 10 seconds. Capturing takes 15 seconds and includes a garbage collection.", func() {})
+		ui.Column(c).FillWidth().Padding(0, 16, 12, 16).Gap(8).Children(func() {
+			ui.Row(c).Wrap().Gap(8).Children(func() {
+				textButton(c.Key("performance-open-logs"), tr(c, "Open logs folder")).OnClick(func() { a.openPerformanceDirectory(a.performanceLogDirectory) })
+				label := "Capture performance (15s)"
+				if a.performanceCapturing {
+					label = "Capturing performance…"
+				}
+				textButton(c.Key("performance-capture"), tr(c, label)).Disabled(a.performanceCapturing).OnClick(a.startPerformanceCapture)
+			})
+			if a.performanceResult != "" {
+				ui.Text(c.Key("performance-result"), a.performanceResult).FillWidth().Selectable().TextColor(a.palette.Muted)
+			}
+		})
+	})
+}
+
+func (a *App) openPerformanceDirectory(path string) {
+	if a.win == nil || path == "" {
+		return
+	}
+	window := a.win
+	go func() {
+		if err := mygo.Shell.OpenPath(path); err != nil {
+			window.Update(func() {
+				if !a.closed {
+					a.errorText = err.Error()
+				}
+			})
+		}
+	}()
+}
+
+func (a *App) startPerformanceCapture() {
+	if a.capturePerformance == nil || a.performanceCapturing || a.win == nil || a.closed {
+		return
+	}
+	a.performanceCapturing, a.performanceResult = true, ""
+	done := make(chan struct{})
+	a.performanceDone = done
+	ctx, capture, window := a.ctx, a.capturePerformance, a.win
+	go func() {
+		defer close(done)
+		directory, err := capture(ctx)
+		window.Update(func() {
+			if a.closed {
+				return
+			}
+			a.performanceCapturing = false
+			if err != nil {
+				a.performanceResult = a.t("Performance capture failed") + ": " + err.Error()
+				return
+			}
+			a.performanceResult = a.t("Performance capture saved") + ": " + directory
+		})
+	}()
 }

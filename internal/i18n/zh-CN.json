@@ -1982,5 +1982,12 @@
   "Enter a template name and at least one unique member with a profile.": "请输入模板名称，并至少添加一个名称唯一且配置有效的成员。",
   "Host restarted; team is ready to continue": "宿主已重启，团队待继续",
   "Depends on": "依赖",
-  "Unassigned": "未分配"
+  "Unassigned": "未分配",
+  "Performance diagnostics": "性能诊断",
+  "Records local process resources every 10 seconds. Capturing takes 15 seconds and includes a garbage collection.": "每 10 秒记录本地进程资源。采集耗时 15 秒，期间会进行一次垃圾回收。",
+  "Open logs folder": "打开日志目录",
+  "Capture performance (15s)": "采集性能诊断（15 秒）",
+  "Capturing performance…": "正在采集性能诊断…",
+  "Performance capture failed": "性能诊断采集失败",
+  "Performance capture saved": "性能诊断已保存"
 }
