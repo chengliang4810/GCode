@@ -37,9 +37,9 @@ type Theme struct {
 	// among prose without lifting strong text down to it: 0 for no floor.
 	LinkWeight int
 
-	// Code colors code spans, with CodeBackground behind them.
-	// InlineCodeSize scales code spans relative to the surrounding text.
-	// CodeSize sets the size of code blocks in ems.
+	// Code colors code spans, with CodeBackground behind them; CodeSize is
+	// the size of code blocks in ems: 0.875. InlineCodeSize is that of code
+	// spans, relative to the text around them: 0 for CodeSize.
 	Code, CodeBackground Color
 	CodeSize             float32
 	InlineCodeSize       float32
@@ -163,7 +163,11 @@ func DefaultTheme(t *ui.Theme) *Theme {
 // resolve returns th with what it leaves zero taken from def.
 func resolve(th *Theme, def *Theme) Theme {
 	if th == nil {
-		return *def
+		out := *def
+		if out.InlineCodeSize == 0 {
+			out.InlineCodeSize = out.CodeSize
+		}
+		return out
 	}
 	out := *th
 	f := func(v *float32, d float32) {
@@ -196,7 +200,7 @@ func resolve(th *Theme, def *Theme) Theme {
 	c(&out.Code, out.Text)
 	c(&out.CodeBackground, def.CodeBackground)
 	f(&out.CodeSize, def.CodeSize)
-	f(&out.InlineCodeSize, def.InlineCodeSize)
+	f(&out.InlineCodeSize, out.CodeSize)
 	f(&out.BlockSpacing, def.BlockSpacing)
 	f(&out.ItemSpacing, def.ItemSpacing)
 	for i := range out.Headings {

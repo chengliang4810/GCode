@@ -20,46 +20,21 @@ import (
 
 const (
 	ModulePath      = "github.com/egoist/mygo"
-	UpstreamVersion = "v0.10.0"
-	Revision        = "rcode-native-ui.36"
+	UpstreamVersion = "v0.11.1"
+	Revision        = "rcode-native-ui.37"
 	Replacement     = "./third_party/mygo"
-	UpstreamSum     = "h1:HpLUrlh6WES+4VYbz5K0TvUSw/v8PSdjT/ttiUYrBFM="
+	UpstreamSum     = "h1:rbPpwg532rFy+ZMYJq8OsY/2W1b9UdVi/zhCBJSyArU="
 
-	ExpectedTreeSHA256 = "2bcf229124f8e4f2cb98b5f7eff774308a1cb111962421f0fc4d30fd901788ff"
+	ExpectedTreeSHA256 = "f1f6740db8cd29de25cda7af5d32f6270a5f1585089221f2f17b30ced47fc9b2"
 )
 
 // patchChain lists the reviewed local patches in application order over
-// upstream v0.10.0, including the pinned framework identity and later fixes.
+// upstream v0.11.1, including the pinned framework identity and later fixes.
 var patchChain = []Patch{
-	{Path: "patches/mygo-v0.10.0-01-motion.patch", SHA256: "fdfa101eaac352e6e49d07091f28b7cec5aca1e7464407ce81c3e4b12433214e"},
-	{Path: "patches/mygo-v0.10.0-02-markdown-line-height.patch", SHA256: "5d587e187d156619cc635d9a47577a47e27c9d2b1334edd48556e192ccb6b216"},
-	{Path: "patches/mygo-v0.10.0-03-snap-to-window.patch", SHA256: "79e72334b5e910a03e096b2028c150770fe19c7fd3715b242237ae55e0075e80"},
-	{Path: "patches/mygo-v0.10.0-04-input-display-text.patch", SHA256: "430214914aff140385145ead2f2a0e868365b21b34c9615812d3c3e15b7e1793"},
-	{Path: "patches/mygo-v0.10.0-05-windows-uia-provider.patch", SHA256: "dcddc35494c430485f44f1619dc5a604dcb8d09ab1a5fa008a8c9bf97eaf2c03"},
-	{Path: "patches/mygo-v0.10.0-06-richtext-composer.patch", SHA256: "0160c002c481e823266aea08b3b001ec55012fc39161761ba4f2d4bea2672796"},
-	{Path: "patches/mygo-v0.10.0-08-inline-link-selection.patch", SHA256: "9aca7d6cce6da17630773e08bf6c440786ce4d1453ec298ec1953cd53865ef5e"},
-	{Path: "patches/mygo-v0.10.0-09-collapsible-animation.patch", SHA256: "abe31d972b3be24b21fd3c6b23192fca79dee1d9966ca8270658040ff412ec4e"},
-	{Path: "patches/mygo-v0.10.0-10-webview-data-directory.patch", SHA256: "989e5056465f9b8912bb4d37a8f391af94367778caac5cadb7eb9fd46cd95425"},
-	{Path: "patches/mygo-v0.10.0-11-windows-glyph-placement.patch", SHA256: "1ed6e629a23804b73e273b5210265a1a560bde29187bcb437203aeae30da2c8f"},
-	{Path: "patches/mygo-v0.10.0-12-rendering-parity.patch", SHA256: "81726a4eefb9c7219c07497992db391af4f966d2c9dc96ccd04eefc9ec9a324f"},
-	{Path: "patches/mygo-v0.10.0-13-tooltip-primitives.patch", SHA256: "a9acb5b134ef80b47fe9ac33032e68c0e816c4774beb3f29ccba21e3b0623007"},
-	{Path: "patches/mygo-v0.10.0-15-selection-spans.patch", SHA256: "50758406f32973315eb28ebed0356f01bd8098f3607609293e1352ba5a0818c5"},
-	{Path: "patches/mygo-v0.10.0-18-split-drag.patch", SHA256: "f4a263c0540a0fbf14c1a66de22bd47e93e62a932e1d7e1117af5d6e35a55fbb"},
-	{Path: "patches/mygo-v0.10.0-20-richtext-clip.patch", SHA256: "afe6898e728edf8d0723616b0b8ae36582269ff556893ef2ec477efdf4921caf"},
-	{Path: "patches/mygo-v0.10.0-21-inline-code-size.patch", SHA256: "ae04a8c29c47bd8185eb43b6e3fae2beb16ac876d304b37582f970ee85212d91"},
-	{Path: "patches/mygo-v0.10.0-22-diff-no-separators.patch", SHA256: "0592793453f3bca868b01f17796bd0fb86ebc3b34de99b666905b279763011c0"},
-	{Path: "patches/mygo-v0.10.0-23-macos-dmg-name.patch", SHA256: "f85712a1e8f8f796d15db363cc46cac123982c73470e361c66cfebf217ac82ff"},
-	{Path: "patches/mygo-v0.10.0-17-api-gen.patch", SHA256: "ecb27cd67811adb327a0e21fce6c1dcf62f9f2ef77e72887ca32d1057a1e754e"},
-	{Path: "patches/mygo-v0.10.0-19-patch-identity.patch", SHA256: "a9de6ab17518774c6b4cbccc2ab72d2ef2e608c7ddf78e4275027663b4ed83e9"},
-	{Path: "patches/mygo-v0.10.0-24-list-state-a11y-guard.patch", SHA256: "374af148dc024bf82fe0b916f412684963747b0fa4cbee7d64678d17b1dbbe29"},
-	{Path: "patches/mygo-v0.10.0-25-performance-lifetimes.patch", SHA256: "03112e738ae79300d129f403bc7c5bd45df85d1a7108792e39400c785405f8b9"},
-	{Path: "patches/mygo-v0.10.0-26-surface-resize-frame.patch", SHA256: "d5c38a7596207bbbc561c168904bea3e49fec7468e9609303d6a84f66e6e1b39"},
-	{Path: "patches/mygo-v0.10.0-27-android-navigation-theme.patch", SHA256: "183e18f2cfee1f1df7d758cb6be2af443c4945641b001894be4a1883d44d1a76"},
-	{Path: "patches/mygo-v0.10.0-28-overlay-back-key.patch", SHA256: "0e39135183a00d93e94a26f18d3bd7fa8480dcbf7a303e63200a9d7ef9f97e0f"},
-	{Path: "patches/mygo-v0.10.0-29-android-apk-abi-filters.patch", SHA256: "81e61cb284f0684e7f5cb4e7b361ec5ccd5bb14405128b017f9b06866f85e3e2"},
-	{Path: "patches/mygo-v0.10.0-sidebar-nonsticky-headers.patch", SHA256: "393e7280ca43283d32f0efe364236c5dbf43d4251e533b01974b87a91c1e07e0"},
-	{Path: "patches/mygo-v0.10.0-30-merge-truncated-tooltip.patch", SHA256: "45d3412d16aaf497e0671a5e22a65b0bd6aa8ef540e70198c07130f8705236a9"},
-	{Path: "patches/mygo-v0.10.0-27-agent-instructions.patch", SHA256: "1f8b6b4a49830e936b4cbf0f7dad397959cda6a19abbf447a02035fd7a85807d"},
+	{Path: "patches/mygo-v0.11.1-01-native-ui.patch", SHA256: "2cbe97e9ff76f7d0b5305838532e0a61dcea9a654a178ca2189d0d4808c8cd71"},
+	{Path: "patches/mygo-v0.11.1-02-platform.patch", SHA256: "9c64dee75b23a589f0fc0507e851dcf7e31e73b11ec50e3b973fd39c60e984f6"},
+	{Path: "patches/mygo-v0.11.1-03-build-and-packaging.patch", SHA256: "358109b4e5c2526ca36215951d9d71a3b4ac306774d2e3b5436df8de962f99a6"},
+	{Path: "patches/mygo-v0.11.1-04-framework-identity.patch", SHA256: "963405f8887a9695e6e64408f471328d674c1f0ec2da011a0d1f904cc93db9bd"},
 }
 
 type Patch struct {

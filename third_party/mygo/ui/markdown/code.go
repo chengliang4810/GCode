@@ -19,6 +19,8 @@ type CodeBlockView struct {
 	Open bool
 	// Index is the block's in the Document.
 	Index int
+	// TabSize is the distance between tab stops in columns. Zero uses four.
+	TabSize float32
 
 	st *viewState
 }
@@ -164,9 +166,12 @@ func (b *CodeBlockView) Body(c *ui.Context) ui.Element {
 	} else {
 		outer = ui.ScrollHorizontal(c)
 	}
-	// Code reads left to right in a right-to-left interface too, as in
-	// editors.
-	outer.Direction(ui.LeftToRight).AlignSelf(ui.Stretch).Font(th.CodeFont).FontSize(th.em(th.CodeSize)).LineHeight(th.CodeLineHeight)
+	tabSize := b.TabSize
+	if tabSize <= 0 {
+		tabSize = 4
+	}
+	// Code reads left to right in a right-to-left interface too.
+	outer.Direction(ui.LeftToRight).AlignSelf(ui.Stretch).Font(th.CodeFont).FontSize(th.em(th.CodeSize)).LineHeight(th.CodeLineHeight).TabSize(tabSize)
 	if th.CodeFixedLineHeight > 0 {
 		outer.FixedLineHeight(th.CodeFixedLineHeight)
 	}

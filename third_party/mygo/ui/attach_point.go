@@ -12,7 +12,7 @@ package ui
 // Attach/AttachTo positioning; SnapToWindow does not alter this placement.
 func (e *node) AttachAtPoint(x, y, gap float32) *node {
 	e.markAbsolute()
-	e.attach, e.popover = 0, nil
+	e.attach, e.popover = 0, elementRef{}
 	e.pointX, e.pointY, e.pointGap = x, y, max(gap, 0)
 	e.pointAttached = true
 	// The constructor reaches the implementation so applications that do not
