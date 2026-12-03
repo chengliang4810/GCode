@@ -721,3 +721,45 @@ func TestComposerFooterRefRankingAndReopenKeepsSelectedKeyboardRow(t *testing.T)
 		t.Fatal("modified Enter selected a different reopened ref")
 	}
 }
+
+func TestComposerFooterRemovedWorktreeUpdatesAfterNewTask(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		for _, width := range []int{420, 1320} {
+			t.Run(fmt.Sprintf("dark=%v/width=%v", dark, width), func(t *testing.T) {
+				a := footerGitTestApp(t, "")
+				a.sessionID = a.state.Sessions[0].ID
+				original := a.currentSession()
+				original.CWD = "/removed/checkout"
+				original.Branch = "topic/old"
+				original.WorktreeID = "removed-tree"
+				original.WorktreeMissing = true
+				for i := range a.state.Sessions {
+					if a.state.Sessions[i].ID == original.ID {
+						a.state.Sessions[i] = original
+					}
+				}
+				tt := ui.NewTester(func(c *ui.Context) {
+					a.palette = design.Palette("gcode-dark", dark)
+					c.SetTheme(a.palette.UI())
+					ui.Row(c).FillWidth().Children(func() { a.composerFooterGit(c) })
+				}, width, 200)
+				tt.Frame()
+				if !tt.HasText("Worktree removed") || !tt.HasText("topic/old") {
+					t.Fatal("removed worktree lost its historical branch or marker")
+				}
+				for i := range a.state.Sessions {
+					if a.state.Sessions[i].ID == original.ID {
+						a.state.Sessions[i].CWD = a.state.Projects[0].Path
+						a.state.Sessions[i].Branch = "main"
+						a.state.Sessions[i].WorktreeID = ""
+						a.state.Sessions[i].WorktreeMissing = false
+					}
+				}
+				tt.Frame()
+				if tt.HasText("Worktree removed") || !tt.HasText("main") {
+					t.Fatal("next task kept removed-worktree presentation")
+				}
+			})
+		}
+	}
+}

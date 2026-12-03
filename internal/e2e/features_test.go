@@ -171,4 +171,61 @@ func TestDesktopLocalNamingAndWorktree(t *testing.T) {
 		!strings.EqualFold(filepath.Clean(strings.TrimSpace(string(output))), filepath.Clean(accepted.CWD)) {
 		t.Fatalf("created checkout is not registered with Git: %s, %v", output, err)
 	}
+	git("worktree", "remove", accepted.CWD)
+	git("branch", "-D", accepted.Branch)
+	git("switch", "-c", "project-next-task")
+	resumed := startApp(t, binary, artifacts, "removed-worktree", data, "--local")
+	resumed.act("back-to-conversations", "press", "")
+	resumed.act("sidebar-session:"+accepted.ID, "press", "")
+	resumed.await("removed worktree marker before a new task", func() error {
+		tree, err := resumed.client.tree()
+		if err != nil {
+			return err
+		}
+		payload, err := json.Marshal(tree)
+		if err != nil {
+			return err
+		}
+		if !strings.Contains(string(payload), "Worktree removed") && !strings.Contains(string(payload), "工作树已移除") {
+			return fmt.Errorf("removed worktree is not marked")
+		}
+		return nil
+	})
+	resumed.capture("removed-worktree-history")
+	resumed.act("input", "setValue", "Continue in the project checkout")
+	resumed.act("send", "press", "")
+	resumed.await("next task persisted in project checkout", func() error {
+		payload, err := os.ReadFile(filepath.Join(data, "engine.json"))
+		if err != nil {
+			return err
+		}
+		var disk struct {
+			Snapshot contracts.Snapshot `json:"snapshot"`
+		}
+		if err := json.Unmarshal(payload, &disk); err != nil {
+			return err
+		}
+		for _, session := range disk.Snapshot.Sessions {
+			if session.ID == accepted.ID && session.CWD == repository && session.Branch == "project-next-task" && session.WorktreeID == "" && !session.WorktreeMissing && session.Status == contracts.Idle {
+				return nil
+			}
+		}
+		return fmt.Errorf("next task has not completed in project checkout")
+	})
+	resumed.await("removed worktree marker cleared", func() error {
+		tree, err := resumed.client.tree()
+		if err != nil {
+			return err
+		}
+		payload, err := json.Marshal(tree)
+		if err != nil {
+			return err
+		}
+		if strings.Contains(string(payload), "Worktree removed") || strings.Contains(string(payload), "工作树已移除") || !strings.Contains(string(payload), "project-next-task") {
+			return fmt.Errorf("checkout labels have not updated")
+		}
+		return nil
+	})
+	resumed.capture("returned-to-project-checkout")
+	resumed.stop()
 }

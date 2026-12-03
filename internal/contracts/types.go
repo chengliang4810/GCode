@@ -157,6 +157,7 @@ type Session struct {
 	ReasoningLevel    string                     `json:"reasoningLevel"`
 	Branch            string                     `json:"branch"`
 	WorktreeID        string                     `json:"worktreeId"`
+	WorktreeMissing   bool                       `json:"worktreeMissing,omitempty"`
 	Status            SessionStatus              `json:"status"`
 	Unread            bool                       `json:"unread"`
 	Pinned            bool                       `json:"pinned"`

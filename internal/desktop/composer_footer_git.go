@@ -375,6 +375,9 @@ func (a *App) composerFooterGit(c *ui.Context) {
 		} else if session.CWD != "" && session.CWD != project.Path {
 			label, glyph = "Worktree", "worktree"
 		}
+		if session.WorktreeMissing {
+			label = "Worktree removed"
+		}
 		footerGitLabel(c, a.palette, glyph, tr(c, label), "Session checkout", 160)
 		if session.Branch == "" {
 			footerGitLabel(c, a.palette, "git-branch", tr(c, "No ref"), "Session ref", 0)

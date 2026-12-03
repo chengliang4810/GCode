@@ -274,8 +274,7 @@ func (e *Engine) gitCommand(ctx context.Context, command contracts.Command) erro
 			e.applyGitProjectLocked(project.ID, repo)
 			for i := range e.state.Sessions {
 				session := &e.state.Sessions[i]
-				sameRoot := session.SourceContext != nil && sameRecordedPath(session.SourceContext.RepoRoot, repo.root)
-				if session.ProjectID == project.ID && (sameRecordedPath(session.CWD, project.Path) || sameRoot) {
+				if session.ProjectID == project.ID && sameRecordedPath(session.CWD, project.Path) {
 					session.Branch = repo.branch
 					session.SourceContext = sourceContext(repo, session.CWD, session.WorktreeID)
 					e.markSessionDirtyLocked(session.ID)

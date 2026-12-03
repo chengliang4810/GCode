@@ -87,6 +87,27 @@ ownership survive a host restart. An existing conversation keeps its own checkou
 when a later send carries a draft checkout choice. Duplicate accepted request IDs
 do not create additional worktrees.
 
+When a bound worktree has been removed externally, opening its conversation
+retains the last execution path, branch and source context and marks the worktree
+as removed. Viewing history never rebinds it. The next independently accepted
+user task automatically uses the project's configured directory and its actual
+Git branch; it does not run `git switch`, recreate a worktree, or restore a branch.
+The task-start commit updates CWD, branch, worktree identity and source context
+together and clears the removed marker. Failed preparation keeps the old binding.
+No separate location-change message or history is maintained. Existing environment
+instructions and tools both receive the new CWD, including prompt substitutions.
+
+Queued human inputs resolve their workspace at the next task boundary. Running
+tasks, automatic result continuations, subagents and interrupted team turns never
+move in the middle of their accepted work. Conversations sharing a deleted
+worktree rebind independently. Missing project directories, permission errors,
+non-directory replacements and a checkout now belonging to another repository
+produce errors instead of choosing another location. Project ref refreshes update
+only conversations executing in that project directory, preserving the recorded
+branches of other worktrees. Availability is checked by the host when opening a
+conversation, rather than polling the client's filesystem or inferring deletion
+from a remote disconnect. Deleted branches do not by themselves prove a merge.
+
 Each actual task dispatch (initial, follow-up, queued, goal continuation or
 subagent) re-observes Git from the conversation's execution CWD on its existing
 background worker, before model/tool execution. The Git probe has a three-second

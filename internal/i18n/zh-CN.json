@@ -556,6 +556,7 @@
   "Current checkout": "当前检出",
   "New worktree": "新建工作树",
   "Local checkout": "本地检出",
+  "Worktree removed": "工作树已移除",
   "Ref picker": "引用选择器",
   "Search refs": "搜索引用",
   "Selected ref is no longer available. Choose another ref.": "所选分支已不可用，请选择其他分支。",

@@ -65,6 +65,9 @@ func (a *App) sessionInfo(c *ui.Context) {
 		Radius(10).Background(a.palette.Overlay.Alpha(.85)).Border(1, a.palette.Border).Children(func() {
 		a.infoRow(c, "monitor", a.deviceNameFor(s.DeviceID))
 		a.infoRow(c, "project-default", a.projectNameFor(s.ProjectID))
+		if s.WorktreeMissing {
+			a.infoRow(c, "worktree", "Worktree removed")
+		}
 		agents := a.sessionAgents(s.ID)
 		adds, dels := a.sessionInfoProjection.additions, a.sessionInfoProjection.deletions
 		label, glyph, action := s.Branch, "git-branch", "Branch changes"

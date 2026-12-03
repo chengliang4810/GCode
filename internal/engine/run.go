@@ -158,11 +158,15 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendRequest, checkout *ch
 			return err
 		}
 	}
+	promptCWD, err := e.sessionPromptDirectoryLocked(session)
+	if err != nil {
+		return err
+	}
 	e.state.Sessions[index] = session
 	prompt := ""
 	switch {
 	case workflowRequested:
-		expanded, err := e.expandPromptLocked(session.CWD, workflowBody)
+		expanded, err := e.expandPromptLocked(promptCWD, workflowBody)
 		if err != nil {
 			return err
 		}
@@ -171,7 +175,7 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendRequest, checkout *ch
 		prompt = checkout.prompt
 	default:
 		var err error
-		prompt, err = e.expandPromptLocked(session.CWD, send.Text)
+		prompt, err = e.expandPromptLocked(promptCWD, send.Text)
 		if err != nil {
 			return err
 		}
@@ -336,8 +340,15 @@ func (e *Engine) startRunWithModelLocked(
 			return err
 		}
 	}
-	if _, err := os.Stat(session.CWD); err != nil {
+	allowWorkspaceMove := child == nil && accepted == nil && !resumeTeamTurn && session.SubagentType == ""
+	session, err = e.prepareSessionWorkspaceLocked(ctx, session, allowWorkspaceMove)
+	if err != nil {
+		return err
+	}
+	if info, err := os.Stat(session.CWD); err != nil {
 		return fmt.Errorf("workspace directory: %w", err)
+	} else if !info.IsDir() {
+		return errors.New("workspace path is not a directory")
 	}
 	processEnv, err := e.processEnvironment(session.StorageRootID, session.ID)
 	if err != nil {
@@ -378,6 +389,11 @@ func (e *Engine) startRunWithModelLocked(
 	index := e.sessionIndex(session.ID)
 	priorSession := e.state.Sessions[index]
 	priorSession.Goal = priorSession.Goal.Clone()
+	e.state.Sessions[index].CWD = session.CWD
+	e.state.Sessions[index].Branch = session.Branch
+	e.state.Sessions[index].WorktreeID = session.WorktreeID
+	e.state.Sessions[index].WorktreeMissing = session.WorktreeMissing
+	e.state.Sessions[index].SourceContext = session.SourceContext
 	priorHistory, priorContext := e.history[session.ID], e.context[session.ID]
 	priorDirty := maps.Clone(e.sessionDirty)
 	priorRunCount := len(e.state.Runs)
