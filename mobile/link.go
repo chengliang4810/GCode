@@ -393,10 +393,12 @@ func (l *link) prepareWatch(sessionID string, current uint64) func() error {
 	}
 	l.watchAttempt++
 	version := l.watchAttempt
-	return func() error { return l.subscribe(sessionID, version) }
+	return func() error { return l.subscribe(sessionID, version, nil) }
 }
 
-func (l *link) subscribe(sessionID string, version uint64) error {
+// connect passes its deadline for the first snapshot. Scope changes keep the
+// current connection and take their snapshots on the background reader.
+func (l *link) subscribe(sessionID string, version uint64, initial context.Context) error {
 	l.mu.Lock()
 	if l.watchAttempt != version {
 		l.mu.Unlock()
@@ -417,17 +419,36 @@ func (l *link) subscribe(sessionID string, version uint64) error {
 		cancel()
 		return err
 	}
+	var snapshot contracts.Event
+	if initial != nil {
+		snapshot, err = waitForInitialSnapshot(initial, ctx, events)
+		if err != nil {
+			cancel()
+			return err
+		}
+	}
 	l.mu.Lock()
 	if l.client != client || l.watchAttempt != version {
 		l.mu.Unlock()
 		cancel()
 		return fail("The connection ended while the conversation was opening.")
 	}
+	if initial != nil {
+		changed, err := l.mirror.applyScoped(snapshot, scope)
+		if err != nil {
+			l.mu.Unlock()
+			cancel()
+			return err
+		}
+		if changed {
+			l.frames++
+		}
+		l.phase = phaseLive
+	}
 	previous := l.stream
 	l.stream = cancel
 	l.streamVersion = version
 	l.scope = scope
-	l.phase = phaseLive
 	l.mu.Unlock()
 	if previous != nil {
 		previous()
@@ -438,6 +459,24 @@ func (l *link) subscribe(sessionID string, version uint64) error {
 		go l.refreshMetrics(ctx, sessionID, version, 0)
 	}
 	return nil
+}
+
+func waitForInitialSnapshot(initial, stream context.Context, events <-chan contracts.Event) (contracts.Event, error) {
+	for {
+		select {
+		case <-initial.Done():
+			return contracts.Event{}, initial.Err()
+		case <-stream.Done():
+			return contracts.Event{}, stream.Err()
+		case event, ok := <-events:
+			if !ok {
+				return contracts.Event{}, fail("The host closed the event stream.")
+			}
+			if event.Snapshot != nil {
+				return event, nil
+			}
+		}
+	}
 }
 
 // reopen re-enters the conversation the screen is showing after the client's own
@@ -517,12 +556,14 @@ func (l *link) connect(ctx context.Context, address, code, deviceName, password 
 	l.host = address
 	l.phase = phaseConnecting
 	l.mirror.adoptShell(shell)
+	l.watchAttempt++
+	version := l.watchAttempt
 	l.mu.Unlock()
 	l.notify()
 
-	// The list comes first: the phone shows conversations before it opens one,
-	// and a conversation subscription starts when one is opened.
-	if err := l.watch(""); err != nil {
+	// The first subscription carries the conversation list. An HTTP response
+	// alone is not enough to finish connecting.
+	if err := l.subscribe("", version, ctx); err != nil {
 		l.mu.Lock()
 		l.client, l.conn, l.cancel = nil, nil, nil
 		l.mu.Unlock()
@@ -683,6 +724,10 @@ func (l *link) read(ctx context.Context, events <-chan contracts.Event, version 
 				if err != nil {
 					l.problem = wrap(err, "The host sent a frame this phone cannot use.")
 				}
+				restored := err == nil && event.Snapshot != nil && l.phase == phaseLost
+				if restored {
+					l.phase, l.problem = phaseLive, nil
+				}
 				if err == nil && event.Snapshot != nil && !event.MessagesUnchanged && len(l.scope) == 1 &&
 					l.historyReceived != l.scope[0] {
 					l.historyReceived = l.scope[0]
@@ -694,7 +739,7 @@ func (l *link) read(ctx context.Context, events <-chan contracts.Event, version 
 				}
 				l.settleCreateLocked()
 				l.mu.Unlock()
-				if changed || err != nil {
+				if changed || restored || err != nil {
 					l.notify()
 				}
 				if refreshMetrics {

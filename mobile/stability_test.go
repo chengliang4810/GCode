@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"errors"
+	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -19,6 +21,20 @@ import (
 // same way the opening test builds it: a real relay, a real host end, a real
 // device token. Stability tests start from here instead of from a live host.
 func phoneOnRelay(t *testing.T) (*relayFixture, *link) {
+	t.Helper()
+	fixture, address := preparePhoneRelay(t, nil)
+	phone := newLink()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	if err := phone.connect(ctx, address, "", "GCode test phone", ""); err != nil {
+		phone.stop()
+		t.Fatalf("connect through the relay: %v", err)
+	}
+	t.Cleanup(phone.stop)
+	return fixture, phone
+}
+
+func preparePhoneRelay(t *testing.T, wrap func(http.Handler) http.Handler) (*relayFixture, string) {
 	t.Helper()
 	fixture := newRelayFixture(t)
 	certificate, roots := selfSigned(t, "127.0.0.1")
@@ -40,6 +56,9 @@ func phoneOnRelay(t *testing.T) (*relayFixture, *link) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if wrap != nil {
+		handler = wrap(handler)
+	}
 	serveHost(t, fixture, handler, certificate)
 
 	directory := t.TempDir()
@@ -51,15 +70,61 @@ func phoneOnRelay(t *testing.T) (*relayFixture, *link) {
 	if err := saveCredentials(credentials{Host: address, Token: fixture.clientToken, Name: "phone"}); err != nil {
 		t.Fatal(err)
 	}
+	return fixture, address
+}
+
+func TestPhoneWaitsForTheFirstSnapshotThroughRelay(t *testing.T) {
+	var attempts atomic.Int32
+	retrying := make(chan struct{})
+	release := make(chan struct{})
+	_, address := preparePhoneRelay(t, func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/v1/events" {
+				switch attempts.Add(1) {
+				case 1:
+					w.Header().Set("Content-Type", "text/event-stream")
+					_, _ = w.Write([]byte("data: {\"kind\":\"snapshot\",\"snapshot\":"))
+					return
+				case 2:
+					close(retrying)
+					select {
+					case <-release:
+					case <-r.Context().Done():
+						return
+					}
+				}
+			}
+			next.ServeHTTP(w, r)
+		})
+	})
 	phone := newLink()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	if err := phone.connect(ctx, address, "", "GCode test phone", ""); err != nil {
-		phone.stop()
-		t.Fatalf("connect through the relay: %v", err)
-	}
 	t.Cleanup(phone.stop)
-	return fixture, phone
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	result := make(chan error, 1)
+	go func() { result <- phone.connect(ctx, address, "", "GCode test phone", "") }()
+	select {
+	case <-retrying:
+	case err := <-result:
+		t.Fatalf("connect returned before the first usable snapshot: %v", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if phase, _, _ := phone.state(); phase != phaseConnecting {
+		t.Fatalf("phase before a complete snapshot = %v, want connecting", phase)
+	}
+	close(release)
+	select {
+	case err := <-result:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if !phone.connected() || len(phone.sessions()) == 0 {
+		t.Fatal("the recovered subscription did not make the session list available")
+	}
 }
 
 // eventually waits for a state the host reaches on its own schedule.
