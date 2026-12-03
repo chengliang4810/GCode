@@ -92,6 +92,43 @@ func TestComposerPromptBuiltinLabelsFollowLanguage(t *testing.T) {
 	}
 }
 
+func TestComposerPromptMultilineReferenceStaysOnOneLine(t *testing.T) {
+	for _, theme := range []string{"gcode-light", "gcode-dark"} {
+		t.Run(theme, func(t *testing.T) {
+			a := testApp(t, "default")
+			a.palette = design.Palette(theme, false)
+			ref := contracts.PromptReference{Kind: "session", ID: "session-example", Label: "名称: 示例\r\n地址: example.invalid\n端口: 22\u2028用户: demo"}
+			a.draft = ref.Markdown()
+			sends, stops := 0, 0
+			tt := promptTester(t, a, 360, &sends, &stops)
+			for _, run := range a.prompt.doc.Text().Runs(0, a.prompt.doc.Text().Len()) {
+				at := run.Attributes.Attachment
+				if at == nil || at.Name != "名称: 示例 地址: example.invalid 端口: 22 用户: demo" {
+					t.Fatalf("reference is not a single-line label: %+v", at)
+				}
+			}
+			for _, shape := range a.promptShapes {
+				if len(shape.layout.Lines()) != 1 {
+					t.Fatal("reference still shapes multiple lines")
+				}
+			}
+			if got := promptCanonical(a.prompt.doc.Text()); got != ref.Markdown() {
+				t.Fatal("display normalization changed the original reference")
+			}
+			_ = tt.Click("Draft")
+			tt.Key(0, ui.KeyEnd)
+			tt.Key(0, ui.KeyBackspace)
+			if a.draft != "" {
+				t.Fatal("reference no longer deletes atomically")
+			}
+			tt.Command("undo")
+			if a.draft != ref.Markdown() {
+				t.Fatal("undo lost the original multiline reference")
+			}
+		})
+	}
+}
+
 func TestComposerPromptSendsTextWithoutMatchingChoice(t *testing.T) {
 	a := testApp(t, "default")
 	sends, stops := 0, 0

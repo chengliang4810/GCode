@@ -110,7 +110,9 @@ func (a *App) promptAttachment(ref contracts.PromptReference) *richtext.Attachme
 }
 
 func (a *App) stylePromptAttachment(attachment *richtext.Attachment, ref contracts.PromptReference) {
-	label := a.promptReferenceLabel(ref)
+	// Reference chips are atomic inline objects; embedded line breaks must not
+	// paint outside their single-baseline box. Keep the original label in ref.
+	label := strings.Join(strings.Fields(a.promptReferenceLabel(ref)), " ")
 	attachment.Name = label
 	size := float32(a.state.Settings.Appearance.FontSize)
 	if size <= 0 {
