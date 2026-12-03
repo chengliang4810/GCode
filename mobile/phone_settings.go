@@ -339,7 +339,7 @@ func (a *app) phoneSheet(c *ui.Context, k tokens) {
 					a.phone.panelOpen = false
 				}})
 			}})
-			ui.Scroll(c.Key(a.phone.panel)).Fill().Children(func() {
+			ui.Scroll(c.Key(a.phone.panel)).FillWidth().Grow(1).Basis(0).MinHeight(0).Children(func() {
 				ui.Column(c).FillWidth().Padding(k.CardMargin).Gap(k.Gap).Children(func() {
 					a.phoneSheetContent(c, k)
 				})
