@@ -32,8 +32,17 @@ func TestMobileNewProjectUsesHostFolders(t *testing.T) {
 		dark          bool
 	}{{"narrow-light", 320, 680, false}, {"wide-dark", 800, 360, true}} {
 		t.Run(shape.name, func(t *testing.T) {
-			root := filepath.ToSlash(t.TempDir())
-			store, err := storage.Open(storage.Options{Home: t.TempDir()})
+			workspace, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			root := filepath.ToSlash(workspace)
+			// macOS temporary directories can sit beneath the /var symlink.
+			home, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			store, err := storage.Open(storage.Options{Home: home})
 			if err != nil {
 				t.Fatal(err)
 			}
