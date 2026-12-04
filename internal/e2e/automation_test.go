@@ -160,6 +160,11 @@ func startApp(t *testing.T, binary, artifacts, phase, data string, extra ...stri
 
 func startAppReady(t *testing.T, binary, artifacts, phase, data, readyKey string, extra ...string) *nativeApp {
 	t.Helper()
+	return startAppWithEnv(t, binary, artifacts, phase, data, readyKey, nil, extra...)
+}
+
+func startAppWithEnv(t *testing.T, binary, artifacts, phase, data, readyKey string, env []string, extra ...string) *nativeApp {
+	t.Helper()
 	phaseDir := filepath.Join(artifacts, phase)
 	if err := os.MkdirAll(phaseDir, 0700); err != nil {
 		t.Fatal(err)
@@ -186,6 +191,7 @@ func startAppReady(t *testing.T, binary, artifacts, phase, data, readyKey string
 	app.cmd = exec.Command(binary, args...)
 	app.cmd.Stdout, app.cmd.Stderr = log, log
 	app.cmd.Env = append(withoutEnv(os.Environ(), "MYGO_AUTOMATION"), "MYGO_AUTOMATION="+app.client.socket)
+	app.cmd.Env = append(app.cmd.Env, env...)
 	configureProcess(app.cmd)
 	if err := app.cmd.Start(); err != nil {
 		_ = log.Close()

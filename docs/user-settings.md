@@ -258,9 +258,12 @@ ZCode 当前代码与其诊断文档有两处明确不一致：
   `bootstrap/src/custom-command-prompt.ts:41–69` 在存在 executionPort 时执行展开。
 
 参考的命令服务列表先项目后用户，而 CLI 实际发现先用户后项目。
-每次准备运行时，自动扫描个人 `~/.agents/skills/<名称>/SKILL.md` 和项目
-`.agents/skills/<名称>/SKILL.md`。项目技能优先于个人技能，项目内的
-`.claude/skills` 继续优先于 `.agents/skills`。
+「设置 → 技能 → 全局技能」列出宿主账户 `~/.agents/skills` 下发现的技能和来源路径。
+默认加载此来源，可以关闭整组或单独停用技能。设置保存到 GCode 配置，对下一次运行生效，
+原始目录和文件保留。点击「刷新」重新扫描列表。关闭整组后再开启，恢复各技能原有的开关状态。
+项目技能来自项目的 `.agents/skills` 和 `.claude/skills`，同名时项目优先，项目内的
+`.claude/skills` 优先于 `.agents/skills`。用户主目录只作为个人技能来源，
+`~/.claude/skills` 不扫描。
 子智能体从固定配置目录的 `agents/*.md`（默认 `~/.gcode/agents/*.md`）
 和项目 `.agents/agents/*.md` 自动加载。项目 `.claude/agents` 作为兼容来源，
 同名时项目 `.agents/agents` 优先，其次是项目 `.claude/agents`，最后是全局文件。

@@ -58,6 +58,11 @@ func (a *App) skillSettings(c *ui.Context) {
 		primaryButton(c, tr(c, "Add skill")).OnClick(func() { a.editSkill(nil) })
 	})
 	query := strings.ToLower(strings.TrimSpace(*s.queries["Skills"]))
+	if query == "" || slices.ContainsFunc(a.state.UserResources.Skills, func(skill contracts.UserSkill) bool {
+		return matchesResource(query, skill.Name, skill.Description)
+	}) {
+		ui.Text(c.Key("managed-skills-heading"), tr(c, "GCode skills")).FontWeight(500).Role(ui.RoleHeading)
+	}
 	found := 0
 	for _, skill := range a.state.UserResources.Skills {
 		if !matchesResource(query, skill.Name, skill.Description) {
@@ -82,7 +87,11 @@ func (a *App) skillSettings(c *ui.Context) {
 			})
 		})
 	}
-	if found == 0 {
+	if found == 0 && query == "" {
+		ui.Text(c, tr(c, "No GCode skills")).TextColor(a.palette.Muted)
+	}
+	found += a.globalSkillSettings(c, query)
+	if found == 0 && query != "" {
 		ui.Text(c, tr(c, "No skills")).TextColor(a.palette.Muted)
 	}
 	a.skillDetailsDialog(c)
@@ -150,6 +159,50 @@ func (a *App) skillSettings(c *ui.Context) {
 			})
 		})
 	})
+}
+
+func (a *App) globalSkillSettings(c *ui.Context, query string) int {
+	global := a.state.UserResources.GlobalSkills
+	matches := func(skill contracts.GlobalSkill) bool {
+		return matchesResource(query, skill.Name, skill.Description, skill.Path)
+	}
+	if query != "" && !slices.ContainsFunc(global.Items, matches) {
+		return 0
+	}
+	ui.Text(c.Key("global-skills-heading"), tr(c, "Global skills")).FontWeight(500).Role(ui.RoleHeading)
+	designsystem.ResourceListRow(c.Key("global-skills-toggle"), a.palette.Border).Children(func() {
+		label := tr(c, "Load global skills")
+		ui.Text(c, label).Grow(1).MinWidth(0).Wrap()
+		enabled := !global.Disabled
+		a.controlSwitch(c.Key("global-skills-enabled"), &enabled, label, false, func(enabled bool) {
+			a.dispatch(contracts.Command{Kind: "resource.global-skills.toggle", Enabled: enabled})
+		})
+	})
+	found := 0
+	for _, skill := range global.Items {
+		if !matches(skill) {
+			continue
+		}
+		found++
+		designsystem.ResourceListRow(c.Key("global-skill-"+skill.ID), a.palette.Border).Children(func() {
+			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+				ui.Text(c, skill.Name).Wrap().FontWeight(500)
+				if skill.Description != "" {
+					ui.Text(c, skill.Description).Wrap().TextColor(a.palette.Muted)
+				}
+				location := ui.Text(c, skill.Path).FillWidth().SingleLine().Ellipsis("…").TextColor(a.palette.Muted)
+				ui.TooltipWhenTruncated(location, location, skill.Path)
+			})
+			enabled := !global.Disabled && !skill.Disabled
+			a.controlSwitch(c.Key("global-skill-enabled-"+skill.ID), &enabled, tr(c, "Enable global skill %s", skill.Name), global.Disabled, func(enabled bool) {
+				a.dispatch(contracts.Command{Kind: "resource.global-skill.toggle", ID: skill.ID, Enabled: enabled})
+			})
+		})
+	}
+	if found == 0 {
+		ui.Text(c, tr(c, "No global skills found in ~/.agents/skills")).TextColor(a.palette.Muted).Wrap()
+	}
+	return found
 }
 
 func (a *App) skillDetailsDialog(c *ui.Context) {

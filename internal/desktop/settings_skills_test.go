@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -15,6 +16,87 @@ import (
 	localize "gcode/internal/i18n/view"
 	"github.com/egoist/mygo/ui"
 )
+
+func TestGlobalSkillSettingsWithRealCore(t *testing.T) {
+	for _, theme := range []struct {
+		name     string
+		dark     bool
+		width    int
+		language string
+	}{
+		{"narrow-dark", true, 900, "zh-CN"},
+		{"wide-light", false, 1320, "en"},
+	} {
+		t.Run(theme.name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("USERPROFILE", home)
+			path := filepath.Join(home, ".agents", "skills", "review-global", "SKILL.md")
+			if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte("---\nname: review-global\ndescription: External review skill\n---\nRead-only example."), 0600); err != nil {
+				t.Fatal(err)
+			}
+			app, core := runtimeSettingsTestApp(t)
+			app.route, app.section = "settings", "Skills"
+			app.state.Settings.General.Language = theme.language
+			app.saveSettings()
+			palette := "gcode-light"
+			if theme.dark {
+				palette = "gcode-dark"
+			}
+			app.palette = design.Palette(palette, theme.dark)
+			tt := ui.NewTester(func(c *ui.Context) {
+				localize.Set(c, theme.language)
+				c.SetTheme(app.palette.UI())
+				app.settingsView(c)
+			}, theme.width, 650)
+			click := func(label string) {
+				t.Helper()
+				target, ok := tt.AccessByRole(ui.RoleSwitch, label)
+				if !ok {
+					t.Fatalf("missing switch %q", label)
+				}
+				tt.ClickAt(target.Bounds.X+target.Bounds.W/2, target.Bounds.Y+target.Bounds.H/2)
+				tt.Frame()
+				if app.errorText != "" {
+					t.Fatal(app.errorText)
+				}
+			}
+			state := func() contracts.GlobalSkillState {
+				t.Helper()
+				snapshot, err := core.Snapshot(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				return snapshot.UserResources.GlobalSkills
+			}
+			if !tt.HasText(app.t("Global skills")) || !tt.HasText(path) || !tt.HasText("External review skill") {
+				t.Fatal("settings omitted global skill metadata")
+			}
+			item := fmt.Sprintf(app.t("Enable global skill %s"), "review-global")
+			master := app.t("Load global skills")
+			click(item)
+			if !state().Items[0].Disabled {
+				t.Fatal("individual toggle did not reach the core")
+			}
+			click(master)
+			if !state().Disabled {
+				t.Fatal("master toggle did not reach the core")
+			}
+			click(master)
+			if got := state(); got.Disabled || !got.Items[0].Disabled {
+				t.Fatal("re-enabling the group lost the per-skill preference")
+			}
+			*app.capabilityUI.queries["Skills"] = "not-present"
+			tt.Frame()
+			if tt.HasText("External review skill") || !tt.HasText(app.t("No skills")) {
+				t.Fatal("global skills did not respond to the shared search")
+			}
+		})
+	}
+}
 
 func TestSkillDetailsAndEditorUseSeparateModalDialogs(t *testing.T) {
 	app, core := runtimeSettingsTestApp(t)
@@ -96,7 +178,9 @@ func testSkillImportDialog(t *testing.T, dark bool, width int) {
 	if err := tt.Click("Import skill"); err != nil {
 		t.Fatal(err)
 	}
-	if !app.capabilityUI.skillImportOpen || app.capabilityUI.skillOpen || tt.HasText("SKILL.md") {
+	_, importDialog := tt.AccessByRole(ui.RoleDialog, "Import skill")
+	_, skillEditor := tt.AccessByRole(ui.RoleTextField, "SKILL.md")
+	if !app.capabilityUI.skillImportOpen || app.capabilityUI.skillOpen || !importDialog || skillEditor {
 		t.Fatal("import action did not open its own directory dialog")
 	}
 	app.selectSkillImportDirectory(directory)
