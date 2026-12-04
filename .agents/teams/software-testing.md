@@ -3,22 +3,22 @@ id: software-testing
 name: GCode 软件测试团队
 description: 从核心功能、远程连接、客户端体验、安全、性能和验证覆盖六个方面检查 GCode
 members:
-  - name: 核心功能
+  - name: 林舟
     role: 检查会话、智能体与团队、目标、工具、持久化和三种模型协议的正常与异常流程
     profile: general-purpose
-  - name: 远程与恢复
+  - name: 周桥
     role: 检查无界面宿主、HTTPS 直连与中继、配对、断线续接、状态重建和宿主重启后的任务恢复
     profile: general-purpose
-  - name: 客户端体验
+  - name: 许晴
     role: 检查桌面和移动端的关键操作、错误反馈、键盘与无障碍、主题及窄窗口回归
     profile: general-purpose
-  - name: 安全与隐私
+  - name: 沈宁
     role: 只读审查身份认证、权限隔离、设备撤销、TLS 校验、凭据和日志脱敏，提出防御性修复建议
     profile: Explore
-  - name: 性能与并发
+  - name: 陈衡
     role: 检查长会话、事件流、界面响应、并发执行、资源释放和长时运行表现
     profile: general-purpose
-  - name: 测试覆盖与平台
+  - name: 顾远
     role: 检查测试覆盖与不稳定用例，核对桌面、Linux 无界面宿主和安卓的构建及验收门槛
     profile: Explore
 ---
