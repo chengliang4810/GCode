@@ -6,7 +6,49 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/i18n"
 )
+
+func TestTeamToolRowsDescribeTheRecordedAction(t *testing.T) {
+	cases := []struct {
+		tool, args, label string
+	}{
+		{"TeamTask", `{"action":"create","title":"核心功能检查","owner_id":"member-1"}`, "分配团队任务"},
+		{"TeamTask", `{"action":"add","title":"核心功能检查"}`, "创建团队任务"},
+		{"TeamTask", `{"title":"核心功能检查","owner_id":"member-1"}`, "分配团队任务"},
+		{"TeamTask", `{"action":"update","owner_id":"member-1","task_id":"task-1"}`, "分配团队任务"},
+		{"TeamTask", `{"task_id":"task-1","result":"仍需检查"}`, "更新团队任务"},
+		{"TeamTask", `{"action":"list"}`, "查看团队任务"},
+		{"TeamTask", `{"action":"claim"}`, "认领团队任务"},
+		{"TeamTask", `{"action":"complete"}`, "标记团队任务完成"},
+		{"TeamTask", `{"action":"block"}`, "标记团队任务受阻"},
+		{"TeamTask", `{"action":"retry"}`, "重试团队任务"},
+		{"TeamTask", `{"action":"cancel"}`, "取消团队任务"},
+		{"TeamTask", `{"action":"set_member_model","effort":"high"}`, "调整团队成员模型设置"},
+		{"TeamTask", `{"action":"unknown"}`, "团队任务"},
+		{"TeamTask", `{"action":`, "团队任务"},
+		{"TeamTask", `null`, "团队任务"},
+		{"Agent", `{"team_id":"team-1"}`, "添加团队成员"},
+		{"Agent", `{"description":"核心功能检查"}`, "启动智能体"},
+		{"SendMessage", `{"to":"*"}`, "广播团队消息"},
+		{"SendMessage", `{"to":"member-1"}`, "发送团队消息"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.tool+" "+tc.args, func(t *testing.T) {
+			block := contracts.Block{Tool: &contracts.ToolCall{Name: tc.tool, Args: tc.args, Status: "completed"}}
+			if tc.tool == "TeamTask" || tc.tool == "Agent" {
+				block.Tool.Summary = "核心功能检查"
+			}
+			row, ok := RowOf(block, false)
+			if label := i18n.In(i18n.Chinese, row.Label); !ok || label != tc.label {
+				t.Fatalf("row label = %q, want %q", label, tc.label)
+			}
+			if row.Detail != block.Tool.Summary {
+				t.Fatalf("row detail = %q, want %q", row.Detail, block.Tool.Summary)
+			}
+		})
+	}
+}
 
 // 这一包是两端共用的行投影，所以测试逐 kind 断言「动作词 + 对象 + 状态 +
 // 展开体」，而不是断言某一端的排版：排版属于调用方。

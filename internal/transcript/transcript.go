@@ -11,6 +11,7 @@
 package transcript
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -155,6 +156,12 @@ func Title(block contracts.Block) (label, detail, glyph string, ok bool) {
 	case contracts.ToolWorkflow:
 		return workflowToolTitle(t), t.Summary, "git-branch", true
 	case contracts.ToolAgent:
+		var args struct {
+			TeamID string `json:"team_id"`
+		}
+		if json.Unmarshal([]byte(t.Args), &args) == nil && strings.TrimSpace(args.TeamID) != "" {
+			return "Add team member", t.Summary, "bot", true
+		}
 		return "Start agent", t.Summary, "bot", true
 	case contracts.ToolMCP:
 		return "Call tool", t.Summary, "widget", true
@@ -169,8 +176,14 @@ func Title(block contracts.Block) (label, detail, glyph string, ok bool) {
 		case "TeamCreate":
 			return "Create team", CommandDescription(t), "bot", true
 		case "TeamTask":
-			return "Manage team task", CommandDescription(t), "checklist", true
+			return teamTaskTitle(t.Args), CommandDescription(t), "checklist", true
 		case "SendMessage":
+			var args struct {
+				To string `json:"to"`
+			}
+			if json.Unmarshal([]byte(t.Args), &args) == nil && strings.TrimSpace(args.To) == "*" {
+				return "Broadcast team message", "", "chat-round-line", true
+			}
 			return "Send team message", "", "chat-round-line", true
 		case "TeamFinish":
 			return "Finish team", "", "bot", true
@@ -184,6 +197,57 @@ func Title(block contracts.Block) (label, detail, glyph string, ok bool) {
 			return "Read archived context", "", "widget", true
 		}
 		return "Tool", firstNonempty(t.Name, t.Summary), "widget", true
+	}
+}
+
+func teamTaskTitle(arguments string) string {
+	var args *struct {
+		Action  string `json:"action"`
+		OwnerID string `json:"owner_id"`
+		Title   string `json:"title"`
+		TaskID  string `json:"task_id"`
+		Status  string `json:"status"`
+		Result  string `json:"result"`
+	}
+	if json.Unmarshal([]byte(arguments), &args) != nil || args == nil {
+		return "Team task"
+	}
+	action := strings.ToLower(strings.TrimSpace(args.Action))
+	if action == "" {
+		// TeamTask accepts an omitted action and infers it from the supplied fields.
+		switch {
+		case strings.TrimSpace(args.Title) != "":
+			action = "add"
+		case args.TaskID != "" || args.Status != "" || args.Result != "":
+			action = "update"
+		default:
+			action = "list"
+		}
+	}
+	if strings.TrimSpace(args.OwnerID) != "" && (action == "add" || action == "create" || action == "update") {
+		return "Assign team task"
+	}
+	switch action {
+	case "add", "create":
+		return "Create team task"
+	case "update":
+		return "Update team task"
+	case "list":
+		return "View team tasks"
+	case "claim":
+		return "Claim team task"
+	case "complete":
+		return "Mark team task complete"
+	case "block":
+		return "Mark team task blocked"
+	case "retry":
+		return "Retry team task"
+	case "cancel":
+		return "Cancel team task"
+	case "set_member_model":
+		return "Adjust team member model settings"
+	default:
+		return "Team task"
 	}
 }
 
