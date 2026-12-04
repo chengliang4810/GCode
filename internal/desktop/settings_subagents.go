@@ -41,6 +41,11 @@ func (a *App) subagentModelByID(id string) contracts.Model {
 			return candidate
 		}
 	}
+	if contracts.IsVirtualModel(id) {
+		if route, ok := contracts.FindVirtualRoute(a.state.VirtualRoutes, id, false); ok {
+			return contracts.Model{ID: route.ModelKey(), Label: route.Name, ProviderID: contracts.VirtualRouteProviderID}
+		}
+	}
 	return contracts.Model{}
 }
 
@@ -51,6 +56,9 @@ func (a *App) subagentModelChanged() {
 }
 
 func defaultSubagentReasoning(model contracts.Model) string {
+	if contracts.IsVirtualModel(model.ID) {
+		return ""
+	}
 	if levels := model.ReasoningLevels; len(levels) > 0 {
 		return levels[len(levels)-1]
 	}
@@ -66,6 +74,9 @@ func (a *App) subagentSelectionValid() bool {
 	if selected.ID == "" {
 		return false
 	}
+	if contracts.IsVirtualModel(selected.ID) && state.subagentReasoning == "" {
+		return true
+	}
 	if len(selected.ReasoningLevels) == 0 {
 		return state.subagentReasoning == ""
 	}
@@ -73,8 +84,37 @@ func (a *App) subagentSelectionValid() bool {
 }
 
 func (a *App) subagentSettings(c *ui.Context) {
+	fileSettings := &a.fileSubagentsUI
+	if a.win != nil && (!fileSettings.loaded || fileSettings.projectID != a.projectID) && !fileSettings.loading {
+		a.requestFileSubagents()
+	}
 	query := a.customSubagentToolbar(c)
-	found := a.customSubagentList(c, query)
+	a.settingsCard(c, func() {
+		ui.Column(c.Key("subagent-list")).FillWidth().Children(func() {
+			found := a.builtinSubagentList(c, query)
+			found += a.customSubagentList(c, query)
+			found += a.globalResourceSettings(c, query, a.state.UserResources.GlobalAgents, globalAgentLabels)
+			found += a.pluginComponentSettings(c, "agents", query)
+			found += a.fileSubagentSettings(c, query)
+			if found == 0 {
+				ui.Text(c, tr(c, "No matching subagents")).TextColor(a.palette.Muted)
+			}
+		})
+	})
+	if fileSettings.open {
+		a.fileSubagentModelDialog(c)
+	}
+	if a.runtimeUI.subagentOpen {
+		if contracts.IsBuiltinSubagent(a.runtimeUI.subagent.ID) {
+			a.subagentSettingsForm(c)
+		} else {
+			a.customSubagentForm(c)
+		}
+	}
+}
+
+func (a *App) builtinSubagentList(c *ui.Context, query string) int {
+	found := 0
 	for _, profile := range contracts.EffectiveSubagentProfiles(a.state.Settings.Subagents) {
 		if !contracts.IsBuiltinSubagent(profile.ID) {
 			continue
@@ -84,13 +124,10 @@ func (a *App) subagentSettings(c *ui.Context) {
 			continue
 		}
 		found++
-		ui.Row(c.Key("subagent-row-"+profile.ID)).FillWidth().Wrap().AlignItems(ui.Center).Gap(8).Padding(10, 4).BorderWidth(0, 0, 1, 0).BorderColor(a.palette.Border).Children(func() {
+		designsystem.ResourceListRow(c.Key("subagent-row-"+profile.ID), a.palette.Border).Wrap().Children(func() {
 			designsystem.RowButton(c).Grow(1).Width(180).MinWidth(0).Label(tr(c, "Edit subagent") + " " + id).OnClick(func() { a.editSubagent(&profile) }).Children(func() {
 				ui.Column(c).MinWidth(0).Gap(3).Children(func() {
-					ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, id).FontWeight(500)
-						ui.Text(c, tr(c, "Built-in")).FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Muted)
-					})
+					controlResourceNameWithTag(c, id, tr(c, "Built-in"))
 					ui.Text(c, profile.Description).MinWidth(0).Wrap().FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Muted)
 				})
 			})
@@ -111,7 +148,7 @@ func (a *App) subagentSettings(c *ui.Context) {
 				saveSelection()
 			})
 			if modelID != "" {
-				a.renderSubagentReasoning(c, a.subagentModelByID(modelID).ReasoningLevels, &reasoning, id, 112, saveSelection)
+				a.renderSubagentReasoning(c, a.subagentModelByID(modelID), &reasoning, id, 112, saveSelection)
 			}
 			enabled := !profile.Disabled
 			a.controlSwitch(c.Key("enabled"), &enabled, tr(c, "Enable")+" "+id, false, func(enabled bool) {
@@ -121,18 +158,7 @@ func (a *App) subagentSettings(c *ui.Context) {
 			})
 		})
 	}
-	found += a.pluginComponentSettings(c, "agents", query)
-	found += a.globalResourceSettings(c, query, a.state.UserResources.GlobalAgents, globalAgentLabels)
-	if query != "" && found == 0 {
-		ui.Text(c, tr(c, "No matching subagents")).TextColor(a.palette.Muted)
-	}
-	if a.runtimeUI.subagentOpen {
-		if contracts.IsBuiltinSubagent(a.runtimeUI.subagent.ID) {
-			a.subagentSettingsForm(c)
-		} else {
-			a.customSubagentForm(c)
-		}
-	}
+	return found
 }
 
 func (a *App) storeSubagentProfile(profile contracts.SubagentProfile) {
@@ -191,7 +217,7 @@ func (a *App) subagentSettingsForm(c *ui.Context) {
 					})
 				}
 				a.subagentModelPicker(c)
-				a.renderSubagentReasoning(c, a.subagentSelectedModel().ReasoningLevels, &state.subagentReasoning, "", 0, func() {})
+				a.renderSubagentReasoning(c, a.subagentSelectedModel(), &state.subagentReasoning, "", 0, func() {})
 				if !a.subagentSelectionValid() {
 					ui.Text(c, tr(c, "The configured model or reasoning level is unavailable.")).FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Readable(a.palette.Danger))
 				}
@@ -202,15 +228,40 @@ func (a *App) subagentSettingsForm(c *ui.Context) {
 }
 
 func (a *App) subagentModelPicker(c *ui.Context) {
-	a.renderSubagentModelPicker(c, &a.runtimeUI.subagentModel, "", 0, a.subagentModelChanged)
+	routesOnly := contracts.IsFileSubagentProfile(a.runtimeUI.subagent)
+	a.renderSubagentModelPickerMode(c, &a.runtimeUI.subagentModel, "", 0, routesOnly, a.subagentModelChanged)
 }
 
 func (a *App) renderSubagentModelPicker(c *ui.Context, modelID *string, name string, width float32, changed func()) {
+	a.renderSubagentModelPickerMode(c, modelID, name, width, false, changed)
+}
+
+// renderSubagentRoutePicker is used for file-backed agents and team member
+// overrides. Those declarations are portable between hosts, so exposing a
+// concrete provider/model here would make a local setting silently unusable on
+// another machine. Settings-created profiles continue to use the full picker.
+func (a *App) renderSubagentRoutePicker(c *ui.Context, modelID *string, name string, width float32, changed func()) {
+	a.renderSubagentModelPickerMode(c, modelID, name, width, true, changed)
+}
+
+func (a *App) renderSubagentModelPickerMode(c *ui.Context, modelID *string, name string, width float32, routesOnly bool, changed func()) {
+	providers, models := a.routePickerProjection()
+	if !routesOnly {
+		concreteProviders := slices.DeleteFunc(slices.Clone(a.state.Providers), func(provider contracts.Provider) bool {
+			return provider.ID == contracts.VirtualRouteProviderID
+		})
+		concreteModels := slices.DeleteFunc(slices.Clone(a.state.Models), func(model contracts.Model) bool {
+			return model.ProviderID == contracts.VirtualRouteProviderID
+		})
+		providers = append(concreteProviders, providers...)
+		models = append(concreteModels, models...)
+	}
 	a.renderSettingsModelPicker(c, *modelID, width, settingsModelPicker{
 		label: strings.TrimSpace(tr(c, "Subagent model") + " " + name), optionLabel: tr(c, "Subagent model"),
-		providers: a.state.Providers, models: a.state.Models,
-		choices:  []settingOption{{"", "Inherit conversation model"}},
-		selectID: func(id string) { *modelID = id; changed() },
+		providers: providers, models: models,
+		routesOnly: routesOnly,
+		choices:    []settingOption{{"", "Inherit conversation model"}},
+		selectID:   func(id string) { *modelID = id; changed() },
 	})
 }
 

@@ -2,8 +2,11 @@ package main
 
 import (
 	"encoding/json"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -127,5 +130,53 @@ func TestExistingComposerSendsReasoningUpdateAndFollowsHostProjection(t *testing
 	tt.Frame()
 	if current, ok := tt.AccessByRole(ui.RoleButton, chooseEffort); !ok || current.Value != "High" {
 		t.Fatalf("effort trigger did not follow the host projection: %+v", current)
+	}
+}
+
+func TestComposerMissingRoutePromptsBeforeSend(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		width, height int
+		dark          bool
+	}{
+		{name: "phone-light", width: 360, height: 740},
+		{name: "tablet-dark", width: 800, height: 760, dark: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := conversationActionApp(t)
+			a.language = i18n.Chinese
+			state := &a.link.mirror.state
+			state.Models = reasoningTestCatalog()
+			state.Sessions[0].ModelID = "virtual:removed"
+			a.composerPosition().draft = "保留已经输入的草稿"
+			tt := ui.NewTesterWith(a.view, tc.width, tc.height, ui.TesterOptions{Dark: tc.dark})
+			if _, ok := tt.AccessByRole(ui.RoleButton, "请选择模型"); !ok {
+				t.Fatalf("missing route did not prompt on opening: %v", tt.Texts())
+			}
+			send, ok := tt.AccessByRole(ui.RoleButton, a.t("Send"))
+			if !ok || !send.Disabled {
+				t.Fatalf("missing route left send enabled: %+v", send)
+			}
+			a.send()
+			if got := a.composerPosition().draft; got != "保留已经输入的草稿" {
+				t.Fatalf("invalid send discarded the draft: %q", got)
+			}
+			if out := os.Getenv("GCODE_VIRTUAL_ROUTE_EVIDENCE"); out != "" {
+				if err := os.MkdirAll(out, 0755); err != nil {
+					t.Fatal(err)
+				}
+				file, err := os.Create(filepath.Join(out, "mobile-"+tc.name+"-missing-route.png"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				err = png.Encode(file, tt.Image())
+				if closeErr := file.Close(); closeErr != nil {
+					t.Fatal(closeErr)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
 	}
 }

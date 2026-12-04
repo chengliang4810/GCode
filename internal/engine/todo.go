@@ -71,6 +71,7 @@ func (e *Engine) snapshotLocked(sessionIDs ...string) contracts.Snapshot {
 // Project once per scope, then deep-copy for every subscriber.
 func (e *Engine) snapshotProjectionLocked(sessionIDs ...string) contracts.Snapshot {
 	snapshot := contracts.SessionProjection(e.state, sessionIDs)
+	snapshot.UserResources.FileAgents = e.fileSubagentProjectionLocked()
 	e.projectTeamUsageLocked(&snapshot)
 	for _, sessionID := range sessionIDs {
 		if owner := e.sessionTools[sessionID]; owner != nil {

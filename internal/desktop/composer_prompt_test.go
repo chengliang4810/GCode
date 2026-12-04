@@ -71,6 +71,7 @@ func TestComposerPromptBuiltinLabelsFollowLanguage(t *testing.T) {
 	a.state.Settings.General.Language = "zh-CN"
 	for id, label := range map[string]string{
 		"init": "初始化", "goal": "目标模式", "compact": "压缩上下文", "workflow": "工作流",
+		"team-creator": "创建团队",
 	} {
 		for _, query := range []string{id, label} {
 			choices := a.promptChoices("/", query, "")

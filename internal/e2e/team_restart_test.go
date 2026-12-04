@@ -79,7 +79,7 @@ func TestDesktopLocalTeamManualResume(t *testing.T) {
 			}
 			session := "sidebar-session:" + state.Sessions[0].ID
 			members := []contracts.TeamMemberDefinition{
-				{Name: "后端审查", Role: "核对登录和会话校验逻辑", ProfileID: "Explore"},
+				{Name: "后端审查", Role: "核对登录和会话校验逻辑", ProfileID: "Explore", Model: "missing-review-route"},
 				{Name: "测试审查", Role: "复核关键用例及回归范围", ProfileID: "Explore"},
 			}
 			execute(contracts.Command{Kind: "team.template.save", Team: &contracts.TeamCommand{Scope: "global", Template: &contracts.TeamTemplate{
@@ -93,8 +93,8 @@ func TestDesktopLocalTeamManualResume(t *testing.T) {
 			}
 			args := []string{"--local", "--appearance", theme, "--language", "zh-CN", "--width", "900", "--height", "960"}
 			app := startApp(t, binary, artifacts, theme+"-before", data, args...)
-			app.act("settings-nav-Team templates", "press", "")
-			app.waitKey("team-template-open-file:global-review")
+			app.act("settings-nav-Subagents", "press", "")
+			app.waitKey("team-details:global-review")
 			app.await("settings show global teams only", func() error {
 				tree, err := app.client.tree()
 				if err != nil {
@@ -180,10 +180,10 @@ func TestDesktopLocalTeamManualResume(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				if node.Bounds.Width < 500 || node.Bounds.X > 280 || node.Bounds.X+node.Bounds.Width > 905 {
+				if node.Bounds.Width < 895 || node.Bounds.X > 1 || node.Bounds.X+node.Bounds.Width > 905 {
 					return fmt.Errorf("team pane does not fit the window: X=%.0f, width=%.0f", node.Bounds.X, node.Bounds.Width)
 				}
-				for _, want := range []string{"登录回归组", "→ 队长", "补全回归用例", "依赖: 核对登录校验"} {
+				for _, want := range []string{"登录回归组", "→ 队长", "补全回归用例", "依赖: 核对登录校验", "missing-review-route", "Team fixture/model", "请求的路由不存在"} {
 					found := false
 					for _, node := range tree.Nodes {
 						if strings.Contains(node.Label, want) {
@@ -223,7 +223,7 @@ func TestDesktopLocalTeamTemplateCards(t *testing.T) {
 		name, appearance string
 		width, columns   int
 	}{
-		{name: "light-wide", appearance: "light", width: 1320, columns: 3},
+		{name: "light-wide", appearance: "light", width: 1320, columns: 4},
 		{name: "dark-narrow", appearance: "dark", width: 900, columns: 2},
 	}
 	for _, tc := range cases {
@@ -268,6 +268,7 @@ func TestDesktopLocalTeamTemplateCards(t *testing.T) {
 			}
 			execute(contracts.Command{Kind: "team.template.save", Team: &contracts.TeamCommand{Scope: "global", Template: &contracts.TeamTemplate{
 				ID: "global-review", Name: "通用代码评审组", Description: "从架构、测试和安全三个角度评审代码变更。", Members: globalReviewMembers,
+				Instructions: "## 评审步骤\n\n先检查本次变更范围。",
 			}}})
 			execute(contracts.Command{Kind: "team.template.save", Team: &contracts.TeamCommand{Scope: "global", Template: &contracts.TeamTemplate{
 				ID: "global-build", Name: "实现验证组", Description: "拆分实现工作并独立验证交付结果。", Members: globalBuildMembers,
@@ -281,9 +282,14 @@ func TestDesktopLocalTeamTemplateCards(t *testing.T) {
 
 			app := startApp(t, binary, artifacts, tc.name, data, "--local", "--appearance", tc.appearance,
 				"--language", "zh-CN", "--width", strconv.Itoa(tc.width), "--height", "960")
-			app.act("settings-nav-Team templates", "press", "")
+			app.act("settings-nav-Subagents", "press", "")
 			app.waitKey("team-template-card:global-review")
 			app.waitKey("team-template-card:global-build")
+			if err := app.client.call("input", map[string]any{"events": []map[string]any{{
+				"type": "wheel", "x": tc.width - 100, "y": 795, "dy": 420, "precise": true,
+			}}}, nil); err != nil {
+				t.Fatal(err)
+			}
 			app.await("global team cards expose members and keep project templates private", func() error {
 				tree, err := app.client.tree()
 				if err != nil {
@@ -309,7 +315,13 @@ func TestDesktopLocalTeamTemplateCards(t *testing.T) {
 					if node.Bounds.X < 0 || node.Bounds.X+node.Bounds.Width > float64(tc.width)+1 {
 						return fmt.Errorf("card %q overflows window: X=%.0f width=%.0f", card.id, node.Bounds.X, node.Bounds.Width)
 					}
-					var firstRowY float64
+					lead, err := tree.findKey("team-template-lead:" + card.id)
+					if err != nil {
+						return err
+					}
+					if lead.Parent != node.ID || lead.Label != "对话智能体" || !tree.hasChildLabel(lead.ID, "主理人") {
+						return fmt.Errorf("card %q is missing its conversation agent as coordinator", card.id)
+					}
 					for index, member := range card.members {
 						memberNode, err := tree.findKey(fmt.Sprintf("team-template-member:%s:%d", card.id, index))
 						if err != nil {
@@ -321,11 +333,12 @@ func TestDesktopLocalTeamTemplateCards(t *testing.T) {
 						if memberNode.Bounds.X < node.Bounds.X || memberNode.Bounds.X+memberNode.Bounds.Width > node.Bounds.X+node.Bounds.Width+1 {
 							return fmt.Errorf("member %q/%d does not fit inside its card", card.id, index)
 						}
-						if index == 0 {
-							firstRowY = memberNode.Bounds.Y
+						sameRow := memberNode.Bounds.Y <= lead.Bounds.Y+1
+						if sameRow != (index+1 < tc.columns) {
+							return fmt.Errorf("card %q did not wrap after %d people at %dpx", card.id, tc.columns, tc.width)
 						}
-						if (memberNode.Bounds.Y <= firstRowY+1) != (index < tc.columns) {
-							return fmt.Errorf("card %q did not wrap after %d members at %dpx", card.id, tc.columns, tc.width)
+						if sameRow && memberNode.Bounds.X <= lead.Bounds.X {
+							return fmt.Errorf("card %q member %d appears before the coordinator", card.id, index)
 						}
 						if !tree.hasChildLabel(memberNode.ID, member.Role) {
 							return fmt.Errorf("member %q/%d is missing role %q", card.id, index, member.Role)
@@ -335,6 +348,24 @@ func TestDesktopLocalTeamTemplateCards(t *testing.T) {
 				return nil
 			})
 			app.capture("team-template-cards")
+			app.act("team-details:global-review", "press", "")
+			member := app.waitKey("team-details-member:0")
+			app.await("team details show parsed fields and work instructions", func() error {
+				tree, err := app.client.tree()
+				if err != nil {
+					return err
+				}
+				if !tree.hasChildLabel(member.ID, "子智能体: Explore") {
+					return fmt.Errorf("member details are missing the referenced subagent")
+				}
+				for _, node := range tree.Nodes {
+					if node.Role == "heading" && node.Label == "评审步骤" {
+						return nil
+					}
+				}
+				return fmt.Errorf("team details are missing the rendered instructions heading")
+			})
+			app.capture("team-details")
 		})
 	}
 }

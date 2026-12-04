@@ -18,6 +18,10 @@ func discoverGlobalAgents(configRoot string) ([]contracts.GlobalResource, error)
 	return discoverGlobalMarkdownResources(globalAgentsDirectory(configRoot), "agents")
 }
 
-func (r *runtimeResources) addMarkdownAgent(c plugins.MarkdownComponent) {
-	r.profiles = append(r.profiles, markdownAgentProfile(c))
+func (r *runtimeResources) addMarkdownAgent(c plugins.MarkdownComponent, source ...contracts.SubagentProfileSource) {
+	profile := markdownAgentProfile(c, source...)
+	if profile.ModelError != "" {
+		r.warnings = append(r.warnings, c.Name+": "+profile.ModelError)
+	}
+	r.profiles = append(r.profiles, profile)
 }

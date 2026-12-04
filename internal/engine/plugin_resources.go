@@ -193,7 +193,10 @@ func buildRuntimeResources(configRoot, runtimeRoot, cwd, sessionID string, bundl
 				r.warnings = append(r.warnings, name+": "+err.Error())
 				continue
 			}
-			profile := markdownAgentProfile(c)
+			profile := markdownAgentProfile(c, contracts.SubagentProfileSourcePlugin)
+			if profile.ModelError != "" {
+				r.warnings = append(r.warnings, name+": "+profile.ModelError)
+			}
 			profile.Description = redactPluginConfigText(profile.Description, configSecrets)
 			profile.Prompt = redactPluginConfigText(text, configSecrets)
 			if b.Installation != nil {
@@ -264,7 +267,9 @@ func buildRuntimeResources(configRoot, runtimeRoot, cwd, sessionID string, bundl
 	}
 	if !user.GlobalAgentsDisabled {
 		warnings, err := walkGlobalMarkdownResources(globalAgentsDirectory(configRoot), "agents", user.DisabledGlobalAgents,
-			func(_ string, c plugins.MarkdownComponent) { r.addMarkdownAgent(c) })
+			func(_ string, c plugins.MarkdownComponent) {
+				r.addMarkdownAgent(c, contracts.SubagentProfileSourceGlobal)
+			})
 		r.warnings = append(r.warnings, warnings...)
 		if err != nil {
 			return r, err
@@ -308,17 +313,26 @@ func buildRuntimeResources(configRoot, runtimeRoot, cwd, sessionID string, bundl
 	if err := r.loadProjectResources(cwd); err != nil {
 		return r, err
 	}
-	// Built-ins, plugin and disk definitions, then explicit user profiles.
+	// Built-ins, plugin and disk definitions, then explicit user profiles. The
+	// final merge is source-aware: a Settings entry for a file agent only
+	// overlays its model choice and never erases the file prompt/tools/skills.
 	all := contracts.DefaultSubagentProfiles()
-	for _, p := range append(r.profiles, profiles...) {
-		index := slices.IndexFunc(all, func(v contracts.SubagentProfile) bool { return v.ID == p.ID })
-		if index < 0 {
-			all = append(all, p)
-		} else {
-			all[index] = p
+	for _, p := range r.profiles {
+		all = contracts.MergeSubagentProfiles(all, []contracts.SubagentProfile{p})
+	}
+	settings := contracts.CloneSubagentProfiles(profiles)
+	settings = slices.DeleteFunc(settings, func(profile contracts.SubagentProfile) bool {
+		return contracts.IsFileSubagentProfile(profile) && !slices.ContainsFunc(all, func(discovered contracts.SubagentProfile) bool {
+			return discovered.ID == profile.ID && discovered.Source == profile.Source
+		})
+	})
+	for i := range settings {
+		settings[i].Source = contracts.SubagentProfileSourceSettings
+		if settings[i].Model != nil || settings[i].ModelSet {
+			settings[i].ModelSource = contracts.SubagentModelSourceSettings
 		}
 	}
-	r.profiles = all
+	r.profiles = contracts.MergeSubagentProfiles(all, settings)
 	return r, nil
 }
 
@@ -349,7 +363,7 @@ func (r *runtimeResources) loadProjectResources(cwd string) error {
 func (r *runtimeResources) loadMarkdownResources(directory, kind string, project bool) error {
 	return walkMarkdownResources(directory, kind, project, nil, func(_ string, c plugins.MarkdownComponent) {
 		if kind == "agents" {
-			r.addMarkdownAgent(c)
+			r.addMarkdownAgent(c, contracts.SubagentProfileSourceProject)
 		} else {
 			r.skills[c.Name] = runtimeSkill{name: c.Name, component: c}
 		}
@@ -414,15 +428,72 @@ func walkMarkdownResources(directory, kind string, project bool, skip func(strin
 	return nil
 }
 
-func markdownAgentProfile(c plugins.MarkdownComponent) contracts.SubagentProfile {
-	return contracts.SubagentProfile{
-		ID: c.Name, Name: c.Name, Description: c.Metadata.Description, Prompt: c.Content,
-		Tools:           frontmatterTools(c.Frontmatter["tools"]),
-		DisallowedTools: frontmatterTools(c.Frontmatter["disallowedTools"]),
+func markdownAgentProfile(c plugins.MarkdownComponent, sources ...contracts.SubagentProfileSource) contracts.SubagentProfile {
+	omitClaudeMd, _ := c.Frontmatter["omitClaudeMd"].(bool)
+	source := contracts.SubagentProfileSourceProject
+	if len(sources) > 0 && sources[0] != "" {
+		source = sources[0]
 	}
+	profile := contracts.SubagentProfile{
+		ID: c.Name, Name: c.Name, Description: c.Metadata.Description, Prompt: c.Content,
+		Tools:                   frontmatterNames(c.Frontmatter["tools"]),
+		DisallowedTools:         frontmatterNames(c.Frontmatter["disallowedTools"]),
+		Skills:                  frontmatterNames(c.Frontmatter["skills"]),
+		SkipProjectInstructions: omitClaudeMd, Source: source, SourcePath: c.Path,
+	}
+	modelName, modelErr := frontmatterSubagentString(c.Frontmatter["model"], "model")
+	effort, effortErr := frontmatterSubagentString(c.Frontmatter["effort"], "effort")
+	if modelErr != nil {
+		profile.ModelError = "model: " + modelErr.Error()
+	}
+	if effortErr != nil {
+		if profile.ModelError != "" {
+			profile.ModelError += "; "
+		}
+		profile.ModelError += "effort: " + effortErr.Error()
+	}
+	selection := &contracts.ModelSelection{}
+	if modelName != "" {
+		if normalized, err := contracts.NormalizeSubagentModelName(modelName); err != nil {
+			if profile.ModelError != "" {
+				profile.ModelError += "; "
+			}
+			profile.ModelError += "model: " + err.Error()
+		} else {
+			selection.ModelID = normalized
+		}
+	}
+	if effort != "" {
+		if normalized, err := contracts.NormalizeSubagentEffort(effort); err != nil {
+			if profile.ModelError != "" {
+				profile.ModelError += "; "
+			}
+			profile.ModelError += "effort: " + err.Error()
+		} else {
+			selection.Reasoning = normalized
+		}
+	}
+	if selection.ModelID != "" || selection.Reasoning != "" {
+		profile.Model = selection
+		fileSelection := *selection
+		profile.FileModel = &fileSelection
+		profile.ModelSource = contracts.SubagentModelSourceFile
+	}
+	return profile
 }
 
-func frontmatterTools(value any) []string {
+func frontmatterSubagentString(value any, field string) (string, error) {
+	if value == nil {
+		return "", nil
+	}
+	text, ok := value.(string)
+	if !ok {
+		return "", fmt.Errorf("%s declaration must be text", field)
+	}
+	return text, nil
+}
+
+func frontmatterNames(value any) []string {
 	var result []string
 	switch value := value.(type) {
 	case string:
@@ -707,6 +778,10 @@ func (r runtimeResources) expand(ctx context.Context, skill runtimeSkill, argume
 			return "", expandErr
 		}
 	}
+	return r.renderSkillText(skill, text, cwd, sessionID)
+}
+
+func (r runtimeResources) renderSkillText(skill runtimeSkill, text, cwd, sessionID string) (string, error) {
 	if skill.bundle != nil {
 		expanded, err := expandPluginText(text, *skill.bundle, skill.data, skill.component.Path, sessionID, skill.config, false)
 		return skill.redactor()(expanded), err

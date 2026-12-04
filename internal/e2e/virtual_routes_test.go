@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -48,18 +49,64 @@ func captureRouteView(app *nativeApp, name string) {
 }
 
 func TestDesktopLocalVirtualRoutes(t *testing.T) {
-	for _, tc := range []struct{ theme, width string }{{"light", "1100"}, {"dark", "900"}} {
-		t.Run(tc.theme, func(t *testing.T) {
+	for _, tc := range []struct {
+		name, theme, width string
+	}{
+		{name: "wide-light", theme: "light", width: "1320"},
+		{name: "narrow-light", theme: "light", width: "900"},
+		{name: "wide-dark", theme: "dark", width: "1320"},
+		{name: "narrow-dark", theme: "dark", width: "900"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			binary, artifacts := testPaths(t)
 			data := virtualRouteFixture(t, artifacts)
-			app := startAppReady(t, binary, artifacts, "settings", data, "add-provider", "--local", "--route", "settings/Model settings", "--language", "zh-CN", "--appearance", tc.theme, "--width", tc.width, "--height", "720")
-			app.waitKey("settings-nav-Virtual routes")
-			captureRouteView(app, "settings-menu")
-			app.act("settings-nav-Virtual routes", "press", "")
+			windowWidth, err := strconv.ParseFloat(tc.width, 64)
+			if err != nil {
+				t.Fatal(err)
+			}
+			app := startAppReady(t, binary, artifacts, "settings", data, "settings-nav-Virtual routes", "--local", "--route", "settings/Virtual routes", "--language", "zh-CN", "--appearance", tc.theme, "--width", tc.width, "--height", "720")
+			for _, id := range []string{"fable", "opus", "sonnet", "haiku"} {
+				card := app.waitKey("virtual-route-card:" + id)
+				if card.Bounds.Width <= 0 || card.Bounds.Height <= 0 || card.Bounds.X < 0 || card.Bounds.X+card.Bounds.Width > windowWidth+1 {
+					t.Fatalf("route card %s is clipped: %+v", id, card.Bounds)
+				}
+			}
+			first := app.waitKey("virtual-route-card:fable")
+			last := app.waitKey("virtual-route-card:haiku")
+			if tc.width == "900" && last.Bounds.Y <= first.Bounds.Y {
+				t.Fatalf("narrow route cards did not wrap: first=%+v last=%+v", first.Bounds, last.Bounds)
+			}
+			if tc.width == "1320" && last.Bounds.Y != first.Bounds.Y {
+				t.Fatalf("wide route cards did not share a row: first=%+v last=%+v", first.Bounds, last.Bounds)
+			}
+			captureRouteView(app, "routes-initial")
+
+			// Built-in identity is fixed, but its optional alias is editable.
+			app.act("edit-route-fable", "press", "")
+			app.waitKey("route-alias")
+			app.act("route-alias", "setValue", "困难")
+			app.act("route-save", "press", "")
+			app.await("built-in alias persisted", func() error {
+				_, snapshot, _, err := readFixtureIndex(data)
+				if err != nil {
+					return err
+				}
+				for _, route := range snapshot.VirtualRoutes {
+					if route.ID == "fable" {
+						if route.Name != "fable" || route.Alias != "困难" {
+							return fmt.Errorf("unexpected built-in alias: %+v", route)
+						}
+						return nil
+					}
+				}
+				return fmt.Errorf("fable route missing")
+			})
+			captureRouteView(app, "builtin-alias")
+
+			// Custom routes are ordered failover lists and never expose an alias.
 			app.act("add-virtual-route", "press", "")
 			app.act("route-name", "setValue", "日常开发")
 			app.act("route-add-models", "press", "")
-			captureRouteView(app, "add-members")
 			for _, m := range []struct{ provider, model string }{{"local", "Qwen3.5"}, {"team", "GPT-5.4"}} {
 				app.act("route-add-member:"+m.provider+"/"+m.model, "press", "")
 				app.await("member appeared in editor", func() error {
@@ -75,91 +122,31 @@ func TestDesktopLocalVirtualRoutes(t *testing.T) {
 					return fmt.Errorf("member %s missing", m.model)
 				})
 			}
-			app.waitKey("route-save")
-			captureRouteView(app, "edit-route")
-			app.act("route-save", "press", "")
-			var route contracts.VirtualRoute
-			app.await("two members persisted by the host", func() error {
-				_, s, _, err := readFixtureIndex(data)
-				if err != nil {
-					return err
+			dragMember := func(source, target string, after bool) {
+				t.Helper()
+				from := app.waitKey("route-member-name-" + source)
+				to := app.waitKey("route-member-name-" + target)
+				x := from.Bounds.X + from.Bounds.Width/2
+				y := from.Bounds.Y + from.Bounds.Height/2
+				targetY := to.Bounds.Y + 3
+				if after {
+					targetY = to.Bounds.Y + to.Bounds.Height - 3
 				}
-				if len(s.VirtualRoutes) != 1 || len(s.VirtualRoutes[0].Members) != 2 {
-					return fmt.Errorf("route not persisted")
-				}
-				route = s.VirtualRoutes[0]
-				if route.Name != "日常开发" || route.Members[0].ModelID != "local/Qwen3.5" || route.Members[1].ModelID != "team/GPT-5.4" {
-					return fmt.Errorf("wrong saved route: %+v", route)
-				}
-				return nil
-			})
-			app.waitKey("edit-route-" + route.ID)
-			captureRouteView(app, "routes")
-			app.act("settings-nav-Subagents", "press", "")
-			app.act("add-subagent", "press", "")
-			app.act("subagent-name", "setValue", "代码审阅员")
-			app.act("subagent-description", "setValue", "审阅代码改动")
-			app.act("subagent-prompt", "setValue", "请检查代码。")
-			app.act("settings-model-trigger", "press", "")
-			app.act("model-provider:"+contracts.VirtualRouteProviderID, "press", "")
-			app.waitKey("model-choice:" + route.ModelKey())
-			captureRouteView(app, "subagent-picker")
-			app.act("model-choice:"+route.ModelKey(), "press", "")
-			app.act("save-subagent", "press", "")
-			app.await("subagent route persisted", func() error {
-				_, s, _, err := readFixtureIndex(data)
-				if err != nil {
-					return err
-				}
-				for _, p := range s.Settings.Subagents {
-					if p.Name == "代码审阅员" && p.Model != nil && p.Model.ModelID == route.ModelKey() {
-						return nil
+				for _, event := range []map[string]any{
+					{"type": "pointerMove", "x": x, "y": y},
+					{"type": "pointerDown", "x": x, "y": y},
+					{"type": "pointerMove", "x": x + 12, "y": y},
+					{"type": "pointerMove", "x": x, "y": targetY},
+					{"type": "pointerUp", "x": x, "y": targetY},
+				} {
+					if err := app.client.call("input", map[string]any{"events": []map[string]any{event}}, nil); err != nil {
+						t.Fatal(err)
 					}
 				}
-				return fmt.Errorf("subagent route missing")
-			})
-			app.act("back-to-conversations", "press", "")
-			app.act("model-trigger", "press", "")
-			app.act("model-provider:"+contracts.VirtualRouteProviderID, "press", "")
-			app.waitKey("model-choice:" + route.ModelKey())
-			captureRouteView(app, "picker")
-			app.act("model-choice:"+route.ModelKey(), "press", "")
-			app.await("composer selection persisted", func() error {
-				_, state, _, err := readFixtureIndex(data)
-				if err != nil {
-					return err
-				}
-				if state.Settings.ModelPicker.Selections[contracts.VirtualRouteProviderID].ModelID != route.ModelKey() {
-					return fmt.Errorf("route selection not saved")
-				}
-				return nil
-			})
-			app.act("model-trigger", "press", "")
-			app.act("model-route-settings", "press", "")
-			app.waitKey("edit-route-" + route.ID)
-			app.stop()
-			reopened := startAppReady(t, binary, artifacts, "reopened", data, "edit-route-"+route.ID, "--local", "--route", "settings/Virtual routes", "--language", "zh-CN", "--appearance", tc.theme, "--width", tc.width, "--height", "720")
-			reopened.act("edit-route-"+route.ID, "press", "")
-			reopened.act("route-name", "setValue", "审阅")
-			reopened.act("route-strategy", "press", "")
-			reopened.await("six routing strategies available", func() error {
-				tree, err := reopened.client.tree()
-				if err != nil {
-					return err
-				}
-				for _, name := range []string{"按顺序", "轮询", "加权轮询", "手动指定", "按上下文大小", "响应速度优先"} {
-					if !slices.ContainsFunc(tree.Nodes, func(n accessNode) bool { return n.Label == name && slices.Contains(n.Actions, "press") }) {
-						return fmt.Errorf("strategy %s missing", name)
-					}
-				}
-				return nil
-			})
-			captureRouteView(reopened, "strategies")
-			pluginActLabel(reopened, "加权轮询")
-			pluginActLabel(reopened, "提高权重 本地模型 / Qwen3.5")
-			pluginActLabel(reopened, "上移 团队服务 / GPT-5.4")
-			reopened.await("updated weights and member order visible", func() error {
-				tree, err := reopened.client.tree()
+			}
+			dragMember("local/Qwen3.5", "team/GPT-5.4", true)
+			app.await("pointer reorder moved the fallback first", func() error {
+				tree, err := app.client.tree()
 				if err != nil {
 					return err
 				}
@@ -171,58 +158,98 @@ func TestDesktopLocalVirtualRoutes(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				weight, err := tree.findKey("route-member-weight-local/Qwen3.5")
-				if err != nil {
-					return err
-				}
-				if weight.Label != "权重 2" || team.Bounds.Y >= local.Bounds.Y {
-					return fmt.Errorf("waiting for the edited member order and weight")
+				if team.Bounds.Y >= local.Bounds.Y {
+					return fmt.Errorf("fallback did not move above primary: team=%+v local=%+v", team.Bounds, local.Bounds)
 				}
 				return nil
 			})
-			captureRouteView(reopened, "weights")
-			reopened.act("route-save", "press", "")
-			reopened.await("edited weights and order persisted", func() error {
+			captureRouteView(app, "custom-editor-pointer")
+			app.act("route-member-up-local/Qwen3.5", "press", "")
+			captureRouteView(app, "custom-editor")
+			app.waitKey("route-save")
+			app.act("route-save", "press", "")
+			var route contracts.VirtualRoute
+			app.await("ordered route persisted by the host", func() error {
 				_, s, _, err := readFixtureIndex(data)
 				if err != nil {
 					return err
 				}
-				if len(s.VirtualRoutes) == 1 {
-					r := s.VirtualRoutes[0]
-					if r.Name == "审阅" && r.ID == route.ID && r.Strategy == contracts.RouteWeight && r.Members[1].ModelID == "local/Qwen3.5" && r.Members[1].Weight == 2 {
-						return nil
-					}
+				index := slices.IndexFunc(s.VirtualRoutes, func(candidate contracts.VirtualRoute) bool { return candidate.Name == "日常开发" })
+				if index < 0 || len(s.VirtualRoutes[index].Members) != 2 {
+					return fmt.Errorf("route not persisted: %+v", s.VirtualRoutes)
 				}
-				return fmt.Errorf("edit has not persisted")
-			})
-			reopened.act("edit-route-"+route.ID, "press", "")
-			reopened.act("route-strategy", "press", "")
-			pluginActLabel(reopened, "手动指定")
-			reopened.act("route-active-model", "press", "")
-			pluginActLabel(reopened, "团队服务 / GPT-5.4")
-			reopened.act("route-save", "press", "")
-			reopened.await("manual member saved", func() error {
-				_, s, _, err := readFixtureIndex(data)
-				if err != nil {
-					return err
+				route = s.VirtualRoutes[index]
+				if route.Name != "日常开发" || route.Members[0].ModelID != "local/Qwen3.5" || route.Members[1].ModelID != "team/GPT-5.4" {
+					return fmt.Errorf("wrong saved route: %+v", route)
 				}
-				if len(s.VirtualRoutes) != 1 || s.VirtualRoutes[0].Strategy != contracts.RouteManual || s.VirtualRoutes[0].ManualModelID != "team/GPT-5.4" {
-					return fmt.Errorf("manual selection not saved")
+				if route.Alias != "" {
+					return fmt.Errorf("custom route unexpectedly has alias: %q", route.Alias)
 				}
 				return nil
 			})
-			reopened.act("delete-route-"+route.ID, "press", "")
-			reopened.act("settings-remove-confirm-action", "press", "")
-			reopened.await("route removed from storage", func() error {
-				_, s, _, err := readFixtureIndex(data)
+			captureRouteView(app, "routes-custom")
+
+			// Names and aliases share one namespace. The failed save must leave the
+			// draft open so the user can correct it without losing members.
+			app.act("add-virtual-route", "press", "")
+			app.act("route-name", "setValue", "困难")
+			app.act("route-save", "press", "")
+			app.await("duplicate route name error is visible", func() error {
+				tree, err := app.client.tree()
 				if err != nil {
 					return err
 				}
-				if len(s.VirtualRoutes) != 0 {
-					return fmt.Errorf("route still present")
+				node, err := tree.findKey("virtual-route-dialog-error")
+				if err != nil {
+					return err
+				}
+				if !strings.Contains(node.Label, "名称或别名已被使用") {
+					return fmt.Errorf("unexpected duplicate error: %q", node.Label)
 				}
 				return nil
 			})
+			captureRouteView(app, "duplicate-name-error")
+			app.act("route-cancel", "press", "")
+
+			app.waitKey("edit-route-" + route.ID)
+
+			// Main composer projection exposes the saved, non-empty route.
+			app.act("back-to-conversations", "press", "")
+			app.act("model-trigger", "press", "")
+			app.act("model-provider:"+contracts.VirtualRouteProviderID, "press", "")
+			app.waitKey("model-choice:" + route.ModelKey())
+			captureRouteView(app, "main-route-picker")
+			app.act("model-choice:"+route.ModelKey(), "press", "")
+			app.await("composer selection persisted", func() error {
+				_, state, _, err := readFixtureIndex(data)
+				if err != nil {
+					return err
+				}
+				if state.Settings.ModelPicker.Selections[contracts.VirtualRouteProviderID].ModelID != route.ModelKey() {
+					return fmt.Errorf("route selection not saved")
+				}
+				return nil
+			})
+			captureRouteView(app, "main-route-selected")
+			app.act("model-trigger", "press", "")
+			app.act("model-route-settings", "press", "")
+			app.act("delete-route-"+route.ID, "press", "")
+			app.waitKey("settings-remove-confirm-action")
+			captureRouteView(app, "delete-route-confirmation")
+			app.act("settings-remove-cancel", "press", "")
+			app.act("delete-route-"+route.ID, "press", "")
+			app.act("settings-remove-confirm-action", "press", "")
+			app.await("custom route deletion persisted", func() error {
+				_, state, _, err := readFixtureIndex(data)
+				if err != nil {
+					return err
+				}
+				if slices.ContainsFunc(state.VirtualRoutes, func(candidate contracts.VirtualRoute) bool { return candidate.ID == route.ID }) {
+					return fmt.Errorf("deleted route %q was retained", route.Name)
+				}
+				return nil
+			})
+			app.stop()
 		})
 	}
 }

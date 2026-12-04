@@ -109,8 +109,11 @@ func TestPluginRuntimeResourcesStayWithConversationRoot(t *testing.T) {
 		ID: "fixture", Root: filepath.Join(configRoot, "plugins", "installed", "fixture"),
 		Manifest: plugins.Manifest{Name: "fixture"},
 		Skills:   []plugins.MarkdownComponent{{Name: "fixture:inspect", Content: "${CLAUDE_PLUGIN_DATA}", Path: "SKILL.md"}},
-		Agents:   []plugins.MarkdownComponent{{Name: "fixture:worker", Content: "${CLAUDE_PLUGIN_DATA}", Path: "worker.md"}},
-		Hooks:    map[string][]plugins.HookMatcher{"PreToolUse": {{Hooks: []plugins.Hook{{Type: "command", Command: "test"}}}}},
+		Agents: []plugins.MarkdownComponent{{
+			Name: "fixture:worker", Content: "${CLAUDE_PLUGIN_DATA}", Path: "worker.md",
+			Frontmatter: map[string]any{"omitClaudeMd": true},
+		}},
+		Hooks: map[string][]plugins.HookMatcher{"PreToolUse": {{Hooks: []plugins.Hook{{Type: "command", Command: "test"}}}}},
 		MCPServers: map[string]plugins.MCPServer{
 			"test": {Command: "test", Env: map[string]string{"PLUGIN_DATA": "${CLAUDE_PLUGIN_DATA}", "PLUGIN_ROOT": "${CLAUDE_PLUGIN_ROOT}"}},
 		},
@@ -152,6 +155,9 @@ func TestPluginRuntimeResourcesStayWithConversationRoot(t *testing.T) {
 			for _, profile := range resources.profiles {
 				if profile.ID == "fixture:worker" {
 					foundAgent = profile.Prompt == data
+					if !profile.SkipProjectInstructions {
+						t.Error("plugin subagent did not apply omitClaudeMd")
+					}
 				}
 			}
 			if !foundAgent {
@@ -311,7 +317,7 @@ func TestInstalledPluginExecutesSkillHookMCPAndConfiguredSubagent(t *testing.T) 
 			if !strings.Contains(string(data), "REAL MCP EXECUTED") {
 				t.Error("real stdio MCP result was absent")
 			}
-			subagentCall(w, `{"description":"Use configured model","prompt":"Verify","subagent_type":"worker","model":"haiku"}`)
+			subagentCall(w, `{"description":"Use configured model","prompt":"Verify","subagent_type":"worker"}`)
 		default:
 			if !strings.Contains(string(data), "CHILD WITH CONFIGURED MODEL") {
 				t.Error("subagent result was not returned")

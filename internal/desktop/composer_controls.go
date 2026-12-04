@@ -14,6 +14,7 @@ type composerControls struct {
 	modelID, reasoning                                   string
 	modelQuery, modelProvider, effortModel, effortReason string
 	modelMenu, effortMenu, modelSearchOpen               bool
+	modelSelectionInvalid                                bool
 	modelList                                            ui.ListState
 	modelCursor                                          int
 	modelSearch                                          ui.Handle
@@ -59,6 +60,9 @@ func (a *composerController) selectedModel() contracts.Model {
 }
 
 func (a *composerController) modelLabel() string {
+	if a.modelSelectionInvalid || a.invalidVirtualRouteSelection() {
+		return a.t("Please select a model")
+	}
 	if a.sessionID == "" && a.modelNoAgents() {
 		return a.t("Configure models")
 	}
@@ -66,6 +70,14 @@ func (a *composerController) modelLabel() string {
 		return model.Label
 	}
 	return a.t("Select model")
+}
+
+func (a *composerController) invalidVirtualRouteSelection() bool {
+	id := a.modelID
+	if id == "" && a.sessionID != "" {
+		id = a.currentSession().ModelID
+	}
+	return contracts.IsVirtualModel(id) && !a.virtualRouteAvailable(id)
 }
 
 func (a *composerController) selectedProvider() contracts.Provider {
@@ -161,6 +173,9 @@ func (a *composerController) modelTrigger(c *ui.Context) (anchor, panel ui.Eleme
 	manageModels := a.sessionID == "" && a.modelNoAgents()
 	if manageModels {
 		label = "Configure models"
+	}
+	if a.modelSelectionInvalid || a.invalidVirtualRouteSelection() {
+		label = "Please select a model"
 	}
 	button := designsystem.ComposerTrigger(c.Key("model-trigger"), designsystem.ComposerModelTrigger, a.modelMenu, a.palette.Hover).
 		Label(tr(c, a.controlLabel(label)))

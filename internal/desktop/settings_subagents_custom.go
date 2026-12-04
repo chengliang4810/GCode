@@ -18,17 +18,11 @@ func (a *App) customSubagentToolbar(c *ui.Context) string {
 	query := a.capabilityQuery("Subagents")
 	busy := a.runtimeUI.subagentPendingID != ""
 	ui.Row(c.Key("custom-subagent-toolbar")).FillWidth().Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
-		count := 0
-		for _, profile := range a.state.Settings.Subagents {
-			if !contracts.IsBuiltinSubagent(profile.ID) {
-				count++
-			}
-		}
-		ui.Row(c).Grow(1).Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, tr(c, "Custom subagents")).FontWeight(500)
-			ui.Text(c, fmt.Sprint(count)).FontWeight(500)
+		ui.Row(c).Grow(1).Shrink(0).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, tr(c, globalAgentLabels.load)).SingleLine().Shrink(0)
+			a.globalResourceLoadSwitch(c, a.state.UserResources.GlobalAgents, globalAgentLabels)
 		})
-		designsystem.TextInput(c.Key("resource-search-Subagents"), query).Width(240).MinWidth(120).
+		designsystem.TextInput(c.Key("resource-search-Subagents"), query).Width(220).MinWidth(120).
 			Label(tr(c, "Search Subagents")).Placeholder(tr(c, "Search"))
 		iconButton(c.Key("refresh-subagents"), "refresh", tr(c, "Refresh")).Disabled(busy).
 			OnClick(func() { a.dispatch(contracts.Command{Kind: "resource.refresh"}) })
@@ -42,17 +36,15 @@ func (a *App) customSubagentToolbar(c *ui.Context) string {
 }
 
 func (a *App) customSubagentModelLabel(profile contracts.SubagentProfile) string {
-	if profile.Model == nil {
+	if profile.Model == nil || profile.Model.ModelID == contracts.SubagentInheritModel {
 		return a.t("Inherit conversation model")
 	}
-	for _, candidate := range a.state.Models {
-		if candidate.ID == profile.Model.ModelID {
-			label := a.runtimeModelLabel(candidate)
-			if profile.Model.Reasoning != "" {
-				label += ", " + a.t(profile.Model.Reasoning)
-			}
-			return label
+	if candidate := a.subagentModelByID(profile.Model.ModelID); candidate.ID != "" {
+		label := a.runtimeModelLabel(candidate)
+		if profile.Model.Reasoning != "" {
+			label += ", " + a.t(profile.Model.Reasoning)
 		}
+		return label
 	}
 	return a.t("Unavailable") + ", " + profile.Model.ModelID
 }
@@ -60,33 +52,20 @@ func (a *App) customSubagentModelLabel(profile contracts.SubagentProfile) string
 func (a *App) customSubagentList(c *ui.Context, query string) int {
 	var profiles []contracts.SubagentProfile
 	for _, profile := range a.state.Settings.Subagents {
-		if !contracts.IsBuiltinSubagent(profile.ID) && matchesResource(query, profile.Name, profile.Description,
+		if !contracts.IsBuiltinSubagent(profile.ID) && !contracts.IsFileSubagentProfile(profile) && matchesResource(query, profile.Name, profile.Description,
 			a.customSubagentModelLabel(profile), strings.Join(profile.Tools, " ")) {
 			profiles = append(profiles, profile)
 		}
 	}
-	if len(profiles) == 0 && query != "" {
-		return 0
+	for _, profile := range profiles {
+		a.customSubagentRow(c, profile)
 	}
-	a.settingsCard(c, func() {
-		ui.Column(c.Key("custom-subagent-list")).FillWidth().Children(func() {
-			if len(profiles) == 0 {
-				ui.Text(c, tr(c, "No custom subagents")).FillWidth().Padding(24, 16).TextColor(a.palette.Muted)
-			}
-			for index, profile := range profiles {
-				if index > 0 {
-					ui.Box(c).FillWidth().Height(1).Background(a.palette.Border)
-				}
-				a.customSubagentRow(c, profile)
-			}
-		})
-	})
 	return len(profiles)
 }
 
 func (a *App) customSubagentRow(c *ui.Context, profile contracts.SubagentProfile) {
 	busy := a.runtimeUI.subagentPendingID != ""
-	ui.Row(c.Key("subagent-row-"+profile.ID)).FillWidth().Padding(12, 16).Gap(12).AlignItems(ui.Center).
+	designsystem.ResourceListRow(c.Key("subagent-row-"+profile.ID), a.palette.Border).
 		Label(tr(c, "Custom subagent") + " " + profile.ID).Disabled(busy).
 		OnClick(func() { a.editSubagent(&profile) }).Children(func() {
 		controlResourceAvatar(c.Key("avatar"), "bot")
@@ -95,6 +74,7 @@ func (a *App) customSubagentRow(c *ui.Context, profile contracts.SubagentProfile
 			ui.Column(c).Grow(1).MinWidth(0).Gap(5).Children(func() {
 				ui.Row(c).FillWidth().Wrap().Gap(6).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, profile.Name).MinWidth(0).SingleLine().FontWeight(500)
+					controlResourceBadge(c, tr(c, "Custom"))
 					controlResourceBadge(c, a.customSubagentModelLabel(profile))
 					tools := tr(c, "All default tools")
 					if len(profile.Tools) > 0 {
@@ -190,12 +170,13 @@ func (a *App) customSubagentReasoning(c *ui.Context) {
 	if state.subagentModel == "" {
 		return
 	}
-	a.renderSubagentReasoning(c, a.subagentSelectedModel().ReasoningLevels, &state.subagentReasoning, "", 0, func() {
+	a.renderSubagentReasoning(c, a.subagentSelectedModel(), &state.subagentReasoning, "", 0, func() {
 		delete(state.subagentFieldErrors, "model")
 	})
 }
 
-func (a *App) renderSubagentReasoning(c *ui.Context, levels []string, reasoning *string, name string, width float32, changed func()) {
+func (a *App) renderSubagentReasoning(c *ui.Context, selected contracts.Model, reasoning *string, name string, width float32, changed func()) {
+	levels := selected.ReasoningLevels
 	if len(levels) == 0 {
 		if width > 0 {
 			sel := designsystem.Select(c.Key("subagent-reasoning"), reasoning)
@@ -211,8 +192,14 @@ func (a *App) renderSubagentReasoning(c *ui.Context, levels []string, reasoning 
 		sel.Trigger.Width(width)
 	}
 	label := *reasoning
+	if contracts.IsVirtualModel(selected.ID) {
+		levels = append([]string{""}, levels...)
+	}
 	unavailable := !slices.Contains(levels, label)
 	shown := tr(c, label)
+	if label == "" {
+		shown = tr(c, "Default")
+	}
 	value := shown
 	if unavailable {
 		value = strings.TrimSpace(tr(c, "Unavailable") + " " + shown)
@@ -230,6 +217,9 @@ func (a *App) renderSubagentReasoning(c *ui.Context, levels []string, reasoning 
 		designsystem.SelectPopup(c, panel).Children(func() {
 			for _, level := range levels {
 				text := tr(c, level)
+				if level == "" {
+					text = tr(c, "Default")
+				}
 				designsystem.SelectItem(c, sel.Item(level)).Label(tr(c, "Subagent reasoning level") + " " + text).Children(func() {
 					ui.Text(c, text)
 				})

@@ -79,6 +79,7 @@ type App struct {
 	workflowUI          workflowUIState
 	teamUI              teamUIState
 	teamTemplatesUI     teamTemplateSettingsState
+	fileSubagentsUI     fileSubagentSettingsState
 	footerGit           composerFooterGitState
 	sideComposers       map[string]*sideComposerState
 	questionForms       map[string]*questionFormState
@@ -968,6 +969,7 @@ func (a *App) OpenRoute(route string) {
 	}
 	if a.route == "settings" && route != "settings" && !strings.HasPrefix(route, "settings/") {
 		a.teamTemplatesUI.loadedKey = ""
+		a.fileSubagentsUI.loaded = false
 	}
 	if route != "settings" && !strings.HasPrefix(route, "settings/") {
 		if a.route == "settings" && a.section == "Model settings" && (a.modelsUI.inlineDirty || a.modelsUI.inlineSaving) {
@@ -1189,6 +1191,9 @@ func (a *App) deviceLabel() string {
 	return a.t("This device")
 }
 func (a *App) modelLabel() string {
+	if a.modelSelectionInvalid || a.centralControls().invalidVirtualRouteSelection() {
+		return a.t("Please select a model")
+	}
 	if a.state.Runtime != nil {
 		return a.centralControls().modelLabel()
 	}

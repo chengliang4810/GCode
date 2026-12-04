@@ -179,7 +179,7 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		return e.startModelFetchLocked(command.ID)
 	case "resource.skill.preview":
 		return e.previewSkillImportLocked(command)
-	case "resource.refresh", "resource.skill.save", "resource.skill.import", "resource.skill.delete", "resource.skill.toggle",
+	case "resource.refresh", "resource.fileAgents.list", "resource.skill.save", "resource.skill.import", "resource.skill.delete", "resource.skill.toggle",
 		"resource.command.save", "resource.command.delete", "resource.command.toggle",
 		"resource.global-skill.toggle", "resource.global-skills.toggle",
 		"resource.global-agent.toggle", "resource.global-agents.toggle",
@@ -349,6 +349,10 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 				return contracts.ErrProviderConfigurationChanged
 			}
 		}
+		var removedModels []string
+		if index >= 0 {
+			removedModels = removedProviderModelKeys(e.providers[index], config)
+		}
 		if index >= 0 && command.Provider.PreserveKey {
 			current := e.providers[index]
 			if command.Provider.Remote && current.APIKey != "" &&
@@ -362,6 +366,7 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		} else {
 			e.providers[index] = config
 		}
+		e.resetDeletedSubagentModelsLocked(removedModels)
 		e.refreshProvidersLocked()
 	case "provider.reorder", "provider.models.reorder":
 		if err := e.reorderProvidersLocked(command); err != nil {
@@ -396,7 +401,17 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 				return errors.New("stop this provider's active sessions before removing it")
 			}
 		}
+		var removedModels []string
+		for _, provider := range e.providers {
+			if provider.ID != command.ID {
+				continue
+			}
+			for _, configured := range provider.Models {
+				removedModels = append(removedModels, provider.ID+"/"+configured.ID)
+			}
+		}
 		e.providers = slices.DeleteFunc(e.providers, func(p model.Provider) bool { return p.ID == command.ID })
+		e.resetDeletedSubagentModelsLocked(removedModels)
 		e.refreshProvidersLocked()
 	case "storage.change":
 		if err := e.withStateUnlocked(false, func() error { return e.storage.RequestDirectory(command.Path) }); err != nil {
@@ -796,12 +811,6 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		delete(e.sessionHookOnce, command.ID)
 		delete(e.sessionStarted, command.ID)
 	}
-	if command.Kind == "virtualRoute.save" {
-		delete(e.routeRotation, command.VirtualRoute.ID)
-	}
-	if command.Kind == "virtualRoute.delete" {
-		delete(e.routeRotation, command.ID)
-	}
 	if command.Kind == "provider.save" {
 		e.cancelProviderNamingLocked(command.Provider.Provider.ID)
 		e.invalidateModelChecksLocked(command.Provider.Provider.ID)
@@ -874,6 +883,49 @@ func patchSettingsDeltaLocked(kind string, before, after contracts.Settings) pat
 		}}
 	}
 	return patchEntryDelta{contracts.DomainSettings: patchDomainDelta{Before: encodedBefore, Ops: ops}}
+}
+
+func removedProviderModelKeys(previous, next model.Provider) []string {
+	if previous.ID == "" || previous.ID != next.ID {
+		return nil
+	}
+	current := make(map[string]struct{}, len(next.Models))
+	for _, configured := range next.Models {
+		current[configured.ID] = struct{}{}
+	}
+	removed := make([]string, 0)
+	for _, configured := range previous.Models {
+		if _, ok := current[configured.ID]; !ok {
+			removed = append(removed, previous.ID+"/"+configured.ID)
+		}
+	}
+	return removed
+}
+
+// resetDeletedSubagentModelsLocked turns a direct Settings model reference
+// into an explicit inherit choice after the configured model really disappears.
+// Disabled models and providers intentionally do not call this helper: their
+// saved selection must return when the configuration becomes available again.
+func (e *Engine) resetDeletedSubagentModelsLocked(modelKeys []string) {
+	if len(modelKeys) == 0 {
+		return
+	}
+	removed := make(map[string]struct{}, len(modelKeys))
+	for _, key := range modelKeys {
+		removed[key] = struct{}{}
+	}
+	for index := range e.state.Settings.Subagents {
+		profile := &e.state.Settings.Subagents[index]
+		if profile.Model == nil {
+			continue
+		}
+		if _, ok := removed[profile.Model.ModelID]; !ok {
+			continue
+		}
+		profile.Model = nil
+		profile.ModelSet = true
+		profile.ModelSource = contracts.SubagentModelSourceSettings
+	}
 }
 
 // publishCommandChangedLocked publishes the one frame a dispatched command sends.

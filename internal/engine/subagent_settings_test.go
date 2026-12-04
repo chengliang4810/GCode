@@ -162,3 +162,54 @@ func TestSubagentSettingsControlActualInstructionsToolsAndAvailability(t *testin
 		t.Fatalf("unexpected execution: parent=%d child=%d", parentCalls.Load(), childCalls.Load())
 	}
 }
+
+func TestFileSubagentOmitClaudeMdControlsStartupInstructions(t *testing.T) {
+	for _, tc := range []struct {
+		name, directory, field string
+		omit                   bool
+	}{
+		{name: "Claude project file", directory: ".claude/agents", field: "omitClaudeMd: true\n", omit: true},
+		{name: "GCode project file", directory: ".agents/agents", field: "omitClaudeMd: false\n"},
+		{name: "global default", directory: "agents"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const filePrompt = "FILE_AGENT_SYSTEM_PROMPT"
+			var parentCalls, childCalls atomic.Int32
+			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body := subagentRequest(t, r)
+				encoded, _ := json.Marshal(body["messages"])
+				messages := string(encoded)
+				isChild := strings.Contains(messages, filePrompt)
+				wantInstructions := !isChild || !tc.omit
+				for _, instruction := range []string{"GLOBAL_INSTRUCTION_MARKER", "PROJECT_INSTRUCTION_MARKER"} {
+					if got := strings.Contains(messages, instruction); got != wantInstructions {
+						t.Errorf("child=%v: instruction %q present=%v, want %v", isChild, instruction, got, wantInstructions)
+					}
+				}
+				if isChild {
+					childCalls.Add(1)
+				} else if parentCalls.Add(1) == 1 {
+					subagentCall(w, `{"description":"Review evidence","prompt":"Review the evidence","subagent_type":"file-reviewer"}`)
+					return
+				}
+				subagentText(w, model.Chat, "Review done.")
+			}))
+			defer provider.Close()
+			core, workspace := subagentCore(t, provider.URL, provider.URL, model.Chat)
+			configRoot := core.storage.ConfigDirectory()
+			writePluginFile(t, configRoot, "AGENTS.md", "GLOBAL_INSTRUCTION_MARKER")
+			writePluginFile(t, workspace, "AGENTS.md", "PROJECT_INSTRUCTION_MARKER")
+			root := workspace
+			if tc.directory == "agents" {
+				root = configRoot
+			}
+			writePluginFile(t, root, tc.directory+"/file-reviewer.md",
+				"---\nname: file-reviewer\ndescription: Review evidence\n"+tc.field+"---\n"+filePrompt)
+			startSubagentParent(t, core)
+			waitSubagentState(t, core, runsFinished)
+			if parentCalls.Load() != 2 || childCalls.Load() != 1 {
+				t.Fatalf("unexpected execution: parent=%d child=%d", parentCalls.Load(), childCalls.Load())
+			}
+		})
+	}
+}

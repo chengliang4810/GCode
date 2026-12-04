@@ -498,6 +498,7 @@ func (a *App) teamWorkspaceTasks(c *ui.Context, run contracts.TeamRun, draft *te
 						if task.Result != "" {
 							ui.Text(c, tr(c, "Result")+": "+task.Result).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).Wrap()
 						}
+						a.modelDecisionDetails(c, "team-task-decision:"+task.ID, task.ModelDecision)
 					})
 					ui.Text(c, tr(c, teamTaskStatus(task.Status))).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).SingleLine()
 					if teamCanMutate(run) && teamTaskStatus(task.Status) == "Blocked" {

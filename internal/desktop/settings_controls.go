@@ -759,6 +759,13 @@ func controlInitialAvatar(c *ui.Context, name string) {
 	})
 }
 
+func controlResourceNameWithTag(c *ui.Context, name, tag string) {
+	ui.Row(c).FillWidth().Wrap().Gap(6).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, name).MinWidth(0).Wrap().FontWeight(500)
+		controlResourceBadge(c, tag)
+	})
+}
+
 func controlResourceBadge(c *ui.Context, label string) ui.Element {
 	s := design.Controls()
 	return ui.Text(c, label).SingleLine().MinWidth(0).FontSize(design.TextSize(c, design.TextSmall)).

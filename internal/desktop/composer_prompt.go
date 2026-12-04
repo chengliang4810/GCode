@@ -65,7 +65,7 @@ func (a *App) promptReferenceLabel(ref contracts.PromptReference) string {
 		case "compact":
 			return a.t("Compact")
 		case "team-creator":
-			return "team-creator"
+			return a.t("Create team")
 		case workflowCommandName:
 			return a.t("Workflow")
 		}
@@ -240,7 +240,7 @@ func (a *App) promptChoices(trigger, query, sessionID string) []promptChoice {
 		builtin("init", "Create workspace instructions")
 		builtin("goal", "Start a goal")
 		builtin("compact", "Compact conversation context")
-		builtin("team-creator", "Save a team template")
+		builtin("team-creator", "Build a team you can reuse")
 		if workflowCommandOffered(a.state.Settings.WorkflowMode) {
 			builtin(workflowCommandName, "Design and run a workflow")
 		}

@@ -15,6 +15,7 @@ type composerMetadata struct {
 	selectedModel contracts.Model
 	effort        string
 	canPickModel  bool
+	missingRoute  bool
 	usage         contracts.ContextUsage
 }
 
@@ -32,6 +33,10 @@ func (l *link) composerMetadata(sessionID string) composerMetadata {
 				info.effort = defaultComposerEffort(info.selectedModel, "")
 			}
 			info.canPickModel = l.phase == phaseLive && len(state.Models) != 0 && session.SubagentType == ""
+			info.missingRoute = info.canPickModel && contracts.IsVirtualModel(session.ModelID) && info.selectedModel.ID == ""
+			if info.missingRoute {
+				info.model, info.effort = "", ""
+			}
 			break
 		}
 	}
@@ -51,6 +56,7 @@ func (a *app) conversationComposer(c *ui.Context, k tokens, position *conversati
 	padY := max(k.GapSmall, (k.TapTarget-lineHeight)/2)
 	pendingEdit := a.queueEditPending(c, position)
 	pendingDraft := a.drafting && a.deviceNavigation().newChat.submitting
+	metadata := a.currentComposerMetadata()
 	ui.Column(c).FillWidth().Shrink(0).Padding(0, k.ComposerInset, 0, k.ComposerInset).
 		Children(func() {
 			a.conversationAttachments(c, k)
@@ -75,13 +81,13 @@ func (a *app) conversationComposer(c *ui.Context, k tokens, position *conversati
 				}
 				if strings.TrimSpace(position.draft) != "" || len(position.attachments) != 0 {
 					composerAction(c.Key("composer-send"), k, a.t("Send"), "arrow-up", composerActionOptions{
-						circle: true, disabled: position.pickingAttachments || position.sendingAttachments || pendingEdit || pendingDraft, action: a.send,
+						circle: true, disabled: position.pickingAttachments || position.sendingAttachments || pendingEdit || pendingDraft || metadata.missingRoute, action: a.send,
 					})
 				} else if !status.Running {
 					ui.Box(c).Width(k.GapSmall).Shrink(0)
 				}
 			})
-			a.composerFooter(c, k, a.currentComposerMetadata())
+			a.composerFooter(c, k, metadata)
 		})
 }
 
@@ -111,7 +117,9 @@ func (a *app) composerModelTrigger(c *ui.Context, k tokens, metadata composerMet
 		return
 	}
 	title := metadata.model
-	if title == "" {
+	if metadata.missingRoute {
+		title = a.t("Please select a model")
+	} else if title == "" {
 		title = a.t("Select model")
 	}
 	button := composerFooterAction(c.Key("composer-model"), k, title).FillWidth().Description(a.t("Select model")).

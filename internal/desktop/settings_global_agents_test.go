@@ -55,7 +55,7 @@ func TestGlobalAgentSettingsWithRealCore(t *testing.T) {
 	}
 	writeAgent("Desktop reviewer")
 	click("Refresh")
-	if !tt.HasText("Global subagents") || !tt.HasText("Desktop reviewer") || !tt.HasText(path) {
+	if !tt.HasText("Load global subagents") || !tt.HasText("Desktop reviewer") || !tt.HasText(path) || !tt.HasText("Edit model") {
 		t.Fatal("refresh did not render global subagent metadata")
 	}
 	const itemLabel = "Enable global subagent desktop-review"

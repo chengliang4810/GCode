@@ -181,10 +181,14 @@ func (e *Engine) teamCreateLocked(command contracts.TeamCommand) error {
 		if !ok || profile.Disabled {
 			return fmt.Errorf("team member profile %q is not configured", definition.ProfileID)
 		}
-		selection := contracts.ModelSelection{ModelID: e.state.Sessions[index].ModelID, Reasoning: e.state.Sessions[index].ReasoningLevel}
-		if profile.Model != nil {
-			selection = *profile.Model
+		selection, err := teamMemberSelection(
+			profile,
+			definition,
+		)
+		if err != nil {
+			return err
 		}
+		selection.ModelID = e.canonicalTeamModelKeyLocked(selection.ModelID)
 		members = append(members, contracts.TeamMember{
 			ID: id("member"), Name: definition.Name, Role: definition.Role, Status: teamMemberIdle,
 			Profile: contracts.CloneSubagentProfiles([]contracts.SubagentProfile{profile})[0], Selection: selection,
@@ -275,6 +279,7 @@ func (e *Engine) teamAddMemberLocked(command contracts.TeamCommand) error {
 	}
 	definition := *command.Member
 	definition.Name, definition.Role, definition.ProfileID = strings.TrimSpace(definition.Name), strings.TrimSpace(definition.Role), strings.TrimSpace(definition.ProfileID)
+	definition.Model, definition.Effort = strings.TrimSpace(definition.Model), strings.TrimSpace(definition.Effort)
 	if definition.Name == "" || definition.ProfileID == "" {
 		return errors.New("team member name and profile are required")
 	}
@@ -285,10 +290,11 @@ func (e *Engine) teamAddMemberLocked(command contracts.TeamCommand) error {
 	if !ok || profile.Disabled {
 		return fmt.Errorf("team member profile %q is not configured", definition.ProfileID)
 	}
-	selection := team.Selection
-	if profile.Model != nil {
-		selection = *profile.Model
+	selection, err := teamMemberSelection(profile, definition)
+	if err != nil {
+		return err
 	}
+	selection.ModelID = e.canonicalTeamModelKeyLocked(selection.ModelID)
 	member := contracts.TeamMember{
 		ID: id("member"), Name: definition.Name, Role: definition.Role, Status: teamMemberIdle,
 		Profile: contracts.CloneSubagentProfiles([]contracts.SubagentProfile{profile})[0], Selection: selection,
@@ -301,6 +307,13 @@ func (e *Engine) teamAddMemberLocked(command contracts.TeamCommand) error {
 			description = strings.TrimSpace(command.Goal)
 		}
 		task := contracts.TeamTask{Title: strings.TrimSpace(command.Name), Description: description, OwnerID: member.ID}
+		// Team Agent's authorized one-task override belongs to this initial
+		// assignment. It is not a member default; later tasks use Selection (or
+		// the separately authorized member override) instead.
+		if command.Task != nil && command.Task.ModelOverride != nil {
+			override := *command.Task.ModelOverride
+			task.ModelOverride = &override
+		}
 		if task.Title == "" {
 			task.Title = definition.Name
 		}
@@ -350,6 +363,67 @@ func teamProfile(profiles []contracts.SubagentProfile, profileID string) (contra
 		}
 	}
 	return contracts.SubagentProfile{}, false
+}
+
+func (e *Engine) canonicalTeamModelKeyLocked(value string) string {
+	value = strings.TrimSpace(value)
+	if value == "" || value == contracts.SubagentInheritModel || contracts.IsVirtualModel(value) {
+		return value
+	}
+	for _, route := range e.state.VirtualRoutes {
+		if strings.EqualFold(strings.TrimSpace(route.Name), value) {
+			return route.ModelKey()
+		}
+	}
+	return value
+}
+
+// teamMemberSelection resolves the model layers that are known when a team is
+// created. A Settings choice is manual and therefore wins over a template
+// declaration; a template declaration then wins over the file profile and
+// finally over the leader's selection. The runtime turns route names into
+// concrete targets after the task is accepted.
+func teamMemberSelection(
+	profile contracts.SubagentProfile,
+	definition contracts.TeamMemberDefinition,
+) (contracts.ModelSelection, error) {
+	selection := contracts.ModelSelection{ModelID: contracts.SubagentInheritModel}
+	if profile.Model != nil {
+		selection = *profile.Model
+		if selection.ModelID == "" {
+			selection.ModelID = contracts.SubagentInheritModel
+		}
+	}
+	manual := profile.ModelSet || profile.ModelSource == contracts.SubagentModelSourceSettings ||
+		profile.Source == contracts.SubagentProfileSourceSettings && (profile.Model != nil || profile.ModelSet) ||
+		profile.ModelSource == "" && profile.Source == "" && profile.Model != nil
+	if manual {
+		if profile.Model == nil {
+			selection = contracts.ModelSelection{ModelID: contracts.SubagentInheritModel}
+		}
+		return selection, nil
+	}
+	declared := &contracts.ModelSelection{}
+	if definition.Model != "" {
+		if normalized, err := contracts.NormalizeSubagentModelName(definition.Model); err == nil {
+			declared.ModelID = normalized
+		}
+	}
+	if definition.Effort != "" {
+		if normalized, err := contracts.NormalizeSubagentEffort(definition.Effort); err == nil {
+			declared.Reasoning = normalized
+		}
+	}
+	if declared.ModelID == "" && declared.Reasoning == "" {
+		return selection, nil
+	}
+	if declared.ModelID != "" {
+		selection.ModelID = declared.ModelID
+	}
+	if declared.Reasoning != "" {
+		selection.Reasoning = declared.Reasoning
+	}
+	return selection, nil
 }
 
 func (e *Engine) teamPauseLocked(command contracts.TeamCommand) error {
@@ -493,15 +567,37 @@ func (e *Engine) teamTaskCommandLocked(command contracts.TeamCommand) error {
 	if command.CallID != "" && command.SessionID != team.SessionID && actor == "" {
 		return errors.New("actor does not belong to this team")
 	}
-	if actor != "" && (action == "update" || action == "retry" || action == "cancel") {
+	if actor != "" && (action == "update" || action == "retry" || action == "cancel" || action == "set_member_model" || command.Task.ModelOverride != nil) {
 		return errors.New("only the team lead can modify or reopen assignments")
+	}
+	if override := command.Task.ModelOverride; override != nil {
+		if !contracts.IsVirtualModel(override.ModelID) {
+			if _, err := contracts.NormalizeSubagentModelName(override.ModelID); err != nil {
+				return err
+			}
+		}
+		if override.Reasoning != "" && !slices.Contains(subagentEffortIDs, override.Reasoning) {
+			return errors.New("invalid team reasoning effort")
+		}
 	}
 	index := slices.IndexFunc(team.Tasks, func(task contracts.TeamTask) bool {
 		return task.ID == command.TaskID || command.TaskID == "" && task.ID == command.Task.ID
 	})
 	switch action {
+	case "set_member_model":
+		member := e.teamMemberLocked(team, command.MemberID)
+		if command.SessionID != team.SessionID || member == nil || command.Task.ModelOverride == nil {
+			return errors.New("a team lead, an existing member and an explicit model or effort are required")
+		}
+		base := member.Selection
+		if member.ModelOverride != nil {
+			base = overlaySubagentModel(base, *member.ModelOverride)
+		}
+		updated := overlaySubagentModel(base, *command.Task.ModelOverride)
+		member.ModelOverride = &updated
 	case "add":
 		task := cloneTeamTask(*command.Task)
+		task.AcceptedModel, task.AcceptedRoute, task.ModelDecision = nil, nil, nil
 		if owner := e.teamMemberLocked(team, task.OwnerID); owner != nil {
 			task.OwnerID = owner.ID
 		} else if task.OwnerID != "" {
@@ -559,6 +655,7 @@ func (e *Engine) teamTaskCommandLocked(command contracts.TeamCommand) error {
 			member.Status, member.Reason = teamMemberIdle, ""
 		}
 		task.Status, task.Result = teamTaskPending, ""
+		task.AcceptedModel, task.AcceptedRoute, task.ModelDecision = nil, nil, nil
 	case "complete", "block", "cancel":
 		if index < 0 {
 			return errors.New("team task not found")
@@ -682,6 +779,10 @@ func (e *Engine) teamTaskLocked(team *contracts.TeamRun, taskID string) *contrac
 
 func cloneTeamTask(task contracts.TeamTask) contracts.TeamTask {
 	task.DependsOn = slices.Clone(task.DependsOn)
+	if task.ModelOverride != nil {
+		value := *task.ModelOverride
+		task.ModelOverride = &value
+	}
 	return task
 }
 
@@ -717,7 +818,14 @@ func updateTeamTask(task *contracts.TeamTask, patch contracts.TeamTask) error {
 		task.Description = strings.TrimSpace(patch.Description)
 	}
 	if patch.OwnerID != "" {
+		if task.OwnerID != patch.OwnerID {
+			task.ModelOverride = nil
+		}
 		task.OwnerID = patch.OwnerID
+	}
+	if patch.ModelOverride != nil {
+		value := *patch.ModelOverride
+		task.ModelOverride = &value
 	}
 	if patch.Result != "" {
 		task.Result = patch.Result

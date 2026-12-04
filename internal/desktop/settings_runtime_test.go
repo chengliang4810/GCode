@@ -36,7 +36,17 @@ func runtimeSettingsTestApp(t *testing.T) (*App, *engine.Engine) {
 	}
 	t.Cleanup(app.Close)
 	app.state.Settings.General.Language = "en"
-	app.saveSettings()
+	settings := app.state.Settings
+	if err := core.Execute(context.Background(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
+		app.Close()
+		t.Fatal(err)
+	}
+	app.state.Settings = settings
+	app.authoritativeSettings = copySettings(settings)
+	// This fixture renders settings without a native window. Keep the read-only
+	// team catalog settled so its first-frame request cannot replace
+	// test-owned language/model projections with a core snapshot.
+	app.teamTemplatesUI.loadedKey = "global|"
 	app.palette = design.Palette("gcode-dark", true)
 	return app, core
 }

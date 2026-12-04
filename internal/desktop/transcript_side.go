@@ -195,13 +195,18 @@ func (a *App) subagentTranscriptFooter(c *ui.Context, session contracts.Session)
 	}
 	ui.Row(c.Key("subagent-footer:"+session.ID)).FillWidth().Padding(12, 16, 0, 16).
 		Gap(6).AlignItems(ui.Start).Children(func() {
-		ui.Row(c).Grow(1).MinWidth(0).Wrap().Gap(design.Metrics().Gap).AlignItems(ui.Center).Children(func() {
-			ui.Text(c.Key("subagent-model:"+session.ID), label).MaxWidthPercent(100).Wrap().
-				FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Muted)
-			if stats := a.metricsFor(session.ID, ""); metricsAvailable(stats) {
-				ui.Row(c.Key("subagent-metrics:" + session.ID)).MinWidth(0).MarginStart(ui.Auto).Children(func() {
-					a.metricsGroup(c, "conversation-metrics:"+session.ID, stats, false)
-				})
+		ui.Column(c.Key("subagent-footer-info:" + session.ID)).Grow(1).MinWidth(0).Gap(4).Children(func() {
+			ui.Row(c).FillWidth().Wrap().Gap(design.Metrics().Gap).AlignItems(ui.Center).Children(func() {
+				ui.Text(c.Key("subagent-model:"+session.ID), label).MaxWidthPercent(100).Wrap().
+					FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Muted)
+				if stats := a.metricsFor(session.ID, ""); metricsAvailable(stats) {
+					ui.Row(c.Key("subagent-metrics:" + session.ID)).MinWidth(0).MarginStart(ui.Auto).Children(func() {
+						a.metricsGroup(c, "conversation-metrics:"+session.ID, stats, false)
+					})
+				}
+			})
+			if decision := a.subagentDecisionForSession(session.ID); decision != nil {
+				a.modelDecisionDetails(c, "subagent-decision:"+session.ID, decision)
 			}
 		})
 		if session.Status == contracts.Working || session.Status == contracts.AwaitingInput {

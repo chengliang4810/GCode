@@ -12,8 +12,13 @@ type UserResourceState struct {
 	Skills       []UserSkill         `json:"skills"`
 	GlobalSkills GlobalSkillState    `json:"globalSkills"`
 	GlobalAgents GlobalResourceState `json:"globalAgents"`
-	Commands     []UserCommand       `json:"commands"`
-	MCPServers   []MCPServer         `json:"mcpServers"`
+	// FileAgents is the host projection of effective Markdown agent profiles.
+	// It is deliberately separate from Settings.Subagents: editing a file agent
+	// writes only a model override to Settings and never serializes the file
+	// prompt or tool policy back into the settings catalog.
+	FileAgents []SubagentProfile `json:"fileAgents"`
+	Commands   []UserCommand     `json:"commands"`
+	MCPServers []MCPServer       `json:"mcpServers"`
 }
 
 type GlobalSkillState = GlobalResourceState
@@ -116,6 +121,7 @@ func (r UserResourceState) Clone() UserResourceState {
 	}
 	r.GlobalSkills.Items = slices.Clone(r.GlobalSkills.Items)
 	r.GlobalAgents.Items = slices.Clone(r.GlobalAgents.Items)
+	r.FileAgents = CloneSubagentProfiles(r.FileAgents)
 	r.Commands = slices.Clone(r.Commands)
 	r.MCPServers = slices.Clone(r.MCPServers)
 	for i := range r.MCPServers {
@@ -187,7 +193,7 @@ func (c Command) validateResource() error {
 		if c.Resource != nil || c.ID != "" {
 			return errors.New("global resource loading does not accept an ID or payload")
 		}
-	case "resource.refresh":
+	case "resource.refresh", "resource.fileAgents.list":
 		if c.Resource != nil {
 			return errors.New("refresh does not accept a resource payload")
 		}

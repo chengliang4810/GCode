@@ -78,11 +78,17 @@ func (l *link) draftComposerMetadata(draft *newConversationDraft) composerMetada
 		id = models[0].ID
 	}
 	entry := findComposerModel(models, id)
+	missingRoute := contracts.IsVirtualModel(id) && entry.ID == "" && len(models) != 0
+	label := composerModelLabel(id, entry)
+	if missingRoute {
+		label = ""
+	}
 	return composerMetadata{
-		model:         composerModelLabel(id, entry),
+		model:         label,
 		selectedModel: entry,
 		effort:        defaultComposerEffort(entry, draft.reasoningLevel),
 		canPickModel:  l.phase == phaseLive && len(models) != 0 && !draft.submitting,
+		missingRoute:  missingRoute,
 	}
 }
 

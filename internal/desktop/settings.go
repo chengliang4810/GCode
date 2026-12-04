@@ -16,7 +16,7 @@ import (
 type settingOption struct{ value, label string }
 
 func (a *App) sections() []string {
-	s := []string{"General", "Team templates", "Appearance", "Notifications", "Devices", "Dynamic Island", "Shortcuts"}
+	s := []string{"General", "Appearance", "Notifications", "Devices", "Dynamic Island", "Shortcuts"}
 	if a.state.Runtime != nil {
 		s = append(s, "Model settings", "Virtual routes", "Marketplace", "Memory", "Personalization", "Plugins", "Subagents", "Skills", "Commands", "Hooks", "MCP servers")
 	} else {
@@ -38,8 +38,6 @@ func settingsIcon(section string) string {
 		return "island"
 	case "General":
 		return "settings"
-	case "Team templates":
-		return "checklist"
 	case "Appearance":
 		return "tuning"
 	case "Privacy":
@@ -162,8 +160,6 @@ func (a *App) settingsView(c *ui.Context) {
 			case "General":
 				a.generalSettings(c)
 				a.dataDirectorySettings(c)
-			case "Team templates":
-				a.teamTemplateSettings(c)
 			case "Appearance":
 				a.appearanceSettings(c)
 			case "Privacy":
@@ -182,6 +178,7 @@ func (a *App) settingsView(c *ui.Context) {
 				a.virtualRouteSettings(c)
 			case "Subagents":
 				a.subagentSettings(c)
+				a.teamSettings(c)
 			case "MCP servers":
 				a.mcpSettings(c)
 			case "Skills":

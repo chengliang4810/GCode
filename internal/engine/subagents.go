@@ -71,6 +71,8 @@ type subagentExecution struct {
 	plugins         []plugins.Bundle
 	parentSessionID string
 	parentBlockID   string
+	teamTaskID      string
+	teamTaskRoute   *contracts.VirtualRoute
 	profile         contracts.SubagentProfile
 	background      bool
 	providers       []model.Provider
@@ -100,7 +102,8 @@ func (e *Engine) delegationTool(
 	types := make([]string, 0, len(profiles))
 	var description strings.Builder
 	description.WriteString("Delegate an independent task to a subagent with its own context. ")
-	description.WriteString("Models and reasoning are selected in Settings, not in the task prompt. ")
+	description.WriteString("Use the configured model unless the user explicitly directs this subagent to use a route or effort in the current message. " +
+		"Pass that route or effort in the matching parameter; the host checks the user's request. Report any model or effort adjustment returned by the host. ")
 	description.WriteString("Background execution returns a child session ID and sends a completion notification. ")
 	description.WriteString("Do not poll or sleep waiting for a background child. Available types:\n")
 	for _, profile := range profiles {
@@ -113,6 +116,9 @@ func (e *Engine) delegationTool(
 		})
 		description.Write(encoded)
 		description.WriteByte('\n')
+	}
+	if run != nil {
+		description.WriteString(subagentRouteCatalog(run.routes, run.providers))
 	}
 	return delegationTool{
 		definition: model.Tool{
@@ -127,7 +133,8 @@ func (e *Engine) delegationTool(
 					},
 					"subagent_type":     map[string]any{"type": "string", "enum": types},
 					"run_in_background": map[string]any{"type": "boolean", "description": "Run asynchronously when true; defaults to false. Prefer JSON booleans true/false without quotes. The host also accepts the exact strings \"true\" and \"false\"."},
-					"model":             map[string]any{"type": "string", "enum": []string{"sonnet", "opus", "haiku", "inherit"}, "description": "Claude model role. This host resolves roles to the inherited model; a user-configured subagent model takes precedence."},
+					"model":             map[string]any{"type": "string", "description": "The virtual route name or alias explicitly requested by the user for this agent, or inherit."},
+					"effort":            map[string]any{"type": "string", "enum": subagentEffortIDs, "description": "The reasoning level explicitly requested by the user for this agent."},
 				},
 			},
 		},
@@ -138,6 +145,7 @@ func (e *Engine) delegationTool(
 				Type        string `json:"subagent_type"`
 				Background  bool   `json:"run_in_background"`
 				Model       string `json:"model"`
+				Effort      string `json:"effort"`
 			}
 			decoder := json.NewDecoder(bytes.NewReader(raw))
 			decoder.DisallowUnknownFields()
@@ -150,9 +158,6 @@ func (e *Engine) delegationTool(
 			if args.Type == "" {
 				args.Type = "general-purpose"
 			}
-			if args.Model != "" && !slices.Contains([]string{"sonnet", "opus", "haiku", "inherit"}, args.Model) {
-				return model.ToolOutput{}, errors.New("unsupported model role")
-			}
 			var profile *contracts.SubagentProfile
 			for _, candidate := range profiles {
 				if candidate.ID == args.Type && !candidate.Disabled {
@@ -164,9 +169,29 @@ func (e *Engine) delegationTool(
 				return model.ToolOutput{}, fmt.Errorf("subagent type %q is not configured", args.Type)
 			}
 			e.mu.Lock()
+			intent, err := run.authorizedModelIntent(args.Model, args.Effort, profile.ID, profile.Name)
+			if err != nil || intent.lasting {
+				e.mu.Unlock()
+				if err == nil {
+					err = errors.New("a lasting model choice requires the current team's member")
+				}
+				return model.ToolOutput{}, err
+			}
+			selected := *profile
+			if intent.target != "" {
+				var base contracts.ModelSelection
+				if profile.Model != nil {
+					base = *profile.Model
+				}
+				value := overlaySubagentModel(base, intent.selection(run.routes))
+				selected.Model = &value
+			}
 			child, active, err := e.spawnSubagentLocked(
-				ctx, parentID, run, *profile, args.Description, args.Prompt, args.Background,
+				ctx, parentID, run, selected, args.Description, args.Prompt, args.Background,
 			)
+			if err == nil {
+				run.consumeModelIntent(intent)
+			}
 			e.mu.Unlock()
 			if err != nil {
 				return model.ToolOutput{}, err
@@ -183,7 +208,7 @@ func (e *Engine) delegationTool(
 			<-active.done
 			e.mu.Lock()
 			defer e.mu.Unlock()
-			return model.ToolOutput{Text: subagentResult(child.ID, active.output, active.err)}, active.err
+			return model.ToolOutput{Text: subagentResult(child.ID, active.output, active.err) + modelDecisionText(active.modelDecision)}, active.err
 		},
 	}
 }
@@ -215,22 +240,9 @@ func (e *Engine) spawnSubagentLocked(
 		return contracts.Session{}, nil, fmt.Errorf("at most %d subagents can run at once", limit)
 	}
 	parent := e.state.Sessions[parentIndex]
-	selectedModel, reasoning := parentRun.selection.ModelID, parentRun.selection.Reasoning
+	selectedModel, reasoning := contracts.SubagentInheritModel, ""
 	if profile.Model != nil {
 		selectedModel, reasoning = profile.Model.ModelID, profile.Model.Reasoning
-	}
-	if profile.Model == nil && parentRun.route != nil {
-		selectedModel, reasoning = parentRun.route.current.key(), parentRun.route.current.effort
-	}
-	if !contracts.IsVirtualModel(selectedModel) {
-		t, err := concreteTarget(parentRun.providers, selectedModel, reasoning)
-		if err != nil {
-			return contracts.Session{}, nil, fmt.Errorf("subagent %q model is unavailable: %w", profile.Name, err)
-		}
-		if profile.Model != nil && len(t.model.ReasoningLevels) > 0 && strings.TrimSpace(reasoning) == "" {
-			return contracts.Session{}, nil, fmt.Errorf("choose a reasoning level for subagent %q in Settings", profile.Name)
-		}
-		reasoning = model.ReasoningLabel(t.effort)
 	}
 	// agent is a serial tool, so exactly one parent invocation is in flight.
 	// Keep its stable call ID when replacing the generic row with a child link.
@@ -306,9 +318,14 @@ func (e *Engine) spawnSubagentLocked(
 		e.releaseEmptySessionDirectories(child)
 		return contracts.Session{}, nil, err
 	}
+	startedRun := e.runs[child.ID]
+	decision := startedRun.modelDecision
+	parentBlock.Subagent.ModelDecision = &decision
+	parentBlock.Subagent.ModelID = decision.ActualModel
+	parentBlock.Subagent.ReasoningLevel = model.ReasoningLabel(decision.ActualEffort)
 	e.updateRunningSubagentsLocked(parentID)
 	e.publishLocked(contracts.Event{Kind: "subagent.started", SessionID: parentID})
-	return child, e.runs[child.ID], nil
+	return child, startedRun, nil
 }
 
 func readOnlyTools() []agent.Tool {
@@ -370,6 +387,12 @@ func (e *Engine) finishSubagentLocked(session contracts.Session, run *activeRun,
 			if block.ID == child.parentBlockID && block.Subagent != nil {
 				block.Subagent.Status = status
 				block.Subagent.Summary = summary
+				decision := run.modelDecision
+				block.Subagent.ModelDecision = &decision
+				if decision.ActualModel != "" {
+					block.Subagent.ModelID = decision.ActualModel
+					block.Subagent.ReasoningLevel = model.ReasoningLabel(decision.ActualEffort)
+				}
 			}
 		}
 	}
@@ -380,7 +403,7 @@ func (e *Engine) finishSubagentLocked(session contracts.Session, run *activeRun,
 	if child.background && index >= 0 && !e.state.Sessions[index].Archived && acceptsResult {
 		result := contracts.QueuedMessage{
 			ID: "subagent-result-" + run.id, SessionID: child.parentSessionID, Source: "subagent", Delivery: "steer",
-			Text:      "Background subagent result:\n" + subagentResult(session.ID, summary, runErr),
+			Text:      "Background subagent result:\n" + subagentResult(session.ID, summary, runErr) + modelDecisionText(run.modelDecision),
 			CreatedAt: time.Now(),
 		}
 		for i := range e.state.Queue {

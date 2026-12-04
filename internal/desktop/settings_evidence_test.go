@@ -23,6 +23,7 @@ func TestUserSettingsSixPageRenderEvidence(t *testing.T) {
 		} {
 			t.Run(page.name+"-"+language, func(t *testing.T) {
 				app, _ := runtimeSettingsTestApp(t)
+				app.teamTemplatesUI.loadedKey = "global|"
 				app.state.Settings.General.Language = language
 				app.route, app.section = "settings", page.section
 				fixture := model.Provider{ID: "fixture-provider", Name: "Development gateway", Protocol: model.Responses, BaseURL: "https://example.com/v1",

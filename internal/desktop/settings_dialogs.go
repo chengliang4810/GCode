@@ -111,7 +111,10 @@ func (a *App) settingsRemovalDialog(c *ui.Context) {
 }
 
 func (a *App) selectSettingsSection(section string) {
-	if section == "Team templates" && a.section != section {
+	if section != "Subagents" {
+		a.teamTemplatesUI.detailsOpen = false
+	}
+	if section == "Subagents" && a.section != section {
 		a.teamTemplatesUI.loadedKey = ""
 	}
 	if a.section == "Model settings" && section != a.section && a.modelsUI.inlineID != "" {

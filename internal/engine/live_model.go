@@ -38,7 +38,7 @@ func (e *Engine) setSessionModelLocked(session *contracts.Session, modelID, reas
 	if reasoning != nil {
 		session.ReasoningLevel = *reasoning
 	}
-	if contracts.IsVirtualModel(session.ModelID) {
+	if _, isRoute := contracts.FindVirtualRoute(e.state.VirtualRoutes, session.ModelID, true); isRoute || contracts.IsVirtualModel(session.ModelID) {
 		_, _, err := e.selectRunModelLocked(*session, e.providers, e.state.VirtualRoutes)
 		return err
 	}
@@ -88,7 +88,7 @@ func (m sessionModel) contextLimits() agent.ContextLimits {
 	// Invalid configuration is reported at the request boundary.
 	effort, _ := selected.ResolveEffort(session.ReasoningLevel)
 	limits := agent.ContextLimits{Window: selected.ContextWindow, MaxOutput: selected.RequestOutputLimit(provider.Protocol, false), ModelKey: model.ContextKey(provider, selected, effort, m.core.state.Settings.Privacy)}
-	if plan := m.run.route; plan != nil && plan.definition.Strategy == contracts.RouteFit {
+	if plan := m.run.route; plan != nil {
 		for _, t := range plan.targets {
 			if t.model.ContextWindow > limits.Window {
 				limits.Window = t.model.ContextWindow
@@ -129,10 +129,14 @@ func (m sessionModel) Stream(ctx context.Context, request model.Request, emit fu
 		result, err := m.streamTarget(ctx, request, emit, t)
 		if err == nil {
 			e.mu.Lock()
-			e.recordRouteSpeedLocked(t, result)
 			if plan != nil {
 				plan.chosen = true
 			}
+			reason := ""
+			if plan != nil {
+				reason = routeReasonForTarget(plan, t)
+			}
+			e.recordSubagentModelLocked(m.run, t, reason)
 			e.mu.Unlock()
 			return result, nil
 		}
@@ -140,9 +144,6 @@ func (m sessionModel) Stream(ctx context.Context, request model.Request, emit fu
 		if plan == nil || !errors.As(err, &upstream) || ctx.Err() != nil {
 			return result, err
 		}
-		e.mu.Lock()
-		e.rememberRouteFailureLocked(t)
-		e.mu.Unlock()
 		failures = append(failures, fmt.Errorf("%s: %w", t.key(), err))
 		if i+1 == len(targets) {
 			return result, errors.Join(failures...)

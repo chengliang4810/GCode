@@ -48,10 +48,10 @@ func TestSubagentUsesConfiguredProviderAndReasoningAcrossProtocols(t *testing.T)
 				if parentCalls.Add(1) == 1 {
 					schema := delegationSchema(t, body)
 					properties := schema["properties"].(map[string]any)
-					if properties["model"] == nil || properties["effort"] != nil {
-						t.Error("Agent must expose model roles while reasoning stays in user configuration")
+					if properties["model"] == nil || properties["effort"] == nil {
+						t.Error("Agent must expose both explicitly authorized selection fields")
 					}
-					subagentCall(w, `{"description":"Write the answer","prompt":"CHILD TASK","subagent_type":"worker","model":"haiku"}`)
+					subagentCall(w, `{"description":"Write the answer","prompt":"CHILD TASK","subagent_type":"worker"}`)
 					return
 				}
 				data, _ := json.Marshal(body)
@@ -152,45 +152,57 @@ func TestSubagentUsesConfiguredProviderAndReasoningAcrossProtocols(t *testing.T)
 	}
 }
 
-func TestSubagentInvalidSelectionDoesNotFallBack(t *testing.T) {
-	for _, selection := range []contracts.ModelSelection{
-		{ModelID: "missing/model", Reasoning: "High"},
-		{ModelID: "child/child-model", Reasoning: "Unsupported"},
-		{ModelID: "child/child-model"},
+func TestSubagentUnavailableSelectionRunsWithAnExplainedFallback(t *testing.T) {
+	for _, tc := range []struct {
+		name                  string
+		selection             contracts.ModelSelection
+		wantModel, wantEffort string
+	}{
+		{name: "missing concrete model", selection: contracts.ModelSelection{ModelID: "missing/model", Reasoning: "High"}, wantModel: "parent/parent-model"},
+		{name: "unsupported effort adjusts upward", selection: contracts.ModelSelection{ModelID: "child/child-model", Reasoning: "High"}, wantModel: "child/child-model", wantEffort: "max"},
 	} {
-		t.Run(selection.ModelID+selection.Reasoning, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			var parentCalls, childCalls atomic.Int32
 			parent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				body := subagentRequest(t, r)
-				w.Header().Set("Content-Type", "text/event-stream")
+				data, _ := json.Marshal(body)
+				if strings.Contains(string(data), "You are a subagent.") {
+					childCalls.Add(1)
+					subagentText(w, model.Chat, "child completed")
+					return
+				}
 				if parentCalls.Add(1) == 1 {
 					subagentCall(w, `{"description":"Try selection","prompt":"task","subagent_type":"worker"}`)
 				} else {
-					data, _ := json.Marshal(body)
-					if !strings.Contains(string(data), "subagent") {
-						t.Error("parent lost selection failure")
+					if !strings.Contains(string(data), "Model selection: requested") ||
+						!strings.Contains(string(data), "actual "+tc.wantModel) {
+						t.Errorf("parent lost the model selection notice: %s", data)
 					}
-					subagentText(w, model.Chat, "selection unavailable")
+					subagentText(w, model.Chat, "child completed with notice")
 				}
 			}))
 			defer parent.Close()
 			child := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body := subagentRequest(t, r)
+				if body["reasoning_effort"] != tc.wantEffort {
+					t.Errorf("actual effort was %v, want %q", body["reasoning_effort"], tc.wantEffort)
+				}
 				childCalls.Add(1)
-				subagentText(w, model.Chat, "unexpected")
+				subagentText(w, model.Chat, "child completed")
 			}))
 			defer child.Close()
 			core, _ := subagentCore(t, parent.URL, child.URL, model.Chat)
 			state, _ := core.Snapshot(context.Background())
 			state.Settings.Subagents = []contracts.SubagentProfile{{
-				ID: "worker", Name: "Worker", Description: "A task", Model: &selection,
+				ID: "worker", Name: "Worker", Description: "A task", Model: &tc.selection,
 			}}
 			if err := core.Execute(context.Background(), contracts.Command{Kind: "settings.update", Settings: &state.Settings}); err != nil {
 				t.Fatal(err)
 			}
 			startSubagentParent(t, core)
 			state = waitSubagentState(t, core, runsFinished)
-			if childCalls.Load() != 0 || parentCalls.Load() != 2 || len(state.Sessions) != 1 {
-				t.Fatalf("invalid selection launched a child or fallback: %d %+v", childCalls.Load(), state.Sessions)
+			if childCalls.Load() != 1 || parentCalls.Load() != 2 || len(state.Sessions) != 2 {
+				t.Fatalf("selection did not run the expected fallback: %d %+v", childCalls.Load(), state.Sessions)
 			}
 		})
 	}

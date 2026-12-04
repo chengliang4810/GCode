@@ -14,6 +14,27 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func TestSubagentSettingsShowsSourceTagsInOneList(t *testing.T) {
+	app := testApp(t, "default")
+	app.state.Settings.Subagents = append(app.state.Settings.Subagents, contracts.SubagentProfile{ID: "my-reviewer", Name: "My reviewer"})
+	app.state.UserResources.GlobalAgents.Items = []contracts.GlobalResource{{ID: "shared-reviewer", Name: "Shared reviewer"}}
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(app.palette.UI())
+		app.subagentSettings(c)
+	}, 800, 900)
+	tt.Frame()
+	for _, label := range []string{"Built-in", "Custom", "Global", "My reviewer", "Shared reviewer"} {
+		if !tt.HasText(label) {
+			t.Errorf("unified subagent list is missing %q", label)
+		}
+	}
+	for _, label := range []string{"Custom subagents", "Global subagents", "File agent models"} {
+		if tt.HasText(label) {
+			t.Errorf("unexpected separate section %q", label)
+		}
+	}
+}
+
 func TestCustomSubagentToolsAreProgressiveAndValidateEmptySelection(t *testing.T) {
 	app, core := runtimeSettingsTestApp(t)
 	app.editSubagent(nil)
@@ -138,6 +159,8 @@ func TestCustomSubagentEditorLayoutAcrossWindowsAndThemes(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			app, _ := runtimeSettingsTestApp(t)
+			// This layout fixture already represents an empty team catalog.
+			app.teamTemplatesUI.loadedKey = "global|"
 			app.route, app.section = "settings", "Subagents"
 			app.state.Settings.General.Language = test.language
 			app.state.Settings.Appearance.Mode = "Light"

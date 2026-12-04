@@ -2,6 +2,7 @@ package contracts
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 
 	"gcode/internal/model"
@@ -105,5 +106,47 @@ func TestSubagentProfilesRejectAmbiguousConfiguration(t *testing.T) {
 		if err := (Command{Kind: "settings.update", Settings: &settings}).Validate(); err == nil {
 			t.Fatalf("invalid subagent profiles accepted: %+v", profiles)
 		}
+	}
+}
+
+func TestSubagentModelDeclarationAndSourceAwareMerge(t *testing.T) {
+	selection, err := SubagentModelDeclaration("deep-review", "Extra high")
+	if err != nil || selection == nil || selection.ModelID != "deep-review" || selection.Reasoning != "xhigh" {
+		t.Fatalf("declaration = %+v, %v", selection, err)
+	}
+	if _, err := SubagentModelDeclaration("provider/model", "high"); err == nil {
+		t.Fatal("accepted a provider/model declaration from a file layer")
+	}
+	file := SubagentProfile{
+		ID: "review", Name: "Review", Description: "Review changes", Prompt: "FILE PROMPT",
+		Tools: []string{"Read"}, Source: SubagentProfileSourceProject, SourcePath: ".agents/agents/review.md",
+		Model: selection, ModelSource: SubagentModelSourceFile,
+	}
+	settings := SubagentProfile{
+		ID: "review", ModelSet: true,
+		Source: SubagentProfileSourceSettings, ModelSource: SubagentModelSourceSettings,
+	}
+	merged := MergeSubagentProfiles(nil, []SubagentProfile{file, settings})
+	if len(merged) != 1 || merged[0].Prompt != file.Prompt || !slices.Equal(merged[0].Tools, file.Tools) {
+		t.Fatalf("settings overlay erased file-owned fields: %+v", merged)
+	}
+	if merged[0].Model != nil || !merged[0].ModelSet || merged[0].ModelSource != SubagentModelSourceSettings {
+		t.Fatalf("settings model overlay was not applied: %+v", merged[0])
+	}
+	omitted := MergeSubagentProfiles([]SubagentProfile{file}, []SubagentProfile{{
+		ID: "review", Source: SubagentProfileSourceSettings,
+	}})
+	if omitted[0].Model == nil || omitted[0].Model.ModelID != "deep-review" || omitted[0].ModelSource != SubagentModelSourceFile {
+		t.Fatalf("an omitted Settings model replaced the file declaration: %+v", omitted[0])
+	}
+}
+
+func TestSubagentExplicitSettingsInheritIsValid(t *testing.T) {
+	profiles := []SubagentProfile{{
+		ID: "review", Name: "Review", Description: "Review changes", ModelSet: true,
+		ModelSource: SubagentModelSourceSettings,
+	}}
+	if err := ValidateSubagentProfiles(profiles); err != nil {
+		t.Fatalf("explicit inherit was rejected: %v", err)
 	}
 }

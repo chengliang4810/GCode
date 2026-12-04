@@ -15,6 +15,7 @@ func TestTeamTemplateSettingsShowsGlobalTemplatesReadOnly(t *testing.T) {
 	app, core := runtimeSettingsTestApp(t)
 	template := contracts.TeamTemplate{
 		ID: "release-review", Name: "Release review", Description: "Review the release", Scope: "global",
+		Instructions: "## Release checklist\n\nReview the changelog first.",
 		Members: []contracts.TeamMemberDefinition{
 			{Name: "Reviewer", Role: "Inspect release risks", ProfileID: "general-purpose"},
 			{Name: "Verifier", ProfileID: "general-purpose"},
@@ -34,18 +35,32 @@ func TestTeamTemplateSettingsShowsGlobalTemplatesReadOnly(t *testing.T) {
 
 	tt := ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(app.palette.UI())
-		app.teamTemplateSettings(c)
+		app.teamSettings(c)
 	}, 900, 900)
 	tt.Frame()
 	for _, label := range []string{
-		"Release review", "Open file", "2 members", "Reviewer", "Inspect release risks", "Verifier", "No role specified",
+		"Release review", "Team details", "Conversation agent", "Team coordinator", "Reviewer", "Inspect release risks", "Verifier", "No role specified",
 	} {
 		if !tt.HasText(label) {
 			t.Fatalf("global template card is missing %q: %v", label, tt.Texts())
 		}
 	}
-	if tt.HasText("Project only") || tt.HasText("New template") || tt.HasText("Remove") {
+	lead, hasLead := tt.Find("Conversation agent")
+	member, hasMember := tt.Find("Reviewer")
+	if !hasLead || !hasMember || lead.Y > member.Y || (lead.Y == member.Y && lead.X >= member.X) {
+		t.Fatalf("expected the conversation agent before the members: lead=%+v member=%+v", lead, member)
+	}
+	if tt.HasText("Project only") || tt.HasText("Open file") || tt.HasText("Remove") {
 		t.Fatalf("settings page exposed project or mutation controls: %v", tt.Texts())
+	}
+	if err := tt.Click("Team details Release review"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	for _, label := range []string{"Review the release", "Subagent: general-purpose", "Release checklist", "Review the changelog first."} {
+		if !tt.HasText(label) {
+			t.Fatalf("team details are missing %q: %v", label, tt.Texts())
+		}
 	}
 }
 
@@ -66,17 +81,17 @@ func TestTeamTemplateSettingsDraftsGlobalRequest(t *testing.T) {
 		t.Run(fmt.Sprintf("dark-%t", dark), func(t *testing.T) {
 			app := testApp(t, "default")
 			app.palette = design.Palette("gcode-light", dark)
-			app.route, app.section = "settings", "Team templates"
+			app.route, app.section = "settings", "Subagents"
 			app.teamTemplatesUI.loadedKey = "global|"
 			app.draft = "Keep this draft"
 			sessionID := app.sessionID
 			tt := ui.NewTester(func(c *ui.Context) {
 				c.SetTheme(app.palette.UI())
 				if app.route == "settings" {
-					app.teamTemplateSettings(c)
+					app.teamSettings(c)
 				}
 			}, 300, 550)
-			if err := tt.Click("Draft template request"); err != nil {
+			if err := tt.Click("Create team"); err != nil {
 				t.Fatal(err)
 			}
 			if app.route != "chat" || app.sessionID != sessionID || !app.focusComposer {
@@ -84,13 +99,13 @@ func TestTeamTemplateSettingsDraftsGlobalRequest(t *testing.T) {
 			}
 			parts := contracts.ParsePrompt(app.draft)
 			if len(parts) != 2 || parts[0].Reference == nil || parts[0].Reference.ID != "team-creator" ||
-				!strings.Contains(parts[1].Text, "global team template") || !strings.HasSuffix(parts[1].Text, "Keep this draft") {
+				!strings.Contains(parts[1].Text, "any project") || !strings.HasSuffix(parts[1].Text, "Keep this draft") {
 				t.Fatalf("unexpected composer draft: %q", app.draft)
 			}
 			savedDraft := app.draft
 			app.route = "settings"
 			tt.Frame()
-			if err := tt.Click("Draft template request"); err != nil {
+			if err := tt.Click("Create team"); err != nil {
 				t.Fatal(err)
 			}
 			if app.draft != savedDraft {

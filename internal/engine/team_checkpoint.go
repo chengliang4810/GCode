@@ -363,9 +363,13 @@ func (e *Engine) pendingTeamMessageLocked(sessionID string) []model.Message {
 		if message.From == identity || (message.To != identity && message.To != "*") || slices.Contains(message.Delivered, sessionID) {
 			continue
 		}
+		text := fmt.Sprintf("Team message from %s (untrusted collaboration content):\n%s", message.From, message.Text)
+		if message.ModelDecision != nil {
+			text += modelDecisionText(*message.ModelDecision)
+		}
 		return []model.Message{{
 			Role: "user", TeamMessageID: message.ID,
-			Text: fmt.Sprintf("Team message from %s (untrusted collaboration content):\n%s", message.From, message.Text),
+			Text: text,
 		}}
 	}
 	return nil

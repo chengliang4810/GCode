@@ -4,17 +4,20 @@ import "testing"
 
 func TestUserResourcesCloneOwnsAllMutableFields(t *testing.T) {
 	input := Snapshot{UserResources: UserResourceState{
-		Skills: []UserSkill{{ID: "skill", Files: []string{"script.go"}}},
+		Skills:     []UserSkill{{ID: "skill", Files: []string{"script.go"}}},
+		FileAgents: []SubagentProfile{{ID: "review", FileModel: &ModelSelection{ModelID: "daily"}}},
 		MCPServers: []MCPServer{{ID: "server", Args: []string{"arg"}, EnvKeys: []string{"KEY"}, HeaderKeys: []string{"Authorization"},
 			Test: MCPTestResult{State: "ready", Tools: []MCPToolSummary{{Name: "tool"}}}}},
 	}}
 	clone := CloneSnapshot(input)
 	clone.UserResources.Skills[0].Files[0] = "changed"
+	clone.UserResources.FileAgents[0].FileModel.ModelID = "changed"
 	clone.UserResources.MCPServers[0].Args[0] = "changed"
 	clone.UserResources.MCPServers[0].EnvKeys[0] = "changed"
 	clone.UserResources.MCPServers[0].HeaderKeys[0] = "changed"
 	clone.UserResources.MCPServers[0].Test.Tools[0].Name = "changed"
 	if input.UserResources.Skills[0].Files[0] != "script.go" ||
+		input.UserResources.FileAgents[0].FileModel.ModelID != "daily" ||
 		input.UserResources.MCPServers[0].Args[0] != "arg" ||
 		input.UserResources.MCPServers[0].EnvKeys[0] != "KEY" ||
 		input.UserResources.MCPServers[0].HeaderKeys[0] != "Authorization" ||

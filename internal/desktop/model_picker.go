@@ -624,6 +624,7 @@ func (a *composerController) activateModelRow(rows []modelRow, index int) {
 		a.reasoning = ""
 	}
 	a.modelID = rows[index].model.ID
+	a.modelSelectionInvalid = false
 	a.modelChanged()
 	a.modelMenu = false
 }

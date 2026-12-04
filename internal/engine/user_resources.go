@@ -217,7 +217,7 @@ func cloneResourceCatalog(c userResourceCatalog) userResourceCatalog {
 func (e *Engine) refreshUserResourcesLocked() {
 	previous := e.state.UserResources.MCPServers
 	public := contracts.UserResourceState{
-		Skills: e.resources.Skills, Commands: e.resources.Commands,
+		Skills: e.resources.Skills, Commands: e.resources.Commands, FileAgents: e.state.UserResources.FileAgents,
 		GlobalSkills: contracts.GlobalResourceState{
 			Disabled: e.resources.GlobalSkillsDisabled, Items: e.state.UserResources.GlobalSkills.Items,
 		},
@@ -270,9 +270,10 @@ func setGlobalResourceEnabled(disabled map[string]bool, id string, enabled bool)
 }
 
 func (e *Engine) resourceCommandLocked(command contracts.Command) error {
-	if command.Kind == "resource.refresh" {
+	if command.Kind == "resource.refresh" || command.Kind == "resource.fileAgents.list" {
 		var catalog userResourceCatalog
 		var skills, agents []contracts.GlobalResource
+		cwd := e.resourceProjectionCWDLocked(command)
 		if err := e.withStateUnlocked(true, func() error {
 			var err error
 			root := e.storage.ConfigDirectory()
@@ -293,6 +294,7 @@ func (e *Engine) resourceCommandLocked(command contracts.Command) error {
 		e.state.UserResources.GlobalSkills.Items = skills
 		e.state.UserResources.GlobalAgents.Items = agents
 		e.refreshUserResourcesLocked()
+		e.refreshFileSubagentsLocked(cwd)
 		for i := range e.state.UserResources.MCPServers {
 			e.state.UserResources.MCPServers[i].Test = contracts.MCPTestResult{State: "idle"}
 		}
@@ -508,6 +510,7 @@ func (e *Engine) resourceCommandLocked(command contracts.Command) error {
 	}
 	e.resources = next
 	e.refreshUserResourcesLocked()
+	e.refreshFileSubagentsLocked(e.fileAgentsCWD)
 	if strings.HasPrefix(command.Kind, "resource.mcp.") {
 		for i := range e.state.UserResources.MCPServers {
 			if e.state.UserResources.MCPServers[i].ID == command.ID || command.Kind == "resource.mcp.save" && e.state.UserResources.MCPServers[i].ID == command.Resource.MCP.ID {

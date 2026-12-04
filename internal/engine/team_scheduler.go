@@ -30,6 +30,10 @@ func (e *Engine) teamRunSettledLocked(session contracts.Session, run *activeRun,
 		if task.OwnerID != member.ID {
 			continue
 		}
+		if run.subagent != nil && task.ID == run.subagent.teamTaskID {
+			decision := run.modelDecision
+			task.ModelDecision = &decision
+		}
 		// A member may explicitly settle its task through TeamTask before its
 		// model turn returns. The session settlement still owns the durable
 		// lead-facing evidence, but must not turn that already-completed task
@@ -72,6 +76,7 @@ func (e *Engine) teamRunSettledLocked(session contracts.Session, run *activeRun,
 		team.Messages = append(team.Messages, contracts.TeamMessage{
 			ID: id("team-message"), From: member.ID, To: "lead",
 			Text: "Task " + task.Title + " blocked:\n" + runErr.Error(), At: time.Now(),
+			ModelDecision: task.ModelDecision,
 		})
 	}
 	e.teamChangedLocked(team)
@@ -86,7 +91,7 @@ func (e *Engine) appendTeamTaskBlockedLocked(team *contracts.TeamRun, memberID s
 	}
 	team.Messages = append(team.Messages, contracts.TeamMessage{
 		ID: id("team-message"), From: memberID, To: "lead",
-		Text: prefix + task.Result, At: time.Now(),
+		Text: prefix + task.Result, At: time.Now(), ModelDecision: task.ModelDecision,
 	})
 }
 
@@ -106,7 +111,7 @@ func (e *Engine) appendTeamTaskResultLocked(team *contracts.TeamRun, memberID st
 	}
 	team.Messages = append(team.Messages, contracts.TeamMessage{
 		ID: id("team-message"), From: memberID, To: "lead",
-		Text: prefix + result, At: time.Now(),
+		Text: prefix + result, At: time.Now(), ModelDecision: task.ModelDecision,
 	})
 }
 
@@ -287,7 +292,31 @@ func (e *Engine) startTeamTaskLocked(team *contracts.TeamRun, taskIndex int, mem
 		return errors.New("team member session not found")
 	}
 	session := e.state.Sessions[memberIndex]
-	session.ModelID, session.ReasoningLevel = member.Selection.ModelID, member.Selection.Reasoning
+	task := &team.Tasks[taskIndex]
+	selection := teamMemberModelSelection(*member)
+	acceptedRoute := task.AcceptedRoute
+	if task.AcceptedModel != nil {
+		selection = *task.AcceptedModel
+	} else {
+		if task.ModelOverride != nil {
+			selection = overlaySubagentModel(selection, *task.ModelOverride)
+		}
+		routes := e.state.VirtualRoutes
+		if leaderRun := e.runs[team.SessionID]; leaderRun != nil {
+			routes = leaderRun.routes
+		}
+		var route contracts.VirtualRoute
+		var found bool
+		if contracts.IsVirtualModel(selection.ModelID) {
+			route, found = contracts.FindVirtualRoute(routes, selection.ModelID, false)
+		} else {
+			route, found = fileSubagentRoute(routes, selection.ModelID)
+		}
+		if found {
+			acceptedRoute = &route
+		}
+	}
+	session.ModelID, session.ReasoningLevel = selection.ModelID, selection.Reasoning
 	e.state.Sessions[memberIndex] = session
 	if err := e.ensureSessionDataLocked(session.ID); err != nil {
 		return err
@@ -300,10 +329,9 @@ func (e *Engine) startTeamTaskLocked(team *contracts.TeamRun, taskIndex int, mem
 			return fmt.Errorf("team task needs review: %s", reason)
 		}
 	}
-	task := team.Tasks[taskIndex]
 	prompt, messageID := "", ""
 	if !e.hasRecoverableTeamTurnLocked(session.ID) {
-		prompt = teamTaskPrompt(*team, task)
+		prompt = teamTaskPrompt(*team, *task)
 		e.appendUserLocked(session.ID, prompt)
 		messageID = e.state.Messages[session.ID][len(e.state.Messages[session.ID])-1].ID
 		e.appendTaskInputLocked(session, model.Message{Role: "user", Text: prompt, SourceText: prompt})
@@ -311,12 +339,16 @@ func (e *Engine) startTeamTaskLocked(team *contracts.TeamRun, taskIndex int, mem
 	profile := contracts.CloneSubagentProfiles([]contracts.SubagentProfile{member.Profile})[0]
 	child := &subagentExecution{
 		startContext: e.background, started: make(chan struct{}), parentSessionID: team.SessionID,
-		profile: profile, background: false, providers: slices.Clone(e.providers),
+		profile: profile, background: false, providers: slices.Clone(e.providers), teamTaskID: task.ID,
+		teamTaskRoute: acceptedRoute,
 	}
 	if child.startContext == nil {
 		child.startContext = context.Background()
 	}
+	priorModel, priorRoute := task.AcceptedModel, task.AcceptedRoute
+	task.AcceptedModel, task.AcceptedRoute = &selection, acceptedRoute
 	if err := e.startRunLocked(child.startContext, session, "", child); err != nil {
+		task.AcceptedModel, task.AcceptedRoute = priorModel, priorRoute
 		return err
 	}
 	if run := e.runs[session.ID]; run != nil {
@@ -345,7 +377,8 @@ func (e *Engine) startTeamMessageLocked(team *contracts.TeamRun, member *contrac
 		return errors.New("team member session not found")
 	}
 	session := e.state.Sessions[memberIndex]
-	session.ModelID, session.ReasoningLevel = member.Selection.ModelID, member.Selection.Reasoning
+	selection := teamMemberModelSelection(*member)
+	session.ModelID, session.ReasoningLevel = selection.ModelID, selection.Reasoning
 	e.state.Sessions[memberIndex] = session
 	if err := e.ensureSessionDataLocked(session.ID); err != nil {
 		return err
@@ -382,6 +415,13 @@ func createTeamMemberTitle(team contracts.TeamRun, member contracts.TeamMember) 
 		name = member.ID
 	}
 	return strings.TrimSpace(team.Name + " / " + name)
+}
+
+func teamMemberModelSelection(member contracts.TeamMember) contracts.ModelSelection {
+	if member.ModelOverride != nil {
+		return overlaySubagentModel(member.Selection, *member.ModelOverride)
+	}
+	return member.Selection
 }
 
 func (e *Engine) createTeamMemberSessionLocked(leader contracts.Session, team contracts.TeamRun, member contracts.TeamMember) (contracts.Session, error) {

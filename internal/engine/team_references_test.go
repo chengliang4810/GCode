@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -129,7 +130,9 @@ func TestMessageSendTeamReferenceStartsExistingTemplateTeam(t *testing.T) {
 	if err := os.MkdirAll(templateDir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(templateDir, "review.md"), []byte("---\nid: review\nname: Review team\nmembers:\n  - name: builder\n    role: implementation\n    profile: general-purpose\n---\nReview the requested change.\n"), 0600); err != nil {
+	writePluginFile(t, workspace, ".agents/agents/file-builder.md",
+		"---\nname: file-builder\ndescription: Build a fix\nomitClaudeMd: true\nskills: [go-review]\n---\nImplement the requested fix.\n")
+	if err := os.WriteFile(filepath.Join(templateDir, "review.md"), []byte("---\nid: review\nname: Review team\nmembers:\n  - name: builder\n    role: implementation\n    profile: file-builder\n---\nReview the requested change.\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	ref := (contracts.PromptReference{Kind: "team", ID: "review", Label: "Review team"}).Markdown()
@@ -144,6 +147,12 @@ func TestMessageSendTeamReferenceStartsExistingTemplateTeam(t *testing.T) {
 	team := state.TeamRuns[0]
 	if team.Template.ID != "review" || team.Name != "Review team" || team.Goal != "Fix the failing tests." || team.Status != teamStatusActive {
 		t.Fatalf("saved team reference did not start the expected team: %+v", team)
+	}
+	if len(team.Members) != 1 || team.Members[0].Profile.ID != "file-builder" || !team.Members[0].Profile.SkipProjectInstructions {
+		t.Fatalf("team member did not inherit omitClaudeMd from its file agent: %+v", team.Members)
+	}
+	if !slices.Equal(team.Members[0].Profile.Skills, []string{"go-review"}) {
+		t.Fatalf("team member did not inherit skills from its file agent: %+v", team.Members[0].Profile)
 	}
 	if !sawTeamPrompt.Load() {
 		t.Fatal("lead model did not receive the selected team context")

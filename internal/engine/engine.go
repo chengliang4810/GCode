@@ -34,11 +34,14 @@ type Options struct {
 }
 
 type activeRun struct {
-	teamIntent     bool
-	teamInput      string
-	teamMessageID  string
-	teamAuthorized bool
-	teamCallID     string
+	teamIntent       bool
+	teamInput        string
+	teamMessageID    string
+	teamAuthorized   bool
+	teamCallID       string
+	modelIntents     []subagentModelIntent
+	usedModelIntents map[subagentModelIntent]bool
+	modelDecision    contracts.SubagentModelDecision
 
 	messageID    string
 	messageIndex int
@@ -115,8 +118,6 @@ type Engine struct {
 	persistErrors      []error
 	persistLiveRead    bool
 	loadedSessions     map[string]bool
-	routeRotation      map[string]*routeRotation
-	routeSpeed         map[string]routeSpeedSample
 	client             *model.Client
 	state              contracts.Snapshot
 	providers          []model.Provider
@@ -147,6 +148,7 @@ type Engine struct {
 	terminals          map[string]*terminalhost.Session
 	terminalOps        map[string]*sync.Mutex
 	resources          userResourceCatalog
+	fileAgentsCWD      string
 	modelChecks        map[string]*modelCheckRun
 	modelCheckResults  map[string]contracts.ModelCheck
 	modelFetchRuns     map[string]*modelFetchRun

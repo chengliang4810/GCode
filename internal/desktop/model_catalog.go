@@ -133,7 +133,20 @@ func (a *composerController) modelProviderOffered(provider contracts.Provider) b
 }
 
 func (a *composerController) restoreModelSelection() {
+	a.modelSelectionInvalid = false
 	if a.sessionID != "" {
+		// A route is a user choice, not a hint to silently switch the current
+		// conversation to another provider. When the host deletes or empties it,
+		// clear only the invalid selection; the draft and history remain intact.
+		if contracts.IsVirtualModel(a.modelID) && !a.virtualRouteAvailable(a.modelID) {
+			a.modelID, a.reasoning = "", ""
+			a.modelSelectionInvalid = true
+		}
+		return
+	}
+	if contracts.IsVirtualModel(a.modelID) && !a.virtualRouteAvailable(a.modelID) {
+		a.modelID, a.reasoning = "", ""
+		a.modelSelectionInvalid = true
 		return
 	}
 	if current := a.selectedModel(); current.ID != "" {
@@ -147,6 +160,11 @@ func (a *composerController) restoreModelSelection() {
 	a.modelID, a.reasoning = "", ""
 	preferred := a.state.Settings.ModelPicker.ProviderID
 	remembered := a.state.Settings.ModelPicker.Selections[preferred]
+	if contracts.IsVirtualModel(remembered.ModelID) && !a.virtualRouteAvailable(remembered.ModelID) {
+		a.modelID, a.reasoning = "", ""
+		a.modelSelectionInvalid = true
+		return
+	}
 	for _, provider := range a.state.Providers {
 		if !a.modelProviderAvailable(provider.ID) || provider.ID != preferred {
 			continue
@@ -178,6 +196,19 @@ func (a *composerController) restoreModelSelection() {
 			}
 		}
 	}
+}
+
+func (a *composerController) virtualRouteAvailable(id string) bool {
+	if !contracts.IsVirtualModel(id) {
+		return true
+	}
+	routeID := id[len(contracts.VirtualRouteProviderID):]
+	for _, route := range a.state.VirtualRoutes {
+		if route.ID == routeID {
+			return len(route.Members) > 0
+		}
+	}
+	return false
 }
 
 // modelSkeletonPeriod is the shared breathing cycle of every ghost row.

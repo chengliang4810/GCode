@@ -325,7 +325,46 @@ func (e *Engine) startRunWithModelLocked(
 		}
 	}
 	providers, routes = model.CloneProviders(providers), contracts.CloneVirtualRoutes(routes)
-	plan, target, err := e.selectRunModelLocked(session, providers, routes)
+	selectionRoutes := routes
+	if child != nil && child.teamTaskID != "" {
+		selectionRoutes = nil
+		if child.teamTaskRoute != nil {
+			selectionRoutes = []contracts.VirtualRoute{*child.teamTaskRoute}
+		}
+	}
+	var plan *modelRoute
+	var target routeTarget
+	var modelDecision contracts.SubagentModelDecision
+	if child != nil {
+		modelDecision = newSubagentModelDecision(session, selectionRoutes)
+		// File and team declarations are portable names, while selections
+		// from Settings and authorized dialogue use stable route keys.
+		if session.ModelID != "" && session.ModelID != contracts.SubagentInheritModel &&
+			!contracts.IsVirtualModel(session.ModelID) && !strings.Contains(session.ModelID, "/") {
+			if route, ok := fileSubagentRoute(selectionRoutes, session.ModelID); ok {
+				session.ModelID = route.ModelKey()
+			} else {
+				session.ModelID, session.ReasoningLevel = contracts.SubagentInheritModel, ""
+				modelDecision.Reason = routeReasonMissing
+			}
+		}
+	}
+	if child != nil && !contracts.IsVirtualModel(session.ModelID) {
+		selection := contracts.ModelSelection{ModelID: session.ModelID, Reasoning: session.ReasoningLevel}
+		var selectionReason string
+		target, selectionReason, err = e.selectConcreteSubagentLocked(selection, providers, child.parentSessionID)
+		if selectionReason != "" {
+			modelDecision.Reason = selectionReason
+		}
+		if err == nil {
+			session.ModelID = target.key()
+		}
+	} else {
+		plan, target, err = e.selectRunModelLocked(session, providers, selectionRoutes)
+		if child != nil && plan != nil && plan.reason != "" {
+			modelDecision.Reason = plan.reason
+		}
+	}
 	if err != nil {
 		return err
 	}
@@ -362,7 +401,9 @@ func (e *Engine) startRunWithModelLocked(
 		selection: contracts.ModelSelection{ModelID: session.ModelID, Reasoning: session.ReasoningLevel},
 		profiles:  contracts.EffectiveSubagentProfiles(e.state.Settings.Subagents),
 		model:     target.model, route: plan, routes: routes, providers: providers,
+		modelDecision: modelDecision,
 	}
+	e.recordSubagentModelLocked(run, target, "")
 	for _, message := range slices.Backward(e.history[session.ID]) {
 		if message.UserInput {
 			run.teamInput = message.SourceText
@@ -370,6 +411,12 @@ func (e *Engine) startRunWithModelLocked(
 				run.teamInput = message.Text
 			}
 			break
+		}
+	}
+	if history := e.history[session.ID]; child == nil && accepted == nil && !resumeTeamTurn && len(history) > 0 {
+		last := history[len(history)-1]
+		if last.UserInput && last.SourceText != "" {
+			run.modelIntents = parseSubagentModelIntents(last.SourceText, routes)
 		}
 	}
 	for _, message := range slices.Backward(e.state.Messages[session.ID]) {
@@ -398,6 +445,10 @@ func (e *Engine) startRunWithModelLocked(
 	e.state.Sessions[index].WorktreeID = session.WorktreeID
 	e.state.Sessions[index].WorktreeMissing = session.WorktreeMissing
 	e.state.Sessions[index].SourceContext = session.SourceContext
+	if child != nil {
+		e.state.Sessions[index].ModelID = session.ModelID
+		e.state.Sessions[index].ReasoningLevel = session.ReasoningLevel
+	}
 	priorHistory, priorContext := e.history[session.ID], e.context[session.ID]
 	priorDirty := maps.Clone(e.sessionDirty)
 	priorRunCount := len(e.state.Runs)
@@ -644,6 +695,7 @@ func (e *Engine) startRunWithModelLocked(
 		}
 		if child != nil {
 			system += "\n\nSubagent task instructions:\n" + child.profile.Prompt
+			system += e.preloadedSubagentSkills(resources, session, child.profile)
 			if session.TeamID != "" {
 				system += "\nYou are a team member. Check TeamTask for your assignment and its dependencies. Use SendMessage for coordination. Report evidence and mark the task complete only when done."
 			} else {
