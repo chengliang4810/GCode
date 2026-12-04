@@ -21,3 +21,10 @@ func TextArea(c *ui.Context, value *string) ui.Element {
 		Padding(s.InputPaddingY, s.InputPaddingX).
 		Border(s.BorderWidth, c.Theme().Border)
 }
+
+// ComposerTextArea sits inside a shared composer surface.
+func ComposerTextArea(c *ui.Context, value *string) ui.Element {
+	s := design.Controls()
+	return ui.TextArea(c, value).FontSize(design.TextSize(c, s.FontSize)).
+		Padding(s.InputPaddingY, s.InputPaddingX).Background(c.Theme().Surface).Border(0, c.Theme().Border)
+}

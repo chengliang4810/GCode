@@ -91,7 +91,11 @@ func TestDesktopLocalTeamManualResume(t *testing.T) {
 			if err := core.Close(); err != nil {
 				t.Fatal(err)
 			}
-			args := []string{"--local", "--appearance", theme, "--language", "zh-CN", "--width", "900", "--height", "960"}
+			width := 900
+			if theme == "dark" {
+				width = 1320
+			}
+			args := []string{"--local", "--appearance", theme, "--language", "zh-CN", "--width", strconv.Itoa(width), "--height", "960"}
 			app := startApp(t, binary, artifacts, theme+"-before", data, args...)
 			app.act("settings-nav-Subagents", "press", "")
 			app.waitKey("team-details:global-review")
@@ -171,7 +175,9 @@ func TestDesktopLocalTeamManualResume(t *testing.T) {
 			restarted.act("input", "setValue", "Unsent draft")
 			restarted.act(restarted.awaitKeyPrefix("team-card-details:"), "press", "")
 			workspace := restarted.awaitKeyPrefix("team-workspace:")
-			restarted.await("the narrow-window team pane finishes expanding", func() error {
+			restarted.awaitKeyPrefix("team-messages-section:")
+			restarted.act("team-tab-tasks", "press", "")
+			restarted.await("the team pane fits the window and renders task details", func() error {
 				tree, err := restarted.client.tree()
 				if err != nil {
 					return err
@@ -180,10 +186,12 @@ func TestDesktopLocalTeamManualResume(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				if node.Bounds.Width < 895 || node.Bounds.X > 1 || node.Bounds.X+node.Bounds.Width > 905 {
-					return fmt.Errorf("team pane does not fit the window: X=%.0f, width=%.0f", node.Bounds.X, node.Bounds.Width)
+				if width == 900 && (node.Bounds.Width < 895 || node.Bounds.X > 1) ||
+					width > 900 && (node.Bounds.Width < 350 || node.Bounds.X < 500) ||
+					node.Bounds.X+node.Bounds.Width > float64(width)+5 {
+					return fmt.Errorf("team pane does not fit the %dpx window: X=%.0f, width=%.0f", width, node.Bounds.X, node.Bounds.Width)
 				}
-				for _, want := range []string{"登录回归组", "→ 队长", "补全回归用例", "依赖: 核对登录校验", "missing-review-route", "Team fixture/model", "请求的路由不存在"} {
+				for _, want := range []string{"登录回归组", "补全回归用例", "依赖: 核对登录校验", "missing-review-route", "Team fixture/model", "请求的路由不存在"} {
 					found := false
 					for _, node := range tree.Nodes {
 						if strings.Contains(node.Label, want) {
@@ -197,7 +205,12 @@ func TestDesktopLocalTeamManualResume(t *testing.T) {
 				}
 				return nil
 			})
-			restarted.capture("team-details")
+			restarted.capture("team-tasks")
+			restarted.act("team-tab-members", "press", "")
+			restarted.awaitKeyPrefix("team-members-view:")
+			restarted.act("team-tab-chat", "press", "")
+			restarted.awaitKeyPrefix("team-messages-section:")
+			restarted.capture("team-chat")
 			restarted.act(restarted.awaitKeyPrefix("workspace-close:team:"), "press", "")
 			restarted.await("the draft survives the team workspace", func() error {
 				tree, err := restarted.client.tree()

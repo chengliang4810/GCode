@@ -15,6 +15,8 @@ func Date(language string, at time.Time, layout string) string {
 			return [...]string{"周日", "周一", "周二", "周三", "周四", "周五", "周六"}[at.Weekday()]
 		case "2 15:04":
 			layout = "2日 15:04"
+		case "Jan 2, 2006":
+			layout = "2006年1月2日"
 		case "Jan 2":
 			layout = "1月2日"
 		case "Jan 2, 2006 15:04":

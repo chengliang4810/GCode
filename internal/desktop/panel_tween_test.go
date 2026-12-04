@@ -30,7 +30,7 @@ func TestCaptionStaysInsideWindowDuringWorkspaceTakeover(t *testing.T) {
 	if !ok || settled.X+settled.W > width {
 		t.Fatalf("missing window caption before opening the workspace: %+v", settled)
 	}
-	app.openTeamWorkspace(team)
+	app.openTeamWorkspace(team, width)
 	check := func(stage string) {
 		t.Helper()
 		for frame := range 17 {
@@ -50,7 +50,7 @@ func TestCaptionStaysInsideWindowDuringWorkspaceTakeover(t *testing.T) {
 	}
 	view.Advance(32 * time.Millisecond)
 	app.selectSession(second.SessionID)
-	app.openTeamWorkspace(second)
+	app.openTeamWorkspace(second, width)
 	check("switching teams during a close")
 	if err := view.Click("Collapse workspace"); err != nil {
 		t.Fatal(err)

@@ -946,3 +946,36 @@ func controlToast(c *ui.Context, kind toastKind, message string) ui.Element {
 	})
 	return row
 }
+
+func controlTeamChatLink(c *ui.Context, label string) ui.Element {
+	return designsystem.Button(c, label, designsystem.ButtonPlain).TextColor(c.Theme().Accent).
+		Children(func() {
+			ui.Text(c, label).SingleLine()
+			icon(c, "arrow-right", design.Controls().IconSize)
+		})
+}
+
+func controlTeamMessageBubble(c *ui.Context, own bool, message string) {
+	theme := c.Theme()
+	background := theme.SurfaceHover
+	if own {
+		background = theme.Accent.Alpha(.23).Over(theme.Surface)
+	}
+	ui.Box(c).MaxWidthPercent(100).MinWidth(0).Radius(design.PanelRadius).
+		Padding(design.SpaceSM, design.SpaceMD).Background(background).Children(func() {
+		ui.Text(c, message).MinWidth(0).Wrap().TextColor(theme.Text)
+	})
+}
+
+func controlTeamComposer(c *ui.Context) ui.Element {
+	s, theme := design.Controls(), c.Theme()
+	return ui.Column(c).FillWidth().MinWidth(0).Clip().Radius(s.InputRadius).
+		Background(theme.Surface).Border(s.BorderWidth, theme.Border)
+}
+
+func controlTeamRecipient(c *ui.Context, recipient string) ui.Element {
+	return designsystem.Button(c, recipient, designsystem.ButtonPlain).Children(func() {
+		ui.Text(c, recipient).MinWidth(0).SingleLine().Ellipsis("…")
+		icon(c, "alt-arrow-down", design.Controls().IconSize)
+	})
+}

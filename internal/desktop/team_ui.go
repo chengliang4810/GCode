@@ -9,7 +9,6 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/designsystem"
-	"gcode/internal/i18n"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -26,6 +25,9 @@ type teamUIState struct {
 }
 
 type teamWorkspaceDraft struct {
+	tab             int
+	messageScroll   ui.ScrollState
+	lastMessageID   string
 	messageDraft    string
 	directTo        string
 	taskTitle       string
@@ -231,55 +233,56 @@ func (a *App) teamTranscriptCard(c *ui.Context, message contracts.Message) {
 }
 
 func (a *App) teamRunCard(c *ui.Context, run contracts.TeamRun) {
-	ui.Column(c.Key("team-card:"+run.ID)).FillWidth().Margin(0, 0, 8, 0).
-		Padding(10, 12).Gap(8).Radius(10).Border(1, a.palette.Border).
-		Background(a.palette.Overlay.Alpha(.34)).Children(func() {
-		ui.Row(c.Key("team-card-heading:" + run.ID)).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Box(c).Size(24, 24).Radius(8).Background(a.palette.Accent.Alpha(.12)).Center().Children(func() { icon(c, "bot", 15) })
-			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-				ui.Text(c, run.Name).SingleLine().FontWeight(600)
-				ui.Text(c, tr(c, teamStatusLabel(run.Status))).FontSize(design.TextSize(c, design.TextSmall)).TextColor(teamStatusColor(a.palette, run.Status)).SingleLine()
+	viewport, _ := c.Size()
+	open := func() { a.openTeamWorkspace(run, viewport) }
+	ui.Column(c.Key("team-card:"+run.ID)).FillWidth().MinWidth(0).Margin(0, 0, 8, 0).
+		Padding(design.SpaceMD).Gap(design.SpaceMD).Radius(design.PanelRadius).Border(1, a.palette.Border).
+		Background(c.Theme().Surface).Children(func() {
+		ui.Row(c.Key("team-card-heading:" + run.ID)).FillWidth().Gap(10).AlignItems(ui.Start).Children(func() {
+			controlResourceAvatar(c, "bot")
+			ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
+				ui.Row(c).FillWidth().Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, run.Name).MaxWidthPercent(100).Wrap().FontWeight(600).FontSize(design.TextSize(c, design.TextLarge))
+					ui.Text(c, tr(c, teamStatusLabel(run.Status))).FontSize(design.TextSize(c, design.TextSmall)).
+						TextColor(a.palette.Readable(teamStatusColor(a.palette, run.Status)))
+				})
+				if run.Goal != "" {
+					ui.Text(c, run.Goal).FillWidth().Wrap().TextColor(a.palette.Muted)
+				}
 			})
-			ui.Text(c, fmt.Sprintf(tr(c, "%d members"), len(run.Members))).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).SingleLine()
-			if completed, total := teamTaskProgress(run); total > 0 {
-				ui.Text(c, fmt.Sprintf(tr(c, "Tasks %d/%d"), completed, total)).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).SingleLine()
-			}
 		})
-		if run.Goal != "" {
-			ui.Text(c, run.Goal).FillWidth().Wrap().TextColor(a.palette.Muted).MaxHeight(42)
-		}
 		if run.Summary != "" {
 			ui.Text(c.Key("team-card-summary:"+run.ID), run.Summary).FillWidth().Wrap()
 		}
-		if run.Reason != "" {
-			ui.Row(c.Key("team-card-reason:"+run.ID)).FillWidth().Gap(6).Padding(6, 8).Radius(7).Background(a.palette.Warning.Alpha(.10)).Children(func() {
-				ui.Text(c, teamReasonLabel(c, run.Reason)).Grow(1).MinWidth(0).Wrap().TextColor(a.palette.Readable(a.palette.Warning))
-				if teamNeedsReview(run.Reason) {
-					textButton(c.Key("team-card-review:"+run.ID), tr(c, "Review team result")).OnClick(func() { a.openTeamWorkspace(run) })
+		a.teamRunNotice(c, "team-card", run, open)
+		ui.Box(c).FillWidth().Height(1).Background(a.palette.Border)
+		ui.Row(c.Key("team-card-actions:" + run.ID)).FillWidth().Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Grow(1).MinWidth(0).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
+				if completed, total := teamTaskProgress(run); total > 0 {
+					label := fmt.Sprintf(tr(c, "Tasks %d/%d"), completed, total)
+					ui.Text(c, label).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).FontFeatures("tnum")
+					ui.Progress(c.Key("team-task-progress:"+run.ID), float64(completed)/float64(total)).
+						Grow(1).MinWidth(50).MaxWidth(160).Label(label)
 				}
 			})
-		}
-		ui.Row(c.Key("team-card-members:" + run.ID)).FillWidth().Gap(6).Wrap().Children(func() {
-			for _, member := range run.Members {
-				status := teamMemberStatusForRun(run, member)
-				ui.Row(c.Key("team-card-member:"+member.ID)).Padding(4, 7).Radius(6).Background(a.palette.Text.Alpha(.05)).Gap(5).AlignItems(ui.Center).Children(func() {
-					ui.Box(c).Size(6, 6).Radius(3).Background(teamStatusColor(a.palette, status)).Shrink(0)
-					ui.Text(c, member.Name).SingleLine().MaxWidth(150)
-				})
-			}
-		})
-		ui.Row(c.Key("team-card-actions:" + run.ID)).FillWidth().Gap(6).Wrap().Children(func() {
-			textButton(c.Key("team-card-details:"+run.ID), tr(c, "Open team")).OnClick(func() { a.openTeamWorkspace(run) })
-			switch teamStatusLabel(run.Status) {
-			case "Running":
-				secondaryButton(c.Key("team-card-pause:"+run.ID), tr(c, "Pause team")).OnClick(func() { a.teamAction(run, "pause") })
-			case "Paused":
+			controlTeamChatLink(c.Key("team-card-details:"+run.ID), tr(c, "Team chat")).OnClick(open)
+			if teamStatusLabel(run.Status) == "Paused" {
 				primaryButton(c.Key("team-card-resume:"+run.ID), tr(c, "Continue team")).OnClick(func() { a.teamAction(run, "resume") })
 			}
-			if teamStatusLabel(run.Status) == "Running" || teamStatusLabel(run.Status) == "Paused" {
-				dangerButton(c.Key("team-card-end:"+run.ID), tr(c, "End team")).OnClick(func() { a.teamAction(run, "end") })
-			}
 		})
+	})
+}
+
+func (a *App) teamRunNotice(c *ui.Context, key string, run contracts.TeamRun, review func()) {
+	if run.Reason == "" {
+		return
+	}
+	ui.Column(c.Key(key+"-reason:"+run.ID)).FillWidth().Gap(6).Padding(8, 10).Radius(8).
+		Background(a.palette.Warning.Alpha(.10)).Children(func() {
+		ui.Text(c, teamReasonLabel(c, run.Reason)).FillWidth().Wrap().TextColor(a.palette.Readable(a.palette.Warning))
+		if teamNeedsReview(run.Reason) {
+			textButton(c.Key(key+"-review:"+run.ID), tr(c, "Review team result")).OnClick(review)
+		}
 	})
 }
 
@@ -291,12 +294,17 @@ func (a *App) teamAction(run contracts.TeamRun, action string) {
 		Team: &contracts.TeamCommand{TeamID: run.ID, SessionID: run.SessionID, ProjectID: run.ProjectID, Action: action}})
 }
 
-func (a *App) openTeamWorkspace(run contracts.TeamRun) {
+func (a *App) openTeamWorkspace(run contracts.TeamRun, viewport float32) {
 	if a.workspace == nil {
 		return
 	}
+	a.teamUI.draft(run).tab = 0
 	a.workspace.OpenTeam(run.ID, run.Name)
-	if !a.rightExpanded {
+	minimum := design.ChatMin + design.RightMin
+	if a.sidebar {
+		minimum += a.sidebarWidth
+	}
+	if !a.rightExpanded && viewport < minimum {
 		a.toggleWorkspaceExpanded()
 	}
 }
@@ -326,38 +334,51 @@ func (a *App) teamWorkspaceView(c *ui.Context, teamID string) {
 		return
 	}
 	draft := a.teamUI.draft(run)
-	ui.Scroll(c.Key("team-workspace:" + teamID)).Fill().Padding(16).Gap(12).Children(func() {
-		ui.Row(c.Key("team-workspace-header:" + teamID)).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Box(c).Size(28, 28).Radius(9).Background(a.palette.Accent.Alpha(.12)).Center().Children(func() { icon(c, "bot", 17) })
-			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-				ui.Text(c, run.Name).FontSize(design.TextSize(c, design.TextXL)).FontWeight(600).Wrap()
-				ui.Text(c, tr(c, teamStatusLabel(run.Status))).TextColor(teamStatusColor(a.palette, run.Status)).SingleLine()
-			})
-			if teamStatusLabel(run.Status) == "Running" {
-				secondaryButton(c.Key("team-workspace-pause"), tr(c, "Pause team")).OnClick(func() { a.teamAction(run, "pause") })
-			} else if teamStatusLabel(run.Status) == "Paused" {
-				primaryButton(c.Key("team-workspace-resume"), tr(c, "Continue team")).OnClick(func() { a.teamAction(run, "resume") })
-			}
-			if teamStatusLabel(run.Status) == "Running" || teamStatusLabel(run.Status) == "Paused" {
-				dangerButton(c.Key("team-workspace-end"), tr(c, "End team")).OnClick(func() { a.teamAction(run, "end") })
-			}
-		})
-		if run.Goal != "" {
-			ui.Text(c, run.Goal).FillWidth().Wrap().TextColor(a.palette.Muted)
-		}
-		if run.Reason != "" {
-			ui.Row(c.Key("team-workspace-reason:"+run.ID)).FillWidth().Gap(8).Padding(8, 10).Radius(8).Background(a.palette.Warning.Alpha(.10)).Children(func() {
-				ui.Text(c, teamReasonLabel(c, run.Reason)).Grow(1).MinWidth(0).Wrap().TextColor(a.palette.Readable(a.palette.Warning))
-				if teamNeedsReview(run.Reason) {
-					textButton(c.Key("team-workspace-review:"+run.ID), tr(c, "Review team result")).OnClick(func() { a.openTeamResolve(run, contracts.TeamMember{}, "completed") })
+	ui.Column(c.Key("team-workspace:" + teamID)).Fill().MinWidth(0).MinHeight(0).Role(ui.RoleGroup).Label(tr(c, "Team workspace")).Children(func() {
+		ui.Column(c.Key("team-workspace-header:"+teamID)).FillWidth().Shrink(0).Padding(12, 16, 0, 16).Gap(8).Children(func() {
+			ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
+				controlResourceAvatar(c, "bot")
+				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+					ui.Text(c, run.Name).FillWidth().Wrap().FontWeight(600).FontSize(design.TextSize(c, design.TextXL))
+					ui.Text(c, fmt.Sprintf(tr(c, "%d members"), len(run.Members))).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
+				})
+				if teamCanMutate(run) {
+					iconButton(c.Key("team-workspace-actions:"+teamID), "more-horizontal", tr(c, "Team actions")).Menu(func(menu *ui.Menu) {
+						if teamStatusLabel(run.Status) == "Running" {
+							if menu.Item(tr(c, "Pause team")).Chosen() {
+								a.teamAction(run, "pause")
+							}
+						} else if menu.Item(tr(c, "Continue team")).Chosen() {
+							a.teamAction(run, "resume")
+						}
+						if menu.Item(tr(c, "End team")).Chosen() {
+							a.teamAction(run, "end")
+						}
+					})
 				}
 			})
+			a.teamRunNotice(c, "team-workspace", run, func() { a.openTeamResolve(run, contracts.TeamMember{}, "completed") })
+			designsystem.UnderlineTabs(c.Key("team-workspace-tabs"), &draft.tab, []designsystem.Tab{
+				{Key: "team-tab-chat", Label: tr(c, "Team chat")},
+				{Key: "team-tab-tasks", Label: tr(c, "Tasks")},
+				{Key: "team-tab-members", Label: tr(c, "Members")},
+			})
+		})
+		ui.Box(c).FillWidth().Height(1).Shrink(0).Background(a.palette.Border)
+		switch draft.tab {
+		case 1:
+			ui.Scroll(c.Key("team-tasks-view:" + teamID)).FillWidth().Grow(1).MinHeight(0).Padding(16).Children(func() {
+				a.teamWorkspaceTasks(c, run, draft)
+			})
+		case 2:
+			ui.Scroll(c.Key("team-members-view:" + teamID)).FillWidth().Grow(1).MinHeight(0).Padding(16).Gap(16).Children(func() {
+				a.teamWorkspaceMembers(c, run)
+				a.teamWorkspaceUsage(c, run)
+			})
+		default:
+			a.teamWorkspaceMessages(c, run, draft)
+			a.teamWorkspaceCommand(c, run, draft)
 		}
-		a.teamWorkspaceUsage(c, run)
-		a.teamWorkspaceMembers(c, run)
-		a.teamWorkspaceTasks(c, run, draft)
-		a.teamWorkspaceMessages(c, run)
-		a.teamWorkspaceCommand(c, run, draft)
 	})
 }
 
@@ -379,7 +400,8 @@ func (a *App) teamUsageMetric(c *ui.Context, label string, totals contracts.Mode
 }
 
 func (a *App) teamWorkspaceSection(c *ui.Context, key, title string, body func()) {
-	ui.Column(c.Key(key)).FillWidth().Gap(8).Padding(10, 12).Radius(10).Border(1, a.palette.Border).Children(func() {
+	ui.Column(c.Key(key)).FillWidth().MinWidth(0).Gap(8).Children(func() {
+		ui.Box(c).FillWidth().Height(1).Background(a.palette.Border)
 		ui.Text(c, tr(c, title)).FontWeight(600)
 		body()
 	})
@@ -392,34 +414,45 @@ func (a *App) teamWorkspaceMembers(c *ui.Context, run contracts.TeamRun) {
 			return
 		}
 		for _, member := range run.Members {
-			member := member
 			status := teamMemberStatusForRun(run, member)
-			row := designsystem.TeamMemberRow(c.Key("team-member-row:" + member.ID)).FillWidth().Label(member.Name)
-			if member.SessionID != "" {
-				row.OnClick(func() { a.workspace.OpenSession(member.SessionID) })
-			}
-			row.Children(func() {
-				ui.Box(c).Size(8, 8).Radius(4).Background(teamStatusColor(a.palette, status)).Shrink(0)
-				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-					ui.Text(c, member.Name).SingleLine()
-					if member.Role != "" {
-						ui.Text(c, member.Role).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).SingleLine()
+			ui.Column(c.Key("team-member:" + member.ID)).FillWidth().MinWidth(0).Gap(4).Children(func() {
+				content := func() {
+					ui.Box(c).Size(8, 8).Radius(4).Background(teamStatusColor(a.palette, status)).Shrink(0)
+					ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+						ui.Text(c, member.Name).FillWidth().Wrap()
+						ui.Row(c).FillWidth().Wrap().Gap(6).Children(func() {
+							ui.Text(c, tr(c, status)).FontSize(design.TextSize(c, design.TextSmall)).
+								TextColor(a.palette.Readable(teamStatusColor(a.palette, status))).SingleLine()
+							if member.Role != "" {
+								ui.Text(c, member.Role).MaxWidthPercent(100).Wrap().FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
+							}
+						})
+						if member.Usage.Requests > 0 {
+							ui.Text(c, fmt.Sprintf(tr(c, "%d requests, %s tokens"), member.Usage.Requests, a.metricNumber(member.Usage.Input+member.Usage.Output))).
+								FillWidth().Wrap().FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).FontFeatures("tnum")
+						}
+					})
+					if member.SessionID != "" {
+						icon(c, "alt-arrow-right", 13)
 					}
-					if member.Reason != "" {
-						ui.Text(c, member.Reason).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Readable(a.palette.Warning)).Wrap()
-					}
-				})
-				ui.Text(c, tr(c, status)).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).SingleLine()
-				if member.Usage.Requests > 0 {
-					ui.Text(c, fmt.Sprintf(tr(c, "%d requests, %s tokens"), member.Usage.Requests, a.metricNumber(member.Usage.Input+member.Usage.Output))).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).SingleLine().FontFeatures("tnum")
 				}
+				rowContext := c.Key("team-member-row:" + member.ID)
 				if member.SessionID != "" {
-					icon(c, "alt-arrow-right", 13)
+					designsystem.TeamMemberRow(rowContext).FillWidth().Label(member.Name).
+						OnClick(func() { a.workspace.OpenSession(member.SessionID) }).Children(content)
+				} else {
+					ui.Row(rowContext).FillWidth().Gap(design.Controls().TeamMemberGap).AlignItems(ui.Center).Children(content)
+				}
+				if member.Reason != "" {
+					ui.Text(c, member.Reason).FillWidth().Wrap().FontSize(design.TextSize(c, design.TextSmall)).
+						TextColor(a.palette.Readable(a.palette.Warning))
 				}
 				if teamMemberNeedsReview(member) {
-					textButton(c.Key("team-member-complete:"+member.ID), tr(c, "Complete")).OnClick(func() { a.openTeamResolve(run, member, "completed") })
-					textButton(c.Key("team-member-retry:"+member.ID), tr(c, "Retry")).OnClick(func() { a.resolveTeamMember(run, member, "retry") })
-					textButton(c.Key("team-member-end:"+member.ID), tr(c, "End team member")).OnClick(func() { a.resolveTeamMember(run, member, "end") })
+					ui.Row(c).FillWidth().Wrap().Gap(6).Children(func() {
+						textButton(c.Key("team-member-complete:"+member.ID), tr(c, "Complete")).OnClick(func() { a.openTeamResolve(run, member, "completed") })
+						textButton(c.Key("team-member-retry:"+member.ID), tr(c, "Retry")).OnClick(func() { a.resolveTeamMember(run, member, "retry") })
+						textButton(c.Key("team-member-end:"+member.ID), tr(c, "End team member")).OnClick(func() { a.resolveTeamMember(run, member, "end") })
+					})
 				}
 			})
 		}
@@ -487,11 +520,16 @@ func (a *App) teamWorkspaceTasks(c *ui.Context, run contracts.TeamRun, draft *te
 				ui.Row(c.Key("team-task-row:"+task.ID)).FillWidth().Gap(8).AlignItems(ui.Start).Padding(6, 0).Children(func() {
 					ui.Box(c).Size(8, 8).Radius(4).Margin(5, 0, 0, 0).Background(teamStatusColor(a.palette, task.Status)).Shrink(0)
 					ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-						ui.Text(c, task.Title).Wrap()
+						ui.Text(c, task.Title).FillWidth().Wrap().FontWeight(500)
 						if task.Description != "" {
 							ui.Text(c, task.Description).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).Wrap()
 						}
-						ui.Text(c, tr(c, "Owner")+": "+a.teamTaskOwnerName(run, task.OwnerID)).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).Wrap()
+						ui.Row(c).FillWidth().Wrap().Gap(6).Children(func() {
+							ui.Text(c, tr(c, teamTaskStatus(task.Status))).FontSize(design.TextSize(c, design.TextSmall)).
+								TextColor(a.palette.Readable(teamStatusColor(a.palette, task.Status))).SingleLine()
+							ui.Text(c, tr(c, "Owner")+": "+a.teamTaskOwnerName(run, task.OwnerID)).MaxWidthPercent(100).
+								FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).Wrap()
+						})
 						if dependencies := a.teamTaskDependencyNames(run, task.DependsOn); dependencies != "" {
 							ui.Text(c, tr(c, "Depends on")+": "+dependencies).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).Wrap()
 						}
@@ -499,11 +537,10 @@ func (a *App) teamWorkspaceTasks(c *ui.Context, run contracts.TeamRun, draft *te
 							ui.Text(c, tr(c, "Result")+": "+task.Result).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).Wrap()
 						}
 						a.modelDecisionDetails(c, "team-task-decision:"+task.ID, task.ModelDecision)
+						if teamCanMutate(run) && teamTaskStatus(task.Status) == "Blocked" {
+							textButton(c.Key("team-task-retry:"+task.ID), tr(c, "Retry")).OnClick(func() { a.retryTeamTask(run, task) })
+						}
 					})
-					ui.Text(c, tr(c, teamTaskStatus(task.Status))).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).SingleLine()
-					if teamCanMutate(run) && teamTaskStatus(task.Status) == "Blocked" {
-						textButton(c.Key("team-task-retry:"+task.ID), tr(c, "Retry")).OnClick(func() { a.retryTeamTask(run, task) })
-					}
 				})
 			}
 		}
@@ -610,54 +647,13 @@ func (a *App) retryTeamTask(run contracts.TeamRun, task contracts.TeamTask) {
 	}})
 }
 
-func (a *App) teamWorkspaceMessages(c *ui.Context, run contracts.TeamRun) {
-	a.teamWorkspaceSection(c, "team-messages-section:"+run.ID, "Messages", func() {
-		if len(run.Messages) == 0 {
-			ui.Text(c, tr(c, "No team messages yet")).TextColor(a.palette.Muted)
-			return
-		}
-		for _, message := range run.Messages {
-			from := a.teamParticipantName(run, message.From)
-			to := a.teamParticipantName(run, message.To)
-			ui.Column(c.Key("team-message:"+message.ID)).FillWidth().Gap(2).Padding(6, 8).Radius(7).Background(a.palette.Text.Alpha(.04)).Children(func() {
-				ui.Row(c).FillWidth().Gap(6).Children(func() {
-					ui.Text(c, from).FontWeight(500).SingleLine()
-					if to != "" {
-						ui.Text(c, "→ "+to).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).SingleLine()
-					}
-					if !message.At.IsZero() {
-						ui.Text(c, i18n.MessageTime(a.state.Settings.General.Language, message.At, a.now())).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).SingleLine()
-					}
-				})
-				ui.Text(c, message.Text).FillWidth().Wrap()
-			})
-		}
-	})
-}
-
-func (a *App) teamWorkspaceCommand(c *ui.Context, run contracts.TeamRun, draft *teamWorkspaceDraft) {
-	if !teamCanMutate(run) {
-		return
-	}
-	a.teamWorkspaceSection(c, "team-command-section:"+run.ID, "Send a direct instruction", func() {
-		if len(run.Members) > 0 {
-			options := []settingOption{{value: "", label: "All members"}, {value: "lead", label: "Team lead"}}
-			for _, member := range run.Members {
-				options = append(options, settingOption{value: member.ID, label: member.Name})
-			}
-			a.resourceSelect(c, "team-direct-to", "Recipient", &draft.directTo, options)
-		}
-		designsystem.TextArea(c.Key("team-direct-message"), &draft.messageDraft).Label(tr(c, "Instruction")).Placeholder(tr(c, "Tell the team or a member what to do next")).Height(80)
-		primaryButton(c.Key("team-direct-send"), tr(c, "Send instruction")).Disabled(strings.TrimSpace(draft.messageDraft) == "").OnClick(func() { a.sendTeamMessage(run, draft) })
-	})
-}
-
 func (a *App) sendTeamMessage(run contracts.TeamRun, draft *teamWorkspaceDraft) {
 	text := strings.TrimSpace(draft.messageDraft)
-	if text == "" {
+	if text == "" || !teamCanMutate(run) {
 		return
 	}
 	recipient := draft.directTo
+	draft.messageScroll.Y = draft.messageScroll.MaxY
 	draft.messageDraft = ""
 	a.dispatch(contracts.Command{Kind: "team.send", RequestID: "team-send-" + rand.Text(), SessionID: run.SessionID, ProjectID: run.ProjectID,
 		Team: &contracts.TeamCommand{TeamID: run.ID, SessionID: run.SessionID, To: recipient, Text: text, Action: "send"}})

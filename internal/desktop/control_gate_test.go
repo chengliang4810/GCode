@@ -88,7 +88,7 @@ type settingsControlInspector struct {
 }
 
 var designSystemControls = map[string]bool{
-	"Button": true, "TextButton": true, "InlineIconButton": true, "TextInput": true, "TextArea": true, "Checkbox": true,
+	"Button": true, "TextButton": true, "InlineIconButton": true, "TextInput": true, "TextArea": true, "ComposerTextArea": true, "Checkbox": true,
 	"CheckboxOption": true, "Switch": true, "SearchHeader": true, "SearchInput": true,
 	"ResourceListRow": true, "RowButton": true, "PromptChoice": true, "TeamMemberRow": true,
 	"ComposerTrigger": true,
@@ -304,7 +304,7 @@ func (inspector *settingsControlInspector) origin(expression ast.Expr) settingsC
 	case *ast.SelectorExpr:
 		if namespace, ok := expression.X.(*ast.Ident); ok && namespace.Obj == nil && inspector.designPackages[namespace.Name] {
 			if designSystemControls[expression.Sel.Name] {
-				return settingsControlOrigin{control: true, textArea: expression.Sel.Name == "TextArea", popup: expression.Sel.Name == "SelectPopup", selection: expression.Sel.Name == "Select"}
+				return settingsControlOrigin{control: true, textArea: expression.Sel.Name == "TextArea" || expression.Sel.Name == "ComposerTextArea", popup: expression.Sel.Name == "SelectPopup", selection: expression.Sel.Name == "Select"}
 			}
 		}
 		if namespace, ok := expression.X.(*ast.Ident); ok &&

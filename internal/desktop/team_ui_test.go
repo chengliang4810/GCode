@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"testing"
+	"time"
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
@@ -49,7 +50,7 @@ func TestTeamTranscriptCard(t *testing.T) {
 		a.teamTranscriptCard(c, message)
 	}, 720, 300)
 	card.Frame()
-	for _, text := range []string{"Release team", "QA team", "Ship the release", "Continue team", "Open team"} {
+	for _, text := range []string{"Release team", "QA team", "Ship the release", "Continue team", "Team chat"} {
 		if !card.HasText(text) {
 			t.Fatalf("team card missing %q: %v", text, card.Texts())
 		}
@@ -95,5 +96,93 @@ func TestTeamParticipantName(t *testing.T) {
 		if got := a.teamParticipantName(run, tc.input); got != tc.want {
 			t.Fatalf("teamParticipantName(%q)=%q, want %q", tc.input, got, tc.want)
 		}
+	}
+}
+
+func TestTeamChatGroupsBySenderRecipientAndLocalDate(t *testing.T) {
+	location := time.FixedZone("UTC+8", 8*60*60)
+	first := contracts.TeamMessage{From: "worker", To: "*", At: time.Date(2026, 12, 4, 15, 58, 0, 0, time.UTC)}
+	for _, tc := range []struct {
+		name  string
+		to    string
+		delay time.Duration
+		want  bool
+	}{
+		{"same conversation", "*", time.Minute, true},
+		{"new local day", "*", 2 * time.Minute, false},
+		{"new recipient", "user", time.Minute, false},
+		{"older message", "*", -time.Minute, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			next := contracts.TeamMessage{From: "worker", To: tc.to, At: first.At.Add(tc.delay)}
+			if got := teamChatContinues(first, next, location); got != tc.want {
+				t.Fatalf("grouped = %t, want %t", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestTeamChatComposerAndTabsAtSidebarWidth(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		a := testApp(t, "default")
+		a.palette = design.Palette("", dark)
+		at := a.now()
+		run := contracts.TeamRun{
+			ID: "team-chat", Name: "Release review", Status: "active",
+			Members: []contracts.TeamMember{{ID: "worker", Name: "Researcher"}, {ID: "designer", Name: "Designer"}},
+			Tasks:   []contracts.TeamTask{{ID: "task", Title: "Check reconnect", Status: "running"}},
+			Messages: []contracts.TeamMessage{
+				{ID: "1", From: "worker", To: "*", Text: "Reconnect passed", At: at},
+				{ID: "2", From: "user", To: "worker", Text: "Please check the case where the host restarts and the session draft needs to be restored.", At: at.Add(time.Minute)},
+				{ID: "3", From: "worker", To: "user", Text: "I will check the restart", At: at.Add(2 * time.Minute)},
+			},
+		}
+		a.state.TeamRuns = []contracts.TeamRun{run}
+		const width, height = 360, 540
+		view := ui.NewTester(func(c *ui.Context) {
+			c.SetTheme(a.palette.UI())
+			a.teamWorkspaceView(c, run.ID)
+		}, width, height)
+		view.Frame()
+		input, ok := view.Find("Write a message")
+		if !ok || input.Y < height-100 || input.X+input.W > width {
+			t.Fatalf("composer is not pinned within the sidebar: %+v", input)
+		}
+		incoming, ok := view.Find("Reconnect passed")
+		if !ok {
+			t.Fatal("incoming message missing")
+		}
+		outgoing, ok := view.Find("Please check the case where the host restarts and the session draft needs to be restored.")
+		if !ok || outgoing.X <= incoming.X || outgoing.X+outgoing.W > width || outgoing.H < incoming.H*2 {
+			t.Fatalf("outgoing message should align right and wrap: %+v, incoming %+v", outgoing, incoming)
+		}
+		draft := a.teamUI.draft(run)
+		draft.messageDraft = "Keep this draft"
+		if err := view.Click("All members"); err != nil {
+			t.Fatal(err)
+		}
+		if err := view.ChooseMenuItem("Designer"); err != nil {
+			t.Fatal(err)
+		}
+		if draft.directTo != "designer" {
+			t.Fatalf("selected recipient = %q, want designer", draft.directTo)
+		}
+		if err := view.Click("Tasks"); err != nil {
+			t.Fatal(err)
+		}
+		if !view.HasText("Check reconnect") || view.HasText("Reconnect passed") {
+			t.Fatalf("unexpected tasks view: %v", view.Texts())
+		}
+		if err := view.Click("Team chat"); err != nil {
+			t.Fatal(err)
+		}
+		if draft.messageDraft != "Keep this draft" || draft.directTo != "designer" || !view.HasText("Only to you") {
+			t.Fatalf("chat did not retain draft or recipient: %+v", draft)
+		}
+		name := "team-chat-light-sidebar"
+		if dark {
+			name = "team-chat-dark-sidebar"
+		}
+		captureFrostEvidence(t, view, name)
 	}
 }
