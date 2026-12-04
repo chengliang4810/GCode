@@ -11,14 +11,9 @@ import (
 func MarkdownMenu(c *ui.Context, cfg Config) func(*ui.Menu, string) {
 	build := linkMenu(c, cfg)
 	return func(menu *ui.Menu, raw string) {
-		if cfg.Resolve != nil {
-			if destination, ok := cfg.Resolve(raw); ok {
-				if destination.Raw == "" {
-					destination.Raw = raw
-				}
-				build(menu, destination)
-				return
-			}
+		if destination, ok := cfg.ExplicitDestination(raw); ok {
+			build(menu, destination)
+			return
 		}
 		menu.EditItems()
 	}

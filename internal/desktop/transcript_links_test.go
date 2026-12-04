@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -106,6 +107,95 @@ func TestNativeMarkdownLinkMenusRetainSourceConversation(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestConversationTranscriptFileLinkContextMenu(t *testing.T) {
+	for _, mode := range []string{"light", "dark"} {
+		t.Run(mode, func(t *testing.T) {
+			a := testApp(t, "default")
+			a.selectSession("chat-0")
+			for i := range a.state.Sessions {
+				if a.state.Sessions[i].ID == "chat-0" {
+					a.state.Sessions[i].CWD = "D:/projects/GCode"
+				}
+			}
+			a.workspace.Update(a.state)
+			a.state.Settings.Appearance.Mode = mode
+			a.state.Settings.Appearance.ReduceMotion = true
+			const apk = "D:/projects/GCode/build/mobile/cf9972c0/android/gcode-0.0.10.apk"
+			links := []struct{ label, raw, path string }{
+				{"GCode APK", apk, apk},
+				{"打开 GCode 0.0.10 APK", "/" + apk, apk},
+				{"源码反斜杠路径", `D:\projects\Sample App\target.go:82:5`, "D:/projects/Sample App/target.go:82:5"},
+				{"源码斜杠路径", "/D:/projects/Sample App/target.go#L82C5", "D:/projects/Sample App/target.go:82:5"},
+				{"当前会话相对路径", "internal/linktarget/target.go:82", "D:/projects/GCode/internal/linktarget/target.go:82"},
+			}
+			var text strings.Builder
+			for _, link := range links {
+				fmt.Fprintf(&text, "[%s](%s)\n\n", link.label, link.raw)
+			}
+			a.state.Messages[a.sessionID] = []contracts.Message{{ID: "file-link", SessionID: a.sessionID, Role: "assistant",
+				Blocks: []contracts.Block{{ID: "text", Kind: "text", Text: text.String()}}}}
+			a.state.Revision++
+			a.draft = "Keep this draft"
+			tt := ui.NewTester(a.View, 900, 700)
+			for _, link := range links {
+				if err := rightClickAccessible(tt, ui.RoleLink, link.label); err != nil {
+					t.Fatal(err)
+				}
+				if menu := tt.Menu(); !slices.Contains(menu, "Copy path") || !slices.Contains(menu, "Show in folder") {
+					t.Fatalf("%q shows %v, want file actions", link.label, menu)
+				}
+				if err := tt.ChooseMenuItem("Copy path"); err != nil {
+					t.Fatal(err)
+				}
+				if tt.Clipboard() != link.path || a.draft != "Keep this draft" {
+					t.Fatalf("right-click affected the wrong target: path=%q draft=%q", tt.Clipboard(), a.draft)
+				}
+			}
+		})
+	}
+}
+
+func TestUnresolvedTranscriptFileLinksExplainFailure(t *testing.T) {
+	const invalidPath = "../secret.txt:12"
+	const link = "[broken file](" + invalidPath + ")"
+	for _, scene := range []struct{ name, role, text string }{
+		{"ordinary", "assistant", "Read " + link},
+		{"math", "assistant", `Use \(x^2\), then read ` + link},
+		{"reference", "user", "Use [review](gcode://command/review), then read " + link},
+		{"table", "assistant", "| File |\n|---|\n| " + link + " |"},
+		{"native", "assistant", link + " <b>details</b>"},
+	} {
+		t.Run(scene.name, func(t *testing.T) {
+			a := linkTestApp(t)
+			a.state.Settings.General.Language = "zh-CN"
+			message := contracts.Message{ID: "unresolved", SessionID: a.sessionID, Role: scene.role,
+				Blocks: []contracts.Block{{ID: "text", Kind: "text", Text: scene.text}}}
+			tt := linkMessageTester(t, a, message, false)
+			target, ok := tt.AccessByRole(ui.RoleLink, "broken file")
+			if !ok {
+				t.Fatal("missing file link")
+			}
+			tt.ClickAt(target.Bounds.X+target.Bounds.W/2, target.Bounds.Y+target.Bounds.H/2)
+			const wantToast = "无法打开链接。对话里的文件链接不能包含 . 或 .. 路径段。"
+			if a.toast != wantToast || a.toastKind != toastError {
+				t.Fatalf("click feedback = %q", a.toast)
+			}
+			if err := rightClickAccessible(tt, ui.RoleLink, "broken file"); err != nil {
+				t.Fatal(err)
+			}
+			if menu := tt.Menu(); slices.Contains(menu, "Show in folder") || slices.Contains(menu, "Open in default app") {
+				t.Fatalf("unresolved link offers system file actions: %v", menu)
+			}
+			if err := tt.ChooseMenuItem("Copy link address"); err != nil {
+				t.Fatal(err)
+			}
+			if tt.Clipboard() != invalidPath || a.workspace.TabCount() != 0 || len(tt.OpenedURLs()) != 0 {
+				t.Fatalf("unresolved link changed navigation or lost its address: clipboard=%q", tt.Clipboard())
+			}
+		})
 	}
 }
 

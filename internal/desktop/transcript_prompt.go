@@ -107,7 +107,7 @@ func (a *App) promptMarkdownBlock(c *ui.Context, document *parser.Document, inde
 			if run.link == "" {
 				ui.RichText(c, run.span)
 			} else {
-				if destination, ok := config.Resolve(run.link); ok {
+				if destination, ok := config.ExplicitDestination(run.link); ok {
 					linkui.Link(c, []ui.Span{run.span}, destination, config)
 				} else {
 					ui.RichText(c, run.span)

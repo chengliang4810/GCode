@@ -17,15 +17,41 @@ type Destination struct {
 	Raw, Tooltip, Label string
 	Kind                linktarget.Kind
 	KnownFile, Local    bool
+	unresolved          bool
 }
 
 // Config keeps opening policy and persistence in the caller.
 type Config struct {
 	Resolve                    func(raw string) (Destination, bool)
 	Open, OpenExternal, Reveal func(raw string)
+	OnUnresolved               func(raw string)
 	Internal                   bool
 	SetInternal                func(bool)
 	Selection                  *Selection
+}
+
+// ExplicitDestination accepts a written link, including unresolved links when
+// the owner provides feedback. Automatic file detection still uses Resolve.
+func (cfg Config) ExplicitDestination(raw string) (Destination, bool) {
+	if cfg.Resolve != nil {
+		if destination, ok := cfg.Resolve(raw); ok {
+			if destination.Raw == "" {
+				destination.Raw = raw
+			}
+			return destination, true
+		}
+	}
+	if cfg.OnUnresolved != nil && raw != "" && !strings.HasPrefix(raw, "#") {
+		return Destination{Raw: raw, unresolved: true}, true
+	}
+	return Destination{}, false
+}
+
+// OpenLink activates an explicit link rendered by the Markdown view itself.
+func (cfg Config) OpenLink(raw string) {
+	if destination, ok := cfg.ExplicitDestination(raw); ok {
+		open(destination, cfg, false)
+	}
 }
 
 type stateKey struct{}
@@ -111,6 +137,10 @@ func targetText(d Destination) string {
 }
 
 func open(d Destination, cfg Config, forceInternal bool) {
+	if d.unresolved {
+		cfg.OnUnresolved(d.Raw)
+		return
+	}
 	if d.Kind == linktarget.Web && !cfg.Internal && !forceInternal {
 		if cfg.OpenExternal != nil {
 			cfg.OpenExternal(d.Raw)

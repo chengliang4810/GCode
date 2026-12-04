@@ -33,7 +33,7 @@ func Block(c *ui.Context, document *parser.Document, index int, cfg Config, them
 			// In particular, unresolved document anchors must retain the
 			// Markdown renderer's scroll behavior in mixed paragraphs.
 			if !in.Pending {
-				if _, ok := cfg.Resolve(in.Dest); !ok {
+				if _, ok := cfg.ExplicitDestination(in.Dest); !ok {
 					return false
 				}
 			}
@@ -149,10 +149,7 @@ func inlinePieces(inlines []parser.Inline, cfg Config, th *markdown.Theme, base 
 			case parser.Link:
 				d := destination
 				if !in.Pending {
-					if resolved, ok := cfg.Resolve(in.Dest); ok {
-						if resolved.Raw == "" {
-							resolved.Raw = in.Dest
-						}
+					if resolved, ok := cfg.ExplicitDestination(in.Dest); ok {
 						d, hasLinks = &resolved, true
 					}
 				}

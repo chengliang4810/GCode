@@ -87,14 +87,7 @@ func (a *App) transcriptOptions(c *ui.Context, sessionID string, user bool) *mar
 }
 
 func (a *App) openTranscriptLink(sessionID, raw string) {
-	config := a.linkConfig(sessionID, "", a.services)
-	if destination, ok := config.Resolve(raw); ok {
-		if destination.Kind == linktarget.Web && !config.Internal {
-			config.OpenExternal(raw)
-			return
-		}
-		config.Open(raw)
-	}
+	a.linkConfig(sessionID, "", a.services).OpenLink(raw)
 }
 
 func transcriptSessionLinkID(raw string) string {
@@ -132,25 +125,31 @@ func (a *App) linkConfig(sessionID, documentPath string, services ui.Services) l
 		}
 		return contracts.Session{}, "", fmt.Errorf("link source conversation is unavailable")
 	}
-	resolve := func(raw string) (linkui.Destination, bool) {
+	resolveDestination := func(raw string) (linkui.Destination, error) {
 		if id := transcriptSessionLinkID(raw); id != "" {
-			return linkui.Destination{Raw: raw}, a.hasSession(id)
+			if !a.hasSession(id) {
+				return linkui.Destination{}, fmt.Errorf("linked conversation is unavailable")
+			}
+			return linkui.Destination{Raw: raw}, nil
 		}
 		target, err := parse(raw)
 		if err != nil {
-			return linkui.Destination{}, false
+			return linkui.Destination{}, err
+		}
+		if target.Kind == linktarget.Anchor {
+			return linkui.Destination{}, fmt.Errorf("this link needs a document preview")
 		}
 		source, root, err := sourceRoot()
-		if err != nil || target.Kind == linktarget.Anchor {
-			return linkui.Destination{}, false
+		if err != nil {
+			return linkui.Destination{}, err
 		}
 		destination := linkui.Destination{Raw: raw, Tooltip: target.URL, Kind: target.Kind}
 		if target.Kind != linktarget.File {
-			return destination, true
+			return destination, nil
 		}
 		absolute, _, _, err := linktarget.ResolveFile(target.Path, root)
 		if err != nil {
-			return linkui.Destination{}, false
+			return linkui.Destination{}, err
 		}
 		destination.Tooltip, destination.Label = absolute, path.Base(absolute)
 		if target.Line > 0 {
@@ -176,7 +175,11 @@ func (a *App) linkConfig(sessionID, documentPath string, services ui.Services) l
 			}
 			destination.KnownFile, destination.Label = a.transcriptFiles(project).lookup(absolute)
 		}
-		return destination, true
+		return destination, nil
+	}
+	resolve := func(raw string) (linkui.Destination, bool) {
+		destination, err := resolveDestination(raw)
+		return destination, err == nil
 	}
 	config := linkui.Config{
 		Resolve: resolve, Internal: !a.state.Settings.General.OpenLinksExternally, Selection: a.linkSelection,
@@ -199,6 +202,13 @@ func (a *App) linkConfig(sessionID, documentPath string, services ui.Services) l
 			a.state.Settings.General.OpenLinksExternally = !internal
 			a.saveSettings()
 		},
+	}
+	if documentPath == "" {
+		config.OnUnresolved = func(raw string) {
+			if _, err := resolveDestination(raw); err != nil {
+				a.notification(toastError, fmt.Sprintf(a.t("Unable to open link. %s"), a.t(err.Error())))
+			}
+		}
 	}
 	absolutePath := func(raw string) (string, bool) {
 		destination, ok := resolve(raw)
