@@ -103,9 +103,7 @@ func (a *App) artifactView(c *ui.Context, artifact contracts.Artifact, kind stri
 						}
 					}).OnClick(func() {
 						if kind == "diagram" {
-							a.imageRef = artifact.AssetRef
-							a.imageZoom = 1
-							a.imageOpen = true
+							a.openImage(artifact.AssetRef)
 						}
 					})
 				})

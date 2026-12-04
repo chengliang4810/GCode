@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"image/gif"
 	"image/png"
 	"io"
 	"net/http"
@@ -64,6 +65,19 @@ func TestDesktopLocalTranscriptLinks(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(workspace, "image.png"), pngData.Bytes(), 0600); err != nil {
 				t.Fatal(err)
 			}
+			gifColors := []color.NRGBA{{R: 210, G: 30, B: 60, A: 255}, {R: 20, G: 180, B: 80, A: 255}}
+			clip := &gif.GIF{Config: image.Config{Width: 40, Height: 40}}
+			for _, value := range gifColors {
+				clip.Image = append(clip.Image, image.NewPaletted(bitmap.Bounds(), color.Palette{value}))
+				clip.Delay = append(clip.Delay, 35)
+			}
+			var gifData bytes.Buffer
+			if err := gif.EncodeAll(&gifData, clip); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(workspace, "animated.gif"), gifData.Bytes(), 0600); err != nil {
+				t.Fatal(err)
+			}
 			var pageRequests atomic.Int32
 			page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path != "/links-proof" {
@@ -96,8 +110,12 @@ tablet.addEventListener('change', updateRoute);
 					t.Fatal(err)
 				}
 			}
-			reply := fmt.Sprintf("[Open README](README.MARKDOWN)\n\n[Missing file](missing-file.txt) · [UTF-8 text](缺口说明.txt)\n\n[Source line](<%s:3:8>)\n\n[PNG image](image.png)\n\n[SVG image](icon.svg)\n\n[Rendered page](preview.html)\n\n[PDF report](manual.pdf)\n\n[Local web page](%s)",
-				filepath.ToSlash(sourcePath), pageURL)
+			imagePath := filepath.ToSlash(filepath.Join(workspace, "image.png"))
+			if filepath.VolumeName(workspace) != "" {
+				imagePath = "/" + imagePath
+			}
+			reply := fmt.Sprintf("[Open README](README.MARKDOWN)\n\n![Inline fixture image](<%s>)\n\n![GIF fixture](animated.gif)\n\n[Missing file](missing-file.txt) · [UTF-8 text](缺口说明.txt)\n\n[Source line](<%s:3:8>)\n\n[PNG image](image.png)\n\n[SVG image](icon.svg)\n\n[Rendered page](preview.html)\n\n[PDF report](manual.pdf)\n\n[Local web page](%s)",
+				imagePath, filepath.ToSlash(sourcePath), pageURL)
 			var modelRequests atomic.Int32
 			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				body, err := io.ReadAll(io.LimitReader(r.Body, 2<<20))
@@ -135,7 +153,9 @@ tablet.addEventListener('change', updateRoute);
 				t.Fatal(err)
 			}
 			settings := snapshot.Settings
-			settings.Appearance.ReduceMotion = true
+			settings.Appearance.ReduceMotion = false
+			settings.Appearance.MotionPreference = "off"
+			settings.Appearance.PauseInBackground = false
 			settings.General.CompactMode = false
 			settings.General.OpenLinksExternally = false
 			settings.Appearance.FontSize, settings.Appearance.CodeFontSize = 14, 12
@@ -233,6 +253,30 @@ tablet.addEventListener('change', updateRoute);
 				return nil
 			})
 			app.capture("committed-central-draft")
+
+			app.pressLinkLabel("button", "Open Inline fixture image")
+			app.await("transcript image opens the native viewer", func() error {
+				tree, err := app.linkTree()
+				if err != nil {
+					return err
+				}
+				for _, node := range tree.Nodes {
+					if node.Role == "button" && node.Label == "Close image" {
+						return nil
+					}
+				}
+				return fmt.Errorf("the image viewer did not open")
+			})
+			app.capture("transcript-image-original")
+			app.pressLinkLabel("button", "Close image")
+			app.assertLinkDraft(draft)
+
+			app.pressLinkLabel("button", "Open GIF fixture")
+			app.captureGIFColor("gif-first-frame", gifColors[0])
+			app.captureGIFColor("gif-second-frame", gifColors[1])
+			app.captureGIFColor("gif-looped-first-frame", gifColors[0])
+			app.pressLinkLabel("button", "Close image")
+			app.assertLinkDraft(draft)
 
 			// A newly created browser tab must stay blank and must not create a
 			// WebView or load go.dev before the user supplies an address.
@@ -477,6 +521,28 @@ func (app *nativeApp) linkTree() (transcriptLinkTree, error) {
 	var tree transcriptLinkTree
 	err := app.client.call("tree", nil, &tree)
 	return tree, err
+}
+
+func (app *nativeApp) captureGIFColor(name string, want color.NRGBA) {
+	app.t.Helper()
+	app.await("GIF shows "+name, func() error {
+		var capture struct {
+			PNG []byte `json:"png"`
+		}
+		if err := app.client.call("capture", nil, &capture); err != nil {
+			return err
+		}
+		frame, err := png.Decode(bytes.NewReader(capture.PNG))
+		if err != nil {
+			return err
+		}
+		bounds := frame.Bounds()
+		pixel := color.NRGBAModel.Convert(frame.At(bounds.Dx()/2, bounds.Dy()/2)).(color.NRGBA)
+		if pixel != want {
+			return fmt.Errorf("center pixel = %v, want %v", pixel, want)
+		}
+		return os.WriteFile(filepath.Join(app.artifacts, name+".png"), capture.PNG, 0600)
+	})
 }
 
 func (app *nativeApp) pressLinkLabel(role, label string) {

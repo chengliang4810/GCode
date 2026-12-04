@@ -78,6 +78,9 @@ func (a *App) transcriptOptions(c *ui.Context, sessionID string, user bool) *mar
 		previous := a.linkSource
 		a.linkSource = sessionID
 		defer func() { a.linkSource = previous }()
+		if a.transcriptImageBlock(c, sessionID, document, index) {
+			return true
+		}
 		if user {
 			return a.userMarkdownBlock(c, document, index)
 		}

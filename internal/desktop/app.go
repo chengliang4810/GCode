@@ -181,6 +181,9 @@ type App struct {
 	md                                            markdown.Options
 	userMD                                        markdown.Options
 	linkOptions                                   map[string]*markdown.Options
+	transcriptImageLoads                          int
+	imageGIF                                      *imageGIFPlayback
+	imageGIFLoading                               bool
 	linkFiles                                     map[string]*transcriptFileIndex
 	linkSource                                    string
 	linkSelection                                 *linkui.Selection
@@ -500,6 +503,7 @@ func (a *App) startClose() {
 		autosaves := append(a.workspace.PendingAutosaves(), a.bottom.PendingAutosaves()...)
 		performanceDone := a.performanceDone
 		a.closed = true
+		a.stopImageGIF()
 		for _, off := range a.detachWindow {
 			off()
 		}

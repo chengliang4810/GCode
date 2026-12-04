@@ -251,12 +251,7 @@ func (a *App) startMediaWork() {
 				return media{}
 			}
 			prefix := bytes.TrimSpace(data)
-			if bytes.HasPrefix(prefix, []byte("<svg")) || bytes.HasPrefix(prefix, []byte("<?xml")) {
-				svg, _ := ui.ParseSVG(data)
-				return media{svg: svg, bytes: len(data)}
-			}
-			bitmap, _ := ui.DecodeBitmap(data)
-			return media{bitmap: bitmap, bytes: len(data)}
+			return decodeMedia(data, bytes.HasPrefix(prefix, []byte("<svg")) || bytes.HasPrefix(prefix, []byte("<?xml")))
 		}
 		commit := func(result media) {
 			a.mediaActive--
