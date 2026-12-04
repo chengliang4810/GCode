@@ -1,6 +1,7 @@
 package main
 
 import (
+	"image"
 	"image/color"
 	"testing"
 	"time"
@@ -61,6 +62,7 @@ func TestTranscriptActivityIndicatorAnimatesWithoutRelayout(t *testing.T) {
 				t.Fatalf("missing initial duration: %v", tt.Texts())
 			}
 			before := activityIndicatorPixels(tt, header.Bounds)
+			captionBefore := tt.Image()
 			if !hasActivityIndicatorInk(before) {
 				t.Fatal("the running disclosure has no colored indicator")
 			}
@@ -69,6 +71,9 @@ func TestTranscriptActivityIndicatorAnimatesWithoutRelayout(t *testing.T) {
 			after := activityIndicatorPixels(tt, header.Bounds)
 			if (before != after) == tc.reduce {
 				t.Fatalf("indicator pixels changed = %v with reduced motion = %v", before != after, tc.reduce)
+			}
+			if changed := activityCaptionChanged(captionBefore, tt.Image(), captionBounds); changed == tc.reduce {
+				t.Fatalf("caption pixels changed = %v with reduced motion = %v", changed, tc.reduce)
 			}
 			if builds != initialBuilds {
 				t.Fatalf("animation rebuilt the transcript %d times", builds-initialBuilds)
@@ -95,12 +100,27 @@ func TestTranscriptActivityIndicatorAnimatesWithoutRelayout(t *testing.T) {
 				t.Fatalf("settled activity retained the indicator slot or lost its summary: %v", tt.Texts())
 			}
 			settledPixels := activityIndicatorPixels(tt, settled.Bounds)
+			settledCaption := tt.Image()
 			tt.Advance(250 * time.Millisecond)
 			if got := activityIndicatorPixels(tt, settled.Bounds); got != settledPixels {
-				t.Fatal("settled activity still animates")
+				t.Fatal("settled activity indicator still animates")
+			}
+			if activityCaptionChanged(settledCaption, tt.Image(), summaryBounds) {
+				t.Fatal("settled activity caption still animates")
 			}
 		})
 	}
+}
+
+func activityCaptionChanged(before, after *image.RGBA, bounds ui.Rect) bool {
+	for y := int(bounds.Y); y < int(bounds.Y+bounds.H); y++ {
+		for x := int(bounds.X); x < int(bounds.X+bounds.W); x++ {
+			if before.RGBAAt(x, y) != after.RGBAAt(x, y) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Read the leading 10 DIP slot of the disclosure independently of its label.

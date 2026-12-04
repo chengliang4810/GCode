@@ -590,7 +590,7 @@ func (a *app) transcriptPane(c *ui.Context, k tokens) {
 func (a *app) statusLines(c *ui.Context, k tokens, status conversationStatus, working mobileWorkingDisplay, runningHeader bool) {
 	if working.caption != "" && !runningHeader {
 		ui.Row(c).FillWidth().Gap(k.GapSmall).AlignItems(ui.Center).Children(func() {
-			drawWorkingContent(c, k, working)
+			drawWorkingContent(c, k, working, false)
 		})
 	}
 	if status.Duration == 0 && !status.TokensKnown && !status.SpeedKnown {

@@ -165,7 +165,7 @@ func (a *app) transcriptActivity(c *ui.Context, k tokens, message contracts.Mess
 		}
 		trigger.Children(func() {
 			if working.caption != "" {
-				drawWorkingContent(c, k, working)
+				drawWorkingContent(c, k, working, true)
 			} else {
 				ui.Text(c, title).FontSize(k.Body).TextColor(k.Muted).FontFeatures("tnum").MinWidth(0).Shrink(1).SingleLine()
 			}
@@ -206,15 +206,4 @@ func (a *app) workingDisplay(c *ui.Context, status conversationStatus) mobileWor
 	milliseconds := max(0, c.Now().Sub(status.Since).Milliseconds(), status.activeRun.DurationMS)
 	display.elapsed = i18n.Duration(a.language, milliseconds)
 	return display
-}
-
-func drawWorkingContent(c *ui.Context, k tokens, display mobileWorkingDisplay) {
-	if !display.retry {
-		workingIndicator(c.Key("working-indicator"))
-	}
-	ui.Text(c.Key("working-caption"), display.caption).FontSize(k.Body).TextColor(k.Muted).MinWidth(0).Shrink(1).SingleLine()
-	if display.elapsed != "" {
-		ui.Text(c.Key("working-elapsed"), display.elapsed).FontSize(k.Caption).TextColor(k.Muted).
-			FontFeatures("tnum").SingleLine().Shrink(0)
-	}
 }
