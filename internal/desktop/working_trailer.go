@@ -7,6 +7,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"gcode/internal/i18n"
 	"gcode/internal/model"
 	"gcode/internal/transcript"
@@ -190,11 +191,11 @@ func (a *App) workingTrailer(c *ui.Context, sessionID string) {
 		return
 	}
 	ui.Row(c).Label(a.activityStatusLabel(c, sessionID)).FillWidth().Padding(8, 0, 0, 0).Gap(8).AlignItems(ui.Center).Children(func() {
-		a.workingDisplayContent(c, sessionID, status)
+		a.workingDisplayContent(c, sessionID, status, false)
 	})
 }
 
-func (a *App) workingDisplayContent(c *ui.Context, sessionID string, status workingDisplay) {
+func (a *App) workingDisplayContent(c *ui.Context, sessionID string, status workingDisplay, grouped bool) {
 	if status.retry {
 		label := ui.Text(c.Key("model-retry:"+sessionID), status.caption).
 			FontSize(design.TextSize(c, design.TextBase)).FontWeight(500).TextColor(a.palette.Muted).
@@ -204,23 +205,28 @@ func (a *App) workingDisplayContent(c *ui.Context, sessionID string, status work
 		} else {
 			ui.TooltipWhenTruncated(label, label, status.caption)
 		}
-		if !a.reduceMotion(c) {
-			now := c.Now()
-			started := ui.Local(label, "retry-shimmer-start", func() time.Time { return now })
-			a.activityShimmerInk(c, label, status.caption, activityShimmerPhase(*started, now), 500, a.palette.Faint, a.palette.Muted)
-			c.After(time.Second / 30)
-		}
+		a.workingCaptionShimmer(c, label, status.caption, 500, a.palette.Faint, a.palette.Muted)
 		return
 	}
 	a.activityIndicator(c, a.state.Settings.Appearance.ActivityIndicator, tr(c, "Working"), a.palette.Muted)
-	ui.Text(c.Key("activity-caption:"+sessionID), status.caption).FontSize(design.TextSize(c, design.TextBase)).
+	label := ui.Text(c.Key("activity-caption:"+sessionID), status.caption).FontSize(design.TextSize(c, design.TextBase)).
 		TextColor(a.palette.Muted).SingleLine().MinWidth(0).Shrink(1)
+	if grouped {
+		a.workingCaptionShimmer(c, label, status.caption, 0, a.palette.Muted, a.palette.Text)
+	}
 	if status.elapsed != "" {
 		ui.Text(c.Key("activity-elapsed:"+sessionID), status.elapsed).FontSize(design.TextSize(c, design.TextSmall)).
 			TextColor(a.palette.Muted).Margin(1, 0, 0, 0).FontFeatures("tnum").SingleLine().Shrink(0)
 	}
 	// Elapsed time is meaningful state even when animation is disabled.
 	c.After(time.Second)
+}
+
+func (a *App) workingCaptionShimmer(c *ui.Context, label ui.Element, caption string, weight int, base, peak ui.Color) {
+	if a.reduceMotion(c) || c.Instant() {
+		return
+	}
+	designsystem.ActivityShimmer(c, label, caption, design.TextSize(c, design.TextBase), weight, base, peak)
 }
 
 // activityGlyphSize is the square slot of the indicator in front of a working

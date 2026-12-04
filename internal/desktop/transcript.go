@@ -9,6 +9,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"gcode/internal/transcript"
 	"gcode/internal/workbench"
 	"github.com/egoist/mygo/ui"
@@ -242,12 +243,6 @@ func (a *App) activityGroup(c *ui.Context, row transcriptRow, message contracts.
 	if message.Streaming {
 		starts = a.activityRevealStarts(row.ID, row.Activity, streaming, animate, now)
 	}
-	shimmerPhase := float32(-1)
-	if streaming && !still && title != "" && !working {
-		shimmerStart := ui.Local(root, "shimmer-start", func() time.Time { return now })
-		shimmerPhase = activityShimmerPhase(*shimmerStart, now)
-		c.After(activityShimmerFrame)
-	}
 	var motions []activityRowMotion
 	if message.Streaming {
 		motions = make([]activityRowMotion, len(row.Activity))
@@ -292,7 +287,7 @@ func (a *App) activityGroup(c *ui.Context, row transcriptRow, message contracts.
 			}
 			titleRow.Children(func() {
 				if working {
-					a.workingDisplayContent(c, statusSession, status)
+					a.workingDisplayContent(c, statusSession, status, true)
 					return
 				}
 				text := ui.Text(c, title).FontSize(design.TextSize(c, design.TextBase)).TextColor(color).MinWidth(0).Shrink(1).SingleLine()
@@ -303,10 +298,10 @@ func (a *App) activityGroup(c *ui.Context, row transcriptRow, message contracts.
 				if title != summary {
 					text = text.Tooltip(summary)
 				}
+				if streaming && !still {
+					designsystem.ActivityShimmer(c, text, title, design.TextSize(c, design.TextBase), 0, color, a.palette.Text)
+				}
 			})
-			if shimmerPhase >= 0 && !working {
-				a.activityShimmerTitle(c, titleRow, title, shimmerPhase)
-			}
 			a.activityDisclosure(c.Key("activity-chevron:"+row.ID), parts.Progress(), color, 14)
 		})
 		parts.Panel(func() {
@@ -389,40 +384,6 @@ func (a *App) storeActivityReveal(key string, start time.Time) {
 		a.activityRevealOwners = make(map[string]string)
 	}
 	a.activityRevealOwners[key] = firstNonempty(a.linkSource, a.sessionID)
-}
-
-// activityShimmerTitle sweeps a light band across a live group's summary by
-// repainting the shaped line through narrow moving clips, one strip at a
-// time, so the label stays one run of text to shaping and to assistive
-// technology.
-func (a *App) activityShimmerTitle(c *ui.Context, el ui.Element, title string, phase float32) {
-	a.activityShimmerInk(c, el, title, phase, 0, a.palette.Muted, a.palette.Text)
-}
-
-func (a *App) activityShimmerInk(c *ui.Context, el ui.Element, title string, phase float32, weight int, base, peak ui.Color) {
-	family, size := c.Theme().Font, design.TextSize(c, design.TextBase)
-	span := ui.Span{Text: title, Font: family, Size: size, Weight: weight}
-	advance, _ := c.MeasureText(0, span)
-	if advance <= 0 {
-		return
-	}
-	el.DrawOver(func(p *ui.Painter, r ui.Rect) {
-		width := min(advance, r.W)
-		_, height := p.MeasureText(0, span)
-		y := r.Y + (r.H-height)/2
-		for x := float32(0); x < width; x += activityShimmerStrip {
-			amount := activityShimmerAmount((x+activityShimmerStrip/2)/max(width, 1), phase)
-			if amount <= 0.001 {
-				continue
-			}
-			left, right := r.X+x, min(r.X+x+activityShimmerStrip, r.X+width)
-			p.Clip(ui.Rect{X: left, Y: r.Y, W: right - left, H: r.H}, 0, func() {
-				ink := span
-				ink.Color = base.Mix(peak, amount)
-				p.RichText(r.X, y, 0, ink)
-			})
-		}
-	})
 }
 
 // A read is a record of which file the agent opened, not something to inspect:

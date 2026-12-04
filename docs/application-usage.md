@@ -65,8 +65,10 @@
 已检查中英文原生截图，真实供应商与跨平台实机未测试。
 desktop、engine、appusage、contracts、i18n 包回归通过；共享控件门禁、
 相关包 Go vet、`go tool mygo vet internal/desktop`、普通桌面和无桌面服务构建通过。
-根目录 `go tool mygo vet .` 被既有 `output/desktop-e2e/**/workspace/示例` 夹具目录
-产生的非法 Go import path 阻断；未删除历史证据或修改本次无关路径。
+根目录 `go tool mygo vet .` 当时被既有 `output/desktop-e2e/**/workspace/示例` 夹具目录
+产生的非法 Go import path 阻断。该夹具由 `TestDesktopLocalTranscriptLinks`
+（`internal/e2e/transcript_links_test.go`）在运行时写入 `GCODE_E2E_ARTIFACTS`
+的临时子目录，不进入分支；对应证据目录已在 2026-12-04 清理，根目录 vet 现已通过。
 
 文档更新：桌面测试表过去描述「用量窗口开关」，当前改为设置页导航和筛选。
 `desktop-testing.md` 中 2026-10-30 的弹窗截图说明仍是该日期的历史证据。
