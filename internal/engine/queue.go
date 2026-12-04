@@ -97,7 +97,7 @@ func (e *Engine) sendQueuedNowLocked(id string) error {
 		return nil
 	}
 	e.state.Queue = slices.Delete(e.state.Queue, index, index+1)
-	if err := e.handoffQueuedLocked(queued.SessionID, queued); err != nil {
+	if err := e.handoffQueuedLocked(queued.SessionID, queued, nil); err != nil {
 		return err
 	}
 	e.publishLocked(contracts.Event{Kind: "queue.changed", SessionID: queued.SessionID})
@@ -108,7 +108,7 @@ func (e *Engine) handoffWorkflowResultLocked(sessionID string) error {
 	for i, queued := range e.state.Queue {
 		if queued.SessionID == sessionID && queued.Source == contracts.WorkflowResultSource {
 			e.state.Queue = slices.Delete(e.state.Queue, i, i+1)
-			err := e.handoffQueuedLocked(sessionID, queued)
+			err := e.handoffQueuedLocked(sessionID, queued, nil)
 			e.publishLocked(contracts.Event{Kind: "queue.changed", SessionID: sessionID})
 			return err
 		}
@@ -121,7 +121,7 @@ func (e *Engine) handoffNextQueuedLocked(sessionID string, humanOnly bool) (bool
 		internal := queued.Source == "subagent" || queued.Source == "hook" || queued.Source == contracts.WorkflowResultSource
 		if queued.SessionID == sessionID && (!humanOnly || !internal) {
 			e.state.Queue = slices.Delete(e.state.Queue, i, i+1)
-			return true, e.handoffQueuedLocked(sessionID, queued)
+			return true, e.handoffQueuedLocked(sessionID, queued, nil)
 		}
 	}
 	return false, nil
@@ -130,7 +130,7 @@ func (e *Engine) handoffNextQueuedLocked(sessionID string, humanOnly bool) (bool
 // handoffQueuedLocked opens a session's next turn with a queue row that has
 // already left the queue. The row returns to the queue if the turn cannot
 // start, mirroring the automatic handoff at the end of a run.
-func (e *Engine) handoffQueuedLocked(sessionID string, queued contracts.QueuedMessage) error {
+func (e *Engine) handoffQueuedLocked(sessionID string, queued contracts.QueuedMessage, carry []contracts.ReplyFileChange) error {
 	internal := queued.Source == "subagent" || queued.Source == "hook" || queued.Source == contracts.WorkflowResultSource
 	if internal {
 		if err := e.ensureSessionDataLocked(sessionID); err != nil {
@@ -156,7 +156,7 @@ func (e *Engine) handoffQueuedLocked(sessionID string, queued contracts.QueuedMe
 			err = e.startAutomaticLocked(e.state.Sessions[index], queued.RequestID)
 		}
 	} else {
-		err = e.startQueuedUserLocked(sessionID, queued)
+		err = e.startQueuedUserLocked(sessionID, queued, carry)
 	}
 	if err != nil {
 		e.state = before
@@ -172,7 +172,7 @@ func (e *Engine) handoffQueuedLocked(sessionID string, queued contracts.QueuedMe
 	return err
 }
 
-func (e *Engine) startQueuedUserLocked(sessionID string, queued contracts.QueuedMessage) error {
+func (e *Engine) startQueuedUserLocked(sessionID string, queued contracts.QueuedMessage, carry []contracts.ReplyFileChange) error {
 	index := e.sessionIndex(sessionID)
 	if index < 0 {
 		return errors.New("session not found")
@@ -206,6 +206,7 @@ func (e *Engine) startQueuedUserLocked(sessionID string, queued contracts.Queued
 	messages := e.state.Messages[sessionID]
 	messages[len(messages)-1].ID = queued.ID
 	messages[len(messages)-1].RequestID = queued.RequestID
+	messages[len(messages)-1].FileChanges = carry
 	for _, item := range queued.Attachments {
 		attachment := item
 		messages[len(messages)-1].Blocks = append(messages[len(messages)-1].Blocks, contracts.Block{ID: id("block"), Kind: "attachment", Attachment: &attachment})

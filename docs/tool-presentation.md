@@ -104,3 +104,8 @@ MCP 标题按 `title`、`annotations.title`、`name` 的顺序选择。
 选中态规则由 `internal/workbench/tabs_file_icon_test.go` 与
 `internal/workbench/tabs_style_test.go` 覆盖。
 
+
+## 回复末尾的文件变更卡片
+
+运行中「引导」送达时，文件变更跨纠正前后的执行段累计，只在最后一段结束后显示一张卡片。
+同一文件按第一次修改前与最后一次修改后的内容汇总。普通排队消息和「立即发送」各有自己的文件变更边界。

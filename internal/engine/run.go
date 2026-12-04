@@ -372,6 +372,7 @@ func (e *Engine) startRunWithModelLocked(
 	for _, message := range slices.Backward(e.state.Messages[session.ID]) {
 		if message.Role == "user" {
 			run.teamMessageID = message.ID
+			run.replyChanges = startReplyFileChanges(message.FileChanges)
 			break
 		}
 	}
@@ -1079,11 +1080,22 @@ func (e *Engine) startRunWithModelLocked(
 				}
 			}
 		}
+		// A correction can be stopped before its first model response. Give
+		// its carried changes a reply row so they remain visible after settlement.
+		if len(fileChanges) > 0 && run.messageID == "" {
+			run.messageID = id("message")
+			e.state.Messages[session.ID] = append(e.state.Messages[session.ID], contracts.Message{
+				ID: run.messageID, SessionID: session.ID, TurnID: run.id, Role: "assistant", CreatedAt: time.Now(),
+			})
+		}
 		for i := range e.state.Messages[session.ID] {
 			message := &e.state.Messages[session.ID][i]
 			message.Streaming = false
 			if message.ID == run.messageID {
 				message.FileChanges = fileChanges
+			}
+			if message.ID == run.teamMessageID && run.messageID != "" {
+				message.FileChanges = nil
 			}
 			for j := range e.state.Messages[session.ID][i].Blocks {
 				tool := e.state.Messages[session.ID][i].Blocks[j].Tool
@@ -1179,8 +1191,6 @@ func (e *Engine) startRunWithModelLocked(
 			}
 			e.settlePendingGoalResumeLocked(child.parentSessionID, parentErr)
 		}
-		e.publishLocked(contracts.Event{Kind: "run.finished", SessionID: session.ID, RunID: run.id, RequestID: requestID})
-		close(run.done)
 		goalHandoff := true
 		humanOnly := false
 		if run.goal.id != "" {
@@ -1190,12 +1200,27 @@ func (e *Engine) startRunWithModelLocked(
 		}
 		nextInput := run.nextInput
 		run.nextInput = nil
+		admitted := runErr == nil || run.inputInterrupt && errors.Is(runErr, context.Canceled)
+		canHandoff := !e.closed && persistErr == nil && goalHandoff && admitted
+		var carry []contracts.ReplyFileChange
+		// A steer starts a new execution segment and carries the file summary
+		// forward. The saved summary remains available if the handoff fails.
+		if canHandoff && nextInput != nil && nextInput.Delivery == "steer" && !run.inputInterrupt && run.messageID != "" {
+			carry = fileChanges
+			e.setReplyFileChangesLocked(session.ID, run.messageID, nil)
+		}
+		e.publishLocked(contracts.Event{Kind: "run.finished", SessionID: session.ID, RunID: run.id, RequestID: requestID})
+		close(run.done)
 		handoffErr := persistErr
 		if nextInput != nil {
-			admitted := runErr == nil || run.inputInterrupt && errors.Is(runErr, context.Canceled)
-			if !e.closed && persistErr == nil && goalHandoff && admitted {
+			if canHandoff {
 				e.state.Queue = slices.DeleteFunc(e.state.Queue, func(q contracts.QueuedMessage) bool { return q.ID == nextInput.ID })
-				handoffErr = e.handoffQueuedLocked(session.ID, *nextInput)
+				handoffErr = e.handoffQueuedLocked(session.ID, *nextInput, carry)
+				if handoffErr != nil && len(carry) > 0 {
+					e.setReplyFileChangesLocked(session.ID, run.messageID, carry)
+					_ = e.persistLocked(session.ID)
+					e.publishLocked(contracts.Event{Kind: "queue.changed", SessionID: session.ID})
+				}
 			} else {
 				if !slices.ContainsFunc(e.state.Queue, func(q contracts.QueuedMessage) bool { return q.ID == nextInput.ID }) {
 					e.state.Queue = append([]contracts.QueuedMessage{*nextInput}, e.state.Queue...)

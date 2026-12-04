@@ -146,7 +146,7 @@ func TestQueueKeepsReferenceDisplaySeparateFromExecution(t *testing.T) {
 	defer core.mu.Unlock()
 	session := newTestSession(t, core, "", "Reference task")
 	queued := contracts.QueuedMessage{ID: "queued", SessionID: session.ID, Text: raw, Prompt: "RESOLVED SKILL CONTENT", ModelID: "goal/model", CreatedAt: time.Now()}
-	if err := core.startQueuedUserLocked(session.ID, queued); err != nil {
+	if err := core.startQueuedUserLocked(session.ID, queued, nil); err != nil {
 		t.Fatal(err)
 	}
 	messages := core.history[session.ID]

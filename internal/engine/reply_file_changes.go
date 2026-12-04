@@ -61,3 +61,29 @@ func summarizeReplyFiles(files map[string]replyFileChange) []contracts.ReplyFile
 	})
 	return summary
 }
+
+// The correction's user row owns the pending summary until its run settles.
+// User rows never display file cards.
+func startReplyFileChanges(summary []contracts.ReplyFileChange) map[string]replyFileChange {
+	if len(summary) == 0 {
+		return nil
+	}
+	files := make(map[string]replyFileChange, len(summary))
+	for _, file := range summary {
+		files[file.Path] = replyFileChange{
+			before: file.Before, after: file.After, hasDiff: file.HasDiff,
+			existed: file.Status != "added", exists: file.Status != "deleted",
+		}
+	}
+	return files
+}
+
+func (e *Engine) setReplyFileChangesLocked(sessionID, messageID string, files []contracts.ReplyFileChange) {
+	for i := range e.state.Messages[sessionID] {
+		message := &e.state.Messages[sessionID][i]
+		if message.ID == messageID {
+			message.FileChanges = files
+			return
+		}
+	}
+}

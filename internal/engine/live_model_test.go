@@ -512,3 +512,72 @@ func requestEffort(body map[string]any, protocol model.Protocol) string {
 	effort, _ := value["effort"].(string)
 	return effort
 }
+
+func TestSteeringCarriesFileSummaryToFinalReply(t *testing.T) {
+	first, releaseFirst := make(chan struct{}), make(chan struct{})
+	correction, releaseCorrection := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	core, _ := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch calls.Add(1) {
+		case 1:
+			close(first)
+			select {
+			case <-releaseFirst:
+			case <-r.Context().Done():
+				return
+			}
+			goalResponse(w, model.Chat, "", &model.Call{ID: "first-write", Name: "Write", Arguments: `{"file_path":"summary.txt","content":"before correction\n"}`}, true)
+		case 2:
+			close(correction)
+			select {
+			case <-releaseCorrection:
+			case <-r.Context().Done():
+				return
+			}
+			goalResponse(w, model.Chat, "", &model.Call{ID: "second-write", Name: "Write", Arguments: `{"file_path":"summary.txt","content":"after correction\n"}`}, true)
+		default:
+			goalResponse(w, model.Chat, "Done.", nil, true)
+		}
+	}))
+	var firstOnce, correctionOnce sync.Once
+	unblockFirst := func() { firstOnce.Do(func() { close(releaseFirst) }) }
+	unblockCorrection := func() { correctionOnce.Do(func() { close(releaseCorrection) }) }
+	t.Cleanup(unblockFirst)
+	t.Cleanup(unblockCorrection)
+	wait := func(ready <-chan struct{}) {
+		t.Helper()
+		select {
+		case <-ready:
+		case <-time.After(5 * time.Second):
+			t.Fatal("model request did not start")
+		}
+	}
+
+	sendGoal(t, core, "Write the first version")
+	wait(first)
+	state, _ := core.Snapshot(t.Context())
+	sessionID := state.Sessions[0].ID
+	if err := core.Execute(t.Context(), contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+		SessionID: sessionID, Delivery: "steer", Text: "Write the corrected version",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	unblockFirst()
+	wait(correction)
+	state, _ = core.Snapshot(t.Context(), sessionID)
+	for _, message := range state.Messages[sessionID] {
+		if message.Role == "assistant" && len(message.FileChanges) != 0 {
+			t.Fatalf("the steering boundary published a summary: %+v", message.FileChanges)
+		}
+	}
+	unblockCorrection()
+	state = waitIdle(t, core, sessionID)
+	var summaries []contracts.ReplyFileChange
+	for _, message := range state.Messages[sessionID] {
+		summaries = append(summaries, message.FileChanges...)
+	}
+	if len(summaries) != 1 || summaries[0].Path != "summary.txt" || summaries[0].Status != "added" ||
+		summaries[0].Before != "" || summaries[0].After != "after correction\n" {
+		t.Fatalf("final file summary = %+v", summaries)
+	}
+}
