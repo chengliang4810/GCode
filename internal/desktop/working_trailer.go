@@ -2,7 +2,6 @@ package desktop
 
 import (
 	"fmt"
-	"math"
 	"strings"
 	"time"
 
@@ -234,89 +233,40 @@ var activityGlyphSize = design.Controls().IndicatorSize
 // appearance setting names them.
 var activityIndicators = loading.All()
 
-// activityIndicatorOptions lists the appearance setting's choices: the
-// built-in dots first, then the loading plugin's indicators.
 func activityIndicatorOptions() []settingOption {
-	options := []settingOption{{"", activityIndicatorLabel("")}}
-	for _, s := range activityIndicators {
-		options = append(options, settingOption{s.Name, activityIndicatorLabel(s.Name)})
+	defaultName := contracts.DefaultActivityIndicator
+	options := []settingOption{{defaultName, defaultName}}
+	for _, spinner := range activityIndicators {
+		if spinner.Name != defaultName {
+			options = append(options, settingOption{spinner.Name, spinner.Name})
+		}
 	}
 	return options
 }
 
-// activityIndicatorLabel is the text of a setting value: the dots' name, or
-// the indicator's own.
-func activityIndicatorLabel(name string) string {
-	if name == "" {
-		return "Dots"
+func activitySpinner(name string) loading.Spinner {
+	for _, spinner := range activityIndicators {
+		if spinner.Name == name {
+			return spinner
+		}
 	}
-	return name
+	return loading.Spinner{Name: contracts.DefaultActivityIndicator, New: loading.Slide}
 }
 
-// activityIndicator draws the indicator name in a slot of activityGlyphSize:
-// the built-in dots for "", else the loading plugin's indicator of that name,
-// and the dots again for a name the plugin does not have. The slot keeps the
-// row's geometry, as the plugin's rows of dots are wider than they are tall.
-// The plugin holds still under the system's reduced motion, as the dots do
-// under the app's. A label names the indicator for assistive technology;
-// without one it is decoration, as a preview beside its own name is.
+// activityIndicator centers each animation in the same slot, including
+// indicators wider than they are tall.
 func (a *App) activityIndicator(c *ui.Context, name, label string, color ui.Color) ui.Element {
 	slot := ui.Box(c).Size(activityGlyphSize, activityGlyphSize).Shrink(0).Center()
 	slot.Children(func() {
-		if name == "" {
-			a.activityDots(c)
-			return
+		spinner := activitySpinner(name)
+		element := spinner.New(c, loading.Options{
+			Size: activityGlyphSize, Color: color, Paused: a.reduceMotion(c) || c.Instant(),
+		})
+		if label == "" {
+			element.AccessHidden(true)
+		} else {
+			element.Label(label)
 		}
-		for _, s := range activityIndicators {
-			if s.Name == name {
-				e := s.New(c, loading.Options{Size: activityGlyphSize, Color: color})
-				if label != "" {
-					e.Label(label)
-				}
-				return
-			}
-		}
-		a.activityDots(c)
 	})
 	return slot
-}
-
-// Native boxes preserve the original 3x3 activity glyph and its source pulse;
-// this is display-only geometry, not a replacement input or focus widget.
-const (
-	activityGlyphDotSize = float32(2.5)
-	activityGlyphGap     = float32(1.25)
-	activityDotsSize     = 3*activityGlyphDotSize + 2*activityGlyphGap
-)
-
-func (a *App) activityDots(c *ui.Context) {
-	phase := float64(c.Now().UnixNano()%int64(750*time.Millisecond)) / float64(750*time.Millisecond)
-	reduced := a.reduceMotion(c)
-	ui.Column(c).Gap(activityGlyphGap).Shrink(0).Children(func() {
-		colors := [3]ui.Color{ui.Hex("#B6D3EF"), ui.Hex("#EDB185"), ui.Hex("#F888A0")}
-		for row := 0; row < 3; row++ {
-			ui.Row(c).Gap(activityGlyphGap).Children(func() {
-				for col := 0; col < 3; col++ {
-					opacity := float32(.6)
-					if !reduced {
-						t := phase + (2-float64(row)+math.Abs(float64(col)-1))/4
-						t -= math.Floor(t)
-						switch {
-						case t < .45:
-							opacity = 1 - .9*float32(t/.45)
-						case t < .92:
-							opacity = .1
-						default:
-							opacity = .1 + .9*float32((t-.92)/.08)
-						}
-					}
-					ui.Box(c).Size(activityGlyphDotSize, activityGlyphDotSize).
-						Radius(activityGlyphDotSize / 2).Background(colors[row]).Opacity(opacity)
-				}
-			})
-		}
-	})
-	if !reduced {
-		c.After(time.Second / 15)
-	}
 }

@@ -62,7 +62,7 @@ func TestTranscriptActivityIndicatorAnimatesWithoutRelayout(t *testing.T) {
 			}
 			before := activityIndicatorPixels(tt, header.Bounds)
 			if !hasActivityIndicatorInk(before) {
-				t.Fatal("the running disclosure has no colored indicator")
+				t.Fatal("the running disclosure has no visible indicator")
 			}
 			initialBuilds := builds
 			tt.Advance(250 * time.Millisecond)
@@ -118,7 +118,7 @@ func activityIndicatorPixels(tt *ui.Tester, header ui.Rect) [100]color.RGBA {
 
 func hasActivityIndicatorInk(pixels [100]color.RGBA) bool {
 	for _, pixel := range pixels {
-		if max(pixel.R, pixel.G, pixel.B)-min(pixel.R, pixel.G, pixel.B) >= 12 {
+		if int(pixel.R) >= int(pixels[0].R)+12 || int(pixel.R)+12 <= int(pixels[0].R) {
 			return true
 		}
 	}

@@ -210,7 +210,7 @@ func (a *app) workingDisplay(c *ui.Context, status conversationStatus) mobileWor
 
 func drawWorkingContent(c *ui.Context, k tokens, display mobileWorkingDisplay) {
 	if !display.retry {
-		workingIndicator(c.Key("working-indicator"))
+		workingIndicator(c.Key("working-indicator"), k.Muted)
 	}
 	ui.Text(c.Key("working-caption"), display.caption).FontSize(k.Body).TextColor(k.Muted).MinWidth(0).Shrink(1).SingleLine()
 	if display.elapsed != "" {
