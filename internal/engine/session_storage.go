@@ -30,12 +30,14 @@ const (
 
 // 配置与小型索引固定在入口；完整对话必须留在创建时绑定的运行根。
 type diskState struct {
-	Format       int                         `json:"format"`
-	Snapshot     persistedSnapshot           `json:"snapshot"`
-	Providers    []model.Provider            `json:"providers"`
-	Records      map[string]string           `json:"records"`
-	Images       map[string]sessionImageRefs `json:"images,omitempty"`
-	ImageGarbage []rootImage                 `json:"imageGarbage,omitempty"`
+	Format         int                             `json:"format"`
+	Snapshot       persistedSnapshot               `json:"snapshot"`
+	Providers      []model.Provider                `json:"providers"`
+	Records        map[string]string               `json:"records"`
+	Images         map[string]sessionImageRefs     `json:"images,omitempty"`
+	ImageGarbage   []rootImage                     `json:"imageGarbage,omitempty"`
+	ToolOutputRefs map[string][]string             `json:"toolOutputRefs,omitempty"`
+	SessionGarbage map[string]sessionCleanupRecord `json:"sessionGarbage,omitempty"`
 }
 
 type sessionDisk struct {
@@ -82,6 +84,8 @@ func (e *Engine) loadPersistence() error {
 	e.state, e.providers = disk.Snapshot.restore(e.state), disk.Providers
 	e.sessionRecords = disk.Records
 	e.sessionImages = disk.Images
+	e.toolOutputRefs = disk.ToolOutputRefs
+	e.pendingSessionCleanup = disk.SessionGarbage
 	if e.sessionRecords == nil {
 		return errors.New("engine index is missing conversation records")
 	}
@@ -111,6 +115,16 @@ func (e *Engine) loadPersistence() error {
 	for id := range disk.Images {
 		if !seen[id] {
 			return errors.New("image references have no owning conversation")
+		}
+	}
+	for id, job := range disk.SessionGarbage {
+		if _, ok := e.storage.Root(job.RootID); !ok || seen[id] || !validSessionDirectoryID(id) || !validRecordHash(job.Record) {
+			return errors.New("invalid pending conversation cleanup")
+		}
+		for _, hash := range job.Images {
+			if !validRecordHash(hash) {
+				return errors.New("invalid pending conversation cleanup image")
+			}
 		}
 	}
 	candidates := make(map[rootImage]struct{}, len(disk.ImageGarbage))
@@ -242,6 +256,10 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 	e.persistErrors = nil
 	records := maps.Clone(e.sessionRecords)
 	hashes := maps.Clone(e.sessionHashes)
+	outputRefs := maps.Clone(e.toolOutputRefs)
+	if outputRefs == nil {
+		outputRefs = make(map[string][]string)
+	}
 	images := maps.Clone(e.sessionImages)
 	if images == nil {
 		images = make(map[string]sessionImageRefs)
@@ -343,6 +361,7 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 			written = append(written, pendingRecord{session.StorageRootID, session.ID, previous, record})
 		}
 		updateSessionImageRefs(images, session.ID, session.StorageRootID, imageHashes, imageCandidates)
+		outputRefs[session.ID] = toolOutputFiles(disk)
 		records[session.ID], hashes[session.ID] = record, hash
 		saved[session.ID] = struct{}{}
 	}
@@ -353,7 +372,12 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 		if e.sessionIndex(sessionID) < 0 {
 			delete(records, sessionID)
 			delete(hashes, sessionID)
-			updateSessionImageRefs(images, sessionID, "", nil, imageCandidates)
+			delete(outputRefs, sessionID)
+			if _, queued := e.pendingSessionCleanup[sessionID]; queued {
+				delete(images, sessionID)
+			} else {
+				updateSessionImageRefs(images, sessionID, "", nil, imageCandidates)
+			}
 		}
 	}
 	if err := e.persistStandaloneTerminals(&snapshot); err != nil {
@@ -409,7 +433,7 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 		imageCandidates[candidate] = struct{}{}
 	}
 	imageGarbage := unreferencedImages(images, imageCandidates)
-	index, err := json.Marshal(diskState{Format: engineDiskFormat, Snapshot: durable, Providers: e.providers, Records: records, Images: images, ImageGarbage: imageGarbage})
+	index, err := json.Marshal(diskState{Format: engineDiskFormat, Snapshot: durable, Providers: e.providers, Records: records, Images: images, ImageGarbage: imageGarbage, ToolOutputRefs: outputRefs, SessionGarbage: e.pendingSessionCleanup})
 	if err != nil {
 		return err
 	}
@@ -432,6 +456,7 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 		e.indexHash, e.indexHashKnown = indexHash, true
 	}
 	e.sessionRecords, e.sessionHashes = records, hashes
+	e.toolOutputRefs = outputRefs
 	e.sessionImages = images
 	e.imageGarbage = e.collectSessionImages(imageGarbage)
 	e.commitStandaloneTerminals(&snapshot)
@@ -480,22 +505,22 @@ func (e *Engine) writeSessionRecord(session contracts.Session, record string, da
 	return storage.WriteBytesRoot(folder, record+".json", data)
 }
 
-func (e *Engine) removeSessionRecord(rootID, sessionID, record string) {
+func (e *Engine) removeSessionRecord(rootID, sessionID, record string) error {
 	directory, err := e.storage.Resolve(rootID)
 	if err != nil {
-		return
+		return err
 	}
 	root, err := os.OpenRoot(directory)
 	if err != nil {
-		return
+		return err
 	}
 	defer root.Close()
 	folder, err := openSessionDirectory(root, sessionID)
 	if err != nil {
-		return
+		return err
 	}
 	defer folder.Close()
-	_ = storage.RemoveRoot(folder, record+".json")
+	return storage.RemoveRoot(folder, record+".json")
 }
 
 func (e *Engine) cleanSessionRecords(rootID, sessionID, previous, current string) {

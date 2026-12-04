@@ -91,6 +91,11 @@ type Engine struct {
 	teamBodiesPending  map[string]bool
 	teamWorkspaceGates sync.Map
 
+	toolOutputRefs        map[string][]string
+	pendingSessionCleanup map[string]sessionCleanupRecord
+	sessionCleanup        []sessionCleanup
+	cleanupDone           chan struct{}
+
 	localDesktop       bool
 	performance        enginePerformance
 	privacyModelJobs   map[string]bool
@@ -335,6 +340,11 @@ func Open(options Options) (*Engine, error) {
 	go e.flushRunningConversations(ctx)
 	e.automationDone = make(chan struct{})
 	go e.runAutomationScheduler()
+	e.mu.Lock()
+	for id, job := range e.pendingSessionCleanup {
+		e.enqueueSessionCleanupLocked(sessionCleanup{id: id, sessionCleanupRecord: job})
+	}
+	e.mu.Unlock()
 	if e.localDesktop {
 		e.wg.Add(1)
 		go e.runAutoArchive()

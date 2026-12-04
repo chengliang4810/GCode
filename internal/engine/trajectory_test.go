@@ -234,6 +234,7 @@ func TestTrajectoryOwnershipRetentionAndMissingHistory(t *testing.T) {
 	if err := core.Execute(ctx, contracts.Command{Kind: "session.delete", ID: session.ID}); err != nil {
 		t.Fatal(err)
 	}
+	waitSessionCleanup(t, core)
 	if _, err := folder.Stat("user-note.txt"); err != nil {
 		t.Fatal("deleting diagnostics removed an unrelated file")
 	}

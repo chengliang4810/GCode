@@ -94,11 +94,13 @@ func TestSessionImagesShareWithinRootAndCopyAcrossRoots(t *testing.T) {
 		t.Fatal("branch did not bind to the new root")
 	}
 	run(contracts.Command{Kind: "session.delete", ID: parent.ID})
+	waitSessionCleanup(t, core)
 	for _, data := range [][]byte{visible, archived} {
 		requireStoredBytes(t, oldRoot, data)
 		requireStoredBytes(t, next, data)
 	}
 	run(contracts.Command{Kind: "session.delete", ID: sibling})
+	waitSessionCleanup(t, core)
 	for _, data := range [][]byte{visible, archived} {
 		if _, err := os.Stat(imageObjectPath(oldRoot, data)); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("last reference did not release the old root's blob: %v", err)
@@ -212,6 +214,7 @@ func TestSessionImageCommitProtectsConcurrentLastRelease(t *testing.T) {
 	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.delete", ID: child.ID}); err != nil {
 		t.Fatal(err)
 	}
+	waitSessionCleanup(t, core)
 	if _, err := os.Stat(imageObjectPath(core.storage.Directory(), raw)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("last committed owner did not release the blob: %v", err)
 	}
@@ -336,8 +339,20 @@ func TestSessionImageCleanupResumesAfterRootReturns(t *testing.T) {
 	}
 	requireStoredBytes(t, oldRoot, pixels)
 	index, err := os.ReadFile(filepath.Join(core.storage.ConfigDirectory(), "engine.json"))
-	if err != nil || !bytes.Contains(index, []byte(`"imageGarbage"`)) {
-		t.Fatal("offline cleanup was not committed for retry", err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var committed diskState
+	if err := json.Unmarshal(index, &committed); err != nil {
+		t.Fatal(err)
+	}
+	job, queued := committed.SessionGarbage[session.ID]
+	if !queued || job.Record == "" || len(job.Images) != 1 || committed.Records[session.ID] != "" {
+		t.Fatalf("offline cleanup was not committed with logical deletion: %+v", job)
+	}
+	body := filepath.Join(oldRoot, "sessions", session.ID, job.Record+".json")
+	if _, err := os.Stat(body); err != nil {
+		t.Fatalf("offline cleanup lost its source record: %v", err)
 	}
 	if err := core.Close(); err != nil {
 		t.Fatal(err)
@@ -346,8 +361,12 @@ func TestSessionImageCleanupResumesAfterRootReturns(t *testing.T) {
 		t.Fatal(err)
 	}
 	core = openStorageTestCore(t, home)
+	waitSessionCleanup(t, core)
 	if _, err := os.Stat(imageObjectPath(oldRoot, pixels)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("committed cleanup did not resume: %v", err)
+	}
+	if _, err := os.Stat(body); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("committed cleanup did not remove the body: %v", err)
 	}
 	requireStoredBytes(t, oldRoot, other)
 }

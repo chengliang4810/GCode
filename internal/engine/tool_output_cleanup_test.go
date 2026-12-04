@@ -42,12 +42,14 @@ func TestToolOutputCleanupKeepsForkReferenceUntilLastHistoryIsDeleted(t *testing
 	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.delete", ID: source.ID}); err != nil {
 		t.Fatal(err)
 	}
+	waitSessionCleanup(t, core)
 	if data, err := os.ReadFile(path); err != nil || string(data) != "shared output" {
 		t.Fatalf("source deletion removed fork output: %q %v", data, err)
 	}
 	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.delete", ID: fork.ID}); err != nil {
 		t.Fatal(err)
 	}
+	waitSessionCleanup(t, core)
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("last history deletion retained shared output: %v", err)
 	}
@@ -81,6 +83,7 @@ func TestToolOutputCleanupRemovesOwnedOutputsAndKeepsUnknownFiles(t *testing.T) 
 	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.delete", ID: session.ID}); err != nil {
 		t.Fatal(err)
 	}
+	waitSessionCleanup(t, core)
 	for _, removed := range []string{path, streamPath} {
 		if _, err := os.Stat(removed); !os.IsNotExist(err) {
 			t.Fatalf("owned output retained %s: %v", removed, err)

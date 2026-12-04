@@ -70,12 +70,14 @@ func TestAttachmentReleaseRetainsUnloadedHistoryUntilConversationDeletion(t *tes
 	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.delete", ID: session.ID}); err != nil {
 		t.Fatal(err)
 	}
+	waitSessionCleanup(t, core)
 	if _, err := core.ReadResource(t.Context(), item.AssetRef); err != nil {
 		t.Fatal("source deletion removed a fork's attachment", err)
 	}
 	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.delete", ID: fork.ID}); err != nil {
 		t.Fatal(err)
 	}
+	waitSessionCleanup(t, core)
 	if len(core.state.Attachments) != 0 {
 		t.Fatal("last conversation deletion retained unused attachment")
 	}

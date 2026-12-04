@@ -14,16 +14,12 @@ import (
 // releaseAttachment releases an explicitly discarded draft import only when no
 // current or historical conversation still references its managed identity.
 func (e *Engine) releaseAttachment(ctx context.Context, attachmentID string) error {
-	return e.collectAttachment(ctx, attachmentID, false)
-}
-
-func (e *Engine) collectAttachment(ctx context.Context, attachmentID string, closingCleanup bool) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if e.closed && !closingCleanup {
+	if e.closed {
 		return errors.New("engine is closed")
 	}
 	index := slices.IndexFunc(e.state.Attachments, func(a contracts.Attachment) bool { return a.ID == attachmentID })
@@ -85,57 +81,19 @@ func (e *Engine) attachmentReferencedLocked(ctx context.Context, attachmentID st
 	return false, nil
 }
 
-func (e *Engine) sessionDiskForCleanupLocked(session contracts.Session) (sessionDisk, error) {
-	if !e.loadedSessions[session.ID] {
-		var disk sessionDisk
-		err := e.withStateUnlocked(true, func() error {
-			var err error
-			disk, err = e.readSessionDisk(session, e.sessionRecords[session.ID])
-			return err
-		})
-		return disk, err
-	}
-	disk := sessionDisk{Messages: e.state.Messages[session.ID], History: e.history[session.ID], Context: e.context[session.ID], ContextMemory: e.contextMemories[session.ID]}
+func (e *Engine) liveCleanupRecordLocked(sessionID string) sessionDisk {
+	disk := sessionDisk{Messages: e.state.Messages[sessionID], History: e.history[sessionID], Context: e.context[sessionID], ContextMemory: e.contextMemories[sessionID]}
 	for _, run := range e.state.Runs {
-		if run.SessionID == session.ID {
+		if run.SessionID == sessionID {
 			disk.Runs = append(disk.Runs, run)
 		}
 	}
 	for _, queued := range e.state.Queue {
-		if queued.SessionID == session.ID {
+		if queued.SessionID == sessionID {
 			disk.Queue = append(disk.Queue, queued)
 		}
 	}
-	return disk, nil
-}
-
-func (e *Engine) sessionAttachmentCandidatesLocked(session contracts.Session) []string {
-	var disk sessionDisk
-	if e.loadedSessions[session.ID] {
-		disk = sessionDisk{Messages: e.state.Messages[session.ID], History: e.history[session.ID], Context: e.context[session.ID], ContextMemory: e.contextMemories[session.ID]}
-		for _, queued := range e.state.Queue {
-			if queued.SessionID == session.ID {
-				disk.Queue = append(disk.Queue, queued)
-			}
-		}
-	} else if err := e.withStateUnlocked(true, func() error {
-		var err error
-		disk, err = e.readSessionDisk(session, e.sessionRecords[session.ID])
-		return err
-	}); err != nil {
-		return nil
-	}
-	data, err := json.Marshal(disk)
-	if err != nil {
-		return nil
-	}
-	var result []string
-	for _, item := range e.state.Attachments {
-		if bytes.Contains(data, []byte(item.ID)) {
-			result = append(result, item.ID)
-		}
-	}
-	return result
+	return disk
 }
 
 func (e *Engine) removeAttachmentFile(item contracts.Attachment) {

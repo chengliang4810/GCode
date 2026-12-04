@@ -134,10 +134,7 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 	var answerOwner *activeRun
 	// A deleted conversation keeps its stored body until the index commit
 	// succeeds, so a failed delete leaves the conversation intact.
-	var deletedSession contracts.Session
-	var deletedRecord string
-	var deletedAttachmentIDs []string
-	var deletedOutputFiles []string
+	var deleted sessionCleanup
 	// createdSession is the row a create branch just prepended: the frame names it
 	// so the patch can address that one entry instead of the whole section.
 	var createdSession string
@@ -696,18 +693,14 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		}
 		e.cancelNamingLocked(command.ID)
 		if index := e.sessionIndex(command.ID); index >= 0 {
-			deletedSession = e.state.Sessions[index]
-			if deletedSession.TeamID != "" {
+			session := e.state.Sessions[index]
+			if session.TeamID != "" {
 				return errors.New("a team member conversation belongs to its team's history")
 			}
-			deletedRecord = e.sessionRecords[command.ID]
-			deletedAttachmentIDs = e.sessionAttachmentCandidatesLocked(deletedSession)
-			if disk, err := e.sessionDiskForCleanupLocked(deletedSession); err == nil {
-				deletedOutputFiles = toolOutputFiles(disk)
+			deleted = e.newSessionCleanupLocked(session)
+			if session.SubagentType != "" && session.ParentSessionID != "" {
+				e.markSessionDirtyLocked(session.ParentSessionID)
 			}
-		}
-		if deletedSession.SubagentType != "" && deletedSession.ParentSessionID != "" {
-			e.markSessionDirtyLocked(deletedSession.ParentSessionID)
 		}
 		e.state.Sessions = slices.DeleteFunc(e.state.Sessions, func(s contracts.Session) bool { return s.ID == command.ID })
 		e.state.TeamRuns = slices.DeleteFunc(e.state.TeamRuns, func(team contracts.TeamRun) bool { return team.SessionID == command.ID })
@@ -756,7 +749,16 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 	default:
 		return fmt.Errorf("operation %q is not implemented by the real backend", command.Kind)
 	}
+	if deleted.Record != "" {
+		if e.pendingSessionCleanup == nil {
+			e.pendingSessionCleanup = make(map[string]sessionCleanupRecord)
+		}
+		e.pendingSessionCleanup[deleted.id] = deleted.sessionCleanupRecord
+	}
 	if err := e.persistLocked(requiredSessions...); err != nil {
+		if deleted.Record != "" {
+			delete(e.pendingSessionCleanup, deleted.id)
+		}
 		return err
 	}
 	if command.Kind == "settings.update" && e.localDesktop && before.Settings.General.AutoArchiveAfter != e.state.Settings.General.AutoArchiveAfter {
@@ -778,26 +780,6 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		}
 	}
 	if command.Kind == "session.delete" {
-		for _, attachmentID := range deletedAttachmentIDs {
-			e.wg.Add(1)
-			outsideLock = append(outsideLock, func() {
-				defer e.wg.Done()
-				if err := e.collectAttachment(context.Background(), attachmentID, true); err != nil {
-					log.Printf("release deleted conversation attachment: %v", err)
-				}
-			})
-		}
-		if deletedRecord != "" {
-			e.wg.Add(1)
-			outsideLock = append(outsideLock, func() {
-				defer e.wg.Done()
-				e.removeTrajectory(deletedSession)
-				e.removeSessionToolOutputs(deletedSession, deletedOutputFiles)
-				e.removeHookTranscript(deletedSession)
-				e.removeSessionRecord(deletedSession.StorageRootID, deletedSession.ID, deletedRecord)
-				e.releaseEmptySessionDirectories(deletedSession)
-			})
-		}
 		delete(e.loadedSessions, command.ID)
 		if e.performance.encoding != nil {
 			delete(e.performance.encoding.sessions, command.ID)
@@ -805,13 +787,10 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		e.performance.hookMu.Lock()
 		delete(e.performance.hookTranscripts, command.ID)
 		e.performance.hookMu.Unlock()
-		if owner := e.sessionTools[command.ID]; owner != nil {
-			delete(e.sessionTools, command.ID)
-			e.wg.Add(1)
-			outsideLock = append(outsideLock, func() {
-				defer e.wg.Done()
-				owner.cleanup()
-			})
+		deleted.owner = e.sessionTools[command.ID]
+		delete(e.sessionTools, command.ID)
+		if deleted.Record != "" || deleted.owner != nil {
+			e.enqueueSessionCleanupLocked(deleted)
 		}
 		delete(e.sessionHookOnce, command.ID)
 		delete(e.sessionStarted, command.ID)

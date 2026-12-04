@@ -3,123 +3,80 @@ package engine
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"gcode/internal/contracts"
+	"gcode/internal/model"
 )
 
-// Called after explicit conversation deletion commits. Unknown entries and
-// links remain untouched; empty owned directories can then be removed.
-func (e *Engine) removeSessionToolOutputs(session contracts.Session, inherited []string) {
-	// Forks keep OutputFile references to their source conversation. Preserve
-	// them until the last surviving history is explicitly deleted as well.
-	e.mu.Lock()
-	keep := make(map[string]bool)
-	for _, current := range e.state.Sessions {
-		disk, err := e.sessionDiskForCleanupLocked(current)
-		if err != nil {
-			e.mu.Unlock()
-			return
-		}
-		for _, path := range toolOutputFiles(disk) {
-			keep[filepath.Clean(path)] = true
-		}
-	}
-	e.mu.Unlock()
-	for _, path := range inherited {
-		e.removeUnreferencedToolOutput(path, keep)
-	}
+func (e *Engine) ownedSessionToolOutputs(session contracts.Session) []string {
 	directory, err := e.storage.Resolve(session.StorageRootID)
 	if err != nil {
-		return
+		return nil
 	}
 	root, err := os.OpenRoot(directory)
 	if err != nil {
-		return
+		return nil
 	}
 	defer root.Close()
 	folder, err := openSessionDirectory(root, session.ID)
 	if err != nil {
-		return
+		return nil
 	}
 	defer folder.Close()
 	results, err := openRealDirectory(folder, "tool-results")
 	if err != nil {
-		return
+		return nil
 	}
 	files, err := fs.ReadDir(results.FS(), ".")
-	if err == nil {
-		for _, file := range files {
-			if keep[filepath.Join(directory, "sessions", session.ID, "tool-results", file.Name())] {
-				continue
-			}
-			info, statErr := results.Lstat(file.Name())
-			if statErr != nil || !info.Mode().IsRegular() {
-				continue
-			}
-			name := file.Name()
-			owned := validStreamOutputName(name)
-			if hash, ok := strings.CutSuffix(name, ".txt"); ok && validRecordHash(hash) {
-				input, openErr := results.Open(name)
-				if openErr != nil {
-					continue
-				}
-				digest := sha256.New()
-				_, readErr := io.Copy(digest, input)
-				_ = input.Close()
-				owned = readErr == nil && hex.EncodeToString(digest.Sum(nil)) == hash
-			}
-			if owned {
-				_ = results.Remove(name)
-			}
-		}
-	}
 	_ = results.Close()
-	_ = folder.Remove("tool-results")
-}
-
-func toolOutputFiles(disk sessionDisk) []string {
-	data, err := json.Marshal(disk)
 	if err != nil {
 		return nil
 	}
-	var value any
-	if json.Unmarshal(data, &value) != nil {
-		return nil
-	}
 	var paths []string
-	var visit func(any)
-	visit = func(v any) {
-		switch typed := v.(type) {
-		case map[string]any:
-			for key, child := range typed {
-				if key == "outputFile" {
-					if path, ok := child.(string); ok && path != "" {
-						paths = append(paths, path)
-					}
-				}
-				visit(child)
-			}
-		case []any:
-			for _, child := range typed {
-				visit(child)
-			}
+	for _, file := range files {
+		name := file.Name()
+		if file.Type().IsRegular() && validToolOutputName(name) {
+			paths = append(paths, filepath.Join(directory, "sessions", session.ID, "tool-results", name))
 		}
 	}
-	visit(value)
+	_ = folder.Remove("tool-results") // only removes an empty directory
 	return paths
 }
 
-func (e *Engine) removeUnreferencedToolOutput(path string, keep map[string]bool) {
-	path = filepath.Clean(path)
-	if keep[path] {
-		return
+func toolOutputFiles(disk sessionDisk) []string {
+	var paths map[string]struct{}
+	add := func(path string) {
+		if path != "" {
+			if paths == nil {
+				paths = make(map[string]struct{})
+			}
+			paths[filepath.Clean(path)] = struct{}{}
+		}
 	}
+	addMessages := func(messages []model.Message) {
+		for _, message := range messages {
+			add(message.OutputFile)
+		}
+	}
+	addMessages(disk.History)
+	addMessages(disk.Context)
+	for _, block := range disk.ContextMemory.Blocks {
+		addMessages(block.Originals)
+	}
+	for _, run := range disk.Runs {
+		add(run.OutputFile)
+	}
+	return slices.Sorted(maps.Keys(paths))
+}
+
+func (e *Engine) removeUnreferencedToolOutput(path string, activeSessions map[string]string) {
 	for _, registered := range e.storage.Roots() {
 		relative, err := filepath.Rel(registered.Directory, path)
 		if err != nil {
@@ -129,6 +86,9 @@ func (e *Engine) removeUnreferencedToolOutput(path string, keep map[string]bool)
 		if len(parts) != 4 || parts[0] != "sessions" || !validSessionDirectoryID(parts[1]) || parts[2] != "tool-results" {
 			continue
 		}
+		if activeSessions[parts[1]] != "" || !validToolOutputName(parts[3]) {
+			return
+		}
 		directory, err := e.storage.Resolve(registered.ID)
 		if err != nil {
 			return
@@ -137,37 +97,47 @@ func (e *Engine) removeUnreferencedToolOutput(path string, keep map[string]bool)
 		if err != nil {
 			return
 		}
+		defer root.Close()
 		folder, err := openSessionDirectory(root, parts[1])
 		if err != nil {
-			_ = root.Close()
 			return
 		}
 		results, err := openRealDirectory(folder, "tool-results")
 		if err == nil {
 			name := parts[3]
-			info, err := results.Lstat(name)
-			if err == nil && info.Mode().IsRegular() {
-				owned := validStreamOutputName(name)
-				if hash, ok := strings.CutSuffix(name, ".txt"); ok && validRecordHash(hash) {
-					if file, err := results.Open(name); err == nil {
-						digest := sha256.New()
-						_, readErr := io.Copy(digest, file)
-						_ = file.Close()
-						owned = readErr == nil && hex.EncodeToString(digest.Sum(nil)) == hash
-					}
-				}
-				if owned {
-					_ = results.Remove(name)
-				}
+			if ownedToolOutput(results, name) {
+				_ = results.Remove(name)
 			}
 			_ = results.Close()
 			_ = folder.Remove("tool-results")
 		}
 		_ = folder.Close()
 		_ = root.Remove(filepath.Join("sessions", parts[1]))
-		_ = root.Close()
 		return
 	}
+}
+
+func ownedToolOutput(results *os.Root, name string) bool {
+	info, err := results.Lstat(name)
+	if err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	if validStreamOutputName(name) {
+		return true
+	}
+	file, err := results.Open(name)
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+	digest := sha256.New()
+	_, err = io.Copy(digest, file)
+	return err == nil && hex.EncodeToString(digest.Sum(nil))+".txt" == name
+}
+
+func validToolOutputName(name string) bool {
+	hash, ok := strings.CutSuffix(name, ".txt")
+	return validStreamOutputName(name) || (ok && validRecordHash(hash))
 }
 
 func validStreamOutputName(name string) bool {

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -113,7 +114,7 @@ func TestSessionBackgroundTaskPanelLifecycle(t *testing.T) {
 	}
 }
 
-func TestSessionDeleteJoinsBackgroundOwnerOutsideEngineLock(t *testing.T) {
+func TestSessionDeleteCleanupStopsOnlyOwnedBackgroundTasks(t *testing.T) {
 	core := openStorageTestCore(t, t.TempDir())
 	defer core.Close()
 	for range 2 {
@@ -134,30 +135,12 @@ func TestSessionDeleteJoinsBackgroundOwnerOutsideEngineLock(t *testing.T) {
 	taskID := started.Data.(map[string]any)["backgroundTaskId"].(string)
 	otherStarted := callSessionTestTool(t, otherTools, "Bash", map[string]any{"description": "Run test command", "command": "sleep 0.1; printf survived", "run_in_background": true})
 	otherID := otherStarted.Data.(map[string]any)["backgroundTaskId"].(string)
-	lockReleased := false
 	core.mu.Lock()
-	owner := core.sessionTools[deleted.ID]
-	cleanup := owner.cleanup
-	owner.cleanup = func() {
-		deadline := time.Now().Add(500 * time.Millisecond)
-		for time.Now().Before(deadline) {
-			if core.mu.TryLock() {
-				lockReleased = true
-				core.mu.Unlock()
-				break
-			}
-			time.Sleep(time.Millisecond)
-		}
-		cleanup()
-	}
 	core.sessionHookOnce[deleted.ID], core.sessionHookOnce[other.ID] = &agent.HookOnceState{}, &agent.HookOnceState{}
 	core.sessionStarted[deleted.ID], core.sessionStarted[other.ID] = true, true
 	core.mu.Unlock()
 	if err := core.Execute(context.Background(), contracts.Command{Kind: "session.delete", ID: deleted.ID}); err != nil {
 		t.Fatal(err)
-	}
-	if !lockReleased {
-		t.Fatal("background cleanup ran while engine lock was held")
 	}
 	core.mu.Lock()
 	detached := core.sessionTools[deleted.ID] == nil && core.sessionHookOnce[deleted.ID] == nil && !core.sessionStarted[deleted.ID]
@@ -166,9 +149,10 @@ func TestSessionDeleteJoinsBackgroundOwnerOutsideEngineLock(t *testing.T) {
 	if !detached || !preserved {
 		t.Fatal("delete leaked ownership state or removed unrelated session state")
 	}
+	waitSessionCleanup(t, core)
 	out := callSessionTestTool(t, tools, "TaskOutput", map[string]any{"task_id": taskID, "block": false})
 	if out.Data.(map[string]any)["task"].(map[string]any)["status"] != "killed" {
-		t.Fatalf("delete returned before owned task exited: %s", out.Text)
+		t.Fatalf("cleanup finished before owned task exited: %s", out.Text)
 	}
 	out = callSessionTestTool(t, otherTools, "TaskOutput", map[string]any{"task_id": otherID, "timeout": 10000})
 	otherTask := out.Data.(map[string]any)["task"].(map[string]any)
@@ -222,6 +206,7 @@ func TestSessionDeletePersistenceFailureKeepsBackgroundOwner(t *testing.T) {
 	if err := core.Execute(context.Background(), contracts.Command{Kind: "session.delete", ID: session.ID}); err == nil {
 		t.Fatal("delete succeeded without saving the index")
 	}
+	waitSessionCleanup(t, core)
 	core.mu.Lock()
 	kept := core.sessionIndex(session.ID) >= 0 && core.sessionTools[session.ID] != nil && core.sessionHookOnce[session.ID] != nil && core.sessionStarted[session.ID]
 	core.mu.Unlock()
@@ -240,56 +225,62 @@ func TestSessionDeletePersistenceFailureKeepsBackgroundOwner(t *testing.T) {
 
 func TestHostCloseWaitsForDetachedSessionOwnerCleanup(t *testing.T) {
 	core := openStorageTestCore(t, t.TempDir())
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "session.create"}); err != nil {
-		_ = core.Close()
+	defer core.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := core.Execute(ctx, contracts.Command{Kind: "session.create"}); err != nil {
 		t.Fatal(err)
 	}
 	session := core.state.Sessions[0]
 	if _, err := core.sessionRuntimeTools(session, ""); err != nil {
-		_ = core.Close()
 		t.Fatal(err)
 	}
 	entered, release := make(chan struct{}), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	defer unblock()
 	core.mu.Lock()
 	owner := core.sessionTools[session.ID]
 	cleanup := owner.cleanup
 	owner.cleanup = func() { close(entered); <-release; cleanup() }
 	core.mu.Unlock()
 	deleted := make(chan error, 1)
-	go func() {
-		deleted <- core.Execute(context.Background(), contracts.Command{Kind: "session.delete", ID: session.ID})
-	}()
+	go func() { deleted <- core.Execute(ctx, contracts.Command{Kind: "session.delete", ID: session.ID}) }()
+	select {
+	case err := <-deleted:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal("delete waited for detached owner cleanup")
+	}
 	select {
 	case <-entered:
-	case err := <-deleted:
-		close(release)
-		_ = core.Close()
-		t.Fatalf("delete did not invoke cleanup: %v", err)
-	case <-time.After(5 * time.Second):
-		close(release)
-		_ = core.Close()
-		t.Fatal("delete did not reach detached owner cleanup")
+	case <-ctx.Done():
+		t.Fatal("worker did not reach detached owner cleanup")
 	}
 	closed := make(chan error, 1)
 	go func() { closed <- core.Close() }()
 	select {
+	case <-core.done:
+	case <-ctx.Done():
+		t.Fatal("host shutdown did not start")
+	}
+	select {
 	case err := <-closed:
-		close(release)
-		<-deleted
 		t.Fatalf("host closed while deleted-session cleanup was still pending: %v", err)
 	case <-time.After(100 * time.Millisecond):
 	}
-	close(release)
-	if err := <-deleted; err != nil {
-		t.Fatal(err)
-	}
+	unblock()
 	select {
 	case err := <-closed:
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-ctx.Done():
 		t.Fatal("host close did not finish after cleanup")
+	}
+	if sessionCleanupDone(core) != nil {
+		t.Fatal("host closed with cleanup still pending")
 	}
 }
 
@@ -314,6 +305,7 @@ func TestSessionDeleteRemovesStoredBodyAndSessionState(t *testing.T) {
 	if err := core.Execute(context.Background(), contracts.Command{Kind: "session.delete", ID: session.ID}); err != nil {
 		t.Fatal(err)
 	}
+	waitSessionCleanup(t, core)
 	if _, err := os.Stat(body); !os.IsNotExist(err) {
 		t.Fatalf("conversation body survived deletion: %v", err)
 	}

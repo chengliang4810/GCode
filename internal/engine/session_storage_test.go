@@ -144,6 +144,7 @@ func TestIndependentConversationDirectoriesAndDerivedWorkspace(t *testing.T) {
 	if err := core.Execute(ctx, contracts.Command{Kind: "session.delete", ID: child.ID}); err != nil {
 		t.Fatal(err)
 	}
+	waitSessionCleanup(t, core)
 	if _, err := os.Stat(filepath.Join(first.CWD, "only-here.txt")); err != nil {
 		t.Fatal("deleting a conversation removed shared working files", err)
 	}
