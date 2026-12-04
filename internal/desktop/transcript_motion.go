@@ -16,10 +16,6 @@ const (
 	activityConnectorDuration  = 480 * time.Millisecond
 	activityStaggerSteps       = 3
 	activityRowStagger         = 65 * time.Millisecond
-	activityShimmerPeriod      = 3400 * time.Millisecond
-	activityShimmerFrame       = 33 * time.Millisecond
-	activityShimmerHalfWidth   = float32(0.36)
-	activityShimmerStrip       = float32(2)
 	activityRevealLift         = float32(4)
 	activityMotionFrame        = 16 * time.Millisecond
 	activityRevealSettleBuffer = 2 * time.Second
@@ -132,34 +128,4 @@ func activityConnectorParts(progress float32, hasPredecessor bool) (incoming, br
 // arrival; the extension belongs to the next row's timing.
 func activityContinuation(nextProgress float32) float32 {
 	return max(0, min(nextProgress/0.45, 1))
-}
-
-// activityShimmerPhase folds the elapsed time into the sweep's cycle.
-func activityShimmerPhase(start time.Time, now time.Time) float32 {
-	if start.IsZero() {
-		return 0
-	}
-	elapsed := now.Sub(start)
-	if elapsed < 0 {
-		return 0
-	}
-	f := float32(elapsed) / float32(activityShimmerPeriod)
-	return f - float32(int(f))
-}
-
-// activityShimmerAmount samples the sweeping highlight at x, in units of the
-// title's width: a triangular peak half a shoulder wide, repeated every
-// three widths, as the board's measured recipe.
-func activityShimmerAmount(x float32, phase float32) float32 {
-	center := -2.5 + max(0, min(phase, 1))*6
-	amount := float32(0)
-	for step := -2; step <= 2; step++ {
-		at := center + float32(step)*3
-		distance := x - at
-		if distance < 0 {
-			distance = -distance
-		}
-		amount = max(amount, max(0, min(1-distance/activityShimmerHalfWidth, 1)))
-	}
-	return amount
 }
