@@ -15,15 +15,7 @@ import (
 var customSubagentTools = []string{"Read", "ListDirectory", "Glob", "Grep", "Bash", "Write", "Edit", "AskUserQuestion"}
 
 func (a *App) customSubagentToolbar(c *ui.Context) string {
-	state := &a.capabilityUI
-	if state.queries == nil {
-		state.queries = map[string]*string{}
-	}
-	query := state.queries["Subagents"]
-	if query == nil {
-		query = new(string)
-		state.queries["Subagents"] = query
-	}
+	query := a.capabilityQuery("Subagents")
 	busy := a.runtimeUI.subagentPendingID != ""
 	ui.Row(c.Key("custom-subagent-toolbar")).FillWidth().Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
 		count := 0
@@ -65,7 +57,7 @@ func (a *App) customSubagentModelLabel(profile contracts.SubagentProfile) string
 	return a.t("Unavailable") + ", " + profile.Model.ModelID
 }
 
-func (a *App) customSubagentList(c *ui.Context, query string) {
+func (a *App) customSubagentList(c *ui.Context, query string) int {
 	var profiles []contracts.SubagentProfile
 	for _, profile := range a.state.Settings.Subagents {
 		if !contracts.IsBuiltinSubagent(profile.ID) && matchesResource(query, profile.Name, profile.Description,
@@ -73,14 +65,13 @@ func (a *App) customSubagentList(c *ui.Context, query string) {
 			profiles = append(profiles, profile)
 		}
 	}
+	if len(profiles) == 0 && query != "" {
+		return 0
+	}
 	a.settingsCard(c, func() {
 		ui.Column(c.Key("custom-subagent-list")).FillWidth().Children(func() {
 			if len(profiles) == 0 {
-				label := "No custom subagents"
-				if query != "" {
-					label = "No matching subagents"
-				}
-				ui.Text(c, tr(c, label)).FillWidth().Padding(24, 16).TextColor(a.palette.Muted)
+				ui.Text(c, tr(c, "No custom subagents")).FillWidth().Padding(24, 16).TextColor(a.palette.Muted)
 			}
 			for index, profile := range profiles {
 				if index > 0 {
@@ -90,6 +81,7 @@ func (a *App) customSubagentList(c *ui.Context, query string) {
 			}
 		})
 	})
+	return len(profiles)
 }
 
 func (a *App) customSubagentRow(c *ui.Context, profile contracts.SubagentProfile) {

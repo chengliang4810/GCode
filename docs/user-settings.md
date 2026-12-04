@@ -264,8 +264,9 @@ ZCode 当前代码与其诊断文档有两处明确不一致：
 项目技能来自项目的 `.agents/skills` 和 `.claude/skills`，同名时项目优先，项目内的
 `.claude/skills` 优先于 `.agents/skills`。用户主目录只作为个人技能来源，
 `~/.claude/skills` 不扫描。
-子智能体从固定配置目录的 `agents/*.md`（默认 `~/.gcode/agents/*.md`）
-和项目 `.agents/agents/*.md` 自动加载。项目 `.claude/agents` 作为兼容来源，
+「设置 → 子智能体 → 全局子智能体」管理固定配置目录中 `agents/` 下的 Markdown 文件，
+默认位置为 `~/.gcode/agents/`。支持刷新、按项启停和整组停用，开关保存在 GCode 配置中。
+项目 `.agents/agents` 和 `.claude/agents` 也是子智能体来源，
 同名时项目 `.agents/agents` 优先，其次是项目 `.claude/agents`，最后是全局文件。
 已保存的子智能体设置仍可按同一 ID 覆盖文件定义。项目 `.claude/commands` 继续加载命令。
 插件资源使用插件命名空间。

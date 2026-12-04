@@ -40,7 +40,7 @@ type capabilitySettingsState struct {
 	pendingHookSave                        *contracts.HookRule
 }
 
-func (a *App) capabilityToolbar(c *ui.Context, page, add string, action func(), importAction ...func()) string {
+func (a *App) capabilityQuery(page string) *string {
 	state := &a.capabilityUI
 	if state.queries == nil {
 		state.queries = make(map[string]*string)
@@ -50,6 +50,11 @@ func (a *App) capabilityToolbar(c *ui.Context, page, add string, action func(), 
 		query = new(string)
 		state.queries[page] = query
 	}
+	return query
+}
+
+func (a *App) capabilityToolbar(c *ui.Context, page, add string, action func(), importAction ...func()) string {
+	query := a.capabilityQuery(page)
 	ui.Row(c.Key("resource-toolbar-content-" + page)).FillWidth().Gap(8).Children(func() {
 		designsystem.TextInput(c.Key("resource-search-"+page), query).Grow(1).Label(tr(c, "Search "+page)).Placeholder(tr(c, "Search"))
 		textButton(c, tr(c, "Refresh")).OnClick(func() { a.dispatch(contracts.Command{Kind: "resource.refresh"}) })

@@ -10,21 +10,32 @@ import (
 	"gcode/internal/plugins"
 )
 
-func globalSkillID(relative string) string {
+func globalResourceID(relative string) string {
 	digest := sha256.Sum256([]byte(filepath.ToSlash(relative)))
 	return hex.EncodeToString(digest[:16])
 }
 
-func walkGlobalSkills(disabled map[string]bool, visit func(string, plugins.MarkdownComponent)) ([]string, error) {
+func globalSkillsDirectory() string {
 	home, err := os.UserHomeDir()
 	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, ".agents", "skills")
+}
+
+func walkGlobalSkills(disabled map[string]bool, visit func(string, plugins.MarkdownComponent)) ([]string, error) {
+	return walkGlobalMarkdownResources(globalSkillsDirectory(), "skills", disabled, visit)
+}
+
+func walkGlobalMarkdownResources(directory, kind string, disabled map[string]bool, visit func(string, plugins.MarkdownComponent)) ([]string, error) {
+	if directory == "" {
 		return nil, nil
 	}
 	var warnings []string
-	err = walkMarkdownResources(filepath.Join(home, ".agents", "skills"), "skills", false,
-		func(relative string) bool { return disabled[globalSkillID(relative)] },
+	err := walkMarkdownResources(directory, kind, false,
+		func(relative string) bool { return disabled[globalResourceID(relative)] },
 		func(relative string, component plugins.MarkdownComponent) {
-			visit(globalSkillID(relative), component)
+			visit(globalResourceID(relative), component)
 		}, &warnings)
 	return warnings, err
 }
@@ -47,12 +58,16 @@ func isHomeWorkspace(cwd string) bool {
 	return err == nil && os.SameFile(homeInfo, cwdInfo)
 }
 
-func discoverGlobalSkills() ([]contracts.GlobalSkill, error) {
-	var skills []contracts.GlobalSkill
-	_, err := walkGlobalSkills(nil, func(id string, component plugins.MarkdownComponent) {
-		skills = append(skills, contracts.GlobalSkill{
+func discoverGlobalSkills() ([]contracts.GlobalResource, error) {
+	return discoverGlobalMarkdownResources(globalSkillsDirectory(), "skills")
+}
+
+func discoverGlobalMarkdownResources(directory, kind string) ([]contracts.GlobalResource, error) {
+	var items []contracts.GlobalResource
+	_, err := walkGlobalMarkdownResources(directory, kind, nil, func(id string, component plugins.MarkdownComponent) {
+		items = append(items, contracts.GlobalResource{
 			ID: id, Name: component.Name, Description: component.Metadata.Description, Path: component.Path,
 		})
 	})
-	return skills, err
+	return items, err
 }

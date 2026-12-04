@@ -182,6 +182,7 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 	case "resource.refresh", "resource.skill.save", "resource.skill.import", "resource.skill.delete", "resource.skill.toggle",
 		"resource.command.save", "resource.command.delete", "resource.command.toggle",
 		"resource.global-skill.toggle", "resource.global-skills.toggle",
+		"resource.global-agent.toggle", "resource.global-agents.toggle",
 		"resource.mcp.save", "resource.mcp.delete", "resource.mcp.toggle", "resource.mcp.test":
 		return e.resourceCommandLocked(command)
 	case "goal.set", "goal.replace", "goal.edit", "goal.pause", "goal.resume", "goal.clear":

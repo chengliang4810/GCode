@@ -215,8 +215,11 @@ func buildRuntimeResources(configRoot, runtimeRoot, cwd, sessionID string, bundl
 			return r, err
 		}
 	}
-	if configRoot != "" {
-		if err := r.loadMarkdownResources(filepath.Join(configRoot, "agents"), "agents", false); err != nil {
+	if !user.GlobalAgentsDisabled {
+		warnings, err := walkGlobalMarkdownResources(globalAgentsDirectory(configRoot), "agents", user.DisabledGlobalAgents,
+			func(_ string, c plugins.MarkdownComponent) { r.addMarkdownAgent(c) })
+		r.warnings = append(r.warnings, warnings...)
+		if err != nil {
 			return r, err
 		}
 	}
@@ -299,10 +302,7 @@ func (r *runtimeResources) loadProjectResources(cwd string) error {
 func (r *runtimeResources) loadMarkdownResources(directory, kind string, project bool) error {
 	return walkMarkdownResources(directory, kind, project, nil, func(_ string, c plugins.MarkdownComponent) {
 		if kind == "agents" {
-			r.profiles = append(r.profiles, contracts.SubagentProfile{
-				ID: c.Name, Name: c.Name, Description: c.Metadata.Description, Prompt: c.Content,
-				Tools: frontmatterTools(c.Frontmatter["tools"]), DisallowedTools: frontmatterTools(c.Frontmatter["disallowedTools"]),
-			})
+			r.addMarkdownAgent(c)
 		} else {
 			r.skills[c.Name] = runtimeSkill{name: c.Name, component: c}
 		}
@@ -365,6 +365,14 @@ func walkMarkdownResources(directory, kind string, project bool, skip func(strin
 		return err
 	}
 	return nil
+}
+
+func markdownAgentProfile(c plugins.MarkdownComponent) contracts.SubagentProfile {
+	return contracts.SubagentProfile{
+		ID: c.Name, Name: c.Name, Description: c.Metadata.Description, Prompt: c.Content,
+		Tools:           frontmatterTools(c.Frontmatter["tools"]),
+		DisallowedTools: frontmatterTools(c.Frontmatter["disallowedTools"]),
+	}
 }
 
 func frontmatterTools(value any) []string {

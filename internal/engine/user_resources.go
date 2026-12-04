@@ -41,6 +41,8 @@ type userResourceCatalog struct {
 	MCP                  []mcp.Config            `json:"mcp"`
 	GlobalSkillsDisabled bool                    `json:"globalSkillsDisabled,omitempty"`
 	DisabledGlobalSkills map[string]bool         `json:"disabledGlobalSkills,omitempty"`
+	GlobalAgentsDisabled bool                    `json:"globalAgentsDisabled,omitempty"`
+	DisabledGlobalAgents map[string]bool         `json:"disabledGlobalAgents,omitempty"`
 }
 
 func readResourceCatalog(root string) (userResourceCatalog, error) {
@@ -201,6 +203,7 @@ func validateMCPConfig(config mcp.Config) error {
 
 func cloneResourceCatalog(c userResourceCatalog) userResourceCatalog {
 	c.DisabledGlobalSkills = maps.Clone(c.DisabledGlobalSkills)
+	c.DisabledGlobalAgents = maps.Clone(c.DisabledGlobalAgents)
 	c.Skills = contracts.UserResourceState{Skills: c.Skills}.Clone().Skills
 	c.Commands = slices.Clone(c.Commands)
 	c.MCP = slices.Clone(c.MCP)
@@ -215,14 +218,15 @@ func (e *Engine) refreshUserResourcesLocked() {
 	previous := e.state.UserResources.MCPServers
 	public := contracts.UserResourceState{
 		Skills: e.resources.Skills, Commands: e.resources.Commands,
-		GlobalSkills: contracts.GlobalSkillState{
+		GlobalSkills: contracts.GlobalResourceState{
 			Disabled: e.resources.GlobalSkillsDisabled, Items: e.state.UserResources.GlobalSkills.Items,
 		},
+		GlobalAgents: contracts.GlobalResourceState{
+			Disabled: e.resources.GlobalAgentsDisabled, Items: e.state.UserResources.GlobalAgents.Items,
+		},
 	}.Clone()
-	for i := range public.GlobalSkills.Items {
-		skill := &public.GlobalSkills.Items[i]
-		skill.Disabled = e.resources.DisabledGlobalSkills[skill.ID]
-	}
+	applyGlobalResourcePreferences(public.GlobalSkills.Items, e.resources.DisabledGlobalSkills)
+	applyGlobalResourcePreferences(public.GlobalAgents.Items, e.resources.DisabledGlobalAgents)
 	for i := range public.Skills {
 		public.Skills[i].Path = filepath.Join(e.storage.ConfigDirectory(), "skills", public.Skills[i].ID, "SKILL.md")
 	}
@@ -247,23 +251,47 @@ func (e *Engine) refreshUserResourcesLocked() {
 	e.state.UserResources = public
 }
 
+func applyGlobalResourcePreferences(items []contracts.GlobalResource, disabled map[string]bool) {
+	for i := range items {
+		items[i].Disabled = disabled[items[i].ID]
+	}
+}
+
+func setGlobalResourceEnabled(disabled map[string]bool, id string, enabled bool) map[string]bool {
+	if enabled {
+		delete(disabled, id)
+		return disabled
+	}
+	if disabled == nil {
+		disabled = make(map[string]bool)
+	}
+	disabled[id] = true
+	return disabled
+}
+
 func (e *Engine) resourceCommandLocked(command contracts.Command) error {
 	if command.Kind == "resource.refresh" {
 		var catalog userResourceCatalog
-		var skills []contracts.GlobalSkill
+		var skills, agents []contracts.GlobalResource
 		if err := e.withStateUnlocked(true, func() error {
 			var err error
-			catalog, err = readResourceCatalog(e.storage.ConfigDirectory())
+			root := e.storage.ConfigDirectory()
+			catalog, err = readResourceCatalog(root)
 			if err != nil {
 				return err
 			}
 			skills, err = discoverGlobalSkills()
+			if err != nil {
+				return err
+			}
+			agents, err = discoverGlobalAgents(root)
 			return err
 		}); err != nil {
 			return err
 		}
 		e.resources = catalog
 		e.state.UserResources.GlobalSkills.Items = skills
+		e.state.UserResources.GlobalAgents.Items = agents
 		e.refreshUserResourcesLocked()
 		for i := range e.state.UserResources.MCPServers {
 			e.state.UserResources.MCPServers[i].Test = contracts.MCPTestResult{State: "idle"}
@@ -346,19 +374,21 @@ func (e *Engine) resourceCommandLocked(command contracts.Command) error {
 	case "resource.global-skills.toggle":
 		next.GlobalSkillsDisabled = !command.Enabled
 	case "resource.global-skill.toggle":
-		if !slices.ContainsFunc(e.state.UserResources.GlobalSkills.Items, func(skill contracts.GlobalSkill) bool {
+		if !slices.ContainsFunc(e.state.UserResources.GlobalSkills.Items, func(skill contracts.GlobalResource) bool {
 			return skill.ID == command.ID
 		}) {
 			return errors.New("global skill not found")
 		}
-		if command.Enabled {
-			delete(next.DisabledGlobalSkills, command.ID)
-		} else {
-			if next.DisabledGlobalSkills == nil {
-				next.DisabledGlobalSkills = make(map[string]bool)
-			}
-			next.DisabledGlobalSkills[command.ID] = true
+		next.DisabledGlobalSkills = setGlobalResourceEnabled(next.DisabledGlobalSkills, command.ID, command.Enabled)
+	case "resource.global-agents.toggle":
+		next.GlobalAgentsDisabled = !command.Enabled
+	case "resource.global-agent.toggle":
+		if !slices.ContainsFunc(e.state.UserResources.GlobalAgents.Items, func(agent contracts.GlobalResource) bool {
+			return agent.ID == command.ID
+		}) {
+			return errors.New("global agent not found")
 		}
+		next.DisabledGlobalAgents = setGlobalResourceEnabled(next.DisabledGlobalAgents, command.ID, command.Enabled)
 	case "resource.command.save":
 		value := *command.Resource.Command
 		value.ID, value.Name = strings.TrimSpace(value.ID), strings.TrimSpace(value.Name)

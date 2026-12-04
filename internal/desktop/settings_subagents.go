@@ -73,9 +73,8 @@ func (a *App) subagentSelectionValid() bool {
 }
 
 func (a *App) subagentSettings(c *ui.Context) {
-
 	query := a.customSubagentToolbar(c)
-	a.customSubagentList(c, query)
+	found := a.customSubagentList(c, query)
 	for _, profile := range contracts.EffectiveSubagentProfiles(a.state.Settings.Subagents) {
 		if !contracts.IsBuiltinSubagent(profile.ID) {
 			continue
@@ -84,6 +83,7 @@ func (a *App) subagentSettings(c *ui.Context) {
 		if !matchesResource(query, id, profile.Description) {
 			continue
 		}
+		found++
 		ui.Row(c.Key("subagent-row-"+profile.ID)).FillWidth().Wrap().AlignItems(ui.Center).Gap(8).Padding(10, 4).BorderWidth(0, 0, 1, 0).BorderColor(a.palette.Border).Children(func() {
 			designsystem.RowButton(c).Grow(1).Width(180).MinWidth(0).Label(tr(c, "Edit subagent") + " " + id).OnClick(func() { a.editSubagent(&profile) }).Children(func() {
 				ui.Column(c).MinWidth(0).Gap(3).Children(func() {
@@ -120,6 +120,10 @@ func (a *App) subagentSettings(c *ui.Context) {
 				a.saveSettings()
 			})
 		})
+	}
+	found += a.globalResourceSettings(c, query, a.state.UserResources.GlobalAgents, globalAgentLabels)
+	if query != "" && found == 0 {
+		ui.Text(c, tr(c, "No matching subagents")).TextColor(a.palette.Muted)
 	}
 	if a.runtimeUI.subagentOpen {
 		if contracts.IsBuiltinSubagent(a.runtimeUI.subagent.ID) {
