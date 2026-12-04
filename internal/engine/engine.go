@@ -257,6 +257,11 @@ func Open(options Options) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
+	globalSkills, err := discoverGlobalSkills()
+	if err != nil {
+		log.Printf("discover global skills: %v", err)
+	}
+	e.state.UserResources.GlobalSkills.Items = globalSkills
 	e.refreshUserResourcesLocked()
 	e.plugins, err = plugins.NewManager(filepath.Join(e.storage.ConfigDirectory(), "plugins"))
 	if err != nil {

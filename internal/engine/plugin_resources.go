@@ -202,8 +202,16 @@ func buildRuntimeResources(configRoot, runtimeRoot, cwd, sessionID string, bundl
 			r.warnings = append(r.warnings, redactPluginConfigText(b.ID+": "+issue.String(), configSecrets))
 		}
 	}
-	if home, err := os.UserHomeDir(); err == nil {
-		if err := r.loadMarkdownResources(filepath.Join(home, ".agents", "skills"), "skills", false); err != nil {
+	user, err := readResourceCatalog(configRoot)
+	if err != nil {
+		return r, err
+	}
+	if !user.GlobalSkillsDisabled {
+		warnings, err := walkGlobalSkills(user.DisabledGlobalSkills, func(_ string, c plugins.MarkdownComponent) {
+			r.skills[c.Name] = runtimeSkill{name: c.Name, component: c}
+		})
+		r.warnings = append(r.warnings, warnings...)
+		if err != nil {
 			return r, err
 		}
 	}
@@ -211,10 +219,6 @@ func buildRuntimeResources(configRoot, runtimeRoot, cwd, sessionID string, bundl
 		if err := r.loadMarkdownResources(filepath.Join(configRoot, "agents"), "agents", false); err != nil {
 			return r, err
 		}
-	}
-	user, err := readResourceCatalog(configRoot)
-	if err != nil {
-		return r, err
 	}
 	for _, s := range user.Skills {
 		if !s.Enabled {
@@ -272,6 +276,7 @@ func (r *runtimeResources) loadProjectResources(cwd string) error {
 	if cwd == "" {
 		return nil
 	}
+	homeWorkspace := isHomeWorkspace(cwd)
 	// Keep existing skill precedence. Native agent files override Claude imports.
 	for _, source := range []struct{ root, kind string }{
 		{".agents", "skills"},
@@ -280,6 +285,9 @@ func (r *runtimeResources) loadProjectResources(cwd string) error {
 		{".claude", "agents"},
 		{".agents", "agents"},
 	} {
+		if homeWorkspace && source.kind == "skills" {
+			continue
+		}
 		directory := filepath.Join(cwd, source.root, source.kind)
 		if err := r.loadMarkdownResources(directory, source.kind, true); err != nil {
 			return err
@@ -289,6 +297,19 @@ func (r *runtimeResources) loadProjectResources(cwd string) error {
 }
 
 func (r *runtimeResources) loadMarkdownResources(directory, kind string, project bool) error {
+	return walkMarkdownResources(directory, kind, project, nil, func(_ string, c plugins.MarkdownComponent) {
+		if kind == "agents" {
+			r.profiles = append(r.profiles, contracts.SubagentProfile{
+				ID: c.Name, Name: c.Name, Description: c.Metadata.Description, Prompt: c.Content,
+				Tools: frontmatterTools(c.Frontmatter["tools"]), DisallowedTools: frontmatterTools(c.Frontmatter["disallowedTools"]),
+			})
+		} else {
+			r.skills[c.Name] = runtimeSkill{name: c.Name, component: c}
+		}
+	}, &r.warnings)
+}
+
+func walkMarkdownResources(directory, kind string, project bool, skip func(string) bool, visit func(string, plugins.MarkdownComponent), warnings *[]string) error {
 	if info, err := os.Lstat(filepath.Dir(directory)); err == nil && info.Mode()&os.ModeSymlink != 0 {
 		if !project {
 			return nil
@@ -314,15 +335,21 @@ func (r *runtimeResources) loadMarkdownResources(directory, kind string, project
 		if !entry.Type().IsRegular() || kind == "skills" && entry.Name() != "SKILL.md" || kind != "skills" && !strings.HasSuffix(entry.Name(), ".md") {
 			return nil
 		}
+		relative, err := filepath.Rel(directory, path)
+		if err != nil {
+			return err
+		}
+		if skip != nil && skip(relative) {
+			return nil
+		}
 		c, err := plugins.ParseMarkdown(path)
 		if err != nil {
 			if !project {
-				r.warnings = append(r.warnings, err.Error())
+				*warnings = append(*warnings, err.Error())
 				return nil
 			}
 			return err
 		}
-		relative, _ := filepath.Rel(directory, path)
 		pathIdentity := strings.TrimSuffix(filepath.ToSlash(relative), ".md")
 		if kind == "skills" {
 			pathIdentity = filepath.Base(filepath.Dir(relative))
@@ -331,14 +358,7 @@ func (r *runtimeResources) loadMarkdownResources(directory, kind string, project
 		if isProtectedBuiltinSkillName(c.Name) {
 			return nil
 		}
-		if kind == "agents" {
-			r.profiles = append(r.profiles, contracts.SubagentProfile{
-				ID: c.Name, Name: c.Name, Description: c.Metadata.Description, Prompt: c.Content,
-				Tools: frontmatterTools(c.Frontmatter["tools"]), DisallowedTools: frontmatterTools(c.Frontmatter["disallowedTools"]),
-			})
-		} else {
-			r.skills[c.Name] = runtimeSkill{name: c.Name, component: c}
-		}
+		visit(relative, c)
 		return nil
 	})
 	if err != nil && !errors.Is(err, os.ErrNotExist) {

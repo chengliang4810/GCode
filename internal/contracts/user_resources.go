@@ -9,9 +9,25 @@ import (
 )
 
 type UserResourceState struct {
-	Skills     []UserSkill   `json:"skills"`
-	Commands   []UserCommand `json:"commands"`
-	MCPServers []MCPServer   `json:"mcpServers"`
+	Skills       []UserSkill      `json:"skills"`
+	GlobalSkills GlobalSkillState `json:"globalSkills"`
+	Commands     []UserCommand    `json:"commands"`
+	MCPServers   []MCPServer      `json:"mcpServers"`
+}
+
+type GlobalSkillState struct {
+	Disabled bool          `json:"disabled"`
+	Items    []GlobalSkill `json:"items"`
+}
+
+// GlobalSkill describes a skill discovered in the host account's shared directory.
+// Its instructions and supporting files are not part of the settings snapshot.
+type GlobalSkill struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Path        string `json:"path"`
+	Disabled    bool   `json:"disabled"`
 }
 
 type UserSkill struct {
@@ -94,6 +110,7 @@ func (r UserResourceState) Clone() UserResourceState {
 	for i := range r.Skills {
 		r.Skills[i].Files = slices.Clone(r.Skills[i].Files)
 	}
+	r.GlobalSkills.Items = slices.Clone(r.GlobalSkills.Items)
 	r.Commands = slices.Clone(r.Commands)
 	r.MCPServers = slices.Clone(r.MCPServers)
 	for i := range r.MCPServers {
@@ -155,10 +172,14 @@ func (c Command) validateResource() error {
 		if c.Resource == nil || c.Resource.MCP == nil || c.Resource.Skill != nil || c.Resource.Command != nil {
 			return errors.New("MCP server payload is required")
 		}
-	case "resource.skill.delete", "resource.skill.toggle", "resource.command.delete", "resource.command.toggle",
+	case "resource.skill.delete", "resource.skill.toggle", "resource.global-skill.toggle", "resource.command.delete", "resource.command.toggle",
 		"resource.mcp.delete", "resource.mcp.toggle", "resource.mcp.test":
 		if c.ID == "" || c.Resource != nil {
 			return errors.New("resource ID and no resource payload are required")
+		}
+	case "resource.global-skills.toggle":
+		if c.Resource != nil || c.ID != "" {
+			return errors.New("global skill loading does not accept an ID or payload")
 		}
 	case "resource.refresh":
 		if c.Resource != nil {
