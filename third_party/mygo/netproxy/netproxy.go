@@ -11,15 +11,9 @@
 //
 //  1. Loopback hosts (localhost, *.localhost, 127.0.0.0/8, ::1) are
 //     reached directly.
-//  2. When any of HTTP_PROXY, HTTPS_PROXY, ALL_PROXY or NO_PROXY (or its
-//     lowercase name) is set, the environment decides, as
-//     http.ProxyFromEnvironment does: an explicit setting wins over the
-//     system's.
-//  3. Otherwise the system's settings for the URL do: WinHTTP's reading
-//     of the user's settings on Windows, with automatic detection and PAC
-//     files; CFNetwork's on macOS, with PAC files; GIO's default proxy
-//     resolver on Linux, which reads GNOME's settings, or KDE's and PAC
-//     files through libproxy. Where none answers, requests go direct.
+//  2. Use the system's proxy for the URL when available.
+//  3. Otherwise use HTTP_PROXY, HTTPS_PROXY and NO_PROXY as
+//     http.ProxyFromEnvironment does. Without a proxy, requests go direct.
 //
 // The system's answer for a scheme and host is kept for 5 seconds, so a
 // change of the settings applies to the requests that follow without
@@ -67,12 +61,15 @@ func Proxy(req *http.Request) (*url.URL, error) {
 	if isLoopback(req.URL.Hostname()) {
 		return nil, nil
 	}
+	if proxy := cached(req.URL.Scheme, req.URL.Host); proxy != nil {
+		return proxy, nil
+	}
 	for _, name := range envNames {
 		if os.Getenv(name) != "" {
 			return envProxy(req)
 		}
 	}
-	return cached(req.URL.Scheme, req.URL.Host), nil
+	return nil, nil
 }
 
 var transport lazy[*http.Transport]

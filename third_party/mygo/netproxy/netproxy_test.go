@@ -120,6 +120,9 @@ func fakeSystem(t *testing.T, proxy string) (asked *int, clock *time.Time) {
 		if target.Path != "/" || target.RawQuery != "" {
 			t.Errorf("system asked about %s, want scheme and host only", target)
 		}
+		if proxy == "" {
+			return nil
+		}
 		p, _ := url.Parse(proxy)
 		return p
 	}
@@ -164,7 +167,7 @@ func TestProxyLoopbackIsDirect(t *testing.T) {
 	}
 }
 
-func TestProxyEnvironmentWins(t *testing.T) {
+func TestProxyPrefersSystemAndFallsBackToEnvironment(t *testing.T) {
 	saved := envProxy
 	t.Cleanup(func() { envProxy = saved })
 	env, _ := url.Parse("http://env:8080")
@@ -174,11 +177,15 @@ func TestProxyEnvironmentWins(t *testing.T) {
 			clearEnv(t)
 			asked, _ := fakeSystem(t, "http://system:3128")
 			t.Setenv(name, "x")
+			if got := proxyFor(t, "https://example.com/"); got != "http://system:3128" {
+				t.Errorf("Proxy = %q, want the system's", got)
+			}
+			if *asked != 1 {
+				t.Errorf("system asked %d times", *asked)
+			}
+			fakeSystem(t, "")
 			if got := proxyFor(t, "https://example.com/"); got != "http://env:8080" {
 				t.Errorf("Proxy = %q, want the environment's", got)
-			}
-			if *asked != 0 {
-				t.Errorf("system asked %d times", *asked)
 			}
 		})
 	}
