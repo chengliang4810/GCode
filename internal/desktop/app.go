@@ -1418,7 +1418,9 @@ func (a *App) mainView(c *ui.Context) {
 				// column. Keep the same control scope when it reaches full width.
 				ui.Row(c.Key("conversation-workspace-split")).Fill().AlignItems(ui.Stretch).Children(func() {
 					chat := ui.Column(c).Grow(1).MinWidth(0)
-					if !takeover {
+					// As the workspace takes over, the conversation becomes too
+					// narrow to lay out its text or composer controls.
+					if !takeover && columns.Chat >= design.ChatMin {
 						chat.Children(conversation)
 					}
 					ui.Box(c).Width(columns.Right).Shrink(0).Clip().Children(func() {
