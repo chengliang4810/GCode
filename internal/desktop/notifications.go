@@ -24,6 +24,7 @@ const (
 // state cross into the delivery worker.
 type desktopNotice struct {
 	ID, Title, Body string
+	SessionID       string
 	Kind            notificationKind
 	Desktop, Sound  bool
 	SoundChoice     string
@@ -31,6 +32,26 @@ type desktopNotice struct {
 
 type notificationSink interface {
 	Deliver(context.Context, desktopNotice) error
+}
+
+// Called on the UI thread, after a native notification click.
+func (a *App) activateDesktopNotification(sessionID string) {
+	if a.closed {
+		return
+	}
+	// A notification can outlive its session. Keep the current conversation
+	// when the target was deleted or the alert has no conversation target.
+	if sessionID != "" && a.hasSession(sessionID) {
+		a.navigate("chat/" + sessionID)
+		if a.rightExpanded {
+			a.toggleWorkspaceExpanded()
+		}
+		a.focusComposer = true
+	}
+	if a.win != nil {
+		a.win.Show()
+		a.win.Focus()
+	}
 }
 
 func (a *App) notificationWindowFocused() bool {
@@ -224,7 +245,11 @@ func (n *desktopNotifications) emit(settings contracts.Settings, focused bool, s
 	}
 	notice := desktopNotice{
 		ID: "gcode-session-" + sessionID, Title: "GCode: " + i18n.In(settings.General.Language, title),
-		Body: body, Kind: kind, Desktop: desktop, Sound: sound, SoundChoice: choice,
+		SessionID: sessionID,
+		Body:      body, Kind: kind, Desktop: desktop, Sound: sound, SoundChoice: choice,
+	}
+	if sessionID == "remote-connection" {
+		notice.SessionID = ""
 	}
 	select {
 	case n.queue <- notice:

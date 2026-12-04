@@ -41,8 +41,65 @@ func TestDesktopNotificationsCompletionEdgesAndInitialBaseline(t *testing.T) {
 		t.Fatalf("new completed run produced %d notices", len(n.queue))
 	}
 	got := <-n.queue
-	if got.Kind != notificationCompleted || got.Body != "My session" || !got.Desktop || !got.Sound {
+	if got.Kind != notificationCompleted || got.SessionID != "session" || got.Body != "My session" || !got.Desktop || !got.Sound {
 		t.Fatalf("completion notice: %+v", got)
+	}
+}
+
+func TestDesktopNotificationActivation(t *testing.T) {
+	for _, test := range []struct {
+		name, target string
+		closed       bool
+		wantSession  string
+		wantRoute    string
+	}{
+		{"open source conversation", "source", false, "source", "chat"},
+		{"deleted source keeps current conversation", "deleted", false, "current", "settings"},
+		{"connection alert keeps current conversation", "", false, "current", "settings"},
+		{"closed window ignores click", "source", true, "current", "settings"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			app, _ := settingsTestApp(t)
+			if len(app.state.Sessions) < 2 {
+				t.Fatal("fixture needs two conversations")
+			}
+			current, source := app.state.Sessions[0], app.state.Sessions[1]
+			target, wantSession := test.target, current.ID
+			if target == "source" {
+				target = source.ID
+			}
+			if test.wantSession == "source" {
+				wantSession = source.ID
+			}
+			app.selectSession(current.ID)
+			app.navigate("settings")
+			app.rightExpanded = true
+			app.focusComposer = false
+			app.closed = test.closed
+			app.activateDesktopNotification(target)
+			app.closed = false // Allow cleanup to close the private core.
+			if app.sessionID != wantSession || app.route != test.wantRoute {
+				t.Fatalf("notification opened session %q route %q", app.sessionID, app.route)
+			}
+			if test.wantRoute == "chat" {
+				if app.projectID != source.ProjectID || !app.focusComposer || app.rightExpanded {
+					t.Fatalf("source project/input not focused: project=%q focus=%t", app.projectID, app.focusComposer)
+				}
+			} else if app.focusComposer {
+				t.Fatal("notification without an available target moved input focus")
+			}
+		})
+	}
+}
+
+func TestDesktopNotificationConnectionHasNoSessionTarget(t *testing.T) {
+	n := notificationTestController(notificationFixture())
+	n.ObserveEvent(contracts.Event{Kind: "connection.disconnected"}, notificationFixture().Settings, false)
+	if len(n.queue) != 1 {
+		t.Fatalf("expected one connection notice, got %d", len(n.queue))
+	}
+	if notice := <-n.queue; notice.SessionID != "" {
+		t.Fatalf("connection notice targets conversation %q", notice.SessionID)
 	}
 }
 

@@ -398,7 +398,9 @@ func (a *App) AttachDeviceView(win *mygo.Window) {
 	a.workspace.OnAnnotation = a.attachAnnotation
 	a.configureWorkspaceLinks()
 	a.refreshSessionSubscription()
-	a.notifications.Start(a.ctx, nativeNotificationSink{})
+	a.notifications.Start(a.ctx, nativeNotificationSink{activate: func(sessionID string) {
+		win.Update(func() { a.activateDesktopNotification(sessionID) })
+	}})
 	a.syncMenuBar()
 	refreshIsland := func() { win.Update(a.syncAgentIsland) }
 	offIslandVisibility := []func(){

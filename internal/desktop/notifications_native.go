@@ -12,9 +12,11 @@ import (
 	"github.com/egoist/mygo/audio"
 )
 
-type nativeNotificationSink struct{}
+type nativeNotificationSink struct {
+	activate func(string)
+}
 
-func (nativeNotificationSink) Deliver(ctx context.Context, notice desktopNotice) error {
+func (sink nativeNotificationSink) Deliver(ctx context.Context, notice desktopNotice) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -22,7 +24,7 @@ func (nativeNotificationSink) Deliver(ctx context.Context, notice desktopNotice)
 		sound, err := islandNotificationSound(notice.Kind, notice.SoundChoice)
 		if err != nil {
 			if notice.Desktop {
-				return errors.Join(err, showDesktopNotice(ctx, notice))
+				return errors.Join(err, sink.showDesktopNotice(ctx, notice))
 			}
 			return err
 		}
@@ -43,27 +45,33 @@ func (nativeNotificationSink) Deliver(ctx context.Context, notice desktopNotice)
 		if err := audio.Err(); err != nil {
 			// Sound failure does not prevent the desktop banner.
 			if notice.Desktop {
-				return errors.Join(err, showDesktopNotice(ctx, notice))
+				return errors.Join(err, sink.showDesktopNotice(ctx, notice))
 			}
 			return err
 		}
 	}
 	if notice.Desktop {
-		return showDesktopNotice(ctx, notice)
+		return sink.showDesktopNotice(ctx, notice)
 	}
 	return nil
 }
 
-func showDesktopNotice(ctx context.Context, notice desktopNotice) error {
+func (sink nativeNotificationSink) showDesktopNotice(ctx context.Context, notice desktopNotice) error {
 	if !mygo.NotificationsSupported() {
 		return errors.New("desktop notifications are unavailable in this desktop environment")
 	}
 	// Sounds are controlled separately and played even when foreground
 	// banners are disabled. Suppress the system's extra notification sound.
-	return mygo.NewNotification(mygo.NotificationOptions{
+	n := mygo.NewNotification(mygo.NotificationOptions{
 		ID: notice.ID, Group: "gcode-sessions", Title: notice.Title,
 		Body: notice.Body, Silent: true,
-	}).ShowContext(ctx)
+	})
+	n.OnClick(func() {
+		if ctx.Err() == nil && sink.activate != nil {
+			sink.activate(notice.SessionID)
+		}
+	})
+	return n.ShowContext(ctx)
 }
 
 // Short, soft tones avoid external audio files and use MyGo's native output
