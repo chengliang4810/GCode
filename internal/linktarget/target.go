@@ -79,6 +79,7 @@ func parse(raw string, preview bool) (Target, error) {
 		}
 		return Target{Kind: Mail, URL: raw}, nil
 	}
+	raw = trimDrivePrefixSlash(raw)
 	if isDrive(raw) && (len(raw) < 3 || raw[2] != '/' && raw[2] != '\\') {
 		return Target{}, errors.New("drive-relative paths are unsupported")
 	}
@@ -95,10 +96,7 @@ func parse(raw string, preview bool) (Target, error) {
 		if err != nil || u.Opaque != "" || u.Host != "" || u.RawQuery != "" || u.Fragment != "" {
 			return Target{}, errors.New("invalid local file URL")
 		}
-		raw = u.Path
-		if strings.HasPrefix(raw, "/") && isDrive(raw[1:]) {
-			raw = raw[1:]
-		}
+		raw = trimDrivePrefixSlash(u.Path)
 		if !isAbsolute(raw) {
 			return Target{}, errors.New("file URL requires an absolute path")
 		}
@@ -207,6 +205,14 @@ func validatePath(raw string, allowDots bool) (string, error) {
 		return "", errors.New("file path has surrounding whitespace")
 	}
 	return normalized, nil
+}
+
+// Markdown destinations and local file URLs can put a slash before a drive.
+func trimDrivePrefixSlash(value string) string {
+	if strings.HasPrefix(value, "/") && isDrive(value[1:]) {
+		return value[1:]
+	}
+	return value
 }
 
 func isDrive(value string) bool {

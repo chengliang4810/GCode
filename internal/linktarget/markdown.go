@@ -138,7 +138,8 @@ func normalizeDestination(value string) string {
 		destination, title = matches[1], matches[2]
 	}
 	normalized := strings.ReplaceAll(destination, `\`, "/")
-	if !isDrive(normalized) || len(normalized) < 3 || normalized[2] != '/' {
+	drivePath := trimDrivePrefixSlash(normalized)
+	if !isDrive(drivePath) || len(drivePath) < 3 || drivePath[2] != '/' {
 		return value
 	}
 	return prefix + "<" + normalized + ">" + title + suffix
