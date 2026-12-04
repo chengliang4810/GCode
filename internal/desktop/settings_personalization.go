@@ -71,14 +71,16 @@ func (a *App) saveGlobalAgentsDraft() {
 	})
 }
 
-func (a *App) personalizationSettings(c *ui.Context) {
+func (a *App) memorySettings(c *ui.Context) {
 	p := &a.state.Settings.Personalization
-	sectionTitle(c, tr(c, "Memory"))
 	a.settingsCard(c, func() {
 		a.settingsRow(c, "Auto memory", "Remember facts about you and your projects across sessions. Off until you turn it on.", func() {
 			a.settingsToggle(c, "Auto memory", &p.MemoryEnabled)
 		})
 	})
+}
+
+func (a *App) personalizationSettings(c *ui.Context) {
 	ui.Row(c.Key("agents-actions")).FillWidth().AlignItems(ui.Center).Children(func() {
 		sectionTitle(c, tr(c, "Global instructions"))
 	})

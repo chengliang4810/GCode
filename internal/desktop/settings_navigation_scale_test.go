@@ -87,3 +87,29 @@ func TestSettingsNavigationLabelsStayInRowsWhenScaled(t *testing.T) {
 		}
 	}
 }
+
+func TestSettingsNavigationMovesAutoMemoryToMemory(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		a := testApp(t, "default")
+		a.palette = design.Palette("gcode", dark)
+		sections := a.sections()
+		for i, section := range sections {
+			if section == "Personalization" && (i == 0 || sections[i-1] != "Memory") {
+				t.Fatal("Memory must appear directly above Personalization")
+			}
+		}
+		a.section = "Memory"
+		tt := ui.NewTester(func(c *ui.Context) {
+			c.SetTheme(a.palette.UI())
+			a.settingsView(c)
+		}, 480, 640)
+		if !tt.HasText("Auto memory") || tt.HasText("Global instructions") {
+			t.Fatal("Memory page did not show only the memory setting")
+		}
+		a.section = "Personalization"
+		tt.Frame()
+		if tt.HasText("Auto memory") || !tt.HasText("Global instructions") {
+			t.Fatal("Personalization should show global instructions without the memory setting")
+		}
+	}
+}

@@ -18,9 +18,9 @@ type settingOption struct{ value, label string }
 func (a *App) sections() []string {
 	s := []string{"General", "Team templates", "Appearance", "Notifications", "Devices", "Dynamic Island", "Shortcuts"}
 	if a.state.Runtime != nil {
-		s = append(s, "Model settings", "Virtual routes", "Marketplace", "Personalization", "Plugins", "Subagents", "Skills", "Commands", "Hooks", "MCP servers")
+		s = append(s, "Model settings", "Virtual routes", "Marketplace", "Memory", "Personalization", "Plugins", "Subagents", "Skills", "Commands", "Hooks", "MCP servers")
 	} else {
-		s = append(s, "Providers", "Virtual routes", "Personalization")
+		s = append(s, "Providers", "Virtual routes", "Memory", "Personalization")
 	}
 	if a.state.Capabilities.Cloud && a.state.User.SignedIn {
 		s = append(s, "Cloud", "Billing")
@@ -44,6 +44,8 @@ func settingsIcon(section string) string {
 		return "tuning"
 	case "Privacy":
 		return "key-minimalistic"
+	case "Memory":
+		return "floppy-disk"
 	case "Personalization":
 		return "magic-stick-3"
 	case "Notifications":
@@ -104,7 +106,7 @@ func (a *App) settingsNavigation(c *ui.Context) {
 		ui.Scroll(c.Key("settings-navigation")).Label(tr(c, "Settings navigation")).Grow(1).Gap(3).Children(func() {
 			for _, name := range a.sections() {
 				section := name
-				if name == "Providers" || name == "Personalization" || name == "Files" {
+				if name == "Providers" || name == "Memory" || name == "Files" {
 					ui.Spacer(c).Height(12)
 				}
 				active := a.section == section
@@ -166,6 +168,8 @@ func (a *App) settingsView(c *ui.Context) {
 				a.appearanceSettings(c)
 			case "Privacy":
 				a.privacySettings(c)
+			case "Memory":
+				a.memorySettings(c)
 			case "Personalization":
 				a.personalizationSettings(c)
 			case "Notifications":
