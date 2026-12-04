@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -63,5 +64,41 @@ func TestSubagentSideTranscriptIsReadOnlyAndPreservesMainDraft(t *testing.T) {
 	tt.Frame()
 	if _, ok := tt.Find("Message to " + child.Title); ok {
 		t.Fatal("reopening a child restored its composer")
+	}
+}
+
+func TestSubagentPromptWidensWithWorkspace(t *testing.T) {
+	app := testApp(t, "transcript")
+	app.selectSession("chat-0")
+	child := sideSession(t, app, "showcase-agent")
+	for i := range app.state.Sessions {
+		if app.state.Sessions[i].ID == child.ID {
+			app.state.Sessions[i].SubagentType = "Explore"
+		}
+	}
+	prompt := strings.TrimSpace(strings.Repeat("Check the fixture fields independently. ", 24))
+	app.state.Messages[child.ID] = []contracts.Message{{ID: "agent-prompt", SessionID: child.ID, Role: "user", Blocks: []contracts.Block{
+		{ID: "prompt", Kind: "text", Text: prompt},
+	}}}
+	stabilizeFixtureSnapshot(t, app, child.ID)
+	app.workspace.Update(app.state)
+	app.workspace.OpenSession(child.ID)
+	app.right = true
+	tt := ui.NewTester(app.View, 1320, 880)
+	position := func() float32 {
+		t.Helper()
+		bounds, ok := tt.Find("Expand message")
+		if !ok {
+			t.Fatal("missing agent prompt disclosure")
+		}
+		return bounds.X
+	}
+	docked := position()
+	if err := tt.Click("Expand workspace"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(300 * time.Millisecond)
+	if expanded := position(); docked-expanded < 200 {
+		t.Fatalf("long prompt did not use the additional workspace width: docked x=%v expanded x=%v", docked, expanded)
 	}
 }

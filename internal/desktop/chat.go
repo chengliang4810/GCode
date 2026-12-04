@@ -200,11 +200,7 @@ func (a *App) userMessageBubble(c *ui.Context, m contracts.Message) bool {
 	}
 	hovered := false
 	ui.Row(c).FillWidth().Justify(ui.End).Children(func() {
-		maxWidth := min(float32(a.state.Settings.Appearance.TranscriptWidth), a.chatWidth) * .8
-		if maxWidth <= 0 {
-			maxWidth = 590
-		}
-		root := ui.Column(c).MaxWidth(maxWidth).Padding(10, 16).Radius(16).Background(bubble).Gap(8)
+		root := ui.Column(c).MaxWidthPercent(80).Padding(10, 16).Radius(16).Background(bubble).Gap(8)
 		hovered = root.Hovered()
 		root.Children(func() {
 			for _, b := range m.Blocks {
