@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 
 	"gcode/internal/contracts"
@@ -94,10 +95,11 @@ func sessionIsReferenced(messages []contracts.Message, target string) bool {
 
 func pageSessionMessages(messages []contracts.Message, cursor string) (sessionReadPage, error) {
 	const maxMessages, maxRunes = 12, 6000
+	number, anchor := sessionReadCursor(cursor)
 	end := len(messages)
 	if cursor != "" {
-		end = slices.IndexFunc(messages, func(message contracts.Message) bool { return message.ID == cursor })
-		if end < 0 {
+		end = slices.IndexFunc(messages, func(message contracts.Message) bool { return message.ID == anchor })
+		if number == 0 || number > len(messages) || end < 0 {
 			return sessionReadPage{}, errors.New("ReadSession cursor is no longer available")
 		}
 	}
@@ -121,7 +123,7 @@ func pageSessionMessages(messages []contracts.Message, cursor string) (sessionRe
 			continue
 		}
 		if len(page.Messages) == maxMessages || (len(page.Messages) > 0 && len(value) > remaining) {
-			page.NextCursor = oldest
+			page.NextCursor = strconv.Itoa(number+1) + ":" + oldest
 			break
 		}
 		truncated := len(value) > remaining
@@ -132,4 +134,16 @@ func pageSessionMessages(messages []contracts.Message, cursor string) (sessionRe
 	}
 	slices.Reverse(page.Messages)
 	return page, nil
+}
+
+func sessionReadCursor(cursor string) (page int, anchor string) {
+	if cursor == "" {
+		return 1, ""
+	}
+	prefix, anchor, ok := strings.Cut(cursor, ":")
+	page, err := strconv.Atoi(prefix)
+	if !ok || err != nil || page < 2 || anchor == "" {
+		return 0, ""
+	}
+	return page, anchor
 }

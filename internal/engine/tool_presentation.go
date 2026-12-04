@@ -34,6 +34,8 @@ func toolPresentation(call model.Call, path string, started time.Time) contracts
 		RunID       string `json:"run_id"`
 		Question    string `json:"question"`
 		Objective   string `json:"objective"`
+		Cursor      string `json:"cursor"`
+		Title       string `json:"title"`
 	}
 	if json.Unmarshal([]byte(call.Arguments), &args) != nil {
 		if tool.Kind != contracts.ToolGoalCreate {
@@ -94,9 +96,18 @@ func toolPresentation(call model.Call, path string, started time.Time) contracts
 		// 运行编号不是名字，运行名由引擎按运行注册表补。
 		tool.Summary = firstName(args.Name, args.Question)
 	default:
-		tool.Summary = strings.TrimSpace(call.Name)
-		if tool.Kind == contracts.ToolExec && args.Description != "" {
-			tool.Summary = args.Description
+		switch call.Name {
+		case "ReadSession":
+			tool.SessionReadPage, _ = sessionReadCursor(args.Cursor)
+		case "TeamCreate":
+			tool.Summary = strings.TrimSpace(args.Name)
+		case "TeamTask":
+			tool.Summary = strings.TrimSpace(args.Title)
+		default:
+			tool.Summary = strings.TrimSpace(call.Name)
+			if tool.Kind == contracts.ToolExec && args.Description != "" {
+				tool.Summary = args.Description
+			}
 		}
 	}
 	return tool

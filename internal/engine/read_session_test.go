@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
@@ -44,7 +45,12 @@ func TestReadSessionRequiresReferenceAndPagesOlderMessages(t *testing.T) {
 		page.Messages[11].Text != "message 13" || page.NextCursor == "" || strings.Contains(output.Text, "private tool output") {
 		t.Fatalf("unexpected latest page: %+v", page)
 	}
-	output, err = tool.Execute(t.Context(), "", json.RawMessage(fmt.Sprintf(`{"sessionId":"target","cursor":%q}`, page.NextCursor)))
+	olderArgs := fmt.Sprintf(`{"sessionId":"target","cursor":%q}`, page.NextCursor)
+	olderCall := toolPresentation(model.Call{Name: "ReadSession", Arguments: olderArgs}, "", time.Time{})
+	if olderCall.SessionReadPage != 2 {
+		t.Fatalf("older page activity number = %d, want 2", olderCall.SessionReadPage)
+	}
+	output, err = tool.Execute(t.Context(), "", json.RawMessage(olderArgs))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,6 +100,9 @@ func TestReadSessionModelGetsMetadataBeforeItRequestsHistory(t *testing.T) {
 		for _, block := range message.Blocks {
 			if block.Tool != nil && block.Tool.Name == "ReadSession" {
 				foundTool = true
+				if block.Tool.SessionReadPage != 1 {
+					t.Errorf("initial activity page = %d, want 1", block.Tool.SessionReadPage)
+				}
 			}
 			if block.Kind == "text" && strings.Contains(block.Text, "Read complete.") {
 				foundReply = true

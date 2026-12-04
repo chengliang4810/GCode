@@ -160,6 +160,20 @@ func Title(block contracts.Block) (label, detail, glyph string, ok bool) {
 		return "Call tool", t.Summary, "widget", true
 	default:
 		switch t.Name {
+		case "ReadSession":
+			detail := ""
+			if t.SessionReadPage > 0 {
+				detail = fmt.Sprintf("#%d", t.SessionReadPage)
+			}
+			return "Read conversation", detail, "chat-round-line", true
+		case "TeamCreate":
+			return "Create team", CommandDescription(t), "bot", true
+		case "TeamTask":
+			return "Manage team task", CommandDescription(t), "checklist", true
+		case "SendMessage":
+			return "Send team message", "", "chat-round-line", true
+		case "TeamFinish":
+			return "Finish team", "", "bot", true
 		case "ContextStatus":
 			return "View context status", "", "widget", true
 		case "CompressContext":

@@ -18,6 +18,14 @@ func TestTitleNamesEveryToolKind(t *testing.T) {
 		glyph         string
 	}{
 		{
+			name: "read conversation page",
+			block: tool(contracts.ToolUnknown, func(t *contracts.ToolCall) {
+				t.Name = "ReadSession"
+				t.SessionReadPage = 2
+			}),
+			label: "Read conversation", detail: "#2", glyph: "chat-round-line",
+		},
+		{
 			// 命令带描述时，描述就是那一行：命令本身在展开体里。
 			name:  "exec with a description",
 			block: tool(contracts.ToolExec, func(t *contracts.ToolCall) { t.Summary = "check the working tree"; t.Command = "git status" }),

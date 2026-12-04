@@ -7,6 +7,7 @@ import (
 	"gcode/internal/agent"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	"gcode/internal/transcript"
 )
 
 func TestToolPresentationDecodesReadableFieldsAndPreservesArguments(t *testing.T) {
@@ -27,6 +28,8 @@ func TestToolPresentationDecodesReadableFieldsAndPreservesArguments(t *testing.T
 		{"create goal", "goal_create", `{"objective":"  Verify the login fix\nRun the regression tests.  ","token_budget":5000}`, "", "Verify the login fix Run the regression tests."},
 		{"invalid create goal", "goal_create", `{"objective":`, "", ""},
 		{"agent", "Agent", `{"description":"Inspect layout","prompt":"Check the controls"}`, "Check the controls", "Inspect layout"},
+		{"create team", "TeamCreate", `{"name":"Review team"}`, "", "Review team"},
+		{"team task", "TeamTask", `{"title":"Inspect layout","task_id":"internal-id"}`, "", "Inspect layout"},
 		{"fetch", "WebFetch", `{"url":"https://example.test/docs"}`, "", "https://example.test/docs"},
 		{"web", "WebSearch", `{"query":"Go documentation"}`, "", "Go documentation"},
 		{"mcp", "mcp__files__read_text", `{"path":"README.md"}`, "", "files: read_text"},
@@ -58,6 +61,18 @@ func TestBuiltinToolInventoryHasReadableCategories(t *testing.T) {
 	for _, name := range []string{"Skill", "Agent", "goal_read"} {
 		if toolKind(name) == contracts.ToolUnknown {
 			t.Errorf("host tool %s has no presentation category", name)
+		}
+	}
+}
+
+func TestHostToolInventoryHasReadableTitles(t *testing.T) {
+	names := []string{"ReadSession", "ContextStatus", "CompressContext", "SearchContext", "DecompressContext"}
+	names = append(names, teamToolNames...)
+	for _, name := range names {
+		call := toolPresentation(model.Call{Name: name, Arguments: "{}"}, "", time.Time{})
+		label, _, _, ok := transcript.Title(contracts.Block{Tool: &call})
+		if !ok || label == "" || label == "Tool" || label == name {
+			t.Errorf("host tool %s has no readable title: %q", name, label)
 		}
 	}
 }
