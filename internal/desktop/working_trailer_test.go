@@ -407,7 +407,9 @@ func TestToolPhaseLabelUsesToolActivity(t *testing.T) {
 		{contracts.ToolCall{Kind: contracts.ToolWebSearch, Summary: "Go release notes"}, "Search web Go release notes"},
 		{contracts.ToolCall{Kind: contracts.ToolDirectory, Path: "docs"}, "List directory docs"},
 		{contracts.ToolCall{Kind: contracts.ToolAgent, Summary: "Review tests"}, "Start agent Review tests"},
-		{contracts.ToolCall{Kind: contracts.ToolTodo, Args: `{"todos":[]}`}, "Todo"},
+		{contracts.ToolCall{Kind: contracts.ToolSearch, Summary: "TODO"}, "Search file contents TODO"},
+		{contracts.ToolCall{Kind: contracts.ToolGlob, Summary: "**/*.go"}, "Find files **/*.go"},
+		{contracts.ToolCall{Kind: contracts.ToolTodo, Args: `{"todos":[]}`}, "Update todos"},
 		{contracts.ToolCall{Kind: contracts.ToolUnknown, Name: "CustomTool"}, "Tool CustomTool"},
 	} {
 		if got := toolPhaseLabel(nil, &tt.tool, nil, ""); got != tt.want {

@@ -42,7 +42,7 @@ func TestTaskOutputDetailShowsTaskAndOutputInsteadOfJSON(t *testing.T) {
 					}, width, 400)
 					label, status, exit := "Read task output", "Task status: Completed", "Exit code: 0"
 					if language == "zh-CN" {
-						label, status, exit = "读取任务结果", "任务状态：已完成", "退出码：0"
+						label, status, exit = "读取任务输出", "任务状态：已完成", "退出码：0"
 					}
 					if err := tt.Click(label + ": Verify desktop controls"); err != nil {
 						t.Fatal(err)

@@ -131,9 +131,9 @@ func Title(block contracts.Block) (label, detail, glyph string, ok bool) {
 	case contracts.ToolApplyPatch:
 		return "Patch", firstNonempty(t.Path, "workspace"), "document", true
 	case contracts.ToolSearch:
-		return "Search", firstNonempty(t.Summary, t.Path), "magnifer", true
+		return "Search file contents", firstNonempty(t.Summary, t.Path), "magnifer", true
 	case contracts.ToolGlob:
-		return "Glob", firstNonempty(t.Summary, t.Path), "folder-with-files", true
+		return "Find files", firstNonempty(t.Summary, t.Path), "folder-with-files", true
 	case contracts.ToolDirectory:
 		return "List directory", firstNonempty(t.Summary, t.Path), "folder-with-files", true
 	case contracts.ToolWebFetch:
@@ -141,7 +141,7 @@ func Title(block contracts.Block) (label, detail, glyph string, ok bool) {
 	case contracts.ToolWebSearch:
 		return "Search web", t.Summary, "global", true
 	case contracts.ToolTodo:
-		return "Todo", firstNonempty(t.Summary, t.Args), "checklist", true
+		return "Update todos", firstNonempty(t.Summary, t.Args), "checklist", true
 	case contracts.ToolTaskOutput:
 		// 行里读给用户看的是任务名或命令行；任务编号是数据，不是描述。
 		return "Read task output", firstNonempty(t.Summary, t.Command), "terminal", true

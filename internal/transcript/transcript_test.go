@@ -57,6 +57,7 @@ func TestTitleNamesEveryToolKind(t *testing.T) {
 		name          string
 		block         contracts.Block
 		label, detail string
+		zhLabel       string
 		glyph         string
 	}{
 		{
@@ -101,12 +102,12 @@ func TestTitleNamesEveryToolKind(t *testing.T) {
 		{
 			name:  "search",
 			block: tool(contracts.ToolSearch, func(t *contracts.ToolCall) { t.Summary = "TODO" }),
-			label: "Search", detail: "TODO", glyph: "magnifer",
+			label: "Search file contents", detail: "TODO", glyph: "magnifer", zhLabel: "搜索内容",
 		},
 		{
 			name:  "glob",
 			block: tool(contracts.ToolGlob, func(t *contracts.ToolCall) { t.Summary = "**/*.go" }),
-			label: "Glob", detail: "**/*.go", glyph: "folder-with-files",
+			label: "Find files", detail: "**/*.go", glyph: "folder-with-files", zhLabel: "查找文件",
 		},
 		{
 			name:  "directory",
@@ -126,12 +127,12 @@ func TestTitleNamesEveryToolKind(t *testing.T) {
 		{
 			name:  "todo",
 			block: tool(contracts.ToolTodo, func(t *contracts.ToolCall) { t.Summary = "3 of 5" }),
-			label: "Todo", detail: "3 of 5", glyph: "checklist",
+			label: "Update todos", detail: "3 of 5", glyph: "checklist", zhLabel: "更新待办",
 		},
 		{
 			name:  "task output",
 			block: tool(contracts.ToolTaskOutput, func(t *contracts.ToolCall) { t.Summary = "build"; t.TaskID = "task_1" }),
-			label: "Read task output", detail: "build", glyph: "terminal",
+			label: "Read task output", detail: "build", glyph: "terminal", zhLabel: "读取任务输出",
 		},
 		{
 			name:  "task stop",
@@ -188,6 +189,9 @@ func TestTitleNamesEveryToolKind(t *testing.T) {
 			}
 			if label != tc.label || detail != tc.detail || glyph != tc.glyph {
 				t.Fatalf("= %q, %q, %q; want %q, %q, %q", label, detail, glyph, tc.label, tc.detail, tc.glyph)
+			}
+			if got := i18n.In(i18n.Chinese, label); tc.zhLabel != "" && got != tc.zhLabel {
+				t.Fatalf("Chinese label = %q, want %q", got, tc.zhLabel)
 			}
 		})
 	}

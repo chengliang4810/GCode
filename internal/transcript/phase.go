@@ -103,12 +103,6 @@ func toolPhaseText(tool *contracts.ToolCall, edited int, root string, translate 
 		return fmt.Sprintf(translate("Reading %s"), phaseTarget(target))
 	case contracts.ToolEditFile, contracts.ToolWriteFile, contracts.ToolApplyPatch:
 		return fmt.Sprintf(translate("Editing %d files"), edited)
-	case contracts.ToolSearch, contracts.ToolGlob:
-		target := tool.Summary
-		if target == "" {
-			target = tool.Path
-		}
-		return fmt.Sprintf(translate("Searching %s"), phaseTarget(target))
 	default:
 		label, detail, _, known := Title(contracts.Block{Tool: tool})
 		if !known {
