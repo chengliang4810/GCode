@@ -1,0 +1,13 @@
+{
+  "mobile": {
+    "id": "gcodeAndroidUpdate",
+    "android": {
+      "sources": ["android/*.kt"],
+      "class": "GCodeAndroidUpdatePlugin",
+      "permissions": ["REQUEST_INSTALL_PACKAGES"],
+      "application": [
+        "<provider android:name=\"dev.mygo.GCodeUpdateProvider\" android:authorities=\"${applicationId}.gcode-updates\" android:exported=\"false\" android:grantUriPermissions=\"true\" />"
+      ]
+    }
+  }
+}

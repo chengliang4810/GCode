@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"testing"
 	"time"
 
@@ -12,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"gcode/internal/i18n"
+	"gcode/internal/mobileupdate"
 )
 
 func TestPhoneAboutChecksForUpdates(t *testing.T) {
@@ -25,8 +25,18 @@ func TestPhoneAboutChecksForUpdates(t *testing.T) {
 					a.screen, a.language = screenSettings, language
 					started, finish := make(chan struct{}, 1), make(chan struct{})
 					pending := make(chan func(), 1)
+					downloaded := make(chan string, 2)
+					install := make(chan string, 2)
 					a.phone.updates = phoneUpdateUI{
 						lifetime: t.Context(), dispatch: func(fn func()) { pending <- fn },
+						download: func(_ context.Context, address, version string) error {
+							downloaded <- address + "#" + version
+							return nil
+						},
+						install: func(_ context.Context, version string) error {
+							install <- version
+							return mobileupdate.ErrInstallPermission
+						},
 						check: func(ctx context.Context) (phoneUpdateRelease, error) {
 							started <- struct{}{}
 							select {
@@ -85,8 +95,28 @@ func TestPhoneAboutChecksForUpdates(t *testing.T) {
 					if err := tt.Click(a.t("Download")); err != nil {
 						t.Fatal(err)
 					}
-					if !slices.Equal(tt.OpenedURLs(), []string{installer}) {
-						t.Fatalf("URL actions = %v, want APK URL in system browser", tt.OpenedURLs())
+					for _, label := range []string{a.t("Download"), a.t("Install update")} {
+						if label == a.t("Install update") {
+							if err := tt.Click(label); err != nil {
+								t.Fatal(err)
+							}
+						}
+						select {
+						case apply := <-pending:
+							apply()
+						case <-time.After(3 * time.Second):
+							t.Fatal("installer result did not reach the UI")
+						}
+						if got := <-install; got != "0.0.11-beta" {
+							t.Fatalf("install version = %q", got)
+						}
+						tt.Frame()
+						if !tt.HasText(a.t("Allow GCode to install apps, then try again.")) {
+							t.Fatal("missing installation permission feedback")
+						}
+					}
+					if len(tt.OpenedURLs()) != 0 || len(downloaded) != 1 || <-downloaded != installer+"#0.0.11-beta" {
+						t.Fatal("installation retry must reuse the downloaded APK without opening a browser")
 					}
 				})
 			}
