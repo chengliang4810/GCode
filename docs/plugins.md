@@ -174,3 +174,11 @@ macOS 原生真实核心测试 `TestDesktopLocalPluginManagement` 与
 未隔离的整体验证曾出现用量页断言失败，随后被尚未同步完的 `Snapshot(ctx, ...sessionIDs)`
 测试服务实现阻塞编译。插件测试服务已同步当前接口，其余调用方留给该项工作处理；
 当前工作树集成回归仍待接口变更完成后重跑，不能用稳定快照通过代替。
+
+## GitHub 下载
+
+GCode 拉取 GitHub HTTPS 插件仓库及请求公开 GitHub 下载资源时，按顺序尝试
+`gh-proxy.com`、`ghfast.top`、`down.clashparty.org`、`download.mihomo.party`，
+失败后请求原始地址。第三方服务会看到请求的仓库或文件地址。Git 加速请求不读取
+用户 Git 凭据配置，携带凭据或自定义头的 HTTP 请求直接访问原始地址。桌面更新器
+共用这组加速服务，连接优先读取系统代理，取不到系统代理时再读取环境变量。

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"gcode/internal/appinfo"
+	"gcode/internal/githubaccess"
 	"gcode/internal/processutil"
 )
 
@@ -675,7 +676,7 @@ func materialize(ctx context.Context, source Source, target string, headers map[
 		for k, v := range headers {
 			req.Header.Set(k, v)
 		}
-		response, err := (&http.Client{Timeout: 90 * time.Second}).Do(req)
+		response, err := (&http.Client{Timeout: 90 * time.Second, Transport: githubaccess.Transport()}).Do(req)
 		if err != nil {
 			return "", err
 		}

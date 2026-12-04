@@ -12,6 +12,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"gcode/internal/githubaccess"
 )
 
 // ExportGitSource fetches one fixed commit without checking out OS symlinks.
@@ -64,7 +66,7 @@ func ExportGitSource(ctx context.Context, source Source, target string) (tree So
 	if _, err := git(ctx, repository, "remote", "add", "origin", address); err != nil {
 		return SourceTree{}, "", err
 	}
-	if _, err := git(ctx, repository, "fetch", "--depth=1", "--filter=blob:none", "--no-tags", "origin", ref); err != nil {
+	if err := fetchGitSource(ctx, repository, address, ref, source.SHA); err != nil {
 		return SourceTree{}, "", err
 	}
 	commit, err = git(ctx, repository, "rev-parse", "--verify", "FETCH_HEAD^{commit}")
@@ -116,6 +118,41 @@ func ExportGitSource(ctx context.Context, source Source, target string) (tree So
 		return SourceTree{}, "", fmt.Errorf("Git source archive failed: %w: %s", waitErr, stderr.text)
 	}
 	return tree, commit, nil
+}
+
+func fetchGitSource(ctx context.Context, repository, address, ref, pinnedSHA string) error {
+	for _, mirror := range githubaccess.GitMirrors(address) {
+		attempt, cancel := context.WithTimeout(ctx, 12*time.Second)
+		cmd := gitCommand(attempt, "-C", repository, "-c", "credential.helper=", "-c", "http.followRedirects=false",
+			"fetch", "--depth=1", "--no-tags", mirror, ref)
+		// Keep credentials, URL rewrites and extra headers out of public mirrors.
+		env := cmd.Env[:0]
+		for _, entry := range cmd.Env {
+			key, _, _ := strings.Cut(entry, "=")
+			key = strings.ToUpper(key)
+			if !strings.HasPrefix(key, "GIT_CONFIG") && key != "HOME" && key != "USERPROFILE" && key != "NETRC" {
+				env = append(env, entry)
+			}
+		}
+		cmd.Env = append(env, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull, "HOME="+repository, "USERPROFILE="+repository, "NETRC="+os.DevNull)
+		err := cmd.Run()
+		if err == nil && pinnedSHA != "" {
+			commit, verifyErr := git(attempt, repository, "rev-parse", "--verify", "FETCH_HEAD^{commit}")
+			if verifyErr != nil || !strings.EqualFold(commit, pinnedSHA) {
+				cancel()
+				continue
+			}
+		}
+		cancel()
+		if err == nil {
+			return nil
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+	}
+	_, err := git(ctx, repository, "fetch", "--depth=1", "--filter=blob:none", "--no-tags", "origin", ref)
+	return err
 }
 
 type archiveErrorOutput struct{ text string }

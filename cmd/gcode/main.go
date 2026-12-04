@@ -23,6 +23,7 @@ import (
 	"gcode/internal/design"
 	"gcode/internal/desktop"
 	"gcode/internal/engine"
+	"gcode/internal/githubaccess"
 	"gcode/internal/i18n"
 	"gcode/internal/mock"
 	"gcode/internal/storage"
@@ -48,6 +49,7 @@ func enforceSingleInstance(scenario string, headless bool) bool {
 }
 
 func main() {
+	mygo.Updater.SetHTTPClient(githubaccess.Client())
 	scenario := flag.String("scenario", "", "Deterministic data scenario (default, empty, loading, live, transcript, questions, permissions, showcase, offline, error, stress)")
 	route := flag.String("route", "chat", "Initial route: chat, chat/<id>, settings/<section>, trajectory/<id>")
 	stateDir := flag.String("data-dir", "", "Fixed configuration/profile directory; runtime root is selected in settings; scenarios default to memory")
