@@ -76,6 +76,7 @@ func (a *App) pluginOperations(c *ui.Context) {
 			"plugins.source.remove":      "Remove marketplace", "plugins.install": "Install",
 			"plugins.update": "Update", "plugins.uninstall": "Uninstall",
 			"plugins.enable": "Enable", "plugins.disable": "Disable", "plugins.configure": "Configure",
+			"plugins.component.toggle": "Toggle plugin component",
 		}
 		stateLabel := "Running"
 		if operation.Error != "" {
@@ -99,8 +100,17 @@ func (a *App) pluginOperations(c *ui.Context) {
 
 func pluginBusy(state contracts.PluginState, id string) bool {
 	for _, operation := range state.Operations {
-		if operation.State == "running" && operation.TargetID == id {
+		if operation.State != "running" {
+			continue
+		}
+		if operation.TargetID == id {
 			return true
+		}
+		if operation.Kind == "plugins.component.toggle" {
+			owner, _, _ := strings.Cut(operation.TargetID, "/")
+			if owner == id {
+				return true
+			}
 		}
 	}
 	return false

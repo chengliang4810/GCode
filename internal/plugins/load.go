@@ -47,7 +47,7 @@ func LoadWithManifest(root string, fallback Manifest, source Source) (Bundle, er
 		var fields map[string]json.RawMessage
 		_ = json.Unmarshal(data, &fields)
 		known := map[string]bool{}
-		for _, k := range strings.Fields("$schema name displayName version description author homepage repository license keywords defaultEnabled dependencies commands skills agents hooks mcpServers lspServers outputStyles settings userConfig channels metadata experimental") {
+		for _, k := range strings.Fields("$schema name displayName version description author homepage repository license keywords defaultEnabled dependencies commands skills agents instructions hooks mcpServers lspServers outputStyles settings userConfig channels metadata experimental") {
 			known[k] = true
 		}
 		manifest.Unknown = map[string]json.RawMessage{}
@@ -88,6 +88,11 @@ func LoadWithManifest(root string, fallback Manifest, source Source) (Bundle, er
 	} {
 		if err := b.loadMarkdown(spec.kind, spec.raw, spec.add, spec.dst); err != nil {
 			return Bundle{}, err
+		}
+	}
+	if len(manifest.Instructions) != 0 {
+		if err := b.loadMarkdown("instructions", manifest.Instructions, false, &b.Instructions); err != nil {
+			return Bundle{}, fmt.Errorf("instructions: %w", err)
 		}
 	}
 	hookSpec := manifest.Hooks
@@ -160,7 +165,7 @@ func supplementManifest(m, entry Manifest) Manifest {
 		extra json.RawMessage
 	}{
 		{&m.Commands, entry.Commands}, {&m.Skills, entry.Skills}, {&m.Agents, entry.Agents},
-		{&m.MCPServers, entry.MCPServers},
+		{&m.MCPServers, entry.MCPServers}, {&m.Instructions, entry.Instructions},
 		{&m.LSPServers, entry.LSPServers}, {&m.OutputStyles, entry.OutputStyles},
 	} {
 		if len(field.extra) == 0 {

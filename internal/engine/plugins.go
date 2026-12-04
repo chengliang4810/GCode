@@ -62,14 +62,17 @@ func publicPluginSource(source plugins.Source) string {
 	return address
 }
 
-func bundleComponents(b plugins.Bundle) []string {
+func bundleComponents(b plugins.Bundle, managed []contracts.PluginComponent) []string {
+	kinds := map[string]bool{}
+	for _, component := range managed {
+		kinds[component.Kind] = true
+	}
+	kinds["lsp"] = len(b.LSPServers) != 0
+	kinds["output-styles"] = len(b.OutputStyles) != 0
 	var result []string
-	for _, c := range []struct {
-		name string
-		n    int
-	}{{"skills", len(b.Skills)}, {"commands", len(b.Commands)}, {"agents", len(b.Agents)}, {"hooks", len(b.Hooks)}, {"mcp", len(b.MCPServers)}, {"lsp", len(b.LSPServers)}, {"output-styles", len(b.OutputStyles)}} {
-		if c.n != 0 {
-			result = append(result, c.name)
+	for _, kind := range []string{"skills", "commands", "agents", "hooks", "mcp", "instructions", "lsp", "output-styles"} {
+		if kinds[kind] {
+			result = append(result, kind)
 		}
 	}
 	return result
@@ -77,7 +80,7 @@ func bundleComponents(b plugins.Bundle) []string {
 
 func bundleComponentWarnings(b plugins.Bundle) []string {
 	var result []string
-	for _, components := range [][]plugins.MarkdownComponent{b.Skills, b.Commands, b.Agents, b.OutputStyles} {
+	for _, components := range [][]plugins.MarkdownComponent{b.Skills, b.Commands, b.Agents, b.Instructions, b.OutputStyles} {
 		for _, component := range components {
 			for _, warning := range component.Warnings {
 				result = append(result, component.Name+": "+warning)
@@ -122,7 +125,8 @@ func (e *Engine) pluginProjection() contracts.PluginState {
 			item.Issues = append(item.Issues, contracts.PluginIssue{Message: err.Error()})
 		} else {
 			item.Name = bundle.Manifest.Name
-			item.Components = bundleComponents(bundle)
+			item.ManagedComponents = bundle.ManagedComponents()
+			item.Components = bundleComponents(bundle, item.ManagedComponents)
 			for _, warning := range bundleComponentWarnings(bundle) {
 				item.Issues = append(item.Issues, contracts.PluginIssue{Message: warning})
 			}
@@ -152,6 +156,10 @@ func (e *Engine) pluginProjection() contracts.PluginState {
 		result.Installed = append(result.Installed, item)
 	}
 	return result
+}
+
+func (e *Engine) pluginComponentAvailable(componentID string) bool {
+	return componentID == "" || e.plugins != nil && e.plugins.RuntimeComponentEnabled(componentID)
 }
 
 func (e *Engine) installedPluginLocked(target string) (plugins.Installation, error) {
@@ -206,7 +214,24 @@ func (e *Engine) startPluginOperationLocked(command contracts.Command) error {
 		return errors.New("at most eight plugin operations can be pending")
 	}
 	var install plugins.Installation
-	if strings.HasPrefix(command.Kind, "plugins.") && !strings.HasPrefix(command.Kind, "plugins.source.") && command.Kind != "plugins.install" {
+	target := command.ID
+	if command.Plugin != nil && command.Plugin.Install != nil {
+		target = command.Plugin.Install.Name + "@" + command.Plugin.Install.Marketplace
+	}
+	owner := target
+	switch {
+	case command.Kind == "plugins.component.toggle":
+		owner, _, _ = strings.Cut(target, "/")
+		known := slices.ContainsFunc(e.state.Plugins.Installed, func(item contracts.InstalledPlugin) bool {
+			return item.ID == owner && slices.ContainsFunc(item.ManagedComponents, func(component contracts.PluginComponent) bool {
+				return component.ID == target
+			})
+		})
+		if !known {
+			return errors.New("installed plugin component not found")
+		}
+	case strings.HasPrefix(command.Kind, "plugins.source."), command.Kind == "plugins.install":
+	default:
 		var err error
 		install, err = e.installedPluginLocked(command.ID)
 		if err != nil {
@@ -220,17 +245,19 @@ func (e *Engine) startPluginOperationLocked(command contracts.Command) error {
 		if op.Kind == "plugins.source.refresh-all" && command.Kind == op.Kind {
 			return errors.New("marketplace refresh is already running")
 		}
-		if op.TargetID == command.ID && command.ID != "" {
+		operationOwner := op.TargetID
+		if op.Kind == "plugins.component.toggle" {
+			operationOwner, _, _ = strings.Cut(operationOwner, "/")
+		}
+		sameComponent := op.TargetID == target
+		wholePluginOperation := op.Kind != "plugins.component.toggle" || command.Kind != "plugins.component.toggle"
+		if operationOwner == owner && owner != "" && (sameComponent || wholePluginOperation) {
 			return errors.New("a plugin operation for this target is already running")
 		}
 	}
 	operationID := command.RequestID
 	if operationID == "" {
 		operationID = id("plugin-operation")
-	}
-	target := command.ID
-	if command.Plugin != nil && command.Plugin.Install != nil {
-		target = command.Plugin.Install.Name + "@" + command.Plugin.Install.Marketplace
 	}
 	if command.Kind == "plugins.configure" {
 		next := map[string]map[string]string{}
@@ -289,6 +316,8 @@ func (e *Engine) startPluginOperationLocked(command contracts.Command) error {
 			_, err = e.plugins.Install(ctx, i.Marketplace, i.Name)
 		case "plugins.enable", "plugins.disable":
 			err = e.plugins.SetEnabled(ctx, install.ID, command.Kind == "plugins.enable")
+		case "plugins.component.toggle":
+			err = e.plugins.SetComponentEnabled(ctx, command.ID, command.Enabled)
 		case "plugins.update":
 			if _, err = e.plugins.Refresh(ctx, install.SourceID); err == nil {
 				_, err = e.plugins.Update(ctx, install.ID)

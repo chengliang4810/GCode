@@ -78,6 +78,7 @@ type Manifest struct {
 	Commands       json.RawMessage             `json:"commands,omitempty"`
 	Skills         json.RawMessage             `json:"skills,omitempty"`
 	Agents         json.RawMessage             `json:"agents,omitempty"`
+	Instructions   json.RawMessage             `json:"instructions,omitempty"`
 	Hooks          json.RawMessage             `json:"hooks,omitempty"`
 	MCPServers     json.RawMessage             `json:"mcpServers,omitempty"`
 	LSPServers     json.RawMessage             `json:"lspServers,omitempty"`
@@ -152,20 +153,21 @@ type Catalog struct {
 }
 
 type Installation struct {
-	ID            string    `json:"id"`
-	Name          string    `json:"name"`
-	Marketplace   string    `json:"marketplace"`
-	SourceID      string    `json:"sourceId"`
-	Version       string    `json:"version,omitempty"`
-	Commit        string    `json:"commit,omitempty"`
-	Path          string    `json:"path"`
-	Enabled       bool      `json:"enabled"`
-	InstalledAt   time.Time `json:"installedAt"`
-	UpdatedAt     time.Time `json:"updatedAt"`
-	Manifest      Manifest  `json:"manifest"`
-	EntryManifest Manifest  `json:"entryManifest,omitempty"`
-	Source        Source    `json:"source"`
-	Issues        []Issue   `json:"issues,omitempty"`
+	ID                 string          `json:"id"`
+	Name               string          `json:"name"`
+	Marketplace        string          `json:"marketplace"`
+	SourceID           string          `json:"sourceId"`
+	Version            string          `json:"version,omitempty"`
+	Commit             string          `json:"commit,omitempty"`
+	Path               string          `json:"path"`
+	Enabled            bool            `json:"enabled"`
+	DisabledComponents map[string]bool `json:"disabledComponents,omitempty"`
+	InstalledAt        time.Time       `json:"installedAt"`
+	UpdatedAt          time.Time       `json:"updatedAt"`
+	Manifest           Manifest        `json:"manifest"`
+	EntryManifest      Manifest        `json:"entryManifest,omitempty"`
+	Source             Source          `json:"source"`
+	Issues             []Issue         `json:"issues,omitempty"`
 }
 
 type Issue struct {
@@ -279,8 +281,9 @@ func (h Hook) MarshalJSON() ([]byte, error) {
 }
 
 type HookMatcher struct {
-	Matcher string `json:"matcher,omitempty" yaml:"matcher,omitempty"`
-	Hooks   []Hook `json:"hooks" yaml:"hooks"`
+	Matcher      string   `json:"matcher,omitempty" yaml:"matcher,omitempty"`
+	Hooks        []Hook   `json:"hooks" yaml:"hooks"`
+	ComponentIDs []string `json:"-" yaml:"-"`
 }
 
 type MCPServer struct {
@@ -318,6 +321,7 @@ type Bundle struct {
 	Skills       []MarkdownComponent      `json:"skills"`
 	Commands     []MarkdownComponent      `json:"commands"`
 	Agents       []MarkdownComponent      `json:"agents"`
+	Instructions []MarkdownComponent      `json:"instructions,omitempty"`
 	OutputStyles []MarkdownComponent      `json:"outputStyles"`
 	Hooks        map[string][]HookMatcher `json:"hooks"`
 	MCPServers   map[string]MCPServer     `json:"mcpServers"`

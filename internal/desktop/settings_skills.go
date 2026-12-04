@@ -85,6 +85,7 @@ func (a *App) skillSettings(c *ui.Context) {
 	if found == 0 && query == "" {
 		ui.Text(c, tr(c, "No GCode skills")).TextColor(a.palette.Muted)
 	}
+	found += a.pluginComponentSettings(c, "skills", query)
 	found += a.globalResourceSettings(c, query, a.state.UserResources.GlobalSkills, globalSkillLabels)
 	if found == 0 && query != "" {
 		ui.Text(c, tr(c, "No skills")).TextColor(a.palette.Muted)

@@ -297,6 +297,9 @@ func (e *Engine) startRunWithModelLocked(
 	child *subagentExecution,
 	accepted *taskModel,
 ) error {
+	if child != nil && !e.pluginComponentAvailable(child.profile.PluginComponentID) {
+		return errors.New("plugin subagent is disabled or no longer installed")
+	}
 	if err := e.ensureSessionDataLocked(session.ID); err != nil {
 		return err
 	}
@@ -508,7 +511,7 @@ func (e *Engine) startRunWithModelLocked(
 		var bundles []plugins.Bundle
 		var resourcesErr error
 		if child != nil {
-			bundles = child.plugins
+			bundles = e.plugins.RefreshRuntimeBundles(child.plugins)
 		} else {
 			bundles, resourcesErr = e.plugins.Bundles()
 		}
@@ -612,7 +615,10 @@ func (e *Engine) startRunWithModelLocked(
 		}()
 		if child == nil || !contracts.IsReadOnlySubagent(child.profile.ID) {
 			for _, config := range resources.mcp {
-				client, connectErr := connectMCP(runCtx, mcpProcessEnvironment(config, processEnv), session.CWD)
+				if !e.pluginComponentAvailable(config.componentID) {
+					continue
+				}
+				client, connectErr := connectMCP(runCtx, mcpProcessEnvironment(config.Config, processEnv), session.CWD)
 				if connectErr == nil {
 					var remote []mcp.RemoteTool
 					listCtx, finish := context.WithTimeout(runCtx, 20*time.Second)
@@ -622,7 +628,7 @@ func (e *Engine) startRunWithModelLocked(
 					if connectErr == nil {
 						pluginClients = append(pluginClients, client)
 						for _, tool := range remote {
-							tools = append(tools, tool)
+							tools = append(tools, e.pluginMCPTool(tool, config))
 						}
 					} else {
 						_ = client.Close()
@@ -734,7 +740,7 @@ func (e *Engine) startRunWithModelLocked(
 			if activeSkills[skill.name] {
 				return nil, nil
 			}
-			rules := componentHooks(skill.name, skill.component.Metadata.Hooks, skill.bundle, skill.data, skill.config, "skill")
+			rules := skill.hookRules()
 			cleanup, err := hooks.PushRules(rules)
 			if err != nil {
 				return nil, err

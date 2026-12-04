@@ -69,6 +69,7 @@ func (a *App) hookSettings(c *ui.Context) {
 			a.confirmSettingsRemoval("hook", hook.ID, title)
 		}, nil)
 	}
+	found += a.pluginComponentSettings(c, "hooks", query)
 	if found == 0 {
 		ui.Text(c, tr(c, "No hooks")).TextColor(a.palette.Muted)
 	}

@@ -44,17 +44,28 @@ type PluginCatalogItem struct {
 }
 
 type InstalledPlugin struct {
-	ID          string              `json:"id"`
-	CatalogID   string              `json:"catalogId"`
-	Name        string              `json:"name"`
-	Marketplace string              `json:"marketplace"`
-	Version     string              `json:"version,omitempty"`
-	Commit      string              `json:"commit,omitempty"`
-	Enabled     bool                `json:"enabled"`
-	Path        string              `json:"path"`
-	Components  []string            `json:"components"`
-	Issues      []PluginIssue       `json:"issues"`
-	Config      []PluginConfigField `json:"config"`
+	ID                string              `json:"id"`
+	CatalogID         string              `json:"catalogId"`
+	Name              string              `json:"name"`
+	Marketplace       string              `json:"marketplace"`
+	Version           string              `json:"version,omitempty"`
+	Commit            string              `json:"commit,omitempty"`
+	Enabled           bool                `json:"enabled"`
+	Path              string              `json:"path"`
+	Components        []string            `json:"components"`
+	ManagedComponents []PluginComponent   `json:"managedComponents"`
+	Issues            []PluginIssue       `json:"issues"`
+	Config            []PluginConfigField `json:"config"`
+}
+
+// PluginComponent is the display metadata and saved preference for an installed component.
+// The parent plugin's Enabled flag takes precedence over Disabled.
+type PluginComponent struct {
+	ID          string `json:"id"`
+	Kind        string `json:"kind"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Disabled    bool   `json:"disabled"`
 }
 
 // PluginIssue retains the location separately so clients can translate the
@@ -122,6 +133,7 @@ func (s PluginState) Clone() PluginState {
 	s.Installed = slices.Clone(s.Installed)
 	for i := range s.Installed {
 		s.Installed[i].Components = slices.Clone(s.Installed[i].Components)
+		s.Installed[i].ManagedComponents = slices.Clone(s.Installed[i].ManagedComponents)
 		s.Installed[i].Issues = slices.Clone(s.Installed[i].Issues)
 		s.Installed[i].Config = slices.Clone(s.Installed[i].Config)
 		for j := range s.Installed[i].Config {
@@ -182,6 +194,10 @@ func (c Command) validatePlugins() error {
 		if c.ID == "" || c.Plugin == nil || c.Plugin.Configuration == nil ||
 			c.Plugin.Install != nil || c.Plugin.Marketplace != nil {
 			return errors.New("a plugin ID and configuration values are required")
+		}
+	case "plugins.component.toggle":
+		if strings.TrimSpace(c.ID) == "" || c.Plugin != nil {
+			return errors.New("a plugin component ID without a payload is required")
 		}
 	case "plugins.source.remove", "plugins.source.refresh", "plugins.enable", "plugins.disable", "plugins.update", "plugins.uninstall":
 		if c.ID == "" || c.Plugin != nil {

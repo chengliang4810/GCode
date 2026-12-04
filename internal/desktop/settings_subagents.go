@@ -121,6 +121,7 @@ func (a *App) subagentSettings(c *ui.Context) {
 			})
 		})
 	}
+	found += a.pluginComponentSettings(c, "agents", query)
 	found += a.globalResourceSettings(c, query, a.state.UserResources.GlobalAgents, globalAgentLabels)
 	if query != "" && found == 0 {
 		ui.Text(c, tr(c, "No matching subagents")).TextColor(a.palette.Muted)

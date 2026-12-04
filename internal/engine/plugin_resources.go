@@ -25,25 +25,50 @@ import (
 )
 
 type runtimeSkill struct {
-	name      string
-	component plugins.MarkdownComponent
-	bundle    *plugins.Bundle
-	data      string
-	config    map[string]string
+	componentID string
+	name        string
+	component   plugins.MarkdownComponent
+	bundle      *plugins.Bundle
+	data        string
+	config      map[string]string
 }
 
 type runtimeResources struct {
-	guard    ToolGuard
-	skills   map[string]runtimeSkill
-	profiles []contracts.SubagentProfile
-	hooks    []contracts.HookRule
-	mcp      []mcp.Config
-	warnings []string
-	envFile  string
+	guard              ToolGuard
+	skills             map[string]runtimeSkill
+	profiles           []contracts.SubagentProfile
+	hooks              []contracts.HookRule
+	mcp                []runtimePluginMCP
+	warnings           []string
+	pluginInstructions []string
+	envFile            string
 	// configRoot is the configuration directory the user resources were read
 	// from. Prompt preparation expands the same catalog, so the runtime
 	// expansion can locate the command segment inside a prepared prompt.
 	configRoot string
+}
+
+type runtimePluginMCP struct {
+	mcp.Config
+	componentID string
+}
+
+type pluginMCPTool struct {
+	mcp.RemoteTool
+	available func() bool
+}
+
+func (t pluginMCPTool) Execute(ctx context.Context, cwd string, args json.RawMessage) (model.ToolOutput, error) {
+	if !t.available() {
+		return model.ToolOutput{}, errors.New("plugin MCP server is disabled")
+	}
+	return t.RemoteTool.Execute(ctx, cwd, args)
+}
+
+func (e *Engine) pluginMCPTool(tool mcp.RemoteTool, config runtimePluginMCP) agent.Tool {
+	return pluginMCPTool{RemoteTool: tool, available: func() bool {
+		return e.pluginComponentAvailable(config.componentID)
+	}}
 }
 
 type forkSkillScope struct {
@@ -108,8 +133,12 @@ func buildRuntimeResources(configRoot, runtimeRoot, cwd, sessionID string, bundl
 	if err := rejectResourceLinks(r.envFile); err != nil {
 		return r, err
 	}
+	instructionBudget := contracts.MaxGlobalInstructionsBytes
 	for _, b := range bundles {
-		b := b.Clone()
+		if b.Installation != nil && !b.Installation.Enabled {
+			continue
+		}
+		b := b.Clone().FilterComponents()
 		data := pluginDataDirectory(runtimeRoot, b)
 		if err := rejectResourceLinks(data); err != nil {
 			return r, err
@@ -130,6 +159,7 @@ func buildRuntimeResources(configRoot, runtimeRoot, cwd, sessionID string, bundl
 			return r, fmt.Errorf("%s: %w", b.ID, configErr)
 		}
 		configSecrets := pluginConfigSecrets(b.Manifest.UserConfig, values)
+		r.addPluginInstructions(b, data, sessionID, values, configSecrets, &instructionBudget)
 		for _, warning := range bundleComponentWarnings(b) {
 			r.warnings = append(r.warnings, redactPluginConfigText(b.ID+": "+warning, configSecrets))
 		}
@@ -138,12 +168,23 @@ func buildRuntimeResources(configRoot, runtimeRoot, cwd, sessionID string, bundl
 				r.warnings = append(r.warnings, b.ID+": configuration required: "+key)
 			}
 		}
-		for _, c := range append(slices.Clone(b.Commands), b.Skills...) {
-			name := c.Name
-			if isProtectedBuiltinSkillName(name) {
-				continue
+		for _, group := range []struct {
+			kind  string
+			items []plugins.MarkdownComponent
+		}{
+			{kind: "commands", items: b.Commands},
+			{kind: "skills", items: b.Skills},
+		} {
+			for _, c := range group.items {
+				if isProtectedBuiltinSkillName(c.Name) {
+					continue
+				}
+				skill := runtimeSkill{name: c.Name, component: c, bundle: &b, data: data, config: values}
+				if b.Installation != nil {
+					skill.componentID = b.MarkdownComponentID(group.kind, c)
+				}
+				r.skills[c.Name] = skill
 			}
-			r.skills[name] = runtimeSkill{name: name, component: c, bundle: &b, data: data, config: values}
 		}
 		for _, c := range b.Agents {
 			name := c.Name
@@ -152,11 +193,13 @@ func buildRuntimeResources(configRoot, runtimeRoot, cwd, sessionID string, bundl
 				r.warnings = append(r.warnings, name+": "+err.Error())
 				continue
 			}
-			r.profiles = append(r.profiles, contracts.SubagentProfile{
-				ID: name, Name: name, Description: redactPluginConfigText(c.Metadata.Description, configSecrets), Prompt: redactPluginConfigText(text, configSecrets),
-				Tools:           frontmatterTools(c.Frontmatter["tools"]),
-				DisallowedTools: frontmatterTools(c.Frontmatter["disallowedTools"]),
-			})
+			profile := markdownAgentProfile(c)
+			profile.Description = redactPluginConfigText(profile.Description, configSecrets)
+			profile.Prompt = redactPluginConfigText(text, configSecrets)
+			if b.Installation != nil {
+				profile.PluginComponentID = b.MarkdownComponentID("agents", c)
+			}
+			r.profiles = append(r.profiles, profile)
 		}
 		r.hooks = append(r.hooks, componentHooks(b.ID, b.Hooks, &b, data, values, "plugin")...)
 		for name, server := range b.MCPServers {
@@ -193,7 +236,11 @@ func buildRuntimeResources(configRoot, runtimeRoot, cwd, sessionID string, bundl
 			for k, v := range server.Headers {
 				c.Headers[k] = expand(v)
 			}
-			r.mcp = append(r.mcp, c)
+			config := runtimePluginMCP{Config: c}
+			if b.Installation != nil {
+				config.componentID = b.MCPComponentID(name)
+			}
+			r.mcp = append(r.mcp, config)
 			if server.HeadersHelper != "" {
 				r.warnings = append(r.warnings, b.ID+"/"+name+": headersHelper is not executed")
 			}
@@ -437,10 +484,15 @@ func componentHooks(prefix string, hooks map[string][]plugins.HookMatcher, bundl
 					}
 					slices.Sort(rule.SensitiveConfigKeys)
 				}
-				if bundle != nil {
-					if _, exists := bundle.MCPServers[handler.Server]; exists {
-						rule.MCPServer = "plugin_" + bundle.Manifest.Name + "_" + handler.Server
+				if index < len(match.ComponentIDs) {
+					rule.ID = match.ComponentIDs[index]
+				}
+				if bundle != nil && bundle.MCPServerDeclared(handler.Server) {
+					if _, enabled := bundle.MCPServers[handler.Server]; !enabled && handler.Type == "mcp_tool" {
+						continue
 					}
+					rule.MCPServer = "plugin_" + bundle.Manifest.Name + "_" + handler.Server
+					rule.PluginMCPID = bundle.MCPComponentID(handler.Server)
 				}
 				rules = append(rules, rule)
 			}
@@ -720,6 +772,12 @@ func (r runtimeResources) instructions() string {
 			break
 		}
 	}
+	if len(r.pluginInstructions) > 0 {
+		out.WriteString("\n\nApply enabled plugin instructions when consistent with user and project instructions.")
+		for _, instruction := range r.pluginInstructions {
+			out.WriteString(instruction)
+		}
+	}
 	for _, warning := range r.warnings {
 		out.WriteString("\nPlugin diagnostic: " + warning)
 	}
@@ -756,7 +814,18 @@ func (e *Engine) runtimeSkillTool(session contracts.Session, run *activeRun, r r
 	}
 }
 
+func (s runtimeSkill) hookRules() []contracts.HookRule {
+	rules := componentHooks(s.name, s.component.Metadata.Hooks, s.bundle, s.data, s.config, "skill")
+	for i := range rules {
+		rules[i].PluginOwnerID = s.componentID
+	}
+	return rules
+}
+
 func (e *Engine) executeRuntimeSkill(ctx context.Context, session contracts.Session, run *activeRun, r runtimeResources, skill runtimeSkill, arguments string, invoke func(context.Context, agent.HookInput) (agent.HookResult, error), activate func(runtimeSkill) (func(), error)) (model.ToolOutput, error) {
+	if !e.pluginComponentAvailable(skill.componentID) {
+		return model.ToolOutput{}, errors.New("plugin skill or command is disabled")
+	}
 	if activate != nil {
 		cleanup, err := activate(skill)
 		if err != nil {
@@ -776,7 +845,7 @@ func (e *Engine) executeRuntimeSkill(ctx context.Context, session contracts.Sess
 	}
 	if skill.component.Metadata.Context == "fork" {
 		scope := forkSkillScope{
-			hooks:      componentHooks(skill.name, skill.component.Metadata.Hooks, skill.bundle, skill.data, skill.config, "skill"),
+			hooks:      skill.hookRules(),
 			disallowed: slices.Clone(skill.component.Metadata.DisallowedTools),
 		}
 		// A fork's Stop hooks govern the child completion boundary.
@@ -835,7 +904,7 @@ func (e *Engine) prepareRuntimeInput(ctx context.Context, message model.Message,
 		return message, nil
 	}
 	s, exists := r.skills[name]
-	if !exists {
+	if !exists || !e.pluginComponentAvailable(s.componentID) {
 		// Unregistered names stay plain prose instead of blocking the send.
 		return message, nil
 	}

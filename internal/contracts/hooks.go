@@ -56,6 +56,8 @@ const (
 type HookRule struct {
 	SensitiveConfigKeys []string          `json:"-"`
 	PluginID            string            `json:"-"`
+	PluginOwnerID       string            `json:"-"`
+	PluginMCPID         string            `json:"-"`
 	ID                  string            `json:"id"`
 	Name                string            `json:"name"`
 	Event               HookEvent         `json:"event"`

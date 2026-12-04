@@ -18,6 +18,7 @@ type SubagentProfile struct {
 	Tools                   []string        `json:"tools,omitempty"`
 	DisallowedTools         []string        `json:"disallowedTools,omitempty"`
 	SkipProjectInstructions bool            `json:"skipProjectInstructions"`
+	PluginComponentID       string          `json:"pluginComponentId,omitempty"`
 }
 
 func CloneSubagentProfiles(profiles []SubagentProfile) []SubagentProfile {

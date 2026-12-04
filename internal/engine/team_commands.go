@@ -239,7 +239,10 @@ func (e *Engine) teamCreateLocked(command contracts.TeamCommand) error {
 
 func (e *Engine) teamProfilesLocked(leaderID string) []contracts.SubagentProfile {
 	if active := e.runs[leaderID]; active != nil && len(active.profiles) > 0 {
-		return contracts.CloneSubagentProfiles(active.profiles)
+		profiles := contracts.CloneSubagentProfiles(active.profiles)
+		return slices.DeleteFunc(profiles, func(profile contracts.SubagentProfile) bool {
+			return !e.pluginComponentAvailable(profile.PluginComponentID)
+		})
 	}
 	profiles := contracts.EffectiveSubagentProfiles(e.state.Settings.Subagents)
 	index := e.sessionIndex(leaderID)

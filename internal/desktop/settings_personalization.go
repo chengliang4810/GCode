@@ -1,6 +1,9 @@
 package desktop
 
 import (
+	"slices"
+	"strings"
+
 	"gcode/internal/contracts"
 	"gcode/internal/designsystem"
 	"github.com/egoist/mygo/ui"
@@ -86,4 +89,24 @@ func (a *App) personalizationSettings(c *ui.Context) {
 	})
 	input := designsystem.TextArea(c.Key("agents-draft"), &a.agentsDraft).FillWidth().Height(360).Label("AGENTS.md").Disabled(a.agentsLoading)
 	a.settingsInputCommit(input, a.saveGlobalAgentsDraft)
+	a.pluginInstructionsSettings(c)
+}
+
+func (a *App) pluginInstructionsSettings(c *ui.Context) {
+	const kind = "instructions"
+	hasInstructions := slices.ContainsFunc(a.state.Plugins.Installed, func(plugin contracts.InstalledPlugin) bool {
+		return plugin.Enabled && slices.ContainsFunc(plugin.ManagedComponents, func(component contracts.PluginComponent) bool {
+			return component.Kind == kind
+		})
+	})
+	if !hasInstructions {
+		return
+	}
+	sectionTitle(c, tr(c, "Plugin instructions"))
+	search := a.capabilityQuery("Global instructions")
+	designsystem.TextInput(c.Key("resource-search-Global instructions"), search).FillWidth().
+		Label(tr(c, "Search plugin instructions")).Placeholder(tr(c, "Search"))
+	if a.pluginComponentSettings(c, kind, strings.ToLower(strings.TrimSpace(*search))) == 0 {
+		ui.Text(c, tr(c, "No matching plugin instructions")).TextColor(a.palette.Muted)
+	}
 }

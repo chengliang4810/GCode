@@ -8,6 +8,25 @@ import (
 	"testing"
 )
 
+func TestLoadExplicitPluginInstructions(t *testing.T) {
+	root := t.TempDir()
+	writeTestFile(t, root, ".claude-plugin/plugin.json", `{"name":"demo","instructions":["./policy.md"]}`)
+	writeTestFile(t, root, "policy.md", "---\nname: review-policy\n---\nReview the fixture.")
+	writeTestFile(t, root, "AGENTS.md", "Plugin development instructions")
+	writeTestFile(t, root, "instructions/internal.md", "Another undeclared file")
+	bundle, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bundle.Instructions) != 1 || bundle.Instructions[0].Name != "demo:review-policy" || bundle.Instructions[0].Content != "Review the fixture." {
+		t.Fatalf("instructions = %+v", bundle.Instructions)
+	}
+	writeTestFile(t, root, ".claude-plugin/plugin.json", `{"name":"demo","instructions":"./../outside.md"}`)
+	if _, err := Load(root); err == nil || !strings.Contains(err.Error(), "escapes root") {
+		t.Fatalf("outside instructions: %v", err)
+	}
+}
+
 func TestLoadAcceptsExplicitAllToolsHookMatcher(t *testing.T) {
 	root := t.TempDir()
 	writeTestFile(t, root, ".claude-plugin/plugin.json", `{"name":"all-tools"}`)

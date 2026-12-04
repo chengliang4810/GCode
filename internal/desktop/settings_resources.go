@@ -240,6 +240,7 @@ func (a *App) mcpSettings(c *ui.Context) {
 			}
 		}
 	}
+	found += a.pluginComponentSettings(c, "mcp", query)
 	if found == 0 {
 		ui.Text(c, tr(c, "No MCP servers")).TextColor(a.palette.Muted)
 	}
@@ -431,6 +432,7 @@ func (a *App) commandSettings(c *ui.Context) {
 			a.dispatch(contracts.Command{Kind: "resource.command.toggle", ID: command.ID, Enabled: !command.Enabled})
 		}, func() { a.confirmSettingsRemoval("command", command.ID, "/"+command.Name) }, nil)
 	}
+	found += a.pluginComponentSettings(c, "commands", query)
 	if found == 0 {
 		ui.Text(c, tr(c, "No commands")).TextColor(a.palette.Muted)
 	}

@@ -159,6 +159,10 @@ type HookEvaluation struct {
 type HookEvaluator func(context.Context, contracts.HookRule, HookInput) (HookEvaluation, error)
 type HookRunnerOption func(*HookRunner)
 
+func WithHookRuleFilter(allowed func(contracts.HookRule) bool) HookRunnerOption {
+	return func(h *HookRunner) { h.ruleAllowed = allowed }
+}
+
 func WithHookEvaluator(evaluate HookEvaluator) HookRunnerOption {
 	return func(h *HookRunner) { h.evaluate = evaluate }
 }
@@ -208,6 +212,7 @@ type HookRunner struct {
 	conditions  map[string]hookCondition
 	report      func(HookExecution) error
 	evaluate    HookEvaluator
+	ruleAllowed func(contracts.HookRule) bool
 	http        *http.Client
 	asyncResult func(context.Context, HookExecution) error
 	rewake      func(context.Context, HookExecution) error
@@ -294,11 +299,15 @@ func WithHookBackgroundTracker(tracker BackgroundTracker) HookRunnerOption {
 	}
 }
 
+func (h *HookRunner) enabled(rule contracts.HookRule) bool {
+	return rule.Enabled && (h.ruleAllowed == nil || h.ruleAllowed(rule))
+}
+
 func (h *HookRunner) HasEvent(event contracts.HookEvent) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for _, rule := range h.rules {
-		if rule.Enabled && rule.Event == event && contracts.HookTypeSupported(event, rule.Type) {
+		if h.enabled(rule) && rule.Event == event && contracts.HookTypeSupported(event, rule.Type) {
 			return true
 		}
 	}
@@ -311,7 +320,7 @@ func (h *HookRunner) MatchesInput(input HookInput) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for _, rule := range h.rules {
-		if rule.Enabled && rule.Event == input.Event && contracts.HookTypeSupported(rule.Event, rule.Type) &&
+		if h.enabled(rule) && rule.Event == input.Event && contracts.HookTypeSupported(rule.Event, rule.Type) &&
 			contracts.HookMatches(input.Event, rule.Matcher, hookMatchValue(input)) && h.conditions[rule.If].matches(input) {
 			return true
 		}
@@ -339,7 +348,7 @@ func (h *HookRunner) Run(ctx context.Context, input HookInput) (HookResult, erro
 	var foreground sync.WaitGroup
 	seenHandlers := make(map[string]bool)
 	for index, rule := range rules {
-		if !rule.Enabled || rule.Event != input.Event || !contracts.HookTypeSupported(rule.Event, rule.Type) ||
+		if !h.enabled(rule) || rule.Event != input.Event || !contracts.HookTypeSupported(rule.Event, rule.Type) ||
 			!contracts.HookMatches(input.Event, rule.Matcher, hookMatchValue(input)) || !conditions[rule.If].matches(input) {
 			continue
 		}

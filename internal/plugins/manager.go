@@ -441,7 +441,7 @@ func (m *Manager) prepare(ctx context.Context, marketplace, name string, constra
 }
 
 func hasComponents(m Manifest) bool {
-	return len(m.Commands)+len(m.Agents)+len(m.Skills)+len(m.Hooks)+len(m.MCPServers)+len(m.LSPServers)+len(m.OutputStyles) != 0
+	return len(m.Commands)+len(m.Agents)+len(m.Skills)+len(m.Hooks)+len(m.MCPServers)+len(m.LSPServers)+len(m.OutputStyles)+len(m.Instructions) != 0
 }
 
 func (m *Manager) SetEnabled(ctx context.Context, id string, enabled bool) error {

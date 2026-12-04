@@ -361,6 +361,11 @@ func redactPluginConfigText(text string, secrets []string) string {
 }
 func redactPluginConfigProjection(item *contracts.InstalledPlugin, secrets []string) {
 	redact := newPluginConfigRedactor(secrets)
+	for i := range item.ManagedComponents {
+		component := &item.ManagedComponents[i]
+		component.Name = redact(component.Name)
+		component.Description = redact(component.Description)
+	}
 	for i := range item.Config {
 		field := &item.Config[i]
 		field.Title = redact(field.Title)

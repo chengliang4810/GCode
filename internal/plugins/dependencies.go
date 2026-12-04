@@ -109,6 +109,7 @@ func (m *Manager) install(ctx context.Context, marketplace, name string) (Instal
 			for _, old := range next.Installations {
 				if old.ID == candidate.ID {
 					candidate.InstalledAt = old.InstalledAt
+					candidate.DisabledComponents = old.DisabledComponents
 					if root {
 						candidate.Enabled = old.Enabled
 					}

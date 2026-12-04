@@ -49,7 +49,10 @@ func (e *Engine) compactHookResources(ctx context.Context, session contracts.Ses
 		closeUserTools()
 	}
 	for _, config := range resources.mcp {
-		client, connectErr := connectMCP(ctx, mcpProcessEnvironment(config, processEnv), session.CWD)
+		if !e.pluginComponentAvailable(config.componentID) {
+			continue
+		}
+		client, connectErr := connectMCP(ctx, mcpProcessEnvironment(config.Config, processEnv), session.CWD)
 		if connectErr != nil {
 			continue
 		}
@@ -61,7 +64,7 @@ func (e *Engine) compactHookResources(ctx context.Context, session contracts.Ses
 		}
 		clients = append(clients, client)
 		for _, tool := range remote {
-			tools = append(tools, tool)
+			tools = append(tools, e.pluginMCPTool(tool, config))
 		}
 	}
 	if err := ctx.Err(); err != nil {

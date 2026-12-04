@@ -104,6 +104,13 @@ func (e *Engine) runHookRunner(session contracts.Session, run *activeRun, rules 
 		})
 		return nil
 	}, agent.WithHookEvaluator(hookRuntimeEvaluator(options, session)), agent.WithHookOnceState(options.OnceState),
+		agent.WithHookRuleFilter(func(rule contracts.HookRule) bool {
+			if rule.PluginID == "" || !strings.HasPrefix(rule.ID, rule.PluginID+"/hooks/") {
+				return true
+			}
+			return e.pluginComponentAvailable(rule.ID) && e.pluginComponentAvailable(rule.PluginOwnerID) &&
+				e.pluginComponentAvailable(rule.PluginMCPID)
+		}),
 		agent.WithHookBackgroundContext(e.background), agent.WithHookBackgroundTracker(e),
 		agent.WithHookPermissionRequest(func(ctx context.Context, input agent.HookInput, reason string) (bool, error) {
 			reason = redactAll(reason)
