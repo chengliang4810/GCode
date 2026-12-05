@@ -201,8 +201,15 @@ func TestRealRemoteTerminalSurvivesDisconnect(t *testing.T) {
 		t.Fatal(err)
 	}
 	state, err = second.Snapshot(ctx)
-	if err != nil || len(state.Terminals) != 1 || state.Terminals[0].ID != command.ID || state.Terminals[0].CWD != filepath.Join(directory, "nested") {
-		t.Fatalf("nested terminal was not created in the requested directory: %v", err)
+	if err != nil || len(state.Terminals) != 1 || state.Terminals[0].ID != command.ID {
+		t.Fatalf("nested terminal was not created: %+v, %v", state.Terminals, err)
+	}
+	wantCWD, err := filepath.EvalSymlinks(filepath.Join(directory, "nested"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := filepath.Clean(state.Terminals[0].CWD); got != filepath.Clean(wantCWD) {
+		t.Fatalf("nested terminal CWD = %q, want %q", got, wantCWD)
 	}
 	if err := second.Execute(ctx, contracts.Command{Kind: "terminal.close", ID: command.ID}); err != nil {
 		t.Fatal(err)

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -207,7 +208,11 @@ func TestConversationBranchOpensAHostCreatedConversation(t *testing.T) {
 
 func mountConversationCreationHost(t *testing.T, a *app) (*engine.Engine, contracts.Session) {
 	t.Helper()
-	store, err := storage.Open(storage.Options{Home: t.TempDir()})
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := storage.Open(storage.Options{Home: home})
 	if err != nil {
 		t.Fatal(err)
 	}
