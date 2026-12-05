@@ -9,6 +9,13 @@ type ProjectFilesService interface {
 	PreviewProjectFile(context.Context, ProjectPathRequest) (ProjectFilePreview, error)
 }
 
+// ProjectFileDownloadService reads a bounded snapshot of a registered project's file.
+type ProjectFileDownloadService interface {
+	ReadProjectFileDownload(context.Context, ProjectPathRequest) ([]byte, error)
+}
+
+const ProjectFileDownloadLimit = 32 << 20
+
 type ProjectPathRequest struct {
 	ProjectID string `json:"projectId"`
 	Path      string `json:"path"`

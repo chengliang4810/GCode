@@ -182,45 +182,78 @@ func (e *Engine) previewWorkspaceFile(ctx context.Context, request workspaceBrow
 	})
 }
 
+var _ contracts.ProjectFileDownloadService = (*Engine)(nil)
+
+func (e *Engine) ReadProjectFileDownload(ctx context.Context, request contracts.ProjectPathRequest) ([]byte, error) {
+	return runDirectoryQuery(ctx, &hostDirectoryBrowser, "", func(ctx context.Context) ([]byte, error) {
+		root, _, err := e.browseWorkspaceRoot(ctx, workspaceBrowseRequest{projectID: request.ProjectID})
+		if err != nil {
+			return nil, err
+		}
+		defer root.Close()
+		name := request.Path
+		if filepath.IsAbs(name) {
+			name, err = filepath.Rel(root.Name(), name)
+			if err != nil {
+				return nil, err
+			}
+		}
+		name, err = workspaceRelativePath(name)
+		if err != nil {
+			return nil, err
+		}
+		parent, base, err := workspaceDownloadParent(root, name)
+		if err != nil {
+			return nil, err
+		}
+		if parent != root {
+			defer parent.Close()
+		}
+		return e.readWorkspaceFile(ctx, parent, base, contracts.ProjectFileDownloadLimit)
+	})
+}
+
+// Walk real directories so an alias cannot expose excluded Git metadata.
+func workspaceDownloadParent(root *os.Root, name string) (*os.Root, string, error) {
+	parts := strings.Split(name, string(filepath.Separator))
+	parent := root
+	for _, part := range parts[:len(parts)-1] {
+		next, err := openWorkspaceDownloadDirectory(parent, part)
+		if parent != root {
+			parent.Close()
+		}
+		if err != nil {
+			return nil, "", err
+		}
+		parent = next
+	}
+	return parent, parts[len(parts)-1], nil
+}
+
+func openWorkspaceDownloadDirectory(parent *os.Root, name string) (*os.Root, error) {
+	info, err := parent.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, errors.New("download path must use real directories")
+	}
+	child, err := parent.OpenRoot(name)
+	if err != nil {
+		return nil, err
+	}
+	opened, err := child.Stat(".")
+	if err != nil || !os.SameFile(info, opened) {
+		child.Close()
+		return nil, errors.New("directory changed while opening it")
+	}
+	return child, nil
+}
+
 func (e *Engine) readWorkspacePreview(ctx context.Context, root *os.Root, name string) (contracts.ProjectFilePreview, error) {
-	info, err := root.Lstat(name)
+	data, err := e.readWorkspaceFile(ctx, root, name, workspacePreviewLimit)
 	if err != nil {
 		return contracts.ProjectFilePreview{}, err
-	}
-	if !info.Mode().IsRegular() {
-		return contracts.ProjectFilePreview{}, errors.New("only regular text files can be previewed")
-	}
-	if info.Size() > workspacePreviewLimit {
-		return contracts.ProjectFilePreview{}, errors.New("file is too large to preview")
-	}
-	absolute, err := filepath.EvalSymlinks(filepath.Join(root.Name(), name))
-	if err != nil {
-		return contracts.ProjectFilePreview{}, err
-	}
-	if e.isCredentialFile(absolute) {
-		return contracts.ProjectFilePreview{}, errors.New("application credential files cannot be previewed")
-	}
-	file, err := root.Open(name)
-	if err != nil {
-		return contracts.ProjectFilePreview{}, err
-	}
-	defer file.Close()
-	openedInfo, err := file.Stat()
-	if err != nil {
-		return contracts.ProjectFilePreview{}, err
-	}
-	if !openedInfo.Mode().IsRegular() || !os.SameFile(info, openedInfo) {
-		return contracts.ProjectFilePreview{}, errors.New("file changed while opening it")
-	}
-	if e.workspacePreviewCredential(openedInfo) {
-		return contracts.ProjectFilePreview{}, errors.New("application credential files cannot be previewed")
-	}
-	data, err := io.ReadAll(io.LimitReader(linkedContextReader{ctx: ctx, reader: file}, workspacePreviewLimit+1))
-	if err != nil {
-		return contracts.ProjectFilePreview{}, err
-	}
-	if len(data) > workspacePreviewLimit {
-		return contracts.ProjectFilePreview{}, errors.New("file is too large to preview")
 	}
 	if filepreview.External(name, data) || !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
 		return contracts.ProjectFilePreview{}, errors.New("only UTF-8 text files can be previewed")
@@ -228,9 +261,52 @@ func (e *Engine) readWorkspacePreview(ctx context.Context, root *os.Root, name s
 	return contracts.ProjectFilePreview{Content: string(data)}, nil
 }
 
+func (e *Engine) readWorkspaceFile(ctx context.Context, root *os.Root, name string, limit int64) ([]byte, error) {
+	info, err := root.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("only regular workspace files can be read")
+	}
+	if info.Size() > limit {
+		return nil, errors.New("workspace file exceeds the size limit")
+	}
+	absolute, err := filepath.EvalSymlinks(filepath.Join(root.Name(), name))
+	if err != nil {
+		return nil, err
+	}
+	if e.isCredentialFile(absolute) {
+		return nil, errors.New("application credential files cannot be read")
+	}
+	file, err := openWorkspaceReadFile(root, name)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	openedInfo, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !openedInfo.Mode().IsRegular() || !os.SameFile(info, openedInfo) {
+		return nil, errors.New("file changed while opening it")
+	}
+	if e.workspaceFileCredential(openedInfo) {
+		return nil, errors.New("application credential files cannot be read")
+	}
+	data, err := io.ReadAll(io.LimitReader(linkedContextReader{ctx: ctx, reader: file}, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limit {
+		return nil, errors.New("workspace file exceeds the size limit")
+	}
+	return data, nil
+}
+
 // Compare the opened handle as well as its name, which can be an alias or
 // can change between the path check and the actual read.
-func (e *Engine) workspacePreviewCredential(opened fs.FileInfo) bool {
+func (e *Engine) workspaceFileCredential(opened fs.FileInfo) bool {
 	for _, name := range credentialFiles {
 		credential, err := os.Stat(filepath.Join(e.storage.ConfigDirectory(), name))
 		if err == nil && os.SameFile(opened, credential) {

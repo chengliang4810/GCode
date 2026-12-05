@@ -21,6 +21,7 @@ func (s Server) workspaceFileHandlers(mux *http.ServeMux) {
 	sessionScope := func(r contracts.SessionPathRequest) bool { return r.SessionID != "" }
 	mux.HandleFunc("POST "+projectFilesPath, workspaceFileHandler(s, contracts.ProjectFilesService.ListProjectFiles, projectScope))
 	mux.HandleFunc("POST "+projectPreviewPath, workspaceFileHandler(s, contracts.ProjectFilesService.PreviewProjectFile, projectScope))
+	mux.HandleFunc("GET "+projectDownloadPath, s.projectFileDownload)
 	mux.HandleFunc("POST "+sessionDirectoryPath, workspaceFileHandler(s, contracts.SessionDirectoryService.ListSessionDirectory, sessionScope))
 	mux.HandleFunc("POST "+sessionPreviewPath, workspaceFileHandler(s, contracts.SessionDirectoryService.PreviewSessionFile, sessionScope))
 }

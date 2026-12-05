@@ -79,6 +79,45 @@ func TestRemoteProjectFileBrowserUsesRegisteredHostRootWithoutSession(t *testing
 	if err != nil || file.Content != content {
 		t.Fatalf("preview = %+v, %v", file, err)
 	}
+	t.Run("download", func(t *testing.T) {
+		name := filepath.Join(folder, "图片 + #.bin")
+		request := contracts.ProjectPathRequest{ProjectID: request.ProjectID, Path: "源码/图片 + #.bin"}
+		if err := os.WriteFile(name, []byte{0, 255}, 0600); err != nil {
+			t.Fatal(err)
+		}
+		first, err := client.DownloadProjectFile(t.Context(), request, "")
+		if err != nil || first.NotModified || first.ETag == "" || string(first.Data) != "\x00\xff" {
+			t.Fatalf("initial download = %+v, %v", first, err)
+		}
+		cached, err := client.DownloadProjectFile(t.Context(), request, `"other", W/`+first.ETag)
+		if err != nil || !cached.NotModified || cached.Data != nil || cached.ETag != first.ETag {
+			t.Fatalf("conditional download = %+v, %v", cached, err)
+		}
+		if err := os.WriteFile(name, []byte{0, 254}, 0600); err != nil {
+			t.Fatal(err)
+		}
+		changed, err := client.DownloadProjectFile(t.Context(), request, first.ETag)
+		if err != nil || changed.NotModified || changed.ETag == first.ETag || string(changed.Data) != "\x00\xfe" {
+			t.Fatalf("updated download = %+v, %v", changed, err)
+		}
+		unauthenticated := httptest.NewRequest(http.MethodGet, projectDownloadPath+"?projectId="+request.ProjectID+"&path=ignored", nil)
+		unauthenticated.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
+		unauthenticated.Header.Set("If-None-Match", "*")
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, unauthenticated)
+		if response.Code != http.StatusUnauthorized || response.Header().Get("ETag") != "" {
+			t.Fatalf("unauthenticated download status = %d", response.Code)
+		}
+		for _, invalid := range []string{"", "源码", ".git/config", "../outside.txt", filepath.ToSlash(filepath.Join(base, "outside.txt")), `..\outside.txt`} {
+			request.Path = invalid
+			if _, err := client.DownloadProjectFile(t.Context(), request, "*"); err == nil {
+				t.Fatalf("download allowed invalid path %q", invalid)
+			}
+		}
+		if _, err := client.DownloadProjectFile(t.Context(), contracts.ProjectPathRequest{ProjectID: "missing", Path: "main.go"}, ""); err == nil {
+			t.Fatal("download accepted an unregistered project")
+		}
+	})
 	for _, invalid := range []string{"../outside.txt", filepath.ToSlash(filepath.Join(base, "outside.txt")), `..\outside.txt`} {
 		request.Path = invalid
 		if _, err := client.PreviewProjectFile(t.Context(), request); err == nil {
@@ -87,6 +126,9 @@ func TestRemoteProjectFileBrowserUsesRegisteredHostRootWithoutSession(t *testing
 	}
 	if err := os.Symlink(base, filepath.Join(project, "escape")); err == nil {
 		request.Path = "escape/outside.txt"
+		if _, err := client.DownloadProjectFile(t.Context(), request, ""); err == nil {
+			t.Fatal("download followed a directory outside its root")
+		}
 		if _, err := client.PreviewProjectFile(t.Context(), request); err == nil {
 			t.Fatal("project preview followed a directory outside its root")
 		}
@@ -104,6 +146,9 @@ func TestRemoteProjectFileBrowserUsesRegisteredHostRootWithoutSession(t *testing
 	}
 	if err := os.Link(protected, filepath.Join(project, "same-file.txt")); err == nil {
 		request.Path = "same-file.txt"
+		if _, err := client.DownloadProjectFile(t.Context(), request, ""); err == nil {
+			t.Fatal("download allowed a hard link to an application credential file")
+		}
 		if _, err := client.PreviewProjectFile(t.Context(), request); err == nil {
 			t.Fatal("project preview allowed a hard link to an application credential file")
 		}
