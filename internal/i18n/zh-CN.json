@@ -2123,5 +2123,15 @@
   "Use file default": "使用文件默认值",
   "Virtual route %s is unavailable on this host.": "本机找不到虚拟路由 %s。",
   "Select a virtual route or inherit the conversation model.": "请选择虚拟路由或继承对话模型。",
-  "Use the built-in route name %s in the agent file.": "请在智能体文件中使用内置路由名 %s。"
+  "Use the built-in route name %s in the agent file.": "请在智能体文件中使用内置路由名 %s。",
+  "your computer": "你的电脑",
+  "Connected to %s in the background. Agent updates will reach you.": "已在后台与 %s 保持连接，agent 有动静会通知你。",
+  "Stay connected in the background": "后台保持连接",
+  "Battery optimization": "电池优化",
+  "Unrestricted": "不受限制",
+  "Optimized": "已优化",
+  "Notifications are off": "通知已关闭",
+  "Allow": "去开启",
+  "Open GCode once to keep it connected in the background.": "请先打开一次 GCode，才能让它留在后台保持连接。",
+  "This device does not allow the app to stay connected in the background.": "这台设备不允许该应用在后台保持连接。"
 }
