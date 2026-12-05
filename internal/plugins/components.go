@@ -111,7 +111,7 @@ func (b Bundle) selectHooks(
 				id := b.componentID("hooks", fmt.Sprintf("%s\x00%d", key, occurrences[key]))
 				name := fmt.Sprintf("%s %d.%d", event, group+1, index+1)
 				if ownerName != "" {
-					name = ownerName + " · " + name
+					name = ownerName + " — " + name
 				}
 				if visit(id, "hooks", name, "") {
 					selected.Hooks = append(selected.Hooks, handler)
