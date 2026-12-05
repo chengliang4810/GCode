@@ -23,6 +23,7 @@
 | `mobile/view.go` | 五个屏幕：会话列表、对话、文件、设置、帧率门禁 |
 | `internal/transcript` | 两端共用的行投影（不 import `ui`、不 import `desktop`）：动作词、对象、状态、第二行读数与展开体；桌面与手机各画一次（§8.2） |
 | `mobile/mygo.json` | MyGo 构建配置（包名 `dev.gcode.mobile`、`gcode://` 深链、INTERNET 权限） |
+| `internal/mobilekeepalive` | 后台保活：安卓前台服务与常驻通知的原生实现（`android/`）、清单片段与 Go 接口；平台无插件时 `Supported()` 为假（§7.4） |
 | `internal/mobilegate` | 与应用无关的门禁常量、百分位统计、平台帧统计解析（桌面与脚本共用） |
 | `scripts/mobile-frame-gate` | 真机门禁运行器：核对 APK、开场景、采集 SurfaceFlinger 呈现时间、写证据 JSON（§4） |
 
@@ -219,6 +220,58 @@ GCode 即可继续安装，拒绝授权后可重新打开安装界面。iOS 可�
 「设置 → 模型管理」展示当前宿主的供应商和模型。普通设备可以查看配置，管理员设备可以新增、编辑、启用、停用或删除供应商和模型，也可以从宿主测试模型连接、拉取并选中要导入的模型。
 
 供应商和模型配置由宿主保存。手机只接收密钥是否已保存，编辑框留空时由宿主沿用密钥。更改接口地址或协议时，管理员需要填写新密钥或明确移除旧密钥。
+
+### 7.4 后台保活与常驻通知
+
+任务结束的通知（§7.2）靠手机与宿主的订阅送达。安卓会在应用退到后台一段时间后冻结进程、
+断掉它读不到的网络流，于是"干完了"这件事到不了手机上。手机的解法是**前台服务**：应用
+向系统声明自己正在做用户要求的后台工作，系统就不冻结它，代价是一条**划不掉的通知**。
+
+这条通知不是消息，是保活的收据。通知正文只点名连的是哪台电脑（用设置里给这台电脑起的
+名字，不用中继哈希），真正的消息仍是 §7.2 的完成／失败／等待回答通知。
+
+| 层 | 位置 | 职责 |
+| --- | --- | --- |
+| 原生服务 | `internal/mobilekeepalive/android/GCodeKeepalivePlugin.kt` | `GCodeKeepaliveService`（`specialUse` 类型，`startForeground` + `setOngoing(true)`），以及 `start`／`update`／`stop`／`status`／`requestBatteryOptimization`／`openNotificationSettings` 六个方法 |
+| 清单 | `internal/mobilekeepalive/mygo-plugin.json` | `FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_SPECIAL_USE`、`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` 权限与 `<service>`，含 `PROPERTY_SPECIAL_USE_FGS_SUBTYPE` 说明 |
+| Go 接口 | `internal/mobilekeepalive/keepalive.go` | `Start`／`Update`／`Stop`／`Read`／`RequestBatteryOptimizationException`／`OpenNotificationSettings`，`ErrBackgroundStart` 与 `ErrNotAllowed` |
+| 手机侧 | `mobile/keepalive.go` | 什么时候起停、通知文案、回到前台的重订阅、设置页读数 |
+| 设置页 | `mobile/phone_settings.go` | 「后台保持连接」开关、「电池优化」读数与引导、「通知已关闭 → 去开启」 |
+
+- **起停跟着连接**：订阅进入 `phaseLive` 且有选中宿主时起，连接掉到 `phaseIdle` 或窗口关闭时停。
+  开关默认开；关掉即停服务，写入 `appearance.json` 的 `noKeepalive`（存"关"而不是"开"，
+  这样没有偏好文件的新手机默认就在保活）。
+- **类型选 `specialUse`，不选 `dataSync`**：Android 15 对 `dataSync` 有每天 6 小时上限，
+  "一直连着"超过 6 小时会被掐；`specialUse` 要在清单里写用途说明，Android 读那段文字判断。
+  也没有选 `remoteMessaging`：那是推送通道的类型，本应用连的是自己配对的那台电脑。
+- **通知权限是硬前提**：没有 `POST_NOTIFICATIONS`，前台服务起不来。设置页在
+  `NotificationManager.areNotificationsEnabled()` 为假时多一行"通知已关闭 → 去开启"，
+  点了打开系统的应用通知页。
+- **回到前台要重订阅**：`mygo.Power.OnResume` → `app.resumeFromBackground()`：
+  先再要一次服务（Android 12+ 不允许在后台启动前台服务，所以只能在回到屏幕时补），
+  再读一次系统状态，然后 `link.resync()` 换一条新订阅——被冻结期间旧流里的帧读不到，
+  新流首帧快照才是补齐的手段（§2）。
+- **国内 ROM 仍需用户配合**：OPPO／小米／vivo 会额外杀进程。设置页的「电池优化」行读
+  `PowerManager.isIgnoringBatteryOptimizations`，未加入白名单时点了弹系统的
+  `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`。
+
+**真机验收（2026-12-05，OPPO PDKM00／Android 12，经中继连宿主 `XT-202609280LKT`）**：
+
+- 服务进 `dumpsys activity services`：`isForeground=true`，`dumpsys activity oom` 里进程是
+  `fg-service`（`Proc #4: prcp F/S/FGS`），Home 之后 20 秒仍在。
+- 常驻通知：`GCode`／「已在后台与 XT-202609280LKT 保持连接，agent 有动静会通知你。」，
+  channel `gcode-keepalive`、importance 2、`flags=0x6a`（`FLAG_ONGOING_EVENT`）。
+- **锁屏送达**：新建对话发送 `reply just OK`，`KEYCODE_HOME` + `KEYCODE_SLEEP` 锁屏，
+  45 秒后 `dumpsys notification` 里有 `tag=gcode-run:…:completed:…`（importance=3，channel
+  `mygo`）；唤醒展开通知栏看到「GCode · 任务完成 / 打开对话」，同时常驻通知还在。
+- 点该通知回到那条会话，正文是 `reply just OK` → `OK`（2 秒、14.8K Token），历史完整。
+- 设置页读数：`后台保持连接` 开、`电池优化` 显示「不受限制」，通知关闭时出现
+  「通知已关闭 → 去开启」，点了确实进入系统的应用通知页。
+  APK `0.0.10`（`lastUpdateTime=2026-12-05 12:51:31`）。
+
+证据：`output/keepalive-acceptance-20261205/`（`device.txt` 与五张截图）。用例：
+`mobile/keepalive_test.go`。**未覆盖**：真实结论需要长时间（数小时）后台存活的数据，
+本轮只验证到锁屏 45 秒；iOS 侧没有对应实现（`mobilekeepalive` 只有 Android）。
 
 ## 8. 界面视觉：token、三页与底栏
 
