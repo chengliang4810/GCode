@@ -45,6 +45,13 @@ type Client struct {
 // credential.
 type protocolTransport struct{ next http.RoundTripper }
 
+// CloseIdleConnections releases the relay slots held by pooled connections.
+func (t protocolTransport) CloseIdleConnections() {
+	if transport, ok := t.next.(interface{ CloseIdleConnections() }); ok {
+		transport.CloseIdleConnections()
+	}
+}
+
 func (t protocolTransport) RoundTrip(request *http.Request) (*http.Response, error) {
 	if path := strings.TrimSuffix(request.URL.Path, "/"); path == "/v1/pair" {
 		return t.next.RoundTrip(request)
