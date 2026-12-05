@@ -34,6 +34,17 @@ const (
 	WorkflowModeAlwaysOn = "alwaysOn"
 )
 
+// NormalizeWorkflowMode 把读到的值收敛成三个合法模式之一。空值和无法识别的值都
+// 读成默认的按需模式：界面显示的是模式本身，所以设置页显示的值必须和会话里实际
+// 生效的模式一致，不能让一个认不出的字符串既显示出来又不生效。
+func NormalizeWorkflowMode(value string) string {
+	switch value {
+	case WorkflowModeDisabled, WorkflowModeOnDemand, WorkflowModeAlwaysOn:
+		return value
+	}
+	return DefaultWorkflowMode
+}
+
 // 运行的来源。tool 是主代理通过工具发起的，amend 是被修订的后继，
 // rerun 是从已保存定义再次运行的那一次。
 const (

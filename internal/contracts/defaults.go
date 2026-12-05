@@ -4,6 +4,24 @@ import "gcode/internal/privacy"
 
 const DefaultAgentConcurrency = 9
 
+// 未设置时采用的选择。默认值只在这两处定义一次，设置页、引擎和读盘归一化
+// 都从这里取，避免默认值改了一处、另一处仍留着旧字面量。
+const (
+	DefaultThreadNamingModel = "current-model"
+	DefaultWorkflowMode      = WorkflowModeOnDemand
+)
+
+// Normalize 让从未保存过的选择取当前默认值。旧设置文件里缺字段时读到的是
+// 空串，直接显示会让选择器空白；这里把空值和认不出的值补成默认值。已经存下的
+// 合法值一律不动："first-message" 和自定义命名模型都是用户做过的选择，即便
+// 那个值曾经也是默认值。
+func (s *Settings) Normalize() {
+	s.WorkflowMode = NormalizeWorkflowMode(s.WorkflowMode)
+	if s.General.ThreadNamingModel == "" {
+		s.General.ThreadNamingModel = DefaultThreadNamingModel
+	}
+}
+
 func (g GeneralSettings) SubagentConcurrencyLimit() int {
 	if g.SubagentConcurrency < 1 {
 		return DefaultAgentConcurrency
@@ -18,12 +36,12 @@ func DefaultSettings() Settings {
 		Appearance: AppearanceSettings{ActivityIndicator: DefaultActivityIndicator, RenderMath: true, MathFont: "Fira Math", MathScale: 100, Mode: "dark", ThemeID: "gcode-dark", LightThemeID: "gcode-light", DarkThemeID: "gcode-dark", Accent: "theme", EffortTheme: EffortThemePurple, Surface: "theme", Font: "Geist", FontSize: 14, CodeFont: "Geist Mono", CodeFontSize: 12, TerminalFont: "Geist Mono", TerminalFontSize: 13, TranscriptWidth: 736, BackgroundEffect: "none"},
 		General: GeneralSettings{
 			Language: "zh-CN", SendBehavior: "enter", ActiveTurnSendBehavior: "steer", StopWithEscape: true,
-			ThreadNamingModel: "current-model", SubagentConcurrency: DefaultAgentConcurrency,
+			ThreadNamingModel: DefaultThreadNamingModel, SubagentConcurrency: DefaultAgentConcurrency,
 		},
 		Notifications: NotificationSettings{Errors: true, Enabled: true, Completion: true, Questions: true, Sound: false},
 		Files:         FileSettings{Autosave: true, AutosaveDelay: 900, LineNumbers: true, FontSize: 12},
 		Appshots:      AppshotSettings{Destination: "lastSession", Shortcut: "Cmd+Shift+2", IncludeCursor: false},
-		WorkflowMode:  WorkflowModeOnDemand,
+		WorkflowMode:  DefaultWorkflowMode,
 		Shortcuts: []Shortcut{
 			{ID: "newSession", Label: "New session", Keys: "Mod+N", Group: "Navigation"},
 			{ID: "commandPalette", Label: "Command palette", Keys: "Mod+K", Group: "Navigation"},

@@ -7,7 +7,11 @@ service worker; Git and model requests run outside the core state mutex.
 `General.ThreadNamingModel = "current-model"` is the default and asks the new
 conversation's selected model to summarize its first message into a short title.
 Reset restores this mode; a later model switch does not change a naming request
-already in flight. `"first-message"` uses up to 48 characters from the
+already in flight. A settings file without the field reads as this default, so
+the settings row always shows a real choice instead of an empty trigger. A saved
+`"first-message"` stays as saved — it was a valid choice, and only the value's
+own name identifies it, not which default the build happened to ship.
+`"first-message"` uses up to 48 characters from the
 first message without another model request. Selecting a configured model key
 (`provider-id/model-id`) asks that model for a title separately from Agent
 execution. This adds a provider request and its associated usage cost. The

@@ -320,7 +320,9 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		if err := contracts.ValidateHookRules(command.Settings.Hooks); err != nil {
 			return err
 		}
-		e.state.Settings = *command.Settings
+		settings := *command.Settings
+		settings.Normalize()
+		e.state.Settings = settings
 	case "file.open", "file.save", "file.create", "file.rename", "file.delete":
 		if err := e.fileCommandLocked(command); err != nil {
 			return err

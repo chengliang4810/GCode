@@ -975,6 +975,7 @@ func (s *Server) UpdateSettings(ctx context.Context, settings contracts.Settings
 }
 
 func normalizeSettings(v *contracts.Settings) {
+	v.Normalize()
 	v.General.Language = i18n.Normalize(v.General.Language)
 	v.SidebarWidth = clamp(v.SidebarWidth, 242, 400)
 	v.FilesWidth = clamp(v.FilesWidth, 220, 440)
