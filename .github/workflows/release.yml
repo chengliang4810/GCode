@@ -163,7 +163,7 @@ jobs:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.GCODE_ANDROID_KEYSTORE_BASE64 }}
         run: |
           set -euo pipefail
-          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.3.13750724'
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.3.13750724'
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.3.13750724"
           : "${ANDROID_KEYSTORE_BASE64:?Missing GCODE_ANDROID_KEYSTORE_BASE64}"
           export ANDROID_USER_HOME="$HOME/.android"
