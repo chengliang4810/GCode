@@ -7,7 +7,8 @@
   "icon": "internal/assets/branding/app-icon.png",
   "updates": {
     "publicKey": "kzzgWvx9T8TdqJuOZ7l7PDEPoaHm6PQ/HEFmRJu9kxI=",
-    "github": "chengliang4810/GCode"
+    "github": "chengliang4810/GCode",
+    "deltas": 1
   },
   "macos": {
     "icon": "internal/assets/branding/app-icon-macos.icns",
