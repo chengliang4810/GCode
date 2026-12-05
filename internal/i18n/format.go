@@ -6,6 +6,19 @@ import (
 	"time"
 )
 
+// CompactTokens formats a token count with decimal K, M, and B units.
+func CompactTokens(tokens int64) string {
+	for _, unit := range []struct {
+		divisor int64
+		suffix  string
+	}{{1_000_000_000, "B"}, {1_000_000, "M"}, {1_000, "K"}} {
+		if tokens >= unit.divisor {
+			return fmt.Sprintf("%.1f%s", float64(tokens)/float64(unit.divisor), unit.suffix)
+		}
+	}
+	return fmt.Sprint(tokens)
+}
+
 // Date preserves the local instant and uses a Chinese date layout where the
 // English UI contains month/day names. Currency and business values stay intact.
 func Date(language string, at time.Time, layout string) string {

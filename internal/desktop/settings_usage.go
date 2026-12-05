@@ -174,13 +174,5 @@ func (a *App) usageDuration(ms int64) string {
 }
 
 func compactUsage(tokens int64) string {
-	for _, unit := range []struct {
-		divisor int64
-		suffix  string
-	}{{1_000_000_000, "B"}, {1_000_000, "M"}, {1_000, "K"}} {
-		if tokens >= unit.divisor {
-			return fmt.Sprintf("%.1f%s", float64(tokens)/float64(unit.divisor), unit.suffix)
-		}
-	}
-	return fmt.Sprint(tokens)
+	return i18n.CompactTokens(tokens)
 }
