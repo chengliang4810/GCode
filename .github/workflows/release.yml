@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: desktop-release-${{ github.ref }}
+  group: ${{ inputs.verify_android && 'android-verification' || 'desktop-release' }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
