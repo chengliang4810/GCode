@@ -86,7 +86,7 @@ func (a *app) transcriptHistoryView(c *ui.Context, k tokens, navigation *convers
 				}
 				if working.caption != "" && !runningHeader {
 					ui.Row(c).FillWidth().Gap(k.GapSmall).AlignItems(ui.Center).Children(func() {
-						drawWorkingContent(c, k, working)
+						drawWorkingContent(c, k, working, false)
 					})
 				}
 				a.conversationRecovery(c, k)
