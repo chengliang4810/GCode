@@ -137,7 +137,14 @@ func (a *app) bindNotificationLink(l *link) {
 	l.onChanged(func() {
 		if window != nil {
 			window.Update(func() {
-				if a.link == l && a.notifications.pendingOpen != nil {
+				if a.link != l {
+					return
+				}
+				// The standing connection follows the host: a link that came up,
+				// or lost its host, changes what the notification says, and a
+				// phone with no live stream has nothing to keep alive.
+				a.syncKeepalive()
+				if a.notifications.pendingOpen != nil {
 					a.openPendingNotification()
 				}
 			})
@@ -165,9 +172,13 @@ func (a *app) receiveRunNotices(items []runNotice) {
 		}
 		n.items = append(n.items, item)
 		if n.background && n.delivery != nil {
+			// What happened is the notification's title and the app its
+			// subtitle: the system draws the two on separate lines, so the
+			// copy needs no separator of its own.
 			options := mygo.NotificationOptions{
 				ID: notificationID(a.deviceAddress, item), Group: "gcode-sessions",
-				Title: "GCode · " + a.t(item.label()),
+				Title:    a.t(item.label()),
+				Subtitle: "GCode",
 				// The conversation title and prompt remain in the app.
 				Body: a.t("Open conversation"),
 			}

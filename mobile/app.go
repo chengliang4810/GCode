@@ -52,6 +52,7 @@ type app struct {
 	bindings            bindings
 	presence            devicePresence
 	notifications       mobileNotifications
+	keepalive           keepalive
 
 	screen        int
 	drafting      bool
@@ -102,9 +103,10 @@ type app struct {
 
 func newApp() *app {
 	return &app{
-		link:   newLink(),
-		frames: mobilegate.NewStats("screen"),
-		gate:   newGateRun(),
+		link:      newLink(),
+		frames:    mobilegate.NewStats("screen"),
+		gate:      newGateRun(),
+		keepalive: newKeepalive(),
 	}
 }
 
@@ -299,6 +301,7 @@ func (a *app) goTab(tab int) {
 	case tabSettings:
 		a.screen = screenSettings
 		a.refreshDevicePresence()
+		a.refreshKeepalive()
 		a.notice = ""
 		a.repaint()
 	default:

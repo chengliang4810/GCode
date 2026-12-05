@@ -5,9 +5,11 @@
 package main
 
 import (
+	"context"
 	"log"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -23,8 +25,17 @@ func main() {
 		a.scanPairingCode = mobileqrscan.Scan
 	}
 	if runtime.GOOS == "android" || runtime.GOOS == "ios" {
-		mygo.Power.OnSuspend(func() { a.notifications.background = true })
-		mygo.Power.OnResume(func() { a.notifications.background = false })
+		mygo.Power.OnSuspend(func() {
+			// The standing connection is what keeps a suspended process's
+			// stream alive; the screen is gone, so a settled task notifies.
+			a.notifications.background = true
+		})
+		mygo.Power.OnResume(func() {
+			a.notifications.background = false
+			if runtime.GOOS == "android" {
+				a.update(a.resumeFromBackground)
+			}
+		})
 		mygo.App.OnNotificationClick(func(id string) {
 			if target, ok := parseNotificationID(id); ok {
 				a.notifications.pendingOpen = &target
@@ -80,6 +91,16 @@ func main() {
 		if (runtime.GOOS == "android" || runtime.GOOS == "ios") && mygo.NotificationsSupported() {
 			a.notifications.start()
 			a.win.OnClosed(a.notifications.cancel)
+		}
+		if a.keepalive.supported() {
+			// A window that closes ends the app: a notification promising a
+			// connection that is gone would be a lie person cannot dismiss.
+			a.win.OnClosed(func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				a.keepalive.stop(ctx)
+			})
+			a.refreshKeepalive()
 		}
 		a.initPhoneUpdateCheck(runtime.GOOS, runtime.GOARCH)
 		mygo.App.OnLocaleChanged(func(locale string) {

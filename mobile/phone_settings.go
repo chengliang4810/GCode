@@ -51,6 +51,11 @@ type phonePreferences struct {
 	Font        int              `json:"fontPercent"`
 	NoHaptics   bool             `json:"noHaptics,omitempty"`
 	CompactMode bool             `json:"compactMode,omitempty"`
+	// NoKeepalive turns off the standing connection in the background. It is
+	// stored as the "off" of the switch rather than the "on", so a phone that
+	// has never saved preferences keeps the connection, which is the behaviour
+	// that makes a settled task reach a phone in another app.
+	NoKeepalive bool `json:"noKeepalive,omitempty"`
 }
 
 func (a *app) chooseTab(tab int) {
@@ -262,6 +267,34 @@ func (a *app) settingsView(c *ui.Context) {
 					Glyph: icon("bot"), Label: a.t("Model management"), Chevron: true, OnClick: a.openModelManagement,
 				})
 			})
+			if a.keepalive.supported() {
+				// What keeps a settled task reaching the phone while it is in
+				// another app: the standing connection Android only allows
+				// with a notification that cannot be swiped away, and the two
+				// system settings that can end it anyway.
+				card(c, k, func() {
+					cardSwitch(c.Key("background-connection"), k, "remote-server",
+						a.t("Stay connected in the background"), !a.phone.prefs.NoKeepalive, a.setKeepalive)
+					cardDivider(c, k)
+					cardRow(c.Key("battery-optimization"), k, cardRowOptions{
+						Glyph: icon("smartphone"), Label: a.t("Battery optimization"),
+						Value:    a.keepaliveValue(a.t("Unrestricted"), a.t("Optimized")),
+						Chevron:  true,
+						Disabled: a.keepalive.status.IgnoringBatteryOptimizations,
+						OnClick:  a.requestBatteryException,
+					})
+					if a.keepalive.known && !a.keepalive.status.Notifications {
+						cardDivider(c, k)
+						cardRow(c.Key("notification-settings"), k, cardRowOptions{
+							Glyph: icon("info-circle"), Label: a.t("Notifications are off"),
+							Value: a.t("Allow"), Chevron: true, OnClick: a.openNotificationSettings,
+						})
+					}
+					if note := a.keepaliveFailure(); note != "" {
+						cardNote(c, k, note, k.Danger)
+					}
+				})
+			}
 			a.aboutCard(c, k)
 			if a.notice != "" {
 				cardNote(c, k, a.notice, k.Muted)

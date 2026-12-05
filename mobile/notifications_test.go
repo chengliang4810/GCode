@@ -76,7 +76,7 @@ func TestMobileNotificationBackgroundRoute(t *testing.T) {
 		if !ok || target.sessionID != item.sessionID || target.kind != item.kind || target.device != notificationDevice(a.deviceAddress) {
 			t.Fatalf("invalid notification route: %+v", target)
 		}
-		if native.Body == item.title || native.Title == item.title || len(a.notifications.items) != 1 {
+		if native.Body == item.title || native.Title == item.title || native.Subtitle != "GCode" || len(a.notifications.items) != 1 {
 			t.Fatal("notification exposed a private title or duplicated its in-app card")
 		}
 	default:

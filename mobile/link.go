@@ -775,6 +775,42 @@ func (l *link) read(ctx context.Context, events <-chan contracts.Event, version 
 	}
 }
 
+// resync rebuilds the current subscription without dropping the connection.
+// A process the system froze keeps a stream it could not read: the bytes the
+// host sent while the phone was in the background are gone. Coming back to the
+// screen is the moment to ask again, and the first frame of the new stream
+// carries the state the phone missed (docs/mobile-client.md §2).
+func (l *link) resync() {
+	l.mu.Lock()
+	version := l.streamVersion
+	scope := slices.Clone(l.scope)
+	live := l.client != nil && l.conn != nil && l.phase == phaseLive
+	l.mu.Unlock()
+	if !live {
+		return
+	}
+	watch := l.prepareWatch(scopeValue(scope), version)
+	go func() {
+		if err := watch(); err != nil {
+			l.mu.Lock()
+			if l.streamVersion == version {
+				l.problem = err
+			}
+			l.mu.Unlock()
+			l.notify()
+		}
+	}()
+}
+
+// scopeValue is the single conversation of a scope, or "" for the list, which
+// is what subscribe takes.
+func scopeValue(scope []string) string {
+	if len(scope) == 1 {
+		return scope[0]
+	}
+	return ""
+}
+
 // stop closes the subscription and forgets the client. The host keeps running
 // whatever it was doing: a phone that leaves cancels nothing on the host.
 func (l *link) stop() {
