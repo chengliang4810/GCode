@@ -217,7 +217,9 @@ func (a *app) filesView(c *ui.Context) {
 	}
 	bar := barOptions{Center: func() { a.deviceCenter(c, k, a.t("Files")) }}
 	if a.fileProjectID != "" && a.filePreview.path == "" && a.files.loaded {
-		bar.Trailing = func() { barIcon(c.Key("files-terminal"), k, "terminal", a.t("Open terminal"), false, a.openFileTerminal) }
+		bar.Trailing = func() {
+			barIcon(c.Key("files-terminal"), k, "terminal", a.t("Open terminal"), false, a.openFileTerminal)
+		}
 	}
 	if a.fileProjectID != "" {
 		bar.Leading = func() { barIcon(c.Key("files-up"), k, "alt-arrow-left", a.t("Up"), false, a.upFiles) }
@@ -618,11 +620,24 @@ func (a *app) stepRow(c *ui.Context, k tokens, step transcript.Row, rail stepRai
 		accessible += spoken
 	}
 	accessible = joinReading(accessible, diff, meta)
+	var motion stepMotion
+	if step.Status == transcript.StatusRunning {
+		accessible = joinReading(accessible, a.t("Running"))
+		motion = stepMotionPending
+		if step.Kind == transcript.KindTool {
+			switch step.Glyph {
+			case "terminal":
+				motion = stepMotionTerminal
+			case "pen":
+				motion = stepMotionWriting
+			}
+		}
+	}
 	stepRow(c.Key("step:"+step.ID), k, stepOptions{
 		Label: label, Detail: detail, DetailSuffix: diff, Meta: meta,
 		Failed: step.Status == transcript.StatusFailed,
 		Body:   step.Body, Accessible: accessible,
-		Rail: rail, Glyph: icon(step.Glyph),
+		Rail: rail, Glyph: icon(step.Glyph), Motion: motion,
 	})
 }
 
@@ -630,8 +645,6 @@ func (a *app) stepRow(c *ui.Context, k tokens, step transcript.Row, rail stepRai
 func (a *app) stepMeta(step transcript.Row) string {
 	parts := make([]string, 0, 4)
 	switch step.Status {
-	case transcript.StatusRunning:
-		parts = append(parts, a.t("Running"))
 	case transcript.StatusInterrupted:
 		parts = append(parts, a.t("Interrupted"))
 	}

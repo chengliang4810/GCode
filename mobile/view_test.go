@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -383,6 +384,14 @@ func TestTranscriptActivityChangesFromRunningToSettledInBothModes(t *testing.T) 
 			tt.Frame()
 			if opened, ok := tt.AccessByRole(ui.RoleDisclosure, liveLabel); !ok || !opened.Expanded {
 				t.Fatalf("running activity did not open: %+v", opened)
+			}
+
+			if slices.Contains(tt.Texts(), a.t("Running")) {
+				t.Fatalf("tool showed a separate running label: %v", tt.Texts())
+			}
+			toolLabel := a.t("Run") + ": " + command
+			if _, ok := tt.AccessByRole(ui.RoleDisclosure, joinReading(toolLabel, a.t("Running"))); !ok {
+				t.Fatalf("tool did not expose its running status to accessibility: %v", tt.Texts())
 			}
 
 			tool.Status, tool.Output = "completed", "Tool output."

@@ -1049,6 +1049,7 @@ type stepOptions struct {
 	Accessible string
 	Rail       stepRail
 	Glyph      *ui.SVG
+	Motion     stepMotion
 }
 
 type stepRail int
@@ -1101,14 +1102,14 @@ func stepRow(c *ui.Context, k tokens, o stepOptions) ui.Element {
 			})
 		}
 		trigger.Children(func() {
-			if o.Rail != stepStandalone {
+			if o.Rail != stepStandalone || o.Motion != stepMotionNone {
 				glyphColor := k.Muted
 				if o.Failed {
 					glyphColor = color
 				}
 				ui.Row(c).Width(k.ActivityIconInset + k.ActivityIcon + k.GapMid).Shrink(0).
 					PaddingStart(k.ActivityIconInset).AlignItems(ui.Center).AccessHidden(true).Children(func() {
-					ui.Icon(c, o.Glyph).Size(k.ActivityIcon, k.ActivityIcon).TextColor(glyphColor)
+					stepGlyph(c.Key("glyph"), k, o, glyphColor)
 				})
 			}
 			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(k.RowGap).Children(func() {
