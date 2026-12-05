@@ -503,6 +503,8 @@ func NormalizeEffortTheme(theme EffortTheme) EffortTheme {
 	return EffortThemePurple
 }
 
+const DefaultActivityIndicator = "Slide"
+
 type AppearanceSettings struct {
 	MotionPreference     string               `json:"motionPreference"`
 	PauseInBackground    bool                 `json:"pauseInBackground"`
@@ -531,7 +533,7 @@ type AppearanceSettings struct {
 	BackgroundEffect     string               `json:"backgroundEffect"`
 	ReduceMotion         bool                 `json:"reduceMotion"`
 	// ActivityIndicator names the loading plugin indicator shown in front of
-	// a running tool group, by its Spinner.Name. Empty is the built-in dots.
+	// a running tool group, by its Spinner.Name. The default is Slide.
 	ActivityIndicator string `json:"activityIndicator"`
 }
 

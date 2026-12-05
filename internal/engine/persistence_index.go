@@ -87,6 +87,7 @@ func (disk persistedSnapshot) restore(defaults contracts.Snapshot) contracts.Sna
 	defaults.Metrics, defaults.ApplicationUsage = disk.Metrics, disk.ApplicationUsage
 	defaults.SchemaVersion, defaults.Revision = disk.SchemaVersion, disk.Revision
 	defaults.User, defaults.Settings = disk.User, disk.Settings
+	defaults.Settings.Normalize()
 	defaults.Projects, defaults.Sessions = disk.Projects, disk.Sessions
 	defaults.SessionGroups = disk.SessionGroups
 	defaults.Terminals = disk.Terminals

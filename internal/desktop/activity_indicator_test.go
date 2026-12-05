@@ -16,30 +16,38 @@ import (
 
 // The indicator slot is the shared control size: the trunk under a running
 // group starts at the slot's center whichever indicator is chosen, and the
-// settings preview draws at the same size. The choices are the built-in dots
-// and every indicator the loading plugin ships.
+// settings preview draws at the same size. The choices come from MyGo.
 func TestActivityIndicatorSlotAndChoices(t *testing.T) {
 	if activityGlyphSize != design.Controls().IndicatorSize || activityGlyphSize != 12 {
 		t.Fatalf("indicator slot %v left the shared control size %v", activityGlyphSize, design.Controls().IndicatorSize)
 	}
-	if activityDotsSize > activityGlyphSize {
-		t.Fatalf("the dots %v do not fit the slot %v", activityDotsSize, activityGlyphSize)
-	}
 	all := loading.All()
 	options := activityIndicatorOptions()
-	if len(options) != len(all)+1 || options[0] != (settingOption{"", "Dots"}) {
+	if len(options) != len(all) || options[0] != (settingOption{"Slide", "Slide"}) {
 		t.Fatalf("choices = %+v", options)
 	}
-	for i, s := range all {
-		if options[i+1] != (settingOption{s.Name, s.Name}) {
-			t.Fatalf("choice %d = %+v, want the plugin's %q", i+1, options[i+1], s.Name)
+	i := 1
+	for _, spinner := range all {
+		if spinner.Name == "Slide" {
+			continue
+		}
+		if options[i] != (settingOption{spinner.Name, spinner.Name}) {
+			t.Fatalf("choice %d = %+v, want the plugin's %q", i, options[i], spinner.Name)
+		}
+		i++
+	}
+	if got := contracts.DefaultSettings().Appearance.ActivityIndicator; got != "Slide" {
+		t.Fatalf("default indicator = %q, want Slide", got)
+	}
+	for _, name := range []string{"", "No such indicator"} {
+		if got := activitySpinner(name).Name; got != "Slide" {
+			t.Fatalf("indicator for %q = %q, want Slide", name, got)
 		}
 	}
 }
 
 // A running tool group shows the chosen indicator in front of its status, in
-// the slot the dots use, so the caption and the trunk stay put whichever one
-// is chosen; a name the plugin does not have shows the dots again.
+// a fixed slot so the caption and trunk keep their positions across choices.
 func TestTranscriptActivityIndicatorFollowsAppearance(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(fmt.Sprintf("dark-%t", dark), func(t *testing.T) {
@@ -62,8 +70,8 @@ func TestTranscriptActivityIndicatorFollowsAppearance(t *testing.T) {
 			if countExactLabels(tt.Texts(), caption) != 1 {
 				t.Fatalf("status missing: %v", tt.Texts())
 			}
-			if tt.HasText("Working") {
-				t.Fatal("the built-in dots carry a name of their own")
+			if !tt.HasText("Working") {
+				t.Fatal("default indicator missing its accessible label")
 			}
 			want, _ := tt.Find(caption)
 			header, headerOK := tt.Find(activityLabel(t, a, m.SessionID) + ": " + caption)
@@ -101,8 +109,8 @@ func TestTranscriptActivityIndicatorFollowsAppearance(t *testing.T) {
 			}
 			a.state.Settings.Appearance.ActivityIndicator = "No such indicator"
 			tt.Frame()
-			if tt.HasText("Working") {
-				t.Fatal("an unknown indicator name did not fall back to the dots")
+			if !tt.HasText("Working") {
+				t.Fatal("an unknown indicator name did not render the fallback")
 			}
 			if got, _ := tt.Find(caption); got != want {
 				t.Fatalf("the fallback moved the caption: %+v want %+v", got, want)
@@ -161,11 +169,11 @@ func TestAppearanceActivityIndicatorSelectionPersists(t *testing.T) {
 	if err := tt.Click("Choose Loading indicator"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.Click("Dots"); err != nil {
+	if err := tt.Click("Slide"); err != nil {
 		t.Fatal(err)
 	}
-	if app.state.Settings.Appearance.ActivityIndicator != "" {
-		t.Fatalf("dots selection did not persist: %q", app.state.Settings.Appearance.ActivityIndicator)
+	if app.state.Settings.Appearance.ActivityIndicator != "Slide" {
+		t.Fatalf("Slide selection did not persist: %q", app.state.Settings.Appearance.ActivityIndicator)
 	}
 }
 
@@ -175,13 +183,13 @@ func TestAppearanceActivityIndicatorChineseNarrowPage(t *testing.T) {
 	app.OpenRoute("settings/Appearance")
 	// Narrow, and tall enough to reach the row at the end of the motion card.
 	tt := ui.NewTester(app.View, 700, 1600)
-	if !tt.HasText("加载图标") {
+	if !tt.HasText("加载图标") || !tt.HasText("滑动") {
 		t.Fatalf("Chinese appearance page lost the loading indicator row: %v", tt.Texts())
 	}
 	if err := tt.Click("选择加载图标"); err != nil {
 		t.Fatal(err)
 	}
-	for _, label := range []string{"圆点", "弧线", "弹跳圆点", "经典 v2", "波浪"} {
+	for _, label := range []string{"滑动", "弧线", "弹跳圆点", "经典 v2", "波浪"} {
 		r, ok := tt.Find(label)
 		if !ok || r.X < -1 || r.X+r.W > 701 {
 			t.Fatalf("indicator option %q overflows the narrow page: %+v", label, r)

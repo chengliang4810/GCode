@@ -1,12 +1,15 @@
 package desktop
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"image"
 	"testing"
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/design"
 	"gcode/internal/model"
 	"github.com/egoist/mygo/ui"
 )
@@ -145,6 +148,48 @@ func TestWorkingGroupSharesRetryCompactionAndStoppingStatus(t *testing.T) {
 				t.Fatal("status stopped acting as the group toggle")
 			}
 		})
+	}
+}
+
+func TestWorkingGroupCaptionShimmers(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		for _, reduced := range []bool{false, true} {
+			t.Run(fmt.Sprintf("dark=%t/reduced=%t", dark, reduced), func(t *testing.T) {
+				a := testApp(t, "default")
+				a.palette = design.Palette("rcode", dark)
+				a.state.Settings.Appearance.MotionPreference = "full"
+				a.state.Settings.Appearance.ReduceMotion = reduced
+				m := activityFixture()
+				m.Streaming, m.Blocks = true, m.Blocks[:1]
+				a.state.Sessions = []contracts.Session{{ID: m.SessionID, Status: contracts.Working}}
+				a.state.Runs = []contracts.Run{{ID: m.TurnID, SessionID: m.SessionID, Status: runStatusRunning, Compacting: true}}
+				tt := ui.NewTester(func(c *ui.Context) {
+					c.SetTheme(a.palette.UI())
+					c.Root().Background(a.palette.Background)
+					a.configureMotion(c)
+					a.activityGroup(c, transcriptRow{ID: "group", Activity: m.Blocks}, m, m.SessionID)
+				}, 360, 200)
+				bounds, ok := tt.Find("Compressing context")
+				if !ok {
+					t.Fatal("missing working group caption")
+				}
+				pixels := func() []byte {
+					img := tt.Image()
+					rect := image.Rect(int(bounds.X)+1, int(bounds.Y), int(bounds.X+bounds.W), int(bounds.Y+bounds.H))
+					var crop []byte
+					for y := rect.Min.Y; y < rect.Max.Y; y++ {
+						left := img.PixOffset(rect.Min.X, y)
+						crop = append(crop, img.Pix[left:left+rect.Dx()*4]...)
+					}
+					return crop
+				}
+				before := pixels()
+				tt.Advance(850 * time.Millisecond)
+				if changed := !bytes.Equal(before, pixels()); changed == reduced {
+					t.Fatalf("caption pixels changed=%t with reduced motion=%t", changed, reduced)
+				}
+			})
+		}
 	}
 }
 

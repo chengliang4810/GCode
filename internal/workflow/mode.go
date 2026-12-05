@@ -6,16 +6,10 @@ package workflow
 import "gcode/internal/contracts"
 
 // NormalizeMode 把设置里读到的值收敛成三个合法模式之一。
-// 空值和未知值都读成按需模式，因为那是最保守的可用默认。
+// 规则本身在 contracts 里，和设置页显示、读盘归一化共用一份：空值和未知值都
+// 读成按需模式，因为那是最保守的可用默认。
 func NormalizeMode(value string) string {
-	switch value {
-	case contracts.WorkflowModeDisabled:
-		return contracts.WorkflowModeDisabled
-	case contracts.WorkflowModeAlwaysOn:
-		return contracts.WorkflowModeAlwaysOn
-	default:
-		return contracts.WorkflowModeOnDemand
-	}
+	return contracts.NormalizeWorkflowMode(value)
 }
 
 // Available 报告会话里能不能用工作流能力。按需模式要等用户先激活；

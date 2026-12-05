@@ -323,13 +323,13 @@ func (a *App) settingsEffortTheme(c *ui.Context) {
 }
 
 // settingsActivityIndicator chooses the indicator in front of a running tool
-// group: the built-in dots, or one of the loading plugin's indicators. The
+// group from the loading plugin. The
 // trigger and every row show the indicator itself, moving as it does there.
 func (a *App) settingsActivityIndicator(c *ui.Context) {
 	const label = "Loading indicator"
 	value := &a.state.Settings.Appearance.ActivityIndicator
-	current := *value
-	shown := a.settingOptionText(c, label, current, activityIndicatorLabel(current))
+	current := activitySpinner(*value).Name
+	shown := a.settingOptionText(c, label, current, current)
 	sel := designsystem.Select(c.Key(label), value)
 	sel.Trigger.Label(tr(c, "Choose ") + tr(c, label)).Value(shown).MinWidth(148).OnChange(a.saveSettings).Children(func() {
 		a.controlIndicatorPreview(c, current)
