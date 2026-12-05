@@ -102,7 +102,7 @@ func TestAWideWindowShowsTheListAndTheConversationTogether(t *testing.T) {
 	}) {
 		t.Fatalf("the conversation pane lost its message: %v", tt.Texts())
 	}
-	buttonBox(t, tt, a.t("New conversation"))
+	homeNewMenuBox(t, tt, a)
 	buttonBox(t, tt, "workstation")
 }
 

@@ -260,6 +260,22 @@ func TestMobileDevicesKeepIndependentBindingsAndRestoreSelection(t *testing.T) {
 	if phone.openSession != firstOnly || phone.conversationNavigation(firstOnly).draft != "desktop draft" {
 		t.Fatal("the desktop conversation and its draft were not restored")
 	}
+	phone.selectDevice(second)
+	firstBinding, _ := saved.get(first)
+	sample := loadHomeDevice(firstBinding, saved.RelayPasswords)
+	var found bool
+	for _, project := range sample.projects {
+		for _, row := range project.Sessions {
+			found = found || row.ID == firstOnly
+		}
+	}
+	if !sample.online || !found {
+		t.Fatalf("home projection did not read the inactive host: online=%v projects=%v", sample.online, len(sample.projects))
+	}
+	phone.openHomeTarget(homeTarget{device: first, session: firstOnly})
+	if phone.deviceAddress != first || phone.openSession != firstOnly || phone.home.jump != (homeTarget{}) {
+		t.Fatal("home row did not open the session on its owning host")
+	}
 	phone.link.stop()
 
 	reopened := newApp()

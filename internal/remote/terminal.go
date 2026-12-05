@@ -15,6 +15,10 @@ import (
 
 func (s Server) terminalHandlers(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/terminals/{id}/stream", func(w http.ResponseWriter, r *http.Request) {
+		if !s.terminalAllowed(r) {
+			ScopeDenied(w)
+			return
+		}
 		service, ok := s.Core.(contracts.TerminalService)
 		if !ok {
 			http.Error(w, "terminal streaming unavailable", http.StatusNotImplemented)
@@ -35,6 +39,9 @@ func (s Server) terminalHandlers(mux *http.ServeMux) {
 		data := make([]byte, 32<<10)
 		for {
 			n, readErr := stream.Read(data)
+			if !s.terminalAllowed(r) {
+				return
+			}
 			if n > 0 {
 				_ = controller.SetWriteDeadline(time.Now().Add(30 * time.Second))
 				if _, err = w.Write(data[:n]); err != nil {
@@ -50,6 +57,10 @@ func (s Server) terminalHandlers(mux *http.ServeMux) {
 		}
 	})
 	mux.HandleFunc("POST /v1/terminals/{id}/input", func(w http.ResponseWriter, r *http.Request) {
+		if !s.terminalAllowed(r) {
+			ScopeDenied(w)
+			return
+		}
 		service, ok := s.Core.(contracts.TerminalInputService)
 		if !ok {
 			http.Error(w, "terminal input unavailable", http.StatusNotImplemented)
@@ -58,6 +69,10 @@ func (s Server) terminalHandlers(mux *http.ServeMux) {
 		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 64<<10))
 		if err != nil {
 			http.Error(w, "terminal input exceeds 64 KiB", http.StatusBadRequest)
+			return
+		}
+		if !s.terminalAllowed(r) {
+			ScopeDenied(w)
 			return
 		}
 		_, err = service.WriteTerminal(r.Context(), r.PathValue("id"), data)

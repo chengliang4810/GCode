@@ -87,10 +87,11 @@ func (a *app) tabView(c *ui.Context) {
 	a.phoneSheet(c, k)
 	a.sessionWorkspaceSheet(c, k)
 	a.conversationSheet(c, k)
-	a.callTrajectorySheet(c, k, &a.trajectory)
 	a.conversationActionSheet(c, k)
 	a.notificationQuestionSheet(c, k)
 	a.replySourceSheet(c, k)
+	a.loopbackPreviewSheet(c, k)
+	a.hostFileSheet(c, k)
 	a.newProjectSheet(c, k)
 }
 
@@ -210,7 +211,14 @@ func (a *app) setLanguage(language string) {
 
 func (a *app) filesView(c *ui.Context) {
 	k := a.phoneTokens(c)
+	if t := a.fileTerminal; t != nil && t.visible {
+		a.fileTerminalView(c, k, t)
+		return
+	}
 	bar := barOptions{Center: func() { a.deviceCenter(c, k, a.t("Files")) }}
+	if a.fileProjectID != "" && a.filePreview.path == "" && a.files.loaded {
+		bar.Trailing = func() { barIcon(c.Key("files-terminal"), k, "terminal", a.t("Open terminal"), false, a.openFileTerminal) }
+	}
 	if a.fileProjectID != "" {
 		bar.Leading = func() { barIcon(c.Key("files-up"), k, "alt-arrow-left", a.t("Up"), false, a.upFiles) }
 	}
@@ -378,9 +386,22 @@ func (a *app) conversationBar(c *ui.Context, k tokens) barOptions {
 	} else if a.link.canSearchConversations() {
 		options.Leading = func() { a.conversationSearchButton(c, k) }
 	}
-	if a.link.connected() {
+	if a.link.connected() || a.scanPairingCode != nil {
 		options.Trailing = func() {
-			barIcon(c.Key("new-conversation"), k, "add-circle", a.t("New conversation"), a.busy, a.create)
+			barIconMenu(c.Key("home-new-menu"), k, "add-circle", a.t("New"), a.busy, func(menu *ui.Menu) {
+				creationDisabled := a.busy || !a.link.connected()
+				if menu.Item(a.t("New conversation")).ID("new-conversation").Disabled(creationDisabled).Chosen() {
+					a.create()
+				}
+				if menu.Item(a.t("New project")).ID("new-project").Disabled(creationDisabled).Chosen() {
+					a.openNewProject()
+				}
+				if a.scanPairingCode != nil && menu.Item(a.t("Scan pairing QR code")).ID("scan-pairing-code").
+					Disabled(a.busy || a.scanningPairingCode).Chosen() {
+					a.startPairing()
+					a.scanInvitation()
+				}
+			})
 		}
 	}
 	return options
@@ -403,38 +424,7 @@ func (a *app) sessionList(c *ui.Context, k tokens, markOpen bool) {
 		}
 	}
 
-	if !a.link.connected() && len(a.link.projects()) == 0 {
-		emptyState(c, k, emptyOptions{
-			Glyph: icon("laptop"), Heading: a.linkText(),
-			Action: &actionOptions{Label: a.t("Switch computer"), OnClick: func() { a.showPanel(panelPick) }},
-		})
-		return
-	}
-	projectListHeading(c, k, a.t("Projects"), a.t("New project"), !a.link.connected() || a.busy, a.openNewProject)
-	projectSearch(c.Key("project-search"), k, a.t("Search"), &a.projectQuery)
-	projects := a.visibleProjects()
-	if len(projects) == 0 {
-		heading := a.t("No conversations yet")
-		if strings.TrimSpace(a.projectQuery) != "" {
-			heading = a.t("No matching projects or conversations")
-		}
-		emptyState(c, k, emptyOptions{Glyph: icon("chat-round-line"), Heading: heading})
-		return
-	}
-	ui.Scroll(c.Key("conversation-projects")).FillWidth().Grow(1).Basis(0).MinHeight(0).Children(func() {
-		ui.Column(c).FillWidth().Padding(k.GapMid, 0, 0, 0).Children(func() {
-			for i, project := range projects {
-				title := a.projectName(project)
-				if len(project.Sessions) > 0 {
-					title = fmt.Sprintf("%s (%d)", title, len(project.Sessions))
-				}
-				conversationRow(c.Key(project.ID), k, rowOptions{
-					Title: title, Subtitle: project.Preview, Tiles: project.MosaicTitles, Time: a.activityTime(project.Updated),
-					Project: true, Separator: i < len(projects)-1, OnClick: func() { a.openProject(project.ID) },
-				})
-			}
-		})
-	})
+	a.homeList(c, k, markOpen)
 }
 
 func (a *app) projectName(project projectRow) string {
@@ -448,13 +438,7 @@ func (a *app) projectSessions(c *ui.Context, k tokens, project projectRow, markO
 	if markOpen {
 		ui.Text(c, a.projectName(project)).FontSize(k.Title).Bold().PaddingX(k.PagePadding).PaddingY(k.GapMid)
 	}
-	query := strings.ToLower(strings.TrimSpace(a.projectQuery))
-	var rows []sessionRow
-	for _, row := range project.Sessions {
-		if query == "" || strings.Contains(strings.ToLower(project.Name), query) || strings.Contains(strings.ToLower(row.Title), query) {
-			rows = append(rows, row)
-		}
-	}
+	rows := projectSessionRows(project, a.projectQuery)
 	if len(rows) == 0 {
 		emptyState(c, k, emptyOptions{Glyph: icon("chat-round-line"), Heading: a.t("No conversations yet")})
 		return
@@ -468,6 +452,7 @@ func (a *app) projectSessions(c *ui.Context, k tokens, project projectRow, markO
 				}
 				conversationRow(c.Key(row.ID), k, rowOptions{
 					Title: row.Title, Subtitle: subtitle, Time: a.activityTime(row.Updated),
+					Status: row.StatusLabel, Online: a.link.connected(), Unread: row.Unread,
 					Separator: i < len(rows)-1, Selected: markOpen && row.ID == a.openSession,
 					OnClick: func() { a.open(row.ID) },
 				})
@@ -556,7 +541,8 @@ func (a *app) transcriptView(c *ui.Context) {
 // the history that scrolls away.
 func (a *app) transcriptPane(c *ui.Context, k tokens) {
 	position := a.conversationNavigation(a.openSession)
-	ui.Column(c).Fill().Children(func() {
+	var swipe int
+	ui.Column(c).Fill().Clip().Children(func() {
 		finding := a.conversationFindOpen()
 		if finding {
 			a.conversationFindBar(c, k)
@@ -565,7 +551,7 @@ func (a *app) transcriptPane(c *ui.Context, k tokens) {
 		if finding && a.compactMode {
 			a.find.revealCompactMatch(rows)
 		}
-		a.transcriptHistoryView(c, k, position, rows, status, history)
+		swipe = a.transcriptHistoryView(c, k, position, rows, status, history)
 		if a.childConversationFooter(c, k) {
 			return
 		}
@@ -577,51 +563,10 @@ func (a *app) transcriptPane(c *ui.Context, k tokens) {
 			a.conversationComposer(c, k, position, status)
 		}
 	})
+	if swipe != 0 && a.stepConversation(swipe) {
+		c.AnimationFrame()
+	}
 }
-
-// statusLines are what the conversation says about itself at its end: whether
-// the host is still working, and what the last turn cost. They belong to the
-// history and scroll with it; the queue and the background tasks do not
-// (survey.md §1, 要点 2).
-//
-// A domain the host has not answered for leaves its line out. A zero would read
-// as a measurement — "0 Token/s" says the turn generated nothing rather than
-// that this phone never read the metrics domain.
-func (a *app) statusLines(c *ui.Context, k tokens, status conversationStatus, working mobileWorkingDisplay, runningHeader bool) {
-	if working.caption != "" && !runningHeader {
-		ui.Row(c).FillWidth().Gap(k.GapSmall).AlignItems(ui.Center).Children(func() {
-			drawWorkingContent(c, k, working)
-		})
-	}
-	if status.Duration == 0 && !status.TokensKnown && !status.SpeedKnown {
-		return
-	}
-	timing, speed := "", ""
-	if status.Duration > 0 {
-		timing = a.t("Time taken") + " " + i18n.Duration(a.language, status.Duration.Milliseconds())
-	}
-	if status.SpeedKnown {
-		speed = a.t("%s Token/s", strings.TrimSuffix(fmt.Sprintf("%.1f", status.Speed), ".0"))
-	}
-	tokens := "—"
-	if status.TokensKnown {
-		tokens = a.t("%s Token", fmt.Sprintf("%d", status.Tokens))
-	}
-	// 窄于 400 DIP 时三项一行放不下：时长与速度一行，tokens 一行
-	// (survey.md §4b)。
-	width, _ := c.Size()
-	first := joinReading(timing, speed)
-	if width >= narrowReadings || first == "" {
-		ui.Text(c, joinReading(first, tokens)).FontSize(k.Caption).TextColor(k.Muted)
-		return
-	}
-	ui.Text(c, first).FontSize(k.Caption).TextColor(k.Muted)
-	ui.Text(c, tokens).FontSize(k.Caption).TextColor(k.Muted)
-}
-
-// narrowReadings is the width under which a reading with three parts takes two
-// lines: 328 DIP of usable width holds two of them and cuts the third.
-const narrowReadings = 400
 
 // waitingLines are the two bars that sit above the composer: what is queued
 // behind the running turn and what is running in the background. Neither is
@@ -660,6 +605,10 @@ func (a *app) stepRow(c *ui.Context, k tokens, step transcript.Row, rail stepRai
 	if step.File {
 		detail = transcript.Basename(step.Detail)
 	}
+	var diff string
+	if step.Change != nil {
+		diff = fmt.Sprintf("+%d -%d", step.Change.Additions, step.Change.Deletions)
+	}
 	meta := a.stepMeta(step)
 	accessible := label
 	if spoken != "" {
@@ -668,14 +617,9 @@ func (a *app) stepRow(c *ui.Context, k tokens, step transcript.Row, rail stepRai
 		}
 		accessible += spoken
 	}
-	if meta != "" {
-		if accessible != "" {
-			accessible += ", "
-		}
-		accessible += meta
-	}
+	accessible = joinReading(accessible, diff, meta)
 	stepRow(c.Key("step:"+step.ID), k, stepOptions{
-		Label: label, Detail: detail, Meta: meta,
+		Label: label, Detail: detail, DetailSuffix: diff, Meta: meta,
 		Failed: step.Status == transcript.StatusFailed,
 		Body:   step.Body, Accessible: accessible,
 		Rail: rail, Glyph: icon(step.Glyph),
@@ -693,9 +637,6 @@ func (a *app) stepMeta(step transcript.Row) string {
 	}
 	if step.ExitCode != nil {
 		parts = append(parts, a.t("Exit code: %d", *step.ExitCode))
-	}
-	if step.Change != nil {
-		parts = append(parts, fmt.Sprintf("+%d -%d", step.Change.Additions, step.Change.Deletions))
 	}
 	if step.HookEvent != "" {
 		parts = append(parts, step.HookEvent)

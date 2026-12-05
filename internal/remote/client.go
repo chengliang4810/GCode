@@ -209,13 +209,17 @@ func (c *Client) newRequest(ctx context.Context, method, path string, body any) 
 }
 
 func (c *Client) send(request *http.Request) (*http.Response, error) {
+	return c.sendAcceptingStatus(request, 0)
+}
+
+func (c *Client) sendAcceptingStatus(request *http.Request, extraStatus int) (*http.Response, error) {
 	request.Header.Set("Authorization", "Bearer "+c.token)
 	request.Header.Set("User-Agent", appinfo.UserAgent)
 	response, err := c.http.Do(request)
 	if err != nil {
 		return nil, err
 	}
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
+	if response.StatusCode != extraStatus && (response.StatusCode < 200 || response.StatusCode >= 300) {
 		return nil, remoteFailure(request.URL.Path, response)
 	}
 	return response, nil

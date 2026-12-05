@@ -220,6 +220,12 @@ main 在同期加了另一套优化：按订阅者记录 `files`/`workflowRuns`/
 远程模式）一律填 `wss://gcode.yixi.top:27656#wpocworx`，经中继出站；
 三条硬验证与回滚脚本见 `docs/investigations/relay-only-2026-12-01/cutover.md`。
 
+## 8.4 手机宿主终端
+
+`gcode-server --terminal-devices dev_设备ID` 由宿主操作者在启动时明确授权，可用逗号分隔多个设备 ID。设备 ID 可在已配对设备列表查看。设备还须具有控制权限；仅配对不会授予终端访问权限。移除设备 ID 并重启宿主即可撤销这项授权。获准的设备可访问该宿主的终端，命令以宿主进程的系统账号运行。
+
+手机在项目文件列表进入任一目录后，可从标题栏打开终端，通过输入框手动发送命令。连接断开后可在终端页点重新连接，宿主进程继续运行并重放近期输出。
+
 ## 9. 已知本机环境问题（别当成代码缺陷）
 
 - `internal/remote` 的 `TestRealRemoteTerminalSurvivesDisconnect` 与 `internal/terminalhost` 的

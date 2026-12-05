@@ -45,6 +45,7 @@ func (a *app) resetProjectNavigation() {
 }
 
 func (a *app) closeFileProject() {
+	a.hideFileTerminal()
 	a.cancelFileRequest()
 	a.fileProjectID = ""
 	a.fileDir = ""

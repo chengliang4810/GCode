@@ -232,6 +232,10 @@ func (s Server) commandHandler(ledger *idempotencyLedger, receipts *receiptHub) 
 			return
 		}
 		command := submission.Command
+		if isTerminalCommand(command.Kind) && !s.terminalAllowed(r) {
+			ScopeDenied(w)
+			return
+		}
 		if strings.HasPrefix(command.Kind, "provider.") {
 			if !Allows(requestDeviceScope(r), ScopeAdmin) {
 				ScopeDenied(w)

@@ -165,13 +165,9 @@ func (l *link) transcriptViewState(sessionID string, compact bool, language stri
 	rows := transcriptWindowRows(messages[history.start:], compact)
 	status := conversationStatusOf(state, sessionID)
 	status.setWorkingPhase(state, sessionID, language)
-	for i := len(rows) - 1; i >= 0; i-- {
-		if rows[i].Role == "assistant" {
-			// The last host message may have joined an earlier entry. Match
-			// the footer using the original entry ID in that case too.
-			status.ReplyID = rows[i].ID
-			break
-		}
+	turns := state.Metrics[sessionID].OwnTurns
+	for i := range rows {
+		rows[i].Totals = turns[rows[i].TurnID].Totals
 	}
 	return rows, status, history
 }
@@ -191,28 +187,17 @@ func (l *link) runState(sessionID string) (running, stopping bool) {
 	return false, false
 }
 
-// conversationStatus is what the open conversation says about itself: whether
-// the host is still working and since when, what the last turn took, and what
-// waits behind it. Three of the four domains behind it are lazy — the shell
-// snapshot carries none of them — so a phone reads them when a conversation is
-// opened (hydrate) and a missing value leaves its line out instead of showing a
-// zero that reads as a real measurement.
+// conversationStatus describes active work and what is waiting behind it.
+// Completed turn metrics are attached to their transcript rows separately.
 type conversationStatus struct {
-	Running     bool
-	Stopping    bool
-	Since       time.Time
-	activeRun   contracts.Run
-	Phase       string
-	Retrying    bool
-	Duration    time.Duration
-	ReplyID     string
-	ReplyTurnID string
-	Tokens      int
-	TokensKnown bool
-	Speed       float64
-	SpeedKnown  bool
-	Queue       []contracts.QueuedMessage
-	Background  []contracts.BackgroundTask
+	Running    bool
+	Stopping   bool
+	Since      time.Time
+	activeRun  contracts.Run
+	Phase      string
+	Retrying   bool
+	Queue      []contracts.QueuedMessage
+	Background []contracts.BackgroundTask
 }
 
 func conversationStatusOf(state contracts.Snapshot, sessionID string) conversationStatus {
@@ -230,33 +215,6 @@ func conversationStatusOf(state contracts.Snapshot, sessionID string) conversati
 			status.Since = run.StartedAt
 			status.activeRun = run
 		}
-	}
-	// The metrics of the last turn are the only ones a phone reports: an earlier
-	// turn's speed belongs to an answer that is already off the screen.
-	messages := state.Messages[sessionID]
-	for i := len(messages) - 1; i >= 0; i-- {
-		message := messages[i]
-		if message.Role != "assistant" {
-			continue
-		}
-		status.Duration = time.Duration(message.DurationMS) * time.Millisecond
-		status.ReplyID = message.ID
-		status.ReplyTurnID = message.TurnID
-		if tokens := message.Usage.InputTokens + message.Usage.OutputTokens; tokens > 0 {
-			status.Tokens, status.TokensKnown = tokens, true
-		}
-		if metrics, ok := state.Metrics[sessionID]; ok {
-			if turn, ok := metrics.OwnTurns[message.TurnID]; ok {
-				status.TokensKnown = status.TokensKnown || turn.Totals.Requests > 0
-				if status.Tokens == 0 {
-					status.Tokens = int(turn.Totals.Input + turn.Totals.Output)
-				}
-				if speed, known := turn.Totals.TokensPerSecond(); known {
-					status.Speed, status.SpeedKnown = speed, true
-				}
-			}
-		}
-		break
 	}
 	for _, queued := range state.Queue {
 		if queued.SessionID == sessionID {
@@ -898,12 +856,12 @@ func (l *link) send(ctx context.Context, sessionID, text string, session contrac
 		Kind:      "message.send",
 		ProjectID: session.ProjectID,
 		Send: &contracts.SendRequest{
-			SessionID:      sessionID,
-			RequestID:      "mobile:" + rand.Text(),
-			Text:           text,
-			DeviceID:       session.DeviceID,
-			Branch:         session.Branch,
-			Attachments:    attachments,
+			SessionID:   sessionID,
+			RequestID:   "mobile:" + rand.Text(),
+			Text:        text,
+			DeviceID:    session.DeviceID,
+			Branch:      session.Branch,
+			Attachments: attachments,
 		},
 	}
 	return client.Execute(ctx, command)

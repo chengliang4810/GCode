@@ -154,6 +154,8 @@ var RouteScopes = map[string]Scope{
 	"POST /v1/session-directory/preview": ScopeRead,
 	"POST /v1/project-files":             ScopeRead,
 	"POST /v1/project-files/preview":     ScopeRead,
+	loopbackPreviewRoute:                 ScopeRead,
+	"GET /v1/project-files/download":     ScopeRead,
 	"POST /v1/attachments":               ScopeControl,
 	"GET /v1/resources":                  ScopeRead,
 	"GET /v1/terminals/{id}/stream":      ScopeControl,

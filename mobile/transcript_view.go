@@ -92,7 +92,7 @@ func (a *app) drawTranscriptRow(c *ui.Context, k tokens, row transcriptRow, pos 
 			if mine {
 				content = messageBubble(c.Key("body"), k, text)
 			} else {
-				content = assistantMessage(c.Key("body"), k, text, partial)
+				content = assistantMessage(c.Key("body"), k, text, partial, a.openLoopbackPreview, a.openTranscriptHostFile)
 			}
 			messageCopyMenu(c, k, content, author+" "+a.t("Message"), a.t("Copy message"),
 				&copied.open, func() { copied.write(c, row.Text) })

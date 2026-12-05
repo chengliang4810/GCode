@@ -59,28 +59,60 @@ func TestMobileNotificationFromUnscopedStream(t *testing.T) {
 	}
 }
 
-func TestMobileNotificationBackgroundRoute(t *testing.T) {
+func TestMobileNotificationSystemRoute(t *testing.T) {
 	a := newApp()
 	a.deviceAddress = "https://example.invalid"
 	a.notifications.delivery = make(chan mygo.NotificationOptions, 1)
-	item := runNotice{sessionID: "test-session", title: "private title", kind: noticeQuestion}
-	a.receiveRunNotices([]runNotice{item})
-	if len(a.notifications.items) != 1 || len(a.notifications.delivery) != 0 {
-		t.Fatal("foreground notice did not stay in the app")
+	for _, kind := range []runNoticeKind{noticeCompleted, noticeFailed, noticeQuestion} {
+		t.Run(string(kind), func(t *testing.T) {
+			item := runNotice{sessionID: "test-session", title: "private title", kind: kind}
+			a.receiveRunNotices([]runNotice{item})
+			if hasCard := len(a.notifications.items) != 0; hasCard != (kind == noticeQuestion) {
+				t.Fatal("only a pending question should have an in-app card")
+			}
+			select {
+			case native := <-a.notifications.delivery:
+				target, ok := parseNotificationID(native.ID)
+				if !ok || target.sessionID != item.sessionID || target.kind != kind || target.device != notificationDevice(a.deviceAddress) {
+					t.Fatalf("invalid notification route: %+v", target)
+				}
+				if native.Body != a.t("Open conversation") || native.Title != a.t(item.label()) || native.Subtitle != "GCode" {
+					t.Fatal("system notification should use generic text")
+				}
+			default:
+				t.Fatal("notice did not reach the native delivery queue")
+			}
+		})
+	}
+}
+
+func TestMobileNotificationSkipsVisibleConversationOutcome(t *testing.T) {
+	a := newApp()
+	a.screen, a.openSession = screenTranscript, "current"
+	a.notifications.delivery = make(chan mygo.NotificationOptions, 2)
+	for _, kind := range []runNoticeKind{noticeCompleted, noticeFailed, noticeQuestion} {
+		a.receiveRunNotices([]runNotice{{sessionID: "current", kind: kind}})
+	}
+	a.receiveRunNotices([]runNotice{{sessionID: "other", kind: noticeFailed}})
+	for _, want := range []runNotice{{sessionID: "current", kind: noticeQuestion}, {sessionID: "other", kind: noticeFailed}} {
+		select {
+		case got := <-a.notifications.delivery:
+			if got.ID != notificationID(a.deviceAddress, want) {
+				t.Fatalf("notification = %q, want %v", got.ID, want)
+			}
+		default:
+			t.Fatalf("missing notification for %v", want)
+		}
 	}
 	a.notifications.background = true
-	a.receiveRunNotices([]runNotice{item})
+	a.receiveRunNotices([]runNotice{{sessionID: "current", kind: noticeCompleted}})
 	select {
-	case native := <-a.notifications.delivery:
-		target, ok := parseNotificationID(native.ID)
-		if !ok || target.sessionID != item.sessionID || target.kind != item.kind || target.device != notificationDevice(a.deviceAddress) {
-			t.Fatalf("invalid notification route: %+v", target)
-		}
-		if native.Body == item.title || native.Title == item.title || native.Subtitle != "GCode" || len(a.notifications.items) != 1 {
-			t.Fatal("notification exposed a private title or duplicated its in-app card")
+	case got := <-a.notifications.delivery:
+		if got.ID != notificationID(a.deviceAddress, runNotice{sessionID: "current", kind: noticeCompleted}) {
+			t.Fatalf("unexpected background notification: %q", got.ID)
 		}
 	default:
-		t.Fatal("background notice did not reach the native delivery queue")
+		t.Fatal("missing background notification for the open conversation")
 	}
 }
 

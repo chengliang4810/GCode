@@ -47,15 +47,17 @@ type phoneUI struct {
 }
 
 type phonePreferences struct {
-	Theme       mygo.ThemeSource `json:"theme"`
-	Font        int              `json:"fontPercent"`
-	NoHaptics   bool             `json:"noHaptics,omitempty"`
-	CompactMode bool             `json:"compactMode,omitempty"`
+	Theme           mygo.ThemeSource `json:"theme"`
+	Font            int              `json:"fontPercent"`
+	NoHaptics       bool             `json:"noHaptics,omitempty"`
+	NoAutoLandscape bool             `json:"noAutoLandscape,omitempty"`
+	CompactMode     bool             `json:"compactMode,omitempty"`
 	// NoKeepalive turns off the standing connection in the background. It is
 	// stored as the "off" of the switch rather than the "on", so a phone that
 	// has never saved preferences keeps the connection, which is the behaviour
 	// that makes a settled task reach a phone in another app.
-	NoKeepalive bool `json:"noKeepalive,omitempty"`
+	NoKeepalive    bool              `json:"noKeepalive,omitempty"`
+	ComposerModels map[string]string `json:"composerModels,omitempty"`
 }
 
 func (a *app) chooseTab(tab int) {
@@ -114,6 +116,13 @@ func (a *app) loadPhonePreferences() {
 	if a.restorePhonePreferences() {
 		setPhoneTheme(a.phone.prefs.Theme)
 	}
+}
+
+func (p phonePreferences) orientations() mygo.Orientation {
+	if p.NoAutoLandscape {
+		return mygo.OrientationPortrait
+	}
+	return mygo.OrientationAny
 }
 
 func (a *app) restorePhonePreferences() bool {
@@ -251,6 +260,12 @@ func (a *app) settingsView(c *ui.Context) {
 				cardSwitch(c.Key("compact-mode"), k, "collapse-arrows", a.t("Compact mode"), a.compactMode, func(enabled bool) {
 					a.compactMode = enabled
 					a.phone.prefs.CompactMode = enabled
+					a.savePhonePreferences()
+				})
+				cardDivider(c, k)
+				cardSwitch(c.Key("auto-landscape"), k, "smartphone", a.t("Auto landscape"), !a.phone.prefs.NoAutoLandscape, func(enabled bool) {
+					a.phone.prefs.NoAutoLandscape = !enabled
+					mygo.SetOrientations(a.phone.prefs.orientations())
 					a.savePhonePreferences()
 				})
 				cardDivider(c, k)

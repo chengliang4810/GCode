@@ -51,7 +51,7 @@ func changedRunNotices(before, after contracts.Snapshot, event contracts.Event) 
 	}
 	var notices []runNotice
 	for _, session := range after.Sessions {
-		if session.SubagentType != "" || event.SessionID != "" && event.SessionID != session.ID {
+		if !session.TopLevel() || event.SessionID != "" && event.SessionID != session.ID {
 			continue
 		}
 		oldIndex := slices.IndexFunc(before.Sessions, func(old contracts.Session) bool { return old.ID == session.ID })
@@ -99,8 +99,8 @@ func settledRunNotice(before, after []contracts.Run, id string) runNoticeKind {
 const maxRunNotices = 16
 
 type mobileNotifications struct {
-	items       []runNotice
 	background  bool
+	items       []runNotice
 	delivery    chan mygo.NotificationOptions
 	cancel      context.CancelFunc
 	pendingOpen *notificationTarget
@@ -140,9 +140,9 @@ func (a *app) bindNotificationLink(l *link) {
 				if a.link != l {
 					return
 				}
-				// The standing connection follows the host: a link that came up,
-				// or lost its host, changes what the notification says, and a
-				// phone with no live stream has nothing to keep alive.
+				// The standing connection follows the host: a link that came
+				// up, or lost its host, changes what the notification says, and
+				// a phone with no live stream has nothing to keep alive.
 				a.syncKeepalive()
 				if a.notifications.pendingOpen != nil {
 					a.openPendingNotification()
@@ -167,14 +167,20 @@ func (a *app) receiveRunNotices(items []runNotice) {
 	n := &a.notifications
 	for _, item := range items {
 		n.remove(item.sessionID)
-		if len(n.items) >= maxRunNotices {
-			n.items = n.items[1:]
+		if item.kind == noticeQuestion {
+			if len(n.items) >= maxRunNotices {
+				n.items = n.items[1:]
+			}
+			n.items = append(n.items, item)
 		}
-		n.items = append(n.items, item)
-		if n.background && n.delivery != nil {
-			// What happened is the notification's title and the app its
-			// subtitle: the system draws the two on separate lines, so the
-			// copy needs no separator of its own.
+		if !n.background && a.screen == screenTranscript && a.openSession == item.sessionID &&
+			(item.kind == noticeCompleted || item.kind == noticeFailed) {
+			continue
+		}
+		if n.delivery != nil {
+			// The notification says what happened as its title and names the
+			// app as its subtitle: the system draws the two on separate lines,
+			// so the copy needs no separator of its own.
 			options := mygo.NotificationOptions{
 				ID: notificationID(a.deviceAddress, item), Group: "gcode-sessions",
 				Title:    a.t(item.label()),
@@ -185,7 +191,7 @@ func (a *app) receiveRunNotices(items []runNotice) {
 			select {
 			case n.delivery <- options:
 			default:
-				// The notifications remain available in the foreground banner.
+				// Keep the delivery queue bounded if posting stalls.
 			}
 		}
 	}
@@ -253,6 +259,9 @@ func (a *app) openRunNotice(notice runNotice) {
 	session, ok := a.link.session(notice.sessionID)
 	if !ok {
 		a.notice = a.t("This conversation is no longer on the host")
+		return
+	}
+	if session.SideChat {
 		return
 	}
 	a.open(notice.sessionID)

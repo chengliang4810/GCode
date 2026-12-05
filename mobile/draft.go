@@ -63,15 +63,11 @@ func (a *app) sendDraft() {
 		a.repaint()
 		return
 	}
-	modelID := draft.modelID
+	modelID := draftComposerModelID(a.link.composerModels(), draft.modelID, a.phone.prefs.ComposerModels[a.deviceAddress])
 	if modelID == "" {
-		models := a.link.composerModels()
-		if len(models) == 0 {
-			a.notice = a.t("Select model")
-			a.repaint()
-			return
-		}
-		modelID = models[0].ID
+		a.notice = a.t("Select model")
+		a.repaint()
+		return
 	}
 	project, _ := a.link.draftProject(draft.projectID)
 	if draft.projectID != "" && project.ID == "" {

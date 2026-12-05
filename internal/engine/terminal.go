@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -43,7 +45,27 @@ func (e *Engine) createTerminalLocked(command contracts.Command) error {
 	if _, err := e.storage.Resolve(rootID); err != nil {
 		return err
 	}
-	terminalID := id("terminal")
+	if command.Path != "" || command.ID != "" {
+		if projectID == "" || command.SessionID != "" {
+			return errors.New("a project folder is required")
+		}
+		var err error
+		directory, err = terminalDirectory(directory, command.Path)
+		if err != nil {
+			return err
+		}
+	}
+	terminalID := command.ID
+	if terminalID == "" {
+		terminalID = id("terminal")
+	} else if suffix, ok := strings.CutPrefix(terminalID, "terminal_"); !ok || len(suffix) != 26 || strings.ContainsFunc(suffix, func(r rune) bool {
+		return (r < 'A' || r > 'Z') && (r < '2' || r > '7')
+	}) {
+		return errors.New("invalid terminal ID")
+	}
+	if slices.ContainsFunc(e.state.Terminals, func(t contracts.Terminal) bool { return t.ID == terminalID }) {
+		return errors.New("terminal ID already exists")
+	}
 	ownerID := command.SessionID
 	if ownerID == "" {
 		ownerID = terminalID
@@ -97,6 +119,30 @@ func (e *Engine) createTerminalLocked(command contracts.Command) error {
 	}()
 	e.publishLocked(contracts.Event{Kind: "terminal.created"})
 	return nil
+}
+
+func terminalDirectory(project, relative string) (string, error) {
+	name, err := workspaceRelativePath(relative)
+	if err != nil {
+		return "", err
+	}
+	root, err := filepath.EvalSymlinks(project)
+	if err != nil {
+		return "", err
+	}
+	target, err := filepath.EvalSymlinks(filepath.Join(root, name))
+	if err != nil {
+		return "", err
+	}
+	rel, err := filepath.Rel(root, target)
+	if err != nil || !filepath.IsLocal(rel) {
+		return "", errors.New("terminal directory is outside the project")
+	}
+	info, err := os.Stat(target)
+	if err != nil || !info.IsDir() {
+		return "", errors.New("terminal directory is unavailable")
+	}
+	return target, nil
 }
 
 func (e *Engine) terminalCommand(ctx context.Context, command contracts.Command, persist bool) error {

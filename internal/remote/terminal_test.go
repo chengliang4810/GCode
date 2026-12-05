@@ -40,7 +40,7 @@ func TestRealRemoteTerminalSurvivesDisconnect(t *testing.T) {
 	state, _ = core.Snapshot(ctx)
 	session := state.Sessions[0].ID
 	devices, token := testPairedDevices(t, ScopeControl)
-	handler, err := (Server{Core: core, Devices: devices}).Handler()
+	handler, err := (Server{Core: core, Devices: devices, TerminalDevices: map[string]bool{devices.List()[0].ID: true}}).Handler()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,6 +55,22 @@ func TestRealRemoteTerminalSurvivesDisconnect(t *testing.T) {
 		return client
 	}
 	first := connect()
+	otherCode, _, err := devices.IssueCode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, otherToken, err := devices.Pair(otherCode, "Unapproved phone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	unapproved, err := NewClient(host.URL, otherToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unapproved.Close()
+	if err := unapproved.Execute(ctx, contracts.Command{Kind: "terminal.create", ProjectID: project}); err == nil {
+		t.Fatal("paired device created a terminal without explicit permission")
+	}
 	if err = first.Execute(ctx, contracts.Command{Kind: "terminal.create", ProjectID: project, SessionID: session}); err != nil {
 		t.Fatal(err)
 	}
@@ -63,6 +79,14 @@ func TestRealRemoteTerminalSurvivesDisconnect(t *testing.T) {
 		t.Fatalf("terminal creation failed: %v", err)
 	}
 	meta := state.Terminals[0]
+	deniedState, err := unapproved.Snapshot(ctx, session)
+	if err != nil || len(deniedState.Terminals) != 0 {
+		t.Fatalf("unapproved device received terminal state: %v", err)
+	}
+	if deniedStream, err := unapproved.OpenTerminal(ctx, meta.ID); err == nil {
+		_ = deniedStream.Close()
+		t.Fatal("unapproved device opened a terminal stream")
+	}
 	if meta.CWD != directory || meta.SessionID != session || meta.Status != "running" {
 		t.Fatalf("incorrect terminal metadata: %+v", meta)
 	}
@@ -163,5 +187,24 @@ func TestRealRemoteTerminalSurvivesDisconnect(t *testing.T) {
 	}
 	if _, err = second.OpenTerminal(ctx, meta.ID); err == nil {
 		t.Fatal("closed process accepted a new connection")
+	}
+	if err := os.Mkdir(filepath.Join(directory, "nested"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	command := contracts.Command{Kind: "terminal.create", ProjectID: project, Path: "../outside"}
+	if err := second.Execute(ctx, command); err == nil {
+		t.Fatal("terminal accepted a directory outside the project")
+	}
+	command.Path = "nested"
+	command.ID = "terminal_ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+	if err := second.Execute(ctx, command); err != nil {
+		t.Fatal(err)
+	}
+	state, err = second.Snapshot(ctx)
+	if err != nil || len(state.Terminals) != 1 || state.Terminals[0].ID != command.ID || state.Terminals[0].CWD != filepath.Join(directory, "nested") {
+		t.Fatalf("nested terminal was not created in the requested directory: %v", err)
+	}
+	if err := second.Execute(ctx, contracts.Command{Kind: "terminal.close", ID: command.ID}); err != nil {
+		t.Fatal(err)
 	}
 }

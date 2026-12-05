@@ -6,6 +6,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
+
+	"gcode/internal/remote"
 )
 
 // This file is the phone's shared looks: the frame a screen hangs on (the top
@@ -77,14 +79,16 @@ func phoneBottomSheet(c *ui.Context, k tokens, open *bool, title string, content
 	})
 }
 
-func projectListHeading(c *ui.Context, k tokens, title, addLabel string, disabled bool, add func()) {
-	ui.Row(c).FillWidth().Shrink(0).PaddingX(k.ListPadding).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, title).Grow(1).MinWidth(0).FontSize(k.Title).Bold().MaxLines(1).Role(ui.RoleHeading).Level(1)
-		barIcon(c.Key("new-project"), k, "plus", addLabel, disabled, add)
-	})
+func projectListHeading(c *ui.Context, k tokens, title string) {
+	ui.Text(c, title).FillWidth().Shrink(0).PaddingX(k.ListPadding).
+		FontSize(k.Title).Bold().MaxLines(1).Role(ui.RoleHeading).Level(1)
 }
 
 func barIcon(c *ui.Context, k tokens, name, label string, disabled bool, action func()) {
+	barIconBase(c, k, name, label, disabled).OnClick(action)
+}
+
+func barIconBase(c *ui.Context, k tokens, name, label string, disabled bool) ui.Element {
 	button := ui.ButtonBase(c).Size(k.TapTarget, k.TapTarget).
 		Radius(k.ButtonRadius).Label(label).Disabled(disabled)
 	if button.Pressed() {
@@ -93,7 +97,14 @@ func barIcon(c *ui.Context, k tokens, name, label string, disabled bool, action 
 	button.Children(func() {
 		ui.Icon(c, icon(name)).Size(k.NavIcon, k.NavIcon).TextColor(k.Text).AccessHidden(true)
 	})
-	button.OnClick(action)
+	return button
+}
+
+func barIconMenu(c *ui.Context, k tokens, name, label string, disabled bool, build func(*ui.Menu)) {
+	barIconBase(c, k, name, label, disabled).PopoverMenuButton(build, ui.PopoverMenuButtonOptions{
+		At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd,
+		Item: func(item ui.Element) { item.MinHeight(k.TapTarget) },
+	})
 }
 
 type composerActionOptions struct {
@@ -508,9 +519,52 @@ func pairingMark(c *ui.Context, k tokens) {
 	})
 }
 
+func homeNotice(c *ui.Context, k tokens, notice string) {
+	ui.Text(c, notice).FontSize(k.Body).TextColor(k.Danger).PaddingX(k.ListPadding).PaddingY(k.GapSmall)
+}
+
+func homeDeviceStrip(c *ui.Context, k tokens, all, online, offline string, devices []pairedDevice, selected string, choose func(string)) {
+	ui.ScrollHorizontal(c).FillWidth().Height(k.TapTarget).Shrink(0).Children(func() {
+		ui.Row(c).PaddingX(k.ListPadding).Gap(k.GapSmall).Children(func() {
+			homeDeviceChip(c.Key("all"), k, all, all, selected == "", false, false, func() { choose("") })
+			for _, device := range devices {
+				name := joinReading(device.Name, device.Qualifier)
+				live := device.Phase == phaseLive
+				status := offline
+				if live {
+					status = online
+				}
+				homeDeviceChip(c.Key(device.ID), k, name, joinReading(name, status), selected == device.ID, true, live, func() { choose(device.ID) })
+			}
+		})
+	})
+}
+
+func homeDeviceChip(c *ui.Context, k tokens, name, label string, selected, presence, live bool, choose func()) {
+	chip := ui.ButtonBase(c).Height(k.TapTarget).Shrink(0).PaddingX(k.BarPadX).Radius(k.ButtonRadius).
+		Gap(k.GapSmall).AlignItems(ui.Center).Label(label).Checked(selected)
+	if selected || chip.Pressed() {
+		chip.Background(k.Hit)
+	}
+	chip.Children(func() {
+		if presence {
+			dot := ui.Box(c).Size(k.GapMid, k.GapMid).Radius(k.GapSmall).Shrink(0).AccessHidden(true)
+			if live {
+				dot.Background(k.AccentInk)
+			} else {
+				dot.BorderWidth(2 * k.Hairline).BorderColor(k.Muted)
+			}
+		}
+		ui.Text(c, name).FontSize(k.Body).NoWrap()
+	})
+	chip.OnClick(choose)
+}
+
 // rowOptions are what a conversation row shows.
 type rowOptions struct {
 	Title, Subtitle string
+	Tag, Status     string
+	Online, Unread  bool
 	Tiles           []string
 	Project         bool
 	// Time is how long ago the conversation moved, at the row's top right
@@ -547,7 +601,7 @@ func conversationRow(c *ui.Context, k tokens, o rowOptions) ui.Element {
 		k.Title = k.ProjectTitle
 		k.Label = k.Body
 	}
-	label := o.Title
+	label := joinReading(o.Title, o.Tag)
 	if o.Subtitle != "" {
 		// Screen readers read the row as one: its two lines are one thing.
 		label += ", " + o.Subtitle
@@ -577,7 +631,14 @@ func conversationRow(c *ui.Context, k tokens, o rowOptions) ui.Element {
 					if o.Project {
 						lines = 1
 					}
-					ui.Text(c, o.Title).FontSize(k.Title).MaxLines(lines).Grow(1).Basis(0).MinWidth(0)
+					conversationStatusGlyph(c, k, o)
+					ui.Row(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Gap(k.GapSmall).Children(func() {
+						ui.Text(c, o.Title).FontSize(k.Title).MaxLines(lines).MinWidth(0).Shrink(1)
+						if o.Tag != "" {
+							ui.Text(c, o.Tag).FontSize(k.Caption).TextColor(k.Muted).MaxLines(1).
+								MaxWidth(k.ListWidth / 4).PaddingX(k.GapSmall).Radius(k.GapSmall).Background(k.Hit)
+						}
+					})
 					if o.Time != "" {
 						ui.Text(c, o.Time).FontSize(k.Body).TextColor(k.Muted).NoWrap()
 					}
@@ -598,6 +659,23 @@ func conversationRow(c *ui.Context, k tokens, o rowOptions) ui.Element {
 		}
 	})
 	return block
+}
+
+func conversationStatusGlyph(c *ui.Context, k tokens, o rowOptions) {
+	switch o.Status {
+	case "Running", "Stopping…":
+		if o.Online {
+			ui.Spinner(c).Size(k.Body, k.Body).TextColor(k.AccentInk).Shrink(0).AccessHidden(true)
+		}
+	case "Awaiting input":
+		ui.Box(c).Size(k.GapMid, k.GapMid).Radius(k.GapSmall).Background(k.AccentInk).Shrink(0).AccessHidden(true)
+	case "Failed":
+		ui.Icon(c, icon("close-circle")).Size(k.Body, k.Body).TextColor(k.Danger).Shrink(0).AccessHidden(true)
+	default:
+		if o.Unread {
+			ui.Box(c).Size(k.GapMid, k.GapMid).Radius(k.GapSmall).Background(k.AccentInk).Shrink(0).AccessHidden(true)
+		}
+	}
 }
 
 // initial is the character a conversation's tile carries: the first letter of
@@ -654,12 +732,28 @@ func messageBubble(c *ui.Context, k tokens, body string) ui.Element {
 
 var immediateTranscriptReveal = markdown.Reveal{Unit: markdown.AtOnce, Fade: -1}
 
-func assistantMessage(c *ui.Context, k tokens, body string, streaming bool) ui.Element {
+func assistantMessage(c *ui.Context, k tokens, body string, streaming bool, openPreview, openFile func(string)) ui.Element {
 	section := ui.Column(c).FillWidth().MaxWidth(k.TranscriptMeasure)
 	look := ui.Local(section, "markdown-theme", func() markdown.Theme { return markdown.Theme{} })
 	options := ui.Local(section, "markdown-options", func() markdown.Options {
 		return markdown.Options{Theme: look, Reveal: &immediateTranscriptReveal, ShareSelection: true}
 	})
+	options.CodeLink = hostFileLink
+	options.OnLink = func(dest string) {
+		if path, ok := hostFileLink(dest); ok {
+			openFile(path)
+			return
+		}
+		switch {
+		case strings.HasPrefix(dest, "#"):
+			options.Anchor = dest
+			options.AnchorVersion++
+		case remote.IsLoopbackPreviewLink(dest):
+			openPreview(dest)
+		case ui.SafeToOpen(dest) && !strings.ContainsAny(dest, "\\\x00"):
+			c.OpenURL(dest)
+		}
+	}
 	*look = markdown.Theme{
 		FontSize: k.Label, LineHeight: k.TranscriptLineHeight,
 		Text: k.Text, Muted: k.Muted, Link: k.AccentInk, Strong: k.Text,
@@ -724,10 +818,14 @@ func replyFooterIcon(c *ui.Context, k tokens, glyph, label string, action func()
 }
 
 func replyDuration(c *ui.Context, k tokens, label, reading string) {
-	ui.Row(c).AlignItems(ui.Center).Gap(k.GapSmall).Children(func() {
+	ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(k.GapSmall).Children(func() {
 		ui.Icon(c, icon("clock-circle")).Size(k.Caption, k.Caption).TextColor(k.Muted).AccessHidden(true)
-		ui.Text(c, reading).FontSize(k.Caption).FontFeatures("tnum").TextColor(k.Muted).Label(label)
+		replyReading(c, k, reading).Label(label)
 	})
+}
+
+func replyReading(c *ui.Context, k tokens, reading string) ui.Element {
+	return ui.Text(c, reading).FontSize(k.Caption).FontFeatures("tnum").TextColor(k.Muted).NoWrap().Shrink(0)
 }
 
 func replySourceText(c *ui.Context, k tokens, source string) {
@@ -937,6 +1035,8 @@ type stepOptions struct {
 	// Detail is the object the step touched: a file name, a command, a
 	// summary. It stays on one line and the whole value goes in Accessible.
 	Detail string
+	// DetailSuffix follows the detail on the same line, even when it truncates.
+	DetailSuffix string
 	// Meta is the optional status or result detail beneath the title.
 	Meta string
 	// Failed paints the line in the danger ink.
@@ -1019,8 +1119,15 @@ func stepRow(c *ui.Context, k tokens, o stepOptions) ui.Element {
 					if o.Detail != "" {
 						// One line: the object is what a person recognises, and
 						// a wrapped command pushes every later row down.
-						ui.Text(c, o.Detail).FontSize(k.Body).TextColor(k.Muted).
-							MaxLines(1).Grow(1).Basis(0)
+						detail := ui.Text(c, o.Detail).FontSize(k.Body).TextColor(k.Muted).MaxLines(1)
+						if o.DetailSuffix == "" {
+							detail.Grow(1).Basis(0)
+						} else {
+							detail.MinWidth(0).Shrink(1)
+						}
+					}
+					if o.DetailSuffix != "" {
+						ui.Text(c, o.DetailSuffix).FontSize(k.Body).TextColor(k.Muted).Shrink(0)
 					}
 				})
 				if o.Meta != "" {

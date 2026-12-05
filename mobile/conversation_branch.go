@@ -21,8 +21,7 @@ type conversationBranchState struct {
 	pending *conversationBranchRequest
 	// Reuse the logical creation ID when retrying either choice in this sheet,
 	// in case the host created the branch but its response was lost.
-	requestIDs        [branchTargetCount]string
-	sideChatRequestID string
+	requestIDs [branchTargetCount]string
 }
 
 type conversationBranchRequest struct {
@@ -201,12 +200,5 @@ func (r *conversationBranchRequest) matches(session contracts.Session) bool {
 	if session.ID == "" || session.ID == r.command.SessionID || session.CreationRequestID != r.command.RequestID {
 		return false
 	}
-	switch r.command.Kind {
-	case "session.branch":
-		return session.TopLevel()
-	case "session.sidechat":
-		return sideChatParentID(session) == r.command.SessionID
-	default:
-		return false
-	}
+	return r.command.Kind == "session.branch" && session.TopLevel()
 }

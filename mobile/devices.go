@@ -510,7 +510,11 @@ func (a *app) startSelectedDevice() {
 				a.notice = a.describe(err)
 				return
 			}
-			a.restoreDeviceView()
+			if target := a.home.jump; target.device != "" && target.device == address {
+				a.followHomeTarget(target)
+			} else {
+				a.restoreDeviceView()
+			}
 		})
 	})
 }
@@ -533,6 +537,10 @@ func (a *app) removeDevice(address string) {
 			} else {
 				a.bindings = saved
 				delete(a.presence.samples, address)
+				delete(a.home.devices, address)
+				if a.home.filter == address {
+					a.home.filter = ""
+				}
 				delete(a.navigation, address)
 				if wasSelected {
 					a.startSelectedDevice()
@@ -568,6 +576,7 @@ func (a *app) renameDevice(address, name string) {
 }
 
 func (a *app) replaceLink(address string, l *link) {
+	a.rememberHomeDevice()
 	a.link.stop()
 	a.link = l
 	a.deviceAddress = address
@@ -583,6 +592,7 @@ func (a *app) replaceLink(address string, l *link) {
 }
 
 func (a *app) finishDeviceAction() {
+	a.home.jump = homeTarget{}
 	a.busy = false
 	a.applyPendingConnect()
 	a.openPendingNotification()

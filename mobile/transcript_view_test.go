@@ -135,6 +135,9 @@ func TestTranscriptActivityStaysBeforeLaterUserMessage(t *testing.T) {
 		Sessions: []contracts.Session{{ID: "s1", Title: "Build"}},
 		Runs:     []contracts.Run{{ID: "turn", SessionID: "s1", Status: contracts.RunStatusRunning}},
 		Messages: map[string][]contracts.Message{"s1": {
+			{ID: "old-reply", Role: "assistant", TurnID: "old-turn", Blocks: []contracts.Block{
+				{ID: "old-todos", Kind: "todo", Todos: []contracts.Todo{{Text: "Old task"}, {Text: "Another old task"}}},
+			}},
 			{ID: "reply", Role: "assistant", TurnID: "turn", Streaming: true, Blocks: []contracts.Block{
 				{ID: "tool", Kind: "tool", Tool: &contracts.ToolCall{
 					ID: "call", Kind: contracts.ToolExec, Command: "go test ./...", Status: "running",
@@ -149,6 +152,9 @@ func TestTranscriptActivityStaysBeforeLaterUserMessage(t *testing.T) {
 	header, headerOK := tt.AccessByRole(ui.RoleDisclosure, a.t("Activity status")+": "+caption)
 	before, beforeOK := tt.Find(narration)
 	after, afterOK := tt.Find(steering)
+	if _, ok := tt.AccessByRole(ui.RoleDisclosure, a.t("Todo")+": 0/2"); ok {
+		t.Fatal("historical todo list is visible")
+	}
 	prompt, promptOK := tt.AccessByRole(ui.RoleDisclosure, a.t("Todo")+": 0/1")
 	if !headerOK || !beforeOK || !afterOK || !promptOK {
 		t.Fatalf("missing transcript rows: %v", tt.Texts())

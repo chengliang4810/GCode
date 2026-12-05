@@ -87,6 +87,7 @@ func main() {
 			Height:  860,
 			Content: ui.View(a.windowView),
 		})
+		mygo.SetOrientations(a.phone.prefs.orientations())
 		a.bindNotificationLink(a.link)
 		if (runtime.GOOS == "android" || runtime.GOOS == "ios") && mygo.NotificationsSupported() {
 			a.notifications.start()

@@ -738,7 +738,7 @@ func TestSettingsRowsFitANarrowPhone(t *testing.T) {
 	a := newApp()
 	a.language = i18n.English
 	a.screen = screenSettings
-	tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, 320, 640)
+	tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, 320, 800)
 	tt.Frame()
 	row := buttonBox(t, tt, a.t("About this app"))
 	if row.W != 320-2*14 {

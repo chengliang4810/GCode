@@ -22,7 +22,6 @@ const (
 	conversationUsage
 	conversationReasoning
 	conversationBranchPicker
-	conversationSideChatPicker
 	conversationDelete
 )
 
@@ -47,7 +46,7 @@ func (a *app) conversationHeader(c *ui.Context, k tokens, back bool) {
 	}
 	ui.Row(c).FillWidth().MinHeight(k.ChatHeaderHeight).Shrink(0).
 		PaddingX(k.BarEdgeInset).Gap(k.GapSmall).AlignItems(ui.Center).Children(func() {
-		if back || session.SubagentType != "" || sideChatParentID(session) != "" {
+		if back || session.SubagentType != "" {
 			barIcon(c.Key("conversation-back"), k, "alt-arrow-left", a.t("Back"), false, a.backFromConversation)
 		}
 		ui.Column(c).Grow(1).Basis(0).MinWidth(0).AlignItems(ui.Center).Children(func() {
@@ -107,7 +106,7 @@ func (a *app) conversationSheet(c *ui.Context, k tokens) {
 	}
 	labels := [...]string{
 		"Conversation actions", "Add files", "Rename", "Archive conversation",
-		"Select model", "Context usage", "Reasoning effort", "Branch chat", "Side chat", "Delete session?",
+		"Select model", "Context usage", "Reasoning effort", "Branch chat", "Delete session?",
 	}
 	title := a.t(labels[p.kind])
 	_, height := c.Size()
@@ -119,23 +118,11 @@ func (a *app) conversationSheet(c *ui.Context, k tokens) {
 		if p.copyState != "" {
 			rows++
 		}
-		if session, ok := a.link.session(p.sessionID); ok {
-			if canBranchConversation(session) {
-				rows++
-			}
-			if a.canOpenSideChatPicker(session) {
-				rows++
-			}
-			if a.callTrajectoryAvailable(session.ID) {
-				rows++
-			}
+		if session, ok := a.link.session(p.sessionID); ok && canBranchConversation(session) {
+			rows++
 		}
 	} else if p.kind == conversationDelete {
 		rows = 3
-	} else if p.kind == conversationSideChatPicker {
-		if session, ok := a.link.session(p.sessionID); ok {
-			rows = float32(a.sideChatPickerRowCount(session))
-		}
 	} else if p.kind == conversationBranchPicker && p.branch.pending != nil {
 		rows++
 	} else if p.open && p.kind == conversationModel {
@@ -208,8 +195,6 @@ func (a *app) conversationSheetContent(c *ui.Context, k tokens) {
 		}
 	case conversationBranchPicker:
 		a.branchPickerRows(c, k, session, online)
-	case conversationSideChatPicker:
-		a.sideChatPickerRows(c, k, session, online)
 	case conversationDelete:
 		cardNote(c, k, a.t("Once deleted, this conversation cannot be recovered. To hide it from the list instead, use Archive."), k.Muted)
 		actionButton(c.Key("conversation-delete-confirm"), k, actionOptions{Label: a.t("Delete"), Disabled: !online || p.busy, OnClick: func() {
@@ -233,12 +218,6 @@ func (a *app) conversationSheetContent(c *ui.Context, k tokens) {
 				Glyph: icon("git-branch"), Label: a.t("Branch chat"), Chevron: true,
 				Disabled: !online || p.branch.pending != nil,
 				OnClick:  func() { a.openConversationPanel(conversationBranchPicker) },
-			})
-		}
-		if a.canOpenSideChatPicker(session) {
-			cardRow(c.Key("conversation-side-chat"), k, cardRowOptions{
-				Glyph: icon("chat-round-line"), Label: a.t("Side chat"), Chevron: true,
-				OnClick: func() { a.openConversationPanel(conversationSideChatPicker) },
 			})
 		}
 		cardRow(c.Key("conversation-find"), k, cardRowOptions{
@@ -282,12 +261,6 @@ func (a *app) conversationSheetContent(c *ui.Context, k tokens) {
 				ink = k.Danger
 			}
 			cardNote(c.Key("conversation-copy-status"), k, a.t(p.copyState), ink)
-		}
-		if a.callTrajectoryAvailable(session.ID) {
-			row("call-trajectory", "list", "Call trajectory", func() {
-				p.open = false
-				a.openCallTrajectory(&a.trajectory, session.ID)
-			})
 		}
 		if session.Archived {
 			row("restore", "archive-minimalistic", "Restore", func() {
@@ -366,11 +339,15 @@ func (a *app) sendConversationAction(command contracts.Command) {
 		return
 	}
 	a.repaint()
+	host := a.deviceAddress
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		err := p.owner.executeConversationAction(ctx, command)
 		a.update(func() {
+			if err == nil && command.Kind == "session.update" && command.Session != nil && command.Session.ModelID != nil {
+				a.rememberComposerModel(host, *command.Session.ModelID)
+			}
 			a.settleConversationAction(p.owner, p.sessionID, p.panelID, command, err)
 		})
 	}()

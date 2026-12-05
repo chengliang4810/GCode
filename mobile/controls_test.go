@@ -68,6 +68,15 @@ func buttonBox(t *testing.T, tt *ui.Tester, name string) ui.Rect {
 	return info.Bounds
 }
 
+func homeNewMenuBox(t *testing.T, tt *ui.Tester, a *app) ui.Rect {
+	t.Helper()
+	info, ok := tt.AccessByRole(ui.RoleMenuButton, a.t("New"))
+	if !ok {
+		t.Fatalf("missing home creation menu: %v", tt.Texts())
+	}
+	return info.Bounds
+}
+
 // rowBox is the box of the row a conversation is listed as, found by the name
 // it starts with: its whole name carries a model and a time that a test has no
 // business restating.
@@ -200,10 +209,9 @@ func TestATopBarEntryTakesAThumb(t *testing.T) {
 	a.screen = screenSessions
 	tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, 360, 800)
 	tt.Frame()
-	for _, name := range []string{a.t("New conversation"), "workstation"} {
-		box := buttonBox(t, tt, name)
+	for _, box := range []ui.Rect{homeNewMenuBox(t, tt, a), buttonBox(t, tt, "workstation")} {
 		if box.H < 44 {
-			t.Errorf("%q is %g DIP tall, under the 44 a thumb finds", name, box.H)
+			t.Errorf("%v is under the 44 DIP tap target", box)
 		}
 	}
 }
@@ -221,7 +229,7 @@ func TestTheTopBarKeepsItsTitleAtNarrowWidths(t *testing.T) {
 		tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, 320, 640)
 		tt.Frame()
 		title := buttonBox(t, tt, "workstation")
-		box := buttonBox(t, tt, a.t("New conversation"))
+		box := homeNewMenuBox(t, tt, a)
 		if title.X+title.W > box.X || abs(int(title.X+title.W/2-160)) > 1 {
 			t.Errorf("%s: the title is off-center or covered: entry %v, title %v", language, box, title)
 		}

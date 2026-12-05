@@ -221,7 +221,24 @@ func TestSessionsScreenOffersANewConversationAtEveryShape(t *testing.T) {
 			a.screen = screenSessions
 			tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, size.w, size.h)
 			tt.Frame()
-			buttonBox(t, tt, a.t("New conversation"))
+			homeNewMenuBox(t, tt, a)
+			if _, ok := tt.AccessByRole(ui.RoleButton, a.t("New project")); ok {
+				t.Fatal("the project heading still has a creation button")
+			}
+			if err := tt.Click(a.t("New")); err != nil {
+				t.Fatal(err)
+			}
+			for _, label := range []string{"New conversation", "New project"} {
+				if _, ok := tt.AccessByRole(ui.RoleMenuItem, a.t(label)); !ok {
+					t.Fatalf("missing creation menu item %q: %v", label, tt.Texts())
+				}
+			}
+			if err := tt.Click(a.t("New conversation")); err != nil {
+				t.Fatal(err)
+			}
+			if !a.drafting {
+				t.Fatal("choosing New conversation did not open a draft")
+			}
 		})
 	}
 }

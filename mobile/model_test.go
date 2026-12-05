@@ -324,9 +324,6 @@ func TestAdoptDomainFoldsTheFourLazyDomains(t *testing.T) {
 	if len(status.Queue) != 1 || len(status.Background) != 1 {
 		t.Fatalf("queue=%d background=%d", len(status.Queue), len(status.Background))
 	}
-	if status.SpeedKnown || status.TokensKnown {
-		t.Fatalf("a metric with no message behind it reported readings: %+v", status)
-	}
 }
 
 func TestAdoptDomainRefusesAValueItCannotDecode(t *testing.T) {
@@ -358,9 +355,9 @@ func TestMirrorMetricsRejectsAnOlderRead(t *testing.T) {
 			"t1": {Totals: contracts.ModelRequestTotals{DecodeTokens: 2, DecodeDuration: time.Second}},
 		}},
 	}})
-	status := conversationStatusOf(m.state, "s1")
-	if !status.SpeedKnown || status.Speed != 20 {
-		t.Fatalf("older metrics read replaced newer speed: %+v", status)
+	rows, _, _ := (&link{mirror: m}).transcriptViewState("s1", false, "en")
+	if speed, known := rows[0].Totals.TokensPerSecond(); !known || speed != 20 {
+		t.Fatalf("older metrics read replaced newer speed: %+v", rows[0].Totals)
 	}
 }
 
@@ -378,36 +375,9 @@ func TestMirrorSnapshotKeepsOmittedMetrics(t *testing.T) {
 	if _, err := m.apply(contracts.Event{Kind: "snapshot", Revision: 13, Snapshot: &snapshot}); err != nil {
 		t.Fatal(err)
 	}
-	status := conversationStatusOf(m.state, "s1")
-	if !status.SpeedKnown || status.Speed != 20 {
-		t.Fatalf("snapshot erased metrics read separately: %+v", status)
-	}
-}
-
-// 状态行只报最后一轮的读数：更早一轮的速度属于已经滚出屏幕的回答。
-func TestConversationStatusReadsOnlyTheLastTurn(t *testing.T) {
-	state := contracts.Snapshot{
-		Messages: map[string][]contracts.Message{"s1": {
-			{ID: "m1", SessionID: "s1", Role: "assistant", TurnID: "old", DurationMS: 9000,
-				Usage: contracts.Usage{InputTokens: 1, OutputTokens: 2}},
-			{ID: "m2", SessionID: "s1", Role: "assistant", TurnID: "new", DurationMS: 65000,
-				Usage: contracts.Usage{InputTokens: 100, OutputTokens: 200}},
-		}},
-		Metrics: map[string]contracts.ConversationMetrics{
-			"s1": {OwnTurns: map[string]contracts.ExecutionMetrics{
-				"new": {Totals: contracts.ModelRequestTotals{Requests: 1, DecodeTokens: 400, DecodeDuration: 4 * time.Second}},
-			}},
-		},
-	}
-	status := conversationStatusOf(state, "s1")
-	if status.Duration != 65*time.Second {
-		t.Fatalf("duration = %s, want the last turn", status.Duration)
-	}
-	if status.Tokens != 300 || !status.TokensKnown {
-		t.Fatalf("tokens = %d known=%v", status.Tokens, status.TokensKnown)
-	}
-	if !status.SpeedKnown || status.Speed != 100 {
-		t.Fatalf("speed = %f known=%v", status.Speed, status.SpeedKnown)
+	rows, _, _ := (&link{mirror: m}).transcriptViewState("s1", false, "en")
+	if speed, known := rows[0].Totals.TokensPerSecond(); !known || speed != 20 {
+		t.Fatalf("snapshot erased metrics read separately: %+v", rows[0].Totals)
 	}
 }
 

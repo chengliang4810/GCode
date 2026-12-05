@@ -35,6 +35,10 @@ type Server struct {
 	Now func() time.Time
 	// OnDevicesChanged publishes authorization changes at the network boundary.
 	OnDevicesChanged func()
+	// LoopbackPreviewPorts is the host operator's comma-separated allowlist.
+	LoopbackPreviewPorts string
+	// TerminalDevices is the immutable allowlist set by the local host operator.
+	TerminalDevices map[string]bool
 }
 
 func (s Server) Handler() (http.Handler, error) {
@@ -44,7 +48,12 @@ func (s Server) Handler() (http.Handler, error) {
 	if s.Devices == nil {
 		return nil, errors.New("remote server requires a device table")
 	}
+	previewAllowlist, err := previewPorts(s.LoopbackPreviewPorts)
+	if err != nil {
+		return nil, err
+	}
 	mux := http.NewServeMux()
+	mux.HandleFunc(loopbackPreviewRoute, loopbackPreviewHandler(previewAllowlist))
 	streamID := rand.Text()
 	// The ledger and the receipt hub live as long as this listener: the dedup
 	// window is per host process (§4.3), and a receipt belongs to the streams
@@ -88,6 +97,7 @@ func (s Server) Handler() (http.Handler, error) {
 			return
 		}
 		remoteSnapshot(&snapshot)
+		s.terminalProjection(r, &snapshot)
 		if shell {
 			// ?shell=1 是同一路由的另一种表示（首屏外壳，协议 §10.3），不是第二
 			// 个端点：路由表仍只有一条 GET /v1/snapshot。
@@ -235,8 +245,10 @@ func (s Server) Handler() (http.Handler, error) {
 				if event.Snapshot != nil {
 					snapshot := *event.Snapshot
 					remoteSnapshot(&snapshot)
+					s.terminalProjection(r, &snapshot)
 					event.Snapshot = &snapshot
 				}
+				s.terminalEvent(r, &event)
 				data, err := json.Marshal(event)
 				if err != nil {
 					return
@@ -309,6 +321,7 @@ func (s Server) authorize(mux *http.ServeMux) http.Handler {
 			ScopeDenied(w)
 			return
 		}
+		r = s.terminalContext(r, device)
 		if pattern == "POST /v1/commands" || pattern == "GET /v1/provider-configurations" {
 			r = r.WithContext(context.WithValue(r.Context(), deviceScopeKey{}, device.Scope))
 		}

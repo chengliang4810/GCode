@@ -249,6 +249,10 @@ func TestTranscriptActivityKeepsEachToolOutputShutUntilItsRowOpens(t *testing.T)
 					Output: "package main", Status: "completed", ReadLines: 37,
 					StartedAt: started, FinishedAt: &finished,
 				}},
+				{ID: "e", Kind: "tool", Tool: &contracts.ToolCall{
+					ID: "t3", Kind: contracts.ToolEditFile, Path: "mobile/view.go", Status: "completed",
+					Diff: &contracts.Change{Path: "mobile/view.go", Additions: 12, Deletions: 3},
+				}},
 				textBlock("r", "The build fails."),
 			},
 		}}},
@@ -260,7 +264,13 @@ func TestTranscriptActivityKeepsEachToolOutputShutUntilItsRowOpens(t *testing.T)
 	if tt.HasText("go build ./...") || tt.HasText("main.go") {
 		t.Fatalf("the activity group exposed the individual tools before it opened: %v", tt.Texts())
 	}
-	openActivity(t, tt, a, blocks[:2])
+	openActivity(t, tt, a, blocks[:3])
+
+	file, fileOK := tt.Find("view.go")
+	counts, countsOK := tt.Find("+12 -3")
+	if !fileOK || !countsOK || file.Y != counts.Y || counts.X < file.X+file.W || counts.X-file.X-file.W > 12 {
+		t.Fatalf("diff counts must sit next to the filename: file=%+v, counts=%+v", file, counts)
+	}
 
 	if !tt.HasText(a.t("Run")) || !tt.HasText("go build ./...") {
 		t.Fatalf("the step has no row of its own: %v", tt.Texts())
@@ -444,8 +454,6 @@ func TestTranscriptKeepsWorkingCaptionBetweenMessagesAndDuringCompaction(t *test
 	}
 }
 
-// 对话末尾报本轮用时、速度与 tokens；metrics 域没读过就一个都不报，而不是
-// 报 0（一个 0 读起来像"真的算了，是零"，survey.md §5）。
 func TestTranscriptEndsWithWhatTheTurnCost(t *testing.T) {
 	a := newApp()
 	a.link.mirror.state = contracts.Snapshot{
@@ -453,7 +461,7 @@ func TestTranscriptEndsWithWhatTheTurnCost(t *testing.T) {
 		Messages: map[string][]contracts.Message{"s1": {{
 			ID: "m1", SessionID: "s1", Role: "assistant", TurnID: "t1", DurationMS: 65000,
 			Blocks: []contracts.Block{textBlock("t", "Done.")},
-			Usage:  contracts.Usage{InputTokens: 100, OutputTokens: 200},
+			Usage:  contracts.Usage{InputTokens: 1200, OutputTokens: 300},
 		}}},
 		Metrics: map[string]contracts.ConversationMetrics{
 			"s1": {OwnTurns: map[string]contracts.ExecutionMetrics{
@@ -464,13 +472,18 @@ func TestTranscriptEndsWithWhatTheTurnCost(t *testing.T) {
 	a.screen = screenTranscript
 	a.openSession = "s1"
 	tt := build(t, a)
+	copyButton, ok := tt.AccessByRole(ui.RoleButton, a.t("Copy message"))
+	if !ok {
+		t.Fatal("copy button is missing")
+	}
 	for _, want := range []string{
 		a.t("Time taken") + " " + i18n.Duration(a.language, 65000),
 		a.t("%s Token/s", "100"),
-		a.t("%s Token", "300"),
+		a.t("%s Token", "1.5K"),
 	} {
-		if !tt.HasText(want) {
-			t.Fatalf("the turn's readings are missing %q: %v", want, tt.Texts())
+		reading, found := tt.Find(want)
+		if !found || reading.Y < copyButton.Bounds.Y || reading.Y+reading.H > copyButton.Bounds.Y+copyButton.Bounds.H {
+			t.Fatalf("reading %q is not in the copy button row: %v", want, tt.Texts())
 		}
 	}
 }

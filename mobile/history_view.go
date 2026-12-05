@@ -8,22 +8,17 @@ import (
 
 func (a *app) transcriptHistoryView(c *ui.Context, k tokens, navigation *conversationNavigation,
 	rows []transcriptRow, status conversationStatus, history historyView,
-) {
+) int {
 	positions, streamingText := transcriptPositions(rows, status.activeRun.ID)
 	working := a.workingDisplay(c, status)
 	runningHeader := false
 	for _, pos := range positions {
 		runningHeader = runningHeader || pos.working
-		row := rows[pos.entry]
-		if pos.last && row.hasReplyFooter() &&
-			(row.ID == status.ReplyID || row.TurnID != "" && row.TurnID == status.ReplyTurnID) {
-			status.Duration = 0
-		}
 	}
 	editTarget := a.link.editableTurnTarget(a.openSession)
 	count := len(positions)
-	if a.notice != "" || working.caption != "" && !runningHeader || status.Duration > 0 || status.TokensKnown ||
-		status.SpeedKnown || editTarget.messageID != "" || a.link.retryableConversationRun(a.openSession) != "" ||
+	if a.notice != "" || working.caption != "" && !runningHeader ||
+		editTarget.messageID != "" || a.link.retryableConversationRun(a.openSession) != "" ||
 		len(a.link.childConversations(a.openSession)) != 0 {
 		count++
 	}
@@ -33,6 +28,10 @@ func (a *app) transcriptHistoryView(c *ui.Context, k tokens, navigation *convers
 	}
 
 	pane := ui.Column(c.Key(navigation)).Grow(1).Basis(0)
+	var swipe int
+	if !a.wide(c) && !a.conversationFindOpen() {
+		swipe = conversationSwipe(pane)
+	}
 	// Keep the saved viewport untouched while only a shell preview is present.
 	ready := !history.loading && !history.unavailable
 	list := ui.Local(pane, ready, func() ui.ListState { return ui.ListState{} })
@@ -85,7 +84,11 @@ func (a *app) transcriptHistoryView(c *ui.Context, k tokens, navigation *convers
 				if a.notice != "" {
 					ui.Text(c, a.notice).FontSize(k.Caption).TextColor(k.Muted)
 				}
-				a.statusLines(c, k, status, working, runningHeader)
+				if working.caption != "" && !runningHeader {
+					ui.Row(c).FillWidth().Gap(k.GapSmall).AlignItems(ui.Center).Children(func() {
+						drawWorkingContent(c, k, working)
+					})
+				}
 				a.conversationRecovery(c, k)
 				a.messageEditEntry(c, k, editTarget)
 				return
@@ -101,6 +104,7 @@ func (a *app) transcriptHistoryView(c *ui.Context, k tokens, navigation *convers
 			a.transcriptHistoryActions(c, k, list, history)
 		}
 	})
+	return swipe
 }
 
 type historyListKey int

@@ -81,6 +81,7 @@ func (s Server) stateHandlers(mux *http.ServeMux) {
 			return
 		}
 		remoteSnapshot(&snapshot)
+		s.terminalProjection(r, &snapshot)
 		value, encoded := contracts.DomainValue(snapshot, domain)
 		if !encoded {
 			// The domain was known a moment ago, so the only way here is an

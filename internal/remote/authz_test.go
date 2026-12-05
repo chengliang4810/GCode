@@ -99,7 +99,7 @@ func TestAuthzRouteScopeMatrix(t *testing.T) {
 		}
 		for _, scope := range []Scope{ScopeRead, ScopeControl, ScopeAdmin} {
 			recorder := host.call(scope, method, path, "")
-			allowed := Allows(scope, need)
+			allowed := Allows(scope, need) && !strings.HasPrefix(path, "/v1/terminals/")
 			switch {
 			case allowed && (recorder.Code == http.StatusUnauthorized || recorder.Code == http.StatusForbidden || recorder.Code == http.StatusUpgradeRequired):
 				t.Fatalf("%s %s answered %d for a %s device that holds %s", method, path, recorder.Code, scope, need)

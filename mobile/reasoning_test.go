@@ -48,6 +48,7 @@ func TestDraftComposerSelectsModelAndReasoningLocally(t *testing.T) {
 		t.Run(shape.name, func(t *testing.T) {
 			a := newApp()
 			a.language = i18n.English
+			a.deviceAddress = "https://example.invalid"
 			a.screen, a.drafting = screenTranscript, true
 			a.link.phase = phaseLive
 			a.link.mirror.state.Models = reasoningTestCatalog()
@@ -76,6 +77,10 @@ func TestDraftComposerSelectsModelAndReasoningLocally(t *testing.T) {
 			}
 			if len(a.link.mirror.state.Sessions) != 0 || a.openSession != "" || draft.position.draft != "First message" || a.notice != "" {
 				t.Fatal("choosing a model or thinking level changed the draft text or tried to write a session")
+			}
+			*draft = newConversationDraft{}
+			if got := a.currentComposerMetadata().selectedModel.ID; got != "provider/basic" {
+				t.Fatalf("new draft selected %q instead of the last model", got)
 			}
 		})
 	}

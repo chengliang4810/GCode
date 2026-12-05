@@ -1,6 +1,7 @@
 package main
 
 import (
+	"maps"
 	"slices"
 	"strings"
 
@@ -66,17 +67,39 @@ func (a *app) currentComposerMetadata() composerMetadata {
 		return a.link.composerMetadata(a.openSession)
 	}
 	draft := &a.deviceNavigation().newChat
-	return a.link.draftComposerMetadata(draft)
+	return a.link.draftComposerMetadata(draft, a.phone.prefs.ComposerModels[a.deviceAddress])
 }
 
-func (l *link) draftComposerMetadata(draft *newConversationDraft) composerMetadata {
+func draftComposerModelID(models []contracts.Model, explicit, remembered string) string {
+	if explicit != "" {
+		return explicit
+	}
+	if entry := findComposerModel(models, remembered); entry.ID != "" {
+		return entry.ID
+	}
+	if len(models) != 0 {
+		return models[0].ID
+	}
+	return ""
+}
+
+func (a *app) rememberComposerModel(host, id string) {
+	if host == "" || id == "" || a.phone.prefs.ComposerModels[host] == id {
+		return
+	}
+	// Saves run in the background and may still be reading the previous map.
+	models := make(map[string]string, len(a.phone.prefs.ComposerModels)+1)
+	maps.Copy(models, a.phone.prefs.ComposerModels)
+	models[host] = id
+	a.phone.prefs.ComposerModels = models
+	a.savePhonePreferences()
+}
+
+func (l *link) draftComposerMetadata(draft *newConversationDraft, remembered string) composerMetadata {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	models := l.mirror.state.Models
-	id := draft.modelID
-	if id == "" && len(models) != 0 {
-		id = models[0].ID
-	}
+	id := draftComposerModelID(models, draft.modelID, remembered)
 	entry := findComposerModel(models, id)
 	missingRoute := contracts.IsVirtualModel(id) && entry.ID == "" && len(models) != 0
 	label := composerModelLabel(id, entry)
@@ -160,6 +183,7 @@ func (a *app) pickComposerModel(id string) {
 	if a.isDraftComposer() {
 		draft := &a.deviceNavigation().newChat
 		draft.modelID = id
+		a.rememberComposerModel(a.deviceAddress, id)
 		draft.reasoningLevel = defaultComposerEffort(entry, "")
 		a.chatPanel.open = false
 		return

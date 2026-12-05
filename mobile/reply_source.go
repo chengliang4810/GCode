@@ -1,6 +1,9 @@
 package main
 
 import (
+	"fmt"
+	"strings"
+
 	"github.com/egoist/mygo/ui"
 
 	"gcode/internal/i18n"
@@ -16,8 +19,8 @@ type replySourcePanel struct {
 }
 
 func (a *app) replyFooter(c *ui.Context, k tokens, row transcriptRow, copyState *replyCopyState) {
-	ui.Column(c).AlignItems(ui.Start).Children(func() {
-		ui.Row(c).Children(func() {
+	ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(k.GapSmall).Children(func() {
+		ui.Row(c).Shrink(0).Children(func() {
 			replyFooterIcon(c.Key("copy-reply"), k, "copy", a.t("Copy message"), func() {
 				copyState.write(c, row.Text)
 			})
@@ -28,8 +31,17 @@ func (a *app) replyFooter(c *ui.Context, k tokens, row transcriptRow, copyState 
 				a.repaint()
 			})
 		})
-		reading := i18n.Duration(a.language, row.DurationMS)
-		replyDuration(c, k, a.t("Time taken")+" "+reading, reading)
+		if row.DurationMS > 0 {
+			reading := i18n.Duration(a.language, row.DurationMS)
+			replyDuration(c, k, a.t("Time taken")+" "+reading, reading)
+		}
+		if speed, known := row.Totals.TokensPerSecond(); known {
+			replyReading(c, k, a.t("%s Token/s", strings.TrimSuffix(fmt.Sprintf("%.1f", speed), ".0")))
+		}
+		count, known := row.tokenUsage()
+		if known {
+			replyReading(c, k, a.t("%s Token", i18n.CompactTokens(count)))
+		}
 	})
 }
 

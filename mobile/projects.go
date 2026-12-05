@@ -26,6 +26,41 @@ type projectRow struct {
 	MosaicTitles []string
 }
 
+func projectSessionRows(project projectRow, query string) []sessionRow {
+	query = strings.ToLower(strings.TrimSpace(query))
+	if query == "" || strings.Contains(strings.ToLower(project.Name), query) {
+		return project.Sessions
+	}
+	var rows []sessionRow
+	for _, row := range project.Sessions {
+		if strings.Contains(strings.ToLower(row.Title), query) {
+			rows = append(rows, row)
+		}
+	}
+	return rows
+}
+
+func (a *app) stepConversation(step int) bool {
+	for _, project := range a.link.projects() {
+		rows := project.Sessions
+		if project.ID == a.projectID {
+			rows = projectSessionRows(project, a.projectQuery)
+		}
+		for index, row := range rows {
+			if row.ID != a.openSession {
+				continue
+			}
+			next := index + step
+			if next >= 0 && next < len(rows) {
+				a.open(rows[next].ID)
+				return true
+			}
+			return false
+		}
+	}
+	return false
+}
+
 func projectRows(state contracts.Snapshot) []projectRow {
 	rows := registeredProjectRows(state.Projects)
 	index := make(map[string]int, len(state.Projects))

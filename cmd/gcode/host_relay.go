@@ -99,8 +99,9 @@ func startDesktopSharing(ctx context.Context, directory string, core contracts.S
 	var bridge *hostrelay.Bridge
 	host := remote.Server{
 		Core: core, Devices: devices,
-		Meta:   remote.HostMeta{ID: identity.ID, Name: identity.Name, Version: version, Commit: commit, StartedAt: now, TLS: true},
-		BootID: fmt.Sprintf("%x", now.UnixNano()),
+		Meta:                 remote.HostMeta{ID: identity.ID, Name: identity.Name, Version: version, Commit: commit, StartedAt: now, TLS: true},
+		BootID:               fmt.Sprintf("%x", now.UnixNano()),
+		LoopbackPreviewPorts: os.Getenv("GCODE_LOOPBACK_PREVIEW_PORTS"),
 		OnDevicesChanged: func() {
 			if bridge != nil {
 				bridge.SyncDevices()

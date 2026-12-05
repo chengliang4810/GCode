@@ -51,6 +51,7 @@ type app struct {
 	phone               phoneUI
 	bindings            bindings
 	presence            devicePresence
+	home                homeState
 	notifications       mobileNotifications
 	keepalive           keepalive
 
@@ -69,13 +70,15 @@ type app struct {
 	fileDir       string
 	files         filesState
 	filePreview   filePreviewState
+	fileTerminal  *fileTerminal
 	fileRequestID uint64
 	cancelFile    context.CancelFunc
 	workspace     sessionWorkspace
 	chatPanel     conversationPanelState
 	find          conversationFindState
-	trajectory    trajectoryPanel
 	replySource   replySourcePanel
+	loopback      *loopbackPreviewPanel
+	hostFile      *hostFilePanel
 
 	host                      string
 	code                      string
@@ -138,7 +141,7 @@ func (a *app) view(c *ui.Context) {
 // before the Back key; the window shortcut below is therefore only registered
 // for the page levels that do not have an overlay on top.
 func (a *app) systemBackAvailable() bool {
-	if a.phone.panelOpen || a.chatPanel.open || a.workspace.open || a.trajectory.open || a.replySource.open || a.newProject != nil && a.newProject.open || a.draftTargetSheetOpen() || a.notifications.question.open {
+	if a.phone.panelOpen || a.chatPanel.open || a.workspace.open || a.replySource.open || a.loopback != nil && a.loopback.open || a.newProject != nil && a.newProject.open || a.draftTargetSheetOpen() || a.notifications.question.open {
 		return false
 	}
 	switch a.screen {
@@ -170,6 +173,10 @@ func (a *app) handleSystemBack() {
 	case screenSessions:
 		a.closeProject()
 	case screenFiles:
+		if a.fileTerminal != nil && a.fileTerminal.visible {
+			a.hideFileTerminal()
+			return
+		}
 		a.upFiles()
 	}
 }
@@ -225,6 +232,9 @@ func (a *app) applyPendingConnect() {
 // a conversation's bodies only to a subscriber whose scope names it, so opening
 // is also what makes the reply stream onto the screen (link.watch).
 func (a *app) open(sessionID string) {
+	if session, ok := a.link.session(sessionID); ok && session.SideChat {
+		return
+	}
 	if sessionID == a.openSession && a.screen == screenTranscript && !a.drafting {
 		// In the wide layout the open conversation's own row stays tappable;
 		// tapping it again asks for the conversation already on screen, and a
@@ -327,7 +337,7 @@ func (a *app) resumeConversation() bool {
 	if id == "" {
 		return false
 	}
-	if _, exists := a.link.session(id); !exists {
+	if session, exists := a.link.session(id); !exists || session.SideChat {
 		return false
 	}
 	a.open(id)

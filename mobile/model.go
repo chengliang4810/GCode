@@ -399,6 +399,7 @@ type transcriptRow struct {
 	Layout     []transcript.LayoutRow
 	Prompts    []transcript.Row
 	HideFooter bool
+	Totals     contracts.ModelRequestTotals
 }
 
 // transcriptRows projects the initial window of a conversation's history.
@@ -408,8 +409,10 @@ func transcriptRows(messages []contracts.Message, compact bool) []transcriptRow 
 
 func transcriptWindowRows(messages []contracts.Message, compact bool) []transcriptRow {
 	entries := transcript.Entries(messages)
-	rows := make([]transcriptRow, 0, len(entries))
-	for _, entry := range entries {
+	rows := make([]transcriptRow, len(entries))
+	seenTodo := false
+	for i := len(entries) - 1; i >= 0; i-- {
+		entry := entries[i]
 		row := transcriptRow{Message: entry}
 		var text []string
 		for _, block := range entry.Blocks {
@@ -419,16 +422,25 @@ func transcriptWindowRows(messages []contracts.Message, compact bool) []transcri
 		}
 		row.Text = strings.Join(text, "\n\n")
 		row.Layout = transcript.LayoutRows(entry, compact && entry.Role == "assistant")
-		// Desktop has a dedicated composer tray. Keep these host prompts readable
-		// on phones that do not have that tray yet.
-		for _, block := range entry.Blocks {
-			if block.Kind == "todo" || block.Kind == "todos" || block.Tool != nil && block.Tool.IsQuestion() && !block.Tool.Failed() {
+		// Each todo write replaces the previous list, including an empty write.
+		latestTodo := -1
+		if !seenTodo && entry.Role == "assistant" {
+			for j := len(entry.Blocks) - 1; j >= 0; j-- {
+				block := entry.Blocks[j]
+				if block.Kind == "todo" || block.Kind == "todos" {
+					latestTodo, seenTodo = j, true
+					break
+				}
+			}
+		}
+		for j, block := range entry.Blocks {
+			if j == latestTodo && len(block.Todos) > 0 || block.Tool != nil && block.Tool.IsQuestion() && !block.Tool.Failed() {
 				if prompt, ok := transcript.RowOf(block, false); ok {
 					row.Prompts = append(row.Prompts, prompt)
 				}
 			}
 		}
-		rows = append(rows, row)
+		rows[i] = row
 	}
 	// The host stamps every message of a finished turn with its wall time.
 	// The final textual reply is where the reader sees that turn's footer.
@@ -452,6 +464,14 @@ func transcriptWindowRows(messages []contracts.Message, compact bool) []transcri
 
 func (row transcriptRow) hasReplyFooter() bool {
 	return row.Role == "assistant" && !row.Streaming && !row.HideFooter && row.DurationMS > 0 && row.Text != ""
+}
+
+func (row transcriptRow) tokenUsage() (int64, bool) {
+	if count := row.Totals.Input + row.Totals.Output; count > 0 {
+		return count, true
+	}
+	count := int64(row.Usage.InputTokens) + int64(row.Usage.OutputTokens)
+	return count, count > 0 || row.Totals.Requests > row.Totals.UnknownUsage
 }
 
 func authorLabel(role string) string {

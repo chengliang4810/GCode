@@ -82,6 +82,7 @@ func TestMobileNewProjectUsesHostFolders(t *testing.T) {
 				}
 				tt.Advance(500 * time.Millisecond)
 			}
+			click("New")
 			click("New project")
 			click("Workspaces")
 			click("New folder")
@@ -111,6 +112,7 @@ func TestMobileNewProjectUsesHostFolders(t *testing.T) {
 			if !tt.HasText("Phone project") {
 				t.Fatalf("project list did not display the host's project: %v", tt.Texts())
 			}
+			click("New")
 			click("New project")
 			click("Workspaces")
 			click("Phone project")

@@ -12,6 +12,36 @@ import (
 	"gcode/internal/storage"
 )
 
+func TestPhoneAutoLandscapeSwitch(t *testing.T) {
+	dir := t.TempDir()
+	previousPath := appPath
+	appPath = func(mygo.PathName) (string, error) { return dir, nil }
+	t.Cleanup(func() { appPath = previousPath })
+
+	a := newApp()
+	a.language, a.screen = i18n.Chinese, screenSettings
+	tt := ui.NewTester(a.view, 360, 800)
+	for _, want := range []mygo.Orientation{mygo.OrientationPortrait, mygo.OrientationAny} {
+		info, found := tt.AccessByRole(ui.RoleSwitch, "自动横屏")
+		if !found || info.Checked != (want == mygo.OrientationPortrait) {
+			t.Fatalf("unexpected switch state before tap: %+v", info)
+		}
+		box := info.Bounds
+		tt.ClickAt(box.X+box.W/2, box.Y+box.H/2)
+		tt.Frame()
+		if got := a.phone.prefs.orientations(); got != want {
+			t.Fatalf("orientation after tap = %v, want %v", got, want)
+		}
+		if err := storage.WriteJSON(filepath.Join(dir, "appearance.json"), a.phone.prefs); err != nil {
+			t.Fatal(err)
+		}
+		restored := newApp()
+		if !restored.restorePhonePreferences() || restored.phone.prefs.orientations() != want {
+			t.Fatalf("restored preferences = %+v, want orientation %v", restored.phone.prefs, want)
+		}
+	}
+}
+
 func TestPhoneCompactModeDefaultsOffAndRestoresAppearance(t *testing.T) {
 	dir := t.TempDir()
 	previousPath := appPath

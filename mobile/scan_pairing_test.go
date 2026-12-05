@@ -28,6 +28,27 @@ func TestScanPairingInvitationWaitsForConfirmation(t *testing.T) {
 	}
 }
 
+func TestHomeNewMenuOpensPairingScanner(t *testing.T) {
+	app := newApp()
+	called := false
+	app.scanPairingCode = func(context.Context, mobileqrscan.Labels) (string, error) {
+		called = true
+		return "gcode://connect?host=https%3A%2F%2Fdevice.example&name=Workstation&code=ABCDEFGH", nil
+	}
+	tester := ui.NewTester(app.view, 360, 760)
+	for _, label := range []string{"New", "Scan pairing QR code"} {
+		if err := tester.Click(app.t(label)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !called || !app.phone.panelOpen || app.phone.panel != panelPair || app.code != "ABCDEFGH" {
+		t.Fatal("home scan did not open the scanner and prefill the pairing confirmation")
+	}
+	if app.busy || app.link.connected() {
+		t.Fatal("home scan paired without confirmation")
+	}
+}
+
 func TestPairingScannerDenialAndCancel(t *testing.T) {
 	for _, err := range []error{nil, mobileqrscan.ErrPermission} {
 		app := newApp()

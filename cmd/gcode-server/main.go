@@ -101,6 +101,7 @@ func run() (result error) {
 	relayURL := flag.String("relay", "", "Relay base URL, for example wss://gcode.yixi.top:27656; the host dials out and serves inside the tunnel")
 	directAddress := flag.String("advertise", "", "Reachable HTTPS address used in direct pairing links")
 	relayPasswordFile := flag.String("relay-password-file", "", "File containing the optional relay access password")
+	terminalDevices := flag.String("terminal-devices", "", "Comma-separated paired device IDs permitted to open interactive host terminals")
 	showVersion := flag.Bool("version", false, "Print build, schema and protocol versions and exit")
 	verify := flag.Bool("verify", false, "Check the configuration entry and active data root without changing anything, then exit")
 	probe := flag.Bool("probe", false, "Probe the running server's handshake endpoint and exit")
@@ -208,7 +209,14 @@ func run() (result error) {
 	// know about it now: a device that pairs through the relay must be
 	// announced before its very next connection is authenticated by the relay.
 	var bridge *hostrelay.Bridge
-	backend := remote.Server{Core: core, Devices: devices, Meta: meta, BootID: shortBootID()}
+	terminalAllowlist := make(map[string]bool)
+	for _, id := range strings.Split(*terminalDevices, ",") {
+		if id = strings.TrimSpace(id); id != "" {
+			terminalAllowlist[id] = true
+		}
+	}
+	backend := remote.Server{Core: core, Devices: devices, Meta: meta, BootID: shortBootID(), TerminalDevices: terminalAllowlist,
+		LoopbackPreviewPorts: os.Getenv("GCODE_LOOPBACK_PREVIEW_PORTS")}
 	backend.OnDevicesChanged = func() {
 		if bridge != nil {
 			bridge.SyncDevices()
