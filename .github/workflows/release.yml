@@ -217,9 +217,18 @@ jobs:
             $0 == "## " version { current = 1; next }
             current && /^## / { exit }
             current { print }
-          ' CHANGELOG.md > release-notes.md
-          [[ -n "$(sed '/^[[:space:]]*$/d' release-notes.md)" ]] ||
+          ' CHANGELOG.md > release-changes.md
+          [[ -n "$(sed '/^[[:space:]]*$/d' release-changes.md)" ]] ||
             { echo "Release notes are missing for $RELEASE_VERSION" >&2; exit 1; }
+          download="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$tag"
+          {
+            printf '## 下载安装包\n\n'
+            printf -- '- [Windows（64 位）](%s/gcode-setup-%s-x86.exe)\n' "$download" "$RELEASE_VERSION"
+            printf -- '- [macOS（通用）](%s/gcode-%s.dmg)\n' "$download" "$RELEASE_VERSION"
+            printf -- '- [安卓（ARM64 APK）](%s/gcode-%s.apk)\n' "$download" "$RELEASE_VERSION"
+            printf '\n## 更新内容\n\n'
+            cat release-changes.md
+          } > release-notes.md
           # Every target must contain a signed archive and update manifest.
           for platform in windows-amd64 darwin-amd64 darwin-arm64 darwin-universal; do
             [[ $(find release-assets -name "update-$platform.json" | wc -l) -eq 1 ]]
