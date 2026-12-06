@@ -262,37 +262,13 @@ func (e *Engine) readWorkspacePreview(ctx context.Context, root *os.Root, name s
 }
 
 func (e *Engine) readWorkspaceFile(ctx context.Context, root *os.Root, name string, limit int64) ([]byte, error) {
-	info, err := root.Lstat(name)
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, errors.New("only regular workspace files can be read")
-	}
-	if info.Size() > limit {
-		return nil, errors.New("workspace file exceeds the size limit")
-	}
-	absolute, err := filepath.EvalSymlinks(filepath.Join(root.Name(), name))
-	if err != nil {
-		return nil, err
-	}
-	if e.isCredentialFile(absolute) {
-		return nil, errors.New("application credential files cannot be read")
-	}
-	file, err := openWorkspaceReadFile(root, name)
+	file, size, err := e.openWorkspaceFile(root, name)
 	if err != nil {
 		return nil, err
 	}
 	defer file.Close()
-	openedInfo, err := file.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if !openedInfo.Mode().IsRegular() || !os.SameFile(info, openedInfo) {
-		return nil, errors.New("file changed while opening it")
-	}
-	if e.workspaceFileCredential(openedInfo) {
-		return nil, errors.New("application credential files cannot be read")
+	if size > limit {
+		return nil, errors.New("workspace file exceeds the size limit")
 	}
 	data, err := io.ReadAll(io.LimitReader(linkedContextReader{ctx: ctx, reader: file}, limit+1))
 	if err != nil {
@@ -302,6 +278,39 @@ func (e *Engine) readWorkspaceFile(ctx context.Context, root *os.Root, name stri
 		return nil, errors.New("workspace file exceeds the size limit")
 	}
 	return data, nil
+}
+
+func (e *Engine) openWorkspaceFile(root *os.Root, name string) (*os.File, int64, error) {
+	info, err := root.Lstat(name)
+	if err != nil {
+		return nil, 0, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, 0, errors.New("only regular workspace files can be read")
+	}
+	absolute, err := filepath.EvalSymlinks(filepath.Join(root.Name(), name))
+	if err != nil {
+		return nil, 0, err
+	}
+	if e.isCredentialFile(absolute) {
+		return nil, 0, errors.New("application credential files cannot be read")
+	}
+	file, err := openWorkspaceReadFile(root, name)
+	if err != nil {
+		return nil, 0, err
+	}
+	openedInfo, err := file.Stat()
+	switch {
+	case err != nil:
+	case !openedInfo.Mode().IsRegular() || !os.SameFile(info, openedInfo):
+		err = errors.New("file changed while opening it")
+	case e.workspaceFileCredential(openedInfo):
+		err = errors.New("application credential files cannot be read")
+	default:
+		return file, openedInfo.Size(), nil
+	}
+	file.Close()
+	return nil, 0, err
 }
 
 // Compare the opened handle as well as its name, which can be an alias or

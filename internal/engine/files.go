@@ -295,7 +295,7 @@ func fileVersion(data []byte) uint64 {
 }
 
 func (e *Engine) fileCommandLocked(command contracts.Command) error {
-	return e.fileCommandWithIOLocked(command, executeFileCommand)
+	return e.fileCommandWithIOLocked(command, e.executeFileCommand)
 }
 
 func (e *Engine) fileCommandWithIOLocked(command contracts.Command, operation func(contracts.Command, contracts.Project, contracts.File, bool) (fileCommandResult, error)) error {
@@ -344,7 +344,7 @@ type fileCommandResult struct {
 
 // The transaction gate pins project/file identities while disk work runs without
 // the view lock. Readers see the previous state until the result is installed.
-func executeFileCommand(command contracts.Command, project contracts.Project, file contracts.File, exists bool) (fileCommandResult, error) {
+func (e *Engine) executeFileCommand(command contracts.Command, project contracts.Project, file contracts.File, exists bool) (fileCommandResult, error) {
 	result := fileCommandResult{}
 	root, err := os.OpenRoot(project.Path)
 	if err != nil {
@@ -356,16 +356,7 @@ func executeFileCommand(command contracts.Command, project contracts.Project, fi
 		if !exists || file.Kind == "directory" {
 			return result, errors.New("file not found")
 		}
-		// Opening a pipe blocks until a writer appears, so the type is checked
-		// before the file is opened.
-		info, err := root.Stat(filepath.FromSlash(file.Path))
-		if err != nil {
-			return result, err
-		}
-		if !info.Mode().IsRegular() {
-			return result, errors.New("file is not a regular file")
-		}
-		f, err := root.Open(filepath.FromSlash(file.Path))
+		f, _, err := e.openWorkspaceFile(root, filepath.FromSlash(file.Path))
 		if err != nil {
 			return result, err
 		}
@@ -532,7 +523,8 @@ func (e *Engine) searchWorkspace(ctx context.Context, request contracts.Workspac
 		if err != nil {
 			continue
 		}
-		f, err := root.Open(filepath.FromSlash(file.Path))
+		// Indexed paths come from the host filesystem, not the browse API.
+		f, _, err := e.openWorkspaceFile(root, filepath.FromSlash(file.Path))
 		if err != nil {
 			_ = root.Close()
 			continue

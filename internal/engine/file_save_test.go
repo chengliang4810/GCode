@@ -54,22 +54,23 @@ func TestFileSaveCommandPreservesEditorSemantics(t *testing.T) {
 	root, dir := fileSaveFixture(t)
 	file := contracts.File{ID: "file", Path: "document.txt", Name: "document.txt", Kind: "file"}
 	project := contracts.Project{Path: dir}
-	opened, err := executeFileCommand(contracts.Command{Kind: "file.open"}, project, file, true)
+	core := newWorkspaceFileTestEngine(t)
+	opened, err := core.executeFileCommand(contracts.Command{Kind: "file.open"}, project, file, true)
 	if err != nil || !opened.updated || !opened.file.Loaded || opened.file.Content != "original" {
 		t.Fatalf("open = %+v, %v", opened, err)
 	}
 	command := contracts.Command{Kind: "file.save", Text: "保存完成\n", Version: opened.file.Version}
-	saved, err := executeFileCommand(command, project, opened.file, true)
+	saved, err := core.executeFileCommand(command, project, opened.file, true)
 	if err != nil || !saved.updated || saved.refresh || !saved.file.Loaded ||
 		saved.file.Content != command.Text || saved.file.Version != fileVersion([]byte(command.Text)) {
 		t.Fatalf("save = %+v, %v", saved, err)
 	}
 	assertFileSaveContent(t, root, file.Path, command.Text)
-	result, err := executeFileCommand(command, project, opened.file, true)
+	result, err := core.executeFileCommand(command, project, opened.file, true)
 	if !errors.Is(err, errFileSaveConflict) || result.updated {
 		t.Fatalf("stale save = %+v, %v", result, err)
 	}
-	if _, err := executeFileCommand(command, project, file, false); err == nil {
+	if _, err := core.executeFileCommand(command, project, file, false); err == nil {
 		t.Fatal("saved missing editor entry")
 	}
 	assertNoFileSaveStage(t, dir)
