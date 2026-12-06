@@ -1,6 +1,7 @@
 package remote
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -136,8 +137,51 @@ func TestDeviceLifecyclePersistsHashedTokens(t *testing.T) {
 	if !reopened.Empty() || len(reopened.List()) != 0 {
 		t.Fatal("a revoked device stayed listed")
 	}
-	if err := reopened.Revoke(device.ID); err == nil {
-		t.Fatal("revoking the same device twice succeeded")
+	if err := reopened.Revoke(device.ID); !errors.Is(err, errDeviceNotFound) {
+		t.Fatalf("revoking an already persisted revocation = %v, want device not found", err)
+	}
+	reopened, err = OpenDevices(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reopened.Authorize(token); !errors.Is(err, ErrUnauthorized) {
+		t.Fatal("the persisted revocation did not survive reopening")
+	}
+}
+
+func TestDeviceRevokeRetriesFailedPersistence(t *testing.T) {
+	devices, token := testPairedDevices(t, ScopeAdmin)
+	device := devices.List()[0]
+	path := devices.path
+	// An ordinary file cannot be a parent directory. Only this test table's
+	// write destination changes, and the original temp store stays intact.
+	devices.path = filepath.Join(path, devicesFileName)
+
+	for range 2 {
+		if err := devices.Revoke(device.ID); err == nil || errors.Is(err, errDeviceNotFound) {
+			t.Fatalf("revocation with an unavailable store = %v, want a write failure", err)
+		}
+		if _, err := devices.Authorize(token); !errors.Is(err, ErrUnauthorized) {
+			t.Fatal("the in-memory revocation did not hold after a write failure")
+		}
+		if len(devices.RelayGrants()) != 0 {
+			t.Fatal("the relay grant remained after a failed revocation write")
+		}
+	}
+
+	devices.path = path
+	if err := devices.Revoke(device.ID); err != nil {
+		t.Fatalf("persisting a pending revocation: %v", err)
+	}
+	if err := devices.Revoke(device.ID); !errors.Is(err, errDeviceNotFound) {
+		t.Fatalf("revoking an already persisted revocation = %v, want device not found", err)
+	}
+	reopened, err := OpenDevices(filepath.Dir(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reopened.Authorize(token); !errors.Is(err, ErrUnauthorized) {
+		t.Fatal("the retried revocation did not survive reopening")
 	}
 }
 
