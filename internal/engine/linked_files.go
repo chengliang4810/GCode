@@ -28,6 +28,8 @@ var _ contracts.LinkedFileService = (*Engine)(nil)
 
 const linkedTextLimit = 16 << 20
 
+var errLinkedFileCredential = errors.New("linked file is an application credential store")
+
 // The temporary bytes are written without this lock. Only publishing a complete
 // immutable resource is serialized, independently from the engine state lock.
 var linkedResourcePublish sync.Mutex
@@ -96,7 +98,7 @@ func (e *Engine) ReadLinkedFile(ctx context.Context, request contracts.LinkedFil
 		return result, err
 	}
 	if e.isCredentialFile(absolute) {
-		return result, errors.New("linked file is an application credential store")
+		return result, errLinkedFileCredential
 	}
 	info, err := os.Stat(absolute)
 	if err != nil {
@@ -137,6 +139,9 @@ func (e *Engine) ReadLinkedFile(ctx context.Context, request contracts.LinkedFil
 	}
 	if !openedInfo.Mode().IsRegular() {
 		return result, errors.New("linked file must be a regular file")
+	}
+	if e.workspaceFileCredential(openedInfo) {
+		return result, errLinkedFileCredential
 	}
 	data, err := io.ReadAll(io.LimitReader(linkedContextReader{ctx: ctx, reader: handle}, limit+1))
 	if err != nil {
@@ -391,9 +396,20 @@ func (r linkedContextReader) Read(p []byte) (int, error) {
 	return r.reader.Read(p)
 }
 
-// credentialFiles are the configuration entries that hold provider keys, remote
-// tokens or plugin secrets. A conversation link must never load them.
-var credentialFiles = []string{"engine.json", "connection.json", "server.json", "plugin-configuration.json"}
+// credentialFiles are the configuration entries that can hold provider keys,
+// remote tokens, host signing material, or plugin and MCP credentials.
+var credentialFiles = []string{
+	"engine.json",
+	"connection.json",
+	"server.json",
+	"plugin-configuration.json",
+	"host-signing-key.json",
+	"tls/tls-key.pem",
+	"pairing-code",
+	"remote-access.json",
+	"local-sharing.json",
+	resourceCatalogFile,
+}
 
 // isCredentialFile reports whether path names one of the application's
 // credential stores. Both the configuration directory and the requested path are
