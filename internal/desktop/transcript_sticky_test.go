@@ -1,0 +1,63 @@
+package desktop
+
+import (
+	"testing"
+	"time"
+
+	"gcode/internal/contracts"
+	"github.com/egoist/mygo/ui"
+)
+
+func TestActivityStickyHeaderCollapsesByClickingTrailingSpace(t *testing.T) {
+	a := testApp(t, "default")
+	blocks := make([]contracts.Block, 80)
+	for i := range blocks {
+		blocks[i] = contracts.Block{ID: string(rune('a' + i)), Kind: "reasoning", Text: "Activity step"}
+	}
+	group := transcriptRow{ID: "long-group", Activity: blocks, Summary: contracts.SummarizeActivity(blocks)}
+	label := "Activity: " + group.Summary.Label()
+	list := ui.ListState{}
+	underlay := ui.RGB(100, 110, 120)
+	var scroll ui.ScrollState
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(a.palette.UI())
+		c.Root().Background(underlay)
+		a.transcriptListScope(c, ui.Column(c).Fill(), &list, "test", func() {
+			ui.List(c, &list, 2, func(i int) {
+				if i == 0 {
+					a.activityGroup(c, group, contracts.Message{}, "")
+				} else {
+					ui.Box(c).Height(900)
+				}
+			}).Fill().TrackScroll(&scroll)
+		})
+	}, 360, 400)
+	header, ok := tt.Find(label)
+	if !ok {
+		t.Fatal("missing activity header")
+	}
+	trailingPixel := func(bounds ui.Rect) [3]uint8 {
+		pixel := tt.Image().RGBAAt(int(bounds.X+bounds.W-40), int(bounds.Y+bounds.H/2))
+		return [3]uint8{pixel.R, pixel.G, pixel.B}
+	}
+	if got := trailingPixel(header); got != [3]uint8{underlay.R, underlay.G, underlay.B} {
+		t.Fatalf("header in its normal position painted a background: %v", got)
+	}
+	if err := tt.Click(label); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	tt.Scroll(180, 200, 0, 500)
+	header, ok = tt.Find(label)
+	if !ok || header.Y != 0 || scroll.Y < 100 {
+		t.Fatalf("header did not stay at the top while scrolling: %+v, found=%t", header, ok)
+	}
+	tt.ClickAt(header.X+header.W-40, header.Y+header.H/2)
+	tt.Advance(time.Second)
+	if a.expanded["activity-open:"+group.ID] {
+		t.Fatalf("clicking the trailing space did not collapse the group: %+v", header)
+	}
+	if header, ok = tt.Find(label); !ok || header.Y != 0 {
+		t.Fatalf("collapsed header left the viewport: %+v, found=%t", header, ok)
+	}
+}

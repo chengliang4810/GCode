@@ -266,14 +266,33 @@ func (a *App) activityGroup(c *ui.Context, row transcriptRow, message contracts.
 	if animating && !still {
 		c.After(activityMotionFrame)
 	}
+	groupBounds := ui.Local(root, "group-bounds", func() ui.Handle { return ui.Handle{} })
+	headerBounds := ui.Local(root, "header-bounds", func() ui.Handle { return ui.Handle{} })
+	root.Bind(groupBounds)
+	motion := a.activityMotion
 	root.Children(func() {
 		parts := ui.CollapsibleBaseWithAnimation(c.Key("activity-toggle:"+row.ID), open, activityFoldAnimation)
-		trigger := parts.Trigger.FillWidth().Justify(ui.Start).Label(tr(c, "Activity: ") + summary)
+		trigger := parts.Trigger.FillWidth().Justify(ui.Start).Label(tr(c, "Activity: ") + summary).
+			Sticky().Top(0).Bind(headerBounds)
+		// The header normally blends with the transcript. Only mask rows
+		// passing behind it while it is pinned above its place in the flow.
+		trigger.Draw(func(p *ui.Painter, bounds ui.Rect) {
+			if bounds.Y > groupBounds.Bounds(c).Y {
+				p.Fill(bounds, a.palette.Background, 0)
+			}
+		})
 		if working {
 			trigger.Label(a.activityStatusLabel(c, statusSession) + ": " + status.caption)
 		}
 		trigger.Height(headerHeight).AlignItems(ui.Center)
-		trigger.OnClick(a.manualActivityFold(c, row.ID, open, ""))
+		fold := a.manualActivityFold(c, row.ID, open, "")
+		trigger.OnClick(func() {
+			fold()
+			if !*open && motion != nil && headerBounds.Bounds(c).Y > groupBounds.Bounds(c).Y {
+				first, _ := motion.list.Visible()
+				motion.list.ScrollTo(first, ui.Start)
+			}
+		})
 		trigger.Children(func() {
 			color := a.palette.Muted
 			if trigger.Hovered() || trigger.FocusVisible() {
