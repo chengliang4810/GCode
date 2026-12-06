@@ -36,7 +36,7 @@ try {
     & go run ./scripts/check-updates.go -check-key
     if ($LASTEXITCODE -ne 0) { throw 'Update signing key verification failed' }
     $taskGoVersion = (& go env GOVERSION).Trim()
-    if ($LASTEXITCODE -ne 0 -or $taskGoVersion -ne 'go1.27.3') { throw "Expected go1.27.3; found $taskGoVersion" }
+    if ($LASTEXITCODE -ne 0 -or $taskGoVersion -ne 'go1.27.4') { throw "Expected go1.27.4; found $taskGoVersion" }
     $taskMygoVersion = (& go list -m -f '{{.Version}}' github.com/egoist/mygo).Trim()
     if ($LASTEXITCODE -ne 0 -or $taskMygoVersion -ne 'v0.11.1') { throw "Expected MyGo v0.11.1; found $taskMygoVersion" }
     $taskFrameworkStamp = (& go run ./scripts/check-framework.go -ldflags).Trim()

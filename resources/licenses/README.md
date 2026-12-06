@@ -18,13 +18,13 @@ identified explicitly below. `manifest.json` records the delivered bytes.
 | Symbols file icons | `296ef1b62287fb2315cb5651e552e09e8c8e1de8` | `icons/Symbols-LICENSE.txt` — original MIT, Miguel Solorio |
 | Zeron palette adaptations | 30 resolved variants, original audited revisions retained | `themes/Zeron-theme-adaptations-NOTICES.md` — verbatim theme section from Zeron's notices |
 | iTerm2-Color-Schemes | MyGo's generated Ghostty theme table | `themes/iTerm2-Color-Schemes-MIT.txt` — notice extracted from the generated source; this app selects its own Zeron theme palettes |
-| Go runtime | go1.27.3 | `go/Go-runtime-BSD-3-Clause.txt` |
+| Go runtime | go1.27.4 | `go/Go-runtime-BSD-3-Clause.txt` |
 | purego | v0.11.1 | `go/purego-Apache-2.0.txt` |
 | go-text/typesetting | v0.3.5 | `go/go-text-typesetting-LICENSE.txt` — upstream Unlicense OR BSD-3-Clause; HarfBuzz portions: `go/go-text-harfbuzz-MIT.txt` |
 | golang.org/x/image | v0.46.0 | `go/x-image-BSD-3-Clause.txt` |
-| golang.org/x/net | v0.59.0 | `go/x-net-BSD-3-Clause.txt` |
+| golang.org/x/net | v0.62.0 | `go/x-net-BSD-3-Clause.txt` |
 | golang.org/x/text | v0.43.0 | `go/x-text-BSD-3-Clause.txt` |
-| golang.org/x/sys | v0.48.0 | `go/x-sys-BSD-3-Clause.txt`, `go/x-sys-PATENTS.txt` |
+| golang.org/x/sys | v0.49.0 | `go/x-sys-BSD-3-Clause.txt`, `go/x-sys-PATENTS.txt` |
 | go-latex/latex | `v0.0.0-20250304174226-2790903426af` | `go/go-latex-BSD-3-Clause.txt` |
 | go.yaml.in/yaml/v3 | v3.0.5 | `go/yaml-v3-LICENSE.txt`, `go/yaml-v3-NOTICE.txt` — original mixed MIT/Apache-2.0 terms and Canonical notice; the complete Apache-2.0 text is also delivered in `go/purego-Apache-2.0.txt` |
 | dlclark/regexp2 | v1.12.0 | `go/regexp2-MIT.txt`, `go/regexp2-ATTRIB.txt` — original Doug Clark MIT license plus verbatim Microsoft MIT, Go BSD and Mono test-data attribution |
@@ -62,7 +62,7 @@ terms remain recorded for the historical generated assets.
 - CC BY 4.0 legal code: `https://creativecommons.org/licenses/by/4.0/legalcode.txt`.
 - LPPL 1.3c: `https://www.latex-project.org/lppl/lppl-1-3c.txt`.
 - Go library license files were copied from the local Go module cache at the exact
-  versions listed above; the Go runtime license comes from the selected go1.27.3 toolchain.
+  versions listed above; the Go runtime license comes from the selected go1.27.4 toolchain.
   The Go runtime and all four Go x/ modules also retain their supplied `PATENTS`
   additional IP-rights grant documents in `go/`.
 - Plugin frontmatter parsing uses `go.yaml.in/yaml/v3`; ECMAScript hook matcher

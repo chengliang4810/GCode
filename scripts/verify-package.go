@@ -295,12 +295,9 @@ func verify(root, target string, lock frameworkpin.Lock, config distribution.Con
 		}
 		r.GoVersion = info.GoVersion
 		for _, dep := range info.Deps {
-			if dep.Path == "github.com/egoist/mygo" {
+			if dep.Path == frameworkpin.ModulePath {
 				r.MyGoVersion = dep.Version
 			}
-		}
-		if r.GoVersion != "go1.27.3" || r.MyGoVersion != lock.UpstreamVersion {
-			return r, fmt.Errorf("unexpected toolchain/framework: %s / %s", r.GoVersion, r.MyGoVersion)
 		}
 	}
 	sort.Slice(r.Files, func(i, j int) bool { return r.Files[i].Path < r.Files[j].Path })

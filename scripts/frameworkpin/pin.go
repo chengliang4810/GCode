@@ -199,11 +199,11 @@ func VerifyBinaryStamp(binary []byte, lock Lock) error {
 	return nil
 }
 
-// VerifyBuildInfo requires the exact replacement and validates linker settings
-// when Go retains them. Also call VerifyBinaryStamp: -trimpath omits those
-// settings, while the fingerprint remains in the executable.
+// VerifyBuildInfo requires the exact Go version and framework replacement and
+// validates linker settings when Go retains them. Also call VerifyBinaryStamp:
+// -trimpath omits those settings, while the fingerprint remains in the executable.
 func VerifyBuildInfo(info *debug.BuildInfo, lock Lock) error {
-	if info.GoVersion != "go1.27.3" {
+	if info.GoVersion != "go1.27.4" {
 		return fmt.Errorf("unexpected Go version: %s", info.GoVersion)
 	}
 	found := false

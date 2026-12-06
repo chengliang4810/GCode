@@ -16,7 +16,7 @@ if [ -z "${MYGO_UPDATER_PRIVATE_KEY:-}" ]; then
 fi
 go run ./scripts/check-updates.go -check-key
 TASK_GO_VERSION=$(go env GOVERSION)
-[ "$TASK_GO_VERSION" = go1.27.3 ] || { echo "Expected go1.27.3, found $TASK_GO_VERSION" >&2; exit 1; }
+[ "$TASK_GO_VERSION" = go1.27.4 ] || { echo "Expected go1.27.4, found $TASK_GO_VERSION" >&2; exit 1; }
 TASK_MYGO_VERSION=$(go list -m -f '{{.Version}}' github.com/egoist/mygo)
 [ "$TASK_MYGO_VERSION" = v0.11.1 ] || { echo "Expected MyGo v0.11.1, found $TASK_MYGO_VERSION" >&2; exit 1; }
 MYGO_LDFLAGS=$(go run ./scripts/check-framework.go -ldflags)
