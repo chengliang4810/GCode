@@ -497,6 +497,9 @@ func (e *Engine) searchWorkspace(ctx context.Context, request contracts.Workspac
 				result.Files = append(result.Files, contracts.FileSearchMatch{FileID: file.ID, Path: file.Path, Kind: file.Kind})
 			} else {
 				result.Truncated = true
+				if request.NamesOnly || query == "" {
+					break
+				}
 			}
 		}
 		if !request.NamesOnly && query != "" && file.Kind != "directory" {
