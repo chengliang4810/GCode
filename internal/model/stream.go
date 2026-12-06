@@ -197,6 +197,18 @@ func decodeStream(reader io.Reader, decoder streamDecoder, emit func(Delta) erro
 			result.FirstTokenLatency = firstOutput.Sub(started)
 		}
 	}()
+	publish := func(delta Delta) error {
+		if !delta.Output && delta.Text == "" && delta.Reasoning == "" {
+			return nil
+		}
+		if firstOutput.IsZero() {
+			firstOutput = time.Now()
+		}
+		if emit != nil {
+			return emit(delta)
+		}
+		return nil
+	}
 	scanner := bufio.NewScanner(reader)
 	scanner.Buffer(make([]byte, 4096), maxStreamEventBytes)
 	var data []string
@@ -220,19 +232,13 @@ func decodeStream(reader io.Reader, decoder streamDecoder, emit func(Delta) erro
 			}
 			return err
 		}
-		if firstOutput.IsZero() && (delta.Output || delta.Text != "" || delta.Reasoning != "") {
-			firstOutput = time.Now()
-		}
-		if emit != nil && (delta.Output || delta.Text != "" || delta.Reasoning != "") {
-			return emit(delta)
-		}
-		return nil
+		return publish(delta)
 	}
 	finish := func() (Result, error) {
 		before := decoder.snapshot().Message.Text
 		result, err := decoder.finish()
-		if err == nil && len(result.Message.Text) > len(before) && emit != nil {
-			err = emit(Delta{Text: strings.TrimPrefix(result.Message.Text, before)})
+		if err == nil && len(result.Message.Text) > len(before) {
+			err = publish(Delta{Text: strings.TrimPrefix(result.Message.Text, before)})
 		}
 		if err != nil {
 			result.Message.Calls = nil
