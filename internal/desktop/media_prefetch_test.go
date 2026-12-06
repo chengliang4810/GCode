@@ -66,6 +66,20 @@ func TestMediaPrefetchDoesNotDecodeUnopenedHistory(t *testing.T) {
 	}
 }
 
+func TestMediaPrefetchPromotesVisibleQueuedPreview(t *testing.T) {
+	a := testApp(t, "default")
+	a.service = &mediaReadService{Service: a.service}
+	a.mediaActive = 4 // Keep all requests queued until a worker is free.
+	prefix := "managed://" + t.TempDir()
+	first, visible := prefix+"/first", prefix+"/visible"
+	a.prefetchMedia([]string{first, visible})
+	a.requestMedia(visible, true)
+	a.requestMedia(visible, true)
+	if q := a.mediaQueue; len(q) != 2 || q[0] != visible || q[1] != first {
+		t.Fatalf("queued media = %v, want visible preview first without duplicates", q)
+	}
+}
+
 func TestMediaPrefetchDoesNotRefillEvictedHistoryAndVisibleMissReloads(t *testing.T) {
 	var encoded bytes.Buffer
 	if err := png.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 4, 4))); err != nil {

@@ -202,7 +202,16 @@ func (a *App) reconcileMediaRefs(refs []string) {
 }
 
 func (a *App) requestMedia(ref string, visible bool) {
-	if a.closed || ref == "" || strings.HasPrefix(ref, "asset://") || strings.HasPrefix(ref, "data:") || hasMedia(ref) || a.mediaLoading[ref] {
+	if a.closed || ref == "" || strings.HasPrefix(ref, "asset://") || strings.HasPrefix(ref, "data:") || hasMedia(ref) {
+		return
+	}
+	if a.mediaLoading[ref] {
+		if visible {
+			if index := slices.Index(a.mediaQueue, ref); index > 0 {
+				copy(a.mediaQueue[1:index+1], a.mediaQueue[:index])
+				a.mediaQueue[0] = ref
+			}
+		}
 		return
 	}
 	if _, ok := a.service.(contracts.ResourceService); !ok {
