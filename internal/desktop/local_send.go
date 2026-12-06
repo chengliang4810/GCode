@@ -236,6 +236,7 @@ func (a *App) retryLocalSend(id string) {
 			a.annotations = nil
 			a.workspace.ResetAnnotations()
 			a.drafts[a.sessionID] = ""
+			a.saveMessageDraft(a.sessionID, "")
 		}
 	}
 	send.failure = ""

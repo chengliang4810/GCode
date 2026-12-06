@@ -176,6 +176,7 @@ type App struct {
 	draft, search, paletteQuery, errorText, toast string
 	attachments                                   []contracts.Attachment
 	drafts                                        map[string]string
+	messageDrafts                                 *MessageDrafts
 	expanded                                      map[string]bool
 	integrationUI                                 integrationUIState
 	messages                                      ui.ListState
@@ -229,6 +230,7 @@ type App struct {
 }
 
 type Options struct {
+	MessageDrafts           *MessageDrafts
 	KeepServiceOpen         bool
 	BootstrapContext        context.Context
 	SwitchDevice            func(string, func(error))
@@ -302,6 +304,10 @@ func NewWithOptions(service contracts.Service, options Options) (*App, error) {
 	}
 	if len(snapshot.Devices) > 0 {
 		a.deviceID = snapshot.Devices[0].ID
+	}
+	a.messageDrafts = options.MessageDrafts
+	if a.localMessageDraft("") {
+		a.draft = a.messageDrafts.get("")
 	}
 	a.restoreModelSelection()
 	a.workspace = workbench.New(nil, service)
@@ -438,7 +444,7 @@ func (a *App) AttachDeviceView(win *mygo.Window) {
 			case <-a.ctx.Done():
 				return
 			case job := <-a.jobs:
-				err := a.service.Execute(a.ctx, job.Command)
+				err := a.executeCommand(job.Command)
 				snapshot, snapshotErr := a.service.Snapshot(a.ctx, job.scope...)
 				win.Update(func() {
 					if a.closed {
@@ -503,6 +509,8 @@ func (a *App) startClose() {
 		instructionsDone := a.agentsSaveDone
 		autosaves := append(a.workspace.PendingAutosaves(), a.bottom.PendingAutosaves()...)
 		performanceDone := a.performanceDone
+		a.saveMessageDraft(a.sessionID, a.draft)
+		drafts := a.messageDrafts
 		a.closed = true
 		a.stopImageGIF()
 		for _, off := range a.detachWindow {
@@ -522,6 +530,11 @@ func (a *App) startClose() {
 		_ = a.bottom.Close()
 		go func() {
 			defer close(a.closeDone)
+			if drafts != nil {
+				if err := drafts.flush(); err != nil {
+					log.Printf("save desktop drafts before shutdown: %v", err)
+				}
+			}
 			if performanceDone != nil {
 				<-performanceDone
 			}
@@ -857,7 +870,7 @@ func (a *App) dispatchWithResult(cmd contracts.Command, finished func(error) boo
 	scope, generation := a.captureSessionScope()
 	job := appJob{Command: cmd, sessionScopeCapture: sessionScopeCapture{scope: scope, generation: generation}, finished: finished}
 	if a.win == nil {
-		err := a.service.Execute(a.ctx, cmd)
+		err := a.executeCommand(cmd)
 		a.finishDispatchedCommand(job, err)
 		if s, snapshotErr := a.service.Snapshot(a.ctx, scope...); snapshotErr == nil && a.sessionGenerationCurrent(generation, scope) {
 			a.apply(s)
@@ -1215,6 +1228,7 @@ func (a *App) modelLabel() string {
 }
 
 func (a *App) View(c *ui.Context) {
+	defer func() { a.saveMessageDraft(a.sessionID, a.draft) }()
 	localize.Set(c, a.state.Settings.General.Language)
 	a.dragMovedFrame = false
 	defer func() { a.endPaneDragFrame(a.dragMovedFrame) }()
@@ -1546,6 +1560,7 @@ func (a *App) send(text string) bool {
 	a.annotations = nil
 	a.workspace.ResetAnnotations()
 	a.drafts[a.sessionID] = ""
+	a.saveMessageDraft(a.sessionID, "")
 	a.stageLocalSend(cmd)
 	a.dispatch(cmd)
 	return a.draft == "" && len(a.attachments) == 0 && len(a.annotations) == 0

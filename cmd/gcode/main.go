@@ -259,6 +259,10 @@ func main() {
 		mygo.Use(native.Plugin)
 		desktopOptions.CheckForUpdates = updater.CheckForUpdates
 	}
+	if store != nil && localCore != nil && !*headless {
+		desktopOptions.MessageDrafts = desktop.OpenMessageDrafts(filepath.Join(store.Directory(), "desktop-message-drafts.json"))
+	}
+	localDrafts := desktopOptions.MessageDrafts
 	var app *desktop.App
 	var selection *desktopDeviceSelection
 	if localCore != nil && connectionManager != nil && !*headless {
@@ -268,6 +272,9 @@ func main() {
 	}
 	bootstrapCtx, cancelBootstrap := context.WithTimeout(context.Background(), 15*time.Second)
 	desktopOptions.BootstrapContext = bootstrapCtx
+	if viewingRemote {
+		desktopOptions.MessageDrafts = nil
+	}
 	app, err = desktop.NewWithOptions(backend, desktopOptions)
 	cancelBootstrap()
 	if err != nil && selection != nil && viewingRemote {
@@ -276,6 +283,7 @@ func main() {
 		connectionManager.Activate("")
 		desktopOptions.KeepServiceOpen = true
 		desktopOptions.BootstrapContext = nil
+		desktopOptions.MessageDrafts = localDrafts
 		app, err = desktop.NewWithOptions(localCore, desktopOptions)
 	}
 	if err != nil {

@@ -64,6 +64,9 @@ func (d *desktopDeviceSelection) prepare(address string) preparedDeviceView {
 		}
 	}
 	options := d.options
+	if address != "" {
+		options.MessageDrafts = nil
+	}
 	options.KeepServiceOpen = address == ""
 	options.BootstrapContext = ctx
 	app, err := desktop.NewWithOptions(backend, options)

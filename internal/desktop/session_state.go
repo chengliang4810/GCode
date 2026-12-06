@@ -118,6 +118,9 @@ func (a *App) newConversation() {
 	a.annotations = nil
 	a.workspace.ResetAnnotations()
 	a.drafts[""] = ""
+	if a.messageDrafts != nil {
+		a.messageDrafts.set("", "")
+	}
 	delete(a.sessionStates, "")
 	a.releaseAttachments(discarded)
 }
@@ -170,10 +173,14 @@ func (a *App) storeSessionView() {
 		a.sessionStates = make(map[string]sessionViewState)
 	}
 	a.drafts[a.sessionID] = a.draft
+	a.saveMessageDraft(a.sessionID, a.draft)
 	a.sessionStates[a.sessionID] = sessionViewState{Draft: a.draft, Attachments: append([]contracts.Attachment(nil), a.attachments...), Annotations: append([]contracts.Annotation(nil), a.annotations...), Files: a.files, Right: a.right, Terminal: a.terminal, RightExpanded: a.rightExpanded, PanelOpened: a.panelOpened, Messages: a.messages}
 }
 func (a *App) restoreSessionView(id string) {
-	v := a.sessionStates[id]
+	v, exists := a.sessionStates[id]
+	if !exists && a.localMessageDraft(id) {
+		v.Draft = a.messageDrafts.get(id)
+	}
 	a.draft = v.Draft
 	a.attachments = append([]contracts.Attachment(nil), v.Attachments...)
 	a.prefetchMedia(attachmentMediaRefs(a.attachments))
@@ -300,6 +307,7 @@ func (a *App) commandFinished(cmd contracts.Command, err error) {
 		if a.sessionID == req.SessionID {
 			if a.draft == "" && len(a.attachments) == 0 && len(a.annotations) == 0 {
 				a.draft = text
+				a.saveMessageDraft(req.SessionID, text)
 				a.attachments = append([]contracts.Attachment(nil), req.Attachments...)
 				a.annotations = append([]contracts.Annotation(nil), req.Annotations...)
 			}
@@ -314,6 +322,7 @@ func (a *App) commandFinished(cmd contracts.Command, err error) {
 				v.Annotations = append([]contracts.Annotation(nil), req.Annotations...)
 				a.sessionStates[req.SessionID] = v
 				a.drafts[req.SessionID] = text
+				a.saveMessageDraft(req.SessionID, text)
 			}
 		}
 	}
