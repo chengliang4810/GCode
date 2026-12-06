@@ -205,28 +205,31 @@ func (a *App) workingDisplayContent(c *ui.Context, sessionID string, status work
 		} else {
 			ui.TooltipWhenTruncated(label, label, status.caption)
 		}
-		a.workingCaptionShimmer(c, label, status.caption, 500, a.palette.Faint, a.palette.Muted)
+		a.workingCaptionShimmer(c, label, a.palette.Text)
 		return
 	}
 	a.activityIndicator(c, a.state.Settings.Appearance.ActivityIndicator, tr(c, "Working"), a.palette.Muted)
-	label := ui.Text(c.Key("activity-caption:"+sessionID), status.caption).FontSize(design.TextSize(c, design.TextBase)).
-		TextColor(a.palette.Muted).SingleLine().MinWidth(0).Shrink(1)
+	text := ui.Row(c.Key("activity-text:" + sessionID)).AlignItems(ui.Center).Gap(8).MinWidth(0).Shrink(1)
+	text.Children(func() {
+		ui.Text(c.Key("activity-caption:"+sessionID), status.caption).FontSize(design.TextSize(c, design.TextBase)).
+			TextColor(a.palette.Muted).SingleLine().MinWidth(0).Shrink(1)
+		if status.elapsed != "" {
+			ui.Text(c.Key("activity-elapsed:"+sessionID), status.elapsed).FontSize(design.TextSize(c, design.TextSmall)).
+				TextColor(a.palette.Muted).Margin(1, 0, 0, 0).FontFeatures("tnum").SingleLine().Shrink(0)
+		}
+	})
 	if grouped {
-		a.workingCaptionShimmer(c, label, status.caption, 0, a.palette.Muted, a.palette.Text)
-	}
-	if status.elapsed != "" {
-		ui.Text(c.Key("activity-elapsed:"+sessionID), status.elapsed).FontSize(design.TextSize(c, design.TextSmall)).
-			TextColor(a.palette.Muted).Margin(1, 0, 0, 0).FontFeatures("tnum").SingleLine().Shrink(0)
+		a.workingCaptionShimmer(c, text, a.palette.Text)
 	}
 	// Elapsed time is meaningful state even when animation is disabled.
 	c.After(time.Second)
 }
 
-func (a *App) workingCaptionShimmer(c *ui.Context, label ui.Element, caption string, weight int, base, peak ui.Color) {
+func (a *App) workingCaptionShimmer(c *ui.Context, label ui.Element, peak ui.Color) {
 	if a.reduceMotion(c) || c.Instant() {
 		return
 	}
-	designsystem.ActivityShimmer(c, label, caption, design.TextSize(c, design.TextBase), weight, base, peak)
+	designsystem.ActivityShimmer(c, label, peak)
 }
 
 // activityGlyphSize is the square slot of the indicator in front of a working

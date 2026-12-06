@@ -299,7 +299,7 @@ func (a *App) activityGroup(c *ui.Context, row transcriptRow, message contracts.
 					text = text.Tooltip(summary)
 				}
 				if streaming && !still {
-					designsystem.ActivityShimmer(c, text, title, design.TextSize(c, design.TextBase), 0, color, a.palette.Text)
+					designsystem.ActivityShimmer(c, text, a.palette.Text)
 				}
 			})
 			a.activityDisclosure(c.Key("activity-chevron:"+row.ID), parts.Progress(), color, 14)

@@ -162,18 +162,24 @@ func TestWorkingGroupCaptionShimmers(t *testing.T) {
 				m := activityFixture()
 				m.Streaming, m.Blocks = true, m.Blocks[:1]
 				a.state.Sessions = []contracts.Session{{ID: m.SessionID, Status: contracts.Working}}
-				a.state.Runs = []contracts.Run{{ID: m.TurnID, SessionID: m.SessionID, Status: runStatusRunning, Compacting: true}}
+				started := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+				a.now = func() time.Time { return started.Add(17 * time.Second) }
+				a.state.Runs = []contracts.Run{{ID: m.TurnID, SessionID: m.SessionID, Status: runStatusRunning, Compacting: true, StartedAt: started}}
 				tt := ui.NewTester(func(c *ui.Context) {
 					c.SetTheme(a.palette.UI())
 					c.Root().Background(a.palette.Background)
 					a.configureMotion(c)
 					a.activityGroup(c, transcriptRow{ID: "group", Activity: m.Blocks}, m, m.SessionID)
 				}, 360, 200)
-				bounds, ok := tt.Find("Compressing context")
+				caption, ok := tt.Find("Compressing context")
 				if !ok {
 					t.Fatal("missing working group caption")
 				}
-				pixels := func() []byte {
+				elapsed, ok := tt.Find("17s")
+				if !ok {
+					t.Fatal("missing working group elapsed time")
+				}
+				pixels := func(bounds ui.Rect) []byte {
 					img := tt.Image()
 					rect := image.Rect(int(bounds.X)+1, int(bounds.Y), int(bounds.X+bounds.W), int(bounds.Y+bounds.H))
 					var crop []byte
@@ -183,9 +189,13 @@ func TestWorkingGroupCaptionShimmers(t *testing.T) {
 					}
 					return crop
 				}
-				before := pixels()
-				tt.Advance(850 * time.Millisecond)
-				if changed := !bytes.Equal(before, pixels()); changed == reduced {
+				beforeCaption, beforeElapsed := pixels(caption), pixels(elapsed)
+				tt.Advance(170 * time.Millisecond)
+				if changed := !bytes.Equal(beforeElapsed, pixels(elapsed)); changed == reduced {
+					t.Fatalf("elapsed pixels changed=%t with reduced motion=%t", changed, reduced)
+				}
+				tt.Advance(680 * time.Millisecond)
+				if changed := !bytes.Equal(beforeCaption, pixels(caption)); changed == reduced {
 					t.Fatalf("caption pixels changed=%t with reduced motion=%t", changed, reduced)
 				}
 			})

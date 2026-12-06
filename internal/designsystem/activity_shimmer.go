@@ -4,83 +4,50 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/shader"
 )
 
 const (
-	activityShimmerPeriod    = 3400 * time.Millisecond
-	activityShimmerFrame     = 33 * time.Millisecond
-	activityShimmerHalfWidth = float32(0.36)
-	activityShimmerStrip     = float32(2)
+	activityShimmerPeriod = 3400 * time.Millisecond
+	activityShimmerFrame  = 33 * time.Millisecond
 )
 
-// ActivityShimmer overlays a moving highlight on a single-line activity label.
+var activityShimmerShader = shader.MustCompile(`package main
+
+var Center float
+var Peak vec3
+
+func ColorEffect(pos vec2, color vec4) vec4 {
+	x := pos.x / rectSize().x
+	distance := abs(mod(x - Center + 1.5, 3.0) - 1.5)
+	amount := max(0.0, 1.0 - distance / 0.36)
+	return vec4(mix(color.rgb, Peak * color.a, amount), color.a)
+}
+`)
+
+// ActivityShimmer recolors the laid-out label's pixels, including any ellipsis.
 // Repaint only the label animation without scheduling transcript rebuilds.
-func ActivityShimmer(c *ui.Context, label ui.Element, caption string, size float32, weight int, base, peak ui.Color) {
-	if caption == "" || c.Instant() {
+func ActivityShimmer(c *ui.Context, label ui.Element, peak ui.Color) {
+	if c.Instant() {
 		return
 	}
-	span := ui.Span{Text: caption, Font: c.Theme().Font, Size: size, Weight: weight}
-	advance, height := c.MeasureText(0, span)
-	if advance <= 0 {
-		return
-	}
-	now := c.Now()
-	start := *ui.Local(label, "shimmer-start", func() time.Time { return now })
-	ellipsis := span
-	ellipsis.Text = "…"
-	ellipsisWidth, _ := c.MeasureText(0, ellipsis)
-	label.DrawOver(func(p *ui.Painter, r ui.Rect) {
-		width := advance
-		if r.W < advance {
-			// Leave the text element's trailing ellipsis intact.
-			width = r.W - ellipsisWidth
-		}
-		if width <= 0 {
-			return
-		}
-		p.After(activityShimmerFrame)
-		phase := activityShimmerPhase(start, p.Now())
-		y := r.Y + (r.H-height)/2
-		for x := float32(0); x < width; x += activityShimmerStrip {
-			amount := activityShimmerAmount((x+activityShimmerStrip/2)/width, phase)
-			if amount <= 0.001 {
-				continue
-			}
-			p.Clip(ui.Rect{X: r.X + x, Y: r.Y, W: min(activityShimmerStrip, width-x), H: r.H}, 0, func() {
-				ink := span
-				ink.Color = base.Mix(peak, amount)
-				p.RichText(r.X, y, 0, ink)
-			})
-		}
-	})
+	start := *ui.Local(label, "shimmer-start", c.Now)
+	label.Effect(activityShimmer{start: start, peak: peak})
 }
 
-// activityShimmerPhase folds the elapsed time into the sweep's cycle.
-func activityShimmerPhase(start time.Time, now time.Time) float32 {
-	if start.IsZero() {
-		return 0
-	}
-	elapsed := now.Sub(start)
-	if elapsed < 0 {
-		return 0
-	}
-	f := float32(elapsed) / float32(activityShimmerPeriod)
-	return f - float32(int(f))
+type activityShimmer struct {
+	start time.Time
+	peak  ui.Color
 }
 
-// activityShimmerAmount samples the sweeping highlight at x, in units of the
-// title's width: a triangular peak half a shoulder wide, repeated every
-// three widths, as the board's measured recipe.
-func activityShimmerAmount(x float32, phase float32) float32 {
-	center := -2.5 + max(0, min(phase, 1))*6
-	amount := float32(0)
-	for step := -2; step <= 2; step++ {
-		at := center + float32(step)*3
-		distance := x - at
-		if distance < 0 {
-			distance = -distance
-		}
-		amount = max(amount, max(0, min(1-distance/activityShimmerHalfWidth, 1)))
-	}
-	return amount
+func (activityShimmer) EffectMargin() ui.Point { return ui.Point{} }
+
+func (s activityShimmer) PaintEffect(p *ui.Painter, box ui.Rect, content *ui.Bitmap, inset ui.Point) {
+	p.After(activityShimmerFrame)
+	elapsed := max(p.Now().Sub(s.start), 0) % activityShimmerPeriod
+	phase := float32(elapsed) / float32(activityShimmerPeriod)
+	activityShimmerShader.Effect(shader.Options{Uniforms: map[string]any{
+		"Center": -2.5 + phase*6,
+		"Peak":   [3]float32{float32(s.peak.R) / 255, float32(s.peak.G) / 255, float32(s.peak.B) / 255},
+	}}).PaintEffect(p, box, content, inset)
 }
