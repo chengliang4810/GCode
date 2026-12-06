@@ -148,10 +148,10 @@
       "id": "R12",
       "claim": "revocation takes effect on the next request",
       "threshold": "first request after revoke returns 401; 1000 authenticated requests perform 0 disk reads with p99 <= 5 ms on the reference machine (revocation via in-memory epoch)",
-      "current": "a revoked device's next request is 401 without a restart (rm2); established SSE streams are not closed (bye{reason:revoked} pending)",
+      "current": "a revoked device's next request is 401 without a restart (rm2); established SSE streams close on revoke; reference-machine latency is unmeasured",
       "status": "not-implemented",
       "phase": "S1",
-      "test": "internal/remote/pairing_test.go"
+      "test": "internal/remote/server_events_test.go"
     },
     {
       "id": "R13",
