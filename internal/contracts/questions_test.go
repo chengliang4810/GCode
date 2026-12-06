@@ -30,6 +30,12 @@ func TestQuestionAnswersValidateEntireRequest(t *testing.T) {
 	}
 }
 
+func TestQuestionAnswersRejectEmptyRequest(t *testing.T) {
+	if err := ValidateQuestionAnswers(nil, nil); err == nil {
+		t.Fatal("an empty question request passed answer validation")
+	}
+}
+
 func TestQuestionSnapshotAndCommandOwnNestedValues(t *testing.T) {
 	question := &Question{ID: "request", Pages: []QuestionPage{{Question: "Mode", Options: []QuestionOption{{Label: "A", Description: "First"}}}},
 		Answers: []QuestionAnswer{{Options: []string{"A"}}}}
