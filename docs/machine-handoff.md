@@ -125,7 +125,7 @@ go vet ./...
 go tool mygo vet .
 ```
 
-确认 Go 显示 `go1.27.3`。无须把实际依赖改成官方示例仓库的 HEAD；
+确认 Go 显示 `go1.27.4`。无须把实际依赖改成官方示例仓库的 HEAD；
 实际 UI 依赖已经包含在此仓库。浏览器需要正常的系统 WebView2 运行时。
 
 准备外部只读参考（默认路径沿用原机器，也可传其他空目录）：
@@ -166,7 +166,7 @@ lint 脚本固定 golangci-lint 2.15.0，可首次联网获取或通过 `-ToolPa
 
 ## Mac 开始
 
-从相同分支检出，安装 Go 1.27.3；运行 `go test ./...`、`go vet ./...`、
+从相同分支检出，安装 Go 1.27.4；运行 `go test ./...`、`go vet ./...`、
 `go tool mygo vet .`。`sh scripts/build-macos.sh` 在首次干净的 build 目录生成
 Intel、ARM、Universal 包。已有产物应先保留到别处；不要混入旧的 app bundle。
 需要参考源码时把仓库 clone 到实际路径，向支持 `SourceRoot` 的脚本显式传入。
