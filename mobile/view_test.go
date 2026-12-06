@@ -42,6 +42,23 @@ func TestProjectSearchAcceptsTextFromTheCenteredHint(t *testing.T) {
 	}
 }
 
+func TestProjectSessionsCanClearSearchWithNoMatches(t *testing.T) {
+	a := newApp()
+	a.language = i18n.English
+	a.projectQuery = "missing"
+	project := projectRow{ID: "books", Name: "Books", Sessions: []sessionRow{{ID: "one", Title: "Read a book"}}}
+	tt := ui.NewTester(func(c *ui.Context) { a.projectSessions(c, a.phoneTokens(c), project, false) }, 420, 860)
+	if !tt.HasText("No matching conversations") || tt.HasText("No conversations yet") {
+		t.Fatalf("incorrect filtered state: %v", tt.Texts())
+	}
+	if err := tt.Click("Clear search"); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.HasText("Read a book") || a.projectQuery != "" {
+		t.Fatalf("clearing search did not restore conversations: %v", tt.Texts())
+	}
+}
+
 func TestSettingsScreenOffersPairingAndTheFrameGate(t *testing.T) {
 	a := newApp()
 	a.screen = screenSettings
