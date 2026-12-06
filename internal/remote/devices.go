@@ -50,6 +50,7 @@ var errDeviceNotFound = errors.New("device not found")
 type deviceRecord struct {
 	Device
 	TokenHash string `json:"tokenHash"`
+	revoked   chan struct{}
 }
 
 type devicesFile struct {
@@ -201,6 +202,22 @@ func (d *Devices) Authorize(token string) (Device, error) {
 	return record.Device, nil
 }
 
+// revocationSignal subscribes to the paired device under the same lock as Revoke.
+func (d *Devices) revocationSignal(id string) (<-chan struct{}, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for i := range d.records {
+		record := &d.records[i]
+		if record.ID == id && record.RevokedAt == nil {
+			if record.revoked == nil {
+				record.revoked = make(chan struct{})
+			}
+			return record.revoked, true
+		}
+	}
+	return nil, false
+}
+
 // Revoke removes one device's authority. The next request from that token fails
 // without a restart, because Authorize reads this table on every call. The
 // revocation holds in memory even if persisting it fails. Revoke reports the
@@ -217,6 +234,10 @@ func (d *Devices) Revoke(id string) error {
 		if record.RevokedAt == nil {
 			revoked := now.UTC()
 			record.RevokedAt = &revoked
+			if record.revoked != nil {
+				close(record.revoked)
+				record.revoked = nil
+			}
 			d.dirty = true
 		} else if _, pending := d.pendingRevocations[id]; !pending {
 			return errDeviceNotFound
