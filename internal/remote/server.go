@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net"
 	"net/http"
 	"strconv"
@@ -419,7 +420,7 @@ func (s Server) pairingHandlers(mux *http.ServeMux) {
 			})
 			return
 		}
-		if media := r.Header.Get("Content-Type"); media != "" && !strings.HasPrefix(media, "application/json") {
+		if media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || media != "application/json" {
 			writeProtocolError(w, http.StatusUnsupportedMediaType, ProtocolError{
 				Error:   "pairing-content-type",
 				Message: "配对请求必须使用 application/json",
@@ -452,6 +453,7 @@ func (s Server) pairingHandlers(mux *http.ServeMux) {
 		if s.OnDevicesChanged != nil {
 			s.OnDevicesChanged()
 		}
+		w.Header().Set("Cache-Control", "no-store")
 		writeJSON(w, struct {
 			Device Device `json:"device"`
 			Token  string `json:"token"`
@@ -466,6 +468,7 @@ func (s Server) pairingHandlers(mux *http.ServeMux) {
 			})
 			return
 		}
+		w.Header().Set("Cache-Control", "no-store")
 		writeJSON(w, struct {
 			Code      string    `json:"code"`
 			ExpiresAt time.Time `json:"expiresAt"`

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"gcode/internal/contracts"
 	"gcode/internal/mock"
 )
 
@@ -252,7 +253,7 @@ func TestPairingEndpointStatusCodes(t *testing.T) {
 			t.Fatal(err)
 		}
 		request := httptest.NewRequest(http.MethodPost, "/v1/pair", strings.NewReader(string(body)))
-		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("Content-Type", "application/json; charset=utf-8")
 		if origin != "" {
 			request.Header.Set("Origin", origin)
 		}
@@ -260,6 +261,17 @@ func TestPairingEndpointStatusCodes(t *testing.T) {
 		recorder := httptest.NewRecorder()
 		handler.ServeHTTP(recorder, request)
 		return recorder
+	}
+	for _, media := range []string{"", "text/plain", "application/json-extra"} {
+		request := httptest.NewRequest(http.MethodPost, "/v1/pair", strings.NewReader(`{}`))
+		if media != "" {
+			request.Header.Set("Content-Type", media)
+		}
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, request)
+		if recorder.Code != http.StatusUnsupportedMediaType {
+			t.Fatalf("Content-Type %q answered %d, want 415", media, recorder.Code)
+		}
 	}
 	bootstrap, _, err := devices.BootstrapCode()
 	if err != nil {
@@ -309,6 +321,9 @@ func TestPairingEndpointStatusCodes(t *testing.T) {
 	if paired.Code != http.StatusOK {
 		t.Fatalf("a reopened window answered %d, want 200", paired.Code)
 	}
+	if got := paired.Header().Get("Cache-Control"); got != "no-store" {
+		t.Fatalf("token response Cache-Control = %q, want no-store", got)
+	}
 	var accepted struct {
 		Device Device `json:"device"`
 		Token  string `json:"token"`
@@ -321,6 +336,14 @@ func TestPairingEndpointStatusCodes(t *testing.T) {
 	}
 	if _, err := devices.Authorize(accepted.Token); err != nil {
 		t.Fatal("the token from the exchange did not authenticate")
+	}
+	issue := httptest.NewRequest(http.MethodPost, "/v1/pair/code", nil)
+	issue.Header.Set("Authorization", "Bearer "+accepted.Token)
+	issue.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
+	issued := httptest.NewRecorder()
+	handler.ServeHTTP(issued, issue)
+	if issued.Code != http.StatusOK || issued.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("pairing code response: status %d, Cache-Control %q", issued.Code, issued.Header().Get("Cache-Control"))
 	}
 	if again := post("", "203.0.113.7:1234", bootstrap); again.Code != http.StatusUnauthorized {
 		t.Fatalf("a consumed code answered %d, want 401", again.Code)
