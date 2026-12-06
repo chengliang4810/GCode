@@ -442,7 +442,12 @@ func (a *app) projectSessions(c *ui.Context, k tokens, project projectRow, markO
 	}
 	rows := projectSessionRows(project, a.projectQuery)
 	if len(rows) == 0 {
-		emptyState(c, k, emptyOptions{Glyph: icon("chat-round-line"), Heading: a.t("No conversations yet")})
+		state := emptyOptions{Glyph: icon("chat-round-line"), Heading: a.t("No conversations yet")}
+		if len(project.Sessions) > 0 {
+			state.Heading = a.t("No matching conversations")
+			state.Action = &actionOptions{Label: a.t("Clear search"), OnClick: func() { a.projectQuery = "" }}
+		}
+		emptyState(c, k, state)
 		return
 	}
 	ui.Scroll(c.Key("project-conversations:" + project.ID)).FillWidth().Grow(1).Basis(0).MinHeight(0).Children(func() {

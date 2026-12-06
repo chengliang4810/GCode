@@ -99,6 +99,8 @@
   "No paired computer": "还没有配对的电脑",
   "Pair GCode on a computer to view and control its conversations from this phone.": "与电脑上的 GCode 配对后，就能在这里查看和操作对话。",
   "No matching projects or conversations": "没有匹配的项目或对话",
+  "No matching conversations": "没有匹配的对话",
+  "Clear search": "清除搜索",
   "The host could not preview the file.": "宿主无法预览此文件。",
   "No matching commits.": "没有匹配的提交。",
   "Git history is unavailable": "Git 历史暂不可用",
