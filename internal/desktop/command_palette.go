@@ -516,7 +516,8 @@ func (a *App) commandPalette(c *ui.Context) {
 					case p.tab == 3 && a.paletteQuery == "":
 						title, hint = "No recent files", "Files you open or change in this workspace show up here."
 					}
-					ui.Text(c, tr(c, title))
+					label := tr(c, title)
+					ui.Text(c, label).Role(ui.RoleStatus).Label(label)
 					if hint != "" {
 						ui.Text(c, tr(c, hint)).TextColor(a.palette.Muted)
 					}
@@ -527,7 +528,8 @@ func (a *App) commandPalette(c *ui.Context) {
 				if p.error != "" {
 					status = p.error
 				}
-				ui.Text(c, tr(c, status)).Padding(4, 16).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
+				label := tr(c, status)
+				ui.Text(c, label).Role(ui.RoleStatus).Label(label).Padding(4, 16).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
 			}
 			if p.result.Truncated {
 				ui.Text(c, tr(c, "Search reached its limit; narrow the query.")).Padding(4, 16).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)

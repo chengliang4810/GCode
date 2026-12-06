@@ -34,6 +34,9 @@ func TestCommandPaletteSearchStatusStates(t *testing.T) {
 						t.Fatalf("want %q only, status %q has incorrect visibility: %v", test.want, status, view.Texts())
 					}
 				}
+				if _, ok := view.AccessByRole(ui.RoleStatus, test.want); !ok {
+					t.Fatalf("missing accessible search status %q", test.want)
+				}
 				if test.err != "" && !view.HasText(test.err) {
 					t.Fatalf("error detail is missing: %v", view.Texts())
 				}
