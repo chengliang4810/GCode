@@ -57,11 +57,34 @@ func TestPairingCodeConsoleDeliveryPrintsCodeAndWritesNoFile(t *testing.T) {
 	}
 }
 
+func TestOutputIsTerminalRejectsNonConsoleHandles(t *testing.T) {
+	if outputIsTerminal(nil) {
+		t.Fatal("a missing output is not a terminal")
+	}
+	sink, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sink.Close()
+	if outputIsTerminal(sink) {
+		t.Fatal("the null device is not a terminal")
+	}
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	defer writer.Close()
+	if outputIsTerminal(writer) {
+		t.Fatal("a pipe is not a terminal")
+	}
+}
+
 func TestPairCommandWritesCodeFileWithoutPrintingIt(t *testing.T) {
 	directory := t.TempDir()
 	stdout, stderr, err := runCLI(t, false, "--data-dir", directory, "--pair")
 	if err != nil {
-		t.Fatalf("--pair = %v (stderr %q)", err, stderr)
+		t.Fatalf("--pair = %v", err)
 	}
 	path := pairingCodePath(directory)
 	written, err := os.ReadFile(path)
@@ -77,11 +100,11 @@ func TestPairCommandWritesCodeFileWithoutPrintingIt(t *testing.T) {
 		{"stderr", stderr},
 	} {
 		if strings.Contains(output.text, code) {
-			t.Fatalf("%s leaked the pairing code: %q", output.name, output.text)
+			t.Fatalf("%s leaked the pairing code", output.name)
 		}
 	}
 	if !strings.Contains(stdout, path) {
-		t.Fatalf("stdout does not state where the code went: %q", stdout)
+		t.Fatal("stdout does not state where the code went")
 	}
 	// 静态 token 已彻底取消：--pair 不得再生成 server.json。
 	if _, err := os.Stat(filepath.Join(directory, "server.json")); !os.IsNotExist(err) {
@@ -93,6 +116,25 @@ func TestPairCommandWritesCodeFileWithoutPrintingIt(t *testing.T) {
 		t.Fatal(err)
 	} else if perm := info.Mode().Perm(); perm != 0o600 {
 		t.Fatalf("code file mode = %#o, want 0600", perm)
+	}
+}
+
+func TestPairCommandConsoleKeepsSeedForStartup(t *testing.T) {
+	directory := t.TempDir()
+	stdout, stderr, err := runCLI(t, true, "--data-dir", directory, "--pair")
+	if err != nil {
+		t.Fatalf("--pair = %v", err)
+	}
+	data, err := os.ReadFile(pairingCodePath(directory))
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := strings.TrimSpace(string(data))
+	if code == "" || !strings.Contains(stdout, "PAIR "+code+"\n") {
+		t.Fatal("the console and seed must contain the same pairing code")
+	}
+	if strings.Contains(stderr, code) {
+		t.Fatal("stderr leaked the console pairing code")
 	}
 }
 
@@ -241,7 +283,10 @@ func runCLI(t *testing.T, terminal bool, arguments ...string) (stdout, stderr st
 	flag.CommandLine = flag.NewFlagSet("gcode-server-test", flag.ContinueOnError)
 	os.Stdout, os.Stderr = stdoutFile, stderrFile
 	log.SetOutput(stderrFile)
-	outputIsTerminal = func(*os.File) bool { return terminal }
+	if terminal {
+		// A regular file captures console output. Redirected output uses real detection.
+		outputIsTerminal = func(*os.File) bool { return true }
+	}
 	defer func() {
 		os.Args, flag.CommandLine = previousArgs, previousFlags
 		os.Stdout, os.Stderr = previousStdout, previousStderr
