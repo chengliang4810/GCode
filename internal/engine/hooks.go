@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"encoding/json"
 	"slices"
 	"strings"
 	"sync"
@@ -43,6 +42,7 @@ func (e *Engine) runHookRunner(session contracts.Session, run *activeRun, rules 
 	permissionOptions.Approvals = &e.hookApprovals
 	permissionOptions.ApprovalScope = approvalScope
 	permissionOptions.SessionID = session.ID
+	permissionOptions.PermissionRedact = redactAll
 	runner := agent.NewHookRunner(rules, func(execution agent.HookExecution) error {
 		redact := e.hookTextRedactor(execution.Rule)
 		redactionsMu.Lock()
@@ -113,15 +113,6 @@ func (e *Engine) runHookRunner(session contracts.Session, run *activeRun, rules 
 		}),
 		agent.WithHookBackgroundContext(e.background), agent.WithHookBackgroundTracker(e),
 		agent.WithHookPermissionRequest(func(ctx context.Context, input agent.HookInput, reason string) (bool, error) {
-			reason = redactAll(reason)
-			if len(input.ToolInput) > 0 {
-				var value any
-				if json.Unmarshal(input.ToolInput, &value) == nil {
-					input.ToolInput, _ = json.Marshal(redactHookTranscriptValue(value, redactAll))
-				} else {
-					input.ToolInput = json.RawMessage(redactAll(string(input.ToolInput)))
-				}
-			}
 			if !e.hookPermissionSessionUsable(session.ID) {
 				// A deleted or archived conversation keeps no approval memory and
 				// cannot answer a permission question, so it fails closed.
