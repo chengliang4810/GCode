@@ -707,8 +707,13 @@ func (e *Engine) publishWithEntryOpsLocked(event contracts.Event, delta patchEnt
 			// "snapshot" and carries no partial-collection flags, so the consumer
 			// rebuilds every section instead of trusting a delta it may have missed.
 			e.refreshPublishedFilesLocked()
-			for len(ch) > 0 {
-				<-ch
+		drainBacklog:
+			for {
+				select {
+				case <-ch:
+				default:
+					break drainBacklog
+				}
 			}
 			snapshot := snapshotFor(scope, collectionRetention{})
 			e.rememberCollectionGeneration(subID)
