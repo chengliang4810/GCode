@@ -57,7 +57,8 @@ type DialOptions struct {
 	// TLSConfig overrides the default verification. A self-signed relay needs
 	// pinning here; the relay never disables verification itself.
 	TLSConfig *tls.Config
-	// Timeout bounds the TCP connect and the upgrade. Zero means 15 seconds.
+	// Timeout bounds the TCP connect and the upgrade, including the initial hello.
+	// Zero means 15 seconds.
 	Timeout time.Duration
 }
 
@@ -181,10 +182,11 @@ func dial(ctx context.Context, baseURL, role, token string, options DialOptions)
 			address += ":80"
 		}
 	}
-	raw, err := dialer.DialContext(ctx, "tcp", address)
+	socket, err := dialer.DialContext(ctx, "tcp", address)
 	if err != nil {
 		return nil, err
 	}
+	raw := socket
 	if target.Scheme == "wss" {
 		tlsConfig := options.TLSConfig
 		if tlsConfig == nil {
@@ -254,15 +256,23 @@ func dial(ctx context.Context, baseURL, role, token string, options DialOptions)
 		_ = raw.Close()
 		return nil, errors.New("relay returned a wrong websocket accept key")
 	}
-	_ = raw.SetReadDeadline(time.Time{})
 	_ = raw.SetWriteDeadline(time.Time{})
 	conn := &Conn{ws: &wsConn{conn: raw, reader: reader, maskWrites: true}}
 	if role == "client" || role == "pair" {
-		if err := conn.readHello(); err != nil {
-			_ = conn.Close()
+		// Keep the upgrade read deadline through hello and stop watching ctx
+		// before handing the connection to the caller.
+		stop := context.AfterFunc(ctx, func() { _ = socket.Close() })
+		err := conn.readHello()
+		stop()
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			err = ctxErr
+		}
+		if err != nil {
+			_ = socket.Close()
 			return nil, err
 		}
 	}
+	_ = raw.SetReadDeadline(time.Time{})
 	return conn, nil
 }
 

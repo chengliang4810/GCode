@@ -312,9 +312,9 @@ func (l *relayListener) servePair(conn net.Conn, origin string) {
 		return
 	}
 	server := &http.Server{
-		Handler:           pairOnly(handler, l.logger),
-		ReadHeaderTimeout: relayStreamHandshakeTimeout,
-		MaxHeaderBytes:    64 << 10,
+		Handler:        pairOnly(handler, l.logger),
+		ReadTimeout:    relayStreamHandshakeTimeout, // Covers the request headers and body.
+		MaxHeaderBytes: 64 << 10,
 	}
 	server.SetKeepAlivesEnabled(false)
 	listener := newSingleConnListener(withOrigin(conn, origin))
