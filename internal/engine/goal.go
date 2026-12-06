@@ -58,6 +58,10 @@ func goalBudgetReason(goal *contracts.SessionGoal) string {
 }
 
 func (e *Engine) goalCommandLocked(command contracts.Command) error {
+	return e.goalCommandWithWorkflowLocked(command, false)
+}
+
+func (e *Engine) goalCommandWithWorkflowLocked(command contracts.Command, workflowRequested bool) error {
 	if err := e.ensureSessionDataLocked(command.SessionID); err != nil {
 		return err
 	}
@@ -107,6 +111,10 @@ func (e *Engine) goalCommandLocked(command contracts.Command) error {
 		messages := e.state.Messages[session.ID]
 		messages[len(messages)-1].RequestID = command.RequestID
 		prompt := session.Goal.Objective
+		if workflowRequested {
+			session.WorkflowActivated = true
+			prompt = workflowCommandPrompt(prompt)
+		}
 		if instructions != "" {
 			prompt += "\n\n" + instructions
 		}
@@ -212,6 +220,18 @@ func (e *Engine) goalTextLocked(send contracts.SendRequest, checkout *checkoutRe
 		return true, errors.New("goal commands do not support attachments")
 	}
 	remainder := strings.TrimSpace(strings.TrimPrefix(text, "/goal"))
+	workflowBody, workflowRequested := workflowCommandText(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(prompt), "/goal")))
+	if workflowRequested {
+		if err := e.workflowActivationError(); err != nil {
+			return true, err
+		}
+		prompt = "/goal " + workflowBody
+		remainder = strings.TrimSpace(contracts.PlainPrompt(workflowBody))
+		switch remainder {
+		case "", "pause", "resume", "clear":
+			return true, errors.New("a workflow goal requires an objective")
+		}
+	}
 	index := e.sessionIndex(send.SessionID)
 	if send.SessionID != "" && index < 0 {
 		return true, errors.New("session not found")
@@ -284,9 +304,9 @@ func (e *Engine) goalTextLocked(send contracts.SendRequest, checkout *checkoutRe
 	if send.ReasoningLevel != "" {
 		e.state.Sessions[index].ReasoningLevel = send.ReasoningLevel
 	}
-	return true, e.goalCommandLocked(contracts.Command{
+	return true, e.goalCommandWithWorkflowLocked(contracts.Command{
 		Kind: kind, SessionID: send.SessionID, Goal: input, RequestID: send.RequestID,
-	})
+	}, workflowRequested)
 }
 
 func goalContinuation(goal *contracts.SessionGoal) string {

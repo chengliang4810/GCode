@@ -44,11 +44,17 @@ func workflowCommandText(text string) (body string, requested bool) {
 // workflowActivateSession 按全局模式处理一次命令。关闭模式直接拒绝：命令
 // 不能绕过设置。其余模式把本会话记成已激活，激活在该会话内一直保持。
 func (e *Engine) workflowActivateSession(session *contracts.Session) error {
-	mode := workflow.NormalizeMode(e.state.Settings.WorkflowMode)
-	if mode == contracts.WorkflowModeDisabled {
-		return errors.New("workflows are turned off in Settings")
+	if err := e.workflowActivationError(); err != nil {
+		return err
 	}
 	session.WorkflowActivated = true
+	return nil
+}
+
+func (e *Engine) workflowActivationError() error {
+	if workflow.NormalizeMode(e.state.Settings.WorkflowMode) == contracts.WorkflowModeDisabled {
+		return errors.New("workflows are turned off in Settings")
+	}
 	return nil
 }
 

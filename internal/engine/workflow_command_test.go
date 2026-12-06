@@ -93,6 +93,46 @@ func requestToolNames(body map[string]any) []string {
 	return names
 }
 
+func TestWorkflowCommandInsideGoal(t *testing.T) {
+	requests := make(chan map[string]any, 1)
+	core := workflowCommandCore(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(req.Body).Decode(&body)
+		select {
+		case requests <- body:
+		default:
+		}
+		goalResponse(w, model.Chat, "Planning the workflow", nil, true)
+	}))
+	const objective = "逐项优化并独立提交"
+	if err := core.Execute(context.Background(), contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+		ModelID: "workflow-fixture/model",
+		Text:    "[工作流](gcode://command/workflow) " + objective + " [目标模式](gcode://command/goal)",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	state := waitWorkflowState(t, core, func(state contracts.Snapshot) bool {
+		return len(state.Sessions) == 1 && len(requests) > 0
+	})
+	core.mu.Lock()
+	session := core.state.Sessions[core.sessionIndex(state.Sessions[0].ID)]
+	session.Goal = session.Goal.Clone()
+	core.mu.Unlock()
+	if !session.WorkflowActivated || session.Goal == nil || session.Goal.Objective != objective {
+		t.Fatalf("workflow activated = %v, goal = %+v", session.WorkflowActivated, session.Goal)
+	}
+	request := <-requests
+	if !strings.Contains(promptText(request), workflowCommandPrompt(objective)) {
+		t.Fatal("first goal request did not ask the model to launch the workflow")
+	}
+	for _, name := range requestToolNames(request) {
+		if name == "CreateWorkflow" {
+			return
+		}
+	}
+	t.Fatal("first goal request did not offer CreateWorkflow")
+}
+
 func TestWorkflowCommandExpandsThePromptAndActivatesTheSession(t *testing.T) {
 	record := &modelRequest{}
 	core := workflowCommandCore(t, record.handler("Planned the workflow"))
