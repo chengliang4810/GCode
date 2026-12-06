@@ -3,8 +3,19 @@ package desktop
 import (
 	"testing"
 
+	"gcode/internal/contracts"
 	"github.com/egoist/mygo/ui"
 )
+
+func TestCommandPaletteTruncationIsAccessible(t *testing.T) {
+	a := testApp(t, "default")
+	a.paletteOpen = true
+	a.commands.result = contracts.WorkspaceSearchResult{Truncated: true}
+	view := ui.NewTester(a.View, 900, 700)
+	if _, ok := view.AccessByRole(ui.RoleStatus, "Search reached its limit; narrow the query."); !ok {
+		t.Fatal("missing accessible truncation status")
+	}
+}
 
 func TestCommandPaletteSearchStatusStates(t *testing.T) {
 	for _, mode := range []string{"light", "dark"} {

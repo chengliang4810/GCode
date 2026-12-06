@@ -540,7 +540,8 @@ func (a *App) commandPalette(c *ui.Context) {
 				ui.Text(c, label).Role(ui.RoleStatus).Label(label).Padding(4, 16).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
 			}
 			if p.result.Truncated {
-				ui.Text(c, tr(c, "Search reached its limit; narrow the query.")).Padding(4, 16).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
+				label := tr(c, "Search reached its limit; narrow the query.")
+				ui.Text(c, label).Role(ui.RoleStatus).Label(label).Padding(4, 16).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
 			}
 			ui.Row(c).Padding(7, 16).Gap(12).BorderWidth(1, 0, 0, 0).BorderColor(a.palette.Border).Children(func() {
 				a.paletteKeyHint(c, "↑ ↓", "Navigate")
