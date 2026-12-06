@@ -18,6 +18,8 @@ func TestCommandPaletteSearchStatusStates(t *testing.T) {
 			{"query-error", "zzzz-no-match", "workspace search is unavailable", "Search unavailable", 0, false},
 			{"no-recent-files", "", "", "No recent files", 3, false},
 			{"no-matches", "zzzz-no-match", "", "No results", 0, false},
+			{"short-file-query", " 文 ", "", "Enter at least two characters to search files.", 3, false},
+			{"file-query-no-matches", "zzzz-no-match", "", "No results", 3, false},
 		} {
 			t.Run(mode+"/"+test.name, func(t *testing.T) {
 				a := testApp(t, "default")

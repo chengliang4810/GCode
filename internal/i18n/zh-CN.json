@@ -743,6 +743,7 @@
   "Command results": "命令搜索结果",
   "No results": "没有结果",
   "No recent files": "没有最近文件",
+  "Enter at least two characters to search files.": "输入至少两个字符来搜索文件。",
   "Try a command, conversation title, or file name.": "试试搜索命令、对话标题或文件名。",
   "Search unavailable": "搜索不可用",
   "Searching…": "正在搜索…",

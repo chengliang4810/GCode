@@ -516,8 +516,13 @@ func (a *App) commandPalette(c *ui.Context) {
 						title, hint = "Search unavailable", p.error
 					case p.loading:
 						title, hint = "Searching…", ""
-					case p.tab == 3 && a.paletteQuery == "":
-						title, hint = "No recent files", "Files you open or change in this workspace show up here."
+					case p.tab == 3:
+						query := strings.TrimSpace(a.paletteQuery)
+						if query == "" {
+							title, hint = "No recent files", "Files you open or change in this workspace show up here."
+						} else if len([]rune(query)) < 2 {
+							title = "Enter at least two characters to search files."
+						}
 					}
 					label := tr(c, title)
 					ui.Text(c, label).Role(ui.RoleStatus).Label(label)
