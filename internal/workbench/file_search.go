@@ -129,10 +129,11 @@ func (s *State) refreshSessionFileSearch() {
 				break
 			}
 			if visibleFileFor(file, projectID, hidden) && strings.Contains(strings.ToLower(file.Path), query) {
-				result.Files = append(result.Files, contracts.FileSearchMatch{FileID: file.ID, Path: file.Path, Kind: file.Kind})
 				if len(result.Files) == 200 {
+					result.Truncated = true
 					break
 				}
+				result.Files = append(result.Files, contracts.FileSearchMatch{FileID: file.ID, Path: file.Path, Kind: file.Kind})
 			}
 		}
 		return result
@@ -221,12 +222,14 @@ func (s *State) fileSearchResults(c *ui.Context, host string, controls *fileExpl
 			label = "Searching…"
 		} else if q.error != "" {
 			label = q.error
+		} else if q.result.Truncated {
+			label = "Search reached its limit; narrow the query."
 		}
 		ui.Text(c, tr(c, label)).Padding(20, 10).TextColor(p.Faint).FontSize(design.TextSize(c, design.TextBase))
 		return
 	}
-	if len(q.result.Files) >= 200 {
-		ui.Text(c, tr(c, "Showing the first 200 matches")).Padding(5, 10).FontSize(design.TextSize(c, design.TextSmall)).TextColor(p.Muted)
+	if q.result.Truncated {
+		ui.Text(c, tr(c, "Search reached its limit; narrow the query.")).Padding(5, 10).FontSize(design.TextSize(c, design.TextSmall)).TextColor(p.Muted)
 	}
 	controls.list.Key = func(i int) any { return q.rows[i].ID }
 	controls.list.Label = func(i int) string { return q.rows[i].Name }
