@@ -72,6 +72,9 @@ type Devices struct {
 	// attempts is the global rolling window of pairing attempts.
 	attempts []time.Time
 	dirty    bool
+	// pendingRevocations tracks devices blocked in memory whose revocation still
+	// needs a successful write. LastSeen can also make the table dirty.
+	pendingRevocations map[string]struct{}
 	// persistedAt is when the table was last written; it drives the LastSeen
 	// debounce in Authorize.
 	persistedAt time.Time
@@ -200,8 +203,8 @@ func (d *Devices) Authorize(token string) (Device, error) {
 
 // Revoke removes one device's authority. The next request from that token fails
 // without a restart, because Authorize reads this table on every call. The
-// revocation holds in memory even if persisting it fails, so the failed write is
-// reported but the device stays blocked.
+// revocation holds in memory even if persisting it fails. Revoke reports the
+// write error so callers can publish the new relay grants and retry persistence.
 func (d *Devices) Revoke(id string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -211,13 +214,21 @@ func (d *Devices) Revoke(id string) error {
 		if record.ID != id {
 			continue
 		}
-		if record.RevokedAt != nil {
+		if record.RevokedAt == nil {
+			revoked := now.UTC()
+			record.RevokedAt = &revoked
+			d.dirty = true
+		} else if _, pending := d.pendingRevocations[id]; !pending {
 			return errDeviceNotFound
 		}
-		revoked := now.UTC()
-		record.RevokedAt = &revoked
-		d.dirty = true
-		return d.flushLocked(now)
+		if err := d.flushLocked(now); err != nil {
+			if d.pendingRevocations == nil {
+				d.pendingRevocations = make(map[string]struct{})
+			}
+			d.pendingRevocations[id] = struct{}{}
+			return err
+		}
+		return nil
 	}
 	return errDeviceNotFound
 }
@@ -230,6 +241,7 @@ func (d *Devices) flushLocked(now time.Time) error {
 	if err := d.writeLocked(); err != nil {
 		return err
 	}
+	clear(d.pendingRevocations)
 	d.dirty = false
 	d.persistedAt = now
 	return nil
