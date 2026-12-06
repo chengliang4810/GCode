@@ -157,6 +157,9 @@ func dial(ctx context.Context, baseURL, role, token string, options DialOptions)
 	if options.Password != "" && target.Scheme != "wss" {
 		return nil, errors.New("a relay password requires wss")
 	}
+	if token != "" && target.Scheme == "ws" && !net.ParseIP(target.Hostname()).IsLoopback() {
+		return nil, errors.New("a relay device token requires wss outside loopback")
+	}
 	hostID := options.HostID
 	if hostID == "" {
 		hostID = target.Query().Get("host")
