@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -31,6 +32,9 @@ type hookRuntimeOptions struct {
 	Approvals     *hookPermissionApprovals
 	ApprovalScope string
 	SessionID     string
+	// PermissionRedact is applied to the question after the original request
+	// has been validated and fingerprinted. Remembering requires this raw-input boundary.
+	PermissionRedact func(string) string
 }
 
 func hookRuntimeEvaluator(options hookRuntimeOptions, session contracts.Session) agent.HookEvaluator {
@@ -146,20 +150,39 @@ const (
 func hookRuntimePermission(options hookRuntimeOptions) func(context.Context, agent.HookInput, string) (bool, error) {
 	return func(ctx context.Context, input agent.HookInput, reason string) (bool, error) {
 		var questionTool agent.Tool
+		var requestedTool model.Tool
 		for _, tool := range options.Tools {
-			if tool.Definition().Name == "AskUserQuestion" {
+			def := tool.Definition()
+			if questionTool == nil && def.Name == "AskUserQuestion" {
 				questionTool = tool
-				break
+			}
+			if requestedTool.Name == "" && def.Name == input.ToolName {
+				requestedTool = def
 			}
 		}
 		if questionTool == nil {
 			return false, errors.New("hook requested permission but AskUserQuestion is unavailable on this host")
 		}
-		scope := hookPermissionScopeOf(input)
 		sessionID := firstHookRuntimeText(input.SessionID, options.SessionID)
-		if options.Approvals != nil && options.Approvals.allowed(options.ApprovalScope, sessionID, scope.Key) {
-			return true, nil
+		var key string
+		if options.PermissionRedact != nil && options.Approvals != nil && sessionID != "" {
+			key = hookPermissionRequestKey(input, requestedTool)
+			if key != "" && options.Approvals.allowed(options.ApprovalScope, sessionID, key) {
+				return true, nil
+			}
 		}
+		if redact := options.PermissionRedact; redact != nil {
+			reason = redact(reason)
+			if len(input.ToolInput) > 0 {
+				var value any
+				if json.Unmarshal(input.ToolInput, &value) == nil {
+					input.ToolInput, _ = json.Marshal(redactHookTranscriptValue(value, redact))
+				} else {
+					input.ToolInput = json.RawMessage(redact(string(input.ToolInput)))
+				}
+			}
+		}
+		scope := hookPermissionScopeOf(input)
 		// The question stays the answer key, so it keeps its previous shape:
 		// plain text plus the raw tool input.
 		question := "Allow " + input.ToolName + "?"
@@ -169,7 +192,7 @@ func hookRuntimePermission(options hookRuntimeOptions) func(context.Context, age
 		if len(input.ToolInput) > 0 {
 			question += "\n" + string(input.ToolInput)
 		}
-		raw, err := json.Marshal(map[string]any{"questions": []contracts.QuestionPage{{Question: question, Header: hookPermissionHeader, Options: scope.options()}}})
+		raw, err := json.Marshal(map[string]any{"questions": []contracts.QuestionPage{{Question: question, Header: hookPermissionHeader, Options: scope.options(key != "")}}})
 		if err != nil {
 			return false, err
 		}
@@ -187,10 +210,10 @@ func hookRuntimePermission(options hookRuntimeOptions) func(context.Context, age
 		case hookPermissionAllowOnce:
 			return true, nil
 		case hookPermissionAllowSession:
-			if options.Approvals != nil {
-				options.Approvals.allow(options.ApprovalScope, sessionID, scope.Key)
+			if key != "" {
+				options.Approvals.allow(options.ApprovalScope, sessionID, key)
+				return true, nil
 			}
-			return true, nil
 		}
 		// Custom text and Deny both fail closed, as before.
 		return false, nil
@@ -267,26 +290,20 @@ var hookPermissionReadOnlyTools = map[string]bool{
 
 var hookPermissionWritingTools = map[string]bool{"Write": true, "Edit": true, "MultiEdit": true, "NotebookEdit": true}
 
-// hookPermissionScope is the structured effect of one requested tool call. It is
-// both what the approval page discloses and what session memory compares, so the
-// user approves a concrete target instead of a bare tool name.
+// hookPermissionScope is the structured effect disclosed on the approval page.
 type hookPermissionScope struct {
-	Tool        string
-	Kind        string
-	Command     string
-	CommandLine string
-	Target      string
-	Overwrite   bool
-	ReadOnly    bool
-	Summary     string
-	Identity    string
-	Disclosure  string
-	Key         string
+	Tool       string
+	Kind       string
+	Command    string
+	Target     string
+	Overwrite  bool
+	ReadOnly   bool
+	Summary    string
+	Disclosure string
 }
 
-// hookPermissionScopeOf reads the scope from the event's tool input. Only the
-// documented argument names of this host's tools are understood; an input it
-// cannot read degrades to the tool name alone rather than a guessed target.
+// hookPermissionScopeOf describes recognized fields for the question. It does
+// not decide whether different requests share an approval.
 func hookPermissionScopeOf(input agent.HookInput) hookPermissionScope {
 	scope := hookPermissionScope{Tool: input.ToolName}
 	var fields struct {
@@ -299,10 +316,8 @@ func hookPermissionScopeOf(input agent.HookInput) hookPermissionScope {
 	if len(input.ToolInput) > 0 {
 		_ = json.Unmarshal(input.ToolInput, &fields)
 	}
-	scope.Command = strings.TrimSpace(fields.Command)
-	if scope.Command != "" {
-		line, _, _ := strings.Cut(scope.Command, "\n")
-		scope.CommandLine = strings.TrimSpace(line)
+	if strings.TrimSpace(fields.Command) != "" {
+		scope.Command = fields.Command
 	}
 	switch raw := firstHookRuntimeText(fields.FilePath, fields.Path, fields.NotebookPath); {
 	case raw != "":
@@ -321,33 +336,43 @@ func hookPermissionScopeOf(input agent.HookInput) hookPermissionScope {
 			scope.Overwrite = true
 		}
 	}
-	scope.Summary, scope.Identity, scope.Disclosure = scope.describe(input.CWD)
-	scope.Key = scope.Tool + "\x00" + scope.keyTarget()
+	scope.Summary, scope.Disclosure = scope.describe(input.CWD)
 	return scope
 }
 
-// keyTarget is the request identity behind "the same request": the target path
-// or URL when the input names one, else the first command line. Inputs with
-// neither degrade to the tool name, which then approves every call of that tool
-// in the conversation.
-func (s hookPermissionScope) keyTarget() string {
-	switch s.Kind {
-	case hookPermissionPathKind, hookPermissionURLKind:
-		return s.Target
-	case hookPermissionShellKind:
-		return s.CommandLine
-	default:
+// The full prepared arguments define the request, even when the question
+// cannot describe a tool's effects. The digest keeps arguments out of memory.
+func hookPermissionRequestKey(input agent.HookInput, tool model.Tool) string {
+	if tool.Name == "" || tool.Name != input.ToolName {
 		return ""
 	}
+	prepared, err := agent.PrepareToolArguments(tool, input.ToolInput)
+	if err != nil {
+		return ""
+	}
+	cwd := input.CWD
+	if cwd == "" {
+		cwd = "."
+	}
+	cwd, err = filepath.EvalSymlinks(cwd)
+	if err != nil {
+		return ""
+	}
+	cwd, err = filepath.Abs(cwd)
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%q %q %x", tool.Name, cwd, sha256.Sum256(prepared))
 }
 
-func (s hookPermissionScope) describe(cwd string) (summary, identity, disclosure string) {
+func (s hookPermissionScope) describe(cwd string) (summary, disclosure string) {
+	var identity string
 	writing := hookPermissionWritingTools[s.Tool]
 	var effect string
 	switch {
 	case s.Kind == hookPermissionShellKind:
-		summary = fmt.Sprintf("Runs %q in %s.", s.CommandLine, cwd)
-		identity = fmt.Sprintf("command %q", s.CommandLine)
+		summary = fmt.Sprintf("Runs %q in %s.", s.Command, cwd)
+		identity = fmt.Sprintf("command %q", s.Command)
 		effect = "Runs a shell command with your user permissions. Any file, process or network effect of that command is not automatically reversible."
 	case s.Kind == hookPermissionURLKind:
 		summary = "Contacts " + s.Target + "."
@@ -387,17 +412,21 @@ func (s hookPermissionScope) describe(cwd string) (summary, identity, disclosure
 	if s.Kind == hookPermissionPathKind && s.Overwrite {
 		lines = append(lines, "Existing file: yes, its current content is replaced.")
 	}
-	return summary, identity, strings.Join(lines, "\n")
+	return summary, strings.Join(lines, "\n")
 }
 
 // options builds the approval page. Impact scope is disclosed per option because
 // the question text stays the stable answer key.
-func (s hookPermissionScope) options() []contracts.QuestionOption {
-	return []contracts.QuestionOption{
+func (s hookPermissionScope) options(remember bool) []contracts.QuestionOption {
+	options := []contracts.QuestionOption{
 		{Label: hookPermissionAllowOnce, Description: "Execute this tool call once. " + s.Summary, Preview: s.Disclosure},
-		{Label: hookPermissionAllowSession, Description: "Execute this and later calls in this conversation whose scope is " + s.Identity + ". A different scope asks again.", Preview: s.Disclosure + "\nRemembered in this host's memory only; restarting the host asks again."},
-		{Label: hookPermissionDeny, Description: "Reject this tool call. Nothing is executed.", Preview: s.Disclosure},
 	}
+	if remember {
+		options = append(options, contracts.QuestionOption{Label: hookPermissionAllowSession,
+			Description: "Execute this tool call. Reuse approval for the same tool, exact arguments, and working directory in this conversation.",
+			Preview:     s.Disclosure + "\nRemembered in this host's memory only; restarting the host asks again."})
+	}
+	return append(options, contracts.QuestionOption{Label: hookPermissionDeny, Description: "Reject this tool call. Nothing is executed.", Preview: s.Disclosure})
 }
 
 func hookPermissionResolvePath(cwd, path string) string {
