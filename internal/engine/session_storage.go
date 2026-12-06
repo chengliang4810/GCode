@@ -487,16 +487,7 @@ func validRecordHash(value string) bool {
 }
 
 func (e *Engine) writeSessionRecord(session contracts.Session, record string, data []byte) error {
-	directory, err := e.storage.Resolve(session.StorageRootID)
-	if err != nil {
-		return err
-	}
-	root, err := os.OpenRoot(directory)
-	if err != nil {
-		return err
-	}
-	defer root.Close()
-	folder, err := openSessionDirectory(root, session.ID)
+	folder, err := e.openStoredSessionDirectory(session.StorageRootID, session.ID)
 	if err != nil {
 		return err
 	}
@@ -506,16 +497,7 @@ func (e *Engine) writeSessionRecord(session contracts.Session, record string, da
 }
 
 func (e *Engine) removeSessionRecord(rootID, sessionID, record string) error {
-	directory, err := e.storage.Resolve(rootID)
-	if err != nil {
-		return err
-	}
-	root, err := os.OpenRoot(directory)
-	if err != nil {
-		return err
-	}
-	defer root.Close()
-	folder, err := openSessionDirectory(root, sessionID)
+	folder, err := e.openStoredSessionDirectory(rootID, sessionID)
 	if err != nil {
 		return err
 	}
@@ -527,16 +509,7 @@ func (e *Engine) cleanSessionRecords(rootID, sessionID, previous, current string
 	if previous == "" || previous == current || !validRecordHash(previous) {
 		return
 	}
-	directory, err := e.storage.Resolve(rootID)
-	if err != nil {
-		return
-	}
-	root, err := os.OpenRoot(directory)
-	if err != nil {
-		return
-	}
-	defer root.Close()
-	folder, err := openSessionDirectory(root, sessionID)
+	folder, err := e.openStoredSessionDirectory(rootID, sessionID)
 	if err != nil {
 		return
 	}
@@ -586,6 +559,19 @@ func (e *Engine) releaseEmptySessionDirectories(session contracts.Session) {
 			_ = parent.Close()
 		}
 	}
+}
+
+func (e *Engine) openStoredSessionDirectory(rootID, sessionID string) (*os.Root, error) {
+	directory, err := e.storage.Resolve(rootID)
+	if err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(directory)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	return openSessionDirectory(root, sessionID)
 }
 
 func openSessionDirectory(root *os.Root, sessionID string) (*os.Root, error) {
