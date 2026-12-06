@@ -205,6 +205,12 @@ func (a *App) sessionDeleteDialog(c *ui.Context) {
 		a.floatingSurface(c, panel, 12)
 		ui.Column(c).Gap(16).Children(func() {
 			ui.Text(c, tr(c, "Delete session?")).FontSize(design.TextSize(c, design.TextXL)).FontWeight(600)
+			for _, session := range a.state.Sessions {
+				if session.ID == a.sidebarUI.deleteID && session.Title != "" {
+					ui.Text(c, session.Title).FillWidth()
+					break
+				}
+			}
 			ui.Text(c, tr(c, "Once deleted, this conversation cannot be recovered. To hide it from the list instead, use Archive.")).FillWidth().TextColor(a.palette.Muted)
 			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
 				textButton(c.Key("session-delete-cancel"), tr(c, "Cancel")).OnClick(func() { a.sidebarUI.deleteOpen = false })
