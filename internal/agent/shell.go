@@ -108,7 +108,7 @@ func newShellCommand(ctx context.Context, cwd, shell, command string, env map[st
 		cmd.Env = append(cmd.Env, name+"="+value)
 	}
 	cmd.WaitDelay = 2 * time.Second
-	prepareProcess(cmd)
+	processutil.CancelProcessTree(cmd)
 	return cmd, nil
 }
 
