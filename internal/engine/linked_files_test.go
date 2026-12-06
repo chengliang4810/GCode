@@ -152,30 +152,60 @@ func TestReadLinkedFileValidatesFilesAndCancellation(t *testing.T) {
 func TestReadLinkedFileRejectsCredentialStores(t *testing.T) {
 	core, workspace, session := linkedFileTestCore(t)
 	configuration := core.storage.ConfigDirectory()
-	enginePath := filepath.Join(configuration, "engine.json")
-	if err := storage.WriteJSON(enginePath, map[string]string{"providers": "private-key"}); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"engine.json", "connection.json", "server.json", "plugin-configuration.json"} {
-		path := filepath.Join(configuration, name)
-		if res, err := core.ReadLinkedFile(t.Context(), contracts.LinkedFileRequest{SessionID: session.ID, Path: path}); err == nil {
-			t.Fatalf("accepted credential store %q: %+v", name, res)
-		}
+	for _, name := range []string{
+		"engine.json", "connection.json", "server.json", "plugin-configuration.json",
+		"host-signing-key.json", "tls/tls-key.pem", "pairing-code",
+		"remote-access.json", "local-sharing.json", resourceCatalogFile,
+	} {
+		t.Run("protected/"+name, func(t *testing.T) {
+			path := filepath.Join(configuration, name)
+			if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := core.ReadLinkedFile(t.Context(), contracts.LinkedFileRequest{SessionID: session.ID, Path: path}); !errors.Is(err, errLinkedFileCredential) {
+				t.Fatalf("credential store read error = %v, want %v", err, errLinkedFileCredential)
+			}
+			file, err := os.Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer file.Close()
+			info, err := file.Stat()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !core.workspaceFileCredential(info) {
+				t.Fatal("opened file identity was not recognized as a credential store")
+			}
+		})
 	}
 	if runtime.GOOS != "windows" {
 		link := filepath.Join(workspace, "alias.json")
-		if err := os.Symlink(enginePath, link); err != nil {
+		if err := os.Symlink(filepath.Join(configuration, "engine.json"), link); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := core.ReadLinkedFile(t.Context(), contracts.LinkedFileRequest{SessionID: session.ID, Path: link}); err == nil {
-			t.Fatal("symlinked credential store was readable")
+		if _, err := core.ReadLinkedFile(t.Context(), contracts.LinkedFileRequest{SessionID: session.ID, Path: link}); !errors.Is(err, errLinkedFileCredential) {
+			t.Fatalf("symlinked credential store read error = %v, want %v", err, errLinkedFileCredential)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(configuration, "notes.txt"), []byte("ordinary notes"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := core.ReadLinkedFile(t.Context(), contracts.LinkedFileRequest{SessionID: session.ID, Path: filepath.Join(configuration, "notes.txt")}); err != nil {
-		t.Fatalf("ordinary configuration file rejected: %v", err)
+	for _, path := range []string{
+		filepath.Join(configuration, "notes.txt"),
+		filepath.Join(configuration, "host.json"),
+		filepath.Join(workspace, resourceCatalogFile),
+	} {
+		t.Run("ordinary/"+filepath.Base(path), func(t *testing.T) {
+			const content = "ordinary notes"
+			if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+				t.Fatal(err)
+			}
+			result, err := core.ReadLinkedFile(t.Context(), contracts.LinkedFileRequest{SessionID: session.ID, Path: path})
+			if err != nil || result.File.Content != content {
+				t.Fatalf("ordinary file content = %q, error = %v", result.File.Content, err)
+			}
+		})
 	}
 }
 
