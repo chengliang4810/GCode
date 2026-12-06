@@ -211,7 +211,7 @@ func ConnectWithOptions(ctx context.Context, config Config, cwd string, options 
 		}
 		c.stderr = &stderrCapture{}
 		command.Stderr = c.stderr
-		prepareCommand(command)
+		processutil.CancelProcessTree(command)
 		if err = command.Start(); err != nil {
 			return nil, err
 		}

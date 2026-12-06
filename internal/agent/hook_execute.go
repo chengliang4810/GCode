@@ -192,7 +192,7 @@ func executeHookCommand(ctx context.Context, rule contracts.HookRule, input Hook
 	var stdout, stderr boundedOutput
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	cmd.WaitDelay = 2 * time.Second
-	prepareProcess(cmd)
+	processutil.CancelProcessTree(cmd)
 	err = cmd.Run()
 	result := HookEvaluation{Output: stdout.String(), Stderr: stderr.String()}
 	var exit *exec.ExitError
