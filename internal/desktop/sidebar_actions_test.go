@@ -119,6 +119,9 @@ func TestSessionDeleteDialogDimsSessionInfo(t *testing.T) {
 				if float32(after.R) > float32(before.R)*.75 || float32(after.G) > float32(before.G)*.75 || float32(after.B) > float32(before.B)*.75 {
 					t.Fatalf("session info was not dimmed by modal: before=%v after=%v", before, after)
 				}
+				if title := sidebarSession(t, a, a.sessionID).Title; title == "" || !tt.HasText(title) {
+					t.Fatalf("delete confirmation is missing the target title %q", title)
+				}
 				if !tt.HasText("删除后，该对话将无法找回。如果只是想从列表中隐藏，可以使用归档操作。") {
 					t.Fatal("irreversible deletion and archive guidance missing")
 				}
