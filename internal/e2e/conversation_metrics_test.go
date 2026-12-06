@@ -456,7 +456,17 @@ func TestDesktopLocalConversationMetricsVisibility(t *testing.T) {
 				return assertFailureVisibility(true)
 			})
 			contextKey := "context-usage:" + sessionID
-			unknownContext := app.waitKey(contextKey)
+			assertNoContext := func() error {
+				tree, err := app.client.tree()
+				if err != nil {
+					return err
+				}
+				if node, err := tree.findKey(contextKey); err == nil {
+					return fmt.Errorf("context ring appeared without any reported context: %+v", node.Bounds)
+				}
+				return nil
+			}
+			app.await("a failed run without reported context hides the context ring", assertNoContext)
 			if err := app.client.call("idle", map[string]int{"timeout": 2000}, nil); err != nil {
 				t.Fatal(err)
 			}
@@ -471,9 +481,7 @@ func TestDesktopLocalConversationMetricsVisibility(t *testing.T) {
 			app.await("accepted follow-up hides the previous failure while waiting for the model", func() error {
 				return assertFailureVisibility(false)
 			})
-			if waitingContext := app.waitKey(contextKey); waitingContext.Bounds.X != unknownContext.Bounds.X || waitingContext.Bounds.Width != unknownContext.Bounds.Width {
-				t.Fatalf("waiting request shifted context usage: before=%+v waiting=%+v", unknownContext.Bounds, waitingContext.Bounds)
-			}
+			app.await("a waiting reply without reported context still hides the context ring", assertNoContext)
 			app.capture("waiting-without-metrics")
 			release <- struct{}{}
 			app.await("first useful data reveals conversation metrics", func() error {
@@ -494,8 +502,11 @@ func TestDesktopLocalConversationMetricsVisibility(t *testing.T) {
 				}
 				return nil
 			})
-			if reportedContext := app.waitKey(contextKey); reportedContext.Bounds.X != unknownContext.Bounds.X || reportedContext.Bounds.Width != unknownContext.Bounds.Width {
-				t.Fatalf("reported metrics shifted context usage: before=%+v reported=%+v", unknownContext.Bounds, reportedContext.Bounds)
+			// The ring appears together with the first reported context, so the
+			// earlier placeholder frames never had to reserve its width.
+			reportedContext := app.waitKey(contextKey)
+			if reportedContext.Bounds.Width != 28 {
+				t.Fatalf("context ring is not the fixed icon-only width: %+v", reportedContext.Bounds)
 			}
 			if err := app.client.call("idle", map[string]int{"timeout": 2000}, nil); err != nil {
 				t.Fatal(err)
@@ -505,9 +516,6 @@ func TestDesktopLocalConversationMetricsVisibility(t *testing.T) {
 			app.hoverMetricPanel(scope + ":usage")
 			app.assertNoMetricCoverage()
 			app.capture("partial-usage-panel")
-			if contextRing := app.waitKey(contextKey); contextRing.Bounds.Width != 28 {
-				t.Fatalf("context entry still reserves visible percentage text: %+v", contextRing.Bounds)
-			}
 			app.hoverMetric(contextKey)
 			var contextPanel accessNode
 			contextPanelVisible := func(want bool) error {

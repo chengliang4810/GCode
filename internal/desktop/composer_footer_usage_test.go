@@ -57,6 +57,19 @@ func TestFooterContextDetailsKeepUnknownZeroAndOverCapacity(t *testing.T) {
 			t.Errorf("details = %q, want %q", got, tc.want)
 		}
 	}
+	for _, tc := range []struct {
+		usage contracts.ContextUsage
+		want  string
+	}{
+		{contracts.ContextUsage{}, "—"},
+		{contracts.ContextUsage{Tokens: footerNumber(12000)}, "12,000/—"},
+		{contracts.ContextUsage{Window: footerNumber(200000)}, "—/200,000"},
+		{contracts.ContextUsage{Tokens: footerNumber(0), Window: footerNumber(200000)}, "0/200,000 (0.0%)"},
+	} {
+		if got := footerContextSummary(tc.usage, "en"); got != tc.want {
+			t.Errorf("summary = %q, want %q", got, tc.want)
+		}
+	}
 	p := design.Palette("gcode-dark", true)
 	for _, tc := range []struct {
 		fraction float64
@@ -144,8 +157,8 @@ func TestFooterUsageCardsUseSharedCacheAndOwnContext(t *testing.T) {
 	}
 	a.state.ContextUsage[a.sessionID] = contracts.ContextUsage{}
 	tt.Frame()
-	if _, ok := tt.Find("Context usage"); !ok || !a.footerUsage.context.open || !tt.HasText("—") {
-		t.Fatal("an existing conversation must retain the unknown-context chip and panel")
+	if _, ok := tt.Find("Context usage"); ok || a.footerUsage.context.open {
+		t.Fatal("a conversation without any reported context must hide the ring and its card")
 	}
 }
 
@@ -168,36 +181,44 @@ func TestFooterUsageIsIndependentAcrossMainAndSide(t *testing.T) {
 	}
 	a.state.ContextUsage[child.ID] = contracts.ContextUsage{}
 	tt.Frame()
-	if _, ok := tt.Find("Context usage in " + child.Title); !ok ||
-		!tt.HasText("—") || tt.HasText("18,000/200,000 (9.0%)") || tt.HasText("150,000/200,000 (75.0%)") {
-		t.Fatal("side ring must retain its own unknown placeholder without borrowing the parent context")
+	if _, ok := tt.Find("Context usage in " + child.Title); ok ||
+		tt.HasText("18,000/200,000 (9.0%)") || tt.HasText("150,000/200,000 (75.0%)") {
+		t.Fatal("side ring must hide without its own context and never borrow the parent context")
+	}
+	if _, ok := tt.Find("Context usage"); !ok {
+		t.Fatal("clearing the side context also hid the main conversation ring")
 	}
 }
 
-func TestFooterContextAppearsAfterFirstUserMessageAndKeepsItsWidth(t *testing.T) {
+func TestFooterContextAppearsWithFirstReportedUsageAndKeepsItsWidth(t *testing.T) {
 	a, tt := footerUsageTester(t, contracts.ContextUsage{})
-	a.state.Messages[a.sessionID] = nil
-	tt.Frame()
 	if _, ok := tt.Find("Context usage"); ok {
-		t.Fatal("an empty conversation exposed the context ring")
+		t.Fatal("an unreported context exposed the context ring")
 	}
+	// A sent user message is not evidence of context usage: until the first
+	// reply reports a count or a capacity, the ring and its card stay hidden.
 	a.state.Messages[a.sessionID] = []contracts.Message{{ID: "first-user-message", Role: "user", SessionID: a.sessionID}}
 	tt.Frame()
-	unknown, ok := tt.Find("Context usage")
-	if !ok || unknown.W != 28 || tt.HasText("—") {
-		t.Fatal("the first user message did not reveal an icon-only context ring immediately")
+	if _, ok := tt.Find("Context usage"); ok || a.footerUsage.context.open {
+		t.Fatal("the first user message revealed a ring without any context data")
 	}
 	a.state.ContextUsage[a.sessionID] = contracts.ContextUsage{Window: footerNumber(200000)}
 	tt.Frame()
 	capacityOnly, ok := tt.Find("Context usage")
-	if !ok || capacityOnly.X != unknown.X || capacityOnly.W != unknown.W {
-		t.Fatalf("capacity arrival shifted the context ring: before=%+v after=%+v", unknown, capacityOnly)
+	if !ok || capacityOnly.W != 28 || tt.HasText("—") {
+		t.Fatalf("capacity arrival did not reveal an icon-only ring: %+v", capacityOnly)
 	}
 	a.state.ContextUsage[a.sessionID] = contracts.ContextUsage{Tokens: footerNumber(12000), Window: footerNumber(200000)}
 	tt.Frame()
 	reported, ok := tt.Find("Context usage")
-	if !ok || tt.HasText("6%") || reported.X != unknown.X || reported.W != unknown.W {
-		t.Fatalf("reported usage shifted the context ring: before=%+v after=%+v", unknown, reported)
+	if !ok || tt.HasText("6%") || reported.X != capacityOnly.X || reported.W != capacityOnly.W {
+		t.Fatalf("reported usage shifted the context ring: before=%+v after=%+v", capacityOnly, reported)
+	}
+	// A count without a capacity is still a real report and keeps the ring.
+	a.state.ContextUsage[a.sessionID] = contracts.ContextUsage{Tokens: footerNumber(12000)}
+	tt.Frame()
+	if _, ok := tt.Find("Context usage"); !ok {
+		t.Fatal("a reported count without capacity hid the context ring")
 	}
 }
 

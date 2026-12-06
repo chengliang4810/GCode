@@ -3,7 +3,6 @@ package desktop
 import (
 	"fmt"
 	"math"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -291,10 +290,10 @@ func (a *App) composerUsage(c *ui.Context, session contracts.Session, state *com
 			state.accountsOpen = false
 		}
 		usage := a.state.ContextUsage[session.ID]
-		started := slices.ContainsFunc(a.state.Messages[session.ID], func(message contracts.Message) bool {
-			return message.Role == "user"
-		})
-		if !usage.HasWindow() && !started {
+		// An empty conversation, and a turn whose first reply has not reported
+		// any context yet, has nothing to paint: the ring and its card only
+		// appear once the core supplies a count or a capacity.
+		if !usage.HasWindow() && usage.Tokens == nil {
 			state.context = hoverPanelState{}
 			return
 		}
@@ -340,7 +339,13 @@ func footerContextSummary(usage contracts.ContextUsage, language string) string 
 		return footerCount(n)
 	}
 	if !usage.HasWindow() {
-		return "—"
+		// A reported count without a capacity is still a real reading; only a
+		// completely unreported usage is unknown. The used/capacity shape keeps
+		// the unknown denominator explicit.
+		if usage.Tokens == nil {
+			return "—"
+		}
+		return count(*usage.Tokens) + "/—"
 	}
 	if usage.Tokens == nil {
 		return "—/" + count(*usage.Window)
