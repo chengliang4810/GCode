@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"fmt"
 	"testing"
 
 	"gcode/internal/contracts"
@@ -97,6 +98,25 @@ func TestClosingSideSessionCallsOnlyItsLifecycleHook(t *testing.T) {
 		t.Fatal("file close called session hook")
 	}
 }
+func TestSessionFileSearchDistinguishesExactLimitFromTruncation(t *testing.T) {
+	s, _, _ := testWorkspace(t)
+	s.ProjectID = "fieldnotes"
+	s.fileSearch = "match"
+	s.sessionFiles.active = true
+	for i := range 201 {
+		name := fmt.Sprintf("match-%03d.txt", i)
+		file := contracts.File{ID: name, ProjectID: s.ProjectID, Path: name, Name: name, Kind: "file"}
+		s.sessionFiles.files = append(s.sessionFiles.files, file)
+		if i < 199 {
+			continue
+		}
+		s.refreshFileSearch()
+		if result := s.search.result; len(result.Files) != 200 || result.Truncated != (i == 200) {
+			t.Fatalf("%d matches yielded %d results, truncated=%v", i+1, len(result.Files), result.Truncated)
+		}
+	}
+}
+
 func TestExplorerSearchNeverUsesContentAsFilename(t *testing.T) {
 	s, _, _ := testWorkspace(t)
 	s.ProjectID = "fieldnotes"
