@@ -57,6 +57,13 @@ func TestProjectSessionsCanClearSearchWithNoMatches(t *testing.T) {
 	if !tt.HasText("Read a book") || a.projectQuery != "" {
 		t.Fatalf("clearing search did not restore conversations: %v", tt.Texts())
 	}
+
+	project.Sessions = nil
+	a.projectQuery = "missing"
+	tt.Frame()
+	if !tt.HasText("No conversations yet") || tt.HasText("No matching conversations") || tt.HasText("Clear search") {
+		t.Fatalf("empty project showed filter recovery: %v", tt.Texts())
+	}
 }
 
 func TestSettingsScreenOffersPairingAndTheFrameGate(t *testing.T) {
