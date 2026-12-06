@@ -135,7 +135,12 @@ func newCommandHost(t *testing.T) *commandHost {
 	core := &recordingCore{}
 	clock := &testClock{now: time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)}
 	devices, token := testPairedDevices(t, ScopeControl)
-	handler, err := (Server{Core: core, Devices: devices, Now: clock.Now}).Handler()
+	return startCommandHost(t, Server{Core: core, Devices: devices, Now: clock.Now}, core, clock, token)
+}
+
+func startCommandHost(t *testing.T, config Server, core *recordingCore, clock *testClock, token string) *commandHost {
+	t.Helper()
+	handler, err := config.Handler()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -299,6 +304,25 @@ func TestCommandIdempotencyReplaysExecuteOnce(t *testing.T) {
 	}
 	if got := host.core.count(); got != 1 {
 		t.Fatalf("the core executed %d commands, want 1", got)
+	}
+}
+
+func TestCommandIdempotencyResetsWithListener(t *testing.T) {
+	core := &recordingCore{}
+	clock := &testClock{now: time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)}
+	devices, token := testPairedDevices(t, ScopeControl)
+	config := Server{Core: core, Devices: devices, Now: clock.Now}
+	submission := contracts.CommandSubmission{CommandID: "c_restart", Command: textCommand("rename")}
+	for range 2 {
+		host := startCommandHost(t, config, core, clock, token)
+		status, body := host.submit(t, submission)
+		if status != http.StatusAccepted || body["replayed"] != nil {
+			t.Fatalf("submission to fresh listener = %d %+v", status, body)
+		}
+		host.server.Close()
+	}
+	if got := core.count(); got != 2 {
+		t.Fatalf("core executed %d commands across two listeners, want 2", got)
 	}
 }
 
