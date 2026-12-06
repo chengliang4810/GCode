@@ -507,7 +507,10 @@ func (a *App) commandPalette(c *ui.Context) {
 				}).Label(tr(c, "Command results")).Height(min(maxResults, listHeight+16)).Padding(8, 0).Gap(2).FillWidth()
 			} else {
 				ui.Column(c).Padding(24, 16).Gap(6).AlignItems(ui.Center).Children(func() {
-					title, hint := "No results", "Try a command, chat title, project, or device."
+					title, hint := "No results", ""
+					if p.tab == 0 {
+						hint = "Try a command, conversation title, or file name."
+					}
 					switch {
 					case p.error != "":
 						title, hint = "Search unavailable", p.error
