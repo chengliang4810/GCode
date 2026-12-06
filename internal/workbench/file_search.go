@@ -73,10 +73,11 @@ func (s *State) refreshFileSearch() {
 	projectID := s.ProjectID
 	request := contracts.WorkspaceSearchRequest{ProjectID: projectID, Query: s.fileSearch, FileLimit: 200, NamesOnly: true, IncludeHidden: s.snapshot.Settings.Files.ShowHidden}
 	finish := func(result contracts.WorkspaceSearchResult, err error) {
+		defer cancel()
 		if s.closed.Load() || ctx.Err() != nil || s.search.generation != generation || s.ProjectID != projectID {
 			return
 		}
-		s.search.loading = false
+		s.search.loading, s.search.cancel = false, nil
 		if err != nil {
 			s.search.error = err.Error()
 		} else {
