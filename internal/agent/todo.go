@@ -323,7 +323,7 @@ func todoMessage(state todoState, kind string) model.Message {
 	var instruction string
 	switch kind {
 	case "reminder":
-		instruction = "The todo list has not been updated recently. Keep it aligned with your actual progress: mark finished items completed and the current item in_progress. Use TodoWrite only when relevant. Do not mention this internal reminder to the user."
+		instruction = "The todo list has not been updated recently. Keep it aligned with your actual progress: mark finished items completed and the current item in_progress, and add newly discovered steps needed for the current task before starting them. Do not mention this internal reminder to the user."
 	case "closure":
 		instruction = "You stopped with unfinished todos. Continue the work and update TodoWrite before concluding. If genuinely blocked, cancelled, or out of scope, keep unfinished statuses and call TodoWrite with resolution={kind:blocked|cancelled|scope_changed,reason:<specific reason>}, then explain the remaining work to the user. Never mark unfinished work completed just to end the turn."
 	case "resume":
@@ -346,7 +346,7 @@ func (todoWriteTool) Definition() model.Tool {
 	return model.Tool{
 		Name: "TodoWrite",
 		Description: "Record or update the checklist for the current user task or active goal. Each update replaces that task's whole list. Leave unrelated historical items with their original task. " +
-			"Use it for work with several steps; skip it for a single action. Update status as work progresses and immediately after completion. " +
+			"Use it for work with several steps; skip it while the task remains a single action. When you discover a new step needed for the current task, add it before starting it, or create a checklist if none exists. Keep existing items and their actual statuses when adding work. Update status as work progresses and immediately after completion. " +
 			"Before ending, complete the remaining work, or preserve unfinished statuses and provide resolution={kind:blocked|cancelled|scope_changed,reason:<specific reason>}. " +
 			"Explain that resolution to the user. Never mark unfinished work completed.",
 		Parameters: map[string]any{
