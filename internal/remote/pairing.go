@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"gcode/internal/storage"
 )
 
 // The pairing exchange replaces the static shared token the v1 host used. Every
@@ -316,7 +318,7 @@ func (d *Devices) liveDevicesLocked() int {
 	return live
 }
 
-// SeedPairingCode writes a one-time code to <configDirectory>/pairing-code (0600)
+// SeedPairingCode atomically installs a one-time code at <configDirectory>/pairing-code (0600)
 // for the `--pair` path that has no TTY to print on, and returns the plaintext
 // for the TTY path. Call it before OpenDevices: opening the device table picks
 // the seed up, and the file is removed once the code is used or has expired.
@@ -331,7 +333,12 @@ func SeedPairingCode(configDirectory string) (string, error) {
 	if err := os.MkdirAll(configDirectory, 0o700); err != nil {
 		return "", err
 	}
-	if err := os.WriteFile(filepath.Join(configDirectory, pairingCodeFile), []byte(code+"\n"), 0o600); err != nil {
+	root, err := os.OpenRoot(configDirectory)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	if err := storage.WriteBytesRoot(root, pairingCodeFile, []byte(code+"\n")); err != nil {
 		return "", err
 	}
 	return code, nil

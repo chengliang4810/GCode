@@ -327,6 +327,44 @@ func TestPairingEndpointStatusCodes(t *testing.T) {
 	}
 }
 
+func TestSeedPairingCodeReplacesExistingFile(t *testing.T) {
+	directory := t.TempDir()
+	path := PairingCodePath(directory)
+	if err := os.WriteFile(path, []byte("placeholder\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	original, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, statErr := original.Stat()
+	if err := errors.Join(statErr, original.Close()); err != nil {
+		t.Fatal(err)
+	}
+
+	code, err := SeedPairingCode(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.Lstat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !after.Mode().IsRegular() || os.SameFile(before, after) {
+		t.Fatal("the seed must be installed as a new regular file")
+	}
+	if runtime.GOOS != "windows" && after.Mode().Perm() != 0o600 {
+		t.Fatalf("replacement seed permissions = %#o, want 0600", after.Mode().Perm())
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !validPairingCode(code) || string(data) != code+"\n" {
+		t.Fatal("the replacement seed does not contain the issued code and its newline")
+	}
+}
+
 // TestPairingSeedFileRoundTrip covers the `--pair` delivery path that has no
 // TTY: the code is written 0600, picked up by the next open, and the file is
 // removed once the code is used.

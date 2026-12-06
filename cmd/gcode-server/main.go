@@ -20,6 +20,8 @@ import (
 	"syscall"
 	"time"
 
+	"golang.org/x/term"
+
 	"gcode/internal/applog"
 	"gcode/internal/contracts"
 	"gcode/internal/engine"
@@ -430,11 +432,7 @@ func entryBusy(err error) bool { return strings.Contains(err.Error(), "already i
 // variable so tests can pin either branch instead of depending on how the test
 // runner wires stdout.
 var outputIsTerminal = func(file *os.File) bool {
-	if file == nil {
-		return false
-	}
-	info, err := file.Stat()
-	return err == nil && info.Mode()&os.ModeCharDevice != 0
+	return file != nil && term.IsTerminal(int(file.Fd()))
 }
 
 // deliverPairingCode hands a freshly issued code to the operator and returns the
