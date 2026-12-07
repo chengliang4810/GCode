@@ -57,8 +57,19 @@ func automaticCompact(ctx context.Context, client Model, req model.Request, memo
 		if err != nil {
 			summary = digest
 			view = fold.withSummary(summary)
-			if n := size(view); n > target {
-				return nil, state, "", fmt.Errorf("local context needs %d tokens (target %d); %w", n, target, err)
+			if size(view) > target {
+				// The planner verified that the protected view fits. Shorten
+				// only the optional excerpts, leaving the retained data intact.
+				for budget := len(digest) / 2; ; budget /= 2 {
+					summary = ""
+					if budget > len(transcriptOmission)+3 {
+						summary = excerptMiddle(digest, budget)
+					}
+					view = fold.withSummary(summary)
+					if summary == "" || size(view) <= target {
+						break
+					}
+				}
 			}
 		}
 		if memory != nil {
