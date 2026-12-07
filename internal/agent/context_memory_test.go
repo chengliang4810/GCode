@@ -658,19 +658,36 @@ func TestCompactingATaskBoundaryDoesNotReviveOlderTodos(t *testing.T) {
 	}
 }
 
-func TestAutomaticCompactionKeepsOriginalsIfNeitherResultFits(t *testing.T) {
-	h := contextMemoryHistory()
-	original := model.CloneMessages(h)
-	req := model.Request{History: h}
-	state := ContextMemory{}
-	calls := 0
-	backend := testModel{stream: func(model.Request) (model.Result, error) {
-		calls++
-		return model.Result{}, context.DeadlineExceeded
-	}}
-	view, next, _, err := automaticCompact(t.Context(), backend, req, &state, ContextLimits{Window: 11_000, MaxOutput: 1000}, contextTokens(req), false)
-	if calls != 1 || !errors.Is(err, context.DeadlineExceeded) || view != nil || len(next.Blocks) != 0 || !reflect.DeepEqual(h, original) {
-		t.Fatalf("unusable fold: calls=%d archive=%d err=%v", calls, len(next.Blocks), err)
+func TestAutomaticCompactionFitsLocalFallback(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		text string
+		err  error
+	}{
+		{name: "summary timeout", err: context.DeadlineExceeded},
+		{name: "summary exceeds budget", text: strings.Repeat("界", 8000)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := contextMemoryHistory()
+			original := model.CloneMessages(h)
+			req := model.Request{History: h}
+			state := ContextMemory{}
+			calls := 0
+			backend := testModel{stream: func(model.Request) (model.Result, error) {
+				calls++
+				return model.Result{Message: model.Message{Text: tc.text}}, tc.err
+			}}
+			view, next, _, err := automaticCompact(t.Context(), backend, req, &state, ContextLimits{Window: 11_000, MaxOutput: 1000}, contextTokens(req), false)
+			if calls != 1 || err != nil || len(view) == 0 || len(next.Blocks) != 1 || !reflect.DeepEqual(h, original) {
+				t.Fatalf("local fold: calls=%d archive=%d err=%v", calls, len(next.Blocks), err)
+			}
+			if got := estimateMessages(view); got > 8900 {
+				t.Fatalf("local fold exceeds budget: %d tokens", got)
+			}
+			if len(next.Blocks[0].Originals) == 0 {
+				t.Fatal("local fold lost archived originals")
+			}
+		})
 	}
 }
 
