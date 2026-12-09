@@ -60,6 +60,9 @@ func (a *app) conversationComposer(c *ui.Context, k tokens, position *conversati
 	ui.Column(c).FillWidth().Shrink(0).Padding(0, k.ComposerInset, 0, k.ComposerInset).
 		Children(func() {
 			a.composerProgress(c.Key(a.openSession), k, status)
+			if label := a.outboxLabel(); label != "" {
+				cardNote(c.Key("composer-outbox"), k, label, k.Muted).Role(ui.RoleStatus).Label(label)
+			}
 			a.conversationAttachments(c, k)
 			ui.Row(c).FillWidth().MinHeight(k.ComposerHeight).AlignItems(ui.End).
 				Background(k.Card).Radius(k.ComposerHeight/2).Border(k.Hairline, k.Border).Children(func() {

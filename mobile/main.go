@@ -36,6 +36,16 @@ func main() {
 				a.update(a.resumeFromBackground)
 			}
 		})
+		// A phone that moves between Wi-Fi and cellular keeps the same app
+		// state but loses every socket underneath it. The system is the only
+		// party that knows this happened before a read times out, so a change
+		// to online state is a reason to attempt the connection again now.
+		mygo.Network.OnChanged(func(status mygo.NetworkStatus) {
+			if !status.Online {
+				return
+			}
+			a.update(func() { a.wakeNetworkLink() })
+		})
 		mygo.App.OnNotificationClick(func(id string) {
 			if target, ok := parseNotificationID(id); ok {
 				a.update(func() {

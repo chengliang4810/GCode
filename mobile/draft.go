@@ -69,11 +69,6 @@ func (a *app) sendDraft() {
 	if draft.submitting || position.pickingAttachments || text == "" && len(position.attachments) == 0 {
 		return
 	}
-	if !a.link.connected() {
-		a.notice = a.t("Not connected to a host.")
-		a.repaint()
-		return
-	}
 	modelID := draftComposerModelID(a.link.composerModels(), draft.modelID, a.phone.prefs.ComposerModels[a.deviceAddress])
 	if modelID == "" {
 		a.notice = a.t("Select model")
@@ -105,6 +100,14 @@ func (a *app) sendDraft() {
 	a.notice = ""
 	a.repaint()
 	owner := a.link
+	if !owner.connected() {
+		// A first message written during a blip starts its conversation as soon
+		// as the stream is back; the draft stays in the outbox until then.
+		draft.submitting = false
+		*position = conversationNavigation{}
+		a.enqueueOutgoing(outgoing{address: a.deviceAddress, draft: true, send: request})
+		return
+	}
 	a.deviceWork(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		defer cancel()
@@ -115,6 +118,13 @@ func (a *app) sendDraft() {
 			if err != nil {
 				if current && a.screen == screenTranscript {
 					a.notice = a.describe(err)
+				}
+				if !owner.connected() {
+					// The link fell while the request was in flight. Keep the
+					// draft until the stream is back instead of asking the
+					// person to write it again.
+					*position = conversationNavigation{}
+					a.enqueueOutgoing(outgoing{address: a.deviceAddress, draft: true, send: request})
 				}
 				return
 			}

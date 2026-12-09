@@ -230,6 +230,22 @@ func (a *app) resumeFromBackground() {
 	a.startSelectedDevice()
 }
 
+// wakeNetworkLink is what a phone does when the system says the network changed.
+// A Wi-Fi to cellular switch keeps every part of the app state except the
+// socket. A link that still holds a client is told to replace or retry its
+// subscription now; a link that has already given up is dialed again instead
+// of waiting for the person to reopen the app.
+func (a *app) wakeNetworkLink() {
+	if a.busy || a.bindings.Selected == "" {
+		return
+	}
+	if a.link.hasClient() {
+		a.link.resync()
+		return
+	}
+	a.startSelectedDevice()
+}
+
 // keepaliveValue is the reading of one settings row, empty until the system
 // has answered once.
 func (a *app) keepaliveValue(on, off string) string {

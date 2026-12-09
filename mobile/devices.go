@@ -219,7 +219,7 @@ func (a *app) devices() []pairedDevice {
 		phase := phaseIdle
 		selected := host.Host == a.bindings.Selected
 		if selected {
-			phase, _, _ = a.link.state()
+			phase = a.link.displayPhase()
 		} else if sample := a.presence.samples[host.Host]; sample.freshFor(host, now) {
 			phase = sample.phase
 		}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"log"
 	"strings"
@@ -85,6 +86,10 @@ type app struct {
 	relayPassword             string
 	inviteAddress, inviteName string
 	busy                      bool
+	// outbox holds messages written while the link was not live. They are sent
+	// in order once it is; a person should not have to press send again.
+	outbox     []outgoing
+	outboxBusy bool
 	// notice is the last error the user has to see. It stays until the next
 	// action, so a failed connection does not vanish on the next frame.
 	notice string
@@ -431,25 +436,45 @@ func (a *app) send() {
 		a.repaint()
 		return
 	}
+	request := contracts.SendRequest{
+		SessionID: session.ID, RequestID: "mobile:" + rand.Text(), ProjectID: session.ProjectID,
+		Text: text, DeviceID: session.DeviceID, Branch: session.Branch, Attachments: attachments,
+	}
 	view.draft = ""
 	view.attachments = nil
 	view.sendingAttachments = len(attachments) > 0
 	a.notice = ""
 	a.repaint()
+	if !l.connected() {
+		// A message written during a blip is kept, not refused: the link is
+		// already retrying, and the person should not have to send it again.
+		view.sendingAttachments = false
+		a.enqueueOutgoing(outgoing{address: a.deviceAddress, send: request})
+		return
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
-		err := l.send(ctx, session.ID, text, session, attachments...)
+		err := l.sendRequest(ctx, request)
 		a.update(func() {
 			view.sendingAttachments = false
 			if err != nil {
-				if view.draft == "" {
-					view.draft = draft
+				if l.connected() {
+					// The host answered and refused: this is not a blip, and the
+					// message goes back where it was written instead of being
+					// retried silently.
+					if view.draft == "" {
+						view.draft = draft
+					}
+					view.attachments = append(attachments, view.attachments...)
+					if a.link == l && a.openSession == session.ID {
+						a.notice = a.describe(err)
+					}
+					return
 				}
-				view.attachments = append(attachments, view.attachments...)
-				if a.link == l && a.openSession == session.ID {
-					a.notice = a.describe(err)
-				}
+				// The link fell while the request was in flight. Hold the
+				// message so it leaves when the stream is back.
+				a.enqueueOutgoing(outgoing{address: a.deviceAddress, send: request})
 			}
 		})
 	}()

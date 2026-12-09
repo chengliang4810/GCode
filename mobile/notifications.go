@@ -151,6 +151,9 @@ func (a *app) bindNotificationLink(l *link) {
 				if a.notifications.pendingOpen != nil {
 					a.openPendingNotification()
 				}
+				// The link just became live again: anything written during the
+				// gap leaves now, before the person has to think about it.
+				a.flushOutbox()
 			})
 		}
 	})
@@ -205,7 +208,7 @@ func (a *app) receiveDeviceRunNotices(address string, items []runNotice) {
 				ID: notificationID(address, item), Group: "gcode-sessions",
 				Title:    a.t(item.label()),
 				Subtitle: source,
-				Body: a.t("%s (Project: %s)", conversation, project),
+				Body:     a.t("%s (Project: %s)", conversation, project),
 			}
 			select {
 			case n.delivery <- options:

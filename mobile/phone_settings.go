@@ -213,7 +213,7 @@ func (a *app) deviceCenter(c *ui.Context, k tokens, fallback string) {
 		}
 		return
 	}
-	deviceButton(c.Key("device-picker"), k, label, a.link.connected(), func() { a.showPanel(panelPick) })
+	deviceButton(c.Key("device-picker"), k, label, a.link.displayPhase() == phaseLive, func() { a.showPanel(panelPick) })
 }
 
 func (a *app) deviceStatus(d pairedDevice) statusIndicator {
@@ -223,6 +223,11 @@ func (a *app) deviceStatus(d pairedDevice) statusIndicator {
 	case phaseConnecting:
 		return statusIndicator{a.t("Connecting…"), statusPending}
 	case phaseLost:
+		// A lost stream the link still owns is retrying; that is a gap, not a
+		// state the person has to do something about.
+		if d.Selected && a.link.attached() {
+			return statusIndicator{a.t("Connecting…"), statusPending}
+		}
 		return statusIndicator{a.t("Disconnected."), statusProblem}
 	default:
 		return statusIndicator{a.t("Not connected."), statusOffline}

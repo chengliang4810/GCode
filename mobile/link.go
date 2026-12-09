@@ -123,6 +123,37 @@ func (l *link) connected() bool {
 	return l.phase == phaseLive
 }
 
+// attached reports whether the link still owns a client. A subscription that
+// noticed its stream died keeps the client and retries on its own, so a phone
+// in a short gap is still attached to its host: the screens keep their last
+// state and the composer keeps working instead of painting the app offline for
+// a blip the retry is about to close.
+func (l *link) attached() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.client != nil
+}
+
+// displayPhase is the phase the interface draws. A lost link that still has a
+// client reads as connecting: it is retrying, and the moment between "the bytes
+// stopped" and "the bytes are back" is not something the person needs to see.
+func (l *link) displayPhase() linkPhase {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.phase == phaseLost && l.client != nil {
+		return phaseConnecting
+	}
+	return l.phase
+}
+
+// hasClient reports whether the link still owns a client, whether its
+// subscription is running or waiting to retry.
+func (l *link) hasClient() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.client != nil
+}
+
 // hasSubscription includes a stream whose client is already retrying.
 func (l *link) hasSubscription() bool {
 	l.mu.Lock()
@@ -790,13 +821,21 @@ func (l *link) read(ctx context.Context, events <-chan contracts.Event, version 
 // host sent while the phone was in the background are gone. Coming back to the
 // screen is the moment to ask again, and the first frame of the new stream
 // carries the state the phone missed (docs/mobile-client.md §2).
+//
+// When the subscription has already noticed the link is dead, its own retry is
+// what reconnects. There is nothing to replace, so the caller only nudges the
+// pending wait instead of opening a second one beside it.
 func (l *link) resync() {
 	l.mu.Lock()
 	version := l.streamVersion
 	scope := slices.Clone(l.scope)
-	live := l.client != nil && l.conn != nil && l.phase == phaseLive
+	client := l.client
+	live := client != nil && l.conn != nil && l.stream != nil && l.phase == phaseLive
 	l.mu.Unlock()
 	if !live {
+		if client != nil {
+			client.WakeNow()
+		}
 		return
 	}
 	watch := l.prepareWatch(scopeValue(scope), version)
@@ -917,6 +956,21 @@ func (l *link) send(ctx context.Context, sessionID, text string, session contrac
 		},
 	}
 	return client.Execute(ctx, command)
+}
+
+// sendRequest submits one prepared message, keeping the request id the caller
+// chose. The host treats a repeated id as the same submission, so a phone that
+// retries after a failed answer cannot produce the message twice.
+func (l *link) sendRequest(ctx context.Context, send contracts.SendRequest) error {
+	l.mu.Lock()
+	client := l.client
+	l.mu.Unlock()
+	if client == nil {
+		return fail("Not connected to a host.")
+	}
+	return client.ExecuteWithID(ctx, send.RequestID, contracts.Command{
+		Kind: "message.send", ProjectID: send.ProjectID, Send: &send,
+	})
 }
 
 // stopRun asks the host to stop the run it is working on in one conversation.
