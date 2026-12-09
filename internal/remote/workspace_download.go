@@ -16,10 +16,22 @@ const (
 	sessionFileStreamPath = "/v1/session-directory/stream"
 )
 
+func parseWorkspaceDownloadQuery(rawQuery, scopeKey string) (scopeID, path string, ok bool) {
+	query, err := url.ParseQuery(rawQuery)
+	if err != nil || len(query) != 2 {
+		return "", "", false
+	}
+	ids, paths := query[scopeKey], query["path"]
+	if len(ids) != 1 || len(paths) != 1 || ids[0] == "" || paths[0] == "" {
+		return "", "", false
+	}
+	return ids[0], paths[0], true
+}
+
 func workspaceFileStreamHandler(s Server, scopeKey string, open func(contracts.WorkspaceFileStreamService, context.Context, string, string) (io.ReadCloser, int64, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		query, err := url.ParseQuery(r.URL.RawQuery)
-		if err != nil || len(query) != 2 || len(query[scopeKey]) != 1 || len(query["path"]) != 1 || query.Get(scopeKey) == "" || query.Get("path") == "" {
+		scopeID, path, ok := parseWorkspaceDownloadQuery(r.URL.RawQuery, scopeKey)
+		if !ok {
 			http.Error(w, "invalid workspace file download request", http.StatusBadRequest)
 			return
 		}
@@ -28,7 +40,7 @@ func workspaceFileStreamHandler(s Server, scopeKey string, open func(contracts.W
 			http.Error(w, "workspace file download unavailable", http.StatusNotImplemented)
 			return
 		}
-		file, size, err := open(service, r.Context(), query.Get(scopeKey), query.Get("path"))
+		file, size, err := open(service, r.Context(), scopeID, path)
 		if err != nil {
 			http.Error(w, "workspace file cannot be downloaded", http.StatusBadRequest)
 			return

@@ -16,8 +16,8 @@ import (
 const projectDownloadPath = "/v1/project-files/download"
 
 func (s Server) projectFileDownload(w http.ResponseWriter, r *http.Request) {
-	query, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil || len(query) != 2 || len(query["projectId"]) != 1 || len(query["path"]) != 1 || query.Get("projectId") == "" || query.Get("path") == "" {
+	projectID, path, ok := parseWorkspaceDownloadQuery(r.URL.RawQuery, "projectId")
+	if !ok {
 		http.Error(w, "invalid project file download request", http.StatusBadRequest)
 		return
 	}
@@ -27,7 +27,7 @@ func (s Server) projectFileDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data, err := service.ReadProjectFileDownload(r.Context(), contracts.ProjectPathRequest{
-		ProjectID: query.Get("projectId"), Path: query.Get("path"),
+		ProjectID: projectID, Path: path,
 	})
 	if err != nil {
 		http.Error(w, "project file cannot be downloaded", http.StatusBadRequest)
