@@ -39,7 +39,7 @@ func composerTodo(messages []contracts.Message) transcript.Row {
 			}
 			row, _ := transcript.RowOf(block, false)
 			row.ID = message.ID + ":" + block.ID
-			row.Detail += " · " + block.Todos[next].Text
+			row.Detail += " — " + block.Todos[next].Text
 			return row
 		}
 	}

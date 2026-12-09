@@ -169,7 +169,7 @@ func TestTranscriptActivityStaysBeforeLaterUserMessage(t *testing.T) {
 	if _, ok := tt.AccessByRole(ui.RoleDisclosure, a.t("Todo")+": 0/2"); ok {
 		t.Fatal("historical todo list is visible")
 	}
-	todoLabel := a.t("Todo") + ": 0/1 · Check tests"
+	todoLabel := a.t("Todo") + ": 0/1 — Check tests"
 	todo, todoOK := tt.AccessByRole(ui.RoleDisclosure, todoLabel)
 	goal, goalOK := tt.AccessByRole(ui.RoleDisclosure, a.t("Active goal")+": Ship the build")
 	input, inputOK := tt.AccessByRole(ui.RoleTextField, a.t("Message the host"))
