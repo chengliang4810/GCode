@@ -5,10 +5,10 @@
 
 1. **触摸容差** — 新增组件测试把两个 44 DIP 按钮并排：在左按钮右边缘内 2 DIP 点击只触发左按钮，在右按钮左边缘内 2 DIP 点击只触发右按钮，相邻目标不串。
    - 证据：docs/experience-checklist.html 第 1 项（网页内含命令与数据）
-2. **滞回机制** —  复测：`go test ./mobile -run TestConversationSwipe` 覆盖 63/64 DIP 与折返；真机以 ADB 注入 60→70→55 DIP 横扫并比对标题。
+2. **滞回机制** — 重复穿越阈值的组件行为已通过；真人手感归入文末人工项。
    - 复测：go test ./mobile -run TestConversationSwipe
    - 证据：docs/experience-checklist.html 第 2 项（网页内含命令与数据）
-3. **输入缓冲** —  复测：`go test ./mobile -run TestNavigationPreservesDraftAndStaleSnapshots`；真机在输入法连打时切换会话观察草稿。
+3. **输入缓冲** — 桌面组件验证发送失败后保留原内容、重试时保留新草稿，以及切换会话时保留草稿。
    - 复测：go test ./mobile -run TestNavigationPreservesDraftAndStaleSnapshots
    - 证据：docs/experience-checklist.html 第 3 项（网页内含命令与数据）
 4. **手势消歧** — OPPO 真机通过 ADB 注入纵拖、短扫和双向横扫。
@@ -50,7 +50,7 @@
    - 证据：docs/experience-checklist.html 第 18 项（网页内含命令与数据）
 19. **乐观更新** — 桌面组件验证发送待确认时显示进度，待发送消息投影保留原历史，失败重试保留新草稿。
    - 证据：docs/experience-checklist.html 第 19 项（网页内含命令与数据）
-20. **渐进式渲染** — 复测：`go test ./mobile -run TestStreamingReplyGrowsInPlace`；真机慢网络下发长回复观察流式步进。
+20. **渐进式渲染** — 新增测试验证回复分两帧到达时第一段先上屏，第二段到达后原地补全，不等待整段完成。
    - 复测：go test ./mobile -run TestStreamingReplyGrowsInPlace
    - 证据：docs/experience-checklist.html 第 20 项（网页内含命令与数据）
 21. **滚动锚定** — 移动组件通过历史分页和阅读锚点测试；流式多行增长时的真机位置归入文末真机项。
@@ -66,7 +66,7 @@
    - 证据：docs/experience-checklist.html 第 25 项（网页内含命令与数据）
 26. **任务恢复延迟** — 本地 SSE 断开通知至首个恢复快照实测 5 次，中位数 1000.409 ms，范围 1000.141 至 1000.921 ms。
    - 证据：docs/experience-checklist.html 第 26 项（网页内含命令与数据）
-27. **优雅降级** —  复测：`go run ./scripts/relay-acceptance` 覆盖中继不可用；真机关闭 Wi-Fi 观察灰态与重连提示。
+27. **优雅降级** — 宿主切换失败的提示已在组件与中继验收中覆盖；真机灰态归入文末真机项。
    - 复测：go run ./scripts/relay-acceptance
    - 证据：docs/experience-checklist.html 第 27 项（网页内含命令与数据）
 28. **渐进增强** — 待对比同一宿主经直连和中继的核心任务，并核对可选设备能力。
@@ -87,7 +87,7 @@
    - 证据：docs/experience-checklist.html 第 35 项（网页内含命令与数据）
 36. **自然映射** — OPPO 真机从会话列表中间项进入后，600 像素左扫进入列表下一项，等距右扫返回原会话。
    - 证据：docs/experience-checklist.html 第 36 项（网页内含命令与数据）
-37. **可供性** —  复测：`go test ./mobile -run TestATopBarEntryTakesAThumb` 与按下态渲染测试；真机观察按钮按下反馈。
+37. **可供性** — 按钮形状、图标、按下态与无障碍名称均已通过检查；首次使用能否找到归入文末人工项。
    - 复测：go test ./mobile -run TestATopBarEntryTakesAThumb
    - 证据：docs/experience-checklist.html 第 37 项（网页内含命令与数据）
 38. **执行鸿沟** — 任务卡、运行状态与完成状态都有文字反馈；步骤数归入文末人工项。
@@ -95,7 +95,7 @@
    - 证据：docs/experience-checklist.html 第 38 项（网页内含命令与数据）
 39. **评估鸿沟** — 删除对象标题和持久删除结果已在 Windows 原生窗口核对。
    - 证据：docs/experience-checklist.html 第 39 项（网页内含命令与数据）
-40. **模式错误** —  复测：`go test ./internal/desktop -run Test.*Palette` 中 Esc 关闭后焦点恢复用例；真机打开弹窗按返回键。
+40. **模式错误** — 当前宿主、会话与输入模式都显示在顶栏并有标题；辨认正确率归入文末人工项。
    - 复测：go test ./internal/desktop -run Test.*Palette
    - 证据：docs/experience-checklist.html 第 40 项（网页内含命令与数据）
 41. **认知卸载** — 查找历史保留草稿和回答问题后恢复草稿已测。
@@ -108,7 +108,7 @@
 44. **信息气味** — 新增测试发现命令面板的会话结果只画标题和文件夹图标，读屏名称也不含所属项目；现已把项目名加入无障碍名称，读屏可判断结果属于哪个项目。
    - 复测：go test ./internal/desktop -run TestPaletteResultCarriesWhereTheMatchLives
    - 证据：docs/experience-checklist.html 第 44 项（网页内含命令与数据）
-45. **信息觅食** —  复测：`go test ./mobile -run TestMobileConversationSearchMatchesAcrossProjects`；真机跨项目搜索并跳转。
+45. **信息觅食** — 跨项目搜索与跳转已通过回归；步数归入文末人工项。
    - 复测：go test ./mobile -run TestMobileConversationSearchMatchesAcrossProjects
    - 证据：docs/experience-checklist.html 第 45 项（网页内含命令与数据）
 46. **渐进式披露** — 新增组件测试验证活动折叠只显示一行摘要，展开后才构建各步骤，折回后摘要文字与位置不变。
@@ -118,7 +118,7 @@
 48. **语义距离** — 已实现：命令面板现在会索引设置分区，并把日常用语作为检索别名。
    - 复测：docs/experience-assets/scent-queries.csv
    - 证据：docs/experience-checklist.html 第 48 项（网页内含命令与数据）
-49. **变化盲视** —  复测：`go test ./mobile -run TestRunStateChangeRewritesTheSpokenHeader`；真机开读屏听运行到结束的播报。
+49. **变化盲视** — 新增移动端组件测试验证运行开始与结束会改写无障碍标题：运行中读作「活动状态: 命令…」并带「停止」操作，结束后改为完成摘要且不再提供「停止」。
    - 复测：go test ./mobile -run TestRunStateChangeRewritesTheSpokenHeader
    - 证据：docs/experience-checklist.html 第 49 项（网页内含命令与数据）
 50. **无意视盲** — 新增移动端测试发现工具失败行只靠退出码和红色表达，已让失败步骤在无障碍名称里念出「失败」，工具、读取和子代理一致；配上已有的失败图标，信号不再只靠颜色。
@@ -160,12 +160,12 @@
    - 证据：docs/experience-checklist.html 第 66 项（网页内含命令与数据）
 67. **情境性能力受限** — Android x86_64 模拟器的独立测试进程已完成整套焦点生命周期：设置读屏焦点成功，查询返回同一节点，清除成功，清除后再查询为空。
    - 证据：docs/experience-checklist.html 第 67 项（网页内含命令与数据）
-68. **混合主动性交互** —  复测：`go run ./scripts/desktop-e2e -run TestDesktopLocalQuestionComposer`；真机经中继让模型发起追问。
+68. **混合主动性交互** — 追问链路已在成都宿主真机验收；模型自主发起时机归入文末人工项。
    - 复测：go run ./scripts/desktop-e2e -run TestDesktopLocalQuestionComposer
    - 证据：docs/experience-checklist.html 第 68 项（网页内含命令与数据）
 69. **可调节自主性** — 新增本地 HTTP 回归验证结构化拒绝回答完整到达记录型核心，重复提交仅交付一次，连续三轮通过。
    - 证据：docs/experience-checklist.html 第 69 项（网页内含命令与数据）
-70. **信任校准** —  复测：`go test ./internal/engine -run TestHookApproval`；真机按 GCODE_HOOK_TEST_PHONE 流程分别选择允许与拒绝。
+70. **信任校准** — 审批详情和中断状态已有回归。
    - 复测：go test ./internal/engine -run TestHookApproval
    - 证据：docs/experience-checklist.html 第 70 项（网页内含命令与数据）
 
