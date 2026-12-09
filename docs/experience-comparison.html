@@ -81,6 +81,8 @@ go run ./scripts/check-server-deps.go</pre>
 <p>同台设备复测当前工作树构建，测试包版本号设为设备已安装的 0.0.14。20 秒记录 544 个呈现间隔，中位数 16.48 ms，P99 为 32.97 ms，仍未通过 120 Hz 门禁。Go 侧 P99 为 0.68 ms。两次使用的 APK 内容不同，无法把 Go 侧耗时差值归因于阅读位置修复。</p>
 <h2>基线对齐与等宽数字</h2>
 <p>桌面组件测试确认引用标签与正文共享基线，编辑器内的附件方框也坐在文字基线上；两项各跑两轮通过。耗时读数在深浅主题、中英文、回复态共四种组合下，秒数从 11 变到 59、含小数输入以及跨分钟/小时/天的进位都保持同一个控件矩形，重跑两轮通过。复测命令：<code>go test ./internal/desktop -run 'Test(ConversationMetricsElapsedSecondsAndStableDigits|ComposerPromptChipSitsOnTheProseBaseline)'</code>。</p>
+<h2>危险操作与主操作的突出度</h2>
+<p>20 个主题外观逐一计算危险色与主操作色的 CIE76 色差，最小 29；危险色与成功色最小 54。可察觉的阈值约为 2，因此两种操作在任何主题下都不靠细微色相区分。七个外观里危险色与主色的色相相差不到 60°，所以识别不只依赖色相：删除确认按钮带明确动词，弹窗标题写明要删除的对象。复测命令：<code>go test ./internal/design -run '^TestDangerStaysVisiblyApartFromAccent$'</code>。</p>
 <h2>提示不抢焦点</h2>
 <p>注意力捕获：把焦点放在侧栏开关上时弹出错误提示，焦点仍停在该开关上，控件矩形逐点不变，提示节点本身不可聚焦。提示只占据预留位置，不打断正在输入或阅读的内容。复测命令：<code>go test ./internal/desktop -run '^TestToastDoesNotTakeFocusOrMoveThePage$'</code>。</p>
 <h2>设置页垂直节奏</h2>
