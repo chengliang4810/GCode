@@ -1,0 +1,8 @@
+632080.487  1701 20911 I WifiService: setWifiEnabled package=com.android.shell uid=2000 enable=false
+632080.701 16982 17607 E mygo    : 2026/12/07 18:37:22 gcode-recovery-probe disconnected
+632080.701 16982 17607 E mygo    : 2026/12/07 18:37:22 gcode-recovery-probe disconnected
+632080.701 16982 17615 E mygo    : 2026/12/07 18:37:22 gcode-recovery-probe disconnected
+632094.574  1701 10011 I WifiService: setWifiEnabled package=com.android.shell uid=2000 enable=true
+632102.196 16982 17607 E mygo    : 2026/12/07 18:37:43 gcode-recovery-probe snapshot applied
+632107.626 16982 17607 E mygo    : 2026/12/07 18:37:49 gcode-recovery-probe snapshot applied
+632108.901 16982 17607 E mygo    : 2026/12/07 18:37:50 gcode-recovery-probe snapshot applied

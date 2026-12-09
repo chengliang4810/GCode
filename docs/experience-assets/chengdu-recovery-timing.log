@@ -1,0 +1,6 @@
+633462.337  1701  1788 I WifiService: setWifiEnabled package=com.android.shell uid=2000 enable=false
+633462.527 21997 22310 E mygo    : 2026/12/07 19:00:23 chengdu-probe disconnected
+633462.527 21997 22310 E mygo    : 2026/12/07 19:00:23 chengdu-probe disconnected
+633476.401  1701  1788 I WifiService: setWifiEnabled package=com.android.shell uid=2000 enable=true
+633490.522 21997 22297 E mygo    : 2026/12/07 19:00:51 chengdu-probe snapshot applied
+633490.525 21997 22306 E mygo    : 2026/12/07 19:00:51 chengdu-probe snapshot applied

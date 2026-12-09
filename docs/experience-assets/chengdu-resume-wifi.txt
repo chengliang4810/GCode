@@ -1,0 +1,4 @@
+12-07 16:29:35.662 I/WifiService( 1701): setWifiEnabled package=com.android.shell uid=2000 enable=false
+12-07 16:29:35.866 D/ConnectivityService( 1701): [104 WIFI] EVENT_NETWORK_INFO_CHANGED, going from CONNECTED to DISCONNECTED
+12-07 16:30:10.737 I/WifiService( 1701): setWifiEnabled package=com.android.shell uid=2000 enable=true
+12-07 16:30:13.754 D/ConnectivityService( 1701): [105 WIFI] EVENT_NETWORK_INFO_CHANGED, going from CONNECTING to CONNECTED
