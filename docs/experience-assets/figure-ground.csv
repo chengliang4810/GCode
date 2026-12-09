@@ -1,0 +1,3 @@
+theme,panel_rgb,scrim_rgb,border_rgb,panel_vs_scrim,border_vs_scrim
+dark,"(8, 8, 8)","(8, 8, 8)","(33, 33, 33)",1.00,1.24
+light,"(195, 195, 197)","(145, 145, 147)","(172, 172, 173)",1.79,1.39
