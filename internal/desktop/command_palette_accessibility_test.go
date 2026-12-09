@@ -101,6 +101,9 @@ func TestCommandPaletteThreadRowsHaveRoomAt200PercentText(t *testing.T) {
 		t.Fatalf("missing recent thread row: %+v", rows)
 	}
 	label := "Command: " + a.paletteRowTitle(rows[0])
+	if project := a.projectNameFor(rows[0].session.ProjectID); project != "" && project != "." {
+		label += ", " + project
+	}
 
 	var textSize float32
 	tt := ui.NewTester(func(c *ui.Context) {

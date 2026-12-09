@@ -556,8 +556,19 @@ func (a *App) paletteResult(c *ui.Context, row paletteRow, index int, selected b
 }
 func (a *App) paletteResultRow(c *ui.Context, row paletteRow, index int, selected bool, execute func()) {
 	height := paletteResultHeight(c, row, a.state.Settings)
+	// The subtitle says where a match lives: the project, branch or setting a
+	// result belongs to. Assistive tech hears it too, so the row carries the
+	// same scent as the pixels.
+	spoken := tr(c, "Command: ") + a.paletteRowTitle(row)
+	where := row.subtitle
+	if row.session != nil {
+		where = a.projectNameFor(row.session.ProjectID)
+	}
+	if where != "" && where != "." {
+		spoken += ", " + where
+	}
 	button := designsystem.ResultRow(c.Key(row.key), designsystem.CommandPaletteResultRow, height, selected, paletteSelection(a.palette.Dark), a.palette.Hover).
-		Label(tr(c, "Command: ") + a.paletteRowTitle(row)).OnClick(func() { a.commands.selected = index; execute() })
+		Label(spoken).OnClick(func() { a.commands.selected = index; execute() })
 	button.HandleInput(func(event ui.InputEvent) bool {
 		if event.Kind == ui.InputPointerMove && event.Button < 0 {
 			a.commands.selected = index
