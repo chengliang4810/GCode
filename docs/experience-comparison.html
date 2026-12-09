@@ -84,6 +84,10 @@ go run ./scripts/check-server-deps.go</pre>
 <p>同台设备复测当前工作树构建，测试包版本号设为设备已安装的 0.0.14。20 秒记录 544 个呈现间隔，中位数 16.48 ms，P99 为 32.97 ms，仍未通过 120 Hz 门禁。Go 侧 P99 为 0.68 ms。两次使用的 APK 内容不同，无法把 Go 侧耗时差值归因于阅读位置修复。</p>
 <h2>基线对齐与等宽数字</h2>
 <p>桌面组件测试确认引用标签与正文共享基线，编辑器内的附件方框也坐在文字基线上；两项各跑两轮通过。耗时读数在深浅主题、中英文、回复态共四种组合下，秒数从 11 变到 59、含小数输入以及跨分钟/小时/天的进位都保持同一个控件矩形，重跑两轮通过。复测命令：<code>go test ./internal/desktop -run 'Test(ConversationMetricsElapsedSecondsAndStableDigits|ComposerPromptChipSitsOnTheProseBaseline)'</code>。</p>
+<h2>动效数值与帧内耗时</h2>
+<p>弹簧动画用数值测试逐帧核对临界阻尼曲线：120 帧内单调靠近目标、从不越过、不反向，收敛后残余速度低于 0.01。中途改变目标时位置与速度都连续，下一帧位置不变、速度不重置，随后平滑反向，帧间位置变化不超过 0.25。</p>
+<p>感知延迟：交互后重建一帧的耗时在手机组件里采样 40 次，P99 为 551 微秒，低于 60 Hz 单帧 16.7 毫秒；真机 Go 侧每帧处理 P99 约 1.3 至 1.5 毫秒，实际呈现 P50 为 16.48 毫秒，用户感到的等待主要是屏幕刷新本身。流式回复分两帧到达时第一段先上屏、原地补全，行位置变化不超过 0.5 DIP。</p>
+<p>复测命令：<code>go test ./internal/desktop -run '^TestGlide'</code> 与 <code>go test ./mobile -run 'Test(PhoneFrameWorkFitsOneFrame|StreamingReplyGrowsInPlace)'</code>。</p>
 <h2>交互精度与悬停意图</h2>
 <p>触摸容差：两个 44 DIP 按钮并排时，在左按钮右边缘内 2 DIP 或右按钮左边缘内 2 DIP 点击都只触发对应按钮，相邻目标不串；按下后移开 80 DIP 再松手不会误触。指针捕获由横扫拖动验证，跨行拖动持续跟随。指针取消在真机上用 CANCEL 与 UP 轨迹分别验证。</p>
 <p>悬停意图：鼠标只掠过一帧或停留 200 毫秒都不弹出会话悬浮卡，停留约 900 毫秒才出现。</p>
