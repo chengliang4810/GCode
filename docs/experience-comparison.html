@@ -81,6 +81,8 @@ go run ./scripts/check-server-deps.go</pre>
 <p>同台设备复测当前工作树构建，测试包版本号设为设备已安装的 0.0.14。20 秒记录 544 个呈现间隔，中位数 16.48 ms，P99 为 32.97 ms，仍未通过 120 Hz 门禁。Go 侧 P99 为 0.68 ms。两次使用的 APK 内容不同，无法把 Go 侧耗时差值归因于阅读位置修复。</p>
 <h2>基线对齐与等宽数字</h2>
 <p>桌面组件测试确认引用标签与正文共享基线，编辑器内的附件方框也坐在文字基线上；两项各跑两轮通过。耗时读数在深浅主题、中英文、回复态共四种组合下，秒数从 11 变到 59、含小数输入以及跨分钟/小时/天的进位都保持同一个控件矩形，重跑两轮通过。复测命令：<code>go test ./internal/desktop -run 'Test(ConversationMetricsElapsedSecondsAndStableDigits|ComposerPromptChipSitsOnTheProseBaseline)'</code>。</p>
+<h2>文字层级与视觉重量</h2>
+<p>20 个主题外观在背景、卡片、弹窗三种底色上，正文、次要文字、最弱提示的对比度依次递减，三层顺序没有例外；对话正文、操作按钮和辅助状态用的就是这三层令牌。复测命令：<code>go test ./internal/design -run '^TestTextHierarchyKeepsItsWeightOrder$'</code>。</p>
 <h2>删除弹窗的图底关系</h2>
 <p>逐像素测量已有原生截图里删除确认弹窗与遮罩的对比：浅色主题面板 1.79:1、边缘线 1.39:1；深色主题面板与遮罩同为 #080808（1.00:1），只有一条 1.24:1 的边缘线。两档都低于非文字控件常用的 3:1，深色主题的弹窗几乎只靠细边线定位。这一项属于视觉一致性范畴，按现行暂停约定未改配色；修复入口是弹窗面板与边缘的共享令牌。<a href="experience-assets/figure-ground.csv">测量数据</a> · <a href="experience-assets/delete-light-after.png">浅色截图</a> · <a href="experience-assets/delete-dark-after.png">深色截图</a>。</p>
 <h2>危险操作与主操作的突出度</h2>
