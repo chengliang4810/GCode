@@ -26,7 +26,6 @@ func TestAdjacentButtonsTakeTheNearerEdgeAndIgnoreAPullAway(t *testing.T) {
 	if !okL || !okR {
 		t.Fatalf("buttons missing: %v", tt.Texts())
 	}
-	l.Bounds, r.Bounds = l.Bounds, r.Bounds
 	if l.Bounds.X+l.Bounds.W != r.Bounds.X {
 		t.Fatalf("buttons are not adjacent: left=%+v right=%+v", l.Bounds, r.Bounds)
 	}
