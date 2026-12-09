@@ -182,6 +182,14 @@ func decide(r *Report) {
 		r.Unverified = append(r.Unverified, r.Surface.Issues...)
 	}
 	hz := r.Device.RefreshHz
+	if r.Surface != nil && len(r.Surface.RefreshPeriodsNanos) == 1 && hz > 0 {
+		period := r.Surface.RefreshPeriodsNanos[0]
+		expected := float64(time.Second) / hz
+		if float64(period) < expected*0.99 || float64(period) > expected*1.01 {
+			r.Unverified = append(r.Unverified, fmt.Sprintf(
+				"the SurfaceFlinger period %s disagrees with the selected %g Hz", time.Duration(period), hz))
+		}
+	}
 	if r.Display.Frames < mobilegate.MinFrames {
 		r.Unverified = append(r.Unverified, fmt.Sprintf(
 			"the scene produced %d frames, fewer than the %d a run needs: it did not run, or it was interrupted",

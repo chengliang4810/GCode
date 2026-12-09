@@ -139,15 +139,14 @@ var refreshPatterns = []struct {
 	name    string
 	pattern *regexp.Regexp
 }{
+	{name: "dumpsys display mActiveSfDisplayMode refreshRate", pattern: regexp.MustCompile(`mActiveSfDisplayMode=[^\r\n]*?\brefreshRate=([0-9]+(?:\.[0-9]+)?)`)},
 	{name: "dumpsys display mRefreshRate", pattern: regexp.MustCompile(`mRefreshRate=([0-9]+(?:\.[0-9]+)?)`)},
 	{name: "dumpsys display refreshRate", pattern: regexp.MustCompile(`refreshRate=([0-9]+(?:\.[0-9]+)?)`)},
 	{name: "dumpsys SurfaceFlinger fps", pattern: regexp.MustCompile(`([0-9]+(?:\.[0-9]+)?)\s*fps`)},
 }
 
-// ParseRefreshRate reads the highest rate a platform dump reports, and names
-// the pattern that matched. A mode list reports every mode the panel supports,
-// which is why the gate grades against a fixed 60 Hz budget and not against the
-// rate read here: a 120 Hz phone must not get a looser gate than a 60 Hz one.
+// ParseRefreshRate prefers the active SurfaceFlinger mode. When only older
+// dump formats are available, it reports the matching fallback source.
 func ParseRefreshRate(dump string) (float64, string, error) {
 	for _, candidate := range refreshPatterns {
 		matches := candidate.pattern.FindAllStringSubmatch(dump, -1)

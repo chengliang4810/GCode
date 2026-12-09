@@ -72,6 +72,15 @@ func TestDecideRefusesToPassWithAnOpenQuestion(t *testing.T) {
 	}
 }
 
+func TestDecideRejectsRefreshPeriodMismatch(t *testing.T) {
+	report := measured(phone, steadyFrames(900), passingGoSide)
+	report.Surface = &SurfaceCapture{RefreshPeriodsNanos: []int64{8333333}}
+	decide(report)
+	if report.WithinGate || len(report.Unverified) != 1 {
+		t.Fatalf("expected the mismatch to invalidate the measurement: %+v", report)
+	}
+}
+
 func TestDecideGradesAtTheDevicesOwnRefreshRate(t *testing.T) {
 	// 16 ms frames are smooth on a 60 Hz phone and dropped frames on a 120 Hz one.
 	slowFor120 := make([]int64, 900)

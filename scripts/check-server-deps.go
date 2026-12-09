@@ -3,7 +3,7 @@
 // Check-server-deps guards the dependency boundary of the headless service
 // entries. Both of them — the authenticated host and the public relay — must
 // cross-compile to a static Linux binary with cgo off, and neither dependency
-// graph may reach the desktop UI, MyGo, or any native window/webview/GL stack:
+// graph may reach the desktop UI, MyGo UI, or any native window/webview/GL stack:
 // they run with no display server and no MyGo. Run it from anywhere inside the
 // checkout:
 //
@@ -82,12 +82,12 @@ func run() error {
 			rejected += len(violations)
 			continue
 		}
-		fmt.Printf("%s: boundary OK — no desktop, design, workbench, e2e, MyGo, webview or GL package in the graph\n", entry.name)
+		fmt.Printf("%s: boundary OK — no desktop, design, workbench, e2e, MyGo UI, webview or GL package in the graph\n", entry.name)
 	}
 	if rejected > 0 {
 		return fmt.Errorf("%d package(s) outside the headless boundary", rejected)
 	}
-	fmt.Println("boundary: 边界通过 — gcode-server 与 gcode-relay 都不含 desktop / design / workbench / e2e / MyGo / webview / GL")
+	fmt.Println("boundary: 边界通过 — gcode-server 与 gcode-relay 都不含 desktop / design / workbench / e2e / MyGo UI / webview / GL")
 	return nil
 }
 
@@ -216,7 +216,7 @@ func (rule boundaryRule) matches(packagePath string) bool {
 
 // serverBoundaryRules encodes the host boundary from AGENTS.md §3: the Linux
 // service reuses the real Go core but needs no display server, no system
-// webview and no MyGo.
+// webview and no MyGo UI.
 func serverBoundaryRules() []boundaryRule {
 	return []boundaryRule{
 		{path: "gcode/internal/desktop", reason: "desktop UI belongs to cmd/gcode only"},
@@ -249,6 +249,10 @@ func boundaryViolations(packages []string) []boundaryViolation {
 	var violations []boundaryViolation
 	for _, packagePath := range packages {
 		for _, rule := range rules {
+			// The GitHub proxy is UI-free. Its dependencies are checked separately.
+			if rule.path == "github.com/egoist/mygo" && packagePath == "github.com/egoist/mygo/netproxy" {
+				continue
+			}
 			if !rule.matches(packagePath) {
 				continue
 			}

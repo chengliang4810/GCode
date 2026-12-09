@@ -78,10 +78,11 @@ func TestParseRefreshRate(t *testing.T) {
 		want      float64
 		wantError bool
 	}{
-		"active mode":    {dump: `DisplayDeviceInfo{"builtin:0": ... mRefreshRate=120.0 ...}`, want: 120},
-		"mode list":      {dump: "mDisplayMode ... refreshRate=60.0 ... refreshRate=90.0", want: 90},
-		"surfaceflinger": {dump: "refresh-rate: 144.00 fps", want: 144},
-		"nothing":        {dump: `DisplayDeviceInfo{"builtin:0": ...}`, wantError: true},
+		"active mode":                {dump: `DisplayDeviceInfo{"builtin:0": ... mRefreshRate=120.0 ...}`, want: 120},
+		"active SurfaceFlinger mode": {dump: "supported refreshRate=120.0\nmActiveSfDisplayMode=DisplayMode{id=0, refreshRate=60.0}", want: 60},
+		"mode list":                  {dump: "mDisplayMode ... refreshRate=60.0 ... refreshRate=90.0", want: 90},
+		"surfaceflinger":             {dump: "refresh-rate: 144.00 fps", want: 144},
+		"nothing":                    {dump: `DisplayDeviceInfo{"builtin:0": ...}`, wantError: true},
 	} {
 		got, source, err := ParseRefreshRate(tc.dump)
 		if tc.wantError {
