@@ -1,0 +1,8 @@
+measurement,value_px_at_3x,value_dip
+send arrow ink width,40,13.3
+send arrow ink height,52,17.3
+send circle diameter,102,34.0
+send arrow center offset x,0,0.0
+send arrow center offset y,0,0.0
+round o top vs flat x top,-1,-0.33
+round o bottom vs flat x bottom,+1,+0.33
