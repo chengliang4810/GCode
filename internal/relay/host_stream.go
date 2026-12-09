@@ -129,7 +129,7 @@ func (c *Conn) startAccept() {
 	c.streamOnce.Do(func() {
 		c.streamMu.Lock()
 		c.streams = make(map[string]*acceptedStream)
-		c.accepts = make(chan *acceptedStream, MaxStreamsPerHost)
+		c.accepts = make(chan *acceptedStream, maxPairedDevices*MaxStreamsPerDevice+MaxPairStreamsPerHost)
 		c.loopDone = make(chan struct{})
 		c.streamMu.Unlock()
 		go c.acceptLoop()

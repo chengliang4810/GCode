@@ -69,7 +69,7 @@ func verifyHost(conn *wsConn, hostID string) ([]remote.RelayGrant, error) {
 }
 
 func validGrants(grants []remote.RelayGrant) bool {
-	if len(grants) > 16 {
+	if len(grants) > maxPairedDevices {
 		return false
 	}
 	for _, grant := range grants {

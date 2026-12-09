@@ -98,7 +98,7 @@ func TestByteStreamCarriesPayloadBothWays(t *testing.T) {
 }
 
 func TestClientReceiveOverflowReleasesRelayStream(t *testing.T) {
-	f := newFixture(t, Limits{MaxStreamsPerHost: 1})
+	f := newFixture(t, Limits{MaxStreamsPerDevice: 1})
 	host := f.dialHost(t)
 	client := f.dialClient(t)
 	accepted := acceptWithin(t, host)

@@ -100,7 +100,7 @@ func TestPairStreamReachesTheHostWithoutAToken(t *testing.T) {
 	}
 }
 
-// TestPairStreamHasItsOwnSlot：宿主已经挂着 4 条普通流时，仍然必须能配一台
+// TestPairStreamHasItsOwnSlot：宿主的普通流额度用尽时，仍然必须能配一台
 // 新手机；反过来，一条配对流不能占掉普通流的额度。
 func TestPairStreamHasItsOwnSlot(t *testing.T) {
 	f, host := pairFixture(t, PairLimits{})
@@ -110,12 +110,12 @@ func TestPairStreamHasItsOwnSlot(t *testing.T) {
 	stream := awaitAccepted(t, results)
 	t.Cleanup(func() { _ = stream.Close() })
 
-	clients := make([]*Conn, 0, MaxStreamsPerHost)
-	for i := 0; i < MaxStreamsPerHost; i++ {
+	clients := make([]*Conn, 0, MaxStreamsPerDevice)
+	for i := 0; i < MaxStreamsPerDevice; i++ {
 		clients = append(clients, f.dialClient(t))
 	}
-	if got := f.server.Hub().StreamsFor(f.hostID); got != MaxStreamsPerHost {
-		t.Fatalf("client streams = %d, want %d", got, MaxStreamsPerHost)
+	if got := f.server.Hub().StreamsFor(f.hostID); got != MaxStreamsPerDevice {
+		t.Fatalf("client streams = %d, want %d", got, MaxStreamsPerDevice)
 	}
 	if got := f.server.Hub().PairsFor(f.hostID); got != 1 {
 		t.Fatalf("pair streams = %d, want 1", got)

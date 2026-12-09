@@ -3,7 +3,7 @@
 //
 // The relay owns no sessions, no tasks and no bodies: it authenticates a
 // connection against the host's device table, pairs one host connection with up
-// to MaxStreamsPerHost client connections, and copies frames in both
+// client connections bounded per paired device, and copies frames in both
 // directions. Every frame it forwards carries a fixed 16-byte stream prefix so
 // the host can tell clients apart on a single socket; the rest of the payload is
 // opaque here and never interpreted.
@@ -31,9 +31,11 @@ const (
 	MaxQueuedFrames = 512
 	// MaxQueuedBytes caps the bytes waiting for one peer.
 	MaxQueuedBytes = 1 << 20
-	// MaxStreamsPerHost matches the protocol's maxStreamsPerDevice so a device
-	// cannot open more relay streams than the host would accept subscriptions for.
-	MaxStreamsPerHost = 4
+	// MaxStreamsPerDevice bounds concurrent streams for one paired credential.
+	// Three are available to the client transport, with room for a closing stream.
+	MaxStreamsPerDevice = 4
+	// maxPairedDevices bounds the authorization list for one host.
+	maxPairedDevices = 16
 	// MaxPairStreamsPerHost bounds the unauthenticated pairing streams one host
 	// carries at once. A new device needs exactly one exchange, so a second
 	// concurrent request is either a duplicate or an attempt to occupy the

@@ -20,21 +20,21 @@ const pingInterval = 30 * time.Second
 // Limits are the relay's per-process ceilings. The zero value is not usable:
 // call DefaultLimits and override only what a test needs to shrink.
 type Limits struct {
-	MaxFrameBytes     int
-	MaxQueuedFrames   int
-	MaxQueuedBytes    int
-	MaxStreamsPerHost int
-	MaxHosts          int
+	MaxFrameBytes       int
+	MaxQueuedFrames     int
+	MaxQueuedBytes      int
+	MaxStreamsPerDevice int
+	MaxHosts            int
 }
 
 // DefaultLimits returns the values documented in protocol.go.
 func DefaultLimits() Limits {
 	return Limits{
-		MaxFrameBytes:     MaxFrameBytes,
-		MaxQueuedFrames:   MaxQueuedFrames,
-		MaxQueuedBytes:    MaxQueuedBytes,
-		MaxStreamsPerHost: MaxStreamsPerHost,
-		MaxHosts:          MaxHosts,
+		MaxFrameBytes:       MaxFrameBytes,
+		MaxQueuedFrames:     MaxQueuedFrames,
+		MaxQueuedBytes:      MaxQueuedBytes,
+		MaxStreamsPerDevice: MaxStreamsPerDevice,
+		MaxHosts:            MaxHosts,
 	}
 }
 
@@ -51,8 +51,8 @@ func (l Limits) normalize() Limits {
 	if l.MaxQueuedBytes <= 0 {
 		l.MaxQueuedBytes = defaults.MaxQueuedBytes
 	}
-	if l.MaxStreamsPerHost <= 0 {
-		l.MaxStreamsPerHost = defaults.MaxStreamsPerHost
+	if l.MaxStreamsPerDevice <= 0 {
+		l.MaxStreamsPerDevice = defaults.MaxStreamsPerDevice
 	}
 	if l.MaxHosts <= 0 {
 		l.MaxHosts = defaults.MaxHosts
@@ -250,7 +250,7 @@ func (p *peer) close(code int, reason string) {
 }
 
 // Hub owns the routing table. It holds at most one live connection per host id
-// and MaxStreamsPerHost streams per host.
+// and MaxStreamsPerDevice streams per paired credential by default.
 type Hub struct {
 	mu      sync.Mutex
 	hosts   map[string]*peer
@@ -480,21 +480,31 @@ func (h *Hub) registerStream(p *peer) bool {
 		!p.pair && !p.hostPeer.grants.has(p.tokenHash) {
 		return false
 	}
-	limit := h.limits.MaxStreamsPerHost
+	limit := h.limits.MaxStreamsPerDevice
 	if p.pair {
 		limit = MaxPairStreamsPerHost
 	}
-	attached := 0
-	for _, stream := range h.streams {
-		if stream.hostPeer == p.hostPeer && stream.pair == p.pair {
-			attached++
-		}
-	}
-	if attached >= limit {
+	if h.streamCountLocked(p.hostPeer, p.pair, p.tokenHash) >= limit {
 		return false
 	}
 	h.streams[p.id] = p
 	return true
+}
+
+func (h *Hub) deviceStreams(host *peer, tokenHash string) int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.streamCountLocked(host, false, tokenHash)
+}
+
+func (h *Hub) streamCountLocked(host *peer, pair bool, tokenHash string) int {
+	count := 0
+	for _, stream := range h.streams {
+		if stream.hostPeer == host && stream.pair == pair && (pair || stream.tokenHash == tokenHash) {
+			count++
+		}
+	}
+	return count
 }
 
 // updateGrants replaces the host's authorization snapshot and closes revoked

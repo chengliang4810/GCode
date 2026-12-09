@@ -153,7 +153,7 @@ func (s *Server) handleClient(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, CodeUnauthorized, "the device token is unknown or revoked")
 		return
 	}
-	if s.hub.StreamsFor(host.id) >= s.hub.Limits().MaxStreamsPerHost {
+	if s.hub.deviceStreams(host, hash) >= s.hub.Limits().MaxStreamsPerDevice {
 		writeError(w, http.StatusTooManyRequests, CodeTooManyStreams, "the device has reached its stream limit")
 		return
 	}

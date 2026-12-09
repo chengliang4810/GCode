@@ -285,8 +285,16 @@ func TestRelayReplacesStaleHostConnection(t *testing.T) {
 	_ = second.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
 }
 
-func TestRelayLimitsStreamsPerHost(t *testing.T) {
-	f := newFixture(t, Limits{MaxStreamsPerHost: 2})
+func TestRelayLimitsStreamsPerPairedDevice(t *testing.T) {
+	f := newFixture(t, Limits{MaxStreamsPerDevice: 2})
+	code, _, err := f.devices.IssueCode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, phoneToken, err := f.devices.Pair(code, "phone")
+	if err != nil {
+		t.Fatal(err)
+	}
 	host := f.dialHost(t)
 	first := f.dialClient(t)
 	awaitStreamOpen(t, host)
@@ -295,7 +303,13 @@ func TestRelayLimitsStreamsPerHost(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_, err := DialClient(ctx, f.baseURL, f.hostID, f.controlToken, DialOptions{})
+	phone, err := DialClient(ctx, f.baseURL, f.hostID, phoneToken, DialOptions{})
+	if err != nil {
+		t.Fatalf("another device should have its own quota: %v", err)
+	}
+	defer phone.Close()
+	awaitStreamOpen(t, host)
+	_, err = DialClient(ctx, f.baseURL, f.hostID, f.controlToken, DialOptions{})
 	var refusal *HandshakeError
 	if !errors.As(err, &refusal) {
 		t.Fatalf("expected a handshake error, got %v", err)
