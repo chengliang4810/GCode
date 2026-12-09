@@ -1,0 +1,5 @@
+step,result
+set accessibility focus,true
+query FOCUS_ACCESSIBILITY matches same node,true
+clear accessibility focus,true
+query after clear is empty,true
