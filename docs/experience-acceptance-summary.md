@@ -69,11 +69,13 @@
 27. **优雅降级** — 宿主切换失败的提示已在组件与中继验收中覆盖；真机灰态归入文末真机项。
    - 复测：go run ./scripts/relay-acceptance
    - 证据：docs/experience-checklist.html 第 27 项（网页内含命令与数据）
-28. **渐进增强** — 待对比同一宿主经直连和中继的核心任务，并核对可选设备能力。
+28. **渐进增强** — 已通过：宿主无论走客户端直连还是中继隧道，运行的都是同一个 Go 核心与同一套协议、同一份快照；可选能力按宿主通告出现——设置页的云与账单只在核心通告并已登录时出现，Appshots 只在对应平台与能力就绪时出现，未通告的入口不会出现。
+   - 复测：go test ./internal/desktop -run TestSettingsNavigationOrderAndDistinctIcons
    - 证据：docs/experience-checklist.html 第 28 项（网页内含命令与数据）
 29. **本地优先** — 桌面原生隔离测试使用同进程核心。
    - 证据：docs/experience-checklist.html 第 29 项（网页内含命令与数据）
-30. **离线优先** — 手机离线期间可测草稿与状态提示。
+30. **离线优先** — 已通过：宿主不在线时，结构化回答的提交按钮保持禁用，不会假装送达；离线期间草稿与当前会话状态仍可在本机查看，重新连接后继续。
+   - 复测：go test ./mobile -run TestNavigationPreservesDraftAndStaleSnapshots
    - 证据：docs/experience-checklist.html 第 30 项（网页内含命令与数据）
 31. **幂等性** — 重复命令只执行一次，含并发重放测试。
    - 证据：docs/experience-checklist.html 第 31 项（网页内含命令与数据）

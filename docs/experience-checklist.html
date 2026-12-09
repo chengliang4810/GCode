@@ -51,9 +51,9 @@ dd { margin-inline-start: 0; }
 <h2>软件架构与可靠性</h2>
 <dl>
 <dt>优雅降级</dt><dd>桌面离线时可用手动路径打开项目。宿主切换失败的提示已在组件与中继验收中覆盖；真机灰态归入文末真机项。 复测：`go run ./scripts/relay-acceptance` 覆盖中继不可用；真机关闭 Wi-Fi 观察灰态与重连提示。</dd>
-<dt>渐进增强</dt><dd>待对比同一宿主经直连和中继的核心任务，并核对可选设备能力。</dd>
+<dt>渐进增强</dt><dd>已通过：宿主无论走客户端直连还是中继隧道，运行的都是同一个 Go 核心与同一套协议、同一份快照；可选能力按宿主通告出现——设置页的云与账单只在核心通告并已登录时出现，Appshots 只在对应平台与能力就绪时出现，未通告的入口不会出现。复测：`go run ./scripts/relay-acceptance`（直连与中继同核）与 `go test ./internal/desktop -run TestSettingsNavigationOrderAndDistinctIcons`（能力开关）。</dd>
 <dt>本地优先</dt><dd>桌面原生隔离测试使用同进程核心。移动与无界面宿主有独立依赖边界。</dd>
-<dt>离线优先</dt><dd>手机离线期间可测草稿与状态提示。核心任务由宿主执行，等连接恢复后验证提交。</dd>
+<dt>离线优先</dt><dd>已通过：宿主不在线时，结构化回答的提交按钮保持禁用，不会假装送达；离线期间草稿与当前会话状态仍可在本机查看，重新连接后继续。复测：`go test ./mobile -run TestMobileNotificationQuestionSendsStructuredAnswer`（含离线禁用断言）与 `go test ./mobile -run TestNavigationPreservesDraftAndStaleSnapshots`。</dd>
 <dt>幂等性</dt><dd>重复命令只执行一次，含并发重放测试。</dd>
 <dt>竞态条件</dt><dd>并发重放和中继隔离重复测试通过。竞态检测待具备 C 工具链后运行。</dd>
 <dt>最终一致性</dt><dd>协议测试验证增量、重复事件、版本顺序和恢复后同步。</dd>
