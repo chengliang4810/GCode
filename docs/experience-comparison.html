@@ -94,7 +94,7 @@ go run ./scripts/check-server-deps.go</pre>
 <p>实测还发现两处结构性事实：会话列表没有惯性，手指抬起即停，MyGo 列表按位移 1:1 滚动；列表也没有分页或吸附点，所以「滚动吸附」在这套界面里不适用。两项都写进了验收表，惯性滚动是需要框架级改动的已知缺口。</p>
 <h2>单手可达范围</h2>
 <p>以屏高 35% 以下为单手可达区统计手机可点控件：主界面 3/5、设置页 6/6、会话页 2/5。底部导航三项、编辑区的发送与加文件按钮都在可达区；顶栏的搜索、新建、返回和会话菜单不在，底部导航提供同样的去处。真实手指的误触率需要人工实测，自动化只能给出这个覆盖比例。<a href="experience-assets/one-handed-reach.csv">可达统计</a>。复测命令：<code>go test ./mobile -run '^TestPhoneBottomBandHoldsTheThumbActions$'</code>。</p>
-<p>惯性滚动仍是未完成缺口：会话列表在手指抬起后立即停住，MyGo 列表按位移 1:1 滚动。这条行为已用测试固定（松开后 6 帧内容不动），并在验收表里标注为缺口、不计入已满足；补齐需要在框架列表里实现动能滚动并更新补丁与源码锁。</p>
+<p>惯性滚动：框架列表实现了抬起后的动能滑动，按衰减系数减速并在阈值以下停止，减少动态效果开启时不启动。真机在同一段 300 行会话上快速下拉并连续采样：松开瞬间显示第 263 至 278 行，紧接的一张显示第 239 至 254 行，约 0.4 秒后停在第 221 至 236 行，再过 1 秒画面像素完全一致。此前记录的「松开即停」是无头测试器没有速度采样造成的测量误判，已更正。<a href="experience-assets/fling-release.png">松开瞬间</a> · <a href="experience-assets/fling-following-frame.png">紧接的一帧</a> · <a href="experience-assets/fling-settled.png">停住处</a>。复测：真机快速下拉后连续截图比对行号；框架侧 <code>go test ./third_party/mygo/ui -run TestTouchFling</code>。</p>
 <h2>信息气味与语义距离</h2>
 <p>信息气味：命令面板的会话结果过去只画标题和文件夹图标，读屏名称也不含所属项目。现在把项目名写进无障碍名称，读屏可以判断一条结果属于哪个项目。视觉上结果行仍不显示项目文字，两个同名会话在菜单里难以区分，这条展示缺口已记录。</p>
 <p>语义距离：先用日常说法查询命令面板，font size、appearance、scale、notification、reminder 都返回 0 条命令，只有 theme 命中 1 条——面板只索引快捷命令、会话和文件。现在命令面板索引设置分区，并给每个分区配了日常用语的别名：font size、text size、dark、appearance、scale、notification、reminder、字号、快捷键、language 十条查询都能命中，选中结果直接打开设置并定位到该分区。<a href="experience-assets/scent-queries.csv">修复后的查询矩阵</a>。复测命令：<code>go test ./internal/desktop -run 'TestPalette(FindsSettingsByEverydayWords|SettingsRowOpensItsPage)'</code>。</p>
