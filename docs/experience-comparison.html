@@ -83,6 +83,7 @@ go run ./scripts/check-server-deps.go</pre>
 <p>桌面组件测试确认引用标签与正文共享基线，编辑器内的附件方框也坐在文字基线上；两项各跑两轮通过。耗时读数在深浅主题、中英文、回复态共四种组合下，秒数从 11 变到 59、含小数输入以及跨分钟/小时/天的进位都保持同一个控件矩形，重跑两轮通过。复测命令：<code>go test ./internal/desktop -run 'Test(ConversationMetricsElapsedSecondsAndStableDigits|ComposerPromptChipSitsOnTheProseBaseline)'</code>。</p>
 <h2>字形超调与圆形图标居中</h2>
 <p>真机 3 倍截图测量字形超调：圆形字 <code>o</code> 的上缘比平顶字 <code>x</code> 高 1 像素、下缘低 1 像素，约 0.33 DIP，与字体设计中的超调一致。发送按钮的绿色圆形底为 34 DIP，箭头墨迹中心与圆心在水平和垂直方向上的偏差都是 0 DIP。放大镜这类墨迹偏一侧的图标仍按 SVG 画板居中、未单独补偿，视觉重心需人工判断。<a href="experience-assets/overshoot-phone.png">超调测量截图</a> · <a href="experience-assets/send-center-phone.png">发送按钮截图</a> · <a href="experience-assets/glyph-craft.csv">测量数据</a>。</p>
+<p>图标光学尺寸没有按形状补偿：设置页 12 个前导图标都取自 24 单位画板、按同一标称尺寸绘制，实测墨迹宽 14 至 20 DIP、高 10.7 至 20 DIP，差异来自各图标画板的留白。是否看起来等大属于人工判断，自动化只能给出这项测量。<a href="experience-assets/icon-sizes.csv">图标墨迹尺寸</a>。</p>
 <h2>真机字偶间距</h2>
 <p>在手机编辑区输入 <code>AVAVAWHH</code> 后取 3 倍截图，按列扫描墨迹把字形分开。A 与 V 相邻处的墨迹间隙为 1 至 2 像素（0.3 至 0.7 DIP），H 与 H 之间为 9 像素（3 DIP）。斜边字形互相咬合、竖边字形保留间隙，说明字任由平台整形器按字偶对收紧，而不是逐字等距排版。<a href="experience-assets/kerning-phone.png">测量用截图</a> · <a href="experience-assets/kerning-phone.csv">间隙数据</a>。</p>
 <h2>设置行图标与文字的光学对齐</h2>
