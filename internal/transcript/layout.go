@@ -29,12 +29,21 @@ func Entries(messages []contracts.Message) []contracts.Message {
 	// append in place, so a turn of n messages copies its blocks once instead
 	// of once per message.
 	owned := false
-	for _, message := range messages {
+	for index, message := range messages {
 		if len(entries) > 0 && message.Role == "assistant" {
 			last := &entries[len(entries)-1]
-			if last.Role == "assistant" && ((message.TurnID != "" && message.TurnID == last.TurnID) || (message.ContinuationOf != "" && message.ContinuationOf == previousID)) {
+			if continuesEntry(last, message, previousID) {
 				if !owned {
-					blocks := make([]contracts.Block, len(last.Blocks), len(last.Blocks)+len(message.Blocks))
+					capacity := len(last.Blocks) + len(message.Blocks)
+					tailID := message.ID
+					for _, next := range messages[index+1:] {
+						if !continuesEntry(last, next, tailID) {
+							break
+						}
+						capacity += len(next.Blocks)
+						tailID = next.ID
+					}
+					blocks := make([]contracts.Block, len(last.Blocks), capacity)
 					copy(blocks, last.Blocks)
 					last.Blocks = blocks
 					owned = true
@@ -62,6 +71,12 @@ func Entries(messages []contracts.Message) []contracts.Message {
 		previousID = message.ID
 	}
 	return entries
+}
+
+func continuesEntry(entry *contracts.Message, next contracts.Message, previousID string) bool {
+	return entry.Role == "assistant" && next.Role == "assistant" &&
+		((next.TurnID != "" && next.TurnID == entry.TurnID) ||
+			(next.ContinuationOf != "" && next.ContinuationOf == previousID))
 }
 
 // LayoutRows projects the blocks of one joined entry in normal or compact mode.
