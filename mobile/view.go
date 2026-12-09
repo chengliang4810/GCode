@@ -393,7 +393,7 @@ func (a *app) projectHeader(c *ui.Context, k tokens, project projectRow) {
 }
 
 func (a *app) conversationBar(c *ui.Context, k tokens) barOptions {
-	options := barOptions{Center: func() { a.deviceCenter(c, k, "") }}
+	var options barOptions
 	if a.projectID != "" {
 		options.Leading = func() {
 			barIcon(c.Key("project-back"), k, "alt-arrow-left", a.t("Back"), false, a.closeProject)
@@ -642,7 +642,7 @@ func (a *app) stepRow(c *ui.Context, k tokens, step transcript.Row, rail stepRai
 	case step.Kind == transcript.KindSubagent && step.Status == transcript.StatusDone:
 		resultGlyph = icon("check")
 		accessible = joinReading(accessible, a.t("Completed"))
-	case step.Kind == transcript.KindSubagent && step.Status == transcript.StatusFailed:
+	case step.Status == transcript.StatusFailed:
 		resultGlyph = icon("danger-triangle")
 		accessible = joinReading(accessible, a.t("Failed"))
 	}
