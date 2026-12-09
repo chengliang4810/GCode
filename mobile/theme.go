@@ -289,7 +289,7 @@ func phoneTokens(t *ui.Theme) tokens {
 		Narrowest: 320, WideAt: 600, ListWidth: 280,
 		PagePadding: 16, Gap: 12, GapSmall: 4, GapMid: 8, Section: 24,
 		TapTarget: 44, ButtonRadius: 10, ButtonPadX: 16, BarPadX: 8, BarEdgeInset: 12,
-		BarSide: 56, BarTitle: 16, ChatHeaderHeight: 54, SearchHeight: 32,
+		BarSide: 56, BarTitle: 16, ChatHeaderHeight: 54, SearchHeight: 44,
 		ListPadding: 12, ProjectLeading: 42, ProjectRowPadding: 7, ProjectTitle: 15,
 		ProjectTileInset: 2.5, ProjectTileGap: 1.75,
 		RowPadY: 10, RowGap: 2, Hairline: 0.5, NavHeight: 52, NavIcon: 22,
