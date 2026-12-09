@@ -27,10 +27,10 @@ func TestClientRejectsPlaintextRemoteHosts(t *testing.T) {
 func TestReconnectBackoffIsBoundedAndResets(t *testing.T) {
 	t.Parallel()
 	var backoff reconnectBackoff
-	if got := backoff.next(); got != time.Second {
+	if got := backoff.next(); got != 250*time.Millisecond {
 		t.Fatalf("first retry = %v", got)
 	}
-	ceiling := 2 * time.Second
+	ceiling := time.Second / 2
 	for range 100 {
 		delay := backoff.next()
 		if delay < ceiling/2 || delay > ceiling {
@@ -39,7 +39,7 @@ func TestReconnectBackoffIsBoundedAndResets(t *testing.T) {
 		ceiling = min(ceiling*2, 30*time.Second)
 	}
 	backoff.reset()
-	if got := backoff.next(); got != time.Second {
+	if got := backoff.next(); got != 250*time.Millisecond {
 		t.Fatalf("first retry after recovery = %v", got)
 	}
 }
@@ -48,7 +48,7 @@ func TestReconnectWaitStopsOnCancellation(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan bool, 1)
-		go func() { done <- waitReconnect(ctx, 30*time.Second) }()
+		go func() { done <- waitReconnect(ctx, make(chan struct{}), 30*time.Second) }()
 		synctest.Wait()
 		started := time.Now()
 		cancel()
@@ -141,7 +141,7 @@ func TestSubscriptionBackoffRecoversAndClientCloseCancels(t *testing.T) {
 			t.Fatalf("recovery attempts = %d", len(attempts))
 		}
 		for index, bounds := range [][2]time.Duration{
-			{time.Second, time.Second}, {time.Second, 2 * time.Second}, {2 * time.Second, 4 * time.Second},
+			{250 * time.Millisecond, 250 * time.Millisecond}, {250 * time.Millisecond, 500 * time.Millisecond}, {500 * time.Millisecond, time.Second},
 		} {
 			elapsed := attempts[index+1].Sub(attempts[index])
 			if elapsed < bounds[0] || elapsed > bounds[1] {

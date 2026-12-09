@@ -70,6 +70,10 @@ type wsConn struct {
 	// closeCode records the peer's close code so a caller can tell "host went
 	// offline" (4503) from an ordinary disconnect.
 	closeCode atomic.Int32
+	// pongAt is when the peer last answered a ping, in Unix nanoseconds. A
+	// half-open socket accepts writes forever, so this answer is the only
+	// proof the far end is still there.
+	pongAt atomic.Int64
 }
 
 // upgrade performs the opening handshake. On failure it has not touched the
@@ -173,6 +177,7 @@ func (c *wsConn) ReadMessage(limit int) (opcode byte, payload []byte, err error)
 				return 0, nil, err
 			}
 		case opPong:
+			c.pongAt.Store(time.Now().UnixNano())
 		case opClose:
 			if len(data) >= 2 {
 				c.closeCode.Store(int32(binary.BigEndian.Uint16(data[:2])))
@@ -339,6 +344,12 @@ func (c *wsConn) WriteClose(code int, reason string) error {
 	err := c.writeFrame(opClose, payload)
 	c.Close()
 	return err
+}
+
+// PongAt is when the peer last answered a ping. A peer that has never answered
+// returns the zero time.
+func (c *wsConn) PongAt() time.Time {
+	return time.Unix(0, c.pongAt.Load())
 }
 
 // Close closes the socket once and makes later writes fail fast.

@@ -36,6 +36,10 @@ type Client struct {
 	// frames itself.
 	localMu sync.Mutex
 	local   contracts.Snapshot
+	// wake ends a reconnect wait early. It is armed by a caller that has just
+	// seen the network come back or the app return to the screen; the wait it
+	// interrupts was sized for a host that stays down.
+	wake chan struct{}
 }
 
 // protocolTransport states the protocol version on every request the client
@@ -43,7 +47,14 @@ type Client struct {
 // pairing exchange is the single exception the protocol document allows, so its
 // path is skipped and the request leaves without a version and without a
 // credential.
-type protocolTransport struct{ next http.RoundTripper }
+//
+// A retry also drops the connections the transport is holding idle. Through a
+// relay each pooled connection is a stream the relay is still counting against
+// the device, and a socket that died silently is handed to the next request as
+// if it were healthy, which spends a whole request timeout before failing.
+type protocolTransport struct {
+	next http.RoundTripper
+}
 
 // CloseIdleConnections releases the relay slots held by pooled connections.
 func (t protocolTransport) CloseIdleConnections() {
@@ -69,6 +80,22 @@ func (t protocolTransport) RoundTrip(request *http.Request) (*http.Response, err
 // address are what net/http would have passed to a Dialer, so a DialFunc can
 // also ignore them when the tunnel has only one destination.
 type DialFunc func(ctx context.Context, network, address string) (net.Conn, error)
+
+// Subscription control.
+//
+// WakeNow asks a subscription that is waiting between attempts to attempt
+// again immediately, cutting the backoff short. A phone calls it when its
+// network came back, when it learned from the system that the network changed,
+// or when the app returned to the screen: the wait being interrupted was sized
+// for a host that stays down, and the person should not pay for it once the
+// cause is gone. It is safe to call from any goroutine, including before a
+// subscription started; the signal is kept until a wait consumes it.
+func (c *Client) WakeNow() {
+	select {
+	case c.wake <- struct{}{}:
+	default:
+	}
+}
 
 // newTransport is the transport both constructors start from. The protocol
 // transport wraps it, so every request states its version.
@@ -98,6 +125,12 @@ func clientOn(host, token string, dial DialFunc) *Client {
 		// requests and scope changes, and room in the shared relay quota
 		// for a canceled connection whose close is still reaching the relay.
 		transport.MaxConnsPerHost = 3
+		// A dead socket the transport still holds as idle is handed to the next
+		// request as if it were healthy, so that request spends its whole
+		// timeout before anyone learns the link is gone. The subscription has
+		// its own connection; the others are disposable, so an idle one older
+		// than a few seconds is replaced rather than trusted.
+		transport.IdleConnTimeout = 5 * time.Second
 	}
 	return &Client{
 		url:   host,
@@ -107,6 +140,7 @@ func clientOn(host, token string, dial DialFunc) *Client {
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 		done: make(chan struct{}),
+		wake: make(chan struct{}, 1),
 	}
 }
 
@@ -655,7 +689,7 @@ func (c *Client) Subscribe(ctx context.Context, sessionIDs ...string) (<-chan co
 				disconnected = true
 			}
 			for {
-				if !waitReconnect(streamCtx, reconnect.next()) {
+				if !waitReconnect(streamCtx, c.wake, reconnect.next()) {
 					return
 				}
 				var err error
@@ -670,8 +704,10 @@ func (c *Client) Subscribe(ctx context.Context, sessionIDs ...string) (<-chan co
 	return events, nil
 }
 
-// Allow several missed heartbeats before replacing a silent connection.
-const eventReadTimeout = 60 * time.Second
+// The host answers every subscription with a heartbeat every 15 seconds
+// (internal/remote/server.go). Two missed heartbeats are a silent connection;
+// waiting for four made a dead link look alive for a whole minute.
+const eventReadTimeout = 30 * time.Second
 
 func (c *Client) openEventStream(ctx context.Context, path, cursor string, idle time.Duration) (io.ReadCloser, error) {
 	attempt, cancel := context.WithCancel(ctx)
@@ -746,7 +782,10 @@ func (b *reconnectBackoff) reset() { b.delay = 0 }
 
 func (b *reconnectBackoff) next() time.Duration {
 	if b.delay == 0 {
-		b.delay = time.Second
+		// A blip is the common case on a phone that changed networks or woke
+		// from sleep. Wait long enough not to hammer a host that is down, and
+		// short enough that the stream is back before the person notices.
+		b.delay = 250 * time.Millisecond
 		return b.delay
 	}
 	b.delay = min(b.delay*2, 30*time.Second)
@@ -756,12 +795,17 @@ func (b *reconnectBackoff) next() time.Duration {
 	return half + time.Duration(rand.Int64N(int64(b.delay-half)+1))
 }
 
-func waitReconnect(ctx context.Context, delay time.Duration) bool {
+// waitReconnect waits for the retry timer, a cancellation, or a nudge from the
+// caller. A nudge means the network was just seen to come back, so the wait it
+// interrupts would only make the person stare at a stale screen.
+func waitReconnect(ctx context.Context, wake <-chan struct{}, delay time.Duration) bool {
 	timer := time.NewTimer(delay)
 	defer timer.Stop()
 	select {
 	case <-ctx.Done():
 		return false
+	case <-wake:
+		return true
 	case <-timer.C:
 		return true
 	}

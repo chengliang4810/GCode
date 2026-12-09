@@ -28,9 +28,11 @@ import (
 
 const (
 	// relayInitialBackoff / relayMaxBackoff 是断线重连的指数退避区间。
-	// 上限 30 秒：中继重启通常在半分钟内恢复，再慢也不该让宿主每秒敲门。
-	relayInitialBackoff = time.Second
-	relayMaxBackoff     = 30 * time.Second
+	// 起点很短：手机在中继上看到的"宿主离线"，多半是宿主刚好在这一两秒里
+	// 被中继换掉连接；等到第一秒再去敲门，用户已经先看到了错误。
+	// 上限 15 秒：中继重启通常十几秒内恢复，再慢也不该让宿主频繁重试。
+	relayInitialBackoff = 250 * time.Millisecond
+	relayMaxBackoff     = 15 * time.Second
 	// relayStreamHandshakeTimeout 是一条流内 TLS 握手的上限。握手迟迟不完成
 	// 的流直接放弃，免得半个连接长期占用一条中继流。
 	relayStreamHandshakeTimeout = 15 * time.Second

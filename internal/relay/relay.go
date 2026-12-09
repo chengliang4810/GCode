@@ -17,6 +17,14 @@ import (
 // without turning the relay into a chatty process.
 const pingInterval = 30 * time.Second
 
+// pongTimeout is how long the relay waits for the pong that answers its ping.
+// A phone that vanished behind a dead NAT mapping keeps its socket on the
+// relay's side: writes still succeed into the kernel buffer while nothing
+// reads the other end. Without this watch the stale stream stays registered
+// until a write finally fails, and through a relay its slots are the ones a
+// reconnecting phone needs. Two missed pings are a dead peer.
+const pongTimeout = 2 * pingInterval
+
 // Limits are the relay's per-process ceilings. The zero value is not usable:
 // call DefaultLimits and override only what a test needs to shrink.
 type Limits struct {
@@ -99,6 +107,9 @@ type peer struct {
 	// closing is set before the closing frame is queued, so a late send cannot
 	// slip a payload in behind the close.
 	closing atomic.Bool
+	// started is when this peer began; a pong before the first ping is not
+	// possible, so the watch is measured from here.
+	started time.Time
 	once    sync.Once
 	// done closes when close is requested; finished when the writer has written
 	// everything and exited. The two are separate so a caller can wait for the
@@ -118,7 +129,20 @@ func newPeer(hub *Hub, id, role, hostID string, conn *wsConn, limits Limits) *pe
 		drained:  make(chan struct{}, 1),
 		done:     make(chan struct{}),
 		finished: make(chan struct{}),
+		started:  time.Now(),
 	}
+}
+
+// silent reports whether the peer has missed every ping long enough to be
+// called gone. The clock starts at registration: the first ping leaves after
+// one interval and its answer is due by the second, which is the same point a
+// healthy peer would have answered twice.
+func (p *peer) silent() bool {
+	last := p.conn.PongAt()
+	if last.IsZero() {
+		last = p.started
+	}
+	return time.Since(last) > pongTimeout
 }
 
 // run is the single writer for this peer. It drains the queue and keeps the
@@ -146,6 +170,13 @@ func (p *peer) run() {
 				return
 			}
 		case <-ticker.C:
+			if p.silent() {
+				// The peer answered no ping since the previous one. A close
+				// frame would only queue bytes nobody reads, so the socket
+				// goes first and the registration is cleaned up behind it.
+				_ = p.conn.Close()
+				return
+			}
 			if err := p.conn.WriteMessage(opPing, nil); err != nil {
 				_ = p.conn.WriteClose(closeGoingAway, "keepalive failed")
 				return
@@ -161,10 +192,12 @@ func (p *peer) send(opcode byte, payload []byte) bool {
 }
 
 // forwardToClient gives the client writer a brief chance to drain a burst from
-// the host. The queue limits still apply, and a stalled client has only a
-// short window to make room before the relay closes its stream.
+// the host. The queue limits still apply, and a stalled client has a short
+// window to make room before its stream is cut off. The window is wide enough
+// for a slow phone on a weak link to accept one more object: a burst that is
+// already in flight should not end the stream that is still delivering it.
 func (p *peer) forwardToClient(payload []byte) bool {
-	return p.sendWithin(opBinary, payload, 100*time.Millisecond)
+	return p.sendWithin(opBinary, payload, time.Second)
 }
 
 func (p *peer) sendWithin(opcode byte, payload []byte, wait time.Duration) bool {

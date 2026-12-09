@@ -284,13 +284,16 @@ func TestTunnelTLSConfigUsesTheSelfSignedCertificate(t *testing.T) {
 	}
 }
 
-// 重连退避必须收敛到 30 秒，且每次翻倍。
+// 重连退避必须收敛到 15 秒，且每次翻倍。
 func TestRelayBackoffDoublesUpToTheCeiling(t *testing.T) {
 	backoff := relayInitialBackoff
-	if backoff != time.Second {
-		t.Fatalf("initial backoff = %s, want 1s", backoff)
+	if backoff != 250*time.Millisecond {
+		t.Fatalf("initial backoff = %s, want 250ms", backoff)
 	}
-	for _, want := range []time.Duration{2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second, 30 * time.Second, 30 * time.Second} {
+	for _, want := range []time.Duration{
+		500 * time.Millisecond, time.Second, 2 * time.Second, 4 * time.Second,
+		8 * time.Second, 15 * time.Second, 15 * time.Second,
+	} {
 		backoff = nextRelayBackoff(backoff)
 		if backoff != want {
 			t.Fatalf("next backoff = %s, want %s", backoff, want)

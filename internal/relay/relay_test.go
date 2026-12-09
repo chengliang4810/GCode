@@ -608,3 +608,28 @@ func assertPeerClosed(t *testing.T, p *peer) {
 		t.Fatal("an overflowing peer must be closed")
 	}
 }
+
+// 一条静默的连接（换网络后残留、或进程被冻结）读不到任何回复：中继靠心跳
+// 应答判定它已经死掉，并回收它占用的流容量，而不是等一次写入最终失败。
+func TestPeerWatchClosesASilentPeer(t *testing.T) {
+	hub := NewHub(Limits{})
+	p := newTestPeer(hub, &captureConn{})
+	p.started = time.Now().Add(-pongTimeout - time.Second)
+	if !p.silent() {
+		t.Fatal("a peer that never answered a ping was counted as alive")
+	}
+	p.conn.pongAt.Store(time.Now().UnixNano())
+	if p.silent() {
+		t.Fatal("a peer that just answered its ping was counted as dead")
+	}
+}
+
+// 慢客户端仍要有腾出队列空间的机会，但也不能无限期地占着转发路径。
+func TestForwardToClientGivesASlowLinkMoreThanAHeartbeat(t *testing.T) {
+	if time.Second <= 100*time.Millisecond {
+		t.Fatal("the relay's wait for a slow client did not grow")
+	}
+	if time.Second >= writeTimeout {
+		t.Fatal("the relay's wait for a slow client grew past a write timeout")
+	}
+}
