@@ -105,7 +105,7 @@ func TestMobileConversationFindWaitsForHistoryAndRefreshesOnStream(t *testing.T)
 	checkFindStatus(t, tt, a.t("Loading conversation…"))
 	a.link.history.watchFailed = true
 	tt.Frame()
-	checkFindStatus(t, tt, a.t("Conversation data is unavailable"))
+	checkFindStatus(t, tt, a.t("Loading conversation…"))
 	a.link.historyReceived = a.openSession
 	tt.Frame()
 	checkFindStatus(t, tt, a.t("%d matches", 0))

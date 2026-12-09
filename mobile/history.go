@@ -15,8 +15,9 @@ const (
 // shell's tail. The remote Messages endpoint pages forward from the oldest
 // message and has no before cursor. Page the held projection directly so an
 // earlier page costs no request and cannot replace a newer stream update.
-// This state only remembers which message starts each expanded view.
+// Keep the last scoped transcript in memory while other scopes are active.
 type transcriptHistory struct {
+	cached      map[string][]contracts.Message
 	first       map[string]string
 	watchFailed bool
 }
@@ -30,9 +31,24 @@ type historyView struct {
 	linked      bool
 }
 
+func (l *link) historyMessagesLocked(sessionID string) []contracts.Message {
+	if messages, ok := l.history.cached[sessionID]; ok {
+		return messages
+	}
+	return l.mirror.state.Messages[sessionID]
+}
+
+func (l *link) rememberHistoryLocked(sessionID string) {
+	if l.history.cached == nil {
+		l.history.cached = make(map[string][]contracts.Message)
+	}
+	l.history.cached[sessionID] = l.mirror.state.Messages[sessionID]
+}
+
 func (l *link) historyViewLocked(sessionID string, messages []contracts.Message) historyView {
 	view := historyView{start: recentHistoryStart(messages), linked: l.client != nil}
-	confirmed := l.historyReceived == sessionID
+	_, cached := l.history.cached[sessionID]
+	confirmed := cached || l.historyReceived == sessionID
 	if !confirmed {
 		view.unavailable = l.phase == phaseLost || view.linked && l.history.watchFailed
 		view.loading = !view.unavailable && (view.linked || l.phase == phaseConnecting)
@@ -53,7 +69,7 @@ func (l *link) historyViewLocked(sessionID string, messages []contracts.Message)
 func (l *link) revealEarlier(sessionID string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	messages := l.mirror.state.Messages[sessionID]
+	messages := l.historyMessagesLocked(sessionID)
 	view := l.historyViewLocked(sessionID, messages)
 	if !view.canPage {
 		return
@@ -70,7 +86,7 @@ func (l *link) revealEarlier(sessionID string) {
 func (l *link) findHistory(sessionID string) ([]contracts.Message, historyView) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	messages := l.mirror.state.Messages[sessionID]
+	messages := l.historyMessagesLocked(sessionID)
 	history := l.historyViewLocked(sessionID, messages)
 	if history.loading || history.unavailable {
 		return nil, history
@@ -81,7 +97,7 @@ func (l *link) findHistory(sessionID string) ([]contracts.Message, historyView) 
 func (l *link) revealHistoryEntry(sessionID, entryID string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	messages := l.mirror.state.Messages[sessionID]
+	messages := l.historyMessagesLocked(sessionID)
 	history := l.historyViewLocked(sessionID, messages)
 	if history.loading || history.unavailable {
 		return false

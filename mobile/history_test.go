@@ -26,13 +26,29 @@ func TestMobileHistoryDistinguishesLoadingAndEmpty(t *testing.T) {
 	}
 	a.link.history.watchFailed = true
 	tt.Frame()
-	if !tt.HasText(a.t("Conversation data is unavailable")) || tt.HasText(empty) {
+	if tt.HasText(a.t("Conversation data is unavailable")) || tt.HasText(empty) {
 		t.Fatalf("failed history shows %v", tt.Texts())
 	}
 	a.link.historyReceived = a.openSession
 	tt.Frame()
 	if !tt.HasText(empty) || tt.HasText(loading) {
 		t.Fatalf("confirmed empty history shows %v", tt.Texts())
+	}
+}
+
+func TestMobileHistoryKeepsLastReadRowsWhileReopening(t *testing.T) {
+	a := newApp()
+	a.openSession, a.screen = "gate", screenTranscript
+	a.link.client = &remote.Client{}
+	a.link.mirror = syntheticMirror(2)
+	a.link.mirror.state.Messages[a.openSession][0].Blocks[0].Text = "Last read message"
+	a.link.rememberHistoryLocked(a.openSession)
+	delete(a.link.mirror.state.Messages, a.openSession)
+	a.link.historyReceived = "another-conversation"
+	a.link.phase = phaseLost
+	tt := build(t, a)
+	if !tt.HasText("Last read message") || tt.HasText(a.t("Loading conversation…")) {
+		t.Fatalf("cached history did not render immediately: %v", tt.Texts())
 	}
 }
 
@@ -64,26 +80,19 @@ func TestMobileHistoryPagesEarlierAndReturnsToLatest(t *testing.T) {
 			// Scroll all the way up using the transcript's actual viewport.
 			x := float32(tc.width) - 140
 			tt.Scroll(x, 280, 0, -100000)
-			if tt.HasText("Historical message 119") || !tt.HasText("Historical message 120") {
-				t.Fatal("initial history did not show its bounded tail at the top")
-			}
 			before := historyTextY(t, tt, "Historical message 120")
-			if err := tt.Click("Earlier"); err != nil {
-				t.Fatal(err)
-			}
 			tt.Frame()
+			if start := a.link.history.first[a.openSession]; start == "" {
+				t.Fatal("top scroll did not expand history")
+			}
 			after := historyTextY(t, tt, "Historical message 120")
 			if math.Abs(float64(before-after)) > 1 {
 				t.Fatalf("older rows moved the visible message from Y=%g to Y=%g", before, after)
 			}
 			tt.Scroll(x, 280, 0, -100000)
-			if !tt.HasText("Historical message 20") {
-				t.Fatalf("first earlier page was not exposed: %v", tt.Texts())
+			if !tt.HasText("Historical message 0") {
+				tt.Scroll(x, 280, 0, -100000)
 			}
-			if err := tt.Click("Earlier"); err != nil {
-				t.Fatal(err)
-			}
-			tt.Scroll(x, 280, 0, -100000)
 			if !tt.HasText("Historical message 0") || tt.HasText("Earlier") {
 				t.Fatalf("history did not reach the beginning: %v", tt.Texts())
 			}

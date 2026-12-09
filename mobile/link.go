@@ -162,7 +162,7 @@ func (l *link) transcriptViewState(sessionID string, compact bool, language stri
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	state := l.mirror.state
-	messages := state.Messages[sessionID]
+	messages := l.historyMessagesLocked(sessionID)
 	history := l.historyViewLocked(sessionID, messages)
 	rows := transcriptWindowRows(messages[history.start:], compact)
 	status := conversationStatusOf(state, sessionID)
@@ -440,6 +440,7 @@ func (l *link) subscribe(sessionID string, version uint64, initial context.Conte
 	l.stream = cancel
 	l.streamVersion = version
 	l.scope = scope
+	l.historyReceived = ""
 	l.mu.Unlock()
 	if previous != nil {
 		previous()
@@ -734,10 +735,15 @@ func (l *link) read(ctx context.Context, events <-chan contracts.Event, version 
 				if restored {
 					l.phase, l.problem = phaseLive, nil
 				}
-				if err == nil && event.Snapshot != nil && !event.MessagesUnchanged && len(l.scope) == 1 &&
-					l.historyReceived != l.scope[0] {
-					l.historyReceived = l.scope[0]
-					changed = true
+				if err == nil && len(l.scope) == 1 {
+					sessionID := l.scope[0]
+					if event.Snapshot != nil && !event.MessagesUnchanged {
+						changed = changed || l.historyReceived != sessionID
+						l.historyReceived = sessionID
+					}
+					if changed && l.historyReceived == sessionID {
+						l.rememberHistoryLocked(sessionID)
+					}
 				}
 				refreshMetrics := err == nil && event.Kind == "run.finished" && len(l.scope) == 1 && event.SessionID == l.scope[0]
 				if changed {

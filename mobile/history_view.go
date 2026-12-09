@@ -96,7 +96,15 @@ func (a *app) transcriptHistoryView(c *ui.Context, k tokens, navigation *convers
 			})
 		})
 		if ready && len(positions) > 0 {
-			a.transcriptHistoryActions(c, k, list, history)
+			if history.canPage && !a.conversationFindOpen() && !list.AtEnd() {
+				first, last := list.Visible()
+				if first == 0 && last >= first {
+					list.HoldPlace()
+					a.link.revealEarlier(a.openSession)
+					c.Invalidate()
+				}
+			}
+			a.transcriptHistoryActions(c, k, list)
 		}
 	})
 	return swipe
@@ -112,10 +120,8 @@ const (
 func (a *app) transcriptHistoryState(c *ui.Context, k tokens, history historyView) {
 	label := "This conversation has no messages yet."
 	switch {
-	case history.loading:
+	case history.loading, history.unavailable:
 		label = "Loading conversation…"
-	case history.unavailable:
-		label = "Conversation data is unavailable"
 	}
 	ui.Text(c, a.t(label)).FontSize(k.Body).TextColor(k.Muted)
 	if history.canRetry {
@@ -126,17 +132,10 @@ func (a *app) transcriptHistoryState(c *ui.Context, k tokens, history historyVie
 	}
 }
 
-func (a *app) transcriptHistoryActions(c *ui.Context, k tokens, list *ui.ListState, history historyView) {
+func (a *app) transcriptHistoryActions(c *ui.Context, k tokens, list *ui.ListState) {
 	first, last := list.Visible()
 	if last < first {
 		return
-	}
-	if history.canPage && first < 5 {
-		actionButton(c.Key("history-earlier"), k, actionOptions{Label: a.t("Earlier")}).
-			Absolute().Left(k.TranscriptInset).Bottom(k.Gap).OnClick(func() {
-			list.HoldPlace()
-			a.link.revealEarlier(a.openSession)
-		})
 	}
 	if !list.AtEnd() {
 		barIconBase(c.Key("history-latest"), k, "arrow-down", a.t("Back to latest"), false).

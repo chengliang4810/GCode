@@ -70,7 +70,7 @@ func (a *app) conversationFindBar(c *ui.Context, k tokens) {
 				status = a.t("Loading conversation…")
 			case history.unavailable:
 				find.refresh(nil, "")
-				status = a.t("Conversation data is unavailable")
+				status = a.t("Loading conversation…")
 			default:
 				find.refresh(messages, strings.ToLower(strings.TrimSpace(find.query)))
 				if index := slices.Index(find.matches, find.selected); index >= 0 {
