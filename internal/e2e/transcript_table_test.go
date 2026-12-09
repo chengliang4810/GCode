@@ -80,6 +80,23 @@ func TestDesktopLocalMarkdownTables(t *testing.T) {
 			firstID := focusTableActions(app, tables[0])
 			app.capture("inline-table-keyboard-actions")
 			tabToTablePreview(app, firstID)
+			for _, target := range []string{"table-export:" + firstID, "table-add:" + firstID, tables[0]} {
+				if err := app.client.call("input", map[string]any{"events": []map[string]any{{"type": "key", "key": "Shift+Tab"}}}, nil); err != nil {
+					t.Fatal(err)
+				}
+				app.await("reverse focus to "+target, func() error {
+					tree, err := app.client.tree()
+					if err != nil {
+						return err
+					}
+					node, err := tree.findKey(target)
+					if err != nil || tree.Focus != node.ID {
+						return fmt.Errorf("focus %q, expected %s: %v", tree.Focus, target, err)
+					}
+					return nil
+				})
+			}
+			tabToTablePreview(app, firstID)
 			if err := app.client.call("input", map[string]any{"events": []map[string]any{{"type": "key", "key": "Enter"}}}, nil); err != nil {
 				t.Fatal(err)
 			}
@@ -266,20 +283,31 @@ func focusTableActions(app *nativeApp, key string) string {
 
 func tabToTablePreview(app *nativeApp, id string) {
 	app.t.Helper()
-	for range 12 {
+	var focusTrace []string
+	const maxTabs = 3
+	for step := 0; step <= maxTabs; step++ {
 		tree, err := app.client.tree()
 		if err != nil {
 			app.t.Fatal(err)
+		}
+		for _, node := range tree.Nodes {
+			if node.ID == tree.Focus {
+				focusTrace = append(focusTrace, string(node.Key))
+				break
+			}
 		}
 		preview, err := tree.findKey("table-preview:" + id)
 		if err == nil && tree.Focus == preview.ID {
 			return
 		}
+		if step == maxTabs {
+			break
+		}
 		if err := app.client.call("input", map[string]any{"events": []map[string]any{{"type": "key", "key": "Tab"}}}, nil); err != nil {
 			app.t.Fatal(err)
 		}
 	}
-	app.t.Fatal("Tab could not reach the table preview action from its table")
+	app.t.Fatalf("Tab could not reach the table preview action from its table (focus order: %q)", focusTrace)
 }
 
 func scrollTableToolbarIntoView(app *nativeApp, key string) {

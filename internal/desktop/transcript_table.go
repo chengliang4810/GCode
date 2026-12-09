@@ -143,6 +143,8 @@ func (a *App) transcriptTableBlock(c *ui.Context, document *parser.Document, ind
 					a.transcriptTableRows(c, table, widths, true, &state.rows)
 				})
 			})
+			// The overlay lives outside the table's normal tab order.
+			enterActions := root.Focused() && root.Shortcut(0, ui.KeyTab)
 			ui.Overlay(c, func() {
 				actions := ui.Row(c.Key(state.key("table-actions"))).Absolute()
 				if !root.Hovered() && !root.FocusWithin() && !actions.Hovered() && !actions.FocusWithin() && !state.downloadOpen {
@@ -165,7 +167,7 @@ func (a *App) transcriptTableBlock(c *ui.Context, document *parser.Document, ind
 				actions.Right(windowWidth-frameBounds.X-frameBounds.W).
 					AlignItems(ui.Center).Padding(0, 2).Radius(controls.ButtonRadius).
 					Border(controls.BorderWidth, a.palette.Border).Background(a.palette.Card).Children(func() {
-					a.transcriptTableActions(c, table, state, widths, drawWidth)
+					a.transcriptTableActions(c, table, state, widths, drawWidth, root, enterActions)
 				})
 			})
 			a.tableEdgeShadows(frame, state.scroll.X, state.scroll.MaxX)
@@ -378,7 +380,7 @@ func drawTranscriptTableRow(c *ui.Context, cells []transcriptTableCell, widths [
 	return row
 }
 
-func (a *App) transcriptTableActions(c *ui.Context, table transcriptTableData, state *transcriptTableState, widths []float32, width float32) {
+func (a *App) transcriptTableActions(c *ui.Context, table transcriptTableData, state *transcriptTableState, widths []float32, width float32, root ui.Element, enterActions bool) {
 	const add, download, expand = "Add table to conversation", "Download", "Zoom in"
 	controls := design.Controls()
 	required := float32(6) // Group border and padding.
@@ -394,7 +396,13 @@ func (a *App) transcriptTableActions(c *ui.Context, table transcriptTableData, s
 		return buttonWithIcon(c.Key(state.key(key)), label, glyph, designsystem.ButtonPlain)
 	}
 	session := a.linkSource
-	button("table-add", "plus", add).OnClick(func() {
+	addButton := button("table-add", "plus", add)
+	if enterActions {
+		addButton.Focus()
+	} else if addButton.Focused() && addButton.Shortcut(ui.Shift, ui.KeyTab) {
+		root.Focus()
+	}
+	addButton.OnClick(func() {
 		a.addTranscriptTableToDraft(session, table.markdownText())
 	})
 	image := transcriptTableImage{
