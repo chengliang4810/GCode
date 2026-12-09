@@ -279,11 +279,20 @@ func TestMobileDevicesKeepIndependentBindingsAndRestoreSelection(t *testing.T) {
 	if phone.deviceAddress != first || phone.openSession != firstOnly || phone.home.jump != (homeTarget{}) {
 		t.Fatalf("home row did not open the owning session: selected=%v session=%v jump pending=%v notice=%q", phone.deviceAddress == first, phone.openSession == firstOnly, phone.home.jump != (homeTarget{}), phone.notice)
 	}
+	phone.selectDevice(second)
 	phone.link.stop()
 
 	reopened := newApp()
 	t.Cleanup(func() { reopened.link.stop() })
+	target, ok := parseNotificationID(notificationID(first, runNotice{sessionID: firstOnly, kind: noticeCompleted}))
+	if !ok {
+		t.Fatal("invalid notification route")
+	}
+	reopened.notifications.pendingOpen = &target
 	reopened.startDevices()
+	if reopened.openSession != firstOnly || reopened.notifications.pendingOpen != nil {
+		t.Fatal("cold notification click did not open the conversation on its owning device")
+	}
 	if !reopened.link.connected() || reopened.deviceLabel() != "Dev workstation" {
 		t.Fatalf("restart: selected %q, notice %q", reopened.deviceLabel(), reopened.notice)
 	}

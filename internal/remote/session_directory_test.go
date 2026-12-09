@@ -3,6 +3,7 @@ package remote
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -99,6 +100,10 @@ func TestRemoteSessionDirectoryChecksDeviceScopeAndUsesSessionCWD(t *testing.T) 
 	if err != nil || preview.Content != content {
 		t.Fatalf("session file = %+v, %v", preview, err)
 	}
+	var streamed bytes.Buffer
+	if err := client.CopySessionFile(t.Context(), filesRequest, &streamed); err != nil || streamed.String() != content {
+		t.Fatalf("session stream = %q, %v", streamed.String(), err)
+	}
 	for _, invalid := range []string{"..", `..\external.txt`, filepath.ToSlash(external)} {
 		filesRequest.Path = invalid
 		if _, err := client.ListSessionDirectory(t.Context(), filesRequest); err == nil {
@@ -106,6 +111,9 @@ func TestRemoteSessionDirectoryChecksDeviceScopeAndUsesSessionCWD(t *testing.T) 
 		}
 		if _, err := client.PreviewSessionFile(t.Context(), filesRequest); err == nil {
 			t.Fatalf("session preview accepted %q", invalid)
+		}
+		if err := client.CopySessionFile(t.Context(), filesRequest, io.Discard); err == nil {
+			t.Fatalf("session stream accepted %q", invalid)
 		}
 	}
 	if err := os.Symlink(outside, filepath.Join(session.CWD, "escape")); err == nil {

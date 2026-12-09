@@ -120,27 +120,28 @@ func (a *app) phoneUpdateRows(c *ui.Context, k tokens) {
 	}
 
 	text := updater.LocalizedStrings(a.language)
-	role, tone := ui.RoleStatus, k.Muted
+	role := ui.RoleStatus
 	var message string
+	var progress statusIndicator
 	switch {
 	case u.checking:
-		message = text.Checking
+		progress = statusIndicator{text.Checking, statusPending}
 	case u.working && u.ready:
-		message = a.t("Opening installer…")
+		progress = statusIndicator{a.t("Opening installer…"), statusPending}
 	case u.working:
-		message = a.t("Downloading…")
+		progress = statusIndicator{a.t("Downloading…"), statusPending}
 	case u.downloadErr != nil:
-		message, role, tone = a.t("Could not download or verify the update. Try again."), ui.RoleAlert, k.Danger
+		message, role = a.t("Could not download or verify the update. Try again."), ui.RoleAlert
 	case errors.Is(u.installErr, mobileupdate.ErrInstallPermission):
-		message, role, tone = a.t("Allow GCode to install apps, then try again."), ui.RoleAlert, k.Danger
+		message, role = a.t("Allow GCode to install apps, then try again."), ui.RoleAlert
 	case u.installErr != nil:
-		message, role, tone = a.t("Could not open the installer. Try again."), ui.RoleAlert, k.Danger
+		message, role = a.t("Could not open the installer. Try again."), ui.RoleAlert
 	case u.ready:
 		message = a.t("Update downloaded.")
 	case u.check == nil:
 		message = text.DevelopmentBuild
 	case u.err != nil:
-		message, role, tone = text.CheckError, ui.RoleAlert, k.Danger
+		message, role = text.CheckError, ui.RoleAlert
 	case u.release.version == "":
 		message = text.UpToDate
 	case u.release.downloadURL == "":
@@ -148,7 +149,14 @@ func (a *app) phoneUpdateRows(c *ui.Context, k tokens) {
 	default:
 		message = fmt.Sprintf(text.Available, "GCode")
 	}
-	cardNote(c.Key("update-status"), k, message, tone).Role(role).Label(message)
+	switch {
+	case progress.label != "":
+		cardStatus(c.Key("update-status"), k, progress)
+	case role == ui.RoleAlert:
+		cardError(c.Key("update-status"), k, message)
+	default:
+		cardNote(c.Key("update-status"), k, message, k.Muted).Role(role).Label(message)
+	}
 
 	services, release := c.Services(), u.release
 	if release.downloadURL != "" && u.download != nil {

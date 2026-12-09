@@ -18,7 +18,7 @@ type deviceNavigation struct {
 
 type conversationNavigation struct {
 	draft              string
-	scroll             ui.ScrollState
+	historyList        ui.ListState // Keeps the visible row and its inset across mounts.
 	attachments        []contracts.Attachment
 	pickingAttachments bool
 	sendingAttachments bool

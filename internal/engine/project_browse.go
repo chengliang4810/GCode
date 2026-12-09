@@ -186,31 +186,70 @@ var _ contracts.ProjectFileDownloadService = (*Engine)(nil)
 
 func (e *Engine) ReadProjectFileDownload(ctx context.Context, request contracts.ProjectPathRequest) ([]byte, error) {
 	return runDirectoryQuery(ctx, &hostDirectoryBrowser, "", func(ctx context.Context) ([]byte, error) {
-		root, _, err := e.browseWorkspaceRoot(ctx, workspaceBrowseRequest{projectID: request.ProjectID})
+		file, size, err := e.openWorkspaceDownload(ctx, workspaceBrowseRequest{projectID: request.ProjectID, path: request.Path})
 		if err != nil {
 			return nil, err
 		}
-		defer root.Close()
-		name := request.Path
-		if filepath.IsAbs(name) {
-			name, err = filepath.Rel(root.Name(), name)
-			if err != nil {
-				return nil, err
-			}
-		}
-		name, err = workspaceRelativePath(name)
-		if err != nil {
-			return nil, err
-		}
-		parent, base, err := workspaceDownloadParent(root, name)
-		if err != nil {
-			return nil, err
-		}
-		if parent != root {
-			defer parent.Close()
-		}
-		return e.readWorkspaceFile(ctx, parent, base, contracts.ProjectFileDownloadLimit)
+		defer file.Close()
+		return readBoundedWorkspaceFile(ctx, file, size, contracts.ProjectFileDownloadLimit)
 	})
+}
+
+var _ contracts.WorkspaceFileStreamService = (*Engine)(nil)
+
+func (e *Engine) OpenProjectFile(ctx context.Context, request contracts.ProjectPathRequest) (io.ReadCloser, int64, error) {
+	return e.openWorkspaceStream(ctx, workspaceBrowseRequest{projectID: request.ProjectID, path: request.Path})
+}
+
+func (e *Engine) OpenSessionFile(ctx context.Context, request contracts.SessionPathRequest) (io.ReadCloser, int64, error) {
+	return e.openWorkspaceStream(ctx, workspaceBrowseRequest{sessionID: request.SessionID, path: request.Path})
+}
+
+func (e *Engine) openWorkspaceStream(ctx context.Context, request workspaceBrowseRequest) (io.ReadCloser, int64, error) {
+	type openedFile struct {
+		file *os.File
+		size int64
+	}
+	result, err := runDirectoryQuery(ctx, &hostDirectoryBrowser, "", func(ctx context.Context) (openedFile, error) {
+		file, size, err := e.openWorkspaceDownload(ctx, request)
+		return openedFile{file: file, size: size}, err
+	}, func(result openedFile) {
+		if result.file != nil {
+			result.file.Close()
+		}
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	return result.file, result.size, nil
+}
+
+func (e *Engine) openWorkspaceDownload(ctx context.Context, request workspaceBrowseRequest) (*os.File, int64, error) {
+	root, _, err := e.browseWorkspaceRoot(ctx, request)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer root.Close()
+	name := request.path
+	if request.sessionID == "" && filepath.IsAbs(name) {
+		name, err = filepath.Rel(root.Name(), name)
+		if err != nil {
+			return nil, 0, err
+		}
+		name = filepath.ToSlash(name)
+	}
+	name, err = workspaceRelativePath(name)
+	if err != nil {
+		return nil, 0, err
+	}
+	parent, base, err := workspaceDownloadParent(root, name)
+	if err != nil {
+		return nil, 0, err
+	}
+	if parent != root {
+		defer parent.Close()
+	}
+	return e.openWorkspaceFile(parent, base)
 }
 
 // Walk real directories so an alias cannot expose excluded Git metadata.
@@ -251,33 +290,22 @@ func openWorkspaceDownloadDirectory(parent *os.Root, name string) (*os.Root, err
 }
 
 func (e *Engine) readWorkspacePreview(ctx context.Context, root *os.Root, name string) (contracts.ProjectFilePreview, error) {
-	data, err := e.readWorkspaceFile(ctx, root, name, workspacePreviewLimit)
+	file, size, err := e.openWorkspaceFile(root, name)
+	if err != nil {
+		return contracts.ProjectFilePreview{}, err
+	}
+	defer file.Close()
+	data, err := readBoundedWorkspaceFile(ctx, file, size, workspacePreviewLimit)
+	if errors.Is(err, errWorkspaceFileTooLarge) {
+		return contracts.ProjectFilePreview{Unavailable: true}, nil
+	}
 	if err != nil {
 		return contracts.ProjectFilePreview{}, err
 	}
 	if filepreview.External(name, data) || !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
-		return contracts.ProjectFilePreview{}, errors.New("only UTF-8 text files can be previewed")
+		return contracts.ProjectFilePreview{Unavailable: true}, nil
 	}
 	return contracts.ProjectFilePreview{Content: string(data)}, nil
-}
-
-func (e *Engine) readWorkspaceFile(ctx context.Context, root *os.Root, name string, limit int64) ([]byte, error) {
-	file, size, err := e.openWorkspaceFile(root, name)
-	if err != nil {
-		return nil, err
-	}
-	defer file.Close()
-	if size > limit {
-		return nil, errors.New("workspace file exceeds the size limit")
-	}
-	data, err := io.ReadAll(io.LimitReader(linkedContextReader{ctx: ctx, reader: file}, limit+1))
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(data)) > limit {
-		return nil, errors.New("workspace file exceeds the size limit")
-	}
-	return data, nil
 }
 
 func (e *Engine) openWorkspaceFile(root *os.Root, name string) (*os.File, int64, error) {
@@ -311,6 +339,22 @@ func (e *Engine) openWorkspaceFile(root *os.Root, name string) (*os.File, int64,
 	}
 	file.Close()
 	return nil, 0, err
+}
+
+var errWorkspaceFileTooLarge = errors.New("workspace file exceeds the size limit")
+
+func readBoundedWorkspaceFile(ctx context.Context, file io.Reader, size, limit int64) ([]byte, error) {
+	if size > limit {
+		return nil, errWorkspaceFileTooLarge
+	}
+	data, err := io.ReadAll(io.LimitReader(linkedContextReader{ctx: ctx, reader: file}, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limit {
+		return nil, errWorkspaceFileTooLarge
+	}
+	return data, nil
 }
 
 // Compare the opened handle as well as its name, which can be an alias or

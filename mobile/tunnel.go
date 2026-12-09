@@ -136,7 +136,7 @@ func describeRelayRefusal(err error) error {
 	case relay.CodeUnknownHost:
 		return errors.New("this relay does not serve that host id: check the #host-id part of the address")
 	case relay.CodeTooManyStreams:
-		return errors.New("the host already has as many connected phones as it accepts: close one and try again")
+		return fail("This device has reached its relay connection limit. Wait a moment and try again.")
 	case relay.CodeTooManyPairs:
 		return errors.New("Another pairing attempt is already running for this host, or this phone tried too often: wait a minute and try again.")
 	case relay.CodeScopeDenied:

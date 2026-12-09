@@ -53,16 +53,14 @@ func TestTranscriptActivityIndicatorAnimatesWithoutRelayout(t *testing.T) {
 			if !ok {
 				t.Fatalf("missing live activity header: %v", tt.Texts())
 			}
-			captionBounds, ok := tt.Find(caption)
-			if !ok {
-				t.Fatalf("missing working caption: %v", tt.Texts())
+			if _, visible := tt.Find(caption); !visible {
+				t.Fatalf("missing visible activity caption: %v", tt.Texts())
 			}
 			elapsedBounds, ok := tt.Find("0s")
 			if !ok {
 				t.Fatalf("missing initial duration: %v", tt.Texts())
 			}
 			before := activityIndicatorPixels(tt, header.Bounds)
-			captionBefore := tt.Image()
 			if !hasActivityIndicatorInk(before) {
 				t.Fatal("the running disclosure has no visible indicator")
 			}
@@ -72,18 +70,12 @@ func TestTranscriptActivityIndicatorAnimatesWithoutRelayout(t *testing.T) {
 			if (before != after) == tc.reduce {
 				t.Fatalf("indicator pixels changed = %v with reduced motion = %v", before != after, tc.reduce)
 			}
-			if changed := activityCaptionChanged(captionBefore, tt.Image(), captionBounds); changed == tc.reduce {
-				t.Fatalf("caption pixels changed = %v with reduced motion = %v", changed, tc.reduce)
-			}
 			if builds != initialBuilds {
 				t.Fatalf("animation rebuilt the transcript %d times", builds-initialBuilds)
 			}
 			tt.Advance(750 * time.Millisecond)
 			if got, found := tt.Find("1s"); !found || got != elapsedBounds {
 				t.Fatalf("duration after one second = %+v, found %v, want %+v", got, found, elapsedBounds)
-			}
-			if got, found := tt.Find(caption); !found || got != captionBounds {
-				t.Fatalf("animation moved the caption: got %+v, want %+v", got, captionBounds)
 			}
 			if got, found := tt.AccessByRole(ui.RoleDisclosure, label); !found || got.Bounds != header.Bounds {
 				t.Fatalf("animation moved the disclosure: got %+v, want %+v", got.Bounds, header.Bounds)
@@ -96,7 +88,7 @@ func TestTranscriptActivityIndicatorAnimatesWithoutRelayout(t *testing.T) {
 			summary := transcript.SummaryLabel(a.language, contracts.SummarizeActivity(blocks))
 			settled, ok := tt.AccessByRole(ui.RoleDisclosure, a.t("Activity: ")+summary)
 			summaryBounds, found := tt.Find(summary)
-			if !ok || !found || summaryBounds.X >= captionBounds.X {
+			if !ok || !found || summaryBounds.X >= elapsedBounds.X {
 				t.Fatalf("settled activity retained the indicator slot or lost its summary: %v", tt.Texts())
 			}
 			settledPixels := activityIndicatorPixels(tt, settled.Bounds)
@@ -152,8 +144,10 @@ func TestTranscriptActivityStaysBeforeLaterUserMessage(t *testing.T) {
 	a := newApp()
 	a.language, a.screen, a.openSession = i18n.English, screenTranscript, "s1"
 	a.link.mirror.state = contracts.Snapshot{
-		Sessions: []contracts.Session{{ID: "s1", Title: "Build"}},
-		Runs:     []contracts.Run{{ID: "turn", SessionID: "s1", Status: contracts.RunStatusRunning}},
+		Sessions: []contracts.Session{{ID: "s1", Title: "Build", Goal: &contracts.SessionGoal{
+			ID: "goal", Status: contracts.GoalActive, Objective: "Ship the build",
+		}}},
+		Runs: []contracts.Run{{ID: "turn", SessionID: "s1", Status: contracts.RunStatusRunning}},
 		Messages: map[string][]contracts.Message{"s1": {
 			{ID: "old-reply", Role: "assistant", TurnID: "old-turn", Blocks: []contracts.Block{
 				{ID: "old-todos", Kind: "todo", Todos: []contracts.Todo{{Text: "Old task"}, {Text: "Another old task"}}},
@@ -175,12 +169,18 @@ func TestTranscriptActivityStaysBeforeLaterUserMessage(t *testing.T) {
 	if _, ok := tt.AccessByRole(ui.RoleDisclosure, a.t("Todo")+": 0/2"); ok {
 		t.Fatal("historical todo list is visible")
 	}
-	prompt, promptOK := tt.AccessByRole(ui.RoleDisclosure, a.t("Todo")+": 0/1")
-	if !headerOK || !beforeOK || !afterOK || !promptOK {
-		t.Fatalf("missing transcript rows: %v", tt.Texts())
+	todoLabel := a.t("Todo") + ": 0/1 · Check tests"
+	todo, todoOK := tt.AccessByRole(ui.RoleDisclosure, todoLabel)
+	goal, goalOK := tt.AccessByRole(ui.RoleDisclosure, a.t("Active goal")+": Ship the build")
+	input, inputOK := tt.AccessByRole(ui.RoleTextField, a.t("Message the host"))
+	if !headerOK || !beforeOK || !afterOK || !todoOK || !goalOK || !inputOK {
+		t.Fatalf("missing conversation rows: %v", tt.Texts())
 	}
-	if !(before.Y < header.Bounds.Y && header.Bounds.Y < prompt.Bounds.Y && prompt.Bounds.Y < after.Y) {
-		t.Fatalf("want narration, activity, prompts, then steering; y = %g, %g, %g, %g",
-			before.Y, header.Bounds.Y, prompt.Bounds.Y, after.Y)
+	if !(before.Y < header.Bounds.Y && header.Bounds.Y < after.Y && after.Y < todo.Bounds.Y && todo.Bounds.Y < goal.Bounds.Y && goal.Bounds.Y < input.Bounds.Y) {
+		t.Fatal("want narration, activity, steering, todo, goal, then composer")
+	}
+	clickTranscriptDisclosure(t, tt, todoLabel)
+	if node, ok := tt.AccessByRole(ui.RoleDisclosure, todoLabel); !ok || !node.Expanded {
+		t.Fatal("todo list did not expand")
 	}
 }

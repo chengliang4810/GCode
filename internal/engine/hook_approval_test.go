@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -14,6 +17,7 @@ import (
 	"gcode/internal/agent"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	"gcode/internal/remote"
 )
 
 // hookApprovalAsker answers every permission question with the same scripted
@@ -331,6 +335,7 @@ func TestHookApprovalFingerprintsBeforeRedaction(t *testing.T) {
 // real run asks once, the session grant is reused for the identical operation, and a
 // deleted session loses the grant.
 func TestHookApprovalSessionGrantSkipsTheNextQuestion(t *testing.T) {
+	denyOnPhone := os.Getenv("GCODE_HOOK_TEST_PHONE") != "" && os.Getenv("GCODE_HOOK_TEST_DENY") == "1"
 	var requests atomic.Int32
 	core, workspace := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = subagentRequest(t, r)
@@ -338,6 +343,10 @@ func TestHookApprovalSessionGrantSkipsTheNextQuestion(t *testing.T) {
 		case 1:
 			goalResponse(w, model.Chat, "", &model.Call{ID: "first", Name: "Write", Arguments: `{"file_path":"proof.txt","content":"first"}`}, true)
 		case 2:
+			if denyOnPhone {
+				goalResponse(w, model.Chat, "Finished.", nil, true)
+				return
+			}
 			goalResponse(w, model.Chat, "", &model.Call{ID: "second", Name: "Write", Arguments: `{"file_path":"proof.txt","content":"first"}`}, true)
 		default:
 			goalResponse(w, model.Chat, "Finished.", nil, true)
@@ -379,11 +388,92 @@ func TestHookApprovalSessionGrantSkipsTheNextQuestion(t *testing.T) {
 	if !strings.Contains(disclosed, filepath.Join(workspace, "proof.txt")) || !strings.Contains(disclosed, "Creates a new file") {
 		t.Fatalf("permission page hid the target: %s", disclosed)
 	}
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "request.answer", ID: question.ID,
+	devices, err := remote.OpenDevices(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler, err := (remote.Server{Core: core, Devices: devices, Meta: remote.HostMeta{ID: strings.Repeat("a", 64), Name: "Hook test"}}).Handler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := httptest.NewServer(handler)
+	defer func() {
+		host.CloseClientConnections()
+		host.Close()
+	}()
+	pair := func(name string) *remote.Client {
+		t.Helper()
+		client, err := remote.NewPairingClient(host.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = client.Close() })
+		code, _, err := devices.IssueCode()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := client.Pair(t.Context(), code, name); err != nil {
+			t.Fatal(err)
+		}
+		return client
+	}
+	observer := pair("Observer")
+	phone := os.Getenv("GCODE_HOOK_TEST_PHONE")
+	wait := 5 * time.Second
+	if phone != "" {
+		wait = 2 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), wait)
+	defer cancel()
+	events, err := observer.Subscribe(ctx, sessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if phone != "" {
+		endpoint := "tcp:" + host.URL[strings.LastIndex(host.URL, ":")+1:]
+		adb := func(args ...string) error {
+			return exec.CommandContext(ctx, "adb", append([]string{"-s", phone}, args...)...).Run()
+		}
+		if err := adb("reverse", "--no-rebind", endpoint, endpoint); err != nil {
+			t.Fatalf("map phone loopback: %v", err)
+		}
+		defer func() { _ = exec.Command("adb", "-s", phone, "reverse", "--remove", endpoint).Run() }()
+		code, _, err := devices.IssueCode()
+		if err != nil {
+			t.Fatal(err)
+		}
+		link := "gcode://connect?" + (url.Values{"host": {host.URL}, "code": {code}, "name": {"Hook test"}}).Encode()
+		if err := adb("shell", "am start -a android.intent.action.VIEW -d '"+link+"' dev.gcode.mobile"); err != nil {
+			t.Fatalf("open phone pairing screen: %v", err)
+		}
+	} else if err := pair("Operator").Execute(t.Context(), contracts.Command{Kind: "request.answer", SessionID: sessionID, ID: question.ID,
 		QuestionAnswers: []contracts.QuestionAnswer{{Options: []string{hookPermissionAllowSession}}}}); err != nil {
 		t.Fatal(err)
 	}
+	finished := false
+	for event := range events {
+		if event.Kind == "run.finished" && event.SessionID == sessionID {
+			finished = true
+			break
+		}
+	}
+	if !finished {
+		t.Fatal("observer did not receive the session completion event")
+	}
 	state = waitIdle(t, core, sessionID)
+	observed, err := observer.Snapshot(t.Context(), sessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(observed.Runs) == 0 || observed.Runs[0].Status != "completed" {
+		t.Fatalf("observer did not see completion: %+v", observed.Runs)
+	}
+	if denyOnPhone {
+		if _, err := os.Stat(filepath.Join(workspace, "proof.txt")); !os.IsNotExist(err) || requests.Load() != 2 {
+			t.Fatalf("denied write: file stat=%v, model calls=%d", err, requests.Load())
+		}
+		return
+	}
 	if state.Runs[0].Status != "completed" || requests.Load() != 3 {
 		t.Fatalf("run did not finish after the session grant: requests=%d runs=%+v", requests.Load(), state.Runs)
 	}

@@ -216,16 +216,16 @@ func (a *app) deviceCenter(c *ui.Context, k tokens, fallback string) {
 	deviceButton(c.Key("device-picker"), k, label, a.link.connected(), func() { a.showPanel(panelPick) })
 }
 
-func (a *app) deviceStatus(d pairedDevice) string {
+func (a *app) deviceStatus(d pairedDevice) statusIndicator {
 	switch d.Phase {
 	case phaseLive:
-		return a.t("Online")
+		return statusIndicator{a.t("Online"), statusOnline}
 	case phaseConnecting:
-		return a.t("Connecting…")
+		return statusIndicator{a.t("Connecting…"), statusPending}
 	case phaseLost:
-		return a.t("Disconnected.")
+		return statusIndicator{a.t("Disconnected."), statusProblem}
 	default:
-		return a.t("Not connected.")
+		return statusIndicator{a.t("Not connected."), statusOffline}
 	}
 }
 
@@ -487,7 +487,7 @@ func (a *app) deviceRows(c *ui.Context, k tokens, manage bool) {
 				cardDivider(c, k)
 			}
 			cardRow(c.Key(device.ID), k, cardRowOptions{
-				Glyph: icon("laptop"), Label: device.Name, Subtitle: device.Qualifier, Value: a.deviceStatus(device),
+				Glyph: icon("laptop"), Label: device.Name, Subtitle: device.Qualifier, Status: a.deviceStatus(device),
 				Chevron: manage, Chosen: device.Selected && !manage, Disabled: a.busy,
 				OnClick: func() {
 					if manage {

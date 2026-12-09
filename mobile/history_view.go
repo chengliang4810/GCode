@@ -1,10 +1,6 @@
 package main
 
-import (
-	"math"
-
-	"github.com/egoist/mygo/ui"
-)
+import "github.com/egoist/mygo/ui"
 
 func (a *app) transcriptHistoryView(c *ui.Context, k tokens, navigation *conversationNavigation,
 	rows []transcriptRow, status conversationStatus, history historyView,
@@ -34,7 +30,10 @@ func (a *app) transcriptHistoryView(c *ui.Context, k tokens, navigation *convers
 	}
 	// Keep the saved viewport untouched while only a shell preview is present.
 	ready := !history.loading && !history.unavailable
-	list := ui.Local(pane, ready, func() ui.ListState { return ui.ListState{} })
+	list := &navigation.historyList
+	if !ready {
+		list = ui.Local(pane, ready, func() ui.ListState { return ui.ListState{} })
+	}
 	list.FollowEnd = history.linked
 	list.Key = func(index int) any {
 		if showHistoryState {
@@ -53,9 +52,6 @@ func (a *app) transcriptHistoryView(c *ui.Context, k tokens, navigation *convers
 		}
 		return row.ID
 	}
-	if ready && navigation.scroll.Y == math.MaxFloat32 {
-		list.ScrollToEnd()
-	}
 	if ready && a.conversationFindOpen() && a.find.jump.rowID != "" {
 		for index := range count {
 			if list.Key(index) == a.find.jump.rowID {
@@ -68,9 +64,6 @@ func (a *app) transcriptHistoryView(c *ui.Context, k tokens, navigation *convers
 	pane.Children(func() {
 		element := ui.List(c.Key(ready), list, count).
 			Grow(1).Basis(0).PaddingX(k.TranscriptInset).PaddingY(k.Gap).Gap(k.Gap)
-		if ready {
-			element.TrackScroll(&navigation.scroll)
-		}
 		element.Rows(func(item ui.ListRow) {
 			index := item.Index
 			if showHistoryState {
@@ -98,7 +91,9 @@ func (a *app) transcriptHistoryView(c *ui.Context, k tokens, navigation *convers
 			if pos.working {
 				groupStatus = working
 			}
-			a.drawTranscriptRow(c, k, rows[pos.entry], pos, streamingText, groupStatus)
+			a.drawTranscriptRow(c, k, rows[pos.entry], pos, streamingText, groupStatus, func() {
+				list.ScrollTo(item.Index, ui.Start)
+			})
 		})
 		if ready && len(positions) > 0 {
 			a.transcriptHistoryActions(c, k, list, history)
@@ -144,7 +139,7 @@ func (a *app) transcriptHistoryActions(c *ui.Context, k tokens, list *ui.ListSta
 		})
 	}
 	if !list.AtEnd() {
-		actionButton(c.Key("history-latest"), k, actionOptions{Label: a.t("Back to latest")}).
+		barIconBase(c.Key("history-latest"), k, "arrow-down", a.t("Back to latest"), false).
 			Absolute().Right(k.TranscriptInset).Bottom(k.Gap).OnClick(list.ScrollToEnd)
 	}
 }

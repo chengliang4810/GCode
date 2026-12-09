@@ -410,7 +410,6 @@ func transcriptRows(messages []contracts.Message, compact bool) []transcriptRow 
 func transcriptWindowRows(messages []contracts.Message, compact bool) []transcriptRow {
 	entries := transcript.Entries(messages)
 	rows := make([]transcriptRow, len(entries))
-	seenTodo := false
 	for i := len(entries) - 1; i >= 0; i-- {
 		entry := entries[i]
 		row := transcriptRow{Message: entry}
@@ -422,19 +421,8 @@ func transcriptWindowRows(messages []contracts.Message, compact bool) []transcri
 		}
 		row.Text = strings.Join(text, "\n\n")
 		row.Layout = transcript.LayoutRows(entry, compact && entry.Role == "assistant")
-		// Each todo write replaces the previous list, including an empty write.
-		latestTodo := -1
-		if !seenTodo && entry.Role == "assistant" {
-			for j := len(entry.Blocks) - 1; j >= 0; j-- {
-				block := entry.Blocks[j]
-				if block.Kind == "todo" || block.Kind == "todos" {
-					latestTodo, seenTodo = j, true
-					break
-				}
-			}
-		}
-		for j, block := range entry.Blocks {
-			if j == latestTodo && len(block.Todos) > 0 || block.Tool != nil && block.Tool.IsQuestion() && !block.Tool.Failed() {
+		for _, block := range entry.Blocks {
+			if block.Tool != nil && block.Tool.IsQuestion() && !block.Tool.Failed() {
 				if prompt, ok := transcript.RowOf(block, false); ok {
 					row.Prompts = append(row.Prompts, prompt)
 				}

@@ -71,8 +71,8 @@ func TestPhoneAboutChecksForUpdates(t *testing.T) {
 						t.Fatal("update check did not start")
 					}
 					text := updater.LocalizedStrings(language)
-					if !tt.HasText(text.Checking) {
-						t.Fatalf("missing checking status: %v", tt.Texts())
+					if _, ok := tt.AccessByRole(ui.RoleStatus, text.Checking); !ok {
+						t.Fatalf("checking indicator should have an accessible status label: %v", tt.Texts())
 					}
 					box := button.Bounds
 					tt.ClickAt(box.X+box.W/2, box.Y+box.H/2)

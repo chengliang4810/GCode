@@ -196,21 +196,21 @@ func (a *app) homeList(c *ui.Context, k tokens, markOpen bool) {
 	projects, pending := a.homeRows(devices)
 	ui.Scroll(c.Key("conversation-projects")).FillWidth().Grow(1).Basis(0).MinHeight(0).Children(func() {
 		ui.Column(c).FillWidth().Children(func() {
-			if a.notice != "" {
-				homeNotice(c, k, a.notice)
-			}
 			if len(pending) > 0 {
 				projectListHeading(c, k, a.t("Needs attention"))
 				for i, row := range pending {
 					conversationRow(c.Key("attention:"+row.device.ID+":"+row.ID), k, rowOptions{
-						Title: row.Title, Subtitle: a.t(row.StatusLabel), Tag: a.homeDeviceTag(row.device),
+						Title: row.Title, StatusReading: a.t(row.StatusLabel), Tag: a.homeDeviceTag(row.device),
 						Status: row.StatusLabel, Online: row.device.Phase == phaseLive, Time: a.activityTime(row.Updated),
 						Separator: i < len(pending)-1, Selected: markOpen && row.device.ID == a.deviceAddress && row.ID == a.openSession,
 						OnClick: func() { a.openHomeTarget(homeTarget{device: row.device.ID, session: row.ID}) },
 					})
 				}
 			}
-			projectListHeading(c, k, a.t("Projects"))
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+				projectListHeading(c, k, a.t("Projects"))
+				feedbackSlot(c.Key("home-feedback"), k, a.notice)
+			})
 			projectSearch(c.Key("project-search"), k, a.t("Search"), &a.projectQuery)
 			if len(projects) == 0 {
 				heading := a.t("No conversations yet")

@@ -4,8 +4,6 @@ import (
 	"math"
 	"time"
 
-	"gcode/internal/designsystem"
-
 	"github.com/egoist/mygo/plugins/loading"
 	"github.com/egoist/mygo/ui"
 )
@@ -70,13 +68,12 @@ func workingIndicator(c *ui.Context, color ui.Color) {
 	}).AccessHidden(true)
 }
 
-func drawWorkingContent(c *ui.Context, k tokens, display mobileWorkingDisplay, grouped bool) {
+func drawWorkingContent(c *ui.Context, k tokens, display mobileWorkingDisplay, showCaption bool) {
 	if !display.retry {
 		workingIndicator(c.Key("working-indicator"), k.Muted)
 	}
-	label := ui.Text(c.Key("working-caption"), display.caption).FontSize(k.Body).TextColor(k.Muted).MinWidth(0).Shrink(1).SingleLine()
-	if grouped && !c.Preferences().ReduceMotion {
-		designsystem.ActivityShimmer(c, label, k.Text)
+	if showCaption || display.retry {
+		ui.Text(c.Key("working-caption"), display.caption).FontSize(k.Body).TextColor(k.Muted).MinWidth(0).Shrink(1).SingleLine()
 	}
 	if display.elapsed != "" {
 		ui.Text(c.Key("working-elapsed"), display.elapsed).FontSize(k.Caption).TextColor(k.Muted).

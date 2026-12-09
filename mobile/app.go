@@ -255,6 +255,11 @@ func (a *app) open(sessionID string) {
 		if err == nil {
 			err = l.hydrate(sessionID)
 		}
+		if err == nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			err = l.markSessionRead(ctx, sessionID)
+		}
 		if err != nil && a.win != nil {
 			a.win.Update(func() {
 				if a.link == l && a.openSession == sessionID && a.screen == screenTranscript {
@@ -369,6 +374,7 @@ func (a *app) createForProject(projectID string) {
 	if !navigation.newChat.submitting {
 		navigation.newChat.setProject(projectID)
 	}
+	navigation.newChat.swipeReturnSession = ""
 	navigation.resumeDraft, navigation.resumeSession = true, ""
 	a.drafting, a.openSession, a.screen = true, "", screenTranscript
 	a.notice = ""

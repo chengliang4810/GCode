@@ -51,6 +51,11 @@ func (a *app) stepConversation(step int) bool {
 				continue
 			}
 			next := index + step
+			if next == len(rows) && !a.busy && !a.deviceNavigation().newChat.submitting {
+				a.createForProject(project.ID)
+				a.deviceNavigation().newChat.swipeReturnSession = row.ID
+				return true
+			}
 			if next >= 0 && next < len(rows) {
 				a.open(rows[next].ID)
 				return true

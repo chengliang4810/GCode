@@ -31,7 +31,11 @@ func TestMobileNotificationFromUnscopedStream(t *testing.T) {
 	l.runNotices = func(items []runNotice) { got = append(got, items...) }
 	frames := make(chan contracts.Event, 6)
 	makeFrame := func(id, kind string, status contracts.SessionStatus, runStatus string) contracts.Event {
-		snapshot := contracts.Snapshot{Revision: 2, Sessions: []contracts.Session{{ID: id, Title: id, Status: status}}}
+		snapshot := contracts.Snapshot{
+			Revision: 2,
+			Sessions: []contracts.Session{{ID: id, Title: id, ProjectID: "store", Status: status}},
+			Projects: []contracts.Project{{ID: "store", Name: "Store"}},
+		}
 		if id == "child" {
 			snapshot.Sessions[0].SubagentType = "delegate"
 		}
@@ -50,9 +54,9 @@ func TestMobileNotificationFromUnscopedStream(t *testing.T) {
 	close(frames)
 	l.read(context.Background(), frames, 1)
 	want := []runNotice{
-		{sessionID: "completed", title: "completed", kind: noticeCompleted},
-		{sessionID: "failed", title: "failed", kind: noticeFailed},
-		{sessionID: "question", title: "question", kind: noticeQuestion},
+		{sessionID: "completed", title: "completed", project: "Store", kind: noticeCompleted},
+		{sessionID: "failed", title: "failed", project: "Store", kind: noticeFailed},
+		{sessionID: "question", title: "question", project: "Store", kind: noticeQuestion},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("notices = %+v, want %+v", got, want)
@@ -65,7 +69,7 @@ func TestMobileNotificationSystemRoute(t *testing.T) {
 	a.notifications.delivery = make(chan mygo.NotificationOptions, 1)
 	for _, kind := range []runNoticeKind{noticeCompleted, noticeFailed, noticeQuestion} {
 		t.Run(string(kind), func(t *testing.T) {
-			item := runNotice{sessionID: "test-session", title: "private title", kind: kind}
+			item := runNotice{sessionID: "test-session", title: "Fix checkout", project: "Store", kind: kind}
 			a.receiveRunNotices([]runNotice{item})
 			if hasCard := len(a.notifications.items) != 0; hasCard != (kind == noticeQuestion) {
 				t.Fatal("only a pending question should have an in-app card")
@@ -76,8 +80,8 @@ func TestMobileNotificationSystemRoute(t *testing.T) {
 				if !ok || target.sessionID != item.sessionID || target.kind != kind || target.device != notificationDevice(a.deviceAddress) {
 					t.Fatalf("invalid notification route: %+v", target)
 				}
-				if native.Body != a.t("Open conversation") || native.Title != a.t(item.label()) || native.Subtitle != "GCode" {
-					t.Fatal("system notification should use generic text")
+				if native.Body != a.t("%s (Project: %s)", "Fix checkout", "Store") || native.Title != a.t(item.label()) || native.Subtitle != "GCode" {
+					t.Fatal("system notification should identify the conversation and project")
 				}
 			default:
 				t.Fatal("notice did not reach the native delivery queue")

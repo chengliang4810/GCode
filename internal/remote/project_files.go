@@ -22,6 +22,12 @@ func (s Server) workspaceFileHandlers(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+projectFilesPath, workspaceFileHandler(s, contracts.ProjectFilesService.ListProjectFiles, projectScope))
 	mux.HandleFunc("POST "+projectPreviewPath, workspaceFileHandler(s, contracts.ProjectFilesService.PreviewProjectFile, projectScope))
 	mux.HandleFunc("GET "+projectDownloadPath, s.projectFileDownload)
+	mux.HandleFunc("GET "+projectFileStreamPath, workspaceFileStreamHandler(s, "projectId", func(service contracts.WorkspaceFileStreamService, ctx context.Context, id, path string) (io.ReadCloser, int64, error) {
+		return service.OpenProjectFile(ctx, contracts.ProjectPathRequest{ProjectID: id, Path: path})
+	}))
+	mux.HandleFunc("GET "+sessionFileStreamPath, workspaceFileStreamHandler(s, "sessionId", func(service contracts.WorkspaceFileStreamService, ctx context.Context, id, path string) (io.ReadCloser, int64, error) {
+		return service.OpenSessionFile(ctx, contracts.SessionPathRequest{SessionID: id, Path: path})
+	}))
 	mux.HandleFunc("POST "+sessionDirectoryPath, workspaceFileHandler(s, contracts.SessionDirectoryService.ListSessionDirectory, sessionScope))
 	mux.HandleFunc("POST "+sessionPreviewPath, workspaceFileHandler(s, contracts.SessionDirectoryService.PreviewSessionFile, sessionScope))
 }

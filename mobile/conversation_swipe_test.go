@@ -13,9 +13,10 @@ func TestConversationSwipe(t *testing.T) {
 	for _, width := range []int{360, 800} {
 		a := newApp()
 		a.screen, a.openSession = screenTranscript, "newer"
+		a.link.mirror.state.Projects = []contracts.Project{{ID: "work"}}
 		a.link.mirror.state.Sessions = []contracts.Session{
-			{ID: "older", UpdatedAt: time.Unix(1, 0)},
-			{ID: "newer", UpdatedAt: time.Unix(2, 0)},
+			{ID: "older", ProjectID: "work", UpdatedAt: time.Unix(1, 0)},
+			{ID: "newer", ProjectID: "work", UpdatedAt: time.Unix(2, 0)},
 		}
 		a.conversationNavigation("newer").draft = "unfinished"
 		tt := ui.NewTester(a.view, width, 800)
@@ -31,6 +32,26 @@ func TestConversationSwipe(t *testing.T) {
 		if a.openSession != "newer" {
 			t.Fatal("vertical scroll switched conversations")
 		}
+		drag(x, 300, x-63, 300)
+		if a.openSession != "newer" {
+			t.Fatal("swipe below the threshold switched conversations")
+		}
+		tt.FingerDown(x, 300)
+		tt.FingerMove(x-140, 300)
+		tt.FingerMove(x-40, 300)
+		tt.FingerUp(x-40, 300)
+		tt.Advance(time.Second)
+		if a.openSession != "newer" {
+			t.Fatal("swipe that returned below the threshold switched conversations")
+		}
+		tt.FingerDown(x, 300)
+		tt.FingerMove(x-80, 300)
+		tt.FingerMove(x-140, 300)
+		tt.FingerCancel()
+		tt.Advance(time.Second)
+		if a.openSession != "newer" || a.drafting {
+			t.Fatal("system-cancelled swipe switched conversations")
+		}
 		drag(x, 300, x-140, 300)
 		if width == 800 {
 			if a.openSession != "newer" {
@@ -42,8 +63,13 @@ func TestConversationSwipe(t *testing.T) {
 			t.Fatalf("left swipe opened %q", a.openSession)
 		}
 		drag(x, 300, x-140, 300)
-		if a.openSession != "older" {
-			t.Fatal("swipe wrapped past the last conversation")
+		if !a.drafting || a.openSession != "" || a.deviceNavigation().newChat.projectID != "work" {
+			t.Fatal("left swipe at the boundary did not open the draft")
+		}
+		a.composerPosition().draft = "unsent new conversation"
+		drag(x-140, 300, x, 300)
+		if a.drafting || a.openSession != "older" || len(a.link.mirror.state.Sessions) != 2 {
+			t.Fatal("right swipe did not return from the draft without creating a conversation")
 		}
 		drag(x-140, 300, x, 300)
 		if a.openSession != "newer" || a.conversationNavigation("newer").draft != "unfinished" {

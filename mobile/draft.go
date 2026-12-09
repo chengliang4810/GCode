@@ -12,15 +12,16 @@ import (
 )
 
 type newConversationDraft struct {
-	position       conversationNavigation
-	projectID      string
-	branch         string
-	newWorktree    map[string]bool
-	targetPicker   draftTargetPicker
-	modelID        string
-	reasoningLevel string
-	submitting     bool
-	pending        *contracts.SendRequest
+	position           conversationNavigation
+	projectID          string
+	swipeReturnSession string
+	branch             string
+	newWorktree        map[string]bool
+	targetPicker       draftTargetPicker
+	modelID            string
+	reasoningLevel     string
+	submitting         bool
+	pending            *contracts.SendRequest
 }
 
 func (a *app) composerPosition() *conversationNavigation {
@@ -32,23 +33,33 @@ func (a *app) composerPosition() *conversationNavigation {
 
 func (a *app) draftPane(c *ui.Context, k tokens, back bool) {
 	draft := &a.deviceNavigation().newChat
+	var swipe int
 	ui.Column(c).Fill().Background(k.ConversationPage).Children(func() {
-		bar := barOptions{Title: a.t("New conversation")}
+		bar := barOptions{Title: a.t("New conversation"), Trailing: func() {
+			feedbackSlot(c.Key("draft-feedback"), k, a.notice)
+		}}
 		if back {
 			bar.Leading = func() { barIcon(c.Key("draft-back"), k, "alt-arrow-left", a.t("Back"), false, a.back) }
 		}
 		phoneBar(c, k, bar)
-		ui.Scroll(c.Key("draft-body")).Grow(1).Basis(0).Children(func() {
+		body := ui.Scroll(c.Key("draft-body")).Grow(1).Basis(0)
+		if !a.wide(c) && draft.swipeReturnSession != "" && !draft.submitting && !draft.targetPicker.open {
+			swipe = conversationSwipe(body)
+		}
+		body.Children(func() {
 			ui.Column(c).FillWidth().Padding(k.PagePadding).Gap(k.GapSmall).Children(func() {
 				a.draftTargetEntry(c, k, draft)
 			})
 		})
-		if a.notice != "" {
-			cardNote(c, k, a.notice, k.Danger)
-		}
 		a.conversationComposer(c, k, &draft.position, conversationStatus{})
 	})
 	a.draftTargetSheet(c, k, draft)
+	if swipe < 0 {
+		if _, exists := a.link.session(draft.swipeReturnSession); exists {
+			a.open(draft.swipeReturnSession)
+			c.AnimationFrame()
+		}
+	}
 }
 
 func (a *app) sendDraft() {

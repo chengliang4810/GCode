@@ -55,7 +55,7 @@ var hostDirectoryBrowser = directoryBrowser{
 // admitted worker. No goroutine is started while saturated, and only the real
 // worker releases its permit. A stuck syscall can retain at most the host-wide
 // worker count; Go cannot forcibly interrupt an arbitrary filesystem syscall.
-func runDirectoryQuery[T any](ctx context.Context, b *directoryBrowser, deviceID string, query func(context.Context) (T, error)) (T, error) {
+func runDirectoryQuery[T any](ctx context.Context, b *directoryBrowser, deviceID string, query func(context.Context) (T, error), discard ...func(T)) (T, error) {
 	var zero T
 	ctx, cancel := context.WithTimeout(ctx, b.timeout)
 	defer cancel()
@@ -77,25 +77,26 @@ func runDirectoryQuery[T any](ctx context.Context, b *directoryBrowser, deviceID
 		value T
 		err   error
 	}
-	// A single buffered response lets an abandoned worker finish without a
-	// receiver. Its result belongs exclusively to the worker until this send.
-	done := make(chan response, 1)
+	// A result with an owned resource is discarded if cancellation wins.
+	done := make(chan response)
 	go func() {
 		defer func() { <-b.permits }()
-		if err := ctx.Err(); err != nil {
-			done <- response{err: err}
+		if ctx.Err() != nil {
 			return
 		}
 		value, err := query(ctx)
-		done <- response{value: value, err: err}
+		select {
+		case done <- response{value: value, err: err}:
+		case <-ctx.Done():
+			if len(discard) != 0 {
+				discard[0](value)
+			}
+		}
 	}()
 	select {
 	case <-ctx.Done():
 		return zero, ctx.Err()
 	case result := <-done:
-		if err := ctx.Err(); err != nil {
-			return zero, err
-		}
 		return result.value, result.err
 	}
 }

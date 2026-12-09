@@ -59,10 +59,10 @@ func newKeepalive() keepalive {
 
 func (k *keepalive) supported() bool { return k.start != nil }
 
-// keepaliveWanted reports whether the standing connection should be held: the
-// setting is on, a host is selected, and its stream is live.
+// Keep the process alive while paired devices are being monitored, even when
+// every device is temporarily offline and its listener is reconnecting.
 func (a *app) keepaliveWanted() bool {
-	return !a.phone.prefs.NoKeepalive && a.bindings.Selected != "" && a.link.connected()
+	return !a.phone.prefs.NoKeepalive && len(a.bindings.Hosts) > 0
 }
 
 // keepaliveLabels are the words of the standing notification: what the phone is
@@ -73,20 +73,14 @@ func (a *app) keepaliveWanted() bool {
 // list shows: a relay address's own label is its host id, which is a long hash
 // nobody reads in a notification.
 func (a *app) keepaliveLabels() mobilekeepalive.Labels {
-	host := ""
-	if bound, ok := a.bindings.get(a.bindings.Selected); ok {
-		host = bindingLabel(bound)
-	}
-	if host == "" {
-		host = a.link.hostLabel()
-	}
-	if host == "" {
-		host = a.t("your computer")
-	}
-	return mobilekeepalive.Labels{
+	labels := mobilekeepalive.Labels{
 		Title: a.t("GCode"),
-		Body:  a.t("Connected to %s in the background. Agent updates will reach you.", host),
+		Body:  a.t("Listening for agent updates from %d paired devices in the background.", len(a.bindings.Hosts)),
 	}
+	if len(a.bindings.Hosts) == 1 {
+		labels.Body = a.t("Listening for agent updates from %s in the background.", bindingLabel(a.bindings.Hosts[0]))
+	}
+	return labels
 }
 
 // syncKeepalive starts or stops the standing connection to match what the app
@@ -121,6 +115,7 @@ func (a *app) syncKeepalive() {
 			k.stop(ctx)
 		}
 		a.update(func() {
+			pending := k.pending
 			k.running, k.pending = false, false
 			if err != nil {
 				k.problem = err
@@ -130,7 +125,7 @@ func (a *app) syncKeepalive() {
 			} else {
 				k.status.Running = false
 			}
-			if k.pending {
+			if pending {
 				a.syncKeepalive()
 			}
 			a.repaint()
@@ -161,9 +156,13 @@ func (a *app) refreshKeepalive() {
 		defer cancel()
 		status, err := k.read(ctx)
 		a.update(func() {
-			k.running = false
+			pending := k.pending
+			k.running, k.pending = false, false
 			if err == nil {
 				k.status, k.known = status, true
+			}
+			if pending || err == nil {
+				a.syncKeepalive()
 			}
 			a.repaint()
 		})

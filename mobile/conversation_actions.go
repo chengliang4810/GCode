@@ -402,12 +402,9 @@ func (l *link) childConversations(parentID string) []contracts.Session {
 
 func (a *app) childConversationRows(c *ui.Context, k tokens, parentID string, panel *chatActionSheet) {
 	for _, child := range a.link.childConversations(parentID) {
-		label := sessionStatusLabel(child, "")
-		if label != "" {
-			label = a.t(label)
-		}
-		cardRow(c.Key("child-conversation:"+child.ID), k, cardRowOptions{
-			Glyph: icon("bot"), Label: sessionTitle(child), Subtitle: label, Chevron: true,
+		status := sessionStatusLabel(child, "")
+		conversationRow(c.Key("child-conversation:"+child.ID), k, rowOptions{
+			Title: sessionTitle(child), Status: status, StatusReading: a.t(status), Online: a.link.connected(),
 			OnClick: func() {
 				panel.open = false
 				a.open(child.ID)

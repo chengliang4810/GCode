@@ -1,11 +1,54 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/remote"
 )
+
+func TestNewConversationSelectionCancelsPendingSubscription(t *testing.T) {
+	started := make(chan struct{})
+	stopped := make(chan struct{})
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		<-r.Context().Done()
+		close(stopped)
+	}))
+	defer host.Close()
+	client, err := remote.NewClient(host.URL, strings.Repeat("x", 24))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	l := &link{client: client, conn: ctx}
+	watch := l.prepareWatch("first", 0)
+	done := make(chan error, 1)
+	go func() { done <- watch() }()
+	select {
+	case <-started:
+	case <-ctx.Done():
+		t.Fatal("subscription did not start")
+	}
+	_ = l.prepareWatch("second", 0)
+	select {
+	case <-stopped:
+	case <-ctx.Done():
+		t.Fatal("superseded subscription kept its connection")
+	}
+	<-done
+	if l.history.watchFailed {
+		t.Fatal("superseded subscription marked the new selection as failed")
+	}
+}
 
 // messagesDomain encodes one patch's message section exactly as the host does:
 // the section value, not a per-entry delta.
@@ -95,6 +138,26 @@ func TestSendAfterTheConnectionWasRebuiltKeepsTheTranscript(t *testing.T) {
 	}
 	if rows[0].Text != "the history the person is reading" {
 		t.Fatalf("the row reads %q", rows[0].Text)
+	}
+
+	bodies := append([]contracts.Message{}, m.state.Messages["s1"]...)
+	bodies = append(bodies, reply("m2", "s1", "reply after reconnect"))
+	finished := contracts.PatchSet{
+		Revision: 13,
+		Sequence: 3,
+		Base:     12,
+		Domains:  []contracts.DomainPatch{messagesDomain(t, map[string][]contracts.Message{"s1": bodies})},
+	}
+	event := contracts.Event{Kind: "run.finished", Patch: &finished, Revision: 13}
+	if changed, err := m.apply(event); err != nil || !changed {
+		t.Fatalf("apply new reply: changed=%v err=%v", changed, err)
+	}
+	if changed, err := m.apply(event); err != nil || changed {
+		t.Fatalf("replay of new reply: changed=%v err=%v", changed, err)
+	}
+	rows = transcriptRows(m.state.Messages["s1"], false)
+	if len(rows) != 2 || rows[0].Text != "the history the person is reading" || rows[1].Text != "reply after reconnect" {
+		t.Fatalf("want original history followed by one new reply, got %+v", rows)
 	}
 }
 

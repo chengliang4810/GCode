@@ -65,7 +65,9 @@ func (a *app) sessionWorkspaceSheet(c *ui.Context, k tokens) {
 		}
 		phoneBar(c, k, opts)
 		if w.preview.path != "" {
-			a.previewView(c, k, "workspace-preview:"+w.sessionID, w.preview, a.refreshSessionWorkspace)
+			a.previewView(c, k, "workspace-preview:"+w.sessionID, w.preview, a.refreshSessionWorkspace, func() {
+				a.downloadWorkspaceFile(&w.preview, "", w.sessionID, a.runSessionFile)
+			})
 			return
 		}
 		label := w.dir
@@ -119,6 +121,7 @@ func (a *app) openSessionFile(path string) {
 				return
 			}
 			w.preview.content = result.Content
+			w.preview.unavailable = result.Unavailable
 		}
 	})
 }
@@ -153,11 +156,15 @@ func (w *sessionWorkspace) cancelPending() {
 }
 
 func (a *app) readSessionWorkspace(fetch func(context.Context, *link) func()) {
+	a.runSessionFile(30*time.Second, fetch)
+}
+
+func (a *app) runSessionFile(timeout time.Duration, fetch func(context.Context, *link) func()) {
 	w := &a.workspace
 	w.cancelPending()
 	w.requestID++
 	requestID, owner := w.requestID, w.owner
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := fileRequestContext(timeout)
 	w.cancel = cancel
 	a.repaint()
 	read := func() {

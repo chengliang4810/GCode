@@ -95,7 +95,7 @@ func clientOn(host, token string, dial DialFunc) *Client {
 		transport.Proxy = nil
 		// A relay stream is a whole connection. Desktop uses metadata and
 		// conversation subscriptions together; leave a third slot for ordinary
-		// requests and scope changes, and room in the four-stream relay quota
+		// requests and scope changes, and room in the shared relay quota
 		// for a canceled connection whose close is still reaching the relay.
 		transport.MaxConnsPerHost = 3
 	}
@@ -575,14 +575,8 @@ func (c *Client) Subscribe(ctx context.Context, sessionIDs ...string) (<-chan co
 		case <-streamCtx.Done():
 		}
 	}()
-	response, err := c.request(streamCtx, http.MethodGet, path, nil)
+	body, err := c.openEventStream(streamCtx, path, "", eventReadTimeout)
 	if err != nil {
-		cancel()
-		return nil, err
-	}
-	body, err := streamBody(response)
-	if err != nil {
-		_ = response.Body.Close()
 		cancel()
 		return nil, err
 	}
@@ -665,13 +659,8 @@ func (c *Client) Subscribe(ctx context.Context, sessionIDs ...string) (<-chan co
 					return
 				}
 				var err error
-				response, err = c.requestWithCursor(streamCtx, http.MethodGet, path, nil, lastID)
+				body, err = c.openEventStream(streamCtx, path, lastID, eventReadTimeout)
 				if err != nil {
-					continue
-				}
-				body, err = streamBody(response)
-				if err != nil {
-					_ = response.Body.Close()
 					continue
 				}
 				break
@@ -679,6 +668,43 @@ func (c *Client) Subscribe(ctx context.Context, sessionIDs ...string) (<-chan co
 		}
 	}()
 	return events, nil
+}
+
+// Allow several missed heartbeats before replacing a silent connection.
+const eventReadTimeout = 60 * time.Second
+
+func (c *Client) openEventStream(ctx context.Context, path, cursor string, idle time.Duration) (io.ReadCloser, error) {
+	attempt, cancel := context.WithCancel(ctx)
+	response, err := c.requestWithCursor(attempt, http.MethodGet, path, nil, cursor)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	response.Body = eventReadBody{ReadCloser: response.Body, cancel: cancel, idle: idle}
+	body, err := streamBody(response)
+	if err != nil {
+		_ = response.Body.Close()
+		return nil, err
+	}
+	return body, nil
+}
+
+type eventReadBody struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+	idle   time.Duration
+}
+
+func (b eventReadBody) Read(p []byte) (int, error) {
+	// Only time actual network reads. A busy event consumer may pause reading.
+	timer := time.AfterFunc(b.idle, b.cancel)
+	defer timer.Stop()
+	return b.ReadCloser.Read(p)
+}
+
+func (b eventReadBody) Close() error {
+	b.cancel()
+	return b.ReadCloser.Close()
 }
 
 // streamBody unwraps the transport's view of the event stream. Go's transport

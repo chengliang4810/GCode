@@ -102,12 +102,19 @@ func TestAConnectedPhoneKeepsItsHostInTheBackground(t *testing.T) {
 	if labels := f.last(); labels.Title != "GCode" {
 		t.Fatalf("the standing notification says %+v", labels)
 	}
-	if want := "Connected to wpocworx in the background. Agent updates will reach you."; f.last().Body != want {
+	if want := "Listening for agent updates from wpocworx in the background."; f.last().Body != want {
 		t.Errorf("the notification says %q, want %q", f.last().Body, want)
 	}
 
 	a.link.phase = phaseIdle
 	a.link.host = ""
+	a.bindings.Selected = ""
+	a.bindings.Hosts = append(a.bindings.Hosts, credentials{Host: "https://other.invalid"})
+	a.syncKeepalive()
+	if f.stopped != 0 || f.last().Body != "Listening for agent updates from 2 paired devices in the background." {
+		t.Fatalf("service did not cover both offline pairings: %q", f.last().Body)
+	}
+	a.bindings.Hosts = nil
 	a.syncKeepalive()
 	if f.stopped != 1 {
 		t.Fatalf("a phone off its host stopped the service %d times, want once", f.stopped)
@@ -218,7 +225,7 @@ func TestTheStandingNotificationIsTranslated(t *testing.T) {
 	a := newApp()
 	a.language = i18n.Chinese
 	liveHost(a)
-	if labels := a.keepaliveLabels(); labels.Body != "已在后台与 wpocworx 保持连接，agent 有动静会通知你。" {
+	if labels := a.keepaliveLabels(); labels.Body != "正在后台监听 wpocworx 的智能体动态。" {
 		t.Fatalf("notification in Chinese: %q", labels.Body)
 	}
 }

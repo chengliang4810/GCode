@@ -59,7 +59,7 @@ func (a *app) modelManagementContent(c *ui.Context, k tokens) {
 	if !m.loaded {
 		card(c, k, func() {
 			if m.busy {
-				cardNote(c, k, a.t("Loading models…"), k.Muted)
+				cardStatus(c.Key("loading-models"), k, statusIndicator{a.t("Loading models…"), statusPending})
 				return
 			}
 			a.modelRefreshRow(c, k, m)
@@ -97,7 +97,7 @@ func (a *app) modelManagementProviders(c *ui.Context, k tokens, m *modelManageme
 			p := config.Provider
 			cardRow(c.Key("provider:"+p.ID), k, cardRowOptions{
 				Glyph: icon("remote-server"), Label: p.Name, Subtitle: a.t(protocolName(p.Protocol)),
-				Value: a.modelEnabledLabel(!p.Disabled), Chevron: true,
+				Status: a.modelEnabledStatus(!p.Disabled), Chevron: true,
 				OnClick: func() { m.providerID = p.ID; m.modelID = "" },
 			})
 		}
@@ -116,7 +116,7 @@ func (a *app) modelManagementProvider(c *ui.Context, k tokens, m *modelManagemen
 	p := config.Provider
 	card(c, k, func() {
 		cardRow(c.Key("provider-configuration"), k, cardRowOptions{Label: a.t(protocolName(p.Protocol)), Subtitle: p.BaseURL,
-			Value: a.modelEnabledLabel(!p.Disabled)})
+			Status: a.modelEnabledStatus(!p.Disabled)})
 		if m.canManage {
 			cardDivider(c, k)
 			cardRow(c.Key("edit-provider"), k, cardRowOptions{Glyph: icon("pen"), Label: a.t("Edit provider"), Chevron: true,
@@ -135,7 +135,7 @@ func (a *app) modelManagementProvider(c *ui.Context, k tokens, m *modelManagemen
 			}
 			check := modelConnectionCheck(config, candidate.ID)
 			cardRow(c.Key("configured-model:"+candidate.ID), k, cardRowOptions{Label: candidate.ID, Chevron: true,
-				Value: a.modelEnabledLabel(!candidate.Disabled), Subtitle: a.modelCheckLabel(check),
+				Status: a.modelEnabledStatus(!candidate.Disabled), Result: a.modelCheckStatus(check),
 				OnClick: func() { m.modelID = candidate.ID }})
 		}
 		if len(p.Models) == 0 {
@@ -149,14 +149,15 @@ func (a *app) modelManagementProvider(c *ui.Context, k tokens, m *modelManagemen
 			cardDivider(c, k)
 			fetch := config.ModelFetch
 			fetching := fetch != nil && fetch.State == "fetching"
-			label := "Fetch models"
+			var status statusIndicator
 			if fetching {
-				label = "Fetching models…"
+				status = statusIndicator{a.t("Fetching models…"), statusPending}
 			}
-			cardRow(c.Key("fetch-provider-models"), k, cardRowOptions{Label: a.t(label), Disabled: m.busy || p.Disabled || p.BaseURL == "" || fetching,
-				OnClick: func() { a.runModelSettings(m, contracts.Command{Kind: "provider.models.fetch", ID: p.ID}, nil) }})
+			cardRow(c.Key("fetch-provider-models"), k, cardRowOptions{Label: a.t("Fetch models"), Status: status,
+				Disabled: m.busy || p.Disabled || p.BaseURL == "" || fetching,
+				OnClick:  func() { a.runModelSettings(m, contracts.Command{Kind: "provider.models.fetch", ID: p.ID}, nil) }})
 			if fetch != nil && fetch.Error != "" {
-				cardNote(c, k, a.t(fetch.Error), k.Muted)
+				cardError(c, k, a.t(fetch.Error))
 			}
 			if fetch != nil && fetch.State == "ready" && len(fetch.Models) > 0 {
 				cardDivider(c, k)
@@ -183,7 +184,7 @@ func (a *app) modelManagementDetail(c *ui.Context, k tokens, m *modelManagement,
 	check := modelConnectionCheck(config, candidate.ID)
 	card(c, k, func() {
 		cardRow(c.Key("configured-model-state"), k, cardRowOptions{Label: a.t("Model ID"), Subtitle: candidate.ID,
-			Value: a.modelEnabledLabel(!candidate.Disabled)})
+			Status: a.modelEnabledStatus(!candidate.Disabled)})
 		if candidate.ContextWindow > 0 {
 			cardDivider(c, k)
 			cardRow(c.Key("configured-model-context"), k, cardRowOptions{Label: a.t("Context window"), Value: a.t("%d", candidate.ContextWindow)})
@@ -202,17 +203,13 @@ func (a *app) modelManagementDetail(c *ui.Context, k tokens, m *modelManagement,
 			cardRow(c.Key("edit-configured-model"), k, cardRowOptions{Glyph: icon("pen"), Label: a.t("Edit model"), Chevron: true,
 				Disabled: m.busy, OnClick: func() { m.editor = newModelEditor(config, candidate) }})
 			cardDivider(c, k)
-			label := "Test model"
-			if check.State == "testing" {
-				label = "Testing model…"
-			}
-			cardRow(c.Key("test-configured-model"), k, cardRowOptions{Label: a.t(label), Subtitle: a.modelCheckLabel(check),
+			cardRow(c.Key("test-configured-model"), k, cardRowOptions{Label: a.t("Test model"), Result: a.modelCheckStatus(check),
 				Disabled: m.busy || p.Disabled || candidate.Disabled || p.BaseURL == "" || check.State == "testing",
 				OnClick: func() {
 					a.runModelSettings(m, contracts.Command{Kind: "provider.test", ID: p.ID + "/" + candidate.ID}, nil)
 				}})
 			if check.Error != "" {
-				cardNote(c, k, a.t(check.Error), k.Muted)
+				cardError(c, k, a.t(check.Error))
 			}
 			cardDivider(c, k)
 			cardRow(c.Key("remove-configured-model"), k, cardRowOptions{Glyph: icon("trash-bin-minimalistic"), Label: a.t("Remove model"),
@@ -223,23 +220,23 @@ func (a *app) modelManagementDetail(c *ui.Context, k tokens, m *modelManagement,
 	}
 }
 
-func (a *app) modelEnabledLabel(enabled bool) string {
+func (a *app) modelEnabledStatus(enabled bool) statusIndicator {
 	if enabled {
-		return a.t("Enabled")
+		return statusIndicator{a.t("Enabled"), statusPositive}
 	}
-	return a.t("Disabled")
+	return statusIndicator{a.t("Disabled"), statusInactive}
 }
 
-func (a *app) modelCheckLabel(check contracts.ModelCheck) string {
+func (a *app) modelCheckStatus(check contracts.ModelCheck) statusIndicator {
 	switch check.State {
 	case "testing":
-		return a.t("Testing model…")
+		return statusIndicator{a.t("Testing model…"), statusPending}
 	case "ready":
-		return a.t("Connection successful")
+		return statusIndicator{a.t("Connection successful"), statusPositive}
 	case "error":
-		return a.t("Model test failed.")
+		return statusIndicator{a.t("Model test failed."), statusProblem}
 	}
-	return ""
+	return statusIndicator{}
 }
 
 func protocolName(protocol model.Protocol) string {

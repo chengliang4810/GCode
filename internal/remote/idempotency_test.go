@@ -307,6 +307,31 @@ func TestCommandIdempotencyReplaysExecuteOnce(t *testing.T) {
 	}
 }
 
+func TestRemoteQuestionAnswerReachesCoreOnce(t *testing.T) {
+	host := newCommandHost(t)
+	submission := contracts.CommandSubmission{
+		CommandID: "c_question_answer",
+		Command: contracts.Command{
+			Kind: "request.answer", SessionID: "s1", ID: "question1",
+			QuestionAnswers: []contracts.QuestionAnswer{{Options: []string{"Deny"}}},
+		},
+	}
+	for _, want := range []int{http.StatusAccepted, http.StatusOK} {
+		if got, _ := host.submit(t, submission); got != want {
+			t.Fatalf("submit status = %d, want %d", got, want)
+		}
+	}
+	host.core.mu.Lock()
+	defer host.core.mu.Unlock()
+	if got := len(host.core.executed); got != 1 {
+		t.Fatalf("core calls = %d, want 1", got)
+	}
+	got := host.core.executed[0]
+	if got.Kind != "request.answer" || got.SessionID != "s1" || got.ID != "question1" || len(got.QuestionAnswers) != 1 || len(got.QuestionAnswers[0].Options) != 1 || got.QuestionAnswers[0].Options[0] != "Deny" {
+		t.Fatalf("core received unexpected answer: %+v", got)
+	}
+}
+
 func TestCommandIdempotencyResetsWithListener(t *testing.T) {
 	core := &recordingCore{}
 	clock := &testClock{now: time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)}

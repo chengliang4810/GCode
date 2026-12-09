@@ -385,9 +385,18 @@ func (a *app) startDevices() {
 			} else {
 				a.bindings = saved
 			}
+			a.syncNotificationLinks()
+			a.syncKeepalive()
 			if a.pendingConnect != nil {
 				a.applyPendingConnect()
-			} else if _, ok := saved.get(saved.Selected); ok && a.screen != screenGate {
+				a.openPendingNotification()
+				return
+			}
+			a.openPendingNotification()
+			if a.busy || a.link.connected() {
+				return
+			}
+			if _, ok := saved.get(saved.Selected); ok && a.screen != screenGate {
 				a.busy = true
 				a.startSelectedDevice()
 			} else if a.screen == screenSettings {
@@ -473,7 +482,7 @@ func (a *app) selectDevice(address string) {
 	if _, ok := a.bindings.get(address); !ok {
 		return
 	}
-	if address == a.bindings.Selected && a.link.connected() {
+	if address == a.deviceAddress && a.link.connected() {
 		return
 	}
 	a.busy, a.notice = true, ""
@@ -594,6 +603,8 @@ func (a *app) replaceLink(address string, l *link) {
 func (a *app) finishDeviceAction() {
 	a.home.jump = homeTarget{}
 	a.busy = false
+	a.syncNotificationLinks()
+	a.syncKeepalive()
 	a.applyPendingConnect()
 	a.openPendingNotification()
 	if a.screen == screenSettings || a.phone.panelOpen && (a.phone.panel == panelManage || a.phone.panel == panelPick) {

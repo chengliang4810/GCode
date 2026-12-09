@@ -30,10 +30,35 @@ func TestNarrowProjectHeaderShowsItsTitleAndRealDevice(t *testing.T) {
 	if !found || device.Y <= title.Bounds.Y || math.Abs(float64(device.X+device.W/2-width/2)) > 1 {
 		t.Fatalf("selected device subtitle is absent or misplaced: %+v", device)
 	}
+	row, found := tt.Find("Open session")
+	if !found {
+		t.Fatal("missing session row")
+	}
+	for _, notice := range []string{"Connection lost", strings.Repeat("Connection lost. ", 30), ""} {
+		a.notice = notice
+		tt.Frame()
+		if notice != "" {
+			if err := tt.Click(notice); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			if !tt.HasText(notice) {
+				t.Fatal("feedback details did not open")
+			}
+			tt.Key(0, ui.KeyEscape)
+			tt.Frame()
+		}
+		if current, ok := tt.Find("Open session"); !ok || current != row {
+			t.Fatalf("feedback changed session bounds: %v -> %v", row, current)
+		}
+	}
 	back := buttonBox(t, tt, a.t("Back"))
-	newChat := buttonBox(t, tt, a.t("New conversation"))
-	if back.X+back.W >= title.Bounds.X || newChat.X <= title.Bounds.X+title.Bounds.W {
-		t.Fatalf("project header actions overlap the title: %v / %v / %v", back, title.Bounds, newChat)
+	actions, found := tt.Find(a.t("Project actions"))
+	if !found {
+		t.Fatal("project actions are missing")
+	}
+	if back.X+back.W >= title.Bounds.X || actions.X <= title.Bounds.X+title.Bounds.W {
+		t.Fatalf("project header actions overlap the title: %v / %v / %v", back, title.Bounds, actions)
 	}
 	if _, found := tt.AccessByRole(ui.RoleTab, a.t("Files")); found {
 		t.Fatal("narrow project detail shows the root navigation")

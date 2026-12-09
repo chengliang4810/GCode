@@ -127,8 +127,8 @@ func TestTheNavigationOpensItsDestination(t *testing.T) {
 	tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, 800, 860)
 	tt.Frame()
 	tt.Scroll(480, 300, 0, 190)
-	scrollY := position.scroll.Y
-	if scrollY <= 0 {
+	first, last := position.historyList.Visible()
+	if first <= 0 {
 		t.Fatal("the transcript did not scroll before leaving")
 	}
 
@@ -161,8 +161,8 @@ func TestTheNavigationOpensItsDestination(t *testing.T) {
 	if a.screen != screenTranscript || a.openSession != "s1" || position.draft != "unfinished" {
 		t.Fatalf("the conversation tab did not restore its draft: screen %d, session %q", a.screen, a.openSession)
 	}
-	if position.scroll.Y != scrollY {
-		t.Fatalf("the transcript resumed at %g, want %g", position.scroll.Y, scrollY)
+	if gotFirst, gotLast := position.historyList.Visible(); gotFirst != first || gotLast != last {
+		t.Fatalf("the transcript resumed at rows %d–%d, want %d–%d", gotFirst, gotLast, first, last)
 	}
 	a.back()
 	tt.Frame()
@@ -196,16 +196,24 @@ func TestTranscriptKeepsItsOffsetWhileScopedHistoryLoads(t *testing.T) {
 	a.link.client = &remote.Client{}
 	a.link.mirror.state.Sessions = []contracts.Session{{ID: "s1"}}
 	position := a.conversationNavigation("s1")
-	position.scroll.Y = 190
+	a.link.historyReceived = "s1"
+	messages := syntheticMirror(40).state.Messages["gate"]
+	messages[10].Blocks[0].Text = "Saved history anchor"
+	a.link.mirror.state.Messages = map[string][]contracts.Message{"s1": messages}
+	position.historyList.ScrollTo(10, ui.Start)
 	tt := build(t, a)
-	if position.scroll.Y != 190 {
-		t.Fatalf("the shell lost the saved position: %g", position.scroll.Y)
+	before := historyTextY(t, tt, "Saved history anchor")
+	a.link.historyReceived = ""
+	a.link.mirror.state.Messages = nil
+	tt.Frame()
+	if !tt.HasText(a.t("Loading conversation…")) {
+		t.Fatal("expected the scoped history loading shell")
 	}
 	a.link.historyReceived = "s1"
-	a.link.mirror.state.Messages = map[string][]contracts.Message{"s1": syntheticMirror(40).state.Messages["gate"]}
+	a.link.mirror.state.Messages = map[string][]contracts.Message{"s1": messages}
 	tt.Frame()
-	if position.scroll.MaxY <= 190 || position.scroll.Y != 190 {
-		t.Fatalf("the scoped transcript did not resume at its saved position: %+v", position.scroll)
+	if after := historyTextY(t, tt, "Saved history anchor"); after != before {
+		t.Fatalf("the scoped transcript resumed at Y=%g, want %g", after, before)
 	}
 }
 

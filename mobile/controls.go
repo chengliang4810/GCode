@@ -218,8 +218,9 @@ type cardRowOptions struct {
 	// Label is the row's own word, and Value what it currently says. A value
 	// is a reading, never an instruction: it stands at the row's right in
 	// Muted, as the reference's "跟随系统" does.
-	Label, Value string
-	Subtitle     string
+	Label, Value   string
+	Subtitle       string
+	Status, Result statusIndicator
 	// Chevron marks a row that opens something. A row that acts in place
 	// (disconnect) has none: the chevron is a promise about what a tap does.
 	Chevron bool
@@ -254,17 +255,12 @@ func cardRow(c *ui.Context, k tokens, o cardRowOptions) ui.Element {
 		if o.Radio {
 			role = ui.RoleRadio
 		}
-		label := o.Label
-		if o.Subtitle != "" {
-			label += ", " + o.Subtitle
-		}
-		if o.Value != "" {
-			label += ", " + o.Value
-		}
-		row.Role(role).Label(label).Checked(o.Radio && o.Chosen)
+		row.Role(role).Label(joinReading(o.Label, o.Subtitle, o.Value, o.Status.label, o.Result.label)).Checked(o.Radio && o.Chosen)
 		if row.Pressed() {
 			row.Background(k.Hit)
 		}
+	} else if o.Status.label != "" || o.Result.label != "" {
+		row.Role(ui.RoleStatus).Label(joinReading(o.Label, o.Subtitle, o.Value, o.Status.label, o.Result.label))
 	}
 	row.Disabled(o.Disabled)
 	row.Children(func() {
@@ -283,6 +279,8 @@ func cardRow(c *ui.Context, k tokens, o cardRowOptions) ui.Element {
 			ui.Text(c, o.Value).FontSize(k.CardText).TextColor(k.Muted).
 				SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).TextAlign(ui.End)
 		}
+		statusGlyph(c, k, o.Status)
+		statusGlyph(c, k, o.Result)
 		if o.Chosen {
 			ui.Icon(c, icon("check")).Size(k.RowIcon*5/6, k.RowIcon*5/6).TextColor(k.AccentInk)
 		}
@@ -519,8 +517,29 @@ func pairingMark(c *ui.Context, k tokens) {
 	})
 }
 
-func homeNotice(c *ui.Context, k tokens, notice string) {
-	ui.Text(c, notice).FontSize(k.Body).TextColor(k.Danger).PaddingX(k.ListPadding).PaddingY(k.GapSmall)
+// feedbackSlot reserves space for the indicator in both states.
+func feedbackSlot(c *ui.Context, k tokens, notice string) {
+	slot := ui.Row(c).Size(k.TapTarget, k.TapTarget).Shrink(0)
+	open := ui.Local(slot, "feedback-open", func() bool { return false })
+	if notice == "" {
+		*open = false
+		return
+	}
+	slot.Children(func() {
+		button := ui.ButtonBase(c.Key("feedback-details")).Size(k.TapTarget, k.TapTarget).
+			AlignItems(ui.Center).Justify(ui.Center).KeepFocus().Label(notice).HasPopup(ui.PopupDialog)
+		button.Children(func() {
+			ui.Icon(c, icon("danger-triangle")).Size(k.NavIcon, k.NavIcon).TextColor(k.Danger).AccessHidden(true)
+		})
+		button.OnClick(func() { *open = !*open })
+		ui.PopoverBase(c, button, open, func(panel ui.Element) {
+			panel.AttachTo(button, ui.AnchorBottomEnd, ui.AnchorTopEnd).
+				Width(k.TapTarget * 5).Background(k.Card).Radius(k.CardRadius).Padding(k.GapMid)
+			ui.Scroll(c).MaxHeight(k.TapTarget * 4).FillWidth().Children(func() {
+				ui.Text(c, notice).FillWidth().FontSize(k.Body).TextColor(k.Text)
+			})
+		})
+	})
 }
 
 func homeDeviceStrip(c *ui.Context, k tokens, all, online, offline string, devices []pairedDevice, selected string, choose func(string)) {
@@ -562,11 +581,12 @@ func homeDeviceChip(c *ui.Context, k tokens, name, label string, selected, prese
 
 // rowOptions are what a conversation row shows.
 type rowOptions struct {
-	Title, Subtitle string
-	Tag, Status     string
-	Online, Unread  bool
-	Tiles           []string
-	Project         bool
+	Title, Subtitle              string
+	Tag, Status                  string
+	StatusReading, UnreadReading string
+	Online, Unread               bool
+	Tiles                        []string
+	Project                      bool
 	// Time is how long ago the conversation moved, at the row's top right
 	// where the reference puts the last activity. It stays on one line: a
 	// duration that wraps would take the title's room.
@@ -601,7 +621,10 @@ func conversationRow(c *ui.Context, k tokens, o rowOptions) ui.Element {
 		k.Title = k.ProjectTitle
 		k.Label = k.Body
 	}
-	label := joinReading(o.Title, o.Tag)
+	label := joinReading(o.Title, o.Tag, o.StatusReading)
+	if o.Unread {
+		label = joinReading(label, o.UnreadReading)
+	}
 	if o.Subtitle != "" {
 		// Screen readers read the row as one: its two lines are one thing.
 		label += ", " + o.Subtitle
@@ -668,13 +691,14 @@ func conversationStatusGlyph(c *ui.Context, k tokens, o rowOptions) {
 			ui.Spinner(c).Size(k.Body, k.Body).TextColor(k.AccentInk).Shrink(0).AccessHidden(true)
 		}
 	case "Awaiting input":
-		ui.Box(c).Size(k.GapMid, k.GapMid).Radius(k.GapSmall).Background(k.AccentInk).Shrink(0).AccessHidden(true)
+		ui.Icon(c, icon("chat-round-line")).Size(k.Body, k.Body).TextColor(k.AccentInk).Shrink(0).AccessHidden(true)
 	case "Failed":
-		ui.Icon(c, icon("close-circle")).Size(k.Body, k.Body).TextColor(k.Danger).Shrink(0).AccessHidden(true)
-	default:
-		if o.Unread {
-			ui.Box(c).Size(k.GapMid, k.GapMid).Radius(k.GapSmall).Background(k.AccentInk).Shrink(0).AccessHidden(true)
-		}
+		ui.Icon(c, icon("danger-triangle")).Size(k.Body, k.Body).TextColor(k.Danger).Shrink(0).AccessHidden(true)
+	case "Completed":
+		ui.Icon(c, icon("check")).Size(k.Body, k.Body).TextColor(k.Muted).Shrink(0).AccessHidden(true)
+	}
+	if o.Unread {
+		ui.Box(c).Size(k.GapMid, k.GapMid).Radius(k.GapSmall).Background(k.AccentInk).Shrink(0).AccessHidden(true)
 	}
 }
 
@@ -732,13 +756,17 @@ func messageBubble(c *ui.Context, k tokens, body string) ui.Element {
 
 var immediateTranscriptReveal = markdown.Reveal{Unit: markdown.AtOnce, Fade: -1}
 
-func assistantMessage(c *ui.Context, k tokens, body string, streaming bool, openPreview, openFile func(string)) ui.Element {
+func assistantMessage(c *ui.Context, k tokens, body string, streaming bool, openPreview, openFile func(string), loadImage func(string) (ui.ImageSource, error)) ui.Element {
 	section := ui.Column(c).FillWidth().MaxWidth(k.TranscriptMeasure)
 	look := ui.Local(section, "markdown-theme", func() markdown.Theme { return markdown.Theme{} })
 	options := ui.Local(section, "markdown-options", func() markdown.Options {
 		return markdown.Options{Theme: look, Reveal: &immediateTranscriptReveal, ShareSelection: true}
 	})
-	options.CodeLink = hostFileLink
+	options.LoadImage = loadImage
+	options.CodeLink = func(code string) (string, bool) {
+		_, ok := hostFileLink(code)
+		return code, ok
+	}
 	options.OnLink = func(dest string) {
 		if path, ok := hostFileLink(dest); ok {
 			openFile(path)
@@ -1046,10 +1074,11 @@ type stepOptions struct {
 	Body string
 	// Accessible is the whole row as one sentence, including what the short
 	// line left out.
-	Accessible string
-	Rail       stepRail
-	Glyph      *ui.SVG
-	Motion     stepMotion
+	Accessible  string
+	Rail        stepRail
+	Glyph       *ui.SVG
+	ResultGlyph *ui.SVG
+	Motion      stepMotion
 }
 
 type stepRail int
@@ -1102,7 +1131,7 @@ func stepRow(c *ui.Context, k tokens, o stepOptions) ui.Element {
 			})
 		}
 		trigger.Children(func() {
-			if o.Rail != stepStandalone || o.Motion != stepMotionNone {
+			if o.Rail != stepStandalone || o.Motion != stepMotionNone || o.Glyph != nil {
 				glyphColor := k.Muted
 				if o.Failed {
 					glyphColor = color
@@ -1135,6 +1164,9 @@ func stepRow(c *ui.Context, k tokens, o stepOptions) ui.Element {
 					ui.Text(c, o.Meta).FontSize(k.Caption).TextColor(k.Muted).MaxLines(2)
 				}
 			})
+			if o.ResultGlyph != nil {
+				ui.Icon(c, o.ResultGlyph).Size(k.ActivityIcon, k.ActivityIcon).TextColor(k.Muted).Shrink(0).AccessHidden(true)
+			}
 			if o.Body != "" {
 				arrow := "›"
 				if *open {

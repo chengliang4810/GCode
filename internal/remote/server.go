@@ -231,6 +231,16 @@ func (s Server) Handler() (http.Handler, error) {
 			}
 			return controller.Flush() == nil
 		}
+		writeFrame := func(write func() error) bool {
+			_ = controller.SetWriteDeadline(time.Now().Add(15 * time.Second))
+			if write() != nil || !flushFrame() {
+				return false
+			}
+			// Keep the deadline scoped to this write. Once a connection's
+			// deadline expires, setting a later one may not revive it.
+			_ = controller.SetWriteDeadline(time.Time{})
+			return true
+		}
 		isRevoked := func() bool {
 			select {
 			case <-revoked:
@@ -248,11 +258,10 @@ func (s Server) Handler() (http.Handler, error) {
 			case <-revoked:
 				return
 			case <-heartbeat.C:
-				_ = controller.SetWriteDeadline(time.Now().Add(15 * time.Second))
-				if _, err := io.WriteString(frames, ": heartbeat\n\n"); err != nil {
-					return
-				}
-				if !flushFrame() {
+				if !writeFrame(func() error {
+					_, err := io.WriteString(frames, ": heartbeat\n\n")
+					return err
+				}) {
 					return
 				}
 			case event, ok := <-stream:
@@ -270,11 +279,10 @@ func (s Server) Handler() (http.Handler, error) {
 				if err != nil {
 					return
 				}
-				_ = controller.SetWriteDeadline(time.Now().Add(15 * time.Second))
-				if _, err := fmt.Fprintf(frames, "id: %s:%d\ndata: %s\n\n", streamID, event.Sequence, data); err != nil {
-					return
-				}
-				if !flushFrame() {
+				if !writeFrame(func() error {
+					_, err := fmt.Fprintf(frames, "id: %s:%d\ndata: %s\n\n", streamID, event.Sequence, data)
+					return err
+				}) {
 					return
 				}
 			case receipt, ok := <-receiptFrames:
@@ -288,11 +296,10 @@ func (s Server) Handler() (http.Handler, error) {
 				// A receipt frame states no sequence and gets no id line: the
 				// cursor belongs to state frames, and a replay cursor advanced by
 				// a receipt would skip real events after a reconnect.
-				_ = controller.SetWriteDeadline(time.Now().Add(15 * time.Second))
-				if _, err := fmt.Fprintf(frames, "data: %s\n\n", data); err != nil {
-					return
-				}
-				if !flushFrame() {
+				if !writeFrame(func() error {
+					_, err := fmt.Fprintf(frames, "data: %s\n\n", data)
+					return err
+				}) {
 					return
 				}
 			}

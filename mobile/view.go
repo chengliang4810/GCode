@@ -114,7 +114,11 @@ func (a *app) navBar(c *ui.Context, k tokens) {
 func (a *app) connectionCard(c *ui.Context, k tokens) {
 	clipboard := c.Services()
 	card(c, k, func() {
-		cardRow(c, k, cardRowOptions{Glyph: icon("laptop"), Label: a.t("Connect to another device")})
+		var progress statusIndicator
+		if a.busy {
+			progress = statusIndicator{a.t("Connecting…"), statusPending}
+		}
+		cardRow(c.Key("pairing-connection"), k, cardRowOptions{Glyph: icon("laptop"), Label: a.t("Connect to another device"), Status: progress})
 		if a.inviteName != "" && strings.TrimSpace(a.host) == a.inviteAddress {
 			cardNote(c, k, a.inviteName, k.Muted)
 		}
@@ -143,17 +147,11 @@ func (a *app) connectionCard(c *ui.Context, k tokens) {
 			cardPassword(c.Key("relay-password"), k, a.t("Relay password (optional)"), &a.relayPassword)
 			cardDivider(c, k)
 		}
-		label := a.t("Connect")
-		if a.busy {
-			// One attempt at a time: the entry says it is working and
-			// stops taking taps until the answer arrives.
-			label = a.t("Connecting…")
-		}
 		ui.Column(c).Padding(k.Gap, 0, k.Gap, 0).Children(func() {
-			primaryRow(c, k, actionOptions{Label: label, Glyph: icon("remote-server"), Disabled: a.busy || a.scanningPairingCode, OnClick: a.connect})
+			primaryRow(c, k, actionOptions{Label: a.t("Connect"), Glyph: icon("remote-server"), Disabled: a.busy || a.scanningPairingCode, OnClick: a.connect})
 		})
 		if a.phone.pairingNotice != "" {
-			cardNote(c, k, a.phone.pairingNotice, k.Muted)
+			cardError(c.Key("pairing-error"), k, a.phone.pairingNotice)
 		}
 	})
 }
@@ -230,7 +228,9 @@ func (a *app) filesView(c *ui.Context) {
 		return
 	}
 	if a.filePreview.path != "" {
-		a.previewView(c, k, "project-preview", a.filePreview, a.refreshFiles)
+		a.previewView(c, k, "project-preview", a.filePreview, a.refreshFiles, func() {
+			a.downloadWorkspaceFile(&a.filePreview, a.fileProjectID, "", a.runProjectFile)
+		})
 		return
 	}
 	a.directoryView(c, k, directoryViewOptions{
@@ -305,8 +305,18 @@ func (a *app) fileProjects(c *ui.Context, k tokens) {
 	})
 }
 
-func (a *app) previewView(c *ui.Context, k tokens, key string, preview filePreviewState, refresh func()) {
+func (a *app) previewView(c *ui.Context, k tokens, key string, preview filePreviewState, refresh, download func()) {
 	filePathHeading(c, k, preview.path)
+	if !preview.loading {
+		label := a.t("Download")
+		if preview.downloading {
+			label = a.t("Downloading…")
+		}
+		cardRow(c.Key(key+":download"), k, cardRowOptions{Label: label, Disabled: preview.downloading, OnClick: download})
+	}
+	if preview.downloadProblem != "" {
+		filePathHeading(c, k, preview.downloadProblem)
+	}
 	switch {
 	case preview.loading:
 		emptyState(c, k, emptyOptions{Glyph: icon("document"), Heading: a.t("Loading file…")})
@@ -315,6 +325,8 @@ func (a *app) previewView(c *ui.Context, k tokens, key string, preview filePrevi
 			Glyph: icon("danger-triangle"), Heading: preview.problem,
 			Action: &actionOptions{Label: a.t("Refresh"), OnClick: refresh},
 		})
+	case preview.unavailable:
+		emptyState(c, k, emptyOptions{Glyph: icon("document"), Heading: a.t("Download this file to open it.")})
 	case preview.content == "":
 		emptyState(c, k, emptyOptions{Glyph: icon("document"), Heading: a.t("This file is empty.")})
 	default:
@@ -368,14 +380,15 @@ func (a *app) projectHeader(c *ui.Context, k tokens, project projectRow) {
 	ui.Row(c).FillWidth().MinHeight(k.ChatHeaderHeight).Shrink(0).
 		PaddingX(k.BarEdgeInset).Gap(k.GapSmall).AlignItems(ui.Center).Children(func() {
 		barIcon(c.Key("project-back"), k, "alt-arrow-left", a.t("Back"), false, a.closeProject)
+		ui.Box(c).Width(k.TapTarget).Shrink(0)
 		ui.Column(c).Grow(1).Basis(0).MinWidth(0).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, title).FontSize(k.Title).FontWeight(600).MaxLines(1).Role(ui.RoleHeading).Level(1)
 			if device := a.deviceLabel(); device != "" {
 				ui.Text(c, device).FontSize(k.Caption).TextColor(k.Muted).MaxLines(1)
 			}
 		})
-		barIcon(c.Key("project-new-conversation"), k, "pen-new-square", a.t("New conversation"),
-			a.busy || !a.link.connected(), func() { a.createForProject(project.ID) })
+		feedbackSlot(c.Key("project-feedback"), k, a.notice)
+		a.projectActions(c, k, project)
 	})
 }
 
@@ -397,6 +410,9 @@ func (a *app) conversationBar(c *ui.Context, k tokens) barOptions {
 				}
 				if menu.Item(a.t("New project")).ID("new-project").Disabled(creationDisabled).Chosen() {
 					a.openNewProject()
+				}
+				if project, found := a.selectedProject(); found {
+					a.markProjectReadMenuItem(menu, project, creationDisabled)
 				}
 				if a.scanPairingCode != nil && menu.Item(a.t("Scan pairing QR code")).ID("scan-pairing-code").
 					Disabled(a.busy || a.scanningPairingCode).Chosen() {
@@ -438,7 +454,10 @@ func (a *app) projectName(project projectRow) string {
 
 func (a *app) projectSessions(c *ui.Context, k tokens, project projectRow, markOpen bool) {
 	if markOpen {
-		ui.Text(c, a.projectName(project)).FontSize(k.Title).Bold().PaddingX(k.PagePadding).PaddingY(k.GapMid)
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+			ui.Text(c, a.projectName(project)).FontSize(k.Title).Bold().PaddingX(k.PagePadding).PaddingY(k.GapMid)
+			feedbackSlot(c.Key("wide-project-feedback"), k, a.notice)
+		})
 	}
 	rows := projectSessionRows(project, a.projectQuery)
 	if len(rows) == 0 {
@@ -453,12 +472,9 @@ func (a *app) projectSessions(c *ui.Context, k tokens, project projectRow, markO
 	ui.Scroll(c.Key("project-conversations:" + project.ID)).FillWidth().Grow(1).Basis(0).MinHeight(0).Children(func() {
 		ui.Column(c).FillWidth().Children(func() {
 			for i, row := range rows {
-				subtitle := row.Preview
-				if subtitle == "" && row.StatusLabel != "" {
-					subtitle = a.t(row.StatusLabel)
-				}
 				conversationRow(c.Key(row.ID), k, rowOptions{
-					Title: row.Title, Subtitle: subtitle, Time: a.activityTime(row.Updated),
+					Title: row.Title, Subtitle: row.Preview, Time: a.activityTime(row.Updated),
+					StatusReading: a.t(row.StatusLabel), UnreadReading: a.t("Unread"),
 					Status: row.StatusLabel, Online: a.link.connected(), Unread: row.Unread,
 					Separator: i < len(rows)-1, Selected: markOpen && row.ID == a.openSession,
 					OnClick: func() { a.open(row.ID) },
@@ -618,6 +634,18 @@ func (a *app) stepRow(c *ui.Context, k tokens, step transcript.Row, rail stepRai
 	}
 	meta := a.stepMeta(step)
 	accessible := label
+	var resultGlyph *ui.SVG
+	switch {
+	case step.Status == transcript.StatusInterrupted:
+		resultGlyph = icon("stop")
+		accessible = joinReading(accessible, a.t("Interrupted"))
+	case step.Kind == transcript.KindSubagent && step.Status == transcript.StatusDone:
+		resultGlyph = icon("check")
+		accessible = joinReading(accessible, a.t("Completed"))
+	case step.Kind == transcript.KindSubagent && step.Status == transcript.StatusFailed:
+		resultGlyph = icon("danger-triangle")
+		accessible = joinReading(accessible, a.t("Failed"))
+	}
 	if spoken != "" {
 		if accessible != "" {
 			accessible += ": "
@@ -642,17 +670,13 @@ func (a *app) stepRow(c *ui.Context, k tokens, step transcript.Row, rail stepRai
 		Label: label, Detail: detail, DetailSuffix: diff, Meta: meta,
 		Failed: step.Status == transcript.StatusFailed,
 		Body:   step.Body, Accessible: accessible,
-		Rail: rail, Glyph: icon(step.Glyph), Motion: motion,
+		Rail: rail, Glyph: icon(step.Glyph), ResultGlyph: resultGlyph, Motion: motion,
 	})
 }
 
 // stepMeta keeps status and result details below the tool's title.
 func (a *app) stepMeta(step transcript.Row) string {
 	parts := make([]string, 0, 4)
-	switch step.Status {
-	case transcript.StatusInterrupted:
-		parts = append(parts, a.t("Interrupted"))
-	}
 	if step.ExitCode != nil {
 		parts = append(parts, a.t("Exit code: %d", *step.ExitCode))
 	}

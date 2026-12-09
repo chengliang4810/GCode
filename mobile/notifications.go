@@ -26,6 +26,7 @@ const (
 type runNotice struct {
 	sessionID string
 	title     string
+	project   string
 	kind      runNoticeKind
 }
 
@@ -71,7 +72,11 @@ func changedRunNotices(before, after contracts.Snapshot, event contracts.Event) 
 			kind = noticeCompleted
 		}
 		if kind != "" {
-			notices = append(notices, runNotice{sessionID: session.ID, title: session.Title, kind: kind})
+			var project string
+			if index := slices.IndexFunc(after.Projects, func(p contracts.Project) bool { return p.ID == session.ProjectID }); index >= 0 {
+				project = after.Projects[index].Name
+			}
+			notices = append(notices, runNotice{sessionID: session.ID, title: session.Title, project: project, kind: kind})
 		}
 	}
 	return notices
@@ -102,14 +107,17 @@ type mobileNotifications struct {
 	background  bool
 	items       []runNotice
 	delivery    chan mygo.NotificationOptions
+	ctx         context.Context
 	cancel      context.CancelFunc
+	links       map[string]*notificationLink
 	pendingOpen *notificationTarget
 	question    mobileQuestionForm
 }
 
 func (n *mobileNotifications) start() {
 	ctx, cancel := context.WithCancel(context.Background())
-	n.cancel = cancel
+	n.ctx, n.cancel = ctx, cancel
+	n.links = make(map[string]*notificationLink)
 	queue := make(chan mygo.NotificationOptions, maxRunNotices)
 	n.delivery = queue
 	go func() {
@@ -140,10 +148,6 @@ func (a *app) bindNotificationLink(l *link) {
 				if a.link != l {
 					return
 				}
-				// The standing connection follows the host: a link that came
-				// up, or lost its host, changes what the notification says, and
-				// a phone with no live stream has nothing to keep alive.
-				a.syncKeepalive()
 				if a.notifications.pendingOpen != nil {
 					a.openPendingNotification()
 				}
@@ -154,7 +158,7 @@ func (a *app) bindNotificationLink(l *link) {
 	l.runNotices = func(items []runNotice) {
 		if window != nil {
 			window.Update(func() {
-				if a.link == l {
+				if a.link == l && a.notifications.links == nil {
 					a.receiveRunNotices(items)
 				}
 			})
@@ -164,29 +168,44 @@ func (a *app) bindNotificationLink(l *link) {
 }
 
 func (a *app) receiveRunNotices(items []runNotice) {
+	a.receiveDeviceRunNotices(a.deviceAddress, items)
+}
+
+func (a *app) receiveDeviceRunNotices(address string, items []runNotice) {
 	n := &a.notifications
+	active := address == a.deviceAddress
 	for _, item := range items {
-		n.remove(item.sessionID)
-		if item.kind == noticeQuestion {
+		if active {
+			n.remove(item.sessionID)
+		}
+		if active && item.kind == noticeQuestion {
 			if len(n.items) >= maxRunNotices {
 				n.items = n.items[1:]
 			}
 			n.items = append(n.items, item)
 		}
-		if !n.background && a.screen == screenTranscript && a.openSession == item.sessionID &&
+		if active && !n.background && a.screen == screenTranscript && a.openSession == item.sessionID &&
 			(item.kind == noticeCompleted || item.kind == noticeFailed) {
 			continue
 		}
 		if n.delivery != nil {
-			// The notification says what happened as its title and names the
-			// app as its subtitle: the system draws the two on separate lines,
-			// so the copy needs no separator of its own.
+			conversation := strings.TrimSpace(item.title)
+			if conversation == "" {
+				conversation = a.t("Untitled conversation")
+			}
+			project := strings.TrimSpace(item.project)
+			if project == "" {
+				project = a.t("No project")
+			}
+			source := "GCode"
+			if host, ok := a.bindings.get(address); ok {
+				source = bindingLabel(host)
+			}
 			options := mygo.NotificationOptions{
-				ID: notificationID(a.deviceAddress, item), Group: "gcode-sessions",
+				ID: notificationID(address, item), Group: "gcode-sessions",
 				Title:    a.t(item.label()),
-				Subtitle: "GCode",
-				// The conversation title and prompt remain in the app.
-				Body: a.t("Open conversation"),
+				Subtitle: source,
+				Body: a.t("%s (Project: %s)", conversation, project),
 			}
 			select {
 			case n.delivery <- options:
@@ -235,21 +254,21 @@ func (a *app) openPendingNotification() {
 	if target == nil || a.busy {
 		return
 	}
-	if target.device == notificationDevice(a.deviceAddress) {
-		if a.link.connected() {
+	for _, host := range a.bindings.Hosts {
+		if target.device != notificationDevice(host.Host) {
+			continue
+		}
+		if host.Host == a.deviceAddress && a.link.connected() {
 			a.notifications.pendingOpen = nil
 			a.openRunNotice(runNotice{sessionID: target.sessionID, kind: target.kind})
+			a.repaint()
+		} else if !target.selecting {
+			target.selecting = true
+			a.selectDevice(host.Host)
+		} else if host.Host != a.deviceAddress {
+			a.notifications.pendingOpen = nil
 		}
 		return
-	}
-	if !target.selecting {
-		for _, host := range a.bindings.Hosts {
-			if target.device == notificationDevice(host.Host) {
-				target.selecting = true
-				a.selectDevice(host.Host)
-				return
-			}
-		}
 	}
 	a.notifications.pendingOpen = nil
 }

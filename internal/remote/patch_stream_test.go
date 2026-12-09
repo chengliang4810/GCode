@@ -63,6 +63,49 @@ func patchStreamServer(t *testing.T) (*patchStreamCore, *httptest.Server, string
 	return core, host, token
 }
 
+type eventDeadlineRecorder struct {
+	*httptest.ResponseRecorder
+	deadlines []time.Time
+}
+
+func (w *eventDeadlineRecorder) SetWriteDeadline(deadline time.Time) error {
+	w.deadlines = append(w.deadlines, deadline)
+	return nil
+}
+
+func TestEventStreamClearsWriteDeadlineAfterFlush(t *testing.T) {
+	stream := make(chan contracts.Event, 1)
+	stream <- contracts.Event{Kind: "snapshot"}
+	close(stream)
+	// Return the preloaded stream when the handler subscribes.
+	devices, token := testPairedDevices(t, ScopeAdmin)
+	handler, err := (Server{Core: fixedEventStream{events: stream}, Devices: devices}).Handler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	request, err := eventStreamRequest(t.Context(), "http://localhost", token, "gzip")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer := &eventDeadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+	handler.ServeHTTP(writer, request)
+	if writer.Code != http.StatusOK || !writer.Flushed {
+		t.Fatalf("event stream did not flush: status=%d", writer.Code)
+	}
+	if got := writer.deadlines; len(got) != 2 || got[0].IsZero() || !got[1].IsZero() {
+		t.Fatalf("want a write deadline followed by a clear, got %v", got)
+	}
+}
+
+type fixedEventStream struct {
+	contracts.Service
+	events <-chan contracts.Event
+}
+
+func (s fixedEventStream) Subscribe(context.Context, ...string) (<-chan contracts.Event, error) {
+	return s.events, nil
+}
+
 // eventStreamClient never adds Accept-Encoding on its own, so a test states the
 // encoding it wants and reads exactly those bytes.
 func eventStreamClient() *http.Client {

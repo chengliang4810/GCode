@@ -59,6 +59,8 @@ type link struct {
 	cancel context.CancelFunc
 	// stream cancels the current subscription when the scope changes.
 	stream context.CancelFunc
+	// pendingWatch cancels a subscription that has not yet replaced stream.
+	pendingWatch context.CancelFunc
 	// watchAttempt orders overlapping changes; streamVersion identifies the
 	// subscription whose frames may still update the projection.
 	watchAttempt  uint64
@@ -165,6 +167,13 @@ func (l *link) transcriptViewState(sessionID string, compact bool, language stri
 	rows := transcriptWindowRows(messages[history.start:], compact)
 	status := conversationStatusOf(state, sessionID)
 	status.setWorkingPhase(state, sessionID, language)
+	for _, session := range state.Sessions {
+		if session.ID == sessionID && session.SubagentType == "" {
+			status.Goal = session.Goal
+			status.Todo = composerTodo(messages)
+			break
+		}
+	}
 	turns := state.Metrics[sessionID].OwnTurns
 	for i := range rows {
 		rows[i].Totals = turns[rows[i].TurnID].Totals
@@ -198,6 +207,8 @@ type conversationStatus struct {
 	Retrying   bool
 	Queue      []contracts.QueuedMessage
 	Background []contracts.BackgroundTask
+	Todo       transcript.Row
+	Goal       *contracts.SessionGoal
 }
 
 func conversationStatusOf(state contracts.Snapshot, sessionID string) conversationStatus {
@@ -350,6 +361,10 @@ func (l *link) prepareWatch(sessionID string, current uint64) func() error {
 	if current != 0 && l.watchAttempt != current {
 		return func() error { return nil }
 	}
+	if l.pendingWatch != nil {
+		l.pendingWatch()
+		l.pendingWatch = nil
+	}
 	l.watchAttempt++
 	version := l.watchAttempt
 	l.history.watchFailed = false
@@ -371,15 +386,24 @@ func (l *link) subscribe(sessionID string, version uint64, initial context.Conte
 		return nil
 	}
 	client, conn := l.client, l.conn
-	l.mu.Unlock()
 	if client == nil || conn == nil {
+		l.mu.Unlock()
 		return fail("Not connected to a host.")
 	}
+	ctx, cancel := context.WithCancel(conn)
+	l.pendingWatch = cancel
+	l.mu.Unlock()
+	defer func() {
+		l.mu.Lock()
+		if l.watchAttempt == version {
+			l.pendingWatch = nil
+		}
+		l.mu.Unlock()
+	}()
 	var scope []string
 	if sessionID != "" {
 		scope = []string{sessionID}
 	}
-	ctx, cancel := context.WithCancel(conn)
 	events, err := client.Subscribe(ctx, scope...)
 	if err != nil {
 		cancel()
@@ -412,6 +436,7 @@ func (l *link) subscribe(sessionID string, version uint64, initial context.Conte
 		l.phase = phaseLive
 	}
 	previous := l.stream
+	l.pendingWatch = nil
 	l.stream = cancel
 	l.streamVersion = version
 	l.scope = scope
@@ -484,6 +509,19 @@ func (l *link) reopen(version uint64) {
 // already holds. It returns once the first screen is available; the
 // subscription then runs in the background until stop.
 func (l *link) connect(ctx context.Context, address, code, deviceName, password string) error {
+	var persist func() error
+	if password != "" && code == "" {
+		persist = func() error {
+			target, _ := parseTarget(address) // open already validated the address.
+			return saveRelayPassword(target.relayURL, password)
+		}
+	}
+	return l.connectVia(ctx, context.Background(), address, func() (*remote.Client, error) {
+		return l.open(ctx, address, code, deviceName, password)
+	}, persist)
+}
+
+func (l *link) connectVia(ctx, lifetime context.Context, address string, open func() (*remote.Client, error), persist func() error) error {
 	l.mu.Lock()
 	if l.phase == phaseConnecting {
 		l.mu.Unlock()
@@ -494,7 +532,7 @@ func (l *link) connect(ctx context.Context, address, code, deviceName, password 
 	l.mu.Unlock()
 	l.notify()
 
-	client, err := l.open(ctx, address, code, deviceName, password)
+	client, err := open()
 	if err != nil {
 		l.fail(err)
 		return err
@@ -506,15 +544,16 @@ func (l *link) connect(ctx context.Context, address, code, deviceName, password 
 		_ = client.Close()
 		return err
 	}
-	if password != "" && code == "" {
-		target, _ := parseTarget(address) // open already validated the address.
-		if err := saveRelayPassword(target.relayURL, password); err != nil {
+	if persist != nil {
+		if err := persist(); err != nil {
 			_ = client.Close()
 			l.fail(err)
 			return err
 		}
 	}
-	conn, cancel := context.WithCancel(context.Background())
+	conn, cancel := context.WithCancel(lifetime)
+	stopInitial := context.AfterFunc(ctx, cancel)
+	defer stopInitial()
 	l.mu.Lock()
 	l.client = client
 	l.conn = conn

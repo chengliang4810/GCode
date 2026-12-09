@@ -13,6 +13,29 @@ import (
 	"gcode/internal/contracts"
 )
 
+func TestEventStreamCancelsSilentRead(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	defer host.Close()
+	client, err := NewClient(host.URL, strings.Repeat("x", 24))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	body, err := client.openEventStream(ctx, "/v1/events", "", 50*time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer body.Close()
+	if _, err := body.Read(make([]byte, 1)); err == nil || ctx.Err() != nil {
+		t.Fatalf("silent read should end before the subscription context: read=%v subscription=%v", err, ctx.Err())
+	}
+}
+
 func TestSubscriptionReportsDisconnectAndReconnectWithoutReplayingTasks(t *testing.T) {
 	var requests atomic.Int64
 	disconnect := make(chan struct{})
@@ -71,12 +94,14 @@ func TestSubscriptionReportsDisconnectAndReconnectWithoutReplayingTasks(t *testi
 	if event := read(); event.Kind != "connection.disconnected" {
 		t.Fatalf("lost connection: %+v", event)
 	}
+	recoveryStarted := time.Now()
 	if event := read(); event.Kind != "connection.connected" {
 		t.Fatalf("reconnection: %+v", event)
 	}
 	if event := read(); event.Snapshot == nil || event.Snapshot.Revision != 2 {
 		t.Fatalf("missing reconstructed authoritative snapshot: %+v", event)
 	}
+	t.Logf("disconnect notice to recovered snapshot: %.3f ms", float64(time.Since(recoveryStarted))/float64(time.Millisecond))
 	cancel()
 	for {
 		select {

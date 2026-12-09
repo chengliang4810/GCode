@@ -29,7 +29,11 @@ func TestHostFileCacheReplacesCompleteVersion(t *testing.T) {
 func TestHostFileLinkUsesHostPathSyntax(t *testing.T) {
 	for target, want := range map[string]string{
 		"/work/output.png":                      "/work/output.png",
-		`D:\project\output.png`:                 `D:\project\output.png`,
+		`D:\project\output.png`:                 "D:/project/output.png",
+		"/work/mobile/transcript_view.go:133":   "/work/mobile/transcript_view.go",
+		`D:\project\main.go:133:2`:              "D:/project/main.go",
+		"mobile/transcript_view.go:133":         "mobile/transcript_view.go",
+		"file:///work/main.go#L133-L135":        "/work/main.go",
 		"file:///D:/project/output%20image.png": "D:/project/output image.png",
 		"file://localhost/work/output.png":      "/work/output.png",
 		"file://other/work/output.png":          "",

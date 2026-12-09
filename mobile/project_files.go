@@ -20,10 +20,13 @@ type filesState struct {
 }
 
 type filePreviewState struct {
-	path    string
-	content string
-	loading bool
-	problem string
+	path            string
+	content         string
+	loading         bool
+	unavailable     bool
+	problem         string
+	downloading     bool
+	downloadProblem string
 }
 
 func (a *app) openProject(id string) {
@@ -108,6 +111,7 @@ func (a *app) openProjectFile(file string) {
 				return
 			}
 			a.filePreview.content = preview.Content
+			a.filePreview.unavailable = preview.Unavailable
 		}
 	})
 }
@@ -147,9 +151,13 @@ func (a *app) cancelFileRequest() {
 // File jobs capture the host and request before leaving the UI thread. An
 // obsolete result cannot replace a newer directory, preview or device.
 func (a *app) fetchProjectFile(fetch func(context.Context, *link) func()) {
+	a.runProjectFile(30*time.Second, fetch)
+}
+
+func (a *app) runProjectFile(timeout time.Duration, fetch func(context.Context, *link) func()) {
 	a.cancelFileRequest()
 	requestID, l := a.fileRequestID, a.link
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := fileRequestContext(timeout)
 	a.cancelFile = cancel
 	read := func() {
 		defer cancel()

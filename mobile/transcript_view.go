@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -73,7 +74,7 @@ func transcriptPositions(rows []transcriptRow, activeTurn string) (positions []t
 	return positions, streamingText
 }
 
-func (a *app) drawTranscriptRow(c *ui.Context, k tokens, row transcriptRow, pos transcriptPosition, streamingText string, working mobileWorkingDisplay) {
+func (a *app) drawTranscriptRow(c *ui.Context, k tokens, row transcriptRow, pos transcriptPosition, streamingText string, working mobileWorkingDisplay, revealGroup func()) {
 	key := row.ID
 	if pos.block >= 0 {
 		key = row.Layout[pos.block].ID
@@ -92,7 +93,7 @@ func (a *app) drawTranscriptRow(c *ui.Context, k tokens, row transcriptRow, pos 
 			if mine {
 				content = messageBubble(c.Key("body"), k, text)
 			} else {
-				content = assistantMessage(c.Key("body"), k, text, partial, a.openLoopbackPreview, a.openTranscriptHostFile)
+				content = assistantMessage(c.Key("body"), k, text, partial, a.openLoopbackPreview, a.openTranscriptHostFile, a.transcriptImageLoader())
 			}
 			messageCopyMenu(c, k, content, author+" "+a.t("Message"), a.t("Copy message"),
 				&copied.open, func() { copied.write(c, row.Text) })
@@ -110,7 +111,7 @@ func (a *app) drawTranscriptRow(c *ui.Context, k tokens, row transcriptRow, pos 
 			item := row.Layout[pos.block]
 			switch {
 			case len(item.Activity) > 0:
-				a.transcriptActivity(c, k, row.Message, item, working)
+				a.transcriptActivity(c, k, row.Message, item, working, revealGroup)
 			case item.Block.Kind == "text":
 				body(item.Block.Text, row.Streaming && item.Block.ID == streamingText)
 			default:
@@ -130,6 +131,13 @@ func (a *app) drawTranscriptRow(c *ui.Context, k tokens, row transcriptRow, pos 
 }
 
 func (a *app) standaloneTranscriptBlock(c *ui.Context, k tokens, block contracts.Block) {
+	if item := block.Attachment; item != nil && item.AssetRef != "" && strings.HasPrefix(item.MIME, "image/") {
+		cardRow(c.Key("preview-attachment:"+block.ID), k, cardRowOptions{
+			Label: item.Name, Glyph: icon("image"), Chevron: true,
+			OnClick: func() { a.openTranscriptAttachment(*item) },
+		})
+		return
+	}
 	if step, ok := transcript.RowOf(block, false); ok {
 		a.stepRow(c, k, step, stepStandalone)
 	}
@@ -139,8 +147,11 @@ type transcriptActivityFold struct {
 	open, openedLive bool
 }
 
-func (a *app) transcriptActivity(c *ui.Context, k tokens, message contracts.Message, row transcript.LayoutRow, working mobileWorkingDisplay) {
+func (a *app) transcriptActivity(c *ui.Context, k tokens, message contracts.Message, row transcript.LayoutRow, working mobileWorkingDisplay, revealGroup func()) {
 	root := ui.Column(c.Key("activity")).FillWidth()
+	groupBounds := ui.Local(root, "group-bounds", func() ui.Handle { return ui.Handle{} })
+	headerBounds := ui.Local(root, "header-bounds", func() ui.Handle { return ui.Handle{} })
+	root.Bind(groupBounds)
 	fold := ui.Local(root, "fold", func() transcriptActivityFold { return transcriptActivityFold{} })
 	live := message.Streaming || working.caption != ""
 	if !live && fold.openedLive {
@@ -158,8 +169,13 @@ func (a *app) transcriptActivity(c *ui.Context, k tokens, message contracts.Mess
 	root.Children(func() {
 		parts := ui.CollapsibleBase(c.Key("fold"), &fold.open)
 		trigger := parts.Trigger.FillWidth().MinHeight(k.TapTarget).Justify(ui.Start).Gap(k.GapSmall).
-			AlignItems(ui.Center).Label(spoken)
-		trigger.OnClick(func() { fold.openedLive = fold.open && live })
+			AlignItems(ui.Center).Label(spoken).Sticky().Top(0).Background(k.ConversationPage).Bind(headerBounds)
+		trigger.OnClick(func() {
+			fold.openedLive = fold.open && live
+			if !fold.open && headerBounds.Bounds(c).Y > groupBounds.Bounds(c).Y {
+				revealGroup()
+			}
+		})
 		if trigger.Pressed() {
 			trigger.Background(k.Hit)
 		}

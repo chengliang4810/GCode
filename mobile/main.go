@@ -38,10 +38,12 @@ func main() {
 		})
 		mygo.App.OnNotificationClick(func(id string) {
 			if target, ok := parseNotificationID(id); ok {
-				a.notifications.pendingOpen = &target
-				if a.win != nil {
-					a.openPendingNotification()
-				}
+				a.update(func() {
+					a.notifications.pendingOpen = &target
+					if a.win != nil {
+						a.openPendingNotification()
+					}
+				})
 			}
 		})
 	}

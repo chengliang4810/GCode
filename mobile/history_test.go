@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -57,15 +58,14 @@ func TestMobileHistoryPagesEarlierAndReturnsToLatest(t *testing.T) {
 			tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, tc.width, tc.height)
 			tt.SetDark(tc.dark)
 			tt.Frame()
-			position := a.conversationNavigation(a.openSession)
 			if !tt.HasText("Historical message 319") {
-				t.Fatalf("history did not start at the newest message, offset %g/%g", position.scroll.Y, position.scroll.MaxY)
+				t.Fatal("history did not start at the newest message")
 			}
 			// Scroll all the way up using the transcript's actual viewport.
 			x := float32(tc.width) - 140
 			tt.Scroll(x, 280, 0, -100000)
 			if tt.HasText("Historical message 119") || !tt.HasText("Historical message 120") {
-				t.Fatalf("initial history did not show its bounded tail at the top, offset %g/%g", position.scroll.Y, position.scroll.MaxY)
+				t.Fatal("initial history did not show its bounded tail at the top")
 			}
 			before := historyTextY(t, tt, "Historical message 120")
 			if err := tt.Click("Earlier"); err != nil {
@@ -94,15 +94,62 @@ func TestMobileHistoryPagesEarlierAndReturnsToLatest(t *testing.T) {
 			if y := historyTextY(t, tt, "Historical message 0"); math.Abs(float64(y-anchor)) > 1 {
 				t.Fatalf("a live reply moved the history viewport from Y=%g to Y=%g", anchor, y)
 			}
-			if err := tt.Click("Back to latest"); err != nil {
-				t.Fatal(err)
+			label := a.t("Back to latest")
+			button, found := tt.AccessByRole(ui.RoleButton, label)
+			if !found || icon("arrow-down") == nil {
+				t.Fatal("expected an icon-only button with an accessible label")
 			}
+			tt.ClickAt(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
 			tt.Frame()
-			if !tt.HasText("A new live reply") || tt.HasText("Back to latest") {
+			_, found = tt.AccessByRole(ui.RoleButton, label)
+			if !tt.HasText("A new live reply") || found {
 				t.Fatalf("latest message or jump state is wrong: %v", tt.Texts())
 			}
 		})
 	}
+}
+
+func TestMobileHistoryRestoresMessagePixelsAfterRemount(t *testing.T) {
+	a := newApp()
+	a.openSession, a.screen = "gate", screenTranscript
+	a.link.client = &remote.Client{}
+	a.link.historyReceived = a.openSession
+	a.link.mirror = syntheticMirror(120)
+	for i, message := range a.link.mirror.state.Messages[a.openSession] {
+		message.Blocks[0].Text = fmt.Sprintf("Restore message %d%s", i, strings.Repeat("\nA second line", i%6))
+	}
+	tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, 360, 760)
+	tt.Frame()
+	tt.Scroll(240, 320, 0, -1307)
+	var label string
+	var before float32
+	for _, entry := range tt.AccessAll() {
+		if strings.HasPrefix(entry.Name, "Restore message ") && entry.Bounds.Y > 150 && entry.Bounds.Y < 450 {
+			label, before = entry.Name, entry.Bounds.Y
+			break
+		}
+	}
+	if label == "" {
+		t.Fatal("no message in the middle of the scrolled viewport")
+	}
+	a.screen = screenSettings
+	for range 3 {
+		tt.Frame()
+	}
+	if tt.HasText(label) {
+		t.Fatal("transcript still mounted on the settings screen")
+	}
+	a.screen = screenTranscript
+	tt.Frame()
+	for _, entry := range tt.AccessAll() {
+		if entry.Name == label {
+			if y := entry.Bounds.Y; math.Abs(float64(y-before)) > 1 {
+				t.Fatalf("remount moved the message from Y=%g to Y=%g", before, y)
+			}
+			return
+		}
+	}
+	t.Fatalf("remount lost the message at Y=%g (%q)", before, label)
 }
 
 func historyTextY(t *testing.T, tt *ui.Tester, label string) float32 {

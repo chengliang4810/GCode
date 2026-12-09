@@ -1,6 +1,8 @@
 package remote
 
 import (
+	"bytes"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,6 +14,13 @@ import (
 	"gcode/internal/engine"
 	"gcode/internal/storage"
 )
+
+type countingDownloadWriter struct{ written *int64 }
+
+func (w countingDownloadWriter) Write(p []byte) (int, error) {
+	*w.written += int64(len(p))
+	return len(p), nil
+}
 
 func TestRemoteProjectFileBrowserUsesRegisteredHostRootWithoutSession(t *testing.T) {
 	store, err := storage.Open(storage.Options{Home: t.TempDir()})
@@ -75,6 +84,12 @@ func TestRemoteProjectFileBrowserUsesRegisteredHostRootWithoutSession(t *testing
 		t.Fatalf("folder = %+v, %v", files, err)
 	}
 	request.Path = files.Files[0].Path
+	absolute := request
+	absolute.Path = filepath.ToSlash(filepath.Join(folder, "main.go"))
+	download, err := client.DownloadProjectFile(t.Context(), absolute, "")
+	if err != nil || string(download.Data) != content {
+		t.Fatalf("absolute download = %q, %v", download.Data, err)
+	}
 	file, err := client.PreviewProjectFile(t.Context(), request)
 	if err != nil || file.Content != content {
 		t.Fatalf("preview = %+v, %v", file, err)
@@ -84,6 +99,14 @@ func TestRemoteProjectFileBrowserUsesRegisteredHostRootWithoutSession(t *testing
 		request := contracts.ProjectPathRequest{ProjectID: request.ProjectID, Path: "源码/图片 + #.bin"}
 		if err := os.WriteFile(name, []byte{0, 255}, 0600); err != nil {
 			t.Fatal(err)
+		}
+		preview, err := client.PreviewProjectFile(t.Context(), request)
+		if err != nil || !preview.Unavailable || preview.Content != "" {
+			t.Fatalf("binary preview = %+v, %v", preview, err)
+		}
+		var streamed bytes.Buffer
+		if err := client.CopyProjectFile(t.Context(), request, &streamed); err != nil || streamed.String() != "\x00\xff" {
+			t.Fatalf("streamed download = %q, %v", streamed.String(), err)
 		}
 		first, err := client.DownloadProjectFile(t.Context(), request, "")
 		if err != nil || first.NotModified || first.ETag == "" || string(first.Data) != "\x00\xff" {
@@ -108,14 +131,50 @@ func TestRemoteProjectFileBrowserUsesRegisteredHostRootWithoutSession(t *testing
 		if response.Code != http.StatusUnauthorized || response.Header().Get("ETag") != "" {
 			t.Fatalf("unauthenticated download status = %d", response.Code)
 		}
+		streamRequest := httptest.NewRequest(http.MethodGet, projectFileStreamPath+"?projectId="+request.ProjectID+"&path=ignored", nil)
+		streamRequest.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
+		response = httptest.NewRecorder()
+		handler.ServeHTTP(response, streamRequest)
+		if response.Code != http.StatusUnauthorized {
+			t.Fatalf("unauthenticated stream status = %d", response.Code)
+		}
 		for _, invalid := range []string{"", "源码", ".git/config", "../outside.txt", filepath.ToSlash(filepath.Join(base, "outside.txt")), `..\outside.txt`} {
 			request.Path = invalid
+			if err := client.CopyProjectFile(t.Context(), request, io.Discard); err == nil {
+				t.Fatalf("stream allowed invalid path %q", invalid)
+			}
 			if _, err := client.DownloadProjectFile(t.Context(), request, "*"); err == nil {
 				t.Fatalf("download allowed invalid path %q", invalid)
 			}
 		}
 		if _, err := client.DownloadProjectFile(t.Context(), contracts.ProjectPathRequest{ProjectID: "missing", Path: "main.go"}, ""); err == nil {
 			t.Fatal("download accepted an unregistered project")
+		}
+	})
+	t.Run("large download", func(t *testing.T) {
+		const size = contracts.ProjectFileDownloadLimit + 1
+		name := filepath.Join(folder, "large.txt")
+		file, err := os.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = file.Truncate(size)
+		closeErr := file.Close()
+		if err != nil || closeErr != nil {
+			t.Fatalf("create large file: %v, %v", err, closeErr)
+		}
+		request := contracts.ProjectPathRequest{ProjectID: request.ProjectID, Path: "源码/large.txt"}
+		preview, err := client.PreviewProjectFile(t.Context(), request)
+		if err != nil || !preview.Unavailable || preview.Content != "" {
+			t.Fatalf("large preview = %+v, %v", preview, err)
+		}
+		var written int64
+		dst := countingDownloadWriter{written: &written}
+		if err := client.CopyProjectFile(t.Context(), request, dst); err != nil || written != size {
+			t.Fatalf("large stream = %d bytes, %v", written, err)
+		}
+		if _, err := client.DownloadProjectFile(t.Context(), request, ""); err == nil {
+			t.Fatal("cached download accepted a file above its size limit")
 		}
 	})
 	for _, invalid := range []string{"../outside.txt", filepath.ToSlash(filepath.Join(base, "outside.txt")), `..\outside.txt`} {

@@ -18,5 +18,9 @@ func conversationSwipe(pane ui.Element) int {
 			return ui.Point{}
 		},
 	})
+	// Snap can also run while settling after a system cancellation.
+	if _, _, released := pane.DragEnded(); !released {
+		return 0
+	}
 	return step
 }
