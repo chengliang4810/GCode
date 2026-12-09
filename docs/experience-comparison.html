@@ -17,6 +17,7 @@ summary {cursor: pointer}
 <body><main>
 <h1>GCode 体验优化对比</h1>
 <p>阶段记录 · 以 b712f1d2 上的实际工作树为基线</p>
+<p><a href="experience-assets/summary-page.jpg">整页渲染截图（1200 像素宽无头浏览器）</a></p>
 <h2>连续回复合并</h2>
 <p>桌面和移动端共用会话消息投影。合并 128 段同一轮回复时，原实现会随内容增长反复扩容。现在先算出这一轮需要的容量，再一次分配。</p>
 <table><caption>每次合并的微基准中位数</caption>
