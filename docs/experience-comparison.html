@@ -94,9 +94,10 @@ go run ./scripts/check-server-deps.go</pre>
 <p>实测还发现两处结构性事实：会话列表没有惯性，手指抬起即停，MyGo 列表按位移 1:1 滚动；列表也没有分页或吸附点，所以「滚动吸附」在这套界面里不适用。两项都写进了验收表，惯性滚动是需要框架级改动的已知缺口。</p>
 <h2>单手可达范围</h2>
 <p>以屏高 35% 以下为单手可达区统计手机可点控件：主界面 3/5、设置页 6/6、会话页 2/5。底部导航三项、编辑区的发送与加文件按钮都在可达区；顶栏的搜索、新建、返回和会话菜单不在，底部导航提供同样的去处。真实手指的误触率需要人工实测，自动化只能给出这个覆盖比例。<a href="experience-assets/one-handed-reach.csv">可达统计</a>。复测命令：<code>go test ./mobile -run '^TestPhoneBottomBandHoldsTheThumbActions$'</code>。</p>
+<p>惯性滚动仍是未完成缺口：会话列表在手指抬起后立即停住，MyGo 列表按位移 1:1 滚动。这条行为已用测试固定（松开后 6 帧内容不动），并在验收表里标注为缺口、不计入已满足；补齐需要在框架列表里实现动能滚动并更新补丁与源码锁。</p>
 <h2>信息气味与语义距离</h2>
 <p>信息气味：命令面板的会话结果过去只画标题和文件夹图标，读屏名称也不含所属项目。现在把项目名写进无障碍名称，读屏可以判断一条结果属于哪个项目。视觉上结果行仍不显示项目文字，两个同名会话在菜单里难以区分，这条展示缺口已记录。</p>
-<p>语义距离：用用户常用词查询命令面板，font size、appearance、scale、notification、reminder 都返回 0 条命令，只有 theme 命中 1 条。面板只索引快捷命令、会话和文件，没有索引设置分区，用户得先知道界面把文字大小放在「外观」里。这是实测出的缺口，没有用补丁掩盖。<a href="experience-assets/scent-queries.csv">查询矩阵</a>。复测命令：<code>go test ./internal/desktop -run '^TestPaletteResultCarriesWhereTheMatchLives$'</code>。</p>
+<p>语义距离：先用日常说法查询命令面板，font size、appearance、scale、notification、reminder 都返回 0 条命令，只有 theme 命中 1 条——面板只索引快捷命令、会话和文件。现在命令面板索引设置分区，并给每个分区配了日常用语的别名：font size、text size、dark、appearance、scale、notification、reminder、字号、快捷键、language 十条查询都能命中，选中结果直接打开设置并定位到该分区。<a href="experience-assets/scent-queries.csv">修复后的查询矩阵</a>。复测命令：<code>go test ./internal/desktop -run 'TestPalette(FindsSettingsByEverydayWords|SettingsRowOpensItsPage)'</code>。</p>
 <h2>分面导航与渐进式披露</h2>
 <p>分面导航：新增组件测试把设备分面与搜索框一起使用。选中设备并输入查询后，只剩该设备上匹配的项目；跨设备的同名内容不会漏进来。只清除设备时查询保留，结果范围随之变大。查询无匹配时显示空状态，不会悄悄清掉设备选择。</p>
 <p>渐进式披露：活动折叠折叠时只显示一行摘要，展开后才构建各步骤；折回后摘要文字与位置不变，步骤从无障碍树中消失。复测命令：<code>go test ./mobile -run 'Test(HomeFacetsNarrowTogetherAndKeepEachOther|ActivityFoldDisclosesStepsOnDemand)'</code>。移动端全包通过。</p>

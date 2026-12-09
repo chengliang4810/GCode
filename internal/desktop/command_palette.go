@@ -37,6 +37,9 @@ type paletteRow struct {
 	line, column                                  int
 	preview                                       string
 	ranges                                        []contracts.MatchRange
+	// settingsSection is the settings page a result opens, when the result is
+	// a settings section found by its name or by what people call it.
+	settingsSection string
 }
 
 var paletteTabs = [...]string{"All", "Threads", "Commands", "Files"}
@@ -283,6 +286,23 @@ func (a *App) paletteRows() []paletteRow {
 				rows = append(rows, row)
 			}
 		}
+		if query == "" {
+			return
+		}
+		// A setting is found by what people call it, not only by the page's
+		// own name: "font size" reaches Appearance, "notification" reaches
+		// Notifications.
+		for _, name := range a.sections() {
+			scent := name + " " + a.t(name) + " " + settingsScent(name)
+			if !queryWordsMatch(query, scent) {
+				continue
+			}
+			rows = append(rows, paletteRow{
+				key: "settings-section:" + name, section: section, title: a.t(name),
+				subtitle: a.t("Settings"), glyph: settingsIcon(name),
+				command: "settings-section:" + name, settingsSection: name,
+			})
+		}
 	}
 	addThreads := func(section string, limit int) {
 		var sessions []contracts.Session
@@ -400,6 +420,10 @@ func (a *App) activatePalette(row paletteRow) {
 		a.navigate("settings")
 	case "archive":
 		a.archiveSidebarSession(a.sessionID)
+	}
+	if row.settingsSection != "" {
+		a.navigate("settings")
+		a.selectSettingsSection(row.settingsSection)
 	}
 	if row.session != nil {
 		a.navigate("chat/" + row.session.ID)
@@ -652,6 +676,37 @@ func (a *App) paletteThread(c *ui.Context, session contracts.Session) {
 			icon(c, "folder", 13)
 		}
 		paletteHighlight(c, session.Title, a.paletteQuery, a.palette.Accent).Grow(1).MinWidth(0).SingleLine().FontSize(design.TextSize(c, design.TextBase))
+		if project := a.projectNameFor(session.ProjectID); project != "" && project != "." {
+			ui.Text(c, project).Shrink(0).SingleLine().MaxWidth(160).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
+		}
 		a.sidebarSessionCorner(c, session, false)
 	})
+}
+
+// settingsScent is what people call a settings page before they know its
+// name. Each line adds the everyday words a search should still match.
+func settingsScent(section string) string {
+	switch section {
+	case "General":
+		return "language region updates startup general settings 语言 区域 更新 启动"
+	case "Appearance":
+		return "font size text size scale zoom bigger text theme dark light colors 字体 字号 大小 缩放 主题 深色 浅色 颜色"
+	case "Notifications":
+		return "notification alert banner reminder sound 通知 提醒 提示 声音"
+	case "Devices":
+		return "device host pair 设备 主机 配对"
+	case "Shortcuts":
+		return "keyboard shortcut hotkey key binding 快捷键 键盘 按键"
+	case "Providers", "Model settings":
+		return "model provider api key endpoint 模型 供应商 接口 密钥"
+	case "Memory":
+		return "memory remember 记忆 记住"
+	case "Privacy":
+		return "privacy data telemetry 隐私 数据"
+	case "About":
+		return "about version update 关于 版本"
+	case "Archived sessions":
+		return "archive archived deleted restore 归档 已归档 恢复"
+	}
+	return ""
 }

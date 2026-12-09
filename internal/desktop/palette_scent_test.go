@@ -31,3 +31,80 @@ func TestPaletteResultCarriesWhereTheMatchLives(t *testing.T) {
 		t.Fatalf("the result does not say where it lives: %q", found)
 	}
 }
+
+// Semantic distance: the words people use reach the page that holds the
+// setting, instead of forcing them to learn the page's own name first.
+func TestPaletteFindsSettingsByEverydayWords(t *testing.T) {
+	for _, tc := range []struct{ query, section string }{
+		{"font size", "Appearance"},
+		{"text size", "Appearance"},
+		{"dark", "Appearance"},
+		{"字号", "Appearance"},
+		{"notification", "Notifications"},
+		{"快捷键", "Shortcuts"},
+		{"language", "General"},
+	} {
+		a := testApp(t, "default")
+		a.toggleCommandPalette()
+		a.paletteQuery = tc.query
+		a.refreshPaletteSearch()
+		found := false
+		for _, row := range a.paletteRows() {
+			if row.settingsSection == tc.section {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("%q does not reach the %s settings page", tc.query, tc.section)
+		}
+	}
+}
+
+func TestPaletteSettingsRowOpensItsPage(t *testing.T) {
+	a := testApp(t, "default")
+	a.toggleCommandPalette()
+	a.paletteQuery = "font size"
+	a.refreshPaletteSearch()
+	var row paletteRow
+	for _, r := range a.paletteRows() {
+		if r.settingsSection == "Appearance" {
+			row = r
+			break
+		}
+	}
+	if row.settingsSection == "" {
+		t.Fatal("no Appearance row for font size")
+	}
+	a.activatePalette(row)
+	if a.route != "settings" || a.section != "Appearance" {
+		t.Fatalf("the row opened %q/%q, want settings/Appearance", a.route, a.section)
+	}
+}
+
+// The same scent a sighted reader needs: two conversations called "New
+// conversation" are told apart by the project shown beside the title.
+func TestPaletteThreadRowShowsItsProject(t *testing.T) {
+	a := testApp(t, "default")
+	a.toggleCommandPalette()
+	tt := ui.NewTester(a.View, 1320, 880)
+	tt.Frame()
+	tt.Type("authentication")
+	tt.Frame()
+	row, ok := tt.Access("Command: Fix authentication redirects, Fieldnotes")
+	if !ok {
+		t.Fatalf("thread row missing: %v", tt.Texts())
+	}
+	found := false
+	for _, text := range tt.Texts() {
+		if text == "Fieldnotes" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("the project is not drawn in the palette: %v", tt.Texts())
+	}
+	if row.Bounds.W <= 0 {
+		t.Fatal("the row has no width")
+	}
+}

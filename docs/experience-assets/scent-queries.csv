@@ -1,7 +1,10 @@
 query,command_results
-font size,0
-theme,1
-appearance,0
-scale,0
-notification,0
-reminder,0
+font size,1
+theme,2
+appearance,1
+scale,1
+notification,1
+reminder,1
+字号,1
+快捷键,1
+language,1
