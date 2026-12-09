@@ -241,6 +241,29 @@ func TestPairGateCountsAttemptsOnArrival(t *testing.T) {
 	}
 }
 
+func TestPairGateDiscardsExpiredOrigins(t *testing.T) {
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	gate := newPairGate(PairLimits{PerOrigin: 1, Global: 3, Window: time.Minute})
+	gate.now = func() time.Time { return now }
+	if allowed, _ := gate.allow("previous"); !allowed {
+		t.Fatal("first origin was refused")
+	}
+	now = now.Add(30 * time.Second)
+	if allowed, _ := gate.allow("active"); !allowed {
+		t.Fatal("second origin was refused")
+	}
+	now = now.Add(30 * time.Second)
+	if allowed, _ := gate.allow("current"); !allowed {
+		t.Fatal("current origin was refused")
+	}
+	if len(gate.origins) != 2 {
+		t.Fatalf("retained %d origins, want only the two within the window", len(gate.origins))
+	}
+	if allowed, wait := gate.allow("active"); allowed || wait != 30*time.Second {
+		t.Fatalf("active origin: allowed=%v wait=%s, want false and 30s", allowed, wait)
+	}
+}
+
 // TestAnnouncedDeviceIsAcceptedWithoutTheCopiedTable：中继的 devices.json 是
 // 启动时的快照，刚配对出来的设备不在里面。宿主在自己的已认证连接上把令牌
 // 哈希推过来之后，中继必须放行——否则"配对成功"和"能用"之间隔着一份手工

@@ -69,8 +69,7 @@ func newPairGate(limits PairLimits) *pairGate {
 	}
 }
 
-// allow records one attempt and reports whether it fits the window. The reason
-// is empty when it does; otherwise it is the sentence the handshake answers with.
+// allow records an admitted attempt or returns the time until the limit resets.
 func (g *pairGate) allow(origin string) (bool, time.Duration) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -80,22 +79,27 @@ func (g *pairGate) allow(origin string) (bool, time.Duration) {
 	if len(g.all) >= g.limits.Global {
 		return false, g.limits.Window - now.Sub(g.all[0])
 	}
+	// Every retained origin must have an attempt in the global window.
+	// This bounds the map by Global, even when an origin never returns.
+	for key, times := range g.origins {
+		if seen := trimBefore(times, cutoff); len(seen) == 0 {
+			delete(g.origins, key)
+		} else {
+			g.origins[key] = seen
+		}
+	}
 	if origin != "" {
-		seen := trimBefore(g.origins[origin], cutoff)
+		seen := g.origins[origin]
 		if len(seen) >= g.limits.PerOrigin {
-			g.origins[origin] = seen
 			return false, g.limits.Window - now.Sub(seen[0])
 		}
-		seen = append(seen, now)
-		g.origins[origin] = seen
+		g.origins[origin] = append(seen, now)
 	}
 	g.all = append(g.all, now)
 	return true, 0
 }
 
-// trimBefore drops timestamps that fell out of the window. The map is bounded by
-// the per-origin cap: an origin that never retries is pruned when its next
-// attempt arrives, and the global window keeps working when that never happens.
+// trimBefore keeps only attempts strictly inside the rolling window.
 func trimBefore(times []time.Time, cutoff time.Time) []time.Time {
 	kept := times[:0]
 	for _, at := range times {
