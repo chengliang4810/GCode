@@ -123,6 +123,13 @@ func (l *link) connected() bool {
 	return l.phase == phaseLive
 }
 
+// hasSubscription includes a stream whose client is already retrying.
+func (l *link) hasSubscription() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.client != nil && l.conn != nil && l.stream != nil
+}
+
 // hostLabel is the stable name of the host this phone is connected to: the id a
 // relay address names, or the host name of a direct address. A phone talks to
 // exactly one host per connection, so the screens have to say which one it is

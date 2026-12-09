@@ -223,7 +223,7 @@ func (a *app) resumeFromBackground() {
 	if a.busy || a.bindings.Selected == "" {
 		return
 	}
-	if a.link.connected() {
+	if a.link.hasSubscription() {
 		a.link.resync()
 		return
 	}
