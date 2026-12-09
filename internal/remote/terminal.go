@@ -24,7 +24,22 @@ func (s Server) terminalHandlers(mux *http.ServeMux) {
 			http.Error(w, "terminal streaming unavailable", http.StatusNotImplemented)
 			return
 		}
-		stream, err := service.OpenTerminal(r.Context(), r.PathValue("id"))
+		device, _ := r.Context().Value(terminalDeviceKey{}).(Device)
+		revoked, active := s.Devices.revocationSignal(device.ID)
+		if !active {
+			ScopeDenied(w)
+			return
+		}
+		ctx, cancel := context.WithCancel(r.Context())
+		defer cancel()
+		go func() {
+			select {
+			case <-revoked:
+				cancel()
+			case <-ctx.Done():
+			}
+		}()
+		stream, err := service.OpenTerminal(ctx, r.PathValue("id"))
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
@@ -50,6 +65,7 @@ func (s Server) terminalHandlers(mux *http.ServeMux) {
 				if err = controller.Flush(); err != nil {
 					return
 				}
+				_ = controller.SetWriteDeadline(time.Time{})
 			}
 			if readErr != nil {
 				return
