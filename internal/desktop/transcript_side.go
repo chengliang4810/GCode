@@ -91,6 +91,7 @@ func (a *App) sendSideMessage(session contracts.Session, state *sideComposerStat
 		return false
 	}
 	id := "side:" + rand.Text()
+	a.clearPrediction(session.ID)
 	busy := session.Status == contracts.Working || session.Status == contracts.AwaitingInput
 	delivery := ""
 	if busy && a.activeTurnSend() == "steer" {

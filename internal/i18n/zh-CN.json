@@ -1,4 +1,11 @@
 {
+  "Input prediction": "输入预测",
+  "Suggest follow-ups after a reply. If a model fails, up to three configured models can be tried.": "回复后额外调用模型生成后续消息建议。模型失败时，最多尝试三个已配置的模型。",
+  "Lowest available": "最低可用档位",
+  "Prediction model": "输入预测模型",
+  "Prediction reasoning": "预测推理强度",
+  "Predicting the next message": "正在预测下一条消息",
+  "Send this suggestion": "发送这条建议",
   "Virtual routes": "虚拟路由",
   "Configure virtual routes": "配置虚拟路由",
   "Add virtual route": "添加虚拟路由",

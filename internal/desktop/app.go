@@ -27,6 +27,7 @@ import (
 )
 
 type App struct {
+	predictions                                        map[string]*promptPrediction
 	island                                             agentIslandState
 	automationUI                                       automationPageState
 	sessionInfoProjection                              sessionInfoProjection
@@ -807,6 +808,7 @@ func (a *App) applyEvent(event contracts.Event) {
 	if event.Kind == "run.finished" {
 		a.refreshSettledConversationMetrics(event)
 	}
+	a.observePromptPrediction(event)
 	a.reconcileLocalSends()
 	if event.Kind == "workflow.changed" {
 		if run, ok := a.workflowRun(event.RunID); ok && run.PreviousRunID != "" && run.StartedAt.Equal(run.UpdatedAt) {
@@ -1529,6 +1531,7 @@ func (a *App) send(text string) bool {
 	if text == "" && len(a.attachments) == 0 && len(a.annotations) == 0 {
 		return false
 	}
+	a.clearPrediction(a.sessionID)
 	cmd := contracts.Command{Kind: "message.send", ProjectID: a.projectID, Send: &contracts.SendRequest{SessionID: a.sessionID, Text: text, ModelID: a.modelID, ReasoningLevel: a.reasoning, DeviceID: a.deviceID, Branch: a.branch, Attachments: append([]contracts.Attachment(nil), a.attachments...)}}
 	cmd.Send.Annotations = append([]contracts.Annotation(nil), a.annotations...)
 	cmd.Send.RequestID = "primary:" + rand.Text()

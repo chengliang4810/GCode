@@ -622,6 +622,7 @@ func (a *App) generalSettings(c *ui.Context) {
 			})
 		})
 	})
+	a.predictionSettings(c)
 }
 
 func (a *App) appearanceSettings(c *ui.Context) {

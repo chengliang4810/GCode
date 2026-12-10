@@ -66,6 +66,11 @@ func (a *App) releaseUnrequestedSessionProjections(scope []string) {
 		requested[id] = true
 	}
 	clonedMessages := false
+	for id := range a.predictions {
+		if !requested[id] {
+			a.clearPrediction(id)
+		}
+	}
 	for id := range a.state.Messages {
 		if !requested[id] {
 			if !clonedMessages {

@@ -55,6 +55,7 @@ type composerSurfaceProps struct {
 
 func (a *App) nativeComposerSurface(c *ui.Context, p composerSurfaceProps) {
 	prompt := a.preparePromptEditor(p)
+	a.predictionBubbles(c, p)
 	radius := float32(22)
 	if p.hero {
 		radius = 26
@@ -177,6 +178,9 @@ func (a *App) nativeComposerSurface(c *ui.Context, p composerSurfaceProps) {
 					}
 				}
 				return false
+			}
+			if suggestion := a.inlinePrediction(p); suggestion != "" {
+				options.Placeholder = suggestion + "  ⇥"
 			}
 			switch {
 			case morph:

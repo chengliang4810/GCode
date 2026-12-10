@@ -414,6 +414,17 @@ func (a *App) promptKey(p composerSurfaceProps, s *promptEditor, key ui.Key, mod
 	if mods == 0 && (key == ui.KeyUp || key == ui.KeyDown) {
 		return a.browsePromptHistory(s, p.draft, key, font, textWidth)
 	}
+	if mods == 0 && (key == ui.KeyTab || key == ui.KeyEscape) {
+		if suggestion := a.inlinePrediction(p); suggestion != "" && s.doc.Text().Len() == 0 {
+			a.predictions[p.controls.sessionID].dismissed = true
+			if key == ui.KeyTab {
+				s.doc.Insert(a.promptText(suggestion))
+				s.raw = promptCanonical(s.doc.Text())
+				*p.draft = s.raw
+			}
+			return true
+		}
+	}
 	if key == ui.KeyEscape && mods == 0 && p.stopWithEscape && p.running && p.onStop != nil {
 		p.onStop()
 		return true
