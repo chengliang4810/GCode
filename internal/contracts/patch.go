@@ -285,6 +285,7 @@ func ApplyPatchReport(snapshot *Snapshot, patch PatchSet) (bool, PatchReport, er
 	// 是否是对象这类判定要看**当前区段**，只能在应用时做；副本因此不是洁癖，而是
 	// “被拒的帧一个字节都不改”的唯一保证。
 	staged := *snapshot
+	sessionsDomainReplaced := false
 	for _, domain := range patch.Domains {
 		field, _ := domainField[domain.Domain]
 		// messages 是唯一按订阅 scope 过滤的区段：宿主只为 scope 里、且正文已加载
@@ -301,6 +302,9 @@ func ApplyPatchReport(snapshot *Snapshot, patch PatchSet) (bool, PatchReport, er
 			staged.Messages = mergeCarriedBodies(staged.Messages, carried)
 			continue
 		}
+		if domain.Domain == DomainSessions {
+			sessionsDomainReplaced = true
+		}
 		// 先清零再解一整个区段：json.Unmarshal 会复用非空切片/map 的底层数组，
 		// 而副本与原件共享底层数据——不清零就等于在“副本”上改了原件。
 		if err := clearDomainField(field(&staged)); err != nil {
@@ -313,6 +317,11 @@ func ApplyPatchReport(snapshot *Snapshot, patch PatchSet) (bool, PatchReport, er
 	ops, err := applyPatchOps(&staged, patch.Ops)
 	if err != nil {
 		return false, report, err
+	}
+	if sessionsDomainReplaced || slices.ContainsFunc(patch.Ops, func(op PatchOp) bool {
+		return op.Domain == DomainSessions && op.Op == PatchOpRemove
+	}) {
+		staged.Messages = pruneMessagesForRemovedSessions(staged.Messages, snapshot.Sessions, staged.Sessions)
 	}
 	staged.Revision = patch.Revision
 	*snapshot = staged

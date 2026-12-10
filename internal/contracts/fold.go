@@ -1,6 +1,14 @@
 package contracts
 
-import "errors"
+import (
+	"errors"
+	"maps"
+)
+
+// ErrConflictingEventShapes means a frame carried both authoritative state
+// shapes. Choosing one silently would discard the other shape and let the
+// mirror diverge from the host.
+var ErrConflictingEventShapes = errors.New("event carries both snapshot and patch")
 
 // FoldEvent answers the one question every client asks of a subscription frame:
 // given the state I already hold, what state does this frame leave me with?
@@ -35,6 +43,9 @@ import "errors"
 // reintroduce the per-frame clone this protocol exists to remove. Callers own the
 // value they pass in; FoldEvent never mutates it in place.
 func FoldEvent(held Snapshot, event Event) (Snapshot, bool, error) {
+	if event.Snapshot != nil && event.Patch != nil {
+		return held, false, ErrConflictingEventShapes
+	}
 	if event.Snapshot != nil {
 		next := *event.Snapshot
 		if event.FilesUnchanged {
@@ -47,7 +58,7 @@ func FoldEvent(held Snapshot, event Event) (Snapshot, bool, error) {
 			next.AutomationRuns = held.AutomationRuns
 		}
 		if event.MessagesUnchanged {
-			next.Messages = held.Messages
+			next.Messages = pruneMessagesForRemovedSessions(held.Messages, held.Sessions, next.Sessions)
 		}
 		return next, true, nil
 	}
@@ -64,4 +75,34 @@ func FoldEvent(held Snapshot, event Event) (Snapshot, bool, error) {
 	default:
 		return next, applied, nil
 	}
+}
+
+// pruneMessagesForRemovedSessions drops bodies only for session IDs that were
+// present in the previous authoritative session list and disappeared from the
+// new one. A scoped projection may omit bodies for sessions that still exist,
+// and a caller may retain a lazy body for a session outside the current scope;
+// neither case is a deletion signal.
+func pruneMessagesForRemovedSessions(messages map[string][]Message, before, after []Session) map[string][]Message {
+	if len(messages) == 0 || len(before) == 0 {
+		return messages
+	}
+	afterIDs := make(map[string]struct{}, len(after))
+	for _, session := range after {
+		afterIDs[session.ID] = struct{}{}
+	}
+	pruned := false
+	for _, session := range before {
+		if _, kept := afterIDs[session.ID]; kept {
+			continue
+		}
+		if _, cached := messages[session.ID]; !cached {
+			continue
+		}
+		if !pruned {
+			messages = maps.Clone(messages)
+			pruned = true
+		}
+		delete(messages, session.ID)
+	}
+	return messages
 }

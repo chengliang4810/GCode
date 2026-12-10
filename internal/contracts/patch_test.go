@@ -412,6 +412,62 @@ func TestApplyPatchOpsAreIdempotent(t *testing.T) {
 	}
 }
 
+func TestApplyPatchPrunesBodiesForDeletedSessions(t *testing.T) {
+	snapshot := Snapshot{
+		Revision: 1,
+		Sessions: []Session{{ID: "kept"}, {ID: "deleted"}},
+		Messages: map[string][]Message{
+			"kept":    {{ID: "kept-message", SessionID: "kept"}},
+			"deleted": {{ID: "deleted-message", SessionID: "deleted"}},
+		},
+	}
+	sessions, err := json.Marshal([]Session{{ID: "kept"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A scoped messages projection omits bodies it no longer carries. The
+	// sessions domain is the authoritative deletion signal; omission alone
+	// cannot mean deletion because ordinary scope changes also omit bodies.
+	patch := PatchSet{Revision: 2, Domains: []DomainPatch{
+		{Domain: DomainSessions, Value: sessions},
+		{Domain: DomainMessages, Value: json.RawMessage(`{}`)},
+	}}
+	if _, err := ApplyPatch(&snapshot, patch); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := snapshot.Messages["deleted"]; ok {
+		t.Fatalf("deleted session body survived the sessions+messages patch: %+v", snapshot.Messages)
+	}
+	if len(snapshot.Messages["kept"]) != 1 || snapshot.Messages["kept"][0].ID != "kept-message" {
+		t.Fatalf("kept session body changed: %+v", snapshot.Messages)
+	}
+}
+
+func TestApplyPatchPrunesBodiesForRemovedSessionOp(t *testing.T) {
+	messages := map[string][]Message{
+		"kept":    {{ID: "kept-message", SessionID: "kept"}},
+		"deleted": {{ID: "deleted-message", SessionID: "deleted"}},
+	}
+	snapshot := Snapshot{
+		Revision: 1,
+		Sessions: []Session{{ID: "kept"}, {ID: "deleted"}},
+		Messages: messages,
+	}
+	patch := PatchSet{Revision: 2, Ops: []PatchOp{{Domain: DomainSessions, Op: PatchOpRemove, ID: "deleted"}}}
+	if _, err := ApplyPatch(&snapshot, patch); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := snapshot.Messages["deleted"]; ok {
+		t.Fatalf("removed session body survived a session remove op: %+v", snapshot.Messages)
+	}
+	if len(snapshot.Messages["kept"]) != 1 || snapshot.Messages["kept"][0].ID != "kept-message" {
+		t.Fatalf("kept session body changed: %+v", snapshot.Messages)
+	}
+	if _, ok := messages["deleted"]; !ok {
+		t.Fatal("session remove pruning mutated the caller's message map")
+	}
+}
+
 // VerifyEntryOps 是站点自证增量的重放器：只有“事件前 + ops == 事件后”才允许发 ops。
 // 这里覆盖三种判定：精确重放相等、漏一条就不同、以及跨域/未知域被拒。
 func TestVerifyEntryOpsReplaysTheWholeDelta(t *testing.T) {

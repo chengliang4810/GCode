@@ -176,3 +176,51 @@ func TestFoldEventSnapshotMessagesFollowTheDeclaredShape(t *testing.T) {
 		t.Fatalf("a complete snapshot kept bodies it no longer carried: %+v", cleared.Messages)
 	}
 }
+
+func TestFoldEventRejectsConflictingStateShapes(t *testing.T) {
+	held := Snapshot{
+		Revision: 10,
+		Sessions: []Session{{ID: "s1", Title: "Held"}},
+	}
+	patch := PatchSet{Revision: 11}
+	next, changed, err := FoldEvent(held, Event{
+		Snapshot: &Snapshot{Revision: 11, Sessions: []Session{{ID: "s2", Title: "Snapshot"}}},
+		Patch:    &patch,
+	})
+	if !errors.Is(err, ErrConflictingEventShapes) || changed {
+		t.Fatalf("conflicting state shapes = changed %v, err %v; want ErrConflictingEventShapes", changed, err)
+	}
+	if next.Revision != held.Revision || len(next.Sessions) != 1 || next.Sessions[0].ID != "s1" {
+		t.Fatalf("a rejected conflicting frame changed held state: %+v", next)
+	}
+}
+
+func TestFoldEventPrunesBodiesForSessionsMissingFromSnapshot(t *testing.T) {
+	held := Snapshot{
+		Revision: 10,
+		Sessions: []Session{{ID: "kept"}, {ID: "deleted"}},
+		Messages: map[string][]Message{
+			"kept":    {{ID: "kept-message", SessionID: "kept"}},
+			"deleted": {{ID: "deleted-message", SessionID: "deleted"}},
+		},
+	}
+	next, changed, err := FoldEvent(held, Event{
+		MessagesUnchanged: true,
+		Snapshot: &Snapshot{
+			Revision: 11,
+			Sessions: []Session{{ID: "kept"}},
+		},
+	})
+	if err != nil || !changed {
+		t.Fatalf("fold = changed %v, err %v", changed, err)
+	}
+	if _, ok := next.Messages["deleted"]; ok {
+		t.Fatalf("deleted session body survived a recovery snapshot: %+v", next.Messages)
+	}
+	if len(next.Messages["kept"]) != 1 || next.Messages["kept"][0].ID != "kept-message" {
+		t.Fatalf("kept session body changed: %+v", next.Messages)
+	}
+	if _, ok := held.Messages["deleted"]; !ok {
+		t.Fatal("fold mutated the held message map while pruning the next state")
+	}
+}
