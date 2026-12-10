@@ -209,16 +209,14 @@ func TestATopBarEntryTakesAThumb(t *testing.T) {
 	a.screen = screenSessions
 	tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, 360, 800)
 	tt.Frame()
-	for _, box := range []ui.Rect{homeNewMenuBox(t, tt, a), buttonBox(t, tt, "workstation")} {
+	for _, box := range []ui.Rect{homeNewMenuBox(t, tt, a), buttonBox(t, tt, a.t("Search conversations"))} {
 		if box.H < 44 {
 			t.Errorf("%v is under the 44 DIP tap target", box)
 		}
 	}
 }
 
-// A narrow phone is where a bar's two ends can eat its title: at 320 DIP the
-// entries are still whole words, and the title still has a place between them.
-func TestTheTopBarKeepsItsTitleAtNarrowWidths(t *testing.T) {
+func TestHomeTopBarHasNoDeviceSelectorAtNarrowWidths(t *testing.T) {
 	for _, language := range []string{i18n.Chinese, i18n.English} {
 		a := newApp()
 		a.language = language
@@ -228,10 +226,9 @@ func TestTheTopBarKeepsItsTitleAtNarrowWidths(t *testing.T) {
 		a.screen = screenSessions
 		tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, 320, 640)
 		tt.Frame()
-		title := buttonBox(t, tt, "workstation")
-		box := homeNewMenuBox(t, tt, a)
-		if title.X+title.W > box.X || abs(int(title.X+title.W/2-160)) > 1 {
-			t.Errorf("%s: the title is off-center or covered: entry %v, title %v", language, box, title)
+		homeNewMenuBox(t, tt, a)
+		if _, found := tt.AccessByRole(ui.RoleButton, "workstation"); found {
+			t.Errorf("%s: unexpected top bar device selector", language)
 		}
 	}
 }

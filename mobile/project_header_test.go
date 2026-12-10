@@ -67,8 +67,8 @@ func TestNarrowProjectHeaderShowsItsTitleAndRealDevice(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if _, found := tt.AccessByRole(ui.RoleButton, a.deviceLabel()); !found {
-		t.Fatal("project back did not restore the root device selector")
+	if _, found := tt.AccessByRole(ui.RoleButton, a.deviceLabel()); found {
+		t.Fatal("project back restored the removed device selector")
 	}
 	if _, found := tt.AccessByRole(ui.RoleTab, a.t("Files")); !found {
 		t.Fatal("project back did not restore the root navigation")

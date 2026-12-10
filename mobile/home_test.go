@@ -17,14 +17,14 @@ func TestHomeSectionsAcrossThemes(t *testing.T) {
 		}}
 		tt := ui.NewTester(func(c *ui.Context) { a.homeList(c, phoneTokens(theme), false) }, 320, 800)
 		tt.Frame()
-		for _, text := range []string{a.t("All devices"), "Office", a.t("Needs attention"), "Question", a.t("Projects"), "Work (1)"} {
+		for _, text := range []string{a.t("All devices"), "Office", a.t("Needs attention"), "Question", "Work (1)"} {
 			if !tt.HasText(text) {
 				t.Fatalf("missing %q in %v", text, tt.Texts())
 			}
 		}
 		delete(a.home.devices, "https://office.example")
 		tt.Frame()
-		if tt.HasText(a.t("Needs attention")) || !tt.HasText(a.t("Projects")) {
+		if tt.HasText(a.t("Needs attention")) || tt.HasText(a.t("Projects")) {
 			t.Fatalf("empty sections: %v", tt.Texts())
 		}
 	}

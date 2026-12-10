@@ -207,11 +207,12 @@ func (a *app) homeList(c *ui.Context, k tokens, markOpen bool) {
 					})
 				}
 			}
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-				projectListHeading(c, k, a.t("Projects"))
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+				ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
+					projectSearch(c.Key("project-search"), k, a.t("Search"), &a.projectQuery)
+				})
 				feedbackSlot(c.Key("home-feedback"), k, a.notice)
 			})
-			projectSearch(c.Key("project-search"), k, a.t("Search"), &a.projectQuery)
 			if len(projects) == 0 {
 				heading := a.t("No conversations yet")
 				if strings.TrimSpace(a.projectQuery) != "" {
