@@ -107,7 +107,15 @@ func TestDesktopLocalRepositoryRefsRefresh(t *testing.T) {
 			if err := core.Close(); err != nil {
 				t.Fatal(err)
 			}
-			// The persisted Ready cache still says main when the UI starts.
+			// The project remembers its last branch. Ref rows are loaded from
+			// the repository again when the new desktop process starts.
+			saved, err := readFixtureSnapshot(data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(saved.Projects) != 1 || saved.Projects[0].Branch != "main" {
+				t.Fatalf("unexpected project before external checkout: %+v", saved.Projects)
+			}
 			git("switch", "-c", "startup-fresh")
 			app := startApp(t, binary, artifacts, "refs", data, "--local", "--appearance", appearance, "--language", "zh-CN", "--width", "900", "--height", "900")
 			app.act("back-to-conversations", "press", "")
@@ -163,25 +171,19 @@ func TestDesktopLocalRepositoryRefsRefresh(t *testing.T) {
 				t.Fatal(err)
 			}
 			app.await("Enter after refresh keeps the current branch", func() error {
-				snapshot, err := readFixtureSnapshot(data)
-				if err != nil {
-					return err
-				}
-				refs := snapshot.RepoRefs[scope.Key()]
-				if refs.Switching != "" || snapshot.Projects[0].Branch != "startup-fresh" {
-					return fmt.Errorf("refresh moved keyboard selection: switching=%q branch=%q", refs.Switching, snapshot.Projects[0].Branch)
-				}
 				tree, err := app.client.tree()
 				if err != nil {
 					return err
 				}
-				for _, node := range tree.Nodes {
-					if strings.Contains(node.Label, "搜索引用") {
-						return fmt.Errorf("ref picker did not close")
-					}
+				if _, err := tree.findKey("composer-ref-search"); err == nil {
+					return fmt.Errorf("ref picker did not close")
 				}
 				return nil
 			})
+			awaitRef("startup-fresh")
+			if actual := git("branch", "--show-current"); actual != "startup-fresh" {
+				t.Fatalf("refresh moved keyboard selection to %q", actual)
+			}
 			git("switch", "-c", "new-draft-fresh")
 			app.act("sidebar-new-conversation", "press", "")
 			awaitRef("new-draft-fresh")
