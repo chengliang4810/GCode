@@ -36,6 +36,12 @@ func TestProcessEnvironmentStaysAtOwningRoot(t *testing.T) {
 		if env["TEMP"] != want || env["TMP"] != want || env["TMPDIR"] != want {
 			t.Fatalf("wrong root environment: %v want %s", env, want)
 		}
+		if err := os.RemoveAll(filepath.Join(directory, "tmp", "processes")); err != nil {
+			t.Fatal(err)
+		}
+		if rebuilt, err := core.processEnvironment(rootID, "session-owner"); err != nil || rebuilt["TMPDIR"] != want {
+			t.Fatalf("process directory not rebuilt: %v, %v", rebuilt, err)
+		}
 		if info, err := os.Stat(filepath.FromSlash(want)); err != nil || !info.IsDir() {
 			t.Fatal("process directory not created", err)
 		}

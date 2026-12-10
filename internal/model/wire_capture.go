@@ -24,7 +24,7 @@ func startWireCapture(parent, id string, attempt int, request []byte) (*wireCapt
 	if !filepath.IsAbs(parent) {
 		return nil, errors.New("capture directory must be an absolute path")
 	}
-	if err := os.Mkdir(parent, 0700); err != nil && !errors.Is(err, os.ErrExist) {
+	if err := os.MkdirAll(parent, 0700); err != nil {
 		return nil, err
 	}
 	info, err := os.Lstat(parent)

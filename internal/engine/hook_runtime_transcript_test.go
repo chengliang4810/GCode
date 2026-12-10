@@ -56,8 +56,8 @@ func TestHookTranscriptCacheIsReleasedAfterConversationDeletion(t *testing.T) {
 	}
 }
 
-func TestHookTranscriptRebuildsAfterExternalTruncationOrReplacement(t *testing.T) {
-	for _, kind := range []string{"truncate", "replace"} {
+func TestHookTranscriptRebuildsAfterExternalChange(t *testing.T) {
+	for _, kind := range []string{"delete", "truncate", "replace"} {
 		t.Run(kind, func(t *testing.T) {
 			core := openStorageTestCore(t, t.TempDir())
 			defer core.Close()
@@ -70,9 +70,12 @@ func TestHookTranscriptRebuildsAfterExternalTruncationOrReplacement(t *testing.T
 			if err != nil {
 				t.Fatal(err)
 			}
-			if kind == "truncate" {
+			switch kind {
+			case "delete":
+				err = os.Remove(path)
+			case "truncate":
 				err = os.WriteFile(path, nil, 0600)
-			} else {
+			case "replace":
 				other := path + ".replacement"
 				if err = os.WriteFile(other, []byte("not a transcript\n"), 0600); err == nil {
 					err = os.Remove(path)

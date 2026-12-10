@@ -26,6 +26,14 @@ func (e *Engine) processEnvironment(rootID, ownerID string) (map[string]string, 
 		return nil, err
 	}
 	defer root.Close()
+	env, err := processEnvironmentAt(root, directory, ownerID)
+	if errors.Is(err, os.ErrNotExist) {
+		return processEnvironmentAt(root, directory, ownerID)
+	}
+	return env, err
+}
+
+func processEnvironmentAt(root *os.Root, directory, ownerID string) (map[string]string, error) {
 	relative := ""
 	for _, component := range []string{"tmp", "processes", ownerID} {
 		relative = filepath.Join(relative, component)

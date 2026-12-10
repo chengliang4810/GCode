@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -56,6 +57,50 @@ func TestGatewayWireCapturePreservesInvalidStreamingEvent(t *testing.T) {
 	if read("response.body") != raw || !strings.Contains(read("metadata.json"), `"responseComplete":true`) {
 		t.Fatal("capture lost the original response")
 	}
+}
+
+func TestGatewayWireCaptureDirectoryRecovery(t *testing.T) {
+	parent := filepath.Join(t.TempDir(), "data", "model-wire")
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if requests.Add(1) == 1 {
+			if err := os.RemoveAll(parent); err != nil {
+				t.Error(err)
+			}
+		}
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"answer\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+	}))
+	defer server.Close()
+	provider := Provider{ID: "test", Name: "Test", Protocol: Chat, BaseURL: server.URL, Models: []Model{{ID: "model"}}}
+	gateway, err := newTestClient().Bind(provider, provider.Models[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	gateway.WireCaptureDirectory = parent
+	stream := func() {
+		t.Helper()
+		result, err := gateway.Stream(t.Context(), Request{}, nil)
+		if err != nil || result.Message.Text != "answer" {
+			t.Fatalf("expected successful reply, got %q: %v", result.Message.Text, err)
+		}
+	}
+	stream()
+	stream()
+	entries, err := os.ReadDir(parent)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("expected one rebuilt capture, got %v: %v", entries, err)
+	}
+	for _, name := range []string{"request.json", "response.body", "metadata.json"} {
+		if _, err := os.Stat(filepath.Join(parent, entries[0].Name(), name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	blocked := filepath.Join(filepath.Dir(parent), "blocked")
+	if err := os.WriteFile(blocked, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	gateway.WireCaptureDirectory = blocked
+	stream()
 }
 
 func TestGatewayRecordsRequestAndFirstTokenTiming(t *testing.T) {

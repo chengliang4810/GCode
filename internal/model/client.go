@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptrace"
 	"net/url"
@@ -395,13 +396,14 @@ func (g *Gateway) streamAttempt(ctx context.Context, input Request, emit func(De
 	if g.WireCaptureDirectory != "" {
 		capture, err = startWireCapture(g.WireCaptureDirectory, requestID, attempt, body)
 		if err != nil {
-			return result, 0, fmt.Errorf("start model wire capture: %w", err)
+			slog.Warn("could not start model wire capture", "error", err)
+		} else {
+			defer func() {
+				if err := capture.finish(status, providerRequestID); err != nil {
+					slog.Warn("could not save model wire capture", "error", err)
+				}
+			}()
 		}
-		defer func() {
-			if err := capture.finish(status, providerRequestID); err != nil {
-				callErr = errors.Join(callErr, fmt.Errorf("save model wire capture: %w", err))
-			}
-		}()
 	}
 	response, err := g.http.Do(req)
 	if err != nil {

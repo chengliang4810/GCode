@@ -17,6 +17,14 @@ import (
 )
 
 func (e *Engine) writeHookTranscript(sessionID string) (string, error) {
+	path, err := e.writeHookTranscriptOnce(sessionID)
+	if errors.Is(err, os.ErrNotExist) {
+		return e.writeHookTranscriptOnce(sessionID)
+	}
+	return path, err
+}
+
+func (e *Engine) writeHookTranscriptOnce(sessionID string) (string, error) {
 	e.performance.hookMu.Lock()
 	if e.performance.hookTranscripts == nil {
 		e.performance.hookTranscripts = make(map[string]*hookTranscriptCache)
@@ -165,7 +173,7 @@ func (e *Engine) writeHookTranscript(sessionID string) (string, error) {
 			cached.remember(0, history, root, redactionKey, info)
 			return path, nil
 		}
-		if time.Now().After(deadline) {
+		if errors.Is(err, os.ErrNotExist) || time.Now().After(deadline) {
 			return "", fmt.Errorf("replace hook transcript: %w", err)
 		}
 		time.Sleep(10 * time.Millisecond)
