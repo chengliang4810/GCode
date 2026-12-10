@@ -82,11 +82,10 @@ type activeRun struct {
 	// It is guarded by Engine.mu.
 	lastPersist time.Time
 
-	goalCheckRecovered        bool // bounded fallback after a failed completion check; guarded by Engine.mu
-	goalCheckRecoveryRevision uint64
-	goalTodoContinuations     int            // consecutive checklist handoffs without a tool result or human input
-	goalBlock                 goalBlockState // guarded by Engine.mu
-	verifierAutoChoice        bool           // worker-owned; this run's bound model rejected forced tool choice
+	goalTodoContinuations int            // consecutive checklist handoffs without a tool result or human input
+	goalBlock             goalBlockState // guarded by Engine.mu
+	rejectedGoalInput     bool           // a rejected supplement cannot cancel the accepted objective
+	verifierAutoChoice    bool           // worker-owned; this run's bound model rejected forced tool choice
 }
 
 type Engine struct {
@@ -113,6 +112,8 @@ type Engine struct {
 	indexHash          [32]byte
 	indexHashKnown     bool
 	sessionRecords     map[string]string
+	goalSchedules      map[string]goalScheduleEntry
+	goalAdmissionRetry map[string]time.Time
 	sessionImages      map[string]sessionImageRefs
 	imageGarbage       []rootImage
 	persistErrors      []error
@@ -212,6 +213,7 @@ func Open(options Options) (*Engine, error) {
 	e.workflowTasks = map[string]*workflowTask{}
 	e.workflowSequences = map[string]uint64{}
 	e.naming = map[string]*namingRun{}
+	e.goalAdmissionRetry = make(map[string]time.Time)
 	if err := os.MkdirAll(filepath.Join(options.Storage.ConfigDirectory(), "skills"), 0700); err != nil {
 		return nil, err
 	}
@@ -361,6 +363,8 @@ func Open(options Options) (*Engine, error) {
 	go e.flushRunningConversations(ctx)
 	e.automationDone = make(chan struct{})
 	go e.runAutomationScheduler()
+	e.wg.Add(1)
+	go e.runGoalScheduler()
 	e.mu.Lock()
 	e.retryPendingSessionCleanupLocked()
 	e.mu.Unlock()

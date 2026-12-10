@@ -78,7 +78,7 @@ func TestGoalUsesAuthoritativeTodosAndPausesOnResolution(t *testing.T) {
 				state := waitSubagentState(t, core, runsFinished, sessionID)
 				goal := state.Sessions[0].Goal
 				if resolution != "" {
-					if goal.Status != contracts.GoalPaused || goal.Reason != "Waiting for required access." ||
+					if goal.Phase != contracts.GoalWaiting || goal.Reason != "Waiting for required access." ||
 						work.Load() != 2 || checks.Load() != 0 || len(goal.Verifications) != 0 {
 						t.Fatalf("resolution was ignored or marked complete: goal=%+v work=%d checks=%d", goal, work.Load(), checks.Load())
 					}
@@ -162,7 +162,7 @@ func TestGoalCountsBlockedRoundsAndIgnoresRepeatedEvidence(t *testing.T) {
 	goal := state.Sessions[0].Goal
 	// Multiple writes before the first idle count once. The first read
 	// resets the streak, while repeating it and rewording the report do not.
-	if work.Load() != 9 || checks.Load() != 0 || goal.Status != contracts.GoalPaused ||
+	if work.Load() != 9 || checks.Load() != 0 || goal.Phase != contracts.GoalWaiting ||
 		goal.NextAction != "Check the prerequisite" || !strings.HasSuffix(goal.Reason, "Still blocked after observation 6.") {
 		t.Fatalf("unexpected blocked boundary: goal=%+v work=%d checks=%d", goal, work.Load(), checks.Load())
 	}
@@ -199,7 +199,7 @@ func TestGoalPausesOnRepeatedIdleAndResumesTheAuthoritativeTodo(t *testing.T) {
 	id := summary.Sessions[0].ID
 	state := waitSubagentState(t, core, runsFinished, id)
 	goal := state.Sessions[0].Goal
-	if work.Load() != agent.TodoClosureLimit+2 || checks.Load() != 0 || goal.Status != contracts.GoalPaused || goal.NextAction != active {
+	if work.Load() != agent.TodoClosureLimit+2 || checks.Load() != 0 || goal.Phase != contracts.GoalWaiting || goal.NextAction != active {
 		t.Fatalf("unbounded or premature stop: work=%d checks=%d goal=%+v", work.Load(), checks.Load(), goal)
 	}
 	// The incident record has a checklist and an empty saved next action.
@@ -295,10 +295,13 @@ func TestPausedGoalAndOrdinaryTasksOwnTheirChecklists(t *testing.T) {
 		}
 		return wait()
 	}
-	if goal := wait(); goal.Status != contracts.GoalPaused || goal.NextAction != device || calls.Load() != 2 {
+	if goal := wait(); goal.Phase != contracts.GoalWaiting || goal.NextAction != device || calls.Load() != 2 {
 		t.Fatalf("expected physical-device block: %+v calls=%d", goal, calls.Load())
 	}
-	if goal := run(1, "Which checks ran?"); goal.Status != contracts.GoalPaused || goal.Reason != "Phone disconnected." || calls.Load() != 1 || checks.Load() != 0 {
+	if err := core.Execute(t.Context(), contracts.Command{Kind: "goal.pause", SessionID: id, ID: wait().ID}); err != nil {
+		t.Fatal(err)
+	}
+	if goal := run(1, "Which checks ran?"); goal.Status != contracts.GoalPaused || goal.Reason != "Paused by the user." || calls.Load() != 1 || checks.Load() != 0 {
 		t.Fatalf("unrelated question restarted old work: goal=%+v calls=%d checks=%d", goal, calls.Load(), checks.Load())
 	}
 	if goal := run(2, "Check the host separately"); goal.Status != contracts.GoalPaused || calls.Load() != 4 || checks.Load() != 0 {

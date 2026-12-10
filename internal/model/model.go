@@ -304,10 +304,12 @@ type Usage struct {
 }
 
 type Request struct {
-	System  string
-	History []Message
-	Tools   []Tool
-	Effort  string
+	// BoundedNetworkRetry lets an owning goal schedule the next attempt on disk.
+	BoundedNetworkRetry bool
+	System              string
+	History             []Message
+	Tools               []Tool
+	Effort              string
 	// RequiredTool requests exactly one call to the named tool. An empty
 	// name leaves ordinary tool selection and parallelism to the model.
 	RequiredTool string

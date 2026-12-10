@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"unicode/utf8"
@@ -13,6 +14,8 @@ import (
 )
 
 const goalVerificationContext = "goal_verification"
+
+var errInvalidGoalVerdict = errors.New("invalid completion verdict")
 
 type goalEvidenceItem struct {
 	Message   int    `json:"message"`
@@ -198,6 +201,7 @@ func (run *activeRun) checkGoal(ctx context.Context, bound agent.Model, request 
 		if err == nil {
 			return verdict, nil
 		}
+		err = errors.Join(errInvalidGoalVerdict, err)
 		request.System += "\nThe previous response did not submit a valid verdict. Call submit_goal_verdict with a boolean passed, a reason, and an actionable nextAction when work remains."
 	}
 	return contracts.GoalVerification{}, err

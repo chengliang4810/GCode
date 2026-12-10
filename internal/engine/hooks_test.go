@@ -273,12 +273,22 @@ func TestGoalHookRejectionClearsOnlyTheInitialGoalInput(t *testing.T) {
 			var requests atomic.Int32
 			entered, release := make(chan struct{}), make(chan struct{})
 			core, workspace := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
-				requests.Add(1)
-				close(entered)
-				select {
-				case <-release:
-				case <-request.Context().Done():
+				body := subagentRequest(t, request)
+				raw, _ := json.Marshal(body)
+				if strings.Contains(string(raw), "DENIED ADDITIONAL") {
+					t.Error("rejected supplement reached the model")
+				}
+				if isGoalVerification(body) {
+					goalVerdictResponse(w, model.Chat, `{"passed":true,"reason":"The original objective was verified."}`, true)
 					return
+				}
+				if requests.Add(1) == 1 {
+					close(entered)
+					select {
+					case <-release:
+					case <-request.Context().Done():
+						return
+					}
 				}
 				goalResponse(w, model.Chat, "Work remains.", nil, true)
 			}))
@@ -344,7 +354,9 @@ func TestGoalHookRejectionClearsOnlyTheInitialGoalInput(t *testing.T) {
 				}
 				close(release)
 			}
-			state = waitSubagentState(t, core, runsFinished, sessionID)
+			state = waitSubagentState(t, core, func(s contracts.Snapshot) bool {
+				return runsFinished(s) && (initial || s.Sessions[0].Goal.Status == contracts.GoalComplete)
+			}, sessionID)
 			goal := state.Sessions[0].Goal
 			if initial {
 				if goal != nil || requests.Load() != 0 {
@@ -355,7 +367,7 @@ func TestGoalHookRejectionClearsOnlyTheInitialGoalInput(t *testing.T) {
 				}); err == nil {
 					t.Fatal("resume bypassed rejected initial objective")
 				}
-			} else if goal == nil || goal.ID != goalID || goal.Status != contracts.GoalPaused || requests.Load() != 1 {
+			} else if goal == nil || goal.ID != goalID || goal.Status != contracts.GoalComplete || requests.Load() != 2 {
 				t.Fatalf("rejecting additional input cleared the admitted goal: goal=%+v requests=%d", goal, requests.Load())
 			}
 		})

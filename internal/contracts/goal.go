@@ -11,12 +11,37 @@ import (
 type GoalStatus string
 
 const (
-	GoalActive        GoalStatus = "active"
-	GoalVerifying     GoalStatus = "verifying"
-	GoalPaused        GoalStatus = "paused"
-	GoalResumePending GoalStatus = "resume_pending"
-	GoalComplete      GoalStatus = "complete"
+	GoalActive   GoalStatus = "active"
+	GoalPaused   GoalStatus = "paused"
+	GoalComplete GoalStatus = "complete"
 )
+
+type GoalPhase string
+
+const (
+	GoalQueued    GoalPhase = "queued"
+	GoalWorking   GoalPhase = "working"
+	GoalVerifying GoalPhase = "verifying"
+	GoalWaiting   GoalPhase = "waiting"
+)
+
+type GoalWaitKind string
+
+const (
+	GoalWaitRetry    GoalWaitKind = "retry"
+	GoalWaitStorage  GoalWaitKind = "storage"
+	GoalWaitModel    GoalWaitKind = "model"
+	GoalWaitProgress GoalWaitKind = "progress"
+	GoalWaitInput    GoalWaitKind = "input"
+	GoalWaitExternal GoalWaitKind = "external"
+	GoalWaitContext  GoalWaitKind = "context"
+)
+
+type GoalWait struct {
+	Kind        GoalWaitKind `json:"kind"`
+	RetryAt     *time.Time   `json:"retryAt,omitempty"`
+	ResumePhase GoalPhase    `json:"resumePhase"`
+}
 
 type GoalInput struct {
 	InputText  string            `json:"inputText,omitempty"`
@@ -54,24 +79,30 @@ type GoalVerification struct {
 
 // SessionGoal is authoritative core state, not a projection of transcript text.
 type SessionGoal struct {
-	Instructions      string             `json:"instructions,omitempty"`
-	ID                string             `json:"id"`
-	InitialInputID    string             `json:"initialInputId"`
-	ResumeRequestID   string             `json:"resumeRequestId,omitempty"`
-	Objective         string             `json:"objective"`
-	Revision          uint64             `json:"revision"`
-	Status            GoalStatus         `json:"status"`
-	Iteration         int                `json:"iteration"`
-	TokensUsed        int64              `json:"tokensUsed"`
-	UnknownUsageCount int                `json:"unknownUsageCount"`
-	TimeUsedMS        int64              `json:"timeUsedMs"`
-	ActiveSince       *time.Time         `json:"activeSince,omitempty"`
-	LastSeenAt        time.Time          `json:"lastSeenAt"`
-	Reason            string             `json:"reason,omitempty"`
-	NextAction        string             `json:"nextAction,omitempty"`
-	Verifications     []GoalVerification `json:"verifications"`
-	CreatedAt         time.Time          `json:"createdAt"`
-	UpdatedAt         time.Time          `json:"updatedAt"`
+	Instructions         string             `json:"instructions,omitempty"`
+	ID                   string             `json:"id"`
+	InitialInputID       string             `json:"initialInputId"`
+	ResumeRequestID      string             `json:"resumeRequestId,omitempty"`
+	Objective            string             `json:"objective"`
+	Revision             uint64             `json:"revision"`
+	Status               GoalStatus         `json:"status"`
+	Phase                GoalPhase          `json:"phase,omitempty"`
+	Wait                 *GoalWait          `json:"wait,omitempty"`
+	RetryAttempts        int                `json:"retryAttempts,omitempty"`
+	InvalidVerifications int                `json:"invalidVerifications,omitempty"`
+	LastProgressAt       *time.Time         `json:"lastProgressAt,omitempty"`
+	LastProgress         string             `json:"lastProgress,omitempty"`
+	Iteration            int                `json:"iteration"`
+	TokensUsed           int64              `json:"tokensUsed"`
+	UnknownUsageCount    int                `json:"unknownUsageCount"`
+	TimeUsedMS           int64              `json:"timeUsedMs"`
+	ActiveSince          *time.Time         `json:"activeSince,omitempty"`
+	LastSeenAt           time.Time          `json:"lastSeenAt"`
+	Reason               string             `json:"reason,omitempty"`
+	NextAction           string             `json:"nextAction,omitempty"`
+	Verifications        []GoalVerification `json:"verifications"`
+	CreatedAt            time.Time          `json:"createdAt"`
+	UpdatedAt            time.Time          `json:"updatedAt"`
 }
 
 func (g *SessionGoal) Clone() *SessionGoal {
@@ -80,6 +111,15 @@ func (g *SessionGoal) Clone() *SessionGoal {
 	}
 	result := *g
 	result.ActiveSince = copyPointer(g.ActiveSince)
+	result.LastProgressAt = copyPointer(g.LastProgressAt)
+	result.Wait = copyPointer(g.Wait)
+	if result.Wait != nil {
+		result.Wait.RetryAt = copyPointer(g.Wait.RetryAt)
+	}
 	result.Verifications = slices.Clone(g.Verifications)
 	return &result
+}
+
+func (g *SessionGoal) Running() bool {
+	return g != nil && g.Status == GoalActive && (g.Phase == GoalWorking || g.Phase == GoalVerifying)
 }

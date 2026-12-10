@@ -226,8 +226,7 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 			return e.executeTeamCommandLocked(contracts.Command{Kind: "team.pause", Team: &contracts.TeamCommand{TeamID: team.ID}})
 		}
 		if run := e.runs[command.SessionID]; run != nil {
-			if goal := e.goalLocked(run.goal); run.goal.sessionID == command.SessionID && goal != nil &&
-				(goal.Status == contracts.GoalActive || goal.Status == contracts.GoalVerifying) {
+			if goal := e.goalLocked(run.goal); run.goal.sessionID == command.SessionID && goal.Running() {
 				return e.goalCommandLocked(contracts.Command{
 					Kind: "goal.pause", SessionID: command.SessionID, ID: goal.ID,
 				})
@@ -658,9 +657,10 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		e.state.Sessions[index].Archived = command.Enabled
 		if command.Enabled {
 			e.state.Queue = slices.DeleteFunc(e.state.Queue, func(q contracts.QueuedMessage) bool { return q.SessionID == command.ID })
-			if goal := e.state.Sessions[index].Goal; goal != nil && goal.Status == contracts.GoalResumePending {
+			if goal := e.state.Sessions[index].Goal; goal != nil && goal.Status == contracts.GoalActive && !goal.Running() {
 				withdrawGoalResume(goal)
 			}
+			delete(e.goalAdmissionRetry, command.ID)
 		}
 	case "group.create":
 		title := strings.TrimSpace(command.Text)

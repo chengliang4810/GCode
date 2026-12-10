@@ -192,7 +192,7 @@ func TestGoalResumeControlWhileSessionBusy(t *testing.T) {
 			if err := tt.Click("Resume goal"); err != nil || len(service.commands) != 1 || service.commands[0].Kind != "goal.resume" {
 				t.Fatalf("busy goal toggle did not request resume: commands=%v err=%v", service.commands, err)
 			}
-			goal.Status = contracts.GoalResumePending
+			goal.Status, goal.Phase = contracts.GoalActive, contracts.GoalQueued
 			tt.Frame()
 			if !tt.HasText("Goal waiting to resume") {
 				t.Fatal("waiting state was not displayed")
@@ -258,15 +258,16 @@ func TestGoalElapsedOnlyAccruesWhileRunning(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		status contracts.GoalStatus
+		phase  contracts.GoalPhase
 		want   int64
 	}{
-		{"active", contracts.GoalActive, 15000},
-		{"verifying", contracts.GoalVerifying, 15000},
-		{"paused", contracts.GoalPaused, 5000},
-		{"complete", contracts.GoalComplete, 5000},
+		{"active", contracts.GoalActive, contracts.GoalWorking, 15000},
+		{"verifying", contracts.GoalActive, contracts.GoalVerifying, 15000},
+		{"paused", contracts.GoalPaused, "", 5000},
+		{"complete", contracts.GoalComplete, "", 5000},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			goal := &contracts.SessionGoal{Status: tc.status, ActiveSince: &start, TimeUsedMS: 5000}
+			goal := &contracts.SessionGoal{Status: tc.status, Phase: tc.phase, ActiveSince: &start, TimeUsedMS: 5000}
 			if got := goalElapsed(goal, start.Add(10*time.Second)); got != tc.want {
 				t.Fatalf("elapsed = %d, want %d", got, tc.want)
 			}

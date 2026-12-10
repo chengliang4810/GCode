@@ -51,17 +51,17 @@ func (a *app) composerProgress(c *ui.Context, k tokens, status conversationStatu
 		a.stepRow(c.Key("composer-todo"), k, status.Todo, stepStandalone)
 	}
 	if goal := status.Goal; goal != nil {
-		label := a.t(composerGoalLabel(goal.Status))
+		label := a.t(composerGoalLabel(goal))
 		glyph := "checklist"
 		var motion stepMotion
-		switch goal.Status {
-		case contracts.GoalActive, contracts.GoalVerifying:
+		switch {
+		case goal.Running():
 			motion = stepMotionPending
-		case contracts.GoalPaused:
+		case goal.Status == contracts.GoalPaused:
 			glyph = "stop"
-		case contracts.GoalResumePending:
+		case goal.Phase == contracts.GoalQueued || goal.Phase == contracts.GoalWaiting:
 			glyph = "clock-circle"
-		case contracts.GoalComplete:
+		case goal.Status == contracts.GoalComplete:
 			glyph = "check"
 		}
 		stepRow(c.Key("composer-goal:"+goal.ID), k, stepOptions{
@@ -71,19 +71,21 @@ func (a *app) composerProgress(c *ui.Context, k tokens, status conversationStatu
 	}
 }
 
-func composerGoalLabel(status contracts.GoalStatus) string {
-	switch status {
-	case contracts.GoalActive:
-		return "Active goal"
-	case contracts.GoalVerifying:
-		return "Verifying goal"
+func composerGoalLabel(goal *contracts.SessionGoal) string {
+	switch goal.Status {
 	case contracts.GoalPaused:
 		return "Paused goal"
-	case contracts.GoalResumePending:
-		return "Goal waiting to resume"
 	case contracts.GoalComplete:
 		return "Completed goal"
+	}
+	switch goal.Phase {
+	case contracts.GoalVerifying:
+		return "Verifying goal"
+	case contracts.GoalQueued:
+		return "Goal waiting to resume"
+	case contracts.GoalWaiting:
+		return "Waiting"
 	default:
-		return "Goal"
+		return "Active goal"
 	}
 }

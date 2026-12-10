@@ -190,6 +190,7 @@ func (e *Engine) startQueuedUserLocked(sessionID string, queued contracts.Queued
 		return err
 	}
 	message.SourceText, message.InputIDs = queued.Text, []string{queued.ID}
+	acceptGoalInput(session.Goal)
 	e.appendTaskInputLocked(session, message)
 	e.appendUserLocked(sessionID, queued.Text)
 	messages := e.state.Messages[sessionID]

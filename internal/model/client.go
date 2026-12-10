@@ -311,7 +311,7 @@ func (g *Gateway) StreamWithAttempts(ctx context.Context, input Request, emit fu
 			}
 			return result, &RouteAttemptError{Err: err}
 		}
-		waiting := failure.Reason == RetryWaitingForNetwork
+		waiting := failure.Reason == RetryWaitingForNetwork && !input.BoundedNetworkRetry
 		if err == nil || !failure.Retryable || (!waiting && retries >= g.retry.MaxRetries) {
 			return result, err
 		}

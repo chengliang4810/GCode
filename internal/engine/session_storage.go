@@ -34,6 +34,7 @@ type diskState struct {
 	Snapshot       persistedSnapshot               `json:"snapshot"`
 	Providers      []model.Provider                `json:"providers"`
 	Records        map[string]string               `json:"records"`
+	GoalSchedules  map[string]goalScheduleEntry    `json:"goalSchedules,omitempty"`
 	Images         map[string]sessionImageRefs     `json:"images,omitempty"`
 	ImageGarbage   []rootImage                     `json:"imageGarbage,omitempty"`
 	ToolOutputRefs map[string][]string             `json:"toolOutputRefs,omitempty"`
@@ -83,6 +84,7 @@ func (e *Engine) loadPersistence() error {
 	e.indexHash, e.indexHashKnown = sha256.Sum256(data), true
 	e.state, e.providers = disk.Snapshot.restore(e.state), disk.Providers
 	e.sessionRecords = disk.Records
+	e.goalSchedules = disk.GoalSchedules
 	e.sessionImages = disk.Images
 	e.toolOutputRefs = disk.ToolOutputRefs
 	e.pendingSessionCleanup = disk.SessionGarbage
@@ -255,6 +257,10 @@ func (e *Engine) markSessionDirtyLocked(sessionIDs ...string) {
 func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 	e.persistErrors = nil
 	records := maps.Clone(e.sessionRecords)
+	schedules := maps.Clone(e.goalSchedules)
+	if schedules == nil {
+		schedules = make(map[string]goalScheduleEntry)
+	}
 	hashes := maps.Clone(e.sessionHashes)
 	outputRefs := maps.Clone(e.toolOutputRefs)
 	if outputRefs == nil {
@@ -363,6 +369,11 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 		updateSessionImageRefs(images, session.ID, session.StorageRootID, imageHashes, imageCandidates)
 		outputRefs[session.ID] = toolOutputFiles(disk)
 		records[session.ID], hashes[session.ID] = record, hash
+		if goal := session.Goal; goal != nil && goal.Status == contracts.GoalActive && !session.Archived {
+			schedules[session.ID] = scheduleForGoal(goal)
+		} else {
+			delete(schedules, session.ID)
+		}
 		saved[session.ID] = struct{}{}
 	}
 	snapshot := contracts.Snapshot{
@@ -371,6 +382,7 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 	for sessionID := range records {
 		if e.sessionIndex(sessionID) < 0 {
 			delete(records, sessionID)
+			delete(schedules, sessionID)
 			delete(hashes, sessionID)
 			delete(outputRefs, sessionID)
 			if _, queued := e.pendingSessionCleanup[sessionID]; queued {
@@ -433,7 +445,7 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 		imageCandidates[candidate] = struct{}{}
 	}
 	imageGarbage := unreferencedImages(images, imageCandidates)
-	index, err := json.Marshal(diskState{Format: engineDiskFormat, Snapshot: durable, Providers: e.providers, Records: records, Images: images, ImageGarbage: imageGarbage, ToolOutputRefs: outputRefs, SessionGarbage: e.pendingSessionCleanup})
+	index, err := json.Marshal(diskState{Format: engineDiskFormat, Snapshot: durable, Providers: e.providers, Records: records, GoalSchedules: schedules, Images: images, ImageGarbage: imageGarbage, ToolOutputRefs: outputRefs, SessionGarbage: e.pendingSessionCleanup})
 	if err != nil {
 		return err
 	}
@@ -456,6 +468,7 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 		e.indexHash, e.indexHashKnown = indexHash, true
 	}
 	e.sessionRecords, e.sessionHashes = records, hashes
+	e.goalSchedules = schedules
 	e.toolOutputRefs = outputRefs
 	e.sessionImages = images
 	e.imageGarbage = e.collectSessionImages(imageGarbage)

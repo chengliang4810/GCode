@@ -202,6 +202,7 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendRequest, checkout *ch
 		}
 	}
 	message.SourceText = send.Text
+	acceptGoalInput(session.Goal)
 	e.appendUserLocked(sessionID, send.Text)
 	messages := e.state.Messages[sessionID]
 	messages[len(messages)-1].RequestID = send.RequestID
@@ -237,7 +238,7 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendRequest, checkout *ch
 }
 
 func (e *Engine) appendTaskInputLocked(session contracts.Session, message model.Message) {
-	if goal := session.Goal; goal != nil && goal.Status == contracts.GoalActive {
+	if goal := session.Goal; goal.Running() {
 		message.GoalInputID = goal.InitialInputID
 	}
 	e.history[session.ID] = append(e.history[session.ID], message)
@@ -429,8 +430,9 @@ func (e *Engine) startRunWithModelLocked(
 	goalInputID := ""
 	if child != nil {
 		run.goal = child.goal
-	} else if session.Goal != nil && session.Goal.Status == contracts.GoalActive {
+	} else if session.Goal.Running() {
 		run.goal = goalScope{session.ID, session.Goal.ID}
+		run.goalRevision = session.Goal.Revision
 		goalInputID = session.Goal.InitialInputID
 	}
 	e.runs[session.ID] = run
@@ -891,7 +893,15 @@ func (e *Engine) startRunWithModelLocked(
 		if runErr == nil && !startupStopped {
 			history, runErr = e.executionImages(session.StorageRootID, history)
 		}
-		if runErr == nil && !startupStopped {
+		if runErr == nil && !startupStopped && run.goal.id != "" && child == nil && session.Goal.Phase == contracts.GoalVerifying {
+			_, runErr = e.goalIdle(runCtx, run, auxiliary, model.Request{History: history})
+			// A verifier-only run leaves work for the next worker admission.
+			e.mu.Lock()
+			if goal := e.goalLocked(run.goal); goal.Running() && goal.Phase == contracts.GoalWorking && run.nextInput == nil {
+				goal.Phase = contracts.GoalQueued
+			}
+			e.mu.Unlock()
+		} else if runErr == nil && !startupStopped {
 			var memory *agent.ContextMemory
 			if hierarchicalContext {
 				memory = &contextMemory
@@ -1087,12 +1097,10 @@ func (e *Engine) startRunWithModelLocked(
 			e.restoreGoalInputsLocked(session.ID, run)
 			if goal := e.goalLocked(run.goal); goal != nil {
 				settleGoalTime(goal, time.Now())
-				if run.nextInput == nil && (goal.Status == contracts.GoalActive || goal.Status == contracts.GoalVerifying) {
-					goal.Status = contracts.GoalPaused
-					goal.Reason = "Execution stopped before completion was verified."
-					if runErr != nil {
-						goal.Reason = runErr.Error()
-					}
+				if run.rejectedGoalInput && goal.Running() {
+					goal.Phase = contracts.GoalQueued
+				} else if run.nextInput == nil {
+					e.settleGoalRunLocked(session.ID, goal, runErr, time.Now())
 				}
 			}
 		}
@@ -1207,6 +1215,13 @@ func (e *Engine) startRunWithModelLocked(
 		e.refreshProjectFilesLocked(session.ProjectID)
 		persistErr := e.persistLocked(requiredSessions...)
 		if persistErr != nil {
+			if child == nil {
+				if goal := e.goalLocked(run.goal); goal != nil && goal.Status == contracts.GoalActive {
+					now := time.Now()
+					next := now.Add(time.Minute)
+					waitGoal(goal, now, contracts.GoalWaitStorage, &next, "Cannot store goal progress: "+persistErr.Error())
+				}
+			}
 			if teamBeforeSettlement != nil {
 				for i := range e.state.TeamRuns {
 					if e.state.TeamRuns[i].ID == teamBeforeSettlement.ID {

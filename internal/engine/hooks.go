@@ -231,9 +231,12 @@ func (e *Engine) rejectHookInputLocked(sessionID, inputID string, run *activeRun
 	e.context[sessionID] = model.CloneMessages(e.history[sessionID])
 	delete(e.contextMemories, sessionID)
 	delete(run.pending, inputID)
-	if goal := e.goalLocked(run.goal); goal != nil && goal.InitialInputID == inputID {
-		e.state.Sessions[e.sessionIndex(sessionID)].Goal = nil
-		return true
+	if goal := e.goalLocked(run.goal); goal != nil {
+		if goal.InitialInputID == inputID {
+			e.state.Sessions[e.sessionIndex(sessionID)].Goal = nil
+			return true
+		}
+		run.rejectedGoalInput = true
 	}
 	return false
 }

@@ -21,7 +21,7 @@ func TestReconcileLoadedSessionInterruptsOnlyItsHistoricalWork(t *testing.T) {
 	core.state.Sessions[index].RunningSubagents = 2
 	core.state.Sessions[index].ModelRetry = &model.RetryStatus{Attempt: 8, MaxRetries: 10}
 	core.state.Sessions[index].Goal = &contracts.SessionGoal{
-		ID: "goal", Status: contracts.GoalVerifying, ActiveSince: &began,
+		ID: "goal", Status: contracts.GoalActive, Phase: contracts.GoalVerifying, ActiveSince: &began,
 		LastSeenAt: lastSeen, TimeUsedMS: 100,
 	}
 	otherIndex := core.sessionIndex(other.ID)
@@ -62,7 +62,7 @@ func TestReconcileLoadedSessionInterruptsOnlyItsHistoricalWork(t *testing.T) {
 	if session.Status != contracts.Idle || session.LastOutcome != "interrupted" || session.RunningSubagents != 0 {
 		t.Fatalf("late-loaded session was not interrupted: %+v", session)
 	}
-	if session.Goal.Status != contracts.GoalPaused || session.Goal.ActiveSince != nil || session.Goal.TimeUsedMS != 3100 {
+	if session.Goal.Phase != contracts.GoalWaiting || session.Goal.Wait == nil || session.Goal.Wait.ResumePhase != contracts.GoalVerifying || session.Goal.ActiveSince != nil || session.Goal.TimeUsedMS != 3100 {
 		t.Fatalf("goal time or state was not reconciled: %+v", session.Goal)
 	}
 	if core.state.Runs[0].Status != "interrupted" || core.state.Runs[0].FinishReason != "engineRestarted" ||

@@ -126,7 +126,7 @@ func TestGoalRealCoreComposerCreationPauseResumeAndStop(t *testing.T) {
 		}
 		return waitFor("the verifying goal projection", func(current contracts.Snapshot) bool {
 			return len(current.Sessions) == 1 && current.Sessions[0].ID == sessionID &&
-				current.Sessions[0].Goal != nil && current.Sessions[0].Goal.Status == contracts.GoalVerifying
+				current.Sessions[0].Goal != nil && current.Sessions[0].Goal.Phase == contracts.GoalVerifying
 		})
 	}
 	waitCancellation := func() {
@@ -158,13 +158,11 @@ func TestGoalRealCoreComposerCreationPauseResumeAndStop(t *testing.T) {
 		t.Fatal(err)
 	}
 	second := waitVerifier()
-	if len(second.Runs) != 2 || second.Runs[1].SessionID != sessionID || second.Sessions[0].Goal.ID == goalID ||
+	if len(second.Runs) != 2 || second.Runs[1].SessionID != sessionID || second.Sessions[0].Goal.ID != goalID ||
+		second.Runs[0].ID == second.Runs[1].ID ||
 		second.Sessions[0].Goal.Objective != objective ||
-		second.Sessions[0].Goal.TokensUsed < 28 || workCalls.Load() != 2 || verificationCalls.Load() != 2 {
-		t.Fatal("resume lost the objective/accounting or reused the cancelled execution identity")
-	}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "goal.pause", SessionID: sessionID, ID: goalID}); err == nil {
-		t.Fatal("a stale control paused the resumed execution")
+		second.Sessions[0].Goal.TokensUsed < paused.Sessions[0].Goal.TokensUsed || workCalls.Load() != 1 || verificationCalls.Load() != 2 {
+		t.Fatal("resume lost goal ownership or accounting, or repeated its finished working phase")
 	}
 	goalID = second.Sessions[0].Goal.ID
 	if err := tt.Click("Stop response"); err != nil {

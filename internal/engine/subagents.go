@@ -399,7 +399,7 @@ func (e *Engine) finishSubagentLocked(session contracts.Session, run *activeRun,
 	e.updateRunningSubagentsLocked(child.parentSessionID)
 	index := e.sessionIndex(child.parentSessionID)
 	goal := e.goalLocked(run.goal)
-	acceptsResult := run.goal.id == "" || goal != nil && (goal.Status == contracts.GoalActive || goal.Status == contracts.GoalVerifying)
+	acceptsResult := run.goal.id == "" || goal != nil && goal.Status == contracts.GoalActive
 	if child.background && index >= 0 && !e.state.Sessions[index].Archived && acceptsResult {
 		result := contracts.QueuedMessage{
 			ID: "subagent-result-" + run.id, SessionID: child.parentSessionID, Source: "subagent", Delivery: "steer",

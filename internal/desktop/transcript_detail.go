@@ -144,7 +144,7 @@ func readableDetailSource(c *ui.Context, block contracts.Block, live bool) activ
 		if goal := tool.GoalSnapshot; goal != nil {
 			lines := []string{
 				fmt.Sprintf(tr(c, "Goal: %s"), goal.Objective),
-				fmt.Sprintf(tr(c, "Status: %s"), tr(c, goalStatusLabel(goal.Status))),
+				fmt.Sprintf(tr(c, "Status: %s"), tr(c, goalStatusLabel(goal))),
 				fmt.Sprintf(tr(c, "Token used: %d"), goal.TokensUsed),
 			}
 			if goal.NextAction != "" {

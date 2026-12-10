@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"errors"
 	"time"
 
 	"gcode/internal/agent"
@@ -10,7 +9,8 @@ import (
 )
 
 func withdrawGoalResume(goal *contracts.SessionGoal) {
-	goal.Status, goal.ResumeRequestID, goal.UpdatedAt = contracts.GoalPaused, "", time.Now()
+	goal.Status, goal.Phase, goal.Wait = contracts.GoalPaused, "", nil
+	goal.ResumeRequestID, goal.UpdatedAt = "", time.Now()
 }
 
 func (e *Engine) goalResumeBusyLocked(sessionID string) bool {
@@ -35,10 +35,8 @@ func (e *Engine) startPendingGoalLocked(session contracts.Session) error {
 	}
 	previous := session.Goal
 	goal := previous.Clone()
-	if goal.InitialInputID != "" {
-		goal.ID = id("goal")
-	}
-	goal.Status, goal.Reason, goal.ResumeRequestID = contracts.GoalActive, "", ""
+	goal.Phase, goal.Wait, goal.ResumeRequestID = goalResumePhase(goal), nil, ""
+	goal.Reason = ""
 	goal.UpdatedAt = time.Now()
 	history, executionContext := e.history[session.ID], e.context[session.ID]
 	index := e.sessionIndex(session.ID)
@@ -51,13 +49,15 @@ func (e *Engine) startPendingGoalLocked(session contracts.Session) error {
 			InputIDs: []string{goal.InitialInputID},
 		})
 	} else {
-		todos, checkpoint := agent.ResumeGoalTodos(history, goal.InitialInputID)
-		if next := firstUnfinishedTodo(todos); next != "" {
-			goal.NextAction = next
+		if goal.Phase == contracts.GoalWorking {
+			todos, checkpoint := agent.ResumeGoalTodos(history, goal.InitialInputID)
+			if next := firstUnfinishedTodo(todos); next != "" {
+				goal.NextAction = next
+			}
+			message := model.Message{Role: "user", Text: goalContinuation(goal)}
+			e.history[session.ID] = append(history, checkpoint, message)
+			e.context[session.ID] = append(executionContext, checkpoint, message)
 		}
-		message := model.Message{Role: "user", Text: goalContinuation(goal)}
-		e.history[session.ID] = append(history, checkpoint, message)
-		e.context[session.ID] = append(executionContext, checkpoint, message)
 	}
 	if err := e.startLocked(session, previous.ResumeRequestID); err != nil {
 		e.state.Sessions[index].Goal = previous
@@ -67,15 +67,14 @@ func (e *Engine) startPendingGoalLocked(session contracts.Session) error {
 	return nil
 }
 
-// After a task settles, consume a pending resume once. A failed admission
-// leaves the original goal and its checkpoint available for an explicit retry.
+// Handle a queued goal without waiting for the scheduler's next tick.
 func (e *Engine) settlePendingGoalResumeLocked(sessionID string, handoffErr error) {
 	index := e.sessionIndex(sessionID)
 	if e.closed || index < 0 {
 		return
 	}
 	session := e.state.Sessions[index]
-	if session.Goal == nil || session.Goal.Status != contracts.GoalResumePending {
+	if session.Goal == nil || session.Goal.Status != contracts.GoalActive || session.Goal.Phase != contracts.GoalQueued || session.Archived {
 		return
 	}
 	if handoffErr == nil {
@@ -87,13 +86,13 @@ func (e *Engine) settlePendingGoalResumeLocked(sessionID string, handoffErr erro
 			return
 		}
 	}
-	// A failed queue handoff can restore the entire snapshot.
-	goal := e.state.Sessions[index].Goal
-	withdrawGoalResume(goal)
-	goal.Reason = "Could not resume the goal: " + handoffErr.Error()
-	if e.state.Settings.General.Language == "zh-CN" {
-		goal.Reason = "目标恢复失败：" + handoffErr.Error()
+	e.deferGoalAdmissionLocked(sessionID, handoffErr, time.Now())
+}
+
+func acceptGoalInput(goal *contracts.SessionGoal) {
+	if goal != nil && goal.Status == contracts.GoalActive && goal.Phase == contracts.GoalWaiting {
+		goal.Phase, goal.Wait, goal.RetryAttempts = contracts.GoalWorking, nil, 0
+		goal.InvalidVerifications = 0
+		goal.Reason = ""
 	}
-	saveErr := e.persistLocked(sessionID)
-	e.publishLocked(contracts.Event{Kind: "goal.changed", SessionID: sessionID, Error: errors.Join(handoffErr, saveErr).Error()})
 }

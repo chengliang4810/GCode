@@ -282,7 +282,7 @@ func TestDesktopLocalGoalTodoStack(t *testing.T) {
 				return nil
 			})
 			app.act("input", "setValue", "Keep the message draft")
-			waitToggle := func(status contracts.GoalStatus, english, chinese string) {
+			waitToggle := func(status contracts.GoalStatus, phase contracts.GoalPhase, english, chinese string) {
 				t.Helper()
 				app.await("goal toggle shows "+english+" while the ordinary task is running", func() error {
 					state, err := readFixtureSnapshot(data)
@@ -295,7 +295,7 @@ func TestDesktopLocalGoalTodoStack(t *testing.T) {
 					}
 					for _, session := range state.Sessions {
 						if session.ID == sessionID && session.Status == contracts.Working && session.Goal != nil &&
-							session.Goal.Status == status && session.Goal.ID == pausedGoalID &&
+							session.Goal.Status == status && session.Goal.Phase == phase && session.Goal.ID == pausedGoalID &&
 							(activityTreeContains(tree, english) || activityTreeContains(tree, chinese)) {
 							return nil
 						}
@@ -304,12 +304,12 @@ func TestDesktopLocalGoalTodoStack(t *testing.T) {
 				})
 			}
 			app.act("goal-toggle:"+sessionID, "press", "")
-			waitToggle(contracts.GoalResumePending, "Cancel pending resume", "取消自动恢复")
+			waitToggle(contracts.GoalActive, contracts.GoalQueued, "Cancel pending resume", "取消自动恢复")
 			app.capture("goal-resume-pending")
 			app.act("goal-toggle:"+sessionID, "press", "")
-			waitToggle(contracts.GoalPaused, "Resume goal", "恢复目标")
+			waitToggle(contracts.GoalPaused, "", "Resume goal", "恢复目标")
 			app.act("goal-toggle:"+sessionID, "press", "")
-			waitToggle(contracts.GoalResumePending, "Cancel pending resume", "取消自动恢复")
+			waitToggle(contracts.GoalActive, contracts.GoalQueued, "Cancel pending resume", "取消自动恢复")
 			close(finishOrdinary)
 			release <- struct{}{}
 			app.await("goal completes after resume", func() error {
@@ -319,7 +319,7 @@ func TestDesktopLocalGoalTodoStack(t *testing.T) {
 				}
 				for _, session := range state.Sessions {
 					if session.ID == sessionID && session.Goal != nil && session.Goal.Status == contracts.GoalComplete && session.Status == contracts.Idle {
-						if session.Goal.ID == pausedGoalID || session.Goal.Revision != 1 {
+						if session.Goal.ID != pausedGoalID || session.Goal.Revision != 1 {
 							return fmt.Errorf("resume did not isolate execution while retaining the saved revision")
 						}
 						return nil

@@ -1,6 +1,10 @@
 package engine
 
-import "gcode/internal/contracts"
+import (
+	"time"
+
+	"gcode/internal/contracts"
+)
 
 // reconcileSessionLocked 恢复刚载入的会话，而不重新执行可能已发生的副作用。
 // 启动载入与离线盘重新挂载必须使用同一规则，避免留下无实际执行者的运行状态。
@@ -29,10 +33,12 @@ func (e *Engine) reconcileSessionLocked(sessionID string) {
 			settleGoalTime(goal, lastSeen)
 			dirty = true
 		}
-		if goal.Status == contracts.GoalActive || goal.Status == contracts.GoalVerifying || goal.Status == contracts.GoalResumePending {
-			goal.Status = contracts.GoalPaused
-			goal.ResumeRequestID = ""
-			goal.Reason = "The host stopped; inspect the saved work before resuming."
+		if goal.Running() {
+			now := time.Now()
+			waitGoal(goal, now, contracts.GoalWaitRetry, &now, "The host restarted. Resuming saved work.")
+			dirty = true
+		} else if goal.Status == contracts.GoalActive && goal.Phase == "" {
+			goal.Phase = contracts.GoalQueued
 			dirty = true
 		}
 	}

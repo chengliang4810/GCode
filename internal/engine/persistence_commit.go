@@ -40,6 +40,7 @@ func (e *Engine) persistWithWriterLocked(required []string, readLive bool, commi
 		history:         e.history, context: e.context, contextMemories: e.contextMemories,
 		prompts: e.prompts, loadedSessions: e.loadedSessions,
 		sessionRecords: e.sessionRecords, sessionHashes: e.sessionHashes, sessionImages: e.sessionImages, imageGarbage: e.imageGarbage,
+		goalSchedules:  e.goalSchedules,
 		toolOutputRefs: e.toolOutputRefs, pendingSessionCleanup: e.pendingSessionCleanup,
 		sessionDirty: maps.Clone(e.sessionDirty),
 		indexHash:    e.indexHash, indexHashKnown: e.indexHashKnown,
@@ -71,6 +72,7 @@ func (e *Engine) persistWithWriterLocked(required []string, readLive bool, commi
 	e.state.Terminals = writer.state.Terminals
 	if err == nil {
 		e.sessionRecords, e.sessionHashes = writer.sessionRecords, writer.sessionHashes
+		e.goalSchedules = writer.goalSchedules
 		e.toolOutputRefs = writer.toolOutputRefs
 		e.sessionImages = writer.sessionImages
 		e.imageGarbage = writer.imageGarbage

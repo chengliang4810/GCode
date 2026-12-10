@@ -103,9 +103,12 @@ func (e *Engine) autoArchiveProtectedLocked() map[string]bool {
 		goal := session.Goal
 		if e.sessionRefs[session.ID] > 0 || e.runs[session.ID] != nil || e.naming[session.ID] != nil ||
 			session.Status == contracts.Working || session.Status == contracts.AwaitingInput || session.RunningSubagents > 0 ||
-			goal != nil && (goal.Status == contracts.GoalActive || goal.Status == contracts.GoalVerifying || goal.Status == contracts.GoalResumePending) {
+			goal != nil && goal.Status == contracts.GoalActive {
 			protect(session.ID)
 		}
+	}
+	for sessionID := range e.goalSchedules {
+		protect(sessionID)
 	}
 	for _, queued := range e.state.Queue {
 		protect(queued.SessionID)

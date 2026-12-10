@@ -71,6 +71,11 @@ func TestGoalResumeAfterOrdinaryTask(t *testing.T) {
 			summary, _ := core.Snapshot(t.Context())
 			id := summary.Sessions[0].ID
 			before := waitSubagentState(t, core, runsFinished, id).Sessions[0].Goal
+			if err := core.Execute(t.Context(), contracts.Command{Kind: "goal.pause", SessionID: id, ID: before.ID}); err != nil {
+				t.Fatal(err)
+			}
+			paused, _ := core.Snapshot(t.Context(), id)
+			before = paused.Sessions[0].Goal
 			send := func(text string) {
 				t.Helper()
 				if err := core.Execute(t.Context(), contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{SessionID: id, Text: text}}); err != nil {
@@ -105,7 +110,7 @@ func TestGoalResumeAfterOrdinaryTask(t *testing.T) {
 			send("/goal resume")
 			waiting, _ := core.Snapshot(t.Context(), id)
 			g := waiting.Sessions[0].Goal
-			if g.Status != contracts.GoalResumePending || g.ID != before.ID || g.ActiveSince != nil || g.TokensUsed != before.TokensUsed ||
+			if g.Status != contracts.GoalActive || g.Phase != contracts.GoalQueued || g.ID != before.ID || g.ActiveSince != nil || g.TokensUsed != before.TokensUsed ||
 				g.TimeUsedMS != before.TimeUsedMS || len(waiting.Runs) != 2 || workers.Load() != 2 || checks.Load() != 0 {
 				t.Fatalf("resume started too early or lost its ownership: goal=%+v runs=%d", g, len(waiting.Runs))
 			}
@@ -144,7 +149,7 @@ func TestGoalResumeAfterOrdinaryTask(t *testing.T) {
 				finish()
 				failed := waitSubagentState(t, core, runsFinished, id)
 				goal := failed.Sessions[0].Goal
-				if len(failed.Runs) != 2 || goal.Status != contracts.GoalPaused || goal.ID != before.ID || goal.ResumeRequestID != "" ||
+				if len(failed.Runs) != 2 || goal.Phase != contracts.GoalWaiting || goal.ID != before.ID ||
 					goal.NextAction != before.NextAction || !strings.Contains(goal.Reason, "select a model") {
 					t.Fatalf("failed admission left a phantom execution: goal=%+v runs=%d", goal, len(failed.Runs))
 				}
@@ -166,13 +171,12 @@ func TestGoalResumeAfterOrdinaryTask(t *testing.T) {
 					t.Fatal(err)
 				}
 				defer reopened.Close()
-				recovered, err := reopened.Snapshot(t.Context(), id)
-				if err != nil {
-					t.Fatal(err)
-				}
+				recovered := waitSubagentState(t, reopened, func(s contracts.Snapshot) bool {
+					return len(s.Runs) == 3 && runsFinished(s)
+				}, id)
 				goal := recovered.Sessions[0].Goal
-				if goal.Status != contracts.GoalPaused || goal.ResumeRequestID != "" || goal.ID != before.ID ||
-					workers.Load() != 2 || len(recovered.Runs) != 2 || recovered.Runs[1].Status != contracts.RunStatusInterrupted {
+				if goal.Status != contracts.GoalComplete || goal.ResumeRequestID != "" || goal.ID != before.ID ||
+					workers.Load() != 4 || len(recovered.Runs) != 3 || recovered.Runs[1].Status != contracts.RunStatusInterrupted {
 					t.Fatalf("host restart replayed interrupted work: goal=%+v runs=%v", goal, recovered.Runs)
 				}
 				return
@@ -205,7 +209,7 @@ func TestGoalResumeAfterOrdinaryTask(t *testing.T) {
 				}
 				return
 			}
-			if goal == nil || goal.Status != contracts.GoalComplete || goal.ID == before.ID || goal.InitialInputID != before.InitialInputID ||
+			if goal == nil || goal.Status != contracts.GoalComplete || goal.ID != before.ID || goal.InitialInputID != before.InitialInputID ||
 				workers.Load() != 4 || checks.Load() != 1 || len(state.Runs) != int(wantOrdinary)+2 {
 				t.Fatalf("goal did not resume exactly once: goal=%+v workers=%d checks=%d runs=%d", goal, workers.Load(), checks.Load(), len(state.Runs))
 			}
@@ -310,7 +314,7 @@ func TestPendingGoalResumeWaitsForOrdinaryChildResult(t *testing.T) {
 	send("/goal resume")
 	state, _ = core.Snapshot(t.Context(), parentID)
 	for _, session := range state.Sessions {
-		if session.ID == parentID && session.Goal.Status != contracts.GoalResumePending {
+		if session.ID == parentID && (session.Goal.Status != contracts.GoalActive || session.Goal.Phase != contracts.GoalQueued) {
 			t.Fatalf("resume bypassed the ordinary background child: %+v", session.Goal)
 		}
 	}

@@ -269,7 +269,7 @@ func TestGoalEditRejectsStaleDraftAndStaleVerification(t *testing.T) {
 	}
 }
 
-func TestGoalVerifierErrorsPauseInsteadOfCompleting(t *testing.T) {
+func TestGoalVerifierErrorsWaitInsteadOfCompleting(t *testing.T) {
 	for _, kind := range []string{"invalid-json", "invalid-json-zh", "incomplete-verdict", "trailing", "tool-call", "http-error"} {
 		t.Run(kind, func(t *testing.T) {
 			var checks atomic.Int32
@@ -310,7 +310,7 @@ func TestGoalVerifierErrorsPauseInsteadOfCompleting(t *testing.T) {
 			}
 			state := waitSubagentState(t, core, runsFinished, summary.Sessions[0].ID)
 			goal := state.Sessions[0].Goal
-			if goal == nil || goal.Status != contracts.GoalPaused || !strings.Contains(goal.Reason, prefix) {
+			if goal == nil || goal.Phase != contracts.GoalWaiting || !strings.Contains(goal.Reason, prefix) {
 				t.Fatalf("unreliable verification was accepted: %+v", goal)
 			}
 			expected := int32(3)
@@ -437,7 +437,7 @@ func TestGoalClearCannotBeCompletedByAnInFlightVerifier(t *testing.T) {
 	}
 }
 
-func TestGoalRestartPausesAndSettlesToLastHeartbeat(t *testing.T) {
+func TestGoalRestartSettlesToLastHeartbeat(t *testing.T) {
 	home := t.TempDir()
 	store, err := storage.Open(storage.Options{Home: home})
 	if err != nil {
@@ -451,11 +451,12 @@ func TestGoalRestartPausesAndSettlesToLastHeartbeat(t *testing.T) {
 	session := newTestSession(t, core, "", "Goal restart")
 	start := time.Now().Add(-time.Minute)
 	core.state.Sessions[0].Goal = &contracts.SessionGoal{
-		ID: "persisted-goal", Objective: "Keep the objective", Status: contracts.GoalVerifying,
+		ID: "persisted-goal", Objective: "Keep the objective", Status: contracts.GoalActive, Phase: contracts.GoalVerifying,
 		Iteration: 2, TimeUsedMS: 1000, TokensUsed: 27, ActiveSince: &start,
 		LastSeenAt: start.Add(15 * time.Second), CreatedAt: start, UpdatedAt: start,
 	}
 	core.state.Sessions[0].Status = contracts.Working
+	core.state.Sessions[0].Archived = true
 	if err = core.persistLocked(); err != nil {
 		t.Fatal(err)
 	}
@@ -474,7 +475,7 @@ func TestGoalRestartPausesAndSettlesToLastHeartbeat(t *testing.T) {
 	defer core.Close()
 	state, _ := core.Snapshot(context.Background(), session.ID)
 	goal := state.Sessions[0].Goal
-	if goal.Status != contracts.GoalPaused || goal.ActiveSince != nil ||
+	if goal.Phase != contracts.GoalWaiting || goal.ActiveSince != nil ||
 		goal.TimeUsedMS != 16000 || goal.TokensUsed != 27 || goal.Iteration != 2 || len(state.Runs) != 0 {
 		t.Fatalf("restart inferred completion or resumed execution: %+v", goal)
 	}
@@ -791,7 +792,7 @@ func TestGoalVerifierRepairsFormat(t *testing.T) {
 	}
 }
 
-func TestGoalVerifierFailureContinuesKnownWorkOnce(t *testing.T) {
+func TestGoalVerifierFailureRetriesVerificationOnly(t *testing.T) {
 	for _, recoverVerdict := range []bool{true, false} {
 		t.Run(fmt.Sprint(recoverVerdict), func(t *testing.T) {
 			var checks, work atomic.Int32
@@ -821,14 +822,21 @@ func TestGoalVerifierFailureContinuesKnownWorkOnce(t *testing.T) {
 			summary, _ := core.Snapshot(t.Context())
 			state := waitSubagentState(t, core, runsFinished, summary.Sessions[0].ID)
 			goal := state.Sessions[0].Goal
-			if work.Load() != 3 {
-				t.Fatalf("worker calls = %d, want 3", work.Load())
+			if goal.Wait == nil || goal.Wait.RetryAt == nil || goal.Wait.ResumePhase != contracts.GoalVerifying {
+				t.Fatalf("verifier did not register its own retry: %+v", goal)
+			}
+			core.runGoalSchedulerCycle(*goal.Wait.RetryAt)
+			state = waitSubagentState(t, core, runsFinished, summary.Sessions[0].ID)
+			goal = state.Sessions[0].Goal
+			if work.Load() != 2 {
+				t.Fatalf("worker calls = %d, want 2", work.Load())
 			}
 			if recoverVerdict {
 				if goal.Status != contracts.GoalComplete || checks.Load() != 5 || len(goal.Verifications) != 2 {
 					t.Fatalf("goal did not recover: %+v, checks=%d", goal, checks.Load())
 				}
-			} else if goal.Status != contracts.GoalPaused || checks.Load() != 7 || len(goal.Verifications) != 1 {
+			} else if goal.Phase != contracts.GoalWaiting || goal.Wait == nil || goal.Wait.RetryAt != nil ||
+				checks.Load() != 7 || len(goal.Verifications) != 1 {
 				t.Fatalf("failed completion check was not bounded: %+v, checks=%d", goal, checks.Load())
 			}
 		})

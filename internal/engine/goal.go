@@ -126,7 +126,11 @@ func (e *Engine) goalCommandWithWorkflowLocked(command contracts.Command, workfl
 		}
 		goal.Objective = strings.TrimSpace(command.GoalEdit.Objective)
 		goal.Revision++
+		goal.InvalidVerifications = 0
 		goal.Reason, goal.NextAction = "", ""
+		if goal.Status == contracts.GoalActive && goal.Phase == contracts.GoalWaiting {
+			goal.Phase, goal.Wait, goal.RetryAttempts = contracts.GoalQueued, nil, 0
+		}
 		if run := e.runs[session.ID]; run != nil {
 			run.goalTodoContinuations = 0
 			run.goalBlock.resetAttempts()
@@ -138,10 +142,12 @@ func (e *Engine) goalCommandWithWorkflowLocked(command contracts.Command, workfl
 		e.publishLocked(contracts.Event{Kind: "goal.changed", SessionID: session.ID})
 		return nil
 	case "goal.pause", "goal.clear":
-		if command.Kind == "goal.pause" && goal.Status == contracts.GoalResumePending {
+		if command.Kind == "goal.pause" && goal.Status == contracts.GoalActive && goal.Phase == contracts.GoalQueued {
 			withdrawGoalResume(goal)
 		} else {
-			goal.Status = contracts.GoalPaused
+			resumePhase := goalResumePhase(goal)
+			goal.Status, goal.Phase = contracts.GoalPaused, ""
+			goal.Wait = &contracts.GoalWait{ResumePhase: resumePhase}
 			goal.Reason = "Paused by the user."
 			settleGoalTime(goal, time.Now())
 			if command.Kind == "goal.clear" {
@@ -152,6 +158,7 @@ func (e *Engine) goalCommandWithWorkflowLocked(command contracts.Command, workfl
 		if err := e.persistLocked(command.SessionID); err != nil {
 			return err
 		}
+		delete(e.goalAdmissionRetry, session.ID)
 		for _, run := range e.runs {
 			if run.goal == scope {
 				run.cancel()
@@ -163,10 +170,12 @@ func (e *Engine) goalCommandWithWorkflowLocked(command contracts.Command, workfl
 		if goal.Status == contracts.GoalComplete {
 			return errors.New("the goal is already complete")
 		}
-		if goal.Status == contracts.GoalResumePending || goal.Status == contracts.GoalActive || goal.Status == contracts.GoalVerifying {
+		if goal.Running() || goal.Status == contracts.GoalActive && goal.Phase == contracts.GoalQueued {
 			return nil
 		}
-		goal.Status, goal.ResumeRequestID, goal.UpdatedAt = contracts.GoalResumePending, command.RequestID, time.Now()
+		goal.Status, goal.Phase, goal.ResumeRequestID, goal.UpdatedAt = contracts.GoalActive, contracts.GoalQueued, command.RequestID, time.Now()
+		goal.RetryAttempts, goal.InvalidVerifications = 0, 0
+		delete(e.goalAdmissionRetry, session.ID)
 		if !e.goalResumeBusyLocked(session.ID) {
 			return e.startPendingGoalLocked(*session)
 		}
@@ -306,7 +315,7 @@ func goalContinuation(goal *contracts.SessionGoal) string {
 }
 
 func (e *Engine) continueGoalLocked(sessionID string, goal *contracts.SessionGoal, next string) ([]model.Message, error) {
-	goal.Status, goal.NextAction = contracts.GoalActive, next
+	goal.Phase, goal.NextAction = contracts.GoalWorking, next
 	goal.Iteration++
 	goal.UpdatedAt = time.Now()
 	if err := e.persistLocked(sessionID); err != nil {
@@ -323,7 +332,7 @@ func (e *Engine) goalBeforeStep(ctx context.Context, scope goalScope) (bool, err
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	goal := e.goalLocked(scope)
-	return goal != nil && (goal.Status == contracts.GoalActive || goal.Status == contracts.GoalVerifying), nil
+	return goal.Running(), nil
 }
 
 // goalModel meters every actual model attempt, including retry, compaction,
@@ -346,7 +355,7 @@ func (g goalModel) Stream(
 		g.core.mu.Unlock()
 		return model.Result{}, err
 	}
-	if goal == nil || (goal.Status != contracts.GoalActive && goal.Status != contracts.GoalVerifying) {
+	if !goal.Running() {
 		g.core.mu.Unlock()
 		return model.Result{}, errGoalHalted
 	}
@@ -367,6 +376,7 @@ func (g goalModel) Stream(
 			"\nContinue executable checklist items with tools. When work or accepted child results are outstanding, describe completed steps as progress and say what remains."
 	}
 	g.core.mu.Unlock()
+	request.BoundedNetworkRetry = true
 	result, callErr := g.inner.Stream(ctx, request, emit)
 	g.core.mu.Lock()
 	defer g.core.mu.Unlock()
@@ -379,6 +389,9 @@ func (g goalModel) Stream(
 	goal.TokensUsed += min(used, math.MaxInt64-goal.TokensUsed)
 	if !result.Usage.Known {
 		goal.UnknownUsageCount++
+	}
+	if callErr == nil && goal.Running() {
+		goal.RetryAttempts = 0
 	}
 	goal.LastSeenAt, goal.UpdatedAt = time.Now(), time.Now()
 	saveErr := g.core.persistLocked(g.scope.sessionID)
@@ -399,7 +412,7 @@ func (e *Engine) goalIdle(
 		}
 		e.mu.Lock()
 		goal := e.goalLocked(run.goal)
-		if goal == nil || goal.Status != contracts.GoalActive {
+		if !goal.Running() {
 			e.mu.Unlock()
 			return nil, nil
 		}
@@ -459,7 +472,7 @@ func (e *Engine) goalIdle(
 				e.mu.Unlock()
 				return pending, err
 			}
-			goal.Status, goal.NextAction = contracts.GoalPaused, unfinished
+			goal.NextAction = unfinished
 			switch {
 			case todos.Resolution != nil:
 				goal.Reason = todos.Resolution.Reason
@@ -475,7 +488,16 @@ func (e *Engine) goalIdle(
 			default:
 				goal.Reason = "The worker repeatedly stopped without using tools to advance the pending checklist."
 			}
-			settleGoalTime(goal, time.Now())
+			kind := contracts.GoalWaitProgress
+			if todos.Resolution != nil {
+				switch todos.Resolution.Blocker {
+				case agent.TodoBlockerUserInput:
+					kind = contracts.GoalWaitInput
+				case agent.TodoBlockerExternal:
+					kind = contracts.GoalWaitExternal
+				}
+			}
+			waitGoal(goal, time.Now(), kind, nil, goal.Reason)
 			err := e.persistLocked(run.goal.sessionID)
 			e.publishLocked(contracts.Event{Kind: "goal.changed", SessionID: run.goal.sessionID})
 			e.mu.Unlock()
@@ -492,7 +514,7 @@ func (e *Engine) goalIdle(
 				goal.NextAction, goal.Reason = "", ""
 			}
 		}
-		goal.Status, goal.UpdatedAt = contracts.GoalVerifying, time.Now()
+		goal.Phase, goal.UpdatedAt = contracts.GoalVerifying, time.Now()
 		if err := e.persistLocked(run.goal.sessionID); err != nil {
 			e.mu.Unlock()
 			return nil, err
@@ -507,12 +529,12 @@ func (e *Engine) goalIdle(
 			return nil, ctx.Err()
 		}
 		goal = e.goalLocked(run.goal)
-		if goal == nil || goal.Status != contracts.GoalVerifying {
+		if !goal.Running() || goal.Phase != contracts.GoalVerifying {
 			return nil, nil
 		}
 		if goal.Revision != snapshot.Revision {
 			// A verdict for the pre-edit objective cannot finish the new one.
-			goal.Status = contracts.GoalActive
+			goal.Phase = contracts.GoalWorking
 			if err := e.persistLocked(run.goal.sessionID); err != nil {
 				return nil, err
 			}
@@ -522,44 +544,54 @@ func (e *Engine) goalIdle(
 		// User input arriving during verification must be processed first; the
 		// verdict cannot complete a goal against an outdated conversation.
 		if e.handoffUserInputLocked(run.goal.sessionID, run, true) {
-			goal.Status = contracts.GoalActive
+			goal.Phase = contracts.GoalWorking
 			return nil, nil
 		}
 		if pending := e.drainPendingLocked(run.goal.sessionID, true); len(pending) > 0 {
-			goal.Status = contracts.GoalActive
+			goal.Phase = contracts.GoalWorking
 			return pending, nil
 		}
 		if verifyErr != nil {
-			goal.Reason = "Completion check error: " + verifyErr.Error()
+			now := time.Now()
+			if errors.Is(verifyErr, errInvalidGoalVerdict) || model.ClassifyFailure(verifyErr).Reason == "invalid_tool_call" {
+				var retryAt *time.Time
+				kind := contracts.GoalWaitProgress
+				goal.InvalidVerifications++
+				if goal.InvalidVerifications == 1 {
+					next := now.Add(time.Minute)
+					retryAt, kind = &next, contracts.GoalWaitRetry
+				}
+				waitGoal(goal, now, kind, retryAt, goalExcerpt(verifyErr.Error(), 400))
+			} else {
+				e.settleGoalRunLocked(run.goal.sessionID, goal, verifyErr, now)
+			}
+			prefix := "Completion check error: "
 			if e.state.Settings.General.Language == "zh-CN" {
-				goal.Reason = "完成检查异常：" + verifyErr.Error()
+				prefix = "完成检查异常："
 			}
-			if snapshot.NextAction != "" && (!run.goalCheckRecovered || run.goalCheckRecoveryRevision != goal.Revision) {
-				run.goalCheckRecovered = true
-				run.goalCheckRecoveryRevision = goal.Revision
-				return e.continueGoalLocked(run.goal.sessionID, goal, snapshot.NextAction)
-			}
-			goal.Status = contracts.GoalPaused
-			settleGoalTime(goal, time.Now())
+			goal.Reason = prefix + goal.Reason
+			e.logGoalScheduleLocked(run.goal.sessionID, goal, "verification_deferred")
 			err := e.persistLocked(run.goal.sessionID)
 			e.publishLocked(contracts.Event{Kind: "goal.changed", SessionID: run.goal.sessionID})
 			return nil, err
 		}
-		run.goalCheckRecovered = false
+		goal.InvalidVerifications = 0
 		verification.Iteration, verification.CreatedAt = goal.Iteration, time.Now()
 		goal.Verifications = append(goal.Verifications, verification)
 		goal.Reason, goal.NextAction = verification.Reason, verification.NextAction
 		if verification.Passed {
-			goal.Status = contracts.GoalComplete
+			goal.Status, goal.Phase = contracts.GoalComplete, ""
 			settleGoalTime(goal, time.Now())
 		} else {
-			goal.Status = contracts.GoalActive
+			goal.Phase = contracts.GoalWorking
 			goal.Iteration++
 		}
 		goal.UpdatedAt = time.Now()
 		if err := e.persistLocked(run.goal.sessionID); err != nil {
-			goal.Status, goal.Reason = contracts.GoalPaused, "Cannot save completion verification: "+err.Error()
-			settleGoalTime(goal, time.Now())
+			*goal = *snapshot
+			now := time.Now()
+			next := now.Add(time.Minute)
+			waitGoal(goal, now, contracts.GoalWaitStorage, &next, "Cannot save completion verification: "+err.Error())
 			return nil, err
 		}
 		e.publishLocked(contracts.Event{Kind: "goal.changed", SessionID: run.goal.sessionID})
@@ -634,8 +666,9 @@ func (e *Engine) startGoalHeartbeat(ctx context.Context, scope goalScope) func()
 				if goal != nil && goal.ActiveSince != nil {
 					goal.LastSeenAt = time.Now()
 					if err := e.persistLocked(scope.sessionID); err != nil {
-						goal.Status, goal.Reason = contracts.GoalPaused, "Cannot save goal progress: "+err.Error()
-						settleGoalTime(goal, time.Now())
+						now := time.Now()
+						next := now.Add(time.Minute)
+						waitGoal(goal, now, contracts.GoalWaitStorage, &next, "Cannot save goal progress: "+err.Error())
 						for _, run := range e.runs {
 							if run.goal == scope {
 								run.cancel()
@@ -655,7 +688,7 @@ func newSessionGoal(input contracts.GoalInput) *contracts.SessionGoal {
 	now := time.Now()
 	return &contracts.SessionGoal{
 		ID: id("goal"), Objective: strings.TrimSpace(input.Objective),
-		Status: contracts.GoalActive, Iteration: 1,
+		Status: contracts.GoalActive, Phase: contracts.GoalWorking, Iteration: 1,
 		CreatedAt: now, UpdatedAt: now,
 		Verifications: []contracts.GoalVerification{},
 	}
@@ -703,7 +736,7 @@ func (e *Engine) goalCreateTool(sessionID string, run *activeRun) agent.Tool {
 				return model.ToolOutput{}, errors.New("a goal already exists; the user can replace it with /goal replace <objective>")
 			}
 			goal := newSessionGoal(input)
-			goal.Status = contracts.GoalResumePending
+			goal.Phase = contracts.GoalQueued
 			session.Goal = goal
 			if err := e.persistLocked(sessionID); err != nil {
 				session.Goal = previous
