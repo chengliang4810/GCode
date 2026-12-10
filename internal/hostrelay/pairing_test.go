@@ -129,9 +129,6 @@ func TestPairingThroughTheRelayIssuesADeviceToken(t *testing.T) {
 // 想读快照、握手或列设备，都只能得到 403。没有令牌的设备在宿主上能做的事
 // 只有一件——兑现配对码。
 func TestPairingStreamRefusesEveryOtherRoute(t *testing.T) {
-	h := newRelayHarness(t)
-	startPairingHost(t, h)
-
 	requests := map[string]string{
 		"handshake": "GET /v1/handshake HTTP/1.1\r\nHost: relaytest\r\nConnection: close\r\n\r\n",
 		"snapshot":  "GET /v1/snapshot HTTP/1.1\r\nHost: relaytest\r\nConnection: close\r\n\r\n",
@@ -139,6 +136,9 @@ func TestPairingStreamRefusesEveryOtherRoute(t *testing.T) {
 		"get pair":  "GET /v1/pair HTTP/1.1\r\nHost: relaytest\r\nConnection: close\r\n\r\n",
 	}
 	for name, request := range requests {
+		// The relay can still be closing a prior stream when its HTTP response arrives.
+		h := newRelayHarness(t)
+		startPairingHost(t, h)
 		response, answer := exchangeOnPairStream(t, h, request)
 		if response.StatusCode != http.StatusForbidden {
 			t.Fatalf("%s on the pairing stream = %d: %s", name, response.StatusCode, answer)
