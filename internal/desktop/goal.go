@@ -21,8 +21,6 @@ func goalStatusLabel(status contracts.GoalStatus) string {
 		return "Paused"
 	case contracts.GoalResumePending:
 		return "Waiting to resume"
-	case contracts.GoalBudgetLimited:
-		return "Budget reached"
 	case contracts.GoalComplete:
 		return "Complete"
 	default:
@@ -40,8 +38,6 @@ func goalHeaderLabel(status contracts.GoalStatus) string {
 		return "Paused goal"
 	case contracts.GoalResumePending:
 		return "Goal waiting to resume"
-	case contracts.GoalBudgetLimited:
-		return "Goal budget reached"
 	case contracts.GoalComplete:
 		return "Completed goal"
 	default:
@@ -60,13 +56,7 @@ func goalElapsed(goal *contracts.SessionGoal, now time.Time) int64 {
 func (a *App) goalUsageText(goal *contracts.SessionGoal) string {
 	used := footerCount(uint64(max(int64(0), goal.TokensUsed)))
 	if goal.UnknownUsageCount > 0 {
-		if goal.TokenBudget != nil {
-			return i18n.In(a.state.Settings.General.Language, "At least %s / %s Token. Usage incomplete.", used, footerCount(uint64(max(int64(0), *goal.TokenBudget))))
-		}
 		return i18n.In(a.state.Settings.General.Language, "At least %s Token. Usage incomplete.", used)
-	}
-	if goal.TokenBudget != nil {
-		return i18n.In(a.state.Settings.General.Language, "%s / %s Token", used, footerCount(uint64(max(int64(0), *goal.TokenBudget))))
 	}
 	return i18n.In(a.state.Settings.General.Language, "%s Token used", used)
 }

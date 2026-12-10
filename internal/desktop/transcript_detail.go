@@ -147,9 +147,6 @@ func readableDetailSource(c *ui.Context, block contracts.Block, live bool) activ
 				fmt.Sprintf(tr(c, "Status: %s"), tr(c, goalStatusLabel(goal.Status))),
 				fmt.Sprintf(tr(c, "Token used: %d"), goal.TokensUsed),
 			}
-			if goal.TokenBudget != nil {
-				lines = append(lines, fmt.Sprintf(tr(c, "Token budget: %d"), *goal.TokenBudget))
-			}
 			if goal.NextAction != "" {
 				lines = append(lines, fmt.Sprintf(tr(c, "Next action: %s"), goal.NextAction))
 			}

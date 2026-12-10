@@ -34,9 +34,6 @@ func (e *Engine) startPendingGoalLocked(session contracts.Session) error {
 		return err
 	}
 	previous := session.Goal
-	if reason := goalBudgetReason(previous); reason != "" {
-		return errors.New(reason)
-	}
 	goal := previous.Clone()
 	if goal.InitialInputID != "" {
 		goal.ID = id("goal")
@@ -96,9 +93,6 @@ func (e *Engine) settlePendingGoalResumeLocked(sessionID string, handoffErr erro
 	goal.Reason = "Could not resume the goal: " + handoffErr.Error()
 	if e.state.Settings.General.Language == "zh-CN" {
 		goal.Reason = "目标恢复失败：" + handoffErr.Error()
-	}
-	if goalBudgetReason(goal) != "" {
-		goal.Status = contracts.GoalBudgetLimited
 	}
 	saveErr := e.persistLocked(sessionID)
 	e.publishLocked(contracts.Event{Kind: "goal.changed", SessionID: sessionID, Error: errors.Join(handoffErr, saveErr).Error()})

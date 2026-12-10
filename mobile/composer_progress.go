@@ -63,15 +63,9 @@ func (a *app) composerProgress(c *ui.Context, k tokens, status conversationStatu
 			glyph = "clock-circle"
 		case contracts.GoalComplete:
 			glyph = "check"
-		case contracts.GoalBudgetLimited:
-			glyph = "danger-triangle"
-		}
-		body := goal.Objective
-		if goal.Status == contracts.GoalBudgetLimited {
-			body = label + "\n\n" + body
 		}
 		stepRow(c.Key("composer-goal:"+goal.ID), k, stepOptions{
-			Glyph: icon(glyph), Motion: motion, Detail: goal.Objective, Body: body,
+			Glyph: icon(glyph), Motion: motion, Detail: goal.Objective, Body: goal.Objective,
 			Accessible: label + ": " + goal.Objective,
 		})
 	}
@@ -87,8 +81,6 @@ func composerGoalLabel(status contracts.GoalStatus) string {
 		return "Paused goal"
 	case contracts.GoalResumePending:
 		return "Goal waiting to resume"
-	case contracts.GoalBudgetLimited:
-		return "Goal budget reached"
 	case contracts.GoalComplete:
 		return "Completed goal"
 	default:

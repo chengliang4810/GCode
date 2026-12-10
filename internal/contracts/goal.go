@@ -15,15 +15,13 @@ const (
 	GoalVerifying     GoalStatus = "verifying"
 	GoalPaused        GoalStatus = "paused"
 	GoalResumePending GoalStatus = "resume_pending"
-	GoalBudgetLimited GoalStatus = "budget_limited"
 	GoalComplete      GoalStatus = "complete"
 )
 
 type GoalInput struct {
-	InputText   string            `json:"inputText,omitempty"`
-	References  []PromptReference `json:"references,omitempty"`
-	Objective   string            `json:"objective"`
-	TokenBudget *int64            `json:"tokenBudget,omitempty"`
+	InputText  string            `json:"inputText,omitempty"`
+	References []PromptReference `json:"references,omitempty"`
+	Objective  string            `json:"objective"`
 }
 
 type GoalEditInput struct {
@@ -42,9 +40,6 @@ func (g GoalInput) Validate() error {
 	objective := strings.TrimSpace(g.Objective)
 	if objective == "" || utf8.RuneCountInString(objective) > 4000 {
 		return errors.New("goal objective must contain 1 to 4000 characters")
-	}
-	if g.TokenBudget != nil && *g.TokenBudget <= 0 {
-		return errors.New("goal token budget must be positive")
 	}
 	return nil
 }
@@ -67,7 +62,6 @@ type SessionGoal struct {
 	Revision          uint64             `json:"revision"`
 	Status            GoalStatus         `json:"status"`
 	Iteration         int                `json:"iteration"`
-	TokenBudget       *int64             `json:"tokenBudget,omitempty"`
 	TokensUsed        int64              `json:"tokensUsed"`
 	UnknownUsageCount int                `json:"unknownUsageCount"`
 	TimeUsedMS        int64              `json:"timeUsedMs"`
@@ -85,7 +79,6 @@ func (g *SessionGoal) Clone() *SessionGoal {
 		return nil
 	}
 	result := *g
-	result.TokenBudget = copyPointer(g.TokenBudget)
 	result.ActiveSince = copyPointer(g.ActiveSince)
 	result.Verifications = slices.Clone(g.Verifications)
 	return &result

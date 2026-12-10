@@ -92,7 +92,7 @@ func TestGoalCreateToolStartsGoalFromConversation(t *testing.T) {
 					}
 					goalResponse(w, protocol, "", &model.Call{
 						ID: "create", Name: "goal_create",
-						Arguments: `{"objective":"Verify the fixture","token_budget":5000}`,
+						Arguments: `{"objective":"Verify the fixture"}`,
 					}, true)
 				case 2:
 					goalResponse(w, protocol, "", &model.Call{
@@ -108,7 +108,7 @@ func TestGoalCreateToolStartsGoalFromConversation(t *testing.T) {
 					goalResponse(w, protocol, "The fixture was verified.", nil, true)
 				}
 			}))
-			sendGoal(t, core, "Please create a goal to verify the fixture with a 5000 token budget.")
+			sendGoal(t, core, "Please create a goal to verify the fixture.")
 			summary, err := core.Snapshot(t.Context())
 			if err != nil || len(summary.Sessions) != 1 {
 				t.Fatalf("conversation was not created: %+v, %v", summary.Sessions, err)
@@ -119,7 +119,7 @@ func TestGoalCreateToolStartsGoalFromConversation(t *testing.T) {
 			}, summary.Sessions[0].ID)
 			goal := state.Sessions[0].Goal
 			if goal.Status != contracts.GoalComplete || goal.Objective != "Verify the fixture" || goal.InitialInputID == "" ||
-				goal.TokenBudget == nil || *goal.TokenBudget != 5000 || len(state.Runs) != 2 {
+				len(state.Runs) != 2 {
 				t.Fatalf("unexpected conversation goal or execution: %+v, runs=%d", goal, len(state.Runs))
 			}
 		})
@@ -327,81 +327,26 @@ func TestGoalVerifierErrorsPauseInsteadOfCompleting(t *testing.T) {
 	}
 }
 
-func TestGoalBudgetIncludesVerificationAndRejectsBypassResume(t *testing.T) {
+func TestGoalUnknownUsageIsReportedWithoutStopping(t *testing.T) {
 	var calls atomic.Int32
 	core, _ := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body := subagentRequest(t, r)
 		calls.Add(1)
 		if isGoalVerification(body) {
-			goalVerdictResponse(w, model.Chat, `{"passed":false,"reason":"More work remains","nextAction":"Continue inspection"}`, true)
+			goalVerdictResponse(w, model.Chat, `{"passed":true,"reason":"Evidence is sufficient"}`, false)
 		} else {
-			goalResponse(w, model.Chat, "Partial result", nil, true)
+			goalResponse(w, model.Chat, "Completed task", nil, false)
 		}
 	}))
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "session.create", Name: "Budgeted goal"}); err != nil {
-		t.Fatal(err)
+	sendGoal(t, core, "/goal Inspect a task")
+	summary, err := core.Snapshot(t.Context())
+	if err != nil || len(summary.Sessions) != 1 {
+		t.Fatalf("goal session not found: %v", err)
 	}
-	state, _ := core.Snapshot(context.Background())
-	sessionID := state.Sessions[0].ID
-	budget := int64(16)
-	if err := core.Execute(context.Background(), contracts.Command{
-		Kind: "goal.set", SessionID: state.Sessions[0].ID,
-		Goal: &contracts.GoalInput{Objective: "Complete a budgeted investigation", TokenBudget: &budget},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	state = waitSubagentState(t, core, runsFinished, sessionID)
+	state := waitSubagentState(t, core, runsFinished, summary.Sessions[0].ID)
 	goal := state.Sessions[0].Goal
-	if calls.Load() != 2 || goal.TokensUsed != 16 || goal.Status != contracts.GoalBudgetLimited {
-		t.Fatalf("verifier did not consume the goal budget: calls=%d goal=%+v", calls.Load(), goal)
-	}
-	if err := core.Execute(context.Background(), contracts.Command{
-		Kind: "goal.resume", SessionID: state.Sessions[0].ID, ID: goal.ID,
-	}); err == nil {
-		t.Fatal("resume bypassed the exhausted budget")
-	}
-}
-
-func TestGoalUnknownUsageDoesNotBecomeZeroBudgetCost(t *testing.T) {
-	for _, budgeted := range []bool{true, false} {
-		t.Run(fmt.Sprint(budgeted), func(t *testing.T) {
-			var calls atomic.Int32
-			core, _ := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				body := subagentRequest(t, r)
-				calls.Add(1)
-				if isGoalVerification(body) {
-					goalVerdictResponse(w, model.Chat, `{"passed":true,"reason":"Evidence is sufficient"}`, false)
-				} else {
-					goalResponse(w, model.Chat, "Completed task", nil, false)
-				}
-			}))
-			if err := core.Execute(context.Background(), contracts.Command{Kind: "session.create"}); err != nil {
-				t.Fatal(err)
-			}
-			state, _ := core.Snapshot(context.Background())
-			sessionID := state.Sessions[0].ID
-			input := &contracts.GoalInput{Objective: "Inspect a task"}
-			budget := int64(100)
-			if budgeted {
-				input.TokenBudget = &budget
-			}
-			if err := core.Execute(context.Background(), contracts.Command{
-				Kind: "goal.set", SessionID: state.Sessions[0].ID, Goal: input,
-			}); err != nil {
-				t.Fatal(err)
-			}
-			state = waitSubagentState(t, core, runsFinished, sessionID)
-			goal := state.Sessions[0].Goal
-			if budgeted && (goal.Status != contracts.GoalBudgetLimited || calls.Load() != 1) {
-				t.Fatalf("unknown usage allowed additional budgeted calls: %+v calls=%d", goal, calls.Load())
-			}
-			if !budgeted && (goal.Status != contracts.GoalComplete || calls.Load() != 2) {
-				t.Fatalf("unbudgeted goal lost explicit unknown-usage state: %+v", goal)
-			}
-			if goal.UnknownUsageCount != int(calls.Load()) {
-				t.Fatal("missing usage was silently reported as exact zero")
-			}
-		})
+	if goal.Status != contracts.GoalComplete || calls.Load() != 2 || goal.UnknownUsageCount != 2 {
+		t.Fatalf("missing usage did not remain informational: calls=%d goal=%+v", calls.Load(), goal)
 	}
 }
 
@@ -539,55 +484,6 @@ func TestGoalRestartPausesAndSettlesToLastHeartbeat(t *testing.T) {
 	state, _ = core.Snapshot(context.Background(), session.ID)
 	if state.Sessions[0].Goal != nil {
 		t.Fatal("fork inherited authoritative goal state")
-	}
-}
-
-func TestGoalBudgetPreservesUnexecutedUserInput(t *testing.T) {
-	started, release := make(chan struct{}), make(chan struct{})
-	core, _ := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_ = subagentRequest(t, r)
-		close(started)
-		select {
-		case <-release:
-			goalResponse(w, model.Chat, "Work finished.", nil, true)
-		case <-r.Context().Done():
-		}
-	}))
-	state, _ := core.Snapshot(context.Background())
-	sessionID := ""
-	core.mu.Lock()
-	sessionID = newTestSession(t, core, state.Projects[0].ID, "Budget queue").ID
-	core.state.Sessions[0].ModelID = "goal/model"
-	core.mu.Unlock()
-	budget := int64(8)
-	if err := core.Execute(context.Background(), contracts.Command{
-		Kind: "goal.set", SessionID: sessionID,
-		Goal: &contracts.GoalInput{Objective: "First task", TokenBudget: &budget},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case <-started:
-	case <-time.After(5 * time.Second):
-		t.Fatal("executor did not start")
-	}
-	if err := core.Execute(context.Background(), contracts.Command{
-		Kind: "message.send", Send: &contracts.SendRequest{SessionID: sessionID, Text: "UNEXECUTED FOLLOWUP"},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	close(release)
-	state = waitSubagentState(t, core, runsFinished, sessionID)
-	if state.Sessions[0].Goal.Status != contracts.GoalBudgetLimited ||
-		len(state.Queue) != 1 || state.Queue[0].Text != "UNEXECUTED FOLLOWUP" || len(state.Runs) != 1 {
-		t.Fatalf("budget stop lost input or started an unauthorized continuation: %+v", state.Queue)
-	}
-	for _, message := range state.Messages[sessionID] {
-		for _, block := range message.Blocks {
-			if block.Text == "UNEXECUTED FOLLOWUP" {
-				t.Fatal("unexecuted queued input was displayed as already consumed")
-			}
-		}
 	}
 }
 

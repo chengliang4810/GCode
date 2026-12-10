@@ -16,7 +16,6 @@ import (
 )
 
 func TestSemanticToolsRenderReadableActivity(t *testing.T) {
-	budget := int64(1000)
 	for _, dark := range []bool{false, true} {
 		for _, language := range []string{"en", "zh-CN"} {
 			for _, width := range []int{420, 900} {
@@ -45,12 +44,12 @@ func TestSemanticToolsRenderReadableActivity(t *testing.T) {
 							Kind: contracts.ToolGoalRead, Name: "goal_read", Summary: "核对工具展示", Args: `{}`,
 							GoalSnapshot: &contracts.SessionGoal{
 								Objective: "核对工具展示", Status: contracts.GoalActive, TokensUsed: 25,
-								TokenBudget: &budget, NextAction: "核对窄窗",
+								NextAction: "核对窄窗",
 							},
 						}},
-						{"Create goal", "创建目标", "5000", contracts.ToolCall{
+						{"Create goal", "创建目标", "验证登录修复", contracts.ToolCall{
 							Kind: contracts.ToolGoalCreate, Name: "goal_create", Summary: "验证登录修复",
-							Args: `{"objective":"验证登录修复","token_budget":5000}`,
+							Args: `{"objective":"验证登录修复"}`,
 						}},
 						{"List directory", "列出目录", "README.md", contracts.ToolCall{
 							Kind: contracts.ToolDirectory, Name: "ListDirectory", Summary: "src", Path: "/workspace/src",

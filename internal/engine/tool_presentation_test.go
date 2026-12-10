@@ -25,7 +25,7 @@ func TestToolPresentationDecodesReadableFieldsAndPreservesArguments(t *testing.T
 		{"task stop", "TaskStop", `{"task_id":"task-check"}`, "", ""},
 		{"skill", "Skill", `{"skill":"review-code","args":"src"}`, "src", "review-code"},
 		{"goal", "goal_read", `{}`, "", ""},
-		{"create goal", "goal_create", `{"objective":"  Verify the login fix\nRun the regression tests.  ","token_budget":5000}`, "", "Verify the login fix Run the regression tests."},
+		{"create goal", "goal_create", `{"objective":"  Verify the login fix\nRun the regression tests.  "}`, "", "Verify the login fix Run the regression tests."},
 		{"invalid create goal", "goal_create", `{"objective":`, "", ""},
 		{"agent", "Agent", `{"description":"Inspect layout","prompt":"Check the controls"}`, "Check the controls", "Inspect layout"},
 		{"create team", "TeamCreate", `{"name":"Review team"}`, "", "Review team"},
@@ -98,15 +98,14 @@ func TestToolPresentationKeepsMCPDisplayNamesAndUpdatedInputs(t *testing.T) {
 }
 
 func TestGoalReadPresentationOwnsItsSnapshotAndEmptyGoal(t *testing.T) {
-	budget := int64(1000)
-	goal := &contracts.SessionGoal{Objective: "Verify tools", Status: contracts.GoalActive, TokenBudget: &budget}
+	goal := &contracts.SessionGoal{Objective: "Verify tools", Status: contracts.GoalActive, TokensUsed: 1000}
 	tool := toolPresentation(model.Call{Name: "goal_read", Arguments: `{}`}, "", time.Now())
 	tool.Output = "raw goal protocol"
 	goalReadPresentation(&tool, goal)
-	goal.Objective, *goal.TokenBudget = "later goal", 2000
+	goal.Objective, goal.TokensUsed = "later goal", 2000
 	clone := contracts.CloneBlocks([]contracts.Block{{Tool: &tool}})[0].Tool
 	if tool.Summary != "Verify tools" || tool.Output != "" || tool.GoalSnapshot.Objective != "Verify tools" ||
-		*clone.GoalSnapshot.TokenBudget != 1000 {
+		clone.GoalSnapshot.TokensUsed != 1000 {
 		t.Fatalf("goal result changed with live goal: %+v", tool)
 	}
 	clone.GoalSnapshot.Objective = "subscriber edit"

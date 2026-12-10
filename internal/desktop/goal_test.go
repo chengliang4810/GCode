@@ -94,10 +94,9 @@ func TestGoalBannerUsesAuthoritativeStateAndRoutesCommands(t *testing.T) {
 	a.draft = "Steer without replacing the goal"
 	service := &goalUIService{Service: a.service}
 	a.service = service
-	budget := int64(5000)
 	goal := &contracts.SessionGoal{
 		ID: "goal-1", Objective: "Complete the typed backend", Status: contracts.GoalActive,
-		Iteration: 3, TokenBudget: &budget, TokensUsed: 1200, TimeUsedMS: 90000,
+		Iteration: 3, TokensUsed: 1200, TimeUsedMS: 90000,
 		Verifications: []contracts.GoalVerification{{Iteration: 2, Reason: "The integration test still fails", NextAction: "Fix event ordering"}},
 	}
 	setGoalFixture(a, a.sessionID, goal)
@@ -112,7 +111,7 @@ func TestGoalBannerUsesAuthoritativeStateAndRoutesCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Advance(time.Second)
-	for _, text := range []string{"1,200 / 5,000 Token", "The integration test still fails", "Next: Fix event ordering", "Verification, round 2: Needs more work"} {
+	for _, text := range []string{"1,200 Token used", "The integration test still fails", "Next: Fix event ordering", "Verification, round 2: Needs more work"} {
 		if !tt.HasText(text) {
 			t.Fatalf("goal details omitted %q", text)
 		}
@@ -157,13 +156,12 @@ func TestGoalBannerUsesAuthoritativeStateAndRoutesCommands(t *testing.T) {
 	}
 }
 
-func TestGoalBudgetAndIncompleteUsage(t *testing.T) {
+func TestGoalIncompleteUsage(t *testing.T) {
 	a := testApp(t, "default")
 	a.selectSession("chat-0")
-	budget := int64(3000)
 	goal := &contracts.SessionGoal{
-		ID: "limited", Objective: "Finish within the supplied budget", Status: contracts.GoalBudgetLimited,
-		TokenBudget: &budget, UnknownUsageCount: 1, Reason: "The token budget was reached",
+		ID: "incomplete", Objective: "Finish the investigation", Status: contracts.GoalActive,
+		UnknownUsageCount: 1,
 	}
 	setGoalFixture(a, a.sessionID, goal)
 	tt := ui.NewTester(a.View, 1320, 880)
@@ -171,11 +169,8 @@ func TestGoalBudgetAndIncompleteUsage(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Advance(time.Second)
-	if !tt.HasText("At least 0 / 3,000 Token. Usage incomplete.") || !tt.HasText("Budget reached") || !tt.HasText(goal.Reason) {
-		t.Fatal("budget state hid missing usage or its stopping reason")
-	}
-	if _, ok := tt.Find("Resume goal"); ok {
-		t.Fatal("budget-limited goal offered resume")
+	if !tt.HasText("At least 0 Token. Usage incomplete.") {
+		t.Fatal("goal details hid missing usage")
 	}
 }
 
@@ -269,7 +264,6 @@ func TestGoalElapsedOnlyAccruesWhileRunning(t *testing.T) {
 		{"verifying", contracts.GoalVerifying, 15000},
 		{"paused", contracts.GoalPaused, 5000},
 		{"complete", contracts.GoalComplete, 5000},
-		{"budget-limited", contracts.GoalBudgetLimited, 5000},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			goal := &contracts.SessionGoal{Status: tc.status, ActiveSince: &start, TimeUsedMS: 5000}
@@ -360,10 +354,9 @@ func TestGoalBannerRenderEvidence(t *testing.T) {
 			a := testApp(t, "default")
 			a.state.Settings.General.Language = language
 			session := a.state.Sessions[0]
-			budget := int64(4000)
 			session.Goal = &contracts.SessionGoal{
 				ID: "render-goal", Objective: "完成目标模式并验证远程事件续接", Status: contracts.GoalPaused,
-				Iteration: 4, TokenBudget: &budget, TokensUsed: 1800, UnknownUsageCount: 1, TimeUsedMS: 72000,
+				Iteration: 4, TokensUsed: 1800, UnknownUsageCount: 1, TimeUsedMS: 72000,
 				Reason: "等待修复断线重连测试", NextAction: "验证事件游标与任务状态",
 				Verifications: []contracts.GoalVerification{{Iteration: 4, Reason: "远程事件续接尚未通过", NextAction: "补充断线场景"}},
 			}

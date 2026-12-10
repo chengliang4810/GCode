@@ -21,7 +21,6 @@ func (c Command) Clone() Command {
 	c.Goal = copyPointer(c.Goal)
 	c.GoalEdit = copyPointer(c.GoalEdit)
 	if c.Goal != nil {
-		c.Goal.TokenBudget = copyPointer(c.Goal.TokenBudget)
 		c.Goal.References = slices.Clone(c.Goal.References)
 	}
 	c.VirtualRoute = copyPointer(c.VirtualRoute)
