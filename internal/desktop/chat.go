@@ -433,7 +433,7 @@ func (a *App) attachmentChipWithRemove(c *ui.Context, item contracts.Attachment,
 			image = a.attachmentMedia(item.AssetRef)
 		}
 		if strings.HasPrefix(item.MIME, "image/") && (image.bitmap != nil || image.svg != nil) {
-			ui.ButtonBase(c.Key("attachment-preview")).Label(tr(c, "Open ")+item.Name).OnClick(func() {
+			ui.ButtonBase(c.Key("attachment-preview")).Label(tr(c, "Open ") + item.Name).OnClick(func() {
 				a.openImage(item.AssetRef)
 			}).Children(func() { drawMedia(c, image, 24, 24).Radius(4) })
 		} else {
