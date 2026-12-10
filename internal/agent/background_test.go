@@ -88,6 +88,13 @@ func TestBackgroundTaskRunsAndCanBeRetrieved(t *testing.T) {
 	if data["retrieval_status"] != "success" || task["status"] != "completed" || task["exit_code"] != 0 || !strings.Contains(task["output"].(string), "background result") {
 		t.Fatalf("bad task result: %s", result.Text)
 	}
+	output := ownedTool(t, tools, "TaskOutput")
+	for range 64 {
+		polled := executeOwned(t, output, map[string]any{"task_id": id, "timeout": 0})
+		if polled.Data.(map[string]any)["retrieval_status"] != "success" {
+			t.Fatalf("zero-wait poll of a completed task: %s", polled.Text)
+		}
+	}
 }
 
 func TestBashAutomaticallyContinuesAfterForegroundTimeout(t *testing.T) {

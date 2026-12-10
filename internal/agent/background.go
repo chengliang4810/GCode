@@ -410,27 +410,29 @@ func (t taskOutputTool) Execute(ctx context.Context, _ string, raw json.RawMessa
 	if err != nil {
 		return model.ToolOutput{}, err
 	}
+	if err := ctx.Err(); err != nil {
+		return model.ToolOutput{}, err
+	}
 	block := args.Block == nil || *args.Block
-	retrieval := "not_ready"
-	if block {
+	if block && timeout > 0 {
 		timer := time.NewTimer(time.Duration(timeout) * time.Millisecond)
 		defer timer.Stop()
 		select {
 		case <-ctx.Done():
 			return model.ToolOutput{}, ctx.Err()
 		case <-task.done:
-			retrieval = "success"
 		case <-timer.C:
-			retrieval = "timeout"
-		}
-	} else {
-		select {
-		case <-task.done:
-			retrieval = "success"
-		default:
 		}
 	}
-	data := map[string]any{"retrieval_status": retrieval, "task": task.snapshot()}
+	snapshot := task.snapshot()
+	retrieval := "success"
+	if snapshot["status"] == "running" {
+		retrieval = "not_ready"
+		if block {
+			retrieval = "timeout"
+		}
+	}
+	data := map[string]any{"retrieval_status": retrieval, "task": snapshot}
 	output, err := json.Marshal(data)
 	return model.ToolOutput{Text: string(output), Data: data, OutputFile: task.output.OutputPath()}, err
 }
