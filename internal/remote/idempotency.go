@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -21,7 +22,7 @@ const (
 	idempotencyTTL     = 600 * time.Second
 )
 
-// The two refusals the command plane answers itself, before the core sees
+// The refusals the command plane answers itself, before the core sees
 // anything. They are protocol causes, not error text, because a client has to
 // branch on them (retry with an id / stop retrying a conflicting id).
 var (
@@ -30,6 +31,10 @@ var (
 	// errCommandIDConflict means the same commandId was already used for a
 	// different command body.
 	errCommandIDConflict = errors.New("command-id-conflict")
+	// errCommandLedgerFull means every retained ledger row is still running.
+	// Refusing a new id keeps the bounded ledger bounded instead of evicting an
+	// in-flight row and allowing its side effect to run twice.
+	errCommandLedgerFull = errors.New("command-ledger-full")
 	// errExpectedRevisionUnsupported means the caller asked for a precondition the
 	// host does not implement yet.
 	errExpectedRevisionUnsupported = errors.New("expected-revision-unsupported")
@@ -66,7 +71,9 @@ type idempotencyEntry struct {
 //     error text). No command body is stored.
 //   - At most idempotencyEntries rows, evicted in insertion order (FIFO, not
 //     LRU: a replay does not refresh a row, so retention is a plain 10-minute
-//     window instead of "as long as somebody keeps retrying").
+//     window instead of "as long as somebody keeps retrying"). In-flight rows
+//     are never evicted; if all rows are in flight, a new id is refused until a
+//     slot is available.
 //   - Each row expires idempotencyTTL after the first submission.
 //   - After eviction or expiry, a replay of the same commandId is treated as a
 //     new command and executes again. That is the deliberate trade-off of
@@ -109,27 +116,57 @@ func (l *idempotencyLedger) begin(ctx context.Context, commandID string, digest 
 	// a different command; comparing bodies directly would keep megabytes alive
 	// per row, so the digest stands in for it.
 	l.mu.Lock()
-	l.pruneLocked()
 	if entry, seen := l.entries[commandID]; seen {
-		if entry.digest != digest {
+		// Do not prune before looking up the requested id. At capacity, a replay
+		// of the oldest settled row is still a replay; evicting it first would
+		// turn a retry into a second execution. Only an expired row is removed
+		// before this lookup can claim a fresh window.
+		expired := entry.settled && l.now().Sub(entry.at) >= idempotencyTTL
+		if expired {
+			l.removeLocked(commandID)
+		} else {
+			if entry.digest != digest {
+				l.mu.Unlock()
+				return false, idempotencyOutcome{}, errCommandIDConflict
+			}
 			l.mu.Unlock()
-			return false, idempotencyOutcome{}, errCommandIDConflict
-		}
-		l.mu.Unlock()
-		select {
-		case <-entry.done:
-			// The first submission settled: replay its result instead of running
-			// the command a second time. Reading outcome is safe after done closes
-			// because finish writes it before closing.
-			return false, entry.outcome, nil
-		case <-ctx.Done():
-			return false, idempotencyOutcome{}, ctx.Err()
+			select {
+			case <-entry.done:
+				// The first submission settled: replay its result instead of running
+				// the command a second time. Reading outcome is safe after done closes
+				// because finish writes it before closing.
+				return false, entry.outcome, nil
+			case <-ctx.Done():
+				return false, idempotencyOutcome{}, ctx.Err()
+			}
 		}
 	}
-	l.entries[commandID] = &idempotencyEntry{digest: digest, at: l.now(), done: make(chan struct{})}
+	now := l.now()
+	l.pruneExpiredLocked(now)
+	if len(l.entries) >= idempotencyEntries {
+		if !l.evictOldestSettledLocked() {
+			l.mu.Unlock()
+			return false, idempotencyOutcome{}, errCommandLedgerFull
+		}
+	}
+	l.entries[commandID] = &idempotencyEntry{digest: digest, at: now, done: make(chan struct{})}
 	l.order = append(l.order, commandID)
 	l.mu.Unlock()
 	return true, idempotencyOutcome{}, nil
+}
+
+// removeLocked removes one row and its insertion-order marker. The caller must
+// hold l.mu. Keeping the order slice in sync is what lets a full ledger evict a
+// settled row exactly once instead of retaining stale ids indefinitely.
+func (l *idempotencyLedger) removeLocked(commandID string) {
+	delete(l.entries, commandID)
+	for index, id := range l.order {
+		if id != commandID {
+			continue
+		}
+		l.order = slices.Delete(l.order, index, index+1)
+		return
+	}
 }
 
 // finish records the first result and releases every replay waiting on it. It
@@ -154,34 +191,36 @@ func (l *idempotencyLedger) finish(commandID string, outcome idempotencyOutcome)
 	}
 }
 
-// pruneLocked expires the oldest rows and, when the ledger is at capacity,
-// evicts the oldest settled row. A row whose first submission is still running
-// is never dropped: evicting it would let the next replay of its id execute in
-// parallel with the run that is already in flight. The ledger may therefore
-// overshoot idempotencyEntries by the number of concurrent first submissions,
-// which is bounded by maxStreamsPerDevice and the 4 MiB command ceiling.
-func (l *idempotencyLedger) pruneLocked() {
-	now := l.now()
-	for len(l.order) > 0 {
-		head := l.order[0]
-		entry, ok := l.entries[head]
+// pruneExpiredLocked removes only settled rows whose retention window ended.
+// It runs only for a genuinely new command; a normal replay never scans the
+// insertion order and cannot evict its own row.
+func (l *idempotencyLedger) pruneExpiredLocked(now time.Time) {
+	l.order = slices.DeleteFunc(l.order, func(id string) bool {
+		entry, ok := l.entries[id]
 		if !ok {
-			l.order = l.order[1:]
+			return true
+		}
+		if !entry.settled || now.Sub(entry.at) < idempotencyTTL {
+			return false
+		}
+		delete(l.entries, id)
+		return true
+	})
+}
+
+// evictOldestSettledLocked frees one slot for a new command. In-flight rows are
+// never evicted: doing so would permit the same command to execute twice.
+func (l *idempotencyLedger) evictOldestSettledLocked() bool {
+	for index, id := range l.order {
+		entry, ok := l.entries[id]
+		if !ok || !entry.settled {
 			continue
 		}
-		if !entry.settled {
-			// Still in flight: dropping it would let a replay of this id run
-			// beside the run that is already in progress.
-			return
-		}
-		expired := now.Sub(entry.at) >= idempotencyTTL
-		overCapacity := len(l.entries) >= idempotencyEntries
-		if !expired && !overCapacity {
-			return
-		}
-		delete(l.entries, head)
-		l.order = l.order[1:]
+		delete(l.entries, id)
+		l.order = slices.Delete(l.order, index, index+1)
+		return true
 	}
+	return false
 }
 
 // commandDigest is the stable fingerprint of one command body. json.Marshal sorts
@@ -257,6 +296,10 @@ func (s Server) commandHandler(ledger *idempotencyLedger, receipts *receiptHub) 
 			return
 		case errors.Is(err, errCommandIDConflict):
 			writeJSONStatus(w, http.StatusConflict, commandRejection{Error: errCommandIDConflict.Error()})
+			return
+		case errors.Is(err, errCommandLedgerFull):
+			w.Header().Set("Retry-After", "1")
+			writeJSONStatus(w, http.StatusTooManyRequests, commandRejection{Error: errCommandLedgerFull.Error()})
 			return
 		case err != nil:
 			// The caller left while waiting for the first submission of this id.

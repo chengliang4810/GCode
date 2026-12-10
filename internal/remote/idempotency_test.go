@@ -57,7 +57,7 @@ func (c *recordingCore) Execute(_ context.Context, command contracts.Command) er
 // way to test the in-flight window deterministically.
 func (c *recordingCore) hold() (gate chan struct{}, started <-chan struct{}) {
 	g := make(chan struct{})
-	entered := make(chan struct{}, 4)
+	entered := make(chan struct{}, idempotencyEntries+1)
 	c.mu.Lock()
 	c.gate, c.entered = g, entered
 	c.mu.Unlock()
@@ -160,21 +160,27 @@ func textCommand(text string) contracts.Command {
 	return contracts.Command{Kind: "session.rename", ID: "s1", Text: text}
 }
 
-// post submits one command submission over the real handler: device token,
-// protocol header and control scope are all part of the behaviour under test.
-func (h *commandHost) post(submission contracts.CommandSubmission) (int, map[string]any, error) {
+// doPost submits one command submission over the real handler and leaves the
+// response open so tests can inspect headers as well as the JSON body.
+func (h *commandHost) doPost(submission contracts.CommandSubmission) (*http.Response, error) {
 	payload, err := json.Marshal(submission)
 	if err != nil {
-		return 0, nil, err
+		return nil, err
 	}
 	request, err := http.NewRequestWithContext(context.Background(), http.MethodPost, h.server.URL+"/v1/commands", bytes.NewReader(payload))
 	if err != nil {
-		return 0, nil, err
+		return nil, err
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Authorization", "Bearer "+h.token)
 	request.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
-	response, err := h.server.Client().Do(request)
+	return h.server.Client().Do(request)
+}
+
+// post submits one command submission over the real handler: device token,
+// protocol header and control scope are all part of the behaviour under test.
+func (h *commandHost) post(submission contracts.CommandSubmission) (int, map[string]any, error) {
+	response, err := h.doPost(submission)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -430,6 +436,167 @@ func TestCommandIdempotencyEvictsOldestAtCapacity(t *testing.T) {
 	}
 	if got := host.core.count(); got != idempotencyEntries+2 {
 		t.Fatalf("the core executed %d commands, want %d", got, idempotencyEntries+2)
+	}
+}
+
+// TestCommandIdempotencyFullLedgerKeepsTheRequestedReplay distinguishes a
+// replay from a new id. Pruning before lookup would evict the oldest row even
+// when the caller was retrying that exact id, causing a duplicate side effect.
+// The same id remains a conflict for a different body, while TTL expiry alone
+// opens a new window for that id.
+func TestCommandIdempotencyFullLedgerKeepsTheRequestedReplay(t *testing.T) {
+	clock := &testClock{now: time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)}
+	ledger := newIdempotencyLedger(clock.Now)
+	digest := [32]byte{1}
+	ids := make([]string, 0, idempotencyEntries)
+	for index := 0; index < idempotencyEntries; index++ {
+		id := fmt.Sprintf("full-%03d", index)
+		first, _, err := ledger.begin(context.Background(), id, digest)
+		if err != nil || !first {
+			t.Fatalf("begin %q = first=%t err=%v, want a new row", id, first, err)
+		}
+		ledger.finish(id, idempotencyOutcome{ok: true, err: id})
+		ids = append(ids, id)
+	}
+
+	first, outcome, err := ledger.begin(context.Background(), ids[0], digest)
+	if err != nil || first || !outcome.ok || outcome.err != ids[0] {
+		t.Fatalf("full-ledger replay = first=%t outcome=%+v err=%v, want the saved result", first, outcome, err)
+	}
+	if first, _, err := ledger.begin(context.Background(), ids[0], [32]byte{2}); !errors.Is(err, errCommandIDConflict) || first {
+		t.Fatalf("full-ledger conflicting replay = first=%t err=%v, want command-id-conflict", first, err)
+	}
+	ledger.mu.Lock()
+	if _, present := ledger.entries[ids[0]]; !present {
+		ledger.mu.Unlock()
+		t.Fatal("a replay at capacity evicted the requested id")
+	}
+	ledger.mu.Unlock()
+
+	clock.advance(idempotencyTTL)
+	first, _, err = ledger.begin(context.Background(), ids[0], digest)
+	if err != nil || !first {
+		t.Fatalf("expired replay = first=%t err=%v, want a fresh execution", first, err)
+	}
+	ledger.finish(ids[0], idempotencyOutcome{ok: true})
+}
+
+// TestCommandIdempotencyBoundsInFlightRows protects the other side of the
+// memory bound: an unresponsive core must not let unique command ids grow the
+// ledger forever. In-flight rows stay owned by their first caller, so the next
+// id is refused until one settles rather than being evicted and executed twice.
+func TestCommandIdempotencyBoundsInFlightRows(t *testing.T) {
+	ledger := newIdempotencyLedger(func() time.Time {
+		return time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
+	})
+	digest := [32]byte{1}
+	ids := make([]string, 0, idempotencyEntries)
+	for index := 0; index < idempotencyEntries; index++ {
+		id := fmt.Sprintf("in-flight-%03d", index)
+		first, _, err := ledger.begin(context.Background(), id, digest)
+		if err != nil || !first {
+			t.Fatalf("begin %q = first=%t err=%v, want a new row", id, first, err)
+		}
+		ids = append(ids, id)
+	}
+	if first, _, err := ledger.begin(context.Background(), "overflow", digest); !errors.Is(err, errCommandLedgerFull) || first {
+		t.Fatalf("overflow begin = first=%t err=%v, want command-ledger-full", first, err)
+	}
+	ledger.mu.Lock()
+	if got := len(ledger.entries); got != idempotencyEntries {
+		ledger.mu.Unlock()
+		t.Fatalf("ledger retained %d rows while full, want %d", got, idempotencyEntries)
+	}
+	ledger.mu.Unlock()
+
+	// Once one owner settles, a new id can claim exactly that slot.
+	ledger.finish(ids[0], idempotencyOutcome{ok: true})
+	first, _, err := ledger.begin(context.Background(), "overflow", digest)
+	if err != nil || !first {
+		t.Fatalf("overflow after one settle = first=%t err=%v, want a new row", first, err)
+	}
+	for _, id := range ids[1:] {
+		ledger.finish(id, idempotencyOutcome{ok: true})
+	}
+	ledger.finish("overflow", idempotencyOutcome{ok: true})
+}
+
+// TestCommandIdempotencyHTTPRefusesAnOverfullLedger exercises the public
+// handler, including the retry hint a mobile client needs when every retained
+// command is still executing.
+func TestCommandIdempotencyHTTPRefusesAnOverfullLedger(t *testing.T) {
+	host := newCommandHost(t)
+	gate, started := host.core.hold()
+	type result struct {
+		status  int
+		failure error
+	}
+	const submissions = idempotencyEntries
+	results := make(chan result, submissions)
+	var waiting sync.WaitGroup
+	released := false
+	release := func() {
+		if released {
+			return
+		}
+		released = true
+		close(gate)
+		host.core.release()
+	}
+	defer release()
+
+	// Admit one request only after the previous request has reached Execute. This
+	// keeps the test deterministic on a busy Windows runner while still filling
+	// the real HTTP handler's in-flight ledger.
+	for index := range submissions {
+		waiting.Add(1)
+		go func(index int) {
+			defer waiting.Done()
+			status, _, failure := host.post(contracts.CommandSubmission{
+				CommandID: fmt.Sprintf("http-full-%03d", index),
+				Command:   textCommand(fmt.Sprintf("http-full-%03d", index)),
+			})
+			results <- result{status: status, failure: failure}
+		}(index)
+		select {
+		case <-started:
+			// The request is now in Execute and owns one ledger row.
+		case <-time.After(5 * time.Second):
+			release()
+			waiting.Wait()
+			t.Fatalf("full-ledger command %d did not reach the core", index)
+		}
+	}
+	response, err := host.doPost(contracts.CommandSubmission{CommandID: "http-overflow", Command: textCommand("overflow")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body map[string]any
+	if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
+		response.Body.Close()
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusTooManyRequests || body["error"] != errCommandLedgerFull.Error() {
+		t.Fatalf("full-ledger HTTP response = %d %+v, want 429 command-ledger-full", response.StatusCode, body)
+	}
+	if retryAfter := response.Header.Get("Retry-After"); retryAfter != "1" {
+		t.Fatalf("full-ledger Retry-After = %q, want 1", retryAfter)
+	}
+
+	release()
+	waiting.Wait()
+	for index := 0; index < submissions; index++ {
+		result := <-results
+		if result.failure != nil {
+			t.Fatalf("full-ledger submission %d failed: %v", index, result.failure)
+		}
+		if result.status != http.StatusAccepted {
+			t.Fatalf("full-ledger submission %d status = %d, want 202", index, result.status)
+		}
+	}
+	if got := host.core.count(); got != submissions {
+		t.Fatalf("the core executed %d full-ledger commands, want %d", got, submissions)
 	}
 }
 
