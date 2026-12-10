@@ -75,20 +75,20 @@ func TestQueueMoveReordersWithinTheSession(t *testing.T) {
 		queuedRow(sessionID, "b", "B", base.Add(time.Second)),
 		queuedRow(sessionID, "c", "C", base.Add(2*time.Second)),
 	}
-	if err := core.moveQueuedLocked(contracts.ReorderInput{SourceID: "c", TargetID: "a"}); err != nil {
+	if err := core.moveQueuedLocked(contracts.ReorderInput{SourceID: "c", TargetID: "a"}, sessionID); err != nil {
 		t.Fatal(err)
 	}
 	if got := queueIDs(core.state.Queue); got != "c,a,b" {
 		t.Fatalf("move before = %s, want c,a,b", got)
 	}
-	if err := core.moveQueuedLocked(contracts.ReorderInput{SourceID: "c", TargetID: "b", After: true}); err != nil {
+	if err := core.moveQueuedLocked(contracts.ReorderInput{SourceID: "c", TargetID: "b", After: true}, ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := queueIDs(core.state.Queue); got != "a,b,c" {
 		t.Fatalf("move after = %s, want a,b,c", got)
 	}
 	core.state.Queue = append(core.state.Queue, queuedRow("other", "x", "X", base))
-	if err := core.moveQueuedLocked(contracts.ReorderInput{SourceID: "x", TargetID: "a"}); err == nil {
+	if err := core.moveQueuedLocked(contracts.ReorderInput{SourceID: "x", TargetID: "a"}, ""); err == nil {
 		t.Fatal("a cross-session move was accepted")
 	}
 	if got := queueIDs(core.state.Queue); got != "a,b,c,x" {
@@ -102,6 +102,39 @@ func queueIDs(queue []contracts.QueuedMessage) string {
 		ids[i] = queued.ID
 	}
 	return strings.Join(ids, ",")
+}
+
+func TestQueueActionsRespectExplicitSession(t *testing.T) {
+	core, owner := queueCore(t)
+	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create"}); err != nil {
+		t.Fatal(err)
+	}
+	core.mu.Lock()
+	other := core.state.Sessions[0].ID
+	now := time.Now()
+	core.state.Queue = []contracts.QueuedMessage{queuedRow(owner, "a", "A", now), queuedRow(owner, "b", "B", now)}
+	stopping, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	core.runs[owner] = &activeRun{cancel: cancel}
+	core.mu.Unlock()
+	for _, command := range []contracts.Command{
+		{Kind: "queue.remove", ID: "a", SessionID: other},
+		{Kind: "queue.steer", ID: "a", SessionID: other},
+		{Kind: "queue.move", Reorder: &contracts.ReorderInput{SourceID: "b", TargetID: "a"}, SessionID: other},
+		{Kind: "queue.send", ID: "a", SessionID: other},
+	} {
+		if err := core.Execute(t.Context(), command); err == nil {
+			t.Errorf("%s accepted a queue row from another conversation", command.Kind)
+		}
+	}
+	if stopping.Err() != nil {
+		t.Error("the other conversation interrupted the owner")
+	}
+	core.mu.Lock()
+	defer core.mu.Unlock()
+	if queueIDs(core.state.Queue) != "a,b" || core.state.Queue[0].Delivery == "steer" {
+		t.Fatalf("another conversation changed the owner's queue: %+v", core.state.Queue)
+	}
 }
 
 func TestSendQueuedNowKeepsInputDurableUntilHandoff(t *testing.T) {

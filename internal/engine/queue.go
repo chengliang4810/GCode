@@ -66,15 +66,15 @@ func (e *Engine) handoffUserInputLocked(sessionID string, run *activeRun, idle b
 	return false
 }
 
+func (e *Engine) queuedIndexLocked(id, sessionID string) int {
+	return slices.IndexFunc(e.state.Queue, func(queued contracts.QueuedMessage) bool {
+		return queued.ID == id && (sessionID == "" || queued.SessionID == sessionID)
+	})
+}
+
 // Send now gives the selected row priority. It stays durable until the next
 // run commits, including while cancellation of the previous run is in flight.
-func (e *Engine) sendQueuedNowLocked(id string) error {
-	index := slices.IndexFunc(e.state.Queue, func(queued contracts.QueuedMessage) bool {
-		return queued.ID == id
-	})
-	if index < 0 {
-		return errors.New("queued message not found")
-	}
+func (e *Engine) sendQueuedNowLocked(index int) error {
 	queued := e.state.Queue[index]
 	if run := e.runs[queued.SessionID]; run != nil && !e.closed {
 		if run.nextInput != nil {
@@ -220,21 +220,14 @@ func (e *Engine) startQueuedUserLocked(sessionID string, queued contracts.Queued
 
 // moveQueuedLocked reorders a queued row ahead of or behind another row of
 // the same session.
-func (e *Engine) moveQueuedLocked(in contracts.ReorderInput) error {
-	if in.SourceID == "" || in.TargetID == "" {
-		return errors.New("queued message id is required")
-	}
-	if in.SourceID == in.TargetID {
-		return nil
-	}
-	from := slices.IndexFunc(e.state.Queue, func(queued contracts.QueuedMessage) bool {
-		return queued.ID == in.SourceID
-	})
-	to := slices.IndexFunc(e.state.Queue, func(queued contracts.QueuedMessage) bool {
-		return queued.ID == in.TargetID
-	})
+func (e *Engine) moveQueuedLocked(in contracts.ReorderInput, sessionID string) error {
+	from := e.queuedIndexLocked(in.SourceID, sessionID)
+	to := e.queuedIndexLocked(in.TargetID, sessionID)
 	if from < 0 || to < 0 {
 		return errors.New("queued message not found")
+	}
+	if from == to {
+		return nil
 	}
 	queued := e.state.Queue[from]
 	if e.state.Queue[to].SessionID != queued.SessionID {

@@ -662,17 +662,10 @@ func (s *Server) applyLocked(c contracts.Command) error {
 			}
 		}
 		return ErrNotFound
-	case "queue.remove", "queue.update":
+	case "queue.remove":
 		for i, v := range s.state.Queue {
-			if v.ID == c.ID {
-				if c.Kind == "queue.remove" {
-					s.state.Queue = append(s.state.Queue[:i], s.state.Queue[i+1:]...)
-				} else {
-					if strings.TrimSpace(c.Text) == "" {
-						return errors.New("message is empty")
-					}
-					s.state.Queue[i].Text = c.Text
-				}
+			if v.ID == c.ID && (c.SessionID == "" || v.SessionID == c.SessionID) {
+				s.state.Queue = slices.Delete(s.state.Queue, i, i+1)
 				return nil
 			}
 		}

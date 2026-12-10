@@ -97,9 +97,10 @@ after relaunch or recreating a side composer. Re-delivery of that same command
 retains its ID so the engine's durable deduplication still prevents a second run.
 User messages sent during a run enter the queue. `steer` is consumed at a model-step
 boundary, and follow-up input after the current answer, one queued row per turn in
-queue order. `queue.move` reorders a row before or after another row of the same
-session; `queue.send` removes a row, stops the live run and opens the next turn with
-it. Removing a queued message prevents its execution.
+queue order. Queue actions with an explicit session ID only operate on that
+session's rows. `queue.move` reorders rows within the same session. `queue.send`
+stops the live run and gives its selected row priority. The host keeps that row
+on disk until it commits the next turn. Removing a queued message prevents its execution.
 
 Desktop side-chat creation lives in the right workspace's empty launcher and
 its `+` menu. Each explicit action creates a new child tab and focuses its

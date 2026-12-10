@@ -107,11 +107,12 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		affectedSession = command.ID
 	}
 	if affectedSession == "" && strings.HasPrefix(command.Kind, "queue.") {
-		for _, queued := range e.state.Queue {
-			if queued.ID == command.ID {
-				affectedSession = queued.SessionID
-				break
-			}
+		id := command.ID
+		if command.Reorder != nil {
+			id = command.Reorder.SourceID
+		}
+		if index := e.queuedIndexLocked(id, ""); index >= 0 {
+			affectedSession = e.state.Queue[index].SessionID
 		}
 	}
 	// Load before taking the transaction snapshot. Failed validation must not
@@ -736,27 +737,21 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		delete(e.prompts, command.ID)
 		delete(e.taskModels, command.ID)
 		e.state.Queue = slices.DeleteFunc(e.state.Queue, func(q contracts.QueuedMessage) bool { return q.SessionID == command.ID })
-	case "queue.remove":
-		index := slices.IndexFunc(e.state.Queue, func(q contracts.QueuedMessage) bool { return q.ID == command.ID })
-		if index < 0 || command.SessionID != "" && e.state.Queue[index].SessionID != command.SessionID {
+	case "queue.remove", "queue.steer", "queue.send":
+		index := e.queuedIndexLocked(command.ID, command.SessionID)
+		if index < 0 {
 			return errors.New("queued message not found")
 		}
-		e.state.Queue = slices.Delete(e.state.Queue, index, index+1)
-	case "queue.send":
-		return e.sendQueuedNowLocked(command.ID)
+		switch command.Kind {
+		case "queue.remove":
+			e.state.Queue = slices.Delete(e.state.Queue, index, index+1)
+		case "queue.steer":
+			e.state.Queue[index].Delivery = "steer"
+		case "queue.send":
+			return e.sendQueuedNowLocked(index)
+		}
 	case "queue.move":
-		return e.moveQueuedLocked(*command.Reorder)
-	case "queue.steer":
-		found := false
-		for i := range e.state.Queue {
-			if e.state.Queue[i].ID == command.ID {
-				e.state.Queue[i].Delivery = "steer"
-				found = true
-			}
-		}
-		if !found {
-			return errors.New("queued message not found")
-		}
+		return e.moveQueuedLocked(*command.Reorder, command.SessionID)
 	case "providers.refresh", "catalog.retry":
 		e.refreshProvidersLocked()
 		// The remote catalog is what the retry is about: report loading at
