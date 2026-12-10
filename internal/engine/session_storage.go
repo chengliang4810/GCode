@@ -377,7 +377,9 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 		outputRefs[session.ID] = toolOutputFiles(disk)
 		records[session.ID], hashes[session.ID] = record, hash
 		if goal := session.Goal; goal != nil && goal.Status == contracts.GoalActive && !session.Archived {
-			schedules[session.ID] = scheduleForGoal(goal)
+			entry := scheduleForGoal(goal)
+			entry.HasTasks = disk.GoalCheckpoint != nil && len(disk.GoalCheckpoint.Tasks) > 0
+			schedules[session.ID] = entry
 		} else {
 			delete(schedules, session.ID)
 		}

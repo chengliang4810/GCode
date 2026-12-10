@@ -142,7 +142,7 @@ func (e *Engine) evictIdleSessionsLocked() {
 		}
 		goal := e.state.Sessions[index].Goal
 		if goal != nil && goal.Status == contracts.GoalActive &&
-			(goal.Running() || goal.Phase == contracts.GoalQueued || goal.Wait != nil && goal.Wait.Kind == contracts.GoalWaitTask) {
+			(goal.Running() || goal.Phase == contracts.GoalQueued || len(e.goalCheckpoints[id].Tasks) > 0) {
 			continue
 		}
 		e.evictSessionLocked(id, index)

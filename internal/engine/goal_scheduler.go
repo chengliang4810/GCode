@@ -15,10 +15,11 @@ import (
 // A conversation's goal and its wake-up entry share one index commit. The
 // scheduler does not need to load conversation bodies to discover due work.
 type goalScheduleEntry struct {
-	ID     string                 `json:"id"`
-	Phase  contracts.GoalPhase    `json:"phase"`
-	WakeAt time.Time              `json:"wakeAt,omitzero"`
-	Kind   contracts.GoalWaitKind `json:"kind,omitempty"`
+	ID       string                 `json:"id"`
+	Phase    contracts.GoalPhase    `json:"phase"`
+	WakeAt   time.Time              `json:"wakeAt,omitzero"`
+	Kind     contracts.GoalWaitKind `json:"kind,omitempty"`
+	HasTasks bool                   `json:"hasTasks,omitempty"`
 }
 
 var errGoalAdmissionModel = errors.New("goal model unavailable")
@@ -182,7 +183,7 @@ func (e *Engine) runGoalSchedulerCycle(now time.Time) {
 	if !e.closed {
 		for sessionID, entry := range e.goalSchedules {
 			if e.goalAdmissionRetry[sessionID].After(now) ||
-				!entry.due(now) && (e.loadedSessions[sessionID] || entry.Kind != contracts.GoalWaitTask) {
+				!entry.due(now) && (e.loadedSessions[sessionID] || !entry.HasTasks) {
 				continue
 			}
 			index := e.sessionIndex(sessionID)

@@ -104,6 +104,101 @@ func TestGoalRetryDelay(t *testing.T) {
 	}
 }
 
+func TestGoalReconcilesBackgroundTaskWhileWaitingOnAnotherItem(t *testing.T) {
+	for _, restart := range []bool{false, true} {
+		name := "live task finishes"
+		if restart {
+			name = "task handle lost on restart"
+		}
+		t.Run(name, func(t *testing.T) {
+			var calls atomic.Int32
+			core, _ := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body := subagentRequest(t, r)
+				encoded, _ := json.Marshal(body)
+				if !strings.Contains(string(encoded), "Background task build") {
+					t.Error("the resumed run did not receive the background outcome")
+				}
+				if calls.Add(1) == 1 {
+					goalResponse(w, model.Chat, "", &model.Call{ID: "settle", Name: "TodoWrite",
+						Arguments: `{"todos":[{"id":"phone","text":"Confirm phone","status":"pending","wait":{"kind":"external","reason":"Phone confirmation required."}},{"id":"build","text":"Review build","status":"completed"}]}`}, true)
+					return
+				}
+				goalResponse(w, model.Chat, "Build checked, waiting for the phone.", nil, true)
+			}))
+			snapshot, _ := core.Snapshot(t.Context())
+			if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create", ProjectID: snapshot.Projects[0].ID}); err != nil {
+				t.Fatal(err)
+			}
+			snapshot, _ = core.Snapshot(t.Context())
+			sessionID := snapshot.Sessions[0].ID
+			scope := func() goalScope {
+				core.mu.Lock()
+				defer core.mu.Unlock()
+				if err := core.ensureSessionDataLocked(sessionID); err != nil {
+					t.Fatal(err)
+				}
+				session := &core.state.Sessions[core.sessionIndex(sessionID)]
+				goal := newSessionGoal(contracts.GoalInput{Objective: "Check phone and build."})
+				goal.InitialInputID = "input"
+				session.Goal = goal
+				now := time.Now()
+				waitGoal(goal, now, contracts.GoalWaitExternal, nil, "Phone confirmation required.")
+				plan := model.Call{ID: "plan", Name: "TodoWrite",
+					Arguments: `{"todos":[{"id":"phone","text":"Confirm phone","status":"pending","wait":{"kind":"external","reason":"Phone confirmation required."}},{"id":"build","text":"Review build","status":"pending"}]}`}
+				core.history[sessionID] = []model.Message{
+					{Role: "assistant", GoalInputID: goal.InitialInputID, Calls: []model.Call{plan}},
+					{Role: "tool", CallID: plan.ID, Text: "Saved"},
+				}
+				core.setGoalCheckpointLocked(sessionID, goalCheckpoint{ID: goal.ID, Tasks: map[string]goalEffect{
+					"build": {SessionID: sessionID, RunID: "old", CallID: "bash", Tool: "Bash", TodoID: "build"},
+				}})
+				if err := core.persistLocked(sessionID); err != nil {
+					t.Fatal(err)
+				}
+				core.evictIdleSessionsLocked()
+				if !core.loadedSessions[sessionID] {
+					t.Fatal("pending task lost its owning session body")
+				}
+				return goalScope{sessionID, goal.ID}
+			}()
+			if restart {
+				core = reopenGoalFixture(t, core)
+				core.runGoalSchedulerCycle(time.Now())
+			} else {
+				func() {
+					core.mu.Lock()
+					defer core.mu.Unlock()
+					if core.sessionTools == nil {
+						core.sessionTools = make(map[string]*sessionToolSet)
+					}
+					core.sessionTools[sessionID] = &sessionToolSet{tasks: stubTasks{{ID: "build", Status: "completed"}}, cleanup: func() {}}
+					if !core.refreshGoalTasksLocked(scope) {
+						t.Fatal("background task result was not saved")
+					}
+					delete(core.sessionTools, sessionID)
+					if err := core.persistLocked(sessionID); err != nil {
+						t.Fatal(err)
+					}
+				}()
+				core.runGoalSchedulerCycle(time.Now())
+			}
+			snapshot = waitSubagentState(t, core, func(s contracts.Snapshot) bool {
+				goal := s.Sessions[0].Goal
+				if goal == nil || goal.Phase != contracts.GoalWaiting || goal.Wait == nil {
+					return false
+				}
+				if restart {
+					return goal.Wait.Kind == contracts.GoalWaitInput
+				}
+				return calls.Load() == 2 && goal.Wait.Kind == contracts.GoalWaitExternal
+			}, sessionID)
+			if restart && (calls.Load() != 0 || openGoalQuestion(snapshot.Messages[sessionID]) == nil) {
+				t.Fatal("unknown task outcome was not handed to the user before execution")
+			}
+		})
+	}
+}
+
 func TestGoalStopCommandsRevokeAPersistedWake(t *testing.T) {
 	for _, command := range []string{"goal.pause", "goal.clear"} {
 		t.Run(command, func(t *testing.T) {

@@ -58,7 +58,7 @@ func (e *Engine) startPendingGoalLocked(session contracts.Session) error {
 	scope := goalScope{session.ID, previous.ID}
 	todos := agent.CurrentTodos(e.history[session.ID], previous.InitialInputID)
 	ready, blocked := e.goalStepsLocked(scope, todos)
-	if len(ready) == 0 && (blocked.kind == contracts.GoalWaitInput || blocked.kind == contracts.GoalWaitTask) {
+	if len(ready) == 0 && blocked.kind != "" {
 		waitGoal(previous, time.Now(), blocked.kind, nil, blocked.reason)
 		if blocked.kind == contracts.GoalWaitInput {
 			e.state.Sessions[e.sessionIndex(session.ID)].Status = contracts.AwaitingInput

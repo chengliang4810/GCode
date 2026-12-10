@@ -106,10 +106,12 @@ func (e *Engine) refreshGoalTasksLocked(scope goalScope) bool {
 	}
 	if changed {
 		checkpoint.TaskVersion++
-		if goal.Status == contracts.GoalActive && goal.Phase == contracts.GoalWaiting &&
-			goal.Wait != nil && (goal.Wait.Kind == contracts.GoalWaitTask || goal.Wait.Kind == contracts.GoalWaitProgress) {
-			goal.Phase, goal.Wait, goal.Reason = contracts.GoalQueued, nil, ""
-			goal.UpdatedAt = time.Now()
+		if goal.Status == contracts.GoalActive && goal.Phase == contracts.GoalWaiting && goal.Wait != nil {
+			switch goal.Wait.Kind {
+			case contracts.GoalWaitTask, contracts.GoalWaitProgress, contracts.GoalWaitInput, contracts.GoalWaitExternal:
+				goal.Phase, goal.Wait, goal.Reason = contracts.GoalQueued, nil, ""
+				goal.UpdatedAt = time.Now()
+			}
 		}
 		e.setGoalCheckpointLocked(scope.sessionID, checkpoint)
 		e.markSessionDirtyLocked(scope.sessionID)
