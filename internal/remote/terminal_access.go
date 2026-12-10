@@ -26,6 +26,32 @@ func (s Server) terminalAllowed(r *http.Request) bool {
 	return false
 }
 
+func (s Server) deviceRevocation(r *http.Request) (<-chan struct{}, bool) {
+	device, _ := r.Context().Value(terminalDeviceKey{}).(Device)
+	return s.Devices.revocationSignal(device.ID)
+}
+
+func streamRevoked(revoked <-chan struct{}) bool {
+	select {
+	case <-revoked:
+		return true
+	default:
+		return false
+	}
+}
+
+func cancelOnRevocation(parent context.Context, revoked <-chan struct{}) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(parent)
+	go func() {
+		select {
+		case <-revoked:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	return ctx, cancel
+}
+
 func (s Server) terminalContext(r *http.Request, device Device) *http.Request {
 	return r.WithContext(context.WithValue(r.Context(), terminalDeviceKey{}, device))
 }

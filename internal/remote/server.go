@@ -167,8 +167,7 @@ func (s Server) Handler() (http.Handler, error) {
 		writeJSON(w, result)
 	})
 	mux.HandleFunc("GET /v1/events", func(w http.ResponseWriter, r *http.Request) {
-		device, _ := r.Context().Value(terminalDeviceKey{}).(Device)
-		revoked, active := s.Devices.revocationSignal(device.ID)
+		revoked, active := s.deviceRevocation(r)
 		if !active {
 			Unauthorized(w)
 			return
@@ -242,14 +241,6 @@ func (s Server) Handler() (http.Handler, error) {
 			_ = controller.SetWriteDeadline(time.Time{})
 			return true
 		}
-		isRevoked := func() bool {
-			select {
-			case <-revoked:
-				return true
-			default:
-				return false
-			}
-		}
 		heartbeat := time.NewTicker(15 * time.Second)
 		defer heartbeat.Stop()
 		for {
@@ -266,7 +257,7 @@ func (s Server) Handler() (http.Handler, error) {
 					return
 				}
 			case event, ok := <-stream:
-				if !ok || isRevoked() {
+				if !ok || streamRevoked(revoked) {
 					return
 				}
 				if event.Snapshot != nil {
@@ -287,7 +278,7 @@ func (s Server) Handler() (http.Handler, error) {
 					return
 				}
 			case receipt, ok := <-receiptFrames:
-				if !ok || isRevoked() {
+				if !ok || streamRevoked(revoked) {
 					return
 				}
 				data, err := json.Marshal(receipt)

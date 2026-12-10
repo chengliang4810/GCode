@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"sync"
+	"time"
 
 	"gcode/internal/contracts"
 )
@@ -40,22 +42,62 @@ func workspaceFileStreamHandler(s Server, scopeKey string, open func(contracts.W
 			http.Error(w, "workspace file download unavailable", http.StatusNotImplemented)
 			return
 		}
-		file, size, err := open(service, r.Context(), scopeID, path)
+		revoked, active := s.deviceRevocation(r)
+		if !active {
+			Unauthorized(w)
+			return
+		}
+		ctx, cancel := cancelOnRevocation(r.Context(), revoked)
+		defer cancel()
+		file, size, err := open(service, ctx, scopeID, path)
 		if err != nil {
 			http.Error(w, "workspace file cannot be downloaded", http.StatusBadRequest)
 			return
 		}
-		defer file.Close()
+		closeFile := sync.OnceFunc(func() { _ = file.Close() })
+		defer closeFile()
+		stopClose := context.AfterFunc(ctx, closeFile)
+		defer stopClose()
+		if ctx.Err() != nil || streamRevoked(revoked) {
+			Unauthorized(w)
+			return
+		}
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Type", "application/octet-stream")
 		w.Header().Set("Content-Disposition", "attachment")
 		w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 		w.WriteHeader(http.StatusOK)
-		if _, err := io.CopyN(w, file, size); err != nil {
+		output := workspaceDownloadWriter{writer: w, controller: http.NewResponseController(w), ctx: ctx, revoked: revoked}
+		if _, err := io.CopyN(output, file, size); err != nil {
 			// A short stream must fail at the client even after the status was sent.
 			panic(http.ErrAbortHandler)
 		}
 	}
+}
+
+type workspaceDownloadWriter struct {
+	writer     io.Writer
+	controller *http.ResponseController
+	ctx        context.Context
+	revoked    <-chan struct{}
+}
+
+func (w workspaceDownloadWriter) Write(p []byte) (int, error) {
+	if err := w.ctx.Err(); err != nil {
+		return 0, err
+	}
+	if streamRevoked(w.revoked) {
+		return 0, context.Canceled
+	}
+	_ = w.controller.SetWriteDeadline(time.Now().Add(30 * time.Second))
+	n, err := w.writer.Write(p)
+	if err == nil {
+		err = w.controller.Flush()
+	}
+	if err == nil {
+		_ = w.controller.SetWriteDeadline(time.Time{})
+	}
+	return n, err
 }
 
 // CopyProjectFile streams the requested file to dst. On error, dst can contain partial data.
