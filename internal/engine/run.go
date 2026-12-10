@@ -1259,12 +1259,16 @@ func (e *Engine) startRunWithModelLocked(
 		}
 		nextInput := run.nextInput
 		run.nextInput = nil
+		nextIndex := -1
+		if nextInput != nil {
+			nextIndex = slices.IndexFunc(e.state.Queue, func(q contracts.QueuedMessage) bool { return q.ID == nextInput.ID })
+		}
 		admitted := runErr == nil || run.inputInterrupt && errors.Is(runErr, context.Canceled)
 		canHandoff := !e.closed && persistErr == nil && goalHandoff && admitted
 		var carry []contracts.ReplyFileChange
 		// A steer starts a new execution segment and carries the file summary
 		// forward. The saved summary remains available if the handoff fails.
-		if canHandoff && nextInput != nil && nextInput.Delivery == "steer" && !run.inputInterrupt && run.messageID != "" {
+		if canHandoff && nextIndex >= 0 && e.state.Queue[nextIndex].Delivery == "steer" && !run.inputInterrupt && run.messageID != "" {
 			carry = fileChanges
 			e.setReplyFileChangesLocked(session.ID, run.messageID, nil)
 		}
@@ -1272,19 +1276,16 @@ func (e *Engine) startRunWithModelLocked(
 		e.publishLocked(contracts.Event{Kind: "run.finished", SessionID: session.ID, RunID: run.id, RequestID: requestID})
 		close(run.done)
 		handoffErr := persistErr
-		if nextInput != nil {
+		if nextIndex >= 0 {
 			if canHandoff {
-				e.state.Queue = slices.DeleteFunc(e.state.Queue, func(q contracts.QueuedMessage) bool { return q.ID == nextInput.ID })
-				handoffErr = e.handoffQueuedLocked(session.ID, *nextInput, carry)
+				handoffErr = e.handoffQueuedLocked(nextIndex, carry)
 				if handoffErr != nil && len(carry) > 0 {
 					e.setReplyFileChangesLocked(session.ID, run.messageID, carry)
 					_ = e.persistLocked(session.ID)
-					e.publishLocked(contracts.Event{Kind: "queue.changed", SessionID: session.ID})
 				}
-			} else {
-				if !slices.ContainsFunc(e.state.Queue, func(q contracts.QueuedMessage) bool { return q.ID == nextInput.ID }) {
-					e.state.Queue = append([]contracts.QueuedMessage{*nextInput}, e.state.Queue...)
-				}
+			}
+			if !canHandoff || handoffErr != nil {
+				e.publishLocked(contracts.Event{Kind: "queue.changed", SessionID: session.ID})
 			}
 		} else if runErr == nil && persistErr == nil && !e.closed && goalHandoff {
 			// A message can arrive after the final idle drain but before the

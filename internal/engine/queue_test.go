@@ -104,6 +104,60 @@ func queueIDs(queue []contracts.QueuedMessage) string {
 	return strings.Join(ids, ",")
 }
 
+func TestSendQueuedNowKeepsInputDurableUntilHandoff(t *testing.T) {
+	core, sessionID := queueCore(t)
+	core.mu.Lock()
+	now := time.Now()
+	core.state.Queue = []contracts.QueuedMessage{
+		queuedRow(sessionID, "first", "First", now),
+		queuedRow(sessionID, "selected", "Selected", now),
+	}
+	err := core.persistLocked(sessionID)
+	if err != nil {
+		core.mu.Unlock()
+		t.Fatal(err)
+	}
+	stopping, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	core.runs[sessionID] = &activeRun{cancel: cancel}
+	core.mu.Unlock()
+
+	if err := core.Execute(t.Context(), contracts.Command{Kind: "queue.send", ID: "selected"}); err != nil {
+		t.Fatal(err)
+	}
+	if stopping.Err() == nil {
+		t.Fatal("the current run was not asked to stop")
+	}
+	visible, err := core.Snapshot(t.Context(), sessionID)
+	if err != nil || queueIDs(visible.Queue) != "first" {
+		t.Fatalf("visible queue during handoff = %v, %v", visible.Queue, err)
+	}
+	// Read the committed record while the old run is still stopping. This is
+	// the state available to a fresh host if the process exits at this point.
+	core.mu.Lock()
+	defer core.mu.Unlock()
+	session := core.state.Sessions[core.sessionIndex(sessionID)]
+	disk, err := core.readSessionDisk(session, core.sessionRecords[sessionID])
+	if err != nil || queueIDs(disk.Queue) != "selected,first" {
+		t.Fatalf("durable queue during handoff = %v, %v", queueIDs(disk.Queue), err)
+	}
+}
+
+func TestQueueHandoffFailurePreservesOrder(t *testing.T) {
+	core, sessionID := queueCore(t)
+	core.mu.Lock()
+	defer core.mu.Unlock()
+	now := time.Now()
+	core.state.Queue = []contracts.QueuedMessage{queuedRow(sessionID, "first", "First", now), queuedRow(sessionID, "second", "Second", now)}
+	core.state.Queue[0].ModelID = "missing/model"
+	if _, err := core.handoffNextQueuedLocked(sessionID, true); err == nil {
+		t.Fatal("started a turn with a missing model")
+	}
+	if got := queueIDs(core.state.Queue); got != "first,second" {
+		t.Fatalf("failed handoff reordered the queue: %s", got)
+	}
+}
+
 // A queue row's Send now stops the live response instead of waiting for it,
 // and the row opens the next turn ahead of the rows that were queued before
 // it. The remaining rows still follow one turn at a time.
@@ -153,6 +207,10 @@ func TestSendQueuedNowStopsTheRunAndOpensTheNextTurn(t *testing.T) {
 	}
 	state, _ := core.Snapshot(ctx)
 	sessionID := state.Sessions[0].ID
+	events, err := core.Subscribe(t.Context(), sessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, text := range []string{"queued one", "queued two"} {
 		if err := core.Execute(ctx, contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{Text: text, SessionID: sessionID}}); err != nil {
 			t.Fatal(err)
@@ -181,6 +239,17 @@ func TestSendQueuedNowStopsTheRunAndOpensTheNextTurn(t *testing.T) {
 	}
 	if len(state.Queue) != 0 {
 		t.Fatalf("queue did not drain: %+v", state.Queue)
+	}
+	var subscribed contracts.Snapshot
+	for len(events) > 0 {
+		event := <-events
+		subscribed, _, err = contracts.FoldEvent(subscribed, event)
+		if err != nil {
+			t.Fatalf("fold %s: %v", event.Kind, err)
+		}
+	}
+	if len(subscribed.Queue) != 0 || len(subscribed.Runs) != len(state.Runs) {
+		t.Fatalf("subscriber ended with queue %s and %d runs", queueIDs(subscribed.Queue), len(subscribed.Runs))
 	}
 	var texts []string
 	for _, message := range state.Messages[sessionID] {

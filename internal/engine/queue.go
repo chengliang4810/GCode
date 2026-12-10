@@ -66,9 +66,8 @@ func (e *Engine) handoffUserInputLocked(sessionID string, run *activeRun, idle b
 	return false
 }
 
-// sendQueuedNowLocked carries out a queue row's Send now: the row leaves the
-// queue, the live run is stopped so the message replaces the turn — not the
-// agent — and the row opens the next turn once that run has settled.
+// Send now gives the selected row priority. It stays durable until the next
+// run commits, including while cancellation of the previous run is in flight.
 func (e *Engine) sendQueuedNowLocked(id string) error {
 	index := slices.IndexFunc(e.state.Queue, func(queued contracts.QueuedMessage) bool {
 		return queued.ID == id
@@ -83,34 +82,24 @@ func (e *Engine) sendQueuedNowLocked(id string) error {
 			// input in the queue without asking the user to wait or stop.
 			return nil
 		}
-		e.state.Queue = slices.Delete(e.state.Queue, index, index+1)
-		run.nextInput = &queued
-		run.inputInterrupt = true
+		copy(e.state.Queue[1:index+1], e.state.Queue[:index])
+		e.state.Queue[0] = queued
 		if err := e.persistLocked(queued.SessionID); err != nil {
-			run.nextInput = nil
-			run.inputInterrupt = false
-			e.state.Queue = slices.Insert(e.state.Queue, index, queued)
 			return err
 		}
+		run.nextInput = &queued
+		run.inputInterrupt = true
 		e.publishLocked(contracts.Event{Kind: "queue.changed", SessionID: queued.SessionID})
 		run.cancel()
 		return nil
 	}
-	e.state.Queue = slices.Delete(e.state.Queue, index, index+1)
-	if err := e.handoffQueuedLocked(queued.SessionID, queued, nil); err != nil {
-		return err
-	}
-	e.publishLocked(contracts.Event{Kind: "queue.changed", SessionID: queued.SessionID})
-	return nil
+	return e.handoffQueuedLocked(index, nil)
 }
 
 func (e *Engine) handoffWorkflowResultLocked(sessionID string) error {
 	for i, queued := range e.state.Queue {
 		if queued.SessionID == sessionID && queued.Source == contracts.WorkflowResultSource {
-			e.state.Queue = slices.Delete(e.state.Queue, i, i+1)
-			err := e.handoffQueuedLocked(sessionID, queued, nil)
-			e.publishLocked(contracts.Event{Kind: "queue.changed", SessionID: sessionID})
-			return err
+			return e.handoffQueuedLocked(i, nil)
 		}
 	}
 	return nil
@@ -120,31 +109,30 @@ func (e *Engine) handoffNextQueuedLocked(sessionID string, humanOnly bool) (bool
 	for i, queued := range e.state.Queue {
 		internal := queued.Source == "subagent" || queued.Source == "hook" || queued.Source == contracts.WorkflowResultSource
 		if queued.SessionID == sessionID && (!humanOnly || !internal) {
-			e.state.Queue = slices.Delete(e.state.Queue, i, i+1)
-			return true, e.handoffQueuedLocked(sessionID, queued, nil)
+			return true, e.handoffQueuedLocked(i, nil)
 		}
 	}
 	return false, nil
 }
 
-// handoffQueuedLocked opens a session's next turn with a queue row that has
-// already left the queue. The row returns to the queue if the turn cannot
-// start, mirroring the automatic handoff at the end of a run.
-func (e *Engine) handoffQueuedLocked(sessionID string, queued contracts.QueuedMessage, carry []contracts.ReplyFileChange) error {
+// The next run and removal of its input commit together. A failed admission
+// restores the row at its original position, including its priority.
+func (e *Engine) handoffQueuedLocked(index int, carry []contracts.ReplyFileChange) error {
+	queued := e.state.Queue[index]
+	sessionID := queued.SessionID
 	internal := queued.Source == "subagent" || queued.Source == "hook" || queued.Source == contracts.WorkflowResultSource
 	if internal {
 		if err := e.ensureSessionDataLocked(sessionID); err != nil {
-			e.state.Queue = append(e.state.Queue, queued)
 			return err
 		}
 	}
 	if e.runs[sessionID] == nil && e.hasRecoverableTeamTurnLocked(sessionID) {
-		e.state.Queue = append(e.state.Queue, queued)
 		return errors.New("continue the interrupted team turn before delivering another input")
 	}
 	before := contracts.CloneSnapshot(e.state)
 	history, executionContext := model.CloneMessages(e.history[sessionID]), model.CloneMessages(e.context[sessionID])
 	dirty, checkpoints := maps.Clone(e.sessionDirty), maps.Clone(e.teamCheckpoints)
+	e.state.Queue = slices.Delete(e.state.Queue, index, index+1)
 	var err error
 	if internal {
 		e.history[sessionID] = append(e.history[sessionID], model.Message{Role: "user", Text: queued.Text})
@@ -162,14 +150,15 @@ func (e *Engine) handoffQueuedLocked(sessionID string, queued contracts.QueuedMe
 		e.state = before
 		e.history[sessionID], e.context[sessionID] = history, executionContext
 		e.sessionDirty, e.teamCheckpoints = dirty, checkpoints
-		e.state.Queue = append(e.state.Queue, queued)
 		if queued.Source == "subagent" {
 			e.failSubagentContinuationLocked(sessionID, err)
 		} else {
 			_ = e.persistLocked(sessionID)
 		}
+		return err
 	}
-	return err
+	e.publishLocked(contracts.Event{Kind: "queue.changed", SessionID: sessionID})
+	return nil
 }
 
 func (e *Engine) startQueuedUserLocked(sessionID string, queued contracts.QueuedMessage, carry []contracts.ReplyFileChange) error {

@@ -71,6 +71,12 @@ func (e *Engine) snapshotLocked(sessionIDs ...string) contracts.Snapshot {
 // Project once per scope, then deep-copy for every subscriber.
 func (e *Engine) snapshotProjectionLocked(sessionIDs ...string) contracts.Snapshot {
 	snapshot := contracts.SessionProjection(e.state, sessionIDs)
+	// A Send now row has already left the editable queue. Its durable copy
+	// still belongs to the session until the replacement run accepts it.
+	snapshot.Queue = slices.DeleteFunc(snapshot.Queue, func(q contracts.QueuedMessage) bool {
+		run := e.runs[q.SessionID]
+		return run != nil && run.inputInterrupt && run.nextInput != nil && run.nextInput.ID == q.ID
+	})
 	snapshot.UserResources.FileAgents = e.fileSubagentProjectionLocked()
 	e.projectTeamUsageLocked(&snapshot)
 	for _, sessionID := range sessionIDs {
