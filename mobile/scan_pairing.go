@@ -15,9 +15,13 @@ func (a *app) scanInvitation() {
 	a.scanningPairingCode = true
 	a.phone.pairingNotice = ""
 	labels := mobileqrscan.Labels{
-		Title:  a.t("Scan pairing QR code"),
-		Hint:   a.t("Point the camera at the GCode pairing QR code."),
-		Cancel: a.t("Cancel"),
+		Title:       a.t("Scan pairing QR code"),
+		Hint:        a.t("Point the camera at the GCode pairing QR code."),
+		Cancel:      a.t("Cancel"),
+		Photo:       a.t("Choose from photos"),
+		PickerError: a.t("Could not open the photo picker."),
+		PhotoError:  a.t("No GCode pairing QR code found in the selected photo."),
+		CameraError: a.t("Camera unavailable. You can choose a photo instead."),
 	}
 	a.repaint()
 	a.deviceWork(func() {

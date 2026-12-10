@@ -8,9 +8,13 @@ import (
 )
 
 type Labels struct {
-	Title  string `json:"title"`
-	Hint   string `json:"hint"`
-	Cancel string `json:"cancel"`
+	Title       string `json:"title"`
+	Hint        string `json:"hint"`
+	Cancel      string `json:"cancel"`
+	Photo       string `json:"photo"`
+	PhotoError  string `json:"photoError"`
+	PickerError string `json:"pickerError"`
+	CameraError string `json:"cameraError"`
 }
 
 var ErrPermission = errors.New("camera access is denied")
