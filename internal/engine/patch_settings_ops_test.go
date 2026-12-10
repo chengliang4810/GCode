@@ -213,11 +213,29 @@ func TestPatchReorderCannotExpressTheSessionReorderBranch(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	frames := drainPatchFrames(t, events, &view, map[string]int{})
-	if len(frames) == 0 {
-		t.Fatal("session.reorder published no typed delta")
+	var frame *contracts.PatchSet
+	for frame == nil {
+		select {
+		case <-ctx.Done():
+			t.Fatal("session.reorder published no typed delta")
+		case event, ok := <-events:
+			if !ok {
+				t.Fatal("subscription closed before session.reorder")
+			}
+			if event.Snapshot != nil {
+				view = *event.Snapshot
+			}
+			if event.Patch == nil {
+				continue
+			}
+			if _, _, err := contracts.ApplyPatchReport(&view, *event.Patch); err != nil {
+				t.Fatalf("apply %s: %v", event.Kind, err)
+			}
+			if event.Kind == "session.edited" {
+				frame = event.Patch
+			}
+		}
 	}
-	frame := frames[0].Patch
 	if !slices.ContainsFunc(frame.Domains, func(domain contracts.DomainPatch) bool {
 		return domain.Domain == contracts.DomainSessions
 	}) {
