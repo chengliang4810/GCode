@@ -2,7 +2,6 @@ package applog
 
 import (
 	"encoding/json"
-	"log"
 	"os"
 	"runtime"
 	"runtime/debug"
@@ -95,10 +94,10 @@ func (r *performanceRecorder) read(event string) performanceSample {
 func writePerformance(value any) {
 	data, err := json.Marshal(value)
 	if err != nil {
-		log.Printf("performance encoding failed: %v", err)
+		Printf(Performance, "", "performance encoding failed: %v", err)
 		return
 	}
-	log.Printf("performance %s", data)
+	Printf(Performance, "", "performance %s", data)
 }
 
 // StartPerformance records startup, periodic samples and graceful shutdown in

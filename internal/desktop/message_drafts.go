@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"gcode/internal/applog"
 	"maps"
 	"os"
 	"strings"
@@ -37,7 +37,7 @@ func OpenMessageDrafts(path string) *MessageDrafts {
 		}
 	}
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		log.Printf("load desktop drafts: %v", err)
+		applog.Printf(applog.Desktop, "", "load desktop drafts: %v", err)
 	}
 	return s
 }
@@ -74,7 +74,7 @@ func (s *MessageDrafts) writePending() {
 			s.writing = false
 			s.mu.Unlock()
 			if err != nil {
-				log.Printf("save desktop drafts: %v", err)
+				applog.Printf(applog.Desktop, "", "save desktop drafts: %v", err)
 			}
 			return
 		}

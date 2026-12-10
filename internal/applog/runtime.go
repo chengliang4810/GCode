@@ -29,9 +29,16 @@ func StartRuntime(store *storage.Store, console io.Writer) (func(), error) {
 	output := &runtimeOutput{console: console, file: file}
 	previous := log.Writer()
 	log.SetOutput(output)
+	categoryMu.Lock()
+	previousStore, previousOutput := categoryStore, categoryOutput
+	categoryStore, categoryOutput = store, output
+	categoryMu.Unlock()
 	var once sync.Once
 	return func() {
 		once.Do(func() {
+			categoryMu.Lock()
+			categoryStore, categoryOutput = previousStore, previousOutput
+			categoryMu.Unlock()
 			log.SetOutput(previous)
 			// Close reports failures to console before returning them.
 			_ = output.Close()

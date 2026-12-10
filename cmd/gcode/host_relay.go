@@ -5,7 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"log"
+	"gcode/internal/applog"
 	"net"
 	"net/http"
 	"net/url"
@@ -147,7 +147,7 @@ func startDesktopSharing(ctx context.Context, directory string, core contracts.S
 	} else if material != nil {
 		addressLabel += "#sha256=" + material.Fingerprint
 	}
-	log.Printf("GCode desktop sharing address: %s", addressLabel)
+	applog.Printf(applog.Connection, "", "GCode desktop sharing address: %s", addressLabel)
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
@@ -155,7 +155,7 @@ func startDesktopSharing(ctx context.Context, directory string, core contracts.S
 		if bridge != nil {
 			_ = bridge.Run(ctx)
 		} else if err := server.ServeTLS(listener, "", ""); err != nil && !errors.Is(err, http.ErrServerClosed) && !errors.Is(err, net.ErrClosed) {
-			log.Printf("desktop direct listener stopped: %v", err)
+			applog.Printf(applog.Connection, "", "desktop direct listener stopped: %v", err)
 		}
 	}()
 	issue := func() (pairinvite.Invitation, error) {

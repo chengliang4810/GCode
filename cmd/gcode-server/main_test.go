@@ -59,9 +59,16 @@ func TestServerStartupFailurePersistsAndReleasesRuntimeLog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, text := range []string{"GCode server listening", "provide both --tls-cert and --tls-key"} {
-		if !strings.Contains(string(logData), text) || !strings.Contains(stderr, text) {
-			t.Fatalf("missing %q in log %q or stderr %q", text, logData, stderr)
+	connection, err := os.ReadFile(filepath.Join(directory, "logs", "connection", "gcode.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for text, data := range map[string][]byte{
+		"GCode server listening":                connection,
+		"provide both --tls-cert and --tls-key": logData,
+	} {
+		if !strings.Contains(string(data), text) || !strings.Contains(stderr, text) {
+			t.Fatalf("missing %q in log %q or stderr %q", text, data, stderr)
 		}
 	}
 	if strings.Contains(stderr, "runtime log write failed") {

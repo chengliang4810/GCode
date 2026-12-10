@@ -5,7 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
-	"log"
+	"gcode/internal/applog"
 	"maps"
 	"runtime"
 	"slices"
@@ -532,7 +532,7 @@ func (a *App) startClose() {
 			defer close(a.closeDone)
 			if drafts != nil {
 				if err := drafts.flush(); err != nil {
-					log.Printf("save desktop drafts before shutdown: %v", err)
+					applog.Printf(applog.Desktop, "", "save desktop drafts before shutdown: %v", err)
 				}
 			}
 			if performanceDone != nil {
@@ -542,7 +542,7 @@ func (a *App) startClose() {
 				ctx, cancel := context.WithTimeout(context.WithoutCancel(a.ctx), 2*time.Second)
 				for _, command := range autosaves {
 					if err := a.service.Execute(ctx, command); err != nil {
-						log.Printf("save file before shutdown: %v", err)
+						applog.Printf(applog.Desktop, "", "save file before shutdown: %v", err)
 					}
 				}
 				cancel()
@@ -560,10 +560,10 @@ func (a *App) startClose() {
 					}
 					if ready {
 						if err := service.WriteGlobalInstructions(ctx, instructions); err != nil {
-							log.Printf("save global instructions before shutdown: %v", err)
+							applog.Printf(applog.Desktop, "", "save global instructions before shutdown: %v", err)
 						}
 					} else {
-						log.Printf("save global instructions before shutdown: %v", ctx.Err())
+						applog.Printf(applog.Desktop, "", "save global instructions before shutdown: %v", ctx.Err())
 					}
 					cancel()
 				}

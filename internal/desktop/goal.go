@@ -2,7 +2,7 @@ package desktop
 
 import (
 	"fmt"
-	"log"
+	"gcode/internal/applog"
 	"time"
 
 	"gcode/internal/contracts"
@@ -82,12 +82,12 @@ func (a *App) updateGoal(command contracts.Command) {
 	scope, generation := a.captureSessionScope()
 	a.backgroundTask(func() func() {
 		started := time.Now()
-		log.Printf("goal action started kind=%s session=%s goal=%s request=%s", command.Kind, command.SessionID, command.ID, command.RequestID)
+		applog.Printf(applog.Desktop, command.SessionID, "goal action started kind=%s session=%s goal=%s request=%s", command.Kind, command.SessionID, command.ID, command.RequestID)
 		err := a.service.Execute(a.ctx, command)
-		log.Printf("goal action execute finished kind=%s session=%s goal=%s request=%s duration_ms=%d error=%v", command.Kind, command.SessionID, command.ID, command.RequestID, time.Since(started).Milliseconds(), err)
+		applog.Printf(applog.Desktop, command.SessionID, "goal action execute finished kind=%s session=%s goal=%s request=%s duration_ms=%d error=%v", command.Kind, command.SessionID, command.ID, command.RequestID, time.Since(started).Milliseconds(), err)
 		snapshotStarted := time.Now()
 		snapshot, snapshotErr := a.service.Snapshot(a.ctx, scope...)
-		log.Printf("goal action snapshot finished kind=%s session=%s goal=%s request=%s duration_ms=%d error=%v", command.Kind, command.SessionID, command.ID, command.RequestID, time.Since(snapshotStarted).Milliseconds(), snapshotErr)
+		applog.Printf(applog.Desktop, command.SessionID, "goal action snapshot finished kind=%s session=%s goal=%s request=%s duration_ms=%d error=%v", command.Kind, command.SessionID, command.ID, command.RequestID, time.Since(snapshotStarted).Milliseconds(), snapshotErr)
 		return func() {
 			delete(a.goalActions, command.SessionID)
 			if snapshotErr == nil && a.sessionGenerationCurrent(generation, scope) {

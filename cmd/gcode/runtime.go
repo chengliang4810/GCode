@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
-	"log"
+	"gcode/internal/applog"
 	"sync"
 
 	"gcode/internal/storage"
@@ -31,6 +31,6 @@ func startClientRuntimeMaintenance(store *storage.Store) (func(), error) {
 func consumeClientRuntimeErrors(failures <-chan error, done chan<- struct{}) {
 	defer close(done)
 	for err := range failures {
-		log.Printf("local client runtime maintenance: %v", err)
+		applog.Printf(applog.Storage, "", "local client runtime maintenance: %v", err)
 	}
 }

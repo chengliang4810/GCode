@@ -2,7 +2,7 @@ package engine
 
 import (
 	"context"
-	"log"
+	"gcode/internal/applog"
 	"time"
 )
 
@@ -27,7 +27,7 @@ func (e *Engine) flushRunningConversations(ctx context.Context) {
 				}
 				if len(dirty) > 0 {
 					if err := e.persistProgressLocked(dirty...); err != nil {
-						log.Printf("flush running conversations: %v", err)
+						applog.Printf(applog.Storage, "", "flush running conversations: %v", err)
 					}
 				}
 			}

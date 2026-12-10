@@ -81,13 +81,18 @@ func openRuntimeRoot(store *Store) (*os.Root, string, error) {
 		return nil, "", errors.New("runtime storage is not configured")
 	}
 	id := store.ActiveRootID()
+	root, err := openRegisteredRuntimeRoot(store, id)
+	return root, id, err
+}
+
+func openRegisteredRuntimeRoot(store *Store, id string) (*os.Root, error) {
 	directory, err := store.Resolve(id)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	root, err := os.OpenRoot(directory)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	data, err := root.ReadFile(rootMarkerFile)
 	var marker rootMarker
@@ -99,9 +104,9 @@ func openRuntimeRoot(store *Store) (*os.Root, string, error) {
 	}
 	if err != nil {
 		_ = root.Close()
-		return nil, "", err
+		return nil, err
 	}
-	return root, id, nil
+	return root, nil
 }
 
 func ensureRuntimeDirectory(root *os.Root, name string) error {

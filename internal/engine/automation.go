@@ -2,7 +2,7 @@ package engine
 
 import (
 	"errors"
-	"log"
+	"gcode/internal/applog"
 	"slices"
 	"strings"
 	"time"
@@ -32,7 +32,7 @@ func nextAutomation(a contracts.Automation, now time.Time) (time.Time, error) {
 // one unusable cron, timezone or interval must never stop the host or the
 // scheduler loop.
 func (e *Engine) degradeAutomationLocked(a *contracts.Automation, err error) {
-	log.Printf("automation %s (%s) disabled: %v", a.ID, a.Name, err)
+	applog.Printf(applog.Automation, a.ID, "automation %s (%s) disabled: %v", a.ID, a.Name, err)
 	a.Enabled, a.NextAt = false, time.Time{}
 }
 
@@ -396,7 +396,7 @@ func (e *Engine) automationTick(now time.Time) {
 				e.state.AutomationRuns[old.index] = old.run
 			}
 			e.state.Automations = definitions
-			log.Printf("automation settlement: %v", err)
+			applog.Printf(applog.Automation, "", "automation settlement: %v", err)
 			return
 		}
 		// Settlement copies a finished run into its history record and may re-arm
@@ -424,7 +424,7 @@ func (e *Engine) fireDueAutomations(now time.Time) {
 			if strings.Contains(err.Error(), "concurrency limit") || strings.Contains(err.Error(), "session is busy") {
 				continue
 			}
-			log.Printf("automation fire %s: %v", id, err)
+			applog.Printf(applog.Automation, id, "automation fire %s: %v", id, err)
 		}
 	}
 }
@@ -450,7 +450,7 @@ func (e *Engine) runAutomationScheduler() {
 func (e *Engine) runAutomationCycle(now time.Time) {
 	defer func() {
 		if failure := recover(); failure != nil {
-			log.Printf("automation scheduler: %v", failure)
+			applog.Printf(applog.Automation, "", "automation scheduler: %v", failure)
 		}
 	}()
 	e.automationTick(now)

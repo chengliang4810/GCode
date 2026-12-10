@@ -9,8 +9,8 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"gcode/internal/applog"
 	"io"
-	"log/slog"
 	"maps"
 	"net/http"
 	"net/url"
@@ -138,7 +138,7 @@ func Open(options Options) (*Cache, error) {
 		seeded = info.Size() == 0
 		if seeded {
 			recovered = true
-			slog.Warn("model catalog cache is empty; restoring bundled catalog", "path", c.path)
+			applog.WarnModel("model catalog cache is empty; restoring bundled catalog", "path", c.path)
 		} else {
 			// Stream the file: retaining the entire source JSON alongside its
 			// metadata index needlessly raises the startup heap peak.
@@ -153,7 +153,7 @@ func Open(options Options) (*Cache, error) {
 		if errors.As(err, &pathErr) {
 			return nil, err
 		}
-		slog.Warn("model catalog cache is damaged; restoring bundled catalog", "path", c.path, "error", err)
+		applog.WarnModel("model catalog cache is damaged; restoring bundled catalog", "path", c.path, "error", err)
 		recovered = true
 	}
 	if seeded || recovered {
@@ -177,7 +177,7 @@ func Open(options Options) (*Cache, error) {
 			recovered = true
 		}
 		if err := json.Unmarshal(payload, &c.state); err != nil {
-			slog.Warn("model catalog refresh state is damaged; scheduling a fresh download", "path", c.statePath(), "error", err)
+			applog.WarnModel("model catalog refresh state is damaged; scheduling a fresh download", "path", c.statePath(), "error", err)
 			recovered = true
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -285,7 +285,7 @@ func (c *Cache) Run(ctx context.Context) {
 		case <-timer.C:
 			// Refresh records failures as well, so an outage never creates a busy loop.
 			if err := c.Refresh(ctx); err != nil && ctx.Err() == nil {
-				slog.Warn("model catalog refresh failed; retaining local cache", "error", err)
+				applog.WarnModel("model catalog refresh failed; retaining local cache", "error", err)
 			}
 		}
 	}

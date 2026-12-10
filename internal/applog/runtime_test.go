@@ -49,6 +49,34 @@ func TestStartRuntimeMirrorsAndReleasesLogBeforeRestart(t *testing.T) {
 	}
 }
 
+func TestCategoryLogsRouteByTypeAndID(t *testing.T) {
+	store, err := storage.Open(storage.Options{Home: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	cleanup, err := StartRuntime(store, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	Printf(Workflow, "run-1", "workflow test marker")
+	Printf(Performance, "", "performance test marker")
+	for path, want := range map[string]string{
+		"workflow/run-1.log":    "workflow test marker",
+		"performance/gcode.log": "performance test marker",
+	} {
+		data, err := os.ReadFile(filepath.Join(store.Directory(), "logs", path))
+		if err != nil || !strings.Contains(string(data), want) {
+			t.Fatalf("%s missing %q: %v", path, want, err)
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(store.Directory(), "logs", "gcode.log"))
+	if err != nil || len(data) != 0 {
+		t.Fatalf("general log received categorized entries: %q, %v", data, err)
+	}
+}
+
 func TestRuntimeOutputReportsFileFailuresAndKeepsConsole(t *testing.T) {
 	diskErr := errors.New("test disk unavailable")
 	closeErr := errors.New("test disk close failed")

@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 	"errors"
-	"log"
+	"gcode/internal/applog"
 	"os"
 	"strings"
 	"sync"
@@ -45,7 +45,7 @@ func openDesktopSharing(store *storage.Store, core contracts.Service, flags desk
 	}
 	sharing.failure = sharing.start()
 	if sharing.failure != nil {
-		log.Printf("desktop sharing could not start: %v", sharing.failure)
+		applog.Printf(applog.Connection, "", "desktop sharing could not start: %v", sharing.failure)
 	}
 	return sharing, nil
 }

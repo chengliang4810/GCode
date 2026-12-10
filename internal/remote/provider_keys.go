@@ -3,8 +3,8 @@ package remote
 import (
 	"context"
 	"encoding/json"
+	"gcode/internal/applog"
 	"io"
-	"log"
 	"net/http"
 	"time"
 
@@ -39,7 +39,7 @@ func (s Server) providerKeyHandlers(mux *http.ServeMux) {
 			return
 		}
 		// A reveal is auditable: record the target and caller, never the value.
-		log.Printf("provider credential revealed: provider=%s remote=%s", request.ID, r.RemoteAddr)
+		applog.Printf(applog.Audit, request.ID, "provider credential revealed: provider=%s remote=%s", request.ID, r.RemoteAddr)
 		writeJSON(w, key)
 	})
 }

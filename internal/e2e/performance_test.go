@@ -68,7 +68,7 @@ func TestDesktopLocalPerformanceDiagnostics(t *testing.T) {
 				t.Fatalf("CPU profile stopped too early: %g", summary.CPUDuration)
 			}
 			app.stop()
-			log, err := os.ReadFile(filepath.Join(data, "logs", "gcode.log"))
+			log, err := os.ReadFile(filepath.Join(data, "logs", "performance", "gcode.log"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -90,7 +90,7 @@ func TestDesktopLocalPerformanceDiagnostics(t *testing.T) {
 			t.Fatal("closing did not cancel performance capture")
 		}
 		app.stop()
-		log, err := os.ReadFile(filepath.Join(data, "logs", "gcode.log"))
+		log, err := os.ReadFile(filepath.Join(data, "logs", "performance", "gcode.log"))
 		if err != nil {
 			t.Fatal(err)
 		}

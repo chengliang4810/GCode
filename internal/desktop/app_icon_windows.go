@@ -2,7 +2,7 @@ package desktop
 
 import (
 	"fmt"
-	"log"
+	"gcode/internal/applog"
 	"unsafe"
 
 	"gcode/internal/assets"
@@ -72,7 +72,7 @@ func setApplicationIcon(win *mygo.Window) error {
 	off := win.OnResize(func() {
 		if err := update(); err != nil {
 			// A failed DPI refresh retains the already installed valid icons.
-			log.Printf("refresh application icon: %v", err)
+			applog.Printf(applog.Desktop, "", "refresh application icon: %v", err)
 		}
 	})
 	win.OnClosed(func() {

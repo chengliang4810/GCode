@@ -242,7 +242,7 @@ func run() (result error) {
 		defer cancel()
 		_ = server.Shutdown(shutdown)
 	}()
-	log.Printf("GCode server listening on %s; data: %s devices=%d pairing=%s",
+	applog.Printf(applog.Connection, "", "GCode server listening on %s; data: %s devices=%d pairing=%s",
 		listener.Addr(), store.Directory(), pairedDeviceCount(devices), pairingState(pairingOpen))
 	if (*certificate == "") != (*privateKey == "") {
 		return errors.New("provide both --tls-cert and --tls-key")
@@ -271,22 +271,22 @@ func run() (result error) {
 			}
 		}
 		bridge = hostrelay.NewBridge(server, tunnelTLS, handler, *relayURL, identity, devices, password)
-		log.Printf("GCode host registers with the relay at %s as host %s; clients can reach this host through that tunnel",
+		applog.Printf(applog.Connection, "", "GCode host registers with the relay at %s as host %s; clients can reach this host through that tunnel",
 			*relayURL, identity.ID)
 		go func() {
 			if err := bridge.Run(ctx); err != nil {
-				log.Printf("relay bridge stopped: %v", err)
+				applog.Printf(applog.Connection, "", "relay bridge stopped: %v", err)
 			}
 		}()
 		if !hostrelay.LoopbackListener(listener.Addr()) {
 			// 混合形态是迁移期的临时状态，不是推荐形态：运维要能从日志看出
 			// 这台宿主仍然有一个公网入口，免得"已改走中继"被误读成"公网端口已关"。
-			log.Printf("the local listener %s is publicly reachable as well; close it once every client can reach this host through the relay",
+			applog.Printf(applog.Connection, "", "the local listener %s is publicly reachable as well; close it once every client can reach this host through the relay",
 				listener.Addr())
 		}
 	} else if hostrelay.LoopbackListener(listener.Addr()) {
 		// 默认只监听回环时，运维必须从这句话看出"别人连不上"。
-		log.Printf("%s accepts this machine's connections only; use gcode-server configure to enable remote access",
+		applog.Printf(applog.Connection, "", "%s accepts this machine's connections only; use gcode-server configure to enable remote access",
 			listener.Addr())
 	}
 	issue := func() (pairinvite.Invitation, error) {
@@ -322,7 +322,7 @@ func run() (result error) {
 	switch {
 	case selfSignedMaterial != nil:
 		// 指纹是客户端钉扎的唯一依据：必须打印出来，且不进任何自动化日志之外的地方。
-		log.Printf("self-signed certificate: fingerprint sha256=%s short=%s notAfter=%s cert=%s",
+		applog.Printf(applog.Connection, "", "self-signed certificate: fingerprint sha256=%s short=%s notAfter=%s cert=%s",
 			selfSignedMaterial.Fingerprint, remote.ShortFingerprint(selfSignedMaterial.Fingerprint),
 			selfSignedMaterial.NotAfter.UTC().Format(time.RFC3339), selfSignedMaterial.CertificatePath)
 		fmt.Printf("sha256=%s\n", selfSignedMaterial.Fingerprint)
@@ -372,9 +372,9 @@ func bootstrapPairingCode(configDirectory string, console io.Writer, terminal bo
 		return nil, false, err
 	}
 	if path != "" {
-		log.Printf("pairing code written to %s%s", path, expiryClause(expiresAt))
+		applog.Printf(applog.Connection, "", "pairing code written to %s%s", path, expiryClause(expiresAt))
 	} else {
-		log.Printf("pairing code printed to the console%s", expiryClause(expiresAt))
+		applog.Printf(applog.Connection, "", "pairing code printed to the console%s", expiryClause(expiresAt))
 	}
 	return devices, true, nil
 }
@@ -417,7 +417,7 @@ func runPairing(directory string) error {
 		return err
 	}
 	if path != "" {
-		log.Printf("pairing code written to %s", path)
+		applog.Printf(applog.Connection, "", "pairing code written to %s", path)
 	} else {
 		log.Print("pairing code printed to the console")
 	}
@@ -589,6 +589,6 @@ func checkListenerSecurity(address net.Addr, tlsEnabled, allowInsecure bool) err
 	if !allowInsecure {
 		return fmt.Errorf("refusing to listen on %s without TLS: pass --tls-cert and --tls-key, or --allow-insecure-listen when a secure tunnel or reverse proxy terminates TLS", address)
 	}
-	log.Printf("WARNING: GCode server listening on %s without TLS; Bearer tokens, API keys and session data are transmitted in plaintext; protect this listener with TLS or a secure tunnel/reverse proxy", address)
+	applog.Printf(applog.Connection, "", "WARNING: GCode server listening on %s without TLS; Bearer tokens, API keys and session data are transmitted in plaintext; protect this listener with TLS or a secure tunnel/reverse proxy", address)
 	return nil
 }
