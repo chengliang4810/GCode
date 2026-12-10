@@ -349,7 +349,11 @@ func (c *wsConn) WriteClose(code int, reason string) error {
 // PongAt is when the peer last answered a ping. A peer that has never answered
 // returns the zero time.
 func (c *wsConn) PongAt() time.Time {
-	return time.Unix(0, c.pongAt.Load())
+	nanos := c.pongAt.Load()
+	if nanos == 0 {
+		return time.Time{}
+	}
+	return time.Unix(0, nanos)
 }
 
 // Close closes the socket once and makes later writes fail fast.

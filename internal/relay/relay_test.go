@@ -697,6 +697,12 @@ func assertPeerClosed(t *testing.T, p *peer) {
 func TestPeerWatchClosesASilentPeer(t *testing.T) {
 	hub := NewHub(Limits{})
 	p := newTestPeer(hub, &captureConn{})
+	if got := p.conn.PongAt(); !got.IsZero() {
+		t.Fatalf("a peer without a pong has timestamp %v, want zero time", got)
+	}
+	if p.silent() {
+		t.Fatal("a peer before its first ping was counted as dead")
+	}
 	p.started = time.Now().Add(-pongTimeout - time.Second)
 	if !p.silent() {
 		t.Fatal("a peer that never answered a ping was counted as alive")
