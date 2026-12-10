@@ -36,13 +36,18 @@ func (a *App) conversationFindBar(c *ui.Context, messages []contracts.Message, r
 			Placeholder(label).Label(label).AutoFocus().Grow(1).MinWidth(0).
 			OnChange(func() { a.findIndex = -1 }).OnSubmit(next).
 			OnShortcut(ui.Shift, ui.KeyEnter, previous)
-		if a.conversationQuery != "" {
+		countSize := design.TextSize(c, design.TextSmall)
+		ui.Row(c.Key("conversation-find-count")).Width(10 * countSize).MinWidth(0).AlignItems(ui.Center).Children(func() {
+			if a.conversationQuery == "" {
+				return
+			}
 			count := fmt.Sprintf(tr(c, "%d matches"), len(matches))
 			if a.findIndex >= 0 && a.findIndex < len(matches) {
 				count = fmt.Sprintf(tr(c, "%d of %d matches"), a.findIndex+1, len(matches))
 			}
-			ui.Text(c, count).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).FontFeatures("tnum")
-		}
+			text := ui.Text(c, count).FillWidth().SingleLine().FontSize(countSize).TextColor(a.palette.Muted).FontFeatures("tnum")
+			ui.TooltipWhenTruncated(text, text, count)
+		})
 		iconButton(c, "alt-arrow-up", tr(c, "Previous match")).Disabled(len(matches) == 0).OnClick(previous)
 		iconButton(c, "alt-arrow-down", tr(c, "Next match")).Disabled(len(matches) == 0).OnClick(next)
 		iconButton(c, "close", tr(c, "Close find")).OnClick(a.closeConversationFind)

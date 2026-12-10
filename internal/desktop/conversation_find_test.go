@@ -8,6 +8,24 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func TestConversationFindKeepsInputWidth(t *testing.T) {
+	a, tt := messageRailTester(t, 360, true, 3)
+	a.expanded["conversation-find"] = true
+	tt.Frame()
+	const label = "Find in conversation"
+	before, ok := tt.Find(label)
+	if !ok {
+		t.Fatal("find field missing")
+	}
+	tt.Type("Prompt 00")
+	if !tt.HasText("1 matches") {
+		t.Fatal("query did not produce a match count")
+	}
+	if after, ok := tt.Find(label); !ok || after != before {
+		t.Errorf("match count resized the find field: %+v -> %+v", before, after)
+	}
+}
+
 func TestConversationFindKeyboard(t *testing.T) {
 	a := testApp(t, "default")
 	a.selectSession("chat-0")
