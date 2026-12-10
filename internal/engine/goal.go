@@ -207,17 +207,8 @@ func (e *Engine) goalTextLocked(send contracts.SendRequest, checkout *checkoutRe
 	// Selected commands are explicit intent wherever the composer inserts them.
 	// Keep ordinary /goal text subject to the leading slash-command syntax.
 	prompt := send.Text
-	var body strings.Builder
-	selectedGoal := false
-	for _, part := range contracts.ParsePrompt(send.Text) {
-		if part.Reference != nil && part.Reference.Kind == "command" && part.Reference.ID == "goal" {
-			selectedGoal = true
-			continue
-		}
-		body.WriteString(send.Text[part.Start:part.End])
-	}
-	if selectedGoal {
-		prompt = "/goal " + strings.TrimSpace(body.String())
+	if body, selected := stripSelectedCommand(send.Text, "goal"); selected {
+		prompt = "/goal " + strings.TrimSpace(body)
 	}
 	text := strings.TrimSpace(contracts.PlainPrompt(prompt))
 	fields := strings.Fields(text)

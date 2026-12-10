@@ -19,19 +19,12 @@ const workflowCommandName = "workflow"
 // workflowCommandText 从一段输入里认出 /workflow 命令。命令目录插入的引用
 // 芯片和手敲的行首 /workflow 都算一次命令。正文保留其余引用，交给正常的
 // 资源展开处理。
-func workflowCommandText(text string) (body string, requested bool) {
-	var out strings.Builder
-	for _, part := range contracts.ParsePrompt(text) {
-		if part.Reference != nil && part.Reference.Kind == "command" && part.Reference.ID == workflowCommandName {
-			requested = true
-			continue
-		}
-		out.WriteString(text[part.Start:part.End])
-	}
+func workflowCommandText(text string) (string, bool) {
+	body, requested := stripSelectedCommand(text, workflowCommandName)
+	trimmed := strings.TrimSpace(body)
 	if requested {
-		return strings.TrimSpace(out.String()), true
+		return trimmed, true
 	}
-	trimmed := strings.TrimSpace(out.String())
 	if trimmed == "/"+workflowCommandName {
 		return "", true
 	}
@@ -39,6 +32,20 @@ func workflowCommandText(text string) (body string, requested bool) {
 		return strings.TrimSpace(rest), true
 	}
 	return "", false
+}
+
+// stripSelectedCommand removes the selected command while keeping other references encoded.
+func stripSelectedCommand(text, name string) (string, bool) {
+	var body strings.Builder
+	selected := false
+	for _, part := range contracts.ParsePrompt(text) {
+		if ref := part.Reference; ref != nil && ref.Kind == "command" && ref.ID == name {
+			selected = true
+			continue
+		}
+		body.WriteString(text[part.Start:part.End])
+	}
+	return body.String(), selected
 }
 
 // workflowActivateSession 按全局模式处理一次命令。关闭模式直接拒绝：命令
