@@ -1,0 +1,5 @@
+ok  	gcode/mobile	6.796s
+ok  	gcode/internal/transcript	0.018s
+ok  	gcode/internal/remote	8.404s
+ok  	gcode/internal/design	0.398s
+ok  	gcode/internal/desktop	109.088s

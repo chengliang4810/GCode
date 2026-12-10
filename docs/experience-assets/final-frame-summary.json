@@ -1,0 +1,24 @@
+{
+  "seconds": 16,
+  "display": {
+    "frames": 903,
+    "refreshHz": 60,
+    "p50Nanos": 16481462,
+    "p90Nanos": 16494846,
+    "p99Nanos": 16524000,
+    "maxNanos": 49434461,
+    "jank": 4,
+    "jankRate": 0.004429678848283499,
+    "budgetNanos": 16666666,
+    "withinGate": false
+  },
+  "goSide": {
+    "frames": 904,
+    "p50": "402\u788cs",
+    "p99": "1.42ms",
+    "budget": "4.167ms",
+    "verdict": "pass"
+  },
+  "apkSha256": "5fd5e589737a44bbd08108241039cdb93ee29cc26eadd603da0f94aab339929f",
+  "withinGate": false
+}
