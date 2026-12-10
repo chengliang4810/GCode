@@ -129,8 +129,13 @@ func TestDesktopLocalMessageRail(t *testing.T) {
 				if math.Abs(first.X-list.X-16) > 1 || first.Width != 26 || first.Height != 13 || third.Y-first.Y != 26 {
 					return fmt.Errorf("outline geometry: first=%+v third=%+v list=%+v", first, third, list)
 				}
-				if rail.Y+rail.Height > nodes["input"].Bounds.Y {
-					return fmt.Errorf("outline extends into the composer")
+				input := nodes["input"].Bounds
+				marksCenter := (first.Y + third.Y + third.Height) / 2
+				if math.Abs(marksCenter-(rail.Y+rail.Height/2)) > 1 || math.Abs(rail.Y-list.Y) > 1 || rail.Y+rail.Height < input.Y+input.Height {
+					return fmt.Errorf("marks are not centered in the conversation pane: first=%+v third=%+v rail=%+v", first, third, rail)
+				}
+				if third.Y+third.Height > input.Y {
+					return fmt.Errorf("the last outline button overlaps the composer: mark=%+v input=%+v", third, input)
 				}
 				return nil
 			})
