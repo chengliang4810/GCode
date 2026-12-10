@@ -334,8 +334,20 @@ func Open(options Options) (*Engine, error) {
 	e.maintenanceDone = make(chan struct{})
 	go func() {
 		defer close(e.maintenanceDone)
-		for err := range maintenance {
-			log.Printf("runtime storage maintenance: %v", err)
+		ticker := time.NewTicker(storage.RuntimeMaintenanceInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case err, ok := <-maintenance:
+				if !ok {
+					return
+				}
+				log.Printf("runtime storage maintenance: %v", err)
+			case <-ticker.C:
+				e.mu.Lock()
+				e.retryPendingSessionCleanupLocked()
+				e.mu.Unlock()
+			}
 		}
 	}()
 	e.mu.Lock()
@@ -350,9 +362,7 @@ func Open(options Options) (*Engine, error) {
 	e.automationDone = make(chan struct{})
 	go e.runAutomationScheduler()
 	e.mu.Lock()
-	for id, job := range e.pendingSessionCleanup {
-		e.enqueueSessionCleanupLocked(sessionCleanup{id: id, sessionCleanupRecord: job})
-	}
+	e.retryPendingSessionCleanupLocked()
 	e.mu.Unlock()
 	if e.localDesktop {
 		e.wg.Add(1)

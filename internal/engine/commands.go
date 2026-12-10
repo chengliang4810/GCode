@@ -778,6 +778,9 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		}
 		return err
 	}
+	if command.Kind == "session.storage.retry" {
+		e.retryPendingSessionCleanupLocked()
+	}
 	if command.Kind == "settings.update" && e.localDesktop && before.Settings.General.AutoArchiveAfter != e.state.Settings.General.AutoArchiveAfter {
 		outsideLock = append(outsideLock, func() { e.scanAutoArchive(time.Now()) })
 	}

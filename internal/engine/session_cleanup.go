@@ -55,6 +55,18 @@ func (e *Engine) enqueueSessionCleanupLocked(job sessionCleanup) {
 	e.wg.Go(func() { e.drainSessionCleanup(done) })
 }
 
+// retryPendingSessionCleanupLocked schedules durable cleanup records after a
+// storage/root availability event. The active worker remains the single owner
+// of the in-memory queue, so a retry never duplicates an accepted deletion.
+func (e *Engine) retryPendingSessionCleanupLocked() {
+	if e.closed || e.cleanupDone != nil {
+		return
+	}
+	for id, job := range e.pendingSessionCleanup {
+		e.enqueueSessionCleanupLocked(sessionCleanup{id: id, sessionCleanupRecord: job})
+	}
+}
+
 func (e *Engine) drainSessionCleanup(done chan struct{}) {
 	for {
 		e.mu.Lock()

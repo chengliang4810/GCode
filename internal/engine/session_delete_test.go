@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -359,5 +360,87 @@ func TestSessionDeleteWithoutAssetsSkipsUnrelatedHistory(t *testing.T) {
 	core.mu.Unlock()
 	if pending {
 		t.Fatal("cleanup without assets remained pending")
+	}
+}
+
+func TestSessionCleanupRetriesAfterStorageRetry(t *testing.T) {
+	home := t.TempDir()
+	core := openStorageTestCore(t, home)
+	defer core.Close()
+	for range 3 {
+		if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	core.mu.Lock()
+	target, offline := core.state.Sessions[0], core.state.Sessions[1]
+	survivor := core.state.Sessions[2]
+	targetRecord, offlineRecord := core.sessionRecords[target.ID], core.sessionRecords[offline.ID]
+	var ownerCleanupCalls atomic.Int32
+	if core.sessionTools == nil {
+		core.sessionTools = make(map[string]*sessionToolSet)
+	}
+	core.sessionTools[target.ID] = &sessionToolSet{cleanup: func() { ownerCleanupCalls.Add(1) }}
+	core.mu.Unlock()
+	root := core.storage.Directory()
+	targetBody := filepath.Join(root, "sessions", target.ID, targetRecord+".json")
+	offlineBody := filepath.Join(root, "sessions", offline.ID, offlineRecord+".json")
+	marker := filepath.Join(root, ".gcode-root.json")
+	if err := os.Rename(marker, marker+".offline"); err != nil {
+		t.Fatal(err)
+	}
+	restored := false
+	defer func() {
+		if !restored {
+			_ = os.Rename(marker+".offline", marker)
+		}
+	}()
+	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.delete", ID: target.ID}); err != nil {
+		t.Fatal(err)
+	}
+	waitSessionCleanup(t, core)
+	if _, err := os.Stat(targetBody); err != nil {
+		t.Fatalf("failed cleanup removed the source record: %v", err)
+	}
+	core.mu.Lock()
+	_, pending := core.pendingSessionCleanup[target.ID]
+	core.mu.Unlock()
+	if !pending {
+		t.Fatal("failed cleanup was not retained as a durable pending record")
+	}
+
+	// A long-offline root must not block a different deletion from committing.
+	deleted := make(chan error, 1)
+	go func() {
+		deleted <- core.Execute(t.Context(), contracts.Command{Kind: "session.delete", ID: offline.ID})
+	}()
+	select {
+	case err := <-deleted:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("another session deletion blocked while the root was offline")
+	}
+	waitSessionCleanup(t, core)
+	if _, err := os.Stat(offlineBody); err != nil {
+		t.Fatalf("offline cleanup removed the second source record: %v", err)
+	}
+
+	if err := os.Rename(marker+".offline", marker); err != nil {
+		t.Fatal(err)
+	}
+	restored = true
+	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.storage.retry", SessionID: survivor.ID}); err != nil {
+		t.Fatal(err)
+	}
+	waitSessionCleanup(t, core)
+	if got := ownerCleanupCalls.Load(); got != 1 {
+		t.Fatalf("session tool owner cleanup calls = %d, want 1", got)
+	}
+	for _, body := range []string{targetBody, offlineBody} {
+		if _, err := os.Stat(body); !os.IsNotExist(err) {
+			t.Fatalf("session cleanup retained %s: %v", body, err)
+		}
 	}
 }
