@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"testing"
 
 	"gcode/internal/contracts"
@@ -12,6 +13,30 @@ import (
 type assistanceFixture struct {
 	contracts.Service
 	run func(context.Context, contracts.PromptAssistanceRequest) (contracts.PromptAssistanceResult, error)
+}
+
+func TestAppGuideSavesLanguageAppearanceAndLocalCompletion(t *testing.T) {
+	a, backend := settingsTestApp(t)
+	marker := filepath.Join(t.TempDir(), "desktop-guide-completed")
+	if err := a.guide.load(marker); err != nil {
+		t.Fatal(err)
+	}
+	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(a.palette.UI()); a.appGuideDialog(c) }, 900, 640)
+	for _, label := range []string{"Choose Color scheme", "Dark", "Choose Language", "简体中文"} {
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	state, err := backend.Snapshot(t.Context())
+	if err != nil || state.Settings.General.Language != "zh-CN" || state.Settings.Appearance.Mode != "dark" {
+		t.Fatalf("guide preferences: language=%q, mode=%q, err=%v", state.Settings.General.Language, state.Settings.Appearance.Mode, err)
+	}
+	a.finishAppGuide()
+	var next appGuide
+	if err := next.load(marker); err != nil || next.open {
+		t.Fatalf("completion was not saved locally: open=%t, err=%v", next.open, err)
+	}
 }
 
 func (f assistanceFixture) AssistPrompt(ctx context.Context, in contracts.PromptAssistanceRequest, _ func(string) error) (contracts.PromptAssistanceResult, error) {

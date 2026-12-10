@@ -248,6 +248,7 @@ func main() {
 		desktopOptions.OnCloseStart = func() { shutdown.Start(); stopPerformance() }
 	}
 	if store != nil && !*headless {
+		desktopOptions.GuideMarkerPath = filepath.Join(store.ConfigDirectory(), "desktop-guide-completed")
 		desktopOptions.PerformanceLogDirectory = filepath.Join(store.Directory(), "logs")
 		desktopOptions.CapturePerformance = func(ctx context.Context) (string, error) { return applog.CapturePerformance(ctx, store) }
 	}

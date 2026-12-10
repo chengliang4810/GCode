@@ -27,6 +27,7 @@ import (
 )
 
 type App struct {
+	guide                                              appGuide
 	predictions                                        map[string]*promptPrediction
 	rewrite                                            *promptRewrite
 	optimizerPrefs                                     optimizerPreferences
@@ -233,6 +234,7 @@ type App struct {
 }
 
 type Options struct {
+	GuideMarkerPath         string
 	MessageDrafts           *MessageDrafts
 	KeepServiceOpen         bool
 	BootstrapContext        context.Context
@@ -274,6 +276,9 @@ func NewWithOptions(service contracts.Service, options Options) (*App, error) {
 		a.reasoning = "High"
 	}
 	a.connections = options.Connections
+	if err := a.guide.load(options.GuideMarkerPath); err != nil {
+		applog.Printf(applog.Desktop, "", "read App guide preference: %v", err)
+	}
 	a.notifications = newDesktopNotifications(snapshot)
 	a.checkForUpdates = options.CheckForUpdates
 	a.capturePerformance = options.CapturePerformance
@@ -1373,6 +1378,7 @@ func (a *App) View(c *ui.Context) {
 	a.userMessageEditDialog(c)
 	a.rewriteDialog(c)
 	a.optimizerSettingsDialog(c)
+	a.appGuideDialog(c)
 	a.flushPaneSave(c)
 }
 

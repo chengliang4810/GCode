@@ -540,7 +540,7 @@ func (a *App) generalSettings(c *ui.Context) {
 	g := &a.state.Settings.General
 	a.settingsCard(c, func() {
 		a.settingsRow(c, "Language", "", func() {
-			a.settingsChoice(c, "Language", &g.Language, []settingOption{{"zh-CN", "简体中文"}, {"en", "English"}}, nil)
+			a.languageChoice(c)
 		})
 		if a.runtimeUI.connection.ActiveURL == "" {
 			line(c)
@@ -628,6 +628,11 @@ func (a *App) generalSettings(c *ui.Context) {
 			textButton(c.Key("prompt-optimizer-settings"), tr(c, "Configure")).OnClick(a.showOptimizerSettings)
 		})
 	})
+	a.settingsCard(c, func() {
+		a.settingsRow(c, "App guide", "", func() {
+			textButton(c.Key("start-app-guide"), tr(c, "Open guide")).OnClick(a.startAppGuide)
+		})
+	})
 }
 
 func (a *App) appearanceSettings(c *ui.Context) {
@@ -680,25 +685,10 @@ func (a *App) appearanceSettings(c *ui.Context) {
 	}).Row().FillWidth().Gap(16).Label(tr(c, "Color scheme"))
 	a.settingsCard(c, func() {
 		for index, isDark := range []bool{false, true} {
-			dark := isDark
-			title := "Light theme"
-			value := &p.LightThemeID
-			if dark {
-				title = "Dark theme"
-				value = &p.DarkThemeID
-			}
 			if index > 0 {
 				line(c)
 			}
-			a.settingsRow(c, title, "", func() {
-				var options []settingOption
-				for _, theme := range design.Themes() {
-					if (theme.Appearance == "dark") == dark {
-						options = append(options, settingOption{theme.ID, theme.Name})
-					}
-				}
-				a.settingsChoice(c, title, value, options, func() { p.ThemeID = "" })
-			})
+			a.themeChoiceRow(c, isDark)
 		}
 		line(c)
 		a.settingsRow(c, "Reasoning theme", "", func() { a.settingsEffortTheme(c) })
