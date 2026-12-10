@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"os/exec"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -49,7 +49,6 @@ type runTasks struct {
 
 type backgroundTask struct {
 	id, command, description string
-	cmd                      *exec.Cmd
 	cancel                   context.CancelFunc
 	done                     chan struct{}
 	output, stdout, stderr   boundedOutput
@@ -155,6 +154,10 @@ func (t runBashTool) Definition() model.Tool {
 	def.Parameters = maps.Clone(def.Parameters)
 	def.Parameters["properties"] = maps.Clone(def.Parameters["properties"].(map[string]any))
 	def.Description = strings.ReplaceAll(def.Description, "Background execution and sandbox overrides return explicit unsupported errors.", "run_in_background starts an owned task; use TaskOutput and TaskStop with its ID. Sandbox overrides return explicit unsupported errors.")
+	if autoBackgroundBash("") {
+		def.Description += " Eligible foreground commands that reach the timeout automatically continue as background tasks. Use TaskOutput and TaskStop with the returned ID."
+		def.Parameters["properties"].(map[string]any)["timeout"] = map[string]any{"type": "integer", "minimum": 1, "maximum": 600000, "description": "Foreground wait limit in milliseconds (default 120000). Eligible commands continue in the background at this limit. For explicitly backgrounded commands this is an execution limit."}
+	}
 	def.Parameters["properties"].(map[string]any)["run_in_background"] = map[string]any{"type": "boolean", "description": "Run asynchronously and return a background task ID"}
 	return def
 }
@@ -188,7 +191,11 @@ func (t runBashTool) Execute(ctx context.Context, _ string, raw json.RawMessage)
 	if timeout < 1 || timeout > 600000 {
 		return model.ToolOutput{}, errors.New("timeout must be 1..600000 milliseconds")
 	}
+	duration := time.Duration(timeout) * time.Millisecond
 	if !args.Background {
+		if autoBackgroundBash(args.Command) {
+			return t.owner.runForeground(ctx, args.Command, args.Description, duration)
+		}
 		callCtx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		stop := context.AfterFunc(t.owner.ctx, cancel)
@@ -203,6 +210,71 @@ func (t runBashTool) Execute(ctx context.Context, _ string, raw json.RawMessage)
 	return model.ToolOutput{Text: "Background task started: " + task.id, Data: data}, nil
 }
 
+func autoBackgroundBash(command string) bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("GCODE_DISABLE_AUTO_BACKGROUND_TASKS"))) {
+	case "1", "true", "yes", "on":
+		return false
+	}
+	fields := strings.FieldsFunc(command, func(r rune) bool { return strings.ContainsRune(";|&\n", r) })
+	return len(fields) == 0 || strings.TrimSpace(fields[0]) != "sleep"
+}
+
+func (r *runTasks) runForeground(ctx context.Context, command, description string, timeout time.Duration) (model.ToolOutput, error) {
+	task, err := r.start(command, description, 0)
+	if err != nil {
+		return model.ToolOutput{}, err
+	}
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	var waitErr error
+	select {
+	case <-task.done:
+	case <-ctx.Done():
+		waitErr = ctx.Err()
+	case <-timer.C:
+		if r.promote(ctx, task) {
+			data := map[string]any{"stdout": "", "stderr": "", "interrupted": false, "backgroundTaskId": task.id}
+			return model.ToolOutput{Text: "Command reached the foreground timeout and is still running in background task: " + task.id, Data: data}, nil
+		}
+		select {
+		case <-task.done:
+		default:
+			waitErr = context.DeadlineExceeded
+			if ctx.Err() != nil {
+				waitErr = ctx.Err()
+			}
+		}
+	}
+	if waitErr != nil {
+		task.cancel()
+		<-task.done
+	}
+	data := map[string]any{"stdout": task.stdout.String(), "stderr": task.stderr.String(), "interrupted": waitErr != nil || task.status == "killed"}
+	return model.ToolOutput{Text: task.output.String(), OutputFile: task.output.OutputPath(), Data: data}, errors.Join(task.err, waitErr)
+}
+
+func (r *runTasks) promote(ctx context.Context, task *backgroundTask) bool {
+	r.mu.Lock()
+	if r.closed || r.ctx.Err() != nil || ctx.Err() != nil || r.active >= maxActiveBackgroundTasks {
+		r.mu.Unlock()
+		return false
+	}
+	select {
+	case <-task.done:
+		r.mu.Unlock()
+		return false
+	default:
+	}
+	r.tasks[task.id] = task
+	r.active++
+	r.mu.Unlock()
+	if r.taskChanged != nil {
+		r.taskChanged()
+	}
+	return true
+}
+
+// A zero timeout starts an unpublished foreground task eligible for promotion.
 func (r *runTasks) start(command, description string, timeout time.Duration) (*backgroundTask, error) {
 	r.mu.Lock()
 	notify := false
@@ -218,20 +290,26 @@ func (r *runTasks) start(command, description string, timeout time.Duration) (*b
 	if err := r.ctx.Err(); err != nil {
 		return nil, err
 	}
-	if r.active >= maxActiveBackgroundTasks {
+	if timeout > 0 && r.active >= maxActiveBackgroundTasks {
 		return nil, errors.New("this task owner has reached its 64 active background task limit")
 	}
 	token := make([]byte, 12)
 	if _, err := rand.Read(token); err != nil {
 		return nil, err
 	}
-	taskCtx, cancel := context.WithTimeout(r.ctx, timeout)
+	var taskCtx context.Context
+	var cancel context.CancelFunc
+	if timeout > 0 {
+		taskCtx, cancel = context.WithTimeout(r.ctx, timeout)
+	} else {
+		taskCtx, cancel = context.WithCancel(r.ctx)
+	}
 	cmd, err := newShellCommand(taskCtx, r.cwd, "bash", command, r.env)
 	if err != nil {
 		cancel()
 		return nil, err
 	}
-	task := &backgroundTask{id: "task_" + hex.EncodeToString(token), command: command, description: description, cmd: cmd, cancel: cancel, done: make(chan struct{}), status: "running", exitCode: -1}
+	task := &backgroundTask{id: "task_" + hex.EncodeToString(token), command: command, description: description, cancel: cancel, done: make(chan struct{}), status: "running", exitCode: -1}
 	task.output.openOutput = r.openOutput
 	cmd.Stdout = io.MultiWriter(&task.output, &task.stdout)
 	cmd.Stderr = io.MultiWriter(&task.output, &task.stderr)
@@ -240,16 +318,18 @@ func (r *runTasks) start(command, description string, timeout time.Duration) (*b
 		return nil, err
 	}
 	task.startedAt = time.Now()
-	r.tasks[task.id] = task
-	notify = true
-	r.active++
+	if timeout > 0 {
+		r.tasks[task.id] = task
+		notify = true
+		r.active++
+	}
 	r.wg.Add(1)
 	go func() {
 		defer r.wg.Done()
-		defer close(task.done)
 		defer cancel()
 		err := cmd.Wait()
 		err = errors.Join(err, task.output.Close())
+		r.mu.Lock()
 		task.mu.Lock()
 		task.finishedAt = time.Now()
 		task.exitCode = cmd.ProcessState.ExitCode()
@@ -264,15 +344,18 @@ func (r *runTasks) start(command, description string, timeout time.Duration) (*b
 			task.status = "completed"
 		}
 		task.mu.Unlock()
-		r.mu.Lock()
-		r.active--
-		r.completed = append(r.completed, task.id)
-		if len(r.completed) > maxCompletedBackgroundTasks {
-			delete(r.tasks, r.completed[0])
-			r.completed = r.completed[1:]
+		_, published := r.tasks[task.id]
+		if published {
+			r.active--
+			r.completed = append(r.completed, task.id)
+			if len(r.completed) > maxCompletedBackgroundTasks {
+				delete(r.tasks, r.completed[0])
+				r.completed = r.completed[1:]
+			}
 		}
+		close(task.done)
 		r.mu.Unlock()
-		if r.taskChanged != nil {
+		if published && r.taskChanged != nil {
 			r.taskChanged()
 		}
 	}()

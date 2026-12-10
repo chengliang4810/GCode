@@ -157,7 +157,8 @@ JSON 仍使用临时文件与原子替换；Windows 有界重试不会先删除�
   供应商或云服务凭据。需要凭据的 MCP 在其 `Env` 中显式配置；Bash 的会话环境
   继续使用上述受管文件，不增加隐式继承回退。
   动态上下文和 Hook 可明确选择 PowerShell，原生交互式终端的 shell 配置独立。
-- `Bash.run_in_background` 启动宿主会话拥有的任务；模型回合结束或远程客户端断开
+- 前台 Bash 默认等待 120 秒，可用 `timeout` 指定等待时限。到时仍未结束的命令自动交给宿主会话继续执行，工具返回后台任务 ID。首段恰为 `sleep` 的命令、后台任务已满或宿主设置了 `GCODE_DISABLE_AUTO_BACKGROUND_TASKS=1` 时，超时会终止命令。
+- `Bash.run_in_background` 启动宿主会话拥有的任务，`timeout` 仍限制这类任务的执行时间；模型回合结束或远程客户端断开
   不终止已接受的后台命令。`TaskOutput` 按 ID 读取并可限时等待，`TaskStop` 只停止
   本会话拥有的命令或子 Agent；宿主关闭清理自有进程。任务不是 OS 沙箱，
   仍使用宿主用户权限。`dangerouslyDisableSandbox=true` 目前明确报不支持。

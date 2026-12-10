@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -87,6 +88,42 @@ func TestBackgroundTaskRunsAndCanBeRetrieved(t *testing.T) {
 	task := data["task"].(map[string]any)
 	if data["retrieval_status"] != "success" || task["status"] != "completed" || task["exit_code"] != 0 || !strings.Contains(task["output"].(string), "background result") {
 		t.Fatalf("bad task result: %s", result.Text)
+	}
+}
+
+func TestBashAutomaticallyContinuesAfterForegroundTimeout(t *testing.T) {
+	t.Setenv("GCODE_DISABLE_AUTO_BACKGROUND_TASKS", "")
+	root := t.TempDir()
+	tools, cleanup, tasks := RunToolSetWithTasks(t.Context(), root)
+	defer cleanup()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	out, err := ownedTool(t, tools, "Bash").Execute(ctx, "", json.RawMessage(`{"description":"Wait for a file","command":"printf 'before '; while [[ ! -f release ]]; do sleep 0.05; done; printf after","timeout":50}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, _ := out.Data.(map[string]any)["backgroundTaskId"].(string)
+	if got := tasks.List(); id == "" || len(got) != 1 || got[0].ID != id || got[0].Status != "running" {
+		t.Fatalf("missing running task %q: %+v", id, got)
+	}
+	cancel()
+	if err := os.WriteFile(filepath.Join(root, "release"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	result := executeOwned(t, ownedTool(t, tools, "TaskOutput"), map[string]any{"task_id": id, "timeout": 10000})
+	task := result.Data.(map[string]any)["task"].(map[string]any)
+	if task["status"] != "completed" || task["output"] != "before after" {
+		t.Fatalf("unexpected task result: %s", result.Text)
+	}
+}
+
+func TestBashForegroundTimeoutWithAutomaticBackgroundDisabled(t *testing.T) {
+	t.Setenv("GCODE_DISABLE_AUTO_BACKGROUND_TASKS", "1")
+	tools, cleanup, tasks := RunToolSetWithTasks(t.Context(), t.TempDir())
+	defer cleanup()
+	_, err := ownedTool(t, tools, "Bash").Execute(t.Context(), "", json.RawMessage(`{"description":"Wait","command":"sleep 30","timeout":50}`))
+	if !errors.Is(err, context.DeadlineExceeded) || len(tasks.List()) != 0 {
+		t.Fatalf("expected a foreground timeout with no background task, got %v", err)
 	}
 }
 
