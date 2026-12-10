@@ -89,6 +89,8 @@ jobs:
           go test ./internal/agent ./internal/engine ./internal/workbench ./scripts/plugin-acceptance/acceptance
           -run 'Test(HookProcessReceivesTypedEnvironmentWithoutJSONLeak|ReadImagesReachEveryProtocolAndSurviveRestart|TabTooltipUsesDetachedSystemFontAndSnappedLineBox|ArtifactDigest)'
           -count=1 -timeout 2m
+      - name: Mobile frame timing
+        run: go test ./mobile -run '^TestPhoneFrameWorkFitsOneFrame$' -count=1
       - name: Race checks
         env:
           CGO_ENABLED: "1"
