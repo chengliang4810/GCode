@@ -100,6 +100,7 @@ func CloneSnapshot(v Snapshot) Snapshot {
 	v.Settings.Subagents = CloneSubagentProfiles(v.Settings.Subagents)
 	v.Settings.Hooks = CloneHookRules(v.Settings.Hooks)
 	v.Settings.ModelPicker.Options = maps.Clone(v.Settings.ModelPicker.Options)
+	v.Settings.PromptOptimizer.Presets = slices.Clone(v.Settings.PromptOptimizer.Presets)
 	v.Settings.ModelPicker.Selections = maps.Clone(v.Settings.ModelPicker.Selections)
 	v.Files = slices.Clone(v.Files)
 	v.Changes = slices.Clone(v.Changes)

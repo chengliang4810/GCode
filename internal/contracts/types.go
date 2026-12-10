@@ -437,6 +437,7 @@ type AgentIslandSettings struct {
 }
 
 type Settings struct {
+	PromptOptimizer PromptOptimizerSettings `json:"promptOptimizer"`
 	MenuBar         bool                    `json:"menuBar"`
 	Island          AgentIslandSettings     `json:"island"`
 	AgentIsland     bool                    `json:"agentIsland"`
@@ -549,10 +550,12 @@ type WebSearchSettings struct {
 }
 
 type GeneralSettings struct {
-	WorktreeBranchPrefix  string `json:"worktreeBranchPrefix,omitempty"`
-	AutoArchiveAfter      string `json:"autoArchiveAfter,omitempty"`
-	CallTrajectoryEnabled bool   `json:"callTrajectoryEnabled"`
-	RecordModelWire       bool   `json:"recordModelWire"`
+	PromptPrediction      bool           `json:"promptPrediction"`
+	PredictionModel       ModelSelection `json:"predictionModel"`
+	WorktreeBranchPrefix  string         `json:"worktreeBranchPrefix,omitempty"`
+	AutoArchiveAfter      string         `json:"autoArchiveAfter,omitempty"`
+	CallTrajectoryEnabled bool           `json:"callTrajectoryEnabled"`
+	RecordModelWire       bool           `json:"recordModelWire"`
 	// HierarchicalContext enables session-local, recoverable context folding.
 	HierarchicalContext bool              `json:"hierarchicalContext"`
 	WebSearch           WebSearchSettings `json:"webSearch"`

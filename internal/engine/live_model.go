@@ -167,12 +167,15 @@ func (m sessionModel) Stream(ctx context.Context, request model.Request, emit fu
 func (m sessionModel) streamTarget(ctx context.Context, request model.Request, emit func(model.Delta) error, t routeTarget) (model.Result, error) {
 	e := m.core
 	e.mu.Lock()
-	index := e.sessionIndex(m.sessionID)
-	if index < 0 {
-		e.mu.Unlock()
-		return model.Result{}, errors.New("session not found")
+	var session contracts.Session
+	if m.sessionID != "" {
+		index := e.sessionIndex(m.sessionID)
+		if index < 0 {
+			e.mu.Unlock()
+			return model.Result{}, errors.New("session not found")
+		}
+		session = e.state.Sessions[index]
 	}
-	session := e.state.Sessions[index]
 	session.ModelID, session.ReasoningLevel = t.key(), model.ReasoningLabel(t.effort)
 	provider, selected, effort := t.provider, t.model, t.effort
 	if plan := m.run.route; plan != nil {
@@ -184,7 +187,7 @@ func (m sessionModel) streamTarget(ctx context.Context, request model.Request, e
 		e.mu.Unlock()
 		return model.Result{}, err
 	}
-	gateway.SingleAttempt = m.run.route != nil
+	gateway.SingleAttempt = m.run.route != nil || m.source == string(contracts.PredictNextPrompt)
 	source := "main"
 	if m.run.subagent != nil {
 		source = "subagent"
@@ -196,7 +199,7 @@ func (m sessionModel) streamTarget(ctx context.Context, request model.Request, e
 	if m.source != "" {
 		source = m.source
 	}
-	if e.state.Settings.General.CallTrajectoryEnabled {
+	if session.ID != "" && e.state.Settings.General.CallTrajectoryEnabled {
 		gateway.Observe = e.trajectoryRecorder(session, m.run.id, source)
 	}
 	if m.trackReply && emit != nil {

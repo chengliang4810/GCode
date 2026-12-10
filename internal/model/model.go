@@ -313,6 +313,10 @@ type Request struct {
 	History      []Message
 	Tools        []Tool
 	Effort       string
+	// MaxOutputTokens can further restrict the configured model limit for one request.
+	MaxOutputTokens int
+	// Temperature is optional. Reasoning models keep their own sampling defaults.
+	Temperature *float64
 	// RequiredTool requests exactly one call to the named tool. An empty
 	// name leaves ordinary tool selection and parallelism to the model.
 	RequiredTool string

@@ -145,6 +145,7 @@ var RouteScopes = map[string]Scope{
 	"GET /v1/state/{domain}":             ScopeRead,
 	"GET /v1/events":                     ScopeRead,
 	"POST /v1/commands":                  ScopeControl,
+	"POST " + assistancePath:             ScopeControl,
 	"POST /v1/directories":               ScopeRead,
 	"POST /v1/directory-locations":       ScopeRead,
 	"POST /v1/directory-create":          ScopeControl,

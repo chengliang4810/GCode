@@ -247,12 +247,18 @@ func (g *Gateway) StreamWithAttempts(ctx context.Context, input Request, emit fu
 		input.Effort = target.model.automaticSummaryEffort(input.Effort)
 		target.model.MaxOutput = AutomaticSummaryOutputLimit(target.model.ContextWindow, target.model.MaxOutput)
 	}
+	if n := input.MaxOutputTokens; n > 0 && (target.model.MaxOutput == 0 || target.model.MaxOutput > n) {
+		target.model.MaxOutput = n
+	}
 	payload, err := g.adapter.encode(input, target)
 	if err != nil {
 		if g.SingleAttempt {
 			return Result{}, &RouteAttemptError{Err: err}
 		}
 		return Result{}, err
+	}
+	if input.Temperature != nil && len(target.model.ReasoningLevels) == 0 {
+		payload["temperature"] = *input.Temperature
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {

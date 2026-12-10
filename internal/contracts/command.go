@@ -45,6 +45,7 @@ func (c Command) Clone() Command {
 		v.Subagents = CloneSubagentProfiles(v.Subagents)
 		v.Hooks = CloneHookRules(v.Hooks)
 		v.ModelPicker.Options = maps.Clone(v.ModelPicker.Options)
+		v.PromptOptimizer.Presets = slices.Clone(v.PromptOptimizer.Presets)
 		v.ModelPicker.Selections = maps.Clone(v.ModelPicker.Selections)
 		c.Settings = &v
 	}

@@ -136,6 +136,7 @@ type Engine struct {
 	runs               map[string]*activeRun
 	taskModels         map[string]taskModel
 	naming             map[string]*namingRun
+	predictionCooldown map[string]time.Time
 	gitOperations      map[string]context.CancelFunc
 	checkoutProjects   map[string]int
 	checkoutRequests   map[string]bool
