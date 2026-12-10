@@ -623,6 +623,11 @@ func (a *App) generalSettings(c *ui.Context) {
 		})
 	})
 	a.predictionSettings(c)
+	a.settingsCard(c, func() {
+		a.settingsRow(c, "Optimize prompt", "", func() {
+			textButton(c.Key("prompt-optimizer-settings"), tr(c, "Configure")).OnClick(a.showOptimizerSettings)
+		})
+	})
 }
 
 func (a *App) appearanceSettings(c *ui.Context) {

@@ -104,6 +104,9 @@ func (a *App) newConversation() {
 		discarded = append(discarded, a.attachments...)
 	}
 	a.draftEpoch++
+	if a.rewrite != nil && a.rewrite.side == nil {
+		a.cancelRewrite()
+	}
 	a.pendingNew = false
 	a.pendingNewRequestID = ""
 	delete(a.pendingSends, "")

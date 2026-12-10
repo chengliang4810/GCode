@@ -229,6 +229,7 @@ func (a *App) nativeComposerSurface(c *ui.Context, p composerSurfaceProps) {
 			attach.Children(func() { icon(c, "paperclip", 18) }).OnClick(p.onChooseAttach)
 			ui.Row(c.Key("controls")).Bind(&layout.controls).Absolute().Right(inset + 28 + 8).Bottom(actionBottom).Height(controlHeight).MinWidth(0).MaxWidth(width * .45).Gap(4).AlignItems(ui.Center).Children(func() {
 				p.controls.modelTrigger(c)
+				a.optimizeButton(c, p)
 				p.controls.reasoningTrigger(c)
 			})
 			c.Key(p.keyPrefix + "send")

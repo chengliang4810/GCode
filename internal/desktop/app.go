@@ -28,6 +28,8 @@ import (
 
 type App struct {
 	predictions                                        map[string]*promptPrediction
+	rewrite                                            *promptRewrite
+	optimizerPrefs                                     optimizerPreferences
 	island                                             agentIslandState
 	automationUI                                       automationPageState
 	sessionInfoProjection                              sessionInfoProjection
@@ -1099,6 +1101,9 @@ func (a *App) setSelectedSession(id string, preserveWorkspace bool) {
 		}
 		return
 	}
+	if a.rewrite != nil && a.rewrite.side == nil {
+		a.cancelRewrite()
+	}
 	if a.sessionID == "" || a.hasSession(a.sessionID) {
 		a.storeSessionView()
 	}
@@ -1366,6 +1371,8 @@ func (a *App) View(c *ui.Context) {
 	a.teamResolveDialog(c)
 	a.toastView(c)
 	a.userMessageEditDialog(c)
+	a.rewriteDialog(c)
+	a.optimizerSettingsDialog(c)
 	a.flushPaneSave(c)
 }
 
@@ -1532,6 +1539,9 @@ func (a *App) send(text string) bool {
 		return false
 	}
 	a.clearPrediction(a.sessionID)
+	if a.rewrite != nil && a.rewrite.side == nil {
+		a.cancelRewrite()
+	}
 	cmd := contracts.Command{Kind: "message.send", ProjectID: a.projectID, Send: &contracts.SendRequest{SessionID: a.sessionID, Text: text, ModelID: a.modelID, ReasoningLevel: a.reasoning, DeviceID: a.deviceID, Branch: a.branch, Attachments: append([]contracts.Attachment(nil), a.attachments...)}}
 	cmd.Send.Annotations = append([]contracts.Annotation(nil), a.annotations...)
 	cmd.Send.RequestID = "primary:" + rand.Text()

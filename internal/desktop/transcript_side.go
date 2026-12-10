@@ -42,6 +42,9 @@ func (a *App) sideComposer(sessionID string) *sideComposerState {
 }
 
 func (a *App) dismissSideComposer(id string) {
+	if a.rewrite != nil && a.rewrite.side != nil && a.rewrite.sessionID == id {
+		a.cancelRewrite()
+	}
 	if state := a.sideComposers[id]; state != nil {
 		state.modelMenu = false
 		state.effortMenu = false
@@ -92,6 +95,9 @@ func (a *App) sendSideMessage(session contracts.Session, state *sideComposerStat
 	}
 	id := "side:" + rand.Text()
 	a.clearPrediction(session.ID)
+	if a.rewrite != nil && a.rewrite.side == state {
+		a.cancelRewrite()
+	}
 	busy := session.Status == contracts.Working || session.Status == contracts.AwaitingInput
 	delivery := ""
 	if busy && a.activeTurnSend() == "steer" {
