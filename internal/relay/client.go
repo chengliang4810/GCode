@@ -96,6 +96,11 @@ func DialHost(ctx context.Context, baseURL string, identity remote.HostIdentity,
 }
 
 func (c *Conn) proveHost(ctx context.Context, identity remote.HostIdentity, grants []remote.RelayGrant) error {
+	// Registration reads a challenge and a ready frame from the relay. The
+	// socket deadline bounds a stuck relay, while this hook makes caller
+	// cancellation immediate instead of waiting for the five-second deadline.
+	stop := context.AfterFunc(ctx, func() { _ = c.ws.Close() })
+	defer stop()
 	deadline := time.Now().Add(registrationTimeout)
 	if earlier, ok := ctx.Deadline(); ok && earlier.Before(deadline) {
 		deadline = earlier
@@ -104,6 +109,9 @@ func (c *Conn) proveHost(ctx context.Context, identity remote.HostIdentity, gran
 	defer c.SetReadDeadline(time.Time{})
 	var challenge []byte
 	if err := readRegistration(c.ws, &challenge); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
 		return fmt.Errorf("read relay challenge: %w", err)
 	}
 	if len(challenge) != 32 {
@@ -114,14 +122,23 @@ func (c *Conn) proveHost(ctx context.Context, identity remote.HostIdentity, gran
 		return err
 	}
 	if err := writeRegistration(c.ws, hostProof{PublicKey: identity.PublicKey(), Signature: signature, Grants: grants}); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
 		return err
 	}
 	var result controlFrame
 	if err := readRegistration(c.ws, &result); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
 		return fmt.Errorf("relay registration failed: %w", err)
 	}
 	if result.Type != controlReady {
 		return errors.New("relay did not confirm registration")
+	}
+	if !stop() {
+		return ctx.Err()
 	}
 	return nil
 }
