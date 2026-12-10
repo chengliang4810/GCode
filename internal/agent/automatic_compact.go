@@ -40,7 +40,15 @@ func automaticCompact(ctx context.Context, client Model, req model.Request, memo
 	}
 	var summary string
 	if view == nil {
-		fold, digest, err := planAutomaticFold(ctx, req.History, memory, target, size)
+		fold, digest, err := planAutomaticFold(ctx, req.History, memory, target, size, overflow)
+		if err == nil && overflow {
+			// The provider has rejected the original request. Try a smaller
+			// request even when the local estimate cannot meet the soft target.
+			floor := size(fold.withSummary(""))
+			if floor >= target {
+				target = size(req.History) - 1
+			}
+		}
 		if err != nil {
 			return nil, state, "", err
 		}
@@ -107,7 +115,7 @@ func summarizeTranscript(ctx context.Context, client Model, digest, effort strin
 	return summary, nil
 }
 
-func planAutomaticFold(ctx context.Context, h []model.Message, memory *ContextMemory, target int, size func([]model.Message) int) (contextFold, string, error) {
+func planAutomaticFold(ctx context.Context, h []model.Message, memory *ContextMemory, target int, size func([]model.Message) int, overflow bool) (contextFold, string, error) {
 	limit := foldableEnd(h)
 	latest := latestContextInput(h)
 	previous := -1
@@ -121,6 +129,7 @@ func planAutomaticFold(ctx context.Context, h []model.Message, memory *ContextMe
 	var best contextFold
 	var digest string
 	minimum := size(h)
+	var smallest contextFold
 	// Prefer to keep two complete user turns. Only consider a wider range
 	// when even a very short summary of the earlier range could not fit.
 	for start < limit {
@@ -151,7 +160,9 @@ func planAutomaticFold(ctx context.Context, h []model.Message, memory *ContextMe
 				lastCut = cut
 				fold := prepareContextFold(h, memory, start, cut)
 				floor := size(fold.withSummary(""))
-				minimum = min(minimum, floor)
+				if floor < minimum {
+					minimum, smallest = floor, fold
+				}
 				if floor >= target {
 					continue
 				}
@@ -169,6 +180,9 @@ func planAutomaticFold(ctx context.Context, h []model.Message, memory *ContextMe
 			}
 		}
 		start = end
+	}
+	if overflow && smallest.view != nil {
+		return smallest, compactTranscript(smallest.originals), nil
 	}
 	return contextFold{}, "", fmt.Errorf("cannot reach the model budget: protected context needs at least %d tokens (target %d); reduce the input or choose a larger context window", minimum, target)
 }

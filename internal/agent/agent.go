@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"gcode/internal/contracts"
@@ -262,7 +263,8 @@ func Run(ctx context.Context, options Options) (runErr error) {
 		return admissionErr
 	}
 	stopContinuations := 0
-	recoverOverflow, triedOverflow := false, false
+	var overflowErr error
+	triedOverflow := false
 	todoClosures := 0
 	if len(options.ResumeCalls) > 0 {
 		if err := executeTools(ctx, options, tools, options.ResumeCalls, record); err != nil {
@@ -313,27 +315,27 @@ func Run(ctx context.Context, options Options) (runErr error) {
 			options.VerifyPriorUsage = nil
 		}
 		pressure, source := measureContext(request, limits)
-		if (options.ReplaceContext != nil || options.Memory != nil && options.ReplaceMemory != nil) && len(request.History) >= minimumCompactMessages &&
-			limits.Window > 0 && (recoverOverflow || pressure >= compactThreshold(limits)) {
+		canCompact := limits.Window > 0 && len(request.History) >= minimumCompactMessages &&
+			(options.Memory != nil && options.ReplaceMemory != nil || options.Memory == nil && options.ReplaceContext != nil)
+		if canCompact && (overflowErr != nil || pressure >= compactThreshold(limits)) {
 			before, err := applyHook(HookInput{Event: contracts.HookPreCompact, Trigger: "auto"})
 			if err != nil {
 				return err
 			}
 			if !before.Deny {
-				if err := options.Emit(Event{Kind: "context.compacting", Text: fmt.Sprintf("usage=%d threshold=%d source=%s provider_overflow=%t", pressure, compactThreshold(limits), source, recoverOverflow)}); err != nil {
+				if err := options.Emit(Event{Kind: "context.compacting", Text: fmt.Sprintf("usage=%d threshold=%d source=%s provider_overflow=%t", pressure, compactThreshold(limits), source, overflowErr != nil)}); err != nil {
 					return err
 				}
-				compacted, nextMemory, summary, err := automaticCompact(ctx, options.Model, request, options.Memory, limits, pressure, recoverOverflow)
+				compacted, nextMemory, summary, err := automaticCompact(ctx, options.Model, request, options.Memory, limits, pressure, overflowErr != nil)
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
 				if err != nil {
-					// An estimated pressure target can be stricter than the model window.
-					// Let the goal reach the provider before falling back to its saved context.
-					if recoverOverflow || options.GoalInputID == "" || ctx.Err() != nil {
-						return fmt.Errorf("automatic context compaction: %w", err)
+					slog.Warn("automatic context compaction failed", "error", err, "provider_overflow", overflowErr != nil)
+					if overflowErr != nil {
+						return errors.Join(overflowErr, fmt.Errorf("automatic context compaction: %w", err))
 					}
 				} else {
-					if err := ctx.Err(); err != nil {
-						return err
-					}
 					if options.Memory != nil {
 						if err := options.ReplaceMemory(compacted, nextMemory); err != nil {
 							return err
@@ -361,7 +363,11 @@ func Run(ctx context.Context, options Options) (runErr error) {
 						}
 					}
 				}
+			} else if overflowErr != nil {
+				return overflowErr
 			}
+		} else if overflowErr != nil {
+			return overflowErr
 		}
 		if request.ContextChange == "" && needsCompactionBaseline(request.History) {
 			request.ContextChange = "compacted"
@@ -388,7 +394,7 @@ func Run(ctx context.Context, options Options) (runErr error) {
 			}
 		}
 		startEvent := "message.start"
-		if recoverOverflow {
+		if overflowErr != nil {
 			startEvent = "message.retry"
 		}
 		if err := options.Emit(Event{Kind: startEvent}); err != nil {
@@ -396,8 +402,8 @@ func Run(ctx context.Context, options Options) (runErr error) {
 		}
 		result, err := streamResponse(ctx, options, request)
 		if err != nil {
-			if !triedOverflow && model.IsContextOverflow(err) && limits.Window > 0 && len(request.History) >= minimumCompactMessages && (options.ReplaceContext != nil || options.Memory != nil) {
-				recoverOverflow, triedOverflow = true, true
+			if !triedOverflow && canCompact && model.IsContextOverflow(err) {
+				overflowErr, triedOverflow = err, true
 				continue
 			}
 			if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
@@ -417,7 +423,7 @@ func Run(ctx context.Context, options Options) (runErr error) {
 			HistoryHash:  historyHash(append(request.History[:len(request.History):len(request.History)], result.Message)),
 			PromptTokens: contextTokens(model.Request{System: request.System, Tools: request.Tools}),
 		}
-		recoverOverflow, triedOverflow = false, false
+		overflowErr, triedOverflow = nil, false
 		if err := record(result.Message); err != nil {
 			return err
 		}
