@@ -80,7 +80,9 @@ pin与五门槛、canonical四目标候选包构建/校验已通过；installer�
 | 中继 | `cmd/gcode-relay` | 公共入口：设备鉴权、字节流隧道、帧计数；契约见 `docs/relay.md` |
 | 手机客户端 | `mobile/` | Go+MyGo 纯远程客户端；`wss://<中继>#<宿主标识>` 走中继，`https://` 是调试直连 |
 
-- **公网现状**：`gcode.yixi.top:27656` 中继在线，宿主以 `--relay` 注册（`hosts:1`）。
+- **公网现状**：`gcode.yixi.top:27656` 中继在线，宿主以 `--relay` 注册。
+  2026-12-10 起中继与同机宿主升级到 `d5ec37be6d80`，三台宿主在线，
+  见 [弱网连接部署](investigations/relay-seamless-2026-12-10/deploy.md)。
   **公网 `27655` 已关闭**（2026-12-01 cutover：宿主只听 `127.0.0.1:27655`，外网连不上，
   中继 `frames` 随真实会话增长），外部客户端一律填 `wss://<中继>#<宿主标识>`；
   三条硬验证的原始输出与回滚脚本见 `docs/investigations/relay-only-2026-12-01/cutover.md`。
