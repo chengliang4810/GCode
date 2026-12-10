@@ -21,7 +21,7 @@ func TestMarkProjectReadSendsOnlyUnreadConversationsInThatProject(t *testing.T) 
 			return
 		}
 		commands <- submission.Command
-		w.WriteHeader(http.StatusNoContent)
+		writeCommandAccepted(w, submission.CommandID)
 	}))
 	defer host.Close()
 	client, err := remote.NewClient(host.URL, strings.Repeat("x", 24))

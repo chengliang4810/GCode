@@ -778,6 +778,36 @@ func TestCommandIdempotencyClientPath(t *testing.T) {
 	}
 }
 
+func TestCommandIdempotencyClientReplayFailureRemainsAnError(t *testing.T) {
+	host := newCommandHost(t)
+	host.core.fail(errors.New("rename rejected"))
+	command := textCommand("via client failure")
+	if err := host.client.ExecuteWithID(t.Context(), "c_client_failure", command); err == nil || !strings.Contains(err.Error(), "rename rejected") {
+		t.Fatalf("first failed command = %v, want the core error", err)
+	}
+	if err := host.client.ExecuteWithID(t.Context(), "c_client_failure", command); err == nil || !strings.Contains(err.Error(), "rename rejected") {
+		t.Fatalf("replayed failed command = %v, want the saved core error", err)
+	}
+	if got := host.core.count(); got != 1 {
+		t.Fatalf("the core executed %d failed commands, want 1", got)
+	}
+}
+
+func TestCommandIdempotencyClientAcceptsLongReplayReceipt(t *testing.T) {
+	host := newCommandHost(t)
+	commandID := strings.Repeat("long-command-id-", 1024)
+	command := textCommand("long client id")
+	if err := host.client.ExecuteWithID(t.Context(), commandID, command); err != nil {
+		t.Fatalf("first long-id command = %v", err)
+	}
+	if err := host.client.ExecuteWithID(t.Context(), commandID, command); err != nil {
+		t.Fatalf("replayed long-id command = %v", err)
+	}
+	if got := host.core.count(); got != 1 {
+		t.Fatalf("the core executed %d long-id commands, want 1", got)
+	}
+}
+
 // TestCommandIdempotencyBudgetMatchesGates keeps the two numbers the ledger hardcodes in
 // step with the machine-readable budget the gate file publishes.
 func TestCommandIdempotencyBudgetMatchesGates(t *testing.T) {

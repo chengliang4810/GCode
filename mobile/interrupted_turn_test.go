@@ -118,8 +118,8 @@ func TestMobileInterruptedMessageEditPreservesDraftAndRetries(t *testing.T) {
 						if !ok {
 							return
 						}
-						if status == http.StatusNoContent {
-							w.WriteHeader(status)
+						if status == http.StatusAccepted {
+							writeCommandAccepted(w, submission.CommandID)
 						} else {
 							http.Error(w, "host rejected replacement", status)
 						}
@@ -210,7 +210,7 @@ func TestMobileInterruptedMessageEditPreservesDraftAndRetries(t *testing.T) {
 				if second := readSend(); second.RequestID != first.RequestID || second.Text != first.Text {
 					t.Fatalf("resending the same edit changed the request: %+v", second)
 				}
-				responses <- http.StatusNoContent
+				responses <- http.StatusAccepted
 				synctest.Wait()
 				tt.Frame()
 				if _, found := tt.AccessByRole(ui.RoleDialog, "Edit message"); found {

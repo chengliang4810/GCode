@@ -138,7 +138,7 @@ func TestMobileNotificationQuestionSendsStructuredAnswer(t *testing.T) {
 			return
 		}
 		received <- submission.Command
-		w.WriteHeader(http.StatusNoContent)
+		writeCommandAccepted(w, submission.CommandID)
 	}))
 	t.Cleanup(host.Close)
 	client, err := remote.NewClient(host.URL, "fake-test-device-placeholder")

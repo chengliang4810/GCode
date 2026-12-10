@@ -123,8 +123,13 @@ func TestConversationBranchSurvivesRefusalAndReusesRequestID(t *testing.T) {
 
 func TestConversationBranchWaitsForMatchingProjection(t *testing.T) {
 	posted := make(chan struct{}, 1)
-	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusAccepted)
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var submission contracts.CommandSubmission
+		if err := json.NewDecoder(r.Body).Decode(&submission); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		writeCommandAccepted(w, submission.CommandID)
 		posted <- struct{}{}
 	}))
 	t.Cleanup(host.Close)

@@ -100,7 +100,7 @@ func TestExistingComposerSendsReasoningUpdateAndFollowsHostProjection(t *testing
 			return
 		}
 		submissions <- body.Command
-		w.WriteHeader(http.StatusNoContent)
+		writeCommandAccepted(w, body.CommandID)
 	}))
 	defer host.Close()
 	client, err := remote.NewClient(host.URL, strings.Repeat("x", 24))

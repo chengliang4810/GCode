@@ -119,19 +119,26 @@ data: {"seq":1841,"rev":902,"kind":"session.updated","domains":["sessions"],"ses
 
 ```
 POST /v1/commands
-{"commandId":"c_01J...","expectedRevision":902,"command":{"kind":"message.send","send":{...}}}
-→ 202 {"commandId":"c_01J...","accepted":true}
+{"commandId":"c_01J...","command":{"kind":"message.send","send":{"sessionId":"s_01J...","text":"继续"}}}
+→ 202 {"commandId":"c_01J...","ok":true}
 ```
 
 - `commandId` 由客户端生成（ULID/随机 16 字节），仅对**变更类**命令必需；只读端点不需要。
-- `expectedRevision` 是可选的整域写入前置条件（§8.2）；**放在外层信封**，
-  不改 `contracts.Command`，本机同进程调用不需要它。
+- 外层信封中的 `expectedRevision` 为 RM5 的整域写入前置条件预留。当前宿主对非零值返回
+  `400 expected-revision-unsupported`。普通消息发送省略此字段。
+- 首次执行成功返回 `202`；业务失败返回 `400` 且 `ok:false`。同一 `commandId`
+  的重放始终返回 `200`，携带首次结果并标记 `replayed:true`，因此客户端必须读取
+  `ok`，不能只按 HTTP 状态判断业务是否成功。
 - 宿主维护 10 分钟 / 256 条的幂等账本：重复 `commandId` 不再执行，返回同一结果。
-- 送达回执是一帧 `patch`，`kind` 为 `command.applied`，`domains` 为空数组，载荷
-  `{commandId, ok, error, revision}`。它在命令**被接受之后、其业务补丁之前**发出；
-  校验失败时 `ok:false` 且不产生业务补丁。桌面本机同进程调用仍是同步返回错误，
-  不需要回执（本机没有网络重试）。
-- 账本只存 `commandId → {revision, ok, error}`，不存命令体，避免把附件或长文本驻留内存。
+  账本先查找当前 `commandId` 再做清理，因此满额时重放最旧的已完成命令仍然
+  是重放；同一 ID 搭配不同命令体仍返回冲突。只有真正的新 ID 才会淘汰最旧的
+  已完成记录，执行中的记录永不淘汰；如果 256 条都在执行中，新 ID 返回
+  `429 command-ledger-full` 并带 `Retry-After: 1`。已完成记录自首次提交起满 10 分钟、
+  被新命令淘汰，或宿主重启后，同一 ID 可能再次执行。
+- 宿主在首次执行返回后发布 `command.applied` 回执，携带 `commandId`、`ok` 和可选的
+  `sessionId`、`error`。客户端通过命令 ID 关联结果，独立处理业务补丁。同 ID 重放直接
+  返回 HTTP 结果。本机桌面通过同进程调用获取执行结果。
+- 每条记录保存命令体摘要、首次提交时间、完成状态和结果，附件和长文本随原请求释放。
 
 ### 4.4 拒绝的替代方案
 
@@ -567,6 +574,8 @@ v2：
 
 ### 8.2 并发写
 
+本节是 RM5 的验收目标。当前宿主行为见 §4.3。[实施进度](requirements-host-mobile.md)
+
 - 会话正文是追加流，两个设备同时发消息不构成冲突：宿主按到达顺序串行执行（现状语义保留）。
 - 宿主配置类写入（`settings.update`、`file.save`、`provider.*`）加**前置修订**：
   命令携带 `expectedRevision`，与当前 `rev` 不符即 `409 stale-revision` + 该域最新补丁。
@@ -885,7 +894,7 @@ D-2=桌面可监听（开关默认关闭）、D-3=取消静态共享 token、D-4
 | 首屏外壳 | 无 | ≤ 16 KiB raw（`contracts.ShellSnapshotBytes`）；`tail` 上限 20，超出即削减并报 `tailTruncated` → 已落地 |
 | 工具输出内联 | 全文（≤ 64 KiB） | ≤ 8 KiB + `outputRef` |
 | 配对 | 无 | 8 字符 / 10 min / 单次 / 5 次失败限流；非 TTY 写 0600 `pairing-code`（路线图 §2 C2） |
-| 幂等账本 | 无 | 256 条 / 10 min |
+| 幂等账本 | 无 | 256 条 / 10 min；仅新 ID 淘汰已完成记录，满额且全在执行中返回 429 |
 | 设备总数 | 无上限 | `maxDevices` = 16（第 17 台 `/v1/pair` → 429） |
 | 每设备流数 | 无上限 | `maxStreamsPerDevice` = 4（第 5 条 → 429） |
 | 单帧解压后 | 无（不压缩） | `decompressedFrameBytes` = 1 MiB（客户端解压前检查，超限断流） |

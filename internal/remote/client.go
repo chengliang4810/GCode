@@ -558,7 +558,7 @@ func (c *Client) Execute(ctx context.Context, command contracts.Command) error {
 // the first result of that id for ten minutes / 256 submissions, so re-issuing
 // the same submission after a timeout cannot produce a second side effect
 // (R14). The delivery receipt arrives on the event stream as a command.applied
-// frame; this call only answers whether the host accepted and ran the command.
+// frame; this call answers whether that first execution succeeded.
 func (c *Client) ExecuteWithID(ctx context.Context, commandID string, command contracts.Command) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -566,7 +566,22 @@ func (c *Client) ExecuteWithID(ctx context.Context, commandID string, command co
 	if err != nil {
 		return err
 	}
-	return response.Body.Close()
+	defer response.Body.Close()
+	var reply commandReply
+	// A commandId is part of the request body budget and can legitimately be
+	// much larger than the usual small response limit. Keep the decoder bounded
+	// by the host's published command budget instead of truncating a valid
+	// replay receipt at 8 KiB.
+	if err := json.NewDecoder(io.LimitReader(response.Body, maxCommandBytes)).Decode(&reply); err != nil {
+		return err
+	}
+	if !reply.OK {
+		if reply.Error != "" {
+			return errors.New(reply.Error)
+		}
+		return errors.New("remote command failed")
+	}
+	return nil
 }
 func (c *Client) ListDirectories(ctx context.Context, request contracts.DirectoryRequest) (contracts.DirectoryListing, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
