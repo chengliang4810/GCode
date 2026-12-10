@@ -126,7 +126,7 @@ func (a *App) teamWorkspaceCommand(c *ui.Context, run contracts.TeamRun, draft *
 			}
 			ui.Row(c).FillWidth().Padding(0, 8).Gap(4).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, tr(c, "Send to")).TextColor(a.palette.Muted).SingleLine()
-				controlTeamRecipient(c.Key("team-direct-to"), recipient).MaxWidthPercent(72).MinWidth(0).Menu(func(menu *ui.Menu) {
+				controlTeamRecipient(c.Key("team-direct-to"), recipient).MaxWidthPercent(72).MinWidth(0).PopoverMenuButton(func(menu *ui.Menu) {
 					if menu.Item(tr(c, "All members")).Checked(draft.directTo == "").Chosen() {
 						draft.directTo = ""
 					}

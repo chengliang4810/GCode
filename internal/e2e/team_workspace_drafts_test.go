@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -17,6 +18,11 @@ import (
 )
 
 func TestDesktopLocalTeamWorkspaceKeepsDraftsPerTeam(t *testing.T) {
+	t.Run("dark-narrow", func(t *testing.T) { testTeamWorkspaceDrafts(t, "dark", "900") })
+	t.Run("light-wide", func(t *testing.T) { testTeamWorkspaceDrafts(t, "light", "1320") })
+}
+
+func testTeamWorkspaceDrafts(t *testing.T, appearance, width string) {
 	binary, artifacts := testPaths(t)
 	held := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -109,7 +115,7 @@ func TestDesktopLocalTeamWorkspaceKeepsDraftsPerTeam(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	app := startApp(t, binary, artifacts, "native", data, "--local", "--appearance", "dark", "--language", "zh-CN", "--width", "900", "--height", "960")
+	app := startApp(t, binary, artifacts, "native", data, "--local", "--appearance", appearance, "--language", "zh-CN", "--width", width, "--height", "960")
 	app.act("back-to-conversations", "press", "")
 	openTeam := func(sessionID string, run contracts.TeamRun) {
 		t.Helper()
@@ -131,86 +137,93 @@ func TestDesktopLocalTeamWorkspaceKeepsDraftsPerTeam(t *testing.T) {
 		}
 	}
 
-	openTeam(firstSession, first)
-	app.act("team-direct-to", "scrollIntoView", "")
-	tree, err := app.client.tree()
-	if err != nil {
-		t.Fatal(err)
-	}
-	direct, err := tree.findKey("team-direct-to")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := app.client.call("input", map[string]any{"events": []map[string]any{
-		{"type": "pointerMove", "x": direct.Bounds.X + direct.Bounds.Width/2, "y": direct.Bounds.Y + direct.Bounds.Height/2},
-		{"type": "pointerDown", "x": direct.Bounds.X + direct.Bounds.Width/2, "y": direct.Bounds.Y + direct.Bounds.Height/2},
-		{"type": "pointerUp", "x": direct.Bounds.X + direct.Bounds.Width/2, "y": direct.Bounds.Y + direct.Bounds.Height/2},
-	}}, nil); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.client.call("idle", map[string]int{"timeout": 500}, nil); err != nil {
-		t.Fatal(err)
-	}
-	tree, err = app.client.tree()
-	if err != nil {
-		t.Fatal(err)
-	}
-	app.capture("team-recipient-choices")
-	var firstRecipient accessNode
-	for _, node := range tree.Nodes {
-		if node.Role == "listItem" && node.Label == first.Members[0].Name {
-			firstRecipient = node
-			break
-		}
-	}
-	if firstRecipient.ID == "" {
-		t.Fatalf("first team's recipient option is not named %q", first.Members[0].Name)
-	}
-	if err := app.client.call("act", map[string]any{"id": firstRecipient.ID, "action": "press"}, nil); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.client.call("idle", map[string]int{"timeout": 500}, nil); err != nil {
-		t.Fatal(err)
-	}
-	tree, err = app.client.tree()
-	if err != nil {
-		t.Fatal(err)
-	}
-	selected, err := tree.findKey("team-direct-to")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if selected.Value != first.Members[0].Name {
-		t.Fatalf("first team's recipient=%q, want the displayed name %q", selected.Value, first.Members[0].Name)
-	}
-	const firstDraft = "Unsent review note for the first team"
-	app.act("team-direct-message", "setValue", firstDraft)
-	app.capture("team-a-draft")
-
-	app.act("workspace-close:team:"+first.ID, "press", "")
-	openTeam(secondSession, second)
-	app.act("team-direct-to", "scrollIntoView", "")
-	app.capture("team-b-form")
 	checkForm := func(recipient, draft string) error {
 		tree, err := app.client.tree()
 		if err != nil {
 			return err
 		}
-		for key, expected := range map[string]string{"team-direct-to": recipient, "team-direct-message": draft} {
-			node, err := tree.findKey(key)
-			if err != nil {
-				return err
-			}
-			if node.Value != expected {
-				return fmt.Errorf("%s = %q, want %q", key, node.Value, expected)
-			}
+		target, err := tree.findKey("team-direct-to")
+		if err != nil {
+			return err
+		}
+		message, err := tree.findKey("team-direct-message")
+		if err != nil {
+			return err
+		}
+		if target.Label != recipient || message.Value != draft {
+			return fmt.Errorf("recipient %q, draft %q; want %q, %q", target.Label, message.Value, recipient, draft)
 		}
 		return nil
 	}
+	openTeam(firstSession, first)
+	app.act("team-direct-to", "focus", "")
+	app.act("team-direct-to", "press", "")
+	recipientMenuKey := fmt.Sprintf("{%s}", first.Members[0].ID)
+	app.await("the first team recipient menu opens", func() error {
+		tree, err := app.client.tree()
+		if err != nil {
+			return err
+		}
+		trigger, err := tree.findKey("team-direct-to")
+		if err != nil {
+			return err
+		}
+		if !slices.Contains(trigger.States, "expanded") {
+			return fmt.Errorf("recipient menu is not expanded")
+		}
+		item, err := tree.findKey(recipientMenuKey)
+		if err != nil {
+			return err
+		}
+		if item.Role != "menuItemCheckBox" || item.Label != first.Members[0].Name || !slices.Contains(item.Actions, "press") {
+			return fmt.Errorf("unexpected recipient menu item: label=%q role=%q actions=%v", item.Label, item.Role, item.Actions)
+		}
+		if item.Bounds.Width <= 0 || item.Bounds.Height <= 0 {
+			return fmt.Errorf("recipient menu item %q has empty bounds: %+v", first.Members[0].Name, item.Bounds)
+		}
+		return nil
+	})
+	app.capture("team-recipient-choices")
+	pressKey := func(key string) {
+		t.Helper()
+		if err := app.client.call("input", map[string]any{"events": []map[string]string{{"type": "key", "key": key}}}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pressKey("Escape")
+	app.await("Escape returns focus to the recipient button", func() error {
+		tree, err := app.client.tree()
+		if err != nil {
+			return err
+		}
+		trigger, err := tree.findKey("team-direct-to")
+		if err != nil {
+			return err
+		}
+		if slices.Contains(trigger.States, "expanded") || tree.Focus != trigger.ID {
+			return fmt.Errorf("recipient menu states %v, focus %q, expected %q", trigger.States, tree.Focus, trigger.ID)
+		}
+		return nil
+	})
+	pressKey("Enter")
+	app.waitKey(recipientMenuKey)
+	app.act(recipientMenuKey, "press", "")
+	app.await("the first team recipient is selected", func() error {
+		return checkForm(first.Members[0].Name, "")
+	})
+	const firstDraft = "Unsent review note for the first team"
+	app.act("team-direct-message", "setValue", firstDraft)
+	app.await("the first team has the selected recipient and draft", func() error {
+		return checkForm(first.Members[0].Name, firstDraft)
+	})
+	app.capture("team-a-draft")
+
+	app.act("workspace-close:team:"+first.ID, "press", "")
+	openTeam(secondSession, second)
+	app.capture("team-b-form")
 	app.await("the second team opens with a separate form", func() error { return checkForm("所有成员", "") })
 
 	app.act("team-direct-message", "setValue", "Send to the second team")
-	app.act("team-direct-send", "scrollIntoView", "")
 	app.act("team-direct-send", "press", "")
 	app.await("the second team receives the new message", func() error {
 		tree, err := app.client.tree()
@@ -227,7 +240,6 @@ func TestDesktopLocalTeamWorkspaceKeepsDraftsPerTeam(t *testing.T) {
 	app.capture("team-b-message-sent")
 	app.act("workspace-close:team:"+second.ID, "press", "")
 	openTeam(firstSession, first)
-	app.act("team-direct-to", "scrollIntoView", "")
 	app.await("returning to the first team restores its unsent note and recipient", func() error {
 		return checkForm(first.Members[0].Name, firstDraft)
 	})
