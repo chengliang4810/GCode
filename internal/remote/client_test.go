@@ -5,10 +5,106 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
 )
+
+type pairingTokenTransport struct {
+	pairStarted chan struct{}
+	releasePair chan struct{}
+	startedOnce sync.Once
+	mu          sync.Mutex
+	authority   string
+}
+
+func (t *pairingTokenTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	if request.URL.Path == "/v1/pair" {
+		t.startedOnce.Do(func() { close(t.pairStarted) })
+		<-t.releasePair
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     make(http.Header),
+			Body:       io.NopCloser(strings.NewReader(`{"device":{"id":"dev_pair"},"token":"pair-token-012345678901234567890"}`)),
+			Request:    request,
+		}, nil
+	}
+	t.mu.Lock()
+	t.authority = request.Header.Get("Authorization")
+	t.mu.Unlock()
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     make(http.Header),
+		Body:       io.NopCloser(strings.NewReader(`{"ok":true}`)),
+		Request:    request,
+	}, nil
+}
+
+func TestPairAndTokenReadsAreConcurrentSafe(t *testing.T) {
+	client, err := NewPairingClient("http://127.0.0.1:27655")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	transport := &pairingTokenTransport{
+		pairStarted: make(chan struct{}),
+		releasePair: make(chan struct{}),
+	}
+	client.http.Transport = transport
+	pairResult := make(chan error, 1)
+	go func() {
+		_, err := client.Pair(context.Background(), "PAIRCODE", "phone")
+		pairResult <- err
+	}()
+	<-transport.pairStarted
+
+	const readers = 8
+	startReaders := make(chan struct{})
+	readersReady := make(chan struct{}, readers)
+	stopReaders := make(chan struct{})
+	var waiting sync.WaitGroup
+	for range readers {
+		waiting.Add(1)
+		go func() {
+			defer waiting.Done()
+			readersReady <- struct{}{}
+			<-startReaders
+			for {
+				select {
+				case <-stopReaders:
+					return
+				default:
+					_ = client.DeviceToken()
+				}
+			}
+		}()
+	}
+	for range readers {
+		<-readersReady
+	}
+	close(startReaders)
+	close(transport.releasePair)
+	if err := <-pairResult; err != nil {
+		t.Fatal(err)
+	}
+	close(stopReaders)
+	waiting.Wait()
+
+	const wantToken = "pair-token-012345678901234567890"
+	if got := client.DeviceToken(); got != wantToken {
+		t.Fatalf("paired token = %q, want %q", got, wantToken)
+	}
+	if err := client.CheckHealth(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	transport.mu.Lock()
+	authority := transport.authority
+	transport.mu.Unlock()
+	if authority != "Bearer "+wantToken {
+		t.Fatalf("request authorization = %q, want paired token", authority)
+	}
+}
 
 func TestClientRejectsPlaintextRemoteHosts(t *testing.T) {
 	t.Parallel()

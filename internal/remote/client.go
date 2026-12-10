@@ -30,6 +30,7 @@ type Client struct {
 	http       *http.Client
 	done       chan struct{}
 	once       sync.Once
+	tokenMu    sync.RWMutex
 	// local is the client's own mirror of the host state: the last complete
 	// snapshot plus every patch applied since. The host still owns the truth;
 	// the mirror exists so a subscriber reads typed state instead of replaying
@@ -164,7 +165,11 @@ func NewPairingClientVia(address string, dial DialFunc) (*Client, error) {
 
 // DeviceToken returns the credential the client presents. It is the one value a
 // desktop has to persist after pairing, so it is explicit rather than implicit.
-func (c *Client) DeviceToken() string { return c.token }
+func (c *Client) DeviceToken() string {
+	c.tokenMu.RLock()
+	defer c.tokenMu.RUnlock()
+	return c.token
+}
 
 // Identity reads the stable, public name of the host this client reaches.
 func (c *Client) Identity(ctx context.Context) (HostIdentity, error) {
@@ -254,7 +259,7 @@ func (c *Client) send(request *http.Request) (*http.Response, error) {
 }
 
 func (c *Client) sendAcceptingStatus(request *http.Request, extraStatus int) (*http.Response, error) {
-	request.Header.Set("Authorization", "Bearer "+c.token)
+	request.Header.Set("Authorization", "Bearer "+c.DeviceToken())
 	request.Header.Set("User-Agent", appinfo.UserAgent)
 	response, err := c.http.Do(request)
 	if err != nil {
@@ -298,8 +303,8 @@ func shellOverBudgetCause(path string, status int, body []byte) error {
 // Pair exchanges a one-time pairing code for a device token and adopts that
 // token: the client is authenticated from this call on. It sends neither a
 // credential nor a protocol version because the exchange is the endpoint a
-// brand-new client reaches before it has either. Pair must finish before
-// subscriptions or other requests start, since it replaces the token.
+// brand-new client reaches before it has either. Requests that need the new
+// credential should start after Pair returns.
 func (c *Client) Pair(ctx context.Context, code, deviceName string) (Device, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -328,7 +333,9 @@ func (c *Client) Pair(ctx context.Context, code, deviceName string) (Device, err
 	if len(body.Token) < minDeviceTokenLength || body.Device.ID == "" {
 		return Device{}, errors.New("remote host returned an incomplete pairing response")
 	}
+	c.tokenMu.Lock()
 	c.token = body.Token
+	c.tokenMu.Unlock()
 	return body.Device, nil
 }
 

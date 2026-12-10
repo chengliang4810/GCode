@@ -147,7 +147,7 @@ func (s *terminalStream) writeChunk(data []byte) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	request.Header.Set("Authorization", "Bearer "+s.client.token)
+	request.Header.Set("Authorization", "Bearer "+s.client.DeviceToken())
 	request.Header.Set("Content-Type", "application/octet-stream")
 	request.Header.Set("User-Agent", appinfo.UserAgent)
 	response, err := s.client.http.Do(request)
