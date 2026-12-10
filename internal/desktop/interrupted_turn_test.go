@@ -27,6 +27,15 @@ func TestInterruptedMessageEditor(t *testing.T) {
 				t.Fatal("mock did not stop on a user turn")
 			}
 			original := messages[i]
+			session := &a.state.Sessions[0]
+			for i := range a.state.Sessions {
+				if a.state.Sessions[i].ID == a.sessionID {
+					session = &a.state.Sessions[i]
+					break
+				}
+			}
+			status := session.Status
+			session.Status = contracts.Working
 			a.draft = "Unrelated draft"
 			tt := ui.NewTester(func(c *ui.Context) {
 				c.SetTheme(a.palette.UI())
@@ -37,8 +46,12 @@ func TestInterruptedMessageEditor(t *testing.T) {
 				now := c.Now().Local()
 				message.CreatedAt = time.Date(now.Year(), now.Month(), now.Day(), 15, 26, 0, 0, now.Location())
 				a.userMessage(c, message)
-				a.userMessageEditDialog(c)
 			}, 360, 500)
+			if _, found := tt.Find("Edit message"); found {
+				t.Fatal("edit button must be hidden while the session is working")
+			}
+			session.Status = status
+			tt.Move(0, 0)
 			at, hasTime := tt.Find("15:26")
 			copyButton, hasCopy := tt.Find("Copy message")
 			editButton, hasEdit := tt.Find("Edit message")

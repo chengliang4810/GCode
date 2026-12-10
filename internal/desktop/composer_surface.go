@@ -35,7 +35,7 @@ type composerSurfaceProps struct {
 	// sendBlockReason is the i18n key for why a send cannot go through this
 	// frame; empty when the composer can send or has nothing to say.
 	sendBlockReason string
-	hero            bool
+	hero, editing   bool
 	// handoff carries the blank-canvas route the composer is leaving while
 	// its dock clock runs; zero Amount means the pill is at rest.
 	handoff                composerHandoff
@@ -55,7 +55,9 @@ type composerSurfaceProps struct {
 
 func (a *App) nativeComposerSurface(c *ui.Context, p composerSurfaceProps) {
 	prompt := a.preparePromptEditor(p)
-	a.predictionBubbles(c, p)
+	if !p.editing {
+		a.predictionBubbles(c, p)
+	}
 	radius := float32(22)
 	if p.hero {
 		radius = 26
@@ -228,9 +230,11 @@ func (a *App) nativeComposerSurface(c *ui.Context, p composerSurfaceProps) {
 			}
 			attach.Children(func() { icon(c, "paperclip", 18) }).OnClick(p.onChooseAttach)
 			ui.Row(c.Key("controls")).Bind(&layout.controls).Absolute().Right(inset + 28 + 8).Bottom(actionBottom).Height(controlHeight).MinWidth(0).MaxWidth(width * .45).Gap(4).AlignItems(ui.Center).Children(func() {
-				p.controls.modelTrigger(c)
-				a.optimizeButton(c, p)
-				p.controls.reasoningTrigger(c)
+				if !p.editing {
+					p.controls.modelTrigger(c)
+					a.optimizeButton(c, p)
+					p.controls.reasoningTrigger(c)
+				}
 			})
 			c.Key(p.keyPrefix + "send")
 			if p.sendMode == composerStop {

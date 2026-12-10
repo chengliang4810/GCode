@@ -1375,7 +1375,6 @@ func (a *App) View(c *ui.Context) {
 	a.workflowSaveDialog(c)
 	a.teamResolveDialog(c)
 	a.toastView(c)
-	a.userMessageEditDialog(c)
 	a.rewriteDialog(c)
 	a.optimizerSettingsDialog(c)
 	a.appGuideDialog(c)

@@ -174,6 +174,9 @@ func (a *App) acknowledgeConversationPress(c *ui.Context, root ui.Element) {
 // do.
 func (a *App) userMessage(c *ui.Context, m contracts.Message) {
 	ui.Column(c).FillWidth().AlignItems(ui.End).Children(func() {
+		if a.userMessageEditor(c, m) {
+			return
+		}
 		bubbleHovered := a.userMessageBubble(c, m)
 		actions := ui.Row(c.Key("user-message-actions:"+m.ID)).Padding(4, 0, 0, 0).Gap(6).AlignItems(ui.Center)
 		if !bubbleHovered && !actions.Hovered() && !actions.FocusWithin() {
@@ -408,13 +411,31 @@ func (a *App) devicePicker(c *ui.Context) {
 	}, ui.PopoverMenuButtonOptions{Open: &a.deviceMenu})
 }
 func (a *App) attachmentChip(c *ui.Context, item contracts.Attachment, removable bool) {
+	var remove func()
+	if removable {
+		remove = func() {
+			for i, x := range a.attachments {
+				if x.ID == item.ID {
+					a.attachments = append(a.attachments[:i], a.attachments[i+1:]...)
+					a.releaseAttachments([]contracts.Attachment{item})
+					break
+				}
+			}
+		}
+	}
+	a.attachmentChipWithRemove(c, item, remove)
+}
+
+func (a *App) attachmentChipWithRemove(c *ui.Context, item contracts.Attachment, remove func()) {
 	ui.Row(c).Padding(6, 8).Radius(8).Border(1, a.palette.Border).Gap(6).AlignItems(ui.Center).Children(func() {
 		image := media{}
 		if strings.HasPrefix(item.MIME, "image/") {
 			image = a.attachmentMedia(item.AssetRef)
 		}
 		if strings.HasPrefix(item.MIME, "image/") && (image.bitmap != nil || image.svg != nil) {
-			drawMedia(c, image, 24, 24).Radius(4)
+			ui.ButtonBase(c.Key("attachment-preview")).Label(tr(c, "Open ")+item.Name).OnClick(func() {
+				a.openImage(item.AssetRef)
+			}).Children(func() { drawMedia(c, image, 24, 24).Radius(4) })
 		} else {
 			icon(c, "document", 14)
 		}
@@ -423,16 +444,8 @@ func (a *App) attachmentChip(c *ui.Context, item contracts.Attachment, removable
 		if item.Status == "uploading" || item.Status == "transferring" {
 			ui.Spinner(c).Size(12, 12)
 		}
-		if removable {
-			chipDismissButton(c, tr(c, "Remove ")+item.Name).OnClick(func() {
-				for i, x := range a.attachments {
-					if x.ID == item.ID {
-						a.attachments = append(a.attachments[:i], a.attachments[i+1:]...)
-						a.releaseAttachments([]contracts.Attachment{item})
-						break
-					}
-				}
-			})
+		if remove != nil {
+			chipDismissButton(c, tr(c, "Remove ")+item.Name).OnClick(remove)
 		}
 	})
 }
