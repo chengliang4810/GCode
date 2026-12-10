@@ -155,7 +155,7 @@ func (a *App) sideTranscript(c *ui.Context, sessionID string) {
 	list := ui.Local(root, "messages", func() ui.ListState { return ui.ListState{FollowEnd: true} })
 	list.Key = func(i int) any { return conversation[i].Key }
 	a.transcriptListScope(c, root, list, sessionID, func() {
-		a.sessionStorageNotice(c, session)
+		defer a.sessionStorageNotice(c, session)
 		pane := transcriptPane{cache: cache, scope: "side:" + sessionID, session: sessionID}
 		a.transcriptScope(c, pane.scope, func() {
 			if a.sessionDetailsLoadingPlaceholder(c, sessionID) && !a.hasLocalSend(sessionID) {

@@ -141,12 +141,14 @@ func (a *App) messageRail(c *ui.Context, ticks []messageRailTick) {
 			active = index
 		}
 	}
-	ui.Column(c.Key("message-rail")).Absolute().Left(s.Left).Top(0).Width(s.Width).Height(viewport.H).
+	// Center against the conversation pane so composer panels cannot shift the marks.
+	railHeight := a.conversationViewport.Bounds(c).H
+	ui.Column(c.Key("message-rail")).Absolute().Left(s.Left).Top(0).Bottom(0).Width(s.Width).
 		Justify(ui.Center).AlignItems(ui.Start).Role(ui.RoleGroup).Label(tr(c, "Conversation outline")).Children(func() {
 		var previewAnchor ui.Element
 		var previewPrompt, previewReply, previewCount string
 		hovered := false
-		for index, bucket := range messageRailBuckets(len(ticks), viewport.H) {
+		for index, bucket := range messageRailBuckets(len(ticks), railHeight) {
 			representative := bucket.Start
 			selected := active >= bucket.Start && active < bucket.End
 			if selected {

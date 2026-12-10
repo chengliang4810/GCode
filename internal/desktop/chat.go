@@ -82,17 +82,18 @@ func (a *App) chatView(c *ui.Context) {
 	a.paintConversationBackground(c, root, 1-frame.Dissolve)
 	a.transcriptListScope(c, root, &a.messages, a.sessionID, func() {
 		ui.Column(c).FillWidth().Padding(0, reserve, 0, 0).Children(func() {
-			a.sessionStorageNotice(c, a.currentSession())
 			if a.expanded["conversation-find"] {
 				a.conversationFindBar(c, messages, rows)
 			}
 		})
+		showRail := false
 		if docked {
 			transcript := ui.Column(c.Key("chat-transcript")).Grow(1).FillWidth().MinHeight(0)
 			if frame.Transcript < .999 && len(messages) == 0 {
 				transcript.Opacity(frame.Transcript)
 			}
 			transcript.Children(func() {
+				defer a.sessionStorageNotice(c, a.currentSession())
 				if a.sessionDetailsLoadingPlaceholder(c, a.sessionID) && !a.hasLocalSend(a.sessionID) {
 					// A load younger than the reveal delay keeps the resting
 					// layout; the scheduled repaint decides whether it stays.
@@ -111,6 +112,7 @@ func (a *App) chatView(c *ui.Context) {
 					ui.Spacer(c).Grow(1)
 					return
 				}
+				showRail = true
 				a.messages.Key = func(i int) any { return rows[i].Key }
 				a.messages.FollowEnd = true
 				a.prepareTranscriptMarkdown(c)
@@ -128,15 +130,16 @@ func (a *App) chatView(c *ui.Context) {
 						})
 					}).Grow(1).FillWidth().Gap(0).Padding(transcriptListTopPadding, reserve, 24, 0)
 				})
-				a.messageRail(c, a.transcriptCache.rail)
 				if !a.messages.AtEnd() {
-					ui.Row(c).FillWidth().Padding(0, reserve, 0, 0).Justify(ui.Center).Children(func() {
-						iconButton(c.Key("transcript-latest"), "arrow-down", tr(c, "Back to latest")).OnClick(func() { a.messages.ScrollToEnd() })
-					})
+					iconButton(c.Key("transcript-latest"), "arrow-down", tr(c, "Back to latest")).
+						Absolute().Top(0).Right(reserve + 12).OnClick(func() { a.messages.ScrollToEnd() })
 				}
 			})
 		} else {
 			ui.Spacer(c).Grow(1)
+		}
+		if showRail {
+			a.messageRail(c, a.transcriptCache.rail)
 		}
 		a.composerView(c, !docked)
 		if frame.Amount < .999 {

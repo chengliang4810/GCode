@@ -60,6 +60,15 @@ func TestSessionStorageErrorVisibleInBothConversationPanes(t *testing.T) {
 				if !tt.HasText("Conversation data is unavailable") || !tt.HasText(session.StorageError) {
 					t.Fatalf("offline history looks empty instead of unavailable: %v", tt.Texts())
 				}
+				if err := tt.Click("Close dialog"); err != nil {
+					t.Fatal(err)
+				}
+				if tt.HasText("Retry loading conversation") {
+					t.Fatal("closing the dialog left its retry action visible")
+				}
+				if err := tt.Click("Conversation data is unavailable"); err != nil {
+					t.Fatal(err)
+				}
 				if err := tt.Click("Retry loading conversation"); err != nil {
 					t.Fatal(err)
 				}

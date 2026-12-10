@@ -193,6 +193,37 @@ func TestMessageRailNavigationPreviewAndFollow(t *testing.T) {
 	}
 }
 
+func TestMessageRailStaysPutWhenTodosToggle(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		for _, width := range []int{768, 1320} {
+			t.Run(fmt.Sprintf("dark=%t/width=%d", dark, width), func(t *testing.T) {
+				a, tt := messageRailTester(t, width, dark, 3)
+				messages := a.state.Messages[a.sessionID]
+				last := &messages[len(messages)-1]
+				last.Blocks = append(last.Blocks, contracts.Block{ID: "todo", Kind: "todos", Todos: testTodos(10, 4)})
+				a.state.Revision++
+				tt.Frame()
+				tt.Frame()
+				const mark = "Go to message 1: Prompt 00"
+				before, found := tt.Find(mark)
+				if !found {
+					t.Fatal("first outline mark is missing")
+				}
+				for _, toggle := range []string{"Expand todos", "Collapse todos"} {
+					if err := tt.Click(toggle); err != nil {
+						t.Fatal(err)
+					}
+					tt.Frame()
+					tt.Frame()
+					if after, found := tt.Find(mark); !found || before != after {
+						t.Fatalf("%s moved the outline mark: %+v -> %+v", toggle, before, after)
+					}
+				}
+			})
+		}
+	}
+}
+
 func TestMessageRailVisibilityAndLongConversation(t *testing.T) {
 	for _, test := range []struct {
 		name         string
