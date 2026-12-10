@@ -474,10 +474,11 @@ func (c *Client) Messages(ctx context.Context, sessionID string, limit int, afte
 	}
 	defer response.Body.Close()
 	var page contracts.MessagePage
-	// A page is capped at contracts.MessagePageBytes by the host; the slack
-	// covers the envelope the host adds around it, so a legitimate page is never
-	// truncated by this reader.
-	err = json.NewDecoder(io.LimitReader(response.Body, contracts.MessagePageBytes+4096)).Decode(&page)
+	// The host caps ordinary pages at contracts.MessagePageBytes, but deliberately
+	// serves one oversized message so an anchor can always advance. Do not apply
+	// a second byte limit here: it would truncate that legal single-message page
+	// before the decoder can read its nextAfter anchor.
+	err = json.NewDecoder(response.Body).Decode(&page)
 	return page, err
 }
 

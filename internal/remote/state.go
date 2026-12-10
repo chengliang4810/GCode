@@ -149,7 +149,8 @@ func (s Server) messagePage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	page, err := contracts.MessagePageOf(snapshot.Messages[sessionIDs[0]], after, limit)
+	page, err := contracts.MessagePageOf(snapshot.Messages[sessionIDs[0]], after, limit,
+		sessionIDs[0], snapshot.Revision, status.Sequence)
 	if err != nil {
 		if errors.Is(err, contracts.ErrMessageAnchor) {
 			writeProtocolError(w, http.StatusBadRequest, ProtocolError{
@@ -161,9 +162,6 @@ func (s Server) messagePage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	page.SessionID = sessionIDs[0]
-	page.Revision = snapshot.Revision
-	page.Sequence = status.Sequence
 	writeJSON(w, page)
 }
 

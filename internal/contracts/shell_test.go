@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -166,7 +167,7 @@ func TestMessagePageOfWalksTheTranscript(t *testing.T) {
 	for index := range messages {
 		messages[index] = Message{ID: fmt.Sprintf("m_%03d", index+1)}
 	}
-	first, err := MessagePageOf(messages, "", 20)
+	first, err := MessagePageOf(messages, "", 20, "", 0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,14 +177,14 @@ func TestMessagePageOfWalksTheTranscript(t *testing.T) {
 	if first.Messages[0].ID != "m_001" || first.NextAfter != "m_020" {
 		t.Fatalf("first page starts at %s, next %s", first.Messages[0].ID, first.NextAfter)
 	}
-	second, err := MessagePageOf(messages, first.NextAfter, 20)
+	second, err := MessagePageOf(messages, first.NextAfter, 20, "", 0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if second.Messages[0].ID != "m_021" {
 		t.Fatalf("the anchor is inclusive: second page starts at %s", second.Messages[0].ID)
 	}
-	last, err := MessagePageOf(messages, "m_040", 20)
+	last, err := MessagePageOf(messages, "m_040", 20, "", 0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,21 +192,21 @@ func TestMessagePageOfWalksTheTranscript(t *testing.T) {
 		t.Fatalf("last page = %d messages, hasMore %v, next %s", len(last.Messages), last.HasMore, last.NextAfter)
 	}
 
-	if _, err := MessagePageOf(messages, "m_999", 20); !errors.Is(err, ErrMessageAnchor) {
+	if _, err := MessagePageOf(messages, "m_999", 20, "", 0, 0); !errors.Is(err, ErrMessageAnchor) {
 		t.Fatalf("an unknown anchor error = %v", err)
 	}
 	// limit 夹取：0 与超上限都变成 1 / MessagePageLimit，不返回空页。
-	tiny, err := MessagePageOf(messages, "", 0)
+	tiny, err := MessagePageOf(messages, "", 0, "", 0, 0)
 	if err != nil || len(tiny.Messages) != 1 {
 		t.Fatalf("limit 0 page = %d messages, %v", len(tiny.Messages), err)
 	}
-	huge, err := MessagePageOf(messages, "", MessagePageLimit+50)
+	huge, err := MessagePageOf(messages, "", MessagePageLimit+50, "", 0, 0)
 	if err != nil || len(huge.Messages) != 50 || huge.HasMore {
 		// The transcript is shorter than the clamped limit: the whole remaining
 		// history comes back, reported as complete rather than as a cap.
 		t.Fatalf("over-limit page = %d messages, hasMore %v, %v", len(huge.Messages), huge.HasMore, err)
 	}
-	if _, err := MessagePageOf(nil, "", 10); err != nil {
+	if _, err := MessagePageOf(nil, "", 10, "", 0, 0); err != nil {
 		t.Fatalf("an empty transcript errored: %v", err)
 	}
 }
@@ -216,7 +217,7 @@ func TestMessagePageOfCutsAtTheByteBudget(t *testing.T) {
 	for index := range small {
 		small[index] = Message{ID: fmt.Sprintf("m_%03d", index+1), Blocks: []Block{{ID: "b", Kind: "text", Text: strings.Repeat("x", 900)}}}
 	}
-	page, err := MessagePageOf(small, "", MessagePageLimit)
+	page, err := MessagePageOf(small, "", MessagePageLimit, "", 0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,7 +237,7 @@ func TestMessagePageOfCutsAtTheByteBudget(t *testing.T) {
 		{ID: "m_001", Blocks: []Block{{ID: "b", Kind: "text", Text: strings.Repeat("y", MessagePageBytes)}}},
 		{ID: "m_002"},
 	}
-	blocked, err := MessagePageOf(monster, "", 1)
+	blocked, err := MessagePageOf(monster, "", 1, "", 0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,5 +246,35 @@ func TestMessagePageOfCutsAtTheByteBudget(t *testing.T) {
 	}
 	if !blocked.HasMore || blocked.NextAfter != "m_001" {
 		t.Fatalf("paging past an oversized message = hasMore %v, next %q", blocked.HasMore, blocked.NextAfter)
+	}
+}
+
+func TestMessagePageOfRespectsFinalJSONBudget(t *testing.T) {
+	const textBytes = 64<<10 - 385
+	sessionID := "session-" + strings.Repeat("x", 26)
+	messages := make([]Message, 3)
+	for i := range messages {
+		messages[i] = Message{
+			ID:        fmt.Sprintf("message-%02d", i),
+			SessionID: sessionID,
+			Role:      "assistant",
+			Blocks:    []Block{{ID: "block", Kind: "text", Text: strings.Repeat("x", textBytes)}},
+		}
+	}
+
+	page, err := MessagePageOf(messages, "", 3, sessionID, 1234567890, 1234567890)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorder := httptest.NewRecorder()
+	if err := json.NewEncoder(recorder).Encode(page); err != nil {
+		t.Fatal(err)
+	}
+	if recorder.Body.Len() > MessagePageBytes {
+		t.Fatalf("encoded page = %d bytes, over %d", recorder.Body.Len(), MessagePageBytes)
+	}
+	t.Logf("encoded page: %d B, messages=%d", recorder.Body.Len(), len(page.Messages))
+	if len(page.Messages) == 0 || len(page.Messages) >= len(messages) || !page.HasMore {
+		t.Fatalf("page did not trim at the final boundary: %d messages, hasMore %v", len(page.Messages), page.HasMore)
 	}
 }

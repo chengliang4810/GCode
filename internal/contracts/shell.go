@@ -176,7 +176,9 @@ type MessagePage struct {
 	Total int `json:"total"`
 	// After is the anchor this page started after ("" for the first page).
 	After string `json:"after,omitempty"`
-	// NextAfter is the anchor to pass for the next page; empty when HasMore is false.
+	// NextAfter is the last message ID in this page. It is the anchor to pass
+	// for the next page and remains set on the final page so callers can
+	// identify the page tail.
 	NextAfter string `json:"nextAfter,omitempty"`
 	// HasMore reports whether messages remain after NextAfter.
 	HasMore bool `json:"hasMore"`
@@ -187,8 +189,9 @@ type MessagePage struct {
 // message, any other value starts after the message with that id. limit is
 // clamped to [1, MessagePageLimit]; a page is also cut at MessagePageBytes, and
 // it always carries at least one message so an oversized message cannot wedge
-// paging forever.
-func MessagePageOf(messages []Message, after string, limit int) (MessagePage, error) {
+// paging forever. The metadata is part of the page while it is sized because
+// the remote endpoint writes this value as the final JSON response.
+func MessagePageOf(messages []Message, after string, limit int, sessionID string, revision, sequence uint64) (MessagePage, error) {
 	limit = min(max(limit, 1), MessagePageLimit)
 	start := 0
 	if after != "" {
@@ -198,12 +201,19 @@ func MessagePageOf(messages []Message, after string, limit int) (MessagePage, er
 		}
 		start = index + 1
 	}
-	page := MessagePage{Messages: []Message{}, After: after, Total: len(messages)}
+	page := MessagePage{
+		SessionID: sessionID,
+		Revision:  revision,
+		Sequence:  sequence,
+		Messages:  []Message{},
+		After:     after,
+		Total:     len(messages),
+	}
 	// The envelope is measured once with an empty page; every message then adds
 	// its own encoding plus one separator, which is how encoding/json lays out an
 	// array of objects. pageReserveBytes covers the two fields whose values are
-	// only known after the walk (nextAfter, hasMore) and total's digits.
-	envelope, err := json.Marshal(MessagePage{After: after, Total: len(messages), Messages: []Message{}})
+	// only known after the walk (nextAfter and hasMore).
+	envelope, err := json.Marshal(page)
 	if err != nil {
 		return MessagePage{}, err
 	}
@@ -230,16 +240,17 @@ func MessagePageOf(messages []Message, after string, limit int) (MessagePage, er
 		page.NextAfter = page.Messages[len(page.Messages)-1].ID
 	}
 	page.HasMore = start+len(page.Messages) < len(messages)
-	// The byte walk above is an estimate (the fields the caller fills in later —
-	// sessionId, revision, sequence — are not known here). The final encoding is
-	// measured exactly and trimmed until it fits, so a page never leaves the
-	// budget it promises, and it still carries at least one message.
+	// The byte walk above is an estimate for nextAfter and hasMore. The final
+	// encoding is measured exactly and trimmed until it fits, so a page never
+	// leaves the budget it promises, and it still carries at least one message.
+	// writeJSON uses json.Encoder.Encode, whose trailing newline is part of the
+	// protocol response body and therefore part of the budget.
 	for len(page.Messages) > 1 {
 		encoded, err := json.Marshal(page)
 		if err != nil {
 			return MessagePage{}, err
 		}
-		if len(encoded) <= MessagePageBytes {
+		if len(encoded)+pageJSONEncoderSuffixBytes <= MessagePageBytes {
 			break
 		}
 		page.Messages = page.Messages[:len(page.Messages)-1]
@@ -250,6 +261,10 @@ func MessagePageOf(messages []Message, after string, limit int) (MessagePage, er
 }
 
 // pageReserveBytes is the slack reserved for the fields a page only fills in
-// after its messages are chosen: `"total":N`, `"hasMore":true` and
+// after its messages are chosen: `"hasMore":true` and
 // `"nextAfter":"<id>"`.
 const pageReserveBytes = 64
+
+// json.Encoder.Encode appends one newline after the JSON value. The remote
+// writeJSON helper uses that encoder, so the response budget must include it.
+const pageJSONEncoderSuffixBytes = 1

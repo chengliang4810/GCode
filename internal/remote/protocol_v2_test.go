@@ -420,6 +420,56 @@ func TestProtocolV2MessagePageRefusesBadRequests(t *testing.T) {
 	}
 }
 
+// 单条正文可以超过普通页上限，但仍必须能被真实服务端和客户端往返读取，
+// 并通过 nextAfter 继续取得下一条消息。
+func TestProtocolV2ClientReadsOversizedSingleMessageAndAdvancesAnchor(t *testing.T) {
+	t.Parallel()
+	core := newProtocolV2Core(1, 2, 1)
+	core.snapshot.Messages["s_00"][0].Blocks[0].Text = strings.Repeat("x", contracts.MessagePageBytes+8192)
+	messages := core.snapshot.Messages["s_00"]
+	expected, err := contracts.MessagePageOf(messages, "", 1, "s_00", core.snapshot.Revision, core.sequence)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(expected)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(encoded) <= contracts.MessagePageBytes+4096 {
+		t.Fatalf("oversized page body = %d bytes, want more than old client limit %d", len(encoded), contracts.MessagePageBytes+4096)
+	}
+
+	devices, token := testPairedDevices(t, ScopeRead)
+	handler, err := (Server{Core: core, Devices: devices}).Handler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := httptest.NewServer(handler)
+	t.Cleanup(host.Close)
+	client, err := NewClient(host.URL, token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+
+	first, err := client.Messages(t.Context(), "s_00", 1, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first.Messages) != 1 || first.Messages[0].ID != "m_00_001" ||
+		len(first.Messages[0].Blocks[0].Text) <= contracts.MessagePageBytes+4096 ||
+		!first.HasMore || first.NextAfter != "m_00_001" {
+		t.Fatalf("first oversized page = %+v", first)
+	}
+	second, err := client.Messages(t.Context(), "s_00", 1, first.NextAfter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(second.Messages) != 1 || second.Messages[0].ID != "m_00_002" || second.HasMore || second.NextAfter != "m_00_002" {
+		t.Fatalf("page after oversized message = %+v", second)
+	}
+}
+
 // 客户端往返：真实 handler + Client 取外壳、按 nextAfter 续接正文，
 // 且外壳不进镜像（它是首屏，不是状态）。
 func TestProtocolV2ClientRoundTrip(t *testing.T) {
