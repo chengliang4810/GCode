@@ -20,6 +20,7 @@ func TestRemovedWorktreeReturnsOnNextTask(t *testing.T) {
 	repository := temporaryGitRepository(t)
 	var requests atomic.Int32
 	var verify atomic.Bool
+	var verifyShell atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
 		if verify.Load() {
@@ -34,8 +35,13 @@ func TestRemovedWorktreeReturnsOnNextTask(t *testing.T) {
 			if !strings.Contains(string(encoded), strings.Trim(string(environment), "\"")) {
 				t.Errorf("model request lacks new working directory: %s", encoded)
 			}
-			subagentWireCall(w, model.Chat, "Write", `{"file_path":"returned.txt","content":"main workspace"}`)
 			verify.Store(false)
+			verifyShell.Store(true)
+			subagentWireCall(w, model.Chat, "Write", `{"file_path":"returned.txt","content":"main workspace"}`)
+			return
+		}
+		if verifyShell.Swap(false) {
+			subagentWireCall(w, model.Chat, "Bash", `{"command":"cat returned.txt > shell-workspace.txt","description":"Read the file created in this task"}`)
 			return
 		}
 		goalResponse(w, model.Chat, "Done", nil, true)
@@ -140,6 +146,9 @@ func TestRemovedWorktreeReturnsOnNextTask(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(repository, "returned.txt"))
 	if err != nil || string(data) != "main workspace" {
 		t.Fatalf("tool used wrong workspace: %q %v", data, err)
+	}
+	if data, err := os.ReadFile(filepath.Join(repository, "shell-workspace.txt")); err != nil || string(data) != "main workspace" {
+		t.Fatalf("shell did not use the rebound workspace: %q %v", data, err)
 	}
 	if content, err := os.ReadFile(residual); err != nil || string(content) != "keep evidence" {
 		t.Fatal("residual files were changed")

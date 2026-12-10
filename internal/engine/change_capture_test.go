@@ -280,7 +280,7 @@ func TestChangeCaptureDoesNotGuessBeyondATruncatedBaseline(t *testing.T) {
 func TestChangeCaptureFollowsRealShellRedirection(t *testing.T) {
 	dir := t.TempDir()
 	core, current := newChangeCore(t, dir)
-	tools, closeTools := agent.RunToolSet(t.Context(), dir)
+	tools, closeTools := agent.RunToolSet(t.Context())
 	defer closeTools()
 	var shell agent.Tool
 	for _, tool := range tools {

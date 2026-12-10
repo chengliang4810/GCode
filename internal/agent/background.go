@@ -35,7 +35,6 @@ const (
 type runTasks struct {
 	ctx         context.Context
 	cancel      context.CancelFunc
-	cwd         string
 	env         map[string]string
 	openOutput  func() (io.WriteCloser, string, error)
 	taskChanged func()
@@ -62,8 +61,8 @@ type backgroundTask struct {
 // RunToolSet gives an execution owner its own background task namespace. Cleanup
 // cancels and joins only processes started by this set; it is safe to repeat.
 // At most 64 tasks run concurrently; the latest 64 completed results remain queryable.
-func RunToolSet(ctx context.Context, cwd string, options ...RunToolOptions) ([]Tool, func()) {
-	tools, cleanup, _ := RunToolSetWithTasks(ctx, cwd, options...)
+func RunToolSet(ctx context.Context, options ...RunToolOptions) ([]Tool, func()) {
+	tools, cleanup, _ := RunToolSetWithTasks(ctx, options...)
 	return tools, cleanup
 }
 
@@ -72,9 +71,9 @@ type BackgroundTasks interface {
 	Stop(id string) error
 }
 
-func RunToolSetWithTasks(ctx context.Context, cwd string, options ...RunToolOptions) ([]Tool, func(), BackgroundTasks) {
+func RunToolSetWithTasks(ctx context.Context, options ...RunToolOptions) ([]Tool, func(), BackgroundTasks) {
 	ownerCtx, cancel := context.WithCancel(ctx)
-	owner := &runTasks{ctx: ownerCtx, cancel: cancel, cwd: cwd, env: map[string]string{}, tasks: map[string]*backgroundTask{}}
+	owner := &runTasks{ctx: ownerCtx, cancel: cancel, env: map[string]string{}, tasks: map[string]*backgroundTask{}}
 	for _, option := range options {
 		for key, value := range option.Env {
 			owner.env[key] = value
@@ -161,7 +160,7 @@ func (t runBashTool) Definition() model.Tool {
 	def.Parameters["properties"].(map[string]any)["run_in_background"] = map[string]any{"type": "boolean", "description": "Run asynchronously and return a background task ID"}
 	return def
 }
-func (t runBashTool) Execute(ctx context.Context, _ string, raw json.RawMessage) (model.ToolOutput, error) {
+func (t runBashTool) Execute(ctx context.Context, cwd string, raw json.RawMessage) (model.ToolOutput, error) {
 	var args struct {
 		Command        string `json:"command"`
 		Description    string `json:"description"`
@@ -194,15 +193,15 @@ func (t runBashTool) Execute(ctx context.Context, _ string, raw json.RawMessage)
 	duration := time.Duration(timeout) * time.Millisecond
 	if !args.Background {
 		if autoBackgroundBash(args.Command) {
-			return t.owner.runForeground(ctx, args.Command, args.Description, duration)
+			return t.owner.runForeground(ctx, cwd, args.Command, args.Description, duration)
 		}
 		callCtx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		stop := context.AfterFunc(t.owner.ctx, cancel)
 		defer stop()
-		return RunShell(callCtx, t.owner.cwd, "bash", args.Command, t.owner.env, time.Duration(timeout)*time.Millisecond, t.owner.openOutput)
+		return RunShell(callCtx, cwd, "bash", args.Command, t.owner.env, duration, t.owner.openOutput)
 	}
-	task, err := t.owner.start(args.Command, args.Description, time.Duration(timeout)*time.Millisecond)
+	task, err := t.owner.start(cwd, args.Command, args.Description, duration)
 	if err != nil {
 		return model.ToolOutput{}, err
 	}
@@ -219,8 +218,8 @@ func autoBackgroundBash(command string) bool {
 	return len(fields) == 0 || strings.TrimSpace(fields[0]) != "sleep"
 }
 
-func (r *runTasks) runForeground(ctx context.Context, command, description string, timeout time.Duration) (model.ToolOutput, error) {
-	task, err := r.start(command, description, 0)
+func (r *runTasks) runForeground(ctx context.Context, cwd, command, description string, timeout time.Duration) (model.ToolOutput, error) {
+	task, err := r.start(cwd, command, description, 0)
 	if err != nil {
 		return model.ToolOutput{}, err
 	}
@@ -275,7 +274,7 @@ func (r *runTasks) promote(ctx context.Context, task *backgroundTask) bool {
 }
 
 // A zero timeout starts an unpublished foreground task eligible for promotion.
-func (r *runTasks) start(command, description string, timeout time.Duration) (*backgroundTask, error) {
+func (r *runTasks) start(cwd, command, description string, timeout time.Duration) (*backgroundTask, error) {
 	r.mu.Lock()
 	notify := false
 	defer func() {
@@ -304,7 +303,7 @@ func (r *runTasks) start(command, description string, timeout time.Duration) (*b
 	} else {
 		taskCtx, cancel = context.WithCancel(r.ctx)
 	}
-	cmd, err := newShellCommand(taskCtx, r.cwd, "bash", command, r.env)
+	cmd, err := newShellCommand(taskCtx, cwd, "bash", command, r.env)
 	if err != nil {
 		cancel()
 		return nil, err

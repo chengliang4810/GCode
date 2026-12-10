@@ -50,7 +50,7 @@ func (e *Engine) sessionBaseTools(session contracts.Session, envFile string) ([]
 	if err != nil {
 		return nil, err
 	}
-	tools, cleanup, tasks := agent.RunToolSetWithTasks(context.Background(), session.CWD, agent.RunToolOptions{Env: environment, EnvFile: envFile,
+	tools, cleanup, tasks := agent.RunToolSetWithTasks(context.Background(), agent.RunToolOptions{Env: environment, EnvFile: envFile,
 		OpenOutput: func() (io.WriteCloser, string, error) { return e.openToolOutput(session) },
 		TaskChanged: func() {
 			e.mu.Lock()
