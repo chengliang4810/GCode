@@ -526,6 +526,12 @@ func (h *Hub) registerStream(p *peer) bool {
 		!p.pair && !p.hostPeer.grants.has(p.tokenHash) {
 		return false
 	}
+	// newStreamID checks the table before the connection is fully registered,
+	// so keep the final uniqueness check under this lock too. A collision must
+	// refuse the new stream, never overwrite the existing peer.
+	if _, taken := h.streams[p.id]; taken {
+		return false
+	}
 	limit := h.limits.MaxStreamsPerDevice
 	if p.pair {
 		limit = MaxPairStreamsPerHost

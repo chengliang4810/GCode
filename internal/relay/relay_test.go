@@ -648,6 +648,41 @@ func newTestPeer(hub *Hub, conn *captureConn) *peer {
 	}, hub.Limits())
 }
 
+func TestHubRejectsDuplicateStreamID(t *testing.T) {
+	hub := NewHub(Limits{})
+	host := newTestPeer(hub, &captureConn{})
+	host.id = "host"
+	host.hostID = "host"
+	hub.mu.Lock()
+	hub.hosts[host.id] = host
+	hub.mu.Unlock()
+
+	first := newTestPeer(hub, &captureConn{})
+	first.id = "duplicate-stream"
+	first.hostID = host.id
+	first.hostPeer = host
+	first.pair = true
+	if !hub.registerStream(first) {
+		t.Fatal("the first stream registration was refused")
+	}
+	second := newTestPeer(hub, &captureConn{})
+	second.id = first.id
+	second.hostID = host.id
+	second.hostPeer = host
+	second.pair = true
+	if hub.registerStream(second) {
+		t.Fatal("a duplicate stream id overwrote the existing stream")
+	}
+	hub.mu.Lock()
+	got := hub.streams[first.id]
+	delete(hub.streams, first.id)
+	delete(hub.hosts, host.id)
+	hub.mu.Unlock()
+	if got != first {
+		t.Fatalf("stream table contains %p, want the first peer %p", got, first)
+	}
+}
+
 func assertPeerClosed(t *testing.T, p *peer) {
 	t.Helper()
 	select {
