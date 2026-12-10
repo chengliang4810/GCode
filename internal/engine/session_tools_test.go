@@ -258,26 +258,29 @@ func TestHostCloseWaitsForDetachedSessionOwnerCleanup(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("worker did not reach detached owner cleanup")
 	}
-	closed := make(chan error, 1)
+	closed := make(chan error, 2)
 	go func() { closed <- core.Close() }()
 	select {
 	case <-core.done:
 	case <-ctx.Done():
 		t.Fatal("host shutdown did not start")
 	}
+	go func() { closed <- core.Close() }()
 	select {
 	case err := <-closed:
 		t.Fatalf("host closed while deleted-session cleanup was still pending: %v", err)
 	case <-time.After(100 * time.Millisecond):
 	}
 	unblock()
-	select {
-	case err := <-closed:
-		if err != nil {
-			t.Fatal(err)
+	for range 2 {
+		select {
+		case err := <-closed:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-ctx.Done():
+			t.Fatal("host close did not finish after cleanup")
 		}
-	case <-ctx.Done():
-		t.Fatal("host close did not finish after cleanup")
 	}
 	if sessionCleanupDone(core) != nil {
 		t.Fatal("host closed with cleanup still pending")

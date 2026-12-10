@@ -142,6 +142,8 @@ type Engine struct {
 	recentEvents       []contracts.Event
 	recentEventHead    int
 	eventFloor         uint64
+	closeOnce          sync.Once
+	closeErr           error
 	closed             bool
 	done               chan struct{}
 	wg                 sync.WaitGroup
@@ -469,11 +471,12 @@ func (e *Engine) subscribeFrom(ctx context.Context, after uint64, resume bool, s
 	return ch, nil
 }
 func (e *Engine) Close() error {
+	e.closeOnce.Do(func() { e.closeErr = e.shutdown() })
+	return e.closeErr
+}
+
+func (e *Engine) shutdown() error {
 	e.mu.Lock()
-	if e.closed {
-		e.mu.Unlock()
-		return nil
-	}
 	e.closed = true
 	for _, scan := range e.projectScans {
 		scan.cancel()

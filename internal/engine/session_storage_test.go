@@ -532,6 +532,9 @@ func TestCloseFlushesOnlineConversationWhenHistoricalRootIsOffline(t *testing.T)
 	if err == nil {
 		t.Fatal("shutdown concealed unsaved historical data")
 	}
+	if again := core.Close(); again != err {
+		t.Fatalf("repeated shutdown reported %v after final save returned %v", again, err)
+	}
 	if err := os.Rename(offline, marker); err != nil {
 		t.Fatal(err)
 	}
