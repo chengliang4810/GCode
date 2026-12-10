@@ -593,6 +593,54 @@ func TestPeerCloseDrainsTheQueue(t *testing.T) {
 	}
 }
 
+func TestPeerSendAndCloseSerializeTheQueueTransition(t *testing.T) {
+	hub := NewHub(Limits{MaxQueuedFrames: 4, MaxQueuedBytes: 4096})
+	conn := &captureConn{}
+	p := newTestPeer(hub, conn)
+	go p.run()
+
+	start := make(chan struct{})
+	sent := make(chan bool, 1)
+	closed := make(chan struct{})
+	go func() {
+		<-start
+		sent <- p.send(opBinary, []byte("raced payload"))
+	}()
+	go func() {
+		<-start
+		p.close(closeNormal, "test interleave")
+		close(closed)
+	}()
+	close(start)
+
+	select {
+	case <-closed:
+	case <-time.After(time.Second):
+		t.Fatal("close did not complete")
+	}
+	var accepted bool
+	select {
+	case accepted = <-sent:
+	case <-time.After(time.Second):
+		t.Fatal("send did not complete")
+	}
+	select {
+	case <-p.finished:
+	case <-time.After(time.Second):
+		t.Fatal("the writer did not drain the close")
+	}
+
+	data := conn.snapshot()
+	closeAt := bytes.LastIndexByte(data, 0x88)
+	if closeAt < 0 {
+		t.Fatalf("the peer never received a close frame: %x", data)
+	}
+	payloadAt := bytes.Index(data, []byte("raced payload"))
+	if accepted != (payloadAt >= 0) || payloadAt > closeAt {
+		t.Fatalf("send accepted=%v, payload at %d, close at %d: %x", accepted, payloadAt, closeAt, data)
+	}
+}
+
 func newTestPeer(hub *Hub, conn *captureConn) *peer {
 	return newPeer(hub, "0123456789abcdef", "client", "host", &wsConn{
 		conn:   conn,

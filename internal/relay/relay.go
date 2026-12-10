@@ -104,6 +104,11 @@ type peer struct {
 	out       chan outFrame
 	drained   chan struct{}
 	queued    atomic.Int64
+	// sendMu makes the closing transition and queue insertion one operation.
+	// Without it, a sender can observe closing=false, then enqueue after close
+	// has queued the closing frame, which silently drops that payload behind the
+	// close handshake.
+	sendMu sync.Mutex
 	// closing is set before the closing frame is queued, so a late send cannot
 	// slip a payload in behind the close.
 	closing atomic.Bool
@@ -232,6 +237,8 @@ func (p *peer) sendWithin(opcode byte, payload []byte, wait time.Duration) bool 
 }
 
 func (p *peer) trySend(opcode byte, payload []byte) bool {
+	p.sendMu.Lock()
+	defer p.sendMu.Unlock()
 	if p.closing.Load() {
 		return false
 	}
@@ -269,13 +276,19 @@ func (p *peer) sendControl(frame controlFrame) bool {
 // and the response must not lose the race against the close frame.
 func (p *peer) close(code int, reason string) {
 	p.once.Do(func() {
+		p.sendMu.Lock()
 		p.closing.Store(true)
+		queuedClose := true
 		select {
 		case p.out <- outFrame{closing: true, code: code, reason: reason}:
 		default:
 			// The queue is full, which already means a slow consumer. Waiting
 			// for it to drain would let the relay hold the bytes; cut it off the
 			// same way an overflow does.
+			queuedClose = false
+		}
+		p.sendMu.Unlock()
+		if !queuedClose {
 			_ = p.conn.WriteClose(closeTryAgainLater, CodeQueueOverflow)
 		}
 		close(p.done)
