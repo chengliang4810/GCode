@@ -466,13 +466,6 @@ func TestCommandIdempotencyFullLedgerKeepsTheRequestedReplay(t *testing.T) {
 	if first, _, err := ledger.begin(context.Background(), ids[0], [32]byte{2}); !errors.Is(err, errCommandIDConflict) || first {
 		t.Fatalf("full-ledger conflicting replay = first=%t err=%v, want command-id-conflict", first, err)
 	}
-	ledger.mu.Lock()
-	if _, present := ledger.entries[ids[0]]; !present {
-		ledger.mu.Unlock()
-		t.Fatal("a replay at capacity evicted the requested id")
-	}
-	ledger.mu.Unlock()
-
 	clock.advance(idempotencyTTL)
 	first, _, err = ledger.begin(context.Background(), ids[0], digest)
 	if err != nil || !first {
@@ -803,8 +796,11 @@ func TestCommandIdempotencyClientAcceptsLongReplayReceipt(t *testing.T) {
 	if err := host.client.ExecuteWithID(t.Context(), commandID, command); err != nil {
 		t.Fatalf("replayed long-id command = %v", err)
 	}
-	if got := host.core.count(); got != 1 {
-		t.Fatalf("the core executed %d long-id commands, want 1", got)
+	if err := host.client.ExecuteWithID(t.Context(), commandID+"2", command); err != nil {
+		t.Fatalf("distinct long-id command = %v", err)
+	}
+	if got := host.core.count(); got != 2 {
+		t.Fatalf("the core executed %d long-id commands, want 2 distinct IDs", got)
 	}
 }
 

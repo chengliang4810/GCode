@@ -59,6 +59,10 @@ type idempotencyEntry struct {
 	outcome idempotencyOutcome
 }
 
+// Store a fixed-size key for each opaque client ID. A long ID is valid on the
+// wire, but the retention window should not keep its entire string alive.
+type commandKey [sha256.Size]byte
+
 // idempotencyLedger remembers the recent commandIds a client submitted, so the
 // same id — a retry over a flaky network, a client that lost the response —
 // executes once and answers with the first result.
@@ -86,8 +90,8 @@ type idempotencyEntry struct {
 type idempotencyLedger struct {
 	mu      sync.Mutex
 	now     func() time.Time
-	entries map[string]*idempotencyEntry
-	order   []string // insertion order, front = oldest
+	entries map[commandKey]*idempotencyEntry
+	order   []commandKey // insertion order, front = oldest
 }
 
 // newIdempotencyLedger builds the ledger for one listener. now is the clock that
@@ -97,7 +101,7 @@ func newIdempotencyLedger(now func() time.Time) *idempotencyLedger {
 	if now == nil {
 		now = time.Now
 	}
-	return &idempotencyLedger{now: now, entries: make(map[string]*idempotencyEntry, idempotencyEntries)}
+	return &idempotencyLedger{now: now, entries: make(map[commandKey]*idempotencyEntry, idempotencyEntries)}
 }
 
 // begin claims one submission. first=true means this call is the one that must
@@ -115,58 +119,34 @@ func (l *idempotencyLedger) begin(ctx context.Context, commandID string, digest 
 	// The body digest is what separates a retry from a client reusing an id for
 	// a different command; comparing bodies directly would keep megabytes alive
 	// per row, so the digest stands in for it.
+	key := sha256.Sum256([]byte(commandID))
 	l.mu.Lock()
-	if entry, seen := l.entries[commandID]; seen {
-		// Do not prune before looking up the requested id. At capacity, a replay
-		// of the oldest settled row is still a replay; evicting it first would
-		// turn a retry into a second execution. Only an expired row is removed
-		// before this lookup can claim a fresh window.
-		expired := entry.settled && l.now().Sub(entry.at) >= idempotencyTTL
-		if expired {
-			l.removeLocked(commandID)
-		} else {
-			if entry.digest != digest {
-				l.mu.Unlock()
-				return false, idempotencyOutcome{}, errCommandIDConflict
-			}
-			l.mu.Unlock()
-			select {
-			case <-entry.done:
-				// The first submission settled: replay its result instead of running
-				// the command a second time. Reading outcome is safe after done closes
-				// because finish writes it before closing.
-				return false, entry.outcome, nil
-			case <-ctx.Done():
-				return false, idempotencyOutcome{}, ctx.Err()
-			}
-		}
-	}
 	now := l.now()
-	l.pruneExpiredLocked(now)
-	if len(l.entries) >= idempotencyEntries {
-		if !l.evictOldestSettledLocked() {
+	// Look up the requested ID before reclaiming capacity. Only settled rows
+	// past their deadline may re-enter the new-submission path below.
+	if entry := l.entries[key]; entry != nil && (!entry.settled || now.Sub(entry.at) < idempotencyTTL) {
+		if entry.digest != digest {
 			l.mu.Unlock()
-			return false, idempotencyOutcome{}, errCommandLedgerFull
+			return false, idempotencyOutcome{}, errCommandIDConflict
+		}
+		l.mu.Unlock()
+		select {
+		case <-entry.done:
+			// finish writes the first outcome before closing done.
+			return false, entry.outcome, nil
+		case <-ctx.Done():
+			return false, idempotencyOutcome{}, ctx.Err()
 		}
 	}
-	l.entries[commandID] = &idempotencyEntry{digest: digest, at: now, done: make(chan struct{})}
-	l.order = append(l.order, commandID)
+	l.pruneExpiredLocked(now)
+	if len(l.entries) >= idempotencyEntries && !l.evictOldestSettledLocked() {
+		l.mu.Unlock()
+		return false, idempotencyOutcome{}, errCommandLedgerFull
+	}
+	l.entries[key] = &idempotencyEntry{digest: digest, at: now, done: make(chan struct{})}
+	l.order = append(l.order, key)
 	l.mu.Unlock()
 	return true, idempotencyOutcome{}, nil
-}
-
-// removeLocked removes one row and its insertion-order marker. The caller must
-// hold l.mu. Keeping the order slice in sync is what lets a full ledger evict a
-// settled row exactly once instead of retaining stale ids indefinitely.
-func (l *idempotencyLedger) removeLocked(commandID string) {
-	delete(l.entries, commandID)
-	for index, id := range l.order {
-		if id != commandID {
-			continue
-		}
-		l.order = slices.Delete(l.order, index, index+1)
-		return
-	}
 }
 
 // finish records the first result and releases every replay waiting on it. It
@@ -174,8 +154,9 @@ func (l *idempotencyLedger) removeLocked(commandID string) {
 // that refuse the command: a row left open would make the next replay of that
 // id wait for a result that never comes.
 func (l *idempotencyLedger) finish(commandID string, outcome idempotencyOutcome) {
+	key := sha256.Sum256([]byte(commandID))
 	l.mu.Lock()
-	entry, ok := l.entries[commandID]
+	entry, ok := l.entries[key]
 	if ok && entry.settled {
 		// Already settled by an earlier finish; closing twice would panic.
 		l.mu.Unlock()
@@ -195,7 +176,7 @@ func (l *idempotencyLedger) finish(commandID string, outcome idempotencyOutcome)
 // It runs only for a genuinely new command; a normal replay never scans the
 // insertion order and cannot evict its own row.
 func (l *idempotencyLedger) pruneExpiredLocked(now time.Time) {
-	l.order = slices.DeleteFunc(l.order, func(id string) bool {
+	l.order = slices.DeleteFunc(l.order, func(id commandKey) bool {
 		entry, ok := l.entries[id]
 		if !ok {
 			return true
