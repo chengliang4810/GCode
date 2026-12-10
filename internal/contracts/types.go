@@ -288,9 +288,10 @@ type QuestionAnswer struct {
 	Text    string   `json:"text,omitempty"`
 }
 type Todo struct {
-	ID     string `json:"id"`
-	Text   string `json:"text"`
-	Status string `json:"status"`
+	ID         string `json:"id"`
+	Text       string `json:"text"`
+	Status     string `json:"status"`
+	WaitReason string `json:"waitReason,omitempty"`
 }
 type Subagent struct {
 	Background     bool                   `json:"background,omitempty"`

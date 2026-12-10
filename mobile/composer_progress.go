@@ -1,9 +1,13 @@
 package main
 
 import (
+	"strings"
+	"time"
+
 	"github.com/egoist/mygo/ui"
 
 	"gcode/internal/contracts"
+	"gcode/internal/i18n"
 	"gcode/internal/transcript"
 )
 
@@ -23,7 +27,7 @@ func composerTodo(messages []contracts.Message) transcript.Row {
 				if item.Status == "completed" {
 					continue
 				}
-				if next < 0 {
+				if next < 0 || block.Todos[next].Status == "waiting" && item.Status != "waiting" {
 					next = k
 				}
 				if active < 0 && item.Status == "in_progress" {
@@ -64,8 +68,18 @@ func (a *app) composerProgress(c *ui.Context, k tokens, status conversationStatu
 		case goal.Status == contracts.GoalComplete:
 			glyph = "check"
 		}
+		progress, retry := i18n.GoalTiming(a.language, goal, time.Now())
+		body := []string{goal.Objective, label}
+		for _, line := range []string{retry, goal.Reason, progress, goal.LastProgress} {
+			if line != "" {
+				body = append(body, line)
+			}
+		}
+		if goal.NextAction != "" {
+			body = append(body, a.t("Next: ")+goal.NextAction)
+		}
 		stepRow(c.Key("composer-goal:"+goal.ID), k, stepOptions{
-			Glyph: icon(glyph), Motion: motion, Detail: goal.Objective, Body: goal.Objective,
+			Glyph: icon(glyph), Motion: motion, Detail: goal.Objective, Body: strings.Join(body, "\n"),
 			Accessible: label + ": " + goal.Objective,
 		})
 	}
@@ -84,7 +98,7 @@ func composerGoalLabel(goal *contracts.SessionGoal) string {
 	case contracts.GoalQueued:
 		return "Goal waiting to resume"
 	case contracts.GoalWaiting:
-		return "Waiting"
+		return i18n.GoalWaitLabel(goal.Wait)
 	default:
 		return "Active goal"
 	}

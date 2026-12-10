@@ -182,6 +182,8 @@ func controlTodoGlyph(c *ui.Context, status string, live, animate bool, colors [
 		switch {
 		case status == "completed":
 			ui.Row(c).TextColor(t.Success).Children(func() { icon(c, "check", 12) })
+		case status == "waiting":
+			icon(c, "clock-circle", 12)
 		case status == "in_progress" && live:
 			cell := design.AttachedPanels().MiniCellSize
 			phase := float32(c.Now().UnixNano()%int64(750*time.Millisecond)) / float32(750*time.Millisecond)

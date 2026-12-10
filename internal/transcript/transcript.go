@@ -427,7 +427,7 @@ func ToolBody(block contracts.Block) string {
 }
 
 // TodoBody renders a checklist the way both interfaces read it back: one line
-// per item, marked done, in progress or open.
+// per item, with the prerequisite on the following line when present.
 func TodoBody(todos []contracts.Todo) string {
 	lines := make([]string, 0, len(todos))
 	for _, item := range todos {
@@ -437,8 +437,14 @@ func TodoBody(todos []contracts.Todo) string {
 			mark = "[x]"
 		case "in_progress":
 			mark = "[~]"
+		case "waiting":
+			mark = "[…]"
 		}
-		lines = append(lines, mark+" "+item.Text)
+		line := mark + " " + item.Text
+		if item.WaitReason != "" {
+			line += "\n  " + item.WaitReason
+		}
+		lines = append(lines, line)
 	}
 	return strings.Join(lines, "\n")
 }

@@ -2,9 +2,10 @@ package desktop
 
 import (
 	"fmt"
-	"gcode/internal/applog"
+	"strings"
 	"time"
 
+	"gcode/internal/applog"
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/i18n"
@@ -24,7 +25,7 @@ func goalStatusLabel(goal *contracts.SessionGoal) string {
 	case contracts.GoalQueued:
 		return "Waiting to resume"
 	case contracts.GoalWaiting:
-		return "Waiting"
+		return i18n.GoalWaitLabel(goal.Wait)
 	default:
 		return "In progress"
 	}
@@ -43,7 +44,7 @@ func goalHeaderLabel(goal *contracts.SessionGoal) string {
 	case contracts.GoalQueued:
 		return "Goal waiting to resume"
 	case contracts.GoalWaiting:
-		return "Waiting"
+		return i18n.GoalWaitLabel(goal.Wait)
 	default:
 		return "Active goal"
 	}
@@ -109,14 +110,25 @@ func (a *App) goalBanner(c *ui.Context, session contracts.Session) {
 	s := design.AttachedPanels()
 	a.attachedComposerPanel(c, "composer-goal:"+session.ID, tr(c, "Goal"), s.Inset, false, func(c *ui.Context) {
 		row := ui.Row(c).FillWidth().MinHeight(s.Height-s.Overlap-2).Padding(0, s.HeaderPadding).Gap(s.Gap).AlignItems(ui.Center)
-		if (goal.Status == contracts.GoalPaused || goal.Phase == contracts.GoalWaiting) && goal.Reason != "" {
+		glyph := "goal"
+		if goal.Status == contracts.GoalPaused {
+			glyph = "action-pause"
+		} else if goal.Status == contracts.GoalComplete {
+			glyph = "check"
+		} else if goal.Phase == contracts.GoalQueued || goal.Phase == contracts.GoalWaiting {
+			glyph = "clock-circle"
+		}
+		if goal.Phase == contracts.GoalWaiting {
+			_, retry := i18n.GoalTiming(a.state.Settings.General.Language, goal, a.now())
+			row.Tooltip(strings.TrimSpace(strings.Join([]string{goal.Reason, retry}, "\n")))
+		} else if goal.Status == contracts.GoalPaused && goal.Reason != "" {
 			row.Tooltip(goal.Reason)
 		} else if goal.Phase == contracts.GoalQueued {
 			row.Tooltip(tr(c, "Resume after current tasks finish"))
 		}
 		row.Children(func() {
-			icon(c, "goal", 13)
-			ui.Text(c, tr(c, goalHeaderLabel(goal))).Shrink(0).SingleLine().FontSize(design.TextSize(c, design.TextSmall)).FontWeight(500).
+			icon(c, glyph, 13)
+			ui.Text(c, tr(c, goalHeaderLabel(goal))).MinWidth(0).SingleLine().FontSize(design.TextSize(c, design.TextSmall)).FontWeight(500).
 				Tooltip(fmt.Sprintf(tr(c, "Round %d"), goal.Iteration))
 			objective := ui.Text(c.Key("goal-objective:"+session.ID), goal.Objective).Grow(1).MinWidth(0).SingleLine().FontSize(design.TextSize(c, design.TextSmall))
 			ui.TooltipWhenTruncated(objective, objective, goal.Objective)

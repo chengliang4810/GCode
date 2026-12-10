@@ -7,6 +7,7 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/designsystem"
+	"gcode/internal/i18n"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -137,6 +138,16 @@ func (a *App) goalEditorView(c *ui.Context, sessionID string) {
 				ui.Text(c, tr(c, goalStatusLabel(goal))+", "+fmt.Sprintf(tr(c, "Round %d"), goal.Iteration)).
 					FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
 				ui.Text(c, a.goalUsageText(goal)).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
+				progress, retry := i18n.GoalTiming(a.state.Settings.General.Language, goal, a.now())
+				if retry != "" {
+					ui.Text(c.Key("goal-next-retry:"+sessionID), retry).FillWidth()
+				}
+				if progress != "" {
+					ui.Text(c.Key("goal-last-progress:"+sessionID), progress).FillWidth()
+				}
+				if goal.LastProgress != "" {
+					ui.Text(c, goal.LastProgress).FillWidth()
+				}
 				if goal.Reason != "" {
 					ui.Text(c, goal.Reason).FillWidth()
 				}

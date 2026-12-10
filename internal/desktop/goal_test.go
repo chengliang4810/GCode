@@ -275,6 +275,35 @@ func TestGoalElapsedOnlyAccruesWhileRunning(t *testing.T) {
 	}
 }
 
+func TestGoalWaitDetailsAtNarrowWidth(t *testing.T) {
+	for _, theme := range []string{"light", "dark"} {
+		t.Run(theme, func(t *testing.T) {
+			a := testApp(t, theme)
+			a.state.Settings.General.Language = i18n.Chinese
+			recent := a.now().Add(-time.Minute)
+			retry := a.now().Add(time.Minute)
+			goal := &contracts.SessionGoal{ID: "go-1", Objective: "保存宿主检查结果", Status: contracts.GoalActive,
+				Phase: contracts.GoalWaiting, Wait: &contracts.GoalWait{Kind: contracts.GoalWaitRetry, RetryAt: &retry},
+				LastProgressAt: &recent, LastProgress: "已保存结果文件", Reason: "HTTP 504",
+				NextAction: "核对保存的结果"}
+			setGoalFixture(a, "chat-0", goal)
+			tt := ui.NewTesterWith(func(c *ui.Context) {
+				theme := a.palette.UI()
+				theme.FontSize *= c.Preferences().TextScale
+				c.SetTheme(theme)
+				localize.Set(c, i18n.Chinese)
+				a.goalEditorView(c, "chat-0")
+			}, 460, 760, ui.TesterOptions{Preferences: ui.Preferences{TextScale: 1.5}})
+			progress, next := i18n.GoalTiming(i18n.Chinese, goal, a.now())
+			for _, want := range []string{progress, next, goal.LastProgress, goal.Reason} {
+				if !tt.HasText(want) {
+					t.Fatalf("goal details omitted %q: %v", want, tt.Texts())
+				}
+			}
+		})
+	}
+}
+
 func TestGoalHeaderDurationPreservesWholeSeconds(t *testing.T) {
 	for _, test := range []struct {
 		seconds int64

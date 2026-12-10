@@ -1,6 +1,8 @@
 package main
 
 import (
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -9,6 +11,29 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/i18n"
 )
+
+func TestGoalWaitingDetailsUseTheHostProjection(t *testing.T) {
+	a := newApp()
+	a.language = i18n.Chinese
+	now := time.Now()
+	recent, retry := now.Add(-time.Minute), now.Add(time.Minute)
+	goal := &contracts.SessionGoal{ID: "go-1", Objective: "完成宿主检查", Status: contracts.GoalActive,
+		Phase: contracts.GoalWaiting, Wait: &contracts.GoalWait{Kind: contracts.GoalWaitRetry, RetryAt: &retry},
+		LastProgressAt: &recent, LastProgress: "写入检查记录", Reason: "HTTP 504", NextAction: "核对记录"}
+	tt := ui.NewTesterWith(func(c *ui.Context) {
+		a.composerProgress(c, a.phoneTokens(c), conversationStatus{Goal: goal})
+	}, 320, 700, ui.TesterOptions{Preferences: ui.Preferences{TextScale: 1.5}})
+	if err := tt.Click("等待自动重试: 完成宿主检查"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	progress, next := i18n.GoalTiming(i18n.Chinese, goal, now)
+	for _, want := range []string{progress, next, goal.LastProgress, goal.Reason, goal.NextAction} {
+		if !slices.ContainsFunc(tt.Texts(), func(text string) bool { return strings.Contains(text, want) }) {
+			t.Fatalf("expanded goal omitted %q: %v", want, tt.Texts())
+		}
+	}
+}
 
 func TestComposerMetadataUsesTheOpenConversationAndHostUsage(t *testing.T) {
 	a := newApp()

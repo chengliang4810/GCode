@@ -25,7 +25,7 @@ func summarizeTodos(items []contracts.Todo) todoSummary {
 			s.done++
 			continue
 		}
-		if s.next < 0 {
+		if s.next < 0 || items[s.next].Status == "waiting" && item.Status != "waiting" {
 			s.next = i
 		}
 		if item.Status == "in_progress" && s.active < 0 {
@@ -229,7 +229,11 @@ func (a *App) todoTray(c *ui.Context, session contracts.Session, scope string) {
 					if i < start && !state.earlier || i >= end && !state.later {
 						continue
 					}
-					controlTodoRow(c.Key(fmt.Sprintf("%s:item:%d", key, i)), item.Status).Children(func() {
+					row := controlTodoRow(c.Key(fmt.Sprintf("%s:item:%d", key, i)), item.Status)
+					if item.WaitReason != "" {
+						row.Tooltip(item.WaitReason)
+					}
+					row.Children(func() {
 						controlTodoGlyph(c, item.Status, live, live && !a.reduceMotion(c) && !c.Instant(), a.palette.Glyph)
 						ui.Text(c.Key(fmt.Sprintf("%s:text:%d", key, i)), item.Text).Grow(1).MinWidth(0)
 					})

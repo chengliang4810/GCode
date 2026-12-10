@@ -40,6 +40,10 @@ func projectMessageTodos(message contracts.Message) contracts.Message {
 			list.Todos[j] = contracts.Todo{
 				ID: fmt.Sprintf("%s:%d", list.ID, j), Text: strings.TrimSpace(item.Text), Status: string(item.Status),
 			}
+			if item.Wait != nil {
+				list.Todos[j].Status = "waiting"
+				list.Todos[j].WaitReason = item.Wait.Reason
+			}
 		}
 		block.Tool, block.Todos = &copyTool, list.Todos
 		blocks[len(blocks)-1] = block
