@@ -52,7 +52,11 @@ func testMessageReplacement(t *testing.T, fail bool) {
 			t.Fatal(err)
 		}
 	}
-	execute(contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{Text: "ORIGINAL_INPUT", RequestID: "first"}})
+	original := importCleanupAttachment(t, core)
+	execute(contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
+		Text: "ORIGINAL_INPUT", RequestID: "first", Attachments: []contracts.Attachment{original},
+		Annotations: []contracts.Annotation{{Title: "original annotation"}},
+	}})
 	select {
 	case <-started:
 	case <-time.After(5 * time.Second):
@@ -65,6 +69,12 @@ func testMessageReplacement(t *testing.T, fail bool) {
 	edit := contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
 		SessionID: sid, ReplaceMessageID: old, Text: "EDITED_INPUT", RequestID: "replacement",
 	}}
+	edit.Send.Annotations = []contracts.Annotation{{Title: "request annotation"}}
+	var replacementAttachment contracts.Attachment
+	if fail {
+		replacementAttachment = importCleanupAttachment(t, core)
+		edit.Send.Attachments = []contracts.Attachment{replacementAttachment}
+	}
 	if err := core.Execute(ctx, edit); err == nil {
 		t.Fatal("accepted replacement while running")
 	}
@@ -84,6 +94,7 @@ func testMessageReplacement(t *testing.T, fail bool) {
 	}
 	empty := edit.Clone()
 	empty.Send.Text = ""
+	empty.Send.Attachments = []contracts.Attachment{}
 	if err := core.Execute(ctx, empty); err == nil {
 		t.Fatal("accepted empty replacement")
 	}
@@ -103,6 +114,18 @@ func testMessageReplacement(t *testing.T, fail bool) {
 			users++
 			if msg.ID == old || msg.Blocks[0].Text != "EDITED_INPUT" {
 				t.Fatalf("wrong user message: %+v", msg)
+			}
+			var attachments, annotations []string
+			for _, block := range msg.Blocks {
+				if block.Attachment != nil {
+					attachments = append(attachments, block.Attachment.ID)
+				}
+				if block.Annotation != nil {
+					annotations = append(annotations, block.Annotation.Title)
+				}
+			}
+			if strings.Join(attachments, ",") != replacementAttachment.ID || strings.Join(annotations, ",") != "original annotation" {
+				t.Fatalf("unexpected replacement attachments %v or annotations %v", attachments, annotations)
 			}
 		}
 	}

@@ -208,12 +208,13 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendRequest, checkout *ch
 	messages[len(messages)-1].RequestID = send.RequestID
 	message.InputIDs = []string{messages[len(messages)-1].ID}
 	e.appendTaskInputLocked(session, message)
-	if len(send.Attachments) > 0 {
-		messages := e.state.Messages[sessionID]
-		for _, item := range send.Attachments {
-			attachment := item
-			messages[len(messages)-1].Blocks = append(messages[len(messages)-1].Blocks, contracts.Block{ID: id("block"), Kind: "attachment", Attachment: &attachment})
-		}
+	user := &messages[len(messages)-1]
+	for _, attachment := range send.Attachments {
+		user.Blocks = append(user.Blocks, contracts.Block{ID: id("block"), Kind: "attachment", Attachment: &attachment})
+	}
+	for _, item := range send.Annotations {
+		annotation := item.Bounded()
+		user.Blocks = append(user.Blocks, contracts.Block{ID: id("block"), Kind: "annotation", Annotation: &annotation})
 	}
 	if teamReference != nil {
 		messages := e.state.Messages[sessionID]

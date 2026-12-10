@@ -13,8 +13,9 @@ import (
 )
 
 type messageEditTarget struct {
-	messageID, projectID, text  string
-	hasAttachment, replacesTail bool
+	messageID, projectID, text string
+	attachments                []contracts.Attachment
+	replacesTail               bool
 }
 
 func (l *link) editableTurnTarget(sessionID string) messageEditTarget {
@@ -38,11 +39,16 @@ func editableTurnTarget(snapshot contracts.Snapshot, sessionID string) messageEd
 		return messageEditTarget{}
 	}
 	message := messages[at]
-	return messageEditTarget{
+	target := messageEditTarget{
 		messageID: message.ID, projectID: session.ProjectID, text: contracts.MessageText(message),
-		hasAttachment: slices.ContainsFunc(message.Blocks, func(block contracts.Block) bool { return block.Attachment != nil }),
-		replacesTail:  at < len(messages)-1,
+		replacesTail: at < len(messages)-1,
 	}
+	for _, block := range message.Blocks {
+		if block.Attachment != nil {
+			target.attachments = append(target.attachments, *block.Attachment)
+		}
+	}
+	return target
 }
 
 func (a *app) messageEditEntry(c *ui.Context, k tokens, target messageEditTarget) {
@@ -102,7 +108,7 @@ func (a *app) messageEditCanSend(state *chatActionState, panel *chatActionSheet)
 	if panel.busy || state.retrying || state.acceptedEditMessage == panel.edit.messageID {
 		return false
 	}
-	if strings.TrimSpace(panel.text) == "" && !panel.edit.hasAttachment {
+	if strings.TrimSpace(panel.text) == "" && len(panel.edit.attachments) == 0 {
 		return false
 	}
 	owner := state.owner
@@ -138,9 +144,9 @@ func (panel *chatActionSheet) replacementCommand(sessionID string) contracts.Com
 		// response. The host already deduplicates sends with that ID.
 		panel.request = contracts.SendRequest{
 			SessionID: sessionID, ReplaceMessageID: panel.edit.messageID, Text: text, RequestID: rand.Text(),
+			Attachments: slices.Clone(panel.edit.attachments),
 		}
 	}
-	// Only the host can recover the original attachment and annotation data.
 	send := panel.request
 	return contracts.Command{Kind: "message.send", ProjectID: panel.edit.projectID, Send: &send}
 }

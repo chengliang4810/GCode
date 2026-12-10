@@ -644,6 +644,8 @@ type Event struct {
 	CommandID string `json:"commandId,omitempty"`
 	OK        *bool  `json:"ok,omitempty"`
 }
+// For a replacement, Attachments is the complete new list (nil or empty clears it).
+// Annotations are carried forward from the original message.
 type SendRequest struct {
 	ReplaceMessageID string        `json:"replaceMessageId,omitempty"`
 	Delivery         string        `json:"delivery"`

@@ -513,11 +513,8 @@ func (s *Server) Send(ctx context.Context, req contracts.SendRequest) (contracts
 			s.mu.Unlock()
 			return contracts.Run{}, errors.New("this message cannot be edited right now")
 		}
-		req.Attachments, req.Annotations = nil, nil
+		req.Annotations = nil
 		for _, block := range messages[at].Blocks {
-			if block.Attachment != nil {
-				req.Attachments = append(req.Attachments, *block.Attachment)
-			}
 			if block.Annotation != nil {
 				req.Annotations = append(req.Annotations, *block.Annotation)
 			}

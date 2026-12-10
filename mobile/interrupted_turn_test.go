@@ -188,8 +188,15 @@ func TestMobileInterruptedMessageEditPreservesDraftAndRetries(t *testing.T) {
 				synctest.Wait()
 				first := readSend()
 				if first.SessionID != "s1" || first.ReplaceMessageID != "input" || first.Text != editedText || first.RequestID == "" ||
-					len(first.Attachments) != 0 || len(first.Annotations) != 0 || first.Checkout != nil || first.Delivery != "" {
+					len(first.Annotations) != 0 || first.Checkout != nil || first.Delivery != "" {
 					t.Fatalf("replacement used the wrong inputs: %+v", first)
+				}
+				if shape.attachment {
+					if len(first.Attachments) != 1 || first.Attachments[0].ID != "original-file" {
+						t.Fatalf("replacement did not retain the original attachment: %+v", first.Attachments)
+					}
+				} else if len(first.Attachments) != 0 {
+					t.Fatalf("replacement picked up unexpected attachments: %+v", first.Attachments)
 				}
 				checkSend(true)
 				tt.Key(0, ui.KeyEscape)

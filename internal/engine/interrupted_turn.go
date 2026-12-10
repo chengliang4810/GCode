@@ -43,11 +43,8 @@ func (e *Engine) replaceUserMessageLocked(send *contracts.SendRequest) error {
 		return errors.New("the original message cannot be edited after context compaction")
 	}
 
-	send.Attachments, send.Annotations = nil, nil
+	send.Annotations = nil
 	for _, b := range messages[at].Blocks {
-		if b.Attachment != nil {
-			send.Attachments = append(send.Attachments, *b.Attachment)
-		}
 		if b.Annotation != nil {
 			send.Annotations = append(send.Annotations, *b.Annotation)
 		}
