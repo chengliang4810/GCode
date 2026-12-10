@@ -134,4 +134,8 @@ engine/agent/contracts/model 全部测试及 Go vet。Linux/amd64 的
 记录命令类型、会话 ID、目标 ID、请求 ID（调用方未提供时为空），以及两个阶段各自的
 耗时和错误。执行成功但刷新失败时，执行记录为 `error=<nil>`，刷新记录保留实际错误；
 两个阶段同时失败时分别保留，界面继续显示原始执行错误。日志不记录目标正文。
-默认数据目录下文件为 `~/.gcode/logs/gcode.log`，自定义数据目录以实际运行配置为准。
+桌面执行和刷新阶段的诊断写入 `logs/desktop/{sessionid}.log`。其他类型见[日志排查](logs.md)。
+
+核心记录 `run.started`、`run.finished` 和 `goal.action`。按会话 ID 直接打开 `~/.gcode/logs/session/{sessionid}.log`。使用自定义数据目录或远程宿主时，从实际保存该会话的数据根下查找相同的相对路径。
+
+单个会话日志最多 8 MiB，达到上限后从头写入。永久删除会话提交成功后，后台清理会一并移除该文件。

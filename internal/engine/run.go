@@ -505,6 +505,7 @@ func (e *Engine) startRunWithModelLocked(
 		}
 		e.taskModels[session.ID] = taskModel{selection: run.selection, providers: run.providers, routes: run.routes, route: run.route}
 	}
+	e.sessionLogf(session, "run.started run=%q request=%q", run.id, requestID)
 	e.publishLocked(contracts.Event{Kind: "run.started", SessionID: session.ID, RunID: run.id, RequestID: requestID})
 	root := e.storage.ConfigDirectory()
 	hookRules := contracts.CloneHookRules(e.state.Settings.Hooks)
@@ -1267,6 +1268,7 @@ func (e *Engine) startRunWithModelLocked(
 			carry = fileChanges
 			e.setReplyFileChangesLocked(session.ID, run.messageID, nil)
 		}
+		e.sessionLogf(session, "run.finished run=%q request=%q failed=%t canceled=%t persistence_failed=%t", run.id, requestID, runErr != nil && !errors.Is(runErr, context.Canceled), errors.Is(runErr, context.Canceled), persistErr != nil)
 		e.publishLocked(contracts.Event{Kind: "run.finished", SessionID: session.ID, RunID: run.id, RequestID: requestID})
 		close(run.done)
 		handoffErr := persistErr

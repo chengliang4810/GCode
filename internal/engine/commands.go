@@ -186,7 +186,11 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		"resource.mcp.save", "resource.mcp.delete", "resource.mcp.toggle", "resource.mcp.test":
 		return e.resourceCommandLocked(command)
 	case "goal.set", "goal.replace", "goal.edit", "goal.pause", "goal.resume", "goal.clear":
-		return e.goalCommandLocked(command)
+		err := e.goalCommandLocked(command)
+		if index := e.sessionIndex(command.SessionID); index >= 0 {
+			e.sessionLogf(e.state.Sessions[index], "goal.action kind=%q goal=%q request=%q failed=%t", command.Kind, command.ID, command.RequestID, err != nil)
+		}
+		return err
 	case "terminal.create":
 		return e.createTerminalLocked(command)
 	case "terminal.close":
@@ -767,14 +771,14 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 	default:
 		return fmt.Errorf("operation %q is not implemented by the real backend", command.Kind)
 	}
-	if deleted.Record != "" {
+	if deleted.id != "" {
 		if e.pendingSessionCleanup == nil {
 			e.pendingSessionCleanup = make(map[string]sessionCleanupRecord)
 		}
 		e.pendingSessionCleanup[deleted.id] = deleted.sessionCleanupRecord
 	}
 	if err := e.persistLocked(requiredSessions...); err != nil {
-		if deleted.Record != "" {
+		if deleted.id != "" {
 			delete(e.pendingSessionCleanup, deleted.id)
 		}
 		return err
@@ -785,6 +789,13 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 	if command.Kind == "project.create" {
 		e.startProjectFilesLocked(e.state.Projects[len(e.state.Projects)-1])
 	} else if command.Kind == "project.delete" {
+		for _, session := range before.Sessions {
+			if command.ID != "" && session.ProjectID == command.ID {
+				if err := storage.RemoveSessionLogs(e.storage, session.ID); err != nil {
+					log.Printf("remove project %q session %q logs: %v", command.ID, session.ID, err)
+				}
+			}
+		}
 		if scan := e.projectScans[command.ID]; scan != nil {
 			scan.cancel()
 			delete(e.projectScans, command.ID)
@@ -807,7 +818,7 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		e.performance.hookMu.Unlock()
 		deleted.owner = e.sessionTools[command.ID]
 		delete(e.sessionTools, command.ID)
-		if deleted.Record != "" || deleted.owner != nil {
+		if deleted.id != "" || deleted.owner != nil {
 			e.enqueueSessionCleanupLocked(deleted)
 		}
 		delete(e.sessionHookOnce, command.ID)

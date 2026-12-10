@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"gcode/internal/applog"
 	"io"
-	"log"
 	"maps"
 	"os"
 	"path/filepath"
@@ -81,8 +81,12 @@ func (e *Engine) cleanDeletedSession(job sessionCleanup) bool {
 	if job.owner != nil {
 		job.owner.cleanup()
 	}
+	logErr := storage.RemoveSessionLogs(e.storage, job.id)
+	if logErr != nil {
+		applog.Printf(applog.Storage, "", "remove session log %q: %v", job.id, logErr)
+	}
 	if job.Record == "" {
-		return true
+		return logErr == nil
 	}
 	if _, err := e.storage.Resolve(job.RootID); err != nil {
 		return false
@@ -113,7 +117,7 @@ func (e *Engine) cleanDeletedSession(job sessionCleanup) bool {
 		return false
 	}
 	e.releaseEmptySessionDirectories(session)
-	return true
+	return logErr == nil
 }
 
 func (e *Engine) cleanDeletedSessionImages(rootID string, hashes []string) bool {
@@ -266,7 +270,7 @@ func (e *Engine) collectDeletedAttachmentsLocked(candidates []string, keep map[s
 	})
 	if err := e.persistLocked(); err != nil {
 		e.state.Attachments = before
-		log.Printf("release deleted conversation attachments: %v", err)
+		applog.Printf(applog.Storage, "", "release deleted conversation attachments: %v", err)
 		return false
 	}
 	for _, item := range unused {

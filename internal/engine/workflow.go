@@ -3,7 +3,6 @@ package engine
 import (
 	"errors"
 	"fmt"
-	"log"
 	"regexp"
 	"slices"
 	"strings"
@@ -298,7 +297,7 @@ func (e *Engine) workflowStopLocked(payload *contracts.WorkflowCommand) error {
 	e.publishLocked(contracts.Event{Kind: "workflow.changed", SessionID: run.SessionID, RunID: run.ID})
 	if queued && e.runs[run.SessionID] == nil {
 		if err := e.handoffWorkflowResultLocked(run.SessionID); err != nil {
-			log.Printf("workflow result %s: %v", runID, err)
+			e.workflowLogLocked(runID, "workflow result %s: %v", runID, err)
 		}
 	}
 	return nil

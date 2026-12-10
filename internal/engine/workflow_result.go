@@ -2,7 +2,6 @@ package engine
 
 import (
 	"encoding/json"
-	"log"
 	"time"
 
 	"gcode/internal/contracts"
@@ -15,7 +14,7 @@ func (e *Engine) queueWorkflowResultLocked(run contracts.WorkflowRun) bool {
 		return false
 	}
 	if err := e.ensureSessionDataLocked(run.SessionID); err != nil {
-		log.Printf("queue workflow result %s: %v", run.ID, err)
+		e.workflowLogLocked(run.ID, "queue workflow result %s: %v", run.ID, err)
 		return false
 	}
 	type artifactRef struct {

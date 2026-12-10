@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
 	"math"
 	"sort"
 	"strconv"
@@ -68,7 +67,7 @@ func (e *Engine) markWorkflowSuperseded(runID string) {
 		}
 	}
 	if err := e.persistLocked(); err != nil {
-		log.Printf("workflow supersede %s: %v", runID, err)
+		e.workflowLogLocked(runID, "workflow supersede %s: %v", runID, err)
 	}
 	e.appendWorkflowJournal(*run, workflow.JournalRecord{
 		Kind: workflow.JournalRunStopped, At: now, RunID: run.ID,

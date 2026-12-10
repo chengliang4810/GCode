@@ -12,6 +12,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	"gcode/internal/storage"
 )
 
 func TestSessionDeleteFailureKeepsTrajectoryUntilIndexCommit(t *testing.T) {
@@ -26,6 +27,17 @@ func TestSessionDeleteFailureKeepsTrajectoryUntilIndexCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 	session := state.Sessions[0]
+	core.mu.Lock()
+	core.sessionLogf(session, "run.started")
+	core.mu.Unlock()
+	if err := storage.AppendWorkflowLog(core.storage, session.StorageRootID, session.ID, "run-test", []byte("workflow test\n")); err != nil {
+		t.Fatal(err)
+	}
+	workflowLog := filepath.Join(core.storage.Directory(), "logs", "session", session.ID, "workflow", "run-test.log")
+	logFile := filepath.Join(core.storage.Directory(), "logs", "session", session.ID+".log")
+	if _, err := os.Stat(logFile); err != nil {
+		t.Fatal(err)
+	}
 	if err := core.writeTrajectory(session, contracts.ModelInvocation{
 		SessionID: session.ID, Invocation: model.Invocation{ID: "delete", Attempt: 1, StartedAt: time.Unix(1, 0), System: "retained diagnostic"},
 	}); err != nil {
@@ -47,6 +59,9 @@ func TestSessionDeleteFailureKeepsTrajectoryUntilIndexCommit(t *testing.T) {
 		t.Fatal("delete succeeded without index commit")
 	}
 	waitSessionCleanup(t, core)
+	if _, err := os.Stat(logFile); err != nil {
+		t.Fatalf("failed delete changed session log: %v", err)
+	}
 	after, err := os.ReadFile(file)
 	if err != nil || string(after) != string(before) {
 		t.Fatalf("failed delete changed trajectory: %q, %v", after, err)
@@ -61,8 +76,64 @@ func TestSessionDeleteFailureKeepsTrajectoryUntilIndexCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitSessionCleanup(t, core)
+	if _, err := os.Stat(workflowLog); !os.IsNotExist(err) {
+		t.Fatalf("committed delete retained workflow log: %v", err)
+	}
+	if _, err := os.Stat(logFile); !os.IsNotExist(err) {
+		t.Fatalf("committed delete retained session log: %v", err)
+	}
 	if _, err := os.Stat(file); !os.IsNotExist(err) {
 		t.Fatalf("committed delete retained owned trajectory: %v", err)
+	}
+}
+
+func TestProjectDeleteRemovesSessionWorkflowLogs(t *testing.T) {
+	core := openStorageTestCore(t, t.TempDir())
+	defer core.Close()
+	ctx := t.Context()
+	if err := core.Execute(ctx, contracts.Command{Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: t.TempDir()}}); err != nil {
+		t.Fatal(err)
+	}
+	state, err := core.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	projectID := state.Projects[0].ID
+	if err := core.Execute(ctx, contracts.Command{Kind: "session.create", ProjectID: projectID}); err != nil {
+		t.Fatal(err)
+	}
+	state, err = core.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := state.Sessions[0]
+	if err := storage.AppendWorkflowLog(core.storage, session.StorageRootID, session.ID, "run-test", []byte("test\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := core.storage.RequestDirectory(filepath.Join(t.TempDir(), "custom")); err != nil {
+		t.Fatal(err)
+	}
+	roots := core.storage.Roots()
+	if len(roots) != 2 {
+		t.Fatalf("expected two registered roots, got %d", len(roots))
+	}
+	for _, root := range roots {
+		if root.ID != session.StorageRootID {
+			if err := storage.AppendSessionLog(core.storage, root.ID, session.ID, []byte("session test\n")); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := core.Execute(ctx, contracts.Command{Kind: "project.delete", ID: projectID}); err != nil {
+		t.Fatal(err)
+	}
+	for _, root := range roots {
+		for _, name := range []string{session.ID, session.ID + ".log"} {
+			path := filepath.Join(root.Directory, "logs", "session", name)
+			if _, err := os.Stat(path); !os.IsNotExist(err) {
+				t.Fatalf("project delete retained %s: %v", path, err)
+			}
+		}
 	}
 }
 

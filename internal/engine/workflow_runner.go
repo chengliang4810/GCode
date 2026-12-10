@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"gcode/internal/applog"
 	"io"
-	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -140,7 +140,7 @@ func (e *Engine) workflowAdvance(runID string) workflow.AdvanceDecision {
 			run.Phases[i].SettledAt = &now
 			run.UpdatedAt = now
 			if err := e.persistLocked(); err != nil {
-				log.Printf("workflow skip %s/%s: %v", run.ID, decision.PhaseID, err)
+				e.workflowLogLocked(run.ID, "workflow skip %s/%s: %v", run.ID, decision.PhaseID, err)
 			}
 			e.appendWorkflowJournal(*run, workflow.JournalRecord{
 				Kind: workflow.JournalPhaseSettled, At: now, RunID: run.ID,
@@ -170,7 +170,7 @@ func (e *Engine) workflowAdvance(runID string) workflow.AdvanceDecision {
 		}
 		run.UpdatedAt = now
 		if err := e.persistLocked(); err != nil {
-			log.Printf("workflow loop %s/%s: %v", run.ID, decision.ResetFrom, err)
+			e.workflowLogLocked(run.ID, "workflow loop %s/%s: %v", run.ID, decision.ResetFrom, err)
 		}
 		e.appendWorkflowJournal(*run, workflow.JournalRecord{
 			Kind: workflow.JournalPhaseReset, At: now, RunID: run.ID,
@@ -206,7 +206,7 @@ func (e *Engine) workflowEnterPhase(runID, phaseID string) {
 		run.Phases[i].EnteredAt = &now
 		run.Phases[i].Rounds++
 		if err := e.persistLocked(); err != nil {
-			log.Printf("workflow phase %s/%s: %v", run.ID, phaseID, err)
+			e.workflowLogLocked(run.ID, "workflow phase %s/%s: %v", run.ID, phaseID, err)
 		}
 		e.appendWorkflowJournal(*run, workflow.JournalRecord{
 			Kind: workflow.JournalPhaseEntered, At: now, RunID: run.ID,
@@ -665,7 +665,7 @@ func (e *Engine) startWorkflowActor(runID string, actor contracts.WorkflowActor,
 		refreshWorkflowPhaseCounts(run, actor.PhaseID)
 		started := run.Actors[i]
 		if err := e.persistLocked(); err != nil {
-			log.Printf("workflow actor %s: %v", actor.ID, err)
+			applog.Printf(applog.Workflow, "", "workflow actor %s: %v", actor.ID, err)
 		}
 		e.appendWorkflowJournal(*run, workflow.JournalRecord{
 			Kind: workflow.JournalActorStarted, At: now, RunID: run.ID,
@@ -701,7 +701,7 @@ func (e *Engine) finishWorkflowActor(runID string, actor contracts.WorkflowActor
 		refreshWorkflowPhaseCounts(run, actor.PhaseID)
 		settled := run.Actors[i]
 		if err := e.persistLocked(); err != nil {
-			log.Printf("workflow actor %s: %v", actor.ID, err)
+			applog.Printf(applog.Workflow, "", "workflow actor %s: %v", actor.ID, err)
 		}
 		e.appendWorkflowJournal(*run, workflow.JournalRecord{
 			Kind: workflow.JournalActorSettled, At: now, RunID: run.ID,
@@ -770,7 +770,7 @@ func (e *Engine) workflowSettlePhase(runID, phaseID string) {
 		run.Phases[i].SettledAt = &now
 		run.UpdatedAt = now
 		if err := e.persistLocked(); err != nil {
-			log.Printf("workflow phase %s: %v", phaseID, err)
+			applog.Printf(applog.Workflow, "", "workflow phase %s: %v", phaseID, err)
 		}
 		e.appendWorkflowJournal(*run, workflow.JournalRecord{
 			Kind: workflow.JournalPhaseSettled, At: now, RunID: run.ID,
@@ -811,7 +811,7 @@ func (e *Engine) publishWorkflowArtifacts(runID string, actor contracts.Workflow
 	for _, draft := range drafts {
 		artifact, err := e.workflowArtifact(*run, draft, cwd, dataDir, now)
 		if err != nil {
-			log.Printf("workflow artifact %s (%s): %v", run.ID, draft.Name, err)
+			e.workflowLogLocked(run.ID, "workflow artifact %s (%s): %v", run.ID, draft.Name, err)
 			continue
 		}
 		artifact.Order = len(run.Artifacts) + len(published)
@@ -827,7 +827,7 @@ func (e *Engine) publishWorkflowArtifacts(runID string, actor contracts.Workflow
 	run.Artifacts = append(run.Artifacts, published...)
 	run.UpdatedAt = now
 	if err := e.persistLocked(); err != nil {
-		log.Printf("workflow artifacts %s: %v", run.ID, err)
+		e.workflowLogLocked(run.ID, "workflow artifacts %s: %v", run.ID, err)
 	}
 	for _, artifact := range published {
 		e.appendWorkflowJournal(*run, workflow.JournalRecord{
@@ -1011,7 +1011,7 @@ func (e *Engine) settleWorkflowRun(runID, status, message string) {
 	run.Result = workflowRunResult(*run)
 	queued := e.queueWorkflowResultLocked(*run)
 	if err := e.persistLocked(run.SessionID); err != nil {
-		log.Printf("workflow settle %s: %v", run.ID, err)
+		e.workflowLogLocked(run.ID, "workflow settle %s: %v", run.ID, err)
 		queued = false
 	}
 	e.appendWorkflowJournal(*run, workflow.JournalRecord{
@@ -1021,7 +1021,7 @@ func (e *Engine) settleWorkflowRun(runID, status, message string) {
 	e.publishLocked(contracts.Event{Kind: "workflow.changed", SessionID: run.SessionID, RunID: run.ID})
 	if queued && e.runs[run.SessionID] == nil {
 		if err := e.handoffWorkflowResultLocked(run.SessionID); err != nil {
-			log.Printf("workflow result %s: %v", runID, err)
+			e.workflowLogLocked(runID, "workflow result %s: %v", runID, err)
 		}
 	}
 }
@@ -1048,7 +1048,7 @@ func (e *Engine) workflowStopOnCancel(runID string) {
 		}
 	}
 	if err := e.persistLocked(); err != nil {
-		log.Printf("workflow stop %s: %v", run.ID, err)
+		e.workflowLogLocked(run.ID, "workflow stop %s: %v", run.ID, err)
 	}
 	e.appendWorkflowJournal(*run, workflow.JournalRecord{
 		Kind: workflow.JournalRunStopped, At: now, RunID: run.ID,
@@ -1072,11 +1072,12 @@ func (e *Engine) appendWorkflowJournal(run contracts.WorkflowRun, record workflo
 	if e.workflowSequences == nil {
 		e.workflowSequences = map[string]uint64{}
 	}
+	e.workflowLogLocked(run.ID, "event=%q", record.Kind)
 	record.RunID, record.Sequence = run.ID, e.workflowSequences[run.ID]+1
 	e.workflowSequences[run.ID] = record.Sequence
 	path := workflow.JournalPath(e.storage.ConfigDirectory(), run.ID)
 	if err := workflow.AppendRecords(path, []workflow.JournalRecord{record}); err != nil {
-		log.Printf("workflow journal %s: %v", run.ID, err)
+		e.workflowLogLocked(run.ID, "workflow journal %s: %v", run.ID, err)
 	}
 }
 
@@ -1085,7 +1086,7 @@ func (e *Engine) appendWorkflowJournal(run contracts.WorkflowRun, record workflo
 func mustEncodeWorkflowPayload(value any) json.RawMessage {
 	data, err := workflow.EncodePayload(value)
 	if err != nil {
-		log.Printf("workflow journal payload: %v", err)
+		applog.Printf(applog.Workflow, "", "workflow journal payload: %v", err)
 		return nil
 	}
 	return data
