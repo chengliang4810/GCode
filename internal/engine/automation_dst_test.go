@@ -98,6 +98,20 @@ func TestAutomationWallClockDST(t *testing.T) {
 			want:  []time.Time{time.Date(2026, 11, 2, 1, 30, 0, 0, ny)},
 		},
 		{
+			name: "minute schedule after restart during the repeated hour",
+			cron: "* * * * *", timezone: "America/New_York",
+			from:  autumnJump.Add(10 * time.Minute),
+			until: autumnJump.Add(61 * time.Minute),
+			want:  []time.Time{autumnJump.Add(time.Hour)},
+		},
+		{
+			name: "minute schedule after restart during a half hour rollback",
+			cron: "* * * * *", timezone: "Australia/Lord_Howe",
+			from:  time.Date(2026, 4, 4, 15, 5, 0, 0, time.UTC),
+			until: time.Date(2026, 4, 4, 15, 31, 0, 0, time.UTC),
+			want:  []time.Time{time.Date(2026, 4, 4, 15, 30, 0, 0, time.UTC)},
+		},
+		{
 			name: "fall repeated hour does not duplicate quarter slots",
 			cron: "*/15 * * * *", timezone: "America/New_York",
 			from:  autumnJump.Add(-70 * time.Minute),
@@ -171,6 +185,17 @@ func TestAutomationWallClockDST(t *testing.T) {
 			t.Fatalf("repeated wall minute resolved to %v, after the jump at %v", next, autumnJump)
 		}
 	})
+}
+
+func TestAutomationCronUsesDefinitionTimezone(t *testing.T) {
+	for _, prefix := range []string{"TZ=UTC", "CRON_TZ=UTC"} {
+		t.Run(prefix, func(t *testing.T) {
+			job := contracts.Automation{Mode: "cron", Cron: prefix + " 0 9 * * *", Timezone: "Asia/Shanghai", Enabled: true}
+			if _, err := nextAutomation(job, time.Now()); err == nil {
+				t.Fatal("accepted a second timezone in a five-field expression")
+			}
+		})
+	}
 }
 
 // TestAutomationFallBackSlotRunsOnce covers the trigger-path guard: a due slot

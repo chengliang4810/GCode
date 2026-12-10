@@ -3,6 +3,7 @@ package engine
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/robfig/cron/v3"
@@ -34,7 +35,11 @@ func nextCronAutomation(a contracts.Automation, now time.Time) (time.Time, error
 	if err != nil {
 		return time.Time{}, fmt.Errorf("timezone: %w", err)
 	}
-	spec, err := automationCronParser.Parse(a.Cron)
+	expr := strings.TrimSpace(a.Cron)
+	if strings.HasPrefix(expr, "TZ=") || strings.HasPrefix(expr, "CRON_TZ=") {
+		return time.Time{}, errors.New("set the timezone in the automation's timezone field")
+	}
+	spec, err := automationCronParser.Parse(expr)
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -44,21 +49,20 @@ func nextCronAutomation(a contracts.Automation, now time.Time) (time.Time, error
 // nextWallClockOccurrence returns the first scheduled instant in loc that falls
 // after now, matching the schedule on the wall clock.
 func nextWallClockOccurrence(spec cron.Schedule, loc *time.Location, now time.Time) (time.Time, error) {
-	base := wallClock(now.In(loc))
-	// Each pass either answers or moves the base past a wall clock that could not
-	// be placed; the retries are bounded so a pathological location cannot spin
-	// here.
-	for attempt := 0; attempt < 8; attempt++ {
-		match := spec.Next(base)
-		if match.IsZero() {
-			return time.Time{}, errors.New("cron has no future occurrence")
+	local := now.In(loc)
+	base := wallClock(local)
+	// During a repeated interval every wall minute up to the previous zone's
+	// last reading already occurred. Skip that interval in one step.
+	if start, _ := local.ZoneBounds(); !start.IsZero() {
+		if last := wallClock(start.Add(-time.Second)); last.After(base) {
+			base = last
 		}
-		if instant := resolveWallClock(match, loc); instant.After(now) {
-			return instant, nil
-		}
-		base = match
 	}
-	return time.Time{}, errors.New("cron has no future occurrence")
+	match := spec.Next(base)
+	if match.IsZero() {
+		return time.Time{}, errors.New("cron has no future occurrence")
+	}
+	return resolveWallClock(match, loc), nil
 }
 
 // resolveWallClock maps a wall clock to the instant that reads it in loc.
@@ -76,10 +80,13 @@ func resolveWallClock(wall time.Time, loc *time.Location) time.Time {
 	// same side in every zone. Take the first reading explicitly: a fall back
 	// makes the offset smaller, and the jump is exactly the distance between the
 	// two readings of the same wall clock.
-	_, offset := direct.Zone()
-	if _, earlier := direct.Add(-12 * time.Hour).Zone(); offset < earlier {
-		if first := direct.Add(-time.Duration(earlier-offset) * time.Second); sameWallClock(first, wall) {
-			return first
+	if start, _ := direct.ZoneBounds(); !start.IsZero() {
+		_, offset := direct.Zone()
+		_, earlier := start.Add(-time.Second).Zone()
+		if earlier > offset {
+			if first := direct.Add(-time.Duration(earlier-offset) * time.Second); sameWallClock(first, wall) {
+				return first
+			}
 		}
 	}
 	return direct
