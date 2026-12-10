@@ -9,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -124,6 +125,13 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		}
 	}
 	before := contracts.CloneSnapshot(e.state)
+	fileSubagentsMayChange := command.Kind == "settings.update" && command.Settings != nil &&
+		len(e.state.UserResources.FileAgents) > 0 &&
+		!sameSubagentProfiles(before.Settings.Subagents, command.Settings.Subagents)
+	var fileSubagentsBefore []contracts.SubagentProfile
+	if fileSubagentsMayChange {
+		fileSubagentsBefore = e.fileSubagentProjectionLocked()
+	}
 	providers := slices.Clone(e.providers)
 	taskModels := maps.Clone(e.taskModels)
 	history, executionContext := maps.Clone(e.history), maps.Clone(e.context)
@@ -852,8 +860,28 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 	if createdSession != "" {
 		affectedSession = createdSession
 	}
-	e.publishCommandChangedLocked(command.Kind, affectedSession, patchSettingsDeltaLocked(command.Kind, before.Settings, e.state.Settings))
+	if fileSubagentsMayChange && !reflect.DeepEqual(fileSubagentsBefore, e.fileSubagentProjectionLocked()) {
+		// Settings owns only the model override, but the effective file-agent
+		// projection is assembled by the host. Publish that existing full-frame
+		// resource event so every subscriber, including observers without a
+		// command response, receives both the settings and its derived model.
+		e.publishLocked(contracts.Event{Kind: "user.resources.changed"})
+	} else {
+		e.publishCommandChangedLocked(command.Kind, affectedSession, patchSettingsDeltaLocked(command.Kind, before.Settings, e.state.Settings))
+	}
 	return nil
+}
+
+func sameSubagentProfiles(left, right []contracts.SubagentProfile) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for index := range left {
+		if !reflect.DeepEqual(left[index], right[index]) {
+			return false
+		}
+	}
+	return true
 }
 
 // patchSettingsDeltaLocked 是 settings.update 的站点自证增量：事件前的 Settings 就

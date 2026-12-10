@@ -82,7 +82,7 @@ var residualSites = map[string]map[string]int{
 	"team.changed":           {"team_leader.go": 1, "team_scheduler.go": 2, "team_transaction.go": 1},
 	"team.templates.changed": {"team_choices.go": 1, "team_transaction.go": 1},
 	// 技能/命令/MCP 配置与测试状态：UserResources 没有补丁域。
-	"user.resources.changed": {"user_resources.go": 4},
+	"user.resources.changed": {"commands.go": 1, "user_resources.go": 4},
 	// storage.change 改 Runtime。
 	"storage.changed": {"commands.go": 1},
 	// 隐私模型状态表。
