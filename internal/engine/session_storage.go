@@ -44,6 +44,7 @@ type diskState struct {
 type sessionDisk struct {
 	Teams              []contracts.TeamRun       `json:"teams,omitempty"`
 	TeamCheckpoint     *teamCheckpoint           `json:"teamCheckpoint,omitempty"`
+	GoalCheckpoint     *goalCheckpoint           `json:"goalCheckpoint,omitempty"`
 	Format             int                       `json:"format"`
 	SessionID          string                    `json:"sessionId"`
 	RootID             string                    `json:"rootId"`
@@ -206,6 +207,9 @@ func (e *Engine) installSessionDiskLocked(disk sessionDisk, record string) {
 	e.state.Sessions[e.sessionIndex(session.ID)] = disk.Session
 	e.loadedSessions[session.ID] = true
 	e.installTeamSessionLocked(disk)
+	if disk.GoalCheckpoint != nil && session.Goal != nil && disk.GoalCheckpoint.ID == session.Goal.ID {
+		e.setGoalCheckpointLocked(session.ID, *disk.GoalCheckpoint)
+	}
 	// 之前用过工作流的会话不因为重启而失去这个能力。
 	e.activateWorkflowSessionWithHistoryLocked(session.ID)
 	// Record the committed bytes before recovery changes any shared slices.
@@ -309,6 +313,9 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 		}
 		disk.Session.StorageError = ""
 		disk.Session.ModelRetry = nil
+		if checkpoint, exists := e.goalCheckpoints[session.ID]; exists && session.Goal != nil && checkpoint.ID == session.Goal.ID {
+			disk.GoalCheckpoint = &checkpoint
+		}
 		for _, request := range e.state.ModelRequests {
 			if request.SessionID == session.ID {
 				disk.ModelRequests = append(disk.ModelRequests, request)

@@ -35,6 +35,7 @@ const (
 	GoalWaitInput    GoalWaitKind = "input"
 	GoalWaitExternal GoalWaitKind = "external"
 	GoalWaitContext  GoalWaitKind = "context"
+	GoalWaitTask     GoalWaitKind = "task"
 )
 
 type GoalWait struct {

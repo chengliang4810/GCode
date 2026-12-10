@@ -82,10 +82,14 @@ type activeRun struct {
 	// It is guarded by Engine.mu.
 	lastPersist time.Time
 
-	goalTodoContinuations int            // consecutive checklist handoffs without a tool result or human input
-	goalBlock             goalBlockState // guarded by Engine.mu
-	rejectedGoalInput     bool           // a rejected supplement cannot cancel the accepted objective
-	verifierAutoChoice    bool           // worker-owned; this run's bound model rejected forced tool choice
+	rejectedGoalInput  bool   // a rejected supplement cannot cancel the accepted objective
+	goalCanceled       bool   // pause or clear revoked this run, guarded by Engine.mu
+	goalTodoID         string // model's current admitted goal item, guarded by Engine.mu
+	goalQuietTools     int    // consecutive tool results without new evidence, guarded by Engine.mu
+	goalTaskVersion    uint64 // background outcomes shown to the last worker request
+	goalOverflowTokens int    // estimated size of a request rejected for context
+	goalRebuilding     int    // prior rejected size until this recovered context succeeds
+	verifierAutoChoice bool   // worker-owned; this run's bound model rejected forced tool choice
 }
 
 type Engine struct {
@@ -114,6 +118,7 @@ type Engine struct {
 	sessionRecords     map[string]string
 	goalSchedules      map[string]goalScheduleEntry
 	goalAdmissionRetry map[string]time.Time
+	goalCheckpoints    map[string]goalCheckpoint
 	sessionImages      map[string]sessionImageRefs
 	imageGarbage       []rootImage
 	persistErrors      []error
@@ -162,6 +167,7 @@ type Engine struct {
 	catalogWatchDone   chan struct{}
 	catalogRefresh     sync.WaitGroup
 	automationDone     chan struct{}
+	goalSchedulerDone  chan struct{}
 	maintenanceDone    chan struct{}
 	flushDone          chan struct{}
 	plugins            *plugins.Manager
@@ -363,7 +369,7 @@ func Open(options Options) (*Engine, error) {
 	go e.flushRunningConversations(ctx)
 	e.automationDone = make(chan struct{})
 	go e.runAutomationScheduler()
-	e.wg.Add(1)
+	e.goalSchedulerDone = make(chan struct{})
 	go e.runGoalScheduler()
 	e.mu.Lock()
 	e.retryPendingSessionCleanupLocked()
@@ -540,6 +546,7 @@ func (e *Engine) shutdown() error {
 	<-e.maintenanceDone
 	<-e.flushDone
 	<-e.automationDone
+	<-e.goalSchedulerDone
 	e.mu.Lock()
 	// Flush available roots even when an unrelated historical disk vanished.
 	// Report any unsaved records after committing the roots that remain online.

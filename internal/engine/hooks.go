@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 	"sync"
@@ -43,6 +44,14 @@ func (e *Engine) runHookRunner(session contracts.Session, run *activeRun, rules 
 	permissionOptions.ApprovalScope = approvalScope
 	permissionOptions.SessionID = session.ID
 	permissionOptions.PermissionRedact = redactAll
+	if run.goal.id != "" && run.subagent == nil {
+		policy, _ := json.Marshal(rules)
+		policyID := contentDigest(string(policy))
+		permissionOptions.DeferPermission = func(ctx context.Context, input agent.HookInput, reason string, page contracts.QuestionPage) (bool, error) {
+			key := contentDigest(policyID + "\x00" + goalEffectSignature(input.CWD, input.ToolName, input.ToolInput) + "\x00" + reason)
+			return e.goalPermission(ctx, run, key, page)
+		}
+	}
 	runner := agent.NewHookRunner(rules, func(execution agent.HookExecution) error {
 		redact := e.hookTextRedactor(execution.Rule)
 		redactionsMu.Lock()

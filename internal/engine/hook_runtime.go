@@ -35,6 +35,7 @@ type hookRuntimeOptions struct {
 	// PermissionRedact is applied to the question after the original request
 	// has been validated and fingerprinted. Remembering requires this raw-input boundary.
 	PermissionRedact func(string) string
+	DeferPermission  func(context.Context, agent.HookInput, string, contracts.QuestionPage) (bool, error)
 }
 
 func hookRuntimeEvaluator(options hookRuntimeOptions, session contracts.Session) agent.HookEvaluator {
@@ -171,6 +172,7 @@ func hookRuntimePermission(options hookRuntimeOptions) func(context.Context, age
 				return true, nil
 			}
 		}
+		original, originalReason := input, reason
 		if redact := options.PermissionRedact; redact != nil {
 			reason = redact(reason)
 			if len(input.ToolInput) > 0 {
@@ -192,11 +194,16 @@ func hookRuntimePermission(options hookRuntimeOptions) func(context.Context, age
 		if len(input.ToolInput) > 0 {
 			question += "\n" + string(input.ToolInput)
 		}
-		raw, err := json.Marshal(map[string]any{"questions": []contracts.QuestionPage{{Question: question, Header: hookPermissionHeader, Options: scope.options(key != "")}}})
+		page := contracts.QuestionPage{Question: question, Header: hookPermissionHeader, Options: scope.options(key != "")}
+		if options.DeferPermission != nil {
+			page.Options = scope.options(false)
+			return options.DeferPermission(ctx, original, originalReason, page)
+		}
+		raw, err := json.Marshal(map[string]any{"questions": []contracts.QuestionPage{page}})
 		if err != nil {
 			return false, err
 		}
-		output, err := questionTool.Execute(ctx, input.CWD, raw)
+		output, err := questionTool.Execute(context.WithValue(ctx, goalQuestionCallKey{}, ""), input.CWD, raw)
 		if err != nil {
 			return false, err
 		}

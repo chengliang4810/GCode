@@ -1,10 +1,13 @@
 package engine
 
 import (
+	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
+	"gcode/internal/agent"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
 )
@@ -12,15 +15,76 @@ import (
 // A conversation's goal and its wake-up entry share one index commit. The
 // scheduler does not need to load conversation bodies to discover due work.
 type goalScheduleEntry struct {
-	ID     string              `json:"id"`
-	Phase  contracts.GoalPhase `json:"phase"`
-	WakeAt time.Time           `json:"wakeAt,omitzero"`
+	ID     string                 `json:"id"`
+	Phase  contracts.GoalPhase    `json:"phase"`
+	WakeAt time.Time              `json:"wakeAt,omitzero"`
+	Kind   contracts.GoalWaitKind `json:"kind,omitempty"`
+}
+
+var errGoalAdmissionModel = errors.New("goal model unavailable")
+var errGoalStorage = errors.New("goal state could not be saved")
+
+func goalWaitsForModel(kind contracts.GoalWaitKind) bool {
+	switch kind {
+	case contracts.GoalWaitModel, contracts.GoalWaitContext, contracts.GoalWaitProgress, contracts.GoalWaitRetry:
+		return true
+	default:
+		return false
+	}
+}
+
+func (e *Engine) reconsiderGoalModelLocked(session *contracts.Session) bool {
+	goal := session.Goal
+	if session.Archived || goal == nil || goal.Status != contracts.GoalActive || goal.Phase != contracts.GoalWaiting ||
+		goal.Wait == nil || !goalWaitsForModel(goal.Wait.Kind) {
+		return false
+	}
+	goal.Phase, goal.Reason, goal.UpdatedAt = contracts.GoalQueued, "", time.Now()
+	goal.RetryAttempts, goal.InvalidVerifications = 0, 0
+	scope := goalScope{session.ID, goal.ID}
+	e.resetGoalAttemptsLocked(scope)
+	checkpoint := e.goalCheckpointLocked(scope)
+	checkpoint.OverflowTokens = 0
+	e.setGoalCheckpointLocked(session.ID, checkpoint)
+	delete(e.goalAdmissionRetry, session.ID)
+	e.markSessionDirtyLocked(session.ID)
+	return true
+}
+
+func (e *Engine) reconsiderWaitingGoalsLocked(matches func(string) bool) []string {
+	var changed []string
+	for id, entry := range e.goalSchedules {
+		if entry.Phase != contracts.GoalWaiting || !goalWaitsForModel(entry.Kind) {
+			continue
+		}
+		index := e.sessionIndex(id)
+		if index < 0 || !matches(e.state.Sessions[index].ModelID) {
+			continue
+		}
+		if e.ensureSessionDataLocked(id) == nil && e.reconsiderGoalModelLocked(&e.state.Sessions[index]) {
+			changed = append(changed, id)
+		}
+	}
+	return changed
+}
+
+func (e *Engine) goalModelUsesProvider(modelID, providerID string) bool {
+	if modelID == "" || strings.HasPrefix(modelID, providerID+"/") {
+		return true
+	}
+	route, ok := contracts.FindVirtualRoute(e.state.VirtualRoutes, modelID, true)
+	return ok && slices.ContainsFunc(route.Members, func(member contracts.VirtualRouteMember) bool {
+		return strings.HasPrefix(member.ModelID, providerID+"/")
+	})
 }
 
 func scheduleForGoal(goal *contracts.SessionGoal) goalScheduleEntry {
 	entry := goalScheduleEntry{ID: goal.ID, Phase: goal.Phase}
-	if goal.Wait != nil && goal.Wait.RetryAt != nil {
-		entry.WakeAt = *goal.Wait.RetryAt
+	if goal.Wait != nil {
+		entry.Kind = goal.Wait.Kind
+		if goal.Wait.RetryAt != nil {
+			entry.WakeAt = *goal.Wait.RetryAt
+		}
 	}
 	return entry
 }
@@ -60,6 +124,9 @@ func (e *Engine) settleGoalRunLocked(sessionID string, goal *contracts.SessionGo
 	switch {
 	case e.closed:
 		waitGoal(goal, now, contracts.GoalWaitRetry, &now, "The host stopped. The goal will continue when the host starts.")
+	case errors.Is(runErr, agent.ErrToolCheckpoint), errors.Is(runErr, errGoalStorage):
+		next := now.Add(time.Minute)
+		waitGoal(goal, now, contracts.GoalWaitStorage, &next, goalExcerpt(runErr.Error(), 400))
 	case model.IsContextOverflow(runErr):
 		waitGoal(goal, now, contracts.GoalWaitContext, nil, "Required context does not fit the selected model.")
 	default:
@@ -95,7 +162,7 @@ func goalFailureReason(failure model.Failure, err error) string {
 }
 
 func (e *Engine) runGoalScheduler() {
-	defer e.wg.Done()
+	defer close(e.goalSchedulerDone)
 	e.runGoalSchedulerCycle(time.Now())
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
@@ -114,13 +181,15 @@ func (e *Engine) runGoalSchedulerCycle(now time.Time) {
 	var due []string
 	if !e.closed {
 		for sessionID, entry := range e.goalSchedules {
+			if e.goalAdmissionRetry[sessionID].After(now) ||
+				!entry.due(now) && (e.loadedSessions[sessionID] || entry.Kind != contracts.GoalWaitTask) {
+				continue
+			}
 			index := e.sessionIndex(sessionID)
 			if index < 0 || e.state.Sessions[index].Archived || e.goalResumeBusyLocked(sessionID) {
 				continue
 			}
-			if entry.due(now) && !e.goalAdmissionRetry[sessionID].After(now) {
-				due = append(due, sessionID)
-			}
+			due = append(due, sessionID)
 		}
 	}
 	e.mu.Unlock()
@@ -128,7 +197,12 @@ func (e *Engine) runGoalSchedulerCycle(now time.Time) {
 
 	for _, sessionID := range due {
 		if err := e.prepareViewedSession(e.background, sessionID); err != nil {
-			return
+			e.mu.Lock()
+			if !e.closed {
+				e.goalAdmissionRetry[sessionID] = now.Add(time.Minute)
+			}
+			e.mu.Unlock()
+			continue
 		}
 		e.mu.Lock()
 		e.wakeDueGoalLocked(sessionID, now)
@@ -143,14 +217,14 @@ func (e *Engine) wakeDueGoalLocked(sessionID string, now time.Time) {
 	}
 	session := e.state.Sessions[index]
 	entry, exists := e.goalSchedules[sessionID]
-	if session.Archived || !exists || !entry.due(now) {
+	if session.Archived || !exists {
 		return
 	}
 	if !e.loadedSessions[sessionID] {
 		e.goalAdmissionRetry[sessionID] = now.Add(time.Minute)
 		return
 	}
-	if !e.goalAdmissionRetry[sessionID].IsZero() && e.goalAdmissionRetry[sessionID].After(now) {
+	if !entry.due(now) || e.goalAdmissionRetry[sessionID].After(now) {
 		return
 	}
 	goal := session.Goal
@@ -177,10 +251,13 @@ func (e *Engine) deferGoalAdmissionLocked(sessionID string, cause error, now tim
 	next := now.Add(time.Minute)
 	e.goalAdmissionRetry[sessionID] = next
 	kind := contracts.GoalWaitRetry
+	retryAt := &next
 	if session.StorageError != "" {
 		kind = contracts.GoalWaitStorage
+	} else if errors.Is(cause, errGoalAdmissionModel) {
+		kind, retryAt = contracts.GoalWaitModel, nil
 	}
-	waitGoal(session.Goal, now, kind, &next, goalExcerpt(cause.Error(), 400))
+	waitGoal(session.Goal, now, kind, retryAt, goalExcerpt(cause.Error(), 400))
 	e.logGoalScheduleLocked(sessionID, session.Goal, "admission_deferred")
 	if err := e.persistLocked(sessionID); err != nil {
 		e.publishLocked(contracts.Event{Kind: "goal.changed", SessionID: sessionID, Error: err.Error()})

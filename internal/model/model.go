@@ -246,6 +246,8 @@ type Message struct {
 	// GoalInputID identifies the goal owning an input, worker response or
 	// checklist checkpoint. It stays stable across executions and is host-only.
 	GoalInputID string `json:"goalInputId,omitempty"`
+	// BackgroundTaskID is a host receipt, never a model-supplied value.
+	BackgroundTaskID string `json:"backgroundTaskId,omitempty"`
 	// InputIDs track accepted queued inputs through compaction. Adapters do
 	// not send these host-owned identifiers to providers.
 	InputIDs     []string      `json:"inputIds,omitempty"`
@@ -304,12 +306,13 @@ type Usage struct {
 }
 
 type Request struct {
-	// BoundedNetworkRetry lets an owning goal schedule the next attempt on disk.
-	BoundedNetworkRetry bool
-	System              string
-	History             []Message
-	Tools               []Tool
-	Effort              string
+	// BoundedRetry allows up to two short retries before handing control back
+	// to the owner, which can schedule a later attempt on disk.
+	BoundedRetry bool
+	System       string
+	History      []Message
+	Tools        []Tool
+	Effort       string
 	// RequiredTool requests exactly one call to the named tool. An empty
 	// name leaves ordinary tool selection and parallelism to the model.
 	RequiredTool string

@@ -202,7 +202,7 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendRequest, checkout *ch
 		}
 	}
 	message.SourceText = send.Text
-	acceptGoalInput(session.Goal)
+	e.acceptGoalInputLocked(sessionID, session.Goal)
 	e.appendUserLocked(sessionID, send.Text)
 	messages := e.state.Messages[sessionID]
 	messages[len(messages)-1].RequestID = send.RequestID
@@ -304,6 +304,9 @@ func (e *Engine) startRunWithModelLocked(
 	if err := e.ensureSessionDataLocked(session.ID); err != nil {
 		return err
 	}
+	if e.reconcileGoalEffectsLocked(session.ID, session.Goal) {
+		e.markSessionDirtyLocked(session.ID)
+	}
 	teamCalls, teamFinal, err := e.beginTeamTurnLocked(session.ID)
 	if err != nil {
 		return err
@@ -367,6 +370,9 @@ func (e *Engine) startRunWithModelLocked(
 		}
 	}
 	if err != nil {
+		if session.Goal.Running() {
+			return errors.Join(errGoalAdmissionModel, err)
+		}
 		return err
 	}
 	if plan != nil && accepted != nil && accepted.route != nil && accepted.route.chosen {
@@ -377,6 +383,9 @@ func (e *Engine) startRunWithModelLocked(
 	if plan == nil {
 		session.ReasoningLevel = model.ReasoningLabel(target.effort)
 		if _, err := e.bindModelLocked(target.provider, target.model); err != nil {
+			if session.Goal.Running() {
+				return errors.Join(errGoalAdmissionModel, err)
+			}
 			return err
 		}
 	}
@@ -430,10 +439,15 @@ func (e *Engine) startRunWithModelLocked(
 	goalInputID := ""
 	if child != nil {
 		run.goal = child.goal
+		run.goalTodoID = child.goalTodoID
 	} else if session.Goal.Running() {
 		run.goal = goalScope{session.ID, session.Goal.ID}
 		run.goalRevision = session.Goal.Revision
+		run.goalRebuilding = e.goalCheckpointLocked(run.goal).OverflowTokens
 		goalInputID = session.Goal.InitialInputID
+		if ready, _ := e.goalStepsLocked(run.goal, agent.CurrentTodos(e.history[session.ID], goalInputID)); len(ready) != 0 {
+			run.goalTodoID = ready[0].ID
+		}
 	}
 	e.runs[session.ID] = run
 	index := e.sessionIndex(session.ID)
@@ -708,7 +722,7 @@ func (e *Engine) startRunWithModelLocked(
 					"The host preserves oversized final replies and delivers a preview with the full output path to your parent."
 			}
 		} else {
-			tools = append(tools, e.goalReadTool(goalScope{sessionID: session.ID}))
+			tools = append(tools, e.goalReadTool(goalScope{session.ID, run.goal.id}))
 			if run.goal.id == "" && (session.Goal == nil || session.Goal.Status == contracts.GoalComplete) {
 				tools = append(tools, e.goalCreateTool(session.ID, run))
 			}
@@ -717,6 +731,11 @@ func (e *Engine) startRunWithModelLocked(
 			}
 			if run.goal.id != "" {
 				system += "\n\n" + goalContinuation(session.Goal)
+				for i, tool := range tools {
+					if tool.Definition().Name == "TodoWrite" {
+						tools[i] = agent.GoalTodoTool()
+					}
+				}
 			}
 		}
 		questionTool := agent.QuestionTool{Ask: func(ctx context.Context, questions []contracts.QuestionPage) ([]contracts.QuestionAnswer, error) {
@@ -766,6 +785,11 @@ func (e *Engine) startRunWithModelLocked(
 			e.mu.Unlock()
 			return e.teamQuestionWait(ctx, session.ID, run, answer, questionID)
 		}}
+		if run.goal.id != "" && child == nil {
+			questionTool.Defer = func(ctx context.Context, pages []contracts.QuestionPage) (string, error) {
+				return e.deferGoalQuestion(ctx, run, pages)
+			}
+		}
 		tools = append(tools, questionTool)
 		if child != nil {
 			tools = filterSubagentTools(tools, child.profile)
@@ -964,15 +988,34 @@ func (e *Engine) startRunWithModelLocked(
 				Model: bound, ContextLimits: liveModel.contextLimits,
 				ResumeCalls: teamCalls, ResumeFinal: teamFinal, ResumeTurn: resumeTeamTurn,
 				BeforeTool: func(ctx context.Context, call model.Call) (context.Context, func(), error) {
+					if run.goal.id != "" {
+						e.mu.Lock()
+						err := e.checkpointGoalToolLocked(session, run, call, json.RawMessage(call.Arguments), len(hookRules) != 0)
+						e.mu.Unlock()
+						if err != nil {
+							return ctx, nil, err
+						}
+					}
+					if call.Name == "AskUserQuestion" && run.goal.id != "" {
+						ctx = context.WithValue(ctx, goalQuestionCallKey{}, call.ID)
+					}
 					return e.beforeTeamTool(ctx, session, run, call, len(hookRules) != 0)
 				},
 				ValidateTool: func(ctx context.Context, call model.Call, raw json.RawMessage) error {
+					if run.goal.id != "" && string(raw) != call.Arguments {
+						e.mu.Lock()
+						err := e.checkpointGoalToolLocked(session, run, call, raw, true)
+						e.mu.Unlock()
+						if err != nil {
+							return err
+						}
+					}
 					return e.validateTeamTool(ctx, session, call, raw)
 				},
 				Checkpointing: func() bool {
 					e.mu.Lock()
 					defer e.mu.Unlock()
-					return run.teamIntent || run.teamAuthorized || e.executingTeamLocked(session.ID) != nil
+					return run.goal.id != "" || run.teamIntent || run.teamAuthorized || e.executingTeamLocked(session.ID) != nil
 				},
 				Request: model.Request{System: system, History: history, Effort: session.ReasoningLevel},
 				CWD:     session.CWD, Tools: tools,
@@ -985,17 +1028,26 @@ func (e *Engine) startRunWithModelLocked(
 					history, executionContext := e.history[session.ID], e.context[session.ID]
 					e.history[session.ID] = append(e.history[session.ID], message)
 					e.context[session.ID] = append(e.context[session.ID], message)
-					if handled, err := e.recordTeamExecutionLocked(session.ID, currentMessage, message); handled {
+					rollbackReceipt := e.stageGoalReceiptLocked(session.ID, run, message)
+					handled, err := e.recordTeamExecutionLocked(session.ID, currentMessage, message)
+					if !handled && rollbackReceipt != nil {
+						err = e.persistLocked(session.ID, run.goal.sessionID)
+						handled = true
+					}
+					if handled {
 						if err != nil {
 							e.history[session.ID], e.context[session.ID] = history, executionContext
+							if rollbackReceipt != nil {
+								rollbackReceipt()
+								err = errors.Join(agent.ErrToolCheckpoint, err)
+							}
 						}
 						return err
 					}
-					if message.Role == "tool" || message.UserInput {
-						run.goalTodoContinuations = 0
-					}
 					if message.UserInput {
-						run.goalBlock.resetAttempts()
+						if run.goal.id != "" {
+							e.resetGoalAttemptsLocked(run.goal)
+						}
 						run.sideChatHistory = model.CloneMessages(e.history[session.ID])
 						run.sideChatContext = model.CloneMessages(e.context[session.ID])
 					}
@@ -1031,7 +1083,7 @@ func (e *Engine) startRunWithModelLocked(
 				},
 				BeforeStep: func(ctx context.Context, idle bool) (bool, error) {
 					if run.goal.id != "" {
-						proceed, err := e.goalBeforeStep(ctx, run.goal)
+						proceed, err := e.goalBeforeStep(ctx, run)
 						if !proceed || err != nil {
 							if !proceed && err == nil && child != nil {
 								err = errGoalHalted
@@ -1052,6 +1104,11 @@ func (e *Engine) startRunWithModelLocked(
 						return nil, nil
 					}
 					return e.goalIdle(ctx, run, auxiliary, request)
+				},
+				IdleAfterTools: func() bool {
+					e.mu.Lock()
+					defer e.mu.Unlock()
+					return run.goal.id != "" && run.subagent == nil && run.goalQuietTools >= 8
 				},
 				GoalInputID: goalInputID,
 				Emit: func(event agent.Event) error {
@@ -1099,7 +1156,7 @@ func (e *Engine) startRunWithModelLocked(
 				settleGoalTime(goal, time.Now())
 				if run.rejectedGoalInput && goal.Running() {
 					goal.Phase = contracts.GoalQueued
-				} else if run.nextInput == nil {
+				} else if run.nextInput == nil && !e.recoverGoalContextLocked(session.ID, run, goal, runErr, time.Now()) {
 					e.settleGoalRunLocked(session.ID, goal, runErr, time.Now())
 				}
 			}
@@ -1116,6 +1173,13 @@ func (e *Engine) startRunWithModelLocked(
 					e.state.Sessions[index].LastOutcome = "interrupted"
 				} else {
 					e.state.Sessions[index].Status = contracts.Errored
+				}
+			}
+			goal := e.state.Sessions[index].Goal
+			if run.goal.sessionID == session.ID && goal != nil && goal.Status == contracts.GoalActive && goal.Phase == contracts.GoalWaiting && goal.Wait != nil {
+				e.state.Sessions[index].Status = contracts.Idle
+				if goal.Wait.Kind == contracts.GoalWaitInput && len(e.goalPendingQuestionsLocked(run.goal)) != 0 {
+					e.state.Sessions[index].Status = contracts.AwaitingInput
 				}
 			}
 		}
@@ -1168,6 +1232,9 @@ func (e *Engine) startRunWithModelLocked(
 				tool := e.state.Messages[session.ID][i].Blocks[j].Tool
 				if question := e.state.Messages[session.ID][i].Blocks[j].Question; question != nil && e.state.Messages[session.ID][i].TurnID == run.id &&
 					question.ID != e.teamCheckpoints[session.ID].QuestionID {
+					if _, durable := e.goalCheckpointLocked(run.goal).Questions[question.ID]; durable {
+						continue
+					}
 					question.Resolved = true
 				}
 				if tool != nil && tool.Status == "running" {
@@ -1190,6 +1257,13 @@ func (e *Engine) startRunWithModelLocked(
 				label = "运行失败："
 				if errors.Is(runErr, model.ErrStreamInterrupted) {
 					detail = "模型连接在回复完成前断开，重试后仍未恢复。已完成的工具结果已保留，可继续发送消息。"
+				}
+			}
+			if goal := e.goalLocked(run.goal); run.goal.sessionID == session.ID && goal != nil &&
+				goal.Status == contracts.GoalActive && goal.Phase == contracts.GoalWaiting && goal.Wait != nil && goal.Wait.RetryAt != nil {
+				label, detail = "The goal will retry. ", goal.Reason
+				if e.state.Settings.General.Language == "zh-CN" {
+					label = "目标将自动重试。"
 				}
 			}
 			message := contracts.Message{ID: id("message"), SessionID: session.ID, TurnID: run.id, Role: "assistant", CreatedAt: time.Now(), Blocks: []contracts.Block{{ID: id("block"), Kind: "error", Text: label + detail}}}
@@ -1352,7 +1426,7 @@ func (e *Engine) applyAgentEvent(sessionID, runID string, current *string, event
 	if event.Kind == "tool.end" && run != nil {
 		delete(run.edits, event.Call.ID)
 		if run.goal.id != "" && run.subagent == nil {
-			run.goalBlock.observeTool(event)
+			e.observeGoalToolLocked(run, event)
 		}
 	}
 	return e.applyAgentEventLocked(sessionID, runID, current, event, prepared.changes, plans)

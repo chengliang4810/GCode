@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -601,7 +602,11 @@ func TestGoalWaitsForChildAndAcceptsNewInputBeforeChildFinishes(t *testing.T) {
 	for _, session := range state.Sessions {
 		sessionIDs = append(sessionIDs, session.ID)
 	}
-	state = waitSubagentState(t, core, runsFinished, sessionIDs...)
+	state = waitSubagentState(t, core, func(s contracts.Snapshot) bool {
+		return runsFinished(s) && slices.ContainsFunc(s.Sessions, func(session contracts.Session) bool {
+			return session.ID == parentID && session.Goal.Status == contracts.GoalComplete
+		})
+	}, sessionIDs...)
 	for _, session := range state.Sessions {
 		if session.ID == parentID && (session.Goal.Status != contracts.GoalComplete || session.Goal.TokensUsed != 48) {
 			t.Fatalf("child/verifier requests were not included in the goal: %+v, parent calls=%d checks=%d", session.Goal, parentCalls.Load(), checks.Load())

@@ -77,6 +77,8 @@ type subagentExecution struct {
 	background      bool
 	providers       []model.Provider
 	goal            goalScope
+	goalRevision    uint64
+	goalTodoID      string
 }
 
 type delegationTool struct {
@@ -198,7 +200,7 @@ func (e *Engine) delegationTool(
 			}
 			e.waitSubagentStarted(active)
 			if args.Background {
-				return model.ToolOutput{Text: fmt.Sprintf(
+				return model.ToolOutput{Data: map[string]any{"backgroundTaskId": child.ID}, Text: fmt.Sprintf(
 					"Background subagent started. child_session_id: %s\nCompletion will be delivered automatically.",
 					child.ID,
 				)}, nil
@@ -286,6 +288,7 @@ func (e *Engine) spawnSubagentLocked(
 			hooks: contracts.CloneHookRules(scope.hooks), disallowed: slices.Clone(scope.disallowed),
 		}
 	}
+	execution.goalRevision, execution.goalTodoID = parentRun.goalRevision, parentRun.goalTodoID
 	priorDirty := maps.Clone(e.sessionDirty)
 	e.state.Sessions = append([]contracts.Session{child}, e.state.Sessions...)
 	e.loadedSessions[child.ID] = true
@@ -399,8 +402,18 @@ func (e *Engine) finishSubagentLocked(session contracts.Session, run *activeRun,
 	e.updateRunningSubagentsLocked(child.parentSessionID)
 	index := e.sessionIndex(child.parentSessionID)
 	goal := e.goalLocked(run.goal)
-	acceptsResult := run.goal.id == "" || goal != nil && goal.Status == contracts.GoalActive
-	if child.background && index >= 0 && !e.state.Sessions[index].Archived && acceptsResult {
+	if run.goal.id != "" {
+		if goal != nil && goal.Status == contracts.GoalActive {
+			e.refreshGoalTasksLocked(run.goal)
+			if child.background && !run.goalCanceled && goal.Revision == child.goalRevision {
+				checkpoint := e.goalCheckpointLocked(run.goal)
+				e.appendGoalTaskResultLocked(run.goal, checkpoint, "Background subagent result:\n"+subagentResult(session.ID, summary, runErr)+modelDecisionText(run.modelDecision))
+				e.wakeRunLocked(child.parentSessionID)
+			}
+		}
+		return
+	}
+	if child.background && index >= 0 && !e.state.Sessions[index].Archived {
 		result := contracts.QueuedMessage{
 			ID: "subagent-result-" + run.id, SessionID: child.parentSessionID, Source: "subagent", Delivery: "steer",
 			Text:      "Background subagent result:\n" + subagentResult(session.ID, summary, runErr) + modelDecisionText(run.modelDecision),
@@ -425,9 +438,9 @@ func (e *Engine) resumeSubagentParentLocked(run *activeRun) error {
 		return nil
 	}
 	if run.goal.id != "" {
-		if goal := e.goalLocked(run.goal); goal == nil || goal.Status != contracts.GoalActive {
-			return nil
-		}
+		// The goal owns the wake-up. Ordinary background callbacks must not
+		// start a competing execution or bypass a provider wait.
+		return nil
 	}
 	if err := e.startAutomaticLocked(e.state.Sessions[index], ""); err != nil {
 		e.failSubagentContinuationLocked(child.parentSessionID, err)

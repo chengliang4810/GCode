@@ -35,9 +35,24 @@ const (
 )
 
 type TodoItem struct {
-	Text   string     `json:"text"`
-	Status TodoStatus `json:"status"`
+	ID        string     `json:"id,omitempty"`
+	Text      string     `json:"text"`
+	Status    TodoStatus `json:"status"`
+	DependsOn []string   `json:"depends_on,omitempty"`
+	Wait      *TodoWait  `json:"wait,omitempty"`
 }
+
+type TodoWait struct {
+	Kind   string `json:"kind"`
+	Reason string `json:"reason"`
+	TaskID string `json:"task_id,omitempty"`
+}
+
+const (
+	TodoWaitUserInput = "user_input"
+	TodoWaitExternal  = "external"
+	TodoWaitTask      = "task"
+)
 
 type TodoResolution struct {
 	Kind    string      `json:"kind"`
@@ -74,6 +89,7 @@ func ParseTodoUpdate(raw json.RawMessage) (TodoUpdate, error) {
 	if len(update.Todos) > TodoMaxItems {
 		return TodoUpdate{}, fmt.Errorf("TodoWrite accepts at most %d items", TodoMaxItems)
 	}
+	byID := make(map[string]TodoItem, len(update.Todos))
 	for _, item := range update.Todos {
 		if strings.TrimSpace(item.Text) == "" {
 			return TodoUpdate{}, fmt.Errorf("every item needs a non-empty text")
@@ -83,6 +99,34 @@ func ParseTodoUpdate(raw json.RawMessage) (TodoUpdate, error) {
 		default:
 			return TodoUpdate{}, fmt.Errorf("item status must be pending, in_progress or completed")
 		}
+		if item.ID != "" {
+			if strings.TrimSpace(item.ID) != item.ID || len(item.ID) > 80 || byID[item.ID].ID != "" {
+				return TodoUpdate{}, fmt.Errorf("todo IDs must be distinct, between 1 and 80 bytes, without leading or trailing whitespace")
+			}
+			byID[item.ID] = item
+		} else if len(item.DependsOn) != 0 || item.Wait != nil {
+			return TodoUpdate{}, fmt.Errorf("todo dependencies and waits require an item ID")
+		}
+		if wait := item.Wait; wait != nil {
+			if item.Status == TodoCompleted || strings.TrimSpace(wait.Reason) == "" {
+				return TodoUpdate{}, fmt.Errorf("a waiting todo needs a reason and must be unfinished")
+			}
+			switch wait.Kind {
+			case TodoWaitTask:
+				if strings.TrimSpace(wait.TaskID) == "" {
+					return TodoUpdate{}, fmt.Errorf("task waits require a task_id")
+				}
+			case TodoWaitUserInput, TodoWaitExternal:
+				if wait.TaskID != "" {
+					return TodoUpdate{}, fmt.Errorf("task_id is only allowed for task waits")
+				}
+			default:
+				return TodoUpdate{}, fmt.Errorf("todo wait kind must be user_input, external or task")
+			}
+		}
+	}
+	if err := validateTodoDependencies(byID); err != nil {
+		return TodoUpdate{}, err
 	}
 	if update.Resolution != nil && strings.TrimSpace(update.Resolution.Reason) == "" {
 		return TodoUpdate{}, fmt.Errorf("a todo resolution needs a non-empty reason")
@@ -105,6 +149,38 @@ func ParseTodoUpdate(raw json.RawMessage) (TodoUpdate, error) {
 		}
 	}
 	return update, nil
+}
+
+func validateTodoDependencies(byID map[string]TodoItem) error {
+	visiting, checked := make(map[string]bool, len(byID)), make(map[string]bool, len(byID))
+	var visit func(string) error
+	visit = func(id string) error {
+		if checked[id] {
+			return nil
+		}
+		item, ok := byID[id]
+		if !ok || visiting[id] {
+			return fmt.Errorf("todo dependency %q is missing or cyclic", id)
+		}
+		visiting[id] = true
+		for _, parent := range item.DependsOn {
+			if err := visit(parent); err != nil {
+				return err
+			}
+			if item.Status == TodoCompleted && byID[parent].Status != TodoCompleted {
+				return fmt.Errorf("todo %q cannot complete before %q", id, parent)
+			}
+		}
+		delete(visiting, id)
+		checked[id] = true
+		return nil
+	}
+	for id := range byID {
+		if err := visit(id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // validateTodoArguments applies the checklist rules before the schema check,
@@ -132,6 +208,24 @@ func ResumeGoalTodos(history []model.Message, goalInputID string) (*TodoUpdate, 
 		state.Current.Resolution = nil
 	}
 	return state.Current, todoMessage(state, "resume")
+}
+
+// RecheckGoalTodos reopens external prerequisites for a new user instruction.
+// The host's questions and task handles remain pending independently.
+func RecheckGoalTodos(history []model.Message, goalInputID string) (model.Message, bool) {
+	state := todoState{goalInputID: goalInputID, Current: CurrentTodos(history, goalInputID)}
+	if state.Current == nil {
+		return model.Message{}, false
+	}
+	changed := false
+	for i := range state.Current.Todos {
+		item := &state.Current.Todos[i]
+		if item.Wait != nil && (item.Wait.Kind == TodoWaitExternal || item.Wait.Kind == TodoWaitUserInput) {
+			item.Wait = nil
+			changed = true
+		}
+	}
+	return todoMessage(state, "resume"), changed
 }
 
 // todoState is the checklist plus the turn counters the reminders derive from.
@@ -327,7 +421,7 @@ func todoMessage(state todoState, kind string) model.Message {
 	case "closure":
 		instruction = "You stopped with unfinished todos. Continue the work and update TodoWrite before concluding. If genuinely blocked, cancelled, or out of scope, keep unfinished statuses and call TodoWrite with resolution={kind:blocked|cancelled|scope_changed,reason:<specific reason>}, then explain the remaining work to the user. Never mark unfinished work completed just to end the turn."
 	case "resume":
-		instruction = "The user explicitly resumed this goal. Use its saved checklist below and update it as work progresses."
+		instruction = "The host resumed this goal. Use its saved checklist below and update it as work progresses."
 	default:
 		instruction = "Current todo state retained across compaction. This supersedes older todo lists; later successful TodoWrite calls replace it."
 	}
@@ -339,11 +433,13 @@ func todoMessage(state todoState, kind string) model.Message {
 	return model.Message{Role: "user", GoalInputID: state.goalInputID, Text: "<system-reminder>\n" + body + "\n</system-reminder>"}
 }
 
-type todoWriteTool struct{}
+type todoWriteTool struct{ goal bool }
 
-func (todoWriteTool) Definition() model.Tool {
+func GoalTodoTool() Tool { return todoWriteTool{goal: true} }
+
+func (t todoWriteTool) Definition() model.Tool {
 	status := map[string]any{"type": "string", "enum": []string{"pending", "in_progress", "completed"}, "description": "Where this item stands. Exactly one item should be in_progress."}
-	return model.Tool{
+	definition := model.Tool{
 		Name: "TodoWrite",
 		Description: "Record or update the checklist for the current user task or active goal. Each update replaces that task's whole list. Leave unrelated historical items with their original task. " +
 			"Use it for work with several steps; skip it while the task remains a single action. When you discover a new step needed for the current task, add it before starting it, or create a checklist if none exists. Keep existing items and their actual statuses when adding work. Update status as work progresses and immediately after completion. " +
@@ -376,9 +472,34 @@ func (todoWriteTool) Definition() model.Tool {
 			"additionalProperties": false,
 		},
 	}
+	if t.goal {
+		properties := definition.Parameters["properties"].(map[string]any)
+		delete(properties, "resolution")
+		todos := properties["todos"].(map[string]any)
+		item := todos["items"].(map[string]any)
+		fields := item["properties"].(map[string]any)
+		fields["id"] = map[string]any{"type": "string", "minLength": 1, "maxLength": 80, "description": "Stable ID. Reuse it when updating this item."}
+		fields["depends_on"] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "IDs that must finish before this item."}
+		fields["wait"] = map[string]any{
+			"type": "object", "required": []string{"kind", "reason"}, "additionalProperties": false,
+			"properties": map[string]any{
+				"kind":    map[string]any{"type": "string", "enum": []string{TodoWaitUserInput, TodoWaitExternal, TodoWaitTask}},
+				"reason":  map[string]any{"type": "string", "minLength": 1},
+				"task_id": map[string]any{"type": "string", "description": "Required for a task wait. Use the ID returned by the host."},
+			},
+		}
+		item["required"] = []string{"id", "text", "status"}
+		item["additionalProperties"] = false
+		definition.Description = "Maintain the current goal checklist. Keep each item's stable id across updates and preserve unfinished items. " +
+			"Set one executable item in_progress before tools for that item. Record an actual external prerequisite on its own item, " +
+			"then continue independent items whose dependencies are done. Use task waits for known background handles. " +
+			"AskUserQuestion saves a question against the active item. Use it only for decisions that require the user. " +
+			"Keep the full objective and verify results before marking items completed. Skip the checklist for a single action."
+	}
+	return definition
 }
 
-func (todoWriteTool) Concurrent() bool { return true }
+func (t todoWriteTool) Concurrent() bool { return !t.goal }
 
 func (todoWriteTool) Execute(_ context.Context, _ string, raw json.RawMessage) (model.ToolOutput, error) {
 	update, err := ParseTodoUpdate(raw)

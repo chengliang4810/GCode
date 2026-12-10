@@ -139,6 +139,7 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 	hashes, records, loaded := maps.Clone(e.sessionHashes), maps.Clone(e.sessionRecords), maps.Clone(e.loadedSessions)
 	dirty := maps.Clone(e.sessionDirty)
 	checkpoints := maps.Clone(e.teamCheckpoints)
+	goalCheckpoints := maps.Clone(e.goalCheckpoints)
 	var answerChannel chan []contracts.QuestionAnswer
 	var answerOwner *activeRun
 	// A deleted conversation keeps its stored body until the index commit
@@ -147,6 +148,8 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 	// createdSession is the row a create branch just prepended: the frame names it
 	// so the patch can address that one entry instead of the whole section.
 	var createdSession string
+	var wokenGoals []string
+	var archivedGoal goalScope
 	requiredSessions := []string{affectedSession}
 	defer func() {
 		if resultErr != nil {
@@ -167,6 +170,7 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 			e.sessionHashes, e.sessionRecords, e.loadedSessions = hashes, records, loaded
 			e.sessionDirty = dirty
 			e.teamCheckpoints = checkpoints
+			e.goalCheckpoints = goalCheckpoints
 			for i := range e.state.Sessions {
 				if message := storageErrors[e.state.Sessions[i].ID]; message != "" {
 					e.state.Sessions[i].StorageError = message
@@ -274,6 +278,9 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		if e.state.Sessions[index].SubagentType != "" {
 			return errors.New("subagent sessions are read-only")
 		}
+		if goal := e.state.Sessions[index].Goal; goal != nil && goal.Status == contracts.GoalActive {
+			return e.goalCommandLocked(contracts.Command{Kind: "goal.resume", SessionID: command.SessionID, ID: goal.ID, RequestID: command.RequestID})
+		}
 		history := e.history[command.SessionID]
 		if len(history) == 0 || (e.state.Sessions[index].SideChat && !slices.ContainsFunc(history, func(message model.Message) bool {
 			return message.UserInput
@@ -290,6 +297,19 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 			}
 		}
 		if answerChannel == nil || len(answerChannel) != 0 {
+			sessionID, err := e.stageGoalAnswerLocked(command)
+			if err != nil {
+				return err
+			}
+			if sessionID != "" {
+				if err := e.persistLocked(sessionID); err != nil {
+					return err
+				}
+				e.publishLocked(contracts.Event{Kind: "input.answered", SessionID: sessionID})
+				e.publishLocked(contracts.Event{Kind: "goal.changed", SessionID: sessionID})
+				e.wakeRunLocked(sessionID)
+				return nil
+			}
 			if handled, err := e.answerPausedTeamQuestionLocked(command); handled {
 				return err
 			}
@@ -344,6 +364,9 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 			return err
 		}
 		e.refreshProvidersLocked()
+		if !reflect.DeepEqual(before.VirtualRoutes, e.state.VirtualRoutes) {
+			wokenGoals = e.reconsiderWaitingGoalsLocked(contracts.IsVirtualModel)
+		}
 	case "provider.save":
 		config := model.CloneProvider(command.Provider.Provider)
 		index := -1
@@ -375,6 +398,7 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 			}
 			config.APIKey = current.APIKey
 		}
+		changed := index < 0 || !reflect.DeepEqual(e.providers[index], config)
 		if index < 0 {
 			e.providers = append(e.providers, config)
 		} else {
@@ -382,6 +406,11 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		}
 		e.resetDeletedSubagentModelsLocked(removedModels)
 		e.refreshProvidersLocked()
+		if changed {
+			wokenGoals = e.reconsiderWaitingGoalsLocked(func(modelID string) bool {
+				return e.goalModelUsesProvider(modelID, config.ID)
+			})
+		}
 	case "provider.reorder", "provider.models.reorder":
 		if err := e.reorderProvidersLocked(command); err != nil {
 			return err
@@ -613,6 +642,7 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 			session.Archived = *change.Archived
 			if *change.Archived {
 				e.state.Queue = slices.DeleteFunc(e.state.Queue, func(q contracts.QueuedMessage) bool { return q.SessionID == session.ID })
+				archivedGoal = e.pauseArchivedGoalLocked(session)
 			}
 		}
 		if change.Unread != nil {
@@ -631,8 +661,12 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 			session.GroupOrder = *change.GroupOrder
 		}
 		if change.ModelID != nil || change.ReasoningLevel != nil {
+			modelID, reasoning := session.ModelID, session.ReasoningLevel
 			if err := e.setSessionModelLocked(session, change.ModelID, change.ReasoningLevel); err != nil {
 				return err
+			}
+			if session.ModelID != modelID || session.ReasoningLevel != reasoning {
+				e.reconsiderGoalModelLocked(session)
 			}
 		}
 	case "session.acknowledge":
@@ -657,10 +691,7 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		e.state.Sessions[index].Archived = command.Enabled
 		if command.Enabled {
 			e.state.Queue = slices.DeleteFunc(e.state.Queue, func(q contracts.QueuedMessage) bool { return q.SessionID == command.ID })
-			if goal := e.state.Sessions[index].Goal; goal != nil && goal.Status == contracts.GoalActive && !goal.Running() {
-				withdrawGoalResume(goal)
-			}
-			delete(e.goalAdmissionRetry, command.ID)
+			archivedGoal = e.pauseArchivedGoalLocked(&e.state.Sessions[index])
 		}
 	case "group.create":
 		title := strings.TrimSpace(command.Text)
@@ -789,6 +820,10 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 	if command.Kind == "session.storage.retry" {
 		e.retryPendingSessionCleanupLocked()
 	}
+	if archivedGoal.id != "" {
+		delete(e.goalAdmissionRetry, archivedGoal.sessionID)
+		e.stopGoalWorkLocked(archivedGoal, e.goalCheckpointLocked(archivedGoal).Tasks)
+	}
 	if command.Kind == "settings.update" && e.localDesktop && before.Settings.General.AutoArchiveAfter != e.state.Settings.General.AutoArchiveAfter {
 		outsideLock = append(outsideLock, func() { e.scanAutoArchive(time.Now()) })
 	}
@@ -829,6 +864,8 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		}
 		delete(e.sessionHookOnce, command.ID)
 		delete(e.sessionStarted, command.ID)
+		delete(e.goalCheckpoints, command.ID)
+		delete(e.goalAdmissionRetry, command.ID)
 	}
 	if command.Kind == "provider.save" {
 		e.cancelProviderNamingLocked(command.Provider.Provider.ID)
@@ -868,6 +905,9 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		e.publishLocked(contracts.Event{Kind: "user.resources.changed"})
 	} else {
 		e.publishCommandChangedLocked(command.Kind, affectedSession, patchSettingsDeltaLocked(command.Kind, before.Settings, e.state.Settings))
+	}
+	for _, id := range wokenGoals {
+		e.publishLocked(contracts.Event{Kind: "goal.changed", SessionID: id})
 	}
 	return nil
 }

@@ -27,9 +27,6 @@ func (e *Engine) prepareSessionView(ctx context.Context, ids []string) error {
 		e.mu.Unlock()
 		return err
 	}
-	if e.sessionReads == nil {
-		e.sessionReads = make(map[string]*sessionRead)
-	}
 	e.retainSessionDataLocked(ids)
 	e.mu.Unlock()
 	for _, id := range ids {
@@ -67,6 +64,9 @@ func (e *Engine) prepareViewedSession(ctx context.Context, id string) error {
 		}
 		session, record := e.state.Sessions[index], e.sessionRecords[id]
 		pending := &sessionRead{done: make(chan struct{})}
+		if e.sessionReads == nil {
+			e.sessionReads = make(map[string]*sessionRead)
+		}
 		e.sessionReads[id] = pending
 		e.mu.Unlock()
 		disk, err := e.readSessionDisk(session, record)
@@ -141,7 +141,8 @@ func (e *Engine) evictIdleSessionsLocked() {
 			continue
 		}
 		goal := e.state.Sessions[index].Goal
-		if goal != nil && goal.Status == contracts.GoalActive && (goal.Running() || goal.Phase == contracts.GoalQueued) {
+		if goal != nil && goal.Status == contracts.GoalActive &&
+			(goal.Running() || goal.Phase == contracts.GoalQueued || goal.Wait != nil && goal.Wait.Kind == contracts.GoalWaitTask) {
 			continue
 		}
 		e.evictSessionLocked(id, index)
@@ -157,6 +158,7 @@ func (e *Engine) evictSessionLocked(id string, index int) {
 	e.performance.hookMu.Unlock()
 	delete(e.loadedSessions, id)
 	delete(e.teamCheckpoints, id)
+	delete(e.goalCheckpoints, id)
 	delete(e.history, id)
 	delete(e.context, id)
 	delete(e.contextMemories, id)

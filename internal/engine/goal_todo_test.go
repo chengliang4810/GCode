@@ -17,9 +17,9 @@ import (
 	"gcode/internal/storage"
 )
 
-func TestGoalUsesAuthoritativeTodosAndPausesOnResolution(t *testing.T) {
+func TestGoalUsesAuthoritativeTodosAndParksBlockedItems(t *testing.T) {
 	for _, protocol := range []model.Protocol{model.Chat, model.Responses, model.Messages} {
-		for _, resolution := range []string{"", "external", "user_input", "cancelled", "scope_changed"} {
+		for _, resolution := range []string{"", "external", "user_input"} {
 			t.Run(fmt.Sprintf("%s/resolution=%s", protocol, resolution), func(t *testing.T) {
 				var work, checks atomic.Int32
 				core, _ := goalTestCore(t, protocol, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -45,14 +45,11 @@ func TestGoalUsesAuthoritativeTodosAndPausesOnResolution(t *testing.T) {
 					n := work.Add(1)
 					switch n {
 					case 1:
-						args := `{"todos":[{"text":"Verify the files","status":"in_progress"}]}`
+						args := `{"todos":[{"id":"files","text":"Verify the files","status":"in_progress"}]}`
 						if resolution != "" {
-							report := agent.TodoResolution{Kind: resolution, Reason: "Waiting for required access."}
-							if resolution == "external" || resolution == "user_input" {
-								report.Kind, report.Blocker = "blocked", agent.TodoBlocker(resolution)
-							}
 							raw, _ := json.Marshal(agent.TodoUpdate{
-								Todos: []agent.TodoItem{{Text: "Verify the files", Status: agent.TodoPending}}, Resolution: &report,
+								Todos: []agent.TodoItem{{ID: "files", Text: "Verify the files", Status: agent.TodoPending,
+									Wait: &agent.TodoWait{Kind: resolution, Reason: "Waiting for required access."}}},
 							})
 							args = string(raw)
 						}
@@ -61,10 +58,10 @@ func TestGoalUsesAuthoritativeTodosAndPausesOnResolution(t *testing.T) {
 						goalResponse(w, protocol, "Ready for review.", nil, true)
 					case 3:
 						goalResponse(w, protocol, "", &model.Call{ID: "partial", Name: "TodoWrite",
-							Arguments: `{"todos":[{"text":"Verify the files","status":"in_progress"},{"text":"Verify the last file","status":"pending"}]}`}, true)
+							Arguments: `{"todos":[{"id":"files","text":"Verify the files","status":"in_progress"},{"id":"last-file","text":"Verify the last file","status":"pending"}]}`}, true)
 					case 5:
 						goalResponse(w, protocol, "", &model.Call{ID: "done", Name: "TodoWrite",
-							Arguments: `{"todos":[{"text":"Verify the files","status":"completed"},{"text":"Verify the last file","status":"completed"}]}`}, true)
+							Arguments: `{"todos":[{"id":"files","text":"Verify the files","status":"completed"},{"id":"last-file","text":"Verify the last file","status":"completed"}]}`}, true)
 					default:
 						http.Error(w, "ordinary closure restarted a settled goal", http.StatusBadRequest)
 					}
@@ -92,7 +89,7 @@ func TestGoalUsesAuthoritativeTodosAndPausesOnResolution(t *testing.T) {
 }
 
 func TestGoalContinuesAfterUnconfirmedContextBlocker(t *testing.T) {
-	for _, category := range []string{"", "context"} {
+	for _, category := range []string{"I think the context is exhausted.", "Work remains."} {
 		t.Run(category, func(t *testing.T) {
 			var work, checks atomic.Int32
 			core, _ := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -104,22 +101,17 @@ func TestGoalContinuesAfterUnconfirmedContextBlocker(t *testing.T) {
 				}
 				switch work.Add(1) {
 				case 1:
-					args, _ := json.Marshal(agent.TodoUpdate{
-						Todos: []agent.TodoItem{{Text: "Check why sending fails", Status: agent.TodoPending}},
-						Resolution: &agent.TodoResolution{
-							Kind: "blocked", Blocker: agent.TodoBlocker(category), Reason: "本轮上下文预算已耗尽，仍可检查发送链路。",
-						},
-					})
+					args := json.RawMessage(`{"todos":[{"id":"sending","text":"Check why sending fails","status":"pending"}]}`)
 					goalResponse(w, model.Chat, "", &model.Call{ID: "blocked", Name: "TodoWrite", Arguments: string(args)}, true)
 				case 2:
-					goalResponse(w, model.Chat, "I have a next step but the context is exhausted.", nil, true)
+					goalResponse(w, model.Chat, category, nil, true)
 				case 3:
 					messages := body["messages"].([]any)
 					last := messages[len(messages)-1].(map[string]any)
 					if text, _ := last["content"].(string); !strings.Contains(text, `"nextAction":"Check why sending fails"`) {
 						t.Error("the pending step was not handed back")
 					}
-					goalResponse(w, model.Chat, "", &model.Call{ID: "done", Name: "TodoWrite", Arguments: `{"todos":[{"text":"Check why sending fails","status":"completed"}]}`}, true)
+					goalResponse(w, model.Chat, "", &model.Call{ID: "done", Name: "TodoWrite", Arguments: `{"todos":[{"id":"sending","text":"Check why sending fails","status":"completed"}]}`}, true)
 				default:
 					goalResponse(w, model.Chat, "The send result is verified.", nil, true)
 				}
@@ -145,7 +137,7 @@ func TestGoalCountsBlockedRoundsAndIgnoresRepeatedEvidence(t *testing.T) {
 		n := work.Add(1)
 		switch n {
 		case 1, 2, 6:
-			args := fmt.Sprintf(`{"todos":[{"text":"Check the prerequisite","status":"pending"}],"resolution":{"kind":"blocked","reason":"Still blocked after observation %d."}}`, n)
+			args := fmt.Sprintf(`{"todos":[{"id":"prerequisite","text":"Check the prerequisite (%d)","status":"pending"}]}`, n)
 			goalResponse(w, model.Chat, "", &model.Call{ID: fmt.Sprint(n), Name: "TodoWrite", Arguments: args}, true)
 		case 4, 7:
 			goalResponse(w, model.Chat, "", &model.Call{ID: fmt.Sprint(n), Name: "Read", Arguments: `{"file_path":"evidence.txt"}`}, true)
@@ -162,13 +154,13 @@ func TestGoalCountsBlockedRoundsAndIgnoresRepeatedEvidence(t *testing.T) {
 	goal := state.Sessions[0].Goal
 	// Multiple writes before the first idle count once. The first read
 	// resets the streak, while repeating it and rewording the report do not.
-	if work.Load() != 9 || checks.Load() != 0 || goal.Phase != contracts.GoalWaiting ||
-		goal.NextAction != "Check the prerequisite" || !strings.HasSuffix(goal.Reason, "Still blocked after observation 6.") {
+	if work.Load() != 10 || checks.Load() != 0 || goal.Phase != contracts.GoalWaiting ||
+		!strings.HasPrefix(goal.NextAction, "Check the prerequisite") || goal.Wait == nil || goal.Wait.Kind != contracts.GoalWaitProgress {
 		t.Fatalf("unexpected blocked boundary: goal=%+v work=%d checks=%d", goal, work.Load(), checks.Load())
 	}
 }
 
-func TestGoalPausesOnRepeatedIdleAndResumesTheAuthoritativeTodo(t *testing.T) {
+func TestGoalWaitsForNewEvidenceAndResumesTheAuthoritativeTodo(t *testing.T) {
 	var work, checks, resumed atomic.Int32
 	const active = "Finish the running check"
 	core, _ := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -180,7 +172,7 @@ func TestGoalPausesOnRepeatedIdleAndResumesTheAuthoritativeTodo(t *testing.T) {
 		}
 		if work.Add(1) == 1 {
 			goalResponse(w, model.Chat, "", &model.Call{ID: "todo", Name: "TodoWrite",
-				Arguments: `{"todos":[{"text":"Later task","status":"pending"},{"text":"Finish the running check","status":"in_progress"}]}`}, true)
+				Arguments: `{"todos":[{"id":"later","text":"Later task","status":"pending"},{"id":"running","text":"Finish the running check","status":"in_progress"}]}`}, true)
 			return
 		}
 		if resumed.CompareAndSwap(1, 2) {
@@ -199,7 +191,7 @@ func TestGoalPausesOnRepeatedIdleAndResumesTheAuthoritativeTodo(t *testing.T) {
 	id := summary.Sessions[0].ID
 	state := waitSubagentState(t, core, runsFinished, id)
 	goal := state.Sessions[0].Goal
-	if work.Load() != agent.TodoClosureLimit+2 || checks.Load() != 0 || goal.Phase != contracts.GoalWaiting || goal.NextAction != active {
+	if work.Load() != 6 || checks.Load() != 0 || goal.Phase != contracts.GoalWaiting || goal.NextAction != active {
 		t.Fatalf("unbounded or premature stop: work=%d checks=%d goal=%+v", work.Load(), checks.Load(), goal)
 	}
 	// The incident record has a checklist and an empty saved next action.
@@ -245,7 +237,7 @@ func TestPausedGoalAndOrdinaryTasksOwnTheirChecklists(t *testing.T) {
 		switch phase.Load() {
 		case 0:
 			if n == 1 {
-				write("device", `{"todos":[{"text":"Verify frames on the physical phone","status":"pending"}],"resolution":{"kind":"blocked","blocker":"external","reason":"Phone disconnected."}}`)
+				write("device", `{"todos":[{"id":"phone","text":"Verify frames on the physical phone","status":"pending","wait":{"kind":"external","reason":"Phone disconnected."}}]}`)
 			} else {
 				reply("The phone is disconnected.")
 			}
@@ -274,7 +266,7 @@ func TestPausedGoalAndOrdinaryTasksOwnTheirChecklists(t *testing.T) {
 				if n == 1 {
 					reply("Resuming the device check.")
 				} else {
-					write("verified", `{"todos":[{"text":"Verify frames on the physical phone","status":"completed"}]}`)
+					write("verified", `{"todos":[{"id":"phone","text":"Verify frames on the physical phone","status":"completed"}]}`)
 				}
 			default:
 				reply("Device verified.")
@@ -391,7 +383,7 @@ func TestGoalCommandsReadAndExplicitReplacePreserveUserIntent(t *testing.T) {
 		n := work.Add(1)
 		switch n {
 		case 1:
-			goalResponse(w, model.Chat, "", &model.Call{ID: "blocked", Name: "TodoWrite", Arguments: `{"todos":[{"text":"Need access","status":"pending"}],"resolution":{"kind":"blocked","blocker":"user_input","reason":"Need access."}}`}, true)
+			goalResponse(w, model.Chat, "", &model.Call{ID: "blocked", Name: "TodoWrite", Arguments: `{"todos":[{"id":"access","text":"Need access","status":"pending","wait":{"kind":"user_input","reason":"Need access."}}]}`}, true)
 		case 3:
 			goalResponse(w, model.Chat, "", &model.Call{ID: "clear", Name: "TodoWrite", Arguments: `{"todos":[]}`}, true)
 		default:

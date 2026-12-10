@@ -25,6 +25,7 @@ func (e *Engine) reconcileSessionLocked(sessionID string) {
 		dirty = true
 	}
 	if goal := session.Goal; goal != nil {
+		dirty = e.reconcileGoalEffectsLocked(sessionID, goal) || dirty
 		if goal.ActiveSince != nil {
 			lastSeen := goal.LastSeenAt
 			if lastSeen.Before(*goal.ActiveSince) {
@@ -37,15 +38,16 @@ func (e *Engine) reconcileSessionLocked(sessionID string) {
 			now := time.Now()
 			waitGoal(goal, now, contracts.GoalWaitRetry, &now, "The host restarted. Resuming saved work.")
 			dirty = true
-		} else if goal.Status == contracts.GoalActive && goal.Phase == "" {
-			goal.Phase = contracts.GoalQueued
-			dirty = true
 		}
 	}
 	if session.Status == contracts.Working || session.Status == contracts.AwaitingInput {
 		session.Status = contracts.Idle
 		session.LastOutcome = "interrupted"
 		dirty = true
+	}
+	if goal := session.Goal; goal != nil && goal.Status == contracts.GoalActive && goal.Phase == contracts.GoalWaiting &&
+		goal.Wait != nil && goal.Wait.Kind == contracts.GoalWaitInput && len(e.goalPendingQuestionsLocked(goalScope{sessionID, goal.ID})) != 0 {
+		session.Status = contracts.AwaitingInput
 	}
 	for i := range e.state.Runs {
 		run := &e.state.Runs[i]
@@ -77,8 +79,10 @@ func (e *Engine) reconcileSessionLocked(sessionID string) {
 		for j := range messages[i].Blocks {
 			block := &messages[i].Blocks[j]
 			if block.Question != nil && !block.Question.Resolved && !teamTurn {
-				block.Question.Resolved = true
-				dirty = true
+				if _, durable := e.goalCheckpoints[sessionID].Questions[block.Question.ID]; !durable {
+					block.Question.Resolved = true
+					dirty = true
+				}
 			}
 			if tool := block.Tool; tool != nil && tool.Status == "running" {
 				tool.Status = "interrupted"

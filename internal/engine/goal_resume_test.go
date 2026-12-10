@@ -56,7 +56,7 @@ func TestGoalResumeAfterOrdinaryTask(t *testing.T) {
 				}
 				switch workers.Add(1) {
 				case 1:
-					goalResponse(w, model.Chat, "", &model.Call{ID: "device", Name: "TodoWrite", Arguments: `{"todos":[{"text":"Verify device","status":"pending"}],"resolution":{"kind":"blocked","blocker":"external","reason":"Device disconnected."}}`}, true)
+					goalResponse(w, model.Chat, "", &model.Call{ID: "device", Name: "TodoWrite", Arguments: `{"todos":[{"id":"device","text":"Verify device","status":"pending","wait":{"kind":"external","reason":"Device disconnected."}}]}`}, true)
 				case 3:
 					last, _ := messages[len(messages)-1].(map[string]any)["content"].(string)
 					if !strings.Contains(last, `"nextAction":"Verify device"`) {
@@ -154,9 +154,9 @@ func TestGoalResumeAfterOrdinaryTask(t *testing.T) {
 					t.Fatalf("failed admission left a phantom execution: goal=%+v runs=%d", goal, len(failed.Runs))
 				}
 				disableModel(false)
-				if err := core.Execute(t.Context(), contracts.Command{Kind: "goal.resume", SessionID: id, ID: before.ID, RequestID: "retry"}); err != nil {
-					t.Fatal(err)
-				}
+				waitSubagentState(t, core, func(s contracts.Snapshot) bool {
+					return s.Sessions[0].Goal.Status == contracts.GoalComplete && runsFinished(s)
+				}, id)
 			case "host restart":
 				dir := core.storage.ConfigDirectory()
 				if err := core.Close(); err != nil {
@@ -215,11 +215,7 @@ func TestGoalResumeAfterOrdinaryTask(t *testing.T) {
 			}
 			last := state.Runs[len(state.Runs)-1]
 			prior := state.Runs[len(state.Runs)-2]
-			requestID := "resume-after-task"
-			if action == "admission failure" {
-				requestID = "retry"
-			}
-			if last.RequestID != requestID || prior.FinishedAt == nil || last.StartedAt.Before(*prior.FinishedAt) {
+			if last.RequestID != "resume-after-task" || prior.FinishedAt == nil || last.StartedAt.Before(*prior.FinishedAt) {
 				t.Fatalf("goal ran before ordinary work settled or lost its request: prior=%+v next=%+v", prior, last)
 			}
 		})

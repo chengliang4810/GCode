@@ -79,6 +79,8 @@ type Options struct {
 	// introducing application state or goal semantics into the Agent loop.
 	BeforeStep func(context.Context, bool) (bool, error)
 	Idle       func(context.Context, model.Request) ([]model.Message, error)
+	// IdleAfterTools lets the owner reconsider work at a completed tool batch.
+	IdleAfterTools func() bool
 	// GoalInputID scopes a goal worker's checklist to its original input.
 	// The goal runtime owns that worker's idle continuation decisions.
 	GoalInputID string
@@ -323,35 +325,40 @@ func Run(ctx context.Context, options Options) (runErr error) {
 				}
 				compacted, nextMemory, summary, err := automaticCompact(ctx, options.Model, request, options.Memory, limits, pressure, recoverOverflow)
 				if err != nil {
-					return fmt.Errorf("automatic context compaction: %w", err)
-				}
-				if err := ctx.Err(); err != nil {
-					return err
-				}
-				if options.Memory != nil {
-					if err := options.ReplaceMemory(compacted, nextMemory); err != nil {
+					// An estimated pressure target can be stricter than the model window.
+					// Let the goal reach the provider before falling back to its saved context.
+					if recoverOverflow || options.GoalInputID == "" || ctx.Err() != nil {
+						return fmt.Errorf("automatic context compaction: %w", err)
+					}
+				} else {
+					if err := ctx.Err(); err != nil {
 						return err
 					}
-					*options.Memory = nextMemory
-				} else if err := options.ReplaceContext(compacted); err != nil {
-					return err
-				}
-				request.History = compacted
-				request.ContextChange = "compacted"
-				_, err = applyHook(HookInput{Event: contracts.HookPostCompact, Trigger: "auto", CompactSummary: summary})
-				if err != nil {
-					return err
-				}
-				started, err := applyHook(HookInput{Event: contracts.HookSessionStart, Source: "compact"})
-				if err != nil {
-					return err
-				}
-				if started.Continue != nil && !*started.Continue {
-					return nil
-				}
-				for _, message := range hookMessages(started) {
-					if err := record(message); err != nil {
+					if options.Memory != nil {
+						if err := options.ReplaceMemory(compacted, nextMemory); err != nil {
+							return err
+						}
+						*options.Memory = nextMemory
+					} else if err := options.ReplaceContext(compacted); err != nil {
 						return err
+					}
+					request.History = compacted
+					request.ContextChange = "compacted"
+					_, err = applyHook(HookInput{Event: contracts.HookPostCompact, Trigger: "auto", CompactSummary: summary})
+					if err != nil {
+						return err
+					}
+					started, err := applyHook(HookInput{Event: contracts.HookSessionStart, Source: "compact"})
+					if err != nil {
+						return err
+					}
+					if started.Continue != nil && !*started.Continue {
+						return nil
+					}
+					for _, message := range hookMessages(started) {
+						if err := record(message); err != nil {
+							return err
+						}
 					}
 				}
 			}
@@ -508,6 +515,15 @@ func Run(ctx context.Context, options Options) (runErr error) {
 		}
 		if err := executeTools(ctx, options, tools, result.Message.Calls, record); err != nil {
 			return err
+		}
+		if options.IdleAfterTools != nil && options.IdleAfterTools() && options.Idle != nil {
+			pending, err := options.Idle(ctx, request)
+			if err != nil || len(pending) == 0 {
+				return err
+			}
+			if err := recordPending(pending); err != nil {
+				return err
+			}
 		}
 		todoClosures = 0
 	}

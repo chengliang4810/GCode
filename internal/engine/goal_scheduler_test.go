@@ -71,7 +71,8 @@ func TestGoalResumesAfterGatewayTimeoutWithoutClient(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			resumed, err := openExecutionFixture(t, Options{Storage: store})
+			// Do not initialize client-side views before the scheduler's cold read.
+			resumed, err := Open(Options{Storage: store})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -100,5 +101,44 @@ func TestGoalRetryDelay(t *testing.T) {
 		if got := goalRetryTime(now, attempt+1, nil); got.Sub(now) != delay {
 			t.Errorf("attempt %d = %s, want %s", attempt+1, got.Sub(now), delay)
 		}
+	}
+}
+
+func TestGoalStopCommandsRevokeAPersistedWake(t *testing.T) {
+	for _, command := range []string{"goal.pause", "goal.clear"} {
+		t.Run(command, func(t *testing.T) {
+			var calls atomic.Int32
+			core, _ := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				w.Header().Set("Retry-After", "120")
+				http.Error(w, "temporary gateway failure", http.StatusGatewayTimeout)
+			}))
+			sendGoal(t, core, "/goal Run unattended")
+			snapshot, _ := core.Snapshot(t.Context())
+			sessionID := snapshot.Sessions[0].ID
+			snapshot = waitSubagentState(t, core, runsFinished, sessionID)
+			goal := snapshot.Sessions[0].Goal
+			if goal.Wait == nil || goal.Wait.RetryAt == nil {
+				t.Fatalf("missing scheduled retry: %+v", goal)
+			}
+			before := calls.Load()
+			if err := core.Execute(t.Context(), contracts.Command{Kind: command, SessionID: sessionID, ID: goal.ID}); err != nil {
+				t.Fatal(err)
+			}
+			reopened := reopenGoalFixture(t, core)
+			at := goal.Wait.RetryAt.Add(time.Second)
+			reopened.runGoalSchedulerCycle(at)
+			reopened.runGoalSchedulerCycle(at)
+			snapshot, err := reopened.Snapshot(t.Context(), sessionID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resumed := snapshot.Sessions[0].Goal
+			if calls.Load() != before || len(snapshot.Runs) != 1 ||
+				command == "goal.pause" && (resumed == nil || resumed.Status != contracts.GoalPaused) ||
+				command == "goal.clear" && resumed != nil {
+				t.Fatalf("a revoked timer restarted work: calls=%d runs=%d goal=%+v", calls.Load(), len(snapshot.Runs), resumed)
+			}
+		})
 	}
 }

@@ -132,6 +132,7 @@ func (e *Engine) handoffQueuedLocked(index int, carry []contracts.ReplyFileChang
 	before := contracts.CloneSnapshot(e.state)
 	history, executionContext := model.CloneMessages(e.history[sessionID]), model.CloneMessages(e.context[sessionID])
 	dirty, checkpoints := maps.Clone(e.sessionDirty), maps.Clone(e.teamCheckpoints)
+	goalCheckpoints := maps.Clone(e.goalCheckpoints)
 	e.state.Queue = slices.Delete(e.state.Queue, index, index+1)
 	var err error
 	if internal {
@@ -150,6 +151,7 @@ func (e *Engine) handoffQueuedLocked(index int, carry []contracts.ReplyFileChang
 		e.state = before
 		e.history[sessionID], e.context[sessionID] = history, executionContext
 		e.sessionDirty, e.teamCheckpoints = dirty, checkpoints
+		e.goalCheckpoints = goalCheckpoints
 		if queued.Source == "subagent" {
 			e.failSubagentContinuationLocked(sessionID, err)
 		} else {
@@ -190,7 +192,7 @@ func (e *Engine) startQueuedUserLocked(sessionID string, queued contracts.Queued
 		return err
 	}
 	message.SourceText, message.InputIDs = queued.Text, []string{queued.ID}
-	acceptGoalInput(session.Goal)
+	e.acceptGoalInputLocked(sessionID, session.Goal)
 	e.appendTaskInputLocked(session, message)
 	e.appendUserLocked(sessionID, queued.Text)
 	messages := e.state.Messages[sessionID]

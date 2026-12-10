@@ -56,6 +56,19 @@ func (e *Engine) sessionBaseTools(session contracts.Session, envFile string) ([]
 			e.mu.Lock()
 			defer e.mu.Unlock()
 			if !e.closed && e.sessionTools[session.ID] != nil {
+				goalOwner := session.ID
+				if session.ParentSessionID != "" && session.SubagentType != "" {
+					goalOwner = session.ParentSessionID
+				}
+				if index := e.sessionIndex(goalOwner); index >= 0 {
+					if goal := e.state.Sessions[index].Goal; goal != nil &&
+						e.refreshGoalTasksLocked(goalScope{goalOwner, goal.ID}) {
+						if err := e.persistLocked(goalOwner); err != nil {
+							e.deferGoalAdmissionLocked(goalOwner, err, time.Now())
+						}
+						e.publishLocked(contracts.Event{Kind: "goal.changed", SessionID: goalOwner})
+					}
+				}
 				e.publishLocked(contracts.Event{Kind: "task.changed", SessionID: session.ID})
 			}
 		},

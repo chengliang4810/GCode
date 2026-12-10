@@ -73,7 +73,7 @@ func TestDesktopLocalGoalTodoStack(t *testing.T) {
 								status = "in_progress"
 							}
 						}
-						items = append(items, map[string]string{"text": fmt.Sprintf("Goal task %d", i+1), "status": status})
+						items = append(items, map[string]string{"id": fmt.Sprintf("task-%d", i+1), "text": fmt.Sprintf("Goal task %d", i+1), "status": status})
 					}
 					if n == 3 && !strings.Contains(string(body), "Edited native goal") {
 						t.Error("resume lost the saved objective")

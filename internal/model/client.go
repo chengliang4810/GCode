@@ -311,8 +311,16 @@ func (g *Gateway) StreamWithAttempts(ctx context.Context, input Request, emit fu
 			}
 			return result, &RouteAttemptError{Err: err}
 		}
-		waiting := failure.Reason == RetryWaitingForNetwork && !input.BoundedNetworkRetry
-		if err == nil || !failure.Retryable || (!waiting && retries >= g.retry.MaxRetries) {
+		waiting := failure.Reason == RetryWaitingForNetwork && !input.BoundedRetry
+		maxRetries := g.retry.MaxRetries
+		if input.BoundedRetry {
+			const maxInlineDelay = 10 * time.Second
+			maxRetries = min(maxRetries, 2)
+			if failure.RetryAfter != nil && *failure.RetryAfter > maxInlineDelay {
+				return result, err
+			}
+		}
+		if err == nil || !failure.Retryable || (!waiting && retries >= maxRetries) {
 			return result, err
 		}
 		var retry int
@@ -325,7 +333,7 @@ func (g *Gateway) StreamWithAttempts(ctx context.Context, input Request, emit fu
 			retry = retries
 		}
 		if emit != nil {
-			state := &RetryStatus{Attempt: retry, MaxRetries: g.retry.MaxRetries, Reason: failure.Reason, HTTPStatus: failure.HTTPStatus}
+			state := &RetryStatus{Attempt: retry, MaxRetries: maxRetries, Reason: failure.Reason, HTTPStatus: failure.HTTPStatus}
 			if emitErr := emit(Delta{Retry: state}); emitErr != nil {
 				return result, emitErr
 			}
