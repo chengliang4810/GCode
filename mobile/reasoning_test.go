@@ -7,8 +7,10 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -87,55 +89,65 @@ func TestDraftComposerSelectsModelAndReasoningLocally(t *testing.T) {
 }
 
 func TestExistingComposerSendsReasoningUpdateAndFollowsHostProjection(t *testing.T) {
-	a := conversationActionApp(t)
-	state := &a.link.mirror.state
-	state.Models = reasoningTestCatalog()
-	state.Sessions[0].ModelID = "provider/first"
-	state.Sessions[0].ReasoningLevel = "low"
-	submissions := make(chan contracts.Command, 1)
-	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body contracts.CommandSubmission
-		if r.Method != http.MethodPost || r.URL.Path != "/v1/commands" || json.NewDecoder(r.Body).Decode(&body) != nil {
-			http.Error(w, "unexpected request", http.StatusBadRequest)
-			return
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
+	synctest.Test(t, func(t *testing.T) {
+		a := conversationActionApp(t)
+		state := &a.link.mirror.state
+		state.Models = reasoningTestCatalog()
+		state.Sessions[0].ModelID = "provider/first"
+		state.Sessions[0].ReasoningLevel = "low"
+		submissions := make(chan contracts.Command, 1)
+		accept := make(chan struct{}, 1)
+		defer close(accept)
+		host := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var body contracts.CommandSubmission
+			if r.Method != http.MethodPost || r.URL.Path != "/v1/commands" || json.NewDecoder(r.Body).Decode(&body) != nil {
+				http.Error(w, "unexpected request", http.StatusBadRequest)
+				return
+			}
+			submissions <- body.Command
+			select {
+			case <-accept:
+				writeCommandAccepted(w, body.CommandID)
+			case <-r.Context().Done():
+			}
+		}))
+		client, err := remote.NewClientVia("https://example.com", strings.Repeat("x", 24),
+			host.Client().Transport.(*http.Transport).DialTLSContext)
+		if err != nil {
+			t.Fatal(err)
 		}
-		submissions <- body.Command
-		writeCommandAccepted(w, body.CommandID)
-	}))
-	defer host.Close()
-	client, err := remote.NewClient(host.URL, strings.Repeat("x", 24))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer client.Close()
-	a.link.client = client
-	tt := build(t, a)
-	chooseEffort := a.t("Select reasoning effort")
-	clickComposerChoice(t, tt, ui.RoleButton, chooseEffort, false)
-	if low, ok := tt.AccessByRole(ui.RoleRadio, "Low"); !ok || !low.Checked {
-		t.Fatal("the picker should mark the host's current effort")
-	}
-	clickComposerChoice(t, tt, ui.RoleRadio, "High", false)
-	select {
-	case command := <-submissions:
+		defer client.Close()
+		a.link.client = client
+		tt := build(t, a)
+		chooseEffort := a.t("Select reasoning effort")
+		clickComposerChoice(t, tt, ui.RoleButton, chooseEffort, false)
+		if low, ok := tt.AccessByRole(ui.RoleRadio, "Low"); !ok || !low.Checked {
+			t.Fatal("the picker should mark the host's current effort")
+		}
+		clickComposerChoice(t, tt, ui.RoleRadio, "High", false)
+		command := <-submissions
 		change := command.Session
 		if command.Kind != "session.update" || change == nil || change.ID != a.openSession ||
 			change.ModelID != nil || change.ReasoningLevel == nil || *change.ReasoningLevel != "High" {
 			t.Fatalf("unexpected reasoning update: kind=%q session=%+v", command.Kind, change)
 		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("the host never received the selected thinking level")
-	}
-	if state.Sessions[0].ReasoningLevel != "low" || !tt.HasText("Low") {
-		t.Fatal("the client changed its projection before a host frame")
-	}
-	a.link.mu.Lock()
-	state.Sessions[0].ReasoningLevel = "High"
-	a.link.mu.Unlock()
-	tt.Frame()
-	if current, ok := tt.AccessByRole(ui.RoleButton, chooseEffort); !ok || current.Value != "High" {
-		t.Fatalf("effort trigger did not follow the host projection: %+v", current)
-	}
+		if state.Sessions[0].ReasoningLevel != "low" || !tt.HasText("Low") {
+			t.Fatal("the client changed its projection before a host frame")
+		}
+		a.link.mu.Lock()
+		state.Sessions[0].ReasoningLevel = "High"
+		a.link.mu.Unlock()
+		tt.Frame()
+		if current, ok := tt.AccessByRole(ui.RoleButton, chooseEffort); !ok || current.Value != "High" {
+			t.Fatalf("effort trigger did not follow the host projection: %+v", current)
+		}
+		accept <- struct{}{}
+		synctest.Wait()
+		if a.notice != "" {
+			t.Fatalf("accepted reasoning update left an error: %q", a.notice)
+		}
+	})
 }
 
 func TestComposerMissingRoutePromptsBeforeSend(t *testing.T) {
