@@ -467,12 +467,14 @@ func (a *App) commandPalette() {
 	})
 	p := &a.commands
 	ui.DialogBase(open, func(back, panel ui.Element) {
-		size := c.Size().Get()
-		width, height := size.Width, size.Height
-		maxResults := max(float32(100), min(float32(360), height-180))
-		top := max(float32(54), (height-maxResults-120)/2)
-		back.Style(s.Background(paletteScrim(a.palette.Dark)), s.Justify(s.Start), s.Padding(top, 0, 0))
-		panel.Label(tr("Command palette")).Style(s.Width(min(560, max(1, width-32))), s.Radius(paletteRadius), s.BorderWidth(1), s.BorderColor(a.palette.Border), s.Background(a.palette.Raised), s.Overflow(s.Clip))
+		viewport := c.Size()
+		maxResults := func() float32 { return max(100, min(360, viewport.Get().Height-180)) }
+		back.Style(s.Background(paletteScrim(a.palette.Dark)), s.Justify(s.Start), s.Dynamic(func() s.Attr {
+			return s.Padding(max(54, (viewport.Get().Height-maxResults()-120)/2), 0, 0)
+		}))
+		panel.Label(tr("Command palette")).Style(s.Width(func() float32 {
+			return min(560, max(1, viewport.Get().Width-32))
+		}), s.Radius(paletteRadius), s.BorderWidth(1), s.BorderColor(a.palette.Border), s.Background(a.palette.Raised), s.Overflow(s.Clip))
 		ui.Column().Style(s.Width(s.Fill)).Children(func() {
 			var input *ui.TextInputElement
 			selected := ui.NewSignal(0)
@@ -565,7 +567,7 @@ func (a *App) commandPalette() {
 						})
 					}).RowLabel(a.paletteRowTitle)
 					reveal = func(i int) { list.ScrollTo(i, s.Center) }
-					list.Label(tr("Command results")).Style(s.Height(min(maxResults, listHeight+16)), s.Padding(8, 0), s.Gap(2), s.Width(s.Fill))
+					list.Label(tr("Command results")).Style(s.Height(func() float32 { return min(maxResults(), listHeight+16) }), s.Padding(8, 0), s.Gap(2), s.Width(s.Fill))
 				} else {
 					ui.Column().Style(s.Padding(24, 16), s.Gap(6), s.Align(s.Center)).Children(func() {
 						title, hint := "No results", ""
