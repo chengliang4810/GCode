@@ -37,8 +37,14 @@ func (a *App) previewImageGIF(data []byte) *ui.VideoPlayer {
 				a.imageGIFLoading = false
 				if a.imageGIF == playback && a.imageOpen {
 					playback.player = player
+					if player != nil {
+						a.refreshImageMedia()
+					}
 				} else if player != nil {
 					player.Close()
+				}
+				if a.imageGIF != playback && a.imageOpen {
+					a.refreshImageMedia()
 				}
 			}
 		})

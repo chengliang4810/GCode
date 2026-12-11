@@ -208,6 +208,7 @@ type App struct {
 	transcriptImageLoads                          int
 	imageGIF                                      *imageGIFPlayback
 	imageGIFLoading                               bool
+	imageMediaRevision                            *ui.Signal[uint64]
 	linkFiles                                     map[string]*transcriptFileIndex
 	linkSource                                    string
 	linkSelection                                 *linkui.Selection

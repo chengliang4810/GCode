@@ -271,6 +271,9 @@ func (a *App) startMediaWork() {
 				return
 			}
 			storeMedia(ref, result)
+			if ref == a.imageRef && a.imageOpen {
+				a.refreshImageMedia()
+			}
 			a.startMediaWork()
 		}
 		if window == nil {

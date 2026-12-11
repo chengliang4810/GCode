@@ -177,6 +177,7 @@ func (a *App) openImage(ref string) {
 	a.imageRef, a.imageZoom, a.imageOpen = ref, 1, true
 	a.imageVisibility().Set(true)
 	a.imageScale.Set(1)
+	a.refreshImageMedia()
 }
 
 func (a *App) closeImage() {
@@ -206,6 +207,9 @@ func (a *App) imageVisibility() *ui.Signal[bool] {
 func (a *App) imageDialog() {
 	viewport := ui.Current().Size()
 	visible := a.imageVisibility()
+	if a.imageMediaRevision == nil {
+		a.imageMediaRevision = ui.NewSignal(uint64(0))
+	}
 	ui.Watch(visible.Get, func(open, _ bool) {
 		if !open {
 			a.closeImage()
@@ -230,17 +234,26 @@ func (a *App) imageDialog() {
 				iconButton("close", tr("Close image")).OnClick(a.closeImage)
 			})
 			ui.ScrollView().Style(s.Grow(1), s.Overflow(s.ScrollBoth)).Children(func() {
-				image := a.attachmentMedia(a.imageRef)
-				width := func() float32 { return max(1, viewport.Get().Width-160) * a.imageScale.Get() }
-				height := func() float32 { return max(1, viewport.Get().Height-190) * a.imageScale.Get() }
-				if player := a.previewImageGIF(image.gif); player != nil {
-					ui.Video(player).Fit(ui.Contain).Style(s.Width(width), s.Height(height)).Label(tr("Image preview"))
-				} else if source := image.source(); source != nil {
-					ui.Image(func() ui.ImageSource { return source }).Fit(ui.Contain).Style(s.Width(width), s.Height(height))
-				} else {
-					ui.Text(tr("Preview unavailable")).Style(s.TextColor(s.Palette.TextMuted))
-				}
+				ui.Dynamic(func() {
+					a.imageMediaRevision.Get()
+					image := a.attachmentMedia(a.imageRef)
+					width := func() float32 { return max(1, viewport.Get().Width-160) * a.imageScale.Get() }
+					height := func() float32 { return max(1, viewport.Get().Height-190) * a.imageScale.Get() }
+					if player := a.previewImageGIF(image.gif); player != nil {
+						ui.Video(player).Fit(ui.Contain).Style(s.Width(width), s.Height(height)).Label(tr("Image preview"))
+					} else if source := image.source(); source != nil {
+						ui.Image(func() ui.ImageSource { return source }).Fit(ui.Contain).Style(s.Width(width), s.Height(height))
+					} else {
+						ui.Text(tr("Preview unavailable")).Style(s.TextColor(s.Palette.TextMuted))
+					}
+				})
 			})
 		})
 	})
+}
+
+func (a *App) refreshImageMedia() {
+	if revision := a.imageMediaRevision; revision != nil {
+		revision.Update(func(n uint64) uint64 { return n + 1 })
+	}
 }
