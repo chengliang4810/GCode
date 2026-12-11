@@ -117,7 +117,7 @@ func (s *State) tabStrip(expanded func() bool, reduceMotion bool) {
 						slot := ui.Box().Key("workspace-tab-slot:"+tab.kind+":"+tab.id).Style(style.Width(width), style.Height(24), style.NoShrink(true))
 						slot.Children(func() {
 							// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-							detail := s.tabDetail(tab)
+							detail := func() string { return s.tabDetail(tab) }
 							// TODO(mygo 1.0): .Tab() takes no index in 1.0: the first call makes tab 0, the next tab 1, so call it in their order (it was i)
 							// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
 							// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
@@ -126,12 +126,16 @@ func (s *State) tabStrip(expanded func() bool, reduceMotion bool) {
 							// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 							chip := parts.Tab().Key(tab.kind+":"+tab.id).Label(title).Description(detail).Style(style.Width(width), style.Height(24), style.Padding(0, tabPadding), style.Gap(tabGap), style.Radius(6)).Drag(tabDrag{tab.kind, tab.id})
 							s.tabObserver.bind("chip", tab.id, chip)
-							if detail == title && textWidth <= width-chromeWidth {
-								detail = ""
+							tooltipDetail := func() string {
+								text := detail()
+								if text == title && textWidth <= width-chromeWidth {
+									return ""
+								}
+								return text
 							}
 							hover := ui.NewSignal(false)
 							selected := func() bool { return i == s.tabSelection.Get() }
-							s.tabTooltip.observe(i, false, detail, chip, slot, func(in bool) { hover.Set(in); chip.Repaint() })
+							armTabTooltip := s.tabTooltip.observe(i, false, tooltipDetail, chip, slot, func(in bool) { hover.Set(in); chip.Repaint() }, nil)
 							chip.Draw(func(painter *ui.Painter, r ui.Rect) {
 								if active := s.tabSelection.Peek() == i; active || hover.Peek() {
 									paintTabChipWash(painter, r, p.Dark, active)
@@ -192,7 +196,7 @@ func (s *State) tabStrip(expanded func() bool, reduceMotion bool) {
 							close.OnFocus(func(in bool) {
 								closeFocus.Set(in && close.FocusVisible())
 							})
-							s.tabTooltip.observe(i, true, tr("Close tab"), close, close, func(in bool) { closeHover.Set(in) })
+							s.tabTooltip.observe(i, true, func() string { return tr("Close tab") }, close, close, func(in bool) { closeHover.Set(in) }, armTabTooltip)
 							close.Children(func() {
 								ui.Show(func() bool { return hover.Get() || closeHover.Get() || closeFocus.Get() }, func() {
 									ui.Icon(assets.Icon("close")).Style(style.Width(12), style.Height(12), style.TextColor(p.Muted))

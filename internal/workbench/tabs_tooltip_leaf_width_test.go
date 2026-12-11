@@ -210,9 +210,9 @@ func TestTabTooltipLeafCeilKeepsSlotTaskDeadlines(t *testing.T) {
 		t.Fatal("close target missing")
 	}
 	tt.MoveTo(ui.Point{X: close.X + close.W/2, Y: close.Y + close.H/2})
-	tt.Advance(349 * time.Millisecond)
+	tt.Advance(300 * time.Millisecond)
 	requireTabTooltip(t, tt, false)
-	tt.Advance(time.Millisecond)
+	tt.Advance(50 * time.Millisecond)
 	requireTabTooltip(t, tt, true)
 	parentDeadline := s.tabTooltip.owners[0].deadline
 	s.documents[file.ID].file.Path += ".renamed"
@@ -220,11 +220,11 @@ func TestTabTooltipLeafCeilKeepsSlotTaskDeadlines(t *testing.T) {
 	if !tt.HasText(file.Path) || s.tabTooltip.owners[0].deadline != parentDeadline {
 		t.Fatal("ceil build refreshed a captured slot task")
 	}
-	tt.Advance(149 * time.Millisecond)
+	tt.Advance(50 * time.Millisecond)
 	if _, ok := tt.card(true); ok {
 		t.Fatal("close tooltip appeared before500ms")
 	}
-	tt.Advance(time.Millisecond)
+	tt.Advance(100 * time.Millisecond)
 	if _, ok := tt.card(true); !ok || s.tabTooltip.owners[0].phase != tabTooltipVisible {
 		t.Fatal("independent close500ms task or parent350ms lifetime changed")
 	}

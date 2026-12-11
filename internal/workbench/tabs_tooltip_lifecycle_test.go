@@ -113,16 +113,21 @@ func TestTabTooltipNestedCloseHasIndependent500msTask(t *testing.T) {
 	tt := tabTooltipStripTester(s, 360, false)
 	close, _ := tt.Find("Close tab " + file.Name)
 	tt.MoveTo(ui.Point{X: close.X + close.W/2, Y: close.Y + close.H/2})
+	parent, child := s.tabTooltip.owners[0], s.tabTooltip.owners[1]
+	if gap := child.deadline.Sub(parent.deadline); gap != 150*time.Millisecond {
+		t.Fatalf("close and tab deadlines are %s apart, want 150ms", gap)
+	}
 	tt.Advance(350 * time.Millisecond)
 	requireTabTooltip(t, tt, true)
 	if !tt.HasText(file.Path) {
 		t.Fatal("parent detail did not mature before nested close")
 	}
-	tt.Advance(149 * time.Millisecond)
+	// Tester.Advance adds a frame at the end, so leave room before the deadline.
+	tt.Advance(80 * time.Millisecond)
 	if _, ok := tt.card(true); ok {
 		t.Fatal("nested close appeared before500ms")
 	}
-	tt.Advance(time.Millisecond)
+	tt.Advance(70 * time.Millisecond)
 	if _, ok := tt.card(true); !ok || !tt.HasText("Close tab") {
 		t.Fatal("nested close did not win at500ms")
 	}

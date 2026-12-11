@@ -35,6 +35,11 @@ const (
 	tabTooltipVisible
 )
 
+const (
+	tabDetailDelay = 350 * time.Millisecond
+	tabCloseDelay  = 500 * time.Millisecond
+)
+
 type tabTooltipPass struct {
 	visible *tabTooltipOwner
 }
@@ -85,7 +90,7 @@ func (s *tabTooltipState) changed() {
 	s.revision.Update(func(revision uint64) uint64 { return revision + 1 })
 }
 
-func (s *tabTooltipState) observe(index int, close bool, text string, anchor, hoverTarget ui.Element, hoverChanged func(bool)) {
+func (s *tabTooltipState) observe(index int, close bool, detail func() string, anchor, hoverTarget ui.Element, hoverChanged func(bool), onMove func(ui.Point)) func(ui.Point) {
 	c := ui.Current()
 	index *= 2
 	if close {
@@ -98,16 +103,20 @@ func (s *tabTooltipState) observe(index int, close bool, text string, anchor, ho
 			owner.clear()
 			s.changed()
 		}
-	}).OnPointerMove(func(x, y float32) {
-		if text == "" || owner.phase != tabTooltipIdle || owner.primaryDown || s.activity.PrimaryDown {
+	})
+	arm := func(point ui.Point) {
+		if owner.phase != tabTooltipIdle || owner.primaryDown || s.activity.PrimaryDown {
 			return
 		}
-		bounds := hoverTarget.Bounds()
-		owner.x, owner.y = bounds.X+x, bounds.Y+y
+		text := detail()
+		if text == "" {
+			return
+		}
+		owner.x, owner.y = point.X, point.Y
 		owner.phase, owner.text = tabTooltipWaiting, text
-		delay := 350 * time.Millisecond
+		delay := tabDetailDelay
 		if close {
-			delay = 500 * time.Millisecond
+			delay = tabCloseDelay
 		}
 		owner.deadline = c.Now().Add(delay)
 		owner.cancel = c.After(delay, func() {
@@ -119,6 +128,15 @@ func (s *tabTooltipState) observe(index int, close bool, text string, anchor, ho
 			owner.phase = tabTooltipVisible
 			s.changed()
 		})
+	}
+	hoverTarget.OnPointerMove(func(x, y float32) {
+		bounds := hoverTarget.Bounds()
+		point := ui.Point{X: bounds.X + x, Y: bounds.Y + y}
+		// MyGo delivers moves to the innermost listener only.
+		if onMove != nil {
+			onMove(point)
+		}
+		arm(point)
 	})
 	anchor.ObserveInput(func(e ui.InputEvent) {
 		if e.Kind == ui.InputPointerDown && e.Button == 0 {
@@ -126,6 +144,7 @@ func (s *tabTooltipState) observe(index int, close bool, text string, anchor, ho
 		}
 	})
 	ui.OnCleanup(owner.clear)
+	return arm
 }
 
 func (s *tabTooltipOwner) clear() {
