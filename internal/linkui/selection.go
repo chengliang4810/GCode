@@ -55,6 +55,51 @@ func (s *Selection) Menu(scope ui.Element) {
 	scope.OnShortcut(ui.Cmd|ui.Shift, ui.KeyC, copyMarkdown)
 }
 
+// KeepVirtualCopy preserves the last selection's copy data if the list
+// unmounts one of its selected text elements while scrolling.
+func (s *Selection) KeepVirtualCopy(scope ui.Element) {
+	clipboard := ui.Current().Clipboard()
+	var mounted []ui.SelectedText
+	var saved transfer.Data
+	offscreen := ui.NewSignal(false)
+	ui.Effect(func() {
+		parts := scope.SelectedTexts()
+		if scope.Selecting() {
+			return
+		}
+		if len(parts) > 0 {
+			mounted = parts
+			saved = s.CopyData(parts)
+			offscreen.Set(false)
+		} else if len(mounted) > 0 {
+			offscreen.Set(slices.ContainsFunc(mounted, func(part ui.SelectedText) bool {
+				return !part.Element.Valid()
+			}))
+			mounted = nil
+		}
+	})
+	scope.ObserveInput(func(event ui.InputEvent) {
+		switch {
+		case event.Kind == ui.InputPointerDown && event.Button == 0:
+			offscreen.Set(false)
+		case event.Kind == ui.InputKeyDown && (event.Key == ui.KeyEscape || event.Key == ui.KeyTab || event.Key == ui.KeyA && event.Mods == ui.Cmd):
+			offscreen.Set(false)
+		case event.Kind == ui.InputCommand && event.Text == "selectAll":
+			offscreen.Set(false)
+		case event.Kind == ui.InputCommand && event.Text == "copy" && offscreen.Peek():
+			clipboard.SetData(saved)
+		}
+	})
+	ui.Show(offscreen.Get, func() {
+		scope.OnShortcut(0, ui.KeyEscape, func() { offscreen.Set(false) })
+		scope.OnShortcut(ui.Cmd, ui.KeyC, func() {
+			if offscreen.Peek() {
+				clipboard.SetData(saved)
+			}
+		})
+	})
+}
+
 func (s *Selection) register(id uint64, display, source string, replacements []selectionReplacement) {
 	if s == nil {
 		return

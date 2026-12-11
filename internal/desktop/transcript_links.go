@@ -47,6 +47,7 @@ func (a *App) transcriptScope(pane string, build func()) {
 	defer func() { a.linkSelection = previous }()
 	root.Children(build)
 	selection.Menu(root)
+	selection.KeepVirtualCopy(root)
 }
 
 // Keep delayed Markdown blocks bound to their source conversation and

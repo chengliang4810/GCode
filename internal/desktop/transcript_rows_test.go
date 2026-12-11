@@ -122,15 +122,26 @@ func TestTranscriptSelectionCopiesAfterItsRowsScrollOut(t *testing.T) {
 	tt.Press(ui.Point{X: first.X + 1, Y: first.Y + first.H/2}, 0)
 	tt.MoveTo(ui.Point{X: last.X + last.W - 1, Y: last.Y + last.H/2})
 	tt.Release(ui.Point{X: last.X + last.W - 1, Y: last.Y + last.H/2})
+	want := "Paragraph 00 of the reply\nParagraph 01 of the reply\nParagraph 02 of the reply"
+	tt.Key(ui.Cmd, ui.KeyC)
+	if got := tt.Clipboard(); got != want {
+		t.Fatalf("copy while rows were visible = %q, want %q", got, want)
+	}
+	tt.SetClipboard("")
 	a.messages.jump(0, 0, true)
 	tt.Frame()
 	if tt.HasText("Paragraph 01 of the reply") {
 		t.Fatal("the selected rows are still built, so nothing was tested")
 	}
 	tt.Key(ui.Cmd, ui.KeyC)
-	want := "Paragraph 00 of the reply\nParagraph 01 of the reply\nParagraph 02 of the reply"
 	if got := tt.Clipboard(); got != want {
 		t.Fatalf("copied %q, want %q", got, want)
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.SetClipboard("")
+	tt.Key(ui.Cmd, ui.KeyC)
+	if got := tt.Clipboard(); got != "" {
+		t.Fatalf("copy after cancel restored a stale selection: %q", got)
 	}
 }
 
