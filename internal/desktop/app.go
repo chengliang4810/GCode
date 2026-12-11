@@ -585,6 +585,7 @@ func (a *App) apply(s contracts.Snapshot) {
 }
 
 func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
+	defer a.refreshSidebarRows()
 	applySnapshot := s.Revision > a.state.Revision || s.Revision == a.state.Revision && a.snapshotAddsDetails(s)
 	if applySnapshot {
 		a.authoritativeSettings = copySettings(s.Settings)
@@ -1058,6 +1059,7 @@ func (a *App) back(delta int) {
 	}
 }
 func (a *App) selectSession(id string) {
+	defer a.refreshSidebarRows()
 	for _, session := range a.state.Sessions {
 		if session.ID == id {
 			a.revealSidebarSession(session)

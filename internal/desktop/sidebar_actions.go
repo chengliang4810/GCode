@@ -13,6 +13,7 @@ import (
 )
 
 func (a *App) startSidebarRename(id string) {
+	defer a.refreshSidebarRows()
 	if a.sidebarUI.renameID == id {
 		return
 	}
@@ -31,6 +32,7 @@ func (a *App) startSidebarRename(id string) {
 }
 
 func (a *App) startSidebarGroupRename(id string) {
+	defer a.refreshSidebarRows()
 	for _, group := range a.state.SessionGroups {
 		if group.ID == id {
 			a.sidebarUI.renameRequestID = ""
@@ -79,6 +81,7 @@ func (a *App) revealSidebarSession(session contracts.Session) {
 }
 
 func (a *App) commitSidebarRename() {
+	defer a.refreshSidebarRows()
 	state := &a.sidebarUI
 	id, title := state.renameID, strings.TrimSpace(state.renameTitle)
 	if id == "" || state.renameRequestID != "" {
@@ -113,6 +116,7 @@ func (a *App) commitSidebarRename() {
 }
 
 func (a *App) sidebarRenameCommandFinished(requestID, sessionID, title string, err error) bool {
+	defer a.refreshSidebarRows()
 	state := &a.sidebarUI
 	if requestID == "" || state.renameRequestID != requestID {
 		// This completion belongs to an editor that was cancelled or replaced.
@@ -125,6 +129,7 @@ func (a *App) sidebarRenameCommandFinished(requestID, sessionID, title string, e
 	}
 	if err != nil {
 		state.renameError = err.Error()
+		state.focusRename = true
 		return true
 	}
 	if strings.TrimSpace(state.renameTitle) != title {
@@ -135,6 +140,7 @@ func (a *App) sidebarRenameCommandFinished(requestID, sessionID, title string, e
 }
 
 func (a *App) sidebarGroupRenameCommandFinished(requestID, groupID, title string, err error) bool {
+	defer a.refreshSidebarRows()
 	state := &a.sidebarUI
 	if requestID == "" || state.renameRequestID != requestID {
 		return true
@@ -153,6 +159,7 @@ func (a *App) sidebarGroupRenameCommandFinished(requestID, groupID, title string
 }
 
 func (a *App) cancelSidebarRename(sessionID string) {
+	defer a.refreshSidebarRows()
 	state := &a.sidebarUI
 	if state.renameID != sessionID {
 		return

@@ -7,6 +7,7 @@ import (
 
 type sidebarState struct {
 	projection             sidebarProjectionCache
+	revision               *ui.Signal[uint64]
 	mobileOpen             bool
 	pairing                invitationView
 	pairingVersion         uint64
@@ -36,6 +37,19 @@ type sidebarState struct {
 	limits                 map[string]int
 }
 
+func (s *sidebarState) updates() *ui.Signal[uint64] {
+	if s.revision == nil {
+		s.revision = ui.NewSignal(uint64(0))
+	}
+	return s.revision
+}
+
+func (a *App) refreshSidebarRows() {
+	if revision := a.sidebarUI.revision; revision != nil {
+		revision.Update(func(n uint64) uint64 { return n + 1 })
+	}
+}
+
 // sidebarViewMenu is the single radio choice between sidebar views, matching
 // ZCode's project sidebar plus a device view.
 func (a *App) sidebarViewMenu(menu *ui.Menu) {
@@ -47,6 +61,7 @@ func (a *App) sidebarViewMenu(menu *ui.Menu) {
 		// TODO(mygo 1.0): this handler changes settings.SidebarGrouping, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 		menu.Item(a.t(option.title)).Checked(settings.SidebarGrouping == option.value).OnClick(func() {
 			settings.SidebarGrouping = option.value
+			a.refreshSidebarRows()
 			a.saveSettings()
 		})
 	}

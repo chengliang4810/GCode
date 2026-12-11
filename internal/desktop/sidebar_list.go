@@ -113,6 +113,7 @@ func (a *App) sidebarHeader(row sidebarRow, index int) {
 	// TODO(mygo 1.0): controlSidebarHeading no longer takes a context: give the key to the element it makes with .Key
 	heading := controlSidebarHeading(a.sidebarHeaderText(row)).Style(s.Width(s.Fill), s.Margin(above, 0, below, 0)).OnClick(func() {
 		a.expanded[row.Key] = !a.expanded[row.Key]
+		a.refreshSidebarRows()
 	})
 	if row.SessionGroup {
 		heading.ContextMenu(func(menu *ui.Menu) {

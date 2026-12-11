@@ -45,11 +45,12 @@ func (a *App) sidebarView() {
 			a.sidebarListToolbar()
 			rows := a.sidebarRows()
 			reveal := a.prepareSidebarList(rows)
+			items := ui.NewSignalFunc(rows, nil)
 			key := ui.NewSignal("")
 			if i := a.sidebarUI.selection; i >= 0 && i < len(rows) {
 				key.Set(rows[i].Key)
 			}
-			list := ui.List(rows, func(row sidebarRow) string { return row.Key }, func(row sidebarRow, native ui.ListRow) {
+			list := ui.List(items, func(row sidebarRow) string { return row.Key }, func(row sidebarRow, native ui.ListRow) {
 				i := native.Index()
 				if row.Inset {
 					// Indent the nested row by shrinking its box, not by
@@ -61,11 +62,31 @@ func (a *App) sidebarView() {
 						a.sidebarConversationContent(row)
 					})
 				} else if row.Project {
-					a.sidebarProjectRow(row)
+					ui.DynamicOn(func() bool {
+						a.sidebarUI.updates().Get()
+						return a.expanded[row.Group]
+					}, func(bool) { a.sidebarProjectRow(row) })
 				} else if row.Key == "section:projects" || row.Key == "section:conversations" || row.Key == "section:grouped" {
-					a.sidebarSection(row)
+					ui.DynamicOn(func() bool {
+						a.sidebarUI.updates().Get()
+						if row.Key == "section:projects" {
+							return a.sidebarUI.projectsClosed
+						}
+						return a.sidebarUI.conversationsClosed
+					}, func(bool) { a.sidebarSection(row) })
 				} else if row.Header != "" {
-					a.sidebarHeader(row, i)
+					ui.DynamicOn(func() struct {
+						closed, editing bool
+						failure         string
+					} { a.sidebarUI.updates().Get(); editing := row.SessionGroup && a.sidebarUI.renameID == "group:"+row.GroupID; failure := ""; if editing {
+						failure = a.sidebarUI.renameError
+					}; return struct {
+						closed, editing bool
+						failure         string
+					}{a.expanded[row.Key], editing, failure} }, func(_ struct {
+						closed, editing bool
+						failure         string
+					}) { a.sidebarHeader(row, i) })
 				} else {
 					a.sidebarConversationContent(row)
 				}
@@ -81,9 +102,9 @@ func (a *App) sidebarView() {
 					return a.sidebarHeaderText(row)
 				}
 				return row.Session.Title
-			}).Reorder(func(from []int, to int) { a.reorderSidebarRows(rows, from, to) })
+			}).Reorder(func(from []int, to int) { a.reorderSidebarRows(items.Peek(), from, to) })
 			selectRow := func(id string) bool {
-				for i, row := range rows {
+				for i, row := range items.Peek() {
 					if row.Key == id && row.Session.ID != "" && row.Header == "" && !row.More && !row.Empty {
 						a.sidebarUI.selection = i
 						return true
@@ -93,18 +114,19 @@ func (a *App) sidebarView() {
 			}
 			list.OnChange(func() {
 				if selectRow(key.Peek()) {
-					a.openSidebarSelection(rows)
+					a.openSidebarSelection(items.Peek())
 				}
 			})
 			list.OnActivate(func(row sidebarRow) {
 				if selectRow(row.Key) {
-					a.openSidebarSelection(rows)
+					a.openSidebarSelection(items.Peek())
 				}
 			})
 			list.OnKey(func(event ui.KeyEvent) bool {
 				if event.Mods != 0 || !list.Focused() {
 					return false
 				}
+				rows := items.Peek()
 				i, step := a.sidebarUI.selection, 1
 				switch event.Key {
 				case ui.KeyUp:
@@ -124,7 +146,7 @@ func (a *App) sidebarView() {
 					if selectRow(rows[i].Key) {
 						key.Set(rows[i].Key)
 						list.ScrollTo(i, 0)
-						a.openSidebarSelection(rows)
+						a.openSidebarSelection(items.Peek())
 						break
 					}
 				}
@@ -133,13 +155,29 @@ func (a *App) sidebarView() {
 			if reveal >= 0 {
 				list.ScrollTo(reveal, 0)
 			}
+			ui.Watch(a.sidebarUI.updates().Get, func(revision, previous uint64) {
+				if revision == previous {
+					return
+				}
+				rows := a.sidebarRows()
+				reveal := a.prepareSidebarList(rows)
+				items.Set(rows)
+				selected := ""
+				if i := a.sidebarUI.selection; i >= 0 && i < len(rows) {
+					selected = rows[i].Key
+				}
+				key.Set(selected)
+				if reveal >= 0 && list.Valid() {
+					list.ScrollTo(reveal, 0)
+				}
+			})
 			if a.sidebarUI.focusList {
 				// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
 				list.AutoFocus()
 				a.sidebarUI.focusList = false
 			}
 			list.OnShortcut(0, ui.KeyF2, func() {
-				if id := a.selectedSidebarSession(rows); id != "" {
+				if id := a.selectedSidebarSession(items.Peek()); id != "" {
 					a.startSidebarRename(id)
 				}
 			})
@@ -240,6 +278,7 @@ func (a *App) sidebarSection(row sidebarRow) {
 					a.expanded["project:"+project.ID] = true
 				}
 			}
+			a.refreshSidebarRows()
 		}).
 			Children(func() {
 				ui.Text(a.sidebarHeaderText(row)).Style(style.SingleLine(true))
@@ -318,6 +357,7 @@ func (a *App) sidebarProjectRow(row sidebarRow) {
 		}
 		button.OnClick(func() {
 			a.expanded[row.Group] = !a.expanded[row.Group]
+			a.refreshSidebarRows()
 		}).Children(func() {
 			if a.state.Settings.ShowIcons {
 				folder := "folder"
@@ -417,6 +457,7 @@ func (a *App) sidebarConversationContent(row sidebarRow) {
 				a.sidebarUI.limits = make(map[string]int)
 			}
 			a.sidebarUI.limits[row.Group] = max(design.Sidebar().PageSize, a.sidebarUI.limits[row.Group]) + design.Sidebar().PageSize
+			a.refreshSidebarRows()
 		}).Children(func() { ui.Text(tr("Show more")) })
 	default:
 		a.sessionRow(row.Session)
