@@ -84,6 +84,7 @@ func TestTranscriptActivityIndicatorAnimatesWithoutRelayout(t *testing.T) {
 			tool.Status = "completed"
 			a.link.mirror.state.Runs[0].Status = contracts.RunStatusCompleted
 			a.link.mirror.state.Messages["s1"][0].Streaming = false
+			a.hostProjectionChanged()
 			tt.Frame()
 			summary := transcript.SummaryLabel(a.language, contracts.SummarizeActivity(blocks))
 			settled, ok := tt.AccessByRole(ui.RoleDisclosure, a.t("Activity: ")+summary)

@@ -432,7 +432,7 @@ func TestAnUnconnectedListOffersPairing(t *testing.T) {
 	}
 	a.phone.panelOpen.Set(false)
 	a.link.phase = phaseLive
-	a.screen = screenSessions
+	a.hostProjectionChanged()
 	tt.Frame()
 	if !tt.HasText(a.t("No conversations yet")) {
 		t.Fatalf("a connected host with no conversations lost its empty state: %v", tt.Texts())

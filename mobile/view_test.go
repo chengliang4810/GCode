@@ -46,8 +46,12 @@ func TestProjectSessionsCanClearSearchWithNoMatches(t *testing.T) {
 	a := newApp()
 	a.language = i18n.English
 	a.projectQuery.Set("missing")
-	project := projectRow{ID: "books", Name: "Books", Sessions: []sessionRow{{ID: "one", Title: "Read a book"}}}
-	tt := ui.NewTester(func() { a.projectSessions(a.phoneTokens(), project, false) }, 420, 860)
+	a.projectID = "books"
+	a.link.mirror.state = contracts.Snapshot{
+		Projects: []contracts.Project{{ID: "books", Name: "Books"}},
+		Sessions: []contracts.Session{{ID: "one", ProjectID: "books", Title: "Read a book"}},
+	}
+	tt := ui.NewTester(func() { a.sessionList(a.phoneTokens(), false) }, 420, 860)
 	if !tt.HasText("No matching conversations") || tt.HasText("No conversations yet") {
 		t.Fatalf("incorrect filtered state: %v", tt.Texts())
 	}
@@ -58,7 +62,8 @@ func TestProjectSessionsCanClearSearchWithNoMatches(t *testing.T) {
 		t.Fatalf("clearing search did not restore conversations: %v", tt.Texts())
 	}
 
-	project.Sessions = nil
+	a.link.mirror.state.Sessions = nil
+	a.hostProjectionChanged()
 	a.projectQuery.Set("missing")
 	tt.Frame()
 	if !tt.HasText("No conversations yet") || tt.HasText("No matching conversations") || tt.HasText("Clear search") {
@@ -221,6 +226,7 @@ func TestScreensBuildAtPortraitLandscapeAndTabletSizes(t *testing.T) {
 
 			a.screen = screenTranscript
 			a.openSession = "s1"
+			a.syncRoute()
 			tt.Frame()
 			for _, want := range []string{"I fixed the build.", a.t("Message the host")} {
 				if !tt.HasText(want) {

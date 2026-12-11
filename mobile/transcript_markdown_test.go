@@ -33,6 +33,7 @@ func TestAssistantReplyShowsNativeMarkdownAndCopiesItsSource(t *testing.T) {
 
 	messages[1].Blocks[0].Text += "\n\n- All tests passed."
 	messages[1].Streaming = false
+	a.hostProjectionChanged()
 	tt.Frame()
 	if !tt.HasText("All tests passed.") {
 		t.Fatalf("the finished reply lost its last paragraph: %v", tt.Texts())
@@ -63,6 +64,7 @@ func TestCompletedReplyFooterCanCopyOrSelectItsOwnSource(t *testing.T) {
 		ID: "earlier-round", Role: "assistant", TurnID: "shared-turn", DurationMS: 65700,
 		Blocks: []contracts.Block{textBlock("earlier-text", "Earlier model round.")},
 	}, messages[1])
+	a.hostProjectionChanged()
 	tt.Frame()
 	if got, want := strings.Count(strings.Join(tt.Texts(), "|"), "Time taken 1m 05s"), 1; got != want {
 		t.Fatalf("got %d readings, want %d: %v", got, want, tt.Texts())

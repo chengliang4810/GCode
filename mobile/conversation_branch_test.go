@@ -48,6 +48,7 @@ func TestConversationBranchPicker(t *testing.T) {
 				t.Fatalf("worktree option availability for git=%v: %+v", tc.git, row)
 			}
 			a.chatPanel.branch.pending = &conversationBranchRequest{owner: a.link, panelID: a.chatPanel.panelID}
+			a.refreshConversationPanel()
 			tt.Frame()
 			if row, ok := tt.AccessByRole(ui.RoleButton, a.t("Current checkout")); !ok || !row.Disabled || !tt.HasText(a.t("Creating…")) {
 				t.Fatalf("the waiting picker allows duplicate submission or hides progress: %v", tt.Texts())
