@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"gcode/internal/contracts"
@@ -59,8 +58,7 @@ func TestTheBottomNavigationSitsUnderEveryDestination(t *testing.T) {
 			a.language = i18n.English
 			a.screen = tc.screen
 			tt := build(t, a) // 420x860
-			// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-			k := phoneTokens()
+			k := phoneTokens(ui.LightTheme())
 			const width, height = 420, 860
 
 			labels := []string{a.t("Conversations"), a.t("Files"), a.t("My settings")}
@@ -95,8 +93,7 @@ func TestBottomNavigationCanBeOperatedWithKeyboard(t *testing.T) {
 	selected := tabConversations
 	items := []navItem{{Key: "conversations", Label: "Conversations"}, {Key: "files", Label: "Files"}, {Key: "settings", Label: "My settings"}}
 	tt := ui.NewTester(func() {
-		// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-		bottomNav(phoneTokens(), items, selected, func(i int) { selected = i })
+		bottomNav(phoneTokens(ui.Current().Theme()), items, selected, func(i int) { selected = i })
 	}, 360, 100)
 	tt.Key(0, ui.KeyTab)
 	if first := navTab(t, tt, "Conversations"); !first.Focusable || !first.Focused {
@@ -129,9 +126,9 @@ func TestTheNavigationOpensItsDestination(t *testing.T) {
 	position.draftSignal().Set("unfinished")
 	tt := ui.NewTester(func() { a.view() }, 800, 860)
 	tt.Frame()
-	tt.Scroll(480, 300, 0, 190)
-	first, last := position.historyList.Visible()
-	if first <= 0 {
+	tt.Scroll(ui.Point{X: 480, Y: 300}, 0, 190)
+	offset := position.historyScroll().Y()
+	if offset <= 0 {
 		t.Fatal("the transcript did not scroll before leaving")
 	}
 
@@ -164,8 +161,8 @@ func TestTheNavigationOpensItsDestination(t *testing.T) {
 	if a.screen != screenTranscript || a.openSession != "s1" || position.draftSignal().Peek() != "unfinished" {
 		t.Fatalf("the conversation tab did not restore its draft: screen %d, session %q", a.screen, a.openSession)
 	}
-	if gotFirst, gotLast := position.historyList.Visible(); gotFirst != first || gotLast != last {
-		t.Fatalf("the transcript resumed at rows %d–%d, want %d–%d", gotFirst, gotLast, first, last)
+	if got := position.historyScroll().Y(); got != offset {
+		t.Fatalf("the transcript resumed at offset %g, want %g", got, offset)
 	}
 	a.back()
 	tt.Frame()
@@ -198,13 +195,23 @@ func TestTranscriptKeepsItsOffsetWhileScopedHistoryLoads(t *testing.T) {
 	a.openSession, a.screen = "s1", screenTranscript
 	a.link.client = &remote.Client{}
 	a.link.mirror.state.Sessions = []contracts.Session{{ID: "s1"}}
-	position := a.conversationNavigation("s1")
 	a.link.historyReceived = "s1"
 	messages := syntheticMirror(40).state.Messages["gate"]
 	messages[10].Blocks[0].Text = "Saved history anchor"
 	a.link.mirror.state.Messages = map[string][]contracts.Message{"s1": messages}
-	position.historyList.ScrollTo(10, s.Start)
 	tt := build(t, a)
+	viewport := a.conversationNavigation("s1").historyScroll()
+	viewport.ScrollTo(0, 0)
+	tt.Frame()
+	for range 80 {
+		if tt.HasText("Saved history anchor") && viewport.Y() > 0 {
+			break
+		}
+		tt.Scroll(ui.Point{X: 210, Y: 300}, 0, 128)
+	}
+	if viewport.Y() <= 0 {
+		t.Fatal("the transcript did not scroll before reloading history")
+	}
 	before := historyTextY(t, tt, "Saved history anchor")
 	a.link.historyReceived = ""
 	a.link.mirror.state.Messages = nil
@@ -467,7 +474,7 @@ func TestHapticFeedbackCanBeTurnedOffAndOn(t *testing.T) {
 		if !ok || info.Checked != quiet {
 			t.Fatalf("haptic switch before tap: %+v, want checked=%v", info, quiet)
 		}
-		tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+		tt.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 		tt.Frame()
 		if a.phone.prefs.NoHaptics != quiet {
 			t.Fatalf("noHaptics=%v after tap, want %v", a.phone.prefs.NoHaptics, quiet)
@@ -495,7 +502,7 @@ func TestDevicePickerReopensFromFilePreview(t *testing.T) {
 	}
 	for range 3 {
 		picker := buttonBox(t, tt, "Windows")
-		tt.ClickAt(picker.X+picker.W/2, picker.Y+picker.H/2)
+		tt.ClickAt(ui.Point{X: picker.X + picker.W/2, Y: picker.Y + picker.H/2})
 		advanceSheet()
 		// Device rows now expose their current status with the name so a
 		// screen reader can distinguish the same computer in different states.
