@@ -377,23 +377,16 @@ func TestTabTooltipNaturalCardWidthDoesNotFollowWindowRoom(t *testing.T) {
 				s, _, snapshot := testWorkspace(t)
 				file := tabTooltipFile(t, s, snapshot)
 				s.documents[file.ID].file.Path = strings.Repeat("long-component-path/", 4) + "actual-file.txt"
-				var committed ui.Rect
 				tt := newTabTooltipTestWindow(s, func() {
 					c := ui.Current()
 					c.SetTheme(s.palette().UI())
 					ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(nil) })
-					if index := s.tabTooltip.shown; index >= 0 {
-						committed = s.tabTooltip.owners[index].card
-					}
 				}, width, 120)
 				tt.SetScale(scale)
 				chip, _ := tt.Find(file.Name)
 				tt.MoveTo(ui.Point{X: chip.X + 3, Y: chip.Y + chip.H/2})
 				tt.Advance(350 * time.Millisecond)
-				requireTabTooltip(t, tt, true)
-				// Read the public Handle again in the next build
-				// to inspect the actual committed natural box.
-				tt.Frame()
+				committed := requireTabTooltip(t, tt, true)
 				if committed.W != 380 || committed.H <= 31 {
 					t.Fatalf("natural max380 wrapped card was squeezed by window: %+v", committed)
 				}
@@ -422,22 +415,17 @@ func TestTabTooltipActualNaturalSizeFlipsAtWindowEdges(t *testing.T) {
 				t.Fatal("fixture needs a second editable file")
 			}
 			s.documents[file.ID].file.Path = strings.Repeat("long-component-path/", 4) + "actual-file.txt"
-			var committed ui.Rect
 			tt := newTabTooltipTestWindow(s, func() {
 				c := ui.Current()
 				c.SetTheme(s.palette().UI())
 				ui.Box().Style(style.Position(style.Absolute), style.Left(400), style.Top(510), style.Width(400), style.Height(38)).Children(func() { s.TabStrip(nil) })
-				if index := s.tabTooltip.shown; index >= 0 {
-					committed = s.tabTooltip.owners[index].card
-				}
 			}, 840, 560)
 			tt.SetScale(scale)
 			chip, _ := tt.Find(file.Name)
 			x, y := chip.X+chip.W/2, chip.Y+chip.H/2
 			tt.MoveTo(ui.Point{X: x, Y: y})
 			tt.Advance(350 * time.Millisecond)
-			requireTabTooltip(t, tt, true)
-			tt.Frame()
+			committed := requireTabTooltip(t, tt, true)
 			if committed.W != 380 || committed.X != x-1-committed.W || committed.Y != y-1-committed.H {
 				t.Fatalf("natural card did not flip against actual width/height: card%+v showpoint%g,%g", committed, x, y)
 			}

@@ -202,6 +202,13 @@ func tabTooltipLineHeight(size, scale float32) float32 {
 	return float32(math.Ceil(float64(pixels-.5))) / scale
 }
 
+func tabTooltipOffset(pointer, extent, limit float32) float32 {
+	if pointer+1+extent <= limit {
+		return pointer + 1
+	}
+	return max(0, pointer-1-extent)
+}
+
 func (s *State) renderTabTooltip(pass tabTooltipPass) {
 	c := ui.Current()
 	owner := pass.visible
@@ -226,11 +233,16 @@ func (s *State) renderTabTooltip(pass tabTooltipPass) {
 		measured := ui.NewSignal(ui.Size{})
 		card := ui.Box().Key(tabTooltipCardKey{s.scopeID, s.tabTooltip.shown}).Role(ui.RoleTooltip).PassThrough(true).
 			Style(style.Position(style.Absolute),
-				style.Left(func() float32 { return max(0, min(owner.x+1, window.Get().Width-measured.Get().Width)) }),
-				style.Top(func() float32 { return max(0, min(owner.y+1, window.Get().Height-measured.Get().Height)) }),
+				style.Left(func() float32 { return tabTooltipOffset(owner.x, measured.Get().Width, window.Get().Width) }),
+				style.Top(func() float32 { return tabTooltipOffset(owner.y, measured.Get().Height, window.Get().Height) }),
 				style.MaxWidth(width), style.Padding(6, 9), style.Radius(6), style.BorderWidth(1), style.BorderColor(p.Border),
 				style.Background(p.Input.Over(p.Background)), style.TextColor(p.Muted), style.Font(tabTooltipFontFamily()),
 				style.FontWeight(400), style.FontSize(size), style.FixedLineHeight(func() float32 { return tabTooltipLineHeight(size, scale.Get()) }))
+		if layout := c.ShapeText(owner.text, style.Of(style.Font(tabTooltipFontFamily()), style.FontSize(size), style.FontWeight(400)), 0); layout.Width > width-20 {
+			// An implicit width is constrained by the overlay's window width.
+			// The card keeps its wrapping width even when part of it is clipped.
+			card.Style(style.Width(width))
+		}
 		card.Draw(func(p *ui.Painter, bounds ui.Rect) {
 			owner.card = bounds
 			if actual := p.Scale(); actual != scale.Peek() {
