@@ -30,14 +30,13 @@ func TestTranscriptScrollbarTracksConversationPaneEdge(t *testing.T) {
 				a.state.Messages[a.sessionID] = railFixtureMessages(3)
 				a.state.Revision++
 				a.palette = design.Palette("gcode", dark)
-				var viewport ui.Rect
 				tt := ui.NewTester(func() {
 					c := ui.Current()
 					c.SetTheme(a.palette.UI())
 					a.View()
-					viewport = a.messages.viewport().bounds
 				}, float32(scene.width), 800)
 				tt.Frame()
+				viewport := a.messages.viewport().bounds
 				pane, ok := tt.Find("Conversation pane")
 				if !ok || viewport.H <= 0 {
 					t.Fatal("conversation viewport missing")
@@ -59,6 +58,7 @@ func TestTranscriptScrollbarTracksConversationPaneEdge(t *testing.T) {
 				}
 				before := a.messages.viewport().first
 				tt.Scroll(ui.Point{X: viewport.X + viewport.W - 12, Y: viewport.Y + viewport.H/2}, 0, -180)
+				tt.Frame()
 				after := a.messages.viewport().first
 				if after >= before {
 					t.Fatal("scrolling near the pane edge did not reach the transcript")

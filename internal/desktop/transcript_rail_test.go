@@ -142,7 +142,10 @@ func TestMessageRailNavigationPreviewAndFollow(t *testing.T) {
 			if !tt.HasText("Reply 00 paragraph 00") || !tt.HasText("Prompt 00") {
 				t.Fatal("hover preview lacks its prompt and reply")
 			}
-			tt.ClickAt(ui.Point{X: firstMark.X + firstMark.W/2, Y: firstMark.Y + firstMark.H/2 - 6})
+			if err := tt.Click(firstLabel); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
 			first = a.messages.viewport().first
 			if first != a.transcriptCache.rail[0].Row || !tt.HasText("Reply 00 paragraph 00") {
 				t.Fatal("click did not navigate from the tail to the first prompt")
@@ -166,10 +169,11 @@ func TestMessageRailNavigationPreviewAndFollow(t *testing.T) {
 				t.Fatal("rail marks are not keyboard reachable in conversation order")
 			}
 			tt.Key(0, ui.KeyEnter)
+			tt.Frame()
 			first = a.messages.viewport().first
-			position, _ := tt.Find("Prompt 01")
+			position := a.transcriptCache.rail[1].bounds
 			if first < a.transcriptCache.rail[1].Row-1 || first > a.transcriptCache.rail[1].Row ||
-				position.Y > transcriptListTopPadding+transcriptTurnGap+20 {
+				position.H <= 0 || position.Y > a.messages.viewport().bounds.Y+transcriptListTopPadding+transcriptTurnGap+20 {
 				t.Fatalf("keyboard activation did not align the second prompt: first=%d prompt=%+v", first, position)
 			}
 			tt.MoveTo(ui.Point{X: 850, Y: 550})
@@ -183,6 +187,7 @@ func TestMessageRailNavigationPreviewAndFollow(t *testing.T) {
 			if err := tt.Click("Back to latest"); err != nil {
 				t.Fatal(err)
 			}
+			tt.Frame()
 			if !a.messages.viewport().atEnd {
 				t.Fatal("returning to latest did not restore following")
 			}
@@ -281,6 +286,7 @@ func TestMessageRailPointerInFullShell(t *testing.T) {
 	a.state.Settings.Appearance.ReduceMotion = true
 	a.draft = "KEEP SHELL DRAFT"
 	tt := ui.NewTester(a.View, 1320, 600)
+	tt.Frame()
 	mark, found := tt.Find("Go to message 1: Prompt 00")
 	if !found {
 		t.Fatal("full shell did not mount the message rail")
@@ -292,14 +298,17 @@ func TestMessageRailPointerInFullShell(t *testing.T) {
 	if err := tt.Click("Go to message 1: Prompt 00"); err != nil {
 		t.Fatal(err)
 	}
+	tt.Frame()
 	if first := a.messages.viewport().first; first != 0 {
 		t.Fatalf("full shell blocks the rail pointer click: first=%d", first)
 	}
 	tt.Resize(900, 600)
+	tt.Frame()
 	if tt.HasText("Conversation outline") {
 		t.Fatal("resizing the shell left the outline in a narrow conversation")
 	}
 	tt.Resize(1320, 600)
+	tt.Frame()
 	if !tt.HasText("Conversation outline") {
 		t.Fatal("widening the shell did not restore the outline")
 	}
