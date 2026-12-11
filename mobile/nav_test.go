@@ -215,12 +215,14 @@ func TestTranscriptKeepsItsOffsetWhileScopedHistoryLoads(t *testing.T) {
 	before := historyTextY(t, tt, "Saved history anchor")
 	a.link.historyReceived = ""
 	a.link.mirror.state.Messages = nil
+	a.hostProjectionChanged()
 	tt.Frame()
 	if !tt.HasText(a.t("Loading conversation…")) {
 		t.Fatal("expected the scoped history loading shell")
 	}
 	a.link.historyReceived = "s1"
 	a.link.mirror.state.Messages = map[string][]contracts.Message{"s1": messages}
+	a.hostProjectionChanged()
 	tt.Frame()
 	if after := historyTextY(t, tt, "Saved history anchor"); after != before {
 		t.Fatalf("the scoped transcript resumed at Y=%g, want %g", after, before)

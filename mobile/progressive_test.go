@@ -28,6 +28,7 @@ func TestStreamingReplyGrowsInPlace(t *testing.T) {
 		t.Fatalf("the first chunk is not on screen: %v", tt.Texts())
 	}
 	a.link.mirror.state.Messages["s1"][0].Blocks[0].Text = "The build finished"
+	a.hostProjectionChanged()
 	tt.Frame()
 	if !tt.HasText("The build finished") {
 		t.Fatalf("the grown chunk is not on screen: %v", tt.Texts())

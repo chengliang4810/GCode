@@ -622,11 +622,8 @@ func (a *app) transcriptPane(k tokens) {
 		if finding {
 			a.conversationFindBar(k)
 		}
-		rows, status, history := a.link.transcriptViewState(a.openSession, a.compactMode, a.language)
-		if finding && a.compactMode {
-			a.find.revealCompactMatch(rows)
-		}
-		a.transcriptHistoryView(k, position, rows, status, history)
+		_, status, _ := a.link.transcriptViewState(a.openSession, a.compactMode, a.language)
+		a.transcriptHistoryView(k, position)
 		if a.childConversationFooter(k) {
 			return
 		}

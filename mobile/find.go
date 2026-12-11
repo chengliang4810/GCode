@@ -181,5 +181,6 @@ func (a *app) moveConversationFind(delta int) {
 	match := find.matches[index]
 	if a.link.revealHistoryEntry(find.sessionID, match.entryID) {
 		find.selected, find.jump = match, match
+		a.hostProjectionChanged()
 	}
 }

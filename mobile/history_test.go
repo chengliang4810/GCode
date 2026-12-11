@@ -25,11 +25,13 @@ func TestMobileHistoryDistinguishesLoadingAndEmpty(t *testing.T) {
 		t.Fatalf("unconfirmed history shows %v", tt.Texts())
 	}
 	a.link.history.watchFailed = true
+	a.hostProjectionChanged()
 	tt.Frame()
 	if tt.HasText(a.t("Conversation data is unavailable")) || tt.HasText(empty) {
 		t.Fatalf("failed history shows %v", tt.Texts())
 	}
 	a.link.historyReceived = a.openSession
+	a.hostProjectionChanged()
 	tt.Frame()
 	if !tt.HasText(empty) || tt.HasText(loading) {
 		t.Fatalf("confirmed empty history shows %v", tt.Texts())
@@ -89,8 +91,7 @@ func TestMobileHistoryPagesEarlierAndReturnsToLatest(t *testing.T) {
 			if math.Abs(float64(before-after)) > 1 {
 				t.Fatalf("older rows moved the visible message from Y=%g to Y=%g", before, after)
 			}
-			tt.Scroll(ui.Point{X: x, Y: 280}, 0, -100000)
-			if !tt.HasText("Historical message 0") {
+			for attempts := 0; attempts < 5 && !tt.HasText("Historical message 0"); attempts++ {
 				tt.Scroll(ui.Point{X: x, Y: 280}, 0, -100000)
 			}
 			if !tt.HasText("Historical message 0") || tt.HasText("Earlier") {
@@ -99,6 +100,7 @@ func TestMobileHistoryPagesEarlierAndReturnsToLatest(t *testing.T) {
 			anchor := historyTextY(t, tt, "Historical message 0")
 			message := reply("new-live-reply", a.openSession, "A new live reply")
 			a.link.mirror.upsertMessage(contracts.Event{SessionID: a.openSession, Message: &message})
+			a.hostProjectionChanged()
 			tt.Frame()
 			if y := historyTextY(t, tt, "Historical message 0"); math.Abs(float64(y-anchor)) > 1 {
 				t.Fatalf("a live reply moved the history viewport from Y=%g to Y=%g", anchor, y)
@@ -142,6 +144,7 @@ func TestMobileHistoryRestoresMessagePixelsAfterRemount(t *testing.T) {
 		t.Fatal("no message in the middle of the scrolled viewport")
 	}
 	a.screen = screenSettings
+	a.repaint()
 	for range 3 {
 		tt.Frame()
 	}
@@ -149,6 +152,7 @@ func TestMobileHistoryRestoresMessagePixelsAfterRemount(t *testing.T) {
 		t.Fatal("transcript still mounted on the settings screen")
 	}
 	a.screen = screenTranscript
+	a.repaint()
 	tt.Frame()
 	for _, entry := range tt.AccessAll() {
 		if entry.Name == label {
