@@ -26,23 +26,24 @@ func TestTranscriptHistoryTextDoesNotReplayDuringActiveTurn(t *testing.T) {
 					Blocks: []contracts.Block{{ID: "current-thought", Kind: "reasoning", Text: "Still working"}}},
 			}
 			var cache transcriptCache
-			mounted := true
+			mounted := ui.NewSignal(true)
+			var ctx *ui.Context
 			tt := ui.NewTester(func() {
 				c := ui.Current()
+				ctx = c
 				a.configureMotion()
 				c.SetTheme(a.palette.UI())
 				a.prepareTranscriptMarkdown()
 				entries := cache.entriesFor(1, "chat-0", messages, false)
 				rows := cache.conversationFor(entries, false)
 				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-					if mounted {
+					ui.Show(mounted, func() {
 						for i, row := range rows {
 							if !row.Activity {
-								// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 								a.transcriptRowView(transcriptPane{cache: &cache, scope: "main"}, entries, rows, i, transcriptRowLayout{})
 							}
 						}
-					}
+					})
 				})
 			}, 720, 300)
 			check := func(stage string) {
@@ -52,10 +53,13 @@ func TestTranscriptHistoryTextDoesNotReplayDuringActiveTurn(t *testing.T) {
 				}
 			}
 			check("initial mount")
-			mounted = false
+			ctx.Post(func() { mounted.Set(false) })
 			tt.Frame()
 			tt.Advance(time.Second)
-			mounted = true
+			if tt.HasText(history) {
+				t.Fatal("history did not unmount")
+			}
+			ctx.Post(func() { mounted.Set(true) })
 			tt.Frame()
 			check("remount")
 		})
@@ -66,29 +70,46 @@ func TestTranscriptLiveTextRemountPrimesExistingContentAndRevealsOnlyNewText(t *
 	a := testApp(t, "default")
 	a.state.Settings.Appearance.MotionPreference = "full"
 	const prefix = "This text was already received before its row entered the viewport."
-	source, mounted := prefix, true
+	source := prefix
+	mounted := ui.NewSignal(true)
+	message := contracts.Message{SessionID: "chat-0", Streaming: true}
+	setSource := func(text string) {
+		message.Blocks = []contracts.Block{{ID: "live-text", Kind: "text", Text: text}}
+		a.state.Messages[message.SessionID] = []contracts.Message{message}
+		a.publishTranscriptUpdates()
+	}
+	setSource(source)
+	var ctx *ui.Context
 	tt := ui.NewTester(func() {
+		ctx = ui.Current()
 		a.configureMotion()
 		a.prepareTranscriptMarkdown()
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-			if mounted {
-				a.transcriptBlock(contracts.Message{SessionID: "chat-0", Streaming: true},
-					contracts.Block{ID: "live-text", Kind: "text", Text: source})
-			}
+			ui.Show(mounted, func() {
+				a.transcriptBlock(message, message.Blocks[0])
+			})
 		})
 	}, 720, 300)
 	if !tt.HasText(prefix) || tt.FrameRequested() {
 		t.Fatalf("initial content replayed: pending=%t text=%q", tt.FrameRequested(), tt.Texts())
 	}
 	source += " " + strings.Repeat("new words ", 50)
+	ctx.Post(func() { setSource(source) })
 	tt.Frame()
-	if !tt.FrameRequested() || len(strings.Join(tt.Texts(), "")) >= len(source)-1 {
+	if !tt.HasText(prefix) || len(strings.Join(tt.Texts(), "")) >= len(source)-1 {
 		t.Fatal("new stream data lost its reveal animation")
 	}
-	mounted = false
+	tt.Advance(25 * time.Millisecond)
+	if !tt.HasText("new words") {
+		t.Fatal("new stream data did not start to reveal")
+	}
+	ctx.Post(func() { mounted.Set(false) })
 	tt.Frame()
 	tt.Advance(time.Second)
-	mounted = true
+	if tt.HasText(prefix) {
+		t.Fatal("live text did not unmount")
+	}
+	ctx.Post(func() { mounted.Set(true) })
 	tt.Frame()
 	if !tt.HasText(strings.TrimSpace(source)) || tt.FrameRequested() {
 		t.Fatalf("returning to live text replayed its prefix: pending=%t text=%q", tt.FrameRequested(), tt.Texts())

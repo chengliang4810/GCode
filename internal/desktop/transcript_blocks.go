@@ -51,7 +51,13 @@ func (a *App) transcriptBlock(m contracts.Message, b contracts.Block) {
 			}
 			return streamBlock{source: source}
 		})
-		markdown.Stream(func() string { return current.Get().source }, func() bool { return current.Get().done }, options)
+		// Render the mounted snapshot immediately. The native stream will
+		// reveal subsequent deltas starting after that snapshot.
+		initial := current.Peek().source
+		markdown.Stream(func() string { return current.Get().source }, func() bool {
+			value := current.Get()
+			return value.done || value.source == initial
+		}, options)
 	case "code":
 		fence := strings.Repeat(string(rune(96)), 3)
 		markdown.View(fence+b.Language+"\n"+b.Text+"\n"+fence, &a.md)
