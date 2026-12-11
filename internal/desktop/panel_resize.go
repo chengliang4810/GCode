@@ -73,6 +73,57 @@ func (a *App) endPaneDragFrame(moved bool) {
 	}
 }
 
+// bindPaneDivider keeps the starting position only while the pointer is held.
+func (a *App) bindPaneDivider(split ui.Element, position *ui.Signal[float32], resize *splitResize, reduced bool, change func()) {
+	c := ui.Current()
+	var cancel func()
+	stopBounce := func() {
+		if cancel != nil {
+			cancel()
+			cancel = nil
+		}
+	}
+	var step func(float32)
+	step = func(base float32) {
+		position.Set(resize.paint(base, reduced))
+		if !resize.started.IsZero() && !reduced {
+			cancel = c.After(resizeBounceFrame, func() { cancel = nil; step(base) })
+		}
+	}
+	var pressed, moved bool
+	var start float32
+	end := func() {
+		if moved {
+			a.endPaneDragFrame(false)
+			a.restorePaneSplit = nil
+		}
+		pressed, moved = false, false
+	}
+	split.ObserveInput(func(event ui.InputEvent) {
+		if event.Button != 0 {
+			return
+		}
+		switch event.Kind {
+		case ui.InputPointerDown:
+			pressed, start = true, position.Peek()
+		case ui.InputPointerUp:
+			end()
+		}
+	}).OnChange(func() {
+		if pressed && !moved {
+			a.beginPaneDrag()
+			a.restorePaneSplit = func() { stopBounce(); resize.reset(); position.Set(start) }
+			moved = true
+		}
+		stopBounce()
+		change()
+		if !resize.started.IsZero() && !reduced {
+			step(position.Peek())
+		}
+	})
+	ui.OnCleanup(func() { stopBounce(); end() })
+}
+
 // cancelPaneDrag puts every pane a live drag moved back where that drag
 // started, for Escape. It reports whether any pane had a drag to cancel.
 func (a *App) cancelPaneDrag() bool {
@@ -82,6 +133,10 @@ func (a *App) cancelPaneDrag() bool {
 		return false
 	}
 	a.dragOrigin = paneDragOrigin{}
+	if a.restorePaneSplit != nil {
+		a.restorePaneSplit()
+		a.restorePaneSplit = nil
+	}
 	a.sidebarResize.dragging = false
 	a.rightResize.dragging = false
 	a.terminalResize.dragging = false
@@ -114,8 +169,6 @@ func (r *splitResize) paint(size float32, reduced bool) float32 {
 		return size
 	}
 	r.painted = resizeBounceOffset(r.bounced, float32(elapsed)/float32(resizeBounceDuration))
-	// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-	c.After(resizeBounceFrame)
 	return size + r.painted
 }
 
@@ -136,8 +189,6 @@ func (r *splitResize) observe(requested, minimum, maximum float32, reduced bool)
 	r.held = edge
 	if edge != resizeEdgeNone && edge != previous && !reduced {
 		r.bounced, r.started = edge, c.Now()
-		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-		c.After(resizeBounceFrame)
 	}
 	return min(max(requested, minimum), maximum)
 }
