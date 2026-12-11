@@ -47,10 +47,10 @@ func statusGlyph(k tokens, status statusIndicator) {
 		dot := ui.Box().Style(s.Width(k.GapMid), s.Height(k.GapMid), s.Radius(k.GapSmall), s.NoShrink(true)).AccessHidden(true)
 		if status.kind == statusOnline {
 			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			dot.Background(k.AccentInk)
+			dot.Style(s.Background(k.AccentInk))
 		} else {
 			// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-			dot.Border(k.Hairline, k.Muted)
+			dot.Style(s.BorderWidth(k.Hairline), s.BorderColor(k.Muted))
 		}
 		return
 	}

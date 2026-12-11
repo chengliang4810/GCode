@@ -84,8 +84,7 @@ func (a *app) drawTranscriptRow(k tokens, row transcriptRow, pos transcriptPosit
 	wrapper := ui.Column().Key(key).Style(s.Width(s.Fill), s.Gap(k.GapSmall))
 	author := a.t(authorLabel(row.Role))
 	wrapper.Role(ui.RoleGroup).Label(author)
-	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
-	copied := ui.Local(wrapper, "copied", func() replyCopyState { return replyCopyState{} })
+	copied := &replyCopyState{}
 	wrapper.Children(func() {
 		mine := row.Role == "user"
 		if row.Role != "user" && row.Role != "assistant" && pos.block <= 0 {
@@ -103,7 +102,7 @@ func (a *app) drawTranscriptRow(k tokens, row transcriptRow, pos transcriptPosit
 				content = assistantMessage(k, text, partial, a.openLoopbackPreview, a.openTranscriptHostFile, a.transcriptImageLoader())
 			}
 			messageCopyMenu(k, content, author+" "+a.t("Message"), a.t("Copy message"),
-				&copied.open, func() { copied.write(row.Text) })
+				func() { copied.write(row.Text) })
 		}
 		if pos.block < 0 {
 			if row.Text != "" {

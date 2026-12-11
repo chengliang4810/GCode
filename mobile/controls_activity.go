@@ -35,9 +35,7 @@ func stepGlyph(k tokens, o stepOptions, color s.Color) {
 		const blink = 550 * time.Millisecond
 		// TODO(mygo 1.0): .Size(size) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		glyph := ui.Icon(icon("terminal-no-cursor")).Style(s.Width(size), s.Height(size), s.TextColor(color))
-		now := c.Now()
-		// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
-		start := *ui.Local(glyph, "cursor-start", func() time.Time { return now })
+		start := c.Now()
 		glyph.DrawOver(func(p *ui.Painter, r ui.Rect) {
 			phase := max(0, p.Now().Sub(start)) % (2 * blink)
 			p.RepaintAfter(blink - phase%blink)
@@ -51,8 +49,7 @@ func stepGlyph(k tokens, o stepOptions, color s.Color) {
 		const period = 1100 * time.Millisecond
 		// TODO(mygo 1.0): .Size(size) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		glyph := ui.Box().Style(s.Width(size), s.Height(size))
-		now := c.Now()
-		start := *ui.Local(glyph, "writing-start", func() time.Time { return now })
+		start := c.Now()
 		glyph.Draw(func(p *ui.Painter, r ui.Rect) {
 			p.RepaintAfter(33 * time.Millisecond)
 			phase := float64(max(0, p.Now().Sub(start))%period) / float64(period)
@@ -73,7 +70,7 @@ const workingIndicatorSize = 10
 func workingIndicator(color s.Color) {
 	c := ui.Current()
 	loading.Slide(loading.Options{
-		Size: workingIndicatorSize, Color: color, Paused: c.Instant(),
+		Size: workingIndicatorSize, Color: color, Paused: c.Instant,
 	}).AccessHidden(true)
 }
 
