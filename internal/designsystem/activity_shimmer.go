@@ -33,9 +33,7 @@ func ActivityShimmer(label ui.Element, peak style.Color) {
 	if c.Instant() {
 		return
 	}
-	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
-	start := *ui.Local(label, "shimmer-start", c.Now)
-	label.Effect(activityShimmer{start: start, peak: peak})
+	label.Effect(activityShimmer{start: c.Now(), peak: peak})
 }
 
 type activityShimmer struct {
