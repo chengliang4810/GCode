@@ -30,25 +30,25 @@ func TestHomeFacetsNarrowTogetherAndKeepEachOther(t *testing.T) {
 	}
 
 	a.home.filter = "laptop"
-	a.projectQuery = "ros"
+	a.projectQuery.Set("ros")
 	both, _ := a.homeRows(devices)
 	if len(both) != 1 || both[0].ID != "roslyn" {
 		t.Fatalf("device plus query matched %v, want only Roslyn on the laptop", projectIDs(both))
 	}
 
-	a.projectQuery = "server"
+	a.projectQuery.Set("server")
 	none, _ := a.homeRows(devices)
 	if len(none) != 0 {
 		t.Fatalf("the query leaked past the device facet: %v", projectIDs(none))
 	}
 
 	a.home.filter = ""
-	a.projectQuery = "ros"
+	a.projectQuery.Set("ros")
 	widened, _ := a.homeRows(devices)
 	if len(widened) != 2 {
 		t.Fatalf("clearing the device kept %v, want both Roslyn rows", projectIDs(widened))
 	}
-	if a.projectQuery != "ros" {
+	if a.projectQuery.Peek() != "ros" {
 		t.Fatalf("clearing the device reset the query to %q", a.projectQuery)
 	}
 }

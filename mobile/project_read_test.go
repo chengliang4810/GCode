@@ -31,7 +31,7 @@ func TestMarkProjectReadSendsOnlyUnreadConversationsInThatProject(t *testing.T) 
 	defer client.Close()
 
 	a := newApp()
-	a.projectQuery = "visible"
+	a.projectQuery.Set("visible")
 	a.link.client = client
 	a.link.mirror.state = contracts.Snapshot{
 		Projects: []contracts.Project{{ID: "target"}, {ID: "other"}},

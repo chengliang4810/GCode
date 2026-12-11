@@ -59,7 +59,7 @@ func TestProjectRowsUseRegisteredProjectsAndLatestVisibleConversation(t *testing
 	}
 	a := newApp()
 	a.link.mirror.state = state
-	a.projectQuery = "  TESTS "
+	a.projectQuery.Set("  TESTS ")
 	if matched := a.visibleProjects(); len(matched) != 1 || matched[0].ID != "books" {
 		t.Fatalf("project search matched %+v", matched)
 	}

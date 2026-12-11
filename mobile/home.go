@@ -129,7 +129,7 @@ func loadHomeDevice(host credentials, passwords map[string]string) (result homeD
 func (a *app) homeRows(devices []pairedDevice) ([]homeProject, []homeConversation) {
 	var projects []homeProject
 	var pending []homeConversation
-	query := strings.ToLower(strings.TrimSpace(a.projectQuery))
+	query := strings.ToLower(strings.TrimSpace(a.projectQuery.Peek()))
 	for _, device := range devices {
 		if a.home.filter != "" && a.home.filter != device.ID {
 			continue
@@ -197,7 +197,7 @@ func (a *app) homeList(k tokens, markOpen bool) {
 			a.repaint()
 		})
 	}
-	projects, pending := a.homeRows(devices)
+	_, pending := a.homeRows(devices)
 	ui.ScrollView().Key("conversation-projects").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill)).Children(func() {
 			if len(pending) > 0 {
@@ -215,30 +215,33 @@ func (a *app) homeList(k tokens, markOpen bool) {
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
 				ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0)).Children(func() {
 					// TODO(mygo 1.0): projectSearch no longer takes a context: give the key to the element it makes with .Key
-					projectSearch(k, a.t("Search"), &a.projectQuery)
+					projectSearch(k, a.t("Search"), a.projectQuery)
 				})
 				// TODO(mygo 1.0): feedbackSlot no longer takes a context: give the key to the element it makes with .Key
 				feedbackSlot(k, a.notice)
 			})
-			if len(projects) == 0 {
-				heading := a.t("No conversations yet")
-				if strings.TrimSpace(a.projectQuery) != "" {
-					heading = a.t("No matching projects or conversations")
+			ui.DynamicOn(a.projectQuery.Get, func(query string) {
+				projects, _ := a.homeRows(devices)
+				if len(projects) == 0 {
+					heading := a.t("No conversations yet")
+					if strings.TrimSpace(query) != "" {
+						heading = a.t("No matching projects or conversations")
+					}
+					emptyState(k, emptyOptions{Glyph: icon("chat-round-line"), Heading: heading})
 				}
-				emptyState(k, emptyOptions{Glyph: icon("chat-round-line"), Heading: heading})
-			}
-			for i, row := range projects {
-				title := a.projectName(row.projectRow)
-				if len(row.Sessions) > 0 {
-					title = fmt.Sprintf("%s (%d)", title, len(row.Sessions))
+				for i, row := range projects {
+					title := a.projectName(row.projectRow)
+					if len(row.Sessions) > 0 {
+						title = fmt.Sprintf("%s (%d)", title, len(row.Sessions))
+					}
+					// TODO(mygo 1.0): conversationRow no longer takes a context: give the key to the element it makes with .Key
+					conversationRow(k, rowOptions{
+						Title: title, Subtitle: row.Preview, Tiles: row.MosaicTitles, Time: a.activityTime(row.Updated), Tag: a.homeDeviceTag(row.device),
+						Project: true, Separator: i < len(projects)-1, Status: homeProjectStatus(row.projectRow), Online: row.device.Phase == phaseLive,
+						OnClick: func() { a.openHomeTarget(homeTarget{device: row.device.ID, project: row.ID}) },
+					})
 				}
-				// TODO(mygo 1.0): conversationRow no longer takes a context: give the key to the element it makes with .Key
-				conversationRow(k, rowOptions{
-					Title: title, Subtitle: row.Preview, Tiles: row.MosaicTitles, Time: a.activityTime(row.Updated), Tag: a.homeDeviceTag(row.device),
-					Project: true, Separator: i < len(projects)-1, Status: homeProjectStatus(row.projectRow), Online: row.device.Phase == phaseLive,
-					OnClick: func() { a.openHomeTarget(homeTarget{device: row.device.ID, project: row.ID}) },
-				})
-			}
+			})
 		})
 	})
 }

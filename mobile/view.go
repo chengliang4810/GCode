@@ -506,28 +506,30 @@ func (a *app) projectSessions(k tokens, project projectRow, markOpen bool) {
 			feedbackSlot(k, a.notice)
 		})
 	}
-	rows := projectSessionRows(project, a.projectQuery)
-	if len(rows) == 0 {
-		state := emptyOptions{Glyph: icon("chat-round-line"), Heading: a.t("No conversations yet")}
-		if len(project.Sessions) > 0 {
-			state.Heading = a.t("No matching conversations")
-			state.Action = &actionOptions{Label: a.t("Clear search"), OnClick: func() { a.projectQuery = "" }}
-		}
-		emptyState(k, state)
-		return
-	}
-	ui.ScrollView().Key("project-conversations:"+project.ID).Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
-		ui.Column().Style(s.Width(s.Fill)).Children(func() {
-			for i, row := range rows {
-				// TODO(mygo 1.0): conversationRow no longer takes a context: give the key to the element it makes with .Key
-				conversationRow(k, rowOptions{
-					Title: row.Title, Subtitle: row.Preview, Time: a.activityTime(row.Updated),
-					StatusReading: a.t(row.StatusLabel), UnreadReading: a.t("Unread"),
-					Status: row.StatusLabel, Online: a.link.connected(), Unread: row.Unread,
-					Separator: i < len(rows)-1, Selected: markOpen && row.ID == a.openSession,
-					OnClick: func() { a.open(row.ID) },
-				})
+	ui.DynamicOn(a.projectQuery.Get, func(query string) {
+		rows := projectSessionRows(project, query)
+		if len(rows) == 0 {
+			state := emptyOptions{Glyph: icon("chat-round-line"), Heading: a.t("No conversations yet")}
+			if len(project.Sessions) > 0 {
+				state.Heading = a.t("No matching conversations")
+				state.Action = &actionOptions{Label: a.t("Clear search"), OnClick: func() { a.projectQuery.Set("") }}
 			}
+			emptyState(k, state)
+			return
+		}
+		ui.ScrollView().Key("project-conversations:"+project.ID).Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill)).Children(func() {
+				for i, row := range rows {
+					// TODO(mygo 1.0): conversationRow no longer takes a context: give the key to the element it makes with .Key
+					conversationRow(k, rowOptions{
+						Title: row.Title, Subtitle: row.Preview, Time: a.activityTime(row.Updated),
+						StatusReading: a.t(row.StatusLabel), UnreadReading: a.t("Unread"),
+						Status: row.StatusLabel, Online: a.link.connected(), Unread: row.Unread,
+						Separator: i < len(rows)-1, Selected: markOpen && row.ID == a.openSession,
+						OnClick: func() { a.open(row.ID) },
+					})
+				}
+			})
 		})
 	})
 }

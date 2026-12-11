@@ -193,31 +193,27 @@ func deviceButton(k tokens, label string, online bool, action func()) {
 	button.OnClick(action)
 }
 
-func projectSearch(k tokens, label string, value *string) {
-	c := ui.Current()
-	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
-	// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
-	input := ui.Local(c.Root(), "mobile-project-search", func() ui.Handle { return ui.Handle{} })
-	centerHint := *value == "" && !input.Focused()
-	// TODO(mygo 1.0): .PaddingX(k.ListPadding) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+func projectSearch(k tokens, label string, query *ui.Signal[string]) {
 	ui.Row().Style(s.Width(s.Fill), s.NoShrink(true), s.Padding(0, k.ListPadding, 0, k.ListPadding)).Children(func() {
-		// TODO(mygo 1.0): .Height(k.SearchHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Radius(k.CardRadius) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Background(k.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .PaddingX(k.GapMid) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .FontSize(k.Body) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
-		field := ui.TextInputBase(value).Key("input").Style(s.Grow(1), s.Basis(0), s.Height(k.SearchHeight), s.Radius(k.CardRadius), s.Background(k.Card), s.Padding(0, k.GapMid, 0, k.GapMid), s.FontSize(k.Body)).Label(label).Bind(input)
-		if centerHint {
-			span := ui.Span{Text: label, Style: s.Of(s.FontSize(k.Body), s.TextColor(k.Muted))}
-			field.Draw(func(p *ui.Painter, r ui.Rect) {
-				// TODO(mygo 1.0): MeasureText is gone: lay the text out with ui.ShapeText (p.ShapeText in a Draw), or its spans with ui.ShapeRichText, and read its Width and Height
-				width, height := p.MeasureText(0, span)
-				x := r.X + (r.W-width-k.Body-k.GapSmall)/2
-				p.Icon(icon("magnifer"), ui.Rect{X: x, Y: r.Y + (r.H-k.Body)/2, W: k.Body, H: k.Body}, k.Muted)
-				p.RichText(x+k.Body+k.GapSmall, r.Y+(r.H-height)/2, 0, span)
-			})
-		}
+		field := ui.TextInputBase(query).Key("input").
+			Style(s.Grow(1), s.Basis(0), s.Height(k.SearchHeight), s.Radius(k.CardRadius),
+				s.Background(k.Card), s.Padding(0, k.GapMid, 0, k.GapMid), s.FontSize(k.Body)).
+			Label(label)
+		attrs := s.FontSize(k.Body)
+		field.Draw(func(p *ui.Painter, r ui.Rect) {
+			if query.Peek() != "" || field.Focused() {
+				return
+			}
+			layout := p.ShapeText(label, attrs, 0)
+			x := r.X + (r.W-layout.Width-k.Body-k.GapSmall)/2
+			p.Icon(icon("magnifer"), ui.Rect{X: x, Y: r.Y + (r.H-k.Body)/2, W: k.Body, H: k.Body}, k.Muted)
+			p.Text(layout, x+k.Body+k.GapSmall, r.Y+(r.H-layout.Height)/2, k.Muted)
+		})
+		ui.Effect(func() {
+			query.Get()
+			field.Focused()
+			field.Repaint()
+		})
 	})
 }
 

@@ -44,7 +44,7 @@ func (a *app) stepConversation(step int) bool {
 	for _, project := range a.link.projects() {
 		rows := project.Sessions
 		if project.ID == a.projectID {
-			rows = projectSessionRows(project, a.projectQuery)
+			rows = projectSessionRows(project, a.projectQuery.Peek())
 		}
 		for index, row := range rows {
 			if row.ID != a.openSession {
@@ -227,7 +227,7 @@ func (l *link) fileProjects() []projectRow {
 
 func (a *app) visibleProjects() []projectRow {
 	rows := a.link.projects()
-	query := strings.ToLower(strings.TrimSpace(a.projectQuery))
+	query := strings.ToLower(strings.TrimSpace(a.projectQuery.Peek()))
 	if query == "" {
 		return rows
 	}

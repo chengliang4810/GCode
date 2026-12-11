@@ -65,7 +65,8 @@ func TestMobileConversationSearchNavigation(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := newApp()
-			a.language, a.projectQuery = i18n.Chinese, "Alpha"
+			a.language = i18n.Chinese
+			a.projectQuery.Set("Alpha")
 			a.link.phase = phaseLive
 			a.link.mirror.state = contracts.Snapshot{
 				Projects: []contracts.Project{{ID: "one", Name: "Alpha"}, {ID: "two", Name: "Beta"}},
@@ -147,8 +148,8 @@ func TestMobileConversationSearchNavigation(t *testing.T) {
 			if _, ok := tt.AccessByRole(ui.RoleDialog, label); ok {
 				t.Fatal("search remained open after navigating to the result")
 			}
-			if a.projectQuery != "Alpha" {
-				t.Fatalf("project filter was changed by global search: %q", a.projectQuery)
+			if a.projectQuery.Peek() != "Alpha" {
+				t.Fatalf("project filter was changed by global search: %q", a.projectQuery.Peek())
 			}
 		})
 	}

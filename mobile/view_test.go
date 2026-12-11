@@ -37,15 +37,15 @@ func TestProjectSearchAcceptsTextFromTheCenteredHint(t *testing.T) {
 	tt.ClickAt(field.Bounds.X+field.Bounds.W/2, field.Bounds.Y+field.Bounds.H/2)
 	tt.Type("Roslyn")
 	tt.Frame()
-	if a.projectQuery != "Roslyn" || !tt.HasText("Roslyn") || tt.HasText("Books") {
-		t.Fatalf("query %q did not filter project list: %v", a.projectQuery, tt.Texts())
+	if a.projectQuery.Peek() != "Roslyn" || !tt.HasText("Roslyn") || tt.HasText("Books") {
+		t.Fatalf("query %q did not filter project list: %v", a.projectQuery.Peek(), tt.Texts())
 	}
 }
 
 func TestProjectSessionsCanClearSearchWithNoMatches(t *testing.T) {
 	a := newApp()
 	a.language = i18n.English
-	a.projectQuery = "missing"
+	a.projectQuery.Set("missing")
 	project := projectRow{ID: "books", Name: "Books", Sessions: []sessionRow{{ID: "one", Title: "Read a book"}}}
 	tt := ui.NewTester(func() { a.projectSessions(a.phoneTokens(), project, false) }, 420, 860)
 	if !tt.HasText("No matching conversations") || tt.HasText("No conversations yet") {
@@ -54,12 +54,12 @@ func TestProjectSessionsCanClearSearchWithNoMatches(t *testing.T) {
 	if err := tt.Click("Clear search"); err != nil {
 		t.Fatal(err)
 	}
-	if !tt.HasText("Read a book") || a.projectQuery != "" {
+	if !tt.HasText("Read a book") || a.projectQuery.Peek() != "" {
 		t.Fatalf("clearing search did not restore conversations: %v", tt.Texts())
 	}
 
 	project.Sessions = nil
-	a.projectQuery = "missing"
+	a.projectQuery.Set("missing")
 	tt.Frame()
 	if !tt.HasText("No conversations yet") || tt.HasText("No matching conversations") || tt.HasText("Clear search") {
 		t.Fatalf("empty project showed filter recovery: %v", tt.Texts())

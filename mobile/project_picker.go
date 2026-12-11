@@ -188,7 +188,7 @@ func (a *app) addProjectFolder() {
 	runProjectPickerJob(a, func(ctx context.Context, client *remote.Client) (struct{}, error) {
 		return struct{}{}, client.Execute(ctx, contracts.Command{Kind: "project.create", ProjectCreate: &request})
 	}, func(_ *projectPicker, _ struct{}) {
-		a.projectQuery = ""
+		a.projectQuery.Set("")
 		a.closeNewProject()
 	})
 }

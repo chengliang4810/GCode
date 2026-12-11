@@ -63,7 +63,7 @@ type app struct {
 	navigation    map[string]*deviceNavigation
 
 	projectID    string
-	projectQuery string
+	projectQuery *ui.Signal[string]
 	newProject   *projectPicker
 	compactMode  bool
 
@@ -111,10 +111,11 @@ type app struct {
 
 func newApp() *app {
 	return &app{
-		link:      newLink(),
-		frames:    mobilegate.NewStats("screen"),
-		gate:      newGateRun(),
-		keepalive: newKeepalive(),
+		link:         newLink(),
+		projectQuery: ui.NewSignal(""),
+		frames:       mobilegate.NewStats("screen"),
+		gate:         newGateRun(),
+		keepalive:    newKeepalive(),
 	}
 }
 

@@ -43,7 +43,7 @@ func (a *app) closeProject() {
 
 func (a *app) resetProjectNavigation() {
 	a.projectID = ""
-	a.projectQuery = ""
+	a.projectQuery.Set("")
 	a.closeFileProject()
 }
 

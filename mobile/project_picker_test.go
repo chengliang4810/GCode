@@ -73,7 +73,7 @@ func TestMobileNewProjectUsesHostFolders(t *testing.T) {
 			if err := a.link.connect(ctx, host.URL, "", "GCode test phone", ""); err != nil {
 				t.Fatal(err)
 			}
-			a.projectQuery = "nothing matches"
+			a.projectQuery.Set("nothing matches")
 			tt := ui.NewTesterWith(a.view, shape.width, shape.height, ui.TesterOptions{Dark: shape.dark})
 			click := func(label string) {
 				t.Helper()
@@ -96,7 +96,7 @@ func TestMobileNewProjectUsesHostFolders(t *testing.T) {
 				t.Fatalf("folder = %q", got)
 			}
 			click("Add project")
-			if a.newProject != nil || a.projectQuery != "" || a.screen != screenSessions {
+			if a.newProject != nil || a.projectQuery.Peek() != "" || a.screen != screenSessions {
 				t.Fatal("the picker did not return to the unfiltered project list")
 			}
 			state, err := core.Snapshot(t.Context())
