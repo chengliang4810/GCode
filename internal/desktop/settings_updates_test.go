@@ -27,7 +27,7 @@ func TestSoftwareUpdatesUseDesktopCallback(t *testing.T) {
 						c := ui.Current()
 						c.SetTheme(app.palette.UI())
 						app.settingsView()
-					}, width, 800)
+					}, float32(width), 800)
 					tt.SetLocale(i18n.Native(language))
 					tt.Frame()
 					label := i18n.In(language, "Check for updates…")

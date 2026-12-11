@@ -239,10 +239,10 @@ func TestSidebarPinnedNativeReorder(t *testing.T) {
 	first, _ := tt.Find(pins[0].Title)
 	second, _ := tt.Find(pins[1].Title)
 	x, y := second.X+80, second.Y+second.H/2
-	tt.Press(x, y)
-	tt.Move(x, y-8)
-	tt.Move(first.X+80, first.Y+3)
-	tt.Release(first.X+80, first.Y+3)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
+	tt.MoveTo(ui.Point{X: x, Y: y - 8})
+	tt.MoveTo(ui.Point{X: first.X + 80, Y: first.Y + 3})
+	tt.Release(ui.Point{X: first.X + 80, Y: first.Y + 3})
 	if got := a.visibleSessions(); got[0].ID != pins[1].ID {
 		t.Fatalf("native list reorder did not persist pins: %v", []string{got[0].ID, got[1].ID})
 	}

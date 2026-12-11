@@ -62,7 +62,7 @@ func TestTranscriptHookDisclosureAcrossLayouts(t *testing.T) {
 					if !ok || viewport.H > activityDetailLines*14*1.5+1 {
 						t.Fatalf("unbounded hook details: %+v", viewport)
 					}
-					tt.Scroll(viewport.X+20, viewport.Y+20, 0, 1e6)
+					tt.Scroll(ui.Point{X: viewport.X + 20, Y: viewport.Y + 20}, 0, 1e6)
 					if !tt.HasText("HOOK_DETAIL_TAIL") {
 						t.Fatal("hook output tail lost")
 					}

@@ -138,7 +138,7 @@ func TestSettingsControlsCompactButtonGeometryAndInput(t *testing.T) {
 						// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
 						textButton("Folder").Style(style.AlignSelf(style.Start)).Label("Regular folder")
 					})
-				}, width, 240)
+				}, float32(width), 240)
 				s := design.Controls()
 				for _, expected := range []struct {
 					label string

@@ -70,7 +70,7 @@ func BenchmarkTranscriptWheel(b *testing.B) {
 				if n%40 >= 20 {
 					delta = 36
 				}
-				tt.Wheel(bounds.X+bounds.W/2, bounds.Y+bounds.H/2, 0, delta)
+				tt.Wheel(ui.Point{X: bounds.X + bounds.W/2, Y: bounds.Y + bounds.H/2}, 0, delta)
 				n++
 			}
 		})
@@ -180,7 +180,7 @@ func BenchmarkStoredTranscriptWheel(b *testing.B) {
 					delta = direction
 				}
 				started := time.Now()
-				tt.Wheel(bounds.X+bounds.W/2, bounds.Y+bounds.H/2, 0, delta)
+				tt.Wheel(ui.Point{X: bounds.X + bounds.W/2, Y: bounds.Y + bounds.H/2}, 0, delta)
 				timings = append(timings, float64(time.Since(started))/float64(time.Millisecond))
 				n++
 			}

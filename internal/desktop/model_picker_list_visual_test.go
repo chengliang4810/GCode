@@ -144,7 +144,7 @@ func TestModelPickerProviderScrollKeepsSettingsFixed(t *testing.T) {
 	settings, _ := tt.Find("Model management")
 	panel, _ := tt.Find("Model picker")
 	first, _ := tt.Find("provider-00")
-	tt.Scroll(first.X+first.W/2, first.Y+first.H/2, 0, 2000)
+	tt.Scroll(ui.Point{X: first.X + first.W/2, Y: first.Y + first.H/2}, 0, 2000)
 	last, ok := tt.Find("provider-29")
 	if !ok || last.Y < panel.Y || last.Y+last.H > settings.Y {
 		t.Fatalf("last provider did not scroll into the middle rail: %+v", last)
@@ -263,7 +263,7 @@ func TestModelSubmenuHeightDoesNotMoveProviders(t *testing.T) {
 					if !ok {
 						t.Fatalf("missing provider %s", label)
 					}
-					tt.Move(row.X+row.W/2, row.Y+row.H/2)
+					tt.MoveTo(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 					tt.Advance(100 * time.Millisecond)
 					if got, _ := tt.Find("provider-0"); got != first {
 						t.Fatalf("browsing %s moved providers: before=%+v after=%+v", label, first, got)
@@ -298,8 +298,8 @@ func TestModelSubmenuHeightDoesNotMoveProviders(t *testing.T) {
 				if !ok || model.Y >= panel.Y {
 					t.Fatalf("fixture must exercise the submenu outside the provider overlay bounds: model=%+v overlay=%+v", model, panel)
 				}
-				tt.Move(model.X+model.W/2, model.Y+model.H/2)
-				tt.ClickAt(model.X+model.W/2, model.Y+model.H/2)
+				tt.MoveTo(ui.Point{X: model.X + model.W/2, Y: model.Y + model.H/2})
+				tt.ClickAt(ui.Point{X: model.X + model.W/2, Y: model.Y + model.H/2})
 				if a.modelID != "provider-2/model-00" || a.modelMenuOpen() {
 					t.Fatal("pointer click outside the provider overlay bounds did not select the submenu model")
 				}

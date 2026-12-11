@@ -288,7 +288,7 @@ func TestPairingEntryNeedsThePairingCommand(t *testing.T) {
 	if !ok || !pair.Disabled {
 		t.Fatalf("pairing entry must stay closed without the pairing command: %+v", pair)
 	}
-	tt.ClickAt(pair.Bounds.X+pair.Bounds.W/2, pair.Bounds.Y+pair.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: pair.Bounds.X + pair.Bounds.W/2, Y: pair.Bounds.Y + pair.Bounds.H/2})
 	tt.Frame()
 	if _, ok := tt.AccessByRole(ui.RoleDialog, "Connect to another device"); ok {
 		t.Fatal("a connection service without pairing opened the pairing form")
@@ -309,7 +309,7 @@ func clickDialogButton(t *testing.T, tt *ui.Tester, label string) {
 		if info.Bounds.Y < modal.Bounds.Y || info.Bounds.Y+info.Bounds.H > modal.Bounds.Y+modal.Bounds.H {
 			continue
 		}
-		tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+		tt.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 		tt.Frame()
 		return
 	}

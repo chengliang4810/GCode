@@ -152,7 +152,7 @@ func TestNewConversationInputKeepsHorizontalPosition(t *testing.T) {
 			}
 			a.saveSettings()
 			a.selectSession("chat-0")
-			tt := ui.NewTester(a.View, width, 880)
+			tt := ui.NewTester(a.View, float32(width), 880)
 			tt.Advance(time.Second)
 			if a.sessionID == "" || a.composerFrame.Amount != 1 {
 				t.Fatalf("test did not start from a docked conversation: %q %+v", a.sessionID, a.composerFrame)

@@ -22,7 +22,7 @@ func TestHierarchicalContextSettingsSwitch(t *testing.T) {
 					c := ui.Current()
 					c.SetTheme(app.palette.UI())
 					app.generalSettings()
-				}, width, 1400)
+				}, float32(width), 1400)
 				if app.state.Settings.General.HierarchicalContext {
 					t.Fatal("default enabled")
 				}

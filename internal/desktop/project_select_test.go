@@ -161,7 +161,7 @@ func TestProjectSelectPlacementAndHoverStates(t *testing.T) {
 			}, 900, 900)
 			label := "Select project: " + a.projectLabel()
 			picker, _ := tt.Find(label)
-			tt.Move(picker.X+picker.W/2, picker.Y+picker.H/2)
+			tt.MoveTo(ui.Point{X: picker.X + picker.W/2, Y: picker.Y + picker.H/2})
 			if err := tt.Click(label); err != nil {
 				t.Fatal(err)
 			}

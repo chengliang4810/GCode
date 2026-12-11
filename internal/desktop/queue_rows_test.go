@@ -29,7 +29,7 @@ func TestQueueRowsStayInsideComposerWidth(t *testing.T) {
 					tt := ui.NewTester(func() {
 						a.View()
 						surface = a.composerSurface
-					}, width, 880)
+					}, float32(width), 880)
 					tt.Advance(time.Second)
 					tt.Frame()
 					for _, label := range []string{"First queued message", "Second queued message", "Send now (interrupt)", "Edit queued message", "Remove queued message"} {
@@ -107,10 +107,10 @@ func TestQueueRowDragReorders(t *testing.T) {
 	if !ok {
 		t.Fatal("the second queue row is not laid out")
 	}
-	tt.Press(source.X+source.W/2, source.Y+source.H/2)
-	tt.Move(target.X+target.W/2, target.Y+target.H*.8)
+	tt.Press(ui.Point{X: source.X + source.W/2, Y: source.Y + source.H/2}, 0)
+	tt.MoveTo(ui.Point{X: target.X + target.W/2, Y: target.Y + target.H*.8})
 	tt.Frame()
-	tt.Release(target.X+target.W/2, target.Y+target.H*.8)
+	tt.Release(ui.Point{X: target.X + target.W/2, Y: target.Y + target.H*.8})
 	tt.Frame()
 	if len(recorder.commands) != 1 || recorder.commands[0].Kind != "queue.move" {
 		t.Fatalf("queue commands = %+v", recorder.commands)

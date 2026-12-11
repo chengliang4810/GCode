@@ -98,7 +98,7 @@ func TestSettingsGlobalInstructionsRemoteHostDoesNotTouchLocalPath(t *testing.T)
 					app.personalizationSettings()
 					// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
 					textButton("Other")
-				}, width, 800)
+				}, float32(width), 800)
 				if app.agentsDraft != "host original" {
 					t.Fatalf("loaded local path instead of host: %q", app.agentsDraft)
 				}

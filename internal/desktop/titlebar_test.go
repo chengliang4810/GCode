@@ -138,7 +138,7 @@ func TestTitlebarSlotsKeepVisibleControlsReachable(t *testing.T) {
 							a.workspace.OpenSurface("changes")
 							a.sidebar, a.right, a.files, a.rightExpanded = sidebar, true, files, takeover
 							a.panelOpened = [3]uint64{1, 2, 3}
-							tt := ui.NewTester(a.View, width, 880)
+							tt := ui.NewTester(a.View, float32(width), 880)
 							tt.SetTitleBar(ui.TitleBar{Right: captions})
 							geometry := titlebarGeometry(t, tt, float32(width)-captions-6)
 							tools := titlebarRect(t, tt, "Tools workspace")
@@ -276,12 +276,12 @@ func TestTitlebarCaptionControlsMatchAdjacentIconSlots(t *testing.T) {
 		r, g, b, _ := tt.Image().At(int(x), int(y)).RGBA()
 		return uint8(r >> 8), uint8(g >> 8), uint8(b >> 8)
 	}
-	tt.Move(closeButton.X+closeButton.W/2, closeButton.Y+closeButton.H/2)
+	tt.MoveTo(ui.Point{X: closeButton.X + closeButton.W/2, Y: closeButton.Y + closeButton.H/2})
 	tt.Frame()
 	if r, g, b := sample(closeButton.X+3, closeButton.Y+closeButton.H/2); !titlebarNear(float32(r), 0xE8) || !titlebarNear(float32(g), 0x11) || !titlebarNear(float32(b), 0x23) {
 		t.Fatalf("close hover = #%02X%02X%02X, want the system close red", r, g, b)
 	}
-	tt.Move(minimize.X+minimize.W/2, minimize.Y+minimize.H/2)
+	tt.MoveTo(ui.Point{X: minimize.X + minimize.W/2, Y: minimize.Y + minimize.H/2})
 	tt.Frame()
 	if r, g, b := sample(minimize.X+3, minimize.Y+minimize.H/2); r > 0xE0 && g < 0x40 && b < 0x60 {
 		t.Fatalf("minimize hover = #%02X%02X%02X, want the neutral titlebar hover", r, g, b)

@@ -111,7 +111,7 @@ func TestPanelToggleKeepsContentHeight(t *testing.T) {
 					a.state.Settings.Appearance.ThemeID = "gcode-" + mode
 					a.workspace.OpenSurface("changes")
 					a.sidebar, a.right, a.files = panel.index == 0, panel.index == 1, panel.index == 2
-					tt := ui.NewTester(a.View, size.width, size.height)
+					tt := ui.NewTester(a.View, float32(size.width), float32(size.height))
 					initial, ok := tt.Find(panel.content)
 					if !ok || initial.H < float32(size.height)-1 {
 						t.Fatalf("initial pane does not fill the window: %+v", initial)
@@ -222,10 +222,10 @@ func TestSidebarDragMovesColumnsInTheSameFrame(t *testing.T) {
 	if !ok {
 		t.Fatal("sidebar divider missing")
 	}
-	tt.Press(divider.X, 300)
-	defer tt.Release(divider.X, 300)
+	tt.Press(ui.Point{X: divider.X, Y: 300}, 0)
+	defer tt.Release(ui.Point{X: divider.X, Y: 300})
 	for _, dx := range []float32{40, 80, 40, 0, -10} {
-		tt.Move(divider.X+dx, 300)
+		tt.MoveTo(ui.Point{X: divider.X + dx, Y: 300})
 		tt.Frame()
 		chat, _ := tt.Find("Conversation pane")
 		if diff := chat.W - a.chatWidth; diff > 1 || diff < -1 {

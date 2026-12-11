@@ -119,7 +119,7 @@ func messageRailTester(t *testing.T, width int, dark bool, turns int) (*App, *ui
 		c.DisableAnimations()
 		c.SetTheme(a.palette.UI())
 		a.chatView()
-	}, width, 600)
+	}, float32(width), 600)
 	tt.Frame()
 	return a, tt
 }
@@ -138,16 +138,16 @@ func TestMessageRailNavigationPreviewAndFollow(t *testing.T) {
 				t.Fatal("latest reading position did not activate its mark")
 			}
 			before, _ := tt.Find("Message")
-			tt.Move(firstMark.X+3, firstMark.Y+firstMark.H/2)
+			tt.MoveTo(ui.Point{X: firstMark.X + 3, Y: firstMark.Y + firstMark.H/2})
 			if !tt.HasText("Reply 00 paragraph 00") || !tt.HasText("Prompt 00") {
 				t.Fatal("hover preview lacks its prompt and reply")
 			}
-			tt.ClickAt(firstMark.X+firstMark.W/2, firstMark.Y+firstMark.H/2-6)
+			tt.ClickAt(ui.Point{X: firstMark.X + firstMark.W/2, Y: firstMark.Y + firstMark.H/2 - 6})
 			first = a.messages.viewport().first
 			if first != a.transcriptCache.rail[0].Row || !tt.HasText("Reply 00 paragraph 00") {
 				t.Fatal("click did not navigate from the tail to the first prompt")
 			}
-			tt.Move(850, 550)
+			tt.MoveTo(ui.Point{X: 850, Y: 550})
 			firstMark, _ = tt.Find(firstLabel)
 			secondMark, _ := tt.Find(secondLabel)
 			one := tt.Image().RGBAAt(int(firstMark.X+2), int(firstMark.Y+firstMark.H/2))
@@ -172,7 +172,7 @@ func TestMessageRailNavigationPreviewAndFollow(t *testing.T) {
 				position.Y > transcriptListTopPadding+transcriptTurnGap+20 {
 				t.Fatalf("keyboard activation did not align the second prompt: first=%d prompt=%+v", first, position)
 			}
-			tt.Move(850, 550)
+			tt.MoveTo(ui.Point{X: 850, Y: 550})
 			firstMark, _ = tt.Find(firstLabel)
 			secondMark, _ = tt.Find(secondLabel)
 			afterFirst := tt.Image().RGBAAt(int(firstMark.X+2), int(firstMark.Y+firstMark.H/2))
@@ -284,7 +284,7 @@ func TestMessageRailPointerInFullShell(t *testing.T) {
 	if !found {
 		t.Fatal("full shell did not mount the message rail")
 	}
-	tt.Move(mark.X+3, mark.Y+mark.H/2)
+	tt.MoveTo(ui.Point{X: mark.X + 3, Y: mark.Y + mark.H/2})
 	if !tt.HasText("Reply 00 paragraph 00") {
 		t.Fatalf("full shell blocks the rail hover: mark=%+v texts=%v", mark, tt.Texts())
 	}
@@ -294,11 +294,11 @@ func TestMessageRailPointerInFullShell(t *testing.T) {
 	if first := a.messages.viewport().first; first != 0 {
 		t.Fatalf("full shell blocks the rail pointer click: first=%d", first)
 	}
-	tt.SetSize(900, 600)
+	tt.Resize(900, 600)
 	if tt.HasText("Conversation outline") {
 		t.Fatal("resizing the shell left the outline in a narrow conversation")
 	}
-	tt.SetSize(1320, 600)
+	tt.Resize(1320, 600)
 	if !tt.HasText("Conversation outline") {
 		t.Fatal("widening the shell did not restore the outline")
 	}

@@ -39,11 +39,11 @@ func TestSubagentTooltipOnlyWhenTitleIsTruncated(t *testing.T) {
 					t.Fatalf("tooltip expected %v, texts %q", want, tt.Texts())
 				}
 			}
-			tt.Move(75, 55)
+			tt.MoveTo(ui.Point{X: 75, Y: 55})
 			assertTip(false)
-			tt.SetSize(200, 200)
+			tt.Resize(200, 200)
 			assertTip(true)
-			tt.SetSize(600, 200)
+			tt.Resize(600, 200)
 			assertTip(false)
 		})
 	}

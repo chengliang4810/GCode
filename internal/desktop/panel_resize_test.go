@@ -95,11 +95,11 @@ func TestSidebarDragSavesOnceTheDragRests(t *testing.T) {
 	if !ok {
 		t.Fatal("sidebar divider missing")
 	}
-	tt.Press(divider.X, 200)
-	tt.Move(divider.X+30, 200)
-	tt.Move(divider.X+50, 200)
-	tt.Move(divider.X+70, 200)
-	tt.Release(divider.X+70, 200)
+	tt.Press(ui.Point{X: divider.X, Y: 200}, 0)
+	tt.MoveTo(ui.Point{X: divider.X + 30, Y: 200})
+	tt.MoveTo(ui.Point{X: divider.X + 50, Y: 200})
+	tt.MoveTo(ui.Point{X: divider.X + 70, Y: 200})
+	tt.Release(ui.Point{X: divider.X + 70, Y: 200})
 	width := a.sidebarWidth
 	if width < 316 || width > 336 {
 		t.Fatalf("sidebar drag did not move the width: %g", width)
@@ -151,12 +151,12 @@ func TestPanelDragPastMinimumCloses(t *testing.T) {
 					seam, direction = pane.X+pane.W, -1
 				}
 				target := seam + direction*(width()-panel.minimum)
-				tt.Press(seam, 200)
-				tt.Move(target, 200)
+				tt.Press(ui.Point{X: seam, Y: 200}, 0)
+				tt.MoveTo(ui.Point{X: target, Y: 200})
 				if !open()[panel.index] || width() != panel.minimum {
 					t.Fatalf("at minimum: open=%v width=%g, want open at %g", open(), width(), panel.minimum)
 				}
-				tt.Move(target+direction*12, 200)
+				tt.MoveTo(ui.Point{X: target + direction*12, Y: 200})
 				if open()[panel.index] {
 					t.Fatal("continuing past the minimum did not close the pane before release")
 				}
@@ -165,7 +165,7 @@ func TestPanelDragPastMinimumCloses(t *testing.T) {
 						t.Fatalf("drag closed neighboring pane %d", i)
 					}
 				}
-				tt.Release(target+direction*12, 200)
+				tt.Release(ui.Point{X: target + direction*12, Y: 200})
 				tt.Advance(300 * time.Millisecond)
 				if _, visible := tt.Find(panel.label); visible || a.panelPainted[panel.index] != 0 {
 					t.Fatal("closed pane remained visible")
@@ -188,9 +188,9 @@ func TestPanelDragPastMinimumCloses(t *testing.T) {
 				if panel.index == 0 {
 					seam = pane.X + pane.W
 				}
-				tt.Press(seam, 200)
-				tt.Move(seam+direction*80, 200)
-				tt.Release(seam+direction*80, 200)
+				tt.Press(ui.Point{X: seam, Y: 200}, 0)
+				tt.MoveTo(ui.Point{X: seam + direction*80, Y: 200})
+				tt.Release(ui.Point{X: seam + direction*80, Y: 200})
 				if open()[panel.index] {
 					t.Fatal("a fast drag after reopening did not close the pane")
 				}
@@ -209,7 +209,7 @@ func TestSidebarArrowStepPersists(t *testing.T) {
 		t.Fatal("sidebar divider missing")
 	}
 	start := a.sidebarWidth
-	tt.ClickAt(divider.X, 200)
+	tt.ClickAt(ui.Point{X: divider.X, Y: 200})
 	tt.Key(0, ui.KeyRight)
 	tt.Frame()
 	if a.sidebarWidth <= start {
@@ -232,9 +232,9 @@ func TestSidebarDragBouncesPastItsMaximum(t *testing.T) {
 	if !ok {
 		t.Fatal("sidebar divider missing")
 	}
-	tt.Press(divider.X, 200)
-	tt.Move(divider.X+300, 200)
-	tt.Release(divider.X+300, 200)
+	tt.Press(ui.Point{X: divider.X, Y: 200}, 0)
+	tt.MoveTo(ui.Point{X: divider.X + 300, Y: 200})
+	tt.Release(ui.Point{X: divider.X + 300, Y: 200})
 	if a.sidebarWidth != design.SidebarMax {
 		t.Fatalf("the width stays at its limit, got %g", a.sidebarWidth)
 	}
@@ -283,9 +283,9 @@ func TestPaneSaveKeepsWidthsTheUserDidNotDrag(t *testing.T) {
 	if !ok {
 		t.Fatal("sidebar divider missing")
 	}
-	tt.Press(divider.X, 200)
-	tt.Move(divider.X+40, 200)
-	tt.Release(divider.X+40, 200)
+	tt.Press(ui.Point{X: divider.X, Y: 200}, 0)
+	tt.MoveTo(ui.Point{X: divider.X + 40, Y: 200})
+	tt.Release(ui.Point{X: divider.X + 40, Y: 200})
 	tt.Advance(paneWidthSaveDelay)
 	if len(recorder.saved) != 1 {
 		t.Fatalf("the resting drag should save once, got %d", len(recorder.saved))

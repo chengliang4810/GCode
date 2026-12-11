@@ -38,23 +38,23 @@ func TestSidebarProjectNewConversationHoverAndTarget(t *testing.T) {
 				if !ok {
 					t.Fatal("target project missing")
 				}
-				tt.Move(project.X+40, project.Y+project.H/2)
+				tt.MoveTo(ui.Point{X: project.X + 40, Y: project.Y + project.H/2})
 				tt.Frame()
 				action, ok := tt.Find(label)
 				if !ok || action.X+action.W > project.X+project.W || action.X < project.X+project.W/2 {
 					t.Fatalf("hover action missing or not at the row's end: row=%+v action=%+v", project, action)
 				}
-				tt.Move(action.X+action.W/2, action.Y+action.H/2)
+				tt.MoveTo(ui.Point{X: action.X + action.W/2, Y: action.Y + action.H/2})
 				tt.Frame()
 				if _, ok := tt.Find(label); !ok {
 					t.Fatal("action vanished while moving onto it")
 				}
-				tt.Move(800, 120)
+				tt.MoveTo(ui.Point{X: 800, Y: 120})
 				tt.Frame()
 				if _, ok := tt.Find(label); ok {
 					t.Fatal("action remained visible after leaving the row")
 				}
-				tt.Move(project.X+40, project.Y+project.H/2)
+				tt.MoveTo(ui.Point{X: project.X + 40, Y: project.Y + project.H/2})
 				if err := tt.Click(label); err != nil {
 					t.Fatal(err)
 				}

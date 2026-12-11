@@ -27,7 +27,7 @@ func TestSessionInfoBackgroundTasks(t *testing.T) {
 					{ID: "failed", SessionID: "chat-0", Title: "Failed check", Status: "failed"},
 					{ID: "other", SessionID: "chat-1", Title: "Unrelated check", Status: "running"},
 				}
-				tt := ui.NewTester(a.View, width, 880)
+				tt := ui.NewTester(a.View, float32(width), 880)
 				tt.Advance(300 * time.Millisecond)
 				if !tt.HasText("后台任务") || !tt.HasText("Active check") {
 					t.Fatal("running background task was not displayed for the current conversation")
@@ -53,7 +53,7 @@ func TestSessionInfoBackgroundTasks(t *testing.T) {
 				if a.workspace.ActiveKind() != "background-tasks" {
 					t.Fatal("finished count did not open the background tasks tab")
 				}
-				workspace := ui.NewTester(a.workspace.View, width, 880)
+				workspace := ui.NewTester(a.workspace.View, float32(width), 880)
 				workspace.Frame()
 				for _, label := range []string{"Active check", "Finished check", "Failed check"} {
 					if !workspace.HasText(label) {
@@ -102,7 +102,7 @@ func TestSessionDeleteDialogDimsSessionInfo(t *testing.T) {
 				a.state.Settings.General.Language = "zh-CN"
 				a.right, a.files = false, false
 				a.expanded["session-info-user"], a.expanded["session-info"] = true, true
-				tt := ui.NewTester(a.View, width, 880)
+				tt := ui.NewTester(a.View, float32(width), 880)
 				tt.Advance(300 * time.Millisecond)
 				info, ok := tt.Find(a.t("Branch changes"))
 				if !ok {
@@ -129,7 +129,7 @@ func TestSessionDeleteDialogDimsSessionInfo(t *testing.T) {
 				// Intentionally send a pointer press to the covered
 				// background. A named click rejects this target before
 				// dispatch, so it would not exercise modal blocking.
-				tt.ClickAt(info.X+info.W/2, info.Y+info.H/2)
+				tt.ClickAt(ui.Point{X: info.X + info.W/2, Y: info.Y + info.H/2})
 				if a.right {
 					t.Fatal("modal allowed the background session-info action")
 				}

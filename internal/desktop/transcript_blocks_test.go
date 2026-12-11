@@ -48,8 +48,8 @@ func TestTranscriptHistoryTextDoesNotReplayDuringActiveTurn(t *testing.T) {
 			}, 720, 300)
 			check := func(stage string) {
 				t.Helper()
-				if !tt.HasText(history) || tt.FramePending() {
-					t.Fatalf("%s replayed historical text: pending=%t texts=%q", stage, tt.FramePending(), tt.Texts())
+				if !tt.HasText(history) || tt.FrameRequested() {
+					t.Fatalf("%s replayed historical text: pending=%t texts=%q", stage, tt.FrameRequested(), tt.Texts())
 				}
 			}
 			check("initial mount")
@@ -78,12 +78,12 @@ func TestTranscriptLiveTextRemountPrimesExistingContentAndRevealsOnlyNewText(t *
 			}
 		})
 	}, 720, 300)
-	if !tt.HasText(prefix) || tt.FramePending() {
-		t.Fatalf("initial content replayed: pending=%t text=%q", tt.FramePending(), tt.Texts())
+	if !tt.HasText(prefix) || tt.FrameRequested() {
+		t.Fatalf("initial content replayed: pending=%t text=%q", tt.FrameRequested(), tt.Texts())
 	}
 	source += " " + strings.Repeat("new words ", 50)
 	tt.Frame()
-	if !tt.FramePending() || len(strings.Join(tt.Texts(), "")) >= len(source)-1 {
+	if !tt.FrameRequested() || len(strings.Join(tt.Texts(), "")) >= len(source)-1 {
 		t.Fatal("new stream data lost its reveal animation")
 	}
 	mounted = false
@@ -91,7 +91,7 @@ func TestTranscriptLiveTextRemountPrimesExistingContentAndRevealsOnlyNewText(t *
 	tt.Advance(time.Second)
 	mounted = true
 	tt.Frame()
-	if !tt.HasText(strings.TrimSpace(source)) || tt.FramePending() {
-		t.Fatalf("returning to live text replayed its prefix: pending=%t text=%q", tt.FramePending(), tt.Texts())
+	if !tt.HasText(strings.TrimSpace(source)) || tt.FrameRequested() {
+		t.Fatalf("returning to live text replayed its prefix: pending=%t text=%q", tt.FrameRequested(), tt.Texts())
 	}
 }

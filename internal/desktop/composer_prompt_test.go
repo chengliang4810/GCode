@@ -26,7 +26,7 @@ func promptTester(t *testing.T, a *App, width float32, sends, stops *int) *ui.Te
 				onSend: func(string) bool { *sends++; return false }, onStop: func() { *stops++ }, onChooseAttach: func() {},
 			})
 		})
-	}, int(width)+40, 700)
+	}, float32(int(width)+40), 700)
 	tt.Advance(time.Second)
 	return tt
 }
@@ -361,7 +361,7 @@ func TestComposerPromptPickerAboveAndCoversGoalTodos(t *testing.T) {
 					})
 				})
 				composer = *surface
-			}, int(test.width)+40, 700)
+			}, float32(int(test.width)+40), 700)
 			tt.Advance(time.Second)
 			if err := tt.Click("Overlay draft"); err != nil {
 				t.Fatal(err)

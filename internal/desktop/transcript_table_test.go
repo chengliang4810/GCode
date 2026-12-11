@@ -52,7 +52,7 @@ func TestCollapsedUserTableDoesNotFloatScrollbarAboveComposer(t *testing.T) {
 						ui.Box().Style(s.Width(s.Fill), s.Height(60)).Draw(func(_ *ui.Painter, bounds ui.Rect) { app.composerSurface = bounds })
 					})
 					composer = app.composerSurface
-				}, width, 600)
+				}, float32(width), 600)
 				tt.Advance(time.Second)
 				for range 3 {
 					tt.Frame()
@@ -160,7 +160,7 @@ func TestTranscriptTableNativeActionsAndPreview(t *testing.T) {
 			if tableFrame.Y != frame.Y {
 				t.Fatalf("space above the table: card=%+v table=%+v", frame, tableFrame)
 			}
-			tt.Move(frame.X+frame.W/2, frame.Y+frame.H/2)
+			tt.MoveTo(ui.Point{X: frame.X + frame.W/2, Y: frame.Y + frame.H/2})
 			if after, _ := tt.Find("Table frame"); after != tableFrame {
 				t.Fatalf("toolbar shifted the table: before=%+v after=%+v", tableFrame, after)
 			}
@@ -174,7 +174,7 @@ func TestTranscriptTableNativeActionsAndPreview(t *testing.T) {
 			if download.Y+download.H > tableFrame.Y {
 				t.Fatalf("toolbar covers table: button=%+v table=%+v", download, tableFrame)
 			}
-			tt.Move(download.X+download.W/2, download.Y+download.H/2)
+			tt.MoveTo(ui.Point{X: download.X + download.W/2, Y: download.Y + download.H/2})
 			if _, ok := tt.Find("Download"); !ok {
 				t.Fatal("toolbar disappeared when pointer entered the toolbar outside the table")
 			}
@@ -191,7 +191,7 @@ func TestTranscriptTableNativeActionsAndPreview(t *testing.T) {
 			if !ok || !slices.Equal(tt.Menu(), []string{"Download CSV", "Download image"}) {
 				t.Fatalf("unexpected download menu: %v", tt.Menu())
 			}
-			tt.Move(item.X+item.W/2, item.Y+item.H/2)
+			tt.MoveTo(ui.Point{X: item.X + item.W/2, Y: item.Y + item.H/2})
 			if _, ok := tt.Find("Download"); !ok {
 				t.Fatal("toolbar disappeared while the download menu was open")
 			}
@@ -211,7 +211,7 @@ func TestTranscriptTableNativeActionsAndPreview(t *testing.T) {
 				math.Abs(float64(got.Y)-float64(tableFrame.H)) > 2 {
 				t.Fatalf("PNG bounds %v do not match table bounds %+v", got, tableFrame)
 			}
-			tt.Move(frame.X+frame.W/2, frame.Y+frame.H/2)
+			tt.MoveTo(ui.Point{X: frame.X + frame.W/2, Y: frame.Y + frame.H/2})
 			if err := tt.Click("Zoom in"); err != nil {
 				t.Fatal(err)
 			}
@@ -229,14 +229,14 @@ func TestTranscriptTableNativeActionsAndPreview(t *testing.T) {
 				t.Fatal("table cell missing")
 			}
 			y := cell.Y + cell.H/2
-			tt.Press(cell.X+13, y)
-			tt.Move(cell.X+88, y)
-			tt.Release(cell.X+88, y)
+			tt.Press(ui.Point{X: cell.X + 13, Y: y}, 0)
+			tt.MoveTo(ui.Point{X: cell.X + 88, Y: y})
+			tt.Release(ui.Point{X: cell.X + 88, Y: y})
 			tt.Key(ui.Cmd, ui.KeyC)
 			if got := strings.TrimSpace(tt.Clipboard()); got != "修订感知" {
 				t.Fatalf("selected table text copy = %q", got)
 			}
-			tt.Move(frame.X+frame.W/2, frame.Y+frame.H/2)
+			tt.MoveTo(ui.Point{X: frame.X + frame.W/2, Y: frame.Y + frame.H/2})
 			if err := tt.RightClick("修订感知"); err != nil {
 				t.Fatal(err)
 			}
@@ -248,7 +248,7 @@ func TestTranscriptTableNativeActionsAndPreview(t *testing.T) {
 			}
 			csvPath := filepath.Join(t.TempDir(), "table.csv")
 			app.chooseTableExportPath = func() (string, error) { return csvPath, nil }
-			tt.Move(frame.X+frame.W/2, frame.Y+frame.H/2)
+			tt.MoveTo(ui.Point{X: frame.X + frame.W/2, Y: frame.Y + frame.H/2})
 			if err := tt.Click("Download"); err != nil {
 				t.Fatal(err)
 			}
@@ -259,18 +259,18 @@ func TestTranscriptTableNativeActionsAndPreview(t *testing.T) {
 			if err != nil || string(payload) != parsedTranscriptTable(t, transcriptTableFixture).csvText() {
 				t.Fatalf("CSV action did not write its selected path: %v", err)
 			}
-			tt.Move(frame.X+frame.W/2, frame.Y+frame.H/2)
+			tt.MoveTo(ui.Point{X: frame.X + frame.W/2, Y: frame.Y + frame.H/2})
 			writeTranscriptTableEvidence(t, tt, "table-"+map[bool]string{false: "light", true: "dark"}[dark])
 			if err := tt.Click("Continue"); err != nil {
 				t.Fatal(err)
 			}
-			tt.Move(0, 0)
+			tt.MoveTo(ui.Point{X: 0, Y: 0})
 			if _, ok := tt.Find("Download"); ok {
 				t.Fatal("toolbar stayed visible after pointer and focus left")
 			}
 			language = "zh-CN"
 			tt.Frame()
-			tt.Move(frame.X+frame.W/2, frame.Y+frame.H/2)
+			tt.MoveTo(ui.Point{X: frame.X + frame.W/2, Y: frame.Y + frame.H/2})
 			if err := tt.Click("下载"); err != nil {
 				t.Fatal(err)
 			}
@@ -393,9 +393,9 @@ func TestTranscriptWideTableScrollAndPreviewHeader(t *testing.T) {
 	tt.Key(0, ui.KeyEnd)
 	tt.Frame()
 	card, _ := tt.Find("Markdown table")
-	tt.Move(card.X+card.W/2, card.Y+20)
+	tt.MoveTo(ui.Point{X: card.X + card.W/2, Y: card.Y + 20})
 	tableFrame, _ := tt.Find("Table frame")
-	tt.RightClickAt(tableFrame.X+4, tableFrame.Y+16)
+	tt.RightClickAt(ui.Point{X: tableFrame.X + 4, Y: tableFrame.Y + 16})
 	if err := tt.ChooseMenuItem("Use conversation width"); err != nil {
 		t.Fatal(err)
 	}
@@ -411,12 +411,12 @@ func TestTranscriptWideTableScrollAndPreviewHeader(t *testing.T) {
 	}
 	app.nestedMarkdownTable = false
 	tt.Frame()
-	tt.Move(card.X+card.W/2, card.Y+20)
+	tt.MoveTo(ui.Point{X: card.X + card.W/2, Y: card.Y + 20})
 	zoom, ok := tt.Find("Zoom in")
 	if !ok {
 		t.Fatal("wide table toolbar missing")
 	}
-	tt.Move(zoom.X+zoom.W/2, zoom.Y+zoom.H/2)
+	tt.MoveTo(ui.Point{X: zoom.X + zoom.W/2, Y: zoom.Y + zoom.H/2})
 	if err := tt.Click("Zoom in"); err != nil {
 		t.Fatal(err)
 	}
@@ -428,7 +428,7 @@ func TestTranscriptWideTableScrollAndPreviewHeader(t *testing.T) {
 	if !ok {
 		t.Fatal("preview scroll container missing")
 	}
-	tt.Scroll(content.X+content.W/2, content.Y+content.H/2, 0, 200)
+	tt.Scroll(ui.Point{X: content.X + content.W/2, Y: content.Y + content.H/2}, 0, 200)
 	tt.Advance(time.Second)
 	after, ok := tt.Find("Table preview header")
 	if !ok || math.Abs(float64(after.Y-before.Y)) > 1 {
@@ -450,7 +450,7 @@ func TestTranscriptTableStreamingAndWidthAllocation(t *testing.T) {
 	}, 500, 300)
 	tt.Advance(2 * time.Second)
 	card, _ := tt.Find("Markdown table")
-	tt.Move(card.X+card.W/2, card.Y+20)
+	tt.MoveTo(ui.Point{X: card.X + card.W/2, Y: card.Y + 20})
 	if _, ok := tt.Find("Download"); !ok {
 		t.Fatal("streamed table did not gain native actions")
 	}

@@ -184,7 +184,7 @@ func TestPrivacyDetailPanelsRender(t *testing.T) {
 						app.privacyRules()
 						app.privacyActions()
 					})
-				}, width, 1000)
+				}, float32(width), 1000)
 				tester.SetLocale("zh-CN")
 				for _, label := range []string{"Download model", "Rule kind", "Rule pattern"} {
 					if !tester.HasText(i18n.In("zh-CN", label)) {
@@ -231,7 +231,7 @@ func TestPrivacySettingsRenderThemesAndNarrowWindows(t *testing.T) {
 						// TODO(mygo 1.0): .TextColor(app.palette.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						c.Root().Style(s.Font("Geist"), s.Background(app.palette.Background), s.TextColor(app.palette.Text))
 						app.settingsView()
-					}, width, 1000)
+					}, float32(width), 1000)
 					tester.SetLocale(language)
 					for _, label := range []string{"Privacy", "Mask sensitive information", "Mask secrets", "Mask personal data"} {
 						target := i18n.In(language, label)

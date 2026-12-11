@@ -52,7 +52,7 @@ func TestInterruptedMessageEditor(t *testing.T) {
 				t.Fatal("edit button must be hidden while the session is working")
 			}
 			session.Status = status
-			tt.Move(0, 0)
+			tt.MoveTo(ui.Point{X: 0, Y: 0})
 			at, hasTime := tt.Find("15:26")
 			copyButton, hasCopy := tt.Find("Copy message")
 			editButton, hasEdit := tt.Find("Edit message")
@@ -79,19 +79,19 @@ func TestInterruptedMessageEditor(t *testing.T) {
 				}
 				return false
 			}
-			tt.Move(bubble.X+bubble.W/2, bubble.Y+bubble.H/2)
+			tt.MoveTo(ui.Point{X: bubble.X + bubble.W/2, Y: bubble.Y + bubble.H/2})
 			if !hasVisibleTime() {
 				t.Fatal("hovering over the bubble did not reveal the actions")
 			}
-			tt.Move(at.X+at.W/2, at.Y+at.H/2)
+			tt.MoveTo(ui.Point{X: at.X + at.W/2, Y: at.Y + at.H/2})
 			if !hasVisibleTime() {
 				t.Fatal("moving to the action row hid it")
 			}
-			tt.Move(5, at.Y+at.H/2)
+			tt.MoveTo(ui.Point{X: 5, Y: at.Y + at.H/2})
 			if hasVisibleTime() {
 				t.Fatal("the action row remained visible after the pointer left")
 			}
-			tt.Move(bubble.X+bubble.W/2, bubble.Y+bubble.H/2)
+			tt.MoveTo(ui.Point{X: bubble.X + bubble.W/2, Y: bubble.Y + bubble.H/2})
 			if err := tt.Click("Copy message"); err != nil {
 				t.Fatal(err)
 			}

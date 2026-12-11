@@ -36,7 +36,7 @@ func TestSettingsNavigationLabelsStayInRowsWhenScaled(t *testing.T) {
 					ui.Column().Style(s.Width(width), s.Height(s.Fill)).Children(func() {
 						a.settingsNavigation()
 					})
-				}, 255, height)
+				}, 255, float32(height))
 
 				type labeledRect struct {
 					section string
@@ -74,7 +74,7 @@ func TestSettingsNavigationLabelsStayInRowsWhenScaled(t *testing.T) {
 						row, ok := tt.Find(section)
 						// Find reports the visible part of a row at the scroll edge.
 						if !ok || row.Y+row.H >= viewport.Y+viewport.H-.5 {
-							tt.Scroll(viewport.X+viewport.W/2, viewport.Y+viewport.H/2, 0, viewport.H/2)
+							tt.Scroll(ui.Point{X: viewport.X + viewport.W/2, Y: viewport.Y + viewport.H/2}, 0, viewport.H/2)
 							tt.Frame()
 							row, ok = tt.Find(section)
 						}

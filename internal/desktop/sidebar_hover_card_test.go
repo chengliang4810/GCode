@@ -18,7 +18,7 @@ func TestSidebarHoverCardBesideItsRow(t *testing.T) {
 		if !ok {
 			t.Fatalf("%s row not found", rowLabel)
 		}
-		tt.Move(row.X+row.W/2, row.Y+row.H/2)
+		tt.MoveTo(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 		tt.Advance(700_000_000)
 		line, ok := tt.Find(cardLine)
 		if !ok {
@@ -35,7 +35,7 @@ func TestSidebarHoverCardBesideItsRow(t *testing.T) {
 	}
 	hover("Add deployment status", "fieldnotes/add-deployment-status")
 	// Project rows share the card; hover one away from the first hover.
-	tt.Move(660, 60)
+	tt.MoveTo(ui.Point{X: 660, Y: 60})
 	tt.Advance(500_000_000)
 	hover("Fieldnotes", "~/projects/fieldnotes")
 }

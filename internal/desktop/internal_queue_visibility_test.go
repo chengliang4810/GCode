@@ -25,11 +25,11 @@ func TestInternalQueueInputsStayHiddenOnAllConversationSurfaces(t *testing.T) {
 								}
 							}
 						}
-						tt := ui.NewTester(a.View, width, 880)
+						tt := ui.NewTester(a.View, float32(width), 880)
 						if tt.HasText(text) {
 							t.Fatal("internal result displayed in primary conversation")
 						}
-						side := ui.NewTester(func() { a.sideQueuedMessages("chat-0", &sideComposerState{}) }, width, 880)
+						side := ui.NewTester(func() { a.sideQueuedMessages("chat-0", &sideComposerState{}) }, float32(width), 880)
 						if side.HasText(text) {
 							t.Fatal("internal result displayed in side queue")
 						}

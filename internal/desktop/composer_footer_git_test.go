@@ -151,7 +151,7 @@ func TestComposerFooterCheckboxLayoutAndSelection(t *testing.T) {
 			t.Run(fmt.Sprintf("%s/%d", appearance, width), func(t *testing.T) {
 				a := footerGitTestApp(t, "")
 				a.state.Settings.Appearance.Mode = appearance
-				tt := ui.NewTester(a.View, width, 880)
+				tt := ui.NewTester(a.View, float32(width), 880)
 				ref, refOK := tt.Find("Select ref")
 				checkbox, checkOK := tt.Find("New worktree")
 				if !refOK || !checkOK || ref.X+ref.W > checkbox.X || checkbox.X+checkbox.W > float32(width) {
@@ -260,7 +260,7 @@ func TestComposerFooterRefPickerThirdRowIsMouseReachableAt900x600(t *testing.T) 
 	if !ok || third.W <= 0 || third.H <= 0 {
 		t.Fatalf("third branch is not mouse reachable at 900x600: rect=%+v texts=%v", third, tt.Texts())
 	}
-	tt.ClickAt(third.X+third.W/2, third.Y+third.H/2)
+	tt.ClickAt(ui.Point{X: third.X + third.W/2, Y: third.Y + third.H/2})
 	if !a.footerGit.RefOpen || a.footerGit.SwitchError == "" || a.state.Projects[0].Branch != "main" {
 		t.Fatalf("failed third-row switch lost recovery state: %+v project=%q", a.footerGit, a.state.Projects[0].Branch)
 	}
@@ -746,7 +746,7 @@ func TestComposerFooterRemovedWorktreeUpdatesAfterNewTask(t *testing.T) {
 					a.palette = design.Palette("gcode-dark", dark)
 					c.SetTheme(a.palette.UI())
 					ui.Row().Style(style.Width(style.Fill)).Children(func() { a.composerFooterGit() })
-				}, width, 200)
+				}, float32(width), 200)
 				tt.Frame()
 				if !tt.HasText("Worktree removed") || !tt.HasText("topic/old") {
 					t.Fatal("removed worktree lost its historical branch or marker")

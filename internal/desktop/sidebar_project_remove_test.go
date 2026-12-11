@@ -20,14 +20,14 @@ func TestSidebarRemoveProjectKeepsChatsAndDraft(t *testing.T) {
 			a.newProjectConversation(project.ID)
 			a.draft = "Keep this draft"
 			sessions := len(a.state.Sessions)
-			tt := ui.NewTester(a.View, tc.width, tc.height)
+			tt := ui.NewTester(a.View, float32(tc.width), float32(tc.height))
 			open := func() {
 				t.Helper()
 				row, ok := tt.Find(project.Name)
 				if !ok {
 					t.Fatal("project row missing")
 				}
-				tt.Move(row.X+row.W/2, row.Y+row.H/2)
+				tt.MoveTo(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 				if err := tt.Click("Project actions"); err != nil {
 					t.Fatal(err)
 				}
@@ -64,7 +64,7 @@ func TestSidebarProjectRename(t *testing.T) {
 	if !ok {
 		t.Fatal("project row missing")
 	}
-	tt.Move(row.X+row.W/2, row.Y+row.H/2)
+	tt.MoveTo(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 	if err := tt.Click("Project actions"); err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestSidebarRemoteProjectHidesFolderAction(t *testing.T) {
 	if !ok {
 		t.Fatal("project row missing")
 	}
-	tt.Move(row.X+row.W/2, row.Y+row.H/2)
+	tt.MoveTo(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 	if err := tt.Click("Project actions"); err != nil {
 		t.Fatal(err)
 	}

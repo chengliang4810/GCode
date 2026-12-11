@@ -38,7 +38,7 @@ func TestEditorModalsDismissScrollAndKeepActionsVisible(t *testing.T) {
 						}
 						app.palette = design.Palette(theme, dark)
 						page.open(app)
-						tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); page.draw(app) }, size.w, size.h)
+						tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); page.draw(app) }, float32(size.w), float32(size.h))
 						tt.SetLocale(language)
 						modal, ok := tt.AccessByRole(ui.RoleDialog, app.t(page.title))
 						if !ok {
@@ -55,7 +55,7 @@ func TestEditorModalsDismissScrollAndKeepActionsVisible(t *testing.T) {
 						}
 						// Scroll long content; footer actions stay visible in the same place.
 						save, _ := tt.Find(app.t("Save"))
-						tt.Scroll(modal.Bounds.X+modal.Bounds.W/2, modal.Bounds.Y+modal.Bounds.H/2, 0, 10000)
+						tt.Scroll(ui.Point{X: modal.Bounds.X + modal.Bounds.W/2, Y: modal.Bounds.Y + modal.Bounds.H/2}, 0, 10000)
 						tt.Frame()
 						after, _ := tt.Find(app.t("Save"))
 						if save != after {
@@ -83,7 +83,7 @@ func TestEditorModalsDismissScrollAndKeepActionsVisible(t *testing.T) {
 						}
 						page.open(app)
 						tt.Frame()
-						tt.ClickAt(4, 4)
+						tt.ClickAt(ui.Point{X: 4, Y: 4})
 						tt.Frame()
 						if page.isOpen(app) {
 							t.Fatal("backdrop did not dismiss editor")
@@ -112,7 +112,7 @@ func TestEditorModalCannotDismissOrResubmitDuringSave(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	tt.ClickAt(4, 4)
+	tt.ClickAt(ui.Point{X: 4, Y: 4})
 	tt.Frame()
 	if !app.capabilityUI.mcpOpen || app.capabilityUI.mcpEnv != `{"TOKEN":"retained-private-value"}` {
 		t.Fatal("pending save discarded draft")
@@ -144,7 +144,7 @@ func TestEditorModalKeepsSaveErrorsVisibleAfterFormScroll(t *testing.T) {
 	if !ok {
 		t.Fatal("missing command editor")
 	}
-	tt.Scroll(modal.Bounds.X+modal.Bounds.W/2, modal.Bounds.Y+modal.Bounds.H/2, 0, 10000)
+	tt.Scroll(ui.Point{X: modal.Bounds.X + modal.Bounds.W/2, Y: modal.Bounds.Y + modal.Bounds.H/2}, 0, 10000)
 	if err := tt.Click("Save"); err != nil {
 		t.Fatal(err)
 	}

@@ -76,7 +76,7 @@ func TestTranscriptMarkdownImageOpensOriginal(t *testing.T) {
 			if len(service.downloads) != 1 || hasMedia(service.downloads[0]) {
 				t.Fatalf("full media cache was populated before activation: %v", service.downloads)
 			}
-			view.ClickAt(image.Bounds.X+image.Bounds.W/2, image.Bounds.Y+image.Bounds.H/2)
+			view.ClickAt(ui.Point{X: image.Bounds.X + image.Bounds.W/2, Y: image.Bounds.Y + image.Bounds.H/2})
 			if !a.imageOpen || a.imageRef != service.downloads[0] || !hasMedia(a.imageRef) || hasMediaError(a.imageRef) {
 				t.Fatalf("click did not open the decoded original: open=%v, ref=%q", a.imageOpen, a.imageRef)
 			}

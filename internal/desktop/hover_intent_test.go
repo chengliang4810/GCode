@@ -15,12 +15,12 @@ func TestHoverCardWaitsForIntent(t *testing.T) {
 	if !ok {
 		t.Fatal("row not found")
 	}
-	tt.Move(row.X+row.W/2, row.Y+row.H/2)
+	tt.MoveTo(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 	tt.Frame()
 	if _, shown := tt.Find("fieldnotes/fix-authentication-redirects"); shown {
 		t.Fatal("hovering for one frame already opened the card")
 	}
-	tt.Move(row.X+row.W/2, row.Y+row.H/2)
+	tt.MoveTo(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 	tt.Advance(200_000_000)
 	tt.Frame()
 	if _, shown := tt.Find("fieldnotes/fix-authentication-redirects"); shown {

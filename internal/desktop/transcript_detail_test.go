@@ -40,7 +40,7 @@ func TestTaskOutputDetailShowsTaskAndOutputInsteadOfJSON(t *testing.T) {
 						ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24)).Children(func() {
 							a.activityItem("task-row", block, false, false, func() activityRowMotion { return activityRowMotion{settled: true} })
 						})
-					}, width, 400)
+					}, float32(width), 400)
 					tt.SetLocale(language)
 					label, status, exit := "Read task output", "Task status: Completed", "Exit code: 0"
 					if language == "zh-CN" {
@@ -239,7 +239,7 @@ func TestTranscriptDetailsScrollCompleteContentWithinTwentyFourLines(t *testing.
 				t.Fatal("focused detail cannot reach its end with the keyboard")
 			}
 			tt.Key(0, ui.KeyHome)
-			tt.Scroll(viewport.X+20, viewport.Y+20, 0, 10000)
+			tt.Scroll(ui.Point{X: viewport.X + 20, Y: viewport.Y + 20}, 0, 10000)
 			if !tt.HasText("record 099") {
 				t.Fatalf("end of detail is inaccessible: %v", tt.Texts())
 			}
@@ -317,7 +317,7 @@ func TestTranscriptDetailViewportAdaptsToThemeWidthAndFont(t *testing.T) {
 							c := ui.Current()
 							c.SetTheme(a.palette.UI())
 							ui.Column().Style(s.Width(s.Fill)).Children(func() { a.activityDetail(block, false) })
-						}, width, 900)
+						}, float32(width), 900)
 						rect, ok := tt.Find("Activity detail")
 						if !ok || rect.H != float32(min(count, 24))*size*1.5 {
 							t.Fatalf("detail height ignores content/font: %+v", rect)
@@ -361,7 +361,7 @@ func TestTranscriptDiffUsesOneBoundedScrollingViewport(t *testing.T) {
 	}
 	before, _ := tt.Find("Below diff")
 	pixels := append([]byte(nil), tt.Image().Pix...)
-	tt.Scroll(viewport.X+20, viewport.Y+viewport.H/2, 0, 10000)
+	tt.Scroll(ui.Point{X: viewport.X + 20, Y: viewport.Y + viewport.H/2}, 0, 10000)
 	after, _ := tt.Find("Below diff")
 	if bytes.Equal(pixels, tt.Image().Pix) {
 		t.Fatal("diff cannot scroll to hidden content")
@@ -412,7 +412,7 @@ func TestActivityDiffFillsViewportWidth(t *testing.T) {
 					ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 						a.activityItem("edit-row", block, false, false, func() activityRowMotion { return activityRowMotion{settled: true} })
 					})
-				}, width, 400)
+				}, float32(width), 400)
 				if err := tt.Click("Edit"); err != nil {
 					t.Fatal(err)
 				}
@@ -431,7 +431,7 @@ func TestActivityDiffFillsViewportWidth(t *testing.T) {
 				block.Tool.Diff.NewContent = "new " + strings.Repeat("wide content ", 200) + "\n"
 				tt.Frame()
 				pixels := append([]byte(nil), tt.Image().Pix...)
-				tt.Scroll(viewport.X+viewport.W/2, viewport.Y+viewport.H/2, 500, 0)
+				tt.Scroll(ui.Point{X: viewport.X + viewport.W/2, Y: viewport.Y + viewport.H/2}, 500, 0)
 				if bytes.Equal(pixels, tt.Image().Pix) {
 					t.Fatal("long diff lines cannot scroll horizontally")
 				}

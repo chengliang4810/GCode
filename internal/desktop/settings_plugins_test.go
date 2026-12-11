@@ -91,7 +91,7 @@ func TestPluginIssueShowsHookFieldAndTranslatesWithoutReload(t *testing.T) {
 					c := ui.Current()
 					c.SetTheme(app.palette.UI())
 					ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { app.pluginDetails(nil, issues) })
-				}, width, 400)
+				}, float32(width), 400)
 				tt.SetLocale(app.state.Settings.General.Language)
 				if !tt.HasText("hooks: SessionStart.powershell: Unrecognized hook field; retained but ignored during execution.") ||
 					!tt.HasText("settings: unknownSetting: setting is not allowed for plugins") {
@@ -246,7 +246,7 @@ func TestPluginMarketplaceRefreshAllToolbar(t *testing.T) {
 					c := ui.Current()
 					c.SetTheme(app.palette.UI())
 					app.settingsView()
-				}, width, 900)
+				}, float32(width), 900)
 				tt.SetLocale(app.state.Settings.General.Language)
 				refresh, ok := tt.Find("Refresh all marketplace sources")
 				manage, found := tt.Find("Manage marketplace sources")
@@ -376,7 +376,7 @@ func TestPluginSettingsPaginationThemesAndNarrowWindows(t *testing.T) {
 				c := ui.Current()
 				c.SetTheme(app.palette.UI())
 				app.settingsView()
-			}, test.width, 1100)
+			}, float32(test.width), 1100)
 			tt.SetLocale(test.language)
 			for _, label := range []string{test.next, test.previous} {
 				r, ok := tt.Find(label)
@@ -584,7 +584,7 @@ func TestPluginSettingsThemesNarrowAndOperationState(t *testing.T) {
 				{ID: "running", Kind: "plugins.source.refresh", TargetID: "official", State: "running"},
 				{ID: "failed", Kind: "plugins.install", TargetID: "fixture", State: "failed", Error: "fixture install error"},
 			}
-			tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.settingsView() }, test.width, 1100)
+			tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.settingsView() }, float32(test.width), 1100)
 			for _, label := range []string{"Settings page viewport", "Settings page content", "Settings page heading: Plugins", "Browse plugin marketplace"} {
 				if _, ok := tt.Find(label); !ok {
 					t.Fatalf("missing shared page/control %q", label)

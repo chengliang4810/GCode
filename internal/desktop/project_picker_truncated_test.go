@@ -42,7 +42,7 @@ func TestProjectPickerTruncatedStatus(t *testing.T) {
 				a.service = service
 				a.openNewProject()
 				a.chooseProjectDevice("local")
-				tt := ui.NewTester(a.View, width, 880)
+				tt := ui.NewTester(a.View, float32(width), 880)
 				if !tt.HasText("Partial list") {
 					t.Fatal("truncated locations were silently presented as complete")
 				}

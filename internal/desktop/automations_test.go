@@ -81,7 +81,7 @@ func TestAutomationSettingsInvalidDraftAndRender(t *testing.T) {
 				}
 				app.palette = design.Palette(theme, dark)
 				app.editAutomation(nil)
-				tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.automationPage() }, width, 1000)
+				tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.automationPage() }, float32(width), 1000)
 				if err := tt.Click("Save"); err != nil {
 					t.Fatal(err)
 				}
@@ -121,7 +121,7 @@ func TestAutomationsSidebarEntryAndIndependentPage(t *testing.T) {
 					}
 					app.navigate("chat/chat-0")
 					app.draft = "保留原对话的草稿"
-					tt := ui.NewTester(app.View, width, 880)
+					tt := ui.NewTester(app.View, float32(width), 880)
 					create, ok := tt.Find(app.t("New conversation"))
 					if !ok {
 						t.Fatal("new conversation entry missing")
@@ -190,7 +190,7 @@ func TestAutomationMasterDetailLayout(t *testing.T) {
 					{ID: "weekly", Name: "Weekly summary", Prompt: "Summarize the week's work.", Mode: "manual", Enabled: false, ModelID: "configured/model"},
 				}
 				app.state.AutomationRuns = []contracts.AutomationRun{{ID: "latest", AutomationID: "daily", Status: "completed", StartedAt: now.Add(-time.Hour), FinishedAt: now.Add(-time.Hour + 65*time.Second)}}
-				tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.automationPage() }, width, 780)
+				tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.automationPage() }, float32(width), 780)
 				if !tt.HasText("Recent runs") || !tt.HasText("1m 05s") {
 					t.Fatalf("missing detail: %v", tt.Texts())
 				}

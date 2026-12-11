@@ -142,7 +142,7 @@ func TestSidebarHoverStaysInsideConversationRow(t *testing.T) {
 			}
 			x, y := int(row.X)-2, int(row.Y+row.H/2)
 			before := tt.Image().RGBAAt(x, y)
-			tt.Move(row.X+row.W/2, row.Y+row.H/2)
+			tt.MoveTo(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 			tt.Frame()
 			if after := tt.Image().RGBAAt(x, y); after != before {
 				t.Fatalf("hover painted outside the shared row: before=%v after=%v", before, after)
@@ -245,7 +245,7 @@ func TestSidebarProjectHeaderScrollsWithConversations(t *testing.T) {
 				t.Fatal("first conversation missing before scroll")
 			}
 			delta := header.Y + header.H/2 - (list.Y + list.H)
-			tt.Scroll(first.X+20, first.Y+5, 0, delta)
+			tt.Scroll(ui.Point{X: first.X + 20, Y: first.Y + 5}, 0, delta)
 			tt.Frame()
 			after, ok := tt.Find(title)
 			if !ok || after.Y >= first.Y {

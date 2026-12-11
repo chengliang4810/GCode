@@ -71,7 +71,7 @@ func TestVirtualRouteCardsWrapAndRemainVisibleAcrossThemes(t *testing.T) {
 				c := ui.Current()
 				c.SetTheme(app.palette.UI())
 				app.virtualRouteSettings()
-			}, tc.width, 720)
+			}, float32(tc.width), 720)
 			cards := make([]ui.Rect, 0, len(builtinVirtualRouteIDs))
 			for _, id := range builtinVirtualRouteIDs {
 				rect, ok := tt.Find(id)

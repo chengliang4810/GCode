@@ -54,7 +54,7 @@ func TestWorkingTrailerStaysBelowUserUntilReplyHasContent(t *testing.T) {
 					Blocks: []contracts.Block{{ID: "prompt", Kind: "text", Text: prompt}}}
 				reply := contracts.Message{ID: "reply", SessionID: session, Role: "assistant", Streaming: true}
 				a.state.Messages[session] = []contracts.Message{user}
-				tt := ui.NewTester(a.View, width, 600)
+				tt := ui.NewTester(a.View, float32(width), 600)
 				gap := func() float32 {
 					t.Helper()
 					message, foundMessage := tt.Find(prompt)

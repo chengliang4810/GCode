@@ -58,9 +58,9 @@ func TestTranscriptTableVirtualRowsKeepHeightAndSelection(t *testing.T) {
 	if !ok {
 		t.Fatal("selection end missing")
 	}
-	tt.Press(first.X+1, first.Y+first.H/2)
-	tt.Move(last.X+last.W-13, last.Y+last.H/2)
-	tt.Release(last.X+last.W-13, last.Y+last.H/2)
+	tt.Press(ui.Point{X: first.X + 1, Y: first.Y + first.H/2}, 0)
+	tt.MoveTo(ui.Point{X: last.X + last.W - 13, Y: last.Y + last.H/2})
+	tt.Release(ui.Point{X: last.X + last.W - 13, Y: last.Y + last.H/2})
 	tt.Key(ui.Cmd, ui.KeyC)
 	selection := tt.Clipboard()
 	if !strings.Contains(selection, "Row 0001") {
@@ -97,7 +97,7 @@ func TestTranscriptTableVirtualRowsKeepHeightAndSelection(t *testing.T) {
 		t.Fatalf("zoom did not remeasure/virtualize: ready=%t built=%d", rows.ready, rows.built)
 	}
 	width = 90
-	tt.SetSize(200, 300)
+	tt.Resize(200, 300)
 	tt.Frame()
 	if !rows.ready || rows.built > 30 {
 		t.Fatal("narrow resize did not settle")

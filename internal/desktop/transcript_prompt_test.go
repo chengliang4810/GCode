@@ -33,7 +33,7 @@ func TestTranscriptSessionLinkNavigatesToReferencedSession(t *testing.T) {
 	if !ok {
 		t.Fatalf("session reference is not visible: %v", tt.Texts())
 	}
-	tt.ClickAt(bounds.X+48, bounds.Y+bounds.H/2)
+	tt.ClickAt(ui.Point{X: bounds.X + 48, Y: bounds.Y + bounds.H/2})
 	if a.sessionID != target {
 		t.Fatalf("link selected %q, want %q", a.sessionID, target)
 	}
@@ -56,7 +56,7 @@ func TestTranscriptInlineObjectsCopySource(t *testing.T) {
 			if !ok {
 				t.Fatalf("inline paragraph is missing: %v", tt.Texts())
 			}
-			tt.ClickAt(row.X+2, row.Y+row.H/2)
+			tt.ClickAt(ui.Point{X: row.X + 2, Y: row.Y + row.H/2})
 			tt.Key(ui.Cmd, ui.KeyA)
 			tt.Key(ui.Cmd, ui.KeyC)
 			if !strings.HasPrefix(tt.Clipboard(), scene.plain) || strings.ContainsAny(tt.Clipboard(), "\ufffc\u2060") {
@@ -208,11 +208,11 @@ func TestPromptMarkdownDrawObjectsPaintNonInteractiveReferenceIcons(t *testing.T
 			if ink == 0 {
 				t.Fatalf("reference icon before %q did not paint pixels", reference.Label)
 			}
-			tt.Move(r.X+r.W/2, r.Y+r.H/2)
+			tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 			if tt.Cursor() == s.CursorPointer {
 				t.Fatalf("reference %q became a pointer link", reference.Label)
 			}
-			tt.ClickAt(r.X+5, r.Y+r.H/2)
+			tt.ClickAt(ui.Point{X: r.X + 5, Y: r.Y + r.H/2})
 			if len(tt.OpenedURLs()) != 0 {
 				t.Fatalf("clicking a reference opened URLs: %v", tt.OpenedURLs())
 			}

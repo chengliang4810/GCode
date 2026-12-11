@@ -28,7 +28,7 @@ func TestPerformanceSettingsUsesSharedControlsAcrossThemesAndSizes(t *testing.T)
 						theme.FontSize = size
 						c.SetTheme(theme)
 						ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.performanceSettings() })
-					}, width, 600)
+					}, float32(width), 600)
 					tt.SetLocale(i18n.Chinese)
 					for _, label := range []string{"Open logs folder", "Capture performance (15s)"} {
 						info, ok := tt.AccessByRole(ui.RoleButton, a.t(label))

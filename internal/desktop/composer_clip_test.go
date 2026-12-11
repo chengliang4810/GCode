@@ -35,7 +35,7 @@ func TestComposerLongDraftPaintClipped(t *testing.T) {
 							})
 						})
 						input = a.composer.bounds
-					}, int(width)+60, 500)
+					}, float32(int(width)+60), 500)
 					tt.Advance(time.Second)
 					tt.Frame()
 					if input.H != 260 {

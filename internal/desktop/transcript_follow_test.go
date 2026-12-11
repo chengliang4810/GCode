@@ -78,7 +78,7 @@ func TestTranscriptStreamingKeepsHistoryAnchor(t *testing.T) {
 					c := ui.Current()
 					c.SetTheme(a.palette.UI())
 					a.View()
-				}, width, 720)
+				}, float32(width), 720)
 				tt.Frame()
 				a.messages.jump(13*15, s.Start, false)
 				tt.Frame()

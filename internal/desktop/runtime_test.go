@@ -290,7 +290,7 @@ func TestRealCoreSettingsAndTypedMessageProjection(t *testing.T) {
 		t.Fatal("settings page viewport is missing")
 	}
 	if browse, ok := tt.Find("Browse…"); ok && browse.Y+browse.H > viewport.Y+viewport.H {
-		tt.Scroll(viewport.X+viewport.W/2, viewport.Y+viewport.H/2, 0, browse.Y+browse.H-(viewport.Y+viewport.H)+16)
+		tt.Scroll(ui.Point{X: viewport.X + viewport.W/2, Y: viewport.Y + viewport.H/2}, 0, browse.Y+browse.H-(viewport.Y+viewport.H)+16)
 		tt.Frame()
 	}
 	// The directory field commits when it loses focus. Find returns the row's
@@ -299,7 +299,7 @@ func TestRealCoreSettingsAndTypedMessageProjection(t *testing.T) {
 	if !ok {
 		t.Fatal("data directory field is missing")
 	}
-	tt.ClickAt(row.X+row.W/2, row.Y+row.H+20)
+	tt.ClickAt(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H + 20})
 	tt.Frame()
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type(target)

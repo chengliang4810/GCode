@@ -298,7 +298,7 @@ func TestConversationMetricsFooterThemesAndNarrowWidth(t *testing.T) {
 					}
 					a.conversationMetricsView("metrics")
 				})
-			}, width, 700)
+			}, float32(width), 700)
 			tt.Advance(time.Second)
 			timing, timingOK := tt.Find("Time taken 1s")
 			usage, usageOK := tt.Find("Turn usage: Usage 120 Token")
@@ -312,7 +312,7 @@ func TestConversationMetricsFooterThemesAndNarrowWidth(t *testing.T) {
 			if err := tt.Click("Copy message"); err != nil || tt.Clipboard() != "copy only this reply" {
 				t.Fatalf("copy action copied accounting or broke: %q %v", tt.Clipboard(), err)
 			}
-			tt.Move(usage.X+usage.W/2, usage.Y+usage.H/2)
+			tt.MoveTo(ui.Point{X: usage.X + usage.W/2, Y: usage.Y + usage.H/2})
 			tt.Advance(time.Second)
 			if !tt.HasText("Custom provider") || !tt.HasText("family/model") || !tt.HasText("50.0%") {
 				t.Fatalf("full reply panel missing fields: %v", tt.Texts())
@@ -323,7 +323,7 @@ func TestConversationMetricsFooterThemesAndNarrowWidth(t *testing.T) {
 			if panel, ok := tt.Find("Turn usage"); !ok || panel.X < 0 || panel.X+panel.W > float32(width+1) {
 				t.Fatalf("panel outside narrow pane: %+v", panel)
 			} else {
-				tt.Move(panel.X+2, panel.Y+2)
+				tt.MoveTo(ui.Point{X: panel.X + 2, Y: panel.Y + 2})
 				tt.Advance(time.Second)
 				if !tt.HasText("Custom provider") || !tt.HasText("family/model") {
 					t.Fatal("moving into the usage panel closed it")
@@ -333,7 +333,7 @@ func TestConversationMetricsFooterThemesAndNarrowWidth(t *testing.T) {
 			if _, ok := tt.Find("Turn usage"); ok {
 				t.Fatalf("Escape left usage panel open: %v", tt.Texts())
 			}
-			tt.Move(float32(width-1), 699)
+			tt.MoveTo(ui.Point{X: float32(width - 1), Y: 699})
 			tt.Advance(time.Second)
 			showReply = false
 			tt.Frame()
@@ -342,7 +342,7 @@ func TestConversationMetricsFooterThemesAndNarrowWidth(t *testing.T) {
 			if !timeOK || !usageOK || conversationTime.X+conversationTime.W > conversationUsage.X {
 				t.Fatalf("composer footer must show time before usage: time=%+v usage=%+v", conversationTime, conversationUsage)
 			}
-			tt.Move(conversationTime.X+conversationTime.W/2, conversationTime.Y+conversationTime.H/2)
+			tt.MoveTo(ui.Point{X: conversationTime.X + conversationTime.W/2, Y: conversationTime.Y + conversationTime.H/2})
 			tt.Advance(time.Second)
 			if !tt.HasText("Time taken") || !tt.HasText("Output speed") || !tt.HasText("1s") || !tt.HasText("1 rounds 1 steps") {
 				t.Fatalf("time panel did not open at %+v (width %d): %v", conversationTime, width, tt.Texts())
@@ -352,7 +352,7 @@ func TestConversationMetricsFooterThemesAndNarrowWidth(t *testing.T) {
 					t.Fatalf("time panel still shows %q", removed)
 				}
 			}
-			tt.Move(float32(width-1), 699)
+			tt.MoveTo(ui.Point{X: float32(width - 1), Y: 699})
 			tt.Advance(time.Second)
 			if tt.HasText("Output speed") {
 				t.Fatal("leaving the trigger and panel did not close the time panel")
@@ -421,7 +421,7 @@ func TestSubagentFooterWrapAndStop(t *testing.T) {
 				c := ui.Current()
 				c.SetTheme(a.palette.UI())
 				a.subagentTranscriptFooter(child)
-			}, width, 240)
+			}, float32(width), 240)
 			modelLabel := child.ModelID + " " + a.t(child.ReasoningLevel)
 			model, modelOK := tt.Find(modelLabel)
 			timing, timingOK := tt.Find("Time taken 1s")

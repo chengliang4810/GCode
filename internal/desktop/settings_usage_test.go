@@ -41,7 +41,7 @@ func TestSettingsUsageThemesAndNarrowWindows(t *testing.T) {
 				}}, app.state.Messages, now)}
 				app.route = "settings"
 				app.selectSettingsSection("Usage statistics")
-				tt := ui.NewTester(app.View, width, 1400)
+				tt := ui.NewTester(app.View, float32(width), 1400)
 				for _, label := range []string{"Settings page viewport", "Settings page content", "Application usage", "Token activity", "Model usage", "2天 03小时 04分 05秒"} {
 					bounds, exists := tt.Find(app.t(label))
 					if !exists || bounds.X < 0 || bounds.X+bounds.W > float32(width)+1 {

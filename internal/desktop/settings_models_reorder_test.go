@@ -73,9 +73,9 @@ func TestModelSettingsDragReordersProvidersAndModels(t *testing.T) {
 				if after {
 					y = to.Y + to.H - 2
 				}
-				tt.Press(from.X+from.W/2, from.Y+from.H/2)
-				tt.Move(from.X+from.W/2+6, from.Y+from.H/2)
-				tt.Move(x, y)
+				tt.Press(ui.Point{X: from.X + from.W/2, Y: from.Y + from.H/2}, 0)
+				tt.MoveTo(ui.Point{X: from.X + from.W/2 + 6, Y: from.Y + from.H/2})
+				tt.MoveTo(ui.Point{X: x, Y: y})
 				tt.Image() // Render the actual drag preview and insertion indicator.
 				moving, _ := core.Snapshot(context.Background())
 				if !reflect.DeepEqual(before.CustomProviders, moving.CustomProviders) {
@@ -84,7 +84,7 @@ func TestModelSettingsDragReordersProvidersAndModels(t *testing.T) {
 				if cancel {
 					tt.Key(0, ui.KeyEscape)
 				}
-				tt.Release(x, y)
+				tt.Release(ui.Point{X: x, Y: y})
 			}
 			drag("Provider row a", "Provider row c", true, false)
 			assertOrder([]string{"b", "c", "a"}, []string{"first", "second", "third"})
@@ -125,9 +125,9 @@ func TestModelSettingsReorderQueuePreservesDraftAndReportsFailure(t *testing.T) 
 	t.Cleanup(func() { app.win = nil })
 	from, _ := tt.Find("Model row first")
 	to, _ := tt.Find("Model row second")
-	tt.Press(from.X+from.W/2, from.Y+from.H/2)
-	tt.Move(to.X+to.W/2, to.Y+to.H-2)
-	tt.Release(to.X+to.W/2, to.Y+to.H-2)
+	tt.Press(ui.Point{X: from.X + from.W/2, Y: from.Y + from.H/2}, 0)
+	tt.MoveTo(ui.Point{X: to.X + to.W/2, Y: to.Y + to.H - 2})
+	tt.Release(ui.Point{X: to.X + to.W/2, Y: to.Y + to.H - 2})
 	if !app.modelSettingsBusy() {
 		t.Fatal("reorder did not enter pending state")
 	}
@@ -158,9 +158,9 @@ func TestModelSettingsReorderQueuePreservesDraftAndReportsFailure(t *testing.T) 
 	// model order rather than restoring the pre-drag snapshot.
 	from, _ = tt.Find("Model row first")
 	to, _ = tt.Find("Model row second")
-	tt.Press(from.X+from.W/2, from.Y+from.H/2)
-	tt.Move(to.X+to.W/2, to.Y+to.H-2)
-	tt.Release(to.X+to.W/2, to.Y+to.H-2)
+	tt.Press(ui.Point{X: from.X + from.W/2, Y: from.Y + from.H/2}, 0)
+	tt.MoveTo(ui.Point{X: to.X + to.W/2, Y: to.Y + to.H - 2})
+	tt.Release(ui.Point{X: to.X + to.W/2, Y: to.Y + to.H - 2})
 	complete := func(command contracts.Command) {
 		t.Helper()
 		err := core.Execute(context.Background(), command)

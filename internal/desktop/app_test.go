@@ -144,7 +144,7 @@ func TestComposerAndPanelAtSizes(t *testing.T) {
 		a.selectSession("chat-0")
 		a.right = true
 		a.workspace.OpenSurface("changes")
-		tt := ui.NewTester(a.View, size[0], size[1])
+		tt := ui.NewTester(a.View, float32(size[0]), float32(size[1]))
 		box, ok := tt.Find("Message")
 		if !ok {
 			t.Fatal("composer missing")

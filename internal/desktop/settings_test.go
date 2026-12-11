@@ -75,7 +75,7 @@ func TestSettingsPagesRenderWithoutVoiceOrHorizontalOverflow(t *testing.T) {
 					t.Fatalf("horizontal overflow for %q: %+v", text, r)
 				}
 			}
-			tt.SetSize(1320, 880)
+			tt.Resize(1320, 880)
 			tt.Frame()
 			if !tt.HasText(section) {
 				t.Fatal("page missing after resize")
@@ -109,7 +109,7 @@ func TestSettingsTogglePersistsThroughBackend(t *testing.T) {
 	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.settingsView() }, 900, 600)
 	before := app.state.Settings.General.CompactMode
 	tt.Frame()
-	tt.Scroll(700, 400, 0, 240)
+	tt.Scroll(ui.Point{X: 700, Y: 400}, 0, 240)
 	tt.Frame()
 	if err := tt.Click("Toggle Compact mode"); err != nil {
 		t.Fatal(err)
@@ -194,7 +194,7 @@ func TestAppearanceAccentArrowsSelectAndPersistColor(t *testing.T) {
 	if !ok || !choice.Checked {
 		t.Fatalf("theme default is not checked: %+v", choice)
 	}
-	tt.ClickAt(choice.Bounds.X+choice.Bounds.W/2, choice.Bounds.Y+choice.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: choice.Bounds.X + choice.Bounds.W/2, Y: choice.Bounds.Y + choice.Bounds.H/2})
 	for range 2 {
 		tt.Key(0, ui.KeyRight)
 	}

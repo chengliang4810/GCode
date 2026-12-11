@@ -51,7 +51,7 @@ func TestGlobalSkillSettingsWithRealCore(t *testing.T) {
 				c := ui.Current()
 				c.SetTheme(app.palette.UI())
 				app.settingsView()
-			}, theme.width, 650)
+			}, float32(theme.width), 650)
 			tt.SetLocale(theme.language)
 			click := func(label string) {
 				t.Helper()
@@ -59,7 +59,7 @@ func TestGlobalSkillSettingsWithRealCore(t *testing.T) {
 				if !ok {
 					t.Fatalf("missing switch %q", label)
 				}
-				tt.ClickAt(target.Bounds.X+target.Bounds.W/2, target.Bounds.Y+target.Bounds.H/2)
+				tt.ClickAt(ui.Point{X: target.Bounds.X + target.Bounds.W/2, Y: target.Bounds.Y + target.Bounds.H/2})
 				tt.Frame()
 				if app.errorText != "" {
 					t.Fatal(app.errorText)
@@ -118,7 +118,7 @@ func TestSkillDetailsAndEditorUseSeparateModalDialogs(t *testing.T) {
 	if app.capabilityUI.skillDialogSelection().Peek() != skillDialogDetails || app.capabilityUI.skillDialogSelection().Peek() == skillDialogEdit || !tt.HasText("Status") || !tt.HasText("SKILL.md") {
 		t.Fatal("list did not open the read-only details dialog")
 	}
-	tt.ClickAt(add.X+add.W/2, add.Y+add.H/2)
+	tt.ClickAt(ui.Point{X: add.X + add.W/2, Y: add.Y + add.H/2})
 	if app.capabilityUI.skillDialogSelection().Peek() == skillDialogEdit {
 		t.Fatal("details modal allowed an underlying add action")
 	}
@@ -177,7 +177,7 @@ func testSkillImportDialog(t *testing.T, dark bool, width int) {
 		c := ui.Current()
 		c.SetTheme(app.palette.UI())
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16), style.Gap(12)).Children(func() { app.skillSettings() })
-	}, width, 800)
+	}, float32(width), 800)
 	if err := tt.Click("Import skill"); err != nil {
 		t.Fatal(err)
 	}

@@ -71,7 +71,7 @@ func TestDataDirectorySettingsPendingRestartKeepsOriginalConversations(t *testin
 					c := ui.Current()
 					c.SetTheme(app.palette.UI())
 					app.dataDirectorySettings()
-				}, int(width), 600)
+				}, float32(int(width)), 600)
 				if !tt.HasText(message) || !tt.HasText("/original-runtime") {
 					t.Fatalf("pending directory did not describe the active root and restart boundary: %v", tt.Texts())
 				}

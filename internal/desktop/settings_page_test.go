@@ -44,7 +44,7 @@ func TestSettingsControlsPageFrameAcrossSections(t *testing.T) {
 			var referenceContent, referenceHeading ui.Rect
 			for _, section := range app.sections() {
 				app.selectSettingsSection(section)
-				tt := ui.NewTester(app.View, test.width, test.height)
+				tt := ui.NewTester(app.View, float32(test.width), float32(test.height))
 				viewport, ok := tt.Find("Settings page viewport")
 				if !ok {
 					t.Fatalf("%s has no shared viewport", section)

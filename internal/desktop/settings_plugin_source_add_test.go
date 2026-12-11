@@ -30,7 +30,7 @@ func TestPluginSourceAddSingleInputDropAndOperationLifecycle(t *testing.T) {
 		t.Fatal("single source input missing")
 	}
 	path := t.TempDir()
-	if !tt.DropFiles(input.X+10, input.Y+10, path) || app.capabilityUI.plugins.source.Source != path {
+	if !tt.DropFiles(ui.Point{X: input.X + 10, Y: input.Y + 10}, path) || app.capabilityUI.plugins.source.Source != path {
 		t.Fatal("dropping a directory did not populate the input")
 	}
 	if err := tt.Click("Marketplace source"); err != nil {
@@ -74,13 +74,13 @@ func TestPluginSourceAddRejectsMultipleAndRemoteFileDrops(t *testing.T) {
 	app.openPluginSourceAdd()
 	tt := pluginUITester(app)
 	input, _ := tt.Find("Marketplace source")
-	if !tt.DropFiles(input.X+10, input.Y+10, "/first", "/second") ||
+	if !tt.DropFiles(ui.Point{X: input.X + 10, Y: input.Y + 10}, "/first", "/second") ||
 		!tt.HasText("Add one marketplace at a time.") || app.capabilityUI.plugins.source.Source != "" {
 		t.Fatal("multiple drops were silently accepted")
 	}
 	app.state.Runtime.Remote = true
 	tt.Frame()
-	if tt.DropFiles(input.X+10, input.Y+10, "/client-only") {
+	if tt.DropFiles(ui.Point{X: input.X + 10, Y: input.Y + 10}, "/client-only") {
 		t.Fatal("remote market accepted a client filesystem drop")
 	}
 	if !tt.HasText("Marketplace paths are on the remote host.") || len(service.commands) != 0 {

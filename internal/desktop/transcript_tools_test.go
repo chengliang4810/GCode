@@ -87,7 +87,7 @@ func TestSemanticToolsRenderReadableActivity(t *testing.T) {
 								a.activityItem(id, contracts.Block{ID: id, Kind: "tool", Tool: &tool}, true, false, func() activityRowMotion { return activityRowMotion{settled: true} })
 							}
 						})
-					}, width, 1400)
+					}, float32(width), 1400)
 					tt.SetLocale(language)
 					for _, test := range cases {
 						label := test.label
@@ -162,7 +162,7 @@ func TestContextToolsRenderReadableActivity(t *testing.T) {
 									false, false, func() activityRowMotion { return activityRowMotion{settled: true} })
 							}
 						})
-					}, width, 600)
+					}, float32(width), 600)
 					tt.SetLocale(language)
 					for _, test := range cases {
 						label := test.english
@@ -262,7 +262,7 @@ func TestInterruptedToolRowLabelsItsState(t *testing.T) {
 					ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 						a.activityItem("interrupted-narrow", block, false, false, func() activityRowMotion { return activityRowMotion{settled: true} })
 					})
-				}, width, 120)
+				}, float32(width), 120)
 				label, ok := tt.Find("Interrupted")
 				if !ok || label.X+label.W > float32(width) || label.H > activityRowHeight+1 {
 					t.Fatalf("interrupted label left the row: %+v width=%d", label, width)
@@ -291,7 +291,7 @@ func TestEditActivityShowsPerCallLineCountsBesidePath(t *testing.T) {
 						ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 							a.activityItem("edit-row", block, false, false, func() activityRowMotion { return activityRowMotion{settled: true} })
 						})
-					}, width, 300)
+					}, float32(width), 300)
 					tt.SetLocale("zh-CN")
 					added, addedOK := tt.Find("+12")
 					deleted, deletedOK := tt.Find("-1")

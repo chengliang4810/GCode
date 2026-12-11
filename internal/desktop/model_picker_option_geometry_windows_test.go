@@ -62,7 +62,7 @@ func TestModelOptionTextTracksVisibleIntegerRowsAtOneX(t *testing.T) {
 					if !rowOK || !valueOK || row.H != height || value != want {
 						t.Fatalf("integer translation/font must use source centered, snapped text boxes: origin=%+v row=%+v value=%+v want=%+v", origin, row, value, want)
 					}
-					if tt.FramePending() {
+					if tt.FrameRequested() {
 						t.Fatal("option geometry should settle without geometry-feedback redraws")
 					}
 				}

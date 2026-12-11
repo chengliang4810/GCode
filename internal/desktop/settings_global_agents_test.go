@@ -41,7 +41,7 @@ func TestGlobalAgentSettingsWithRealCore(t *testing.T) {
 		if !ok || node.Disabled || node.Bounds.W <= 0 || node.Bounds.H <= 0 {
 			t.Fatalf("switch %q is not available: %+v", label, node)
 		}
-		tt.ClickAt(node.Bounds.X+node.Bounds.W/2, node.Bounds.Y+node.Bounds.H/2)
+		tt.ClickAt(ui.Point{X: node.Bounds.X + node.Bounds.W/2, Y: node.Bounds.Y + node.Bounds.H/2})
 	}
 	state := func() contracts.GlobalResourceState {
 		t.Helper()

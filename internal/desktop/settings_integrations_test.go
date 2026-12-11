@@ -28,7 +28,7 @@ func integrationClick(t *testing.T, tt *ui.Tester, label string) {
 			}
 			return
 		}
-		tt.Scroll(1150, 700, 0, 160)
+		tt.Scroll(ui.Point{X: 1150, Y: 700}, 0, 160)
 	}
 	t.Fatalf("unable to reveal %q", label)
 }

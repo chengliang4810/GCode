@@ -264,10 +264,10 @@ func TestSidebarGroupedDragReordersMembers(t *testing.T) {
 	tt := ui.NewTester(a.View, 1320, 880)
 	first, _ := tt.Find(sessions[2].Title)
 	second, _ := tt.Find(sessions[3].Title)
-	tt.Press(second.X+80, second.Y+second.H/2)
-	tt.Move(second.X+90, second.Y+second.H/2)
-	tt.Move(first.X+80, first.Y+3)
-	tt.Release(first.X+80, first.Y+3)
+	tt.Press(ui.Point{X: second.X + 80, Y: second.Y + second.H/2}, 0)
+	tt.MoveTo(ui.Point{X: second.X + 90, Y: second.Y + second.H/2})
+	tt.MoveTo(ui.Point{X: first.X + 80, Y: first.Y + 3})
+	tt.Release(ui.Point{X: first.X + 80, Y: first.Y + 3})
 	snapshot, err := a.service.Snapshot(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -310,10 +310,10 @@ func TestSidebarProjectDragReordersConversations(t *testing.T) {
 			if !ok {
 				t.Fatal("second conversation missing")
 			}
-			tt.Press(bottom.X+80, bottom.Y+bottom.H/2)
-			tt.Move(bottom.X+90, bottom.Y+bottom.H/2)
-			tt.Move(top.X+80, top.Y+3)
-			tt.Release(top.X+80, top.Y+3)
+			tt.Press(ui.Point{X: bottom.X + 80, Y: bottom.Y + bottom.H/2}, 0)
+			tt.MoveTo(ui.Point{X: bottom.X + 90, Y: bottom.Y + bottom.H/2})
+			tt.MoveTo(ui.Point{X: top.X + 80, Y: top.Y + 3})
+			tt.Release(ui.Point{X: top.X + 80, Y: top.Y + 3})
 			var order []string
 			for _, row := range a.sidebarRows() {
 				if row.Group == "project:fieldnotes" && row.Session.ID != "" {

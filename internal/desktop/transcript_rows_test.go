@@ -119,9 +119,9 @@ func TestTranscriptSelectionCopiesAfterItsRowsScrollOut(t *testing.T) {
 	if !ok {
 		t.Fatal("the third block is missing")
 	}
-	tt.Press(first.X+1, first.Y+first.H/2)
-	tt.Move(last.X+last.W-1, last.Y+last.H/2)
-	tt.Release(last.X+last.W-1, last.Y+last.H/2)
+	tt.Press(ui.Point{X: first.X + 1, Y: first.Y + first.H/2}, 0)
+	tt.MoveTo(ui.Point{X: last.X + last.W - 1, Y: last.Y + last.H/2})
+	tt.Release(ui.Point{X: last.X + last.W - 1, Y: last.Y + last.H/2})
 	a.messages.jump(0, 0, true)
 	tt.Frame()
 	if tt.HasText("Paragraph 01 of the reply") {
@@ -156,12 +156,12 @@ func TestTranscriptFooterFollowsTheMessageRows(t *testing.T) {
 	if !ok {
 		t.Fatal("the first block is missing")
 	}
-	tt.Move(first.X+2, first.Y+first.H/2)
+	tt.MoveTo(ui.Point{X: first.X + 2, Y: first.Y + first.H/2})
 	tt.Frame()
 	if !a.transcriptEntryHovered(a.sessionID, "reply") {
 		t.Fatal("hovering the first row did not reach the message's footer")
 	}
-	tt.Move(4, 4)
+	tt.MoveTo(ui.Point{X: 4, Y: 4})
 	tt.Frame()
 	if a.transcriptEntryHovered(a.sessionID, "reply") {
 		t.Fatal("the footer stayed revealed after the pointer left")

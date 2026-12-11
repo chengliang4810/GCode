@@ -78,10 +78,10 @@ func TestModelTriggerOpenAndHoverWash(t *testing.T) {
 			a.setModelMenu(false)
 			tt.Frame()
 			check("closed without pointer", tc.idle)
-			tt.Move(float32(x), float32(y))
+			tt.MoveTo(ui.Point{X: float32(x), Y: float32(y)})
 			tt.Advance(200 * time.Millisecond)
 			check("closed with pointer", tc.wash)
-			tt.Move(800, 40)
+			tt.MoveTo(ui.Point{X: 800, Y: 40})
 			tt.Advance(200 * time.Millisecond)
 			check("pointer left", tc.idle)
 		})
@@ -126,11 +126,11 @@ func TestModelRowsOnlyPaintBackgroundOnPointerHover(t *testing.T) {
 			if got := tt.Image().RGBAAt(x, y); got != idle {
 				t.Fatalf("committed model painted an unhovered row: %v, want %v", got, idle)
 			}
-			tt.Move(float32(x), float32(y))
+			tt.MoveTo(ui.Point{X: float32(x), Y: float32(y)})
 			if got := tt.Image().RGBAAt(x, y); got == idle {
 				t.Fatal("pointer hover did not change the row background")
 			}
-			tt.Move(680, 480)
+			tt.MoveTo(ui.Point{X: 680, Y: 480})
 			if got := tt.Image().RGBAAt(x, y); got != idle {
 				t.Fatalf("pointer departure retained row background: %v, want %v", got, idle)
 			}

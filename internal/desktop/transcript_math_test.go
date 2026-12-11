@@ -35,7 +35,7 @@ func mathMessageTester(t *testing.T, a *App, width int, dark bool) *ui.Tester {
 		c.Root().Style(s.Background(a.palette.Background), s.TextColor(a.palette.Text), s.Font("Geist"))
 		a.prepareTranscriptMarkdown()
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Gap(14)).Children(func() { a.transcriptBlock(message, block) })
-	}, width, 420)
+	}, float32(width), 420)
 }
 
 func TestMathFontChangesActualMessageGlyphsAndSize(t *testing.T) {

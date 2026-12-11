@@ -21,7 +21,7 @@ func TestSidebarSharedLeftRail(t *testing.T) {
 					if dark {
 						a.state.Settings.Appearance.Mode = "dark"
 					}
-					tt := ui.NewTester(a.View, width, 1400)
+					tt := ui.NewTester(a.View, float32(width), 1400)
 					tt.SetTitleBar(ui.TitleBar{Height: 44, Left: 68})
 					s := design.Sidebar()
 					expected := float32(22) - s.RowPaddingX - s.IconSize/2

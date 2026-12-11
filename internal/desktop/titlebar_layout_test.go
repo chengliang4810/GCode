@@ -104,14 +104,14 @@ func TestTitlebarKeepsConversationTitleVisibleWithLongDeviceName(t *testing.T) {
 	if !found || fullTitle.W <= 0 {
 		t.Fatal("unconstrained conversation title missing")
 	}
-	tt.SetSize(900, 600)
+	tt.Resize(900, 600)
 	tt.Frame()
 	name, found := tt.Find(title)
 	host, available := tt.Find("~ @ " + device)
 	if !found || !available || name.W+.5 < fullTitle.W || host.W > 140 || host.W <= 0 || host.X < name.X+name.W {
 		t.Fatalf("conversation title and source device overlap or crowd the title: name=%+v full width=%v device=%+v", name, fullTitle.W, host)
 	}
-	tt.Move(host.X+host.W/2, host.Y+host.H/2)
+	tt.MoveTo(ui.Point{X: host.X + host.W/2, Y: host.Y + host.H/2})
 	tt.Advance(time.Second)
 	if _, ok := tt.AccessByRole(ui.RoleTooltip, device); !ok {
 		t.Fatal("the truncated device name cannot be read in full")

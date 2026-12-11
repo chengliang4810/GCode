@@ -82,7 +82,7 @@ func TestLocalSendShowsBubbleBeforeCoreAccepts(t *testing.T) {
 					if a.draft != "" || len(a.attachments) != 0 || len(a.state.Messages[session]) != before {
 						t.Fatal("send did not clear composer, or changed core state")
 					}
-					tt := ui.NewTester(a.View, width, 880)
+					tt := ui.NewTester(a.View, float32(width), 880)
 					// No elapsed time or service execution: the very first
 					// post-send build must contain the bubble and attachment.
 					if !tt.HasText(command.Send.Text) || !tt.HasText("notes.txt") {

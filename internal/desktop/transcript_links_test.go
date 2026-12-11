@@ -181,7 +181,7 @@ func TestUnresolvedTranscriptFileLinksExplainFailure(t *testing.T) {
 			if !ok {
 				t.Fatal("missing file link")
 			}
-			tt.ClickAt(target.Bounds.X+target.Bounds.W/2, target.Bounds.Y+target.Bounds.H/2)
+			tt.ClickAt(ui.Point{X: target.Bounds.X + target.Bounds.W/2, Y: target.Bounds.Y + target.Bounds.H/2})
 			const wantToast = "无法打开链接。对话里的文件链接不能包含 . 或 .. 路径段。"
 			if a.toast != wantToast || a.toastKind != toastError {
 				t.Fatalf("click feedback = %q", a.toast)
@@ -218,7 +218,7 @@ func TestTranscriptGeneratedFileWithoutProjectHasActions(t *testing.T) {
 			if !ok || !link.Focusable || link.Description != absolute {
 				t.Fatalf("generated file did not expose its accessible link: %+v", link)
 			}
-			tt.RightClickAt(link.Bounds.X+link.Bounds.W/2, link.Bounds.Y+link.Bounds.H/2)
+			tt.RightClickAt(ui.Point{X: link.Bounds.X + link.Bounds.W/2, Y: link.Bounds.Y + link.Bounds.H/2})
 			for _, label := range []string{"Copy path", "Open in default app", "Show in folder"} {
 				found := false
 				for _, item := range tt.Menu() {
@@ -385,9 +385,9 @@ func TestTranscriptFileLabelSelectionCopiesOriginalPath(t *testing.T) {
 			if !ok {
 				t.Fatal("known file label is missing")
 			}
-			tt.Press(file.X+1, file.Y+file.H/2)
-			tt.Move(file.X+file.W-1, file.Y+file.H/2)
-			tt.Release(file.X+file.W-1, file.Y+file.H/2)
+			tt.Press(ui.Point{X: file.X + 1, Y: file.Y + file.H/2}, 0)
+			tt.MoveTo(ui.Point{X: file.X + file.W - 1, Y: file.Y + file.H/2})
+			tt.Release(ui.Point{X: file.X + file.W - 1, Y: file.Y + file.H/2})
 			tt.Key(ui.Cmd, ui.KeyC)
 			if tt.Clipboard() != "/workspace/guide.MARKDOWN" || a.workspace.TabCount() != 0 {
 				t.Fatalf("drag selection opened a file or lost its original path: tabs=%d copied=%q", a.workspace.TabCount(), tt.Clipboard())

@@ -136,7 +136,7 @@ func TestComposerAttachedGoalTodoGeometryAndInteraction(t *testing.T) {
 						a.composerAttachedPanels(session, "main")
 						ui.Column().Key("input-surface").Label("Input surface").Style(s.Width(s.Fill), s.Height(56))
 					})
-				}, width, 600)
+				}, float32(width), 600)
 				tt.Frame()
 				tt.Frame()
 				if tt.HasText("Task 4") || !tt.HasText("Task 5") || !tt.HasText("4/10") {
@@ -253,7 +253,7 @@ func TestAttachedPanelsStayInsideRealComposer(t *testing.T) {
 				tt := ui.NewTester(func() {
 					a.View()
 					surface = a.composerSurface
-				}, width, 600)
+				}, float32(width), 600)
 				tt.Advance(time.Second)
 				tt.Frame()
 				for _, panel := range []struct {

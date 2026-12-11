@@ -47,7 +47,7 @@ func TestComposerGreetingCollapsesDuringSend(t *testing.T) {
 			a.state.Settings.Appearance.ReduceMotion = false
 			a.state.Settings.General.Language = tc.language
 			a.saveSettings()
-			tt := ui.NewTester(a.View, tc.width, 880)
+			tt := ui.NewTester(a.View, float32(tc.width), 880)
 			message := a.t("Message")
 			greeting := a.t(composerGreetingKey(tt.Now().Local().Hour()))
 			if err := tt.Click(message); err != nil {

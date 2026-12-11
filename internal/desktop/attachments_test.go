@@ -263,13 +263,13 @@ func TestNativeFileDropTargetsTheComposer(t *testing.T) {
 	if !ok {
 		t.Fatal("composer not found")
 	}
-	if !tt.DropFiles(message.X+10, message.Y+10, path) {
+	if !tt.DropFiles(ui.Point{X: message.X + 10, Y: message.Y + 10}, path) {
 		t.Fatal("composer rejected native file drop")
 	}
 	if len(a.attachments) != 1 || a.attachments[0].Name != "drop.txt" {
 		t.Fatalf("drop did not reach importer: %#v / %s", a.attachments, a.errorText)
 	}
-	if tt.DropFiles(8, 8, path) {
+	if tt.DropFiles(ui.Point{X: 8, Y: 8}, path) {
 		t.Fatal("titlebar accepted composer file drop")
 	}
 }
@@ -283,7 +283,7 @@ func TestClippedAttachmentNameCanBeReadInFull(t *testing.T) {
 	}
 	tt := ui.NewTester(a.View, 900, 600)
 	message, ok := tt.Find("Message")
-	if !ok || !tt.DropFiles(message.X+10, message.Y+10, path) {
+	if !ok || !tt.DropFiles(ui.Point{X: message.X + 10, Y: message.Y + 10}, path) {
 		t.Fatal("composer did not accept the attachment")
 	}
 	tt.Frame()
@@ -291,7 +291,7 @@ func TestClippedAttachmentNameCanBeReadInFull(t *testing.T) {
 	if !ok || label.W <= 0 {
 		t.Fatal("missing attachment name")
 	}
-	tt.Move(label.X+label.W/2, label.Y+label.H/2)
+	tt.MoveTo(ui.Point{X: label.X + label.W/2, Y: label.Y + label.H/2})
 	tt.Advance(time.Second)
 	if _, ok := tt.AccessByRole(ui.RoleTooltip, name); !ok {
 		t.Fatal("clipped attachment name has no complete-name tooltip")

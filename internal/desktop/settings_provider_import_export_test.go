@@ -253,7 +253,7 @@ func TestProviderImportExportDialogsFitEveryThemeAndWidth(t *testing.T) {
 				c := ui.Current()
 				c.SetTheme(app.palette.UI())
 				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16), s.Gap(12)).Children(func() { app.customProviderSettings() })
-			}, width, 800)
+			}, float32(width), 800)
 			if err := tt.Click(app.t("Import provider")); err != nil {
 				t.Fatal(err)
 			}

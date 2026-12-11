@@ -43,7 +43,7 @@ func transcriptTester(t *testing.T, a *App, message *contracts.Message, width, h
 		c.Root().Style(style.Background(a.palette.Background), style.Font("Geist"), style.FontSize(13), style.TextColor(a.palette.Text))
 		a.md.Theme = &markdown.Theme{Font: "Geist", FontSize: 14, FixedLineHeight: 22}
 		ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24)).Children(func() { a.transcriptMessageForTest(*message) })
-	}, width, height)
+	}, float32(width), float32(height))
 }
 
 func TestTranscriptNativeDisclosureAndFixedTreeGeometry(t *testing.T) {
@@ -138,14 +138,14 @@ func TestTranscriptItemDisclosureAppearsOnHoverWithoutMovingText(t *testing.T) {
 			if count, _ := ink(); count != 0 {
 				t.Fatal("arrow is visible at rest")
 			}
-			tt.Move(row.X+12, row.Y+row.H/2)
+			tt.MoveTo(ui.Point{X: row.X + 12, Y: row.Y + row.H/2})
 			if count, center := ink(); count == 0 || math.Abs(float64(center-(label.Y+label.H/2))) > 1 {
 				t.Fatalf("hover arrow ink=%d center=%v text center=%v", count, center, label.Y+label.H/2)
 			}
 			if moved, _ := tt.Find(command); moved != label {
 				t.Fatalf("hover moved the command: %+v -> %+v", label, moved)
 			}
-			tt.Move(1, 1)
+			tt.MoveTo(ui.Point{X: 1, Y: 1})
 			if count, _ := ink(); count != 0 {
 				t.Fatal("arrow stayed visible after pointer left")
 			}
@@ -181,7 +181,7 @@ func TestTranscriptContentLeftAlignment(t *testing.T) {
 				ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(tc.padding)).Children(func() {
 					a.transcriptMessageForTest(message)
 				})
-			}, tc.width, 900)
+			}, float32(tc.width), 900)
 			body, bodyOK := tt.Find(message.Blocks[len(message.Blocks)-1].Text)
 			title := contracts.SummarizeActivity(message.Blocks[:len(message.Blocks)-1]).Label()
 			if tc.compact {
@@ -293,7 +293,7 @@ func TestTranscriptActivitySummaryTipOnlyWhereTheHeaderHidesCounts(t *testing.T)
 	if !ok {
 		t.Fatalf("missing activity header: %v", tt.Texts())
 	}
-	tt.Move(header.X+40, header.Y+header.H/2)
+	tt.MoveTo(ui.Point{X: header.X + 40, Y: header.Y + header.H/2})
 	tt.Advance(time.Second)
 	if count := countExactLabels(tt.Texts(), summary); count != 1 {
 		t.Fatalf("normal header shows its summary %d times, want only the row: %v", count, tt.Texts())
@@ -312,7 +312,7 @@ func TestTranscriptActivitySummaryTipOnlyWhereTheHeaderHidesCounts(t *testing.T)
 	if countExactLabels(tt.Texts(), summary) != 0 {
 		t.Fatalf("summary tip showed before the pointer rested: %v", tt.Texts())
 	}
-	tt.Move(label.X+label.W/2, label.Y+label.H/2)
+	tt.MoveTo(ui.Point{X: label.X + label.W/2, Y: label.Y + label.H/2})
 	tt.Advance(time.Second)
 	tip, ok := tt.Find(summary)
 	if !ok {
@@ -775,9 +775,9 @@ func TestTranscriptOutputSelectionSpansNativeLines(t *testing.T) {
 	if !ok {
 		t.Fatal("last output not rendered")
 	}
-	tt.Press(first.X, first.Y+first.H/2)
-	tt.Move(last.X+40, last.Y+last.H/2)
-	tt.Release(last.X+40, last.Y+last.H/2)
+	tt.Press(ui.Point{X: first.X, Y: first.Y + first.H/2}, 0)
+	tt.MoveTo(ui.Point{X: last.X + 40, Y: last.Y + last.H/2})
+	tt.Release(ui.Point{X: last.X + 40, Y: last.Y + last.H/2})
 	tt.Key(ui.Cmd, ui.KeyC)
 	if !strings.Contains(tt.Clipboard(), "--- FAIL: TestPanelGeometry") || !strings.Contains(tt.Clipboard(), "sidebar width changed") || !strings.Contains(tt.Clipboard(), "FAIL") {
 		t.Fatalf("multi-line output selection copied %q", tt.Clipboard())
@@ -802,8 +802,8 @@ func TestTranscriptLogicalGeometryAtDesktopScales(t *testing.T) {
 			}
 			// Click the flat row's gutter, away from its independent file
 			// button; the row itself must not open a disclosure.
-			tt.Press(row.X+activityTrunkX, row.Y+row.H/2)
-			tt.Release(row.X+activityTrunkX, row.Y+row.H/2)
+			tt.Press(ui.Point{X: row.X + activityTrunkX, Y: row.Y + row.H/2}, 0)
+			tt.Release(ui.Point{X: row.X + activityTrunkX, Y: row.Y + row.H/2})
 			if tt.HasText("A native desktop workspace.") {
 				t.Fatal("read row opened its output instead of staying flat")
 			}
@@ -830,7 +830,7 @@ func TestTranscriptOfficialFoldHonorsReducedMotionAndParks(t *testing.T) {
 	if err := tt.Click("Activity: " + summary); err != nil {
 		t.Fatal(err)
 	}
-	tt.Move(745, 880)
+	tt.MoveTo(ui.Point{X: 745, Y: 880})
 	tt.Advance(100 * time.Millisecond)
 	mid, _ := tt.Find(m.Blocks[len(m.Blocks)-1].Text)
 	tt.Advance(150 * time.Millisecond)
@@ -841,7 +841,7 @@ func TestTranscriptOfficialFoldHonorsReducedMotionAndParks(t *testing.T) {
 	tt.Advance(2 * time.Second)
 	beforeBuild, beforePaint := builds, paints
 	tt.Advance(3 * time.Second)
-	if builds != beforeBuild || paints != beforePaint || tt.FramePending() {
+	if builds != beforeBuild || paints != beforePaint || tt.FrameRequested() {
 		t.Fatal("settled transcript kept scheduling native frames")
 	}
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
@@ -852,7 +852,7 @@ func TestTranscriptOfficialFoldHonorsReducedMotionAndParks(t *testing.T) {
 	if closed.Y >= end.Y {
 		t.Fatal("reduced motion did not collapse immediately")
 	}
-	tt.Move(745, 880)
+	tt.MoveTo(ui.Point{X: 745, Y: 880})
 	tt.Advance(time.Second)
 	beforeBuild, beforePaint = builds, paints
 	tt.Advance(3 * time.Second)

@@ -30,7 +30,7 @@ func TestSidebarFooterSettingsAndUpdates(t *testing.T) {
 				a.sidebarWidth = size.sidebar
 				checks := 0
 				a.checkForUpdates = func() { checks++ }
-				tt := ui.NewTester(a.View, size.width, size.height)
+				tt := ui.NewTester(a.View, float32(size.width), float32(size.height))
 				for _, label := range []string{a.t("Account menu: ") + a.state.User.Name, a.t("Sign out")} {
 					if _, ok := tt.Find(label); ok {
 						t.Fatalf("removed sidebar control remains: %q", label)

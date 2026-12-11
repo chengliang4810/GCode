@@ -76,7 +76,7 @@ func TestSessionInfoOnlyAggregatesAgents(t *testing.T) {
 				)
 				publishMetricsFixture(a)
 				a.workspace.Update(a.state)
-				tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(a.palette.UI()); a.chatWidth = width; a.sessionInfo() }, int(width), 900)
+				tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(a.palette.UI()); a.chatWidth = width; a.sessionInfo() }, float32(int(width)), 900)
 				tt.Frame()
 				if !tt.HasText("Agents") {
 					t.Fatal("missing agent heading")
@@ -99,7 +99,7 @@ func TestSessionInfoOnlyAggregatesAgents(t *testing.T) {
 				if a.workspace.ActiveKind() != "session-agents" || tt.HasText("Finished agent") || tt.HasText("Workflow actor") {
 					t.Fatal("expected a separate agent directory tab without an inline list")
 				}
-				directory := ui.NewTester(a.workspace.View, int(width), 900)
+				directory := ui.NewTester(a.workspace.View, float32(int(width)), 900)
 				directory.Frame()
 				for _, label := range []string{"Active agent", "Finished agent", "Ended agent", "Nested finished agent"} {
 					if _, ok := directory.Find(label); !ok {
@@ -290,7 +290,7 @@ func TestSessionInfoBelowPageOverlays(t *testing.T) {
 
 						}
 						a.sessionInfo()
-					}, width, 600)
+					}, float32(width), 600)
 					tt.Frame()
 					info, ok := tt.Find("Branch changes")
 					if !ok {
@@ -300,7 +300,7 @@ func TestSessionInfoBelowPageOverlays(t *testing.T) {
 					show = true
 					tt.Frame()
 					if kind == "tooltip" {
-						tt.Move(float32(width)-sessionCardWidth/2-12, 25)
+						tt.MoveTo(ui.Point{X: float32(width) - sessionCardWidth/2 - 12, Y: 25})
 					}
 					tt.Advance(time.Second)
 					withCard := tt.Image().RGBAAt(x, y)
@@ -315,7 +315,7 @@ func TestSessionInfoBelowPageOverlays(t *testing.T) {
 					a.expanded["session-info"] = true
 					tt.Frame()
 					if kind == "table" {
-						tt.ClickAt(info.X+info.W/2, info.Y+info.H/2)
+						tt.ClickAt(ui.Point{X: info.X + info.W/2, Y: info.Y + info.H/2})
 						if a.right {
 							t.Fatal("table preview allowed session-info click through")
 						}

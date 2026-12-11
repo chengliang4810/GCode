@@ -28,7 +28,7 @@ func TestPluginSettingsCardsAdaptAndTruncate(t *testing.T) {
 			}
 			tt := pluginUITester(app)
 			for _, test := range []struct{ width, columns int }{{1320, 3}, {900, 2}, {620, 1}, {1320, 3}} {
-				tt.SetSize(test.width, 1100)
+				tt.Resize(float32(test.width), 1100)
 				first, ok := tt.Find("Plugin details Card 0")
 				if !ok {
 					t.Fatal("first card missing")

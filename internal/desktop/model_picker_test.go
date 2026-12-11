@@ -36,7 +36,7 @@ func clickAccessible(tt *ui.Tester, role ui.AccessRole, name string) error {
 	if info.Bounds.W <= 0 || info.Bounds.H <= 0 {
 		return fmt.Errorf("ui: accessible role %d named %q has no visible area: %+v", role, name, info.Bounds)
 	}
-	tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 	return nil
 }
 
@@ -48,7 +48,7 @@ func rightClickAccessible(tt *ui.Tester, role ui.AccessRole, name string) error 
 	if info.Bounds.W <= 0 || info.Bounds.H <= 0 {
 		return fmt.Errorf("ui: accessible role %d named %q has no visible area: %+v", role, name, info.Bounds)
 	}
-	tt.RightClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+	tt.RightClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 	return nil
 }
 
@@ -173,7 +173,7 @@ func TestModelPickerBoundsAtWindowEdges(t *testing.T) {
 		a := testApp(t, "default")
 		a.selectSession("chat-0")
 		a.files, a.right = true, true
-		tt := ui.NewTester(a.View, size[0], size[1])
+		tt := ui.NewTester(a.View, float32(size[0]), float32(size[1]))
 		if err := openTestModelList(tt, "Select model"); err != nil {
 			t.Fatal(err)
 		}

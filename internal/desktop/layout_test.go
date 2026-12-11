@@ -90,7 +90,7 @@ func TestWorkspaceRenderedColumnOrderAndResizeRestoration(t *testing.T) {
 				a.files, a.right = true, true
 				a.panelOpened = [3]uint64{1, 2, 3}
 				a.filesWidth, a.rightWidth = 440, 520
-				tt := ui.NewTester(a.View, size.width, size.height)
+				tt := ui.NewTester(a.View, float32(size.width), float32(size.height))
 				chat, chatOK := tt.Find("Conversation pane")
 				tools, toolsOK := tt.Find("Tools workspace")
 				files, filesOK := tt.Find("Files explorer")
@@ -104,7 +104,7 @@ func TestWorkspaceRenderedColumnOrderAndResizeRestoration(t *testing.T) {
 					t.Fatal("window fitting overwrote preferred widths")
 				}
 				captureWorkbenchAudit(t, tt, fmt.Sprintf("columns-%dx%d-%s", size.width, size.height, mode))
-				tt.SetSize(1600, 1000)
+				tt.Resize(1600, 1000)
 				if a.filesWidth != 440 || a.rightWidth != 520 {
 					t.Fatal("growing viewport changed preferences")
 				}
@@ -164,17 +164,17 @@ func TestWorkspacePaneDragAndTakeoverLifecycle(t *testing.T) {
 	tt := ui.NewTester(a.View, 1600, 1000)
 	files, _ := tt.Find("Files explorer")
 	x := files.X - 1
-	tt.Press(x, 220)
-	tt.Move(x-80, 220)
-	tt.Release(x-80, 220)
+	tt.Press(ui.Point{X: x, Y: 220}, 0)
+	tt.MoveTo(ui.Point{X: x - 80, Y: 220})
+	tt.Release(ui.Point{X: x - 80, Y: 220})
 	if a.filesWidth < 356 || a.filesWidth > 376 {
 		t.Fatalf("files drag did not persist: %g", a.filesWidth)
 	}
 	tools, _ := tt.Find("Tools workspace")
 	x = tools.X - 1
-	tt.Press(x, 220)
-	tt.Move(x-30, 220)
-	tt.Release(x-30, 220)
+	tt.Press(ui.Point{X: x, Y: 220}, 0)
+	tt.MoveTo(ui.Point{X: x - 30, Y: 220})
+	tt.Release(ui.Point{X: x - 30, Y: 220})
 	if a.rightWidth < 540 || a.rightWidth > 560 {
 		t.Fatalf("workspace drag did not persist: %g", a.rightWidth)
 	}
@@ -263,7 +263,7 @@ func TestWorkspacePanelCombinationMatrix(t *testing.T) {
 				a.workspace.OpenSurface("changes")
 				a.sidebar, a.right, a.files = mask&1 != 0, mask&2 != 0, mask&4 != 0
 				a.panelOpened = [3]uint64{1, 2, 3}
-				tt := ui.NewTester(a.View, viewport, 880)
+				tt := ui.NewTester(a.View, float32(viewport), 880)
 				var previous float32
 				for _, label := range []string{"Conversation pane", "Tools workspace", "Files explorer"} {
 					r, visible := tt.Find(label)
@@ -344,9 +344,9 @@ func TestSidebarDragPersistsLogicalWidth(t *testing.T) {
 	if divider.X != 255 {
 		t.Fatalf("source sidebar border should end at 256, got %+v", divider)
 	}
-	tt.Press(divider.X, 200)
-	tt.Move(divider.X+70, 200)
-	tt.Release(divider.X+70, 200)
+	tt.Press(ui.Point{X: divider.X, Y: 200}, 0)
+	tt.MoveTo(ui.Point{X: divider.X + 70, Y: 200})
+	tt.Release(ui.Point{X: divider.X + 70, Y: 200})
 	if a.sidebarWidth < 316 || a.sidebarWidth > 336 {
 		t.Fatalf("sidebar drag did not persist: %g", a.sidebarWidth)
 	}

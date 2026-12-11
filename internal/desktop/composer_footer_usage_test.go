@@ -174,7 +174,7 @@ func TestFooterUsageIsIndependentAcrossMainAndSide(t *testing.T) {
 	if !ok || ring.W != 28 {
 		t.Fatalf("side context ring missing or includes text: %+v", ring)
 	}
-	tt.Move(ring.X+ring.W/2, ring.Y+ring.H/2)
+	tt.MoveTo(ui.Point{X: ring.X + ring.W/2, Y: ring.Y + ring.H/2})
 	tt.Advance(time.Second)
 	if !tt.HasText("18,000/200,000 (9.0%)") || tt.HasText("150,000/200,000 (75.0%)") {
 		t.Fatal("side card borrowed the main conversation's context")
@@ -232,7 +232,7 @@ func TestFooterContextHoverShowsDetailsAndDismisses(t *testing.T) {
 		t.Fatalf("context entry must be only a ring: bounds=%+v texts=%v", ring, tt.Texts())
 	}
 	enter := func() {
-		tt.Move(ring.X+ring.W/2, ring.Y+ring.H/2)
+		tt.MoveTo(ui.Point{X: ring.X + ring.W/2, Y: ring.Y + ring.H/2})
 		tt.Advance(time.Second)
 	}
 	enter()
@@ -240,7 +240,7 @@ func TestFooterContextHoverShowsDetailsAndDismisses(t *testing.T) {
 	if !ok || !tt.HasText("18,000/200,000 (9.0%)") || tt.HasText("Context usage: 9%") {
 		t.Fatalf("hover did not replace the tooltip with full details: %v", tt.Texts())
 	}
-	tt.Move(panel.X+4, panel.Y+4)
+	tt.MoveTo(ui.Point{X: panel.X + 4, Y: panel.Y + 4})
 	tt.Advance(time.Second)
 	if !a.footerUsage.context.open {
 		t.Fatal("entering the details panel closed it")
@@ -251,13 +251,13 @@ func TestFooterContextHoverShowsDetailsAndDismisses(t *testing.T) {
 	if _, ok := tt.Find("Context window menu"); ok {
 		t.Fatal("Escape reopened the panel under the stationary pointer")
 	}
-	tt.Move(2, 2)
+	tt.MoveTo(ui.Point{X: 2, Y: 2})
 	tt.Advance(time.Second)
 	enter()
 	if _, ok := tt.Find("Context window menu"); !ok {
 		t.Fatal("leaving and reentering did not restore hover")
 	}
-	tt.Move(2, 2)
+	tt.MoveTo(ui.Point{X: 2, Y: 2})
 	tt.Advance(time.Second)
 	if _, ok := tt.Find("Context window menu"); ok {
 		t.Fatal("leaving the ring and details panel did not dismiss it")
@@ -299,7 +299,7 @@ func TestFooterUsagePopoversSnapOnlyAtActualWindowOverflow(t *testing.T) {
 			_, tt := footerUsageTester(t, contracts.ContextUsage{Tokens: footerNumber(42000), Window: footerNumber(200000)})
 			activate := func() {
 				t.Helper()
-				tt.Move(1, 1)
+				tt.MoveTo(ui.Point{X: 1, Y: 1})
 				for tries := 0; tries < 10 && !tt.Focused(card.trigger); tries++ {
 					tt.Key(0, ui.KeyTab)
 				}
@@ -311,7 +311,7 @@ func TestFooterUsagePopoversSnapOnlyAtActualWindowOverflow(t *testing.T) {
 			activate()
 			for _, tc := range card.cases {
 				t.Run(tc.name, func(t *testing.T) {
-					tt.SetSize(tc.width, tc.height)
+					tt.Resize(float32(tc.width), float32(tc.height))
 					tt.Advance(time.Second)
 					panel, ok := tt.Find(card.panel)
 					want := ui.Rect{X: tc.wantX, Y: tc.wantY, W: card.width, H: card.height}
@@ -328,7 +328,7 @@ func TestFooterUsagePopoversSnapOnlyAtActualWindowOverflow(t *testing.T) {
 			// Reopening after the window moves must use the new anchor, not
 			// the earlier card box or a retained UI Element.
 			tt.Key(0, ui.KeyEscape)
-			tt.SetSize(840, 560)
+			tt.Resize(840, 560)
 			activate()
 			tt.Advance(time.Second)
 			if panel, ok := tt.Find(card.panel); !ok || panel.W != card.width || panel.H != card.height {
@@ -385,7 +385,7 @@ func TestFooterUsagePollAndForceThrottleAreTargetScoped(t *testing.T) {
 		t.Fatal("opening immediately bypassed 30 second throttle")
 	}
 	tt.Advance(31 * time.Second)
-	tt.ClickAt(700, 100)
+	tt.ClickAt(ui.Point{X: 700, Y: 100})
 	if err := tt.Click("Account usage"); err != nil {
 		t.Fatal(err)
 	}

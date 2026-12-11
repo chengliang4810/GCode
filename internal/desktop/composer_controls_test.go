@@ -36,7 +36,7 @@ func TestRunningComposersAllowSilentProviderAndReasoningChanges(t *testing.T) {
 					a.state.Settings.Appearance.Mode = appearance
 					recorder := &sideRecordingService{Service: a.service}
 					a.service = recorder
-					tt := ui.NewTester(a.View, width, 880)
+					tt := ui.NewTester(a.View, float32(width), 880)
 					if err := openTestModelList(tt, "Select model"+suffix); err != nil {
 						t.Fatal(err)
 					}

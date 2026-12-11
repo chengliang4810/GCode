@@ -69,7 +69,7 @@ func TestModelSettingsReferenceLayout(t *testing.T) {
 				// TODO(mygo 1.0): .TextColor(app.palette.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				c.Root().Style(s.Font("Geist"), s.FontSize(13), s.Background(app.palette.Background), s.TextColor(app.palette.Text))
 				app.settingsView()
-			}, test.width, test.height)
+			}, float32(test.width), float32(test.height))
 			tt.SetLocale("zh-CN")
 			if !tt.HasText("接口基础地址") || !tt.HasText("API 密钥") {
 				t.Fatal("provider connection field headings are not localized")

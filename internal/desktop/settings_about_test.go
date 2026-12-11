@@ -27,7 +27,7 @@ func TestSettingsAboutNavigationLinksAndUpdates(t *testing.T) {
 					if sections[len(sections)-1] != "About" {
 						t.Fatalf("last settings section = %q", sections[len(sections)-1])
 					}
-					tt := ui.NewTester(app.View, width, 800)
+					tt := ui.NewTester(app.View, float32(width), 800)
 					if tt.HasText(app.t("Current version")) {
 						t.Fatal("software updates remain in General")
 					}
@@ -35,7 +35,7 @@ func TestSettingsAboutNavigationLinksAndUpdates(t *testing.T) {
 					if !ok {
 						t.Fatal("settings navigation missing")
 					}
-					tt.Scroll(navigation.X+navigation.W/2, navigation.Y+navigation.H/2, 0, 1000)
+					tt.Scroll(ui.Point{X: navigation.X + navigation.W/2, Y: navigation.Y + navigation.H/2}, 0, 1000)
 					tt.Frame()
 					if err := tt.Click(app.t("About")); err != nil {
 						t.Fatal(err)

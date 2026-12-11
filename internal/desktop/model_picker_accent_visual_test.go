@@ -95,15 +95,15 @@ func TestModelAccentOverlayKeepsSliderHitFocusAndKeyboard(t *testing.T) {
 	y := slider.Y + slider.H/2
 	for i, want := range levels {
 		x := slider.X + 22 + (slider.W-44)*float32(i)/float32(len(levels)-1)
-		tt.ClickAt(x, y)
+		tt.ClickAt(ui.Point{X: x, Y: y})
 		current, present := tt.Find("Reasoning effort")
 		if a.reasoning != want || !present || !nearRect(current, slider) || !tt.Focused("Reasoning effort") {
 			t.Fatalf("paint overlay intercepted stop %d: reasoning=%s want=%s slider=%+v focused=%v", i, a.reasoning, want, current, tt.Focused("Reasoning effort"))
 		}
 	}
-	tt.Press(slider.X+22, y)
-	tt.Move(slider.X+slider.W-22, y)
-	tt.Release(slider.X+slider.W-22, y)
+	tt.Press(ui.Point{X: slider.X + 22, Y: y}, 0)
+	tt.MoveTo(ui.Point{X: slider.X + slider.W - 22, Y: y})
+	tt.Release(ui.Point{X: slider.X + slider.W - 22, Y: y})
 	if a.reasoning != levels[len(levels)-1] {
 		t.Fatal("paint overlay intercepted the native slider drag")
 	}

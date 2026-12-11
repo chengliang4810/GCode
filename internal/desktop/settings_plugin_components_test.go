@@ -46,7 +46,7 @@ func TestPluginComponentsInSettingsSections(t *testing.T) {
 						c := ui.Current()
 						c.SetTheme(app.palette.UI())
 						app.settingsView()
-					}, layout.width, 1100)
+					}, float32(layout.width), 1100)
 					tt.SetLocale(layout.language)
 					text := func(message string, args ...any) string { return i18n.In(layout.language, message, args...) }
 					for _, label := range []string{component.Name, component.Description, text("From plugin: %s", plugin.Name)} {

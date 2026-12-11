@@ -37,7 +37,7 @@ func TestToastTypesLayoutAndExpiry(t *testing.T) {
 						// TODO(mygo 1.0): .Background(theme.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						c.Root().Style(s.Background(theme.Background))
 						app.toastView()
-					}, width, 600)
+					}, float32(width), 600)
 					box, ok := tt.Find(message)
 					if !ok || box.Y < 48 || box.Y > 64 || box.X < 15 || box.X+box.W > float32(width)-15 {
 						t.Fatalf("toast is not near the top within the viewport: %+v", box)

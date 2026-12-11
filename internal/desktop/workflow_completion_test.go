@@ -247,7 +247,7 @@ func TestWorkflowCompletionMarkdownStaysInsidePreview(t *testing.T) {
 					app.workflowCompletionCard(run, 720)
 					ui.Text("Next conversation message")
 				})
-			}, width, 850)
+			}, float32(width), 850)
 			if !tt.HasText("Report heading") || !tt.HasText("Next conversation message") || !tt.HasText("Deliveries") {
 				t.Fatalf("missing card or adjacent content at width %d, dark=%t", width, dark)
 			}

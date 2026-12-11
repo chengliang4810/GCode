@@ -67,9 +67,9 @@ func TestBackgroundAdjustmentAppliesDraftAndCancelPreservesSavedCrop(t *testing.
 		t.Fatal("missing crop preview")
 	}
 	x, y := bounds.X+bounds.W/2, bounds.Y+bounds.H/2
-	tt.Press(x, y)
-	tt.Move(x+30, y+12)
-	tt.Release(x+30, y+12)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
+	tt.MoveTo(ui.Point{X: x + 30, Y: y + 12})
+	tt.Release(ui.Point{X: x + 30, Y: y + 12})
 	before, err := backend.Snapshot(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -167,7 +167,7 @@ func TestBackgroundAdjustmentFitsMinimumWindow(t *testing.T) {
 	app.section = "Appearance"
 	app.palette = design.Palette("gcode-dark", true)
 	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.settingsView() }, 900, 600)
-	tt.Scroll(700, 400, 0, 500)
+	tt.Scroll(ui.Point{X: 700, Y: 400}, 0, 500)
 	tt.Frame()
 	if err = tt.Click("Adjust background"); err != nil {
 		t.Fatal(err)

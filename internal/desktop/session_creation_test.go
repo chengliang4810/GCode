@@ -87,7 +87,7 @@ func TestSideChatLauncherLocationsAndIndependentTabs(t *testing.T) {
 					a.selectSession("chat-0")
 					a.draft = "Parent draft"
 					a.setPanel(1, true)
-					tt := ui.NewTester(a.View, width, 900)
+					tt := ui.NewTester(a.View, float32(width), 900)
 					if err := tt.Click(a.t("Side chat")); err != nil {
 						t.Fatal(err)
 					}

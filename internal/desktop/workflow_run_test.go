@@ -176,7 +176,7 @@ func TestWorkflowRunCardShowsRunFacts(t *testing.T) {
 					ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(8)).Children(func() {
 						app.workflowRunCard(workflowCardRun(), 720)
 					})
-				}, width, 900)
+				}, float32(width), 900)
 				tt.Frame()
 				for _, text := range []string{
 					"Review the change", "Running", "2 phases", "2 agents working",

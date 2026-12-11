@@ -23,11 +23,11 @@ func TestConversationPressMarksCurrentSessionRead(t *testing.T) {
 	if !a.currentSession().Unread {
 		t.Fatal("rendering the open conversation should not clear unread")
 	}
-	tt.ClickAt(450, 100)
+	tt.ClickAt(ui.Point{X: 450, Y: 100})
 	if !a.currentSession().Unread {
 		t.Fatal("clicking outside the conversation should not clear unread")
 	}
-	tt.ClickAt(150, 100)
+	tt.ClickAt(ui.Point{X: 150, Y: 100})
 	if a.currentSession().Unread || a.sessionID != "chat-0" {
 		t.Fatal("clicking the open conversation should mark it read without switching")
 	}

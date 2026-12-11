@@ -64,7 +64,7 @@ func TestComposerProjectHoverClearKeepsDraftAndRemovesTarget(t *testing.T) {
 	if _, ok := tt.Find("Don't work in a project"); ok {
 		t.Fatal("clear action visible before hover")
 	}
-	tt.Move(picker.X+picker.W/2, picker.Y+picker.H/2)
+	tt.MoveTo(ui.Point{X: picker.X + picker.W/2, Y: picker.Y + picker.H/2})
 	if _, ok := tt.Find("Don't work in a project"); !ok {
 		t.Fatal("hover did not replace the folder with a clear action")
 	}

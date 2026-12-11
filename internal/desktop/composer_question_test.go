@@ -89,7 +89,7 @@ func TestQuestionComposerReplacesMessageAndRestoresDraft(t *testing.T) {
 				if dark {
 					app.state.Settings.Appearance.Mode = "dark"
 				}
-				tt := ui.NewTester(app.View, size.width, size.height)
+				tt := ui.NewTester(app.View, float32(size.width), float32(size.height))
 				if _, ok := tt.Find("Message"); ok {
 					t.Fatal("ordinary message input is still mounted under the question")
 				}

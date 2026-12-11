@@ -75,7 +75,7 @@ func TestSidebarRenameFailureRetainsDraftAndRetries(t *testing.T) {
 				t.Fatalf("failed rename did not keep the focused draft input: %+v", input)
 			}
 			captureSidebarRenameEvidence(t, tt, a, tc.name, "failure")
-			tt.Move(alert.Bounds.X+alert.Bounds.W/2, alert.Bounds.Y+alert.Bounds.H/2)
+			tt.MoveTo(ui.Point{X: alert.Bounds.X + alert.Bounds.W/2, Y: alert.Bounds.Y + alert.Bounds.H/2})
 			tt.Advance(time.Second)
 			if _, ok := tt.AccessByRole(ui.RoleTooltip, "fixture rename failed"); !ok {
 				t.Fatal("the sidebar hides the full error from pointer users")
