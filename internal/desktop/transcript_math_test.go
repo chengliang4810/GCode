@@ -181,13 +181,12 @@ func TestMathDrawObjectsPreserveRichTextAndLinkedFormulas(t *testing.T) {
 func TestMathViewCacheWorkerCompletesAndCancels(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	cache := newMathViewCache(ctx, true)
+	cache := newMathViewCache(ctx, true, nil)
 	key := mathViewKey{source: `x^2`, family: "Fira Math"}
-	// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-	_ = cache.lookup(key, ui.Services{})
+	_ = cache.lookup(key)
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		result := cache.lookup(key, ui.Services{})
+		result := cache.lookup(key)
 		if result.svg != nil {
 			cancel()
 			select {

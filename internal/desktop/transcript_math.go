@@ -3,7 +3,6 @@ package desktop
 import (
 	"context"
 	"errors"
-	"slices"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -17,7 +16,10 @@ import (
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
-type mathViewState struct{ cache *mathViewCache }
+type mathViewState struct {
+	cache    *mathViewCache
+	revision *ui.Signal[uint64]
+}
 type mathViewKey struct{ source, family string }
 type mathViewResult struct {
 	svg           *ui.SVG
@@ -25,13 +27,11 @@ type mathViewResult struct {
 	err           error
 }
 
-// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 type mathViewEntry struct {
-	result  mathViewResult
-	ready   bool
-	waiters []ui.Services
-	access  uint64
-	bytes   int
+	result mathViewResult
+	ready  bool
+	access uint64
+	bytes  int
 }
 type mathViewCache struct {
 	mu      sync.Mutex
@@ -42,7 +42,7 @@ type mathViewCache struct {
 	bytes   int
 }
 
-func newMathViewCache(ctx context.Context, asynchronous bool) *mathViewCache {
+func newMathViewCache(ctx context.Context, asynchronous bool, notify func()) *mathViewCache {
 	cache := &mathViewCache{entries: make(map[mathViewKey]*mathViewEntry)}
 	if asynchronous {
 		cache.queue = make(chan mathViewKey, 32)
@@ -59,6 +59,9 @@ func newMathViewCache(ctx context.Context, asynchronous bool) *mathViewCache {
 					}
 					result, size := buildMathView(key)
 					cache.complete(key, result, size)
+					if notify != nil {
+						notify()
+					}
 				}
 			}
 		}()
@@ -93,21 +96,17 @@ func (cache *mathViewCache) evict() {
 	}
 }
 
-// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-func (cache *mathViewCache) lookup(key mathViewKey, services ui.Services) mathViewResult {
+func (cache *mathViewCache) lookup(key mathViewKey) mathViewResult {
 	cache.mu.Lock()
 	cache.clock++
 	if entry := cache.entries[key]; entry != nil {
 		entry.access = cache.clock
-		if !entry.ready && !slices.Contains(entry.waiters, services) {
-			entry.waiters = append(entry.waiters, services)
-		}
 		result := entry.result
 		cache.mu.Unlock()
 		return result
 	}
 	cache.evict()
-	entry := &mathViewEntry{access: cache.clock, waiters: []ui.Services{services}}
+	entry := &mathViewEntry{access: cache.clock}
 	cache.entries[key] = entry
 	if cache.queue != nil {
 		select {
@@ -131,31 +130,33 @@ func (cache *mathViewCache) complete(key mathViewKey, result mathViewResult, siz
 		cache.mu.Unlock()
 		return
 	}
-	waiters := entry.waiters
-	entry.result, entry.ready, entry.bytes, entry.waiters = result, true, size, nil
+	entry.result, entry.ready, entry.bytes = result, true, size
 	cache.bytes += size
 	cache.evict()
 	cache.mu.Unlock()
-	for _, waiter := range waiters {
-		waiter.Invalidate()
-	}
 }
 
 func (a *App) mathFormula(source string) mathViewResult {
-	c := ui.Current()
 	if a.math.cache == nil {
-		a.math.cache = newMathViewCache(a.ctx, a.win != nil)
+		a.math.revision = ui.NewSignal(uint64(0))
+		var notify func()
+		if win := a.win; win != nil {
+			revision := a.math.revision
+			notify = func() {
+				win.Update(func() { revision.Update(func(n uint64) uint64 { return n + 1 }) })
+			}
+		}
+		a.math.cache = newMathViewCache(a.ctx, a.win != nil, notify)
 	}
+	a.math.revision.Get()
 	family := a.state.Settings.Appearance.MathFont
 	if family == "" {
 		family = "Fira Math"
 	}
-	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-	result := a.math.cache.lookup(mathViewKey{source: source, family: family}, c.Services())
+	result := a.math.cache.lookup(mathViewKey{source: source, family: family})
 	// MyGo's SVG atlas declines images above 4096 device pixels. Preserve the
 	// source for oversized expressions instead of reserving an invisible image.
-	// TODO(mygo 1.0): c.DeviceScale is not in 1.0's *ui.Context
-	scale := a.mathScale() * max(1, c.DeviceScale())
+	scale := a.mathScale()
 	if result.svg != nil && (result.width*scale >= 4094 || result.height*scale >= 4094) {
 		return mathViewResult{err: errors.New("formula exceeds native image size; showing TeX source")}
 	}
@@ -175,6 +176,10 @@ func (a *App) mathScale() float32 {
 }
 
 func (a *App) mathView(source string) {
+	ui.Dynamic(func() { a.renderMathView(source) })
+}
+
+func (a *App) renderMathView(source string) {
 	c := ui.Current()
 	result := a.mathFormula(source)
 	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
@@ -185,14 +190,13 @@ func (a *App) mathView(source string) {
 		}
 		return
 	}
-	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-	scale, services := a.mathScale(), c.Services()
+	scale := a.mathScale()
 	ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Width(s.Fill)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Padding(6, 0)).Children(func() {
 			// TODO(mygo 1.0): .Size(result.width * scale) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Image(result.svg).Style(s.Width(result.width*scale), s.Height(result.height*scale), s.NoShrink(true)).Label(source).Menu(func(menu *ui.Menu) {
 				menu.Item(tr("Copy")).OnClick(func() {
-					services.WriteClipboard(source)
+					c.WriteClipboard(source)
 				})
 			})
 		})
@@ -217,15 +221,15 @@ func mathInlineRuns(inlines []parser.Inline, base ui.Span, codeFont string) []ma
 			switch value.Kind {
 			case parser.Strong:
 				strong := style
-				strong.Weight = 600
+				strong.Style = s.Of(strong.Style, s.FontWeight(600))
 				walk(i+1, next, strong, link)
 			case parser.Emphasis:
 				italic := style
-				italic.Italic = true
+				italic.Style = s.Of(italic.Style, s.Italic(true))
 				walk(i+1, next, italic, link)
 			case parser.Strikethrough:
 				strike := style
-				strike.Strikethrough = true
+				strike.Style = s.Of(strike.Style, s.Strikethrough(true))
 				walk(i+1, next, strike, link)
 			case parser.Link:
 				walk(i+1, next, style, value.Dest)
@@ -238,7 +242,7 @@ func mathInlineRuns(inlines []parser.Inline, base ui.Span, codeFont string) []ma
 				case parser.Math:
 					run.source = value.Text
 				case parser.Code:
-					run.span.Font = codeFont
+					run.span.Style = s.Of(run.span.Style, s.Font(codeFont))
 				case parser.SoftBreak:
 					run.span.Text = " "
 				case parser.LineBreak:
@@ -278,12 +282,12 @@ func (a *App) mathMarkdownBlock(document *parser.Document, index int) bool {
 	if theme == nil {
 		return false
 	}
-	fontSize, weight := theme.FontSize, 0
+	fontSize, weight := theme.FontSize, s.Weight(0)
 	if block.Kind == parser.Heading {
 		fontSize *= theme.Headings[block.Level-1].Size
 		weight = theme.Headings[block.Level-1].Weight
 	}
-	runs := mathInlineRuns(inlines, ui.Span{Style: s.Of(s.Font(theme.Font), s.FontSize(fontSize), s.FontWeight(s.Weight(weight)))}, theme.CodeFont)
+	runs := mathInlineRuns(inlines, ui.Span{Style: s.Of(s.Font(theme.Font), s.FontSize(fontSize), s.FontWeight(weight))}, theme.CodeFont)
 	formulaAt := make(map[int]*ui.SVG)
 	copyObjects := make(map[int]string)
 	var display strings.Builder
@@ -298,17 +302,17 @@ func (a *App) mathMarkdownBlock(document *parser.Document, index int) bool {
 				formulaAt[runeOffset] = result.svg
 				copyObjects[runeOffset] = `\(` + run.source + `\)`
 			} else {
-				run.span.Font, run.span.Text = theme.CodeFont, "$"+run.source+"$"
+				run.span.Style = s.Of(run.span.Style, s.Font(theme.CodeFont))
+				run.span.Text = "$" + run.source + "$"
 			}
 		}
 		if run.link != "" {
-			run.span.Color = theme.Link
+			run.span.Style = s.Of(run.span.Style, s.TextColor(theme.Link))
 		}
 		display.WriteString(run.span.Text)
 		runeOffset += utf8.RuneCountInString(run.span.Text)
 	}
-	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-	source, services := strings.TrimRight(document.Lines(index), "\n"), c.Services()
+	source := strings.TrimRight(document.Lines(index), "\n")
 	// TODO(mygo 1.0): .Font(theme.Font) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Font(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .FontSize(fontSize) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	element := ui.RichText(func() {}).Style(s.Font(theme.Font), s.FontSize(fontSize)).Label(source)
@@ -333,7 +337,7 @@ func (a *App) mathMarkdownBlock(document *parser.Document, index int) bool {
 	a.linkSelection.RegisterObjects(element.ID(), display.String(), source, copyObjects)
 	element.ContextMenu(func(menu *ui.Menu) {
 		menu.Item(tr("Copy")).OnClick(func() {
-			services.WriteClipboard(source)
+			c.WriteClipboard(source)
 		})
 	})
 	// TODO(mygo 1.0): DrawObjects is gone: make the object an element inside the RichText, where it stands among the words, as ui.Box().Style(s.Width(w), s.Height(h)).Draw(fn)
@@ -356,7 +360,7 @@ func (a *App) configureMathMarkdown() {
 		}
 		options.Math = a.mathView
 		code := func(block *markdown.CodeBlockView) {
-			if block.Open {
+			if block.Open() {
 				design.MarkdownCodeBlock(block)
 				return
 			}
