@@ -1219,7 +1219,8 @@ func (a *App) fileSettings() {
 				sel.Popup(func(panel ui.Element) {
 					designsystem.SelectPopup(panel).Children(func() {
 						for _, delay := range []int{300, 600, 900, 1500, 3000} {
-							designsystem.SelectItem(sel.Item(delay)).Children(func() { ui.Text(autosaveDelayLabel(delay, lang)) })
+							label := autosaveDelayLabel(delay, lang)
+							designsystem.SelectItem(sel.Item(delay)).Label(label).Children(func() { ui.Text(label) })
 						}
 					})
 				})

@@ -422,8 +422,8 @@ func TestFilesAutosaveOnlyShowsOriginalDelayChoices(t *testing.T) {
 	if !tt.HasText("1.5 s") || !tt.HasText("600 ms") || tt.HasText("10000 ms") {
 		t.Fatal("autosave options differ from the reference")
 	}
-	if _, ok := tt.AccessByRole(ui.RoleOption, "1.5 s"); !ok {
-		t.Fatal("autosave option does not expose the displayed unit")
+	if option, ok := tt.AccessByRole(ui.RoleListItem, "1.5 s"); !ok || !option.Selectable {
+		t.Fatalf("autosave option does not expose the displayed unit: %+v", option)
 	}
 	if err := tt.Click("600 ms"); err != nil {
 		t.Fatal(err)
