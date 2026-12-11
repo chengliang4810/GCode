@@ -65,18 +65,26 @@ func (g *imageGeometry) origin() (float32, float32) {
 	return (g.width-g.naturalW*g.scale)/2 + g.panX, (g.height-g.naturalH*g.scale)/2 + g.panY
 }
 
-// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
-// ImageViewport is persistent, native image zoom/pan state. The returned element
-// is frame-local; callers must not retain it. Images themselves are decoded once.
+// ImageViewport keeps zoom and pan across mounts without retaining scene elements.
 type ImageViewport struct {
-	geometry     imageGeometry
-	handle       ui.Handle
-	dragging     bool
-	lastX, lastY float32
+	geometry *ui.Signal[imageGeometry]
+}
+
+func (v *ImageViewport) geometrySignal() *ui.Signal[imageGeometry] {
+	if v.geometry == nil {
+		v.geometry = ui.NewSignal(imageGeometry{})
+	}
+	return v.geometry
+}
+
+func (v *ImageViewport) updateGeometry(edit func(*imageGeometry)) {
+	v.geometrySignal().Update(func(geometry imageGeometry) imageGeometry {
+		edit(&geometry)
+		return geometry
+	})
 }
 
 func (v *ImageViewport) View(image ui.ImageSource) ui.Element {
-	c := ui.Current()
 	nw, nh := float32(1), float32(1)
 	switch image := image.(type) {
 	case *ui.SVG:
@@ -85,58 +93,54 @@ func (v *ImageViewport) View(image ui.ImageSource) ui.Element {
 		w, h := image.Size()
 		nw, nh = float32(w), float32(h)
 	}
-	bounds := v.handle.Bounds()
-	v.geometry.resize(nw, nh, bounds.W, bounds.H)
-	if bounds.W <= 0 || bounds.H <= 0 {
-		// TODO(mygo 1.0): c.Invalidate is gone: change a signal, and what reads it updates (from a goroutine, in c.Post)
-		c.Invalidate()
-	}
-	// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
-	viewport := ui.Box().Style(style.Grow(1), style.Width(style.Fill), style.Overflow(style.Clip), style.Cursor(style.CursorGrab)).Focusable().Bind(&v.handle).Label(tr("Image preview"))
-	if v.dragging {
-		// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
-		viewport.Cursor(style.CursorGrabbing)
-	}
-	// TODO(mygo 1.0): HandleInput is gone: use OnPointer, OnPointerMove, OnKey, OnScroll and OnTouch
-	viewport.HandleInput(func(e ui.InputEvent) bool {
-		// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
-		switch e.Kind {
-		case ui.InputZoom:
-			v.geometry.zoom(v.geometry.scale*e.Scale, e.X, e.Y)
-			return true
-		case ui.InputScroll:
+	geometry := v.geometrySignal()
+	dragging := ui.NewSignal(false)
+	var last ui.Point
+	viewport := ui.Box().Style(style.Grow(1), style.Width(style.Fill), style.Overflow(style.Clip),
+		style.Cursor(func() style.CursorShape {
+			if dragging.Get() {
+				return style.CursorGrabbing
+			}
+			return style.CursorGrab
+		})).Focusable().Label(tr("Image preview"))
+	size := viewport.Size()
+	ui.Watch(size.Get, func(size, _ ui.Size) {
+		v.updateGeometry(func(g *imageGeometry) { g.resize(nw, nh, size.Width, size.Height) })
+	})
+	viewport.OnPinch(func(e ui.Pinch) {
+		v.updateGeometry(func(g *imageGeometry) { g.zoom(g.scale*e.Scale, e.X, e.Y) })
+	}).OnScroll(func(e ui.ScrollEvent) bool {
+		v.updateGeometry(func(g *imageGeometry) {
 			if e.Mods&ui.Ctrl != 0 {
-				v.geometry.zoom(v.geometry.scale*float32(math.Exp(float64(-e.DY*.0025))), e.X, e.Y)
+				g.zoom(g.scale*float32(math.Exp(float64(-e.DY*.0025))), e.X, e.Y)
 			} else {
-				v.geometry.pan(-e.DX, -e.DY)
+				g.pan(-e.DX, -e.DY)
 			}
-			return true
-		case ui.InputPointerDown:
+		})
+		return true
+	}).OnPointer(func(e ui.PointerEvent) {
+		switch e.Kind {
+		case ui.PointerPress:
 			if e.Button == 0 {
-				v.dragging = true
-				v.lastX, v.lastY = e.X, e.Y
-				return true
+				last = ui.Point{X: e.X, Y: e.Y}
+				dragging.Set(true)
 			}
-		case ui.InputPointerMove:
-			if v.dragging {
-				v.geometry.pan(e.X-v.lastX, e.Y-v.lastY)
-				v.lastX, v.lastY = e.X, e.Y
-				return true
+		case ui.PointerMove:
+			if dragging.Peek() {
+				v.updateGeometry(func(g *imageGeometry) { g.pan(e.X-last.X, e.Y-last.Y) })
+				last = ui.Point{X: e.X, Y: e.Y}
 			}
-		case ui.InputPointerUp:
-			if v.dragging {
-				v.dragging = false
-				return true
-			}
+		case ui.PointerRelease, ui.PointerCancel:
+			dragging.Set(false)
 		}
-		return false
 	})
 	viewport.Children(func() {
-		x, y := v.geometry.origin()
-		// TODO(mygo 1.0): .Left(x) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Top(y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Size(nw * v.geometry.scale) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Image(image).Fit(ui.Contain).Style(style.Position(style.Absolute), style.Left(x), style.Top(y), style.Width(nw*v.geometry.scale), style.Height(nh*v.geometry.scale))
+		ui.Image(func() ui.ImageSource { return image }).Fit(ui.Contain).Style(
+			style.Position(style.Absolute), style.Dynamic(func() style.Attr {
+				g := geometry.Get()
+				x, y := g.origin()
+				return style.Of(style.Left(x), style.Top(y), style.Width(nw*g.scale), style.Height(nh*g.scale))
+			}))
 	})
 	return viewport
 }
@@ -144,18 +148,12 @@ func (v *ImageViewport) View(image ui.ImageSource) ui.Element {
 func (s *State) imageDialog() {
 	c := ui.Current()
 	p := s.palette()
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	width, height := c.Size()
-	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep s.imageOpen in a *ui.Signal and pass it
-	ui.DialogBase(&s.imageOpen, func(backdrop, panel ui.Element) {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		backdrop.Background(style.RGBA(0, 0, 0, .8))
-		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-		panel.Width(max(300, width-64)).Height(max(200, height-64)).Radius(10).Background(p.Background).Padding(8)
+	size := c.Size()
+	ui.DialogBase(s.imageOpen, func(backdrop, panel ui.Element) {
+		backdrop.Style(style.Background(style.RGBA(0, 0, 0, .8)))
+		panel.Style(style.Width(func() float32 { return max(300, size.Get().Width-64) }),
+			style.Height(func() float32 { return max(200, size.Get().Height-64) }),
+			style.Radius(10), style.Background(p.Background), style.Padding(8))
 		d := s.documents[s.imageID]
 		if d == nil || d.image == nil {
 			return
@@ -164,7 +162,7 @@ func (s *State) imageDialog() {
 			// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(d.file.Name).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(p.Muted))
 			ui.Spacer()
-			s.iconButton("close", "Close image", func() { s.imageOpen = false })
+			s.iconButton("close", "Close image", func() { s.imageOpen.Set(false) })
 		})
 		s.imageViewer.View(d.image)
 	})

@@ -143,7 +143,7 @@ type State struct {
 	fileActionHost         string
 	fileActionPending      *contracts.Command
 	fileActionError        string
-	imageOpen              bool
+	imageOpen              *ui.Signal[bool]
 	imageID                string
 	imageViewer            ImageViewport
 	linkCancel             context.CancelFunc
@@ -153,7 +153,7 @@ type State struct {
 
 func New(win *mygo.Window, backend contracts.Service) *State {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &State{win: win, backend: backend, ctx: ctx, cancel: cancel,
+	return &State{imageOpen: ui.NewSignal(false), win: win, backend: backend, ctx: ctx, cancel: cancel,
 		documents: map[string]*document{}, diffs: map[string]*editor.DiffState{},
 		browsers: map[string]*browser{}, terminals: map[string]*terminalView{}, folders: ui.NewSet[string](), scopes: map[string]workspaceScope{}}
 }
@@ -1210,18 +1210,17 @@ func (s *State) imagePreview(f contracts.File) {
 	}
 	d.viewer.View(d.image).ContextMenu(func(m *ui.Menu) {
 		m.Item(tr("Fit to window")).OnClick(func() {
-			d.viewer.geometry.fit()
+			d.viewer.updateGeometry(func(g *imageGeometry) { g.fit() })
 		})
 		m.Item(tr("Actual size")).OnClick(func() {
-			g := &d.viewer.geometry
-			g.zoom(1, g.width/2, g.height/2)
+			d.viewer.updateGeometry(func(g *imageGeometry) { g.zoom(1, g.width/2, g.height/2) })
 		})
 		m.Separator()
 		// TODO(mygo 1.0): this handler changes s.imageID, s.imageOpen, s.imageViewer, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 		m.Item(tr("Open image")).OnClick(func() {
 			s.imageID = f.ID
-			s.imageOpen = true
 			s.imageViewer = ImageViewport{}
+			s.imageOpen.Set(true)
 		})
 	})
 }

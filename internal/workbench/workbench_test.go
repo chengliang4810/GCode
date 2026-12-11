@@ -516,8 +516,8 @@ func TestImageViewportSettlesHeadlessly(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		tt.Frame()
 	}
-	if viewport.geometry.scale != .5 {
-		t.Fatalf("native image viewport did not fit: %g", viewport.geometry.scale)
+	if viewport.geometrySignal().Peek().scale != .5 {
+		t.Fatalf("native image viewport did not fit: %g", viewport.geometrySignal().Peek().scale)
 	}
 	if tt.FramePending() {
 		t.Fatal("image viewport never stopped rebuilding")
