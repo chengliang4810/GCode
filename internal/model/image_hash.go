@@ -1,6 +1,10 @@
 package model
 
-import "encoding/json"
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+)
 
 // Image hash caches are derived values, never serialized. Values are immutable
 // after construction; copies can read the cached strings without synchronization.
@@ -54,4 +58,14 @@ func (image *Image) UnmarshalJSON(data []byte) error {
 		*image = image.WithCachedHashes()
 	}
 	return nil
+}
+
+func diagnosticHash(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+func diagnosticValueHash(value any) string {
+	data, _ := json.Marshal(value)
+	return diagnosticHash(data)
 }

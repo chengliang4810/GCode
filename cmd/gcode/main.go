@@ -51,7 +51,7 @@ func enforceSingleInstance(scenario string, headless bool) bool {
 func main() {
 	mygo.Updater.SetHTTPClient(githubaccess.Client())
 	scenario := flag.String("scenario", "", "Deterministic data scenario (default, empty, loading, live, transcript, questions, permissions, showcase, offline, error, stress)")
-	route := flag.String("route", "chat", "Initial route: chat, chat/<id>, settings/<section>, trajectory/<id>")
+	route := flag.String("route", "chat", "Initial route: chat, chat/<id>, settings/<section>")
 	stateDir := flag.String("data-dir", "", "Fixed configuration/profile directory; runtime root is selected in settings; scenarios default to memory")
 	connect := flag.String("connect", "", "Connect to a GCode host: wss://relay.example:27656#host-id through the relay (default), or https://host:27655 for direct debugging")
 	tokenFile := flag.String("token-file", "", "File containing the remote host API token")
