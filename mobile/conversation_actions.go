@@ -26,15 +26,16 @@ const (
 type chatActionState struct {
 	owner               *link
 	sessionID           string
-	sheet               *chatActionSheet
+	sheet               *ui.Signal[*chatActionSheet]
 	retrying            bool
 	acceptedRetryRun    string
-	acceptedEditMessage string
+	acceptedEditMessage *ui.Signal[string]
 	movingDrafts        map[*conversationNavigation]bool
 }
 
 type chatActionSheet struct {
 	open     *ui.Signal[bool]
+	revision *ui.Signal[uint64]
 	kind     chatActionPanel
 	queuedID string
 	edit     messageEditTarget
@@ -46,8 +47,12 @@ type chatActionSheet struct {
 
 func (a *app) chatActions() *chatActionState {
 	state := &a.actionState
+	if state.sheet == nil {
+		state.sheet = ui.NewSignal[*chatActionSheet](nil)
+	}
 	if state.owner != a.link || state.sessionID != a.openSession {
-		*state = chatActionState{owner: a.link, sessionID: a.openSession, movingDrafts: state.movingDrafts}
+		state.sheet.Set(nil)
+		*state = chatActionState{owner: a.link, sessionID: a.openSession, sheet: state.sheet, acceptedEditMessage: ui.NewSignal(""), movingDrafts: state.movingDrafts}
 	}
 	return state
 }
@@ -61,7 +66,7 @@ func (a *app) conversationQueue(k tokens, status conversationStatus) {
 	// TODO(mygo 1.0): actionButton no longer takes a context: give the key to the element it makes with .Key
 	actionButton(k, actionOptions{
 		Label:   a.t("%d queued", len(rows)),
-		OnClick: func() { state.sheet = &chatActionSheet{open: ui.NewSignal(true), kind: chatQueue} },
+		OnClick: func() { state.show(chatActionSheet{kind: chatQueue}) },
 	})
 }
 
@@ -92,14 +97,34 @@ func (l *link) conversationQueueRows(sessionID string) []contracts.QueuedMessage
 }
 
 func (a *app) conversationActionSheetOpen() bool {
-	panel := a.chatActions().sheet
+	panel := a.chatActions().sheet.Peek()
 	return a.screen == screenTranscript && panel != nil && panel.open.Get()
+}
+
+func (state *chatActionState) show(panel chatActionSheet) {
+	panel.open = ui.NewSignal(true)
+	panel.revision = ui.NewSignal(uint64(0))
+	state.sheet.Set(&panel)
+}
+
+func (panel *chatActionSheet) changed() {
+	panel.revision.Update(func(revision uint64) uint64 { return revision + 1 })
 }
 
 func (a *app) conversationActionSheet(k tokens) {
 	state := a.chatActions()
-	panel := state.sheet
-	if panel == nil || !panel.open.Get() {
+	ui.DynamicOn(state.sheet.Get, func(panel *chatActionSheet) {
+		if panel == nil {
+			return
+		}
+		ui.DynamicOn(panel.revision.Get, func(_ uint64) {
+			a.showConversationActionSheet(k, state, panel)
+		})
+	})
+}
+
+func (a *app) showConversationActionSheet(k tokens, state *chatActionState, panel *chatActionSheet) {
+	if panel == nil || !panel.open.Peek() {
 		return
 	}
 	if a.screen != screenTranscript || state.sessionID == "" {
@@ -162,6 +187,7 @@ func (a *app) queueList(k tokens, panel *chatActionSheet, queue []contracts.Queu
 			Glyph: icon("chat-round-line"), Label: label, Chevron: true,
 			OnClick: func() {
 				panel.kind, panel.queuedID, panel.notice = chatQueueItem, row.ID, ""
+				panel.changed()
 			},
 		})
 	}
@@ -176,15 +202,17 @@ func (a *app) queueMessageActions(k tokens, state *chatActionState, panel *chatA
 			cardNote(k, queueAttachmentNames(row), k.Muted)
 		}
 		view := a.conversationNavigation(row.SessionID)
-		if !queueDraftAvailable(view) {
+		ui.Show(func() bool { return !queueDraftAvailable(view) }, func() {
 			cardNote(k, a.t(i18n.ClearCurrentDraft), k.Muted)
-		}
-		empty := strings.TrimSpace(panel.text.Get()) == "" && len(row.Attachments) == 0
-		// TODO(mygo 1.0): actionButton no longer takes a context: give the key to the element it makes with .Key
-		actionButton(k, actionOptions{
-			Label: a.t(i18n.MoveToComposer), Primary: true,
-			Disabled: unavailable || empty || !queueDraftAvailable(view),
-			OnClick:  func() { a.performQueueAction(state, panel, row, "queue.remove", view) },
+		})
+		ui.DynamicOn(func() bool {
+			empty := strings.TrimSpace(panel.text.Get()) == "" && len(row.Attachments) == 0
+			return unavailable || empty || !queueDraftAvailable(view)
+		}, func(disabled bool) {
+			actionButton(k, actionOptions{
+				Label: a.t(i18n.MoveToComposer), Primary: true, Disabled: disabled,
+				OnClick: func() { a.performQueueAction(state, panel, row, "queue.remove", view) },
+			})
 		})
 		return
 	}
@@ -212,6 +240,7 @@ func (a *app) queueMessageActions(k tokens, state *chatActionState, panel *chatA
 	annotated := len(row.Annotations) != 0
 	add("queue-edit", "pen", "Edit queued message", annotated, func() {
 		panel.kind, panel.text, panel.notice = chatQueueEdit, ui.NewSignal(row.Text), ""
+		panel.changed()
 	})
 	if annotated {
 		cardNote(k, a.t(i18n.EditAnnotationsOnDesktop), k.Muted)
@@ -230,12 +259,12 @@ func queueAttachmentNames(row contracts.QueuedMessage) string {
 }
 
 func queueDraftAvailable(view *conversationNavigation) bool {
-	return strings.TrimSpace(view.draftSignal().Peek()) == "" && len(view.attachments) == 0 &&
+	return strings.TrimSpace(view.draftSignal().Get()) == "" && len(view.attachments) == 0 &&
 		!view.pickingAttachments && !view.sendingAttachments
 }
 
 func (a *app) performQueueAction(state *chatActionState, panel *chatActionSheet, row contracts.QueuedMessage, kind string, destination *conversationNavigation) {
-	if panel.busy || state.sheet != panel || a.isChildConversation() {
+	if panel.busy || state.sheet.Peek() != panel || a.isChildConversation() {
 		return
 	}
 	owner := a.link
@@ -253,19 +282,19 @@ func (a *app) performQueueAction(state *chatActionState, panel *chatActionSheet,
 		}
 		state.movingDrafts[destination] = true
 	}
-	a.repaint()
+	panel.changed()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		err := owner.executeConversationAction(ctx, contracts.Command{Kind: kind, ID: row.ID, SessionID: sessionID})
 		a.update(func() {
 			a.settleQueueAction(state, panel, row, destination, err)
-			a.repaint()
 		})
 	}()
 }
 
 func (a *app) settleQueueAction(state *chatActionState, panel *chatActionSheet, row contracts.QueuedMessage, destination *conversationNavigation, err error) {
+	defer panel.changed()
 	panel.busy = false
 	delete(state.movingDrafts, destination)
 	if err != nil {
@@ -303,7 +332,7 @@ func (a *app) conversationRecovery(k tokens) {
 		state := a.chatActions()
 		// TODO(mygo 1.0): actionButton no longer takes a context: give the key to the element it makes with .Key
 		actionButton(k, actionOptions{
-			Label: a.t("Agents"), OnClick: func() { state.sheet = &chatActionSheet{open: ui.NewSignal(true), kind: chatAgents} },
+			Label: a.t("Agents"), OnClick: func() { state.show(chatActionSheet{kind: chatAgents}) },
 		})
 	}
 }

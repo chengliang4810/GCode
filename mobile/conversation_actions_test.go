@@ -67,7 +67,7 @@ func TestMobileQueueEditTransferWaitsForAcceptance(t *testing.T) {
 	a := conversationActionApp(t)
 	row := contracts.QueuedMessage{ID: "q1", Attachments: []contracts.Attachment{{ID: "a1", Name: "details.txt"}}}
 	view := &conversationNavigation{}
-	panel := &chatActionSheet{open: ui.NewSignal(true), busy: true, kind: chatQueueEdit, text: ui.NewSignal("Edited message")}
+	panel := &chatActionSheet{open: ui.NewSignal(true), revision: ui.NewSignal(uint64(0)), busy: true, kind: chatQueueEdit, text: ui.NewSignal("Edited message")}
 	state := &chatActionState{movingDrafts: map[*conversationNavigation]bool{view: true}}
 	a.settleQueueAction(state, panel, row, view, errors.New("queue action rejected"))
 	if !panel.open.Get() || panel.busy || panel.notice == "" || panel.text.Peek() != "Edited message" || view.draftSignal().Peek() != "" {

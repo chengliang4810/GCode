@@ -57,16 +57,19 @@ func (a *app) messageEditEntry(k tokens, target messageEditTarget) {
 		return
 	}
 	state := a.chatActions()
-	disabled := !a.link.connected() || state.retrying || state.acceptedEditMessage == target.messageID
-	// TODO(mygo 1.0): actionButton no longer takes a context: give the key to the element it makes with .Key
-	actionButton(k, actionOptions{
-		Label: a.t("Edit message"), Disabled: disabled,
-		OnClick: func() {
-			current := state.owner.editableTurnTarget(state.sessionID)
-			if current.messageID == target.messageID {
-				state.sheet = &chatActionSheet{open: ui.NewSignal(true), kind: chatEditMessage, edit: current, text: ui.NewSignal(current.text)}
-			}
-		},
+	ui.DynamicOn(func() bool {
+		a.hostRevision.Get()
+		return !a.link.connected() || state.retrying || state.acceptedEditMessage.Get() == target.messageID
+	}, func(disabled bool) {
+		actionButton(k, actionOptions{
+			Label: a.t("Edit message"), Disabled: disabled,
+			OnClick: func() {
+				current := state.owner.editableTurnTarget(state.sessionID)
+				if current.messageID == target.messageID {
+					state.show(chatActionSheet{kind: chatEditMessage, edit: current, text: ui.NewSignal(current.text)})
+				}
+			},
+		})
 	})
 }
 
@@ -79,7 +82,6 @@ func (a *app) messageEditSheet(k tokens, state *chatActionState, panel *chatActi
 			open.Set(true)
 		}
 	})
-	canSend := a.messageEditCanSend(state, panel)
 	phoneBottomSheet(k, open, title, func() {
 		phoneBar(k, barOptions{Title: title, Trailing: func() {
 			// TODO(mygo 1.0): barEntry no longer takes a context: give the key to the element it makes with .Key
@@ -104,15 +106,15 @@ func (a *app) messageEditSheet(k tokens, state *chatActionState, panel *chatActi
 		ui.Column().Style(s.Width(s.Fill), s.NoShrink(true), s.Padding(k.PagePadding)).Children(func() {
 			// TODO(mygo 1.0): actionButton no longer takes a context: give the key to the element it makes with .Key
 			actionButton(k, actionOptions{
-				Label: a.t("Replace and resend"), Primary: true, Disabled: !canSend,
+				Label: a.t("Replace and resend"), Primary: true,
 				OnClick: func() { a.resendEditedMessage(state, panel) },
-			})
+			}).Disabled(func() bool { return !a.messageEditCanSend(state, panel) })
 		})
 	})
 }
 
 func (a *app) messageEditCanSend(state *chatActionState, panel *chatActionSheet) bool {
-	if panel.busy || state.retrying || state.acceptedEditMessage == panel.edit.messageID {
+	if panel.busy || state.retrying || state.acceptedEditMessage.Get() == panel.edit.messageID {
 		return false
 	}
 	if strings.TrimSpace(panel.text.Get()) == "" && len(panel.edit.attachments) == 0 {
@@ -124,22 +126,21 @@ func (a *app) messageEditCanSend(state *chatActionState, panel *chatActionSheet)
 
 func (a *app) resendEditedMessage(state *chatActionState, panel *chatActionSheet) {
 	owner, sessionID := state.owner, state.sessionID
-	if state.sheet != panel || a.link != owner || a.openSession != sessionID || !a.messageEditCanSend(state, panel) {
+	if state.sheet.Peek() != panel || a.link != owner || a.openSession != sessionID || !a.messageEditCanSend(state, panel) {
 		return
 	}
 	command := panel.replacementCommand(sessionID)
 	panel.busy, panel.notice = true, ""
-	a.repaint()
+	panel.changed()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		err := owner.executeConversationAction(ctx, command)
 		a.update(func() {
-			if state.owner != owner || state.sessionID != sessionID || state.sheet != panel {
+			if state.owner != owner || state.sessionID != sessionID || state.sheet.Peek() != panel {
 				return
 			}
 			a.settleEditedMessage(state, panel, err)
-			a.repaint()
 		})
 	}()
 }
@@ -159,6 +160,7 @@ func (panel *chatActionSheet) replacementCommand(sessionID string) contracts.Com
 }
 
 func (a *app) settleEditedMessage(state *chatActionState, panel *chatActionSheet, err error) {
+	defer panel.changed()
 	panel.busy = false
 	if err != nil {
 		panel.notice = a.describe(err)
@@ -166,6 +168,6 @@ func (a *app) settleEditedMessage(state *chatActionState, panel *chatActionSheet
 	}
 	// Do not offer a second replacement while the old transcript is still
 	// visible and the stream update confirming the first is on its way.
-	state.acceptedEditMessage = panel.edit.messageID
+	state.acceptedEditMessage.Set(panel.edit.messageID)
 	panel.open.Set(false)
 }
