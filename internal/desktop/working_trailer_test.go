@@ -67,19 +67,25 @@ func TestWorkingTrailerStaysBelowUserUntilReplyHasContent(t *testing.T) {
 					return status.Y - (message.Y + message.H)
 				}
 				before := gap()
-				a.state.Messages[session] = []contracts.Message{user, reply}
+				a.applyEvent(contracts.Event{Kind: "message.changed", Revision: a.state.Revision + 1, SessionID: session, Message: &reply})
 				tt.Frame()
 				if after := gap(); after != before {
 					t.Fatalf("empty reply changed the waiting gap from %g to %g", before, after)
 				}
-				reply.Blocks = []contracts.Block{{ID: "reply-text", Kind: "text", Text: "首段可见回复"}}
-				a.state.Messages[session] = []contracts.Message{user, reply}
-				tt.Frame()
+				a.applyEvent(contracts.Event{Kind: "message.delta", Revision: a.state.Revision + 1, SessionID: session,
+					MessageID: reply.ID, BlockKind: "text", Text: "首段可见回复"})
+				tt.Advance(time.Second)
 				if !tt.HasText("首段可见回复") {
 					t.Fatal("the reply stayed hidden after receiving content")
 				}
 				if tt.HasText("Waiting for the model…") {
 					t.Fatal("the waiting status remained under streaming reply text")
+				}
+				a.applyEvent(contracts.Event{Kind: "message.delta", Revision: a.state.Revision + 1, SessionID: session,
+					MessageID: reply.ID, BlockKind: "text", Text: "续段"})
+				tt.Advance(time.Second)
+				if !tt.HasText("首段可见回复续段") || tt.HasText("Waiting for the model…") {
+					t.Fatal("the second delta did not extend the visible reply in place")
 				}
 			})
 		}

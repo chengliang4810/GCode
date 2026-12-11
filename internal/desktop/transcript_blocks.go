@@ -7,6 +7,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
+	"slices"
 	"strings"
 )
 
@@ -39,10 +40,9 @@ func (a *App) transcriptBlock(m contracts.Message, b contracts.Block) {
 		}
 		current := ui.NewMemo(func() streamBlock {
 			a.transcriptUpdates().Get()
-			for _, message := range a.state.Messages[m.SessionID] {
-				if message.ID != m.ID {
-					continue
-				}
+			// Presentation joins continuation messages and prefixes side-pane
+			// entry IDs. The block ID still identifies the original stream.
+			for _, message := range slices.Backward(a.state.Messages[m.SessionID]) {
 				for _, block := range message.Blocks {
 					if block.ID == b.ID {
 						return streamBlock{source: linktarget.NormalizeMarkdown(block.Text), done: !message.Streaming}
