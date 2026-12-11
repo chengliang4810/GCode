@@ -393,6 +393,7 @@ func TestTabStripOpaqueFadesUseSourceBoundsAndThresholds(t *testing.T) {
 					t.Run(tc.name, func(t *testing.T) {
 						s.tabScroll.ScrollTo(tc.x, 0)
 						tt.Frame()
+						tt.Advance(0)
 						for _, side := range []struct {
 							left, on bool
 						}{{left: true, on: tc.left}, {on: tc.right}} {
@@ -423,6 +424,7 @@ func TestTabStripOpaqueFadesUseSourceBoundsAndThresholds(t *testing.T) {
 					s.closeTab(0)
 				}
 				tt.Frame()
+				tt.Advance(0)
 				if s.tabScroll.MaxX() != 0 {
 					t.Fatal("fixture did not remove overflow")
 				}
@@ -536,8 +538,8 @@ func TestTabStripFadeSettlesWithoutExtraHostFrames(t *testing.T) {
 			}
 			s.selectTab(0)
 			s.OnToggleExpand = func() {}
-			width, builds := tc.width, 0
-			windowWidth := width
+			width, builds := ui.NewSignal(float32(tc.width)), 0
+			windowWidth := tc.width
 			if tc.parent {
 				windowWidth = 600
 			}
@@ -551,7 +553,7 @@ func TestTabStripFadeSettlesWithoutExtraHostFrames(t *testing.T) {
 				parent := ui.Box().Style(style.Height(38))
 				if tc.parent {
 					// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-					parent.Style(style.Width(float32(width)))
+					parent.Style(style.Width(width.Get))
 				} else {
 					// TODO(mygo 1.0): .FillWidth is an attribute now: put s.Width(s.Fill) in the element's Style, given a signal or a function of the state
 					parent.Style(style.Width(style.Fill))
@@ -571,7 +573,7 @@ func TestTabStripFadeSettlesWithoutExtraHostFrames(t *testing.T) {
 			case "window-grow", "window-shrink":
 				tt.Resize(float32(tc.nextWidth), 80) // Resize renders normally itself.
 			case "parent-grow-same-window", "parent-shrink-same-window":
-				width = tc.nextWidth
+				width.Set(float32(tc.nextWidth))
 				tt.Frame() // Window size stays unchanged; the pane was resized.
 			case "scrolled-content-clamp":
 				scroll, _ := tt.Find("Scroll workspace tabs")

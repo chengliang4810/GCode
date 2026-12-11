@@ -230,6 +230,7 @@ func (s *State) Update(snapshot contracts.Snapshot) {
 	if s.closed.Load() {
 		return
 	}
+	appearanceChanged := s.snapshot.Settings.Appearance != snapshot.Settings.Appearance
 	filesChanged := !slices.Equal(s.snapshot.Files, snapshot.Files)
 	beforeScan := s.projectFileScan()
 	if filesChanged {
@@ -237,6 +238,9 @@ func (s *State) Update(snapshot contracts.Snapshot) {
 	}
 	s.reconcileFileChanges(snapshot.Changes)
 	s.snapshot = snapshot
+	if appearanceChanged {
+		s.refreshTabs()
+	}
 	if s.gitAvailable != nil {
 		s.gitAvailable.Set(s.hasGit())
 	}
