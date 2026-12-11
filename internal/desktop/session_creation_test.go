@@ -26,6 +26,7 @@ func TestNewSideChatEntryOpensIndependentComposerAndSends(t *testing.T) {
 			before := len(a.state.Sessions)
 			mainMessages := len(a.state.Messages["chat-0"])
 			tt := ui.NewTester(a.View, 1600, 1000)
+			tt.SetLocale(language)
 			if _, ok := tt.Find("New side chat"); ok {
 				t.Fatal("session information retained the removed creation action")
 			}
@@ -88,21 +89,24 @@ func TestSideChatLauncherLocationsAndIndependentTabs(t *testing.T) {
 					a.draft = "Parent draft"
 					a.setPanel(1, true)
 					tt := ui.NewTester(a.View, float32(width), 900)
+					tt.SetLocale(language)
 					if err := tt.Click(a.t("Side chat")); err != nil {
 						t.Fatal(err)
 					}
-					var first string
+					var first contracts.Session
 					for _, session := range a.state.Sessions {
 						if session.SideChat && session.ParentSessionID == "chat-0" {
-							first = session.ID
+							first = session
 							break
 						}
 					}
-					if first == "" || len(a.state.Messages[first]) != 0 {
+					if first.ID == "" || len(a.state.Messages[first.ID]) != 0 {
 						t.Fatal("new side chat did not start with an empty visible transcript")
 					}
-					a.sideComposer(first).Draft = "First side draft"
-					tt.Frame()
+					if err := tt.Focus(a.t("Message to ") + first.Title); err != nil {
+						t.Fatal(err)
+					}
+					tt.Type("First side draft")
 					if err := tt.Click(a.t("New surface")); err != nil {
 						t.Fatal(err)
 					}
@@ -110,8 +114,8 @@ func TestSideChatLauncherLocationsAndIndependentTabs(t *testing.T) {
 						t.Fatal(err)
 					}
 					tt.Frame()
-					if a.workspace.TabCount() != 2 || a.sessionID != "chat-0" || a.draft != "Parent draft" || a.sideComposer(first).Draft != "First side draft" {
-						t.Fatal("plus-menu creation reused a child or changed another composer's draft")
+					if a.workspace.TabCount() != 2 || a.sessionID != "chat-0" || a.draft != "Parent draft" || a.sideComposer(first.ID).Draft != "First side draft" {
+						t.Fatalf("plus menu: tabs=%d session=%q parent draft=%q first draft=%q", a.workspace.TabCount(), a.sessionID, a.draft, a.sideComposer(first.ID).Draft)
 					}
 					a.expanded["session-info-user"], a.expanded["session-info"] = true, true
 					tt.Frame()
