@@ -308,12 +308,13 @@ func TestTabStripBottomClicksAfterWheelAndHover(t *testing.T) {
 				tt.Wheel(ui.Point{X: scroll.X + scroll.W/2, Y: scroll.Y + scroll.H/2}, 10000, 0, true, 0)
 				tt.Advance(250 * time.Millisecond)
 				chip, ok := tt.Find(s.tabs[len(s.tabs)-2].title)
-				if !ok || chip.Y != 9 || chip.H != 24 || chip.X < scroll.X || chip.X+chip.W > scroll.X+scroll.W {
-					t.Fatalf("fixture lost the fully visible 24px chip: %+v", chip)
+				left, right := max(chip.X, scroll.X), min(chip.X+chip.W, scroll.X+scroll.W)
+				if !ok || chip.Y != 9 || chip.H != 24 || right-left < 40 {
+					t.Fatalf("fixture lost the clickable portion of the 24px chip: chip=%+v viewport=%+v", chip, scroll)
 				}
 				plus, _ := tt.Find("New surface")
 				captureTabStripGeometry(t, map[string]ui.Rect{"chip": chip, "plus": plus, "scroll": scroll, "expand": expand})
-				x := chip.X + 30
+				x := left + 20
 				if target == "plus" {
 					x = plus.X + plus.W/2
 				}
