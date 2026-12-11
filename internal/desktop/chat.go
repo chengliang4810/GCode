@@ -29,24 +29,28 @@ func (a *App) selectedChatView() {
 
 func (a *App) chatView() {
 	c := ui.Current()
-	composerFocused := a.composer.focused
-	for _, side := range a.sideComposers {
-		composerFocused = composerFocused || side.Input.focused
-	}
-	if !composerFocused && !a.findVisibility().Get() {
+	find := a.findVisibility()
+	ui.Show(func() bool { return !find.Get() }, func() {
 		// Escape cancels a live pane drag before it is a request to stop the
 		// run: a drag that crossed a limit must be undoable without asking the
 		// engine to end a turn the user never meant to touch.
-		// TODO(mygo 1.0): c.OnShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown; for the keys while the focus is inside an element, el.OnShortcut(mods, key, fn)
 		ui.Shortcut(0, ui.KeyEscape, func() {
 			if a.cancelPaneDrag(ui.Current()) {
 				return
+			}
+			if a.composer.focused {
+				return
+			}
+			for _, side := range a.sideComposers {
+				if side.Input.focused {
+					return
+				}
 			}
 			if a.state.Settings.General.StopWithEscape {
 				a.stopRun()
 			}
 		})
-	}
+	})
 	sessionID := a.sessionID
 	projection := a.transcriptProjectionFor(&a.transcriptCache, sessionID)
 	reserve, _ := a.infoVisibility()
