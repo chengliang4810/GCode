@@ -1079,7 +1079,7 @@ func (s *State) fileTree(host string, p design.Tokens) ui.Element {
 		directory := file.Kind == "directory"
 		depth := item.Depth()
 		row := item.Element().Label(file.Name).Style(
-			style.Height(fileSearchRowHeight), style.Width(style.Fill), style.Align(style.Center),
+			style.Direction(style.Horizontal), style.Height(fileSearchRowHeight), style.Width(style.Fill), style.Align(style.Center),
 			style.Padding(0, 8, 0, 6+14*float32(depth)), style.FontSize(design.TextSize(design.TextBase)),
 			style.TextColor(p.Muted), style.Dynamic(func() style.Attr {
 				if chosen.Get() == file.ID {

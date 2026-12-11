@@ -1126,8 +1126,7 @@ func TestExplorerDirectoryToggleAndRowGeometry(t *testing.T) {
 	if _, ok := tt.Find(child.Name); ok {
 		t.Fatal("directory must start collapsed")
 	}
-	// Click the visible name, past the disclosure arrow and file icon.
-	tt.ClickAt(ui.Point{X: row.X + 50, Y: row.Center().Y})
+	tt.ClickAt(row.Center())
 	if !s.folders.Has(dir.ID) {
 		t.Fatal("clicking directory name did not expand it")
 	}
@@ -1137,6 +1136,12 @@ func TestExplorerDirectoryToggleAndRowGeometry(t *testing.T) {
 	tt.Key(0, ui.KeyLeft)
 	if s.folders.Has(dir.ID) {
 		t.Fatal("native Tree Left key did not collapse directory")
+	}
+	if err := tt.Click(dir.Name); err != nil {
+		t.Fatal(err)
+	}
+	if !s.folders.Has(dir.ID) {
+		t.Fatal("clicking the directory by name did not reopen it")
 	}
 }
 
