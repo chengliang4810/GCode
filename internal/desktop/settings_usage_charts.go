@@ -61,70 +61,75 @@ func (a *App) usageChartColor(index int) s.Color {
 
 func (a *App) appUsageHeatmap(days []appusage.Day) {
 	state := &a.appUsage
+	if state.heatMode == nil {
+		state.heatMode = ui.NewSignal("daily")
+	}
 	// TODO(mygo 1.0): .Background(a.palette.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Column().Style(s.Width(s.Fill), s.Padding(16), s.Gap(14), s.Radius(12), s.Background(a.palette.Card)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Align(s.Center), s.Gap(8)).Children(func() {
 			ui.Text(tr("Token activity")).Style(s.Grow(1), s.FontWeight(500))
 			ui.Row().Style(s.Gap(4)).Children(func() {
 				for _, option := range []struct{ key, label string }{{"daily", "Daily"}, {"weekly", "Weekly"}, {"cumulative", "Cumulative"}} {
-					selected := state.heatMode == option.key || state.heatMode == "" && option.key == "daily"
+					selected := func() bool { return state.heatMode.Get() == option.key }
 					// TODO(mygo 1.0): controlNavButton no longer takes a context: give the key to the element it makes with .Key
 					controlNavButton(tr(option.label), selected).
 						Children(func() { ui.Text(tr(option.label)) }).
-						OnClick(func() { state.heatMode = option.key })
+						OnClick(func() { state.heatMode.Set(option.key) })
 				}
 			})
 		})
-		var values [52][7]int64
-		var peak, cumulative int64
-		for week := range 52 {
-			var total int64
-			for row := range 7 {
-				total += days[week*7+row].Tokens
-			}
-			cumulative += total
-			for row := range 7 {
-				value := days[week*7+row].Tokens
-				switch state.heatMode {
-				case "weekly":
-					value = total
-				case "cumulative":
-					value = cumulative
-				}
-				values[week][row] = value
-				peak = max(peak, value)
-			}
-		}
-		ui.Row().Key("usage-heatmap").Style(s.Width(s.Fill), s.Gap(3)).Children(func() {
+		ui.DynamicOn(state.heatMode.Get, func(mode string) {
+			var values [52][7]int64
+			var peak, cumulative int64
 			for week := range 52 {
-				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
-					for row := range 7 {
-						day := days[week*7+row]
-						value := values[week][row]
-						fraction := float64(value) / float64(max(int64(1), peak))
-						level := math.Ceil(fraction * 4)
-						color := a.palette.Border.Alpha(.5)
-						if level > 0 {
-							color = a.palette.Accent.Alpha(float32(.2 + level*.2))
-						}
-						if state.heatMode == "weekly" || state.heatMode == "cumulative" {
-							// Column height is relative to the selected mode's peak.
-							if float64(7-row) > math.Ceil(fraction*7) {
-								color = a.palette.Border.Alpha(.5)
-							}
-						}
-						hint := fmt.Sprintf("%s, %s %s, %s",
-							appusage.Date(day.Date), fmt.Sprint(value), tr("Tokens"), fmt.Sprintf(tr("%d turns, %d tools"), day.Turns, day.Tools))
-						if state.heatMode == "weekly" || state.heatMode == "cumulative" {
-							hint = fmt.Sprintf("%s – %s, %d %s", appusage.Date(days[week*7].Date),
-								appusage.Date(days[week*7+6].Date), value, tr("Tokens"))
-						}
-						// TODO(mygo 1.0): .Background(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Box().Key(fmt.Sprintf("usage-day-%s", appusage.Date(day.Date))).
-							Style(s.Width(s.Fill), s.Height(10), s.Radius(2), s.Background(color)).Label(hint).Tooltip(hint)
+				var total int64
+				for row := range 7 {
+					total += days[week*7+row].Tokens
+				}
+				cumulative += total
+				for row := range 7 {
+					value := days[week*7+row].Tokens
+					switch mode {
+					case "weekly":
+						value = total
+					case "cumulative":
+						value = cumulative
 					}
-				})
+					values[week][row] = value
+					peak = max(peak, value)
+				}
 			}
+			ui.Row().Key("usage-heatmap").Style(s.Width(s.Fill), s.Gap(3)).Children(func() {
+				for week := range 52 {
+					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
+						for row := range 7 {
+							day := days[week*7+row]
+							value := values[week][row]
+							fraction := float64(value) / float64(max(int64(1), peak))
+							level := math.Ceil(fraction * 4)
+							color := a.palette.Border.Alpha(.5)
+							if level > 0 {
+								color = a.palette.Accent.Alpha(float32(.2 + level*.2))
+							}
+							if mode == "weekly" || mode == "cumulative" {
+								// Column height is relative to the selected mode's peak.
+								if float64(7-row) > math.Ceil(fraction*7) {
+									color = a.palette.Border.Alpha(.5)
+								}
+							}
+							hint := fmt.Sprintf("%s, %s %s, %s",
+								appusage.Date(day.Date), fmt.Sprint(value), tr("Tokens"), fmt.Sprintf(tr("%d turns, %d tools"), day.Turns, day.Tools))
+							if mode == "weekly" || mode == "cumulative" {
+								hint = fmt.Sprintf("%s – %s, %d %s", appusage.Date(days[week*7].Date),
+									appusage.Date(days[week*7+6].Date), value, tr("Tokens"))
+							}
+							// TODO(mygo 1.0): .Background(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Box().Key(fmt.Sprintf("usage-day-%s", appusage.Date(day.Date))).
+								Style(s.Width(s.Fill), s.Height(10), s.Radius(2), s.Background(color)).Label(hint).Tooltip(hint)
+						}
+					})
+				}
+			})
 		})
 		ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween)).Children(func() {
 			ui.Box().Key("usage-months").Style(s.Grow(1), s.Height(18)).Draw(func(p *ui.Painter, bounds ui.Rect) {

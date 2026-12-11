@@ -1,8 +1,11 @@
 package desktop
 
 import (
+	"fmt"
 	"testing"
 	"time"
+
+	"gcode/internal/appusage"
 
 	"gcode/internal/contracts"
 	"github.com/egoist/mygo/ui"
@@ -45,10 +48,34 @@ func TestSidebarUsageOpensApplicationStatisticsSettings(t *testing.T) {
 	if !tt.HasText("provider/model-b") || !tt.HasText("200") {
 		t.Fatal("30-day filter lost the older model or changed lifetime totals")
 	}
-	for _, label := range []string{"Weekly", "Cumulative", "Daily"} {
-		if err := tt.Click(a.t(label)); err != nil {
+	heatmap := a.appUsage.usageHeatmap()
+	first, last := heatmap[len(heatmap)-7], heatmap[len(heatmap)-1]
+	var weekly, cumulative int64
+	for i, day := range heatmap {
+		cumulative += day.Tokens
+		if i >= len(heatmap)-7 {
+			weekly += day.Tokens
+		}
+	}
+	hint := func(tokens int64) string {
+		return fmt.Sprintf("%s – %s, %d %s", appusage.Date(first.Date), appusage.Date(last.Date), tokens, a.t("Tokens"))
+	}
+	for _, mode := range []struct {
+		label  string
+		tokens int64
+	}{{"Weekly", weekly}, {"Cumulative", cumulative}} {
+		if err := tt.Click(a.t(mode.label)); err != nil {
 			t.Fatal(err)
 		}
+		if _, ok := tt.Find(hint(mode.tokens)); !ok {
+			t.Fatalf("%s heatmap did not display %q", mode.label, hint(mode.tokens))
+		}
+	}
+	if err := tt.Click(a.t("Daily")); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := tt.Find(hint(cumulative)); ok {
+		t.Fatal("daily heatmap retained the cumulative value")
 	}
 	a.now = func() time.Time { return now.AddDate(0, 0, 1) }
 	a.service = applicationUsageTestService{Service: a.service, usage: applicationUsageFixture(usage, messages, a.now())}

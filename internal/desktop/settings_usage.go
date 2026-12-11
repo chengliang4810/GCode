@@ -17,8 +17,9 @@ type appUsageState struct {
 	generated    time.Time
 	errorText    string
 	loading      bool
-	rangeDays    int
-	heatMode     string
+	revision     *ui.Signal[uint64]
+	rangeDays    *ui.Signal[int]
+	heatMode     *ui.Signal[string]
 	heatmap      []appusage.Day
 	heatmapAt    time.Time
 	window       []appusage.Day
@@ -42,11 +43,13 @@ func (a *App) refreshAppUsage() {
 	reader, ok := a.service.(contracts.ApplicationUsageService)
 	if !ok {
 		state.errorText = "Application usage is unavailable: service does not support usage statistics."
+		state.publish()
 		a.syncMenuBarTitle()
 		return
 	}
 	state.loading = true
 	state.errorText = ""
+	state.publish()
 	// Snapshots are immutable projections; event application copies changed
 	// slices. The worker owns only that projection, never UI contexts/elements.
 	a.backgroundTask(func() func() {
@@ -54,6 +57,7 @@ func (a *App) refreshAppUsage() {
 		return func() {
 			state.loading = false
 			defer func() {
+				state.publish()
 				if a.menuBar.UsageDirty {
 					a.refreshMenuBarUsage()
 				}
@@ -75,6 +79,20 @@ func (a *App) refreshAppUsage() {
 
 func (a *App) appUsageSettings() {
 	a.menuBarSettings()
+	state := &a.appUsage
+	if state.revision == nil {
+		state.revision = ui.NewSignal(uint64(0))
+	}
+	ui.DynamicOn(state.revision.Get, func(uint64) { a.appUsageReport() })
+}
+
+func (s *appUsageState) publish() {
+	if s.revision != nil {
+		s.revision.Update(func(revision uint64) uint64 { return revision + 1 })
+	}
+}
+
+func (a *App) appUsageReport() {
 	state := &a.appUsage
 	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if state.errorText != "" {
@@ -117,25 +135,26 @@ func (a *App) appUsageSettings() {
 		}
 	})
 	a.appUsageHeatmap(state.usageHeatmap())
+	if state.rangeDays == nil {
+		state.rangeDays = ui.NewSignal(7)
+	}
 	ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Align(style.Center), style.Gap(12)).Children(func() {
 		ui.Text(tr("Application usage")).Style(style.Grow(1), style.FontWeight(500))
 		ui.Row().Style(style.Gap(4)).Children(func() {
 			for _, days := range []int{7, 30} {
-				selected := state.rangeDays == days || state.rangeDays == 0 && days == 7
+				selected := func() bool { return state.rangeDays.Get() == days }
 				label := fmt.Sprintf(tr("Last %d days"), days)
 				// TODO(mygo 1.0): controlNavButton no longer takes a context: give the key to the element it makes with .Key
 				controlNavButton(label, selected).
-					Children(func() { ui.Text(label) }).OnClick(func() { state.rangeDays = days })
+					Children(func() { ui.Text(label) }).OnClick(func() { state.rangeDays.Set(days) })
 			}
 		})
 	})
-	count := state.rangeDays
-	if count == 0 {
-		count = 7
-	}
-	days, models := state.usageWindow(count)
-	a.appUsageTrend(days, models)
-	a.appUsageModels(models)
+	ui.DynamicOn(state.rangeDays.Get, func(count int) {
+		days, models := state.usageWindow(count)
+		a.appUsageTrend(days, models)
+		a.appUsageModels(models)
+	})
 	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if summary.UnknownModelTokens > 0 {
 		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})

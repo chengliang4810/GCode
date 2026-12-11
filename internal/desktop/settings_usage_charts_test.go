@@ -74,6 +74,7 @@ func TestUsageChartsDisplayProviderAndModel(t *testing.T) {
 					app.appUsage.generated = now
 					app.route, app.section = "settings", "Usage statistics"
 					tt := ui.NewTester(app.View, float32(width), 1400)
+					tt.SetLocale(language)
 					for _, name := range []string{"第一供应商/family/model", "第二供应商/family/model"} {
 						if !tt.HasText(name) {
 							t.Fatalf("chart legend or model list is missing %q", name)
