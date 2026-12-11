@@ -558,7 +558,7 @@ func (a *App) promptPanel(anchor ui.Element, p composerSurfaceProps, s *promptEd
 						focusInput()
 					})
 				})
-			})
+			}).KeepFocus()
 			list.Style(style.MaxHeight(func() float32 { return max(0, min(290, budget()-10)) }), style.Width(style.Fill))
 			ui.Watch(func() int { s.menuRevision.Get(); return s.selected }, func(selected, _ int) {
 				list.ScrollTo(selected, 0)

@@ -51,8 +51,8 @@ func TestComposerPromptPickerKeyboardAndDismissal(t *testing.T) {
 	if sends != 1 {
 		t.Fatal("second Enter did not send")
 	}
-	a.draft = "@"
-	tt.Frame()
+	tt.Command("selectAll")
+	tt.Type("@")
 	tt.Key(0, ui.KeyEscape)
 	if a.prompt.open || stops != 0 {
 		t.Fatal("Escape stopped a run instead of closing the picker")
@@ -224,8 +224,7 @@ func TestComposerPromptMentionResources(t *testing.T) {
 	if a.prompt.open || a.draft != "$skill" {
 		t.Fatalf("dollar input opened the picker or changed the draft: %q", a.draft)
 	}
-	a.draft = ""
-	tt.Frame()
+	tt.Command("selectAll")
 	tt.Type("@notes")
 	tt.Key(0, ui.KeyEnter)
 	if sends != 0 || !strings.Contains(a.draft, "gcode://file/docs%2Fdesign%20notes.md") {
@@ -334,7 +333,6 @@ func TestComposerPromptPickerAboveAndCoversGoalTodos(t *testing.T) {
 				controller = a.sideControls(session.ID, state)
 				draft, input, surface = &state.Draft, &state.Input, &state.Surface
 			}
-			var panel, composer ui.Rect
 			tt := ui.NewTester(func() {
 				c := ui.Current()
 				c.SetTheme(a.palette.UI())
@@ -360,7 +358,6 @@ func TestComposerPromptPickerAboveAndCoversGoalTodos(t *testing.T) {
 						a.todoTray(session, "overlay")
 					})
 				})
-				composer = *surface
 			}, float32(int(test.width)+40), 700)
 			tt.Advance(time.Second)
 			if err := tt.Click("Overlay draft"); err != nil {
@@ -368,7 +365,8 @@ func TestComposerPromptPickerAboveAndCoversGoalTodos(t *testing.T) {
 			}
 			tt.Type(test.trigger)
 			tt.Advance(time.Second)
-			panel, _ = tt.Find("Prompt suggestions")
+			panel, _ := tt.Find("Prompt suggestions")
+			composer := *surface
 			if panel.H <= 0 || panel.Y < 0 || panel.Y+panel.H > composer.Y {
 				t.Fatalf("completion list did not stay above input: panel=%+v input=%+v", panel, composer)
 			}
