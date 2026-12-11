@@ -477,13 +477,13 @@ func TestTranscriptWideTableScrollAndPreviewHeader(t *testing.T) {
 func TestTranscriptTableStreamingAndWidthAllocation(t *testing.T) {
 	app := testApp(t, "default")
 	app.palette = design.Palette("gcode-light", false)
-	source := "| A | B |\n|---|---|\n| value | data |"
+	source := ui.NewSignal("| A | B |\n|---|---|\n| value | data |")
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(app.palette.UI())
 		app.prepareTranscriptMarkdown()
 		app.md.Reveal = &markdown.Reveal{Unit: markdown.AtOnce, Fade: -1}
-		markdown.Stream(source, false, &app.md)
+		markdown.Stream(source.Get, false, &app.md)
 	}, 500, 300)
 	tt.Advance(2 * time.Second)
 	card, _ := tt.Find("Markdown table")
@@ -491,13 +491,13 @@ func TestTranscriptTableStreamingAndWidthAllocation(t *testing.T) {
 	if _, ok := tt.Find("Download"); !ok {
 		t.Fatal("streamed table did not gain native actions")
 	}
-	source += "\n| longer value | more |"
+	source.Set(source.Peek() + "\n| longer value | more |")
 	tt.Frame()
 	tt.Advance(2 * time.Second)
 	if !tt.HasText("longer value") {
 		t.Fatalf("streamed row not rendered: %v", tt.Texts())
 	}
-	table := parsedTranscriptTable(t, source)
+	table := parsedTranscriptTable(t, source.Peek())
 	fitted := fitTranscriptTableWidths([]float32{64, 128}, 500)
 	if sumTableWidths(fitted) < 497 || !slices.Equal(table.align, []parser.Align{parser.AlignNone, parser.AlignNone}) {
 		t.Fatal("table widths or alignment changed")
