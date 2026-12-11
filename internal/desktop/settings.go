@@ -1253,17 +1253,25 @@ func (a *App) appshotSettings() {
 		})
 		line()
 		a.settingsRow("Window capture", "Screen Recording lets GCode capture the frontmost window. macOS may request one restart.", func() {
-			a.appshotCapabilityBadge(capabilities.WindowCapture)
-			if s.Enabled && capabilities.WindowCapture == "permissionRequired" {
-				textButton(tr("Allow window capture")).OnClick(func() { a.dispatch(contracts.Command{Kind: "appshots.permission", ID: "windowCapture"}) })
+			status := func() string {
+				a.transcriptUpdates().Get()
+				return a.state.AppshotCapabilities.WindowCapture
 			}
+			ui.DynamicOn(status, a.appshotCapabilityBadge)
+			ui.Show(func() bool { return status() == "permissionRequired" && s.Enabled }, func() {
+				textButton(tr("Allow window capture")).OnClick(func() { a.dispatch(contracts.Command{Kind: "appshots.permission", ID: "windowCapture"}) })
+			})
 		})
 		line()
 		a.settingsRow("Application text", "Accessibility adds visible and off-screen application text. Screenshots work without it.", func() {
-			a.appshotCapabilityBadge(capabilities.ApplicationText)
-			if s.Enabled && capabilities.ApplicationText == "permissionRequired" {
-				textButton(tr("Enable text capture")).OnClick(func() { a.dispatch(contracts.Command{Kind: "appshots.permission", ID: "applicationText"}) })
+			status := func() string {
+				a.transcriptUpdates().Get()
+				return a.state.AppshotCapabilities.ApplicationText
 			}
+			ui.DynamicOn(status, a.appshotCapabilityBadge)
+			ui.Show(func() bool { return status() == "permissionRequired" && s.Enabled }, func() {
+				textButton(tr("Enable text capture")).OnClick(func() { a.dispatch(contracts.Command{Kind: "appshots.permission", ID: "applicationText"}) })
+			})
 		})
 	})
 	ui.Row().Style(style.Width(style.Fill), style.Padding(12, 8, 0, 8), style.Align(style.Center), style.Gap(12)).Children(func() {
