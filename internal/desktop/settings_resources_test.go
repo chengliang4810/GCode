@@ -431,7 +431,7 @@ func TestSettingsEditorSaveFailureRetainsDraft(t *testing.T) {
 				if _, ok := tt.AccessByRole(ui.RoleAlert, app.runtimeUI.subagentError); !ok {
 					t.Fatal("subagent save error is not shown in the editor")
 				}
-				if !app.runtimeUI.subagentOpen || app.runtimeUI.subagent.Name != "Keep this agent" || app.runtimeUI.subagent.Prompt != "Do not lose this draft." {
+				if !app.runtimeUI.subagentVisibility().Peek() || app.runtimeUI.subagent.Name != "Keep this agent" || app.runtimeUI.subagent.Prompt != "Do not lose this draft." {
 					t.Fatal("subagent draft lost after failure")
 				}
 				if slices.ContainsFunc(app.state.Settings.Subagents, func(profile contracts.SubagentProfile) bool { return profile.Name == "Keep this agent" }) {

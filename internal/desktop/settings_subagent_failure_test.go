@@ -41,8 +41,8 @@ func TestSubagentSaveFailureStaysInFormAndRetries(t *testing.T) {
 			if app.state.Settings.Appearance.FontSize != 20 {
 				t.Fatal("settings rollback changed the audit font size")
 			}
-			if !app.runtimeUI.subagentOpen || app.runtimeUI.subagentError != "settings unavailable" || app.errorText != "" {
-				t.Fatalf("failed save escaped the editor: open=%v inline=%q global=%q", app.runtimeUI.subagentOpen, app.runtimeUI.subagentError, app.errorText)
+			if !app.runtimeUI.subagentVisibility().Peek() || app.runtimeUI.subagentError != "settings unavailable" || app.errorText != "" {
+				t.Fatalf("failed save escaped the editor: open=%v inline=%q global=%q", app.runtimeUI.subagentVisibility().Peek(), app.runtimeUI.subagentError, app.errorText)
 			}
 			if alert, ok := tt.AccessByRole(ui.RoleAlert, "settings unavailable"); !ok || alert.Bounds.W <= 0 || alert.Bounds.H <= 0 {
 				t.Fatalf("failed save has no bounded inline alert: %+v, %v", alert, ok)
@@ -66,8 +66,8 @@ func TestSubagentSaveFailureStaysInFormAndRetries(t *testing.T) {
 				t.Fatal(err)
 			}
 			tt.Frame()
-			if app.runtimeUI.subagentOpen || app.runtimeUI.subagentError != "" || app.errorText != "" {
-				t.Fatalf("retry did not close the editor cleanly: open=%v inline=%q global=%q", app.runtimeUI.subagentOpen, app.runtimeUI.subagentError, app.errorText)
+			if app.runtimeUI.subagentVisibility().Peek() || app.runtimeUI.subagentError != "" || app.errorText != "" {
+				t.Fatalf("retry did not close the editor cleanly: open=%v inline=%q global=%q", app.runtimeUI.subagentVisibility().Peek(), app.runtimeUI.subagentError, app.errorText)
 			}
 			snapshot, err := core.Snapshot(t.Context())
 			if err != nil {
@@ -118,8 +118,8 @@ func TestLateSubagentSaveFailureAfterSectionChangeStaysLocal(t *testing.T) {
 		t.Fatal("late failed profile remained in the authoritative settings projection")
 	}
 	app.editSubagent(nil)
-	if app.runtimeUI.subagentError != "" || !app.runtimeUI.subagentOpen {
-		t.Fatalf("reopening the editor did not clear the settled late error: open=%v error=%q", app.runtimeUI.subagentOpen, app.runtimeUI.subagentError)
+	if app.runtimeUI.subagentError != "" || !app.runtimeUI.subagentVisibility().Peek() {
+		t.Fatalf("reopening the editor did not clear the settled late error: open=%v error=%q", app.runtimeUI.subagentVisibility().Peek(), app.runtimeUI.subagentError)
 	}
 }
 
@@ -143,7 +143,7 @@ func TestSubagentListShowsFailedToggleWithoutAnEditor(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if app.errorText != "" || app.runtimeUI.subagentOpen {
+	if app.errorText != "" || app.runtimeUI.subagentVisibility().Peek() {
 		t.Fatal("a failed list toggle interrupted the settings page")
 	}
 	if alert, ok := tt.AccessByRole(ui.RoleAlert, "settings unavailable"); !ok || alert.Bounds.H <= 0 {
@@ -185,7 +185,7 @@ func captureFixedSubagentFrame(t *testing.T, tt *ui.Tester, app *App, kind, phas
 		"width":            900,
 		"height":           600,
 		"fontSize":         20,
-		"formOpen":         app.runtimeUI.subagentOpen,
+		"formOpen":         app.runtimeUI.subagentVisibility().Peek(),
 		"globalError":      app.errorText,
 		"subagentError":    app.runtimeUI.subagentError,
 		"accessibleAlert":  alertOK,

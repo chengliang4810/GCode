@@ -35,10 +35,15 @@ func (a *App) drawSettingsDialog(key, title string, open *bool, width float32, b
 }
 
 func (a *App) drawSettingsDialogSignal(key, title string, visible *ui.Signal[bool], width float32, busy bool, errorText string, draw, footer func()) {
+	a.drawSettingsDialogContent(key, func() string { return tr(title) }, visible, width,
+		func() bool { return busy }, func() string { return errorText }, draw, footer)
+}
+
+func (a *App) drawSettingsDialogContent(key string, title func() string, visible *ui.Signal[bool], width float32, busy func() bool, errorText func() string, draw, footer func()) {
 	viewport := ui.Current().Size()
 	ui.DialogBase(visible, func(backdrop, panel ui.Element) {
 		backdrop.Style(s.Background(s.RGBA(0, 0, 0, .45)))
-		panel.Key(key).Label(tr(title)).Style(
+		panel.Key(key).Label(title).Style(
 			s.Width(func() float32 { return max(1, min(width, viewport.Get().Width-40)) }),
 			s.MaxHeight(func() float32 { return max(1, viewport.Get().Height-40) }),
 			s.Padding(20), s.Gap(16), s.Radius(12),
@@ -46,7 +51,7 @@ func (a *App) drawSettingsDialogSignal(key, title string, visible *ui.Signal[boo
 		)
 		a.animateDialogEntry(panel)
 		ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Center)).Children(func() {
-			ui.Text(tr(title)).Style(s.Grow(1), s.MinWidth(0), s.FontSize(design.TextSize(design.TextXL)), s.FontWeight(600))
+			ui.Text(title).Style(s.Grow(1), s.MinWidth(0), s.FontSize(design.TextSize(design.TextXL)), s.FontWeight(600))
 			iconButton("close", tr("Close dialog")).Disabled(busy).OnClick(func() { visible.Set(false) })
 		})
 		reserve := float32(160)
@@ -56,15 +61,17 @@ func (a *App) drawSettingsDialogSignal(key, title string, visible *ui.Signal[boo
 		errorLimit := func() float32 { return min(144, viewport.Get().Height/4) }
 		ui.ScrollView().Key("dialog-content").Style(s.Width(s.Fill), s.MaxHeight(func() float32 {
 			used := reserve
-			if errorText != "" {
+			if errorText() != "" {
 				used += errorLimit() + 16
 			}
 			return max(1, viewport.Get().Height-used)
 		}), s.Gap(12)).
 			Children(draw)
-		if errorText != "" {
-			a.settingsInlineError(key+"-error", errorText, max(1, errorLimit()-18))
-		}
+		ui.Dynamic(func() {
+			if message := errorText(); message != "" {
+				a.settingsInlineError(key+"-error", message, max(1, errorLimit()-18))
+			}
+		})
 		if footer != nil {
 			footer()
 		}
@@ -163,7 +170,7 @@ func (a *App) selectSettingsSection(section string) {
 	if section != a.section {
 		a.flushSettingsEdits()
 	}
-	a.runtimeUI.subagentOpen = false
+	a.runtimeUI.subagentVisibility().Set(false)
 	a.runtimeUI.key, a.runtimeUI.provider.ID, a.runtimeUI.subagent.ID = "", "", ""
 	a.dismissModelFetch()
 	a.modelsUI.modelOpen, a.modelsUI.pendingKey, a.modelsUI.pendingCommand = false, "", ""

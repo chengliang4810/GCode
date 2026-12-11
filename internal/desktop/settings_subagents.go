@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"crypto/rand"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -12,13 +13,32 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func (state *runtimeSettingsState) subagentVisibility() *ui.Signal[bool] {
+	if state.subagentVisible == nil {
+		state.subagentVisible = ui.NewSignal(false)
+	}
+	return state.subagentVisible
+}
+
+func (state *runtimeSettingsState) subagentUpdates() *ui.Signal[uint64] {
+	if state.subagentRevision == nil {
+		state.subagentRevision = ui.NewSignal(uint64(0))
+	}
+	return state.subagentRevision
+}
+
+func (state *runtimeSettingsState) refreshSubagent() {
+	revision := state.subagentUpdates()
+	revision.Set(revision.Peek() + 1)
+}
+
 func (a *App) editSubagent(profile *contracts.SubagentProfile) {
 	a.errorText = ""
 	state := &a.runtimeUI
 	if state.subagentPendingID != "" {
 		return
 	}
-	state.subagentOpen, state.subagentExisting = true, profile != nil
+	state.subagentExisting = profile != nil
 	state.subagent = contracts.SubagentProfile{ID: "agent-" + rand.Text()}
 	state.subagentModel, state.subagentReasoning = "", ""
 	state.subagentError, state.subagentFieldErrors = "", nil
@@ -30,6 +50,8 @@ func (a *App) editSubagent(profile *contracts.SubagentProfile) {
 			state.subagentModel, state.subagentReasoning = profile.Model.ModelID, profile.Model.Reasoning
 		}
 	}
+	state.refreshSubagent()
+	state.subagentVisibility().Set(true)
 }
 
 func (a *App) subagentSelectedModel() contracts.Model {
@@ -54,6 +76,7 @@ func (a *App) subagentModelChanged() {
 	state := &a.runtimeUI
 	delete(state.subagentFieldErrors, "model")
 	state.subagentReasoning = defaultSubagentReasoning(a.subagentSelectedModel())
+	state.refreshSubagent()
 }
 
 func defaultSubagentReasoning(model contracts.Model) string {
@@ -89,35 +112,81 @@ func (a *App) subagentSettings() {
 	if a.win != nil && (!fileSettings.loaded || fileSettings.projectID != a.projectID) && !fileSettings.loading {
 		a.requestFileSubagents()
 	}
-	query := a.customSubagentToolbar()
+	search := a.customSubagentToolbar()
+	type listState struct {
+		profiles []contracts.SubagentProfile
+		pending  bool
+	}
+	list := ui.NewMemoFunc(func() listState {
+		a.runtimeUI.subagentUpdates().Get()
+		return listState{profiles: a.state.Settings.Subagents, pending: a.runtimeUI.subagentPendingID != ""}
+	}, func(before, after listState) bool { return reflect.DeepEqual(before, after) })
 	a.settingsCard(func() {
 		ui.Column().Key("subagent-list").Style(s.Width(s.Fill)).Children(func() {
-			found := a.builtinSubagentList(query)
-			found += a.customSubagentList(query)
-			found += a.globalResourceSettings(query, a.state.UserResources.GlobalAgents, globalAgentLabels)
-			found += a.pluginComponentSettings("agents", query)
-			found += a.fileSubagentSettings(query)
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if found == 0 {
-				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(tr("No matching subagents")).Style(s.TextColor(a.palette.Muted))
-			}
+			ui.Dynamic(func() {
+				list.Get()
+				query := search()
+				found := a.builtinSubagentList(query)
+				found += a.customSubagentList(query)
+				found += a.globalResourceSettings(query, a.state.UserResources.GlobalAgents, globalAgentLabels)
+				found += a.pluginComponentSettings("agents", query)
+				found += a.fileSubagentSettings(query)
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+				if found == 0 {
+					// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(tr("No matching subagents")).Style(s.TextColor(a.palette.Muted))
+				}
+			})
 		})
 	})
 	if fileSettings.open {
 		a.fileSubagentModelDialog()
 	}
-	if a.runtimeUI.subagentOpen {
-		if contracts.IsBuiltinSubagent(a.runtimeUI.subagent.ID) {
-			a.subagentSettingsForm()
-		} else {
-			a.customSubagentForm()
-		}
+	a.subagentEditor()
+}
+
+func (a *App) subagentEditor() {
+	state := &a.runtimeUI
+	visible := state.subagentVisibility()
+	revision := state.subagentUpdates()
+	busy := func() bool {
+		revision.Get()
+		return state.subagentPendingID != ""
 	}
+	title := func() string {
+		revision.Get()
+		if state.subagentExisting {
+			return tr("Edit subagent")
+		}
+		return tr("Add subagent")
+	}
+	errorText := func() string {
+		revision.Get()
+		return state.subagentError
+	}
+	ui.Watch(visible.Get, func(shown, _ bool) {
+		if !shown && busy() {
+			visible.Set(true)
+		}
+	})
+	a.drawSettingsDialogContent("subagent-editor-dialog", title, visible, 800, busy, errorText, func() {
+		ui.Column().Style(s.Width(s.Fill)).Disabled(busy).Children(func() {
+			if contracts.IsBuiltinSubagent(state.subagent.ID) {
+				a.subagentSettingsForm()
+			} else {
+				a.customSubagentForm()
+			}
+		})
+	}, func() {
+		if contracts.IsBuiltinSubagent(state.subagent.ID) {
+			a.subagentFormActions()
+		} else {
+			a.customSubagentActions()
+		}
+	})
 }
 
 func (a *App) builtinSubagentList(query string) int {
-	c := ui.Current()
 	found := 0
 	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for _, profile := range contracts.EffectiveSubagentProfiles(a.state.Settings.Subagents) {
@@ -129,9 +198,8 @@ func (a *App) builtinSubagentList(query string) int {
 			continue
 		}
 		found++
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		designsystem.ResourceListRow(c.Key("subagent-row-"+profile.ID), a.palette.Border).Wrap().Children(func() {
-			designsystem.RowButton().Grow(1).Width(180).MinWidth(0).Label(tr("Edit subagent") + " " + id).OnClick(func() { a.editSubagent(&profile) }).Children(func() {
+		designsystem.ResourceListRow(a.palette.Border).Key("subagent-row-" + profile.ID).Style(s.Wrap(true)).Children(func() {
+			designsystem.RowButton().Style(s.Grow(1), s.Width(180), s.MinWidth(0)).Label(tr("Edit subagent") + " " + id).OnClick(func() { a.editSubagent(&profile) }).Children(func() {
 				ui.Column().Style(s.MinWidth(0), s.Gap(3)).Children(func() {
 					controlResourceNameWithTag(id, tr("Built-in"))
 					// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -142,6 +210,7 @@ func (a *App) builtinSubagentList(query string) int {
 			if profile.Model != nil {
 				modelID, reasoning = profile.Model.ModelID, profile.Model.Reasoning
 			}
+			modelChoice := ui.NewSignal(modelID)
 			saveSelection := func() {
 				profile.Model = nil
 				if modelID != "" {
@@ -152,11 +221,14 @@ func (a *App) builtinSubagentList(query string) int {
 			}
 			a.renderSubagentModelPicker(&modelID, id, 180, func() {
 				reasoning = defaultSubagentReasoning(a.subagentModelByID(modelID))
+				modelChoice.Set(modelID)
 				saveSelection()
 			})
-			if modelID != "" {
-				a.renderSubagentReasoning(a.subagentModelByID(modelID), &reasoning, id, 112, saveSelection)
-			}
+			ui.DynamicOn(modelChoice.Get, func(idOfModel string) {
+				if idOfModel != "" {
+					a.renderSubagentReasoning(a.subagentModelByID(idOfModel), &reasoning, id, 112, saveSelection)
+				}
+			})
 			enabled := !profile.Disabled
 			// TODO(mygo 1.0): controlSwitch no longer takes a context: give the key to the element it makes with .Key
 			a.controlSwitch(&enabled, tr("Enable")+" "+id, false, func(enabled bool) {
@@ -181,43 +253,42 @@ func (a *App) storeSubagentProfile(profile contracts.SubagentProfile) {
 }
 
 func (a *App) subagentSettingsForm() {
-	c := ui.Current()
 	state := &a.runtimeUI
-	title := "Add subagent"
-	if state.subagentExisting {
-		title = "Edit subagent"
-	}
-	a.settingsEditorDialog("subagent-editor-dialog", title, &state.subagentOpen, state.subagentPendingID != "", 800, state.subagentError, func() {
-		a.settingsCard(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Padding(16), s.Gap(10)).Children(func() {
-				ui.Text(tr("Subagent type ID") + "  " + state.subagent.ID).Key("subagent-type-id")
-				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-				designsystem.TextInput(c.Key("subagent-description"), &state.subagent.Description).Label(tr("Subagent description")).Placeholder(tr("Description"))
-				designsystem.TextArea(c.Key("subagent-prompt"), &state.subagent.Prompt).Label(tr("Subagent prompt")).Placeholder(tr("Prompt")).Height(140)
-				useProject := !state.subagent.SkipProjectInstructions
-				designsystem.Checkbox(c.Key("subagent-project-instructions"), &useProject, tr("Use project instructions")).OnClick(func() { state.subagent.SkipProjectInstructions = !useProject })
-				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(tr("Available tools")).Style(s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Muted))
-				all := len(state.subagent.Tools) == 0
-				designsystem.Checkbox(c.Key("subagent-all-tools"), &all, tr("All default tools")).OnClick(func() {
-					if all {
-						state.subagent.Tools = nil
-					} else {
-						state.subagent.Tools = []string{"Read", "ListDirectory", "Glob", "Grep"}
-					}
-				})
-				tools := []string{"Read", "ListDirectory", "Glob", "Grep", "Bash", "Write", "Edit", "AskUserQuestion"}
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if contracts.IsReadOnlySubagent(state.subagent.ID) {
-					tools = tools[:4]
-					// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text(tr("This built-in agent can only inspect files.")).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
+
+	a.settingsCard(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(16), s.Gap(10)).Children(func() {
+			ui.Text(tr("Subagent type ID") + "  " + state.subagent.ID).Key("subagent-type-id")
+			description := designsystem.TextInput(&state.subagent.Description).Placeholder(tr("Description")).OnChange(state.refreshSubagent)
+			description.Element.Key("subagent-description").Label(tr("Subagent description"))
+			prompt := designsystem.TextArea(&state.subagent.Prompt).Placeholder(tr("Prompt"))
+			prompt.Element.Key("subagent-prompt").Label(tr("Subagent prompt")).Style(s.Height(140))
+			useProject := !state.subagent.SkipProjectInstructions
+			designsystem.Checkbox(&useProject, tr("Use project instructions")).Key("subagent-project-instructions").OnChange(func() { state.subagent.SkipProjectInstructions = !useProject })
+			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr("Available tools")).Style(s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Muted))
+			all := len(state.subagent.Tools) == 0
+			defaults := ui.NewSignal(all)
+			designsystem.Checkbox(&all, tr("All default tools")).Key("subagent-all-tools").OnChange(func() {
+				defaults.Set(all)
+				if all {
+					state.subagent.Tools = nil
+				} else {
+					state.subagent.Tools = []string{"Read", "ListDirectory", "Glob", "Grep"}
 				}
+			})
+			tools := []string{"Read", "ListDirectory", "Glob", "Grep", "Bash", "Write", "Edit", "AskUserQuestion"}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if contracts.IsReadOnlySubagent(state.subagent.ID) {
+				tools = tools[:4]
+				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("This built-in agent can only inspect files.")).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
+			}
+			ui.DynamicOn(defaults.Get, func(_ bool) {
 				for _, group := range [][]string{tools[:4], tools[4:]} {
 					ui.Row().Style(s.Gap(12)).Children(func() {
 						for _, name := range group {
 							enabled := len(state.subagent.Tools) == 0 || slices.Contains(state.subagent.Tools, name)
-							designsystem.Checkbox(c.Key("subagent-tool-"+name), &enabled, name).Label(tr("Available tools") + " " + name).Disabled(all).OnClick(func() {
+							designsystem.Checkbox(&enabled, name).Key("subagent-tool-" + name).Label(tr("Available tools") + " " + name).Disabled(defaults.Get).OnChange(func() {
 								if enabled {
 									if !slices.Contains(state.subagent.Tools, name) {
 										state.subagent.Tools = append(state.subagent.Tools, name)
@@ -229,17 +300,24 @@ func (a *App) subagentSettingsForm() {
 						}
 					})
 				}
-				a.subagentModelPicker()
-				a.renderSubagentReasoning(a.subagentSelectedModel(), &state.subagentReasoning, "", 0, func() {})
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if !a.subagentSelectionValid() {
-					// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text(tr("The configured model or reasoning level is unavailable.")).Style(s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Readable(a.palette.Danger)))
-				}
-
 			})
+			a.subagentModelPicker()
+			ui.DynamicOn(func() string {
+				state.subagentUpdates().Get()
+				return state.subagentModel
+			}, func(string) {
+				a.renderSubagentReasoning(a.subagentSelectedModel(), &state.subagentReasoning, "", 0, state.refreshSubagent)
+			})
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			ui.Show(func() bool {
+				state.subagentUpdates().Get()
+				return !a.subagentSelectionValid()
+			}, func() {
+				ui.Text(tr("The configured model or reasoning level is unavailable.")).Style(s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Readable(a.palette.Danger)))
+			})
+
 		})
-	}, func() { a.subagentFormActions() })
+	})
 }
 
 func (a *App) subagentModelPicker() {
@@ -283,8 +361,12 @@ func (a *App) renderSubagentModelPickerMode(modelID *string, name string, width 
 func (a *App) subagentFormActions() {
 	state := &a.runtimeUI
 	ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(8)).Children(func() {
-		textButton(tr("Cancel")).OnClick(func() { state.subagentOpen = false })
-		primaryButton(tr("Save")).Disabled(strings.TrimSpace(state.subagent.Description) == "" || !a.subagentSelectionValid()).OnClick(func() {
+		textButton(tr("Cancel")).OnClick(func() { state.subagentVisibility().Set(false) })
+		primaryButton(tr("Save")).Disabled(func() bool {
+			state.subagentUpdates().Get()
+			return state.subagentPendingID != "" || strings.TrimSpace(state.subagent.Description) == "" || !a.subagentSelectionValid()
+		}).OnClick(func() {
+			defer state.refreshSubagent()
 			state.subagentError = ""
 			profile := state.subagent
 			profile.Description, profile.Prompt = strings.TrimSpace(profile.Description), strings.TrimSpace(profile.Prompt)

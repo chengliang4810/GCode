@@ -27,7 +27,7 @@ func TestEditorModalsDismissScrollAndKeepActionsVisible(t *testing.T) {
 					{"mcp", "Add MCP server", func(a *App) { a.editMCP(nil) }, (*App).mcpSettings, func(a *App) bool { return a.capabilityUI.mcpOpen }},
 					{"command", "Add command", func(a *App) { a.editCommand(nil) }, (*App).commandSettings, func(a *App) bool { return a.capabilityUI.commandOpen }},
 					{"hook", "Add hook", func(a *App) { a.editHook(nil) }, (*App).hookSettings, func(a *App) bool { return a.capabilityUI.hookOpen }},
-					{"subagent", "Add subagent", func(a *App) { a.editSubagent(nil) }, (*App).subagentSettings, func(a *App) bool { return a.runtimeUI.subagentOpen }},
+					{"subagent", "Add subagent", func(a *App) { a.editSubagent(nil) }, (*App).subagentSettings, func(a *App) bool { return a.runtimeUI.subagentVisibility().Peek() }},
 				} {
 					t.Run(fmt.Sprintf("%s-%s-%t-%d", page.name, language, dark, size.w), func(t *testing.T) {
 						app, _ := settingsTestApp(t)

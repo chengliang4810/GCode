@@ -215,7 +215,7 @@ func TestSubagentUnavailableModelOrReasoningIsNotReplaced(t *testing.T) {
 			}
 			_ = tt.Click("Save")
 			tt.Frame()
-			if !app.runtimeUI.subagentOpen {
+			if !app.runtimeUI.subagentVisibility().Peek() {
 				t.Fatal("unavailable profile was saved")
 			}
 		})

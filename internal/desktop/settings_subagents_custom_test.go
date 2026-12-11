@@ -80,7 +80,7 @@ func TestCustomSubagentToolsAreProgressiveAndValidateEmptySelection(t *testing.T
 	if err := tt.Click("Save"); err != nil {
 		t.Fatal(err)
 	}
-	if !tt.HasText("Select at least one tool.") || !app.runtimeUI.subagentOpen {
+	if !tt.HasText("Select at least one tool.") || !app.runtimeUI.subagentVisibility().Peek() {
 		t.Fatal("empty explicit tools were saved as unrestricted inheritance")
 	}
 	if err := tt.Click("Available tools Read"); err != nil {
@@ -95,7 +95,7 @@ func TestCustomSubagentToolsAreProgressiveAndValidateEmptySelection(t *testing.T
 	}
 	snapshot, _ := core.Snapshot(context.Background())
 	profile := snapshot.Settings.Subagents[len(snapshot.Settings.Subagents)-1]
-	if app.runtimeUI.subagentOpen || profile.Name != "Reader" || len(profile.Tools) != 0 {
+	if app.runtimeUI.subagentVisibility().Peek() || profile.Name != "Reader" || len(profile.Tools) != 0 {
 		t.Fatal("default tool mode did not persist inheritance and return to the list")
 	}
 }
@@ -113,7 +113,7 @@ func TestCustomSubagentPendingSaveAndFailureRetainDraft(t *testing.T) {
 	if err := tt.Click("Save"); err != nil {
 		t.Fatal(err)
 	}
-	if app.runtimeUI.subagentPendingID != "" || !app.runtimeUI.subagentOpen ||
+	if app.runtimeUI.subagentPendingID != "" || !app.runtimeUI.subagentVisibility().Peek() ||
 		app.runtimeUI.subagent.Name != "Queued" || app.runtimeUI.subagentError == "" {
 		t.Fatal("failed save lost the editor draft or error")
 	}
@@ -132,7 +132,7 @@ func TestCustomSubagentPendingSaveAndFailureRetainDraft(t *testing.T) {
 	if err := tt.Click("Cancel"); err != nil {
 		t.Fatal(err)
 	}
-	if !app.runtimeUI.subagentOpen {
+	if !app.runtimeUI.subagentVisibility().Peek() {
 		t.Fatal("Cancel discarded a draft while it was being saved")
 	}
 	app.subagentCommandFinished(contracts.Command{Kind: "settings.update", ID: "obsolete"}, errors.New("late failure"))
@@ -145,7 +145,7 @@ func TestCustomSubagentPendingSaveAndFailureRetainDraft(t *testing.T) {
 	if err := tt.Click("Save"); err != nil {
 		t.Fatal(err)
 	}
-	if app.runtimeUI.subagentOpen || !tt.HasText("Queued") || app.runtimeUI.subagentError != "" {
+	if app.runtimeUI.subagentVisibility().Peek() || !tt.HasText("Queued") || app.runtimeUI.subagentError != "" {
 		t.Fatal("successful retry did not return to the saved list")
 	}
 }
@@ -217,7 +217,7 @@ func TestCustomSubagentEditorLayoutAcrossWindowsAndThemes(t *testing.T) {
 			}
 			if directory := os.Getenv("GCODE_CUSTOM_SUBAGENT_EVIDENCE"); directory != "" {
 				writeCustomSubagentImage(t, tt, directory, test.name+"-form")
-				app.runtimeUI.subagentOpen = false
+				app.runtimeUI.subagentVisibility().Set(false)
 				tt.Frame()
 				writeCustomSubagentImage(t, tt, directory, test.name+"-list")
 			}

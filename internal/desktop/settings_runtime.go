@@ -22,7 +22,8 @@ type runtimeSettingsState struct {
 	directory, directorySource                string
 	provider                                  model.Provider
 	key                                       string
-	subagentOpen                              bool
+	subagentVisible                           *ui.Signal[bool]
+	subagentRevision                          *ui.Signal[uint64]
 	subagent                                  contracts.SubagentProfile
 	subagentExisting                          bool
 	subagentModel, subagentReasoning          string
@@ -54,7 +55,6 @@ func draftRuntimeModel(m model.Model) runtimeModelDraft {
 }
 
 func (a *App) dataDirectorySettings() {
-	c := ui.Current()
 	info := a.state.Runtime
 	if info == nil {
 		return
@@ -75,8 +75,7 @@ func (a *App) dataDirectorySettings() {
 		}
 		a.settingsRow("Data directory", current, func() {})
 		ui.Column().Style(s.Padding(0, 16, 12, 16), s.Gap(8)).Children(func() {
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			input := designsystem.TextInput(c.Key("data-directory"), &state.directory).Label(tr("Data directory")).FillWidth()
+			input := designsystem.TextInput(&state.directory).Element.Key("data-directory").Label(tr("Data directory")).Style(s.Width(s.Fill))
 			a.settingsInputCommit(input, func() {
 				if state.directory != activeDirectory {
 					a.dispatch(contracts.Command{Kind: "storage.change", Path: state.directory})
