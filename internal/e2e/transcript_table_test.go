@@ -285,7 +285,11 @@ func focusTableActions(app *nativeApp, key string) string {
 			return err
 		}
 		for _, node := range tree.Nodes {
-			if suffix, ok := strings.CutPrefix(string(node.Key), "table-frame:"); ok && node.Parent == root.ID {
+			var frameKey string
+			if node.Parent != root.ID || json.Unmarshal(node.Key, &frameKey) != nil {
+				continue
+			}
+			if suffix, ok := strings.CutPrefix(frameKey, "table-frame:"); ok {
 				id = suffix
 				return nil
 			}
