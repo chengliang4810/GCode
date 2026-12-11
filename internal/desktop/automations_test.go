@@ -194,6 +194,14 @@ func TestAutomationMasterDetailLayout(t *testing.T) {
 				if !tt.HasText("Recent runs") || !tt.HasText("1m 05s") {
 					t.Fatalf("missing detail: %v", tt.Texts())
 				}
+				if width < 800 {
+					list, ok := tt.Find("Daily review")
+					if !ok {
+						t.Fatal("missing automation list")
+					}
+					tt.Scroll(list.Center(), 0, 112)
+					tt.Advance(250 * time.Millisecond)
+				}
 				if err := tt.Click("Weekly summary"); err != nil {
 					t.Fatal(err)
 				}
@@ -208,8 +216,9 @@ func TestAutomationMasterDetailLayout(t *testing.T) {
 				if !app.automationUI.Open || !tt.HasText("Weekly summary") {
 					t.Fatal("editing lost list context")
 				}
-				app.automationUI.Open = false
+				app.automationUI.showEditor(false)
 				app.automationUI.SelectedID = "daily"
+				app.automationUI.refreshPage()
 				tt.Frame()
 				if dir := os.Getenv("GCODE_FEATURE_EVIDENCE"); dir != "" {
 					if err := os.MkdirAll(dir, 0755); err != nil {

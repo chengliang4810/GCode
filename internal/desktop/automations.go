@@ -16,15 +16,44 @@ import (
 )
 
 type automationPageState struct {
-	Draft       contracts.Automation
-	Interval    string
-	Open, Busy  bool
-	Error       string
-	DeleteID    string
-	SelectedID  string
-	Filter      string
-	HistoryID   string
-	HistoryPage int
+	Draft                        contracts.Automation
+	Interval                     string
+	Open, Busy                   bool
+	Error                        string
+	DeleteID                     string
+	SelectedID                   string
+	Filter                       string
+	HistoryID                    string
+	HistoryPage                  int
+	visible                      *ui.Signal[bool]
+	pageRevision, actionRevision *ui.Signal[uint64]
+	listScroll, detailScroll     *ui.ScrollState
+}
+
+func (s *automationPageState) visibility() *ui.Signal[bool] {
+	if s.visible == nil {
+		s.visible = ui.NewSignal(s.Open)
+		s.pageRevision = ui.NewSignal(uint64(0))
+		s.actionRevision = ui.NewSignal(uint64(0))
+		s.listScroll, s.detailScroll = ui.NewScrollState(), ui.NewScrollState()
+	}
+	return s.visible
+}
+
+func (s *automationPageState) showEditor(open bool) {
+	s.visibility()
+	s.Open = open
+	s.visible.Set(open)
+}
+
+func (s *automationPageState) refreshPage() {
+	s.visibility()
+	s.pageRevision.Update(func(n uint64) uint64 { return n + 1 })
+}
+
+func (s *automationPageState) refreshAction() {
+	s.visibility()
+	s.actionRevision.Update(func(n uint64) uint64 { return n + 1 })
 }
 
 const automationHistoryPageSize = 50
@@ -58,7 +87,9 @@ func (a *App) editAutomation(value *contracts.Automation) {
 		s.Draft = *value
 	}
 	s.Interval = strconv.FormatInt(s.Draft.IntervalSeconds, 10)
-	s.Open, s.Error = true, ""
+	s.Error = ""
+	s.refreshAction()
+	s.showEditor(true)
 }
 
 func (a *App) automationAction(command contracts.Command, after func()) {
@@ -67,6 +98,7 @@ func (a *App) automationAction(command contracts.Command, after func()) {
 		return
 	}
 	s.Busy, s.Error = true, ""
+	s.refreshAction()
 	command = command.Clone()
 	scope, generation := a.captureSessionScope()
 	a.backgroundTask(func() func() {
@@ -74,6 +106,7 @@ func (a *App) automationAction(command contracts.Command, after func()) {
 		snapshot, snapshotErr := a.service.Snapshot(a.ctx, scope...)
 		return func() {
 			s.Busy = false
+			defer s.refreshAction()
 			if err != nil {
 				s.Error = err.Error()
 				return
@@ -94,6 +127,35 @@ func (a *App) automationAction(command contracts.Command, after func()) {
 
 // automationPage is a master/detail workspace; editing stays in the shared modal.
 func (a *App) automationPage() {
+	s := &a.automationUI
+	visible := s.visibility()
+	ui.Watch(visible.Get, func(open, _ bool) { s.Open = open })
+	ui.Dynamic(func() {
+		s.pageRevision.Get()
+		a.automationWorkspace()
+	})
+	newTitle, editTitle := tr("New automation"), tr("Edit automation")
+	a.drawSettingsDialogContent("automation-editor-dialog", func() string {
+		if s.Draft.ID != "" {
+			return editTitle
+		}
+		return newTitle
+	}, visible, 800, s.busy, s.errorText, func() {
+		ui.Column().Style(style.Width(style.Fill), style.Gap(12)).Disabled(s.busy).Children(a.automationForm)
+	}, a.automationFormActions)
+}
+
+func (s *automationPageState) busy() bool {
+	s.actionRevision.Get()
+	return s.Busy
+}
+
+func (s *automationPageState) errorText() string {
+	s.actionRevision.Get()
+	return s.Error
+}
+
+func (a *App) automationWorkspace() {
 	c := ui.Current()
 	s := &a.automationUI
 	jobs := []contracts.Automation{}
@@ -120,14 +182,14 @@ func (a *App) automationPage() {
 			ui.Textf("%d", len(a.state.Automations)).Style(style.TextColor(style.Palette.TextMuted))
 			ui.Spacer().Style(style.Grow(1))
 			// TODO(mygo 1.0): buttonWithIcon no longer takes a context: give the key to the element it makes with .Key
-			buttonWithIcon(tr("New automation"), "plus", designsystem.ButtonPrimary).Disabled(s.Busy).OnClick(func() { a.editAutomation(nil) })
+			buttonWithIcon(tr("New automation"), "plus", designsystem.ButtonPrimary).Disabled(s.busy).OnClick(func() { a.editAutomation(nil) })
 		})
 		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(style.Palette.Border))
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if s.Error != "" && !s.Open {
+		ui.Show(func() bool { return s.errorText() != "" && !s.visibility().Get() }, func() {
 			// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(s.Error).Style(style.Margin(12, 20), style.TextColor(a.palette.Readable(a.palette.Danger)))
-		}
+			ui.Text(s.errorText).Style(style.Margin(12, 20), style.TextColor(a.palette.Readable(a.palette.Danger)))
+		})
 		viewport := c.Size()
 		narrow := func() bool { return viewport.Get().Width < 800 }
 		body := ui.Box().Key("automation-body").Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Align(style.Stretch),
@@ -154,10 +216,10 @@ func (a *App) automationPage() {
 							variant = designsystem.ButtonSecondary
 						}
 						designsystem.Button(label, variant).Key("automation-filter-" + option.value).Checked(active).
-							Children(func() { ui.Text(label).Style(style.SingleLine(true)) }).OnClick(func() { s.Filter = option.value })
+							Children(func() { ui.Text(label).Style(style.SingleLine(true)) }).OnClick(func() { s.Filter = option.value; s.refreshPage() })
 					}
 				})
-				ui.ScrollView().Key("automation-task-list").Style(style.Grow(1), style.Width(style.Fill), style.Gap(8)).Children(func() {
+				ui.ScrollView().Key("automation-task-list").Label(tr("Automations")).TrackScroll(s.listScroll).Style(style.Grow(1), style.Width(style.Fill), style.Gap(8)).Children(func() {
 					lastGroup := "\x00"
 					for _, value := range jobs {
 						job := value
@@ -173,7 +235,7 @@ func (a *App) automationPage() {
 							lastGroup = project
 						}
 						// TODO(mygo 1.0): controlTileButton no longer takes a context: give the key to the element it makes with .Key
-						controlTileButton(selected != nil && selected.ID == job.ID).Style(style.Width(style.Fill)).Label(job.Name).OnClick(func() { s.SelectedID = job.ID }).Children(func() {
+						controlTileButton(selected != nil && selected.ID == job.ID).Style(style.Width(style.Fill)).Label(job.Name).OnClick(func() { s.SelectedID = job.ID; s.detailScroll.ScrollTo(0, 0); s.refreshPage() }).Children(func() {
 							ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
 								ui.Text(job.Name).Style(style.FontWeight(style.Bold), style.SingleLine(true))
 								ui.Row().Style(style.Gap(8)).Children(func() { automationSummaryTexts(a.automationSummary(job)...) })
@@ -199,7 +261,7 @@ func (a *App) automationPage() {
 				}
 				return style.Of(style.Width(1), style.Height(style.Fill))
 			}))
-			ui.ScrollView().Key("automation-detail").Style(style.Grow(1), style.MinWidth(0), style.Padding(24), style.Gap(20), style.Justify(style.Start)).Children(func() {
+			ui.ScrollView().Key("automation-detail").TrackScroll(s.detailScroll).Style(style.Grow(1), style.MinWidth(0), style.Padding(24), style.Gap(20), style.Justify(style.Start)).Children(func() {
 				if selected == nil {
 					return
 				}
@@ -211,27 +273,27 @@ func (a *App) automationPage() {
 					})
 					ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8)).Children(func() {
 						// TODO(mygo 1.0): buttonWithIcon no longer takes a context: give the key to the element it makes with .Key
-						buttonWithIcon(tr("Run now"), "action-play", designsystem.ButtonPlain).Disabled(s.Busy).OnClick(func() { a.automationAction(contracts.Command{Kind: "automation.run", ID: job.ID}, nil) })
+						buttonWithIcon(tr("Run now"), "action-play", designsystem.ButtonPlain).Disabled(s.busy).OnClick(func() { a.automationAction(contracts.Command{Kind: "automation.run", ID: job.ID}, nil) })
 						// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-						textButton(tr("Edit")).Disabled(s.Busy).OnClick(func() { a.editAutomation(&job) })
+						textButton(tr("Edit")).Disabled(s.busy).OnClick(func() { a.editAutomation(&job) })
 						label := "Resume"
 						if job.Enabled {
 							label = "Pause"
 						}
 						// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-						textButton(tr(label)).Disabled(s.Busy).OnClick(func() {
+						textButton(tr(label)).Disabled(s.busy).OnClick(func() {
 							a.automationAction(contracts.Command{Kind: "automation.toggle", ID: job.ID, Enabled: !job.Enabled}, nil)
 						})
 						// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-						textButton(tr("Delete")).Disabled(s.Busy).OnClick(func() { s.DeleteID = job.ID })
+						textButton(tr("Delete")).Disabled(s.busy).OnClick(func() { s.DeleteID = job.ID; s.refreshPage() })
 					})
 					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					if s.DeleteID == job.ID {
 						ui.Text(tr("Delete this automation and its run history? Conversations are kept."))
 						ui.Row().Key("automation-delete-confirm-"+job.ID).Style(style.Gap(8)).
-							OnShortcut(0, ui.KeyEscape, func() { s.DeleteID = "" }).Children(func() {
-							textButton(tr("Cancel")).AutoFocus().OnClick(func() { s.DeleteID = "" })
-							textButton(tr("Confirm delete")).Disabled(s.Busy).OnClick(func() {
+							OnShortcut(0, ui.KeyEscape, func() { s.DeleteID = ""; s.refreshPage() }).Children(func() {
+							textButton(tr("Cancel")).AutoFocus().OnClick(func() { s.DeleteID = ""; s.refreshPage() })
+							textButton(tr("Confirm delete")).Disabled(s.busy).OnClick(func() {
 								a.automationAction(contracts.Command{Kind: "automation.delete", ID: job.ID}, func() { s.DeleteID = "" })
 							})
 						})
@@ -253,9 +315,9 @@ func (a *App) automationPage() {
 				if s.HistoryPage > 0 || older {
 					ui.Row().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
 						// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-						textButton(tr("Newer runs")).Disabled(s.HistoryPage == 0).OnClick(func() { s.HistoryPage-- })
+						textButton(tr("Newer runs")).Disabled(s.HistoryPage == 0).OnClick(func() { s.HistoryPage--; s.refreshPage() })
 						// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-						textButton(tr("Older runs")).Disabled(!older).OnClick(func() { s.HistoryPage++ })
+						textButton(tr("Older runs")).Disabled(!older).OnClick(func() { s.HistoryPage++; s.refreshPage() })
 					})
 				}
 				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
@@ -286,11 +348,6 @@ func (a *App) automationPage() {
 			})
 		})
 	})
-	title := "New automation"
-	if s.Draft.ID != "" {
-		title = "Edit automation"
-	}
-	a.settingsEditorDialog("automation-editor-dialog", title, &s.Open, s.Busy, 800, s.Error, func() { a.automationForm() }, func() { a.automationFormActions() })
 }
 
 // automationSummary returns the schedule reading in parts so the caller renders
@@ -339,18 +396,22 @@ func (a *App) automationForm() {
 	for _, m := range a.state.Models {
 		models = append(models, settingOption{m.ID, m.Label})
 	}
-	levels := []settingOption{{"", "Default"}}
-	for _, m := range a.state.Models {
-		if m.ID == d.ModelID {
-			for _, level := range m.ReasoningLevels {
-				levels = append(levels, settingOption{level, level})
-			}
-		}
-	}
 	ui.Row().Key("automation-context-fields").Style(style.Width(style.Fill), style.Wrap(true), style.Gap(12)).Children(func() {
 		automationField(160, func() { a.automationSelect("automation-project", "Project", &d.ProjectID, projects) })
-		automationField(220, func() { a.automationSelect("automation-model", "Model", &d.ModelID, models) })
-		automationField(150, func() { a.automationSelect("automation-reasoning", "Reasoning effort", &d.ReasoningLevel, levels) })
+		var providerModel *ui.Signal[string]
+		automationField(220, func() { providerModel = a.automationSelect("automation-model", "Model", &d.ModelID, models) })
+		ui.DynamicOn(providerModel.Get, func(id string) {
+			levels := []settingOption{{"", "Default"}}
+			for _, m := range a.state.Models {
+				if m.ID == id {
+					for _, level := range m.ReasoningLevels {
+						levels = append(levels, settingOption{level, level})
+					}
+					break
+				}
+			}
+			automationField(150, func() { a.automationSelect("automation-reasoning", "Reasoning effort", &d.ReasoningLevel, levels) })
+		})
 	})
 	targets := []settingOption{{"", "Create a session"}}
 	for _, session := range a.state.Sessions {
@@ -363,23 +424,26 @@ func (a *App) automationForm() {
 		designsystem.Checkbox(&d.Continuous, tr("Continue the same session")).Key("automation-continuous")
 	})
 	automationSection("Trigger settings", func() {
+		var mode *ui.Signal[string]
 		ui.Row().Key("automation-trigger-fields").Style(style.Width(style.Fill), style.Wrap(true), style.Gap(12)).Children(func() {
 			automationField(150, func() {
-				a.automationSelect("automation-mode", "Schedule", &d.Mode, []settingOption{{"cron", "Cron"}, {"interval", "After completion"}, {"manual", "Manual"}})
+				mode = a.automationSelect("automation-mode", "Schedule", &d.Mode, []settingOption{{"cron", "Cron"}, {"interval", "After completion"}, {"manual", "Manual"}})
 			})
-			switch d.Mode {
-			case "cron":
-				automationField(200, func() { resourceText("automation-cron", "Cron expression (five fields)", &d.Cron) })
-				automationField(150, func() { resourceText("automation-timezone", "Timezone", &d.Timezone) })
-			case "interval":
-				automationField(230, func() { resourceText("automation-interval", "Interval in seconds (minimum 60)", &s.Interval) })
-			}
+			ui.DynamicOn(mode.Get, func(value string) {
+				switch value {
+				case "cron":
+					automationField(200, func() { resourceText("automation-cron", "Cron expression (five fields)", &d.Cron) })
+					automationField(150, func() { resourceText("automation-timezone", "Timezone", &d.Timezone) })
+				case "interval":
+					automationField(230, func() { resourceText("automation-interval", "Interval in seconds (minimum 60)", &s.Interval) })
+				}
+			})
 		})
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if d.Mode == "cron" {
+		ui.Show(func() bool { return mode.Get() == "cron" }, func() {
 			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(tr("Example: 0 9 * * 1-5 runs at 09:00 on weekdays.")).Style(style.TextColor(a.palette.Muted))
-		}
+		})
 		ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(12)).Children(func() {
 			designsystem.Checkbox(&d.Once, tr("Run once")).Key("automation-once")
 			designsystem.Checkbox(&d.Enabled, tr("Enabled")).Key("automation-enabled")
@@ -398,12 +462,14 @@ func automationSection(title string, draw func()) {
 	})
 }
 
-func (a *App) automationSelect(key, label string, value *string, options []settingOption) {
+func (a *App) automationSelect(key, label string, value *string, options []settingOption) *ui.Signal[string] {
+	var selected *ui.Signal[string]
 	ui.Column().Key(key+"-field").Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
 		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(tr(label)).Style(style.TextColor(a.palette.Muted))
-		a.resourceSelect(key, label, value, options)
+		selected = a.resourceSelect(key, label, value, options)
 	})
+	return selected
 }
 
 func (a *App) automationsView() { a.automationPage() }
@@ -413,18 +479,19 @@ func (a *App) automationFormActions() {
 	d := &s.Draft
 	ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8)).Children(func() {
 		// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-		textButton(tr("Cancel")).Disabled(s.Busy).OnClick(func() { s.Open = false })
+		textButton(tr("Cancel")).Disabled(s.busy).OnClick(func() { s.showEditor(false) })
 		// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
-		primaryButton(tr("Save")).Disabled(s.Busy).OnClick(func() {
+		primaryButton(tr("Save")).Disabled(s.busy).OnClick(func() {
 			if d.Mode == "interval" {
 				n, err := strconv.ParseInt(s.Interval, 10, 64)
 				if err != nil {
 					s.Error = fmt.Sprint(err)
+					s.refreshAction()
 					return
 				}
 				d.IntervalSeconds = n
 			}
-			a.automationAction(contracts.Command{Kind: "automation.save", Automation: d}, func() { s.Open = false })
+			a.automationAction(contracts.Command{Kind: "automation.save", Automation: d}, func() { s.showEditor(false) })
 		})
 	})
 }

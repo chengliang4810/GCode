@@ -626,6 +626,8 @@ func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 		a.projectFooterAccountSwitches(&s)
 		a.notifications.Observe(s, a.notificationWindowFocused())
 		filesChanged := !slices.Equal(a.state.Files, s.Files)
+		automationsChanged := a.automationUI.pageRevision != nil &&
+			(!slices.Equal(a.state.Automations, s.Automations) || !slices.Equal(a.state.AutomationRuns, s.AutomationRuns))
 		if metricsAuthoritative {
 			a.adoptSnapshotConversationMetrics(&s)
 		}
@@ -639,6 +641,9 @@ func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 		loginUpdates := a.integrationUI.loginRevision
 		loginChanged := loginUpdates != nil && !reflect.DeepEqual(a.state.Integrations.Login, s.Integrations.Login)
 		a.state = s
+		if automationsChanged {
+			a.automationUI.refreshPage()
+		}
 		if revision := a.transcriptStreamUpdates; revision != nil {
 			revision.Set(revision.Peek() + 1)
 		}
