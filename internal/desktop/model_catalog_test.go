@@ -103,19 +103,19 @@ func TestDeviceMenuRestoresFocusAndHonorsControlledClose(t *testing.T) {
 	if err := tt.Click("Select device"); err != nil {
 		t.Fatal(err)
 	}
-	if !a.deviceMenu || !tt.HasText("MacBook Pro") {
+	if !a.deviceMenuSignal().Peek() || !tt.HasText("MacBook Pro") {
 		t.Fatal("device choices did not open")
 	}
 	tt.Key(0, ui.KeyEscape)
-	if a.deviceMenu || !tt.Focused("Select device") {
+	if a.deviceMenuSignal().Peek() || !tt.Focused("Select device") {
 		t.Fatal("Escape did not close the menu and return focus to its trigger")
 	}
-	a.deviceMenu = true
+	a.deviceMenuSignal().Set(true)
 	tt.Frame()
 	if !tt.HasText("MacBook Pro") {
 		t.Fatal("application-controlled menu opening was ignored")
 	}
-	a.deviceMenu = false
+	a.deviceMenuSignal().Set(false)
 	tt.Frame()
 	if tt.HasText("MacBook Pro") {
 		t.Fatal("application-controlled menu closing left stale device choices")

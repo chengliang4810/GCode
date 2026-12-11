@@ -15,6 +15,13 @@ type projectSelectState struct {
 	cursor int
 }
 
+func (a *App) deviceMenuSignal() *ui.Signal[bool] {
+	if a.deviceMenu == nil {
+		a.deviceMenu = ui.NewSignal(false)
+	}
+	return a.deviceMenu
+}
+
 func (a *App) projectMenuSignal() *ui.Signal[bool] {
 	if a.projectMenu == nil {
 		a.projectMenu = ui.NewSignal(false)
@@ -52,7 +59,8 @@ func (a *App) projectSelectRows(text string) []contracts.Project {
 func (a *App) selectComposerProject(p contracts.Project) {
 	a.projectID, a.deviceID, a.branch = p.ID, p.DeviceID, p.Branch
 	a.projectMenuSignal().Set(false)
-	a.branchMenu, a.deviceMenu = false, false
+	a.branchMenu = false
+	a.deviceMenuSignal().Set(false)
 	a.bottom.ProjectID = p.ID
 	a.syncChatWorkspace()
 	a.syncComposerFooterGit()

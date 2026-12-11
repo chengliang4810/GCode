@@ -36,33 +36,38 @@ func Fragment(dst vec4, pos vec2) vec4 {
 // paintConversationBackground draws the blank canvas's artwork at fade, the
 // dock handoff's dissolve. The composer cutout follows the pill's painted
 // position, so the mask travels with it.
-func (a *App) paintConversationBackground(root ui.Element, fade float32) {
+func (a *App) paintConversationBackground(root ui.Element, fade func() float32) {
 	c := ui.Current()
-	if a.background.Bitmap == nil || fade <= .001 {
+	if a.background.Bitmap == nil {
 		return
 	}
 	bitmap := a.background.Bitmap
 	adjustment := adjustmentFromContract(a.state.Settings.Appearance.BackgroundAdjustment)
 	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	viewportWidth, viewportHeight := c.Size()
-	heroWidth := viewportWidth
-	if a.fit.Sidebar {
-		heroWidth -= a.visibleSidebarWidth
-	}
-	if a.fit.Files {
-		heroWidth -= a.frameColumns.Files
-	}
-	opacity := max(0, min(fade, 1))
-	surface := a.state.Settings.Appearance.Surface
-	if (a.palette.Frosted || strings.EqualFold(surface, "frosted")) && !strings.EqualFold(surface, "opaque") {
-		opacity *= .84
-	}
+	viewport := c.Size()
+	ui.Effect(func() { fade(); viewport.Get(); root.Repaint() })
 	root.Draw(func(p *ui.Painter, bounds ui.Rect) {
+		opacity := max(0, min(fade(), 1))
+		if opacity <= .001 {
+			return
+		}
+		surface := a.state.Settings.Appearance.Surface
+		if (a.palette.Frosted || strings.EqualFold(surface, "frosted")) && !strings.EqualFold(surface, "opaque") {
+			opacity *= .84
+		}
+		size := viewport.Get()
+		heroWidth := size.Width
+		if a.fit.Sidebar {
+			heroWidth -= a.visibleSidebarWidth
+		}
+		if a.fit.Files {
+			heroWidth -= a.frameColumns.Files
+		}
 		composer := a.composerSurface
 		if composer.W <= 0 || composer.H <= 0 {
 			return
 		}
-		hero := ui.Rect{X: bounds.X, Y: bounds.Y, W: heroWidth, H: design.BackgroundHeight(viewportHeight)}
+		hero := ui.Rect{X: bounds.X, Y: bounds.Y, W: heroWidth, H: design.BackgroundHeight(size.Height)}
 		width, height := bitmap.Size()
 		fit, ok := design.BackgroundFit(float32(width), float32(height), ui.Rect{W: hero.W, H: hero.H}, adjustment)
 		if !ok {

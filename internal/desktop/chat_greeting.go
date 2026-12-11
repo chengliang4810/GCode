@@ -8,7 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func (a *App) composerGreeting(amount float32) {
+func (a *App) composerGreeting(amount func() float32) {
 	c := ui.Current()
 	now := c.Now().Local()
 	hour := ui.NewSignal(now.Hour())
@@ -31,7 +31,7 @@ func (a *App) composerGreeting(amount float32) {
 		s.Width(s.Fill), s.NoShrink(true), s.Overflow(s.Clip), s.Opacity(amount),
 		s.Height(func() s.Length {
 			if measured := height.Get(); measured > 0 {
-				return s.Length((measured + 24) * amount)
+				return s.Length((measured + 24) * amount())
 			}
 			return s.Auto
 		}),

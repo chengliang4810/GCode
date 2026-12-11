@@ -31,7 +31,7 @@ func (a *App) chatView() {
 		// run: a drag that crossed a limit must be undoable without asking the
 		// engine to end a turn the user never meant to touch.
 		// TODO(mygo 1.0): c.OnShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown; for the keys while the focus is inside an element, el.OnShortcut(mods, key, fn)
-		c.OnShortcut(0, ui.KeyEscape, func() {
+		ui.Shortcut(0, ui.KeyEscape, func() {
 			if a.cancelPaneDrag() {
 				return
 			}
@@ -55,36 +55,43 @@ func (a *App) chatView() {
 		a.composerDock.snap(false, c.Now())
 		a.composerHandoff = composerHandoff{}
 	}
-	frame := a.composerDock.tick(c.Now(), docked, reduced)
-	if reduced {
-		// Without motion the pill switches modes in one frame: the handoff
-		// must not morph its height over the hidden clock.
-		a.composerHandoff = composerHandoff{}
-	} else if frame.Flipped && frame.Active && a.composerPillHeight > 0 {
-		a.composerHandoff = composerHandoff{
-			Amount: 1, Height: a.composerPillHeight,
-			Expanded: a.composerExpanded, Hero: !frame.Previous,
+	tick := func(now time.Time) composerDockFrame {
+		frame := a.composerDock.tick(now, docked, reduced)
+		if reduced {
+			// Without motion the pill switches modes in one frame: the handoff
+			// must not morph its height over the hidden clock.
+			a.composerHandoff = composerHandoff{}
+		} else if frame.Flipped && frame.Active && a.composerPillHeight > 0 {
+			a.composerHandoff = composerHandoff{
+				Amount: 1, Height: a.composerPillHeight,
+				Expanded: a.composerExpanded, Hero: !frame.Previous,
+			}
+		} else if a.composerHandoff.Amount > 0 {
+			if a.composerHandoff.Hero {
+				a.composerHandoff.Amount = 1 - frame.Amount
+			} else {
+				a.composerHandoff.Amount = frame.Amount
+			}
+			if !frame.Active {
+				a.composerHandoff.Amount = 0
+			}
 		}
-	} else if a.composerHandoff.Amount > 0 {
-		if a.composerHandoff.Hero {
-			a.composerHandoff.Amount = 1 - frame.Amount
-		} else {
-			a.composerHandoff.Amount = frame.Amount
-		}
-		if !frame.Active {
-			a.composerHandoff.Amount = 0
-		}
+		a.composerFrame = frame
+		return frame
 	}
-	if frame.Active {
-		// TODO(mygo 1.0): c.AnimationFrame is gone: an animated value (ui.NewAnimated, ui.Spring) or ui.OnFrame asks for frames while it moves; in a Draw, p.RepaintNext()
-		c.AnimationFrame()
+	frame := ui.NewSignal(tick(c.Now()))
+	if frame.Peek().Active {
+		ui.OnFrame(func(next ui.Frame) bool {
+			current := tick(next.Now)
+			frame.Set(current)
+			return current.Active
+		})
 	}
-	a.composerFrame = frame
 
 	// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
 	root := ui.Column().Style(s.Grow(1), s.Height(s.Fill), s.Align(s.Stretch), s.Overflow(s.Clip))
 	a.acknowledgeConversationPress(root)
-	a.paintConversationBackground(root, 1-frame.Dissolve)
+	a.paintConversationBackground(root, func() float32 { return 1 - frame.Get().Dissolve })
 	if a.messages == nil {
 		a.messages = newTranscriptScroll()
 	}
@@ -99,9 +106,9 @@ func (a *App) chatView() {
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if docked {
 			transcript := ui.Column().Key("chat-transcript").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
-			if frame.Transcript < .999 && len(messages) == 0 {
+			if len(messages) == 0 {
 				// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-				transcript.Style(ui.LiveOpacity(frame.Transcript))
+				transcript.Style(ui.LiveOpacity(func() float32 { return frame.Get().Transcript }))
 			}
 			transcript.Children(func() {
 				defer a.sessionStorageNotice(a.currentSession())
@@ -157,36 +164,18 @@ func (a *App) chatView() {
 		if showRail {
 			a.messageRail(a.transcriptCache.rail, scroll, root.Size())
 		}
-		a.composerView(!docked)
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if frame.Amount < .999 {
-			// The blank canvas centers the composer between the transcript
-			// area and an equal flexible band below it. The band collapses
-			// with the dock clock, so the block travels to the bottom in
-			// layout: hit testing, carets and overlays follow it exactly, and
-			// a content-height change in the same frame cannot make it lag.
-			// TODO(mygo 1.0): .Grow(1 - frame.Amount) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Grow(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Spacer().Style(s.Grow(1-frame.Amount), s.MinHeight(0))
-		}
+		a.composerView(!docked, frame.Get)
+		ui.Spacer().Style(s.Grow(func() float32 { return 1 - frame.Get().Amount }), s.MinHeight(0))
 		ui.Box().Style(s.Height(composerBottomInset))
 	})
 }
 
 func (a *App) acknowledgeConversationPress(root ui.Element) {
-	c := ui.Current()
-	// TODO(mygo 1.0): c.InputPressActivity is not in 1.0's *ui.Context
-	input := c.InputPressActivity()
-	if input.DownSerial == a.conversationPressSerial {
-		return
-	}
-	a.conversationPressSerial = input.DownSerial
-	if !input.PrimaryDown || a.sessionID == "" {
-		return
-	}
-	// TODO(mygo 1.0): PointerPosition is gone: .OnPointerMove(func(x, y float32) { … }), or X and Y of .OnPointer's ui.PointerEvent
-	if _, _, inside := root.PointerPosition(); inside {
-		a.markSessionRead(a.sessionID)
-	}
+	root.ObserveInput(func(event ui.InputEvent) {
+		if event.Kind == ui.InputPointerDown && event.Button == 0 && a.sessionID != "" {
+			a.markSessionRead(a.sessionID)
+		}
+	})
 }
 
 // userMessage renders a user message's bubble: its blocks, attachments and
@@ -201,19 +190,27 @@ func (a *App) userMessage(m contracts.Message) {
 		}
 		bubbleHovered := a.userMessageBubble(m)
 		actions := ui.Row().Key("user-message-actions:"+m.ID).Style(s.Padding(4, 0, 0, 0), s.Gap(6), s.Align(s.Center))
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		if !bubbleHovered && !actions.Hovered() && !actions.FocusWithin() {
-			// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-			actions.Style(ui.LiveOpacity(0))
-		}
+		hovered := ui.NewSignal(false)
+		actions.OnHover(func(over bool) { hovered.Set(over) })
+		actions.Style(ui.LiveOpacity(func() float32 {
+			return disclosureOpacity(bubbleHovered() || hovered.Get() || actions.FocusWithin())
+		}))
 		actions.Children(func() {
 			if !m.CreatedAt.IsZero() {
-				now := c.Now().Local()
-				nextDay := time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, now.Location())
-				// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-				c.After(nextDay.Sub(now))
-				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(i18n.MessageTime(a.state.Settings.General.Language, m.CreatedAt, now)).Key("user-message-date:"+m.ID).
+				clock := ui.NewSignal(c.Now().Local())
+				var cancel func()
+				var schedule func()
+				schedule = func() {
+					now := c.Now().Local()
+					next := time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, now.Location())
+					cancel = c.After(next.Sub(now), func() {
+						clock.Set(c.Now().Local())
+						schedule()
+					})
+				}
+				schedule()
+				ui.OnCleanup(func() { cancel() })
+				ui.Text(func() string { return i18n.MessageTime(a.state.Settings.General.Language, m.CreatedAt, clock.Get()) }).Key("user-message-date:"+m.ID).
 					Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted), s.SingleLine(true))
 			}
 			if contracts.MessageText(m) != "" {
@@ -225,39 +222,42 @@ func (a *App) userMessage(m contracts.Message) {
 	})
 }
 
-func (a *App) userMessageBubble(m contracts.Message) bool {
-	c := ui.Current()
+func (a *App) userMessageBubble(m contracts.Message) func() bool {
 	bubble := s.Hex("#000000").Alpha(.04)
 	if a.palette.Dark {
 		bubble = s.Hex("#ffffff").Alpha(.08)
 	}
-	hovered := false
+	hovered := ui.NewSignal(false)
+	expandedKey := "user:" + m.ID
+	expanded := ui.NewSignal(a.expanded[expandedKey])
 	ui.Row().Style(s.Width(s.Fill), s.Justify(s.End)).Children(func() {
 		// TODO(mygo 1.0): .Background(bubble) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		root := ui.Column().Style(s.MaxWidth(s.Percent(80)), s.Padding(10, 16), s.Radius(16), s.Background(bubble), s.Gap(8))
 		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		hovered = root.Hovered()
+		root.OnHover(func(over bool) { hovered.Set(over) })
 		root.Children(func() {
 			for _, b := range m.Blocks {
 				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-				c.Key(b.ID)
 				if b.Text != "" {
 					foldable := strings.Count(b.Text, "\n") >= 5 || utf8.RuneCountInString(b.Text) > 400
-					expanded := a.expanded["user:"+m.ID]
-					body := ui.Column().Style(s.Overflow(s.Clip))
-					if foldable && !expanded {
-						// TODO(mygo 1.0): .MaxHeight is an attribute now: put s.MaxHeight(…) in the element's Style, given a signal or a function of the state
-						body.MaxHeight(110)
+					body := ui.Column().Key(b.ID).Style(s.Overflow(s.Clip))
+					if foldable {
+						body.Style(s.When(func() bool { return !expanded.Get() }, s.MaxHeight(110)))
 					}
 					body.Children(func() {
 						markdown.View(linktarget.NormalizeMarkdown(b.Text), a.transcriptOptions(m.SessionID, true))
 					})
 					if foldable {
-						name, label := "alt-arrow-down", "Expand message"
-						if expanded {
-							name, label = "alt-arrow-up", "Collapse message"
-						}
-						disclosureIconButton(name, tr(label)).OnClick(func() { a.expanded["user:"+m.ID] = !a.expanded["user:"+m.ID] })
+						ui.DynamicOn(expanded.Get, func(open bool) {
+							name, label := "alt-arrow-down", "Expand message"
+							if open {
+								name, label = "alt-arrow-up", "Collapse message"
+							}
+							disclosureIconButton(name, tr(label)).OnClick(func() {
+								expanded.Set(!open)
+								a.expanded[expandedKey] = !open
+							})
+						})
 					}
 				}
 				if b.Attachment != nil {
@@ -274,19 +274,18 @@ func (a *App) userMessageBubble(m contracts.Message) bool {
 			}
 		})
 	})
-	return hovered
+	return hovered.Get
 }
 
-func (a *App) composerView(hero bool) {
+func (a *App) composerView(hero bool, frame func() composerDockFrame) {
 	width := float32(a.state.Settings.Appearance.TranscriptWidth)
 	if width <= 0 {
 		width = 736
 	}
 	reserve, _ := a.infoVisibility()
-	frame := a.composerFrame
 	heroWidth := composerOuterWidth(a.chatWidth-reserve, width, true)
 	threadWidth := composerOuterWidth(a.chatWidth-reserve, width, false)
-	outerWidth := heroWidth + (threadWidth-heroWidth)*frame.Amount
+	outerWidth := func() float32 { return heroWidth + (threadWidth-heroWidth)*frame().Amount }
 	// TODO(mygo 1.0): .Padding(reserve) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Row().Key("main-composer").Style(s.Width(s.Fill), s.Padding(0, reserve, 0, 0), s.Justify(s.Center)).Children(func() {
 		// TODO(mygo 1.0): .MaxWidth(outerWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -297,24 +296,17 @@ func (a *App) composerView(hero bool) {
 			if a.questionComposer(a.sessionID, "main:"+a.sessionID) {
 				return
 			}
-			if frame.Selectors > .001 {
-				a.composerGreeting(frame.Selectors)
-			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if selectors := frame.Selectors; selectors > .001 {
-				// The blank canvas's target selectors leave before the pill
-				// travels; keeping them in one clipped container lets their
-				// height collapse with their opacity instead of jumping.
-				// TODO(mygo 1.0): .Height(20 * selectors) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .Margin(8 * selectors) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Margin(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Column().Key("composer-selectors").Style(s.Width(s.Fill), s.Height(20*selectors), s.Margin(0, 0, 8*selectors, 0), s.Overflow(s.Clip)).Children(func() {
-					// TODO(mygo 1.0): .Opacity(selectors) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Opacity(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			selectors := func() float32 { return frame().Selectors }
+			ui.Show(func() bool { return selectors() > .001 }, func() {
+				a.composerGreeting(selectors)
+				ui.Column().Key("composer-selectors").Style(s.Width(s.Fill), s.Height(func() float32 { return 20 * selectors() }),
+					s.Dynamic(func() s.Attr { return s.Margin(0, 0, 8*selectors(), 0) }), s.Overflow(s.Clip)).Children(func() {
 					ui.Row().Style(s.Width(s.Fill), s.Height(20), s.Padding(0, 10), s.Justify(s.End), s.Gap(8), s.Opacity(selectors)).Children(func() {
 						a.projectPicker()
 						a.devicePicker()
 					})
 				})
-			}
+			})
 			running := a.currentSession().Status == contracts.Working
 			// One source for the button, the key and the inline hint: the
 			// reason the send path itself would refuse this draft.
@@ -347,8 +339,11 @@ func (a *App) composerView(hero bool) {
 				stopWithEscape: a.state.Settings.General.StopWithEscape,
 				canSend:        canSend,
 				hero:           hero,
-				handoff:        a.composerHandoff,
-				widthHint:      max(0, outerWidth-32),
+				handoff: func() composerHandoff {
+					frame()
+					return a.composerHandoff
+				},
+				widthHint: max(0, outerWidth()-32),
 				// The key refuses with the same reason the button shows as
 				// disabled, so a blocked Enter explains itself below the pill.
 				sendBlockReason: reason,
@@ -382,10 +377,11 @@ func (a *App) composerView(hero bool) {
 				ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center)).Children(func() { a.composerFooterGit() })
 				a.conversationMetricsView(a.sessionID)
 				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if footer := frame.Footer; footer > .001 {
+				footer := func() float32 { return frame().Footer }
+				ui.Show(func() bool { return footer() > .001 }, func() {
 					// TODO(mygo 1.0): .Opacity(footer) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Opacity(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Row().Style(s.NoShrink(true), s.Padding(0, 10, 0, 4), s.Opacity(footer)).Children(func() { a.composerUsage(a.currentSession(), &a.footerUsage, false) })
-				}
+				})
 			})
 		})
 	})
@@ -416,17 +412,23 @@ func (a *App) projectPicker() {
 	// TODO(mygo 1.0): controlComposerTargetGroup no longer takes a context: give the key to the element it makes with .Key
 	group := controlComposerTargetGroup()
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	clearable := !a.projectMenuSignal().Get() && a.sessionID == "" && !a.pendingNew && a.projectID != "" && (group.Hovered() || group.FocusWithin())
+	hovered := ui.NewSignal(false)
+	group.OnHover(func(over bool) { hovered.Set(over) })
+	clearable := func() bool {
+		return !a.projectMenuSignal().Get() && a.sessionID == "" && !a.pendingNew && a.projectID != "" && (hovered.Get() || group.FocusWithin())
+	}
 	group.Children(func() {
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if clearable {
-			// TODO(mygo 1.0): controlComposerTargetClear no longer takes a context: give the key to the element it makes with .Key
-			controlComposerTargetClear(tr("Don't work in a project")).OnClick(a.clearComposerProject)
-		} else {
-			// TODO(mygo 1.0): .Size(design.Controls().ComposerTargetIconSize) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Box().Key("composer-project-folder").Style(s.Width(design.Controls().ComposerTargetIconSize), s.Height(design.Controls().ComposerTargetIconSize)).
-				Children(func() { icon("folder", design.Controls().ComposerTargetIconSize) })
-		}
+		ui.DynamicOn(clearable, func(show bool) {
+			if show {
+				// TODO(mygo 1.0): controlComposerTargetClear no longer takes a context: give the key to the element it makes with .Key
+				controlComposerTargetClear(tr("Don't work in a project")).OnClick(a.clearComposerProject)
+			} else {
+				// TODO(mygo 1.0): .Size(design.Controls().ComposerTargetIconSize) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Box().Key("composer-project-folder").Style(s.Width(design.Controls().ComposerTargetIconSize), s.Height(design.Controls().ComposerTargetIconSize)).
+					Children(func() { icon("folder", design.Controls().ComposerTargetIconSize) })
+			}
+		})
 		// TODO(mygo 1.0): controlComposerTargetPicker no longer takes a context: give the key to the element it makes with .Key
 		b := controlComposerTargetPicker(tr("Select project") + ": " + a.projectLabel()).Children(func() {
 			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -459,7 +461,7 @@ func (a *App) devicePicker() {
 				a.pickComposerDevice(a.composerCloudDeviceID())
 			})
 		}
-	}, ui.PopoverMenuButtonOptions{Open: &a.deviceMenu})
+	}, ui.PopoverMenuButtonOptions{Open: a.deviceMenuSignal()})
 }
 func (a *App) attachmentChip(item contracts.Attachment, removable bool) {
 	var remove func()

@@ -139,7 +139,8 @@ func (a *App) newProjectConversation(projectID string) {
 		a.newConversation()
 		a.projectID, a.deviceID, a.branch = project.ID, project.DeviceID, project.Branch
 		a.projectMenuSignal().Set(false)
-		a.deviceMenu, a.branchMenu = false, false
+		a.deviceMenuSignal().Set(false)
+		a.branchMenu = false
 		a.bottom.ProjectID = project.ID
 		a.syncChatWorkspace()
 		a.restoreModelSelection()

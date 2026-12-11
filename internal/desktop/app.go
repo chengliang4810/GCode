@@ -200,19 +200,18 @@ type App struct {
 	linkSelection                                 *linkui.Selection
 	// transcriptSelections are the selection scopes of the open transcripts
 	// by pane, and transcriptHover the row the pointer is in on each.
-	transcriptSelections    map[string]*linkui.Selection
-	transcriptHover         map[string]*ui.Signal[string]
-	sideTranscripts         map[string]*transcriptCache
-	activityDetails         activityDetailsCache
-	transcriptCache         transcriptCache
-	activityMotion          *activityFoldMotion
-	activityReveals         map[string]time.Time
-	activityRevealOwners    map[string]string
-	promptShapes            map[promptShapeKey]promptShape
-	composer                composerInputState
-	composerSurface         ui.Rect
-	conversationViewport    ui.Rect
-	conversationPressSerial uint64
+	transcriptSelections map[string]*linkui.Selection
+	transcriptHover      map[string]*ui.Signal[string]
+	sideTranscripts      map[string]*transcriptCache
+	activityDetails      activityDetailsCache
+	transcriptCache      transcriptCache
+	activityMotion       *activityFoldMotion
+	activityReveals      map[string]time.Time
+	activityRevealOwners map[string]string
+	promptShapes         map[promptShapeKey]promptShape
+	composer             composerInputState
+	composerSurface      ui.Rect
+	conversationViewport ui.Rect
 	// composerDock owns the blank-canvas ↔ thread handoff. launchingNewSession
 	// starts it at the send key, before the host mints the session; the
 	// handoff remembers the route being left so the pill morphs its height and
@@ -228,7 +227,8 @@ type App struct {
 	nestedMarkdownTable                   bool
 	transcriptTableLayout                 transcriptRowLayout
 	projectMenu                           *ui.Signal[bool]
-	deviceMenu, branchMenu, viewMenu      bool
+	deviceMenu                            *ui.Signal[bool]
+	branchMenu, viewMenu                  bool
 	paletteOpen                           *ui.Signal[bool]
 	paletteRevision                       *ui.Signal[uint64]
 	projectSelect                         projectSelectState
@@ -1144,7 +1144,8 @@ func (a *App) setSelectedSession(id string, preserveWorkspace bool) {
 	a.setEffortMenu(false)
 	a.modelProvider, a.modelQuery = "", ""
 	a.projectMenuSignal().Set(false)
-	a.deviceMenu, a.branchMenu = false, false
+	a.deviceMenuSignal().Set(false)
+	a.branchMenu = false
 	for _, s := range a.state.Sessions {
 		if s.ID == id {
 			a.revealSidebarSession(s)

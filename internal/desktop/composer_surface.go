@@ -56,7 +56,7 @@ type composerSurfaceProps struct {
 	hero, editing   bool
 	// handoff carries the blank-canvas route the composer is leaving while
 	// its dock clock runs; zero Amount means the pill is at rest.
-	handoff                composerHandoff
+	handoff                func() composerHandoff
 	widthHint              float32
 	renderStaged           func()
 	onSend                 func(string) bool
@@ -98,7 +98,14 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 		inputFloor = 76
 	}
 	inputFloor = max(inputFloor, lineHeight+20)
-	morph := p.handoff.Amount > 0 && p.handoff.Height > 0
+	handoff := func() composerHandoff {
+		if p.handoff != nil {
+			return p.handoff()
+		}
+		return composerHandoff{}
+	}
+	morphing := func(from composerHandoff) bool { return from.Amount > 0 && from.Height > 0 }
+	morph := func() bool { return morphing(handoff()) }
 	shaping := s.Of(s.Font(font.Family), s.FontSize(font.Size), s.FixedLineHeight(lineHeight))
 	clock := ui.NewSignal(uint64(0))
 	var cancelSettle func()
@@ -148,11 +155,11 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 			next.inset = 12
 			next.padding = [4]float32{16, 16, 4, 16}
 		}
-		if morph {
+		if from := handoff(); morphing(from) {
 			next.morph = composerMorphGeometryOf(
 				composerRouteStyle{hero: p.hero, expanded: expanded},
-				composerRouteStyle{hero: p.handoff.Hero, expanded: p.handoff.Expanded, height: p.handoff.Height},
-				p.handoff.Amount, next.natural, compactPaddingY, controlWidth,
+				composerRouteStyle{hero: from.Hero, expanded: from.Expanded, height: from.Height},
+				from.Amount, next.natural, compactPaddingY, controlWidth,
 			)
 			next.inset, next.actionBottom = next.morph.inset, next.morph.actionBottom
 			next.padding = next.morph.content
@@ -163,14 +170,15 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 			a.composerPillHeight = max(next.natural, a.composerPillBox.H)
 		}
 	})
-	if morph {
-		radius = composerMorphGeometryOf(
-			composerRouteStyle{hero: p.hero}, composerRouteStyle{hero: p.handoff.Hero},
-			p.handoff.Amount, 0, compactPaddingY, 0,
-		).radius
-		composer.Style(s.Radius(radius), s.Height(func() float32 { return metrics.Get().morph.height }), s.Overflow(s.Clip))
-	}
 	composer = a.frostedComposer(composer, radius)
+	composer.Style(s.Dynamic(func() s.Attr {
+		from := handoff()
+		if !morphing(from) {
+			return s.Of(s.Radius(radius), s.Height(s.Auto))
+		}
+		geometry := metrics.Get().morph
+		return s.Of(s.Radius(geometry.radius), s.Height(geometry.height), s.Overflow(s.Clip))
+	}))
 	composer.DrawOver(func(_ *ui.Painter, bounds ui.Rect) {
 		if p.surface != nil {
 			*p.surface = bounds
@@ -189,7 +197,7 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 		// change, preserving the native editor's IME, undo, focus and selection.
 		body := ui.Column().Key("body").Style(s.Width(s.Fill), s.NoShrink(true))
 		body.Style(s.Dynamic(func() s.Attr {
-			if morph {
+			if morph() {
 				return s.Height(max(0, metrics.Get().morph.height-2))
 			}
 			if !metrics.Get().expanded {
@@ -234,7 +242,7 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 			input.Style(s.Dynamic(func() s.Attr {
 				g := metrics.Get()
 				switch {
-				case morph:
+				case morph():
 					box := g.morph
 					return s.Of(s.Position(s.Absolute), s.Top(0), s.Left(box.left), s.Right(box.right), s.Height(box.input),
 						s.Padding(box.padding[0], box.padding[1], box.padding[2], box.padding[3]), s.Shrink(0))
@@ -288,14 +296,12 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 				p.input.focused = false
 				p.input.bounds = ui.Rect{}
 			})
-			if !morph {
-				ui.Box().Key("action-space").Style(s.Height(func() float32 {
-					if metrics.Get().expanded {
-						return actionSpace
-					}
-					return 0
-				}), s.NoShrink(true))
-			}
+			ui.Box().Key("action-space").Style(s.Height(func() float32 {
+				if !morph() && metrics.Get().expanded {
+					return actionSpace
+				}
+				return 0
+			}), s.NoShrink(true))
 			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			attach := ui.ButtonBase().Key(p.keyPrefix+"attach").Style(s.Position(s.Absolute), s.Left(func() float32 { return metrics.Get().inset }), s.Bottom(func() float32 { return metrics.Get().actionBottom + 2 }), s.Width(28), s.Height(28), s.Radius(14), s.Align(s.Center), s.Justify(s.Center), s.TextColor(a.palette.Muted)).Label(tr(p.attachLabel)).Tooltip(tr(p.attachLabel))
 			attach.Style(s.Hover(s.Background(a.palette.Hover)))

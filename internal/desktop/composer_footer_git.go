@@ -82,7 +82,7 @@ func (a *App) pickComposerDevice(id string) {
 	}
 	a.deviceID = id
 	a.restoreModelSelection()
-	a.deviceMenu = false
+	a.deviceMenuSignal().Set(false)
 }
 
 func (a *App) reconcileComposerCloudDevice() {
