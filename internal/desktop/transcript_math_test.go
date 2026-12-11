@@ -132,7 +132,7 @@ func TestMathMarkdownPreservesNativeFallbackAndLinkedObjects(t *testing.T) {
 	}, 600, 180)
 }
 
-func TestMathDrawObjectsPreserveRichTextAndLinkedFormulas(t *testing.T) {
+func TestNativeInlineMathPreservesRichTextAndLinkedFormulas(t *testing.T) {
 	a := linkTestApp(t)
 	a.palette = design.Palette("gcode", false)
 	a.state.Settings.Appearance.RenderMath = true
@@ -169,11 +169,13 @@ func TestMathDrawObjectsPreserveRichTextAndLinkedFormulas(t *testing.T) {
 		before := bytes.Clone(tt.Image().Pix)
 		original := entry.result.svg
 		entry.result.svg = empty
+		a.math.revision.Update(func(n uint64) uint64 { return n + 1 })
 		tt.Frame()
 		if bytes.Equal(before, tt.Image().Pix) {
 			t.Fatalf("formula %q contributed no rendered pixels", formula)
 		}
 		entry.result.svg = original
+		a.math.revision.Update(func(n uint64) uint64 { return n + 1 })
 		tt.Frame()
 	}
 }

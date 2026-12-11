@@ -65,9 +65,14 @@ func Link(spans []ui.Span, destination Destination, config Config) ui.Element {
 			s.Underline(false), s.WavyUnderline(false))
 		label.WriteString(spans[i].Text)
 	}
-	element := ui.Spans(spans).Role(ui.RoleLink).Focusable().Selectable().
+	return BindLink(ui.Spans(spans).Selectable(), label.String(), destination, config)
+}
+
+// BindLink applies the same native link behavior to an inline object or text.
+func BindLink(element ui.Element, label string, destination Destination, config Config) ui.Element {
+	element.Role(ui.RoleLink).Focusable().
 		Style(s.Cursor(s.CursorPointer), s.Hover(s.DottedUnderline(true))).
-		Label(label.String()).Description(targetText(destination))
+		Label(label).Description(targetText(destination))
 	dismiss := linkPreview(element, targetText(destination))
 	var origin ui.Point
 	var pressing, dragged bool

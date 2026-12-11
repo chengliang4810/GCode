@@ -262,7 +262,6 @@ func mathInlineRuns(inlines []parser.Inline, base ui.Span, codeFont string) []ma
 }
 
 func (a *App) mathMarkdownBlock(document *parser.Document, index int) bool {
-	c := ui.Current()
 	block := document.Block(index)
 	if block.Kind != parser.Paragraph && block.Kind != parser.Heading {
 		return false
@@ -282,13 +281,20 @@ func (a *App) mathMarkdownBlock(document *parser.Document, index int) bool {
 	if theme == nil {
 		return false
 	}
+	ui.Dynamic(func() { a.renderMathMarkdownBlock(document, index, block, inlines, theme) })
+	return true
+}
+
+func (a *App) renderMathMarkdownBlock(document *parser.Document, index int, block *parser.Block, inlines []parser.Inline, theme *markdown.Theme) {
+	c := ui.Current()
 	fontSize, weight := theme.FontSize, s.Weight(0)
 	if block.Kind == parser.Heading {
 		fontSize *= theme.Headings[block.Level-1].Size
 		weight = theme.Headings[block.Level-1].Weight
 	}
 	runs := mathInlineRuns(inlines, ui.Span{Style: s.Of(s.Font(theme.Font), s.FontSize(fontSize), s.FontWeight(weight))}, theme.CodeFont)
-	formulaAt := make(map[int]*ui.SVG)
+	formulas := make([]mathViewResult, len(runs))
+	scale := a.mathScale()
 	copyObjects := make(map[int]string)
 	var display strings.Builder
 	runeOffset := 0
@@ -298,8 +304,7 @@ func (a *App) mathMarkdownBlock(document *parser.Document, index int) bool {
 			result := a.mathFormula(run.source)
 			if result.svg != nil {
 				run.span.Text = "\ufffc"
-				run.span.ObjectWidth, run.span.ObjectHeight = result.width*a.mathScale(), result.height*a.mathScale()
-				formulaAt[runeOffset] = result.svg
+				formulas[i] = result
 				copyObjects[runeOffset] = `\(` + run.source + `\)`
 			} else {
 				run.span.Style = s.Of(run.span.Style, s.Font(theme.CodeFont))
@@ -313,40 +318,37 @@ func (a *App) mathMarkdownBlock(document *parser.Document, index int) bool {
 		runeOffset += utf8.RuneCountInString(run.span.Text)
 	}
 	source := strings.TrimRight(document.Lines(index), "\n")
-	// TODO(mygo 1.0): .Font(theme.Font) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Font(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .FontSize(fontSize) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	element := ui.RichText(func() {}).Style(s.Font(theme.Font), s.FontSize(fontSize)).Label(source)
+	config := a.linkConfig(a.linkSource, "", c.OpenURL)
+	element := ui.RichText(func() {
+		for i, run := range runs {
+			var destination linkui.Destination
+			var linked bool
+			if run.link != "" {
+				destination, linked = config.ExplicitDestination(run.link)
+			}
+			if formula := formulas[i]; formula.svg != nil {
+				label := `\(` + run.source + `\)`
+				image := ui.Image(formula.svg).Style(s.Width(formula.width*scale), s.Height(formula.height*scale)).Label(label)
+				if linked {
+					linkui.BindLink(image, label, destination, config)
+				}
+				continue
+			}
+			spans := []ui.Span{run.span}
+			if linked {
+				linkui.Link(spans, destination, config)
+			} else {
+				ui.Spans(spans)
+			}
+		}
+	}).Style(s.Font(theme.Font), s.FontSize(fontSize)).Label(source)
 	if block.Kind == parser.Heading {
 		element.Role(ui.RoleHeading).Level(block.Level)
 	}
-	element.Children(func() {
-		config := a.linkConfig(a.linkSource, "", c.OpenURL)
-		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		for _, run := range runs {
-			if run.link == "" {
-				ui.Spans([]ui.Span{run.span})
-			} else {
-				if destination, ok := config.ExplicitDestination(run.link); ok {
-					linkui.Link([]ui.Span{run.span}, destination, config)
-				} else {
-					ui.Spans([]ui.Span{run.span})
-				}
-			}
-		}
-	})
 	a.linkSelection.RegisterObjects(element.ID(), display.String(), source, copyObjects)
 	element.ContextMenu(func(menu *ui.Menu) {
-		menu.Item(tr("Copy")).OnClick(func() {
-			c.WriteClipboard(source)
-		})
+		menu.Item(tr("Copy")).OnClick(func() { c.WriteClipboard(source) })
 	})
-	// TODO(mygo 1.0): DrawObjects is gone: make the object an element inside the RichText, where it stands among the words, as ui.Box().Style(s.Width(w), s.Height(h)).Draw(fn)
-	element.DrawObjects(func(painter *ui.Painter, at int, rect ui.Rect) {
-		if formula := formulaAt[at]; formula != nil {
-			painter.Image(formula, rect, ui.Contain)
-		}
-	})
-	return true
 }
 
 func (a *App) configureMathMarkdown() {
