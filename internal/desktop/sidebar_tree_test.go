@@ -76,6 +76,7 @@ func TestSidebarExplicitNavigationRevealsSameConversationAndDeepProject(t *testi
 	tt.Frame()
 	a.expanded["project:0"] = true
 	a.sidebarUI.projectsClosed = true
+	a.refreshSidebarRows()
 	tt.Frame()
 	a.selectSession(target.ID)
 	tt.Frame()
@@ -94,11 +95,13 @@ func TestSidebarExplicitNavigationRevealsSameConversationAndDeepProject(t *testi
 	a.expanded["project:deep-29"] = true
 	a.selectSession(target.ID)
 	tt.Frame()
-	r, ok = tt.Find(target.Title)
+	targetRow, ok := tt.AccessByRole(ui.RoleButton, target.Title)
+	r = targetRow.Bounds
 	if !ok || r.X >= a.sidebarWidth || r.Y < 0 || r.Y+r.H > 600-54 {
 		t.Fatalf("deep project selection stayed outside viewport: %+v", r)
 	}
 	a.expanded["project:deep-29"] = true
+	a.refreshSidebarRows()
 	tt.Frame()
 	if r, ok := tt.Find(target.Title); !a.expanded["project:deep-29"] || (ok && r.X < a.sidebarWidth) {
 		t.Fatalf("ordinary frames reopened a manually collapsed selected project: closed=%v bounds=%+v", a.expanded["project:deep-29"], r)
@@ -110,6 +113,7 @@ func TestSidebarRenameOnlyRevealsTargetProject(t *testing.T) {
 	a.sidebarUI.projectsClosed = true
 	a.expanded["project:0"], a.expanded["project:1"] = true, true
 	tt := ui.NewTester(a.View, 900, 600)
+	tt.SetLocale(a.state.Settings.General.Language)
 	a.startSidebarRename("layout-6")
 	tt.Frame()
 	if a.sidebarUI.projectsClosed || a.expanded["project:0"] || !a.expanded["project:1"] {
@@ -249,6 +253,7 @@ func TestSidebarOrganizationRevealWaitsForDestinationAndKeepsOlderPage(t *testin
 		tt := ui.NewTester(a.View, 900, 600)
 		a.draft = "Keep the other conversation draft"
 		a.revealSidebarSession(target)
+		a.refreshSidebarRows()
 		// A background command can finish after frames using the old
 		// snapshot. Finding the same ID at its old location is insufficient.
 		tt.Frame()
@@ -256,6 +261,7 @@ func TestSidebarOrganizationRevealWaitsForDestinationAndKeepsOlderPage(t *testin
 			t.Fatal("old snapshot consumed the destination reveal")
 		}
 		a.state.Sessions[6] = target
+		a.refreshSidebarRows()
 		for range 3 {
 			tt.Frame()
 			r, ok := tt.Find(target.Title)

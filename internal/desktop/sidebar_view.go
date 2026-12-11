@@ -175,7 +175,7 @@ func (a *App) sidebarView() {
 					}
 					key.Set(selected)
 					if reveal >= 0 && list.Valid() {
-						list.ScrollTo(reveal, 0)
+						list.ScrollTo(reveal, style.Center)
 					}
 				})
 				if a.sidebarUI.focusList {
