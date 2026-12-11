@@ -28,6 +28,8 @@ type pluginSettingsState struct {
 	sourceEpoch                 uint64
 	configID, configRequestID   string
 	configError                 string
+	configOpen                  *ui.Signal[string]
+	configStatus                *ui.Signal[uint64]
 	config                      map[string]*string
 	removeConfig                []string
 }
@@ -62,9 +64,23 @@ func (s *pluginSettingsState) showDetails(id string) {
 	s.detailsVisibility().Set(s.detailsOpen)
 }
 
+func (s *pluginSettingsState) configSelection() *ui.Signal[string] {
+	if s.configOpen == nil {
+		s.configOpen = ui.NewSignal(s.configID)
+		s.configStatus = ui.NewSignal(uint64(0))
+	}
+	return s.configOpen
+}
+
+func (s *pluginSettingsState) updateConfigStatus() {
+	s.configSelection()
+	s.configStatus.Update(func(revision uint64) uint64 { return revision + 1 })
+}
+
 func (s *pluginSettingsState) closeConfig() {
 	s.configID, s.configRequestID, s.configError = "", "", ""
 	s.config, s.removeConfig = nil, nil
+	s.configSelection().Set("")
 }
 
 func (a *App) pluginSettings() {
@@ -478,19 +494,23 @@ func (a *App) pluginInstalled() {
 					textButton(tr("Configure")).Label(tr("Configure") + " " + installed.ID).OnClick(func() {
 						s.closeConfig()
 						s.configID, s.config = installed.ID, make(map[string]*string)
+						s.configSelection().Set(installed.ID)
 					})
 				}
 			})
-			if s.configID == installed.ID {
+			ui.Show(func() bool { return s.configSelection().Get() == installed.ID }, func() {
 				a.pluginConfig(installed)
-			}
+			})
 		})
 	}
 }
 
 func (a *App) pluginConfig(installed contracts.InstalledPlugin) {
 	s := &a.capabilityUI.plugins
-	pending := s.configRequestID != ""
+	pending := func() bool {
+		s.configStatus.Get()
+		return s.configRequestID != ""
+	}
 	ui.Column().Key("plugin-config-fields").Style(style.Width(style.Fill), style.Gap(8)).Disabled(pending).Children(func() {
 		for _, field := range installed.Config {
 			if s.config[field.Key] == nil {
@@ -567,41 +587,48 @@ func (a *App) pluginConfig(installed contracts.InstalledPlugin) {
 			}
 		}
 	})
-	if s.configError != "" {
-		a.settingsInlineError("plugin-config-error", s.configError, 126)
-	}
-	ui.Row().Style(style.Gap(8)).Children(func() {
-		cancel, save := "Cancel", "Save"
-		if pending {
-			cancel, save = "Close", "Saving…"
+	ui.Dynamic(func() {
+		s.configStatus.Get()
+		if s.configError != "" {
+			a.settingsInlineError("plugin-config-error", s.configError, 126)
 		}
-		// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-		textButton(tr(cancel)).OnClick(s.closeConfig)
-		// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
-		primaryButton(tr(save)).Label(tr("Save plugin configuration")).
-			Disabled(pluginBusy(a.state.Plugins, installed.ID) || pending).OnClick(func() {
-			if s.configRequestID != "" {
-				return
+	})
+	ui.Dynamic(func() {
+		ui.Row().Style(style.Gap(8)).Children(func() {
+			cancel, save := "Cancel", "Save"
+			if pending() {
+				cancel, save = "Close", "Saving…"
 			}
-			values := make(map[string]string)
-			for key, value := range s.config {
-				if *value != "" && !slices.Contains(s.removeConfig, key) {
-					values[key] = *value
+			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+			textButton(tr(cancel)).OnClick(s.closeConfig)
+			// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
+			primaryButton(tr(save)).Label(tr("Save plugin configuration")).
+				Disabled(func() bool { return pluginBusy(a.state.Plugins, installed.ID) || pending() }).OnClick(func() {
+				if s.configRequestID != "" {
+					return
 				}
-			}
-			requestID := "plugin-config-" + rand.Text()
-			s.configRequestID, s.configError = requestID, ""
-			a.dispatchWithResult(contracts.Command{Kind: "plugins.configure", RequestID: requestID, ID: installed.ID,
-				Plugin: &contracts.PluginInput{Configuration: values, RemoveConfigKeys: s.removeConfig}}, func(err error) bool {
-				if s.configRequestID != requestID {
+				values := make(map[string]string)
+				for key, value := range s.config {
+					if *value != "" && !slices.Contains(s.removeConfig, key) {
+						values[key] = *value
+					}
+				}
+				requestID := "plugin-config-" + rand.Text()
+				s.configRequestID, s.configError = requestID, ""
+				s.updateConfigStatus()
+				a.dispatchWithResult(contracts.Command{Kind: "plugins.configure", RequestID: requestID, ID: installed.ID,
+					Plugin: &contracts.PluginInput{Configuration: values, RemoveConfigKeys: s.removeConfig}}, func(err error) bool {
+					if s.configRequestID != requestID {
+						return true
+					}
+					if err != nil {
+						s.configRequestID, s.configError = "", err.Error()
+						s.updateConfigStatus()
+					} else {
+						s.closeConfig()
+					}
 					return true
-				}
-				if err != nil {
-					s.configRequestID, s.configError = "", err.Error()
-				} else {
-					s.closeConfig()
-				}
-				return true
+				})
 			})
 		})
 	})
