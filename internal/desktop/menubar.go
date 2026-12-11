@@ -12,7 +12,6 @@ import (
 	"gcode/internal/design"
 	"gcode/internal/designsystem"
 	"gcode/internal/i18n"
-	localize "gcode/internal/i18n/view"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -147,7 +146,6 @@ func menuPanelTasks(snapshot contracts.Snapshot, active bool) []contracts.Sessio
 
 func (a *App) menuPanelView() {
 	c := ui.Current()
-	localize.Set(a.state.Settings.General.Language)
 	c.SetTheme(a.palette.UI())
 	spec := design.MenuPanel()
 

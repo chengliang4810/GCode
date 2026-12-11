@@ -130,7 +130,7 @@ func TestLiteralInterfaceMessagesHaveTranslations(t *testing.T) {
 				switch fun := call.Fun.(type) {
 				case *ast.Ident:
 					if fun.Name == "tr" {
-						index = 1
+						index = 0
 					}
 					// The phone states its own failures in sentences the screens
 					// translate (mobile/failure.go): fail("…") and wrap(cause, "…")
@@ -148,9 +148,9 @@ func TestLiteralInterfaceMessagesHaveTranslations(t *testing.T) {
 					if fun.Sel.Name == "t" {
 						index = 0
 					}
-					if fun.Sel.Name == "settingsRow" && len(call.Args) > 2 {
+					if fun.Sel.Name == "settingsRow" && len(call.Args) > 1 {
+						check(call.Args[0])
 						check(call.Args[1])
-						check(call.Args[2])
 					}
 				}
 				if index < 0 || len(call.Args) <= index {

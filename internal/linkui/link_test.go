@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"gcode/internal/design"
-	i18nview "gcode/internal/i18n/view"
 	"gcode/internal/linktarget"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -164,9 +163,9 @@ func TestLinkURLMenuAndChineseLabels(t *testing.T) {
 		t.Fatal("URL preference did not update")
 	}
 	zh := ui.NewTester(func() {
-		i18nview.Set("zh-CN")
 		Link([]ui.Span{{Text: "指南"}}, d, cfg)
 	}, 400, 300)
+	zh.SetLocale("zh-CN")
 	if err := zh.RightClick("指南"); err != nil {
 		t.Fatal(err)
 	}

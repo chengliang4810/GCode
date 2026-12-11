@@ -13,7 +13,6 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
-	localize "gcode/internal/i18n/view"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -50,10 +49,10 @@ func TestGlobalSkillSettingsWithRealCore(t *testing.T) {
 			app.palette = design.Palette(palette, theme.dark)
 			tt := ui.NewTester(func() {
 				c := ui.Current()
-				localize.Set(theme.language)
 				c.SetTheme(app.palette.UI())
 				app.settingsView()
 			}, theme.width, 650)
+			tt.SetLocale(theme.language)
 			click := func(label string) {
 				t.Helper()
 				target, ok := tt.AccessByRole(ui.RoleSwitch, label)
@@ -275,13 +274,13 @@ func TestSkillDialogsRenderBothLanguages(t *testing.T) {
 			app.state.UserResources.Skills = []contracts.UserSkill{{ID: "review", Name: "Review change", Description: "Check changes before release.", Content: "# Review\nRead and test changed behavior.", Enabled: true, Path: `C:\Users\user\.gcode\skills\review\SKILL.md`, Files: []string{"examples/review.md", "scripts/check.ps1"}}}
 			tt := ui.NewTester(func() {
 				c := ui.Current()
-				localize.Set(language)
 				c.SetTheme(app.palette.UI())
 				ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 					ui.Column().Style(style.Width(220), style.Height(style.Fill)).Children(func() { app.settingsNavigation() })
 					app.settingsView()
 				})
 			}, 1100, 850)
+			tt.SetLocale(language)
 			for _, mode := range []string{"details", "edit", "import"} {
 				switch mode {
 				case "details":

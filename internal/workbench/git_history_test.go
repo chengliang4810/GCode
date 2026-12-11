@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
-	localize "gcode/internal/i18n/view"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -95,7 +94,6 @@ func TestGitHistoryThemesWidthsAndDetails(t *testing.T) {
 					s.gitHistory.result = contracts.GitHistoryResult{Repository: true, Commits: []contracts.Commit{{SHA: "1234567890abcdef", Subject: "真实提交标题", Author: "提交作者", AuthoredAt: time.Now(), Refs: []string{"HEAD -> main"}}}}
 					tt := ui.NewTester(func() {
 						c := ui.Current()
-						localize.Set(language)
 						theme := ui.LightTheme()
 						if dark {
 							theme = ui.DarkTheme()
@@ -103,6 +101,7 @@ func TestGitHistoryThemesWidthsAndDetails(t *testing.T) {
 						c.SetTheme(theme)
 						ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.historyView() })
 					}, width, 600)
+					tt.SetLocale(language)
 					if !tt.HasText("真实提交标题") || !tt.HasText("提交作者") {
 						t.Fatalf("history not rendered: %v", tt.Texts())
 					}

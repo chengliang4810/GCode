@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
-	localize "gcode/internal/i18n/view"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -31,7 +30,8 @@ func TestMarkdownToggleShowsTranslatedText(t *testing.T) {
 	if !d.preview {
 		t.Fatal("markdown file did not open in preview mode")
 	}
-	tt := ui.NewTester(func() { localize.Set("zh-CN"); s.View() }, 960, 640)
+	tt := ui.NewTester(func() { s.View() }, 960, 640)
+	tt.SetLocale("zh-CN")
 	tt.Frame()
 	if !tt.HasText("编辑") {
 		t.Fatalf("preview toggle is not translated: %v", tt.Texts())

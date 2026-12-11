@@ -7,7 +7,6 @@ import (
 
 	"gcode/internal/design"
 	"gcode/internal/i18n"
-	localize "gcode/internal/i18n/view"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -28,9 +27,9 @@ func TestPerformanceSettingsUsesSharedControlsAcrossThemesAndSizes(t *testing.T)
 						theme := a.palette.UI()
 						theme.FontSize = size
 						c.SetTheme(theme)
-						localize.Set(i18n.Chinese)
 						ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.performanceSettings() })
 					}, width, 600)
+					tt.SetLocale(i18n.Chinese)
 					for _, label := range []string{"Open logs folder", "Capture performance (15s)"} {
 						info, ok := tt.AccessByRole(ui.RoleButton, a.t(label))
 						if !ok || info.Bounds.X < 0 || info.Bounds.X+info.Bounds.W > float32(width) || info.Bounds.Y+info.Bounds.H > 600 {

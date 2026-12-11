@@ -8,7 +8,6 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/i18n"
-	localize "gcode/internal/i18n/view"
 	"gcode/internal/model"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -232,7 +231,6 @@ func TestConversationMetricsElapsedSecondsAndStableDigits(t *testing.T) {
 					stats := conversationMetrics{turns: 2, wallKnown: true, totals: contracts.ModelRequestTotals{Requests: 47, Input: 100}}
 					tt := ui.NewTester(func() {
 						c := ui.Current()
-						localize.Set(language)
 						c.SetTheme(a.palette.UI())
 						ui.Row().Style(s.Width(s.Fill), s.Justify(s.End)).Children(func() {
 							a.metricsGroup("elapsed", stats, reply)

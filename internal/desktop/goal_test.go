@@ -17,7 +17,6 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/i18n"
-	localize "gcode/internal/i18n/view"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -216,10 +215,10 @@ func TestGoalSideChatIsolationAndSubagentReadOnly(t *testing.T) {
 	a.service = service
 	tt := ui.NewTester(func() {
 		c := ui.Current()
-		localize.Set(a.state.Settings.General.Language)
 		c.SetTheme(a.palette.UI())
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { a.sideTranscript(child.ID) })
 	}, 600, 760)
+	tt.SetLocale(a.state.Settings.General.Language)
 	if err := tt.Click("Pause goal"); err != nil {
 		t.Fatal(err)
 	}
@@ -294,9 +293,9 @@ func TestGoalWaitDetailsAtNarrowWidth(t *testing.T) {
 				theme := a.palette.UI()
 				theme.FontSize *= c.Preferences().TextScale
 				c.SetTheme(theme)
-				localize.Set(i18n.Chinese)
 				a.goalEditorView("chat-0")
 			}, 460, 760, ui.TesterOptions{Preferences: ui.Preferences{TextScale: 1.5}})
+			tt.SetLocale(i18n.Chinese)
 			progress, next := i18n.GoalTiming(i18n.Chinese, goal, a.now())
 			for _, want := range []string{progress, next, goal.LastProgress, goal.Reason} {
 				if !tt.HasText(want) {
@@ -396,7 +395,6 @@ func TestGoalBannerRenderEvidence(t *testing.T) {
 			}
 			tt := ui.NewTester(func() {
 				c := ui.Current()
-				localize.Set(language)
 				a.palette = design.Palette("gcode-light", false)
 				c.SetTheme(a.palette.UI())
 				// TODO(mygo 1.0): .Background(a.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -404,6 +402,7 @@ func TestGoalBannerRenderEvidence(t *testing.T) {
 				c.Root().Style(style.Font("Geist"), style.FontSize(13), style.Background(a.palette.Background), style.TextColor(a.palette.Text))
 				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { a.goalBanner(session) })
 			}, 460, 400)
+			tt.SetLocale(language)
 			tt.Frame()
 			tt.Frame()
 			for _, label := range []string{a.t("Edit goal"), a.t("Resume goal"), a.t("Clear goal")} {

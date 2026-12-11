@@ -14,7 +14,6 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
-	localize "gcode/internal/i18n/view"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
@@ -133,7 +132,6 @@ func TestTranscriptTableNativeActionsAndPreview(t *testing.T) {
 			language := "en"
 			tt := ui.NewTester(func() {
 				c := ui.Current()
-				localize.Set(language)
 				c.SetTheme(app.palette.UI())
 				// TODO(mygo 1.0): .Background(app.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				// TODO(mygo 1.0): .TextColor(app.palette.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -144,6 +142,7 @@ func TestTranscriptTableNativeActionsAndPreview(t *testing.T) {
 					ui.Button("Continue")
 				})
 			}, 900, 700)
+			tt.SetLocale(language)
 			tt.Advance(time.Second)
 			for _, text := range []string{"修订感知", "当前状态", "internal/storage/store.go", "说明"} {
 				if !tt.HasText(text) {

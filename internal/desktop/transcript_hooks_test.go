@@ -7,7 +7,6 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
-	localize "gcode/internal/i18n/view"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -105,9 +104,9 @@ func TestTranscriptHookUnknownStatusIsNotCompleted(t *testing.T) {
 		c := ui.Current()
 		c.DisableAnimations()
 		c.SetTheme(a.palette.UI())
-		localize.Set(a.state.Settings.General.Language)
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.transcriptMessageForTest(m) })
 	}, 600, 800)
+	tt.SetLocale(a.state.Settings.General.Language)
 	if err := tt.Click("Activity: Ran 1 hook"); err != nil {
 		t.Fatal(err)
 	}
@@ -136,9 +135,9 @@ func TestTranscriptHookStatusAndFoldState(t *testing.T) {
 		c := ui.Current()
 		c.DisableAnimations()
 		c.SetTheme(a.palette.UI())
-		localize.Set(a.state.Settings.General.Language)
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.transcriptMessageForTest(m) })
 	}, 600, 800)
+	tt.SetLocale(a.state.Settings.General.Language)
 	if err := tt.Click("活动：" + a.activitySummary(contracts.SummarizeActivity(m.Blocks))); err != nil {
 		t.Fatal(err)
 	}

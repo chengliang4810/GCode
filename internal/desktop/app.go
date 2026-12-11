@@ -16,7 +16,6 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/i18n"
-	localize "gcode/internal/i18n/view"
 	"gcode/internal/linkui"
 	"gcode/internal/pairinvite"
 	"gcode/internal/streamtext"
@@ -1219,7 +1218,6 @@ func (a *App) modelLabel() string {
 func (a *App) View() {
 	c := ui.Current()
 	defer func() { a.saveMessageDraft(a.sessionID, a.draft) }()
-	localize.Set(a.state.Settings.General.Language)
 	a.dragMovedFrame = false
 	defer func() { a.endPaneDragFrame(a.dragMovedFrame) }()
 	a.syncCloudSettingsPage()

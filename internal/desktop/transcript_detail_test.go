@@ -11,7 +11,6 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
-	localize "gcode/internal/i18n/view"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -34,7 +33,6 @@ func TestTaskOutputDetailShowsTaskAndOutputInsteadOfJSON(t *testing.T) {
 					}}
 					tt := ui.NewTester(func() {
 						c := ui.Current()
-						localize.Set(language)
 						c.SetTheme(a.palette.UI())
 						c.DisableAnimations()
 						// TODO(mygo 1.0): .Background(a.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -43,6 +41,7 @@ func TestTaskOutputDetailShowsTaskAndOutputInsteadOfJSON(t *testing.T) {
 							a.activityItem("task-row", block, false, false, activityRowMotion{settled: true})
 						})
 					}, width, 400)
+					tt.SetLocale(language)
 					label, status, exit := "Read task output", "Task status: Completed", "Exit code: 0"
 					if language == "zh-CN" {
 						label, status, exit = "读取任务输出", "任务状态：已完成", "退出码：0"

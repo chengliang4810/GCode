@@ -14,7 +14,6 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/i18n"
-	localize "gcode/internal/i18n/view"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -69,12 +68,13 @@ func pluginUITester(app *App) *ui.Tester {
 	if app.section != "Marketplace" {
 		app.section = "Plugins"
 	}
-	return ui.NewTester(func() {
+	tester := ui.NewTester(func() {
 		c := ui.Current()
-		localize.Set(app.state.Settings.General.Language)
 		c.SetTheme(app.palette.UI())
 		app.settingsView()
 	}, 900, 1200)
+	tester.SetLocale(app.state.Settings.General.Language)
+	return tester
 }
 
 func TestPluginIssueShowsHookFieldAndTranslatesWithoutReload(t *testing.T) {
@@ -89,16 +89,16 @@ func TestPluginIssueShowsHookFieldAndTranslatesWithoutReload(t *testing.T) {
 				}, {Component: "settings", Path: "unknownSetting", Message: "setting is not allowed for plugins"}}
 				tt := ui.NewTester(func() {
 					c := ui.Current()
-					localize.Set(app.state.Settings.General.Language)
 					c.SetTheme(app.palette.UI())
 					ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { app.pluginDetails(nil, issues) })
 				}, width, 400)
+				tt.SetLocale(app.state.Settings.General.Language)
 				if !tt.HasText("hooks: SessionStart.powershell: Unrecognized hook field; retained but ignored during execution.") ||
 					!tt.HasText("settings: unknownSetting: setting is not allowed for plugins") {
 					t.Fatalf("plugin field locations missing: %v", tt.Texts())
 				}
 				app.state.Settings.General.Language = "zh-CN"
-				tt.Frame()
+				tt.SetLocale(i18n.Native(app.state.Settings.General.Language))
 				if !tt.HasText("hooks: SessionStart.powershell: 未识别的 Hook 字段：已保留，执行时忽略。") {
 					t.Fatalf("hook diagnostic did not translate on language change: %v", tt.Texts())
 				}
@@ -244,10 +244,10 @@ func TestPluginMarketplaceRefreshAllToolbar(t *testing.T) {
 				app.capabilityUI.plugins.marketplace = "community"
 				tt := ui.NewTester(func() {
 					c := ui.Current()
-					localize.Set(app.state.Settings.General.Language)
 					c.SetTheme(app.palette.UI())
 					app.settingsView()
 				}, width, 900)
+				tt.SetLocale(app.state.Settings.General.Language)
 				refresh, ok := tt.Find("Refresh all marketplace sources")
 				manage, found := tt.Find("Manage marketplace sources")
 				if !ok || !found || refresh.X >= manage.X || refresh.Y != manage.Y {
@@ -374,10 +374,10 @@ func TestPluginSettingsPaginationThemesAndNarrowWindows(t *testing.T) {
 			service.state = app.state.Plugins.Clone()
 			tt := ui.NewTester(func() {
 				c := ui.Current()
-				localize.Set(test.language)
 				c.SetTheme(app.palette.UI())
 				app.settingsView()
 			}, test.width, 1100)
+			tt.SetLocale(test.language)
 			for _, label := range []string{test.next, test.previous} {
 				r, ok := tt.Find(label)
 				if !ok || r.X < 0 || r.X+r.W > float32(test.width) {

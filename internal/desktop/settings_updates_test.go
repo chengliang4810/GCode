@@ -6,7 +6,6 @@ import (
 
 	"gcode/internal/design"
 	"gcode/internal/i18n"
-	localize "gcode/internal/i18n/view"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -26,7 +25,6 @@ func TestSoftwareUpdatesUseDesktopCallback(t *testing.T) {
 					app.checkForUpdates = func() { checks++ }
 					tt := ui.NewTester(func() {
 						c := ui.Current()
-						localize.Set(language)
 						c.SetTheme(app.palette.UI())
 						app.settingsView()
 					}, width, 800)

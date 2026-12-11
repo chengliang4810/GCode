@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
-	localize "gcode/internal/i18n/view"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -88,7 +87,6 @@ func TestSidebarCollapsedProjectActivityLifecycle(t *testing.T) {
 	a.state.Sessions = []contracts.Session{{ID: "first", ProjectID: "0", Status: contracts.Working}, {ID: "second", ProjectID: "0", Status: contracts.Working}}
 	a.expanded["project:0"] = true
 	tt := ui.NewTester(func() {
-		localize.Set(a.state.Settings.General.Language)
 		for _, row := range a.projectSidebarRows() {
 			if row.ProjectID == "0" {
 				a.sidebarProjectRow(row)
@@ -96,6 +94,7 @@ func TestSidebarCollapsedProjectActivityLifecycle(t *testing.T) {
 			}
 		}
 	}, 350, 80)
+	tt.SetLocale(a.state.Settings.General.Language)
 	assertActivity := func(want, replace string) {
 		t.Helper()
 		tt.Frame()

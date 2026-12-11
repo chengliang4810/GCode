@@ -9,7 +9,6 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/i18n"
-	localize "gcode/internal/i18n/view"
 	"gcode/internal/mock"
 	"github.com/egoist/mygo/ui"
 )
@@ -107,9 +106,9 @@ func TestLanguageIsolationAndBusinessText(t *testing.T) {
 	// Interface helpers must leave arbitrary question/project labels untouched.
 	for _, name := range []string{"Settings", "Cloud", "High", "Cancel"} {
 		tt := ui.NewTester(func() {
-			localize.Set(i18n.Chinese)
 			textButton(name)
 		}, 400, 100)
+		tt.SetLocale(i18n.Chinese)
 		if !tt.HasText(name) || tt.HasText(i18n.In(i18n.Chinese, name)) {
 			t.Fatalf("business label %q was translated", name)
 		}

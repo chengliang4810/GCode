@@ -6,7 +6,6 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/i18n"
-	localize "gcode/internal/i18n/view"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -45,10 +44,10 @@ func TestPluginComponentsInSettingsSections(t *testing.T) {
 					app.state.Plugins = service.state.Clone()
 					tt := ui.NewTester(func() {
 						c := ui.Current()
-						localize.Set(layout.language)
 						c.SetTheme(app.palette.UI())
 						app.settingsView()
 					}, layout.width, 1100)
+					tt.SetLocale(layout.language)
 					text := func(message string, args ...any) string { return i18n.In(layout.language, message, args...) }
 					for _, label := range []string{component.Name, component.Description, text("From plugin: %s", plugin.Name)} {
 						if _, ok := tt.Find(label); !ok {

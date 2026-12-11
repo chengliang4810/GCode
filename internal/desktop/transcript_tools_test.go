@@ -11,7 +11,6 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
-	localize "gcode/internal/i18n/view"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -76,7 +75,6 @@ func TestSemanticToolsRenderReadableActivity(t *testing.T) {
 					}
 					tt := ui.NewTester(func() {
 						c := ui.Current()
-						localize.Set(language)
 						c.SetTheme(a.palette.UI())
 						c.DisableAnimations()
 						// TODO(mygo 1.0): .Background(a.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -90,6 +88,7 @@ func TestSemanticToolsRenderReadableActivity(t *testing.T) {
 							}
 						})
 					}, width, 1400)
+					tt.SetLocale(language)
 					for _, test := range cases {
 						label := test.label
 						if language == "zh-CN" {
@@ -151,7 +150,6 @@ func TestContextToolsRenderReadableActivity(t *testing.T) {
 					}
 					tt := ui.NewTester(func() {
 						c := ui.Current()
-						localize.Set(language)
 						c.SetTheme(a.palette.UI())
 						c.DisableAnimations()
 						ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
@@ -165,6 +163,7 @@ func TestContextToolsRenderReadableActivity(t *testing.T) {
 							}
 						})
 					}, width, 600)
+					tt.SetLocale(language)
 					for _, test := range cases {
 						label := test.english
 						if language == "zh-CN" {
@@ -224,13 +223,13 @@ func TestInterruptedToolRowLabelsItsState(t *testing.T) {
 				block := contracts.Block{ID: "interrupted-row", Kind: "tool", Tool: &tool}
 				tt := ui.NewTester(func() {
 					c := ui.Current()
-					localize.Set(language)
 					c.SetTheme(a.palette.UI())
 					c.DisableAnimations()
 					ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 						a.activityItem("interrupted-row", block, false, false, activityRowMotion{settled: true})
 					})
 				}, 600, 200)
+				tt.SetLocale(language)
 				want := "Interrupted"
 				if language == "zh-CN" {
 					want = "已中断"
@@ -287,13 +286,13 @@ func TestEditActivityShowsPerCallLineCountsBesidePath(t *testing.T) {
 					block := contracts.Block{ID: "edit-count", Kind: "tool", Tool: &tool}
 					tt := ui.NewTester(func() {
 						c := ui.Current()
-						localize.Set("zh-CN")
 						c.SetTheme(a.palette.UI())
 						c.DisableAnimations()
 						ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 							a.activityItem("edit-row", block, false, false, activityRowMotion{settled: true})
 						})
 					}, width, 300)
+					tt.SetLocale("zh-CN")
 					added, addedOK := tt.Find("+12")
 					deleted, deletedOK := tt.Find("-1")
 					badge, badgeOK := tt.Find("打开文件：" + path)

@@ -10,7 +10,6 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
-	localize "gcode/internal/i18n/view"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -39,7 +38,8 @@ func TestEditorModalsDismissScrollAndKeepActionsVisible(t *testing.T) {
 						}
 						app.palette = design.Palette(theme, dark)
 						page.open(app)
-						tt := ui.NewTester(func() { c := ui.Current(); localize.Set(language); c.SetTheme(app.palette.UI()); page.draw(app) }, size.w, size.h)
+						tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); page.draw(app) }, size.w, size.h)
+						tt.SetLocale(language)
 						modal, ok := tt.AccessByRole(ui.RoleDialog, app.t(page.title))
 						if !ok {
 							t.Fatal("missing modal")

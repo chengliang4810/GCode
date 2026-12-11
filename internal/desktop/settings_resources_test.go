@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
-	localize "gcode/internal/i18n/view"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -454,13 +453,13 @@ func TestUserResourceSettingsRenderBothLanguages(t *testing.T) {
 			app.editMCP(&app.state.UserResources.MCPServers[0])
 			tt := ui.NewTester(func() {
 				c := ui.Current()
-				localize.Set(language)
 				c.SetTheme(app.palette.UI())
 				ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 					ui.Column().Style(style.Width(220), style.Height(style.Fill)).Children(func() { app.settingsNavigation() })
 					app.settingsView()
 				})
 			}, 1100, 940)
+			tt.SetLocale(language)
 			for _, label := range []string{"Model settings", "Subagents", "MCP servers", "Skills", "Commands", "Hooks"} {
 				if _, ok := tt.Find(app.t(label)); !ok {
 					t.Errorf("missing user settings navigation %s", label)

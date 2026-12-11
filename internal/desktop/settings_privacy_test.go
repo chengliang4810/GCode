@@ -9,7 +9,6 @@ import (
 
 	"gcode/internal/design"
 	"gcode/internal/i18n"
-	localize "gcode/internal/i18n/view"
 	"gcode/internal/privacy"
 	"gcode/third_party/magpie/redact"
 	s "github.com/egoist/mygo/style"
@@ -176,7 +175,6 @@ func TestPrivacyDetailPanelsRender(t *testing.T) {
 				app.palette = design.Palette(map[bool]string{true: "gcode-dark", false: "gcode-light"}[dark], dark)
 				tester := ui.NewTester(func() {
 					c := ui.Current()
-					localize.Set("zh-CN")
 					c.SetTheme(app.palette.UI())
 					// TODO(mygo 1.0): .Background(app.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					// TODO(mygo 1.0): .TextColor(app.palette.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -187,6 +185,7 @@ func TestPrivacyDetailPanelsRender(t *testing.T) {
 						app.privacyActions()
 					})
 				}, width, 1000)
+				tester.SetLocale("zh-CN")
 				for _, label := range []string{"Download model", "Rule kind", "Rule pattern"} {
 					if !tester.HasText(i18n.In("zh-CN", label)) {
 						// Inputs expose their label to Find rather than Texts.
@@ -227,13 +226,13 @@ func TestPrivacySettingsRenderThemesAndNarrowWindows(t *testing.T) {
 					app.palette = design.Palette(map[bool]string{true: "gcode-dark", false: "gcode-light"}[dark], dark)
 					tester := ui.NewTester(func() {
 						c := ui.Current()
-						localize.Set(language)
 						c.SetTheme(app.palette.UI())
 						// TODO(mygo 1.0): .Background(app.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						// TODO(mygo 1.0): .TextColor(app.palette.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						c.Root().Style(s.Font("Geist"), s.Background(app.palette.Background), s.TextColor(app.palette.Text))
 						app.settingsView()
 					}, width, 1000)
+					tester.SetLocale(language)
 					for _, label := range []string{"Privacy", "Mask sensitive information", "Mask secrets", "Mask personal data"} {
 						target := i18n.In(language, label)
 						if label == "Privacy" {

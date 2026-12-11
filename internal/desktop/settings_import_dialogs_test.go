@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
-	localize "gcode/internal/i18n/view"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -155,10 +154,10 @@ func TestSettingsImportToolbarOpensModalInBothLanguages(t *testing.T) {
 				app.route, app.section = "settings", page.section
 				tt := ui.NewTester(func() {
 					c := ui.Current()
-					localize.Set(language)
 					c.SetTheme(app.palette.UI())
 					ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { app.settingsView() })
 				}, 1100, 850)
+				tt.SetLocale(language)
 				if err := tt.Click(app.t("Import")); err != nil {
 					t.Fatal(err)
 				}
