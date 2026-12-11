@@ -321,9 +321,9 @@ func (a *composerController) drawReasoningTrigger() {
 		a.transcriptUpdates().Get()
 		choice := a.reasoningChoice()
 		if choice.unavailable != "" || len(choice.levels) == 0 {
-			return tr("Reasoning")
+			return a.t("Reasoning")
 		}
-		return tr(choice.label())
+		return a.t(choice.label())
 	}
 	button := designsystem.ComposerTrigger(designsystem.ComposerReasoningTrigger, a.effortMenuOpen(), a.palette.Hover).
 		Key("reasoning-trigger").Label(tr(a.controlLabel("Select reasoning effort"))).Tooltip(tr(a.controlLabel("Reasoning effort")))
