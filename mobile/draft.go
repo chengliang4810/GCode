@@ -34,7 +34,6 @@ func (a *app) composerPosition() *conversationNavigation {
 
 func (a *app) draftPane(k tokens, back bool) {
 	draft := &a.deviceNavigation().newChat
-	var swipe int
 	// TODO(mygo 1.0): .Background(k.ConversationPage) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(k.ConversationPage)).Children(func() {
 		bar := barOptions{Title: a.t("New conversation"), Trailing: func() {
@@ -50,7 +49,13 @@ func (a *app) draftPane(k tokens, back bool) {
 		phoneBar(k, bar)
 		body := ui.ScrollView().Key("draft-body").Style(s.Grow(1), s.Basis(0))
 		if !a.wide() && draft.swipeReturnSession != "" && !draft.submitting && !draft.targetPicker.open {
-			swipe = conversationSwipe(body)
+			conversationSwipe(body, func(direction int) {
+				if direction < 0 {
+					if _, exists := a.link.session(draft.swipeReturnSession); exists {
+						a.open(draft.swipeReturnSession)
+					}
+				}
+			})
 		}
 		body.Children(func() {
 			// TODO(mygo 1.0): .Padding(k.PagePadding) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -62,11 +67,6 @@ func (a *app) draftPane(k tokens, back bool) {
 		a.conversationComposer(k, &draft.position, conversationStatus{})
 	})
 	a.draftTargetSheet(k, draft)
-	if swipe < 0 {
-		if _, exists := a.link.session(draft.swipeReturnSession); exists {
-			a.open(draft.swipeReturnSession)
-		}
-	}
 }
 
 func (a *app) sendDraft() {

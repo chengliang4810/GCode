@@ -7,7 +7,7 @@ import (
 
 func (a *app) transcriptHistoryView(k tokens, navigation *conversationNavigation,
 	rows []transcriptRow, status conversationStatus, history historyView,
-) int {
+) {
 	c := ui.Current()
 	positions, streamingText := transcriptPositions(rows, status.activeRun.ID)
 	working := a.workingDisplay(status)
@@ -28,9 +28,8 @@ func (a *app) transcriptHistoryView(k tokens, navigation *conversationNavigation
 	}
 
 	pane := ui.Column().Key(navigation).Style(s.Grow(1), s.Basis(0))
-	var swipe int
 	if !a.wide() && !a.conversationFindOpen() {
-		swipe = conversationSwipe(pane)
+		conversationSwipe(pane, func(direction int) { a.stepConversation(direction) })
 	}
 	// Keep the saved viewport untouched while only a shell preview is present.
 	ready := !history.loading && !history.unavailable
@@ -128,7 +127,6 @@ func (a *app) transcriptHistoryView(k tokens, navigation *conversationNavigation
 			a.transcriptHistoryActions(k, list)
 		}
 	})
-	return swipe
 }
 
 type historyListKey int

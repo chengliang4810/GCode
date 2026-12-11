@@ -617,7 +617,6 @@ func (a *app) transcriptView() {
 // the history that scrolls away.
 func (a *app) transcriptPane(k tokens) {
 	position := a.conversationNavigation(a.openSession)
-	var swipe int
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Overflow(s.Clip)).Children(func() {
 		finding := a.conversationFindOpen()
 		if finding {
@@ -627,7 +626,7 @@ func (a *app) transcriptPane(k tokens) {
 		if finding && a.compactMode {
 			a.find.revealCompactMatch(rows)
 		}
-		swipe = a.transcriptHistoryView(k, position, rows, status, history)
+		a.transcriptHistoryView(k, position, rows, status, history)
 		if a.childConversationFooter(k) {
 			return
 		}
@@ -641,9 +640,6 @@ func (a *app) transcriptPane(k tokens) {
 			a.conversationComposer(k, position, status)
 		}
 	})
-	if swipe != 0 {
-		a.stepConversation(swipe)
-	}
 }
 
 // waitingLines are the two bars that sit above the composer: what is queued
@@ -749,7 +745,6 @@ const copyFeedback = 1500 * time.Millisecond
 // copyState is what one message's copy entry says just after a tap: the label
 // it shows in place of "Copy", and until when.
 type replyCopyState struct {
-	open         bool
 	result       *ui.Signal[string]
 	cancelExpiry func()
 }
