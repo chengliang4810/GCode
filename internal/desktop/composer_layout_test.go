@@ -93,7 +93,7 @@ func TestComposerExpandedHeightMatchesNativeUnicodeWrap(t *testing.T) {
 						})
 					})
 				})
-				surface = a.composerSurface.Bounds()
+				surface = a.composerSurface
 			}, 500, 1500)
 			tt.Advance(time.Second)
 			tt.Frame()
@@ -137,7 +137,7 @@ func TestComposerSettledNativeGeometry(t *testing.T) {
 						onSend: func(string) bool { return false }, onChooseAttach: func() {},
 					})
 				})
-				surface = a.composerSurface.Bounds()
+				surface = a.composerSurface
 			}, 900, 700)
 			tt.Advance(time.Second)
 			tt.Frame()
@@ -186,7 +186,7 @@ func TestComposerCompactHasNoVerticalOverflow(t *testing.T) {
 							onSend: func(string) bool { return false }, onChooseAttach: func() {},
 						})
 					})
-					surface = a.composerSurface.Bounds()
+					surface = a.composerSurface
 				}, 1320, 700)
 				for _, text := range []string{"", "A short draft", "中文输入🙂", strings.Repeat("long draft\n", 100), ""} {
 					a.draft = text
@@ -252,7 +252,7 @@ func TestComposerPixelHeightCapSurvivesInterfaceFontSizes(t *testing.T) {
 							onSend: func(string) bool { return false }, onChooseAttach: func() {},
 						})
 					})
-					surface = a.composerSurface.Bounds()
+					surface = a.composerSurface
 				}, 900, 700)
 				tt.Advance(time.Second)
 				tt.Frame()

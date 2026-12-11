@@ -49,9 +49,9 @@ func TestCollapsedUserTableDoesNotFloatScrollbarAboveComposer(t *testing.T) {
 					ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Bind(&app.conversationViewport).Children(func() {
 						app.userMessage(message)
 						ui.Spacer().Style(s.Grow(1))
-						ui.Box().Style(s.Width(s.Fill), s.Height(60)).Bind(&app.composerSurface)
+						ui.Box().Style(s.Width(s.Fill), s.Height(60)).Draw(func(_ *ui.Painter, bounds ui.Rect) { app.composerSurface = bounds })
 					})
-					composer = app.composerSurface.Bounds()
+					composer = app.composerSurface
 				}, width, 600)
 				tt.Advance(time.Second)
 				for range 3 {

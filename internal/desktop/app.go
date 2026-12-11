@@ -204,8 +204,8 @@ type App struct {
 	activityReveals         map[string]time.Time
 	activityRevealOwners    map[string]string
 	promptShapes            map[promptShapeKey]promptShape
-	composer                ui.Handle
-	composerSurface         ui.Handle
+	composer                composerInputState
+	composerSurface         ui.Rect
 	conversationViewport    ui.Handle
 	conversationPressSerial uint64
 	// composerDock owns the blank-canvas ↔ thread handoff. launchingNewSession
@@ -1224,7 +1224,7 @@ func (a *App) View() {
 	a.openURL = c.OpenURL
 	a.configureMotion()
 	if a.focusComposer {
-		a.composer.Focus()
+		a.composer.requestFocus()
 		a.focusComposer = false
 	}
 	settings := a.state.Settings.Appearance

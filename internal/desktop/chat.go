@@ -22,9 +22,9 @@ const (
 
 func (a *App) chatView() {
 	c := ui.Current()
-	composerFocused := a.composer.Focused()
+	composerFocused := a.composer.focused
 	for _, side := range a.sideComposers {
-		composerFocused = composerFocused || side.Input.Focused()
+		composerFocused = composerFocused || side.Input.focused
 	}
 	if !composerFocused && !a.expanded["conversation-find"] {
 		// Escape cancels a live pane drag before it is a request to stop the
@@ -475,7 +475,7 @@ func (a *App) attachmentChip(item contracts.Attachment, removable bool) {
 
 func (a *App) attachmentChipWithRemove(item contracts.Attachment, remove func()) {
 	// TODO(mygo 1.0): .Border(a.palette.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Style(s.Padding(6, 8), s.Radius(8), s.BorderWidth(1), s.BorderColor(a.palette.Border), s.Gap(6), s.Align(s.Center)).Children(func() {
+	ui.Row().Key(item.ID).Style(s.Padding(6, 8), s.Radius(8), s.BorderWidth(1), s.BorderColor(a.palette.Border), s.Gap(6), s.Align(s.Center)).Children(func() {
 		image := media{}
 		if strings.HasPrefix(item.MIME, "image/") {
 			image = a.attachmentMedia(item.AssetRef)

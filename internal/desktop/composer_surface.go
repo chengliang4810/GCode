@@ -22,13 +22,29 @@ const (
 	composerStop
 )
 
-// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
-// One native input/action surface for both owners. UI state and callbacks bind
-// to the captured composer; the root App owns backend/settings work throughout.
+type composerInputState struct {
+	focused      bool
+	bounds       ui.Rect
+	focusRequest *ui.Signal[uint64]
+	focusApplied uint64
+}
+
+func (s *composerInputState) focusRequests() *ui.Signal[uint64] {
+	if s.focusRequest == nil {
+		s.focusRequest = ui.NewSignal(uint64(0))
+	}
+	return s.focusRequest
+}
+
+func (s *composerInputState) requestFocus() {
+	s.focusRequests().Update(func(request uint64) uint64 { return request + 1 })
+}
+
 type composerSurfaceProps struct {
 	keyPrefix                                     string
 	draft                                         *string
-	input, surface                                *ui.Handle
+	input                                         *composerInputState
+	surface                                       *ui.Rect
 	controls                                      *composerController
 	inputLabel, attachLabel, sendLabel, stopLabel string
 	steerLabel, queueLabel                        string
@@ -68,7 +84,8 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 	composer := ui.Column().Key("native-composer").Style(s.Width(s.Fill), s.NoShrink(true), s.Radius(radius))
 	if p.surface != nil {
 		// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
-		composer.Bind(p.surface)
+		composer.Draw(func(_ *ui.Painter, bounds ui.Rect) { *p.surface = bounds })
+		ui.OnCleanup(func() { *p.surface = ui.Rect{} })
 	}
 	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
 	layout := ui.Local(composer, "layout", func() composerLayoutState { return composerLayoutState{} })
@@ -150,6 +167,7 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 	// The frosted surface goes on after the morph settles the pill's shape:
 	// its tint and hairline follow the radius the pill has this frame.
 	composer = a.frostedComposer(composer, radius)
+	var input ui.Element
 	composer.Children(func() {
 		if p.renderStaged != nil {
 			p.renderStaged()
@@ -201,12 +219,11 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 			case expanded:
 				contentPadding = [4]float32{16, 16, 4, 16}
 			}
-			var input ui.Element
 			options.OnKey = func(key ui.Key, mods ui.Modifiers) bool {
 				inputTextWidth := input.Bounds().W - contentPadding[1] - contentPadding[3]
 				return a.promptKey(p, prompt, key, mods, font, inputTextWidth)
 			}
-			input = richtext.EditorBase(prompt.doc, options).Key(p.keyPrefix + "input").Bind(p.input).Style(s.MinWidth(0)).FocusRing(false)
+			input = richtext.EditorBase(prompt.doc, options).Key(p.keyPrefix + "input").Style(s.MinWidth(0)).FocusRing(false)
 			switch {
 			case morph:
 				input.Style(s.Position(s.Absolute), s.Top(0), s.Left(geometry.left), s.Right(geometry.right), s.Height(geometry.input),
@@ -241,13 +258,26 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 					return struct{}{}
 				})
 			})
-			if p.autofocus {
+			requests := p.input.focusRequests()
+			if p.autofocus || requests.Peek() != p.input.focusApplied || p.focusPending != nil && *p.focusPending {
 				input.AutoFocus()
+				p.input.focusApplied = requests.Peek()
+				if p.focusPending != nil {
+					*p.focusPending = false
+				}
 			}
-			if p.focusPending != nil && *p.focusPending {
-				p.input.Focus()
-				*p.focusPending = false
-			}
+			ui.Watch(requests.Get, func(request, _ uint64) {
+				if request != p.input.focusApplied {
+					p.input.focusApplied = request
+					input.Focus()
+				}
+			})
+			ui.Watch(input.Focused, func(focused, _ bool) { p.input.focused = focused })
+			input.DrawOver(func(_ *ui.Painter, bounds ui.Rect) { p.input.bounds = bounds })
+			ui.OnCleanup(func() {
+				p.input.focused = false
+				p.input.bounds = ui.Rect{}
+			})
 			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if expanded && !morph {
 				ui.Box().Key("action-space").Style(s.Height(actionSpace), s.NoShrink(true))
@@ -292,7 +322,7 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 			button.Disabled(!p.canSend).OnClick(func() { p.onSend(*p.draft) })
 		})
 	})
-	a.promptPanel(composer, p, prompt)
+	a.promptPanel(composer, p, prompt, func() { input.Focus() })
 	if p.onFilesDrop != nil {
 		over := ui.NewSignal(false)
 		composer.OnFileDrop(p.onFilesDrop).OnFileDragOver(over.Set).Style(s.Dynamic(func() s.Attr {

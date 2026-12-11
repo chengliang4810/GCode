@@ -30,7 +30,7 @@ func TestComposerCompactReservesScaledLineHeight(t *testing.T) {
 						onSend: func(string) bool { return false }, onChooseAttach: func() {},
 					})
 				})
-				surface = a.composerSurface.Bounds()
+				surface = a.composerSurface
 			}, 900, 700)
 			input, ok := tt.Find("Draft")
 			if !ok {

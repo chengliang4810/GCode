@@ -252,7 +252,7 @@ func TestAttachedPanelsStayInsideRealComposer(t *testing.T) {
 				var surface ui.Rect
 				tt := ui.NewTester(func() {
 					a.View()
-					surface = a.composerSurface.Bounds()
+					surface = a.composerSurface
 				}, width, 600)
 				tt.Advance(time.Second)
 				tt.Frame()

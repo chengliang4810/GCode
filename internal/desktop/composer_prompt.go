@@ -499,7 +499,7 @@ func (a *App) sendBlockedHint(s *promptEditor, reason string) string {
 	return ""
 }
 
-func (a *App) promptPanel(anchor ui.Element, p composerSurfaceProps, s *promptEditor) {
+func (a *App) promptPanel(anchor ui.Element, p composerSurfaceProps, s *promptEditor, focusInput func()) {
 	open := ui.NewSignal(s.open)
 	ui.Watch(s.menuRevision.Get, func(_, _ uint64) { open.Set(s.open) })
 	ui.Watch(open.Get, func(shown, _ bool) {
@@ -548,7 +548,7 @@ func (a *App) promptPanel(anchor ui.Element, p composerSurfaceProps, s *promptEd
 						}
 					}).OnClick(func() {
 						a.completePrompt(s, choice, p.draft)
-						p.input.Focus()
+						focusInput()
 					})
 				})
 			})

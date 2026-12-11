@@ -14,7 +14,7 @@ import (
 type messageEditorState struct {
 	open, focus                            bool
 	session, message, text, requestID, err string
-	input                                  ui.Handle
+	input                                  composerInputState
 	staged                                 *sideComposerState
 	annotations                            int
 }
@@ -72,7 +72,6 @@ func (a *App) messageEditorSession(id string) (contracts.Session, bool) {
 }
 
 func (a *App) userMessageEditor(m contracts.Message) bool {
-	c := ui.Current()
 	s := &a.messageEditor
 	if !s.open || s.session != m.SessionID || s.message != messageEditorID(m) {
 		return false
@@ -105,8 +104,6 @@ func (a *App) userMessageEditor(m contracts.Message) bool {
 							staged.Attachments = slices.DeleteFunc(staged.Attachments, func(x contracts.Attachment) bool { return x.ID == item.ID })
 						}
 					}
-					// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-					c.Key(item.ID)
 					a.attachmentChipWithRemove(item, remove)
 				}
 			},

@@ -34,7 +34,7 @@ func TestComposerLongDraftPaintClipped(t *testing.T) {
 								onSend: func(string) bool { return false }, onChooseAttach: func() {},
 							})
 						})
-						input = a.composer.Bounds()
+						input = a.composer.bounds
 					}, int(width)+60, 500)
 					tt.Advance(time.Second)
 					tt.Frame()

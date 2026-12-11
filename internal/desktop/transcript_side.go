@@ -18,8 +18,8 @@ type sideComposerState struct {
 	configPending  map[uint64]bool
 	Draft          string
 	Attachments    []contracts.Attachment
-	Input          ui.Handle
-	Surface        ui.Handle
+	Input          composerInputState
+	Surface        ui.Rect
 	Pending        *sidePendingSend
 	Failure        string
 	Importing      int

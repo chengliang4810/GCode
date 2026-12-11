@@ -58,7 +58,7 @@ func (a *App) paintConversationBackground(root ui.Element, fade float32) {
 		opacity *= .84
 	}
 	root.Draw(func(p *ui.Painter, bounds ui.Rect) {
-		composer := a.composerSurface.Bounds()
+		composer := a.composerSurface
 		if composer.W <= 0 || composer.H <= 0 {
 			return
 		}

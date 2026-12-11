@@ -461,9 +461,9 @@ func (a *App) registerSettingsShortcuts() {
 				continue
 			}
 			if key == ui.KeyEscape {
-				focused := a.composer.Focused()
+				focused := a.composer.focused
 				for _, side := range a.sideComposers {
-					focused = focused || side.Input.Focused()
+					focused = focused || side.Input.focused
 				}
 				if focused {
 					continue

@@ -524,7 +524,7 @@ func (a *App) tableStickyScrollbar(state *transcriptTableState) (bool, float32) 
 		return false, 0
 	}
 	bottom := viewport.Y + viewport.H - 16
-	if composer := a.composerSurface.Bounds(); composer.H > 0 {
+	if composer := a.composerSurface; composer.H > 0 {
 		bottom = min(bottom, composer.Y-8)
 	}
 	height := design.Controls().ScrollbarHeight

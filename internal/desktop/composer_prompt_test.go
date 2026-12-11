@@ -360,7 +360,7 @@ func TestComposerPromptPickerAboveAndCoversGoalTodos(t *testing.T) {
 						a.todoTray(session, "overlay")
 					})
 				})
-				composer = surface.Bounds()
+				composer = *surface
 			}, int(test.width)+40, 700)
 			tt.Advance(time.Second)
 			if err := tt.Click("Overlay draft"); err != nil {

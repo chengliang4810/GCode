@@ -145,9 +145,9 @@ func (a *App) questionComposer(sessionID, scope string) bool {
 		if state := a.questionForms[scope]; state != nil {
 			delete(a.questionForms, scope)
 			if strings.HasPrefix(scope, "main:") {
-				a.composer.Focus()
+				a.composer.requestFocus()
 			} else if composer := a.sideComposers[sessionID]; composer != nil {
-				composer.Input.Focus()
+				composer.Input.requestFocus()
 			}
 		}
 		return false
