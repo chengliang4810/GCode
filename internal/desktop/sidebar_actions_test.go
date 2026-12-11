@@ -28,6 +28,7 @@ func TestSessionInfoBackgroundTasks(t *testing.T) {
 					{ID: "other", SessionID: "chat-1", Title: "Unrelated check", Status: "running"},
 				}
 				tt := ui.NewTester(a.View, float32(width), 880)
+				tt.SetLocale("zh-CN")
 				tt.Advance(300 * time.Millisecond)
 				if !tt.HasText("后台任务") || !tt.HasText("Active check") {
 					t.Fatal("running background task was not displayed for the current conversation")
@@ -54,6 +55,7 @@ func TestSessionInfoBackgroundTasks(t *testing.T) {
 					t.Fatal("finished count did not open the background tasks tab")
 				}
 				workspace := ui.NewTester(a.workspace.View, float32(width), 880)
+				workspace.SetLocale("zh-CN")
 				workspace.Frame()
 				for _, label := range []string{"Active check", "Finished check", "Failed check"} {
 					if !workspace.HasText(label) {
@@ -85,6 +87,7 @@ func TestSessionInfoKeepsBackgroundTaskHistoryWithoutRunningTasks(t *testing.T) 
 		{ID: "done", SessionID: "chat-0", Title: "Finished check", Status: "completed"},
 	}
 	tt := ui.NewTester(a.View, 1400, 880)
+	tt.SetLocale("zh-CN")
 	tt.Advance(300 * time.Millisecond)
 	if !tt.HasText("后台任务") || !tt.HasText("已完成") || tt.HasText("Finished check") {
 		t.Fatal("finished-only group should show its history link with no inline task")
@@ -103,6 +106,7 @@ func TestSessionDeleteDialogDimsSessionInfo(t *testing.T) {
 				a.right, a.files = false, false
 				a.expanded["session-info-user"], a.expanded["session-info"] = true, true
 				tt := ui.NewTester(a.View, float32(width), 880)
+				tt.SetLocale("zh-CN")
 				tt.Advance(300 * time.Millisecond)
 				info, ok := tt.Find(a.t("Branch changes"))
 				if !ok {
