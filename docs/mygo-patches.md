@@ -28,7 +28,9 @@ Windows UIA 服务端提供者的标志已由上游修复（[#1007](https://gith
 按下和释放，鼠标移动使用框架自身记录的按键，GCode 已没有该编码的调用方。
 Android 旋转黑屏与上游 [#2221](https://github.com/egoist/mygo/pull/2221)
 是同一类缓冲区丢帧问题。新版已有更换 EGL 表面并等待首帧的实现。
-需用去掉本地补帧的构建，在原先能复现问题的设备上验证往返旋转后再删除该补丁段。
+去掉本地补帧的独立构建已在 Android 16 x86_64 模拟器的未配对会话首页通过
+三次横竖屏往返。原先能复现问题的 OPPO 真机拒绝安装独立调试包，保留该补丁段，
+待实机验证后再移除。
 
 Windows 的 WebView2 数据目录隔离是另一个可移除候选。MyGo 已支持
 `WEBVIEW2_USER_DATA_FOLDER`（[#657](https://github.com/egoist/mygo/pull/657)），
