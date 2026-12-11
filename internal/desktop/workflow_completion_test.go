@@ -193,20 +193,25 @@ func TestWorkflowCompletionCardFollowsFinishedResultReply(t *testing.T) {
 		RequestID: contracts.WorkflowResultRequestID(workflowRun.ID),
 	})
 	reply := contracts.Message{ID: "result-reply", SessionID: workflowRun.SessionID, TurnID: "result-turn", Streaming: true}
+	finished := ui.NewSignal(false)
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(app.palette.UI())
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(8)).Children(func() {
 			app.workflowRunCards("reply-1", 720)
-			app.workflowCompletionCards(reply, 720)
+			ui.DynamicOn(finished.Get, func(done bool) {
+				message := reply
+				message.Streaming = !done
+				app.workflowCompletionCards(message, 720)
+			})
 		})
 	}, 900, 1200)
 	tt.Frame()
 	if tt.HasText("Workflow completed") {
 		t.Fatal("completion was drawn before the result reply finished")
 	}
-	reply.Streaming = false
 	app.state.Runs[len(app.state.Runs)-1].Status = contracts.RunStatusCompleted
+	finished.Set(true)
 	tt.Frame()
 	completion, ok := tt.Find("Workflow completed")
 	run, hasRun := tt.Find("Completed")

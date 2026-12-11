@@ -131,15 +131,20 @@ func TestWorkflowRunCardJoinsStreamingContinuation(t *testing.T) {
 		t.Fatalf("expected a streaming merged entry: %+v", entries)
 	}
 	cache := &transcriptCache{}
+	var ctx *ui.Context
 	tester := ui.NewTester(func() {
 		c := ui.Current()
+		ctx = c
 		c.SetTheme(app.palette.UI())
-		entries := transcriptEntries(app.state.Messages[run.SessionID])
-		rows := conversationRows(entries, false, func(m contracts.Message) []transcriptRow { return cache.rowsFor(m, false) })
-		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-			for i := range rows {
-				app.transcriptRowView(transcriptPane{cache: cache, scope: "test", session: run.SessionID}, entries, rows, i, transcriptRowLayout{width: 720})
-			}
+		ui.Dynamic(func() {
+			app.transcriptUpdates().Get()
+			entries := transcriptEntries(app.state.Messages[run.SessionID])
+			rows := conversationRows(entries, false, func(m contracts.Message) []transcriptRow { return cache.rowsFor(m, false) })
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+				for i := range rows {
+					app.transcriptRowView(transcriptPane{cache: cache, scope: "test", session: run.SessionID}, entries, rows, i, transcriptRowLayout{width: 720})
+				}
+			})
 		})
 	}, 900, 900)
 	tester.Frame()
@@ -155,7 +160,10 @@ func TestWorkflowRunCardJoinsStreamingContinuation(t *testing.T) {
 	for _, id := range []string{pendingMessagePrefix + "steer", "steer"} {
 		prompt := contracts.Message{ID: id, SessionID: run.SessionID, Role: "user",
 			Blocks: []contracts.Block{{ID: "prompt", Kind: "text", Text: followup}}}
-		app.state.Messages[run.SessionID] = append(slices.Clone(messages), prompt)
+		ctx.Post(func() {
+			app.state.Messages[run.SessionID] = append(slices.Clone(messages), prompt)
+			app.publishTranscriptUpdates()
+		})
 		tester.Frame()
 		card, cardOK := tester.Find(run.Name)
 		status, statusOK := tester.Find("Waiting for the model…")
