@@ -28,6 +28,7 @@ func TestSettingsAboutNavigationLinksAndUpdates(t *testing.T) {
 						t.Fatalf("last settings section = %q", sections[len(sections)-1])
 					}
 					tt := ui.NewTester(app.View, float32(width), 800)
+					tt.SetLocale(i18n.Native(language))
 					if tt.HasText(app.t("Current version")) {
 						t.Fatal("software updates remain in General")
 					}

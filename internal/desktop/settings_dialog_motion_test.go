@@ -13,15 +13,15 @@ func TestSettingsDialogEnterMotion(t *testing.T) {
 		t.Run(preference, func(t *testing.T) {
 			a := testApp(t, "default")
 			a.state.Settings.Appearance.MotionPreference = preference
-			open := false
+			open := ui.NewSignal(false)
 			tt := ui.NewTester(func() {
 				a.configureMotion()
-				a.settingsDialog("entry-test", "Edit command", &open, 400, func() {
+				a.drawSettingsDialogSignal("entry-test", "Edit command", open, 400, false, "", func() {
 					ui.Text("Command name")
-				})
+				}, nil)
 			}, 640, 480)
 			for range 2 {
-				open = true
+				open.Set(true)
 				tt.Frame()
 				first := bytes.Clone(tt.Image().Pix)
 				tt.Advance(dialogEnterAnimation.Duration + time.Second/30)
@@ -32,7 +32,7 @@ func TestSettingsDialogEnterMotion(t *testing.T) {
 				if err := tt.Click("Close dialog"); err != nil {
 					t.Fatal(err)
 				}
-				if open {
+				if open.Peek() {
 					t.Fatal("close did not dismiss the dialog")
 				}
 			}

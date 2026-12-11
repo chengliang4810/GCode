@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"errors"
 	"fmt"
 	"image/png"
 	"os"
@@ -117,7 +118,7 @@ func TestEditorModalCannotDismissOrResubmitDuringSave(t *testing.T) {
 	if !resourceEditorVisibility(&app.capabilityUI.mcpOpen).Peek() || app.capabilityUI.mcpEnv != `{"TOKEN":"retained-private-value"}` {
 		t.Fatal("pending save discarded draft")
 	}
-	app.capabilityUI.editorPending = nil
+	app.capabilityCommandFinished(frozen, errors.New("save failed"))
 	tt.Frame()
 	if err := tt.Click("Cancel"); err != nil {
 		t.Fatal(err)
@@ -156,7 +157,7 @@ func TestEditorModalKeepsSaveErrorsVisibleAfterFormScroll(t *testing.T) {
 		t.Fatalf("short error does not fit in a compact visible alert: %+v", short.Bounds)
 	}
 
-	app.capabilityUI.editorError = strings.Repeat("The command could not be saved because its definition is invalid. ", 30)
+	app.capabilityUI.setEditorError(strings.Repeat("The command could not be saved because its definition is invalid. ", 30))
 	tt.Frame()
 	long, ok := tt.AccessByRole(ui.RoleAlert, app.capabilityUI.editorError)
 	if !ok || long.Bounds.H <= short.Bounds.H || long.Bounds.H > 144 || long.Bounds.Y+long.Bounds.H > 600 {
