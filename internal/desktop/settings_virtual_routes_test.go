@@ -130,16 +130,36 @@ func TestVirtualRouteEditorSupportsEmptyBuiltinAliasAndKeyboardOrder(t *testing.
 	if len(app.routeEditor.draft.Members) != 1 || app.routeEditor.draft.Members[0].ModelID != "provider-a/beta" {
 		t.Fatalf("member removal changed the wrong row: %+v", app.routeEditor.draft.Members)
 	}
-	app.routeEditor.open = false
+	tt.Frame()
+	if err := tt.Click("Add a model"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Add a model Provider A / Alpha"); err != nil {
+		t.Fatal(err)
+	}
+	if members := app.routeEditor.draft.Members; len(members) != 2 || members[1].ModelID != "provider-a/alpha" {
+		t.Fatalf("adding a model did not append it as a fallback: %+v", members)
+	}
+	if err := tt.Click("Cancel"); err != nil {
+		t.Fatal(err)
+	}
 	empty := contracts.VirtualRoute{ID: "fable", Name: "fable"}
 	app.editVirtualRoute(&empty)
+	tt.Frame()
 	if !builtinVirtualRoute(app.routeEditor.draft.ID) || app.routeEditor.draft.Name != "fable" {
 		t.Fatal("built-in route identity was not preserved")
 	}
-	app.routeEditor.alias = "deep"
-	setRouteAlias(&app.routeEditor.draft, app.routeEditor.alias)
-	if got := routeAlias(app.routeEditor.draft); got != "deep" && got != "" {
-		t.Fatalf("alias projection is inconsistent: %q", got)
+	if err := tt.Click("Alias"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("deep")
+	if err := tt.Click("Save"); err != nil {
+		t.Fatal(err)
+	}
+	got := app.virtualRouteByID("fable")
+	if app.routeEditor.visibility().Peek() || got.Alias != "deep" || len(got.Members) != 0 {
+		t.Fatalf("empty built-in route alias was not saved: %+v", got)
 	}
 }
 
