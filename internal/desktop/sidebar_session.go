@@ -65,17 +65,24 @@ func (a *App) renderSessionRow(session contracts.Session, renameActive, selected
 	hovered := ui.NewSignal(false)
 	renaming := renameActive
 	if !renaming {
-		row.OnPointer(func(event ui.PointerEvent) {
-			if event.Kind == ui.PointerRelease && event.Button == 0 && event.Clicks == 2 {
-				a.startSidebarRename(session.ID)
+		doubleClick := false
+		row.ObserveInput(func(event ui.InputEvent) {
+			if event.Kind == ui.InputPointerDown && event.Button == 0 {
+				doubleClick = event.Clicks == 2
+			}
+			if event.Canceled || event.Kind == ui.InputKeyDown {
+				doubleClick = false
 			}
 		})
-	}
-	row.OnClick(func() {
-		if !renaming {
+		row.OnClick(func() {
+			if doubleClick {
+				doubleClick = false
+				a.startSidebarRename(session.ID)
+				return
+			}
 			a.navigate("chat/" + session.ID)
-		}
-	})
+		})
+	}
 	row.ContextMenu(func(menu *ui.Menu) {
 		if !renameActive {
 			menu.Item(tr("Rename")).Icon(sidebarSessionMenuIcons["pen"]).OnClick(func() { a.startSidebarRename(session.ID) })

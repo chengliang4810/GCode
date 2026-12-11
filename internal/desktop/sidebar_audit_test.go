@@ -246,6 +246,17 @@ func TestSidebarPinnedNativeReorder(t *testing.T) {
 	if got := a.visibleSessions(); got[0].ID != pins[1].ID {
 		t.Fatalf("native list reorder did not persist pins: %v", []string{got[0].ID, got[1].ID})
 	}
+	if a.sessionID != "" || a.sidebarUI.renameID != "" {
+		t.Fatal("drag also opened or renamed a conversation")
+	}
+	row, ok := tt.AccessByRole(ui.RoleButton, pins[1].Title)
+	if !ok {
+		t.Fatal("reordered conversation missing")
+	}
+	tt.ClickCount(ui.Point{X: row.Bounds.X + row.Bounds.W/2, Y: row.Bounds.Y + row.Bounds.H/2}, 2)
+	if a.sidebarUI.renameID != pins[1].ID || !tt.Focused("Session name") {
+		t.Fatal("double-click did not focus the reordered conversation's name")
+	}
 }
 
 func TestSidebarAuditEvidence(t *testing.T) {
