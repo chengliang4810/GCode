@@ -170,7 +170,10 @@ func (a *App) titlebarRow(overlay bool) {
 			}
 			ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Overflow(s.Clip), s.Gap(5), s.Align(s.Center)).Children(func() {
 				if session.ID != "" {
-					title := ui.Text(session.Title).Key("conversation-title").Style(s.FontWeight(600), s.SingleLine(true), s.MinWidth(0))
+					title := ui.Text(func() string {
+						a.transcriptUpdates().Get()
+						return a.currentSession().Title
+					}).Key("conversation-title").Style(s.FontWeight(600), s.SingleLine(true), s.MinWidth(0))
 					title.TooltipTruncated()
 					name := a.deviceLabel()
 					ui.Text("~ @ "+name).Key("conversation-device").Style(s.TextColor(a.palette.Muted), s.SingleLine(true), s.MaxWidth(s.Percent(
