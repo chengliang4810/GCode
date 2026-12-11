@@ -16,6 +16,7 @@ type fileSearchState struct {
 	result     contracts.WorkspaceSearchResult
 	selected   *ui.Signal[int]
 	revision   *ui.Signal[uint64]
+	query      *ui.Signal[string]
 	rows       []contracts.File
 	collapsed  map[string]bool
 	workspace  fileExplorerControls
@@ -26,11 +27,15 @@ type fileSearchState struct {
 	cancel     context.CancelFunc
 }
 
-// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 type fileExplorerControls struct {
-	input  ui.Handle
-	tree   ui.Handle
 	scroll *ui.ScrollState
+}
+
+func (s *State) fileSearchQuery() *ui.Signal[string] {
+	if s.search.query == nil {
+		s.search.query = ui.NewSignal(s.fileSearch)
+	}
+	return s.search.query
 }
 
 const fileSearchRowHeight = 27
@@ -64,6 +69,7 @@ func (s *State) cancelFileSearch() {
 func (s *State) clearFileSearch() {
 	s.cancelFileSearch()
 	s.fileSearch = ""
+	s.fileSearchQuery().Set("")
 	s.search.result = contracts.WorkspaceSearchResult{}
 	s.search.rows = nil
 	s.search.selection().Set(0)

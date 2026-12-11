@@ -1149,14 +1149,14 @@ func TestExplorerDirectoryToggleAndRowGeometry(t *testing.T) {
 	if err := tt.Click(dir.Name); err != nil {
 		t.Fatal(err)
 	}
-	if !*s.folders[dir.ID] {
+	if !s.folders.Has(dir.ID) {
 		t.Fatal("clicking directory name did not expand it")
 	}
 	if _, ok := tt.Find(child.Name); !ok {
 		t.Fatal("expanded directory omitted children")
 	}
 	tt.Key(0, ui.KeyLeft)
-	if *s.folders[dir.ID] {
+	if s.folders.Has(dir.ID) {
 		t.Fatal("native Tree Left key did not collapse directory")
 	}
 }

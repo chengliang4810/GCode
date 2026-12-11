@@ -72,10 +72,9 @@ func TestOpenSearchLocationUsesUTF8ByteColumnAndRecentOrder(t *testing.T) {
 func TestRevealDirectoryClearsSearchAndExpandsAncestors(t *testing.T) {
 	s, _, _ := testWorkspace(t)
 	s.fileSearch = "layout"
-	closed := false
-	s.folders["dir-cmd"] = &closed
+	s.folders.Delete("dir-cmd")
 	s.RevealFile("dir-app")
-	if s.fileSearch != "" || !(*s.folders["dir-cmd"]) || !(*s.folders["dir-app"]) {
+	if s.fileSearch != "" || !s.folders.Has("dir-cmd") || !s.folders.Has("dir-app") {
 		t.Fatal("directory result was not revealed")
 	}
 }
@@ -133,36 +132,46 @@ func TestWorkspaceAndDockExplorerOwnTheirFocusListsAndDialogs(t *testing.T) {
 	s, _, _ := testWorkspace(t)
 	s.ProjectID = "fieldnotes"
 	s.OpenSurface("files")
-	showDock := true
+	showDock := ui.NewSignal(true)
 	var workspaceInput, dockInput ui.Rect
-	var workspaceTreeFocused, dockTreeFocused bool
 	tt := ui.NewTester(func() {
 		ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 			ui.Column().Key("workspace-host").Style(style.Width(400), style.Height(style.Fill)).Children(func() { s.View() })
-			if showDock {
+			ui.Show(showDock, func() {
 				ui.Column().Key("dock-host").Style(style.Width(286), style.Height(style.Fill)).Children(func() { s.FilesDockView() })
-			}
+			})
 		})
-		workspaceInput = s.search.workspace.input.Bounds()
-		dockInput = s.search.dock.input.Bounds()
-		workspaceTreeFocused = s.search.workspace.tree.Focused()
-		dockTreeFocused = s.search.dock.tree.Focused()
 	}, 686, 600)
 	tt.Frame()
+	for _, entry := range tt.AccessAll() {
+		if entry.Role == ui.RoleTextField && entry.Name == "Search files" {
+			if entry.Bounds.X < 400 {
+				workspaceInput = entry.Bounds
+			} else {
+				dockInput = entry.Bounds
+			}
+		}
+	}
 	if workspaceInput.W == 0 || dockInput.W == 0 || workspaceInput == dockInput {
 		t.Fatal("explorers do not have distinct search controls")
 	}
-	tt.ClickAt(dockInput.X+dockInput.W/2, dockInput.Y+dockInput.H/2)
+	tt.ClickAt(ui.Point{X: dockInput.X + dockInput.W/2, Y: dockInput.Y + dockInput.H/2})
 	tt.Type("layout")
 	if len(s.search.rows) != 2 {
 		t.Fatal("dock search did not update shared workspace results")
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if s.fileSearch != "" || !dockTreeFocused || workspaceTreeFocused {
+	var dockTreeFocused bool
+	for _, entry := range tt.AccessAll() {
+		if entry.Role == ui.RoleTree && entry.Focused && entry.Bounds.X >= 400 {
+			dockTreeFocused = true
+		}
+	}
+	if s.fileSearch != "" || !dockTreeFocused {
 		t.Fatal("Escape from dock search did not focus only the dock tree")
 	}
-	tt.ClickAt(workspaceInput.X+workspaceInput.W/2, workspaceInput.Y+workspaceInput.H/2)
+	tt.ClickAt(ui.Point{X: workspaceInput.X + workspaceInput.W/2, Y: workspaceInput.Y + workspaceInput.H/2})
 	tt.Type("layout")
 	tt.Key(0, ui.KeyDown)
 	tt.Key(0, ui.KeyEnter)
@@ -171,9 +180,9 @@ func TestWorkspaceAndDockExplorerOwnTheirFocusListsAndDialogs(t *testing.T) {
 	}
 	s.OpenSurface("files")
 	for range 3 {
-		showDock = false
+		showDock.Set(false)
 		tt.Frame()
-		showDock = true
+		showDock.Set(true)
 		tt.Frame()
 	}
 	for _, host := range []string{"workspace", "dock"} {

@@ -87,7 +87,7 @@ type State struct {
 	fileChanges        []fileChange
 	browsers           map[string]*browser
 	terminals          map[string]*terminalView
-	folders            map[string]*bool
+	folders            *ui.Set[string]
 	fileChildrenIndex  map[string][]contracts.File
 	fileByID           map[string]int
 	fileIndexProject   string
@@ -155,7 +155,7 @@ func New(win *mygo.Window, backend contracts.Service) *State {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &State{win: win, backend: backend, ctx: ctx, cancel: cancel,
 		documents: map[string]*document{}, diffs: map[string]*editor.DiffState{},
-		browsers: map[string]*browser{}, terminals: map[string]*terminalView{}, folders: map[string]*bool{}, scopes: map[string]workspaceScope{}}
+		browsers: map[string]*browser{}, terminals: map[string]*terminalView{}, folders: ui.NewSet[string](), scopes: map[string]workspaceScope{}}
 }
 
 // UpdateTranscript accepts a message-only projection without reconciling files,
@@ -863,6 +863,8 @@ func (s *State) FilesDockBelow(top float32) {
 func (s *State) filesView(host string, controls *fileExplorerControls, top float32) {
 	s.syncAppearance()
 	p := s.palette()
+	query := s.fileSearchQuery()
+	focusTree := false
 	// TODO(mygo 1.0): .Background(design.PanelBackground(p, s.snapshot.Settings.Appearance.Surface)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .TextColor(p.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Column().Key("files-explorer:"+s.scopeID+":"+host).Label(tr("Files explorer")).Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.Padding(top, 0, 0, 0), style.Background(design.PanelBackground(p, s.snapshot.Settings.Appearance.Surface)), style.TextColor(p.Text)).Children(func() {
@@ -873,8 +875,17 @@ func (s *State) filesView(host string, controls *fileExplorerControls, top float
 			ui.Row().Style(style.Grow(1), style.Height(24), style.Padding(0, 8), style.Gap(6), style.Align(style.Center), style.Radius(6), style.Background(sourceInk(p.Dark, .035))).Children(func() {
 				// TODO(mygo 1.0): .TextColor(p.Faint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Icon(assets.Icon("magnifer")).Style(style.Width(12), style.Height(12), style.TextColor(p.Faint))
-				input := designsystem.SearchInput(&s.fileSearch).Bind(&controls.input).Placeholder(tr("Search files")).Label(tr("Search files")).OnChange(s.refreshFileSearch).OnShortcut(0, ui.KeyEscape, func() { s.clearFileSearch(); controls.tree.Focus() })
-				input.OnShortcut(0, ui.KeyDown, func() { s.moveFileSearch(1, controls) }).OnShortcut(0, ui.KeyUp, func() { s.moveFileSearch(-1, controls) }).OnSubmit(s.activateFileSearch)
+				input := designsystem.SearchSignalInput(query).Placeholder(tr("Search files")).OnChange(func() {
+					s.fileSearch = query.Peek()
+					s.refreshFileSearch()
+				}).OnSubmit(s.activateFileSearch)
+				element := input.Label(tr("Search files"))
+				element.OnShortcut(0, ui.KeyEscape, func() {
+					focusTree = true
+					s.clearFileSearch()
+				})
+				element.OnShortcut(0, ui.KeyDown, func() { s.moveFileSearch(1, controls) })
+				element.OnShortcut(0, ui.KeyUp, func() { s.moveFileSearch(-1, controls) })
 			})
 			icon, label := "eye-closed", "Show all files (even hidden)"
 			if s.snapshot.Settings.Files.ShowHidden {
@@ -897,10 +908,11 @@ func (s *State) filesView(host string, controls *fileExplorerControls, top float
 					s.fileSearchResults(host, controls)
 					return
 				}
-				ui.ScrollView().Style(style.Grow(1), style.Width(style.Fill)).Children(func() {
-					// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
-					ui.Tree(func() { s.fileChildren("", host) }).Bind(&controls.tree).Style(style.Width(style.Fill))
-				})
+				tree := s.fileTree(host, p)
+				if focusTree {
+					tree.AutoFocus()
+					focusTree = false
+				}
 			})
 		}).ContextMenu(func(m *ui.Menu) {
 			if s.sessionFiles.active {
@@ -919,63 +931,74 @@ func (s *State) filesView(host string, controls *fileExplorerControls, top float
 	}
 }
 
-func (s *State) fileChildren(parent, host string) {
-	s.fileChildrenLevel(parent, host, 0)
-}
-
-func (s *State) fileChildrenLevel(parent, host string, depth int) {
-	c := ui.Current()
-	p := s.palette()
-	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	for _, f := range s.filesIn(parent) {
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		c.Key(f.ID)
-		if f.Kind == "directory" {
-			open := s.folders[f.ID]
-			if open == nil {
-				v := false
-				open = &v
-				s.folders[f.ID] = open
+func (s *State) fileTree(host string, p design.Tokens) ui.Element {
+	folders := s.folders
+	chosen := ui.NewSignal(s.activeFile())
+	tree := ui.TreeBase(s.filesIn(""), func(file contracts.File) string { return file.ID }, func(file contracts.File) []contracts.File {
+		if file.Kind != "directory" {
+			return nil
+		}
+		if children := s.filesIn(file.ID); children != nil {
+			return children
+		}
+		return []contracts.File{}
+	}, func(file contracts.File, item ui.TreeRow) {
+		directory := file.Kind == "directory"
+		depth := item.Depth()
+		row := item.Element().Label(file.Name).Style(
+			style.Height(fileSearchRowHeight), style.Width(style.Fill), style.Align(style.Center),
+			style.Padding(0, 8, 0, 6+14*float32(depth)), style.FontSize(design.TextSize(design.TextBase)),
+			style.TextColor(p.Muted), style.Dynamic(func() style.Attr {
+				if chosen.Get() == file.ID {
+					return style.Of(style.Background(sourceInk(p.Dark, .08)), style.TextColor(p.Text))
+				}
+				return style.Hover(style.Background(sourceInk(p.Dark, .055)))
+			}),
+		).Drag(FileDrag{ID: file.ID, ProjectID: file.ProjectID, Path: file.Path, Directory: directory}).
+			ContextMenu(func(menu *ui.Menu) { s.fileContext(file, menu, host) })
+		row.Draw(func(painter *ui.Painter, rect ui.Rect) {
+			for level := 0; level < depth; level++ {
+				x := rect.X + 15 + 14*float32(level)
+				painter.Line(x, rect.Y, x, rect.Y+rect.H, 1, p.Border)
 			}
-			// TODO(mygo 1.0): ui.TreeItem is gone: ui.Tree(roots, key, children, row) makes the tree from data, and what is open is .Expanded(set), a *ui.Set of keys
-			row := ui.TreeItem("", open, func() { s.fileChildrenLevel(f.ID, host, depth+1) }).Label(f.Name).Drag(FileDrag{ID: f.ID, ProjectID: f.ProjectID, Path: f.Path, Directory: true}).OnClick(func() { *open = !*open }).ContextMenu(func(m *ui.Menu) { s.fileContext(f, m, host) })
-			s.styleFileRow(row, f, depth, *open, p)
+		})
+		row.OnClick(func() {
+			chosen.Set(file.ID)
+			if directory {
+				item.Toggle()
+			} else {
+				s.openExplorerFile(file)
+			}
+		})
+		if directory {
+			item.Arrow().Style(style.Width(16), style.Height(fileSearchRowHeight), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+				ui.Text(func() string {
+					if folders.Has(file.ID) {
+						return "⌄"
+					}
+					return "›"
+				}).AccessHidden(true)
+			})
 		} else {
-			row := ui.TreeItem("", nil, nil).Label(f.Name).Selected(s.activeFile() == f.ID).Drag(FileDrag{ID: f.ID, ProjectID: f.ProjectID, Path: f.Path}).OnClick(func() { s.openExplorerFile(f) }).ContextMenu(func(m *ui.Menu) { s.fileContext(f, m, host) })
-			s.styleFileRow(row, f, depth, false, p)
+			ui.Box().Style(style.Width(16), style.NoShrink(true))
 		}
-	}
-}
-
-func (s *State) styleFileRow(row ui.Element, f contracts.File, depth int, expanded bool, p design.Tokens) {
-	// The official Tree's disclosure slot is 16px. Its two extra pixels
-	// come out of the inset, preserving the source icon/text starting x.
-	// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .FontSize is an attribute now: put s.FontSize(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .FillWidth is an attribute now: put s.Width(s.Fill) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-	row.Height(27).FillWidth().Gap(0).Padding(0, 8, 0, 6+14*float32(depth)).FontSize(design.TextSize(design.TextBase)).TextColor(p.Muted).Radius(0).Draw(func(painter *ui.Painter, r ui.Rect) {
-		for level := 0; level < depth; level++ {
-			x := r.X + 15 + 14*float32(level)
-			painter.Line(x, r.Y, x, r.Y+r.H, 1, p.Border)
+		ui.Image(func() ui.ImageSource { return sourceFileIcon(file, directory && folders.Has(file.ID), p.Dark) }).
+			Style(style.Width(14), style.Height(14), style.Margin(0, 4))
+		text := ui.Text(file.Name).Style(style.SingleLine(true))
+		if file.Modified {
+			text.Style(style.TextColor(p.Readable(p.Warning)))
 		}
 	})
-	if s.activeFile() == f.ID {
-		// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		row.Background(sourceInk(p.Dark, .08)).TextColor(p.Text)
-	}
-	row.Children(func() {
-		ui.Image(sourceFileIcon(f, expanded, p.Dark)).Style(style.Width(14), style.Height(14), style.Margin(0, 4))
-		text := ui.Text(f.Name).Style(style.SingleLine(true))
-		if f.Modified {
-			// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-			text.TextColor(p.Readable(p.Warning))
-		}
-	})
+	tree.Expanded(folders).Select(chosen).RowLabel(func(file contracts.File) string { return file.Name }).
+		OnActivate(func(file contracts.File) {
+			if file.Kind == "directory" {
+				folders.Toggle(file.ID)
+			} else {
+				s.openExplorerFile(file)
+			}
+		})
+	tree.RowHeight(fileSearchRowHeight)
+	return tree.Label(tr("Workspace files")).Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0))
 }
 
 func (s *State) activeFile() string {

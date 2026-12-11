@@ -27,8 +27,7 @@ func (s *State) RevealFile(id string) {
 	}
 	for file, ok := byID[id]; ok; file, ok = byID[file.ParentID] {
 		if file.Kind == "directory" {
-			open := true
-			s.folders[file.ID] = &open
+			s.folders.Add(file.ID)
 		}
 		if file.ParentID == "" {
 			break

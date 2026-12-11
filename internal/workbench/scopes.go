@@ -16,7 +16,7 @@ type workspaceScope struct {
 	tabScroll                           ui.ScrollState
 	documents                           map[string]*document
 	diffs                               map[string]*editor.DiffState
-	folders                             map[string]*bool
+	folders                             *ui.Set[string]
 	fileSearch, historySearch, commitID string
 	pendingTerminal                     bool
 }
@@ -66,7 +66,7 @@ func (s *State) SwitchSession(id string) {
 		s.diffs = map[string]*editor.DiffState{}
 	}
 	if s.folders == nil {
-		s.folders = map[string]*bool{}
+		s.folders = ui.NewSet[string]()
 	}
 	s.fileSearch, s.historySearch, s.commitID = next.fileSearch, next.historySearch, next.commitID
 	s.pendingTerminal = next.pendingTerminal
