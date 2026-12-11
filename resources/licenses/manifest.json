@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "noticeSha256": "99c86e720f85c8574e44f8b88097f5bd44bff7cbe4db0c1c6afd35fd6052cf72",
+  "noticeSha256": "a960222a23721cef4deac5a54e40faba0a6fe33d891cccdcefd657e701b9f353",
   "files": [
     {
       "path": "OPEN-ITEMS.md",
@@ -11,7 +11,7 @@
     {
       "path": "README.md",
       "bytes": 6391,
-      "sha256": "5ea35502f2c0dd2164b0594606b37204118c4923c2aefdde90b9e38840764ba3",
+      "sha256": "d7f8bddfe7faa4449ba859b5a4bcf4b565466ea290ab245b145a14faf4294afc",
       "source": "project-maintained component/source index; no substituted license terms"
     },
     {
@@ -78,13 +78,13 @@
       "path": "go/Go-runtime-BSD-3-Clause.txt",
       "bytes": 1453,
       "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
-      "source": "go1.27.4 selected toolchain/LICENSE"
+      "source": "go1.27.5 selected toolchain/LICENSE"
     },
     {
       "path": "go/Go-runtime-PATENTS.txt",
       "bytes": 1303,
       "sha256": "96f408bfae65bf137fc2525d3ecb030271c50c1e90799f87abf8846d8dd505cc",
-      "source": "go1.27.4 selected toolchain/PATENTS"
+      "source": "go1.27.5 selected toolchain/PATENTS"
     },
     {
       "path": "go/cron-MIT.txt",

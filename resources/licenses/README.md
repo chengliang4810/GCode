@@ -18,7 +18,7 @@ identified explicitly below. `manifest.json` records the delivered bytes.
 | Symbols file icons | `296ef1b62287fb2315cb5651e552e09e8c8e1de8` | `icons/Symbols-LICENSE.txt` — original MIT, Miguel Solorio |
 | Zeron palette adaptations | 30 resolved variants, original audited revisions retained | `themes/Zeron-theme-adaptations-NOTICES.md` — verbatim theme section from Zeron's notices |
 | iTerm2-Color-Schemes | MyGo's generated Ghostty theme table | `themes/iTerm2-Color-Schemes-MIT.txt` — notice extracted from the generated source; this app selects its own Zeron theme palettes |
-| Go runtime | go1.27.4 | `go/Go-runtime-BSD-3-Clause.txt` |
+| Go runtime | go1.27.5 | `go/Go-runtime-BSD-3-Clause.txt` |
 | purego | v0.11.1 | `go/purego-Apache-2.0.txt` |
 | go-text/typesetting | v0.3.5 | `go/go-text-typesetting-LICENSE.txt` — upstream Unlicense OR BSD-3-Clause; HarfBuzz portions: `go/go-text-harfbuzz-MIT.txt` |
 | golang.org/x/image | v0.46.0 | `go/x-image-BSD-3-Clause.txt` |
@@ -62,7 +62,7 @@ terms remain recorded for the historical generated assets.
 - CC BY 4.0 legal code: `https://creativecommons.org/licenses/by/4.0/legalcode.txt`.
 - LPPL 1.3c: `https://www.latex-project.org/lppl/lppl-1-3c.txt`.
 - Go library license files were copied from the local Go module cache at the exact
-  versions listed above; the Go runtime license comes from the selected go1.27.4 toolchain.
+  versions listed above; the Go runtime license comes from the selected go1.27.5 toolchain.
   The Go runtime and all four Go x/ modules also retain their supplied `PATENTS`
   additional IP-rights grant documents in `go/`.
 - Plugin frontmatter parsing uses `go.yaml.in/yaml/v3`; ECMAScript hook matcher

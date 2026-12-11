@@ -13,13 +13,13 @@ func TestBuildInfoAcceptsOnlyFixedPatchedRelease(t *testing.T) {
 	for _, name := range []string{"pinned", "older toolchain", "newer toolchain", "unpatched", "other path", "other version", "unstamped", "wrong hash", "duplicate stamp", "hash suffix"} {
 		t.Run(name, func(t *testing.T) {
 			dep := &debug.Module{Path: ModulePath, Version: UpstreamVersion, Replace: &debug.Module{Path: Replacement, Version: "(devel)"}}
-			goVersion := "go1.27.4"
+			goVersion := "go1.27.5"
 			flags := LinkerFlags(lock)
 			switch name {
 			case "older toolchain":
-				goVersion = "go1.27.3"
+				goVersion = "go1.27.4"
 			case "newer toolchain":
-				goVersion = "go1.27.5"
+				goVersion = "go1.27.6"
 			case "unpatched":
 				dep.Replace = nil
 			case "other path":
