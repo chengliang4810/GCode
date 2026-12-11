@@ -62,11 +62,17 @@ func (s *Selection) KeepVirtualCopy(scope ui.Element) {
 	var mounted []ui.SelectedText
 	var saved transfer.Data
 	offscreen := ui.NewSignal(false)
-	ui.Effect(func() {
-		parts := scope.SelectedTexts()
-		if scope.Selecting() {
+	type selectionState struct {
+		parts    []ui.SelectedText
+		dragging bool
+	}
+	ui.WatchFunc(func() selectionState {
+		return selectionState{parts: scope.SelectedTexts(), dragging: scope.Selecting()}
+	}, func(state, _ selectionState) {
+		if state.dragging {
 			return
 		}
+		parts := state.parts
 		if len(parts) > 0 {
 			mounted = parts
 			saved = s.CopyData(parts)
@@ -77,6 +83,8 @@ func (s *Selection) KeepVirtualCopy(scope ui.Element) {
 			}))
 			mounted = nil
 		}
+	}, func(a, b selectionState) bool {
+		return a.dragging == b.dragging && slices.Equal(a.parts, b.parts)
 	})
 	scope.ObserveInput(func(event ui.InputEvent) {
 		switch {

@@ -171,7 +171,7 @@ func explicitFileReference(target linktarget.Target) bool {
 // Resolve the fields used by this renderer against the pinned Markdown defaults.
 func paragraphTheme(override *markdown.Theme) markdown.Theme {
 	c := ui.Current()
-	th := *markdown.DefaultTheme(c.Theme())
+	th := *markdown.DefaultTheme(ui.Untrack(c.Theme))
 	if override == nil {
 		return th
 	}
