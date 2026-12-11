@@ -62,9 +62,12 @@ func (s *State) TabStrip(expanded func() bool) {
 	type stripState struct {
 		revision uint64
 		reduced  bool
+		font     string
+		fontSize float32
 	}
 	ui.DynamicOn(func() stripState {
-		return stripState{s.tabUpdates().Get(), s.reduceMotion(c.Preferences().ReduceMotion)}
+		theme := c.Theme()
+		return stripState{s.tabUpdates().Get(), s.reduceMotion(c.Preferences().ReduceMotion), theme.Font, theme.FontSize}
 	}, func(state stripState) { s.tabStrip(expanded, state.reduced) })
 }
 
@@ -78,6 +81,7 @@ func (s *State) tabStrip(expanded func() bool, reduceMotion bool) {
 	s.syncAppearance()
 	p := s.palette()
 	fontSize := design.TextSize(design.TextBase)
+	titleTypography := style.Of(style.Font(c.Theme().Font), style.FontSize(fontSize), style.FontFeatures(design.ReferenceFontFeatures()))
 	s.tabTooltip.reconcile(s.scopeID, len(s.tabs))
 	ui.Watch(func() bool { return len(c.KeysDown()) != 0 }, func(held, _ bool) {
 		if held {
@@ -120,10 +124,7 @@ func (s *State) tabStrip(expanded func() bool, reduceMotion bool) {
 					// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					for i, tab := range s.tabs {
 						title := s.tabTitle(tab)
-						// TODO(mygo 1.0): a ui.Span has no Lang in 1.0: set Lang on the RichText, which its runs take
-						// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-						textWidth := c.ShapeText(title, style.Of(style.FontSize(fontSize),
-							style.FontFeatures(design.ReferenceFontFeatures())), 0).Width
+						textWidth := c.ShapeText(title, titleTypography, 0).Width
 						const chromeWidth = 2*tabPadding + 2*tabGap + tabIconSlot + tabCloseSlot
 						width := min(maxTabWidth, max(minTabWidth, float32(math.Ceil(float64(textWidth)))+chromeWidth))
 						// Keep close beside the semantic tab: MyGo treats tabs as
@@ -196,7 +197,7 @@ func (s *State) tabStrip(expanded func() bool, reduceMotion bool) {
 										}))
 									}
 								})
-								ui.Text(title).Style(style.SingleLine(true), style.Grow(1), style.MinWidth(0), style.FontSize(fontSize),
+								ui.Text(title).Style(titleTypography, style.SingleLine(true), style.Grow(1), style.MinWidth(0),
 									style.TextColor(func() style.Color {
 										if selected() {
 											return p.Text

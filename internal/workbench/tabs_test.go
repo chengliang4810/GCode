@@ -83,13 +83,8 @@ func TestTabStripSizesTitlesUsingWindowTypography(t *testing.T) {
 				// TODO(mygo 1.0): .FontSize(theme.FontSize) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				c.Root().Style(style.Font(theme.Font), style.FontSize(theme.FontSize))
 				design.ApplyReferenceTypography()
-				// TODO(mygo 1.0): a ui.Span has no Lang in 1.0: set Lang on the RichText, which its runs take
-				// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-				measuredWidth = c.ShapeRichText([]ui.Span{{
-					Text: title,
-					Style: style.Of(style.FontSize(design.TextSize(design.TextBase)),
-						style.FontFeatures(design.ReferenceFontFeatures())),
-				}}, style.Of(), 0).Width
+				measuredWidth = c.ShapeText(title, style.Of(style.Font(theme.Font), style.FontSize(design.TextSize(design.TextBase)),
+					style.FontFeatures(design.ReferenceFontFeatures())), 0).Width
 				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(nil) })
 			}, 520, 80)
 			bounds, ok := tt.Find(title)

@@ -445,12 +445,14 @@ func TestTabTooltipCardColorsAndScalableTypography(t *testing.T) {
 				snapshot.Settings.Appearance.ThemeID = ""
 				s.Update(snapshot)
 				file := tabTooltipFile(t, s, snapshot)
-				fontSize := float32(13)
+				fontSize := ui.NewSignal(float32(13))
 				tt := newTabTooltipTestWindow(s, func() {
 					c := ui.Current()
-					theme := s.palette().UI()
-					theme.FontSize = fontSize
-					c.SetTheme(theme)
+					ui.Watch(fontSize.Get, func(size, _ float32) {
+						theme := s.palette().UI()
+						theme.FontSize = size
+						c.SetTheme(theme)
+					})
 					c.Root().Style(style.Background(style.RGB(70, 80, 90)))
 					ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(nil) })
 				}, 400, 120)
@@ -471,7 +473,7 @@ func TestTabTooltipCardColorsAndScalableTypography(t *testing.T) {
 				if outside != (color.RGBA{R: 70, G: 80, B: 90, A: 255}) {
 					t.Fatalf("opaque tooltip added an external shadow: %+v", outside)
 				}
-				fontSize = 20
+				fontSize.Set(20)
 				tt.Frame()
 				if after := requireTabTooltip(t, tt, true); after.H <= tip.H {
 					t.Fatalf("tooltip did not follow interface font: before%+v after%+v", tip, after)
