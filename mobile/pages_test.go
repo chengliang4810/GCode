@@ -88,8 +88,7 @@ func TestTheSettingsPageIsTheReferencesCards(t *testing.T) {
 	a.screen = screenSettings
 	tt := ui.NewTester(func() { a.view() }, 360, 800)
 	tt.Frame()
-	// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-	k := phoneTokens()
+	k := phoneTokens(ui.LightTheme())
 
 	// A card's face at a point inside it, and the page outside its edges.
 	if got := pixel(tt, 10, 300); got != k.Page {
@@ -154,14 +153,11 @@ func TestASettingsRowIsTheMeasuredHeightAndHairline(t *testing.T) {
 	label := a.t("Paired devices")
 	var lineHeight float32
 	tt := ui.NewTester(func() {
-		c := ui.Current()
-		// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-		_, lineHeight = c.MeasureText(0, ui.Span{Text: label, Style: s.FontSize(15)})
+		lineHeight = ui.Current().ShapeText(label, s.FontSize(15), 0).Height
 		a.view()
 	}, 360, 800)
 	tt.Frame()
-	// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-	k := phoneTokens()
+	k := phoneTokens(ui.LightTheme())
 
 	title, ok := tt.Find(label)
 	if !ok {
@@ -223,8 +219,7 @@ func TestThePrimaryActionIsTheMeasuredButton(t *testing.T) {
 	a.screen = screenSessions
 	tt := ui.NewTester(func() { a.view() }, 360, 800)
 	tt.Frame()
-	// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-	k := phoneTokens()
+	k := phoneTokens(ui.LightTheme())
 
 	box := buttonBox(t, tt, a.t("Connect to another device"))
 	if box.W != 276 || box.H != k.PrimaryHeight {
@@ -256,8 +251,7 @@ func TestTheEmptyStatePutsItsMarkAboveItsAction(t *testing.T) {
 	a.screen = screenSessions
 	tt := ui.NewTester(func() { a.view() }, 360, 800)
 	tt.Frame()
-	// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-	k := phoneTokens()
+	k := phoneTokens(ui.LightTheme())
 
 	heading, ok := tt.Find(a.t("No paired computer"))
 	if !ok {
@@ -338,8 +332,7 @@ func TestTheBottomNavigationCarriesItsIcons(t *testing.T) {
 	a.screen = screenSettings
 	tt := ui.NewTester(func() { a.view() }, 360, 800)
 	tt.Frame()
-	// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-	k := phoneTokens()
+	k := phoneTokens(ui.LightTheme())
 
 	labels := []string{a.t("Conversations"), a.t("Files"), a.t("My settings")}
 	for i, label := range labels {
@@ -409,8 +402,7 @@ func TestAConversationRowCarriesItsTile(t *testing.T) {
 	}}
 	tt := ui.NewTester(func() { a.view() }, 360, 800)
 	tt.Frame()
-	// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-	k := phoneTokens()
+	k := phoneTokens(ui.LightTheme())
 
 	row := rowBox(t, tt, a.t("Conversations")+" (1)")
 	wantHeight := k.ProjectLeading + 2*k.ProjectRowPadding
@@ -470,8 +462,7 @@ func TestTheFilesRowsWearTheFolder(t *testing.T) {
 	tt := ui.NewTester(func() { a.view() }, 360, 800)
 	tt.SetScale(3)
 	tt.Frame()
-	// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-	k := phoneTokens()
+	k := phoneTokens(ui.LightTheme())
 
 	dir := buttonBox(t, tt, "src")
 	folder, n := boxOf(tt, 360, 0, dir.Y, k.PagePadding+k.Leading, dir.Y+dir.H, nearColor(k.FolderBottom, 40))
@@ -598,8 +589,7 @@ func TestTheFrameGateStandsOnThePage(t *testing.T) {
 	a.screen = screenGate
 	tt := ui.NewTester(func() { a.view() }, 360, 800)
 	tt.Frame()
-	// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-	k := phoneTokens()
+	k := phoneTokens(ui.LightTheme())
 	for _, p := range [][2]float32{{4, 200}, {356, 600}, {180, 780}} {
 		if got := pixel(tt, p[0], p[1]); got != k.Page {
 			t.Errorf("the gate at (%g,%g) is %v, want the page's %v", p[0], p[1], got, k.Page)
@@ -699,7 +689,7 @@ func TestRenderPages(t *testing.T) {
 			a.fileProjectID = "books"
 			a.files = files
 		}
-		tt := ui.NewTester(func() { a.view() }, tc.width, tc.height)
+		tt := ui.NewTester(func() { a.view() }, float32(tc.width), float32(tc.height))
 		tt.SetScale(3)
 		tt.SetDark(tc.dark)
 		tt.Frame()
@@ -755,9 +745,8 @@ func TestSettingsRowsFitANarrowPhone(t *testing.T) {
 	if row.W != 320-2*14 {
 		t.Errorf("a card row is %g DIP wide, want the %g a 320 DIP page leaves", row.W, float32(320-2*14))
 	}
-	// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
 	if _, n := boxOf(tt, 320, row.X+row.W-24, row.Y+8, row.X+row.W-8, row.Y+row.H-8,
-		nearColor(phoneTokens().Faint, 28)); n == 0 {
+		nearColor(phoneTokens(ui.LightTheme()).Faint, 28)); n == 0 {
 		t.Error("the narrow settings row lost its chevron")
 	}
 	// The version's value is at the card's right end, inside the card.

@@ -79,7 +79,7 @@ func TestMobileConversationSearchNavigation(t *testing.T) {
 					Blocks: []contracts.Block{{ID: "text", Kind: "text", Text: "这是搜索结果对应的正文。"}},
 				}}},
 			}
-			tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(tc.theme); a.view() }, tc.width, tc.height)
+			tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(tc.theme); a.view() }, float32(tc.width), float32(tc.height))
 			label := a.t("Search conversations")
 			if tc.byKeyboard {
 				tt.Key(0, ui.KeyTab)
@@ -139,7 +139,7 @@ func TestMobileConversationSearchNavigation(t *testing.T) {
 				tt.Key(0, ui.KeyTab)
 				tt.Key(0, ui.KeyEnter)
 			} else {
-				tt.ClickAt(result.Bounds.X+result.Bounds.W/2, result.Bounds.Y+result.Bounds.H/2)
+				tt.ClickAt(ui.Point{X: result.Bounds.X + result.Bounds.W/2, Y: result.Bounds.Y + result.Bounds.H/2})
 			}
 			tt.SetInsets(24, 0, 0, 0)
 			if a.openSession != "b" || a.screen != screenTranscript || !tt.HasText("这是搜索结果对应的正文。") {

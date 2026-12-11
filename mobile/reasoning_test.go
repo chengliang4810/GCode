@@ -34,7 +34,7 @@ func clickComposerChoice(t *testing.T, tt *ui.Tester, role ui.AccessRole, label 
 	if !ok || node.Disabled || node.Checked != checked || node.Bounds.W <= 0 || node.Bounds.H <= 0 {
 		t.Fatalf("choice %q unavailable: %+v; visible=%v", label, node, tt.Texts())
 	}
-	tt.ClickAt(node.Bounds.X+node.Bounds.W/2, node.Bounds.Y+node.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: node.Bounds.X + node.Bounds.W/2, Y: node.Bounds.Y + node.Bounds.H/2})
 	tt.Advance(time.Second)
 }
 
@@ -56,7 +56,7 @@ func TestDraftComposerSelectsModelAndReasoningLocally(t *testing.T) {
 			a.link.mirror.state.Models = reasoningTestCatalog()
 			draft := &a.deviceNavigation().newChat
 			draft.position.draftSignal().Set("First message")
-			tt := ui.NewTesterWith(a.view, shape.width, shape.height, ui.TesterOptions{Dark: shape.dark})
+			tt := ui.NewTesterWith(a.view, float32(shape.width), float32(shape.height), ui.TesterOptions{Dark: shape.dark})
 			tt.Frame()
 			chooseEffort := a.t("Select reasoning effort")
 			clickComposerChoice(t, tt, ui.RoleButton, chooseEffort, false)
@@ -166,7 +166,7 @@ func TestComposerMissingRoutePromptsBeforeSend(t *testing.T) {
 			state.Models = reasoningTestCatalog()
 			state.Sessions[0].ModelID = "virtual:removed"
 			a.composerPosition().draftSignal().Set("保留已经输入的草稿")
-			tt := ui.NewTesterWith(a.view, tc.width, tc.height, ui.TesterOptions{Dark: tc.dark})
+			tt := ui.NewTesterWith(a.view, float32(tc.width), float32(tc.height), ui.TesterOptions{Dark: tc.dark})
 			if _, ok := tt.AccessByRole(ui.RoleButton, "请选择模型"); !ok {
 				t.Fatalf("missing route did not prompt on opening: %v", tt.Texts())
 			}

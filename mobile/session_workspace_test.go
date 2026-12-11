@@ -57,11 +57,11 @@ func TestConversationWorkAreaOpensExactSessionAndBackPreservesConversation(t *te
 				requested = append(requested, req)
 				return contracts.ProjectFilePreview{Content: "package fix"}, nil
 			}
-			tt := ui.NewTester(func() { a.view() }, size.width, 800)
+			tt := ui.NewTester(func() { a.view() }, float32(size.width), 800)
 			click := func(name string) {
 				t.Helper()
 				b := buttonBox(t, tt, name)
-				tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+				tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 				tt.Frame()
 				tt.Advance(500 * time.Millisecond)
 			}

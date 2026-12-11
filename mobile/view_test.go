@@ -34,7 +34,7 @@ func TestProjectSearchAcceptsTextFromTheCenteredHint(t *testing.T) {
 	if !ok {
 		t.Fatal("search field missing")
 	}
-	tt.ClickAt(field.Bounds.X+field.Bounds.W/2, field.Bounds.Y+field.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: field.Bounds.X + field.Bounds.W/2, Y: field.Bounds.Y + field.Bounds.H/2})
 	tt.Type("Roslyn")
 	tt.Frame()
 	if a.projectQuery.Peek() != "Roslyn" || !tt.HasText("Roslyn") || tt.HasText("Books") {
@@ -127,7 +127,7 @@ func TestSessionsScreenShowsTheHostProjection(t *testing.T) {
 		t.Fatal("an archived conversation must not be listed")
 	}
 	project := rowBox(t, tt, a.t("Conversations")+" (1)")
-	tt.ClickAt(project.X+project.W/2, project.Y+project.H/2)
+	tt.ClickAt(ui.Point{X: project.X + project.W/2, Y: project.Y + project.H/2})
 	tt.Frame()
 	if err := tt.Click("Fix the build"); err != nil {
 		t.Fatal(err)
@@ -211,7 +211,7 @@ func TestScreensBuildAtPortraitLandscapeAndTabletSizes(t *testing.T) {
 					}},
 				},
 			}
-			tt := ui.NewTester(func() { a.view() }, size.w, size.h)
+			tt := ui.NewTester(func() { a.view() }, float32(size.w), float32(size.h))
 
 			a.screen = screenSessions
 			tt.Frame()
@@ -239,8 +239,7 @@ func TestScreensBuildAtPortraitLandscapeAndTabletSizes(t *testing.T) {
 			if !ok {
 				t.Fatalf("the transcript lost its field at %s", size.name)
 			}
-			// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-			tt.ClickAt(paneCentre(phoneTokens(), size.w), input.Y+input.H/2)
+			tt.ClickAt(ui.Point{X: paneCentre(phoneTokens(ui.LightTheme()), size.w), Y: input.Y + input.H/2})
 			tt.Frame()
 			if active, _ := tt.TextInputActive(); !active {
 				t.Fatalf("a tap in the middle of the composer row missed the field at %s", size.name)
@@ -366,7 +365,7 @@ func clickTranscriptDisclosure(t *testing.T, tt *ui.Tester, label string) {
 	if !ok {
 		t.Fatalf("missing transcript disclosure %q: %v", label, tt.Texts())
 	}
-	tt.ClickAt(node.Bounds.X+node.Bounds.W/2, node.Bounds.Y+node.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: node.Bounds.X + node.Bounds.W/2, Y: node.Bounds.Y + node.Bounds.H/2})
 	tt.Frame()
 	tt.Advance(250 * time.Millisecond)
 }
@@ -403,7 +402,7 @@ func TestTranscriptActivityChangesFromRunningToSettledInBothModes(t *testing.T) 
 			if visible := tt.HasText("Final result."); visible == mode.compact {
 				t.Fatalf("running reply visibility = %v: %v", visible, tt.Texts())
 			}
-			tt.ClickAt(running.Bounds.X+running.Bounds.W/2, running.Bounds.Y+running.Bounds.H/2)
+			tt.ClickAt(ui.Point{X: running.Bounds.X + running.Bounds.W/2, Y: running.Bounds.Y + running.Bounds.H/2})
 			tt.Frame()
 			if opened, ok := tt.AccessByRole(ui.RoleDisclosure, liveLabel); !ok || !opened.Expanded {
 				t.Fatalf("running activity did not open: %+v", opened)
@@ -458,10 +457,9 @@ func TestTranscriptKeepsWorkingCaptionBetweenMessagesAndDuringCompaction(t *test
 		ID: "reply", SessionID: "s1", TurnID: "turn", Role: "assistant",
 		Blocks: []contracts.Block{{ID: "tool", Kind: "tool", Tool: tool}},
 	}}}
-	tt := build(t, a)
-	start := tt.Now()
+	start := time.Unix(1_800_000_000, 0)
 	state.Runs[0].StartedAt = start
-	tt.Frame()
+	tt := ui.NewTesterWith(a.view, 420, 860, ui.TesterOptions{Now: start})
 
 	liveLabel := a.t("Activity status") + ": " + command + "…"
 	if node, found := tt.AccessByRole(ui.RoleDisclosure, liveLabel); !found || node.Expanded {

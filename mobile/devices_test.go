@@ -193,7 +193,7 @@ func TestMobileDevicesKeepIndependentBindingsAndRestoreSelection(t *testing.T) {
 		}.Encode() + "\n")
 		tt.Frame()
 		paste := buttonBox(t, tt, phone.t("Paste pairing link"))
-		tt.ClickAt(paste.X+paste.W/2, paste.Y+paste.H/2)
+		tt.ClickAt(ui.Point{X: paste.X + paste.W/2, Y: paste.Y + paste.H/2})
 		tt.Frame()
 		target, err := parseTarget(address)
 		if err != nil {
@@ -205,14 +205,14 @@ func TestMobileDevicesKeepIndependentBindingsAndRestoreSelection(t *testing.T) {
 		connect := buttonBox(t, tt, phone.t("Connect"))
 		if first {
 			phone.relayPassword = "wrong-password"
-			tt.ClickAt(connect.X+connect.W/2, connect.Y+connect.H/2)
+			tt.ClickAt(ui.Point{X: connect.X + connect.W/2, Y: connect.Y + connect.H/2})
 			tt.Frame()
 			if phone.phone.pairingNotice != phone.t("Enter or update the relay access password.") || phone.code != code || len(phone.devices()) != 0 {
 				t.Fatalf("wrong password did not leave the invitation ready to retry: %q", phone.phone.pairingNotice)
 			}
 			phone.relayPassword = password
 		}
-		tt.ClickAt(connect.X+connect.W/2, connect.Y+connect.H/2)
+		tt.ClickAt(ui.Point{X: connect.X + connect.W/2, Y: connect.Y + connect.H/2})
 		tt.Frame()
 		if !phone.link.connected() || phone.deviceLabel() != name {
 			t.Fatalf("pair %q: selected %q, notice %q", name, phone.deviceLabel(), phone.notice)

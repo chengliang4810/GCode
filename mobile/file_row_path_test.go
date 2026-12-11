@@ -20,8 +20,7 @@ func TestProjectFileRowKeepsDistinctDirectoryTailsOnNarrowScreens(t *testing.T) 
 			render := func(path string) (*ui.Tester, ui.Rect) {
 				t.Helper()
 				tt := ui.NewTester(func() {
-					// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-					fileRow(phoneTokens(), fileRowOptions{
+					fileRow(phoneTokens(ui.Current().Theme()), fileRowOptions{
 						Name: title, Subtitle: path, Directory: true, Project: true, OnClick: func() {},
 					})
 				}, 320, 120)

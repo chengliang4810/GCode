@@ -16,8 +16,8 @@ func TestHomeSectionsAcrossThemes(t *testing.T) {
 			projects: []projectRow{{ID: "p", Name: "Work", Sessions: []sessionRow{{ID: "q", Title: "Question", StatusLabel: "Awaiting input"}}}},
 		}}
 		tt := ui.NewTester(func() {
-			// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-			a.homeList(phoneTokens(), false)
+			ui.Current().SetTheme(theme)
+			a.homeList(phoneTokens(theme), false)
 		}, 320, 800)
 		tt.Frame()
 		for _, text := range []string{a.t("All devices"), "Office", a.t("Needs attention"), "Question", "Work (1)"} {

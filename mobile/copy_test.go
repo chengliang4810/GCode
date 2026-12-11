@@ -48,10 +48,10 @@ func copyMessageEntry(t *testing.T, tt *ui.Tester, a *app, author string) ui.Rec
 
 func holdMessage(tt *ui.Tester, body ui.Rect) {
 	x, y := body.X+body.W/2, body.Y+body.H/2
-	tt.FingerDown(x, y)
+	tt.FingerDown(ui.Point{X: x, Y: y})
 	tt.Advance(550 * time.Millisecond)
 	tt.Frame()
-	tt.FingerUp(x, y)
+	tt.FingerUp(ui.Point{X: x, Y: y})
 }
 
 func chooseMessageCopy(t *testing.T, tt *ui.Tester, a *app) {
@@ -60,7 +60,7 @@ func chooseMessageCopy(t *testing.T, tt *ui.Tester, a *app) {
 	if !ok {
 		t.Fatalf("missing copy menu item: %v", tt.AccessAll())
 	}
-	tt.ClickAt(entry.Bounds.X+entry.Bounds.W/2, entry.Bounds.Y+entry.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: entry.Bounds.X + entry.Bounds.W/2, Y: entry.Bounds.Y + entry.Bounds.H/2})
 }
 
 func TestCopyEntryCopiesOnlyItsOwnMessageOnTouch(t *testing.T) {

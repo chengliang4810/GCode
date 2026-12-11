@@ -45,7 +45,7 @@ func TestPhoneBottomBandHoldsTheThumbActions(t *testing.T) {
 }
 
 func inReach(tt *ui.Tester, label string, top float32) bool {
-	info, ok := tt.Access(label)
+	info, ok := tt.AccessNamed(label)
 	if !ok || info.Bounds.H == 0 {
 		return false
 	}

@@ -74,7 +74,7 @@ func TestMobileNewProjectUsesHostFolders(t *testing.T) {
 				t.Fatal(err)
 			}
 			a.projectQuery.Set("nothing matches")
-			tt := ui.NewTesterWith(a.view, shape.width, shape.height, ui.TesterOptions{Dark: shape.dark})
+			tt := ui.NewTesterWith(a.view, float32(shape.width), float32(shape.height), ui.TesterOptions{Dark: shape.dark})
 			click := func(label string) {
 				t.Helper()
 				if err := tt.Click(label); err != nil {

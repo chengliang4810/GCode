@@ -37,11 +37,9 @@ func TestActivityConnectorsJoinExpandedStepsInBothThemes(t *testing.T) {
 			tt := ui.NewTester(a.view, width, 800)
 			tt.SetScale(4)
 			tt.SetDark(appearance.dark)
-			// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-			k := phoneTokens()
+			k := phoneTokens(ui.LightTheme())
 			if appearance.dark {
-				// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-				k = phoneTokens()
+				k = phoneTokens(ui.DarkTheme())
 			}
 			ink := k.ConversationPage.Mix(k.Text, 0.12)
 			expect := func(x, y float32, connected bool) {

@@ -3,6 +3,8 @@
 package main
 
 import (
+	"github.com/egoist/mygo/ui"
+
 	"sort"
 	"testing"
 	"time"
@@ -31,7 +33,7 @@ func TestPhoneFrameWorkFitsOneFrame(t *testing.T) {
 	var samples []time.Duration
 	for i := 0; i < 40; i++ {
 		start := time.Now()
-		tt.Wheel(210, 400, 0, -120)
+		tt.Wheel(ui.Point{X: 210, Y: 400}, 0, -120, false, 0)
 		tt.Frame()
 		samples = append(samples, time.Since(start))
 	}

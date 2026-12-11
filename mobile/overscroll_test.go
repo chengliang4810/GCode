@@ -1,6 +1,8 @@
 package main
 
 import (
+	"github.com/egoist/mygo/ui"
+
 	"fmt"
 	"testing"
 
@@ -24,19 +26,19 @@ func TestPhoneTranscriptClampsOverscroll(t *testing.T) {
 		Messages: map[string][]contracts.Message{"s1": messages},
 	}
 	tt := build(t, a)
-	tt.Wheel(210, 400, 0, 8000)
+	tt.Wheel(ui.Point{X: 210, Y: 400}, 0, 8000, false, 0)
 	tt.Frame()
 	first, ok := tt.Find("Line 0")
 	if !ok || first.Y < 0 {
 		t.Fatalf("scrolled past the top: first=%+v ok=%v", first, ok)
 	}
-	tt.Wheel(210, 400, 0, 8000)
+	tt.Wheel(ui.Point{X: 210, Y: 400}, 0, 8000, false, 0)
 	tt.Frame()
 	again, ok := tt.Find("Line 0")
 	if !ok || again != first {
 		t.Fatalf("a second pull moved the top: %+v then %+v", first, again)
 	}
-	tt.Wheel(210, 400, 0, -8000)
+	tt.Wheel(ui.Point{X: 210, Y: 400}, 0, -8000, false, 0)
 	tt.Frame()
 	last, ok := tt.Find("Line 19")
 	if !ok || last.Y+last.H > 800 {

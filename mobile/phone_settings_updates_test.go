@@ -51,7 +51,7 @@ func TestPhoneAboutChecksForUpdates(t *testing.T) {
 						c := ui.Current()
 						c.SetTheme(theme)
 						a.view()
-					}, width, 800)
+					}, float32(width), 800)
 					if err := tt.Click(a.t("About this app")); err != nil {
 						t.Fatal(err)
 					}
@@ -76,7 +76,7 @@ func TestPhoneAboutChecksForUpdates(t *testing.T) {
 						t.Fatalf("checking indicator should have an accessible status label: %v", tt.Texts())
 					}
 					box := button.Bounds
-					tt.ClickAt(box.X+box.W/2, box.Y+box.H/2)
+					tt.ClickAt(ui.Point{X: box.X + box.W/2, Y: box.Y + box.H/2})
 					close(finish)
 					select {
 					case apply := <-pending:

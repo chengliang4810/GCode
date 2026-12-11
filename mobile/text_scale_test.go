@@ -96,7 +96,7 @@ func TestSettingsRowsExposeTheirValuesToAccessibility(t *testing.T) {
 	if !ok {
 		t.Fatalf("security row is not tappable at 2x: %v", panel.AccessAll())
 	}
-	panel.ClickAt(security.Bounds.X+security.Bounds.W/2, security.Bounds.Y+security.Bounds.H/2)
+	panel.ClickAt(ui.Point{X: security.Bounds.X + security.Bounds.W/2, Y: security.Bounds.Y + security.Bounds.H/2})
 	panel.Frame()
 	if !panel.HasText(p.t("End-to-end encryption")) {
 		t.Fatalf("opening Security did not reveal the complete value: %v", panel.Texts())
@@ -158,7 +158,7 @@ func TestRenderLargeTextScale(t *testing.T) {
 			screen, shape := screen, shape
 			t.Run(screen.name+"/"+shape.name, func(t *testing.T) {
 				a := screen.make()
-				tt := ui.NewTester(a.view, shape.w, shape.h)
+				tt := ui.NewTester(a.view, float32(shape.w), float32(shape.h))
 				tt.SetScale(3)
 				tt.SetPreferences(ui.Preferences{TextScale: 2})
 				tt.Frame()

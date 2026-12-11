@@ -71,7 +71,7 @@ func TestMobileHistoryPagesEarlierAndReturnsToLatest(t *testing.T) {
 			for i, message := range a.link.mirror.state.Messages[a.openSession] {
 				message.Blocks[0].Text = fmt.Sprintf("Historical message %d", i)
 			}
-			tt := ui.NewTester(func() { a.view() }, tc.width, tc.height)
+			tt := ui.NewTester(func() { a.view() }, float32(tc.width), float32(tc.height))
 			tt.SetDark(tc.dark)
 			tt.Frame()
 			if !tt.HasText("Historical message 319") {
@@ -79,7 +79,7 @@ func TestMobileHistoryPagesEarlierAndReturnsToLatest(t *testing.T) {
 			}
 			// Scroll all the way up using the transcript's actual viewport.
 			x := float32(tc.width) - 140
-			tt.Scroll(x, 280, 0, -100000)
+			tt.Scroll(ui.Point{X: x, Y: 280}, 0, -100000)
 			before := historyTextY(t, tt, "Historical message 120")
 			tt.Frame()
 			if start := a.link.history.first[a.openSession]; start == "" {
@@ -89,9 +89,9 @@ func TestMobileHistoryPagesEarlierAndReturnsToLatest(t *testing.T) {
 			if math.Abs(float64(before-after)) > 1 {
 				t.Fatalf("older rows moved the visible message from Y=%g to Y=%g", before, after)
 			}
-			tt.Scroll(x, 280, 0, -100000)
+			tt.Scroll(ui.Point{X: x, Y: 280}, 0, -100000)
 			if !tt.HasText("Historical message 0") {
-				tt.Scroll(x, 280, 0, -100000)
+				tt.Scroll(ui.Point{X: x, Y: 280}, 0, -100000)
 			}
 			if !tt.HasText("Historical message 0") || tt.HasText("Earlier") {
 				t.Fatalf("history did not reach the beginning: %v", tt.Texts())
@@ -108,7 +108,7 @@ func TestMobileHistoryPagesEarlierAndReturnsToLatest(t *testing.T) {
 			if !found || icon("arrow-down") == nil {
 				t.Fatal("expected an icon-only button with an accessible label")
 			}
-			tt.ClickAt(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+			tt.ClickAt(ui.Point{X: button.Bounds.X + button.Bounds.W/2, Y: button.Bounds.Y + button.Bounds.H/2})
 			tt.Frame()
 			_, found = tt.AccessByRole(ui.RoleButton, label)
 			if !tt.HasText("A new live reply") || found {
@@ -129,7 +129,7 @@ func TestMobileHistoryRestoresMessagePixelsAfterRemount(t *testing.T) {
 	}
 	tt := ui.NewTester(func() { a.view() }, 360, 760)
 	tt.Frame()
-	tt.Scroll(240, 320, 0, -1307)
+	tt.Scroll(ui.Point{X: 240, Y: 320}, 0, -1307)
 	var label string
 	var before float32
 	for _, entry := range tt.AccessAll() {

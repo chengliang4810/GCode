@@ -34,7 +34,7 @@ func TestConversationBranchPicker(t *testing.T) {
 			a := conversationActionApp(t)
 			a.language = i18n.Chinese
 			a.link.mirror.state.Projects[0].GitDetected = tc.git
-			tt := ui.NewTesterWith(a.view, tc.width, tc.height, ui.TesterOptions{Dark: tc.dark})
+			tt := ui.NewTesterWith(a.view, float32(tc.width), float32(tc.height), ui.TesterOptions{Dark: tc.dark})
 			tt.Frame()
 			clickComposerChoice(t, tt, ui.RoleButton, a.t("Conversation actions"), false)
 			clickComposerChoice(t, tt, ui.RoleButton, a.t("Branch chat"), false)

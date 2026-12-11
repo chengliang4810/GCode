@@ -30,8 +30,7 @@ func TestEmptyStateInstructionsHaveReadableContrast(t *testing.T) {
 	const detail = "Connect a device to see your conversations."
 	for name, theme := range appearances() {
 		t.Run(name, func(t *testing.T) {
-			// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-			k := phoneTokens()
+			k := phoneTokens(theme)
 			tt := ui.NewTester(func() {
 				c := ui.Current()
 				c.SetTheme(theme)
@@ -98,8 +97,7 @@ func rowBox(t *testing.T, tt *ui.Tester, prefix string) ui.Rect {
 func TestAnActionButtonShowsItsPressAndGivesItBack(t *testing.T) {
 	for _, primary := range []bool{true, false} {
 		tt := ui.NewTester(func() {
-			// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-			actionButton(phoneTokens(), actionOptions{
+			actionButton(phoneTokens(ui.Current().Theme()), actionOptions{
 				Label: "Go", Primary: primary, OnClick: func() {},
 			})
 		}, 240, 120)
@@ -111,13 +109,13 @@ func TestAnActionButtonShowsItsPressAndGivesItBack(t *testing.T) {
 		// Inside the face, at the left padding: not under the label.
 		x, y := box.X+6, box.Y+box.H/2
 		rest := at(tt, 240, x, y)
-		tt.Press(x, y)
+		tt.Press(ui.Point{X: x, Y: y}, 0)
 		tt.Frame()
 		held := at(tt, 240, x, y)
 		if held == rest {
 			t.Fatalf("primary=%v: the button looks the same while it is held: %v", primary, held)
 		}
-		tt.Release(x, y)
+		tt.Release(ui.Point{X: x, Y: y})
 		tt.Frame()
 		if back := at(tt, 240, x, y); back != rest {
 			t.Fatalf("primary=%v: the button stayed pressed after the finger lifted: %v, was %v", primary, back, rest)
@@ -132,8 +130,7 @@ func TestComposerFooterActionShowsPressAndRunsOnce(t *testing.T) {
 			tt := ui.NewTester(func() {
 				c := ui.Current()
 				c.SetTheme(theme)
-				// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-				k := phoneTokens()
+				k := phoneTokens(theme)
 				// TODO(mygo 1.0): .Background(k.Page) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(k.Page)).Children(func() {
 					// TODO(mygo 1.0): composerFooterAction no longer takes a context: give the key to the element it makes with .Key
@@ -143,19 +140,17 @@ func TestComposerFooterActionShowsPressAndRunsOnce(t *testing.T) {
 			}, 240, 100)
 			tt.Frame()
 			box := buttonBox(t, tt, "Context usage")
-			// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-			if box.H != phoneTokens().ComposerFooterHeight {
-				// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-				t.Fatalf("footer height = %g, want %g", box.H, phoneTokens().ComposerFooterHeight)
+			if box.H != phoneTokens(theme).ComposerFooterHeight {
+				t.Fatalf("footer height = %g, want %g", box.H, phoneTokens(theme).ComposerFooterHeight)
 			}
 			x, y := box.X+box.W/2, box.Y+box.H/2
 			rest := at(tt, 240, x, y)
-			tt.Press(x, y)
+			tt.Press(ui.Point{X: x, Y: y}, 0)
 			tt.Frame()
 			if held := at(tt, 240, x, y); held == rest {
 				t.Fatalf("footer action has no pressed feedback: %v", held)
 			}
-			tt.Release(x, y)
+			tt.Release(ui.Point{X: x, Y: y})
 			tt.Frame()
 			if clicks != 1 || at(tt, 240, x, y) != rest {
 				t.Fatalf("clicks = %d; pressed feedback did not return to rest", clicks)
@@ -167,8 +162,7 @@ func TestComposerFooterActionShowsPressAndRunsOnce(t *testing.T) {
 func TestADisabledButtonSaysSoAndDoesNothing(t *testing.T) {
 	clicks, off := 0, true
 	tt := ui.NewTester(func() {
-		// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-		actionButton(phoneTokens(), actionOptions{
+		actionButton(phoneTokens(ui.Current().Theme()), actionOptions{
 			Label: "Go", Primary: true, Disabled: off, OnClick: func() { clicks++ },
 		})
 	}, 240, 120)
@@ -182,7 +176,7 @@ func TestADisabledButtonSaysSoAndDoesNothing(t *testing.T) {
 	}
 	box := info.Bounds
 	dim := at(tt, 240, box.X+6, box.Y+box.H/2)
-	tt.ClickAt(box.X+box.W/2, box.Y+box.H/2)
+	tt.ClickAt(ui.Point{X: box.X + box.W/2, Y: box.Y + box.H/2})
 	tt.Frame()
 	if clicks != 0 {
 		t.Fatalf("a disabled button ran its action %d times", clicks)
@@ -199,7 +193,7 @@ func TestADisabledButtonSaysSoAndDoesNothing(t *testing.T) {
 	if towards(live, page) <= towards(dim, page) {
 		t.Fatalf("the disabled face %v is not nearer the page %v than the live one %v", dim, page, live)
 	}
-	tt.ClickAt(box.X+box.W/2, box.Y+box.H/2)
+	tt.ClickAt(ui.Point{X: box.X + box.W/2, Y: box.Y + box.H/2})
 	tt.Frame()
 	if clicks != 1 {
 		t.Fatalf("a live button ran its action %d times, want once", clicks)
@@ -268,8 +262,7 @@ func TestComposerStaysAboveKeyboard(t *testing.T) {
 func TestPhoneSheetKeepsItsActionAboveKeyboard(t *testing.T) {
 	open := true
 	tt := ui.NewTester(func() {
-		// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-		k := phoneTokens()
+		k := phoneTokens(ui.Current().Theme())
 		phoneBottomSheet(k, &open, "Edit model", func() {
 			ui.ScrollView().Style(s.Grow(1), s.Basis(0)).Children(func() {
 				ui.Box().Style(s.Height(1000))
@@ -298,7 +291,7 @@ func TestSendFollowsTheDraft(t *testing.T) {
 	if !ok {
 		t.Fatal("composer input is missing")
 	}
-	tt.ClickAt(input.Bounds.X+input.Bounds.W/2, input.Bounds.Y+input.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: input.Bounds.X + input.Bounds.W/2, Y: input.Bounds.Y + input.Bounds.H/2})
 	tt.Type("hi")
 	tt.Frame()
 	info, ok := tt.AccessByRole(ui.RoleButton, a.t("Send"))
@@ -328,8 +321,7 @@ func TestTheListSeparatesItsRowsWithAnInsetHairline(t *testing.T) {
 	tt.SetScale(3)
 	tt.Frame()
 
-	// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-	k := phoneTokens()
+	k := phoneTokens(ui.LightTheme())
 	nameInset := k.PagePadding + k.Leading + k.RowIconGap
 	first := rowBox(t, tt, "Fix the build")
 	second := rowBox(t, tt, "New conversation")
@@ -371,7 +363,7 @@ func TestARowShowsItsPress(t *testing.T) {
 	// The row's own left padding, clear of the title.
 	x, y := row.X+6, row.Y+row.H/2
 	rest := at(tt, 360, x, y)
-	tt.Press(x, y)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
 	tt.Frame()
 	if held := at(tt, 360, x, y); held == rest {
 		t.Fatalf("the row looks the same while it is held: %v", held)
@@ -452,8 +444,7 @@ func TestAMessageStopsAtItsMeasure(t *testing.T) {
 	a, short, long := wideTranscript(t)
 	tt := ui.NewTester(func() { a.view() }, 1000, 800)
 	tt.Frame()
-	// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-	k := phoneTokens()
+	k := phoneTokens(ui.LightTheme())
 	paneLeft := k.ListWidth
 
 	one, ok := tt.Find(short)
@@ -500,8 +491,7 @@ func TestOnlyTheSentMessageHasABubble(t *testing.T) {
 		if dark {
 			theme = ui.DarkTheme()
 		}
-		// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-		if want := phoneTokens().BubbleMine; onMine != want {
+		if want := phoneTokens(theme).BubbleMine; onMine != want {
 			t.Errorf("dark=%v: the reader's bubble is %v, want %v", dark, onMine, want)
 		}
 		if onTheirs != page {

@@ -21,8 +21,7 @@ func TestAssistantReplyShowsNativeMarkdownAndCopiesItsSource(t *testing.T) {
 	tt.Frame()
 
 	heading, ok := tt.AccessByRole(ui.RoleHeading, "Result")
-	// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-	if !ok || heading.Bounds.X != phoneTokens().TranscriptInset {
+	if !ok || heading.Bounds.X != phoneTokens(ui.LightTheme()).TranscriptInset {
 		t.Fatalf("the streamed heading should begin at the reply's left edge, got %+v", heading)
 	}
 	if !tt.HasText("## Keep my prompt literal") {
@@ -69,19 +68,19 @@ func TestCompletedReplyFooterCanCopyOrSelectItsOwnSource(t *testing.T) {
 		t.Fatalf("got %d readings, want %d: %v", got, want, tt.Texts())
 	}
 	copyButton := buttonBox(t, tt, a.t("Copy message"))
-	tt.ClickAt(copyButton.X+copyButton.W/2, copyButton.Y+copyButton.H/2)
+	tt.ClickAt(ui.Point{X: copyButton.X + copyButton.W/2, Y: copyButton.Y + copyButton.H/2})
 	if got := tt.Clipboard(); got != joined {
 		t.Fatalf("the reply footer copied %q", got)
 	}
 	selectButton := buttonBox(t, tt, a.t("Select text"))
-	tt.ClickAt(selectButton.X+selectButton.W/2, selectButton.Y+selectButton.H/2)
+	tt.ClickAt(ui.Point{X: selectButton.X + selectButton.W/2, Y: selectButton.Y + selectButton.H/2})
 	tt.Frame()
 	tt.Advance(500 * time.Millisecond)
 	raw, ok := tt.Find(joined)
 	if !ok {
 		t.Fatalf("the text sheet did not expose literal Markdown: %v", tt.Texts())
 	}
-	tt.ClickAt(raw.X+25, raw.Y+12)
+	tt.ClickAt(ui.Point{X: raw.X + 25, Y: raw.Y + 12})
 	tt.Frame()
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.SetClipboard("")

@@ -16,7 +16,7 @@ func TestMessageBodyTapLeavesCopyClosedAndMarkdownLinksOpen(t *testing.T) {
 			tt.Frame()
 
 			body := copyMessageEntry(t, tt, a, "GCode")
-			tt.ClickAt(body.X+body.W/2, body.Y+body.H/2)
+			tt.ClickAt(ui.Point{X: body.X + body.W/2, Y: body.Y + body.H/2})
 			tt.Frame()
 			if _, ok := tt.AccessByRole(ui.RoleMenuItem, a.t("Copy message")); ok {
 				t.Fatalf("a plain body tap opened the copy menu: %v", tt.AccessAll())

@@ -124,7 +124,7 @@ func TestDraftTargetSelectsProjectAndCheckoutLocally(t *testing.T) {
 			draft.position.draftSignal().Set("First message")
 			draft.position.attachments = []contracts.Attachment{{ID: "upload"}}
 			draft.modelID, draft.reasoningLevel = "provider/model", "high"
-			tt := ui.NewTesterWith(a.view, shape.width, shape.height, ui.TesterOptions{Dark: shape.dark})
+			tt := ui.NewTesterWith(a.view, float32(shape.width), float32(shape.height), ui.TesterOptions{Dark: shape.dark})
 			tt.Frame()
 			click := func(role ui.AccessRole, label string) {
 				t.Helper()
@@ -132,7 +132,7 @@ func TestDraftTargetSelectsProjectAndCheckoutLocally(t *testing.T) {
 				if !ok || item.Disabled || item.Bounds.W <= 0 || item.Bounds.H <= 0 {
 					t.Fatalf("%q unavailable: %+v; visible: %v", label, item, tt.Texts())
 				}
-				tt.ClickAt(item.Bounds.X+item.Bounds.W/2, item.Bounds.Y+item.Bounds.H/2)
+				tt.ClickAt(ui.Point{X: item.Bounds.X + item.Bounds.W/2, Y: item.Bounds.Y + item.Bounds.H/2})
 				tt.Advance(300 * time.Millisecond)
 			}
 			click(ui.RoleButton, "Project, No project")

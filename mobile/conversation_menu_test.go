@@ -43,7 +43,7 @@ func TestConversationHeadingShowsOnlyAnActualHostTitle(t *testing.T) {
 			row := &a.link.mirror.state.Sessions[0]
 			row.Title = "New conversation"
 			row.TitlePlaceholder = true
-			tt := ui.NewTesterWith(func() { a.view() }, shape.width, 860, ui.TesterOptions{Dark: shape.dark})
+			tt := ui.NewTesterWith(func() { a.view() }, float32(shape.width), 860, ui.TesterOptions{Dark: shape.dark})
 			tt.Frame()
 			if _, ok := tt.AccessByRole(ui.RoleHeading, row.Title); ok {
 				t.Fatal("the header showed the list placeholder")

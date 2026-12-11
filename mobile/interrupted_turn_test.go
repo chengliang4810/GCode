@@ -133,7 +133,7 @@ func TestMobileInterruptedMessageEditPreservesDraftAndRetries(t *testing.T) {
 				}
 				defer client.Close()
 				a.link.client, a.link.historyReceived = client, "s1"
-				tt := ui.NewTesterWith(a.view, shape.width, 520, ui.TesterOptions{Dark: shape.dark})
+				tt := ui.NewTesterWith(a.view, float32(shape.width), 520, ui.TesterOptions{Dark: shape.dark})
 				tt.Frame()
 				click := func(label string) {
 					t.Helper()

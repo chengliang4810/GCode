@@ -82,7 +82,7 @@ func TestMobileModelManagementSettingsAndEditor(t *testing.T) {
 			a.phone.models = m
 			a.phone.panel.Set(panelModels)
 			a.phone.panelOpen.Set(true)
-			tt := ui.NewTesterWith(a.view, appearance.width, appearance.height, ui.TesterOptions{Dark: appearance.dark})
+			tt := ui.NewTesterWith(a.view, float32(appearance.width), float32(appearance.height), ui.TesterOptions{Dark: appearance.dark})
 			tt.Frame()
 			if !tt.HasText(a.t("Only a host administrator can change model settings.")) || tt.HasText(a.t("Edit provider")) {
 				t.Fatal("read-only provider management exposed edit controls")
@@ -93,7 +93,7 @@ func TestMobileModelManagementSettingsAndEditor(t *testing.T) {
 			if !visible || edit.Bounds.H < 44 {
 				t.Fatalf("provider edit row is inaccessible: %+v", edit)
 			}
-			tt.ClickAt(edit.Bounds.X+edit.Bounds.W/2, edit.Bounds.Y+edit.Bounds.H/2)
+			tt.ClickAt(ui.Point{X: edit.Bounds.X + edit.Bounds.W/2, Y: edit.Bounds.Y + edit.Bounds.H/2})
 			tt.Frame()
 			if m.editor == nil || !tt.HasText(a.t("Provider name")) {
 				t.Fatal("clicking edit did not open a provider editor")
@@ -107,7 +107,7 @@ func TestMobileModelManagementSettingsAndEditor(t *testing.T) {
 			}
 			previous := m.editor
 			previous.apiKey = rand.Text()
-			tt.ClickAt(cancel.Bounds.X+cancel.Bounds.W/2, cancel.Bounds.Y+cancel.Bounds.H/2)
+			tt.ClickAt(ui.Point{X: cancel.Bounds.X + cancel.Bounds.W/2, Y: cancel.Bounds.Y + cancel.Bounds.H/2})
 			tt.Frame()
 			if !a.phone.panelOpen.Get() || m.editor != nil || previous.apiKey != "" {
 				t.Fatal("cancel did not preserve the provider screen and clear the key draft")

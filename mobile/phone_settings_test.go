@@ -27,7 +27,7 @@ func TestPhoneAutoLandscapeSwitch(t *testing.T) {
 			t.Fatalf("unexpected switch state before tap: %+v", info)
 		}
 		box := info.Bounds
-		tt.ClickAt(box.X+box.W/2, box.Y+box.H/2)
+		tt.ClickAt(ui.Point{X: box.X + box.W/2, Y: box.Y + box.H/2})
 		tt.Frame()
 		if got := a.phone.prefs.orientations(); got != want {
 			t.Fatalf("orientation after tap = %v, want %v", got, want)
@@ -60,7 +60,7 @@ func TestPhoneCompactModeDefaultsOffAndRestoresAppearance(t *testing.T) {
 			t.Fatalf("compact mode switch before change = %+v, want checked=%v", switchInfo, !enable)
 		}
 		box := switchInfo.Bounds
-		tt.ClickAt(box.X+box.W/2, box.Y+box.H/2)
+		tt.ClickAt(ui.Point{X: box.X + box.W/2, Y: box.Y + box.H/2})
 		tt.Frame()
 		if a.compactMode != enable || a.phone.prefs.CompactMode != enable {
 			t.Fatalf("app compact=%v, saved preference=%v, want %v", a.compactMode, a.phone.prefs.CompactMode, enable)

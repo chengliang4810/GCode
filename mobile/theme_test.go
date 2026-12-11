@@ -21,8 +21,7 @@ func appearances() map[string]*ui.Theme {
 
 func TestTranscriptTextStaysReadableInEveryAppearance(t *testing.T) {
 	for name, theme := range appearances() {
-		// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-		k := phoneTokens()
+		k := phoneTokens(theme)
 		for face, color := range map[string]s.Color{"the reader's bubble": k.BubbleMine, "the reply's page": k.ConversationPage} {
 			if got := contrastRatio(k.Text, color); got < 4.5 {
 				t.Errorf("%s: text on %s is %g:1, want at least 4.5", name, face, got)
@@ -86,8 +85,7 @@ func TestTranscriptTextStaysReadableInEveryAppearance(t *testing.T) {
 // mosaic draws white on mid-tone colors; every tone has to keep that initial
 // readable, or the tile names a conversation in a color it cannot be read in.
 func TestEveryTileToneCarriesItsWhiteInitial(t *testing.T) {
-	// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-	tileInk := phoneTokens().TileOn
+	tileInk := phoneTokens(ui.LightTheme()).TileOn
 	for i, tone := range tileTones {
 		if got := contrastRatio(tileInk, tone); got < 4.5 {
 			t.Errorf("tone %d (%v) carries its initial at %g:1, want at least 4.5", i, tone, got)
@@ -110,8 +108,7 @@ func TestEveryTileToneCarriesItsWhiteInitial(t *testing.T) {
 
 func TestSentBubbleStandsApartFromThePage(t *testing.T) {
 	for name, theme := range appearances() {
-		// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-		k := phoneTokens()
+		k := phoneTokens(theme)
 		if d := channelGap(k.BubbleMine, k.ConversationPage); d < 8 {
 			t.Errorf("%s: the reader's bubble is %d from the page, want at least 8", name, d)
 		}
@@ -125,8 +122,7 @@ func TestSentBubbleStandsApartFromThePage(t *testing.T) {
 // shrink the tap target under a thumb or set a caption bigger than the body it
 // belongs to.
 func TestThePhoneKeepsOneScale(t *testing.T) {
-	// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-	k := phoneTokens()
+	k := phoneTokens(ui.LightTheme())
 	if k.TapTarget < 44 {
 		t.Errorf("the tap target is %g DIP, want at least 44", k.TapTarget)
 	}
@@ -208,8 +204,7 @@ func TestThePhoneKeepsOneScale(t *testing.T) {
 // each other in either shape. The hairline is the one sub-pixel line: a seam
 // that is drawn, not a size that is laid out.
 func TestTheLayoutSitsOnOneGrid(t *testing.T) {
-	// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-	k := phoneTokens()
+	k := phoneTokens(ui.LightTheme())
 	grid := map[string]float32{
 		"PagePadding": k.PagePadding, "Gap": k.Gap, "GapSmall": k.GapSmall, "GapMid": k.GapMid, "Section": k.Section,
 		"TapTarget": k.TapTarget, "ButtonRadius": k.ButtonRadius, "ButtonPadX": k.ButtonPadX,
@@ -251,8 +246,7 @@ func TestTheLayoutSitsOnOneGrid(t *testing.T) {
 // takes the phone off the reference it is judged against. The row height in
 // particular has its own token: RowPadY's 10 is a list row's, not this one's.
 func TestTheMeasuredReadingsAreTheTokens(t *testing.T) {
-	// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-	k := phoneTokens()
+	k := phoneTokens(ui.LightTheme())
 	for _, reading := range []struct {
 		name      string
 		got, want float32

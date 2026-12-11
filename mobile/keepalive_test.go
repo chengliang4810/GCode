@@ -194,7 +194,7 @@ func TestTheSettingsCardAppearsOnlyWhereTheServiceExists(t *testing.T) {
 			}
 			a.screen = screenSettings
 			tt := build(t, a)
-			_, found := tt.Access(a.t("Stay connected in the background"))
+			_, found := tt.AccessNamed(a.t("Stay connected in the background"))
 			if found != tc.native {
 				t.Fatalf("the standing connection row is there=%v, want %v", found, tc.native)
 			}
@@ -212,7 +212,7 @@ func TestTheSettingsCardOffersNotificationsWhenTheyAreOff(t *testing.T) {
 	a.keepalive.status, a.keepalive.known = f.status, true
 	a.screen = screenSettings
 	tt := build(t, a)
-	if _, found := tt.Access(a.t("Notifications are off") + ", " + a.t("Allow")); !found {
+	if _, found := tt.AccessNamed(a.t("Notifications are off") + ", " + a.t("Allow")); !found {
 		t.Fatal("the settings card does not offer to turn notifications on")
 	}
 	if a.keepaliveValue(a.t("Unrestricted"), a.t("Optimized")) != a.t("Optimized") {

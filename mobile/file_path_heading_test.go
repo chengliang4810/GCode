@@ -14,8 +14,7 @@ func TestFilePathHeadingKeepsDistinctTailsOnNarrowScreens(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			render := func(path string) *ui.Tester {
 				tt := ui.NewTester(func() {
-					// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-					filePathHeading(phoneTokens(), path)
+					filePathHeading(phoneTokens(ui.Current().Theme()), path)
 				}, 320, 120)
 				tt.SetDark(dark)
 				tt.Frame()

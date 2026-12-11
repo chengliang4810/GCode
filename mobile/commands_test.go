@@ -219,7 +219,7 @@ func TestSessionsScreenOffersANewConversationAtEveryShape(t *testing.T) {
 			a.link.phase = phaseLive
 			a.link.mirror.state = contracts.Snapshot{Sessions: []contracts.Session{{ID: "s1", Title: "Fix the build", UpdatedAt: time.Now()}}}
 			a.screen = screenSessions
-			tt := ui.NewTester(func() { a.view() }, size.w, size.h)
+			tt := ui.NewTester(func() { a.view() }, float32(size.w), float32(size.h))
 			tt.Frame()
 			homeNewMenuBox(t, tt, a)
 			if _, ok := tt.AccessByRole(ui.RoleButton, a.t("New project")); ok {

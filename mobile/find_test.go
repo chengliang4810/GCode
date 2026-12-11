@@ -40,7 +40,7 @@ func TestMobileConversationFindJumpsBeyondHistoryWindowAndKeepsDraft(t *testing.
 				contracts.Block{ID: "intervening-work", Kind: "reasoning", Text: "Other reasoning"},
 				contracts.Block{ID: "old-final", Kind: "text", Text: "Final reply in the old turn"})
 			messages[319].Blocks[0].Text = newest
-			tt := ui.NewTester(a.view, tc.width, tc.height)
+			tt := ui.NewTester(a.view, float32(tc.width), float32(tc.height))
 			tt.SetDark(tc.dark)
 			tt.Frame()
 			if !tt.HasText(newest) || tt.HasText(oldest) {
@@ -68,7 +68,7 @@ func TestMobileConversationFindJumpsBeyondHistoryWindowAndKeepsDraft(t *testing.
 			checkFindStatus(t, tt, a.t("%d matches", 2))
 			findButtonTap(t, tt, a.t("Next match"))
 			checkFindStatus(t, tt, a.t("%d of %d matches", 1, 2))
-			if match, ok := tt.Access(oldest); !ok || match.Offscreen {
+			if match, ok := tt.AccessNamed(oldest); !ok || match.Offscreen {
 				t.Fatalf("matched continuation did not scroll into view: %v", tt.Texts())
 			}
 			if got := a.link.history.first[a.openSession]; got != messages[1].ID {
@@ -76,7 +76,7 @@ func TestMobileConversationFindJumpsBeyondHistoryWindowAndKeepsDraft(t *testing.
 			}
 			findButtonTap(t, tt, a.t("Previous match"))
 			checkFindStatus(t, tt, a.t("%d of %d matches", 2, 2))
-			if _, ok := tt.Access(newest); !ok {
+			if _, ok := tt.AccessNamed(newest); !ok {
 				t.Fatalf("newest result did not scroll into view: %v", tt.Texts())
 			}
 			findButtonTap(t, tt, a.t("Next match"))
@@ -120,7 +120,7 @@ func TestMobileConversationFindWaitsForHistoryAndRefreshesOnStream(t *testing.T)
 	checkFindStatus(t, tt, a.t("%d matches", 1))
 	tt.Key(0, ui.KeyEnter)
 	checkFindStatus(t, tt, a.t("%d of %d matches", 1, 1))
-	if match, ok := tt.Access("live needle"); !ok || match.Offscreen {
+	if match, ok := tt.AccessNamed("live needle"); !ok || match.Offscreen {
 		t.Fatalf("live match is outside the viewport: %v", tt.Texts())
 	}
 	tt.Key(0, ui.KeyEscape)
@@ -153,6 +153,6 @@ func findButtonTap(t *testing.T, tt *ui.Tester, name string) {
 		t.Fatalf("find button %q is not tappable: %+v", name, button)
 	}
 	x, y := button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2
-	tt.FingerDown(x, y)
-	tt.FingerUp(x, y)
+	tt.FingerDown(ui.Point{X: x, Y: y})
+	tt.FingerUp(ui.Point{X: x, Y: y})
 }

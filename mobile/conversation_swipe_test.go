@@ -19,13 +19,13 @@ func TestConversationSwipe(t *testing.T) {
 			{ID: "newer", ProjectID: "work", UpdatedAt: time.Unix(2, 0)},
 		}
 		a.conversationNavigation("newer").draftSignal().Set("unfinished")
-		tt := ui.NewTester(a.view, width, 800)
+		tt := ui.NewTester(a.view, float32(width), 800)
 		x := float32(width - 60)
 		drag := func(fromX, fromY, toX, toY float32) {
-			tt.FingerDown(fromX, fromY)
-			tt.FingerMove((fromX+toX)/2, (fromY+toY)/2)
-			tt.FingerMove(toX, toY)
-			tt.FingerUp(toX, toY)
+			tt.FingerDown(ui.Point{X: fromX, Y: fromY})
+			tt.FingerMove(ui.Point{X: (fromX + toX) / 2, Y: (fromY + toY) / 2})
+			tt.FingerMove(ui.Point{X: toX, Y: toY})
+			tt.FingerUp(ui.Point{X: toX, Y: toY})
 			tt.Advance(time.Second)
 		}
 		drag(x, 400, x, 250)
@@ -36,17 +36,17 @@ func TestConversationSwipe(t *testing.T) {
 		if a.openSession != "newer" {
 			t.Fatal("swipe below the threshold switched conversations")
 		}
-		tt.FingerDown(x, 300)
-		tt.FingerMove(x-140, 300)
-		tt.FingerMove(x-40, 300)
-		tt.FingerUp(x-40, 300)
+		tt.FingerDown(ui.Point{X: x, Y: 300})
+		tt.FingerMove(ui.Point{X: x - 140, Y: 300})
+		tt.FingerMove(ui.Point{X: x - 40, Y: 300})
+		tt.FingerUp(ui.Point{X: x - 40, Y: 300})
 		tt.Advance(time.Second)
 		if a.openSession != "newer" {
 			t.Fatal("swipe that returned below the threshold switched conversations")
 		}
-		tt.FingerDown(x, 300)
-		tt.FingerMove(x-80, 300)
-		tt.FingerMove(x-140, 300)
+		tt.FingerDown(ui.Point{X: x, Y: 300})
+		tt.FingerMove(ui.Point{X: x - 80, Y: 300})
+		tt.FingerMove(ui.Point{X: x - 140, Y: 300})
 		tt.FingerCancel()
 		tt.Advance(time.Second)
 		if a.openSession != "newer" || a.drafting {

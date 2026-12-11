@@ -45,7 +45,7 @@ func TestTranscriptActivityIndicatorAnimatesWithoutRelayout(t *testing.T) {
 			tt := ui.NewTesterWith(func() {
 				builds++
 				a.view()
-			}, tc.width, 800, ui.TesterOptions{
+			}, float32(tc.width), 800, ui.TesterOptions{
 				Now: start, Dark: tc.dark, Preferences: ui.Preferences{ReduceMotion: tc.reduce},
 			})
 			label := a.t("Activity status") + ": " + caption
