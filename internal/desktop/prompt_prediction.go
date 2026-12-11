@@ -106,7 +106,7 @@ func (a *App) predictionBubbles(p composerSurfaceProps) {
 			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
 			// TODO(mygo 1.0): .MaxWidth(max(120, p.widthHint-16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			textButton(suggestion).Key(fmt.Sprintf("prompt-suggestion:%d", i)).Style(s.AlignSelf(s.Start), s.MaxWidth(max(120, p.widthHint-16))).
-				Tooltip(tr("Send this suggestion")).Disabled(p.sendBlockReason != "" || p.sending).OnClick(func() {
+				Tooltip(tr("Send this suggestion")).Disabled(func() bool { return p.sending || p.sendBlockReason != nil && p.sendBlockReason() != "" }).OnClick(func() {
 				draft := *p.draft
 				if p.onSend(suggestion) {
 					*p.draft = draft

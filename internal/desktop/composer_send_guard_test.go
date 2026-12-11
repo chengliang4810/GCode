@@ -113,6 +113,7 @@ func TestSendGuardEnterKeepsDraftAndShowsHint(t *testing.T) {
 		t.Fatalf("a blocked Enter explained nothing: %v", tt.Texts())
 	}
 	a.modelID = model
+	a.modelChanged()
 	tt.Frame()
 	if tt.HasText("Choose a model before sending.") {
 		t.Fatal("the hint outlived the condition it reported")

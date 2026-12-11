@@ -347,6 +347,7 @@ func (a *App) selectedModel() contracts.Model {
 }
 func (a *App) modelChanged() {
 	a.normalizeReasoning()
+	a.refreshStagedComposer()
 	if model := a.selectedModel(); model.ID != "" {
 		if a.state.Settings.ModelPicker.Selections == nil {
 			a.state.Settings.ModelPicker.Selections = make(map[string]contracts.ModelSelection)

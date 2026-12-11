@@ -56,7 +56,7 @@ type promptEditor struct {
 	// blockedReason is the inline reason the send key last met. It holds only
 	// while the composer still reports that reason, so fixing the condition
 	// clears it on the next snapshot without a timer or a toast.
-	blockedReason   string
+	blockedReason   *ui.Signal[string]
 	teamChoiceScope string
 }
 
@@ -357,6 +357,7 @@ func (a *App) preparePromptEditor(p composerSurfaceProps) *promptEditor {
 	}
 	if s.menuRevision == nil {
 		s.menuRevision = ui.NewSignal(uint64(0))
+		s.blockedReason = ui.NewSignal("")
 	}
 	if s.raw != *p.draft || s.doc == nil {
 		a.syncPrompt(s, *p.draft)
@@ -468,12 +469,14 @@ func (a *App) promptKey(p composerSurfaceProps, s *promptEditor, key ui.Key, mod
 		s.raw = promptCanonical(s.doc.Text())
 		*p.draft = s.raw
 		if p.onSend(s.raw) {
-			s.blockedReason = ""
+			s.blockedReason.Set("")
 			a.syncPrompt(s, *p.draft)
 		} else {
 			// The send path refused: keep the draft and say why instead of
 			// leaving the key silent.
-			s.blockedReason = p.sendBlockReason
+			if p.sendBlockReason != nil {
+				s.blockedReason.Set(p.sendBlockReason())
+			}
 		}
 		return true
 	}
@@ -487,16 +490,6 @@ func modEnterAccepted(mods ui.Modifiers, goos string) bool {
 		return mods == ui.Super
 	}
 	return mods == ui.Ctrl
-}
-
-// sendBlockedHint is the reason to show under the composer, if any. The frame
-// that finds the reason gone drops it, so a correction hides it by itself.
-func (a *App) sendBlockedHint(s *promptEditor, reason string) string {
-	if reason != "" && s.blockedReason == reason {
-		return reason
-	}
-	s.blockedReason = ""
-	return ""
 }
 
 func (a *App) promptPanel(anchor ui.Element, p composerSurfaceProps, s *promptEditor, focusInput func()) {

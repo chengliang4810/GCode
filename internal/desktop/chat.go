@@ -333,11 +333,13 @@ func (a *App) composerView(hero func() bool, frame func() composerDockFrame) {
 			running := a.currentSession().Status == contracts.Working
 			// One source for the button, the key and the inline hint: the
 			// reason the send path itself would refuse this draft.
-			reason := a.sendBlockReason()
-			action := func(hasText bool) (composerSendMode, bool) {
+			reason := func() string {
 				a.stagedComposerUpdates().Get()
 				a.transcriptUpdates().Get()
-				canSend := a.sendBlockReason() == "" && (hasText || len(a.attachments)+len(a.annotations) > 0)
+				return a.sendBlockReason()
+			}
+			action := func(hasText bool) (composerSendMode, bool) {
+				canSend := reason() == "" && (hasText || len(a.attachments)+len(a.annotations) > 0)
 				return composerMode(a.currentSession().Status == contracts.Working, canSend, a.activeTurnSendPreference().Get()), canSend
 			}
 			a.composerAttachedPanels(a.currentSession(), "main")
@@ -386,12 +388,15 @@ func (a *App) composerView(hero func() bool, frame func() composerDockFrame) {
 				onMention:   func(file workbench.FileDrag) { a.draft += " @" + file.Path },
 			})
 			// The blocked send says why under the pill and above the footer.
-			// It collapses again the frame the reason is gone.
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if hint := a.sendBlockedHint(&a.prompt, reason); hint != "" {
-				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(tr(hint)).Key("composer-send-hint").Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted), s.Margin(6, 2, 0, 14), s.SingleLine(true))
-			}
+			blocked := a.prompt.blockedReason
+			ui.Watch(reason, func(current, _ string) {
+				if current != blocked.Peek() {
+					blocked.Set("")
+				}
+			})
+			ui.Show(func() bool { return blocked.Get() != "" }, func() {
+				ui.Text(func() string { return tr(blocked.Get()) }).Key("composer-send-hint").Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted), s.Margin(6, 2, 0, 14), s.SingleLine(true))
+			})
 			ui.Box().Style(s.Height(8), s.NoShrink(true))
 			ui.Row().Key("composer-footer").Style(s.Width(s.Fill), s.Height(composerFooterHeight), s.Margin(0, 0, -8, 0), s.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center)).Children(func() { a.composerFooterGit() })

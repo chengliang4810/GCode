@@ -52,7 +52,7 @@ type composerSurfaceProps struct {
 	running, autofocus                            bool
 	// sendBlockReason is the i18n key for why a send cannot go through this
 	// frame; empty when the composer can send or has nothing to say.
-	sendBlockReason string
+	sendBlockReason func() string
 	hero            func() bool
 	editing         bool
 	// handoff carries the blank-canvas route the composer is leaving while
