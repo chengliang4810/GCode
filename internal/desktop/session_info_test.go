@@ -258,7 +258,7 @@ func TestSessionInfoBelowPageOverlays(t *testing.T) {
 					a.chatWidth = float32(width)
 					a.expanded["session-info-user"], a.expanded["session-info"] = true, true
 					table := parsedTranscriptTable(t, "| A | B |\n|---|---|\n| value | data |")
-					state := transcriptTableState{opened: true}
+					state := transcriptTableState{opened: ui.NewSignal(true)}
 					show := false
 					tt := ui.NewTester(func() {
 						c := ui.Current()

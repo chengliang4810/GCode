@@ -22,11 +22,16 @@ func StepSliderSignal(position *ui.Signal[float64], lo, hi, step float64) ui.Ele
 // HorizontalScrollbar gives native keyboard, focus, range and drag
 // semantics to the table's floating scrollbar.
 func HorizontalScrollbar(value *float64, maximum, viewport float32) ui.Element {
+	position := ui.NewSignal(*value)
+	return HorizontalScrollbarSignal(position, maximum, viewport).OnChange(func() { *value = position.Peek() })
+}
+
+// HorizontalScrollbarSignal binds the scrollbar to a reactive scroll offset.
+func HorizontalScrollbarSignal(position *ui.Signal[float64], maximum, viewport float32) ui.Element {
 	s := design.Controls()
 	thumb := max(s.ScrollbarMinThumb, viewport*viewport/max(float32(1), viewport+maximum))
-	position := ui.NewSignal(*value)
 	bar := ui.SliderBase(position, 0, float64(max(float32(1), maximum)), ui.SliderOptions{Step: 1}).
-		Style(style.Height(s.ScrollbarHeight), style.Padding(0, thumb/2)).FocusRing(false).OnChange(func() { *value = position.Peek() })
+		Style(style.Height(s.ScrollbarHeight), style.Padding(0, thumb/2)).FocusRing(false)
 	offset := func(r ui.Rect) float32 {
 		fraction := float32(position.Peek()) / max(float32(1), maximum)
 		return r.X + max(float32(0), r.W-thumb)*min(float32(1), max(float32(0), fraction))
