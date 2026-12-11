@@ -771,7 +771,6 @@ func (a *composerController) modelListCards(budget, providerWidth, modelWidth fl
 		a.transcriptUpdates().Get()
 		return a.modelRows()
 	}
-	rows := readRows()
 	providerCount := 0
 	for _, provider := range a.pickerProviders() {
 		if a.modelProviderOffered(provider) {
@@ -784,20 +783,19 @@ func (a *composerController) modelListCards(budget, providerWidth, modelWidth fl
 	if a.picker != nil {
 		leftHeight = min(float32(providerCount+len(a.picker.choices))*(supplierHeight+2)+20, budget)
 	}
-	searchHeight := float32(0)
-	if a.modelSearchVisible() {
-		searchHeight = 40
-	}
-	optionHeight := float32(0)
-	if a.hasModelOptions() {
-		optionHeight = 120
-	}
-	// One list row is a 32px row plus the list's 2px gap; the estimate rounds
-	// that up onto the 4px geometry grid, so a full list is never budgeted
-	// shorter than it draws.
-	height := min(float32(max(1, min(7, len(rows))))*36+8+searchHeight+optionHeight, budget)
-	if a.picker == nil && a.modelCatalogReplacesList() {
-		height = min(float32(180), budget)
+	height := func() float32 {
+		rows := readRows()
+		total := float32(max(1, min(7, len(rows))))*36 + 8
+		if a.modelSearchVisible() {
+			total += 40
+		}
+		if a.hasModelOptions() {
+			total += 120
+		}
+		if a.picker == nil && a.modelCatalogReplacesList() {
+			total = 180
+		}
+		return min(total, budget)
 	}
 	// A card is an overlay surface: the wrapper casts the overlay shadow and
 	// clips nothing, the card inside it keeps the rounding, the padding and the
@@ -867,28 +865,40 @@ func (a *composerController) modelListCards(budget, providerWidth, modelWidth fl
 	}
 	models := func() {
 		modelCard, surface := card("model-list-menu")
-		modelCard.Style(s.Width(modelWidth), s.Height(height), s.Shrink(0), s.Dynamic(func() s.Attr {
-			revision.Get()
-			providerScroll.Y()
-			id := a.modelProvider
-			if id == "" {
-				id = providerID
-			}
-			if providerCard.Valid() && providerRows[id].Valid() {
-				top := providerRows[id].Bounds().Y - providerCard.Bounds().Y - 4
-				return s.Margin(min(max(0, top), max(0, leftHeight-height)), 0, 0, 0)
-			}
-			return s.Margin(0)
-		}))
+		modelX := providerWidth + modelPickerGap
+		if modelsOnLeft {
+			modelX = 0
+		}
+		if a.modelCatalogReplacesList() {
+			modelCard.Style(s.Width(modelWidth), s.Height(height))
+		} else {
+			modelCard.Style(s.Position(s.Absolute), s.Left(modelX), s.Width(modelWidth), s.Height(height), s.Top(func() float32 {
+				revision.Get()
+				providerScroll.Y()
+				id := a.modelProvider
+				if id == "" {
+					id = providerID
+				}
+				limit := leftHeight - height()
+				if limit < 0 && a.picker == nil {
+					return limit
+				}
+				if providerCard.Valid() && providerRows[id].Valid() {
+					top := providerRows[id].Bounds().Y - providerCard.Bounds().Y - 4
+					return min(max(0, top), max(0, limit))
+				}
+				return 0
+			}))
+		}
 		surface.Children(func() {
-			if a.picker == nil && a.modelCatalogState(max(float32(0), height-10)) {
+			if a.picker == nil && a.modelCatalogState(max(float32(0), height()-10)) {
 				return
 			}
 			if a.hasModelOptions() {
 				defer func() {
 					// TODO(mygo 1.0): .MaxHeight(min(float32(120), height*.4)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					// TODO(mygo 1.0): .BorderColor(palette.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.ScrollView().Style(s.NoShrink(true), s.Width(s.Fill), s.MaxHeight(min(float32(120), height*.4)), s.BorderColor(palette.Border), s.BorderWidth(1, 0, 0, 0)).Children(func() { a.modelOptionsPanel() })
+					ui.ScrollView().Style(s.NoShrink(true), s.Width(s.Fill), s.MaxHeight(func() float32 { return min(120, height()*.4) }), s.BorderColor(palette.Border), s.BorderWidth(1, 0, 0, 0)).Children(func() { a.modelOptionsPanel() })
 				}()
 			}
 			searchVisible := func() bool { revision.Get(); return a.modelSearchVisible() }
@@ -958,19 +968,27 @@ func (a *composerController) modelListCards(budget, providerWidth, modelWidth fl
 			list.OnShortcut(0, ui.KeyEnter, func() { a.activateModelRow(a.modelRows(), a.modelCursor) })
 		})
 	}
-	// TODO(mygo 1.0): .Height(leftHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Style(s.Width(s.Fill), s.Gap(modelPickerGap), s.Align(s.Start)).Children(func() {
-		showModels := func() bool {
+	if a.modelCatalogReplacesList() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(modelPickerGap), s.Align(s.Start)).Children(func() {
+			if modelsOnLeft {
+				models()
+				providers()
+			} else {
+				providers()
+				models()
+			}
+		})
+		return
+	}
+	ui.Row().Style(s.Width(s.Fill), s.Height(leftHeight)).Children(func() {
+		providers()
+		if modelsOnLeft {
+			providerCard.Style(s.Margin(0, 0, 0, modelWidth+modelPickerGap))
+		}
+		ui.Show(func() bool {
 			revision.Get()
 			return a.picker == nil || a.modelProvider != "" || providerID != ""
-		}
-		if modelsOnLeft {
-			ui.Show(showModels, models)
-		}
-		providers()
-		if !modelsOnLeft {
-			ui.Show(showModels, models)
-		}
+		}, models)
 	})
 }
 
