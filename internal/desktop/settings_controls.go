@@ -3,7 +3,6 @@ package desktop
 import (
 	"fmt"
 	"strings"
-	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -14,7 +13,6 @@ import (
 	"gcode/internal/designsystem"
 	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/shader"
 )
 
 func textButton(label string) ui.Element {
@@ -144,36 +142,36 @@ func controlTodoRow(status string) ui.Element {
 	return row
 }
 
-// The native effect fades the actual subtree pixels, preserving transparent
-// surfaces, hit testing and accessibility. A background gradient cannot do so.
-var scrollFadeShader = sync.OnceValue(func() *shader.Shader {
-	return shader.MustCompile(`package main
-var Bands vec2
-func ColorEffect(pos vec2, color vec4) vec4 {
- alpha:=float(1)
- if Bands.x>0 { alpha*=clamp(pos.y/Bands.x,0,1) }
- if Bands.y>0 { alpha*=clamp((rectSize().y-pos.y)/Bands.y,0,1) }
- return color*alpha
-}`)
-})
-
-// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
-type scrollEdgeFade struct {
-	scroll *ui.ScrollState
-	band   float32
-}
-
-func (scrollEdgeFade) EffectMargin() ui.Point { return ui.Point{} }
-
-func (f scrollEdgeFade) PaintEffect(p *ui.Painter, box ui.Rect, content *ui.Bitmap, inset ui.Point) {
-	bands := [2]float32{min(max(f.scroll.Y(), 0), f.band), min(max(f.scroll.MaxY()-f.scroll.Y(), 0), f.band)}
-	scrollFadeShader().Effect(shader.Options{Uniforms: map[string]any{"Bands": bands}}).PaintEffect(p, box, content, inset)
-}
-
-// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 func controlTodoScroll(scroll *ui.ScrollState, maxHeight float32) ui.Element {
-	return ui.ScrollView().TrackScroll(scroll).Style(mygostyle.Width(mygostyle.Fill), mygostyle.MaxHeight(maxHeight)).
-		Effect(scrollEdgeFade{scroll: scroll, band: design.AttachedPanels().FadeBand})
+	viewport := ui.ScrollView().TrackScroll(scroll).Style(mygostyle.Width(mygostyle.Fill), mygostyle.MaxHeight(maxHeight))
+	size := viewport.Size()
+	ui.Watch(func() [2]float32 {
+		height := size.Get().Height
+		if height <= 0 {
+			return [2]float32{}
+		}
+		band := min(design.AttachedPanels().FadeBand, height/2)
+		y := scroll.Y()
+		return [2]float32{min(max(y, 0), band) / height, min(max(scroll.MaxY()-y, 0), band) / height}
+	}, func(edges, _ [2]float32) {
+		if edges == [2]float32{} {
+			viewport.Mask()
+			return
+		}
+		opaque, clear := mygostyle.RGB(0, 0, 0), mygostyle.Transparent
+		top, bottom := opaque, opaque
+		if edges[0] > 0 {
+			top = clear
+		}
+		if edges[1] > 0 {
+			bottom = clear
+		}
+		viewport.Mask(ui.Mask{Image: ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
+			{Color: top, At: 0}, {Color: opaque, At: edges[0]},
+			{Color: opaque, At: 1 - edges[1]}, {Color: bottom, At: 1},
+		}}})
+	})
+	return viewport
 }
 
 func controlTodoGlyph(status string, live, animate bool, colors [3]mygostyle.Color) {
