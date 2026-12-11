@@ -34,17 +34,18 @@ const (
 )
 
 type phoneUI struct {
-	panelOpen     *ui.Signal[bool]
-	panel         *ui.Signal[phonePanel]
-	deviceID      string
-	name          string
-	locale        string
-	prefs         phonePreferences
-	prefsMu       sync.Mutex
-	prefsRev      atomic.Uint64
-	pairingNotice string
-	updates       phoneUpdateUI
-	models        *modelManagement
+	panelOpen       *ui.Signal[bool]
+	panel           *ui.Signal[phonePanel]
+	deviceID        string
+	name            string
+	locale          string
+	prefs           phonePreferences
+	prefsMu         sync.Mutex
+	prefsRev        atomic.Uint64
+	pairingNotice   string
+	pairingRevision *ui.Signal[uint64]
+	updates         phoneUpdateUI
+	models          *modelManagement
 }
 
 type phonePreferences struct {
@@ -193,6 +194,19 @@ func (a *app) showPanel(panel phonePanel) {
 	a.repaint()
 }
 
+func (a *app) pairingUpdates() *ui.Signal[uint64] {
+	if a.phone.pairingRevision == nil {
+		a.phone.pairingRevision = ui.NewSignal(uint64(0))
+	}
+	return a.phone.pairingRevision
+}
+
+func (a *app) refreshPairing() {
+	if revision := a.phone.pairingRevision; revision != nil {
+		revision.Update(func(n uint64) uint64 { return n + 1 })
+	}
+}
+
 func (a *app) startPairing() {
 	if a.busy {
 		return
@@ -200,6 +214,7 @@ func (a *app) startPairing() {
 	a.host, a.code, a.relayPassword = "", "", ""
 	a.inviteAddress, a.inviteName = "", ""
 	a.showPanel(panelPair)
+	a.refreshPairing()
 }
 
 func (a *app) closePairingPanel() {

@@ -411,6 +411,7 @@ func (a *app) connect() {
 	if a.busy {
 		return
 	}
+	defer a.refreshPairing()
 	a.phone.pairingNotice = ""
 	address := strings.TrimSpace(a.host)
 	target, err := parseTarget(address)
@@ -438,6 +439,7 @@ func (a *app) connect() {
 		}
 	}
 	a.busy = true
+	a.refreshPairing()
 	a.repaint()
 	l := newLink()
 	a.deviceWork(func() {
@@ -603,6 +605,7 @@ func (a *app) replaceLink(address string, l *link) {
 func (a *app) finishDeviceAction() {
 	a.home.jump = homeTarget{}
 	a.busy = false
+	a.refreshPairing()
 	a.syncNotificationLinks()
 	a.syncKeepalive()
 	a.applyPendingConnect()

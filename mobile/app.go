@@ -274,6 +274,7 @@ func (a *app) applyPendingConnect() {
 	a.screen = screenSessions
 	a.inviteAddress, a.inviteName = link.Host, link.Name
 	a.showPanel(panelPair)
+	a.refreshPairing()
 }
 
 // open shows one conversation and points the subscription at it: the host sends

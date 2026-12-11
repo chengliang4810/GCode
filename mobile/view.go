@@ -120,7 +120,12 @@ func (a *app) navBar(k tokens) {
 // card because they are one decision; a card for each would put the button a
 // scroll away from the field it submits.
 func (a *app) connectionCard(k tokens) {
+	ui.DynamicOn(a.pairingUpdates().Get, func(uint64) { a.pairingForm(k) })
+}
+
+func (a *app) pairingForm(k tokens) {
 	c := ui.Current()
+	host := ui.NewSignal(a.host)
 	card(k, func() {
 		var progress statusIndicator
 		if a.busy {
@@ -128,9 +133,9 @@ func (a *app) connectionCard(k tokens) {
 		}
 		// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 		cardRow(k, cardRowOptions{Glyph: icon("laptop"), Label: a.t("Connect to another device"), Status: progress})
-		if a.inviteName != "" && strings.TrimSpace(a.host) == a.inviteAddress {
+		ui.Show(func() bool { return a.inviteName != "" && strings.TrimSpace(host.Get()) == a.inviteAddress }, func() {
 			cardNote(k, a.inviteName, k.Muted)
-		}
+		})
 		cardDivider(k)
 		if a.scanPairingCode != nil {
 			// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
@@ -146,19 +151,22 @@ func (a *app) connectionCard(k tokens) {
 			OnClick: func() { a.prefillPairingLink(c.Clipboard().Text()) },
 		})
 		cardDivider(k)
-		cardField(k, a.t("Device address"),
+		cardFieldSignal(k, a.t("Device address"),
 			a.t("Scan or paste an invitation to fill in the device address."),
-			&a.host, "")
+			host, "", false, func() { a.host = host.Peek() })
 		cardDivider(k)
 		cardField(k, a.t("Pairing code"),
 			a.t("Use the pairing code from the device you want to connect to."),
 			&a.code, "")
 		cardDivider(k)
-		if target, err := parseTarget(a.host); err == nil && target.relay {
+		ui.Show(func() bool {
+			target, err := parseTarget(host.Get())
+			return err == nil && target.relay
+		}, func() {
 			// TODO(mygo 1.0): cardPassword no longer takes a context: give the key to the element it makes with .Key
 			cardPassword(k, a.t("Relay password (optional)"), &a.relayPassword)
 			cardDivider(k)
-		}
+		})
 		// TODO(mygo 1.0): .Padding(k.Gap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Column().Style(s.Padding(k.Gap, 0, k.Gap, 0)).Children(func() {
 			primaryRow(k, actionOptions{Label: a.t("Connect"), Glyph: icon("remote-server"), Disabled: a.busy || a.scanningPairingCode, OnClick: a.connect})

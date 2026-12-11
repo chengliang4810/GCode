@@ -13,6 +13,7 @@ func (a *app) prefillPairingLink(text string) {
 	if a.busy {
 		return
 	}
+	defer a.refreshPairing()
 	link, ok := contracts.ParseConnectLink(strings.TrimSpace(text))
 	if !ok {
 		a.phone.pairingNotice = a.t("Copy a GCode pairing link first.")
