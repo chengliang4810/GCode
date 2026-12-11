@@ -68,6 +68,8 @@ func TestTranscriptTableVirtualRowsKeepHeightAndSelection(t *testing.T) {
 	}
 	for _, y := range []float32{12000, 25000, 5000, 0} {
 		scroll.ScrollTo(scroll.X(), y)
+		// Layout updates the table bounds before its visible rows are rebuilt.
+		tt.Frame()
 		tt.Frame()
 		if rows.built > 30 || math.Abs(float64(scroll.MaxY()-height)) > 1 {
 			t.Fatalf("jump %v built=%d height=%v want=%v", y, rows.built, scroll.MaxY(), height)
@@ -79,6 +81,7 @@ func TestTranscriptTableVirtualRowsKeepHeightAndSelection(t *testing.T) {
 	}
 	scroll.ScrollTo(scroll.X(), 20000)
 	tt.Frame()
+	tt.Frame()
 	if tt.HasText("Row 0001") {
 		t.Fatal("selected row remained built")
 	}
@@ -87,6 +90,7 @@ func TestTranscriptTableVirtualRowsKeepHeightAndSelection(t *testing.T) {
 		t.Fatalf("selection changed after culling: %q -> %q", selection, got)
 	}
 	scroll.ScrollTo(scroll.X(), 0)
+	tt.Frame()
 	tt.Frame()
 	if !tt.HasText("Row 0001") {
 		t.Fatal("old rows did not return")
@@ -126,6 +130,7 @@ func TestTranscriptTableVirtualRowsInsideListJump(t *testing.T) {
 	tt.Frame()
 	list.ScrollToEnd()
 	tt.Frame()
+	tt.Frame()
 	if !tt.HasText("Row 0999") {
 		t.Fatalf("list end jump omitted final row: first=%d last=%d built=%d", rows.first, rows.last, rows.built)
 	}
@@ -134,6 +139,7 @@ func TestTranscriptTableVirtualRowsInsideListJump(t *testing.T) {
 		t.Fatalf("list stayed full after jump: %d", rows.built)
 	}
 	list.ScrollTo(0, style.Start)
+	tt.Frame()
 	tt.Frame()
 	if !tt.HasText("Row 0000") {
 		t.Fatal("list start jump omitted first row")
