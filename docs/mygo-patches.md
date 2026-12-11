@@ -24,6 +24,9 @@ Windows Android 构建使用上游自带的 Gradle 包装器。
 Android ABI 筛选直接使用上游 `android.abis`（[#2250](https://github.com/egoist/mygo/pull/2250)）。
 Windows UIA 服务端提供者的标志已由上游修复（[#1007](https://github.com/egoist/mygo/pull/1007)）。
 平台补丁保留 GCode 的 COM 回归测试。
+Android 旋转黑屏与上游 [#2221](https://github.com/egoist/mygo/pull/2221)
+是同一类缓冲区丢帧问题。新版已有更换 EGL 表面并等待首帧的实现。
+需用去掉本地补帧的构建，在原先能复现问题的设备上验证往返旋转后再删除该补丁段。
 
 旧的原生 UI 补丁保存在 `a484a45a`。标签页提示的 Windows 专用字形定位
 已按确认移除。截断提示、点状下划线、链接字重和列表文本选择可采用
