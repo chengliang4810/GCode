@@ -78,8 +78,12 @@ func TestPluginSourceAddRejectsMultipleAndRemoteFileDrops(t *testing.T) {
 		!tt.HasText("Add one marketplace at a time.") || app.capabilityUI.plugins.source.Source != "" {
 		t.Fatal("multiple drops were silently accepted")
 	}
-	app.state.Runtime.Remote = true
+	snapshot := contracts.CloneSnapshot(app.state)
+	snapshot.Revision++
+	snapshot.Runtime.Remote = true
+	app.apply(snapshot)
 	tt.Frame()
+	input, _ = tt.Find("Marketplace source")
 	if tt.DropFiles(ui.Point{X: input.X + 10, Y: input.Y + 10}, "/client-only") {
 		t.Fatal("remote market accepted a client filesystem drop")
 	}

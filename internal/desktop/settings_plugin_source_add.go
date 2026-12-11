@@ -68,11 +68,17 @@ func (a *App) syncPluginSourceOperation() {
 }
 
 func (a *App) pluginSourceAddForm() {
+	ui.DynamicOn(func() bool {
+		a.transcriptUpdates().Get()
+		return a.state.Runtime != nil && a.state.Runtime.Remote
+	}, a.pluginSourceAddFields)
+}
+
+func (a *App) pluginSourceAddFields(remote bool) {
 	s := &a.capabilityUI.plugins
 	source := ui.NewSignal(s.source.Source)
 	busy := func() bool { s.sourceRevision.Get(); return s.sourcePending != "" }
 	ui.Watch(s.sourceRevision.Get, func(_, _ uint64) { source.Set(s.source.Source) })
-	remote := a.state.Runtime != nil && a.state.Runtime.Remote
 	drop := ui.Column().Key("plugin-source-drop").Style(style.Width(style.Fill), style.Gap(16)).
 		Label(tr("Marketplace source drop area")).Children(func() {
 		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
@@ -88,7 +94,7 @@ func (a *App) pluginSourceAddForm() {
 	})
 	if !remote {
 		drop.OnFileDrop(func(paths []string) {
-			if s.sourcePending != "" || len(paths) == 0 {
+			if s.sourcePending != "" || len(paths) == 0 || a.state.Runtime != nil && a.state.Runtime.Remote {
 				return
 			}
 			if len(paths) == 1 {
@@ -141,7 +147,8 @@ func (a *App) choosePluginMarketplaceDirectory() {
 		window.Update(func() {
 			current := &a.capabilityUI.plugins
 			if a.closed || !current.sourcesOpen || !current.sourceOpen || current.source.ID != "" ||
-				current.sourceEpoch != epoch || current.sourcePending != "" {
+				current.sourceEpoch != epoch || current.sourcePending != "" ||
+				a.state.Runtime != nil && a.state.Runtime.Remote {
 				return
 			}
 			if err != nil {
