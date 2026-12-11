@@ -178,8 +178,10 @@ func TestWorkspacePaneDragAndTakeoverLifecycle(t *testing.T) {
 	if a.rightWidth < 540 || a.rightWidth > 560 {
 		t.Fatalf("workspace drag did not persist: %g", a.rightWidth)
 	}
-	a.rightExpanded = true
-	tt.Frame()
+	if err := tt.Click("Expand workspace"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(2 * panelTweenBase)
 	if _, ok := tt.Find("Conversation pane"); ok {
 		t.Fatal("takeover retained conversation")
 	}
@@ -190,7 +192,7 @@ func TestWorkspacePaneDragAndTakeoverLifecycle(t *testing.T) {
 	}
 	captureWorkbenchAudit(t, tt, "takeover-1600-light")
 	a.workspace.CloseActive()
-	tt.Frame()
+	tt.Advance(2 * panelTweenBase)
 	if a.right || a.rightExpanded || !a.files {
 		t.Fatal("last surface close did not collapse only the tools host")
 	}
@@ -198,7 +200,7 @@ func TestWorkspacePaneDragAndTakeoverLifecycle(t *testing.T) {
 		t.Fatal("closing tools removed explorer")
 	}
 	a.workspace.OpenSurface("history")
-	tt.Frame()
+	tt.Advance(2 * panelTweenBase)
 	if !a.right || a.rightExpanded {
 		t.Fatal("reopening tools unexpectedly restored takeover")
 	}
