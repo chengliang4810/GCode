@@ -1041,28 +1041,26 @@ func (a *App) themeLibrary() {
 }
 func (a *App) notificationSettings() {
 	n := &a.state.Settings.Notifications
+	notifications := ui.NewSignal(n.Enabled)
+	sounds := ui.NewSignal(n.Sound)
 	sectionTitle(tr("Desktop"))
 	a.settingsCard(func() {
-		a.settingsRow("Desktop notifications", "", func() { a.settingsToggle("Desktop notifications", &n.Enabled) })
+		a.settingsRow("Desktop notifications", "", func() { a.settingsToggle("Desktop notifications", &n.Enabled, func() { notifications.Set(n.Enabled) }) })
 		line()
-		// TODO(mygo 1.0): .Opacity(notificationRowOpacity(n.Enabled)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Opacity(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		a.settingsRow("Only when in the background", "", func() {
 			on := !n.WhenFocused
 			a.settingsToggle("Only when in the background", &on, func() { n.WhenFocused = !on })
-		}).Disabled(!n.Enabled).Style(style.Opacity(notificationRowOpacity(n.Enabled)))
+		}).Disabled(func() bool { return !notifications.Get() }).Style(style.Opacity(func() float32 { return notificationRowOpacity(notifications.Get()) }))
 	})
 	sectionTitle(tr("Sounds"))
 	a.settingsCard(func() {
-		a.settingsRow("Session sounds", "", func() { a.settingsToggle("Session sounds", &n.Sound) })
+		a.settingsRow("Session sounds", "", func() { a.settingsToggle("Session sounds", &n.Sound, func() { sounds.Set(n.Sound) }) })
 		line()
-		// TODO(mygo 1.0): .Opacity(notificationRowOpacity(n.Sound)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Opacity(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		a.settingsRow("Task completed", "", func() { a.settingsToggle("Task completed", &n.Completion) }).Disabled(!n.Sound).Style(style.Opacity(notificationRowOpacity(n.Sound)))
+		a.settingsRow("Task completed", "", func() { a.settingsToggle("Task completed", &n.Completion) }).Disabled(func() bool { return !sounds.Get() }).Style(style.Opacity(func() float32 { return notificationRowOpacity(sounds.Get()) }))
 		line()
-		// TODO(mygo 1.0): .Opacity(notificationRowOpacity(n.Sound)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Opacity(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		a.settingsRow("Input required", "", func() { a.settingsToggle("Input required", &n.Questions) }).Disabled(!n.Sound).Style(style.Opacity(notificationRowOpacity(n.Sound)))
+		a.settingsRow("Input required", "", func() { a.settingsToggle("Input required", &n.Questions) }).Disabled(func() bool { return !sounds.Get() }).Style(style.Opacity(func() float32 { return notificationRowOpacity(sounds.Get()) }))
 		line()
-		// TODO(mygo 1.0): .Opacity(notificationRowOpacity(n.Sound)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Opacity(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		a.settingsRow("Errors and disconnections", "", func() { a.settingsToggle("Errors and disconnections", &n.Errors) }).Disabled(!n.Sound).Style(style.Opacity(notificationRowOpacity(n.Sound)))
+		a.settingsRow("Errors and disconnections", "", func() { a.settingsToggle("Errors and disconnections", &n.Errors) }).Disabled(func() bool { return !sounds.Get() }).Style(style.Opacity(func() float32 { return notificationRowOpacity(sounds.Get()) }))
 	})
 }
 
