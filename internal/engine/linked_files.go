@@ -143,12 +143,12 @@ func (e *Engine) ReadLinkedFile(ctx context.Context, request contracts.LinkedFil
 	if e.workspaceFileCredential(openedInfo) {
 		return result, errLinkedFileCredential
 	}
-	data, err := io.ReadAll(io.LimitReader(linkedContextReader{ctx: ctx, reader: handle}, limit+1))
+	data, err := readBoundedWorkspaceFile(ctx, handle, info.Size(), limit)
+	if errors.Is(err, errWorkspaceFileTooLarge) {
+		return result, fmt.Errorf("linked file exceeds %d MiB", limit>>20)
+	}
 	if err != nil {
 		return result, err
-	}
-	if int64(len(data)) > limit {
-		return result, fmt.Errorf("linked file exceeds %d MiB", limit>>20)
 	}
 	file := contracts.File{
 		ID: linkedFileID(dataRoot, request.SessionID, absolute), Path: filepath.ToSlash(absolute),
