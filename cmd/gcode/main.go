@@ -317,7 +317,7 @@ func main() {
 	defer finishClose()
 	if *headless {
 		app.OpenRoute(*route)
-		tester := ui.NewTester(app.View, *width, *height)
+		tester := ui.NewTester(app.View, float32(*width), float32(*height))
 		tester.SetLocale(i18n.Native(app.Snapshot().Settings.General.Language))
 		tester.SetScale(float32(*scale))
 		tester.Advance(time.Second)
