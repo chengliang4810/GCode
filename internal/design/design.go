@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -127,16 +128,16 @@ type Tokens struct {
 	ID, Name                                                          string
 	Dark                                                              bool
 	Frosted                                                           bool
-	Background, Shell, Raised, Card, Dialog, Overlay                  ui.Color
-	Text, Muted, Faint, Solid, OnSolid                                ui.Color
-	Accent, AccentStrong, AccentOn, Selection, Caret                  ui.Color
-	Border, BorderStrong, Hover, Active, Input, CodeWash              ui.Color
-	Danger, DangerMuted, Warning, WarningMuted, Success, SuccessMuted ui.Color
-	DiffAdd, DiffDelete                                               ui.Color
-	TerminalBackground, TerminalForeground, TerminalSelection         ui.Color
-	Glyph                                                             [3]ui.Color
-	ANSI                                                              [16]ui.Color
-	Syntax                                                            map[string]ui.Color
+	Background, Shell, Raised, Card, Dialog, Overlay                  s.Color
+	Text, Muted, Faint, Solid, OnSolid                                s.Color
+	Accent, AccentStrong, AccentOn, Selection, Caret                  s.Color
+	Border, BorderStrong, Hover, Active, Input, CodeWash              s.Color
+	Danger, DangerMuted, Warning, WarningMuted, Success, SuccessMuted s.Color
+	DiffAdd, DiffDelete                                               s.Color
+	TerminalBackground, TerminalForeground, TerminalSelection         s.Color
+	Glyph                                                             [3]s.Color
+	ANSI                                                              [16]s.Color
+	Syntax                                                            map[string]s.Color
 }
 
 // Palette resolves a variant id or family id, falling back to GCode in the requested appearance.
@@ -169,22 +170,22 @@ func Palette(themeID string, dark bool) Tokens {
 		panic("GCode palette is missing from the embedded registry")
 	}
 	v := chosen
-	c := func(role string) ui.Color { return ui.Hex(v.Colors[role]) }
+	c := func(role string) s.Color { return s.Hex(v.Colors[role]) }
 	t := Tokens{ID: v.ID, Name: v.Name, Dark: v.Appearance == "dark", Frosted: v.RecommendedSurfaceTreatment == "frosted",
 		Background: c("background"), Shell: c("shell"), Raised: c("raised"), Card: c("card"), Dialog: c("dialog"), Overlay: c("overlay"),
 		Text: c("text"), Muted: c("textMuted"), Faint: c("textFaint"), Solid: c("solid"), OnSolid: c("onSolid"),
-		Accent: ui.Hex(v.Accent.Primary), AccentStrong: ui.Hex(v.Accent.Strong), AccentOn: ui.Hex(v.Accent.On), Selection: ui.Hex(v.Accent.Selection), Caret: ui.Hex(v.Accent.Caret),
+		Accent: s.Hex(v.Accent.Primary), AccentStrong: s.Hex(v.Accent.Strong), AccentOn: s.Hex(v.Accent.On), Selection: s.Hex(v.Accent.Selection), Caret: s.Hex(v.Accent.Caret),
 		Border: c("border"), BorderStrong: c("borderStrong"), Hover: c("hover"), Active: c("active"), Input: c("input"), CodeWash: c("codeWash"),
 		Danger: c("danger"), DangerMuted: c("dangerMuted"), Warning: c("warning"), WarningMuted: c("warningMuted"), Success: c("success"), SuccessMuted: c("successMuted"), DiffAdd: c("diffAdd"), DiffDelete: c("diffDelete"),
-		TerminalBackground: ui.Hex(v.Terminal.Background), TerminalForeground: ui.Hex(v.Terminal.Foreground), TerminalSelection: ui.Hex(v.Terminal.Selection), Syntax: make(map[string]ui.Color)}
+		TerminalBackground: s.Hex(v.Terminal.Background), TerminalForeground: s.Hex(v.Terminal.Foreground), TerminalSelection: s.Hex(v.Terminal.Selection), Syntax: make(map[string]s.Color)}
 	for i, color := range v.Terminal.ANSI {
-		t.ANSI[i] = ui.Hex(color)
+		t.ANSI[i] = s.Hex(color)
 	}
 	for i, color := range v.Accent.Glyph {
-		t.Glyph[i] = ui.Hex(color)
+		t.Glyph[i] = s.Hex(color)
 	}
 	for name, color := range v.Syntax {
-		t.Syntax[name] = ui.Hex(color)
+		t.Syntax[name] = s.Hex(color)
 	}
 	return t
 }

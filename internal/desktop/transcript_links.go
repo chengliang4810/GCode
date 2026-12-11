@@ -10,6 +10,7 @@ import (
 	"gcode/internal/linktarget"
 	"gcode/internal/linkui"
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
@@ -34,8 +35,8 @@ func (a *App) showLinkError(err error) {
 // transcript. Rows are separate list items, so one message cannot carry a
 // scope of its own while its blocks are rows: the list holds one scope, and a
 // selection crosses its blocks the way the reference's surface does.
-func (a *App) transcriptScope(c *ui.Context, pane string, build func()) {
-	root := ui.Column(c.Key("transcript-scope:" + pane)).FillWidth().Grow(1).Selectable()
+func (a *App) transcriptScope(pane string, build func()) {
+	root := ui.Column().Key("transcript-scope:"+pane).Style(s.Width(s.Fill), s.Grow(1)).Selectable()
 	selection := linkui.BeginSelection(root)
 	if a.transcriptSelections == nil {
 		a.transcriptSelections = map[string]*linkui.Selection{}
@@ -45,12 +46,13 @@ func (a *App) transcriptScope(c *ui.Context, pane string, build func()) {
 	a.linkSelection = selection
 	defer func() { a.linkSelection = previous }()
 	root.Children(build)
-	selection.Menu(c, root)
+	selection.Menu(root)
 }
 
 // Keep delayed actions bound to the paragraph's source, rather than the last
 // conversation built in another pane. Options own image caches and are not copied.
-func (a *App) transcriptOptions(c *ui.Context, sessionID string, user bool) *markdown.Options {
+func (a *App) transcriptOptions(sessionID string, user bool) *markdown.Options {
+	c := ui.Current()
 	if sessionID == "" {
 		sessionID = a.sessionID
 	}
@@ -72,19 +74,20 @@ func (a *App) transcriptOptions(c *ui.Context, sessionID string, user bool) *mar
 	options.InlineMath, options.LinkIcon = base.InlineMath, base.LinkIcon
 	options.Resolve, options.Preview = base.Resolve, base.Preview
 	options.HTML, options.LoadImage, options.WrapCode, options.Reveal = base.HTML, base.LoadImage, base.WrapCode, base.Reveal
-	options.LinkMenu = linkui.MarkdownMenu(c, a.linkConfig(sessionID, "", c.Services()))
+	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
+	options.LinkMenu = linkui.MarkdownMenu(a.linkConfig(sessionID, "", c.Services()))
 	options.OnLink = func(raw string) { a.openTranscriptLink(sessionID, raw) }
-	options.Block = func(c *ui.Context, document *parser.Document, index int) bool {
+	options.Block = func(document *parser.Document, index int) bool {
 		previous := a.linkSource
 		a.linkSource = sessionID
 		defer func() { a.linkSource = previous }()
-		if a.transcriptImageBlock(c, sessionID, document, index) {
+		if a.transcriptImageBlock(sessionID, document, index) {
 			return true
 		}
 		if user {
-			return a.userMarkdownBlock(c, document, index)
+			return a.userMarkdownBlock(document, index)
 		}
-		return a.transcriptMarkdownBlock(c, document, index)
+		return a.transcriptMarkdownBlock(document, index)
 	}
 	return options
 }
@@ -104,6 +107,7 @@ func transcriptSessionLinkID(raw string) string {
 	return ""
 }
 
+// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 func (a *App) linkConfig(sessionID, documentPath string, services ui.Services) linkui.Config {
 	parse := func(raw string) (linktarget.Target, error) {
 		if documentPath != "" {
@@ -292,7 +296,9 @@ func disambiguatedLinkLabel(absolute string, matches []string) string {
 	return absolute
 }
 
-func (a *App) linkMarkdownBlock(c *ui.Context, document *parser.Document, index int, theme *markdown.Theme) bool {
+func (a *App) linkMarkdownBlock(document *parser.Document, index int, theme *markdown.Theme) bool {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 	config := a.linkConfig(a.linkSource, "", c.Services())
-	return linkui.Block(c, document, index, config, theme)
+	return linkui.Block(document, index, config, theme)
 }

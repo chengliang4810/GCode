@@ -4,6 +4,7 @@ import (
 	"gcode/internal/design"
 	"math"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -64,6 +65,7 @@ func (g *imageGeometry) origin() (float32, float32) {
 	return (g.width-g.naturalW*g.scale)/2 + g.panX, (g.height-g.naturalH*g.scale)/2 + g.panY
 }
 
+// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 // ImageViewport is persistent, native image zoom/pan state. The returned element
 // is frame-local; callers must not retain it. Images themselves are decoded once.
 type ImageViewport struct {
@@ -73,7 +75,8 @@ type ImageViewport struct {
 	lastX, lastY float32
 }
 
-func (v *ImageViewport) View(c *ui.Context, image ui.ImageSource) ui.Element {
+func (v *ImageViewport) View(image ui.ImageSource) ui.Element {
+	c := ui.Current()
 	nw, nh := float32(1), float32(1)
 	switch image := image.(type) {
 	case *ui.SVG:
@@ -82,16 +85,21 @@ func (v *ImageViewport) View(c *ui.Context, image ui.ImageSource) ui.Element {
 		w, h := image.Size()
 		nw, nh = float32(w), float32(h)
 	}
-	bounds := v.handle.Bounds(c)
+	bounds := v.handle.Bounds()
 	v.geometry.resize(nw, nh, bounds.W, bounds.H)
 	if bounds.W <= 0 || bounds.H <= 0 {
+		// TODO(mygo 1.0): c.Invalidate is gone: change a signal, and what reads it updates (from a goroutine, in c.Post)
 		c.Invalidate()
 	}
-	viewport := ui.Box(c).Grow(1).FillWidth().Clip().Focusable().Bind(&v.handle).Label(tr(c, "Image preview")).Cursor(ui.CursorGrab)
+	// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
+	viewport := ui.Box().Style(style.Grow(1), style.Width(style.Fill), style.Overflow(style.Clip), style.Cursor(style.CursorGrab)).Focusable().Bind(&v.handle).Label(tr("Image preview"))
 	if v.dragging {
-		viewport.Cursor(ui.CursorGrabbing)
+		// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
+		viewport.Cursor(style.CursorGrabbing)
 	}
+	// TODO(mygo 1.0): HandleInput is gone: use OnPointer, OnPointerMove, OnKey, OnScroll and OnTouch
 	viewport.HandleInput(func(e ui.InputEvent) bool {
+		// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 		switch e.Kind {
 		case ui.InputZoom:
 			v.geometry.zoom(v.geometry.scale*e.Scale, e.X, e.Y)
@@ -125,26 +133,39 @@ func (v *ImageViewport) View(c *ui.Context, image ui.ImageSource) ui.Element {
 	})
 	viewport.Children(func() {
 		x, y := v.geometry.origin()
-		ui.Image(c, image).Absolute().Left(x).Top(y).Size(nw*v.geometry.scale, nh*v.geometry.scale).Fit(ui.Contain)
+		// TODO(mygo 1.0): .Left(x) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Top(y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Size(nw * v.geometry.scale) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Image(image).Fit(ui.Contain).Style(style.Position(style.Absolute), style.Left(x), style.Top(y), style.Width(nw*v.geometry.scale), style.Height(nh*v.geometry.scale))
 	})
 	return viewport
 }
 
-func (s *State) imageDialog(c *ui.Context) {
+func (s *State) imageDialog() {
+	c := ui.Current()
 	p := s.palette()
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	width, height := c.Size()
-	ui.DialogBase(c, &s.imageOpen, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, .8))
+	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep s.imageOpen in a *ui.Signal and pass it
+	ui.DialogBase(&s.imageOpen, func(backdrop, panel ui.Element) {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		backdrop.Background(style.RGBA(0, 0, 0, .8))
+		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 		panel.Width(max(300, width-64)).Height(max(200, height-64)).Radius(10).Background(p.Background).Padding(8)
 		d := s.documents[s.imageID]
 		if d == nil || d.image == nil {
 			return
 		}
-		ui.Row(c).Height(30).Padding(0, 8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, d.file.Name).FontSize(design.TextSize(c, design.TextBase)).TextColor(p.Muted)
-			ui.Spacer(c)
-			s.iconButton(c, "close", "Close image", func() { s.imageOpen = false })
+		ui.Row().Style(style.Height(30), style.Padding(0, 8), style.Align(style.Center)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(d.file.Name).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(p.Muted))
+			ui.Spacer()
+			s.iconButton("close", "Close image", func() { s.imageOpen = false })
 		})
-		s.imageViewer.View(c, d.image)
+		s.imageViewer.View(d.image)
 	})
 }

@@ -12,6 +12,7 @@ import (
 
 	"gcode/internal/contracts"
 	localize "gcode/internal/i18n/view"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -92,14 +93,15 @@ func TestGitHistoryThemesWidthsAndDetails(t *testing.T) {
 				t.Run(fmt.Sprintf("dark=%t/%d/%s", dark, width, language), func(t *testing.T) {
 					s, _, _ := testWorkspace(t)
 					s.gitHistory.result = contracts.GitHistoryResult{Repository: true, Commits: []contracts.Commit{{SHA: "1234567890abcdef", Subject: "真实提交标题", Author: "提交作者", AuthoredAt: time.Now(), Refs: []string{"HEAD -> main"}}}}
-					tt := ui.NewTester(func(c *ui.Context) {
-						localize.Set(c, language)
+					tt := ui.NewTester(func() {
+						c := ui.Current()
+						localize.Set(language)
 						theme := ui.LightTheme()
 						if dark {
 							theme = ui.DarkTheme()
 						}
 						c.SetTheme(theme)
-						ui.Column(c).Fill().Children(func() { s.historyView(c) })
+						ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.historyView() })
 					}, width, 600)
 					if !tt.HasText("真实提交标题") || !tt.HasText("提交作者") {
 						t.Fatalf("history not rendered: %v", tt.Texts())
@@ -168,10 +170,10 @@ func TestGitHistoryCompactToolsScrollsToOlderCommits(t *testing.T) {
 		commits[i] = contracts.Commit{SHA: fmt.Sprintf("%040x", i+1), Subject: fmt.Sprintf("History entry %d", i+1)}
 	}
 	s.gitHistory.result = contracts.GitHistoryResult{Repository: true, Commits: commits}
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Row(c).Fill().Children(func() {
-			ui.Box(c).Grow(1)
-			ui.Column(c).Width(360).FillHeight().Children(func() { s.historyView(c) })
+	tt := ui.NewTester(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			ui.Box().Style(style.Grow(1))
+			ui.Column().Style(style.Width(360), style.Height(style.Fill)).Children(func() { s.historyView() })
 		})
 	}, 900, 600)
 	tt.Scroll(800, 320, 0, 2500)

@@ -33,9 +33,10 @@ func TestTeamTemplateSettingsShowsGlobalTemplatesReadOnly(t *testing.T) {
 	app.apply(snapshot)
 	app.state.TeamTemplates = append(app.state.TeamTemplates, contracts.TeamTemplate{ID: "project-only", Name: "Project only", ProjectID: "project-1", Scope: "project"})
 
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		app.teamSettings(c)
+		app.teamSettings()
 	}, 900, 900)
 	tt.Frame()
 	for _, label := range []string{
@@ -85,10 +86,11 @@ func TestTeamTemplateSettingsDraftsGlobalRequest(t *testing.T) {
 			app.teamTemplatesUI.loadedKey = "global|"
 			app.draft = "Keep this draft"
 			sessionID := app.sessionID
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(app.palette.UI())
 				if app.route == "settings" {
-					app.teamSettings(c)
+					app.teamSettings()
 				}
 			}, 300, 550)
 			if err := tt.Click("Create team"); err != nil {

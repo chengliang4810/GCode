@@ -21,7 +21,7 @@ func TestAppGuideSavesLanguageAppearanceAndLocalCompletion(t *testing.T) {
 	if err := a.guide.load(marker); err != nil {
 		t.Fatal(err)
 	}
-	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(a.palette.UI()); a.appGuideDialog(c) }, 900, 640)
+	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(a.palette.UI()); a.appGuideDialog() }, 900, 640)
 	for _, label := range []string{"Choose Color scheme", "Dark", "Choose Language", "简体中文"} {
 		if err := tt.Click(label); err != nil {
 			t.Fatal(err)

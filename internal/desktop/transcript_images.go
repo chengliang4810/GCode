@@ -3,12 +3,13 @@ package desktop
 import (
 	"context"
 	"path"
-	"strconv"
+
 	"strings"
 	"time"
 
 	"gcode/internal/contracts"
 	"gcode/internal/linktarget"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
@@ -21,7 +22,7 @@ type transcriptImagePreview struct {
 	finished bool
 }
 
-func (a *App) transcriptImageBlock(c *ui.Context, sessionID string, document *parser.Document, index int) bool {
+func (a *App) transcriptImageBlock(sessionID string, document *parser.Document, index int) bool {
 	if document.Block(index).Kind != parser.Paragraph {
 		return false
 	}
@@ -43,28 +44,29 @@ func (a *App) transcriptImageBlock(c *ui.Context, sessionID string, document *pa
 	if !hasImage {
 		return false
 	}
-	ui.Column(c).FillWidth().MinWidth(0).Gap(6).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(6)).Children(func() {
 		for i := 0; i < len(inlines); i = inlines[i].Next {
 			in := inlines[i]
 			if in.Kind == parser.Image {
 				label := parser.PlainText(inlines[i+1 : in.Next])
-				a.transcriptImage(c.Key("markdown-image:"+strconv.Itoa(i)), sessionID, in, label)
+				// TODO(mygo 1.0): transcriptImage no longer takes a context: give the key to the element it makes with .Key
+				a.transcriptImage(sessionID, in, label)
 			}
 		}
 	})
 	return true
 }
 
-func (a *App) transcriptImage(c *ui.Context, sessionID string, in parser.Inline, label string) {
+func (a *App) transcriptImage(sessionID string, in parser.Inline, label string) {
 	target, err := linktarget.Parse(in.Dest)
 	if label == "" {
-		label = tr(c, "Open image")
+		label = tr("Open image")
 		if err == nil && target.Kind == linktarget.File {
 			label = path.Base(target.Path)
 		}
 	}
 	if in.Pending {
-		ui.Text(c, label).TextColor(c.Theme().TextMuted)
+		ui.Text(label).Style(s.TextColor(s.Palette.TextMuted))
 		return
 	}
 	root, _ := a.workspace.LinkRoot(sessionID)
@@ -72,7 +74,8 @@ func (a *App) transcriptImage(c *ui.Context, sessionID string, in parser.Inline,
 	if err == nil {
 		file = transcriptImagePath(target, root)
 	}
-	slot := ui.Column(c).AlignItems(ui.Start).MinWidth(0)
+	slot := ui.Column().Style(s.Align(s.Start), s.MinWidth(0))
+	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
 	preview := ui.Local(slot, sessionID+"\x00"+root+"\x00"+file, func() *transcriptImagePreview { return nil })
 	if *preview == nil && file != "" && !a.closed && a.transcriptImageLoads < 4 {
 		image := &transcriptImagePreview{}
@@ -80,14 +83,15 @@ func (a *App) transcriptImage(c *ui.Context, sessionID string, in parser.Inline,
 		a.loadTranscriptImage(contracts.LinkedFileRequest{SessionID: sessionID, Path: file}, image)
 	}
 	slot.Children(func() {
+		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch image := *preview; {
 		case image != nil && image.ref != "":
 			w, h := image.thumb.size()
-			imageThumbnail(c, image.thumb, w, h, tr(c, "Open ")+label, func() { a.openImage(image.ref) })
+			imageThumbnail(image.thumb, w, h, tr("Open ")+label, func() { a.openImage(image.ref) })
 		case file != "" && (image == nil || !image.finished):
-			ui.Text(c, tr(c, "Loading file…")).TextColor(c.Theme().TextMuted)
+			ui.Text(tr("Loading file…")).Style(s.TextColor(s.Palette.TextMuted))
 		default:
-			textButton(c, label).Label(label).Tooltip(tr(c, "Preview unavailable")).OnClick(func() {
+			textButton(label).Label(label).Tooltip(tr("Preview unavailable")).OnClick(func() {
 				a.openTranscriptLink(sessionID, in.Dest)
 			})
 		}

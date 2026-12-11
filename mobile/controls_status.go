@@ -1,6 +1,9 @@
 package main
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 type statusKind uint8
 
@@ -20,7 +23,7 @@ type statusIndicator struct {
 }
 
 // statusGlyph draws the mark. Its containing row supplies the accessible label.
-func statusGlyph(c *ui.Context, k tokens, status statusIndicator) {
+func statusGlyph(k tokens, status statusIndicator) {
 	if status.label == "" {
 		return
 	}
@@ -30,29 +33,39 @@ func statusGlyph(c *ui.Context, k tokens, status statusIndicator) {
 	case statusPositive:
 		glyph, tone = "check", k.AccentInk
 	case statusPending:
-		ui.Spinner(c).Size(size, size).TextColor(k.AccentInk).Shrink(0).AccessHidden(true)
+		// TODO(mygo 1.0): .Size(size) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .TextColor(k.AccentInk) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Spinner().Style(s.Width(size), s.Height(size), s.TextColor(k.AccentInk), s.NoShrink(true)).AccessHidden(true)
 		return
 	case statusProblem:
 		glyph, tone = "danger-triangle", k.Danger
 	case statusInactive:
 		glyph = "close"
 	case statusOnline, statusOffline:
-		dot := ui.Box(c).Size(k.GapMid, k.GapMid).Radius(k.GapSmall).Shrink(0).AccessHidden(true)
+		// TODO(mygo 1.0): .Size(k.GapMid) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Radius(k.GapSmall) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		dot := ui.Box().Style(s.Width(k.GapMid), s.Height(k.GapMid), s.Radius(k.GapSmall), s.NoShrink(true)).AccessHidden(true)
 		if status.kind == statusOnline {
+			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 			dot.Background(k.AccentInk)
 		} else {
+			// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
 			dot.Border(k.Hairline, k.Muted)
 		}
 		return
 	}
-	ui.Icon(c, icon(glyph)).Size(size, size).TextColor(tone).Shrink(0).AccessHidden(true)
+	// TODO(mygo 1.0): .Size(size) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .TextColor(tone) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Icon(icon(glyph)).Style(s.Width(size), s.Height(size), s.TextColor(tone), s.NoShrink(true)).AccessHidden(true)
 }
 
-func cardStatus(c *ui.Context, k tokens, status statusIndicator) {
-	ui.Row(c).FillWidth().MinHeight(k.RowHeight).PaddingX(k.CardPadX).AlignItems(ui.Center).
-		Role(ui.RoleStatus).Label(status.label).Children(func() { statusGlyph(c, k, status) })
+func cardStatus(k tokens, status statusIndicator) {
+	// TODO(mygo 1.0): .MinHeight(k.RowHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .PaddingX(k.CardPadX) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Style(s.Width(s.Fill), s.MinHeight(k.RowHeight), s.Padding(0, k.CardPadX, 0, k.CardPadX), s.Align(s.Center)).
+		Role(ui.RoleStatus).Label(status.label).Children(func() { statusGlyph(k, status) })
 }
 
-func cardError(c *ui.Context, k tokens, message string) {
-	cardNote(c, k, message, k.Danger).Role(ui.RoleAlert).Label(message)
+func cardError(k tokens, message string) {
+	cardNote(k, message, k.Danger).Role(ui.RoleAlert).Label(message)
 }

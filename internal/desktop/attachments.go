@@ -108,6 +108,7 @@ func (a *App) attachmentWork(request contracts.AttachmentImportRequest, pick boo
 	go func() { commit := work(); window.Update(commit) }()
 }
 
+// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 func (a *App) pasteAttachments(services ui.Services) bool {
 	formats := services.ClipboardFormats()
 	for _, preferred := range []transfer.Format{transfer.FileList, transfer.PNG} {

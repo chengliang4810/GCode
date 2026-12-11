@@ -7,6 +7,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -33,15 +34,21 @@ func TestModelOptionTextTracksVisibleIntegerRowsAtOneX(t *testing.T) {
 				}
 				origin := ui.Point{X: 13, Y: 40}
 				var advance float32
-				tt := ui.NewTester(func(c *ui.Context) {
+				tt := ui.NewTester(func() {
+					c := ui.Current()
 					theme := a.palette.UI()
 					theme.Font, theme.FontSize = "Geist", size.font
 					c.SetTheme(theme)
-					c.Root().Font(theme.Font).FontSize(size.font).FontWeight(500)
-					design.ApplyReferenceTypography(c)
-					advance, _ = c.MeasureText(0, ui.Span{Text: "Standard", Font: theme.Font, Size: size.font, Weight: 500, Features: "kern=0"})
-					ui.Column(c).Absolute().Left(origin.X).Top(origin.Y).Width(246).Children(func() {
-						a.centralControls().modelOptionRows(c, a.centralControls().selectedModel(), "serviceTier")
+					// TODO(mygo 1.0): .Font(theme.Font) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Font(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .FontSize(size.font) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					c.Root().Style(s.Font(theme.Font), s.FontSize(size.font), s.FontWeight(500))
+					design.ApplyReferenceTypography()
+					// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
+					advance, _ = c.MeasureText(0, ui.Span{Text: "Standard", Style: s.Of(s.Font(theme.Font), s.FontSize(size.font), s.FontWeight(500), s.FontFeatures("kern=0"))})
+					// TODO(mygo 1.0): .Left(origin.X) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .Top(origin.Y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Column().Style(s.Position(s.Absolute), s.Left(origin.X), s.Top(origin.Y), s.Width(246)).Children(func() {
+						a.centralControls().modelOptionRows(a.centralControls().selectedModel(), "serviceTier")
 					})
 				}, 840, 700)
 				for _, next := range []ui.Point{{X: 13, Y: 40}, {X: 27, Y: 103}, {X: 8, Y: 451}, {X: 103, Y: 502}, {X: 13, Y: 40}} {
@@ -79,13 +86,14 @@ func TestSideModelOptionNativeTextKeepsSourceFlexAndChoiceIDs(t *testing.T) {
 	a = modelSnapshotApp(t, a.state)
 	state := a.sideComposer(child.ID)
 	state.modelID = child.ModelID
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.palette.UI())
-		c.Root().Font("Geist").FontSize(13).FontWeight(500)
-		design.ApplyReferenceTypography(c)
-		ui.Column(c).Absolute().Left(13).Top(451).Width(246).Children(func() {
+		c.Root().Style(s.Font("Geist"), s.FontSize(13), s.FontWeight(500))
+		design.ApplyReferenceTypography()
+		ui.Column().Style(s.Position(s.Absolute), s.Left(13), s.Top(451), s.Width(246)).Children(func() {
 			controller := a.sideControls(child.ID, state)
-			controller.modelOptionRows(c, controller.selectedModel())
+			controller.modelOptionRows(controller.selectedModel())
 		})
 	}, 840, 560)
 	label, labelOK := tt.Find("Context window")

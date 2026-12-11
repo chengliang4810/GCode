@@ -15,7 +15,7 @@ func TestScanPairingInvitationWaitsForConfirmation(t *testing.T) {
 	app.scanPairingCode = func(context.Context, mobileqrscan.Labels) (string, error) {
 		return "gcode://connect?host=wss%3A%2F%2Frelay.example%23pc&name=Workstation&code=ABCDEFGH", nil
 	}
-	tester := ui.NewTester(func(c *ui.Context) { app.connectionCard(c, app.phoneTokens(c)) }, 360, 760)
+	tester := ui.NewTester(func() { app.connectionCard(app.phoneTokens()) }, 360, 760)
 	tester.Frame()
 	button := buttonBox(t, tester, app.t("Scan pairing QR code"))
 	tester.ClickAt(button.X+button.W/2, button.Y+button.H/2)

@@ -56,9 +56,10 @@ func TestModelMetadataOptionsPersistWithoutLeakingCanceledDraft(t *testing.T) {
 	app.dispatch(contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}})
 	app.openSavedModel(provider.ID, "")
 	app.modelsUI.draft.model.ID = "my-model"
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		app.modelMetadataDialog(c)
+		app.modelMetadataDialog()
 	}, 900, 800)
 	for _, level := range configurableReasoningLevels {
 		if err := tt.Click("Model reasoning " + model.ReasoningLabel(level)); err != nil {

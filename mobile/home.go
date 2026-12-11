@@ -10,6 +10,7 @@ import (
 
 	"gcode/internal/remote"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -167,10 +168,12 @@ func projectRowWithName(row projectRow, name string) projectRow {
 	return row
 }
 
-func (a *app) homeList(c *ui.Context, k tokens, markOpen bool) {
+func (a *app) homeList(k tokens, markOpen bool) {
+	c := ui.Current()
 	a.rememberHomeDevice()
 	a.refreshHome()
 	if a.win != nil && len(a.bindings.Hosts) > 1 {
+		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 		c.After(presenceLifetime)
 	}
 	devices := a.devices()
@@ -188,18 +191,20 @@ func (a *app) homeList(c *ui.Context, k tokens, markOpen bool) {
 	if len(devices) == 0 {
 		devices = []pairedDevice{{Phase: a.homeLinkPhase()}}
 	} else {
-		homeDeviceStrip(c.Key("home-devices"), k, a.t("All devices"), a.t("Online"), a.t("Offline"), devices, a.home.filter, func(id string) {
+		// TODO(mygo 1.0): homeDeviceStrip no longer takes a context: give the key to the element it makes with .Key
+		homeDeviceStrip(k, a.t("All devices"), a.t("Online"), a.t("Offline"), devices, a.home.filter, func(id string) {
 			a.home.filter = id
 			a.repaint()
 		})
 	}
 	projects, pending := a.homeRows(devices)
-	ui.Scroll(c.Key("conversation-projects")).FillWidth().Grow(1).Basis(0).MinHeight(0).Children(func() {
-		ui.Column(c).FillWidth().Children(func() {
+	ui.ScrollView().Key("conversation-projects").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill)).Children(func() {
 			if len(pending) > 0 {
-				projectListHeading(c, k, a.t("Needs attention"))
+				projectListHeading(k, a.t("Needs attention"))
 				for i, row := range pending {
-					conversationRow(c.Key("attention:"+row.device.ID+":"+row.ID), k, rowOptions{
+					// TODO(mygo 1.0): conversationRow no longer takes a context: give the key to the element it makes with .Key
+					conversationRow(k, rowOptions{
 						Title: row.Title, StatusReading: a.t(row.StatusLabel), Tag: a.homeDeviceTag(row.device),
 						Status: row.StatusLabel, Online: row.device.Phase == phaseLive, Time: a.activityTime(row.Updated),
 						Separator: i < len(pending)-1, Selected: markOpen && row.device.ID == a.deviceAddress && row.ID == a.openSession,
@@ -207,25 +212,28 @@ func (a *app) homeList(c *ui.Context, k tokens, markOpen bool) {
 					})
 				}
 			}
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-				ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-					projectSearch(c.Key("project-search"), k, a.t("Search"), &a.projectQuery)
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+				ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0)).Children(func() {
+					// TODO(mygo 1.0): projectSearch no longer takes a context: give the key to the element it makes with .Key
+					projectSearch(k, a.t("Search"), &a.projectQuery)
 				})
-				feedbackSlot(c.Key("home-feedback"), k, a.notice)
+				// TODO(mygo 1.0): feedbackSlot no longer takes a context: give the key to the element it makes with .Key
+				feedbackSlot(k, a.notice)
 			})
 			if len(projects) == 0 {
 				heading := a.t("No conversations yet")
 				if strings.TrimSpace(a.projectQuery) != "" {
 					heading = a.t("No matching projects or conversations")
 				}
-				emptyState(c, k, emptyOptions{Glyph: icon("chat-round-line"), Heading: heading})
+				emptyState(k, emptyOptions{Glyph: icon("chat-round-line"), Heading: heading})
 			}
 			for i, row := range projects {
 				title := a.projectName(row.projectRow)
 				if len(row.Sessions) > 0 {
 					title = fmt.Sprintf("%s (%d)", title, len(row.Sessions))
 				}
-				conversationRow(c.Key("home-project:"+row.device.ID+":"+row.ID), k, rowOptions{
+				// TODO(mygo 1.0): conversationRow no longer takes a context: give the key to the element it makes with .Key
+				conversationRow(k, rowOptions{
 					Title: title, Subtitle: row.Preview, Tiles: row.MosaicTitles, Time: a.activityTime(row.Updated), Tag: a.homeDeviceTag(row.device),
 					Project: true, Separator: i < len(projects)-1, Status: homeProjectStatus(row.projectRow), Online: row.device.Phase == phaseLive,
 					OnClick: func() { a.openHomeTarget(homeTarget{device: row.device.ID, project: row.ID}) },

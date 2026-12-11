@@ -49,12 +49,13 @@ func TestSessionStorageErrorVisibleInBothConversationPanes(t *testing.T) {
 				}
 				app.service = service
 				app.palette = design.Palette(theme, theme == "gcode-dark")
-				tt := ui.NewTester(func(c *ui.Context) {
+				tt := ui.NewTester(func() {
+					c := ui.Current()
 					c.SetTheme(app.palette.UI())
 					if pane == "main" {
-						app.chatView(c)
+						app.chatView()
 					} else {
-						app.sideTranscript(c, session.ID)
+						app.sideTranscript(session.ID)
 					}
 				}, 900, 600)
 				if !tt.HasText("Conversation data is unavailable") || !tt.HasText(session.StorageError) {

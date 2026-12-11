@@ -31,7 +31,7 @@ func TestMarkdownToggleShowsTranslatedText(t *testing.T) {
 	if !d.preview {
 		t.Fatal("markdown file did not open in preview mode")
 	}
-	tt := ui.NewTester(func(c *ui.Context) { localize.Set(c, "zh-CN"); s.View(c) }, 960, 640)
+	tt := ui.NewTester(func() { localize.Set("zh-CN"); s.View() }, 960, 640)
 	tt.Frame()
 	if !tt.HasText("编辑") {
 		t.Fatalf("preview toggle is not translated: %v", tt.Texts())

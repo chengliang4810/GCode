@@ -5,6 +5,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/designsystem"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -27,14 +28,16 @@ var globalAgentLabels = globalResourceLabels{
 	enable: "Enable global subagent %s",
 }
 
-func (a *App) globalResourceLoadSwitch(c *ui.Context, global contracts.GlobalResourceState, labels globalResourceLabels) {
+func (a *App) globalResourceLoadSwitch(global contracts.GlobalResourceState, labels globalResourceLabels) {
 	enabled := !global.Disabled
-	a.controlSwitch(c.Key(labels.groupKey+"-enabled"), &enabled, tr(c, labels.load), false, func(enabled bool) {
+	// TODO(mygo 1.0): controlSwitch no longer takes a context: give the key to the element it makes with .Key
+	a.controlSwitch(&enabled, tr(labels.load), false, func(enabled bool) {
 		a.dispatch(contracts.Command{Kind: "resource." + labels.groupKey + ".toggle", Enabled: enabled})
 	})
 }
 
-func (a *App) globalResourceSettings(c *ui.Context, query string, global contracts.GlobalResourceState, labels globalResourceLabels) int {
+func (a *App) globalResourceSettings(query string, global contracts.GlobalResourceState, labels globalResourceLabels) int {
+	c := ui.Current()
 	matches := func(item contracts.GlobalResource) bool {
 		return matchesResource(query, item.Name, item.Description, item.Path)
 	}
@@ -42,11 +45,13 @@ func (a *App) globalResourceSettings(c *ui.Context, query string, global contrac
 		return 0
 	}
 	isAgent := labels.groupKey == globalAgentLabels.groupKey
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if !isAgent {
-		ui.Text(c.Key(labels.groupKey+"-heading"), tr(c, labels.heading)).FontWeight(500).Role(ui.RoleHeading)
+		ui.Text(tr(labels.heading)).Key(labels.groupKey + "-heading").Style(s.FontWeight(500)).Role(ui.RoleHeading)
+		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 		designsystem.ResourceListRow(c.Key(labels.groupKey+"-toggle"), a.palette.Border).Children(func() {
-			ui.Text(c, tr(c, labels.load)).Grow(1).MinWidth(0).Wrap()
-			a.globalResourceLoadSwitch(c, global, labels)
+			ui.Text(tr(labels.load)).Style(s.Grow(1), s.MinWidth(0))
+			a.globalResourceLoadSwitch(global, labels)
 		})
 	}
 	var found int
@@ -60,33 +65,40 @@ func (a *App) globalResourceSettings(c *ui.Context, query string, global contrac
 			fileAgent = a.globalFileSubagent(item.Path)
 		}
 		designsystem.ResourceListRow(c.Key(labels.itemKey+"-"+item.ID), a.palette.Border).Children(func() {
-			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if isAgent {
-					controlResourceNameWithTag(c, item.Name, tr(c, "Global"))
+					controlResourceNameWithTag(item.Name, tr("Global"))
 				} else {
-					ui.Text(c, item.Name).Wrap().FontWeight(500)
+					ui.Text(item.Name).Style(s.FontWeight(500))
 				}
 				if item.Description != "" {
-					ui.Text(c, item.Description).Wrap().TextColor(a.palette.Muted)
+					// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(item.Description).Style(s.TextColor(a.palette.Muted))
 				}
-				location := ui.Text(c, item.Path).FillWidth().SingleLine().Ellipsis("…").TextColor(a.palette.Muted)
+				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				location := ui.Text(item.Path).Style(s.Width(s.Fill), s.SingleLine(true), s.Ellipsis("…"), s.TextColor(a.palette.Muted))
+				// TODO(mygo 1.0): ui.TooltipWhenTruncated is not in 1.0: see docs/ui/migration.md
 				ui.TooltipWhenTruncated(location, location, item.Path)
 				if fileAgent != nil {
-					a.fileSubagentModelSummary(c, *fileAgent)
+					a.fileSubagentModelSummary(*fileAgent)
 				}
 			})
 			if fileAgent != nil {
-				a.fileSubagentModelButton(c, *fileAgent)
+				a.fileSubagentModelButton(*fileAgent)
 			}
 			enabled := !global.Disabled && !item.Disabled
-			label := tr(c, labels.enable, item.Name)
-			a.controlSwitch(c.Key(labels.itemKey+"-enabled-"+item.ID), &enabled, label, global.Disabled, func(enabled bool) {
+			label := tr(labels.enable, item.Name)
+			// TODO(mygo 1.0): controlSwitch no longer takes a context: give the key to the element it makes with .Key
+			a.controlSwitch(&enabled, label, global.Disabled, func(enabled bool) {
 				a.dispatch(contracts.Command{Kind: "resource." + labels.itemKey + ".toggle", ID: item.ID, Enabled: enabled})
 			})
 		})
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if found == 0 && !isAgent {
-		ui.Text(c, tr(c, labels.none)).TextColor(a.palette.Muted).Wrap()
+		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(tr(labels.none)).Style(s.TextColor(a.palette.Muted))
 	}
 	return found
 }

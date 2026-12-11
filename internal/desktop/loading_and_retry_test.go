@@ -15,9 +15,10 @@ import (
 func TestLoadingPlaceholderWaitsForTheRevealDelay(t *testing.T) {
 	a := testApp(t, "default")
 	a.selectSession("chat-0")
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.palette.UI())
-		a.chatView(c)
+		a.chatView()
 	}, 900, 700)
 	// The panes read the app clock for the delay, so it has to be the frame's
 	// clock for Advance to mean anything.
@@ -125,9 +126,10 @@ func TestStoppingLabelReflectsPendingStop(t *testing.T) {
 		}
 	}
 	a.state.Runs = append(a.state.Runs, contracts.Run{ID: "live-run", SessionID: a.sessionID, Status: runStatusRunning, StartedAt: time.Date(2026, 10, 28, 8, 0, 0, 0, time.UTC)})
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.palette.UI())
-		a.chatView(c)
+		a.chatView()
 	}, 900, 700)
 	if !tt.HasText("Stop response") {
 		t.Fatalf("a running turn lost its stop action: %v", tt.Texts())

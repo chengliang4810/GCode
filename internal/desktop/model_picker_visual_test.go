@@ -12,6 +12,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -49,13 +50,15 @@ func TestModelTriggerOpenAndHoverWash(t *testing.T) {
 		t.Run(tc.appearance, func(t *testing.T) {
 			a := modelSurfaceTestApp(t, tc.appearance)
 			a.modelMenu, a.effortMenu = true, false
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				a.palette = design.Palette("gcode-"+tc.appearance, tc.appearance == "dark")
 				c.SetTheme(a.palette.UI())
 				c.DisableAnimations()
-				c.Root().Background(a.palette.Shell).Font("Geist").FontSize(13)
-				design.ApplyReferenceTypography(c)
-				ui.Column(c).Fill().Padding(24).Justify(ui.End).Children(func() { a.centralControls().modelTrigger(c) })
+				// TODO(mygo 1.0): .Background(a.palette.Shell) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				c.Root().Style(s.Background(a.palette.Shell), s.Font("Geist"), s.FontSize(13))
+				design.ApplyReferenceTypography()
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Justify(s.End)).Children(func() { a.centralControls().modelTrigger() })
 			}, 840, 560)
 			anchor, ok := tt.Find("Select model")
 			if !ok {
@@ -91,13 +94,15 @@ func TestModelRowsOnlyPaintBackgroundOnPointerHover(t *testing.T) {
 			a.modelMenu, a.effortMenu = true, false
 			a.modelProvider, a.modelID = "claude", "gpt-5.4"
 			a.modelCursor = 0
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				a.palette = design.Palette("gcode-"+appearance, appearance == "dark")
 				c.SetTheme(a.palette.UI())
 				c.DisableAnimations()
-				c.Root().Background(a.palette.Shell).Font("Geist").FontSize(13)
-				ui.Column(c).Fill().Padding(20).Children(func() {
-					a.centralControls().modelListPanel(c, 400, 180, 240, false)
+				// TODO(mygo 1.0): .Background(a.palette.Shell) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				c.Root().Style(s.Background(a.palette.Shell), s.Font("Geist"), s.FontSize(13))
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20)).Children(func() {
+					a.centralControls().modelListPanel(400, 180, 240, false)
 				})
 			}, 700, 500)
 			rows := a.modelRows()
@@ -142,12 +147,14 @@ func TestModelRowsOnlyPaintBackgroundOnPointerHover(t *testing.T) {
 func TestModelPopupRetainsTriggerTypographyAcrossOverlayRoot(t *testing.T) {
 	a := modelSurfaceTestApp(t, "dark")
 	var outsideWidth float32
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.palette.UI())
-		c.Root().Font("Geist").FontSize(13).FontWeight(400)
-		outsideWidth, _ = c.MeasureText(0, ui.Span{Text: "Outside", Font: "Geist", Size: 13, Weight: 400})
-		ui.Row(c).Children(func() { ui.Text(c, "Outside").FontSize(13) })
-		ui.Column(c).Fill().Padding(24).Justify(ui.End).Children(func() { a.centralControls().reasoningTrigger(c) })
+		c.Root().Style(s.Font("Geist"), s.FontSize(13), s.FontWeight(400))
+		// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
+		outsideWidth, _ = c.MeasureText(0, ui.Span{Text: "Outside", Style: s.Of(s.Font("Geist"), s.FontSize(13), s.FontWeight(400))})
+		ui.Row().Children(func() { ui.Text("Outside").Style(s.FontSize(13)) })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Justify(s.End)).Children(func() { a.centralControls().reasoningTrigger() })
 	}, 840, 560)
 	box, ok := tt.Find("Outside")
 	if !ok || math.Abs(float64(box.W-outsideWidth)) > 1 {

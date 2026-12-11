@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"gcode/internal/design"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -15,20 +16,21 @@ func TestComposerCompactReservesScaledLineHeight(t *testing.T) {
 			a.palette = design.Palette("gcode", false)
 			var surface ui.Rect
 			var wantControl float32
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				theme := a.palette.UI()
 				theme.FontSize = fontSize
 				c.SetTheme(theme)
-				wantControl = composerControlHeight(c)
-				ui.Column(c).Width(736).Children(func() {
-					a.nativeComposerSurface(c, composerSurfaceProps{
+				wantControl = composerControlHeight()
+				ui.Column().Style(s.Width(736)).Children(func() {
+					a.nativeComposerSurface(composerSurfaceProps{
 						draft: &a.draft, input: &a.composer, surface: &a.composerSurface,
 						controls: a.centralControls(), widthHint: 736,
 						inputLabel: "Draft", attachLabel: "Attach", sendLabel: "Send", stopLabel: "Stop",
 						onSend: func(string) bool { return false }, onChooseAttach: func() {},
 					})
 				})
-				surface = a.composerSurface.Bounds(c)
+				surface = a.composerSurface.Bounds()
 			}, 900, 700)
 			input, ok := tt.Find("Draft")
 			if !ok {

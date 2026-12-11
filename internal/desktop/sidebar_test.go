@@ -87,8 +87,8 @@ func TestSidebarConversationHeadingNewEntry(t *testing.T) {
 	a := sidebarLayoutApp(t)
 	a.selectSession(a.state.Sessions[0].ID)
 	a.draft = "old draft"
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.sidebarSection(c, sidebarRow{Key: "section:conversations", Header: "Conversations"})
+	tt := ui.NewTester(func() {
+		a.sidebarSection(sidebarRow{Key: "section:conversations", Header: "Conversations"})
 	}, 350, 100)
 	if err := tt.Click("New conversation"); err != nil {
 		t.Fatal(err)

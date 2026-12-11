@@ -17,7 +17,7 @@ import (
 
 func build(t *testing.T, a *app) *ui.Tester {
 	t.Helper()
-	tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, 420, 860)
+	tt := ui.NewTester(func() { a.view() }, 420, 860)
 	tt.Frame()
 	return tt
 }
@@ -47,7 +47,7 @@ func TestProjectSessionsCanClearSearchWithNoMatches(t *testing.T) {
 	a.language = i18n.English
 	a.projectQuery = "missing"
 	project := projectRow{ID: "books", Name: "Books", Sessions: []sessionRow{{ID: "one", Title: "Read a book"}}}
-	tt := ui.NewTester(func(c *ui.Context) { a.projectSessions(c, a.phoneTokens(c), project, false) }, 420, 860)
+	tt := ui.NewTester(func() { a.projectSessions(a.phoneTokens(), project, false) }, 420, 860)
 	if !tt.HasText("No matching conversations") || tt.HasText("No conversations yet") {
 		t.Fatalf("incorrect filtered state: %v", tt.Texts())
 	}
@@ -211,7 +211,7 @@ func TestScreensBuildAtPortraitLandscapeAndTabletSizes(t *testing.T) {
 					}},
 				},
 			}
-			tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, size.w, size.h)
+			tt := ui.NewTester(func() { a.view() }, size.w, size.h)
 
 			a.screen = screenSessions
 			tt.Frame()
@@ -239,7 +239,8 @@ func TestScreensBuildAtPortraitLandscapeAndTabletSizes(t *testing.T) {
 			if !ok {
 				t.Fatalf("the transcript lost its field at %s", size.name)
 			}
-			tt.ClickAt(paneCentre(phoneTokens(ui.LightTheme()), size.w), input.Y+input.H/2)
+			// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+			tt.ClickAt(paneCentre(phoneTokens(), size.w), input.Y+input.H/2)
 			tt.Frame()
 			if active, _ := tt.TextInputActive(); !active {
 				t.Fatalf("a tap in the middle of the composer row missed the field at %s", size.name)

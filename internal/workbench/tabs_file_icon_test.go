@@ -9,6 +9,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -29,10 +30,12 @@ func TestTabStripFitsNonFileTitles(t *testing.T) {
 			s.Update(snapshot)
 			s.tabs = []surface{{kind: tc.kind, id: "title-fit", title: tc.title}}
 			var textWidth float32
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(s.palette().UI())
-				textWidth, _ = c.MeasureText(0, ui.Span{Text: tc.title, Size: design.TextSize(c, design.TextBase)})
-				ui.Column(c).Fill().Children(func() { s.TabStrip(c, false) })
+				// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
+				textWidth, _ = c.MeasureText(0, ui.Span{Text: tc.title, Style: style.FontSize(design.TextSize(design.TextBase))})
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(false) })
 			}, tc.viewport, 80)
 			chip, ok := tt.Find(tc.title)
 			if !ok {
@@ -83,9 +86,10 @@ func TestTabStripFitsFileNames(t *testing.T) {
 			}
 			theme := s.palette().UI()
 			theme.FontSize = tc.font
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(theme)
-				ui.Column(c).Fill().Children(func() { s.TabStrip(c, false) })
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(false) })
 			}, tc.width, 80)
 			tt.SetScale(tc.scale)
 			chip, ok := tt.Find(name)
@@ -100,14 +104,19 @@ func TestTabStripFitsFileNames(t *testing.T) {
 			plate := tt.Image().RGBAAt(x-1, y+int(12*tc.scale))
 			room := close.X - (chip.X + 25) - 3
 			var textWidth float32
-			ref := ui.NewTester(func(c *ui.Context) {
+			ref := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(theme)
-				c.Root().Background(ui.RGB(plate.R, plate.G, plate.B))
-				size := design.TextSize(c, design.TextBase)
-				textWidth, _ = c.MeasureText(0, ui.Span{Text: name, Size: size})
-				ui.Row(c).Height(24).Children(func() {
-					label := ui.Text(c, name).FontSize(size).TextColor(s.palette().Text).SingleLine()
+				// TODO(mygo 1.0): .Background(style.RGB(plate.R, plate.G, plate.B)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				c.Root().Style(style.Background(style.RGB(plate.R, plate.G, plate.B)))
+				size := design.TextSize(design.TextBase)
+				// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
+				textWidth, _ = c.MeasureText(0, ui.Span{Text: name, Style: style.FontSize(size)})
+				ui.Row().Style(style.Height(24)).Children(func() {
+					// TODO(mygo 1.0): .TextColor(s.palette().Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					label := ui.Text(name).Style(style.FontSize(size), style.TextColor(s.palette().Text), style.SingleLine(true))
 					if tc.middle {
+						// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 						label.Width(room).TruncateMiddle()
 					}
 				})
@@ -169,10 +178,11 @@ func TestTabStripFileImageOpacityFollowsSelection(t *testing.T) {
 				}
 				s.Update(snapshot)
 				s.selectTab(0)
-				tt := ui.NewTester(func(c *ui.Context) {
+				tt := ui.NewTester(func() {
+					c := ui.Current()
 					c.SetTheme(s.palette().UI())
-					c.Root().Background(ui.RGB(70, 80, 90))
-					ui.Column(c).Fill().Children(func() { s.TabStrip(c, false) })
+					c.Root().Style(style.Background(style.RGB(70, 80, 90)))
+					ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(false) })
 				}, 360, 80)
 				tt.SetScale(scale)
 				geometry := map[string]ui.Rect{}
@@ -199,10 +209,12 @@ func TestTabStripFileImageOpacityFollowsSelection(t *testing.T) {
 						if i == selected {
 							opacity = 1
 						}
-						reference := ui.NewTester(func(c *ui.Context) {
+						reference := ui.NewTester(func() {
+							c := ui.Current()
 							c.SetTheme(s.palette().UI())
-							c.Root().Background(ui.RGB(plate.R, plate.G, plate.B))
-							ui.Image(c, sourceFileIcon(file, false, dark)).Size(14, 14).Opacity(opacity)
+							// TODO(mygo 1.0): .Background(style.RGB(plate.R, plate.G, plate.B)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							c.Root().Style(style.Background(style.RGB(plate.R, plate.G, plate.B)))
+							ui.Image(sourceFileIcon(file, false, dark)).Style(style.Width(14), style.Height(14), style.Opacity(opacity))
 						}, 14, 14)
 						reference.SetScale(scale)
 						actual, expected := tt.Image(), reference.Image()

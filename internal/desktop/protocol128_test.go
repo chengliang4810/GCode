@@ -65,7 +65,7 @@ func TestUserMarkdownCollapsesLongPrompt(t *testing.T) {
 func TestExplicitMotionPreferences(t *testing.T) {
 	a := testApp(t, "default")
 	var reduced bool
-	tt := ui.NewTester(func(c *ui.Context) { reduced = a.reduceMotion(c); a.View(c) }, 1320, 880)
+	tt := ui.NewTester(func() { reduced = a.reduceMotion(); a.View() }, 1320, 880)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tt.Advance(1)
 	if !reduced {

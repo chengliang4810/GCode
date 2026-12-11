@@ -10,9 +10,11 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
+// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 // FooterUsageFixture embeds the actual product ring cluster and cards. Scene
 // changes are controlled DTO state, not evidence of native input acceptance.
 type FooterUsageFixture struct {
@@ -117,19 +119,27 @@ func (f *FooterUsageFixture) State() FooterUsageFixtureState {
 	return state
 }
 
-func (f *FooterUsageFixture) View(c *ui.Context) {
+func (f *FooterUsageFixture) View() {
+	c := ui.Current()
 	a := f.app
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	width, height := c.Size()
-	row := modelPickerFixtureBounds(f.row.Bounds(c))
+	row := modelPickerFixtureBounds(f.row.Bounds())
 	stable := row.Width > 0 && row == f.previous.Row && f.previous.Appearance == f.appearance && f.previous.Scene == f.scene
 	a.palette = design.Palette("gcode-"+f.appearance, f.appearance == "dark")
 	c.SetTheme(a.palette.UI())
+	// TODO(mygo 1.0): c.SetMotionPreferences is not in 1.0's *ui.Context
+	// TODO(mygo 1.0): ui.MotionPreferences is not in 1.0: see docs/ui/migration.md
+	// TODO(mygo 1.0): ui.MotionReduced is not in 1.0: see docs/ui/migration.md
 	c.SetMotionPreferences(&ui.MotionPreferences{Motion: ui.MotionReduced})
 	c.DisableAnimations()
-	c.Root().Background(a.palette.Shell).Font("Geist").FontSize(design.UIFontSize).TextColor(a.palette.Text)
-	design.ApplyReferenceTypography(c)
-	ui.Column(c).Fill().Padding(24).Justify(ui.End).Children(func() {
-		ui.Row(c).Bind(&f.row).FillWidth().Height(24).AlignItems(ui.Center).Justify(ui.End).Children(func() { a.composerUsage(c, a.currentSession(), &a.footerUsage, false) })
+	// TODO(mygo 1.0): .Background(a.palette.Shell) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .TextColor(a.palette.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	c.Root().Style(s.Background(a.palette.Shell), s.Font("Geist"), s.FontSize(design.UIFontSize), s.TextColor(a.palette.Text))
+	design.ApplyReferenceTypography()
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Justify(s.End)).Children(func() {
+		// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
+		ui.Row().Bind(&f.row).Style(s.Width(s.Fill), s.Height(24), s.Align(s.Center), s.Justify(s.End)).Children(func() { a.composerUsage(a.currentSession(), &a.footerUsage, false) })
 	})
 	f.rendered = FooterUsageFixtureState{
 		Appearance: f.appearance, Scene: f.scene, Width: width, Height: height,
@@ -140,6 +150,7 @@ func (f *FooterUsageFixture) View(c *ui.Context) {
 	}
 	if f.settlePasses < 8 {
 		f.settlePasses++
+		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 		c.After(time.Millisecond)
 	} else if !stable {
 		f.rendered.LayoutError = "footer fixture geometry did not stabilize within 8 extra frames"

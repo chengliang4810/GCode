@@ -4,22 +4,24 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/linktarget"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 	"strings"
 )
 
 // transcriptBlock retains native specialized content outside ordinary activity trees.
-func (a *App) transcriptBlock(c *ui.Context, m contracts.Message, b contracts.Block) {
+func (a *App) transcriptBlock(m contracts.Message, b contracts.Block) {
 	switch b.Kind {
 	case "text":
 		source := linktarget.NormalizeMarkdown(b.Text)
-		options := a.transcriptOptions(c, m.SessionID, false)
-		root := ui.Column(c).FillWidth()
+		options := a.transcriptOptions(m.SessionID, false)
+		root := ui.Column().Style(s.Width(s.Fill))
+		// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
 		mounted := ui.Local(root, "stream-mounted", func() bool { return false })
 		root.Children(func() {
 			if m.Streaming && *mounted {
-				markdown.Stream(c, source, options)
+				markdown.Stream(source, options)
 			} else {
 				// Virtual rows mount again while scrolling. Prime the existing
 				// prefix without replaying it, then reveal only future deltas.
@@ -27,79 +29,90 @@ func (a *App) transcriptBlock(c *ui.Context, m contracts.Message, b contracts.Bl
 				// Options own the image cache, so retain their identity.
 				reveal := options.Reveal
 				options.Reveal = &markdown.Reveal{Unit: markdown.AtOnce, Fade: -1}
-				markdown.View(c, source, options)
+				markdown.View(source, options)
 				options.Reveal = reveal
 			}
 		})
 		*mounted = true
 	case "code":
 		fence := strings.Repeat(string(rune(96)), 3)
-		markdown.View(c, fence+b.Language+"\n"+b.Text+"\n"+fence, &a.md)
+		markdown.View(fence+b.Language+"\n"+b.Text+"\n"+fence, &a.md)
 	case "error":
-		a.activityTextDetail(c, b, false)
+		a.activityTextDetail(b, false)
 	case "question":
 		if b.Question != nil {
 			q := b.Question
-			value := tr(c, "Awaiting your answer…")
+			value := tr("Awaiting your answer…")
 			if q.Resolved && len(q.Pages) > 0 {
 				value = q.Pages[0].Header
 			}
-			ui.Row(c.Key("question-record-"+q.ID)).FillWidth().Padding(6, 8).Radius(design.Controls().InputRadius).
-				Border(1, a.palette.Border).Gap(8).AlignItems(ui.Center).Children(func() {
-				icon(c, "chat-round-line", design.Controls().IconSize)
-				ui.Text(c, tr(c, "Question")).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
-				ui.Text(c, value).SingleLine().Grow(1).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
+			// TODO(mygo 1.0): .Radius(design.Controls().InputRadius) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Border(a.palette.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Row().Key("question-record-"+q.ID).Style(s.Width(s.Fill), s.Padding(6, 8), s.Radius(design.Controls().InputRadius), s.BorderWidth(1), s.BorderColor(a.palette.Border), s.Gap(8), s.Align(s.Center)).Children(func() {
+				icon("chat-round-line", design.Controls().IconSize)
+				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("Question")).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
+				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(value).Style(s.SingleLine(true), s.Grow(1), s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
 			})
 		}
 	case "subagent":
 		if b.Subagent != nil {
-			a.transcriptSubagent(c, *b.Subagent)
+			a.transcriptSubagent(*b.Subagent)
 		}
 	case "attachment", "image", "appshot":
 		if b.Attachment != nil {
 			if strings.HasPrefix(b.Attachment.MIME, "image/") {
-				a.imageAttachment(c, *b.Attachment)
+				a.imageAttachment(*b.Attachment)
 			} else {
-				a.attachmentChip(c, *b.Attachment, false)
+				a.attachmentChip(*b.Attachment, false)
 			}
 		}
 	case "math", "diagram":
 		if b.Artifact != nil {
-			a.artifactView(c, *b.Artifact, b.Kind)
+			a.artifactView(*b.Artifact, b.Kind)
 		}
 	case "annotation":
 		if b.Annotation != nil {
 			annotation := *b.Annotation
-			ui.ButtonBase(c).Padding(5, 8).Radius(8).Border(1, a.palette.Border).Label(a.annotationLabel(annotation.Index)).OnClick(func() { a.workspace.FocusAnnotation(annotation.Index) }).Children(func() {
-				icon(c, "cursor-square", 14)
-				ui.Text(c, a.annotationLabel(annotation.Index)).FontSize(design.TextSize(c, design.TextBase))
+			// TODO(mygo 1.0): .Border(a.palette.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.ButtonBase().Style(s.Padding(5, 8), s.Radius(8), s.BorderWidth(1), s.BorderColor(a.palette.Border)).Label(a.annotationLabel(annotation.Index)).OnClick(func() { a.workspace.FocusAnnotation(annotation.Index) }).Children(func() {
+				icon("cursor-square", 14)
+				ui.Text(a.annotationLabel(annotation.Index)).Style(s.FontSize(design.TextSize(design.TextBase)))
 			})
 		}
 	default:
 		if b.Text != "" {
-			ui.Text(c, b.Text).Selectable()
+			ui.Text(b.Text).Selectable()
 		}
 	}
 }
 
-func (a *App) transcriptSubagent(c *ui.Context, agent contracts.Subagent) {
+func (a *App) transcriptSubagent(agent contracts.Subagent) {
 	color := a.palette.Muted
 	if agent.Status == "failed" || agent.Status == "errored" {
 		color = a.palette.Danger
 	}
-	button := ui.ButtonBase(c).FillWidth().Height(30).Padding(0, 8).Gap(8).Radius(9).Border(1, a.activityInk(.07)).Background(a.activityInk(.03)).TextColor(color).AlignItems(ui.Center).Justify(ui.Start).Label(tr(c, "Open agent: ") + agent.Name)
+	// TODO(mygo 1.0): .Border(a.activityInk(.07)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Background(a.activityInk(.03)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	button := ui.ButtonBase().Style(s.Width(s.Fill), s.Height(30), s.Padding(0, 8), s.Gap(8), s.Radius(9), s.BorderWidth(1), s.BorderColor(a.activityInk(.07)), s.Background(a.activityInk(.03)), s.TextColor(color), s.Align(s.Center), s.Justify(s.Start)).Label(tr("Open agent: ") + agent.Name)
 	if agent.SessionID != "" {
 		button.OnClick(func() { a.workspace.OpenSession(agent.SessionID) })
 	}
 	button.Children(func() {
-		ui.Row(c).Size(18, 18).Radius(5).Background(a.activityInk(.08)).AlignItems(ui.Center).Justify(ui.Center).Children(func() { icon(c, "bot", 12) })
-		ui.Text(c, tr(c, "Agent")).FontWeight(500).FontSize(design.TextSize(c, design.TextBase)).SingleLine().TextColor(color)
+		// TODO(mygo 1.0): .Background(a.activityInk(.08)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(s.Width(18), s.Height(18), s.Radius(5), s.Background(a.activityInk(.08)), s.Align(s.Center), s.Justify(s.Center)).Children(func() { icon("bot", 12) })
+		// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(tr("Agent")).Style(s.FontWeight(500), s.FontSize(design.TextSize(design.TextBase)), s.SingleLine(true), s.TextColor(color))
 		task := firstNonempty(agent.Task, agent.Name)
-		title := ui.Text(c, task).FontSize(design.TextSize(c, design.TextBase)).SingleLine().Grow(1).MinWidth(0).TextColor(color)
+		// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		title := ui.Text(task).Style(s.FontSize(design.TextSize(design.TextBase)), s.SingleLine(true), s.Grow(1), s.MinWidth(0), s.TextColor(color))
+		// TODO(mygo 1.0): ui.TooltipWhenTruncated is not in 1.0: see docs/ui/migration.md
 		ui.TooltipWhenTruncated(button, title, task)
 		if agent.Status == "working" || agent.Status == "running" {
-			ui.Spinner(c).Size(11, 11)
+			ui.Spinner().Style(s.Width(11), s.Height(11))
 		}
-		icon(c, "arrow-up-right", 11)
+		icon("arrow-up-right", 11)
 	})
 }

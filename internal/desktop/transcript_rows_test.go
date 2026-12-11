@@ -6,6 +6,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -67,10 +68,11 @@ func TestTranscriptListBuildsOnlyTheRowsInView(t *testing.T) {
 	}
 	a.state.Messages[a.sessionID] = []contracts.Message{{ID: "long", SessionID: a.sessionID, Role: "assistant", Blocks: blocks}}
 	a.palette = design.Palette("gcode", false)
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.DisableAnimations()
 		c.SetTheme(a.palette.UI())
-		a.chatView(c)
+		a.chatView()
 	}, 900, 600)
 	// The conversation follows its end, so the tail's rows are the built ones.
 	if !tt.HasText("Paragraph 59 of the reply") {
@@ -79,7 +81,7 @@ func TestTranscriptListBuildsOnlyTheRowsInView(t *testing.T) {
 	if tt.HasText("Paragraph 00 of the reply") {
 		t.Fatal("a block far above the view was built")
 	}
-	a.messages.ScrollTo(0, ui.Start)
+	a.messages.ScrollTo(0, s.Start)
 	tt.Frame()
 	if !tt.HasText("Paragraph 00 of the reply") {
 		t.Fatal("scrolling to the start did not build the first block")
@@ -101,12 +103,13 @@ func TestTranscriptSelectionCopiesAfterItsRowsScrollOut(t *testing.T) {
 	}
 	a.state.Messages[a.sessionID] = []contracts.Message{{ID: "long", SessionID: a.sessionID, Role: "assistant", Blocks: blocks}}
 	a.palette = design.Palette("gcode", false)
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.DisableAnimations()
 		c.SetTheme(a.palette.UI())
-		a.chatView(c)
+		a.chatView()
 	}, 900, 600)
-	a.messages.ScrollTo(0, ui.Start)
+	a.messages.ScrollTo(0, s.Start)
 	tt.Frame()
 	first, ok := tt.Find("Paragraph 00 of the reply")
 	if !ok {
@@ -143,10 +146,11 @@ func TestTranscriptFooterFollowsTheMessageRows(t *testing.T) {
 		{ID: "b3", Kind: "text", Text: "Third block of the reply"},
 	}}}
 	a.palette = design.Palette("gcode", false)
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.DisableAnimations()
 		c.SetTheme(a.palette.UI())
-		a.chatView(c)
+		a.chatView()
 	}, 900, 600)
 	first, ok := tt.Find("First block of the reply")
 	if !ok {

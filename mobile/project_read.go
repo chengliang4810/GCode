@@ -9,20 +9,21 @@ import (
 	"gcode/internal/contracts"
 )
 
-func (a *app) projectActions(c *ui.Context, k tokens, project projectRow) {
+func (a *app) projectActions(k tokens, project projectRow) {
 	disabled := a.busy || !a.link.connected()
-	barIconMenu(c.Key("project-actions"), k, "more-horizontal", a.t("Project actions"), disabled, func(menu *ui.Menu) {
-		if menu.Item(a.t("New conversation")).ID("new-conversation").Chosen() {
+	// TODO(mygo 1.0): barIconMenu no longer takes a context: give the key to the element it makes with .Key
+	barIconMenu(k, "more-horizontal", a.t("Project actions"), disabled, func(menu *ui.Menu) {
+		menu.Item(a.t("New conversation")).ID("new-conversation").OnClick(func() {
 			a.createForProject(project.ID)
-		}
+		})
 		a.markProjectReadMenuItem(menu, project, disabled)
 	})
 }
 
 func (a *app) markProjectReadMenuItem(menu *ui.Menu, project projectRow, disabled bool) {
-	if menu.Item(a.t("Mark all as read")).ID("mark-all-read").Disabled(disabled || !project.Unread).Chosen() {
+	menu.Item(a.t("Mark all as read")).ID("mark-all-read").Disabled(disabled || !project.Unread).OnClick(func() {
 		a.markProjectRead(project.ID)
-	}
+	})
 }
 
 func (a *app) markProjectRead(projectID string) {

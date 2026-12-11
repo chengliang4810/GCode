@@ -11,6 +11,7 @@ import (
 	"gcode/internal/design"
 	"gcode/internal/mock"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -36,14 +37,16 @@ func footerGitTestApp(t *testing.T, scenario string) *App {
 }
 
 func footerGitTester(a *App) *ui.Tester {
-	return ui.NewTester(func(c *ui.Context) {
+	return ui.NewTester(func() {
+		c := ui.Current()
 		a.palette = design.Palette("gcode-dark", true)
 		c.SetTheme(a.palette.UI())
-		c.Root().Font("Geist").FontSize(13).TextColor(a.palette.Text)
-		design.ApplyReferenceTypography(c)
-		ui.Column(c).Fill().Padding(24).Justify(ui.End).Children(func() {
-			ui.Row(c).FillWidth().Height(24).AlignItems(ui.Center).Children(func() {
-				a.composerFooterGit(c)
+		// TODO(mygo 1.0): .TextColor(a.palette.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		c.Root().Style(style.Font("Geist"), style.FontSize(13), style.TextColor(a.palette.Text))
+		design.ApplyReferenceTypography()
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24), style.Justify(style.End)).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Height(24), style.Align(style.Center)).Children(func() {
+				a.composerFooterGit()
 			})
 		})
 	}, 840, 560)
@@ -738,10 +741,11 @@ func TestComposerFooterRemovedWorktreeUpdatesAfterNewTask(t *testing.T) {
 						a.state.Sessions[i] = original
 					}
 				}
-				tt := ui.NewTester(func(c *ui.Context) {
+				tt := ui.NewTester(func() {
+					c := ui.Current()
 					a.palette = design.Palette("gcode-dark", dark)
 					c.SetTheme(a.palette.UI())
-					ui.Row(c).FillWidth().Children(func() { a.composerFooterGit(c) })
+					ui.Row().Style(style.Width(style.Fill)).Children(func() { a.composerFooterGit() })
 				}, width, 200)
 				tt.Frame()
 				if !tt.HasText("Worktree removed") || !tt.HasText("topic/old") {

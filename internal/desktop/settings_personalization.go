@@ -6,6 +6,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/designsystem"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -74,25 +75,28 @@ func (a *App) saveGlobalAgentsDraft() {
 	})
 }
 
-func (a *App) memorySettings(c *ui.Context) {
+func (a *App) memorySettings() {
 	p := &a.state.Settings.Personalization
-	a.settingsCard(c, func() {
-		a.settingsRow(c, "Auto memory", "Remember facts about you and your projects across sessions. Off until you turn it on.", func() {
-			a.settingsToggle(c, "Auto memory", &p.MemoryEnabled)
+	a.settingsCard(func() {
+		a.settingsRow("Auto memory", "Remember facts about you and your projects across sessions. Off until you turn it on.", func() {
+			a.settingsToggle("Auto memory", &p.MemoryEnabled)
 		})
 	})
 }
 
-func (a *App) personalizationSettings(c *ui.Context) {
-	ui.Row(c.Key("agents-actions")).FillWidth().AlignItems(ui.Center).Children(func() {
-		sectionTitle(c, tr(c, "Global instructions"))
+func (a *App) personalizationSettings() {
+	c := ui.Current()
+	ui.Row().Key("agents-actions").Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+		sectionTitle(tr("Global instructions"))
 	})
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	input := designsystem.TextArea(c.Key("agents-draft"), &a.agentsDraft).FillWidth().Height(360).Label("AGENTS.md").Disabled(a.agentsLoading)
 	a.settingsInputCommit(input, a.saveGlobalAgentsDraft)
-	a.pluginInstructionsSettings(c)
+	a.pluginInstructionsSettings()
 }
 
-func (a *App) pluginInstructionsSettings(c *ui.Context) {
+func (a *App) pluginInstructionsSettings() {
+	c := ui.Current()
 	const kind = "instructions"
 	hasInstructions := slices.ContainsFunc(a.state.Plugins.Installed, func(plugin contracts.InstalledPlugin) bool {
 		return plugin.Enabled && slices.ContainsFunc(plugin.ManagedComponents, func(component contracts.PluginComponent) bool {
@@ -102,11 +106,14 @@ func (a *App) pluginInstructionsSettings(c *ui.Context) {
 	if !hasInstructions {
 		return
 	}
-	sectionTitle(c, tr(c, "Plugin instructions"))
+	sectionTitle(tr("Plugin instructions"))
 	search := a.capabilityQuery("Global instructions")
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	designsystem.TextInput(c.Key("resource-search-Global instructions"), search).FillWidth().
-		Label(tr(c, "Search plugin instructions")).Placeholder(tr(c, "Search"))
-	if a.pluginComponentSettings(c, kind, strings.ToLower(strings.TrimSpace(*search))) == 0 {
-		ui.Text(c, tr(c, "No matching plugin instructions")).TextColor(a.palette.Muted)
+		Label(tr("Search plugin instructions")).Placeholder(tr("Search"))
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	if a.pluginComponentSettings(kind, strings.ToLower(strings.TrimSpace(*search))) == 0 {
+		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(tr("No matching plugin instructions")).Style(s.TextColor(a.palette.Muted))
 	}
 }

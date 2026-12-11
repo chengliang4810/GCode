@@ -5,10 +5,11 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/designsystem"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func (a *App) pluginComponentSettings(c *ui.Context, kind, query string) int {
+func (a *App) pluginComponentSettings(kind, query string) int {
 	var found int
 	for _, plugin := range a.state.Plugins.Installed {
 		if !plugin.Enabled {
@@ -18,29 +19,35 @@ func (a *App) pluginComponentSettings(c *ui.Context, kind, query string) int {
 			if component.Kind != kind || !matchesResource(query, component.Name, component.Description, plugin.Name) {
 				continue
 			}
-			a.pluginComponentRow(c, plugin, component)
+			a.pluginComponentRow(plugin, component)
 			found++
 		}
 	}
 	return found
 }
 
-func (a *App) pluginComponentRow(c *ui.Context, plugin contracts.InstalledPlugin, component contracts.PluginComponent) {
+func (a *App) pluginComponentRow(plugin contracts.InstalledPlugin, component contracts.PluginComponent) {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	designsystem.ResourceListRow(c.Key("plugin-component-"+component.ID), a.palette.Border).Children(func() {
-		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
 			if component.Kind == "agents" {
-				controlResourceNameWithTag(c, component.Name, tr(c, "Global"))
+				controlResourceNameWithTag(component.Name, tr("Global"))
 			} else {
-				ui.Text(c, component.Name).Wrap().FontWeight(500)
+				ui.Text(component.Name).Style(s.FontWeight(500))
 			}
 			if component.Description != "" {
-				ui.Text(c, component.Description).Wrap().TextColor(a.palette.Muted)
+				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(component.Description).Style(s.TextColor(a.palette.Muted))
 			}
-			ui.Text(c, tr(c, "From plugin: %s", plugin.Name)).Wrap().TextColor(a.palette.Muted)
+			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr("From plugin: %s", plugin.Name)).Style(s.TextColor(a.palette.Muted))
+			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for _, op := range slices.Backward(a.state.Plugins.Operations) {
 				if op.Kind == "plugins.component.toggle" && op.TargetID == component.ID {
 					if op.Error != "" {
-						ui.Text(c, op.Error).Wrap().TextColor(a.palette.Readable(a.palette.Danger))
+						// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(op.Error).Style(s.TextColor(a.palette.Readable(a.palette.Danger)))
 					}
 					break
 				}
@@ -48,8 +55,9 @@ func (a *App) pluginComponentRow(c *ui.Context, plugin contracts.InstalledPlugin
 		})
 		enabled := !component.Disabled
 		busy := pluginBusy(a.state.Plugins, plugin.ID)
-		label := tr(c, "Enable %s from %s", component.Name, plugin.Name)
-		a.controlSwitch(c.Key("plugin-component-enabled-"+component.ID), &enabled, label, busy, func(value bool) {
+		label := tr("Enable %s from %s", component.Name, plugin.Name)
+		// TODO(mygo 1.0): controlSwitch no longer takes a context: give the key to the element it makes with .Key
+		a.controlSwitch(&enabled, label, busy, func(value bool) {
 			a.dispatch(contracts.Command{Kind: "plugins.component.toggle", ID: component.ID, Enabled: value})
 		})
 	})

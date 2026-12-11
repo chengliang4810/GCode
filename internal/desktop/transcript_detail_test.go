@@ -12,6 +12,7 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	localize "gcode/internal/i18n/view"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -31,13 +32,15 @@ func TestTaskOutputDetailShowsTaskAndOutputInsteadOfJSON(t *testing.T) {
 						Args:   `{"task_id":"task-check","block":true,"timeout":1000}`,
 						Output: "ok  gcode/internal/desktop  16.803s\n",
 					}}
-					tt := ui.NewTester(func(c *ui.Context) {
-						localize.Set(c, language)
+					tt := ui.NewTester(func() {
+						c := ui.Current()
+						localize.Set(language)
 						c.SetTheme(a.palette.UI())
 						c.DisableAnimations()
-						c.Root().Background(a.palette.Background)
-						ui.Column(c).Fill().Padding(24).Children(func() {
-							a.activityItem(c, "task-row", block, false, false, activityRowMotion{settled: true})
+						// TODO(mygo 1.0): .Background(a.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						c.Root().Style(s.Background(a.palette.Background))
+						ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24)).Children(func() {
+							a.activityItem("task-row", block, false, false, activityRowMotion{settled: true})
 						})
 					}, width, 400)
 					label, status, exit := "Read task output", "Task status: Completed", "Exit code: 0"
@@ -195,19 +198,21 @@ func TestTranscriptDetailsScrollCompleteContentWithinTwentyFourLines(t *testing.
 			case "output":
 				block.Tool = &contracts.ToolCall{Output: content.String()}
 			}
+			// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 			var outer ui.ScrollState
 			var size float32
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(a.palette.UI())
 				c.DisableAnimations()
-				size = design.TextSize(c, design.TextBase)
+				size = design.TextSize(design.TextBase)
 				if block.Tool != nil {
 					size = float32(a.state.Settings.Appearance.CodeFontSize)
 				}
-				ui.Scroll(c.Key("outer")).TrackScroll(&outer).Fill().Children(func() {
-					a.activityDetail(c, block, false)
-					ui.Text(c, "After the detail")
-					ui.Box(c).Height(1200)
+				ui.ScrollView().Key("outer").TrackScroll(&outer).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+					a.activityDetail(block, false)
+					ui.Text("After the detail")
+					ui.Box().Style(s.Height(1200))
 				})
 			}, 420, 650)
 			viewport, ok := tt.Find("Activity detail")
@@ -309,9 +314,10 @@ func TestTranscriptDetailViewportAdaptsToThemeWidthAndFont(t *testing.T) {
 					a.state.Settings.Appearance.CodeFontSize = float64(size)
 					for _, count := range []int{1, 25} {
 						block := contracts.Block{Tool: &contracts.ToolCall{Output: strings.Repeat("界 long text\n", count)}}
-						tt := ui.NewTester(func(c *ui.Context) {
+						tt := ui.NewTester(func() {
+							c := ui.Current()
 							c.SetTheme(a.palette.UI())
-							ui.Column(c).FillWidth().Children(func() { a.activityDetail(c, block, false) })
+							ui.Column().Style(s.Width(s.Fill)).Children(func() { a.activityDetail(block, false) })
 						}, width, 900)
 						rect, ok := tt.Find("Activity detail")
 						if !ok || rect.H != float32(min(count, 24))*size*1.5 {
@@ -338,13 +344,15 @@ func TestTranscriptDiffUsesOneBoundedScrollingViewport(t *testing.T) {
 	block := contracts.Block{Tool: &contracts.ToolCall{
 		Command: "apply changes", Diff: &contracts.Change{OldContent: old.String(), NewContent: current.String()},
 	}}
+	// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 	var outer ui.ScrollState
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.palette.UI())
-		ui.Scroll(c).TrackScroll(&outer).Fill().Children(func() {
-			a.activityDetail(c, block, false)
-			ui.Text(c, "Below diff")
-			ui.Box(c).Height(1000)
+		ui.ScrollView().TrackScroll(&outer).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			a.activityDetail(block, false)
+			ui.Text("Below diff")
+			ui.Box().Style(s.Height(1000))
 		})
 	}, 420, 650)
 	viewport, ok := tt.Find("Activity diff")
@@ -398,11 +406,12 @@ func TestActivityDiffFillsViewportWidth(t *testing.T) {
 				a := testApp(t, "default")
 				a.palette = design.Palette("gcode", dark)
 				block := contracts.Block{ID: "edit", Tool: &contracts.ToolCall{Kind: contracts.ToolEditFile, Status: "completed", Path: "file.go", Diff: &contracts.Change{OldContent: "old\n", NewContent: "new\n"}}}
-				tt := ui.NewTester(func(c *ui.Context) {
+				tt := ui.NewTester(func() {
+					c := ui.Current()
 					c.SetTheme(a.palette.UI())
 					c.DisableAnimations()
-					ui.Column(c).Fill().Children(func() {
-						a.activityItem(c, "edit-row", block, false, false, activityRowMotion{settled: true})
+					ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+						a.activityItem("edit-row", block, false, false, activityRowMotion{settled: true})
 					})
 				}, width, 400)
 				if err := tt.Click("Edit"); err != nil {

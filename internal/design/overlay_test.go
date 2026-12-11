@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -15,11 +16,12 @@ import (
 func TestOverlayShadowPaintsOutsideTheSurfaceItLifts(t *testing.T) {
 	const box = 120
 	const left, top = 40, 40
-	tt := ui.NewTester(func(c *ui.Context) {
-		c.Root().Background(ui.Hex("#ffffff"))
-		wrapper := OverlayShadow(ui.Box(c).Absolute().Left(left).Top(top).Width(box).Height(80).Radius(12))
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		c.Root().Style(s.Background(s.Hex("#ffffff")))
+		wrapper := OverlayShadow(ui.Box().Style(s.Position(s.Absolute), s.Left(left), s.Top(top), s.Width(box), s.Height(80), s.Radius(12)))
 		wrapper.Children(func() {
-			ui.Box(c).Fill().Radius(12).Clip().Background(ui.Hex("#ffffff"))
+			ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Radius(12), s.Overflow(s.Clip), s.Background(s.Hex("#ffffff")))
 		})
 	}, 320, 240)
 	image := tt.Image()

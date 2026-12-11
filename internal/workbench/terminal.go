@@ -12,9 +12,11 @@ import (
 	"gcode/internal/contracts"
 
 	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
+// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 type terminalView struct {
 	meta       contracts.Terminal
 	native     *terminal.Terminal
@@ -378,29 +380,35 @@ func (v *terminalView) close() {
 	v.native = nil
 }
 
-func (s *State) terminalView(c *ui.Context, id string) {
+func (s *State) terminalView(id string) {
 	v := s.terminals[id]
 	if v == nil {
 		return
 	}
 	p := s.palette()
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if v.meta.StorageError != "" {
-		ui.Text(c.Key("terminal.storage.error"), v.meta.StorageError).TextColor(p.Readable(p.Danger)).Selectable()
+		// TODO(mygo 1.0): .TextColor(p.Readable(p.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(v.meta.StorageError).Key("terminal.storage.error").Style(style.TextColor(p.Readable(p.Danger))).Selectable()
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if v.loading {
-		ui.Column(c).Grow(1).FillWidth().Center().Children(func() { ui.Spinner(c) })
+		ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() { ui.Spinner() })
 		return
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if v.err != "" {
-		ui.Column(c).Grow(1).FillWidth().Center().Gap(12).Padding(20).Children(func() {
-			ui.Text(c, tr(c, "Unable to open terminal")).FontSize(design.TextSize(c, design.TextLarge))
-			ui.Text(c, v.err).TextColor(p.Muted).MaxWidth(460)
+		ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(12), style.Padding(20)).Children(func() {
+			ui.Text(tr("Unable to open terminal")).Style(style.FontSize(design.TextSize(design.TextLarge)))
+			// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(v.err).Style(style.TextColor(p.Muted), style.MaxWidth(460))
 		})
 		return
 	}
 	if v.native != nil {
-		body := terminal.View(c, v.native).Bind(&v.body).Grow(1).FillWidth()
+		body := terminal.View(v.native).Bind(&v.body).Style(style.Grow(1), style.Width(style.Fill))
 		if v.focusBody {
+			// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
 			body.Focus()
 			v.focusBody = false
 		}

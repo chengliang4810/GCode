@@ -14,6 +14,7 @@ import (
 	"gcode/internal/i18n"
 	localize "gcode/internal/i18n/view"
 	"gcode/internal/storage"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -95,10 +96,11 @@ func TestGeneralPageShowsWorkflowAndNamingChoices(t *testing.T) {
 			if err := core.Execute(context.Background(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
 				t.Fatal(err)
 			}
-			tt := ui.NewTester(func(c *ui.Context) {
-				localize.Set(c, language)
+			tt := ui.NewTester(func() {
+				c := ui.Current()
+				localize.Set(language)
 				c.SetTheme(app.palette.UI())
-				ui.Column(c).Fill().Children(func() { app.generalSettings(c) })
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { app.generalSettings() })
 			}, 900, 1600)
 			wantWorkflow, wantNaming := "On demand", "Current conversation model"
 			if language == i18n.Chinese {

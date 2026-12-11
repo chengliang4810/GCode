@@ -4,9 +4,12 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/designsystem"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
+// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
+// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 // composerControls is UI/configuration state, shared by the central and side
 // composers. It owns no service, goroutine, settings transaction or window.
 type composerControls struct {
@@ -107,8 +110,8 @@ func (a *composerController) controlLabel(label string) string {
 
 // composerControlHeight keeps the model and reasoning triggers large enough
 // for the effective interface font while preserving the compact 32px default.
-func composerControlHeight(c *ui.Context) float32 {
-	return designsystem.ComposerTriggerHeight(c)
+func composerControlHeight() float32 {
+	return designsystem.ComposerTriggerHeight()
 }
 
 func (a *composerController) normalizeReasoning() {
@@ -168,7 +171,8 @@ func (a *composerController) saveComposerConfig(update *contracts.SessionUpdate)
 	a.dispatch(command)
 }
 
-func (a *composerController) modelTrigger(c *ui.Context) (anchor, panel ui.Element) {
+func (a *composerController) modelTrigger() (anchor, panel ui.Element) {
+	c := ui.Current()
 	label := "Select model"
 	manageModels := a.sessionID == "" && a.modelNoAgents()
 	if manageModels {
@@ -177,8 +181,9 @@ func (a *composerController) modelTrigger(c *ui.Context) (anchor, panel ui.Eleme
 	if a.modelSelectionInvalid || a.invalidVirtualRouteSelection() {
 		label = "Please select a model"
 	}
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	button := designsystem.ComposerTrigger(c.Key("model-trigger"), designsystem.ComposerModelTrigger, a.modelMenu, a.palette.Hover).
-		Label(tr(c, a.controlLabel(label)))
+		Label(tr(a.controlLabel(label)))
 	visibleLabel := a.modelLabel()
 	var identity string
 	if model := a.selectedModel(); model.ID != "" && !manageModels {
@@ -193,10 +198,12 @@ func (a *composerController) modelTrigger(c *ui.Context) (anchor, panel ui.Eleme
 	}
 	button.Children(func() {
 		if !manageModels && a.selectedProvider().ID != "" {
-			providerLogo(c, a.selectedProvider().Logo, 16)
+			providerLogo(a.selectedProvider().Logo, 16)
 		}
-		text := ui.Text(c, visibleLabel).SingleLine().MinWidth(0).Shrink(1).FontSize(design.TextSize(c, design.TextBase)).FontWeight(500)
+		text := ui.Text(visibleLabel).Style(s.SingleLine(true), s.MinWidth(0), s.Shrink(1), s.FontSize(design.TextSize(design.TextBase)), s.FontWeight(500))
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if identity == "" || identity == visibleLabel {
+			// TODO(mygo 1.0): ui.TooltipWhenTruncated is not in 1.0: see docs/ui/migration.md
 			ui.TooltipWhenTruncated(button, text, visibleLabel)
 		}
 	})
@@ -214,7 +221,7 @@ func (a *composerController) modelTrigger(c *ui.Context) (anchor, panel ui.Eleme
 			a.openModelList()
 		}
 	})
-	return button, a.modelPopover(c, button)
+	return button, a.modelPopover(button)
 }
 
 // Root shell entry points delegate to the central composer.

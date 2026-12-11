@@ -6,6 +6,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -22,12 +23,13 @@ func TestProjectSelectSearchKeyboardAndFixedActions(t *testing.T) {
 			}
 			a.state.Projects[16].Name = "中文项目"
 			a.projectID, a.draft = "0", "Keep this draft"
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				a.palette = design.Palette("gcode-"+appearance, appearance == "dark")
 				c.SetTheme(a.palette.UI())
 				c.DisableAnimations()
-				design.ApplyReferenceTypography(c)
-				ui.Column(c).Fill().Padding(20).Justify(ui.End).Children(func() { a.projectPicker(c) })
+				design.ApplyReferenceTypography()
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Justify(s.End)).Children(func() { a.projectPicker() })
 			}, 380, 600)
 			if err := tt.Click("Select project: Project 00"); err != nil {
 				t.Fatal(err)
@@ -115,9 +117,10 @@ func TestProjectSelectEmptyState(t *testing.T) {
 	a.newConversation()
 	a.state.Projects = nil
 	a.projectID = ""
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.DisableAnimations()
-		ui.Column(c).Fill().Padding(20).Justify(ui.End).Children(func() { a.projectPicker(c) })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Justify(s.End)).Children(func() { a.projectPicker() })
 	}, 380, 600)
 	label := "Select project: " + a.projectLabel()
 	if err := tt.Click(label); err != nil {
@@ -148,10 +151,12 @@ func TestProjectSelectPlacementAndHoverStates(t *testing.T) {
 			a := testApp(t, "default")
 			a.newConversation()
 			a.projectID = a.state.Projects[0].ID
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.DisableAnimations()
-				ui.Column(c).Fill().Padding(tc.y, 0, 0, tc.x).Children(func() {
-					ui.Row(c).Children(func() { a.projectPicker(c) })
+				// TODO(mygo 1.0): .Padding(tc.y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(tc.y, 0, 0, tc.x)).Children(func() {
+					ui.Row().Children(func() { a.projectPicker() })
 				})
 			}, 900, 900)
 			label := "Select project: " + a.projectLabel()

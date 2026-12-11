@@ -16,9 +16,11 @@ import (
 	"gcode/internal/linktarget"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
+// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 type browser struct {
 	data contracts.BrowserTab
 	// file is the absolute path of a host file this surface renders itself
@@ -238,7 +240,8 @@ func (b *browser) syncPageURL(address string) {
 
 // Native document-commit events don't cover every SPA history change.
 // Check the native URL only while this tab is visible.
-func (b *browser) refreshPageURL(c *ui.Context) {
+func (b *browser) refreshPageURL() {
+	c := ui.Current()
 	if b.view == nil || b.file != "" || b.data.Error != "" {
 		return
 	}
@@ -257,6 +260,7 @@ func (b *browser) refreshPageURL(c *ui.Context) {
 			}
 		}
 	}
+	// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 	c.After(b.nextURLCheck.Sub(now))
 }
 
@@ -289,33 +293,43 @@ func (b *browser) close() {
 	}
 }
 
-func (s *State) browserView(c *ui.Context, id string) {
+func (s *State) browserView(id string) {
+	c := ui.Current()
 	b := s.browsers[id]
 	if b == nil {
 		return
 	}
-	b.refreshPageURL(c)
+	b.refreshPageURL()
 	p := s.palette()
-	addressError := tr(c, b.addressError)
+	addressError := tr(b.addressError)
 	if b.annotation != nil {
+		// TODO(mygo 1.0): c.OnShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown; for the keys while the focus is inside an element, el.OnShortcut(mods, key, fn)
 		c.OnShortcut(0, ui.KeyEscape, b.stopAnnotation)
 	}
-	ui.Row(c).Height(38).Padding(0, 8).Gap(4).AlignItems(ui.Center).BorderWidth(1, 0, 1, 0).BorderColor(p.Border).Background(p.Shell).Children(func() {
-		ui.ButtonBase(c.Key("browser-back:"+id)).Label(tr(c, "Back")).Disabled(!b.data.CanGoBack).Size(24, 24).Tooltip(tr(c, "Back")).OnClick(func() {
+	// TODO(mygo 1.0): .BorderColor(p.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Background(p.Shell) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Style(style.Height(38), style.Padding(0, 8), style.Gap(4), style.Align(style.Center), style.BorderColor(p.Border), style.Background(p.Shell), style.BorderWidth(1, 0, 1, 0)).Children(func() {
+		ui.ButtonBase().Key("browser-back:"+id).Label(tr("Back")).Disabled(!b.data.CanGoBack).Style(style.Width(24), style.Height(24)).Tooltip(tr("Back")).OnClick(func() {
 			if b.view != nil {
 				b.stopAnnotation()
 				b.focusBody = true
 				b.view.Page().GoBack()
 			}
-		}).Children(func() { ui.Icon(c, assets.Icon("arrow-left")).Size(14, 14).TextColor(p.Muted) })
-		ui.ButtonBase(c.Key("browser-forward:"+id)).Label(tr(c, "Forward")).Disabled(!b.data.CanGoForward).Size(24, 24).Tooltip(tr(c, "Forward")).OnClick(func() {
+		}).Children(func() {
+			// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Icon(assets.Icon("arrow-left")).Style(style.Width(14), style.Height(14), style.TextColor(p.Muted))
+		})
+		ui.ButtonBase().Key("browser-forward:"+id).Label(tr("Forward")).Disabled(!b.data.CanGoForward).Style(style.Width(24), style.Height(24)).Tooltip(tr("Forward")).OnClick(func() {
 			if b.view != nil {
 				b.stopAnnotation()
 				b.focusBody = true
 				b.view.Page().GoForward()
 			}
-		}).Children(func() { ui.Icon(c, assets.Icon("arrow-right")).Size(14, 14).TextColor(p.Muted) })
-		ui.ButtonBase(c.Key("browser-reload:"+id)).Label(tr(c, "Reload page")).Disabled(b.data.URL == "" && b.file == "").Size(24, 24).Radius(6).Tooltip(tr(c, "Reload page")).OnClick(func() {
+		}).Children(func() {
+			// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Icon(assets.Icon("arrow-right")).Style(style.Width(14), style.Height(14), style.TextColor(p.Muted))
+		})
+		ui.ButtonBase().Key("browser-reload:"+id).Label(tr("Reload page")).Disabled(b.data.URL == "" && b.file == "").Style(style.Width(24), style.Height(24), style.Radius(6)).Tooltip(tr("Reload page")).OnClick(func() {
 			if b.view != nil {
 				b.stopAnnotation()
 				b.data.Loading = true
@@ -331,101 +345,138 @@ func (s *State) browserView(c *ui.Context, id string) {
 			} else {
 				s.navigateBrowser(b)
 			}
-		}).Children(func() { ui.Icon(c, assets.Icon("refresh")).Size(14, 14).TextColor(p.Muted) })
-		ui.Row(c).Grow(1).MinWidth(0).Height(24).Padding(0, 8).Gap(6).AlignItems(ui.Center).Radius(6).Background(sourceInk(p.Dark, .035)).Children(func() {
+		}).Children(func() {
+			// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Icon(assets.Icon("refresh")).Style(style.Width(14), style.Height(14), style.TextColor(p.Muted))
+		})
+		// TODO(mygo 1.0): .Background(sourceInk(p.Dark, .035)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Height(24), style.Padding(0, 8), style.Gap(6), style.Align(style.Center), style.Radius(6), style.Background(sourceInk(p.Dark, .035))).Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if b.file != "" {
 				// A preview shows the host path the file was opened from; it is
 				// not an editable address.
-				ui.Icon(c, assets.Icon(previewIcon(b.file))).Size(12, 12).TextColor(p.Faint)
+				// TODO(mygo 1.0): .TextColor(p.Faint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Icon(assets.Icon(previewIcon(b.file))).Style(style.Width(12), style.Height(12), style.TextColor(p.Faint))
 				label := b.file
 				if b.pageTitle != "" && b.pageTitle != filepath.Base(b.file) {
 					label = b.file + " — " + b.pageTitle
 				}
-				address := ui.Text(c, label).FontSize(design.TextSize(c, design.TextBase)).TextColor(p.Muted).SingleLine().TruncateMiddle().Shrink(1).MinWidth(0)
+				// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				address := ui.Text(label).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(p.Muted), style.SingleLine(true), style.Shrink(1), style.MinWidth(0)).TruncateMiddle()
+				// TODO(mygo 1.0): ui.TooltipWhenTruncated is not in 1.0: see docs/ui/migration.md
 				ui.TooltipWhenTruncated(address, address, label)
 				return
 			}
-			ui.Icon(c, assets.Icon("globe")).Size(12, 12).TextColor(p.Faint)
-			in := ui.TextInputBase(c.Key("browser-address:"+id), &b.address).Bind(&b.addressInput).
-				Label(tr(c, "Website address")).Placeholder(tr(c, "Enter URL")).Grow(1).MinWidth(0).
-				FontSize(design.TextSize(c, design.TextBase)).Invalid(addressError != "").Description(addressError).
-				OnChange(func() { b.addressError = "" }).OnSubmit(func() { s.navigateBrowser(b) })
+			// TODO(mygo 1.0): .TextColor(p.Faint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Icon(assets.Icon("globe")).Style(style.Width(12), style.Height(12), style.TextColor(p.Faint))
+			// TODO(mygo 1.0): ui.TextInputBase takes a signal in 1.0, not a pointer: keep b.address in a *ui.Signal and pass it
+			// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
+			in := ui.TextInputBase(&b.address).
+				Placeholder(tr("Enter URL")).
+				OnSubmit(func() { s.navigateBrowser(b) }).Key("browser-address:"+id).Bind(&b.addressInput).
+				Label(tr("Website address")).Style(style.Grow(1), style.MinWidth(0), style.FontSize(design.TextSize(design.TextBase))).Invalid(addressError != "").Description(addressError).
+				OnChange(func() { b.addressError = "" })
 			if b.focusAddress {
+				// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
 				in.Focus()
 				b.focusAddress = false
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if in.Focused() || b.address != b.data.URL {
-				ui.ButtonBase(c.Key("browser-go:"+id)).Label(tr(c, "Go to address")).Size(18, 18).Radius(4).OnClick(func() { s.navigateBrowser(b) }).Children(func() { ui.Icon(c, assets.Icon("return")).Size(12, 12).TextColor(p.Muted) })
+				ui.ButtonBase().Key("browser-go:"+id).Label(tr("Go to address")).Style(style.Width(18), style.Height(18), style.Radius(4)).OnClick(func() { s.navigateBrowser(b) }).Children(func() {
+					// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Icon(assets.Icon("return")).Style(style.Width(12), style.Height(12), style.TextColor(p.Muted))
+				})
 			}
 		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if b.file == "" {
 			deviceColor := p.Muted
 			if b.device != 0 {
 				deviceColor = p.Accent
 			}
-			ui.ButtonBase(c.Key("browser-mobile:"+id)).Label(tr(c, "Device viewport")).Tooltip(tr(c, "Device viewport")).
-				Size(24, 24).Radius(6).PopoverMenuButton(func(menu *ui.Menu) {
+			ui.ButtonBase().Key("browser-mobile:"+id).Label(tr("Device viewport")).Tooltip(tr("Device viewport")).
+				Style(style.Width(24), style.Height(24), style.Radius(6)).PopoverMenuButton(func(menu *ui.Menu) {
 				for index, device := range browserDevices {
-					label := tr(c, device.name)
+					label := tr(device.name)
 					if index != 0 {
 						label = fmt.Sprintf("%s (%d × %d)", label, device.width, device.height)
 					}
+					// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
 					if menu.Item(label).Radio(index == b.device).Chosen() && index != b.device {
 						b.stopAnnotation()
 						b.device = index
 					}
 				}
-			}).Children(func() { ui.Icon(c, assets.Icon("smartphone")).Size(14, 14).TextColor(deviceColor) })
+			}).Children(func() {
+				// TODO(mygo 1.0): .TextColor(deviceColor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Icon(assets.Icon("smartphone")).Style(style.Width(14), style.Height(14), style.TextColor(deviceColor))
+			})
 
+			// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 			services := c.Services()
 			label := "Annotate an element"
 			if b.annotation != nil {
 				label = "Stop annotating"
 			}
-			button := ui.ButtonBase(c.Key("browser-annotate:"+id)).Label(tr(c, label)).Tooltip(tr(c, label)).Size(24, 24).Radius(6).Disabled(b.view == nil || b.data.Loading || b.data.Error != "" || s.OnAnnotation == nil).OnClick(func() { s.toggleAnnotation(b) })
+			button := ui.ButtonBase().Key("browser-annotate:"+id).Label(tr(label)).Tooltip(tr(label)).Style(style.Width(24), style.Height(24), style.Radius(6)).Disabled(b.view == nil || b.data.Loading || b.data.Error != "" || s.OnAnnotation == nil).OnClick(func() { s.toggleAnnotation(b) })
 			color := p.Muted
 			if b.annotation != nil {
+				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 				button.Background(sourceInk(p.Dark, .1))
 				color = p.Accent
 			}
-			button.Children(func() { ui.Icon(c, assets.Icon("cursor-square")).Size(14, 14).TextColor(color) })
-			ui.ButtonBase(c.Key("browser-external:"+id)).Label(tr(c, "Open in default browser")).Tooltip(tr(c, "Open in default browser")).Disabled(b.data.URL == "").Size(24, 24).Radius(6).OnClick(func() { services.OpenURL(b.data.URL) }).Children(func() { ui.Icon(c, assets.Icon("arrow-up-right")).Size(14, 14).TextColor(p.Muted) })
+			button.Children(func() {
+				// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Icon(assets.Icon("cursor-square")).Style(style.Width(14), style.Height(14), style.TextColor(color))
+			})
+			ui.ButtonBase().Key("browser-external:"+id).Label(tr("Open in default browser")).Tooltip(tr("Open in default browser")).Disabled(b.data.URL == "").Style(style.Width(24), style.Height(24), style.Radius(6)).OnClick(func() { services.OpenURL(b.data.URL) }).Children(func() {
+				// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Icon(assets.Icon("arrow-up-right")).Style(style.Width(14), style.Height(14), style.TextColor(p.Muted))
+			})
 		}
 	})
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if addressError != "" {
-		ui.Row(c.Key("browser-address-error:"+id)).Role(ui.RoleAlert).Label(addressError).
-			FillWidth().Padding(5, 8).Background(p.Shell).Children(func() {
-			ui.Text(c, addressError).FillWidth().Wrap().TextColor(p.Readable(p.Danger))
+		// TODO(mygo 1.0): .Background(p.Shell) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Key("browser-address-error:"+id).Role(ui.RoleAlert).Label(addressError).
+			Style(style.Width(style.Fill), style.Padding(5, 8), style.Background(p.Shell)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(p.Readable(p.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(addressError).Style(style.Width(style.Fill), style.TextColor(p.Readable(p.Danger)))
 		})
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if b.data.Error != "" {
-		ui.Column(c).Grow(1).FillWidth().Center().Gap(12).Children(func() {
-			ui.Text(c, tr(c, "This page could not be loaded.")).FontSize(design.TextSize(c, design.TextLarge))
-			ui.Text(c, b.data.Error).TextColor(p.Muted).MaxWidth(400)
-			designsystem.TextButton(c, tr(c, "Try again"), designsystem.ButtonPlain).OnClick(func() { s.navigateBrowser(b) })
+		ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(12)).Children(func() {
+			ui.Text(tr("This page could not be loaded.")).Style(style.FontSize(design.TextSize(design.TextLarge)))
+			// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(b.data.Error).Style(style.TextColor(p.Muted), style.MaxWidth(400))
+			designsystem.TextButton(tr("Try again"), designsystem.ButtonPlain).OnClick(func() { s.navigateBrowser(b) })
 		})
 		return
 	}
 	if b.view != nil {
-		b.renderPage(c)
+		b.renderPage()
 		return
 	}
-	ui.Column(c).Grow(1).FillWidth().Center().Gap(12).Children(func() {
-		ui.Text(c, tr(c, "Open a website")).FontSize(design.TextSize(c, design.TextLarge))
-		ui.Text(c, b.data.URL).TextColor(p.Muted)
+	ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(12)).Children(func() {
+		ui.Text(tr("Open a website")).Style(style.FontSize(design.TextSize(design.TextLarge)))
+		// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(b.data.URL).Style(style.TextColor(p.Muted))
 	})
 }
 
-func (b *browser) renderPage(c *ui.Context) {
+func (b *browser) renderPage() {
 	const (
 		gutter = 12
 		bezel  = 9
 		rim    = 1
 	)
-	bounds := b.viewport.Bounds(c)
-	viewport := ui.Column(c).Bind(&b.viewport).Grow(1).FillWidth().Clip()
+	bounds := b.viewport.Bounds()
+	// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
+	viewport := ui.Column().Bind(&b.viewport).Style(style.Grow(1), style.Width(style.Fill), style.Overflow(style.Clip))
 	viewport.Children(func() {
-		frame := ui.Column(c).Grow(1).FillWidth()
+		frame := ui.Column().Style(style.Grow(1), style.Width(style.Fill))
 		if b.device != 0 {
 			device := browserDevices[b.device]
 			w := float32(device.width + 2*(bezel+rim))
@@ -435,20 +486,32 @@ func (b *browser) renderPage(c *ui.Context) {
 				scale = min(1, (bounds.W-2*gutter)/w, (bounds.H-2*gutter)/h)
 			}
 			// The native WebView keeps its layout size under a UI transform.
+			// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
+			// TODO(mygo 1.0): a transform's origin is an attribute in 1.0 (s.Origin(x, y), fractions of the box, its center when not set)
+			// TODO(mygo 1.0): .Size is an attribute now: put s.Width(…), s.Height(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Left is an attribute now: put s.Left(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Top is an attribute now: put s.Top(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Absolute is an attribute now: put s.Position(s.Absolute) in the element's Style, given a signal or a function of the state
 			frame.Absolute().Top(gutter).Left(max(0, (bounds.W-w*scale)/2)).Size(w, h).
 				TransformOrigin(0, 0).Scale(scale, scale).
 				Padding(bezel).Radius(30).
-				Background(ui.RGB(25, 26, 29)).Border(rim, ui.RGB(83, 85, 92))
+				Background(style.RGB(25, 26, 29)).Border(rim, style.RGB(83, 85, 92))
 		}
 		page := b.view.Page()
 		frame.Children(func() {
-			body := ui.WebView(c.Key("browser-page:"+b.data.ID), b.view).Bind(&b.body).Grow(1).FillWidth().
+			body := ui.WebView(b.view).Key("browser-page:"+b.data.ID).Bind(&b.body).Style(style.Grow(1), style.Width(style.Fill)).
 				OnShortcut(ui.Cmd, ui.KeyEqual, func() { b.zoom = min(b.zoom+.1, 3); page.SetZoomFactor(b.zoom) }).
 				OnShortcut(ui.Cmd, ui.KeyMinus, func() { b.zoom = max(b.zoom-.1, .25); page.SetZoomFactor(b.zoom) })
 			if b.device != 0 {
+				// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
 				body.Radius(20)
 			}
 			if b.focusBody {
+				// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
 				body.Focus()
 				b.focusBody = false
 			}

@@ -12,6 +12,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 )
@@ -33,12 +34,15 @@ func activityFixture() contracts.Message {
 func transcriptTester(t *testing.T, a *App, message *contracts.Message, width, height int, dark bool) *ui.Tester {
 	t.Helper()
 	a.palette = design.Palette("gcode", dark)
-	return ui.NewTester(func(c *ui.Context) {
+	return ui.NewTester(func() {
+		c := ui.Current()
 		c.DisableAnimations()
 		c.SetTheme(a.palette.UI())
-		c.Root().Background(a.palette.Background).Font("Geist").FontSize(13).TextColor(a.palette.Text)
+		// TODO(mygo 1.0): .Background(a.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .TextColor(a.palette.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		c.Root().Style(style.Background(a.palette.Background), style.Font("Geist"), style.FontSize(13), style.TextColor(a.palette.Text))
 		a.md.Theme = &markdown.Theme{Font: "Geist", FontSize: 14, FixedLineHeight: 22}
-		ui.Scroll(c).Fill().Padding(24).Children(func() { a.transcriptMessageForTest(c, *message) })
+		ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24)).Children(func() { a.transcriptMessageForTest(*message) })
 	}, width, height)
 }
 
@@ -169,11 +173,13 @@ func TestTranscriptContentLeftAlignment(t *testing.T) {
 			a.palette = design.Palette("gcode", tc.dark)
 			a.state.Settings.General.CompactMode = tc.compact
 			message := activityFixture()
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.DisableAnimations()
 				c.SetTheme(a.palette.UI())
-				ui.Scroll(c).Fill().Padding(tc.padding).Children(func() {
-					a.transcriptMessageForTest(c, message)
+				// TODO(mygo 1.0): .Padding(tc.padding) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(tc.padding)).Children(func() {
+					a.transcriptMessageForTest(message)
 				})
 			}, tc.width, 900)
 			body, bodyOK := tt.Find(message.Blocks[len(message.Blocks)-1].Text)
@@ -810,13 +816,15 @@ func TestTranscriptOfficialFoldHonorsReducedMotionAndParks(t *testing.T) {
 	a.palette = design.Palette("gcode", false)
 	m := activityFixture()
 	builds, paints := 0, 0
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		builds++
-		a.configureMotion(c)
+		a.configureMotion()
 		c.SetTheme(a.palette.UI())
-		c.Root().Background(a.palette.Background).Draw(func(_ *ui.Painter, _ ui.Rect) { paints++ })
-		a.prepareTranscriptMarkdown(c)
-		ui.Scroll(c).Fill().Padding(24).Children(func() { a.transcriptMessageForTest(c, m) })
+		// TODO(mygo 1.0): .Background(a.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		c.Root().Style(style.Background(a.palette.Background)).Draw(func(_ *ui.Painter, _ ui.Rect) { paints++ })
+		a.prepareTranscriptMarkdown()
+		ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24)).Children(func() { a.transcriptMessageForTest(m) })
 	}, 760, 900)
 	summary := contracts.SummarizeActivity(m.Blocks[:len(m.Blocks)-1]).Label()
 	if err := tt.Click("Activity: " + summary); err != nil {
@@ -939,7 +947,7 @@ func TestTranscriptRenderEvidence(t *testing.T) {
 
 func TestTranscriptCopyFeedback(t *testing.T) {
 	message := contracts.Message{ID: "copy", Blocks: []contracts.Block{{Kind: "text", Text: "Reply"}}}
-	tt := ui.NewTester(func(c *ui.Context) { transcriptCopyButton(c, message) }, 320, 160)
+	tt := ui.NewTester(func() { transcriptCopyButton(message) }, 320, 160)
 	initial, ok := tt.Find("Copy message")
 	if !ok {
 		t.Fatal("missing copy button")

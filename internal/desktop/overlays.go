@@ -5,22 +5,29 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/designsystem"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 	"strings"
 	"sync"
 )
 
-func (a *App) overlays(c *ui.Context) {
-	ui.DialogBase(c, &a.renameOpen, func(back, panel ui.Element) {
-		back.Background(ui.RGBA(0, 0, 0, .35))
+func (a *App) overlays() {
+	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep a.renameOpen in a *ui.Signal and pass it
+	ui.DialogBase(&a.renameOpen, func(back, panel ui.Element) {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		back.Background(s.RGBA(0, 0, 0, .35))
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 		panel.Width(400).Padding(24).Radius(12).Background(a.palette.Raised)
-		ui.Column(c).Gap(16).Children(func() {
-			ui.Text(c, tr(c, "Rename session")).FontSize(design.TextSize(c, design.TextXL)).FontWeight(600)
-			designsystem.TextInput(c, &a.renameText).Label(tr(c, "Session name")).AutoFocus()
-			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-				textButton(c, tr(c, "Cancel")).OnClick(func() { a.renameOpen = false })
-				textButton(c, tr(c, "Rename")).OnClick(func() {
+		ui.Column().Style(s.Gap(16)).Children(func() {
+			ui.Text(tr("Rename session")).Style(s.FontSize(design.TextSize(design.TextXL)), s.FontWeight(600))
+			designsystem.TextInput(&a.renameText).Label(tr("Session name")).AutoFocus()
+			ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+				textButton(tr("Cancel")).OnClick(func() { a.renameOpen = false })
+				textButton(tr("Rename")).OnClick(func() {
 					title := a.renameText
 					a.dispatch(contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: a.renameID, Title: &title}})
 					a.renameOpen = false
@@ -28,18 +35,26 @@ func (a *App) overlays(c *ui.Context) {
 			})
 		})
 	})
-	a.newProjectDialog(c)
-	a.commandPalette(c)
+	a.newProjectDialog()
+	a.commandPalette()
 
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if a.errorText != "" {
 		opened := true
-		ui.DialogBase(c, &opened, func(back, panel ui.Element) {
-			back.Background(ui.RGBA(0, 0, 0, .35))
+		// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep opened in a *ui.Signal and pass it
+		ui.DialogBase(&opened, func(back, panel ui.Element) {
+			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+			back.Background(s.RGBA(0, 0, 0, .35))
+			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 			panel.Width(440).Padding(24).Radius(12).Background(a.palette.Raised)
-			ui.Column(c).Gap(16).Children(func() {
-				ui.Text(c, tr(c, "Unable to complete the operation")).FontWeight(600)
-				ui.Text(c, a.errorText).Selectable().TextColor(a.palette.Muted)
-				textButton(c, tr(c, "Dismiss")).OnClick(func() { a.errorText = "" })
+			ui.Column().Style(s.Gap(16)).Children(func() {
+				ui.Text(tr("Unable to complete the operation")).Style(s.FontWeight(600))
+				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(a.errorText).Selectable().Style(s.TextColor(a.palette.Muted))
+				textButton(tr("Dismiss")).OnClick(func() { a.errorText = "" })
 			})
 		})
 		if !opened {
@@ -59,13 +74,14 @@ var artifactThemeIDs = sync.OnceValue(func() []string {
 	return ids
 })
 
-func (a *App) artifactView(c *ui.Context, artifact contracts.Artifact, kind string) {
+func (a *App) artifactView(artifact contracts.Artifact, kind string) {
+	c := ui.Current()
 	if kind == "math" {
 		if a.state.Settings.Appearance.RenderMath {
-			a.mathView(c, artifact.Source)
+			a.mathView(artifact.Source)
 		} else {
 			fence := strings.Repeat("`", 3)
-			markdown.View(c, fence+"math\n"+artifact.Source+"\n"+fence, &a.md)
+			markdown.View(fence+"math\n"+artifact.Source+"\n"+fence, &a.md)
 		}
 		return
 	}
@@ -77,6 +93,7 @@ func (a *App) artifactView(c *ui.Context, artifact contracts.Artifact, kind stri
 		}
 	}
 	var svg *ui.SVG
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if cached, ok := artifactCache.Load(artifact.AssetRef); ok {
 		svg = cached.(*ui.SVG)
 	} else if data, err := assets.Read(strings.TrimPrefix(artifact.AssetRef, "asset://")); err == nil {
@@ -85,22 +102,25 @@ func (a *App) artifactView(c *ui.Context, artifact contracts.Artifact, kind stri
 			artifactCache.Store(artifact.AssetRef, parsed)
 		}
 	}
+	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 	services := c.Services()
 	show := func() {
 		if svg != nil {
 			w, h := float32(artifact.Width), float32(artifact.Height)
-			ui.ScrollHorizontal(c).FillWidth().Children(func() {
+			ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Width(s.Fill)).Children(func() {
 				reserve, _ := a.infoVisibility()
 				columnWidth := max(float32(0), min(float32(a.state.Settings.Appearance.TranscriptWidth), a.chatWidth-reserve)-48)
 				if kind == "diagram" {
 					columnWidth = max(0, columnWidth-24)
 				}
-				row := ui.Row(c).Width(max(w, columnWidth)).Justify(ui.Center)
+				// TODO(mygo 1.0): .Width(max(w, columnWidth)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				row := ui.Row().Style(s.Width(max(w, columnWidth)), s.Justify(s.Center))
 				row.Children(func() {
-					ui.Image(c, svg).Size(w, h).Fit(ui.Contain).Label(artifact.Source).Menu(func(menu *ui.Menu) {
-						if menu.Item(tr(c, "Copy")).Chosen() {
+					// TODO(mygo 1.0): .Size(w) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Image(svg).Fit(ui.Contain).Style(s.Width(w), s.Height(h)).Label(artifact.Source).Menu(func(menu *ui.Menu) {
+						menu.Item(tr("Copy")).OnClick(func() {
 							services.WriteClipboard(artifact.Source)
-						}
+						})
 					}).OnClick(func() {
 						if kind == "diagram" {
 							a.openImage(artifact.AssetRef)
@@ -109,24 +129,30 @@ func (a *App) artifactView(c *ui.Context, artifact contracts.Artifact, kind stri
 				})
 			})
 		} else {
-			ui.Text(c, tr(c, "Preview unavailable")).TextColor(a.palette.Muted)
+			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr("Preview unavailable")).Style(s.TextColor(a.palette.Muted))
 		}
 	}
 	key := "diagram-source:" + artifact.Source
-	ui.Column(c).FillWidth().Radius(10).Border(1, a.palette.Border).Background(a.palette.Card).Children(func() {
-		ui.Row(c).FillWidth().Padding(4, 10).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, tr(c, "mermaid")).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
-			ui.Spacer(c)
+	// TODO(mygo 1.0): .Border(a.palette.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Background(a.palette.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Style(s.Width(s.Fill), s.Radius(10), s.BorderWidth(1), s.BorderColor(a.palette.Border), s.Background(a.palette.Card)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Padding(4, 10), s.Align(s.Center)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr("mermaid")).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
+			ui.Spacer()
 			glyph, label := "file-code", "Show source"
 			if a.expanded[key] {
 				glyph, label = "eye", "Show diagram"
 			}
-			inlineIconButton(c, glyph, tr(c, label)).OnClick(func() { a.expanded[key] = !a.expanded[key] })
-			inlineIconButton(c, "copy", tr(c, "Copy diagram source")).OnClick(func() { services.WriteClipboard(artifact.Source) })
+			inlineIconButton(glyph, tr(label)).OnClick(func() { a.expanded[key] = !a.expanded[key] })
+			inlineIconButton("copy", tr("Copy diagram source")).OnClick(func() { services.WriteClipboard(artifact.Source) })
 		})
-		ui.Column(c).FillWidth().Padding(12).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(12)).Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if a.expanded[key] {
-				ui.Text(c, artifact.Source).Font("Geist Mono").FontSize(float32(a.state.Settings.Appearance.CodeFontSize)).Selectable()
+				// TODO(mygo 1.0): .FontSize(float32(a.state.Settings.Appearance.CodeFontSize)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(artifact.Source).Style(s.Font("Geist Mono"), s.FontSize(float32(a.state.Settings.Appearance.CodeFontSize))).Selectable()
 			} else {
 				show()
 			}

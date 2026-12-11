@@ -1,11 +1,11 @@
 package desktop
 
 import (
-	"fmt"
 	"slices"
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -14,25 +14,37 @@ type settingsRemovalState struct {
 	Kind, ID, Name string
 }
 
-func (a *App) settingsDialog(c *ui.Context, key, title string, open *bool, width float32, draw func()) {
-	a.settingsDialogWithFooter(c, key, title, open, width, draw, nil)
+func (a *App) settingsDialog(key, title string, open *bool, width float32, draw func()) {
+	a.settingsDialogWithFooter(key, title, open, width, draw, nil)
 }
 
-func (a *App) settingsDialogWithFooter(c *ui.Context, key, title string, open *bool, width float32, draw, footer func()) {
-	a.drawSettingsDialog(c, key, title, open, width, false, "", draw, footer)
+func (a *App) settingsDialogWithFooter(key, title string, open *bool, width float32, draw, footer func()) {
+	a.drawSettingsDialog(key, title, open, width, false, "", draw, footer)
 }
 
-func (a *App) drawSettingsDialog(c *ui.Context, key, title string, open *bool, width float32, busy bool, errorText string, draw, footer func()) {
+func (a *App) drawSettingsDialog(key, title string, open *bool, width float32, busy bool, errorText string, draw, footer func()) {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	w, h := c.Size()
 	visible := *open
-	ui.DialogBase(c.Key(key), &visible, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, .45))
-		panel.Width(min(width, w-40)).MaxHeight(h - 40).Padding(20).Gap(16).Radius(12).Label(tr(c, title))
+	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep visible in a *ui.Signal and pass it
+	ui.DialogBase(&visible, func(backdrop, panel ui.Element) {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		backdrop.Background(s.RGBA(0, 0, 0, .45))
+		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .MaxHeight is an attribute now: put s.MaxHeight(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
+		panel.Width(min(width, w-40)).MaxHeight(h - 40).Padding(20).Gap(16).Radius(12).Label(tr(title))
+		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		panel.Background(design.FloatingSurface(a.palette, "opaque", false)).Border(1, a.palette.Border)
-		a.animateDialogEntry(c, panel)
-		ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, tr(c, title)).Grow(1).MinWidth(0).FontSize(design.TextSize(c, design.TextXL)).FontWeight(600)
-			iconButton(c.Key("dialog-close"), "close", tr(c, "Close dialog")).Disabled(busy).OnClick(func() { *open = false })
+		a.animateDialogEntry(panel)
+		ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Center)).Children(func() {
+			ui.Text(tr(title)).Style(s.Grow(1), s.MinWidth(0), s.FontSize(design.TextSize(design.TextXL)), s.FontWeight(600))
+			// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
+			iconButton("close", tr("Close dialog")).Disabled(busy).OnClick(func() { *open = false })
 		})
 		reserve := float32(160)
 		if footer != nil {
@@ -42,28 +54,34 @@ func (a *App) drawSettingsDialog(c *ui.Context, key, title string, open *bool, w
 		if errorText != "" {
 			reserve += errorLimit + 16
 		}
-		ui.Scroll(c.Key("dialog-content")).FillWidth().MaxHeight(max(float32(120), h-reserve)).Gap(12).
+		// TODO(mygo 1.0): .MaxHeight(max(float32(120), h-reserve)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.ScrollView().Key("dialog-content").Style(s.Width(s.Fill), s.MaxHeight(max(float32(120), h-reserve)), s.Gap(12)).
 			Children(draw)
 		if errorText != "" {
-			a.settingsInlineError(c, key+"-error", errorText, errorLimit-18)
+			a.settingsInlineError(key+"-error", errorText, errorLimit-18)
 		}
 		if footer != nil {
 			footer()
 		}
-	})
+	}).Key(key)
+
 	if !busy && !visible {
 		*open = false
 	}
 }
 
-func (a *App) settingsInlineError(c *ui.Context, key, message string, maxHeight float32) {
+func (a *App) settingsInlineError(key, message string, maxHeight float32) {
+	c := ui.Current()
 	theme := c.Theme()
-	ui.Column(c.Key(key)).Role(ui.RoleAlert).Label(message).FillWidth().Padding(8, 12).Radius(8).
-		Background(theme.Danger.Alpha(.08).Over(theme.Surface)).
-		Border(1, theme.Danger.Alpha(.4).Over(theme.Border)).Children(func() {
-		ui.Scroll(c.Key(key + "-content")).FillWidth().MaxHeight(maxHeight).
-			Focusable().Label(tr(c, "Error details")).Children(func() {
-			ui.Text(c, message).FillWidth().Wrap().Selectable().TextColor(a.palette.Readable(a.palette.Danger))
+	// TODO(mygo 1.0): .Background(s.Palette.Danger.Alpha(.08).Over(theme.Surface)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Border(s.Palette.Danger.Alpha(.4).Over(theme.Border)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Key(key).Role(ui.RoleAlert).Label(message).Style(s.Width(s.Fill), s.Padding(8, 12), s.Radius(8), s.Background(s.Palette.
+		Danger.Alpha(.08).Over(theme.Surface)), s.BorderWidth(1), s.BorderColor(s.Palette.
+		Danger.Alpha(.4).Over(theme.Border))).Children(func() {
+		ui.ScrollView().Key(key+"-content").Style(s.Width(s.Fill), s.MaxHeight(maxHeight)).
+			Focusable().Label(tr("Error details")).Children(func() {
+			// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(message).Style(s.Width(s.Fill), s.TextColor(a.palette.Readable(a.palette.Danger))).Selectable()
 		})
 	})
 }
@@ -72,15 +90,17 @@ func (a *App) confirmSettingsRemoval(kind, id, name string) {
 	a.settingsRemoval = settingsRemovalState{Open: true, Kind: kind, ID: id, Name: name}
 }
 
-func (a *App) settingsRemovalDialog(c *ui.Context) {
+func (a *App) settingsRemovalDialog() {
 	state := &a.settingsRemoval
-	a.settingsDialog(c, "settings-remove-confirm", "Confirm removal", &state.Open, 440, func() {
-		ui.Text(c, fmt.Sprintf(tr(c, "Remove “%s”?"), state.Name)).FillWidth()
-		ui.Row(c).FillWidth().Justify(ui.End).Gap(8).Children(func() {
-			textButton(c.Key("settings-remove-cancel"), tr(c, "Cancel")).OnClick(func() {
+	a.settingsDialog("settings-remove-confirm", "Confirm removal", &state.Open, 440, func() {
+		ui.Textf(tr("Remove “%s”?"), state.Name).Style(s.Width(s.Fill))
+		ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(8)).Children(func() {
+			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+			textButton(tr("Cancel")).OnClick(func() {
 				state.Open = false
 			})
-			textButton(c.Key("settings-remove-confirm-action"), tr(c, "Remove")).Label(tr(c, "Confirm delete")).OnClick(func() {
+			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+			textButton(tr("Remove")).Label(tr("Confirm delete")).OnClick(func() {
 				state.Open = false
 				switch state.Kind {
 				case "virtualRoute":
@@ -165,9 +185,9 @@ func (a *App) selectSettingsSection(section string) {
 	}
 }
 
-func (a *App) settingsEditorDialog(c *ui.Context, key, title string, open *bool, busy bool, width float32, errorText string, draw, footer func()) {
-	actions := func() { ui.Column(c).FillWidth().Disabled(busy).Children(footer) }
-	a.drawSettingsDialog(c, key, title, open, width, busy, errorText, func() {
-		ui.Column(c).FillWidth().Gap(12).Disabled(busy).Children(draw)
+func (a *App) settingsEditorDialog(key, title string, open *bool, busy bool, width float32, errorText string, draw, footer func()) {
+	actions := func() { ui.Column().Style(s.Width(s.Fill)).Disabled(busy).Children(footer) }
+	a.drawSettingsDialog(key, title, open, width, busy, errorText, func() {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Disabled(busy).Children(draw)
 	}, actions)
 }

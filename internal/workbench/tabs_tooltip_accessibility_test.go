@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -45,10 +46,11 @@ func TestTabTooltipCardHandleDoesNotSelectSameNamedAnchor(t *testing.T) {
 	s, _, _ := testWorkspace(t)
 	owner := &tabTooltipOwner{phase: tabTooltipVisible, text: "Tab02.txt", x: 200, y: 20}
 	s.tabTooltip.owners = []*tabTooltipOwner{owner}
-	tt := newTabTooltipTestWindow(s, func(c *ui.Context) {
+	tt := newTabTooltipTestWindow(s, func() {
+		c := ui.Current()
 		c.SetTheme(s.palette().UI())
-		ui.Text(c, owner.text).Absolute().Left(5).Top(100)
-		s.renderTabTooltip(c, tabTooltipPass{visible: owner})
+		ui.Text(owner.text).Style(style.Position(style.Absolute), style.Left(5), style.Top(100))
+		s.renderTabTooltip(tabTooltipPass{visible: owner})
 	}, 500, 180)
 	anchor, ok := tt.Find(owner.text)
 	if !ok || anchor.X != 5 || anchor.Y != 100 {

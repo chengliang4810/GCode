@@ -2,12 +2,13 @@ package desktop
 
 import (
 	"errors"
-	"fmt"
+
 	"os"
 	"runtime"
 
 	"gcode/internal/design"
 	"github.com/egoist/mygo/plugins/permissionflow"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -70,10 +71,12 @@ func (a *App) checkGuidePermissions() {
 	})
 }
 
-func (a *App) guidePermissionStep(c *ui.Context) {
-	ui.Text(c, tr(c, "Permissions are optional and can be changed later.")).FillWidth().Wrap()
+func (a *App) guidePermissionStep() {
+	c := ui.Current()
+	ui.Text(tr("Permissions are optional and can be changed later.")).Style(s.Width(s.Fill))
+	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for _, p := range guidePermissions {
-		a.settingsRow(c, p.Title(), "", func() {
+		a.settingsRow(p.Title(), "", func() {
 			if status, ok := a.guide.permissions[p]; ok {
 				label := "Not granted"
 				if status == permissionflow.Granted {
@@ -81,23 +84,27 @@ func (a *App) guidePermissionStep(c *ui.Context) {
 				} else if status == permissionflow.Unknown {
 					label = "Unknown"
 				}
-				ui.Text(c, tr(c, label))
+				ui.Text(tr(label))
 			}
-			textButton(c.Key("open-"+string(p)), tr(c, "Open System Settings")).OnClick(func() {
+			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+			textButton(tr("Open System Settings")).OnClick(func() {
 				if err := permissionflow.OpenSettings(p); err != nil {
 					a.notification(toastError, err.Error())
 				}
 			})
 		})
 	}
+	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 	services := c.Services()
-	a.settingsRow(c, "Notifications", "", func() {
-		textButton(c.Key("open-notifications"), tr(c, "Open System Settings")).OnClick(func() { services.OpenURL("x-apple.systempreferences:com.apple.preference.notifications") })
+	a.settingsRow("Notifications", "", func() {
+		// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+		textButton(tr("Open System Settings")).OnClick(func() { services.OpenURL("x-apple.systempreferences:com.apple.preference.notifications") })
 	})
-	textButton(c.Key("refresh-permission-status"), tr(c, "Check again")).OnClick(a.checkGuidePermissions)
+	// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+	textButton(tr("Check again")).OnClick(a.checkGuidePermissions)
 }
 
-func (a *App) appGuideDialog(c *ui.Context) {
+func (a *App) appGuideDialog() {
 	g := &a.guide
 	if !g.open {
 		return
@@ -107,44 +114,50 @@ func (a *App) appGuideDialog(c *ui.Context) {
 		last = 2
 	}
 	open := true
-	a.drawSettingsDialog(c, "app-guide-dialog", "App guide", &open, 620, g.saving, "", func() {
-		ui.Text(c, fmt.Sprintf(a.t("Step %d of %d"), g.step+1, last+1)).TextColor(a.palette.Muted)
+	a.drawSettingsDialog("app-guide-dialog", "App guide", &open, 620, g.saving, "", func() {
+		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Textf(a.t("Step %d of %d"), g.step+1, last+1).Style(s.TextColor(a.palette.Muted))
+		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch g.step {
 		case 0:
-			sectionTitle(c, tr(c, "Language and appearance"))
-			a.settingsRow(c, "Language", "", func() { a.languageChoice(c) })
+			sectionTitle(tr("Language and appearance"))
+			a.settingsRow("Language", "", func() { a.languageChoice() })
 			p := &a.state.Settings.Appearance
-			a.settingsRow(c, "Color scheme", "", func() {
-				a.settingsChoice(c, "Color scheme", &p.Mode, []settingOption{{"system", "System"}, {"light", "Light"}, {"dark", "Dark"}}, func() { p.ThemeID = "" })
+			a.settingsRow("Color scheme", "", func() {
+				a.settingsChoice("Color scheme", &p.Mode, []settingOption{{"system", "System"}, {"light", "Light"}, {"dark", "Dark"}}, func() { p.ThemeID = "" })
 			})
-			a.themeChoiceRow(c, false)
-			a.themeChoiceRow(c, true)
+			a.themeChoiceRow(false)
+			a.themeChoiceRow(true)
 		case last:
-			sectionTitle(c, tr(c, "Welcome to GCode"))
+			sectionTitle(tr("Welcome to GCode"))
 			for _, item := range []struct{ glyph, text string }{
 				{"chat-round-line", "Select a model in the message box to start your first conversation."},
 				{"magic-stick-3", "Type @ in a draft to choose a skill."},
 				{"clock-circle", "Open Automations in the sidebar to schedule a recurring task."},
 			} {
-				ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
-					icon(c, item.glyph, 18)
-					ui.Text(c, tr(c, item.text)).Grow(1).MinWidth(0).Wrap()
+				ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
+					icon(item.glyph, 18)
+					ui.Text(tr(item.text)).Style(s.Grow(1), s.MinWidth(0))
 				})
 			}
 		default:
-			a.guidePermissionStep(c)
+			a.guidePermissionStep()
 		}
 	}, func() {
-		ui.Row(c).FillWidth().Wrap().Gap(8).Children(func() {
-			textButton(c.Key("guide-skip"), tr(c, "Skip")).Disabled(g.saving).OnClick(a.finishAppGuide)
-			ui.Spacer(c).Grow(1)
+		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8)).Children(func() {
+			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+			textButton(tr("Skip")).Disabled(g.saving).OnClick(a.finishAppGuide)
+			ui.Spacer().Style(s.Grow(1))
 			if g.step > 0 {
-				textButton(c.Key("guide-back"), tr(c, "Back")).Disabled(g.saving).OnClick(func() { g.step-- })
+				// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+				textButton(tr("Back")).Disabled(g.saving).OnClick(func() { g.step-- })
 			}
 			if g.step == last {
-				primaryButton(c.Key("guide-finish"), tr(c, "Get started")).Disabled(g.saving).OnClick(a.finishAppGuide)
+				// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
+				primaryButton(tr("Get started")).Disabled(g.saving).OnClick(a.finishAppGuide)
 			} else {
-				primaryButton(c.Key("guide-next"), tr(c, "Next")).Disabled(g.saving).OnClick(func() {
+				// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
+				primaryButton(tr("Next")).Disabled(g.saving).OnClick(func() {
 					g.step++
 					if g.step < last {
 						a.checkGuidePermissions()
@@ -158,23 +171,23 @@ func (a *App) appGuideDialog(c *ui.Context) {
 	}
 }
 
-func (a *App) languageChoice(c *ui.Context) {
-	a.settingsChoice(c, "Language", &a.state.Settings.General.Language, []settingOption{{"zh-CN", "简体中文"}, {"en", "English"}}, nil)
+func (a *App) languageChoice() {
+	a.settingsChoice("Language", &a.state.Settings.General.Language, []settingOption{{"zh-CN", "简体中文"}, {"en", "English"}}, nil)
 }
 
-func (a *App) themeChoiceRow(c *ui.Context, dark bool) {
+func (a *App) themeChoiceRow(dark bool) {
 	p := &a.state.Settings.Appearance
 	title, value := "Light theme", &p.LightThemeID
 	if dark {
 		title, value = "Dark theme", &p.DarkThemeID
 	}
-	a.settingsRow(c, title, "", func() {
+	a.settingsRow(title, "", func() {
 		var opts []settingOption
 		for _, theme := range design.Themes() {
 			if (theme.Appearance == "dark") == dark {
 				opts = append(opts, settingOption{theme.ID, theme.Name})
 			}
 		}
-		a.settingsChoice(c, title, value, opts, func() { p.ThemeID = "" })
+		a.settingsChoice(title, value, opts, func() { p.ThemeID = "" })
 	})
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -64,7 +65,7 @@ func (a *app) ownsLoopbackPreview(panel *loopbackPreviewPanel) bool {
 	return a.screen == screenTranscript && !a.drafting && panel.owner == a.link && panel.sessionID == a.openSession
 }
 
-func (a *app) loopbackPreviewSheet(c *ui.Context, k tokens) {
+func (a *app) loopbackPreviewSheet(k tokens) {
 	panel := a.loopback
 	if panel == nil {
 		return
@@ -75,21 +76,24 @@ func (a *app) loopbackPreviewSheet(c *ui.Context, k tokens) {
 		return
 	}
 	title := a.t("Page preview")
-	phoneBottomSheet(c.Key("loopback-preview"), k, &panel.open, title, func() {
-		phoneBar(c, k, barOptions{Title: title, Trailing: func() {
-			barEntry(c.Key("loopback-preview-done"), k, barEntryOptions{Label: a.t("Done"), OnClick: func() { panel.open = false }})
+	// TODO(mygo 1.0): phoneBottomSheet no longer takes a context: give the key to the element it makes with .Key
+	phoneBottomSheet(k, &panel.open, title, func() {
+		phoneBar(k, barOptions{Title: title, Trailing: func() {
+			// TODO(mygo 1.0): barEntry no longer takes a context: give the key to the element it makes with .Key
+			barEntry(k, barEntryOptions{Label: a.t("Done"), OnClick: func() { panel.open = false }})
 		}})
-		filePathHeading(c, k, panel.url)
+		filePathHeading(k, panel.url)
+		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch {
 		case panel.loading:
-			emptyState(c, k, emptyOptions{Heading: a.t("Loading page…")})
+			emptyState(k, emptyOptions{Heading: a.t("Loading page…")})
 		case panel.problem != "":
-			emptyState(c, k, emptyOptions{Heading: panel.problem})
+			emptyState(k, emptyOptions{Heading: panel.problem})
 		case panel.text == "":
-			emptyState(c, k, emptyOptions{Heading: a.t("This page has no text to preview.")})
+			emptyState(k, emptyOptions{Heading: a.t("This page has no text to preview.")})
 		default:
-			ui.Scroll(c.Key("loopback-preview-content")).Fill().Children(func() {
-				replySourceText(c, k, panel.text)
+			ui.ScrollView().Key("loopback-preview-content").Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+				replySourceText(k, panel.text)
 			})
 		}
 	})

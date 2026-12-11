@@ -8,6 +8,7 @@ import (
 
 	"gcode/internal/design"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -25,13 +26,16 @@ func TestTabTooltipUsesDetachedSystemFontAndSnappedLineBox(t *testing.T) {
 					s.tabTooltip.owners = []*tabTooltipOwner{owner}
 					size := design.TextCaption
 					wantHeight := tabTooltipLineHeight(size, scale)
-					tt := newTabTooltipTestWindow(s, func(c *ui.Context) {
+					tt := newTabTooltipTestWindow(s, func() {
+						c := ui.Current()
 						c.SetTheme(s.palette().UI())
-						c.Root().Font(rootFont).FontSize(25).FontWeight(700).LineHeight(3)
-						ui.Text(c, text).Label("independent typography control").Absolute().Left(20).Top(100).
-							Font(tabTooltipFontFamily()).FontFeatures(design.ReferenceFontFeatures()).Lang(c.Locale()).
-							FontSize(size).FontWeight(400).FixedLineHeight(wantHeight)
-						s.renderTabTooltip(c, tabTooltipPass{visible: owner})
+						// TODO(mygo 1.0): .Font(rootFont) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Font(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						c.Root().Style(style.Font(rootFont), style.FontSize(25), style.FontWeight(700), style.LineHeight(3))
+						// TODO(mygo 1.0): .FixedLineHeight(wantHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FixedLineHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						// TODO(mygo 1.0): .FontFeatures() is gone: s.Columns(…) or s.Rows(…) in the element's Style make it a grid
+						ui.Text(text).Label("independent typography control").Style(style.Position(style.Absolute), style.Left(20), style.Top(100), style.Font(tabTooltipFontFamily()), style.FontSize(size), style.FontWeight(400), style.FixedLineHeight(wantHeight)).FontFeatures(design.ReferenceFontFeatures()).Lang(c.Locale())
+
+						s.renderTabTooltip(tabTooltipPass{visible: owner})
 					}, 500, 200)
 					tt.SetScale(scale)
 					card, ok := tt.card(close)

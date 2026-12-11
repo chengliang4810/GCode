@@ -119,12 +119,14 @@ func newApp() *app {
 }
 
 // view is the single build function of the window.
-func (a *app) view(c *ui.Context) {
+func (a *app) view() {
+	c := ui.Current()
 	started := time.Now()
 	if a.find.owner != nil && !a.conversationFindOpen() {
 		a.find = conversationFindState{}
 	}
-	if a.systemBackAvailable() && !a.conversationActionSheetOpen(c) {
+	if a.systemBackAvailable() && !a.conversationActionSheetOpen() {
+		// TODO(mygo 1.0): c.OnWindowShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown
 		c.OnWindowShortcut(0, ui.KeyBack, a.handleSystemBack)
 		if a.conversationFindOpen() {
 			c.OnWindowShortcut(0, ui.KeyEscape, a.closeConversationFind)
@@ -134,9 +136,9 @@ func (a *app) view(c *ui.Context) {
 		// The frame gate is the one screen of its own: it measures what the Go
 		// side costs per frame, so it is entered from Settings and leaves with
 		// its own "Back", without the destinations under it.
-		a.gateView(c)
+		a.gateView()
 	} else {
-		a.tabView(c)
+		a.tabView()
 	}
 	a.frames.Observe(time.Since(started))
 }
@@ -190,9 +192,12 @@ func (a *app) handleSystemBack() {
 // conversation at once. The width comes from the phone's own ruler: WideAt is
 // the narrowest window plus the list's column, so the conversation pane is
 // never narrower than a portrait phone (tokens.go, layout_test.go).
-func (a *app) wide(c *ui.Context) bool {
+func (a *app) wide() bool {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	width, _ := c.Size()
-	return width >= phoneTokens(c.Theme()).WideAt
+	// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+	return width >= phoneTokens().WideAt
 }
 
 // repaint schedules one build. It is safe to call from any goroutine, which is
@@ -488,17 +493,19 @@ func (a *app) startGate() {
 	a.repaint()
 }
 
-func (a *app) gateView(c *ui.Context) {
+func (a *app) gateView() {
+	c := ui.Current()
 	if a.gate.running {
 		a.gate.step()
 		if a.gate.running {
+			// TODO(mygo 1.0): c.AnimationFrame is gone: an animated value (ui.NewAnimated, ui.Spring) or ui.OnFrame asks for frames while it moves; in a Draw, p.RepaintNext()
 			c.AnimationFrame()
 		}
 	}
 	if report := a.gate.lastReport; report != "" {
 		a.notice = report
 	}
-	a.paintGate(c)
+	a.paintGate()
 }
 
 // deviceName is what the host shows in its device list.

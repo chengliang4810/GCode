@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"gcode/internal/design"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -150,13 +151,15 @@ func TestEffortFlowMovesTheLightWithThePhase(t *testing.T) {
 	theme := design.Palette("gcode-dark", true)
 	effort := design.EffortPaletteFor("aurora", theme)
 	paint := func(phase float32) *color.RGBA {
-		tt := ui.NewTester(func(c *ui.Context) {
+		tt := ui.NewTester(func() {
+			c := ui.Current()
 			c.SetTheme(theme.UI())
 			c.DisableAnimations()
-			c.Root().Background(theme.Background)
-			modelEffortPlate(c, theme, effort, effortSliderPaint{
+			// TODO(mygo 1.0): .Background(theme.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			c.Root().Style(s.Background(theme.Background))
+			modelEffortPlate(theme, effort, effortSliderPaint{
 				fraction: 1, breath: .5, phase: phase, count: 5, live: true,
-			}).Absolute().Left(20).Top(20).Size(200, 28).Label("Effort plate")
+			}).Style(s.Position(s.Absolute), s.Left(20), s.Top(20), s.Width(200), s.Height(28)).Label("Effort plate")
 		}, 240, 80)
 		got := tt.Image().RGBAAt(120, 34)
 		return &got

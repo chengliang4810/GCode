@@ -27,7 +27,7 @@ func TestCaptureModelPickerAudit(t *testing.T) {
 	}
 }
 
-func clickAccessible(tt *ui.Tester, role ui.Role, name string) error {
+func clickAccessible(tt *ui.Tester, role ui.AccessRole, name string) error {
 	info, ok := tt.AccessByRole(role, name)
 	if !ok {
 		return fmt.Errorf("ui: no accessible role %d named %q", role, name)
@@ -39,7 +39,7 @@ func clickAccessible(tt *ui.Tester, role ui.Role, name string) error {
 	return nil
 }
 
-func rightClickAccessible(tt *ui.Tester, role ui.Role, name string) error {
+func rightClickAccessible(tt *ui.Tester, role ui.AccessRole, name string) error {
 	info, ok := tt.AccessByRole(role, name)
 	if !ok {
 		return fmt.Errorf("ui: no accessible role %d named %q", role, name)

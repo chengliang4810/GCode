@@ -3,7 +3,7 @@ package design
 import (
 	"testing"
 
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 )
 
 // A semantic color is tuned for marks, where 3:1 is enough. When it carries
@@ -12,12 +12,12 @@ import (
 func TestReadableTonesReachTextContrastInEveryTheme(t *testing.T) {
 	for _, variant := range Themes() {
 		palette := Palette(variant.ID, variant.Appearance == "dark")
-		for name, role := range map[string]ui.Color{
+		for name, role := range map[string]s.Color{
 			"danger": palette.Danger, "warning": palette.Warning,
 			"success": palette.Success, "accent": palette.Accent,
 		} {
 			readable := palette.Readable(role)
-			for surfaceName, surface := range map[string]ui.Color{
+			for surfaceName, surface := range map[string]s.Color{
 				"background": palette.Background, "card": palette.Card, "dialog": palette.Dialog,
 			} {
 				if got := contrast(readable, surface); got < 4.5 {
@@ -29,7 +29,7 @@ func TestReadableTonesReachTextContrastInEveryTheme(t *testing.T) {
 			if readable == role {
 				continue
 			}
-			if distance(readable, role) > distance(ui.Hex("#ffffff"), role) && distance(readable, role) > distance(ui.Hex("#000000"), role) {
+			if distance(readable, role) > distance(s.Hex("#ffffff"), role) && distance(readable, role) > distance(s.Hex("#000000"), role) {
 				t.Errorf("%s %s was corrected away from its hue", variant.ID, name)
 			}
 		}
@@ -37,7 +37,7 @@ func TestReadableTonesReachTextContrastInEveryTheme(t *testing.T) {
 }
 
 // distance is how far a color sits from another, channel by channel.
-func distance(a, b ui.Color) int {
+func distance(a, b s.Color) int {
 	sum := 0
 	for _, pair := range [][2]int{{int(a.R), int(b.R)}, {int(a.G), int(b.G)}, {int(a.B), int(b.B)}} {
 		sum += abs(pair[0] - pair[1])

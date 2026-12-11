@@ -8,6 +8,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -74,7 +75,7 @@ func TestFooterContextDetailsKeepUnknownZeroAndOverCapacity(t *testing.T) {
 	for _, tc := range []struct {
 		fraction float64
 		account  bool
-		want     ui.Color
+		want     style.Color
 	}{
 		{.74, false, p.Muted}, {.75, false, p.Warning}, {.90, false, p.Danger},
 		{.79, true, p.Accent}, {.80, true, p.Warning}, {.95, true, p.Danger},
@@ -99,12 +100,14 @@ func footerUsageTester(t *testing.T, usage contracts.ContextUsage) (*App, *ui.Te
 	}
 	a.state.ContextUsage[a.sessionID] = usage
 	a.footerUsage = composerUsageState{session: a.sessionID, target: "local", provider: provider, loaded: true}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		a.palette = design.Palette("gcode-dark", true)
 		c.SetTheme(a.palette.UI())
-		c.Root().Font("Geist").FontSize(13).TextColor(a.palette.Text)
-		design.ApplyReferenceTypography(c)
-		ui.Column(c).Fill().Padding(24).Justify(ui.End).AlignItems(ui.End).Children(func() { a.composerUsage(c, a.currentSession(), &a.footerUsage, false) })
+		// TODO(mygo 1.0): .TextColor(a.palette.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		c.Root().Style(style.Font("Geist"), style.FontSize(13), style.TextColor(a.palette.Text))
+		design.ApplyReferenceTypography()
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24), style.Justify(style.End), style.Align(style.End)).Children(func() { a.composerUsage(a.currentSession(), &a.footerUsage, false) })
 	}, 840, 560)
 	tt.Advance(time.Second)
 	return a, tt

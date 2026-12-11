@@ -24,10 +24,11 @@ func TestSoftwareUpdatesUseDesktopCallback(t *testing.T) {
 					}
 					checks := 0
 					app.checkForUpdates = func() { checks++ }
-					tt := ui.NewTester(func(c *ui.Context) {
-						localize.Set(c, language)
+					tt := ui.NewTester(func() {
+						c := ui.Current()
+						localize.Set(language)
 						c.SetTheme(app.palette.UI())
-						app.settingsView(c)
+						app.settingsView()
 					}, width, 800)
 					tt.SetLocale(i18n.Native(language))
 					tt.Frame()
@@ -57,9 +58,10 @@ func TestSoftwareUpdatesAbsentWithoutDesktopUpdater(t *testing.T) {
 	app, _ := settingsTestApp(t)
 	app.section = "General"
 	app.palette = design.Palette("gcode-light", false)
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		app.settingsView(c)
+		app.settingsView()
 	}, 900, 800)
 	if tt.HasText("Check for updates…") {
 		t.Fatal("updater entry appeared without a native updater")

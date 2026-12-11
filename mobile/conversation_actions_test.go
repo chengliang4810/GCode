@@ -30,10 +30,10 @@ func TestMobileQueueShowsHumanActionsAndKeepsDrafts(t *testing.T) {
 			}
 			a.link.mirror.state.Runs = []contracts.Run{{ID: "r1", SessionID: "s1", Status: contracts.RunStatusRunning}}
 			a.conversationNavigation("s1").draft = "Separate draft"
-			tt := ui.NewTesterWith(func(c *ui.Context) {
-				k := a.phoneTokens(c)
-				a.conversationQueue(c, k, conversationStatusOf(a.link.mirror.state, "s1"))
-				a.conversationActionSheet(c, k)
+			tt := ui.NewTesterWith(func() {
+				k := a.phoneTokens()
+				a.conversationQueue(k, conversationStatusOf(a.link.mirror.state, "s1"))
+				a.conversationActionSheet(k)
 			}, shape.width, 520, ui.TesterOptions{Dark: shape.dark})
 			tt.Frame()
 			for _, label := range []string{"1 queued", "First queued message"} {

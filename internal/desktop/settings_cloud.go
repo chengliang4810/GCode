@@ -5,45 +5,49 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func (a *App) cloudSettings(c *ui.Context) {
-	a.integrationSubtitle(c, "Run your agents in cloud sandboxes.")
+func (a *App) cloudSettings() {
+	c := ui.Current()
+	a.integrationSubtitle("Run your agents in cloud sandboxes.")
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if a.cloudPage.error != "" {
-		ui.Text(c, a.cloudPage.error).FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Readable(a.palette.Danger))
+		// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(a.cloudPage.error).Style(s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Readable(a.palette.Danger)))
 	}
 	v := a.state.Integrations.Cloud
 	if a.cloudPage.busy == "cloud.enable" {
 		v.State = "provisioning"
 	}
 	if v.LoadState == contracts.LoadLoading {
-		a.integrationLoading(c, "Checking Cloud")
+		a.integrationLoading("Checking Cloud")
 		return
 	}
 	if v.LoadState == contracts.LoadError {
-		a.settingsCard(c, func() { a.cloudSettingsError(c, tr(c, "Couldn't check Cloud: ")+v.Error, "cloud.refresh") })
+		a.settingsCard(func() { a.cloudSettingsError(tr("Couldn't check Cloud: ")+v.Error, "cloud.refresh") })
 		return
 	}
 	if !v.Available || !a.state.User.SignedIn {
-		a.settingsCard(c, func() {
-			a.settingsRow(c, "Cloud", "Cloud needs a signed-in account with sync turned on.", func() {})
+		a.settingsCard(func() {
+			a.settingsRow("Cloud", "Cloud needs a signed-in account with sync turned on.", func() {})
 		})
 		return
 	}
 	switch v.State {
 	case "error":
-		a.settingsCard(c, func() { a.integrationError(c, v.Error, "cloud.retry", nil) })
+		a.settingsCard(func() { a.integrationError(v.Error, "cloud.retry", nil) })
 	case "provisioning", "deleting":
 		label := "Turning on Cloud…"
 		if v.State == "deleting" {
 			label = "Turning off Cloud…"
 		}
-		a.settingsCard(c, func() { a.settingsRow(c, "Cloud", label, func() {}) })
+		a.settingsCard(func() { a.settingsRow("Cloud", label, func() {}) })
 	}
-	a.cloudUsage(c, v)
-	sectionTitle(c, tr(c, "GitHub"))
-	a.settingsCard(c, func() {
+	a.cloudUsage(v)
+	sectionTitle(tr("GitHub"))
+	a.settingsCard(func() {
 		g := v.Github
 		message, label := "Not connected", "Connect"
 		disabled := v.State != "ready"
@@ -64,8 +68,8 @@ func (a *App) cloudSettings(c *ui.Context) {
 		case "notAuthorized":
 			message, label = g.Account, "Connect"
 		}
-		a.settingsRow(c, "GitHub", message, func() {
-			textButton(c, tr(c, label)).Disabled(disabled).OnClick(func() {
+		a.settingsRow("GitHub", message, func() {
+			textButton(tr(label)).Disabled(disabled).OnClick(func() {
 				kind := "cloud.github.start"
 				switch g.State {
 				case "waiting":
@@ -80,68 +84,75 @@ func (a *App) cloudSettings(c *ui.Context) {
 				}
 			})
 		}, func() {
-			ui.Box(c).Size(36, 36).Radius(10).Background(a.palette.Text.Alpha(.06)).Center().Children(func() { icon(c, "github-mark", 16) })
+			// TODO(mygo 1.0): .Background(a.palette.Text.Alpha(.06)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Box().Style(s.Width(36), s.Height(36), s.Radius(10), s.Background(a.palette.Text.Alpha(.06)), s.Align(s.Center), s.Justify(s.Center)).Children(func() { icon("github-mark", 16) })
 		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if g.State == "waiting" {
-			line(c)
-			ui.Column(c).FillWidth().Padding(12, 16).Gap(8).Children(func() {
-				ui.Text(c, tr(c, "Enter this code on GitHub")).FontSize(design.TextSize(c, design.TextBase)).FontWeight(500)
-				ui.Text(c, tr(c, "Approve GCode there; this page moves on by itself.")).FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Muted)
+			line()
+			ui.Column().Style(s.Width(s.Fill), s.Padding(12, 16), s.Gap(8)).Children(func() {
+				ui.Text(tr("Enter this code on GitHub")).Style(s.FontSize(design.TextSize(design.TextBase)), s.FontWeight(500))
+				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("Approve GCode there; this page moves on by itself.")).Style(s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Muted))
+				// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 				services := c.Services()
-				ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-					controlCodeButton(c, g.UserCode, a.state.Settings.Appearance.CodeFont).Label(tr(c, "Copy GitHub code ") + g.UserCode).OnClick(func() { services.WriteClipboard(g.UserCode); a.integrationUI.GithubCopied = true })
+				ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+					controlCodeButton(g.UserCode, a.state.Settings.Appearance.CodeFont).Label(tr("Copy GitHub code ") + g.UserCode).OnClick(func() { services.WriteClipboard(g.UserCode); a.integrationUI.GithubCopied = true })
 					if a.integrationUI.GithubCopied {
-						ui.Text(c, tr(c, "Copied")).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
+						// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(tr("Copied")).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
 					}
-					ui.Spacer(c)
-					textButton(c, tr(c, "Open GitHub")).OnClick(func() { a.dispatch(contracts.Command{Kind: "cloud.github.poll"}) })
+					ui.Spacer()
+					textButton(tr("Open GitHub")).OnClick(func() { a.dispatch(contracts.Command{Kind: "cloud.github.poll"}) })
 				})
 			})
 		}
 		if g.State == "connected" {
-			a.cloudRepositories(c, v)
+			a.cloudRepositories(v)
 		}
 	})
 }
 
-func (a *App) cloudRepositories(c *ui.Context, v contracts.CloudSettingsState) {
-	line(c)
+func (a *App) cloudRepositories(v contracts.CloudSettingsState) {
+	line()
 	message := "None yet: choose the repositories Cloud sessions can open."
 	if len(v.Repositories) == 1 {
 		message = "Cloud sessions can open 1 repository."
 	} else if len(v.Repositories) > 1 {
-		message = fmt.Sprintf(tr(c, "Cloud sessions can open %d repositories."), len(v.Repositories))
+		message = fmt.Sprintf(tr("Cloud sessions can open %d repositories."), len(v.Repositories))
 	}
 	if v.RepositoriesState == contracts.LoadLoading {
 		message = "Checking which repositories Cloud can open…"
 	}
-	a.settingsRow(c, "Repositories", message, func() {
-		iconButton(c, "refresh", tr(c, "Check repositories again")).OnClick(func() { a.dispatch(contracts.Command{Kind: "cloud.repositories.refresh"}) })
-		textButton(c, tr(c, "Choose on GitHub")).OnClick(func() { a.dispatch(contracts.Command{Kind: "cloud.repositories.choose"}) })
+	a.settingsRow("Repositories", message, func() {
+		iconButton("refresh", tr("Check repositories again")).OnClick(func() { a.dispatch(contracts.Command{Kind: "cloud.repositories.refresh"}) })
+		textButton(tr("Choose on GitHub")).OnClick(func() { a.dispatch(contracts.Command{Kind: "cloud.repositories.choose"}) })
 	})
 	for _, repo := range v.Repositories {
-		ui.Row(c).FillWidth().Padding(8, 16).Gap(6).AlignItems(ui.Center).Children(func() {
-			icon(c, "folder", 14)
-			ui.Text(c, repo.Name).FontSize(design.TextSize(c, design.TextBase)).Grow(1)
+		ui.Row().Style(s.Width(s.Fill), s.Padding(8, 16), s.Gap(6), s.Align(s.Center)).Children(func() {
+			icon("folder", 14)
+			ui.Text(repo.Name).Style(s.FontSize(design.TextSize(design.TextBase)), s.Grow(1))
 			if repo.Private {
-				ui.Text(c, tr(c, "Private")).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).Padding(2, 5).Radius(4).Background(a.palette.Text.Alpha(.06))
+				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .Background(a.palette.Text.Alpha(.06)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("Private")).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted), s.Padding(2, 5), s.Radius(4), s.Background(a.palette.Text.Alpha(.06)))
 			}
 		})
 	}
 }
 
-func (a *App) cloudUsage(c *ui.Context, v contracts.CloudSettingsState) {
+func (a *App) cloudUsage(v contracts.CloudSettingsState) {
 	if len(v.Usage) == 0 {
 		return
 	}
-	sectionTitle(c, tr(c, "Usage"))
+	sectionTitle(tr("Usage"))
 	total, peak := float64(0), float64(1)
 	for _, day := range v.Usage {
 		total += day.Credits
 		peak = max(peak, day.Credits)
 	}
-	a.settingsCard(c, func() {
-		a.settingsRow(c, integrationCredits(total)+tr(c, " credits used"), integrationCredits(a.state.Integrations.Billing.Credits.Total)+tr(c, " credits left"), func() {
+	a.settingsCard(func() {
+		a.settingsRow(integrationCredits(total)+tr(" credits used"), integrationCredits(a.state.Integrations.Billing.Credits.Total)+tr(" credits left"), func() {
 			label := "Last 7 days"
 			options := []settingOption{{"7d", "Last 7 days"}, {"30d", "Last 30 days"}, {"thisMonth", "This month"}, {"lastMonth", "Last month"}, {"90d", "Last 90 days"}}
 			for _, o := range options {
@@ -149,20 +160,20 @@ func (a *App) cloudUsage(c *ui.Context, v contracts.CloudSettingsState) {
 					label = o.label
 				}
 			}
-			controlMenuButton(c, tr(c, label), func(menu *ui.Menu) {
+			controlMenuButton(tr(label), func(menu *ui.Menu) {
 				for _, o := range options {
-					if menu.Item(tr(c, o.label)).Checked(v.UsageRange == o.value).Chosen() {
+					menu.Item(tr(o.label)).Checked(v.UsageRange == o.value).OnClick(func() {
 						a.dispatch(contracts.Command{Kind: "cloud.usage", Integration: &contracts.IntegrationRequest{Value: o.value}})
-					}
+					})
 				}
-			}).Label(tr(c, "Usage range")).Width(128)
+			}).Label(tr("Usage range")).Style(s.Width(128))
 		})
-		ui.Column(c).FillWidth().Padding(0, 16, 12, 16).Gap(6).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(0, 16, 12, 16), s.Gap(6)).Children(func() {
 			gap := float32(3)
 			if len(v.Usage) > 45 {
 				gap = 1
 			}
-			ui.Row(c).FillWidth().Height(88).Gap(gap).AlignItems(ui.End).Label(tr(c, "Cloud usage chart")).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Height(88), s.Gap(gap), s.Align(s.End)).Label(tr("Cloud usage chart")).Children(func() {
 				for _, day := range v.Usage {
 					height := float32(2)
 					color := a.palette.Text.Alpha(.06)
@@ -170,13 +181,16 @@ func (a *App) cloudUsage(c *ui.Context, v contracts.CloudSettingsState) {
 						height = 88 * float32(max(.04, day.Credits/peak))
 						color = a.palette.Accent.Alpha(.85)
 					}
-					ui.Box(c).Grow(1).MinWidth(1).Height(height).Radius(2).Background(color).Tooltip(tr(c, date(c, day.Day, "Jan 2")) + ", " + fmt.Sprintf(tr(c, "%s credits"), integrationCredits(day.Credits)))
+					// TODO(mygo 1.0): .Background(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Box().Style(s.Grow(1), s.MinWidth(1), s.Height(height), s.Radius(2), s.Background(color)).Tooltip(tr(date(day.Day, "Jan 2")) + ", " + fmt.Sprintf(tr("%s credits"), integrationCredits(day.Credits)))
 				}
 			})
-			ui.Row(c).FillWidth().Children(func() {
-				ui.Text(c, date(c, v.Usage[0].Day, "Jan 2")).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
-				ui.Spacer(c)
-				ui.Text(c, date(c, v.Usage[len(v.Usage)-1].Day, "Jan 2")).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
+			ui.Row().Style(s.Width(s.Fill)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(date(v.Usage[0].Day, "Jan 2")).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
+				ui.Spacer()
+				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(date(v.Usage[len(v.Usage)-1].Day, "Jan 2")).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
 			})
 		})
 	})

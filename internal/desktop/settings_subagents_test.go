@@ -14,9 +14,10 @@ func TestSubagentBuiltinsRemainVisibleWithoutSavedProfiles(t *testing.T) {
 	app, core := runtimeSettingsTestApp(t)
 	app.state.Settings.Subagents = nil
 	app.saveSettings()
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		app.subagentSettings(c)
+		app.subagentSettings()
 	}, 1000, 800)
 	for _, name := range []string{"general-purpose", "Explore", "Plan"} {
 		if !tt.HasText(name) {
@@ -74,10 +75,11 @@ func TestSubagentProfileModelSwitchAndInheritance(t *testing.T) {
 	}
 	snapshot, _ := core.Snapshot(context.Background())
 	app.apply(snapshot)
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		app.subagentSettings(c)
-		app.settingsRemovalDialog(c)
+		app.subagentSettings()
+		app.settingsRemovalDialog()
 	}, 900, 1000)
 	click := func(label string) {
 		t.Helper()
@@ -206,7 +208,7 @@ func TestSubagentUnavailableModelOrReasoningIsNotReplaced(t *testing.T) {
 			app.state.Models = test.models
 			profile := contracts.SubagentProfile{ID: "test", Name: "Test", Description: "Test profile", Model: &test.selection}
 			app.editSubagent(&profile)
-			tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(app.palette.UI()); app.subagentSettings(c) }, 900, 1000)
+			tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.subagentSettings() }, 900, 1000)
 			tt.Frame()
 			if !tt.HasText("The configured model or reasoning level is unavailable.") || app.subagentSelectionValid() || app.runtimeUI.subagentReasoning != "Max" {
 				t.Fatal("unavailable configuration was silently changed")

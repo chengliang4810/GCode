@@ -8,9 +8,11 @@ import (
 	"gcode/internal/design"
 	"gcode/internal/designsystem"
 	"gcode/internal/i18n"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
+// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 type goalEditorState struct {
 	input                            ui.Handle
 	focusPending                     bool
@@ -95,17 +97,20 @@ func (a *App) saveGoalEditor(sessionID string, state *goalEditorState) {
 	})
 }
 
-func (a *App) goalEditorView(c *ui.Context, sessionID string) {
+func (a *App) goalEditorView(sessionID string) {
+	c := ui.Current()
 	state := a.goalEditor(sessionID)
 	goal := a.sessionGoal(sessionID)
+	// TODO(mygo 1.0): c.OnShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown; for the keys while the focus is inside an element, el.OnShortcut(mods, key, fn)
 	c.OnShortcut(ui.Cmd, ui.KeyS, func() {
 		if goal != nil {
 			a.saveGoalEditor(sessionID, state)
 		}
 	})
-	ui.Column(c.Key("goal-editor:" + sessionID)).Fill().Children(func() {
-		ui.Row(c).FillWidth().Padding(8, 12).Gap(8).Justify(ui.End).AlignItems(ui.Center).Children(func() {
-			textButton(c.Key("goal-editor-reload:"+sessionID), tr(c, "Reload goal")).Disabled(goal == nil || state.busy).OnClick(func() {
+	ui.Column().Key("goal-editor:"+sessionID).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Padding(8, 12), s.Gap(8), s.Justify(s.End), s.Align(s.Center)).Children(func() {
+			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+			textButton(tr("Reload goal")).Disabled(goal == nil || state.busy).OnClick(func() {
 				if current := a.sessionGoal(sessionID); current != nil {
 					state.goalID, state.original, state.draft, state.failure = current.ID, current.Objective, current.Objective, ""
 					state.revision = current.Revision
@@ -115,57 +120,71 @@ func (a *App) goalEditorView(c *ui.Context, sessionID string) {
 			if state.busy {
 				saveLabel = "Saving…"
 			}
-			primaryButton(c.Key("goal-editor-save:"+sessionID), tr(c, saveLabel)).Label(tr(c, "Save goal")).
+			// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
+			primaryButton(tr(saveLabel)).Label(tr("Save goal")).
 				Disabled(goal == nil || state.busy || state.draft == state.original).
 				OnClick(func() { a.saveGoalEditor(sessionID, state) })
 		})
-		ui.Scroll(c).Grow(1).FillWidth().Padding(16).Children(func() {
-			designsystem.TextArea(c.Key("goal-editor-input:"+sessionID), &state.draft).Bind(&state.input).FillWidth().Height(280).Label(tr(c, "Goal objective"))
+		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.Padding(16)).Children(func() {
+			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
+			designsystem.TextArea(c.Key("goal-editor-input:"+sessionID), &state.draft).Bind(&state.input).FillWidth().Height(280).Label(tr("Goal objective"))
 			if state.focusPending {
-				state.input.Focus(c)
+				state.input.Focus()
 				state.focusPending = false
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if state.failure != "" {
-				ui.Text(c, state.failure).FillWidth().Margin(10, 0).TextColor(a.palette.Readable(a.palette.Danger))
+				// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(state.failure).Style(s.Width(s.Fill), s.Margin(10, 0), s.TextColor(a.palette.Readable(a.palette.Danger)))
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if goal == nil {
-				ui.Text(c, tr(c, "This conversation no longer has a goal.")).Margin(10, 0)
+				ui.Text(tr("This conversation no longer has a goal.")).Style(s.Margin(10, 0))
 				return
 			}
 			// Keep the existing usage and verification information available
 			// without adding it to the reference's compact attached header.
-			ui.Column(c).FillWidth().Margin(16, 0).Gap(8).Children(func() {
-				ui.Text(c, tr(c, goalStatusLabel(goal))+", "+fmt.Sprintf(tr(c, "Round %d"), goal.Iteration)).
-					FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
-				ui.Text(c, a.goalUsageText(goal)).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
+			ui.Column().Style(s.Width(s.Fill), s.Margin(16, 0), s.Gap(8)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr(goalStatusLabel(goal))+", "+fmt.Sprintf(tr("Round %d"), goal.Iteration)).
+					Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
+				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(a.goalUsageText(goal)).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
 				progress, retry := i18n.GoalTiming(a.state.Settings.General.Language, goal, a.now())
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if retry != "" {
-					ui.Text(c.Key("goal-next-retry:"+sessionID), retry).FillWidth()
+					ui.Text(retry).Key("goal-next-retry:" + sessionID).Style(s.Width(s.Fill))
 				}
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if progress != "" {
-					ui.Text(c.Key("goal-last-progress:"+sessionID), progress).FillWidth()
+					ui.Text(progress).Key("goal-last-progress:" + sessionID).Style(s.Width(s.Fill))
 				}
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if goal.LastProgress != "" {
-					ui.Text(c, goal.LastProgress).FillWidth()
+					ui.Text(goal.LastProgress).Style(s.Width(s.Fill))
 				}
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if goal.Reason != "" {
-					ui.Text(c, goal.Reason).FillWidth()
+					ui.Text(goal.Reason).Style(s.Width(s.Fill))
 				}
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if goal.NextAction != "" {
-					ui.Text(c, a.t("Next: ")+goal.NextAction).FillWidth()
+					ui.Text(a.t("Next: ") + goal.NextAction).Style(s.Width(s.Fill))
 				}
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if len(goal.Verifications) > 0 {
 					last := goal.Verifications[len(goal.Verifications)-1]
 					result := "Needs more work"
 					if last.Passed {
 						result = "Passed"
 					}
-					ui.Text(c, fmt.Sprintf(tr(c, "Verification, round %d: %s"), last.Iteration, tr(c, result))).TextColor(a.palette.Muted)
+					// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Textf(tr("Verification, round %d: %s"), last.Iteration, tr(result)).Style(s.TextColor(a.palette.Muted))
 					if last.Reason != "" && last.Reason != goal.Reason {
-						ui.Text(c, last.Reason).FillWidth()
+						ui.Text(last.Reason).Style(s.Width(s.Fill))
 					}
 					if last.NextAction != "" && last.NextAction != goal.NextAction {
-						ui.Text(c, a.t("Next: ")+last.NextAction).FillWidth()
+						ui.Text(a.t("Next: ") + last.NextAction).Style(s.Width(s.Fill))
 					}
 				}
 			})

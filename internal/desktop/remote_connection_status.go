@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"gcode/internal/design"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -9,22 +10,25 @@ func (a *App) remoteConnectionStatusVisible() bool {
 	return a.runtimeUI.connection.ActiveURL != "" && a.notifications != nil && a.notifications.disconnected
 }
 
-func (a *App) remoteConnectionStatus(c *ui.Context) {
+func (a *App) remoteConnectionStatus() {
+	c := ui.Current()
 	if !a.remoteConnectionStatusVisible() {
 		return
 	}
 	t := c.Theme()
-	ui.Row(c.Key("remote-connection-status")).FillWidth().
-		Role(ui.RoleAlert).Label(tr(c, "Remote connection lost")).
-		Padding(8, 12).Gap(8).AlignItems(ui.Center).
-		Radius(8).Background(t.Danger.Alpha(.08).Over(t.Surface)).
-		Border(1, t.Danger.Alpha(.4).Over(t.Border)).Children(func() {
-		icon(c, "close-circle", 16)
-		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-			ui.Text(c, tr(c, "Remote connection lost")).FontSize(design.TextSize(c, design.TextBase)).Wrap()
-			ui.Text(c, tr(c, "Reconnecting…")).FontSize(design.TextSize(c, design.TextSmall)).TextColor(t.TextMuted).Wrap()
+	// TODO(mygo 1.0): .Background(s.Palette.Danger.Alpha(.08).Over(t.Surface)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Border(s.Palette.Danger.Alpha(.4).Over(t.Border)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Key("remote-connection-status").Style(s.Width(s.Fill), s.Padding(8, 12), s.Gap(8), s.Align(s.Center), s.Radius(8), s.Background(s.Palette.
+		Danger.Alpha(.08).Over(t.Surface)), s.BorderWidth(1), s.BorderColor(s.Palette.
+		Danger.Alpha(.4).Over(t.Border))).Role(ui.RoleAlert).Label(tr("Remote connection lost")).
+		Children(func() {
+			icon("close-circle", 16)
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+				ui.Text(tr("Remote connection lost")).Style(s.FontSize(design.TextSize(design.TextBase)))
+				ui.Text(tr("Reconnecting…")).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(s.Palette.TextMuted))
+			})
+			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+			textButton(tr("Device settings")).Style(s.NoShrink(true)).
+				OnClick(func() { a.navigate("settings/Devices") })
 		})
-		textButton(c.Key("remote-connection-settings"), tr(c, "Device settings")).Shrink(0).
-			OnClick(func() { a.navigate("settings/Devices") })
-	})
 }

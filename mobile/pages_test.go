@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"gcode/internal/contracts"
@@ -24,23 +25,23 @@ import (
 // (docs/investigations/mobile-baocode-2026-12-01/pages.md).
 
 // pixel is the color at a DIP point, exactly as at, for comparisons.
-func pixel(tt *ui.Tester, x, y float32) ui.Color { return at(tt, 360, x, y) }
+func pixel(tt *ui.Tester, x, y float32) s.Color { return at(tt, 360, x, y) }
 
 // sampler reads one frame's pixels in DIPs, for the loops that count ink: a
 // per-pixel at would wrap the image for every sample.
-func sampler(tt *ui.Tester, window int) func(x, y float32) ui.Color {
+func sampler(tt *ui.Tester, window int) func(x, y float32) s.Color {
 	img := tt.Image()
 	scale := float32(img.Bounds().Dx()) / float32(window)
-	return func(x, y float32) ui.Color {
+	return func(x, y float32) s.Color {
 		r, g, b, _ := img.RGBAAt(int(x*scale), int(y*scale)).RGBA()
-		return ui.RGB(uint8(r>>8), uint8(g>>8), uint8(b>>8))
+		return s.RGB(uint8(r>>8), uint8(g>>8), uint8(b>>8))
 	}
 }
 
 // boxOf is the box of the ink matching match inside a DIP rectangle of a window
 // window DIPs wide, in DIPs. It reads the frame at the tester's scale, so a
 // hairline thinner than a DIP still lands in a sample at 3x.
-func boxOf(tt *ui.Tester, window int, x0, y0, x1, y1 float32, match func(ui.Color) bool) (ui.Rect, int) {
+func boxOf(tt *ui.Tester, window int, x0, y0, x1, y1 float32, match func(s.Color) bool) (ui.Rect, int) {
 	img := tt.Image()
 	scale := float32(img.Bounds().Dx()) / float32(window)
 	n := 0
@@ -49,7 +50,7 @@ func boxOf(tt *ui.Tester, window int, x0, y0, x1, y1 float32, match func(ui.Colo
 	for y := int(y0 * scale); y < int(y1*scale); y++ {
 		for x := int(x0 * scale); x < int(x1*scale); x++ {
 			r, g, b, _ := img.RGBAAt(x, y).RGBA()
-			c := ui.RGB(uint8(r>>8), uint8(g>>8), uint8(b>>8))
+			c := s.RGB(uint8(r>>8), uint8(g>>8), uint8(b>>8))
 			if !match(c) {
 				continue
 			}
@@ -65,14 +66,14 @@ func boxOf(tt *ui.Tester, window int, x0, y0, x1, y1 float32, match func(ui.Colo
 	return ui.Rect{X: minX, Y: minY, W: maxX - minX + 1/scale, H: maxY - minY + 1/scale}, n
 }
 
-func isColor(c ui.Color) func(ui.Color) bool {
-	return func(got ui.Color) bool { return got == c }
+func isColor(c s.Color) func(s.Color) bool {
+	return func(got s.Color) bool { return got == c }
 }
-func isNotColor(c ui.Color) func(ui.Color) bool {
-	return func(got ui.Color) bool { return got != c }
+func isNotColor(c s.Color) func(s.Color) bool {
+	return func(got s.Color) bool { return got != c }
 }
-func nearColor(c ui.Color, tol int) func(ui.Color) bool {
-	return func(got ui.Color) bool {
+func nearColor(c s.Color, tol int) func(s.Color) bool {
+	return func(got s.Color) bool {
 		return abs(int(got.R)-int(c.R)) <= tol && abs(int(got.G)-int(c.G)) <= tol && abs(int(got.B)-int(c.B)) <= tol
 	}
 }
@@ -85,9 +86,10 @@ func TestTheSettingsPageIsTheReferencesCards(t *testing.T) {
 	a := newApp()
 	a.language = i18n.English
 	a.screen = screenSettings
-	tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, 360, 800)
+	tt := ui.NewTester(func() { a.view() }, 360, 800)
 	tt.Frame()
-	k := phoneTokens(ui.LightTheme())
+	// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+	k := phoneTokens()
 
 	// A card's face at a point inside it, and the page outside its edges.
 	if got := pixel(tt, 10, 300); got != k.Page {
@@ -151,12 +153,15 @@ func TestASettingsRowIsTheMeasuredHeightAndHairline(t *testing.T) {
 	a.screen = screenSettings
 	label := a.t("Paired devices")
 	var lineHeight float32
-	tt := ui.NewTester(func(c *ui.Context) {
-		_, lineHeight = c.MeasureText(0, ui.Span{Text: label, Size: 15})
-		a.view(c)
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
+		_, lineHeight = c.MeasureText(0, ui.Span{Text: label, Style: s.FontSize(15)})
+		a.view()
 	}, 360, 800)
 	tt.Frame()
-	k := phoneTokens(ui.LightTheme())
+	// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+	k := phoneTokens()
 
 	title, ok := tt.Find(label)
 	if !ok {
@@ -187,7 +192,7 @@ func TestASettingsRowIsTheMeasuredHeightAndHairline(t *testing.T) {
 	// The hairline under the row starts CardPadX inside the card and ends at
 	// its edge: the measured 32…343.7 on a 360 DIP screen.
 	boundary := float32(barHeight) + k.CardMargin + k.RowHeight
-	line, at30, at343 := ui.Color{}, pixel(tt, k.CardMargin+k.CardPadX-4, boundary+0.25), pixel(tt, 343, boundary+0.25)
+	line, at30, at343 := s.Color{}, pixel(tt, k.CardMargin+k.CardPadX-4, boundary+0.25), pixel(tt, 343, boundary+0.25)
 	for _, dy := range []float32{0.25, 0.5, 0.75} {
 		if c := pixel(tt, 180, boundary+dy); c != k.Card {
 			line = c
@@ -216,9 +221,10 @@ func TestThePrimaryActionIsTheMeasuredButton(t *testing.T) {
 	a := newApp()
 	a.language = i18n.English
 	a.screen = screenSessions
-	tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, 360, 800)
+	tt := ui.NewTester(func() { a.view() }, 360, 800)
 	tt.Frame()
-	k := phoneTokens(ui.LightTheme())
+	// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+	k := phoneTokens()
 
 	box := buttonBox(t, tt, a.t("Connect to another device"))
 	if box.W != 276 || box.H != k.PrimaryHeight {
@@ -248,9 +254,10 @@ func TestTheEmptyStatePutsItsMarkAboveItsAction(t *testing.T) {
 	a := newApp()
 	a.language = i18n.English
 	a.screen = screenSessions
-	tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, 360, 800)
+	tt := ui.NewTester(func() { a.view() }, 360, 800)
 	tt.Frame()
-	k := phoneTokens(ui.LightTheme())
+	// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+	k := phoneTokens()
 
 	heading, ok := tt.Find(a.t("No paired computer"))
 	if !ok {
@@ -312,7 +319,7 @@ func TestTheEmptyStatePutsItsMarkAboveItsAction(t *testing.T) {
 func TestPairingPositionBalancesPortraitSystemInsets(t *testing.T) {
 	a := newApp()
 	a.language = i18n.Chinese
-	tt := ui.NewTester(func(c *ui.Context) { a.windowView(c) }, 360, 800)
+	tt := ui.NewTester(func() { a.windowView() }, 360, 800)
 	tt.SetInsets(45, 0, 24, 0)
 	gesture := buttonBox(t, tt, a.t("Connect to another device"))
 	tt.SetInsets(37, 0, 44, 0)
@@ -329,9 +336,10 @@ func TestTheBottomNavigationCarriesItsIcons(t *testing.T) {
 	a := newApp()
 	a.language = i18n.English
 	a.screen = screenSettings
-	tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, 360, 800)
+	tt := ui.NewTester(func() { a.view() }, 360, 800)
 	tt.Frame()
-	k := phoneTokens(ui.LightTheme())
+	// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+	k := phoneTokens()
 
 	labels := []string{a.t("Conversations"), a.t("Files"), a.t("My settings")}
 	for i, label := range labels {
@@ -399,9 +407,10 @@ func TestAConversationRowCarriesItsTile(t *testing.T) {
 	a.link.mirror.state = contracts.Snapshot{Sessions: []contracts.Session{
 		{ID: "s1", Title: "Fix the build", ModelID: "deepseek-v4", UpdatedAt: time.Now()},
 	}}
-	tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, 360, 800)
+	tt := ui.NewTester(func() { a.view() }, 360, 800)
 	tt.Frame()
-	k := phoneTokens(ui.LightTheme())
+	// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+	k := phoneTokens()
 
 	row := rowBox(t, tt, a.t("Conversations")+" (1)")
 	wantHeight := k.ProjectLeading + 2*k.ProjectRowPadding
@@ -418,7 +427,7 @@ func TestAConversationRowCarriesItsTile(t *testing.T) {
 	}
 	// Sample only the center, away from rounded corners. At this size a
 	// glyph may consist entirely of antialiased pixels blended with the tile.
-	_, ink := boxOf(tt, 360, tile.X+tile.W/4, tile.Y+tile.H/4, tile.X+3*tile.W/4, tile.Y+3*tile.H/4, func(c ui.Color) bool {
+	_, ink := boxOf(tt, 360, tile.X+tile.W/4, tile.Y+tile.H/4, tile.X+3*tile.W/4, tile.Y+3*tile.H/4, func(c s.Color) bool {
 		return int(c.R)+int(c.G)+int(c.B) > int(tone.R)+int(tone.G)+int(tone.B)+24
 	})
 	if ink == 0 {
@@ -458,10 +467,11 @@ func TestTheFilesRowsWearTheFolder(t *testing.T) {
 		},
 	}
 	a.link.mirror.state = contracts.Snapshot{Sessions: []contracts.Session{{ID: "s1", Title: "Fix the build"}}}
-	tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, 360, 800)
+	tt := ui.NewTester(func() { a.view() }, 360, 800)
 	tt.SetScale(3)
 	tt.Frame()
-	k := phoneTokens(ui.LightTheme())
+	// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+	k := phoneTokens()
 
 	dir := buttonBox(t, tt, "src")
 	folder, n := boxOf(tt, 360, 0, dir.Y, k.PagePadding+k.Leading, dir.Y+dir.H, nearColor(k.FolderBottom, 40))
@@ -506,7 +516,7 @@ func TestTheFilesRowsWearTheFolder(t *testing.T) {
 	if got := pixel(tt, inset-8, lineY+0.25); got != k.Page {
 		t.Errorf("the hairline runs into the folder's gutter at %g DIP: %v", inset-8, got)
 	}
-	line := ui.Color{}
+	line := s.Color{}
 	for _, dy := range []float32{0.25, 0.5, 0.75} {
 		if c := pixel(tt, 180, lineY+dy); c != k.Page {
 			line = c
@@ -562,7 +572,7 @@ func TestTheTopBarTitleIsCentered(t *testing.T) {
 	a := newApp()
 	a.language = i18n.English
 	a.screen = screenSettings
-	tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, 360, 800)
+	tt := ui.NewTester(func() { a.view() }, 360, 800)
 	tt.Frame()
 	title, ok := tt.Find(a.t("Settings"))
 	if !ok {
@@ -586,9 +596,10 @@ func TestTheFrameGateStandsOnThePage(t *testing.T) {
 	a := newApp()
 	a.language = i18n.English
 	a.screen = screenGate
-	tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, 360, 800)
+	tt := ui.NewTester(func() { a.view() }, 360, 800)
 	tt.Frame()
-	k := phoneTokens(ui.LightTheme())
+	// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+	k := phoneTokens()
 	for _, p := range [][2]float32{{4, 200}, {356, 600}, {180, 780}} {
 		if got := pixel(tt, p[0], p[1]); got != k.Page {
 			t.Errorf("the gate at (%g,%g) is %v, want the page's %v", p[0], p[1], got, k.Page)
@@ -688,7 +699,7 @@ func TestRenderPages(t *testing.T) {
 			a.fileProjectID = "books"
 			a.files = files
 		}
-		tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, tc.width, tc.height)
+		tt := ui.NewTester(func() { a.view() }, tc.width, tc.height)
 		tt.SetScale(3)
 		tt.SetDark(tc.dark)
 		tt.Frame()
@@ -738,14 +749,15 @@ func TestSettingsRowsFitANarrowPhone(t *testing.T) {
 	a := newApp()
 	a.language = i18n.English
 	a.screen = screenSettings
-	tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, 320, 800)
+	tt := ui.NewTester(func() { a.view() }, 320, 800)
 	tt.Frame()
 	row := buttonBox(t, tt, a.t("About this app"))
 	if row.W != 320-2*14 {
 		t.Errorf("a card row is %g DIP wide, want the %g a 320 DIP page leaves", row.W, float32(320-2*14))
 	}
+	// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
 	if _, n := boxOf(tt, 320, row.X+row.W-24, row.Y+8, row.X+row.W-8, row.Y+row.H-8,
-		nearColor(phoneTokens(ui.LightTheme()).Faint, 28)); n == 0 {
+		nearColor(phoneTokens().Faint, 28)); n == 0 {
 		t.Error("the narrow settings row lost its chevron")
 	}
 	// The version's value is at the card's right end, inside the card.

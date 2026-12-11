@@ -68,9 +68,10 @@ func twoConversations() *app {
 func TestAWideWindowShowsTheListAndTheConversationTogether(t *testing.T) {
 	a := twoConversations()
 	a.screen = screenSessions
-	k := phoneTokens(ui.LightTheme())
+	// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+	k := phoneTokens()
 	width := int(k.WideAt) + 200 // 800, the landscape phone and the tablet
-	tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, width, 800)
+	tt := ui.NewTester(func() { a.view() }, width, 800)
 	tt.Frame()
 
 	if !tt.HasText("Fix the build") || !tt.HasText("New conversation") {
@@ -112,7 +113,8 @@ func TestAWideWindowShowsTheListAndTheConversationTogether(t *testing.T) {
 // portrait phone and keeps one pane, at it the list takes its column and the
 // conversation keeps the rest.
 func TestTheWideLayoutStartsAtItsBreakpoint(t *testing.T) {
-	k := phoneTokens(ui.LightTheme())
+	// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+	k := phoneTokens()
 	for _, tc := range []struct {
 		name  string
 		width int
@@ -124,7 +126,7 @@ func TestTheWideLayoutStartsAtItsBreakpoint(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			a := twoConversations()
 			a.screen = screenSessions
-			tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, tc.width, 800)
+			tt := ui.NewTester(func() { a.view() }, tc.width, 800)
 			tt.Frame()
 			if got := tt.HasText(a.t("No conversation open")); got != tc.wide {
 				t.Fatalf("at %d DIP the second pane is shown=%v, want %v: %v", tc.width, got, tc.wide, tt.Texts())
@@ -151,8 +153,9 @@ func TestTheOpenConversationIsMarkedInTheList(t *testing.T) {
 	a := twoConversations()
 	a.screen = screenTranscript
 	a.openSession = "s1"
-	k := phoneTokens(ui.LightTheme())
-	tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, int(k.WideAt)+200, 1280)
+	// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+	k := phoneTokens()
+	tt := ui.NewTester(func() { a.view() }, int(k.WideAt)+200, 1280)
 	tt.SetScale(3)
 	tt.Frame()
 
@@ -181,7 +184,7 @@ func TestTheOpenConversationIsMarkedInTheList(t *testing.T) {
 func TestANarrowWindowKeepsOnePaneAtATime(t *testing.T) {
 	a := twoConversations()
 	a.screen = screenSessions
-	tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, 360, 800)
+	tt := ui.NewTester(func() { a.view() }, 360, 800)
 	tt.Frame()
 	if tt.HasText(a.t("No conversation open")) {
 		t.Fatalf("a portrait phone shows the wide empty pane: %v", tt.Texts())

@@ -12,15 +12,17 @@ import (
 	localize "gcode/internal/i18n/view"
 	"gcode/internal/privacy"
 	"gcode/third_party/magpie/redact"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestPrivacySettingsTogglePersists(t *testing.T) {
 	app, backend := settingsTestApp(t)
 	app.section = "Privacy"
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		app.settingsView(c)
+		app.settingsView()
 	}, 900, 900)
 	if app.state.Settings.Privacy.Enabled || tester.HasText("Mask secrets") {
 		t.Fatal("masking settings must start disabled")
@@ -45,12 +47,13 @@ func TestPrivacySettingsTogglePersists(t *testing.T) {
 
 func TestPrivacyWordsSaveOnBlurAndActionSelectionPersists(t *testing.T) {
 	app, backend := settingsTestApp(t)
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		app.privacyListInput(c, "test-words", "Sensitive words", &app.privacyWordsDraft, app.authoritativeSettings.Privacy.Words, func(values []string) {
+		app.privacyListInput("test-words", "Sensitive words", &app.privacyWordsDraft, app.authoritativeSettings.Privacy.Words, func(values []string) {
 			app.state.Settings.Privacy.Words = values
 		})
-		textButton(c, "Other")
+		textButton("Other")
 	}, 900, 500)
 	if err := tester.Click("Sensitive words"); err != nil {
 		t.Fatal(err)
@@ -69,9 +72,10 @@ func TestPrivacyWordsSaveOnBlurAndActionSelectionPersists(t *testing.T) {
 	if len(snapshot.Settings.Privacy.Words) != 1 || snapshot.Settings.Privacy.Words[0] != "InternalProject" {
 		t.Fatal("words did not save on blur")
 	}
-	actions := ui.NewTester(func(c *ui.Context) {
+	actions := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		app.privacyActions(c)
+		app.privacyActions()
 	}, 900, 800)
 	if err := actions.Click("Choose API_KEY"); err != nil {
 		t.Fatal(err)
@@ -88,9 +92,10 @@ func TestPrivacyWordsSaveOnBlurAndActionSelectionPersists(t *testing.T) {
 
 func TestPrivacyActionsIncludeEveryBuiltInKind(t *testing.T) {
 	app, _ := settingsTestApp(t)
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		app.privacyActions(c)
+		app.privacyActions()
 	}, 1200, 1800)
 
 	for _, kind := range append([]string{"TERM", "CUSTOM"}, redact.BuiltInKinds()...) {
@@ -116,9 +121,10 @@ func TestPrivacySettingsStayWithinSharedControlBoundary(t *testing.T) {
 
 func TestPrivacyCustomRuleCreateEditAndDelete(t *testing.T) {
 	app, backend := settingsTestApp(t)
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		app.privacyRules(c)
+		app.privacyRules()
 	}, 900, 900)
 	if err := tester.Click("Rule pattern"); err != nil {
 		t.Fatal(err)
@@ -168,14 +174,17 @@ func TestPrivacyDetailPanelsRender(t *testing.T) {
 					{Model: "privacy-filter", Supported: true, Size: 1637572192},
 				}
 				app.palette = design.Palette(map[bool]string{true: "gcode-dark", false: "gcode-light"}[dark], dark)
-				tester := ui.NewTester(func(c *ui.Context) {
-					localize.Set(c, "zh-CN")
+				tester := ui.NewTester(func() {
+					c := ui.Current()
+					localize.Set("zh-CN")
 					c.SetTheme(app.palette.UI())
-					c.Root().Font("Geist").Background(app.palette.Background).TextColor(app.palette.Text)
-					ui.Scroll(c).Fill().Children(func() {
-						app.privacyLocalModels(c)
-						app.privacyRules(c)
-						app.privacyActions(c)
+					// TODO(mygo 1.0): .Background(app.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .TextColor(app.palette.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					c.Root().Style(s.Font("Geist"), s.Background(app.palette.Background), s.TextColor(app.palette.Text))
+					ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+						app.privacyLocalModels()
+						app.privacyRules()
+						app.privacyActions()
 					})
 				}, width, 1000)
 				for _, label := range []string{"Download model", "Rule kind", "Rule pattern"} {
@@ -216,11 +225,14 @@ func TestPrivacySettingsRenderThemesAndNarrowWindows(t *testing.T) {
 					app.state.Settings.Privacy = privacy.Settings{Enabled: true, Secrets: true, Personal: true}
 					app.section = "Privacy"
 					app.palette = design.Palette(map[bool]string{true: "gcode-dark", false: "gcode-light"}[dark], dark)
-					tester := ui.NewTester(func(c *ui.Context) {
-						localize.Set(c, language)
+					tester := ui.NewTester(func() {
+						c := ui.Current()
+						localize.Set(language)
 						c.SetTheme(app.palette.UI())
-						c.Root().Font("Geist").Background(app.palette.Background).TextColor(app.palette.Text)
-						app.settingsView(c)
+						// TODO(mygo 1.0): .Background(app.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						// TODO(mygo 1.0): .TextColor(app.palette.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						c.Root().Style(s.Font("Geist"), s.Background(app.palette.Background), s.TextColor(app.palette.Text))
+						app.settingsView()
 					}, width, 1000)
 					for _, label := range []string{"Privacy", "Mask sensitive information", "Mask secrets", "Mask personal data"} {
 						target := i18n.In(language, label)

@@ -15,6 +15,7 @@ import (
 	"gcode/internal/design"
 	"gcode/internal/i18n"
 	localize "gcode/internal/i18n/view"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -68,10 +69,11 @@ func pluginUITester(app *App) *ui.Tester {
 	if app.section != "Marketplace" {
 		app.section = "Plugins"
 	}
-	return ui.NewTester(func(c *ui.Context) {
-		localize.Set(c, app.state.Settings.General.Language)
+	return ui.NewTester(func() {
+		c := ui.Current()
+		localize.Set(app.state.Settings.General.Language)
 		c.SetTheme(app.palette.UI())
-		app.settingsView(c)
+		app.settingsView()
 	}, 900, 1200)
 }
 
@@ -85,10 +87,11 @@ func TestPluginIssueShowsHookFieldAndTranslatesWithoutReload(t *testing.T) {
 					Component: "hooks", Path: "SessionStart.powershell",
 					Message: "Unrecognized hook field; retained but ignored during execution.",
 				}, {Component: "settings", Path: "unknownSetting", Message: "setting is not allowed for plugins"}}
-				tt := ui.NewTester(func(c *ui.Context) {
-					localize.Set(c, app.state.Settings.General.Language)
+				tt := ui.NewTester(func() {
+					c := ui.Current()
+					localize.Set(app.state.Settings.General.Language)
 					c.SetTheme(app.palette.UI())
-					ui.Column(c).Fill().Children(func() { app.pluginDetails(c, nil, issues) })
+					ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { app.pluginDetails(nil, issues) })
 				}, width, 400)
 				if !tt.HasText("hooks: SessionStart.powershell: Unrecognized hook field; retained but ignored during execution.") ||
 					!tt.HasText("settings: unknownSetting: setting is not allowed for plugins") {
@@ -239,10 +242,11 @@ func TestPluginMarketplaceRefreshAllToolbar(t *testing.T) {
 				app.section = "Marketplace"
 				app.palette = design.Palette("gcode", dark)
 				app.capabilityUI.plugins.marketplace = "community"
-				tt := ui.NewTester(func(c *ui.Context) {
-					localize.Set(c, app.state.Settings.General.Language)
+				tt := ui.NewTester(func() {
+					c := ui.Current()
+					localize.Set(app.state.Settings.General.Language)
 					c.SetTheme(app.palette.UI())
-					app.settingsView(c)
+					app.settingsView()
 				}, width, 900)
 				refresh, ok := tt.Find("Refresh all marketplace sources")
 				manage, found := tt.Find("Manage marketplace sources")
@@ -368,10 +372,11 @@ func TestPluginSettingsPaginationThemesAndNarrowWindows(t *testing.T) {
 				})
 			}
 			service.state = app.state.Plugins.Clone()
-			tt := ui.NewTester(func(c *ui.Context) {
-				localize.Set(c, test.language)
+			tt := ui.NewTester(func() {
+				c := ui.Current()
+				localize.Set(test.language)
 				c.SetTheme(app.palette.UI())
-				app.settingsView(c)
+				app.settingsView()
 			}, test.width, 1100)
 			for _, label := range []string{test.next, test.previous} {
 				r, ok := tt.Find(label)
@@ -579,7 +584,7 @@ func TestPluginSettingsThemesNarrowAndOperationState(t *testing.T) {
 				{ID: "running", Kind: "plugins.source.refresh", TargetID: "official", State: "running"},
 				{ID: "failed", Kind: "plugins.install", TargetID: "fixture", State: "failed", Error: "fixture install error"},
 			}
-			tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(app.palette.UI()); app.settingsView(c) }, test.width, 1100)
+			tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.settingsView() }, test.width, 1100)
 			for _, label := range []string{"Settings page viewport", "Settings page content", "Settings page heading: Plugins", "Browse plugin marketplace"} {
 				if _, ok := tt.Find(label); !ok {
 					t.Fatalf("missing shared page/control %q", label)
@@ -708,7 +713,7 @@ func TestHookEditorTypedHandlersAndEventCatalog(t *testing.T) {
 		})
 	}
 	app.editHook(nil)
-	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(app.palette.UI()); app.hookSettings(c) }, 1000, 1200)
+	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.hookSettings() }, 1000, 1200)
 	if err := tt.Click("Hook event"); err != nil {
 		t.Fatal(err)
 	}
@@ -728,9 +733,10 @@ func TestQuestionMultipleSelectionWaitsForSubmit(t *testing.T) {
 	app.state.Sessions = []contracts.Session{{ID: "question-session", Status: contracts.AwaitingInput}}
 	app.sessionID = "question-session"
 	app.state.Messages[app.sessionID] = []contracts.Message{{Blocks: []contracts.Block{{Kind: "question", Question: question}}}}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		app.questionComposer(c, app.sessionID, "test")
+		app.questionComposer(app.sessionID, "test")
 	}, 700, 800)
 	if !tt.HasText("Reusable instructions") || !tt.HasText("Features") {
 		t.Fatal("question metadata omitted")

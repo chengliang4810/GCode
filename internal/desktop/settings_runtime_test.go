@@ -13,6 +13,7 @@ import (
 	"gcode/internal/engine"
 	"gcode/internal/model"
 	"gcode/internal/storage"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -66,9 +67,10 @@ func TestDataDirectorySettingsPendingRestartKeepsOriginalConversations(t *testin
 					theme = "gcode-dark"
 				}
 				app.palette = design.Palette(theme, dark)
-				tt := ui.NewTester(func(c *ui.Context) {
+				tt := ui.NewTester(func() {
+					c := ui.Current()
 					c.SetTheme(app.palette.UI())
-					app.dataDirectorySettings(c)
+					app.dataDirectorySettings()
 				}, int(width), 600)
 				if !tt.HasText(message) || !tt.HasText("/original-runtime") {
 					t.Fatalf("pending directory did not describe the active root and restart boundary: %v", tt.Texts())
@@ -86,9 +88,10 @@ func TestDataDirectorySettingsPendingRestartKeepsOriginalConversations(t *testin
 
 func TestGeneralSettingsDoNotOfferCustomWorktreeStorage(t *testing.T) {
 	app, _ := settingsTestApp(t)
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		app.generalSettings(c)
+		app.generalSettings()
 	}, 900, 1200)
 	if tt.HasText("Custom worktree location") || tt.HasText("Worktree location") {
 		t.Fatal("general settings still expose the removed worktree root")
@@ -101,9 +104,10 @@ func TestGeneralSettingsWorktreeBranchPrefix(t *testing.T) {
 			app, backend := settingsTestApp(t)
 			app.section = "General"
 			app.palette = design.Palette("gcode-light", dark)
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(app.palette.UI())
-				app.settingsView(c)
+				app.settingsView()
 			}, 690, 1000)
 			for _, edit := range []struct{ input, want string }{
 				{"team/task/", "team/task"}, {"bad prefix", "team/task"}, {"", ""},
@@ -142,9 +146,10 @@ func TestGeneralSettingsAutoArchive(t *testing.T) {
 			app.section = "General"
 			app.palette = design.Palette("gcode-light", dark)
 			const title = "Auto-archive inactive chats"
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(app.palette.UI())
-				app.settingsView(c)
+				app.settingsView()
 			}, 900, 1200)
 			if !tt.HasText(title) || !tt.HasText("Never") {
 				t.Fatal("local settings did not show the default auto-archive choice")
@@ -187,7 +192,7 @@ func TestCustomProviderModelsHaveIndependentCapabilities(t *testing.T) {
 	if app.modelsUI.inlineError != "" {
 		t.Fatalf("inline provider save failed: %s", app.modelsUI.inlineError)
 	}
-	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(app.palette.UI()); app.customProviderSettings(c) }, 900, 1200)
+	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.customProviderSettings() }, 900, 1200)
 	if err := tt.Click("Edit model deep"); err != nil {
 		t.Fatal(err)
 	}
@@ -237,10 +242,11 @@ func TestRuntimeComposerDefaultsAndUnavailableReasoning(t *testing.T) {
 	}
 	app.reasoning = "removed-level"
 	app.normalizeReasoning()
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		app.centralControls().modelTrigger(c)
-		app.centralControls().reasoningTrigger(c)
+		app.centralControls().modelTrigger()
+		app.centralControls().reasoningTrigger()
 	}, 900, 600)
 	if app.reasoning != "removed-level" {
 		t.Fatal("rendering silently replaced the saved reasoning")
@@ -284,11 +290,12 @@ func TestRuntimeComposerSwitchSelectsFirstConfiguredLevel(t *testing.T) {
 	app.apply(snapshot)
 	app.modelID, app.reasoning = "user/first", "Max"
 	app.modelMenu = false
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		ui.Column(c).Fill().Padding(20).Justify(ui.End).Children(func() {
-			app.centralControls().modelTrigger(c)
-			app.centralControls().reasoningTrigger(c)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Justify(s.End)).Children(func() {
+			app.centralControls().modelTrigger()
+			app.centralControls().reasoningTrigger()
 		})
 	}, 900, 600)
 	if err := tt.Click("Select model"); err != nil {

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"gcode/internal/contracts"
@@ -38,28 +39,36 @@ type conversationPanelState struct {
 	copyState string
 }
 
-func (a *app) conversationHeader(c *ui.Context, k tokens, back bool) {
+func (a *app) conversationHeader(k tokens, back bool) {
 	session, exists := a.link.session(a.openSession)
 	project := ""
 	if exists {
 		project = a.link.conversationProjectName(session.ProjectID)
 	}
-	ui.Row(c).FillWidth().MinHeight(k.ChatHeaderHeight).Shrink(0).
-		PaddingX(k.BarEdgeInset).Gap(k.GapSmall).AlignItems(ui.Center).Children(func() {
+	// TODO(mygo 1.0): .MinHeight(k.ChatHeaderHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .PaddingX(k.BarEdgeInset) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Gap(k.GapSmall) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Style(s.Width(s.Fill), s.MinHeight(k.ChatHeaderHeight), s.NoShrink(true), s.Padding(0, k.BarEdgeInset, 0, k.BarEdgeInset), s.Gap(k.GapSmall), s.Align(s.Center)).Children(func() {
 		if back || session.SubagentType != "" {
-			barIcon(c.Key("conversation-back"), k, "alt-arrow-left", a.t("Back"), false, a.backFromConversation)
+			// TODO(mygo 1.0): barIcon no longer takes a context: give the key to the element it makes with .Key
+			barIcon(k, "alt-arrow-left", a.t("Back"), false, a.backFromConversation)
 		}
-		ui.Column(c).Grow(1).Basis(0).MinWidth(0).AlignItems(ui.Center).Children(func() {
+		ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Align(s.Center)).Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if !session.TitlePlaceholder && session.Title != "" {
-				ui.Text(c.Key("conversation-heading"), session.Title).FontSize(k.Title).FontWeight(600).MaxLines(1).Role(ui.RoleHeading).Level(1)
+				// TODO(mygo 1.0): .FontSize(k.Title) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(session.Title).Key("conversation-heading").Style(s.FontSize(k.Title), s.FontWeight(600), s.MaxLines(1)).Role(ui.RoleHeading).Level(1)
 			}
 			if project != "" {
-				ui.Text(c, project).FontSize(k.Caption).TextColor(k.Muted).MaxLines(1)
+				// TODO(mygo 1.0): .FontSize(k.Caption) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(k.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(project).Style(s.FontSize(k.Caption), s.TextColor(k.Muted), s.MaxLines(1))
 			}
 		})
-		a.sessionWorkspaceEntry(c, k)
+		a.sessionWorkspaceEntry(k)
 		if exists && session.SubagentType == "" {
-			barIcon(c.Key("conversation-more"), k, "more-horizontal", a.t("Conversation actions"), false, func() {
+			// TODO(mygo 1.0): barIcon no longer takes a context: give the key to the element it makes with .Key
+			barIcon(k, "more-horizontal", a.t("Conversation actions"), false, func() {
 				a.openConversationPanel(conversationMore)
 			})
 		}
@@ -99,7 +108,8 @@ func (a *app) openConversationPanel(kind conversationPanel) {
 	a.repaint()
 }
 
-func (a *app) conversationSheet(c *ui.Context, k tokens) {
+func (a *app) conversationSheet(k tokens) {
+	c := ui.Current()
 	p := &a.chatPanel
 	if p.owner != a.link || p.sessionID != a.openSession || a.screen != screenTranscript {
 		p.open = false
@@ -109,7 +119,9 @@ func (a *app) conversationSheet(c *ui.Context, k tokens) {
 		"Select model", "Context usage", "Reasoning effort", "Branch chat", "Delete session?",
 	}
 	title := a.t(labels[p.kind])
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	_, height := c.Size()
+	// TODO(mygo 1.0): c.SafeArea() returns a ui.Reader[ui.Insets] in 1.0: read it with Get in a binding to follow it
 	_, _, safeBottom, _ := c.SafeArea()
 	showTitle := p.kind != conversationMore && p.kind != conversationAdd
 	rows := float32(2)
@@ -137,30 +149,46 @@ func (a *app) conversationSheet(c *ui.Context, k tokens) {
 	if p.notice != "" {
 		panelHeight += k.RowHeight
 	}
-	ui.DialogBase(c.Key("conversation-dialog"), &p.open, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, 0.33))
+	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep p.open in a *ui.Signal and pass it
+	ui.DialogBase(&p.open, func(backdrop, panel ui.Element) {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		backdrop.Background(s.RGBA(0, 0, 0, 0.33))
+		// TODO(mygo 1.0): .Clip is an attribute now: put s.Overflow(s.Clip) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Bottom is an attribute now: put s.Bottom(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Right is an attribute now: put s.Right(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Left is an attribute now: put s.Left(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Absolute is an attribute now: put s.Position(s.Absolute) in the element's Style, given a signal or a function of the state
 		panel.Label(title).Absolute().Left(k.GapMid).Right(k.GapMid).
 			Bottom(safeBottom + k.GapMid).Height(min(height*0.85, panelHeight)).
 			Background(k.Card).Radius(k.ComposerHeight / 2).Clip()
-		ui.Column(c).Fill().PaddingY(k.GapMid).Children(func() {
+		// TODO(mygo 1.0): .PaddingY(k.GapMid) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(k.GapMid, 0, k.GapMid, 0)).Children(func() {
 			if showTitle {
 				header := k
 				header.Page = k.Card
-				phoneBar(c, header, barOptions{Title: title, Trailing: func() {
-					barEntry(c.Key("chat-sheet-close"), k, barEntryOptions{Label: a.t("Done"), OnClick: func() { p.open = false }})
+				phoneBar(header, barOptions{Title: title, Trailing: func() {
+					// TODO(mygo 1.0): barEntry no longer takes a context: give the key to the element it makes with .Key
+					barEntry(k, barEntryOptions{Label: a.t("Done"), OnClick: func() { p.open = false }})
 				}})
 			}
-			ui.Scroll(c.Key(p.kind)).Fill().Children(func() {
-				ui.Column(c).FillWidth().PaddingX(k.GapMid).Gap(k.GapSmall).Children(func() { a.conversationSheetContent(c, k) })
+			ui.ScrollView().Key(p.kind).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+				// TODO(mygo 1.0): .PaddingX(k.GapMid) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .Gap(k.GapSmall) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Column().Style(s.Width(s.Fill), s.Padding(0, k.GapMid, 0, k.GapMid), s.Gap(k.GapSmall)).Children(func() { a.conversationSheetContent(k) })
 			})
 		})
-	})
+	}).Key("conversation-dialog")
+
 }
 
-func (a *app) conversationSheetContent(c *ui.Context, k tokens) {
+func (a *app) conversationSheetContent(k tokens) {
+	c := ui.Current()
 	p := &a.chatPanel
 	if p.kind == conversationModel || p.kind == conversationReasoning {
-		a.composerPickerRows(c, k)
+		a.composerPickerRows(k)
 		return
 	}
 	session, ok := a.link.session(p.sessionID)
@@ -169,58 +197,68 @@ func (a *app) conversationSheetContent(c *ui.Context, k tokens) {
 	}
 	online := a.link.connected()
 	row := func(key, glyph, label string, action func()) {
-		cardRow(c.Key(key), k, cardRowOptions{Glyph: icon(glyph), Label: a.t(label), Disabled: !online, OnClick: action})
+		// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
+		cardRow(k, cardRowOptions{Glyph: icon(glyph), Label: a.t(label), Disabled: !online, OnClick: action})
 	}
 	openWorkspace := func() { p.open = false; a.openSessionWorkspace() }
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch p.kind {
 	case conversationUsage:
 		usage := a.link.composerMetadata(session.ID).usage
 		if usage.Tokens != nil {
-			cardRow(c.Key("used-context"), k, cardRowOptions{Label: a.t("Used tokens"), Value: strconv.FormatUint(*usage.Tokens, 10)})
+			// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
+			cardRow(k, cardRowOptions{Label: a.t("Used tokens"), Value: strconv.FormatUint(*usage.Tokens, 10)})
 		}
 		if usage.HasWindow() {
-			cardRow(c.Key("context-window"), k, cardRowOptions{Label: a.t("Context window"), Value: strconv.FormatUint(*usage.Window, 10)})
+			// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
+			cardRow(k, cardRowOptions{Label: a.t("Context window"), Value: strconv.FormatUint(*usage.Window, 10)})
 		}
 	case conversationAdd:
 		row("phone-files", "smartphone", "Files on this phone", func() { p.open = false; a.pickConversationFiles() })
 		row("project-files", "folder", "Browse project files", openWorkspace)
 	case conversationRename:
-		cardField(c.Key("conversation-title"), k, a.t("Conversation title"), "", &p.title, "")
+		// TODO(mygo 1.0): cardField no longer takes a context: give the key to the element it makes with .Key
+		cardField(k, a.t("Conversation title"), "", &p.title, "")
 		name := strings.TrimSpace(p.title)
-		actionButton(c.Key("conversation-rename-save"), k, actionOptions{Label: a.t("Save"), Primary: true, Disabled: name == "" || !online || p.busy, OnClick: func() {
+		// TODO(mygo 1.0): actionButton no longer takes a context: give the key to the element it makes with .Key
+		actionButton(k, actionOptions{Label: a.t("Save"), Primary: true, Disabled: name == "" || !online || p.busy, OnClick: func() {
 			a.sendConversationAction(contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: session.ID, Title: &name}})
 		}})
 		if p.notice != "" {
-			cardNote(c, k, p.notice, k.Danger)
+			cardNote(k, p.notice, k.Danger)
 		}
 	case conversationBranchPicker:
-		a.branchPickerRows(c, k, session, online)
+		a.branchPickerRows(k, session, online)
 	case conversationDelete:
-		cardNote(c, k, a.t("Once deleted, this conversation cannot be recovered. To hide it from the list instead, use Archive."), k.Muted)
-		actionButton(c.Key("conversation-delete-confirm"), k, actionOptions{Label: a.t("Delete"), Disabled: !online || p.busy, OnClick: func() {
+		cardNote(k, a.t("Once deleted, this conversation cannot be recovered. To hide it from the list instead, use Archive."), k.Muted)
+		// TODO(mygo 1.0): actionButton no longer takes a context: give the key to the element it makes with .Key
+		actionButton(k, actionOptions{Label: a.t("Delete"), Disabled: !online || p.busy, OnClick: func() {
 			a.sendConversationAction(contracts.Command{Kind: "session.delete", ID: session.ID})
 		}})
 		if p.notice != "" {
-			cardNote(c, k, p.notice, k.Danger)
+			cardNote(k, p.notice, k.Danger)
 		}
 	case conversationArchive:
-		ui.Text(c, a.t("Archive this conversation?"))
-		actionButton(c.Key("conversation-archive-confirm"), k, actionOptions{Label: a.t("Archive"), Primary: true, Disabled: !online || p.busy, OnClick: func() {
+		ui.Text(a.t("Archive this conversation?"))
+		// TODO(mygo 1.0): actionButton no longer takes a context: give the key to the element it makes with .Key
+		actionButton(k, actionOptions{Label: a.t("Archive"), Primary: true, Disabled: !online || p.busy, OnClick: func() {
 			a.sendConversationAction(contracts.Command{Kind: "session.archive", ID: session.ID, Enabled: true})
 		}})
 		if p.notice != "" {
-			cardNote(c, k, p.notice, k.Danger)
+			cardNote(k, p.notice, k.Danger)
 		}
 	default:
 		row("new", "pen", "New conversation", func() { p.open = false; a.createForProject(session.ProjectID) })
 		if canBranchConversation(session) {
-			cardRow(c.Key("conversation-branch"), k, cardRowOptions{
+			// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
+			cardRow(k, cardRowOptions{
 				Glyph: icon("git-branch"), Label: a.t("Branch chat"), Chevron: true,
 				Disabled: !online || p.branch.pending != nil,
 				OnClick:  func() { a.openConversationPanel(conversationBranchPicker) },
 			})
 		}
-		cardRow(c.Key("conversation-find"), k, cardRowOptions{
+		// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
+		cardRow(k, cardRowOptions{
 			Glyph: icon("magnifer"), Label: a.t("Find in conversation"), OnClick: func() {
 				p.open = false
 				a.openConversationFind()
@@ -235,7 +273,8 @@ func (a *app) conversationSheetContent(c *ui.Context, k tokens) {
 			a.sendConversationAction(contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: session.ID, Pinned: &pin}})
 		})
 		row("rename", "pen", "Rename", func() { a.openConversationPanel(conversationRename) })
-		cardRow(c.Key("conversation-copy-link"), k, cardRowOptions{
+		// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
+		cardRow(k, cardRowOptions{
 			Glyph: icon("copy"), Label: a.t("Copy session link"), OnClick: func() {
 				panelID := p.panelID
 				title := session.Title
@@ -260,7 +299,8 @@ func (a *app) conversationSheetContent(c *ui.Context, k tokens) {
 			if p.copyState != "Copied" {
 				ink = k.Danger
 			}
-			cardNote(c.Key("conversation-copy-status"), k, a.t(p.copyState), ink)
+			// TODO(mygo 1.0): cardNote no longer takes a context: give the key to the element it makes with .Key
+			cardNote(k, a.t(p.copyState), ink)
 		}
 		if session.Archived {
 			row("restore", "archive-minimalistic", "Restore", func() {
@@ -271,7 +311,7 @@ func (a *app) conversationSheetContent(c *ui.Context, k tokens) {
 		}
 		row("delete", "trash-bin-minimalistic", "Delete", func() { a.openConversationPanel(conversationDelete) })
 		if p.notice != "" {
-			cardNote(c, k, p.notice, k.Danger)
+			cardNote(k, p.notice, k.Danger)
 		}
 	}
 }

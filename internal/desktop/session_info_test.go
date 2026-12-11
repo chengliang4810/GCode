@@ -7,6 +7,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -23,10 +24,11 @@ func TestSessionInfoWithoutBranchScopesChangesToSession(t *testing.T) {
 				{Additions: 100},
 			}
 			a.expanded["session-info-user"], a.expanded["session-info"] = true, true
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(a.palette.UI())
 				a.chatWidth = 900
-				a.sessionInfo(c)
+				a.sessionInfo()
 			}, 900, 700)
 			tt.Frame()
 			if !tt.HasText("Changes") || !tt.HasText("+3") || !tt.HasText("−1") {
@@ -74,7 +76,7 @@ func TestSessionInfoOnlyAggregatesAgents(t *testing.T) {
 				)
 				publishMetricsFixture(a)
 				a.workspace.Update(a.state)
-				tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(a.palette.UI()); a.chatWidth = width; a.sessionInfo(c) }, int(width), 900)
+				tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(a.palette.UI()); a.chatWidth = width; a.sessionInfo() }, int(width), 900)
 				tt.Frame()
 				if !tt.HasText("Agents") {
 					t.Fatal("missing agent heading")
@@ -157,9 +159,10 @@ func TestSessionAgentElapsedDigitsStayStable(t *testing.T) {
 			a := testApp(t, "default")
 			a.palette = design.Palette("gcode-dark", dark)
 			duration := "1m 11s"
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(a.palette.UI())
-				a.controlSessionActivity(c, "Agent", "Running", duration)
+				a.controlSessionActivity("Agent", "Running", duration)
 			}, 320, 80)
 			initial, ok := tt.Find(duration)
 			if !ok {
@@ -228,10 +231,11 @@ func TestSessionInfoHidesEmptyAgentCard(t *testing.T) {
 	a := testApp(t, "default")
 	a.selectSession("chat-0")
 	a.expanded["session-info-user"], a.expanded["session-info"] = true, true
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.palette.UI())
 		a.chatWidth = 900
-		a.sessionInfo(c)
+		a.sessionInfo()
 	}, 900, 700)
 	tt.Frame()
 	if tt.HasText("Agents") {
@@ -256,27 +260,36 @@ func TestSessionInfoBelowPageOverlays(t *testing.T) {
 					table := parsedTranscriptTable(t, "| A | B |\n|---|---|\n| value | data |")
 					state := transcriptTableState{opened: true}
 					show := false
-					tt := ui.NewTester(func(c *ui.Context) {
+					tt := ui.NewTester(func() {
+						c := ui.Current()
 						c.SetTheme(a.palette.UI())
-						a.prepareTranscriptMarkdown(c)
-						c.Root().Background(a.palette.Background)
-						ui.Box(c).Fill()
+						a.prepareTranscriptMarkdown()
+						// TODO(mygo 1.0): .Background(a.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						c.Root().Style(s.Background(a.palette.Background))
+						ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill))
 						if show {
 							if kind == "table" {
-								a.transcriptTablePreview(c, table, &state, []float32{120, 120})
+								a.transcriptTablePreview(table, &state, []float32{120, 120})
 							} else if kind == "tooltip" {
-								anchor := ui.ButtonBase(c).Absolute().Left(float32(width) - sessionCardWidth - 12).Top(10).Width(sessionCardWidth).Height(30).Label("tooltip anchor")
-								ui.TooltipBase(c, anchor, func(tip ui.Element) {
-									tip.AttachTo(anchor, ui.AnchorBottom, ui.AnchorTop).Width(sessionCardWidth).Height(140).Background(ui.RGB(230, 40, 80))
+								// TODO(mygo 1.0): .Left(float32(width) - sessionCardWidth - 12) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+								anchor := ui.ButtonBase().Style(s.Position(s.Absolute), s.Left(float32(width)-sessionCardWidth-12), s.Top(10), s.Width(sessionCardWidth), s.Height(30)).Label("tooltip anchor")
+								// TODO(mygo 1.0): ui.TooltipBase takes the tip's text in 1.0, which also names the anchor for assistive technology: ui.TooltipBase(anchor, text, fn)
+								ui.TooltipBase(anchor, func(tip ui.Element) {
+									// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+									// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
+									// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
+									// TODO(mygo 1.0): .AttachTo is not in 1.0: see docs/ui/migration.md
+									tip.AttachTo(anchor, s.AnchorBottom, s.AnchorTop).Width(sessionCardWidth).Height(140).Background(s.RGB(230, 40, 80))
 								})
 							} else {
-								ui.Overlay(c, func() {
-									ui.Box(c).Absolute().Left(float32(width) - sessionCardWidth - 12).Top(50).Width(sessionCardWidth).Height(140).Background(ui.RGB(230, 40, 80))
+								ui.Overlay(func() {
+									// TODO(mygo 1.0): .Left(float32(width) - sessionCardWidth - 12) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+									ui.Box().Style(s.Position(s.Absolute), s.Left(float32(width)-sessionCardWidth-12), s.Top(50), s.Width(sessionCardWidth), s.Height(140), s.Background(s.RGB(230, 40, 80)))
 								})
 							}
 
 						}
-						a.sessionInfo(c)
+						a.sessionInfo()
 					}, width, 600)
 					tt.Frame()
 					info, ok := tt.Find("Branch changes")

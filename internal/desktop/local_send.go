@@ -7,6 +7,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -248,7 +249,7 @@ func (a *App) retryLocalSend(id string) {
 // that the core accepted needs none: it stays in the conversation as written.
 // A correction is already on its way into the running reply, so it carries no
 // cancel button either. Only a failed send keeps a row.
-func (a *App) localSendActions(c *ui.Context, message contracts.Message) {
+func (a *App) localSendActions(message contracts.Message) {
 	send := a.localSendByRequest(message.RequestID)
 	if send == nil || message.ID != send.message.ID && !strings.HasSuffix(message.ID, ":"+send.message.ID) {
 		return
@@ -257,11 +258,14 @@ func (a *App) localSendActions(c *ui.Context, message contracts.Message) {
 	if send.failure == "" {
 		return
 	}
-	ui.Row(c.Key("send-status:"+message.RequestID)).Margin(4, 0, 0, 0).Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, tr(c, "Send failed")).Tooltip(send.failure).
-			FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Readable(a.palette.Danger))
-		textButton(c.Key("retry-send:"+message.RequestID), tr(c, "Retry")).OnClick(func() { a.retryLocalSend(message.RequestID) })
-		iconButton(c.Key("dismiss-send:"+message.RequestID), "close", tr(c, "Dismiss")).OnClick(func() {
+	ui.Row().Key("send-status:"+message.RequestID).Style(s.Margin(4, 0, 0, 0), s.Gap(8), s.Align(s.Center)).Children(func() {
+		// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(tr("Send failed")).Tooltip(send.failure).
+			Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Readable(a.palette.Danger)))
+		// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+		textButton(tr("Retry")).OnClick(func() { a.retryLocalSend(message.RequestID) })
+		// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
+		iconButton("close", tr("Dismiss")).OnClick(func() {
 			a.localSends = slices.DeleteFunc(a.localSends, func(candidate *localSend) bool { return candidate == send })
 		})
 	})

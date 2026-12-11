@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -147,8 +148,12 @@ func TestNativeSVGRendererShowsEveryDiagramLabel(t *testing.T) {
 				t.Fatal(err)
 			}
 			width, height := float32(entry.Width), float32(entry.Height)
-			tt := ui.NewTester(func(c *ui.Context) {
-				ui.Box(c).Fill().Background(ui.Hex(entry.BackgroundColor)).Children(func() { ui.Image(c, svg).Size(width, height) })
+			tt := ui.NewTester(func() {
+				// TODO(mygo 1.0): .Background(s.Hex(entry.BackgroundColor)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Hex(entry.BackgroundColor))).Children(func() {
+					// TODO(mygo 1.0): .Size(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Image(svg).Style(s.Width(width), s.Height(height))
+				})
 			}, int(math.Ceil(entry.Width)), int(math.Ceil(entry.Height)))
 			pixels := tt.Image()
 			if directory := os.Getenv("GCODE_DIAGRAM_EVIDENCE"); directory != "" && (entry.ID == "gcode-dark" || entry.ID == "gcode-light") {
@@ -166,7 +171,7 @@ func TestNativeSVGRendererShowsEveryDiagramLabel(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			foreground := ui.Hex(entry.TextColor)
+			foreground := s.Hex(entry.TextColor)
 			for _, label := range entry.Labels {
 				ink := 0
 				for y := max(0, int(math.Floor(label.Bounds.Y))); y < min(pixels.Bounds().Dy(), int(math.Ceil(label.Bounds.Y+label.Bounds.Height))); y++ {

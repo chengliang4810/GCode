@@ -14,9 +14,11 @@ import (
 	"gcode/internal/design"
 	"gcode/internal/mock"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
+// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 // ModelPickerFixture is isolated test scaffolding for the frozen reference's
 // compact-picker-fixture. It mounts the production model trigger/popover; it
 // owns no alternate model-picker renderer or product entry point.
@@ -125,39 +127,47 @@ func (f *ModelPickerFixture) UseNativeWindow(window *mygo.Window) {
 // a newly requested scene awaiting its first frame. Call it on the UI thread.
 func (f *ModelPickerFixture) State() ModelPickerFixtureState { return f.rendered }
 
-func (f *ModelPickerFixture) View(c *ui.Context) {
+func (f *ModelPickerFixture) View() {
+	c := ui.Current()
 	a := f.app
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	width, height := c.Size()
 	// Handles read the committed frame at the start of this build. Pair them
 	// with that frame's plain scene state, rather than with the new request.
 	observed := f.built
 	observed.Geometry = ModelPickerFixtureGeometry{
-		Header: modelPickerFixtureBounds(f.header.Bounds(c)),
-		Row:    modelPickerFixtureBounds(f.row.Bounds(c)),
-		Anchor: modelPickerFixtureBounds(f.anchor.Bounds(c)),
-		Popup:  modelPickerFixtureBounds(f.popup.Bounds(c)),
+		Header: modelPickerFixtureBounds(f.header.Bounds()),
+		Row:    modelPickerFixtureBounds(f.row.Bounds()),
+		Anchor: modelPickerFixtureBounds(f.anchor.Bounds()),
+		Popup:  modelPickerFixtureBounds(f.popup.Bounds()),
 	}
 	stable := observed == f.observed && observed.Geometry.Ready()
 	f.observed, f.rendered = observed, observed
 	f.rendered.GeometryStable = stable
 	a.palette = design.Palette("gcode-"+f.appearance, f.appearance == "dark")
 	c.SetTheme(a.palette.UI())
+	// TODO(mygo 1.0): c.SetMotionPreferences is not in 1.0's *ui.Context
+	// TODO(mygo 1.0): ui.MotionPreferences is not in 1.0: see docs/ui/migration.md
+	// TODO(mygo 1.0): ui.MotionReduced is not in 1.0: see docs/ui/migration.md
 	c.SetMotionPreferences(&ui.MotionPreferences{Motion: ui.MotionReduced})
 	c.DisableAnimations()
-	c.Root().Background(a.palette.Shell).Font("Geist").FontSize(design.UIFontSize).TextColor(a.palette.Text)
-	design.ApplyReferenceTypography(c)
+	// TODO(mygo 1.0): .Background(a.palette.Shell) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .TextColor(a.palette.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	c.Root().Style(style.Background(a.palette.Shell), style.Font("Geist"), style.FontSize(design.UIFontSize), style.TextColor(a.palette.Text))
+	design.ApplyReferenceTypography()
 	// Same shell as the frozen example: p24, bottom-aligned title and 48px
 	// anchor row, gap16. The page header itself uses an additional 8px inset.
-	ui.Column(c).Fill().Padding(24).Justify(ui.End).Gap(16).Children(func() {
-		ui.Row(c).Bind(&f.header).Label("Fixture header").FillWidth().Padding(0, 8).Height(26).AlignItems(ui.Baseline).Gap(10).Children(func() {
-			ui.Text(c, "Model picker: "+f.appearance).FontSize(design.TextSize(c, design.TextTitle)).FontWeight(500).FixedLineHeight(26)
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24), style.Justify(style.End), style.Gap(16)).Children(func() {
+		// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
+		ui.Row().Bind(&f.header).Label("Fixture header").Style(style.Width(style.Fill), style.Padding(0, 8), style.Height(26), style.Align(style.Baseline), style.Gap(10)).Children(func() {
+			ui.Text("Model picker: "+f.appearance).Style(style.FontSize(design.TextSize(design.TextTitle)), style.FontWeight(500), style.FixedLineHeight(26))
 		})
-		ui.Row(c).Bind(&f.row).Label("Fixture trigger row").FillWidth().Height(48).AlignItems(ui.Center).Children(func() {
+		ui.Row().Bind(&f.row).Label("Fixture trigger row").Style(style.Width(style.Fill), style.Height(48), style.Align(style.Center)).Children(func() {
 			// The reference's Pickers root is a min-width-zero flex row. Its
 			// only child here is the model chip: fixture access modes are empty.
-			ui.Row(c).MinWidth(0).AlignItems(ui.Center).Gap(4).Children(func() {
+			ui.Row().Style(style.MinWidth(0), style.Align(style.Center), style.Gap(4)).Children(func() {
 				// These are the product elements, including its modelPopover.
-				anchor, popup := a.centralControls().modelTrigger(c)
+				anchor, popup := a.centralControls().modelTrigger()
 				anchor.Bind(&f.anchor)
 				popup.Bind(&f.popup)
 			})
@@ -183,12 +193,14 @@ func (f *ModelPickerFixture) View(c *ui.Context) {
 	}
 	if f.built != next {
 		f.settlePasses = 0
+		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 		c.After(time.Millisecond)
 	} else if next.PopoverOpen && !stable {
 		// Popover budgeting reads the preceding anchor. Require two equal
 		// committed samples, but stop if a missing box cannot settle.
 		if f.settlePasses < modelPickerFixtureSettlePassLimit {
 			f.settlePasses++
+			// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 			c.After(time.Millisecond)
 		} else {
 			f.rendered.LayoutError = "fixture geometry did not stabilize within 8 extra frames"

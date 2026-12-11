@@ -42,12 +42,13 @@ func TestProjectPickerResultFitsLargeText(t *testing.T) {
 				t.Fatal("project picker has no device rows")
 			}
 			var textSize float32
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				theme := a.palette.UI()
 				theme.FontSize = design.UIFontSize * 2
 				c.SetTheme(theme)
-				textSize = design.TextSize(c, design.TextBase)
-				a.newProjectDialog(c)
+				textSize = design.TextSize(design.TextBase)
+				a.newProjectDialog()
 			}, 900, 600)
 			tt.Frame()
 			label := "Project folder: " + rows[0].title

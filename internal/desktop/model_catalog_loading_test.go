@@ -60,9 +60,10 @@ func TestModelMetadataHintsWhileCatalogLoads(t *testing.T) {
 	app.dispatch(contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}})
 	app.openSavedModel(provider.ID, "")
 	app.state.ModelCatalog = contracts.ModelCatalogState{State: contracts.CatalogLoading}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		app.modelMetadataDialog(c)
+		app.modelMetadataDialog()
 	}, 900, 800)
 	if !tt.HasText("Loading model details…") {
 		t.Fatalf("the metadata dialog did not report the loading catalog: %v", tt.Texts())

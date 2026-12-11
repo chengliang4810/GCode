@@ -10,7 +10,7 @@ func TestLoopbackPreviewStaysInConversation(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		a := twoMessages(t)
 		a.link.mirror.state.Messages["s1"][1].Blocks[0].Text = "Open [local page](http://localhost:3000)."
-		tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, 360, 740)
+		tt := ui.NewTester(func() { a.view() }, 360, 740)
 		tt.SetDark(dark)
 		tt.Frame()
 		if err := tt.Click("local page"); err != nil {

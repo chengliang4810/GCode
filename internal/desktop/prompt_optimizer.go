@@ -4,11 +4,12 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strconv"
+
 	"strings"
 	"time"
 
 	"gcode/internal/contracts"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -170,7 +171,7 @@ func (a *App) applyRewrite(s *promptRewrite) {
 	a.cancelRewrite()
 }
 
-func (a *App) optimizeButton(c *ui.Context, p composerSurfaceProps) {
+func (a *App) optimizeButton(p composerSurfaceProps) {
 	if _, ok := a.service.(contracts.PromptAssistanceService); !ok {
 		return
 	}
@@ -181,7 +182,8 @@ func (a *App) optimizeButton(c *ui.Context, p composerSurfaceProps) {
 	if active {
 		label, glyph = "Cancel optimization", "close"
 	}
-	button := iconButton(c.Key(p.keyPrefix+"optimize-prompt"), glyph, tr(c, label)).Disabled(s != nil && !active)
+	// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
+	button := iconButton(glyph, tr(label)).Disabled(s != nil && !active)
 	button.OnClick(func() {
 		if active {
 			a.cancelRewrite()
@@ -190,13 +192,13 @@ func (a *App) optimizeButton(c *ui.Context, p composerSurfaceProps) {
 		}
 	}).
 		ContextMenu(func(menu *ui.Menu) {
-			if menu.Item(tr(c, "Prompt optimization settings")).Chosen() {
+			menu.Item(tr("Prompt optimization settings")).OnClick(func() {
 				a.showOptimizerSettings()
-			}
+			})
 		})
 }
 
-func (a *App) rewriteDialog(c *ui.Context) {
+func (a *App) rewriteDialog() {
 	s := a.rewrite
 	if s == nil || !s.open {
 		return
@@ -205,44 +207,54 @@ func (a *App) rewriteDialog(c *ui.Context) {
 	if s.choosing {
 		title = "Choose an optimization direction"
 	}
-	a.settingsDialogWithFooter(c, "prompt-rewrite-dialog", title, &s.open, 680, func() {
+	a.settingsDialogWithFooter("prompt-rewrite-dialog", title, &s.open, 680, func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if s.choosing {
 			for i, preset := range s.settings.Presets {
-				controlNavButtonNatural(c.Key("preset-"+strconv.Itoa(i)), preset.Name, s.selected == i).FillWidth().Children(func() {
-					ui.Text(c, preset.Name).Wrap()
+				// TODO(mygo 1.0): controlNavButtonNatural no longer takes a context: give the key to the element it makes with .Key
+				controlNavButtonNatural(preset.Name, s.selected == i).Style(style.Width(style.Fill)).Children(func() {
+					ui.Text(preset.Name)
 				}).OnClick(func() { s.selected = i })
 			}
-			ui.Text(c, s.settings.Presets[s.selected].Guidance).FillWidth().Wrap().TextColor(a.palette.Muted)
+			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(s.settings.Presets[s.selected].Guidance).Style(style.Width(style.Fill), style.TextColor(a.palette.Muted))
 			return
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if draft := a.rewriteDraft(s); draft != nil && *draft != s.original {
-			ui.Text(c, tr(c, "Your draft changed. Choose a rewrite to replace it.")).FillWidth().Wrap()
+			ui.Text(tr("Your draft changed. Choose a rewrite to replace it.")).Style(style.Width(style.Fill))
 		}
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for i, item := range s.candidates {
 			label := fmt.Sprintf(a.t("Rewrite %d"), i+1)
-			controlNavButtonNatural(c.Key("rewrite-"+strconv.Itoa(i)), label, s.selected == i).FillWidth().Disabled(!item.done || item.failure != "" || item.text == "").Children(func() {
-				ui.Column(c).FillWidth().Gap(4).Children(func() {
-					ui.Text(c, label)
+			// TODO(mygo 1.0): controlNavButtonNatural no longer takes a context: give the key to the element it makes with .Key
+			controlNavButtonNatural(label, s.selected == i).Style(style.Width(style.Fill)).Disabled(!item.done || item.failure != "" || item.text == "").Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
+					ui.Text(label)
 					if !item.done && item.text == "" {
-						ui.Spinner(c).Label(tr(c, "Generating a rewrite"))
+						ui.Spinner().Label(tr("Generating a rewrite"))
 					}
 					if item.failure != "" {
-						ui.Text(c, item.failure).FillWidth().Wrap()
+						ui.Text(item.failure).Style(style.Width(style.Fill))
 					} else if item.text != "" {
-						ui.Text(c, contracts.DisplayPrompt(item.text)).FillWidth().Wrap()
+						ui.Text(contracts.DisplayPrompt(item.text)).Style(style.Width(style.Fill))
 					}
 				})
 			}).OnClick(func() { s.selected = i })
 		}
 	}, func() {
-		ui.Row(c).FillWidth().Wrap().Gap(8).Children(func() {
-			textButton(c.Key("configure-optimizer"), tr(c, "Settings")).OnClick(a.showOptimizerSettings)
-			ui.Spacer(c).Grow(1)
-			textButton(c.Key("cancel-optimization"), tr(c, "Cancel")).OnClick(a.cancelRewrite)
+		ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8)).Children(func() {
+			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+			textButton(tr("Settings")).OnClick(a.showOptimizerSettings)
+			ui.Spacer().Style(style.Grow(1))
+			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+			textButton(tr("Cancel")).OnClick(a.cancelRewrite)
 			if s.choosing {
-				primaryButton(c.Key("generate-rewrites"), tr(c, "Optimize prompt")).OnClick(func() { a.generateRewrites(s, s.settings.Presets[s.selected].Guidance) })
+				// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
+				primaryButton(tr("Optimize prompt")).OnClick(func() { a.generateRewrites(s, s.settings.Presets[s.selected].Guidance) })
 			} else {
-				primaryButton(c.Key("use-rewrite"), tr(c, "Use this rewrite")).Disabled(s.selected < 0).OnClick(func() { a.applyRewrite(s) })
+				// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
+				primaryButton(tr("Use this rewrite")).Disabled(s.selected < 0).OnClick(func() { a.applyRewrite(s) })
 			}
 		})
 	})

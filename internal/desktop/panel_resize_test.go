@@ -32,10 +32,10 @@ func TestSplitResizeKeepsTheWidthInsideItsLimits(t *testing.T) {
 	var resize splitResize
 	request := float32(500)
 	var width, painted float32
-	tt := ui.NewTester(func(c *ui.Context) {
-		width = resize.observe(c, request, design.SidebarMin, design.SidebarMax, false)
+	tt := ui.NewTester(func() {
+		width = resize.observe(request, design.SidebarMin, design.SidebarMax, false)
 		// The split lays the pane out at the painted size, as the app does.
-		painted = resize.paint(c, width, false)
+		painted = resize.paint(width, false)
 	}, 400, 300)
 	tt.Frame()
 	if width != design.SidebarMax {
@@ -253,8 +253,8 @@ func TestSidebarDragBouncesPastItsMaximum(t *testing.T) {
 func TestSplitResizeBouncesAgainAfterReset(t *testing.T) {
 	var resize splitResize
 	request := float32(500)
-	tt := ui.NewTester(func(c *ui.Context) {
-		resize.observe(c, request, design.SidebarMin, design.SidebarMax, false)
+	tt := ui.NewTester(func() {
+		resize.observe(request, design.SidebarMin, design.SidebarMax, false)
 	}, 400, 300)
 	tt.Frame()
 	first := resize.started
@@ -311,7 +311,8 @@ func TestEscapeRestoresTheWidthsADragStartedFrom(t *testing.T) {
 	a.sidebarWidth = design.SidebarMin
 	a.state.Settings.SidebarWidth = float64(design.SidebarMin)
 	a.setPanel(0, false)
-	if !a.cancelPaneDrag(nil) {
+	// TODO(mygo 1.0): cancelPaneDrag reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+	if !a.cancelPaneDrag() {
 		t.Fatal("a live drag was not restorable")
 	}
 	if got := a.state.Settings.SidebarWidth; got != 240 {
@@ -328,7 +329,8 @@ func TestEscapeWithoutADragLeavesPanesAlone(t *testing.T) {
 	a.state.Settings.SidebarWidth = 240
 	tt := ui.NewTester(a.View, 1320, 880)
 	tt.Frame()
-	if a.cancelPaneDrag(nil) {
+	// TODO(mygo 1.0): cancelPaneDrag reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+	if a.cancelPaneDrag() {
 		t.Fatal("escape claimed a drag that never started")
 	}
 	if got := a.state.Settings.SidebarWidth; got != 240 {
@@ -349,7 +351,8 @@ func TestADragOriginExpiresWithTheFrameThatMovedIt(t *testing.T) {
 	if a.dragOrigin.known {
 		t.Fatal("a finished drag kept its origin")
 	}
-	if a.cancelPaneDrag(nil) {
+	// TODO(mygo 1.0): cancelPaneDrag reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+	if a.cancelPaneDrag() {
 		t.Fatal("escape restored a drag that had already ended")
 	}
 }

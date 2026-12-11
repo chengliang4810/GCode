@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"gcode/internal/design"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -18,7 +19,8 @@ func TestSettingsNavigationLabelsStayInRowsWhenScaled(t *testing.T) {
 				var sections []string
 				var width float32
 				var lineHeight float32
-				tt := ui.NewTester(func(c *ui.Context) {
+				tt := ui.NewTester(func() {
+					c := ui.Current()
 					sections = a.sections()
 					if height == 600 {
 						// These are the rows visible in the real 900×600
@@ -28,10 +30,11 @@ func TestSettingsNavigationLabelsStayInRowsWhenScaled(t *testing.T) {
 					theme := a.palette.UI()
 					theme.FontSize = fontSize
 					c.SetTheme(theme)
-					lineHeight = design.TextSize(c, design.TextBase) * 1.5
+					lineHeight = design.TextSize(design.TextBase) * 1.5
 					width = 255
-					ui.Column(c).Width(width).FillHeight().Children(func() {
-						a.settingsNavigation(c)
+					// TODO(mygo 1.0): .Width(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Column().Style(s.Width(width), s.Height(s.Fill)).Children(func() {
+						a.settingsNavigation()
 					})
 				}, 255, height)
 
@@ -99,9 +102,10 @@ func TestSettingsNavigationMovesAutoMemoryToMemory(t *testing.T) {
 			}
 		}
 		a.section = "Memory"
-		tt := ui.NewTester(func(c *ui.Context) {
+		tt := ui.NewTester(func() {
+			c := ui.Current()
 			c.SetTheme(a.palette.UI())
-			a.settingsView(c)
+			a.settingsView()
 		}, 480, 640)
 		if !tt.HasText("Auto memory") || tt.HasText("Global instructions") {
 			t.Fatal("Memory page did not show only the memory setting")

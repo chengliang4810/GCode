@@ -11,6 +11,7 @@ import (
 	"gcode/internal/design"
 
 	"github.com/egoist/mygo/plugins/loading"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -120,7 +121,7 @@ func TestTranscriptActivityIndicatorFollowsAppearance(t *testing.T) {
 }
 
 // indicatorPaintsIn reports whether anything in r differs from the background.
-func indicatorPaintsIn(tt *ui.Tester, r ui.Rect, background ui.Color) bool {
+func indicatorPaintsIn(tt *ui.Tester, r ui.Rect, background style.Color) bool {
 	frame := tt.Image()
 	for y := int(r.Y); y < int(r.Y+r.H); y++ {
 		for x := int(r.X); x < int(r.X+r.W); x++ {
@@ -137,7 +138,7 @@ func TestAppearanceActivityIndicatorSelectionPersists(t *testing.T) {
 	app, backend := settingsTestApp(t)
 	app.section = "Appearance"
 	app.palette = design.Palette("gcode-dark", true)
-	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(app.palette.UI()); app.settingsView(c) }, 1000, 1400)
+	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.settingsView() }, 1000, 1400)
 	if !tt.HasText("Loading indicator") {
 		t.Fatal("appearance page lost the loading indicator row")
 	}

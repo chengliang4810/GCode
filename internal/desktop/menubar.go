@@ -14,6 +14,7 @@ import (
 	"gcode/internal/i18n"
 	localize "gcode/internal/i18n/view"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -53,6 +54,7 @@ func (a *App) syncMenuBar() {
 	}
 	a.syncMenuBarTitle()
 	if s.Window != nil {
+		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		s.Window.Invalidate()
 	}
 }
@@ -143,16 +145,18 @@ func menuPanelTasks(snapshot contracts.Snapshot, active bool) []contracts.Sessio
 	return tasks
 }
 
-func (a *App) menuPanelView(c *ui.Context) {
-	localize.Set(c, a.state.Settings.General.Language)
+func (a *App) menuPanelView() {
+	c := ui.Current()
+	localize.Set(a.state.Settings.General.Language)
 	c.SetTheme(a.palette.UI())
 	spec := design.MenuPanel()
-	theme := c.Theme()
-	background := theme.Background
+
+	background := style.Palette.Background
+	// TODO(mygo 1.0): c.Vibrancy() returns a ui.Reader[bool] in 1.0: read it with Get in a binding to follow it
 	if c.Vibrancy() {
 		background = design.Glass(a.palette, "frosted", true)
 	}
-	c.Root().Background(ui.Transparent)
+	c.Root().Style(style.Background(style.Transparent))
 	now := time.Now()
 	unread := menuPanelTasks(a.state, false)
 	active := menuPanelTasks(a.state, true)
@@ -164,39 +168,47 @@ func (a *App) menuPanelView(c *ui.Context) {
 		trend[i] = a.appUsage.report.Days[day.Format("2006-01-02")].Tokens
 		total += trend[i]
 	}
-	ui.Column(c.Key("menubar-panel")).Fill().Padding(spec.Padding).Gap(spec.Gap).Background(background).Children(func() {
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "GCode").Bold().FontSize(18)
-			ui.Text(c, a.menuPanelUpdated(c)).Grow(1).TextColor(theme.TextMuted)
-			iconButton(c.Key("menubar-refresh"), "refresh", tr(c, "Refresh")).Disabled(a.appUsage.loading).OnClick(a.refreshAppUsage)
+	// TODO(mygo 1.0): .Padding(spec.Padding) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Gap(spec.Gap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Key("menubar-panel").Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(spec.Padding), style.Gap(spec.Gap), style.Background(background)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+			ui.Text("GCode").Style(style.FontWeight(style.Bold), style.FontSize(18))
+			ui.Text(a.menuPanelUpdated()).Style(style.Grow(1), style.TextColor(style.Palette.TextMuted))
+			// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
+			iconButton("refresh", tr("Refresh")).Disabled(a.appUsage.loading).OnClick(a.refreshAppUsage)
 		})
-		ui.Column(c).FillWidth().Gap(6).Children(func() {
-			ui.Text(c, tr(c, "Your work, at a glance")).FontSize(design.TextSize(c, spec.Heading)).Bold()
-			ui.Text(c, fmt.Sprintf(tr(c, "%d active, %d unread"), len(active), len(unread))).TextColor(theme.TextMuted).FontFeatures("tnum")
+		ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
+			// TODO(mygo 1.0): .FontSize(design.TextSize(spec.Heading)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr("Your work, at a glance")).Style(style.FontSize(design.TextSize(spec.Heading)), style.FontWeight(style.Bold))
+			ui.Textf(tr("%d active, %d unread"), len(active), len(unread)).Style(style.TextColor(style.Palette.TextMuted), style.FontFeatures("tnum"))
 		})
-		ui.Row(c).FillWidth().Gap(4).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
 			for _, tab := range []struct{ key, label string }{{"", "Unread"}, {"active", "In progress"}, {"today", "Usage today"}} {
 				tab := tab
-				controlNavButton(c.Key("menubar-tab-"+tab.key), tr(c, tab.label), a.menuBar.Tab == tab.key).Grow(1).Children(func() { ui.Text(c, tr(c, tab.label)) }).OnClick(func() { a.menuBar.Tab = tab.key })
+				// TODO(mygo 1.0): controlNavButton no longer takes a context: give the key to the element it makes with .Key
+				controlNavButton(tr(tab.label), a.menuBar.Tab == tab.key).Style(style.Grow(1)).Children(func() { ui.Text(tr(tab.label)) }).OnClick(func() { a.menuBar.Tab = tab.key })
 			}
 		})
-		ui.Scroll(c.Key("menubar-content")).Grow(1).FillWidth().MinHeight(0).Gap(8).Children(func() {
+		ui.ScrollView().Key("menubar-content").Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0), style.Gap(8)).Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if a.menuBar.Tab == "today" {
 				if a.appUsage.errorText != "" {
-					ui.Text(c, a.appUsage.errorText).Wrap().TextColor(a.palette.Readable(a.palette.Danger))
+					// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(a.appUsage.errorText).Style(style.TextColor(a.palette.Readable(a.palette.Danger)))
 					return
 				}
 				if a.appUsage.generated.IsZero() {
-					ui.Text(c, tr(c, "Loading usage…")).TextColor(theme.TextMuted)
+					ui.Text(tr("Loading usage…")).Style(style.TextColor(style.Palette.TextMuted))
 					return
 				}
-				ui.Text(c, compactUsage(today.Tokens)).FontSize(design.TextSize(c, spec.Metric)).Bold().FontFeatures("tnum")
-				ui.Text(c, tr(c, "Token today")).TextColor(theme.TextMuted)
-				ui.Text(c, fmt.Sprintf(tr(c, "%d turns, %d tools"), today.Turns, today.Tools)).TextColor(theme.TextMuted).FontFeatures("tnum")
+				// TODO(mygo 1.0): .FontSize(design.TextSize(spec.Metric)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(compactUsage(today.Tokens)).Style(style.FontSize(design.TextSize(spec.Metric)), style.FontWeight(style.Bold), style.FontFeatures("tnum"))
+				ui.Text(tr("Token today")).Style(style.TextColor(style.Palette.TextMuted))
+				ui.Textf(tr("%d turns, %d tools"), today.Turns, today.Tools).Style(style.TextColor(style.Palette.TextMuted), style.FontFeatures("tnum"))
 				for _, model := range appusage.Models([]appusage.Day{today}) {
-					ui.Row(c).FillWidth().Gap(8).Children(func() {
-						ui.Text(c, a.usageModelName(model.ID)).Grow(1).SingleLine()
-						ui.Text(c, compactUsage(model.Tokens)).FontFeatures("tnum")
+					ui.Row().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
+						ui.Text(a.usageModelName(model.ID)).Style(style.Grow(1), style.SingleLine(true))
+						ui.Text(compactUsage(model.Tokens)).Style(style.FontFeatures("tnum"))
 					})
 				}
 				return
@@ -207,14 +219,17 @@ func (a *App) menuPanelView(c *ui.Context) {
 				tasks = active
 				empty = "No tasks in progress"
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if len(tasks) == 0 {
-				ui.Text(c, tr(c, empty)).TextColor(theme.TextMuted).Margin(0, 8).Wrap()
+				ui.Text(tr(empty)).Style(style.TextColor(style.Palette.TextMuted), style.Margin(0, 8))
 			}
+			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for _, value := range tasks {
 				session := value
-				controlTileButton(c.Key("menubar-session-"+session.ID), false).FillWidth().Label(session.Title).OnClick(func() { a.menuPanelNavigate("chat/" + session.ID) }).Children(func() {
-					ui.Column(c).FillWidth().Gap(5).Children(func() {
-						ui.Text(c, session.Title).Bold().SingleLine()
+				// TODO(mygo 1.0): controlTileButton no longer takes a context: give the key to the element it makes with .Key
+				controlTileButton(false).Style(style.Width(style.Fill)).Label(session.Title).OnClick(func() { a.menuPanelNavigate("chat/" + session.ID) }).Children(func() {
+					ui.Column().Style(style.Width(style.Fill), style.Gap(5)).Children(func() {
+						ui.Text(session.Title).Style(style.FontWeight(style.Bold), style.SingleLine(true))
 						// The outcome keeps naming a failure the user has already
 						// seen, which the core settles back to idle.
 						label := "Completed"
@@ -226,47 +241,50 @@ func (a *App) menuPanelView(c *ui.Context) {
 						case session.LastOutcome == "failed":
 							label = "Failed"
 						}
-						ui.Text(c, tr(c, label)).TextColor(theme.TextMuted)
+						ui.Text(tr(label)).Style(style.TextColor(style.Palette.TextMuted))
 					})
 				})
 			}
 		})
-		controlTileButton(c.Key("menubar-usage-summary"), false).FillWidth().Label(tr(c, "Open usage statistics")).OnClick(func() { a.menuPanelNavigate("settings/Usage statistics") }).Children(func() {
-			ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
-				ui.Column(c).Grow(1).Gap(5).Children(func() {
-					ui.Text(c, tr(c, "Last 30 days on this host")).TextColor(theme.TextMuted)
+		// TODO(mygo 1.0): controlTileButton no longer takes a context: give the key to the element it makes with .Key
+		controlTileButton(false).Style(style.Width(style.Fill)).Label(tr("Open usage statistics")).OnClick(func() { a.menuPanelNavigate("settings/Usage statistics") }).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Gap(12), style.Align(style.Center)).Children(func() {
+				ui.Column().Style(style.Grow(1), style.Gap(5)).Children(func() {
+					ui.Text(tr("Last 30 days on this host")).Style(style.TextColor(style.Palette.TextMuted))
 					value := "—"
 					if !a.appUsage.generated.IsZero() && a.appUsage.errorText == "" {
 						value = compactUsage(total)
 					}
-					ui.Text(c, value+" "+tr(c, "Tokens")).Bold().FontFeatures("tnum")
+					ui.Text(value+" "+tr("Tokens")).Style(style.FontWeight(style.Bold), style.FontFeatures("tnum"))
 				})
-				menuUsageTrend(c, trend, theme.Accent)
-				icon(c, "alt-arrow-right", 14)
+				menuUsageTrend(trend, style.Palette.Accent)
+				icon("alt-arrow-right", 14)
 			})
 		})
-		ui.Row(c).FillWidth().Gap(8).Children(func() {
-			buttonWithIcon(c.Key("menubar-open-app"), tr(c, "Open GCode"), "action-play", designsystem.ButtonSecondary).Grow(1).OnClick(func() { a.menuPanelNavigate("") })
-			iconButton(c.Key("menubar-settings"), "settings", tr(c, "Menu bar settings")).OnClick(func() { a.menuPanelNavigate("settings/Usage statistics") })
+		ui.Row().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
+			// TODO(mygo 1.0): buttonWithIcon no longer takes a context: give the key to the element it makes with .Key
+			buttonWithIcon(tr("Open GCode"), "action-play", designsystem.ButtonSecondary).Style(style.Grow(1)).OnClick(func() { a.menuPanelNavigate("") })
+			// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
+			iconButton("settings", tr("Menu bar settings")).OnClick(func() { a.menuPanelNavigate("settings/Usage statistics") })
 		})
 	})
 }
 
-func (a *App) menuPanelUpdated(c *ui.Context) string {
+func (a *App) menuPanelUpdated() string {
 	if a.appUsage.loading {
-		return tr(c, "Refreshing…")
+		return tr("Refreshing…")
 	}
 	if a.appUsage.errorText != "" {
-		return tr(c, "Refresh failed")
+		return tr("Refresh failed")
 	}
 	if a.appUsage.generated.IsZero() {
-		return tr(c, "Not refreshed")
+		return tr("Not refreshed")
 	}
-	return fmt.Sprintf(tr(c, "Updated at %s"), i18n.Date(a.state.Settings.General.Language, a.appUsage.generated.Local(), "15:04"))
+	return fmt.Sprintf(tr("Updated at %s"), i18n.Date(a.state.Settings.General.Language, a.appUsage.generated.Local(), "15:04"))
 }
 
-func menuUsageTrend(c *ui.Context, values [30]int64, color ui.Color) {
-	ui.Box(c.Key("menubar-usage-trend")).Size(80, 32).Label(tr(c, "30-day Token trend")).Draw(func(p *ui.Painter, r ui.Rect) {
+func menuUsageTrend(values [30]int64, color style.Color) {
+	ui.Box().Key("menubar-usage-trend").Style(style.Width(80), style.Height(32)).Label(tr("30-day Token trend")).Draw(func(p *ui.Painter, r ui.Rect) {
 		var peak int64
 		for _, value := range values {
 			peak = max(peak, value)
@@ -319,16 +337,20 @@ func (a *App) refreshMenuBarUsage() {
 	a.refreshAppUsage()
 }
 
-func (a *App) menuBarSettings(c *ui.Context) {
-	a.settingsCard(c, func() {
-		a.settingsRow(c, "Show tasks and usage in menu bar", "Unread results, active tasks and Token usage.", func() {
-			ui.Row(c).Gap(8).Children(func() {
-				iconButton(c.Key("menubar-preview"), "widget", tr(c, "Open menu bar panel")).Disabled(!a.state.Settings.MenuBar).OnClick(a.openMenuPanel)
-				a.controlSwitch(c.Key("menubar-enabled"), &a.state.Settings.MenuBar, tr(c, "Toggle ")+tr(c, "Show tasks and usage in menu bar"), false, func(bool) { a.syncMenuBar(); a.saveSettings() })
+func (a *App) menuBarSettings() {
+	a.settingsCard(func() {
+		a.settingsRow("Show tasks and usage in menu bar", "Unread results, active tasks and Token usage.", func() {
+			ui.Row().Style(style.Gap(8)).Children(func() {
+				// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
+				iconButton("widget", tr("Open menu bar panel")).Disabled(!a.state.Settings.MenuBar).OnClick(a.openMenuPanel)
+				// TODO(mygo 1.0): controlSwitch no longer takes a context: give the key to the element it makes with .Key
+				a.controlSwitch(&a.state.Settings.MenuBar, tr("Toggle ")+tr("Show tasks and usage in menu bar"), false, func(bool) { a.syncMenuBar(); a.saveSettings() })
 			})
 		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.menuBar.Error != "" {
-			ui.Text(c, a.menuBar.Error).Wrap().TextColor(a.palette.Readable(a.palette.Danger))
+			// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(a.menuBar.Error).Style(style.TextColor(a.palette.Readable(a.palette.Danger)))
 		}
 	})
 }

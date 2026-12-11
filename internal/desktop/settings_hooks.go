@@ -12,6 +12,7 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/designsystem"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -44,8 +45,8 @@ func (a *App) editHook(hook *contracts.HookRule) {
 	s.hookInput = string(s.hook.ToolInput)
 }
 
-func (a *App) hookSettings(c *ui.Context) {
-	query := a.capabilityToolbar(c, "Hooks", "Add hook", func() { a.editHook(nil) })
+func (a *App) hookSettings() {
+	query := a.capabilityToolbar("Hooks", "Add hook", func() { a.editHook(nil) })
 	found := 0
 	for _, hook := range a.state.Settings.Hooks {
 		title := hook.Name
@@ -57,7 +58,7 @@ func (a *App) hookSettings(c *ui.Context) {
 		}
 		found++
 		detail := string(hook.Event) + ", " + hook.Type
-		a.resourceRow(c, "hook-"+hook.ID, title, detail, hook.Enabled, func() { a.editHook(&hook) }, func() {
+		a.resourceRow("hook-"+hook.ID, title, detail, hook.Enabled, func() { a.editHook(&hook) }, func() {
 			a.state.Settings.Hooks = contracts.CloneHookRules(a.state.Settings.Hooks)
 			for i := range a.state.Settings.Hooks {
 				if a.state.Settings.Hooks[i].ID == hook.ID {
@@ -69,78 +70,86 @@ func (a *App) hookSettings(c *ui.Context) {
 			a.confirmSettingsRemoval("hook", hook.ID, title)
 		}, nil)
 	}
-	found += a.pluginComponentSettings(c, "hooks", query)
+	found += a.pluginComponentSettings("hooks", query)
 	if found == 0 {
-		ui.Text(c, tr(c, "No hooks")).TextColor(a.palette.Muted)
+		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(tr("No hooks")).Style(style.TextColor(a.palette.Muted))
 	}
-	a.hookSettingsForm(c)
+	a.hookSettingsForm()
 }
 
-func (a *App) hookSettingsForm(c *ui.Context) {
+func (a *App) hookSettingsForm() {
+	c := ui.Current()
 	s := &a.capabilityUI
 	title := "Add hook"
 	if slices.ContainsFunc(a.state.Settings.Hooks, func(hook contracts.HookRule) bool { return hook.ID == s.hook.ID }) {
 		title = "Edit hook"
 	}
-	a.resourceEditor(c, "hook-editor", title, &s.hookOpen, s.pendingHookSave != nil, 760, func() {
-		resourceText(c, "hook-name", "Hook name", &s.hook.Name)
+	a.resourceEditor("hook-editor", title, &s.hookOpen, s.pendingHookSave != nil, 760, func() {
+		resourceText("hook-name", "Hook name", &s.hook.Name)
 		options := make([]settingOption, 0, len(contracts.HookEvents()))
 		for _, candidate := range contracts.HookEvents() {
 			options = append(options, settingOption{string(candidate), string(candidate)})
 		}
 		// Event is copied back by the select's deferred action, not during the
 		// build, because input updates after construction.
+		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 		sel := designsystem.Select(c.Key("hook-event"), &s.hookEvent)
-		sel.Trigger.FillWidth().Label(tr(c, "Hook event")).OnChange(func() { s.hook.Event = contracts.HookEvent(s.hookEvent) }).Children(func() { ui.Text(c, s.hookEvent).Grow(1); icon(c, "alt-arrow-down", 13) })
+		sel.Trigger.FillWidth().Label(tr("Hook event")).OnChange(func() { s.hook.Event = contracts.HookEvent(s.hookEvent) }).Children(func() { ui.Text(s.hookEvent).Style(style.Grow(1)); icon("alt-arrow-down", 13) })
 		sel.Popup(func(panel ui.Element) {
-			designsystem.SelectPopup(c, panel).Children(func() {
+			designsystem.SelectPopup(panel).Children(func() {
+				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				for _, option := range options {
-					designsystem.SelectItem(c, sel.Item(option.value)).Label(tr(c, "Hook event") + " " + option.value).Children(func() { ui.Text(c, option.label) })
+					designsystem.SelectItem(sel.Item(option.value)).Label(tr("Hook event") + " " + option.value).Children(func() { ui.Text(option.label) })
 				}
 			})
 		})
-		resourceText(c, "hook-matcher", "Matcher (regular expression)", &s.hook.Matcher)
-		a.resourceSelect(c, "hook-type", "Execution type", &s.hook.Type, []settingOption{
+		resourceText("hook-matcher", "Matcher (regular expression)", &s.hook.Matcher)
+		a.resourceSelect("hook-type", "Execution type", &s.hook.Type, []settingOption{
 			{"command", "Command"}, {"http", "HTTP"}, {"prompt", "Prompt"}, {"agent", "Agent"}, {"mcp_tool", "MCP tool"},
 		})
+		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch s.hook.Type {
 		case "command":
-			designsystem.Checkbox(c.Key("hook-exec"), &s.hookExec, tr(c, "Execute program directly"))
+			designsystem.Checkbox(c.Key("hook-exec"), &s.hookExec, tr("Execute program directly"))
 			label := "Shell command"
 			if s.hookExec {
 				label = "Executable"
 			}
-			resourceText(c, "hook-command", label, &s.hook.Command)
+			resourceText("hook-command", label, &s.hook.Command)
 			if s.hookExec {
-				resourceText(c, "hook-args", "Arguments (JSON array)", &s.hookArgs)
+				resourceText("hook-args", "Arguments (JSON array)", &s.hookArgs)
 			} else {
-				a.resourceSelect(c, "hook-shell", "Shell", &s.hook.Shell, []settingOption{{"", "Default"}, {"bash", "Bash"}, {"powershell", "PowerShell"}})
+				a.resourceSelect("hook-shell", "Shell", &s.hook.Shell, []settingOption{{"", "Default"}, {"bash", "Bash"}, {"powershell", "PowerShell"}})
 			}
-			designsystem.Checkbox(c.Key("hook-async"), &s.hook.Async, tr(c, "Run asynchronously"))
-			designsystem.Checkbox(c.Key("hook-async-rewake"), &s.hook.AsyncRewake, tr(c, "Wake agent after asynchronous hook"))
-			ui.Text(c, tr(c, "Hooks execute local commands with your user permissions.")).FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Muted)
+			designsystem.Checkbox(c.Key("hook-async"), &s.hook.Async, tr("Run asynchronously"))
+			designsystem.Checkbox(c.Key("hook-async-rewake"), &s.hook.AsyncRewake, tr("Wake agent after asynchronous hook"))
+			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr("Hooks execute local commands with your user permissions.")).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(a.palette.Muted))
 		case "http":
-			resourceText(c, "hook-url", "Hook URL", &s.hook.URL)
-			resourceText(c, "hook-headers", "Headers (JSON object)", &s.hookHeaders)
-			resourceText(c, "hook-allowed-env", "Allowed environment variables (JSON array)", &s.hookAllowedEnv)
+			resourceText("hook-url", "Hook URL", &s.hook.URL)
+			resourceText("hook-headers", "Headers (JSON object)", &s.hookHeaders)
+			resourceText("hook-allowed-env", "Allowed environment variables (JSON array)", &s.hookAllowedEnv)
 		case "prompt", "agent":
-			designsystem.TextArea(c.Key("hook-prompt"), &s.hook.Prompt).FillWidth().Height(120).Label(tr(c, "Hook prompt"))
-			resourceText(c, "hook-model", "Model alias", &s.hook.Model)
-			designsystem.Checkbox(c.Key("hook-continue-block"), &s.hook.ContinueOnBlock, tr(c, "Continue after block"))
+			designsystem.TextArea(c.Key("hook-prompt"), &s.hook.Prompt).FillWidth().Height(120).Label(tr("Hook prompt"))
+			resourceText("hook-model", "Model alias", &s.hook.Model)
+			designsystem.Checkbox(c.Key("hook-continue-block"), &s.hook.ContinueOnBlock, tr("Continue after block"))
 		case "mcp_tool":
-			resourceText(c, "hook-mcp-server", "MCP server", &s.hook.MCPServer)
-			resourceText(c, "hook-mcp-tool", "MCP tool name", &s.hook.ToolName)
-			designsystem.TextArea(c.Key("hook-mcp-input"), &s.hookInput).FillWidth().Height(100).Label(tr(c, "MCP input (JSON)"))
+			resourceText("hook-mcp-server", "MCP server", &s.hook.MCPServer)
+			resourceText("hook-mcp-tool", "MCP tool name", &s.hook.ToolName)
+			designsystem.TextArea(c.Key("hook-mcp-input"), &s.hookInput).FillWidth().Height(100).Label(tr("MCP input (JSON)"))
 		}
-		resourceText(c, "hook-timeout", "Timeout seconds (0 = default)", &s.hookTimeout)
-		resourceText(c, "hook-status", "Status message", &s.hook.StatusMessage)
-		resourceText(c, "hook-condition", "Condition", &s.hook.If)
-		a.resourceSelect(c, "hook-on-failure", "On failure", &s.hook.OnFailure, []settingOption{{"", "Default"}, {"continue", "Continue"}, {"block", "Block"}})
+		resourceText("hook-timeout", "Timeout seconds (0 = default)", &s.hookTimeout)
+		resourceText("hook-status", "Status message", &s.hook.StatusMessage)
+		resourceText("hook-condition", "Condition", &s.hook.If)
+		a.resourceSelect("hook-on-failure", "On failure", &s.hook.OnFailure, []settingOption{{"", "Default"}, {"continue", "Continue"}, {"block", "Block"}})
 		if s.hook.Source == "skill" {
-			designsystem.Checkbox(c.Key("hook-once"), &s.hook.Once, tr(c, "Run once"))
+			designsystem.Checkbox(c.Key("hook-once"), &s.hook.Once, tr("Run once"))
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if !contracts.HookTypeSupported(s.hook.Event, s.hook.Type) {
-			ui.Text(c, tr(c, "This event does not support the selected hook type; execution will skip it.")).TextColor(a.palette.Readable(a.palette.Warning))
+			// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Warning)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr("This event does not support the selected hook type; execution will skip it.")).Style(style.TextColor(a.palette.Readable(a.palette.Warning)))
 		}
 	}, func() {
 		hook, err := a.hookDraft()

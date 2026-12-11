@@ -11,6 +11,7 @@ import (
 	"gcode/internal/design"
 	"gcode/internal/model"
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -27,9 +28,10 @@ func TestModelSettingsDragReordersProvidersAndModels(t *testing.T) {
 				}})
 			}
 			app.modelsUI.selected = "a"
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(app.palette.UI())
-				ui.Column(c).Fill().Padding(16).Children(func() { app.customProviderSettings(c) })
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16)).Children(func() { app.customProviderSettings() })
 			}, 1180, 980)
 			assertOrder := func(providers, models []string) {
 				t.Helper()
@@ -109,9 +111,10 @@ func TestModelSettingsReorderQueuePreservesDraftAndReportsFailure(t *testing.T) 
 		Provider: model.Provider{ID: "a", Name: "Provider", Protocol: model.Chat,
 			Models: []model.Model{{ID: "first"}, {ID: "second"}}},
 	}})
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		ui.Column(c).Fill().Children(func() { app.customProviderSettings(c) })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { app.customProviderSettings() })
 	}, 1180, 980)
 	// Retain a focused, unsubmitted credential while the reorder is in flight.
 	if err := tt.Click("API key"); err != nil {

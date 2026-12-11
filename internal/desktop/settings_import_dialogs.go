@@ -10,6 +10,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/designsystem"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -145,25 +146,29 @@ func (a *App) settingsImportCommandFinished(command contracts.Command, err error
 	a.settingsImport = settingsImportState{}
 }
 
-func (a *App) settingsImportDialog(c *ui.Context) {
+func (a *App) settingsImportDialog() {
+	c := ui.Current()
 	s := &a.settingsImport
 	title := "Import command"
 	if s.kind == "mcp" {
 		title = "Import MCP server"
 	}
-	a.settingsDialog(c, "settings-resource-import", title, &s.open, 680, func() {
-		ui.Column(c.Key("settings-import-fields")).FillWidth().Gap(12).Children(func() {
+	a.settingsDialog("settings-resource-import", title, &s.open, 680, func() {
+		ui.Column().Key("settings-import-fields").Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
+			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			designsystem.TextArea(c.Key("settings-import-json"), &s.json).
-				FillWidth().Height(320).Label(tr(c, "Configuration JSON")).
+				FillWidth().Height(320).Label(tr("Configuration JSON")).
 				Disabled(s.pendingID != "")
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if s.errorText != "" {
-				ui.Text(c, s.errorText).TextColor(a.palette.Readable(a.palette.Danger))
+				// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(s.errorText).Style(style.TextColor(a.palette.Readable(a.palette.Danger)))
 			}
-			ui.Row(c.Key("settings-import-actions")).FillWidth().Justify(ui.End).Gap(8).Children(func() {
-				textButton(c, tr(c, "Cancel")).OnClick(func() {
+			ui.Row().Key("settings-import-actions").Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8)).Children(func() {
+				textButton(tr("Cancel")).OnClick(func() {
 					a.settingsImport = settingsImportState{}
 				})
-				primaryButton(c, tr(c, "Import")).
+				primaryButton(tr("Import")).
 					Disabled(s.pendingID != "").OnClick(a.saveSettingsImport)
 			})
 		})

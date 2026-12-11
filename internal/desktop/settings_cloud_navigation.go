@@ -6,6 +6,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -86,7 +87,8 @@ func (a *App) runCloudSettingsCommand(kind string) {
 	}
 	if a.win == nil {
 		snapshot, err := cloudSettingsRequest(ctx, service, command, sessionScope...)
-		finish(snapshot, err)
+		// TODO(mygo 1.0): finish reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+		finish(err)
 		return
 	}
 	win := a.win
@@ -96,7 +98,10 @@ func (a *App) runCloudSettingsCommand(kind string) {
 			cancel()
 			return
 		}
-		win.Update(func() { finish(snapshot, err) })
+		win.Update(func() {
+			// TODO(mygo 1.0): finish reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+			finish(err)
+		})
 	}()
 }
 
@@ -124,9 +129,10 @@ func cloudSettingsRequest(ctx context.Context, service contracts.Service, comman
 	return service.Snapshot(ctx, sessionIDs...)
 }
 
-func (a *App) cloudSettingsError(c *ui.Context, message, kind string) {
-	ui.Row(c).FillWidth().Padding(12, 16).Gap(10).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, tr(c, message)).Grow(1).FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Readable(a.palette.Danger))
-		textButton(c, tr(c, "Retry")).Disabled(a.cloudPage.busy != "").OnClick(func() { a.runCloudSettingsCommand(kind) })
+func (a *App) cloudSettingsError(message, kind string) {
+	ui.Row().Style(s.Width(s.Fill), s.Padding(12, 16), s.Gap(10), s.Align(s.Center)).Children(func() {
+		// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(tr(message)).Style(s.Grow(1), s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Readable(a.palette.Danger)))
+		textButton(tr("Retry")).Disabled(a.cloudPage.busy != "").OnClick(func() { a.runCloudSettingsCommand(kind) })
 	})
 }

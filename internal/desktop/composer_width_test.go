@@ -20,10 +20,10 @@ func TestComposerWidthFollowsConversationSetting(t *testing.T) {
 				a.expanded["session-info-user"] = true
 				a.expanded["session-info"] = false
 				var surface, viewport ui.Rect
-				tt := ui.NewTester(func(c *ui.Context) {
-					a.View(c)
-					surface = a.composerSurface.Bounds(c)
-					viewport = a.conversationViewport.Bounds(c)
+				tt := ui.NewTester(func() {
+					a.View()
+					surface = a.composerSurface.Bounds()
+					viewport = a.conversationViewport.Bounds()
 				}, windowWidth, 880)
 				for _, width := range []float64{560, 1200, 736, 560} {
 					a.state.Settings.Appearance.TranscriptWidth = width

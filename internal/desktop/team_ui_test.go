@@ -45,9 +45,10 @@ func TestTeamTranscriptCard(t *testing.T) {
 		Status: "paused", Members: []contracts.TeamMember{{ID: "member-1", Name: "Researcher", Role: "research", Status: "running"}},
 	}}
 	a.state.TeamRuns = append(a.state.TeamRuns, contracts.TeamRun{ID: "team-2", SessionID: a.sessionID, MessageID: message.ID, Name: "QA team", Status: "active"})
-	card := ui.NewTester(func(c *ui.Context) {
+	card := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.palette.UI())
-		a.teamTranscriptCard(c, message)
+		a.teamTranscriptCard(message)
 	}, 720, 300)
 	card.Frame()
 	for _, text := range []string{"Release team", "QA team", "Ship the release", "Continue team", "Team chat"} {
@@ -139,9 +140,10 @@ func TestTeamChatComposerAndTabsAtSidebarWidth(t *testing.T) {
 		}
 		a.state.TeamRuns = []contracts.TeamRun{run}
 		const width, height = 360, 540
-		view := ui.NewTester(func(c *ui.Context) {
+		view := ui.NewTester(func() {
+			c := ui.Current()
 			c.SetTheme(a.palette.UI())
-			a.teamWorkspaceView(c, run.ID)
+			a.teamWorkspaceView(run.ID)
 		}, width, height)
 		view.Frame()
 		input, ok := view.Find("Write a message")

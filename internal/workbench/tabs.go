@@ -8,6 +8,7 @@ import (
 	"gcode/internal/assets"
 	"gcode/internal/design"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -22,7 +23,8 @@ const (
 	tabCloseSlot float32 = 18
 )
 
-func (s *State) syncAppearance(c *ui.Context) {
+func (s *State) syncAppearance() {
+	c := ui.Current()
 	s.systemDark = c.Theme().Dark
 	for _, terminal := range s.terminals {
 		s.configureTerminal(terminal)
@@ -34,7 +36,8 @@ func (s *State) syncAppearance(c *ui.Context) {
 // background, or an explicit preference, and otherwise the desktop's own
 // setting. The workspace reads the settings it is given rather than importing
 // the desktop package.
-func (s *State) reduceMotion(c *ui.Context) bool {
+func (s *State) reduceMotion() bool {
+	c := ui.Current()
 	appearance := s.snapshot.Settings.Appearance
 	if appearance.ReduceMotion {
 		return true
@@ -54,21 +57,23 @@ func (s *State) reduceMotion(c *ui.Context) bool {
 
 // TabStrip uses the official TabsBase focus and keyboard model inside a native
 // horizontal scroller. File chips grow to fit their title up to a width limit.
-func (s *State) TabStrip(c *ui.Context, expanded bool) {
+func (s *State) TabStrip(expanded bool) {
 	// Consume only the request this pass can render. A synchronous menu
 	// choice below may select a new tab after the chips were already built;
 	// that request belongs to the next build pass.
+	c := ui.Current()
 	reveal := s.revealTab
 	s.revealTab = false
-	s.syncAppearance(c)
+	s.syncAppearance()
 	p := s.palette()
-	reduceMotion := s.reduceMotion(c)
-	fontSize := design.TextSize(c, design.TextBase)
-	tips := s.tabTooltip.begin(c, s.scopeID, len(s.tabs))
+	reduceMotion := s.reduceMotion()
+	fontSize := design.TextSize(design.TextBase)
+	tips := s.tabTooltip.begin(s.scopeID, len(s.tabs))
 	// shell/tabs.rs supplies one 4px top inset over the transparent titlebar;
 	// its fixed expand button follows the scrolling chips and add-tab button.
-	ui.Row(c.Key("workspace-tabs:"+s.scopeID)).Label(tr(c, "Workspace tabs")).FillWidth().Height(38).Shrink(0).Gap(4).Padding(4, 4, 0, 8).AlignItems(ui.Center).Clip().Children(func() {
-		scroller := ui.ScrollHorizontal(c).Label(tr(c, "Scroll workspace tabs")).Grow(1).MinWidth(0).FillHeight().Gap(4).TrackScroll(&s.tabScroll).Scrollbars(false)
+	ui.Row().Key("workspace-tabs:"+s.scopeID).Label(tr("Workspace tabs")).Style(style.Width(style.Fill), style.Height(38), style.NoShrink(true), style.Gap(4), style.Padding(4, 4, 0, 8), style.Align(style.Center), style.Overflow(style.Clip)).Children(func() {
+		scroller := ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Gap(4)).Label(tr("Scroll workspace tabs")).TrackScroll(&s.tabScroll).Scrollbars(false)
+		// TODO(mygo 1.0): c.Vibrancy() returns a ui.Reader[bool] in 1.0: read it with Get in a binding to follow it
 		if design.Glass(p, s.snapshot.Settings.Appearance.Surface, c.Vibrancy()).A == 255 {
 			// TrackScroll commits these plain values during layout. Read them
 			// at paint time so a MaxX-only change cannot leave a stale fade
@@ -80,30 +85,45 @@ func (s *State) TabStrip(c *ui.Context, expanded bool) {
 			})
 		}
 		scroller.Children(func() {
-			parts := ui.TabsBase(c, &s.active, len(s.tabs))
+			// TODO(mygo 1.0): ui.TabsBase takes a signal in 1.0, not a pointer: keep s.active in a *ui.Signal and pass it
+			parts := ui.TabsBase(&s.active)
 			var moveFrom, moveTo tabDrag
 			move := false
+			// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
 			parts.List.Gap(4).Children(func() {
+				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				for i, tab := range s.tabs {
 					title := s.tabTitle(tab)
+					// TODO(mygo 1.0): a ui.Span has no Lang in 1.0: set Lang on the RichText, which its runs take
+					// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
 					textWidth, _ := c.MeasureText(0, ui.Span{
-						Text: title, Size: fontSize, Features: design.ReferenceFontFeatures(), Lang: c.Locale(),
+						Text: title, Lang: c.Locale(), Style: style.Of(style.FontSize(fontSize), style.FontFeatures(design.ReferenceFontFeatures())),
 					})
 					const chromeWidth = 2*tabPadding + 2*tabGap + tabIconSlot + tabCloseSlot
 					width := min(maxTabWidth, max(minTabWidth, float32(math.Ceil(float64(textWidth)))+chromeWidth))
 					// Keep close beside the semantic tab: MyGo treats tabs as
 					// accessibility leaves and would hide a nested button.
-					slot := ui.Box(c.Key("workspace-tab-slot:"+tab.kind+":"+tab.id)).Size(width, 24).Shrink(0)
+					// TODO(mygo 1.0): .Size(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					slot := ui.Box().Key("workspace-tab-slot:"+tab.kind+":"+tab.id).Style(style.Width(width), style.Height(24), style.NoShrink(true))
 					slot.Children(func() {
+						// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 						c.Key(tab.kind + ":" + tab.id)
 						detail := s.tabDetail(tab)
-						chip := parts.Tab(i).Label(title).Description(detail).Width(width).Height(24).Padding(0, tabPadding).Gap(tabGap).Radius(6).Drag(tabDrag{tab.kind, tab.id}).OnClick(func() { s.selectTab(i) })
+						// TODO(mygo 1.0): .Tab() takes no index in 1.0: the first call makes tab 0, the next tab 1, so call it in their order (it was i)
+						// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+						// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
+						// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+						// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
+						// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
+						chip := parts.Tab().Label(title).Description(detail).Width(width).Height(24).Padding(0, tabPadding).Gap(tabGap).Radius(6).Drag(tabDrag{tab.kind, tab.id}).OnClick(func() { s.selectTab(i) })
 						s.tabObserver.bind("chip", tab.id, chip)
 						if detail == title && textWidth <= width-chromeWidth {
 							detail = ""
 						}
-						s.tabTooltip.observe(c, &tips, i, false, detail, chip, slot.Hovered())
+						// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
+						s.tabTooltip.observe(&tips, i, false, detail, chip, slot.Hovered())
 						selected := i == s.active
+						// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 						if selected || slot.Hovered() {
 							dark := p.Dark
 							chip.Draw(func(painter *ui.Painter, r ui.Rect) {
@@ -113,28 +133,32 @@ func (s *State) TabStrip(c *ui.Context, expanded bool) {
 						if selected && reveal {
 							chip.ScrollIntoView()
 						}
+						// TODO(mygo 1.0): ui.Drop is gone: use el.OnDrop(func(v T, at ui.Point) { … })
 						if dragged, ok := ui.Drop[tabDrag](chip); ok {
 							moveFrom, moveTo, move = dragged, tabDrag{tab.kind, tab.id}, true
 						}
 						chip.ContextMenu(func(menu *ui.Menu) {
-							if menu.Item(tr(c, "Close tab")).Chosen() {
+							menu.Item(tr("Close tab")).OnClick(func() {
 								s.closeTab(i)
-							}
-							if menu.Item(tr(c, "Close other tabs")).Disabled(len(s.tabs) < 2).Chosen() {
+							})
+							menu.Item(tr("Close other tabs")).Disabled(len(s.tabs) < 2).OnClick(func() {
 								s.closeOtherTabs(tab)
-							}
+							})
 						})
 						chip.Children(func() {
-							ui.Box(c).Size(tabIconSlot, tabIconSlot).Shrink(0).Center().Children(func() {
+							ui.Box().Style(style.Width(tabIconSlot), style.Height(tabIconSlot), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 								if tab.kind == "file" && s.documents[tab.id] != nil {
-									icon := ui.Image(c, sourceFileIcon(s.documents[tab.id].file, false, p.Dark)).Size(14, 14)
+									icon := ui.Image(sourceFileIcon(s.documents[tab.id].file, false, p.Dark)).Style(style.Width(14), style.Height(14))
 									if !selected {
-										icon.Opacity(.78)
+										// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+										icon.Style(ui.LiveOpacity(.78))
 									}
 								} else {
-									icon := ui.Icon(c, assets.Icon(tabIcon(tab.kind))).Size(12, 12).TextColor(p.Muted)
+									// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+									icon := ui.Icon(assets.Icon(tabIcon(tab.kind))).Style(style.Width(12), style.Height(12), style.TextColor(p.Muted))
 									if !selected {
-										icon.Opacity(.7)
+										// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+										icon.Style(ui.LiveOpacity(.7))
 									}
 								}
 							})
@@ -142,16 +166,21 @@ func (s *State) TabStrip(c *ui.Context, expanded bool) {
 							if selected {
 								color = p.Text
 							}
-							ui.Text(c, title).SingleLine().Grow(1).MinWidth(0).FontSize(fontSize).TextColor(color).TruncateMiddle()
-							ui.Box(c).Width(tabCloseSlot).Shrink(0)
+							// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Text(title).Style(style.SingleLine(true), style.Grow(1), style.MinWidth(0), style.FontSize(fontSize), style.TextColor(color)).TruncateMiddle()
+							ui.Box().Style(style.Width(tabCloseSlot), style.NoShrink(true))
 						})
-						close := ui.ButtonBase(c.Key("workspace-close:"+tab.kind+":"+tab.id)).Label(tr(c, "Close tab ")+title).Description(tr(c, "Close tab")).Absolute().Right(tabPadding).Top(3).Size(tabCloseSlot, tabCloseSlot).Radius(4).OnClick(func() { s.closeTab(i) })
-						s.tabTooltip.observe(c, &tips, i, true, tr(c, "Close tab"), close, close.Hovered())
+						close := ui.ButtonBase().Key("workspace-close:"+tab.kind+":"+tab.id).Label(tr("Close tab ")+title).Description(tr("Close tab")).Style(style.Position(style.Absolute), style.Right(tabPadding), style.Top(3), style.Width(tabCloseSlot), style.Height(tabCloseSlot), style.Radius(4)).OnClick(func() { s.closeTab(i) })
+						// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
+						s.tabTooltip.observe(&tips, i, true, tr("Close tab"), close, close.Hovered())
 						close.Children(func() {
+							// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 							if chip.Hovered() || close.Hovered() || close.FocusVisible() {
-								ui.Icon(c, assets.Icon("close")).Size(12, 12).TextColor(p.Muted)
+								// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+								ui.Icon(assets.Icon("close")).Style(style.Width(12), style.Height(12), style.TextColor(p.Muted))
 							} else if d := s.documents[tab.id]; tab.kind == "file" && d != nil && d.editor.Buffer.Modified() {
-								ui.Box(c).Size(6, 6).Radius(3).Background(p.Muted)
+								// TODO(mygo 1.0): .Background(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+								ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(p.Muted))
 							}
 						})
 					})
@@ -160,25 +189,25 @@ func (s *State) TabStrip(c *ui.Context, expanded bool) {
 			// Keep the menu button outside the TabsBase focus group, while
 			// including it in the same scrolling content as the chips.
 			if len(s.tabs) > 0 {
-				plus := tabStripButton(c, "add-surface", "New surface", "New tab", "plus", 24, 13, p, reduceMotion)
+				plus := tabStripButton("add-surface", "New surface", "New tab", "plus", 24, 13, p, reduceMotion)
 				s.tabObserver.bind("plus", "", plus)
 				plus.Menu(func(menu *ui.Menu) {
 					if s.OnNewSideChat != nil && s.scopeID != "" {
-						if menu.Item(tr(c, "Side chat")).Disabled(!s.canNewSideChat()).Chosen() {
+						menu.Item(tr("Side chat")).Disabled(!s.canNewSideChat()).OnClick(func() {
 							s.OpenSurface("sidechat")
-						}
+						})
 					}
 					for _, item := range []struct{ kind, title string }{{"files", "Files"}, {"browser", "Browser"}, {"terminal", "Terminal"}, {"changes", "Changes"}, {"history", "History"}} {
 						if (item.kind == "changes" || item.kind == "history") && !s.hasGit() {
 							continue
 						}
-						if menu.Item(tr(c, item.title)).Chosen() {
+						menu.Item(tr(item.title)).OnClick(func() {
 							if item.kind == "terminal" {
 								s.NewTerminal()
 							} else {
 								s.OpenSurface(item.kind)
 							}
-						}
+						})
 					}
 				})
 			}
@@ -192,15 +221,15 @@ func (s *State) TabStrip(c *ui.Context, expanded bool) {
 			if expanded {
 				icon, label = "collapse-arrows", "Collapse workspace"
 			}
-			expand := tabStripButton(c, "expand-workspace", label, label, icon, 28, 16, p, reduceMotion).OnClick(s.OnToggleExpand)
+			expand := tabStripButton("expand-workspace", label, label, icon, 28, 16, p, reduceMotion).OnClick(s.OnToggleExpand)
 			s.tabObserver.bind("expand", "", expand)
 		}
 	})
-	s.renderTabTooltip(c, tips)
+	s.renderTabTooltip(tips)
 }
 
 // Opaque strips use shell-color ramps; glass requires a subtree alpha mask.
-func paintTabStripFades(painter *ui.Painter, r ui.Rect, background ui.Color, left, right bool) {
+func paintTabStripFades(painter *ui.Painter, r ui.Rect, background style.Color, left, right bool) {
 	const band float32 = 36
 	painter.Clip(r, 0, func() {
 		if left {
@@ -212,24 +241,33 @@ func paintTabStripFades(painter *ui.Painter, r ui.Rect, background ui.Color, lef
 	})
 }
 
-func tabStripButton(c *ui.Context, key, label, tooltip, icon string, size, glyphSize float32, p design.Tokens, reduceMotion bool) ui.Element {
+func tabStripButton(key, label, tooltip, icon string, size, glyphSize float32, p design.Tokens, reduceMotion bool) ui.Element {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	c.Key(key)
-	button := ui.ButtonBase(c).Label(tr(c, label)).Tooltip(tr(c, tooltip)).Size(size, size).Shrink(0).Radius(6).Center()
+	button := ui.ButtonBase().Label(tr(label)).Tooltip(tr(tooltip)).Style(style.Width(size), style.Height(size), style.NoShrink(true), style.Radius(6), style.Align(style.Center), style.Justify(style.Center))
 	alpha := float32(0)
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if button.Hovered() {
 		alpha = .11
 	}
 	// Button hover keeps its existing byte-color animation path.
-	wash := ui.RGBA(26, 26, 26, alpha)
+	wash := style.RGBA(26, 26, 26, alpha)
 	if p.Dark {
-		wash = ui.RGBA(235, 235, 235, alpha)
+		wash = style.RGBA(235, 235, 235, alpha)
 	}
 	if reduceMotion {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		button.Background(wash)
 	} else {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): animations keyed on an element are gone: ui.AnimateColorTo(func() style.Color { … }, a) or ui.NewAnimatedColor, made once (see docs/ui/migration.md#animation)
 		button.Background(button.AnimateColor("hover", wash, ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.CubicBezier(.4, 0, .2, 1)}))
 	}
-	button.Children(func() { ui.Icon(c, assets.Icon(icon)).Size(glyphSize, glyphSize).TextColor(p.Muted) })
+	button.Children(func() {
+		// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Icon(assets.Icon(icon)).Style(style.Width(glyphSize), style.Height(glyphSize), style.TextColor(p.Muted))
+	})
 	return button
 }
 

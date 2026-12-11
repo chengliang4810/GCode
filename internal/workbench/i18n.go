@@ -3,13 +3,13 @@ package workbench
 import (
 	"gcode/internal/i18n"
 	localize "gcode/internal/i18n/view"
-	"github.com/egoist/mygo/ui"
+
 	"time"
 )
 
-func tr(c *ui.Context, message string) string { return localize.T(c, message) }
+func tr(message string) string { return localize.T(message) }
 
-func date(c *ui.Context, at time.Time, layout string) string { return localize.Date(c, at, layout) }
+func date(at time.Time, layout string) string { return localize.Date(at, layout) }
 
 func (s *State) t(message string) string {
 	return i18n.In(s.snapshot.Settings.General.Language, message)

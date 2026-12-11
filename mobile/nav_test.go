@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"gcode/internal/contracts"
@@ -58,7 +59,8 @@ func TestTheBottomNavigationSitsUnderEveryDestination(t *testing.T) {
 			a.language = i18n.English
 			a.screen = tc.screen
 			tt := build(t, a) // 420x860
-			k := phoneTokens(ui.LightTheme())
+			// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+			k := phoneTokens()
 			const width, height = 420, 860
 
 			labels := []string{a.t("Conversations"), a.t("Files"), a.t("My settings")}
@@ -92,8 +94,9 @@ func TestTheBottomNavigationSitsUnderEveryDestination(t *testing.T) {
 func TestBottomNavigationCanBeOperatedWithKeyboard(t *testing.T) {
 	selected := tabConversations
 	items := []navItem{{Key: "conversations", Label: "Conversations"}, {Key: "files", Label: "Files"}, {Key: "settings", Label: "My settings"}}
-	tt := ui.NewTester(func(c *ui.Context) {
-		bottomNav(c, phoneTokens(c.Theme()), items, selected, func(i int) { selected = i })
+	tt := ui.NewTester(func() {
+		// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+		bottomNav(phoneTokens(), items, selected, func(i int) { selected = i })
 	}, 360, 100)
 	tt.Key(0, ui.KeyTab)
 	if first := navTab(t, tt, "Conversations"); !first.Focusable || !first.Focused {
@@ -124,7 +127,7 @@ func TestTheNavigationOpensItsDestination(t *testing.T) {
 	a.open("s1")
 	position := a.conversationNavigation("s1")
 	position.draft = "unfinished"
-	tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, 800, 860)
+	tt := ui.NewTester(func() { a.view() }, 800, 860)
 	tt.Frame()
 	tt.Scroll(480, 300, 0, 190)
 	first, last := position.historyList.Visible()
@@ -200,7 +203,7 @@ func TestTranscriptKeepsItsOffsetWhileScopedHistoryLoads(t *testing.T) {
 	messages := syntheticMirror(40).state.Messages["gate"]
 	messages[10].Blocks[0].Text = "Saved history anchor"
 	a.link.mirror.state.Messages = map[string][]contracts.Message{"s1": messages}
-	position.historyList.ScrollTo(10, ui.Start)
+	position.historyList.ScrollTo(10, s.Start)
 	tt := build(t, a)
 	before := historyTextY(t, tt, "Saved history anchor")
 	a.link.historyReceived = ""

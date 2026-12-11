@@ -11,13 +11,15 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/model"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func providerImportExportTester(app *App) *ui.Tester {
-	return ui.NewTester(func(c *ui.Context) {
+	return ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		ui.Column(c).Fill().Padding(16).Gap(12).Children(func() { app.customProviderSettings(c) })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16), s.Gap(12)).Children(func() { app.customProviderSettings() })
 	}, 1100, 900)
 }
 
@@ -247,9 +249,10 @@ func TestProviderImportExportDialogsFitEveryThemeAndWidth(t *testing.T) {
 			}
 			app.palette = design.Palette(theme, dark)
 			app.providerImport, app.providerExport = providerImportState{}, providerExportState{}
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(app.palette.UI())
-				ui.Column(c).Fill().Padding(16).Gap(12).Children(func() { app.customProviderSettings(c) })
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16), s.Gap(12)).Children(func() { app.customProviderSettings() })
 			}, width, 800)
 			if err := tt.Click(app.t("Import provider")); err != nil {
 				t.Fatal(err)

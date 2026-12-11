@@ -20,8 +20,8 @@ func TestGoalWaitingDetailsUseTheHostProjection(t *testing.T) {
 	goal := &contracts.SessionGoal{ID: "go-1", Objective: "完成宿主检查", Status: contracts.GoalActive,
 		Phase: contracts.GoalWaiting, Wait: &contracts.GoalWait{Kind: contracts.GoalWaitRetry, RetryAt: &retry},
 		LastProgressAt: &recent, LastProgress: "写入检查记录", Reason: "HTTP 504", NextAction: "核对记录"}
-	tt := ui.NewTesterWith(func(c *ui.Context) {
-		a.composerProgress(c, a.phoneTokens(c), conversationStatus{Goal: goal})
+	tt := ui.NewTesterWith(func() {
+		a.composerProgress(a.phoneTokens(), conversationStatus{Goal: goal})
 	}, 320, 700, ui.TesterOptions{Preferences: ui.Preferences{TextScale: 1.5}})
 	if err := tt.Click("等待自动重试: 完成宿主检查"); err != nil {
 		t.Fatal(err)

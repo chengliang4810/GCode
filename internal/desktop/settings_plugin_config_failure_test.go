@@ -68,11 +68,12 @@ func capturePluginConfigurationEvidence(t *testing.T, app *App) {
 	if err := os.MkdirAll(directory, 0755); err != nil {
 		t.Fatal(err)
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme := app.palette.UI()
 		theme.FontSize = 20
 		c.SetTheme(theme)
-		app.settingsView(c)
+		app.settingsView()
 	}, 900, 600)
 	imageFile, err := os.Create(filepath.Join(directory, "plugin-config-failure-fixed-current-900x600-font20.png"))
 	if err != nil {

@@ -11,6 +11,7 @@ import (
 	"gcode/internal/designsystem"
 	"gcode/internal/model"
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -52,7 +53,8 @@ func draftRuntimeModel(m model.Model) runtimeModelDraft {
 	return runtimeModelDraft{key: rand.Text(), model: m, context: strconv.Itoa(m.ContextWindow), output: strconv.Itoa(m.MaxOutput)}
 }
 
-func (a *App) dataDirectorySettings(c *ui.Context) {
+func (a *App) dataDirectorySettings() {
+	c := ui.Current()
 	info := a.state.Runtime
 	if info == nil {
 		return
@@ -66,21 +68,23 @@ func (a *App) dataDirectorySettings(c *ui.Context) {
 	if state.directorySource != source {
 		state.directorySource, state.directory = source, activeDirectory
 	}
-	a.settingsCard(c, func() {
+	a.settingsCard(func() {
 		current := ""
 		if info.PendingDirectory != "" {
 			current = info.DataDirectory
 		}
-		a.settingsRow(c, "Data directory", current, func() {})
-		ui.Column(c).Padding(0, 16, 12, 16).Gap(8).Children(func() {
-			input := designsystem.TextInput(c.Key("data-directory"), &state.directory).Label(tr(c, "Data directory")).FillWidth()
+		a.settingsRow("Data directory", current, func() {})
+		ui.Column().Style(s.Padding(0, 16, 12, 16), s.Gap(8)).Children(func() {
+			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
+			input := designsystem.TextInput(c.Key("data-directory"), &state.directory).Label(tr("Data directory")).FillWidth()
 			a.settingsInputCommit(input, func() {
 				if state.directory != activeDirectory {
 					a.dispatch(contracts.Command{Kind: "storage.change", Path: state.directory})
 				}
 			})
-			ui.Row(c).Gap(8).Children(func() {
-				textButton(c.Key("data-directory-browse"), tr(c, "Browse…")).Disabled(info.Remote).OnClick(func() {
+			ui.Row().Style(s.Gap(8)).Children(func() {
+				// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+				textButton(tr("Browse…")).Disabled(info.Remote).OnClick(func() {
 					window := a.win
 					if window == nil {
 						return
@@ -101,15 +105,22 @@ func (a *App) dataDirectorySettings(c *ui.Context) {
 					}()
 				})
 			})
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if info.PendingDirectory != "" {
-				ui.Text(c, tr(c, "The new directory takes effect after restart. Existing conversations stay in their original directories; no data is copied.")).FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Muted)
+				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("The new directory takes effect after restart. Existing conversations stay in their original directories; no data is copied.")).Style(s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Muted))
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if info.StorageError != "" {
-				ui.Text(c, tr(c, "Data directory change failed; the current directory is still active.")).TextColor(a.palette.Readable(a.palette.Danger))
-				ui.Text(c, info.StorageError).Selectable().TextColor(a.palette.Muted)
+				// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("Data directory change failed; the current directory is still active.")).Style(s.TextColor(a.palette.Readable(a.palette.Danger)))
+				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(info.StorageError).Selectable().Style(s.TextColor(a.palette.Muted))
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if info.Remote {
-				ui.Text(c, tr(c, "This directory belongs to the remote host. Restart the host to apply changes.")).FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Muted)
+				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("This directory belongs to the remote host. Restart the host to apply changes.")).Style(s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Muted))
 			}
 		})
 	})

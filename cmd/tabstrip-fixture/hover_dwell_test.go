@@ -219,8 +219,8 @@ func TestHoverDwellActualTooltipFramesKeepReadyAndCaptureGateStrict(t *testing.T
 	}
 	var frames []workbench.TabStripFixtureState
 	collect := false
-	tt := ui.NewTester(func(c *ui.Context) {
-		f.View(c)
+	tt := ui.NewTester(func() {
+		f.View()
 		if collect {
 			frames = append(frames, f.State())
 		}

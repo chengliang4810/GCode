@@ -24,9 +24,10 @@ func TestSteeringMessageShowsContentWithoutStatusOrCancel(t *testing.T) {
 			a := testApp(t, "default")
 			a.palette = design.Palette("gcode-"+mode, mode == "dark")
 			m := steeringMessage(contracts.QueuedMessage{ID: "correction", Text: "Use the smaller file"})
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(a.palette.UI())
-				a.userMessage(c, m)
+				a.userMessage(m)
 			}, 360, 240)
 			tt.Frame()
 			if !tt.HasText("Use the smaller file") || tt.HasText("Steering the running response") {

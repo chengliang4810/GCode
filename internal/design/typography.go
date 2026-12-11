@@ -11,8 +11,10 @@ import (
 // This changes kerning and common ligatures compared with MyGo's skipped
 // Typography call. The public kern=0 feature matches those explicit defaults
 // without changing font files, font sizes, or other platforms' shapers.
-func ApplyReferenceTypography(c *ui.Context) {
+func ApplyReferenceTypography() {
+	c := ui.Current()
 	if features := ReferenceFontFeatures(); features != "" {
+		// TODO(mygo 1.0): .FontFeatures() is gone: s.Columns(…) or s.Rows(…) in the element's Style make it a grid
 		c.Root().FontFeatures(features)
 	}
 }

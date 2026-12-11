@@ -11,6 +11,7 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/model"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -96,7 +97,7 @@ func TestWorkingTrailerShowsContextCompaction(t *testing.T) {
 				}
 			}
 			a.state.Runs = []contracts.Run{{ID: "compact", SessionID: "chat-0", Status: runStatusRunning, Compacting: true}}
-			tt := ui.NewTester(func(c *ui.Context) { a.View(c) }, 650, 600)
+			tt := ui.NewTester(func() { a.View() }, 650, 600)
 			if !tt.HasText("正在压缩上下文") {
 				t.Fatal("compaction caption is not visible")
 			}
@@ -165,11 +166,13 @@ func TestWorkingGroupCaptionShimmers(t *testing.T) {
 				started := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 				a.now = func() time.Time { return started.Add(17 * time.Second) }
 				a.state.Runs = []contracts.Run{{ID: m.TurnID, SessionID: m.SessionID, Status: runStatusRunning, Compacting: true, StartedAt: started}}
-				tt := ui.NewTester(func(c *ui.Context) {
+				tt := ui.NewTester(func() {
+					c := ui.Current()
 					c.SetTheme(a.palette.UI())
-					c.Root().Background(a.palette.Background)
-					a.configureMotion(c)
-					a.activityGroup(c, transcriptRow{ID: "group", Activity: m.Blocks}, m, m.SessionID)
+					// TODO(mygo 1.0): .Background(a.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					c.Root().Style(s.Background(a.palette.Background))
+					a.configureMotion()
+					a.activityGroup(transcriptRow{ID: "group", Activity: m.Blocks}, m, m.SessionID)
 				}, 360, 200)
 				caption, ok := tt.Find("Compressing context")
 				if !ok {
@@ -219,7 +222,7 @@ func TestWorkingRetryVisibilityThresholdAndReset(t *testing.T) {
 			}
 			session := &a.state.Sessions[index]
 			session.Status = contracts.Working
-			tt := ui.NewTester(func(c *ui.Context) { a.View(c) }, 650, 600)
+			tt := ui.NewTester(func() { a.View() }, 650, 600)
 			session.ModelRetry = &model.RetryStatus{Attempt: 1, Reason: model.RetryWaitingForNetwork}
 			tt.Frame()
 			if !tt.HasText("等待网络") {
@@ -292,7 +295,7 @@ func TestWorkingTrailerFollowsSessionAndParksAfterCompletion(t *testing.T) {
 	}
 	a.state.Runs = append(a.state.Runs, contracts.Run{ID: "status-test", SessionID: "chat-0", StartedAt: started, Status: "running"})
 	builds := 0
-	tt := ui.NewTester(func(c *ui.Context) { builds++; a.View(c) }, 1320, 880)
+	tt := ui.NewTester(func() { builds++; a.View() }, 1320, 880)
 	label := activityLabel(t, a, "chat-0")
 	if !tt.HasText(label) || !tt.HasText("17s") {
 		t.Fatal("working indicator was not attached to the transcript tail")
@@ -467,7 +470,8 @@ func TestToolPhaseLabelUsesToolActivity(t *testing.T) {
 		{contracts.ToolCall{Kind: contracts.ToolTodo, Args: `{"todos":[]}`}, "Update todos"},
 		{contracts.ToolCall{Kind: contracts.ToolUnknown, Name: "CustomTool"}, "Tool CustomTool"},
 	} {
-		if got := toolPhaseLabel(nil, &tt.tool, nil, ""); got != tt.want {
+		// TODO(mygo 1.0): toolPhaseLabel reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+		if got := toolPhaseLabel(&tt.tool, nil, ""); got != tt.want {
 			t.Errorf("%s: got %q, want %q", tt.tool.Category(), got, tt.want)
 		}
 	}
@@ -482,7 +486,8 @@ func TestToolPhaseLabelReadPath(t *testing.T) {
 		{`C:\work\project`, `C:\work\project\internal\main.go`, "internal/main.go"},
 	} {
 		tool := contracts.ToolCall{Kind: contracts.ToolReadFile, Path: tt.path}
-		if got := toolPhaseLabel(nil, &tool, nil, tt.root); got != "Reading "+tt.want {
+		// TODO(mygo 1.0): toolPhaseLabel reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+		if got := toolPhaseLabel(&tool, nil, tt.root); got != "Reading "+tt.want {
 			t.Errorf("path %q: got %q, want %q", tt.path, got, "Reading "+tt.want)
 		}
 	}

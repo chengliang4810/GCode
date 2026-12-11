@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"gcode/internal/contracts"
@@ -115,7 +116,7 @@ func (l *link) draftComposerMetadata(draft *newConversationDraft, remembered str
 	}
 }
 
-func (a *app) composerEffortTrigger(c *ui.Context, k tokens, metadata composerMetadata) {
+func (a *app) composerEffortTrigger(k tokens, metadata composerMetadata) {
 	if len(metadata.selectedModel.ReasoningLevels) == 0 {
 		return
 	}
@@ -123,10 +124,13 @@ func (a *app) composerEffortTrigger(c *ui.Context, k tokens, metadata composerMe
 	if metadata.effort == "" {
 		label = a.t("Reasoning effort")
 	}
-	composerFooterAction(c.Key("composer-reasoning"), k, a.t("Select reasoning effort")).
-		Value(label).MinWidth(0).Disabled(!metadata.canPickModel).
+	// TODO(mygo 1.0): composerFooterAction no longer takes a context: give the key to the element it makes with .Key
+	composerFooterAction(k, a.t("Select reasoning effort")).
+		Value(label).Style(s.MinWidth(0)).Disabled(!metadata.canPickModel).
 		OnClick(func() { a.openComposerPicker(conversationReasoning) }).Children(func() {
-		ui.Text(c, label).MinWidth(0).FontSize(k.Body).TextColor(k.Muted).SingleLine().Ellipsis("…")
+		// TODO(mygo 1.0): .FontSize(k.Body) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .TextColor(k.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(label).Style(s.MinWidth(0), s.FontSize(k.Body), s.TextColor(k.Muted), s.SingleLine(true), s.Ellipsis("…"))
 	})
 }
 
@@ -144,11 +148,12 @@ func (a *app) openComposerPicker(kind conversationPanel) {
 	a.repaint()
 }
 
-func (a *app) composerPickerRows(c *ui.Context, k tokens) {
+func (a *app) composerPickerRows(k tokens) {
 	metadata := a.currentComposerMetadata()
 	if a.chatPanel.kind == conversationModel {
 		for _, entry := range a.link.composerModels() {
-			cardRow(c.Key(entry.ID), k, cardRowOptions{
+			// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
+			cardRow(k, cardRowOptions{
 				Label: composerModelLabel(entry.ID, entry), Radio: true,
 				Chosen: entry.ID == metadata.selectedModel.ID, Disabled: !metadata.canPickModel,
 				OnClick: func() { a.pickComposerModel(entry.ID) },
@@ -159,7 +164,8 @@ func (a *app) composerPickerRows(c *ui.Context, k tokens) {
 	entry := metadata.selectedModel
 	selected := matchComposerEffort(entry.ReasoningLevels, metadata.effort)
 	for _, level := range entry.ReasoningLevels {
-		cardRow(c.Key(level), k, cardRowOptions{
+		// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
+		cardRow(k, cardRowOptions{
 			Label: a.composerEffortLabel(level), Radio: true, Chosen: level == selected,
 			Disabled: !metadata.canPickModel,
 			OnClick:  func() { a.pickComposerEffort(entry.ID, level) },

@@ -49,13 +49,14 @@ func TestInterfaceTextLevelsMeetPixelFloor(t *testing.T) {
 // for the levels that stay above it.
 func TestTextSizeStaysAbovePixelFloor(t *testing.T) {
 	levels := []float32{TextSmall, TextCaption, TextBase, TextLarge, TextXL, TextTitle, TextTitleLarge}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme := Palette("gcode", false).UI()
 		for base := float32(12); base <= 20; base++ {
 			theme.FontSize = base
 			c.SetTheme(theme)
 			for _, level := range levels {
-				got := TextSize(c, level)
+				got := TextSize(level)
 				if got < MinTextSize {
 					t.Errorf("TextSize(level %g) at base %g = %g, below the %g px floor", level, base, got, MinTextSize)
 				}

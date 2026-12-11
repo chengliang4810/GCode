@@ -10,6 +10,7 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	localize "gcode/internal/i18n/view"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -21,12 +22,14 @@ func TestContextCapacityReferenceLayout(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		a := testApp(t, "default")
 		a.state.Settings.General.Language = "zh-CN"
-		tt := ui.NewTester(func(c *ui.Context) {
+		tt := ui.NewTester(func() {
+			c := ui.Current()
 			a.palette = design.Palette("gcode", dark)
 			c.SetTheme(a.palette.UI())
-			localize.Set(c, "zh-CN")
-			c.Root().Font("Geist").FontSize(13).Background(a.palette.Background)
-			ui.Column(c).Width(360).Children(func() { a.footerContextCard(c, usage) })
+			localize.Set("zh-CN")
+			// TODO(mygo 1.0): .Background(a.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			c.Root().Style(s.Font("Geist"), s.FontSize(13), s.Background(a.palette.Background))
+			ui.Column().Style(s.Width(360)).Children(func() { a.footerContextCard(usage) })
 		}, 360, 100)
 		tt.Advance(time.Second)
 		bar, ok := tt.Find("context-capacity-progress")

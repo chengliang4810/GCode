@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"gcode/internal/contracts"
@@ -31,32 +32,41 @@ func (a *app) composerPosition() *conversationNavigation {
 	return a.conversationNavigation(a.openSession)
 }
 
-func (a *app) draftPane(c *ui.Context, k tokens, back bool) {
+func (a *app) draftPane(k tokens, back bool) {
+	c := ui.Current()
 	draft := &a.deviceNavigation().newChat
 	var swipe int
-	ui.Column(c).Fill().Background(k.ConversationPage).Children(func() {
+	// TODO(mygo 1.0): .Background(k.ConversationPage) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(k.ConversationPage)).Children(func() {
 		bar := barOptions{Title: a.t("New conversation"), Trailing: func() {
-			feedbackSlot(c.Key("draft-feedback"), k, a.notice)
+			// TODO(mygo 1.0): feedbackSlot no longer takes a context: give the key to the element it makes with .Key
+			feedbackSlot(k, a.notice)
 		}}
 		if back {
-			bar.Leading = func() { barIcon(c.Key("draft-back"), k, "alt-arrow-left", a.t("Back"), false, a.back) }
+			bar.Leading = func() {
+				// TODO(mygo 1.0): barIcon no longer takes a context: give the key to the element it makes with .Key
+				barIcon(k, "alt-arrow-left", a.t("Back"), false, a.back)
+			}
 		}
-		phoneBar(c, k, bar)
-		body := ui.Scroll(c.Key("draft-body")).Grow(1).Basis(0)
-		if !a.wide(c) && draft.swipeReturnSession != "" && !draft.submitting && !draft.targetPicker.open {
+		phoneBar(k, bar)
+		body := ui.ScrollView().Key("draft-body").Style(s.Grow(1), s.Basis(0))
+		if !a.wide() && draft.swipeReturnSession != "" && !draft.submitting && !draft.targetPicker.open {
 			swipe = conversationSwipe(body)
 		}
 		body.Children(func() {
-			ui.Column(c).FillWidth().Padding(k.PagePadding).Gap(k.GapSmall).Children(func() {
-				a.draftTargetEntry(c, k, draft)
+			// TODO(mygo 1.0): .Padding(k.PagePadding) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Gap(k.GapSmall) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Column().Style(s.Width(s.Fill), s.Padding(k.PagePadding), s.Gap(k.GapSmall)).Children(func() {
+				a.draftTargetEntry(k, draft)
 			})
 		})
-		a.conversationComposer(c, k, &draft.position, conversationStatus{})
+		a.conversationComposer(k, &draft.position, conversationStatus{})
 	})
-	a.draftTargetSheet(c, k, draft)
+	a.draftTargetSheet(k, draft)
 	if swipe < 0 {
 		if _, exists := a.link.session(draft.swipeReturnSession); exists {
 			a.open(draft.swipeReturnSession)
+			// TODO(mygo 1.0): c.AnimationFrame is gone: an animated value (ui.NewAnimated, ui.Spring) or ui.OnFrame asks for frames while it moves; in a Draw, p.RepaintNext()
 			c.AnimationFrame()
 		}
 	}

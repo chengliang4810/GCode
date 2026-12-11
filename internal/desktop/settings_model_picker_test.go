@@ -13,9 +13,10 @@ func TestSettingsModelPickerNamingAndPrivacy(t *testing.T) {
 		app, backend := settingsTestApp(t)
 		app.state.Providers = []contracts.Provider{{ID: "a", Name: "Provider A"}, {ID: "b", Name: "Provider B"}}
 		app.state.Models = []contracts.Model{{ID: "a/one", ProviderID: "a", Label: "One"}, {ID: "b/two", ProviderID: "b", Label: "Two"}}
-		tt := ui.NewTester(func(c *ui.Context) {
+		tt := ui.NewTester(func() {
+			c := ui.Current()
 			c.SetTheme(app.palette.UI())
-			app.generalSettings(c)
+			app.generalSettings()
 		}, 650, 1100)
 		for _, label := range []string{"Thread naming model", "Provider B", "Thread naming model b/two"} {
 			if err := tt.Click(label); err != nil {
@@ -29,9 +30,10 @@ func TestSettingsModelPickerNamingAndPrivacy(t *testing.T) {
 	})
 	t.Run("privacy", func(t *testing.T) {
 		app, backend := settingsTestApp(t)
-		tt := ui.NewTester(func(c *ui.Context) {
+		tt := ui.NewTester(func() {
+			c := ui.Current()
 			c.SetTheme(app.palette.UI())
-			app.privacyLocalModels(c)
+			app.privacyLocalModels()
 		}, 650, 900)
 		for _, label := range []string{"Choose Local privacy model", "Local privacy model " + pii.PrivacyFilter} {
 			if err := tt.Click(label); err != nil {

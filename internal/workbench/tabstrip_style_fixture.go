@@ -105,7 +105,8 @@ func tabStripFixtureHostOrigin(style string) (float32, float32) {
 	return 40, 40
 }
 
-func (f *TabStripFixture) edgeEvidence(c *ui.Context) *TabStripFixtureEdgeEvidence {
+func (f *TabStripFixture) edgeEvidence() *TabStripFixtureEdgeEvidence {
+	c := ui.Current()
 	if f.styleCase != "file-hover-edge" {
 		return nil
 	}
@@ -126,7 +127,7 @@ func (f *TabStripFixture) edgeEvidence(c *ui.Context) *TabStripFixtureEdgeEviden
 			tooltip.SlotIndex, tooltip.Close = index/2, owner.close
 			tooltip.Text, tooltip.CapturedOwnerBounds = owner.text, tabStripFixtureBounds(owner.bounds)
 			tooltip.ShowPoint = [2]float32{owner.x, owner.y}
-			tooltip.CommittedBounds = tabStripFixtureBounds(owner.card.Bounds(c))
+			tooltip.CommittedBounds = tabStripFixtureBounds(owner.card.Bounds())
 			switch owner.phase {
 			case tabTooltipIdle:
 				tooltip.Phase = "idle"

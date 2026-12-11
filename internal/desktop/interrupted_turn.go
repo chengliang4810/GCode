@@ -6,9 +6,11 @@ import (
 	"strings"
 
 	"gcode/internal/contracts"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
+// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 type messageEditorState struct {
 	open, focus                            bool
 	session, message, text, requestID, err string
@@ -38,13 +40,14 @@ func messageEditorID(m contracts.Message) string {
 	return strings.TrimPrefix(m.ID, "side:"+m.SessionID+":")
 }
 
-func (a *App) userMessageEditButton(c *ui.Context, m contracts.Message) {
+func (a *App) userMessageEditButton(m contracts.Message) {
 	if !a.canEditUserMessage(m) || a.messageEditor.requestID != "" ||
 		(a.messageEditor.open && a.messageEditor.session == m.SessionID) {
 		return
 	}
-	inlineIconButtonBase(c.Key("edit-message:"+m.ID), tr(c, "Edit message")).
-		Children(func() { userMessageActionIcon(c, "pen") }).
+	// TODO(mygo 1.0): inlineIconButtonBase no longer takes a context: give the key to the element it makes with .Key
+	inlineIconButtonBase(tr("Edit message")).
+		Children(func() { userMessageActionIcon("pen") }).
 		OnClick(func() {
 			state := messageEditorState{open: true, focus: true, session: m.SessionID, message: messageEditorID(m),
 				text: contracts.MessageText(m), staged: &sideComposerState{}}
@@ -68,7 +71,8 @@ func (a *App) messageEditorSession(id string) (contracts.Session, bool) {
 	return a.state.Sessions[at], true
 }
 
-func (a *App) userMessageEditor(c *ui.Context, m contracts.Message) bool {
+func (a *App) userMessageEditor(m contracts.Message) bool {
+	c := ui.Current()
 	s := &a.messageEditor
 	if !s.open || s.session != m.SessionID || s.message != messageEditorID(m) {
 		return false
@@ -82,8 +86,9 @@ func (a *App) userMessageEditor(c *ui.Context, m contracts.Message) bool {
 			a.sideAttachmentWork(m.SessionID, staged, request, pick)
 		}
 	}
-	ui.Column(c.Key("message-editor:" + m.ID)).FillWidth().Gap(6).Children(func() {
-		a.nativeComposerSurface(c, composerSurfaceProps{
+	ui.Column().Key("message-editor:"+m.ID).Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
+		// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
+		a.nativeComposerSurface(composerSurfaceProps{
 			keyPrefix: "edit-message:" + m.ID + ":", draft: &s.text, input: &s.input,
 			inputLabel: "Message", attachLabel: "Attach files", sendLabel: "Replace and resend",
 			controls: a.sideControls(m.SessionID, staged), editing: true,
@@ -101,8 +106,9 @@ func (a *App) userMessageEditor(c *ui.Context, m contracts.Message) bool {
 							staged.Attachments = slices.DeleteFunc(staged.Attachments, func(x contracts.Attachment) bool { return x.ID == item.ID })
 						}
 					}
+					// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 					c.Key(item.ID)
-					a.attachmentChipWithRemove(c, item, remove)
+					a.attachmentChipWithRemove(item, remove)
 				}
 			},
 			onSend: func(text string) bool {
@@ -121,12 +127,16 @@ func (a *App) userMessageEditor(c *ui.Context, m contracts.Message) bool {
 		if err == "" {
 			err = staged.Failure
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if err != "" {
-			ui.Text(c, tr(c, err)).TextColor(a.palette.Muted)
+			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr(err)).Style(style.TextColor(a.palette.Muted))
 		} else if at := contracts.UserMessageIndex(a.state.Messages[s.session], s.message); at >= 0 && at < len(a.state.Messages[s.session])-1 {
-			ui.Text(c, tr(c, "Resending replaces the conversation from this message onward.")).TextColor(a.palette.Muted)
+			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr("Resending replaces the conversation from this message onward.")).Style(style.TextColor(a.palette.Muted))
 		}
-		textButton(c.Key("cancel-message-edit"), tr(c, "Cancel")).Disabled(busy).OnClick(func() {
+		// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+		textButton(tr("Cancel")).Disabled(busy).OnClick(func() {
 			*s = messageEditorState{}
 		})
 	})

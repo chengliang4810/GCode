@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"gcode/internal/contracts"
@@ -18,22 +19,25 @@ import (
 
 // at samples the tester's last frame at a point in DIPs. The image is in device
 // pixels, the boxes are in DIPs.
-func at(tt *ui.Tester, width int, x, y float32) ui.Color {
+func at(tt *ui.Tester, width int, x, y float32) s.Color {
 	img := tt.Image()
 	scale := float32(img.Bounds().Dx()) / float32(width)
 	c := img.RGBAAt(int(x*scale), int(y*scale))
-	return ui.RGB(c.R, c.G, c.B)
+	return s.RGB(c.R, c.G, c.B)
 }
 
 func TestEmptyStateInstructionsHaveReadableContrast(t *testing.T) {
 	const detail = "Connect a device to see your conversations."
 	for name, theme := range appearances() {
 		t.Run(name, func(t *testing.T) {
-			k := phoneTokens(theme)
-			tt := ui.NewTester(func(c *ui.Context) {
+			// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+			k := phoneTokens()
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(theme)
-				ui.Column(c).Fill().Background(k.Page).Children(func() {
-					emptyState(c, k, emptyOptions{Heading: "No devices", Detail: detail})
+				// TODO(mygo 1.0): .Background(k.Page) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(k.Page)).Children(func() {
+					emptyState(k, emptyOptions{Heading: "No devices", Detail: detail})
 				})
 			}, 360, 400)
 			tt.SetScale(3)
@@ -47,7 +51,7 @@ func TestEmptyStateInstructionsHaveReadableContrast(t *testing.T) {
 			for y := int(bounds.Y * 3); y < int((bounds.Y+bounds.H)*3); y++ {
 				for x := int(bounds.X * 3); x < int((bounds.X+bounds.W)*3); x++ {
 					p := img.RGBAAt(x, y)
-					contrast = max(contrast, contrastRatio(ui.RGB(p.R, p.G, p.B), k.Page))
+					contrast = max(contrast, contrastRatio(s.RGB(p.R, p.G, p.B), k.Page))
 				}
 			}
 			if contrast < 4.5 {
@@ -93,8 +97,9 @@ func rowBox(t *testing.T, tt *ui.Tester, prefix string) ui.Rect {
 
 func TestAnActionButtonShowsItsPressAndGivesItBack(t *testing.T) {
 	for _, primary := range []bool{true, false} {
-		tt := ui.NewTester(func(c *ui.Context) {
-			actionButton(c, phoneTokens(c.Theme()), actionOptions{
+		tt := ui.NewTester(func() {
+			// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+			actionButton(phoneTokens(), actionOptions{
 				Label: "Go", Primary: primary, OnClick: func() {},
 			})
 		}, 240, 120)
@@ -124,18 +129,24 @@ func TestComposerFooterActionShowsPressAndRunsOnce(t *testing.T) {
 	for name, theme := range map[string]*ui.Theme{"light": ui.LightTheme(), "dark": ui.DarkTheme()} {
 		t.Run(name, func(t *testing.T) {
 			clicks := 0
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(theme)
-				k := phoneTokens(theme)
-				ui.Column(c).Fill().Background(k.Page).Children(func() {
-					composerFooterAction(c.Key("footer-action"), k, "Context usage").Width(160).
+				// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+				k := phoneTokens()
+				// TODO(mygo 1.0): .Background(k.Page) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(k.Page)).Children(func() {
+					// TODO(mygo 1.0): composerFooterAction no longer takes a context: give the key to the element it makes with .Key
+					composerFooterAction(k, "Context usage").Style(s.Width(160)).
 						OnClick(func() { clicks++ })
 				})
 			}, 240, 100)
 			tt.Frame()
 			box := buttonBox(t, tt, "Context usage")
-			if box.H != phoneTokens(theme).ComposerFooterHeight {
-				t.Fatalf("footer height = %g, want %g", box.H, phoneTokens(theme).ComposerFooterHeight)
+			// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+			if box.H != phoneTokens().ComposerFooterHeight {
+				// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+				t.Fatalf("footer height = %g, want %g", box.H, phoneTokens().ComposerFooterHeight)
 			}
 			x, y := box.X+box.W/2, box.Y+box.H/2
 			rest := at(tt, 240, x, y)
@@ -155,8 +166,9 @@ func TestComposerFooterActionShowsPressAndRunsOnce(t *testing.T) {
 
 func TestADisabledButtonSaysSoAndDoesNothing(t *testing.T) {
 	clicks, off := 0, true
-	tt := ui.NewTester(func(c *ui.Context) {
-		actionButton(c, phoneTokens(c.Theme()), actionOptions{
+	tt := ui.NewTester(func() {
+		// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+		actionButton(phoneTokens(), actionOptions{
 			Label: "Go", Primary: true, Disabled: off, OnClick: func() { clicks++ },
 		})
 	}, 240, 120)
@@ -195,7 +207,7 @@ func TestADisabledButtonSaysSoAndDoesNothing(t *testing.T) {
 }
 
 // towards is how close two colors are, channel by channel.
-func towards(a, b ui.Color) int {
+func towards(a, b s.Color) int {
 	return abs(int(a.R)-int(b.R)) + abs(int(a.G)-int(b.G)) + abs(int(a.B)-int(b.B))
 }
 
@@ -207,7 +219,7 @@ func TestATopBarEntryTakesAThumb(t *testing.T) {
 	a.link.host = "wss://example.test#workstation"
 	a.link.mirror.state = contracts.Snapshot{Sessions: []contracts.Session{{ID: "s1", Title: "Fix the build", UpdatedAt: time.Now()}}}
 	a.screen = screenSessions
-	tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, 360, 800)
+	tt := ui.NewTester(func() { a.view() }, 360, 800)
 	tt.Frame()
 	for _, box := range []ui.Rect{homeNewMenuBox(t, tt, a), buttonBox(t, tt, a.t("Search conversations"))} {
 		if box.H < 44 {
@@ -224,7 +236,7 @@ func TestHomeTopBarHasNoDeviceSelectorAtNarrowWidths(t *testing.T) {
 		a.link.host = "wss://example.test#workstation"
 		a.link.mirror.state = contracts.Snapshot{Sessions: []contracts.Session{{ID: "s1", Title: "Fix the build", UpdatedAt: time.Now()}}}
 		a.screen = screenSessions
-		tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, 320, 640)
+		tt := ui.NewTester(func() { a.view() }, 320, 640)
 		tt.Frame()
 		homeNewMenuBox(t, tt, a)
 		if _, found := tt.AccessByRole(ui.RoleButton, "workstation"); found {
@@ -238,7 +250,7 @@ func TestHomeTopBarHasNoDeviceSelectorAtNarrowWidths(t *testing.T) {
 func TestComposerStaysAboveKeyboard(t *testing.T) {
 	a, _, _ := wideTranscript(t)
 	a.conversationNavigation(a.openSession).draft = "Hello"
-	tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, 360, 800)
+	tt := ui.NewTester(func() { a.view() }, 360, 800)
 	const keyboardHeight = 264
 	tt.SetInsets(38, 0, keyboardHeight, 0)
 	input, ok := tt.AccessByRole(ui.RoleTextField, a.t("Message the host"))
@@ -255,13 +267,14 @@ func TestComposerStaysAboveKeyboard(t *testing.T) {
 
 func TestPhoneSheetKeepsItsActionAboveKeyboard(t *testing.T) {
 	open := true
-	tt := ui.NewTester(func(c *ui.Context) {
-		k := phoneTokens(c.Theme())
-		phoneBottomSheet(c, k, &open, "Edit model", func() {
-			ui.Scroll(c).Grow(1).Basis(0).Children(func() {
-				ui.Box(c).Height(1000)
+	tt := ui.NewTester(func() {
+		// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+		k := phoneTokens()
+		phoneBottomSheet(k, &open, "Edit model", func() {
+			ui.ScrollView().Style(s.Grow(1), s.Basis(0)).Children(func() {
+				ui.Box().Style(s.Height(1000))
 			})
-			primaryRow(c, k, actionOptions{Label: "Save", Primary: true, OnClick: func() { open = false }})
+			primaryRow(k, actionOptions{Label: "Save", Primary: true, OnClick: func() { open = false }})
 		})
 	}, 360, 800)
 	const keyboardTop = 470
@@ -311,16 +324,17 @@ func TestTheListSeparatesItsRowsWithAnInsetHairline(t *testing.T) {
 		{ID: "s2", Title: "New conversation", ModelID: "m", UpdatedAt: time.Now().Add(-time.Hour)},
 	}}
 	a.screen = screenSessions
-	tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, 360, 800)
+	tt := ui.NewTester(func() { a.view() }, 360, 800)
 	tt.SetScale(3)
 	tt.Frame()
 
-	k := phoneTokens(ui.LightTheme())
+	// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+	k := phoneTokens()
 	nameInset := k.PagePadding + k.Leading + k.RowIconGap
 	first := rowBox(t, tt, "Fix the build")
 	second := rowBox(t, tt, "New conversation")
 	page := at(tt, 360, 4, first.Y-4)
-	line, gutter := ui.Color{}, ui.Color{}
+	line, gutter := s.Color{}, s.Color{}
 	for _, dy := range []float32{0.1, 0.25, 0.4} {
 		y := first.Y + first.H + dy
 		line = at(tt, 360, nameInset+24, y)
@@ -351,7 +365,7 @@ func TestARowShowsItsPress(t *testing.T) {
 	a.projectID = unassignedProjectID
 	a.link.mirror.state = contracts.Snapshot{Sessions: []contracts.Session{{ID: "s1", Title: "Fix the build", UpdatedAt: time.Now()}}}
 	a.screen = screenSessions
-	tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, 360, 800)
+	tt := ui.NewTester(func() { a.view() }, 360, 800)
 	tt.Frame()
 	row := rowBox(t, tt, "Fix the build")
 	// The row's own left padding, clear of the title.
@@ -383,7 +397,7 @@ func TestTheRowsNameStopsAtTwoLines(t *testing.T) {
 		{ID: "s2", Title: long, ModelID: "m", UpdatedAt: time.Now()},
 	}}
 	a.screen = screenSessions
-	tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, 360, 800)
+	tt := ui.NewTester(func() { a.view() }, 360, 800)
 	tt.Frame()
 
 	one, ok := tt.Find(short)
@@ -436,9 +450,10 @@ func wideTranscript(t *testing.T) (*app, string, string) {
 // the pane's own left edge, not at the window's.
 func TestAMessageStopsAtItsMeasure(t *testing.T) {
 	a, short, long := wideTranscript(t)
-	tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, 1000, 800)
+	tt := ui.NewTester(func() { a.view() }, 1000, 800)
 	tt.Frame()
-	k := phoneTokens(ui.LightTheme())
+	// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+	k := phoneTokens()
 	paneLeft := k.ListWidth
 
 	one, ok := tt.Find(short)
@@ -465,7 +480,7 @@ func TestAMessageStopsAtItsMeasure(t *testing.T) {
 
 func TestOnlyTheSentMessageHasABubble(t *testing.T) {
 	a, short, long := wideTranscript(t)
-	tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, 360, 800)
+	tt := ui.NewTester(func() { a.view() }, 360, 800)
 	for _, dark := range []bool{false, true} {
 		tt.SetDark(dark)
 		tt.Frame()
@@ -485,7 +500,8 @@ func TestOnlyTheSentMessageHasABubble(t *testing.T) {
 		if dark {
 			theme = ui.DarkTheme()
 		}
-		if want := phoneTokens(theme).BubbleMine; onMine != want {
+		// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+		if want := phoneTokens().BubbleMine; onMine != want {
 			t.Errorf("dark=%v: the reader's bubble is %v, want %v", dark, onMine, want)
 		}
 		if onTheirs != page {

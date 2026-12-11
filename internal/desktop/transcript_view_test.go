@@ -6,17 +6,18 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/linkui"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // transcriptMessageForTest renders one message the way the transcript list
 // does: as its projected rows inside one selection scope.
-func (a *App) transcriptMessageForTest(c *ui.Context, message contracts.Message) {
+func (a *App) transcriptMessageForTest(message contracts.Message) {
 	cache := &transcriptCache{}
 	messages := cache.entriesFor(0, message.SessionID, []contracts.Message{message}, a.state.Settings.General.CompactMode)
 	rows := cache.conversationFor(messages, a.state.Settings.General.CompactMode)
 	pane := transcriptPane{cache: cache, scope: "test", session: message.SessionID}
-	root := ui.Column(c).FillWidth().Selectable()
+	root := ui.Column().Style(s.Width(s.Fill)).Selectable()
 	selection := linkui.BeginSelection(root)
 	if a.transcriptSelections == nil {
 		a.transcriptSelections = map[string]*linkui.Selection{}
@@ -27,10 +28,10 @@ func (a *App) transcriptMessageForTest(c *ui.Context, message contracts.Message)
 	defer func() { a.linkSelection = previous }()
 	root.Children(func() {
 		for i := range rows {
-			a.transcriptRowView(c, pane, messages, rows, i, transcriptRowLayout{})
+			a.transcriptRowView(pane, messages, rows, i, transcriptRowLayout{})
 		}
 	})
-	selection.Menu(c, root)
+	selection.Menu(root)
 }
 
 // Conversation code keeps its original tabs; the shared code-block view
@@ -44,9 +45,10 @@ func TestTranscriptCodeBlockUsesNativeTabs(t *testing.T) {
 		}},
 	}
 	a.palette = design.Palette("gcode", false)
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.palette.UI())
-		a.transcriptMessageForTest(c, a.state.Messages[a.sessionID][0])
+		a.transcriptMessageForTest(a.state.Messages[a.sessionID][0])
 	}, 900, 600)
 	if !tt.HasText("\tif x {") || !tt.HasText("\t\tpanic(1)") {
 		t.Fatalf("code block no longer retains its source tabs: %q", tt.Texts())

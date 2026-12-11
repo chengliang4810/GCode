@@ -8,6 +8,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -26,18 +27,20 @@ func TestTranscriptHistoryTextDoesNotReplayDuringActiveTurn(t *testing.T) {
 			}
 			var cache transcriptCache
 			mounted := true
-			tt := ui.NewTester(func(c *ui.Context) {
-				a.configureMotion(c)
+			tt := ui.NewTester(func() {
+				c := ui.Current()
+				a.configureMotion()
 				c.SetTheme(a.palette.UI())
-				a.prepareTranscriptMarkdown(c)
+				a.prepareTranscriptMarkdown()
 				entries := cache.entriesFor(1, "chat-0", messages, false)
 				rows := cache.conversationFor(entries, false)
-				ui.Column(c).Fill().Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 					if mounted {
 						for i, row := range rows {
 							if !row.Activity {
+								// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 								c.Key(row.Key)
-								a.transcriptRowView(c, transcriptPane{cache: &cache, scope: "main"}, entries, rows, i, transcriptRowLayout{})
+								a.transcriptRowView(transcriptPane{cache: &cache, scope: "main"}, entries, rows, i, transcriptRowLayout{})
 							}
 						}
 					}
@@ -65,12 +68,12 @@ func TestTranscriptLiveTextRemountPrimesExistingContentAndRevealsOnlyNewText(t *
 	a.state.Settings.Appearance.MotionPreference = "full"
 	const prefix = "This text was already received before its row entered the viewport."
 	source, mounted := prefix, true
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.configureMotion(c)
-		a.prepareTranscriptMarkdown(c)
-		ui.Column(c).Fill().Children(func() {
+	tt := ui.NewTester(func() {
+		a.configureMotion()
+		a.prepareTranscriptMarkdown()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 			if mounted {
-				a.transcriptBlock(c, contracts.Message{SessionID: "chat-0", Streaming: true},
+				a.transcriptBlock(contracts.Message{SessionID: "chat-0", Streaming: true},
 					contracts.Block{ID: "live-text", Kind: "text", Text: source})
 			}
 		})

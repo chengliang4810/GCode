@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"gcode/internal/contracts"
@@ -51,68 +52,92 @@ func (l *link) composerModels() []contracts.Model {
 
 // conversationComposer stays pinned below the message history. Each draft's
 // stable key keeps its native caret and selection as the send icon appears.
-func (a *app) conversationComposer(c *ui.Context, k tokens, position *conversationNavigation, status conversationStatus) {
+func (a *app) conversationComposer(k tokens, position *conversationNavigation, status conversationStatus) {
 	lineHeight := k.Title * k.TranscriptLineHeight
 	padY := max(k.GapSmall, (k.TapTarget-lineHeight)/2)
-	pendingEdit := a.queueEditPending(c, position)
+	pendingEdit := a.queueEditPending(position)
 	pendingDraft := a.drafting && a.deviceNavigation().newChat.submitting
 	metadata := a.currentComposerMetadata()
-	ui.Column(c).FillWidth().Shrink(0).Padding(0, k.ComposerInset, 0, k.ComposerInset).
+	// TODO(mygo 1.0): .Padding(k.ComposerInset) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Style(s.Width(s.Fill), s.NoShrink(true), s.Padding(0, k.ComposerInset, 0, k.ComposerInset)).
 		Children(func() {
-			a.composerProgress(c.Key(a.openSession), k, status)
+			// TODO(mygo 1.0): composerProgress no longer takes a context: give the key to the element it makes with .Key
+			a.composerProgress(k, status)
 			if label := a.outboxLabel(); label != "" {
-				cardNote(c.Key("composer-outbox"), k, label, k.Muted).Role(ui.RoleStatus).Label(label)
+				// TODO(mygo 1.0): cardNote no longer takes a context: give the key to the element it makes with .Key
+				cardNote(k, label, k.Muted).Role(ui.RoleStatus).Label(label)
 			}
-			a.conversationAttachments(c, k)
-			ui.Row(c).FillWidth().MinHeight(k.ComposerHeight).AlignItems(ui.End).
-				Background(k.Card).Radius(k.ComposerHeight/2).Border(k.Hairline, k.Border).Children(func() {
-				composerAction(c.Key("composer-add"), k, a.t("Add files"), "plus", composerActionOptions{
+			a.conversationAttachments(k)
+			// TODO(mygo 1.0): .MinHeight(k.ComposerHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Background(k.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Radius(k.ComposerHeight / 2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Border(k.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Row().Style(s.Width(s.Fill), s.MinHeight(k.ComposerHeight), s.Align(s.End), s.Background(k.Card), s.Radius(k.ComposerHeight/2), s.BorderWidth(k.Hairline), s.BorderColor(k.Border)).Children(func() {
+				// TODO(mygo 1.0): composerAction no longer takes a context: give the key to the element it makes with .Key
+				composerAction(k, a.t("Add files"), "plus", composerActionOptions{
 					disabled: position.pickingAttachments || pendingEdit || pendingDraft, action: a.openComposerAdd,
 				})
-				ui.TextAreaBase(c.Key(position), &position.draft).
-					Grow(1).Basis(0).MinWidth(0).MinHeight(k.TapTarget).MaxHeight(k.TapTarget*3).
-					Lines(1, 4).FixedLineHeight(lineHeight).Padding(padY, k.GapSmall).Disabled(pendingEdit || pendingDraft).
-					Label(a.t("Message the host")).Placeholder(a.t("Message…")).
-					FontSize(k.Title).PlaceholderColor(k.Faint).CaretColor(k.AccentInk)
+				// TODO(mygo 1.0): ui.TextAreaBase takes a signal in 1.0, not a pointer: keep position.draft in a *ui.Signal and pass it
+				// TODO(mygo 1.0): .MinHeight(k.TapTarget) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .MaxHeight(k.TapTarget * 3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .FixedLineHeight(lineHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FixedLineHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .Padding(padY) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .FontSize(k.Title) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .PlaceholderColor(k.Faint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.PlaceholderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .CaretColor(k.AccentInk) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.CaretColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.TextAreaBase(&position.draft).
+					Lines(1, 4).
+					Placeholder(a.t("Message…")).Key(position).
+					Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.MinHeight(k.TapTarget), s.MaxHeight(k.TapTarget*3), s.FixedLineHeight(lineHeight), s.Padding(padY, k.GapSmall), s.FontSize(k.Title), s.PlaceholderColor(k.Faint), s.CaretColor(k.AccentInk)).Disabled(pendingEdit || pendingDraft).
+					Label(a.t("Message the host"))
+
 				if status.Running {
 					label := a.t("Stop")
 					if status.Stopping {
 						label = a.t("Stopping…")
 					}
-					composerAction(c.Key("composer-stop"), k, label, "stop", composerActionOptions{
+					// TODO(mygo 1.0): composerAction no longer takes a context: give the key to the element it makes with .Key
+					composerAction(k, label, "stop", composerActionOptions{
 						circle: true, disabled: status.Stopping, action: a.stopRun,
 					})
 				}
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if strings.TrimSpace(position.draft) != "" || len(position.attachments) != 0 {
-					composerAction(c.Key("composer-send"), k, a.t("Send"), "arrow-up", composerActionOptions{
+					// TODO(mygo 1.0): composerAction no longer takes a context: give the key to the element it makes with .Key
+					composerAction(k, a.t("Send"), "arrow-up", composerActionOptions{
 						circle: true, disabled: position.pickingAttachments || position.sendingAttachments || pendingEdit || pendingDraft || metadata.missingRoute, action: a.send,
 					})
 				} else if !status.Running {
-					ui.Box(c).Width(k.GapSmall).Shrink(0)
+					// TODO(mygo 1.0): .Width(k.GapSmall) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Box().Style(s.Width(k.GapSmall), s.NoShrink(true))
 				}
 			})
-			a.composerFooter(c, k, metadata)
+			a.composerFooter(k, metadata)
 		})
 }
 
-func (a *app) composerFooter(c *ui.Context, k tokens, metadata composerMetadata) {
+func (a *app) composerFooter(k tokens, metadata composerMetadata) {
 	if metadata.model == "" && !metadata.canPickModel && metadata.usage.Tokens == nil && !metadata.usage.HasWindow() {
-		ui.Box(c).Height(k.GapMid).Shrink(0)
+		// TODO(mygo 1.0): .Height(k.GapMid) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(s.Height(k.GapMid), s.NoShrink(true))
 		return
 	}
-	ui.Row(c).FillWidth().Height(k.ComposerFooterHeight).AlignItems(ui.Center).
-		PaddingX(k.GapSmall).Gap(k.GapMid).Children(func() {
-		model := ui.Row(c).Grow(1).Basis(0).MinWidth(0)
-		model.Children(func() { a.composerModelTrigger(c, k, metadata) })
-		a.composerEffortTrigger(c, k, metadata)
-		a.composerUsage(c, k, metadata.usage)
+	// TODO(mygo 1.0): .Height(k.ComposerFooterHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .PaddingX(k.GapSmall) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Gap(k.GapMid) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Style(s.Width(s.Fill), s.Height(k.ComposerFooterHeight), s.Align(s.Center), s.Padding(0, k.GapSmall, 0, k.GapSmall), s.Gap(k.GapMid)).Children(func() {
+		model := ui.Row().Style(s.Grow(1), s.Basis(0), s.MinWidth(0))
+		model.Children(func() { a.composerModelTrigger(k, metadata) })
+		a.composerEffortTrigger(k, metadata)
+		a.composerUsage(k, metadata.usage)
 	})
 }
 
-func (a *app) composerModelTrigger(c *ui.Context, k tokens, metadata composerMetadata) {
+func (a *app) composerModelTrigger(k tokens, metadata composerMetadata) {
 	show := func(label string) {
-		ui.Text(c, label).Grow(1).Basis(0).MinWidth(0).FontSize(k.Body).
-			TextColor(k.Muted).SingleLine()
+		// TODO(mygo 1.0): .FontSize(k.Body) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .TextColor(k.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(label).Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.FontSize(k.Body), s.TextColor(k.Muted), s.SingleLine(true))
 	}
 	if !metadata.canPickModel {
 		if metadata.model != "" {
@@ -126,12 +151,13 @@ func (a *app) composerModelTrigger(c *ui.Context, k tokens, metadata composerMet
 	} else if title == "" {
 		title = a.t("Select model")
 	}
-	button := composerFooterAction(c.Key("composer-model"), k, title).FillWidth().Description(a.t("Select model")).
+	// TODO(mygo 1.0): composerFooterAction no longer takes a context: give the key to the element it makes with .Key
+	button := composerFooterAction(k, title).Style(s.Width(s.Fill)).Description(a.t("Select model")).
 		OnClick(func() { a.openComposerPicker(conversationModel) })
 	button.Children(func() { show(title) })
 }
 
-func (a *app) composerUsage(c *ui.Context, k tokens, usage contracts.ContextUsage) {
+func (a *app) composerUsage(k tokens, usage contracts.ContextUsage) {
 	if usage.Tokens == nil && !usage.HasWindow() {
 		return
 	}
@@ -144,15 +170,19 @@ func (a *app) composerUsage(c *ui.Context, k tokens, usage contracts.ContextUsag
 	}
 	label := used + " / " + limit
 	fraction, known := usage.Fraction()
-	composerFooterAction(c.Key("composer-context"), k, a.t("Context usage")+" "+label).Shrink(0).
+	// TODO(mygo 1.0): composerFooterAction no longer takes a context: give the key to the element it makes with .Key
+	composerFooterAction(k, a.t("Context usage")+" "+label).Style(s.NoShrink(true)).
 		OnClick(func() { a.openConversationPanel(conversationUsage) }).Children(func() {
 		if known {
-			ui.Box(c).Size(k.Label, k.Label).AccessHidden(true).Draw(func(p *ui.Painter, bounds ui.Rect) {
+			// TODO(mygo 1.0): .Size(k.Label) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Box().Style(s.Width(k.Label), s.Height(k.Label)).AccessHidden(true).Draw(func(p *ui.Painter, bounds ui.Rect) {
 				paintComposerRing(p, bounds, 1, k.Divider)
 				paintComposerRing(p, bounds, min(1, fraction), k.Muted)
 			})
 		}
-		ui.Text(c, label).FontSize(k.Body).TextColor(k.Muted).FontFeatures("tnum").SingleLine()
+		// TODO(mygo 1.0): .FontSize(k.Body) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .TextColor(k.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(label).Style(s.FontSize(k.Body), s.TextColor(k.Muted), s.FontFeatures("tnum"), s.SingleLine(true))
 	})
 }
 
@@ -168,7 +198,7 @@ func compactComposerCount(n uint64) string {
 	return strconv.FormatUint(n, 10)
 }
 
-func paintComposerRing(p *ui.Painter, bounds ui.Rect, fraction float64, ink ui.Color) {
+func paintComposerRing(p *ui.Painter, bounds ui.Rect, fraction float64, ink s.Color) {
 	if fraction <= 0 {
 		return
 	}

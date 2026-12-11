@@ -30,9 +30,9 @@ func TestImageAttachmentIsKeyboardAccessibleAndRestoresFocus(t *testing.T) {
 	ref := "test://keyboard-image"
 	cacheKeyboardTestImage(t, ref)
 	item := contracts.Attachment{Name: "keyboard.png", AssetRef: ref, Width: 32, Height: 24}
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.imageAttachment(c, item)
-		a.imageDialog(c)
+	tt := ui.NewTester(func() {
+		a.imageAttachment(item)
+		a.imageDialog()
 	}, 720, 500)
 
 	info, ok := tt.AccessByRole(ui.RoleButton, "Open keyboard.png")
@@ -86,9 +86,10 @@ func TestImageAttachmentFocusRingIsVisibleInBothThemes(t *testing.T) {
 			ref := "test://focus-ring-" + tc.name
 			cacheKeyboardTestImage(t, ref)
 			item := contracts.Attachment{Name: "focus.png", AssetRef: ref, Width: 32, Height: 24}
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(a.palette.UI())
-				a.imageAttachment(c, item)
+				a.imageAttachment(item)
 			}, 240, 120)
 			beforeBounds, ok := tt.Find("Open focus.png")
 			if !ok {

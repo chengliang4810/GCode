@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -25,8 +26,8 @@ func TestSidebarStatusSemanticColors(t *testing.T) {
 				if status == contracts.Errored {
 					expected = a.palette.Danger
 				}
-				tt := ui.NewTester(func(c *ui.Context) {
-					ui.Box(c).Size(24, 24).Center().Children(func() { a.sidebarStatusGlyph(c, contracts.Session{Status: status, Unread: true}) })
+				tt := ui.NewTester(func() {
+					ui.Box().Style(s.Width(24), s.Height(24), s.Align(s.Center), s.Justify(s.Center)).Children(func() { a.sidebarStatusGlyph(contracts.Session{Status: status, Unread: true}) })
 				}, 24, 24)
 				img := tt.Image()
 				for y := 0; y < 24; y++ {

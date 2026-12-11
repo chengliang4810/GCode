@@ -7,6 +7,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -24,8 +25,9 @@ func TestDesktopThemeAppliesSystemTextScaleAfterAppFont(t *testing.T) {
 			a := testApp(t, "default")
 			a.state.Settings.Appearance.FontSize = float64(test.base)
 			var got float32
-			ui.NewTesterWith(func(c *ui.Context) {
-				a.View(c)
+			ui.NewTesterWith(func() {
+				c := ui.Current()
+				a.View()
 				got = c.Theme().FontSize
 			}, 900, 600, ui.TesterOptions{Preferences: ui.Preferences{TextScale: test.scale}})
 			want := test.base * test.factor
@@ -43,13 +45,14 @@ func TestTranscriptActivityRowsGrowForLargeInterfaceText(t *testing.T) {
 			a.palette = design.Palette("gcode", false)
 			tool := contracts.ToolCall{Kind: contracts.ToolReadFile, Path: "a-long-file-name.md", Status: "completed", ReadLines: 12}
 			block := contracts.Block{ID: "scaled-read", Kind: "tool", Tool: &tool}
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.DisableAnimations()
 				theme := a.palette.UI()
 				theme.FontSize = fontSize
 				c.SetTheme(theme)
-				ui.Column(c).Fill().Children(func() {
-					a.activityItem(c, "scaled-read", block, false, false, activityRowMotion{settled: true})
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+					a.activityItem("scaled-read", block, false, false, activityRowMotion{settled: true})
 				})
 			}, 480, 160)
 			row, ok := tt.Find("Read: a-long-file-name.md")

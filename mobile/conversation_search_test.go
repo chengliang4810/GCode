@@ -78,7 +78,7 @@ func TestMobileConversationSearchNavigation(t *testing.T) {
 					Blocks: []contracts.Block{{ID: "text", Kind: "text", Text: "这是搜索结果对应的正文。"}},
 				}}},
 			}
-			tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(tc.theme); a.view(c) }, tc.width, tc.height)
+			tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(tc.theme); a.view() }, tc.width, tc.height)
 			label := a.t("Search conversations")
 			if tc.byKeyboard {
 				tt.Key(0, ui.KeyTab)

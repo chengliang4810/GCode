@@ -8,6 +8,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -24,11 +25,12 @@ func TestLongActivityGroupDoesNotReplayHistoryOnOpen(t *testing.T) {
 				blocks[i] = contracts.Block{ID: fmt.Sprint(i), Kind: "reasoning", Text: fmt.Sprintf("Activity history %d", i)}
 			}
 			count, mounted := 230, true
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(a.palette.UI())
-				a.configureMotion(c)
+				a.configureMotion()
 				if mounted {
-					a.activityGroup(c, transcriptRow{ID: groupID, Activity: blocks[:count]},
+					a.activityGroup(transcriptRow{ID: groupID, Activity: blocks[:count]},
 						contracts.Message{ID: "message", Streaming: true, Blocks: blocks[:count]}, "")
 				}
 			}, 420, 560)
@@ -81,20 +83,23 @@ func TestActivityManualFoldsKeepTailStableAndRestoreStreamFollowing(t *testing.T
 			a.state.Settings.Appearance.ReduceMotion = test.reduced
 			message := activityFixture()
 			reply := message.Blocks[len(message.Blocks)-1].Text
+			// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 			list := ui.ListState{FollowEnd: true, Key: func(i int) any { return i }}
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(a.palette.UI())
-				a.configureMotion(c)
-				a.prepareTranscriptMarkdown(c)
-				root := ui.Column(c).Fill()
-				a.transcriptListScope(c, root, &list, "root", func() {
-					ui.List(c, &list, 9, func(i int) {
+				a.configureMotion()
+				a.prepareTranscriptMarkdown()
+				root := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill))
+				a.transcriptListScope(root, &list, "root", func() {
+					// TODO(mygo 1.0): ui.List takes the items and a key in 1.0, not a *ListState: ui.List(items, func(it T) K { … }, func(it T, r ui.ListRow) { … }); what ListState held are the list's methods (.Select, .SelectMany, .FollowEnd, .RowHeight…)
+					ui.List(&list, 9, func(i int) {
 						if i < 8 {
-							ui.Text(c, fmt.Sprintf("Earlier message %d", i)).Height(90)
+							ui.Textf("Earlier message %d", i).Style(s.Height(90))
 						} else {
-							a.transcriptMessageForTest(c, message)
+							a.transcriptMessageForTest(message)
 						}
-					}).Fill().Padding(24)
+					}).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24))
 				})
 			}, test.width, 600)
 			tt.Advance(time.Second)
@@ -132,22 +137,24 @@ func TestActivityFoldMotionBelongsToOwningPaneAndHandlesReverseClicks(t *testing
 	a := testApp(t, "default")
 	a.state.Settings.Appearance.MotionPreference = "off"
 	a.state.Settings.Appearance.ReduceMotion = false
+	// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 	mainList, sideList := ui.ListState{}, ui.ListState{}
 	mainOpen, sideOpen := false, false
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.configureMotion(c)
-		ui.Row(c).Fill().Children(func() {
+	tt := ui.NewTester(func() {
+		a.configureMotion()
+		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 			for _, pane := range []struct {
 				id   string
 				list *ui.ListState
 				open *bool
 			}{{"main", &mainList, &mainOpen}, {"side", &sideList, &sideOpen}} {
-				root := ui.Column(c.Key(pane.id)).Grow(1)
-				a.transcriptListScope(c, root, pane.list, pane.id, func() {
-					parts := ui.CollapsibleBaseWithAnimation(c, pane.open, activityFoldAnimation)
-					parts.Trigger.FillWidth().Height(activityHeaderHeight).Label(pane.id).OnClick(a.manualActivityFold(c, pane.id, pane.open, ""))
-					parts.Trigger.Children(func() { ui.Text(c, pane.id) })
-					parts.Panel(func() { ui.Text(c, pane.id+" body").Height(160) })
+				root := ui.Column().Key(pane.id).Style(s.Grow(1))
+				a.transcriptListScope(root, pane.list, pane.id, func() {
+					// TODO(mygo 1.0): ui.CollapsibleBaseWithAnimation is not in 1.0: see docs/ui/migration.md
+					parts := ui.CollapsibleBaseWithAnimation(pane.open, activityFoldAnimation)
+					parts.Trigger.FillWidth().Height(activityHeaderHeight).Label(pane.id).OnClick(a.manualActivityFold(pane.id, pane.open, ""))
+					parts.Trigger.Children(func() { ui.Text(pane.id) })
+					parts.Panel(func() { ui.Text(pane.id + " body").Style(s.Height(160)) })
 				})
 			}
 		})

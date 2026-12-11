@@ -8,6 +8,7 @@ import (
 	"gcode/internal/design"
 	"gcode/internal/i18n"
 	"gcode/internal/workflow"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 )
@@ -15,33 +16,38 @@ import (
 // workflowCompletionCard draws the completion card of a finished workflow run:
 // the primary delivery first, the rest as an index, then what the run actually
 // cost. The conversation shows it after a successful result reply.
-func (a *App) workflowCompletionCard(c *ui.Context, run contracts.WorkflowRun, width float32) {
+func (a *App) workflowCompletionCard(run contracts.WorkflowRun, width float32) {
 	view, ok := workflow.Completion(run, a.workflowRunTokens(run))
 	if !ok {
 		return
 	}
 	p := a.palette
-	ui.Column(c.Key("workflow-completion:"+run.ID)).FillWidth().MaxWidth(width).Gap(12).
-		Padding(12).Radius(12).Border(1, p.Border).Background(p.Card).Children(func() {
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Start).Children(func() {
-			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-				ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
-					ui.Text(c, tr(c, "Workflow completed")).FontWeight(600)
+	// TODO(mygo 1.0): .Border(p.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Background(p.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Key("workflow-completion:"+run.ID).Style(s.Width(s.Fill), s.MaxWidth(width), s.Gap(12), s.Padding(12), s.Radius(12), s.BorderWidth(1), s.BorderColor(p.Border), s.Background(p.Card)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Start)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
+					ui.Text(tr("Workflow completed")).Style(s.FontWeight(600))
+					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					if view.Delivered > 0 {
-						ui.Text(c, fmt.Sprintf(tr(c, "%d delivered"), view.Delivered)).
-							FontSize(design.TextSize(c, design.TextSmall)).TextColor(p.Muted).SingleLine()
+						// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Textf(tr("%d delivered"), view.Delivered).
+							Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(p.Muted), s.SingleLine(true))
 					}
 				})
-				ui.Text(c, view.Name).FillWidth().FontSize(design.TextSize(c, design.TextBase)).TextColor(p.Muted).Wrap()
+				// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(view.Name).Style(s.Width(s.Fill), s.FontSize(design.TextSize(design.TextBase)), s.TextColor(p.Muted))
 			})
-			iconButton(c.Key("workflow-completion-open:"+run.ID), "alt-arrow-right", tr(c, "Open run details")).Shrink(0).
+			// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
+			iconButton("alt-arrow-right", tr("Open run details")).Style(s.NoShrink(true)).
 				OnClick(func() { a.openWorkflowRun(run.ID) })
 		})
 		if view.HasPrimary {
-			a.workflowCompletionPreview(c, run.ID, view)
+			a.workflowCompletionPreview(run.ID, view)
 		}
-		a.workflowCompletionIndex(c, run, view)
-		a.workflowCompletionStats(c, view)
+		a.workflowCompletionIndex(run, view)
+		a.workflowCompletionStats(view)
 	})
 }
 
@@ -49,42 +55,48 @@ func (a *App) workflowCompletionCard(c *ui.Context, run contracts.WorkflowRun, w
 // The body follows the type recorded at publish time, so a Markdown delivery
 // reads as Markdown here too. A delivery without a primary has no preview, and
 // the card says so by showing only the index.
-func (a *App) workflowCompletionPreview(c *ui.Context, runID string, view workflow.CompletionView) {
-	ui.Column(c.Key("workflow-completion-preview:" + view.RunID)).FillWidth().Gap(4).Children(func() {
-		textButton(c.Key("workflow-completion-primary:"+view.RunID), view.Primary.Name).
+func (a *App) workflowCompletionPreview(runID string, view workflow.CompletionView) {
+	ui.Column().Key("workflow-completion-preview:"+view.RunID).Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+		// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+		textButton(view.Primary.Name).
 			OnClick(func() { a.openWorkflowArtifact(runID, view.Primary) })
 		mediaType := workflowArtifactMediaType(view.Primary)
+		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch {
 		case mediaType == workflow.ContentTypeMarkdown && strings.TrimSpace(view.Primary.Content) != "":
 			options := markdown.Options{Theme: a.md.Theme, Extensions: a.md.Extensions, CodeBlock: design.MarkdownCodeBlock}
-			markdown.View(c, view.Primary.Content, &options).FillWidth().MaxHeight(240).Clip()
+			markdown.View(view.Primary.Content, &options).FillWidth().MaxHeight(240).Clip()
 		case workflow.IsTextContentType(mediaType) && view.Primary.Content != "":
-			ui.Text(c, view.Primary.Content).FillWidth().Selectable().MaxLines(8).
-				Font(a.state.Settings.Appearance.CodeFont).
-				FontSize(design.TextSize(c, design.TextSmall)).
-				Padding(8).Background(a.palette.CodeWash).Radius(8)
+			// TODO(mygo 1.0): .Font(a.state.Settings.Appearance.CodeFont) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Font(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Background(a.palette.CodeWash) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(view.Primary.Content).Style(s.Width(s.Fill), s.MaxLines(8), s.Font(a.state.Settings.Appearance.CodeFont), s.FontSize(design.TextSize(design.TextSmall)), s.Padding(8), s.Background(a.palette.CodeWash), s.Radius(8)).Selectable()
+
 		case view.Primary.ContentType != "":
-			ui.Text(c, workflowArtifactTypeLabel(c, view.Primary)).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
+			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(workflowArtifactTypeLabel(view.Primary)).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
 		}
 	})
 }
 
 // workflowCompletionIndex lists the deliveries that are not the preview.
-func (a *App) workflowCompletionIndex(c *ui.Context, run contracts.WorkflowRun, view workflow.CompletionView) {
+func (a *App) workflowCompletionIndex(run contracts.WorkflowRun, view workflow.CompletionView) {
 	if len(view.Index.Shown) == 0 && view.Index.Overflow == 0 {
 		return
 	}
-	ui.Column(c.Key("workflow-completion-index:" + view.RunID)).FillWidth().Gap(4).Children(func() {
-		ui.Text(c, tr(c, "Deliveries")).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
-		ui.Row(c).FillWidth().Gap(6).Wrap().Children(func() {
+	ui.Column().Key("workflow-completion-index:"+view.RunID).Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(tr("Deliveries")).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
+		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true)).Children(func() {
 			for _, artifact := range view.Index.Shown {
 				artifact := artifact
-				textButton(c.Key("workflow-completion-artifact:"+view.RunID+":"+artifact.ID), artifact.Name).OnClick(func() {
+				// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+				textButton(artifact.Name).OnClick(func() {
 					a.openWorkflowArtifact(run.ID, artifact)
 				})
 			}
 			if view.Index.Overflow > 0 {
-				textButton(c.Key("workflow-completion-more:"+view.RunID), fmt.Sprintf(tr(c, "+%d"), view.Index.Overflow)).
+				// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+				textButton(fmt.Sprintf(tr("+%d"), view.Index.Overflow)).
 					OnClick(func() {
 						delete(a.workflowUI.artifactFolds, run.ID)
 						a.openWorkflowRun(run.ID)
@@ -97,7 +109,7 @@ func (a *App) workflowCompletionIndex(c *ui.Context, run contracts.WorkflowRun, 
 // workflowCompletionStats is the four facts the card ends with: how long it
 // took, how many tokens it used, how many instances ran, and how many phases
 // it entered. An unknown fact shows —.
-func (a *App) workflowCompletionStats(c *ui.Context, view workflow.CompletionView) {
+func (a *App) workflowCompletionStats(view workflow.CompletionView) {
 	unknown := "—"
 	duration := unknown
 	if view.KnownDuration {
@@ -115,17 +127,19 @@ func (a *App) workflowCompletionStats(c *ui.Context, view workflow.CompletionVie
 	if view.Phases > 0 {
 		phases = fmt.Sprintf("%d", view.Phases)
 	}
-	ui.Row(c.Key("workflow-completion-stats:" + view.RunID)).FillWidth().Gap(14).Wrap().Children(func() {
+	ui.Row().Key("workflow-completion-stats:"+view.RunID).Style(s.Width(s.Fill), s.Gap(14), s.Wrap(true)).Children(func() {
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for _, stat := range []struct{ label, value string }{
-			{tr(c, "Duration"), duration},
-			{tr(c, "Tokens"), tokens},
-			{tr(c, "Instances"), agents},
-			{tr(c, "Phases entered"), phases},
+			{tr("Duration"), duration},
+			{tr("Tokens"), tokens},
+			{tr("Instances"), agents},
+			{tr("Phases entered"), phases},
 		} {
-			ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, stat.label).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).SingleLine()
-				ui.Text(c, stat.value).FontSize(design.TextSize(c, design.TextSmall)).
-					TextColor(a.palette.Text).FontFeatures("tnum").SingleLine()
+			ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(stat.label).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted), s.SingleLine(true))
+				// TODO(mygo 1.0): .TextColor(a.palette.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(stat.value).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Text), s.FontFeatures("tnum"), s.SingleLine(true))
 			})
 		}
 	})

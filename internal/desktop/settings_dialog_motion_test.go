@@ -14,10 +14,10 @@ func TestSettingsDialogEnterMotion(t *testing.T) {
 			a := testApp(t, "default")
 			a.state.Settings.Appearance.MotionPreference = preference
 			open := false
-			tt := ui.NewTester(func(c *ui.Context) {
-				a.configureMotion(c)
-				a.settingsDialog(c, "entry-test", "Edit command", &open, 400, func() {
-					ui.Text(c, "Command name")
+			tt := ui.NewTester(func() {
+				a.configureMotion()
+				a.settingsDialog("entry-test", "Edit command", &open, 400, func() {
+					ui.Text("Command name")
 				})
 			}, 640, 480)
 			for range 2 {

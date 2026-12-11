@@ -3,61 +3,69 @@ package desktop
 import (
 	"gcode/internal/design"
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 const gcodeGitHubURL = "https://github.com/chengliang4810/GCode"
 
-func (a *App) aboutSettings(c *ui.Context) {
+func (a *App) aboutSettings() {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 	services := c.Services()
-	a.aboutVersion(c)
-	a.settingsCard(c, func() {
-		ui.Column(c.Key("about-introduction")).FillWidth().Label(tr(c, "About GCode")).Padding(12, 16).Gap(16).Children(func() {
-			ui.Column(c).FillWidth().Gap(8).Children(func() {
-				ui.Text(c, "GCode").FontSize(design.TextSize(c, design.TextTitle)).FontWeight(600)
-				ui.Text(c, tr(c, "GCode means “Go Code” — an invitation to start coding — and also stands for Go, the language it is built with.")).
-					FontSize(design.TextSize(c, design.TextBase)).TextColor(c.Theme().TextMuted)
+	a.aboutVersion()
+	a.settingsCard(func() {
+		ui.Column().Key("about-introduction").Style(s.Width(s.Fill), s.Padding(12, 16), s.Gap(16)).Label(tr("About GCode")).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+				ui.Text("GCode").Style(s.FontSize(design.TextSize(design.TextTitle)), s.FontWeight(600))
+				ui.Text(tr("GCode means “Go Code” — an invitation to start coding — and also stands for Go, the language it is built with.")).
+					Style(s.FontSize(design.TextSize(design.TextBase)), s.TextColor(s.Palette.TextMuted))
 			})
 			// Capabilities stay one line each: the about page states what the
 			// build is, and the settings pages themselves explain how it works.
-			ui.Column(c.Key("about-features")).FillWidth().Label(tr(c, "GCode capabilities")).Gap(4).Children(func() {
+			ui.Column().Key("about-features").Style(s.Width(s.Fill), s.Gap(4)).Label(tr("GCode capabilities")).Children(func() {
 				for _, key := range []string{
 					"Three model protocols: OpenAI Chat Completions, OpenAI Responses and Anthropic Messages, with providers you configure yourself.",
 					"Native desktop UI over the same Go core: chat, files, terminal, Git and subagents.",
 					"Local conversations by default; the core also runs headless on a server you own.",
 				} {
-					ui.Text(c.Key("about-capability-"+key[:12]), tr(c, key)).
-						FontSize(design.TextSize(c, design.TextBase)).TextColor(c.Theme().TextMuted).LineHeight(1.5)
+					ui.Text(tr(key)).Key("about-capability-"+key[:12]).
+						Style(s.FontSize(design.TextSize(design.TextBase)), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.5))
 				}
 			})
 		})
 	})
-	a.settingsCard(c, func() {
-		a.settingsDataRow(c, "GitHub", gcodeGitHubURL, func() {
-			textButton(c.Key("about-github"), tr(c, "View on GitHub")).
+	a.settingsCard(func() {
+		a.settingsDataRow("GitHub", gcodeGitHubURL, func() {
+			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+			textButton(tr("View on GitHub")).
 				OnClick(func() { services.OpenURL(gcodeGitHubURL) })
 		})
 	})
-	a.performanceSettings(c)
+	a.performanceSettings()
 }
 
-func (a *App) performanceSettings(c *ui.Context) {
+func (a *App) performanceSettings() {
 	if a.capturePerformance == nil {
 		return
 	}
-	a.settingsCard(c, func() {
-		a.settingsRow(c, "Performance diagnostics", "Records local process resources every 10 seconds. Capturing takes 15 seconds and includes a garbage collection.", func() {})
-		ui.Column(c).FillWidth().Padding(0, 16, 12, 16).Gap(8).Children(func() {
-			ui.Row(c).Wrap().Gap(8).Children(func() {
-				textButton(c.Key("performance-open-logs"), tr(c, "Open logs folder")).OnClick(func() { a.openPerformanceDirectory(a.performanceLogDirectory) })
+	a.settingsCard(func() {
+		a.settingsRow("Performance diagnostics", "Records local process resources every 10 seconds. Capturing takes 15 seconds and includes a garbage collection.", func() {})
+		ui.Column().Style(s.Width(s.Fill), s.Padding(0, 16, 12, 16), s.Gap(8)).Children(func() {
+			ui.Row().Style(s.Wrap(true), s.Gap(8)).Children(func() {
+				// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+				textButton(tr("Open logs folder")).OnClick(func() { a.openPerformanceDirectory(a.performanceLogDirectory) })
 				label := "Capture performance (15s)"
 				if a.performanceCapturing {
 					label = "Capturing performance…"
 				}
-				textButton(c.Key("performance-capture"), tr(c, label)).Disabled(a.performanceCapturing).OnClick(a.startPerformanceCapture)
+				// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+				textButton(tr(label)).Disabled(a.performanceCapturing).OnClick(a.startPerformanceCapture)
 			})
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if a.performanceResult != "" {
-				ui.Text(c.Key("performance-result"), a.performanceResult).FillWidth().Selectable().TextColor(a.palette.Muted)
+				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(a.performanceResult).Key("performance-result").Style(s.Width(s.Fill), s.TextColor(a.palette.Muted)).Selectable()
 			}
 		})
 	})

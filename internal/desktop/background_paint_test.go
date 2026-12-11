@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"gcode/internal/design"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/shader"
 )
@@ -20,9 +21,10 @@ func TestBackgroundShaderMatchesSourceAlphaMask(t *testing.T) {
 	}
 	bitmap := ui.NewBitmap(source)
 	hero, composer := ui.Rect{W: 80, H: 64}, ui.Rect{X: 22, Y: 24, W: 36, H: 20}
-	tt := ui.NewTester(func(c *ui.Context) {
-		c.Root().Background(ui.Transparent)
-		ui.Box(c).Size(80, 64).Draw(func(p *ui.Painter, r ui.Rect) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		c.Root().Style(s.Background(s.Transparent))
+		ui.Box().Style(s.Width(80), s.Height(64)).Draw(func(p *ui.Painter, r ui.Rect) {
 			conversationBackgroundShader().Draw(p, r, shader.Options{Images: [4]*ui.Bitmap{bitmap}, Uniforms: map[string]any{"Fit": [4]float32{0, 0, 80, 64}, "Composer": [4]float32{22, 24, 36, 20}, "Opacity": float32(.84)}})
 		})
 	}, 80, 64)

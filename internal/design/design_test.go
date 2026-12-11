@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -45,20 +46,20 @@ func TestFrozenResolvedThemeCatalog(t *testing.T) {
 }
 
 func TestPaletteResolutionAndCopyIsolation(t *testing.T) {
-	if p := Palette("not-a-theme", false); p.ID != "gcode-light" || p.Background != ui.Hex("#ffffff") {
+	if p := Palette("not-a-theme", false); p.ID != "gcode-light" || p.Background != style.Hex("#ffffff") {
 		t.Fatal("bad light fallback")
 	}
-	if p := Palette("gcode", true); p.ID != "gcode-dark" || p.Background != ui.Hex("#060606") {
+	if p := Palette("gcode", true); p.ID != "gcode-dark" || p.Background != style.Hex("#060606") {
 		t.Fatal("bad dark family resolution")
 	}
 	themes := Themes()
 	themes[0].Colors["background"] = "#ff0000"
-	if Palette(themes[0].ID, false).Background == ui.Hex("#ff0000") {
+	if Palette(themes[0].ID, false).Background == style.Hex("#ff0000") {
 		t.Fatal("caller changed embedded registry")
 	}
 	first := Palette("gcode-dark", true)
-	first.Syntax["keyword"] = ui.Hex("#ff0000")
-	if Palette("gcode-dark", true).Syntax["keyword"] == ui.Hex("#ff0000") {
+	first.Syntax["keyword"] = style.Hex("#ff0000")
+	if Palette("gcode-dark", true).Syntax["keyword"] == style.Hex("#ff0000") {
 		t.Fatal("palette maps are shared")
 	}
 }
@@ -109,12 +110,15 @@ func TestSettingsPageHeadingFollowsTheFrameTokens(t *testing.T) {
 		{name: "wider", width: 2048, size: s.WideHeadingSize, leading: s.WideHeadingLineHeight},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(Palette("gcode-light", false).UI())
-				ui.Column(c).Fill().Children(func() {
-					s.Heading(c, "Usage statistics", "Settings page heading")
-					ui.Text(c, "Usage statistics").Label("Native font minimum").
-						FontSize(TextSize(c, test.size)).FontWeight(s.HeadingWeight).FixedLineHeight(1)
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+					s.Heading("Usage statistics", "Settings page heading")
+					// TODO(mygo 1.0): .FontSize(TextSize(test.size)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .FontWeight(s.HeadingWeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontWeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text("Usage statistics").Label("Native font minimum").
+						Style(style.FontSize(TextSize(test.size)), style.FontWeight(style.Weight(s.HeadingWeight)), style.FixedLineHeight(1))
 				})
 			}, test.width, 400)
 			bounds, ok := tt.Find("Settings page heading")

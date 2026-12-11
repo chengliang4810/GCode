@@ -9,6 +9,7 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/providerlogo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -151,23 +152,23 @@ func (image media) size() (float32, float32) {
 	return 0, 0
 }
 
-func drawMedia(c *ui.Context, image media, width, height float32) ui.Element {
+func drawMedia(image media, width, height float32) ui.Element {
 	if source := image.source(); source != nil {
-		return ui.Image(c, source).Size(width, height).Fit(ui.Contain)
+		return ui.Image(source).Fit(ui.Contain).Style(s.Width(width), s.Height(height))
 	}
-	return ui.Text(c, tr(c, "Preview unavailable")).TextColor(c.Theme().TextMuted)
+	return ui.Text(tr("Preview unavailable")).Style(s.TextColor(s.Palette.TextMuted))
 }
 
-func imageThumbnail(c *ui.Context, image media, w, h float32, label string, open func()) {
+func imageThumbnail(image media, w, h float32, label string, open func()) {
 	if w <= 0 || h <= 0 {
 		w, h = 240, 180
 	}
 	scale := min(float32(1), min(360/w, 260/h))
 	if source := image.source(); source != nil {
-		ui.Image(c, source).Width(w * scale).MaxWidthPercent(100).AspectRatio(w / h).Fit(ui.Contain).
-			Radius(10).Cursor(ui.CursorPointer).Focusable().FocusRing(true).Role(ui.RoleButton).Label(label).OnClick(open)
+		// TODO(mygo 1.0): .Width(w * scale) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Image(source).Fit(ui.Contain).Style(s.Width(w*scale), s.MaxWidth(s.Percent(100)), s.AspectRatio(w/h), s.Radius(10), s.Cursor(s.CursorPointer)).Focusable().FocusRing(true).Role(ui.RoleButton).Label(label).OnClick(open)
 	} else {
-		textButton(c, tr(c, "Preview unavailable")).Label(label).OnClick(open)
+		textButton(tr("Preview unavailable")).Label(label).OnClick(open)
 	}
 }
 
@@ -181,39 +182,51 @@ func (a *App) closeImage() {
 	a.imageOpen = false
 }
 
-func (a *App) imageAttachment(c *ui.Context, item contracts.Attachment) {
+func (a *App) imageAttachment(item contracts.Attachment) {
 	image := a.attachmentMedia(item.AssetRef)
-	ui.Column(c).Gap(6).Children(func() {
-		imageThumbnail(c, image, float32(item.Width), float32(item.Height), tr(c, "Open ")+item.Name, func() {
+	ui.Column().Style(s.Gap(6)).Children(func() {
+		imageThumbnail(image, float32(item.Width), float32(item.Height), tr("Open ")+item.Name, func() {
 			a.openImage(item.AssetRef)
 		})
-		ui.Text(c, item.Name).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
+		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(item.Name).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
 	})
 }
-func (a *App) imageDialog(c *ui.Context) {
+func (a *App) imageDialog() {
+	c := ui.Current()
 	if !a.imageOpen {
 		a.stopImageGIF()
 	}
-	ui.DialogBase(c, &a.imageOpen, func(back, panel ui.Element) {
+	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep a.imageOpen in a *ui.Signal and pass it
+	ui.DialogBase(&a.imageOpen, func(back, panel ui.Element) {
 		panel.OnShortcut(0, ui.KeyEscape, a.closeImage)
+		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 		width, height := c.Size()
-		back.Background(ui.RGBA(0, 0, 0, .8))
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		back.Background(s.RGBA(0, 0, 0, .8))
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 		panel.Width(max(320, width-100)).Height(max(280, height-100)).Padding(12).Radius(12).Background(a.palette.Background)
-		ui.Column(c).Fill().Gap(8).Children(func() {
-			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Spacer(c)
-				iconButton(c, "minus", tr(c, "Zoom out")).OnClick(func() { a.imageZoom = max(.25, a.imageZoom-.25) })
-				textButton(c, tr(c, "Reset zoom")).OnClick(func() { a.imageZoom = 1 })
-				iconButton(c, "plus", tr(c, "Zoom in")).OnClick(func() { a.imageZoom = min(4, a.imageZoom+.25) })
-				iconButton(c, "close", tr(c, "Close image")).OnClick(a.closeImage)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(8)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Spacer()
+				iconButton("minus", tr("Zoom out")).OnClick(func() { a.imageZoom = max(.25, a.imageZoom-.25) })
+				textButton(tr("Reset zoom")).OnClick(func() { a.imageZoom = 1 })
+				iconButton("plus", tr("Zoom in")).OnClick(func() { a.imageZoom = min(4, a.imageZoom+.25) })
+				iconButton("close", tr("Close image")).OnClick(a.closeImage)
 			})
-			ui.Scroll(c).Grow(1).Children(func() {
+			ui.ScrollView().Style(s.Grow(1)).Children(func() {
 				image := a.attachmentMedia(a.imageRef)
 				w, h := (width-160)*a.imageZoom, (height-190)*a.imageZoom
-				if player := a.previewImageGIF(c, image.gif); player != nil {
-					ui.Video(c, player).Size(w, h).Fit(ui.Contain).Label(tr(c, "Image preview"))
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+				if player := a.previewImageGIF(image.gif); player != nil {
+					// TODO(mygo 1.0): .Size(w) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Video(player).Fit(ui.Contain).Style(s.Width(w), s.Height(h)).Label(tr("Image preview"))
 				} else {
-					drawMedia(c, image, w, h)
+					drawMedia(image, w, h)
 				}
 			})
 		})

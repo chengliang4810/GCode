@@ -21,11 +21,11 @@ func (a *App) stopImageGIF() {
 	a.imageGIF = nil
 }
 
-func (a *App) previewImageGIF(c *ui.Context, data []byte) *ui.VideoPlayer {
+func (a *App) previewImageGIF(data []byte) *ui.VideoPlayer {
 	if a.imageGIF != nil && a.imageGIF.ref != a.imageRef {
 		a.stopImageGIF()
 	}
-	if len(data) == 0 || a.reduceMotion(c) {
+	if len(data) == 0 || a.reduceMotion() {
 		return nil
 	}
 	if a.imageGIF == nil && !a.imageGIFLoading && !a.closed {

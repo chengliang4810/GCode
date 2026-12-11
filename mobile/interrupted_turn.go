@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"gcode/internal/contracts"
@@ -51,13 +52,14 @@ func editableTurnTarget(snapshot contracts.Snapshot, sessionID string) messageEd
 	return target
 }
 
-func (a *app) messageEditEntry(c *ui.Context, k tokens, target messageEditTarget) {
+func (a *app) messageEditEntry(k tokens, target messageEditTarget) {
 	if target.messageID == "" {
 		return
 	}
-	state := a.chatActions(c)
+	state := a.chatActions()
 	disabled := !a.link.connected() || state.retrying || state.acceptedEditMessage == target.messageID
-	actionButton(c.Key("edit-message:"+target.messageID), k, actionOptions{
+	// TODO(mygo 1.0): actionButton no longer takes a context: give the key to the element it makes with .Key
+	actionButton(k, actionOptions{
 		Label: a.t("Edit message"), Disabled: disabled,
 		OnClick: func() {
 			current := state.owner.editableTurnTarget(state.sessionID)
@@ -68,7 +70,7 @@ func (a *app) messageEditEntry(c *ui.Context, k tokens, target messageEditTarget
 	})
 }
 
-func (a *app) messageEditSheet(c *ui.Context, k tokens, state *chatActionState, panel *chatActionSheet) {
+func (a *app) messageEditSheet(k tokens, state *chatActionState, panel *chatActionSheet) {
 	title := a.t("Edit message")
 	open := &panel.open
 	if panel.busy {
@@ -78,25 +80,32 @@ func (a *app) messageEditSheet(c *ui.Context, k tokens, state *chatActionState, 
 		open = &modalOpen
 	}
 	canSend := a.messageEditCanSend(state, panel)
-	phoneBottomSheet(c.Key("edit-user-message"), k, open, title, func() {
-		phoneBar(c, k, barOptions{Title: title, Trailing: func() {
-			barEntry(c.Key("cancel-message-edit"), k, barEntryOptions{
+	// TODO(mygo 1.0): phoneBottomSheet no longer takes a context: give the key to the element it makes with .Key
+	phoneBottomSheet(k, open, title, func() {
+		phoneBar(k, barOptions{Title: title, Trailing: func() {
+			// TODO(mygo 1.0): barEntry no longer takes a context: give the key to the element it makes with .Key
+			barEntry(k, barEntryOptions{
 				Label: a.t("Cancel"), Disabled: panel.busy, OnClick: func() { panel.open = false },
 			})
 		}})
-		ui.Scroll(c.Key("edit-message-scroll")).Grow(1).Basis(0).FillWidth().Children(func() {
-			ui.Column(c).FillWidth().Padding(k.PagePadding).Gap(k.Gap).Children(func() {
+		ui.ScrollView().Key("edit-message-scroll").Style(s.Grow(1), s.Basis(0), s.Width(s.Fill)).Children(func() {
+			// TODO(mygo 1.0): .Padding(k.PagePadding) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Gap(k.Gap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Column().Style(s.Width(s.Fill), s.Padding(k.PagePadding), s.Gap(k.Gap)).Children(func() {
 				if panel.edit.replacesTail {
-					cardNote(c, k, a.t("Resending replaces the conversation from this message onward."), k.Muted)
+					cardNote(k, a.t("Resending replaces the conversation from this message onward."), k.Muted)
 				}
-				ui.TextArea(c.Key("edit-message-text"), &panel.text).FillWidth().Label(a.t("Message")).Disabled(panel.busy)
+				// TODO(mygo 1.0): ui.TextArea takes a signal in 1.0, not a pointer: keep panel.text in a *ui.Signal and pass it
+				ui.TextArea(&panel.text).Key("edit-message-text").Style(s.Width(s.Fill)).Label(a.t("Message")).Disabled(panel.busy)
 				if panel.notice != "" {
-					cardNote(c, k, panel.notice, k.Danger)
+					cardNote(k, panel.notice, k.Danger)
 				}
 			})
 		})
-		ui.Column(c).FillWidth().Shrink(0).Padding(k.PagePadding).Children(func() {
-			actionButton(c.Key("resend-edited-message"), k, actionOptions{
+		// TODO(mygo 1.0): .Padding(k.PagePadding) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(s.Width(s.Fill), s.NoShrink(true), s.Padding(k.PagePadding)).Children(func() {
+			// TODO(mygo 1.0): actionButton no longer takes a context: give the key to the element it makes with .Key
+			actionButton(k, actionOptions{
 				Label: a.t("Replace and resend"), Primary: true, Disabled: !canSend,
 				OnClick: func() { a.resendEditedMessage(state, panel) },
 			})

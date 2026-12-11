@@ -16,6 +16,7 @@ type deviceNavigation struct {
 	fileDir       string
 }
 
+// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 type conversationNavigation struct {
 	draft              string
 	historyList        ui.ListState // Keeps the visible row and its inset across mounts.

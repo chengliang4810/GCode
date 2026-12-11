@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"gcode/internal/i18n"
@@ -55,57 +56,58 @@ func (a *app) linkText() string {
 // The frame is also where the page's own gray comes from: the reference draws
 // every screen on #F5F5F5 and stands its cards on that, so the window's white
 // is the wrong face under them (theme.go).
-func (a *app) tabView(c *ui.Context) {
-	k := a.phoneTokens(c)
-	wide := a.wide(c)
+func (a *app) tabView() {
+	k := a.phoneTokens()
+	wide := a.wide()
 	showNavigation := wide || a.screen != screenTranscript
-	ui.Column(c).Fill().Background(k.Page).Children(func() {
+	// TODO(mygo 1.0): .Background(k.Page) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(k.Page)).Children(func() {
 		// Keep the destination content in its own flex item. Without this
 		// boundary a large-text list can make its scroll child consume the
 		// whole column, placing the fixed navigation bar after the window.
-		a.notificationBanner(c, k)
-		content := ui.Column(c).FillWidth().Grow(1).Basis(0).MinWidth(0).MinHeight(0)
+		a.notificationBanner(k)
+		content := ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinWidth(0), s.MinHeight(0))
 		content.Children(func() {
 			switch {
 			case (a.screen == screenSessions || a.screen == screenTranscript) && wide:
 				// The two conversation screens share one wide shape: on a
 				// landscape phone or a tablet the list stays beside the
 				// conversation instead of being replaced by it.
-				a.panesView(c)
+				a.panesView()
 			case a.screen == screenSessions:
-				showNavigation = !a.sessionsView(c)
+				showNavigation = !a.sessionsView()
 			case a.screen == screenTranscript && a.drafting:
-				a.draftPane(c, k, true)
+				a.draftPane(k, true)
 			case a.screen == screenTranscript:
-				a.transcriptView(c)
+				a.transcriptView()
 			case a.screen == screenFiles:
-				a.filesView(c)
+				a.filesView()
 			default:
-				a.settingsView(c)
+				a.settingsView()
 			}
 		})
 		if showNavigation {
-			a.navBar(c, k)
+			a.navBar(k)
 		}
 	})
-	a.conversationSearchSheet(c, k)
-	a.phoneSheet(c, k)
-	a.sessionWorkspaceSheet(c, k)
-	a.conversationSheet(c, k)
-	a.conversationActionSheet(c, k)
-	a.notificationQuestionSheet(c, k)
-	a.replySourceSheet(c, k)
-	a.loopbackPreviewSheet(c, k)
-	a.hostFileSheet(c, k)
-	a.newProjectSheet(c, k)
+	a.conversationSearchSheet(k)
+	a.phoneSheet(k)
+	a.sessionWorkspaceSheet(k)
+	a.conversationSheet(k)
+	a.conversationActionSheet(k)
+	a.notificationQuestionSheet(k)
+	a.replySourceSheet(k)
+	a.loopbackPreviewSheet(k)
+	a.hostFileSheet(k)
+	a.newProjectSheet(k)
 }
 
 // navBar is the phone's three destinations: conversations, files, settings.
 // There is no fourth one for subagents or bots: the phone is a remote client,
 // and a subagent belongs to the conversation on the host rather than to the
 // person holding the phone (AGENTS.md §3).
-func (a *app) navBar(c *ui.Context, k tokens) {
-	bottomNav(c, k, []navItem{
+func (a *app) navBar(k tokens) {
+	bottomNav(k, []navItem{
 		{Key: "conversations", Label: a.t("Conversations"), Glyph: icon("conversations")},
 		{Key: "files", Label: a.t("Files"), Glyph: icon("folder")},
 		{Key: "settings", Label: a.t("My settings"), Glyph: icon("settings")},
@@ -116,47 +118,55 @@ func (a *app) navBar(c *ui.Context, k tokens) {
 // address, the pairing code and the two actions that follow from them. It is one
 // card because they are one decision; a card for each would put the button a
 // scroll away from the field it submits.
-func (a *app) connectionCard(c *ui.Context, k tokens) {
+func (a *app) connectionCard(k tokens) {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 	clipboard := c.Services()
-	card(c, k, func() {
+	card(k, func() {
 		var progress statusIndicator
 		if a.busy {
 			progress = statusIndicator{a.t("Connecting…"), statusPending}
 		}
-		cardRow(c.Key("pairing-connection"), k, cardRowOptions{Glyph: icon("laptop"), Label: a.t("Connect to another device"), Status: progress})
+		// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
+		cardRow(k, cardRowOptions{Glyph: icon("laptop"), Label: a.t("Connect to another device"), Status: progress})
 		if a.inviteName != "" && strings.TrimSpace(a.host) == a.inviteAddress {
-			cardNote(c, k, a.inviteName, k.Muted)
+			cardNote(k, a.inviteName, k.Muted)
 		}
-		cardDivider(c, k)
+		cardDivider(k)
 		if a.scanPairingCode != nil {
-			cardRow(c.Key("scan-pairing-code"), k, cardRowOptions{
+			// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
+			cardRow(k, cardRowOptions{
 				Label: a.t("Scan pairing QR code"), Disabled: a.busy || a.scanningPairingCode,
 				OnClick: a.scanInvitation,
 			})
-			cardDivider(c, k)
+			cardDivider(k)
 		}
-		cardRow(c.Key("paste-pairing-link"), k, cardRowOptions{
+		// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
+		cardRow(k, cardRowOptions{
 			Label: a.t("Paste pairing link"), Disabled: a.busy || a.scanningPairingCode,
 			OnClick: func() { a.prefillPairingLink(clipboard.ReadClipboard()) },
 		})
-		cardDivider(c, k)
-		cardField(c, k, a.t("Device address"),
+		cardDivider(k)
+		cardField(k, a.t("Device address"),
 			a.t("Scan or paste an invitation to fill in the device address."),
 			&a.host, "")
-		cardDivider(c, k)
-		cardField(c, k, a.t("Pairing code"),
+		cardDivider(k)
+		cardField(k, a.t("Pairing code"),
 			a.t("Use the pairing code from the device you want to connect to."),
 			&a.code, "")
-		cardDivider(c, k)
+		cardDivider(k)
 		if target, err := parseTarget(a.host); err == nil && target.relay {
-			cardPassword(c.Key("relay-password"), k, a.t("Relay password (optional)"), &a.relayPassword)
-			cardDivider(c, k)
+			// TODO(mygo 1.0): cardPassword no longer takes a context: give the key to the element it makes with .Key
+			cardPassword(k, a.t("Relay password (optional)"), &a.relayPassword)
+			cardDivider(k)
 		}
-		ui.Column(c).Padding(k.Gap, 0, k.Gap, 0).Children(func() {
-			primaryRow(c, k, actionOptions{Label: a.t("Connect"), Glyph: icon("remote-server"), Disabled: a.busy || a.scanningPairingCode, OnClick: a.connect})
+		// TODO(mygo 1.0): .Padding(k.Gap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(s.Padding(k.Gap, 0, k.Gap, 0)).Children(func() {
+			primaryRow(k, actionOptions{Label: a.t("Connect"), Glyph: icon("remote-server"), Disabled: a.busy || a.scanningPairingCode, OnClick: a.connect})
 		})
 		if a.phone.pairingNotice != "" {
-			cardError(c.Key("pairing-error"), k, a.phone.pairingNotice)
+			// TODO(mygo 1.0): cardError no longer takes a context: give the key to the element it makes with .Key
+			cardError(k, a.phone.pairingNotice)
 		}
 	})
 }
@@ -166,8 +176,8 @@ func (a *app) connectionCard(c *ui.Context, k tokens) {
 // who wants the host's own wording — or the reverse — has no way to change the
 // system setting without root. The two names are each language's own, so the
 // choice reads the same whichever one is showing.
-func (a *app) languageCard(c *ui.Context, k tokens) {
-	card(c, k, func() {
+func (a *app) languageCard(k tokens) {
+	card(k, func() {
 		for i, choice := range []struct{ language, name string }{
 			{"", a.t("Follow system")},
 			{i18n.Chinese, "简体中文"},
@@ -175,9 +185,9 @@ func (a *app) languageCard(c *ui.Context, k tokens) {
 		} {
 			choice := choice
 			if i > 0 {
-				cardDivider(c, k)
+				cardDivider(k)
 			}
-			cardRow(c, k, cardRowOptions{
+			cardRow(k, cardRowOptions{
 				Label: choice.name, Radio: true, Chosen: a.phone.locale == choice.language,
 				OnClick: func() { a.setLanguage(choice.language) },
 			})
@@ -188,11 +198,11 @@ func (a *app) languageCard(c *ui.Context, k tokens) {
 // aboutCard is what this build is and the way to its one measurement screen:
 // the one question a phone in a bug report has to answer without a shell, and
 // the sub-screen that measures the client's own frames.
-func (a *app) aboutCard(c *ui.Context, k tokens) {
-	card(c, k, func() {
-		a.panelRow(c, k, "info-circle", a.t("About this app"), "", panelAbout)
-		cardDivider(c, k)
-		cardRow(c, k, cardRowOptions{Glyph: icon("tag"), Label: a.t("Current version"), Value: appVersion()})
+func (a *app) aboutCard(k tokens) {
+	card(k, func() {
+		a.panelRow(k, "info-circle", a.t("About this app"), "", panelAbout)
+		cardDivider(k)
+		cardRow(k, cardRowOptions{Glyph: icon("tag"), Label: a.t("Current version"), Value: appVersion()})
 	})
 }
 
@@ -212,33 +222,37 @@ func (a *app) setLanguage(language string) {
 	a.repaint()
 }
 
-func (a *app) filesView(c *ui.Context) {
-	k := a.phoneTokens(c)
+func (a *app) filesView() {
+	k := a.phoneTokens()
 	if t := a.fileTerminal; t != nil && t.visible {
-		a.fileTerminalView(c, k, t)
+		a.fileTerminalView(k, t)
 		return
 	}
-	bar := barOptions{Center: func() { a.deviceCenter(c, k, a.t("Files")) }}
+	bar := barOptions{Center: func() { a.deviceCenter(k, a.t("Files")) }}
 	if a.fileProjectID != "" && a.filePreview.path == "" && a.files.loaded {
 		bar.Trailing = func() {
-			barIcon(c.Key("files-terminal"), k, "terminal", a.t("Open terminal"), false, a.openFileTerminal)
+			// TODO(mygo 1.0): barIcon no longer takes a context: give the key to the element it makes with .Key
+			barIcon(k, "terminal", a.t("Open terminal"), false, a.openFileTerminal)
 		}
 	}
 	if a.fileProjectID != "" {
-		bar.Leading = func() { barIcon(c.Key("files-up"), k, "alt-arrow-left", a.t("Up"), false, a.upFiles) }
+		bar.Leading = func() {
+			// TODO(mygo 1.0): barIcon no longer takes a context: give the key to the element it makes with .Key
+			barIcon(k, "alt-arrow-left", a.t("Up"), false, a.upFiles)
+		}
 	}
-	phoneBar(c, k, bar)
+	phoneBar(k, bar)
 	if a.fileProjectID == "" {
-		a.fileProjects(c, k)
+		a.fileProjects(k)
 		return
 	}
 	if a.filePreview.path != "" {
-		a.previewView(c, k, "project-preview", a.filePreview, a.refreshFiles, func() {
+		a.previewView(k, "project-preview", a.filePreview, a.refreshFiles, func() {
 			a.downloadWorkspaceFile(&a.filePreview, a.fileProjectID, "", a.runProjectFile)
 		})
 		return
 	}
-	a.directoryView(c, k, directoryViewOptions{
+	a.directoryView(k, directoryViewOptions{
 		id: "file-entries:" + a.fileProjectID, path: a.fileDir, label: a.directoryLabel(),
 		loadingLabel: a.t("Loading project files…"), listing: a.files,
 		refresh: a.refreshFiles, openDir: a.openFileDir, openFile: a.openProjectFile,
@@ -252,56 +266,62 @@ type directoryViewOptions struct {
 	openDir, openFile             func(string)
 }
 
-func (a *app) directoryView(c *ui.Context, k tokens, o directoryViewOptions) {
+func (a *app) directoryView(k tokens, o directoryViewOptions) {
 	switch {
 	case o.listing.loading:
-		emptyState(c, k, emptyOptions{Glyph: icon("folder"), Heading: o.loadingLabel})
+		emptyState(k, emptyOptions{Glyph: icon("folder"), Heading: o.loadingLabel})
 		return
 	case o.listing.problem != "":
-		emptyState(c, k, emptyOptions{
+		emptyState(k, emptyOptions{
 			Glyph: icon("danger-triangle"), Heading: o.listing.problem,
 			Action: &actionOptions{Label: a.t("Refresh"), OnClick: o.refresh},
 		})
 		return
 	}
 	entries := fileEntries(o.listing.files, o.path)
-	filePathHeading(c, k, o.label)
+	filePathHeading(k, o.label)
 	if len(entries) == 0 {
-		emptyState(c, k, emptyOptions{Glyph: icon("folder"), Heading: a.t("This directory is empty.")})
+		emptyState(k, emptyOptions{Glyph: icon("folder"), Heading: a.t("This directory is empty.")})
 		return
 	}
-	ui.Scroll(c.Key(o.id + ":" + o.path)).FillWidth().Grow(1).Basis(0).MinHeight(0).Children(func() {
-		ui.Column(c).FillWidth().Children(func() {
+	ui.ScrollView().Key(o.id+":"+o.path).Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill)).Children(func() {
 			for i, entry := range entries {
 				onClick := func() { o.openFile(entry.Path) }
 				if entry.Dir {
 					onClick = func() { o.openDir(entry.Path) }
 				}
-				fileRow(c.Key(entry.Path), k, fileRowOptions{
+				// TODO(mygo 1.0): fileRow no longer takes a context: give the key to the element it makes with .Key
+				fileRow(k, fileRowOptions{
 					Name: entry.Name, Directory: entry.Dir, Separator: i < len(entries)-1, OnClick: onClick,
 				})
 			}
 			if o.listing.truncated {
-				ui.Text(c, a.t("Some entries were omitted by the host.")).FontSize(k.Body).TextColor(k.Muted).Padding(k.PagePadding)
+				// TODO(mygo 1.0): .FontSize(k.Body) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(k.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .Padding(k.PagePadding) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(a.t("Some entries were omitted by the host.")).Style(s.FontSize(k.Body), s.TextColor(k.Muted), s.Padding(k.PagePadding))
 			}
 		})
 	})
 }
 
-func (a *app) fileProjects(c *ui.Context, k tokens) {
+func (a *app) fileProjects(k tokens) {
 	projects := a.link.fileProjects()
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(projects) == 0 {
 		if a.link.connected() {
-			emptyState(c, k, emptyOptions{Glyph: icon("folder"), Heading: a.t("No project folders")})
+			emptyState(k, emptyOptions{Glyph: icon("folder"), Heading: a.t("No project folders")})
 		} else {
-			ui.Column(c).Fill()
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill))
 		}
 		return
 	}
-	ui.Scroll(c.Key("file-projects")).FillWidth().Grow(1).Basis(0).MinHeight(0).Children(func() {
-		ui.Column(c).FillWidth().Children(func() {
+	ui.ScrollView().Key("file-projects").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill)).Children(func() {
 			for i, project := range projects {
-				fileRow(c.Key(project.ID), k, fileRowOptions{
+				// TODO(mygo 1.0): fileRow no longer takes a context: give the key to the element it makes with .Key
+				fileRow(k, fileRowOptions{
 					Name: project.Name, Subtitle: project.Path, Directory: true, Project: true, Separator: i < len(projects)-1,
 					OnClick: func() { a.openFileProject(project.ID) },
 				})
@@ -310,40 +330,46 @@ func (a *app) fileProjects(c *ui.Context, k tokens) {
 	})
 }
 
-func (a *app) previewView(c *ui.Context, k tokens, key string, preview filePreviewState, refresh, download func()) {
-	filePathHeading(c, k, preview.path)
+func (a *app) previewView(k tokens, key string, preview filePreviewState, refresh, download func()) {
+	filePathHeading(k, preview.path)
 	if !preview.loading {
 		label := a.t("Download")
 		if preview.downloading {
 			label = a.t("Downloading…")
 		}
-		cardRow(c.Key(key+":download"), k, cardRowOptions{Label: label, Disabled: preview.downloading, OnClick: download})
+		// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
+		cardRow(k, cardRowOptions{Label: label, Disabled: preview.downloading, OnClick: download})
 	}
 	if preview.downloadProblem != "" {
-		filePathHeading(c, k, preview.downloadProblem)
+		filePathHeading(k, preview.downloadProblem)
 	}
 	switch {
 	case preview.loading:
-		emptyState(c, k, emptyOptions{Glyph: icon("document"), Heading: a.t("Loading file…")})
+		emptyState(k, emptyOptions{Glyph: icon("document"), Heading: a.t("Loading file…")})
 	case preview.problem != "":
-		emptyState(c, k, emptyOptions{
+		emptyState(k, emptyOptions{
 			Glyph: icon("danger-triangle"), Heading: preview.problem,
 			Action: &actionOptions{Label: a.t("Refresh"), OnClick: refresh},
 		})
 	case preview.unavailable:
-		emptyState(c, k, emptyOptions{Glyph: icon("document"), Heading: a.t("Download this file to open it.")})
+		emptyState(k, emptyOptions{Glyph: icon("document"), Heading: a.t("Download this file to open it.")})
 	case preview.content == "":
-		emptyState(c, k, emptyOptions{Glyph: icon("document"), Heading: a.t("This file is empty.")})
+		emptyState(k, emptyOptions{Glyph: icon("document"), Heading: a.t("This file is empty.")})
 	default:
-		ui.Scroll(c.Key(key + ":" + preview.path)).FillWidth().Grow(1).Basis(0).MinHeight(0).Children(func() {
-			ui.Text(c, preview.content).FillWidth().FontSize(k.Body).Padding(k.PagePadding)
+		ui.ScrollView().Key(key+":"+preview.path).Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
+			// TODO(mygo 1.0): .FontSize(k.Body) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Padding(k.PagePadding) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(preview.content).Style(s.Width(s.Fill), s.FontSize(k.Body), s.Padding(k.PagePadding))
 		})
 	}
 }
 
-func filePathHeading(c *ui.Context, k tokens, path string) {
-	ui.Text(c, path).FillWidth().FontSize(k.Body).TextColor(k.Muted).
-		SingleLine().TruncateStart().PaddingX(k.PagePadding).PaddingY(k.GapMid)
+func filePathHeading(k tokens, path string) {
+	// TODO(mygo 1.0): .FontSize(k.Body) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .TextColor(k.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .PaddingX(k.PagePadding) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .PaddingY(k.GapMid) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Text(path).Style(s.Width(s.Fill), s.FontSize(k.Body), s.TextColor(k.Muted), s.SingleLine(true), s.Padding(k.GapMid, k.PagePadding, k.GapMid, k.PagePadding)).TruncateStart()
 }
 
 func (a *app) directoryLabel() string {
@@ -357,17 +383,17 @@ func (a *app) directoryLabel() string {
 }
 
 // sessionsView returns whether the narrow view opened a project detail.
-func (a *app) sessionsView(c *ui.Context) bool {
-	k := a.phoneTokens(c)
+func (a *app) sessionsView() bool {
+	k := a.phoneTokens()
 	if a.projectID != "" {
 		if project, found := a.selectedProject(); found {
-			a.projectHeader(c, k, project)
-			a.projectSessions(c, k, project, false)
+			a.projectHeader(k, project)
+			a.projectSessions(k, project, false)
 			return true
 		}
 	}
-	phoneBar(c, k, a.conversationBar(c, k))
-	a.sessionList(c, k, false)
+	phoneBar(k, a.conversationBar(k))
+	a.sessionList(k, false)
 	return false
 }
 
@@ -380,45 +406,57 @@ func (a *app) selectedProject() (projectRow, bool) {
 	return projectRow{}, false
 }
 
-func (a *app) projectHeader(c *ui.Context, k tokens, project projectRow) {
+func (a *app) projectHeader(k tokens, project projectRow) {
 	title := fmt.Sprintf("%s (%d)", a.projectName(project), len(project.Sessions))
-	ui.Row(c).FillWidth().MinHeight(k.ChatHeaderHeight).Shrink(0).
-		PaddingX(k.BarEdgeInset).Gap(k.GapSmall).AlignItems(ui.Center).Children(func() {
-		barIcon(c.Key("project-back"), k, "alt-arrow-left", a.t("Back"), false, a.closeProject)
-		ui.Box(c).Width(k.TapTarget).Shrink(0)
-		ui.Column(c).Grow(1).Basis(0).MinWidth(0).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, title).FontSize(k.Title).FontWeight(600).MaxLines(1).Role(ui.RoleHeading).Level(1)
+	// TODO(mygo 1.0): .MinHeight(k.ChatHeaderHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .PaddingX(k.BarEdgeInset) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Gap(k.GapSmall) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Style(s.Width(s.Fill), s.MinHeight(k.ChatHeaderHeight), s.NoShrink(true), s.Padding(0, k.BarEdgeInset, 0, k.BarEdgeInset), s.Gap(k.GapSmall), s.Align(s.Center)).Children(func() {
+		// TODO(mygo 1.0): barIcon no longer takes a context: give the key to the element it makes with .Key
+		barIcon(k, "alt-arrow-left", a.t("Back"), false, a.closeProject)
+		// TODO(mygo 1.0): .Width(k.TapTarget) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(s.Width(k.TapTarget), s.NoShrink(true))
+		ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Align(s.Center)).Children(func() {
+			// TODO(mygo 1.0): .FontSize(k.Title) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(title).Style(s.FontSize(k.Title), s.FontWeight(600), s.MaxLines(1)).Role(ui.RoleHeading).Level(1)
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if device := a.deviceLabel(); device != "" {
-				ui.Text(c, device).FontSize(k.Caption).TextColor(k.Muted).MaxLines(1)
+				// TODO(mygo 1.0): .FontSize(k.Caption) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(k.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(device).Style(s.FontSize(k.Caption), s.TextColor(k.Muted), s.MaxLines(1))
 			}
 		})
-		feedbackSlot(c.Key("project-feedback"), k, a.notice)
-		a.projectActions(c, k, project)
+		// TODO(mygo 1.0): feedbackSlot no longer takes a context: give the key to the element it makes with .Key
+		feedbackSlot(k, a.notice)
+		a.projectActions(k, project)
 	})
 }
 
-func (a *app) conversationBar(c *ui.Context, k tokens) barOptions {
+func (a *app) conversationBar(k tokens) barOptions {
 	var options barOptions
 	if a.projectID != "" {
 		options.Leading = func() {
-			barIcon(c.Key("project-back"), k, "alt-arrow-left", a.t("Back"), false, a.closeProject)
+			// TODO(mygo 1.0): barIcon no longer takes a context: give the key to the element it makes with .Key
+			barIcon(k, "alt-arrow-left", a.t("Back"), false, a.closeProject)
 		}
 	} else if a.link.canSearchConversations() {
-		options.Leading = func() { a.conversationSearchButton(c, k) }
+		options.Leading = func() { a.conversationSearchButton(k) }
 	}
 	if a.link.connected() || a.scanPairingCode != nil {
 		options.Trailing = func() {
-			barIconMenu(c.Key("home-new-menu"), k, "add-circle", a.t("New"), a.busy, func(menu *ui.Menu) {
+			// TODO(mygo 1.0): barIconMenu no longer takes a context: give the key to the element it makes with .Key
+			barIconMenu(k, "add-circle", a.t("New"), a.busy, func(menu *ui.Menu) {
 				creationDisabled := a.busy || !a.link.connected()
-				if menu.Item(a.t("New conversation")).ID("new-conversation").Disabled(creationDisabled).Chosen() {
+				menu.Item(a.t("New conversation")).ID("new-conversation").Disabled(creationDisabled).OnClick(func() {
 					a.create()
-				}
-				if menu.Item(a.t("New project")).ID("new-project").Disabled(creationDisabled).Chosen() {
+				})
+				menu.Item(a.t("New project")).ID("new-project").Disabled(creationDisabled).OnClick(func() {
 					a.openNewProject()
-				}
+				})
 				if project, found := a.selectedProject(); found {
 					a.markProjectReadMenuItem(menu, project, creationDisabled)
 				}
+				// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
 				if a.scanPairingCode != nil && menu.Item(a.t("Scan pairing QR code")).ID("scan-pairing-code").
 					Disabled(a.busy || a.scanningPairingCode).Chosen() {
 					a.startPairing()
@@ -430,9 +468,9 @@ func (a *app) conversationBar(c *ui.Context, k tokens) barOptions {
 	return options
 }
 
-func (a *app) sessionList(c *ui.Context, k tokens, markOpen bool) {
+func (a *app) sessionList(k tokens, markOpen bool) {
 	if a.deviceLabel() == "" && !a.link.connected() && len(a.link.projects()) == 0 {
-		emptyState(c, k, emptyOptions{
+		emptyState(k, emptyOptions{
 			Pairing: true, Heading: a.t("No paired computer"),
 			Detail: a.t("Pair GCode on a computer to view and control its conversations from this phone."),
 			Action: &actionOptions{Label: a.t("Connect to another device"), Glyph: icon("pairing"), OnClick: a.startPairing},
@@ -442,12 +480,12 @@ func (a *app) sessionList(c *ui.Context, k tokens, markOpen bool) {
 
 	if a.projectID != "" {
 		if project, found := a.selectedProject(); found {
-			a.projectSessions(c, k, project, markOpen)
+			a.projectSessions(k, project, markOpen)
 			return
 		}
 	}
 
-	a.homeList(c, k, markOpen)
+	a.homeList(k, markOpen)
 }
 
 func (a *app) projectName(project projectRow) string {
@@ -457,11 +495,15 @@ func (a *app) projectName(project projectRow) string {
 	return project.Name
 }
 
-func (a *app) projectSessions(c *ui.Context, k tokens, project projectRow, markOpen bool) {
+func (a *app) projectSessions(k tokens, project projectRow, markOpen bool) {
 	if markOpen {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-			ui.Text(c, a.projectName(project)).FontSize(k.Title).Bold().PaddingX(k.PagePadding).PaddingY(k.GapMid)
-			feedbackSlot(c.Key("wide-project-feedback"), k, a.notice)
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
+			// TODO(mygo 1.0): .FontSize(k.Title) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .PaddingX(k.PagePadding) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .PaddingY(k.GapMid) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(a.projectName(project)).Style(s.FontSize(k.Title), s.FontWeight(s.Bold), s.Padding(k.GapMid, k.PagePadding, k.GapMid, k.PagePadding))
+			// TODO(mygo 1.0): feedbackSlot no longer takes a context: give the key to the element it makes with .Key
+			feedbackSlot(k, a.notice)
 		})
 	}
 	rows := projectSessionRows(project, a.projectQuery)
@@ -471,13 +513,14 @@ func (a *app) projectSessions(c *ui.Context, k tokens, project projectRow, markO
 			state.Heading = a.t("No matching conversations")
 			state.Action = &actionOptions{Label: a.t("Clear search"), OnClick: func() { a.projectQuery = "" }}
 		}
-		emptyState(c, k, state)
+		emptyState(k, state)
 		return
 	}
-	ui.Scroll(c.Key("project-conversations:" + project.ID)).FillWidth().Grow(1).Basis(0).MinHeight(0).Children(func() {
-		ui.Column(c).FillWidth().Children(func() {
+	ui.ScrollView().Key("project-conversations:"+project.ID).Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill)).Children(func() {
 			for i, row := range rows {
-				conversationRow(c.Key(row.ID), k, rowOptions{
+				// TODO(mygo 1.0): conversationRow no longer takes a context: give the key to the element it makes with .Key
+				conversationRow(k, rowOptions{
 					Title: row.Title, Subtitle: row.Preview, Time: a.activityTime(row.Updated),
 					StatusReading: a.t(row.StatusLabel), UnreadReading: a.t("Unread"),
 					Status: row.StatusLabel, Online: a.link.connected(), Unread: row.Unread,
@@ -493,31 +536,35 @@ func (a *app) projectSessions(c *ui.Context, k tokens, project projectRow, markO
 // left and the open conversation on the right, so opening a conversation no
 // longer hides the others. The bar names the open conversation; there is no
 // "Back", because the list never went away.
-func (a *app) panesView(c *ui.Context) {
-	k := a.phoneTokens(c)
-	phoneBar(c, k, a.conversationBar(c, k))
-	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
+func (a *app) panesView() {
+	k := a.phoneTokens()
+	phoneBar(k, a.conversationBar(k))
+	ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
 		// The seam is the list's own right border: the column keeps ListWidth
 		// edge to edge and the conversation gets exactly the rest, which
 		// never gets narrower than a portrait phone (tokens.go).
-		ui.Column(c).Width(k.ListWidth).Shrink(0).BorderWidth(0, k.Hairline, 0, 0).BorderColor(k.Border).Children(func() {
-			a.sessionList(c, k, true)
+		// TODO(mygo 1.0): .Width(k.ListWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .BorderWidth(k.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .BorderColor(k.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(s.Width(k.ListWidth), s.NoShrink(true), s.BorderColor(k.Border), s.BorderWidth(0, k.Hairline, 0, 0)).Children(func() {
+			a.sessionList(k, true)
 		})
-		pane := ui.Column(c).Grow(1).Basis(0)
+		pane := ui.Column().Style(s.Grow(1), s.Basis(0))
 		if a.openSession != "" || a.drafting {
+			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 			pane.Background(k.ConversationPage)
 		}
 		pane.Children(func() {
 			if a.drafting {
-				a.draftPane(c, k, false)
+				a.draftPane(k, false)
 				return
 			}
 			if a.openSession == "" {
-				a.emptyConversation(c, k)
+				a.emptyConversation(k)
 				return
 			}
-			a.conversationHeader(c, k, false)
-			a.transcriptPane(c, k)
+			a.conversationHeader(k, false)
+			a.transcriptPane(k)
 		})
 	})
 }
@@ -525,8 +572,8 @@ func (a *app) panesView(c *ui.Context) {
 // emptyConversation is the right-hand pane before a conversation is chosen:
 // the list stays usable, and the pane says what it wants instead of showing an
 // empty transcript under a bar that names nothing.
-func (a *app) emptyConversation(c *ui.Context, k tokens) {
-	emptyState(c, k, emptyOptions{
+func (a *app) emptyConversation(k tokens) {
+	emptyState(k, emptyOptions{
 		Glyph:   icon("chat-round-line"),
 		Heading: a.t("No conversation open"),
 		Detail:  a.t("Choose a conversation on the left; the phone only shows what the host sends."),
@@ -549,11 +596,12 @@ func (a *app) activityTime(when time.Time) string {
 	return local.Format("Jan 2")
 }
 
-func (a *app) transcriptView(c *ui.Context) {
-	k := a.phoneTokens(c)
-	ui.Column(c).Fill().Background(k.ConversationPage).Children(func() {
-		a.conversationHeader(c, k, true)
-		a.transcriptPane(c, k)
+func (a *app) transcriptView() {
+	k := a.phoneTokens()
+	// TODO(mygo 1.0): .Background(k.ConversationPage) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(k.ConversationPage)).Children(func() {
+		a.conversationHeader(k, true)
+		a.transcriptPane(k)
 	})
 }
 
@@ -567,31 +615,35 @@ func (a *app) transcriptView(c *ui.Context) {
 // type (survey.md §1, 要点 2). The queue and the background tasks sit directly
 // above it for the same reason: they belong to the turn that is running, not to
 // the history that scrolls away.
-func (a *app) transcriptPane(c *ui.Context, k tokens) {
+func (a *app) transcriptPane(k tokens) {
+	c := ui.Current()
 	position := a.conversationNavigation(a.openSession)
 	var swipe int
-	ui.Column(c).Fill().Clip().Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Overflow(s.Clip)).Children(func() {
 		finding := a.conversationFindOpen()
 		if finding {
-			a.conversationFindBar(c, k)
+			a.conversationFindBar(k)
 		}
 		rows, status, history := a.link.transcriptViewState(a.openSession, a.compactMode, a.language)
 		if finding && a.compactMode {
 			a.find.revealCompactMatch(rows)
 		}
-		swipe = a.transcriptHistoryView(c, k, position, rows, status, history)
-		if a.childConversationFooter(c, k) {
+		swipe = a.transcriptHistoryView(k, position, rows, status, history)
+		if a.childConversationFooter(k) {
 			return
 		}
 		// 排队与后台任务不属于历史：滚动历史时它们留在原处，就在输入框上方。
-		ui.Column(c).FillWidth().Shrink(0).PaddingX(k.PagePadding).Gap(k.GapSmall).Children(func() {
-			a.waitingLines(c, k, status)
+		// TODO(mygo 1.0): .PaddingX(k.PagePadding) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Gap(k.GapSmall) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(s.Width(s.Fill), s.NoShrink(true), s.Padding(0, k.PagePadding, 0, k.PagePadding), s.Gap(k.GapSmall)).Children(func() {
+			a.waitingLines(k, status)
 		})
-		if !a.pendingQuestionEntry(c, k) {
-			a.conversationComposer(c, k, position, status)
+		if !a.pendingQuestionEntry(k) {
+			a.conversationComposer(k, position, status)
 		}
 	})
 	if swipe != 0 && a.stepConversation(swipe) {
+		// TODO(mygo 1.0): c.AnimationFrame is gone: an animated value (ui.NewAnimated, ui.Spring) or ui.OnFrame asks for frames while it moves; in a Draw, p.RepaintNext()
 		c.AnimationFrame()
 	}
 }
@@ -599,11 +651,13 @@ func (a *app) transcriptPane(c *ui.Context, k tokens) {
 // waitingLines are the two bars that sit above the composer: what is queued
 // behind the running turn and what is running in the background. Neither is
 // history, so neither scrolls with it.
-func (a *app) waitingLines(c *ui.Context, k tokens, status conversationStatus) {
-	a.conversationQueue(c, k, status)
+func (a *app) waitingLines(k tokens, status conversationStatus) {
+	a.conversationQueue(k, status)
 	if len(status.Background) > 0 {
 		line := a.t("%d background tasks", len(status.Background))
-		ui.Text(c, line).FontSize(k.Caption).TextColor(k.Muted).Label(line)
+		// TODO(mygo 1.0): .FontSize(k.Caption) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .TextColor(k.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(line).Style(s.FontSize(k.Caption), s.TextColor(k.Muted)).Label(line)
 	}
 }
 
@@ -624,7 +678,8 @@ func joinReading(parts ...string) string {
 // A file row keeps only the file's own name on the line and gives the whole path
 // to assistive technology: at 360 DIP a path takes the room the name needs, and
 // the name is what a person recognises (survey.md §4b).
-func (a *app) stepRow(c *ui.Context, k tokens, step transcript.Row, rail stepRail) {
+func (a *app) stepRow(k tokens, step transcript.Row, rail stepRail) {
+	c := ui.Current()
 	label := ""
 	if step.Label != "" {
 		label = a.t(step.Label)
@@ -671,6 +726,7 @@ func (a *app) stepRow(c *ui.Context, k tokens, step transcript.Row, rail stepRai
 			}
 		}
 	}
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	stepRow(c.Key("step:"+step.ID), k, stepOptions{
 		Label: label, Detail: detail, DetailSuffix: diff, Meta: meta,
 		Failed: step.Status == transcript.StatusFailed,
@@ -703,7 +759,8 @@ type replyCopyState struct {
 	until  time.Time
 }
 
-func (a *app) replyCopyFeedback(c *ui.Context, k tokens, state *replyCopyState, mine bool) {
+func (a *app) replyCopyFeedback(k tokens, state *replyCopyState, mine bool) {
+	c := ui.Current()
 	if state.fresh {
 		state.fresh = false
 		state.until = c.Now().Add(copyFeedback)
@@ -711,7 +768,8 @@ func (a *app) replyCopyFeedback(c *ui.Context, k tokens, state *replyCopyState, 
 	}
 	if state.result != "" {
 		if c.Now().Before(state.until) {
-			messageCopyFeedback(c, k, a.t(state.result), state.result != "Copied", mine)
+			messageCopyFeedback(k, a.t(state.result), state.result != "Copied", mine)
+			// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 			c.After(state.until.Sub(c.Now()))
 		} else {
 			state.result = ""
@@ -719,7 +777,8 @@ func (a *app) replyCopyFeedback(c *ui.Context, k tokens, state *replyCopyState, 
 	}
 }
 
-func (state *replyCopyState) write(c *ui.Context, body string) {
+func (state *replyCopyState) write(body string) {
+	c := ui.Current()
 	c.WriteClipboardThen(body, func(err error) {
 		state.result = "Copied"
 		if err != nil {
@@ -734,17 +793,18 @@ func milliseconds(d time.Duration) string {
 	return fmt.Sprintf("%.1f ms", float64(d)/float64(time.Millisecond))
 }
 
-func (a *app) paintGate(c *ui.Context) {
-	k := a.phoneTokens(c)
+func (a *app) paintGate() {
+	k := a.phoneTokens()
 	// The gate is a sub-screen, not a destination: it has no navigation under
 	// it, but it still stands on the page's own gray. A white body under the
 	// gray bar would be the one screen with a seam the reference does not
 	// have (theme.go).
-	ui.Column(c).Fill().Background(k.Page).Children(func() {
-		phoneBar(c, k, barOptions{
+	// TODO(mygo 1.0): .Background(k.Page) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(k.Page)).Children(func() {
+		phoneBar(k, barOptions{
 			Title: a.t("Frame gate"),
 			Leading: func() {
-				barEntry(c, k, barEntryOptions{Label: a.t("Back"), OnClick: func() {
+				barEntry(k, barEntryOptions{Label: a.t("Back"), OnClick: func() {
 					// The frame gate is entered from Settings; going back
 					// returns there, not to the conversation list.
 					a.screen = screenSettings
@@ -752,39 +812,56 @@ func (a *app) paintGate(c *ui.Context) {
 				}})
 			},
 		})
-		ui.Scroll(c).FillWidth().Grow(1).Basis(0).MinHeight(0).Children(func() {
-			ui.Column(c).Padding(k.PagePadding).Gap(k.Gap).Children(func() {
+		ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
+			// TODO(mygo 1.0): .Padding(k.PagePadding) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Gap(k.Gap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Column().Style(s.Padding(k.PagePadding), s.Gap(k.Gap)).Children(func() {
 				// The budget is a fraction of a frame, so it is stated in milliseconds:
 				// the whole-second duration format would round it to zero and say nothing.
-				ui.Text(c, a.t("One frame is %s at %d Hz. This client's own work on a frame must stay under %s, a quarter of it.",
+				// TODO(mygo 1.0): .FontSize(k.Body) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(k.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(a.t("One frame is %s at %d Hz. This client's own work on a frame must stay under %s, a quarter of it.",
 					milliseconds(mobilegate.FrameBudget), mobilegate.RefreshHz,
-					milliseconds(mobilegate.WorkBudget))).FontSize(k.Body).TextColor(k.Muted)
-				ui.Text(c, a.t("The run folds one streamed delta per frame and projects %d messages, which is what a screen costs while a turn streams.", gateMessages)).FontSize(k.Body).TextColor(k.Muted)
+					milliseconds(mobilegate.WorkBudget))).Style(s.FontSize(k.Body), s.TextColor(k.Muted))
+				// TODO(mygo 1.0): .FontSize(k.Body) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(k.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(a.t("The run folds one streamed delta per frame and projects %d messages, which is what a screen costs while a turn streams.", gateMessages)).Style(s.FontSize(k.Body), s.TextColor(k.Muted))
 				label := a.t("Start a %s run", i18n.Duration(a.language, gateDuration.Milliseconds()))
 				if a.gate.running {
 					label = a.t("Running…")
 				}
-				actionButton(c, k, actionOptions{Label: label, Primary: true, Disabled: a.gate.running, OnClick: a.startGate})
-				ui.Text(c, a.t("Frames measured: %d", a.gate.stats.Count())).FontSize(k.Body)
+				actionButton(k, actionOptions{Label: label, Primary: true, Disabled: a.gate.running, OnClick: a.startGate})
+				// TODO(mygo 1.0): .FontSize(k.Body) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(a.t("Frames measured: %d", a.gate.stats.Count())).Style(s.FontSize(k.Body))
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if !a.gate.running {
 					// Percentiles sort the collected samples. Report them after
 					// the run so the diagnostic UI does not add work to each frame.
-					ui.Text(c, a.t("p50 %s", milliseconds(a.gate.stats.Percentile(0.5)))).FontSize(k.Body)
-					ui.Text(c, a.t("p99 %s", milliseconds(a.gate.stats.Percentile(0.99)))).FontSize(k.Body)
-					ui.Text(c, a.t("Screens built: %d, p99 %s", a.frames.Count(), milliseconds(a.frames.Percentile(0.99)))).FontSize(k.Body)
+					// TODO(mygo 1.0): .FontSize(k.Body) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(a.t("p50 %s", milliseconds(a.gate.stats.Percentile(0.5)))).Style(s.FontSize(k.Body))
+					// TODO(mygo 1.0): .FontSize(k.Body) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(a.t("p99 %s", milliseconds(a.gate.stats.Percentile(0.99)))).Style(s.FontSize(k.Body))
+					// TODO(mygo 1.0): .FontSize(k.Body) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(a.t("Screens built: %d, p99 %s", a.frames.Count(), milliseconds(a.frames.Percentile(0.99)))).Style(s.FontSize(k.Body))
 					if ok, worst := a.gate.stats.Verdict(); a.gate.stats.Count() > 0 {
 						verdict := a.t("Over budget")
 						if ok {
 							verdict = a.t("Within budget")
 						}
-						ui.Text(c, a.t("%s: p99 %s against %s", verdict, roundMicro(worst), milliseconds(mobilegate.WorkBudget))).FontSize(k.Body)
+						// TODO(mygo 1.0): .FontSize(k.Body) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(a.t("%s: p99 %s against %s", verdict, roundMicro(worst), milliseconds(mobilegate.WorkBudget))).Style(s.FontSize(k.Body))
 					}
 				}
-				ui.Text(c, a.t("This is the Go side only. Display frame times and dropped frames need a device: run scripts/mobile-frame-gate and record its report.")).FontSize(k.Caption).TextColor(k.Muted)
+				// TODO(mygo 1.0): .FontSize(k.Caption) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(k.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(a.t("This is the Go side only. Display frame times and dropped frames need a device: run scripts/mobile-frame-gate and record its report.")).Style(s.FontSize(k.Caption), s.TextColor(k.Muted))
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if a.notice != "" {
 					// The notice is already phrased for the reader: describe (failure.go)
 					// translated it where the failure was caught.
-					ui.Text(c, a.notice).FontSize(k.Caption).TextColor(k.Muted)
+					// TODO(mygo 1.0): .FontSize(k.Caption) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .TextColor(k.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(a.notice).Style(s.FontSize(k.Caption), s.TextColor(k.Muted))
 				}
 			})
 		})

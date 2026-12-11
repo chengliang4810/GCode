@@ -12,12 +12,12 @@ import (
 // 匿名序位，没有序号时只说「未命名智能体」。
 func TestWorkflowLabelsFallBackToOrdinals(t *testing.T) {
 	var phase, station, actor, single, named string
-	ui.NewTester(func(c *ui.Context) {
-		phase = workflowPhaseLabel(c, workflow.RunPhaseView{Name: "", Index: 1})
-		station = workflowStationLabel(c, workflow.TimelineStation{Name: "", PhaseOrdinal: 2})
-		actor = workflowActorLabel(c, 3, "")
-		single = workflowActorLabel(c, 0, "")
-		named = workflowActorLabel(c, 3, "Reviewer")
+	ui.NewTester(func() {
+		phase = workflowPhaseLabel(workflow.RunPhaseView{Name: "", Index: 1})
+		station = workflowStationLabel(workflow.TimelineStation{Name: "", PhaseOrdinal: 2})
+		actor = workflowActorLabel(3, "")
+		single = workflowActorLabel(0, "")
+		named = workflowActorLabel(3, "Reviewer")
 	}, 1, 1)
 	if phase != "Phase 2" || station != "Phase 2" || actor != "Unnamed agent 3" || single != "Unnamed agent" {
 		t.Fatalf("ordinal labels: phase=%q station=%q actor=%q single=%q", phase, station, actor, single)
@@ -35,9 +35,10 @@ func TestWorkflowRunPaneNamesUnnamedRunsByState(t *testing.T) {
 	run.Phases[0].Name, run.Phases[1].Name = "", ""
 	run.Actors[1].Name, run.Actors[2].Name = "", ""
 	run.Holes[0].Title = ""
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		app.workflowRunView(c, run.ID)
+		app.workflowRunView(run.ID)
 	}, 900, 900)
 	tt.Frame()
 	for _, text := range []string{"Running", "Phase 1", "Phase 2", "Planner", "Unnamed agent 1", "Unnamed agent 2"} {

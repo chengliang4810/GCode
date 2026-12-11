@@ -37,7 +37,8 @@ func TestInterruptedMessageEditor(t *testing.T) {
 			status := session.Status
 			session.Status = contracts.Working
 			a.draft = "Unrelated draft"
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(a.palette.UI())
 				message := original
 				if theme == "dark" {
@@ -45,7 +46,7 @@ func TestInterruptedMessageEditor(t *testing.T) {
 				}
 				now := c.Now().Local()
 				message.CreatedAt = time.Date(now.Year(), now.Month(), now.Day(), 15, 26, 0, 0, now.Location())
-				a.userMessage(c, message)
+				a.userMessage(message)
 			}, 360, 500)
 			if _, found := tt.Find("Edit message"); found {
 				t.Fatal("edit button must be hidden while the session is working")

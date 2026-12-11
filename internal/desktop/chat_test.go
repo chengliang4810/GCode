@@ -28,9 +28,10 @@ func TestChatFailureOnlyAppearsInTranscript(t *testing.T) {
 					Blocks: []contracts.Block{{ID: "failure-text", Kind: "error", Text: failure}}},
 			}
 			a.state.Messages[a.sessionID] = history
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(a.palette.UI())
-				a.chatView(c)
+				a.chatView()
 			}, 900, 600)
 			for _, text := range tt.Texts() {
 				if text == "Run failed" {

@@ -37,9 +37,10 @@ func TestTheWideScreenKeepsTheBarOnTheWindow(t *testing.T) {
 			a.openSession = "s1"
 			a.projectID = unassignedProjectID
 			a.screen = screenTranscript
-			tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, size.w, size.h)
+			tt := ui.NewTester(func() { a.view() }, size.w, size.h)
 			tt.Frame()
-			k := phoneTokens(ui.LightTheme())
+			// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+			k := phoneTokens()
 
 			// Two panes: the list still shows the conversation the right
 			// pane has open, which a narrow screen would have replaced.

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -18,9 +19,10 @@ func TestSubagentSettingsShowsSourceTagsInOneList(t *testing.T) {
 	app := testApp(t, "default")
 	app.state.Settings.Subagents = append(app.state.Settings.Subagents, contracts.SubagentProfile{ID: "my-reviewer", Name: "My reviewer"})
 	app.state.UserResources.GlobalAgents.Items = []contracts.GlobalResource{{ID: "shared-reviewer", Name: "Shared reviewer"}}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		app.subagentSettings(c)
+		app.subagentSettings()
 	}, 800, 900)
 	tt.Frame()
 	for _, label := range []string{"Built-in", "Custom", "Global", "My reviewer", "Shared reviewer"} {
@@ -38,9 +40,10 @@ func TestSubagentSettingsShowsSourceTagsInOneList(t *testing.T) {
 func TestCustomSubagentToolsAreProgressiveAndValidateEmptySelection(t *testing.T) {
 	app, core := runtimeSettingsTestApp(t)
 	app.editSubagent(nil)
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		ui.Column(c).Fill().Padding(16).Children(func() { app.subagentSettings(c) })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16)).Children(func() { app.subagentSettings() })
 	}, 1000, 1000)
 	if _, present := tt.Find("Available tools Read"); present {
 		t.Fatal("inherited tools expose unnecessary checkboxes")
@@ -102,9 +105,10 @@ func TestCustomSubagentPendingSaveAndFailureRetainDraft(t *testing.T) {
 	app.editSubagent(nil)
 	app.runtimeUI.subagent.Name, app.runtimeUI.subagent.Description, app.runtimeUI.subagent.Prompt = "Queued", "Retain draft", "Investigate without losing this draft."
 	app.service = failingLanguageService{core}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		ui.Column(c).Fill().Padding(16).Children(func() { app.subagentSettings(c) })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16)).Children(func() { app.subagentSettings() })
 	}, 1000, 1000)
 	if err := tt.Click("Save"); err != nil {
 		t.Fatal(err)

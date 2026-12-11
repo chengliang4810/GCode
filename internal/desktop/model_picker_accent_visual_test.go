@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"gcode/internal/design"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -14,12 +15,17 @@ func TestModelAccentInsetOverlayUsesOuterPlateBounds(t *testing.T) {
 	for _, scale := range []float32{1, 2} {
 		for _, box := range []ui.Rect{{X: 20, Y: 20, W: 72, H: 28}, {X: 23.5, Y: 17.25, W: 186.625, H: 28}} {
 			t.Run(fmt.Sprintf("%gx-%g", scale, box.W), func(t *testing.T) {
+				// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 				var outer, inset ui.Handle
 				var outerBox, insetBox ui.Rect
-				tt := ui.NewTester(func(c *ui.Context) {
-					outerBox, insetBox = outer.Bounds(c), inset.Bounds(c)
-					ui.Box(c).Absolute().Left(box.X).Top(box.Y).Size(box.W, box.H).Border(1, ui.Transparent).Bind(&outer).Children(func() {
-						modelAccentInsetOverlay(c).Bind(&inset)
+				tt := ui.NewTester(func() {
+					outerBox, insetBox = outer.Bounds(), inset.Bounds()
+					// TODO(mygo 1.0): .Left(box.X) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .Top(box.Y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .Size(box.W) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
+					ui.Box().Style(s.Position(s.Absolute), s.Left(box.X), s.Top(box.Y), s.Width(box.W), s.Height(box.H), s.BorderWidth(1), s.BorderColor(s.Transparent)).Bind(&outer).Children(func() {
+						modelAccentInsetOverlay().Bind(&inset)
 					})
 				}, 240, 80)
 				tt.SetScale(scale)
@@ -35,19 +41,21 @@ func TestModelAccentInsetOverlayUsesOuterPlateBounds(t *testing.T) {
 func TestModelAccentPlateSourceOuterRimAtTwoX(t *testing.T) {
 	for _, tc := range []struct {
 		appearance         string
-		plane              ui.Color
+		plane              s.Color
 		top, inner, bottom color.RGBA
 	}{
-		{"light", ui.RGB(255, 255, 255), color.RGBA{161, 150, 226, 255}, color.RGBA{127, 108, 239, 255}, color.RGBA{117, 101, 212, 255}},
-		{"dark", ui.RGB(39, 39, 42), color.RGBA{170, 158, 248, 255}, color.RGBA{148, 133, 248, 255}, color.RGBA{153, 140, 245, 255}},
+		{"light", s.RGB(255, 255, 255), color.RGBA{161, 150, 226, 255}, color.RGBA{127, 108, 239, 255}, color.RGBA{117, 101, 212, 255}},
+		{"dark", s.RGB(39, 39, 42), color.RGBA{170, 158, 248, 255}, color.RGBA{148, 133, 248, 255}, color.RGBA{153, 140, 245, 255}},
 	} {
 		t.Run(tc.appearance, func(t *testing.T) {
 			palette := design.Palette("gcode-"+tc.appearance, tc.appearance == "dark")
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(palette.UI())
 				c.DisableAnimations()
-				c.Root().Background(tc.plane)
-				modelAccentPlate(c, palette, 0).Absolute().Left(20).Top(20).Size(200, 28).Label("Accent plate")
+				// TODO(mygo 1.0): .Background(tc.plane) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				c.Root().Style(s.Background(tc.plane))
+				modelAccentPlate(palette, 0).Style(s.Position(s.Absolute), s.Left(20), s.Top(20), s.Width(200), s.Height(28)).Label("Accent plate")
 			}, 240, 80)
 			tt.SetScale(2)
 			box, ok := tt.Find("Accent plate")

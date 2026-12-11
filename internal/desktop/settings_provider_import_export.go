@@ -11,6 +11,7 @@ import (
 	"gcode/internal/designsystem"
 	"gcode/internal/model"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -160,24 +161,30 @@ func (a *App) chooseProviderJSON() {
 	})
 }
 
-func (a *App) providerImportDialog(c *ui.Context) {
+func (a *App) providerImportDialog() {
+	c := ui.Current()
 	s := &a.providerImport
-	a.settingsDialog(c, "settings-provider-import", "Import provider", &s.open, 680, func() {
-		ui.Column(c.Key("provider-import-fields")).FillWidth().Gap(12).Children(func() {
+	a.settingsDialog("settings-provider-import", "Import provider", &s.open, 680, func() {
+		ui.Column().Key("provider-import-fields").Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
+			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			designsystem.TextArea(c.Key("provider-import-json"), &s.text).
-				FillWidth().Height(320).Label(tr(c, "Provider JSON")).
+				FillWidth().Height(320).Label(tr("Provider JSON")).
 				Disabled(s.loading || s.pendingID != "")
-			ui.Text(c, tr(c, "A new provider ID is assigned on import; the API key is stored encrypted.")).
-				TextColor(a.palette.Muted)
+			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr("A new provider ID is assigned on import; the API key is stored encrypted.")).
+				Style(style.TextColor(a.palette.Muted))
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if s.errorText != "" {
-				ui.Text(c, s.errorText).TextColor(a.palette.Readable(a.palette.Danger))
+				// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(s.errorText).Style(style.TextColor(a.palette.Readable(a.palette.Danger)))
 			}
-			ui.Row(c.Key("provider-import-actions")).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-				buttonWithIcon(c.Key("provider-import-file"), tr(c, "Choose file"), "document", designsystem.ButtonSecondary).
+			ui.Row().Key("provider-import-actions").Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
+				// TODO(mygo 1.0): buttonWithIcon no longer takes a context: give the key to the element it makes with .Key
+				buttonWithIcon(tr("Choose file"), "document", designsystem.ButtonSecondary).
 					Disabled(s.loading || s.pendingID != "").OnClick(a.chooseProviderJSON)
-				ui.Spacer(c).Grow(1)
-				textButton(c, tr(c, "Cancel")).OnClick(a.dismissProviderImport)
-				primaryButton(c, tr(c, "Import")).
+				ui.Spacer().Style(style.Grow(1))
+				textButton(tr("Cancel")).OnClick(a.dismissProviderImport)
+				primaryButton(tr("Import")).
 					Disabled(s.loading || s.pendingID != "").OnClick(a.saveProviderImport)
 			})
 		})
@@ -284,26 +291,34 @@ func (a *App) saveProviderExportFile() {
 	})
 }
 
-func (a *App) providerExportDialog(c *ui.Context) {
+func (a *App) providerExportDialog() {
+	c := ui.Current()
 	state := &a.providerExport
-	a.settingsDialog(c, "settings-provider-export", "Export provider", &state.open, 680, func() {
-		ui.Column(c.Key("provider-export-fields")).FillWidth().Gap(12).Children(func() {
+	a.settingsDialog("settings-provider-export", "Export provider", &state.open, 680, func() {
+		ui.Column().Key("provider-export-fields").Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if state.loading {
-				ui.Text(c, tr(c, "Reading the API key…")).TextColor(a.palette.Muted)
+				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("Reading the API key…")).Style(style.TextColor(a.palette.Muted))
 			} else {
+				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 				designsystem.TextArea(c.Key("provider-export-json"), &state.json).
-					FillWidth().Height(320).Label(tr(c, "Provider JSON"))
+					FillWidth().Height(320).Label(tr("Provider JSON"))
 			}
-			ui.Text(c, tr(c, "This JSON contains the API key in plain text. Keep the file private.")).
-				TextColor(a.palette.Muted)
+			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr("This JSON contains the API key in plain text. Keep the file private.")).
+				Style(style.TextColor(a.palette.Muted))
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if state.errorText != "" {
-				ui.Text(c, state.errorText).TextColor(a.palette.Readable(a.palette.Danger))
+				// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(state.errorText).Style(style.TextColor(a.palette.Readable(a.palette.Danger)))
 			}
-			ui.Row(c.Key("provider-export-actions")).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-				buttonWithIcon(c.Key("provider-export-file"), tr(c, "Save as file"), "floppy-disk", designsystem.ButtonSecondary).
+			ui.Row().Key("provider-export-actions").Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
+				// TODO(mygo 1.0): buttonWithIcon no longer takes a context: give the key to the element it makes with .Key
+				buttonWithIcon(tr("Save as file"), "floppy-disk", designsystem.ButtonSecondary).
 					Disabled(state.loading || state.json == "").OnClick(a.saveProviderExportFile)
-				ui.Spacer(c).Grow(1)
-				textButton(c, tr(c, "Close")).OnClick(a.dismissProviderExport)
+				ui.Spacer().Style(style.Grow(1))
+				textButton(tr("Close")).OnClick(a.dismissProviderExport)
 			})
 		})
 	})

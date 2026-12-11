@@ -178,10 +178,11 @@ func TestModelPickerFixtureMissingGeometryStopsRetrying(t *testing.T) {
 	}
 	t.Cleanup(fixture.Close)
 	builds := 0
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
 		builds++
-		fixture.View(c)
+		fixture.View()
 		// Simulate a product control no longer returning a bound popup.
+		// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 		fixture.popup = ui.Handle{}
 	}, 360, 560)
 	tt.Advance(time.Second)

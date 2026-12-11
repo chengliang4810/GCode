@@ -5,6 +5,7 @@ import (
 
 	"gcode/internal/design"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -38,9 +39,10 @@ func TestBrowserInvalidAddressDoesNotReplaceAnOpenPage(t *testing.T) {
 	if b.addressError == "" || b.data.Error != "" || b.data.URL != page {
 		t.Fatalf("invalid URL replaced the open page: field=%q page=%+v", b.addressError, b.data)
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(s.palette().UI())
-		ui.Column(c).Fill().Children(func() { s.browserView(c, id) })
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.browserView(id) })
 	}, int(design.RightMin), 440)
 	field, ok := tt.AccessByRole(ui.RoleTextField, "Website address")
 	if !ok || !field.Invalid || field.Description != b.addressError {
@@ -70,9 +72,10 @@ func TestBrowserMobileToggleAndAddressFitNarrowPane(t *testing.T) {
 			s.snapshot.Settings.Appearance.Mode = mode
 			s.OpenBrowser("http://localhost:3333/#/sensor-alarm")
 			id := s.tabs[s.active].id
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(s.palette().UI())
-				ui.Column(c).Fill().Children(func() { s.browserView(c, id) })
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.browserView(id) })
 			}, int(design.RightMin), 440)
 
 			address, found := tt.Find("Website address")

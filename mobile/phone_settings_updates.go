@@ -110,9 +110,11 @@ func (u *phoneUpdateUI) start() {
 	}()
 }
 
-func (a *app) phoneUpdateRows(c *ui.Context, k tokens) {
+func (a *app) phoneUpdateRows(k tokens) {
+	c := ui.Current()
 	u := &a.phone.updates
-	cardRow(c.Key("check-for-updates"), k, cardRowOptions{
+	// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
+	cardRow(k, cardRowOptions{
 		Glyph: icon("tag"), Label: a.t("Check for updates…"), Disabled: u.checking || u.working, OnClick: u.start,
 	})
 	if !u.checked {
@@ -151,27 +153,33 @@ func (a *app) phoneUpdateRows(c *ui.Context, k tokens) {
 	}
 	switch {
 	case progress.label != "":
-		cardStatus(c.Key("update-status"), k, progress)
+		// TODO(mygo 1.0): cardStatus no longer takes a context: give the key to the element it makes with .Key
+		cardStatus(k, progress)
 	case role == ui.RoleAlert:
-		cardError(c.Key("update-status"), k, message)
+		// TODO(mygo 1.0): cardError no longer takes a context: give the key to the element it makes with .Key
+		cardError(k, message)
 	default:
-		cardNote(c.Key("update-status"), k, message, k.Muted).Role(role).Label(message)
+		// TODO(mygo 1.0): cardNote no longer takes a context: give the key to the element it makes with .Key
+		cardNote(k, message, k.Muted).Role(role).Label(message)
 	}
 
+	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 	services, release := c.Services(), u.release
 	if release.downloadURL != "" && u.download != nil {
 		label := a.t("Download")
 		if u.ready {
 			label = a.t("Install update")
 		}
-		cardDivider(c, k)
-		cardRow(c.Key("download-update"), k, cardRowOptions{
+		cardDivider(k)
+		// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
+		cardRow(k, cardRowOptions{
 			Label: label, Chevron: true, Disabled: u.working, OnClick: u.startDownload,
 		})
 	}
 	if release.notesURL != "" {
-		cardDivider(c, k)
-		cardRow(c.Key("update-release-notes"), k, cardRowOptions{
+		cardDivider(k)
+		// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
+		cardRow(k, cardRowOptions{
 			Label: strings.TrimRight(text.ReleaseNotes, ":："), Value: release.version, Chevron: true,
 			OnClick: func() { services.OpenURL(release.notesURL) },
 		})

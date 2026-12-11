@@ -2,9 +2,9 @@ package desktop
 
 import (
 	"context"
-	"strconv"
 
 	"gcode/internal/contracts"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -88,21 +88,24 @@ func (a *App) inlinePrediction(p composerSurfaceProps) string {
 	return state.choices[0]
 }
 
-func (a *App) predictionBubbles(c *ui.Context, p composerSurfaceProps) {
+func (a *App) predictionBubbles(p composerSurfaceProps) {
 	state := a.predictions[p.controls.sessionID]
 	if state == nil || !a.state.Settings.General.PromptPrediction || p.running {
 		return
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if state.cancel != nil {
-		ui.Spinner(c.Key("predicting-next-message")).Label(tr(c, "Predicting the next message")).AlignSelf(ui.Start)
+		ui.Spinner().Key("predicting-next-message").Label(tr("Predicting the next message")).Style(s.AlignSelf(s.Start))
 	}
 	if len(state.choices) < 2 || p.controls.hasStagedContent() {
 		return
 	}
-	ui.Column(c.Key("prompt-suggestions")).FillWidth().Gap(4).Children(func() {
+	ui.Column().Key("prompt-suggestions").Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
 		for i, suggestion := range state.choices[1:] {
-			textButton(c.Key("suggestion-"+strconv.Itoa(i+2)), suggestion).AlignSelf(ui.Start).MaxWidth(max(120, p.widthHint-16)).
-				Tooltip(tr(c, "Send this suggestion")).Disabled(p.sendBlockReason != "" || p.sending).OnClick(func() {
+			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+			// TODO(mygo 1.0): .MaxWidth(max(120, p.widthHint-16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			textButton(suggestion).Style(s.AlignSelf(s.Start), s.MaxWidth(max(120, p.widthHint-16))).
+				Tooltip(tr("Send this suggestion")).Disabled(p.sendBlockReason != "" || p.sending).OnClick(func() {
 				draft := *p.draft
 				if p.onSend(suggestion) {
 					*p.draft = draft
@@ -117,11 +120,11 @@ func (a *App) predictionBubbles(c *ui.Context, p composerSurfaceProps) {
 	})
 }
 
-func (a *App) predictionSettings(c *ui.Context) {
+func (a *App) predictionSettings() {
 	g := &a.state.Settings.General
-	a.settingsCard(c, func() {
-		a.settingsRow(c, "Input prediction", "Suggest follow-ups after a reply. If a model fails, up to three configured models can be tried.", func() {
-			a.settingsToggle(c, "Input prediction", &g.PromptPrediction, func() {
+	a.settingsCard(func() {
+		a.settingsRow("Input prediction", "Suggest follow-ups after a reply. If a model fails, up to three configured models can be tried.", func() {
+			a.settingsToggle("Input prediction", &g.PromptPrediction, func() {
 				if !g.PromptPrediction {
 					for id := range a.predictions {
 						a.clearPrediction(id)
@@ -132,9 +135,9 @@ func (a *App) predictionSettings(c *ui.Context) {
 		if !g.PromptPrediction {
 			return
 		}
-		line(c)
-		a.settingsRow(c, "Prediction model", "", func() {
-			a.assistanceModelPicker(c, "Prediction model", g.PredictionModel.ModelID, func(id string) {
+		line()
+		a.settingsRow("Prediction model", "", func() {
+			a.assistanceModelPicker("Prediction model", g.PredictionModel.ModelID, func(id string) {
 				g.PredictionModel = contracts.ModelSelection{ModelID: id}
 				a.saveSettings()
 			})
@@ -147,16 +150,16 @@ func (a *App) predictionSettings(c *ui.Context) {
 			for _, lvl := range m.ReasoningLevels {
 				opts = append(opts, settingOption{lvl, lvl})
 			}
-			line(c)
-			a.settingsRow(c, "Prediction reasoning", "", func() { a.settingsChoice(c, "Prediction reasoning", &g.PredictionModel.Reasoning, opts, nil) })
+			line()
+			a.settingsRow("Prediction reasoning", "", func() { a.settingsChoice("Prediction reasoning", &g.PredictionModel.Reasoning, opts, nil) })
 			break
 		}
 	})
 }
 
-func (a *App) assistanceModelPicker(c *ui.Context, label, value string, save func(string)) {
-	a.renderSettingsModelPicker(c, value, 200, settingsModelPicker{
-		label: tr(c, label), providers: a.state.Providers, models: a.state.Models,
+func (a *App) assistanceModelPicker(label, value string, save func(string)) {
+	a.renderSettingsModelPicker(value, 200, settingsModelPicker{
+		label: tr(label), providers: a.state.Providers, models: a.state.Models,
 		choices: []settingOption{{"", "Current conversation model"}}, selectID: save,
 	})
 }

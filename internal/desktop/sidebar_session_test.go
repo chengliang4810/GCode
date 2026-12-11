@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -14,9 +15,9 @@ func TestConversationPressMarksCurrentSessionRead(t *testing.T) {
 	a.selectSession("chat-0")
 	unread := true
 	a.dispatch(contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: a.sessionID, Unread: &unread}})
-	tt := ui.NewTester(func(c *ui.Context) {
-		root := ui.Column(c).Size(300, 200)
-		a.acknowledgeConversationPress(c, root)
+	tt := ui.NewTester(func() {
+		root := ui.Column().Style(s.Width(300), s.Height(200))
+		a.acknowledgeConversationPress(root)
 	}, 600, 400)
 	tt.Frame()
 	if !a.currentSession().Unread {

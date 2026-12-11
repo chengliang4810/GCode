@@ -9,28 +9,33 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/designsystem"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 var customSubagentTools = []string{"Read", "ListDirectory", "Glob", "Grep", "Bash", "Write", "Edit", "AskUserQuestion"}
 
-func (a *App) customSubagentToolbar(c *ui.Context) string {
+func (a *App) customSubagentToolbar() string {
+	c := ui.Current()
 	query := a.capabilityQuery("Subagents")
 	busy := a.runtimeUI.subagentPendingID != ""
-	ui.Row(c.Key("custom-subagent-toolbar")).FillWidth().Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Row(c).Grow(1).Shrink(0).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, tr(c, globalAgentLabels.load)).SingleLine().Shrink(0)
-			a.globalResourceLoadSwitch(c, a.state.UserResources.GlobalAgents, globalAgentLabels)
+	ui.Row().Key("custom-subagent-toolbar").Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Grow(1), s.NoShrink(true), s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Text(tr(globalAgentLabels.load)).Style(s.SingleLine(true), s.NoShrink(true))
+			a.globalResourceLoadSwitch(a.state.UserResources.GlobalAgents, globalAgentLabels)
 		})
+		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 		designsystem.TextInput(c.Key("resource-search-Subagents"), query).Width(220).MinWidth(120).
-			Label(tr(c, "Search Subagents")).Placeholder(tr(c, "Search"))
-		iconButton(c.Key("refresh-subagents"), "refresh", tr(c, "Refresh")).Disabled(busy).
+			Label(tr("Search Subagents")).Placeholder(tr("Search"))
+		// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
+		iconButton("refresh", tr("Refresh")).Disabled(busy).
 			OnClick(func() { a.dispatch(contracts.Command{Kind: "resource.refresh"}) })
-		buttonWithIcon(c.Key("add-subagent"), tr(c, "Add subagent"), "plus", designsystem.ButtonPrimary).
+		// TODO(mygo 1.0): buttonWithIcon no longer takes a context: give the key to the element it makes with .Key
+		buttonWithIcon(tr("Add subagent"), "plus", designsystem.ButtonPrimary).
 			Disabled(busy).OnClick(func() { a.editSubagent(nil) })
 	})
 	if state := &a.runtimeUI; !state.subagentOpen && state.subagentError != "" {
-		a.settingsInlineError(c, "subagent-settings-error", state.subagentError, 126)
+		a.settingsInlineError("subagent-settings-error", state.subagentError, 126)
 	}
 	return strings.ToLower(strings.TrimSpace(*query))
 }
@@ -49,7 +54,7 @@ func (a *App) customSubagentModelLabel(profile contracts.SubagentProfile) string
 	return a.t("Unavailable") + ", " + profile.Model.ModelID
 }
 
-func (a *App) customSubagentList(c *ui.Context, query string) int {
+func (a *App) customSubagentList(query string) int {
 	var profiles []contracts.SubagentProfile
 	for _, profile := range a.state.Settings.Subagents {
 		if !contracts.IsBuiltinSubagent(profile.ID) && !contracts.IsFileSubagentProfile(profile) && matchesResource(query, profile.Name, profile.Description,
@@ -58,131 +63,144 @@ func (a *App) customSubagentList(c *ui.Context, query string) int {
 		}
 	}
 	for _, profile := range profiles {
-		a.customSubagentRow(c, profile)
+		a.customSubagentRow(profile)
 	}
 	return len(profiles)
 }
 
-func (a *App) customSubagentRow(c *ui.Context, profile contracts.SubagentProfile) {
+func (a *App) customSubagentRow(profile contracts.SubagentProfile) {
+	c := ui.Current()
 	busy := a.runtimeUI.subagentPendingID != ""
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	designsystem.ResourceListRow(c.Key("subagent-row-"+profile.ID), a.palette.Border).
-		Label(tr(c, "Custom subagent") + " " + profile.ID).Disabled(busy).
+		Label(tr("Custom subagent") + " " + profile.ID).Disabled(busy).
 		OnClick(func() { a.editSubagent(&profile) }).Children(func() {
-		controlResourceAvatar(c.Key("avatar"), "bot")
+		// TODO(mygo 1.0): controlResourceAvatar no longer takes a context: give the key to the element it makes with .Key
+		controlResourceAvatar("bot")
 		designsystem.RowButton(c.Key("subagent-edit-" + profile.ID)).Grow(1).MinWidth(0).
-			Label(tr(c, "Edit subagent") + " " + profile.Name).OnClick(func() { a.editSubagent(&profile) }).Children(func() {
-			ui.Column(c).Grow(1).MinWidth(0).Gap(5).Children(func() {
-				ui.Row(c).FillWidth().Wrap().Gap(6).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, profile.Name).MinWidth(0).SingleLine().FontWeight(500)
-					controlResourceBadge(c, tr(c, "Custom"))
-					controlResourceBadge(c, a.customSubagentModelLabel(profile))
-					tools := tr(c, "All default tools")
+			Label(tr("Edit subagent") + " " + profile.Name).OnClick(func() { a.editSubagent(&profile) }).Children(func() {
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(5)).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(6), s.Align(s.Center)).Children(func() {
+					ui.Text(profile.Name).Style(s.MinWidth(0), s.SingleLine(true), s.FontWeight(500))
+					controlResourceBadge(tr("Custom"))
+					controlResourceBadge(a.customSubagentModelLabel(profile))
+					tools := tr("All default tools")
 					if len(profile.Tools) > 0 {
-						tools = fmt.Sprintf(tr(c, "%d tools"), len(profile.Tools))
+						tools = fmt.Sprintf(tr("%d tools"), len(profile.Tools))
 					}
-					controlResourceBadge(c, tools).Tooltip(strings.Join(profile.Tools, ", "))
+					controlResourceBadge(tools).Tooltip(strings.Join(profile.Tools, ", "))
 				})
-				ui.Text(c, profile.Description).FillWidth().FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Muted)
+				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(profile.Description).Style(s.Width(s.Fill), s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Muted))
 			})
 		})
 		enabled := !profile.Disabled
-		a.controlSwitch(c.Key("subagent-enabled-"+profile.ID), &enabled, tr(c, "Enable")+" "+profile.Name, busy, func(value bool) {
+		// TODO(mygo 1.0): controlSwitch no longer takes a context: give the key to the element it makes with .Key
+		a.controlSwitch(&enabled, tr("Enable")+" "+profile.Name, busy, func(value bool) {
 			profile.Disabled = !value
 			a.storeSubagentProfile(profile)
 			a.startSubagentSave(profile.ID, false)
 		})
-		iconButton(c.Key("subagent-delete-"+profile.ID), "trash-bin-minimalistic", tr(c, "Remove subagent")+" "+profile.Name).
+		// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
+		iconButton("trash-bin-minimalistic", tr("Remove subagent")+" "+profile.Name).
 			OnClick(func() { a.confirmSettingsRemoval("subagent", profile.ID, profile.Name) })
 	})
 }
 
-func (a *App) customSubagentField(c *ui.Context, label, key string, draw func()) {
-	ui.Column(c).FillWidth().MinWidth(0).Gap(6).Children(func() {
-		ui.Text(c, tr(c, label)).FontWeight(500).FontSize(design.TextSize(c, design.TextBase)).FixedLineHeight(design.TextSize(c, design.TextBase) * 1.5)
+func (a *App) customSubagentField(label, key string, draw func()) {
+	ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(6)).Children(func() {
+		ui.Text(tr(label)).Style(s.FontWeight(500), s.FontSize(design.TextSize(design.TextBase)), s.FixedLineHeight(design.TextSize(design.TextBase)*1.5))
 		draw()
 		message := a.runtimeUI.subagentFieldErrors[key]
 		if key == "model" && !a.subagentSelectionValid() {
 			message = "The configured model or reasoning level is unavailable."
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if message != "" {
-			ui.Text(c, tr(c, message)).FillWidth().FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Readable(a.palette.Danger))
+			// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr(message)).Style(s.Width(s.Fill), s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Readable(a.palette.Danger)))
 		}
 	})
 }
 
-func (a *App) customSubagentForm(c *ui.Context) {
+func (a *App) customSubagentForm() {
+	c := ui.Current()
 	state := &a.runtimeUI
 	busy := state.subagentPendingID != ""
 	title := "Add subagent"
 	if state.subagentExisting {
 		title = "Edit subagent"
 	}
-	a.settingsEditorDialog(c, "subagent-editor-dialog", title, &state.subagentOpen, busy, 800, state.subagentError, func() {
-		a.settingsCard(c, func() {
-			ui.Column(c.Key("custom-subagent-form")).FillWidth().Padding(16).Gap(18).Children(func() {
-				ui.Column(c).FillWidth().Gap(18).Disabled(busy).Children(func() {
+	a.settingsEditorDialog("subagent-editor-dialog", title, &state.subagentOpen, busy, 800, state.subagentError, func() {
+		a.settingsCard(func() {
+			ui.Column().Key("custom-subagent-form").Style(s.Width(s.Fill), s.Padding(16), s.Gap(18)).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Gap(18)).Disabled(busy).Children(func() {
 					// The top row contains identity and execution settings. Flex wrapping
 					// follows the available content width, including the settings sidebar.
-					ui.Row(c.Key("subagent-identity-fields")).FillWidth().Wrap().Gap(16).AlignItems(ui.Start).Children(func() {
-						ui.Column(c).Basis(220).Grow(1).MinWidth(180).Children(func() {
-							a.customSubagentField(c, "Name", "name", func() {
+					ui.Row().Key("subagent-identity-fields").Style(s.Width(s.Fill), s.Wrap(true), s.Gap(16), s.Align(s.Start)).Children(func() {
+						ui.Column().Style(s.Basis(220), s.Grow(1), s.MinWidth(180)).Children(func() {
+							a.customSubagentField("Name", "name", func() {
+								// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 								designsystem.TextInput(c.Key("subagent-name"), &state.subagent.Name).FillWidth().
-									Label(tr(c, "Subagent name")).Placeholder(tr(c, "Name")).
+									Label(tr("Subagent name")).Placeholder(tr("Name")).
 									OnChange(func() { delete(state.subagentFieldErrors, "name") })
 							})
 						})
-						ui.Column(c).Basis(320).Grow(2).MinWidth(180).Children(func() {
-							a.customSubagentField(c, "Model", "model", func() {
-								ui.Row(c.Key("subagent-execution-fields")).FillWidth().Wrap().Gap(8).Children(func() {
-									ui.Column(c).Basis(200).Grow(1).MinWidth(124).Children(func() { a.subagentModelPicker(c) })
-									a.customSubagentReasoning(c)
+						ui.Column().Style(s.Basis(320), s.Grow(2), s.MinWidth(180)).Children(func() {
+							a.customSubagentField("Model", "model", func() {
+								ui.Row().Key("subagent-execution-fields").Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8)).Children(func() {
+									ui.Column().Style(s.Basis(200), s.Grow(1), s.MinWidth(124)).Children(func() { a.subagentModelPicker() })
+									a.customSubagentReasoning()
 								})
 							})
 						})
 					})
-					a.customSubagentField(c, "Description", "description", func() {
+					a.customSubagentField("Description", "description", func() {
 						designsystem.TextInput(c.Key("subagent-description"), &state.subagent.Description).FillWidth().
-							Label(tr(c, "Subagent description")).Placeholder(tr(c, "Subagent description")).
+							Label(tr("Subagent description")).Placeholder(tr("Subagent description")).
 							OnChange(func() { delete(state.subagentFieldErrors, "description") })
 					})
-					a.customSubagentField(c, "Available tools", "tools", func() { a.customSubagentToolPicker(c) })
-					a.customSubagentField(c, "System prompt", "prompt", func() {
+					a.customSubagentField("Available tools", "tools", func() { a.customSubagentToolPicker() })
+					a.customSubagentField("System prompt", "prompt", func() {
 						designsystem.TextArea(c.Key("subagent-prompt"), &state.subagent.Prompt).FillWidth().Height(140).
-							Label(tr(c, "Subagent prompt")).Placeholder(tr(c, "Subagent prompt")).
+							Label(tr("Subagent prompt")).Placeholder(tr("Subagent prompt")).
 							OnChange(func() { delete(state.subagentFieldErrors, "prompt") })
 					})
-					ui.Row(c.Key("subagent-project-instructions")).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, tr(c, "Use project instructions")).Grow(1)
+					ui.Row().Key("subagent-project-instructions").Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Center)).Children(func() {
+						ui.Text(tr("Use project instructions")).Style(s.Grow(1))
 						useProject := !state.subagent.SkipProjectInstructions
-						a.controlSwitch(c.Key("subagent-project-instructions-toggle"), &useProject, tr(c, "Use project instructions"), busy, func(value bool) {
+						// TODO(mygo 1.0): controlSwitch no longer takes a context: give the key to the element it makes with .Key
+						a.controlSwitch(&useProject, tr("Use project instructions"), busy, func(value bool) {
 							state.subagent.SkipProjectInstructions = !value
 						})
 					})
 				})
 			})
 		})
-	}, func() { a.customSubagentActions(c) })
+	}, func() { a.customSubagentActions() })
 }
 
-func (a *App) customSubagentReasoning(c *ui.Context) {
+func (a *App) customSubagentReasoning() {
 	state := &a.runtimeUI
 	// Inherited selections carry the parent model and reasoning together.
 	if state.subagentModel == "" {
 		return
 	}
-	a.renderSubagentReasoning(c, a.subagentSelectedModel(), &state.subagentReasoning, "", 0, func() {
+	a.renderSubagentReasoning(a.subagentSelectedModel(), &state.subagentReasoning, "", 0, func() {
 		delete(state.subagentFieldErrors, "model")
 	})
 }
 
-func (a *App) renderSubagentReasoning(c *ui.Context, selected contracts.Model, reasoning *string, name string, width float32, changed func()) {
+func (a *App) renderSubagentReasoning(selected contracts.Model, reasoning *string, name string, width float32, changed func()) {
+	c := ui.Current()
 	levels := selected.ReasoningLevels
 	if len(levels) == 0 {
 		if width > 0 {
+			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			sel := designsystem.Select(c.Key("subagent-reasoning"), reasoning)
-			sel.Trigger.Width(width).Disabled(true).Label(tr(c, "Subagent reasoning level") + " " + name).Value(tr(c, "Unavailable")).Children(func() {
-				ui.Text(c, "—").Grow(1)
-				icon(c, "alt-arrow-down", 13)
+			sel.Trigger.Width(width).Disabled(true).Label(tr("Subagent reasoning level") + " " + name).Value(tr("Unavailable")).Children(func() {
+				ui.Text("—").Style(s.Grow(1))
+				icon("alt-arrow-down", 13)
 			})
 		}
 		return
@@ -196,73 +214,77 @@ func (a *App) renderSubagentReasoning(c *ui.Context, selected contracts.Model, r
 		levels = append([]string{""}, levels...)
 	}
 	unavailable := !slices.Contains(levels, label)
-	shown := tr(c, label)
+	shown := tr(label)
 	if label == "" {
-		shown = tr(c, "Default")
+		shown = tr("Default")
 	}
 	value := shown
 	if unavailable {
-		value = strings.TrimSpace(tr(c, "Unavailable") + " " + shown)
+		value = strings.TrimSpace(tr("Unavailable") + " " + shown)
 	}
-	sel.Trigger.Label(strings.TrimSpace(tr(c, "Subagent reasoning level") + " " + name)).Value(value).OnChange(changed).Children(func() {
-		ui.Row(c).Grow(1).MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
+	sel.Trigger.Label(strings.TrimSpace(tr("Subagent reasoning level") + " " + name)).Value(value).OnChange(changed).Children(func() {
+		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(6), s.Align(s.Center)).Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if unavailable {
-				ui.Text(c, tr(c, "Unavailable")).Shrink(0)
+				ui.Text(tr("Unavailable")).Style(s.NoShrink(true))
 			}
-			ui.Text(c, shown).MinWidth(0).SingleLine()
+			ui.Text(shown).Style(s.MinWidth(0), s.SingleLine(true))
 		})
-		icon(c, "alt-arrow-down", 13)
+		icon("alt-arrow-down", 13)
 	})
 	sel.Popup(func(panel ui.Element) {
-		designsystem.SelectPopup(c, panel).Children(func() {
+		designsystem.SelectPopup(panel).Children(func() {
 			for _, level := range levels {
-				text := tr(c, level)
+				text := tr(level)
 				if level == "" {
-					text = tr(c, "Default")
+					text = tr("Default")
 				}
-				designsystem.SelectItem(c, sel.Item(level)).Label(tr(c, "Subagent reasoning level") + " " + text).Children(func() {
-					ui.Text(c, text)
+				designsystem.SelectItem(sel.Item(level)).Label(tr("Subagent reasoning level") + " " + text).Children(func() {
+					ui.Text(text)
 				})
 			}
 		})
 	})
 }
 
-func (a *App) customSubagentToolPicker(c *ui.Context) {
+func (a *App) customSubagentToolPicker() {
+	c := ui.Current()
 	state := &a.runtimeUI
 	mode := "all"
 	if state.subagentToolsCustom {
 		mode = "custom"
 	}
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	sel := designsystem.Select(c.Key("subagent-tools-mode"), &mode)
 	label := "All default tools"
 	if state.subagentToolsCustom {
 		label = "Custom tools"
 	}
-	shown := tr(c, label)
-	sel.Trigger.Label(tr(c, "Tool access")).Value(shown).OnChange(func() {
+	shown := tr(label)
+	sel.Trigger.Label(tr("Tool access")).Value(shown).OnChange(func() {
 		delete(state.subagentFieldErrors, "tools")
 		state.subagentToolsCustom = mode == "custom"
 		if state.subagentToolsCustom && len(state.subagent.Tools) == 0 {
 			state.subagent.Tools = slices.Clone(customSubagentTools)
 		}
 	}).Children(func() {
-		ui.Text(c, shown).Grow(1)
-		icon(c, "alt-arrow-down", 13)
+		ui.Text(shown).Style(s.Grow(1))
+		icon("alt-arrow-down", 13)
 	})
 	sel.Popup(func(panel ui.Element) {
-		designsystem.SelectPopup(c, panel).Children(func() {
+		designsystem.SelectPopup(panel).Children(func() {
 			for _, option := range []struct{ value, label string }{{"all", "All default tools"}, {"custom", "Custom tools"}} {
-				designsystem.SelectItem(c, sel.Item(option.value)).Label(tr(c, option.label)).Children(func() { ui.Text(c, tr(c, option.label)) })
+				designsystem.SelectItem(sel.Item(option.value)).Label(tr(option.label)).Children(func() { ui.Text(tr(option.label)) })
 			}
 		})
 	})
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if state.subagentToolsCustom {
-		ui.Row(c.Key("subagent-custom-tools")).FillWidth().Wrap().Gap(10).Children(func() {
+		ui.Row().Key("subagent-custom-tools").Style(s.Width(s.Fill), s.Wrap(true), s.Gap(10)).Children(func() {
 			for _, name := range customSubagentTools {
 				enabled := slices.Contains(state.subagent.Tools, name)
 				designsystem.Checkbox(c.Key("subagent-tool-"+name), &enabled, name).Width(148).
-					Label(tr(c, "Available tools") + " " + name).OnClick(func() {
+					Label(tr("Available tools") + " " + name).OnClick(func() {
 					delete(state.subagentFieldErrors, "tools")
 					if enabled {
 						if !slices.Contains(state.subagent.Tools, name) {
@@ -344,21 +366,24 @@ func (a *App) subagentCommandFinished(command contracts.Command, err error) bool
 	return false
 }
 
-func (a *App) customSubagentActions(c *ui.Context) {
+func (a *App) customSubagentActions() {
 	state := &a.runtimeUI
 	busy := state.subagentPendingID != ""
-	ui.Row(c.Key("subagent-form-actions")).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+	ui.Row().Key("subagent-form-actions").Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 		if state.subagentExisting {
-			buttonWithIcon(c.Key("delete-subagent"), tr(c, "Remove"), "trash-bin-minimalistic", designsystem.ButtonDanger).
-				Label(tr(c, "Remove subagent") + " " + state.subagent.Name).Disabled(busy).
+			// TODO(mygo 1.0): buttonWithIcon no longer takes a context: give the key to the element it makes with .Key
+			buttonWithIcon(tr("Remove"), "trash-bin-minimalistic", designsystem.ButtonDanger).
+				Label(tr("Remove subagent") + " " + state.subagent.Name).Disabled(busy).
 				OnClick(func() { a.confirmSettingsRemoval("subagent", state.subagent.ID, state.subagent.Name) })
 		}
-		ui.Spacer(c)
-		caption := tr(c, "Save")
+		ui.Spacer()
+		caption := tr("Save")
 		if busy {
-			caption = tr(c, "Saving…")
+			caption = tr("Saving…")
 		}
-		primaryButton(c.Key("save-subagent"), caption).Label(tr(c, "Save")).Disabled(busy).OnClick(a.saveCustomSubagent)
-		textButton(c.Key("cancel-subagent"), tr(c, "Cancel")).Disabled(busy).OnClick(func() { state.subagentOpen = false })
+		// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
+		primaryButton(caption).Label(tr("Save")).Disabled(busy).OnClick(a.saveCustomSubagent)
+		// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+		textButton(tr("Cancel")).Disabled(busy).OnClick(func() { state.subagentOpen = false })
 	})
 }

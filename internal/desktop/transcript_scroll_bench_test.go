@@ -13,6 +13,7 @@ import (
 	"gcode/internal/assets"
 	"gcode/internal/contracts"
 	"gcode/internal/mock"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -58,9 +59,9 @@ func BenchmarkTranscriptWheel(b *testing.B) {
 			app.state.Revision++
 			publishMetricsFixture(app)
 			var bounds ui.Rect
-			tt := ui.NewTester(func(c *ui.Context) { app.View(c); bounds = app.messages.Bounds(c) }, 1320, 880)
+			tt := ui.NewTester(func() { app.View(); bounds = app.messages.Bounds() }, 1320, 880)
 			tt.Frame()
-			app.messages.ScrollTo(len(app.transcriptCache.flat)/2, ui.Start)
+			app.messages.ScrollTo(len(app.transcriptCache.flat)/2, s.Start)
 			tt.Frame()
 			b.ReportAllocs()
 			n := 0
@@ -143,7 +144,7 @@ func BenchmarkStoredTranscriptWheel(b *testing.B) {
 				}
 			}
 			var bounds ui.Rect
-			tt := ui.NewTester(func(c *ui.Context) { app.View(c); bounds = app.messages.Bounds(c) }, 1320, 880)
+			tt := ui.NewTester(func() { app.View(); bounds = app.messages.Bounds() }, 1320, 880)
 			tt.SetScale(scene.scale)
 			tt.Frame()
 			row := 0
@@ -153,7 +154,7 @@ func BenchmarkStoredTranscriptWheel(b *testing.B) {
 			if position == "end" {
 				row = len(app.transcriptCache.flat) - 1
 			}
-			app.messages.ScrollTo(row, ui.Start)
+			app.messages.ScrollTo(row, s.Start)
 			tt.Frame()
 			b.ReportMetric(float64(len(app.transcriptCache.flat)), "rows")
 			b.ReportAllocs()
@@ -239,13 +240,14 @@ func BenchmarkTranscriptLongSession(b *testing.B) {
 				b.ReportAllocs()
 				for b.Loop() {
 					app.transcriptCache = transcriptCache{}
+					// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 					app.messages = ui.ListState{}
 					tt.Frame()
 				}
 			})
 			b.Run("stream-while-reading-history", func(b *testing.B) {
 				app, tt := longTranscriptTester(b, messages)
-				app.messages.ScrollTo(len(app.transcriptCache.flat)/2, ui.Start)
+				app.messages.ScrollTo(len(app.transcriptCache.flat)/2, s.Start)
 				tt.Frame()
 				b.ReportAllocs()
 				for b.Loop() {

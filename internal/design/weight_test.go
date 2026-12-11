@@ -3,7 +3,7 @@ package design
 import (
 	"testing"
 
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 )
 
 // Visual weight: what a page wants read first must be the strongest ink on
@@ -14,7 +14,7 @@ func TestTextHierarchyKeepsItsWeightOrder(t *testing.T) {
 		palette := Palette(variant.ID, variant.Appearance == "dark")
 		for _, surface := range []struct {
 			name    string
-			element ui.Color
+			element s.Color
 		}{
 			{"background", palette.Background},
 			{"card", palette.Card},

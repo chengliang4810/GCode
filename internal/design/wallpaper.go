@@ -3,7 +3,7 @@ package design
 import (
 	"image/color"
 
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 )
 
 // ApplyWallpaperColors gives the desktop's sampled color the same contrast
@@ -13,7 +13,8 @@ func ApplyWallpaperColors(t Tokens, sample color.NRGBA) Tokens {
 	if sample.A == 0 {
 		return t
 	}
-	primary := ensureContrast(ui.Color{R: sample.R, G: sample.G, B: sample.B, A: 255}, t.Background, 3)
+	// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
+	primary := ensureContrast(s.Color{R: sample.R, G: sample.G, B: sample.B, A: 255}, t.Background, 3)
 	t.Background = sourceMix(t.Background, primary, .025)
 	t.Shell = sourceMix(t.Shell, primary, .035)
 	t.Raised = sourceMix(t.Raised, primary, .025)
@@ -21,7 +22,7 @@ func ApplyWallpaperColors(t Tokens, sample color.NRGBA) Tokens {
 	t.Dialog = sourceMix(t.Dialog, primary, .025)
 	t.Input = sourceMix(t.Input, primary, .025)
 	primary = ensureContrast(primary, t.Background, 3)
-	white, black := ui.Hex("#ffffff"), ui.Hex("#000000")
+	white, black := s.Hex("#ffffff"), s.Hex("#000000")
 	on := black
 	if contrast(white, primary) >= contrast(black, primary) {
 		on = white
@@ -34,6 +35,6 @@ func ApplyWallpaperColors(t Tokens, sample color.NRGBA) Tokens {
 		alpha = .35
 	}
 	t.Selection = primary.Alpha(alpha)
-	t.Glyph = [3]ui.Color{sourceMix(primary, white, .18), primary, sourceMix(primary, black, .18)}
+	t.Glyph = [3]s.Color{sourceMix(primary, white, .18), primary, sourceMix(primary, black, .18)}
 	return t
 }

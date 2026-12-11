@@ -7,6 +7,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -64,38 +65,43 @@ func (s *State) filesIn(parent string) []contracts.File {
 	return s.fileChildrenIndex[parent]
 }
 
-func (s *State) projectFilesStatus(c *ui.Context) {
+func (s *State) projectFilesStatus() {
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if s.sessionFiles.active {
 		if s.sessionFiles.loading {
-			ui.Text(c, tr(c, "Loading project files…")).Padding(8)
+			ui.Text(tr("Loading project files…")).Style(style.Padding(8))
 		} else if s.sessionFiles.error != "" {
-			s.fileScanError(c.Key("session-files-error:"+s.scopeID), s.sessionFiles.error, s.RefreshFiles)
+			// TODO(mygo 1.0): fileScanError no longer takes a context: give the key to the element it makes with .Key
+			s.fileScanError(s.sessionFiles.error, s.RefreshFiles)
 		}
 		return
 	}
+	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for _, project := range s.snapshot.Projects {
 		if project.ID != s.ProjectID {
 			continue
 		}
 		switch project.FilesState {
 		case contracts.LoadLoading:
-			ui.Text(c.Key("project-files-loading:"+project.ID), tr(c, "Loading project files…")).
-				Label(tr(c, "Loading project files…")).TextColor(s.palette().Muted).
-				Padding(8).FillWidth().FontSize(design.TextSize(c, design.TextBase))
+			// TODO(mygo 1.0): .TextColor(s.palette().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr("Loading project files…")).Key("project-files-loading:"+project.ID).
+				Label(tr("Loading project files…")).Style(style.TextColor(s.palette().Muted), style.Padding(8), style.Width(style.Fill), style.FontSize(design.TextSize(design.TextBase)))
 		case contracts.LoadError:
-			s.fileScanError(c.Key("project-files-error:"+project.ID), project.FilesError, func() {
+			// TODO(mygo 1.0): fileScanError no longer takes a context: give the key to the element it makes with .Key
+			s.fileScanError(project.FilesError, func() {
 				s.command(contracts.Command{Kind: "project.files.refresh", ID: project.ID})
 			})
 		}
 	}
 }
 
-func (s *State) fileScanError(c *ui.Context, detail string, retry func()) {
-	message := tr(c, "File loading incomplete") + ": " + tr(c, detail)
-	ui.Row(c).FillWidth().Padding(8).Gap(6).AlignItems(ui.Start).Children(func() {
-		label := ui.Text(c, message).Role(ui.RoleAlert).Label(message).TextColor(s.palette().Muted).
-			Grow(1).MinWidth(0).Wrap().MaxLines(3).TruncateMiddle().FontSize(design.TextSize(c, design.TextBase))
+func (s *State) fileScanError(detail string, retry func()) {
+	message := tr("File loading incomplete") + ": " + tr(detail)
+	ui.Row().Style(style.Width(style.Fill), style.Padding(8), style.Gap(6), style.Align(style.Start)).Children(func() {
+		// TODO(mygo 1.0): .TextColor(s.palette().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		label := ui.Text(message).Role(ui.RoleAlert).Label(message).Style(style.TextColor(s.palette().Muted), style.Grow(1), style.MinWidth(0), style.MaxLines(3), style.FontSize(design.TextSize(design.TextBase))).TruncateMiddle()
+		// TODO(mygo 1.0): ui.TooltipWhenTruncated is not in 1.0: see docs/ui/migration.md
 		ui.TooltipWhenTruncated(label, label, message)
-		s.iconButton(c, "refresh", "Retry", retry)
+		s.iconButton("refresh", "Retry", retry)
 	})
 }

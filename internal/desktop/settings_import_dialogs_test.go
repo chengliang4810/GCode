@@ -8,6 +8,7 @@ import (
 
 	"gcode/internal/contracts"
 	localize "gcode/internal/i18n/view"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -43,10 +44,11 @@ func TestSettingsImportAlwaysCreatesNewResource(t *testing.T) {
 	app.openSettingsImport("command")
 	app.settingsImport.json = `{"id":"existing-id","name":"review","content":"Review $ARGUMENTS","enabled":true}`
 	importedID := app.settingsImport.id
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		ui.Column(c).Fill().Children(func() { ui.Text(c, "Settings") })
-		app.settingsImportDialog(c)
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { ui.Text("Settings") })
+		app.settingsImportDialog()
 	}, 1000, 800)
 	if err := tt.Click("Import"); err != nil {
 		t.Fatal(err)
@@ -119,10 +121,11 @@ func TestSettingsImportDialogValidatesBeforeDispatchAndCancels(t *testing.T) {
 	app, _ := runtimeSettingsTestApp(t)
 	app.openSettingsImport("command")
 	app.settingsImport.json = "null"
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		ui.Column(c).Fill().Children(func() { ui.Text(c, "Settings") })
-		app.settingsImportDialog(c)
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { ui.Text("Settings") })
+		app.settingsImportDialog()
 	}, 1000, 800)
 	if err := tt.Click(app.t("Import")); err != nil {
 		t.Fatal(err)
@@ -150,10 +153,11 @@ func TestSettingsImportToolbarOpensModalInBothLanguages(t *testing.T) {
 				app, _ := runtimeSettingsTestApp(t)
 				app.state.Settings.General.Language = language
 				app.route, app.section = "settings", page.section
-				tt := ui.NewTester(func(c *ui.Context) {
-					localize.Set(c, language)
+				tt := ui.NewTester(func() {
+					c := ui.Current()
+					localize.Set(language)
 					c.SetTheme(app.palette.UI())
-					ui.Row(c).Fill().Children(func() { app.settingsView(c) })
+					ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { app.settingsView() })
 				}, 1100, 850)
 				if err := tt.Click(app.t("Import")); err != nil {
 					t.Fatal(err)

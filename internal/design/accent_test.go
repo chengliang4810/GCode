@@ -3,7 +3,7 @@ package design
 import (
 	"testing"
 
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 )
 
 func TestAccentOverlayPreservesThemeOwnedRoles(t *testing.T) {
@@ -29,10 +29,10 @@ func TestAccentOverlayPreservesThemeOwnedRoles(t *testing.T) {
 }
 
 func TestOriginalAccentPresetPairs(t *testing.T) {
-	if ApplyAccent(Palette("gcode-dark", true), "orange").Accent != ui.Hex("#fb923c") {
+	if ApplyAccent(Palette("gcode-dark", true), "orange").Accent != s.Hex("#fb923c") {
 		t.Fatal("wrong dark preset")
 	}
-	if ApplyAccent(Palette("gcode-light", false), "orange").Accent != ui.Hex("#c2410c") {
+	if ApplyAccent(Palette("gcode-light", false), "orange").Accent != s.Hex("#c2410c") {
 		t.Fatal("wrong light preset")
 	}
 	original := Palette("dracula", true)

@@ -114,10 +114,11 @@ func messageRailTester(t *testing.T, width int, dark bool, turns int) (*App, *ui
 	a.state.Messages[a.sessionID] = railFixtureMessages(turns)
 	a.palette = design.Palette("gcode", dark)
 	a.draft = "KEEP RAIL DRAFT"
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.DisableAnimations()
 		c.SetTheme(a.palette.UI())
-		a.chatView(c)
+		a.chatView()
 	}, width, 600)
 	tt.Frame()
 	return a, tt

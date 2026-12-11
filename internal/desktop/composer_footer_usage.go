@@ -11,6 +11,7 @@ import (
 	"gcode/internal/design"
 	"gcode/internal/i18n"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -106,7 +107,7 @@ func footerContextDetails(usage contracts.ContextUsage, language ...string) stri
 	return i18n.In(lang, "Context usage not reported by this harness yet")
 }
 
-func footerUsageColor(p design.Tokens, fraction float64, account bool) ui.Color {
+func footerUsageColor(p design.Tokens, fraction float64, account bool) style.Color {
 	warn, danger := .75, .90
 	if account {
 		warn, danger = .80, .95
@@ -123,7 +124,8 @@ func footerUsageColor(p design.Tokens, fraction float64, account bool) ui.Color 
 	return p.Muted
 }
 
-func (a *App) trackFooterUsage(c *ui.Context, state *composerUsageState, session contracts.Session, provider string, side bool) {
+func (a *App) trackFooterUsage(state *composerUsageState, session contracts.Session, provider string, side bool) {
+	c := ui.Current()
 	target := session.DeviceID
 	if target == "" {
 		target = a.deviceID
@@ -158,6 +160,7 @@ func (a *App) trackFooterUsage(c *ui.Context, state *composerUsageState, session
 		state.nextPoll = now.Add(footerUsagePollInterval)
 		a.refreshFooterUsage(state, now)
 	}
+	// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 	c.After(max(time.Millisecond, state.nextPoll.Sub(now)))
 }
 
@@ -265,19 +268,21 @@ func (a *App) projectFooterAccountSwitches(snapshot *contracts.Snapshot) {
 	}
 }
 
-func (a *App) composerUsage(c *ui.Context, session contracts.Session, state *composerUsageState, side bool) {
+func (a *App) composerUsage(session contracts.Session, state *composerUsageState, side bool) {
+	c := ui.Current()
 	provider := a.selectedModel().ProviderID
-	a.trackFooterUsage(c, state, session, provider, side)
+	a.trackFooterUsage(state, session, provider, side)
 	now := c.Now()
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	c.Key("composer-usage:" + session.ID)
-	ui.Row(c).Shrink(0).Gap(4).AlignItems(ui.Center).Children(func() {
+	ui.Row().Style(style.NoShrink(true), style.Gap(4), style.Align(style.Center)).Children(func() {
 		if fraction, exists := footerAccountFraction(a.state.Integrations.Accounts, state.target, state.provider); exists {
 			color := footerUsageColor(a.palette, fraction, true)
 			textColor := color
 			if fraction < .8 {
 				textColor = a.palette.Muted
 			}
-			trigger := a.footerRing(c, "Account usage", footerAccountPercent(fraction), fraction, color, textColor, state.accountsOpen)
+			trigger := a.footerRing("Account usage", footerAccountPercent(fraction), fraction, color, textColor, state.accountsOpen)
 			trigger.OnClick(func() {
 				state.accountsOpen = !state.accountsOpen
 				state.context = hoverPanelState{}
@@ -285,7 +290,7 @@ func (a *App) composerUsage(c *ui.Context, session contracts.Session, state *com
 					a.refreshFooterUsage(state, now)
 				}
 			})
-			a.footerPopover(c, trigger, &state.accountsOpen, "Account usage menu", 400, false, func() { a.footerAccountsCard(c, state) })
+			a.footerPopover(trigger, &state.accountsOpen, "Account usage menu", 400, false, func() { a.footerAccountsCard(state) })
 		} else {
 			state.accountsOpen = false
 		}
@@ -302,15 +307,18 @@ func (a *App) composerUsage(c *ui.Context, session contracts.Session, state *com
 		if known {
 			color = footerUsageColor(a.palette, fraction, false)
 		}
-		contextLabel := tr(c, "Context usage")
+		contextLabel := tr("Context usage")
 		if side {
-			contextLabel += tr(c, " in ") + session.Title
+			contextLabel += tr(" in ") + session.Title
 		}
-		trigger := a.footerRing(c.Key("context-usage:"+session.ID), contextLabel, "", fraction, color, color, state.context.open)
+		// TODO(mygo 1.0): footerRing no longer takes a context: give the key to the element it makes with .Key
+		trigger := a.footerRing(contextLabel, "", fraction, color, color, state.context.open)
+		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		pointer := trigger.Hovered()
 		hovered := pointer
 		if pointer && !state.context.suppressed && !state.context.open {
 			state.context.open, state.context.keyboard, state.accountsOpen = true, false, false
+			// TODO(mygo 1.0): c.Invalidate is gone: change a signal, and what reads it updates (from a goroutine, in c.Post)
 			c.Invalidate()
 		}
 		trigger.OnClick(func() {
@@ -318,15 +326,16 @@ func (a *App) composerUsage(c *ui.Context, session contracts.Session, state *com
 			state.accountsOpen = false
 		})
 		if state.context.open {
-			panel := a.footerPopover(c, trigger, &state.context.open, "Context window menu", 360, false, func() {
-				a.footerContextCard(c, usage)
+			panel := a.footerPopover(trigger, &state.context.open, "Context window menu", 360, false, func() {
+				a.footerContextCard(usage)
 			})
+			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 			hovered = panel.Hovered() || hovered
 			if !state.context.open {
 				state.context.suppressed, state.context.keyboard = true, false
 			}
 		}
-		state.context.finish(c, hovered)
+		state.context.finish(hovered)
 	})
 }
 
@@ -354,15 +363,18 @@ func footerContextSummary(usage contracts.ContextUsage, language string) string 
 	return fmt.Sprintf("%s/%s (%.1f%%)", count(*usage.Tokens), count(*usage.Window), fraction*100)
 }
 
-func (a *App) footerContextCard(c *ui.Context, usage contracts.ContextUsage) {
+func (a *App) footerContextCard(usage contracts.ContextUsage) {
 	fraction, known := usage.Fraction()
-	ui.Column(c).FillWidth().Padding(8).Gap(16).Children(func() {
-		ui.Row(c).FillWidth().Height(24).AlignItems(ui.Center).Gap(12).Children(func() {
-			ui.Text(c, tr(c, "Context window")).FontSize(design.TextSize(c, design.TextBase)).FontWeight(500).TextColor(a.palette.Text)
-			ui.Box(c).Grow(1)
-			ui.Text(c, footerContextSummary(usage, a.state.Settings.General.Language)).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).SingleLine().FontFeatures("tnum")
+	ui.Column().Style(style.Width(style.Fill), style.Padding(8), style.Gap(16)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Height(24), style.Align(style.Center), style.Gap(12)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(a.palette.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr("Context window")).Style(style.FontSize(design.TextSize(design.TextBase)), style.FontWeight(500), style.TextColor(a.palette.Text))
+			ui.Box().Style(style.Grow(1))
+			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(footerContextSummary(usage, a.state.Settings.General.Language)).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Muted), style.SingleLine(true), style.FontFeatures("tnum"))
 		})
-		ui.Box(c.Key("context-capacity-progress")).Label("context-capacity-progress").FillWidth().Height(8).Radius(4).Background(a.palette.Faint.Alpha(.12)).Clip().Tooltip(footerContextDetails(usage, a.state.Settings.General.Language)).Draw(func(p *ui.Painter, bounds ui.Rect) {
+		// TODO(mygo 1.0): .Background(a.palette.Faint.Alpha(.12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Key("context-capacity-progress").Label("context-capacity-progress").Style(style.Width(style.Fill), style.Height(8), style.Radius(4), style.Background(a.palette.Faint.Alpha(.12)), style.Overflow(style.Clip)).Tooltip(footerContextDetails(usage, a.state.Settings.General.Language)).Draw(func(p *ui.Painter, bounds ui.Rect) {
 			if !known || fraction <= 0 {
 				return
 			}
@@ -372,32 +384,35 @@ func (a *App) footerContextCard(c *ui.Context, usage contracts.ContextUsage) {
 	})
 }
 
-func (a *App) footerRing(c *ui.Context, label, value string, fraction float64, arc, text ui.Color, open bool) ui.Element {
-	button := ui.ButtonBase(c).Height(max(24, design.TextSize(c, design.TextSmall)*1.5)).Padding(0, 6).Radius(design.Controls().ButtonRadius).Gap(5).AlignItems(ui.Center).Label(tr(c, label)).TextColor(text)
+func (a *App) footerRing(label, value string, fraction float64, arc, text style.Color, open bool) ui.Element {
+	// TODO(mygo 1.0): .Radius(design.Controls().ButtonRadius) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	button := ui.ButtonBase().Style(style.Height(max(24, design.TextSize(design.TextSmall)*1.5)), style.Padding(0, 6), style.Radius(design.Controls().ButtonRadius), style.Gap(5), style.Align(style.Center), style.TextColor(text)).Label(tr(label))
 	if value != "" {
-		button.Tooltip(tr(c, label) + ": " + tr(c, value))
+		button.Tooltip(tr(label) + ": " + tr(value))
 	}
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if open || button.Hovered() {
-		ink := ui.Hex("#000000")
+		ink := style.Hex("#000000")
 		if a.palette.Dark {
-			ink = ui.Hex("#ffffff")
+			ink = style.Hex("#ffffff")
 		}
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		button.Background(ink.Alpha(.05))
 	}
 	track := a.palette.Faint.Alpha(.25)
 	button.Children(func() {
-		ui.Box(c).Size(16, 16).Draw(func(p *ui.Painter, bounds ui.Rect) {
+		ui.Box().Style(style.Width(16), style.Height(16)).Draw(func(p *ui.Painter, bounds ui.Rect) {
 			paintFooterArc(p, bounds, 1, track)
 			paintFooterArc(p, bounds, max(0, min(1, fraction)), arc)
 		})
 		if value != "" {
-			ui.Text(c, value).FontSize(design.TextSize(c, design.TextSmall)).SingleLine().FontFeatures("tnum")
+			ui.Text(value).Style(style.FontSize(design.TextSize(design.TextSmall)), style.SingleLine(true), style.FontFeatures("tnum"))
 		}
 	})
 	return button
 }
 
-func paintFooterArc(p *ui.Painter, bounds ui.Rect, fraction float64, color ui.Color) {
+func paintFooterArc(p *ui.Painter, bounds ui.Rect, fraction float64, color style.Color) {
 	if fraction <= 0 {
 		return
 	}
@@ -415,28 +430,37 @@ func paintFooterArc(p *ui.Painter, bounds ui.Rect, fraction float64, color ui.Co
 	p.StrokePath(&path, 1.8, color)
 }
 
-func (a *App) footerPopover(c *ui.Context, anchor ui.Element, open *bool, label string, width float32, alignStart bool, body func()) ui.Element {
-	return ui.PopoverBase(c, anchor, open, func(panel ui.Element) {
-		panel.Label(tr(c, label)).Margin(0, 0, 6, 0).Padding(4).Gap(2).Radius(12)
+func (a *App) footerPopover(anchor ui.Element, open *bool, label string, width float32, alignStart bool, body func()) ui.Element {
+	return ui.PopoverBase(anchor, open, func(panel ui.Element) {
+		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
+		panel.Label(tr(label)).Margin(0, 0, 6, 0).Padding(4).Gap(2).Radius(12)
 		if alignStart {
-			panel.AttachTo(anchor, ui.AnchorTopStart, ui.AnchorBottomStart)
+			// TODO(mygo 1.0): .AttachTo is not in 1.0: see docs/ui/migration.md
+			panel.AttachTo(anchor, style.AnchorTopStart, style.AnchorBottomStart)
 		} else {
-			panel.AttachTo(anchor, ui.AnchorTopEnd, ui.AnchorBottomEnd).SnapToWindow(8)
+			// TODO(mygo 1.0): .SnapToWindow is not in 1.0: see docs/ui/migration.md
+			panel.AttachTo(anchor, style.AnchorTopEnd, style.AnchorBottomEnd).SnapToWindow(8)
 		}
-		if !a.frosted(c) {
+		if !a.frosted() {
 			panel = design.OverlayShadow(panel)
 		}
-		a.floatingSurface(c, panel, 12)
+		a.floatingSurface(panel, 12)
 		if width > 0 {
+			// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 			panel.Width(width)
 		}
 		panel.Children(body)
 	})
 }
 
-func (a *App) footerHeading(c *ui.Context, label string) {
-	size := design.TextSize(c, design.TextSmall)
-	ui.Text(c, trackedHeading(tr(c, label))).Padding(6, 8, 4, 8).FontSize(size).FixedLineHeight(a.footerTextHeight(size)).TextColor(a.palette.Muted).FontWeight(500)
+func (a *App) footerHeading(label string) {
+	size := design.TextSize(design.TextSmall)
+	// TODO(mygo 1.0): .FixedLineHeight(a.footerTextHeight(size)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FixedLineHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Text(trackedHeading(tr(label))).Style(style.Padding(6, 8, 4, 8), style.FontSize(size), style.FixedLineHeight(a.footerTextHeight(size)), style.TextColor(a.palette.Muted), style.FontWeight(500))
 }
 
 // GPUI's inherited phi leading is snapped to physical pixels before the
@@ -455,7 +479,8 @@ func trackedHeading(label string) string {
 	return strings.TrimSpace(label)
 }
 
-func (a *App) footerAccountsCard(c *ui.Context, state *composerUsageState) {
+func (a *App) footerAccountsCard(state *composerUsageState) {
+	c := ui.Current()
 	name := "Agent"
 	for _, provider := range a.state.Providers {
 		if provider.ID == state.provider {
@@ -463,48 +488,59 @@ func (a *App) footerAccountsCard(c *ui.Context, state *composerUsageState) {
 			break
 		}
 	}
-	a.footerHeading(c, name+tr(c, " accounts"))
+	a.footerHeading(name + tr(" accounts"))
+	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for _, account := range a.state.Integrations.Accounts {
 		if account.TargetID != state.target || account.ProviderID != state.provider {
 			continue
 		}
 		account := account
+		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 		c.Key("footer-account:" + account.TargetID + ":" + account.ID)
-		row := ui.ButtonBase(c).FillWidth().Padding(6, 8).Radius(7).Gap(10).AlignItems(ui.Center).Justify(ui.Start).TextColor(a.palette.Text.Alpha(.9)).Label(tr(c, "Use account: ") + footerAccountName(account))
+		// TODO(mygo 1.0): .TextColor(a.palette.Text.Alpha(.9)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		row := ui.ButtonBase().Style(style.Width(style.Fill), style.Padding(6, 8), style.Radius(7), style.Gap(10), style.Align(style.Center), style.Justify(style.Start), style.TextColor(a.palette.Text.Alpha(.9))).Label(tr("Use account: ") + footerAccountName(account))
+		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		if account.InUse || row.Hovered() {
-			row.Background(modelSelectionColor(a.centralControls().modelPopupPalette(c))).TextColor(a.palette.Text)
+			// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+			row.Background(modelSelectionColor(a.centralControls().modelPopupPalette())).TextColor(a.palette.Text)
 		}
 		if !account.InUse && account.Switchable {
 			row.OnClick(func() { a.switchFooterAccount(state, account) })
 		}
 		row.Children(func() {
-			ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-				ui.Text(c, footerAccountName(account)).FontSize(design.TextSize(c, design.TextBase)).LineHeight(1.5).FontWeight(500).SingleLine()
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
+				ui.Text(footerAccountName(account)).Style(style.FontSize(design.TextSize(design.TextBase)), style.LineHeight(1.5), style.FontWeight(500), style.SingleLine(true))
 				if account.Plan != "" || account.InUse || len(account.Usage) == 0 && account.UsageError != "" {
-					ui.Row(c).Wrap().GapX(8).GapY(2).FontSize(design.TextSize(c, design.TextBase)).LineHeight(1.5).Children(func() {
+					ui.Row().Style(style.Wrap(true), style.GapX(8), style.GapY(2), style.FontSize(design.TextSize(design.TextBase)), style.LineHeight(1.5)).Children(func() {
 						if account.Plan != "" {
-							ui.Text(c, account.Plan).FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Muted)
+							// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Text(account.Plan).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(a.palette.Muted))
 						}
 						if account.InUse {
-							ui.Text(c, tr(c, "In use")).FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Readable(a.palette.Accent))
+							// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Accent)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Text(tr("In use")).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(a.palette.Readable(a.palette.Accent)))
 						} else if len(account.Usage) == 0 && account.UsageError != "" {
-							ui.Text(c, account.UsageError).FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Muted)
+							// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Text(account.UsageError).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(a.palette.Muted))
 						}
 					})
 				}
 			})
-			ui.Column(c).Shrink(0).Gap(2).Tooltip(tr(c, footerAccountResets(account.Usage, a.now(), a.state.Settings.General.Language))).Children(func() {
+			ui.Column().Style(style.NoShrink(true), style.Gap(2)).Tooltip(tr(footerAccountResets(account.Usage, a.now(), a.state.Settings.General.Language))).Children(func() {
 				for i, window := range account.Usage {
 					if i == 2 {
 						break
 					}
-					a.footerUsageMeter(c, window)
+					a.footerUsageMeter(window)
 				}
 			})
 		})
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if state.errorText != "" {
-		ui.Text(c, state.errorText).Padding(4, 8).FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Readable(a.palette.Danger))
+		// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(state.errorText).Style(style.Padding(4, 8), style.FontSize(design.TextSize(design.TextBase)), style.TextColor(a.palette.Readable(a.palette.Danger)))
 	}
 }
 
@@ -541,7 +577,7 @@ func footerAccountResets(windows []contracts.UsageWindow, now time.Time, languag
 	return strings.Join(parts, ", ")
 }
 
-func (a *App) footerUsageMeter(c *ui.Context, window contracts.UsageWindow) {
+func (a *App) footerUsageMeter(window contracts.UsageWindow) {
 	fraction := max(0, min(1, window.UsedPercent/100))
 	color, alpha := footerUsageColor(a.palette, fraction, true), float32(.8)
 	if fraction >= .8 {
@@ -551,17 +587,22 @@ func (a *App) footerUsageMeter(c *ui.Context, window contracts.UsageWindow) {
 	if fraction >= .8 {
 		textColor = color
 	}
-	wash := ui.Hex("#000000")
+	wash := style.Hex("#000000")
 	if a.palette.Dark {
-		wash = ui.Hex("#ffffff")
+		wash = style.Hex("#ffffff")
 	}
-	ui.Row(c).Height(16).Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, window.Label).Width(52).Shrink(0).SingleLine().FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Muted)
-		ui.Box(c).Width(88).Height(4).Shrink(0).Radius(2).Background(wash.Alpha(.08)).Clip().Children(func() {
+	ui.Row().Style(style.Height(16), style.Gap(8), style.Align(style.Center)).Children(func() {
+		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(window.Label).Style(style.Width(52), style.NoShrink(true), style.SingleLine(true), style.FontSize(design.TextSize(design.TextBase)), style.TextColor(a.palette.Muted))
+		// TODO(mygo 1.0): .Background(wash.Alpha(.08)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(style.Width(88), style.Height(4), style.NoShrink(true), style.Radius(2), style.Background(wash.Alpha(.08)), style.Overflow(style.Clip)).Children(func() {
 			if fraction > 0 {
-				ui.Box(c).Width(88 * float32(max(.015, fraction))).Height(4).Radius(2).Background(color.Alpha(alpha))
+				// TODO(mygo 1.0): .Width(88 * float32(max(.015, fraction))) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .Background(color.Alpha(alpha)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Box().Style(style.Width(88*float32(max(.015, fraction))), style.Height(4), style.Radius(2), style.Background(color.Alpha(alpha)))
 			}
 		})
-		ui.Text(c, footerAccountPercent(fraction)).Width(34).Shrink(0).TextAlign(ui.End).FontSize(design.TextSize(c, design.TextBase)).TextColor(textColor).FontFeatures("tnum")
+		// TODO(mygo 1.0): .TextColor(textColor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(footerAccountPercent(fraction)).Style(style.Width(34), style.NoShrink(true), style.TextAlign(style.End), style.FontSize(design.TextSize(design.TextBase)), style.TextColor(textColor), style.FontFeatures("tnum"))
 	})
 }

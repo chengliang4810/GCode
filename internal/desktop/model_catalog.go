@@ -6,6 +6,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -48,27 +49,30 @@ func (a *composerController) modelCatalogReplacesList() bool {
 	return true
 }
 
-func (a *composerController) modelCatalogState(c *ui.Context, budget float32) bool {
+func (a *composerController) modelCatalogState(budget float32) bool {
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch a.modelCatalogStatus() {
 	case contracts.CatalogLoading:
 		if !a.modelCatalogSkeleton() {
 			return false
 		}
-		ui.Column(c).FillWidth().Height(min(float32(144), budget)).Padding(8).Label(tr(c, "Loading models")).Children(func() { a.modelSkeleton(c) })
+		ui.Column().Style(s.Width(s.Fill), s.Height(min(float32(144), budget)), s.Padding(8)).Label(tr("Loading models")).Children(func() { a.modelSkeleton() })
 	case contracts.CatalogError:
-		ui.Column(c).FillWidth().Padding(16).Gap(6).Children(func() {
-			ui.Text(c, a.state.ModelCatalog.Error).FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Readable(a.palette.Danger))
-			secondaryButton(c, tr(c, "Retry")).OnClick(func() { a.dispatch(contracts.Command{Kind: "catalog.retry"}) })
+		ui.Column().Style(s.Width(s.Fill), s.Padding(16), s.Gap(6)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(a.state.ModelCatalog.Error).Style(s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Readable(a.palette.Danger)))
+			secondaryButton(tr("Retry")).OnClick(func() { a.dispatch(contracts.Command{Kind: "catalog.retry"}) })
 		})
 	case contracts.CatalogNoAgents:
-		ui.Column(c).FillWidth().Padding(16).Gap(8).AlignItems(ui.Center).Children(func() {
-			icon(c, "terminal", 20)
+		ui.Column().Style(s.Width(s.Fill), s.Padding(16), s.Gap(8), s.Align(s.Center)).Children(func() {
+			icon("terminal", 20)
 			if a.state.Runtime != nil {
-				ui.Text(c, tr(c, "Add your provider to start a conversation.")).FontSize(design.TextSize(c, design.TextBase))
-				textButton(c, tr(c, "Add provider")).OnClick(func() { a.navigate("settings/Providers") })
+				ui.Text(tr("Add your provider to start a conversation.")).Style(s.FontSize(design.TextSize(design.TextBase)))
+				textButton(tr("Add provider")).OnClick(func() { a.navigate("settings/Providers") })
 			} else {
-				ui.Text(c, tr(c, "No models configured")).FontSize(design.TextSize(c, design.TextBase))
-				ui.Text(c, tr(c, "Configure a provider and enable a model in Settings.")).FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Muted).TextAlign(ui.Center)
+				ui.Text(tr("No models configured")).Style(s.FontSize(design.TextSize(design.TextBase)))
+				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("Configure a provider and enable a model in Settings.")).Style(s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Muted), s.TextAlign(s.Center))
 			}
 		})
 	default:
@@ -216,23 +220,28 @@ const modelSkeletonPeriod = 2 * time.Second
 
 // Ghost labels follow popover.rs::skeleton_menu_rows. Layout and timing use
 // native boxes and the window clock; no task is started from rendering.
-func (a *composerController) modelSkeleton(c *ui.Context) {
-	root := ui.Column(c).FillWidth().Padding(6, 4).Gap(8)
+func (a *composerController) modelSkeleton() {
+	c := ui.Current()
+	root := ui.Column().Style(s.Width(s.Fill), s.Padding(6, 4), s.Gap(8))
+	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
 	start := ui.Local(root, "pulse-start", func() time.Time { return c.Now() })
 	// A dense list breathes in lockstep: every ghost shares one phase over a
 	// two-second cycle, so the rows read as one placeholder instead of a wave.
 	phase := float64(c.Now().Sub(*start)) / float64(modelSkeletonPeriod)
 	opacity := float32(.55)
-	if !a.reduceMotion(c) {
+	if !a.reduceMotion() {
 		opacity = .35 + .4*float32((1-math.Cos(2*math.Pi*phase))/2)
 	}
 	root.Children(func() {
 		widths := [4]float32{42, 58, 48, 66}
 		for i := 0; i < 5; i++ {
-			ui.Box(c).Height(14).WidthPercent(widths[i%4]).Radius(7).Background(a.palette.Text.Alpha(.05)).Opacity(opacity)
+			// TODO(mygo 1.0): .WidthPercent(widths[i%4]) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Background(a.palette.Text.Alpha(.05)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Box().Style(s.Height(14), s.Width(s.Percent(widths[i%4])), s.Radius(7), s.Background(a.palette.Text.Alpha(.05)), s.Opacity(opacity))
 		}
 	})
-	if !a.reduceMotion(c) {
+	if !a.reduceMotion() {
+		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 		c.After(time.Second / 30)
 	}
 }

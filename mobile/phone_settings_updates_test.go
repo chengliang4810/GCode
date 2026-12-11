@@ -47,9 +47,10 @@ func TestPhoneAboutChecksForUpdates(t *testing.T) {
 							}
 						},
 					}
-					tt := ui.NewTester(func(c *ui.Context) {
+					tt := ui.NewTester(func() {
+						c := ui.Current()
 						c.SetTheme(theme)
-						a.view(c)
+						a.view()
 					}, width, 800)
 					if err := tt.Click(a.t("About this app")); err != nil {
 						t.Fatal(err)

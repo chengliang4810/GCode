@@ -31,6 +31,7 @@ var activityFoldAnimation = ui.Animation{
 	Ease:     ui.CubicBezier(0, 0, .58, 1),
 }
 
+// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 // Only the owning pane's manual fold suppresses its follow glide. Content
 // growth from streaming continues to use the normal list following policy.
 type activityFoldMotion struct {
@@ -39,7 +40,10 @@ type activityFoldMotion struct {
 	list  *ui.ListState
 }
 
-func (a *App) transcriptListScope(c *ui.Context, root ui.Element, list *ui.ListState, scope string, build func()) {
+// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
+func (a *App) transcriptListScope(root ui.Element, list *ui.ListState, scope string, build func()) {
+	c := ui.Current()
+	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
 	motion := ui.Local(root, "activity-fold-motion", func() activityFoldMotion { return activityFoldMotion{} })
 	if motion.scope != scope {
 		*motion = activityFoldMotion{scope: scope}
@@ -50,12 +54,13 @@ func (a *App) transcriptListScope(c *ui.Context, root ui.Element, list *ui.ListS
 	// Content that grows under the reader, as a streamed reply does, glides
 	// the tail into view; a wheel notch is never glided, so the two no longer
 	// share a preference.
-	if !a.reduceMotion(c) {
+	if !a.reduceMotion() {
 		if !now.Before(motion.until) {
 			list.FollowAnimation = &ui.Smooth
 		} else {
 			// Restore normal stream following even if no further fold frame
 			// is needed after its final layout.
+			// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 			c.After(motion.until.Sub(now))
 		}
 	}
@@ -65,8 +70,9 @@ func (a *App) transcriptListScope(c *ui.Context, root ui.Element, list *ui.ListS
 	root.Children(build)
 }
 
-func (a *App) manualActivityFold(c *ui.Context, id string, open *bool, parent string) func() {
-	motion, now, reduced := a.activityMotion, c.Now(), a.reduceMotion(c)
+func (a *App) manualActivityFold(id string, open *bool, parent string) func() {
+	c := ui.Current()
+	motion, now, reduced := a.activityMotion, c.Now(), a.reduceMotion()
 	return func() {
 		a.rememberActivityFold(id, *open)
 		if *open && parent != "" {

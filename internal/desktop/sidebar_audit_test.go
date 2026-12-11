@@ -28,8 +28,8 @@ func sidebarSession(t *testing.T, a *App, id string) contracts.Session {
 
 func TestSidebarLongTitleHoverCardWraps(t *testing.T) {
 	const title = "Local workspace review with a deliberately long conversation title that must remain identifiable"
-	tt := ui.NewTester(func(c *ui.Context) {
-		controlSidebarHoverCard(c, title, []sidebarHoverInfo{{Icon: "folder", Text: "No project @ Local host"}})
+	tt := ui.NewTester(func() {
+		controlSidebarHoverCard(title, []sidebarHoverInfo{{Icon: "folder", Text: "No project @ Local host"}})
 	}, 320, 240)
 	rect, ok := tt.Find(title)
 	if !ok || rect.H <= 20 {

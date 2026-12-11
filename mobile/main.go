@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"gcode/internal/contracts"
@@ -131,11 +132,13 @@ func main() {
 	}
 }
 
-func (a *app) windowView(c *ui.Context) {
+func (a *app) windowView() {
 	// MyGo keeps the controls inside the safe area. Its root still paints
 	// behind Android's transparent status and navigation bars.
-	c.Root().Background(phonePalette(c.Theme()).page)
-	a.view(c)
+	c := ui.Current()
+	// TODO(mygo 1.0): .Background(phonePalette(c.Theme()).page) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	c.Root().Style(s.Background(phonePalette(c.Theme()).page))
+	a.view()
 }
 
 // startupLanguage is the language the first frame is drawn in. ChosenLocale is

@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"gcode/internal/i18n"
@@ -67,8 +68,10 @@ func (a *app) chooseTab(tab int) {
 	a.goTab(tab)
 }
 
-func (a *app) phoneTokens(c *ui.Context) tokens {
-	k := phoneTokens(c.Theme())
+func (a *app) phoneTokens() tokens {
+	c := ui.Current()
+	// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+	k := phoneTokens()
 	scale := float32(a.fontPercent()) / 100
 	systemScale := c.Preferences().TextScale
 	// MyGo forwards Android's fontScale through Context.Preferences. The
@@ -92,6 +95,7 @@ func (a *app) phoneTokens(c *ui.Context) tokens {
 	k.NavHeight = max(k.NavHeight, k.NavIcon+k.GapSmall+k.Caption*1.35+k.GapSmall*2)
 	k.ComposerFooterHeight = max(k.ComposerFooterHeight, k.Body*1.4)
 	if systemScale > 1 {
+		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 		_, height := c.Size()
 		if height <= 400 {
 			// A landscape phone has only a few rows above its enlarged bottom
@@ -205,15 +209,18 @@ func (a *app) closePairingPanel() {
 	a.phone.panelOpen = false
 }
 
-func (a *app) deviceCenter(c *ui.Context, k tokens, fallback string) {
+func (a *app) deviceCenter(k tokens, fallback string) {
 	label := a.deviceLabel()
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if label == "" {
 		if fallback != "" {
-			ui.Text(c, fallback).FontSize(k.BarTitle).FontWeight(600).Role(ui.RoleHeading).Level(1)
+			// TODO(mygo 1.0): .FontSize(k.BarTitle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(fallback).Style(s.FontSize(k.BarTitle), s.FontWeight(600)).Role(ui.RoleHeading).Level(1)
 		}
 		return
 	}
-	deviceButton(c.Key("device-picker"), k, label, a.link.displayPhase() == phaseLive, func() { a.showPanel(panelPick) })
+	// TODO(mygo 1.0): deviceButton no longer takes a context: give the key to the element it makes with .Key
+	deviceButton(k, label, a.link.displayPhase() == phaseLive, func() { a.showPanel(panelPick) })
 }
 
 func (a *app) deviceStatus(d pairedDevice) statusIndicator {
@@ -234,11 +241,13 @@ func (a *app) deviceStatus(d pairedDevice) statusIndicator {
 	}
 }
 
-func (a *app) settingsView(c *ui.Context) {
-	k := a.phoneTokens(c)
-	phoneBar(c, k, barOptions{Title: a.t("Settings")})
-	ui.Scroll(c).FillWidth().Grow(1).Basis(0).MinHeight(0).Children(func() {
-		ui.Column(c).FillWidth().Padding(k.CardMargin, k.CardMargin, k.Section, k.CardMargin).Gap(k.CardGap).Children(func() {
+func (a *app) settingsView() {
+	k := a.phoneTokens()
+	phoneBar(k, barOptions{Title: a.t("Settings")})
+	ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
+		// TODO(mygo 1.0): .Padding(k.CardMargin) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Gap(k.CardGap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(s.Width(s.Fill), s.Padding(k.CardMargin, k.CardMargin, k.Section, k.CardMargin), s.Gap(k.CardGap)).Children(func() {
 			devices := a.devices()
 			online := 0
 			for _, d := range devices {
@@ -246,35 +255,39 @@ func (a *app) settingsView(c *ui.Context) {
 					online++
 				}
 			}
-			card(c, k, func() {
-				a.panelRow(c, k, "laptop", a.t("Paired devices"), a.t("%d/%d online", online, len(devices)), panelManage)
-				cardDivider(c, k)
-				cardRow(c.Key("pair-computer"), k, cardRowOptions{
+			card(k, func() {
+				a.panelRow(k, "laptop", a.t("Paired devices"), a.t("%d/%d online", online, len(devices)), panelManage)
+				cardDivider(k)
+				// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
+				cardRow(k, cardRowOptions{
 					Glyph: icon("pairing"), Label: a.t("Connect to another device"), Chevron: true, OnClick: a.startPairing,
 				})
-				cardDivider(c, k)
-				a.panelRow(c, k, "security-lock", a.t("Security"), a.t("End-to-end encryption"), panelSecurity)
+				cardDivider(k)
+				a.panelRow(k, "security-lock", a.t("Security"), a.t("End-to-end encryption"), panelSecurity)
 			})
-			card(c, k, func() {
-				a.panelRow(c, k, "appearance-palette", a.t("Theme"), a.appearanceName(mygo.Theme.Source()), panelTheme)
-				cardDivider(c, k)
-				a.panelRow(c, k, "language", a.t("Language"), a.languageName(a.phone.locale), panelLanguage)
-				cardDivider(c, k)
-				a.panelRow(c, k, "type-size", a.t("Text size"), a.t("%d%%", a.fontPercent()), panelFont)
-				cardDivider(c, k)
-				cardSwitch(c.Key("compact-mode"), k, "collapse-arrows", a.t("Compact mode"), a.compactMode, func(enabled bool) {
+			card(k, func() {
+				a.panelRow(k, "appearance-palette", a.t("Theme"), a.appearanceName(mygo.Theme.Source()), panelTheme)
+				cardDivider(k)
+				a.panelRow(k, "language", a.t("Language"), a.languageName(a.phone.locale), panelLanguage)
+				cardDivider(k)
+				a.panelRow(k, "type-size", a.t("Text size"), a.t("%d%%", a.fontPercent()), panelFont)
+				cardDivider(k)
+				// TODO(mygo 1.0): cardSwitch no longer takes a context: give the key to the element it makes with .Key
+				cardSwitch(k, "collapse-arrows", a.t("Compact mode"), a.compactMode, func(enabled bool) {
 					a.compactMode = enabled
 					a.phone.prefs.CompactMode = enabled
 					a.savePhonePreferences()
 				})
-				cardDivider(c, k)
-				cardSwitch(c.Key("auto-landscape"), k, "smartphone", a.t("Auto landscape"), !a.phone.prefs.NoAutoLandscape, func(enabled bool) {
+				cardDivider(k)
+				// TODO(mygo 1.0): cardSwitch no longer takes a context: give the key to the element it makes with .Key
+				cardSwitch(k, "smartphone", a.t("Auto landscape"), !a.phone.prefs.NoAutoLandscape, func(enabled bool) {
 					a.phone.prefs.NoAutoLandscape = !enabled
 					mygo.SetOrientations(a.phone.prefs.orientations())
 					a.savePhonePreferences()
 				})
-				cardDivider(c, k)
-				cardSwitch(c.Key("haptic-feedback"), k, "smartphone", a.t("Haptic feedback"), !a.phone.prefs.NoHaptics, func(enabled bool) {
+				cardDivider(k)
+				// TODO(mygo 1.0): cardSwitch no longer takes a context: give the key to the element it makes with .Key
+				cardSwitch(k, "smartphone", a.t("Haptic feedback"), !a.phone.prefs.NoHaptics, func(enabled bool) {
 					a.phone.prefs.NoHaptics = !enabled
 					a.savePhonePreferences()
 					if enabled && a.win != nil {
@@ -282,8 +295,9 @@ func (a *app) settingsView(c *ui.Context) {
 					}
 				})
 			})
-			card(c, k, func() {
-				cardRow(c.Key("model-management"), k, cardRowOptions{
+			card(k, func() {
+				// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
+				cardRow(k, cardRowOptions{
 					Glyph: icon("bot"), Label: a.t("Model management"), Chevron: true, OnClick: a.openModelManagement,
 				})
 			})
@@ -292,11 +306,13 @@ func (a *app) settingsView(c *ui.Context) {
 				// another app: the standing connection Android only allows
 				// with a notification that cannot be swiped away, and the two
 				// system settings that can end it anyway.
-				card(c, k, func() {
-					cardSwitch(c.Key("background-connection"), k, "remote-server",
+				card(k, func() {
+					// TODO(mygo 1.0): cardSwitch no longer takes a context: give the key to the element it makes with .Key
+					cardSwitch(k, "remote-server",
 						a.t("Stay connected in the background"), !a.phone.prefs.NoKeepalive, a.setKeepalive)
-					cardDivider(c, k)
-					cardRow(c.Key("battery-optimization"), k, cardRowOptions{
+					cardDivider(k)
+					// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
+					cardRow(k, cardRowOptions{
 						Glyph: icon("smartphone"), Label: a.t("Battery optimization"),
 						Value:    a.keepaliveValue(a.t("Unrestricted"), a.t("Optimized")),
 						Chevron:  true,
@@ -304,20 +320,21 @@ func (a *app) settingsView(c *ui.Context) {
 						OnClick:  a.requestBatteryException,
 					})
 					if a.keepalive.known && !a.keepalive.status.Notifications {
-						cardDivider(c, k)
-						cardRow(c.Key("notification-settings"), k, cardRowOptions{
+						cardDivider(k)
+						// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
+						cardRow(k, cardRowOptions{
 							Glyph: icon("info-circle"), Label: a.t("Notifications are off"),
 							Value: a.t("Allow"), Chevron: true, OnClick: a.openNotificationSettings,
 						})
 					}
 					if note := a.keepaliveFailure(); note != "" {
-						cardNote(c, k, note, k.Danger)
+						cardNote(k, note, k.Danger)
 					}
 				})
 			}
-			a.aboutCard(c, k)
+			a.aboutCard(k)
 			if a.notice != "" {
-				cardNote(c, k, a.notice, k.Muted)
+				cardNote(k, a.notice, k.Muted)
 			}
 		})
 	})
@@ -334,8 +351,9 @@ func (a *app) languageName(language string) string {
 	}
 }
 
-func (a *app) panelRow(c *ui.Context, k tokens, glyph, label, value string, panel phonePanel) {
-	cardRow(c.Key(panel), k, cardRowOptions{
+func (a *app) panelRow(k tokens, glyph, label, value string, panel phonePanel) {
+	// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
+	cardRow(k, cardRowOptions{
 		Glyph: icon(glyph), Label: label, Value: value, Chevron: true, OnClick: func() { a.showPanel(panel) },
 	})
 }
@@ -380,21 +398,34 @@ func (a *app) panelTitle() string {
 	}
 }
 
-func (a *app) phoneSheet(c *ui.Context, k tokens) {
+func (a *app) phoneSheet(k tokens) {
+	c := ui.Current()
 	if !a.phone.panelOpen {
 		a.phone.pairingNotice = ""
 		a.closeModelManagement()
 	}
 	title := a.panelTitle()
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	_, height := c.Size()
+	// TODO(mygo 1.0): c.SafeArea() returns a ui.Reader[ui.Insets] in 1.0: read it with Get in a binding to follow it
 	_, _, safeBottom, _ := c.SafeArea()
-	ui.DialogBase(c, &a.phone.panelOpen, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, 0.33))
+	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep a.phone.panelOpen in a *ui.Signal and pass it
+	ui.DialogBase(&a.phone.panelOpen, func(backdrop, panel ui.Element) {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		backdrop.Background(s.RGBA(0, 0, 0, 0.33))
+		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Bottom is an attribute now: put s.Bottom(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Right is an attribute now: put s.Right(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Left is an attribute now: put s.Left(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Absolute is an attribute now: put s.Position(s.Absolute) in the element's Style, given a signal or a function of the state
 		panel.Label(title).Absolute().Left(0).Right(0).Bottom(0).Height(height*0.7).
 			Background(k.Page).Radius(k.CardRadius, k.CardRadius, 0, 0)
-		ui.Column(c).Fill().Padding(0, 0, min(safeBottom, height*0.25), 0).Children(func() {
-			phoneBar(c, k, barOptions{Title: title, Leading: a.modelManagementBack(c, k), Trailing: func() {
-				barEntry(c, k, barEntryOptions{Label: a.t("Done"), OnClick: func() {
+		// TODO(mygo 1.0): .Padding(min(safeBottom, height*0.25)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(0, 0, min(safeBottom, height*0.25), 0)).Children(func() {
+			phoneBar(k, barOptions{Title: title, Leading: a.modelManagementBack(k), Trailing: func() {
+				barEntry(k, barEntryOptions{Label: a.t("Done"), OnClick: func() {
 					if a.phone.panel == panelPair {
 						a.closePairingPanel()
 						return
@@ -403,35 +434,38 @@ func (a *app) phoneSheet(c *ui.Context, k tokens) {
 					a.closeModelManagement()
 				}})
 			}})
-			ui.Scroll(c.Key(a.phone.panel)).FillWidth().Grow(1).Basis(0).MinHeight(0).Children(func() {
-				ui.Column(c).FillWidth().Padding(k.CardMargin).Gap(k.Gap).Children(func() {
-					a.phoneSheetContent(c, k)
+			ui.ScrollView().Key(a.phone.panel).Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
+				// TODO(mygo 1.0): .Padding(k.CardMargin) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .Gap(k.Gap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Column().Style(s.Width(s.Fill), s.Padding(k.CardMargin), s.Gap(k.Gap)).Children(func() {
+					a.phoneSheetContent(k)
 				})
 			})
 		})
 	})
 	if a.phone.panelOpen && a.phone.panel == panelModels {
-		a.modelManagementEditor(c, k)
+		a.modelManagementEditor(k)
 	}
 }
 
-func (a *app) phoneSheetContent(c *ui.Context, k tokens) {
+func (a *app) phoneSheetContent(k tokens) {
 	switch a.phone.panel {
 	case panelPick, panelManage:
-		a.deviceRows(c, k, a.phone.panel == panelManage)
+		a.deviceRows(k, a.phone.panel == panelManage)
 	case panelDevice, panelRename, panelRemove:
-		a.deviceActions(c, k)
+		a.deviceActions(k)
 	case panelPair:
-		a.connectionCard(c, k)
+		a.connectionCard(k)
 	case panelLanguage:
-		a.languageCard(c, k)
+		a.languageCard(k)
 	case panelTheme:
-		card(c, k, func() {
+		card(k, func() {
 			for _, src := range []mygo.ThemeSource{mygo.ThemeSystem, mygo.ThemeLight, mygo.ThemeDark} {
 				if src != mygo.ThemeSystem {
-					cardDivider(c, k)
+					cardDivider(k)
 				}
-				cardRow(c.Key(string(src)), k, cardRowOptions{
+				// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
+				cardRow(k, cardRowOptions{
 					Label: a.appearanceName(src), Radio: true, Chosen: mygo.Theme.Source() == src,
 					OnClick: func() {
 						a.phone.prefs.Theme = src
@@ -443,12 +477,13 @@ func (a *app) phoneSheetContent(c *ui.Context, k tokens) {
 			}
 		})
 	case panelFont:
-		card(c, k, func() {
+		card(k, func() {
 			for _, percent := range []int{90, 100, 110, 120} {
 				if percent != 90 {
-					cardDivider(c, k)
+					cardDivider(k)
 				}
-				cardRow(c.Key(percent), k, cardRowOptions{
+				// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
+				cardRow(k, cardRowOptions{
 					Label: a.t("%d%%", percent), Radio: true, Chosen: a.fontPercent() == percent,
 					OnClick: func() {
 						a.phone.prefs.Font = percent
@@ -459,20 +494,21 @@ func (a *app) phoneSheetContent(c *ui.Context, k tokens) {
 			}
 		})
 	case panelSecurity:
-		card(c, k, func() {
-			cardRow(c, k, cardRowOptions{Glyph: icon("security-lock"), Label: a.t("End-to-end encryption")})
-			cardNote(c, k, a.t("The relay forwards encrypted bytes. Your computer decrypts the connection."), k.Muted)
+		card(k, func() {
+			cardRow(k, cardRowOptions{Glyph: icon("security-lock"), Label: a.t("End-to-end encryption")})
+			cardNote(k, a.t("The relay forwards encrypted bytes. Your computer decrypts the connection."), k.Muted)
 		})
 	case panelModels:
-		a.modelManagementContent(c, k)
+		a.modelManagementContent(k)
 	case panelAbout:
-		card(c, k, func() {
-			cardRow(c.Key("current-version"), k, cardRowOptions{Glyph: icon("info-circle"), Label: a.t("Current version"), Value: appVersion()})
-			cardDivider(c, k)
-			a.phoneUpdateRows(c, k)
+		card(k, func() {
+			// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
+			cardRow(k, cardRowOptions{Glyph: icon("info-circle"), Label: a.t("Current version"), Value: appVersion()})
+			cardDivider(k)
+			a.phoneUpdateRows(k)
 		})
-		card(c, k, func() {
-			cardRow(c, k, cardRowOptions{
+		card(k, func() {
+			cardRow(k, cardRowOptions{
 				Glyph: icon("tuning"), Label: a.t("Open the frame gate"), Chevron: true,
 				OnClick: func() {
 					a.phone.panelOpen = false
@@ -484,14 +520,15 @@ func (a *app) phoneSheetContent(c *ui.Context, k tokens) {
 	}
 }
 
-func (a *app) deviceRows(c *ui.Context, k tokens, manage bool) {
+func (a *app) deviceRows(k tokens, manage bool) {
 	devices := a.devices()
-	card(c, k, func() {
+	card(k, func() {
 		for i, device := range devices {
 			if i > 0 {
-				cardDivider(c, k)
+				cardDivider(k)
 			}
-			cardRow(c.Key(device.ID), k, cardRowOptions{
+			// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
+			cardRow(k, cardRowOptions{
 				Glyph: icon("laptop"), Label: device.Name, Subtitle: device.Qualifier, Status: a.deviceStatus(device),
 				Chevron: manage, Chosen: device.Selected && !manage, Disabled: a.busy,
 				OnClick: func() {
@@ -506,38 +543,39 @@ func (a *app) deviceRows(c *ui.Context, k tokens, manage bool) {
 			})
 		}
 		if len(devices) > 0 {
-			cardDivider(c, k)
+			cardDivider(k)
 		}
-		cardRow(c.Key("pair-computer"), k, cardRowOptions{
+		// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
+		cardRow(k, cardRowOptions{
 			Glyph: icon("pairing"), Label: a.t("Connect to another device"), Chevron: true, OnClick: a.startPairing,
 		})
 	})
 }
 
-func (a *app) deviceActions(c *ui.Context, k tokens) {
+func (a *app) deviceActions(k tokens) {
 	id := a.phone.deviceID
-	card(c, k, func() {
+	card(k, func() {
 		switch a.phone.panel {
 		case panelDevice:
-			cardRow(c, k, cardRowOptions{Glyph: icon("laptop"), Label: a.t("Connect"), Disabled: a.busy, OnClick: func() {
+			cardRow(k, cardRowOptions{Glyph: icon("laptop"), Label: a.t("Connect"), Disabled: a.busy, OnClick: func() {
 				a.phone.panelOpen = false
 				a.selectDevice(id)
 			}})
-			cardDivider(c, k)
-			a.panelRow(c, k, "pen", a.t("Rename computer"), "", panelRename)
-			cardDivider(c, k)
-			a.panelRow(c, k, "trash-bin-minimalistic", a.t("Unpair computer"), "", panelRemove)
+			cardDivider(k)
+			a.panelRow(k, "pen", a.t("Rename computer"), "", panelRename)
+			cardDivider(k)
+			a.panelRow(k, "trash-bin-minimalistic", a.t("Unpair computer"), "", panelRemove)
 		case panelRename:
-			cardField(c, k, a.t("Computer name"), "", &a.phone.name, "")
-			cardRow(c, k, cardRowOptions{Label: a.t("Save"), OnClick: func() {
+			cardField(k, a.t("Computer name"), "", &a.phone.name, "")
+			cardRow(k, cardRowOptions{Label: a.t("Save"), OnClick: func() {
 				if name := strings.TrimSpace(a.phone.name); name != "" {
 					a.renameDevice(id, name)
 					a.showPanel(panelManage)
 				}
 			}})
 		case panelRemove:
-			cardNote(c, k, a.t("Pair again to use this computer on this phone."), k.Muted)
-			cardRow(c, k, cardRowOptions{Label: a.t("Unpair computer"), Disabled: a.busy, OnClick: func() {
+			cardNote(k, a.t("Pair again to use this computer on this phone."), k.Muted)
+			cardRow(k, cardRowOptions{Label: a.t("Unpair computer"), Disabled: a.busy, OnClick: func() {
 				a.removeDevice(id)
 				a.showPanel(panelManage)
 			}})

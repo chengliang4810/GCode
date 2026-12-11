@@ -106,9 +106,9 @@ func TestLanguageIsolationAndBusinessText(t *testing.T) {
 	}
 	// Interface helpers must leave arbitrary question/project labels untouched.
 	for _, name := range []string{"Settings", "Cloud", "High", "Cancel"} {
-		tt := ui.NewTester(func(c *ui.Context) {
-			localize.Set(c, i18n.Chinese)
-			textButton(c, name)
+		tt := ui.NewTester(func() {
+			localize.Set(i18n.Chinese)
+			textButton(name)
 		}, 400, 100)
 		if !tt.HasText(name) || tt.HasText(i18n.In(i18n.Chinese, name)) {
 			t.Fatalf("business label %q was translated", name)

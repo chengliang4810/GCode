@@ -9,6 +9,7 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/workflow"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -55,13 +56,14 @@ func TestWorkflowRunPaneElapsedTicksWithoutRunUpdates(t *testing.T) {
 			app.palette = design.Palette("gcode", dark)
 			run := workflowCardRun()
 			run.StartedAt = time.Time{}
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(app.palette.UI())
 				if run.StartedAt.IsZero() {
 					run.StartedAt = c.Now()
 					run.UpdatedAt = run.StartedAt
 				}
-				app.workflowRunStatusLine(c, run, workflow.ProjectRun(run))
+				app.workflowRunStatusLine(run, workflow.ProjectRun(run))
 			}, 360, 200)
 			mustFind := func(label string) ui.Rect {
 				t.Helper()
@@ -120,13 +122,14 @@ func TestWorkflowRunCardJoinsStreamingContinuation(t *testing.T) {
 		t.Fatalf("expected a streaming merged entry: %+v", entries)
 	}
 	cache := &transcriptCache{}
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
 		entries := transcriptEntries(app.state.Messages[run.SessionID])
 		rows := conversationRows(entries, false, func(m contracts.Message) []transcriptRow { return cache.rowsFor(m, false) })
-		ui.Column(c).Fill().Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 			for i := range rows {
-				app.transcriptRowView(c, transcriptPane{cache: cache, scope: "test", session: run.SessionID}, entries, rows, i, transcriptRowLayout{width: 720})
+				app.transcriptRowView(transcriptPane{cache: cache, scope: "test", session: run.SessionID}, entries, rows, i, transcriptRowLayout{width: 720})
 			}
 		})
 	}, 900, 900)
@@ -167,10 +170,11 @@ func TestWorkflowRunCardShowsRunFacts(t *testing.T) {
 					theme = "gcode-dark"
 				}
 				app.palette = design.Palette(theme, dark)
-				tt := ui.NewTester(func(c *ui.Context) {
+				tt := ui.NewTester(func() {
+					c := ui.Current()
 					c.SetTheme(app.palette.UI())
-					ui.Column(c).Fill().Gap(8).Children(func() {
-						app.workflowRunCard(c, workflowCardRun(), 720)
+					ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(8)).Children(func() {
+						app.workflowRunCard(workflowCardRun(), 720)
 					})
 				}, width, 900)
 				tt.Frame()
@@ -194,9 +198,10 @@ func TestWorkflowRunCardShowsRunFacts(t *testing.T) {
 func TestWorkflowRunPaneShowsPhasesQuestionsAndArtifacts(t *testing.T) {
 	app := workflowCardApp(t)
 	app.palette = design.Palette("gcode-dark", true)
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		app.workflowRunView(c, "workflow-run-1")
+		app.workflowRunView("workflow-run-1")
 	}, 900, 1000)
 	tt.Frame()
 	for _, text := range []string{
@@ -211,9 +216,10 @@ func TestWorkflowRunPaneShowsPhasesQuestionsAndArtifacts(t *testing.T) {
 
 func TestWorkflowRunPaneReportsAMissingRun(t *testing.T) {
 	app := workflowCardApp(t)
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		app.workflowRunView(c, "workflow-run-missing")
+		app.workflowRunView("workflow-run-missing")
 	}, 900, 600)
 	tt.Frame()
 	if !tt.HasText("This run is no longer available.") {
@@ -228,9 +234,10 @@ func TestWorkflowRunCardSitsAtTheTurnThatLaunchedIt(t *testing.T) {
 	}}
 	run := workflowCardRun()
 	app.state.WorkflowRuns = []contracts.WorkflowRun{run}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		app.transcriptMessageForTest(c, reply)
+		app.transcriptMessageForTest(reply)
 	}, 900, 900)
 	tt.Frame()
 	if !tt.HasText("Review the change") {
@@ -239,9 +246,10 @@ func TestWorkflowRunCardSitsAtTheTurnThatLaunchedIt(t *testing.T) {
 	other := contracts.Message{ID: "reply-2", SessionID: "chat-0", Role: "assistant", CreatedAt: reply.CreatedAt.Add(time.Minute), Blocks: []contracts.Block{
 		{ID: "text-2", Kind: "text", Text: "Another turn."},
 	}}
-	tt = ui.NewTester(func(c *ui.Context) {
+	tt = ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		app.transcriptMessageForTest(c, other)
+		app.transcriptMessageForTest(other)
 	}, 900, 900)
 	tt.Frame()
 	if tt.HasText("Review the change") {
@@ -280,10 +288,11 @@ func TestWorkflowRunCardShowsAHoleStation(t *testing.T) {
 	run.Holes = []contracts.WorkflowHole{{
 		ID: "h-1", RunID: run.ID, PhaseID: "phase-1", Title: "Missing target", Status: contracts.WorkflowHoleWaiting,
 	}}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		ui.Column(c).Fill().Gap(8).Children(func() {
-			app.workflowRunCard(c, run, 720)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(8)).Children(func() {
+			app.workflowRunCard(run, 720)
 		})
 	}, 900, 900)
 	tt.Frame()
@@ -299,10 +308,11 @@ func TestWorkflowRunCardShowsAHoleStation(t *testing.T) {
 func TestWorkflowHolesChipOpensTheRun(t *testing.T) {
 	app := workflowCardApp(t)
 	app.palette = design.Palette("gcode-dark", true)
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		ui.Column(c).Fill().Gap(8).Children(func() {
-			app.workflowRunCard(c, workflowCardRun(), 720)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(8)).Children(func() {
+			app.workflowRunCard(workflowCardRun(), 720)
 		})
 	}, 900, 900)
 	tt.Frame()
@@ -324,9 +334,10 @@ func TestWorkflowRunPaneSeparatesFilledHoles(t *testing.T) {
 		{ID: "h-2", RunID: run.ID, PhaseID: "phase-1", Title: "Filled target", Text: "the target", Status: contracts.WorkflowHoleFilled},
 	}
 	app.state.WorkflowRuns = []contracts.WorkflowRun{run}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		app.workflowRunView(c, run.ID)
+		app.workflowRunView(run.ID)
 	}, 900, 1000)
 	tt.Frame()
 	for _, text := range []string{"Missing target", "Filled target", "the target", "Filled holes"} {

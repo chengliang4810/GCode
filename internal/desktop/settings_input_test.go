@@ -35,7 +35,7 @@ func TestSettingsGlobalInstructionsLoadBelongsToNavigation(t *testing.T) {
 	if service.reads != 1 {
 		t.Fatal("navigation did not prepare instructions")
 	}
-	tester := ui.NewTester(func(c *ui.Context) { app.personalizationSettings(c) }, 900, 800)
+	tester := ui.NewTester(func() { app.personalizationSettings() }, 900, 800)
 	for range 4 {
 		tester.Frame()
 	}
@@ -92,10 +92,12 @@ func TestSettingsGlobalInstructionsRemoteHostDoesNotTouchLocalPath(t *testing.T)
 					theme = "gcode-dark"
 				}
 				app.palette = design.Palette(theme, dark)
-				tt := ui.NewTester(func(c *ui.Context) {
+				tt := ui.NewTester(func() {
+					c := ui.Current()
 					c.SetTheme(app.palette.UI())
-					app.personalizationSettings(c)
-					textButton(c.Key("other"), "Other")
+					app.personalizationSettings()
+					// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+					textButton("Other")
 				}, width, 800)
 				if app.agentsDraft != "host original" {
 					t.Fatalf("loaded local path instead of host: %q", app.agentsDraft)
@@ -125,10 +127,12 @@ func TestSettingsGlobalInstructionsSaveOnBlurAndNavigation(t *testing.T) {
 	app, _ := runtimeSettingsTestApp(t)
 	path := filepath.Join(app.state.Runtime.ConfigDirectory, "AGENTS.md")
 	app.selectSettingsSection("Personalization")
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		app.personalizationSettings(c)
-		textButton(c.Key("other"), "Other")
+		app.personalizationSettings()
+		// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+		textButton("Other")
 	}, 900, 800)
 	if err := tt.Click("AGENTS.md"); err != nil {
 		t.Fatal(err)
@@ -173,9 +177,11 @@ func TestSettingsInputCommitOnlyOnChangedBlur(t *testing.T) {
 			app := &App{}
 			value, saved := "initial", ""
 			count := 0
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				var input ui.Element
 				if multiline {
+					// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 					input = designsystem.TextArea(c.Key("multiline"), &value).Height(100)
 				} else {
 					input = designsystem.TextInput(c.Key("field"), &value)
@@ -184,7 +190,8 @@ func TestSettingsInputCommitOnlyOnChangedBlur(t *testing.T) {
 					saved = value
 					count++
 				})
-				textButton(c.Key("other"), "Other")
+				// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+				textButton("Other")
 			}, 600, 400)
 			if err := tt.Click("Field"); err != nil {
 				t.Fatal(err)

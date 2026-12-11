@@ -4,6 +4,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
@@ -15,15 +16,15 @@ func TestSelectionOriginalKnownFilePathAndWholeMarkdown(t *testing.T) {
 	cfg := Config{Resolve: resolveTest, Internal: true}
 	var selection *Selection
 	options := markdown.Options{ShareSelection: true}
-	options.Block = func(c *ui.Context, document *parser.Document, index int) bool {
+	options.Block = func(document *parser.Document, index int) bool {
 		cfg.Selection = selection
-		return Block(c, document, index, cfg, nil)
+		return Block(document, index, cfg, nil)
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
-		scope := ui.Column(c).Fill().Padding(24).Selectable()
+	tt := ui.NewTester(func() {
+		scope := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24)).Selectable()
 		selection = BeginSelection(scope)
-		scope.Children(func() { markdown.View(c, source, &options) })
-		selection.Menu(c, scope)
+		scope.Children(func() { markdown.View(source, &options) })
+		selection.Menu(scope)
 	}, 500, 260)
 	file, ok := tt.Find("guide.md")
 	if !ok {

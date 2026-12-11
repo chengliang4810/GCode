@@ -4,7 +4,7 @@ import (
 	"math"
 	"strings"
 
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 )
 
 // accentPresets is the original AccentPreset/AccentRoles table: the first
@@ -25,8 +25,8 @@ func ApplyAccent(t Tokens, selection string) Tokens {
 	if t.Dark {
 		index = 0
 	}
-	primary := ensureContrast(ui.Hex(values[index]), t.Background, 3)
-	white, black := ui.Hex("#ffffff"), ui.Hex("#000000")
+	primary := ensureContrast(s.Hex(values[index]), t.Background, 3)
+	white, black := s.Hex("#ffffff"), s.Hex("#000000")
 	on := black
 	if contrast(white, primary) >= contrast(black, primary) {
 		on = white
@@ -46,7 +46,7 @@ func ApplyAccent(t Tokens, selection string) Tokens {
 	t.AccentOn = on
 	t.Selection = primary.Alpha(selectionAlpha)
 	t.Caret = primary
-	t.Glyph = [3]ui.Color{sourceMix(primary, lightBase, lightMix), primary, sourceMix(primary, black, deepMix)}
+	t.Glyph = [3]s.Color{sourceMix(primary, lightBase, lightMix), primary, sourceMix(primary, black, deepMix)}
 	// The pressed surface keeps the theme's own alpha (1a light, 2e dark) and
 	// only takes the user accent's hue, so `active` follows the accent without
 	// per-theme overrides.
@@ -56,16 +56,18 @@ func ApplyAccent(t Tokens, selection string) Tokens {
 
 // accentedHue returns color's hue with base's alpha, which lets a translucent
 // theme surface follow the accent without giving up its own transparency.
-func accentedHue(color, base ui.Color) ui.Color {
-	return ui.Color{R: color.R, G: color.G, B: color.B, A: base.A}
+func accentedHue(color, base s.Color) s.Color {
+	// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
+	return s.Color{R: color.R, G: color.G, B: color.B, A: base.A}
 }
 
-func sourceMix(a, b ui.Color, amount float32) ui.Color {
+func sourceMix(a, b s.Color, amount float32) s.Color {
 	mix := func(x, y uint8) uint8 { return uint8(float32(x) + (float32(y)-float32(x))*amount + .5) }
-	return ui.Color{R: mix(a.R, b.R), G: mix(a.G, b.G), B: mix(a.B, b.B), A: mix(a.A, b.A)}
+	// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
+	return s.Color{R: mix(a.R, b.R), G: mix(a.G, b.G), B: mix(a.B, b.B), A: mix(a.A, b.A)}
 }
 
-func luminance(c ui.Color) float32 {
+func luminance(c s.Color) float32 {
 	linear := func(channel uint8) float32 {
 		x := float32(channel) / 255
 		if x <= .04045 {
@@ -76,7 +78,7 @@ func luminance(c ui.Color) float32 {
 	return .2126*linear(c.R) + .7152*linear(c.G) + .0722*linear(c.B)
 }
 
-func contrast(a, b ui.Color) float32 {
+func contrast(a, b s.Color) float32 {
 	if a.A < 255 {
 		a = a.Over(b)
 	}
@@ -90,8 +92,8 @@ func contrast(a, b ui.Color) float32 {
 // darkens or lightens the hue only as far as that needs. Marks keep the raw
 // role, which is why the correction lives at the text site and not in the
 // theme: the palette stays the one the source shipped.
-func (t Tokens) Readable(color ui.Color) ui.Color {
-	for _, surface := range [...]ui.Color{t.Background, t.Card, t.Dialog} {
+func (t Tokens) Readable(color s.Color) s.Color {
+	for _, surface := range [...]s.Color{t.Background, t.Card, t.Dialog} {
 		color = ensureContrast(color, surface, 4.5)
 	}
 	return color
@@ -100,15 +102,15 @@ func (t Tokens) Readable(color ui.Color) ui.Color {
 // ReadableOn is the tone a role takes as text on one surface: it darkens or
 // lightens the hue only as far as 4.5:1 needs. Surfaces that are not part of
 // the palette — a button's own fill — use it with the color they paint over.
-func ReadableOn(color, surface ui.Color) ui.Color {
+func ReadableOn(color, surface s.Color) s.Color {
 	return ensureContrast(color, surface, 4.5)
 }
 
-func ensureContrast(color, background ui.Color, minimum float32) ui.Color {
+func ensureContrast(color, background s.Color, minimum float32) s.Color {
 	if contrast(color, background) >= minimum {
 		return color
 	}
-	black, white := ui.Hex("#000000"), ui.Hex("#ffffff")
+	black, white := s.Hex("#000000"), s.Hex("#ffffff")
 	target := white
 	if contrast(black, background) >= contrast(white, background) {
 		target = black

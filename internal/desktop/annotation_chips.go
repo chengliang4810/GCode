@@ -3,6 +3,7 @@ package desktop
 import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -12,18 +13,21 @@ func (a *App) attachAnnotation(annotation contracts.Annotation) {
 	a.route = "chat"
 	a.focusComposer = true
 }
-func (a *App) annotationChips(c *ui.Context) {
+func (a *App) annotationChips() {
 	hovered := uint32(0)
+	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for i, annotation := range a.annotations {
 		index, item := i, annotation
-		chip := ui.Row(c).Padding(4, 7).Gap(5).Radius(7).Border(1, a.palette.Border).Tooltip(item.Title + ", " + item.Element)
+		// TODO(mygo 1.0): .Border(a.palette.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		chip := ui.Row().Style(s.Padding(4, 7), s.Gap(5), s.Radius(7), s.BorderWidth(1), s.BorderColor(a.palette.Border)).Tooltip(item.Title + ", " + item.Element)
+		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		if chip.Hovered() {
 			hovered = item.Index
 		}
 		chip.Children(func() {
-			icon(c, "cursor-square", 13)
-			ui.Text(c, a.annotationLabel(item.Index)).FontSize(design.TextSize(c, design.TextSmall))
-			chipDismissButton(c, tr(c, "Remove ")+a.annotationLabel(item.Index)).OnClick(func() { a.removeAnnotation(index) })
+			icon("cursor-square", 13)
+			ui.Text(a.annotationLabel(item.Index)).Style(s.FontSize(design.TextSize(design.TextSmall)))
+			chipDismissButton(tr("Remove ") + a.annotationLabel(item.Index)).OnClick(func() { a.removeAnnotation(index) })
 		})
 	}
 	// The framework polls for the pointer, so the chip under it is read each

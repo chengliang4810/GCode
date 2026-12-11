@@ -15,6 +15,7 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	localize "gcode/internal/i18n/view"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
@@ -41,15 +42,17 @@ func TestCollapsedUserTableDoesNotFloatScrollbarAboveComposer(t *testing.T) {
 				message := contracts.Message{ID: "user-table", SessionID: app.sessionID, Role: "user",
 					Blocks: []contracts.Block{{ID: "table", Kind: "text", Text: source}}}
 				var composer ui.Rect
-				tt := ui.NewTester(func(c *ui.Context) {
+				tt := ui.NewTester(func() {
+					c := ui.Current()
 					c.SetTheme(app.palette.UI())
-					app.prepareTranscriptMarkdown(c)
-					ui.Column(c).Fill().Bind(&app.conversationViewport).Children(func() {
-						app.userMessage(c, message)
-						ui.Spacer(c).Grow(1)
-						ui.Box(c).FillWidth().Height(60).Bind(&app.composerSurface)
+					app.prepareTranscriptMarkdown()
+					// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
+					ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Bind(&app.conversationViewport).Children(func() {
+						app.userMessage(message)
+						ui.Spacer().Style(s.Grow(1))
+						ui.Box().Style(s.Width(s.Fill), s.Height(60)).Bind(&app.composerSurface)
 					})
-					composer = app.composerSurface.Bounds(c)
+					composer = app.composerSurface.Bounds()
 				}, width, 600)
 				tt.Advance(time.Second)
 				for range 3 {
@@ -128,14 +131,17 @@ func TestTranscriptTableNativeActionsAndPreview(t *testing.T) {
 			export := filepath.Join(t.TempDir(), "table.png")
 			app.chooseTableExportPath = func() (string, error) { return export, nil }
 			language := "en"
-			tt := ui.NewTester(func(c *ui.Context) {
-				localize.Set(c, language)
+			tt := ui.NewTester(func() {
+				c := ui.Current()
+				localize.Set(language)
 				c.SetTheme(app.palette.UI())
-				c.Root().Background(app.palette.Background).TextColor(app.palette.Text)
-				app.prepareTranscriptMarkdown(c)
-				ui.Column(c).Fill().Padding(64, 24, 24, 24).Children(func() {
-					markdown.View(c, transcriptTableFixture, &app.md)
-					ui.Button(c, "Continue")
+				// TODO(mygo 1.0): .Background(app.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(app.palette.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				c.Root().Style(s.Background(app.palette.Background), s.TextColor(app.palette.Text))
+				app.prepareTranscriptMarkdown()
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(64, 24, 24, 24)).Children(func() {
+					markdown.View(transcriptTableFixture, &app.md)
+					ui.Button("Continue")
 				})
 			}, 900, 700)
 			tt.Advance(time.Second)
@@ -284,13 +290,17 @@ func TestTranscriptTableColumnsFollowPanelWidthOnFirstFrame(t *testing.T) {
 			app.palette = design.Palette("gcode", dark)
 			layout := transcriptRowLayout{width: 736, padding: 24, viewport: 900}
 			mount := 0
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(app.palette.UI())
-				app.prepareTranscriptMarkdown(c)
+				app.prepareTranscriptMarkdown()
 				app.transcriptTableLayout = layout
-				ui.Row(c.Key(mount)).Width(layout.viewport).Justify(ui.Center).Children(func() {
-					ui.Column(c).FillWidth().MaxWidth(layout.width).Padding(0, layout.padding).Children(func() {
-						markdown.View(c, "| First | Last |\n|---|---|\n| one | two |", &app.md)
+				// TODO(mygo 1.0): .Width(layout.viewport) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Row().Key(mount).Style(s.Width(layout.viewport), s.Justify(s.Center)).Children(func() {
+					// TODO(mygo 1.0): .MaxWidth(layout.width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .Padding(layout.padding) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Column().Style(s.Width(s.Fill), s.MaxWidth(layout.width), s.Padding(0, layout.padding)).Children(func() {
+						markdown.View("| First | Last |\n|---|---|\n| one | two |", &app.md)
 					})
 				})
 			}, 1000, 600)
@@ -321,13 +331,14 @@ func TestTranscriptTablePNGContainsRowsAndColumnsOutsideViewport(t *testing.T) {
 		source += fmt.Sprintf("| Row %03d | Side text abcdefghijklmnopqrstuvwxyz | Right column %03d |\n", i, i)
 	}
 	var render transcriptTableImage
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		app.prepareTranscriptMarkdown(c)
+		app.prepareTranscriptMarkdown()
 		render = transcriptTableImage{
 			widths: []float32{90, 320, 180}, palette: app.palette, theme: *app.md.Theme, extensions: app.md.Extensions,
 		}
-		ui.Scroll(c).Fill().Children(func() { markdown.View(c, source, &app.md) })
+		ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { markdown.View(source, &app.md) })
 	}, 320, 240)
 	const tail = "Right column 079"
 	tt.Advance(time.Second)
@@ -351,14 +362,18 @@ func TestTranscriptWideTableScrollAndPreviewHeader(t *testing.T) {
 	for i := 0; i < 24; i++ {
 		source += "| long-cell-abcdefghijklmnopqrstuvwxyz | first | second | third | long-cell-abcdefghijklmnopqrstuvwxyz |\n"
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		c.Root().Background(app.palette.Background).TextColor(app.palette.Text)
-		app.prepareTranscriptMarkdown(c)
-		ui.Column(c).Fill().Padding(64, 20, 20, 20).Children(func() {
-			ui.Column(c).FillWidth().Height(400).Bind(&app.conversationViewport).Children(func() {
-				ui.Scroll(c).Fill().Children(func() {
-					ui.Column(c).Width(320).Children(func() { markdown.View(c, source, &app.md) })
+		// TODO(mygo 1.0): .Background(app.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .TextColor(app.palette.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		c.Root().Style(s.Background(app.palette.Background), s.TextColor(app.palette.Text))
+		app.prepareTranscriptMarkdown()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(64, 20, 20, 20)).Children(func() {
+			// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
+			ui.Column().Style(s.Width(s.Fill), s.Height(400)).Bind(&app.conversationViewport).Children(func() {
+				ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+					ui.Column().Style(s.Width(320)).Children(func() { markdown.View(source, &app.md) })
 				})
 			})
 		})
@@ -427,11 +442,12 @@ func TestTranscriptTableStreamingAndWidthAllocation(t *testing.T) {
 	app := testApp(t, "default")
 	app.palette = design.Palette("gcode-light", false)
 	source := "| A | B |\n|---|---|\n| value | data |"
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		app.prepareTranscriptMarkdown(c)
+		app.prepareTranscriptMarkdown()
 		app.md.Reveal = &markdown.Reveal{Unit: markdown.AtOnce, Fade: -1}
-		markdown.Stream(c, source, &app.md)
+		markdown.Stream(source, &app.md)
 	}, 500, 300)
 	tt.Advance(2 * time.Second)
 	card, _ := tt.Find("Markdown table")

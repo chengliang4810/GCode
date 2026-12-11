@@ -4,8 +4,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	"gcode/internal/contracts"
 )
 
@@ -25,11 +23,12 @@ type sessionWorkspace struct {
 var sessionDirectoryFor = (*link).sessionDirectory
 var sessionPreviewFor = (*link).previewSessionFile
 
-func (a *app) sessionWorkspaceEntry(c *ui.Context, k tokens) {
+func (a *app) sessionWorkspaceEntry(k tokens) {
 	if a.openSession == "" {
 		return
 	}
-	barIcon(c.Key("conversation-workspace"), k, "folder", a.t("Work area"), !a.link.connected(), a.openSessionWorkspace)
+	// TODO(mygo 1.0): barIcon no longer takes a context: give the key to the element it makes with .Key
+	barIcon(k, "folder", a.t("Work area"), !a.link.connected(), a.openSessionWorkspace)
 }
 
 func (a *app) openSessionWorkspace() {
@@ -47,25 +46,28 @@ func (a *app) closeSessionWorkspace() {
 	a.repaint()
 }
 
-func (a *app) sessionWorkspaceSheet(c *ui.Context, k tokens) {
+func (a *app) sessionWorkspaceSheet(k tokens) {
 	w := &a.workspace
 	if w.owner != nil && (w.owner != a.link || w.sessionID != a.openSession || a.screen != screenTranscript) {
 		w.cancelPending()
 		*w = sessionWorkspace{requestID: w.requestID}
 	}
 	title := a.t("Work area")
-	phoneBottomSheet(c.Key("workspace-dialog"), k, &w.open, title, func() {
+	// TODO(mygo 1.0): phoneBottomSheet no longer takes a context: give the key to the element it makes with .Key
+	phoneBottomSheet(k, &w.open, title, func() {
 		opts := barOptions{Title: title, Trailing: func() {
-			barEntry(c.Key("workspace-done"), k, barEntryOptions{Label: a.t("Done"), OnClick: a.closeSessionWorkspace})
+			// TODO(mygo 1.0): barEntry no longer takes a context: give the key to the element it makes with .Key
+			barEntry(k, barEntryOptions{Label: a.t("Done"), OnClick: a.closeSessionWorkspace})
 		}}
 		if w.preview.path != "" || w.dir != "" {
 			opts.Leading = func() {
-				barIcon(c.Key("workspace-up"), k, "alt-arrow-left", a.t("Up"), false, a.upSessionWorkspace)
+				// TODO(mygo 1.0): barIcon no longer takes a context: give the key to the element it makes with .Key
+				barIcon(k, "alt-arrow-left", a.t("Up"), false, a.upSessionWorkspace)
 			}
 		}
-		phoneBar(c, k, opts)
+		phoneBar(k, opts)
 		if w.preview.path != "" {
-			a.previewView(c, k, "workspace-preview:"+w.sessionID, w.preview, a.refreshSessionWorkspace, func() {
+			a.previewView(k, "workspace-preview:"+w.sessionID, w.preview, a.refreshSessionWorkspace, func() {
 				a.downloadWorkspaceFile(&w.preview, "", w.sessionID, a.runSessionFile)
 			})
 			return
@@ -74,7 +76,7 @@ func (a *app) sessionWorkspaceSheet(c *ui.Context, k tokens) {
 		if label == "" {
 			label = w.listing.root
 		}
-		a.directoryView(c, k, directoryViewOptions{
+		a.directoryView(k, directoryViewOptions{
 			id: "workspace-files:" + w.sessionID, path: w.dir, label: label,
 			loadingLabel: a.t("Loading working directory…"), listing: w.listing,
 			refresh: a.refreshSessionWorkspace, openDir: a.openSessionDirectory, openFile: a.openSessionFile,

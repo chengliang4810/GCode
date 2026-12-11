@@ -7,10 +7,11 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 )
 
-func (a *App) prepareTranscriptMarkdown(c *ui.Context) {
+func (a *App) prepareTranscriptMarkdown() {
+	c := ui.Current()
 	a.md.ShareSelection = true
 	a.userMD.ShareSelection = true
-	fontSize := design.TextSize(c, design.TextBase)
+	fontSize := design.TextSize(design.TextBase)
 	codeFont := design.MonoFont(a.state.Settings.Appearance.CodeFont)
 	a.md.Theme = &markdown.Theme{
 		FontSize: fontSize, Font: design.Font(a.state.Settings.Appearance.Font),
@@ -21,7 +22,7 @@ func (a *App) prepareTranscriptMarkdown(c *ui.Context) {
 		CodeFixedLineHeight: float32(a.state.Settings.Appearance.CodeFontSize) * 1.5,
 	}
 	for i, size := range []float32{design.TextXL, design.TextLarge, design.TextBase, design.TextBase, design.TextBase, design.TextBase} {
-		size = design.TextSize(c, size)
+		size = design.TextSize(size)
 		weight := 600
 		if i == 4 {
 			weight = 500

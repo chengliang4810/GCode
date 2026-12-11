@@ -1,11 +1,11 @@
 package desktop
 
 import (
-	"fmt"
 	"time"
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -50,7 +50,7 @@ func (a *App) toggleInfo() {
 	a.expanded["session-info-user"] = true
 	a.expanded["session-info"] = !visible
 }
-func (a *App) sessionInfo(c *ui.Context) {
+func (a *App) sessionInfo() {
 	_, visible := a.infoVisibility()
 	if !visible {
 		return
@@ -61,77 +61,86 @@ func (a *App) sessionInfo(c *ui.Context) {
 	}
 	s := a.currentSession()
 	// This persistent card belongs to the page, below every popup and modal.
-	ui.Column(c.Key("session-info-card")).Absolute().Left(max(12, left)).Top(50).Width(sessionCardWidth).
-		Radius(10).Background(a.palette.Overlay.Alpha(.85)).Border(1, a.palette.Border).Children(func() {
-		a.infoRow(c, "monitor", a.deviceNameFor(s.DeviceID))
-		a.infoRow(c, "project-default", a.projectNameFor(s.ProjectID))
+	// TODO(mygo 1.0): .Left(max(12, left)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Background(a.palette.Overlay.Alpha(.85)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Border(a.palette.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Key("session-info-card").Style(style.Position(style.Absolute), style.Left(max(12, left)), style.Top(50), style.Width(sessionCardWidth), style.Radius(10), style.Background(a.palette.Overlay.Alpha(.85)), style.BorderWidth(1), style.BorderColor(a.palette.Border)).Children(func() {
+		a.infoRow("monitor", a.deviceNameFor(s.DeviceID))
+		a.infoRow("project-default", a.projectNameFor(s.ProjectID))
 		if s.WorktreeMissing {
-			a.infoRow(c, "worktree", "Worktree removed")
+			a.infoRow("worktree", "Worktree removed")
 		}
 		agents := a.sessionAgents(s.ID)
 		adds, dels := a.sessionInfoProjection.additions, a.sessionInfoProjection.deletions
 		label, glyph, action := s.Branch, "git-branch", "Branch changes"
 		if label == "" {
-			label, glyph, action = tr(c, "Changes"), "document", "Changes"
+			label, glyph, action = tr("Changes"), "document", "Changes"
 		}
-		ui.ButtonBase(c.Key("session-info-branch-changes")).FillWidth().Padding(6, 9).Gap(8).Justify(ui.Start).Label(tr(c, action)).OnClick(func() { a.setPanel(1, true); a.workspace.OpenSurface("changes") }).Children(func() {
-			icon(c, glyph, 16)
-			ui.Text(c, label).FontSize(design.TextSize(c, design.TextBase)).SingleLine().Grow(1)
-			ui.Text(c, fmt.Sprintf(tr(c, "+%d"), adds)).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Readable(a.palette.Success))
-			ui.Text(c, fmt.Sprintf(tr(c, "−%d"), dels)).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Readable(a.palette.Danger))
+		ui.ButtonBase().Key("session-info-branch-changes").Style(style.Width(style.Fill), style.Padding(6, 9), style.Gap(8), style.Justify(style.Start)).Label(tr(action)).OnClick(func() { a.setPanel(1, true); a.workspace.OpenSurface("changes") }).Children(func() {
+			icon(glyph, 16)
+			ui.Text(label).Style(style.FontSize(design.TextSize(design.TextBase)), style.SingleLine(true), style.Grow(1))
+			// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Success)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Textf(tr("+%d"), adds).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Readable(a.palette.Success)))
+			// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Textf(tr("−%d"), dels).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Readable(a.palette.Danger)))
 		})
-		a.sessionWorkflowRuns(c, s.ID)
-		a.sessionBackgroundTasks(c, s.ID)
+		a.sessionWorkflowRuns(s.ID)
+		a.sessionBackgroundTasks(s.ID)
 		if len(agents) == 0 {
 			return
 		}
-		a.sessionActivitySection(c, "Agents", func() {
+		a.sessionActivitySection("Agents", func() {
 			ended := 0
 			for _, child := range agents {
 				if sessionAgentActive(child) {
-					a.sessionAgentRow(c, child)
+					a.sessionAgentRow(child)
 				} else {
 					ended++
 				}
 			}
 			if ended > 0 {
 				key := "session-agents-ended:" + s.ID
-				a.controlSessionActivityGroup(c.Key(key), "Ended", ended).
+				// TODO(mygo 1.0): controlSessionActivityGroup no longer takes a context: give the key to the element it makes with .Key
+				a.controlSessionActivityGroup("Ended", ended).
 					OnClick(func() { a.workspace.OpenSessionAgents(s.ID) })
 			}
 		})
 	})
 }
 
-func (a *App) sessionTaskStopButton(c *ui.Context, id, title string, stop func()) {
+func (a *App) sessionTaskStopButton(id, title string, stop func()) {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	c.Key("session-task-stop:" + id)
-	controlActivityStopButton(c, tr(c, "Stop task")+": "+title).OnClick(stop)
+	controlActivityStopButton(tr("Stop task") + ": " + title).OnClick(stop)
 }
 
 func sessionAgentActive(child contracts.Session) bool {
 	return child.Status == contracts.Working || child.Status == contracts.AwaitingInput
 }
 
-func (a *App) infoRow(c *ui.Context, glyph, label string) {
-	ui.Row(c).Padding(6, 9).Gap(8).AlignItems(ui.Center).Children(func() {
-		icon(c, glyph, 16)
-		ui.Text(c, tr(c, label)).FontSize(design.TextSize(c, design.TextBase)).SingleLine()
+func (a *App) infoRow(glyph, label string) {
+	ui.Row().Style(style.Padding(6, 9), style.Gap(8), style.Align(style.Center)).Children(func() {
+		icon(glyph, 16)
+		ui.Text(tr(label)).Style(style.FontSize(design.TextSize(design.TextBase)), style.SingleLine(true))
 	})
 }
 
-func (a *App) sessionAgentRow(c *ui.Context, child contracts.Session) {
+func (a *App) sessionAgentRow(child contracts.Session) {
+	c := ui.Current()
 	status := sessionAgentStatus(child)
 	duration, known := a.sessionAgentDuration(child.ID)
 	var stop func()
 	if sessionAgentActive(child) {
 		stop = func() { a.stopSideMessage(child.ID) }
+		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 		c.After(time.Second)
 	}
-	a.sessionActivityRow(c, "session-agent:"+child.ID, child.ID, child.Title, status, metricDuration(duration, known),
+	a.sessionActivityRow("session-agent:"+child.ID, child.ID, child.Title, status, metricDuration(duration, known),
 		func() { a.workspace.OpenSession(child.ID) }, stop)
 }
 
-func (a *App) sessionAgentDirectoryView(c *ui.Context, sessionID string) {
+func (a *App) sessionAgentDirectoryView(sessionID string) {
 	var running, ended []contracts.Session
 	for _, child := range a.sessionAgents(sessionID) {
 		if sessionAgentActive(child) {
@@ -140,24 +149,27 @@ func (a *App) sessionAgentDirectoryView(c *ui.Context, sessionID string) {
 			ended = append(ended, child)
 		}
 	}
-	ui.Scroll(c.Key("session-agent-directory:" + sessionID)).Fill().Padding(16).Gap(8).Children(func() {
-		ui.Text(c, tr(c, "Agents")).FontSize(design.TextSize(c, design.TextLarge)).FontWeight(600)
-		a.sessionAgentDirectoryGroup(c, "Running", running)
-		a.sessionAgentDirectoryGroup(c, "Ended", ended)
+	ui.ScrollView().Key("session-agent-directory:"+sessionID).Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16), style.Gap(8)).Children(func() {
+		ui.Text(tr("Agents")).Style(style.FontSize(design.TextSize(design.TextLarge)), style.FontWeight(600))
+		a.sessionAgentDirectoryGroup("Running", running)
+		a.sessionAgentDirectoryGroup("Ended", ended)
 	})
 }
 
-func (a *App) sessionAgentDirectoryGroup(c *ui.Context, heading string, agents []contracts.Session) {
+func (a *App) sessionAgentDirectoryGroup(heading string, agents []contracts.Session) {
+	c := ui.Current()
 	if len(agents) == 0 {
 		return
 	}
-	ui.Text(c, tr(c, heading)).FontWeight(600)
+	ui.Text(tr(heading)).Style(style.FontWeight(600))
 	for _, child := range agents {
 		if sessionAgentActive(child) {
+			// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 			c.After(time.Second)
 		}
 		duration, known := a.sessionAgentDuration(child.ID)
-		a.controlSessionActivity(c.Key("session-agent-directory-row:"+child.ID), child.Title,
+		// TODO(mygo 1.0): controlSessionActivity no longer takes a context: give the key to the element it makes with .Key
+		a.controlSessionActivity(child.Title,
 			sessionAgentStatus(child), metricDuration(duration, known)).
 			OnClick(func() { a.workspace.OpenSession(child.ID) })
 	}

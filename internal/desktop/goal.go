@@ -9,6 +9,7 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/i18n"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -102,14 +103,19 @@ func (a *App) updateGoal(command contracts.Command) {
 	})
 }
 
-func (a *App) goalBanner(c *ui.Context, session contracts.Session) {
+func (a *App) goalBanner(session contracts.Session) {
+	c := ui.Current()
 	goal := session.Goal
 	if goal == nil || session.SubagentType != "" {
 		return
 	}
 	s := design.AttachedPanels()
-	a.attachedComposerPanel(c, "composer-goal:"+session.ID, tr(c, "Goal"), s.Inset, false, func(c *ui.Context) {
-		row := ui.Row(c).FillWidth().MinHeight(s.Height-s.Overlap-2).Padding(0, s.HeaderPadding).Gap(s.Gap).AlignItems(ui.Center)
+	a.attachedComposerPanel("composer-goal:"+session.ID, tr("Goal"), s.Inset, false, func() {
+		c := ui.Current()
+		// TODO(mygo 1.0): .MinHeight(s.Height - s.Overlap - 2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Padding(s.HeaderPadding) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Gap(s.Gap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		row := ui.Row().Style(style.Width(style.Fill), style.MinHeight(s.Height-s.Overlap-2), style.Padding(0, s.HeaderPadding), style.Gap(s.Gap), style.Align(style.Center))
 		glyph := "goal"
 		if goal.Status == contracts.GoalPaused {
 			glyph = "action-pause"
@@ -124,32 +130,40 @@ func (a *App) goalBanner(c *ui.Context, session contracts.Session) {
 		} else if goal.Status == contracts.GoalPaused && goal.Reason != "" {
 			row.Tooltip(goal.Reason)
 		} else if goal.Phase == contracts.GoalQueued {
-			row.Tooltip(tr(c, "Resume after current tasks finish"))
+			row.Tooltip(tr("Resume after current tasks finish"))
 		}
 		row.Children(func() {
-			icon(c, glyph, 13)
-			ui.Text(c, tr(c, goalHeaderLabel(goal))).MinWidth(0).SingleLine().FontSize(design.TextSize(c, design.TextSmall)).FontWeight(500).
-				Tooltip(fmt.Sprintf(tr(c, "Round %d"), goal.Iteration))
-			objective := ui.Text(c.Key("goal-objective:"+session.ID), goal.Objective).Grow(1).MinWidth(0).SingleLine().FontSize(design.TextSize(c, design.TextSmall))
+			icon(glyph, 13)
+			ui.Text(tr(goalHeaderLabel(goal))).Style(style.MinWidth(0), style.SingleLine(true), style.FontSize(design.TextSize(design.TextSmall)), style.FontWeight(500)).
+				Tooltip(fmt.Sprintf(tr("Round %d"), goal.Iteration))
+			objective := ui.Text(goal.Objective).Key("goal-objective:"+session.ID).Style(style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.FontSize(design.TextSize(design.TextSmall)))
+			// TODO(mygo 1.0): ui.TooltipWhenTruncated is not in 1.0: see docs/ui/migration.md
 			ui.TooltipWhenTruncated(objective, objective, goal.Objective)
-			ui.Text(c.Key("goal-duration:"+session.ID), i18n.Duration(a.state.Settings.General.Language, goalElapsed(goal, a.now()))).Shrink(0).SingleLine().FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).FontFeatures("tnum")
+			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(i18n.Duration(a.state.Settings.General.Language, goalElapsed(goal, a.now()))).Key("goal-duration:"+session.ID).Style(style.NoShrink(true), style.SingleLine(true), style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Muted), style.FontFeatures("tnum"))
 			pending := a.goalActions[session.ID]
-			inlineIconButton(c.Key("goal-clear:"+session.ID), "trash-bin-minimalistic", tr(c, "Clear goal")).Disabled(pending).OnClick(func() { a.updateGoal(contracts.Command{Kind: "goal.clear", SessionID: session.ID, ID: goal.ID}) })
+			// TODO(mygo 1.0): inlineIconButton no longer takes a context: give the key to the element it makes with .Key
+			inlineIconButton("trash-bin-minimalistic", tr("Clear goal")).Disabled(pending).OnClick(func() { a.updateGoal(contracts.Command{Kind: "goal.clear", SessionID: session.ID, ID: goal.ID}) })
 			switch {
 			case goal.Status == contracts.GoalActive && goal.Phase == contracts.GoalQueued:
-				inlineIconButton(c.Key("goal-toggle:"+session.ID), "close", tr(c, "Cancel pending resume")).Disabled(pending).OnClick(func() { a.updateGoal(contracts.Command{Kind: "goal.pause", SessionID: session.ID, ID: goal.ID}) })
+				// TODO(mygo 1.0): inlineIconButton no longer takes a context: give the key to the element it makes with .Key
+				inlineIconButton("close", tr("Cancel pending resume")).Disabled(pending).OnClick(func() { a.updateGoal(contracts.Command{Kind: "goal.pause", SessionID: session.ID, ID: goal.ID}) })
 			case goal.Status == contracts.GoalActive:
-				inlineIconButton(c.Key("goal-toggle:"+session.ID), "action-pause", tr(c, "Pause goal")).Disabled(pending).OnClick(func() { a.updateGoal(contracts.Command{Kind: "goal.pause", SessionID: session.ID, ID: goal.ID}) })
+				// TODO(mygo 1.0): inlineIconButton no longer takes a context: give the key to the element it makes with .Key
+				inlineIconButton("action-pause", tr("Pause goal")).Disabled(pending).OnClick(func() { a.updateGoal(contracts.Command{Kind: "goal.pause", SessionID: session.ID, ID: goal.ID}) })
 			case goal.Status == contracts.GoalPaused:
-				button := inlineIconButton(c.Key("goal-toggle:"+session.ID), "action-play", tr(c, "Resume goal")).Disabled(pending)
+				// TODO(mygo 1.0): inlineIconButton no longer takes a context: give the key to the element it makes with .Key
+				button := inlineIconButton("action-play", tr("Resume goal")).Disabled(pending)
 				if session.Status == contracts.Working || session.Status == contracts.AwaitingInput || session.RunningSubagents > 0 {
-					button.Tooltip(tr(c, "Resume after current tasks finish"))
+					button.Tooltip(tr("Resume after current tasks finish"))
 				}
 				button.OnClick(func() { a.updateGoal(contracts.Command{Kind: "goal.resume", SessionID: session.ID, ID: goal.ID}) })
 			}
-			inlineIconButton(c.Key("goal-edit:"+session.ID), "expand-arrows", tr(c, "Edit goal")).OnClick(func() { a.openGoalEditor(session.ID) })
+			// TODO(mygo 1.0): inlineIconButton no longer takes a context: give the key to the element it makes with .Key
+			inlineIconButton("expand-arrows", tr("Edit goal")).OnClick(func() { a.openGoalEditor(session.ID) })
 		})
 		if goal.Running() {
+			// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 			c.After(time.Second)
 		}
 	})

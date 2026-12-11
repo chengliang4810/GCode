@@ -12,6 +12,7 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/designsystem"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -53,15 +54,17 @@ func (a *App) capabilityQuery(page string) *string {
 	return query
 }
 
-func (a *App) capabilityToolbar(c *ui.Context, page, add string, action func(), importAction ...func()) string {
+func (a *App) capabilityToolbar(page, add string, action func(), importAction ...func()) string {
+	c := ui.Current()
 	query := a.capabilityQuery(page)
-	ui.Row(c.Key("resource-toolbar-content-" + page)).FillWidth().Gap(8).Children(func() {
-		designsystem.TextInput(c.Key("resource-search-"+page), query).Grow(1).Label(tr(c, "Search "+page)).Placeholder(tr(c, "Search"))
-		textButton(c, tr(c, "Refresh")).OnClick(func() { a.dispatch(contracts.Command{Kind: "resource.refresh"}) })
+	ui.Row().Key("resource-toolbar-content-"+page).Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
+		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
+		designsystem.TextInput(c.Key("resource-search-"+page), query).Grow(1).Label(tr("Search " + page)).Placeholder(tr("Search"))
+		textButton(tr("Refresh")).OnClick(func() { a.dispatch(contracts.Command{Kind: "resource.refresh"}) })
 		if len(importAction) > 0 {
-			textButton(c, tr(c, "Import")).OnClick(importAction[0])
+			textButton(tr("Import")).OnClick(importAction[0])
 		}
-		primaryButton(c, tr(c, add)).OnClick(action)
+		primaryButton(tr(add)).OnClick(action)
 	})
 	return strings.ToLower(strings.TrimSpace(*query))
 }
@@ -70,43 +73,51 @@ func matchesResource(query string, parts ...string) bool {
 	return query == "" || strings.Contains(strings.ToLower(strings.Join(parts, " ")), query)
 }
 
-func (a *App) resourceRow(c *ui.Context, id, title, detail string, enabled bool, edit, toggle, remove func(), extra func()) {
+func (a *App) resourceRow(id, title, detail string, enabled bool, edit, toggle, remove func(), extra func()) {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	designsystem.ResourceListRow(c.Key(id), a.palette.Border).Children(func() {
-		designsystem.RowButton(c.Key("open")).Grow(1).MinWidth(0).Label(tr(c, "Edit") + " " + title).Children(func() {
-			ui.Column(c).Grow(1).Gap(3).Children(func() {
-				ui.Text(c, title).FontWeight(500)
+		designsystem.RowButton(c.Key("open")).Grow(1).MinWidth(0).Label(tr("Edit") + " " + title).Children(func() {
+			ui.Column().Style(style.Grow(1), style.Gap(3)).Children(func() {
+				ui.Text(title).Style(style.FontWeight(500))
 				if detail != "" {
-					ui.Text(c, detail).FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Muted)
+					// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(detail).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(a.palette.Muted))
 				}
 			})
 		}).OnClick(edit)
 		if extra != nil {
 			extra()
 		}
-		a.controlSwitch(c.Key("enabled"), &enabled, tr(c, "Enable")+" "+title, false, func(bool) {
+		// TODO(mygo 1.0): controlSwitch no longer takes a context: give the key to the element it makes with .Key
+		a.controlSwitch(&enabled, tr("Enable")+" "+title, false, func(bool) {
 			toggle()
 		})
-		textButton(c, tr(c, "Remove")).Label(tr(c, "Remove") + " " + title).OnClick(remove)
+		textButton(tr("Remove")).Label(tr("Remove") + " " + title).OnClick(remove)
 	})
 }
 
-func (a *App) resourceEditor(c *ui.Context, key, title string, open *bool, busy bool, width float32, draw func(), save func()) {
-	a.settingsEditorDialog(c, key+"-dialog", title, open, busy, width, a.capabilityUI.editorError, draw, func() {
-		ui.Row(c).FillWidth().Justify(ui.End).Gap(8).Children(func() {
-			textButton(c.Key("editor-cancel"), tr(c, "Cancel")).OnClick(func() { *open = false })
-			caption := tr(c, "Save")
+func (a *App) resourceEditor(key, title string, open *bool, busy bool, width float32, draw func(), save func()) {
+	a.settingsEditorDialog(key+"-dialog", title, open, busy, width, a.capabilityUI.editorError, draw, func() {
+		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8)).Children(func() {
+			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+			textButton(tr("Cancel")).OnClick(func() { *open = false })
+			caption := tr("Save")
 			if busy {
-				caption = tr(c, "Saving…")
+				caption = tr("Saving…")
 			}
-			primaryButton(c.Key("editor-save"), caption).Label(tr(c, "Save")).OnClick(save)
+			// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
+			primaryButton(caption).Label(tr("Save")).OnClick(save)
 		})
 	})
 }
 
-func resourceText(c *ui.Context, key, label string, value *string) {
-	ui.Column(c.Key(key + "-field")).FillWidth().Gap(4).Children(func() {
-		ui.Text(c, tr(c, label)).FontSize(design.TextSize(c, design.TextBase)).TextColor(c.Theme().TextMuted)
-		designsystem.TextInput(c.Key(key), value).FillWidth().Label(tr(c, label))
+func resourceText(key, label string, value *string) {
+	c := ui.Current()
+	ui.Column().Key(key+"-field").Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
+		ui.Text(tr(label)).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(style.Palette.TextMuted))
+		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
+		designsystem.TextInput(c.Key(key), value).FillWidth().Label(tr(label))
 	})
 }
 
@@ -196,9 +207,10 @@ func (a *App) mcpDraft() (contracts.MCPServerInput, error) {
 	return value, nil
 }
 
-func (a *App) mcpSettings(c *ui.Context) {
-	query := a.capabilityToolbar(c, "MCP servers", "Add MCP server", func() { a.editMCP(nil) }, func() { a.openSettingsImport("mcp") })
+func (a *App) mcpSettings() {
+	query := a.capabilityToolbar("MCP servers", "Add MCP server", func() { a.editMCP(nil) }, func() { a.openSettingsImport("mcp") })
 	found := 0
+	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for _, server := range a.state.UserResources.MCPServers {
 		if !matchesResource(query, server.Name, server.URL, server.Command) {
 			continue
@@ -211,28 +223,30 @@ func (a *App) mcpSettings(c *ui.Context) {
 		if server.Test.State != "" {
 			detail += ", " + a.t(server.Test.State)
 		}
-		a.resourceRow(c, "mcp-"+server.ID, server.Name, detail, server.Enabled,
+		a.resourceRow("mcp-"+server.ID, server.Name, detail, server.Enabled,
 			func() { a.editMCP(&server) },
 			func() {
 				a.dispatch(contracts.Command{Kind: "resource.mcp.toggle", ID: server.ID, Enabled: !server.Enabled})
 			},
 			func() { a.confirmSettingsRemoval("mcp", server.ID, server.Name) },
 			func() {
-				textButton(c, tr(c, "Test")).Label(tr(c, "Test") + " " + server.Name).Disabled(server.Test.State == "testing").OnClick(func() { a.dispatch(contracts.Command{Kind: "resource.mcp.test", ID: server.ID}) })
+				textButton(tr("Test")).Label(tr("Test") + " " + server.Name).Disabled(server.Test.State == "testing").OnClick(func() { a.dispatch(contracts.Command{Kind: "resource.mcp.test", ID: server.ID}) })
 			})
 		if server.Test.Error != "" {
-			ui.Text(c, server.Test.Error).FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Readable(a.palette.Danger))
+			// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(server.Test.Error).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(a.palette.Readable(a.palette.Danger)))
 		}
 		if len(server.Test.Tools) > 0 {
 			key := "mcp-tools-" + server.ID
-			textButton(c, fmt.Sprintf(a.t("%d tools"), len(server.Test.Tools))).Label(tr(c, "Show tools") + " " + server.Name).OnClick(func() { a.expanded[key] = !a.expanded[key] })
+			textButton(fmt.Sprintf(a.t("%d tools"), len(server.Test.Tools))).Label(tr("Show tools") + " " + server.Name).OnClick(func() { a.expanded[key] = !a.expanded[key] })
 			if a.expanded[key] {
-				ui.Column(c.Key(key)).FillWidth().Padding(0, 12, 8, 12).Gap(8).Children(func() {
+				ui.Column().Key(key).Style(style.Width(style.Fill), style.Padding(0, 12, 8, 12), style.Gap(8)).Children(func() {
 					for _, tool := range server.Test.Tools {
-						ui.Column(c.Key(tool.Name)).FillWidth().Gap(3).Children(func() {
-							ui.Text(c, tool.Name).FontSize(design.TextSize(c, design.TextBase)).FontWeight(500)
+						ui.Column().Key(tool.Name).Style(style.Width(style.Fill), style.Gap(3)).Children(func() {
+							ui.Text(tool.Name).Style(style.FontSize(design.TextSize(design.TextBase)), style.FontWeight(500))
 							if tool.Description != "" {
-								ui.Text(c, tool.Description).FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Muted)
+								// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+								ui.Text(tool.Description).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(a.palette.Muted))
 							}
 						})
 					}
@@ -240,21 +254,23 @@ func (a *App) mcpSettings(c *ui.Context) {
 			}
 		}
 	}
-	found += a.pluginComponentSettings(c, "mcp", query)
+	found += a.pluginComponentSettings("mcp", query)
 	if found == 0 {
-		ui.Text(c, tr(c, "No MCP servers")).TextColor(a.palette.Muted)
+		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(tr("No MCP servers")).Style(style.TextColor(a.palette.Muted))
 	}
-	a.mcpSettingsForm(c)
+	a.mcpSettingsForm()
 }
 
-func (a *App) mcpSettingsForm(c *ui.Context) {
+func (a *App) mcpSettingsForm() {
+	c := ui.Current()
 	s := &a.capabilityUI
 	title := "Add MCP server"
 	if slices.ContainsFunc(a.state.UserResources.MCPServers, func(server contracts.MCPServer) bool { return server.ID == s.mcp.ID }) {
 		title = "Edit MCP server"
 	}
-	a.resourceEditor(c, "mcp-editor", title, &s.mcpOpen, s.editorPending != nil, 760, func() {
-		textButton(c, tr(c, "Edit JSON")).OnClick(func() {
+	a.resourceEditor("mcp-editor", title, &s.mcpOpen, s.editorPending != nil, 760, func() {
+		textButton(tr("Edit JSON")).OnClick(func() {
 			if !s.mcpJSONMode {
 				value, err := a.mcpDraft()
 				if err != nil {
@@ -291,22 +307,24 @@ func (a *App) mcpSettingsForm(c *ui.Context) {
 			s.mcpJSONMode = !s.mcpJSONMode
 		})
 		if s.mcpJSONMode {
-			designsystem.TextArea(c.Key("mcp-json"), &s.mcpJSON).FillWidth().Height(320).Label(tr(c, "MCP JSON"))
+			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
+			designsystem.TextArea(c.Key("mcp-json"), &s.mcpJSON).FillWidth().Height(320).Label(tr("MCP JSON"))
 			return
 		}
-		resourceText(c, "mcp-name", "Server name", &s.mcp.Name)
-		a.resourceSelect(c, "mcp-transport", "Transport", &s.mcp.Transport, []settingOption{{"stdio", "stdio"}, {"http", "HTTP"}})
+		resourceText("mcp-name", "Server name", &s.mcp.Name)
+		a.resourceSelect("mcp-transport", "Transport", &s.mcp.Transport, []settingOption{{"stdio", "stdio"}, {"http", "HTTP"}})
 		if s.mcp.Transport == "stdio" {
-			resourceText(c, "mcp-command", "Executable", &s.mcp.Command)
-			resourceText(c, "mcp-args", "Arguments (JSON array)", &s.mcpArgs)
-			resourceText(c, "mcp-env", "Environment (JSON object)", &s.mcpEnv)
-			a.credentialKeys(c, "env", s.mcpEnvKeys, &s.mcpRemoveEnv)
+			resourceText("mcp-command", "Executable", &s.mcp.Command)
+			resourceText("mcp-args", "Arguments (JSON array)", &s.mcpArgs)
+			resourceText("mcp-env", "Environment (JSON object)", &s.mcpEnv)
+			a.credentialKeys("env", s.mcpEnvKeys, &s.mcpRemoveEnv)
 		} else {
-			resourceText(c, "mcp-url", "Server URL", &s.mcp.URL)
-			resourceText(c, "mcp-headers", "Headers (JSON object)", &s.mcpHeaders)
-			a.credentialKeys(c, "header", s.mcpHeaderKeys, &s.mcpRemoveHeaders)
+			resourceText("mcp-url", "Server URL", &s.mcp.URL)
+			resourceText("mcp-headers", "Headers (JSON object)", &s.mcpHeaders)
+			a.credentialKeys("header", s.mcpHeaderKeys, &s.mcpRemoveHeaders)
 		}
-		ui.Text(c, tr(c, "Saved secrets are not displayed. Empty fields keep saved values; remove keys explicitly.")).FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Muted)
+		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(tr("Saved secrets are not displayed. Empty fields keep saved values; remove keys explicitly.")).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(a.palette.Muted))
 	}, func() {
 		value, err := a.mcpDraft()
 		if err != nil {
@@ -317,7 +335,9 @@ func (a *App) mcpSettingsForm(c *ui.Context) {
 	})
 }
 
-func (a *App) resourceSelect(c *ui.Context, key, label string, value *string, options []settingOption) {
+func (a *App) resourceSelect(key, label string, value *string, options []settingOption) {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	sel := designsystem.Select(c.Key(key), value)
 	display := *value
 	for _, option := range options {
@@ -326,25 +346,27 @@ func (a *App) resourceSelect(c *ui.Context, key, label string, value *string, op
 			break
 		}
 	}
-	shown := tr(c, display)
-	sel.Trigger.FillWidth().Label(tr(c, label)).Value(shown).Children(func() {
-		ui.Text(c, shown).Grow(1).MinWidth(0).SingleLine()
-		icon(c, "alt-arrow-down", 13)
+	shown := tr(display)
+	sel.Trigger.FillWidth().Label(tr(label)).Value(shown).Children(func() {
+		ui.Text(shown).Style(style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+		icon("alt-arrow-down", 13)
 	})
 	sel.Popup(func(panel ui.Element) {
-		designsystem.SelectPopup(c, panel).Children(func() {
+		designsystem.SelectPopup(panel).Children(func() {
 			for _, option := range options {
-				name := tr(c, option.label)
-				designsystem.SelectItem(c, sel.Item(option.value)).Label(name).Children(func() { ui.Text(c, name) })
+				name := tr(option.label)
+				designsystem.SelectItem(sel.Item(option.value)).Label(name).Children(func() { ui.Text(name) })
 			}
 		})
 	})
 }
 
-func (a *App) credentialKeys(c *ui.Context, key string, keys []string, removed *[]string) {
+func (a *App) credentialKeys(key string, keys []string, removed *[]string) {
+	c := ui.Current()
 	for _, name := range keys {
 		value := slices.Contains(*removed, name)
-		designsystem.Checkbox(c.Key(key+"-"+name), &value, tr(c, "Remove saved key")+" "+name).OnClick(func() {
+		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
+		designsystem.Checkbox(c.Key(key+"-"+name), &value, tr("Remove saved key")+" "+name).OnClick(func() {
 			if value {
 				if !slices.Contains(*removed, name) {
 					*removed = append(*removed, name)
@@ -420,36 +442,39 @@ func (a *App) capabilityCommandFinished(command contracts.Command, err error) bo
 	return handledError
 }
 
-func (a *App) commandSettings(c *ui.Context) {
-	query := a.capabilityToolbar(c, "Commands", "Add command", func() { a.editCommand(nil) }, func() { a.openSettingsImport("command") })
+func (a *App) commandSettings() {
+	query := a.capabilityToolbar("Commands", "Add command", func() { a.editCommand(nil) }, func() { a.openSettingsImport("command") })
 	found := 0
 	for _, command := range a.state.UserResources.Commands {
 		if !matchesResource(query, command.Name, command.Description) {
 			continue
 		}
 		found++
-		a.resourceRow(c, "command-"+command.ID, "/"+command.Name, command.Description, command.Enabled, func() { a.editCommand(&command) }, func() {
+		a.resourceRow("command-"+command.ID, "/"+command.Name, command.Description, command.Enabled, func() { a.editCommand(&command) }, func() {
 			a.dispatch(contracts.Command{Kind: "resource.command.toggle", ID: command.ID, Enabled: !command.Enabled})
 		}, func() { a.confirmSettingsRemoval("command", command.ID, "/"+command.Name) }, nil)
 	}
-	found += a.pluginComponentSettings(c, "commands", query)
+	found += a.pluginComponentSettings("commands", query)
 	if found == 0 {
-		ui.Text(c, tr(c, "No commands")).TextColor(a.palette.Muted)
+		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(tr("No commands")).Style(style.TextColor(a.palette.Muted))
 	}
-	a.commandSettingsForm(c)
+	a.commandSettingsForm()
 }
 
-func (a *App) commandSettingsForm(c *ui.Context) {
+func (a *App) commandSettingsForm() {
+	c := ui.Current()
 	s := &a.capabilityUI
 	title := "Add command"
 	if slices.ContainsFunc(a.state.UserResources.Commands, func(command contracts.UserCommand) bool { return command.ID == s.command.ID }) {
 		title = "Edit command"
 	}
-	a.resourceEditor(c, "command-editor", title, &s.commandOpen, s.editorPending != nil, 760, func() {
-		resourceText(c, "command-name", "Command name", &s.command.Name)
-		resourceText(c, "command-description", "Description", &s.command.Description)
-		resourceText(c, "command-argument-hint", "Argument hint", &s.command.ArgumentHint)
-		designsystem.TextArea(c.Key("command-content"), &s.command.Content).FillWidth().Height(260).Label(tr(c, "Command prompt")).Placeholder(tr(c, "Command prompt"))
+	a.resourceEditor("command-editor", title, &s.commandOpen, s.editorPending != nil, 760, func() {
+		resourceText("command-name", "Command name", &s.command.Name)
+		resourceText("command-description", "Description", &s.command.Description)
+		resourceText("command-argument-hint", "Argument hint", &s.command.ArgumentHint)
+		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
+		designsystem.TextArea(c.Key("command-content"), &s.command.Content).FillWidth().Height(260).Label(tr("Command prompt")).Placeholder(tr("Command prompt"))
 	}, func() {
 		value := s.command
 		a.saveResourceEditor(contracts.Command{Kind: "resource.command.save", Resource: &contracts.ResourceInput{Command: &value}})

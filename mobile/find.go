@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"gcode/internal/contracts"
@@ -49,15 +50,20 @@ func (a *app) closeConversationFind() {
 	a.repaint()
 }
 
-func (a *app) conversationFindBar(c *ui.Context, k tokens) {
+func (a *app) conversationFindBar(k tokens) {
 	find := &a.find
 	label := a.t("Find in conversation")
-	ui.Column(c.Key("conversation-find-bar")).FillWidth().Shrink(0).Children(func() {
+	ui.Column().Key("conversation-find-bar").Style(s.Width(s.Fill), s.NoShrink(true)).Children(func() {
 		var status string
-		ui.Row(c).FillWidth().PaddingX(k.BarEdgeInset).Gap(k.GapSmall).AlignItems(ui.Center).Children(func() {
-			field := ui.TextInput(c.Key("conversation-find-query"), &find.query).
-				Label(label).Placeholder(label).Search().Grow(1).Basis(0).MinWidth(0)
+		// TODO(mygo 1.0): .PaddingX(k.BarEdgeInset) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Gap(k.GapSmall) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(s.Width(s.Fill), s.Padding(0, k.BarEdgeInset, 0, k.BarEdgeInset), s.Gap(k.GapSmall), s.Align(s.Center)).Children(func() {
+			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep find.query in a *ui.Signal and pass it
+			field := ui.TextInput(&find.query).
+				Placeholder(label).Search().Key("conversation-find-query").
+				Label(label).Style(s.Grow(1), s.Basis(0), s.MinWidth(0))
 			if find.focus {
+				// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
 				field.Focus()
 				find.focus = false
 			}
@@ -81,12 +87,16 @@ func (a *app) conversationFindBar(c *ui.Context, k tokens) {
 			}
 			disabled := len(find.matches) == 0
 			field.OnShortcut(ui.Shift, ui.KeyEnter, previous).OnSubmit(next)
-			composerAction(c.Key("conversation-find-previous"), k, a.t("Previous match"), "arrow-up", composerActionOptions{disabled: disabled, action: previous})
-			composerAction(c.Key("conversation-find-next"), k, a.t("Next match"), "alt-arrow-down", composerActionOptions{disabled: disabled, action: next})
-			composerAction(c.Key("conversation-find-close"), k, a.t("Close find"), "close", composerActionOptions{action: a.closeConversationFind})
+			// TODO(mygo 1.0): composerAction no longer takes a context: give the key to the element it makes with .Key
+			composerAction(k, a.t("Previous match"), "arrow-up", composerActionOptions{disabled: disabled, action: previous})
+			// TODO(mygo 1.0): composerAction no longer takes a context: give the key to the element it makes with .Key
+			composerAction(k, a.t("Next match"), "alt-arrow-down", composerActionOptions{disabled: disabled, action: next})
+			// TODO(mygo 1.0): composerAction no longer takes a context: give the key to the element it makes with .Key
+			composerAction(k, a.t("Close find"), "close", composerActionOptions{action: a.closeConversationFind})
 		})
 		if status != "" {
-			cardNote(c.Key("conversation-find-status"), k, status, k.Muted).Role(ui.RoleStatus).Label(status)
+			// TODO(mygo 1.0): cardNote no longer takes a context: give the key to the element it makes with .Key
+			cardNote(k, status, k.Muted).Role(ui.RoleStatus).Label(status)
 		}
 	})
 }

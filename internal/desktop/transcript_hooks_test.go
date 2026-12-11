@@ -8,6 +8,7 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	localize "gcode/internal/i18n/view"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -100,11 +101,12 @@ func TestTranscriptHookUnknownStatusIsNotCompleted(t *testing.T) {
 		{ID: "text", Kind: "text", Text: "Reply only."},
 	}}
 	a.palette = design.Palette("gcode", true)
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.DisableAnimations()
 		c.SetTheme(a.palette.UI())
-		localize.Set(c, a.state.Settings.General.Language)
-		ui.Column(c).Fill().Children(func() { a.transcriptMessageForTest(c, m) })
+		localize.Set(a.state.Settings.General.Language)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.transcriptMessageForTest(m) })
 	}, 600, 800)
 	if err := tt.Click("Activity: Ran 1 hook"); err != nil {
 		t.Fatal(err)
@@ -130,11 +132,12 @@ func TestTranscriptHookStatusAndFoldState(t *testing.T) {
 		}},
 	}}
 	a.palette = design.Palette("gcode", true)
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.DisableAnimations()
 		c.SetTheme(a.palette.UI())
-		localize.Set(c, a.state.Settings.General.Language)
-		ui.Column(c).Fill().Children(func() { a.transcriptMessageForTest(c, m) })
+		localize.Set(a.state.Settings.General.Language)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.transcriptMessageForTest(m) })
 	}, 600, 800)
 	if err := tt.Click("活动：" + a.activitySummary(contracts.SummarizeActivity(m.Blocks))); err != nil {
 		t.Fatal(err)

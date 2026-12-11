@@ -8,6 +8,7 @@ import (
 	"gcode/internal/design"
 	"gcode/internal/designsystem"
 	"gcode/internal/workflow"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -73,7 +74,7 @@ func (a *App) workflowSaveOf(run contracts.WorkflowRun) workflowSaveController {
 }
 
 // workflowSaveDialog draws every open save form.
-func (a *App) workflowSaveDialog(c *ui.Context) {
+func (a *App) workflowSaveDialog() {
 	for runID, state := range a.workflowUI.save {
 		if !state.open {
 			continue
@@ -83,82 +84,103 @@ func (a *App) workflowSaveDialog(c *ui.Context) {
 			state.open = false
 			continue
 		}
-		a.workflowSaveSheet(c, run, state)
+		a.workflowSaveSheet(run, state)
 	}
 }
 
 // workflowSaveSheet draws the modal form that saves a finished run as a
 // reusable definition. Direct saving reads the script the run actually
 // executed: it never goes through a model turn.
-func (a *App) workflowSaveSheet(c *ui.Context, run contracts.WorkflowRun, state *workflowSaveState) {
+func (a *App) workflowSaveSheet(run contracts.WorkflowRun, state *workflowSaveState) {
+	c := ui.Current()
 	busy := a.workflowUI.busy[run.ID]
 	name := strings.TrimSpace(state.name)
 	nameInvalid := name != "" && !workflow.ValidSavedName(name)
 	canSave := name != "" && !nameInvalid && !busy
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	width, height := c.Size()
-	ui.DialogBase(c.Key("workflow-save:"+run.ID), &state.open, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, .45))
+	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep state.open in a *ui.Signal and pass it
+	ui.DialogBase(&state.open, func(backdrop, panel ui.Element) {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		backdrop.Background(s.RGBA(0, 0, 0, .45))
+		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .MaxHeight is an attribute now: put s.MaxHeight(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 		panel.Width(min(480, width-40)).MaxHeight(height - 40).Padding(20).Gap(16).Radius(12).
-			Label(tr(c, "Save workflow"))
+			Label(tr("Save workflow"))
+		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		panel.Background(a.palette.Dialog).Border(1, a.palette.Border)
-		ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, tr(c, "Save workflow")).Grow(1).MinWidth(0).FontSize(design.TextSize(c, design.TextXL)).FontWeight(600)
-			iconButton(c.Key("workflow-save-close:"+run.ID), "close", tr(c, "Close dialog")).Disabled(busy).OnClick(func() { state.open = false })
+		ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Center)).Children(func() {
+			ui.Text(tr("Save workflow")).Style(s.Grow(1), s.MinWidth(0), s.FontSize(design.TextSize(design.TextXL)), s.FontWeight(600))
+			// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
+			iconButton("close", tr("Close dialog")).Disabled(busy).OnClick(func() { state.open = false })
 		})
-		ui.Scroll(c.Key("workflow-save-content:" + run.ID)).FillWidth().MaxHeight(360).Gap(12).Children(func() {
-			ui.Text(c, tr(c, "Name")).FillWidth().FontWeight(500)
-			ui.Text(c, tr(c, "Letters, digits and dashes, dots or underscores.")).FillWidth().
-				FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).Wrap()
+		ui.ScrollView().Key("workflow-save-content:"+run.ID).Style(s.Width(s.Fill), s.MaxHeight(360), s.Gap(12)).Children(func() {
+			ui.Text(tr("Name")).Style(s.Width(s.Fill), s.FontWeight(500))
+			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr("Letters, digits and dashes, dots or underscores.")).Style(s.Width(s.Fill), s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
+			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			designsystem.TextInput(c.Key("workflow-save-name:"+run.ID), &state.name).
-				FillWidth().Placeholder(tr(c, "Workflow name")).Label(tr(c, "Name")).OnChange(func() { a.refreshWorkflowSaveTaken(run, state) })
+				FillWidth().Placeholder(tr("Workflow name")).Label(tr("Name")).OnChange(func() { a.refreshWorkflowSaveTaken(run, state) })
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if nameInvalid {
-				ui.Text(c, tr(c, "This name cannot be a file name.")).FillWidth().Wrap().
-					TextColor(a.palette.Readable(a.palette.Danger))
+				// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("This name cannot be a file name.")).Style(s.Width(s.Fill), s.TextColor(a.palette.Readable(a.palette.Danger)))
 			}
-			ui.Text(c, tr(c, "Scope")).FillWidth().FontWeight(500)
-			a.workflowSaveScopeChoices(c, run, state)
-			ui.Text(c, tr(c, "Description")).FillWidth().FontWeight(500)
+			ui.Text(tr("Scope")).Style(s.Width(s.Fill), s.FontWeight(500))
+			a.workflowSaveScopeChoices(run, state)
+			ui.Text(tr("Description")).Style(s.Width(s.Fill), s.FontWeight(500))
 			designsystem.TextInput(c.Key("workflow-save-description:"+run.ID), &state.description).
-				FillWidth().Placeholder(tr(c, "What this workflow does")).Label(tr(c, "Description"))
+				FillWidth().Placeholder(tr("What this workflow does")).Label(tr("Description"))
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if name != "" {
 				// 落点预览：用户要能一眼看出这份定义会落在哪儿。
-				ui.Text(c, workflow.SavedPathPreview(state.scope, name)).FillWidth().Wrap().
-					FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
+				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(workflow.SavedPathPreview(state.scope, name)).Style(s.Width(s.Fill), s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if state.taken {
-				ui.Text(c, tr(c, "A workflow with this name already exists; saving replaces it.")).FillWidth().Wrap().
-					FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Readable(a.palette.Warning))
+				// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Warning)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("A workflow with this name already exists; saving replaces it.")).Style(s.Width(s.Fill), s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Readable(a.palette.Warning)))
 			}
 			if run.Script == "" {
-				ui.Text(c, tr(c, "This run did not record a script, so there is nothing to save.")).FillWidth().Wrap().
-					TextColor(a.palette.Readable(a.palette.Danger))
+				// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("This run did not record a script, so there is nothing to save.")).Style(s.Width(s.Fill), s.TextColor(a.palette.Readable(a.palette.Danger)))
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if state.errorText != "" {
-				ui.Text(c, state.errorText).FillWidth().Wrap().TextColor(a.palette.Readable(a.palette.Danger))
+				// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(state.errorText).Style(s.Width(s.Fill), s.TextColor(a.palette.Readable(a.palette.Danger)))
 			}
 		})
-		ui.Row(c).FillWidth().Gap(8).Justify(ui.End).Children(func() {
-			textButton(c.Key("workflow-save-cancel:"+run.ID), tr(c, "Cancel")).Disabled(busy).OnClick(func() { state.open = false })
-			primaryButton(c.Key("workflow-save-apply:"+run.ID), tr(c, "Save")).Disabled(!canSave || run.Script == "").OnClick(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Justify(s.End)).Children(func() {
+			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+			textButton(tr("Cancel")).Disabled(busy).OnClick(func() { state.open = false })
+			// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
+			primaryButton(tr("Save")).Disabled(!canSave || run.Script == "").OnClick(func() {
 				a.saveWorkflowRun(run, state)
 			})
 		})
-	})
+	}).Key("workflow-save:" + run.ID)
+
 }
 
 // workflowSaveScopeChoices draws the two places a definition can live.
-func (a *App) workflowSaveScopeChoices(c *ui.Context, run contracts.WorkflowRun, state *workflowSaveState) {
+func (a *App) workflowSaveScopeChoices(run contracts.WorkflowRun, state *workflowSaveState) {
 	choices := []struct{ value, label string }{
-		{value: workflow.SavedScopeProject, label: tr(c, "This project")},
-		{value: workflow.SavedScopeGlobal, label: tr(c, "This machine")},
+		{value: workflow.SavedScopeProject, label: tr("This project")},
+		{value: workflow.SavedScopeGlobal, label: tr("This machine")},
 	}
 	if run.HostID != "" {
 		// 远端运行不给全局档：家目录在宿主机器上，本机的定义读不到它。
 		choices = choices[:1]
 	}
-	ui.Row(c.Key("workflow-save-scopes:" + run.ID)).FillWidth().Gap(8).Children(func() {
+	ui.Row().Key("workflow-save-scopes:"+run.ID).Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 		for _, choice := range choices {
-			option := controlScopeChoice(c, choice.label, state.scope == choice.value, a.palette.Active).Grow(1)
+			option := controlScopeChoice(choice.label, state.scope == choice.value, a.palette.Active).Style(s.Grow(1))
 			chosen := choice.value
 			option.OnClick(func() {
 				state.scope = chosen

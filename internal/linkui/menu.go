@@ -8,8 +8,8 @@ import (
 
 // MarkdownMenu supplies the same host-aware actions to links rendered by
 // MyGo itself, including links mixed with HTML, images or footnotes.
-func MarkdownMenu(c *ui.Context, cfg Config) func(*ui.Menu, string) {
-	build := linkMenu(c, cfg)
+func MarkdownMenu(cfg Config) func(*ui.Menu, string) {
+	build := linkMenu(cfg)
 	return func(menu *ui.Menu, raw string) {
 		if destination, ok := cfg.ExplicitDestination(raw); ok {
 			build(menu, destination)
@@ -19,42 +19,44 @@ func MarkdownMenu(c *ui.Context, cfg Config) func(*ui.Menu, string) {
 	}
 }
 
-func linkMenu(c *ui.Context, cfg Config) func(*ui.Menu, Destination) {
+func linkMenu(cfg Config) func(*ui.Menu, Destination) {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 	services := c.Services()
-	copyLink, copyPath := i18nview.T(c, "Copy link address"), i18nview.T(c, "Copy path")
-	openLabel, external := i18nview.T(c, "Open in GCode"), i18nview.T(c, "Open in external browser")
-	folder, app := i18nview.T(c, "Show in folder"), i18nview.T(c, "Open in default app")
-	preference := i18nview.T(c, "Open web links in GCode")
+	copyLink, copyPath := i18nview.T("Copy link address"), i18nview.T("Copy path")
+	openLabel, external := i18nview.T("Open in GCode"), i18nview.T("Open in external browser")
+	folder, app := i18nview.T("Show in folder"), i18nview.T("Open in default app")
+	preference := i18nview.T("Open web links in GCode")
 	return func(menu *ui.Menu, destination Destination) {
 		label := copyLink
 		if destination.Kind == linktarget.File {
 			label = copyPath
 		}
-		if menu.Item(label).Chosen() {
+		menu.Item(label).OnClick(func() {
 			services.WriteClipboard(targetText(destination))
-		}
-		if menu.Item(openLabel).Disabled(cfg.Open == nil).Chosen() {
+		})
+		menu.Item(openLabel).Disabled(cfg.Open == nil).OnClick(func() {
 			open(destination, cfg, true)
-		}
+		})
 		switch destination.Kind {
 		case linktarget.Web, linktarget.Mail:
-			if menu.Item(external).Disabled(cfg.OpenExternal == nil).Chosen() {
+			menu.Item(external).Disabled(cfg.OpenExternal == nil).OnClick(func() {
 				cfg.OpenExternal(destination.Raw)
-			}
+			})
 			if destination.Kind == linktarget.Web && cfg.SetInternal != nil {
 				menu.Separator()
-				if menu.Item(preference).Checked(cfg.Internal).Chosen() {
+				menu.Item(preference).Checked(cfg.Internal).OnClick(func() {
 					cfg.SetInternal(!cfg.Internal)
-				}
+				})
 			}
 		case linktarget.File:
 			if destination.Local {
-				if menu.Item(app).Disabled(cfg.OpenExternal == nil).Chosen() {
+				menu.Item(app).Disabled(cfg.OpenExternal == nil).OnClick(func() {
 					cfg.OpenExternal(destination.Raw)
-				}
-				if menu.Item(folder).Disabled(cfg.Reveal == nil).Chosen() {
+				})
+				menu.Item(folder).Disabled(cfg.Reveal == nil).OnClick(func() {
 					cfg.Reveal(destination.Raw)
-				}
+				})
 			}
 		}
 		menu.Separator()

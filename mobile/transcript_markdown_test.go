@@ -17,11 +17,12 @@ func TestAssistantReplyShowsNativeMarkdownAndCopiesItsSource(t *testing.T) {
 	messages[0].Blocks[0].Text = "## Keep my prompt literal"
 	messages[1].Blocks[0].Text = "## Result\n\n**Build:** passing"
 	messages[1].Streaming = true
-	tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, 360, 800)
+	tt := ui.NewTester(func() { a.view() }, 360, 800)
 	tt.Frame()
 
 	heading, ok := tt.AccessByRole(ui.RoleHeading, "Result")
-	if !ok || heading.Bounds.X != phoneTokens(ui.LightTheme()).TranscriptInset {
+	// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+	if !ok || heading.Bounds.X != phoneTokens().TranscriptInset {
 		t.Fatalf("the streamed heading should begin at the reply's left edge, got %+v", heading)
 	}
 	if !tt.HasText("## Keep my prompt literal") {

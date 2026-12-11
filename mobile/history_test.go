@@ -71,7 +71,7 @@ func TestMobileHistoryPagesEarlierAndReturnsToLatest(t *testing.T) {
 			for i, message := range a.link.mirror.state.Messages[a.openSession] {
 				message.Blocks[0].Text = fmt.Sprintf("Historical message %d", i)
 			}
-			tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, tc.width, tc.height)
+			tt := ui.NewTester(func() { a.view() }, tc.width, tc.height)
 			tt.SetDark(tc.dark)
 			tt.Frame()
 			if !tt.HasText("Historical message 319") {
@@ -127,7 +127,7 @@ func TestMobileHistoryRestoresMessagePixelsAfterRemount(t *testing.T) {
 	for i, message := range a.link.mirror.state.Messages[a.openSession] {
 		message.Blocks[0].Text = fmt.Sprintf("Restore message %d%s", i, strings.Repeat("\nA second line", i%6))
 	}
-	tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, 360, 760)
+	tt := ui.NewTester(func() { a.view() }, 360, 760)
 	tt.Frame()
 	tt.Scroll(240, 320, 0, -1307)
 	var label string

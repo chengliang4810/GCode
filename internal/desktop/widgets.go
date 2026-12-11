@@ -4,10 +4,11 @@ import (
 	"gcode/internal/assets"
 	"gcode/internal/design"
 	"gcode/internal/providerlogo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func icon(c *ui.Context, name string, size float32) {
+func icon(name string, size float32) {
 	aliases := map[string]string{"sidebar-minimalistic": "split-columns", "menu-dots": "more-horizontal", "filter": "sort", "branch": "git-branch", "code": "file-code"}
 	if mapped, ok := aliases[name]; ok {
 		name = mapped
@@ -17,20 +18,22 @@ func icon(c *ui.Context, name string, size float32) {
 		svg = assets.Glyph(name)
 	}
 	if svg != nil {
-		glyph := ui.Icon(c, svg).Size(size, size)
+		glyph := ui.Icon(svg).Style(style.Width(size), style.Height(size))
 		if name == "claude-mark" {
-			glyph.TextColor(ui.Hex("#D97757"))
+			// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
+			glyph.TextColor(style.Hex("#D97757"))
 		}
 		if name == "muse-mark" {
-			glyph.TextColor(ui.Hex("#0081FB"))
+			// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
+			glyph.TextColor(style.Hex("#0081FB"))
 		}
 	}
 }
 
 // Shared by provider settings and the selected model in every composer.
-func modelProviderIcon(c *ui.Context, size float32) {
-	color := c.Theme().Text
-	ui.Box(c).Size(size, size).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
+func modelProviderIcon(size float32) {
+	color := style.Palette.Text
+	ui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true)).Draw(func(p *ui.Painter, r ui.Rect) {
 		x, y, s := r.X, r.Y, r.W
 		path := (&ui.Path{}).MoveTo(x+s*.5, y+s*.04).LineTo(x+s*.9, y+s*.26).LineTo(x+s*.9, y+s*.73).
 			LineTo(x+s*.5, y+s*.97).LineTo(x+s*.1, y+s*.73).LineTo(x+s*.1, y+s*.26).Close()
@@ -41,42 +44,48 @@ func modelProviderIcon(c *ui.Context, size float32) {
 	})
 }
 
-func providerLogo(c *ui.Context, logo string, size float32) {
+func providerLogo(logo string, size float32) {
 	if providerlogo.IsBuiltin(logo) {
-		icon(c, logo, size)
+		icon(logo, size)
 		return
 	}
 	if logo != "" {
 		image := loadMedia(logo)
 		if image.svg != nil || image.bitmap != nil {
-			drawMedia(c, image, size, size).Shrink(0)
+			drawMedia(image, size, size).Style(style.NoShrink(true))
 			return
 		}
 	}
-	modelProviderIcon(c, size)
+	modelProviderIcon(size)
 }
 
-func menuChoice(c *ui.Context, label string, selected bool, action func()) {
+func menuChoice(label string, selected bool, action func()) {
 	// A menu row is a popup's inner row, so it keeps the popup's concentric
 	// option radius rather than a page-local corner.
-	b := ui.ButtonBase(c).FillWidth().Padding(7, 10).Radius(design.Controls().OptionRadius).Label(label).Justify(ui.Start)
+	// TODO(mygo 1.0): .Radius(design.Controls().OptionRadius) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	b := ui.ButtonBase().Style(style.Width(style.Fill), style.Padding(7, 10), style.Radius(design.Controls().OptionRadius), style.Justify(style.Start)).Label(label)
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if selected {
-		b.Background(c.Theme().SurfacePressed)
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		b.Background(style.Palette.SurfacePressed)
 	} else if b.Hovered() {
-		b.Background(c.Theme().SurfaceHover)
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		b.Background(style.Palette.SurfaceHover)
 	}
-	b.Children(func() { ui.Text(c, label).SingleLine() })
+	b.Children(func() { ui.Text(label).Style(style.SingleLine(true)) })
 	b.OnClick(action)
 }
 
-func sectionTitle(c *ui.Context, label string) {
-	ui.Text(c, tr(c, label)).FontSize(design.TextSize(c, design.TextBase)).TextColor(c.Theme().TextMuted).Margin(8, 0, 4, 0)
+func sectionTitle(label string) {
+	ui.Text(tr(label)).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(style.Palette.TextMuted), style.Margin(8, 0, 4, 0))
 }
 
-func (a *App) settingsCard(c *ui.Context, body func()) {
-	ui.Column(c).FillWidth().Radius(12).Background(a.palette.Card).Children(body)
+func (a *App) settingsCard(body func()) {
+	// TODO(mygo 1.0): .Background(a.palette.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Style(style.Width(style.Fill), style.Radius(12), style.Background(a.palette.Card)).Children(body)
 }
 
-func line(c *ui.Context) {
-	ui.Box(c).Height(1).AlignSelf(ui.Stretch).Margin(0, 16).Background(c.Theme().Border.Alpha(.6))
+func line() {
+	// TODO(mygo 1.0): .Background(style.Palette.Border.Alpha(.6)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Box().Style(style.Height(1), style.AlignSelf(style.Stretch), style.Margin(0, 16), style.Background(style.Palette.Border.Alpha(.6)))
 }

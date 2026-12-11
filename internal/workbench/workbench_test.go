@@ -87,11 +87,12 @@ func TestUnsavedCloseKeepsKeyboardControlsReachableInNarrowWindow(t *testing.T) 
 	s.OpenFile(file.ID)
 	d := s.documents[file.ID]
 	d.editor.Buffer.Set("// Unsaved draft\n")
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme := s.palette().UI()
 		theme.FontSize = 20
 		c.SetTheme(theme)
-		s.View(c)
+		s.View()
 	}, 300, 600)
 	for _, key := range []ui.Key{ui.KeyEscape, ui.KeyEnter} {
 		s.CloseActive()
@@ -156,11 +157,12 @@ func TestConflictReloadRequiresConfirmationAndUsesLatestVersion(t *testing.T) {
 	file.Content, file.Version = "// A teammate updated this file\n", 2
 	snapshot.Files = []contracts.File{file}
 	s.Update(snapshot)
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme := s.palette().UI()
 		theme.FontSize = 20
 		c.SetTheme(theme)
-		s.View(c)
+		s.View()
 	}, 360, 600)
 	click := func(label string) {
 		t.Helper()
@@ -510,7 +512,7 @@ func TestAnnotationPollCapsAndPreservesData(t *testing.T) {
 func TestImageViewportSettlesHeadlessly(t *testing.T) {
 	var viewport ImageViewport
 	bitmap := ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 1000, 500)))
-	tt := ui.NewTester(func(c *ui.Context) { viewport.View(c, bitmap) }, 500, 300)
+	tt := ui.NewTester(func() { viewport.View(bitmap) }, 500, 300)
 	for i := 0; i < 3; i++ {
 		tt.Frame()
 	}

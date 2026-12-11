@@ -8,16 +8,18 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
 )
 
 func promptTester(t *testing.T, a *App, width float32, sends, stops *int) *ui.Tester {
 	t.Helper()
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.palette.UI())
-		ui.Column(c).Width(width).Padding(300, 0, 0, 0).Children(func() {
-			a.nativeComposerSurface(c, composerSurfaceProps{
+		ui.Column().Style(style.Width(width), style.Padding(300, 0, 0, 0)).Children(func() {
+			a.nativeComposerSurface(composerSurfaceProps{
 				draft: &a.draft, input: &a.composer, surface: &a.composerSurface, controls: a.centralControls(),
 				inputLabel: "Draft", attachLabel: "Attach", sendLabel: "Send", stopLabel: "Stop",
 				hero: true, widthHint: width, canSend: true, stopWithEscape: true,
@@ -333,27 +335,33 @@ func TestComposerPromptPickerAboveAndCoversGoalTodos(t *testing.T) {
 				draft, input, surface = &state.Draft, &state.Input, &state.Surface
 			}
 			var panel, composer ui.Rect
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(a.palette.UI())
-				c.Root().Background(a.palette.Background)
+				// TODO(mygo 1.0): .Background(a.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				c.Root().Style(style.Background(a.palette.Background))
 				// The clipped composer is built before the goal/todos, so the
 				// popup must escape clipping and paint over later normal content.
-				ui.Column(c).Fill().Children(func() {
-					ui.Column(c).Absolute().Top(test.top).Left(20).Width(test.width).Height(130).Clip().Children(func() {
-						a.nativeComposerSurface(c, composerSurfaceProps{
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+					// TODO(mygo 1.0): .Top(test.top) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .Width(test.width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Column().Style(style.Position(style.Absolute), style.Top(test.top), style.Left(20), style.Width(test.width), style.Height(130), style.Overflow(style.Clip)).Children(func() {
+						a.nativeComposerSurface(composerSurfaceProps{
 							draft: draft, input: input, surface: surface, controls: controller,
 							inputLabel: "Overlay draft", attachLabel: "Attach", sendLabel: "Send", stopLabel: "Stop",
 							hero: test.hero, widthHint: test.width,
 							onSend: func(string) bool { return false }, onChooseAttach: func() {},
 						})
 					})
-					ui.Column(c).Absolute().Top(max(20, test.top-220)).Left(20).Width(test.width).Children(func() {
-						a.goalBanner(c, session)
-						a.todoTray(c, session, "overlay")
+					// TODO(mygo 1.0): .Top(max(20, test.top-220)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .Width(test.width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Column().Style(style.Position(style.Absolute), style.Top(max(20, test.top-220)), style.Left(20), style.Width(test.width)).Children(func() {
+						a.goalBanner(session)
+						a.todoTray(session, "overlay")
 					})
 				})
-				panel = controller.prompt.panel.Bounds(c)
-				composer = surface.Bounds(c)
+				panel = controller.prompt.panel.Bounds()
+				composer = surface.Bounds()
 			}, int(test.width)+40, 700)
 			tt.Advance(time.Second)
 			if err := tt.Click("Overlay draft"); err != nil {
@@ -415,12 +423,14 @@ func TestComposerPromptChipSitsOnTheProseBaseline(t *testing.T) {
 	text := richtext.NewText("")
 	text = text.ReplaceString(0, 0, string(richtext.ObjectReplacement), richtext.Attributes{Tag: ref.Markdown(), Attachment: at})
 	text = text.ReplaceString(1, 1, " 中文审查", richtext.Attributes{})
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.palette.UI())
-		c.Root().Background(a.palette.Background)
-		design.ApplyReferenceTypography(c)
-		ui.Column(c).Width(400).Padding(20).Children(func() {
-			richtext.EditorBase(c, richtext.NewDocument(text), richtext.EditorOptions{
+		// TODO(mygo 1.0): .Background(a.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		c.Root().Style(style.Background(a.palette.Background))
+		design.ApplyReferenceTypography()
+		ui.Column().Style(style.Width(400), style.Padding(20)).Children(func() {
+			richtext.EditorBase(richtext.NewDocument(text), richtext.EditorOptions{
 				Label: "Draft", Font: ui.Font{Family: design.Font(a.state.Settings.Appearance.Font), Size: design.UIFontSize},
 			}).FillWidth().Height(80)
 		})
@@ -450,7 +460,7 @@ func TestComposerPromptChipSitsOnTheProseBaseline(t *testing.T) {
 	}
 	// The chip's height is the label's ascent, so the box's bottom is the
 	// line's baseline and the labelless descent never lifts the box.
-	ascent := float32(ui.ShapeText(ref.Label, ui.Font{Family: design.Font(a.state.Settings.Appearance.Font), Size: design.UIFontSize, Weight: 500}, 0).Lines()[0].Baseline)
+	ascent := float32(ui.ShapeText(ref.Label, style.Of(style.Font(design.Font(a.state.Settings.Appearance.Font)), style.FontSize(design.UIFontSize), style.FontWeight(500)), 0).Lines()[0].Baseline)
 	if abs := box.H - ascent; abs > .5 || abs < -.5 {
 		t.Fatalf("chip box height %g is not the label ascent %g: the chip floats off the baseline", box.H, ascent)
 	}

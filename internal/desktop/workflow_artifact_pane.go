@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"fmt"
 	"path"
 	"slices"
 	"strings"
@@ -9,6 +8,7 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/workflow"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 )
@@ -24,14 +24,14 @@ func workflowArtifactMediaType(artifact contracts.WorkflowArtifact) string {
 }
 
 // workflowArtifactTypeLabel describes the file without changing its preview type.
-func workflowArtifactTypeLabel(c *ui.Context, artifact contracts.WorkflowArtifact) string {
+func workflowArtifactTypeLabel(artifact contracts.WorkflowArtifact) string {
 	if workflowArtifactMediaType(artifact) == workflow.ContentTypeMarkdown {
 		return "Markdown"
 	}
 	if ext := path.Ext(artifact.Path); ext != "" {
-		return strings.ToUpper(strings.TrimPrefix(ext, ".")) + " " + tr(c, "File")
+		return strings.ToUpper(strings.TrimPrefix(ext, ".")) + " " + tr("File")
 	}
-	return tr(c, "File")
+	return tr("File")
 }
 
 // workflowArtifactFileRef 是二进制产物在磁盘上的引用：发布时复制进数据目录。
@@ -45,7 +45,8 @@ func workflowArtifactFileRef(artifact contracts.WorkflowArtifact) string {
 	return "file://" + artifact.AssetRef
 }
 
-func (a *App) workflowArtifactView(c *ui.Context, key string) {
+func (a *App) workflowArtifactView(key string) {
+	c := ui.Current()
 	runID, name, _ := strings.Cut(key, "/")
 	run, _ := a.workflowRun(runID)
 	var versions []contracts.WorkflowArtifact
@@ -57,9 +58,10 @@ func (a *App) workflowArtifactView(c *ui.Context, key string) {
 	slices.SortStableFunc(versions, func(left, right contracts.WorkflowArtifact) int {
 		return right.Version - left.Version
 	})
-	ui.Column(c.Key("workflow-artifact-pane:" + key)).Fill().Padding(16).Gap(10).Children(func() {
+	ui.Column().Key("workflow-artifact-pane:"+key).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16), s.Gap(10)).Children(func() {
 		if len(versions) == 0 {
-			ui.Text(c, tr(c, "No artifacts")).TextColor(a.palette.Muted)
+			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr("No artifacts")).Style(s.TextColor(a.palette.Muted))
 			return
 		}
 		index := 0
@@ -76,30 +78,37 @@ func (a *App) workflowArtifactView(c *ui.Context, key string) {
 			}
 			a.workflowUI.artifactVersions[key] = versions[index].Version
 		}
-		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-			label := ui.Text(c, artifact.Name).Grow(1).MinWidth(0).SingleLine().Ellipsis("…").FontWeight(600)
+		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
+			label := ui.Text(artifact.Name).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontWeight(600))
+			// TODO(mygo 1.0): ui.TooltipWhenTruncated is not in 1.0: see docs/ui/migration.md
 			ui.TooltipWhenTruncated(label, label, artifact.Name)
-			iconButton(c.Key("run:"+key), "alt-arrow-left", tr(c, "Open run details")).OnClick(func() { a.openWorkflowRun(runID) })
+			// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
+			iconButton("alt-arrow-left", tr("Open run details")).OnClick(func() { a.openWorkflowRun(runID) })
 			if artifact.Content != "" {
+				// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 				services := c.Services()
-				iconButton(c.Key("copy:"+key), "copy", tr(c, "Copy")).OnClick(func() { services.WriteClipboard(artifact.Content) })
+				// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
+				iconButton("copy", tr("Copy")).OnClick(func() { services.WriteClipboard(artifact.Content) })
 			}
 		})
 		if len(versions) > 1 {
-			ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-				iconButton(c.Key("older:"+key), "alt-arrow-left", tr(c, "Previous version")).Disabled(index+1 == len(versions)).
+			ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
+				// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
+				iconButton("alt-arrow-left", tr("Previous version")).Disabled(index+1 == len(versions)).
 					OnClick(func() { selectVersion(index + 1) })
-				ui.Text(c, fmt.Sprintf("v%d", artifact.Version)).FontFeatures("tnum")
-				iconButton(c.Key("newer:"+key), "alt-arrow-right", tr(c, "Next version")).Disabled(index == 0).
+				ui.Textf("v%d", artifact.Version).Style(s.FontFeatures("tnum"))
+				// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
+				iconButton("alt-arrow-right", tr("Next version")).Disabled(index == 0).
 					OnClick(func() { selectVersion(index - 1) })
 			})
 		}
 		if artifact.Path != "" {
-			ui.Text(c, artifact.Path).FillWidth().Wrap().Selectable().TextColor(a.palette.Muted)
+			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(artifact.Path).Style(s.Width(s.Fill), s.TextColor(a.palette.Muted)).Selectable()
 		}
-		ui.Divider(c)
-		ui.Scroll(c.Key("preview:" + artifact.ID)).FillWidth().Grow(1).Children(func() {
-			a.workflowArtifactBody(c, artifact)
+		ui.Divider()
+		ui.ScrollView().Key("preview:"+artifact.ID).Style(s.Width(s.Fill), s.Grow(1)).Children(func() {
+			a.workflowArtifactBody(artifact)
 		})
 	})
 }
@@ -107,70 +116,78 @@ func (a *App) workflowArtifactView(c *ui.Context, key string) {
 // workflowArtifactBody 按发布时记下的类型分派预览。它不再看名字后缀：
 // 命名的习惯因人而异，记录上的类型是发布那一刻唯一的事实。看不懂或
 // 预览不了的产物给一张文件卡，而不是假装把它当文本读。
-func (a *App) workflowArtifactBody(c *ui.Context, artifact contracts.WorkflowArtifact) {
+func (a *App) workflowArtifactBody(artifact contracts.WorkflowArtifact) {
 	mediaType := workflowArtifactMediaType(artifact)
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch {
 	case mediaType == workflow.ContentTypeMarkdown:
 		if strings.TrimSpace(artifact.Content) == "" {
-			a.workflowArtifactFileCard(c, artifact)
+			a.workflowArtifactFileCard(artifact)
 			return
 		}
 		options := markdown.Options{Theme: a.md.Theme, Extensions: a.md.Extensions, CodeBlock: design.MarkdownCodeBlock}
-		markdown.View(c, artifact.Content, &options).FillWidth().Selectable()
+		markdown.View(artifact.Content, &options).FillWidth().Selectable()
 	case workflow.IsTextContentType(mediaType):
-		ui.Text(c, artifact.Content).FillWidth().Wrap().Selectable().
-			FontSize(design.TextSize(c, design.TextSmall))
+		ui.Text(artifact.Content).Style(s.Width(s.Fill), s.FontSize(design.TextSize(design.TextSmall))).Selectable()
+
 	case strings.HasPrefix(mediaType, "image/"):
-		a.workflowArtifactImage(c, artifact)
+		a.workflowArtifactImage(artifact)
 	default:
 		// 没有类型的记录不猜成 Markdown，但它已有的正文仍然可读：原样
 		// 显示，而不是把内容藏进一张文件卡。
 		if artifact.Content != "" {
-			ui.Text(c, artifact.Content).FillWidth().Wrap().Selectable().
-				FontSize(design.TextSize(c, design.TextSmall))
+			ui.Text(artifact.Content).Style(s.Width(s.Fill), s.FontSize(design.TextSize(design.TextSmall))).Selectable()
+
 			return
 		}
-		a.workflowArtifactFileCard(c, artifact)
+		a.workflowArtifactFileCard(artifact)
 	}
 }
 
 // workflowArtifactImage renders an image artifact from the bytes kept at
 // publish time. It reads the same media cache as the rest of the app.
-func (a *App) workflowArtifactImage(c *ui.Context, artifact contracts.WorkflowArtifact) {
+func (a *App) workflowArtifactImage(artifact contracts.WorkflowArtifact) {
 	ref := workflowArtifactFileRef(artifact)
 	if ref == "" {
-		a.workflowArtifactFileCard(c, artifact)
+		a.workflowArtifactFileCard(artifact)
 		return
 	}
 	image := loadMedia(ref)
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if image.svg != nil {
-		ui.Image(c, image.svg).FillWidth().MaxHeight(540).Fit(ui.Contain)
+		ui.Image(image.svg).Fit(ui.Contain).Style(s.Width(s.Fill), s.MaxHeight(540))
 		return
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if image.bitmap != nil {
-		ui.Image(c, image.bitmap).FillWidth().MaxHeight(540).Fit(ui.Contain)
+		ui.Image(image.bitmap).Fit(ui.Contain).Style(s.Width(s.Fill), s.MaxHeight(540))
 		return
 	}
-	a.workflowArtifactFileCard(c, artifact)
+	a.workflowArtifactFileCard(artifact)
 }
 
 // workflowArtifactFileCard names what the pane cannot render and offers the
 // only honest next step: open the file with the app's own viewer.
-func (a *App) workflowArtifactFileCard(c *ui.Context, artifact contracts.WorkflowArtifact) {
-	ui.Column(c.Key("workflow-artifact-file:"+artifact.ID)).FillWidth().Gap(8).
-		Padding(16).Radius(10).Border(1, a.palette.Border).Background(a.palette.Raised).Children(func() {
-		ui.Text(c, artifact.Name).FillWidth().SingleLine().Ellipsis("…").FontWeight(600)
+func (a *App) workflowArtifactFileCard(artifact contracts.WorkflowArtifact) {
+	// TODO(mygo 1.0): .Border(a.palette.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Background(a.palette.Raised) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Key("workflow-artifact-file:"+artifact.ID).Style(s.Width(s.Fill), s.Gap(8), s.Padding(16), s.Radius(10), s.BorderWidth(1), s.BorderColor(a.palette.Border), s.Background(a.palette.Raised)).Children(func() {
+		ui.Text(artifact.Name).Style(s.Width(s.Fill), s.SingleLine(true), s.Ellipsis("…"), s.FontWeight(600))
 		mediaType := workflowArtifactMediaType(artifact)
-		ui.Text(c, mediaType).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
+		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(mediaType).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
 		if artifact.Path != "" {
-			ui.Text(c, artifact.Path).FillWidth().Wrap().Selectable().TextColor(a.palette.Muted)
+			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(artifact.Path).Style(s.Width(s.Fill), s.TextColor(a.palette.Muted)).Selectable()
 		}
 		if artifact.AssetRef == "" {
-			ui.Text(c, tr(c, "This artifact has no bytes to preview.")).
-				FillWidth().Wrap().TextColor(a.palette.Muted)
+			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr("This artifact has no bytes to preview.")).
+				Style(s.Width(s.Fill), s.TextColor(a.palette.Muted))
 			return
 		}
-		iconButton(c.Key("workflow-artifact-open:"+artifact.ID), "document", tr(c, "Open this file")).
+		// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
+		iconButton("document", tr("Open this file")).
 			OnClick(func() { _ = a.workspace.OpenFilePreview(artifact.AssetRef, artifact.Name) })
 	})
 }

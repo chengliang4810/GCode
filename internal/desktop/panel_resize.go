@@ -75,7 +75,8 @@ func (a *App) endPaneDragFrame(moved bool) {
 
 // cancelPaneDrag puts every pane a live drag moved back where that drag
 // started, for Escape. It reports whether any pane had a drag to cancel.
-func (a *App) cancelPaneDrag(c *ui.Context) bool {
+func (a *App) cancelPaneDrag() bool {
+	c := ui.Current()
 	origin := a.dragOrigin
 	if !origin.known {
 		return false
@@ -94,14 +95,15 @@ func (a *App) cancelPaneDrag(c *ui.Context) bool {
 	a.state.Settings.TerminalHeight = float64(origin.terminal)
 	a.state.Settings.FilesWidth = float64(origin.files)
 	if c != nil {
-		a.schedulePaneSave(c, paneSidebar|paneRight|paneTerminal|paneFiles)
+		a.schedulePaneSave(paneSidebar | paneRight | paneTerminal | paneFiles)
 	}
 	return true
 }
 
 // paint is the size the divider shows this frame: the size the app keeps,
 // plus the bounce still playing at the limit the pointer pushed past.
-func (r *splitResize) paint(c *ui.Context, size float32, reduced bool) float32 {
+func (r *splitResize) paint(size float32, reduced bool) float32 {
+	c := ui.Current()
 	r.painted = 0
 	if r.started.IsZero() || reduced {
 		return size
@@ -112,6 +114,7 @@ func (r *splitResize) paint(c *ui.Context, size float32, reduced bool) float32 {
 		return size
 	}
 	r.painted = resizeBounceOffset(r.bounced, float32(elapsed)/float32(resizeBounceDuration))
+	// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 	c.After(resizeBounceFrame)
 	return size + r.painted
 }
@@ -119,7 +122,8 @@ func (r *splitResize) paint(c *ui.Context, size float32, reduced bool) float32 {
 // observe takes one drag sample: requested is the size the pointer asked for,
 // with the bounce of the last frame taken back out. It keeps the size inside
 // its limits and starts a bounce when the pointer newly pushes past one.
-func (r *splitResize) observe(c *ui.Context, requested, minimum, maximum float32, reduced bool) float32 {
+func (r *splitResize) observe(requested, minimum, maximum float32, reduced bool) float32 {
+	c := ui.Current()
 	edge := resizeEdgeNone
 	switch {
 	case requested < minimum:
@@ -132,6 +136,7 @@ func (r *splitResize) observe(c *ui.Context, requested, minimum, maximum float32
 	r.held = edge
 	if edge != resizeEdgeNone && edge != previous && !reduced {
 		r.bounced, r.started = edge, c.Now()
+		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 		c.After(resizeBounceFrame)
 	}
 	return min(max(requested, minimum), maximum)

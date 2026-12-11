@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"gcode/internal/pairinvite"
@@ -72,38 +73,46 @@ func (a *App) refreshLocalInvitation() {
 	})
 }
 
-func (a *App) sidebarMobileDialog(c *ui.Context) {
+func (a *App) sidebarMobileDialog() {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 	clipboard := c.Services()
 	view := &a.sidebarUI.pairing
-	a.settingsDialog(c, "sidebar-mobile-dialog", "Allow other devices to connect", &a.sidebarUI.mobileOpen, 480, func() {
-		ui.Column(c).FillWidth().Gap(10).Children(func() {
+	a.settingsDialog("sidebar-mobile-dialog", "Allow other devices to connect", &a.sidebarUI.mobileOpen, 480, func() {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
 			if a.localSharing != nil {
-				textButton(c.Key("pairing-configure-sharing"), tr(c, "Configure remote access")).OnClick(func() {
+				// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+				textButton(tr("Configure remote access")).OnClick(func() {
 					a.sidebarUI.mobileOpen = false
 					a.editLocalSharing()
 				})
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if a.issuePairingInvitation == nil {
-				ui.Text(c, tr(c, "Remote access is disabled for this device.")).Wrap()
+				ui.Text(tr("Remote access is disabled for this device."))
 				return
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if view.busy {
-				ui.Text(c, tr(c, "Generating pairing invitation…"))
+				ui.Text(tr("Generating pairing invitation…"))
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if view.err != "" {
-				ui.Text(c, tr(c, view.err)).Wrap()
+				ui.Text(tr(view.err))
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if view.bitmap != nil {
-				ui.Text(c, view.invitation.Name)
+				ui.Text(view.invitation.Name)
 				mode := "HTTPS direct connection"
 				if strings.HasPrefix(view.invitation.Address, "ws") {
 					mode = "Relay connection"
 				}
-				ui.Text(c, tr(c, mode))
-				ui.Image(c.Key("pairing-qr"), view.bitmap).Width(pairingQRSize).Height(pairingQRSize).Label(tr(c, "Pairing QR code"))
-				ui.Text(c, tr(c, "Expires at")+" "+view.invitation.ExpiresAt.Local().Format(time.TimeOnly))
+				ui.Text(tr(mode))
+				ui.Image(view.bitmap).Key("pairing-qr").Style(s.Width(pairingQRSize), s.Height(pairingQRSize)).Label(tr("Pairing QR code"))
+				ui.Text(tr("Expires at") + " " + view.invitation.ExpiresAt.Local().Format(time.TimeOnly))
 				link := view.invitation.Link
-				textButton(c.Key("copy-pairing-link"), tr(c, "Copy pairing link")).
+				// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+				textButton(tr("Copy pairing link")).
 					Disabled(!time.Now().Before(view.invitation.ExpiresAt)).
 					OnClick(func() {
 						if time.Now().Before(view.invitation.ExpiresAt) {
@@ -111,7 +120,8 @@ func (a *App) sidebarMobileDialog(c *ui.Context) {
 						}
 					})
 			}
-			textButton(c.Key("refresh-pairing-invite"), tr(c, "Refresh pairing invitation")).
+			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+			textButton(tr("Refresh pairing invitation")).
 				Disabled(view.busy).OnClick(a.refreshLocalInvitation)
 		})
 	})

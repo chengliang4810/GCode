@@ -14,6 +14,7 @@ import (
 	"gcode/internal/model"
 	"gcode/internal/modelcatalog"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -42,9 +43,10 @@ func TestProviderModelFetchDialogAddsSelectedModels(t *testing.T) {
 	app.win = &mygo.Window{}
 	t.Cleanup(func() { app.win = nil })
 
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		ui.Column(c).Fill().Padding(16).Children(func() { app.customProviderSettings(c) })
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16)).Children(func() { app.customProviderSettings() })
 	}, 1000, 800)
 	tt.Frame()
 	if app.modelsUI.selected != "fetcher" || app.modelsUI.inlineID != "fetcher" {
@@ -171,9 +173,10 @@ func TestProviderModelFetchMetadataSelectionAndManualOverrides(t *testing.T) {
 			t.Fatalf("row %q was not selected by default", row.ID)
 		}
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		app.modelFetchDialog(c)
+		app.modelFetchDialog()
 	}, 1000, 800)
 	if err := tt.Click("Select all models"); err != nil {
 		t.Fatal(err)
@@ -240,9 +243,10 @@ func TestProviderModelFetchEditsExistingModelsWithoutReplacingHiddenFields(t *te
 		Models: []string{"editable", "unchecked"}, StartedAt: time.Now()}
 	app.modelsUI.fetchDialogOpen = true
 	app.syncModelFetchDialog()
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		app.modelFetchDialog(c)
+		app.modelFetchDialog()
 	}, 900, 600)
 	if app.selectedFetchedModelCount() != 2 {
 		t.Fatal("existing models were not selected by default")
@@ -276,9 +280,10 @@ func TestProviderModelFetchDismissAndError(t *testing.T) {
 	app.modelsUI.inlineID = "fetcher"
 	app.modelsUI.fetchDialogOpen, app.modelsUI.fetchLoading = true, true
 	app.modelSettingsCommandFinished(contracts.Command{Kind: "provider.models.fetch", ID: "fetcher"}, fmt.Errorf("fixture request failed"))
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		app.modelFetchDialog(c)
+		app.modelFetchDialog()
 	}, 900, 600)
 	if !tt.HasText("fixture request failed") || !tt.HasText("Retry") || app.modelsUI.fetchLoading {
 		t.Fatal("fetch error was not recoverable inside the dialog")
@@ -313,9 +318,10 @@ func TestProviderModelFetchEmptyAndCanceledMetadata(t *testing.T) {
 	app.state.CustomProviders = []contracts.ProviderConfiguration{config}
 	app.modelsUI.fetchDialogOpen = true
 	app.syncModelFetchDialog()
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		app.modelFetchDialog(c)
+		app.modelFetchDialog()
 	}, 900, 600)
 	if !tt.HasText("The provider returned no models.") || app.modelsUI.fetchError != "" {
 		t.Fatal("an empty result was presented as a failed request")

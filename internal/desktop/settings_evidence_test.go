@@ -10,6 +10,7 @@ import (
 	"gcode/internal/contracts"
 	localize "gcode/internal/i18n/view"
 	"gcode/internal/model"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -67,13 +68,16 @@ func TestUserSettingsSixPageRenderEvidence(t *testing.T) {
 				case "removal-confirm":
 					app.confirmSettingsRemoval("provider", fixture.ID, fixture.Name)
 				}
-				tt := ui.NewTester(func(c *ui.Context) {
-					localize.Set(c, language)
+				tt := ui.NewTester(func() {
+					c := ui.Current()
+					localize.Set(language)
 					c.SetTheme(app.palette.UI())
-					c.Root().Font("Geist").FontSize(13).Background(app.palette.Background).TextColor(app.palette.Text)
-					ui.Row(c).Fill().Children(func() {
-						ui.Column(c).Width(220).FillHeight().Children(func() { app.settingsNavigation(c) })
-						app.settingsView(c)
+					// TODO(mygo 1.0): .Background(app.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .TextColor(app.palette.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					c.Root().Style(s.Font("Geist"), s.FontSize(13), s.Background(app.palette.Background), s.TextColor(app.palette.Text))
+					ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+						ui.Column().Style(s.Width(220), s.Height(s.Fill)).Children(func() { app.settingsNavigation() })
+						app.settingsView()
 					})
 				}, 1100, 1100)
 				for _, label := range []string{"Model settings", "Subagents", "MCP servers", "Skills", "Commands", "Hooks"} {

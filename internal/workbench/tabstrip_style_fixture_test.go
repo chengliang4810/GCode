@@ -74,12 +74,14 @@ func TestTabStripEdgeFixtureUsesMeasuredHostAndTypedLongPaths(t *testing.T) {
 				if err := f.SetStyleCase("file-hover-edge"); err != nil {
 					t.Fatal(err)
 				}
-				tt := ui.NewTester(func(c *ui.Context) {
-					f.View(c)
+				tt := ui.NewTester(func() {
+					c := ui.Current()
+					f.View()
 					// Resolve the production card by its durable identity. This
 					// label exists only in this test, so Find can still observe
 					// the visible clipped box independently of committed bounds.
 					if index := f.workspace.tabTooltip.shown; index >= 0 && index < len(f.workspace.tabTooltip.owners) {
+						// TODO(mygo 1.0): c.Resolve(h) is gone: keep the ui.Element itself (.Ref(&el))
 						c.Resolve(f.workspace.tabTooltip.owners[index].card).Label(cardObservation)
 					}
 				}, 840, 560)
@@ -193,8 +195,9 @@ func TestTabStripEdgeTooltipMaturationPreservesStripReadiness(t *testing.T) {
 				}
 				var samples []observation
 				collect := false
-				tt := ui.NewTester(func(c *ui.Context) {
-					f.View(c)
+				tt := ui.NewTester(func() {
+					c := ui.Current()
+					f.View()
 					if collect {
 						samples = append(samples, observation{c.Now(), f.State()})
 					}
@@ -252,11 +255,13 @@ func TestTabStripEdgeActualGeometryAndHoverStillResetReadiness(t *testing.T) {
 				t.Fatal(err)
 			}
 			shift := false
-			tt := ui.NewTester(func(c *ui.Context) {
-				f.View(c)
+			tt := ui.NewTester(func() {
+				c := ui.Current()
+				f.View()
 				if shift {
 					// Change the actual current host element before layout. No
 					// recorded bounds or observation fields are edited by the test.
+					// TODO(mygo 1.0): c.Resolve(h) is gone: keep the ui.Element itself (.Ref(&el))
 					c.Resolve(f.host).Left(405)
 				}
 			}, 840, 560)

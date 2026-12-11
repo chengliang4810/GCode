@@ -67,9 +67,10 @@ func TestVirtualRouteCardsWrapAndRemainVisibleAcrossThemes(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			app := virtualRouteLayoutApp(t)
 			app.palette = design.Palette(tc.theme, tc.dark)
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(app.palette.UI())
-				app.virtualRouteSettings(c)
+				app.virtualRouteSettings()
 			}, tc.width, 720)
 			cards := make([]ui.Rect, 0, len(builtinVirtualRouteIDs))
 			for _, id := range builtinVirtualRouteIDs {
@@ -109,9 +110,10 @@ func TestVirtualRouteEditorSupportsEmptyBuiltinAliasAndKeyboardOrder(t *testing.
 		Members: []contracts.VirtualRouteMember{{ModelID: "provider-a/alpha"}, {ModelID: "provider-a/beta"}},
 	}
 	app.editVirtualRoute(&route)
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		app.virtualRouteEditor(c)
+		app.virtualRouteEditor()
 	}, 900, 720)
 	if !tt.HasText("Route members") || !tt.HasText("Alpha") || !tt.HasText("Beta") {
 		t.Fatal("route editor did not render the ordered member list")

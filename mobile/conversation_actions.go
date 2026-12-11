@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"gcode/internal/contracts"
@@ -43,7 +44,9 @@ type chatActionSheet struct {
 	notice   string
 }
 
-func (a *app) chatActions(c *ui.Context) *chatActionState {
+func (a *app) chatActions() *chatActionState {
+	c := ui.Current()
+	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
 	state := ui.Local(c.Root(), "mobile-conversation-actions", func() chatActionState { return chatActionState{} })
 	if state.owner != a.link || state.sessionID != a.openSession {
 		*state = chatActionState{owner: a.link, sessionID: a.openSession, movingDrafts: state.movingDrafts}
@@ -51,13 +54,14 @@ func (a *app) chatActions(c *ui.Context) *chatActionState {
 	return state
 }
 
-func (a *app) conversationQueue(c *ui.Context, k tokens, status conversationStatus) {
+func (a *app) conversationQueue(k tokens, status conversationStatus) {
 	rows := actionableQueue(status.Queue, a.openSession)
 	if len(rows) == 0 || a.isChildConversation() {
 		return
 	}
-	state := a.chatActions(c)
-	actionButton(c.Key("conversation-queue"), k, actionOptions{
+	state := a.chatActions()
+	// TODO(mygo 1.0): actionButton no longer takes a context: give the key to the element it makes with .Key
+	actionButton(k, actionOptions{
 		Label:   a.t("%d queued", len(rows)),
 		OnClick: func() { state.sheet = &chatActionSheet{open: true, kind: chatQueue} },
 	})
@@ -89,13 +93,13 @@ func (l *link) conversationQueueRows(sessionID string) []contracts.QueuedMessage
 	return actionableQueue(l.mirror.state.Queue, sessionID)
 }
 
-func (a *app) conversationActionSheetOpen(c *ui.Context) bool {
-	panel := a.chatActions(c).sheet
+func (a *app) conversationActionSheetOpen() bool {
+	panel := a.chatActions().sheet
 	return a.screen == screenTranscript && panel != nil && panel.open
 }
 
-func (a *app) conversationActionSheet(c *ui.Context, k tokens) {
-	state := a.chatActions(c)
+func (a *app) conversationActionSheet(k tokens) {
+	state := a.chatActions()
 	panel := state.sheet
 	if panel == nil || !panel.open {
 		return
@@ -105,7 +109,7 @@ func (a *app) conversationActionSheet(c *ui.Context, k tokens) {
 		return
 	}
 	if panel.kind == chatEditMessage {
-		a.messageEditSheet(c, k, state, panel)
+		a.messageEditSheet(k, state, panel)
 		return
 	}
 	var queue []contracts.QueuedMessage
@@ -118,41 +122,46 @@ func (a *app) conversationActionSheet(c *ui.Context, k tokens) {
 	}
 	titles := [...]string{a.t("%d queued", len(queue)), a.t("Message"), a.t("Edit queued message"), a.t("Agents")}
 	title := titles[panel.kind]
-	phoneBottomSheet(c.Key("conversation-actions-sheet"), k, &panel.open, title, func() {
-		phoneBar(c, k, barOptions{Title: title, Trailing: func() {
-			barEntry(c.Key("conversation-actions-close"), k, barEntryOptions{
+	// TODO(mygo 1.0): phoneBottomSheet no longer takes a context: give the key to the element it makes with .Key
+	phoneBottomSheet(k, &panel.open, title, func() {
+		phoneBar(k, barOptions{Title: title, Trailing: func() {
+			// TODO(mygo 1.0): barEntry no longer takes a context: give the key to the element it makes with .Key
+			barEntry(k, barEntryOptions{
 				Label: a.t("Done"), Disabled: panel.busy, OnClick: func() { panel.open = false },
 			})
 		}})
-		ui.Scroll(c.Key(panel.kind)).Grow(1).Basis(0).FillWidth().Children(func() {
-			ui.Column(c).FillWidth().PaddingX(k.PagePadding).Gap(k.GapSmall).Children(func() {
+		ui.ScrollView().Key(panel.kind).Style(s.Grow(1), s.Basis(0), s.Width(s.Fill)).Children(func() {
+			// TODO(mygo 1.0): .PaddingX(k.PagePadding) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Gap(k.GapSmall) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Column().Style(s.Width(s.Fill), s.Padding(0, k.PagePadding, 0, k.PagePadding), s.Gap(k.GapSmall)).Children(func() {
 				switch panel.kind {
 				case chatAgents:
-					a.childConversationRows(c, k, state.sessionID, panel)
+					a.childConversationRows(k, state.sessionID, panel)
 				case chatQueue:
-					a.queueList(c, k, panel, queue)
+					a.queueList(k, panel, queue)
 				case chatQueueItem, chatQueueEdit:
 					if i := slices.IndexFunc(queue, func(row contracts.QueuedMessage) bool { return row.ID == panel.queuedID }); i >= 0 {
-						a.queueMessageActions(c, k, state, panel, queue[i])
+						a.queueMessageActions(k, state, panel, queue[i])
 					} else if !panel.busy && panel.notice == "" {
-						cardNote(c, k, a.t(i18n.MessageNoLongerQueued), k.Muted)
+						cardNote(k, a.t(i18n.MessageNoLongerQueued), k.Muted)
 					}
 				}
 				if panel.notice != "" {
-					cardNote(c, k, panel.notice, k.Danger)
+					cardNote(k, panel.notice, k.Danger)
 				}
 			})
 		})
 	})
 }
 
-func (a *app) queueList(c *ui.Context, k tokens, panel *chatActionSheet, queue []contracts.QueuedMessage) {
+func (a *app) queueList(k tokens, panel *chatActionSheet, queue []contracts.QueuedMessage) {
 	for _, row := range queue {
 		label := strings.Join(strings.Fields(row.Text), " ")
 		if label == "" {
 			label = a.t("Attachments")
 		}
-		cardRow(c.Key("queued-message:"+row.ID), k, cardRowOptions{
+		// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
+		cardRow(k, cardRowOptions{
 			Glyph: icon("chat-round-line"), Label: label, Chevron: true,
 			OnClick: func() {
 				panel.kind, panel.queuedID, panel.notice = chatQueueItem, row.ID, ""
@@ -161,19 +170,22 @@ func (a *app) queueList(c *ui.Context, k tokens, panel *chatActionSheet, queue [
 	}
 }
 
-func (a *app) queueMessageActions(c *ui.Context, k tokens, state *chatActionState, panel *chatActionSheet, row contracts.QueuedMessage) {
+func (a *app) queueMessageActions(k tokens, state *chatActionState, panel *chatActionSheet, row contracts.QueuedMessage) {
 	unavailable := panel.busy || !a.link.connected() || a.isChildConversation()
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if panel.kind == chatQueueEdit {
-		ui.TextArea(c.Key("queue-edit-text"), &panel.text).FillWidth().Label(a.t("Message")).Disabled(unavailable)
+		// TODO(mygo 1.0): ui.TextArea takes a signal in 1.0, not a pointer: keep panel.text in a *ui.Signal and pass it
+		ui.TextArea(&panel.text).Key("queue-edit-text").Style(s.Width(s.Fill)).Label(a.t("Message")).Disabled(unavailable)
 		if len(row.Attachments) != 0 {
-			cardNote(c, k, queueAttachmentNames(row), k.Muted)
+			cardNote(k, queueAttachmentNames(row), k.Muted)
 		}
 		view := a.conversationNavigation(row.SessionID)
 		if !queueDraftAvailable(view) {
-			cardNote(c, k, a.t(i18n.ClearCurrentDraft), k.Muted)
+			cardNote(k, a.t(i18n.ClearCurrentDraft), k.Muted)
 		}
 		empty := strings.TrimSpace(panel.text) == "" && len(row.Attachments) == 0
-		actionButton(c.Key("queue-edit-save"), k, actionOptions{
+		// TODO(mygo 1.0): actionButton no longer takes a context: give the key to the element it makes with .Key
+		actionButton(k, actionOptions{
 			Label: a.t(i18n.MoveToComposer), Primary: true,
 			Disabled: unavailable || empty || !queueDraftAvailable(view),
 			OnClick:  func() { a.performQueueAction(state, panel, row, "queue.remove", view) },
@@ -181,13 +193,14 @@ func (a *app) queueMessageActions(c *ui.Context, k tokens, state *chatActionStat
 		return
 	}
 	if row.Text != "" {
-		cardNote(c, k, row.Text, k.Text)
+		cardNote(k, row.Text, k.Text)
 	}
 	if len(row.Attachments) != 0 {
-		cardNote(c, k, queueAttachmentNames(row), k.Muted)
+		cardNote(k, queueAttachmentNames(row), k.Muted)
 	}
 	add := func(key, glyph, label string, disabled bool, onClick func()) {
-		cardRow(c.Key(key), k, cardRowOptions{
+		// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
+		cardRow(k, cardRowOptions{
 			Glyph: icon(glyph), Label: a.t(label), Disabled: unavailable || disabled, OnClick: onClick,
 		})
 	}
@@ -205,7 +218,7 @@ func (a *app) queueMessageActions(c *ui.Context, k tokens, state *chatActionStat
 		panel.kind, panel.text, panel.notice = chatQueueEdit, row.Text, ""
 	})
 	if annotated {
-		cardNote(c, k, a.t(i18n.EditAnnotationsOnDesktop), k.Muted)
+		cardNote(k, a.t(i18n.EditAnnotationsOnDesktop), k.Muted)
 	}
 	add("queue-remove", "trash-bin-minimalistic", "Remove queued message", false, func() {
 		a.performQueueAction(state, panel, row, "queue.remove", nil)
@@ -276,22 +289,24 @@ func (a *app) settleQueueAction(state *chatActionState, panel *chatActionSheet, 
 
 // queueEditPending locks the composer only while an edit is being moved out
 // of the host queue. This also covers dismissing the sheet via system Back.
-func (a *app) queueEditPending(c *ui.Context, position *conversationNavigation) bool {
-	return a.chatActions(c).movingDrafts[position]
+func (a *app) queueEditPending(position *conversationNavigation) bool {
+	return a.chatActions().movingDrafts[position]
 }
 
-func (a *app) conversationRecovery(c *ui.Context, k tokens) {
+func (a *app) conversationRecovery(k tokens) {
 	if runID := a.link.retryableConversationRun(a.openSession); runID != "" {
-		state := a.chatActions(c)
+		state := a.chatActions()
 		disabled := !a.link.connected() || state.retrying || state.acceptedRetryRun == runID
-		actionButton(c.Key("conversation-retry"), k, actionOptions{
+		// TODO(mygo 1.0): actionButton no longer takes a context: give the key to the element it makes with .Key
+		actionButton(k, actionOptions{
 			Label: a.t("Retry response"), Disabled: disabled,
 			OnClick: func() { a.retryConversation(state, runID) },
 		})
 	}
 	if len(a.link.childConversations(a.openSession)) != 0 {
-		state := a.chatActions(c)
-		actionButton(c.Key("conversation-agents"), k, actionOptions{
+		state := a.chatActions()
+		// TODO(mygo 1.0): actionButton no longer takes a context: give the key to the element it makes with .Key
+		actionButton(k, actionOptions{
 			Label: a.t("Agents"), OnClick: func() { state.sheet = &chatActionSheet{open: true, kind: chatAgents} },
 		})
 	}
@@ -366,11 +381,12 @@ func (a *app) isChildConversation() bool {
 	return ok && session.SubagentType != ""
 }
 
-func (a *app) childConversationFooter(c *ui.Context, k tokens) bool {
+func (a *app) childConversationFooter(k tokens) bool {
 	if !a.isChildConversation() {
 		return false
 	}
-	cardNote(c.Key("child-conversation-read-only"), k, a.t("Subagent conversations are read-only."), k.Muted)
+	// TODO(mygo 1.0): cardNote no longer takes a context: give the key to the element it makes with .Key
+	cardNote(k, a.t("Subagent conversations are read-only."), k.Muted)
 	return true
 }
 
@@ -400,10 +416,11 @@ func (l *link) childConversations(parentID string) []contracts.Session {
 	return children
 }
 
-func (a *app) childConversationRows(c *ui.Context, k tokens, parentID string, panel *chatActionSheet) {
+func (a *app) childConversationRows(k tokens, parentID string, panel *chatActionSheet) {
 	for _, child := range a.link.childConversations(parentID) {
 		status := sessionStatusLabel(child, "")
-		conversationRow(c.Key("child-conversation:"+child.ID), k, rowOptions{
+		// TODO(mygo 1.0): conversationRow no longer takes a context: give the key to the element it makes with .Key
+		conversationRow(k, rowOptions{
 			Title: sessionTitle(child), Status: status, StatusReading: a.t(status), Online: a.link.connected(),
 			OnClick: func() {
 				panel.open = false

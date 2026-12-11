@@ -8,6 +8,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -17,6 +18,8 @@ type activityDetailSource struct {
 	todo                                    bool
 }
 
+// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
+// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 type activityDetailState struct {
 	entry  *activityDetailEntry
 	list   ui.ListState
@@ -93,10 +96,10 @@ func detailLines(source activityDetailSource) []thoughtLine {
 	return lines
 }
 
-func readableDetailSource(c *ui.Context, block contracts.Block, live bool) activityDetailSource {
+func readableDetailSource(block contracts.Block, live bool) activityDetailSource {
 	source := detailSource(block, live)
 	if block.Hook != nil && block.Hook.ExitCode != nil {
-		source.command = fmt.Sprintf(tr(c, "Exit code: %d"), *block.Hook.ExitCode)
+		source.command = fmt.Sprintf(tr("Exit code: %d"), *block.Hook.ExitCode)
 	}
 	tool := block.Tool
 	if tool != nil && tool.Category() == contracts.ToolExec && tool.Command != "" {
@@ -127,10 +130,10 @@ func readableDetailSource(c *ui.Context, block contracts.Block, live bool) activ
 			status = "Stop requested"
 		}
 		if status != "" {
-			source.command = strings.TrimSpace(fmt.Sprintf(tr(c, "Task status: %s"), tr(c, status)) + "\n" + source.command)
+			source.command = strings.TrimSpace(fmt.Sprintf(tr("Task status: %s"), tr(status)) + "\n" + source.command)
 		}
 		if tool.ExitCode != nil {
-			source.command = strings.TrimSpace(source.command + "\n" + fmt.Sprintf(tr(c, "Exit code: %d"), *tool.ExitCode))
+			source.command = strings.TrimSpace(source.command + "\n" + fmt.Sprintf(tr("Exit code: %d"), *tool.ExitCode))
 		}
 	case contracts.ToolSkill, contracts.ToolAgent, contracts.ToolDirectory, contracts.ToolWebFetch, contracts.ToolWebSearch:
 		source.args, source.path = "", ""
@@ -143,21 +146,21 @@ func readableDetailSource(c *ui.Context, block contracts.Block, live bool) activ
 	case contracts.ToolGoalRead:
 		if goal := tool.GoalSnapshot; goal != nil {
 			lines := []string{
-				fmt.Sprintf(tr(c, "Goal: %s"), goal.Objective),
-				fmt.Sprintf(tr(c, "Status: %s"), tr(c, goalStatusLabel(goal))),
-				fmt.Sprintf(tr(c, "Token used: %d"), goal.TokensUsed),
+				fmt.Sprintf(tr("Goal: %s"), goal.Objective),
+				fmt.Sprintf(tr("Status: %s"), tr(goalStatusLabel(goal))),
+				fmt.Sprintf(tr("Token used: %d"), goal.TokensUsed),
 			}
 			if goal.NextAction != "" {
-				lines = append(lines, fmt.Sprintf(tr(c, "Next action: %s"), goal.NextAction))
+				lines = append(lines, fmt.Sprintf(tr("Next action: %s"), goal.NextAction))
 			}
 			if goal.Reason != "" {
-				lines = append(lines, fmt.Sprintf(tr(c, "Reason: %s"), goal.Reason))
+				lines = append(lines, fmt.Sprintf(tr("Reason: %s"), goal.Reason))
 			}
 			source.args, source.path = "", ""
 			source.command = strings.Join(lines, "\n")
 		} else if tool.Status == "completed" && tool.Output == "" {
 			source.args, source.path = "", ""
-			source.command = tr(c, "No active goal")
+			source.command = tr("No active goal")
 		} else if tool.Status == "running" {
 			source.args = ""
 		}
@@ -167,11 +170,13 @@ func readableDetailSource(c *ui.Context, block contracts.Block, live bool) activ
 
 // One viewport policy for thoughts, folded notes, invocation and output:
 // preserve all lines, grow up to 24 rows, and build only the visible rows.
-func (a *App) activityTextDetail(c *ui.Context, block contracts.Block, live bool) {
-	container := ui.Column(c.Key("activity-detail:"+block.ID)).FillWidth().MinWidth(0).Padding(6, 0)
+func (a *App) activityTextDetail(block contracts.Block, live bool) {
+	c := ui.Current()
+	container := ui.Column().Key("activity-detail:"+block.ID).Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(6, 0))
+	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
 	state := ui.Local(container, "detail", func() activityDetailState { return activityDetailState{} })
-	source := readableDetailSource(c, block, live)
-	size := design.TextSize(c, design.TextBase)
+	source := readableDetailSource(block, live)
+	size := design.TextSize(design.TextBase)
 	if block.Tool != nil {
 		size = float32(a.state.Settings.Appearance.CodeFontSize)
 	}
@@ -205,10 +210,12 @@ func (a *App) activityTextDetail(c *ui.Context, block contracts.Block, live bool
 		if _, found := entry.measured[i]; found {
 			return
 		}
+		// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
 		width, _ := c.MeasureText(0, spans(entry.lines[i])...)
 		entry.measured[i] = width
 		if width+16 > entry.width {
 			entry.width = width + 16
+			// TODO(mygo 1.0): c.Invalidate is gone: change a signal, and what reads it updates (from a goroutine, in c.Post)
 			c.Invalidate()
 		}
 	}
@@ -217,24 +224,29 @@ func (a *App) activityTextDetail(c *ui.Context, block contracts.Block, live bool
 	}
 	height := float32(min(len(entry.lines), activityDetailLines)) * size * 1.5
 	container.Children(func() {
-		ui.ScrollHorizontal(c.Key("activity-detail-horizontal:" + block.ID)).TrackScroll(&state.scroll).
-			FillWidth().Height(height).Children(func() {
-			ui.List(c.Key("activity-detail-viewport:"+block.ID), &state.list, len(entry.lines), func(i int) {
-				measure(i)
-				ui.RichText(c, spans(entry.lines[i])...).
-					SingleLine().FillWidth().Height(size * 1.5).FontSize(size).LineHeight(1.5).
-					TextColor(color).Selectable()
-			}).Width(max(entry.width, 1)).Height(height).Focusable().Selectable().Label(tr(c, "Activity detail"))
-		})
+		// TODO(mygo 1.0): .Height(height) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Width(s.Fill), s.Height(height)).Key("activity-detail-horizontal:" + block.ID).TrackScroll(&state.scroll).
+			Children(func() {
+				// TODO(mygo 1.0): ui.List takes the items and a key in 1.0, not a *ListState: ui.List(items, func(it T) K { … }, func(it T, r ui.ListRow) { … }); what ListState held are the list's methods (.Select, .SelectMany, .FollowEnd, .RowHeight…)
+				// TODO(mygo 1.0): .Width(max(entry.width, 1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .Height(height) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.List(&state.list, len(entry.lines), func(i int) {
+					measure(i)
+					// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Spans(spans(entry.lines[i])).
+						Style(s.SingleLine(true), s.Width(s.Fill), s.Height(size*1.5), s.FontSize(size), s.LineHeight(1.5), s.TextColor(color)).Selectable()
+				}).Key("activity-detail-viewport:"+block.ID).
+					Style(s.Width(max(entry.width, 1)), s.Height(height)).Focusable().Selectable().Label(tr("Activity detail"))
+			})
 	})
 }
 
-func detailSpans(line thoughtLine, codeFont string, size float32, color ui.Color) []ui.Span {
+func detailSpans(line thoughtLine, codeFont string, size float32, color s.Color) []ui.Span {
 	spans := make([]ui.Span, 0, max(len(line), 1))
 	for _, run := range line {
 		span := ui.Span{
-			Text: run.text, Size: size, Color: color,
-			Italic: run.style.italic, Strikethrough: run.style.strike, Underline: run.style.link,
+			Text: run.text, Style: s.Of(s.FontSize(size), s.TextColor(color),
+				s.Italic(run.style.italic), s.Strikethrough(run.style.strike), s.Underline(run.style.link)),
 		}
 		if run.style.bold {
 			span.Weight = 600
@@ -245,7 +257,7 @@ func detailSpans(line thoughtLine, codeFont string, size float32, color ui.Color
 		spans = append(spans, span)
 	}
 	if len(spans) == 0 {
-		spans = append(spans, ui.Span{Text: " ", Size: size})
+		spans = append(spans, ui.Span{Text: " ", Style: s.FontSize(size)})
 	}
 	return spans
 }

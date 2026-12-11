@@ -6,9 +6,11 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/designsystem"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
+// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 type projectSelectState struct {
 	query    string
 	cursor   int
@@ -81,16 +83,22 @@ func (a *App) projectSelectKey(key ui.Key) bool {
 	return false
 }
 
-func (a *App) projectPopover(c *ui.Context, anchor ui.Element) {
-	ui.PopoverBase(c.Key("composer-project-menu"), anchor, &a.projectMenu, func(panel ui.Element) {
+func (a *App) projectPopover(anchor ui.Element) {
+	c := ui.Current()
+	// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep a.projectMenu in a *ui.Signal and pass it
+	ui.PopoverBase(anchor, &a.projectMenu, func(panel ui.Element) {
 		panel.Key("composer-project-menu")
 		s := design.Controls()
-		budget, below := composerMenuPlacement(c, panel, anchor, false, false)
+		budget, below := composerMenuPlacement(panel, anchor, false, false)
 		if below {
-			panel.AttachTo(anchor, ui.AnchorBottomStart, ui.AnchorTopStart).Margin(6, 0, 0, 0)
+			// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .AttachTo is not in 1.0: see docs/ui/migration.md
+			panel.AttachTo(anchor, style.AnchorBottomStart, style.AnchorTopStart).Margin(6, 0, 0, 0)
 		} else {
-			panel.AttachTo(anchor, ui.AnchorTopStart, ui.AnchorBottomStart).Margin(0, 0, 6, 0)
+			// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
+			panel.AttachTo(anchor, style.AnchorTopStart, style.AnchorBottomStart).Margin(0, 0, 6, 0)
 		}
+		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 		width, _ := c.Size()
 		// Preserve the target group's left edge, shrinking the card near the
 		// window's right edge instead of shifting it away from the selector.
@@ -98,8 +106,8 @@ func (a *App) projectPopover(c *ui.Context, anchor ui.Element) {
 		if bounds := anchor.Bounds(); bounds.W > 0 {
 			availableWidth = max(float32(0), width-bounds.X-8)
 		}
-		rowHeight := max(s.NavigationHeight, design.TextSize(c, s.FontSize)*1.5+s.ButtonPaddingY*2)
-		searchHeight := max(s.InputHeight, design.TextSize(c, s.FontSize)*1.5+s.InputPaddingY*2)
+		rowHeight := max(s.NavigationHeight, design.TextSize(s.FontSize)*1.5+s.ButtonPaddingY*2)
+		searchHeight := max(s.InputHeight, design.TextSize(s.FontSize)*1.5+s.InputPaddingY*2)
 		actions := 1
 		if a.projectID != "" {
 			actions++
@@ -108,10 +116,11 @@ func (a *App) projectPopover(c *ui.Context, anchor ui.Element) {
 		rows := a.projectSelectRows()
 		visibleRows := min(5, max(1, len(rows)), max(0, int((budget-fixedHeight)/rowHeight)))
 		listHeight := float32(visibleRows) * rowHeight
-		designsystem.SelectPopup(c, panel).Width(min(float32(320), availableWidth)).
-			MaxHeight(budget).SnapToWindow(8).Clip().Label(tr(c, "Select project"))
-		a.floatingSurface(c, panel, s.PopupRadius)
-		controlMenuSearch(c.Key("composer-project-search"), &a.projectSelect.query, tr(c, "Search projects")).
+		designsystem.SelectPopup(panel).Width(min(float32(320), availableWidth)).
+			MaxHeight(budget).SnapToWindow(8).Clip().Label(tr("Select project"))
+		a.floatingSurface(panel, s.PopupRadius)
+		// TODO(mygo 1.0): controlMenuSearch no longer takes a context: give the key to the element it makes with .Key
+		controlMenuSearch(&a.projectSelect.query, tr("Search projects")).
 			AutoFocus().OnChange(func() {
 			a.projectSelect.cursor, a.projectSelect.keyboard = 0, false
 			a.projectSelect.list.ScrollIntoView(0)
@@ -124,36 +133,45 @@ func (a *App) projectPopover(c *ui.Context, anchor ui.Element) {
 			a.projectSelect.query = k.Text()
 			return a.projectSelectKey(k.Key)
 		})
-		controlMenuDivider(c)
+		controlMenuDivider()
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(rows) == 0 {
 			emptyLabel := "No results"
 			if len(a.state.Projects) == 0 {
 				emptyLabel = "No projects added"
 			}
-			ui.Box(c.Key("composer-project-empty")).FillWidth().Height(listHeight).Center().Children(func() {
-				ui.Text(c, tr(c, emptyLabel)).TextColor(c.Theme().TextMuted)
+			// TODO(mygo 1.0): .Height(listHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Box().Key("composer-project-empty").Style(style.Width(style.Fill), style.Height(listHeight), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+				ui.Text(tr(emptyLabel)).Style(style.TextColor(style.Palette.TextMuted))
 			})
 		} else {
 			p := &a.projectSelect
 			p.cursor = max(0, min(p.cursor, len(rows)-1))
 			p.list.Key = func(i int) any { return rows[i].ID }
 			p.list.Label = func(i int) string { return rows[i].Name }
-			ui.List(c.Key("composer-project-list"), &p.list, len(rows), func(i int) {
+			// TODO(mygo 1.0): ui.List takes the items and a key in 1.0, not a *ListState: ui.List(items, func(it T) K { … }, func(it T, r ui.ListRow) { … }); what ListState held are the list's methods (.Select, .SelectMany, .FollowEnd, .RowHeight…)
+			// TODO(mygo 1.0): .Height(listHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.List(&p.list, len(rows), func(i int) {
 				project := rows[i]
-				controlProjectMenuRow(c.Key("composer-project-option:"+project.ID), project.Name, "folder",
+				// TODO(mygo 1.0): controlProjectMenuRow no longer takes a context: give the key to the element it makes with .Key
+				controlProjectMenuRow(project.Name, "folder",
 					a.projectID == project.ID, p.keyboard && p.cursor == i).
 					OnClick(func() { a.selectComposerProject(project) })
-			}).FillWidth().Height(listHeight).MinHeight(0).Focusable().
+			}).Key("composer-project-list").
+				Style(style.Width(style.Fill), style.Height(listHeight), style.MinHeight(0)).Focusable().
 				OnShortcut(0, ui.KeyUp, func() { a.projectSelectKey(ui.KeyUp) }).
 				OnShortcut(0, ui.KeyDown, func() { a.projectSelectKey(ui.KeyDown) }).
 				OnShortcut(0, ui.KeyEnter, func() { a.projectSelectKey(ui.KeyEnter) })
 		}
-		controlMenuDivider(c)
-		controlProjectMenuRow(c.Key("composer-project-new"), tr(c, "New project…"), "plus", false, false).
-			Shrink(0).OnClick(func() { a.projectMenu = false; a.openNewProject() })
+		controlMenuDivider()
+		// TODO(mygo 1.0): controlProjectMenuRow no longer takes a context: give the key to the element it makes with .Key
+		controlProjectMenuRow(tr("New project…"), "plus", false, false).
+			Style(style.NoShrink(true)).OnClick(func() { a.projectMenu = false; a.openNewProject() })
 		if a.projectID != "" {
-			controlProjectMenuRow(c.Key("composer-project-none"), tr(c, "Don't work in a project"), "close",
-				false, false).Shrink(0).OnClick(a.clearComposerProject)
+			// TODO(mygo 1.0): controlProjectMenuRow no longer takes a context: give the key to the element it makes with .Key
+			controlProjectMenuRow(tr("Don't work in a project"), "close",
+				false, false).Style(style.NoShrink(true)).OnClick(a.clearComposerProject)
 		}
-	})
+	}).Key("composer-project-menu")
+
 }

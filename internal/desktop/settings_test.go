@@ -8,6 +8,7 @@ import (
 
 	"gcode/internal/design"
 	"gcode/internal/mock"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -31,7 +32,7 @@ func settingsTestApp(t *testing.T) (*App, *mock.Server) {
 
 func TestThreadNamingDefaultsAndResetsToCurrentConversationModel(t *testing.T) {
 	app, backend := settingsTestApp(t)
-	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(app.palette.UI()); app.generalSettings(c) }, 900, 1000)
+	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.generalSettings() }, 900, 1000)
 	if app.state.Settings.General.ThreadNamingModel != "current-model" || !tt.HasText("Current conversation model") {
 		t.Fatal("thread naming does not show the current conversation model by default")
 	}
@@ -61,7 +62,7 @@ func TestSettingsPagesRenderWithoutVoiceOrHorizontalOverflow(t *testing.T) {
 		t.Run(section, func(t *testing.T) {
 			app.section = section
 			app.palette = design.Palette("gcode-dark", true)
-			tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(app.palette.UI()); app.settingsView(c) }, 900, 600)
+			tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.settingsView() }, 900, 600)
 			if !tt.HasText(section) {
 				t.Fatal("missing page heading")
 			}
@@ -89,7 +90,7 @@ func TestSettingsAppearanceSupportsAllOriginalPalettes(t *testing.T) {
 	for _, variant := range design.Themes() {
 		t.Run(variant.ID, func(t *testing.T) {
 			app.palette = design.Palette(variant.ID, variant.Appearance == "dark")
-			tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(app.palette.UI()); app.settingsView(c) }, 900, 600)
+			tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.settingsView() }, 900, 600)
 			if !tt.HasText("Light theme") || !tt.HasText("Dark theme") {
 				t.Fatal("theme selectors missing")
 			}
@@ -105,7 +106,7 @@ func TestSettingsTogglePersistsThroughBackend(t *testing.T) {
 	app, backend := settingsTestApp(t)
 	app.section = "General"
 	app.palette = design.Palette("gcode-dark", true)
-	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(app.palette.UI()); app.settingsView(c) }, 900, 600)
+	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.settingsView() }, 900, 600)
 	before := app.state.Settings.General.CompactMode
 	tt.Frame()
 	tt.Scroll(700, 400, 0, 240)
@@ -131,7 +132,7 @@ func TestSettingsTogglePersistsThroughBackend(t *testing.T) {
 func TestSettingsAutoExpandToolGroupsPersists(t *testing.T) {
 	app, backend := settingsTestApp(t)
 	app.section = "General"
-	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(app.palette.UI()); app.settingsView(c) }, 900, 760)
+	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.settingsView() }, 900, 760)
 	if app.state.Settings.General.AutoExpandToolGroups {
 		t.Fatal("tool groups should default to collapsed")
 	}
@@ -157,7 +158,7 @@ func TestAppearanceSelectionChangesModeAndClearsOverride(t *testing.T) {
 	app.palette = design.Palette("gcode-dark", true)
 	app.state.Settings.Appearance.Mode = "dark"
 	app.state.Settings.Appearance.ThemeID = "gcode-dark"
-	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(app.palette.UI()); app.settingsView(c) }, 900, 600)
+	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.settingsView() }, 900, 600)
 	if _, ok := tt.AccessByRole(ui.RoleRadioGroup, "Color scheme"); !ok {
 		t.Fatal("color scheme choices are not grouped")
 	}
@@ -185,7 +186,7 @@ func TestAppearanceAccentArrowsSelectAndPersistColor(t *testing.T) {
 	app, backend := settingsTestApp(t)
 	app.section = "Appearance"
 	app.state.Settings.Appearance.Accent = "theme"
-	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(app.palette.UI()); app.settingsView(c) }, 900, 900)
+	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.settingsView() }, 900, 900)
 	if _, ok := tt.AccessByRole(ui.RoleRadioGroup, "Accent color"); !ok {
 		t.Fatal("accent choices are not grouped")
 	}
@@ -210,7 +211,7 @@ func TestShortcutRecorderCapturesNativeKeysAndPersists(t *testing.T) {
 	app, backend := settingsTestApp(t)
 	app.section = "Shortcuts"
 	app.palette = design.Palette("gcode-dark", true)
-	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(app.palette.UI()); app.settingsView(c) }, 900, 600)
+	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.settingsView() }, 900, 600)
 	if err := tt.Click("Edit shortcut for New session"); err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +236,7 @@ func TestShortcutRecorderRejectsDuplicatesAndEscapeCancels(t *testing.T) {
 	app, _ := settingsTestApp(t)
 	app.section = "Shortcuts"
 	app.palette = design.Palette("gcode-dark", true)
-	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(app.palette.UI()); app.settingsView(c) }, 900, 600)
+	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.settingsView() }, 900, 600)
 	if err := tt.Click("Edit shortcut for New session"); err != nil {
 		t.Fatal(err)
 	}
@@ -253,7 +254,7 @@ func TestThemeImportDialogUsesBackendPreviewAndLibrary(t *testing.T) {
 	app, backend := settingsTestApp(t)
 	app.section = "Appearance"
 	app.palette = design.Palette("gcode-dark", true)
-	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(app.palette.UI()); app.settingsView(c) }, 900, 1800)
+	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.settingsView() }, 900, 1800)
 	if err := tt.Click("Add theme"); err != nil {
 		t.Fatal(err)
 	}
@@ -304,10 +305,11 @@ func TestPersistedShortcutIsUsedAndRecorderSuppressesGlobalActions(t *testing.T)
 	app.palette = design.Palette("gcode-dark", true)
 	app.state.Settings.Shortcuts[0].Keys = "Mod+Shift+P"
 	app.saveSettings()
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		app.registerSettingsShortcuts(c)
-		app.settingsView(c)
+		app.registerSettingsShortcuts()
+		app.settingsView()
 	}, 900, 600)
 	tt.Key(ui.Cmd, ui.KeyN)
 	if app.route != "settings" {
@@ -332,7 +334,7 @@ func TestFontPickerFiltersAndPersistsSelection(t *testing.T) {
 	app, backend := settingsTestApp(t)
 	app.section = "Appearance"
 	app.palette = design.Palette("gcode-dark", true)
-	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(app.palette.UI()); app.settingsView(c) }, 900, 1800)
+	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.settingsView() }, 900, 1800)
 	if err := tt.Click("Choose Interface font"); err != nil {
 		t.Fatal(err)
 	}
@@ -369,7 +371,7 @@ func TestNotificationChildrenFollowParentAvailability(t *testing.T) {
 	app.state.Settings.Notifications.Enabled = false
 	app.state.Settings.Notifications.WhenFocused = false
 	app.saveSettings()
-	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(app.palette.UI()); app.settingsView(c) }, 900, 900)
+	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.settingsView() }, 900, 900)
 	_ = tt.Click("Toggle Task completed")
 	_ = tt.Click("Toggle Only when in the background")
 	if !app.state.Settings.Notifications.Completion || app.state.Settings.Notifications.WhenFocused {
@@ -404,7 +406,7 @@ func TestFilesAutosaveOnlyShowsOriginalDelayChoices(t *testing.T) {
 	app.palette = design.Palette("gcode-dark", true)
 	app.state.Settings.Files.Autosave = false
 	app.saveSettings()
-	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(app.palette.UI()); app.settingsView(c) }, 900, 600)
+	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.settingsView() }, 900, 600)
 	if tt.HasText("Autosave delay") || tt.HasText("Line numbers") {
 		t.Fatal("unavailable or non-reference control is visible")
 	}
@@ -450,10 +452,11 @@ func TestAppshotsUsesNativeRecordingAndBackendPermissionStates(t *testing.T) {
 	}
 	t.Cleanup(app.Close)
 	app.palette = design.Palette("gcode-dark", true)
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		ui.Scroll(c).FillWidth().FillHeight().Children(func() {
-			ui.Column(c).Padding(20).Gap(16).Children(func() { app.appshotSettings(c) })
+		ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			ui.Column().Style(s.Padding(20), s.Gap(16)).Children(func() { app.appshotSettings() })
 		})
 	}, 900, 900)
 	for _, title := range []string{"Capture Appshots", "Capture sound", "Global shortcut", "Destination", "Window capture", "Application text"} {

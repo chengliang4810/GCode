@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"gcode/internal/design"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -19,18 +20,21 @@ func TestComposerLongDraftPaintClipped(t *testing.T) {
 					a.palette = design.Palette("gcode", dark)
 					a.draft = strings.Repeat("中文 internal/engine/files.go long wrapped paragraph ", 200)
 					var input ui.Rect
-					tt := ui.NewTester(func(c *ui.Context) {
+					tt := ui.NewTester(func() {
+						c := ui.Current()
 						c.SetTheme(a.palette.UI())
-						c.Root().Background(a.palette.Background)
-						ui.Column(c).Absolute().Left(30).Top(80).Width(width).Children(func() {
-							a.nativeComposerSurface(c, composerSurfaceProps{
+						// TODO(mygo 1.0): .Background(a.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						c.Root().Style(s.Background(a.palette.Background))
+						// TODO(mygo 1.0): .Width(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Column().Style(s.Position(s.Absolute), s.Left(30), s.Top(80), s.Width(width)).Children(func() {
+							a.nativeComposerSurface(composerSurfaceProps{
 								draft: &a.draft, input: &a.composer, surface: &a.composerSurface,
 								controls: a.centralControls(), hero: hero, widthHint: width,
 								inputLabel: "Draft", attachLabel: "Attach", sendLabel: "Send",
 								onSend: func(string) bool { return false }, onChooseAttach: func() {},
 							})
 						})
-						input = a.composer.Bounds(c)
+						input = a.composer.Bounds()
 					}, int(width)+60, 500)
 					tt.Advance(time.Second)
 					tt.Frame()

@@ -158,24 +158,28 @@ func (a *App) sessionDetailsLoadingPending(id string) bool {
 // sessionDetailsLoadingPlaceholder reports whether the pane must still hold
 // its resting layout this frame. It schedules the repaint that reveals the
 // loading state, so the decision stays in one place for every transcript.
-func (a *App) sessionDetailsLoadingPlaceholder(c *ui.Context, id string) bool {
+func (a *App) sessionDetailsLoadingPlaceholder(id string) bool {
+	c := ui.Current()
 	if !a.sessionDetailsLoadingPending(id) {
 		return false
 	}
 	since := a.sessionDetailsLoadingSince[id]
+	// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 	c.After(max(sessionDetailsRevealDelay-a.now().UTC().Sub(since), time.Millisecond))
 	return true
 }
 
 // sessionDetailsLoadingOpacity fades the revealed loading state in from the
 // same mark, and keeps repainting until it is opaque.
-func (a *App) sessionDetailsLoadingOpacity(c *ui.Context, id string) float32 {
+func (a *App) sessionDetailsLoadingOpacity(id string) float32 {
+	c := ui.Current()
 	since, marked := a.sessionDetailsLoadingSince[id]
 	if !marked {
 		return 1
 	}
-	opacity := activityRevealProgress(since.Add(sessionDetailsRevealDelay), a.now().UTC(), a.reduceMotion(c), sessionDetailsRevealFade, activityRowRevealEase)
+	opacity := activityRevealProgress(since.Add(sessionDetailsRevealDelay), a.now().UTC(), a.reduceMotion(), sessionDetailsRevealFade, activityRowRevealEase)
 	if opacity < 1 {
+		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 		c.After(activityMotionFrame)
 	}
 	return opacity

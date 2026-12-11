@@ -11,6 +11,7 @@ import (
 
 	"gcode/internal/contracts"
 	localize "gcode/internal/i18n/view"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -38,7 +39,7 @@ func TestResourceDraftParsingRejectsInvalidJSON(t *testing.T) {
 func TestSettingsFormsUseModalAndPreserveBackgroundList(t *testing.T) {
 	for _, test := range []struct {
 		section, add, field, edit, editTitle string
-		draw                                 func(*App, *ui.Context)
+		draw                                 func(*App)
 		fill                                 func(*App)
 	}{
 		{"Subagents", "Add subagent", "Subagent name", "Edit subagent Navigator", "Edit subagent", (*App).subagentSettings, func(app *App) {
@@ -61,9 +62,10 @@ func TestSettingsFormsUseModalAndPreserveBackgroundList(t *testing.T) {
 	} {
 		t.Run(test.section, func(t *testing.T) {
 			app, _ := runtimeSettingsTestApp(t)
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(app.palette.UI())
-				ui.Column(c).Fill().Padding(16).Gap(12).Children(func() { test.draw(app, c) })
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16), style.Gap(12)).Children(func() { test.draw(app) })
 			}, 1000, 1200)
 			click := func(label string) {
 				t.Helper()
@@ -128,21 +130,22 @@ func TestSettingsFormsUseModalAndPreserveBackgroundList(t *testing.T) {
 func TestUserSettingsResourceCRUDWithRealCore(t *testing.T) {
 	app, core := runtimeSettingsTestApp(t)
 	page := "Commands"
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		ui.Column(c).FillWidth().Padding(16).Gap(12).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Padding(16), style.Gap(12)).Children(func() {
 			switch page {
 			case "Commands":
-				app.commandSettings(c)
+				app.commandSettings()
 			case "Skills":
-				app.skillSettings(c)
+				app.skillSettings()
 			case "MCP servers":
-				app.mcpSettings(c)
+				app.mcpSettings()
 			case "Hooks":
-				app.hookSettings(c)
+				app.hookSettings()
 			}
 		})
-		app.settingsRemovalDialog(c)
+		app.settingsRemovalDialog()
 	}, 900, 1100)
 	click := func(label string) {
 		t.Helper()
@@ -291,7 +294,7 @@ func TestResourceSaveFailureRetainsCurrentDraft(t *testing.T) {
 	app.capabilityUI.mcp.Name = "invalid name"
 	app.capabilityUI.mcp.Command = "node"
 	app.capabilityUI.mcpEnv = `{"TOKEN":"retry-secret"}`
-	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(app.palette.UI()); app.mcpSettings(c) }, 900, 1100)
+	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.mcpSettings() }, 900, 1100)
 	if err := tt.Click("Save"); err != nil {
 		t.Fatal(err)
 	}
@@ -312,9 +315,10 @@ func TestMCPModalJSONValidationRetainsEditor(t *testing.T) {
 	app.editMCP(nil)
 	app.capabilityUI.mcp.Name = "json-editor"
 	app.capabilityUI.mcp.Command = "node"
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		ui.Column(c).Fill().Padding(16).Gap(12).Children(func() { app.mcpSettings(c) })
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16), style.Gap(12)).Children(func() { app.mcpSettings() })
 	}, 1000, 1000)
 	if err := tt.Click("Edit JSON"); err != nil {
 		t.Fatal(err)
@@ -346,7 +350,7 @@ func TestSubagentUserControlsPersist(t *testing.T) {
 	app, core := runtimeSettingsTestApp(t)
 	profile := app.state.Settings.Subagents[0]
 	app.editSubagent(&profile)
-	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(app.palette.UI()); app.subagentSettings(c) }, 1000, 1200)
+	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.subagentSettings() }, 1000, 1200)
 	for _, label := range []string{"Use project instructions", "All default tools", "Available tools Read"} {
 		if err := tt.Click(label); err != nil {
 			t.Fatal(err)
@@ -396,12 +400,13 @@ func TestSettingsEditorSaveFailureRetainsDraft(t *testing.T) {
 				app.runtimeUI.subagent.Description = "Retain failed settings"
 				app.runtimeUI.subagent.Prompt = "Do not lose this draft."
 			}
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(app.palette.UI())
 				if page == "Hooks" {
-					app.hookSettings(c)
+					app.hookSettings()
 				} else {
-					app.subagentSettings(c)
+					app.subagentSettings()
 				}
 			}, 1000, 1200)
 			if err := tt.Click("Save"); err != nil {
@@ -447,12 +452,13 @@ func TestUserResourceSettingsRenderBothLanguages(t *testing.T) {
 			app.section = "MCP servers"
 			app.state.UserResources.MCPServers = []contracts.MCPServer{{ID: "sample", Name: "localtools", Command: "node", Args: []string{"server.js"}, Transport: "stdio", Enabled: true, Test: contracts.MCPTestResult{State: "ready", Tools: []contracts.MCPToolSummary{{Name: "lookup"}}}}}
 			app.editMCP(&app.state.UserResources.MCPServers[0])
-			tt := ui.NewTester(func(c *ui.Context) {
-				localize.Set(c, language)
+			tt := ui.NewTester(func() {
+				c := ui.Current()
+				localize.Set(language)
 				c.SetTheme(app.palette.UI())
-				ui.Row(c).Fill().Children(func() {
-					ui.Column(c).Width(220).FillHeight().Children(func() { app.settingsNavigation(c) })
-					app.settingsView(c)
+				ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+					ui.Column().Style(style.Width(220), style.Height(style.Fill)).Children(func() { app.settingsNavigation() })
+					app.settingsView()
 				})
 			}, 1100, 940)
 			for _, label := range []string{"Model settings", "Subagents", "MCP servers", "Skills", "Commands", "Hooks"} {

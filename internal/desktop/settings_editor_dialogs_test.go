@@ -21,7 +21,7 @@ func TestEditorModalsDismissScrollAndKeepActionsVisible(t *testing.T) {
 				for _, page := range []struct {
 					name, title string
 					open        func(*App)
-					draw        func(*App, *ui.Context)
+					draw        func(*App)
 					isOpen      func(*App) bool
 				}{
 					{"automation", "New automation", func(a *App) { a.editAutomation(nil) }, (*App).automationPage, func(a *App) bool { return a.automationUI.Open }},
@@ -39,7 +39,7 @@ func TestEditorModalsDismissScrollAndKeepActionsVisible(t *testing.T) {
 						}
 						app.palette = design.Palette(theme, dark)
 						page.open(app)
-						tt := ui.NewTester(func(c *ui.Context) { localize.Set(c, language); c.SetTheme(app.palette.UI()); page.draw(app, c) }, size.w, size.h)
+						tt := ui.NewTester(func() { c := ui.Current(); localize.Set(language); c.SetTheme(app.palette.UI()); page.draw(app) }, size.w, size.h)
 						modal, ok := tt.AccessByRole(ui.RoleDialog, app.t(page.title))
 						if !ok {
 							t.Fatal("missing modal")
@@ -103,7 +103,7 @@ func TestEditorModalCannotDismissOrResubmitDuringSave(t *testing.T) {
 	app.capabilityUI.mcpEnv = `{"TOKEN":"retained-private-value"}`
 	frozen := contracts.Command{Kind: "resource.mcp.save", Resource: &contracts.ResourceInput{MCP: &app.capabilityUI.mcp}}
 	app.capabilityUI.editorPending = &frozen
-	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(app.palette.UI()); app.mcpSettings(c) }, 900, 600)
+	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.mcpSettings() }, 900, 600)
 	for _, label := range []string{"Save", "Cancel", "Close dialog"} {
 		node, ok := tt.AccessByRole(ui.RoleButton, label)
 		if !ok || !node.Disabled {
@@ -133,11 +133,12 @@ func TestEditorModalKeepsSaveErrorsVisibleAfterFormScroll(t *testing.T) {
 	app.state.Settings.Appearance.FontSize = 20
 	app.editCommand(nil)
 	app.capabilityUI.command.Content = "Keep this draft"
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme := app.palette.UI()
 		theme.FontSize = 20
 		c.SetTheme(theme)
-		app.commandSettings(c)
+		app.commandSettings()
 	}, 900, 600)
 	modal, ok := tt.AccessByRole(ui.RoleDialog, "Add command")
 	if !ok {

@@ -9,6 +9,7 @@ import (
 
 	"gcode/internal/contracts"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -139,10 +140,11 @@ func TestTabTooltipNestedCloseHasIndependent500msTask(t *testing.T) {
 func TestTabTooltipKeyboardModalityIsGlobalAndNoWarmStart(t *testing.T) {
 	s, _, snapshot := testWorkspace(t)
 	file := tabTooltipFile(t, s, snapshot)
-	tt := newTabTooltipTestWindow(s, func(c *ui.Context) {
+	tt := newTabTooltipTestWindow(s, func() {
+		c := ui.Current()
 		c.SetTheme(s.palette().UI())
 		c.DisableAnimations()
-		s.View(c)
+		s.View()
 	}, 640, 360)
 	if active, _ := tt.TextInputActive(); !active {
 		t.Fatal("production file editor did not receive initial focus")
@@ -294,11 +296,12 @@ func TestTabTooltipUnmountAndScopeDoNotReviveOldTasks(t *testing.T) {
 			s, _, snapshot := testWorkspace(t)
 			file := tabTooltipFile(t, s, snapshot)
 			mounted := true
-			tt := newTabTooltipTestWindow(s, func(c *ui.Context) {
+			tt := newTabTooltipTestWindow(s, func() {
+				c := ui.Current()
 				c.SetTheme(s.palette().UI())
-				ui.Column(c).Fill().Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 					if mounted {
-						s.TabStrip(c, false)
+						s.TabStrip(false)
 					}
 				})
 			}, 360, 80)
@@ -330,9 +333,10 @@ func TestTabTooltipRetainsCapturedBoundsAcrossOwnerMove(t *testing.T) {
 	s, _, snapshot := testWorkspace(t)
 	file := tabTooltipFile(t, s, snapshot)
 	top := float32(0)
-	tt := newTabTooltipTestWindow(s, func(c *ui.Context) {
+	tt := newTabTooltipTestWindow(s, func() {
+		c := ui.Current()
 		c.SetTheme(s.palette().UI())
-		ui.Box(c).Absolute().Top(top).Width(360).Height(38).Children(func() { s.TabStrip(c, false) })
+		ui.Box().Style(style.Position(style.Absolute), style.Top(top), style.Width(360), style.Height(38)).Children(func() { s.TabStrip(false) })
 	}, 400, 180)
 	chip, _ := tt.Find(file.Name)
 	x, y := chip.X+3, chip.Y+chip.H/2
@@ -357,11 +361,12 @@ func TestTabTooltipNaturalCardWidthDoesNotFollowWindowRoom(t *testing.T) {
 				file := tabTooltipFile(t, s, snapshot)
 				s.documents[file.ID].file.Path = strings.Repeat("long-component-path/", 4) + "actual-file.txt"
 				var committed ui.Rect
-				tt := newTabTooltipTestWindow(s, func(c *ui.Context) {
+				tt := newTabTooltipTestWindow(s, func() {
+					c := ui.Current()
 					c.SetTheme(s.palette().UI())
-					ui.Column(c).Fill().Children(func() { s.TabStrip(c, false) })
+					ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(false) })
 					if index := s.tabTooltip.shown; index >= 0 {
-						committed = s.tabTooltip.owners[index].card.Bounds(c)
+						committed = s.tabTooltip.owners[index].card.Bounds()
 					}
 				}, width, 120)
 				tt.SetScale(scale)
@@ -401,11 +406,12 @@ func TestTabTooltipActualNaturalSizeFlipsAtWindowEdges(t *testing.T) {
 			}
 			s.documents[file.ID].file.Path = strings.Repeat("long-component-path/", 4) + "actual-file.txt"
 			var committed ui.Rect
-			tt := newTabTooltipTestWindow(s, func(c *ui.Context) {
+			tt := newTabTooltipTestWindow(s, func() {
+				c := ui.Current()
 				c.SetTheme(s.palette().UI())
-				ui.Box(c).Absolute().Left(400).Top(510).Width(400).Height(38).Children(func() { s.TabStrip(c, false) })
+				ui.Box().Style(style.Position(style.Absolute), style.Left(400), style.Top(510), style.Width(400), style.Height(38)).Children(func() { s.TabStrip(false) })
 				if index := s.tabTooltip.shown; index >= 0 {
-					committed = s.tabTooltip.owners[index].card.Bounds(c)
+					committed = s.tabTooltip.owners[index].card.Bounds()
 				}
 			}, 840, 560)
 			tt.SetScale(scale)
@@ -435,12 +441,13 @@ func TestTabTooltipCardColorsAndScalableTypography(t *testing.T) {
 				s.Update(snapshot)
 				file := tabTooltipFile(t, s, snapshot)
 				fontSize := float32(13)
-				tt := newTabTooltipTestWindow(s, func(c *ui.Context) {
+				tt := newTabTooltipTestWindow(s, func() {
+					c := ui.Current()
 					theme := s.palette().UI()
 					theme.FontSize = fontSize
 					c.SetTheme(theme)
-					c.Root().Background(ui.RGB(70, 80, 90))
-					ui.Column(c).Fill().Children(func() { s.TabStrip(c, false) })
+					c.Root().Style(style.Background(style.RGB(70, 80, 90)))
+					ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(false) })
 				}, 400, 120)
 				tt.SetScale(scale)
 				chip, _ := tt.Find(file.Name)
@@ -575,11 +582,12 @@ func TestTabTooltipBlurRetainsSlotUntilUpOrUnheldMove(t *testing.T) {
 		t.Run(fmt.Sprintf("other-press%t", secondPress), func(t *testing.T) {
 			s, _, snapshot := testWorkspace(t)
 			file := tabTooltipFile(t, s, snapshot)
-			tt := newTabTooltipTestWindow(s, func(c *ui.Context) {
+			tt := newTabTooltipTestWindow(s, func() {
+				c := ui.Current()
 				c.SetTheme(s.palette().UI())
-				ui.Column(c).Fill().Children(func() {
-					s.TabStrip(c, false)
-					ui.ButtonBase(c.Key("other-press-owner")).Label("Other press owner").Size(120, 24)
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+					s.TabStrip(false)
+					ui.ButtonBase().Key("other-press-owner").Label("Other press owner").Style(style.Width(120), style.Height(24))
 				})
 			}, 360, 100)
 			chip, _ := tt.Find(file.Name)
@@ -670,6 +678,7 @@ func TestTabTooltipMoveUsesActualButtonWhenKnown(t *testing.T) {
 		{"unknown-no-primary-history", false, 0, false, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 			activity := ui.InputActivitySnapshot{MoveButtonKnown: test.known, MoveButton: test.button, PrimaryDown: test.history}
 			if got := tabTooltipMoveHasPrimary(activity); got != test.primary {
 				t.Fatalf("move's primary fact=%t want%t, snapshot%+v", got, test.primary, activity)
@@ -737,15 +746,18 @@ func TestTabTooltipDoesNotReplaceAncestorInputHandler(t *testing.T) {
 	s, _, snapshot := testWorkspace(t)
 	file := tabTooltipFile(t, s, snapshot)
 	moves := 0
-	tt := newTabTooltipTestWindow(s, func(c *ui.Context) {
+	tt := newTabTooltipTestWindow(s, func() {
+		c := ui.Current()
 		c.SetTheme(s.palette().UI())
+		// TODO(mygo 1.0): HandleInput is gone: use OnPointer, OnPointerMove, OnKey, OnScroll and OnTouch
 		c.Root().HandleInput(func(event ui.InputEvent) bool {
+			// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 			if event.Kind == ui.InputPointerMove {
 				moves++
 			}
 			return false
 		})
-		ui.Column(c).Fill().Children(func() { s.TabStrip(c, false) })
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(false) })
 	}, 360, 80)
 	chip, _ := tt.Find(file.Name)
 	x, y := chip.X+3, chip.Y+chip.H/2

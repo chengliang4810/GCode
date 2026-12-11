@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"gcode/internal/contracts"
@@ -14,14 +15,14 @@ func TestSubagentTooltipOnlyWhenTitleIsTruncated(t *testing.T) {
 	for _, theme := range []string{"dark", "light"} {
 		t.Run(theme, func(t *testing.T) {
 			a := testApp(t, "default")
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
 				viewTheme := ui.LightTheme()
 				if theme == "dark" {
 					viewTheme = ui.DarkTheme()
 				}
-				ui.Themed(c, viewTheme).Children(func() {
-					ui.Column(c).Padding(40, 12).Children(func() {
-						a.transcriptSubagent(c, contracts.Subagent{Name: "Worker", Task: task})
+				ui.Themed(viewTheme).Children(func() {
+					ui.Column().Style(s.Padding(40, 12)).Children(func() {
+						a.transcriptSubagent(contracts.Subagent{Name: "Worker", Task: task})
 					})
 				})
 			}, 600, 200)

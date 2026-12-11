@@ -43,9 +43,10 @@ func directoryApp(t *testing.T) *App {
 }
 
 func directoryTester(app *App) *ui.Tester {
-	return ui.NewTester(func(c *ui.Context) {
+	return ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		app.workflowRunDirectoryView(c, "chat-0")
+		app.workflowRunDirectoryView("chat-0")
 	}, 900, 700)
 }
 
@@ -92,9 +93,10 @@ func TestWorkflowRunDirectoryOpensOneRun(t *testing.T) {
 // 从运行详情能回到这条对话的运行目录。
 func TestWorkflowRunPaneOpensTheDirectory(t *testing.T) {
 	app := directoryApp(t)
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		app.workflowRunView(c, "run-done")
+		app.workflowRunView("run-done")
 	}, 900, 900)
 	tt.Frame()
 	if err := tt.Click("All runs in this conversation"); err != nil {
@@ -109,9 +111,10 @@ func TestWorkflowRunPaneOpensTheDirectory(t *testing.T) {
 func TestWorkflowRunDirectorySaysWhenNothingRan(t *testing.T) {
 	app := testApp(t, "default")
 	app.palette = design.Palette("gcode-dark", true)
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		app.workflowRunDirectoryView(c, "chat-0")
+		app.workflowRunDirectoryView("chat-0")
 	}, 900, 500)
 	tt.Frame()
 	if !tt.HasText("This conversation has not run a workflow") {

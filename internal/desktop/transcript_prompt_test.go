@@ -12,6 +12,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
@@ -22,10 +23,11 @@ func TestTranscriptSessionLinkNavigatesToReferencedSession(t *testing.T) {
 	source, target := a.state.Sessions[0].ID, a.state.Sessions[1].ID
 	a.selectSession(source)
 	ref := contracts.PromptReference{Kind: "session", ID: target, Label: "Linked chat"}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.palette.UI())
-		a.prepareTranscriptMarkdown(c)
-		markdown.View(c, ref.Markdown(), a.transcriptOptions(c, source, true))
+		a.prepareTranscriptMarkdown()
+		markdown.View(ref.Markdown(), a.transcriptOptions(source, true))
 	}, 500, 180)
 	bounds, ok := tt.Find("Linked chat\n")
 	if !ok {
@@ -78,13 +80,15 @@ func TestPromptReferenceIconAlignsWithLabelInk(t *testing.T) {
 				t.Run(fmt.Sprintf("dark=%t/size=%.0f/%s", dark, size, ref.Kind), func(t *testing.T) {
 					a := testApp(t, "default")
 					a.palette = design.Palette("gcode", dark)
-					tt := ui.NewTester(func(c *ui.Context) {
+					tt := ui.NewTester(func() {
+						c := ui.Current()
 						theme := a.palette.UI()
 						theme.FontSize = size
 						c.SetTheme(theme)
-						c.Root().Background(a.palette.Background)
-						a.prepareTranscriptMarkdown(c)
-						ui.Column(c).Padding(24).Children(func() { markdown.View(c, ref.Markdown(), &a.userMD) })
+						// TODO(mygo 1.0): .Background(a.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						c.Root().Style(s.Background(a.palette.Background))
+						a.prepareTranscriptMarkdown()
+						ui.Column().Style(s.Padding(24)).Children(func() { markdown.View(ref.Markdown(), &a.userMD) })
 					}, 400, 120)
 					row, ok := tt.Find(ref.Label + "\n")
 					if !ok {
@@ -140,9 +144,9 @@ func TestPromptMarkdownPreservesEscapedNamesAndSurroundingText(t *testing.T) {
 	name := "[文档]\\ *name* & <正文>"
 	raw := (contracts.PromptReference{Kind: "skill", ID: "docs", Label: name}).Markdown()
 	source := "**重点** " + raw + " [外链](https://example.invalid)\n\n```text\n" + raw + "\n```"
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.prepareTranscriptMarkdown(c)
-		markdown.View(c, source, &a.userMD)
+	tt := ui.NewTester(func() {
+		a.prepareTranscriptMarkdown()
+		markdown.View(source, &a.userMD)
 	}, 600, 400)
 	for _, text := range []string{"重点", name, "外链", raw} {
 		if !tt.HasText(text) {
@@ -172,13 +176,15 @@ func TestPromptMarkdownDrawObjectsPaintNonInteractiveReferenceIcons(t *testing.T
 			if reference.Kind == "command" {
 				label = "Goal mode"
 			}
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(a.palette.UI())
-				c.Root().Background(a.palette.Background)
-				a.prepareTranscriptMarkdown(c)
-				ui.Column(c).Padding(24).Children(func() {
-					markdown.View(c, source, &a.userMD)
-					ui.Button(c, "After reference")
+				// TODO(mygo 1.0): .Background(a.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				c.Root().Style(s.Background(a.palette.Background))
+				a.prepareTranscriptMarkdown()
+				ui.Column().Style(s.Padding(24)).Children(func() {
+					markdown.View(source, &a.userMD)
+					ui.Button("After reference")
 				})
 			}, 600, 180)
 			r, ok := tt.Find(label + "\n")
@@ -203,7 +209,7 @@ func TestPromptMarkdownDrawObjectsPaintNonInteractiveReferenceIcons(t *testing.T
 				t.Fatalf("reference icon before %q did not paint pixels", reference.Label)
 			}
 			tt.Move(r.X+r.W/2, r.Y+r.H/2)
-			if tt.Cursor() == ui.CursorPointer {
+			if tt.Cursor() == s.CursorPointer {
 				t.Fatalf("reference %q became a pointer link", reference.Label)
 			}
 			tt.ClickAt(r.X+5, r.Y+r.H/2)

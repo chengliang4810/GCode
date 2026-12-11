@@ -17,7 +17,7 @@ func TestWorkflowArtifactPaneRendersMarkdown(t *testing.T) {
 		Content: "# Overview\n\n| Topic | Status |\n| --- | --- |\n| Review | Ready |",
 	}}
 	key := run.ID + "/" + run.Artifacts[0].Name
-	tt := ui.NewTester(func(c *ui.Context) { a.workflowArtifactView(c, key) }, 640, 480)
+	tt := ui.NewTester(func() { a.workflowArtifactView(key) }, 640, 480)
 	tt.Frame()
 	for _, label := range []string{"Report", "Overview", "Topic", "Ready"} {
 		if _, ok := tt.Find(label); !ok {
@@ -53,7 +53,7 @@ func TestWorkflowArtifactPaneFollowsTheRecordedType(t *testing.T) {
 	}
 	for _, artifact := range run.Artifacts {
 		key := run.ID + "/" + artifact.Name
-		tt := ui.NewTester(func(c *ui.Context) { a.workflowArtifactView(c, key) }, 640, 480)
+		tt := ui.NewTester(func() { a.workflowArtifactView(key) }, 640, 480)
 		tt.Frame()
 		switch artifact.ID {
 		case "log":

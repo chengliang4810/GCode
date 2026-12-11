@@ -10,6 +10,7 @@ import (
 	"gcode/internal/i18n"
 	localize "gcode/internal/i18n/view"
 	"gcode/internal/model"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -92,8 +93,8 @@ func TestConversationMetricsUnknownAndZero(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var got string
 			a := &App{}
-			ui.NewTester(func(c *ui.Context) {
-				got = a.metricTokens(c, tc.totals.Input+tc.totals.Output, tc.totals.Requests == 0 || tc.totals.UnknownUsage > 0 || tc.totals.Unrecorded)
+			ui.NewTester(func() {
+				got = a.metricTokens(tc.totals.Input+tc.totals.Output, tc.totals.Requests == 0 || tc.totals.UnknownUsage > 0 || tc.totals.Unrecorded)
 			}, 1, 1)
 			if got != tc.want {
 				t.Fatalf("reading=%q want %q", got, tc.want)
@@ -145,8 +146,8 @@ func TestConversationMetricsVisibilityFollowsUsefulData(t *testing.T) {
 			a.state.ModelRequests = nil
 			a.state.Runs = nil
 			sessionID := "metrics"
-			tt := ui.NewTester(func(c *ui.Context) {
-				ui.Row(c).FillWidth().Children(func() { publishMetricsFixture(a); a.conversationMetricsView(c, sessionID) })
+			tt := ui.NewTester(func() {
+				ui.Row().Style(s.Width(s.Fill)).Children(func() { publishMetricsFixture(a); a.conversationMetricsView(sessionID) })
 			}, 720, 80)
 			if len(tt.Texts()) != 0 {
 				t.Fatalf("empty conversation exposed metrics: %v", tt.Texts())
@@ -229,11 +230,12 @@ func TestConversationMetricsElapsedSecondsAndStableDigits(t *testing.T) {
 					a.state.Settings.General.Language = language
 					a.palette = design.Palette("gcode-dark", dark)
 					stats := conversationMetrics{turns: 2, wallKnown: true, totals: contracts.ModelRequestTotals{Requests: 47, Input: 100}}
-					tt := ui.NewTester(func(c *ui.Context) {
-						localize.Set(c, language)
+					tt := ui.NewTester(func() {
+						c := ui.Current()
+						localize.Set(language)
 						c.SetTheme(a.palette.UI())
-						ui.Row(c).FillWidth().Justify(ui.End).Children(func() {
-							a.metricsGroup(c, "elapsed", stats, reply)
+						ui.Row().Style(s.Width(s.Fill), s.Justify(s.End)).Children(func() {
+							a.metricsGroup("elapsed", stats, reply)
 						})
 					}, 900, 100)
 					tt.SetLocale(i18n.Native(language))
@@ -288,14 +290,15 @@ func TestConversationMetricsFooterThemesAndNarrowWidth(t *testing.T) {
 		for _, width := range []int{320, 720} {
 			var dateLabel string
 			showReply := true
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(a.palette.UI())
-				dateLabel = date(c, message.CreatedAt.Local(), "Jan 2, 3:04 PM")
-				ui.Column(c).Fill().Children(func() {
+				dateLabel = date(message.CreatedAt.Local(), "Jan 2, 3:04 PM")
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 					if showReply {
-						a.transcriptFooter(c, message, true)
+						a.transcriptFooter(message, true)
 					}
-					a.conversationMetricsView(c, "metrics")
+					a.conversationMetricsView("metrics")
 				})
 			}, width, 700)
 			tt.Advance(time.Second)
@@ -369,9 +372,10 @@ func TestConversationMetricsMultiModelPanelUpdatesAndMissingTiming(t *testing.T)
 	turnStarted, turnFinished := a.now().Add(-4*time.Second), a.now()
 	a.state.Runs = []contracts.Run{{ID: "turn", SessionID: "metrics", StartedAt: turnStarted, FinishedAt: &turnFinished, DurationMS: 4000}}
 	message := contracts.Message{ID: "reply", SessionID: "metrics", TurnID: "turn"}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.palette.UI())
-		ui.Column(c).Fill().Children(func() { publishMetricsFixture(a); a.replyMetricsView(c, message) })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { publishMetricsFixture(a); a.replyMetricsView(message) })
 	}, 700, 700)
 	if err := tt.Click("Turn usage: Usage 360 Token"); err != nil {
 		t.Fatal(err)
@@ -415,9 +419,10 @@ func TestSubagentFooterWrapAndStop(t *testing.T) {
 		recorder := &sideRecordingService{Service: a.service, stopOnly: true}
 		a.service = recorder
 		for _, width := range []int{720, int(design.RightMin)} {
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(a.palette.UI())
-				a.subagentTranscriptFooter(c, child)
+				a.subagentTranscriptFooter(child)
 			}, width, 240)
 			modelLabel := child.ModelID + " " + a.t(child.ReasoningLevel)
 			model, modelOK := tt.Find(modelLabel)

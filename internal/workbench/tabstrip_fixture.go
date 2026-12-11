@@ -16,6 +16,7 @@ import (
 	"gcode/internal/design"
 	"gcode/internal/mock"
 	"github.com/egoist/mygo"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -136,6 +137,7 @@ func (s TabStripFixtureState) Ready() bool {
 		s.ScrollApplied && s.GeometryStable && s.StableFrames >= 2 && s.LayoutError == "" && s.Geometry.Ready(s.Scene.Count)
 }
 
+// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 // TabStripFixture mounts the actual State.TabStrip. Only scaffolding and typed
 // fixture data live here; there is no alternate chip, icon or fade renderer.
 type TabStripFixture struct {
@@ -162,6 +164,7 @@ type TabStripFixture struct {
 	edgeTooltip   *TabStripFixtureTooltipEvidence
 }
 
+// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 type tabStripObserver struct {
 	handles    map[string]*ui.Handle
 	hovered    *bool
@@ -169,13 +172,16 @@ type tabStripObserver struct {
 }
 
 func (o tabStripObserver) bind(kind, id string, element ui.Element) {
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if o.hovered != nil && element.Hovered() {
 		*o.hovered = true
 	}
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if kind == "chip" && o.hoveredTab != nil && element.Hovered() {
 		*o.hoveredTab = id
 	}
 	if handle := o.handles[kind+":"+id]; handle != nil {
+		// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
 		element.Bind(handle)
 	}
 }
@@ -215,7 +221,7 @@ func (f *TabStripFixture) SetScene(scene TabStripFixtureScene) error {
 	s.SwitchSession("parent")
 	// A side renderer enables the production session-tab path. No transcript
 	// is mounted because this fixture intentionally renders only TabStrip.
-	s.RenderSession = func(*ui.Context, string) {}
+	s.RenderSession = func(string) {}
 	s.OnToggleExpand = func() {}
 	for _, session := range snapshot.Sessions {
 		if session.ParentSessionID == "parent" {
@@ -233,6 +239,7 @@ func (f *TabStripFixture) SetScene(scene TabStripFixtureScene) error {
 		s.documents["file-01"].editor.Buffer.Set("unsaved fixture edit\n")
 	}
 	f.workspace, f.scene = s, scene
+	// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 	f.host, f.plus, f.expand = ui.Handle{}, ui.Handle{}, ui.Handle{}
 	f.chips = make([]ui.Handle, scene.Count)
 	s.tabObserver.handles = map[string]*ui.Handle{"plus:": &f.plus, "expand:": &f.expand}
@@ -300,12 +307,13 @@ func (f *TabStripFixture) State() TabStripFixtureState {
 	return s
 }
 
-func (f *TabStripFixture) View(c *ui.Context) {
+func (f *TabStripFixture) View() {
+	c := ui.Current()
 	s := f.workspace
 	f.buildPasses++
 	observed := f.built
 	observed.PositiveX, observed.MaxX = s.tabScroll.X, s.tabScroll.MaxX
-	observed.Geometry = f.geometry(c)
+	observed.Geometry = f.geometry()
 	valid := observed.ScrollApplied && observed.Geometry.Ready(f.scene.Count)
 	distinct := !c.Now().Equal(f.lastSampleAt)
 	if distinct {
@@ -328,10 +336,17 @@ func (f *TabStripFixture) View(c *ui.Context) {
 	}
 	p := s.palette()
 	c.SetTheme(p.UI())
+	// TODO(mygo 1.0): c.SetMotionPreferences is not in 1.0's *ui.Context
+	// TODO(mygo 1.0): ui.MotionPreferences is not in 1.0: see docs/ui/migration.md
+	// TODO(mygo 1.0): ui.MotionReduced is not in 1.0: see docs/ui/migration.md
 	c.SetMotionPreferences(&ui.MotionPreferences{Motion: ui.MotionReduced})
 	c.DisableAnimations()
-	c.Root().Background(p.Shell).Font("Geist").FontSize(14).FontWeight(400).TextColor(p.Text)
+	// TODO(mygo 1.0): .Background(p.Shell) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .TextColor(p.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	c.Root().Style(mygostyle.Background(p.Shell), mygostyle.Font("Geist"), mygostyle.FontSize(14), mygostyle.FontWeight(400), mygostyle.TextColor(p.Text))
+	// TODO(mygo 1.0): HandleInput is gone: use OnPointer, OnPointerMove, OnKey, OnScroll and OnTouch
 	c.Root().HandleInput(func(event ui.InputEvent) bool {
+		// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 		if event.Kind == ui.InputPointerMove {
 			f.pointer.MoveSeen, f.pointer.LastMoveX, f.pointer.LastMoveY = true, event.X, event.Y
 			f.pointer.MoveCount++
@@ -340,19 +355,24 @@ func (f *TabStripFixture) View(c *ui.Context) {
 		}
 		return false
 	})
-	design.ApplyReferenceTypography(c)
+	design.ApplyReferenceTypography()
 	f.hovered = false
 	f.hoveredTab = ""
 	hostX, hostY := tabStripFixtureHostOrigin(f.styleCase)
-	ui.Box(c).Label("Fixture host").Bind(&f.host).Absolute().Left(hostX).Top(hostY).Width(float32(f.scene.HostWidth)).Height(38).Children(func() {
-		s.TabStrip(c, false)
+	// TODO(mygo 1.0): .Left(hostX) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Top(hostY) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Width(float32(f.scene.HostWidth)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
+	ui.Box().Label("Fixture host").Bind(&f.host).Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Left(hostX), mygostyle.Top(hostY), mygostyle.Width(float32(f.scene.HostWidth)), mygostyle.Height(38)).Children(func() {
+		s.TabStrip(false)
 	})
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	width, height := c.Size()
 	next := TabStripFixtureState{
 		Scene: f.scene, LogicalWidth: width, LogicalHeight: height, ParentSessionID: s.scopeID,
 		ScrollApplied: f.scrollApplied, NativeWindow: f.window != nil,
 		Surface: "opaque", MotionPreference: "reduced", FontFamily: "Geist", RootFontSize: 14,
-		EffectiveChipSize: design.TextSize(c, design.TextBase),
+		EffectiveChipSize: design.TextSize(design.TextBase),
 	}
 	if len(s.tabs) > 0 {
 		active := s.active
@@ -367,7 +387,7 @@ func (f *TabStripFixture) View(c *ui.Context) {
 	if f.styleCase != "" {
 		next.StyleCase = f.styleCase
 		next.StyleEvidence = &TabStripStyleEvidence{HoveredTabID: f.hoveredTab, DirtyFileIDs: []string{}}
-		next.StyleEvidence.Edge = f.edgeEvidence(c)
+		next.StyleEvidence.Edge = f.edgeEvidence()
 		for _, tab := range s.tabs {
 			if document := s.documents[tab.id]; document != nil && document.editor.Buffer.Modified() {
 				next.StyleEvidence.DirtyFileIDs = append(next.StyleEvidence.DirtyFileIDs, tab.id)
@@ -380,6 +400,7 @@ func (f *TabStripFixture) View(c *ui.Context) {
 		if distinct {
 			f.settlePasses++
 		}
+		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 		c.After(time.Millisecond)
 	} else if needsSettle {
 		f.rendered.LayoutError = "fixture did not reach two stable completed geometry frames"
@@ -402,21 +423,21 @@ func tabStripFixtureStabilitySnapshot(s TabStripFixtureState) TabStripFixtureSta
 	return s
 }
 
-func (f *TabStripFixture) geometry(c *ui.Context) TabStripFixtureGeometry {
+func (f *TabStripFixture) geometry() TabStripFixtureGeometry {
 	g := TabStripFixtureGeometry{
-		Host:           tabStripFixtureBounds(f.host.Bounds(c)),
-		ScrollViewport: tabStripFixtureBounds(f.workspace.tabScroll.Bounds(c)),
-		Expand:         tabStripFixtureBounds(f.expand.Bounds(c)),
+		Host:           tabStripFixtureBounds(f.host.Bounds()),
+		ScrollViewport: tabStripFixtureBounds(f.workspace.tabScroll.Bounds()),
+		Expand:         tabStripFixtureBounds(f.expand.Bounds()),
 		Chips:          make([]TabStripFixtureChip, 0, len(f.chips)),
 	}
 	if len(f.chips) > 0 {
-		plus := tabStripFixtureBounds(f.plus.Bounds(c))
+		plus := tabStripFixtureBounds(f.plus.Bounds())
 		g.Plus = &plus
 	}
 	for _, tab := range f.workspace.tabs {
 		var bounds TabStripFixtureBounds
 		if handle := f.workspace.tabObserver.handles["chip:"+tab.id]; handle != nil {
-			bounds = tabStripFixtureBounds(handle.Bounds(c))
+			bounds = tabStripFixtureBounds(handle.Bounds())
 		}
 		idle := false
 		icon := tabIcon(tab.kind)

@@ -7,6 +7,7 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/workflow"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -34,10 +35,11 @@ func TestWorkflowRunCardOffersSaveOnAFinishedRun(t *testing.T) {
 	app.palette = design.Palette("gcode-dark", true)
 	run := completedRun(`{"phases":[]}`)
 	app.state.WorkflowRuns = []contracts.WorkflowRun{run}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		ui.Column(c).Fill().Gap(8).Children(func() {
-			app.workflowRunCard(c, run, 720)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(8)).Children(func() {
+			app.workflowRunCard(run, 720)
 		})
 	}, 900, 600)
 	tt.Frame()
@@ -60,10 +62,11 @@ func TestWorkflowRunCardOffersRunAgainOnceSaved(t *testing.T) {
 		ID: "definition-1", Name: "review", Scope: workflow.SavedScopeProject, ProjectID: "project-1",
 		Script: run.Script,
 	}}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		ui.Column(c).Fill().Gap(8).Children(func() {
-			app.workflowRunCard(c, run, 720)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(8)).Children(func() {
+			app.workflowRunCard(run, 720)
 		})
 	}, 900, 600)
 	tt.Frame()
@@ -86,9 +89,10 @@ func TestWorkflowSavedRunSaysTheSameOnBothFaces(t *testing.T) {
 		ID: "definition-1", Name: "review", Scope: workflow.SavedScopeProject, ProjectID: "project-1",
 		Script: run.Script,
 	}}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		app.workflowRunView(c, run.ID)
+		app.workflowRunView(run.ID)
 	}, 900, 800)
 	tt.Frame()
 	if !tt.HasText("Run again") || tt.HasText("Save workflow") {
@@ -105,10 +109,11 @@ func TestWorkflowRunCardOffersResumeOnAResumableRun(t *testing.T) {
 	run.StopReason = contracts.WorkflowStopUser
 	run.Resumable = true
 	app.state.WorkflowRuns = []contracts.WorkflowRun{run}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		ui.Column(c).Fill().Gap(8).Children(func() {
-			app.workflowRunCard(c, run, 720)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(8)).Children(func() {
+			app.workflowRunCard(run, 720)
 		})
 	}, 900, 600)
 	tt.Frame()
@@ -126,10 +131,11 @@ func TestWorkflowRunCardHidesResumeWhenSuperseded(t *testing.T) {
 	run.StopReason = contracts.WorkflowStopSuperseded
 	run.Resumable = true
 	app.state.WorkflowRuns = []contracts.WorkflowRun{run}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		ui.Column(c).Fill().Gap(8).Children(func() {
-			app.workflowRunCard(c, run, 720)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(8)).Children(func() {
+			app.workflowRunCard(run, 720)
 		})
 	}, 900, 600)
 	tt.Frame()
@@ -145,9 +151,10 @@ func TestWorkflowSaveSheetPrefillsFromTheRun(t *testing.T) {
 	run := completedRun(`{"phases":[]}`)
 	app.state.WorkflowRuns = []contracts.WorkflowRun{run}
 	app.openWorkflowSave(run.ID)
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		app.workflowSaveDialog(c)
+		app.workflowSaveDialog()
 	}, 900, 700)
 	tt.Frame()
 	for _, text := range []string{"Save workflow", "Name", "Scope", "Description", "This project", "This machine", ".gcode/workflows/review.json"} {
@@ -192,10 +199,11 @@ func TestWorkflowSaveRefusesARunWithoutAScript(t *testing.T) {
 	app := workflowCardApp(t)
 	run := completedRun("")
 	app.state.WorkflowRuns = []contracts.WorkflowRun{run}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
 		app.openWorkflowSave(run.ID)
-		app.workflowSaveDialog(c)
+		app.workflowSaveDialog()
 	}, 900, 700)
 	tt.Frame()
 	if !tt.HasText("This run did not record a script, so there is nothing to save.") {

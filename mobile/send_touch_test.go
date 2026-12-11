@@ -3,17 +3,21 @@ package main
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func TestComposerSendTouchKeepsKeyboardFocusThroughRelease(t *testing.T) {
 	var draft string
 	var sent []string
-	tt := ui.NewTester(func(c *ui.Context) {
-		k := phoneTokens(c.Theme())
-		ui.Row(c).FillWidth().Children(func() {
-			ui.TextAreaBase(c.Key("draft"), &draft).Grow(1).Label("Message")
-			composerAction(c.Key("send"), k, "Send", "arrow-up", composerActionOptions{
+	tt := ui.NewTester(func() {
+		// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+		k := phoneTokens()
+		ui.Row().Style(s.Width(s.Fill)).Children(func() {
+			// TODO(mygo 1.0): ui.TextAreaBase takes a signal in 1.0, not a pointer: keep draft in a *ui.Signal and pass it
+			ui.TextAreaBase(&draft).Key("draft").Style(s.Grow(1)).Label("Message")
+			// TODO(mygo 1.0): composerAction no longer takes a context: give the key to the element it makes with .Key
+			composerAction(k, "Send", "arrow-up", composerActionOptions{
 				circle: true,
 				action: func() { sent = append(sent, draft) },
 			})

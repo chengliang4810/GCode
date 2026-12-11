@@ -49,7 +49,7 @@ func TestBackgroundAdjustmentAppliesDraftAndCancelPreservesSavedCrop(t *testing.
 	app.apply(snapshot)
 	app.section = "Appearance"
 	app.palette = design.Palette("gcode-dark", true)
-	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(app.palette.UI()); app.settingsView(c) }, 900, 1800)
+	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.settingsView() }, 900, 1800)
 	if tt.HasText("Image path") || tt.HasText("Background image path") || !tt.HasText("Replace image") {
 		t.Fatal("background choice flow differs from source")
 	}
@@ -124,7 +124,7 @@ func TestBackgroundAdjustmentCannotApplyToReplacementImage(t *testing.T) {
 	app.apply(snapshot)
 	app.section = "Appearance"
 	app.palette = design.Palette("gcode-dark", true)
-	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(app.palette.UI()); app.settingsView(c) }, 900, 1800)
+	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.settingsView() }, 900, 1800)
 	if err = tt.Click("Adjust background"); err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +166,7 @@ func TestBackgroundAdjustmentFitsMinimumWindow(t *testing.T) {
 	app.apply(snapshot)
 	app.section = "Appearance"
 	app.palette = design.Palette("gcode-dark", true)
-	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(app.palette.UI()); app.settingsView(c) }, 900, 600)
+	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.settingsView() }, 900, 600)
 	tt.Scroll(700, 400, 0, 500)
 	tt.Frame()
 	if err = tt.Click("Adjust background"); err != nil {
@@ -211,7 +211,7 @@ func TestBackgroundViewsDoNotStartResourceWork(t *testing.T) {
 	if preparedReads != 1 || app.background.Bitmap == nil {
 		t.Fatal("controller did not prepare background before view")
 	}
-	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(app.palette.UI()); app.settingsView(c) }, 900, 900)
+	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.settingsView() }, 900, 900)
 	for range 10 {
 		tt.Frame()
 	}

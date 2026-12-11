@@ -36,12 +36,14 @@ func Fragment(dst vec4, pos vec2) vec4 {
 // paintConversationBackground draws the blank canvas's artwork at fade, the
 // dock handoff's dissolve. The composer cutout follows the pill's painted
 // position, so the mask travels with it.
-func (a *App) paintConversationBackground(c *ui.Context, root ui.Element, fade float32) {
+func (a *App) paintConversationBackground(root ui.Element, fade float32) {
+	c := ui.Current()
 	if a.background.Bitmap == nil || fade <= .001 {
 		return
 	}
 	bitmap := a.background.Bitmap
 	adjustment := adjustmentFromContract(a.state.Settings.Appearance.BackgroundAdjustment)
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	viewportWidth, viewportHeight := c.Size()
 	heroWidth := viewportWidth
 	if a.fit.Sidebar {
@@ -56,7 +58,7 @@ func (a *App) paintConversationBackground(c *ui.Context, root ui.Element, fade f
 		opacity *= .84
 	}
 	root.Draw(func(p *ui.Painter, bounds ui.Rect) {
-		composer := a.composerSurface.Bounds(c)
+		composer := a.composerSurface.Bounds()
 		if composer.W <= 0 || composer.H <= 0 {
 			return
 		}

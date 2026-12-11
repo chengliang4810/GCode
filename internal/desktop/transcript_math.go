@@ -11,6 +11,7 @@ import (
 	"gcode/internal/design"
 	"gcode/internal/linkui"
 	"gcode/internal/mathrender"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
@@ -23,6 +24,8 @@ type mathViewResult struct {
 	width, height float32
 	err           error
 }
+
+// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 type mathViewEntry struct {
 	result  mathViewResult
 	ready   bool
@@ -90,6 +93,7 @@ func (cache *mathViewCache) evict() {
 	}
 }
 
+// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 func (cache *mathViewCache) lookup(key mathViewKey, services ui.Services) mathViewResult {
 	cache.mu.Lock()
 	cache.clock++
@@ -137,7 +141,8 @@ func (cache *mathViewCache) complete(key mathViewKey, result mathViewResult, siz
 	}
 }
 
-func (a *App) mathFormula(c *ui.Context, source string) mathViewResult {
+func (a *App) mathFormula(source string) mathViewResult {
+	c := ui.Current()
 	if a.math.cache == nil {
 		a.math.cache = newMathViewCache(a.ctx, a.win != nil)
 	}
@@ -145,9 +150,11 @@ func (a *App) mathFormula(c *ui.Context, source string) mathViewResult {
 	if family == "" {
 		family = "Fira Math"
 	}
+	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 	result := a.math.cache.lookup(mathViewKey{source: source, family: family}, c.Services())
 	// MyGo's SVG atlas declines images above 4096 device pixels. Preserve the
 	// source for oversized expressions instead of reserving an invisible image.
+	// TODO(mygo 1.0): c.DeviceScale is not in 1.0's *ui.Context
 	scale := a.mathScale() * max(1, c.DeviceScale())
 	if result.svg != nil && (result.width*scale >= 4094 || result.height*scale >= 4094) {
 		return mathViewResult{err: errors.New("formula exceeds native image size; showing TeX source")}
@@ -167,22 +174,26 @@ func (a *App) mathScale() float32 {
 	return fontSize * scale / 20
 }
 
-func (a *App) mathView(c *ui.Context, source string) {
-	result := a.mathFormula(c, source)
+func (a *App) mathView(source string) {
+	c := ui.Current()
+	result := a.mathFormula(source)
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if result.svg == nil {
-		view := ui.Text(c, source).Font("Geist Mono").Selectable().Label(source)
+		view := ui.Text(source).Style(s.Font("Geist Mono")).Selectable().Label(source)
 		if result.err != nil {
 			view.Tooltip(result.err.Error())
 		}
 		return
 	}
+	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 	scale, services := a.mathScale(), c.Services()
-	ui.ScrollHorizontal(c).FillWidth().Children(func() {
-		ui.Row(c).FillWidth().Justify(ui.Center).Padding(6, 0).Children(func() {
-			ui.Image(c, result.svg).Size(result.width*scale, result.height*scale).Shrink(0).Label(source).Menu(func(menu *ui.Menu) {
-				if menu.Item(tr(c, "Copy")).Chosen() {
+	ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Width(s.Fill)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Padding(6, 0)).Children(func() {
+			// TODO(mygo 1.0): .Size(result.width * scale) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Image(result.svg).Style(s.Width(result.width*scale), s.Height(result.height*scale), s.NoShrink(true)).Label(source).Menu(func(menu *ui.Menu) {
+				menu.Item(tr("Copy")).OnClick(func() {
 					services.WriteClipboard(source)
-				}
+				})
 			})
 		})
 	})
@@ -246,7 +257,8 @@ func mathInlineRuns(inlines []parser.Inline, base ui.Span, codeFont string) []ma
 	return runs
 }
 
-func (a *App) mathMarkdownBlock(c *ui.Context, document *parser.Document, index int) bool {
+func (a *App) mathMarkdownBlock(document *parser.Document, index int) bool {
+	c := ui.Current()
 	block := document.Block(index)
 	if block.Kind != parser.Paragraph && block.Kind != parser.Heading {
 		return false
@@ -271,7 +283,7 @@ func (a *App) mathMarkdownBlock(c *ui.Context, document *parser.Document, index 
 		fontSize *= theme.Headings[block.Level-1].Size
 		weight = theme.Headings[block.Level-1].Weight
 	}
-	runs := mathInlineRuns(inlines, ui.Span{Font: theme.Font, Size: fontSize, Weight: weight}, theme.CodeFont)
+	runs := mathInlineRuns(inlines, ui.Span{Style: s.Of(s.Font(theme.Font), s.FontSize(fontSize), s.FontWeight(s.Weight(weight)))}, theme.CodeFont)
 	formulaAt := make(map[int]*ui.SVG)
 	copyObjects := make(map[int]string)
 	var display strings.Builder
@@ -279,7 +291,7 @@ func (a *App) mathMarkdownBlock(c *ui.Context, document *parser.Document, index 
 	for i := range runs {
 		run := &runs[i]
 		if run.source != "" {
-			result := a.mathFormula(c, run.source)
+			result := a.mathFormula(run.source)
 			if result.svg != nil {
 				run.span.Text = "\ufffc"
 				run.span.ObjectWidth, run.span.ObjectHeight = result.width*a.mathScale(), result.height*a.mathScale()
@@ -295,31 +307,36 @@ func (a *App) mathMarkdownBlock(c *ui.Context, document *parser.Document, index 
 		display.WriteString(run.span.Text)
 		runeOffset += utf8.RuneCountInString(run.span.Text)
 	}
+	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 	source, services := strings.TrimRight(document.Lines(index), "\n"), c.Services()
-	element := ui.RichText(c).Font(theme.Font).FontSize(fontSize).Label(source)
+	// TODO(mygo 1.0): .Font(theme.Font) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Font(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .FontSize(fontSize) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	element := ui.RichText(func() {}).Style(s.Font(theme.Font), s.FontSize(fontSize)).Label(source)
 	if block.Kind == parser.Heading {
 		element.Role(ui.RoleHeading).Level(block.Level)
 	}
 	element.Children(func() {
 		config := a.linkConfig(a.linkSource, "", c.Services())
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for _, run := range runs {
 			if run.link == "" {
-				ui.RichText(c, run.span)
+				ui.Spans([]ui.Span{run.span})
 			} else {
 				if destination, ok := config.ExplicitDestination(run.link); ok {
-					linkui.Link(c, []ui.Span{run.span}, destination, config)
+					linkui.Link([]ui.Span{run.span}, destination, config)
 				} else {
-					ui.RichText(c, run.span)
+					ui.Spans([]ui.Span{run.span})
 				}
 			}
 		}
 	})
 	a.linkSelection.RegisterObjects(element.ID(), display.String(), source, copyObjects)
 	element.ContextMenu(func(menu *ui.Menu) {
-		if menu.Item(tr(c, "Copy")).Chosen() {
+		menu.Item(tr("Copy")).OnClick(func() {
 			services.WriteClipboard(source)
-		}
+		})
 	})
+	// TODO(mygo 1.0): DrawObjects is gone: make the object an element inside the RichText, where it stands among the words, as ui.Box().Style(s.Width(w), s.Height(h)).Draw(fn)
 	element.DrawObjects(func(painter *ui.Painter, at int, rect ui.Rect) {
 		if formula := formulaAt[at]; formula != nil {
 			painter.Image(formula, rect, ui.Contain)
@@ -338,14 +355,14 @@ func (a *App) configureMathMarkdown() {
 			continue
 		}
 		options.Math = a.mathView
-		code := func(c *ui.Context, block *markdown.CodeBlockView) {
+		code := func(block *markdown.CodeBlockView) {
 			if block.Open {
-				design.MarkdownCodeBlock(c, block)
+				design.MarkdownCodeBlock(block)
 				return
 			}
-			a.mathView(c, strings.TrimRight(block.Code(), "\n"))
+			a.mathView(strings.TrimRight(block.Code(), "\n"))
 		}
-		options.Code = map[string]func(*ui.Context, *markdown.CodeBlockView){
+		options.Code = map[string]func(*markdown.CodeBlockView){
 			"math": code, "latex": code,
 		}
 	}

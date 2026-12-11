@@ -3,6 +3,7 @@ package main
 import (
 	"math"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -166,35 +167,35 @@ type tokens struct {
 	// finger, both carrying AccentOn as their label. Page is the gray a
 	// screen sits on, Card the white a group of rows stands on, Divider the
 	// hairline between two rows.
-	Text          ui.Color
-	Muted         ui.Color
-	Faint         ui.Color
-	Accent        ui.Color
-	AccentInk     ui.Color
-	AccentFill    ui.Color
-	AccentFillHit ui.Color
-	AccentOn      ui.Color
+	Text          style.Color
+	Muted         style.Color
+	Faint         style.Color
+	Accent        style.Color
+	AccentInk     style.Color
+	AccentFill    style.Color
+	AccentFillHit style.Color
+	AccentOn      style.Color
 	// TileOn is the ink on the colored initials in the conversation list. It is
 	// deliberately separate from AccentOn: the green action fill uses dark ink
 	// for readable button labels, while the darker conversation tiles use white.
-	TileOn           ui.Color
-	Danger           ui.Color
-	Page             ui.Color
-	ConversationPage ui.Color
-	Surface          ui.Color
-	Card             ui.Color
-	Hit              ui.Color
-	Border           ui.Color
-	Divider          ui.Color
-	BubbleMine       ui.Color
+	TileOn           style.Color
+	Danger           style.Color
+	Page             style.Color
+	ConversationPage style.Color
+	Surface          style.Color
+	Card             style.Color
+	Hit              style.Color
+	Border           style.Color
+	Divider          style.Color
+	BubbleMine       style.Color
 	// Folder is the Files tab's own blue. The reference draws its folders
 	// as a filled sky blue (#84C7F9 measured at the body), which a 1.75
 	// stroke cannot carry on a white card: at that lightness the line is
 	// 1.9:1 and reads as a smudge. The token is the same hue taken deep
 	// enough for a line to stand on the page (theme_test.go) — derived, not
 	// measured, and only ever used for a drawn icon.
-	Folder                             ui.Color
-	FolderTop, FolderBottom, FolderTab ui.Color
+	Folder                             style.Color
+	FolderTop, FolderBottom, FolderTab style.Color
 }
 
 // The palette, measured off the reference's screenshots (theme.go's header says
@@ -210,49 +211,49 @@ type tokens struct {
 // same green for a fill, with AccentInk lightened so that a green word still
 // reads on a near-black page.
 var (
-	lightPage             = ui.Hex("#f5f5f5")
-	lightConversationPage = ui.Hex("#ededed")
-	lightCard             = ui.Hex("#ffffff")
-	lightHit              = ui.Hex("#e8e8e8")
-	lightText             = ui.Hex("#191919")
-	lightMuted            = ui.Hex("#6e6e6e")
-	lightFaint            = ui.Hex("#a8a8a8")
-	lightDivider          = ui.Hex("#e3e3e3")
-	lightBorder           = ui.Hex("#b8b8b8")
-	lightInk              = ui.Hex("#077a3c")
-	lightFolder           = ui.Hex("#1570ef")
+	lightPage             = style.Hex("#f5f5f5")
+	lightConversationPage = style.Hex("#ededed")
+	lightCard             = style.Hex("#ffffff")
+	lightHit              = style.Hex("#e8e8e8")
+	lightText             = style.Hex("#191919")
+	lightMuted            = style.Hex("#6e6e6e")
+	lightFaint            = style.Hex("#a8a8a8")
+	lightDivider          = style.Hex("#e3e3e3")
+	lightBorder           = style.Hex("#b8b8b8")
+	lightInk              = style.Hex("#077a3c")
+	lightFolder           = style.Hex("#1570ef")
 
-	darkPage    = ui.Hex("#121212")
-	darkCard    = ui.Hex("#1e1e1e")
-	darkSurface = ui.Hex("#262626")
-	darkHit     = ui.Hex("#2e2e2e")
-	darkText    = ui.Hex("#ededed")
-	darkMuted   = ui.Hex("#a8a8a8")
-	darkFaint   = ui.Hex("#6e6e6e")
-	darkDivider = ui.Hex("#2c2c2c")
-	darkBorder  = ui.Hex("#3a3a3a")
-	darkInk     = ui.Hex("#3dd68c")
-	darkFolder  = ui.Hex("#4d9bff")
+	darkPage    = style.Hex("#121212")
+	darkCard    = style.Hex("#1e1e1e")
+	darkSurface = style.Hex("#262626")
+	darkHit     = style.Hex("#2e2e2e")
+	darkText    = style.Hex("#ededed")
+	darkMuted   = style.Hex("#a8a8a8")
+	darkFaint   = style.Hex("#6e6e6e")
+	darkDivider = style.Hex("#2c2c2c")
+	darkBorder  = style.Hex("#3a3a3a")
+	darkInk     = style.Hex("#3dd68c")
+	darkFolder  = style.Hex("#4d9bff")
 
 	// The green both appearances share, and the two faces a primary button
 	// takes. The button uses dark ink rather than the reference's white label:
 	// white on the measured green is only 2.34:1 at rest and 3.50:1 pressed,
 	// below the ordinary-text contrast floor. Conversation tiles keep their own
 	// white ink (TileOn), because those tones are dark enough for it.
-	accentGreen   = ui.Hex("#58be6a")
-	accentPress   = ui.Hex("#459a54")
-	accentOnGreen = ui.Hex("#191919")
-	tileOn        = ui.Hex("#ffffff")
+	accentGreen   = style.Hex("#58be6a")
+	accentPress   = style.Hex("#459a54")
+	accentOnGreen = style.Hex("#191919")
+	tileOn        = style.Hex("#ffffff")
 )
 
 // palette is one appearance's faces, before the tokens name them: what a screen
 // sits on, what a card stands on, and the green every chosen thing is.
 type palette struct {
-	page, card, surface, hit   ui.Color
-	text, muted, faint         ui.Color
-	divider, border            ui.Color
-	accent, ink, fill, fillHit ui.Color
-	on, folder                 ui.Color
+	page, card, surface, hit   style.Color
+	text, muted, faint         style.Color
+	divider, border            style.Color
+	accent, ink, fill, fillHit style.Color
+	on, folder                 style.Color
 }
 
 // phonePalette is the reference's palette for one appearance: the measured
@@ -311,9 +312,9 @@ func phoneTokens(t *ui.Theme) tokens {
 		Page:   p.page, ConversationPage: conversationPage, Surface: p.surface, Card: p.card,
 		Hit: p.hit, Border: p.border, Divider: p.divider,
 		Folder:       p.folder,
-		FolderTop:    ui.Hex("#a1d5fa"),
-		FolderBottom: ui.Hex("#78b5e4"),
-		FolderTab:    ui.Hex("#6aa5d8"),
+		FolderTop:    style.Hex("#a1d5fa"),
+		FolderBottom: style.Hex("#78b5e4"),
+		FolderTab:    style.Hex("#6aa5d8"),
 		BubbleMine:   p.card,
 		TileOn:       tileOn,
 	}
@@ -326,19 +327,19 @@ func phoneTokens(t *ui.Theme) tokens {
 // (theme_test.go). One tile per conversation instead of a mosaic of a project's
 // conversations: this list is conversations, and a mosaic would claim a grouping
 // the host does not send.
-var tileTones = []ui.Color{
-	ui.Hex("#6d4c41"),
-	ui.Hex("#827717"),
-	ui.Hex("#00695c"),
-	ui.Hex("#6a1b9a"),
-	ui.Hex("#303f9f"),
-	ui.Hex("#455a64"),
+var tileTones = []style.Color{
+	style.Hex("#6d4c41"),
+	style.Hex("#827717"),
+	style.Hex("#00695c"),
+	style.Hex("#6a1b9a"),
+	style.Hex("#303f9f"),
+	style.Hex("#455a64"),
 }
 
 // tileTone is the tone a conversation's tile takes: the same name always lands
 // on the same color, so a row keeps its identity across refreshes without the
 // host sending one. FNV-1a over the name, folded into the ladder's length.
-func tileTone(name string) ui.Color {
+func tileTone(name string) style.Color {
 	var h uint32 = 2166136261
 	for _, r := range name {
 		h ^= uint32(r)
@@ -349,8 +350,8 @@ func tileTone(name string) ui.Color {
 
 // contrastRatio is the WCAG ratio between two colors, from 1 to 21: how far
 // apart two faces are for a person reading them.
-func contrastRatio(a, b ui.Color) float64 {
-	lum := func(c ui.Color) float64 {
+func contrastRatio(a, b style.Color) float64 {
+	lum := func(c style.Color) float64 {
 		channel := func(v uint8) float64 {
 			s := float64(v) / 255
 			if s <= 0.03928 {

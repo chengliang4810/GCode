@@ -29,7 +29,7 @@ import (
 	"gcode/internal/storage"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/updater"
-	"github.com/egoist/mygo/plugins/updater/native"
+
 	"github.com/egoist/mygo/ui"
 )
 
@@ -257,7 +257,7 @@ func main() {
 		desktopOptions.IssuePairingInvitation = sharing.Invite
 	}
 	if *scenario == "" && !*headless {
-		mygo.Use(native.Plugin)
+		mygo.Use(updater.Plugin)
 		desktopOptions.CheckForUpdates = updater.CheckForUpdates
 	}
 	if store != nil && localCore != nil && !*headless {
@@ -395,11 +395,11 @@ func main() {
 		}
 		window := mygo.NewWindow(mygo.WindowOptions{Title: "GCode", Width: *width, Height: *height, MinWidth: 900, MinHeight: 600, UseContentSize: true,
 			TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: 38, HideWindowButtons: desktop.HideNativeWindowButtons, TrafficLightPosition: &mygo.Point{X: 14, Y: 14}, Vibrancy: app.NativeVibrancy(),
-			Content: ui.View(func(c *ui.Context) {
+			Content: ui.View(func() {
 				if selection != nil {
-					selection.View(c)
+					selection.View()
 				} else {
-					app.View(c)
+					app.View()
 				}
 			}), StateKey: stateKey})
 		if selection != nil {

@@ -12,6 +12,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -34,9 +35,10 @@ func TestProviderLogoSelectFetchAndFailurePreserveConfiguration(t *testing.T) {
 		ID: "logos", Name: "Logo fixture", Protocol: model.Chat, BaseURL: site.URL + "/v1", APIKey: "private-api-key",
 		Models: []model.Model{{ID: "model"}},
 	}}})
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		ui.Column(c).Fill().Children(func() { app.customProviderSettings(c) })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { app.customProviderSettings() })
 	}, 1000, 800)
 	if err := tt.Click("Choose provider logo"); err != nil {
 		t.Fatal(err)

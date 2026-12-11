@@ -12,9 +12,10 @@ func TestPrivacyDraftCommitsWhenSettingsSectionChanges(t *testing.T) {
 	app.section = "Privacy"
 	app.state.Settings.Privacy.Enabled = true
 	app.state.Settings.Privacy.Secrets = true
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		app.settingsView(c)
+		app.settingsView()
 	}, 900, 1200)
 	if err := tester.Click("One sensitive word per line"); err != nil {
 		t.Fatal(err)
@@ -35,7 +36,7 @@ func TestPrivacyDraftRemainsEditableAfterValidationFails(t *testing.T) {
 	app, backend := settingsTestApp(t)
 	app.section = "Privacy"
 	app.state.Settings.Privacy.Enabled, app.state.Settings.Privacy.Secrets = true, true
-	view := ui.NewTester(func(c *ui.Context) { app.settingsView(c) }, 900, 1200)
+	view := ui.NewTester(func() { app.settingsView() }, 900, 1200)
 	if err := view.Click("One sensitive word per line"); err != nil {
 		t.Fatal(err)
 	}

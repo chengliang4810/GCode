@@ -9,6 +9,7 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/workbench"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -36,12 +37,14 @@ func linkTestApp(t *testing.T) *App {
 func linkMessageTester(t *testing.T, a *App, message contracts.Message, dark bool) *ui.Tester {
 	t.Helper()
 	a.palette = design.Palette("gcode", dark)
-	return ui.NewTester(func(c *ui.Context) {
+	return ui.NewTester(func() {
+		c := ui.Current()
 		c.DisableAnimations()
 		c.SetTheme(a.palette.UI())
+		// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 		a.services = c.Services()
-		a.prepareTranscriptMarkdown(c)
-		ui.Column(c).Fill().Padding(24).Selectable().Children(func() { a.transcriptMessageForTest(c, message) })
+		a.prepareTranscriptMarkdown()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24)).Selectable().Children(func() { a.transcriptMessageForTest(message) })
 	}, 680, 500)
 }
 
@@ -263,13 +266,16 @@ func TestTranscriptSourceRemainsBoundAfterAnotherPaneBuilds(t *testing.T) {
 		{ID: "root", SessionID: "root-links", Role: "assistant", Blocks: []contracts.Block{{ID: "root-text", Kind: "text", Text: "Read [root note](note.md)"}}},
 		{ID: "child", SessionID: "child-links", Role: "assistant", Blocks: []contracts.Block{{ID: "child-text", Kind: "text", Text: "Read [child note](note.md)"}}},
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 		a.services = c.Services()
-		a.prepareTranscriptMarkdown(c)
-		ui.Column(c).Fill().Children(func() {
+		a.prepareTranscriptMarkdown()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 			for _, message := range messages {
+				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 				c.Key(message.ID)
-				a.transcriptMessageForTest(c, message)
+				a.transcriptMessageForTest(message)
 			}
 		})
 	}, 760, 500)
@@ -289,6 +295,7 @@ func TestTranscriptSourceRemainsBoundAfterAnotherPaneBuilds(t *testing.T) {
 
 func TestLinkResolutionDisambiguatesKnownFilesAndProtectsRemoteSystemActions(t *testing.T) {
 	a := linkTestApp(t)
+	// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 	config := a.linkConfig("root-links", "", ui.Services{})
 	destination, ok := config.Resolve("note.md")
 	if !ok || !destination.KnownFile || destination.Label != "workspace/note.md" {
@@ -348,6 +355,7 @@ func TestTranscriptRelativeLineLinkOpensWorktreeFileOutsideProjectIndex(t *testi
 			a.configureWorkspaceLinks()
 
 			raw := relative + ":1"
+			// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 			target, ok := a.linkConfig(a.sessionID, "", ui.Services{}).Resolve(raw)
 			if !ok || target.KnownFile || target.Tooltip != root+"/"+raw {
 				t.Fatalf("expected unindexed worktree path with line number, got %+v", target)

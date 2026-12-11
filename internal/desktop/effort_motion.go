@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"gcode/internal/design"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -118,7 +119,8 @@ type effortSliderPaint struct {
 // stop, count how many the ladder has, and pressed whether the pointer holds
 // the slider. A still frame lands every transition at once; a live one lets
 // the accent's light flow.
-func (m *effortMotion) paint(c *ui.Context, level, count int, pressed, still, live bool) effortSliderPaint {
+func (m *effortMotion) paint(level, count int, pressed, still, live bool) effortSliderPaint {
+	c := ui.Current()
 	now := c.Now()
 	target := float32(0)
 	if count > 1 {
@@ -133,8 +135,10 @@ func (m *effortMotion) paint(c *ui.Context, level, count int, pressed, still, li
 	}
 	switch {
 	case moving || pressing:
+		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 		c.After(effortTransitionTick)
 	case live:
+		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 		c.After(effortShimmerTick)
 	}
 	return effortSliderPaint{
@@ -199,6 +203,7 @@ func effortPointerFraction(slider ui.Element) (float32, bool) {
 	if bounds.W <= 2*effortThumbInset {
 		return 0, false
 	}
+	// TODO(mygo 1.0): PointerPosition is gone: .OnPointerMove(func(x, y float32) { … }), or X and Y of .OnPointer's ui.PointerEvent
 	x, _, _ := slider.PointerPosition()
 	return effortFraction(x, bounds.W), true
 }
@@ -206,8 +211,9 @@ func effortPointerFraction(slider ui.Element) (float32, bool) {
 // effortLive reports whether the slider's accent may move. The reference
 // holds its light still while the window is not in front, and reduced motion
 // or a fixture frame holds it still too.
-func (a *composerController) effortLive(c *ui.Context) bool {
-	if a.reduceMotion(c) || c.Instant() {
+func (a *composerController) effortLive() bool {
+	c := ui.Current()
+	if a.reduceMotion() || c.Instant() {
 		return false
 	}
 	return a.win == nil || a.win.IsFocused()
@@ -241,7 +247,7 @@ func effortFlow(p *ui.Painter, effort design.EffortPalette, paint effortSliderPa
 	railTop := plate.Y
 	fillEnd := inner.W + 2
 	center := fillEnd - effortFillPast
-	flow := func(x float32) ui.Color {
+	flow := func(x float32) s.Color {
 		base := effort.ColorAt((x - 1) / max(1, inner.W))
 		slow := .5 + .5*float32(math.Sin(effortTau*float64(x/150-2*paint.phase)))
 		quick := .5 + .5*float32(math.Sin(effortTau*float64(x/64-3*paint.phase)+1.7))

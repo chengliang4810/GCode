@@ -7,6 +7,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -19,11 +20,12 @@ func TestActivityDetailTenThousandLinesShapesOnlyVisibleRows(t *testing.T) {
 	}
 	block := contracts.Block{ID: "ten-thousand", Kind: "tool", Tool: &contracts.ToolCall{Output: text.String()}}
 	visible := true
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.palette.UI())
-		ui.Column(c).Fill().Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 			if visible {
-				a.activityTextDetail(c, block, false)
+				a.activityTextDetail(block, false)
 			}
 		})
 	}, 480, 700)
@@ -96,12 +98,14 @@ func TestActivityDetailWidthsPreserveUnicodeMixedStylesAndHorizontalTail(t *test
 	source := "**WWW mixed bold** 普通 中文 e\u0301 👩‍💻\n\n" + strings.Repeat("宽", 96)
 	block := contracts.Block{ID: "mixed-width", Kind: "reasoning", Text: source}
 	var exact float32
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.palette.UI())
-		ui.Column(c).Fill().Children(func() {
-			a.activityTextDetail(c, block, false)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			a.activityTextDetail(block, false)
 			for _, entry := range a.activityDetails.entries {
 				for _, line := range entry.lines {
+					// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
 					width, _ := c.MeasureText(0, detailSpans(line, entry.font.code, entry.font.size, a.palette.Faint)...)
 					exact = max(exact, width)
 				}

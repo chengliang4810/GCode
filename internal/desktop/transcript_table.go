@@ -17,11 +17,14 @@ import (
 	"gcode/internal/designsystem"
 	"gcode/internal/linkui"
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
+// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
+// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 type transcriptTableState struct {
 	rows, previewRows                 transcriptTableRowsState
 	dataSource                        string
@@ -40,22 +43,24 @@ type transcriptTableState struct {
 	lastScroll                        float32
 }
 
-func (a *App) transcriptMarkdownBlock(c *ui.Context, document *parser.Document, index int) bool {
-	if a.transcriptTableBlock(c, document, index) {
+func (a *App) transcriptMarkdownBlock(document *parser.Document, index int) bool {
+	if a.transcriptTableBlock(document, index) {
 		return true
 	}
-	if a.state.Settings.Appearance.RenderMath && a.mathMarkdownBlock(c, document, index) {
+	if a.state.Settings.Appearance.RenderMath && a.mathMarkdownBlock(document, index) {
 		return true
 	}
-	return a.linkMarkdownBlock(c, document, index, a.md.Theme)
+	return a.linkMarkdownBlock(document, index, a.md.Theme)
 }
 
-func (a *App) transcriptTableBlock(c *ui.Context, document *parser.Document, index int) bool {
+func (a *App) transcriptTableBlock(document *parser.Document, index int) bool {
+	c := ui.Current()
 	if document.Block(index).Kind != parser.Table {
 		return false
 	}
-	root := ui.Column(c.Key(fmt.Sprintf("markdown-table:%d", document.Block(index).Start))).FillWidth().MinWidth(0).Shrink(0).Gap(8).
-		Label(tr(c, "Markdown table")).Focusable()
+	root := ui.Column().Key(fmt.Sprintf("markdown-table:%d", document.Block(index).Start)).Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.Gap(8)).
+		Label(tr("Markdown table")).Focusable()
+	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
 	state := ui.Local(root, "state", func() transcriptTableState { return transcriptTableState{} })
 	if state.dataGeneration == 0 || state.dataSource != document.Source() || state.dataIndex != index || state.data.live != (document.Streaming() && document.Block(index).Open) {
 		// Streaming text outside this table can move an enclosing following List.
@@ -70,21 +75,24 @@ func (a *App) transcriptTableBlock(c *ui.Context, document *parser.Document, ind
 	}
 	table := state.data
 	state.id = strconv.FormatUint(root.ID(), 10)
+	// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
 	root.Bind(&state.root)
-	bounds := state.root.Bounds(c)
+	bounds := state.root.Bounds()
 	source := document.Source()[document.Block(index).Start:document.Block(index).End]
 	if bounds.W <= 0 || state.measurement != bounds || state.source != source {
 		state.measurement = bounds
 		state.source = source
+		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 		c.After(time.Millisecond)
 	}
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	windowWidth, windowHeight := c.Size()
 	width := bounds.W
 	if width <= 0 {
 		width = max(64, min(736, windowWidth-64))
 	}
-	natural := a.measureTranscriptTable(c, table, state)
-	viewport := a.conversationViewport.Bounds(c)
+	natural := a.measureTranscriptTable(table, state)
+	viewport := a.conversationViewport.Bounds()
 	if viewport.W <= 0 {
 		viewport = ui.Rect{W: windowWidth}
 	}
@@ -108,28 +116,33 @@ func (a *App) transcriptTableBlock(c *ui.Context, document *parser.Document, ind
 	}
 	widths := fitTranscriptTableWidths(natural, drawWidth)
 	root.Children(func() {
-		container := ui.Column(c).FillWidth().MinWidth(0).Shrink(0)
+		container := ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true))
 		if expanded {
+			// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 			container.Width(drawWidth).Margin(0, 0, 0, -left)
 		}
 		container.Children(func() {
-			frame := ui.Column(c.Key(state.key("table-frame"))).Bind(&state.frame).FillWidth().MinWidth(0).Shrink(0).
-				Radius(12).Border(1, a.palette.Border).Background(a.palette.Background).Clip().Selectable().Role(ui.RoleTable).Label(tr(c, "Table frame"))
+			// TODO(mygo 1.0): .Border(a.palette.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Background(a.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			frame := ui.Column().Key(state.key("table-frame")).Bind(&state.frame).Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.Radius(12), s.BorderWidth(1), s.BorderColor(a.palette.Border), s.Background(a.palette.Background), s.Overflow(s.Clip)).Selectable().Role(ui.RoleTable).Label(tr("Table frame"))
+			// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 			services := c.Services()
 			frame.PopoverMenu(func(menu *ui.Menu) {
-				if menu.Item(tr(c, "Copy table as Markdown")).Chosen() {
+				menu.Item(tr("Copy table as Markdown")).OnClick(func() {
 					services.WriteClipboard(table.markdownText())
 					a.notification(toastSuccess, a.t("Table copied"))
-				}
+				})
 				if canExpand {
 					label := "Use conversation width"
 					if state.expanded {
 						label = "Restore table width"
 					}
-					if menu.Item(tr(c, label)).Chosen() {
+					// TODO(mygo 1.0): this handler changes state.expanded, state.measurement, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+					menu.Item(tr(label)).OnClick(func() {
 						state.expanded = !state.expanded
 						state.measurement = ui.Rect{}
-					}
+					})
 				}
 				menu.EditItems()
 			})
@@ -137,57 +150,72 @@ func (a *App) transcriptTableBlock(c *ui.Context, document *parser.Document, ind
 				previous := a.linkSelection
 				a.linkSelection = linkui.BeginSelection(frame)
 				defer func() { a.linkSelection = previous }()
-				scroll := ui.ScrollHorizontal(c.Key(state.key("table-content"))).TrackScroll(&state.scroll).Scrollbars(false).Shrink(0).
-					FillWidth().Label(tr(c, "Table contents"))
+				scroll := ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.NoShrink(true), s.Width(s.Fill)).Key(state.key("table-content")).TrackScroll(&state.scroll).Scrollbars(false).
+					Label(tr("Table contents"))
 				scroll.Children(func() {
-					a.transcriptTableRows(c, table, widths, true, &state.rows)
+					a.transcriptTableRows(table, widths, true, &state.rows)
 				})
 			})
 			// The overlay lives outside the table's normal tab order.
+			// TODO(mygo 1.0): an element's shortcuts are .OnShortcut(mods, key, fn) in 1.0, or .OnKey(func(ev ui.KeyEvent) bool { … }) returning whether it took the key; window-wide, ui.Shortcut(mods, key, fn)
 			enterActions := root.Focused() && root.Shortcut(0, ui.KeyTab)
-			ui.Overlay(c, func() {
-				actions := ui.Row(c.Key(state.key("table-actions"))).Absolute()
+			ui.Overlay(func() {
+				actions := ui.Row().Key(state.key("table-actions")).Style(s.Position(s.Absolute))
+				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 				if !root.Hovered() && !root.FocusWithin() && !actions.Hovered() && !actions.FocusWithin() && !state.downloadOpen {
 					return
 				}
-				frameBounds := state.frame.Bounds(c)
+				frameBounds := state.frame.Bounds()
 				if frameBounds.W <= 0 {
 					return
 				}
 				controls := design.Controls()
-				toolbarHeight := max(controls.ButtonHeight, design.TextSize(c, controls.FontSize)*1.5+2*controls.ButtonPaddingY) + 2*controls.BorderWidth
+				toolbarHeight := max(controls.ButtonHeight, design.TextSize(controls.FontSize)*1.5+2*controls.ButtonPaddingY) + 2*controls.BorderWidth
 				bottom := frameBounds.Y + frameBounds.H
 				// Keep the toolbar outside the table even when its top is near
 				// the window edge, where AttachTo could flip or clamp it.
 				if frameBounds.Y < toolbarHeight && windowHeight-bottom >= toolbarHeight {
+					// TODO(mygo 1.0): .Top is an attribute now: put s.Top(…) in the element's Style, given a signal or a function of the state
 					actions.Top(bottom)
 				} else {
+					// TODO(mygo 1.0): .Bottom is an attribute now: put s.Bottom(…) in the element's Style, given a signal or a function of the state
 					actions.Bottom(windowHeight - frameBounds.Y)
 				}
+				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+				// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+				// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+				// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+				// TODO(mygo 1.0): .AlignItems is an attribute now: put s.Align(…) in the element's Style, given a signal or a function of the state
+				// TODO(mygo 1.0): .Right is an attribute now: put s.Right(…) in the element's Style, given a signal or a function of the state
 				actions.Right(windowWidth-frameBounds.X-frameBounds.W).
-					AlignItems(ui.Center).Padding(0, 2).Radius(controls.ButtonRadius).
+					AlignItems(s.Center).Padding(0, 2).Radius(controls.ButtonRadius).
 					Border(controls.BorderWidth, a.palette.Border).Background(a.palette.Card).Children(func() {
-					a.transcriptTableActions(c, table, state, widths, drawWidth, root, enterActions)
+					a.transcriptTableActions(table, state, widths, drawWidth, root, enterActions)
 				})
 			})
 			a.tableEdgeShadows(frame, state.scroll.X, state.scroll.MaxX)
-			sticky, y := a.tableStickyScrollbar(c, state)
+			sticky, y := a.tableStickyScrollbar(state)
 			sticky = sticky && !a.nestedMarkdownTable
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if state.scroll.MaxX > 1 {
 				if sticky && !state.opened {
 					// Keep its normal slot, so scrolling cannot change message height.
-					ui.Box(c).Height(design.Controls().ScrollbarHeight)
-					ui.Overlay(c, func() {
-						ui.Column(c.Key(state.key("table-sticky-scrollbar"))).Absolute().Left(bounds.X - left).Top(y).Width(drawWidth).
-							Background(a.palette.Background).Children(func() { a.transcriptTableScrollbar(c, state, drawWidth) })
+					// TODO(mygo 1.0): .Height(design.Controls().ScrollbarHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Box().Style(s.Height(design.Controls().ScrollbarHeight))
+					ui.Overlay(func() {
+						// TODO(mygo 1.0): .Left(bounds.X - left) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						// TODO(mygo 1.0): .Top(y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						// TODO(mygo 1.0): .Width(drawWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						// TODO(mygo 1.0): .Background(a.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Column().Key(state.key("table-sticky-scrollbar")).Style(s.Position(s.Absolute), s.Left(bounds.X-left), s.Top(y), s.Width(drawWidth), s.Background(a.palette.Background)).Children(func() { a.transcriptTableScrollbar(state, drawWidth) })
 					})
 				} else {
-					a.transcriptTableScrollbar(c, state, drawWidth)
+					a.transcriptTableScrollbar(state, drawWidth)
 				}
 			}
 		})
 	})
-	a.transcriptTablePreview(c, table, state, natural)
+	a.transcriptTablePreview(table, state, natural)
 	return true
 }
 
@@ -202,8 +230,9 @@ func tableExpandedGeometry(frame, viewport ui.Rect) (left, width float32) {
 	return left, frame.W + left + right
 }
 
-func (a *App) measureTranscriptTable(c *ui.Context, table transcriptTableData, state *transcriptTableState) []float32 {
-	font, size := design.Font(a.state.Settings.Appearance.Font), design.TextSize(c, design.TextBase)
+func (a *App) measureTranscriptTable(table transcriptTableData, state *transcriptTableState) []float32 {
+	c := ui.Current()
+	font, size := design.Font(a.state.Settings.Appearance.Font), design.TextSize(design.TextBase)
 	measureFont := ui.Font{Family: font, Size: size}
 	if state.dataGeneration > 0 && state.measureGeneration == state.dataGeneration && state.measureFont == measureFont {
 		return state.widths
@@ -214,7 +243,8 @@ func (a *App) measureTranscriptTable(c *ui.Context, table transcriptTableData, s
 	}
 	for _, row := range table.rows {
 		for col, cell := range row {
-			width, _ := c.MeasureText(0, ui.Span{Text: cell.text, Font: font, Size: size})
+			// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
+			width, _ := c.MeasureText(0, ui.Span{Text: cell.text, Style: s.Of(s.Font(font), s.FontSize(size))})
 			widths[col] = max(widths[col], min(float32(448), max(float32(64), width+24)))
 		}
 	}
@@ -242,6 +272,7 @@ func fitTranscriptTableWidths(natural []float32, available float32) []float32 {
 	return widths
 }
 
+// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 type transcriptTableRowsState struct {
 	root                            ui.Handle
 	handles                         []ui.Handle
@@ -257,13 +288,18 @@ type transcriptTableRowsState struct {
 	built                           int
 }
 
-func (a *App) transcriptTableRows(c *ui.Context, table transcriptTableData, widths []float32, header bool, state *transcriptTableRowsState) {
-	root := ui.Column(c).Width(sumTableWidths(widths)).Shrink(0).Bind(&state.root)
+func (a *App) transcriptTableRows(table transcriptTableData, widths []float32, header bool, state *transcriptTableRowsState) {
+	c := ui.Current()
+	// TODO(mygo 1.0): .Width(sumTableWidths(widths)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
+	root := ui.Column().Style(s.Width(sumTableWidths(widths)), s.NoShrink(true)).Bind(&state.root)
 	n := len(table.rows)
 	appearance := a.state.Settings.Appearance
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	windowWidth, windowHeight := c.Size()
 	sameRows := len(state.data) == n && (n == 0 || &state.data[0] == &table.rows[0])
 	if !sameRows || state.windowWidth != windowWidth || state.windowHeight != windowHeight || state.zoom != c.Zoom() || !slices.Equal(state.widths, widths) || !reflect.DeepEqual(state.theme, *a.md.Theme) || state.mathFont != appearance.MathFont || state.mathScale != appearance.MathScale || state.renderMath != appearance.RenderMath {
+		// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 		*state = transcriptTableRowsState{root: state.root, handles: make([]ui.Handle, n), heights: make([]float32, n), offsets: make([]float32, n+1), ready: n == 0 || (n == 1 && !header), windowWidth: windowWidth, windowHeight: windowHeight, zoom: c.Zoom(), widths: slices.Clone(widths), data: table.rows, theme: *a.md.Theme, mathFont: appearance.MathFont, mathScale: appearance.MathScale, renderMath: appearance.RenderMath, first: 0, last: 0}
 	}
 	// Images and rendered math can acquire a different intrinsic height after
@@ -277,7 +313,7 @@ func (a *App) transcriptTableRows(c *ui.Context, table transcriptTableData, widt
 	}
 	changed := false
 	for i := state.first; i < state.last; i++ {
-		if height := state.handles[i].Bounds(c).H; height > 0 && height != state.heights[i] {
+		if height := state.handles[i].Bounds().H; height > 0 && height != state.heights[i] {
 			state.heights[i] = height
 			changed = true
 		}
@@ -294,112 +330,138 @@ func (a *App) transcriptTableRows(c *ui.Context, table transcriptTableData, widt
 		}
 	}
 	first, last := 0, n
-	bounds := state.root.ScrolledBounds(c)
+	bounds := state.root.ScrolledBounds()
 	if state.ready && !state.dynamic && bounds.H > 0 {
 		first = max(0, sort.Search(n, func(i int) bool { return state.offsets[i+1] >= -bounds.Y })-2)
 		last = min(n, sort.Search(n, func(i int) bool { return state.offsets[i] > windowHeight-bounds.Y })+2)
 	}
 	state.first, state.last, state.built = first, last, 0
 	root.Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if state.ready && first > 0 {
-			ui.Box(c.Key("table-rows-before")).Height(state.offsets[first]).Shrink(0)
+			// TODO(mygo 1.0): .Height(state.offsets[first]) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Box().Key("table-rows-before").Style(s.Height(state.offsets[first]), s.NoShrink(true))
 		}
 		for i := first; i < last; i++ {
 			if i == 0 && !header {
 				continue
 			}
+			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			c.Key(i)
-			a.transcriptTableRow(c, table.rows[i], widths, table.align, i == 0, i == len(table.rows)-1).Bind(&state.handles[i])
+			a.transcriptTableRow(table.rows[i], widths, table.align, i == 0, i == len(table.rows)-1).Bind(&state.handles[i])
 			state.built++
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if state.ready && last < n {
-			ui.Box(c.Key("table-rows-after")).Height(state.offsets[n] - state.offsets[last]).Shrink(0)
+			// TODO(mygo 1.0): .Height(state.offsets[n] - state.offsets[last]) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Box().Key("table-rows-after").Style(s.Height(state.offsets[n]-state.offsets[last]), s.NoShrink(true))
 		}
 	})
 	if !state.ready {
+		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 		c.After(time.Millisecond)
 	}
 }
 
-func (a *App) transcriptTableRow(c *ui.Context, cells []transcriptTableCell, widths []float32, aligns []parser.Align, header, last bool) ui.Element {
+func (a *App) transcriptTableRow(cells []transcriptTableCell, widths []float32, aligns []parser.Align, header, last bool) ui.Element {
+	c := ui.Current()
 	theme := *a.md.Theme
 	if header {
 		theme.Text, theme.Strong, theme.Link = a.palette.Muted, a.palette.Muted, a.palette.Muted
 	}
 	sourceSession := a.linkSource
+	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 	options := &markdown.Options{Theme: &theme, Extensions: a.md.Extensions, ShareSelection: true,
 		OnLink: func(raw string) { a.openTranscriptLink(sourceSession, raw) }, LoadImage: a.md.LoadImage,
 		Math: a.md.Math, InlineMath: a.md.InlineMath,
-		LinkMenu: linkui.MarkdownMenu(c, a.linkConfig(sourceSession, "", c.Services()))}
-	options.Block = func(c *ui.Context, document *parser.Document, index int) bool {
+		LinkMenu: linkui.MarkdownMenu(a.linkConfig(sourceSession, "", c.Services()))}
+	options.Block = func(document *parser.Document, index int) bool {
 		previous := a.linkSource
 		a.linkSource = sourceSession
 		defer func() { a.linkSource = previous }()
-		if a.state.Settings.Appearance.RenderMath && a.mathMarkdownBlock(c, document, index) {
+		if a.state.Settings.Appearance.RenderMath && a.mathMarkdownBlock(document, index) {
 			return true
 		}
-		return a.linkMarkdownBlock(c, document, index, &theme)
+		return a.linkMarkdownBlock(document, index, &theme)
 	}
-	return drawTranscriptTableRow(c, cells, widths, aligns, header, last, a.palette, options, true)
+	return drawTranscriptTableRow(cells, widths, aligns, header, last, a.palette, options, true)
 }
 
-func drawTranscriptTableRow(c *ui.Context, cells []transcriptTableCell, widths []float32, aligns []parser.Align, header, last bool, palette design.Tokens, options *markdown.Options, interactive bool) ui.Element {
-	row := ui.Row(c).Width(sumTableWidths(widths)).Shrink(0).AlignItems(ui.Stretch).Role(ui.RoleRow)
+func drawTranscriptTableRow(cells []transcriptTableCell, widths []float32, aligns []parser.Align, header, last bool, palette design.Tokens, options *markdown.Options, interactive bool) ui.Element {
+	c := ui.Current()
+	// TODO(mygo 1.0): .Width(sumTableWidths(widths)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	row := ui.Row().Style(s.Width(sumTableWidths(widths)), s.NoShrink(true), s.Align(s.Stretch)).Role(ui.RoleRow)
 	if !last {
+		// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .BorderWidth is an attribute now: put s.BorderWidth(…) in the element's Style, given a signal or a function of the state
 		row.BorderWidth(0, 0, 1, 0).BorderColor(palette.Border)
 	}
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if header {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		row.Background(palette.Background)
 	} else if interactive && row.Hovered() {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		row.Background(palette.Hover.Alpha(.2))
 	} else {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		row.Background(palette.Card)
 	}
 	row.Children(func() {
 		for col, cell := range cells {
+			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			c.Key(col)
 			role, color := ui.RoleCell, palette.Text
 			if header {
 				role, color = ui.RoleColumnHeader, palette.Muted
 			}
-			box := ui.Column(c).Width(widths[col]).Shrink(0).Padding(8, 12).TextColor(color).Role(role).Label(cell.text)
+			// TODO(mygo 1.0): .Width(widths[col]) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			box := ui.Column().Style(s.Width(widths[col]), s.NoShrink(true), s.Padding(8, 12), s.TextColor(color)).Role(role).Label(cell.text)
 			if col < len(cells)-1 {
+				// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
+				// TODO(mygo 1.0): .BorderWidth is an attribute now: put s.BorderWidth(…) in the element's Style, given a signal or a function of the state
 				box.BorderWidth(0, 1, 0, 0).BorderColor(palette.Border)
 			}
-			align := ui.Start
+			align := s.Start
 			if aligns[col] == parser.AlignCenter {
-				align = ui.Center
+				align = s.Center
 			} else if aligns[col] == parser.AlignRight {
-				align = ui.End
+				align = s.End
 			}
 			box.Children(func() {
-				markdown.View(c, cell.markdown, options).FillWidth().TextAlign(align)
+				markdown.View(cell.markdown, options).FillWidth().TextAlign(align)
 			})
 		}
 	})
 	return row
 }
 
-func (a *App) transcriptTableActions(c *ui.Context, table transcriptTableData, state *transcriptTableState, widths []float32, width float32, root ui.Element, enterActions bool) {
+func (a *App) transcriptTableActions(table transcriptTableData, state *transcriptTableState, widths []float32, width float32, root ui.Element, enterActions bool) {
+	c := ui.Current()
 	const add, download, expand = "Add table to conversation", "Download", "Zoom in"
 	controls := design.Controls()
 	required := float32(6) // Group border and padding.
 	for _, label := range []string{add, download, expand} {
-		textWidth, _ := c.MeasureText(0, ui.Span{Text: tr(c, label), Size: design.TextSize(c, controls.FontSize)})
+		// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
+		textWidth, _ := c.MeasureText(0, ui.Span{Text: tr(label), Style: s.FontSize(design.TextSize(controls.FontSize))})
 		required += textWidth + controls.IconSize + controls.ButtonGap + 2*controls.ButtonPaddingX
 	}
 	button := func(key, glyph, label string) ui.Element {
-		label = tr(c, label)
+		label = tr(label)
 		if width < required {
-			return iconButton(c.Key(state.key(key)), glyph, label)
+			// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
+			return iconButton(glyph, label)
 		}
-		return buttonWithIcon(c.Key(state.key(key)), label, glyph, designsystem.ButtonPlain)
+		// TODO(mygo 1.0): buttonWithIcon no longer takes a context: give the key to the element it makes with .Key
+		return buttonWithIcon(label, glyph, designsystem.ButtonPlain)
 	}
 	session := a.linkSource
 	addButton := button("table-add", "plus", add)
 	if enterActions {
 		addButton.Focus()
 	} else if addButton.Focused() && addButton.Shortcut(ui.Shift, ui.KeyTab) {
+		// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
 		root.Focus()
 	}
 	addButton.OnClick(func() {
@@ -409,14 +471,14 @@ func (a *App) transcriptTableActions(c *ui.Context, table transcriptTableData, s
 		widths: widths, palette: a.palette, theme: *a.md.Theme, extensions: a.md.Extensions,
 	}
 	button("table-export", "arrow-down", download).PopoverMenuButton(func(menu *ui.Menu) {
-		if menu.Item(tr(c, "Download CSV")).Chosen() {
+		menu.Item(tr("Download CSV")).OnClick(func() {
 			a.exportTranscriptTable(table, nil)
-		}
-		if menu.Item(tr(c, "Download image")).Chosen() {
+		})
+		menu.Item(tr("Download image")).OnClick(func() {
 			a.exportTranscriptTable(table, &image)
-		}
+		})
 	}, ui.PopoverMenuButtonOptions{
-		At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd, Open: &state.downloadOpen,
+		At: s.AnchorBottomEnd, Self: s.AnchorTopEnd, Open: &state.downloadOpen,
 	})
 	button("table-preview", "expand-arrows", expand).OnClick(func() {
 		state.opened = true
@@ -455,14 +517,14 @@ func (a *App) tableEdgeShadows(frame ui.Element, offset, maximum float32) {
 	})
 }
 
-func (a *App) tableStickyScrollbar(c *ui.Context, state *transcriptTableState) (bool, float32) {
-	bounds := state.frame.Bounds(c)
-	viewport := a.conversationViewport.Bounds(c)
+func (a *App) tableStickyScrollbar(state *transcriptTableState) (bool, float32) {
+	bounds := state.frame.Bounds()
+	viewport := a.conversationViewport.Bounds()
 	if viewport.H <= 0 || bounds.H <= 0 {
 		return false, 0
 	}
 	bottom := viewport.Y + viewport.H - 16
-	if composer := a.composerSurface.Bounds(c); composer.H > 0 {
+	if composer := a.composerSurface.Bounds(); composer.H > 0 {
 		bottom = min(bottom, composer.Y-8)
 	}
 	height := design.Controls().ScrollbarHeight
@@ -470,47 +532,65 @@ func (a *App) tableStickyScrollbar(c *ui.Context, state *transcriptTableState) (
 		bottom - height
 }
 
-func (a *App) transcriptTableScrollbar(c *ui.Context, state *transcriptTableState, width float32) {
+func (a *App) transcriptTableScrollbar(state *transcriptTableState, width float32) {
+	c := ui.Current()
 	state.scroll.X = clampTableScroll(state.scroll.X, state.scroll.MaxX)
 	if state.scroll.X != state.lastScroll {
 		state.position = float64(state.scroll.X)
 	}
 	state.lastScroll = state.scroll.X
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	designsystem.HorizontalScrollbar(c.Key(state.key("table-horizontal-scroll")), &state.position, state.scroll.MaxX, width).
-		FillWidth().Label(tr(c, "Scroll table horizontally")).OnChange(func() {
+		FillWidth().Label(tr("Scroll table horizontally")).OnChange(func() {
 		state.scroll.X = float32(state.position)
 		state.lastScroll = state.scroll.X
 	})
 }
 
-func (a *App) transcriptTablePreview(c *ui.Context, table transcriptTableData, state *transcriptTableState, natural []float32) {
-	ui.DialogBase(c.Key(state.key("table-preview-dialog")), &state.opened, func(backdrop, panel ui.Element) {
+func (a *App) transcriptTablePreview(table transcriptTableData, state *transcriptTableState, natural []float32) {
+	c := ui.Current()
+	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep state.opened in a *ui.Signal and pass it
+	ui.DialogBase(&state.opened, func(backdrop, panel ui.Element) {
+		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 		width, height := c.Size()
-		backdrop.Background(ui.RGBA(0, 0, 0, .45))
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		backdrop.Background(s.RGBA(0, 0, 0, .45))
+		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 		panel.Width(max(0, width-48)).Height(max(0, height-48)).Padding(16).Gap(12).Radius(12).
-			Background(a.palette.Background).Border(1, a.palette.Border).Label(tr(c, "Table preview"))
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, tr(c, "Table preview")).Grow(1).FontWeight(600)
-			iconButton(c.Key(state.key("table-preview-close")), "close", tr(c, "Close table preview")).OnClick(func() { state.opened = false })
+			Background(a.palette.Background).Border(1, a.palette.Border).Label(tr("Table preview"))
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+			ui.Text(tr("Table preview")).Style(s.Grow(1), s.FontWeight(600))
+			// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
+			iconButton("close", tr("Close table preview")).OnClick(func() { state.opened = false })
 		})
 		widths := fitTranscriptTableWidths(natural, width-82)
-		scope := ui.Column(c).FillWidth().Grow(1).MinHeight(0).Border(1, a.palette.Border).Radius(12).Clip().Selectable().Role(ui.RoleTable)
+		// TODO(mygo 1.0): .Border(a.palette.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		scope := ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.BorderWidth(1), s.BorderColor(a.palette.Border), s.Radius(12), s.Overflow(s.Clip)).Selectable().Role(ui.RoleTable)
 		previous := a.linkSelection
 		a.linkSelection = linkui.BeginSelection(scope)
 		defer func() { a.linkSelection = previous }()
 		scope.Children(func() {
 			if len(table.rows) > 0 {
-				ui.Column(c.Key(state.key("table-preview-header"))).FillWidth().ClipX().Label(tr(c, "Table preview header")).Children(func() {
-					ui.Column(c).Width(sumTableWidths(widths)).Shrink(0).Margin(0, 0, 0, -state.preview.X).Children(func() {
-						a.transcriptTableRow(c, table.rows[0], widths, table.align, true, false)
+				ui.Column().Key(state.key("table-preview-header")).Style(s.Width(s.Fill), s.Overflow(s.ClipX)).Label(tr("Table preview header")).Children(func() {
+					// TODO(mygo 1.0): .Width(sumTableWidths(widths)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .Margin(-state.preview.X) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Margin(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Column().Style(s.Width(sumTableWidths(widths)), s.NoShrink(true), s.Margin(0, 0, 0, -state.preview.X)).Children(func() {
+						a.transcriptTableRow(table.rows[0], widths, table.align, true, false)
 					})
 				})
 			}
-			ui.ScrollBoth(c.Key(state.key("table-preview-content"))).TrackScroll(&state.preview).FillWidth().Grow(1).MinHeight(0).
-				Label(tr(c, "Table preview contents")).Children(func() { a.transcriptTableRows(c, table, widths, false, &state.previewRows) })
+			ui.ScrollView().Style(s.Overflow(s.ScrollBoth), s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Key(state.key("table-preview-content")).TrackScroll(&state.preview).
+				Label(tr("Table preview contents")).Children(func() { a.transcriptTableRows(table, widths, false, &state.previewRows) })
 		})
-		a.linkSelection.Menu(c, scope)
-	})
+		a.linkSelection.Menu(scope)
+	}).Key(state.key("table-preview-dialog"))
+
 }
 
 func (a *App) exportTranscriptTable(table transcriptTableData, image *transcriptTableImage) {

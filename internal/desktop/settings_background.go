@@ -11,9 +11,11 @@ import (
 	"gcode/internal/design"
 	"gcode/internal/designsystem"
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
+// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 type backgroundSettingsState struct {
 	Key, Error, LoadError, DialogPath string
 	Loading, Open, Dragging           bool
@@ -161,8 +163,8 @@ func (a *App) prepareBackground(state *backgroundSettingsState) {
 	})
 }
 
-func (a *App) backgroundSettings(c *ui.Context) {
-	owner := ui.Column(c.Key("background-settings")).FillWidth()
+func (a *App) backgroundSettings() {
+	owner := ui.Column().Key("background-settings").Style(s.Width(s.Fill))
 	state := &a.background
 	p := &a.state.Settings.Appearance
 	owner.Children(func() {
@@ -173,10 +175,11 @@ func (a *App) backgroundSettings(c *ui.Context) {
 				meta = "Image unavailable. Choose a replacement or remove it."
 			}
 		}
-		a.settingsRow(c, "New thread background", meta, func() {
+		a.settingsRow("New thread background", meta, func() {
 			if p.Background != "" {
 				if state.Bitmap != nil {
-					textButton(c, tr(c, "Adjust")).Bind(&state.ReturnFocus).Label(tr(c, "Adjust background")).OnClick(func() {
+					// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
+					textButton(tr("Adjust")).Bind(&state.ReturnFocus).Label(tr("Adjust background")).OnClick(func() {
 						state.DialogPath = p.Background
 						state.Draft = adjustmentFromContract(p.BackgroundAdjustment)
 						state.ZoomValue = float64(state.Draft.Zoom)
@@ -184,27 +187,31 @@ func (a *App) backgroundSettings(c *ui.Context) {
 						state.Dragging = false
 					})
 				}
-				textButton(c, tr(c, "Replace image")).OnClick(func() { a.chooseBackground(state) })
-				textButton(c, tr(c, "Remove")).Label(tr(c, "Remove background")).OnClick(func() { a.backgroundCommand(state, contracts.Command{Kind: "background.remove"}, nil) })
+				textButton(tr("Replace image")).OnClick(func() { a.chooseBackground(state) })
+				textButton(tr("Remove")).Label(tr("Remove background")).OnClick(func() { a.backgroundCommand(state, contracts.Command{Kind: "background.remove"}, nil) })
 			} else {
-				textButton(c, tr(c, "Choose image")).OnClick(func() { a.chooseBackground(state) })
+				textButton(tr("Choose image")).OnClick(func() { a.chooseBackground(state) })
 			}
 		}, func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if state.Thumbnail != nil {
-				ui.Image(c, state.Thumbnail).Size(36, 36).Fit(ui.Cover).Radius(10).Clip().Border(1, a.palette.Border)
+				// TODO(mygo 1.0): .Border(a.palette.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Image(state.Thumbnail).Fit(ui.Cover).Style(s.Width(36), s.Height(36), s.Radius(10), s.Overflow(s.Clip), s.BorderWidth(1), s.BorderColor(a.palette.Border))
 			}
 		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if state.Error != "" {
-			ui.Text(c, state.Error).FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Readable(a.palette.Danger)).Margin(0, 16, 12, 16)
+			// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(state.Error).Style(s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Readable(a.palette.Danger)), s.Margin(0, 16, 12, 16))
 		}
 		if p.Background != "" {
-			line(c)
-			a.settingsRow(c, "Background effect", backgroundEffectDescription(p.BackgroundEffect), func() {
-				a.settingsChoice(c, "Background effect", &p.BackgroundEffect, []settingOption{{"none", "None"}, {"dither", "Dither"}, {"ascii", "ASCII"}, {"halftone", "Halftone"}, {"scanlines", "Scanlines"}}, nil)
+			line()
+			a.settingsRow("Background effect", backgroundEffectDescription(p.BackgroundEffect), func() {
+				a.settingsChoice("Background effect", &p.BackgroundEffect, []settingOption{{"none", "None"}, {"dither", "Dither"}, {"ascii", "ASCII"}, {"halftone", "Halftone"}, {"scanlines", "Scanlines"}}, nil)
 			})
 		}
 	})
-	a.backgroundAdjustmentDialog(c, state)
+	a.backgroundAdjustmentDialog(state)
 }
 
 func backgroundEffectDescription(effect string) string {
@@ -235,15 +242,22 @@ func drawAdjustedBackground(p *ui.Painter, bitmap *ui.Bitmap, bounds ui.Rect, ad
 	p.Clip(bounds, radius, func() { p.ImageRegion(bitmap, source, bounds, ui.ImageOptions{}) })
 }
 
-func (a *App) backgroundAdjustmentDialog(c *ui.Context, state *backgroundSettingsState) {
-	ui.DialogBase(c.Key("background-adjustment"), &state.Open, func(back, panel ui.Element) {
+func (a *App) backgroundAdjustmentDialog(state *backgroundSettingsState) {
+	c := ui.Current()
+	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep state.Open in a *ui.Signal and pass it
+	ui.DialogBase(&state.Open, func(back, panel ui.Element) {
+		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 		vw, vh := c.Size()
 		p := a.state.Settings.Appearance
-		back.Background(ui.Hex("#000000").Alpha(.55))
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		back.Background(s.Hex("#000000").Alpha(.55))
+		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 		panel.Width(min(max(vw-40, 1), 600)).Padding(20).Radius(12)
-		a.floatingSurface(c, panel, 12)
+		a.floatingSurface(panel, 12)
 		ready := state.Bitmap != nil && !state.Loading && state.DialogPath == p.Background
-		closeDialog := func() { state.Open = false; state.Dragging = false; state.ReturnFocus.Focus(c) }
+		closeDialog := func() { state.Open = false; state.Dragging = false; state.ReturnFocus.Focus() }
 		apply := func() {
 			if !ready {
 				return
@@ -260,18 +274,24 @@ func (a *App) backgroundAdjustmentDialog(c *ui.Context, state *backgroundSetting
 			state.ZoomValue = float64(state.Draft.Zoom)
 			state.Dragging = false
 		}
+		// TODO(mygo 1.0): c.OnShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown; for the keys while the focus is inside an element, el.OnShortcut(mods, key, fn)
 		c.OnShortcut(ui.Cmd, ui.KeyEnter, apply)
-		ui.Row(c).FillWidth().Gap(16).AlignItems(ui.Start).Children(func() {
-			ui.Column(c).Grow(1).Gap(4).Children(func() {
-				ui.Text(c, tr(c, "Adjust background")).FontSize(design.TextSize(c, design.TextXL)).FontWeight(600)
-				ui.Text(c, tr(c, "Drag to reposition. Scroll or pinch to zoom.")).FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Muted)
+		ui.Row().Style(s.Width(s.Fill), s.Gap(16), s.Align(s.Start)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.Gap(4)).Children(func() {
+				ui.Text(tr("Adjust background")).Style(s.FontSize(design.TextSize(design.TextXL)), s.FontWeight(600))
+				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("Drag to reposition. Scroll or pinch to zoom.")).Style(s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Muted))
 			})
-			iconButton(c, "close", tr(c, "Close background adjustment")).OnClick(closeDialog)
+			iconButton("close", tr("Close background adjustment")).OnClick(closeDialog)
 		})
 		pw, ph := design.BackgroundPreviewSize(vw, vh, float32(a.state.Settings.SidebarWidth), !a.sidebar)
 		state.Width, state.Height = pw, ph
-		ui.Row(c).FillWidth().Height(260).Margin(16, 0, 0, 0).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-			preview := ui.Box(c.Key("background-preview")).Size(pw+2, ph+2).Radius(12).Border(1, a.palette.Border).Background(a.palette.Background).Clip().Bind(&state.Preview).Focusable().AutoFocus().Label(tr(c, "Background crop preview"))
+		ui.Row().Style(s.Width(s.Fill), s.Height(260), s.Margin(16, 0, 0, 0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			// TODO(mygo 1.0): .Size(pw + 2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Border(a.palette.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Background(a.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
+			preview := ui.Box().Key("background-preview").Style(s.Width(pw+2), s.Height(ph+2), s.Radius(12), s.BorderWidth(1), s.BorderColor(a.palette.Border), s.Background(a.palette.Background), s.Overflow(s.Clip)).Bind(&state.Preview).Focusable().AutoFocus().Label(tr("Background crop preview"))
 			preview.Draw(func(painter *ui.Painter, r ui.Rect) {
 				inner := ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2}
 				if ready {
@@ -279,17 +299,19 @@ func (a *App) backgroundAdjustmentDialog(c *ui.Context, state *backgroundSetting
 				}
 				if state.Dragging {
 					for _, fraction := range []float32{1.0 / 3, 2.0 / 3} {
-						painter.Fill(ui.Rect{X: inner.X + inner.W*fraction, Y: inner.Y, W: 1, H: inner.H}, ui.Hex("#ffffff").Alpha(.22), 0)
-						painter.Fill(ui.Rect{X: inner.X, Y: inner.Y + inner.H*fraction, W: inner.W, H: 1}, ui.Hex("#ffffff").Alpha(.22), 0)
+						painter.Fill(ui.Rect{X: inner.X + inner.W*fraction, Y: inner.Y, W: 1, H: inner.H}, s.Hex("#ffffff").Alpha(.22), 0)
+						painter.Fill(ui.Rect{X: inner.X, Y: inner.Y + inner.H*fraction, W: inner.W, H: 1}, s.Hex("#ffffff").Alpha(.22), 0)
 					}
 				}
 			})
+			// TODO(mygo 1.0): HandleInput is gone: use OnPointer, OnPointerMove, OnKey, OnScroll and OnTouch
 			preview.HandleInput(func(event ui.InputEvent) bool {
 				if !ready {
 					return false
 				}
 				w, h := state.Bitmap.Size()
 				bounds := ui.Rect{W: pw, H: ph}
+				// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 				switch event.Kind {
 				case ui.InputPointerDown:
 					if event.Button != 0 {
@@ -298,7 +320,7 @@ func (a *App) backgroundAdjustmentDialog(c *ui.Context, state *backgroundSetting
 					state.Initial = state.Draft
 					state.StartX, state.StartY = event.X, event.Y
 					state.Dragging = true
-					state.Preview.Focus(c)
+					state.Preview.Focus()
 					return true
 				case ui.InputPointerMove:
 					if state.Dragging {
@@ -344,6 +366,7 @@ func (a *App) backgroundAdjustmentDialog(c *ui.Context, state *backgroundSetting
 				}
 				return false
 			})
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if !ready {
 				preview.Children(func() {
 					message := "Preparing preview…"
@@ -352,26 +375,32 @@ func (a *App) backgroundAdjustmentDialog(c *ui.Context, state *backgroundSetting
 					} else if state.LoadError != "" {
 						message = "Image unavailable. Choose a replacement or remove it."
 					}
-					ui.Text(c, tr(c, message)).Absolute().Left(12).Right(12).Top(ph/2 - 8).FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Muted)
+					// TODO(mygo 1.0): .Top(ph/2 - 8) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(tr(message)).Style(s.Position(s.Absolute), s.Left(12), s.Right(12), s.Top(ph/2-8), s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Muted))
 				})
 			}
 		})
-		ui.Row(c).FillWidth().Margin(14, 0, 0, 0).AlignItems(ui.Center).Gap(12).Children(func() {
-			textButton(c, tr(c, "Reset")).Label(tr(c, "Reset background adjustment")).OnClick(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Margin(14, 0, 0, 0), s.Align(s.Center), s.Gap(12)).Children(func() {
+			textButton(tr("Reset")).Label(tr("Reset background adjustment")).OnClick(func() {
 				state.Draft = design.DefaultBackgroundAdjustment()
 				state.ZoomValue = 1
 				state.Dragging = false
 			})
-			ui.Spacer(c)
-			textButton(c, "−").Label(tr(c, "Background zoom out")).Disabled(!ready).OnClick(func() { zoom(state.Draft.Zoom-.1, pw/2, ph/2) })
-			designsystem.StepSlider(c.Key("background-zoom"), &state.ZoomValue, 1, 4, .1).Width(168).Label(tr(c, "Background zoom")).Disabled(!ready).OnChange(func() { zoom(float32(state.ZoomValue), pw/2, ph/2) })
-			ui.Text(c, fmt.Sprintf(tr(c, "%.0f%%"), state.Draft.Zoom*100)).Width(52).FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Muted)
-			textButton(c, "+").Label(tr(c, "Background zoom in")).Disabled(!ready).OnClick(func() { zoom(state.Draft.Zoom+.1, pw/2, ph/2) })
+			ui.Spacer()
+			textButton("−").Label(tr("Background zoom out")).Disabled(!ready).OnClick(func() { zoom(state.Draft.Zoom-.1, pw/2, ph/2) })
+			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
+			designsystem.StepSlider(c.Key("background-zoom"), &state.ZoomValue, 1, 4, .1).Width(168).Label(tr("Background zoom")).Disabled(!ready).OnChange(func() { zoom(float32(state.ZoomValue), pw/2, ph/2) })
+			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Textf(tr("%.0f%%"), state.Draft.Zoom*100).Style(s.Width(52), s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Muted))
+			textButton("+").Label(tr("Background zoom in")).Disabled(!ready).OnClick(func() { zoom(state.Draft.Zoom+.1, pw/2, ph/2) })
 		})
-		ui.Box(c).FillWidth().Height(1).Background(a.palette.Border).Margin(18, 0, 12, 0)
-		ui.Row(c).FillWidth().Justify(ui.End).Gap(8).Children(func() {
-			textButton(c, tr(c, "Cancel")).Label(tr(c, "Cancel background adjustment")).OnClick(closeDialog)
-			primaryButton(c, tr(c, "Apply")).Label(tr(c, "Apply background adjustment")).Disabled(!ready).OnClick(apply)
+		// TODO(mygo 1.0): .Background(a.palette.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(a.palette.Border), s.Margin(18, 0, 12, 0))
+		ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(8)).Children(func() {
+			textButton(tr("Cancel")).Label(tr("Cancel background adjustment")).OnClick(closeDialog)
+			primaryButton(tr("Apply")).Label(tr("Apply background adjustment")).Disabled(!ready).OnClick(apply)
 		})
-	})
+	}).Key("background-adjustment")
+
 }

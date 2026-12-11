@@ -12,6 +12,7 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	localize "gcode/internal/i18n/view"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -73,17 +74,19 @@ func TestSemanticToolsRenderReadableActivity(t *testing.T) {
 							IsError: true, Output: "provider is unavailable",
 						}},
 					}
-					tt := ui.NewTester(func(c *ui.Context) {
-						localize.Set(c, language)
+					tt := ui.NewTester(func() {
+						c := ui.Current()
+						localize.Set(language)
 						c.SetTheme(a.palette.UI())
 						c.DisableAnimations()
-						c.Root().Background(a.palette.Background)
-						ui.Column(c).Fill().Padding(24).Children(func() {
+						// TODO(mygo 1.0): .Background(a.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						c.Root().Style(s.Background(a.palette.Background))
+						ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24)).Children(func() {
 							for i, test := range cases {
 								tool := test.tool
 								tool.Status = "completed"
 								id := fmt.Sprintf("semantic-%d", i)
-								a.activityItem(c, id, contracts.Block{ID: id, Kind: "tool", Tool: &tool}, true, false, activityRowMotion{settled: true})
+								a.activityItem(id, contracts.Block{ID: id, Kind: "tool", Tool: &tool}, true, false, activityRowMotion{settled: true})
 							}
 						})
 					}, width, 1400)
@@ -146,17 +149,18 @@ func TestContextToolsRenderReadableActivity(t *testing.T) {
 						{"SearchContext", "Search context history", "搜索历史上下文"},
 						{"DecompressContext", "Read archived context", "读取归档上下文"},
 					}
-					tt := ui.NewTester(func(c *ui.Context) {
-						localize.Set(c, language)
+					tt := ui.NewTester(func() {
+						c := ui.Current()
+						localize.Set(language)
 						c.SetTheme(a.palette.UI())
 						c.DisableAnimations()
-						ui.Column(c).Fill().Children(func() {
+						ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 							for _, test := range cases {
 								tool := contracts.ToolCall{
 									Kind: contracts.ToolUnknown, Name: test.name, Summary: test.name,
 									Status: "completed", Args: `{}`, Output: "context result",
 								}
-								a.activityItem(c, test.name, contracts.Block{ID: test.name, Kind: "tool", Tool: &tool},
+								a.activityItem(test.name, contracts.Block{ID: test.name, Kind: "tool", Tool: &tool},
 									false, false, activityRowMotion{settled: true})
 							}
 						})
@@ -192,15 +196,15 @@ func TestContextToolsRenderReadableActivity(t *testing.T) {
 func TestGoalDetailShowsEmptyStateAndPreservesReadErrors(t *testing.T) {
 	tool := contracts.ToolCall{Kind: contracts.ToolGoalRead, Name: "goal_read", Status: "completed", Args: `{}`}
 	var source activityDetailSource
-	ui.NewTester(func(c *ui.Context) {
-		source = readableDetailSource(c, contracts.Block{Tool: &tool}, false)
+	ui.NewTester(func() {
+		source = readableDetailSource(contracts.Block{Tool: &tool}, false)
 	}, 1, 1)
 	if source.command != "No active goal" || source.args != "" {
 		t.Fatal("no-goal result still looks like protocol data")
 	}
 	tool.IsError, tool.Output = true, "cannot read goal"
-	ui.NewTester(func(c *ui.Context) {
-		source = readableDetailSource(c, contracts.Block{Tool: &tool}, false)
+	ui.NewTester(func() {
+		source = readableDetailSource(contracts.Block{Tool: &tool}, false)
 	}, 1, 1)
 	if source.output != "cannot read goal" || source.args != "{}" {
 		t.Fatal("failed read concealed its error or original parameters")
@@ -218,12 +222,13 @@ func TestInterruptedToolRowLabelsItsState(t *testing.T) {
 				a.palette = design.Palette("gcode", true)
 				tool := contracts.ToolCall{Kind: contracts.ToolEditFile, Status: status, Path: "/workspace/file.go"}
 				block := contracts.Block{ID: "interrupted-row", Kind: "tool", Tool: &tool}
-				tt := ui.NewTester(func(c *ui.Context) {
-					localize.Set(c, language)
+				tt := ui.NewTester(func() {
+					c := ui.Current()
+					localize.Set(language)
 					c.SetTheme(a.palette.UI())
 					c.DisableAnimations()
-					ui.Column(c).Fill().Children(func() {
-						a.activityItem(c, "interrupted-row", block, false, false, activityRowMotion{settled: true})
+					ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+						a.activityItem("interrupted-row", block, false, false, activityRowMotion{settled: true})
 					})
 				}, 600, 200)
 				want := "Interrupted"
@@ -251,11 +256,12 @@ func TestInterruptedToolRowLabelsItsState(t *testing.T) {
 				a.palette = design.Palette("gcode", dark)
 				tool := contracts.ToolCall{Kind: contracts.ToolEditFile, Status: "interrupted", Path: "/workspace/internal/a_very_long_file_name.go"}
 				block := contracts.Block{ID: "interrupted-narrow", Kind: "tool", Tool: &tool}
-				tt := ui.NewTester(func(c *ui.Context) {
+				tt := ui.NewTester(func() {
+					c := ui.Current()
 					c.SetTheme(a.palette.UI())
 					c.DisableAnimations()
-					ui.Column(c).Fill().Children(func() {
-						a.activityItem(c, "interrupted-narrow", block, false, false, activityRowMotion{settled: true})
+					ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+						a.activityItem("interrupted-narrow", block, false, false, activityRowMotion{settled: true})
 					})
 				}, width, 120)
 				label, ok := tt.Find("Interrupted")
@@ -279,12 +285,13 @@ func TestEditActivityShowsPerCallLineCountsBesidePath(t *testing.T) {
 						Args: `{"old_string":"raw edit parameters"}`, Output: "Edited /workspace/file.go",
 						Diff: &contracts.Change{Additions: 12, Deletions: 1, OldContent: "before\n", NewContent: "after\n"}}
 					block := contracts.Block{ID: "edit-count", Kind: "tool", Tool: &tool}
-					tt := ui.NewTester(func(c *ui.Context) {
-						localize.Set(c, "zh-CN")
+					tt := ui.NewTester(func() {
+						c := ui.Current()
+						localize.Set("zh-CN")
 						c.SetTheme(a.palette.UI())
 						c.DisableAnimations()
-						ui.Column(c).Fill().Children(func() {
-							a.activityItem(c, "edit-row", block, false, false, activityRowMotion{settled: true})
+						ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+							a.activityItem("edit-row", block, false, false, activityRowMotion{settled: true})
 						})
 					}, width, 300)
 					added, addedOK := tt.Find("+12")

@@ -10,6 +10,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -19,22 +20,30 @@ func TestModelSearchFontAndLineHeightFollowPreference(t *testing.T) {
 			a := modelListSurfaceTestApp(t, "dark")
 			a.modelSearchOpen = true
 			var expectedAdvance float32
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				a.palette = design.Palette("gcode-dark", true)
 				theme := a.palette.UI()
 				theme.FontSize = size
 				c.SetTheme(theme)
+				// TODO(mygo 1.0): c.SetMotionPreferences is not in 1.0's *ui.Context
+				// TODO(mygo 1.0): ui.MotionPreferences is not in 1.0: see docs/ui/migration.md
+				// TODO(mygo 1.0): ui.MotionReduced is not in 1.0: see docs/ui/migration.md
 				c.SetMotionPreferences(&ui.MotionPreferences{Motion: ui.MotionReduced})
 				c.DisableAnimations()
-				c.Root().Background(a.palette.Shell).Font("Geist").FontSize(theme.FontSize).TextColor(a.palette.Text)
-				design.ApplyReferenceTypography(c)
+				// TODO(mygo 1.0): .Background(a.palette.Shell) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .FontSize(theme.FontSize) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(a.palette.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				c.Root().Style(s.Background(a.palette.Shell), s.Font("Geist"), s.FontSize(theme.FontSize), s.TextColor(a.palette.Text))
+				design.ApplyReferenceTypography()
 				features := ""
 				if runtime.GOOS == "windows" {
 					features = "kern=0"
 				}
-				expectedAdvance, _ = c.MeasureText(0, ui.Span{Text: "MMMM", Font: "Geist", Size: size, Weight: 500, Features: features})
-				ui.Column(c).Fill().Padding(24).Justify(ui.End).Children(func() {
-					ui.Row(c).Height(48).FillWidth().AlignItems(ui.Center).Children(func() { a.centralControls().modelTrigger(c) })
+				// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
+				expectedAdvance, _ = c.MeasureText(0, ui.Span{Text: "MMMM", Style: s.Of(s.Font("Geist"), s.FontSize(size), s.FontWeight(500), s.FontFeatures(features))})
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Justify(s.End)).Children(func() {
+					ui.Row().Style(s.Height(48), s.Width(s.Fill), s.Align(s.Center)).Children(func() { a.centralControls().modelTrigger() })
 				})
 			}, 840, 560)
 			tt.Advance(time.Second)
@@ -160,10 +169,11 @@ func TestModelMenuTracksButtonAcrossComposerLayouts(t *testing.T) {
 			a := modelListSurfaceTestApp(t, "light")
 			a.state.Models = a.state.Models[:1]
 			a.draft = draft
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(a.palette.UI())
-				ui.Column(c).Fill().Padding(20).Justify(ui.End).Children(func() {
-					a.nativeComposerSurface(c, composerSurfaceProps{
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Justify(s.End)).Children(func() {
+					a.nativeComposerSurface(composerSurfaceProps{
 						draft: &a.draft, input: &a.composer, surface: &a.composerSurface,
 						controls: a.centralControls(), hero: hero, widthHint: 736,
 						inputLabel: "Draft", attachLabel: "Attach", sendLabel: "Send", stopLabel: "Stop",
@@ -187,10 +197,12 @@ func TestModelMenuTracksButtonAcrossComposerLayouts(t *testing.T) {
 func TestModelSubmenuUsesAvailableSideAndKeepsSupplierCentered(t *testing.T) {
 	for _, x := range []float32{380, 900} {
 		a := modelListSurfaceTestApp(t, "light")
-		tt := ui.NewTester(func(c *ui.Context) {
+		tt := ui.NewTester(func() {
+			c := ui.Current()
 			c.SetTheme(a.palette.UI())
-			ui.Row(c).Absolute().Left(x).Top(450).Children(func() {
-				a.centralControls().modelTrigger(c)
+			// TODO(mygo 1.0): .Left(x) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Row().Style(s.Position(s.Absolute), s.Left(x), s.Top(450)).Children(func() {
+				a.centralControls().modelTrigger()
 			})
 		}, 1100, 600)
 		tt.Advance(time.Second)
@@ -229,13 +241,16 @@ func TestModelSubmenuHeightDoesNotMoveProviders(t *testing.T) {
 				a = modelSnapshotApp(t, a.state)
 				a.modelID = "provider-0/model-00"
 				a.modelMenu = true
-				tt := ui.NewTester(func(c *ui.Context) {
+				tt := ui.NewTester(func() {
+					c := ui.Current()
 					c.SetTheme(a.palette.UI())
 					c.DisableAnimations()
-					c.Root().Background(a.palette.Shell)
+					// TODO(mygo 1.0): .Background(a.palette.Shell) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					c.Root().Style(s.Background(a.palette.Shell))
 					// Leave the two management actions above the bottom anchor while the long submenu extends past the rail.
-					ui.Row(c).Absolute().Left(x).Top(346).Children(func() {
-						a.centralControls().modelTrigger(c)
+					// TODO(mygo 1.0): .Left(x) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Row().Style(s.Position(s.Absolute), s.Left(x), s.Top(346)).Children(func() {
+						a.centralControls().modelTrigger()
 					})
 				}, 900, 380)
 				tt.Advance(time.Second)

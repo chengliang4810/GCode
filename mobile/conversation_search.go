@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"gcode/internal/i18n"
@@ -24,7 +25,9 @@ type conversationSearchResult struct {
 	score                      int
 }
 
-func (a *app) conversationSearch(c *ui.Context) *conversationSearchState {
+func (a *app) conversationSearch() *conversationSearchState {
+	c := ui.Current()
+	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
 	state := ui.Local(c.Root(), "mobile-conversation-search", func() conversationSearchState {
 		return conversationSearchState{}
 	})
@@ -34,16 +37,18 @@ func (a *app) conversationSearch(c *ui.Context) *conversationSearchState {
 	return state
 }
 
-func (a *app) conversationSearchButton(c *ui.Context, k tokens) {
-	state := a.conversationSearch(c)
-	barIcon(c.Key("conversation-search"), k, "magnifer", a.t("Search conversations"), false, func() {
+func (a *app) conversationSearchButton(k tokens) {
+	state := a.conversationSearch()
+	// TODO(mygo 1.0): barIcon no longer takes a context: give the key to the element it makes with .Key
+	barIcon(k, "magnifer", a.t("Search conversations"), false, func() {
 		state.query = ""
 		state.open = true
 	})
 }
 
-func (a *app) conversationSearchSheet(c *ui.Context, k tokens) {
-	state := a.conversationSearch(c)
+func (a *app) conversationSearchSheet(k tokens) {
+	c := ui.Current()
+	state := a.conversationSearch()
 	if !state.open {
 		return
 	}
@@ -54,11 +59,16 @@ func (a *app) conversationSearchSheet(c *ui.Context, k tokens) {
 
 	label := a.t("Search conversations")
 	closeSearch := func() { state.open = false }
-	phoneBottomSheet(c.Key("conversation-search-sheet"), k, &state.open, label, func() {
+	// TODO(mygo 1.0): phoneBottomSheet no longer takes a context: give the key to the element it makes with .Key
+	phoneBottomSheet(k, &state.open, label, func() {
+		// TODO(mygo 1.0): c.OnWindowShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown
 		c.OnWindowShortcut(0, ui.KeyBack, closeSearch)
-		ui.Row(c).FillWidth().Shrink(0).AlignItems(ui.Center).PaddingX(k.BarEdgeInset).Children(func() {
-			cardField(c.Key("conversation-search-field"), k, label, "", &state.query, "").Grow(1).Basis(0).MinWidth(0)
-			barIcon(c.Key("conversation-search-close"), k, "close", a.t("Close search"), false, closeSearch)
+		// TODO(mygo 1.0): .PaddingX(k.BarEdgeInset) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(s.Width(s.Fill), s.NoShrink(true), s.Align(s.Center), s.Padding(0, k.BarEdgeInset, 0, k.BarEdgeInset)).Children(func() {
+			// TODO(mygo 1.0): cardField no longer takes a context: give the key to the element it makes with .Key
+			cardField(k, label, "", &state.query, "").Style(s.Grow(1), s.Basis(0), s.MinWidth(0))
+			// TODO(mygo 1.0): barIcon no longer takes a context: give the key to the element it makes with .Key
+			barIcon(k, "close", a.t("Close search"), false, closeSearch)
 		})
 
 		query := strings.TrimSpace(state.query)
@@ -76,14 +86,16 @@ func (a *app) conversationSearchSheet(c *ui.Context, k tokens) {
 		case query == "":
 			status = a.t("Recent Threads")
 		}
-		cardNote(c.Key("conversation-search-status"), k, status, k.Muted).Role(ui.RoleStatus).Label(status)
-		ui.Scroll(c.Key("conversation-search-results")).FillWidth().Grow(1).Basis(0).MinHeight(0).Children(func() {
+		// TODO(mygo 1.0): cardNote no longer takes a context: give the key to the element it makes with .Key
+		cardNote(k, status, k.Muted).Role(ui.RoleStatus).Label(status)
+		ui.ScrollView().Key("conversation-search-results").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
 			for _, result := range rows {
 				archived := ""
 				if result.archived {
 					archived = a.t(i18n.ArchivedConversation)
 				}
-				cardRow(c.Key("conversation-search-result:"+result.id), k, cardRowOptions{
+				// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
+				cardRow(k, cardRowOptions{
 					Glyph: icon("chat-round-line"), Label: result.title,
 					Subtitle: joinReading(result.project, result.branch, archived),
 					Chevron:  true,

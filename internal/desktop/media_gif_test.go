@@ -44,10 +44,11 @@ func TestImagePreviewGIFPlayback(t *testing.T) {
 			cacheKeyboardTestImage(t, ref) // Registers cleanup for the shared media cache.
 			storeMedia(ref, decodeMedia(encodePreviewGIF(t, red, blue), false))
 			item := contracts.Attachment{Name: "animated.gif", AssetRef: ref, Width: 40, Height: 40}
-			view := ui.NewTester(func(c *ui.Context) {
+			view := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(a.palette.UI())
-				a.imageAttachment(c, item)
-				a.imageDialog(c)
+				a.imageAttachment(item)
+				a.imageDialog()
 			}, 640, 480)
 			button, ok := view.Find("Open animated.gif")
 			if !ok {

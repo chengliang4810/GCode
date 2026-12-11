@@ -6,6 +6,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -69,6 +70,7 @@ func latestTodoWrite(messages []contracts.Message) todoWrite {
 	return todoWrite{}
 }
 
+// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 // Full authoritative transcripts are available in GCode; no replay-window
 // watermark or legacy history fallback is needed. Only presentation lives here.
 type todoPanelState struct {
@@ -91,6 +93,7 @@ func (s *todoPanelState) observe(write todoWrite) {
 	}
 	if fresh {
 		s.expanded, s.earlier, s.later = false, false, false
+		// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 		s.scroll = ui.ScrollState{}
 	}
 	s.write = write
@@ -130,32 +133,37 @@ func (a *App) todoPanel(scope, sessionID string) *todoPanelState {
 
 // Each layer has a real clipped lower strip, so translucent surfaces cannot
 // reveal the hidden border or accept clicks there.
-func (a *App) attachedComposerPanel(c *ui.Context, key, label string, inset float32, fade bool, content func(*ui.Context)) {
+func (a *App) attachedComposerPanel(key, label string, inset float32, fade bool, content func()) {
+	c := ui.Current()
 	s := design.AttachedPanels()
-	ui.Column(c.Key(key+":inset")).FillWidth().Shrink(0).Padding(0, inset).Children(func() {
-		clip := ui.Column(c.Key(key)).Label(label).FillWidth().Shrink(0).ClipY()
+	ui.Column().Key(key+":inset").Style(style.Width(style.Fill), style.NoShrink(true), style.Padding(0, inset)).Children(func() {
+		clip := ui.Column().Key(key).Label(label).Style(style.Width(style.Fill), style.NoShrink(true), style.Overflow(style.ClipY))
 		if fade {
+			// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
 			mounted := ui.Local(clip, "mounted-at", func() time.Time { return c.Now() })
-			a.attachedFade(c, clip, *mounted)
+			a.attachedFade(clip, *mounted)
 		}
 		clip.Children(func() {
-			panel := ui.Column(c.Key(key+":surface")).FillWidth().Shrink(0).
-				Radius(s.Radius, s.Radius, 0, 0).Padding(0, 2, s.Overlap, 2).Margin(0, 0, -s.Overlap, 0)
-			panel = a.attachedComposerSurface(c, panel)
-			panel.Children(func() { content(c) })
+			// TODO(mygo 1.0): .Radius(s.Radius) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Padding(s.Overlap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Margin(-s.Overlap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Margin(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			panel := ui.Column().Key(key+":surface").Style(style.Width(style.Fill), style.NoShrink(true), style.Padding(0, 2, s.Overlap, 2), style.Margin(0, 0, -s.Overlap, 0), style.Radius(s.Radius, s.Radius, 0, 0))
+			panel = a.attachedComposerSurface(panel)
+			panel.Children(func() { content() })
 		})
 	})
 }
 
-func (a *App) composerAttachedPanels(c *ui.Context, session contracts.Session, scope string) {
+func (a *App) composerAttachedPanels(session contracts.Session, scope string) {
 	if session.ID == "" || session.SubagentType != "" {
 		return
 	}
-	a.todoTray(c, session, scope)
-	a.goalBanner(c, session)
+	a.todoTray(session, scope)
+	a.goalBanner(session)
 }
 
-func (a *App) todoTray(c *ui.Context, session contracts.Session, scope string) {
+func (a *App) todoTray(session contracts.Session, scope string) {
+	c := ui.Current()
 	state := a.todoPanel(scope, session.ID)
 	if !state.visible() {
 		return
@@ -168,25 +176,31 @@ func (a *App) todoTray(c *ui.Context, session contracts.Session, scope string) {
 	key := "todo-panel:" + scope + ":" + session.ID
 	live := session.Status == contracts.Working || session.Status == contracts.AwaitingInput
 	summary := state.summary
-	a.attachedComposerPanel(c, key, tr(c, "Todo list"), inset, true, func(c *ui.Context) {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+	a.attachedComposerPanel(key, tr("Todo list"), inset, true, func() {
+		c := ui.Current()
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
 			label, glyph := "Expand todos", "alt-arrow-up"
 			if state.expanded {
 				label, glyph = "Collapse todos", "alt-arrow-down"
 			}
-			controlAttachedToggle(c.Key(key+":toggle"), tr(c, label)).Value(fmt.Sprintf("%d/%d", summary.done, summary.total)).Grow(1).MinWidth(0).Children(func() {
-				icon(c, "checklist", s.GlyphSize)
-				ui.Text(c, tr(c, "Todo")).SingleLine().FontWeight(500)
-				ui.Text(c.Key(key+":count"), fmt.Sprintf("%d/%d", summary.done, summary.total)).SingleLine().TextColor(a.palette.Muted)
+			// TODO(mygo 1.0): controlAttachedToggle no longer takes a context: give the key to the element it makes with .Key
+			controlAttachedToggle(tr(label)).Value(fmt.Sprintf("%d/%d", summary.done, summary.total)).Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+				icon("checklist", s.GlyphSize)
+				ui.Text(tr("Todo")).Style(style.SingleLine(true), style.FontWeight(500))
+				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Textf("%d/%d", summary.done, summary.total).Key(key+":count").Style(style.SingleLine(true), style.TextColor(a.palette.Muted))
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if i := summary.headline(); !state.expanded && i >= 0 {
-					ui.Text(c.Key(key+":headline"), state.write.Items[i].Text).Grow(1).MinWidth(0).SingleLine().TextColor(a.palette.Muted)
+					// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(state.write.Items[i].Text).Key(key+":headline").Style(style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.TextColor(a.palette.Muted))
 				} else {
-					ui.Spacer(c).Grow(1)
+					ui.Spacer().Style(style.Grow(1))
 				}
-				icon(c, glyph, 13)
+				icon(glyph, 13)
 			}).OnClick(func() { state.expanded = !state.expanded; state.openedAt = c.Now() })
 			if !live {
-				inlineIconButton(c.Key(key+":dismiss"), "close", tr(c, "Dismiss todos")).OnClick(func() {
+				// TODO(mygo 1.0): inlineIconButton no longer takes a context: give the key to the element it makes with .Key
+				inlineIconButton("close", tr("Dismiss todos")).OnClick(func() {
 					state.dismissed, state.expanded = true, false
 				})
 			}
@@ -194,11 +208,13 @@ func (a *App) todoTray(c *ui.Context, session contracts.Session, scope string) {
 		if !state.expanded {
 			return
 		}
+		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 		_, height := c.Size()
-		rows := ui.Column(c.Key(key+":rows")).Label(tr(c, "Todo list")).FillWidth().Margin(2, 0, 6, 0)
-		a.attachedFade(c, rows, state.openedAt)
+		rows := ui.Column().Key(key+":rows").Label(tr("Todo list")).Style(style.Width(style.Fill), style.Margin(2, 0, 6, 0))
+		a.attachedFade(rows, state.openedAt)
 		rows.Children(func() {
-			controlTodoScroll(c.Key(key+":scroll"), &state.scroll, height*.3).Children(func() {
+			// TODO(mygo 1.0): controlTodoScroll no longer takes a context: give the key to the element it makes with .Key
+			controlTodoScroll(&state.scroll, height*.3).Children(func() {
 				start, end := todoFocusWindow(state.write.Items, state.summary)
 				fold := func(earlier bool, count int) {
 					side, noun, open := "later", "%d later", &state.later
@@ -217,25 +233,29 @@ func (a *App) todoTray(c *ui.Context, session contracts.Session, scope string) {
 							glyph = "alt-arrow-up"
 						}
 					}
-					controlAttachedToggle(c.Key(key+":fold-"+side), fmt.Sprintf(tr(c, action), count)).FillWidth().Children(func() {
-						icon(c, glyph, 12)
-						ui.Text(c, fmt.Sprintf(tr(c, noun), count)).TextColor(a.palette.Muted)
+					// TODO(mygo 1.0): controlAttachedToggle no longer takes a context: give the key to the element it makes with .Key
+					controlAttachedToggle(fmt.Sprintf(tr(action), count)).Style(style.Width(style.Fill)).Children(func() {
+						icon(glyph, 12)
+						// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Textf(tr(noun), count).Style(style.TextColor(a.palette.Muted))
 					}).OnClick(func() { *open = !*open })
 				}
 				if start > 0 {
 					fold(true, start)
 				}
+				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				for i, item := range state.write.Items {
 					if i < start && !state.earlier || i >= end && !state.later {
 						continue
 					}
-					row := controlTodoRow(c.Key(fmt.Sprintf("%s:item:%d", key, i)), item.Status)
+					// TODO(mygo 1.0): controlTodoRow no longer takes a context: give the key to the element it makes with .Key
+					row := controlTodoRow(item.Status)
 					if item.WaitReason != "" {
 						row.Tooltip(item.WaitReason)
 					}
 					row.Children(func() {
-						controlTodoGlyph(c, item.Status, live, live && !a.reduceMotion(c) && !c.Instant(), a.palette.Glyph)
-						ui.Text(c.Key(fmt.Sprintf("%s:text:%d", key, i)), item.Text).Grow(1).MinWidth(0)
+						controlTodoGlyph(item.Status, live, live && !a.reduceMotion() && !c.Instant(), a.palette.Glyph)
+						ui.Text(item.Text).Key(fmt.Sprintf("%s:text:%d", key, i)).Style(style.Grow(1), style.MinWidth(0))
 					})
 				}
 				if end < len(state.write.Items) {
@@ -246,13 +266,16 @@ func (a *App) todoTray(c *ui.Context, session contracts.Session, scope string) {
 	})
 }
 
-func (a *App) attachedFade(c *ui.Context, element ui.Element, started time.Time) {
-	if a.reduceMotion(c) || c.Instant() || started.IsZero() {
+func (a *App) attachedFade(element ui.Element, started time.Time) {
+	c := ui.Current()
+	if a.reduceMotion() || c.Instant() || started.IsZero() {
 		return
 	}
 	progress := min(max(float32(c.Now().Sub(started))/float32(150*time.Millisecond), 0), 1)
-	element.Opacity(panelEase(progress))
+	// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+	element.Style(ui.LiveOpacity(panelEase(progress)))
 	if progress < 1 {
+		// TODO(mygo 1.0): c.AnimationFrame is gone: an animated value (ui.NewAnimated, ui.Spring) or ui.OnFrame asks for frames while it moves; in a Draw, p.RepaintNext()
 		c.AnimationFrame()
 	}
 }

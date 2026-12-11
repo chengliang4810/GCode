@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -80,7 +81,7 @@ func TestRevealDirectoryClearsSearchAndExpandsAncestors(t *testing.T) {
 }
 func TestClosingSideSessionCallsOnlyItsLifecycleHook(t *testing.T) {
 	s, _, snapshot := testWorkspace(t)
-	s.RenderSession = func(*ui.Context, string) {}
+	s.RenderSession = func(string) {}
 	called := ""
 	s.OnCloseSession = func(id string) { called = id }
 	s.OpenSession("agent")
@@ -135,17 +136,17 @@ func TestWorkspaceAndDockExplorerOwnTheirFocusListsAndDialogs(t *testing.T) {
 	showDock := true
 	var workspaceInput, dockInput ui.Rect
 	var workspaceTreeFocused, dockTreeFocused bool
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Row(c).Fill().Children(func() {
-			ui.Column(c.Key("workspace-host")).Width(400).FillHeight().Children(func() { s.View(c) })
+	tt := ui.NewTester(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			ui.Column().Key("workspace-host").Style(style.Width(400), style.Height(style.Fill)).Children(func() { s.View() })
 			if showDock {
-				ui.Column(c.Key("dock-host")).Width(286).FillHeight().Children(func() { s.FilesDockView(c) })
+				ui.Column().Key("dock-host").Style(style.Width(286), style.Height(style.Fill)).Children(func() { s.FilesDockView() })
 			}
 		})
-		workspaceInput = s.search.workspace.input.Bounds(c)
-		dockInput = s.search.dock.input.Bounds(c)
-		workspaceTreeFocused = s.search.workspace.tree.Focused(c)
-		dockTreeFocused = s.search.dock.tree.Focused(c)
+		workspaceInput = s.search.workspace.input.Bounds()
+		dockInput = s.search.dock.input.Bounds()
+		workspaceTreeFocused = s.search.workspace.tree.Focused()
+		dockTreeFocused = s.search.dock.tree.Focused()
 	}, 686, 600)
 	tt.Frame()
 	if workspaceInput.W == 0 || dockInput.W == 0 || workspaceInput == dockInput {

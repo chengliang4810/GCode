@@ -7,6 +7,7 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/workflow"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -14,6 +15,7 @@ func TestWorkflowTimelineLedgeDoesNotDuplicateVisibleLamps(t *testing.T) {
 	timeline := workflow.BuildTimeline(ledgeRun())
 	app := ledgeApp(t)
 	viewport := workflow.StationCenterX(2) + 8
+	// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 	fold := app.workflowTimelineFold(timeline, &ui.ScrollState{}, viewport)
 	if len(fold.Left) != 0 || len(fold.Right) != 3 || fold.Right[0] != 3 {
 		t.Fatalf("visible stage marker must stay off the ledge: %+v", fold)
@@ -44,10 +46,11 @@ func ledgeApp(t *testing.T) *App {
 }
 
 func ledgeTester(app *App) *ui.Tester {
-	return ui.NewTester(func(c *ui.Context) {
+	return ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		ui.Column(c).Fill().Padding(12).Children(func() {
-			app.workflowRunCard(c, ledgeRun(), 720)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12)).Children(func() {
+			app.workflowRunCard(ledgeRun(), 720)
 		})
 	}, 900, 900)
 }
@@ -57,12 +60,13 @@ func TestWorkflowTimelineScrollbarMatchesViewport(t *testing.T) {
 	run := ledgeRun()
 	var viewport ui.Rect
 	var cWidth float32 = 480
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
 		state, _ := app.workflowTimelineScroll(run.ID)
-		viewport = state.Bounds(c)
-		ui.Column(c).Width(cWidth).Padding(12).Children(func() {
-			app.workflowRunCard(c, run, 720)
+		viewport = state.Bounds()
+		ui.Column().Style(s.Width(cWidth), s.Padding(12)).Children(func() {
+			app.workflowRunCard(run, 720)
 		})
 	}, 900, 900)
 	for _, width := range []float32{480, 320, 600} {
@@ -109,10 +113,11 @@ func TestWorkflowTimelineLedgeStaysAwayWhenEverythingFits(t *testing.T) {
 	run := ledgeRun()
 	run.Phases = run.Phases[:2]
 	app.state.WorkflowRuns = []contracts.WorkflowRun{run}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		ui.Column(c).Fill().Padding(12).Children(func() {
-			app.workflowRunCard(c, run, 720)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12)).Children(func() {
+			app.workflowRunCard(run, 720)
 		})
 	}, 900, 900)
 	tt.Frame()
@@ -131,10 +136,11 @@ func TestWorkflowTimelineLedgeKeepsTheHoleColor(t *testing.T) {
 		ID: "h-1", RunID: run.ID, PhaseID: "phase-f", Title: "The ending", Status: contracts.WorkflowHoleWaiting,
 	}}
 	app.state.WorkflowRuns = []contracts.WorkflowRun{run}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		ui.Column(c).Fill().Padding(12).Children(func() {
-			app.workflowRunCard(c, run, 720)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12)).Children(func() {
+			app.workflowRunCard(run, 720)
 		})
 	}, 900, 900)
 	tt.Frame()

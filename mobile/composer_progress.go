@@ -50,9 +50,11 @@ func composerTodo(messages []contracts.Message) transcript.Row {
 	return transcript.Row{}
 }
 
-func (a *app) composerProgress(c *ui.Context, k tokens, status conversationStatus) {
+func (a *app) composerProgress(k tokens, status conversationStatus) {
+	c := ui.Current()
 	if status.Todo.Label != "" {
-		a.stepRow(c.Key("composer-todo"), k, status.Todo, stepStandalone)
+		// TODO(mygo 1.0): stepRow no longer takes a context: give the key to the element it makes with .Key
+		a.stepRow(k, status.Todo, stepStandalone)
 	}
 	if goal := status.Goal; goal != nil {
 		label := a.t(composerGoalLabel(goal))
@@ -78,6 +80,7 @@ func (a *app) composerProgress(c *ui.Context, k tokens, status conversationStatu
 		if goal.NextAction != "" {
 			body = append(body, a.t("Next: ")+goal.NextAction)
 		}
+		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 		stepRow(c.Key("composer-goal:"+goal.ID), k, stepOptions{
 			Glyph: icon(glyph), Motion: motion, Detail: goal.Objective, Body: strings.Join(body, "\n"),
 			Accessible: label + ": " + goal.Objective,

@@ -7,9 +7,11 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/workbench"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
+// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 type sideComposerState struct {
 	composerControls
 	configSequence uint64
@@ -133,7 +135,7 @@ func (a *App) sideTranscriptCache(sessionID string) *transcriptCache {
 // sideTranscript mounts the same native message renderer in a workspace tab.
 // Scroll and fold identities belong to this pane, so opening an agent never
 // navigates the central conversation or replaces its draft and selection.
-func (a *App) sideTranscript(c *ui.Context, sessionID string) {
+func (a *App) sideTranscript(sessionID string) {
 	var session contracts.Session
 	for _, candidate := range a.state.Sessions {
 		if candidate.ID == sessionID {
@@ -157,39 +159,44 @@ func (a *App) sideTranscript(c *ui.Context, sessionID string) {
 	if _, _, working := a.workingState(sessionID); len(conversation) == 0 && working {
 		conversation = []conversationRow{{Key: "side:" + sessionID + ":working", Message: -1, Trailer: true}}
 	}
-	a.prepareTranscriptMarkdown(c)
-	root := ui.Column(c.Key("side-transcript:" + sessionID)).Fill()
+	a.prepareTranscriptMarkdown()
+	root := ui.Column().Key("side-transcript:"+sessionID).Style(s.Width(s.Fill), s.Height(s.Fill))
+	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
+	// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 	list := ui.Local(root, "messages", func() ui.ListState { return ui.ListState{FollowEnd: true} })
 	list.Key = func(i int) any { return conversation[i].Key }
-	a.transcriptListScope(c, root, list, sessionID, func() {
-		defer a.sessionStorageNotice(c, session)
+	a.transcriptListScope(root, list, sessionID, func() {
+		defer a.sessionStorageNotice(session)
 		pane := transcriptPane{cache: cache, scope: "side:" + sessionID, session: sessionID}
-		a.transcriptScope(c, pane.scope, func() {
-			if a.sessionDetailsLoadingPlaceholder(c, sessionID) && !a.hasLocalSend(sessionID) {
+		a.transcriptScope(pane.scope, func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if a.sessionDetailsLoadingPlaceholder(sessionID) && !a.hasLocalSend(sessionID) {
 				// A load younger than the reveal delay keeps the resting
 				// layout; the scheduled repaint decides whether it stays.
-				ui.Column(c).Grow(1).FillWidth()
+				ui.Column().Style(s.Grow(1), s.Width(s.Fill))
 			} else if a.sessionDetailsAreLoading(sessionID) && !a.hasLocalSend(sessionID) {
-				ui.Column(c).Grow(1).FillWidth().AlignItems(ui.Center).Justify(ui.Center).Opacity(a.sessionDetailsLoadingOpacity(c, sessionID)).Children(func() {
-					ui.Text(c, tr(c, "Loading conversation…")).TextColor(a.palette.Muted)
+				// TODO(mygo 1.0): .Opacity(a.sessionDetailsLoadingOpacity(sessionID)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Opacity(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Opacity(a.sessionDetailsLoadingOpacity(sessionID))).Children(func() {
+					// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(tr("Loading conversation…")).Style(s.TextColor(a.palette.Muted))
 				})
 			} else {
-				ui.List(c, list, len(conversation), func(i int) {
-					a.transcriptRowView(c, pane, messages, conversation, i, transcriptRowLayout{padding: 16, nested: true})
-				}).Grow(1).FillWidth().Gap(0).Padding(20, 0)
+				ui.List(list, len(conversation), func(i int) {
+					a.transcriptRowView(pane, messages, conversation, i, transcriptRowLayout{padding: 16, nested: true})
+				}).Style(s.Grow(1), s.Width(s.Fill), s.Gap(0), s.Padding(20, 0))
 			}
 		})
 		if session.SubagentType != "" {
-			a.subagentTranscriptFooter(c, session)
-			ui.Box(c).Height(composerBottomInset)
+			a.subagentTranscriptFooter(session)
+			ui.Box().Style(s.Height(composerBottomInset))
 			return
 		}
-		a.sideQueuedMessages(c, sessionID, state)
-		a.sideComposerView(c, session, state)
+		a.sideQueuedMessages(sessionID, state)
+		a.sideComposerView(session, state)
 	})
 }
 
-func (a *App) subagentTranscriptFooter(c *ui.Context, session contracts.Session) {
+func (a *App) subagentTranscriptFooter(session contracts.Session) {
 	label := session.ModelID
 	for _, candidate := range a.state.Models {
 		if candidate.ID == session.ModelID {
@@ -198,36 +205,40 @@ func (a *App) subagentTranscriptFooter(c *ui.Context, session contracts.Session)
 		}
 	}
 	if session.ReasoningLevel != "" {
-		label += " " + tr(c, session.ReasoningLevel)
+		label += " " + tr(session.ReasoningLevel)
 	}
-	ui.Row(c.Key("subagent-footer:"+session.ID)).FillWidth().Padding(12, 16, 0, 16).
-		Gap(6).AlignItems(ui.Start).Children(func() {
-		ui.Column(c.Key("subagent-footer-info:" + session.ID)).Grow(1).MinWidth(0).Gap(4).Children(func() {
-			ui.Row(c).FillWidth().Wrap().Gap(design.Metrics().Gap).AlignItems(ui.Center).Children(func() {
-				ui.Text(c.Key("subagent-model:"+session.ID), label).MaxWidthPercent(100).Wrap().
-					FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Muted)
+	ui.Row().Key("subagent-footer:"+session.ID).Style(s.Width(s.Fill), s.Padding(12, 16, 0, 16), s.Gap(6), s.Align(s.Start)).Children(func() {
+		ui.Column().Key("subagent-footer-info:"+session.ID).Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
+			// TODO(mygo 1.0): .Gap(design.Metrics().Gap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(design.Metrics().Gap), s.Align(s.Center)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(label).Key("subagent-model:"+session.ID).Style(s.MaxWidth(s.Percent(100)), s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Muted))
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if stats := a.metricsFor(session.ID, ""); metricsAvailable(stats) {
-					ui.Row(c.Key("subagent-metrics:" + session.ID)).MinWidth(0).MarginStart(ui.Auto).Children(func() {
-						a.metricsGroup(c, "conversation-metrics:"+session.ID, stats, false)
+					ui.Row().Key("subagent-metrics:"+session.ID).Style(s.MinWidth(0), s.MarginStart(s.AutoMargin)).Children(func() {
+						a.metricsGroup("conversation-metrics:"+session.ID, stats, false)
 					})
 				}
 			})
 			if decision := a.subagentDecisionForSession(session.ID); decision != nil {
-				a.modelDecisionDetails(c, "subagent-decision:"+session.ID, decision)
+				a.modelDecisionDetails("subagent-decision:"+session.ID, decision)
 			}
 		})
 		if session.Status == contracts.Working || session.Status == contracts.AwaitingInput {
-			a.controlStopButton(c.Key("subagent-stop:"+session.ID), tr(c, "Stop response in ")+session.Title).
+			// TODO(mygo 1.0): controlStopButton no longer takes a context: give the key to the element it makes with .Key
+			a.controlStopButton(tr("Stop response in ") + session.Title).
 				OnClick(func() { a.stopSideMessage(session.ID) })
 		}
 	})
 }
 
-func (a *App) sideComposerView(c *ui.Context, session contracts.Session, state *sideComposerState) {
+func (a *App) sideComposerView(session contracts.Session, state *sideComposerState) {
+	c := ui.Current()
 	if session.SubagentType != "" {
 		return
 	}
 	controls := a.sideControls(session.ID, state)
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	viewport, _ := c.Size()
 	columns := allocatePanels(viewport, a.shownSidebarWidth(), a.filesWidth, a.rightWidth, a.fit, a.rightExpanded)
 	transcriptWidth := float32(a.state.Settings.Appearance.TranscriptWidth)
@@ -235,9 +246,10 @@ func (a *App) sideComposerView(c *ui.Context, session contracts.Session, state *
 		transcriptWidth = 736
 	}
 	outerWidth := composerOuterWidth(columns.Right, transcriptWidth, false)
-	ui.Column(c).FillWidth().Children(func() {
-		ui.Column(c).FillWidth().MaxWidth(outerWidth).AlignSelf(ui.Center).Padding(0, 16, 16, 16).Children(func() {
-			if a.questionComposer(c, session.ID, "side:"+session.ID) {
+	ui.Column().Style(s.Width(s.Fill)).Children(func() {
+		// TODO(mygo 1.0): .MaxWidth(outerWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(outerWidth), s.AlignSelf(s.Center), s.Padding(0, 16, 16, 16)).Children(func() {
+			if a.questionComposer(session.ID, "side:"+session.ID) {
 				return
 			}
 			running := session.Status == contracts.Working || session.Status == contracts.AwaitingInput
@@ -251,12 +263,13 @@ func (a *App) sideComposerView(c *ui.Context, session contracts.Session, state *
 			case running:
 				mode = composerSteer
 			}
-			a.composerAttachedPanels(c, session, "side")
-			a.nativeComposerSurface(c, composerSurfaceProps{
+			a.composerAttachedPanels(session, "side")
+			// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
+			a.nativeComposerSurface(composerSurfaceProps{
 				keyPrefix: "side:" + session.ID + ":",
 				draft:     &state.Draft, input: &state.Input, surface: &state.Surface, controls: controls,
-				inputLabel: tr(c, "Message to ") + session.Title, attachLabel: tr(c, "Attach files to ") + session.Title,
-				sendLabel: tr(c, "Send message to ") + session.Title, stopLabel: tr(c, "Stop response in ") + session.Title,
+				inputLabel: tr("Message to ") + session.Title, attachLabel: tr("Attach files to ") + session.Title,
+				sendLabel: tr("Send message to ") + session.Title, stopLabel: tr("Stop response in ") + session.Title,
 				steerLabel: "Steer the running response", queueLabel: "Queue for the next turn", sendMode: mode,
 				running:   running,
 				canSend:   canSend,
@@ -264,12 +277,13 @@ func (a *App) sideComposerView(c *ui.Context, session contracts.Session, state *
 				autofocus: true, focusPending: &state.FocusPending, stopWithEscape: a.state.Settings.General.StopWithEscape,
 				renderStaged: func() {
 					if len(state.Attachments) > 0 {
-						ui.Row(c).Wrap().Padding(12, 16, 0, 16).Gap(6).Children(func() {
+						ui.Row().Style(s.Wrap(true), s.Padding(12, 16, 0, 16), s.Gap(6)).Children(func() {
 							for _, item := range state.Attachments {
+								// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 								c.Key(item.ID)
-								ui.Row(c).AlignItems(ui.Center).Children(func() {
-									a.attachmentChip(c, item, false)
-									attachmentDismissButton(c, tr(c, "Remove side attachment: ")+item.Name).OnClick(func() {
+								ui.Row().Style(s.Align(s.Center)).Children(func() {
+									a.attachmentChip(item, false)
+									attachmentDismissButton(tr("Remove side attachment: ") + item.Name).OnClick(func() {
 										for i, candidate := range state.Attachments {
 											if candidate.ID == item.ID {
 												state.Attachments = append(state.Attachments[:i], state.Attachments[i+1:]...)
@@ -290,17 +304,19 @@ func (a *App) sideComposerView(c *ui.Context, session contracts.Session, state *
 				},
 				onMention: func(file workbench.FileDrag) { state.Draft += " @" + file.Path },
 			})
-			ui.Box(c).Height(8).Shrink(0)
-			ui.Row(c).FillWidth().Height(composerFooterHeight).Margin(0, 0, -8, 0).Justify(ui.End).Padding(0, 10, 0, 4).Children(func() {
-				a.conversationMetricsView(c, session.ID)
-				a.composerUsage(c, session, &state.FooterUsage, true)
+			ui.Box().Style(s.Height(8), s.NoShrink(true))
+			ui.Row().Style(s.Width(s.Fill), s.Height(composerFooterHeight), s.Margin(0, 0, -8, 0), s.Justify(s.End), s.Padding(0, 10, 0, 4)).Children(func() {
+				a.conversationMetricsView(session.ID)
+				a.composerUsage(session, &state.FooterUsage, true)
 			})
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if state.Failure != "" {
-				ui.Text(c, state.Failure).FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Readable(a.palette.Danger)).Margin(6, 12, 0, 12)
+				// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(state.Failure).Style(s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Readable(a.palette.Danger)), s.Margin(6, 12, 0, 12))
 			}
 		})
 		// Share the central composer's bottom inset so both pills align.
-		ui.Box(c).Height(composerBottomInset)
+		ui.Box().Style(s.Height(composerBottomInset))
 	})
 }
 
@@ -313,29 +329,31 @@ func (a *App) stopSideMessage(id string) {
 	}
 }
 
-func (a *App) sideQueuedMessages(c *ui.Context, id string, state *sideComposerState) {
+func (a *App) sideQueuedMessages(id string, state *sideComposerState) {
+	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for _, queued := range a.state.Queue {
 		// A steering row is already the user's message in the pane above.
 		if queued.SessionID != id || !isUserQueuedMessage(queued) || queued.Delivery == "steer" {
 			continue
 		}
 		q := queued
-		row := ui.Row(c).FillWidth().Padding(6, 16).Gap(8).AlignItems(ui.Center).Children(func() {
-			icon(c, "queue-drag-handle", 14)
-			ui.Text(c, q.Text).SingleLine().Grow(1).FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Muted)
+		row := ui.Row().Style(s.Width(s.Fill), s.Padding(6, 16), s.Gap(8), s.Align(s.Center)).Children(func() {
+			icon("queue-drag-handle", 14)
+			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(q.Text).Style(s.SingleLine(true), s.Grow(1), s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Muted))
 			if a.state.Runtime != nil {
-				iconButton(c, "queue-send", tr(c, "Send now (interrupt)")).OnClick(func() {
+				iconButton("queue-send", tr("Send now (interrupt)")).OnClick(func() {
 					a.dispatch(contracts.Command{Kind: "queue.send", ID: q.ID})
 				})
 			}
-			iconButton(c, "pen", tr(c, "Edit queued side message")).OnClick(func() {
+			iconButton("pen", tr("Edit queued side message")).OnClick(func() {
 				state.Draft = q.Text
 				state.Attachments = append([]contracts.Attachment(nil), q.Attachments...)
 				state.FocusPending = true
 				a.dispatch(contracts.Command{Kind: "queue.remove", ID: q.ID})
 			})
-			iconButton(c, "close", tr(c, "Remove queued side message")).OnClick(func() { a.dispatch(contracts.Command{Kind: "queue.remove", ID: q.ID}) })
+			iconButton("close", tr("Remove queued side message")).OnClick(func() { a.dispatch(contracts.Command{Kind: "queue.remove", ID: q.ID}) })
 		})
-		a.queueDragTarget(c, row, q.SessionID, q.ID)
+		a.queueDragTarget(row, q.SessionID, q.ID)
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/model"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -19,10 +20,11 @@ func TestModelMetadataDialogIsIsolatedAndPersistsToRealCore(t *testing.T) {
 	provider := model.Provider{ID: "modal", Name: "Models", Protocol: model.Chat, BaseURL: "https://example.com/v1",
 		Models: []model.Model{{ID: "first"}, {ID: "second"}}}
 	app.dispatch(contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}})
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		ui.Column(c).Fill().Padding(16).Gap(12).Children(func() { app.customProviderSettings(c) })
-		app.settingsRemovalDialog(c)
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16), style.Gap(12)).Children(func() { app.customProviderSettings() })
+		app.settingsRemovalDialog()
 	}, 1000, 800)
 	if err := tt.Click("Edit model first"); err != nil {
 		t.Fatal(err)
@@ -114,9 +116,10 @@ func TestModelSettingsDeleteAndProviderToggleUseRealCore(t *testing.T) {
 	}
 	state, _ := core.Snapshot(context.Background())
 	app.apply(state)
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		ui.Column(c).Fill().Padding(16).Gap(16).Children(func() { app.customProviderSettings(c) })
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16), style.Gap(16)).Children(func() { app.customProviderSettings() })
 	}, 1000, 1100)
 	for _, label := range []string{"Enable model first", "Move model 1 up", "Move model 1 down", "Model actions first"} {
 		if _, ok := tt.Find(label); ok {
@@ -181,9 +184,10 @@ func TestModelSettingsRevealKeepsUnsubmittedDraft(t *testing.T) {
 			provider := model.Provider{ID: "draft-actions", Name: "Draft actions", Protocol: model.Chat, BaseURL: "https://example.com/v1",
 				Models: []model.Model{{ID: "model"}}}
 			app.dispatch(contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}})
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(app.palette.UI())
-				ui.Column(c).Fill().Padding(16).Children(func() { app.customProviderSettings(c) })
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16)).Children(func() { app.customProviderSettings() })
 			}, 1000, 800)
 			if err := tt.Click("API key"); err != nil {
 				t.Fatal(err)
@@ -211,9 +215,10 @@ func TestModelSettingsKeySavesOnlyOnBlur(t *testing.T) {
 				app.palette = design.Palette("gcode-dark", dark)
 				provider := model.Provider{ID: "auto-key", Name: "Auto key", Protocol: model.Chat}
 				app.dispatch(contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}})
-				tt := ui.NewTester(func(c *ui.Context) {
+				tt := ui.NewTester(func() {
+					c := ui.Current()
 					c.SetTheme(app.palette.UI())
-					ui.Column(c).Fill().Children(func() { app.customProviderSettings(c) })
+					ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { app.customProviderSettings() })
 				}, width, 800)
 				if err := tt.Click("API key"); err != nil {
 					t.Fatal(err)
@@ -258,9 +263,11 @@ func TestModelSettingsRevealSavedKey(t *testing.T) {
 					BaseURL: "https://example.com/v1", APIKey: "saved-original-secret"}
 				app.dispatch(contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}})
 				var displayed string
-				tt := ui.NewTester(func(c *ui.Context) {
+				tt := ui.NewTester(func() {
+					c := ui.Current()
 					c.SetTheme(app.palette.UI())
-					ui.Column(c).Fill().Padding(16).Children(func() { app.customProviderSettings(c) })
+					ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16)).Children(func() { app.customProviderSettings() })
+					// TODO(mygo 1.0): c.Resolve(h) is gone: keep the ui.Element itself (.Ref(&el))
 					displayed = c.Resolve(app.modelsUI.inputs[2]).InputDisplayText()
 				}, width, 800)
 				if err := tt.Click("Show API key"); err != nil {
@@ -323,9 +330,10 @@ func TestModelSettingsRevealedKeyIsNotResubmittedByUnrelatedEdits(t *testing.T) 
 	provider := model.Provider{ID: "saved", Name: "Saved", Protocol: model.Chat,
 		BaseURL: "https://example.com/v1", APIKey: "original-secret"}
 	app.dispatch(contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}})
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		ui.Column(c).Fill().Padding(16).Children(func() { app.customProviderSettings(c) })
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16)).Children(func() { app.customProviderSettings() })
 	}, 1000, 800)
 	if err := tt.Click("Show API key"); err != nil {
 		t.Fatal(err)
@@ -397,9 +405,10 @@ func TestModelSettingsInlineBlurReachesRealCore(t *testing.T) {
 	provider := model.Provider{ID: "inline-input", Name: "Inline inputs", Protocol: model.Chat, BaseURL: "https://example.com/v1",
 		Models: []model.Model{{ID: "model"}}}
 	app.dispatch(contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}})
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		ui.Column(c).Fill().Padding(16).Children(func() { app.customProviderSettings(c) })
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16)).Children(func() { app.customProviderSettings() })
 	}, 1000, 800)
 	if err := tt.Click("API key"); err != nil {
 		t.Fatal(err)

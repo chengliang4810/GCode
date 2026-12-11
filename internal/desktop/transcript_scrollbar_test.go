@@ -31,10 +31,11 @@ func TestTranscriptScrollbarTracksConversationPaneEdge(t *testing.T) {
 				a.state.Revision++
 				a.palette = design.Palette("gcode", dark)
 				var viewport ui.Rect
-				tt := ui.NewTester(func(c *ui.Context) {
+				tt := ui.NewTester(func() {
+					c := ui.Current()
 					c.SetTheme(a.palette.UI())
-					a.View(c)
-					viewport = a.messages.Bounds(c)
+					a.View()
+					viewport = a.messages.Bounds()
 				}, scene.width, 800)
 				tt.Frame()
 				pane, ok := tt.Find("Conversation pane")

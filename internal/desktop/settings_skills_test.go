@@ -14,6 +14,7 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	localize "gcode/internal/i18n/view"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -47,10 +48,11 @@ func TestGlobalSkillSettingsWithRealCore(t *testing.T) {
 				palette = "gcode-dark"
 			}
 			app.palette = design.Palette(palette, theme.dark)
-			tt := ui.NewTester(func(c *ui.Context) {
-				localize.Set(c, theme.language)
+			tt := ui.NewTester(func() {
+				c := ui.Current()
+				localize.Set(theme.language)
 				c.SetTheme(app.palette.UI())
-				app.settingsView(c)
+				app.settingsView()
 			}, theme.width, 650)
 			click := func(label string) {
 				t.Helper()
@@ -102,9 +104,10 @@ func TestSkillDetailsAndEditorUseSeparateModalDialogs(t *testing.T) {
 	app, core := runtimeSettingsTestApp(t)
 	skill := contracts.UserSkill{ID: "review", Name: "Review change", Description: "Check changes before release.", Content: "# Review\nInspect the working tree.", Enabled: true}
 	app.dispatch(contracts.Command{Kind: "resource.skill.save", Resource: &contracts.ResourceInput{Skill: &skill}})
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		ui.Column(c).Fill().Padding(16).Gap(12).Children(func() { app.skillSettings(c) })
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16), style.Gap(12)).Children(func() { app.skillSettings() })
 	}, 1000, 800)
 	add, ok := tt.Find("Add skill")
 	if !ok {
@@ -171,9 +174,10 @@ func testSkillImportDialog(t *testing.T, dark bool, width int) {
 	if err := os.WriteFile(filepath.Join(directory, "examples", "review.md"), []byte("Review the diff."), 0644); err != nil {
 		t.Fatal(err)
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		ui.Column(c).Fill().Padding(16).Gap(12).Children(func() { app.skillSettings(c) })
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16), style.Gap(12)).Children(func() { app.skillSettings() })
 	}, width, 800)
 	if err := tt.Click("Import skill"); err != nil {
 		t.Fatal(err)
@@ -241,7 +245,7 @@ func TestSkillDialogSaveFailuresKeepTheCorrectDraft(t *testing.T) {
 			}
 			app.capabilityUI.skill.Name = "Keep my skill"
 			app.capabilityUI.skill.Description = "Retain this unsaved description."
-			tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(app.palette.UI()); app.skillSettings(c) }, 1000, 800)
+			tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.skillSettings() }, 1000, 800)
 			if err := tt.Click(action); err != nil {
 				t.Fatal(err)
 			}
@@ -269,12 +273,13 @@ func TestSkillDialogsRenderBothLanguages(t *testing.T) {
 			app.state.Settings.General.Language = language
 			app.route, app.section = "settings", "Skills"
 			app.state.UserResources.Skills = []contracts.UserSkill{{ID: "review", Name: "Review change", Description: "Check changes before release.", Content: "# Review\nRead and test changed behavior.", Enabled: true, Path: `C:\Users\user\.gcode\skills\review\SKILL.md`, Files: []string{"examples/review.md", "scripts/check.ps1"}}}
-			tt := ui.NewTester(func(c *ui.Context) {
-				localize.Set(c, language)
+			tt := ui.NewTester(func() {
+				c := ui.Current()
+				localize.Set(language)
 				c.SetTheme(app.palette.UI())
-				ui.Row(c).Fill().Children(func() {
-					ui.Column(c).Width(220).FillHeight().Children(func() { app.settingsNavigation(c) })
-					app.settingsView(c)
+				ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+					ui.Column().Style(style.Width(220), style.Height(style.Fill)).Children(func() { app.settingsNavigation() })
+					app.settingsView()
 				})
 			}, 1100, 850)
 			for _, mode := range []string{"details", "edit", "import"} {

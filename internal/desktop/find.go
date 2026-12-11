@@ -7,15 +7,16 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/designsystem"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func (a *App) openConversationFind(c *ui.Context) {
+func (a *App) openConversationFind() {
 	if a.route != "chat" || a.sessionID == "" {
 		return
 	}
 	if a.expanded["conversation-find"] {
-		a.findInput.SelectAll(c)
+		a.findInput.SelectAll()
 		return
 	}
 	a.expanded["conversation-find"] = true
@@ -26,31 +27,35 @@ func (a *App) closeConversationFind() {
 	a.focusComposer = true
 }
 
-func (a *App) conversationFindBar(c *ui.Context, messages []contracts.Message, rows []conversationRow) {
+func (a *App) conversationFindBar(messages []contracts.Message, rows []conversationRow) {
+	c := ui.Current()
 	matches := a.conversationMatches(&a.transcriptCache, messages, rows, a.conversationQuery)
 	previous := func() { a.moveConversationFind(matches, -1) }
 	next := func() { a.moveConversationFind(matches, 1) }
-	ui.Row(c.Key("conversation-find-bar")).FillWidth().Padding(4, 12).Gap(6).AlignItems(ui.Center).Children(func() {
-		label := tr(c, "Find in conversation")
+	ui.Row().Key("conversation-find-bar").Style(s.Width(s.Fill), s.Padding(4, 12), s.Gap(6), s.Align(s.Center)).Children(func() {
+		label := tr("Find in conversation")
+		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 		designsystem.TextInput(c.Key("conversation-find-query"), &a.conversationQuery).Bind(&a.findInput).
 			Placeholder(label).Label(label).AutoFocus().Grow(1).MinWidth(0).
 			OnChange(func() { a.findIndex = -1 }).OnSubmit(next).
 			OnShortcut(ui.Shift, ui.KeyEnter, previous)
-		countSize := design.TextSize(c, design.TextSmall)
-		ui.Row(c.Key("conversation-find-count")).Width(10 * countSize).MinWidth(0).AlignItems(ui.Center).Children(func() {
+		countSize := design.TextSize(design.TextSmall)
+		ui.Row().Key("conversation-find-count").Style(s.Width(10*countSize), s.MinWidth(0), s.Align(s.Center)).Children(func() {
 			if a.conversationQuery == "" {
 				return
 			}
-			count := fmt.Sprintf(tr(c, "%d matches"), len(matches))
+			count := fmt.Sprintf(tr("%d matches"), len(matches))
 			if a.findIndex >= 0 && a.findIndex < len(matches) {
-				count = fmt.Sprintf(tr(c, "%d of %d matches"), a.findIndex+1, len(matches))
+				count = fmt.Sprintf(tr("%d of %d matches"), a.findIndex+1, len(matches))
 			}
-			text := ui.Text(c, count).FillWidth().SingleLine().FontSize(countSize).TextColor(a.palette.Muted).FontFeatures("tnum")
+			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			text := ui.Text(count).Style(s.Width(s.Fill), s.SingleLine(true), s.FontSize(countSize), s.TextColor(a.palette.Muted), s.FontFeatures("tnum"))
+			// TODO(mygo 1.0): ui.TooltipWhenTruncated is not in 1.0: see docs/ui/migration.md
 			ui.TooltipWhenTruncated(text, text, count)
 		})
-		iconButton(c, "alt-arrow-up", tr(c, "Previous match")).Disabled(len(matches) == 0).OnClick(previous)
-		iconButton(c, "alt-arrow-down", tr(c, "Next match")).Disabled(len(matches) == 0).OnClick(next)
-		iconButton(c, "close", tr(c, "Close find")).OnClick(a.closeConversationFind)
+		iconButton("alt-arrow-up", tr("Previous match")).Disabled(len(matches) == 0).OnClick(previous)
+		iconButton("alt-arrow-down", tr("Next match")).Disabled(len(matches) == 0).OnClick(next)
+		iconButton("close", tr("Close find")).OnClick(a.closeConversationFind)
 	})
 }
 

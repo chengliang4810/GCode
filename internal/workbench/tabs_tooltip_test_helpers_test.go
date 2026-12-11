@@ -1,22 +1,25 @@
 package workbench
 
-import "github.com/egoist/mygo/ui"
+import (
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	// tabTooltipTestWindow observes committed card geometry through the same
+	// durable Handles that the input path uses. Find(text) cannot identify a card:
+	// its text may also belong to an earlier anchor or an independent control.
+)
 
-// tabTooltipTestWindow observes committed card geometry through the same
-// durable Handles that the input path uses. Find(text) cannot identify a card:
-// its text may also belong to an earlier anchor or an independent control.
 type tabTooltipTestWindow struct {
 	*ui.Tester
 	cards map[*tabTooltipOwner]ui.Rect
 }
 
-func newTabTooltipTestWindow(s *State, view func(*ui.Context), width, height int) *tabTooltipTestWindow {
+func newTabTooltipTestWindow(s *State, view func(), width, height int) *tabTooltipTestWindow {
 	window := &tabTooltipTestWindow{cards: make(map[*tabTooltipOwner]ui.Rect)}
-	window.Tester = ui.NewTester(func(c *ui.Context) {
-		view(c)
+	window.Tester = ui.NewTester(func() {
+		view()
 		clear(window.cards)
 		for _, owner := range s.tabTooltip.owners {
-			if bounds := owner.card.Bounds(c); bounds.W > 0 && bounds.H > 0 {
+			if bounds := owner.card.Bounds(); bounds.W > 0 && bounds.H > 0 {
 				window.cards[owner] = bounds
 			}
 		}
@@ -25,11 +28,12 @@ func newTabTooltipTestWindow(s *State, view func(*ui.Context), width, height int
 }
 
 func tabTooltipStripTester(s *State, width int, expanded bool) *tabTooltipTestWindow {
-	return newTabTooltipTestWindow(s, func(c *ui.Context) {
+	return newTabTooltipTestWindow(s, func() {
+		c := ui.Current()
 		c.SetTheme(s.palette().UI())
 		c.DisableAnimations()
-		c.Root().Background(ui.RGB(70, 80, 90))
-		ui.Column(c).Fill().Children(func() { s.TabStrip(c, expanded) })
+		c.Root().Style(style.Background(style.RGB(70, 80, 90)))
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(expanded) })
 	}, width, 80)
 }
 

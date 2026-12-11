@@ -6,14 +6,14 @@ import (
 	localize "gcode/internal/i18n/view"
 	"gcode/internal/transcript"
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
+
 	"strings"
 	"time"
 )
 
-func tr(c *ui.Context, message string, args ...any) string { return localize.T(c, message, args...) }
+func tr(message string, args ...any) string { return localize.T(message, args...) }
 
-func date(c *ui.Context, at time.Time, layout string) string { return localize.Date(c, at, layout) }
+func date(at time.Time, layout string) string { return localize.Date(at, layout) }
 
 func (a *App) workedFor(milliseconds int64) string {
 	return a.t("Worked for ") + i18n.Duration(a.state.Settings.General.Language, milliseconds)
@@ -21,7 +21,7 @@ func (a *App) workedFor(milliseconds int64) string {
 
 func (a *App) t(message string) string { return i18n.In(a.state.Settings.General.Language, message) }
 
-func (a *App) settingOptionText(c *ui.Context, label, value, text string) string {
+func (a *App) settingOptionText(label, value, text string) string {
 	switch label {
 	case "Interface font", "Terminal font", "Code & diff font", "Math font", "Light theme", "Dark theme":
 		return text
@@ -30,7 +30,7 @@ func (a *App) settingOptionText(c *ui.Context, label, value, text string) string
 			return text
 		}
 	}
-	return tr(c, text)
+	return tr(text)
 }
 
 func (a *App) sidebarHeaderText(row sidebarRow) string {

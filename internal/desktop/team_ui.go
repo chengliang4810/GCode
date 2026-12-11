@@ -9,6 +9,7 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/designsystem"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -24,6 +25,7 @@ type teamUIState struct {
 	resolveText     string
 }
 
+// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 type teamWorkspaceDraft struct {
 	tab             int
 	messageScroll   ui.ScrollState
@@ -114,14 +116,14 @@ func teamNeedsReview(reason string) bool {
 	return strings.HasPrefix(strings.TrimSpace(reason), "Lead tool needs review:")
 }
 
-func teamReasonLabel(c *ui.Context, reason string) string {
+func teamReasonLabel(reason string) string {
 	if strings.EqualFold(strings.TrimSpace(reason), "host-restarted") {
-		return tr(c, "Host restarted; team is ready to continue")
+		return tr("Host restarted; team is ready to continue")
 	}
 	return reason
 }
 
-func teamStatusColor(p design.Tokens, status string) ui.Color {
+func teamStatusColor(p design.Tokens, status string) style.Color {
 	switch teamStatusLabel(status) {
 	case "Running":
 		return p.Accent
@@ -221,67 +223,77 @@ func teamTaskProgress(run contracts.TeamRun) (completed, total int) {
 	return completed, total
 }
 
-func (a *App) teamTranscriptCard(c *ui.Context, message contracts.Message) {
+func (a *App) teamTranscriptCard(message contracts.Message) {
 	if message.ID == "" {
 		return
 	}
 	for _, run := range a.state.TeamRuns {
 		if run.SessionID == message.SessionID && run.MessageID == message.ID {
-			a.teamRunCard(c, run)
+			a.teamRunCard(run)
 		}
 	}
 }
 
-func (a *App) teamRunCard(c *ui.Context, run contracts.TeamRun) {
+func (a *App) teamRunCard(run contracts.TeamRun) {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	viewport, _ := c.Size()
 	open := func() { a.openTeamWorkspace(run, viewport) }
-	ui.Column(c.Key("team-card:"+run.ID)).FillWidth().MinWidth(0).Margin(0, 0, 8, 0).
-		Padding(design.SpaceMD).Gap(design.SpaceMD).Radius(design.PanelRadius).Border(1, a.palette.Border).
-		Background(c.Theme().Surface).Children(func() {
-		ui.Row(c.Key("team-card-heading:" + run.ID)).FillWidth().Gap(10).AlignItems(ui.Start).Children(func() {
-			controlResourceAvatar(c, "bot")
-			ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
-				ui.Row(c).FillWidth().Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, run.Name).MaxWidthPercent(100).Wrap().FontWeight(600).FontSize(design.TextSize(c, design.TextLarge))
-					ui.Text(c, tr(c, teamStatusLabel(run.Status))).FontSize(design.TextSize(c, design.TextSmall)).
-						TextColor(a.palette.Readable(teamStatusColor(a.palette, run.Status)))
+	// TODO(mygo 1.0): .Border(a.palette.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Key("team-card:"+run.ID).Style(style.Width(style.Fill), style.MinWidth(0), style.Margin(0, 0, 8, 0), style.Padding(design.SpaceMD), style.Gap(design.SpaceMD), style.Radius(design.PanelRadius), style.BorderWidth(1), style.BorderColor(a.palette.Border), style.Background(style.Palette.
+		Surface)).Children(func() {
+		ui.Row().Key("team-card-heading:"+run.ID).Style(style.Width(style.Fill), style.Gap(10), style.Align(style.Start)).Children(func() {
+			controlResourceAvatar("bot")
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(4)).Children(func() {
+				ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
+					ui.Text(run.Name).Style(style.MaxWidth(style.Percent(100)), style.FontWeight(600), style.FontSize(design.TextSize(design.TextLarge)))
+					// TODO(mygo 1.0): .TextColor(a.palette.Readable(teamStatusColor(a.palette, run.Status))) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(tr(teamStatusLabel(run.Status))).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Readable(teamStatusColor(a.palette, run.Status))))
 				})
 				if run.Goal != "" {
-					ui.Text(c, run.Goal).FillWidth().Wrap().TextColor(a.palette.Muted)
+					// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(run.Goal).Style(style.Width(style.Fill), style.TextColor(a.palette.Muted))
 				}
 			})
 		})
 		if run.Summary != "" {
-			ui.Text(c.Key("team-card-summary:"+run.ID), run.Summary).FillWidth().Wrap()
+			ui.Text(run.Summary).Key("team-card-summary:" + run.ID).Style(style.Width(style.Fill))
 		}
-		a.teamRunNotice(c, "team-card", run, open)
-		ui.Box(c).FillWidth().Height(1).Background(a.palette.Border)
-		ui.Row(c.Key("team-card-actions:" + run.ID)).FillWidth().Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Row(c).Grow(1).MinWidth(0).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
+		a.teamRunNotice("team-card", run, open)
+		// TODO(mygo 1.0): .Background(a.palette.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(a.palette.Border))
+		ui.Row().Key("team-card-actions:"+run.ID).Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
+			ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if completed, total := teamTaskProgress(run); total > 0 {
-					label := fmt.Sprintf(tr(c, "Tasks %d/%d"), completed, total)
-					ui.Text(c, label).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).FontFeatures("tnum")
-					ui.Progress(c.Key("team-task-progress:"+run.ID), float64(completed)/float64(total)).
-						Grow(1).MinWidth(50).MaxWidth(160).Label(label)
+					label := fmt.Sprintf(tr("Tasks %d/%d"), completed, total)
+					// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(label).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Muted), style.FontFeatures("tnum"))
+					ui.ProgressBar(float64(completed)/float64(total)).Key("team-task-progress:"+run.ID).
+						Style(style.Grow(1), style.MinWidth(50), style.MaxWidth(160)).Label(label)
 				}
 			})
-			controlTeamChatLink(c.Key("team-card-details:"+run.ID), tr(c, "Team chat")).OnClick(open)
+			// TODO(mygo 1.0): controlTeamChatLink no longer takes a context: give the key to the element it makes with .Key
+			controlTeamChatLink(tr("Team chat")).OnClick(open)
 			if teamStatusLabel(run.Status) == "Paused" {
-				primaryButton(c.Key("team-card-resume:"+run.ID), tr(c, "Continue team")).OnClick(func() { a.teamAction(run, "resume") })
+				// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
+				primaryButton(tr("Continue team")).OnClick(func() { a.teamAction(run, "resume") })
 			}
 		})
 	})
 }
 
-func (a *App) teamRunNotice(c *ui.Context, key string, run contracts.TeamRun, review func()) {
+func (a *App) teamRunNotice(key string, run contracts.TeamRun, review func()) {
 	if run.Reason == "" {
 		return
 	}
-	ui.Column(c.Key(key+"-reason:"+run.ID)).FillWidth().Gap(6).Padding(8, 10).Radius(8).
-		Background(a.palette.Warning.Alpha(.10)).Children(func() {
-		ui.Text(c, teamReasonLabel(c, run.Reason)).FillWidth().Wrap().TextColor(a.palette.Readable(a.palette.Warning))
+	// TODO(mygo 1.0): .Background(a.palette.Warning.Alpha(.10)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Key(key+"-reason:"+run.ID).Style(style.Width(style.Fill), style.Gap(6), style.Padding(8, 10), style.Radius(8), style.Background(a.palette.Warning.Alpha(.10))).Children(func() {
+		// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Warning)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(teamReasonLabel(run.Reason)).Style(style.Width(style.Fill), style.TextColor(a.palette.Readable(a.palette.Warning)))
 		if teamNeedsReview(run.Reason) {
-			textButton(c.Key(key+"-review:"+run.ID), tr(c, "Review team result")).OnClick(review)
+			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+			textButton(tr("Review team result")).OnClick(review)
 		}
 	})
 }
@@ -309,12 +321,15 @@ func (a *App) openTeamWorkspace(run contracts.TeamRun, viewport float32) {
 	}
 }
 
-func (a *App) sidebarTeamStatus(c *ui.Context, run contracts.TeamRun) {
+func (a *App) sidebarTeamStatus(run contracts.TeamRun) {
 	status := teamStatusLabel(run.Status)
 	color := teamStatusColor(a.palette, run.Status)
-	ui.Box(c).Size(12, 12).TextColor(color).Label(tr(c, "Team status") + ": " + tr(c, status)).Tooltip(tr(c, status)).Children(func() {
+	// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Box().Style(style.Width(12), style.Height(12), style.TextColor(color)).Label(tr("Team status") + ": " + tr(status)).Tooltip(tr(status)).Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if status == "Running" {
-			ui.Spinner(c).Size(12, 12).TextColor(color)
+			// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Spinner().Style(style.Width(12), style.Height(12), style.TextColor(color))
 			return
 		}
 		glyph := "clock-circle"
@@ -323,135 +338,157 @@ func (a *App) sidebarTeamStatus(c *ui.Context, run contracts.TeamRun) {
 		} else if status == "Ended" {
 			glyph = "stop"
 		}
-		icon(c, glyph, 12)
+		icon(glyph, 12)
 	})
 }
 
-func (a *App) teamWorkspaceView(c *ui.Context, teamID string) {
+func (a *App) teamWorkspaceView(teamID string) {
+	c := ui.Current()
 	run, ok := a.teamRun(teamID)
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if !ok {
-		ui.Text(c, tr(c, "Team is no longer available")).Padding(16).Wrap()
+		ui.Text(tr("Team is no longer available")).Style(style.Padding(16))
 		return
 	}
 	draft := a.teamUI.draft(run)
-	ui.Column(c.Key("team-workspace:" + teamID)).Fill().MinWidth(0).MinHeight(0).Role(ui.RoleGroup).Label(tr(c, "Team workspace")).Children(func() {
-		ui.Column(c.Key("team-workspace-header:"+teamID)).FillWidth().Shrink(0).Padding(12, 16, 0, 16).Gap(8).Children(func() {
-			ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
-				controlResourceAvatar(c, "bot")
-				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-					ui.Text(c, run.Name).FillWidth().Wrap().FontWeight(600).FontSize(design.TextSize(c, design.TextXL))
-					ui.Text(c, fmt.Sprintf(tr(c, "%d members"), len(run.Members))).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
+	ui.Column().Key("team-workspace:"+teamID).Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0)).Role(ui.RoleGroup).Label(tr("Team workspace")).Children(func() {
+		ui.Column().Key("team-workspace-header:"+teamID).Style(style.Width(style.Fill), style.NoShrink(true), style.Padding(12, 16, 0, 16), style.Gap(8)).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Gap(10), style.Align(style.Center)).Children(func() {
+				controlResourceAvatar("bot")
+				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+					ui.Text(run.Name).Style(style.Width(style.Fill), style.FontWeight(600), style.FontSize(design.TextSize(design.TextXL)))
+					// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Textf(tr("%d members"), len(run.Members)).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Muted))
 				})
 				if teamCanMutate(run) {
-					iconButton(c.Key("team-workspace-actions:"+teamID), "more-horizontal", tr(c, "Team actions")).Menu(func(menu *ui.Menu) {
+					// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
+					iconButton("more-horizontal", tr("Team actions")).Menu(func(menu *ui.Menu) {
+						// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
 						if teamStatusLabel(run.Status) == "Running" {
-							if menu.Item(tr(c, "Pause team")).Chosen() {
+							menu.Item(tr("Pause team")).OnClick(func() {
 								a.teamAction(run, "pause")
-							}
-						} else if menu.Item(tr(c, "Continue team")).Chosen() {
+							})
+						} else if menu.Item(tr("Continue team")).Chosen() {
 							a.teamAction(run, "resume")
 						}
-						if menu.Item(tr(c, "End team")).Chosen() {
+						menu.Item(tr("End team")).OnClick(func() {
 							a.teamAction(run, "end")
-						}
+						})
 					})
 				}
 			})
-			a.teamRunNotice(c, "team-workspace", run, func() { a.openTeamResolve(run, contracts.TeamMember{}, "completed") })
+			a.teamRunNotice("team-workspace", run, func() { a.openTeamResolve(run, contracts.TeamMember{}, "completed") })
+			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			designsystem.UnderlineTabs(c.Key("team-workspace-tabs"), &draft.tab, []designsystem.Tab{
-				{Key: "team-tab-chat", Label: tr(c, "Team chat")},
-				{Key: "team-tab-tasks", Label: tr(c, "Tasks")},
-				{Key: "team-tab-members", Label: tr(c, "Members")},
+				{Key: "team-tab-chat", Label: tr("Team chat")},
+				{Key: "team-tab-tasks", Label: tr("Tasks")},
+				{Key: "team-tab-members", Label: tr("Members")},
 			})
 		})
-		ui.Box(c).FillWidth().Height(1).Shrink(0).Background(a.palette.Border)
+		// TODO(mygo 1.0): .Background(a.palette.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.NoShrink(true), style.Background(a.palette.Border))
+		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch draft.tab {
 		case 1:
-			ui.Scroll(c.Key("team-tasks-view:" + teamID)).FillWidth().Grow(1).MinHeight(0).Padding(16).Children(func() {
-				a.teamWorkspaceTasks(c, run, draft)
+			ui.ScrollView().Key("team-tasks-view:"+teamID).Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Padding(16)).Children(func() {
+				a.teamWorkspaceTasks(run, draft)
 			})
 		case 2:
-			ui.Scroll(c.Key("team-members-view:" + teamID)).FillWidth().Grow(1).MinHeight(0).Padding(16).Gap(16).Children(func() {
-				a.teamWorkspaceMembers(c, run)
-				a.teamWorkspaceUsage(c, run)
+			ui.ScrollView().Key("team-members-view:"+teamID).Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Padding(16), style.Gap(16)).Children(func() {
+				a.teamWorkspaceMembers(run)
+				a.teamWorkspaceUsage(run)
 			})
 		default:
-			a.teamWorkspaceMessages(c, run, draft)
-			a.teamWorkspaceCommand(c, run, draft)
+			a.teamWorkspaceMessages(run, draft)
+			a.teamWorkspaceCommand(run, draft)
 		}
 	})
 }
 
-func (a *App) teamWorkspaceUsage(c *ui.Context, run contracts.TeamRun) {
-	a.teamWorkspaceSection(c, "team-usage-section:"+run.ID, "Team usage", func() {
-		ui.Row(c).FillWidth().Gap(12).Wrap().Children(func() {
-			a.teamUsageMetric(c, "Total", run.Usage)
-			a.teamUsageMetric(c, "Team lead", run.LeadUsage)
+func (a *App) teamWorkspaceUsage(run contracts.TeamRun) {
+	a.teamWorkspaceSection("team-usage-section:"+run.ID, "Team usage", func() {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(12), style.Wrap(true)).Children(func() {
+			a.teamUsageMetric("Total", run.Usage)
+			a.teamUsageMetric("Team lead", run.LeadUsage)
 		})
 	})
 }
 
-func (a *App) teamUsageMetric(c *ui.Context, label string, totals contracts.ModelRequestTotals) {
-	ui.Column(c).MinWidth(120).Gap(2).Children(func() {
-		ui.Text(c, tr(c, label)).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).SingleLine()
-		ui.Text(c, fmt.Sprintf(tr(c, "%d requests, %s tokens"), totals.Requests, a.metricNumber(totals.Input+totals.Output))).SingleLine().FontFeatures("tnum")
-		ui.Text(c, fmt.Sprintf(tr(c, "%s input, %s output, %s cached"), a.metricNumber(totals.Input), a.metricNumber(totals.Output), a.metricNumber(totals.Cached))).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).SingleLine().FontFeatures("tnum")
+func (a *App) teamUsageMetric(label string, totals contracts.ModelRequestTotals) {
+	ui.Column().Style(style.MinWidth(120), style.Gap(2)).Children(func() {
+		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(tr(label)).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Muted), style.SingleLine(true))
+		ui.Textf(tr("%d requests, %s tokens"), totals.Requests, a.metricNumber(totals.Input+totals.Output)).Style(style.SingleLine(true), style.FontFeatures("tnum"))
+		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Textf(tr("%s input, %s output, %s cached"), a.metricNumber(totals.Input), a.metricNumber(totals.Output), a.metricNumber(totals.Cached)).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Muted), style.SingleLine(true), style.FontFeatures("tnum"))
 	})
 }
 
-func (a *App) teamWorkspaceSection(c *ui.Context, key, title string, body func()) {
-	ui.Column(c.Key(key)).FillWidth().MinWidth(0).Gap(8).Children(func() {
-		ui.Box(c).FillWidth().Height(1).Background(a.palette.Border)
-		ui.Text(c, tr(c, title)).FontWeight(600)
+func (a *App) teamWorkspaceSection(key, title string, body func()) {
+	ui.Column().Key(key).Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(8)).Children(func() {
+		// TODO(mygo 1.0): .Background(a.palette.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(a.palette.Border))
+		ui.Text(tr(title)).Style(style.FontWeight(600))
 		body()
 	})
 }
 
-func (a *App) teamWorkspaceMembers(c *ui.Context, run contracts.TeamRun) {
-	a.teamWorkspaceSection(c, "team-members-section:"+run.ID, "Members", func() {
+func (a *App) teamWorkspaceMembers(run contracts.TeamRun) {
+	c := ui.Current()
+	a.teamWorkspaceSection("team-members-section:"+run.ID, "Members", func() {
 		if len(run.Members) == 0 {
-			ui.Text(c, tr(c, "No members yet")).TextColor(a.palette.Muted)
+			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr("No members yet")).Style(style.TextColor(a.palette.Muted))
 			return
 		}
 		for _, member := range run.Members {
 			status := teamMemberStatusForRun(run, member)
-			ui.Column(c.Key("team-member:" + member.ID)).FillWidth().MinWidth(0).Gap(4).Children(func() {
+			ui.Column().Key("team-member:"+member.ID).Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(4)).Children(func() {
 				content := func() {
-					ui.Box(c).Size(8, 8).Radius(4).Background(teamStatusColor(a.palette, status)).Shrink(0)
-					ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-						ui.Text(c, member.Name).FillWidth().Wrap()
-						ui.Row(c).FillWidth().Wrap().Gap(6).Children(func() {
-							ui.Text(c, tr(c, status)).FontSize(design.TextSize(c, design.TextSmall)).
-								TextColor(a.palette.Readable(teamStatusColor(a.palette, status))).SingleLine()
+					// TODO(mygo 1.0): .Background(teamStatusColor(a.palette, status)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Box().Style(style.Width(8), style.Height(8), style.Radius(4), style.Background(teamStatusColor(a.palette, status)), style.NoShrink(true))
+					ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+						ui.Text(member.Name).Style(style.Width(style.Fill))
+						ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(6)).Children(func() {
+							// TODO(mygo 1.0): .TextColor(a.palette.Readable(teamStatusColor(a.palette, status))) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Text(tr(status)).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Readable(teamStatusColor(a.palette, status))), style.SingleLine(true))
 							if member.Role != "" {
-								ui.Text(c, member.Role).MaxWidthPercent(100).Wrap().FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
+								// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+								ui.Text(member.Role).Style(style.MaxWidth(style.Percent(100)), style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Muted))
 							}
 						})
 						if member.Usage.Requests > 0 {
-							ui.Text(c, fmt.Sprintf(tr(c, "%d requests, %s tokens"), member.Usage.Requests, a.metricNumber(member.Usage.Input+member.Usage.Output))).
-								FillWidth().Wrap().FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).FontFeatures("tnum")
+							// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Textf(tr("%d requests, %s tokens"), member.Usage.Requests, a.metricNumber(member.Usage.Input+member.Usage.Output)).
+								Style(style.Width(style.Fill), style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Muted), style.FontFeatures("tnum"))
 						}
 					})
 					if member.SessionID != "" {
-						icon(c, "alt-arrow-right", 13)
+						icon("alt-arrow-right", 13)
 					}
 				}
+				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 				rowContext := c.Key("team-member-row:" + member.ID)
 				if member.SessionID != "" {
 					designsystem.TeamMemberRow(rowContext).FillWidth().Label(member.Name).
 						OnClick(func() { a.workspace.OpenSession(member.SessionID) }).Children(content)
 				} else {
-					ui.Row(rowContext).FillWidth().Gap(design.Controls().TeamMemberGap).AlignItems(ui.Center).Children(content)
+					// TODO(mygo 1.0): .Gap(design.Controls().TeamMemberGap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Row(rowContext).Style(style.Width(style.Fill), style.Gap(design.Controls().TeamMemberGap), style.Align(style.Center)).Children(content)
 				}
 				if member.Reason != "" {
-					ui.Text(c, member.Reason).FillWidth().Wrap().FontSize(design.TextSize(c, design.TextSmall)).
-						TextColor(a.palette.Readable(a.palette.Warning))
+					// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Warning)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(member.Reason).Style(style.Width(style.Fill), style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Readable(a.palette.Warning)))
 				}
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if teamMemberNeedsReview(member) {
-					ui.Row(c).FillWidth().Wrap().Gap(6).Children(func() {
-						textButton(c.Key("team-member-complete:"+member.ID), tr(c, "Complete")).OnClick(func() { a.openTeamResolve(run, member, "completed") })
-						textButton(c.Key("team-member-retry:"+member.ID), tr(c, "Retry")).OnClick(func() { a.resolveTeamMember(run, member, "retry") })
-						textButton(c.Key("team-member-end:"+member.ID), tr(c, "End team member")).OnClick(func() { a.resolveTeamMember(run, member, "end") })
+					ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(6)).Children(func() {
+						// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+						textButton(tr("Complete")).OnClick(func() { a.openTeamResolve(run, member, "completed") })
+						// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+						textButton(tr("Retry")).OnClick(func() { a.resolveTeamMember(run, member, "retry") })
+						// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+						textButton(tr("End team member")).OnClick(func() { a.resolveTeamMember(run, member, "end") })
 					})
 				}
 			})
@@ -477,7 +514,8 @@ func (a *App) openTeamResolve(run contracts.TeamRun, member contracts.TeamMember
 	a.teamUI.resolveText = ""
 }
 
-func (a *App) teamResolveDialog(c *ui.Context) {
+func (a *App) teamResolveDialog() {
+	c := ui.Current()
 	state := &a.teamUI
 	if !state.resolveOpen {
 		return
@@ -494,13 +532,17 @@ func (a *App) teamResolveDialog(c *ui.Context) {
 			break
 		}
 	}
-	a.settingsEditorDialog(c, "team-resolve-dialog", "Review team result", &state.resolveOpen, false, 560, "", func() {
-		ui.Text(c, tr(c, "Provide the verified result before completing this tool call.")).FillWidth().Wrap().TextColor(a.palette.Muted)
-		designsystem.TextArea(c.Key("team-resolve-result"), &state.resolveText).Label(tr(c, "Result")).Placeholder(tr(c, "What was verified?")).Height(120)
+	a.settingsEditorDialog("team-resolve-dialog", "Review team result", &state.resolveOpen, false, 560, "", func() {
+		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(tr("Provide the verified result before completing this tool call.")).Style(style.Width(style.Fill), style.TextColor(a.palette.Muted))
+		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
+		designsystem.TextArea(c.Key("team-resolve-result"), &state.resolveText).Label(tr("Result")).Placeholder(tr("What was verified?")).Height(120)
 	}, func() {
-		ui.Row(c).FillWidth().Justify(ui.End).Gap(8).Children(func() {
-			textButton(c.Key("team-resolve-cancel"), tr(c, "Cancel")).OnClick(func() { state.resolveOpen = false })
-			primaryButton(c.Key("team-resolve-submit"), tr(c, "Submit result")).Disabled(strings.TrimSpace(state.resolveText) == "").OnClick(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8)).Children(func() {
+			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+			textButton(tr("Cancel")).OnClick(func() { state.resolveOpen = false })
+			// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
+			primaryButton(tr("Submit result")).Disabled(strings.TrimSpace(state.resolveText) == "").OnClick(func() {
 				a.dispatch(contracts.Command{Kind: "team.resolve", SessionID: sessionID, ProjectID: run.ProjectID, Team: &contracts.TeamCommand{
 					TeamID: run.ID, SessionID: sessionID, MemberID: state.resolveMemberID, Action: state.resolveAction, Text: strings.TrimSpace(state.resolveText),
 				}})
@@ -510,52 +552,63 @@ func (a *App) teamResolveDialog(c *ui.Context) {
 	})
 }
 
-func (a *App) teamWorkspaceTasks(c *ui.Context, run contracts.TeamRun, draft *teamWorkspaceDraft) {
-	a.teamWorkspaceSection(c, "team-tasks-section:"+run.ID, "Tasks", func() {
+func (a *App) teamWorkspaceTasks(run contracts.TeamRun, draft *teamWorkspaceDraft) {
+	c := ui.Current()
+	a.teamWorkspaceSection("team-tasks-section:"+run.ID, "Tasks", func() {
 		if len(run.Tasks) == 0 {
-			ui.Text(c, tr(c, "No tasks yet")).TextColor(a.palette.Muted)
+			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr("No tasks yet")).Style(style.TextColor(a.palette.Muted))
 		} else {
 			for _, task := range run.Tasks {
 				task := task
-				ui.Row(c.Key("team-task-row:"+task.ID)).FillWidth().Gap(8).AlignItems(ui.Start).Padding(6, 0).Children(func() {
-					ui.Box(c).Size(8, 8).Radius(4).Margin(5, 0, 0, 0).Background(teamStatusColor(a.palette, task.Status)).Shrink(0)
-					ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-						ui.Text(c, task.Title).FillWidth().Wrap().FontWeight(500)
+				ui.Row().Key("team-task-row:"+task.ID).Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Start), style.Padding(6, 0)).Children(func() {
+					// TODO(mygo 1.0): .Background(teamStatusColor(a.palette, task.Status)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Box().Style(style.Width(8), style.Height(8), style.Radius(4), style.Margin(5, 0, 0, 0), style.Background(teamStatusColor(a.palette, task.Status)), style.NoShrink(true))
+					ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+						ui.Text(task.Title).Style(style.Width(style.Fill), style.FontWeight(500))
 						if task.Description != "" {
-							ui.Text(c, task.Description).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).Wrap()
+							// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Text(task.Description).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Muted))
 						}
-						ui.Row(c).FillWidth().Wrap().Gap(6).Children(func() {
-							ui.Text(c, tr(c, teamTaskStatus(task.Status))).FontSize(design.TextSize(c, design.TextSmall)).
-								TextColor(a.palette.Readable(teamStatusColor(a.palette, task.Status))).SingleLine()
-							ui.Text(c, tr(c, "Owner")+": "+a.teamTaskOwnerName(run, task.OwnerID)).MaxWidthPercent(100).
-								FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).Wrap()
+						ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(6)).Children(func() {
+							// TODO(mygo 1.0): .TextColor(a.palette.Readable(teamStatusColor(a.palette, task.Status))) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Text(tr(teamTaskStatus(task.Status))).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Readable(teamStatusColor(a.palette, task.Status))), style.SingleLine(true))
+							// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Text(tr("Owner")+": "+a.teamTaskOwnerName(run, task.OwnerID)).Style(style.MaxWidth(style.Percent(100)), style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Muted))
 						})
+						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 						if dependencies := a.teamTaskDependencyNames(run, task.DependsOn); dependencies != "" {
-							ui.Text(c, tr(c, "Depends on")+": "+dependencies).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).Wrap()
+							// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Text(tr("Depends on")+": "+dependencies).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Muted))
 						}
 						if task.Result != "" {
-							ui.Text(c, tr(c, "Result")+": "+task.Result).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).Wrap()
+							// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Text(tr("Result")+": "+task.Result).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Muted))
 						}
-						a.modelDecisionDetails(c, "team-task-decision:"+task.ID, task.ModelDecision)
+						a.modelDecisionDetails("team-task-decision:"+task.ID, task.ModelDecision)
 						if teamCanMutate(run) && teamTaskStatus(task.Status) == "Blocked" {
-							textButton(c.Key("team-task-retry:"+task.ID), tr(c, "Retry")).OnClick(func() { a.retryTeamTask(run, task) })
+							// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+							textButton(tr("Retry")).OnClick(func() { a.retryTeamTask(run, task) })
 						}
 					})
 				})
 			}
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if teamCanMutate(run) {
-			ui.Column(c.Key("team-task-new:"+run.ID)).FillWidth().Gap(8).Padding(8, 0, 0, 0).Children(func() {
-				designsystem.TextInput(c.Key("team-task-title"), &draft.taskTitle).Label(tr(c, "New task")).Placeholder(tr(c, "Task title"))
-				designsystem.TextArea(c.Key("team-task-description"), &draft.taskDescription).Label(tr(c, "Description")).Placeholder(tr(c, "Optional details")).Height(64)
+			ui.Column().Key("team-task-new:"+run.ID).Style(style.Width(style.Fill), style.Gap(8), style.Padding(8, 0, 0, 0)).Children(func() {
+				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
+				designsystem.TextInput(c.Key("team-task-title"), &draft.taskTitle).Label(tr("New task")).Placeholder(tr("Task title"))
+				designsystem.TextArea(c.Key("team-task-description"), &draft.taskDescription).Label(tr("Description")).Placeholder(tr("Optional details")).Height(64)
 				if len(run.Members) > 0 {
 					options := []settingOption{{value: "", label: "Assign later"}}
 					for _, member := range run.Members {
 						options = append(options, settingOption{value: member.ID, label: member.Name})
 					}
-					a.resourceSelect(c, "team-task-owner", "Owner", &draft.taskOwner, options)
+					a.resourceSelect("team-task-owner", "Owner", &draft.taskOwner, options)
 				}
-				textButton(c.Key("team-task-create"), tr(c, "Add task")).Disabled(strings.TrimSpace(draft.taskTitle) == "").OnClick(func() { a.createTeamTask(run, draft) })
+				// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+				textButton(tr("Add task")).Disabled(strings.TrimSpace(draft.taskTitle) == "").OnClick(func() { a.createTeamTask(run, draft) })
 			})
 		}
 	})

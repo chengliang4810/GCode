@@ -6,6 +6,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 )
@@ -20,32 +21,40 @@ type teamTemplateSettingsState struct {
 	details     contracts.TeamTemplate
 }
 
-func (a *App) teamSettings(c *ui.Context) {
+func (a *App) teamSettings() {
 	a.requestTeamTemplateList(false)
 	state := &a.teamTemplatesUI
-	ui.Column(c.Key("team-template-settings")).FillWidth().Gap(12).Children(func() {
-		ui.Row(c.Key("team-template-toolbar")).FillWidth().Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, tr(c, "Teams")).FontWeight(600).Basis(160).Grow(1).MinWidth(0).Wrap()
-			textButton(c.Key("team-template-compose"), tr(c, "Create team")).
-				Shrink(0).OnClick(a.draftGlobalTeamTemplateRequest)
-			textButton(c.Key("team-template-refresh"), tr(c, "Refresh")).Disabled(state.loading).OnClick(func() { a.requestTeamTemplateList(true) })
+	ui.Column().Key("team-template-settings").Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
+		ui.Row().Key("team-template-toolbar").Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Text(tr("Teams")).Style(s.FontWeight(600), s.Basis(160), s.Grow(1), s.MinWidth(0))
+			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+			textButton(tr("Create team")).
+				Style(s.NoShrink(true)).OnClick(a.draftGlobalTeamTemplateRequest)
+			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+			textButton(tr("Refresh")).Disabled(state.loading).OnClick(func() { a.requestTeamTemplateList(true) })
 		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if state.errorText != "" {
-			ui.Text(c, state.errorText).FillWidth().Wrap().TextColor(a.palette.Readable(a.palette.Danger))
+			// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(state.errorText).Style(s.Width(s.Fill), s.TextColor(a.palette.Readable(a.palette.Danger)))
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if state.loading {
-			ui.Text(c, tr(c, "Loading teams…")).TextColor(a.palette.Muted)
+			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr("Loading teams…")).Style(s.TextColor(a.palette.Muted))
 		}
 		templates := a.globalTeamTemplates()
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(templates) == 0 && !state.loading {
-			ui.Text(c, tr(c, "No teams yet")).TextColor(a.palette.Muted)
+			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr("No teams yet")).Style(s.TextColor(a.palette.Muted))
 		}
 		for _, template := range templates {
-			a.teamTemplateCard(c, template)
+			a.teamTemplateCard(template)
 		}
 	})
 	if state.detailsOpen {
-		a.teamDetailsDialog(c)
+		a.teamDetailsDialog()
 	}
 }
 
@@ -90,74 +99,85 @@ func (a *App) globalTeamTemplates() []contracts.TeamTemplate {
 	return result
 }
 
-func (a *App) teamTemplateCard(c *ui.Context, template contracts.TeamTemplate) {
-	controlResourceCard(c.Key("team-template-card:"+template.ID), template.Name).Children(func() {
-		ui.Row(c).FillWidth().Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Row(c).Basis(192).Grow(1).MinWidth(0).Gap(10).AlignItems(ui.Center).Children(func() {
-				controlResourceAvatar(c, "bot").AccessHidden(true)
-				ui.Text(c, template.Name).Grow(1).MinWidth(0).Wrap().
-					FontSize(design.TextSize(c, design.TextXL)).FontWeight(600)
+func (a *App) teamTemplateCard(template contracts.TeamTemplate) {
+	// TODO(mygo 1.0): controlResourceCard no longer takes a context: give the key to the element it makes with .Key
+	controlResourceCard(template.Name).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(s.Basis(192), s.Grow(1), s.MinWidth(0), s.Gap(10), s.Align(s.Center)).Children(func() {
+				controlResourceAvatar("bot").AccessHidden(true)
+				ui.Text(template.Name).Style(s.Grow(1), s.MinWidth(0), s.FontSize(design.TextSize(design.TextXL)), s.FontWeight(600))
 			})
-			label := tr(c, "Team details")
-			textButton(c.Key("team-details:"+template.ID), label).
-				Shrink(0).Label(label + " " + template.Name).OnClick(func() {
+			label := tr("Team details")
+			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+			textButton(label).
+				Style(s.NoShrink(true)).Label(label + " " + template.Name).OnClick(func() {
 				a.teamTemplatesUI.details = template
 				a.teamTemplatesUI.detailsOpen = true
 			})
 		})
 		if template.Description != "" {
-			ui.Text(c, template.Description).FillWidth().Wrap().TextColor(a.palette.Muted)
+			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(template.Description).Style(s.Width(s.Fill), s.TextColor(a.palette.Muted))
 		}
-		ui.Divider(c)
-		a.teamTemplateRoster(c, template)
+		ui.Divider()
+		a.teamTemplateRoster(template)
 	})
 }
 
-func (a *App) teamTemplateRoster(c *ui.Context, template contracts.TeamTemplate) {
-	ui.Row(c).FillWidth().Wrap().Gap(10).AlignItems(ui.Stretch).Children(func() {
-		controlResourceMember(c.Key("team-template-lead:"+template.ID), tr(c, "Conversation agent"), tr(c, "Team coordinator")).Basis(220).Grow(1)
+func (a *App) teamTemplateRoster(template contracts.TeamTemplate) {
+	ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(10), s.Align(s.Stretch)).Children(func() {
+		// TODO(mygo 1.0): controlResourceMember no longer takes a context: give the key to the element it makes with .Key
+		controlResourceMember(tr("Conversation agent"), tr("Team coordinator")).Style(s.Basis(220), s.Grow(1))
 		for i, member := range template.Members {
 			role := member.Role
 			if role == "" {
-				role = tr(c, "No role specified")
+				role = tr("No role specified")
 			}
 			key := fmt.Sprintf("team-template-member:%s:%d", template.ID, i)
-			controlResourceMember(c.Key(key), member.Name, role).Basis(220).Grow(1)
+			// TODO(mygo 1.0): controlResourceMember no longer takes a context: give the key to the element it makes with .Key
+			controlResourceMember(member.Name, role).Style(s.Basis(220), s.Grow(1))
 		}
 	})
 }
 
-func (a *App) teamDetailsDialog(c *ui.Context) {
+func (a *App) teamDetailsDialog() {
+	c := ui.Current()
 	state := &a.teamTemplatesUI
 	team := state.details
-	a.drawSettingsDialog(c, "team-details-dialog", "Team details", &state.detailsOpen, 720, false, "", func() {
-		ui.Text(c, team.Name).FontWeight(600).Wrap()
+	a.drawSettingsDialog("team-details-dialog", "Team details", &state.detailsOpen, 720, false, "", func() {
+		ui.Text(team.Name).Style(s.FontWeight(600))
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if team.Description != "" {
-			ui.Text(c, team.Description).FillWidth().Wrap()
+			ui.Text(team.Description).Style(s.Width(s.Fill))
 		}
-		controlResourceMember(c.Key("team-details-lead"), tr(c, "Conversation agent"), tr(c, "Team coordinator"))
+		// TODO(mygo 1.0): controlResourceMember no longer takes a context: give the key to the element it makes with .Key
+		controlResourceMember(tr("Conversation agent"), tr("Team coordinator"))
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for i, member := range team.Members {
-			controlResourceCard(c.Key(fmt.Sprintf("team-details-member:%d", i)), member.Name).Children(func() {
+			// TODO(mygo 1.0): controlResourceCard no longer takes a context: give the key to the element it makes with .Key
+			controlResourceCard(member.Name).Children(func() {
 				role := member.Role
 				if role == "" {
-					role = tr(c, "No role specified")
+					role = tr("No role specified")
 				}
-				controlResourceMember(c, member.Name, role)
-				ui.Text(c, tr(c, "Subagent")+": "+member.ProfileID).FillWidth().Wrap()
+				controlResourceMember(member.Name, role)
+				ui.Text(tr("Subagent") + ": " + member.ProfileID).Style(s.Width(s.Fill))
 				if member.Model != "" {
 					model := member.Model
 					if model == contracts.SubagentInheritModel {
-						model = tr(c, "Inherit conversation model")
+						model = tr("Inherit conversation model")
 					}
-					ui.Text(c, tr(c, "Model")+": "+model).FillWidth().Wrap()
+					ui.Text(tr("Model") + ": " + model).Style(s.Width(s.Fill))
 				}
 				if member.Effort != "" {
-					ui.Text(c, tr(c, "Reasoning effort")+": "+tr(c, member.Effort)).FillWidth().Wrap()
+					ui.Text(tr("Reasoning effort") + ": " + tr(member.Effort)).Style(s.Width(s.Fill))
 				}
 			})
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if team.Instructions != "" {
-			ui.Text(c, tr(c, "Instructions")).FontWeight(600).Role(ui.RoleHeading)
+			ui.Text(tr("Instructions")).Style(s.FontWeight(600)).Role(ui.RoleHeading)
+			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			markdown.View(c.Key("team-details-instructions"), team.Instructions, nil)
 		}
 	}, nil)

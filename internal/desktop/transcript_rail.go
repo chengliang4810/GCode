@@ -8,9 +8,11 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
+// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 // A rail tick belongs to a user entry and targets its block-list row, rather
 // than its message index. The cache rebuilds it with the row projection.
 type messageRailTick struct {
@@ -116,12 +118,13 @@ func activeMessageRailTick(ticks []messageRailTick, topRow int) int {
 func (cache *transcriptCache) bindMessageRailRow(row ui.Element, index int) {
 	mark := sort.Search(len(cache.rail), func(i int) bool { return cache.rail[i].Row >= index })
 	if mark < len(cache.rail) && cache.rail[mark].Row == index {
+		// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
 		row.Bind(&cache.rail[mark].handle)
 	}
 }
 
-func (a *App) messageRail(c *ui.Context, ticks []messageRailTick) {
-	s, viewport := design.MessageRail(), a.messages.Bounds(c)
+func (a *App) messageRail(ticks []messageRailTick) {
+	s, viewport := design.MessageRail(), a.messages.Bounds()
 	reserve, _ := a.infoVisibility()
 	if len(ticks) < 2 || viewport.W-reserve < s.MinContainerWidth || viewport.H <= 0 {
 		return
@@ -133,7 +136,7 @@ func (a *App) messageRail(c *ui.Context, ticks []messageRailTick) {
 	// reading line, just as the reference credits the line below its chrome.
 	readingLine := viewport.Y + transcriptListTopPadding + .5
 	for index := active + 1; index < len(ticks); index++ {
-		bounds := ticks[index].handle.Bounds(c)
+		bounds := ticks[index].handle.Bounds()
 		if bounds.W <= 0 || bounds.H <= 0 || bounds.Y > readingLine {
 			break
 		}
@@ -142,9 +145,10 @@ func (a *App) messageRail(c *ui.Context, ticks []messageRailTick) {
 		}
 	}
 	// Center against the conversation pane so composer panels cannot shift the marks.
-	railHeight := a.conversationViewport.Bounds(c).H
-	ui.Column(c.Key("message-rail")).Absolute().Left(s.Left).Top(0).Bottom(0).Width(s.Width).
-		Justify(ui.Center).AlignItems(ui.Start).Role(ui.RoleGroup).Label(tr(c, "Conversation outline")).Children(func() {
+	railHeight := a.conversationViewport.Bounds().H
+	// TODO(mygo 1.0): .Left(s.Left) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Width(s.Width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Key("message-rail").Style(style.Position(style.Absolute), style.Left(s.Left), style.Top(0), style.Bottom(0), style.Width(s.Width), style.Justify(style.Center), style.Align(style.Start)).Role(ui.RoleGroup).Label(tr("Conversation outline")).Children(func() {
 		var previewAnchor ui.Element
 		var previewPrompt, previewReply, previewCount string
 		hovered := false
@@ -157,29 +161,36 @@ func (a *App) messageRail(c *ui.Context, ticks []messageRailTick) {
 			tick := ticks[representative]
 			prompt := tick.Prompt
 			if prompt == "" {
-				prompt = tr(c, "Attachments")
+				prompt = tr("Attachments")
 			}
-			label := fmt.Sprintf(tr(c, "Go to message %d: %s"), representative+1, prompt)
-			button := controlMessageRailTick(c.Key(fmt.Sprintf("message-rail-tick:%d", index)), label, selected).
+			label := fmt.Sprintf(tr("Go to message %d: %s"), representative+1, prompt)
+			// TODO(mygo 1.0): controlMessageRailTick no longer takes a context: give the key to the element it makes with .Key
+			button := controlMessageRailTick(label, selected).
 				Description(prompt + "\n" + tick.Reply)
-			button.OnClick(func() { a.messages.ScrollTo(tick.Row, ui.Start) })
+			button.OnClick(func() { a.messages.ScrollTo(tick.Row, style.Start) })
+			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 			if button.Hovered() || (!hovered && button.FocusVisible()) {
 				previewAnchor, previewPrompt, previewReply = button, prompt, tick.Reply
 				previewCount = ""
 				if bucket.End-bucket.Start > 1 {
-					previewCount = fmt.Sprintf(tr(c, "%d prompts"), bucket.End-bucket.Start)
+					previewCount = fmt.Sprintf(tr("%d prompts"), bucket.End-bucket.Start)
 				}
+				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 				hovered = hovered || button.Hovered()
 			}
 		}
 		if previewAnchor.Valid() {
 			// The source preview follows the hovered mark immediately.
 			// Pointer hover takes precedence over a different focused mark.
-			ui.Overlay(c, func() {
-				ui.Box(c.Key("message-rail-tooltip")).Absolute().PassThrough().Role(ui.RoleTooltip).
-					AttachTo(previewAnchor, ui.AnchorEnd, ui.AnchorStart).MarginStart(s.PreviewGap).SnapToWindow(8).
+			ui.Overlay(func() {
+				// TODO(mygo 1.0): .MarginStart(s.PreviewGap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MarginStart(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .SnapToWindow is not in 1.0: see docs/ui/migration.md
+				// TODO(mygo 1.0): .AttachTo is not in 1.0: see docs/ui/migration.md
+				ui.Box().Key("message-rail-tooltip").Style(style.Position(style.Absolute), style.MarginStart(s.PreviewGap)).PassThrough(true).Role(ui.RoleTooltip).
+					AttachTo(previewAnchor, style.AnchorEnd, style.AnchorStart).SnapToWindow(8).
 					Children(func() {
-						controlMessageRailPreview(c.Key("message-rail-preview"), previewPrompt, previewReply, previewCount)
+						// TODO(mygo 1.0): controlMessageRailPreview no longer takes a context: give the key to the element it makes with .Key
+						controlMessageRailPreview(previewPrompt, previewReply, previewCount)
 					})
 			})
 		}

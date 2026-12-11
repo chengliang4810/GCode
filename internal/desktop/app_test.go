@@ -39,8 +39,8 @@ func testApp(t *testing.T, scenario string) *App {
 	// Establish the backend-owned initial refs before callers customize this
 	// fixture snapshot. A first-render resource load publishes a full snapshot.
 	app.ensureComposerFooterRefs(false)
-	ui.NewTester(func(c *ui.Context) {
-		app.trackFooterUsage(c, &app.footerUsage, contracts.Session{ID: "fixture-cache-prime", DeviceID: "local"}, app.selectedModel().ProviderID, false)
+	ui.NewTester(func() {
+		app.trackFooterUsage(&app.footerUsage, contracts.Session{ID: "fixture-cache-prime", DeviceID: "local"}, app.selectedModel().ProviderID, false)
 	}, 1, 1)
 	return app
 }

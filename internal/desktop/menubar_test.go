@@ -13,6 +13,7 @@ import (
 	"gcode/internal/assets"
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -103,9 +104,10 @@ func TestMenuBarViewsAndActions(t *testing.T) {
 
 func TestMenuBarSettingsAndIcon(t *testing.T) {
 	app, core := runtimeSettingsTestApp(t)
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		ui.Scroll(c).Fill().Children(func() { app.appUsageSettings(c) })
+		ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { app.appUsageSettings() })
 	}, 1200, 1600)
 	if err := tt.Click("Toggle Show tasks and usage in menu bar"); err != nil {
 		t.Fatal(err)

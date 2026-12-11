@@ -44,9 +44,10 @@ func (a *App) sidebarViewMenu(menu *ui.Menu) {
 		{"By project", "projects"}, {"By group", "grouped"},
 		{"Recently updated", "timeline"}, {"By device", "device"},
 	} {
-		if menu.Item(a.t(option.title)).Checked(settings.SidebarGrouping == option.value).Chosen() {
+		// TODO(mygo 1.0): this handler changes settings.SidebarGrouping, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		menu.Item(a.t(option.title)).Checked(settings.SidebarGrouping == option.value).OnClick(func() {
 			settings.SidebarGrouping = option.value
 			a.saveSettings()
-		}
+		})
 	}
 }

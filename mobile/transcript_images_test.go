@@ -26,8 +26,9 @@ func TestAssistantReplyRendersMarkdownImage(t *testing.T) {
 	const dest = "/D:/projects/GCode/output/ui-audit/annotated.png"
 	const label = "界面审查标注图"
 	requested := make(chan string, 1)
-	tt := ui.NewTester(func(c *ui.Context) {
-		assistantMessage(c, phoneTokens(ui.LightTheme()), "!["+label+"]("+dest+")", false, nil, nil,
+	tt := ui.NewTester(func() {
+		// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+		assistantMessage(phoneTokens(), "!["+label+"]("+dest+")", false, nil, nil,
 			func(path string) (ui.ImageSource, error) {
 				requested <- path
 				return ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 120, 80))), nil

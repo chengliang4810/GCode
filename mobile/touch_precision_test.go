@@ -3,6 +3,7 @@ package main
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -13,11 +14,14 @@ func TestAdjacentButtonsTakeTheNearerEdgeAndIgnoreAPullAway(t *testing.T) {
 	a := newApp()
 	a.language = "en"
 	left, right := 0, 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		k := phoneTokens(c.Theme())
-		ui.Row(c).Gap(0).Children(func() {
-			actionButton(c.Key("left"), k, actionOptions{Label: "Left", OnClick: func() { left++ }})
-			actionButton(c.Key("right"), k, actionOptions{Label: "Right", OnClick: func() { right++ }})
+	tt := ui.NewTester(func() {
+		// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+		k := phoneTokens()
+		ui.Row().Style(s.Gap(0)).Children(func() {
+			// TODO(mygo 1.0): actionButton no longer takes a context: give the key to the element it makes with .Key
+			actionButton(k, actionOptions{Label: "Left", OnClick: func() { left++ }})
+			// TODO(mygo 1.0): actionButton no longer takes a context: give the key to the element it makes with .Key
+			actionButton(k, actionOptions{Label: "Right", OnClick: func() { right++ }})
 		})
 	}, 360, 200)
 	tt.Frame()

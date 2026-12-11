@@ -1,11 +1,11 @@
 package desktop
 
 import (
-	"fmt"
 	"strings"
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -362,7 +362,8 @@ func (a *App) composerFooterGitCommandFinished(command contracts.Command, err er
 	return true
 }
 
-func (a *App) composerFooterGit(c *ui.Context) {
+func (a *App) composerFooterGit() {
+	c := ui.Current()
 	project, _, git := a.syncComposerFooterGit()
 	if !git {
 		return
@@ -378,13 +379,15 @@ func (a *App) composerFooterGit(c *ui.Context) {
 		if session.WorktreeMissing {
 			label = "Worktree removed"
 		}
-		footerGitLabel(c, a.palette, glyph, tr(c, label), "Session checkout", 160)
+		footerGitLabel(a.palette, glyph, tr(label), "Session checkout", 160)
 		if session.Branch == "" {
-			footerGitLabel(c, a.palette, "git-branch", tr(c, "No ref"), "Session ref", 0)
+			footerGitLabel(a.palette, "git-branch", tr("No ref"), "Session ref", 0)
 			return
 		}
+		// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 		services := c.Services()
-		controlComposerFooterCopyBranch(c.Key("composer-copy-branch"), session.Branch).
+		// TODO(mygo 1.0): controlComposerFooterCopyBranch no longer takes a context: give the key to the element it makes with .Key
+		controlComposerFooterCopyBranch(session.Branch).
 			OnClick(func() {
 				services.WriteClipboard(session.Branch)
 				a.notification(toastSuccess, "Copied")
@@ -400,11 +403,12 @@ func (a *App) composerFooterGit(c *ui.Context) {
 		}
 	}
 	if refLabel == "" {
-		refLabel = tr(c, "Select ref")
+		refLabel = tr("Select ref")
 	} else if f.Kind == contracts.CheckoutCloud {
-		refLabel = tr(c, "From ") + refLabel
+		refLabel = tr("From ") + refLabel
 	}
-	ref := controlComposerFooterTrigger(c.Key("Select ref"), "git-branch", refLabel, tr(c, "Select ref"), f.RefOpen)
+	// TODO(mygo 1.0): controlComposerFooterTrigger no longer takes a context: give the key to the element it makes with .Key
+	ref := controlComposerFooterTrigger("git-branch", refLabel, tr("Select ref"), f.RefOpen)
 	ref.OnClick(func() {
 		f.RefOpen, f.Query, f.Cursor = !f.RefOpen, "", 0
 		if f.RefOpen {
@@ -421,11 +425,12 @@ func (a *App) composerFooterGit(c *ui.Context) {
 			a.ensureComposerFooterRefs(true)
 		}
 	})
-	a.footerRefPopover(c, ref)
+	a.footerRefPopover(ref)
 	if f.Kind != contracts.CheckoutCloud {
 		newWorktree := f.Kind == contracts.CheckoutNew
-		controlComposerFooterCheckbox(c.Key("composer-new-worktree"), &newWorktree, tr(c, "New worktree")).
-			Shrink(0).Disabled(a.composerFooterGitBusy()).OnClick(func() {
+		// TODO(mygo 1.0): controlComposerFooterCheckbox no longer takes a context: give the key to the element it makes with .Key
+		controlComposerFooterCheckbox(&newWorktree, tr("New worktree")).
+			Style(s.NoShrink(true)).Disabled(a.composerFooterGitBusy()).OnClick(func() {
 			kind := contracts.CheckoutCurrent
 			if newWorktree {
 				kind = contracts.CheckoutNew
@@ -435,46 +440,63 @@ func (a *App) composerFooterGit(c *ui.Context) {
 	}
 }
 
-func footerGitLabel(c *ui.Context, p design.Tokens, glyph, text, label string, maxWidth float32) {
-	row := ui.Row(c).Height(max(20, design.TextSize(c, design.TextBase)*1.5)).MinWidth(0).Shrink(1).Padding(0, 8).Gap(6).AlignItems(ui.Center).TextColor(p.Muted.Alpha(.6)).Label(tr(c, label))
+func footerGitLabel(p design.Tokens, glyph, text, label string, maxWidth float32) {
+	// TODO(mygo 1.0): .TextColor(p.Muted.Alpha(.6)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	row := ui.Row().Style(s.Height(max(20, design.TextSize(design.TextBase)*1.5)), s.MinWidth(0), s.Shrink(1), s.Padding(0, 8), s.Gap(6), s.Align(s.Center), s.TextColor(p.Muted.Alpha(.6))).Label(tr(label))
 	if maxWidth > 0 {
+		// TODO(mygo 1.0): .MaxWidth is an attribute now: put s.MaxWidth(…) in the element's Style, given a signal or a function of the state
 		row.MaxWidth(maxWidth)
 	}
 	row.Children(func() {
-		icon(c, glyph, 12)
-		ui.Text(c, text).MinWidth(0).Shrink(1).SingleLine().FontSize(design.TextSize(c, design.TextBase)).FontWeight(500)
+		icon(glyph, 12)
+		ui.Text(text).Style(s.MinWidth(0), s.Shrink(1), s.SingleLine(true), s.FontSize(design.TextSize(design.TextBase)), s.FontWeight(500))
 	})
 }
 
 // popover.rs::popover_card uses the same opaque input surface and shadow_lg
 // as the model picker, with a 4px inset and 2px menu gap.
-func (a *App) footerGitPopoverCard(c *ui.Context, panel ui.Element) {
-	palette := a.centralControls().modelPopupPalette(c)
-	panel.Padding(4).Gap(2).Radius(12).FontSize(design.TextSize(c, design.TextBase)).FontWeight(500).TextColor(palette.Text).Clip()
-	if !a.frosted(c) {
+func (a *App) footerGitPopoverCard(panel ui.Element) {
+	palette := a.centralControls().modelPopupPalette()
+	// TODO(mygo 1.0): .Clip is an attribute now: put s.Overflow(s.Clip) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .FontSize is an attribute now: put s.FontSize(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+	panel.Padding(4).Gap(2).Radius(12).FontSize(design.TextSize(design.TextBase)).FontWeight(500).TextColor(palette.Text).Clip()
+	if !a.frosted() {
 		design.OverlayShadow(panel)
 	}
-	a.floatingSurface(c, panel, 12)
+	a.floatingSurface(panel, 12)
 }
 
-func (a *App) footerGitPopoverPosition(c *ui.Context, panel, anchor ui.Element) float32 {
-	budget, openBelow := composerMenuPlacement(c, panel, anchor, a.sessionID == "", false)
+func (a *App) footerGitPopoverPosition(panel, anchor ui.Element) float32 {
+	budget, openBelow := composerMenuPlacement(panel, anchor, a.sessionID == "", false)
 	if openBelow {
-		panel.AttachTo(anchor, ui.AnchorBottomStart, ui.AnchorTopStart).Margin(6, 0, 0, 0)
+		// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .AttachTo is not in 1.0: see docs/ui/migration.md
+		panel.AttachTo(anchor, s.AnchorBottomStart, s.AnchorTopStart).Margin(6, 0, 0, 0)
 	} else {
-		panel.AttachTo(anchor, ui.AnchorTopStart, ui.AnchorBottomStart).Margin(0, 0, 6, 0)
+		// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
+		panel.AttachTo(anchor, s.AnchorTopStart, s.AnchorBottomStart).Margin(0, 0, 6, 0)
 	}
+	// TODO(mygo 1.0): .MaxHeight is an attribute now: put s.MaxHeight(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .SnapToWindow is not in 1.0: see docs/ui/migration.md
 	panel.SnapToWindow(8).MaxHeight(budget)
 	return budget
 }
 
-func (a *App) footerRefPopover(c *ui.Context, anchor ui.Element) {
+func (a *App) footerRefPopover(anchor ui.Element) {
 	f := &a.footerGit
-	ui.PopoverBase(c, anchor, &f.RefOpen, func(panel ui.Element) {
-		a.footerGitPopoverCard(c, panel)
-		panel.Label(tr(c, "Ref picker")).Width(320)
-		budget := a.footerGitPopoverPosition(c, panel, anchor)
-		search := ui.TextInputBase(c.Key("composer-ref-search"), &f.Query).Label(tr(c, "Search refs")).Placeholder(tr(c, "Search refs…")).Height(32).FillWidth().Padding(0, 8).FontSize(design.TextSize(c, design.TextBase)).AutoFocus().OnChange(func() { f.Cursor, f.CursorRef = 0, "" })
+	// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep f.RefOpen in a *ui.Signal and pass it
+	ui.PopoverBase(anchor, &f.RefOpen, func(panel ui.Element) {
+		a.footerGitPopoverCard(panel)
+		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
+		panel.Label(tr("Ref picker")).Width(320)
+		budget := a.footerGitPopoverPosition(panel, anchor)
+		// TODO(mygo 1.0): ui.TextInputBase takes a signal in 1.0, not a pointer: keep f.Query in a *ui.Signal and pass it
+		search := ui.TextInputBase(&f.Query).Placeholder(tr("Search refs…")).Key("composer-ref-search").Label(tr("Search refs")).Style(s.Height(32), s.Width(s.Fill), s.Padding(0, 8), s.FontSize(design.TextSize(design.TextBase))).AutoFocus().OnChange(func() { f.Cursor, f.CursorRef = 0, "" })
 		composing := search.Composing()
 		search.OnTextKey(func(key ui.TextKey) bool {
 			pressed := key.Key
@@ -517,10 +539,11 @@ func (a *App) footerRefPopover(c *ui.Context, anchor ui.Element) {
 		if f.RefError != "" {
 			refError = f.RefError
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if resource.State == contracts.LoadReady || len(resource.Rows) > 0 {
 			rows := footerFilteredRefs(resource, f.Query)
 			if len(rows) == 0 {
-				ui.Text(c, tr(c, "No refs found.")).FontSize(design.TextSize(c, design.TextBase)).Padding(8)
+				ui.Text(tr("No refs found.")).Style(s.FontSize(design.TextSize(design.TextBase)), s.Padding(8))
 			}
 			if len(rows) > 0 {
 				// pickers.rs caps the filtered rows and keyboard cursor at 300.
@@ -529,18 +552,22 @@ func (a *App) footerRefPopover(c *ui.Context, anchor ui.Element) {
 				// Leave room for the 32-DIP search field and the card's inset.
 				// The list can shrink further when an error or result count is shown.
 				listBudget := max(float32(0), min(budget-42, 224))
-				ui.Scroll(c).FillWidth().MaxHeight(listBudget).MinHeight(0).Shrink(1).Gap(2).Children(func() {
+				// TODO(mygo 1.0): .MaxHeight(listBudget) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(listBudget), s.MinHeight(0), s.Shrink(1), s.Gap(2)).Children(func() {
 					for i, row := range rows[:min(len(rows), 300)] {
 						row := row
-						b := ui.ButtonBase(c.Key(row.Name)).FillWidth().Height(32).Padding(0, 8).Gap(8).Radius(7).Justify(ui.Start).Label(tr(c, "Ref ") + row.Name).Disabled(f.Switching != "" || f.PendingRef != "")
+						b := ui.ButtonBase().Key(row.Name).Style(s.Width(s.Fill), s.Height(32), s.Padding(0, 8), s.Gap(8), s.Radius(7), s.Justify(s.Start)).Label(tr("Ref ") + row.Name).Disabled(f.Switching != "" || f.PendingRef != "")
+						// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 						if b.Hovered() || f.Branch == row.Name || f.Cursor == i {
+							// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 							b.Background(a.palette.Hover)
 						}
 						if f.Cursor == i {
+							// TODO(mygo 1.0): .ScrollIntoView takes ui.ScrollIntoViewOptions{Align: …} in 1.0 (zero: as little as shows it) and returns nothing
 							b.ScrollIntoView()
 						}
 						b.OnClick(func() { a.pickComposerFooterRef(row) }).Children(func() {
-							ui.Text(c, row.Name).Grow(1).MinWidth(0).SingleLine().FontSize(design.TextSize(c, design.TextBase))
+							ui.Text(row.Name).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.FontSize(design.TextSize(design.TextBase)))
 							tag := ""
 							if row.Current {
 								tag = "current"
@@ -551,28 +578,34 @@ func (a *App) footerRefPopover(c *ui.Context, anchor ui.Element) {
 								tag = "switching…"
 							}
 							if tag != "" {
-								ui.Text(c, tr(c, tag)).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
+								// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+								ui.Text(tr(tag)).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
 							}
 						})
 					}
 				})
 				if len(rows) > 300 {
-					ui.Text(c, fmt.Sprintf(tr(c, "Showing 300 of %d refs"), len(rows))).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).Padding(4, 8)
+					// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Textf(tr("Showing 300 of %d refs"), len(rows)).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted), s.Padding(4, 8))
 				}
 			}
 		} else if refError == "" {
-			ui.Column(c.Key("composer-ref-loading")).Role(ui.RoleGroup).FillWidth().Children(func() {
+			ui.Column().Key("composer-ref-loading").Role(ui.RoleGroup).Style(s.Width(s.Fill)).Children(func() {
 				for range 4 {
-					ui.Box(c).Height(18).FillWidth().Margin(5, 8).Radius(4).Background(a.palette.Text.Alpha(.08))
+					// TODO(mygo 1.0): .Background(a.palette.Text.Alpha(.08)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Box().Style(s.Height(18), s.Width(s.Fill), s.Margin(5, 8), s.Radius(4), s.Background(a.palette.Text.Alpha(.08)))
 				}
 			})
 		}
 		if refError != "" {
-			ui.Text(c.Key("composer-ref-error"), refError).FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Readable(a.palette.Danger)).Padding(8)
-			textButton(c, tr(c, "Retry refs")).OnClick(func() { a.ensureComposerFooterRefs(true) })
+			// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(refError).Key("composer-ref-error").Style(s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Readable(a.palette.Danger)), s.Padding(8))
+			textButton(tr("Retry refs")).OnClick(func() { a.ensureComposerFooterRefs(true) })
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if f.SwitchError != "" {
-			ui.Text(c, f.SwitchError).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Readable(a.palette.Danger)).Padding(4, 8)
+			// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(f.SwitchError).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Readable(a.palette.Danger)), s.Padding(4, 8))
 		}
 	})
 }

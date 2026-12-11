@@ -17,6 +17,7 @@ import (
 	"gcode/internal/assets"
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -74,16 +75,22 @@ func TestTabStripSizesTitlesUsingWindowTypography(t *testing.T) {
 			s, _, _ := testWorkspace(t)
 			s.choose("file", "tab-file", title)
 			var measuredWidth float32
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				theme := s.palette().UI()
 				c.SetTheme(theme)
-				c.Root().Font(theme.Font).FontSize(theme.FontSize)
-				design.ApplyReferenceTypography(c)
+				// TODO(mygo 1.0): .Font(theme.Font) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Font(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .FontSize(theme.FontSize) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				c.Root().Style(style.Font(theme.Font), style.FontSize(theme.FontSize))
+				design.ApplyReferenceTypography()
+				// TODO(mygo 1.0): a ui.Span has no Lang in 1.0: set Lang on the RichText, which its runs take
+				// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
 				measuredWidth, _ = c.MeasureText(0, ui.Span{
-					Text: title, Size: design.TextSize(c, design.TextBase),
-					Features: design.ReferenceFontFeatures(), Lang: c.Locale(),
+					Text: title,
+					Lang: c.Locale(), Style: style.Of(style.FontSize(design.TextSize(design.TextBase)),
+						style.FontFeatures(design.ReferenceFontFeatures())),
 				})
-				ui.Column(c).Fill().Children(func() { s.TabStrip(c, false) })
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(false) })
 			}, 520, 80)
 			bounds, ok := tt.Find(title)
 			const chromeWidth = 2*tabPadding + 2*tabGap + tabIconSlot + tabCloseSlot
@@ -156,11 +163,12 @@ func TestTabStripMenuRevealSurvivesRebuild(t *testing.T) {
 					s.OpenChange("change-readme")
 					type build struct{ BeforeCount, AfterCount, BeforeActive, AfterActive int }
 					var builds []build
-					tt := ui.NewTester(func(c *ui.Context) {
+					tt := ui.NewTester(func() {
+						c := ui.Current()
 						before := build{BeforeCount: s.TabCount(), BeforeActive: s.active}
 						c.SetTheme(s.palette().UI())
 						c.DisableAnimations()
-						ui.Column(c).Fill().Children(func() { s.TabStrip(c, false) })
+						ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(false) })
 						before.AfterCount, before.AfterActive = s.TabCount(), s.active
 						builds = append(builds, before)
 					}, width, 80)
@@ -384,7 +392,7 @@ func TestTabStripOpaqueFadesUseSourceBoundsAndThresholds(t *testing.T) {
 				tt := tabStripTester(s, 360, false)
 				tt.SetScale(scale)
 				scroll, _ := tt.Find("Scroll workspace tabs")
-				base, shell := ui.RGB(70, 80, 90), s.palette().Shell
+				base, shell := style.RGB(70, 80, 90), s.palette().Shell
 				for _, tc := range []struct {
 					name        string
 					x           float32
@@ -459,7 +467,7 @@ func TestTabStripGlassDoesNotPaintAnOpaqueFade(t *testing.T) {
 	s.tabScroll.X = 80
 	tt.Frame()
 	scroll, _ := tt.Find("Scroll workspace tabs")
-	base := ui.RGB(70, 80, 90)
+	base := style.RGB(70, 80, 90)
 	for _, x := range []float32{scroll.X, scroll.X + scroll.W - 1} {
 		if got := tt.Image().RGBAAt(int(x), 5); !tabStripPixelNear(got, base) {
 			t.Fatalf("glass was replaced with an opaque gradient plate: %+v", got)
@@ -499,10 +507,11 @@ func TestTabStripFadesDoNotTakeWheelOrBottomPresses(t *testing.T) {
 }
 
 func TestTabStripNarrowFadeKeepsIts36DIPRampAndClip(t *testing.T) {
-	base, shell := ui.RGB(70, 80, 90), ui.RGB(230, 220, 210)
-	tt := ui.NewTester(func(c *ui.Context) {
-		c.Root().Background(base)
-		ui.Box(c).Absolute().Left(10).Top(4).Width(20).Height(34).DrawOver(func(painter *ui.Painter, r ui.Rect) {
+	base, shell := style.RGB(70, 80, 90), style.RGB(230, 220, 210)
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		c.Root().Style(style.Background(base))
+		ui.Box().Style(style.Position(style.Absolute), style.Left(10), style.Top(4), style.Width(20), style.Height(34)).DrawOver(func(painter *ui.Painter, r ui.Rect) {
 			paintTabStripFades(painter, r, shell, true, false)
 		})
 	}, 60, 60)
@@ -548,19 +557,22 @@ func TestTabStripFadeSettlesWithoutExtraHostFrames(t *testing.T) {
 			if tc.parent {
 				windowWidth = 600
 			}
-			base := ui.RGB(70, 80, 90)
-			tt := ui.NewTester(func(c *ui.Context) {
+			base := style.RGB(70, 80, 90)
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				builds++
 				c.SetTheme(s.palette().UI())
 				c.DisableAnimations()
-				c.Root().Background(base)
-				parent := ui.Box(c).Height(38)
+				c.Root().Style(style.Background(base))
+				parent := ui.Box().Style(style.Height(38))
 				if tc.parent {
+					// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 					parent.Width(float32(width))
 				} else {
+					// TODO(mygo 1.0): .FillWidth is an attribute now: put s.Width(s.Fill) in the element's Style, given a signal or a function of the state
 					parent.FillWidth()
 				}
-				parent.Children(func() { s.TabStrip(c, false) })
+				parent.Children(func() { s.TabStrip(false) })
 			}, windowWidth, 80)
 			if tc.name != "mount-overflow" {
 				// A normal off-strip pointer event establishes the initial
@@ -635,20 +647,21 @@ func TestTabStripSourceHoverAndExpandedGlyph(t *testing.T) {
 			s.OpenSurface("changes")
 			expanded, calls := false, 0
 			s.OnToggleExpand = func() { expanded = !expanded; calls++ }
-			base := ui.RGB(70, 80, 90)
-			tt := ui.NewTester(func(c *ui.Context) {
+			base := style.RGB(70, 80, 90)
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(s.palette().UI())
-				c.Root().Background(base)
-				ui.Column(c).Fill().Children(func() { s.TabStrip(c, expanded) })
+				c.Root().Style(style.Background(base))
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(expanded) })
 			}, 360, 80)
 			expand, ok := tt.Find("Expand workspace")
 			if !ok {
 				t.Fatal("missing expand control")
 			}
 			initialGlyph := tabStripGlyphPixels(tt.Image(), expand, 16)
-			wash := ui.RGBA(26, 26, 26, .11)
+			wash := style.RGBA(26, 26, 26, .11)
 			if dark {
-				wash = ui.RGBA(235, 235, 235, .11)
+				wash = style.RGBA(235, 235, 235, .11)
 			}
 			for _, label := range []string{"Expand workspace", "New surface"} {
 				button, ok := tt.Find(label)
@@ -743,6 +756,10 @@ func TestTabStripControlsKeepIdentityAndExpandSlotAtOverflow(t *testing.T) {
 }
 
 func TestTabStripSourceMotionPreferences(t *testing.T) {
+	// TODO(mygo 1.0): ui.MotionPreference is not in 1.0: see docs/ui/migration.md
+	// TODO(mygo 1.0): ui.MotionSystem is not in 1.0: see docs/ui/migration.md
+	// TODO(mygo 1.0): ui.MotionReduced is not in 1.0: see docs/ui/migration.md
+	// TODO(mygo 1.0): ui.MotionFull is not in 1.0: see docs/ui/migration.md
 	for _, tc := range []struct {
 		name   string
 		system bool
@@ -759,12 +776,15 @@ func TestTabStripSourceMotionPreferences(t *testing.T) {
 			s.Update(snapshot)
 			s.OpenSurface("files")
 			s.OnToggleExpand = func() {}
-			base := ui.RGB(70, 80, 90)
-			tt := ui.NewTester(func(c *ui.Context) {
+			base := style.RGB(70, 80, 90)
+			tt := ui.NewTester(func() {
+				c := ui.Current()
+				// TODO(mygo 1.0): c.SetMotionPreferences is not in 1.0's *ui.Context
+				// TODO(mygo 1.0): ui.MotionPreferences is not in 1.0: see docs/ui/migration.md
 				c.SetMotionPreferences(&ui.MotionPreferences{Motion: tc.motion})
 				c.SetTheme(s.palette().UI())
-				c.Root().Background(base)
-				ui.Column(c).Fill().Children(func() { s.TabStrip(c, false) })
+				c.Root().Style(style.Background(base))
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(false) })
 			}, 360, 80)
 			tt.SetPreferences(ui.Preferences{ReduceMotion: tc.system})
 			for _, label := range []string{"Expand workspace", "New surface"} {
@@ -773,7 +793,7 @@ func TestTabStripSourceMotionPreferences(t *testing.T) {
 				tt.Move(float32(x), float32(y))
 				want := base
 				if tc.snap {
-					want = ui.RGBA(26, 26, 26, .11).Over(base)
+					want = style.RGBA(26, 26, 26, .11).Over(base)
 				}
 				if got := tt.Image().RGBAAt(x, y); !tabStripPixelNear(got, want) {
 					t.Errorf("%s immediate hover = %+v, want %+v", label, got, want)
@@ -809,7 +829,7 @@ func TestTabStripGitDetectionDoesNotBorrowAnotherProject(t *testing.T) {
 	}
 }
 
-func tabStripPixelNear(got color.RGBA, want ui.Color) bool {
+func tabStripPixelNear(got color.RGBA, want style.Color) bool {
 	near := func(a, b uint8) bool { return int(max(a, b))-int(min(a, b)) <= 1 }
 	return near(got.R, want.R) && near(got.G, want.G) && near(got.B, want.B) && got.A == want.A
 }
@@ -826,11 +846,12 @@ func tabStripGlyphPixels(img *image.RGBA, button ui.Rect, size int) []color.RGBA
 }
 
 func tabStripTester(s *State, width int, expanded bool) *ui.Tester {
-	return ui.NewTester(func(c *ui.Context) {
+	return ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(s.palette().UI())
 		c.DisableAnimations()
-		c.Root().Background(ui.RGB(70, 80, 90))
-		ui.Column(c).Fill().Children(func() { s.TabStrip(c, expanded) })
+		c.Root().Style(style.Background(style.RGB(70, 80, 90)))
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(expanded) })
 	}, width, 80)
 }
 
@@ -860,10 +881,11 @@ func TestTabStripMotionGuardFollowsAppearanceSettings(t *testing.T) {
 			snapshot.Settings.Appearance = test.appearance
 			s.Update(snapshot)
 			got, checked := false, false
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(s.palette().UI())
-				got, checked = s.reduceMotion(c), true
-				ui.Column(c).Fill().Children(func() { s.TabStrip(c, false) })
+				got, checked = s.reduceMotion(), true
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(false) })
 			}, 360, 80)
 			tt.SetPreferences(ui.Preferences{ReduceMotion: test.system})
 			tt.Frame()
@@ -909,7 +931,7 @@ func TestSystemThemeUsesHostAppearanceForAllWorkspaceSurfaces(t *testing.T) {
 			snapshot.Settings.Appearance.DarkThemeID = "gcode-dark"
 			s.Update(snapshot)
 			host := design.Palette("gcode", dark)
-			tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(host.UI()); s.View(c) }, 520, 600)
+			tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(host.UI()); s.View() }, 520, 600)
 			if s.palette().Dark != dark || s.palette().Background != host.Background {
 				t.Fatal("workspace ignored the host's resolved system appearance")
 			}
@@ -918,7 +940,7 @@ func TestSystemThemeUsesHostAppearanceForAllWorkspaceSurfaces(t *testing.T) {
 			if s.palette().Dark != dark {
 				t.Fatal("tab navigation changed resolved appearance")
 			}
-			tt = ui.NewTester(func(c *ui.Context) { c.SetTheme(host.UI()); s.FilesView(c) }, 286, 600)
+			tt = ui.NewTester(func() { c := ui.Current(); c.SetTheme(host.UI()); s.FilesView() }, 286, 600)
 			if s.palette().Dark != dark {
 				t.Fatal("explorer ignored host appearance")
 			}
@@ -932,11 +954,12 @@ func TestSystemThemeUsesHostAppearanceForAllWorkspaceSurfaces(t *testing.T) {
 func TestExplorerPreservesHostRootMaterialAndTheme(t *testing.T) {
 	s, _, _ := testWorkspace(t)
 	host := design.Palette("gcode-light", false).UI()
-	rootColor := ui.RGB(23, 45, 67)
-	tt := ui.NewTester(func(c *ui.Context) {
+	rootColor := style.RGB(23, 45, 67)
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(host)
-		c.Root().Background(rootColor)
-		ui.Box(c).Width(100).Height(100).Children(func() { s.FilesView(c) })
+		c.Root().Style(style.Background(rootColor))
+		ui.Box().Style(style.Width(100), style.Height(100)).Children(func() { s.FilesView() })
 		if c.Theme() != host {
 			t.Fatal("explorer replaced host theme")
 		}

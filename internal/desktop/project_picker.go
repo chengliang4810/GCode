@@ -10,9 +10,12 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/designsystem"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
+// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
+// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 type newProjectState struct {
 	step                              int // devices, locations, folders
 	deviceID, query, typedPath, error string
@@ -39,22 +42,23 @@ type projectPickerRow struct {
 	directory         *contracts.DirectoryEntry
 }
 
-func (a *App) projectCrumbs(c *ui.Context) {
+func (a *App) projectCrumbs() {
 	p := &a.newProject
 	current := p.listing.Path
 	if p.loading || p.error != "" {
 		current = p.typedPath
 	}
 	home := p.listing.Home
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if home == "" || !strings.HasPrefix(current, home) {
-		ui.Text(c, current).Label(tr(c, "Project folder trail")).SingleLine().Padding(4, 6).FontSize(design.TextSize(c, design.TextBase))
+		ui.Text(current).Label(tr("Project folder trail")).Style(s.SingleLine(true), s.Padding(4, 6), s.FontSize(design.TextSize(design.TextBase)))
 		return
 	}
 	crumb := func(title, folder string) {
 		if folder == current {
-			ui.Text(c, title).Label(tr(c, "Project folder trail")).SingleLine().Padding(4, 6).FontSize(design.TextSize(c, design.TextBase))
+			ui.Text(title).Label(tr("Project folder trail")).Style(s.SingleLine(true), s.Padding(4, 6), s.FontSize(design.TextSize(design.TextBase)))
 		} else {
-			compactTextButton(c, title).OnClick(func() { a.projectBrowse(folder) })
+			compactTextButton(title).OnClick(func() { a.projectBrowse(folder) })
 		}
 	}
 	crumb("Home", home)
@@ -63,7 +67,7 @@ func (a *App) projectCrumbs(c *ui.Context) {
 		if part == "" || current == home {
 			break
 		}
-		icon(c, "alt-arrow-right", 12)
+		icon("alt-arrow-right", 12)
 		folder = path.Join(folder, part)
 		crumb(part, folder)
 	}
@@ -135,7 +139,10 @@ func (a *App) listProjectLocations() {
 		if ctx.Err() != nil {
 			return
 		}
-		win.Update(func() { finish(result, err) })
+		win.Update(func() {
+			// TODO(mygo 1.0): finish reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+			finish(err)
+		})
 	}()
 }
 func (a *App) projectBrowse(folder string) {
@@ -175,7 +182,8 @@ func (a *App) projectBrowse(folder string) {
 	}
 	if a.win == nil {
 		result, err := service.ListDirectories(ctx, request)
-		finish(result, err)
+		// TODO(mygo 1.0): finish reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+		finish(err)
 		return
 	}
 	win := a.win
@@ -184,7 +192,10 @@ func (a *App) projectBrowse(folder string) {
 		if ctx.Err() != nil {
 			return
 		}
-		win.Update(func() { finish(result, err) })
+		win.Update(func() {
+			// TODO(mygo 1.0): finish reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+			finish(err)
+		})
 	}()
 }
 func (a *App) projectPickerRows() []projectPickerRow {
@@ -305,7 +316,8 @@ func (a *App) createProjectFolder() {
 	}
 	if a.win == nil {
 		result, err := creator.CreateDirectory(ctx, request)
-		finish(result, err)
+		// TODO(mygo 1.0): finish reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+		finish(err)
 		return
 	}
 	win := a.win
@@ -314,7 +326,10 @@ func (a *App) createProjectFolder() {
 		if ctx.Err() != nil {
 			return
 		}
-		win.Update(func() { finish(result, err) })
+		win.Update(func() {
+			// TODO(mygo 1.0): finish reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+			finish(err)
+		})
 	}()
 }
 
@@ -400,19 +415,30 @@ func (a *App) projectPickerBack() {
 	p.folderForm = false
 	p.folderName = ""
 }
-func (a *App) newProjectDialog(c *ui.Context) {
+func (a *App) newProjectDialog() {
+	c := ui.Current()
 	if !a.projectOpen {
 		a.stopProjectBrowse()
 		return
 	}
 	p := &a.newProject
-	ui.DialogBase(c, &a.projectOpen, func(back, panel ui.Element) {
+	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep a.projectOpen in a *ui.Signal and pass it
+	ui.DialogBase(&a.projectOpen, func(back, panel ui.Element) {
+		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 		width, height := c.Size()
 		maxResults := max(float32(100), min(float32(360), height-180))
 		top := max(float32(54), (height-maxResults-120)/2)
-		back.Background(paletteScrim(a.palette.Dark)).Justify(ui.Start).Padding(top, 0, 0)
-		panel.Label(tr(c, "New project picker")).Width(min(560, width-32)).Radius(16).Border(1, a.palette.Border).Background(a.palette.Raised).Clip()
-		ui.Column(c).FillWidth().Children(func() {
+		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Justify is an attribute now: put s.Justify(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		back.Background(paletteScrim(a.palette.Dark)).Justify(s.Start).Padding(top, 0, 0)
+		// TODO(mygo 1.0): .Clip is an attribute now: put s.Overflow(s.Clip) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
+		panel.Label(tr("New project picker")).Width(min(560, width-32)).Radius(16).Border(1, a.palette.Border).Background(a.palette.Raised).Clip()
+		ui.Column().Style(s.Width(s.Fill)).Children(func() {
 			placeholder := "Search devices…"
 			switch p.step {
 			case 1:
@@ -421,8 +447,8 @@ func (a *App) newProjectDialog(c *ui.Context) {
 				placeholder = "Search folders…"
 			}
 			var input ui.Element
-			designsystem.SearchHeader(c, a.palette.Border, a.palette.Muted, func() {
-				input = designsystem.SearchInput(c, &p.query).Bind(&p.input).Label(tr(c, "New project search")).Placeholder(tr(c, placeholder)).AutoFocus().OnChange(func() {
+			designsystem.SearchHeader(a.palette.Border, a.palette.Muted, func() {
+				input = designsystem.SearchInput(&p.query).Bind(&p.input).Label(tr("New project search")).Placeholder(tr(placeholder)).AutoFocus().OnChange(func() {
 					p.selected = 0
 					if strings.HasSuffix(p.query, "/") {
 						for _, directory := range p.listing.Entries {
@@ -434,8 +460,9 @@ func (a *App) newProjectDialog(c *ui.Context) {
 					}
 				})
 			})
-			ui.Row(c).Height(38).Padding(4, 10).Gap(2).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(a.palette.Border).Children(func() {
-				compactTextButton(c, tr(c, "New project")).OnClick(func() {
+			// TODO(mygo 1.0): .BorderColor(a.palette.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Row().Style(s.Height(38), s.Padding(4, 10), s.Gap(2), s.Align(s.Center), s.BorderColor(a.palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+				compactTextButton(tr("New project")).OnClick(func() {
 					a.stopProjectBrowse()
 					p.step = 0
 					p.deviceID = ""
@@ -444,8 +471,8 @@ func (a *App) newProjectDialog(c *ui.Context) {
 					p.error = ""
 				})
 				if p.deviceID != "" {
-					icon(c, "alt-arrow-right", 12)
-					compactTextButton(c, a.deviceNameFor(p.deviceID)).OnClick(func() {
+					icon("alt-arrow-right", 12)
+					compactTextButton(a.deviceNameFor(p.deviceID)).OnClick(func() {
 						if p.step == 2 {
 							a.stopProjectBrowse()
 							p.step = 1
@@ -456,26 +483,35 @@ func (a *App) newProjectDialog(c *ui.Context) {
 						}
 					})
 				}
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if p.step == 2 {
-					icon(c, "alt-arrow-right", 12)
+					icon("alt-arrow-right", 12)
 					if p.pathEdit {
-						ui.TextInputBase(c.Key("project-path-input"), &p.typedPath).Label(tr(c, "Project path")).AutoFocus().MinWidth(0).Grow(1).OnSubmit(func() { a.projectBrowse(p.typedPath) }).OnShortcut(0, ui.KeyEscape, func() { p.pathEdit = false })
+						// TODO(mygo 1.0): ui.TextInputBase takes a signal in 1.0, not a pointer: keep p.typedPath in a *ui.Signal and pass it
+						ui.TextInputBase(&p.typedPath).OnSubmit(func() { a.projectBrowse(p.typedPath) }).Key("project-path-input").Label(tr("Project path")).AutoFocus().Style(s.MinWidth(0), s.Grow(1)).OnShortcut(0, ui.KeyEscape, func() { p.pathEdit = false })
 					} else {
-						ui.ScrollHorizontal(c).Grow(1).MinWidth(0).Children(func() {
-							ui.Row(c).Gap(2).Children(func() { a.projectCrumbs(c) })
+						ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Grow(1), s.MinWidth(0)).Children(func() {
+							ui.Row().Style(s.Gap(2)).Children(func() { a.projectCrumbs() })
 						})
 					}
-					inlineIconButton(c.Key("project-edit-path"), "pen", tr(c, "Edit path")).OnClick(func() { p.pathEdit = !p.pathEdit; p.typedPath = p.listing.Path })
+					// TODO(mygo 1.0): inlineIconButton no longer takes a context: give the key to the element it makes with .Key
+					inlineIconButton("pen", tr("Edit path")).OnClick(func() { p.pathEdit = !p.pathEdit; p.typedPath = p.listing.Path })
 				}
 			})
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if p.step == 2 && p.folderForm {
 				// Cancelling drops the draft name, exactly like reopening the form.
 				closeFolderForm := func() { p.folderForm, p.folderName = false, "" }
-				ui.Row(c).Height(44).Padding(8, 16).Gap(8).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(a.palette.Border).Children(func() {
-					ui.TextInputBase(c.Key("project-folder-name"), &p.folderName).Label(tr(c, "Folder name")).Placeholder(tr(c, "Folder name")).AutoFocus().Grow(1).MinWidth(0).FontSize(design.TextSize(c, design.TextBase)).
-						OnSubmit(a.createProjectFolder).OnShortcut(0, ui.KeyEscape, closeFolderForm)
-					textButton(c.Key("project-folder-create"), tr(c, "Create folder")).Disabled(p.folderBusy || strings.TrimSpace(p.folderName) == "").OnClick(a.createProjectFolder)
-					textButton(c.Key("project-folder-cancel"), tr(c, "Cancel")).Disabled(p.folderBusy).OnClick(closeFolderForm)
+				// TODO(mygo 1.0): .BorderColor(a.palette.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Row().Style(s.Height(44), s.Padding(8, 16), s.Gap(8), s.Align(s.Center), s.BorderColor(a.palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+					// TODO(mygo 1.0): ui.TextInputBase takes a signal in 1.0, not a pointer: keep p.folderName in a *ui.Signal and pass it
+					ui.TextInputBase(&p.folderName).Placeholder(tr("Folder name")).
+						OnSubmit(a.createProjectFolder).Key("project-folder-name").Label(tr("Folder name")).AutoFocus().Style(s.Grow(1), s.MinWidth(0), s.FontSize(design.TextSize(design.TextBase))).
+						OnShortcut(0, ui.KeyEscape, closeFolderForm)
+					// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+					textButton(tr("Create folder")).Disabled(p.folderBusy || strings.TrimSpace(p.folderName) == "").OnClick(a.createProjectFolder)
+					// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+					textButton(tr("Cancel")).Disabled(p.folderBusy).OnClick(closeFolderForm)
 				})
 			}
 			rows := a.projectPickerRows()
@@ -488,7 +524,7 @@ func (a *App) newProjectDialog(c *ui.Context) {
 			move := func(delta int) {
 				if len(rows) > 0 {
 					p.selected = (p.selected + delta + len(rows)) % len(rows)
-					p.list.ScrollTo(p.selected, ui.Center)
+					p.list.ScrollTo(p.selected, s.Center)
 				}
 			}
 			input.OnShortcut(0, ui.KeyDown, func() { move(1) }).OnShortcut(0, ui.KeyUp, func() { move(-1) }).OnShortcut(0, ui.KeyLeft, a.projectPickerBack).OnShortcut(0, ui.KeyBackspace, func() {
@@ -506,12 +542,17 @@ func (a *App) newProjectDialog(c *ui.Context) {
 			})
 			p.list.Key = func(i int) any { return rows[i].key }
 			p.list.Label = func(i int) string { return rows[i].title }
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if len(rows) > 0 && !p.loading && p.error == "" {
-				ui.List(c, &p.list, len(rows), func(i int) {
+				// TODO(mygo 1.0): ui.List takes the items and a key in 1.0, not a *ListState: ui.List(items, func(it T) K { … }, func(it T, r ui.ListRow) { … }); what ListState held are the list's methods (.Select, .SelectMany, .FollowEnd, .RowHeight…)
+				// TODO(mygo 1.0): .Height(min(maxResults, float32(len(rows))*32+16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.List(&p.list, len(rows), func(i int) {
 					row := rows[i]
-					ui.Column(c).FillWidth().Padding(0, 8).Children(func() {
+					ui.Column().Style(s.Width(s.Fill), s.Padding(0, 8)).Children(func() {
+						// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 						button := designsystem.ResultRow(c.Key("project-picker-row:"+row.key), designsystem.ProjectPickerResultRow, 0, i == p.selected, paletteSelection(a.palette.Dark), a.palette.Hover).
-							Label(tr(c, "Project folder: ") + tr(c, row.title)).OnClick(func() { a.chooseProjectPicker(row) }).HandleInput(func(event ui.InputEvent) bool {
+							Label(tr("Project folder: ") + tr(row.title)).OnClick(func() { a.chooseProjectPicker(row) }).HandleInput(func(event ui.InputEvent) bool {
+							// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 							if event.Kind == ui.InputPointerMove && event.Button < 0 {
 								p.selected = i
 								return true
@@ -519,32 +560,35 @@ func (a *App) newProjectDialog(c *ui.Context) {
 							return false
 						})
 						button.Children(func() {
-							ui.Icon(c, assets.Icon(row.glyph)).Size(16, 16).TextColor(a.palette.Muted)
-							paletteHighlight(c, row.title, p.query, a.palette.Accent).SingleLine().MinWidth(0).Grow(1).FontSize(design.TextSize(c, design.TextBase))
+							// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Icon(assets.Icon(row.glyph)).Style(s.Width(16), s.Height(16), s.TextColor(a.palette.Muted))
+							paletteHighlight(row.title, p.query, a.palette.Accent).Style(s.SingleLine(true), s.MinWidth(0), s.Grow(1), s.FontSize(design.TextSize(design.TextBase)))
 							if row.device != nil {
 								color := a.palette.Faint
 								if deviceOnline(*row.device) {
 									color = a.palette.Success
 								}
-								ui.Box(c).Size(5, 5).Radius(3).Background(color)
+								// TODO(mygo 1.0): .Background(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+								ui.Box().Style(s.Width(5), s.Height(5), s.Radius(3), s.Background(color))
 							}
 							if row.directory != nil && row.directory.Project {
-								icon(c, "git-branch", 14)
+								icon("git-branch", 14)
 							}
 						})
 					})
-				}).Label(tr(c, "Project folders")).Height(min(maxResults, float32(len(rows))*32+16)).Padding(8, 0).Gap(2).FillWidth()
+				}).Label(tr("Project folders")).Style(s.Height(min(maxResults, float32(len(rows))*32+16)), s.Padding(8, 0), s.Gap(2), s.Width(s.Fill))
 			} else {
-				ui.Column(c).Padding(24, 16).Gap(6).Children(func() {
+				ui.Column().Style(s.Padding(24, 16), s.Gap(6)).Children(func() {
 					if p.loading {
 						if p.step == 1 {
-							ui.Text(c, tr(c, "Loading locations…"))
+							ui.Text(tr("Loading locations…"))
 						} else {
-							ui.Text(c, tr(c, "Loading folders…"))
+							ui.Text(tr("Loading folders…"))
 						}
 					} else if p.error != "" {
-						ui.Text(c, p.error).TextColor(a.palette.Readable(a.palette.Danger))
-						textButton(c, tr(c, "Retry")).OnClick(func() {
+						// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(p.error).Style(s.TextColor(a.palette.Readable(a.palette.Danger)))
+						textButton(tr("Retry")).OnClick(func() {
 							if p.step == 1 {
 								a.listProjectLocations()
 								return
@@ -552,7 +596,7 @@ func (a *App) newProjectDialog(c *ui.Context) {
 							a.projectBrowse(p.typedPath)
 						})
 					} else {
-						title, hint := "No folders here", tr(c, "Add this folder with ")+paletteShortcut("Mod+Enter")+tr(c, ", or go back with ←.")
+						title, hint := "No folders here", tr("Add this folder with ")+paletteShortcut("Mod+Enter")+tr(", or go back with ←.")
 						switch p.step {
 						case 0:
 							title, hint = "No devices found", "Try another device name."
@@ -564,30 +608,34 @@ func (a *App) newProjectDialog(c *ui.Context) {
 							}
 						}
 						if p.browseTruncated() {
-							title = tr(c, "Folder list is incomplete")
-							hint = tr(c, "Enter a path to browse directly.")
+							title = tr("Folder list is incomplete")
+							hint = tr("Enter a path to browse directly.")
 						}
-						ui.Text(c, title)
-						ui.Text(c, hint).TextColor(a.palette.Muted)
+						ui.Text(title)
+						// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(hint).Style(s.TextColor(a.palette.Muted))
 					}
 				})
 			}
-			ui.Row(c).Padding(7, 16).Gap(12).AlignItems(ui.Center).BorderWidth(1, 0, 0, 0).BorderColor(a.palette.Border).Children(func() {
+			// TODO(mygo 1.0): .BorderColor(a.palette.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Row().Style(s.Padding(7, 16), s.Gap(12), s.Align(s.Center), s.BorderColor(a.palette.Border), s.BorderWidth(1, 0, 0, 0)).Children(func() {
 				if !p.loading && p.error == "" && p.browseTruncated() {
-					a.paletteKeyHint(c, "↑ ↓", "Partial list")
+					a.paletteKeyHint("↑ ↓", "Partial list")
 				} else {
-					a.paletteKeyHint(c, "↑ ↓", "Navigate")
+					a.paletteKeyHint("↑ ↓", "Navigate")
 				}
-				a.paletteKeyHint(c, "↵", "Open")
-				ui.Box(c).Grow(1)
+				a.paletteKeyHint("↵", "Open")
+				ui.Box().Style(s.Grow(1))
 				if p.step == 2 {
 					if _, ok := a.service.(contracts.ProjectDirectoryCreator); ok {
-						textButton(c.Key("project-new-folder"), tr(c, "New folder")).Disabled(p.loading || p.error != "" || p.folderBusy || p.listing.Path == "").OnClick(func() {
+						// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+						textButton(tr("New folder")).Disabled(p.loading || p.error != "" || p.folderBusy || p.listing.Path == "").OnClick(func() {
 							p.folderForm = !p.folderForm
 							p.folderName = ""
 						})
 					}
-					textButton(c.Key("project-add-confirm"), tr(c, "Add project")).Disabled(p.loading || p.error != "" || p.submission != nil || p.listing.Path == "").OnClick(a.addPickedProject)
+					// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+					textButton(tr("Add project")).Disabled(p.loading || p.error != "" || p.submission != nil || p.listing.Path == "").OnClick(a.addPickedProject)
 				}
 			})
 		})

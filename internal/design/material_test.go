@@ -3,7 +3,7 @@ package design
 import (
 	"testing"
 
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 )
 
 // The frosted surfaces the reference derives from its theme: the composer
@@ -20,8 +20,8 @@ func TestFrostedSurfacesFollowTheFrozenRecipes(t *testing.T) {
 	}
 	// composer_sidebar_tint: #090909 at the reference's 15% scene coverage,
 	// solved over the shell glass the pill sits on.
-	if got := ComposerSurface(dark, "theme", true); got != ui.RGBA(9, 9, 9, .15) {
-		t.Fatalf("dark frosted pill tint=%+v, source recipe wants %+v", got, ui.RGBA(9, 9, 9, .15))
+	if got := ComposerSurface(dark, "theme", true); got != s.RGBA(9, 9, 9, .15) {
+		t.Fatalf("dark frosted pill tint=%+v, source recipe wants %+v", got, s.RGBA(9, 9, 9, .15))
 	}
 	if got := ComposerSurface(dark, "opaque", true); got != dark.Input.Over(dark.Background) {
 		t.Fatalf("opaque pill must flatten the input tint: %+v", got)
@@ -29,7 +29,7 @@ func TestFrostedSurfacesFollowTheFrozenRecipes(t *testing.T) {
 	if got := ComposerSurface(light, "theme", true); got.A != 89 || got.R != 255 {
 		t.Fatalf("light frosted pill keeps 35%% white, got %+v", got)
 	}
-	if got := ComposerBorder(dark, "theme", true); got != ui.Hex("#bdc7d1").Alpha(.09) {
+	if got := ComposerBorder(dark, "theme", true); got != s.Hex("#bdc7d1").Alpha(.09) {
 		t.Fatalf("dark frosted hairline=%+v", got)
 	}
 	if got := ComposerBorder(dark, "opaque", true); got != dark.Border {
@@ -49,24 +49,25 @@ func TestFrostedSurfacesFollowTheFrozenRecipes(t *testing.T) {
 	if got := GlassOverlay(dark, "theme", true); got.A < 128 || got.A >= 255 {
 		t.Fatalf("dark glass overlay must keep the scene visible, got %+v", got)
 	}
-	if got := SidebarTone(dark); got != ui.Hex("#ebebeb").Alpha(.05) {
+	if got := SidebarTone(dark); got != s.Hex("#ebebeb").Alpha(.05) {
 		t.Fatalf("dark sidebar tone=%+v", got)
 	}
-	if got := SidebarTone(light); got != ui.Hex("#1a1a1a").Alpha(.05) {
+	if got := SidebarTone(light); got != s.Hex("#1a1a1a").Alpha(.05) {
 		t.Fatalf("light sidebar tone=%+v", got)
 	}
 }
 
 func TestPanelBackgroundFromFrozenSurfaceRecipes(t *testing.T) {
+	// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
 	for _, tc := range []struct {
 		name, theme, surface string
 		dark                 bool
-		want                 ui.Color
+		want                 s.Color
 	}{
-		{"light glass", "gcode-light", "theme", false, ui.Color{R: 255, G: 255, B: 255, A: 102}},
-		{"dark glass", "gcode-dark", "theme", true, ui.Color{R: 6, G: 6, B: 6, A: 102}},
-		{"light opaque", "gcode-light", "opaque", false, ui.Color{R: 255, G: 255, B: 255, A: 255}},
-		{"dark opaque", "gcode-dark", "opaque", true, ui.Color{R: 6, G: 6, B: 6, A: 255}},
+		{"light glass", "gcode-light", "theme", false, s.Color{R: 255, G: 255, B: 255, A: 102}},
+		{"dark glass", "gcode-dark", "theme", true, s.Color{R: 6, G: 6, B: 6, A: 102}},
+		{"light opaque", "gcode-light", "opaque", false, s.Color{R: 255, G: 255, B: 255, A: 255}},
+		{"dark opaque", "gcode-dark", "opaque", true, s.Color{R: 6, G: 6, B: 6, A: 255}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := PanelBackground(Palette(tc.theme, tc.dark), tc.surface); got != tc.want {

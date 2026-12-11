@@ -11,7 +11,7 @@ func TestMessageBodyTapLeavesCopyClosedAndMarkdownLinksOpen(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			a := twoMessages(t)
 			a.link.mirror.state.Messages["s1"][1].Blocks[0].Text = "Open [the guide](https://example.test/guide)."
-			tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, 420, 860)
+			tt := ui.NewTester(func() { a.view() }, 420, 860)
 			tt.SetDark(dark)
 			tt.Frame()
 

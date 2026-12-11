@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 )
 
 func TestBackToLatestStaysPutWhenTodosToggle(t *testing.T) {
@@ -36,7 +36,7 @@ func TestBackToLatestStaysPutWhenTodosToggle(t *testing.T) {
 
 func TestSessionStorageErrorKeepsTranscriptBounds(t *testing.T) {
 	a, tt := messageRailTester(t, 360, false, 3)
-	a.messages.ScrollTo(0, ui.Start)
+	a.messages.ScrollTo(0, s.Start)
 	tt.Frame()
 	const label = "Prompt 00"
 	before, ok := tt.Find(label)

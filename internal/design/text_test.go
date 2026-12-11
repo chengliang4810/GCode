@@ -13,7 +13,8 @@ import (
 func TestInterfaceFontUsesPixelOffsets(t *testing.T) {
 	for _, base := range []float32{12, 14, 20} {
 		t.Run(fmt.Sprint(base), func(t *testing.T) {
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				theme := Palette("gcode", false).UI()
 				theme.FontSize = base
 				c.SetTheme(theme)
@@ -22,7 +23,7 @@ func TestInterfaceFontUsesPixelOffsets(t *testing.T) {
 					{TextLarge, 2}, {TextXL, 4}, {TextTitle, 10}, {TextTitleLarge, 16},
 				} {
 					want := max(base+role.offset, MinTextSize)
-					if got := TextSize(c, role.size); got != want {
+					if got := TextSize(role.size); got != want {
 						t.Fatalf("role %g at base %g: got %g, want %g", role.size, base, got, want)
 					}
 				}

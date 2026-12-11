@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"gcode/internal/appconfig"
@@ -132,9 +133,9 @@ func (d *desktopDeviceSelection) request(address string, finish func(error)) {
 	})
 }
 
-func (d *desktopDeviceSelection) View(c *ui.Context) {
-	ui.Column(c.Key("device-view-" + strconv.FormatUint(d.generation, 10))).Fill().Children(func() {
-		(*d.active).View(c)
+func (d *desktopDeviceSelection) View() {
+	ui.Column().Key("device-view-"+strconv.FormatUint(d.generation, 10)).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		(*d.active).View()
 	})
 }
 

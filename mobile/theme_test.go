@@ -4,6 +4,7 @@ import (
 	"math"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -20,8 +21,9 @@ func appearances() map[string]*ui.Theme {
 
 func TestTranscriptTextStaysReadableInEveryAppearance(t *testing.T) {
 	for name, theme := range appearances() {
-		k := phoneTokens(theme)
-		for face, color := range map[string]ui.Color{"the reader's bubble": k.BubbleMine, "the reply's page": k.ConversationPage} {
+		// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+		k := phoneTokens()
+		for face, color := range map[string]s.Color{"the reader's bubble": k.BubbleMine, "the reply's page": k.ConversationPage} {
 			if got := contrastRatio(k.Text, color); got < 4.5 {
 				t.Errorf("%s: text on %s is %g:1, want at least 4.5", name, face, got)
 			}
@@ -40,7 +42,7 @@ func TestTranscriptTextStaysReadableInEveryAppearance(t *testing.T) {
 		// pressed faces. The reference's white label was only 2.34:1/3.50:1 on
 		// the current green, so AccentOn is a separate dark ink token. The
 		// reference does not override the accessibility floor for an action.
-		for state, color := range map[string]ui.Color{"at rest": k.AccentFill, "pressed": k.AccentFillHit} {
+		for state, color := range map[string]s.Color{"at rest": k.AccentFill, "pressed": k.AccentFillHit} {
 			if got := contrastRatio(k.AccentOn, color); got < 4.5 {
 				t.Errorf("%s: the label of a primary button %s is %g:1, want at least 4.5", name, state, got)
 			}
@@ -84,7 +86,8 @@ func TestTranscriptTextStaysReadableInEveryAppearance(t *testing.T) {
 // mosaic draws white on mid-tone colors; every tone has to keep that initial
 // readable, or the tile names a conversation in a color it cannot be read in.
 func TestEveryTileToneCarriesItsWhiteInitial(t *testing.T) {
-	tileInk := phoneTokens(ui.LightTheme()).TileOn
+	// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+	tileInk := phoneTokens().TileOn
 	for i, tone := range tileTones {
 		if got := contrastRatio(tileInk, tone); got < 4.5 {
 			t.Errorf("tone %d (%v) carries its initial at %g:1, want at least 4.5", i, tone, got)
@@ -96,7 +99,7 @@ func TestEveryTileToneCarriesItsWhiteInitial(t *testing.T) {
 	if again := tileTone("Fix the build"); again != first {
 		t.Error("the same conversation changed its tile tone between calls")
 	}
-	seen := map[ui.Color]bool{}
+	seen := map[s.Color]bool{}
 	for _, name := range []string{"Fix the build", "New conversation", "游戏", "zeron", "octopus", "Test", "drag"} {
 		seen[tileTone(name)] = true
 	}
@@ -107,7 +110,8 @@ func TestEveryTileToneCarriesItsWhiteInitial(t *testing.T) {
 
 func TestSentBubbleStandsApartFromThePage(t *testing.T) {
 	for name, theme := range appearances() {
-		k := phoneTokens(theme)
+		// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+		k := phoneTokens()
 		if d := channelGap(k.BubbleMine, k.ConversationPage); d < 8 {
 			t.Errorf("%s: the reader's bubble is %d from the page, want at least 8", name, d)
 		}
@@ -121,7 +125,8 @@ func TestSentBubbleStandsApartFromThePage(t *testing.T) {
 // shrink the tap target under a thumb or set a caption bigger than the body it
 // belongs to.
 func TestThePhoneKeepsOneScale(t *testing.T) {
-	k := phoneTokens(ui.LightTheme())
+	// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+	k := phoneTokens()
 	if k.TapTarget < 44 {
 		t.Errorf("the tap target is %g DIP, want at least 44", k.TapTarget)
 	}
@@ -203,7 +208,8 @@ func TestThePhoneKeepsOneScale(t *testing.T) {
 // each other in either shape. The hairline is the one sub-pixel line: a seam
 // that is drawn, not a size that is laid out.
 func TestTheLayoutSitsOnOneGrid(t *testing.T) {
-	k := phoneTokens(ui.LightTheme())
+	// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+	k := phoneTokens()
 	grid := map[string]float32{
 		"PagePadding": k.PagePadding, "Gap": k.Gap, "GapSmall": k.GapSmall, "GapMid": k.GapMid, "Section": k.Section,
 		"TapTarget": k.TapTarget, "ButtonRadius": k.ButtonRadius, "ButtonPadX": k.ButtonPadX,
@@ -245,7 +251,8 @@ func TestTheLayoutSitsOnOneGrid(t *testing.T) {
 // takes the phone off the reference it is judged against. The row height in
 // particular has its own token: RowPadY's 10 is a list row's, not this one's.
 func TestTheMeasuredReadingsAreTheTokens(t *testing.T) {
-	k := phoneTokens(ui.LightTheme())
+	// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+	k := phoneTokens()
 	for _, reading := range []struct {
 		name      string
 		got, want float32
@@ -286,6 +293,6 @@ func abs(v int) int {
 }
 
 // channelGap is how far apart two colors are on their widest channel.
-func channelGap(a, b ui.Color) int {
+func channelGap(a, b s.Color) int {
 	return max(abs(int(a.R)-int(b.R)), abs(int(a.G)-int(b.G)), abs(int(a.B)-int(b.B)))
 }

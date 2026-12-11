@@ -8,6 +8,7 @@ import (
 
 	"gcode/internal/assets"
 	"gcode/internal/contracts"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -63,9 +64,10 @@ func TestSettingsGeneralDataDirectoryLast(t *testing.T) {
 
 func TestSettingsUsageMenuBarAndConversationGrouping(t *testing.T) {
 	app, _ := runtimeSettingsTestApp(t)
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		ui.Column(c).Fill().Children(func() { app.generalSettings(c) })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { app.generalSettings() })
 	}, 1200, 1400)
 	if tt.HasText("Show tasks and usage in menu bar") {
 		t.Fatal("menu bar preference is still in general settings")
@@ -85,9 +87,10 @@ func TestSettingsUsageMenuBarAndConversationGrouping(t *testing.T) {
 	if !(compact.Y < compression.Y && compression.Y < escape.Y) {
 		t.Fatalf("conversation grouping is wrong: compact=%+v compression=%+v escape=%+v", compact, compression, escape)
 	}
-	tt = ui.NewTester(func(c *ui.Context) {
+	tt = ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		ui.Column(c).Fill().Children(func() { app.appUsageSettings(c) })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { app.appUsageSettings() })
 	}, 1200, 1400)
 	if !tt.HasText("Show tasks and usage in menu bar") {
 		t.Fatal("menu bar preference is missing above usage content")

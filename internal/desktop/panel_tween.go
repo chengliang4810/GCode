@@ -4,6 +4,7 @@ import (
 	"math"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -47,7 +48,8 @@ func (t *panelWidthTween) begin(now time.Time, from, to float32, reduced bool) {
 
 // value is the width to paint this frame. target is the width the layout asks
 // for now; a finished or absent tween is exactly the target.
-func (t *panelWidthTween) value(c *ui.Context, target float32) float32 {
+func (t *panelWidthTween) value(target float32) float32 {
+	c := ui.Current()
 	if !t.running {
 		return target
 	}
@@ -56,6 +58,7 @@ func (t *panelWidthTween) value(c *ui.Context, target float32) float32 {
 		t.running = false
 		return target
 	}
+	// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 	c.After(panelTweenFrame)
 	progress := min(max(float32(elapsed)/float32(t.duration), 0), 1)
 	return t.from + (target-t.from)*panelEase(progress)
@@ -99,7 +102,8 @@ func paintPanels(viewport float32, painted [3]float32, fit panelAllocation) pane
 // Resting targets come from the settled allocation; a panel the fit hides
 // settles at zero. A panel that is still closing stays in the fit until its
 // column reaches zero, so its neighbours expand as it leaves.
-func (a *App) layoutPanels(c *ui.Context, viewport float32, open [3]bool, reduced bool) {
+func (a *App) layoutPanels(viewport float32, open [3]bool, reduced bool) {
+	c := ui.Current()
 	resting := allocatePanels(viewport, a.sidebarWidth, a.filesWidth, a.rightWidth, a.fit, a.rightExpanded)
 	var targets [3]float32
 	if open[0] && a.fit.Sidebar {
@@ -124,7 +128,7 @@ func (a *App) layoutPanels(c *ui.Context, viewport float32, open [3]bool, reduce
 			a.panelTween[i].begin(now, a.panelPainted[i], targets[i], reduced)
 			a.panelContent[i] = panelContentWidth(a.panelPainted[i], a.panelPainted[i], targets[i])
 		}
-		a.panelPainted[i] = a.panelTween[i].value(c, targets[i])
+		a.panelPainted[i] = a.panelTween[i].value(targets[i])
 		if a.panelTween[i].running {
 			// Keep the column in the layout until it has finished leaving.
 			switch i {
@@ -156,7 +160,7 @@ func (a *App) panelAnimating(which int) bool { return a.panelTween[which].runnin
 // reflowing it every frame. The wrapper must keep the parent's full height as
 // well, so growing lists and bottom-anchored controls retain their layout.
 // A resting pane builds its content directly.
-func (a *App) panelContentBox(c *ui.Context, which int, build func()) {
+func (a *App) panelContentBox(which int, build func()) {
 	if !a.panelAnimating(which) {
 		build()
 		return
@@ -165,5 +169,6 @@ func (a *App) panelContentBox(c *ui.Context, which int, build func()) {
 	if which == 0 {
 		width = max(0, width-1)
 	}
-	ui.Box(c).Width(width).FillHeight().Shrink(0).Clip().Children(build)
+	// TODO(mygo 1.0): .Width(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Box().Style(s.Width(width), s.Height(s.Fill), s.NoShrink(true), s.Overflow(s.Clip)).Children(build)
 }

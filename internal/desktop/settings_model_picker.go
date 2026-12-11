@@ -3,6 +3,7 @@ package desktop
 import (
 	"gcode/internal/contracts"
 	"gcode/internal/designsystem"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -98,13 +99,16 @@ func (a *composerController) chooseSettingsModel(id string) {
 	a.picker.selectID(id)
 }
 
-func (a *App) renderSettingsModelPicker(c *ui.Context, id string, width float32, picker settingsModelPicker) {
+func (a *App) renderSettingsModelPicker(id string, width float32, picker settingsModelPicker) {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	trigger := designsystem.SelectButton(c.Key("settings-model-trigger")).Label(picker.label)
 	if width > 0 {
 		trigger.Width(width)
 	} else {
 		trigger.FillWidth()
 	}
+	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
 	state := ui.Local(trigger, "picker", func() composerControls { return composerControls{} })
 	state.modelID = id
 	controller := &composerController{App: a, composerControls: state, picker: &picker}
@@ -112,7 +116,7 @@ func (a *App) renderSettingsModelPicker(c *ui.Context, id string, width float32,
 	found := false
 	for _, choice := range picker.choices {
 		if choice.value == id {
-			label = tr(c, choice.label)
+			label = tr(choice.label)
 			found = true
 		}
 	}
@@ -122,13 +126,13 @@ func (a *App) renderSettingsModelPicker(c *ui.Context, id string, width float32,
 	}
 	trigger.Children(func() {
 		if provider := controller.selectedProvider(); provider.ID != "" {
-			providerLogo(c, provider.Logo, 16)
+			providerLogo(provider.Logo, 16)
 		}
 		if !found && id != "" {
-			ui.Text(c, tr(c, "Unavailable")).Shrink(0)
+			ui.Text(tr("Unavailable")).Style(s.NoShrink(true))
 		}
-		ui.Text(c, label).Grow(1).MinWidth(0).SingleLine()
-		icon(c, "alt-arrow-down", 13)
+		ui.Text(label).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+		icon("alt-arrow-down", 13)
 	}).OnClick(func() {
 		state.modelMenu = !state.modelMenu
 		if state.modelMenu {
@@ -137,5 +141,5 @@ func (a *App) renderSettingsModelPicker(c *ui.Context, id string, width float32,
 			controller.openModelList()
 		}
 	})
-	controller.modelPopover(c, trigger)
+	controller.modelPopover(trigger)
 }

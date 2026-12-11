@@ -11,6 +11,7 @@ import (
 
 	"gcode/internal/design"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -21,12 +22,15 @@ func leafCeilControlFeatures() string {
 	return ""
 }
 
-func leafCeilControlSpan(c *ui.Context, text string, size float32) ui.Span {
-	return ui.Span{Text: text, Font: tabTooltipFontFamily(), Size: size, Weight: 400,
-		Features: leafCeilControlFeatures(), Lang: c.Locale()}
+func leafCeilControlSpan(text string, size float32) ui.Span {
+	c := ui.Current()
+	// TODO(mygo 1.0): a ui.Span has no Lang in 1.0: set Lang on the RichText, which its runs take
+	return ui.Span{Text: text, Lang: c.Locale(), Style: style.Of(style.Font(tabTooltipFontFamily()), style.FontSize(size), style.FontWeight(400),
+		style.FontFeatures(leafCeilControlFeatures()))}
 }
 
-func leafCeilControlText(c *ui.Context, kind string, size, maxWidth float32) string {
+func leafCeilControlText(kind string, size, maxWidth float32) string {
+	c := ui.Current()
 	switch kind {
 	case "latin":
 		return "Tab02.txt"
@@ -42,7 +46,8 @@ func leafCeilControlText(c *ui.Context, kind string, size, maxWidth float32) str
 		low, high := 0, 512
 		for low+1 < high {
 			mid := (low + high) / 2
-			w, _ := c.MeasureText(0, leafCeilControlSpan(c, strings.Repeat("i", mid), size))
+			// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
+			w, _ := c.MeasureText(0, leafCeilControlSpan(strings.Repeat("i", mid), size))
 			if w <= maxWidth {
 				low = mid
 			} else {
@@ -72,16 +77,20 @@ func TestTabTooltipCandidateMeasuresActualStyledLeaf(t *testing.T) {
 			for _, kind := range []string{"latin", "unicode", "combining", "emoji", "rtl-text", "near-fit", "near-overflow", "newline", "wrapped", "rtl-context"} {
 				t.Run(fmt.Sprintf("size%g-scale%g-%s", size, scale, kind), func(t *testing.T) {
 					measured := float32(0)
-					tt := ui.NewTester(func(c *ui.Context) {
+					tt := ui.NewTester(func() {
+						c := ui.Current()
 						c.SetTheme(design.Palette("", false).UI())
-						c.Root().Font("Geist").FontSize(19).FontWeight(700)
-						design.ApplyReferenceTypography(c)
-						text := leafCeilControlText(c, kind, size, 360)
-						measured, _ = c.MeasureText(0, leafCeilControlSpan(c, text, size))
-						ui.Text(c, text).Label("native leaf control").Absolute().Left(5).Top(5).NoWrap().
-							Font(tabTooltipFontFamily()).FontSize(size).FontWeight(400).
-							FontFeatures(leafCeilControlFeatures()).Lang(c.Locale()).
-							FixedLineHeight(tabTooltipLineHeight(size, c.DeviceScale()))
+						c.Root().Style(style.Font("Geist"), style.FontSize(19), style.FontWeight(700))
+						design.ApplyReferenceTypography()
+						text := leafCeilControlText(kind, size, 360)
+						// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
+						measured, _ = c.MeasureText(0, leafCeilControlSpan(text, size))
+						// TODO(mygo 1.0): .FontSize(size) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						// TODO(mygo 1.0): .FixedLineHeight(tabTooltipLineHeight(size, c.DeviceScale())) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FixedLineHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						// TODO(mygo 1.0): .FontFeatures() is gone: s.Columns(…) or s.Rows(…) in the element's Style make it a grid
+						// TODO(mygo 1.0): c.DeviceScale is not in 1.0's *ui.Context
+						ui.Text(text).Label("native leaf control").Style(style.Position(style.Absolute), style.Left(5), style.Top(5), style.NoWrap(true), style.Font(tabTooltipFontFamily()), style.FontSize(size), style.FontWeight(400), style.FixedLineHeight(tabTooltipLineHeight(size, c.DeviceScale()))).FontFeatures(leafCeilControlFeatures()).Lang(c.Locale())
+
 					}, 800, 120)
 					tt.SetScale(scale)
 					if kind == "rtl-context" {
@@ -112,16 +121,18 @@ func TestTabTooltipShortLeafUsesSourceLogicalCeil(t *testing.T) {
 					}
 					owner := &tabTooltipOwner{phase: tabTooltipVisible, x: 20, y: 20, close: close}
 					s.tabTooltip.owners = []*tabTooltipOwner{owner}
-					tt := newTabTooltipTestWindow(s, func(c *ui.Context) {
+					tt := newTabTooltipTestWindow(s, func() {
+						c := ui.Current()
 						c.SetTheme(s.palette().UI())
-						c.Root().Font("Geist").FontSize(19).FontWeight(700)
-						design.ApplyReferenceTypography(c)
-						owner.text = leafCeilControlText(c, kind, size, maxWidth-20)
-						ui.Text(c, owner.text).Label("independent natural leaf").Absolute().Left(5).Top(100).NoWrap().
-							Font(tabTooltipFontFamily()).FontSize(size).FontWeight(400).
-							FontFeatures(leafCeilControlFeatures()).Lang(c.Locale()).
-							FixedLineHeight(tabTooltipLineHeight(size, c.DeviceScale()))
-						s.renderTabTooltip(c, tabTooltipPass{visible: owner})
+						c.Root().Style(style.Font("Geist"), style.FontSize(19), style.FontWeight(700))
+						design.ApplyReferenceTypography()
+						owner.text = leafCeilControlText(kind, size, maxWidth-20)
+						// TODO(mygo 1.0): .FixedLineHeight(tabTooltipLineHeight(size, c.DeviceScale())) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FixedLineHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						// TODO(mygo 1.0): .FontFeatures() is gone: s.Columns(…) or s.Rows(…) in the element's Style make it a grid
+						// TODO(mygo 1.0): c.DeviceScale is not in 1.0's *ui.Context
+						ui.Text(owner.text).Label("independent natural leaf").Style(style.Position(style.Absolute), style.Left(5), style.Top(100), style.NoWrap(true), style.Font(tabTooltipFontFamily()), style.FontSize(size), style.FontWeight(400), style.FixedLineHeight(tabTooltipLineHeight(size, c.DeviceScale()))).FontFeatures(leafCeilControlFeatures()).Lang(c.Locale())
+
+						s.renderTabTooltip(tabTooltipPass{visible: owner})
 					}, 800, 220)
 					tt.SetScale(scale)
 					card, ok := tt.card(close)
@@ -158,17 +169,18 @@ func TestTabTooltipLeafCeilLeavesConstrainedAndUnsupportedPathsUnchanged(t *test
 					}
 					owner := &tabTooltipOwner{phase: tabTooltipVisible, x: 20, y: 20, close: close}
 					s.tabTooltip.owners = []*tabTooltipOwner{owner}
-					tt := newTabTooltipTestWindow(s, func(c *ui.Context) {
+					tt := newTabTooltipTestWindow(s, func() {
+						c := ui.Current()
 						c.SetTheme(s.palette().UI())
-						c.Root().Font("Geist").FontSize(19).FontWeight(700)
-						design.ApplyReferenceTypography(c)
-						owner.text = leafCeilControlText(c, kind, size, maxWidth-20)
-						ui.Box(c).Label("C3 native card control").Absolute().Left(20).Top(100).
-							MaxWidth(maxWidth).Padding(6, 9).Radius(6).Border(1, s.palette().Border).
-							Font(tabTooltipFontFamily()).FontSize(size).FontWeight(400).
-							FixedLineHeight(tabTooltipLineHeight(size, c.DeviceScale())).
-							Children(func() { ui.Text(c, owner.text) })
-						s.renderTabTooltip(c, tabTooltipPass{visible: owner})
+						c.Root().Style(style.Font("Geist"), style.FontSize(19), style.FontWeight(700))
+						design.ApplyReferenceTypography()
+						owner.text = leafCeilControlText(kind, size, maxWidth-20)
+						// TODO(mygo 1.0): .Border(s.palette().Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						// TODO(mygo 1.0): .FixedLineHeight(tabTooltipLineHeight(size, c.DeviceScale())) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FixedLineHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						// TODO(mygo 1.0): c.DeviceScale is not in 1.0's *ui.Context
+						ui.Box().Label("C3 native card control").Style(style.Position(style.Absolute), style.Left(20), style.Top(100), style.MaxWidth(maxWidth), style.Padding(6, 9), style.Radius(6), style.BorderWidth(1), style.BorderColor(s.palette().Border), style.Font(tabTooltipFontFamily()), style.FontSize(size), style.FontWeight(400), style.FixedLineHeight(tabTooltipLineHeight(size, c.DeviceScale()))).
+							Children(func() { ui.Text(owner.text) })
+						s.renderTabTooltip(tabTooltipPass{visible: owner})
 					}, 800, 240)
 					tt.SetScale(scale)
 					if kind == "rtl-context" {

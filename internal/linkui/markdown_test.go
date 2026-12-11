@@ -6,6 +6,7 @@ import (
 
 	"gcode/internal/design"
 	"gcode/internal/linktarget"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
@@ -28,13 +29,14 @@ func TestBlockPreservesLabelsStylesAndKnownFileCode(t *testing.T) {
 			th := design.Palette("gcode", dark)
 			var opened string
 			cfg := Config{Resolve: resolveTest, Internal: true, Open: func(raw string) { opened = raw }}
-			options := markdown.Options{Block: func(c *ui.Context, document *parser.Document, index int) bool {
-				return Block(c, document, index, cfg, nil)
+			options := markdown.Options{Block: func(document *parser.Document, index int) bool {
+				return Block(document, index, cfg, nil)
 			}}
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(th.UI())
-				c.Root().Background(c.Theme().Background)
-				ui.Column(c).Fill().Padding(24).Children(func() { markdown.View(c, source, &options) })
+				c.Root().Style(s.Background(s.Palette.Background))
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24)).Children(func() { markdown.View(source, &options) })
 			}, 420, 300)
 			if !tt.HasText("original label") || !tt.HasText("guide.md") || !tt.HasText("ordinary_code()") {
 				t.Fatalf("missing content: %v", tt.Texts())
@@ -79,8 +81,8 @@ func TestBlockUsesExistingRendererForUnsupportedExtensionsAndOrdinaryCode(t *tes
 			document := parser.New(parser.Default | parser.ExtDollarMath)
 			document.Set(source)
 			handled := false
-			ui.NewTester(func(c *ui.Context) {
-				handled = Block(c, document, 1, Config{Resolve: resolveTest}, nil)
+			ui.NewTester(func() {
+				handled = Block(document, 1, Config{Resolve: resolveTest}, nil)
 			}, 320, 180)
 			if handled {
 				t.Fatal("custom link renderer swallowed unsupported content")
@@ -93,15 +95,15 @@ func TestBlockRunsInsideListAndKeepsHeadingGeometry(t *testing.T) {
 	const source = "# [Heading](https://example.com/heading)\n\n- [Item](https://example.com/item)"
 	cfg := Config{Resolve: resolveTest}
 	handled := 0
-	options := markdown.Options{Block: func(c *ui.Context, document *parser.Document, index int) bool {
-		ok := Block(c, document, index, cfg, nil)
+	options := markdown.Options{Block: func(document *parser.Document, index int) bool {
+		ok := Block(document, index, cfg, nil)
 		if ok {
 			handled++
 		}
 		return ok
 	}}
-	tt := ui.NewTester(func(c *ui.Context) {
-		markdown.View(c, source, &options)
+	tt := ui.NewTester(func() {
+		markdown.View(source, &options)
 	}, 360, 200)
 	heading, h := tt.Find("Heading")
 	item, i := tt.Find("Item")
@@ -113,7 +115,7 @@ func TestBlockRunsInsideListAndKeepsHeadingGeometry(t *testing.T) {
 func TestInlinePiecesKeepsNonFileCodeAndExplicitLabels(t *testing.T) {
 	doc := parser.Parse("[visible **label**](https://example.com) `/workspace/docs/guide.md:9` `plain()`")
 	th := markdown.DefaultTheme(design.Palette("gcode", false).UI())
-	pieces, linked := inlinePieces(doc.Inlines(1), Config{Resolve: resolveTest}, th, ui.Span{Size: 14})
+	pieces, linked := inlinePieces(doc.Inlines(1), Config{Resolve: resolveTest}, th, ui.Span{Style: s.FontSize(14)})
 	if !linked {
 		t.Fatal("links were not recognized")
 	}
@@ -126,7 +128,7 @@ func TestInlinePiecesKeepsNonFileCodeAndExplicitLabels(t *testing.T) {
 				foundCode = span.Font == th.CodeFont && span.Background == th.CodeBackground && pc.destination == nil
 			}
 			if span.Text == "guide.md" {
-				foundFile = pc.destination != nil && pc.destination.Kind == linktarget.File && span.Background == (ui.Color{})
+				foundFile = pc.destination != nil && pc.destination.Kind == linktarget.File && span.Background == (s.Color{})
 			}
 			if span.Text == "label" {
 				foundStrong = span.Weight >= 600
@@ -154,7 +156,7 @@ func TestGeneratedAbsoluteFileCodeResolvesWithoutProjectIndex(t *testing.T) {
 			}
 			document := parser.Parse("**`" + raw + "`**")
 			th := markdown.DefaultTheme(design.Palette("gcode", false).UI())
-			pieces, linked := inlinePieces(document.Inlines(1), cfg, th, ui.Span{Size: 14})
+			pieces, linked := inlinePieces(document.Inlines(1), cfg, th, ui.Span{Style: s.FontSize(14)})
 			if !linked || len(pieces) != 1 || pieces[0].destination == nil {
 				t.Fatalf("generated absolute file is not a link: %+v", pieces)
 			}
@@ -176,7 +178,7 @@ func TestUnknownRelativeCodeKeepsCodeStyle(t *testing.T) {
 	for _, raw := range []string{"report.xlsx", "reports/report.xlsx", "plain()", "value:1", "reports/:2", "../report.xlsx:1", `C:report.xlsx`, `\\server\share\report.xlsx`} {
 		t.Run(raw, func(t *testing.T) {
 			doc := parser.Parse("`" + raw + "`")
-			_, linked := inlinePieces(doc.Inlines(1), cfg, th, ui.Span{Size: 14})
+			_, linked := inlinePieces(doc.Inlines(1), cfg, th, ui.Span{Style: s.FontSize(14)})
 			if linked {
 				t.Fatalf("ordinary or ambiguous code became a link: %q", raw)
 			}

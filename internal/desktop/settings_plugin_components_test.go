@@ -43,10 +43,11 @@ func TestPluginComponentsInSettingsSections(t *testing.T) {
 					component := &plugin.ManagedComponents[i]
 					app.section = section.section
 					app.state.Plugins = service.state.Clone()
-					tt := ui.NewTester(func(c *ui.Context) {
-						localize.Set(c, layout.language)
+					tt := ui.NewTester(func() {
+						c := ui.Current()
+						localize.Set(layout.language)
 						c.SetTheme(app.palette.UI())
-						app.settingsView(c)
+						app.settingsView()
 					}, layout.width, 1100)
 					text := func(message string, args ...any) string { return i18n.In(layout.language, message, args...) }
 					for _, label := range []string{component.Name, component.Description, text("From plugin: %s", plugin.Name)} {

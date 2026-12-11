@@ -9,9 +9,10 @@ import (
 func TestPhoneWindowBackgroundFollowsAppearanceUnderSystemBars(t *testing.T) {
 	a := newApp()
 	theme := ui.LightTheme()
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(theme)
-		a.windowView(c)
+		a.windowView()
 	}, 360, 800)
 	tt.SetInsets(38, 0, 44, 0)
 	for _, current := range []*ui.Theme{ui.LightTheme(), ui.DarkTheme()} {

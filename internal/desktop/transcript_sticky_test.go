@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -16,20 +17,24 @@ func TestActivityStickyHeaderCollapsesByClickingTrailingSpace(t *testing.T) {
 	}
 	group := transcriptRow{ID: "long-group", Activity: blocks, Summary: contracts.SummarizeActivity(blocks)}
 	label := "Activity: " + group.Summary.Label()
+	// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 	list := ui.ListState{}
-	underlay := ui.RGB(100, 110, 120)
+	underlay := s.RGB(100, 110, 120)
+	// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 	var scroll ui.ScrollState
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.palette.UI())
-		c.Root().Background(underlay)
-		a.transcriptListScope(c, ui.Column(c).Fill(), &list, "test", func() {
-			ui.List(c, &list, 2, func(i int) {
+		c.Root().Style(s.Background(underlay))
+		a.transcriptListScope(ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)), &list, "test", func() {
+			// TODO(mygo 1.0): ui.List takes the items and a key in 1.0, not a *ListState: ui.List(items, func(it T) K { … }, func(it T, r ui.ListRow) { … }); what ListState held are the list's methods (.Select, .SelectMany, .FollowEnd, .RowHeight…)
+			ui.List(&list, 2, func(i int) {
 				if i == 0 {
-					a.activityGroup(c, group, contracts.Message{}, "")
+					a.activityGroup(group, contracts.Message{}, "")
 				} else {
-					ui.Box(c).Height(900)
+					ui.Box().Style(s.Height(900))
 				}
-			}).Fill().TrackScroll(&scroll)
+			}).Style(s.Width(s.Fill), s.Height(s.Fill)).TrackScroll(&scroll)
 		})
 	}, 360, 400)
 	header, ok := tt.Find(label)

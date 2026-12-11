@@ -7,6 +7,7 @@ import (
 	"gcode/internal/design"
 	"gcode/internal/designsystem"
 	"gcode/internal/workflow"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -34,37 +35,46 @@ func (a *App) openWorkflowSettings(key, runID string) {
 	state.open = true
 }
 
-func (a *App) workflowSettingsPopover(c *ui.Context, anchor ui.Element, run contracts.WorkflowRun, state *workflowSettingsState) {
+func (a *App) workflowSettingsPopover(anchor ui.Element, run contracts.WorkflowRun, state *workflowSettingsState) {
+	c := ui.Current()
 	busy := a.workflowUI.busy[run.ID]
 	changed := a.workflowSettingsChanged(run, state)
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	width, _ := c.Size()
-	a.footerPopover(c, anchor, &state.open, "Configure run", min(380, width-24), false, func() {
-		ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, tr(c, "Configure run")).Grow(1).MinWidth(0).FontSize(design.TextSize(c, design.TextXL)).FontWeight(600)
-			iconButton(c.Key("workflow-settings-close:"+run.ID), "close", tr(c, "Close dialog")).Disabled(busy).OnClick(func() { state.open = false })
+	a.footerPopover(anchor, &state.open, "Configure run", min(380, width-24), false, func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Center)).Children(func() {
+			ui.Text(tr("Configure run")).Style(s.Grow(1), s.MinWidth(0), s.FontSize(design.TextSize(design.TextXL)), s.FontWeight(600))
+			// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
+			iconButton("close", tr("Close dialog")).Disabled(busy).OnClick(func() { state.open = false })
 		})
-		ui.Scroll(c.Key("workflow-settings-content:" + run.ID)).FillWidth().MaxHeight(320).Gap(12).Children(func() {
-			ui.Text(c, tr(c, "Instance model")).FillWidth().FontWeight(500)
-			ui.Text(c, tr(c, "Leave the session model to inherit it.")).FillWidth().
-				FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).Wrap()
-			a.workflowModelOptions(c, run, state)
-			ui.Text(c, tr(c, "Max concurrency")).FillWidth().FontWeight(500)
-			ui.Text(c, tr(c, "The limit only has a lower bound of one.")).FillWidth().
-				FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).Wrap()
+		ui.ScrollView().Key("workflow-settings-content:"+run.ID).Style(s.Width(s.Fill), s.MaxHeight(320), s.Gap(12)).Children(func() {
+			ui.Text(tr("Instance model")).Style(s.Width(s.Fill), s.FontWeight(500))
+			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr("Leave the session model to inherit it.")).Style(s.Width(s.Fill), s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
+			a.workflowModelOptions(run, state)
+			ui.Text(tr("Max concurrency")).Style(s.Width(s.Fill), s.FontWeight(500))
+			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr("The limit only has a lower bound of one.")).Style(s.Width(s.Fill), s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
+			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			designsystem.TextInput(c.Key("workflow-settings-concurrency:"+run.ID), &state.concurrencyText).
 				FillWidth().Placeholder(strconv.Itoa(state.concurrency)).
-				Label(tr(c, "Max concurrency"))
+				Label(tr("Max concurrency"))
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if consequence := a.workflowSettingsConsequence(run, state); consequence != "" {
-				ui.Text(c, consequence).FillWidth().Wrap().
-					FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
+				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(consequence).Style(s.Width(s.Fill), s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if state.errorText != "" {
-				ui.Text(c, state.errorText).FillWidth().Wrap().TextColor(a.palette.Readable(a.palette.Danger))
+				// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(state.errorText).Style(s.Width(s.Fill), s.TextColor(a.palette.Readable(a.palette.Danger)))
 			}
 		})
-		ui.Row(c).FillWidth().Gap(8).Justify(ui.End).Children(func() {
-			textButton(c.Key("workflow-settings-cancel:"+run.ID), tr(c, "Cancel")).Disabled(busy).OnClick(func() { state.open = false })
-			primaryButton(c.Key("workflow-settings-apply:"+run.ID), tr(c, "Apply")).Disabled(busy || !changed).OnClick(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Justify(s.End)).Children(func() {
+			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+			textButton(tr("Cancel")).Disabled(busy).OnClick(func() { state.open = false })
+			// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
+			primaryButton(tr("Apply")).Disabled(busy || !changed).OnClick(func() {
 				a.applyWorkflowSettings(run, state)
 			})
 		})
@@ -72,15 +82,16 @@ func (a *App) workflowSettingsPopover(c *ui.Context, anchor ui.Element, run cont
 }
 
 // workflowModelOptions draws the instance model choices of one run.
-func (a *App) workflowModelOptions(c *ui.Context, run contracts.WorkflowRun, state *workflowSettingsState) {
-	a.workflowModelChoices(c, "workflow-settings-models:"+run.ID, a.workflowSessionModel(run), &state.modelID, func(string) {
+func (a *App) workflowModelOptions(run contracts.WorkflowRun, state *workflowSettingsState) {
+	a.workflowModelChoices("workflow-settings-models:"+run.ID, a.workflowSessionModel(run), &state.modelID, func(string) {
 		state.hasModel = true
 	})
 }
 
 // workflowModelChoices 画实例模型的选项。空值表示沿用会话模型。
-func (a *App) workflowModelChoices(c *ui.Context, key, sessionModel string, current *string, pick func(string)) {
-	sessionLabel := tr(c, "Session model")
+func (a *App) workflowModelChoices(key, sessionModel string, current *string, pick func(string)) {
+	c := ui.Current()
+	sessionLabel := tr("Session model")
 	choices := []struct{ value, label string }{
 		{value: "", label: sessionLabel},
 	}
@@ -98,19 +109,21 @@ func (a *App) workflowModelChoices(c *ui.Context, key, sessionModel string, curr
 			choices[0].label = sessionLabel + " (" + modelLabel + ")"
 		}
 	}
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	selectModel := designsystem.Select(c.Key(key), current)
-	selectModel.Trigger.FillWidth().Label(tr(c, "Instance model")).Value(label).OnChange(func() { pick(*current) }).Children(func() {
-		ui.Text(c, label).Grow(1).MinWidth(0).SingleLine()
-		icon(c, "alt-arrow-down", 13)
+	selectModel.Trigger.FillWidth().Label(tr("Instance model")).Value(label).OnChange(func() { pick(*current) }).Children(func() {
+		ui.Text(label).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+		icon("alt-arrow-down", 13)
 	})
 	selectModel.Popup(func(panel ui.Element) {
-		designsystem.SelectPopup(c, panel).Children(func() {
-			ui.Scroll(c.Key("models-scroll")).MaxHeight(240).Children(func() {
+		designsystem.SelectPopup(panel).Children(func() {
+			ui.ScrollView().Key("models-scroll").Style(s.MaxHeight(240)).Children(func() {
+				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				for _, choice := range choices {
-					designsystem.SelectItem(c, selectModel.Item(choice.value)).Label(choice.label).Children(func() {
-						ui.Text(c, choice.label).Grow(1).MinWidth(0).SingleLine()
+					designsystem.SelectItem(selectModel.Item(choice.value)).Label(choice.label).Children(func() {
+						ui.Text(choice.label).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true))
 						if *current == choice.value {
-							icon(c, "check", 13)
+							icon("check", 13)
 						}
 					})
 				}

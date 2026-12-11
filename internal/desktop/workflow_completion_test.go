@@ -10,6 +10,7 @@ import (
 	"gcode/internal/design"
 	"gcode/internal/model"
 	"gcode/internal/workflow"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -52,10 +53,11 @@ func completionApp(t *testing.T, run contracts.WorkflowRun) *App {
 }
 
 func completionTester(app *App) *ui.Tester {
-	return ui.NewTester(func(c *ui.Context) {
+	return ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		ui.Column(c).Fill().Gap(8).Children(func() {
-			app.workflowCompletionCard(c, app.state.WorkflowRuns[0], 720)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(8)).Children(func() {
+			app.workflowCompletionCard(app.state.WorkflowRuns[0], 720)
 		})
 	}, 900, 900)
 }
@@ -81,12 +83,15 @@ func TestWorkflowCompletionHeaderKeepsNameAtNarrowLargeFont(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			a := completionApp(t, completionRun(contracts.WorkflowStatusCompleted))
 			a.palette = design.Palette("gcode-"+mode, mode == "dark")
-			view := ui.NewTester(func(c *ui.Context) {
+			view := ui.NewTester(func() {
+				c := ui.Current()
 				theme := a.palette.UI()
 				theme.FontSize = 20
 				c.SetTheme(theme)
-				c.Root().Background(a.palette.Background).TextColor(a.palette.Text)
-				a.workflowCompletionCard(c, a.state.WorkflowRuns[0], 720)
+				// TODO(mygo 1.0): .Background(a.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(a.palette.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				c.Root().Style(s.Background(a.palette.Background), s.TextColor(a.palette.Text))
+				a.workflowCompletionCard(a.state.WorkflowRuns[0], 720)
 			}, width, 720)
 			captureFrostEvidence(t, view, "workflow-completion-"+mode+"-font-20-width-360")
 			for _, label := range []string{"Workflow completed", "Review the change", "2 delivered", "Open run details"} {
@@ -188,11 +193,12 @@ func TestWorkflowCompletionCardFollowsFinishedResultReply(t *testing.T) {
 		RequestID: contracts.WorkflowResultRequestID(workflowRun.ID),
 	})
 	reply := contracts.Message{ID: "result-reply", SessionID: workflowRun.SessionID, TurnID: "result-turn", Streaming: true}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		ui.Column(c).Fill().Gap(8).Children(func() {
-			app.workflowRunCards(c, "reply-1", 720)
-			app.workflowCompletionCards(c, reply, 720)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(8)).Children(func() {
+			app.workflowRunCards("reply-1", 720)
+			app.workflowCompletionCards(reply, 720)
 		})
 	}, 900, 1200)
 	tt.Frame()
@@ -212,9 +218,10 @@ func TestWorkflowCompletionCardFollowsFinishedResultReply(t *testing.T) {
 // 一条不带完成卡的消息不因此多出空位。
 func TestWorkflowCompletionCardsDrawNothingWithoutRuns(t *testing.T) {
 	app := completionApp(t, completionRun(contracts.WorkflowStatusErrored))
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		ui.Column(c).Fill().Children(func() { app.workflowCompletionCards(c, contracts.Message{ID: "reply-1"}, 720) })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { app.workflowCompletionCards(contracts.Message{ID: "reply-1"}, 720) })
 	}, 900, 400)
 	tt.Frame()
 	for _, text := range tt.Texts() {
@@ -232,12 +239,13 @@ func TestWorkflowCompletionMarkdownStaysInsidePreview(t *testing.T) {
 				strings.Repeat("Report detail.\n\n", 13)
 			app := completionApp(t, run)
 			app.palette = design.Palette("gcode", dark)
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(app.palette.UI())
-				app.prepareTranscriptMarkdown(c)
-				ui.Column(c).Fill().Children(func() {
-					app.workflowCompletionCard(c, run, 720)
-					ui.Text(c, "Next conversation message")
+				app.prepareTranscriptMarkdown()
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+					app.workflowCompletionCard(run, 720)
+					ui.Text("Next conversation message")
 				})
 			}, width, 850)
 			if !tt.HasText("Report heading") || !tt.HasText("Next conversation message") || !tt.HasText("Deliveries") {

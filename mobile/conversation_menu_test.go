@@ -43,7 +43,7 @@ func TestConversationHeadingShowsOnlyAnActualHostTitle(t *testing.T) {
 			row := &a.link.mirror.state.Sessions[0]
 			row.Title = "New conversation"
 			row.TitlePlaceholder = true
-			tt := ui.NewTesterWith(func(c *ui.Context) { a.view(c) }, shape.width, 860, ui.TesterOptions{Dark: shape.dark})
+			tt := ui.NewTesterWith(func() { a.view() }, shape.width, 860, ui.TesterOptions{Dark: shape.dark})
 			tt.Frame()
 			if _, ok := tt.AccessByRole(ui.RoleHeading, row.Title); ok {
 				t.Fatal("the header showed the list placeholder")
@@ -107,7 +107,7 @@ func TestConversationCopyLinkWritesDesktopReference(t *testing.T) {
 		// Copying the known session reference does not need an active host command.
 		a.link.phase = phaseIdle
 		a.openConversationPanel(conversationMore)
-		tt := ui.NewTesterWith(func(c *ui.Context) { a.view(c) }, 320, 860, ui.TesterOptions{Dark: dark})
+		tt := ui.NewTesterWith(func() { a.view() }, 320, 860, ui.TesterOptions{Dark: dark})
 		if err := tt.Click(a.t("Copy session link")); err != nil {
 			t.Fatal(err)
 		}

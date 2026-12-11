@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"gcode/internal/assets"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -13,7 +14,7 @@ func TestTabStripChipWashKeepsSourceFloatAndBackdrop(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		for _, glass := range []bool{false, true} {
 			for _, scale := range []float32{1, 2} {
-				for _, base := range []ui.Color{ui.RGB(13, 13, 13), ui.RGB(70, 80, 90), ui.Transparent} {
+				for _, base := range []style.Color{style.RGB(13, 13, 13), style.RGB(70, 80, 90), style.Transparent} {
 					t.Run(fmt.Sprintf("dark%t-glass%t-scale%g-base%v", dark, glass, scale, base), func(t *testing.T) {
 						s, _, snapshot := testWorkspace(t)
 						snapshot.Settings.Appearance.Mode, snapshot.Settings.Appearance.ThemeID = "light", "gcode-light"
@@ -28,10 +29,12 @@ func TestTabStripChipWashKeepsSourceFloatAndBackdrop(t *testing.T) {
 						s.choose("history", "first", "Selected")
 						s.choose("history", "second", "Hovered")
 						s.selectTab(0)
-						tt := ui.NewTester(func(c *ui.Context) {
+						tt := ui.NewTester(func() {
+							c := ui.Current()
 							c.SetTheme(s.palette().UI())
-							c.Root().Background(base)
-							ui.Column(c).Fill().Children(func() { s.TabStrip(c, false) })
+							// TODO(mygo 1.0): .Background(base) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							c.Root().Style(style.Background(base))
+							ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(false) })
 						}, 360, 80)
 						tt.SetScale(scale)
 						tt.SetVibrancy(glass)
@@ -76,11 +79,12 @@ func TestTabStripGenericGlyphOpacityAndForeground(t *testing.T) {
 				s.choose("history", "first", "Selected")
 				s.choose("history", "second", "Inactive")
 				s.selectTab(0)
-				base := ui.RGB(13, 13, 13)
-				tt := ui.NewTester(func(c *ui.Context) {
+				base := style.RGB(13, 13, 13)
+				tt := ui.NewTester(func() {
+					c := ui.Current()
 					c.SetTheme(s.palette().UI())
-					c.Root().Background(base)
-					ui.Column(c).Fill().Children(func() { s.TabStrip(c, false) })
+					c.Root().Style(style.Background(base))
+					ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(false) })
 				}, 360, 80)
 				tt.SetScale(scale)
 				for _, test := range []struct {
@@ -89,9 +93,13 @@ func TestTabStripGenericGlyphOpacityAndForeground(t *testing.T) {
 					plate   color.RGBA
 				}{{"Inactive", .7, color.RGBA{13, 13, 13, 255}}, {"Selected", 1, sourceTabWashOver(color.RGBA{13, 13, 13, 255}, dark, .10)}} {
 					chip, _ := tt.Find(test.label)
-					reference := ui.NewTester(func(c *ui.Context) {
-						c.Root().Background(ui.RGB(test.plate.R, test.plate.G, test.plate.B))
-						ui.Icon(c, assets.Icon("git-branch")).Size(12, 12).TextColor(s.palette().Muted).Opacity(test.opacity)
+					reference := ui.NewTester(func() {
+						c := ui.Current()
+						// TODO(mygo 1.0): .Background(style.RGB(test.plate.R, test.plate.G, test.plate.B)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						c.Root().Style(style.Background(style.RGB(test.plate.R, test.plate.G, test.plate.B)))
+						// TODO(mygo 1.0): .TextColor(s.palette().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						// TODO(mygo 1.0): .Opacity(test.opacity) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Opacity(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Icon(assets.Icon("git-branch")).Style(style.Width(12), style.Height(12), style.TextColor(s.palette().Muted), style.Opacity(test.opacity))
 					}, 12, 12)
 					reference.SetScale(scale)
 					actual := tt.Image()

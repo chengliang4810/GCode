@@ -40,6 +40,7 @@ func composerCompactCapacity(surface, controls float32) float32 {
 	return max(0, surface-2-8-28-16-controls-8-28-8-8)
 }
 
+// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 type composerLayoutState struct {
 	expanded                bool
 	measured                bool

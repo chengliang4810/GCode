@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -26,14 +27,16 @@ func TestToastTypesLayoutAndExpiry(t *testing.T) {
 					if app.toastKind != kind || app.toastUntil.Before(time.Now().Add(2*time.Second)) {
 						t.Fatal("notification did not retain its type or lifetime")
 					}
-					tt := ui.NewTester(func(c *ui.Context) {
+					tt := ui.NewTester(func() {
+						c := ui.Current()
 						theme := ui.LightTheme()
 						if dark {
 							theme = ui.DarkTheme()
 						}
 						c.SetTheme(theme)
-						c.Root().Background(theme.Background)
-						app.toastView(c)
+						// TODO(mygo 1.0): .Background(theme.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						c.Root().Style(s.Background(theme.Background))
+						app.toastView()
 					}, width, 600)
 					box, ok := tt.Find(message)
 					if !ok || box.Y < 48 || box.Y > 64 || box.X < 15 || box.X+box.W > float32(width)-15 {

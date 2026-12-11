@@ -12,6 +12,7 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/model"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -22,9 +23,10 @@ func TestAutomationSettingsRealCoreCRUD(t *testing.T) {
 	}
 	snapshot, _ := core.Snapshot(t.Context())
 	app.apply(snapshot)
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		ui.Column(c).Fill().Gap(8).Children(func() { app.automationPage(c) })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(8)).Children(func() { app.automationPage() })
 	}, 900, 1400)
 	click := func(label string) {
 		t.Helper()
@@ -79,7 +81,7 @@ func TestAutomationSettingsInvalidDraftAndRender(t *testing.T) {
 				}
 				app.palette = design.Palette(theme, dark)
 				app.editAutomation(nil)
-				tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(app.palette.UI()); app.automationPage(c) }, width, 1000)
+				tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.automationPage() }, width, 1000)
 				if err := tt.Click("Save"); err != nil {
 					t.Fatal(err)
 				}
@@ -188,7 +190,7 @@ func TestAutomationMasterDetailLayout(t *testing.T) {
 					{ID: "weekly", Name: "Weekly summary", Prompt: "Summarize the week's work.", Mode: "manual", Enabled: false, ModelID: "configured/model"},
 				}
 				app.state.AutomationRuns = []contracts.AutomationRun{{ID: "latest", AutomationID: "daily", Status: "completed", StartedAt: now.Add(-time.Hour), FinishedAt: now.Add(-time.Hour + 65*time.Second)}}
-				tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(app.palette.UI()); app.automationPage(c) }, width, 780)
+				tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.automationPage() }, width, 780)
 				if !tt.HasText("Recent runs") || !tt.HasText("1m 05s") {
 					t.Fatalf("missing detail: %v", tt.Texts())
 				}

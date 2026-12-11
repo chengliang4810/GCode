@@ -9,6 +9,7 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/model"
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -18,9 +19,10 @@ func TestModelSettingsAutomaticSaveRetainsNewerKeyAndFailedDraft(t *testing.T) {
 	app.dispatch(contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}})
 	app.win = &mygo.Window{}
 	t.Cleanup(func() { app.win = nil })
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		ui.Column(c).Fill().Children(func() { app.customProviderSettings(c) })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { app.customProviderSettings() })
 	}, 1000, 800)
 	if err := tt.Click("API key"); err != nil {
 		t.Fatal(err)
@@ -78,9 +80,10 @@ func TestModelSettingsQueuedSaveKeepsNewerInputAndWaitsBeforeNavigation(t *testi
 	t.Cleanup(func() { app.win = nil })
 	app.addCustomProvider()
 	id := app.modelsUI.selected
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		ui.Column(c).Fill().Padding(16).Children(func() { app.customProviderSettings(c) })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16)).Children(func() { app.customProviderSettings() })
 	}, 1000, 800)
 	if id == "" || app.modelsUI.selected != id || !app.modelsUI.inlineSaving {
 		t.Fatal("pending provider creation lost its selected draft")

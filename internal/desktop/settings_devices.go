@@ -8,14 +8,15 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func (a *App) deviceSettings(c *ui.Context) {
+func (a *App) deviceSettings() {
 	if a.state.Runtime != nil || a.connections != nil {
 		for _, device := range a.state.Devices {
 			if device.Current {
-				a.settingsCard(c, func() {
-					a.settingsDataRow(c, a.deviceDisplayName(device), devicePlatform(device.Platform), func() {
-						controlResourceBadge(c, tr(c, "Current device"))
-						textButton(c.Key("rename-current-device"), tr(c, "Rename")).OnClick(func() {
+				a.settingsCard(func() {
+					a.settingsDataRow(a.deviceDisplayName(device), devicePlatform(device.Platform), func() {
+						controlResourceBadge(tr("Current device"))
+						// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+						textButton(tr("Rename")).OnClick(func() {
 							a.integrationUI.RenameID = device.ID
 							a.integrationUI.RenameText = device.Name
 							a.integrationUI.RenameOpen = true
@@ -26,24 +27,26 @@ func (a *App) deviceSettings(c *ui.Context) {
 		}
 	}
 	if a.localSharing != nil || a.issuePairingInvitation != nil {
-		sectionTitle(c, "Connect your phone to this computer")
-		a.settingsCard(c, func() {
+		sectionTitle("Connect your phone to this computer")
+		a.settingsCard(func() {
 			label := "Remote access is off"
 			enabled := a.issuePairingInvitation != nil && (a.localSharing == nil || a.localSharing.Settings().Enabled)
 			if enabled {
 				label = "Remote access is on"
 			}
-			a.settingsRow(c, label, "", func() {
+			a.settingsRow(label, "", func() {
 				if enabled {
-					primaryButton(c.Key("settings-local-pairing"), tr(c, "Show pairing QR code")).OnClick(a.openLocalPairing)
+					// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
+					primaryButton(tr("Show pairing QR code")).OnClick(a.openLocalPairing)
 				} else if a.localSharing != nil {
-					primaryButton(c.Key("local-sharing-configure"), tr(c, "Enable remote access")).OnClick(a.editLocalSharing)
+					// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
+					primaryButton(tr("Enable remote access")).OnClick(a.editLocalSharing)
 				}
 			})
 		})
 	}
 	if a.state.Runtime != nil || a.connections != nil {
-		a.runtimeDeviceSettings(c)
+		a.runtimeDeviceSettings()
 		return
 	}
 	copy := "Devices in this workspace."
@@ -54,7 +57,7 @@ func (a *App) deviceSettings(c *ui.Context) {
 	case "synced":
 		copy = "Devices synced to this workspace."
 	}
-	a.integrationSubtitle(c, copy)
+	a.integrationSubtitle(copy)
 	for _, current := range []bool{true, false} {
 		if !current && scope == "local" {
 			continue
@@ -72,22 +75,23 @@ func (a *App) deviceSettings(c *ui.Context) {
 		if current {
 			label = "This device"
 		}
-		sectionTitle(c, label)
-		a.settingsCard(c, func() {
+		sectionTitle(label)
+		a.settingsCard(func() {
 			if len(devices) == 0 {
-				a.settingsRow(c, "Sign in on another device to see it here.", "", func() {})
+				a.settingsRow("Sign in on another device to see it here.", "", func() {})
 			}
 			for i, d := range devices {
 				if i > 0 {
-					line(c)
+					line()
 				}
-				a.deviceRow(c, d)
+				a.deviceRow(d)
 			}
 		})
 	}
 }
 
-func (a *App) deviceRow(c *ui.Context, d contracts.Device) {
+func (a *App) deviceRow(d contracts.Device) {
+	c := ui.Current()
 	meta := devicePlatform(d.Platform)
 	presence := "Offline"
 	switch d.Status {
@@ -100,25 +104,27 @@ func (a *App) deviceRow(c *ui.Context, d contracts.Device) {
 		meta += ", v" + d.Version
 	}
 	if !d.Current && d.Platform == "cloud" {
-		meta += ", " + tr(c, presence)
+		meta += ", " + tr(presence)
 	} else if !d.Current && presence == "Online" {
-		meta += ", " + tr(c, "Online")
+		meta += ", " + tr("Online")
 	} else if !d.Current {
 		meta += ", " + i18n.In(a.state.Settings.General.Language, "Last seen %s", deviceLastSeen(d.LastSeen, a.state.Integrations.ObservedAt, a.state.Settings.General.Language))
 	}
+	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 	services := c.Services()
-	a.settingsDataRow(c, a.deviceDisplayName(d), meta, func() {
+	a.settingsDataRow(a.deviceDisplayName(d), meta, func() {
 		label := "Copy ID"
 		if a.integrationUI.CopiedDevice == d.ID && c.Now().Before(a.integrationUI.CopiedUntil) {
 			label = "Copied"
+			// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 			c.After(a.integrationUI.CopiedUntil.Sub(c.Now()))
 		}
-		textButton(c, tr(c, label)).Label(tr(c, "Copy device ID ") + d.ID).Tooltip(d.ID).OnClick(func() {
+		textButton(tr(label)).Label(tr("Copy device ID ") + d.ID).Tooltip(d.ID).OnClick(func() {
 			services.WriteClipboard(d.ID)
 			a.integrationUI.CopiedDevice = d.ID
 			a.integrationUI.CopiedUntil = c.Now().Add(1800 * time.Millisecond)
 		})
-		textButton(c, tr(c, "Rename")).Label(tr(c, "Rename ") + d.Name).OnClick(func() {
+		textButton(tr("Rename")).Label(tr("Rename ") + d.Name).OnClick(func() {
 			a.integrationUI.RenameID = d.ID
 			a.integrationUI.RenameText = d.Name
 			a.integrationUI.RenameOpen = true

@@ -10,6 +10,7 @@ import (
 	"gcode/internal/contracts"
 	localize "gcode/internal/i18n/view"
 	"gcode/internal/mock"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -81,10 +82,11 @@ func remoteConnectionTester(app *App, width, height int) *ui.Tester {
 }
 
 func localizedRemoteConnectionTester(app *App, language string, width, height int) *ui.Tester {
-	return ui.NewTester(func(c *ui.Context) {
-		localize.Set(c, language)
+	return ui.NewTester(func() {
+		c := ui.Current()
+		localize.Set(language)
 		c.SetTheme(app.palette.UI())
-		ui.Column(c).Fill().Padding(16).Gap(12).Children(func() { app.runtimeDeviceSettings(c) })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16), s.Gap(12)).Children(func() { app.runtimeDeviceSettings() })
 	}, width, height)
 }
 

@@ -125,7 +125,7 @@ func TestDraftTargetSelectsProjectAndCheckoutLocally(t *testing.T) {
 			draft.modelID, draft.reasoningLevel = "provider/model", "high"
 			tt := ui.NewTesterWith(a.view, shape.width, shape.height, ui.TesterOptions{Dark: shape.dark})
 			tt.Frame()
-			click := func(role ui.Role, label string) {
+			click := func(role ui.AccessRole, label string) {
 				t.Helper()
 				item, ok := tt.AccessByRole(role, label)
 				if !ok || item.Disabled || item.Bounds.W <= 0 || item.Bounds.H <= 0 {

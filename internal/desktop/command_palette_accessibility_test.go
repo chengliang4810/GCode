@@ -38,13 +38,14 @@ func TestCommandPaletteRowsHaveRoomAt200PercentText(t *testing.T) {
 	a.commands.tab = 2
 
 	var textSize, smallSize float32
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme := a.palette.UI()
 		theme.FontSize = design.UIFontSize * 2
 		c.SetTheme(theme)
-		textSize = design.TextSize(c, design.TextBase)
-		smallSize = design.TextSize(c, design.TextSmall)
-		a.commandPalette(c)
+		textSize = design.TextSize(design.TextBase)
+		smallSize = design.TextSize(design.TextSmall)
+		a.commandPalette()
 	}, 1320, 880)
 
 	row, ok := tt.AccessByRole(ui.RoleButton, "Command: New chat")
@@ -106,12 +107,13 @@ func TestCommandPaletteThreadRowsHaveRoomAt200PercentText(t *testing.T) {
 	}
 
 	var textSize float32
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme := a.palette.UI()
 		theme.FontSize = design.UIFontSize * 2
 		c.SetTheme(theme)
-		textSize = design.TextSize(c, design.TextBase)
-		a.commandPalette(c)
+		textSize = design.TextSize(design.TextBase)
+		a.commandPalette()
 	}, 1320, 880)
 
 	row, ok := tt.AccessByRole(ui.RoleButton, label)

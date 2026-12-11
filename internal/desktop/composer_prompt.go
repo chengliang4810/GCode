@@ -11,6 +11,7 @@ import (
 	"gcode/internal/design"
 	"gcode/internal/designsystem"
 	"gcode/internal/workflow"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
 )
@@ -24,6 +25,8 @@ type promptShapeKey struct {
 	label string
 	font  ui.Font
 }
+
+// TODO(mygo 1.0): ui.TextLayout is gone: lay text out with ui.ShapeText(s, style, width) (p.ShapeText in a Draw) and paint it with p.Text(l, x, y, color)
 type promptShape struct {
 	layout        *ui.TextLayout
 	width, ascent float32
@@ -33,6 +36,8 @@ type promptShape struct {
 // 既不列出也不展开。
 const workflowCommandName = "workflow"
 
+// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
+// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 // Document owns text, atomic references, selection and attributed undo.
 // No UI Element or Context survives a frame.
 type promptEditor struct {
@@ -122,6 +127,7 @@ func (a *App) stylePromptAttachment(attachment *richtext.Attachment, ref contrac
 	key := promptShapeKey{label, font}
 	shape, found := a.promptShapes[key]
 	if !found {
+		// TODO(mygo 1.0): ui.ShapeText takes style attributes in place of a ui.Font in 1.0: s.Of(s.Font(family), s.FontSize(size), s.FontWeight(weight), s.Italic(…), s.FontFeatures(…), s.LineHeight(…))
 		shape.layout = ui.ShapeText(label, font, 0)
 		shape.width, _ = shape.layout.Size()
 		shape.ascent = font.Metrics().Ascent
@@ -341,7 +347,7 @@ func (a *App) preparePromptEditor(p composerSurfaceProps) *promptEditor {
 	return s
 }
 
-func (a *App) promptInput(c *ui.Context, input ui.Element, p composerSurfaceProps, s *promptEditor) {
+func (a *App) promptInput(input ui.Element, p composerSurfaceProps, s *promptEditor) {
 	s.raw = promptCanonical(s.doc.Text())
 	*p.draft = s.raw
 	for _, run := range s.doc.Text().Runs(0, s.doc.Text().Len()) {
@@ -356,7 +362,7 @@ func (a *App) promptInput(c *ui.Context, input ui.Element, p composerSurfaceProp
 	s.start, s.trigger, s.query, ok = promptQuery(s.doc.Text().String(), end)
 	s.end = end
 	s.choices = a.promptChoices(s.trigger, s.query, p.controls.sessionID)
-	s.open = ok && !s.state.Composing && start == end && (p.input.FocusWithin(c) || s.panel.FocusWithin(c)) && s.dismissed != s.signature()
+	s.open = ok && !s.state.Composing && start == end && (p.input.FocusWithin() || s.panel.FocusWithin()) && s.dismissed != s.signature()
 	if s.open && s.trigger == "@" {
 		sessionID, projectID := p.controls.sessionID, a.projectID
 		scope := contracts.TeamTemplateChoiceScope(sessionID, projectID)
@@ -467,42 +473,53 @@ func (a *App) sendBlockedHint(s *promptEditor, reason string) string {
 	return ""
 }
 
-func (a *App) promptPanel(c *ui.Context, anchor ui.Element, p composerSurfaceProps, s *promptEditor) {
+func (a *App) promptPanel(anchor ui.Element, p composerSurfaceProps, s *promptEditor) {
+	c := ui.Current()
 	if !s.open {
 		return
 	}
-	ui.PopoverBase(c, anchor, &s.open, func(panel ui.Element) {
+	// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep s.open in a *ui.Signal and pass it
+	ui.PopoverBase(anchor, &s.open, func(panel ui.Element) {
+		// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
 		panel.Key("prompt-picker").Bind(&s.panel)
-		budget := promptMenuHeight(c, panel, anchor)
-		designsystem.SelectPopup(c, panel).Width(min(float32(420), max(float32(160), anchor.Bounds().W))).MaxHeight(budget).
-			AttachTo(anchor, ui.AnchorTopStart, ui.AnchorBottomStart).Margin(0, 0, 6, 0).SnapToWindow(8)
+		budget := promptMenuHeight(panel, anchor)
+		designsystem.SelectPopup(panel).Width(min(float32(420), max(float32(160), anchor.Bounds().W))).MaxHeight(budget).
+			AttachTo(anchor, style.AnchorTopStart, style.AnchorBottomStart).Margin(0, 0, 6, 0).SnapToWindow(8)
 		panel.Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if len(s.choices) == 0 {
-				ui.Text(c, tr(c, "No matching resources")).Padding(8).TextColor(a.palette.Muted)
+				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("No matching resources")).Style(style.Padding(8), style.TextColor(a.palette.Muted))
 				return
 			}
 			s.list.Key = func(i int) any { return s.choices[i].ref.Kind + ":" + s.choices[i].ref.ID }
-			ui.List(c, &s.list, len(s.choices), func(i int) {
+			// TODO(mygo 1.0): ui.List takes the items and a key in 1.0, not a *ListState: ui.List(items, func(it T) K { … }, func(it T, r ui.ListRow) { … }); what ListState held are the list's methods (.Select, .SelectMany, .FollowEnd, .RowHeight…)
+			// TODO(mygo 1.0): .MaxHeight(max(0, min(290, budget-10))) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.List(&s.list, len(s.choices), func(i int) {
 				choice := s.choices[i]
 				key := "prompt-choice:" + choice.ref.Kind + ":" + choice.ref.ID
+				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 				button := designsystem.PromptChoice(c.Key(key), i == s.selected).FillWidth().Label(choice.ref.Label)
 				button.Children(func() {
-					icon(c, promptGlyph(choice.ref), 15)
+					icon(promptGlyph(choice.ref), 15)
 					// 名称是这一行的主标识：它按内容定宽、不参与压缩，中间
 					// 的空档吃掉剩余宽度，长描述只能压缩自己。否则一条长
 					// 描述会把名称挤成省略号，候选行看起来没有名字。
-					ui.Text(c, choice.ref.Label).MinWidth(0).Shrink(0).SingleLine()
+					ui.Text(choice.ref.Label).Style(style.MinWidth(0), style.NoShrink(true), style.SingleLine(true))
+					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					if choice.description != "" {
-						ui.Box(c).Grow(1)
-						ui.Text(c, choice.description).MinWidth(0).Shrink(1).SingleLine().TextColor(a.palette.Muted)
+						ui.Box().Style(style.Grow(1))
+						// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(choice.description).Style(style.MinWidth(0), style.Shrink(1), style.SingleLine(true), style.TextColor(a.palette.Muted))
 					}
 				})
 				button.OnClick(func() {
 					a.completePrompt(s, choice, p.draft)
-					p.input.Focus(c)
+					p.input.Focus()
 				})
-			}).MaxHeight(max(0, min(290, budget-10))).FillWidth()
+			}).Style(style.MaxHeight(max(0, min(290, budget-10))), style.Width(style.Fill))
 		})
+		// TODO(mygo 1.0): Dismissed() is gone: overlays close by their open signal
 		if panel.Dismissed() {
 			s.dismissed = s.signature()
 		}

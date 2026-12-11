@@ -9,6 +9,7 @@ import (
 
 	"gcode/internal/design"
 	"gcode/internal/linktarget"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -56,6 +57,7 @@ func (cfg Config) OpenLink(raw string) {
 
 type stateKey struct{}
 
+// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 type linkState struct {
 	anchor, card     ui.Handle
 	wait, leave      time.Time
@@ -67,26 +69,30 @@ type linkState struct {
 
 // Link preserves each label span as selectable text. Clicking and keyboard
 // activation use native text interaction; dragging a selection is not a click.
-func Link(c *ui.Context, spans []ui.Span, destination Destination, config Config) ui.Element {
-	return link(c, spans, destination, config, true)
+func Link(spans []ui.Span, destination Destination, config Config) ui.Element {
+	return link(spans, destination, config, true)
 }
 
-func link(c *ui.Context, spans []ui.Span, d Destination, cfg Config, underline bool) ui.Element {
+func link(spans []ui.Span, d Destination, cfg Config, underline bool) ui.Element {
+	c := ui.Current()
 	spans = append([]ui.Span(nil), spans...)
 	var label strings.Builder
 	for i := range spans {
-		spans[i].Color = c.Theme().Accent
+		spans[i].Color = s.Palette.Accent
 		spans[i].Weight = max(500, spans[i].Weight)
 		spans[i].Underline, spans[i].WavyUnderline = false, false
-		spans[i].Background, spans[i].Radius = ui.Color{}, 0
+		spans[i].Background, spans[i].Radius = s.Color{}, 0
 		label.WriteString(spans[i].Text)
 	}
-	element := ui.RichText(c, spans...).Role(ui.RoleLink).Focusable().Selectable().
-		Cursor(ui.CursorPointer).Label(label.String()).Description(targetText(d))
+	element := ui.Spans(spans).Role(ui.RoleLink).Focusable().Selectable().
+		Style(s.Cursor(s.CursorPointer)).Label(label.String()).Description(targetText(d))
+	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
 	st := ui.Local(element, stateKey{}, func() linkState { return linkState{} })
+	// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
 	element.Bind(&st.anchor)
-	primary := st.anchor.OwnsPrimaryPress(c)
+	primary := st.anchor.OwnsPrimaryPress()
 	if primary {
+		// TODO(mygo 1.0): PointerPosition is gone: .OnPointerMove(func(x, y float32) { … }), or X and Y of .OnPointer's ui.PointerEvent
 		x, y, _ := c.Root().PointerPosition()
 		if !st.primary {
 			st.pressX, st.pressY, st.dragged = x, y, false
@@ -95,6 +101,8 @@ func link(c *ui.Context, spans []ui.Span, d Destination, cfg Config, underline b
 		}
 	}
 	st.primary = primary
+	// TODO(mygo 1.0): c.InputActivity is not in 1.0's *ui.Context
+	// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
 	keyboard := c.InputActivity().Modality == ui.InputModalityKeyboard
 	element.OnClick(func() {
 		st.shown, st.dismissed = false, true
@@ -104,28 +112,32 @@ func link(c *ui.Context, spans []ui.Span, d Destination, cfg Config, underline b
 		}
 		open(d, cfg, false)
 	})
-	buildMenu := linkMenu(c, cfg)
+	buildMenu := linkMenu(cfg)
 	element.ContextMenu(func(menu *ui.Menu) {
 		st.shown, st.dismissed = false, true
 		buildMenu(menu, d)
 	})
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	hover := element.Hovered()
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if underline && hover {
 		// Inline text does not run DrawOver in MyGo. A non-interactive overlay
 		// paints its decoration; Block below shapes the whole paragraph so
 		// links wrapping after preceding words retain exact line positions.
-		bounds := st.anchor.Bounds(c)
+		bounds := st.anchor.Bounds()
 		font := ui.Font{Family: c.Theme().Font, Size: c.Theme().FontSize, Weight: 500}
 		drawSpans := append([]ui.Span(nil), spans...)
-		color := c.Theme().Accent
-		ui.Overlay(c, func() {
-			ui.Box(c).Absolute().PassThrough().AttachAtPoint(bounds.X, bounds.Y, 0).
-				Size(bounds.W, bounds.H).Draw(func(p *ui.Painter, _ ui.Rect) {
-				drawUnderline(p, bounds, drawSpans, font, 0, 0, utf16Length(label.String()), color)
-			})
+		color := s.Palette.Accent
+		ui.Overlay(func() {
+			// TODO(mygo 1.0): .Size(bounds.W) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .AttachAtPoint is not in 1.0: see docs/ui/migration.md
+			ui.Box().Style(s.Position(s.Absolute), s.Width(bounds.W), s.Height(bounds.H)).PassThrough(true).AttachAtPoint(bounds.X, bounds.Y, 0).
+				Draw(func(p *ui.Painter, _ ui.Rect) {
+					drawUnderline(p, bounds, drawSpans, font, 0, 0, utf16Length(label.String()), color)
+				})
 		})
 	}
-	tooltip(c, element, st, targetText(d))
+	tooltip(element, st, targetText(d))
 	return element
 }
 
@@ -152,15 +164,19 @@ func open(d Destination, cfg Config, forceInternal bool) {
 	}
 }
 
-func tooltip(c *ui.Context, anchor ui.Element, st *linkState, text string) {
+func tooltip(anchor ui.Element, st *linkState, text string) {
+	c := ui.Current()
 	if text == "" {
 		return
 	}
 	now := c.Now()
+	// TODO(mygo 1.0): c.InputActivity is not in 1.0's *ui.Context
 	activity := c.InputActivity()
+	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	focused, hovered := anchor.FocusVisible(), anchor.Hovered()
+	// TODO(mygo 1.0): PointerPosition is gone: .OnPointerMove(func(x, y float32) { … }), or X and Y of .OnPointer's ui.PointerEvent
 	x, y, inWindow := c.Root().PointerPosition()
-	card := st.card.Bounds(c)
+	card := st.card.Bounds()
 	overCard := st.shown && inWindow && x >= card.X && y >= card.Y &&
 		x < card.X+card.W && y < card.Y+card.H
 	if !hovered && !overCard && !focused {
@@ -170,6 +186,7 @@ func tooltip(c *ui.Context, anchor ui.Element, st *linkState, text string) {
 				st.leave = now.Add(180 * time.Millisecond)
 			}
 			if now.Before(st.leave) {
+				// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 				c.After(st.leave.Sub(now))
 			} else {
 				st.shown, st.dismissed = false, false
@@ -195,6 +212,7 @@ func tooltip(c *ui.Context, anchor ui.Element, st *linkState, text string) {
 			if !now.Before(st.wait) {
 				st.shown = true
 			} else {
+				// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 				c.After(st.wait.Sub(now))
 			}
 		}
@@ -202,25 +220,32 @@ func tooltip(c *ui.Context, anchor ui.Element, st *linkState, text string) {
 	if !st.shown {
 		return
 	}
-	size := design.TextSize(c, design.TextSmall)
+	size := design.TextSize(design.TextSmall)
 	lineHeight := size * 1.5
 	maxWidth := min(float32(360), max(float32(40), c.Root().Bounds().W-40))
 	maxHeight := min(24*lineHeight, max(2*lineHeight, c.Root().Bounds().H-40))
-	ui.Overlay(c, func() {
-		tip := ui.Box(c).Bind(&st.card).Absolute().Role(ui.RoleTooltip).
-			Label(text).MaxWidth(maxWidth).Padding(8, 10).Radius(6).
-			Border(design.Controls().BorderWidth, c.Theme().Border).
-			Background(c.Theme().Surface.Over(c.Theme().Background)).TextColor(c.Theme().TextMuted).
-			FontSize(size).FixedLineHeight(lineHeight).
-			AttachTo(anchor, ui.AnchorTop, ui.AnchorBottom).Margin(0, 0, 6, 0)
-		if tip.OverlayShortcut(0, ui.KeyEscape) {
+	ui.Overlay(func() {
+		// TODO(mygo 1.0): .MaxWidth(maxWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Border(design.Controls().BorderWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Background(c.Theme().Surface.Over(c.Theme().Background)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .AttachTo is not in 1.0: see docs/ui/migration.md
+		// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
+		tip := ui.Box().Bind(&st.card).Style(s.Position(s.Absolute), s.MaxWidth(maxWidth), s.Padding(8, 10), s.Radius(6), s.BorderWidth(design.Controls().BorderWidth), s.BorderColor(s.Palette.
+			Border), s.Background(c.Theme().Surface.Over(c.Theme().Background)), s.TextColor(s.Palette.
+			TextMuted), s.FontSize(size), s.FixedLineHeight(lineHeight), s.Margin(0, 0, 6, 0)).Role(ui.RoleTooltip).
+			Label(text).
+			AttachTo(anchor, s.AnchorTop, s.AnchorBottom)
+		// TODO(mygo 1.0): this handler changes st.shown, st.dismissed, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		tip.OverlayShortcut(0, ui.KeyEscape, func() {
 			st.shown, st.dismissed = false, true
-		}
+		})
 		tip.Children(func() {
 			// An interactive card lets the pointer leave the label to scroll
 			// the full destination. It never truncates the target string.
-			ui.Scroll(c).MaxHeight(maxHeight).MaxWidth(maxWidth - 20).Children(func() {
-				ui.Text(c, text)
+			// TODO(mygo 1.0): .MaxHeight(maxHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .MaxWidth(maxWidth - 20) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.ScrollView().Style(s.MaxHeight(maxHeight), s.MaxWidth(maxWidth-20)).Children(func() {
+				ui.Text(text)
 			})
 		})
 	})
@@ -228,7 +253,8 @@ func tooltip(c *ui.Context, anchor ui.Element, st *linkState, text string) {
 
 func utf16Length(text string) int { return len(utf16.Encode([]rune(text))) }
 
-func drawUnderline(p *ui.Painter, bounds ui.Rect, spans []ui.Span, font ui.Font, lineHeight float32, start, end int, color ui.Color) {
+func drawUnderline(p *ui.Painter, bounds ui.Rect, spans []ui.Span, font ui.Font, lineHeight float32, start, end int, color s.Color) {
+	// TODO(mygo 1.0): ui.ShapeRichTextWith takes style attributes in place of a ui.Font in 1.0: s.Of(s.Font(family), s.FontSize(size), s.FontWeight(weight), s.Italic(…), s.FontFeatures(…), s.LineHeight(…))
 	layout := ui.ShapeRichTextWith(spans, font, ui.TextShape{Width: bounds.W, FixedLineHeight: lineHeight})
 	for _, rect := range layout.SelectionRects(ui.TextInputRange{Start: start, End: end}) {
 		y := bounds.Y + rect.Y + rect.H - 2

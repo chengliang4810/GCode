@@ -8,34 +8,38 @@ import (
 	"gcode/internal/i18n"
 	"gcode/internal/workflow"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func (a *App) sessionActivitySection(c *ui.Context, label string, body func()) {
-	ui.Box(c).AlignSelf(ui.Stretch).Height(design.Controls().BorderWidth).Shrink(0).
-		Margin(0, design.Controls().OptionPaddingX).Background(a.palette.Border)
-	ui.Column(c).FillWidth().Padding(10, 0).Children(func() {
-		ui.Text(c, tr(c, label)).FontSize(design.TextSize(c, design.TextSmall)).
-			FontWeight(500).TextColor(a.palette.Muted).Padding(0, 12, 4, 12)
+func (a *App) sessionActivitySection(label string, body func()) {
+	// TODO(mygo 1.0): .Height(design.Controls().BorderWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Margin(design.Controls().OptionPaddingX) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Margin(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Background(a.palette.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Box().Style(s.AlignSelf(s.Stretch), s.Height(design.Controls().BorderWidth), s.NoShrink(true), s.Margin(0, design.Controls().OptionPaddingX), s.Background(a.palette.Border))
+	ui.Column().Style(s.Width(s.Fill), s.Padding(10, 0)).Children(func() {
+		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(tr(label)).Style(s.FontSize(design.TextSize(design.TextSmall)), s.FontWeight(500), s.TextColor(a.palette.Muted), s.Padding(0, 12, 4, 12))
 		body()
 	})
 }
 
-func (a *App) sessionActivityRow(c *ui.Context, key, id, title, status, duration string, open, stop func()) {
+func (a *App) sessionActivityRow(key, id, title, status, duration string, open, stop func()) {
 	row := func() {
-		a.controlSessionActivity(c.Key(key), title, status, duration).OnClick(open)
+		// TODO(mygo 1.0): controlSessionActivity no longer takes a context: give the key to the element it makes with .Key
+		a.controlSessionActivity(title, status, duration).OnClick(open)
 	}
 	if stop == nil {
 		row()
 		return
 	}
-	ui.Row(c.Key(key + ":active")).FillWidth().AlignItems(ui.Center).Children(func() {
-		ui.Column(c).MinWidth(0).Grow(1).Children(row)
-		a.sessionTaskStopButton(c, id, title, stop)
+	ui.Row().Key(key+":active").Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+		ui.Column().Style(s.MinWidth(0), s.Grow(1)).Children(row)
+		a.sessionTaskStopButton(id, title, stop)
 	})
 }
 
-func (a *App) sessionWorkflowRuns(c *ui.Context, sessionID string) {
+func (a *App) sessionWorkflowRuns(sessionID string) {
 	var running []contracts.WorkflowRun
 	ended := 0
 	for i := len(a.state.WorkflowRuns) - 1; i >= 0; i-- {
@@ -52,16 +56,16 @@ func (a *App) sessionWorkflowRuns(c *ui.Context, sessionID string) {
 	if len(running)+ended == 0 {
 		return
 	}
-	a.sessionActivitySection(c, "Workflows", func() {
+	a.sessionActivitySection("Workflows", func() {
 		if len(running) > 0 {
-			ui.Scroll(c.Key("session-workflows:" + sessionID)).FillWidth().MaxHeight(180).Children(func() {
+			ui.ScrollView().Key("session-workflows:"+sessionID).Style(s.Width(s.Fill), s.MaxHeight(180)).Children(func() {
 				for _, run := range running {
 					status := "Running"
 					if run.Status == contracts.WorkflowStatusPending {
 						status = "Pending"
 					}
-					duration := a.sessionActivityDuration(c, run.StartedAt, time.Time{})
-					a.sessionActivityRow(c, "session-workflow:"+run.ID, run.ID, run.Name, status, duration,
+					duration := a.sessionActivityDuration(run.StartedAt, time.Time{})
+					a.sessionActivityRow("session-workflow:"+run.ID, run.ID, run.Name, status, duration,
 						func() { a.openWorkflowRun(run.ID) },
 						func() {
 							a.dispatch(contracts.Command{Kind: "workflow.stop", Workflow: &contracts.WorkflowCommand{RunID: run.ID}})
@@ -70,17 +74,20 @@ func (a *App) sessionWorkflowRuns(c *ui.Context, sessionID string) {
 			})
 		}
 		if ended > 0 {
-			a.controlSessionActivityGroup(c.Key("session-workflows-ended:"+sessionID), "Ended", ended).
+			// TODO(mygo 1.0): controlSessionActivityGroup no longer takes a context: give the key to the element it makes with .Key
+			a.controlSessionActivityGroup("Ended", ended).
 				OnClick(func() { a.openWorkflowRuns(sessionID) })
 		}
 	})
 }
 
-func (a *App) sessionActivityDuration(c *ui.Context, start, finish time.Time) string {
+func (a *App) sessionActivityDuration(start, finish time.Time) string {
+	c := ui.Current()
 	if start.IsZero() {
 		return metricDuration(0, false)
 	}
 	if finish.IsZero() {
+		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 		c.After(time.Second)
 		finish = a.metricsNow()
 	}
@@ -101,23 +108,25 @@ func (a *App) backgroundTasks(sessionID string) (running, ended []contracts.Back
 	return running, ended
 }
 
-func (a *App) sessionBackgroundTasks(c *ui.Context, sessionID string) {
+func (a *App) sessionBackgroundTasks(sessionID string) {
 	running, ended := a.backgroundTasks(sessionID)
 	if len(running)+len(ended) == 0 {
 		return
 	}
-	a.sessionActivitySection(c, "Background tasks", func() {
+	a.sessionActivitySection("Background tasks", func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(running) > 0 {
-			ui.Scroll(c.Key("session-background-tasks:" + sessionID)).FillWidth().MaxHeight(180).Children(func() {
+			ui.ScrollView().Key("session-background-tasks:"+sessionID).Style(s.Width(s.Fill), s.MaxHeight(180)).Children(func() {
 				for _, task := range running {
-					a.sessionActivityRow(c, "background-task:"+task.ID, task.ID, task.Title,
-						"Running", a.backgroundTaskDuration(c, task), func() { a.openBackgroundTask(task) },
+					a.sessionActivityRow("background-task:"+task.ID, task.ID, task.Title,
+						"Running", a.backgroundTaskDuration(task), func() { a.openBackgroundTask(task) },
 						func() { a.stopBackgroundTask(task) })
 				}
 			})
 		}
 		if len(ended) > 0 {
-			a.controlSessionActivityGroup(c.Key("session-background-tasks-ended:"+sessionID), "Completed", len(ended)).
+			// TODO(mygo 1.0): controlSessionActivityGroup no longer takes a context: give the key to the element it makes with .Key
+			a.controlSessionActivityGroup("Completed", len(ended)).
 				OnClick(func() { a.workspace.OpenBackgroundTasks(sessionID) })
 		}
 	})
@@ -131,11 +140,11 @@ func (a *App) openBackgroundTask(task contracts.BackgroundTask) {
 	a.workspace.OpenBackgroundTask(task.ID, task.Title)
 }
 
-func (a *App) backgroundTaskDuration(c *ui.Context, task contracts.BackgroundTask) string {
+func (a *App) backgroundTaskDuration(task contracts.BackgroundTask) string {
 	if task.Status != "running" && task.FinishedAt.IsZero() {
 		return metricDuration(0, false)
 	}
-	return a.sessionActivityDuration(c, task.StartedAt, task.FinishedAt)
+	return a.sessionActivityDuration(task.StartedAt, task.FinishedAt)
 }
 
 func backgroundTaskStatus(status string) string {
@@ -153,55 +162,60 @@ func backgroundTaskStatus(status string) string {
 	}
 }
 
-func (a *App) backgroundTaskDirectoryView(c *ui.Context, sessionID string) {
+func (a *App) backgroundTaskDirectoryView(sessionID string) {
 	running, ended := a.backgroundTasks(sessionID)
-	ui.Scroll(c.Key("background-task-directory:" + sessionID)).Fill().Padding(16).Gap(8).Children(func() {
-		ui.Text(c, tr(c, "Background tasks")).FontSize(design.TextSize(c, design.TextLarge)).FontWeight(600)
-		a.backgroundTaskDirectoryGroup(c, "Running", running)
-		a.backgroundTaskDirectoryGroup(c, "Ended", ended)
+	ui.ScrollView().Key("background-task-directory:"+sessionID).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16), s.Gap(8)).Children(func() {
+		ui.Text(tr("Background tasks")).Style(s.FontSize(design.TextSize(design.TextLarge)), s.FontWeight(600))
+		a.backgroundTaskDirectoryGroup("Running", running)
+		a.backgroundTaskDirectoryGroup("Ended", ended)
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(running)+len(ended) == 0 {
-			ui.Text(c, tr(c, "No background tasks")).Wrap()
+			ui.Text(tr("No background tasks"))
 		}
 	})
 }
 
-func (a *App) backgroundTaskDirectoryGroup(c *ui.Context, title string, tasks []contracts.BackgroundTask) {
+func (a *App) backgroundTaskDirectoryGroup(title string, tasks []contracts.BackgroundTask) {
 	if len(tasks) == 0 {
 		return
 	}
-	ui.Text(c, tr(c, title)).FontWeight(600)
+	ui.Text(tr(title)).Style(s.FontWeight(600))
 	for _, task := range tasks {
-		a.controlSessionActivity(c.Key("background-task-directory-row:"+task.ID),
-			task.Title, backgroundTaskStatus(task.Status), a.backgroundTaskDuration(c, task)).
+		// TODO(mygo 1.0): controlSessionActivity no longer takes a context: give the key to the element it makes with .Key
+		a.controlSessionActivity(
+			task.Title, backgroundTaskStatus(task.Status), a.backgroundTaskDuration(task)).
 			OnClick(func() { a.openBackgroundTask(task) })
 	}
 }
 
-func (a *App) backgroundTaskDetailView(c *ui.Context, taskID string) {
+func (a *App) backgroundTaskDetailView(taskID string) {
+	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for _, task := range a.state.BackgroundTasks {
 		if task.ID != taskID {
 			continue
 		}
-		ui.Scroll(c.Key("background-task-detail:" + taskID)).Fill().Padding(16).Gap(8).Children(func() {
-			ui.Text(c, task.Title).FontSize(design.TextSize(c, design.TextLarge)).FontWeight(600).Wrap()
-			ui.Text(c, task.ID).TextColor(a.palette.Muted).Wrap()
-			ui.Text(c, tr(c, "Status")+": "+tr(c, backgroundTaskStatus(task.Status))).Wrap()
-			ui.Text(c, tr(c, "Duration")+": "+a.backgroundTaskDuration(c, task)).FontFeatures("tnum").Wrap()
+		ui.ScrollView().Key("background-task-detail:"+taskID).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16), s.Gap(8)).Children(func() {
+			ui.Text(task.Title).Style(s.FontSize(design.TextSize(design.TextLarge)), s.FontWeight(600))
+			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(task.ID).Style(s.TextColor(a.palette.Muted))
+			ui.Text(tr("Status") + ": " + tr(backgroundTaskStatus(task.Status)))
+			ui.Text(tr("Duration") + ": " + a.backgroundTaskDuration(task)).Style(s.FontFeatures("tnum"))
 			if task.Command != "" {
-				ui.Text(c, tr(c, "Command")).FontWeight(600)
-				ui.Text(c, task.Command).Wrap()
+				ui.Text(tr("Command")).Style(s.FontWeight(600))
+				ui.Text(task.Command)
 			}
 			if task.Status == "running" {
-				a.controlStopButton(c.Key("background-task-detail-stop:"+taskID), tr(c, "Stop task")).AlignSelf(ui.Start).
+				// TODO(mygo 1.0): controlStopButton no longer takes a context: give the key to the element it makes with .Key
+				a.controlStopButton(tr("Stop task")).Style(s.AlignSelf(s.Start)).
 					OnClick(func() { a.stopBackgroundTask(task) })
 			} else {
-				ui.Text(c, tr(c, "Exit code: %d", task.ExitCode)).Wrap()
+				ui.Text(tr("Exit code: %d", task.ExitCode))
 			}
 			if task.Error != "" {
-				ui.Text(c, tr(c, "Error")+": "+task.Error).Wrap()
+				ui.Text(tr("Error") + ": " + task.Error)
 			}
 		})
 		return
 	}
-	ui.Text(c, tr(c, "Background task is no longer available")).Wrap()
+	ui.Text(tr("Background task is no longer available"))
 }

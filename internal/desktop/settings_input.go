@@ -4,20 +4,23 @@ import (
 	"strconv"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"gcode/internal/contracts"
 	"gcode/internal/designsystem"
 )
 
-func (a *App) worktreeBranchPrefixSetting(c *ui.Context) {
+func (a *App) worktreeBranchPrefixSetting() {
+	c := ui.Current()
 	const key = "worktree-branch-prefix"
 	value := &a.state.Settings.General.WorktreeBranchPrefix
-	owner := ui.Column(c.Key(key)).Width(144).Shrink(0)
+	owner := ui.Column().Key(key).Style(s.Width(144), s.NoShrink(true))
 	type branchPrefixDraft struct {
 		saved string
 		text  string
 	}
+	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
 	draft := ui.Local(owner, "draft", func() branchPrefixDraft {
 		return branchPrefixDraft{saved: *value, text: *value}
 	})
@@ -41,18 +44,21 @@ func (a *App) worktreeBranchPrefixSetting(c *ui.Context) {
 				a.saveSettings()
 			}
 		}
+		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 		input := designsystem.TextInput(c.Key(key+"-input"), &draft.text).
-			Label(tr(c, "Edit worktree branch prefix")).Placeholder(contracts.DefaultWorktreeBranchPrefix).FillWidth()
+			Label(tr("Edit worktree branch prefix")).Placeholder(contracts.DefaultWorktreeBranchPrefix).FillWidth()
 		a.settingsInputCommit(input, commit).OnSubmit(commit)
 	})
 }
 
-func (a *App) settingsPositiveInteger(c *ui.Context, key, label string, value int, save func(int)) {
-	owner := ui.Column(c.Key(key)).Width(88).Shrink(0)
+func (a *App) settingsPositiveInteger(key, label string, value int, save func(int)) {
+	c := ui.Current()
+	owner := ui.Column().Key(key).Style(s.Width(88), s.NoShrink(true))
 	type numberDraft struct {
 		value int
 		text  string
 	}
+	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
 	draft := ui.Local(owner, "draft", func() numberDraft {
 		return numberDraft{value: value, text: strconv.Itoa(value)}
 	})
@@ -72,7 +78,8 @@ func (a *App) settingsPositiveInteger(c *ui.Context, key, label string, value in
 				save(number)
 			}
 		}
-		input := designsystem.TextInput(c.Key(key+"-input"), &draft.text).FillWidth().Label(tr(c, label))
+		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
+		input := designsystem.TextInput(c.Key(key+"-input"), &draft.text).FillWidth().Label(tr(label))
 		a.settingsInputCommit(input, commit).OnSubmit(commit)
 	})
 }
@@ -92,6 +99,7 @@ func (a *App) flushSettingsEdits() {
 // A section change can remove a focused editor before its blur is rendered.
 // Remember the latest edited field so navigation can commit it explicitly.
 func (a *App) settingsInputCommit(input ui.Element, commit func()) ui.Element {
+	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
 	dirty := ui.Local(input, "settings-input-dirty", func() bool { return false })
 	flush := func() {
 		if !*dirty {

@@ -13,31 +13,34 @@ import (
 	"gcode/internal/designsystem"
 	"gcode/internal/model"
 	"gcode/internal/modelcatalog"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func (a *App) modelMetadataFields(c *ui.Context) {
+func (a *App) modelMetadataFields() {
+	c := ui.Current()
 	draft := &a.modelsUI.draft
-	ui.Column(c.Key("model-metadata-fields")).FillWidth().Gap(16).Children(func() {
-		a.modelMetadataField(c, "Model ID", func() {
+	ui.Column().Key("model-metadata-fields").Style(style.Width(style.Fill), style.Gap(16)).Children(func() {
+		a.modelMetadataField("Model ID", func() {
+			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			designsystem.TextInput(c.Key("id"), &draft.model.ID).FillWidth().MinWidth(0).
-				Label(tr(c, "Model ID")).Placeholder(tr(c, "Model ID")).OnChange(a.lookupModelMetadata)
+				Label(tr("Model ID")).Placeholder(tr("Model ID")).OnChange(a.lookupModelMetadata)
 		})
-		a.modelMetadataField(c, "Context window", func() {
+		a.modelMetadataField("Context window", func() {
 			designsystem.TextInput(c.Key("context"), &draft.context).FillWidth().MinWidth(0).
-				Label(tr(c, "Context window")).OnChange(a.cancelModelMetadataLookup)
+				Label(tr("Context window")).OnChange(a.cancelModelMetadataLookup)
 		})
-		a.modelMetadataField(c, "Maximum output Token", func() {
+		a.modelMetadataField("Maximum output Token", func() {
 			designsystem.TextInput(c.Key("output"), &draft.output).FillWidth().MinWidth(0).
-				Label(tr(c, "Maximum output Token")).OnChange(a.cancelModelMetadataLookup)
+				Label(tr("Maximum output Token")).OnChange(a.cancelModelMetadataLookup)
 		})
-		a.modelMetadataField(c, "Input types", func() {
-			ui.Row(c).FillWidth().Wrap().Gap(8).Children(func() {
+		a.modelMetadataField("Input types", func() {
+			ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8)).Children(func() {
 				for _, item := range []struct{ id, label string }{
 					{"text", "Text"}, {"image", "Image"}, {"audio", "Audio"}, {"video", "Video"}, {"pdf", "PDF"},
 				} {
 					checked := item.id == "text" || slices.Contains(draft.model.InputTypes, item.id)
-					designsystem.CheckboxOption(c.Key("model-input:"+item.id), &checked, tr(c, item.label)).
+					designsystem.CheckboxOption(c.Key("model-input:"+item.id), &checked, tr(item.label)).
 						Disabled(item.id == "text").OnClick(func() {
 						a.cancelModelMetadataLookup()
 						draft.model.InputTypes = modelMetadataSelection(draft.model.InputTypes, item.id, checked, []string{"text", "image", "audio", "video", "pdf"})
@@ -45,11 +48,11 @@ func (a *App) modelMetadataFields(c *ui.Context) {
 				}
 			})
 		})
-		a.modelMetadataField(c, "Reasoning levels", func() {
-			ui.Row(c).FillWidth().Wrap().Gap(8).Children(func() {
+		a.modelMetadataField("Reasoning levels", func() {
+			ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8)).Children(func() {
 				for _, level := range configurableReasoningLevels {
 					checked := slices.Contains(draft.model.ReasoningLevels, level)
-					designsystem.CheckboxOption(c.Key("model-reasoning:"+level), &checked, tr(c, model.ReasoningLabel(level))).
+					designsystem.CheckboxOption(c.Key("model-reasoning:"+level), &checked, tr(model.ReasoningLabel(level))).
 						Label(fmt.Sprintf(a.t("Model reasoning %s"), model.ReasoningLabel(level))).
 						OnClick(func() {
 							a.cancelModelMetadataLookup()
@@ -58,17 +61,20 @@ func (a *App) modelMetadataFields(c *ui.Context) {
 				}
 			})
 		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.state.ModelCatalog.State == contracts.CatalogLoading {
 			// The limits and modalities come from the remote catalog, so a
 			// refresh in flight may still change them.
-			ui.Text(c.Key("model-metadata-loading"), tr(c, "Loading model details…")).FillWidth().TextColor(a.palette.Muted)
+			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr("Loading model details…")).Key("model-metadata-loading").Style(style.Width(style.Fill), style.TextColor(a.palette.Muted))
 		}
 	})
 }
 
-func (a *App) modelMetadataField(c *ui.Context, label string, draw func()) {
-	ui.Column(c).FillWidth().Gap(8).Children(func() {
-		ui.Text(c, tr(c, label)).FontSize(design.TextSize(c, design.TextBase)).TextColor(a.palette.Muted)
+func (a *App) modelMetadataField(label string, draw func()) {
+	ui.Column().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
+		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(tr(label)).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(a.palette.Muted))
 		draw()
 	})
 }

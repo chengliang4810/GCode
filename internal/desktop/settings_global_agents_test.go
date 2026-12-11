@@ -24,9 +24,10 @@ func TestGlobalAgentSettingsWithRealCore(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		app.settingsView(c)
+		app.settingsView()
 	}, 900, 900)
 	click := func(label string) {
 		t.Helper()

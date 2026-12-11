@@ -281,9 +281,10 @@ func TestQuestionComposerSidePaneKeepsBothMessageDrafts(t *testing.T) {
 	side := app.sideComposer(session.ID)
 	side.Draft = "Keep the side message draft"
 	side.modelID = app.modelID
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		app.sideComposerView(c, session, side)
+		app.sideComposerView(session, side)
 	}, 600, 800)
 	if _, ok := tt.Find("Question panel"); !ok {
 		t.Fatal("side question did not replace its message composer")

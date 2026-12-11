@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"gcode/internal/contracts"
@@ -147,7 +148,7 @@ func (a *app) openTranscriptAttachment(item contracts.Attachment) {
 	go read()
 }
 
-func (a *app) hostFileSheet(c *ui.Context, k tokens) {
+func (a *app) hostFileSheet(k tokens) {
 	p := a.hostFile
 	if p == nil {
 		return
@@ -158,33 +159,37 @@ func (a *app) hostFileSheet(c *ui.Context, k tokens) {
 		return
 	}
 	name := path.Base(strings.ReplaceAll(p.file, "\\", "/"))
-	phoneBottomSheet(c.Key("host-file"), k, &p.open, name, func() {
-		phoneBar(c, k, barOptions{Title: name, Trailing: func() {
-			barEntry(c.Key("host-file-done"), k, barEntryOptions{Label: a.t("Done"), OnClick: func() { p.open = false }})
+	// TODO(mygo 1.0): phoneBottomSheet no longer takes a context: give the key to the element it makes with .Key
+	phoneBottomSheet(k, &p.open, name, func() {
+		phoneBar(k, barOptions{Title: name, Trailing: func() {
+			// TODO(mygo 1.0): barEntry no longer takes a context: give the key to the element it makes with .Key
+			barEntry(k, barEntryOptions{Label: a.t("Done"), OnClick: func() { p.open = false }})
 		}})
 		if !p.loading && (p.request.ProjectID != "" || p.version.Body != nil) {
 			label := a.t("Download")
 			if p.downloading {
 				label = a.t("Downloading…")
 			}
-			cardRow(c.Key("save-host-file"), k, cardRowOptions{Label: label, Disabled: p.downloading, OnClick: func() {
+			// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
+			cardRow(k, cardRowOptions{Label: label, Disabled: p.downloading, OnClick: func() {
 				a.saveHostFile(p, name)
 			}})
 		}
 		if p.downloadError != "" {
-			filePathHeading(c, k, p.downloadError)
+			filePathHeading(k, p.downloadError)
 		}
+		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch {
 		case p.loading:
-			emptyState(c, k, emptyOptions{Heading: a.t("Loading file…")})
+			emptyState(k, emptyOptions{Heading: a.t("Loading file…")})
 		case p.problem != "":
-			emptyState(c, k, emptyOptions{Heading: p.problem})
+			emptyState(k, emptyOptions{Heading: p.problem})
 		default:
 			body := p.version.Body
 			if p.picture != nil {
-				ui.Image(c.Key("host-file-picture"), p.picture).FillWidth().Grow(1).MinHeight(0)
+				ui.Image(p.picture).Key("host-file-picture").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
 			} else if len(body) <= 128<<10 && utf8.Valid(body) && strings.HasPrefix(http.DetectContentType(body), "text/plain") {
-				ui.Scroll(c.Key("host-file-text")).Fill().Children(func() { replySourceText(c, k, string(body)) })
+				ui.ScrollView().Key("host-file-text").Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { replySourceText(k, string(body)) })
 			}
 		}
 	})

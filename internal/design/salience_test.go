@@ -4,7 +4,7 @@ import (
 	"math"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 )
 
 // Salience: a destructive action must not read as the accent that marks the
@@ -26,13 +26,13 @@ func TestDangerStaysVisiblyApartFromAccent(t *testing.T) {
 
 // colorDistance is CIE76 on the two colors' lab coordinates: how far apart
 // they look, where a difference of about 2 starts to show.
-func colorDistance(a, b ui.Color) float64 {
+func colorDistance(a, b style.Color) float64 {
 	l1, a1, b1 := lab(a)
 	l2, a2, b2 := lab(b)
 	return math.Sqrt((l1-l2)*(l1-l2) + (a1-a2)*(a1-a2) + (b1-b2)*(b1-b2))
 }
 
-func lab(c ui.Color) (float64, float64, float64) {
+func lab(c style.Color) (float64, float64, float64) {
 	linear := func(v uint8) float64 {
 		s := float64(v) / 255
 		if s <= 0.04045 {

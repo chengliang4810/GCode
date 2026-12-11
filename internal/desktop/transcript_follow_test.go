@@ -7,6 +7,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -73,12 +74,13 @@ func TestTranscriptStreamingKeepsHistoryAnchor(t *testing.T) {
 				reply.Streaming = true
 				a.state.Messages[a.sessionID] = history
 				a.state.Revision++
-				tt := ui.NewTester(func(c *ui.Context) {
+				tt := ui.NewTester(func() {
+					c := ui.Current()
 					c.SetTheme(a.palette.UI())
-					a.View(c)
+					a.View()
 				}, width, 720)
 				tt.Frame()
-				a.messages.ScrollTo(13*15, ui.Start)
+				a.messages.ScrollTo(13*15, s.Start)
 				tt.Frame()
 				first, _ := a.messages.Visible()
 				if a.messages.AtEnd() {

@@ -139,7 +139,7 @@ func TestRenderShapes(t *testing.T) {
 				// the interface's language (failure.go).
 				a.notice = a.describe(fail("Not connected to a host."))
 
-				tt := ui.NewTester(func(c *ui.Context) { a.view(c) }, shape.w, shape.h)
+				tt := ui.NewTester(func() { a.view() }, shape.w, shape.h)
 				tt.SetScale(3)
 				tt.SetDark(appearance.dark)
 				tt.Frame()
@@ -184,7 +184,8 @@ func TestRenderShapes(t *testing.T) {
 						// The middle of the conversation pane: the middle of
 						// the window when the list is not shown, and of the
 						// right-hand pane when it is.
-						tt.ClickAt(paneCentre(phoneTokens(ui.LightTheme()), shape.w), input.Y+input.H/2)
+						// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+						tt.ClickAt(paneCentre(phoneTokens(), shape.w), input.Y+input.H/2)
 						tt.Frame()
 						active, _ := tt.TextInputActive()
 						entry.ComposerOK = &active

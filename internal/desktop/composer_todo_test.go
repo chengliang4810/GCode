@@ -7,6 +7,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -126,13 +127,14 @@ func TestComposerAttachedGoalTodoGeometryAndInteraction(t *testing.T) {
 				}}}
 				a.state.Revision++
 				var todoBounds, goalBounds, inputBounds ui.Rect
-				tt := ui.NewTester(func(c *ui.Context) {
+				tt := ui.NewTester(func() {
+					c := ui.Current()
 					c.DisableAnimations()
 					a.palette = design.Palette("gcode", dark)
 					c.SetTheme(a.palette.UI())
-					ui.Column(c).Fill().Justify(ui.End).Children(func() {
-						a.composerAttachedPanels(c, session, "main")
-						ui.Column(c.Key("input-surface")).Label("Input surface").FillWidth().Height(56)
+					ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Justify(s.End)).Children(func() {
+						a.composerAttachedPanels(session, "main")
+						ui.Column().Key("input-surface").Label("Input surface").Style(s.Width(s.Fill), s.Height(56))
 					})
 				}, width, 600)
 				tt.Frame()
@@ -248,9 +250,9 @@ func TestAttachedPanelsStayInsideRealComposer(t *testing.T) {
 					a.state.Settings.Appearance.ThemeID = "gcode-dark"
 				}
 				var surface ui.Rect
-				tt := ui.NewTester(func(c *ui.Context) {
-					a.View(c)
-					surface = a.composerSurface.Bounds(c)
+				tt := ui.NewTester(func() {
+					a.View()
+					surface = a.composerSurface.Bounds()
 				}, width, 600)
 				tt.Advance(time.Second)
 				tt.Frame()

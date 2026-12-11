@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 )
@@ -22,14 +23,16 @@ func TestTranscriptCodeTabStopsPreserveSource(t *testing.T) {
 			line := "\t" + suffix
 			source := fmt.Sprintf("```%s\n%s\n```", test.language, line)
 			var expected float32
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				font := markdown.DefaultTheme(c.Theme())
 				font.CodeFont = "monospace"
 				options := &markdown.Options{Theme: font, CodeBlock: MarkdownCodeBlock}
-				ui.Column(c).Fill().Children(func() { markdown.View(c, source, options) })
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { markdown.View(source, options) })
+				// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
 				expected, _ = c.MeasureText(0, ui.Span{
-					Text: strings.Repeat(" ", test.spaces) + suffix,
-					Font: font.CodeFont, Size: font.FontSize * font.CodeSize,
+					Text:  strings.Repeat(" ", test.spaces) + suffix,
+					Style: s.Of(s.Font(font.CodeFont), s.FontSize(font.FontSize*font.CodeSize)),
 				})
 			}, 1400, 220)
 			code, ok := tt.Find(line)

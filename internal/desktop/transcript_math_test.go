@@ -13,6 +13,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
@@ -25,12 +26,15 @@ func mathMessageTester(t *testing.T, a *App, width int, dark bool) *ui.Tester {
 	a.palette = design.Palette("gcode", dark)
 	message := contracts.Message{ID: "math-message", Role: "assistant"}
 	block := contracts.Block{ID: "math-text", Kind: "text", Text: mathMessageSource}
-	return ui.NewTester(func(c *ui.Context) {
+	return ui.NewTester(func() {
+		c := ui.Current()
 		c.DisableAnimations()
 		c.SetTheme(a.palette.UI())
-		c.Root().Background(a.palette.Background).TextColor(a.palette.Text).Font("Geist")
-		a.prepareTranscriptMarkdown(c)
-		ui.Column(c).Fill().Padding(24).Gap(14).Children(func() { a.transcriptBlock(c, message, block) })
+		// TODO(mygo 1.0): .Background(a.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .TextColor(a.palette.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		c.Root().Style(s.Background(a.palette.Background), s.TextColor(a.palette.Text), s.Font("Geist"))
+		a.prepareTranscriptMarkdown()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Gap(14)).Children(func() { a.transcriptBlock(message, block) })
 	}, width, 420)
 }
 
@@ -96,9 +100,9 @@ func TestMathMarkdownPreservesNativeFallbackAndLinkedObjects(t *testing.T) {
 			if document.Block(index).Kind != parser.Paragraph {
 				continue
 			}
-			ui.NewTester(func(c *ui.Context) {
-				a.prepareTranscriptMarkdown(c)
-				if a.mathMarkdownBlock(c, document, index) {
+			ui.NewTester(func() {
+				a.prepareTranscriptMarkdown()
+				if a.mathMarkdownBlock(document, index) {
 					t.Fatalf("custom formula renderer consumed native-only content in %q", source)
 				}
 			}, 600, 180)
@@ -106,10 +110,11 @@ func TestMathMarkdownPreservesNativeFallbackAndLinkedObjects(t *testing.T) {
 		}
 	}
 	source := `[cost \(x^2\)](https://example.invalid)`
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.prepareTranscriptMarkdown(c)
-		c.Root().Font("Geist")
-		markdown.View(c, source, &a.md)
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		a.prepareTranscriptMarkdown()
+		c.Root().Style(s.Font("Geist"))
+		markdown.View(source, &a.md)
 	}, 600, 180)
 	if !tt.HasText("cost ") {
 		t.Fatalf("link prose disappeared: %v", tt.Texts())
@@ -118,12 +123,12 @@ func TestMathMarkdownPreservesNativeFallbackAndLinkedObjects(t *testing.T) {
 		t.Fatal("linked formula did not retain its inline object")
 	}
 	a.state.Settings.Appearance.RenderMath = false
-	ui.NewTester(func(c *ui.Context) {
-		a.prepareTranscriptMarkdown(c)
+	ui.NewTester(func() {
+		a.prepareTranscriptMarkdown()
 		if a.md.Math != nil || a.md.Block == nil || a.md.Code != nil || a.userMD.Math != nil {
 			t.Fatal("Render math off retained formulas or disabled other Markdown block renderers")
 		}
-		markdown.View(c, source, &a.md)
+		markdown.View(source, &a.md)
 	}, 600, 180)
 }
 
@@ -133,12 +138,14 @@ func TestMathDrawObjectsPreserveRichTextAndLinkedFormulas(t *testing.T) {
 	a.state.Settings.Appearance.RenderMath = true
 	a.state.Settings.Appearance.MathFont = "STIX Two"
 	source := "中文 **粗体 \\(x^2\\)**，链接 [公式 \\(y+1\\)](https://example.invalid)。\n下一行。"
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.DisableAnimations()
 		c.SetTheme(a.palette.UI())
-		c.Root().Background(a.palette.Background).Font("Geist")
-		a.prepareTranscriptMarkdown(c)
-		markdown.View(c, source, &a.md)
+		// TODO(mygo 1.0): .Background(a.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		c.Root().Style(s.Background(a.palette.Background), s.Font("Geist"))
+		a.prepareTranscriptMarkdown()
+		markdown.View(source, &a.md)
 	}, 720, 260)
 	for _, text := range []string{"中文", "粗体", "公式", "下一行"} {
 		if !tt.HasText(text) {
@@ -176,6 +183,7 @@ func TestMathViewCacheWorkerCompletesAndCancels(t *testing.T) {
 	defer cancel()
 	cache := newMathViewCache(ctx, true)
 	key := mathViewKey{source: `x^2`, family: "Fira Math"}
+	// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 	_ = cache.lookup(key, ui.Services{})
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
@@ -202,13 +210,13 @@ func TestMathOversizedNativeImageShowsSource(t *testing.T) {
 	a.state.Settings.Appearance.RenderMath = true
 	a.state.Settings.Appearance.MathFont = "Fira Math"
 	source := strings.Repeat("x", 1000)
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.prepareTranscriptMarkdown(c)
-		result := a.mathFormula(c, source)
+	tt := ui.NewTester(func() {
+		a.prepareTranscriptMarkdown()
+		result := a.mathFormula(source)
 		if result.svg != nil || result.err == nil {
 			t.Fatal("oversized formula retained an invisible SVG")
 		}
-		a.mathView(c, source)
+		a.mathView(source)
 	}, 600, 200)
 	if !tt.HasText(source) {
 		t.Fatal("oversized formula lost its source fallback")

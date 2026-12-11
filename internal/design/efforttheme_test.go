@@ -5,24 +5,24 @@ import (
 
 	"gcode/internal/contracts"
 
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 )
 
 func TestEffortThemesKeepTheirSourcePalette(t *testing.T) {
 	theme := Palette("gcode-dark", true)
 	cases := []struct {
 		theme  contracts.EffortTheme
-		colors [3]ui.Color
+		colors [3]s.Color
 		light  bool
 	}{
-		{contracts.EffortThemeAccent, [3]ui.Color{theme.AccentStrong, theme.Accent, theme.AccentStrong}, false},
-		{contracts.EffortThemePurple, [3]ui.Color{ui.Hex("#8050ed"), ui.Hex("#9b6df5"), ui.Hex("#7143da")}, false},
-		{contracts.EffortThemeTerracotta, [3]ui.Color{ui.Hex("#b95a3e"), ui.Hex("#d7805e"), ui.Hex("#ca6947")}, false},
-		{contracts.EffortThemeDeepBlue, [3]ui.Color{ui.Hex("#3152d9"), ui.Hex("#637dfa"), ui.Hex("#394bcb")}, false},
-		{contracts.EffortThemeSkyBlue, [3]ui.Color{ui.Hex("#006bd9"), ui.Hex("#168df0"), ui.Hex("#3aa4f2")}, false},
-		{contracts.EffortThemeAurora, [3]ui.Color{ui.Hex("#4285f4"), ui.Hex("#9b72cc"), ui.Hex("#d96670")}, false},
-		{contracts.EffortThemeSilver, [3]ui.Color{ui.Hex("#ffffff"), ui.Hex("#e8e8ef"), ui.Hex("#c9ccd8")}, true},
-		{contracts.EffortThemeGold, [3]ui.Color{ui.Hex("#c78c18"), ui.Hex("#f1bc45"), ui.Hex("#e3a324")}, false},
+		{contracts.EffortThemeAccent, [3]s.Color{theme.AccentStrong, theme.Accent, theme.AccentStrong}, false},
+		{contracts.EffortThemePurple, [3]s.Color{s.Hex("#8050ed"), s.Hex("#9b6df5"), s.Hex("#7143da")}, false},
+		{contracts.EffortThemeTerracotta, [3]s.Color{s.Hex("#b95a3e"), s.Hex("#d7805e"), s.Hex("#ca6947")}, false},
+		{contracts.EffortThemeDeepBlue, [3]s.Color{s.Hex("#3152d9"), s.Hex("#637dfa"), s.Hex("#394bcb")}, false},
+		{contracts.EffortThemeSkyBlue, [3]s.Color{s.Hex("#006bd9"), s.Hex("#168df0"), s.Hex("#3aa4f2")}, false},
+		{contracts.EffortThemeAurora, [3]s.Color{s.Hex("#4285f4"), s.Hex("#9b72cc"), s.Hex("#d96670")}, false},
+		{contracts.EffortThemeSilver, [3]s.Color{s.Hex("#ffffff"), s.Hex("#e8e8ef"), s.Hex("#c9ccd8")}, true},
+		{contracts.EffortThemeGold, [3]s.Color{s.Hex("#c78c18"), s.Hex("#f1bc45"), s.Hex("#e3a324")}, false},
 	}
 	for _, tc := range cases {
 		t.Run(string(tc.theme), func(t *testing.T) {
@@ -33,7 +33,7 @@ func TestEffortThemesKeepTheirSourcePalette(t *testing.T) {
 			if got.Light != tc.light {
 				t.Fatalf("light spark = %v, want %v", got.Light, tc.light)
 			}
-			if got.Spark() != map[bool]ui.Color{true: ui.Hex("#000000"), false: ui.Hex("#ffffff")}[tc.light] {
+			if got.Spark() != map[bool]s.Color{true: s.Hex("#000000"), false: s.Hex("#ffffff")}[tc.light] {
 				t.Fatal("spark does not contrast with the preset")
 			}
 		})
@@ -52,7 +52,7 @@ func TestEffortPaletteSamplesThreeStopsAndTracksTheAccent(t *testing.T) {
 
 	theme := Palette("gcode-dark", true)
 	recolored := theme
-	recolored.Accent, recolored.AccentStrong = ui.Hex("#ff0000"), ui.Hex("#ff0000")
+	recolored.Accent, recolored.AccentStrong = s.Hex("#ff0000"), s.Hex("#ff0000")
 	if EffortPaletteFor(contracts.EffortThemePurple, theme).Colors != EffortPaletteFor(contracts.EffortThemePurple, recolored).Colors {
 		t.Fatal("a fixed preset followed the theme accent")
 	}

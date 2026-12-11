@@ -42,9 +42,9 @@ func TestTranscriptActivityIndicatorAnimatesWithoutRelayout(t *testing.T) {
 				}}},
 			}
 			builds := 0
-			tt := ui.NewTesterWith(func(c *ui.Context) {
+			tt := ui.NewTesterWith(func() {
 				builds++
-				a.view(c)
+				a.view()
 			}, tc.width, 800, ui.TesterOptions{
 				Now: start, Dark: tc.dark, Preferences: ui.Preferences{ReduceMotion: tc.reduce},
 			})

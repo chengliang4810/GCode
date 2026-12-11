@@ -8,6 +8,7 @@ import (
 	"gcode/internal/assets"
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -24,6 +25,8 @@ type fileSearchState struct {
 	cancel     context.CancelFunc
 }
 
+// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
+// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 type fileExplorerControls struct {
 	input ui.Handle
 	tree  ui.Handle
@@ -198,7 +201,7 @@ func (s *State) rebuildSearchRows() {
 func (s *State) moveFileSearch(delta int, controls *fileExplorerControls) {
 	if len(s.search.rows) > 0 {
 		s.search.selected = max(0, min(len(s.search.rows)-1, s.search.selected+delta))
-		controls.list.ScrollTo(s.search.selected, ui.Center)
+		controls.list.ScrollTo(s.search.selected, style.Center)
 	}
 }
 func (s *State) activateFileSearch() {
@@ -213,9 +216,10 @@ func (s *State) activateFileSearch() {
 	}
 	s.openExplorerFile(file)
 }
-func (s *State) fileSearchResults(c *ui.Context, host string, controls *fileExplorerControls) {
+func (s *State) fileSearchResults(host string, controls *fileExplorerControls) {
 	p := s.palette()
 	q := &s.search
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(q.rows) == 0 {
 		label := "No files found."
 		if q.loading {
@@ -225,35 +229,45 @@ func (s *State) fileSearchResults(c *ui.Context, host string, controls *fileExpl
 		} else if q.result.Truncated {
 			label = "Search reached its limit; narrow the query."
 		}
-		ui.Text(c, tr(c, label)).Padding(20, 10).TextColor(p.Faint).FontSize(design.TextSize(c, design.TextBase))
+		// TODO(mygo 1.0): .TextColor(p.Faint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(tr(label)).Style(style.Padding(20, 10), style.TextColor(p.Faint), style.FontSize(design.TextSize(design.TextBase)))
 		return
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if q.result.Truncated {
-		ui.Text(c, tr(c, "Search reached its limit; narrow the query.")).Padding(5, 10).FontSize(design.TextSize(c, design.TextSmall)).TextColor(p.Muted)
+		// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(tr("Search reached its limit; narrow the query.")).Style(style.Padding(5, 10), style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(p.Muted))
 	}
 	controls.list.Key = func(i int) any { return q.rows[i].ID }
 	controls.list.Label = func(i int) string { return q.rows[i].Name }
-	ui.List(c, &controls.list, len(q.rows), func(i int) {
+	// TODO(mygo 1.0): ui.List takes the items and a key in 1.0, not a *ListState: ui.List(items, func(it T) K { … }, func(it T, r ui.ListRow) { … }); what ListState held are the list's methods (.Select, .SelectMany, .FollowEnd, .RowHeight…)
+	ui.List(&controls.list, len(q.rows), func(i int) {
 		file := q.rows[i]
 		depth := strings.Count(strings.Trim(file.Path, "/"), "/")
-		button := ui.ButtonBase(c).Label(file.Name).Height(27).FillWidth().Padding(0, 8, 0, 8+14*float32(depth)).Gap(4).AlignItems(ui.Center).Drag(FileDrag{ID: file.ID, ProjectID: file.ProjectID, Path: file.Path, Directory: file.Kind == "directory"}).OnClick(func() { q.selected = i; s.activateFileSearch() }).ContextMenu(func(menu *ui.Menu) { s.fileContext(c, file, menu, host) })
+		// TODO(mygo 1.0): .Padding(8 + 14*float32(depth)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		button := ui.ButtonBase().Label(file.Name).Style(style.Height(27), style.Width(style.Fill), style.Padding(0, 8, 0, 8+14*float32(depth)), style.Gap(4), style.Align(style.Center)).Drag(FileDrag{ID: file.ID, ProjectID: file.ProjectID, Path: file.Path, Directory: file.Kind == "directory"}).OnClick(func() { q.selected = i; s.activateFileSearch() }).ContextMenu(func(menu *ui.Menu) { s.fileContext(file, menu, host) })
+		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 		if i == q.selected {
+			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 			button.Background(sourceInk(p.Dark, .1))
 		} else if button.Hovered() {
+			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 			button.Background(sourceInk(p.Dark, .055))
 		}
 		button.Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if file.Kind == "directory" {
 				glyph := "alt-arrow-down"
 				if q.collapsed[file.ID] {
 					glyph = "alt-arrow-right"
 				}
-				ui.Icon(c, assets.Icon(glyph)).Size(14, 14)
+				ui.Icon(assets.Icon(glyph)).Style(style.Width(14), style.Height(14))
 			} else {
-				ui.Box(c).Size(14, 14)
+				ui.Box().Style(style.Width(14), style.Height(14))
 			}
-			ui.Image(c, sourceFileIcon(file, file.Kind == "directory" && !q.collapsed[file.ID], p.Dark)).Size(14, 14)
-			ui.Text(c, file.Name).SingleLine().MinWidth(0).FontSize(design.TextSize(c, design.TextBase)).TextColor(p.Muted)
+			ui.Image(sourceFileIcon(file, file.Kind == "directory" && !q.collapsed[file.ID], p.Dark)).Style(style.Width(14), style.Height(14))
+			// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(file.Name).Style(style.SingleLine(true), style.MinWidth(0), style.FontSize(design.TextSize(design.TextBase)), style.TextColor(p.Muted))
 		})
-	}).Label(tr(c, "Fuzzy workspace file results")).Grow(1).FillWidth()
+	}).Label(tr("Fuzzy workspace file results")).Style(style.Grow(1), style.Width(style.Fill))
 }

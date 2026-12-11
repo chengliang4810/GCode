@@ -103,9 +103,10 @@ func TestSettingsAboutWithoutUpdater(t *testing.T) {
 	if sections[len(sections)-1] != "About" {
 		t.Fatal("About must be last for the real runtime too")
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		app.settingsView(c)
+		app.settingsView()
 	}, 900, 600)
 	if tt.HasText("Check for updates…") {
 		t.Fatal("unavailable updater action is visible")

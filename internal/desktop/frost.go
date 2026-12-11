@@ -7,6 +7,7 @@ import (
 	"gcode/internal/design"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/glass"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -32,7 +33,9 @@ func (a *App) NativeVibrancy() mygo.Vibrancy {
 
 // frosted reports whether floating surfaces paint their backdrop blur: the
 // window shows a material and the theme asks for frost.
-func (a *App) frosted(c *ui.Context) bool {
+func (a *App) frosted() bool {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.Vibrancy() returns a ui.Reader[bool] in 1.0: read it with Get in a binding to follow it
 	return design.Frost(a.palette, a.state.Settings.Appearance.Surface, c.Vibrancy())
 }
 
@@ -44,32 +47,42 @@ func (a *App) frosted(c *ui.Context) bool {
 //
 // Without a window material there is nothing to blur: the surface keeps the
 // opaque fill and border the reference falls back to.
-func (a *App) frostedSurface(c *ui.Context, el ui.Element, radius float32, tint, border ui.Color) ui.Element {
-	if !a.frosted(c) {
+func (a *App) frostedSurface(el ui.Element, radius float32, tint, border style.Color) ui.Element {
+	if !a.frosted() {
+		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		return el.Background(tint).Border(1, border)
 	}
 	// The hairline keeps the border's layout inset but paints with the
 	// tint, above it, the way the reference's card draws its own edge.
-	el = el.Border(1, ui.Transparent).Material(glass.Blur{Radius: design.MenuBlur})
+	// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+	el = el.Border(1, style.Transparent).Material(glass.Blur{Radius: design.MenuBlur})
 	return el.Draw(func(p *ui.Painter, bounds ui.Rect) {
 		p.Fill(bounds, tint, radius)
-		p.Stroke(bounds, border, radius, 1)
+		p.Border(bounds, border, 1, radius)
 	})
 }
 
 // frostedComposer is the composer pill's frosted fill and hairline
 // (Theme::composer_surface_bg and composer_surface_border).
-func (a *App) frostedComposer(c *ui.Context, el ui.Element, radius float32) ui.Element {
+func (a *App) frostedComposer(el ui.Element, radius float32) ui.Element {
+	c := ui.Current()
 	surface := a.state.Settings.Appearance.Surface
-	return a.frostedSurface(c, el, radius,
+	// TODO(mygo 1.0): c.Vibrancy() returns a ui.Reader[bool] in 1.0: read it with Get in a binding to follow it
+	return a.frostedSurface(el, radius,
 		design.ComposerSurface(a.palette, surface, c.Vibrancy()),
 		design.ComposerBorder(a.palette, surface, c.Vibrancy()))
 }
 
 // Reference attached headers use the input glass tint with rounded top corners,
 // rather than adding a second independently blurred pill behind the composer.
-func (a *App) attachedComposerSurface(c *ui.Context, el ui.Element) ui.Element {
+func (a *App) attachedComposerSurface(el ui.Element) ui.Element {
+	c := ui.Current()
 	s := design.AttachedPanels()
+	// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+	// TODO(mygo 1.0): c.Vibrancy() returns a ui.Reader[bool] in 1.0: read it with Get in a binding to follow it
 	return el.Radius(s.Radius, s.Radius, 0, 0).
 		Background(design.ComposerSurface(a.palette, a.state.Settings.Appearance.Surface, c.Vibrancy())).
 		Border(1, design.ComposerBorder(a.palette, a.state.Settings.Appearance.Surface, c.Vibrancy()))
@@ -77,9 +90,11 @@ func (a *App) attachedComposerSurface(c *ui.Context, el ui.Element) ui.Element {
 
 // floatingSurface is a popover's or dialog's frosted card: the shared popover
 // tint over the backdrop blur, with the theme border.
-func (a *App) floatingSurface(c *ui.Context, el ui.Element, radius float32) ui.Element {
+func (a *App) floatingSurface(el ui.Element, radius float32) ui.Element {
+	c := ui.Current()
 	surface := a.state.Settings.Appearance.Surface
-	return a.frostedSurface(c, el, radius,
+	// TODO(mygo 1.0): c.Vibrancy() returns a ui.Reader[bool] in 1.0: read it with Get in a binding to follow it
+	return a.frostedSurface(el, radius,
 		design.FloatingSurface(a.palette, surface, c.Vibrancy()),
 		a.palette.Border)
 }

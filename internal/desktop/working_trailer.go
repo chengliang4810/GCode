@@ -13,6 +13,7 @@ import (
 	"gcode/internal/transcript"
 
 	"github.com/egoist/mygo/plugins/loading"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -35,11 +36,12 @@ const (
 // phaseText localizes an activity caption. A nil context keeps the source text
 // for the callers that read the state without a frame (the trailer always has
 // one).
-func phaseText(c *ui.Context, key string) string {
+func phaseText(key string) string {
+	c := ui.Current()
 	if c == nil {
 		return key
 	}
-	return tr(c, key)
+	return tr(key)
 }
 
 // latestRun is the session's most recent run, whose turn the trailer describes.
@@ -73,7 +75,7 @@ func (a *App) sessionRunInFlight(sessionID string) bool {
 }
 
 // phaseLabel names the step the session's latest run is on.
-func (a *App) phaseLabel(c *ui.Context, session contracts.Session) string {
+func (a *App) phaseLabel(session contracts.Session) string {
 	run, _ := a.latestRun(session.ID)
 	root := session.CWD
 	if root == "" {
@@ -85,23 +87,24 @@ func (a *App) phaseLabel(c *ui.Context, session contracts.Session) string {
 		}
 	}
 	return transcript.PhaseCaption(run, a.state.Messages[session.ID], root, func(key string) string {
-		return phaseText(c, key)
+		return phaseText(key)
 	})
 }
 
-func toolPhaseLabel(c *ui.Context, tool *contracts.ToolCall, turn []contracts.Block, root string) string {
+func toolPhaseLabel(tool *contracts.ToolCall, turn []contracts.Block, root string) string {
 	return transcript.ToolPhaseCaption(tool, turn, root, func(key string) string {
-		return phaseText(c, key)
+		return phaseText(key)
 	})
 }
 
 // workingState reports the session's activity for callers without a frame, in
 // the source language, so the trailer is their only localized reader.
 func (a *App) workingState(sessionID string) (word, elapsed string, visible bool) {
-	return a.workingStateFor(nil, sessionID)
+	// TODO(mygo 1.0): workingStateFor reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+	return a.workingStateFor(sessionID)
 }
 
-func (a *App) workingStateFor(c *ui.Context, sessionID string) (word, elapsed string, visible bool) {
+func (a *App) workingStateFor(sessionID string) (word, elapsed string, visible bool) {
 	if pending, ok := a.pendingSends[sessionID]; ok && !pending.Queued {
 		return "", "", false
 	}
@@ -118,7 +121,7 @@ func (a *App) workingStateFor(c *ui.Context, sessionID string) (word, elapsed st
 	if session.Status != contracts.Working {
 		return "", "", false
 	}
-	word = a.phaseLabel(c, session)
+	word = a.phaseLabel(session)
 	run, ok := a.latestRun(sessionID)
 	if !(ok && run.Status == runStatusRunning && run.Compacting) && !strings.HasSuffix(word, "…") {
 		word += "…"
@@ -133,8 +136,8 @@ func (a *App) workingStateFor(c *ui.Context, sessionID string) (word, elapsed st
 
 // activityStatusLabel 是活动状态行的读屏名字：会话标题告诉用户这是哪一段
 // 对话，会话编号不能。没有标题时只报状态，不念编号。
-func (a *App) activityStatusLabel(c *ui.Context, sessionID string) string {
-	label := tr(c, "Activity status")
+func (a *App) activityStatusLabel(sessionID string) string {
+	label := tr("Activity status")
 	for _, session := range a.state.Sessions {
 		if session.ID == sessionID && session.Title != "" {
 			return label + ": " + session.Title
@@ -149,11 +152,11 @@ type workingDisplay struct {
 }
 
 // Both the initial trailer and the active tool group read the same status.
-func (a *App) workingDisplayFor(c *ui.Context, sessionID string) (workingDisplay, bool) {
+func (a *App) workingDisplayFor(sessionID string) (workingDisplay, bool) {
 	if sessionID == "" {
 		return workingDisplay{}, false
 	}
-	word, elapsed, visible := a.workingStateFor(c, sessionID)
+	word, elapsed, visible := a.workingStateFor(sessionID)
 	if !visible {
 		return workingDisplay{}, false
 	}
@@ -168,9 +171,9 @@ func (a *App) workingDisplayFor(c *ui.Context, sessionID string) (workingDisplay
 		if !waiting && retry.Attempt < 3 {
 			continue
 		}
-		caption := fmt.Sprintf(tr(c, "Reconnecting... %d/%d"), retry.Attempt, retry.MaxRetries)
+		caption := fmt.Sprintf(tr("Reconnecting... %d/%d"), retry.Attempt, retry.MaxRetries)
 		if waiting {
-			caption = tr(c, "Waiting for network")
+			caption = tr("Waiting for network")
 		}
 		var tooltip string
 		if retry.HTTPStatus > 0 {
@@ -178,58 +181,62 @@ func (a *App) workingDisplayFor(c *ui.Context, sessionID string) (workingDisplay
 		}
 		return workingDisplay{caption: caption, tooltip: tooltip, retry: true}, true
 	}
-	caption := tr(c, word)
+	caption := tr(word)
 	if strings.HasSuffix(word, "…") {
-		caption = tr(c, strings.TrimSuffix(word, "…")) + "…"
+		caption = tr(strings.TrimSuffix(word, "…")) + "…"
 	}
 	return workingDisplay{caption: caption, elapsed: elapsed}, true
 }
 
-func (a *App) workingTrailer(c *ui.Context, sessionID string) {
-	status, visible := a.workingDisplayFor(c, sessionID)
+func (a *App) workingTrailer(sessionID string) {
+	status, visible := a.workingDisplayFor(sessionID)
 	if !visible {
 		return
 	}
-	ui.Row(c).Label(a.activityStatusLabel(c, sessionID)).FillWidth().Padding(8, 0, 0, 0).Gap(8).AlignItems(ui.Center).Children(func() {
-		a.workingDisplayContent(c, sessionID, status, false)
+	ui.Row().Label(a.activityStatusLabel(sessionID)).Style(s.Width(s.Fill), s.Padding(8, 0, 0, 0), s.Gap(8), s.Align(s.Center)).Children(func() {
+		a.workingDisplayContent(sessionID, status, false)
 	})
 }
 
-func (a *App) workingDisplayContent(c *ui.Context, sessionID string, status workingDisplay, grouped bool) {
+func (a *App) workingDisplayContent(sessionID string, status workingDisplay, grouped bool) {
+	c := ui.Current()
 	if status.retry {
-		label := ui.Text(c.Key("model-retry:"+sessionID), status.caption).
-			FontSize(design.TextSize(c, design.TextBase)).FontWeight(500).TextColor(a.palette.Muted).
-			SingleLine().MinWidth(0).Shrink(1)
+		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		label := ui.Text(status.caption).Key("model-retry:"+sessionID).
+			Style(s.FontSize(design.TextSize(design.TextBase)), s.FontWeight(500), s.TextColor(a.palette.Muted), s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
 		if status.tooltip != "" {
 			label.Tooltip(status.tooltip)
 		} else {
+			// TODO(mygo 1.0): ui.TooltipWhenTruncated is not in 1.0: see docs/ui/migration.md
 			ui.TooltipWhenTruncated(label, label, status.caption)
 		}
-		a.workingCaptionShimmer(c, label, a.palette.Text)
+		a.workingCaptionShimmer(label, a.palette.Text)
 		return
 	}
-	a.activityIndicator(c, a.state.Settings.Appearance.ActivityIndicator, tr(c, "Working"), a.palette.Muted)
-	text := ui.Row(c.Key("activity-text:" + sessionID)).AlignItems(ui.Center).Gap(8).MinWidth(0).Shrink(1)
+	a.activityIndicator(a.state.Settings.Appearance.ActivityIndicator, tr("Working"), a.palette.Muted)
+	text := ui.Row().Key("activity-text:"+sessionID).Style(s.Align(s.Center), s.Gap(8), s.MinWidth(0), s.Shrink(1))
 	text.Children(func() {
-		ui.Text(c.Key("activity-caption:"+sessionID), status.caption).FontSize(design.TextSize(c, design.TextBase)).
-			TextColor(a.palette.Muted).SingleLine().MinWidth(0).Shrink(1)
+		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(status.caption).Key("activity-caption:"+sessionID).Style(s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Muted), s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
 		if status.elapsed != "" {
-			ui.Text(c.Key("activity-elapsed:"+sessionID), status.elapsed).FontSize(design.TextSize(c, design.TextSmall)).
-				TextColor(a.palette.Muted).Margin(1, 0, 0, 0).FontFeatures("tnum").SingleLine().Shrink(0)
+			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(status.elapsed).Key("activity-elapsed:"+sessionID).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted), s.Margin(1, 0, 0, 0), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true))
 		}
 	})
 	if grouped {
-		a.workingCaptionShimmer(c, text, a.palette.Text)
+		a.workingCaptionShimmer(text, a.palette.Text)
 	}
 	// Elapsed time is meaningful state even when animation is disabled.
+	// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
 	c.After(time.Second)
 }
 
-func (a *App) workingCaptionShimmer(c *ui.Context, label ui.Element, peak ui.Color) {
-	if a.reduceMotion(c) || c.Instant() {
+func (a *App) workingCaptionShimmer(label ui.Element, peak s.Color) {
+	c := ui.Current()
+	if a.reduceMotion() || c.Instant() {
 		return
 	}
-	designsystem.ActivityShimmer(c, label, peak)
+	designsystem.ActivityShimmer(label, peak)
 }
 
 // activityGlyphSize is the square slot of the indicator in front of a working
@@ -264,12 +271,13 @@ func activitySpinner(name string) loading.Spinner {
 
 // activityIndicator centers each animation in the same slot, including
 // indicators wider than they are tall.
-func (a *App) activityIndicator(c *ui.Context, name, label string, color ui.Color) ui.Element {
-	slot := ui.Box(c).Size(activityGlyphSize, activityGlyphSize).Shrink(0).Center()
+func (a *App) activityIndicator(name, label string, color s.Color) ui.Element {
+	c := ui.Current()
+	slot := ui.Box().Style(s.Width(activityGlyphSize), s.Height(activityGlyphSize), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center))
 	slot.Children(func() {
 		spinner := activitySpinner(name)
-		element := spinner.New(c, loading.Options{
-			Size: activityGlyphSize, Color: color, Paused: a.reduceMotion(c) || c.Instant(),
+		element := spinner.New(loading.Options{
+			Size: activityGlyphSize, Color: color, Paused: a.reduceMotion() || c.Instant(),
 		})
 		if label == "" {
 			element.AccessHidden(true)

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -16,8 +17,8 @@ func TestTerminalDisplaysStorageFailure(t *testing.T) {
 	s, _, _ := testWorkspace(t)
 	message := "The latest terminal output could not be saved."
 	s.terminals["history"] = &terminalView{meta: contracts.Terminal{ID: "history", StorageError: message}}
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() { s.terminalView(c, "history") })
+	tt := ui.NewTester(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.terminalView("history") })
 	}, 640, 400)
 	if !tt.HasText(message) {
 		t.Fatal("terminal storage failure was hidden")

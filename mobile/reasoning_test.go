@@ -28,7 +28,7 @@ func reasoningTestCatalog() []contracts.Model {
 	}
 }
 
-func clickComposerChoice(t *testing.T, tt *ui.Tester, role ui.Role, label string, checked bool) {
+func clickComposerChoice(t *testing.T, tt *ui.Tester, role ui.AccessRole, label string, checked bool) {
 	t.Helper()
 	node, ok := tt.AccessByRole(role, label)
 	if !ok || node.Disabled || node.Checked != checked || node.Bounds.W <= 0 || node.Bounds.H <= 0 {

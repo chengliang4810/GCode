@@ -15,9 +15,10 @@ func TestSkillImportPreviewFailureDisablesImportUntilRetry(t *testing.T) {
 	app.importSkill()
 	directory := t.TempDir()
 	app.capabilityUI.skillImport = directory
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		app.skillSettings(c)
+		app.skillSettings()
 	}, 900, 600)
 	app.previewSkillDirectory()
 	tt.Frame()
@@ -53,11 +54,12 @@ func captureSkillPreviewEvidence(t *testing.T, app *App) {
 	if err := os.MkdirAll(directory, 0755); err != nil {
 		t.Fatal(err)
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme := app.palette.UI()
 		theme.FontSize = 20
 		c.SetTheme(theme)
-		app.skillSettings(c)
+		app.skillSettings()
 	}, 900, 600)
 	imageFile, err := os.Create(filepath.Join(directory, "skill-import-preview-error-fixed-current-900x600-font20.png"))
 	if err != nil {

@@ -26,7 +26,8 @@ const MinTextSize float32 = 12
 // The level keeps its pixel distance from the 14 px default and never drops
 // below MinTextSize, so a small interface font makes the lower levels share
 // the floor instead of shrinking past it.
-func TextSize(c *ui.Context, size float32) float32 {
+func TextSize(size float32) float32 {
+	c := ui.Current()
 	return textSize(c.Theme().FontSize, size)
 }
 

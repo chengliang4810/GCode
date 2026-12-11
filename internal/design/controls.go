@@ -3,6 +3,7 @@ package design
 import (
 	"sync"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -226,13 +227,13 @@ func Sidebar() SidebarTokens {
 // theme's own fainter tone for a status, so a faint surface comes from the
 // palette instead of an alpha overlay on an arbitrary one.
 type SemanticTones struct {
-	Danger, Warning, Success                ui.Color
-	DangerMuted, WarningMuted, SuccessMuted ui.Color
+	Danger, Warning, Success                s.Color
+	DangerMuted, WarningMuted, SuccessMuted s.Color
 }
 
 // semanticToneKey identifies the catalog variant a theme came from.
 type semanticToneKey struct {
-	danger, warning, success ui.Color
+	danger, warning, success s.Color
 }
 
 // semanticToneIndex maps a theme's semantic colors to the catalog's muted

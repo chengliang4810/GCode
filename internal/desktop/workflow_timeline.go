@@ -8,6 +8,7 @@ import (
 	"gcode/internal/design"
 	"gcode/internal/designsystem"
 	"gcode/internal/workflow"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -16,7 +17,7 @@ import (
 // the roster of instances that ran in it. The line scrolls sideways when the
 // run has more stations than the card is wide; the scrollbar is the shared
 // thin one, not the native bar.
-func (a *App) workflowRunTimeline(c *ui.Context, view workflow.RunView, timeline workflow.Timeline, expanded bool) {
+func (a *App) workflowRunTimeline(view workflow.RunView, timeline workflow.Timeline, expanded bool) {
 	railHeight := workflow.TrackRowHeight
 	arcHeight := workflow.ArcBase + workflow.ArcGap*float32(maxArcLane(timeline))
 	width := workflow.TrackWidth(len(timeline.Stations))
@@ -24,36 +25,38 @@ func (a *App) workflowRunTimeline(c *ui.Context, view workflow.RunView, timeline
 		width += workflow.TailStubWidth
 	}
 	state, position := a.workflowTimelineScroll(view.RunID)
-	viewport := state.Bounds(c).W
+	viewport := state.Bounds().W
 	// 滚到视口外的站折到那一侧的边檐上：同一枚小灯、点一下把它带回来。
 	fold := a.workflowTimelineFold(timeline, state, viewport)
-	ui.Column(c.Key("workflow-timeline:" + view.RunID)).FillWidth().Gap(0).Children(func() {
+	ui.Column().Key("workflow-timeline:"+view.RunID).Style(s.Width(s.Fill), s.Gap(0)).Children(func() {
 		if fold.Folded() {
-			a.workflowTimelineLedge(c, view, timeline, fold, state, viewport)
+			a.workflowTimelineLedge(view, timeline, fold, state, viewport)
 		}
-		ui.ScrollHorizontal(c.Key("workflow-timeline-scroll:" + view.RunID)).TrackScroll(state).
-			Scrollbars(false).FillWidth().MinWidth(0).Children(func() {
-			ui.Column(c).Width(width).Shrink(0).Gap(0).Children(func() {
+		ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Width(s.Fill), s.MinWidth(0)).Key("workflow-timeline-scroll:" + view.RunID).TrackScroll(state).
+			Scrollbars(false).Children(func() {
+			// TODO(mygo 1.0): .Width(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Column().Style(s.Width(width), s.NoShrink(true), s.Gap(0)).Children(func() {
 				// 轨道行只画轨道、灯和弧，不装内容：名字与名册落在它下面的站台行，
 				// 两张面因此始终对齐，也不会压到卡上的其他部分。
-				ui.Box(c.Key("workflow-timeline-rail:" + view.RunID)).FillWidth().Height(arcHeight + railHeight).
+				// TODO(mygo 1.0): .Height(arcHeight + railHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Box().Key("workflow-timeline-rail:"+view.RunID).Style(s.Width(s.Fill), s.Height(arcHeight+railHeight)).
 					Draw(func(painter *ui.Painter, bounds ui.Rect) {
 						a.workflowTimelineRails(painter, bounds, timeline, railHeight, arcHeight)
 					})
-				ui.Row(c.Key("workflow-timeline-platform:" + view.RunID)).FillWidth().Gap(workflow.StationGap).
-					AlignItems(ui.Start).Children(func() {
+				ui.Row().Key("workflow-timeline-platform:"+view.RunID).Style(s.Width(s.Fill), s.Gap(workflow.StationGap), s.Align(s.Start)).Children(func() {
 					for i, station := range timeline.Stations {
-						a.workflowTimelineStation(c, view, station, expanded, i == len(timeline.Stations)-1 && timeline.TailStub != "")
+						a.workflowTimelineStation(view, station, expanded, i == len(timeline.Stations)-1 && timeline.TailStub != "")
 					}
 				})
 			})
 		})
 		if state.MaxX > 1 {
-			a.workflowTimelineScrollbar(c, view, state, position, viewport)
+			a.workflowTimelineScrollbar(view, state, position, viewport)
 		}
 	})
 }
 
+// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 // workflowTimelineFold reports which stations have scrolled out of the stage
 // line's viewport. Without a measured viewport nothing folds.
 func (a *App) workflowTimelineFold(timeline workflow.Timeline, state *ui.ScrollState, viewport float32) workflow.TimelineFold {
@@ -73,32 +76,32 @@ func (a *App) workflowTimelineFold(timeline workflow.Timeline, state *ui.ScrollS
 	return fold
 }
 
+// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 // workflowTimelineLedge draws the folded stations of both sides: up to three
 // lamps each, then a count, and choosing one scrolls that station back into
 // view. It is the stage line's own band, so it never covers the rail.
-func (a *App) workflowTimelineLedge(c *ui.Context, view workflow.RunView, timeline workflow.Timeline, fold workflow.TimelineFold, state *ui.ScrollState, viewport float32) {
-	ui.Row(c.Key("workflow-timeline-ledge:" + view.RunID)).FillWidth().Height(workflow.LedgePitch).
-		AlignItems(ui.Center).Children(func() {
-		a.workflowTimelineLedgeSide(c, view, timeline, fold.Left, workflow.LedgeLeft, state, viewport)
-		ui.Spacer(c).Grow(1)
-		a.workflowTimelineLedgeSide(c, view, timeline, fold.Right, workflow.LedgeRight, state, viewport)
+func (a *App) workflowTimelineLedge(view workflow.RunView, timeline workflow.Timeline, fold workflow.TimelineFold, state *ui.ScrollState, viewport float32) {
+	ui.Row().Key("workflow-timeline-ledge:"+view.RunID).Style(s.Width(s.Fill), s.Height(workflow.LedgePitch), s.Align(s.Center)).Children(func() {
+		a.workflowTimelineLedgeSide(view, timeline, fold.Left, workflow.LedgeLeft, state, viewport)
+		ui.Spacer().Style(s.Grow(1))
+		a.workflowTimelineLedgeSide(view, timeline, fold.Right, workflow.LedgeRight, state, viewport)
 	})
 }
 
+// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 // workflowTimelineLedgeSide draws one side's lamps and its count.
-func (a *App) workflowTimelineLedgeSide(c *ui.Context, view workflow.RunView, timeline workflow.Timeline, indexes []int, side string, state *ui.ScrollState, viewport float32) {
+func (a *App) workflowTimelineLedgeSide(view workflow.RunView, timeline workflow.Timeline, indexes []int, side string, state *ui.ScrollState, viewport float32) {
 	shown, more := workflow.LedgeLamps(indexes, side)
 	if len(shown) == 0 && more == 0 {
 		return
 	}
-	ui.Row(c.Key("workflow-timeline-ledge-" + side + ":" + view.RunID)).
-		Height(workflow.LedgePitch).AlignItems(ui.Center).Children(func() {
+	ui.Row().Key("workflow-timeline-ledge-"+side+":"+view.RunID).
+		Style(s.Height(workflow.LedgePitch), s.Align(s.Center)).Children(func() {
 		for _, index := range shown {
 			station := timeline.Stations[index]
-			ui.ButtonBase(c.Key("workflow-timeline-ledge-lamp:"+view.RunID+":"+itoa(index))).
-				Size(workflow.LedgePitch, workflow.LedgePitch).Shrink(0).Padding(0).Radius(workflow.LedgePitch / 2).
-				Justify(ui.Center).AlignItems(ui.Center).
-				Label(tr(c, "Scroll to") + " " + station.Name).
+			ui.ButtonBase().Key("workflow-timeline-ledge-lamp:"+view.RunID+":"+itoa(index)).
+				Style(s.Width(workflow.LedgePitch), s.Height(workflow.LedgePitch), s.NoShrink(true), s.Padding(0), s.Radius(workflow.LedgePitch/2), s.Justify(s.Center), s.Align(s.Center)).
+				Label(tr("Scroll to") + " " + station.Name).
 				Tooltip(station.Name).OnClick(func() {
 				// 把那一站带回视口：灯心落在视口靠这一侧的边距上。
 				target := workflow.StationCenterX(station.Index) - workflow.LedgeFade
@@ -107,20 +110,20 @@ func (a *App) workflowTimelineLedgeSide(c *ui.Context, view workflow.RunView, ti
 				}
 				state.ScrollTo(max(0, target), 0, ui.Smooth)
 			}).Children(func() {
-				ui.Box(c).Size(workflow.LedgeLamp, workflow.LedgeLamp).Radius(workflow.LedgeLamp / 2).
-					Background(a.workflowTimelineLedgeColor(station))
+				// TODO(mygo 1.0): .Background(a.workflowTimelineLedgeColor(station)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Box().Style(s.Width(workflow.LedgeLamp), s.Height(workflow.LedgeLamp), s.Radius(workflow.LedgeLamp/2), s.Background(a.workflowTimelineLedgeColor(station)))
 			})
 		}
 		if more > 0 {
-			ui.Text(c, fmt.Sprintf("+%d", more)).FontSize(design.TextSize(c, design.TextSmall)).
-				TextColor(a.palette.Muted).FontFeatures("tnum").SingleLine()
+			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Textf("+%d", more).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted), s.FontFeatures("tnum"), s.SingleLine(true))
 		}
 	})
 }
 
 // workflowTimelineLedgeColor is a folded station's lamp color: the same one it
 // wears on the rail, so the ledge is not a second legend.
-func (a *App) workflowTimelineLedgeColor(station workflow.TimelineStation) ui.Color {
+func (a *App) workflowTimelineLedgeColor(station workflow.TimelineStation) s.Color {
 	if station.Kind == workflow.StationKindHole && station.Status != contracts.WorkflowHoleFilled {
 		return a.palette.Readable(a.palette.Warning)
 	}
@@ -133,6 +136,7 @@ func (a *App) workflowTimelineLedgeColor(station workflow.TimelineStation) ui.Co
 // itoa keeps the lamp key stable without pulling strconv into this file.
 func itoa(value int) string { return fmt.Sprintf("%d", value) }
 
+// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 // workflowTimelineScroll returns the scroll state of one run card's stage
 // line, creating it on first use.
 func (a *App) workflowTimelineScroll(runID string) (*ui.ScrollState, *float64) {
@@ -153,17 +157,20 @@ func (a *App) workflowTimelineScroll(runID string) (*ui.ScrollState, *float64) {
 	return state, position
 }
 
+// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 // workflowTimelineScrollbar draws the shared thin scrollbar under a stage
 // line that does not fit, so a long run stays reachable by drag and by the
 // keyboard.
-func (a *App) workflowTimelineScrollbar(c *ui.Context, view workflow.RunView, state *ui.ScrollState, position *float64, viewport float32) {
+func (a *App) workflowTimelineScrollbar(view workflow.RunView, state *ui.ScrollState, position *float64, viewport float32) {
+	c := ui.Current()
 	state.X = clampTableScroll(state.X, state.MaxX)
 	if viewport <= 0 {
 		return
 	}
 	*position = float64(state.X)
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	designsystem.HorizontalScrollbar(c.Key("workflow-timeline-scrollbar:"+view.RunID), position, state.MaxX, viewport).
-		FillWidth().MinWidth(0).Label(tr(c, "Scroll the workflow stages")).OnChange(func() {
+		FillWidth().MinWidth(0).Label(tr("Scroll the workflow stages")).OnChange(func() {
 		state.X = float32(*position)
 	})
 }
@@ -268,7 +275,7 @@ func (a *App) workflowTimelineArc(painter *ui.Painter, bounds ui.Rect, timeline 
 }
 
 // workflowPhaseLampColor is the color of one station's lamp.
-func (a *App) workflowPhaseLampColor(status string) ui.Color {
+func (a *App) workflowPhaseLampColor(status string) s.Color {
 	switch status {
 	case contracts.WorkflowPhaseRunning:
 		return a.palette.Readable(a.palette.Warning)
@@ -284,16 +291,16 @@ func (a *App) workflowPhaseLampColor(status string) ui.Color {
 // workflowTimelineStation draws one station: its lamp, its name, and the
 // roster of instances that ran in it. The last station of a run with a tail
 // hole is wider: the fading stub needs the room.
-func (a *App) workflowTimelineStation(c *ui.Context, view workflow.RunView, station workflow.TimelineStation, expanded bool, tail bool) {
+func (a *App) workflowTimelineStation(view workflow.RunView, station workflow.TimelineStation, expanded bool, tail bool) {
 	width := workflow.StationWidth
 	if tail {
 		width += workflow.TailStubWidth
 	}
-	ui.Column(c.Key("workflow-station:" + view.RunID + ":" + workflowStationKey(station))).Width(width).Shrink(0).Gap(workflow.PillGap).Children(func() {
-		ui.Row(c).Height(workflow.PlatformRowHeight).Gap(6).AlignItems(ui.Center).Children(func() {
+	ui.Column().Key("workflow-station:"+view.RunID+":"+workflowStationKey(station)).Style(s.Width(width), s.NoShrink(true), s.Gap(workflow.PillGap)).Children(func() {
+		ui.Row().Style(s.Height(workflow.PlatformRowHeight), s.Gap(6), s.Align(s.Center)).Children(func() {
 			// 名字先让位，留白的提示词保持完整：被截断的是名字，不是状态。
-			ui.Text(c, workflowStationLabel(c, station)).Grow(1).MinWidth(0).FontSize(design.TextSize(c, design.TextSmall)).SingleLine()
-			a.workflowStationHoleMeta(c, station)
+			ui.Text(workflowStationLabel(station)).Style(s.Grow(1), s.MinWidth(0), s.FontSize(design.TextSize(design.TextSmall)), s.SingleLine(true))
+			a.workflowStationHoleMeta(station)
 		})
 		if station.Kind == workflow.StationKindHole {
 			return
@@ -302,27 +309,29 @@ func (a *App) workflowTimelineStation(c *ui.Context, view workflow.RunView, stat
 			return
 		}
 		for _, entry := range station.Roster.Entries {
-			a.workflowAgentPill(c, view, station, entry)
+			a.workflowAgentPill(view, station, entry)
 		}
 		if station.Roster.Overflow > 0 {
-			ui.Text(c, tr(c, "and %d more", station.Roster.Overflow)).
-				FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).SingleLine()
+			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr("and %d more", station.Roster.Overflow)).
+				Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted), s.SingleLine(true))
 		}
 	})
 }
 
 // workflowStationHoleMeta draws what a hole says next to its name: the
 // waiting word while it waits, the pen mark once it is filled.
-func (a *App) workflowStationHoleMeta(c *ui.Context, station workflow.TimelineStation) {
+func (a *App) workflowStationHoleMeta(station workflow.TimelineStation) {
 	if station.Kind != workflow.StationKindHole {
 		return
 	}
 	if station.Status == contracts.WorkflowHoleFilled {
-		icon(c, "pen", design.Controls().IconSize)
+		icon("pen", design.Controls().IconSize)
 		return
 	}
-	ui.Text(c, tr(c, "Waiting for fill")).
-		FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Readable(a.palette.Warning)).SingleLine()
+	// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Warning)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Text(tr("Waiting for fill")).
+		Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Readable(a.palette.Warning)), s.SingleLine(true))
 }
 
 // workflowStationKey is the stable identity of one station: a phase station
@@ -338,26 +347,28 @@ func workflowStationKey(station workflow.TimelineStation) string {
 // opens that instance's transcript; a pill without one says so. Its tooltip
 // carries the model the instance actually runs on: two unnamed instances are
 // told apart by that, not by an invented role.
-func (a *App) workflowAgentPill(c *ui.Context, view workflow.RunView, station workflow.TimelineStation, entry workflow.RosterEntry) {
+func (a *App) workflowAgentPill(view workflow.RunView, station workflow.TimelineStation, entry workflow.RosterEntry) {
 	actor := workflowActorOf(view, station.PhaseID, entry.ActorID)
-	label := workflowActorLabel(c, entry.Order, entry.Name)
+	label := workflowActorLabel(entry.Order, entry.Name)
 	model := entry.ModelID
 	if model == "" {
 		model = view.ModelID
 	}
-	pill := ui.ButtonBase(c.Key("workflow-pill:"+view.RunID+":"+entry.ActorID)).
-		Height(workflow.PillHeight).Padding(0, 10).Radius(999).Gap(6).AlignItems(ui.Center).
-		Justify(ui.Start).
-		Border(1, a.palette.Border).Background(a.palette.Background).
-		Label(label).TextColor(a.palette.Text)
+	// TODO(mygo 1.0): .Border(a.palette.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Background(a.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .TextColor(a.palette.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	pill := ui.ButtonBase().Key("workflow-pill:"+view.RunID+":"+entry.ActorID).
+		Style(s.Height(workflow.PillHeight), s.Padding(0, 10), s.Radius(999), s.Gap(6), s.Align(s.Center), s.Justify(s.Start), s.BorderWidth(1), s.BorderColor(a.palette.Border), s.Background(a.palette.Background), s.TextColor(a.palette.Text)).Label(label)
 	if model != "" {
 		pill.Tooltip(a.workflowModelLabel(model))
 	}
 	dot := a.workflowActorDotColor(entry.Status)
 	pill.Children(func() {
-		lamp := ui.Box(c).Size(8, 8).Shrink(0)
+		lamp := ui.Box().Style(s.Width(8), s.Height(8), s.NoShrink(true))
 		var pulse float32
-		if entry.Status == contracts.WorkflowActorRunning && !a.reduceMotion(c) {
+		if entry.Status == contracts.WorkflowActorRunning && !a.reduceMotion() {
+			// TODO(mygo 1.0): .Tween is not in 1.0: see docs/ui/migration.md
+			// TODO(mygo 1.0): timelines are made once in 1.0: tl := ui.NewTimeline(options), driven from handlers with Restart, Play, Pause, Reverse, Seek and SeekProgress; its Tween returns a *ui.Memo[float32] (see docs/ui/migration.md#animation)
 			pulse = lamp.Timeline("running", ui.TimelineOptions{Repeat: ui.RepeatForever, Alternate: true}).
 				Tween(ui.Tween{From: 0, To: 1, Duration: 900 * time.Millisecond, Ease: ui.EaseInOut})
 		}
@@ -368,8 +379,9 @@ func (a *App) workflowAgentPill(c *ui.Context, view workflow.RunView, station wo
 			}
 			painter.FillPath((&ui.Path{}).Circle(x, y, 4), dot)
 		})
-		title := ui.Text(c, label).Grow(1).MinWidth(0).FontSize(design.TextSize(c, design.TextSmall)).SingleLine().Ellipsis("…")
+		title := ui.Text(label).Style(s.Grow(1), s.MinWidth(0), s.FontSize(design.TextSize(design.TextSmall)), s.SingleLine(true), s.Ellipsis("…"))
 		if model == "" {
+			// TODO(mygo 1.0): ui.TooltipWhenTruncated is not in 1.0: see docs/ui/migration.md
 			ui.TooltipWhenTruncated(pill, title, label)
 		}
 	})
@@ -381,7 +393,7 @@ func (a *App) workflowAgentPill(c *ui.Context, view workflow.RunView, station wo
 }
 
 // workflowActorDotColor is the color of an instance's dot.
-func (a *App) workflowActorDotColor(status string) ui.Color {
+func (a *App) workflowActorDotColor(status string) s.Color {
 	switch status {
 	case contracts.WorkflowActorRunning:
 		return a.palette.Readable(a.palette.Warning)

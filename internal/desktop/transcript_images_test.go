@@ -12,6 +12,7 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/workbench"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -57,11 +58,12 @@ func TestTranscriptMarkdownImageOpensOriginal(t *testing.T) {
 			message := contracts.Message{ID: "markdown-image", SessionID: "child-links", Role: "assistant",
 				Blocks: []contracts.Block{{ID: "body", Kind: "text", Text: "![" + description + "](/D:/projects/GCode/" + relative + ")"}}}
 			a.palette = design.Palette("gcode-"+mode, mode == "dark")
-			view := ui.NewTester(func(c *ui.Context) {
+			view := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(a.palette.UI())
-				a.prepareTranscriptMarkdown(c)
-				ui.Column(c).Fill().Padding(12).Children(func() { a.transcriptMessageForTest(c, message) })
-				a.imageDialog(c)
+				a.prepareTranscriptMarkdown()
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(12)).Children(func() { a.transcriptMessageForTest(message) })
+				a.imageDialog()
 			}, 270, 520)
 			label := "Open " + description
 			image, ok := view.AccessByRole(ui.RoleButton, label)

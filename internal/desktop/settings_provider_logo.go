@@ -8,6 +8,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/providerlogo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -84,7 +85,7 @@ func (a *App) fetchProviderLogo() {
 	})
 }
 
-func (a *App) providerLogoDialog(c *ui.Context) {
+func (a *App) providerLogoDialog() {
 	state := &a.modelsUI
 	if !state.logoOpen {
 		if state.logoCancel != nil {
@@ -96,30 +97,37 @@ func (a *App) providerLogoDialog(c *ui.Context) {
 		a.dismissProviderLogo()
 		return
 	}
-	a.settingsDialogWithFooter(c, "provider-logo-dialog", "Provider logo", &state.logoOpen, 480, func() {
-		ui.Row(c).FillWidth().Wrap().Gap(8).Children(func() {
+	a.settingsDialogWithFooter("provider-logo-dialog", "Provider logo", &state.logoOpen, 480, func() {
+		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8)).Children(func() {
 			for _, brand := range providerlogo.Brands() {
-				controlProviderLogoChoice(c.Key("provider-logo:"+brand.ID), brand.Name, a.runtimeUI.provider.Logo == brand.ID).
+				// TODO(mygo 1.0): controlProviderLogoChoice no longer takes a context: give the key to the element it makes with .Key
+				controlProviderLogoChoice(brand.Name, a.runtimeUI.provider.Logo == brand.ID).
 					Disabled(state.logoLoading || a.modelSettingsBusy()).
 					Children(func() {
-						providerLogo(c, brand.ID, 20)
+						providerLogo(brand.ID, 20)
 					}).OnClick(func() { a.chooseProviderLogo(brand.ID) })
 			}
 		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if state.logoLoading {
-			ui.Text(c.Key("provider-logo-loading"), tr(c, "Fetching website logo…")).FillWidth()
+			ui.Text(tr("Fetching website logo…")).Key("provider-logo-loading").Style(s.Width(s.Fill))
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if state.logoError != "" {
-			ui.Text(c.Key("provider-logo-error"), state.logoError).FillWidth().TextColor(a.palette.Readable(a.palette.Danger))
+			// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(state.logoError).Key("provider-logo-error").Style(s.Width(s.Fill), s.TextColor(a.palette.Readable(a.palette.Danger)))
 		}
 	}, func() {
-		ui.Row(c).FillWidth().Wrap().Gap(8).Children(func() {
-			secondaryButton(c.Key("provider-logo-fetch"), tr(c, "Fetch from website")).
+		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8)).Children(func() {
+			// TODO(mygo 1.0): secondaryButton no longer takes a context: give the key to the element it makes with .Key
+			secondaryButton(tr("Fetch from website")).
 				Disabled(state.logoLoading || a.modelSettingsBusy() || strings.TrimSpace(a.runtimeUI.provider.BaseURL) == "").
 				OnClick(a.fetchProviderLogo)
-			textButton(c.Key("provider-logo-default"), tr(c, "Use default icon")).
+			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+			textButton(tr("Use default icon")).
 				Disabled(state.logoLoading || a.modelSettingsBusy()).OnClick(func() { a.chooseProviderLogo("") })
-			textButton(c.Key("provider-logo-cancel"), tr(c, "Cancel")).OnClick(a.dismissProviderLogo)
+			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+			textButton(tr("Cancel")).OnClick(a.dismissProviderLogo)
 		})
 	})
 	if !state.logoOpen {

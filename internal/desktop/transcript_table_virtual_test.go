@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"gcode/internal/design"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 )
@@ -29,14 +30,16 @@ func TestTranscriptTableVirtualRowsKeepHeightAndSelection(t *testing.T) {
 	a.palette = design.Palette("gcode", false)
 	table := largeTable(t)
 	var rows transcriptTableRowsState
+	// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 	var scroll ui.ScrollState
 	width := float32(180)
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.DisableAnimations()
 		c.SetTheme(a.palette.UI())
-		a.prepareTranscriptMarkdown(c)
-		ui.Column(c).Fill().Selectable().Children(func() {
-			ui.Scroll(c).Fill().TrackScroll(&scroll).Children(func() { a.transcriptTableRows(c, table, []float32{width, width}, true, &rows) })
+		a.prepareTranscriptMarkdown()
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Selectable().Children(func() {
+			ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).TrackScroll(&scroll).Children(func() { a.transcriptTableRows(table, []float32{width, width}, true, &rows) })
 		})
 	}, 400, 300)
 	tt.Frame()
@@ -109,12 +112,15 @@ func TestTranscriptTableVirtualRowsInsideListJump(t *testing.T) {
 	a.palette = design.Palette("gcode", false)
 	table := largeTable(t)
 	var rows transcriptTableRowsState
+	// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 	var list ui.ListState
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.DisableAnimations()
 		c.SetTheme(a.palette.UI())
-		a.prepareTranscriptMarkdown(c)
-		ui.List(c, &list, 1, func(int) { a.transcriptTableRows(c, table, []float32{180, 180}, true, &rows) }).Fill()
+		a.prepareTranscriptMarkdown()
+		// TODO(mygo 1.0): ui.List takes the items and a key in 1.0, not a *ListState: ui.List(items, func(it T) K { … }, func(it T, r ui.ListRow) { … }); what ListState held are the list's methods (.Select, .SelectMany, .FollowEnd, .RowHeight…)
+		ui.List(&list, 1, func(int) { a.transcriptTableRows(table, []float32{180, 180}, true, &rows) }).Style(style.Width(style.Fill), style.Height(style.Fill))
 	}, 400, 300)
 	tt.Frame()
 	list.ScrollToEnd()
@@ -126,7 +132,7 @@ func TestTranscriptTableVirtualRowsInsideListJump(t *testing.T) {
 	if rows.built > 30 {
 		t.Fatalf("list stayed full after jump: %d", rows.built)
 	}
-	list.ScrollTo(0, ui.Start)
+	list.ScrollTo(0, style.Start)
 	tt.Frame()
 	if !tt.HasText("Row 0000") {
 		t.Fatal("list start jump omitted first row")
@@ -140,10 +146,11 @@ func TestTranscriptTableAsyncCellHeightStaysFullyMounted(t *testing.T) {
 		a.state.Settings.Appearance.RenderMath = true
 		table := parsedTranscriptTable(t, source)
 		var rows transcriptTableRowsState
-		tt := ui.NewTester(func(c *ui.Context) {
+		tt := ui.NewTester(func() {
+			c := ui.Current()
 			c.SetTheme(a.palette.UI())
-			a.prepareTranscriptMarkdown(c)
-			a.transcriptTableRows(c, table, []float32{180, 180}, true, &rows)
+			a.prepareTranscriptMarkdown()
+			a.transcriptTableRows(table, []float32{180, 180}, true, &rows)
 		}, 400, 300)
 		tt.Frame()
 		if !rows.dynamic || rows.built != len(table.rows) {
@@ -175,12 +182,13 @@ func BenchmarkTranscriptTableWarmRows(b *testing.B) {
 			a.palette = design.Palette("gcode", false)
 			table := largeTable(b)
 			var rows transcriptTableRowsState
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.DisableAnimations()
 				c.SetTheme(a.palette.UI())
-				a.prepareTranscriptMarkdown(c)
-				ui.Scroll(c).Fill().Children(func() {
-					a.transcriptTableRows(c, table, []float32{180, 180}, true, &rows)
+				a.prepareTranscriptMarkdown()
+				ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+					a.transcriptTableRows(table, []float32{180, 180}, true, &rows)
 					if full {
 						rows.dynamic = true
 					}
@@ -203,12 +211,15 @@ func TestTranscriptTableVirtualRowsFollowStreamingTail(t *testing.T) {
 	a.palette = design.Palette("gcode", false)
 	table := largeTable(t)
 	source := table.markdownText() + "\nTail\n"
+	// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 	list := ui.ListState{FollowEnd: true}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.DisableAnimations()
 		c.SetTheme(a.palette.UI())
-		a.prepareTranscriptMarkdown(c)
-		ui.List(c, &list, 1, func(int) { markdown.View(c, source, &a.md) }).Fill()
+		a.prepareTranscriptMarkdown()
+		// TODO(mygo 1.0): ui.List takes the items and a key in 1.0, not a *ListState: ui.List(items, func(it T) K { … }, func(it T, r ui.ListRow) { … }); what ListState held are the list's methods (.Select, .SelectMany, .FollowEnd, .RowHeight…)
+		ui.List(&list, 1, func(int) { markdown.View(source, &a.md) }).Style(style.Width(style.Fill), style.Height(style.Fill))
 	}, 400, 300)
 	tt.Frame()
 	for i := range 4 {

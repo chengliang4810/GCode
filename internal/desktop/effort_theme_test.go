@@ -7,6 +7,7 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -14,7 +15,7 @@ func TestAppearanceReasoningThemeSelectionPersists(t *testing.T) {
 	app, backend := settingsTestApp(t)
 	app.section = "Appearance"
 	app.palette = design.Palette("gcode-dark", true)
-	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(app.palette.UI()); app.settingsView(c) }, 1000, 1400)
+	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.settingsView() }, 1000, 1400)
 	if !tt.HasText("Reasoning theme") {
 		t.Fatal("appearance page lost the reasoning theme row")
 	}
@@ -82,11 +83,13 @@ func TestAppearanceReasoningThemeChineseNarrowPage(t *testing.T) {
 func TestEffortSwatchUsesSharedGeometryAndPreset(t *testing.T) {
 	theme := design.Palette("gcode-dark", true)
 	effort := design.EffortPaletteFor(contracts.EffortThemeAurora, theme)
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(theme.UI())
 		c.DisableAnimations()
-		c.Root().Background(theme.Background)
-		ui.Row(c).Padding(20).Children(func() { controlEffortSwatch(c, effort).Label("Effort swatch") })
+		// TODO(mygo 1.0): .Background(theme.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		c.Root().Style(style.Background(theme.Background))
+		ui.Row().Style(style.Padding(20)).Children(func() { controlEffortSwatch(effort).Label("Effort swatch") })
 	}, 100, 60)
 	box, ok := tt.Find("Effort swatch")
 	s := design.Controls()
@@ -108,11 +111,13 @@ func TestReasoningSliderPainterUsesSelectedEffortPalette(t *testing.T) {
 	for _, preset := range []contracts.EffortTheme{contracts.EffortThemePurple, contracts.EffortThemeGold, contracts.EffortThemeAurora} {
 		t.Run(string(preset), func(t *testing.T) {
 			effort := design.EffortPaletteFor(preset, theme)
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(theme.UI())
 				c.DisableAnimations()
-				c.Root().Background(theme.Background)
-				modelEffortPlate(c, theme, effort, effortSliderPaint{breath: .5, count: 3}).Absolute().Left(20).Top(20).Size(200, 28).Label("Effort plate")
+				// TODO(mygo 1.0): .Background(theme.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				c.Root().Style(style.Background(theme.Background))
+				modelEffortPlate(theme, effort, effortSliderPaint{breath: .5, count: 3}).Style(style.Position(style.Absolute), style.Left(20), style.Top(20), style.Width(200), style.Height(28)).Label("Effort plate")
 			}, 240, 80)
 			box, ok := tt.Find("Effort plate")
 			if !ok || box != (ui.Rect{X: 20, Y: 20, W: 200, H: 28}) {

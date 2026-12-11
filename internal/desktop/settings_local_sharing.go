@@ -3,6 +3,7 @@ package desktop
 import (
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"gcode/internal/contracts"
@@ -38,33 +39,39 @@ func (a *App) editLocalSharing() {
 	})
 }
 
-func (a *App) localSharingDialog(c *ui.Context) {
+func (a *App) localSharingDialog() {
+	c := ui.Current()
 	form := &a.sharingForm
 	if a.localSharing == nil || !form.open {
 		return
 	}
 	input := &form.input
-	a.settingsEditorDialog(c, "local-sharing-dialog", "Remote access on this device", &form.open, form.busy, 540, form.err, func() {
-		designsystem.Checkbox(c.Key("local-sharing-enabled"), &input.Enabled, tr(c, "Allow other devices to connect"))
+	a.settingsEditorDialog("local-sharing-dialog", "Remote access on this device", &form.open, form.busy, 540, form.err, func() {
+		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
+		designsystem.Checkbox(c.Key("local-sharing-enabled"), &input.Enabled, tr("Allow other devices to connect"))
 		designsystem.TextInput(c.Key("local-sharing-relay"), &input.Relay).
-			Label(tr(c, "Relay address")).Placeholder("wss://relay.example:27656")
+			Label(tr("Relay address")).Placeholder("wss://relay.example:27656")
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if strings.TrimSpace(input.Relay) != "" {
 			designsystem.TextInput(c.Key("local-sharing-password"), &input.Password).Password().
-				Label(tr(c, "Relay password (optional)"))
-			designsystem.Checkbox(c.Key("local-sharing-clear-password"), &input.ClearPassword, tr(c, "Clear saved relay password"))
-			ui.Text(c, tr(c, "Leave the password empty to keep it for this relay.")).Wrap()
+				Label(tr("Relay password (optional)"))
+			designsystem.Checkbox(c.Key("local-sharing-clear-password"), &input.ClearPassword, tr("Clear saved relay password"))
+			ui.Text(tr("Leave the password empty to keep it for this relay."))
 			return
 		}
-		ui.Text(c, tr(c, "With no relay address, devices connect directly over HTTPS.")).Wrap()
+		ui.Text(tr("With no relay address, devices connect directly over HTTPS."))
 		designsystem.TextInput(c.Key("local-sharing-direct-address"), &input.DirectAddress).
-			Label(tr(c, "Reachable HTTPS address")).Placeholder("https://192.168.1.20:27655")
+			Label(tr("Reachable HTTPS address")).Placeholder("https://192.168.1.20:27655")
 		for _, address := range form.addresses {
-			textButton(c.Key("local-sharing-address-"+address), address).OnClick(func() { input.DirectAddress = address })
+			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+			textButton(address).OnClick(func() { input.DirectAddress = address })
 		}
 	}, func() {
-		ui.Row(c).FillWidth().Justify(ui.End).Gap(8).Children(func() {
-			textButton(c.Key("local-sharing-cancel"), tr(c, "Cancel")).OnClick(func() { *form = sharingEditor{} })
-			primaryButton(c.Key("local-sharing-save"), tr(c, "Save")).OnClick(a.saveLocalSharing)
+		ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(8)).Children(func() {
+			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+			textButton(tr("Cancel")).OnClick(func() { *form = sharingEditor{} })
+			// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
+			primaryButton(tr("Save")).OnClick(a.saveLocalSharing)
 		})
 	})
 }

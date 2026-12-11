@@ -7,14 +7,16 @@ import (
 
 	"gcode/internal/appusage"
 	"gcode/internal/design"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 const usageChartModelLimit = 6
 
-func (a *App) usageChartCard(c *ui.Context, title string, draw func()) {
-	ui.Column(c).FillWidth().Padding(16).Gap(16).Radius(12).Background(a.palette.Card).Children(func() {
-		ui.Text(c, tr(c, title)).FontWeight(500)
+func (a *App) usageChartCard(title string, draw func()) {
+	// TODO(mygo 1.0): .Background(a.palette.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Style(s.Width(s.Fill), s.Padding(16), s.Gap(16), s.Radius(12), s.Background(a.palette.Card)).Children(func() {
+		ui.Text(tr(title)).Style(s.FontWeight(500))
 		draw()
 	})
 }
@@ -40,13 +42,13 @@ func (a *App) usageModelName(id string) string {
 	return id
 }
 
-func (a *App) usageChartColor(index int) ui.Color {
+func (a *App) usageChartColor(index int) s.Color {
 	// Chart series are categories, not states: one accent plus neutral steps
 	// keep a multi-series plot readable without spending the semantic colors
 	// (success, warning, danger) on decoration. The accent repeats at lower
 	// opacity so neighbouring series differ in weight as well as in hue, and
 	// the neutral steps sit between them.
-	colors := []ui.Color{
+	colors := []s.Color{
 		a.palette.Accent,
 		a.palette.Accent.Alpha(.68),
 		a.palette.Muted,
@@ -57,16 +59,18 @@ func (a *App) usageChartColor(index int) ui.Color {
 	return colors[index%len(colors)]
 }
 
-func (a *App) appUsageHeatmap(c *ui.Context, days []appusage.Day) {
+func (a *App) appUsageHeatmap(days []appusage.Day) {
 	state := &a.appUsage
-	ui.Column(c).FillWidth().Padding(16).Gap(14).Radius(12).Background(a.palette.Card).Children(func() {
-		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, tr(c, "Token activity")).Grow(1).FontWeight(500)
-			ui.Row(c).Gap(4).Children(func() {
+	// TODO(mygo 1.0): .Background(a.palette.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Style(s.Width(s.Fill), s.Padding(16), s.Gap(14), s.Radius(12), s.Background(a.palette.Card)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Align(s.Center), s.Gap(8)).Children(func() {
+			ui.Text(tr("Token activity")).Style(s.Grow(1), s.FontWeight(500))
+			ui.Row().Style(s.Gap(4)).Children(func() {
 				for _, option := range []struct{ key, label string }{{"daily", "Daily"}, {"weekly", "Weekly"}, {"cumulative", "Cumulative"}} {
 					selected := state.heatMode == option.key || state.heatMode == "" && option.key == "daily"
-					controlNavButton(c.Key("usage-heatmap-"+option.key), tr(c, option.label), selected).
-						Children(func() { ui.Text(c, tr(c, option.label)) }).
+					// TODO(mygo 1.0): controlNavButton no longer takes a context: give the key to the element it makes with .Key
+					controlNavButton(tr(option.label), selected).
+						Children(func() { ui.Text(tr(option.label)) }).
 						OnClick(func() { state.heatMode = option.key })
 				}
 			})
@@ -91,9 +95,9 @@ func (a *App) appUsageHeatmap(c *ui.Context, days []appusage.Day) {
 				peak = max(peak, value)
 			}
 		}
-		ui.Row(c.Key("usage-heatmap")).FillWidth().Gap(3).Children(func() {
+		ui.Row().Key("usage-heatmap").Style(s.Width(s.Fill), s.Gap(3)).Children(func() {
 			for week := range 52 {
-				ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
 					for row := range 7 {
 						day := days[week*7+row]
 						value := values[week][row]
@@ -110,19 +114,20 @@ func (a *App) appUsageHeatmap(c *ui.Context, days []appusage.Day) {
 							}
 						}
 						hint := fmt.Sprintf("%s, %s %s, %s",
-							appusage.Date(day.Date), fmt.Sprint(value), tr(c, "Tokens"), fmt.Sprintf(tr(c, "%d turns, %d tools"), day.Turns, day.Tools))
+							appusage.Date(day.Date), fmt.Sprint(value), tr("Tokens"), fmt.Sprintf(tr("%d turns, %d tools"), day.Turns, day.Tools))
 						if state.heatMode == "weekly" || state.heatMode == "cumulative" {
 							hint = fmt.Sprintf("%s – %s, %d %s", appusage.Date(days[week*7].Date),
-								appusage.Date(days[week*7+6].Date), value, tr(c, "Tokens"))
+								appusage.Date(days[week*7+6].Date), value, tr("Tokens"))
 						}
-						ui.Box(c.Key(fmt.Sprintf("usage-day-%s", appusage.Date(day.Date)))).
-							FillWidth().Height(10).Radius(2).Background(color).Label(hint).Tooltip(hint)
+						// TODO(mygo 1.0): .Background(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Box().Key(fmt.Sprintf("usage-day-%s", appusage.Date(day.Date))).
+							Style(s.Width(s.Fill), s.Height(10), s.Radius(2), s.Background(color)).Label(hint).Tooltip(hint)
 					}
 				})
 			}
 		})
-		ui.Row(c).FillWidth().Justify(ui.SpaceBetween).Children(func() {
-			ui.Box(c.Key("usage-months")).Grow(1).Height(18).Draw(func(p *ui.Painter, bounds ui.Rect) {
+		ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween)).Children(func() {
+			ui.Box().Key("usage-months").Style(s.Grow(1), s.Height(18)).Draw(func(p *ui.Painter, bounds ui.Rect) {
 				type marker struct {
 					week, month int
 					text        string
@@ -150,21 +155,24 @@ func (a *App) appUsageHeatmap(c *ui.Context, days []appusage.Day) {
 				for _, marker := range markers {
 					x := min(bounds.X+bounds.W*float32(marker.week)/52, bounds.X+bounds.W-28)
 					p.Text(x, bounds.Y, marker.text,
-						design.TextSize(c, design.TextSmall), a.palette.Muted)
+						design.TextSize(design.TextSmall), a.palette.Muted)
 				}
 			})
 		})
-		ui.Row(c).FillWidth().Justify(ui.End).Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(5).Children(func() {
-				ui.Text(c, tr(c, "Less")).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
+		ui.Row().Style(s.Width(s.Fill), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(5)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("Less")).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
 				for i := range 5 {
 					color := a.palette.Border.Alpha(.5)
 					if i > 0 {
 						color = a.palette.Accent.Alpha(.2 + float32(i)*.2)
 					}
-					ui.Box(c).Size(10, 10).Radius(2).Background(color)
+					// TODO(mygo 1.0): .Background(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Box().Style(s.Width(10), s.Height(10), s.Radius(2), s.Background(color))
 				}
-				ui.Text(c, tr(c, "More")).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted)
+				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("More")).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
 			})
 		})
 	})
@@ -191,11 +199,12 @@ func (a *App) usageChartModelName(id string) string {
 	return a.usageModelName(id)
 }
 
-func (a *App) appUsageTrend(c *ui.Context, days []appusage.Day, models []appusage.Model) {
+func (a *App) appUsageTrend(days []appusage.Day, models []appusage.Model) {
 	chartModels := usageChartModels(models)
-	a.usageChartCard(c, "Daily model usage", func() {
+	a.usageChartCard("Daily model usage", func() {
 		if len(models) == 0 {
-			ui.Text(c.Key("usage-empty"), tr(c, "No recorded usage in this period")).Padding(24, 0).TextColor(a.palette.Muted)
+			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr("No recorded usage in this period")).Key("usage-empty").Style(s.Padding(24, 0), s.TextColor(a.palette.Muted))
 			return
 		}
 		series := make([][]int64, len(chartModels))
@@ -215,8 +224,8 @@ func (a *App) appUsageTrend(c *ui.Context, days []appusage.Day, models []appusag
 			}
 		}
 		muted, border := a.palette.Muted, a.palette.Border
-		fontSize := design.TextSize(c, design.TextSmall)
-		ui.Box(c.Key("usage-trend")).FillWidth().Height(200).Label(tr(c, "Daily model usage")).
+		fontSize := design.TextSize(design.TextSmall)
+		ui.Box().Key("usage-trend").Style(s.Width(s.Fill), s.Height(200)).Label(tr("Daily model usage")).
 			Draw(func(p *ui.Painter, bounds ui.Rect) {
 				plot := ui.Rect{X: bounds.X + 48, Y: bounds.Y + 10, W: max(1, bounds.W-60), H: bounds.H - 40}
 				for i := range 4 {
@@ -242,9 +251,9 @@ func (a *App) appUsageTrend(c *ui.Context, days []appusage.Day, models []appusag
 			}).Children(func() {
 			// Transparent hit targets lie over the plotted days, so hover
 			// exposes precise values without adding another visible control.
-			ui.Row(c.Key("usage-daily-values")).Fill().Padding(10, 12, 30, 48).Children(func() {
+			ui.Row().Key("usage-daily-values").Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(10, 12, 30, 48)).Children(func() {
 				for _, day := range days {
-					hint := fmt.Sprintf("%s, %d %s", appusage.Date(day.Date), day.Tokens, tr(c, "Tokens"))
+					hint := fmt.Sprintf("%s, %d %s", appusage.Date(day.Date), day.Tokens, tr("Tokens"))
 					for _, model := range chartModels {
 						value := day.Models[model.ID]
 						if model.ID == "\x00other" {
@@ -255,25 +264,29 @@ func (a *App) appUsageTrend(c *ui.Context, days []appusage.Day, models []appusag
 						}
 						hint += fmt.Sprintf("\n%s, %d", a.usageChartModelName(model.ID), value)
 					}
-					ui.Box(c.Key("usage-value-" + appusage.Date(day.Date))).Grow(1).FillHeight().Label(hint).Tooltip(hint)
+					ui.Box().Key("usage-value-"+appusage.Date(day.Date)).Style(s.Grow(1), s.Height(s.Fill)).Label(hint).Tooltip(hint)
 				}
 			})
 		})
-		ui.Row(c).FillWidth().Wrap().Gap(12).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(12)).Children(func() {
+			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for i, model := range chartModels {
-				ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
-					ui.Box(c).Size(8, 8).Radius(2).Background(a.usageChartColor(i))
-					ui.Text(c, a.usageChartModelName(model.ID)).FontSize(fontSize).TextColor(a.palette.Muted)
+				ui.Row().Style(s.Gap(5), s.Align(s.Center)).Children(func() {
+					// TODO(mygo 1.0): .Background(a.usageChartColor(i)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Box().Style(s.Width(8), s.Height(8), s.Radius(2), s.Background(a.usageChartColor(i)))
+					// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(a.usageChartModelName(model.ID)).Style(s.FontSize(fontSize), s.TextColor(a.palette.Muted))
 				})
 			}
 		})
 	})
 }
 
-func (a *App) appUsageModels(c *ui.Context, models []appusage.Model) {
-	a.usageChartCard(c, "Model usage", func() {
+func (a *App) appUsageModels(models []appusage.Model) {
+	a.usageChartCard("Model usage", func() {
 		if len(models) == 0 {
-			ui.Text(c, tr(c, "No recorded usage in this period")).Padding(24, 0).TextColor(a.palette.Muted)
+			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr("No recorded usage in this period")).Style(s.Padding(24, 0), s.TextColor(a.palette.Muted))
 			return
 		}
 		var total int64
@@ -281,9 +294,9 @@ func (a *App) appUsageModels(c *ui.Context, models []appusage.Model) {
 			total += model.Tokens
 		}
 		chartModels := usageChartModels(models)
-		ui.Row(c).FillWidth().Wrap().Gap(24).AlignItems(ui.Center).Children(func() {
-			ui.Column(c.Key("usage-model-donut")).Size(190, 190).AlignSelf(ui.Center).Center().
-				Label(fmt.Sprintf("%s: %d %s", tr(c, "Model usage"), total, tr(c, "Tokens"))).
+		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(24), s.Align(s.Center)).Children(func() {
+			ui.Column().Key("usage-model-donut").Style(s.Width(190), s.Height(190), s.AlignSelf(s.Center), s.Align(s.Center), s.Justify(s.Center)).
+				Label(fmt.Sprintf("%s: %d %s", tr("Model usage"), total, tr("Tokens"))).
 				Draw(func(p *ui.Painter, bounds ui.Rect) {
 					var start float64 = -math.Pi / 2
 					for i, model := range chartModels {
@@ -313,26 +326,32 @@ func (a *App) appUsageModels(c *ui.Context, models []appusage.Model) {
 						start += angle
 					}
 				}).Children(func() {
-				ui.Text(c, compactUsage(total)).FontSize(design.TextSize(c, design.TextXL)).FontWeight(500).FontFeatures("tnum")
-				ui.Text(c, tr(c, "Tokens")).TextColor(a.palette.Muted).FontSize(design.TextSize(c, design.TextSmall))
+				ui.Text(compactUsage(total)).Style(s.FontSize(design.TextSize(design.TextXL)), s.FontWeight(500), s.FontFeatures("tnum"))
+				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("Tokens")).Style(s.TextColor(a.palette.Muted), s.FontSize(design.TextSize(design.TextSmall)))
 			})
-			ui.Column(c.Key("usage-model-list")).Grow(1).MinWidth(180).Gap(12).Children(func() {
+			ui.Column().Key("usage-model-list").Style(s.Grow(1), s.MinWidth(180), s.Gap(12)).Children(func() {
+				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				for i, model := range chartModels {
 					name := a.usageChartModelName(model.ID)
-					hint := fmt.Sprintf("%s, %d %s, %.1f%%", name, model.Tokens, tr(c, "Tokens"), 100*float64(model.Tokens)/float64(total))
+					hint := fmt.Sprintf("%s, %d %s, %.1f%%", name, model.Tokens, tr("Tokens"), 100*float64(model.Tokens)/float64(total))
 					compact := compactUsage(model.Tokens)
-					row := ui.Row(c.Key(fmt.Sprintf("usage-model-%d", i))).FillWidth().Gap(8).AlignItems(ui.Center).Label(hint)
+					row := ui.Row().Key(fmt.Sprintf("usage-model-%d", i)).Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Label(hint)
 					if compact != fmt.Sprint(model.Tokens) {
-						row.Tooltip(fmt.Sprintf("%d %s", model.Tokens, tr(c, "Tokens")))
+						row.Tooltip(fmt.Sprintf("%d %s", model.Tokens, tr("Tokens")))
 					}
 					row.Children(func() {
-						ui.Box(c).Size(9, 9).Radius(2).Background(a.usageChartColor(i))
-						ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-							title := ui.Text(c, name).SingleLine()
+						// TODO(mygo 1.0): .Background(a.usageChartColor(i)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Box().Style(s.Width(9), s.Height(9), s.Radius(2), s.Background(a.usageChartColor(i)))
+						ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
+							title := ui.Text(name).Style(s.SingleLine(true))
+							// TODO(mygo 1.0): ui.TooltipWhenTruncated is not in 1.0: see docs/ui/migration.md
 							ui.TooltipWhenTruncated(title, title, name)
-							ui.Text(c, compact+" "+tr(c, "Tokens")).FontSize(design.TextSize(c, design.TextSmall)).TextColor(a.palette.Muted).FontFeatures("tnum")
+							// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Text(compact+" "+tr("Tokens")).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted), s.FontFeatures("tnum"))
 						})
-						ui.Text(c, fmt.Sprintf("%.1f%%", 100*float64(model.Tokens)/float64(total))).TextColor(a.palette.Muted)
+						// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Textf("%.1f%%", 100*float64(model.Tokens)/float64(total)).Style(s.TextColor(a.palette.Muted))
 					})
 				}
 			})

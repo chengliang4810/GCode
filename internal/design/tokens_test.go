@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -18,8 +19,8 @@ func activeAlpha(dark bool) uint8 {
 	return 0x1a
 }
 
-func mutedRoles(t Tokens) [3]ui.Color {
-	return [3]ui.Color{t.DangerMuted, t.WarningMuted, t.SuccessMuted}
+func mutedRoles(t Tokens) [3]s.Color {
+	return [3]s.Color{t.DangerMuted, t.WarningMuted, t.SuccessMuted}
 }
 
 var mutedRoleKeys = [3]string{"dangerMuted", "warningMuted", "successMuted"}
@@ -46,7 +47,7 @@ func TestAccentMatrixDerivesActiveHueAndKeepsThemeRoles(t *testing.T) {
 			if dark {
 				index = 0
 			}
-			if accented.Accent != ui.Hex(accentPresets[preset][index]) {
+			if accented.Accent != s.Hex(accentPresets[preset][index]) {
 				corrected++
 			}
 			t.Run(variant.ID+"/"+preset, func(t *testing.T) {
@@ -64,8 +65,8 @@ func TestAccentMatrixDerivesActiveHueAndKeepsThemeRoles(t *testing.T) {
 				}
 				// The muted semantic roles stay owned by the theme.
 				for i, got := range mutedRoles(accented) {
-					want := ui.Hex(variant.Colors[mutedRoleKeys[i]])
-					if got == (ui.Color{}) {
+					want := s.Hex(variant.Colors[mutedRoleKeys[i]])
+					if got == (s.Color{}) {
 						t.Fatalf("%s is unpainted", mutedRoleKeys[i])
 					}
 					if got != want || got != mutedRoles(original)[i] {
@@ -84,12 +85,13 @@ func TestAccentMatrixDerivesActiveHueAndKeepsThemeRoles(t *testing.T) {
 // TestAccentHueFollowsCorrectedAccent covers the path where ensureContrast
 // rewrites the preset before it reaches the tokens.
 func TestAccentHueFollowsCorrectedAccent(t *testing.T) {
-	background := ui.Hex("#ffffff")
-	corrected := ensureContrast(ui.Hex("#fbbf24"), background, 3)
-	if corrected == ui.Hex("#fbbf24") {
+	background := s.Hex("#ffffff")
+	corrected := ensureContrast(s.Hex("#fbbf24"), background, 3)
+	if corrected == s.Hex("#fbbf24") {
 		t.Fatal("the sample color was not contrast-corrected")
 	}
-	base := ui.Color{R: 11, G: 22, B: 33, A: 0x1a}
+	// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
+	base := s.Color{R: 11, G: 22, B: 33, A: 0x1a}
 	hue := accentedHue(corrected, base)
 	if hue.R != corrected.R || hue.G != corrected.G || hue.B != corrected.B {
 		t.Fatalf("hue %v does not follow the corrected accent %v", hue, corrected)
@@ -103,8 +105,8 @@ func TestPalettePaintsMutedSemanticRoles(t *testing.T) {
 	for _, variant := range Themes() {
 		plain := Palette(variant.ID, variant.Appearance == "dark")
 		for i, got := range mutedRoles(plain) {
-			want := ui.Hex(variant.Colors[mutedRoleKeys[i]])
-			if got == (ui.Color{}) || got != want {
+			want := s.Hex(variant.Colors[mutedRoleKeys[i]])
+			if got == (s.Color{}) || got != want {
 				t.Fatalf("%s: %s is %v, want the theme role %v", variant.ID, mutedRoleKeys[i], got, want)
 			}
 		}

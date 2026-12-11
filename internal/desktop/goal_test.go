@@ -18,6 +18,7 @@ import (
 	"gcode/internal/design"
 	"gcode/internal/i18n"
 	localize "gcode/internal/i18n/view"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -213,10 +214,11 @@ func TestGoalSideChatIsolationAndSubagentReadOnly(t *testing.T) {
 	setGoalFixture(a, child.ID, child.Goal)
 	service := &goalUIService{Service: a.service}
 	a.service = service
-	tt := ui.NewTester(func(c *ui.Context) {
-		localize.Set(c, a.state.Settings.General.Language)
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		localize.Set(a.state.Settings.General.Language)
 		c.SetTheme(a.palette.UI())
-		ui.Column(c).Fill().Children(func() { a.sideTranscript(c, child.ID) })
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { a.sideTranscript(child.ID) })
 	}, 600, 760)
 	if err := tt.Click("Pause goal"); err != nil {
 		t.Fatal(err)
@@ -287,12 +289,13 @@ func TestGoalWaitDetailsAtNarrowWidth(t *testing.T) {
 				LastProgressAt: &recent, LastProgress: "已保存结果文件", Reason: "HTTP 504",
 				NextAction: "核对保存的结果"}
 			setGoalFixture(a, "chat-0", goal)
-			tt := ui.NewTesterWith(func(c *ui.Context) {
+			tt := ui.NewTesterWith(func() {
+				c := ui.Current()
 				theme := a.palette.UI()
 				theme.FontSize *= c.Preferences().TextScale
 				c.SetTheme(theme)
-				localize.Set(c, i18n.Chinese)
-				a.goalEditorView(c, "chat-0")
+				localize.Set(i18n.Chinese)
+				a.goalEditorView("chat-0")
 			}, 460, 760, ui.TesterOptions{Preferences: ui.Preferences{TextScale: 1.5}})
 			progress, next := i18n.GoalTiming(i18n.Chinese, goal, a.now())
 			for _, want := range []string{progress, next, goal.LastProgress, goal.Reason} {
@@ -315,9 +318,10 @@ func TestGoalHeaderDurationPreservesWholeSeconds(t *testing.T) {
 			session := contracts.Session{ID: "duration", Goal: &contracts.SessionGoal{
 				ID: "goal", Objective: "Timing fixture", Status: contracts.GoalPaused, TimeUsedMS: test.seconds*1000 + 999,
 			}}
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(a.palette.UI())
-				a.goalBanner(c, session)
+				a.goalBanner(session)
 			}, 900, 200)
 			if !tt.HasText(test.want) {
 				t.Fatalf("goal header omitted whole-second duration: %v", tt.Texts())
@@ -362,7 +366,7 @@ func TestGoalEditorFocusAndSaveShortcut(t *testing.T) {
 	a.service = service
 	state := a.goalEditor("chat-0")
 	state.focusPending = true
-	tt := ui.NewTester(func(c *ui.Context) { c.SetTheme(a.palette.UI()); a.goalEditorView(c, "chat-0") }, 640, 600)
+	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(a.palette.UI()); a.goalEditorView("chat-0") }, 640, 600)
 	tt.Frame()
 	if !tt.Focused("Goal objective") {
 		t.Fatal("opening the editor did not focus its objective")
@@ -390,12 +394,15 @@ func TestGoalBannerRenderEvidence(t *testing.T) {
 				Reason: "等待修复断线重连测试", NextAction: "验证事件游标与任务状态",
 				Verifications: []contracts.GoalVerification{{Iteration: 4, Reason: "远程事件续接尚未通过", NextAction: "补充断线场景"}},
 			}
-			tt := ui.NewTester(func(c *ui.Context) {
-				localize.Set(c, language)
+			tt := ui.NewTester(func() {
+				c := ui.Current()
+				localize.Set(language)
 				a.palette = design.Palette("gcode-light", false)
 				c.SetTheme(a.palette.UI())
-				c.Root().Font("Geist").FontSize(13).Background(a.palette.Background).TextColor(a.palette.Text)
-				ui.Column(c).Fill().Children(func() { a.goalBanner(c, session) })
+				// TODO(mygo 1.0): .Background(a.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(a.palette.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				c.Root().Style(style.Font("Geist"), style.FontSize(13), style.Background(a.palette.Background), style.TextColor(a.palette.Text))
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { a.goalBanner(session) })
 			}, 460, 400)
 			tt.Frame()
 			tt.Frame()

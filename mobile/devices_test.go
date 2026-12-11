@@ -187,7 +187,7 @@ func TestMobileDevicesKeepIndependentBindingsAndRestoreSelection(t *testing.T) {
 	pair := func(address, code, name string, first bool) {
 		t.Helper()
 		phone.host, phone.code = "", ""
-		tt := ui.NewTester(func(c *ui.Context) { phone.connectionCard(c, phone.phoneTokens(c)) }, 360, 760)
+		tt := ui.NewTester(func() { phone.connectionCard(phone.phoneTokens()) }, 360, 760)
 		tt.SetClipboard("  gcode://connect?" + url.Values{
 			"host": {address}, "code": {code},
 		}.Encode() + "\n")

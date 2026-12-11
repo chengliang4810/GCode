@@ -3,6 +3,7 @@ package designsystem
 import (
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/shader"
 )
@@ -27,23 +28,25 @@ func ColorEffect(pos vec2, color vec4) vec4 {
 
 // ActivityShimmer recolors the laid-out label's pixels, including any ellipsis.
 // Repaint only the label animation without scheduling transcript rebuilds.
-func ActivityShimmer(c *ui.Context, label ui.Element, peak ui.Color) {
+func ActivityShimmer(label ui.Element, peak style.Color) {
+	c := ui.Current()
 	if c.Instant() {
 		return
 	}
+	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
 	start := *ui.Local(label, "shimmer-start", c.Now)
 	label.Effect(activityShimmer{start: start, peak: peak})
 }
 
 type activityShimmer struct {
 	start time.Time
-	peak  ui.Color
+	peak  style.Color
 }
 
 func (activityShimmer) EffectMargin() ui.Point { return ui.Point{} }
 
 func (s activityShimmer) PaintEffect(p *ui.Painter, box ui.Rect, content *ui.Bitmap, inset ui.Point) {
-	p.After(activityShimmerFrame)
+	p.RepaintAfter(activityShimmerFrame)
 	elapsed := max(p.Now().Sub(s.start), 0) % activityShimmerPeriod
 	phase := float32(elapsed) / float32(activityShimmerPeriod)
 	activityShimmerShader.Effect(shader.Options{Uniforms: map[string]any{

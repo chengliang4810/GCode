@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"gcode/internal/contracts"
@@ -77,7 +78,7 @@ func (a *app) openNotificationQuestion(sessionID string) {
 
 // pendingQuestionEntry remains reachable even when the question predates the
 // connection or the reader already dismissed the banner.
-func (a *app) pendingQuestionEntry(c *ui.Context, k tokens) bool {
+func (a *app) pendingQuestionEntry(k tokens) bool {
 	id := a.openSession
 	if id == "" || a.screen != screenTranscript {
 		return false
@@ -88,7 +89,8 @@ func (a *app) pendingQuestionEntry(c *ui.Context, k tokens) bool {
 	}
 	form := &a.notifications.question
 	disabled := question != nil && form.requestID == question.ID && form.accepted
-	cardRow(c.Key("answer-pending-question"), k, cardRowOptions{
+	// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
+	cardRow(k, cardRowOptions{
 		Label: a.t("Answer question"), Chevron: true, Disabled: disabled,
 		OnClick: func() {
 			a.notifications.remove(id)
@@ -98,20 +100,23 @@ func (a *app) pendingQuestionEntry(c *ui.Context, k tokens) bool {
 	return true
 }
 
-func (a *app) notificationBanner(c *ui.Context, k tokens) {
+func (a *app) notificationBanner(k tokens) {
 	items := a.notifications.items
+	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for i := len(items) - 1; i >= 0; i-- {
 		item := items[i]
 		session, ok := a.link.session(item.sessionID)
 		if !ok || item.kind == noticeQuestion && session.Status != contracts.AwaitingInput {
 			continue
 		}
-		ui.Row(c.Key("run-notice-" + item.sessionID)).FillWidth().Shrink(0).AlignItems(ui.Center).Children(func() {
-			cardRow(c.Key("open-run-notice"), k, cardRowOptions{
+		ui.Row().Key("run-notice-"+item.sessionID).Style(s.Width(s.Fill), s.NoShrink(true), s.Align(s.Center)).Children(func() {
+			// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
+			cardRow(k, cardRowOptions{
 				Label: a.t(item.label()), Subtitle: item.title, Chevron: true,
 				OnClick: func() { a.openRunNotice(item) },
-			}).Grow(1).Basis(0).MinWidth(0)
-			barIcon(c.Key("dismiss-run-notice"), k, "close", a.t("Dismiss"), false, func() {
+			}).Style(s.Grow(1), s.Basis(0), s.MinWidth(0))
+			// TODO(mygo 1.0): barIcon no longer takes a context: give the key to the element it makes with .Key
+			barIcon(k, "close", a.t("Dismiss"), false, func() {
 				a.notifications.remove(item.sessionID)
 			})
 		})
@@ -119,7 +124,7 @@ func (a *app) notificationBanner(c *ui.Context, k tokens) {
 	}
 }
 
-func (a *app) notificationQuestionSheet(c *ui.Context, k tokens) {
+func (a *app) notificationQuestionSheet(k tokens) {
 	form := &a.notifications.question
 	if form.sessionID != a.openSession || a.screen != screenTranscript {
 		*form = mobileQuestionForm{}
@@ -134,39 +139,43 @@ func (a *app) notificationQuestionSheet(c *ui.Context, k tokens) {
 		return
 	}
 	title := a.t("Question")
-	phoneBottomSheet(c.Key("pending-question-sheet"), k, &form.open, title, func() {
-		phoneBar(c, k, barOptions{Title: title, Trailing: func() {
-			barIcon(c.Key("close-question"), k, "close", a.t("Close"), false, func() { form.open = false })
+	// TODO(mygo 1.0): phoneBottomSheet no longer takes a context: give the key to the element it makes with .Key
+	phoneBottomSheet(k, &form.open, title, func() {
+		phoneBar(k, barOptions{Title: title, Trailing: func() {
+			// TODO(mygo 1.0): barIcon no longer takes a context: give the key to the element it makes with .Key
+			barIcon(k, "close", a.t("Close"), false, func() { form.open = false })
 		}})
 		if q == nil {
 			label := "This question is no longer waiting for an answer."
 			if loading {
 				label = "Loading conversation…"
 			}
-			cardNote(c, k, a.t(label), k.Muted)
+			cardNote(k, a.t(label), k.Muted)
 			return
 		}
 		form.use(q)
-		a.questionPage(c, k, form, q)
+		a.questionPage(k, form, q)
 	})
 }
 
-func (a *app) questionPage(c *ui.Context, k tokens, form *mobileQuestionForm, q *contracts.Question) {
+func (a *app) questionPage(k tokens, form *mobileQuestionForm, q *contracts.Question) {
 	index := form.page
 	page := q.Pages[index]
 	locked := form.sending || form.accepted
-	ui.Scroll(c.Key(fmt.Sprintf("question-body-%s-%d", q.ID, index))).FillWidth().Grow(1).Basis(0).MinHeight(0).Children(func() {
-		ui.Column(c).FillWidth().Padding(k.PagePadding).Children(func() {
+	ui.ScrollView().Key(fmt.Sprintf("question-body-%s-%d", q.ID, index)).Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
+		// TODO(mygo 1.0): .Padding(k.PagePadding) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(s.Width(s.Fill), s.Padding(k.PagePadding)).Children(func() {
 			if len(q.Pages) > 1 {
-				cardNote(c, k, a.t("Question %d of %d", index+1, len(q.Pages)), k.Muted)
+				cardNote(k, a.t("Question %d of %d", index+1, len(q.Pages)), k.Muted)
 			}
 			if page.Header != "" && page.Header != page.Question {
-				cardNote(c, k, page.Header, k.Muted)
+				cardNote(k, page.Header, k.Muted)
 			}
-			cardNote(c, k, page.Question, k.Text)
+			cardNote(k, page.Question, k.Text)
 			for i, option := range page.Options {
 				chosen := form.picks[index][i] && strings.TrimSpace(form.text[index]) == ""
-				choice := cardRow(c.Key(fmt.Sprintf("question-choice-%d", i)), k, cardRowOptions{
+				// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
+				choice := cardRow(k, cardRowOptions{
 					Label: option.Label, Radio: !page.MultiSelect,
 					Chosen: chosen, Disabled: locked,
 					OnClick: func() {
@@ -182,30 +191,35 @@ func (a *app) questionPage(c *ui.Context, k tokens, form *mobileQuestionForm, q 
 					choice.Role(ui.RoleCheckBox).Checked(chosen)
 				}
 				if option.Description != "" {
-					cardNote(c, k, option.Description, k.Muted)
+					cardNote(k, option.Description, k.Muted)
 				}
 			}
 			if !locked {
-				cardField(c.Key("question-custom-answer"), k, a.t("Your answer"), "", &form.text[index], a.t("Type your own answer…"))
+				// TODO(mygo 1.0): cardField no longer takes a context: give the key to the element it makes with .Key
+				cardField(k, a.t("Your answer"), "", &form.text[index], a.t("Type your own answer…"))
 			}
 			if form.failure != "" {
-				cardNote(c, k, form.failure, k.Muted)
+				cardNote(k, form.failure, k.Muted)
 			}
 		})
 	})
-	ui.Row(c).FillWidth().Shrink(0).Padding(k.PagePadding).Gap(k.GapSmall).Children(func() {
+	// TODO(mygo 1.0): .Padding(k.PagePadding) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Gap(k.GapSmall) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Style(s.Width(s.Fill), s.NoShrink(true), s.Padding(k.PagePadding), s.Gap(k.GapSmall)).Children(func() {
 		if index > 0 {
-			actionButton(c.Key("question-previous"), k, actionOptions{Label: a.t("Back"), Disabled: locked, OnClick: func() {
+			// TODO(mygo 1.0): actionButton no longer takes a context: give the key to the element it makes with .Key
+			actionButton(k, actionOptions{Label: a.t("Back"), Disabled: locked, OnClick: func() {
 				form.page--
 				form.failure = ""
 			}})
 		}
-		ui.Spacer(c).Grow(1)
+		ui.Spacer().Style(s.Grow(1))
 		label := "Submit"
 		if index+1 < len(q.Pages) {
 			label = "Next"
 		}
-		actionButton(c.Key("question-next"), k, actionOptions{
+		// TODO(mygo 1.0): actionButton no longer takes a context: give the key to the element it makes with .Key
+		actionButton(k, actionOptions{
 			Label: a.t(label), Primary: true, Disabled: locked || !a.link.connected(),
 			OnClick: func() { a.advanceNotificationQuestion(form, q) },
 		})

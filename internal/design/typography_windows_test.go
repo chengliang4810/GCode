@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"gcode/internal/assets"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -12,13 +13,14 @@ func TestReferenceTypographyMatchesFrozenWindowsAdvances(t *testing.T) {
 	if err := assets.RegisterFonts(); err != nil {
 		t.Fatal(err)
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
-		c.Root().Font("Geist").FontSize(13).FontWeight(500)
-		ApplyReferenceTypography(c)
-		ui.Column(c).AlignItems(ui.Start).Children(func() {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		c.Root().Style(s.Font("Geist"), s.FontSize(13), s.FontWeight(500))
+		ApplyReferenceTypography()
+		ui.Column().Style(s.Align(s.Start)).Children(func() {
 			for _, label := range []string{"Context window", "Standard"} {
-				ui.Text(c, label).Label(label + " inherited")
-				ui.Text(c, label).FontFeatures("kern=1").Label(label + " kerned")
+				ui.Text(label).Label(label + " inherited")
+				ui.Text(label).Style(s.FontFeatures("kern=1")).Label(label + " kerned")
 			}
 		})
 	}, 400, 200)

@@ -51,7 +51,7 @@ func TestSideSessionRendererAndCentralFallback(t *testing.T) {
 		t.Fatal("missing side renderer did not use central navigation")
 	}
 	rendered := ""
-	s.RenderSession = func(c *ui.Context, id string) { rendered = id; ui.Text(c, "Side transcript "+id) }
+	s.RenderSession = func(id string) { rendered = id; ui.Text("Side transcript " + id) }
 	s.OpenSession(id)
 	tt := ui.NewTester(s.View, 520, 600)
 	if rendered != id || s.ActiveKind() != "session" || !tt.HasText("Side transcript "+id) {

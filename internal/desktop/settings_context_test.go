@@ -18,9 +18,10 @@ func TestHierarchicalContextSettingsSwitch(t *testing.T) {
 					theme = "gcode-dark"
 				}
 				app.palette = design.Palette(theme, dark)
-				tt := ui.NewTester(func(c *ui.Context) {
+				tt := ui.NewTester(func() {
+					c := ui.Current()
 					c.SetTheme(app.palette.UI())
-					app.generalSettings(c)
+					app.generalSettings()
 				}, width, 1400)
 				if app.state.Settings.General.HierarchicalContext {
 					t.Fatal("default enabled")

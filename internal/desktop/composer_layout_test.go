@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"gcode/internal/design"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
 )
@@ -77,12 +78,14 @@ func TestComposerExpandedHeightMatchesNativeUnicodeWrap(t *testing.T) {
 			var surface ui.Rect
 			document := richtext.NewDocument(richtext.NewText(draft))
 			var measured richtext.EditorState
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(a.palette.UI())
-				ui.Column(c).Children(func() {
-					richtext.EditorBase(c, document, richtext.EditorOptions{Label: "Measured draft", Font: font, NoMarkdown: true, Theme: &richtext.Theme{FixedLineHeight: font.Size * 1.625}, State: &measured}).Width(tc.width).Height(260)
-					ui.Column(c).Width(tc.width + 34).Children(func() {
-						a.nativeComposerSurface(c, composerSurfaceProps{
+				ui.Column().Children(func() {
+					richtext.EditorBase(document, richtext.EditorOptions{Label: "Measured draft", Font: font, NoMarkdown: true, Theme: &richtext.Theme{FixedLineHeight: font.Size * 1.625}, State: &measured}).Width(tc.width).Height(260)
+					// TODO(mygo 1.0): .Width(tc.width + 34) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Column().Style(s.Width(tc.width + 34)).Children(func() {
+						a.nativeComposerSurface(composerSurfaceProps{
 							draft: &a.draft, input: &a.composer, surface: &a.composerSurface,
 							controls: a.centralControls(), widthHint: tc.width + 34,
 							inputLabel: "Composer draft", attachLabel: "Attach", sendLabel: "Send", stopLabel: "Stop",
@@ -90,7 +93,7 @@ func TestComposerExpandedHeightMatchesNativeUnicodeWrap(t *testing.T) {
 						})
 					})
 				})
-				surface = a.composerSurface.Bounds(c)
+				surface = a.composerSurface.Bounds()
 			}, 500, 1500)
 			tt.Advance(time.Second)
 			tt.Frame()
@@ -122,17 +125,19 @@ func TestComposerSettledNativeGeometry(t *testing.T) {
 			a.selectSession("chat-0")
 			a.draft = tc.draft
 			var surface ui.Rect
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				c.SetTheme(a.palette.UI())
-				ui.Column(c).Width(tc.width).Children(func() {
-					a.nativeComposerSurface(c, composerSurfaceProps{
+				// TODO(mygo 1.0): .Width(tc.width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Column().Style(s.Width(tc.width)).Children(func() {
+					a.nativeComposerSurface(composerSurfaceProps{
 						draft: &a.draft, input: &a.composer, surface: &a.composerSurface,
 						controls: a.centralControls(), hero: tc.hero, widthHint: tc.width,
 						inputLabel: "Draft", attachLabel: "Attach", sendLabel: "Send", stopLabel: "Stop",
 						onSend: func(string) bool { return false }, onChooseAttach: func() {},
 					})
 				})
-				surface = a.composerSurface.Bounds(c)
+				surface = a.composerSurface.Bounds()
 			}, 900, 700)
 			tt.Advance(time.Second)
 			tt.Frame()
@@ -164,21 +169,24 @@ func TestComposerCompactHasNoVerticalOverflow(t *testing.T) {
 				a.palette = design.Palette("gcode", dark)
 				var surface ui.Rect
 				var actionSpace float32
-				tt := ui.NewTester(func(c *ui.Context) {
+				tt := ui.NewTester(func() {
+					c := ui.Current()
 					theme := a.palette.UI()
 					theme.FontSize = size
 					c.SetTheme(theme)
-					actionSpace = max(composerActionsHeight, composerControlHeight(c)+8)
-					c.Root().Background(theme.Background).TextColor(theme.Text)
-					ui.Column(c).Width(1200).Children(func() {
-						a.nativeComposerSurface(c, composerSurfaceProps{
+					actionSpace = max(composerActionsHeight, composerControlHeight()+8)
+					// TODO(mygo 1.0): .Background(theme.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .TextColor(theme.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					c.Root().Style(s.Background(theme.Background), s.TextColor(theme.Text))
+					ui.Column().Style(s.Width(1200)).Children(func() {
+						a.nativeComposerSurface(composerSurfaceProps{
 							draft: &a.draft, input: &a.composer, surface: &a.composerSurface,
 							controls: a.centralControls(), widthHint: 1200,
 							inputLabel: "Draft", attachLabel: "Attach", sendLabel: "Send", stopLabel: "Stop",
 							onSend: func(string) bool { return false }, onChooseAttach: func() {},
 						})
 					})
-					surface = a.composerSurface.Bounds(c)
+					surface = a.composerSurface.Bounds()
 				}, 1320, 700)
 				for _, text := range []string{"", "A short draft", "中文输入🙂", strings.Repeat("long draft\n", 100), ""} {
 					a.draft = text
@@ -231,19 +239,20 @@ func TestComposerPixelHeightCapSurvivesInterfaceFontSizes(t *testing.T) {
 				a.selectSession("chat-0")
 				a.draft = strings.Repeat("a line\n", 100)
 				var surface ui.Rect
-				tt := ui.NewTester(func(c *ui.Context) {
+				tt := ui.NewTester(func() {
+					c := ui.Current()
 					theme := a.palette.UI()
 					theme.FontSize = size // The preference is an actual pixel size.
 					c.SetTheme(theme)
-					ui.Column(c).Width(736).Children(func() {
-						a.nativeComposerSurface(c, composerSurfaceProps{
+					ui.Column().Style(s.Width(736)).Children(func() {
+						a.nativeComposerSurface(composerSurfaceProps{
 							draft: &a.draft, input: &a.composer, surface: &a.composerSurface,
 							controls: a.centralControls(), hero: hero, widthHint: 736,
 							inputLabel: "Draft", attachLabel: "Attach", sendLabel: "Send", stopLabel: "Stop",
 							onSend: func(string) bool { return false }, onChooseAttach: func() {},
 						})
 					})
-					surface = a.composerSurface.Bounds(c)
+					surface = a.composerSurface.Bounds()
 				}, 900, 700)
 				tt.Advance(time.Second)
 				tt.Frame()
@@ -267,12 +276,13 @@ func TestComposerLineHeightFollowsInterfaceFontSize(t *testing.T) {
 				a := testApp(t, "default")
 				a.selectSession("chat-0")
 				a.draft = "first line\nsecond line\nthird line\nfourth line"
-				tt := ui.NewTester(func(c *ui.Context) {
+				tt := ui.NewTester(func() {
+					c := ui.Current()
 					theme := a.palette.UI()
 					theme.FontSize = size
 					c.SetTheme(theme)
-					ui.Column(c).Width(736).Children(func() {
-						a.nativeComposerSurface(c, composerSurfaceProps{
+					ui.Column().Style(s.Width(736)).Children(func() {
+						a.nativeComposerSurface(composerSurfaceProps{
 							draft: &a.draft, input: &a.composer, surface: &a.composerSurface,
 							controls: a.centralControls(), hero: hero, widthHint: 736,
 							inputLabel: "Draft", attachLabel: "Attach", sendLabel: "Send", stopLabel: "Stop",
@@ -294,10 +304,11 @@ func TestComposerNativeCapacityUsesCompactViewport(t *testing.T) {
 	a := testApp(t, "default")
 	a.selectSession("chat-0")
 	font := ui.Font{Family: "Geist", Size: design.TextBase}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.palette.UI())
-		ui.Column(c).Width(736).Children(func() {
-			a.nativeComposerSurface(c, composerSurfaceProps{
+		ui.Column().Style(s.Width(736)).Children(func() {
+			a.nativeComposerSurface(composerSurfaceProps{
 				draft: &a.draft, input: &a.composer, surface: &a.composerSurface,
 				controls: a.centralControls(), widthHint: 736,
 				inputLabel: "Draft", attachLabel: "Attach", sendLabel: "Send", stopLabel: "Stop",
@@ -314,6 +325,7 @@ func TestComposerNativeCapacityUsesCompactViewport(t *testing.T) {
 		text := ""
 		for {
 			next := text + "W"
+			// TODO(mygo 1.0): ui.ShapeText takes style attributes in place of a ui.Font in 1.0: s.Of(s.Font(family), s.FontSize(size), s.FontWeight(weight), s.Italic(…), s.FontFeatures(…), s.LineHeight(…))
 			w, _ := ui.ShapeText(next, font, 0).Size()
 			if w > limit {
 				return text
@@ -343,10 +355,11 @@ func TestComposerModesKeepNativeIMEUndoAndFocus(t *testing.T) {
 	a := testApp(t, "default")
 	a.selectSession("chat-0")
 	hero, width, sends := false, float32(736), 0
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.palette.UI())
-		ui.Column(c).Width(width).Children(func() {
-			a.nativeComposerSurface(c, composerSurfaceProps{
+		ui.Column().Style(s.Width(width)).Children(func() {
+			a.nativeComposerSurface(composerSurfaceProps{
 				draft: &a.draft, input: &a.composer, surface: &a.composerSurface,
 				controls: a.centralControls(), hero: hero, widthHint: width,
 				inputLabel: "Draft", attachLabel: "Attach", sendLabel: "Send", stopLabel: "Stop",
@@ -397,10 +410,11 @@ func TestComposerPreeditControlsModeWithoutCommitting(t *testing.T) {
 	a.selectSession("chat-0")
 	a.draft = "before"
 	sends := 0
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(a.palette.UI())
-		ui.Column(c).Width(736).Children(func() {
-			a.nativeComposerSurface(c, composerSurfaceProps{
+		ui.Column().Style(s.Width(736)).Children(func() {
+			a.nativeComposerSurface(composerSurfaceProps{
 				draft: &a.draft, input: &a.composer, surface: &a.composerSurface,
 				controls: a.centralControls(), widthHint: 736,
 				inputLabel: "Draft", attachLabel: "Attach", sendLabel: "Send", stopLabel: "Stop",

@@ -26,9 +26,9 @@ func TestQueueRowsStayInsideComposerWidth(t *testing.T) {
 						a.state.Revision++
 					}
 					var surface ui.Rect
-					tt := ui.NewTester(func(c *ui.Context) {
-						a.View(c)
-						surface = a.composerSurface.Bounds(c)
+					tt := ui.NewTester(func() {
+						a.View()
+						surface = a.composerSurface.Bounds()
 					}, width, 880)
 					tt.Advance(time.Second)
 					tt.Frame()

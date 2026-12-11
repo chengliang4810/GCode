@@ -87,11 +87,11 @@ func TestSidebarCollapsedProjectActivityLifecycle(t *testing.T) {
 	a := sidebarLayoutApp(t)
 	a.state.Sessions = []contracts.Session{{ID: "first", ProjectID: "0", Status: contracts.Working}, {ID: "second", ProjectID: "0", Status: contracts.Working}}
 	a.expanded["project:0"] = true
-	tt := ui.NewTester(func(c *ui.Context) {
-		localize.Set(c, a.state.Settings.General.Language)
+	tt := ui.NewTester(func() {
+		localize.Set(a.state.Settings.General.Language)
 		for _, row := range a.projectSidebarRows() {
 			if row.ProjectID == "0" {
-				a.sidebarProjectRow(c, row)
+				a.sidebarProjectRow(row)
 				return
 			}
 		}
