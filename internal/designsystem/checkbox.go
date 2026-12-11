@@ -9,39 +9,39 @@ import (
 // Checkbox creates a shared checkbox with focus and selection states.
 func Checkbox(checked *bool, label string) ui.Element {
 	c := ui.Current()
-	s, t := design.Controls(), c.Theme()
-	// TODO(mygo 1.0): .Gap(s.ButtonGap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .FontSize(design.TextSize(s.FontSize)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	row := ui.CheckboxBase(checked).Label(label).Style(style.Gap(s.ButtonGap), style.FontSize(design.TextSize(s.FontSize))).FocusRing(false)
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	on, focused, hovered := *checked, row.FocusVisible(), row.Hovered()
-	size, radius := s.CheckboxSize, s.CheckboxRadius
+	tokens := design.Controls()
+	value := ui.NewSignal(*checked)
+	row := ui.CheckboxBase(value).Label(label).FocusRing(false).Group().
+		Style(style.Gap(tokens.ButtonGap), style.FontSize(func() float32 { return design.TextSize(tokens.FontSize) })).
+		OnChange(func() { *checked = value.Peek() })
+	size, radius := tokens.CheckboxSize, tokens.CheckboxRadius
 	row.Children(func() {
-		// TODO(mygo 1.0): .Size(size) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Radius(radius) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		box := ui.Box().Style(style.Width(size), style.Height(size), style.Radius(radius), style.NoShrink(true))
-		if on {
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			box.Background(style.Palette.Accent)
-		} else {
-			border := t.Border.Mix(t.Text, .25)
-			if hovered {
-				border = style.Palette.Accent
-			}
-			// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			box.Background(style.Palette.Background).Border(s.BorderWidth, border)
-		}
+		box := ui.Box().Style(
+			style.Width(size), style.Height(size), style.Radius(radius), style.NoShrink(true),
+			style.BorderWidth(tokens.BorderWidth),
+			style.BorderColor(func() style.Color {
+				theme := c.Theme()
+				return theme.Border.Mix(theme.Text, .25)
+			}),
+			style.Background(style.Palette.Background),
+			style.GroupHover(style.BorderColor(style.Palette.Accent)),
+			style.When(value, style.Background(style.Palette.Accent), style.BorderColor(style.Transparent),
+				style.GroupHover(style.BorderColor(style.Transparent))),
+		)
 		box.DrawOver(func(p *ui.Painter, r ui.Rect) {
-			if on {
+			if value.Peek() {
 				path := (&ui.Path{}).MoveTo(r.X+r.W*.22, r.Y+r.H*.52).
 					LineTo(r.X+r.W*.42, r.Y+r.H*.71).LineTo(r.X+r.W*.78, r.Y+r.H*.31)
 				p.StrokePath(path, r.W/8, style.Palette.AccentText)
 			}
-			if focused {
-				// TODO(mygo 1.0): p.FocusRing takes one radius in 1.0, not four: p.FocusRing(r, radius) (was [4]float32{radius, radius, radius, radius})
-				p.FocusRing(r, [4]float32{radius, radius, radius, radius})
+			if row.FocusVisible() {
+				p.FocusRing(r, radius)
 			}
+		})
+		ui.Effect(func() {
+			value.Get()
+			row.FocusVisible()
+			box.Repaint()
 		})
 		if label != "" {
 			ui.Text(label)
@@ -52,13 +52,10 @@ func Checkbox(checked *bool, label string) ui.Element {
 
 // CheckboxOption creates a bordered checkbox for option groups.
 func CheckboxOption(checked *bool, label string) ui.Element {
-	c := ui.Current()
-	s, t := design.Controls(), c.Theme()
-	// TODO(mygo 1.0): .Padding(s.OptionPaddingY) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Radius(s.OptionRadius) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Border(s.BorderWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	return Checkbox(checked, label).
-		Style(style.Padding(s.OptionPaddingY, s.OptionPaddingX), style.Radius(s.OptionRadius), style.BorderWidth(s.BorderWidth), style.BorderColor(style.Palette.
-			Border), style.Background(style.Palette.
-			Surface))
+	tokens := design.Controls()
+	return Checkbox(checked, label).Style(
+		style.Padding(tokens.OptionPaddingY, tokens.OptionPaddingX), style.Radius(tokens.OptionRadius),
+		style.BorderWidth(tokens.BorderWidth), style.BorderColor(style.Palette.Border),
+		style.Background(style.Palette.Surface),
+	)
 }

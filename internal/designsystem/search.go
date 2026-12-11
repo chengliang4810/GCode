@@ -23,6 +23,9 @@ func SearchHeader(border, iconColor style.Color, content func()) ui.Element {
 }
 
 // SearchInput is the undecorated input inside a SearchHeader.
-func SearchInput(value *string) ui.Element {
-	return ui.TextInputBase(value).Style(style.Grow(1), style.MinWidth(0), style.FontSize(design.TextSize(design.TextBase)))
+func SearchInput(value *string) *ui.TextInputElement {
+	text := ui.NewSignal(*value)
+	input := ui.TextInputBase(text).OnChange(func() { *value = text.Peek() })
+	input.Style(style.Grow(1), style.MinWidth(0), style.FontSize(func() float32 { return design.TextSize(design.TextBase) }))
+	return input
 }

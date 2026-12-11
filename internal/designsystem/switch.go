@@ -16,29 +16,30 @@ type SwitchAppearance struct {
 
 // Switch creates a shared toggle. The caller owns its value and persistence.
 func Switch(value *bool, label string, disabled bool, change func(bool), appearance SwitchAppearance) ui.Element {
-	s := design.Controls()
-	// TODO(mygo 1.0): .Size(s.SwitchWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	b := ui.SwitchBase(value).Style(style.Width(s.SwitchWidth), style.Height(s.SwitchHeight)).
-		Label(label).Disabled(disabled).OnClick(func() {
+	tokens := design.Controls()
+	on := ui.NewSignal(*value)
+	b := ui.SwitchBase(on).Style(style.Width(tokens.SwitchWidth), style.Height(tokens.SwitchHeight)).
+		Label(label).Disabled(disabled).OnChange(func() {
+		*value = on.Peek()
 		if change != nil {
 			change(*value)
 		}
 	})
-	position := float32(0)
-	if *value {
-		position = 1
-	}
-	// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.NewAnimated) or animate the element's style with ui.Animate(…) (see docs/ui/migration.md#animation)
-	position = b.AnimateWith("switch-travel", position, 180*time.Millisecond,
-		func(v float32) float32 { return 1 - (1-v)*(1-v)*(1-v) })
-	if appearance.ReduceMotion {
-		position = 0
-		if *value {
-			position = 1
+	target := func() float32 {
+		if on.Get() {
+			return 1
 		}
+		return 0
 	}
+	positionValue := target
+	if !appearance.ReduceMotion {
+		animated := ui.AnimateTo(target, ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.EaseOut})
+		positionValue = animated.Get
+	}
+	ui.Effect(func() { positionValue(); b.Repaint() })
 	frost, palette := appearance.Frosted, appearance.Palette
 	b.Draw(func(p *ui.Painter, r ui.Rect) {
+		position := ui.Untrack(positionValue)
 		// Normalized geometry preserves the existing settings switch shape
 		// when shared dimensions or UI font size change.
 		sx, sy := r.W/44.8, r.H/28.8

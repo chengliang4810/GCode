@@ -34,6 +34,20 @@ func ActivityShimmer(label ui.Element, peak style.Color) {
 		return
 	}
 	label.Effect(activityShimmer{start: c.Now(), peak: peak})
+	visible := label.InView(ui.InViewOptions{})
+	ui.Effect(func() {
+		if !visible.Get() {
+			return
+		}
+		var cancel func()
+		var tick func()
+		tick = func() {
+			label.Repaint()
+			cancel = c.After(activityShimmerFrame, tick)
+		}
+		cancel = c.After(activityShimmerFrame, tick)
+		ui.OnCleanup(func() { cancel() })
+	})
 }
 
 type activityShimmer struct {
@@ -44,7 +58,6 @@ type activityShimmer struct {
 func (activityShimmer) EffectMargin() ui.Point { return ui.Point{} }
 
 func (s activityShimmer) PaintEffect(p *ui.Painter, box ui.Rect, content *ui.Bitmap, inset ui.Point) {
-	p.RepaintAfter(activityShimmerFrame)
 	elapsed := max(p.Now().Sub(s.start), 0) % activityShimmerPeriod
 	phase := float32(elapsed) / float32(activityShimmerPeriod)
 	activityShimmerShader.Effect(shader.Options{Uniforms: map[string]any{
