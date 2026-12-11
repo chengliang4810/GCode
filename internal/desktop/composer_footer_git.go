@@ -83,6 +83,7 @@ func (a *App) pickComposerDevice(id string) {
 	a.deviceID = id
 	a.restoreModelSelection()
 	a.deviceMenuSignal().Set(false)
+	a.footerGit.refreshRefView()
 }
 
 func (a *App) reconcileComposerCloudDevice() {
@@ -387,6 +388,32 @@ func (a *App) composerFooterGitCommandFinished(command contracts.Command, err er
 }
 
 func (a *App) composerFooterGit() {
+	f := &a.footerGit
+	if f.refVisible == nil {
+		f.refVisible = ui.NewSignal(f.RefOpen)
+		f.refRevision = ui.NewSignal(uint64(0))
+	}
+	type footerTarget struct {
+		project, path, device, projectDevice, session, sessionDevice, checkout, branch string
+		git, cloud, worktreeMissing                                                    bool
+		epoch                                                                          uint64
+	}
+	ui.DynamicOn(func() footerTarget {
+		a.transcriptUpdates().Get()
+		f.refRevision.Get()
+		project, found := a.footerGitProject()
+		session := a.currentSession()
+		return footerTarget{
+			project: project.ID, path: project.Path, device: a.deviceID, projectDevice: project.DeviceID,
+			session: session.ID, sessionDevice: session.DeviceID,
+			checkout: session.CWD, branch: session.Branch, git: found && project.GitDetected,
+			cloud:           (footerCloudDevice(a.deviceID) || footerCloudDevice(project.DeviceID)) && footerCloudAvailable(a.state, project),
+			worktreeMissing: session.WorktreeMissing, epoch: a.draftEpoch,
+		}
+	}, func(footerTarget) { a.composerFooterGitView() })
+}
+
+func (a *App) composerFooterGitView() {
 	c := ui.Current()
 	project, _, git := a.syncComposerFooterGit()
 	if !git {
@@ -417,10 +444,6 @@ func (a *App) composerFooterGit() {
 		return
 	}
 	a.ensureComposerFooterRefs(false)
-	if f.refVisible == nil {
-		f.refVisible = ui.NewSignal(f.RefOpen)
-		f.refRevision = ui.NewSignal(uint64(0))
-	}
 	ui.Watch(f.refVisible.Get, func(open, _ bool) { f.RefOpen = open })
 	refLabel := func() string {
 		f.refRevision.Get()

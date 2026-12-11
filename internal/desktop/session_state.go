@@ -111,10 +111,10 @@ func (a *App) newConversation() {
 	a.pendingNewRequestID = ""
 	delete(a.pendingSends, "")
 	a.localSends = slices.DeleteFunc(a.localSends, func(send *localSend) bool { return send.message.SessionID == "" })
-	a.navigate("chat")
 	a.footerGit.Requested, a.footerGit.Branch = false, ""
 	a.footerGit.PendingRef, a.footerGit.CursorRef = "", ""
 	a.footerGit.setRefOpen(false)
+	a.navigate("chat")
 	a.terminal = false
 	a.draft = ""
 	a.attachments = nil
@@ -127,6 +127,7 @@ func (a *App) newConversation() {
 	}
 	delete(a.sessionStates, "")
 	a.releaseAttachments(discarded)
+	a.footerGit.refreshRefView()
 }
 
 func (a *App) newProjectConversation(projectID string) {
@@ -146,6 +147,7 @@ func (a *App) newProjectConversation(projectID string) {
 		a.restoreModelSelection()
 		a.normalizeReasoning()
 		a.focusComposer = true
+		a.footerGit.refreshRefView()
 		return
 	}
 }
@@ -169,6 +171,7 @@ func (a *App) clearComposerProject() {
 	a.bottom.ProjectID = ""
 	a.syncChatWorkspace()
 	a.syncComposerFooterGit()
+	a.footerGit.refreshRefView()
 	a.restoreModelSelection()
 }
 

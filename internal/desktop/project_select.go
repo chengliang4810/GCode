@@ -64,6 +64,7 @@ func (a *App) selectComposerProject(p contracts.Project) {
 	a.bottom.ProjectID = p.ID
 	a.syncChatWorkspace()
 	a.syncComposerFooterGit()
+	a.footerGit.refreshRefView()
 	a.restoreModelSelection()
 	a.normalizeReasoning()
 }

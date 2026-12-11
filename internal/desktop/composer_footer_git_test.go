@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"gcode/internal/assets"
 	"maps"
+	"slices"
 	"testing"
 
 	"gcode/internal/contracts"
@@ -669,12 +670,19 @@ func TestComposerFooterCloudLossAndNonGit(t *testing.T) {
 	if _, ok := tt.Find("New worktree"); ok {
 		t.Fatal("Cloud draft exposed the local checkout checkbox")
 	}
-	a.state.Integrations.Cloud.Repositories = nil
+	snapshot := a.state
+	snapshot.Revision++
+	snapshot.Integrations.Cloud.Repositories = nil
+	a.apply(snapshot)
 	tt.Frame()
 	if plan := a.composerFooterCheckoutPlan(); plan.Kind != contracts.CheckoutCurrent || a.footerGit.Branch != "" {
 		t.Fatalf("Cloud loss retained a stale clone plan: %+v", plan)
 	}
-	a.state.Projects[0].GitDetected = false
+	snapshot = a.state
+	snapshot.Revision++
+	snapshot.Projects = slices.Clone(snapshot.Projects)
+	snapshot.Projects[0].GitDetected = false
+	a.apply(snapshot)
 	tt.Frame()
 	if _, ok := tt.Find("Select ref"); ok {
 		t.Fatal("non-Git project displayed a ref picker")
@@ -762,14 +770,18 @@ func TestComposerFooterRemovedWorktreeUpdatesAfterNewTask(t *testing.T) {
 				if !tt.HasText("Worktree removed") || !tt.HasText("topic/old") {
 					t.Fatal("removed worktree lost its historical branch or marker")
 				}
-				for i := range a.state.Sessions {
-					if a.state.Sessions[i].ID == original.ID {
-						a.state.Sessions[i].CWD = a.state.Projects[0].Path
-						a.state.Sessions[i].Branch = "main"
-						a.state.Sessions[i].WorktreeID = ""
-						a.state.Sessions[i].WorktreeMissing = false
+				snapshot := a.state
+				snapshot.Revision++
+				snapshot.Sessions = slices.Clone(snapshot.Sessions)
+				for i := range snapshot.Sessions {
+					if snapshot.Sessions[i].ID == original.ID {
+						snapshot.Sessions[i].CWD = snapshot.Projects[0].Path
+						snapshot.Sessions[i].Branch = "main"
+						snapshot.Sessions[i].WorktreeID = ""
+						snapshot.Sessions[i].WorktreeMissing = false
 					}
 				}
+				a.apply(snapshot)
 				tt.Frame()
 				if tt.HasText("Worktree removed") || !tt.HasText("main") {
 					t.Fatal("next task kept removed-worktree presentation")
