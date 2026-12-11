@@ -334,6 +334,7 @@ func TestComposerNativeCapacityUsesCompactViewport(t *testing.T) {
 	check := func(text string, expanded bool) {
 		t.Helper()
 		a.draft = text
+		a.syncPrompt(&a.prompt, text)
 		tt.Frame()
 		tt.Advance(time.Second)
 		got, _ := tt.Find("Draft")
@@ -352,14 +353,15 @@ func TestComposerNativeCapacityUsesCompactViewport(t *testing.T) {
 func TestComposerModesKeepNativeIMEUndoAndFocus(t *testing.T) {
 	a := testApp(t, "default")
 	a.selectSession("chat-0")
-	hero, width, sends := false, float32(736), 0
+	hero, width := ui.NewSignal(false), ui.NewSignal(float32(736))
+	sends := 0
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(a.palette.UI())
-		ui.Column().Style(s.Width(width)).Children(func() {
+		ui.Column().Style(s.Width(width.Get)).Children(func() {
 			a.nativeComposerSurface(composerSurfaceProps{
 				draft: &a.draft, input: &a.composer, surface: &a.composerSurface,
-				controls: a.centralControls(), hero: func() bool { return hero }, widthHint: width,
+				controls: a.centralControls(), hero: hero.Get, widthHint: width.Peek(),
 				inputLabel: "Draft", attachLabel: "Attach", sendLabel: "Send", stopLabel: "Stop",
 				onSend: func(string) bool { sends++; return false }, onChooseAttach: func() {},
 			})
@@ -373,7 +375,8 @@ func TestComposerModesKeepNativeIMEUndoAndFocus(t *testing.T) {
 	tt.Advance(time.Second)
 	beforeCommit := a.draft
 	tt.Compose("你好", 2)
-	hero, width = true, 380
+	hero.Set(true)
+	width.Set(380)
 	tt.Frame()
 	tt.Advance(200 * time.Millisecond)
 	tt.Key(0, ui.KeyEnter)
@@ -391,7 +394,8 @@ func TestComposerModesKeepNativeIMEUndoAndFocus(t *testing.T) {
 	}
 	tt.Command("selectAll")
 	tt.Command("cut")
-	hero, width = false, 736
+	hero.Set(false)
+	width.Set(736)
 	tt.Frame()
 	tt.Advance(time.Second)
 	if input, _ := tt.Find("Draft"); input.H != 47 || !tt.Focused("Draft") {
