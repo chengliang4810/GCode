@@ -181,6 +181,7 @@ func (a *App) selectSettingsSection(section string) {
 	a.modelsUI.inlineDirty, a.modelsUI.showKey = false, false
 	a.modelsUI.revealedKey, a.modelsUI.keyLoading = "", false
 	a.modelsUI.keyRequest++
+	a.modelsUI.refreshProviders()
 	state := &a.capabilityUI
 	state.plugins.closeConfig()
 	state.plugins.showDetails("")

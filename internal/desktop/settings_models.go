@@ -244,6 +244,7 @@ func (a *App) flushInlineProviderSave() {
 
 func (a *App) toggleProviderKey() {
 	state := &a.modelsUI
+	defer state.refreshProviders()
 	if state.showKey {
 		state.showKey, state.revealedKey = false, ""
 		return
@@ -267,6 +268,7 @@ func (a *App) toggleProviderKey() {
 			if state.keyRequest != request || state.inlineID != id || state.selected != id {
 				return
 			}
+			defer state.refreshProviders()
 			state.keyLoading = false
 			if state.inlineRevision != revision {
 				return
@@ -340,20 +342,25 @@ func (a *App) customProviderDetail(config contracts.ProviderConfiguration) {
 		if config.HasAPIKey {
 			placeholder = "••••••••••••••••"
 		}
-		key := &a.runtimeUI.key
-		if state.showKey && *key == "" {
-			key = &state.revealedKey
+		displayedKey := func() string {
+			if state.showKey && a.runtimeUI.key == "" {
+				return state.revealedKey
+			}
+			return a.runtimeUI.key
 		}
-		// TODO(mygo 1.0): controlSecretInput no longer takes a context: give the key to the element it makes with .Key
-		controlSecretInput(key, state.showKey,
-			!state.keyLoading && (config.HasAPIKey || a.runtimeUI.key != "" || state.showKey), func(input *ui.TextInputElement) {
-				input.Placeholder(placeholder).Label(tr("API key")).OnFocus(blur).
-					OnChange(func() {
-						a.runtimeUI.key = *key
-						state.revealedKey = ""
-						a.markInlineProviderDirty()
-					})
-			}, a.toggleProviderKey)
+		key := ui.NewSignal(displayedKey())
+		ui.Watch(revision.Get, func(_, _ uint64) { key.Set(displayedKey()) })
+		controlSecretInputSignal(key, func() bool { revision.Get(); return state.showKey }, func() bool {
+			revision.Get()
+			return !state.keyLoading && (config.HasAPIKey || key.Get() != "" || state.showKey)
+		}, func(input *ui.TextInputElement) {
+			input.Placeholder(placeholder).Label(tr("API key")).OnFocus(blur).
+				OnChange(func() {
+					a.runtimeUI.key = key.Peek()
+					state.revealedKey = ""
+					a.markInlineProviderDirty()
+				})
+		}, a.toggleProviderKey)
 	})
 	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	ui.DynamicOn(func() string { revision.Get(); return state.inlineError }, func(message string) {

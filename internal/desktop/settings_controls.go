@@ -387,18 +387,27 @@ func controlReorderTarget[T any](row ui.Element, accepts func(T) bool, move func
 // A secret field uses the same input and accessory icon sizes as other fields.
 // The accessory keeps input focus, so revealing a draft cannot trigger a save.
 func controlSecretInput(value *string, show, canToggle bool, input func(*ui.TextInputElement), toggle func()) {
+	text := ui.NewSignal(*value)
+	controlSecretInputSignal(text, func() bool { return show }, func() bool { return canToggle }, func(field *ui.TextInputElement) {
+		field.OnChange(func() { *value = text.Peek() })
+		input(field)
+	}, toggle)
+}
+
+func controlSecretInputSignal(value *ui.Signal[string], show, canToggle func() bool, input func(*ui.TextInputElement), toggle func()) {
 	s := design.Controls()
 	// TODO(mygo 1.0): .Gap(s.ButtonGap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(s.ButtonGap), mygostyle.Align(mygostyle.Center)).Children(func() {
-		e := designsystem.TextInput(value).Password(!show)
+		e := designsystem.TextInputSignal(value).Password(func() bool { return !show() })
 		e.Key("value").Style(mygostyle.Grow(1), mygostyle.MinWidth(0))
 		input(e)
-		name, label := "eye", "Show API key"
-		if show {
-			name, label = "eye-closed", "Hide API key"
-		}
-		// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
-		iconButton(name, tr(label)).KeepFocus().Disabled(!canToggle).OnClick(toggle)
+		ui.DynamicOn(show, func(shown bool) {
+			name, label := "eye", "Show API key"
+			if shown {
+				name, label = "eye-closed", "Hide API key"
+			}
+			iconButton(name, tr(label)).KeepFocus().Disabled(func() bool { return !canToggle() }).OnClick(toggle)
+		})
 	})
 }
 
