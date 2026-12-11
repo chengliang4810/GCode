@@ -422,6 +422,9 @@ func (a *App) activityRevealStarts(rowID string, blocks []contracts.Block, strea
 			start = now.Add(time.Duration(min(arrival, activityStaggerSteps)) * activityRowStagger)
 			a.storeActivityReveal(key, start)
 			arrival++
+		case !start.IsZero() && now.Sub(start) >= max(activityRowRevealDuration, activityConnectorDuration):
+			start = time.Time{}
+			a.storeActivityReveal(key, start)
 		}
 		starts[i] = start
 	}
@@ -473,7 +476,7 @@ func activityRowStyle(motion func() activityRowMotion, height float32) style.Att
 			return style.Of(style.Height(height), style.Align(style.Center))
 		}
 		return style.Of(style.Height(height*frame.progress), style.Overflow(style.ClipY), style.Align(style.Start),
-			ui.LiveOpacity(frame.content), style.Margin(activityRevealLift*(1-frame.content), 0, 0, 0))
+			style.Opacity(frame.content), style.Margin(activityRevealLift*(1-frame.content), 0, 0, 0))
 	})
 }
 
