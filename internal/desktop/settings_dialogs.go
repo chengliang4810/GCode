@@ -198,6 +198,7 @@ func (a *App) selectSettingsSection(section string) {
 	a.dismissProviderExport()
 	a.routeEditor.open = false
 	a.section = section
+	a.syncCloudSettingsPage()
 	if section == "Personalization" {
 		a.loadGlobalAgentsDraft()
 	}

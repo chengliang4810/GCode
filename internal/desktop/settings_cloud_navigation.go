@@ -53,6 +53,7 @@ func (a *App) runCloudSettingsCommand(kind string) {
 	ctx, cancel := context.WithCancel(a.ctx)
 	page.cancel = cancel
 	page.busy, page.error = kind, ""
+	a.refreshCloudPage()
 	page.waitingStatus = false
 	generation := page.generation
 	sessionScope, sessionGeneration := a.captureSessionScope()
@@ -64,6 +65,7 @@ func (a *App) runCloudSettingsCommand(kind string) {
 			return
 		}
 		page.busy, page.cancel = "", nil
+		defer a.refreshCloudPage()
 		if err != nil {
 			if kind == "cloud.refresh" {
 				page.error = "Couldn't check Cloud: " + err.Error()

@@ -73,6 +73,7 @@ type App struct {
 	providerExport                                     providerExportState
 	chooseProviderImportPath, chooseProviderExportPath func() (string, error)
 	cloudPage                                          cloudSettingsPageState
+	cloudPageRevision                                  *ui.Signal[uint64]
 	agentsDraft                                        string
 	agentsSaved                                        string
 	agentsLoading                                      bool
@@ -649,7 +650,12 @@ func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 		teamsChanged := teamUpdates != nil && !reflect.DeepEqual(a.state.TeamRuns, s.TeamRuns)
 		loginUpdates := a.integrationUI.loginRevision
 		loginChanged := loginUpdates != nil && !reflect.DeepEqual(a.state.Integrations.Login, s.Integrations.Login)
+		cloudChanged := a.cloudPageRevision != nil && (a.state.User.SignedIn != s.User.SignedIn ||
+			!reflect.DeepEqual(a.state.Integrations.Cloud, s.Integrations.Cloud))
 		a.state = s
+		if cloudChanged {
+			a.refreshCloudPage()
+		}
 		a.syncComposerSendPreference()
 		if automationsChanged {
 			a.automationUI.refreshPage()
@@ -742,6 +748,9 @@ func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 		a.pruneSessionUIState()
 		// A failure the user can already see has nothing left to announce.
 		a.acknowledgeVisibleFailures()
+		if a.cloudPage.active {
+			a.syncCloudSettingsPage()
+		}
 	}
 }
 

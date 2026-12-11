@@ -82,13 +82,12 @@ func TestComposerCloudStandardAuthorizationUIAndSend(t *testing.T) {
 	}
 	footerGitClick(t, tt, "Select device")
 	cloudRows := 0
-	for _, text := range tt.Texts() {
-		if text == "Cloud" {
+	for _, item := range tt.AccessAll() {
+		if item.Name == "Cloud" {
 			cloudRows++
 		}
 	}
-	// One menu choice contributes its accessible label and native text.
-	if cloudRows != 2 {
+	if cloudRows != 1 {
 		t.Fatalf("device menu exposed per-session machines beside the one virtual Cloud row: %d", cloudRows)
 	}
 	footerGitClick(t, tt, "Cloud")

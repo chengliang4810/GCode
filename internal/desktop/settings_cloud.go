@@ -10,8 +10,21 @@ import (
 )
 
 func (a *App) cloudSettings() {
-	c := ui.Current()
 	a.integrationSubtitle("Run your agents in cloud sandboxes.")
+	if a.cloudPageRevision == nil {
+		a.cloudPageRevision = ui.NewSignal(uint64(0))
+	}
+	ui.DynamicOn(a.cloudPageRevision.Get, func(uint64) { a.cloudSettingsBody() })
+}
+
+func (a *App) refreshCloudPage() {
+	if a.cloudPageRevision != nil {
+		a.cloudPageRevision.Update(func(value uint64) uint64 { return value + 1 })
+	}
+}
+
+func (a *App) cloudSettingsBody() {
+	c := ui.Current()
 	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if a.cloudPage.error != "" {
 		// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -97,7 +110,11 @@ func (a *App) cloudSettings() {
 				// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 				services := c
 				ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
-					controlCodeButton(g.UserCode, a.state.Settings.Appearance.CodeFont).Label(tr("Copy GitHub code ") + g.UserCode).OnClick(func() { services.WriteClipboard(g.UserCode); a.integrationUI.GithubCopied = true })
+					controlCodeButton(g.UserCode, a.state.Settings.Appearance.CodeFont).Label(tr("Copy GitHub code ") + g.UserCode).OnClick(func() {
+						services.WriteClipboard(g.UserCode)
+						a.integrationUI.GithubCopied = true
+						a.refreshCloudPage()
+					})
 					if a.integrationUI.GithubCopied {
 						// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Text(tr("Copied")).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
