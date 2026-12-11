@@ -75,6 +75,7 @@ type app struct {
 	newProject   *ui.Signal[*projectPicker]
 	compactMode  bool
 
+	fileViewState     *ui.Signal[fileScreenState]
 	fileProjectID     string
 	fileDir           string
 	files             filesState
@@ -403,6 +404,7 @@ func (a *app) resumeConversation() bool {
 func (a *app) update(fn func()) {
 	apply := func() {
 		fn()
+		a.syncFilesView()
 		a.syncRoute()
 	}
 	if a.win == nil {

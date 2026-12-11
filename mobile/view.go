@@ -231,37 +231,41 @@ func (a *app) setLanguage(language string) {
 
 func (a *app) filesView() {
 	k := a.phoneTokens()
-	if t := a.fileTerminal; t != nil && t.visible {
+	ui.Dynamic(func() { a.filesContent(k, a.fileScreenUpdates().Get()) })
+}
+
+func (a *app) filesContent(k tokens, view fileScreenState) {
+	if t := view.terminal; t != nil {
 		a.fileTerminalView(k, t)
 		return
 	}
 	bar := barOptions{Center: func() { a.deviceCenter(k, a.t("Files")) }}
-	if a.fileProjectID != "" && a.filePreview.path == "" && a.files.loaded {
+	if view.project != "" && view.preview.path == "" && view.listing.loaded {
 		bar.Trailing = func() {
 			// TODO(mygo 1.0): barIcon no longer takes a context: give the key to the element it makes with .Key
 			barIcon(k, "terminal", a.t("Open terminal"), false, a.openFileTerminal)
 		}
 	}
-	if a.fileProjectID != "" {
+	if view.project != "" {
 		bar.Leading = func() {
 			// TODO(mygo 1.0): barIcon no longer takes a context: give the key to the element it makes with .Key
 			barIcon(k, "alt-arrow-left", a.t("Up"), false, a.upFiles)
 		}
 	}
 	phoneBar(k, bar)
-	if a.fileProjectID == "" {
-		a.fileProjects(k)
+	if view.project == "" {
+		ui.DynamicOn(a.hostRevision.Get, func(uint64) { a.fileProjects(k) })
 		return
 	}
-	if a.filePreview.path != "" {
-		a.previewView(k, "project-preview", a.filePreview, a.refreshFiles, func() {
-			a.downloadWorkspaceFile(&a.filePreview, a.fileProjectID, "", a.runProjectFile)
+	if view.preview.path != "" {
+		a.previewView(k, "project-preview", view.preview, a.refreshFiles, func() {
+			a.downloadWorkspaceFile(&a.filePreview, view.project, "", a.runProjectFile)
 		})
 		return
 	}
 	a.directoryView(k, directoryViewOptions{
-		id: "file-entries:" + a.fileProjectID, path: a.fileDir, label: a.directoryLabel(),
-		loadingLabel: a.t("Loading project files…"), listing: a.files,
+		id: "file-entries:" + view.project, path: view.directory, label: a.directoryLabel(),
+		loadingLabel: a.t("Loading project files…"), listing: view.listing,
 		refresh: a.refreshFiles, openDir: a.openFileDir, openFile: a.openProjectFile,
 	})
 }

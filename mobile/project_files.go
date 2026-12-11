@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"gcode/internal/contracts"
+	"github.com/egoist/mygo/ui"
 )
 
 var projectFilesFor = (*link).projectFiles
@@ -27,6 +29,39 @@ type filePreviewState struct {
 	problem         string
 	downloading     bool
 	downloadProblem string
+}
+
+type fileScreenState struct {
+	project, directory string
+	listing            filesState
+	preview            filePreviewState
+	terminal           *fileTerminal
+}
+
+func (a *app) fileScreen() fileScreenState {
+	view := fileScreenState{project: a.fileProjectID, directory: a.fileDir, listing: a.files, preview: a.filePreview}
+	if t := a.fileTerminal; t != nil && t.visible {
+		view.terminal = t
+	}
+	return view
+}
+
+func (a *app) fileScreenUpdates() *ui.Signal[fileScreenState] {
+	if a.fileViewState == nil {
+		a.fileViewState = ui.NewSignalFunc(a.fileScreen(), func(a, b fileScreenState) bool {
+			return a.project == b.project && a.directory == b.directory && a.preview == b.preview &&
+				a.terminal == b.terminal && a.listing.root == b.listing.root && a.listing.loaded == b.listing.loaded &&
+				a.listing.loading == b.listing.loading && a.listing.truncated == b.listing.truncated &&
+				a.listing.problem == b.listing.problem && slices.Equal(a.listing.files, b.listing.files)
+		})
+	}
+	return a.fileViewState
+}
+
+func (a *app) syncFilesView() {
+	if a.fileViewState != nil {
+		a.fileViewState.Set(a.fileScreen())
+	}
 }
 
 func (a *app) openProject(id string) {

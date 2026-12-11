@@ -335,6 +335,7 @@ func TestTheFilesTabSaysWhatItNeeds(t *testing.T) {
 
 	// A directory with nothing in it is a state, not a failure.
 	a.files = filesState{root: "/srv/books", loaded: true}
+	a.repaint()
 	tt.Frame()
 	if !tt.HasText(a.t("This directory is empty.")) {
 		t.Fatalf("an empty directory says nothing: %v", tt.Texts())
