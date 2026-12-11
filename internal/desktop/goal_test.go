@@ -39,7 +39,9 @@ func (s *goalUIService) Execute(ctx context.Context, command contracts.Command) 
 func setGoalFixture(a *App, sessionID string, goal *contracts.SessionGoal) {
 	for i := range a.state.Sessions {
 		if a.state.Sessions[i].ID == sessionID {
-			a.state.Sessions[i].Goal = goal
+			a.state.Sessions[i].Goal = goal.Clone()
+			a.publishTranscriptUpdates()
+			return
 		}
 	}
 }
@@ -128,6 +130,7 @@ func TestGoalBannerUsesAuthoritativeStateAndRoutesCommands(t *testing.T) {
 		t.Fatal("pause optimistically changed authoritative goal state")
 	}
 	goal.Status = contracts.GoalPaused
+	setGoalFixture(a, a.sessionID, goal)
 	tt.Frame()
 	if err := tt.Click("Resume goal"); err != nil {
 		t.Fatal(err)
@@ -193,6 +196,7 @@ func TestGoalResumeControlWhileSessionBusy(t *testing.T) {
 				t.Fatalf("busy goal toggle did not request resume: commands=%v err=%v", service.commands, err)
 			}
 			goal.Status, goal.Phase = contracts.GoalActive, contracts.GoalQueued
+			setGoalFixture(a, a.sessionID, goal)
 			tt.Frame()
 			if !tt.HasText("Goal waiting to resume") {
 				t.Fatal("waiting state was not displayed")
@@ -246,6 +250,7 @@ func TestGoalSideChatIsolationAndSubagentReadOnly(t *testing.T) {
 			a.state.Sessions[i].SubagentType = "Explore"
 		}
 	}
+	a.publishTranscriptUpdates()
 	tt.Frame()
 	for _, label := range []string{"Pause goal", "Resume goal", "Edit goal", "Start a goal"} {
 		if _, ok := tt.Find(label); ok {

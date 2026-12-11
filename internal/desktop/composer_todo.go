@@ -171,7 +171,7 @@ func (a *App) composerAttachedPanels(session contracts.Session, scope string) {
 		return
 	}
 	a.todoTray(session, scope)
-	a.goalBanner(session)
+	a.liveGoalBanner(session.ID)
 }
 
 func (a *App) todoTray(session contracts.Session, scope string) {

@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 	"time"
 
@@ -75,6 +76,7 @@ func (a *App) updateGoal(command contracts.Command) {
 		a.goalActions = make(map[string]bool)
 	}
 	a.goalActions[command.SessionID] = true
+	a.publishTranscriptUpdates()
 	scope, generation := a.captureSessionScope()
 	a.backgroundTask(func() func() {
 		started := time.Now()
@@ -86,6 +88,7 @@ func (a *App) updateGoal(command contracts.Command) {
 		applog.Printf(applog.Desktop, command.SessionID, "goal action snapshot finished kind=%s session=%s goal=%s request=%s duration_ms=%d error=%v", command.Kind, command.SessionID, command.ID, command.RequestID, time.Since(snapshotStarted).Milliseconds(), snapshotErr)
 		return func() {
 			delete(a.goalActions, command.SessionID)
+			defer a.publishTranscriptUpdates()
 			if snapshotErr == nil && a.sessionGenerationCurrent(generation, scope) {
 				a.apply(snapshot)
 			} else if snapshotErr != nil && err == nil {
@@ -100,6 +103,31 @@ func (a *App) updateGoal(command contracts.Command) {
 				}
 			}
 		}
+	})
+}
+
+func (a *App) liveGoalBanner(sessionID string) {
+	type bannerState struct {
+		goal          *contracts.SessionGoal
+		status        contracts.SessionStatus
+		busySubagents bool
+	}
+	state := ui.NewMemoFunc(func() bannerState {
+		a.transcriptUpdates().Get()
+		for _, session := range a.state.Sessions {
+			if session.ID == sessionID && session.SubagentType == "" && session.Goal != nil {
+				return bannerState{session.Goal, session.Status, session.RunningSubagents > 0}
+			}
+		}
+		return bannerState{}
+	}, func(before, after bannerState) bool { return reflect.DeepEqual(before, after) })
+	ui.Dynamic(func() {
+		current := state.Get()
+		session := contracts.Session{ID: sessionID, Status: current.status, Goal: current.goal}
+		if current.busySubagents {
+			session.RunningSubagents = 1
+		}
+		a.goalBanner(session)
 	})
 }
 
@@ -138,7 +166,10 @@ func (a *App) goalBanner(session contracts.Session) {
 			objective.TooltipTruncated()
 			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(liveDuration(goal.Running(), func() string { return i18n.Duration(a.state.Settings.General.Language, goalElapsed(goal, a.now())) })).Key("goal-duration:"+session.ID).Style(style.NoShrink(true), style.SingleLine(true), style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Muted), style.FontFeatures("tnum"))
-			pending := a.goalActions[session.ID]
+			pending := func() bool {
+				a.transcriptUpdates().Get()
+				return a.goalActions[session.ID]
+			}
 			// TODO(mygo 1.0): inlineIconButton no longer takes a context: give the key to the element it makes with .Key
 			inlineIconButton("trash-bin-minimalistic", tr("Clear goal")).Disabled(pending).OnClick(func() { a.updateGoal(contracts.Command{Kind: "goal.clear", SessionID: session.ID, ID: goal.ID}) })
 			switch {
