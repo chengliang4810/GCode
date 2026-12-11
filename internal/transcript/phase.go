@@ -67,6 +67,9 @@ func turnPhaseActivity(messages []contracts.Message, turnID string) (contracts.B
 			if foregroundSubagentRunning(block.Subagent) {
 				return block, 0, true
 			}
+			if block.Subagent != nil && block.Subagent.Background {
+				continue
+			}
 			if block.Tool != nil {
 				switch block.Tool.Category() {
 				case contracts.ToolEditFile, contracts.ToolWriteFile, contracts.ToolApplyPatch:

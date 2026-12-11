@@ -32,18 +32,39 @@ func activityFixture() contracts.Message {
 }
 
 func transcriptTester(t *testing.T, a *App, message *contracts.Message, width, height int, dark bool) *ui.Tester {
+	tt, _ := transcriptTesterWithUpdates(t, a, message, width, height, dark)
+	return tt
+}
+
+func transcriptTesterWithUpdates(t *testing.T, a *App, message *contracts.Message, width, height int, dark bool) (*ui.Tester, func()) {
 	t.Helper()
 	a.palette = design.Palette("gcode", dark)
-	return ui.NewTester(func() {
+	updates := ui.NewSignal(0)
+	var ctx *ui.Context
+	tt := ui.NewTester(func() {
 		c := ui.Current()
+		ctx = c
 		c.DisableAnimations()
 		c.SetTheme(a.palette.UI())
 		// TODO(mygo 1.0): .Background(a.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// TODO(mygo 1.0): .TextColor(a.palette.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		c.Root().Style(style.Background(a.palette.Background), style.Font("Geist"), style.FontSize(13), style.TextColor(a.palette.Text))
 		a.md.Theme = &markdown.Theme{Font: "Geist", FontSize: 14, LineHeight: 1.75}
-		ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24)).Children(func() { a.transcriptMessageForTest(*message) })
+		ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24)).Children(func() {
+			ui.Dynamic(func() {
+				updates.Get()
+				a.transcriptMessageForTest(*message)
+			})
+		})
 	}, float32(width), float32(height))
+	return tt, func() {
+		ctx.Post(func() {
+			a.state.Messages[message.SessionID] = []contracts.Message{*message}
+			a.publishTranscriptUpdates()
+			updates.Update(func(n int) int { return n + 1 })
+		})
+		tt.Frame()
+	}
 }
 
 func TestTranscriptNativeDisclosureAndFixedTreeGeometry(t *testing.T) {
@@ -348,7 +369,7 @@ func TestTranscriptWorkingStatusReplacesNewestGroupSummary(t *testing.T) {
 					m.Blocks = []contracts.Block{m.Blocks[0], m.Blocks[1]}
 					a.state.Runs = []contracts.Run{{ID: m.TurnID, SessionID: m.SessionID, Status: runStatusRunning, StartedAt: started}}
 					a.state.Messages[m.SessionID] = []contracts.Message{m}
-					tt := transcriptTester(t, a, &m, width, 700, dark)
+					tt, update := transcriptTesterWithUpdates(t, a, &m, width, 700, dark)
 					caption := "Reading README.md…"
 					if countExactLabels(tt.Texts(), caption) != 1 || !tt.HasText("17s") {
 						t.Fatalf("status missing or duplicated: %v", tt.Texts())
@@ -376,7 +397,7 @@ func TestTranscriptWorkingStatusReplacesNewestGroupSummary(t *testing.T) {
 					// A background child card can arrive without ending the live group.
 					m.Blocks = append(m.Blocks,
 						contracts.Block{ID: "child", Kind: "subagent", Subagent: &contracts.Subagent{ID: "child", Name: "Inspect callers", Status: "running", Background: true}})
-					tt.Frame()
+					update()
 					if countExactLabels(tt.Texts(), caption) != 1 {
 						t.Fatalf("trailing blocks split the status: %v", tt.Texts())
 					}
@@ -399,13 +420,14 @@ func TestTranscriptWorkingStatusReplacesNewestGroupSummary(t *testing.T) {
 						t.Fatalf("timer shifted: before=%+v after=%+v", elapsed, next)
 					}
 					m.Blocks[1].Tool.Path = strings.Repeat("nested/", 16) + "server.go"
-					tt.Frame()
+					update()
 					longElapsed, ok := tt.Find("18s")
 					if !ok || math.Abs(float64(longElapsed.W-elapsed.W)) > .01 || longElapsed.X+longElapsed.W+18 > float32(width)-24 {
 						t.Fatalf("long caption clipped timer or trailing arrow: %+v", longElapsed)
 					}
 					m.Blocks = append(m.Blocks, contracts.Block{ID: "update", Kind: "text", Text: "The check is complete."})
-					tt.Frame()
+					update()
+					tt.Advance(time.Second)
 					if !tt.HasText("The check is complete.") || tt.HasText("18s") != compact ||
 						tt.HasText("Progress update: The check is complete.") != compact {
 						t.Fatalf("unexpected streaming reply or working status: %v", tt.Texts())
@@ -417,8 +439,7 @@ func TestTranscriptWorkingStatusReplacesNewestGroupSummary(t *testing.T) {
 							a.state.Sessions[i].Status = contracts.Idle
 						}
 					}
-					a.state.Messages[m.SessionID] = []contracts.Message{m}
-					tt.Frame()
+					update()
 					if tt.HasText(caption) || tt.HasText("18s") {
 						t.Fatal("completed group retained its runtime status")
 					}
@@ -526,7 +547,7 @@ func TestTranscriptAutoExpandToolGroups(t *testing.T) {
 		m := activityFixture()
 		m.Blocks = m.Blocks[:1]
 		m.Streaming = true
-		tt := transcriptTester(t, a, &m, 760, 700, false)
+		tt, update := transcriptTesterWithUpdates(t, a, &m, 760, 700, false)
 		const liveRow = "Thought process: I’ll read the layout contract, then run the regression check."
 		if _, found := tt.Find(liveRow); !found {
 			t.Fatal("enabled setting did not open the current group")
@@ -544,7 +565,7 @@ func TestTranscriptAutoExpandToolGroups(t *testing.T) {
 			}
 		}
 		m.Streaming = false
-		tt.Frame()
+		update()
 		if shown := tt.HasText(reasoningPreview(m.Blocks[0].Text, false)); shown != manual {
 			t.Fatalf("settled group visible = %t, manually opened = %t", shown, manual)
 		}

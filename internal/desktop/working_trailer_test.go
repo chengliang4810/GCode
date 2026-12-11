@@ -316,7 +316,8 @@ func TestWorkingTrailerFollowsSessionAndParksAfterCompletion(t *testing.T) {
 	}
 	a.state.Runs = append(a.state.Runs, contracts.Run{ID: "status-test", SessionID: "chat-0", StartedAt: started, Status: "running"})
 	builds := 0
-	tt := ui.NewTester(func() { builds++; a.View() }, 1320, 880)
+	var ctx *ui.Context
+	tt := ui.NewTester(func() { ctx = ui.Current(); builds++; a.View() }, 1320, 880)
 	label := activityLabel(t, a, "chat-0")
 	if !tt.HasText(label) || !tt.HasText("17s") {
 		t.Fatal("working indicator was not attached to the transcript tail")
@@ -329,6 +330,7 @@ func TestWorkingTrailerFollowsSessionAndParksAfterCompletion(t *testing.T) {
 			a.state.Sessions[i].Status = contracts.Idle
 		}
 	}
+	ctx.Post(a.publishTranscriptUpdates)
 	tt.Frame()
 	if tt.HasText(label) {
 		t.Fatal("completed run retained a working indicator")
@@ -407,6 +409,7 @@ func TestSideWorkingTrailerUsesChildRunAndSettlesWithIt(t *testing.T) {
 
 func TestSideWorkingGroupsKeepIndependentStatus(t *testing.T) {
 	a, tt, child := sideViewTester(t)
+	tt.Close()
 	started := time.Date(2026, 11, 27, 8, 0, 0, 0, time.UTC)
 	a.now = func() time.Time { return started.Add(17 * time.Second) }
 	for i, id := range []string{a.sessionID, child.ID} {
@@ -424,6 +427,8 @@ func TestSideWorkingGroupsKeepIndependentStatus(t *testing.T) {
 			Status: runStatusRunning, StartedAt: started.Add(time.Duration(i*6) * time.Second)})
 	}
 	a.state.Revision++
+	tt = ui.NewTester(a.View, 1600, 1000)
+	defer tt.Close()
 	tt.Frame()
 	for _, id := range []string{a.sessionID, child.ID} {
 		if countExactLabels(tt.Texts(), "Inspect "+id+"…") != 1 {
