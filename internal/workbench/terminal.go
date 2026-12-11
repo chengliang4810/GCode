@@ -16,7 +16,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 type terminalView struct {
 	meta       contracts.Terminal
 	native     *terminal.Terminal
@@ -25,7 +24,6 @@ type terminalView struct {
 	loading    bool
 	appearance string
 	resource   closeSlot
-	body       ui.Handle
 	focusBody  bool
 	live       bool
 }
@@ -406,10 +404,10 @@ func (s *State) terminalView(id string) {
 		return
 	}
 	if v.native != nil {
-		body := terminal.View(v.native).Bind(&v.body).Style(style.Grow(1), style.Width(style.Fill))
+		body := terminal.View(v.native).Style(style.Grow(1), style.Width(style.Fill))
 		if v.focusBody {
 			// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
-			body.Focus()
+			body.AutoFocus()
 			v.focusBody = false
 		}
 	}
