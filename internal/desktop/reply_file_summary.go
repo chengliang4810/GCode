@@ -53,7 +53,7 @@ func (a *App) replyFileSummary(message contracts.Message) {
 			})
 		})
 		parts.Panel(func(panel ui.Element) {
-			panel.Style(ui.Animate(&ui.Transition{Animation: activityFoldAnimation}), s.Enter(s.Collapse(true)), s.Exit(s.Collapse(true)))
+			styleActivityFold(panel, motion)
 			for _, change := range message.FileChanges {
 				a.replyFileSummaryRow(message.ID, change)
 			}

@@ -264,6 +264,7 @@ func (a *App) activityGroup(row transcriptRow, message contracts.Message, status
 		}
 	}
 	motion := a.activityMotion
+	source, selection := a.linkSource, a.linkSelection
 	root.Children(func() {
 		parts := ui.CollapsibleBase(open)
 		trigger := parts.Trigger.Key("activity-toggle:"+row.ID).
@@ -340,7 +341,12 @@ func (a *App) activityGroup(row transcriptRow, message contracts.Message, status
 			a.activityDisclosure(open, color, 14)
 		})
 		parts.Panel(func(panel ui.Element) {
-			panel.Style(ui.Animate(&ui.Transition{Animation: activityFoldAnimation}), style.Enter(style.Collapse(true)), style.Exit(style.Collapse(true)))
+			previousMotion, previousSource, previousSelection := a.activityMotion, a.linkSource, a.linkSelection
+			a.activityMotion, a.linkSource, a.linkSelection = motion, source, selection
+			defer func() {
+				a.activityMotion, a.linkSource, a.linkSelection = previousMotion, previousSource, previousSelection
+			}()
+			styleActivityFold(panel, motion)
 			// Source top pad continues the trunk instead of leaving a 2px gap.
 			ui.Box().Style(style.Width(style.Fill), style.Height(2)).Draw(func(p *ui.Painter, r ui.Rect) {
 				a.activityStem(p, r.X+activityTrunkX, r.Y, r.H)
@@ -519,6 +525,7 @@ func firstLine(text string) string {
 }
 
 func (a *App) activityItem(id string, block contracts.Block, continues, live bool, motion func() activityRowMotion) {
+	foldMotion := a.activityMotion
 	rowHeight := activityRowHeightFor()
 	if block.Tool != nil && block.Tool.Category() == contracts.ToolReadFile {
 		a.activityReadItem(id, block, continues, motion)
@@ -620,7 +627,7 @@ func (a *App) activityItem(id string, block contracts.Block, continues, live boo
 			})
 		})
 		parts.Panel(func(panel ui.Element) {
-			panel.Style(ui.Animate(&ui.Transition{Animation: activityFoldAnimation}), style.Enter(style.Collapse(true)), style.Exit(style.Collapse(true)))
+			styleActivityFold(panel, foldMotion)
 			ui.Column().Style(style.Width(style.Fill), style.Padding(0, 0, 1, activityGutter+activityTextGap), style.Gap(0)).Children(func() {
 				detail := block
 				detail.ID = id
