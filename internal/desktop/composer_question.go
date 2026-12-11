@@ -139,6 +139,24 @@ func (a *App) questionCommandFinished(cmd contracts.Command, err error) bool {
 	return true
 }
 
+func (a *App) questionOrMessageComposer(sessionID, scope string, messageComposer func()) {
+	type questionKey struct {
+		id      string
+		pending bool
+	}
+	ui.DynamicOn(func() questionKey {
+		a.transcriptUpdates().Get()
+		if request := a.pendingQuestionRequest(sessionID); request != nil {
+			return questionKey{id: request.ID, pending: true}
+		}
+		return questionKey{}
+	}, func(questionKey) {
+		if !a.questionComposer(sessionID, scope) {
+			messageComposer()
+		}
+	})
+}
+
 func (a *App) questionComposer(sessionID, scope string) bool {
 	c := ui.Current()
 	q := a.pendingQuestionRequest(sessionID)

@@ -278,73 +278,72 @@ func (a *App) sideComposerView(session contracts.Session, state *sideComposerSta
 	ui.Column().Style(s.Width(s.Fill)).Children(func() {
 		// TODO(mygo 1.0): .MaxWidth(outerWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(outerWidth), s.AlignSelf(s.Center), s.Padding(0, 16, 16, 16)).Children(func() {
-			if a.questionComposer(session.ID, "side:"+session.ID) {
-				return
-			}
-			currentSession := func() contracts.Session {
-				a.transcriptUpdates().Get()
-				return a.sideSessionSnapshot(session.ID)
-			}
-			running := func() bool { return sideSessionBusy(currentSession()) }
-			action := func(hasText bool) (composerSendMode, bool) {
-				state.stagedUpdates().Get()
-				canSend := state.Pending == nil && state.Importing == 0 && state.modelID != "" &&
-					(hasText || len(state.Attachments) > 0)
-				return composerMode(running(), canSend, a.activeTurnSendPreference().Get()), canSend
-			}
-			a.composerAttachedPanels(session, "side")
-			a.nativeComposerSurface(composerSurfaceProps{
-				keyPrefix: "side:" + session.ID + ":",
-				draft:     &state.Draft, input: &state.Input, surface: &state.Surface, controls: controls,
-				inputLabel: tr("Message to ") + session.Title, attachLabel: tr("Attach files to ") + session.Title,
-				sendLabel: tr("Send message to ") + session.Title, stopLabel: tr("Stop response in ") + session.Title,
-				steerLabel: "Steer the running response", queueLabel: "Queue for the next turn", action: action,
-				running:   running,
-				widthHint: max(0, outerWidth()-32),
-				autofocus: true, focusPending: &state.FocusPending,
-				renderStaged: func() {
-					items := func() []contracts.Attachment {
-						state.stagedUpdates().Get()
-						return state.Attachments
-					}
-					ui.Show(func() bool { return len(items()) > 0 }, func() {
-						ui.Row().Style(s.Wrap(true), s.Padding(12, 16, 0, 16), s.Gap(6)).Children(func() {
-							ui.For(items, func(item contracts.Attachment) string { return item.ID }, func(item contracts.Attachment) {
-								ui.Row().Style(s.Align(s.Center)).Children(func() {
-									a.attachmentChip(item, false)
-									attachmentDismissButton(tr("Remove side attachment: ") + item.Name).OnClick(func() {
-										for i, candidate := range state.Attachments {
-											if candidate.ID == item.ID {
-												state.Attachments = append(state.Attachments[:i], state.Attachments[i+1:]...)
-												state.refreshStaged()
-												break
+			a.questionOrMessageComposer(session.ID, "side:"+session.ID, func() {
+				currentSession := func() contracts.Session {
+					a.transcriptUpdates().Get()
+					return a.sideSessionSnapshot(session.ID)
+				}
+				running := func() bool { return sideSessionBusy(currentSession()) }
+				action := func(hasText bool) (composerSendMode, bool) {
+					state.stagedUpdates().Get()
+					canSend := state.Pending == nil && state.Importing == 0 && state.modelID != "" &&
+						(hasText || len(state.Attachments) > 0)
+					return composerMode(running(), canSend, a.activeTurnSendPreference().Get()), canSend
+				}
+				a.composerAttachedPanels(session, "side")
+				a.nativeComposerSurface(composerSurfaceProps{
+					keyPrefix: "side:" + session.ID + ":",
+					draft:     &state.Draft, input: &state.Input, surface: &state.Surface, controls: controls,
+					inputLabel: tr("Message to ") + session.Title, attachLabel: tr("Attach files to ") + session.Title,
+					sendLabel: tr("Send message to ") + session.Title, stopLabel: tr("Stop response in ") + session.Title,
+					steerLabel: "Steer the running response", queueLabel: "Queue for the next turn", action: action,
+					running:   running,
+					widthHint: max(0, outerWidth()-32),
+					autofocus: true, focusPending: &state.FocusPending,
+					renderStaged: func() {
+						items := func() []contracts.Attachment {
+							state.stagedUpdates().Get()
+							return state.Attachments
+						}
+						ui.Show(func() bool { return len(items()) > 0 }, func() {
+							ui.Row().Style(s.Wrap(true), s.Padding(12, 16, 0, 16), s.Gap(6)).Children(func() {
+								ui.For(items, func(item contracts.Attachment) string { return item.ID }, func(item contracts.Attachment) {
+									ui.Row().Style(s.Align(s.Center)).Children(func() {
+										a.attachmentChip(item, false)
+										attachmentDismissButton(tr("Remove side attachment: ") + item.Name).OnClick(func() {
+											for i, candidate := range state.Attachments {
+												if candidate.ID == item.ID {
+													state.Attachments = append(state.Attachments[:i], state.Attachments[i+1:]...)
+													state.refreshStaged()
+													break
+												}
 											}
-										}
+										})
 									})
 								})
 							})
 						})
-					})
-				},
-				onSend: func(text string) bool {
-					current := currentSession()
-					return current.ID != "" && a.sendSideMessage(current, state, text)
-				}, onStop: func() { a.stopSideMessage(session.ID) },
-				onChooseAttach: func() { a.sideAttachmentWork(session.ID, state, contracts.AttachmentImportRequest{}, true) },
-				onPaste:        func(services ui.Clipboard) bool { return a.pasteSideAttachments(session.ID, state, services) },
-				onFilesDrop: func(paths []string) {
-					a.sideAttachmentWork(session.ID, state, contracts.AttachmentImportRequest{Paths: paths}, false)
-				},
-				onMention: func(file workbench.FileDrag) { state.Draft += " @" + file.Path },
-			})
-			ui.Box().Style(s.Height(8), s.NoShrink(true))
-			ui.Row().Style(s.Width(s.Fill), s.Height(composerFooterHeight), s.Margin(0, 0, -8, 0), s.Justify(s.End), s.Padding(0, 10, 0, 4)).Children(func() {
-				a.conversationMetricsView(session.ID)
-				a.composerUsage(session, &state.FooterUsage, true)
-			})
-			failure := func() string { state.stagedUpdates().Get(); return state.Failure }
-			ui.Show(func() bool { return failure() != "" }, func() {
-				ui.Text(failure).Style(s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Readable(a.palette.Danger)), s.Margin(6, 12, 0, 12))
+					},
+					onSend: func(text string) bool {
+						current := currentSession()
+						return current.ID != "" && a.sendSideMessage(current, state, text)
+					}, onStop: func() { a.stopSideMessage(session.ID) },
+					onChooseAttach: func() { a.sideAttachmentWork(session.ID, state, contracts.AttachmentImportRequest{}, true) },
+					onPaste:        func(services ui.Clipboard) bool { return a.pasteSideAttachments(session.ID, state, services) },
+					onFilesDrop: func(paths []string) {
+						a.sideAttachmentWork(session.ID, state, contracts.AttachmentImportRequest{Paths: paths}, false)
+					},
+					onMention: func(file workbench.FileDrag) { state.Draft += " @" + file.Path },
+				})
+				ui.Box().Style(s.Height(8), s.NoShrink(true))
+				ui.Row().Style(s.Width(s.Fill), s.Height(composerFooterHeight), s.Margin(0, 0, -8, 0), s.Justify(s.End), s.Padding(0, 10, 0, 4)).Children(func() {
+					a.conversationMetricsView(session.ID)
+					a.composerUsage(session, &state.FooterUsage, true)
+				})
+				failure := func() string { state.stagedUpdates().Get(); return state.Failure }
+				ui.Show(func() bool { return failure() != "" }, func() {
+					ui.Text(failure).Style(s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Readable(a.palette.Danger)), s.Margin(6, 12, 0, 12))
+				})
 			})
 		})
 		// Share the central composer's bottom inset so both pills align.

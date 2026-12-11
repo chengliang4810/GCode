@@ -324,98 +324,97 @@ func (a *App) composerView(hero func() bool, frame func() composerDockFrame) {
 		block.Children(func() {
 			a.remoteConnectionStatus()
 			a.queueRows(a.sessionID)
-			if a.questionComposer(a.sessionID, "main:"+a.sessionID) {
-				return
-			}
-			selectors := func() float32 { return frame().Selectors }
-			ui.Show(func() bool { return selectors() > .001 }, func() {
-				a.composerGreeting(selectors)
-				ui.Column().Key("composer-selectors").Style(s.Width(s.Fill), s.Height(func() float32 { return 20 * selectors() }),
-					s.Dynamic(func() s.Attr { return s.Margin(0, 0, 8*selectors(), 0) }), s.Overflow(s.Clip)).Children(func() {
-					ui.Row().Style(s.Width(s.Fill), s.Height(20), s.Padding(0, 10), s.Justify(s.End), s.Gap(8), s.Opacity(selectors)).Children(func() {
-						a.projectPicker()
-						a.devicePicker()
-					})
-				})
-			})
-			running := func() bool {
-				a.transcriptUpdates().Get()
-				return a.currentSession().Status == contracts.Working
-			}
-			// One source for the button, the key and the inline hint: the
-			// reason the send path itself would refuse this draft.
-			reason := func() string {
-				a.stagedComposerUpdates().Get()
-				a.transcriptUpdates().Get()
-				return a.sendBlockReason()
-			}
-			action := func(hasText bool) (composerSendMode, bool) {
-				canSend := reason() == "" && (hasText || len(a.attachments)+len(a.annotations) > 0)
-				return composerMode(running(), canSend, a.activeTurnSendPreference().Get()), canSend
-			}
-			a.composerAttachedPanels(a.currentSession(), "main")
-			// A stop request already sent is reflected in the button itself, so
-			// a second press cannot ask for the same stop again.
-			stopLabel := "Stop response"
-			if a.sessionRunStopping(a.sessionID) {
-				stopLabel = tr("Stopping…")
-			}
-			a.nativeComposerSurface(composerSurfaceProps{
-				draft: &a.draft, input: &a.composer, surface: &a.composerSurface, controls: a.centralControls(),
-				inputLabel: "Message", attachLabel: "Attach files", sendLabel: "Send message", stopLabel: stopLabel,
-				steerLabel: "Steer the running response", queueLabel: "Queue for the next turn", action: action,
-				running:      running,
-				focusPending: &a.focusComposer,
-				sending:      a.pendingSendInFlight(),
-				hero:         hero,
-				handoff: func() composerHandoff {
-					frame()
-					return a.composerHandoff
-				},
-				widthHint: max(0, outerWidth()-32),
-				// The key refuses with the same reason the button shows as
-				// disabled, so a blocked Enter explains itself below the pill.
-				sendBlockReason: reason,
-				renderStaged: func() {
-					ui.Show(func() bool {
-						a.stagedComposerUpdates().Get()
-						return len(a.attachments) > 0 || len(a.annotations) > 0
-					}, func() {
-						ui.Row().Style(s.Wrap(true), s.Padding(12, 16, 0, 16), s.Gap(6)).Children(func() {
-							a.annotationChips()
-							ui.For(func() []contracts.Attachment {
-								a.stagedComposerUpdates().Get()
-								return a.attachments
-							}, func(item contracts.Attachment) string { return item.ID }, func(item contracts.Attachment) {
-								a.attachmentChip(item, true)
-							})
+			a.questionOrMessageComposer(a.sessionID, "main:"+a.sessionID, func() {
+				selectors := func() float32 { return frame().Selectors }
+				ui.Show(func() bool { return selectors() > .001 }, func() {
+					a.composerGreeting(selectors)
+					ui.Column().Key("composer-selectors").Style(s.Width(s.Fill), s.Height(func() float32 { return 20 * selectors() }),
+						s.Dynamic(func() s.Attr { return s.Margin(0, 0, 8*selectors(), 0) }), s.Overflow(s.Clip)).Children(func() {
+						ui.Row().Style(s.Width(s.Fill), s.Height(20), s.Padding(0, 10), s.Justify(s.End), s.Gap(8), s.Opacity(selectors)).Children(func() {
+							a.projectPicker()
+							a.devicePicker()
 						})
 					})
-				},
-				onSend: a.send, onStop: func() { a.dispatch(contracts.Command{Kind: "message.stop", SessionID: a.sessionID}) },
-				onChooseAttach: a.chooseAttachments, onPaste: a.pasteAttachments,
-				onFilesDrop: func(paths []string) { a.importAttachments(contracts.AttachmentImportRequest{Paths: paths}) },
-				onMention:   func(file workbench.FileDrag) { a.draft += " @" + file.Path },
-			})
-			// The blocked send says why under the pill and above the footer.
-			blocked := a.prompt.blockedReason
-			ui.Watch(reason, func(current, _ string) {
-				if current != blocked.Peek() {
-					blocked.Set("")
+				})
+				running := func() bool {
+					a.transcriptUpdates().Get()
+					return a.currentSession().Status == contracts.Working
 				}
-			})
-			ui.Show(func() bool { return blocked.Get() != "" }, func() {
-				ui.Text(func() string { return tr(blocked.Get()) }).Key("composer-send-hint").Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted), s.Margin(6, 2, 0, 14), s.SingleLine(true))
-			})
-			ui.Box().Style(s.Height(8), s.NoShrink(true))
-			ui.Row().Key("composer-footer").Style(s.Width(s.Fill), s.Height(composerFooterHeight), s.Margin(0, 0, -8, 0), s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center)).Children(func() { a.composerFooterGit() })
-				a.conversationMetricsView(a.sessionID)
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				footer := func() float32 { return frame().Footer }
-				ui.Show(func() bool { return footer() > .001 }, func() {
-					// TODO(mygo 1.0): .Opacity(footer) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Opacity(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Row().Style(s.NoShrink(true), s.Padding(0, 10, 0, 4), s.Opacity(footer)).Children(func() { a.composerUsage(a.currentSession(), &a.footerUsage, false) })
+				// One source for the button, the key and the inline hint: the
+				// reason the send path itself would refuse this draft.
+				reason := func() string {
+					a.stagedComposerUpdates().Get()
+					a.transcriptUpdates().Get()
+					return a.sendBlockReason()
+				}
+				action := func(hasText bool) (composerSendMode, bool) {
+					canSend := reason() == "" && (hasText || len(a.attachments)+len(a.annotations) > 0)
+					return composerMode(running(), canSend, a.activeTurnSendPreference().Get()), canSend
+				}
+				a.composerAttachedPanels(a.currentSession(), "main")
+				// A stop request already sent is reflected in the button itself, so
+				// a second press cannot ask for the same stop again.
+				stopLabel := "Stop response"
+				if a.sessionRunStopping(a.sessionID) {
+					stopLabel = tr("Stopping…")
+				}
+				a.nativeComposerSurface(composerSurfaceProps{
+					draft: &a.draft, input: &a.composer, surface: &a.composerSurface, controls: a.centralControls(),
+					inputLabel: "Message", attachLabel: "Attach files", sendLabel: "Send message", stopLabel: stopLabel,
+					steerLabel: "Steer the running response", queueLabel: "Queue for the next turn", action: action,
+					running:      running,
+					focusPending: &a.focusComposer,
+					sending:      a.pendingSendInFlight(),
+					hero:         hero,
+					handoff: func() composerHandoff {
+						frame()
+						return a.composerHandoff
+					},
+					widthHint: max(0, outerWidth()-32),
+					// The key refuses with the same reason the button shows as
+					// disabled, so a blocked Enter explains itself below the pill.
+					sendBlockReason: reason,
+					renderStaged: func() {
+						ui.Show(func() bool {
+							a.stagedComposerUpdates().Get()
+							return len(a.attachments) > 0 || len(a.annotations) > 0
+						}, func() {
+							ui.Row().Style(s.Wrap(true), s.Padding(12, 16, 0, 16), s.Gap(6)).Children(func() {
+								a.annotationChips()
+								ui.For(func() []contracts.Attachment {
+									a.stagedComposerUpdates().Get()
+									return a.attachments
+								}, func(item contracts.Attachment) string { return item.ID }, func(item contracts.Attachment) {
+									a.attachmentChip(item, true)
+								})
+							})
+						})
+					},
+					onSend: a.send, onStop: func() { a.dispatch(contracts.Command{Kind: "message.stop", SessionID: a.sessionID}) },
+					onChooseAttach: a.chooseAttachments, onPaste: a.pasteAttachments,
+					onFilesDrop: func(paths []string) { a.importAttachments(contracts.AttachmentImportRequest{Paths: paths}) },
+					onMention:   func(file workbench.FileDrag) { a.draft += " @" + file.Path },
+				})
+				// The blocked send says why under the pill and above the footer.
+				blocked := a.prompt.blockedReason
+				ui.Watch(reason, func(current, _ string) {
+					if current != blocked.Peek() {
+						blocked.Set("")
+					}
+				})
+				ui.Show(func() bool { return blocked.Get() != "" }, func() {
+					ui.Text(func() string { return tr(blocked.Get()) }).Key("composer-send-hint").Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted), s.Margin(6, 2, 0, 14), s.SingleLine(true))
+				})
+				ui.Box().Style(s.Height(8), s.NoShrink(true))
+				ui.Row().Key("composer-footer").Style(s.Width(s.Fill), s.Height(composerFooterHeight), s.Margin(0, 0, -8, 0), s.Gap(8), s.Align(s.Center)).Children(func() {
+					ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center)).Children(func() { a.composerFooterGit() })
+					a.conversationMetricsView(a.sessionID)
+					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+					footer := func() float32 { return frame().Footer }
+					ui.Show(func() bool { return footer() > .001 }, func() {
+						// TODO(mygo 1.0): .Opacity(footer) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Opacity(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Row().Style(s.NoShrink(true), s.Padding(0, 10, 0, 4), s.Opacity(footer)).Children(func() { a.composerUsage(a.currentSession(), &a.footerUsage, false) })
+					})
 				})
 			})
 		})

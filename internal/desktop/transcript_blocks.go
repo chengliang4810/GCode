@@ -60,10 +60,24 @@ func (a *App) transcriptBlock(m contracts.Message, b contracts.Block) {
 	case "question":
 		if b.Question != nil {
 			q := b.Question
-			value := tr("Awaiting your answer…")
-			if q.Resolved && len(q.Pages) > 0 {
-				value = q.Pages[0].Header
-			}
+			waiting := tr("Awaiting your answer…")
+			value := ui.NewMemo(func() string {
+				a.transcriptUpdates().Get()
+				question := q
+			findQuestion:
+				for _, message := range slices.Backward(a.state.Messages[m.SessionID]) {
+					for _, block := range message.Blocks {
+						if current := block.Question; block.ID == b.ID && current != nil && current.ID == q.ID {
+							question = current
+							break findQuestion
+						}
+					}
+				}
+				if question.Resolved && len(question.Pages) > 0 {
+					return question.Pages[0].Header
+				}
+				return waiting
+			})
 			// TODO(mygo 1.0): .Radius(design.Controls().InputRadius) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			// TODO(mygo 1.0): .Border(a.palette.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Row().Key("question-record-"+q.ID).Style(s.Width(s.Fill), s.Padding(6, 8), s.Radius(design.Controls().InputRadius), s.BorderWidth(1), s.BorderColor(a.palette.Border), s.Gap(8), s.Align(s.Center)).Children(func() {
