@@ -327,7 +327,7 @@ func (a *composerController) reasoningPopover(anchor ui.Element) {
 		panel.Children(func() {
 			card := a.floatingSurface(ui.Column().Style(s.Width(s.Fill), s.MaxHeight(budget), s.Padding(4), s.Radius(12), s.Overflow(s.Clip)), 12)
 			card.Children(func() {
-				ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(max(0, budget-10))).Focusable().KeepFocus().AutoFocus().Children(a.effortPanel)
+				ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(max(0, budget-10))).Focusable().AutoFocus().Children(a.effortPanel)
 			})
 		})
 	}, ui.Placement{Side: side, Align: s.End, Offset: 6, EdgeMargin: composerSelectorInset})
