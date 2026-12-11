@@ -16,7 +16,21 @@ func (a *App) providerSettings() {
 		a.customProviderSettings()
 		return
 	}
+	revision := a.integrationUI.pageUpdates()
+	ui.Dynamic(func() {
+		revision.Get()
+		a.providerSettingsContent()
+	})
+}
+
+func (a *App) providerSettingsContent() {
 	state := a.state.Integrations
+	selectTarget := func(id string) {
+		view := &a.integrationUI
+		view.ProviderTarget, view.ExpandedProvider = id, ""
+		view.APIProvider, view.APIKey = "", ""
+		view.refreshPage()
+	}
 	ui.Row().Style(s.Width(s.Fill), s.Padding(0, 8), s.Align(s.Center)).Children(func() {
 		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(tr("Device")).Style(s.TextColor(a.palette.Muted))
@@ -37,15 +51,13 @@ func (a *App) providerSettings() {
 				}
 				// TODO(mygo 1.0): this handler changes a.integrationUI.ProviderTarget, a.integrationUI.ExpandedProvider, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 				menu.Item(a.deviceDisplayName(d)).Checked(d.ID == a.integrationTarget()).OnClick(func() {
-					a.integrationUI.ProviderTarget = d.ID
-					a.integrationUI.ExpandedProvider = ""
+					selectTarget(d.ID)
 				})
 			}
 			if a.state.User.SignedIn && a.state.Integrations.Cloud.State == "ready" {
 				menu.Separator()
 				menu.Item(tr("Cloud")).Checked(a.integrationTarget() == "cloud-1").OnClick(func() {
-					a.integrationUI.ProviderTarget = "cloud-1"
-					a.integrationUI.ExpandedProvider = ""
+					selectTarget("cloud-1")
 				})
 			}
 		}).Label(tr("Provider device"))
@@ -104,6 +116,7 @@ func (a *App) providerRow(p contracts.Provider, d contracts.ProviderDetails) {
 			} else {
 				a.integrationUI.ExpandedProvider = p.ID
 			}
+			a.integrationUI.refreshPage()
 		})
 		trigger.Children(func() {
 			// TODO(mygo 1.0): .Background(a.palette.Text.Alpha(.06)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -311,22 +324,32 @@ func (a *App) providerAccounts(p contracts.Provider, d contracts.ProviderDetails
 					if p.ID == "openai" {
 						key = "OpenAI API key"
 					}
-					textButton(tr("+ Add ") + tr(key)).Label(tr("Add ") + tr(key)).OnClick(func() { a.integrationUI.APIProvider = p.ID; a.integrationUI.APIKey = "" })
+					textButton(tr("+ Add ") + tr(key)).Label(tr("Add ") + tr(key)).OnClick(func() {
+						a.integrationUI.APIProvider, a.integrationUI.APIKey = p.ID, ""
+						a.integrationUI.refreshPage()
+					})
 				}
 			})
 		}
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.integrationUI.APIProvider == p.ID {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.Padding(8, 0)).Children(func() {
-				designsystem.TextInput(&a.integrationUI.APIKey).Password(true).Placeholder(tr("Paste an API key")).Element.Label(tr("API key")).AutoFocus()
+				key := ui.NewSignal(a.integrationUI.APIKey)
+				designsystem.TextInputSignal(key).Password(true).Placeholder(tr("Paste an API key")).
+					OnChange(func() { a.integrationUI.APIKey = key.Peek() }).Element.Label(tr("API key")).AutoFocus()
 				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(tr("Stored encrypted in your account for Cloud. It becomes the account used by your Cloud sessions.")).Style(s.TextColor(a.palette.Muted))
 				ui.Row().Style(s.Justify(s.End), s.Gap(8)).Children(func() {
-					textButton(tr("Cancel")).OnClick(func() { a.integrationUI.APIProvider = ""; a.integrationUI.APIKey = "" })
-					textButton(tr("Save key")).Disabled(strings.TrimSpace(a.integrationUI.APIKey) == "" || a.integrationUI.APISaving).OnClick(func() {
+					textButton(tr("Cancel")).OnClick(func() {
+						a.integrationUI.APIProvider, a.integrationUI.APIKey = "", ""
+						a.integrationUI.refreshPage()
+					})
+					saving := ui.NewSignal(a.integrationUI.APISaving)
+					textButton(tr("Save key")).Disabled(func() bool { return strings.TrimSpace(key.Get()) == "" || saving.Get() }).OnClick(func() {
 						cmd := a.integrationCommand("provider.apiKey.save", p.ID)
 						cmd.Text = a.integrationUI.APIKey
 						a.integrationUI.APISaving = true
+						saving.Set(true)
 						a.dispatch(cmd)
 					})
 				})
