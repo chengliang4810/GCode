@@ -143,7 +143,9 @@ func TestBackgroundAdjustmentCannotApplyToReplacementImage(t *testing.T) {
 	if !tt.HasText("Background changed. Close and adjust the new image.") {
 		t.Fatal("stale image warning missing")
 	}
-	_ = tt.Click("Apply background adjustment")
+	if apply, ok := tt.AccessByRole(ui.RoleButton, "Apply background adjustment"); !ok || !apply.Disabled {
+		t.Fatal("stale crop still has an enabled Apply action")
+	}
 	snapshot, err = backend.Snapshot(ctx)
 	if err != nil {
 		t.Fatal(err)

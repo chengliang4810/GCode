@@ -22,10 +22,30 @@ type backgroundSettingsState struct {
 	Thumbnail                         *ui.Bitmap
 	Draft                             design.BackgroundAdjustment
 	Dialog                            *ui.Signal[bool]
+	updates                           *ui.Signal[uint64]
+	adjustment                        contracts.BackgroundAdjustment
 }
 
 func (s *backgroundSettingsState) adjusting() bool {
 	return s.Dialog != nil && s.Dialog.Get()
+}
+
+func (s *backgroundSettingsState) changes() *ui.Signal[uint64] {
+	if s.updates == nil {
+		s.updates = ui.NewSignal(uint64(0))
+	}
+	return s.updates
+}
+
+func (s *backgroundSettingsState) refresh() {
+	s.changes().Update(func(revision uint64) uint64 { return revision + 1 })
+}
+
+func (s *backgroundSettingsState) setError(message string) {
+	if s.Error != message {
+		s.Error = message
+		s.refresh()
+	}
 }
 
 func adjustmentFromContract(a contracts.BackgroundAdjustment) design.BackgroundAdjustment {
@@ -57,17 +77,17 @@ func (a *App) backgroundTask(work func() func()) {
 func (a *App) backgroundCommand(state *backgroundSettingsState, command contracts.Command, after func()) {
 	command = command.Clone()
 	scope, generation := a.captureSessionScope()
-	state.Error = ""
+	state.setError("")
 	a.backgroundTask(func() func() {
 		err := a.service.Execute(a.ctx, command)
 		snapshot, snapshotErr := a.service.Snapshot(a.ctx, scope...)
 		return func() {
 			if err != nil {
-				state.Error = err.Error()
+				state.setError(err.Error())
 				return
 			}
 			if snapshotErr != nil {
-				state.Error = snapshotErr.Error()
+				state.setError(snapshotErr.Error())
 				return
 			}
 			if a.sessionGenerationCurrent(generation, scope) {
@@ -84,7 +104,7 @@ func (a *App) chooseBackground(state *backgroundSettingsState) {
 	if a.win == nil {
 		return
 	}
-	state.Error = ""
+	state.setError("")
 	window := a.win
 	title := a.t("Choose New Thread Composer Background")
 	go func() {
@@ -94,7 +114,7 @@ func (a *App) chooseBackground(state *backgroundSettingsState) {
 				return
 			}
 			if err != nil {
-				state.Error = err.Error()
+				state.setError(err.Error())
 				return
 			}
 			if len(paths) > 0 {
@@ -108,7 +128,12 @@ func (a *App) prepareBackground(state *backgroundSettingsState) {
 	settings := a.state.Settings.Appearance
 	dark := strings.EqualFold(settings.Mode, "dark") || strings.EqualFold(settings.Mode, "system") && a.systemDark
 	key := fmt.Sprintf("%s|%s|%t", settings.BackgroundAssetRef, settings.BackgroundEffect, dark)
+	adjustmentChanged := state.adjustment != settings.BackgroundAdjustment
+	state.adjustment = settings.BackgroundAdjustment
 	if key == state.Key {
+		if adjustmentChanged {
+			state.refresh()
+		}
 		return
 	}
 	state.Key = key
@@ -117,14 +142,17 @@ func (a *App) prepareBackground(state *backgroundSettingsState) {
 	state.Loading = false
 	state.LoadError = ""
 	if settings.BackgroundAssetRef == "" {
+		state.refresh()
 		return
 	}
 	reader, ok := a.service.(contracts.ResourceService)
 	if !ok {
 		state.LoadError = "Image unavailable. Choose a replacement or remove it."
+		state.refresh()
 		return
 	}
 	state.Loading = true
+	state.refresh()
 	light := !dark
 	a.backgroundTask(func() func() {
 		data, err := reader.ReadResource(a.ctx, settings.BackgroundAssetRef)
@@ -147,6 +175,7 @@ func (a *App) prepareBackground(state *backgroundSettingsState) {
 			if state.Key != key {
 				return
 			}
+			defer state.refresh()
 			state.Loading = false
 			if err != nil {
 				state.LoadError = "Image unavailable. Choose a replacement or remove it."
@@ -171,46 +200,55 @@ func (a *App) backgroundSettings() {
 	}
 	p := &a.state.Settings.Appearance
 	owner.Children(func() {
-		meta := "No image selected"
-		if p.Background != "" {
-			meta = p.BackgroundName
-			if state.LoadError != "" && !state.Loading {
-				meta = "Image unavailable. Choose a replacement or remove it."
-			}
+		type backgroundRow struct {
+			path, name, effect, loadError string
+			loading, adjustable           bool
+			thumbnail                     *ui.Bitmap
 		}
-		a.settingsRow("New thread background", meta, func() {
-			if p.Background != "" {
-				if state.Bitmap != nil {
-					// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
-					textButton(tr("Adjust")).Label(tr("Adjust background")).OnClick(func() {
-						state.DialogPath = p.Background
-						state.Draft = adjustmentFromContract(p.BackgroundAdjustment)
-						state.Dialog.Set(true)
-					})
+		ui.DynamicOn(func() backgroundRow {
+			state.changes().Get()
+			return backgroundRow{p.Background, p.BackgroundName, p.BackgroundEffect, state.LoadError, state.Loading, state.Bitmap != nil, state.Thumbnail}
+		}, func(row backgroundRow) {
+			meta := "No image selected"
+			if row.path != "" {
+				meta = row.name
+				if row.loadError != "" && !row.loading {
+					meta = "Image unavailable. Choose a replacement or remove it."
 				}
-				textButton(tr("Replace image")).OnClick(func() { a.chooseBackground(state) })
-				textButton(tr("Remove")).Label(tr("Remove background")).OnClick(func() { a.backgroundCommand(state, contracts.Command{Kind: "background.remove"}, nil) })
-			} else {
-				textButton(tr("Choose image")).OnClick(func() { a.chooseBackground(state) })
 			}
-		}, func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if state.Thumbnail != nil {
-				// TODO(mygo 1.0): .Border(a.palette.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Image(state.Thumbnail).Fit(ui.Cover).Style(s.Width(36), s.Height(36), s.Radius(10), s.Overflow(s.Clip), s.BorderWidth(1), s.BorderColor(a.palette.Border))
+			a.settingsRow("New thread background", meta, func() {
+				if row.path != "" {
+					if row.adjustable {
+						// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
+						textButton(tr("Adjust")).Label(tr("Adjust background")).OnClick(func() {
+							state.DialogPath = p.Background
+							state.Draft = adjustmentFromContract(p.BackgroundAdjustment)
+							state.Dialog.Set(true)
+						})
+					}
+					textButton(tr("Replace image")).OnClick(func() { a.chooseBackground(state) })
+					textButton(tr("Remove")).Label(tr("Remove background")).OnClick(func() { a.backgroundCommand(state, contracts.Command{Kind: "background.remove"}, nil) })
+				} else {
+					textButton(tr("Choose image")).OnClick(func() { a.chooseBackground(state) })
+				}
+			}, func() {
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+				if row.thumbnail != nil {
+					// TODO(mygo 1.0): .Border(a.palette.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Image(row.thumbnail).Fit(ui.Cover).Style(s.Width(36), s.Height(36), s.Radius(10), s.Overflow(s.Clip), s.BorderWidth(1), s.BorderColor(a.palette.Border))
+				}
+			})
+			if row.path != "" {
+				line()
+				a.settingsRow("Background effect", backgroundEffectDescription(row.effect), func() {
+					a.settingsChoice("Background effect", &p.BackgroundEffect, []settingOption{{"none", "None"}, {"dither", "Dither"}, {"ascii", "ASCII"}, {"halftone", "Halftone"}, {"scanlines", "Scanlines"}}, nil)
+				})
 			}
 		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if state.Error != "" {
-			// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(state.Error).Style(s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Readable(a.palette.Danger)), s.Margin(0, 16, 12, 16))
-		}
-		if p.Background != "" {
-			line()
-			a.settingsRow("Background effect", backgroundEffectDescription(p.BackgroundEffect), func() {
-				a.settingsChoice("Background effect", &p.BackgroundEffect, []settingOption{{"none", "None"}, {"dither", "Dither"}, {"ascii", "ASCII"}, {"halftone", "Halftone"}, {"scanlines", "Scanlines"}}, nil)
-			})
-		}
+		message := func() string { state.changes().Get(); return state.Error }
+		ui.Show(func() bool { return message() != "" }, func() {
+			ui.Text(message).Style(s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Readable(a.palette.Danger)), s.Margin(0, 16, 12, 16))
+		})
 	})
 	a.backgroundAdjustmentDialog(state)
 }
@@ -251,6 +289,7 @@ func (a *App) backgroundAdjustmentDialog(state *backgroundSettingsState) {
 			Style(s.Width(func() float32 { return min(max(viewport.Get().Width-40, 1), 600) }), s.Padding(20), s.Radius(12))
 		a.floatingSurface(panel, 12)
 		ready := func() bool {
+			state.changes().Get()
 			return state.Bitmap != nil && !state.Loading && state.DialogPath == a.state.Settings.Appearance.Background
 		}
 		closeDialog := func() { state.Dialog.Set(false) }
@@ -373,18 +412,21 @@ func (a *App) backgroundAdjustmentDialog(state *backgroundSettingsState) {
 				}
 				return true
 			})
-			if !ready() {
-				preview.Children(func() {
-					message := "Preparing preview…"
-					if state.DialogPath != a.state.Settings.Appearance.Background {
-						message = "Background changed. Close and adjust the new image."
-					} else if state.LoadError != "" {
-						message = "Image unavailable. Choose a replacement or remove it."
+			ui.Watch(state.changes().Get, func(_, _ uint64) { preview.Repaint() })
+			preview.Children(func() {
+				ui.Show(func() bool { return !ready() }, func() {
+					message := func() string {
+						if state.DialogPath != a.state.Settings.Appearance.Background {
+							return tr("Background changed. Close and adjust the new image.")
+						} else if state.LoadError != "" {
+							return tr("Image unavailable. Choose a replacement or remove it.")
+						}
+						return tr("Preparing preview…")
 					}
-					ui.Text(tr(message)).Style(s.Position(s.Absolute), s.Left(12), s.Right(12),
+					ui.Text(message).Style(s.Position(s.Absolute), s.Left(12), s.Right(12),
 						s.Top(func() float32 { return size().Height/2 - 8 }), s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Muted))
 				})
-			}
+			})
 		})
 		ui.Row().Style(s.Width(s.Fill), s.Margin(14, 0, 0, 0), s.Align(s.Center), s.Gap(12)).Children(func() {
 			textButton(tr("Reset")).Label(tr("Reset background adjustment")).OnClick(func() {
@@ -392,17 +434,17 @@ func (a *App) backgroundAdjustmentDialog(state *backgroundSettingsState) {
 				update(design.DefaultBackgroundAdjustment())
 			})
 			ui.Spacer()
-			textButton("−").Label(tr("Background zoom out")).Disabled(!ready()).OnClick(func() { zoomCenter(state.Draft.Zoom - .1) })
+			textButton("−").Label(tr("Background zoom out")).Disabled(func() bool { return !ready() }).OnClick(func() { zoomCenter(state.Draft.Zoom - .1) })
 			designsystem.StepSliderSignal(position, 1, 4, .1).Key("background-zoom").Style(s.Width(168)).
-				Label(tr("Background zoom")).Disabled(!ready()).OnChange(func() { zoomCenter(float32(position.Peek())) })
+				Label(tr("Background zoom")).Disabled(func() bool { return !ready() }).OnChange(func() { zoomCenter(float32(position.Peek())) })
 			ui.Text(func() string { return fmt.Sprintf(tr("%.0f%%"), position.Get()*100) }).
 				Style(s.Width(52), s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Muted))
-			textButton("+").Label(tr("Background zoom in")).Disabled(!ready()).OnClick(func() { zoomCenter(state.Draft.Zoom + .1) })
+			textButton("+").Label(tr("Background zoom in")).Disabled(func() bool { return !ready() }).OnClick(func() { zoomCenter(state.Draft.Zoom + .1) })
 		})
 		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(a.palette.Border), s.Margin(18, 0, 12, 0))
 		ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(8)).Children(func() {
 			textButton(tr("Cancel")).Label(tr("Cancel background adjustment")).OnClick(closeDialog)
-			primaryButton(tr("Apply")).Label(tr("Apply background adjustment")).Disabled(!ready()).OnClick(apply)
+			primaryButton(tr("Apply")).Label(tr("Apply background adjustment")).Disabled(func() bool { return !ready() }).OnClick(apply)
 		})
 	})
 }
