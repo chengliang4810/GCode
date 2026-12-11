@@ -154,7 +154,7 @@ func TestNativeSVGRendererShowsEveryDiagramLabel(t *testing.T) {
 					// TODO(mygo 1.0): .Size(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Image(svg).Style(s.Width(width), s.Height(height))
 				})
-			}, int(math.Ceil(entry.Width)), int(math.Ceil(entry.Height)))
+			}, float32(math.Ceil(entry.Width)), float32(math.Ceil(entry.Height)))
 			pixels := tt.Image()
 			if directory := os.Getenv("GCODE_DIAGRAM_EVIDENCE"); directory != "" && (entry.ID == "gcode-dark" || entry.ID == "gcode-light") {
 				if err := os.MkdirAll(directory, 0755); err != nil {
