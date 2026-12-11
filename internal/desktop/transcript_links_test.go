@@ -37,7 +37,7 @@ func linkTestApp(t *testing.T) *App {
 func linkMessageTester(t *testing.T, a *App, message contracts.Message, dark bool) *ui.Tester {
 	t.Helper()
 	a.palette = design.Palette("gcode", dark)
-	return ui.NewTester(func() {
+	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.DisableAnimations()
 		c.SetTheme(a.palette.UI())
@@ -46,6 +46,8 @@ func linkMessageTester(t *testing.T, a *App, message contracts.Message, dark boo
 		a.prepareTranscriptMarkdown()
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24)).Selectable().Children(func() { a.transcriptMessageForTest(message) })
 	}, 680, 500)
+	tt.Frame()
+	return tt
 }
 
 func TestTranscriptLinksShareFileRoutingAcrossRenderers(t *testing.T) {

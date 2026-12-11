@@ -7,7 +7,6 @@ import (
 
 	"gcode/internal/linkui"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/markdown"
 )
 
 // Session identities remain in scoped snapshots even when their bodies are
@@ -69,10 +68,6 @@ func (a *App) pruneSessionUIState() {
 	maps.DeleteFunc(a.todoPanels, func(key string, _ *todoPanelState) bool { return absentScope(key) })
 	maps.DeleteFunc(a.transcriptSelections, func(key string, _ *linkui.Selection) bool { return absentScope(key) })
 	maps.DeleteFunc(a.transcriptHover, func(key string, _ *ui.Signal[string]) bool { return absentScope(key) })
-	maps.DeleteFunc(a.linkOptions, func(key string, _ *markdown.Options) bool {
-		at := strings.LastIndexByte(key, ':')
-		return at >= 0 && !exists[key[:at]]
-	})
 }
 
 func pruneSessionMap[V any](items map[string]V, exists map[string]bool) {

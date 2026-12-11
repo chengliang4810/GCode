@@ -205,7 +205,6 @@ type App struct {
 	messages                                      *transcriptScroll
 	md                                            markdown.Options
 	userMD                                        markdown.Options
-	linkOptions                                   map[string]*markdown.Options
 	transcriptImageLoads                          int
 	imageGIF                                      *imageGIFPlayback
 	imageGIFLoading                               bool

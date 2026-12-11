@@ -49,22 +49,15 @@ func (a *App) transcriptScope(pane string, build func()) {
 	selection.Menu(root)
 }
 
-// Keep delayed actions bound to the paragraph's source, rather than the last
-// conversation built in another pane. Options own image caches and are not copied.
+// Keep delayed Markdown blocks bound to their source conversation and
+// selection scope, including when a conversation is open in two panes.
 func (a *App) transcriptOptions(sessionID string, user bool) *markdown.Options {
 	c := ui.Current()
 	if sessionID == "" {
 		sessionID = a.sessionID
 	}
-	if a.linkOptions == nil {
-		a.linkOptions = map[string]*markdown.Options{}
-	}
-	key := fmt.Sprintf("%s:%t", sessionID, user)
-	options := a.linkOptions[key]
-	if options == nil {
-		options = &markdown.Options{}
-		a.linkOptions[key] = options
-	}
+	options := &markdown.Options{}
+	selection := a.linkSelection
 	base := &a.md
 	if user {
 		base = &a.userMD
@@ -78,9 +71,9 @@ func (a *App) transcriptOptions(sessionID string, user bool) *markdown.Options {
 	options.LinkMenu = linkui.MarkdownMenu(a.linkConfig(sessionID, "", c.OpenURL))
 	options.OnLink = func(raw string) { a.openTranscriptLink(sessionID, raw) }
 	options.Block = func(document *parser.Document, index int) bool {
-		previous := a.linkSource
-		a.linkSource = sessionID
-		defer func() { a.linkSource = previous }()
+		previousSource, previousSelection := a.linkSource, a.linkSelection
+		a.linkSource, a.linkSelection = sessionID, selection
+		defer func() { a.linkSource, a.linkSelection = previousSource, previousSelection }()
 		if a.transcriptImageBlock(sessionID, document, index) {
 			return true
 		}
