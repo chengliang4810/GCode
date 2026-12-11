@@ -161,21 +161,22 @@ func TestSessionAgentElapsedDigitsStayStable(t *testing.T) {
 		t.Run(fmt.Sprintf("dark=%v", dark), func(t *testing.T) {
 			a := testApp(t, "default")
 			a.palette = design.Palette("gcode-dark", dark)
-			duration := "1m 11s"
+			duration := ui.NewSignal("1m 11s")
 			tt := ui.NewTester(func() {
 				c := ui.Current()
 				c.SetTheme(a.palette.UI())
-				a.controlSessionActivity("Agent", "Running", func() string { return duration })
+				a.controlSessionActivity("Agent", "Running", duration.Get)
 			}, 320, 80)
-			initial, ok := tt.Find(duration)
+			initial, ok := tt.Find(duration.Peek())
 			if !ok {
 				t.Fatal("agent elapsed time is missing")
 			}
 			for _, seconds := range []int{12, 18, 19, 20, 28, 48, 59} {
-				duration = fmt.Sprintf("1m %02ds", seconds)
+				label := fmt.Sprintf("1m %02ds", seconds)
+				duration.Set(label)
 				tt.Frame()
-				if bounds, ok := tt.Find(duration); !ok || bounds != initial {
-					t.Fatalf("agent duration moved at %s: %+v, want %+v", duration, bounds, initial)
+				if bounds, ok := tt.Find(label); !ok || bounds != initial {
+					t.Fatalf("agent duration moved at %s: %+v, want %+v", label, bounds, initial)
 				}
 			}
 		})

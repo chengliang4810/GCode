@@ -25,13 +25,13 @@ func TestQueueRowsStayInsideComposerWidth(t *testing.T) {
 						a.state.Messages[a.sessionID] = nil
 						a.state.Revision++
 					}
-					var surface ui.Rect
-					tt := ui.NewTester(func() {
-						a.View()
-						surface = a.composerSurface
-					}, float32(width), 880)
+					tt := ui.NewTester(a.View, float32(width), 880)
 					tt.Advance(time.Second)
 					tt.Frame()
+					surface := a.composerSurface
+					if surface.W <= 0 || surface.H <= 0 {
+						t.Fatalf("composer has no geometry: %+v", surface)
+					}
 					for _, label := range []string{"First queued message", "Second queued message", "Send now (interrupt)", "Edit queued message", "Remove queued message"} {
 						bounds, ok := tt.Find(label)
 						if !ok {
