@@ -393,6 +393,7 @@ func TestTranscriptTablePNGContainsRowsAndColumnsOutsideViewport(t *testing.T) {
 
 func TestTranscriptWideTableScrollAndPreviewHeader(t *testing.T) {
 	app := testApp(t, "default")
+	nestedTable := ui.NewSignal(false)
 	app.palette = design.Palette("gcode-light", false)
 	source := "| Column 1 | Column 2 | Column 3 | Column 4 | Column 5 |\n|---|---|---|---|---|\n"
 	for i := 0; i < 24; i++ {
@@ -409,7 +410,13 @@ func TestTranscriptWideTableScrollAndPreviewHeader(t *testing.T) {
 			// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
 			ui.Column().Style(s.Width(s.Fill), s.Height(400)).DrawOver(func(_ *ui.Painter, bounds ui.Rect) { app.conversationViewport = bounds }).Children(func() {
 				ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-					ui.Column().Style(s.Width(320)).Children(func() { markdown.View(source, &app.md) })
+					ui.Column().Style(s.Width(320)).Children(func() {
+						ui.DynamicOn(nestedTable.Get, func(nested bool) {
+							app.nestedMarkdownTable = nested
+							defer func() { app.nestedMarkdownTable = false }()
+							markdown.View(source, &app.md)
+						})
+					})
 				})
 			})
 		})
@@ -433,20 +440,23 @@ func TestTranscriptWideTableScrollAndPreviewHeader(t *testing.T) {
 	tt.MoveTo(ui.Point{X: card.X + card.W/2, Y: card.Y + 20})
 	tableFrame, _ := tt.Find("Table frame")
 	tt.RightClickAt(ui.Point{X: tableFrame.X + 4, Y: tableFrame.Y + 16})
-	if err := tt.ChooseMenuItem("Use conversation width"); err != nil {
+	if err := tt.Click("Use conversation width"); err != nil {
 		t.Fatal(err)
 	}
+	tt.Frame()
 	widened, _ := tt.Find("Table frame")
 	if widened.W <= tableFrame.W {
-		t.Fatal("wide table did not expand into the conversation")
+		t.Fatalf("wide table did not expand into the conversation: before=%+v after=%+v room=%+v", tableFrame, widened, app.conversationViewport)
 	}
-	app.nestedMarkdownTable = true
+	nestedTable.Set(true)
+	tt.Frame()
 	tt.Frame()
 	nested, _ := tt.Find("Table frame")
 	if nested.W != tableFrame.W {
 		t.Fatal("nested table borrowed the main conversation's width")
 	}
-	app.nestedMarkdownTable = false
+	nestedTable.Set(false)
+	tt.Frame()
 	tt.Frame()
 	tt.MoveTo(ui.Point{X: card.X + card.W/2, Y: card.Y + 20})
 	zoom, ok := tt.Find("Zoom in")

@@ -125,9 +125,9 @@ func (a *App) transcriptTableBlock(document *parser.Document, index int) bool {
 			a.linkSource, a.linkSelection = source, selection
 			defer func() { a.linkSource, a.linkSelection = prevSource, prevSelection }()
 			widths := fitTranscriptTableWidths(natural, g.width)
-			container := ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true))
+			container := ui.Column().Style(s.Width(g.width), s.MinWidth(0), s.NoShrink(true))
 			if g.left > 0 {
-				container.Style(s.Width(g.width), s.Margin(0, 0, 0, -g.left))
+				container.Style(s.Margin(0, 0, 0, -g.left))
 			}
 			container.Children(func() {
 				frame := ui.Column().Key(state.key("table-frame")).Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.Radius(12), s.BorderWidth(1), s.BorderColor(a.palette.Border), s.Background(a.palette.Background), s.Overflow(s.Clip)).Selectable().Role(ui.RoleTable).Label(tr("Table frame"))
