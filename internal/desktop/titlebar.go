@@ -160,7 +160,9 @@ func (a *App) titlebarRow(overlay bool) {
 				return
 			}
 			if a.route == "settings" {
-				ui.Text(tr(a.section)).Key("settings-title").Style(s.FontWeight(600), s.SingleLine(true))
+				ui.DynamicOn(a.settingsSectionSignal().Get, func(section string) {
+					ui.Text(tr(section)).Key("settings-title").Style(s.FontWeight(600), s.SingleLine(true))
+				})
 				return
 			}
 			if takeover {

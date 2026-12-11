@@ -54,6 +54,20 @@ func TestTitlebarSettingsClearsNativeButtonsDuringSidebarMotion(t *testing.T) {
 	}
 }
 
+func TestTitlebarSettingsTitleTracksSection(t *testing.T) {
+	a := testApp(t, "default")
+	a.OpenRoute("settings/General")
+	tt := ui.NewTester(a.titlebar, 900, 100)
+	if !tt.HasText("General") {
+		t.Fatal("initial settings title is missing")
+	}
+	a.selectSettingsSection("Shortcuts")
+	tt.Frame()
+	if !tt.HasText("Shortcuts") || tt.HasText("General") {
+		t.Fatal("title bar retained the previous settings section")
+	}
+}
+
 func TestTitlebarPrimaryToggleAndSecondaryMenu(t *testing.T) {
 	a := testApp(t, "default")
 	a.selectSession(a.state.Sessions[0].ID)
