@@ -193,7 +193,7 @@ func (a *App) selectSettingsSection(section string) {
 	state.mcpEnv, state.mcpHeaders, state.mcpJSON = "", "", ""
 	state.pendingHookSave = nil
 	a.settingsRemoval.visibility().Set(false)
-	a.settingsImport = settingsImportState{}
+	a.closeSettingsImport()
 	a.dismissProviderImport()
 	a.dismissProviderExport()
 	a.routeEditor.open = false

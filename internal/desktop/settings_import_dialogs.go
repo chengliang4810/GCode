@@ -21,6 +21,19 @@ type settingsImportState struct {
 	id        string
 	pendingID string
 	errorText string
+	revision  *ui.Signal[uint64]
+}
+
+func (a *App) settingsImportVisibility() *ui.Signal[bool] {
+	if a.settingsImportOpen == nil {
+		a.settingsImportOpen = ui.NewSignal(false)
+	}
+	return a.settingsImportOpen
+}
+
+func (a *App) closeSettingsImport() {
+	a.settingsImport = settingsImportState{}
+	a.settingsImportVisibility().Set(false)
 }
 
 func (a *App) openSettingsImport(kind string) {
@@ -35,11 +48,13 @@ func (a *App) openSettingsImport(kind string) {
 	}
 	data, _ := json.MarshalIndent(sample, "", "  ")
 	a.settingsImport = settingsImportState{
-		open: true,
-		kind: kind,
-		id:   kind + "-" + rand.Text(),
-		json: string(data),
+		open:     true,
+		kind:     kind,
+		id:       kind + "-" + rand.Text(),
+		json:     string(data),
+		revision: ui.NewSignal(uint64(0)),
 	}
+	a.settingsImportVisibility().Set(true)
 }
 
 func decodeSettingsImport(text string, value any) error {
@@ -112,10 +127,12 @@ func (a *App) saveSettingsImport() {
 	command, err := s.command()
 	if err != nil {
 		s.errorText = a.t("Invalid configuration") + ": " + err.Error()
+		s.revision.Update(func(n uint64) uint64 { return n + 1 })
 		return
 	}
 	s.errorText = ""
 	s.pendingID = s.id
+	s.revision.Update(func(n uint64) uint64 { return n + 1 })
 	a.dispatch(command)
 }
 
@@ -141,38 +158,44 @@ func (a *App) settingsImportCommandFinished(command contracts.Command, err error
 	s.pendingID = ""
 	if err != nil {
 		s.errorText = err.Error()
+		s.revision.Update(func(n uint64) uint64 { return n + 1 })
 		return
 	}
-	a.settingsImport = settingsImportState{}
+	a.closeSettingsImport()
 }
 
 func (a *App) settingsImportDialog() {
+	visible := a.settingsImportVisibility()
+	ui.Watch(visible.Get, func(shown, _ bool) {
+		if !shown {
+			a.settingsImport = settingsImportState{}
+		}
+	})
 	s := &a.settingsImport
-	title := "Import command"
-	if s.kind == "mcp" {
-		title = "Import MCP server"
+	title := func() string {
+		if s.kind == "mcp" {
+			return tr("Import MCP server")
+		}
+		return tr("Import command")
 	}
-	a.settingsDialog("settings-resource-import", title, &s.open, 680, func() {
+	status := func() {
+		if s.revision != nil {
+			s.revision.Get()
+		}
+	}
+	busy := func() bool { status(); return s.pendingID != "" }
+	errorText := func() string { status(); return s.errorText }
+	a.drawSettingsDialogContent("settings-resource-import", title, visible, 680, busy, errorText, func() {
 		ui.Column().Key("settings-import-fields").Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
 			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			designsystem.TextArea(&s.json).Element.Key("settings-import-json").Style(style.Width(style.Fill), style.Height(320)).Label(tr("Configuration JSON")).
-				Disabled(s.pendingID != "")
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if s.errorText != "" {
-				// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(s.errorText).Style(style.TextColor(a.palette.Readable(a.palette.Danger)))
-			}
-			ui.Row().Key("settings-import-actions").Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8)).Children(func() {
-				textButton(tr("Cancel")).OnClick(func() {
-					a.settingsImport = settingsImportState{}
-				})
-				primaryButton(tr("Import")).
-					Disabled(s.pendingID != "").OnClick(a.saveSettingsImport)
-			})
+				Disabled(busy)
+		})
+	}, func() {
+		ui.Row().Key("settings-import-actions").Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8)).Children(func() {
+			textButton(tr("Cancel")).OnClick(a.closeSettingsImport)
+			primaryButton(tr("Import")).
+				Disabled(busy).OnClick(a.saveSettingsImport)
 		})
 	})
-	if !s.open {
-		// An overlay/escape dismissal must not retain pasted credentials.
-		a.settingsImport = settingsImportState{}
-	}
 }

@@ -133,6 +133,9 @@ func TestSettingsImportDialogValidatesBeforeDispatchAndCancels(t *testing.T) {
 	if !app.settingsImport.open || !strings.Contains(app.settingsImport.errorText, "JSON object") {
 		t.Fatalf("invalid JSON was not retained in the modal: %+v", app.settingsImport)
 	}
+	if !tt.HasText(app.settingsImport.errorText) {
+		t.Fatal("the open modal did not display the validation error")
+	}
 	if err := tt.Click("Cancel"); err != nil {
 		t.Fatal(err)
 	}

@@ -68,6 +68,7 @@ type App struct {
 	capabilityUI                                       capabilitySettingsState
 	settingsRemoval                                    settingsRemovalState
 	settingsImport                                     settingsImportState
+	settingsImportOpen                                 *ui.Signal[bool]
 	pendingSettingsInputCommit                         *settingsInputEdit
 	privacyWordsDraft, privacyAllowDraft               privacyListDraft
 	providerImport                                     providerImportState
