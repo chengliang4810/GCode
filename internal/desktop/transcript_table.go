@@ -407,9 +407,9 @@ func (a *App) transcriptTableActions(table transcriptTableData, state *transcrip
 	button := func(key, glyph, label string) ui.Element {
 		label = tr(label)
 		if width < required {
-			return iconButton(glyph, label)
+			return iconButton(glyph, label).Key(state.key(key))
 		}
-		return buttonWithIcon(label, glyph, designsystem.ButtonPlain)
+		return buttonWithIcon(label, glyph, designsystem.ButtonPlain).Key(state.key(key))
 	}
 	addButton := button("table-add", "plus", add)
 	ui.Watch(enterActions.Get, func(enter, _ bool) {
@@ -520,7 +520,7 @@ func (a *App) transcriptTablePreview(table transcriptTableData, state *transcrip
 			s.Background(a.palette.Background), s.BorderWidth(1), s.BorderColor(a.palette.Border)).Label(tr("Table preview"))
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 			ui.Text(tr("Table preview")).Style(s.Grow(1), s.FontWeight(600))
-			iconButton("close", tr("Close table preview")).OnClick(func() { state.previewOpen().Set(false) })
+			iconButton("close", tr("Close table preview")).Key(state.key("table-preview-close")).OnClick(func() { state.previewOpen().Set(false) })
 		})
 		widths := fitTranscriptTableWidths(natural, width-82)
 		scope := ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.BorderWidth(1), s.BorderColor(a.palette.Border), s.Radius(12), s.Overflow(s.Clip)).Selectable().Role(ui.RoleTable)

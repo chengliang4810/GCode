@@ -274,7 +274,24 @@ func tableActionKeys(tree accessTree, prefix string) []string {
 func focusTableActions(app *nativeApp, key string) string {
 	app.t.Helper()
 	app.act(key, "focus", "")
-	id := app.waitKey(key).ID
+	var id string
+	app.await("table frame for "+key, func() error {
+		tree, err := app.client.tree()
+		if err != nil {
+			return err
+		}
+		root, err := tree.findKey(key)
+		if err != nil {
+			return err
+		}
+		for _, node := range tree.Nodes {
+			if suffix, ok := strings.CutPrefix(string(node.Key), "table-frame:"); ok && node.Parent == root.ID {
+				id = suffix
+				return nil
+			}
+		}
+		return fmt.Errorf("table %s has no frame", key)
+	})
 	for _, action := range []string{"table-add:", "table-export:", "table-preview:"} {
 		app.waitKey(action + id)
 	}
