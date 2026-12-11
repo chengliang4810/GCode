@@ -230,7 +230,7 @@ func TestSidebarDragMovesColumnsInTheSameFrame(t *testing.T) {
 		tt.Frame()
 		chat, _ := tt.Find("Conversation pane")
 		if diff := chat.W - a.chatWidth; diff > 1 || diff < -1 {
-			t.Fatalf("dx=%g: the conversation column lagged the seam: pane=%g model=%g", dx, chat.W, a.chatWidth)
+			t.Fatalf("dx=%g: the conversation column lagged the seam: pane=%g model=%g columns=%+v fit=%+v position=%g", dx, chat.W, a.chatWidth, a.frameColumns, a.fit, a.sidebarContentWidth)
 		}
 	}
 }

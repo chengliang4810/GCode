@@ -1464,7 +1464,14 @@ func (a *App) panelLayoutView(viewport float32, reduced bool) {
 					a.sidebarContentWidth = contentWidth
 					a.visibleSidebarWidth = contentWidth + 1
 					a.panelPainted[0] = a.visibleSidebarWidth
-					a.frameColumns = paintPanels(viewport, a.panelPainted, a.fit)
+					// The mounted split has already applied the new width.
+					// Its painted width can exceed the settled width during a bounce.
+					fit := a.fit
+					fit.SidebarLimit = a.visibleSidebarWidth
+					a.frameColumns = paintPanels(viewport, a.panelPainted, fit)
+					if !fit.Right && !fit.Files {
+						a.chatWidth = a.frameColumns.Chat
+					}
 				})
 				a.bindPaneDivider(split.Element, position, &a.sidebarResize, reduced, func() {
 					// The split applied this frame's pointer move before it
