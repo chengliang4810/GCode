@@ -126,7 +126,7 @@ func (a *App) settingsRemovalDialog() {
 					a.dispatch(contracts.Command{Kind: "provider.delete", ID: state.ID})
 				case "mcp", "skill", "command":
 					if state.Kind == "skill" {
-						a.capabilityUI.skillDetailsOpen, a.capabilityUI.skillOpen = false, false
+						a.capabilityUI.skillDialogSelection().Set(skillDialogClosed)
 					}
 					a.dispatch(contracts.Command{Kind: "resource." + state.Kind + ".delete", ID: state.ID})
 				case "subagent":
@@ -184,8 +184,8 @@ func (a *App) selectSettingsSection(section string) {
 	state.plugins.sourcesOpen, state.plugins.sourceOpen = false, false
 	state.plugins.source = contracts.PluginMarketplaceInput{}
 	state.plugins.sourcePending, state.plugins.sourceError = "", ""
-	state.mcpOpen, state.skillOpen, state.commandOpen, state.hookOpen = false, false, false, false
-	state.skillDetailsOpen, state.skillImportOpen = false, false
+	state.mcpOpen, state.commandOpen, state.hookOpen = false, false, false
+	state.skillDialogSelection().Set(skillDialogClosed)
 	state.mcpEnv, state.mcpHeaders, state.mcpJSON = "", "", ""
 	state.pendingHookSave = nil
 	a.settingsRemoval.visibility().Set(false)

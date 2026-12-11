@@ -115,20 +115,20 @@ func TestSkillDetailsAndEditorUseSeparateModalDialogs(t *testing.T) {
 	if err := tt.Click("Skill details Review change"); err != nil {
 		t.Fatal(err)
 	}
-	if !app.capabilityUI.skillDetailsOpen || app.capabilityUI.skillOpen || !tt.HasText("Status") || !tt.HasText("SKILL.md") {
+	if app.capabilityUI.skillDialogSelection().Peek() != skillDialogDetails || app.capabilityUI.skillDialogSelection().Peek() == skillDialogEdit || !tt.HasText("Status") || !tt.HasText("SKILL.md") {
 		t.Fatal("list did not open the read-only details dialog")
 	}
 	tt.ClickAt(add.X+add.W/2, add.Y+add.H/2)
-	if app.capabilityUI.skillOpen {
+	if app.capabilityUI.skillDialogSelection().Peek() == skillDialogEdit {
 		t.Fatal("details modal allowed an underlying add action")
 	}
-	if !app.capabilityUI.skillDetailsOpen {
+	if app.capabilityUI.skillDialogSelection().Peek() != skillDialogDetails {
 		if err := tt.Click("Skill details Review change"); err != nil {
 			t.Fatal(err)
 		}
 	}
 	tt.Key(0, ui.KeyEscape)
-	if app.capabilityUI.skillDetailsOpen {
+	if app.capabilityUI.skillDialogSelection().Peek() == skillDialogDetails {
 		t.Fatal("Escape did not dismiss the details dialog")
 	}
 	if err := tt.Click("Skill details Review change"); err != nil {
@@ -137,7 +137,7 @@ func TestSkillDetailsAndEditorUseSeparateModalDialogs(t *testing.T) {
 	if err := tt.Click("Edit skill"); err != nil {
 		t.Fatal(err)
 	}
-	if !app.capabilityUI.skillOpen || app.capabilityUI.skillDetailsOpen || tt.HasText("Import directory") {
+	if app.capabilityUI.skillDialogSelection().Peek() != skillDialogEdit || app.capabilityUI.skillDialogSelection().Peek() == skillDialogDetails || tt.HasText("Import directory") {
 		t.Fatal("editing reused the details or import form")
 	}
 	app.capabilityUI.skill.Content = "# Review\nRead and test every changed behavior."
@@ -149,7 +149,7 @@ func TestSkillDetailsAndEditorUseSeparateModalDialogs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if app.capabilityUI.skillOpen || snapshot.UserResources.Skills[0].Content != app.capabilityUI.skill.Content {
+	if app.capabilityUI.skillDialogSelection().Peek() == skillDialogEdit || snapshot.UserResources.Skills[0].Content != app.capabilityUI.skill.Content {
 		t.Fatalf("skill edit did not persist through the real core: %s", app.errorText)
 	}
 }
@@ -183,7 +183,7 @@ func testSkillImportDialog(t *testing.T, dark bool, width int) {
 	}
 	_, importDialog := tt.AccessByRole(ui.RoleDialog, "Import skill")
 	_, skillEditor := tt.AccessByRole(ui.RoleTextField, "SKILL.md")
-	if !app.capabilityUI.skillImportOpen || app.capabilityUI.skillOpen || !importDialog || skillEditor {
+	if app.capabilityUI.skillDialogSelection().Peek() != skillDialogImport || app.capabilityUI.skillDialogSelection().Peek() == skillDialogEdit || !importDialog || skillEditor {
 		t.Fatal("import action did not open its own directory dialog")
 	}
 	app.selectSkillImportDirectory(directory)
@@ -251,10 +251,10 @@ func TestSkillDialogSaveFailuresKeepTheCorrectDraft(t *testing.T) {
 			if app.errorText == "" || app.capabilityUI.skill.Name != "Keep my skill" || app.capabilityUI.skill.Description != "Retain this unsaved description." {
 				t.Fatal("failed save lost its draft or error")
 			}
-			if kind == "import" && (!app.capabilityUI.skillImportOpen || app.capabilityUI.skillOpen) {
+			if kind == "import" && (app.capabilityUI.skillDialogSelection().Peek() != skillDialogImport || app.capabilityUI.skillDialogSelection().Peek() == skillDialogEdit) {
 				t.Fatal("failed import reopened the editor instead of import")
 			}
-			if kind == "edit" && !app.capabilityUI.skillOpen {
+			if kind == "edit" && app.capabilityUI.skillDialogSelection().Peek() != skillDialogEdit {
 				t.Fatal("failed save did not reopen the editor")
 			}
 		})

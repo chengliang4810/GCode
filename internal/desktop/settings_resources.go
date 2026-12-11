@@ -26,8 +26,9 @@ type capabilitySettingsState struct {
 	mcpArgs, mcpEnv, mcpHeaders, mcpJSON   string
 	mcpEnvKeys, mcpHeaderKeys              []string
 	mcpRemoveEnv, mcpRemoveHeaders         []string
-	skillOpen                              bool
-	skillDetailsOpen, skillImportOpen      bool
+	skillDialog                            *ui.Signal[skillDialogKind]
+	skillImportUpdates                     *ui.Signal[uint64]
+	skillListUpdates                       *ui.Signal[uint64]
 	skill                                  contracts.UserSkill
 	skillImport                            string
 	skillPreview                           skillPreviewState
@@ -431,11 +432,11 @@ func (a *App) capabilityCommandFinished(command contracts.Command, err error) bo
 	switch command.Kind {
 	case "resource.skill.save":
 		if command.Resource.Skill != nil && command.Resource.Skill.ID == s.skill.ID {
-			s.skillOpen = true
+			s.skillDialogSelection().Set(skillDialogEdit)
 		}
 	case "resource.skill.import":
 		if command.Resource.Skill != nil && command.Resource.Skill.ID == s.skill.ID {
-			s.skillImportOpen = true
+			s.skillDialogSelection().Set(skillDialogImport)
 		}
 	}
 	return handledError

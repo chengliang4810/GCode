@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"gcode/internal/applog"
 	"maps"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -620,7 +621,14 @@ func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 		if metricsAuthoritative {
 			a.adoptSnapshotConversationMetrics(&s)
 		}
+		skillList := a.capabilityUI.skillListUpdates
+		skillsChanged := skillList != nil && (!reflect.DeepEqual(a.state.UserResources.Skills, s.UserResources.Skills) ||
+			!reflect.DeepEqual(a.state.UserResources.GlobalSkills, s.UserResources.GlobalSkills) ||
+			!reflect.DeepEqual(a.state.Plugins, s.Plugins))
 		a.state = s
+		if skillsChanged {
+			skillList.Set(skillList.Peek() + 1)
+		}
 		a.refreshUsageView()
 		if a.themeLibraryEntries != nil {
 			a.themeLibraryEntries.Set(s.ThemeLibrary)
