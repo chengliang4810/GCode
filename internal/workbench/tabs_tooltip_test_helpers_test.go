@@ -25,7 +25,6 @@ func tabTooltipStripTester(s *State, width int, expanded bool) *tabTooltipTestWi
 }
 
 func (window *tabTooltipTestWindow) card(close bool) (ui.Rect, bool) {
-	window.Frame()
 	for _, owner := range window.state.tabTooltip.owners {
 		if owner.close == close && owner.card.W > 0 && owner.card.H > 0 {
 			return owner.card, true

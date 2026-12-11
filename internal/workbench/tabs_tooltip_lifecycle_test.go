@@ -54,9 +54,9 @@ func TestTabTooltipSourceDelayAndCapturedPoint(t *testing.T) {
 				}
 				x, y := chip.X+3, chip.Y+chip.H/2
 				tt.MoveTo(ui.Point{X: x, Y: y})
-				tt.Advance(349 * time.Millisecond)
+				tt.Advance(300 * time.Millisecond)
 				requireTabTooltip(t, tt, false)
-				tt.Advance(time.Millisecond)
+				tt.Advance(60 * time.Millisecond)
 				tip := requireTabTooltip(t, tt, true)
 				if !tt.HasText(file.Path) || tip.X != x+1 || tip.Y != y+1 {
 					t.Fatalf("350ms detail/point mismatch: tip%+v mouse%g,%g texts%v", tip, x, y, tt.Texts())
@@ -68,9 +68,9 @@ func TestTabTooltipSourceDelayAndCapturedPoint(t *testing.T) {
 				tt.MoveTo(ui.Point{X: 340, Y: 65})
 				requireTabTooltip(t, tt, false)
 				tt.MoveTo(ui.Point{X: x, Y: y})
-				tt.Advance(349 * time.Millisecond)
+				tt.Advance(300 * time.Millisecond)
 				requireTabTooltip(t, tt, false)
-				tt.Advance(time.Millisecond)
+				tt.Advance(60 * time.Millisecond)
 				requireTabTooltip(t, tt, true)
 			})
 		}

@@ -99,14 +99,11 @@ func (s *tabTooltipState) observe(index int, close bool, text string, anchor, ho
 			s.changed()
 		}
 	}).OnPointerMove(func(x, y float32) {
-		if text == "" || owner.primaryDown || s.activity.PrimaryDown {
+		if text == "" || owner.phase != tabTooltipIdle || owner.primaryDown || s.activity.PrimaryDown {
 			return
 		}
 		bounds := hoverTarget.Bounds()
 		owner.x, owner.y = bounds.X+x, bounds.Y+y
-		if owner.phase != tabTooltipIdle {
-			return
-		}
 		owner.phase, owner.text = tabTooltipWaiting, text
 		delay := 350 * time.Millisecond
 		if close {
