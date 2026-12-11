@@ -89,6 +89,7 @@ func (a *App) attachmentWork(request contracts.AttachmentImportRequest, pick boo
 			}
 			if origin == a.sessionID {
 				a.attachments = append(a.attachments, items...)
+				a.refreshStagedComposer()
 				a.prefetchMedia(attachmentMediaRefs(items))
 				a.focusComposer = len(items) > 0
 			} else {

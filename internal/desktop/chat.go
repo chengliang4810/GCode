@@ -344,14 +344,17 @@ func (a *App) composerView(hero bool, frame func() composerDockFrame) {
 				sendBlockReason: reason,
 				renderStaged: func() {
 					ui.Show(func() bool {
-						a.annotationUpdates().Get()
+						a.stagedComposerUpdates().Get()
 						return len(a.attachments) > 0 || len(a.annotations) > 0
 					}, func() {
 						ui.Row().Style(s.Wrap(true), s.Padding(12, 16, 0, 16), s.Gap(6)).Children(func() {
 							a.annotationChips()
-							for _, attachment := range a.attachments {
-								a.attachmentChip(attachment, true)
-							}
+							ui.For(func() []contracts.Attachment {
+								a.stagedComposerUpdates().Get()
+								return a.attachments
+							}, func(item contracts.Attachment) string { return item.ID }, func(item contracts.Attachment) {
+								a.attachmentChip(item, true)
+							})
 						})
 					})
 				},
@@ -465,6 +468,7 @@ func (a *App) attachmentChip(item contracts.Attachment, removable bool) {
 			for i, x := range a.attachments {
 				if x.ID == item.ID {
 					a.attachments = append(a.attachments[:i], a.attachments[i+1:]...)
+					a.refreshStagedComposer()
 					a.releaseAttachments([]contracts.Attachment{item})
 					break
 				}

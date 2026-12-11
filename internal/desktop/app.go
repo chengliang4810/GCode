@@ -110,7 +110,7 @@ type App struct {
 	commands            commandPaletteState
 	newProject          newProjectState
 	annotations         []contracts.Annotation
-	annotationRevision  *ui.Signal[uint64]
+	stagedRevision      *ui.Signal[uint64]
 	hoveredAnnotation   uint32
 	focusComposer       bool
 	visibleSidebarWidth float32
@@ -1621,7 +1621,7 @@ func (a *App) send(text string) bool {
 	a.draft = ""
 	a.attachments = nil
 	a.annotations = nil
-	a.refreshAnnotationChips()
+	a.refreshStagedComposer()
 	a.workspace.ResetAnnotations()
 	a.drafts[a.sessionID] = ""
 	a.saveMessageDraft(a.sessionID, "")

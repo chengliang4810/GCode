@@ -18,6 +18,7 @@ type sideComposerState struct {
 	configPending  map[uint64]bool
 	Draft          string
 	Attachments    []contracts.Attachment
+	stagedRevision *ui.Signal[uint64]
 	Input          composerInputState
 	Surface        ui.Rect
 	scroll         *transcriptScroll
@@ -26,6 +27,19 @@ type sideComposerState struct {
 	Importing      int
 	FocusPending   bool
 	FooterUsage    composerUsageState
+}
+
+func (state *sideComposerState) stagedUpdates() *ui.Signal[uint64] {
+	if state.stagedRevision == nil {
+		state.stagedRevision = ui.NewSignal(uint64(0))
+	}
+	return state.stagedRevision
+}
+
+func (state *sideComposerState) refreshStaged() {
+	if state.stagedRevision != nil {
+		state.stagedRevision.Update(func(n uint64) uint64 { return n + 1 })
+	}
 }
 
 type sidePendingSend struct {
@@ -81,6 +95,7 @@ func (a *App) sideCommandFinished(command contracts.Command, err error) bool {
 		if state.Draft == "" && len(state.Attachments) == 0 {
 			state.Draft = pending.Draft
 			state.Attachments = append([]contracts.Attachment(nil), pending.Attachments...)
+			state.refreshStaged()
 		}
 		return true
 	}
@@ -114,6 +129,7 @@ func (a *App) sendSideMessage(session contracts.Session, state *sideComposerStat
 		Branch: session.Branch, WorktreeID: session.WorktreeID, Text: strings.TrimSpace(text), Attachments: append([]contracts.Attachment(nil), state.Attachments...),
 	}}
 	state.Draft, state.Attachments = "", nil
+	state.refreshStaged()
 	a.stageLocalSend(command)
 	a.dispatch(command)
 	return state.Failure == ""
@@ -271,24 +287,28 @@ func (a *App) sideComposerView(session contracts.Session, state *sideComposerSta
 				widthHint: max(0, outerWidth-32),
 				autofocus: true, focusPending: &state.FocusPending, stopWithEscape: a.state.Settings.General.StopWithEscape,
 				renderStaged: func() {
-					if len(state.Attachments) > 0 {
+					items := func() []contracts.Attachment {
+						state.stagedUpdates().Get()
+						return state.Attachments
+					}
+					ui.Show(func() bool { return len(items()) > 0 }, func() {
 						ui.Row().Style(s.Wrap(true), s.Padding(12, 16, 0, 16), s.Gap(6)).Children(func() {
-							for _, item := range state.Attachments {
-								// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-								ui.Row().Key(item.ID).Style(s.Align(s.Center)).Children(func() {
+							ui.For(items, func(item contracts.Attachment) string { return item.ID }, func(item contracts.Attachment) {
+								ui.Row().Style(s.Align(s.Center)).Children(func() {
 									a.attachmentChip(item, false)
 									attachmentDismissButton(tr("Remove side attachment: ") + item.Name).OnClick(func() {
 										for i, candidate := range state.Attachments {
 											if candidate.ID == item.ID {
 												state.Attachments = append(state.Attachments[:i], state.Attachments[i+1:]...)
+												state.refreshStaged()
 												break
 											}
 										}
 									})
 								})
-							}
+							})
 						})
-					}
+					})
 				},
 				onSend: func(text string) bool { return a.sendSideMessage(session, state, text) }, onStop: func() { a.stopSideMessage(session.ID) },
 				onChooseAttach: func() { a.sideAttachmentWork(session.ID, state, contracts.AttachmentImportRequest{}, true) },
@@ -343,6 +363,7 @@ func (a *App) sideQueuedMessages(id string, state *sideComposerState) {
 			iconButton("pen", tr("Edit queued side message")).OnClick(func() {
 				state.Draft = q.Text
 				state.Attachments = append([]contracts.Attachment(nil), q.Attachments...)
+				state.refreshStaged()
 				state.FocusPending = true
 				a.dispatch(contracts.Command{Kind: "queue.remove", ID: q.ID})
 			})

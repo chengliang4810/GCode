@@ -10,26 +10,26 @@ import (
 func (a *App) attachAnnotation(annotation contracts.Annotation) {
 	annotation = annotation.Bounded()
 	a.annotations = append(a.annotations, annotation)
-	a.refreshAnnotationChips()
+	a.refreshStagedComposer()
 	a.route = "chat"
 	a.focusComposer = true
 }
-func (a *App) annotationUpdates() *ui.Signal[uint64] {
-	if a.annotationRevision == nil {
-		a.annotationRevision = ui.NewSignal(uint64(0))
+func (a *App) stagedComposerUpdates() *ui.Signal[uint64] {
+	if a.stagedRevision == nil {
+		a.stagedRevision = ui.NewSignal(uint64(0))
 	}
-	return a.annotationRevision
+	return a.stagedRevision
 }
 
-func (a *App) refreshAnnotationChips() {
-	if a.annotationRevision != nil {
-		a.annotationRevision.Update(func(n uint64) uint64 { return n + 1 })
+func (a *App) refreshStagedComposer() {
+	if a.stagedRevision != nil {
+		a.stagedRevision.Update(func(n uint64) uint64 { return n + 1 })
 	}
 }
 
 func (a *App) annotationChips() {
 	ui.For(func() []contracts.Annotation {
-		a.annotationUpdates().Get()
+		a.stagedComposerUpdates().Get()
 		return a.annotations
 	}, func(item contracts.Annotation) uint32 { return item.Index }, func(item contracts.Annotation) {
 		chip := ui.Row().Style(s.Padding(4, 7), s.Gap(5), s.Radius(7), s.BorderWidth(1), s.BorderColor(a.palette.Border)).
@@ -74,5 +74,5 @@ func (a *App) removeAnnotation(index int) {
 		indices = append(indices, annotation.Index)
 	}
 	a.workspace.KeepAnnotations(indices)
-	a.refreshAnnotationChips()
+	a.refreshStagedComposer()
 }
