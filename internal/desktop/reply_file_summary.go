@@ -46,7 +46,7 @@ func (a *App) replyFileSummary(message contracts.Message) {
 				ui.Watch(open.Get, func(on, _ bool) { progress.Set(disclosureOpacity(on)) })
 				ui.Effect(func() { progress.Get(); chevron.Repaint() })
 				chevron.Draw(func(p *ui.Painter, r ui.Rect) {
-					activityChevron(p, r.X+(r.W-14)/2, r.Y+(r.H-14)/2, 14, progress.Get(), a.palette.Muted)
+					activityChevron(p, r.X+(r.W-14)/2, r.Y+(r.H-14)/2, 14, progress.Peek(), a.palette.Muted)
 				})
 				ui.Text(label).Style(s.FontWeight(600), s.MinWidth(0), s.Shrink(1))
 				a.replyFileLineCounts(additions, deletions)

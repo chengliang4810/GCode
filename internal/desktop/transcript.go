@@ -389,7 +389,7 @@ func (a *App) activityDisclosure(open *ui.Signal[bool], color func() style.Color
 	chevron := ui.Box().Style(style.Width(18), style.Height(18), style.NoShrink(true))
 	ui.Effect(func() { progress.Get(); color(); chevron.Repaint() })
 	return chevron.Draw(func(p *ui.Painter, r ui.Rect) {
-		activityChevron(p, r.X+(r.W-size)/2, r.Y+(r.H-size)/2, size, progress.Get(), color())
+		activityChevron(p, r.X+(r.W-size)/2, r.Y+(r.H-size)/2, size, progress.Peek(), ui.Untrack(color))
 	})
 }
 
