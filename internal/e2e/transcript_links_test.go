@@ -79,7 +79,13 @@ func TestDesktopLocalTranscriptLinks(t *testing.T) {
 				t.Fatal(err)
 			}
 			var pageRequests atomic.Int32
+			var viewport atomic.Value
 			page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/viewport-proof" {
+					viewport.Store(r.URL.RawQuery)
+					w.WriteHeader(http.StatusNoContent)
+					return
+				}
 				if r.URL.Path != "/links-proof" {
 					http.NotFound(w, r)
 					return
@@ -87,14 +93,22 @@ func TestDesktopLocalTranscriptLinks(t *testing.T) {
 				pageRequests.Add(1)
 				w.Header().Set("Content-Type", "text/html; charset=utf-8")
 				fmt.Fprint(w, `<!doctype html><html><head><title>NATIVE LOCAL LINK PAGE</title><link rel="icon" href="data:,"></head><body><h1>Loopback link opened inside GCode</h1><script>
-const phone = matchMedia('(width: 390px) and (height: 844px)');
-const tablet = matchMedia('(width: 820px) and (height: 1180px)');
+// Native WebView bounds are rounded to physical pixels at fractional DPI.
+function nearSize(width, height) {
+  return Math.abs(innerWidth - width) <= 1 && Math.abs(innerHeight - height) <= 1;
+}
 function updateRoute() {
-  const next = phone.matches ? '#phone' : tablet.matches ? '#tablet' : '#desktop';
+  const next = nearSize(390, 844) ? '#phone' : nearSize(820, 1180) ? '#tablet' : '#desktop';
   if (location.hash !== next) history.pushState(null, '', next);
 }
-phone.addEventListener('change', updateRoute);
-tablet.addEventListener('change', updateRoute);
+function reportViewport() {
+  fetch('/viewport-proof?' + new URLSearchParams({
+    width: window.innerWidth, height: window.innerHeight, dpr: window.devicePixelRatio,
+    hash: location.hash
+  }));
+}
+window.addEventListener('resize', () => { updateRoute(); reportViewport(); });
+reportViewport();
 </script></body></html>`)
 			}))
 			defer page.Close()
@@ -465,7 +479,7 @@ tablet.addEventListener('change', updateRoute);
 			} {
 				app.act(mobileKey, "press", "")
 				app.pressLinkLabel("menuItemRadio", device.label)
-				app.await("webpage media query and address bar reflect "+device.hash, func() error {
+				app.await("webpage viewport and address bar reflect "+device.hash, func() error {
 					tree, err := app.linkTree()
 					if err != nil {
 						return err
@@ -475,7 +489,7 @@ tablet.addEventListener('change', updateRoute);
 							return nil
 						}
 					}
-					return fmt.Errorf("address bar did not show %s", pageURL+device.hash)
+					return fmt.Errorf("address bar did not show %s (page reported viewport %v)", pageURL+device.hash, viewport.Load())
 				})
 				app.capture("loopback-" + device.hash[1:])
 			}
