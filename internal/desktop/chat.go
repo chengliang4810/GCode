@@ -488,8 +488,7 @@ func (a *App) attachmentChipWithRemove(item contracts.Attachment, remove func())
 			icon("document", 14)
 		}
 		name := ui.Text(item.Name).Style(s.FontSize(design.TextSize(design.TextSmall)), s.SingleLine(true)).TruncateMiddle()
-		// TODO(mygo 1.0): ui.TooltipWhenTruncated is not in 1.0: see docs/ui/migration.md
-		ui.TooltipWhenTruncated(name, name, item.Name)
+		name.TooltipTruncated()
 		if item.Status == "uploading" || item.Status == "transferring" {
 			ui.Spinner().Style(s.Width(12), s.Height(12))
 		}

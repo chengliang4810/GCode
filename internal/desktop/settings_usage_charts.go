@@ -345,8 +345,7 @@ func (a *App) appUsageModels(models []appusage.Model) {
 						ui.Box().Style(s.Width(9), s.Height(9), s.Radius(2), s.Background(a.usageChartColor(i)))
 						ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
 							title := ui.Text(name).Style(s.SingleLine(true))
-							// TODO(mygo 1.0): ui.TooltipWhenTruncated is not in 1.0: see docs/ui/migration.md
-							ui.TooltipWhenTruncated(title, title, name)
+							title.TooltipTruncated()
 							// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Text(compact+" "+tr("Tokens")).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted), s.FontFeatures("tnum"))
 						})

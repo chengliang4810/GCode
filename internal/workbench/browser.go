@@ -363,8 +363,7 @@ func (s *State) browserView(id string) {
 				}
 				// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				address := ui.Text(label).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(p.Muted), style.SingleLine(true), style.Shrink(1), style.MinWidth(0)).TruncateMiddle()
-				// TODO(mygo 1.0): ui.TooltipWhenTruncated is not in 1.0: see docs/ui/migration.md
-				ui.TooltipWhenTruncated(address, address, label)
+				address.TooltipTruncated()
 				return
 			}
 			// TODO(mygo 1.0): .TextColor(p.Faint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})

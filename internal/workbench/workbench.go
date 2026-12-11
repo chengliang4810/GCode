@@ -1030,8 +1030,7 @@ func (s *State) fileView(id string) {
 		ui.Row().Style(style.Padding(8, 12), style.Gap(8), style.Align(style.Center)).Children(func() {
 			// TODO(mygo 1.0): .TextColor(p.Readable(p.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			message := ui.Text(d.saveError).Role(ui.RoleAlert).Label(d.saveError).Style(style.TextColor(p.Readable(p.Danger)), style.Grow(1), style.MinWidth(0), style.MaxLines(3))
-			// TODO(mygo 1.0): ui.TooltipWhenTruncated is not in 1.0: see docs/ui/migration.md
-			ui.TooltipWhenTruncated(message, message, d.saveError)
+			message.TooltipTruncated()
 			label := "Read current file"
 			if d.checkingFile {
 				label = "Reading file…"
@@ -1294,8 +1293,7 @@ func (s *State) closeConfirmation() {
 		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 		panel.Width(min(400, w-32)).Padding(20).Gap(12).Radius(12).Background(p.Dialog).Border(1, p.Border).Label(title)
 		name := ui.Text(title).Style(style.Width(style.Fill), style.MaxLines(3), style.FontSize(design.TextSize(design.TextXL)), style.FontWeight(600))
-		// TODO(mygo 1.0): ui.TooltipWhenTruncated is not in 1.0: see docs/ui/migration.md
-		ui.TooltipWhenTruncated(name, name, title)
+		name.TooltipTruncated()
 		// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(tr("Your changes will be lost if you close without saving.")).Style(style.Width(style.Fill), style.TextColor(p.Muted))
 		ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8), style.Justify(style.End)).Children(func() {

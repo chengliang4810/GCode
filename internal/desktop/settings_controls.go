@@ -547,8 +547,7 @@ func (a *App) controlSessionActivity(title, status, duration string) ui.Element 
 			icon(glyph, size)
 		})
 		label := ui.Text(title).Style(mygostyle.SingleLine(true), mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.FontSize(design.TextSize(design.TextBase)))
-		// TODO(mygo 1.0): ui.TooltipWhenTruncated is not in 1.0: see docs/ui/migration.md
-		ui.TooltipWhenTruncated(label, label, title)
+		label.TooltipTruncated()
 		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(duration).Style(mygostyle.SingleLine(true), mygostyle.NoShrink(true), mygostyle.TextColor(a.palette.Muted), mygostyle.FontSize(design.TextSize(design.TextSmall)), mygostyle.FontFeatures("tnum"))
 	})
@@ -986,8 +985,7 @@ func controlMetricField(label string, values ...string) ui.Element {
 		ui.Text(label).Style(mygostyle.FontSize(design.TextSize(design.TextSmall)), mygostyle.TextColor(mygostyle.Palette.TextMuted), mygostyle.NoShrink(true))
 		for i, value := range values {
 			text := ui.Text(value).Style(mygostyle.MinWidth(0), mygostyle.SingleLine(true), mygostyle.FontSize(design.TextSize(design.TextBase)), mygostyle.FontFeatures("tnum")).Selectable()
-			// TODO(mygo 1.0): ui.TooltipWhenTruncated is not in 1.0: see docs/ui/migration.md
-			ui.TooltipWhenTruncated(text, text, value)
+			text.TooltipTruncated()
 			if i == len(values)-1 {
 				// TODO(mygo 1.0): .TextAlign is an attribute now: put s.TextAlign(…) in the element's Style, given a signal or a function of the state
 				// TODO(mygo 1.0): .Grow is an attribute now: put s.Grow(…) in the element's Style, given a signal or a function of the state

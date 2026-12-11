@@ -80,8 +80,7 @@ func (a *App) workflowArtifactView(key string) {
 		}
 		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
 			label := ui.Text(artifact.Name).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"), s.FontWeight(600))
-			// TODO(mygo 1.0): ui.TooltipWhenTruncated is not in 1.0: see docs/ui/migration.md
-			ui.TooltipWhenTruncated(label, label, artifact.Name)
+			label.TooltipTruncated()
 			// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
 			iconButton("alt-arrow-left", tr("Open run details")).OnClick(func() { a.openWorkflowRun(runID) })
 			if artifact.Content != "" {

@@ -70,8 +70,7 @@ func (a *App) workflowDirectoryGroup(sessionID, heading string, rows []workflow.
 					}
 					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 						label := ui.Text(name).Style(s.Width(s.Fill), s.SingleLine(true), s.Ellipsis("…"))
-						// TODO(mygo 1.0): ui.TooltipWhenTruncated is not in 1.0: see docs/ui/migration.md
-						ui.TooltipWhenTruncated(label, label, name)
+						label.TooltipTruncated()
 						if unnamed {
 							// 状态词已经做了标题，不再重复一行。
 							return

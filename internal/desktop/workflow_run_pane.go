@@ -73,8 +73,7 @@ func (a *App) workflowRunPaneHeader(run contracts.WorkflowRun, view workflow.Run
 		// 没有名字的运行说它的状态：面板标题不空着，也不显示运行编号。
 		title := a.workflowRunLabel(view)
 		label := ui.Text(title).Style(s.Grow(1), s.MinWidth(112), s.FontSize(design.TextSize(design.TextLarge)), s.FontWeight(600), s.SingleLine(true), s.Ellipsis("…"))
-		// TODO(mygo 1.0): ui.TooltipWhenTruncated is not in 1.0: see docs/ui/migration.md
-		ui.TooltipWhenTruncated(label, label, title)
+		label.TooltipTruncated()
 		// 保存/再次运行、恢复、配置、停止走与运行卡同一个控制器：
 		// 同一份运行不会一个面上写「保存」、另一个面上写「再次运行」。
 		a.workflowRunControls(view, "workflow-pane")
@@ -117,8 +116,7 @@ func (a *App) workflowRunStatusLine(run contracts.WorkflowRun, view workflow.Run
 		for _, part := range parts {
 			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			label := ui.Text(part).Style(s.MaxWidth(s.Percent(100)), s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted), s.SingleLine(true), s.Ellipsis("…"))
-			// TODO(mygo 1.0): ui.TooltipWhenTruncated is not in 1.0: see docs/ui/migration.md
-			ui.TooltipWhenTruncated(label, label, part)
+			label.TooltipTruncated()
 		}
 		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(a.workflowElapsed(view)).Key("workflow-run-elapsed:"+view.RunID).
@@ -195,8 +193,7 @@ func (a *App) workflowRunPhases(view workflow.RunView) {
 				header.FillWidth().Children(func() {
 					phaseLabel := workflowPhaseLabel(phase)
 					label := ui.Text(phaseLabel).Style(s.Grow(1), s.MinWidth(0), s.FontWeight(600), s.SingleLine(true), s.Ellipsis("…"))
-					// TODO(mygo 1.0): ui.TooltipWhenTruncated is not in 1.0: see docs/ui/migration.md
-					ui.TooltipWhenTruncated(label, label, phaseLabel)
+					label.TooltipTruncated()
 					// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(a.workflowPhaseCountLabel(phase)).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted), s.FontFeatures("tnum"), s.SingleLine(true))
 					if hasActors {

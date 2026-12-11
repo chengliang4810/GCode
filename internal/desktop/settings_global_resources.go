@@ -78,8 +78,7 @@ func (a *App) globalResourceSettings(query string, global contracts.GlobalResour
 				}
 				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				location := ui.Text(item.Path).Style(s.Width(s.Fill), s.SingleLine(true), s.Ellipsis("…"), s.TextColor(a.palette.Muted))
-				// TODO(mygo 1.0): ui.TooltipWhenTruncated is not in 1.0: see docs/ui/migration.md
-				ui.TooltipWhenTruncated(location, location, item.Path)
+				location.TooltipTruncated()
 				if fileAgent != nil {
 					a.fileSubagentModelSummary(*fileAgent)
 				}

@@ -172,8 +172,7 @@ func (a *App) titlebarRow(overlay bool) {
 				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if session.ID != "" {
 					title := ui.Text(session.Title).Key("conversation-title").Style(s.FontWeight(600), s.SingleLine(true), s.MinWidth(0))
-					// TODO(mygo 1.0): ui.TooltipWhenTruncated is not in 1.0: see docs/ui/migration.md
-					ui.TooltipWhenTruncated(title, title, session.Title)
+					title.TooltipTruncated()
 					name := a.deviceLabel()
 					// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					device := ui.Text("~ @ "+name).Key("conversation-device").Style(s.TextColor(a.palette.Muted), s.SingleLine(true), s.MaxWidth(s.Percent(

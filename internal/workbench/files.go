@@ -100,8 +100,7 @@ func (s *State) fileScanError(detail string, retry func()) {
 	ui.Row().Style(style.Width(style.Fill), style.Padding(8), style.Gap(6), style.Align(style.Start)).Children(func() {
 		// TODO(mygo 1.0): .TextColor(s.palette().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		label := ui.Text(message).Role(ui.RoleAlert).Label(message).Style(style.TextColor(s.palette().Muted), style.Grow(1), style.MinWidth(0), style.MaxLines(3), style.FontSize(design.TextSize(design.TextBase))).TruncateMiddle()
-		// TODO(mygo 1.0): ui.TooltipWhenTruncated is not in 1.0: see docs/ui/migration.md
-		ui.TooltipWhenTruncated(label, label, message)
+		label.TooltipTruncated()
 		s.iconButton("refresh", "Retry", retry)
 	})
 }

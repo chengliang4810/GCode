@@ -50,8 +50,7 @@ func (a *App) conversationFindBar(messages []contracts.Message, rows []conversat
 			}
 			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			text := ui.Text(count).Style(s.Width(s.Fill), s.SingleLine(true), s.FontSize(countSize), s.TextColor(a.palette.Muted), s.FontFeatures("tnum"))
-			// TODO(mygo 1.0): ui.TooltipWhenTruncated is not in 1.0: see docs/ui/migration.md
-			ui.TooltipWhenTruncated(text, text, count)
+			text.TooltipTruncated()
 		})
 		iconButton("alt-arrow-up", tr("Previous match")).Disabled(len(matches) == 0).OnClick(previous)
 		iconButton("alt-arrow-down", tr("Next match")).Disabled(len(matches) == 0).OnClick(next)

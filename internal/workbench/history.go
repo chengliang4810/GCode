@@ -281,7 +281,7 @@ func (s *State) historyView() {
 			if len(commit.Refs) > 0 {
 				refs := strings.Join(commit.Refs, ", ")
 				label := ui.Text(refs).Style(style.MaxLines(3)).Selectable()
-				ui.TooltipWhenTruncated(label, label, refs)
+				label.TooltipTruncated()
 			}
 			ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 				ui.Text(commit.Author)

@@ -207,8 +207,7 @@ func (a *App) workingDisplayContent(sessionID string, status workingDisplay, gro
 		if status.tooltip != "" {
 			label.Tooltip(status.tooltip)
 		} else {
-			// TODO(mygo 1.0): ui.TooltipWhenTruncated is not in 1.0: see docs/ui/migration.md
-			ui.TooltipWhenTruncated(label, label, status.caption)
+			label.TooltipTruncated()
 		}
 		a.workingCaptionShimmer(label, a.palette.Text)
 		return

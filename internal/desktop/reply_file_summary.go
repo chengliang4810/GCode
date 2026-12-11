@@ -70,8 +70,7 @@ func (a *App) replyFileSummaryRow(messageID string, change contracts.ReplyFileCh
 func (a *App) replyFileSummaryLabel(change contracts.ReplyFileChange) {
 	ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center), s.Gap(8)).Children(func() {
 		label := ui.Text(change.Path).Style(s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
-		// TODO(mygo 1.0): ui.TooltipWhenTruncated is not in 1.0: see docs/ui/migration.md
-		ui.TooltipWhenTruncated(label, label, change.Path)
+		label.TooltipTruncated()
 		if !change.HasDiff {
 			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(tr("Diff unavailable")).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))

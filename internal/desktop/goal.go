@@ -137,8 +137,7 @@ func (a *App) goalBanner(session contracts.Session) {
 			ui.Text(tr(goalHeaderLabel(goal))).Style(style.MinWidth(0), style.SingleLine(true), style.FontSize(design.TextSize(design.TextSmall)), style.FontWeight(500)).
 				Tooltip(fmt.Sprintf(tr("Round %d"), goal.Iteration))
 			objective := ui.Text(goal.Objective).Key("goal-objective:"+session.ID).Style(style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.FontSize(design.TextSize(design.TextSmall)))
-			// TODO(mygo 1.0): ui.TooltipWhenTruncated is not in 1.0: see docs/ui/migration.md
-			ui.TooltipWhenTruncated(objective, objective, goal.Objective)
+			objective.TooltipTruncated()
 			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(i18n.Duration(a.state.Settings.General.Language, goalElapsed(goal, a.now()))).Key("goal-duration:"+session.ID).Style(style.NoShrink(true), style.SingleLine(true), style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Muted), style.FontFeatures("tnum"))
 			pending := a.goalActions[session.ID]
