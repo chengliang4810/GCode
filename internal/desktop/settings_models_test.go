@@ -262,18 +262,16 @@ func TestModelSettingsRevealSavedKey(t *testing.T) {
 				provider := model.Provider{ID: "saved-key", Name: "Saved key", Protocol: model.Chat,
 					BaseURL: "https://example.com/v1", APIKey: "saved-original-secret"}
 				app.dispatch(contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}})
-				var displayed string
 				tt := ui.NewTester(func() {
 					c := ui.Current()
 					c.SetTheme(app.palette.UI())
 					ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16)).Children(func() { app.customProviderSettings() })
 					// TODO(mygo 1.0): c.Resolve(h) is gone: keep the ui.Element itself (.Ref(&el))
-					displayed = c.Resolve(app.modelsUI.inputs[2]).InputDisplayText()
 				}, float32(width), 800)
 				if err := tt.Click("Show API key"); err != nil {
 					t.Fatal(err)
 				}
-				if displayed != provider.APIKey {
+				if field, ok := tt.AccessNamed("API key"); !ok || field.Password || field.Value != provider.APIKey {
 					t.Fatal("eye button did not display the saved API key")
 				}
 				if app.modelsUI.inlineDirty || app.runtimeUI.key != "" {
@@ -282,7 +280,7 @@ func TestModelSettingsRevealSavedKey(t *testing.T) {
 				if err := tt.Click("Hide API key"); err != nil {
 					t.Fatal(err)
 				}
-				if displayed == provider.APIKey {
+				if field, ok := tt.AccessNamed("API key"); !ok || !field.Password || field.Value == provider.APIKey {
 					t.Fatal("hiding the API key left it visible")
 				}
 				if app.modelsUI.revealedKey != "" {
@@ -309,7 +307,7 @@ func TestModelSettingsRevealSavedKey(t *testing.T) {
 				if err := tt.Click("Show API key"); err != nil {
 					t.Fatal(err)
 				}
-				if displayed != "replacement-secret" {
+				if field, ok := tt.AccessNamed("API key"); !ok || field.Password || field.Value != "replacement-secret" {
 					t.Fatal("eye button displayed an obsolete key after save")
 				}
 				app.selectSettingsSection("General")

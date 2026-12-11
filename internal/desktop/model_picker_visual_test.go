@@ -154,7 +154,7 @@ func TestModelPopupRetainsTriggerTypographyAcrossOverlayRoot(t *testing.T) {
 		c.SetTheme(a.palette.UI())
 		c.Root().Style(s.Font("Geist"), s.FontSize(13), s.FontWeight(400))
 		// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-		outsideWidth, _ = c.MeasureText(0, ui.Span{Text: "Outside", Style: s.Of(s.Font("Geist"), s.FontSize(13), s.FontWeight(400))})
+		outsideWidth = c.ShapeText("Outside", s.Of(s.Font("Geist"), s.FontSize(13), s.FontWeight(400)), 0).Width
 		ui.Row().Children(func() { ui.Text("Outside").Style(s.FontSize(13)) })
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Justify(s.End)).Children(func() { a.centralControls().reasoningTrigger() })
 	}, 840, 560)

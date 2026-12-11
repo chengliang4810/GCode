@@ -38,7 +38,7 @@ func TestWorkflowToolRowsSummarizeTheActionNotTheRun(t *testing.T) {
 		if i18n.In("zh-CN", label) == label {
 			t.Fatalf("%s has no Chinese label", label)
 		}
-		source := readableDetailSource(nil, block, false)
+		source := readableDetailSource(block, false)
 		if strings.Contains(source.args, "phases") || strings.Contains(source.command, "phases") {
 			t.Fatalf("%s: the workflow script leaked into the tool row: %+v", test.name, source)
 		}

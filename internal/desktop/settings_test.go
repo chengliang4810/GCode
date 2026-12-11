@@ -325,7 +325,7 @@ func TestPersistedShortcutIsUsedAndRecorderSuppressesGlobalActions(t *testing.T)
 		t.Fatal(err)
 	}
 	tt.Key(ui.Cmd, ui.KeyK)
-	if app.paletteOpen {
+	if app.paletteVisibility().Peek() {
 		t.Fatal("global command palette shortcut stole recorder input")
 	}
 }

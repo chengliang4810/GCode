@@ -41,7 +41,7 @@ func transcriptTester(t *testing.T, a *App, message *contracts.Message, width, h
 		// TODO(mygo 1.0): .Background(a.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// TODO(mygo 1.0): .TextColor(a.palette.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		c.Root().Style(style.Background(a.palette.Background), style.Font("Geist"), style.FontSize(13), style.TextColor(a.palette.Text))
-		a.md.Theme = &markdown.Theme{Font: "Geist", FontSize: 14, FixedLineHeight: 22}
+		a.md.Theme = &markdown.Theme{Font: "Geist", FontSize: 14, LineHeight: 1.75}
 		ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24)).Children(func() { a.transcriptMessageForTest(*message) })
 	}, float32(width), float32(height))
 }

@@ -71,7 +71,7 @@ func TestSettingsControlsKeyboardAndDisabledState(t *testing.T) {
 		c.SetTheme(app.palette.UI())
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16), style.Gap(12)).Children(func() {
 			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			designsystem.Checkbox(c.Key("check"), &checked, "Shared check").Disabled(disabled)
+			designsystem.Checkbox(&checked, "Shared check").Key("check").Disabled(disabled)
 			// TODO(mygo 1.0): controlSwitch no longer takes a context: give the key to the element it makes with .Key
 			app.controlSwitch(&enabled, "Shared switch", disabled, func(bool) { changes++ })
 		})
@@ -213,16 +213,17 @@ func TestSettingsControlsGallery(t *testing.T) {
 					// TODO(mygo 1.0): controlSwitch no longer takes a context: give the key to the element it makes with .Key
 					app.controlSwitch(&on, "Disabled switch", true, nil)
 					// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-					designsystem.Checkbox(c.Key("check"), &check, "Checkbox")
+					designsystem.Checkbox(&check, "Checkbox").Key("check")
 				})
-				designsystem.TextInput(c.Key("text"), &text).FillWidth().Label("Text field")
-				designsystem.TextInput(c.Key("disabled-input"), &text).FillWidth().Label("Disabled field").Disabled(true)
+				designsystem.TextInput(&text).Element.Key("text").Style(style.Width(style.Fill)).Label("Text field")
+				designsystem.TextInput(&text).Element.Key("disabled-input").Style(style.Width(style.Fill)).Label("Disabled field").Disabled(true)
 				// TODO(mygo 1.0): controlSecretInput no longer takes a context: give the key to the element it makes with .Key
 				controlSecretInput(&secret, false, secret != "", func(input *ui.TextInputElement) {
 					input.Placeholder("API Key").Label("Secret field")
 				}, func() {})
-				sel := designsystem.Select(c.Key("select"), &selected)
-				sel.Trigger.FillWidth().Label("Choice field").Children(func() {
+				sel := designsystem.Select(&selected)
+				sel.Trigger.Key("select")
+				sel.Trigger.Style(style.Width(style.Fill)).Label("Choice field").Children(func() {
 					ui.Text(selected).Style(style.Grow(1))
 					icon("alt-arrow-down", 13)
 				})
@@ -312,7 +313,7 @@ func TestSettingsControlsSliderReservesNativeTickHeight(t *testing.T) {
 			c := ui.Current()
 			c.SetTheme(theme)
 			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16)).Children(func() {
-				designsystem.StepSlider(&value, 1, 4, .1).Width(168).Label("Ticked slider")
+				designsystem.StepSlider(&value, 1, 4, .1).Style(style.Width(168)).Label("Ticked slider")
 			})
 		}, 400, 160)
 		r, ok := tt.Find("Ticked slider")
@@ -350,7 +351,7 @@ func TestHorizontalScrollbarRingsItsThumb(t *testing.T) {
 		c.SetTheme(app.palette.UI())
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16)).Children(func() {
 			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			designsystem.HorizontalScrollbar(c.Key("scroll"), &value, 100, 200).FillWidth().Label("Scroll table horizontally")
+			designsystem.HorizontalScrollbar(&value, 100, 200).Key("scroll").Style(style.Width(style.Fill)).Label("Scroll table horizontally")
 		})
 	}, 400, 80)
 	tt.Key(0, ui.KeyTab)

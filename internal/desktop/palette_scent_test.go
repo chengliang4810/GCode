@@ -91,7 +91,7 @@ func TestPaletteThreadRowShowsItsProject(t *testing.T) {
 	tt.Frame()
 	tt.Type("authentication")
 	tt.Frame()
-	row, ok := tt.Access("Command: Fix authentication redirects, Fieldnotes")
+	row, ok := tt.AccessNamed("Command: Fix authentication redirects, Fieldnotes")
 	if !ok {
 		t.Fatalf("thread row missing: %v", tt.Texts())
 	}

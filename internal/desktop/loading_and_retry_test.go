@@ -18,11 +18,11 @@ func TestLoadingPlaceholderWaitsForTheRevealDelay(t *testing.T) {
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(a.palette.UI())
+		a.now = c.Now
 		a.chatView()
 	}, 900, 700)
 	// The panes read the app clock for the delay, so it has to be the frame's
 	// clock for Advance to mean anything.
-	a.now = tt.Now
 	delete(a.state.Messages, "chat-0")
 	delete(a.sessionDetailsLoading, "chat-0")
 	delete(a.sessionDetailsLoadingSince, "chat-0")

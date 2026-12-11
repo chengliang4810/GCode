@@ -431,8 +431,8 @@ func TestComposerPromptChipSitsOnTheProseBaseline(t *testing.T) {
 		design.ApplyReferenceTypography()
 		ui.Column().Style(style.Width(400), style.Padding(20)).Children(func() {
 			richtext.EditorBase(richtext.NewDocument(text), richtext.EditorOptions{
-				Label: "Draft", Font: ui.Font{Family: design.Font(a.state.Settings.Appearance.Font), Size: design.UIFontSize},
-			}).FillWidth().Height(80)
+				Label: "Draft", Font: design.Font(a.state.Settings.Appearance.Font), FontSize: design.UIFontSize,
+			}).Style(style.Width(style.Fill), style.Height(80))
 		})
 	}, 400, 160)
 	tt.Advance(time.Second)

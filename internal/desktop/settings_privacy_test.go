@@ -123,7 +123,7 @@ func TestPrivacyCustomRuleCreateEditAndDelete(t *testing.T) {
 	tester := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		app.privacyRules()
+		drawPrivacyRuleFixture(app)
 	}, 900, 900)
 	if err := tester.Click("Rule pattern"); err != nil {
 		t.Fatal(err)
@@ -181,7 +181,7 @@ func TestPrivacyDetailPanelsRender(t *testing.T) {
 					c.Root().Style(s.Font("Geist"), s.Background(app.palette.Background), s.TextColor(app.palette.Text))
 					ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 						app.privacyLocalModels()
-						app.privacyRules()
+						drawPrivacyRuleFixture(app)
 						app.privacyActions()
 					})
 				}, float32(width), 1000)
@@ -263,4 +263,9 @@ func TestPrivacySettingsRenderThemesAndNarrowWindows(t *testing.T) {
 			}
 		}
 	}
+}
+
+func drawPrivacyRuleFixture(app *App) {
+	revision := ui.NewSignal(uint64(0))
+	app.privacyRules(func() { revision.Set(revision.Peek() + 1) }, revision.Get)
 }

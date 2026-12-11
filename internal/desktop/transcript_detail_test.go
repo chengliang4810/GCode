@@ -244,7 +244,7 @@ func TestTranscriptDetailsScrollCompleteContentWithinTwentyFourLines(t *testing.
 				t.Fatalf("end of detail is inaccessible: %v", tt.Texts())
 			}
 			after, _ := tt.Find("After the detail")
-			if outer.Y != 0 || after.Y != below.Y {
+			if outer.Y() != 0 || after.Y != below.Y {
 				t.Fatal("scrolling detail moved the surrounding conversation")
 			}
 			tt.Frame()
@@ -366,7 +366,7 @@ func TestTranscriptDiffUsesOneBoundedScrollingViewport(t *testing.T) {
 	if bytes.Equal(pixels, tt.Image().Pix) {
 		t.Fatal("diff cannot scroll to hidden content")
 	}
-	if outer.Y != 0 || after.Y != before.Y {
+	if outer.Y() != 0 || after.Y != before.Y {
 		t.Fatal("diff scroll moved surrounding conversation")
 	}
 }

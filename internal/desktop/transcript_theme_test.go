@@ -24,11 +24,11 @@ func TestTranscriptTypographyFollowsUIAndIndependentCodeSizes(t *testing.T) {
 				if theme.InlineCodeSize != 1 || app.userMD.Theme.InlineCodeSize != 1 {
 					t.Fatal("inline code must match surrounding text size in assistant and user messages")
 				}
-				if theme.FontSize != size || theme.FixedLineHeight != size*1.75 {
+				if theme.FontSize != size || theme.LineHeight != 1.75 {
 					t.Fatalf("chat font differs from preference: %+v", theme)
 				}
 				if math.Abs(float64(theme.FontSize*theme.CodeSize-17)) > .001 ||
-					theme.CodeFixedLineHeight != 25.5 {
+					theme.CodeLineHeight != 1.5 {
 					t.Fatalf("UI font changed the independent code size: %+v", theme)
 				}
 				for i, offset := range []float32{4, 2, 0, 0, 0, 0} {

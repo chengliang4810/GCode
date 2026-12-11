@@ -21,7 +21,7 @@ func TestToastDoesNotTakeFocusOrMoveThePage(t *testing.T) {
 		t.Fatal("no control took the first Tab")
 	}
 	t.Logf("focused control: %q", focused)
-	before, ok := tt.Access(focused)
+	before, ok := tt.AccessNamed(focused)
 	if !ok {
 		t.Fatalf("focused control %q has no bounds", focused)
 	}
@@ -30,7 +30,7 @@ func TestToastDoesNotTakeFocusOrMoveThePage(t *testing.T) {
 	if after := focusedAccess(tt); after != focused {
 		t.Fatalf("the toast moved the focus from %q to %q", focused, after)
 	}
-	after, ok := tt.Access(focused)
+	after, ok := tt.AccessNamed(focused)
 	if !ok || after.Bounds != before.Bounds {
 		t.Fatalf("the control moved under the toast: %+v then %+v", before.Bounds, after.Bounds)
 	}

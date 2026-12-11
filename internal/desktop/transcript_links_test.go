@@ -274,7 +274,6 @@ func TestTranscriptSourceRemainsBoundAfterAnotherPaneBuilds(t *testing.T) {
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 			for _, message := range messages {
 				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-				c.Key(message.ID)
 				a.transcriptMessageForTest(message)
 			}
 		})

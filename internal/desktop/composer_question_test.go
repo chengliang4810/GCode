@@ -173,7 +173,7 @@ func TestQuestionComposerTextOverrideFailureAndSessionIsolation(t *testing.T) {
 	}
 	tt.Type("42 custom features")
 	// Number input must stay text instead of selecting an option.
-	tt.TypeKey(0, ui.Key1, "1")
+	tt.Type("1")
 	scope := "main:" + app.sessionID
 	state := app.questionForms[scope]
 	if state.Typed[1] != "42 custom features1" || state.Picked[1][1] {

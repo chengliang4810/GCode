@@ -13,6 +13,7 @@ import (
 	"gcode/internal/design"
 	"gcode/internal/designsystem"
 	"gcode/internal/remote"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -178,13 +179,12 @@ func TestSettingsInputCommitOnlyOnChangedBlur(t *testing.T) {
 			value, saved := "initial", ""
 			count := 0
 			tt := ui.NewTester(func() {
-				c := ui.Current()
 				var input ui.Element
 				if multiline {
 					// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-					input = designsystem.TextArea(c.Key("multiline"), &value).Height(100)
+					input = designsystem.TextArea(&value).Element.Key("multiline").Style(style.Height(100))
 				} else {
-					input = designsystem.TextInput(c.Key("field"), &value)
+					input = designsystem.TextInput(&value).Element.Key("field")
 				}
 				app.settingsInputCommit(input.Label("Field"), func() {
 					saved = value

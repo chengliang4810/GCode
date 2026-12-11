@@ -446,7 +446,7 @@ func TestTranscriptTableStreamingAndWidthAllocation(t *testing.T) {
 		c.SetTheme(app.palette.UI())
 		app.prepareTranscriptMarkdown()
 		app.md.Reveal = &markdown.Reveal{Unit: markdown.AtOnce, Fade: -1}
-		markdown.Stream(source, &app.md)
+		markdown.Stream(source, false, &app.md)
 	}, 500, 300)
 	tt.Advance(2 * time.Second)
 	card, _ := tt.Find("Markdown table")

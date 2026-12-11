@@ -70,7 +70,7 @@ func BenchmarkTranscriptWheel(b *testing.B) {
 				if n%40 >= 20 {
 					delta = 36
 				}
-				tt.Wheel(ui.Point{X: bounds.X + bounds.W/2, Y: bounds.Y + bounds.H/2}, 0, delta)
+				tt.Wheel(ui.Point{X: bounds.X + bounds.W/2, Y: bounds.Y + bounds.H/2}, 0, delta, true, 0)
 				n++
 			}
 		})
@@ -180,7 +180,7 @@ func BenchmarkStoredTranscriptWheel(b *testing.B) {
 					delta = direction
 				}
 				started := time.Now()
-				tt.Wheel(ui.Point{X: bounds.X + bounds.W/2, Y: bounds.Y + bounds.H/2}, 0, delta)
+				tt.Wheel(ui.Point{X: bounds.X + bounds.W/2, Y: bounds.Y + bounds.H/2}, 0, delta, true, 0)
 				timings = append(timings, float64(time.Since(started))/float64(time.Millisecond))
 				n++
 			}
@@ -241,7 +241,7 @@ func BenchmarkTranscriptLongSession(b *testing.B) {
 				for b.Loop() {
 					app.transcriptCache = transcriptCache{}
 					// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
-					app.messages = ui.ListState{}
+					app.messages = newTranscriptScroll()
 					tt.Frame()
 				}
 			})

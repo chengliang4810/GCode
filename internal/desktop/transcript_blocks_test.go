@@ -39,7 +39,6 @@ func TestTranscriptHistoryTextDoesNotReplayDuringActiveTurn(t *testing.T) {
 						for i, row := range rows {
 							if !row.Activity {
 								// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-								c.Key(row.Key)
 								a.transcriptRowView(transcriptPane{cache: &cache, scope: "main"}, entries, rows, i, transcriptRowLayout{})
 							}
 						}

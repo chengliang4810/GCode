@@ -29,7 +29,7 @@ func TestModelSearchFontAndLineHeightFollowPreference(t *testing.T) {
 				// TODO(mygo 1.0): c.SetMotionPreferences is not in 1.0's *ui.Context
 				// TODO(mygo 1.0): ui.MotionPreferences is not in 1.0: see docs/ui/migration.md
 				// TODO(mygo 1.0): ui.MotionReduced is not in 1.0: see docs/ui/migration.md
-				c.SetMotionPreferences(&ui.MotionPreferences{Motion: ui.MotionReduced})
+				c.SetMotion(ui.MotionReduced)
 				c.DisableAnimations()
 				// TODO(mygo 1.0): .Background(a.palette.Shell) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				// TODO(mygo 1.0): .FontSize(theme.FontSize) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -41,7 +41,7 @@ func TestModelSearchFontAndLineHeightFollowPreference(t *testing.T) {
 					features = "kern=0"
 				}
 				// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-				expectedAdvance, _ = c.MeasureText(0, ui.Span{Text: "MMMM", Style: s.Of(s.Font("Geist"), s.FontSize(size), s.FontWeight(500), s.FontFeatures(features))})
+				expectedAdvance = c.ShapeText("MMMM", s.Of(s.Font("Geist"), s.FontSize(size), s.FontWeight(500), s.FontFeatures(features)), 0).Width
 				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Justify(s.End)).Children(func() {
 					ui.Row().Style(s.Height(48), s.Width(s.Fill), s.Align(s.Center)).Children(func() { a.centralControls().modelTrigger() })
 				})

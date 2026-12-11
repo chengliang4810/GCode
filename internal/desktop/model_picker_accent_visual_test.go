@@ -16,20 +16,19 @@ func TestModelAccentInsetOverlayUsesOuterPlateBounds(t *testing.T) {
 		for _, box := range []ui.Rect{{X: 20, Y: 20, W: 72, H: 28}, {X: 23.5, Y: 17.25, W: 186.625, H: 28}} {
 			t.Run(fmt.Sprintf("%gx-%g", scale, box.W), func(t *testing.T) {
 				// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
-				var outer, inset ui.Handle
-				var outerBox, insetBox ui.Rect
+				var outer, inset ui.Element
 				tt := ui.NewTester(func() {
-					outerBox, insetBox = outer.Bounds(), inset.Bounds()
 					// TODO(mygo 1.0): .Left(box.X) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					// TODO(mygo 1.0): .Top(box.Y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					// TODO(mygo 1.0): .Size(box.W) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
-					ui.Box().Style(s.Position(s.Absolute), s.Left(box.X), s.Top(box.Y), s.Width(box.W), s.Height(box.H), s.BorderWidth(1), s.BorderColor(s.Transparent)).Bind(&outer).Children(func() {
-						modelAccentInsetOverlay().Bind(&inset)
+					ui.Box().Style(s.Position(s.Absolute), s.Left(box.X), s.Top(box.Y), s.Width(box.W), s.Height(box.H), s.BorderWidth(1), s.BorderColor(s.Transparent)).Ref(&outer).Children(func() {
+						modelAccentInsetOverlay().Ref(&inset)
 					})
 				}, 240, 80)
 				tt.SetScale(scale)
 				tt.Frame()
+				outerBox, insetBox := outer.Bounds(), inset.Bounds()
 				if outerBox != box || insetBox != outerBox {
 					t.Fatalf("inset must cover the original border bounds without changing layout: outer=%+v inset=%+v want=%+v", outerBox, insetBox, box)
 				}

@@ -32,14 +32,14 @@ func TestTodoScrollFadesActualPixelsAtOverflowEdges(t *testing.T) {
 			t.Fatal("fade dimmed the center of the scroll viewport")
 		}
 		if (red(1) < 10000) != top || (red(98) < 10000) != bottom {
-			t.Fatalf("wrong overflow fades: Y=%g MaxY=%g top=%d bottom=%d", scroll.Y, scroll.MaxY, red(1), red(98))
+			t.Fatalf("wrong overflow fades: Y=%g MaxY=%g top=%d bottom=%d", scroll.Y(), scroll.MaxY(), red(1), red(98))
 		}
 	}
 	check(false, true)
-	scroll.Y = 100
+	scroll.ScrollTo(scroll.X(), 100)
 	tt.Frame()
 	check(true, true)
-	scroll.Y = scroll.MaxY
+	scroll.ScrollTo(scroll.X(), scroll.MaxY())
 	tt.Frame()
 	check(true, false)
 	contentHeight = 100
@@ -67,9 +67,9 @@ func TestTodoScrollSurvivesCollapseAndConversationNavigation(t *testing.T) {
 	}, 600, 600)
 	tt.Frame()
 	tt.Frame()
-	state.scroll.Y = 180
+	state.scroll.ScrollTo(state.scroll.X(), 180)
 	tt.Frame()
-	offset := state.scroll.Y
+	offset := state.scroll.Y()
 	if offset <= 0 {
 		t.Fatal("fixture did not overflow")
 	}
@@ -80,14 +80,14 @@ func TestTodoScrollSurvivesCollapseAndConversationNavigation(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if state.scroll.Y != offset {
+	if state.scroll.Y() != offset {
 		t.Fatal("collapsing discarded the reading position")
 	}
 	visible = false
 	tt.Frame()
 	visible = true
 	tt.Frame()
-	if state.scroll.Y != offset {
+	if state.scroll.Y() != offset {
 		t.Fatal("conversation navigation discarded the reading position")
 	}
 }

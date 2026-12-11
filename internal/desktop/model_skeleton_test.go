@@ -32,7 +32,7 @@ func TestModelCatalogSkeletonBreathesInLockstep(t *testing.T) {
 			a.setEffortMenu(false)
 			tt := ui.NewTester(a.View, 1320, 880)
 			tt.Advance(1200 * 1000 * 1000)
-			if _, ok := tt.Access(a.t("Loading models")); !ok {
+			if _, ok := tt.AccessNamed(a.t("Loading models")); !ok {
 				t.Fatalf("reduced=%v %s: the loading label is missing", reduced, appearance)
 			}
 			writeModelSurfaceEvidence(t, "model-skeleton-"+appearance+"-reduced-"+boolName(reduced), tt, map[string]any{

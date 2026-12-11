@@ -77,12 +77,13 @@ func TestComposerExpandedHeightMatchesNativeUnicodeWrap(t *testing.T) {
 			font := ui.Font{Family: "Geist", Size: design.TextBase}
 			var surface ui.Rect
 			document := richtext.NewDocument(richtext.NewText(draft))
-			var measured richtext.EditorState
+			var measured float32
 			tt := ui.NewTester(func() {
 				c := ui.Current()
 				c.SetTheme(a.palette.UI())
 				ui.Column().Children(func() {
-					richtext.EditorBase(document, richtext.EditorOptions{Label: "Measured draft", Font: font, NoMarkdown: true, Theme: &richtext.Theme{FixedLineHeight: font.Size * 1.625}, State: &measured}).Width(tc.width).Height(260)
+					measured = c.ShapeText(draft, s.Of(s.Font(font.Family), s.FontSize(font.Size), s.FixedLineHeight(font.Size*1.625)), tc.width).Height
+					richtext.EditorBase(document, richtext.EditorOptions{Label: "Measured draft", Font: font.Family, FontSize: font.Size, LineHeight: 1.625, NoMarkdown: true}).Style(s.Width(tc.width), s.Height(260))
 					// TODO(mygo 1.0): .Width(tc.width + 34) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Column().Style(s.Width(tc.width + 34)).Children(func() {
 						a.nativeComposerSurface(composerSurfaceProps{
@@ -97,9 +98,9 @@ func TestComposerExpandedHeightMatchesNativeUnicodeWrap(t *testing.T) {
 			}, 500, 1500)
 			tt.Advance(time.Second)
 			tt.Frame()
-			want := min(max(measured.ContentHeight+20, 60), 260) + 42 + 2
+			want := min(max(measured+20, 60), 260) + 42 + 2
 			if math.Abs(float64(surface.H-want)) > .01 {
-				t.Fatalf("composer height %v differs from native content %v plus source insets/actions = %v", surface.H, measured.ContentHeight, want)
+				t.Fatalf("composer height %v differs from native content %v plus source insets/actions = %v", surface.H, measured, want)
 			}
 		})
 	}
@@ -326,7 +327,7 @@ func TestComposerNativeCapacityUsesCompactViewport(t *testing.T) {
 		for {
 			next := text + "W"
 			// TODO(mygo 1.0): ui.ShapeText takes style attributes in place of a ui.Font in 1.0: s.Of(s.Font(family), s.FontSize(size), s.FontWeight(weight), s.Italic(…), s.FontFeatures(…), s.LineHeight(…))
-			w, _ := ui.ShapeText(next, font, 0).Size()
+			w := ui.ShapeText(next, s.Of(s.Font(font.Family), s.FontSize(font.Size)), 0).Width
 			if w > limit {
 				return text
 			}
@@ -340,7 +341,7 @@ func TestComposerNativeCapacityUsesCompactViewport(t *testing.T) {
 		tt.Advance(time.Second)
 		got, _ := tt.Find("Draft")
 		if (got.H > 47) != expanded {
-			w, _ := ui.ShapeText(text, font, 0).Size()
+			w := ui.ShapeText(text, s.Of(s.Font(font.Family), s.FontSize(font.Size)), 0).Width
 			t.Fatalf("native viewport capacity %v, text width %v produced input height %v; expanded %v", capacity, w, got.H, expanded)
 		}
 	}

@@ -10,8 +10,9 @@ import (
 func TestComposerGreeting(t *testing.T) {
 	a := testApp(t, "default")
 	a.selectSession("chat-0")
-	tt := ui.NewTester(a.View, 900, 800)
-	greeting := a.t(composerGreetingKey(tt.Now().Local().Hour()))
+	var now time.Time
+	tt := ui.NewTester(func() { now = ui.Current().Now(); a.View() }, 900, 800)
+	greeting := a.t(composerGreetingKey(now.Local().Hour()))
 	if _, ok := tt.Find(greeting); ok {
 		t.Fatal("greeting is visible in an existing conversation")
 	}
@@ -47,9 +48,10 @@ func TestComposerGreetingCollapsesDuringSend(t *testing.T) {
 			a.state.Settings.Appearance.ReduceMotion = false
 			a.state.Settings.General.Language = tc.language
 			a.saveSettings()
-			tt := ui.NewTester(a.View, float32(tc.width), 880)
+			var now time.Time
+			tt := ui.NewTester(func() { now = ui.Current().Now(); a.View() }, float32(tc.width), 880)
 			message := a.t("Message")
-			greeting := a.t(composerGreetingKey(tt.Now().Local().Hour()))
+			greeting := a.t(composerGreetingKey(now.Local().Hour()))
 			if err := tt.Click(message); err != nil {
 				t.Fatal(err)
 			}

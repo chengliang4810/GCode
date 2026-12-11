@@ -44,7 +44,7 @@ func TestModelOptionTextTracksVisibleIntegerRowsAtOneX(t *testing.T) {
 					c.Root().Style(s.Font(theme.Font), s.FontSize(size.font), s.FontWeight(500))
 					design.ApplyReferenceTypography()
 					// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-					advance, _ = c.MeasureText(0, ui.Span{Text: "Standard", Style: s.Of(s.Font(theme.Font), s.FontSize(size.font), s.FontWeight(500), s.FontFeatures("kern=0"))})
+					advance = c.ShapeText("Standard", s.Of(s.Font(theme.Font), s.FontSize(size.font), s.FontWeight(500), s.FontFeatures("kern=0")), 0).Width
 					// TODO(mygo 1.0): .Left(origin.X) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					// TODO(mygo 1.0): .Top(origin.Y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Column().Style(s.Position(s.Absolute), s.Left(origin.X), s.Top(origin.Y), s.Width(246)).Children(func() {
