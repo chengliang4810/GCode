@@ -92,7 +92,7 @@ func settingsIcon(section string) string {
 func (a *App) settingsNavigation() {
 	ui.Column().Style(style.Grow(1), style.Padding(8, 8), style.Gap(4)).Children(func() {
 		// TODO(mygo 1.0): controlNavButton no longer takes a context: give the key to the element it makes with .Key
-		controlNavButton(tr("Back to conversations"), false).Style(style.Width(style.Fill)).Children(func() {
+		controlNavButton(tr("Back to conversations"), false).Key("back-to-conversations").Style(style.Width(style.Fill)).Children(func() {
 			icon("alt-arrow-left", 16)
 			ui.Text(tr("Back")).Style(style.FontSize(design.TextSize(design.TextBase)))
 		}).OnClick(func() {
