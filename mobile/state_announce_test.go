@@ -41,6 +41,7 @@ func TestRunStateChangeRewritesTheSpokenHeader(t *testing.T) {
 	tool.ExitCode = &exit
 	a.link.mirror.state.Runs[0].Status = contracts.RunStatusCompleted
 	a.link.mirror.state.Messages["s1"][0].Streaming = false
+	a.hostProjectionChanged()
 	tt.Frame()
 	if after := spokenHeader(tt); strings.HasPrefix(after, a.t("Activity status")+":") || after == "" {
 		t.Fatalf("the finished step still reads as live: %q in %v", after, names(tt))

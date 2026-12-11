@@ -420,6 +420,7 @@ func TestTranscriptActivityChangesFromRunningToSettledInBothModes(t *testing.T) 
 			turn := &a.link.mirror.state.Messages["s1"][0]
 			turn.Streaming, turn.DurationMS = false, 65000
 			a.link.mirror.state.Runs[0].Status = contracts.RunStatusCompleted
+			a.hostProjectionChanged()
 			tt.Frame()
 			if _, ok := tt.AccessByRole(ui.RoleDisclosure, liveLabel); ok {
 				t.Fatalf("settled activity kept the running status: %v", tt.Texts())
@@ -474,6 +475,7 @@ func TestTranscriptKeepsWorkingCaptionBetweenMessagesAndDuringCompaction(t *test
 	}
 
 	state.Runs[0].Compacting = true
+	a.hostProjectionChanged()
 	tt.Frame()
 	label := a.t("Activity status") + ": " + a.t("Compressing context")
 	if _, found := tt.AccessByRole(ui.RoleDisclosure, label); !found {
