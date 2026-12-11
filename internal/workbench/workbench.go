@@ -892,13 +892,15 @@ func (s *State) filesView(host string, controls *fileExplorerControls, top float
 		})
 		ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0), style.Padding(4, 0)).Children(func() {
 			s.projectFilesStatus()
-			if s.fileSearch != "" {
-				s.fileSearchResults(host, controls)
-				return
-			}
-			ui.ScrollView().Style(style.Grow(1), style.Width(style.Fill)).Children(func() {
-				// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
-				ui.Tree(func() { s.fileChildren("", host) }).Bind(&controls.tree).Style(style.Width(style.Fill))
+			ui.DynamicOn(s.search.changes().Get, func(_ uint64) {
+				if s.fileSearch != "" {
+					s.fileSearchResults(host, controls)
+					return
+				}
+				ui.ScrollView().Style(style.Grow(1), style.Width(style.Fill)).Children(func() {
+					// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
+					ui.Tree(func() { s.fileChildren("", host) }).Bind(&controls.tree).Style(style.Width(style.Fill))
+				})
 			})
 		}).ContextMenu(func(m *ui.Menu) {
 			if s.sessionFiles.active {

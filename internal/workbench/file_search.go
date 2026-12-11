@@ -14,7 +14,8 @@ import (
 
 type fileSearchState struct {
 	result     contracts.WorkspaceSearchResult
-	selected   int
+	selected   *ui.Signal[int]
+	revision   *ui.Signal[uint64]
 	rows       []contracts.File
 	collapsed  map[string]bool
 	workspace  fileExplorerControls
@@ -26,11 +27,30 @@ type fileSearchState struct {
 }
 
 // TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
-// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 type fileExplorerControls struct {
-	input ui.Handle
-	tree  ui.Handle
-	list  ui.ListState
+	input  ui.Handle
+	tree   ui.Handle
+	scroll *ui.ScrollState
+}
+
+const fileSearchRowHeight = 27
+
+func (q *fileSearchState) selection() *ui.Signal[int] {
+	if q.selected == nil {
+		q.selected = ui.NewSignal(0)
+	}
+	return q.selected
+}
+
+func (q *fileSearchState) changes() *ui.Signal[uint64] {
+	if q.revision == nil {
+		q.revision = ui.NewSignal(uint64(0))
+	}
+	return q.revision
+}
+
+func (q *fileSearchState) changed() {
+	q.changes().Update(func(revision uint64) uint64 { return revision + 1 })
 }
 
 func (s *State) cancelFileSearch() {
@@ -46,16 +66,18 @@ func (s *State) clearFileSearch() {
 	s.fileSearch = ""
 	s.search.result = contracts.WorkspaceSearchResult{}
 	s.search.rows = nil
-	s.search.selected = 0
+	s.search.selection().Set(0)
+	s.search.changed()
 }
 
 // refreshFileSearch is an input event handler, never called while building View.
 func (s *State) refreshFileSearch() {
+	defer s.search.changed()
 	s.cancelFileSearch()
 	s.search.result = contracts.WorkspaceSearchResult{}
 	s.search.rows = nil
 	s.search.collapsed = map[string]bool{}
-	s.search.selected = 0
+	s.search.selection().Set(0)
 	s.search.error = ""
 	if strings.TrimSpace(s.fileSearch) == "" {
 		return
@@ -83,6 +105,7 @@ func (s *State) refreshFileSearch() {
 		s.search.loading, s.search.cancel = false, nil
 		if err != nil {
 			s.search.error = err.Error()
+			s.search.changed()
 		} else {
 			s.search.result = result
 			s.rebuildSearchRows()
@@ -196,19 +219,29 @@ func (s *State) rebuildSearchRows() {
 		}
 	}
 	walk("")
-	s.search.selected = max(0, min(max(0, len(s.search.rows)-1), s.search.selected))
+	s.search.selection().Set(max(0, min(max(0, len(s.search.rows)-1), s.search.selection().Peek())))
+	s.search.changed()
 }
 func (s *State) moveFileSearch(delta int, controls *fileExplorerControls) {
-	if len(s.search.rows) > 0 {
-		s.search.selected = max(0, min(len(s.search.rows)-1, s.search.selected+delta))
-		controls.list.ScrollTo(s.search.selected, style.Center)
-	}
-}
-func (s *State) activateFileSearch() {
-	if s.search.selected >= len(s.search.rows) {
+	if len(s.search.rows) == 0 {
 		return
 	}
-	file := s.search.rows[s.search.selected]
+	selected := s.search.selection()
+	index := max(0, min(len(s.search.rows)-1, selected.Peek()+delta))
+	selected.Set(index)
+	if scroll := controls.scroll; scroll != nil && scroll.MaxY() > 0 {
+		visibleHeight := float32(len(s.search.rows))*fileSearchRowHeight - scroll.MaxY()
+		middle := (float32(index)+0.5)*fileSearchRowHeight - visibleHeight/2
+		scroll.ScrollTo(0, max(0, middle))
+	}
+}
+
+func (s *State) activateFileSearch() {
+	index := s.search.selection().Peek()
+	if index >= len(s.search.rows) {
+		return
+	}
+	file := s.search.rows[index]
 	if file.Kind == "directory" {
 		s.search.collapsed[file.ID] = !s.search.collapsed[file.ID]
 		s.rebuildSearchRows()
@@ -238,22 +271,20 @@ func (s *State) fileSearchResults(host string, controls *fileExplorerControls) {
 		// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(tr("Search reached its limit; narrow the query.")).Style(style.Padding(5, 10), style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(p.Muted))
 	}
-	controls.list.Key = func(i int) any { return q.rows[i].ID }
-	controls.list.Label = func(i int) string { return q.rows[i].Name }
-	// TODO(mygo 1.0): ui.List takes the items and a key in 1.0, not a *ListState: ui.List(items, func(it T) K { … }, func(it T, r ui.ListRow) { … }); what ListState held are the list's methods (.Select, .SelectMany, .FollowEnd, .RowHeight…)
-	ui.List(&controls.list, len(q.rows), func(i int) {
-		file := q.rows[i]
+	if controls.scroll == nil {
+		controls.scroll = ui.NewScrollState()
+	}
+	selected := q.selection()
+	list := ui.List(q.rows, func(file contracts.File) string { return file.ID }, func(file contracts.File, row ui.ListRow) {
 		depth := strings.Count(strings.Trim(file.Path, "/"), "/")
 		// TODO(mygo 1.0): .Padding(8 + 14*float32(depth)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		button := ui.ButtonBase().Label(file.Name).Style(style.Height(27), style.Width(style.Fill), style.Padding(0, 8, 0, 8+14*float32(depth)), style.Gap(4), style.Align(style.Center)).Drag(FileDrag{ID: file.ID, ProjectID: file.ProjectID, Path: file.Path, Directory: file.Kind == "directory"}).OnClick(func() { q.selected = i; s.activateFileSearch() }).ContextMenu(func(menu *ui.Menu) { s.fileContext(file, menu, host) })
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		if i == q.selected {
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			button.Background(sourceInk(p.Dark, .1))
-		} else if button.Hovered() {
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			button.Background(sourceInk(p.Dark, .055))
-		}
+		button := ui.ButtonBase().Label(file.Name).Style(style.Height(fileSearchRowHeight), style.Width(style.Fill), style.Padding(0, 8, 0, 8+14*float32(depth)), style.Gap(4), style.Align(style.Center)).Drag(FileDrag{ID: file.ID, ProjectID: file.ProjectID, Path: file.Path, Directory: file.Kind == "directory"}).OnClick(func() { selected.Set(row.Index()); s.activateFileSearch() }).ContextMenu(func(menu *ui.Menu) { s.fileContext(file, menu, host) })
+		button.Style(style.Background(func() style.Color {
+			if row.Index() == selected.Get() {
+				return sourceInk(p.Dark, .1)
+			}
+			return style.Color{}
+		}), style.Hover(style.Background(sourceInk(p.Dark, .055))))
 		button.Children(func() {
 			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if file.Kind == "directory" {
@@ -269,5 +300,7 @@ func (s *State) fileSearchResults(host string, controls *fileExplorerControls) {
 			// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(file.Name).Style(style.SingleLine(true), style.MinWidth(0), style.FontSize(design.TextSize(design.TextBase)), style.TextColor(p.Muted))
 		})
-	}).Label(tr("Fuzzy workspace file results")).Style(style.Grow(1), style.Width(style.Fill))
+	})
+	list.RowHeight(fileSearchRowHeight).RowLabel(func(file contracts.File) string { return file.Name })
+	list.Label(tr("Fuzzy workspace file results")).Style(style.Grow(1), style.Width(style.Fill)).TrackScroll(controls.scroll)
 }
