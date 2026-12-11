@@ -92,10 +92,7 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 	// tall as the effective line height. The system text scale can be larger
 	// than the historical 14px single-row geometry.
 	compactPaddingY := max(0, (compactHeight-lineHeight)/2)
-	displayText := prompt.doc.Text().String()
-	if layout.hasDisplayText && layout.committedText == *p.draft {
-		displayText = layout.displayText
-	}
+	displayText := prompt.displayText()
 	textWidth := ui.ShapeRichText(promptMeasureSpans(prompt, displayText), s.Of(s.Font(font.Family), s.FontSize(font.Size)), 0).Width
 	expanded, settle := layout.update(c.Now(), textWidth, composerCompactCapacity(width, controlWidth), composerHasNewline(displayText))
 	expanded = expanded || p.hero
@@ -111,7 +108,9 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 		inputFloor = 76
 	}
 	inputFloor = max(inputFloor, lineHeight+20)
-	inputHeight := min(260, max(inputFloor, prompt.state.ContentHeight+20))
+	contentWidth := max(1, width-32)
+	contentLayout := ui.ShapeRichText(promptMeasureSpans(prompt, displayText), s.Of(s.Font(font.Family), s.FontSize(font.Size), s.FixedLineHeight(lineHeight)), contentWidth)
+	inputHeight := min(260, max(inputFloor, contentLayout.Height+20))
 	actionSpace := max(composerActionsHeight, controlHeight+8)
 	natural := compactHeight + 2
 	if expanded {
@@ -129,7 +128,7 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 		// TODO(mygo 1.0): .Clip is an attribute now: put s.Overflow(s.Clip) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		composer.Radius(radius).Height(geometry.height).Clip()
+		composer.Style(s.Radius(radius), s.Height(geometry.height), s.Overflow(s.Clip))
 	}
 	// Committed bounds arrive after layout. One following frame learns the
 	// controls' real width after a resize or label change, without a worker.
@@ -163,20 +162,19 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 			// Mid-handoff the box is explicit; controls pinned to its bottom
 			// stay put while the top edge sweeps past the text.
 			// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-			body.Height(max(0, geometry.height-2))
+			body.Style(s.Height(max(0, geometry.height-2)))
 		case !expanded:
 			// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-			body.Height(compactHeight)
+			body.Style(s.Height(compactHeight))
 		}
 		body.Children(func() {
 			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			c.Key(p.keyPrefix + "input")
 			services := c.Clipboard()
+			contentPadding := [4]float32{compactPaddingY, 8, compactPaddingY, 8}
 			options := richtext.EditorOptions{
-				Label: tr(p.inputLabel), Placeholder: tr("Do anything…"), Font: font, NoMarkdown: true,
-				Theme:          &richtext.Theme{Text: a.palette.Text, Muted: a.palette.Faint, FixedLineHeight: lineHeight},
-				State:          &prompt.state,
-				ContentPadding: [4]float32{compactPaddingY, 8, compactPaddingY, 8},
+				Label: tr(p.inputLabel), Placeholder: tr("Do anything…"), Font: font.Family,
+				FontSize: font.Size, LineHeight: 1.625, NoMarkdown: true,
+				Theme: &richtext.Theme{Text: a.palette.Text, Muted: a.palette.Faint},
 			}
 			options.OnCommand = func(name string) bool {
 				if name != "paste" && name != "pasteAndMatchStyle" {
@@ -199,33 +197,50 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 			}
 			switch {
 			case morph:
-				options.ContentPadding = geometry.content
+				contentPadding = geometry.content
 			case expanded:
-				options.ContentPadding = [4]float32{16, 16, 4, 16}
+				contentPadding = [4]float32{16, 16, 4, 16}
 			}
-			inputTextWidth := p.input.Bounds().W - options.ContentPadding[1] - options.ContentPadding[3]
+			var input ui.Element
 			options.OnKey = func(key ui.Key, mods ui.Modifiers) bool {
+				inputTextWidth := input.Bounds().W - contentPadding[1] - contentPadding[3]
 				return a.promptKey(p, prompt, key, mods, font, inputTextWidth)
 			}
-			input := richtext.EditorBase(prompt.doc, options).Bind(p.input).MinWidth(0).FocusRing(false)
-			a.promptInput(input, p, prompt)
+			input = richtext.EditorBase(prompt.doc, options).Key(p.keyPrefix + "input").Bind(p.input).Style(s.MinWidth(0)).FocusRing(false)
 			switch {
 			case morph:
-				input.Absolute().Top(0).Left(geometry.left).Right(geometry.right).Height(geometry.input).Padding(
-					geometry.padding[0], geometry.padding[1], geometry.padding[2], geometry.padding[3],
-				).Shrink(0)
+				input.Style(s.Position(s.Absolute), s.Top(0), s.Left(geometry.left), s.Right(geometry.right), s.Height(geometry.input),
+					s.Padding(geometry.padding[0], geometry.padding[1], geometry.padding[2], geometry.padding[3]), s.Shrink(0))
 			case expanded:
-				input.FillWidth().Height(inputHeight).Padding(16, 16, 4, 16).Shrink(0)
+				input.Style(s.Width(s.Fill), s.Height(inputHeight), s.Padding(16, 16, 4, 16), s.Shrink(0))
 			default:
-				input.Absolute().Top(0).Left(36).Right(44+controlWidth).Height(compactHeight).Padding(compactPaddingY, 8)
+				input.Style(s.Position(s.Absolute), s.Top(0), s.Left(36), s.Right(44+controlWidth),
+					s.Height(compactHeight), s.Padding(compactPaddingY, 8))
 			}
-			// A plain native display snapshot includes preedit without writing it
-			// into the draft. Re-evaluate after this input has consumed its edit.
-			shown := prompt.state.DisplayText
-			if shown != displayText {
-				c.AnimationFrame()
-			}
-			layout.displayText, layout.committedText, layout.hasDisplayText = shown, *p.draft, true
+			preedit := ui.NewSignal(prompt.preedit)
+			input.ObserveInput(func(event ui.InputEvent) {
+				switch event.Kind {
+				case ui.InputCompose:
+					prompt.preedit = event.Text
+					preedit.Set(event.Text)
+				case ui.InputText:
+					prompt.preedit = ""
+					preedit.Set("")
+				}
+			})
+			ui.Effect(func() {
+				prompt.doc.Version()
+				prompt.doc.Selection()
+				preedit.Get()
+				focused := input.FocusWithin()
+				ui.Untrack(func() struct{} {
+					if !focused {
+						prompt.preedit = ""
+					}
+					a.promptInput(focused, p, prompt)
+					return struct{}{}
+				})
+			})
 			if p.autofocus {
 				input.AutoFocus()
 			}
@@ -237,14 +252,9 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 			if expanded && !morph {
 				ui.Box().Key("action-space").Style(s.Height(actionSpace), s.NoShrink(true))
 			}
-			c.Key(p.keyPrefix + "attach")
 			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			attach := ui.ButtonBase().Style(s.Position(s.Absolute), s.Left(inset), s.Bottom(actionBottom+2), s.Width(28), s.Height(28), s.Radius(14), s.Align(s.Center), s.Justify(s.Center), s.TextColor(a.palette.Muted)).Label(tr(p.attachLabel)).Tooltip(tr(p.attachLabel))
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			if attach.Hovered() {
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				attach.Background(a.palette.Hover)
-			}
+			attach := ui.ButtonBase().Key(p.keyPrefix+"attach").Style(s.Position(s.Absolute), s.Left(inset), s.Bottom(actionBottom+2), s.Width(28), s.Height(28), s.Radius(14), s.Align(s.Center), s.Justify(s.Center), s.TextColor(a.palette.Muted)).Label(tr(p.attachLabel)).Tooltip(tr(p.attachLabel))
+			attach.Style(s.Hover(s.Background(a.palette.Hover)))
 			attach.Children(func() { icon("paperclip", 18) }).OnClick(p.onChooseAttach)
 			// TODO(mygo 1.0): .MaxWidth(width * .45) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Row().Key("controls").Bind(&layout.controls).Style(s.Position(s.Absolute), s.Right(inset+28+8), s.Bottom(actionBottom), s.Height(controlHeight), s.MinWidth(0), s.MaxWidth(width*.45), s.Gap(4), s.Align(s.Center)).Children(func() {
@@ -254,9 +264,8 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 					p.controls.reasoningTrigger()
 				}
 			})
-			c.Key(p.keyPrefix + "send")
 			if p.sendMode == composerStop {
-				a.controlStopButton(tr(p.stopLabel)).Style(s.Position(s.Absolute), s.Right(inset), s.Bottom(actionBottom+2)).OnClick(p.onStop)
+				a.controlStopButton(tr(p.stopLabel)).Key(p.keyPrefix+"send").Style(s.Position(s.Absolute), s.Right(inset), s.Bottom(actionBottom+2)).OnClick(p.onStop)
 				return
 			}
 			label := p.sendLabel
@@ -269,13 +278,8 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 			colors := composerActionInk(a, p.sendMode)
 			// TODO(mygo 1.0): .Background(colors.tint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			// TODO(mygo 1.0): .TextColor(colors.ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			button := ui.ButtonBase().Style(s.Position(s.Absolute), s.Right(inset), s.Bottom(actionBottom+2), s.Width(28), s.Height(28), s.Radius(14), s.Align(s.Center), s.Justify(s.Center), s.Background(colors.tint), s.TextColor(colors.ink)).Label(tr(label)).Tooltip(tr(label))
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-			if button.Hovered() || button.Pressed() {
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				button.Background(a.palette.AccentStrong)
-			}
+			button := ui.ButtonBase().Key(p.keyPrefix+"send").Style(s.Position(s.Absolute), s.Right(inset), s.Bottom(actionBottom+2), s.Width(28), s.Height(28), s.Radius(14), s.Align(s.Center), s.Justify(s.Center), s.Background(colors.tint), s.TextColor(colors.ink)).Label(tr(label)).Tooltip(tr(label))
+			button.Style(s.Hover(s.Background(a.palette.AccentStrong)), s.Pressed(s.Background(a.palette.AccentStrong)))
 			button.Children(func() {
 				// Show the send in flight inside the button.
 				if p.sending {
@@ -290,22 +294,16 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 	})
 	a.promptPanel(composer, p, prompt)
 	if p.onFilesDrop != nil {
-		// The framework polls for dropped files, and a drop asks for a
-		// frame, so the paths arrive in the build after it.
-		// TODO(mygo 1.0): DroppedFiles() is gone: use .OnFileDrop(func(files []string) { … })
-		if paths := composer.DroppedFiles(); len(paths) > 0 {
-			p.onFilesDrop(paths)
-		}
+		over := ui.NewSignal(false)
+		composer.OnFileDrop(p.onFilesDrop).OnFileDragOver(over.Set).Style(s.Dynamic(func() s.Attr {
+			if over.Get() {
+				return s.Of(s.BorderWidth(1), s.BorderColor(a.palette.Accent))
+			}
+			return s.Of()
+		}))
 	}
-	// TODO(mygo 1.0): FileDragOver() is gone: use .OnFileDragOver(func(over bool) { … })
-	if composer.FileDragOver() {
-		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		composer.Border(1, a.palette.Accent)
-	}
-	// TODO(mygo 1.0): ui.Drop is gone: use el.OnDrop(func(v T, at ui.Point) { … })
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if file, ok := ui.Drop[workbench.FileDrag](composer); ok && p.onMention != nil {
-		p.onMention(file)
+	if p.onMention != nil {
+		composer.OnDrop(func(file workbench.FileDrag, _ ui.Point) { p.onMention(file) })
 	}
 	if p.keyPrefix == "" {
 		// The handoff leaves from this route's own geometry. The measured box

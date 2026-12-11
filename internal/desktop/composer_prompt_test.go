@@ -257,7 +257,7 @@ func TestComposerPromptIMEAndMiddleCompletion(t *testing.T) {
 	}
 	tt.Compose("你好", 2)
 	tt.Key(0, ui.KeyEnter)
-	if sends != 0 || !a.prompt.state.Composing || strings.Contains(a.draft, "你好") {
+	if sends != 0 || a.prompt.preedit == "" || strings.Contains(a.draft, "你好") {
 		t.Fatal("IME confirmation sent or committed the draft")
 	}
 }

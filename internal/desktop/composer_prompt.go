@@ -43,7 +43,7 @@ const workflowCommandName = "workflow"
 type promptEditor struct {
 	scope, raw     string
 	doc            *richtext.Document
-	state          richtext.EditorState
+	preedit        string
 	history        promptHistory
 	start, end     int
 	query, trigger string
@@ -179,8 +179,19 @@ func (a *App) syncPrompt(s *promptEditor, raw string) {
 		s.doc.SetText(text)
 	}
 	s.raw = raw
-	s.state = richtext.EditorState{}
+	s.preedit = ""
 	s.history = promptHistory{}
+}
+
+func (s *promptEditor) displayText() string {
+	text := s.doc.Text().String()
+	if s.preedit == "" {
+		return text
+	}
+	anchor, caret := s.doc.Selection()
+	runes := []rune(text)
+	start, end := min(anchor, caret), max(anchor, caret)
+	return string(runes[:start]) + s.preedit + string(runes[end:])
 }
 
 func promptMeasureSpans(s *promptEditor, display string) []ui.Span {
@@ -359,7 +370,7 @@ func (s *promptEditor) refreshMenu() {
 	}
 }
 
-func (a *App) promptInput(input ui.Element, p composerSurfaceProps, s *promptEditor) {
+func (a *App) promptInput(focused bool, p composerSurfaceProps, s *promptEditor) {
 	s.raw = promptCanonical(s.doc.Text())
 	*p.draft = s.raw
 	for _, run := range s.doc.Text().Runs(0, s.doc.Text().Len()) {
@@ -374,7 +385,7 @@ func (a *App) promptInput(input ui.Element, p composerSurfaceProps, s *promptEdi
 	s.start, s.trigger, s.query, ok = promptQuery(s.doc.Text().String(), end)
 	s.end = end
 	s.choices = a.promptChoices(s.trigger, s.query, p.controls.sessionID)
-	s.open = ok && !s.state.Composing && start == end && (p.input.FocusWithin() || s.menuFocused) && s.dismissed != s.signature()
+	s.open = ok && s.preedit == "" && start == end && (focused || s.menuFocused) && s.dismissed != s.signature()
 	if s.open && s.trigger == "@" {
 		sessionID, projectID := p.controls.sessionID, a.projectID
 		scope := contracts.TeamTemplateChoiceScope(sessionID, projectID)
@@ -396,7 +407,7 @@ func (a *App) promptInput(input ui.Element, p composerSurfaceProps, s *promptEdi
 }
 
 func (a *App) promptKey(p composerSurfaceProps, s *promptEditor, key ui.Key, mods ui.Modifiers, font ui.Font, textWidth float32) bool {
-	if s.state.Composing {
+	if s.preedit != "" {
 		// IME confirmation belongs to the editor and must never send a draft.
 		return key == ui.KeyEnter
 	}

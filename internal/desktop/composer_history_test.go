@@ -175,7 +175,7 @@ func TestComposerPromptHistoryKeepsNativeEditingAndPicker(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 	tt.Compose("你好", 2)
 	tt.Key(0, ui.KeyUp)
-	if a.draft != "/" || !a.prompt.state.Composing {
-		t.Fatalf("Up disturbed IME composition: %q, composing=%v", a.draft, a.prompt.state.Composing)
+	if a.draft != "/" || a.prompt.preedit == "" {
+		t.Fatalf("Up disturbed IME composition: %q, composing=%v", a.draft, a.prompt.preedit != "")
 	}
 }
