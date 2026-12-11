@@ -184,6 +184,7 @@ func TestAppearanceActivityIndicatorChineseNarrowPage(t *testing.T) {
 	app.OpenRoute("settings/Appearance")
 	// Narrow, and tall enough to reach the row at the end of the motion card.
 	tt := ui.NewTester(app.View, 700, 1600)
+	tt.SetLocale(app.state.Settings.General.Language)
 	if !tt.HasText("加载图标") || !tt.HasText("滑动") {
 		t.Fatalf("Chinese appearance page lost the loading indicator row: %v", tt.Texts())
 	}
