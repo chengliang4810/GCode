@@ -130,13 +130,7 @@ func TestTranscriptHookStatusAndFoldState(t *testing.T) {
 			Name: "check", Event: contracts.HookStop, Status: "failed", Details: "FAILURE_REASON",
 		}},
 	}}
-	a.palette = design.Palette("gcode", true)
-	tt := ui.NewTester(func() {
-		c := ui.Current()
-		c.DisableAnimations()
-		c.SetTheme(a.palette.UI())
-		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.transcriptMessageForTest(m) })
-	}, 600, 800)
+	tt, update := transcriptTesterWithUpdates(t, a, &m, 600, 800, true)
 	tt.SetLocale(a.state.Settings.General.Language)
 	if err := tt.Click("活动：" + a.activitySummary(contracts.SummarizeActivity(m.Blocks))); err != nil {
 		t.Fatal(err)
@@ -151,7 +145,7 @@ func TestTranscriptHookStatusAndFoldState(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.Streaming = false
-	tt.Frame()
+	update()
 	if tt.HasText("POLICY_REASON") {
 		t.Fatal("completion left the activity group open")
 	}

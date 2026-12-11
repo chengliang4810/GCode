@@ -288,6 +288,9 @@ func (a *App) activityGroup(row transcriptRow, message contracts.Message, status
 		fold := a.manualActivityFold(row.ID, open.Peek, "")
 		trigger.OnChange(func() {
 			fold()
+			if message.Streaming && !autoExpand && open.Peek() {
+				a.expanded[liveKey] = true
+			}
 			if !open.Peek() && motion != nil && trigger.Bounds().Y > root.Bounds().Y {
 				motion.alignTop()
 			}
