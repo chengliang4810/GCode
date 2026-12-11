@@ -58,8 +58,7 @@ func TestToastTypesLayoutAndExpiry(t *testing.T) {
 							t.Fatal(err)
 						}
 					}
-					app.toastUntil = time.Now().Add(-time.Second)
-					tt.Frame()
+					tt.Advance(toastLifetime)
 					if tt.HasText(message) {
 						t.Fatal("expired toast is still visible")
 					}

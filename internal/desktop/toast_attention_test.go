@@ -2,7 +2,6 @@ package desktop
 
 import (
 	"testing"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -39,8 +38,10 @@ func TestToastDoesNotTakeFocusOrMoveThePage(t *testing.T) {
 			t.Fatal("the toast took the focus")
 		}
 	}
-	a.toastUntil = time.Now().Add(-time.Second)
-	tt.Frame()
+	tt.Advance(toastLifetime)
+	if tt.HasText("未能保存设置，请稍后重试。") || focusedAccess(tt) != focused {
+		t.Fatal("the toast did not expire without moving focus")
+	}
 }
 
 func focusedAccess(tt *ui.Tester) string {

@@ -16,9 +16,11 @@ const (
 	toastError
 )
 
+const toastLifetime = 3 * time.Second
+
 func (a *App) notification(kind toastKind, message string) {
 	a.toastKind, a.toast = kind, message
-	a.toastUntil = time.Now().Add(3 * time.Second)
+	a.toastUntil = time.Now().Add(toastLifetime)
 	if a.toastUpdates != nil {
 		a.toastUpdates.Set(a.toastUpdates.Peek() + 1)
 	}
