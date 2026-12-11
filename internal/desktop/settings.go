@@ -775,12 +775,6 @@ func (a *App) appearanceSettings() {
 			a.settingsChoice("Glass", &p.Surface, []settingOption{{"theme", "Theme default"}, {"Frosted", "Frosted"}, {"Opaque", "Opaque"}}, nil)
 		})
 		line()
-		description := tr("Use wallpaper colors for accents, highlights, and subtle surface tints.")
-		if p.WallpaperColors && a.wallpaper.err != "" {
-			description = a.wallpaper.err
-		}
-		a.settingsRow("Match wallpaper colors", description, func() { a.settingsToggle("Match wallpaper colors", &p.WallpaperColors) })
-		line()
 		a.backgroundSettings()
 	})
 	sectionTitle(tr("Motion"))

@@ -269,8 +269,6 @@
   "Maximum width for messages and the composer.": "消息与输入框的最大宽度。",
   "New thread background": "新对话背景",
   "Background effect": "背景效果",
-  "Match wallpaper colors": "匹配壁纸颜色",
-  "Use wallpaper colors for accents, highlights, and subtle surface tints.": "将壁纸颜色用于强调色、高亮及界面底色。",
   "Reduce motion": "减少动态效果",
   "Pause animations in background": "后台暂停动画",
   "Hold animations still while GCode isn't the focused window.": "GCode 窗口未获得焦点时暂停动画。",

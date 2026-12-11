@@ -494,7 +494,6 @@ const DefaultActivityIndicator = "Slide"
 type AppearanceSettings struct {
 	MotionPreference     string               `json:"motionPreference"`
 	PauseInBackground    bool                 `json:"pauseInBackground"`
-	WallpaperColors      bool                 `json:"wallpaperColors"`
 	RenderMath           bool                 `json:"renderMath"`
 	MathFont             string               `json:"mathFont"`
 	MathScale            float64              `json:"mathScale"`
