@@ -16,80 +16,83 @@ import (
 
 func (a *App) privacySettings() {
 	p := &a.state.Settings.Privacy
+	enabled := ui.NewSignal(p.Enabled)
 	a.settingsCard(func() {
 		a.settingsRow("Mask sensitive information", "Replace sensitive text before sending it to a model and restore it in replies and tool calls. Off by default.", func() {
 			a.settingsToggle("Mask sensitive information", &p.Enabled, func() {
 				if p.Enabled && !p.Secrets && !p.Personal && len(p.Words) == 0 {
 					p.Secrets = true
 				}
+				enabled.Set(p.Enabled)
 			})
 		})
 	})
-	if !p.Enabled {
-		return
-	}
-	// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Text(tr("Masking covers request text. Images, attachments, encoded data and signed reasoning are not scanned. Local conversation history keeps original values.")).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
-	sectionTitle(tr("Detection"))
-	a.settingsCard(func() {
-		a.settingsRow("Mask secrets", "API keys, private keys, tokens, passwords and custom rules.", func() {
-			a.settingsToggle("Mask secrets", &p.Secrets)
-		})
-		line()
-		a.settingsRow("Keep key format", "Replace supported keys with made-up keys of the same form instead of placeholders.", func() {
-			a.settingsToggle("Keep key format", &p.Shape)
-		})
-		line()
-		a.settingsRow("Mask personal data", "Email addresses, phone numbers, identity documents and bank cards.", func() {
-			a.settingsToggle("Mask personal data", &p.Personal)
-		})
-		line()
-		a.settingsRow("Notify when values are masked", "Show counts only. Warning actions always notify.", func() {
-			a.settingsToggle("Notify when values are masked", &p.Notify)
-		})
-	})
-	if p.Personal {
-		sectionTitle(tr("Personal data categories"))
+	ui.Show(enabled.Get, func() {
+		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(tr("Masking covers request text. Images, attachments, encoded data and signed reasoning are not scanned. Local conversation history keeps original values.")).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
+		personal := ui.NewSignal(p.Personal)
+		sectionTitle(tr("Detection"))
 		a.settingsCard(func() {
-			for index, category := range redact.Categories {
-				if index > 0 {
-					line()
-				}
-				category := category
-				on, exists := p.Kinds[category.ID]
-				if !exists {
-					on = category.On
-				}
-				label := privacyCategoryLabel(category.ID)
-				a.settingsRow(label, "", func() {
-					a.settingsToggle(label, &on, func() {
-						if p.Kinds == nil {
-							p.Kinds = map[string]bool{}
-						}
-						p.Kinds[category.ID] = on
+			a.settingsRow("Mask secrets", "API keys, private keys, tokens, passwords and custom rules.", func() {
+				a.settingsToggle("Mask secrets", &p.Secrets)
+			})
+			line()
+			a.settingsRow("Keep key format", "Replace supported keys with made-up keys of the same form instead of placeholders.", func() {
+				a.settingsToggle("Keep key format", &p.Shape)
+			})
+			line()
+			a.settingsRow("Mask personal data", "Email addresses, phone numbers, identity documents and bank cards.", func() {
+				a.settingsToggle("Mask personal data", &p.Personal, func() { personal.Set(p.Personal) })
+			})
+			line()
+			a.settingsRow("Notify when values are masked", "Show counts only. Warning actions always notify.", func() {
+				a.settingsToggle("Notify when values are masked", &p.Notify)
+			})
+		})
+		ui.Show(personal.Get, func() {
+			sectionTitle(tr("Personal data categories"))
+			a.settingsCard(func() {
+				for index, category := range redact.Categories {
+					if index > 0 {
+						line()
+					}
+					category := category
+					on, exists := p.Kinds[category.ID]
+					if !exists {
+						on = category.On
+					}
+					label := privacyCategoryLabel(category.ID)
+					a.settingsRow(label, "", func() {
+						a.settingsToggle(label, &on, func() {
+							if p.Kinds == nil {
+								p.Kinds = map[string]bool{}
+							}
+							p.Kinds[category.ID] = on
+						})
 					})
-				})
-			}
+				}
+			})
 		})
-	}
-	sectionTitle(tr("Custom sensitive words"))
-	a.privacyListInput("privacy-words", "One sensitive word per line", &a.privacyWordsDraft, a.authoritativeSettings.Privacy.Words, func(values []string) { p.Words = values })
-	a.settingsCard(func() {
-		a.settingsRow("Ignore word case", "", func() {
-			a.settingsToggle("Ignore word case", &p.WordsAnyCase)
+		sectionTitle(tr("Custom sensitive words"))
+		a.privacyListInput("privacy-words", "One sensitive word per line", &a.privacyWordsDraft, a.authoritativeSettings.Privacy.Words, func(values []string) { p.Words = values })
+		a.settingsCard(func() {
+			a.settingsRow("Ignore word case", "", func() {
+				a.settingsToggle("Ignore word case", &p.WordsAnyCase)
+			})
+			line()
+			a.settingsRow("Match whole words", "", func() {
+				a.settingsToggle("Match whole words", &p.WordsWhole)
+			})
 		})
-		line()
-		a.settingsRow("Match whole words", "", func() {
-			a.settingsToggle("Match whole words", &p.WordsWhole)
-		})
+		rulesChanged := ui.NewSignal(uint64(0))
+		a.privacyRules(func() { rulesChanged.Set(rulesChanged.Peek() + 1) }, rulesChanged.Get)
+		a.privacyLocalModels()
+		sectionTitle(tr("Allowlist"))
+		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(tr("These whole values are sent unchanged, regardless of detection rules. Matching ignores case.")).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
+		a.privacyListInput("privacy-allow", "One allowed value per line", &a.privacyAllowDraft, a.authoritativeSettings.Privacy.Allow, func(values []string) { p.Allow = values })
+		ui.Dynamic(func() { rulesChanged.Get(); a.privacyActions() })
 	})
-	a.privacyRules()
-	a.privacyLocalModels()
-	sectionTitle(tr("Allowlist"))
-	// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Text(tr("These whole values are sent unchanged, regardless of detection rules. Matching ignores case.")).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
-	a.privacyListInput("privacy-allow", "One allowed value per line", &a.privacyAllowDraft, a.authoritativeSettings.Privacy.Allow, func(values []string) { p.Allow = values })
-	a.privacyActions()
 }
 
 func privacyCategoryLabel(id string) string {
@@ -115,16 +118,16 @@ type privacyListDraft struct {
 }
 
 func (a *App) privacyListInput(key, label string, draft *privacyListDraft, values []string, set func([]string)) {
-	c := ui.Current()
 	lastSaved := strings.Join(values, "\n")
 	if draft.text == draft.saved {
 		draft.text = lastSaved
 	}
 	draft.saved = lastSaved
 	ui.Column().Key(key).Style(s.Width(s.Fill)).Children(func() {
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		input := designsystem.TextArea(c.Key(key+"-input"), &draft.text).FillWidth().Height(120).Label(tr(label)).Placeholder(tr(label))
-		a.settingsInputCommit(input, func() {
+		text := ui.NewSignal(draft.text)
+		input := designsystem.TextAreaSignal(text).Placeholder(tr(label)).OnChange(func() { draft.text = text.Peek() })
+		field := input.Element.Key(key+"-input").Style(s.Width(s.Fill), s.Height(120)).Label(tr(label))
+		a.settingsInputCommit(field, func() {
 			before := a.state.Settings.Privacy.Clone()
 			parsed := privacyLines(draft.text)
 			set(parsed)
@@ -134,6 +137,7 @@ func (a *App) privacyListInput(key, label string, draft *privacyListDraft, value
 				return
 			}
 			draft.text = strings.Join(parsed, "\n")
+			text.Set(draft.text)
 			after := a.state.Settings.Privacy
 			if slices.Equal(before.Words, after.Words) && slices.Equal(before.Allow, after.Allow) {
 				return
@@ -143,88 +147,93 @@ func (a *App) privacyListInput(key, label string, draft *privacyListDraft, value
 	})
 }
 
-type privacyRuleDraft struct {
-	Kind, Mode, Pattern string
-	Editing             int
-}
-
-func (a *App) privacyRules() {
-	c := ui.Current()
+func (a *App) privacyRules(changed func(), revision func() uint64) {
 	sectionTitle(tr("Custom masking rules"))
-	// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Text(tr("Rules run with Mask secrets. Choose a prefix or an RE2 expression; capture group 1 is the sensitive value.")).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
+	kind, mode, pattern := ui.NewSignal("CUSTOM"), ui.NewSignal("prefix"), ui.NewSignal("")
+	editing := ui.NewSignal(-1)
+	reset := func() {
+		editing.Set(-1)
+		pattern.Set("")
+	}
 	a.settingsCard(func() {
-		owner := ui.Column().Key("privacy-rules").Style(s.Width(s.Fill))
-		// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
-		draft := ui.Local(owner, "draft", func() privacyRuleDraft {
-			return privacyRuleDraft{Kind: "CUSTOM", Mode: "prefix", Editing: -1}
-		})
-		owner.Children(func() {
-			for index, rule := range a.state.Settings.Privacy.Rules {
-				index, rule := index, rule
-				pattern := rule.Prefix
-				if pattern == "" {
-					pattern = rule.Regex
+		ui.Column().Key("privacy-rules").Style(s.Width(s.Fill)).Children(func() {
+			ui.Dynamic(func() {
+				revision()
+				for index, rule := range a.state.Settings.Privacy.Rules {
+					match, matching := rule.Prefix, "prefix"
+					if match == "" {
+						match, matching = rule.Regex, "regex"
+					}
+					a.settingsDataRow(rule.Kind, match, func() {
+						iconButton("pen-new-square", tr("Edit masking rule")).OnClick(func() {
+							kind.Set(rule.Kind)
+							pattern.Set(match)
+							mode.Set(matching)
+							editing.Set(index)
+						})
+						iconButton("trash-bin-minimalistic", tr("Delete masking rule")).OnClick(func() {
+							a.state.Settings.Privacy.Rules = slices.Delete(slices.Clone(a.state.Settings.Privacy.Rules), index, index+1)
+							reset()
+							changed()
+							a.saveSettings()
+						})
+					})
 				}
-				a.settingsDataRow(rule.Kind, pattern, func() {
-					// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
-					iconButton("pen-new-square", tr("Edit masking rule")).OnClick(func() {
-						draft.Kind, draft.Pattern, draft.Editing = rule.Kind, pattern, index
-						draft.Mode = "prefix"
-						if rule.Regex != "" {
-							draft.Mode = "regex"
-						}
-					})
-					// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
-					iconButton("trash-bin-minimalistic", tr("Delete masking rule")).OnClick(func() {
-						a.state.Settings.Privacy.Rules = slices.Delete(slices.Clone(a.state.Settings.Privacy.Rules), index, index+1)
-						draft.Editing, draft.Pattern = -1, ""
-						a.saveSettings()
-					})
-				})
-			}
+			})
 			ui.Column().Key("privacy-rule-new").Style(s.Width(s.Fill), s.Gap(8), s.Padding(12)).Children(func() {
-				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-				designsystem.TextInput(c.Key("privacy-rule-kind"), &draft.Kind).FillWidth().Label(tr("Rule kind")).Placeholder("CUSTOM")
-				shown := tr(map[string]string{"prefix": "Prefix", "regex": "Regular expression"}[draft.Mode])
-				sel := designsystem.Select(c.Key("privacy-rule-mode"), &draft.Mode)
-				sel.Trigger.Label(tr("Rule matching")).Value(shown).Children(func() { ui.Text(shown) })
+				kindInput := designsystem.TextInputSignal(kind).Placeholder("CUSTOM")
+				kindInput.Element.Key("privacy-rule-kind").Style(s.Width(s.Fill)).Label(tr("Rule kind"))
+				options := []settingOption{{"prefix", "Prefix"}, {"regex", "Regular expression"}}
+				shown := func() string {
+					if mode.Get() == "regex" {
+						return tr("Regular expression")
+					}
+					return tr("Prefix")
+				}
+				sel := designsystem.SelectSignal(mode)
+				sel.Trigger.Key("privacy-rule-mode").Label(tr("Rule matching")).Value(shown).Children(func() { ui.Text(shown) })
 				sel.Popup(func(panel ui.Element) {
 					designsystem.SelectPopup(panel).Children(func() {
-						for _, option := range []settingOption{{"prefix", "Prefix"}, {"regex", "Regular expression"}} {
+						for _, option := range options {
 							designsystem.SelectItem(sel.Item(option.value)).Children(func() { ui.Text(tr(option.label)) })
 						}
 					})
 				})
-				designsystem.TextInput(c.Key("privacy-rule-pattern"), &draft.Pattern).FillWidth().Label(tr("Rule pattern")).Placeholder(tr("Prefix or regular expression"))
-				label := "Add masking rule"
-				if draft.Editing >= 0 {
-					label = "Update masking rule"
-					textButton(tr("Cancel")).OnClick(func() { draft.Editing, draft.Pattern = -1, "" })
+				match := designsystem.TextInputSignal(pattern).Placeholder(tr("Prefix or regular expression"))
+				match.Element.Key("privacy-rule-pattern").Style(s.Width(s.Fill)).Label(tr("Rule pattern"))
+				ui.Show(func() bool { return editing.Get() >= 0 }, func() { textButton(tr("Cancel")).OnClick(reset) })
+				label := func() string {
+					if editing.Get() >= 0 {
+						return tr("Update masking rule")
+					}
+					return tr("Add masking rule")
 				}
-				// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-				textButton(tr(label)).Disabled(strings.TrimSpace(draft.Pattern) == "").OnClick(func() {
-					rule := redact.Rule{Kind: draft.Kind}
-					if draft.Mode == "prefix" {
-						rule.Prefix = draft.Pattern
-					} else {
-						rule.Regex = draft.Pattern
-					}
-					next := slices.Clone(a.state.Settings.Privacy.Rules)
-					if draft.Editing >= 0 && draft.Editing < len(next) {
-						next[draft.Editing] = rule
-					} else {
-						next = append(next, rule)
-					}
-					rules, err := redact.CheckRules(next)
-					if err != nil {
-						a.notification(toastError, err.Error())
-						return
-					}
-					a.state.Settings.Privacy.Rules = rules
-					draft.Pattern, draft.Editing = "", -1
-					a.saveSettings()
-				})
+				designsystem.Button("", designsystem.ButtonPlain).Label(label).
+					Disabled(func() bool { return strings.TrimSpace(pattern.Get()) == "" }).
+					OnClick(func() {
+						rule := redact.Rule{Kind: kind.Peek()}
+						if mode.Peek() == "prefix" {
+							rule.Prefix = pattern.Peek()
+						} else {
+							rule.Regex = pattern.Peek()
+						}
+						next := slices.Clone(a.state.Settings.Privacy.Rules)
+						if index := editing.Peek(); index >= 0 && index < len(next) {
+							next[index] = rule
+						} else {
+							next = append(next, rule)
+						}
+						rules, err := redact.CheckRules(next)
+						if err != nil {
+							a.notification(toastError, err.Error())
+							return
+						}
+						a.state.Settings.Privacy.Rules = rules
+						reset()
+						changed()
+						a.saveSettings()
+					}).Children(func() { ui.Text(label) })
 			})
 		})
 	})
@@ -249,19 +258,16 @@ func (a *App) privacyActions() {
 		for _, kind := range kinds {
 			a.settingsDataRow(kind, "", func() {
 				owner := ui.Box().Key("privacy-action-state-" + kind)
-				// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
-				action := ui.Local(owner, "value", func() string {
-					if value := a.state.Settings.Privacy.Actions[kind]; value != "" {
-						return value
-					}
-					return "mask"
-				})
+				action := a.state.Settings.Privacy.Actions[kind]
+				if action == "" {
+					action = "mask"
+				}
 				owner.Children(func() {
-					a.settingsChoice(kind, action, []settingOption{{"mask", "Mask"}, {"warn", "Warn"}, {"block", "Block"}}, func() {
+					a.settingsChoice(kind, &action, []settingOption{{"mask", "Mask"}, {"warn", "Warn"}, {"block", "Block"}}, func() {
 						if a.state.Settings.Privacy.Actions == nil {
 							a.state.Settings.Privacy.Actions = map[string]string{}
 						}
-						a.state.Settings.Privacy.Actions[kind] = *action
+						a.state.Settings.Privacy.Actions[kind] = action
 					})
 				})
 			})
@@ -271,6 +277,7 @@ func (a *App) privacyActions() {
 
 func (a *App) privacyLocalModels() {
 	p := &a.state.Settings.Privacy
+	modelChoice := ui.NewSignal(p.ModelName)
 	sectionTitle(tr("Local model detection"))
 	// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Text(tr("Optional local models detect names, addresses and secrets beyond rules. Download a model first; inference stays on this host.")).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
@@ -289,24 +296,20 @@ func (a *App) privacyLocalModels() {
 					{ID: pii.AstrLinkGuard, ProviderID: local, Label: "AstrLink Guard"},
 					{ID: pii.PrivacyFilter, ProviderID: local, Label: "Privacy Filter"},
 				},
-				selectID: func(id string) { p.ModelName = id; a.saveSettings() },
+				selectID: func(id string) { p.ModelName = id; modelChoice.Set(id); a.saveSettings() },
 			})
 		})
 		line()
 		a.settingsRow("Detection confidence", "Only findings at or above this score are masked.", func() {
-			owner := ui.Box().Key("privacy-confidence-" + p.ModelName)
-			// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
-			value := ui.Local(owner, "value", func() string {
-				return fmt.Sprintf("%.2f", pii.Threshold(p.ModelScores, pii.Of(p.ModelName)))
-			})
-			owner.Children(func() {
-				a.settingsChoice("Detection confidence", value, []settingOption{{"0.50", "50%"}, {"0.60", "60%"}, {"0.70", "70%"}, {"0.80", "80%"}, {"0.90", "90%"}, {"0.95", "95%"}, {"0.99", "99%"}}, func() {
+			ui.DynamicOn(modelChoice.Get, func(id string) {
+				value := fmt.Sprintf("%.2f", pii.Threshold(p.ModelScores, pii.Of(id)))
+				a.settingsChoice("Detection confidence", &value, []settingOption{{"0.50", "50%"}, {"0.60", "60%"}, {"0.70", "70%"}, {"0.80", "80%"}, {"0.90", "90%"}, {"0.95", "95%"}, {"0.99", "99%"}}, func() {
 					if p.ModelScores == nil {
 						p.ModelScores = map[string]float64{}
 					}
 					var score float64
-					_, _ = fmt.Sscan(*value, &score)
-					p.ModelScores[pii.Of(p.ModelName).ID()] = score
+					_, _ = fmt.Sscan(value, &score)
+					p.ModelScores[pii.Of(id).ID()] = score
 				})
 			})
 		})
