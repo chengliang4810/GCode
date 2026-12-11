@@ -729,19 +729,21 @@ func TestTabTooltipDoesNotReplaceAncestorInputHandler(t *testing.T) {
 	tt := newTabTooltipTestWindow(s, func() {
 		c := ui.Current()
 		c.SetTheme(s.palette().UI())
-		// TODO(mygo 1.0): HandleInput is gone: use OnPointer, OnPointerMove, OnKey, OnScroll and OnTouch
 		c.Root().OnPointerMove(func(float32, float32) { moves++ })
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(nil) })
 	}, 360, 80)
 	chip, _ := tt.Find(file.Name)
 	x, y := chip.X+3, chip.Y+chip.H/2
+	outside := ui.Point{X: 340, Y: 65}
+	tt.MoveTo(outside)
+	// MyGo delivers pointer moves to the innermost tracking element.
 	tt.MoveTo(ui.Point{X: x, Y: y})
 	if moves != 1 {
-		t.Fatalf("tooltip replaced existing ancestor input routing: moves%d want1", moves)
+		t.Fatalf("expected one root move outside the strip, got %d", moves)
 	}
 	tt.Advance(350 * time.Millisecond)
 	requireTabTooltip(t, tt, true)
-	tt.MoveTo(ui.Point{X: x + 1, Y: y})
+	tt.MoveTo(outside)
 	if moves != 2 {
 		t.Fatal("visible tooltip replaced existing ancestor input routing")
 	}
