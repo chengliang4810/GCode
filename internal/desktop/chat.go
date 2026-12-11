@@ -478,7 +478,10 @@ func (a *App) devicePicker() {
 	b := ui.ButtonBase().Key("composer-device-picker").Style(s.Padding(3, 4), s.Radius(5), s.Gap(5)).Label(tr("Select device")).Children(func() {
 		icon("monitor", 12)
 		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(a.deviceLabel()).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
+		ui.Text(func() string {
+			a.transcriptUpdates().Get()
+			return a.deviceLabel()
+		}).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
 		icon("alt-arrow-down", 10)
 	})
 	b.PopoverMenuButton(func(menu *ui.Menu) {

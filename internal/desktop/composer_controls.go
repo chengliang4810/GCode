@@ -204,42 +204,53 @@ func (s *composerControls) setEffortMenu(open bool) {
 }
 
 func (a *composerController) modelTrigger(observePanel ...func(ui.Element)) ui.Element {
-	label := "Select model"
-	manageModels := a.sessionID == "" && a.modelNoAgents()
-	if manageModels {
-		label = "Configure models"
+	revision, _ := a.modelListSignals()
+	manageModels := func() bool { return a.sessionID == "" && a.modelNoAgents() }
+	type triggerState struct {
+		label, text, identity, logo string
+		hasLogo                     bool
 	}
-	if a.modelSelectionInvalid || a.invalidVirtualRouteSelection() {
-		label = "Please select a model"
-	}
-	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-	button := designsystem.ComposerTrigger(designsystem.ComposerModelTrigger, a.modelMenuOpen(), a.palette.Hover).Key("model-trigger").
-		Label(tr(a.controlLabel(label)))
-	visibleLabel := a.modelLabel()
-	var identity string
-	if model := a.selectedModel(); model.ID != "" && !manageModels {
-		identity = model.Label
-		if provider := a.selectedProvider(); provider.Name != "" {
-			identity = provider.Name + ", " + model.Label
+	current := ui.NewMemo(func() triggerState {
+		a.transcriptUpdates().Get()
+		revision.Get()
+		view := triggerState{label: "Select model", text: a.modelLabel()}
+		if manageModels() {
+			view.label = "Configure models"
 		}
-		button.Value(identity)
-		if identity != visibleLabel {
-			button.Tooltip(identity)
+		if a.modelSelectionInvalid || a.invalidVirtualRouteSelection() {
+			view.label = "Please select a model"
 		}
-	}
+		if model := a.selectedModel(); model.ID != "" && !manageModels() {
+			provider := a.selectedProvider()
+			view.identity = model.Label
+			view.logo, view.hasLogo = provider.Logo, provider.ID != ""
+			if provider.Name != "" {
+				view.identity = provider.Name + ", " + model.Label
+			}
+		}
+		return view
+	})
+	button := designsystem.ComposerTrigger(designsystem.ComposerModelTrigger, false, a.palette.Hover).Key("model-trigger").
+		Style(s.When(a.modelMenuOpen, s.Background(a.palette.Hover))).
+		Label(func() string { return a.t(a.controlLabel(current.Get().label)) }).
+		Value(func() string { return current.Get().identity }).
+		Tooltip(func() string {
+			view := current.Get()
+			if view.identity != view.text {
+				return view.identity
+			}
+			return ""
+		})
 	button.Children(func() {
-		if !manageModels && a.selectedProvider().ID != "" {
-			providerLogo(a.selectedProvider().Logo, 16)
-		}
-		text := ui.Text(visibleLabel).Style(s.SingleLine(true), s.MinWidth(0), s.Shrink(1), s.FontSize(design.TextSize(design.TextBase)), s.FontWeight(500))
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if identity == "" || identity == visibleLabel {
-			// TODO(mygo 1.0): ui.TooltipWhenTruncated is not in 1.0: see docs/ui/migration.md
-			text.TooltipTruncated()
-		}
+		ui.Show(func() bool { return current.Get().hasLogo }, func() {
+			ui.DynamicOn(func() string { return current.Get().logo }, func(logo string) { providerLogo(logo, 16) })
+		})
+		ui.Text(func() string { return current.Get().text }).
+			Style(s.SingleLine(true), s.MinWidth(0), s.Shrink(1), s.FontSize(design.TextSize(design.TextBase)), s.FontWeight(500)).
+			TooltipTruncated()
 	})
 	button.OnClick(func() {
-		if manageModels {
+		if manageModels() {
 			a.openModelSettings()
 			return
 		}

@@ -84,6 +84,7 @@ func (a *App) pickComposerDevice(id string) {
 	a.restoreModelSelection()
 	a.deviceMenuSignal().Set(false)
 	a.footerGit.refreshRefView()
+	a.publishTranscriptUpdates()
 }
 
 func (a *App) reconcileComposerCloudDevice() {

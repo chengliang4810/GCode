@@ -464,7 +464,11 @@ func TestModelCatalogLoadingErrorRetryAndNoAgents(t *testing.T) {
 	models := a.state.Models
 	a.state.Models = nil
 	a.state.ModelCatalog = contracts.ModelCatalogState{State: contracts.CatalogLoading}
-	tt := ui.NewTester(a.View, 900, 600)
+	var ctx *ui.Context
+	tt := ui.NewTester(func() {
+		ctx = ui.Current()
+		a.View()
+	}, 900, 600)
 	if err := openTestModelList(tt, "Select model"); err != nil {
 		t.Fatal(err)
 	}
@@ -476,9 +480,11 @@ func TestModelCatalogLoadingErrorRetryAndNoAgents(t *testing.T) {
 	if before != tt.Image().RGBAAt(500, 100) {
 		t.Fatal("reduced-motion catalog changed its shell fill")
 	}
-	a.state.Models = models
-	a.state.ModelCatalog = contracts.ModelCatalogState{State: contracts.CatalogError, Error: "The model catalog could not be loaded."}
-	a.publishTranscriptUpdates()
+	ctx.Post(func() {
+		a.state.Models = models
+		a.state.ModelCatalog = contracts.ModelCatalogState{State: contracts.CatalogError, Error: "The model catalog could not be loaded."}
+		a.publishTranscriptUpdates()
+	})
 	tt.Frame()
 	if !tt.HasText(a.state.ModelCatalog.Error) {
 		t.Fatal("catalog error missing")
@@ -496,7 +502,7 @@ func TestModelCatalogLoadingErrorRetryAndNoAgents(t *testing.T) {
 	for i := range snapshot.Integrations.Providers {
 		snapshot.Integrations.Providers[i].Enabled = false
 	}
-	a.apply(snapshot)
+	ctx.Post(func() { a.apply(snapshot) })
 	tt.Frame()
 	if !tt.HasText("No models configured") || !tt.HasText("Configure a provider") {
 		t.Fatal("no agents state missing")
