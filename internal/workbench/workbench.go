@@ -697,6 +697,9 @@ func (s *State) Close() error {
 }
 
 func (s *State) removeFile(id string) {
+	if s.pendingClose.Peek() == id {
+		s.pendingClose.Set("")
+	}
 	if d := s.documents[id]; d != nil && d.autosave != nil {
 		d.autosave.Stop()
 	}
@@ -727,10 +730,8 @@ func (s *State) closeTab(index int) {
 			s.pendingClose.Set(t.id)
 			return
 		}
-		if d := s.documents[t.id]; d != nil && d.autosave != nil {
-			d.autosave.Stop()
-		}
-		delete(s.documents, t.id)
+		s.removeFile(t.id)
+		return
 	}
 	if t.kind == "browser" {
 		if b := s.browsers[t.id]; b != nil {
@@ -1441,7 +1442,6 @@ func (s *State) closeConfirmation() {
 	ui.DialogFor(s.pendingClose, func(id string, panel ui.Element) {
 		d := s.documents[id]
 		if d == nil {
-			s.pendingClose.Set("")
 			return
 		}
 		title := fmt.Sprintf(tr("Save changes to %s?"), d.file.Name)
