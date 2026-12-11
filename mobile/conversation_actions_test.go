@@ -34,7 +34,7 @@ func TestMobileQueueShowsHumanActionsAndKeepsDrafts(t *testing.T) {
 				k := a.phoneTokens()
 				a.conversationQueue(k, conversationStatusOf(a.link.mirror.state, "s1"))
 				a.conversationActionSheet(k)
-			}, shape.width, 520, ui.TesterOptions{Dark: shape.dark})
+			}, float32(shape.width), 520, ui.TesterOptions{Dark: shape.dark})
 			tt.Frame()
 			for _, label := range []string{"1 queued", "First queued message"} {
 				if err := tt.Click(label); err != nil {
@@ -67,10 +67,10 @@ func TestMobileQueueEditTransferWaitsForAcceptance(t *testing.T) {
 	a := conversationActionApp(t)
 	row := contracts.QueuedMessage{ID: "q1", Attachments: []contracts.Attachment{{ID: "a1", Name: "details.txt"}}}
 	view := &conversationNavigation{}
-	panel := &chatActionSheet{open: true, busy: true, kind: chatQueueEdit, text: "Edited message"}
+	panel := &chatActionSheet{open: true, busy: true, kind: chatQueueEdit, text: ui.NewSignal("Edited message")}
 	state := &chatActionState{movingDrafts: map[*conversationNavigation]bool{view: true}}
 	a.settleQueueAction(state, panel, row, view, errors.New("queue action rejected"))
-	if !panel.open || panel.busy || panel.notice == "" || panel.text != "Edited message" || view.draftSignal().Peek() != "" {
+	if !panel.open || panel.busy || panel.notice == "" || panel.text.Peek() != "Edited message" || view.draftSignal().Peek() != "" {
 		t.Fatalf("rejected removal lost the editor or modified the draft: %+v, draft %q", panel, view.draftSignal().Peek())
 	}
 	panel.busy = true

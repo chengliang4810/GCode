@@ -39,15 +39,13 @@ type chatActionSheet struct {
 	queuedID string
 	edit     messageEditTarget
 	request  contracts.SendRequest
-	text     string
+	text     *ui.Signal[string]
 	busy     bool
 	notice   string
 }
 
 func (a *app) chatActions() *chatActionState {
-	c := ui.Current()
-	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
-	state := ui.Local(c.Root(), "mobile-conversation-actions", func() chatActionState { return chatActionState{} })
+	state := &a.actionState
 	if state.owner != a.link || state.sessionID != a.openSession {
 		*state = chatActionState{owner: a.link, sessionID: a.openSession, movingDrafts: state.movingDrafts}
 	}
@@ -174,8 +172,7 @@ func (a *app) queueMessageActions(k tokens, state *chatActionState, panel *chatA
 	unavailable := panel.busy || !a.link.connected() || a.isChildConversation()
 	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if panel.kind == chatQueueEdit {
-		// TODO(mygo 1.0): ui.TextArea takes a signal in 1.0, not a pointer: keep panel.text in a *ui.Signal and pass it
-		ui.TextArea(&panel.text).Key("queue-edit-text").Style(s.Width(s.Fill)).Label(a.t("Message")).Disabled(unavailable)
+		ui.TextArea(panel.text).Key("queue-edit-text").Style(s.Width(s.Fill)).Label(a.t("Message")).Disabled(unavailable)
 		if len(row.Attachments) != 0 {
 			cardNote(k, queueAttachmentNames(row), k.Muted)
 		}
@@ -183,7 +180,7 @@ func (a *app) queueMessageActions(k tokens, state *chatActionState, panel *chatA
 		if !queueDraftAvailable(view) {
 			cardNote(k, a.t(i18n.ClearCurrentDraft), k.Muted)
 		}
-		empty := strings.TrimSpace(panel.text) == "" && len(row.Attachments) == 0
+		empty := strings.TrimSpace(panel.text.Get()) == "" && len(row.Attachments) == 0
 		// TODO(mygo 1.0): actionButton no longer takes a context: give the key to the element it makes with .Key
 		actionButton(k, actionOptions{
 			Label: a.t(i18n.MoveToComposer), Primary: true,
@@ -215,7 +212,7 @@ func (a *app) queueMessageActions(k tokens, state *chatActionState, panel *chatA
 	}
 	annotated := len(row.Annotations) != 0
 	add("queue-edit", "pen", "Edit queued message", annotated, func() {
-		panel.kind, panel.text, panel.notice = chatQueueEdit, row.Text, ""
+		panel.kind, panel.text, panel.notice = chatQueueEdit, ui.NewSignal(row.Text), ""
 	})
 	if annotated {
 		cardNote(k, a.t(i18n.EditAnnotationsOnDesktop), k.Muted)
@@ -282,7 +279,7 @@ func (a *app) settleQueueAction(state *chatActionState, panel *chatActionSheet, 
 	}
 	// The host accepted the removal. Keep the edited text and its attachments
 	// in the conversation's own draft, even after navigation.
-	destination.draftSignal().Set(panel.text)
+	destination.draftSignal().Set(panel.text.Peek())
 	destination.attachments = slices.Clone(row.Attachments)
 	panel.open = false
 }

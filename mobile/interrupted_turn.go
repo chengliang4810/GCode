@@ -64,7 +64,7 @@ func (a *app) messageEditEntry(k tokens, target messageEditTarget) {
 		OnClick: func() {
 			current := state.owner.editableTurnTarget(state.sessionID)
 			if current.messageID == target.messageID {
-				state.sheet = &chatActionSheet{open: true, kind: chatEditMessage, edit: current, text: current.text}
+				state.sheet = &chatActionSheet{open: true, kind: chatEditMessage, edit: current, text: ui.NewSignal(current.text)}
 			}
 		},
 	})
@@ -95,8 +95,7 @@ func (a *app) messageEditSheet(k tokens, state *chatActionState, panel *chatActi
 				if panel.edit.replacesTail {
 					cardNote(k, a.t("Resending replaces the conversation from this message onward."), k.Muted)
 				}
-				// TODO(mygo 1.0): ui.TextArea takes a signal in 1.0, not a pointer: keep panel.text in a *ui.Signal and pass it
-				ui.TextArea(&panel.text).Key("edit-message-text").Style(s.Width(s.Fill)).Label(a.t("Message")).Disabled(panel.busy)
+				ui.TextArea(panel.text).Key("edit-message-text").Style(s.Width(s.Fill)).Label(a.t("Message")).Disabled(panel.busy)
 				if panel.notice != "" {
 					cardNote(k, panel.notice, k.Danger)
 				}
@@ -117,7 +116,7 @@ func (a *app) messageEditCanSend(state *chatActionState, panel *chatActionSheet)
 	if panel.busy || state.retrying || state.acceptedEditMessage == panel.edit.messageID {
 		return false
 	}
-	if strings.TrimSpace(panel.text) == "" && len(panel.edit.attachments) == 0 {
+	if strings.TrimSpace(panel.text.Get()) == "" && len(panel.edit.attachments) == 0 {
 		return false
 	}
 	owner := state.owner
@@ -147,7 +146,7 @@ func (a *app) resendEditedMessage(state *chatActionState, panel *chatActionSheet
 }
 
 func (panel *chatActionSheet) replacementCommand(sessionID string) contracts.Command {
-	text := strings.TrimSpace(panel.text)
+	text := strings.TrimSpace(panel.text.Get())
 	if panel.request.RequestID == "" || panel.request.Text != text {
 		// Keep the request ID when retrying identical text after an uncertain
 		// response. The host already deduplicates sends with that ID.
