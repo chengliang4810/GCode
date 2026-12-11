@@ -174,7 +174,7 @@ func (s *State) createBrowserView(b *browser) {
 				b.data.Title = title
 				for i := range s.tabs {
 					if s.tabs[i].id == b.data.ID {
-						s.tabs[i].title = title
+						s.renameTab(i, title)
 					}
 				}
 			})

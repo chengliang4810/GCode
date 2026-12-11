@@ -91,6 +91,7 @@ func (s *State) SwitchSession(id string) {
 	if len(s.tabs) > 0 {
 		s.selectTab(min(s.active, len(s.tabs)-1))
 	}
+	s.refreshTabs()
 }
 
 func (s *State) currentAutosaves() []contracts.Command {

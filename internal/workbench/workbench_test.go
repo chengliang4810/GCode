@@ -424,7 +424,7 @@ func TestTerminalCRLFAndEscapeFiltering(t *testing.T) {
 }
 
 func TestSurfacePickerMatchesReferenceChoices(t *testing.T) {
-	s, _, _ := testWorkspace(t)
+	s, _, snapshot := testWorkspace(t)
 	s.ProjectID = s.snapshot.Projects[0].ID
 	tt := ui.NewTester(s.View, 520, 842)
 	for _, label := range []string{"Browser", "Terminal", "Changes", "History"} {
@@ -437,19 +437,21 @@ func TestSurfacePickerMatchesReferenceChoices(t *testing.T) {
 			t.Fatalf("non-reference picker entry %q", label)
 		}
 	}
-	for i := range s.snapshot.Projects {
+	for i := range snapshot.Projects {
 		// A stale branch label is not evidence of a currently detected repo.
-		s.snapshot.Projects[i].GitDetected = false
+		snapshot.Projects[i].GitDetected = false
 	}
+	s.Update(snapshot)
 	tt.Frame()
 	if tt.HasText("Changes") || tt.HasText("History") {
 		t.Fatal("Git-only surfaces shown for a non-Git project")
 	}
-	for i := range s.snapshot.Projects {
-		s.snapshot.Projects[i].GitDetected = true
-		s.snapshot.Projects[i].Branch = ""
-		s.snapshot.Projects[i].Branches = nil
+	for i := range snapshot.Projects {
+		snapshot.Projects[i].GitDetected = true
+		snapshot.Projects[i].Branch = ""
+		snapshot.Projects[i].Branches = nil
 	}
+	s.Update(snapshot)
 	tt.Frame()
 	if !tt.HasText("Changes") || !tt.HasText("History") {
 		t.Fatal("detected Git without a loaded branch list lost its launcher entries")

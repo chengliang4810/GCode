@@ -58,6 +58,10 @@ func (s *State) reduceMotion() bool {
 // TabStrip uses the official TabsBase focus and keyboard model inside a native
 // horizontal scroller. File chips grow to fit their title up to a width limit.
 func (s *State) TabStrip(expanded bool) {
+	ui.DynamicOn(s.tabUpdates().Get, func(uint64) { s.tabStrip(expanded) })
+}
+
+func (s *State) tabStrip(expanded bool) {
 	// Consume only the request this pass can render. A synchronous menu
 	// choice below may select a new tab after the chips were already built;
 	// that request belongs to the next build pass.
@@ -123,7 +127,7 @@ func (s *State) TabStrip(expanded bool) {
 						selected := func() bool { return i == s.tabSelection.Get() }
 						s.tabTooltip.observe(i, false, detail, chip, slot, func(in bool) { hover.Set(in); chip.Repaint() })
 						chip.Draw(func(painter *ui.Painter, r ui.Rect) {
-							if active := selected(); active || hover.Get() {
+							if active := s.tabSelection.Peek() == i; active || hover.Peek() {
 								paintTabChipWash(painter, r, p.Dark, active)
 							}
 						})
@@ -150,17 +154,21 @@ func (s *State) TabStrip(expanded bool) {
 							ui.Box().Style(style.Width(tabIconSlot), style.Height(tabIconSlot), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 								if tab.kind == "file" && s.documents[tab.id] != nil {
 									icon := ui.Image(sourceFileIcon(s.documents[tab.id].file, false, p.Dark)).Style(style.Width(14), style.Height(14))
-									if !selected() {
-										// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-										icon.Style(ui.LiveOpacity(.78))
-									}
+									icon.Style(ui.LiveOpacity(func() float32 {
+										if selected() {
+											return 1
+										}
+										return .78
+									}))
 								} else {
 									// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 									icon := ui.Icon(assets.Icon(tabIcon(tab.kind))).Style(style.Width(12), style.Height(12), style.TextColor(p.Muted))
-									if !selected() {
-										// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-										icon.Style(ui.LiveOpacity(.7))
-									}
+									icon.Style(ui.LiveOpacity(func() float32 {
+										if selected() {
+											return 1
+										}
+										return .7
+									}))
 								}
 							})
 							ui.Text(title).Style(style.SingleLine(true), style.Grow(1), style.MinWidth(0), style.FontSize(fontSize),
@@ -330,6 +338,7 @@ func (s *State) moveTab(from, to tabDrag) {
 			break
 		}
 	}
+	s.refreshTabs()
 }
 
 func (s *State) closeOtherTabs(keep surface) {

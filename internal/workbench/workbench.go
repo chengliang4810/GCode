@@ -126,6 +126,8 @@ type State struct {
 	active             int
 	tabScroll          *ui.ScrollState
 	tabSelection       *ui.Signal[int]
+	tabsRevision       *ui.Signal[uint64]
+	gitAvailable       *ui.Signal[bool]
 	tabObserver        tabStripObserver
 	tabTooltip         tabTooltipState
 	revealTab          bool
@@ -232,6 +234,9 @@ func (s *State) Update(snapshot contracts.Snapshot) {
 	}
 	s.reconcileFileChanges(snapshot.Changes)
 	s.snapshot = snapshot
+	if s.gitAvailable != nil {
+		s.gitAvailable.Set(s.hasGit())
+	}
 	s.refreshSessionFiles()
 	s.refreshGitHistory(false)
 	for i := len(s.tabs) - 1; i >= 0; i-- {
@@ -241,7 +246,7 @@ func (s *State) Update(snapshot contracts.Snapshot) {
 		found := false
 		for _, session := range snapshot.Sessions {
 			if session.ID == s.tabs[i].id {
-				s.tabs[i].title = session.Title
+				s.renameTab(i, session.Title)
 				found = true
 				break
 			}
@@ -260,7 +265,7 @@ func (s *State) Update(snapshot contracts.Snapshot) {
 			d.linked = false
 			for i := range s.tabs {
 				if s.tabs[i].kind == "file" && s.tabs[i].id == f.ID {
-					s.tabs[i].title = f.Name
+					s.renameTab(i, f.Name)
 				}
 			}
 			d.deleted = false
@@ -403,6 +408,26 @@ func (s *State) palette() design.Tokens {
 	return s.paletteCache
 }
 
+func (s *State) tabUpdates() *ui.Signal[uint64] {
+	if s.tabsRevision == nil {
+		s.tabsRevision = ui.NewSignal(uint64(0))
+	}
+	return s.tabsRevision
+}
+
+func (s *State) refreshTabs() {
+	if s.tabsRevision != nil {
+		s.tabsRevision.Update(func(n uint64) uint64 { return n + 1 })
+	}
+}
+
+func (s *State) renameTab(index int, title string) {
+	if s.tabs[index].title != title {
+		s.tabs[index].title = title
+		s.refreshTabs()
+	}
+}
+
 func (s *State) choose(kind, id, title string) {
 	if s.closed.Load() {
 		return
@@ -421,6 +446,7 @@ func (s *State) choose(kind, id, title string) {
 	}
 	s.tabs = append(s.tabs, surface{kind, id, title})
 	s.selectTab(len(s.tabs) - 1)
+	s.refreshTabs()
 	if (kind == "session" || kind == "goal") && s.OnSessionVisible != nil {
 		s.OnSessionVisible(id)
 	}
@@ -732,6 +758,7 @@ func (s *State) removeTab(index int) {
 	} else {
 		s.selectTab(min(active, len(s.tabs)-1))
 	}
+	s.refreshTabs()
 }
 
 func (s *State) View() { s.view(true, 0) }
@@ -758,76 +785,90 @@ func (s *State) view(ownTabs bool, top float32) {
 			ui.Box().PassThrough(true).AccessHidden(true).Style(style.Position(style.Absolute),
 				style.Left(0), style.Top(0), style.Right(0), style.Bottom(0), style.BorderWidth(1), style.BorderColor(p.Accent))
 		})
-		if ownTabs && len(s.tabs) > 0 {
-			s.TabStrip(false)
+		if ownTabs {
+			ui.Show(func() bool { s.tabUpdates().Get(); return len(s.tabs) > 0 }, func() { s.TabStrip(false) })
 		}
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if s.Error != "" {
 			// TODO(mygo 1.0): .TextColor(p.Readable(p.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(s.Error).Style(style.TextColor(p.Readable(p.Danger)), style.Padding(8, 12))
 		}
-		if len(s.tabs) == 0 {
-			s.picker()
-			return
-		}
-		t := s.tabs[s.active]
-		switch t.kind {
-		case "file":
-			s.fileView(t.id)
-		case "files":
-			s.FilesView()
-		case "diff", "reply-diff":
-			s.diffView(t)
-		case "changes":
-			s.changesView()
-		case "history":
-			s.historyView()
-		case "browser":
-			s.browserView(t.id)
-		case "terminal":
-			s.terminalView(t.id)
-		case "session":
-			if s.RenderSession != nil {
-				s.RenderSession(t.id)
+		type activeSurface struct{ scope, kind, id string }
+		ui.DynamicOn(func() activeSurface {
+			s.tabUpdates().Get()
+			s.tabSelection.Get()
+			if s.active < 0 || s.active >= len(s.tabs) {
+				return activeSurface{scope: s.scopeID}
 			}
-		case "goal":
-			if s.RenderGoal != nil {
-				s.RenderGoal(t.id)
+			t := s.tabs[s.active]
+			return activeSurface{scope: s.scopeID, kind: t.kind, id: t.id}
+		}, func(active activeSurface) {
+			t := surface{kind: active.kind, id: active.id}
+			if s.active >= 0 && s.active < len(s.tabs) {
+				t = s.tabs[s.active]
 			}
-		case "workflow":
-			if s.RenderWorkflow != nil {
-				s.RenderWorkflow(t.id)
-			}
-		case "workflow-runs":
-			if s.RenderWorkflowRuns != nil {
-				s.RenderWorkflowRuns(t.id)
-			}
-		case "session-agents":
-			if s.RenderSessionAgents != nil {
-				s.RenderSessionAgents(t.id)
-			}
-		case "team":
-			if s.RenderTeam != nil {
-				s.RenderTeam(t.id)
-			}
-		case "background-tasks":
-			if s.RenderBackgroundTasks != nil {
-				s.RenderBackgroundTasks(t.id)
-			}
-		case "background-task":
-			if s.RenderBackgroundTask != nil {
-				s.RenderBackgroundTask(t.id)
-			}
-		case "workflow-artifact":
-			if s.RenderWorkflowArtifact != nil {
-				s.RenderWorkflowArtifact(t.id)
-			}
-		default:
-			s.picker()
-		}
+			s.activeSurfaceView(t)
+		})
 	})
 	s.imageDialog()
 	s.closeConfirmation()
+}
+
+func (s *State) activeSurfaceView(t surface) {
+	switch t.kind {
+	case "file":
+		s.fileView(t.id)
+	case "files":
+		s.FilesView()
+	case "diff", "reply-diff":
+		s.diffView(t)
+	case "changes":
+		s.changesView()
+	case "history":
+		s.historyView()
+	case "browser":
+		s.browserView(t.id)
+	case "terminal":
+		s.terminalView(t.id)
+	case "session":
+		if s.RenderSession != nil {
+			s.RenderSession(t.id)
+		}
+	case "goal":
+		if s.RenderGoal != nil {
+			s.RenderGoal(t.id)
+		}
+	case "workflow":
+		if s.RenderWorkflow != nil {
+			s.RenderWorkflow(t.id)
+		}
+	case "workflow-runs":
+		if s.RenderWorkflowRuns != nil {
+			s.RenderWorkflowRuns(t.id)
+		}
+	case "session-agents":
+		if s.RenderSessionAgents != nil {
+			s.RenderSessionAgents(t.id)
+		}
+	case "team":
+		if s.RenderTeam != nil {
+			s.RenderTeam(t.id)
+		}
+	case "background-tasks":
+		if s.RenderBackgroundTasks != nil {
+			s.RenderBackgroundTasks(t.id)
+		}
+	case "background-task":
+		if s.RenderBackgroundTask != nil {
+			s.RenderBackgroundTask(t.id)
+		}
+	case "workflow-artifact":
+		if s.RenderWorkflowArtifact != nil {
+			s.RenderWorkflowArtifact(t.id)
+		}
+	default:
+		s.picker()
+	}
 }
 
 func (s *State) iconButton(icon, label string, action func()) {
@@ -838,13 +879,20 @@ func (s *State) iconButton(icon, label string, action func()) {
 }
 
 func (s *State) picker() {
+	if s.gitAvailable == nil {
+		s.gitAvailable = ui.NewSignal(s.hasGit())
+	}
+	ui.DynamicOn(s.gitAvailable.Get, s.surfacePicker)
+}
+
+func (s *State) surfacePicker(hasGit bool) {
 	p := s.palette()
 	items := []struct{ kind, title, icon string }{}
 	if s.OnNewSideChat != nil && s.scopeID != "" {
 		items = append(items, struct{ kind, title, icon string }{"sidechat", "Side chat", "chat-round-line"})
 	}
 	items = append(items, struct{ kind, title, icon string }{"browser", "Browser", "globe"}, struct{ kind, title, icon string }{"terminal", "Terminal", "terminal"})
-	if s.hasGit() {
+	if hasGit {
 		items = append(items, struct{ kind, title, icon string }{"changes", "Changes", "list"}, struct{ kind, title, icon string }{"history", "History", "git-branch"})
 	}
 	ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Padding(16), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
