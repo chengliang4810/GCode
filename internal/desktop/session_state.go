@@ -114,7 +114,7 @@ func (a *App) newConversation() {
 	a.navigate("chat")
 	a.footerGit.Requested, a.footerGit.Branch = false, ""
 	a.footerGit.PendingRef, a.footerGit.CursorRef = "", ""
-	a.footerGit.RefOpen = false
+	a.footerGit.setRefOpen(false)
 	a.terminal = false
 	a.draft = ""
 	a.attachments = nil

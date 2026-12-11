@@ -265,8 +265,9 @@ func styleComposerFooterControl(row ui.Element, open bool) ui.Element {
 	return row
 }
 
-func controlComposerFooterTrigger(glyph, text, label string, open bool) ui.Element {
-	row := styleComposerFooterControl(ui.ButtonBase(), open).
+func controlComposerFooterTrigger(glyph string, text func() string, label string, open func() bool) ui.Element {
+	row := styleComposerFooterControl(ui.ButtonBase(), false).
+		Style(mygostyle.When(open, mygostyle.Background(mygostyle.Palette.SurfaceHover))).
 		Style(mygostyle.MinWidth(0), mygostyle.MaxWidth(280), mygostyle.Shrink(1)).Label(label).Value(text)
 	row.Children(func() {
 		size := design.Controls().ComposerFooterIconSize

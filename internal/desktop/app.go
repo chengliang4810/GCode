@@ -603,6 +603,8 @@ func (a *App) apply(s contracts.Snapshot) {
 
 func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 	defer a.refreshSidebarRows()
+	refScope := a.footerGit.Scope
+	previousRefs := a.state.RepoRefs[refScope.Key()]
 	applySnapshot := s.Revision > a.state.Revision || s.Revision == a.state.Revision && a.snapshotAddsDetails(s)
 	if applySnapshot {
 		a.authoritativeSettings = copySettings(s.Settings)
@@ -676,6 +678,12 @@ func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 	a.reconcileLocalSends()
 	a.refreshSessionSubscription()
 	if applySnapshot {
+		if a.footerGit.refRevision != nil {
+			_, refs, _ := a.syncComposerFooterGit()
+			if a.footerGit.Scope != refScope || refs.Generation != previousRefs.Generation || refs.State != previousRefs.State {
+				a.footerGit.refreshRefView()
+			}
+		}
 		a.pruneSessionUIState()
 		// A failure the user can already see has nothing left to announce.
 		a.acknowledgeVisibleFailures()
