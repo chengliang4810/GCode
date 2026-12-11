@@ -197,12 +197,14 @@ func (a *app) routeView() {
 	if a.find.owner != nil && !a.conversationFindOpen() {
 		a.find = conversationFindState{}
 	}
-	if a.systemBackAvailable() && !a.conversationActionSheetOpen() {
+	ui.Show(func() bool {
+		return a.systemBackAvailable() && !a.conversationActionSheetOpen()
+	}, func() {
 		ui.Shortcut(0, ui.KeyBack, a.handleSystemBack)
 		if a.conversationFindOpen() {
 			ui.Shortcut(0, ui.KeyEscape, a.closeConversationFind)
 		}
-	}
+	})
 	if a.screen == screenGate {
 		// The frame gate is the one screen of its own: it measures what the Go
 		// side costs per frame, so it is entered from Settings and leaves with
