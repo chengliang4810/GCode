@@ -16,11 +16,11 @@ import (
 
 func (a *App) teamWorkspaceMessages(run contracts.TeamRun, draft *teamWorkspaceDraft) {
 	messages := run.Messages
-	scroll := &draft.messageScroll
+	scroll := draft.messageScroll
 	if len(messages) > 0 {
 		last := messages[len(messages)-1].ID
-		if draft.lastMessageID != last && (draft.lastMessageID == "" || scroll.Y >= scroll.MaxY-2) {
-			scroll.Y = math.MaxFloat32
+		if draft.lastMessageID != last && (draft.lastMessageID == "" || scroll.Y() >= scroll.MaxY()-2) {
+			scroll.ScrollTo(0, math.MaxFloat32)
 		}
 		draft.lastMessageID = last
 	}
@@ -123,15 +123,17 @@ func (a *App) teamChatGroup(run contracts.TeamRun, messages []contracts.TeamMess
 }
 
 func (a *App) teamWorkspaceCommand(run contracts.TeamRun, draft *teamWorkspaceDraft) {
-	c := ui.Current()
 	if !teamCanMutate(run) {
 		return
 	}
 	ui.Box().Key("team-command-section:"+run.ID).Style(s.Width(s.Fill), s.NoShrink(true), s.Padding(0, 16, 12, 16)).Children(func() {
 		controlTeamComposer().Children(func() {
-			recipient := a.teamParticipantName(run, draft.directTo)
-			if recipient == "" {
-				recipient = tr("All members")
+			recipient := func() string {
+				label := a.teamParticipantName(run, draft.directTo.Get())
+				if label == "" {
+					return tr("All members")
+				}
+				return label
 			}
 			ui.Row().Style(s.Width(s.Fill), s.Padding(0, 8), s.Gap(4), s.Align(s.Center)).Children(func() {
 				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -139,15 +141,15 @@ func (a *App) teamWorkspaceCommand(run contracts.TeamRun, draft *teamWorkspaceDr
 				// TODO(mygo 1.0): controlTeamRecipient no longer takes a context: give the key to the element it makes with .Key
 				controlTeamRecipient(recipient).Style(s.MaxWidth(s.Percent(72)), s.MinWidth(0)).PopoverMenuButton(func(menu *ui.Menu) {
 					// TODO(mygo 1.0): this handler changes draft.directTo, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-					menu.Item(tr("All members")).Checked(draft.directTo == "").OnClick(func() {
-						draft.directTo = ""
+					menu.Item(tr("All members")).Checked(draft.directTo.Peek() == "").OnClick(func() {
+						draft.directTo.Set("")
 					})
-					menu.Item(tr("Team lead")).Checked(draft.directTo == "lead").OnClick(func() {
-						draft.directTo = "lead"
+					menu.Item(tr("Team lead")).Checked(draft.directTo.Peek() == "lead").OnClick(func() {
+						draft.directTo.Set("lead")
 					})
 					for _, member := range run.Members {
-						menu.Item(member.Name).ID(member.ID).Checked(draft.directTo == member.ID).OnClick(func() {
-							draft.directTo = member.ID
+						menu.Item(member.Name).ID(member.ID).Checked(draft.directTo.Peek() == member.ID).OnClick(func() {
+							draft.directTo.Set(member.ID)
 						})
 					}
 				})
@@ -156,11 +158,11 @@ func (a *App) teamWorkspaceCommand(run contracts.TeamRun, draft *teamWorkspaceDr
 			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.NoShrink(true), s.Background(a.palette.Border))
 			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Padding(0, 8, 6, 0), s.Align(s.Center)).Children(func() {
 				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-				designsystem.ComposerTextArea(c.Key("team-direct-message"), &draft.messageDraft).Grow(1).MinWidth(0).
-					Label(tr("Write a message")).Placeholder(tr("Write a message")).Height(48)
+				input := designsystem.ComposerTextAreaSignal(draft.messageDraft).Placeholder(tr("Write a message"))
+				input.Element.Key("team-direct-message").Style(s.Grow(1), s.MinWidth(0), s.Height(48)).Label(tr("Write a message"))
 				// TODO(mygo 1.0): controlIconButtonVariant no longer takes a context: give the key to the element it makes with .Key
 				controlIconButtonVariant(tr("Send"), designsystem.ButtonPrimary).
-					Disabled(strings.TrimSpace(draft.messageDraft) == "").OnClick(func() { a.sendTeamMessage(run, draft) }).
+					Disabled(func() bool { return strings.TrimSpace(draft.messageDraft.Get()) == "" }).OnClick(func() { a.sendTeamMessage(run, draft) }).
 					Children(func() { icon("queue-send", design.Controls().IconSize) })
 			})
 		})

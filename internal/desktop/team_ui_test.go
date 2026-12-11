@@ -159,15 +159,15 @@ func TestTeamChatComposerAndTabsAtSidebarWidth(t *testing.T) {
 			t.Fatalf("outgoing message should align right and wrap: %+v, incoming %+v", outgoing, incoming)
 		}
 		draft := a.teamUI.draft(run)
-		draft.messageDraft = "Keep this draft"
+		draft.messageDraft.Set("Keep this draft")
 		if err := view.Click("All members"); err != nil {
 			t.Fatal(err)
 		}
 		if err := view.ChooseMenuItem("Designer"); err != nil {
 			t.Fatal(err)
 		}
-		if draft.directTo != "designer" {
-			t.Fatalf("selected recipient = %q, want designer", draft.directTo)
+		if draft.directTo.Peek() != "designer" {
+			t.Fatalf("selected recipient = %q, want designer", draft.directTo.Peek())
 		}
 		if err := view.Click("Tasks"); err != nil {
 			t.Fatal(err)
@@ -178,7 +178,7 @@ func TestTeamChatComposerAndTabsAtSidebarWidth(t *testing.T) {
 		if err := view.Click("Team chat"); err != nil {
 			t.Fatal(err)
 		}
-		if draft.messageDraft != "Keep this draft" || draft.directTo != "designer" || !view.HasText("Only to you") {
+		if draft.messageDraft.Peek() != "Keep this draft" || draft.directTo.Peek() != "designer" || !view.HasText("Only to you") {
 			t.Fatalf("chat did not retain draft or recipient: %+v", draft)
 		}
 		name := "team-chat-light-sidebar"

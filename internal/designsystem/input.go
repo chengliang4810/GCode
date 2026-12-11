@@ -44,7 +44,12 @@ func TextAreaSignal(value *ui.Signal[string]) *ui.TextAreaElement {
 // ComposerTextArea sits inside a shared composer surface.
 func ComposerTextArea(value *string) *ui.TextAreaElement {
 	text := ui.NewSignal(*value)
-	input := textArea(text).OnChange(func() { *value = text.Peek() })
+	return ComposerTextAreaSignal(text).OnChange(func() { *value = text.Peek() })
+}
+
+// ComposerTextAreaSignal binds the composer field directly to a signal.
+func ComposerTextAreaSignal(text *ui.Signal[string]) *ui.TextAreaElement {
+	input := textArea(text)
 	input.Style(style.Background(style.Palette.Surface), style.BorderWidth(0))
 	return input
 }

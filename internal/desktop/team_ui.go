@@ -3,6 +3,8 @@ package desktop
 import (
 	"crypto/rand"
 	"fmt"
+	"math"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -18,7 +20,8 @@ import (
 // second, stale copy in the desktop client.
 type teamUIState struct {
 	drafts          map[string]*teamWorkspaceDraft
-	resolveOpen     bool
+	revision        *ui.Signal[uint64]
+	resolveVisible  *ui.Signal[bool]
 	resolveTeamID   string
 	resolveMemberID string
 	resolveAction   string
@@ -27,11 +30,11 @@ type teamUIState struct {
 
 // TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 type teamWorkspaceDraft struct {
-	tab             int
-	messageScroll   ui.ScrollState
+	tab             *ui.Signal[int]
+	messageScroll   *ui.ScrollState
 	lastMessageID   string
-	messageDraft    string
-	directTo        string
+	messageDraft    *ui.Signal[string]
+	directTo        *ui.Signal[string]
 	taskTitle       string
 	taskDescription string
 	taskOwner       string
@@ -43,14 +46,14 @@ func (s *teamUIState) draft(run contracts.TeamRun) *teamWorkspaceDraft {
 		if s.drafts == nil {
 			s.drafts = make(map[string]*teamWorkspaceDraft)
 		}
-		draft = &teamWorkspaceDraft{}
+		draft = &teamWorkspaceDraft{tab: ui.NewSignal(0), messageScroll: ui.NewScrollState(), messageDraft: ui.NewSignal(""), directTo: ui.NewSignal("")}
 		s.drafts[run.ID] = draft
 	}
 	hasMember := func(id string) bool {
 		return slices.ContainsFunc(run.Members, func(member contracts.TeamMember) bool { return member.ID == id })
 	}
-	if draft.directTo != "" && draft.directTo != "lead" && !hasMember(draft.directTo) {
-		draft.directTo = ""
+	if target := draft.directTo.Peek(); target != "" && target != "lead" && !hasMember(target) {
+		draft.directTo.Set("")
 	}
 	if draft.taskOwner != "" && !hasMember(draft.taskOwner) {
 		draft.taskOwner = ""
@@ -237,8 +240,8 @@ func (a *App) teamTranscriptCard(message contracts.Message) {
 func (a *App) teamRunCard(run contracts.TeamRun) {
 	c := ui.Current()
 	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	viewport, _ := c.Size()
-	open := func() { a.openTeamWorkspace(run, viewport) }
+	viewport := c.Size()
+	open := func() { a.openTeamWorkspace(run, viewport.Get().Width) }
 	// TODO(mygo 1.0): .Border(a.palette.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Column().Key("team-card:"+run.ID).Style(style.Width(style.Fill), style.MinWidth(0), style.Margin(0, 0, 8, 0), style.Padding(design.SpaceMD), style.Gap(design.SpaceMD), style.Radius(design.PanelRadius), style.BorderWidth(1), style.BorderColor(a.palette.Border), style.Background(style.Palette.
 		Surface)).Children(func() {
@@ -310,7 +313,7 @@ func (a *App) openTeamWorkspace(run contracts.TeamRun, viewport float32) {
 	if a.workspace == nil {
 		return
 	}
-	a.teamUI.draft(run).tab = 0
+	a.teamUI.draft(run).tab.Set(0)
 	a.workspace.OpenTeam(run.ID, run.Name)
 	minimum := design.ChatMin + design.RightMin
 	if a.sidebar {
@@ -343,8 +346,26 @@ func (a *App) sidebarTeamStatus(run contracts.TeamRun) {
 }
 
 func (a *App) teamWorkspaceView(teamID string) {
-	c := ui.Current()
-	run, ok := a.teamRun(teamID)
+	state := &a.teamUI
+	if state.revision == nil {
+		state.revision = ui.NewSignal(uint64(0))
+	}
+	type workspaceRun struct {
+		run contracts.TeamRun
+		ok  bool
+	}
+	current := ui.NewMemoFunc(func() workspaceRun {
+		state.revision.Get()
+		run, ok := a.teamRun(teamID)
+		return workspaceRun{run: run, ok: ok}
+	}, func(before, after workspaceRun) bool { return reflect.DeepEqual(before, after) })
+	ui.Dynamic(func() {
+		value := current.Get()
+		a.teamWorkspaceContent(teamID, value.run, value.ok)
+	})
+}
+
+func (a *App) teamWorkspaceContent(teamID string, run contracts.TeamRun, ok bool) {
 	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if !ok {
 		ui.Text(tr("Team is no longer available")).Style(style.Padding(16))
@@ -368,8 +389,8 @@ func (a *App) teamWorkspaceView(teamID string) {
 							menu.Item(tr("Pause team")).OnClick(func() {
 								a.teamAction(run, "pause")
 							})
-						} else if menu.Item(tr("Continue team")).Chosen() {
-							a.teamAction(run, "resume")
+						} else {
+							menu.Item(tr("Continue team")).OnClick(func() { a.teamAction(run, "resume") })
 						}
 						menu.Item(tr("End team")).OnClick(func() {
 							a.teamAction(run, "end")
@@ -379,29 +400,31 @@ func (a *App) teamWorkspaceView(teamID string) {
 			})
 			a.teamRunNotice("team-workspace", run, func() { a.openTeamResolve(run, contracts.TeamMember{}, "completed") })
 			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			designsystem.UnderlineTabs(c.Key("team-workspace-tabs"), &draft.tab, []designsystem.Tab{
+			designsystem.UnderlineTabsSignal(draft.tab, []designsystem.Tab{
 				{Key: "team-tab-chat", Label: tr("Team chat")},
 				{Key: "team-tab-tasks", Label: tr("Tasks")},
 				{Key: "team-tab-members", Label: tr("Members")},
-			})
+			}).Key("team-workspace-tabs")
 		})
 		// TODO(mygo 1.0): .Background(a.palette.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.NoShrink(true), style.Background(a.palette.Border))
 		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		switch draft.tab {
-		case 1:
-			ui.ScrollView().Key("team-tasks-view:"+teamID).Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Padding(16)).Children(func() {
-				a.teamWorkspaceTasks(run, draft)
-			})
-		case 2:
-			ui.ScrollView().Key("team-members-view:"+teamID).Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Padding(16), style.Gap(16)).Children(func() {
-				a.teamWorkspaceMembers(run)
-				a.teamWorkspaceUsage(run)
-			})
-		default:
-			a.teamWorkspaceMessages(run, draft)
-			a.teamWorkspaceCommand(run, draft)
-		}
+		ui.DynamicOn(draft.tab.Get, func(tab int) {
+			switch tab {
+			case 1:
+				ui.ScrollView().Key("team-tasks-view:"+teamID).Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Padding(16)).Children(func() {
+					a.teamWorkspaceTasks(run, draft)
+				})
+			case 2:
+				ui.ScrollView().Key("team-members-view:"+teamID).Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Padding(16), style.Gap(16)).Children(func() {
+					a.teamWorkspaceMembers(run)
+					a.teamWorkspaceUsage(run)
+				})
+			default:
+				a.teamWorkspaceMessages(run, draft)
+				a.teamWorkspaceCommand(run, draft)
+			}
+		})
 	})
 }
 
@@ -434,7 +457,6 @@ func (a *App) teamWorkspaceSection(key, title string, body func()) {
 }
 
 func (a *App) teamWorkspaceMembers(run contracts.TeamRun) {
-	c := ui.Current()
 	a.teamWorkspaceSection("team-members-section:"+run.ID, "Members", func() {
 		if len(run.Members) == 0 {
 			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -468,13 +490,13 @@ func (a *App) teamWorkspaceMembers(run contracts.TeamRun) {
 					}
 				}
 				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-				rowContext := c.Key("team-member-row:" + member.ID)
+				rowKey := "team-member-row:" + member.ID
 				if member.SessionID != "" {
-					designsystem.TeamMemberRow(rowContext).FillWidth().Label(member.Name).
+					designsystem.TeamMemberRow().Key(rowKey).Style(style.Width(style.Fill)).Label(member.Name).
 						OnClick(func() { a.workspace.OpenSession(member.SessionID) }).Children(content)
 				} else {
 					// TODO(mygo 1.0): .Gap(design.Controls().TeamMemberGap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Row(rowContext).Style(style.Width(style.Fill), style.Gap(design.Controls().TeamMemberGap), style.Align(style.Center)).Children(content)
+					ui.Row().Key(rowKey).Style(style.Width(style.Fill), style.Gap(design.Controls().TeamMemberGap), style.Align(style.Center)).Children(content)
 				}
 				if member.Reason != "" {
 					// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Warning)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -506,54 +528,57 @@ func (a *App) resolveTeamMember(run contracts.TeamRun, member contracts.TeamMemb
 	}})
 }
 
+func (state *teamUIState) resolveVisibility() *ui.Signal[bool] {
+	if state.resolveVisible == nil {
+		state.resolveVisible = ui.NewSignal(false)
+	}
+	return state.resolveVisible
+}
+
 func (a *App) openTeamResolve(run contracts.TeamRun, member contracts.TeamMember, action string) {
-	a.teamUI.resolveOpen = true
 	a.teamUI.resolveTeamID = run.ID
 	a.teamUI.resolveMemberID = member.ID
 	a.teamUI.resolveAction = action
 	a.teamUI.resolveText = ""
+	a.teamUI.resolveVisibility().Set(true)
 }
 
 func (a *App) teamResolveDialog() {
-	c := ui.Current()
 	state := &a.teamUI
-	if !state.resolveOpen {
-		return
-	}
-	run, ok := a.teamRun(state.resolveTeamID)
-	if !ok {
-		state.resolveOpen = false
-		return
-	}
-	sessionID := run.SessionID
-	for _, member := range run.Members {
-		if member.ID == state.resolveMemberID && member.SessionID != "" {
-			sessionID = member.SessionID
-			break
-		}
-	}
-	a.settingsEditorDialog("team-resolve-dialog", "Review team result", &state.resolveOpen, false, 560, "", func() {
-		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	visible := state.resolveVisibility()
+	var result *ui.Signal[string]
+	a.drawSettingsDialogSignal("team-resolve-dialog", "Review team result", visible, 560, false, "", func() {
+		result = ui.NewSignal(state.resolveText)
 		ui.Text(tr("Provide the verified result before completing this tool call.")).Style(style.Width(style.Fill), style.TextColor(a.palette.Muted))
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		designsystem.TextArea(c.Key("team-resolve-result"), &state.resolveText).Label(tr("Result")).Placeholder(tr("What was verified?")).Height(120)
+		input := designsystem.TextAreaSignal(result).Placeholder(tr("What was verified?")).
+			OnChange(func() { state.resolveText = result.Peek() })
+		input.Element.Key("team-resolve-result").Label(tr("Result")).Style(style.Height(120))
 	}, func() {
 		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8)).Children(func() {
-			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-			textButton(tr("Cancel")).OnClick(func() { state.resolveOpen = false })
-			// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
-			primaryButton(tr("Submit result")).Disabled(strings.TrimSpace(state.resolveText) == "").OnClick(func() {
+			textButton(tr("Cancel")).OnClick(func() { visible.Set(false) })
+			primaryButton(tr("Submit result")).Disabled(func() bool { return strings.TrimSpace(result.Get()) == "" }).OnClick(func() {
+				run, ok := a.teamRun(state.resolveTeamID)
+				if !ok {
+					visible.Set(false)
+					return
+				}
+				sessionID := run.SessionID
+				for _, member := range run.Members {
+					if member.ID == state.resolveMemberID && member.SessionID != "" {
+						sessionID = member.SessionID
+						break
+					}
+				}
 				a.dispatch(contracts.Command{Kind: "team.resolve", SessionID: sessionID, ProjectID: run.ProjectID, Team: &contracts.TeamCommand{
-					TeamID: run.ID, SessionID: sessionID, MemberID: state.resolveMemberID, Action: state.resolveAction, Text: strings.TrimSpace(state.resolveText),
+					TeamID: run.ID, SessionID: sessionID, MemberID: state.resolveMemberID, Action: state.resolveAction, Text: strings.TrimSpace(result.Peek()),
 				}})
-				state.resolveOpen = false
+				visible.Set(false)
 			})
 		})
 	})
 }
 
 func (a *App) teamWorkspaceTasks(run contracts.TeamRun, draft *teamWorkspaceDraft) {
-	c := ui.Current()
 	a.teamWorkspaceSection("team-tasks-section:"+run.ID, "Tasks", func() {
 		if len(run.Tasks) == 0 {
 			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -598,8 +623,12 @@ func (a *App) teamWorkspaceTasks(run contracts.TeamRun, draft *teamWorkspaceDraf
 		if teamCanMutate(run) {
 			ui.Column().Key("team-task-new:"+run.ID).Style(style.Width(style.Fill), style.Gap(8), style.Padding(8, 0, 0, 0)).Children(func() {
 				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-				designsystem.TextInput(c.Key("team-task-title"), &draft.taskTitle).Label(tr("New task")).Placeholder(tr("Task title"))
-				designsystem.TextArea(c.Key("team-task-description"), &draft.taskDescription).Label(tr("Description")).Placeholder(tr("Optional details")).Height(64)
+				title, description := ui.NewSignal(draft.taskTitle), ui.NewSignal(draft.taskDescription)
+				titleInput := designsystem.TextInputSignal(title).Placeholder(tr("Task title")).OnChange(func() { draft.taskTitle = title.Peek() })
+				titleInput.Element.Key("team-task-title").Label(tr("New task"))
+				descriptionInput := designsystem.TextAreaSignal(description).Placeholder(tr("Optional details")).
+					OnChange(func() { draft.taskDescription = description.Peek() })
+				descriptionInput.Element.Key("team-task-description").Label(tr("Description")).Style(style.Height(64))
 				if len(run.Members) > 0 {
 					options := []settingOption{{value: "", label: "Assign later"}}
 					for _, member := range run.Members {
@@ -608,7 +637,11 @@ func (a *App) teamWorkspaceTasks(run contracts.TeamRun, draft *teamWorkspaceDraf
 					a.resourceSelect("team-task-owner", "Owner", &draft.taskOwner, options)
 				}
 				// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-				textButton(tr("Add task")).Disabled(strings.TrimSpace(draft.taskTitle) == "").OnClick(func() { a.createTeamTask(run, draft) })
+				textButton(tr("Add task")).Disabled(func() bool { return strings.TrimSpace(title.Get()) == "" }).OnClick(func() {
+					a.createTeamTask(run, draft)
+					title.Set(draft.taskTitle)
+					description.Set(draft.taskDescription)
+				})
 			})
 		}
 	})
@@ -701,13 +734,13 @@ func (a *App) retryTeamTask(run contracts.TeamRun, task contracts.TeamTask) {
 }
 
 func (a *App) sendTeamMessage(run contracts.TeamRun, draft *teamWorkspaceDraft) {
-	text := strings.TrimSpace(draft.messageDraft)
+	text := strings.TrimSpace(draft.messageDraft.Peek())
 	if text == "" || !teamCanMutate(run) {
 		return
 	}
-	recipient := draft.directTo
-	draft.messageScroll.Y = draft.messageScroll.MaxY
-	draft.messageDraft = ""
+	recipient := draft.directTo.Peek()
+	draft.messageScroll.ScrollTo(0, math.MaxFloat32)
+	draft.messageDraft.Set("")
 	a.dispatch(contracts.Command{Kind: "team.send", RequestID: "team-send-" + rand.Text(), SessionID: run.SessionID, ProjectID: run.ProjectID,
 		Team: &contracts.TeamCommand{TeamID: run.ID, SessionID: run.SessionID, To: recipient, Text: text, Action: "send"}})
 }

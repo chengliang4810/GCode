@@ -1060,8 +1060,8 @@ func controlTeamComposer() ui.Element {
 		Border))
 }
 
-func controlTeamRecipient(recipient string) ui.Element {
-	return designsystem.Button(recipient, designsystem.ButtonPlain).Children(func() {
+func controlTeamRecipient(recipient func() string) ui.Element {
+	return designsystem.Button("", designsystem.ButtonPlain).Label(recipient).Children(func() {
 		ui.Text(recipient).Style(mygostyle.MinWidth(0), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"))
 		icon("alt-arrow-down", design.Controls().IconSize)
 	})
