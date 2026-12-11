@@ -32,7 +32,7 @@ func (a *App) chatView() {
 		// engine to end a turn the user never meant to touch.
 		// TODO(mygo 1.0): c.OnShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown; for the keys while the focus is inside an element, el.OnShortcut(mods, key, fn)
 		ui.Shortcut(0, ui.KeyEscape, func() {
-			if a.cancelPaneDrag() {
+			if a.cancelPaneDrag(ui.Current()) {
 				return
 			}
 			if a.state.Settings.General.StopWithEscape {

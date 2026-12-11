@@ -55,7 +55,7 @@ func (a *App) conversationFindBar(messages []contracts.Message, rows []conversat
 	next := func() { move(1) }
 	ui.Row().Key("conversation-find-bar").Style(s.Width(s.Fill), s.Padding(4, 12), s.Gap(6), s.Align(s.Center)).
 		OnShortcut(0, ui.KeyEscape, func() {
-			if !a.cancelPaneDrag() {
+			if !a.cancelPaneDrag(ui.Current()) {
 				a.closeConversationFind()
 			}
 		}).Children(func() {

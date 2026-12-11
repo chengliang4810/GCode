@@ -444,7 +444,7 @@ func (a *App) registerSettingsShortcuts() {
 			action = func() {
 				if key == ui.KeyEscape {
 					if a.route == "chat" && a.findVisibility().Peek() && mods == 0 {
-						if !a.cancelPaneDrag() {
+						if !a.cancelPaneDrag(ui.Current()) {
 							a.closeConversationFind()
 						}
 						return

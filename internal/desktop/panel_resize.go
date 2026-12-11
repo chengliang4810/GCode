@@ -126,8 +126,7 @@ func (a *App) bindPaneDivider(split ui.Element, position *ui.Signal[float32], re
 
 // cancelPaneDrag puts every pane a live drag moved back where that drag
 // started, for Escape. It reports whether any pane had a drag to cancel.
-func (a *App) cancelPaneDrag() bool {
-	c := ui.Current()
+func (a *App) cancelPaneDrag(c *ui.Context) bool {
 	origin := a.dragOrigin
 	if !origin.known {
 		return false
