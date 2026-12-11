@@ -18,14 +18,6 @@ type activityDetailSource struct {
 	todo                                    bool
 }
 
-// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
-// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
-type activityDetailState struct {
-	entry  *activityDetailEntry
-	list   ui.ListState
-	scroll ui.ScrollState
-}
-
 func detailSource(block contracts.Block, live bool) activityDetailSource {
 	source := activityDetailSource{kind: block.Kind, text: block.Text, live: live}
 	if block.Hook != nil {
@@ -173,8 +165,7 @@ func readableDetailSource(block contracts.Block, live bool) activityDetailSource
 func (a *App) activityTextDetail(block contracts.Block, live bool) {
 	c := ui.Current()
 	container := ui.Column().Key("activity-detail:"+block.ID).Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(6, 0))
-	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
-	state := ui.Local(container, "detail", func() activityDetailState { return activityDetailState{} })
+
 	source := readableDetailSource(block, live)
 	size := design.TextSize(design.TextBase)
 	if block.Tool != nil {
@@ -191,53 +182,41 @@ func (a *App) activityTextDetail(block contracts.Block, live bool) {
 		bodyFont = c.Theme().Font
 	}
 	font := activityDetailFont{body: bodyFont, code: codeFont, size: size}
-	// Oversized details stay with their mounted widget only; they must not
-	// reparse every frame or evict the entire bounded reopen cache.
-	if state.entry == nil || state.entry.source != source || state.entry.font != font || state.entry.bytes <= activityDetailsMaxBytes {
-		state.entry = a.activityDetails.get(activityDetailKey{session: sessionID, block: block.ID}, source, font)
-	}
-	entry := state.entry
-	spans := func(line thoughtLine) []ui.Span {
-		result := detailSpans(line, codeFont, size, color)
-		for i := range result {
-			if result[i].Font == "" {
-				result[i].Font = font.body
-			}
-		}
-		return result
-	}
+	// The mounted list owns the entry, including details too large for the cache.
+	entry := a.activityDetails.get(activityDetailKey{session: sessionID, block: block.ID}, source, font)
+	baseStyle := s.Of(s.Font(font.body), s.FontSize(size), s.LineHeight(1.5), s.TextColor(color))
 	measure := func(i int) {
 		if _, found := entry.measured[i]; found {
 			return
 		}
-		// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-		width, _ := c.MeasureText(0, spans(entry.lines[i])...)
+		width := c.ShapeRichText(detailSpans(entry.lines[i], codeFont, size, color), baseStyle, 0).Width
 		entry.measured[i] = width
-		if width+16 > entry.width {
-			entry.width = width + 16
-			// TODO(mygo 1.0): c.Invalidate is gone: change a signal, and what reads it updates (from a goroutine, in c.Post)
-			c.Invalidate()
-		}
+		entry.width = max(entry.width, width+16)
 	}
 	if len(entry.lines) > 0 {
 		measure(entry.representative)
 	}
+	width := ui.NewSignal(max(entry.width, 1))
+	indices := make([]int, len(entry.lines))
+	for i := range indices {
+		indices[i] = i
+	}
 	height := float32(min(len(entry.lines), activityDetailLines)) * size * 1.5
 	container.Children(func() {
-		// TODO(mygo 1.0): .Height(height) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Width(s.Fill), s.Height(height)).Key("activity-detail-horizontal:" + block.ID).TrackScroll(&state.scroll).
-			Children(func() {
-				// TODO(mygo 1.0): ui.List takes the items and a key in 1.0, not a *ListState: ui.List(items, func(it T) K { … }, func(it T, r ui.ListRow) { … }); what ListState held are the list's methods (.Select, .SelectMany, .FollowEnd, .RowHeight…)
-				// TODO(mygo 1.0): .Width(max(entry.width, 1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .Height(height) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.List(&state.list, len(entry.lines), func(i int) {
-					measure(i)
-					// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Spans(spans(entry.lines[i])).
-						Style(s.SingleLine(true), s.Width(s.Fill), s.Height(size*1.5), s.FontSize(size), s.LineHeight(1.5), s.TextColor(color)).Selectable()
-				}).Key("activity-detail-viewport:"+block.ID).
-					Style(s.Width(max(entry.width, 1)), s.Height(height)).Focusable().Selectable().Label(tr("Activity detail"))
-			})
+		ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Width(s.Fill), s.Height(height)).
+			Key("activity-detail-horizontal:" + block.ID).Children(func() {
+			list := ui.List(indices, func(i int) int { return i }, func(i int, _ ui.ListRow) {
+				measure(i)
+				if entry.width > width.Peek() {
+					cancel := c.After(0, func() { width.Set(max(width.Peek(), entry.width)) })
+					ui.OnCleanup(cancel)
+				}
+				ui.Spans(detailSpans(entry.lines[i], codeFont, size, color)).
+					Style(baseStyle, s.SingleLine(true), s.Width(s.Fill), s.Height(size*1.5)).Selectable()
+			}).EstimatedRowHeight(size * 1.5)
+			list.Key("activity-detail-viewport:"+block.ID).
+				Style(s.Width(width.Get), s.Height(height)).Focusable().Selectable().Label(tr("Activity detail"))
+		})
 	})
 }
 
@@ -249,10 +228,10 @@ func detailSpans(line thoughtLine, codeFont string, size float32, color s.Color)
 				s.Italic(run.style.italic), s.Strikethrough(run.style.strike), s.Underline(run.style.link)),
 		}
 		if run.style.bold {
-			span.Weight = 600
+			span.Style = s.Of(span.Style, s.FontWeight(600))
 		}
 		if run.style.code {
-			span.Font = codeFont
+			span.Style = s.Of(span.Style, s.Font(codeFont))
 		}
 		spans = append(spans, span)
 	}

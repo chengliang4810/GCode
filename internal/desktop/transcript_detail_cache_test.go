@@ -50,7 +50,7 @@ func TestActivityDetailTenThousandLinesShapesOnlyVisibleRows(t *testing.T) {
 	if !ok {
 		t.Fatal("detail viewport missing")
 	}
-	tt.Scroll(rect.X+20, rect.Y+20, 0, 1e6)
+	tt.Scroll(ui.Point{X: rect.X + 20, Y: rect.Y + 20}, 0, 1e6)
 	if !tt.HasText("09999") || len(entry.measured) > 4*activityDetailLines {
 		t.Fatalf("end navigation shaped too much or lost content: measured=%d", len(entry.measured))
 	}
@@ -106,7 +106,7 @@ func TestActivityDetailWidthsPreserveUnicodeMixedStylesAndHorizontalTail(t *test
 			for _, entry := range a.activityDetails.entries {
 				for _, line := range entry.lines {
 					// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-					width, _ := c.MeasureText(0, detailSpans(line, entry.font.code, entry.font.size, a.palette.Faint)...)
+					width := c.ShapeRichText(detailSpans(line, entry.font.code, entry.font.size, a.palette.Faint), s.Font(entry.font.body), 0).Width
 					exact = max(exact, width)
 				}
 				if entry.width < exact+16 {
