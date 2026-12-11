@@ -15,8 +15,8 @@ offline in `licenses/`. The original texts take precedence over this index.
 - Theme adaptations: upstream project names, audited revisions, copyright notices,
   permission terms and the additional Shades of Purple condition are retained in
   `licenses/themes/Zeron-theme-adaptations-NOTICES.md`.
-- Go 1.27.5 runtime, purego, go-text/typesetting and the Go x/image, x/net v0.62.0,
-  x/sys v0.49.0 and x/text modules: their original license texts and HarfBuzz
+- Go 1.27.5 runtime, purego, go-text/typesetting and the Go x/image, x/net v0.64.0,
+  x/sys v0.50.0 and x/text modules: their original license texts and HarfBuzz
   attribution are in `licenses/go/`.
 - Plugin frontmatter: `go.yaml.in/yaml/v3` v3.0.5, mixed MIT and Apache-2.0;
   original copyright/terms and Canonical notice are in `licenses/go/yaml-v3-LICENSE.txt`

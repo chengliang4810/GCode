@@ -22,9 +22,9 @@ identified explicitly below. `manifest.json` records the delivered bytes.
 | purego | v0.11.1 | `go/purego-Apache-2.0.txt` |
 | go-text/typesetting | v0.3.5 | `go/go-text-typesetting-LICENSE.txt` — upstream Unlicense OR BSD-3-Clause; HarfBuzz portions: `go/go-text-harfbuzz-MIT.txt` |
 | golang.org/x/image | v0.46.0 | `go/x-image-BSD-3-Clause.txt` |
-| golang.org/x/net | v0.62.0 | `go/x-net-BSD-3-Clause.txt` |
-| golang.org/x/text | v0.43.0 | `go/x-text-BSD-3-Clause.txt` |
-| golang.org/x/sys | v0.49.0 | `go/x-sys-BSD-3-Clause.txt`, `go/x-sys-PATENTS.txt` |
+| golang.org/x/net | v0.64.0 | `go/x-net-BSD-3-Clause.txt` |
+| golang.org/x/text | v0.44.0 | `go/x-text-BSD-3-Clause.txt` |
+| golang.org/x/sys | v0.50.0 | `go/x-sys-BSD-3-Clause.txt`, `go/x-sys-PATENTS.txt` |
 | go-latex/latex | `v0.0.0-20250304174226-2790903426af` | `go/go-latex-BSD-3-Clause.txt` |
 | go.yaml.in/yaml/v3 | v3.0.5 | `go/yaml-v3-LICENSE.txt`, `go/yaml-v3-NOTICE.txt` — original mixed MIT/Apache-2.0 terms and Canonical notice; the complete Apache-2.0 text is also delivered in `go/purego-Apache-2.0.txt` |
 | dlclark/regexp2 | v1.12.0 | `go/regexp2-MIT.txt`, `go/regexp2-ATTRIB.txt` — original Doug Clark MIT license plus verbatim Microsoft MIT, Go BSD and Mono test-data attribution |

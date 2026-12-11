@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "noticeSha256": "a960222a23721cef4deac5a54e40faba0a6fe33d891cccdcefd657e701b9f353",
+  "noticeSha256": "a73104cb8810a2781e33aaa2576f327309b156d30bdfa37da04e28e13a3555cd",
   "files": [
     {
       "path": "OPEN-ITEMS.md",
@@ -11,7 +11,7 @@
     {
       "path": "README.md",
       "bytes": 6391,
-      "sha256": "d7f8bddfe7faa4449ba859b5a4bcf4b565466ea290ab245b145a14faf4294afc",
+      "sha256": "9f5aa3b01d966c235fb3aa351f3ff38ed178d8ecfce2cc579d683c1b7514c5d6",
       "source": "project-maintained component/source index; no substituted license terms"
     },
     {
@@ -180,37 +180,37 @@
       "path": "go/x-net-BSD-3-Clause.txt",
       "bytes": 1453,
       "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
-      "source": "golang.org/x/net@v0.62.0/LICENSE (local module cache)"
+      "source": "golang.org/x/net@v0.64.0/LICENSE (local module cache)"
     },
     {
       "path": "go/x-net-PATENTS.txt",
       "bytes": 1303,
       "sha256": "96f408bfae65bf137fc2525d3ecb030271c50c1e90799f87abf8846d8dd505cc",
-      "source": "golang.org/x/net@v0.62.0/PATENTS (local module cache)"
+      "source": "golang.org/x/net@v0.64.0/PATENTS (local module cache)"
     },
     {
       "path": "go/x-sys-BSD-3-Clause.txt",
       "bytes": 1453,
       "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
-      "source": "golang.org/x/sys@v0.49.0/LICENSE (local module cache)"
+      "source": "golang.org/x/sys@v0.50.0/LICENSE (local module cache)"
     },
     {
       "path": "go/x-sys-PATENTS.txt",
       "bytes": 1303,
       "sha256": "96f408bfae65bf137fc2525d3ecb030271c50c1e90799f87abf8846d8dd505cc",
-      "source": "golang.org/x/sys@v0.49.0/PATENTS (local module cache)"
+      "source": "golang.org/x/sys@v0.50.0/PATENTS (local module cache)"
     },
     {
       "path": "go/x-text-BSD-3-Clause.txt",
       "bytes": 1453,
       "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
-      "source": "golang.org/x/text@v0.43.0/LICENSE (local module cache)"
+      "source": "golang.org/x/text@v0.44.0/LICENSE (local module cache)"
     },
     {
       "path": "go/x-text-PATENTS.txt",
       "bytes": 1303,
       "sha256": "96f408bfae65bf137fc2525d3ecb030271c50c1e90799f87abf8846d8dd505cc",
-      "source": "golang.org/x/text@v0.43.0/PATENTS (local module cache)"
+      "source": "golang.org/x/text@v0.44.0/PATENTS (local module cache)"
     },
     {
       "path": "go/yaml-v3-LICENSE.txt",
