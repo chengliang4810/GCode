@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image"
 	"maps"
+	"slices"
 	"testing"
 	"time"
 
@@ -361,36 +362,37 @@ func TestSideWorkingTrailerUsesChildRunAndSettlesWithIt(t *testing.T) {
 	a, tt, child := sideViewTester(t)
 	started := time.Date(2026, 10, 28, 8, 0, 0, 0, time.UTC)
 	a.now = func() time.Time { return started.Add(17 * time.Second) }
-	for i := range a.state.Sessions {
-		switch a.state.Sessions[i].ID {
-		case a.sessionID:
-			a.state.Sessions[i].Status = contracts.Working
-		case child.ID:
-			a.state.Sessions[i].Status = contracts.Idle
+	publishRuns := func(childStatus contracts.SessionStatus, runs ...contracts.Run) {
+		snapshot := a.state
+		snapshot.Revision++
+		snapshot.Messages = maps.Clone(snapshot.Messages)
+		snapshot.Messages[child.ID] = nil
+		snapshot.Sessions = slices.Clone(snapshot.Sessions)
+		for i := range snapshot.Sessions {
+			switch snapshot.Sessions[i].ID {
+			case a.sessionID:
+				snapshot.Sessions[i].Status = contracts.Working
+			case child.ID:
+				snapshot.Sessions[i].Status = childStatus
+			}
 		}
+		snapshot.Runs = runs
+		a.apply(snapshot)
+		tt.Frame()
 	}
-	a.state.Runs = append(a.state.Runs, contracts.Run{ID: "main-run", SessionID: a.sessionID, StartedAt: started, Status: "running"})
-	tt.Frame()
+	mainRun := contracts.Run{ID: "main-run", SessionID: a.sessionID, StartedAt: started, Status: "running"}
+	childRun := contracts.Run{ID: "child-run", SessionID: child.ID, StartedAt: started.Add(6 * time.Second), Status: "running"}
+	publishRuns(contracts.Idle, mainRun)
 	childLabel := activityLabel(t, a, child.ID)
 	if tt.HasText(childLabel) {
 		t.Fatal("idle child inherited the central conversation's activity")
 	}
-	for i := range a.state.Sessions {
-		if a.state.Sessions[i].ID == child.ID {
-			a.state.Sessions[i].Status = contracts.Working
-		}
-	}
-	a.state.Runs = append(a.state.Runs, contracts.Run{ID: "child-run", SessionID: child.ID, StartedAt: started.Add(6 * time.Second), Status: "running"})
-	tt.Frame()
+	publishRuns(contracts.Working, mainRun, childRun)
 	if !tt.HasText(childLabel) || !tt.HasText("11s") {
 		t.Fatal("side transcript did not show its own working trailer and timer")
 	}
-	for i := range a.state.Sessions {
-		if a.state.Sessions[i].ID == child.ID {
-			a.state.Sessions[i].Status = contracts.Idle
-		}
-	}
-	tt.Frame()
+	childRun.Status = "completed"
+	publishRuns(contracts.Idle, mainRun, childRun)
 	if tt.HasText(childLabel) || !tt.HasText(activityLabel(t, a, a.sessionID)) {
 		t.Fatal("settling the child affected the wrong activity trailer")
 	}

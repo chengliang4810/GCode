@@ -171,11 +171,6 @@ func (a *App) sideTranscript(sessionID string) {
 	// transcript's, with identities prefixed so a fold opened here does not
 	// open in the conversation behind it.
 	cache := a.sideTranscriptCache(sessionID)
-	messages := cache.entriesFor(a.state.Revision, sessionID, a.projectedMessages(sessionID), a.state.Settings.General.CompactMode)
-	conversation := cache.conversationFor(messages, a.state.Settings.General.CompactMode)
-	if _, _, working := a.workingState(sessionID); len(conversation) == 0 && working {
-		conversation = []conversationRow{{Key: "side:" + sessionID + ":working", Message: -1, Trailer: true}}
-	}
 	a.prepareTranscriptMarkdown()
 	root := ui.Column().Key("side-transcript:"+sessionID).Style(s.Width(s.Fill), s.Height(s.Fill))
 	if state.scroll == nil {

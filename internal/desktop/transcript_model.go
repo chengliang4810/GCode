@@ -51,7 +51,13 @@ func (a *App) transcriptProjectionFor(cache *transcriptCache, sessionID string) 
 		a.transcriptUpdates().Get()
 		compact := a.state.Settings.General.CompactMode
 		messages := cache.entriesFor(a.state.Revision, sessionID, a.projectedMessages(sessionID), compact)
-		return conversationProjection{messages: messages, rows: cache.conversationFor(messages, compact)}
+		rows := cache.conversationFor(messages, compact)
+		if len(rows) == 0 {
+			if _, _, working := a.workingState(sessionID); working {
+				rows = []conversationRow{{Key: cache.prefix + "working:" + sessionID, Message: -1, Trailer: true}}
+			}
+		}
+		return conversationProjection{messages: messages, rows: rows}
 	}, nil)
 }
 
