@@ -150,23 +150,9 @@ func (a *app) standaloneTranscriptBlock(k tokens, block contracts.Block) {
 	}
 }
 
-type transcriptActivityFold struct {
-	open, openedLive bool
-}
-
 func (a *app) transcriptActivity(k tokens, message contracts.Message, row transcript.LayoutRow, working mobileWorkingDisplay, revealGroup func()) {
 	root := ui.Column().Key("activity").Style(s.Width(s.Fill))
-	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
-	// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
-	groupBounds := ui.Local(root, "group-bounds", func() ui.Handle { return ui.Handle{} })
-	headerBounds := ui.Local(root, "header-bounds", func() ui.Handle { return ui.Handle{} })
-	// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
-	root.Bind(groupBounds)
-	fold := ui.Local(root, "fold", func() transcriptActivityFold { return transcriptActivityFold{} })
-	live := message.Streaming || working.caption != ""
-	if !live && fold.openedLive {
-		*fold = transcriptActivityFold{}
-	}
+	open := ui.NewSignal(false)
 	summary := transcript.SummaryLabel(a.language, row.Summary)
 	title := summary
 	if row.Compact && !message.Streaming && message.DurationMS > 0 {
@@ -177,27 +163,15 @@ func (a *app) transcriptActivity(k tokens, message contracts.Message, row transc
 		spoken = a.t("Activity status") + ": " + working.caption
 	}
 	root.Children(func() {
-		// TODO(mygo 1.0): ui.CollapsibleBase takes a signal in 1.0, not a pointer: keep fold.open in a *ui.Signal and pass it
-		parts := ui.CollapsibleBase(&fold.open).Key("fold")
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Top is an attribute now: put s.Top(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Sticky is an attribute now: put s.Position(s.Sticky) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .AlignItems is an attribute now: put s.Align(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Justify is an attribute now: put s.Justify(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .MinHeight is an attribute now: put s.MinHeight(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .FillWidth is an attribute now: put s.Width(s.Fill) in the element's Style, given a signal or a function of the state
-		trigger := parts.Trigger.FillWidth().MinHeight(k.TapTarget).Justify(s.Start).Gap(k.GapSmall).
-			AlignItems(s.Center).Label(spoken).Sticky().Top(0).Background(k.ConversationPage).Bind(headerBounds)
-		trigger.OnClick(func() {
-			fold.openedLive = fold.open && live
-			if !fold.open && headerBounds.Bounds().Y > groupBounds.Bounds().Y {
+		parts := ui.CollapsibleBase(open)
+		trigger := parts.Trigger.Key("fold").Label(spoken).Style(
+			s.Width(s.Fill), s.MinHeight(k.TapTarget), s.Justify(s.Start), s.Gap(k.GapSmall), s.Align(s.Center),
+			s.Position(s.Sticky), s.Top(0), s.Background(k.ConversationPage), s.Pressed(s.Background(k.Hit)))
+		ui.Watch(open.Get, func(expanded, wasExpanded bool) {
+			if wasExpanded && !expanded && trigger.Bounds().Y > root.Bounds().Y {
 				revealGroup()
 			}
 		})
-		if trigger.Pressed() {
-			trigger.Background(k.Hit)
-		}
 		trigger.Children(func() {
 			if working.caption != "" {
 				drawWorkingContent(k, working, true)
@@ -206,15 +180,14 @@ func (a *app) transcriptActivity(k tokens, message contracts.Message, row transc
 				// TODO(mygo 1.0): .TextColor(k.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(title).Style(s.FontSize(k.Body), s.TextColor(k.Muted), s.FontFeatures("tnum"), s.MinWidth(0), s.Shrink(1), s.SingleLine(true))
 			}
-			arrow := "›"
-			if fold.open {
-				arrow = "⌄"
-			}
-			// TODO(mygo 1.0): .FontSize(k.Body) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .TextColor(k.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(arrow).Style(s.FontSize(k.Body), s.TextColor(k.Muted), s.NoShrink(true)).AccessHidden(true)
+			ui.Text(func() string {
+				if open.Get() {
+					return "⌄"
+				}
+				return "›"
+			}).Style(s.FontSize(k.Body), s.TextColor(k.Muted), s.NoShrink(true)).AccessHidden(true)
 		})
-		parts.Panel(func() {
+		parts.Panel(func(_ ui.Element) {
 			for i, block := range row.Activity {
 				rail := stepRailContinues
 				if i == len(row.Activity)-1 {
@@ -232,7 +205,7 @@ func (a *app) transcriptActivity(k tokens, message contracts.Message, row transc
 
 type mobileWorkingDisplay struct {
 	caption string
-	elapsed string
+	elapsed *ui.Signal[string]
 	retry   bool
 }
 
@@ -242,9 +215,18 @@ func (a *app) workingDisplay(status conversationStatus) mobileWorkingDisplay {
 	if display.caption == "" || display.retry || status.Since.IsZero() {
 		return display
 	}
-	// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-	c.After(time.Second)
-	milliseconds := max(0, c.Now().Sub(status.Since).Milliseconds(), status.activeRun.DurationMS)
-	display.elapsed = i18n.Duration(a.language, milliseconds)
+	elapsed := func() string {
+		milliseconds := max(0, c.Now().Sub(status.Since).Milliseconds(), status.activeRun.DurationMS)
+		return i18n.Duration(a.language, milliseconds)
+	}
+	display.elapsed = ui.NewSignal(elapsed())
+	var tick func()
+	var cancel func()
+	tick = func() {
+		display.elapsed.Set(elapsed())
+		cancel = c.After(time.Second, tick)
+	}
+	cancel = c.After(time.Second, tick)
+	ui.OnCleanup(func() { cancel() })
 	return display
 }
