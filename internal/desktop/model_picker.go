@@ -1013,7 +1013,7 @@ func (a *composerController) modelSearchInput() {
 			}
 			return false
 		})
-		input.Key("model-search").Label(tr(a.controlLabel("Search models"))).Style(s.PlaceholderColor(palette.Faint), s.CaretWidth(2), s.Grow(1), s.MinWidth(0), s.FontSize(design.TextSize(design.TextBase)), s.LineHeight(1.5)).AutoFocus()
+		input.Key("model-search").Label(tr(a.controlLabel("Search models"))).Style(s.PlaceholderColor(palette.Faint), s.CaretWidth(2), s.Grow(1), s.MinWidth(0), s.FontSize(design.TextSize(design.TextBase)), s.FontFeatures(design.ReferenceFontFeatures()), s.LineHeight(1.5)).AutoFocus()
 		input.OnChange(func() {
 			a.modelQuery = query.Peek()
 			a.modelCursor = 0
