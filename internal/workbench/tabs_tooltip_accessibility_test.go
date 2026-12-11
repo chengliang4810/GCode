@@ -49,10 +49,12 @@ func TestTabTooltipCardHandleDoesNotSelectSameNamedAnchor(t *testing.T) {
 	tt := newTabTooltipTestWindow(s, func() {
 		c := ui.Current()
 		c.SetTheme(s.palette().UI())
-		ui.Text(owner.text).Style(style.Position(style.Absolute), style.Left(5), style.Top(100))
+		ui.Box().Label("Tooltip anchor").Style(style.Position(style.Absolute), style.Left(5), style.Top(100)).Children(func() {
+			ui.Text(owner.text)
+		})
 		s.renderTabTooltip(tabTooltipPass{visible: owner})
 	}, 500, 180)
-	anchor, ok := tt.Find(owner.text)
+	anchor, ok := tt.Find("Tooltip anchor")
 	if !ok || anchor.X != 5 || anchor.Y != 100 {
 		t.Fatalf("test needs the earlier same-named anchor: %+v exists%t", anchor, ok)
 	}

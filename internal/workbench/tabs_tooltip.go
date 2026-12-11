@@ -251,10 +251,12 @@ func (s *State) renderTabTooltip(pass tabTooltipPass) {
 		})
 		ui.Watch(card.Size().Get, func(size, _ ui.Size) { measured.Set(size) })
 		card.Children(func() {
-			text := ui.Text(owner.text)
-			if minWidth := tabTooltipLeafMinWidth(owner.text, size, width-20); minWidth > 0 {
-				text.Style(style.FontFeatures(design.ReferenceFontFeatures()), style.MinWidth(minWidth))
-			}
+			ui.Text(owner.text).Style(style.Dynamic(func() style.Attr {
+				if minWidth := tabTooltipLeafMinWidth(owner.text, size, width-20); minWidth > 0 {
+					return style.Of(style.FontFeatures(design.ReferenceFontFeatures()), style.MinWidth(minWidth))
+				}
+				return style.Attr{}
+			}))
 		})
 		ui.OnCleanup(func() { owner.card = ui.Rect{} })
 	})
