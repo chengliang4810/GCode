@@ -89,10 +89,14 @@ func (a *app) modelManagementEditor(k tokens) {
 	}
 	client, _ := a.link.modelSettingsConnection()
 	e := m.editor
-	if !e.open.Get() || client != m.client || !m.canManage {
-		m.closeEditor()
+	if client != m.client || !m.canManage {
 		return
 	}
+	ui.Watch(e.open.Get, func(open, _ bool) {
+		if !open && m.editor == e {
+			m.closeEditor()
+		}
+	})
 	title := a.t(e.title())
 	phoneBottomSheet(k, e.open, title, func() {
 		phoneBar(k, barOptions{Title: title, Leading: func() {
@@ -109,7 +113,7 @@ func (a *app) modelManagementEditor(k tokens) {
 				case configuredModelEditor:
 					a.configuredModelFields(k, e)
 				case importModelsEditor:
-					a.modelImportFields(k, e)
+					a.modelImportFields(k, m, e)
 				default:
 					name := e.originalModel
 					if e.kind == removeProviderEditor {
@@ -117,11 +121,13 @@ func (a *app) modelManagementEditor(k tokens) {
 					}
 					card(k, func() { cardNote(k, a.t("Remove %s from the host?", name), k.Text) })
 				}
-				for _, err := range []error{e.err, m.err} {
-					if err != nil {
-						card(k, func() { cardNote(k, modelSettingsError(a, err), k.Text) })
+				ui.DynamicOn(m.changes().Get, func(uint64) {
+					for _, err := range []error{e.err, m.err} {
+						if err != nil {
+							card(k, func() { cardNote(k, modelSettingsError(a, err), k.Text) })
+						}
 					}
-				}
+				})
 			})
 		})
 		label := "Save"
@@ -132,9 +138,13 @@ func (a *app) modelManagementEditor(k tokens) {
 			label = e.title()
 		}
 		// TODO(mygo 1.0): primaryRow no longer takes a context: give the key to the element it makes with .Key
-		primaryRow(k, actionOptions{Primary: true, Label: a.t(label),
-			Disabled: m.busy || e.kind == importModelsEditor && len(e.importIDs) == 0,
-			OnClick:  func() { a.submitModelEditor(m, e) }})
+		ui.DynamicOn(func() bool {
+			m.changes().Get()
+			return m.busy || e.kind == importModelsEditor && len(e.importIDs) == 0
+		}, func(disabled bool) {
+			primaryRow(k, actionOptions{Primary: true, Label: a.t(label), Disabled: disabled,
+				OnClick: func() { a.submitModelEditor(m, e) }})
+		})
 	})
 }
 
@@ -214,7 +224,7 @@ func (a *app) configuredModelFields(k tokens, e *modelSettingsEditor) {
 	})
 }
 
-func (a *app) modelImportFields(k tokens, e *modelSettingsEditor) {
+func (a *app) modelImportFields(k tokens, m *modelManagement, e *modelSettingsEditor) {
 	card(k, func() {
 		for _, id := range e.config.ModelFetch.Models {
 			if _, exists := findConfiguredModel(e.config.Provider, id); exists {
@@ -223,6 +233,7 @@ func (a *app) modelImportFields(k tokens, e *modelSettingsEditor) {
 			// TODO(mygo 1.0): cardSwitch no longer takes a context: give the key to the element it makes with .Key
 			cardSwitch(k, "", id, slices.Contains(e.importIDs, id), func(enabled bool) {
 				e.importIDs = toggleModelValue(e.importIDs, id, enabled)
+				m.refresh()
 			})
 		}
 	})
@@ -245,6 +256,7 @@ func (a *app) submitModelEditor(m *modelManagement, e *modelSettingsEditor) {
 	command, modelID, err := e.command()
 	e.err, m.err = err, nil
 	if err != nil {
+		m.refresh()
 		return
 	}
 	e.apiKey = ""

@@ -424,7 +424,18 @@ func (a *app) phoneSheet(k tokens) {
 		panel.Label(a.panelTitle).Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(0),
 			s.Height(func() float32 { return c.Size().Get().Height * 0.7 }),
 			s.Background(k.Page), s.Radius(k.CardRadius, k.CardRadius, 0, 0))
-		ui.DynamicOn(a.phone.panel.Get, func(section phonePanel) {
+		type contentState struct {
+			section  phonePanel
+			revision uint64
+		}
+		ui.DynamicOn(func() contentState {
+			section := a.phone.panel.Get()
+			if m := a.phone.models; section == panelModels && m != nil {
+				return contentState{section, m.changes().Get()}
+			}
+			return contentState{section: section}
+		}, func(state contentState) {
+			section := state.section
 			title := a.panelTitle()
 			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(func() s.Edges { return s.Pad(0, 0, min(c.SafeArea().Get().Bottom, c.Size().Get().Height*0.25), 0) })).Children(func() {
 				phoneBar(k, barOptions{Title: title, Leading: a.modelManagementBack(k), Trailing: func() {
@@ -446,7 +457,17 @@ func (a *app) phoneSheet(k tokens) {
 		})
 	})
 	ui.Show(func() bool { return a.phone.panelOpen.Get() && a.phone.panel.Get() == panelModels }, func() {
-		a.modelManagementEditor(k)
+		ui.DynamicOn(func() *modelSettingsEditor {
+			if m := a.phone.models; m != nil {
+				m.changes().Get()
+				return m.editor
+			}
+			return nil
+		}, func(editor *modelSettingsEditor) {
+			if editor != nil {
+				a.modelManagementEditor(k)
+			}
+		})
 	})
 }
 

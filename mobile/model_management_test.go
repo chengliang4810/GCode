@@ -88,6 +88,7 @@ func TestMobileModelManagementSettingsAndEditor(t *testing.T) {
 				t.Fatal("read-only provider management exposed edit controls")
 			}
 			m.canManage = true
+			m.refresh()
 			tt.Frame()
 			edit, visible := tt.AccessByRole(ui.RoleButton, a.t("Edit provider"))
 			if !visible || edit.Bounds.H < 44 {

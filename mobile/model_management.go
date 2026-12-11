@@ -10,6 +10,7 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/model"
 	"gcode/internal/remote"
+	"github.com/egoist/mygo/ui"
 )
 
 type modelManagement struct {
@@ -24,6 +25,7 @@ type modelManagement struct {
 	providerID string
 	modelID    string
 	editor     *modelSettingsEditor
+	revision   *ui.Signal[uint64]
 }
 
 func (l *link) modelSettingsConnection() (*remote.Client, context.Context) {
@@ -57,10 +59,32 @@ func (a *app) closeModelManagement() {
 	}
 }
 
+func (m *modelManagement) changes() *ui.Signal[uint64] {
+	if m.revision == nil {
+		m.revision = ui.NewSignal(uint64(0))
+	}
+	return m.revision
+}
+
+func (m *modelManagement) refresh() {
+	if m.revision != nil {
+		m.revision.Update(func(n uint64) uint64 { return n + 1 })
+	}
+}
+
+func (m *modelManagement) edit(editor *modelSettingsEditor) {
+	m.closeEditor()
+	m.editor = editor
+	m.refresh()
+}
+
 func (m *modelManagement) closeEditor() {
 	if m.editor != nil {
-		m.editor.apiKey = ""
+		editor := m.editor
 		m.editor = nil
+		editor.apiKey = ""
+		editor.open.Set(false)
+		m.refresh()
 	}
 }
 
@@ -101,6 +125,7 @@ func (a *app) runModelSettings(m *modelManagement, command contracts.Command, do
 		return
 	}
 	m.busy, m.err = true, nil
+	m.refresh()
 	go func() {
 		var err error
 		if command.Kind != "" {
@@ -122,8 +147,12 @@ func (a *app) runModelSettings(m *modelManagement, command contracts.Command, do
 				return
 			}
 			m.busy, m.err = false, errors.Join(err, refreshErr)
+			defer m.refresh()
 			if refreshErr == nil {
 				m.providers, m.canManage, m.loaded = snapshot.Providers, snapshot.CanManage, true
+				if !m.canManage {
+					m.closeEditor()
+				}
 			}
 			if err == nil && done != nil {
 				done()
