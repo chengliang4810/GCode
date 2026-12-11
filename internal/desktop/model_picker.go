@@ -347,10 +347,14 @@ func (a *composerController) reasoningPopover(anchor ui.Element) {
 		side = ui.SideBottom
 	}
 	ui.PopoverBase(anchor, a.effortMenuSignal(), func(panel ui.Element) {
-		bounds := anchor.Bounds()
-		window := viewport.Get()
-		budget := min(640, max(bounds.Y-14, window.Height-bounds.Y-bounds.H-14))
-		panel.Label(tr(a.controlLabel("Reasoning picker"))).Style(s.Width(min(256, max(0, window.Width-16))), s.MaxHeight(budget), s.Radius(12), s.FontWeight(500))
+		budget := func() float32 {
+			window := viewport.Get()
+			bounds := anchor.Bounds()
+			return min(640, max(0, max(bounds.Y-14, window.Height-bounds.Y-bounds.H-14)))
+		}
+		panel.Label(tr(a.controlLabel("Reasoning picker"))).Style(
+			s.Width(func() float32 { return min(256, max(0, viewport.Get().Width-16)) }), s.MaxHeight(budget), s.Radius(12), s.FontWeight(500),
+		)
 		if !a.frosted() {
 			panel = design.OverlayShadow(panel)
 		}
@@ -358,7 +362,7 @@ func (a *composerController) reasoningPopover(anchor ui.Element) {
 		panel.Children(func() {
 			card := a.floatingSurface(ui.Column().Style(s.Width(s.Fill), s.MaxHeight(budget), s.Padding(4), s.Radius(12), s.Overflow(s.Clip)), 12)
 			card.Children(func() {
-				ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(max(0, budget-10))).Focusable().AutoFocus().Children(a.effortPanel)
+				ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(func() float32 { return max(0, budget()-10) })).Focusable().AutoFocus().Children(a.effortPanel)
 			})
 		})
 	}, ui.Placement{Side: side, Align: s.End, Offset: 6, EdgeMargin: composerSelectorInset})
@@ -693,8 +697,10 @@ func (a *composerController) modelOptionRows(model contracts.Model, hidden ...st
 					label = tr(label)
 					valueText := modelOptionText(label, fontSize, height, pixelSnap).Style(s.TextColor(a.palette.Muted), s.MaxWidth(100), s.MinWidth(0))
 					if pixelSnap {
-						advance := c.ShapeText(label, s.Of(s.Font(c.Theme().Font), s.FontSize(fontSize), s.FontWeight(500), s.FontFeatures("kern=0")), 0).Width
-						valueText.Style(s.Width(min(100, float32(math.Ceil(float64(advance))))))
+						valueText.Style(s.Width(func() float32 {
+							advance := c.ShapeText(label, s.Of(s.Font(c.Theme().Font), s.FontSize(fontSize), s.FontWeight(500), s.FontFeatures("kern=0")), 0).Width
+							return min(100, float32(math.Ceil(float64(advance))))
+						}))
 					}
 				})
 				ui.Box().Style(s.Width(12), s.Height(12), s.TextColor(a.palette.Muted)).Children(func() { icon("alt-arrow-right", 12) })
