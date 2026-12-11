@@ -373,9 +373,12 @@ func (s *State) browserView(id string) {
 				// not an editable address.
 				// TODO(mygo 1.0): .TextColor(p.Faint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Icon(assets.Icon(previewIcon(b.file))).Style(style.Width(12), style.Height(12), style.TextColor(p.Faint))
-				label := b.file
-				if b.pageTitle != "" && b.pageTitle != filepath.Base(b.file) {
-					label = b.file + " — " + b.pageTitle
+				label := func() string {
+					b.revision.Get()
+					if b.pageTitle != "" && b.pageTitle != filepath.Base(b.file) {
+						return b.file + " — " + b.pageTitle
+					}
+					return b.file
 				}
 				// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				address := ui.Text(label).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(p.Muted), style.SingleLine(true), style.Shrink(1), style.MinWidth(0)).TruncateMiddle()
