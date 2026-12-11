@@ -190,7 +190,9 @@ func (a *App) selectSettingsSection(section string) {
 	state.plugins.sourceOpen = false
 	state.plugins.source = contracts.PluginMarketplaceInput{}
 	state.plugins.sourcePending, state.plugins.sourceError = "", ""
-	state.mcpOpen, state.commandOpen, state.hookOpen = false, false, false
+	resourceEditorVisibility(&state.mcpOpen).Set(false)
+	resourceEditorVisibility(&state.commandOpen).Set(false)
+	resourceEditorVisibility(&state.hookOpen).Set(false)
 	state.skillDialogSelection().Set(skillDialogClosed)
 	state.mcpEnv, state.mcpHeaders, state.mcpJSON = "", "", ""
 	state.pendingHookSave = nil

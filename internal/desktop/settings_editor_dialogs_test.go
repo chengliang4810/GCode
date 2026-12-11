@@ -24,9 +24,9 @@ func TestEditorModalsDismissScrollAndKeepActionsVisible(t *testing.T) {
 					isOpen      func(*App) bool
 				}{
 					{"automation", "New automation", func(a *App) { a.editAutomation(nil) }, (*App).automationPage, func(a *App) bool { return a.automationUI.Open }},
-					{"mcp", "Add MCP server", func(a *App) { a.editMCP(nil) }, (*App).mcpSettings, func(a *App) bool { return a.capabilityUI.mcpOpen }},
-					{"command", "Add command", func(a *App) { a.editCommand(nil) }, (*App).commandSettings, func(a *App) bool { return a.capabilityUI.commandOpen }},
-					{"hook", "Add hook", func(a *App) { a.editHook(nil) }, (*App).hookSettings, func(a *App) bool { return a.capabilityUI.hookOpen }},
+					{"mcp", "Add MCP server", func(a *App) { a.editMCP(nil) }, (*App).mcpSettings, func(a *App) bool { return resourceEditorVisibility(&a.capabilityUI.mcpOpen).Peek() }},
+					{"command", "Add command", func(a *App) { a.editCommand(nil) }, (*App).commandSettings, func(a *App) bool { return resourceEditorVisibility(&a.capabilityUI.commandOpen).Peek() }},
+					{"hook", "Add hook", func(a *App) { a.editHook(nil) }, (*App).hookSettings, func(a *App) bool { return resourceEditorVisibility(&a.capabilityUI.hookOpen).Peek() }},
 					{"subagent", "Add subagent", func(a *App) { a.editSubagent(nil) }, (*App).subagentSettings, func(a *App) bool { return a.runtimeUI.subagentVisibility().Peek() }},
 				} {
 					t.Run(fmt.Sprintf("%s-%s-%t-%d", page.name, language, dark, size.w), func(t *testing.T) {
@@ -114,7 +114,7 @@ func TestEditorModalCannotDismissOrResubmitDuringSave(t *testing.T) {
 	tt.Frame()
 	tt.ClickAt(ui.Point{X: 4, Y: 4})
 	tt.Frame()
-	if !app.capabilityUI.mcpOpen || app.capabilityUI.mcpEnv != `{"TOKEN":"retained-private-value"}` {
+	if !resourceEditorVisibility(&app.capabilityUI.mcpOpen).Peek() || app.capabilityUI.mcpEnv != `{"TOKEN":"retained-private-value"}` {
 		t.Fatal("pending save discarded draft")
 	}
 	app.capabilityUI.editorPending = nil
@@ -123,7 +123,7 @@ func TestEditorModalCannotDismissOrResubmitDuringSave(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if app.capabilityUI.mcpOpen {
+	if resourceEditorVisibility(&app.capabilityUI.mcpOpen).Peek() {
 		t.Fatal("Cancel failed after pending save settled")
 	}
 }
@@ -148,7 +148,7 @@ func TestEditorModalKeepsSaveErrorsVisibleAfterFormScroll(t *testing.T) {
 	if err := tt.Click("Save"); err != nil {
 		t.Fatal(err)
 	}
-	if app.capabilityUI.editorError == "" || app.errorText != "" || !app.capabilityUI.commandOpen || app.capabilityUI.command.Content != "Keep this draft" {
+	if app.capabilityUI.editorError == "" || app.errorText != "" || !resourceEditorVisibility(&app.capabilityUI.commandOpen).Peek() || app.capabilityUI.command.Content != "Keep this draft" {
 		t.Fatal("invalid save did not preserve the command draft and report the error")
 	}
 	short, ok := tt.AccessByRole(ui.RoleAlert, app.capabilityUI.editorError)

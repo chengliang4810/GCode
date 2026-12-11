@@ -297,7 +297,7 @@ func TestResourceSaveFailureRetainsCurrentDraft(t *testing.T) {
 	if err := tt.Click("Save"); err != nil {
 		t.Fatal(err)
 	}
-	if app.capabilityUI.editorError == "" || app.errorText != "" || !app.capabilityUI.mcpOpen || app.capabilityUI.mcp.Name != "invalid name" || app.capabilityUI.mcpEnv != `{"TOKEN":"retry-secret"}` {
+	if app.capabilityUI.editorError == "" || app.errorText != "" || !resourceEditorVisibility(&app.capabilityUI.mcpOpen).Peek() || app.capabilityUI.mcp.Name != "invalid name" || app.capabilityUI.mcpEnv != `{"TOKEN":"retry-secret"}` {
 		t.Fatalf("failed draft or inline error lost: %+v, global error=%q", app.capabilityUI, app.errorText)
 	}
 	old := contracts.Command{Kind: "resource.mcp.save", Resource: &contracts.ResourceInput{MCP: &contracts.MCPServerInput{ID: app.capabilityUI.mcp.ID}}}
@@ -330,7 +330,7 @@ func TestMCPModalJSONValidationRetainsEditor(t *testing.T) {
 		if err := tt.Click(action); err != nil {
 			t.Fatal(err)
 		}
-		if app.capabilityUI.editorError == "" || app.errorText != "" || !app.capabilityUI.mcpOpen || !app.capabilityUI.mcpJSONMode || app.capabilityUI.mcpJSON != `{"name":` {
+		if app.capabilityUI.editorError == "" || app.errorText != "" || !resourceEditorVisibility(&app.capabilityUI.mcpOpen).Peek() || !app.capabilityUI.mcpJSONMode || app.capabilityUI.mcpJSON != `{"name":` {
 			t.Fatalf("%s discarded the invalid JSON draft", action)
 		}
 		if _, ok := tt.AccessByRole(ui.RoleDialog, "Add MCP server"); !ok {
@@ -418,7 +418,7 @@ func TestSettingsEditorSaveFailureRetainsDraft(t *testing.T) {
 				if _, ok := tt.AccessByRole(ui.RoleAlert, app.capabilityUI.editorError); !ok {
 					t.Fatal("hook save error is not shown in the editor")
 				}
-				if !app.capabilityUI.hookOpen || app.capabilityUI.hook.Name != "Keep this hook" || app.capabilityUI.hook.Command != "echo retained" {
+				if !resourceEditorVisibility(&app.capabilityUI.hookOpen).Peek() || app.capabilityUI.hook.Name != "Keep this hook" || app.capabilityUI.hook.Command != "echo retained" {
 					t.Fatal("hook draft lost after failure")
 				}
 				if len(app.state.Settings.Hooks) != 0 {

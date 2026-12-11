@@ -18,8 +18,7 @@ import (
 
 func (a *App) editHook(hook *contracts.HookRule) {
 	s := &a.capabilityUI
-	s.editorError = ""
-	s.hookOpen = true
+	s.setEditorError("")
 	s.hook = contracts.HookRule{ID: "hook-" + rand.Text(), Event: contracts.HookPreToolUse, Type: "command", Enabled: true, TimeoutSeconds: 30}
 	if hook != nil {
 		s.hook = contracts.CloneHookRules([]contracts.HookRule{*hook})[0]
@@ -43,6 +42,7 @@ func (a *App) editHook(hook *contracts.HookRule) {
 		s.hookAllowedEnv = "[]"
 	}
 	s.hookInput = string(s.hook.ToolInput)
+	resourceEditorVisibility(&s.hookOpen).Set(true)
 }
 
 func (a *App) hookSettings() {
@@ -83,11 +83,14 @@ func (a *App) hookSettings() {
 
 func (a *App) hookSettingsForm() {
 	s := &a.capabilityUI
-	title := "Add hook"
-	if slices.ContainsFunc(a.state.Settings.Hooks, func(hook contracts.HookRule) bool { return hook.ID == s.hook.ID }) {
-		title = "Edit hook"
+	title := func() string {
+		title := "Add hook"
+		if slices.ContainsFunc(a.state.Settings.Hooks, func(hook contracts.HookRule) bool { return hook.ID == s.hook.ID }) {
+			title = "Edit hook"
+		}
+		return tr(title)
 	}
-	a.resourceEditor("hook-editor", title, &s.hookOpen, s.pendingHookSave != nil, 760, func() {
+	a.resourceEditor("hook-editor", title, resourceEditorVisibility(&s.hookOpen), func() bool { return s.pendingHookSave != nil }, func() {
 		resourceText("hook-name", "Hook name", &s.hook.Name)
 		options := make([]settingOption, 0, len(contracts.HookEvents()))
 		for _, candidate := range contracts.HookEvents() {
@@ -164,7 +167,7 @@ func (a *App) hookSettingsForm() {
 	}, func() {
 		hook, err := a.hookDraft()
 		if err != nil {
-			s.editorError = err.Error()
+			s.setEditorError(err.Error())
 			return
 		}
 		hooks := contracts.CloneHookRules(a.state.Settings.Hooks)
@@ -175,12 +178,12 @@ func (a *App) hookSettingsForm() {
 			hooks[index] = hook
 		}
 		if err := contracts.ValidateHookRules(hooks); err != nil {
-			s.editorError = err.Error()
+			s.setEditorError(err.Error())
 			return
 		}
 		a.state.Settings.Hooks = hooks
-		s.editorError = ""
 		s.pendingHookSave = &contracts.CloneHookRules([]contracts.HookRule{hook})[0]
+		s.setEditorError("")
 		a.saveSettings()
 	})
 }

@@ -21,7 +21,9 @@ type capabilitySettingsState struct {
 	editorError                            string
 	plugins                                pluginSettingsState
 	queries                                map[string]*string
-	mcpOpen, mcpJSONMode                   bool
+	mcpOpen, commandOpen, hookOpen         *ui.Signal[bool]
+	mcpJSONMode                            bool
+	editorRevision                         *ui.Signal[uint64]
 	mcp                                    contracts.MCPServerInput
 	mcpArgs, mcpEnv, mcpHeaders, mcpJSON   string
 	mcpEnvKeys, mcpHeaderKeys              []string
@@ -32,9 +34,7 @@ type capabilitySettingsState struct {
 	skill                                  contracts.UserSkill
 	skillImport                            string
 	skillPreview                           skillPreviewState
-	commandOpen                            bool
 	command                                contracts.UserCommand
-	hookOpen                               bool
 	hook                                   contracts.HookRule
 	hookArgs, hookTimeout, hookEvent       string
 	hookExec                               bool
@@ -97,17 +97,53 @@ func (a *App) resourceRow(id, title, detail string, enabled bool, edit, toggle, 
 	})
 }
 
-func (a *App) resourceEditor(key, title string, open *bool, busy bool, width float32, draw func(), save func()) {
-	a.settingsEditorDialog(key+"-dialog", title, open, busy, width, a.capabilityUI.editorError, draw, func() {
-		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8)).Children(func() {
-			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-			textButton(tr("Cancel")).OnClick(func() { *open = false })
-			caption := tr("Save")
-			if busy {
-				caption = tr("Saving…")
-			}
-			// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
-			primaryButton(caption).Label(tr("Save")).OnClick(save)
+func resourceEditorVisibility(signal **ui.Signal[bool]) *ui.Signal[bool] {
+	if *signal == nil {
+		*signal = ui.NewSignal(false)
+	}
+	return *signal
+}
+
+func (s *capabilitySettingsState) editorChanges() *ui.Signal[uint64] {
+	if s.editorRevision == nil {
+		s.editorRevision = ui.NewSignal(uint64(0))
+	}
+	return s.editorRevision
+}
+
+func (s *capabilitySettingsState) setEditorError(message string) {
+	s.editorError = message
+	revision := s.editorChanges()
+	revision.Set(revision.Peek() + 1)
+}
+
+func (a *App) resourceEditor(key string, title func() string, open *ui.Signal[bool], saving func() bool, draw func(), save func()) {
+	s := &a.capabilityUI
+	busy := func() bool {
+		s.editorChanges().Get()
+		return saving()
+	}
+	errorText := func() string {
+		s.editorChanges().Get()
+		return s.editorError
+	}
+	ui.Watch(open.Get, func(visible, _ bool) {
+		if !visible && saving() {
+			open.Set(true)
+		}
+	})
+	a.drawSettingsDialogContent(key+"-dialog", title, open, 760, busy, errorText, func() {
+		ui.Column().Style(style.Width(style.Fill), style.Gap(12)).Disabled(busy).Children(draw)
+	}, func() {
+		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8)).Disabled(busy).Children(func() {
+			textButton(tr("Cancel")).OnClick(func() { open.Set(false) })
+			ui.Dynamic(func() {
+				caption := tr("Save")
+				if busy() {
+					caption = tr("Saving…")
+				}
+				primaryButton(caption).Label(tr("Save")).OnClick(save)
+			})
 		})
 	})
 }
@@ -150,8 +186,8 @@ func parseStringArgs(value string) ([]string, error) {
 
 func (a *App) editMCP(server *contracts.MCPServer) {
 	s := &a.capabilityUI
-	s.editorError = ""
-	s.mcpOpen, s.mcpJSONMode = true, false
+	s.setEditorError("")
+	s.mcpJSONMode = false
 	s.mcp = contracts.MCPServerInput{ID: "mcp-" + rand.Text(), Transport: "stdio", Enabled: true}
 	s.mcpArgs, s.mcpEnv, s.mcpHeaders, s.mcpJSON = "[]", "", "", ""
 	s.mcpEnvKeys, s.mcpHeaderKeys, s.mcpRemoveEnv, s.mcpRemoveHeaders = nil, nil, nil, nil
@@ -163,6 +199,7 @@ func (a *App) editMCP(server *contracts.MCPServer) {
 		}
 		s.mcpEnvKeys, s.mcpHeaderKeys = slices.Clone(server.EnvKeys), slices.Clone(server.HeaderKeys)
 	}
+	resourceEditorVisibility(&s.mcpOpen).Set(true)
 }
 
 func (a *App) mcpDraft() (contracts.MCPServerInput, error) {
@@ -265,16 +302,20 @@ func (a *App) mcpSettings() {
 
 func (a *App) mcpSettingsForm() {
 	s := &a.capabilityUI
-	title := "Add MCP server"
-	if slices.ContainsFunc(a.state.UserResources.MCPServers, func(server contracts.MCPServer) bool { return server.ID == s.mcp.ID }) {
-		title = "Edit MCP server"
+	title := func() string {
+		title := "Add MCP server"
+		if slices.ContainsFunc(a.state.UserResources.MCPServers, func(server contracts.MCPServer) bool { return server.ID == s.mcp.ID }) {
+			title = "Edit MCP server"
+		}
+		return tr(title)
 	}
-	a.resourceEditor("mcp-editor", title, &s.mcpOpen, s.editorPending != nil, 760, func() {
+	a.resourceEditor("mcp-editor", title, resourceEditorVisibility(&s.mcpOpen), func() bool { return s.editorPending != nil }, func() {
+		mode := ui.NewSignal(s.mcpJSONMode)
 		textButton(tr("Edit JSON")).OnClick(func() {
 			if !s.mcpJSONMode {
 				value, err := a.mcpDraft()
 				if err != nil {
-					s.editorError = err.Error()
+					s.setEditorError(err.Error())
 					return
 				}
 				encoded, _ := json.MarshalIndent(value, "", "  ")
@@ -282,7 +323,7 @@ func (a *App) mcpSettingsForm() {
 			} else {
 				value, err := a.mcpDraft()
 				if err != nil {
-					s.editorError = err.Error()
+					s.setEditorError(err.Error())
 					return
 				}
 				s.mcp = value
@@ -303,31 +344,36 @@ func (a *App) mcpSettingsForm() {
 				}
 				s.mcpRemoveEnv, s.mcpRemoveHeaders = value.RemoveEnvKeys, value.RemoveHeaderKeys
 			}
-			s.editorError = ""
+			s.setEditorError("")
 			s.mcpJSONMode = !s.mcpJSONMode
+			mode.Set(s.mcpJSONMode)
 		})
-		if s.mcpJSONMode {
-			designsystem.TextArea(&s.mcpJSON).Element.Key("mcp-json").Style(style.Width(style.Fill), style.Height(320)).Label(tr("MCP JSON"))
-			return
-		}
-		resourceText("mcp-name", "Server name", &s.mcp.Name)
-		a.resourceSelect("mcp-transport", "Transport", &s.mcp.Transport, []settingOption{{"stdio", "stdio"}, {"http", "HTTP"}})
-		if s.mcp.Transport == "stdio" {
-			resourceText("mcp-command", "Executable", &s.mcp.Command)
-			resourceText("mcp-args", "Arguments (JSON array)", &s.mcpArgs)
-			resourceText("mcp-env", "Environment (JSON object)", &s.mcpEnv)
-			a.credentialKeys("env", s.mcpEnvKeys, &s.mcpRemoveEnv)
-		} else {
-			resourceText("mcp-url", "Server URL", &s.mcp.URL)
-			resourceText("mcp-headers", "Headers (JSON object)", &s.mcpHeaders)
-			a.credentialKeys("header", s.mcpHeaderKeys, &s.mcpRemoveHeaders)
-		}
+		ui.Dynamic(func() {
+			if mode.Get() {
+				designsystem.TextArea(&s.mcpJSON).Element.Key("mcp-json").Style(style.Width(style.Fill), style.Height(320)).Label(tr("MCP JSON"))
+				return
+			}
+			resourceText("mcp-name", "Server name", &s.mcp.Name)
+			transport := a.resourceSelect("mcp-transport", "Transport", &s.mcp.Transport, []settingOption{{"stdio", "stdio"}, {"http", "HTTP"}})
+			ui.Dynamic(func() {
+				if transport.Get() == "stdio" {
+					resourceText("mcp-command", "Executable", &s.mcp.Command)
+					resourceText("mcp-args", "Arguments (JSON array)", &s.mcpArgs)
+					resourceText("mcp-env", "Environment (JSON object)", &s.mcpEnv)
+					a.credentialKeys("env", s.mcpEnvKeys, &s.mcpRemoveEnv)
+				} else {
+					resourceText("mcp-url", "Server URL", &s.mcp.URL)
+					resourceText("mcp-headers", "Headers (JSON object)", &s.mcpHeaders)
+					a.credentialKeys("header", s.mcpHeaderKeys, &s.mcpRemoveHeaders)
+				}
+			})
+		})
 		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(tr("Saved secrets are not displayed. Empty fields keep saved values; remove keys explicitly.")).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(a.palette.Muted))
 	}, func() {
 		value, err := a.mcpDraft()
 		if err != nil {
-			s.editorError = err.Error()
+			s.setEditorError(err.Error())
 			return
 		}
 		a.saveResourceEditor(contracts.Command{Kind: "resource.mcp.save", Resource: &contracts.ResourceInput{MCP: &value}})
@@ -380,12 +426,12 @@ func (a *App) credentialKeys(key string, keys []string, removed *[]string) {
 
 func (a *App) editCommand(command *contracts.UserCommand) {
 	s := &a.capabilityUI
-	s.editorError = ""
-	s.commandOpen = true
+	s.setEditorError("")
 	s.command = contracts.UserCommand{ID: "command-" + rand.Text(), Enabled: true}
 	if command != nil {
 		s.command = *command
 	}
+	resourceEditorVisibility(&s.commandOpen).Set(true)
 }
 
 // Editors stay open until their submitted command settles. Failed saves keep
@@ -396,16 +442,17 @@ func (a *App) capabilityCommandFinished(command contracts.Command, err error) bo
 	s := &a.capabilityUI
 	if pending := s.editorPending; pending != nil && command.Kind == pending.Kind && reflect.DeepEqual(command.Resource, pending.Resource) {
 		s.editorPending = nil
+		s.setEditorError("")
 		if err != nil {
-			s.editorError = err.Error()
+			s.setEditorError(err.Error())
 			return true
 		}
 		switch command.Kind {
 		case "resource.mcp.save":
-			s.mcpOpen = false
+			resourceEditorVisibility(&s.mcpOpen).Set(false)
 			s.mcpEnv, s.mcpHeaders, s.mcpJSON = "", "", ""
 		case "resource.command.save":
-			s.commandOpen = false
+			resourceEditorVisibility(&s.commandOpen).Set(false)
 		}
 		return false
 	}
@@ -414,10 +461,11 @@ func (a *App) capabilityCommandFinished(command contracts.Command, err error) bo
 			for _, rule := range command.Settings.Hooks {
 				if reflect.DeepEqual(rule, *pending) {
 					s.pendingHookSave = nil
+					s.setEditorError("")
 					if s.hook.ID == pending.ID {
-						s.hookOpen = err != nil
+						resourceEditorVisibility(&s.hookOpen).Set(err != nil)
 						if err != nil {
-							s.editorError = err.Error()
+							s.setEditorError(err.Error())
 							handledError = true
 						}
 					}
@@ -467,11 +515,14 @@ func (a *App) commandSettings() {
 
 func (a *App) commandSettingsForm() {
 	s := &a.capabilityUI
-	title := "Add command"
-	if slices.ContainsFunc(a.state.UserResources.Commands, func(command contracts.UserCommand) bool { return command.ID == s.command.ID }) {
-		title = "Edit command"
+	title := func() string {
+		title := "Add command"
+		if slices.ContainsFunc(a.state.UserResources.Commands, func(command contracts.UserCommand) bool { return command.ID == s.command.ID }) {
+			title = "Edit command"
+		}
+		return tr(title)
 	}
-	a.resourceEditor("command-editor", title, &s.commandOpen, s.editorPending != nil, 760, func() {
+	a.resourceEditor("command-editor", title, resourceEditorVisibility(&s.commandOpen), func() bool { return s.editorPending != nil }, func() {
 		resourceText("command-name", "Command name", &s.command.Name)
 		resourceText("command-description", "Description", &s.command.Description)
 		resourceText("command-argument-hint", "Argument hint", &s.command.ArgumentHint)
@@ -490,6 +541,6 @@ func (a *App) saveResourceEditor(command contracts.Command) {
 	}
 	frozen := command.Clone()
 	s.editorPending = &frozen
-	s.editorError = ""
+	s.setEditorError("")
 	a.dispatch(frozen)
 }
