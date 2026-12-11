@@ -67,22 +67,24 @@ type app struct {
 	newProject   *projectPicker
 	compactMode  bool
 
-	fileProjectID   string
-	fileDir         string
-	files           filesState
-	filePreview     filePreviewState
-	fileTerminal    *fileTerminal
-	fileRequestID   uint64
-	cancelFile      context.CancelFunc
-	workspace       sessionWorkspace
-	chatPanel       conversationPanelState
-	find            conversationFindState
-	search          conversationSearchState
-	actionState     chatActionState
-	replySource     replySourcePanel
-	replySourceOpen *ui.Signal[bool]
-	loopback        *loopbackPreviewPanel
-	hostFile        *hostFilePanel
+	fileProjectID     string
+	fileDir           string
+	files             filesState
+	filePreview       filePreviewState
+	fileTerminal      *fileTerminal
+	fileRequestID     uint64
+	cancelFile        context.CancelFunc
+	workspace         sessionWorkspace
+	chatPanel         conversationPanelState
+	chatPanelOpen     *ui.Signal[bool]
+	chatPanelRevision *ui.Signal[uint64]
+	find              conversationFindState
+	search            conversationSearchState
+	actionState       chatActionState
+	replySource       replySourcePanel
+	replySourceOpen   *ui.Signal[bool]
+	loopback          *loopbackPreviewPanel
+	hostFile          *hostFilePanel
 
 	host                      string
 	code                      string
@@ -114,13 +116,15 @@ type app struct {
 
 func newApp() *app {
 	return &app{
-		link:            newLink(),
-		phone:           phoneUI{panel: ui.NewSignal(panelPick), panelOpen: ui.NewSignal(false)},
-		projectQuery:    ui.NewSignal(""),
-		replySourceOpen: ui.NewSignal(false),
-		frames:          mobilegate.NewStats("screen"),
-		gate:            newGateRun(),
-		keepalive:       newKeepalive(),
+		link:              newLink(),
+		phone:             phoneUI{panel: ui.NewSignal(panelPick), panelOpen: ui.NewSignal(false)},
+		projectQuery:      ui.NewSignal(""),
+		replySourceOpen:   ui.NewSignal(false),
+		chatPanelOpen:     ui.NewSignal(false),
+		chatPanelRevision: ui.NewSignal(uint64(0)),
+		frames:            mobilegate.NewStats("screen"),
+		gate:              newGateRun(),
+		keepalive:         newKeepalive(),
 	}
 }
 
@@ -152,7 +156,7 @@ func (a *app) view() {
 // before the Back key; the window shortcut below is therefore only registered
 // for the page levels that do not have an overlay on top.
 func (a *app) systemBackAvailable() bool {
-	if a.phone.panelOpen.Get() || a.chatPanel.open || a.workspace.open || a.replySourceOpen.Get() || a.loopback != nil && a.loopback.open || a.newProject != nil && a.newProject.open || a.draftTargetSheetOpen() || a.notifications.question.open {
+	if a.phone.panelOpen.Get() || a.chatPanelOpen.Get() || a.workspace.open || a.replySourceOpen.Get() || a.loopback != nil && a.loopback.open || a.newProject != nil && a.newProject.open || a.draftTargetSheetOpen() || a.notifications.question.open {
 		return false
 	}
 	switch a.screen {

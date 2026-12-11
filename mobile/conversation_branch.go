@@ -101,7 +101,7 @@ func (a *app) submitRelatedConversation(command contracts.Command, requestID *st
 	owner.mu.Unlock()
 	if !live || client == nil || connection == nil {
 		p.notice = a.describe(fail("Not connected to a host."))
-		a.repaint()
+		a.refreshConversationPanel()
 		return
 	}
 	if *requestID == "" {
@@ -112,7 +112,7 @@ func (a *app) submitRelatedConversation(command contracts.Command, requestID *st
 		owner: owner, client: client, panelID: p.panelID, panelKind: p.kind, command: command,
 	}
 	p.branch.pending, p.notice = request, ""
-	a.repaint()
+	a.refreshConversationPanel()
 	a.deviceWork(func() {
 		ctx, cancel := context.WithTimeout(connection, 30*time.Second)
 		defer cancel()
@@ -124,7 +124,7 @@ func (a *app) submitRelatedConversation(command contracts.Command, requestID *st
 func (a *app) ownsRelatedConversationPicker(panelID uint64, kind conversationPanel) bool {
 	p := &a.chatPanel
 	activeConversation := a.screen == screenTranscript && !a.drafting && a.openSession == p.sessionID
-	return activeConversation && p.open && p.kind == kind && p.panelID == panelID && a.link == p.owner
+	return activeConversation && a.chatPanelOpen.Get() && p.kind == kind && p.panelID == panelID && a.link == p.owner
 }
 
 func (a *app) settleRelatedConversation(request *conversationBranchRequest, err error) {
@@ -133,6 +133,7 @@ func (a *app) settleRelatedConversation(request *conversationBranchRequest, err 
 		return
 	}
 	p.branch.pending = nil
+	defer a.refreshConversationPanel()
 	if !a.ownsRelatedConversationPicker(request.panelID, request.panelKind) {
 		return
 	}
@@ -140,7 +141,7 @@ func (a *app) settleRelatedConversation(request *conversationBranchRequest, err 
 		var id string
 		id, err = request.result()
 		if id != "" {
-			p.open = false
+			a.chatPanelOpen.Set(false)
 			a.open(id)
 			return
 		}
@@ -149,7 +150,6 @@ func (a *app) settleRelatedConversation(request *conversationBranchRequest, err 
 		}
 	}
 	p.notice = a.describe(err)
-	a.repaint()
 }
 
 func (r *conversationBranchRequest) execute(ctx context.Context) error {

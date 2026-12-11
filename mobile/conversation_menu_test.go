@@ -135,8 +135,8 @@ func TestConversationRenameFailureKeepsPanelAndDraft(t *testing.T) {
 	tt.Frame()
 	writeConversationActionShot(t, tt, "rename-failure-after")
 
-	if !a.chatPanel.open || a.chatPanel.title != "Draft title" {
-		t.Fatalf("rename failure closed or reset the editor: open=%v title=%q notice=%q", a.chatPanel.open, a.chatPanel.title, a.notice)
+	if !a.chatPanelOpen.Get() || a.chatPanel.title != "Draft title" {
+		t.Fatalf("rename failure closed or reset the editor: open=%v title=%q notice=%q", a.chatPanelOpen.Get(), a.chatPanel.title, a.notice)
 	}
 	if !tt.HasText("Unexpected problem") && !tt.HasText("fixture rejected") {
 		t.Fatalf("rename failure is not shown in the open panel: %v", tt.Texts())
@@ -155,8 +155,8 @@ func TestConversationArchiveFailureKeepsConfirmation(t *testing.T) {
 	tt.Frame()
 	writeConversationActionShot(t, tt, "archive-failure-after")
 
-	if !a.chatPanel.open || a.chatPanel.kind != conversationArchive {
-		t.Fatalf("archive failure closed the confirmation: open=%v kind=%d notice=%q", a.chatPanel.open, a.chatPanel.kind, a.notice)
+	if !a.chatPanelOpen.Get() || a.chatPanel.kind != conversationArchive {
+		t.Fatalf("archive failure closed the confirmation: open=%v kind=%d notice=%q", a.chatPanelOpen.Get(), a.chatPanel.kind, a.notice)
 	}
 	if !tt.HasText("Unexpected problem") && !tt.HasText("fixture rejected") {
 		t.Fatalf("archive failure is not shown in the open panel: %v", tt.Texts())
@@ -168,14 +168,14 @@ func TestConversationActionFailureDoesNotReopenAfterBack(t *testing.T) {
 	a.openConversationPanel(conversationRename)
 	a.chatPanel.title = "Draft title"
 	panelID := a.chatPanel.panelID
-	a.chatPanel.open = false
+	a.chatPanelOpen.Set(false)
 	a.chatPanel.busy = true
 	a.settleConversationAction(a.link, a.openSession, panelID, contracts.Command{
 		Kind:    "session.update",
 		Session: &contracts.SessionUpdate{ID: "s1", Title: ptr("Draft title")},
 	}, errors.New("the fixture rejected the conversation action"))
-	if a.chatPanel.open || a.notice != "" {
-		t.Fatalf("a failed action restored a dismissed panel: open=%v notice=%q", a.chatPanel.open, a.notice)
+	if a.chatPanelOpen.Get() || a.notice != "" {
+		t.Fatalf("a failed action restored a dismissed panel: open=%v notice=%q", a.chatPanelOpen.Get(), a.notice)
 	}
 }
 
@@ -188,7 +188,7 @@ func TestConversationActionIgnoresDuplicateSubmit(t *testing.T) {
 		Kind:    "session.update",
 		Session: &contracts.SessionUpdate{ID: "s1", Title: ptr("Draft title")},
 	})
-	if !a.chatPanel.open || !a.chatPanel.busy || a.chatPanel.panelID != panelID {
+	if !a.chatPanelOpen.Get() || !a.chatPanel.busy || a.chatPanel.panelID != panelID {
 		t.Fatalf("duplicate submit changed the active request: %+v", a.chatPanel)
 	}
 }
@@ -197,7 +197,7 @@ func TestConversationActionFailureCannotOverwriteANewPanel(t *testing.T) {
 	a := conversationActionApp(t)
 	a.openConversationPanel(conversationRename)
 	oldPanelID := a.chatPanel.panelID
-	a.chatPanel.open = false
+	a.chatPanelOpen.Set(false)
 	a.openConversationPanel(conversationRename)
 	a.chatPanel.title = "New draft"
 	a.chatPanel.busy = true
@@ -238,8 +238,8 @@ func TestConversationRenameSuccessClosesPanel(t *testing.T) {
 		Session: &contracts.SessionUpdate{ID: "s1", Title: ptr("New title")},
 	}
 	settleConversationSuccess(a, command)
-	if a.chatPanel.open || a.screen != screenTranscript {
-		t.Fatalf("successful rename left panel=%v screen=%d", a.chatPanel.open, a.screen)
+	if a.chatPanelOpen.Get() || a.screen != screenTranscript {
+		t.Fatalf("successful rename left panel=%v screen=%d", a.chatPanelOpen.Get(), a.screen)
 	}
 }
 
@@ -251,7 +251,7 @@ func TestConversationRenameSuccessKeepsEditsMadeDuringRequest(t *testing.T) {
 		Kind:    "session.update",
 		Session: &contracts.SessionUpdate{ID: "s1", Title: ptr("Submitted title")},
 	})
-	if !a.chatPanel.open || a.chatPanel.busy || a.chatPanel.title != "Newer draft" {
+	if !a.chatPanelOpen.Get() || a.chatPanel.busy || a.chatPanel.title != "Newer draft" {
 		t.Fatalf("successful rename discarded the newer draft: %+v", a.chatPanel)
 	}
 }
@@ -276,7 +276,7 @@ func TestConversationRestoreKeepsCurrentConversationOpen(t *testing.T) {
 		t.Fatalf("archived actions = %v", tt.Texts())
 	}
 	settleConversationSuccess(a, contracts.Command{Kind: "session.archive", ID: "s1"})
-	if a.chatPanel.open || a.screen != screenTranscript || a.openSession != "s1" {
+	if a.chatPanelOpen.Get() || a.screen != screenTranscript || a.openSession != "s1" {
 		t.Fatal("restoring changed the active conversation")
 	}
 }
@@ -293,11 +293,11 @@ func TestConversationDeleteRequiresConfirmationAndReturnsToList(t *testing.T) {
 	}
 	command := contracts.Command{Kind: "session.delete", ID: "s1"}
 	settleConversationFailure(a, command)
-	if !a.chatPanel.open || a.chatPanel.notice == "" {
+	if !a.chatPanelOpen.Get() || a.chatPanel.notice == "" {
 		t.Fatal("failed delete closed the confirmation or hid its error")
 	}
 	settleConversationSuccess(a, command)
-	if a.chatPanel.open || a.screen != screenSessions {
+	if a.chatPanelOpen.Get() || a.screen != screenSessions {
 		t.Fatal("deleted conversation remained open")
 	}
 }
@@ -306,7 +306,7 @@ func TestConversationArchiveSuccessReturnsToList(t *testing.T) {
 	a := conversationActionApp(t)
 	a.openConversationPanel(conversationArchive)
 	settleConversationSuccess(a, contracts.Command{Kind: "session.archive", ID: "s1", Enabled: true})
-	if a.chatPanel.open || a.screen != screenSessions {
-		t.Fatalf("successful archive left panel=%v screen=%d", a.chatPanel.open, a.screen)
+	if a.chatPanelOpen.Get() || a.screen != screenSessions {
+		t.Fatalf("successful archive left panel=%v screen=%d", a.chatPanelOpen.Get(), a.screen)
 	}
 }

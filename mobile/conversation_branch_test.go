@@ -53,7 +53,7 @@ func TestConversationBranchPicker(t *testing.T) {
 				t.Fatalf("the waiting picker allows duplicate submission or hides progress: %v", tt.Texts())
 			}
 			clickComposerChoice(t, tt, ui.RoleButton, a.t("Done"), false)
-			if a.chatPanel.open || a.openSession != "s1" {
+			if a.chatPanelOpen.Get() || a.openSession != "s1" {
 				t.Fatal("dismissing a pending operation left the source conversation")
 			}
 		})
@@ -115,7 +115,7 @@ func TestConversationBranchSurvivesRefusalAndReusesRequestID(t *testing.T) {
 		default:
 			t.Fatal("the host received no command")
 		}
-		if !a.chatPanel.open || a.chatPanel.branch.pending != nil || !strings.Contains(a.chatPanel.notice, "fixture refused") {
+		if !a.chatPanelOpen.Get() || a.chatPanel.branch.pending != nil || !strings.Contains(a.chatPanel.notice, "fixture refused") {
 			t.Fatalf("the failed request did not leave an error and allow retry: %+v", a.chatPanel)
 		}
 	}
@@ -168,7 +168,7 @@ func TestConversationBranchWaitsForMatchingProjection(t *testing.T) {
 
 func TestConversationBranchCompletionCannotTakeOverAnotherPanel(t *testing.T) {
 	for _, leave := range []func(*app){
-		func(a *app) { a.chatPanel.open = false },
+		func(a *app) { a.chatPanelOpen.Set(false) },
 		func(a *app) { a.openConversationPanel(conversationRename) },
 		func(a *app) { a.screen = screenSettings },
 		func(a *app) { a.link = newLink() },
@@ -197,7 +197,7 @@ func TestConversationBranchOpensAHostCreatedConversation(t *testing.T) {
 	clickComposerChoice(t, tt, ui.RoleButton, a.t("Conversation actions"), false)
 	clickComposerChoice(t, tt, ui.RoleButton, a.t("Branch chat"), false)
 	clickComposerChoice(t, tt, ui.RoleButton, a.t("Current checkout"), false)
-	if a.chatPanel.open || a.openSession == source.ID || a.chatPanel.notice != "" {
+	if a.chatPanelOpen.Get() || a.openSession == source.ID || a.chatPanel.notice != "" {
 		t.Fatalf("phone did not navigate to the new conversation: %q, %+v", a.openSession, a.chatPanel)
 	}
 	state, err := core.Snapshot(t.Context())

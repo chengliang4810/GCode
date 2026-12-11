@@ -75,7 +75,7 @@ func TestComposerMetadataUsesTheOpenConversationAndHostUsage(t *testing.T) {
 			t.Fatalf("context panel missing %q: %v", label, tt.Texts())
 		}
 	}
-	a.chatPanel.open = false
+	a.chatPanelOpen.Set(false)
 	a.link.mirror.state.ContextUsage = nil
 	tt.Frame()
 	if tt.HasText(a.t("Context usage")) {
@@ -105,10 +105,10 @@ func TestComposerModelPickerUsesTheHostSelection(t *testing.T) {
 	if !found || next.Checked || next.Disabled {
 		t.Fatalf("the picker did not offer the other configured model: %+v", next)
 	}
-	tt.ClickAt(next.Bounds.X+next.Bounds.W/2, next.Bounds.Y+next.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: next.Bounds.X + next.Bounds.W/2, Y: next.Bounds.Y + next.Bounds.H/2})
 	tt.Frame()
 	tt.Advance(time.Second)
-	if a.chatPanel.open {
+	if a.chatPanelOpen.Get() {
 		t.Fatal("tapping the configured model did not close the sheet")
 	}
 	if state.Sessions[0].ModelID != "provider/first" {

@@ -143,9 +143,10 @@ func (a *app) openComposerPicker(kind conversationPanel) {
 		return
 	}
 	a.chatPanel = conversationPanelState{
-		open: true, kind: kind, owner: a.link, panelID: a.chatPanel.panelID + 1,
+		kind: kind, owner: a.link, panelID: a.chatPanel.panelID + 1,
 	}
-	a.repaint()
+	a.refreshConversationPanel()
+	a.chatPanelOpen.Set(true)
 }
 
 func (a *app) composerPickerRows(k tokens) {
@@ -183,7 +184,7 @@ func (a *app) pickComposerModel(id string) {
 		return
 	}
 	if metadata.selectedModel.ID == id {
-		a.chatPanel.open = false
+		a.chatPanelOpen.Set(false)
 		return
 	}
 	if a.isDraftComposer() {
@@ -191,7 +192,7 @@ func (a *app) pickComposerModel(id string) {
 		draft.modelID = id
 		a.rememberComposerModel(a.deviceAddress, id)
 		draft.reasoningLevel = defaultComposerEffort(entry, "")
-		a.chatPanel.open = false
+		a.chatPanelOpen.Set(false)
 		return
 	}
 	// The host resets the previous effort and selects the new model's default.
@@ -207,13 +208,13 @@ func (a *app) pickComposerEffort(modelID, level string) {
 		return
 	}
 	if matchComposerEffort(entry.ReasoningLevels, metadata.effort) == level {
-		a.chatPanel.open = false
+		a.chatPanelOpen.Set(false)
 		return
 	}
 	if a.isDraftComposer() {
 		draft := &a.deviceNavigation().newChat
 		draft.modelID, draft.reasoningLevel = modelID, level
-		a.chatPanel.open = false
+		a.chatPanelOpen.Set(false)
 		return
 	}
 	a.sendConversationAction(contracts.Command{

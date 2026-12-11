@@ -27,7 +27,6 @@ const (
 )
 
 type conversationPanelState struct {
-	open      bool
 	kind      conversationPanel
 	owner     *link
 	sessionID string
@@ -98,88 +97,81 @@ func (a *app) openConversationPanel(kind conversationPanel) {
 	}
 	a.chatPanel = conversationPanelState{
 		branch:    conversationBranchState{pending: pending},
-		open:      true,
 		kind:      kind,
 		owner:     a.link,
 		sessionID: session.ID,
 		title:     title,
 		panelID:   a.chatPanel.panelID + 1,
 	}
-	a.repaint()
+	a.refreshConversationPanel()
+	a.chatPanelOpen.Set(true)
+}
+
+func (a *app) refreshConversationPanel() {
+	a.chatPanelRevision.Update(func(rev uint64) uint64 { return rev + 1 })
 }
 
 func (a *app) conversationSheet(k tokens) {
 	c := ui.Current()
 	p := &a.chatPanel
-	if p.owner != a.link || p.sessionID != a.openSession || a.screen != screenTranscript {
-		p.open = false
-	}
-	labels := [...]string{
-		"Conversation actions", "Add files", "Rename", "Archive conversation",
-		"Select model", "Context usage", "Reasoning effort", "Branch chat", "Delete session?",
-	}
-	title := a.t(labels[p.kind])
-	height := c.Size().Get().Height
-	safeBottom := c.SafeArea().Get().Bottom
-	showTitle := p.kind != conversationMore && p.kind != conversationAdd
-	rows := float32(2)
-	if p.kind == conversationMore {
-		rows = 8
-		if p.copyState != "" {
-			rows++
-		}
-		if session, ok := a.link.session(p.sessionID); ok && canBranchConversation(session) {
-			rows++
-		}
-	} else if p.kind == conversationDelete {
-		rows = 3
-	} else if p.kind == conversationBranchPicker && p.branch.pending != nil {
-		rows++
-	} else if p.open && p.kind == conversationModel {
-		rows = float32(min(7, max(1, len(a.link.composerModels()))))
-	} else if p.open && p.kind == conversationReasoning {
-		rows = float32(min(7, max(1, len(a.currentComposerMetadata().selectedModel.ReasoningLevels))))
-	}
-	panelHeight := rows*k.RowHeight + k.Section
-	if showTitle {
-		panelHeight += k.ChatHeaderHeight + k.GapMid
-	}
-	if p.notice != "" {
-		panelHeight += k.RowHeight
-	}
-	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep p.open in a *ui.Signal and pass it
-	ui.DialogBase(&p.open, func(backdrop, panel ui.Element) {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		backdrop.Background(s.RGBA(0, 0, 0, 0.33))
-		// TODO(mygo 1.0): .Clip is an attribute now: put s.Overflow(s.Clip) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Bottom is an attribute now: put s.Bottom(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Right is an attribute now: put s.Right(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Left is an attribute now: put s.Left(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Absolute is an attribute now: put s.Position(s.Absolute) in the element's Style, given a signal or a function of the state
-		panel.Label(title).Absolute().Left(k.GapMid).Right(k.GapMid).
-			Bottom(safeBottom + k.GapMid).Height(min(height*0.85, panelHeight)).
-			Background(k.Card).Radius(k.ComposerHeight / 2).Clip()
-		// TODO(mygo 1.0): .PaddingY(k.GapMid) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(k.GapMid, 0, k.GapMid, 0)).Children(func() {
-			if showTitle {
-				header := k
-				header.Page = k.Card
-				phoneBar(header, barOptions{Title: title, Trailing: func() {
-					// TODO(mygo 1.0): barEntry no longer takes a context: give the key to the element it makes with .Key
-					barEntry(k, barEntryOptions{Label: a.t("Done"), OnClick: func() { p.open = false }})
-				}})
+	ui.DialogBase(a.chatPanelOpen, func(backdrop, panel ui.Element) {
+		backdrop.Style(s.Background(s.RGBA(0, 0, 0, 0.33)))
+		ui.DynamicOn(a.chatPanelRevision.Get, func(_ uint64) {
+			activeConversation := a.screen == screenTranscript && p.sessionID == a.openSession
+			if p.owner != a.link || !(activeConversation || a.isDraftComposer()) {
+				a.chatPanelOpen.Set(false)
+				return
 			}
-			ui.ScrollView().Key(p.kind).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-				// TODO(mygo 1.0): .PaddingX(k.GapMid) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .Gap(k.GapSmall) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Column().Style(s.Width(s.Fill), s.Padding(0, k.GapMid, 0, k.GapMid), s.Gap(k.GapSmall)).Children(func() { a.conversationSheetContent(k) })
+			labels := [...]string{
+				"Conversation actions", "Add files", "Rename", "Archive conversation",
+				"Select model", "Context usage", "Reasoning effort", "Branch chat", "Delete session?",
+			}
+			title := a.t(labels[p.kind])
+			showTitle := p.kind != conversationMore && p.kind != conversationAdd
+			rows := float32(2)
+			if p.kind == conversationMore {
+				rows = 8
+				if p.copyState != "" {
+					rows++
+				}
+				if session, ok := a.link.session(p.sessionID); ok && canBranchConversation(session) {
+					rows++
+				}
+			} else if p.kind == conversationDelete {
+				rows = 3
+			} else if p.kind == conversationBranchPicker && p.branch.pending != nil {
+				rows++
+			} else if p.kind == conversationModel {
+				rows = float32(min(7, max(1, len(a.link.composerModels()))))
+			} else if p.kind == conversationReasoning {
+				rows = float32(min(7, max(1, len(a.currentComposerMetadata().selectedModel.ReasoningLevels))))
+			}
+			panelHeight := rows*k.RowHeight + k.Section
+			if showTitle {
+				panelHeight += k.ChatHeaderHeight + k.GapMid
+			}
+			if p.notice != "" {
+				panelHeight += k.RowHeight
+			}
+
+			panel.Label(title).Style(s.Position(s.Absolute), s.Left(k.GapMid), s.Right(k.GapMid),
+				s.Bottom(func() float32 { return c.SafeArea().Get().Bottom + k.GapMid }),
+				s.Height(func() float32 { return min(c.Size().Get().Height*0.85, panelHeight) }),
+				s.Background(k.Card), s.Radius(k.ComposerHeight/2), s.Overflow(s.Clip))
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(k.GapMid, 0, k.GapMid, 0)).Children(func() {
+				if showTitle {
+					header := k
+					header.Page = k.Card
+					phoneBar(header, barOptions{Title: title, Trailing: func() {
+						barEntry(k, barEntryOptions{Label: a.t("Done"), OnClick: func() { a.chatPanelOpen.Set(false) }})
+					}})
+				}
+				ui.ScrollView().Key(p.kind).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+					ui.Column().Style(s.Width(s.Fill), s.Padding(0, k.GapMid, 0, k.GapMid), s.Gap(k.GapSmall)).Children(func() { a.conversationSheetContent(k) })
+				})
 			})
 		})
-	}).Key("conversation-dialog")
-
+	})
 }
 
 func (a *app) conversationSheetContent(k tokens) {
@@ -198,7 +190,7 @@ func (a *app) conversationSheetContent(k tokens) {
 		// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 		cardRow(k, cardRowOptions{Glyph: icon(glyph), Label: a.t(label), Disabled: !online, OnClick: action})
 	}
-	openWorkspace := func() { p.open = false; a.openSessionWorkspace() }
+	openWorkspace := func() { a.chatPanelOpen.Set(false); a.openSessionWorkspace() }
 	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch p.kind {
 	case conversationUsage:
@@ -212,7 +204,7 @@ func (a *app) conversationSheetContent(k tokens) {
 			cardRow(k, cardRowOptions{Label: a.t("Context window"), Value: strconv.FormatUint(*usage.Window, 10)})
 		}
 	case conversationAdd:
-		row("phone-files", "smartphone", "Files on this phone", func() { p.open = false; a.pickConversationFiles() })
+		row("phone-files", "smartphone", "Files on this phone", func() { a.chatPanelOpen.Set(false); a.pickConversationFiles() })
 		row("project-files", "folder", "Browse project files", openWorkspace)
 	case conversationRename:
 		// TODO(mygo 1.0): cardField no longer takes a context: give the key to the element it makes with .Key
@@ -246,7 +238,7 @@ func (a *app) conversationSheetContent(k tokens) {
 			cardNote(k, p.notice, k.Danger)
 		}
 	default:
-		row("new", "pen", "New conversation", func() { p.open = false; a.createForProject(session.ProjectID) })
+		row("new", "pen", "New conversation", func() { a.chatPanelOpen.Set(false); a.createForProject(session.ProjectID) })
 		if canBranchConversation(session) {
 			// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 			cardRow(k, cardRowOptions{
@@ -258,7 +250,7 @@ func (a *app) conversationSheetContent(k tokens) {
 		// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 		cardRow(k, cardRowOptions{
 			Glyph: icon("magnifer"), Label: a.t("Find in conversation"), OnClick: func() {
-				p.open = false
+				a.chatPanelOpen.Set(false)
 				a.openConversationFind()
 			},
 		})
@@ -281,14 +273,14 @@ func (a *app) conversationSheetContent(k tokens) {
 				}
 				ref := contracts.PromptReference{Kind: "session", ID: session.ID, Label: title}
 				c.WriteClipboardThen(ref.Markdown(), func(err error) {
-					if !p.open || p.panelID != panelID {
+					if !a.chatPanelOpen.Get() || p.panelID != panelID {
 						return
 					}
 					p.copyState = "Copied"
 					if err != nil {
 						p.copyState = "Copy failed. Try again."
 					}
-					a.repaint()
+					a.refreshConversationPanel()
 				})
 			},
 		})
@@ -327,10 +319,11 @@ func (a *app) settleConversationAction(owner *link, sessionID string, panelID ui
 	}
 	if conversationActionKeepsPanel(command) {
 		p := &a.chatPanel
-		if !p.open || !p.busy || p.panelID != panelID {
+		if !a.chatPanelOpen.Get() || !p.busy || p.panelID != panelID {
 			return
 		}
 		p.busy = false
+		defer a.refreshConversationPanel()
 		if err != nil {
 			p.notice = a.describe(err)
 			return
@@ -338,7 +331,7 @@ func (a *app) settleConversationAction(owner *link, sessionID string, panelID ui
 		if command.Session != nil && command.Session.Title != nil && strings.TrimSpace(p.title) != *command.Session.Title {
 			return
 		}
-		p.open = false
+		a.chatPanelOpen.Set(false)
 		if command.Kind == "session.delete" || command.Kind == "session.archive" && command.Enabled {
 			a.backFromConversation()
 		}
@@ -353,13 +346,13 @@ func (a *app) sendConversationAction(command contracts.Command) {
 	p := a.chatPanel
 	keepPanel := conversationActionKeepsPanel(command)
 	if keepPanel {
-		if !p.open || p.busy {
+		if !a.chatPanelOpen.Get() || p.busy {
 			return
 		}
 		a.chatPanel.busy = true
 		a.chatPanel.notice = ""
 	} else {
-		a.chatPanel.open = false
+		a.chatPanelOpen.Set(false)
 	}
 	a.notice = ""
 	p.owner.mu.Lock()
@@ -369,14 +362,14 @@ func (a *app) sendConversationAction(command contracts.Command) {
 		if keepPanel {
 			a.chatPanel.busy = false
 			a.chatPanel.notice = a.describe(fail("Not connected to a host."))
-			a.repaint()
+			a.refreshConversationPanel()
 			return
 		}
 		a.notice = a.describe(fail("Not connected to a host."))
 		a.repaint()
 		return
 	}
-	a.repaint()
+	a.refreshConversationPanel()
 	host := a.deviceAddress
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
