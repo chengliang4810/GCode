@@ -39,11 +39,22 @@ func TestSubagentTooltipOnlyWhenTitleIsTruncated(t *testing.T) {
 					t.Fatalf("tooltip expected %v, texts %q", want, tt.Texts())
 				}
 			}
-			tt.MoveTo(ui.Point{X: 75, Y: 55})
+			hoverTitle := func() {
+				t.Helper()
+				rect, ok := tt.Find(task)
+				if !ok {
+					t.Fatal("agent title missing")
+				}
+				tt.MoveTo(ui.Point{X: 1, Y: 1})
+				tt.MoveTo(ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2})
+			}
+			hoverTitle()
 			assertTip(false)
 			tt.Resize(200, 200)
+			hoverTitle()
 			assertTip(true)
 			tt.Resize(600, 200)
+			hoverTitle()
 			assertTip(false)
 		})
 	}
