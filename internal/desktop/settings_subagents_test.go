@@ -56,6 +56,7 @@ func TestSubagentBuiltinsRemainVisibleWithoutSavedProfiles(t *testing.T) {
 	app.state.Settings.General.Language = "zh-CN"
 	app.route, app.section = "settings", "Subagents"
 	tt = ui.NewTester(app.View, 1180, 900)
+	tt.SetLocale("zh-CN")
 	for _, text := range []string{"general-purpose", "Explore", "Plan", "内置", "Inspect the evidence.", "Implement, investigate or verify an independent coding task."} {
 		if !tt.HasText(text) {
 			t.Errorf("missing built-in text %q", text)
@@ -131,8 +132,10 @@ func TestSubagentProfileModelSwitchAndInheritance(t *testing.T) {
 		if err := tt.Click("Subagent model"); err != nil {
 			t.Fatal(err)
 		}
+		tt.Frame()
 		if _, expanded := tt.Find("Subagent model " + id); !expanded {
 			click("My provider")
+			tt.Frame()
 		}
 		if err := tt.Click("Subagent model " + id); err != nil {
 			t.Fatal(err)
@@ -166,9 +169,8 @@ func TestSubagentProfileModelSwitchAndInheritance(t *testing.T) {
 	profile := snapshot.Settings.Subagents[index]
 	app.editSubagent(&profile)
 	tt.Frame()
-	if err := tt.Click("Subagent model"); err != nil {
-		t.Fatal(err)
-	}
+	click("Subagent model")
+	tt.Frame()
 	if err := tt.Click("Choose Inherit conversation model"); err != nil {
 		t.Fatal(err)
 	}

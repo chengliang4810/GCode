@@ -111,26 +111,37 @@ func (a *App) renderSettingsModelPicker(id string, width float32, picker setting
 	state := &composerControls{}
 	state.modelID = id
 	controller := &composerController{App: a, composerControls: state, picker: &picker}
-	label := id
-	found := false
-	for _, choice := range picker.choices {
-		if choice.value == id {
-			label = tr(choice.label)
-			found = true
+	selection := ui.NewSignal(id)
+	selectID := picker.selectID
+	picker.selectID = func(id string) {
+		selection.Set(id)
+		selectID(id)
+	}
+	type presentation struct {
+		label, logo       string
+		provider, missing bool
+	}
+	current := ui.NewMemo(func() presentation {
+		id := selection.Get()
+		for _, choice := range picker.choices {
+			if choice.value == id {
+				return presentation{label: a.t(choice.label)}
+			}
 		}
-	}
-	if selected := controller.selectedModel(); selected.Label != "" {
-		label = selected.Label
-		found = true
-	}
+		if selected := controller.selectedModel(); selected.Label != "" {
+			provider := controller.selectedProvider()
+			return presentation{label: selected.Label, logo: provider.Logo, provider: provider.ID != ""}
+		}
+		return presentation{label: id, missing: id != ""}
+	})
 	trigger.Children(func() {
-		if provider := controller.selectedProvider(); provider.ID != "" {
-			providerLogo(provider.Logo, 16)
-		}
-		if !found && id != "" {
+		ui.Show(func() bool { return current.Get().provider }, func() {
+			ui.DynamicOn(func() string { return current.Get().logo }, func(logo string) { providerLogo(logo, 16) })
+		})
+		ui.Show(func() bool { return current.Get().missing }, func() {
 			ui.Text(tr("Unavailable")).Style(s.NoShrink(true))
-		}
-		ui.Text(label).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+		})
+		ui.Text(func() string { return current.Get().label }).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true))
 		icon("alt-arrow-down", 13)
 	}).OnClick(func() {
 		open := !state.modelMenuOpen()
