@@ -36,8 +36,7 @@ func (s *State) syncAppearance() {
 // background, or an explicit preference, and otherwise the desktop's own
 // setting. The workspace reads the settings it is given rather than importing
 // the desktop package.
-func (s *State) reduceMotion() bool {
-	c := ui.Current()
+func (s *State) reduceMotion(systemReduced bool) bool {
 	appearance := s.snapshot.Settings.Appearance
 	if appearance.ReduceMotion {
 		return true
@@ -51,17 +50,24 @@ func (s *State) reduceMotion() bool {
 	case "full", "off":
 		return false
 	default:
-		return c.Preferences().ReduceMotion
+		return systemReduced
 	}
 }
 
 // TabStrip uses the official TabsBase focus and keyboard model inside a native
 // horizontal scroller. File chips grow to fit their title up to a width limit.
 func (s *State) TabStrip(expanded bool) {
-	ui.DynamicOn(s.tabUpdates().Get, func(uint64) { s.tabStrip(expanded) })
+	c := ui.Current()
+	type stripState struct {
+		revision uint64
+		reduced  bool
+	}
+	ui.DynamicOn(func() stripState {
+		return stripState{s.tabUpdates().Get(), s.reduceMotion(c.Preferences().ReduceMotion)}
+	}, func(state stripState) { s.tabStrip(expanded, state.reduced) })
 }
 
-func (s *State) tabStrip(expanded bool) {
+func (s *State) tabStrip(expanded, reduceMotion bool) {
 	// Consume only the request this pass can render. A synchronous menu
 	// choice below may select a new tab after the chips were already built;
 	// that request belongs to the next build pass.
@@ -70,7 +76,6 @@ func (s *State) tabStrip(expanded bool) {
 	s.revealTab = false
 	s.syncAppearance()
 	p := s.palette()
-	reduceMotion := s.reduceMotion()
 	fontSize := design.TextSize(design.TextBase)
 	s.tabTooltip.begin(len(s.tabs))
 	// shell/tabs.rs supplies one 4px top inset over the transparent titlebar;

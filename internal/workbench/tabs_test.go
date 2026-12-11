@@ -864,7 +864,7 @@ func TestTabStripMotionGuardFollowsAppearanceSettings(t *testing.T) {
 			tt := ui.NewTester(func() {
 				c := ui.Current()
 				c.SetTheme(s.palette().UI())
-				got, checked = s.reduceMotion(), true
+				ui.Watch(func() bool { return s.reduceMotion(c.Preferences().ReduceMotion) }, func(reduced, _ bool) { got, checked = reduced, true })
 				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(false) })
 			}, 360, 80)
 			tt.SetPreferences(ui.Preferences{ReduceMotion: test.system})
