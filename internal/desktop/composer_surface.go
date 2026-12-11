@@ -96,8 +96,7 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 	if layout.hasDisplayText && layout.committedText == *p.draft {
 		displayText = layout.displayText
 	}
-	// TODO(mygo 1.0): ui.ShapeRichText takes style attributes in place of a ui.Font in 1.0: s.Of(s.Font(family), s.FontSize(size), s.FontWeight(weight), s.Italic(…), s.FontFeatures(…), s.LineHeight(…))
-	textWidth, _ := ui.ShapeRichText(promptMeasureSpans(prompt, displayText), font, 0).Size()
+	textWidth := ui.ShapeRichText(promptMeasureSpans(prompt, displayText), s.Of(s.Font(font.Family), s.FontSize(font.Size)), 0).Width
 	expanded, settle := layout.update(c.Now(), textWidth, composerCompactCapacity(width, controlWidth), composerHasNewline(displayText))
 	expanded = expanded || p.hero
 	if settle > 0 {

@@ -111,7 +111,7 @@ func TestComposerPromptMultilineReferenceStaysOnOneLine(t *testing.T) {
 				}
 			}
 			for _, shape := range a.promptShapes {
-				if len(shape.layout.Lines()) != 1 {
+				if shape.lines != 1 {
 					t.Fatal("reference still shapes multiple lines")
 				}
 			}
@@ -460,7 +460,7 @@ func TestComposerPromptChipSitsOnTheProseBaseline(t *testing.T) {
 	}
 	// The chip's height is the label's ascent, so the box's bottom is the
 	// line's baseline and the labelless descent never lifts the box.
-	ascent := float32(ui.ShapeText(ref.Label, style.Of(style.Font(design.Font(a.state.Settings.Appearance.Font)), style.FontSize(design.UIFontSize), style.FontWeight(500)), 0).Lines()[0].Baseline)
+	ascent := float32(ui.ShapeText(ref.Label, style.Of(style.Font(design.Font(a.state.Settings.Appearance.Font)), style.FontSize(design.UIFontSize), style.FontWeight(500)), 0).Lines[0].Baseline)
 	if abs := box.H - ascent; abs > .5 || abs < -.5 {
 		t.Fatalf("chip box height %g is not the label ascent %g: the chip floats off the baseline", box.H, ascent)
 	}

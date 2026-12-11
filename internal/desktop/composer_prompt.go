@@ -26,9 +26,9 @@ type promptShapeKey struct {
 	font  ui.Font
 }
 
-// TODO(mygo 1.0): ui.TextLayout is gone: lay text out with ui.ShapeText(s, style, width) (p.ShapeText in a Draw) and paint it with p.Text(l, x, y, color)
 type promptShape struct {
-	layout        *ui.TextLayout
+	paint         func(*ui.Painter, float32, float32, style.Color)
+	lines         int
 	width, ascent float32
 }
 
@@ -127,31 +127,33 @@ func (a *App) stylePromptAttachment(attachment *richtext.Attachment, ref contrac
 	key := promptShapeKey{label, font}
 	shape, found := a.promptShapes[key]
 	if !found {
-		// TODO(mygo 1.0): ui.ShapeText takes style attributes in place of a ui.Font in 1.0: s.Of(s.Font(family), s.FontSize(size), s.FontWeight(weight), s.Italic(…), s.FontFeatures(…), s.LineHeight(…))
-		shape.layout = ui.ShapeText(label, font, 0)
-		shape.width, _ = shape.layout.Size()
+		layout := ui.ShapeText(label, style.Of(style.Font(font.Family), style.FontSize(font.Size), style.FontWeight(font.Weight)), 0)
+		shape.width = layout.Width
+		shape.lines = len(layout.Lines)
 		shape.ascent = font.Metrics().Ascent
-		if lines := shape.layout.Lines(); len(lines) > 0 {
-			shape.ascent = lines[0].Baseline
+		if shape.lines > 0 {
+			shape.ascent = layout.Lines[0].Baseline
+		}
+		shape.paint = func(p *ui.Painter, x, y float32, color style.Color) {
+			p.Text(layout, x, y, color)
 		}
 		if a.promptShapes == nil || len(a.promptShapes) >= 128 {
 			a.promptShapes = make(map[promptShapeKey]promptShape)
 		}
 		a.promptShapes[key] = shape
 	}
-	layout, width := shape.layout, shape.width
 	// The editor seats an attachment's box on the line's baseline: the box
 	// reaches up by its height and never below it. The box's height is the
 	// label's ascent, so the label's baseline is the line's baseline, and the
 	// chip's icon, drawn on the same baseline, sits with the text beside it.
 	ascent := shape.ascent
-	attachment.Width, attachment.Height = width+size+5, ascent
+	attachment.Width, attachment.Height = shape.width+size+5, ascent
 	attachment.Draw = func(painter *ui.Painter, bounds ui.Rect) {
 		baseline := bounds.Y + bounds.H
 		if glyph := assets.Icon(promptGlyph(ref)); glyph != nil {
 			painter.Icon(glyph, ui.Rect{X: bounds.X, Y: baseline - size*.86, W: size, H: size}, a.palette.Muted)
 		}
-		painter.TextLayout(layout, bounds.X+size+5, bounds.Y, a.palette.Muted)
+		shape.paint(painter, bounds.X+size+5, bounds.Y, a.palette.Muted)
 	}
 }
 

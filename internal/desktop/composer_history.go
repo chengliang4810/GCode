@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"gcode/internal/contracts"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
 )
@@ -59,7 +60,7 @@ func (a *App) browsePromptHistory(s *promptEditor, draft *string, key ui.Key, fo
 		// describe a different draft when keys arrive before a redraw.
 		if caret != 0 {
 			text := current.String()
-			if composerHasNewline(text) || (textWidth > 0 && len(ui.ShapeRichText(promptMeasureSpans(s, text), font, textWidth).Lines()) > 1) {
+			if composerHasNewline(text) || (textWidth > 0 && len(ui.ShapeRichText(promptMeasureSpans(s, text), style.Of(style.Font(font.Family), style.FontSize(font.Size)), textWidth).Lines) > 1) {
 				return false
 			}
 		}
