@@ -250,13 +250,10 @@ func TestAttachedPanelsStayInsideRealComposer(t *testing.T) {
 				if dark {
 					a.state.Settings.Appearance.ThemeID = "gcode-dark"
 				}
-				var surface ui.Rect
-				tt := ui.NewTester(func() {
-					a.View()
-					surface = a.composerSurface
-				}, float32(width), 600)
+				tt := ui.NewTester(a.View, float32(width), 600)
 				tt.Advance(time.Second)
 				tt.Frame()
+				surface := a.composerSurface
 				for _, panel := range []struct {
 					label string
 					inset float32
