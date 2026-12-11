@@ -291,9 +291,19 @@ func TestClippedAttachmentNameCanBeReadInFull(t *testing.T) {
 	if !ok || label.W <= 0 {
 		t.Fatal("missing attachment name")
 	}
-	tt.MoveTo(ui.Point{X: label.X + label.W/2, Y: label.Y + label.H/2})
+	nameCopies := func() int {
+		count := 0
+		for _, text := range tt.Texts() {
+			if text == name {
+				count++
+			}
+		}
+		return count
+	}
+	before := nameCopies()
+	tt.MoveTo(label.Center())
 	tt.Advance(time.Second)
-	if _, ok := tt.AccessByRole(ui.RoleTooltip, name); !ok {
+	if nameCopies() != before+1 {
 		t.Fatal("clipped attachment name has no complete-name tooltip")
 	}
 }
