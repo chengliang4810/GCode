@@ -480,6 +480,9 @@ func (s *State) selectTab(index int) {
 	t := s.tabs[index]
 	for id, b := range s.browsers {
 		if t.kind != "browser" || t.id != id {
+			if b.deviceMenu != nil {
+				b.deviceMenu.Set(false)
+			}
 			b.stopAnnotation()
 		} else {
 			b.requestBodyFocus()

@@ -31,7 +31,7 @@ func (s *State) SwitchSession(id string) {
 		s.gitHistory.cancel()
 	}
 	s.gitHistory = gitHistoryState{generation: s.gitHistory.generation + 1}
-	s.StopAnnotations()
+	s.HideBrowserControls()
 	s.cancelLink()
 	s.pendingFile, s.pendingNavigation = "", nil
 	s.cancelFileSearch()

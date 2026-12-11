@@ -1113,11 +1113,11 @@ func (a *App) OpenRoute(route string) {
 		}
 	}
 	if route == "settings" || strings.HasPrefix(route, "settings/") {
-		a.workspace.StopAnnotations()
+		a.workspace.HideBrowserControls()
 	}
 	switch route {
 	case "automations":
-		a.workspace.StopAnnotations()
+		a.workspace.HideBrowserControls()
 		a.route = "automations"
 		return
 	case "browser", "changes", "history", "files":
@@ -1805,7 +1805,7 @@ func (a *App) setPanel(which int, open bool) {
 		a.right = open
 		if !open {
 			a.setWorkspaceExpanded(false)
-			a.workspace.StopAnnotations()
+			a.workspace.HideBrowserControls()
 		}
 	case 2:
 		a.files = open

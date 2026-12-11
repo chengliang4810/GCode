@@ -218,10 +218,13 @@ func (s *State) ResetAnnotations() {
 	}
 }
 
-// StopAnnotations suspends pickers when the workspace/browser is hidden, while
-// retaining captured draft chips and their page markers.
-func (s *State) StopAnnotations() {
+// HideBrowserControls closes transient browser controls while retaining
+// captured annotation drafts and their page markers.
+func (s *State) HideBrowserControls() {
 	for _, b := range s.browsers {
+		if b.deviceMenu != nil {
+			b.deviceMenu.Set(false)
+		}
 		b.stopAnnotation()
 	}
 }

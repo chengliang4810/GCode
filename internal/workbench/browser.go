@@ -34,6 +34,7 @@ type browser struct {
 	revision     *ui.Signal[uint64]
 	focusRequest *ui.Signal[uint64]
 	device       *ui.Signal[int]
+	deviceMenu   *ui.Signal[bool]
 	view         *mygo.WebView
 	off          []func()
 	zoom         float64
@@ -411,14 +412,31 @@ func (s *State) browserView(id string) {
 				}
 				return p.Muted
 			}
-			ui.ButtonBase().Key("browser-mobile:"+id).Label(tr("Device viewport")).Tooltip(tr("Device viewport")).
-				Style(style.Width(24), style.Height(24), style.Radius(6)).PopoverMenuButton(func(menu *ui.Menu) {
+			if b.deviceMenu == nil {
+				b.deviceMenu = ui.NewSignal(false)
+			}
+			trigger := ui.ButtonBase().Key("browser-mobile:"+id).Label(tr("Device viewport")).Tooltip(tr("Device viewport")).
+				Style(style.Width(24), style.Height(24), style.Radius(6)).Children(func() {
+				ui.Icon(assets.Icon("smartphone")).Style(style.Width(14), style.Height(14), style.TextColor(deviceColor))
+			})
+			menu := trigger.MenuBase(b.deviceMenu)
+			menu.Popup(func(panel ui.Element) {
+				designsystem.SelectPopup(panel)
 				for index, device := range browserDevices {
 					label := tr(device.name)
 					if index != 0 {
 						label = fmt.Sprintf("%s (%d × %d)", label, device.width, device.height)
 					}
-					menu.Item(label).Radio(index == b.device.Peek()).OnClick(func() {
+					item := menu.Item().Role(ui.RoleMenuItemRadio).Label(label).
+						Checked(func() bool { return index == b.device.Get() })
+					designsystem.SelectItem(item).Style(style.Align(style.Center)).Children(func() {
+						ui.Box().Style(style.Width(12), style.Height(12)).Children(func() {
+							ui.Show(func() bool { return index == b.device.Get() }, func() {
+								ui.Icon(assets.Icon("check")).Style(style.Width(12), style.Height(12))
+							})
+						})
+						ui.Text(label)
+					}).OnClick(func() {
 						if index != b.device.Peek() {
 							b.stopAnnotation()
 							b.device.Set(index)
@@ -426,9 +444,6 @@ func (s *State) browserView(id string) {
 						}
 					})
 				}
-			}).Children(func() {
-				// TODO(mygo 1.0): .TextColor(deviceColor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Icon(assets.Icon("smartphone")).Style(style.Width(14), style.Height(14), style.TextColor(deviceColor))
 			})
 
 			ui.DynamicOn(func() bool { b.revision.Get(); return b.annotation != nil }, func(active bool) {
