@@ -96,22 +96,24 @@ func (a *App) personalizationSettings() {
 
 func (a *App) pluginInstructionsSettings() {
 	const kind = "instructions"
-	hasInstructions := slices.ContainsFunc(a.state.Plugins.Installed, func(plugin contracts.InstalledPlugin) bool {
-		return plugin.Enabled && slices.ContainsFunc(plugin.ManagedComponents, func(component contracts.PluginComponent) bool {
-			return component.Kind == kind
+	hasInstructions := func() bool {
+		a.transcriptUpdates().Get()
+		return slices.ContainsFunc(a.state.Plugins.Installed, func(plugin contracts.InstalledPlugin) bool {
+			return plugin.Enabled && slices.ContainsFunc(plugin.ManagedComponents, func(component contracts.PluginComponent) bool {
+				return component.Kind == kind
+			})
 		})
-	})
-	if !hasInstructions {
-		return
 	}
-	sectionTitle(tr("Plugin instructions"))
-	query := a.capabilityQuery("Global instructions")
-	search := ui.NewSignal(*query)
-	input := designsystem.TextInputSignal(search).Placeholder(tr("Search")).OnChange(func() { *query = search.Peek() })
-	input.Element.Key("resource-search-Global instructions").Style(s.Width(s.Fill)).Label(tr("Search plugin instructions"))
-	ui.Dynamic(func() {
-		if a.pluginComponentSettings(kind, strings.ToLower(strings.TrimSpace(search.Get()))) == 0 {
-			ui.Text(tr("No matching plugin instructions")).Style(s.TextColor(a.palette.Muted))
-		}
+	ui.Show(hasInstructions, func() {
+		sectionTitle(tr("Plugin instructions"))
+		query := a.capabilityQuery("Global instructions")
+		search := ui.NewSignal(*query)
+		input := designsystem.TextInputSignal(search).Placeholder(tr("Search")).OnChange(func() { *query = search.Peek() })
+		input.Element.Key("resource-search-Global instructions").Style(s.Width(s.Fill)).Label(tr("Search plugin instructions"))
+		ui.Dynamic(func() {
+			if a.pluginComponentSettings(kind, strings.ToLower(strings.TrimSpace(search.Get()))) == 0 {
+				ui.Text(tr("No matching plugin instructions")).Style(s.TextColor(a.palette.Muted))
+			}
+		})
 	})
 }

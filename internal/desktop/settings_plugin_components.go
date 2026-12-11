@@ -10,6 +10,7 @@ import (
 )
 
 func (a *App) pluginComponentSettings(kind, query string) int {
+	a.transcriptUpdates().Get()
 	var found int
 	for _, plugin := range a.state.Plugins.Installed {
 		if !plugin.Enabled {

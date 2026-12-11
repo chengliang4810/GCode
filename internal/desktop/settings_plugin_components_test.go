@@ -41,13 +41,24 @@ func TestPluginComponentsInSettingsSections(t *testing.T) {
 				t.Run(section.section, func(t *testing.T) {
 					component := &plugin.ManagedComponents[i]
 					app.section = section.section
+					app.settingsSectionSignal().Set(section.section)
 					app.state.Plugins = service.state.Clone()
+					var ctx *ui.Context
 					tt := ui.NewTester(func() {
 						c := ui.Current()
+						ctx = c
 						c.SetTheme(app.palette.UI())
 						app.settingsView()
 					}, float32(layout.width), 1100)
+					defer tt.Close()
 					tt.SetLocale(layout.language)
+					update := func() {
+						ctx.Post(func() {
+							app.state.Plugins = service.state.Clone()
+							app.publishTranscriptUpdates()
+						})
+						tt.Frame()
+					}
 					text := func(message string, args ...any) string { return i18n.In(layout.language, message, args...) }
 					for _, label := range []string{component.Name, component.Description, text("From plugin: %s", plugin.Name)} {
 						if _, ok := tt.Find(label); !ok {
@@ -67,11 +78,8 @@ func TestPluginComponentsInSettingsSections(t *testing.T) {
 					if tt.HasText(component.Name) {
 						t.Fatal("component did not follow the section search")
 					}
-					queryKey := section.section
-					if section.kind == "instructions" {
-						queryKey = "Global instructions"
-					}
-					*app.capabilityQuery(queryKey) = "source fixture"
+					tt.Key(ui.Cmd, ui.KeyA)
+					tt.Type("source fixture")
 					tt.Frame()
 					label := text("Enable %s from %s", component.Name, plugin.Name)
 					checkSwitch := func(checked bool) {
@@ -94,12 +102,10 @@ func TestPluginComponentsInSettingsSections(t *testing.T) {
 					}
 					// Simulate host snapshots carrying the saved per-component preference.
 					component.Disabled = true
-					app.state.Plugins = service.state.Clone()
-					tt.Frame()
+					update()
 					checkSwitch(false)
 					plugin.Enabled = false
-					app.state.Plugins = service.state.Clone()
-					tt.Frame()
+					update()
 					if _, ok := tt.AccessByRole(ui.RoleSwitch, label); ok || tt.HasText(component.Name) ||
 						tt.HasText(text("From plugin: %s", plugin.Name)) {
 						t.Fatal("disabled plugin component is still visible")
@@ -108,8 +114,7 @@ func TestPluginComponentsInSettingsSections(t *testing.T) {
 						t.Fatal("empty plugin instructions section is still visible")
 					}
 					plugin.Enabled = true
-					app.state.Plugins = service.state.Clone()
-					tt.Frame()
+					update()
 					checkSwitch(false)
 					if err := tt.Click(label); err != nil {
 						t.Fatal(err)
