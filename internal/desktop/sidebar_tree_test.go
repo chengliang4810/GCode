@@ -219,10 +219,10 @@ func TestSidebarNewProjectRevealWaitsForAuthoritativeSnapshot(t *testing.T) {
 	a.draft = "Keep pending project draft"
 	request := contracts.ProjectCreate{DeviceID: "local", Name: "Created after reply", Path: "/pending-project"}
 	a.newProject.submission, a.newProject.submissionID = &request, "pending-project"
-	a.projectOpen = true
+	a.projectDialogSignal().Set(true)
 	a.projectCommandFinished(contracts.Command{Kind: "project.create", ID: "pending-project", ProjectCreate: &request}, nil)
 	tt := ui.NewTester(a.View, 900, 600)
-	if a.sidebarUI.revealProject == nil || a.sidebarUI.projectsClosed || a.projectOpen {
+	if a.sidebarUI.revealProject == nil || a.sidebarUI.projectsClosed || a.projectDialogSignal().Peek() {
 		t.Fatal("command reply discarded the pending project reveal before its snapshot")
 	}
 	a.state.Projects = append(a.state.Projects, contracts.Project{

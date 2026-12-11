@@ -116,14 +116,14 @@ func TestCreatedProjectSelectsNewConversationWithoutChangingExistingSession(t *t
 			a.state.Projects = append(a.state.Projects, project)
 			stabilizeFixtureSnapshot(t, a)
 			a.newProject.submission, a.newProject.submissionID = &request, "create"
-			a.projectOpen = true
+			a.projectDialogSignal().Set(true)
 			var err error
 			if fail {
 				err = errors.New("creation failed")
 			}
 			a.projectCommandFinished(contracts.Command{Kind: "project.create", ID: "create", ProjectCreate: &request}, err)
 			if fail {
-				if a.sessionID != session.ID || a.projectID != session.ProjectID || !a.projectOpen || a.newProject.created != nil {
+				if a.sessionID != session.ID || a.projectID != session.ProjectID || !a.projectDialogSignal().Peek() || a.newProject.created != nil {
 					t.Fatal("failed creation changed the conversation target")
 				}
 				return
@@ -153,7 +153,7 @@ func TestCreatedProjectMatchesHostNormalizedPathSeparators(t *testing.T) {
 	a.state.Projects = append(a.state.Projects, project)
 	stabilizeFixtureSnapshot(t, a)
 	a.newProject.submission, a.newProject.submissionID = &request, "create"
-	a.projectOpen = true
+	a.projectDialogSignal().Set(true)
 	a.projectCommandFinished(contracts.Command{Kind: "project.create", ID: "create", ProjectCreate: &request}, nil)
 	if a.sessionID != "" || a.projectID != project.ID || a.deviceID != project.DeviceID || a.newProject.created != nil {
 		t.Fatalf("host-normalized path did not select the created project: project %q device %q created %+v", a.projectID, a.deviceID, a.newProject.created)
@@ -191,8 +191,8 @@ func TestNewProjectDeviceFolderKeyboardAndSubmit(t *testing.T) {
 		t.Fatal("folder keyboard activation failed")
 	}
 	tt.Key(ui.Cmd, ui.KeyEnter)
-	if a.projectOpen || len(a.state.Projects) != before+1 {
-		t.Fatalf("project submit: open %t, error %s, count %d", a.projectOpen, a.newProject.error, len(a.state.Projects))
+	if a.projectDialogSignal().Peek() || len(a.state.Projects) != before+1 {
+		t.Fatalf("project submit: open %t, error %s, count %d", a.projectDialogSignal().Peek(), a.newProject.error, len(a.state.Projects))
 	}
 	project := a.state.Projects[len(a.state.Projects)-1]
 	if project.DeviceID != "local" || project.Name != "internal" {
@@ -225,7 +225,7 @@ func TestNewProjectOfflineAndTypedPathRecoverWithoutInventingFolders(t *testing.
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("/missing-virtual-folder")
 	tt.Key(0, ui.KeyEnter)
-	if a.newProject.error == "" || !a.projectOpen {
+	if a.newProject.error == "" || !a.projectDialogSignal().Peek() {
 		t.Fatal("invalid typed path accepted")
 	}
 	a.projectBrowse("~/projects/fieldnotes")
@@ -236,7 +236,7 @@ func TestNewProjectOfflineAndTypedPathRecoverWithoutInventingFolders(t *testing.
 	if err := tt.Click("Add project"); err != nil {
 		t.Fatal(err)
 	}
-	if !a.projectOpen || !strings.Contains(a.newProject.error, "already added") {
+	if !a.projectDialogSignal().Peek() || !strings.Contains(a.newProject.error, "already added") {
 		t.Fatal("duplicate path did not stay in picker with error")
 	}
 }
@@ -353,8 +353,8 @@ func TestNewProjectCreatesFolderInsideTheBrowsedFolder(t *testing.T) {
 	if err := tt.Click("Add project"); err != nil {
 		t.Fatal(err)
 	}
-	if a.projectOpen || len(a.state.Projects) != before+1 {
-		t.Fatalf("project created from the new folder: open %t, error %s, count %d", a.projectOpen, a.newProject.error, len(a.state.Projects))
+	if a.projectDialogSignal().Peek() || len(a.state.Projects) != before+1 {
+		t.Fatalf("project created from the new folder: open %t, error %s, count %d", a.projectDialogSignal().Peek(), a.newProject.error, len(a.state.Projects))
 	}
 	project := a.state.Projects[len(a.state.Projects)-1]
 	if project.Path != want || project.Name != "brand-new" || project.DeviceID != "local" {
@@ -375,7 +375,7 @@ func TestNewProjectFolderCreationKeepsThePickerOnRejection(t *testing.T) {
 	a.newProject.folderName = "fieldnotes"
 	a.createProjectFolder()
 	tt.Frame()
-	if a.newProject.error == "" || !a.projectOpen || a.newProject.listing.Path != path || a.newProject.folderName != "fieldnotes" {
+	if a.newProject.error == "" || !a.projectDialogSignal().Peek() || a.newProject.listing.Path != path || a.newProject.folderName != "fieldnotes" {
 		t.Fatalf("rejected folder creation: %+v", a.newProject)
 	}
 	// The draft stays editable so the user can pick another name.
@@ -396,7 +396,7 @@ func TestSidebarNewProjectAndOfflineProject(t *testing.T) {
 	if err := tt.Click("New project"); err != nil {
 		t.Fatal(err)
 	}
-	if !a.projectOpen {
+	if !a.projectDialogSignal().Peek() {
 		t.Fatal("project section action did not open the project picker")
 	}
 }

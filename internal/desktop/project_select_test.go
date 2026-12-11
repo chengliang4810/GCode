@@ -105,7 +105,7 @@ func TestProjectSelectSearchKeyboardAndFixedActions(t *testing.T) {
 			if err := tt.Click("New project…"); err != nil {
 				t.Fatal(err)
 			}
-			if !a.projectOpen || a.projectMenuSignal().Get() {
+			if !a.projectDialogSignal().Peek() || a.projectMenuSignal().Get() {
 				t.Fatal("new-project action did not replace project selection with creation")
 			}
 		})
