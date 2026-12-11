@@ -76,7 +76,7 @@ func TestComposerProjectHoverClearKeepsDraftAndRemovesTarget(t *testing.T) {
 		t.Fatal(err)
 	}
 	if a.projectID != "" || a.branch != "" || a.footerGit.Branch != "" || a.footerGit.Scope.Valid() ||
-		a.workspace.ProjectID != "" || a.bottom.ProjectID != "" || a.projectMenu {
+		a.workspace.ProjectID != "" || a.bottom.ProjectID != "" || a.projectMenuSignal().Get() {
 		t.Fatalf("clear retained a project target or opened its picker: project=%q branch=%q footer=%+v", a.projectID, a.branch, a.footerGit)
 	}
 	if a.draft != "Keep the draft while clearing its project" || a.deviceID != device {

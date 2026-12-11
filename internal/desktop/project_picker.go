@@ -384,7 +384,8 @@ func (a *App) selectCreatedProject() {
 		// Leave existing conversations intact and target the new-chat canvas.
 		a.navigate("chat")
 		a.projectID, a.deviceID, a.branch = project.ID, project.DeviceID, project.Branch
-		a.projectMenu, a.deviceMenu, a.branchMenu = false, false, false
+		a.projectMenuSignal().Set(false)
+		a.deviceMenu, a.branchMenu = false, false
 		a.bottom.ProjectID = project.ID
 		a.syncChatWorkspace()
 		return

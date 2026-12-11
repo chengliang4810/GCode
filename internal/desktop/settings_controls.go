@@ -411,8 +411,13 @@ func controlMenuButton(label string, build func(*ui.Menu)) ui.Element {
 
 // Menu search shares the form typography and spacing without an inner border.
 func controlMenuSearch(value *string, label string) ui.Element {
+	text := ui.NewSignal(*value)
+	return controlMenuSearchSignal(text, label).OnChange(func() { *value = text.Peek() }).Element
+}
+
+func controlMenuSearchSignal(text *ui.Signal[string], label string) *ui.TextInputElement {
 	s := design.Controls()
-	var input ui.Element
+	var input *ui.TextInputElement
 	// TODO(mygo 1.0): .Height(max(s.InputHeight, design.TextSize(s.FontSize)*1.5+s.InputPaddingY*2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .Padding(s.OptionPaddingX) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .Gap(s.ButtonGap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -421,9 +426,8 @@ func controlMenuSearch(value *string, label string) ui.Element {
 		ui.Box().Style(mygostyle.Width(s.IconSize), mygostyle.Height(s.IconSize), mygostyle.TextColor(mygostyle.Palette.TextMuted)).
 			Children(func() { icon("magnifer", s.IconSize) })
 		// TODO(mygo 1.0): .FontSize(design.TextSize(s.FontSize)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		text := ui.NewSignal(*value)
-		input = ui.TextInputBase(text).OnChange(func() { *value = text.Peek() }).
-			Placeholder(label).Key("search").Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.PlaceholderColor(mygostyle.Palette.
+		input = ui.TextInputBase(text).Placeholder(label)
+		input.Key("search").Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.PlaceholderColor(mygostyle.Palette.
 			TextMuted), mygostyle.FontSize(design.TextSize(s.FontSize)), mygostyle.LineHeight(1.5)).Label(label)
 
 	})

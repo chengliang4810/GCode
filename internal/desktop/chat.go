@@ -413,7 +413,7 @@ func (a *App) projectPicker() {
 	// TODO(mygo 1.0): controlComposerTargetGroup no longer takes a context: give the key to the element it makes with .Key
 	group := controlComposerTargetGroup()
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	clearable := !a.projectMenu && a.sessionID == "" && !a.pendingNew && a.projectID != "" && (group.Hovered() || group.FocusWithin())
+	clearable := !a.projectMenuSignal().Get() && a.sessionID == "" && !a.pendingNew && a.projectID != "" && (group.Hovered() || group.FocusWithin())
 	group.Children(func() {
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if clearable {

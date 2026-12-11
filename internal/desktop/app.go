@@ -211,25 +211,26 @@ type App struct {
 	// starts it at the send key, before the host mints the session; the
 	// handoff remembers the route being left so the pill morphs its height and
 	// chrome instead of switching both in one frame.
-	composerDock                                               composerDockState
-	composerFrame                                              composerDockFrame
-	composerHandoff                                            composerHandoff
-	composerPillBox                                            ui.Rect
-	composerPillHeight                                         float32
-	composerExpanded                                           bool
-	launchingNewSession                                        bool
-	chooseTableExportPath                                      func() (string, error)
-	nestedMarkdownTable                                        bool
-	transcriptTableLayout                                      transcriptRowLayout
-	projectMenu, deviceMenu, branchMenu, viewMenu, paletteOpen bool
-	projectSelect                                              projectSelectState
-	renameOpen, projectOpen, attachmentOpen, imageOpen         bool
-	renameID, renameText, imageRef                             string
-	branch, checkout                                           string
-	toastKind                                                  toastKind
-	toastUntil                                                 time.Time
-	palette                                                    design.Tokens
-	openURL                                                    func(string)
+	composerDock                                       composerDockState
+	composerFrame                                      composerDockFrame
+	composerHandoff                                    composerHandoff
+	composerPillBox                                    ui.Rect
+	composerPillHeight                                 float32
+	composerExpanded                                   bool
+	launchingNewSession                                bool
+	chooseTableExportPath                              func() (string, error)
+	nestedMarkdownTable                                bool
+	transcriptTableLayout                              transcriptRowLayout
+	projectMenu                                        *ui.Signal[bool]
+	deviceMenu, branchMenu, viewMenu, paletteOpen      bool
+	projectSelect                                      projectSelectState
+	renameOpen, projectOpen, attachmentOpen, imageOpen bool
+	renameID, renameText, imageRef                     string
+	branch, checkout                                   string
+	toastKind                                          toastKind
+	toastUntil                                         time.Time
+	palette                                            design.Tokens
+	openURL                                            func(string)
 }
 
 type Options struct {
@@ -1096,7 +1097,8 @@ func (a *App) setSelectedSession(id string, preserveWorkspace bool) {
 	a.setModelMenu(false)
 	a.setEffortMenu(false)
 	a.modelProvider, a.modelQuery = "", ""
-	a.projectMenu, a.deviceMenu, a.branchMenu = false, false, false
+	a.projectMenuSignal().Set(false)
+	a.deviceMenu, a.branchMenu = false, false
 	for _, s := range a.state.Sessions {
 		if s.ID == id {
 			a.revealSidebarSession(s)

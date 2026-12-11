@@ -64,7 +64,7 @@ func TestProjectSelectSearchKeyboardAndFixedActions(t *testing.T) {
 				t.Fatal("nonmatching project remained after search")
 			}
 			tt.Key(0, ui.KeyEnter)
-			if a.projectMenu || a.projectID != "16" || a.workspace.ProjectID != "16" || a.draft != "Keep this draft" {
+			if a.projectMenuSignal().Get() || a.projectID != "16" || a.workspace.ProjectID != "16" || a.draft != "Keep this draft" {
 				t.Fatal("keyboard selection did not preserve the draft and update the target")
 			}
 			if err := tt.Click("Select project: 中文项目"); err != nil {
@@ -78,11 +78,11 @@ func TestProjectSelectSearchKeyboardAndFixedActions(t *testing.T) {
 				t.Fatal("empty search state missing")
 			}
 			tt.Key(0, ui.KeyEnter)
-			if a.projectID != "16" || !a.projectMenu {
+			if a.projectID != "16" || !a.projectMenuSignal().Get() {
 				t.Fatal("empty search selected another project")
 			}
 			tt.Key(0, ui.KeyEscape)
-			if a.projectSelect.query != "" || !a.projectMenu || a.draft != "Keep this draft" {
+			if a.projectSelect.query != "" || !a.projectMenuSignal().Get() || a.draft != "Keep this draft" {
 				t.Fatal("Escape did not clear project search while preserving the menu and draft")
 			}
 			if _, ok := tt.Find("Project 00"); !ok {
@@ -105,7 +105,7 @@ func TestProjectSelectSearchKeyboardAndFixedActions(t *testing.T) {
 			if err := tt.Click("New project…"); err != nil {
 				t.Fatal(err)
 			}
-			if !a.projectOpen || a.projectMenu {
+			if !a.projectOpen || a.projectMenuSignal().Get() {
 				t.Fatal("new-project action did not replace project selection with creation")
 			}
 		})
@@ -182,7 +182,7 @@ func TestProjectSelectPlacementAndHoverStates(t *testing.T) {
 				t.Fatal("open popup retained the hover clear shortcut")
 			}
 			tt.Key(0, ui.KeyEscape)
-			if a.projectMenu {
+			if a.projectMenuSignal().Get() {
 				t.Fatal("Escape did not close the project popup")
 			}
 			if action, ok := tt.Find("Don't work in a project"); !ok || action.W > 30 {

@@ -137,7 +137,8 @@ func (a *App) newProjectConversation(projectID string) {
 		// Apply this explicit destination after that navigation has finished.
 		a.newConversation()
 		a.projectID, a.deviceID, a.branch = project.ID, project.DeviceID, project.Branch
-		a.projectMenu, a.deviceMenu, a.branchMenu = false, false, false
+		a.projectMenuSignal().Set(false)
+		a.deviceMenu, a.branchMenu = false, false
 		a.bottom.ProjectID = project.ID
 		a.syncChatWorkspace()
 		a.restoreModelSelection()
@@ -153,7 +154,8 @@ func (a *App) clearComposerProject() {
 	}
 	project, _ := a.footerGitProject()
 	a.projectID, a.branch = "", ""
-	a.projectMenu, a.branchMenu = false, false
+	a.projectMenuSignal().Set(false)
+	a.branchMenu = false
 	// A synthetic Cloud destination requires a project repository. Keep its
 	// underlying host when removing that repository from the blank canvas.
 	if footerCloudDevice(a.deviceID) {
