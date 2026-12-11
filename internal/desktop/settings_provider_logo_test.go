@@ -68,7 +68,7 @@ func TestProviderLogoSelectFetchAndFailurePreserveConfiguration(t *testing.T) {
 	if err := tt.Click("Fetch from website"); err != nil {
 		t.Fatal(err)
 	}
-	if app.modelsUI.logoError == "" || !app.modelsUI.logoOpen {
+	if app.modelsUI.logoError == "" || !app.modelsUI.logoOpen || !tt.HasText(app.modelsUI.logoError) {
 		t.Fatal("website failure did not remain actionable in the dialog")
 	}
 	snapshot, _ = core.Snapshot(context.Background())

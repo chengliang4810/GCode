@@ -174,6 +174,7 @@ func (a *App) selectSettingsSection(section string) {
 	a.runtimeUI.subagentVisibility().Set(false)
 	a.runtimeUI.key, a.runtimeUI.provider.ID, a.runtimeUI.subagent.ID = "", "", ""
 	a.dismissModelFetch()
+	a.dismissProviderLogo()
 	a.modelsUI.metadataVisibility().Set(false)
 	a.cancelModelMetadataLookup()
 	a.modelsUI.pendingKey, a.modelsUI.pendingCommand = "", ""

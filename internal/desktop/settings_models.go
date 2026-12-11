@@ -51,7 +51,8 @@ type modelSettingsState struct {
 	fetchRequest                          uint64
 	fetchCancel                           context.CancelFunc
 	logoOpen, logoLoading                 bool
-	logoProvider, logoError               string
+	logoVisible                           *ui.Signal[bool]
+	logoError                             string
 	logoRequest                           uint64
 	logoCancel                            context.CancelFunc
 }
