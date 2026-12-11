@@ -396,6 +396,14 @@ func (a *App) settingsDataRow(title, description string, control func(), leading
 }
 
 func (a *App) settingsRowWithText(key, title, description string, control func(), leading ...func()) ui.Element {
+	var readDescription func() string
+	if description != "" {
+		readDescription = func() string { return description }
+	}
+	return a.settingsRowWithDescription(key, title, readDescription, control, leading...)
+}
+
+func (a *App) settingsRowWithDescription(key, title string, description func() string, control func(), leading ...func()) ui.Element {
 	row := ui.Row().Key("setting-row-"+key).Style(style.Width(style.Fill), style.MinHeight(60), style.Align(style.Center), style.Gap(16), style.Padding(12, 16))
 	row.Children(func() {
 		for _, draw := range leading {
@@ -403,7 +411,7 @@ func (a *App) settingsRowWithText(key, title, description string, control func()
 		}
 		ui.Column().Style(style.Grow(1), style.Gap(3)).Children(func() {
 			ui.Text(title).Style(style.FontSize(design.TextSize(design.TextBase)), style.FontWeight(500), style.LineHeight(1.5))
-			if description != "" {
+			if description != nil {
 				ui.Text(description).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(style.Palette.TextMuted))
 			}
 		})
@@ -728,21 +736,34 @@ func (a *App) appearanceSettings() {
 			{"theme", "Theme default"}, {"gcode", "GCode"}, {"orange", "Orange"}, {"amber", "Amber"},
 			{"green", "Green"}, {"cyan", "Cyan"}, {"blue", "Blue"}, {"pink", "Pink"},
 		}
-		current := choices[0]
+		current := choices[0].value
 		for _, choice := range choices {
 			if choice.value == p.Accent {
-				current = choice
+				current = choice.value
 				break
 			}
 		}
-		a.settingsRow("Accent color", current.label, func() {
+		accent := ui.NewSignal(current)
+		label := func() string {
+			for _, choice := range choices {
+				if choice.value == accent.Get() {
+					return a.t(choice.label)
+				}
+			}
+			return a.t(choices[0].label)
+		}
+		a.settingsRowWithDescription("Accent color", tr("Accent color"), label, func() {
 			ui.RadioGroup(func() {
 				for _, choice := range choices {
-					selected := choice.value == current.value
+					selected := func() bool { return choice.value == accent.Get() }
 					tokens := design.ApplyAccent(a.palette, choice.value)
 					// TODO(mygo 1.0): controlAccentSwatch no longer takes a context: give the key to the element it makes with .Key
 					controlAccentSwatch(tr(choice.label), tokens, selected, choice.value == "theme").
-						Role(ui.RoleRadio).Checked(selected).OnClick(func() { p.Accent = choice.value; a.saveSettings() })
+						Role(ui.RoleRadio).Checked(selected).OnClick(func() {
+						p.Accent = choice.value
+						accent.Set(choice.value)
+						a.saveSettings()
+					})
 				}
 			}).Key("accent-colors").
 				Style(style.Direction(style.Horizontal), style.Gap(8)).Label(tr("Accent color"))

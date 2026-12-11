@@ -970,8 +970,9 @@ func (a *App) controlIndicatorPreview(name string) ui.Element {
 	return a.activityIndicator(name, "", a.palette.Muted).AccessHidden(true)
 }
 
-func controlAccentSwatch(label string, palette design.Tokens, selected, gradient bool) ui.Element {
-	b := controlColorSwatch(label, palette.Accent, selected)
+func controlAccentSwatch(label string, palette design.Tokens, selected func() bool, gradient bool) ui.Element {
+	b := controlColorSwatch(label, palette.Accent, false).
+		Style(mygostyle.When(selected, mygostyle.BorderWidth(2), mygostyle.BorderColor(mygostyle.Palette.Text)))
 	if gradient {
 		b.Draw(func(p *ui.Painter, r ui.Rect) {
 			p.FillGradient(r, ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{
