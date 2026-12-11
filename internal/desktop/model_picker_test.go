@@ -489,6 +489,8 @@ func TestModelCatalogLoadingErrorRetryAndNoAgents(t *testing.T) {
 	if !tt.HasText(a.state.ModelCatalog.Error) {
 		t.Fatal("catalog error missing")
 	}
+	// The replacement panel is mounted before its first layout.
+	tt.Frame()
 	if err := tt.Click("Retry"); err != nil {
 		t.Fatal(err)
 	}
