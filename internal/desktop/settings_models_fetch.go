@@ -23,6 +23,24 @@ type fetchedModelRow struct {
 	Draft               runtimeModelDraft
 }
 
+func (s *modelSettingsState) fetchVisibility() *ui.Signal[bool] {
+	if s.fetchVisible == nil {
+		s.fetchVisible = ui.NewSignal(false)
+		s.fetchRevision = ui.NewSignal(uint64(0))
+		s.fetchSelection = ui.NewSignal(uint64(0))
+	}
+	return s.fetchVisible
+}
+
+func (s *modelSettingsState) refreshFetch() {
+	s.fetchVisibility()
+	s.fetchRevision.Set(s.fetchRevision.Peek() + 1)
+}
+
+func (s *modelSettingsState) refreshFetchSelection() {
+	s.fetchSelection.Set(s.fetchSelection.Peek() + 1)
+}
+
 // Open before dispatch so network latency and failures are visible in the dialog.
 func (a *App) fetchProviderModels(providerID string) {
 	if a.modelSettingsBusy() {
@@ -35,14 +53,16 @@ func (a *App) fetchProviderModels(providerID string) {
 			state.fetchSeen = config.ModelFetch.ProviderID + config.ModelFetch.StartedAt.String()
 		}
 	}
-	state.fetchDialogOpen, state.fetchLoading = true, true
+	state.fetchLoading = true
+	state.fetchVisibility().Set(true)
+	state.refreshFetch()
 	a.dispatch(contracts.Command{Kind: "provider.models.fetch", ID: providerID})
 }
 
 // Only consume a new terminal result for an explicitly opened dialog.
 func (a *App) syncModelFetchDialog() {
 	state := &a.modelsUI
-	if !state.fetchDialogOpen || a.section != "Model settings" {
+	if !state.fetchVisibility().Peek() || a.section != "Model settings" {
 		return
 	}
 	for _, config := range a.state.CustomProviders {
@@ -54,6 +74,7 @@ func (a *App) syncModelFetchDialog() {
 		if state.fetchSeen == signature {
 			return
 		}
+		defer state.refreshFetch()
 		state.fetchSeen = signature
 		state.fetchLoading = false
 		state.fetchError = ""
@@ -84,8 +105,10 @@ func (a *App) dismissModelFetch() {
 		state.fetchCancel = nil
 	}
 	state.fetchRequest++
-	state.fetchDialogOpen, state.fetchLoading, state.fetchMetadataLoading = false, false, false
+	state.fetchVisibility().Set(false)
+	state.fetchLoading, state.fetchMetadataLoading = false, false
 	state.fetchRows, state.fetchError, state.fetchValidation = nil, "", ""
+	state.refreshFetch()
 }
 
 // Reuse the host's catalog service. One cancellable worker keeps large lists
@@ -131,10 +154,11 @@ func (a *App) lookupFetchedModelMetadata(provider model.Provider) {
 		workers.Wait()
 		return func() {
 			current := &a.modelsUI
-			if !current.fetchDialogOpen || current.fetchRequest != request {
+			if !current.fetchVisibility().Peek() || current.fetchRequest != request {
 				return
 			}
 			current.fetchMetadataLoading, current.fetchCancel = false, nil
+			defer current.refreshFetch()
 			for i, result := range results {
 				row := &current.fetchRows[i]
 				if row.Configured {
@@ -161,61 +185,65 @@ func (a *App) lookupFetchedModelMetadata(provider model.Provider) {
 
 func (a *App) modelFetchDialog() {
 	state := &a.modelsUI
-	if !state.fetchDialogOpen {
-		if state.fetchCancel != nil || state.fetchLoading || state.fetchRows != nil {
+	visible := state.fetchVisibility()
+	ui.Watch(visible.Get, func(open, _ bool) {
+		if !open && (state.fetchCancel != nil || state.fetchLoading || state.fetchRows != nil) {
 			a.dismissModelFetch()
 		}
-		return
-	}
-	a.settingsDialogWithFooter("model-fetch-dialog", "Fetched models", &state.fetchDialogOpen, 1080, func() {
-		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		switch {
-		case state.fetchLoading:
-			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(tr("Fetching models…")).Key("fetch-models-loading").Style(style.Width(style.Fill), style.TextColor(a.palette.Muted))
-		case state.fetchError != "":
-			// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(tr(state.fetchError)).Key("fetch-models-error").Style(style.Width(style.Fill), style.TextColor(a.palette.Readable(a.palette.Danger)))
-		case len(state.fetchRows) == 0:
-			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(tr("The provider returned no models.")).Style(style.Width(style.Fill), style.TextColor(a.palette.Muted))
-		default:
-			a.modelFetchSelection()
-			if state.fetchMetadataLoading {
+	})
+	a.drawSettingsDialogSignal("model-fetch-dialog", "Fetched models", visible, 1080, false, "", func() {
+		ui.Dynamic(func() {
+			state.fetchRevision.Get()
+			// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			switch {
+			case state.fetchLoading:
 				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(tr("Loading model details…")).Key("fetch-metadata-loading").Style(style.Width(style.Fill), style.TextColor(a.palette.Muted))
+				ui.Text(tr("Fetching models…")).Key("fetch-models-loading").Style(style.Width(style.Fill), style.TextColor(a.palette.Muted))
+			case state.fetchError != "":
+				// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr(state.fetchError)).Key("fetch-models-error").Style(style.Width(style.Fill), style.TextColor(a.palette.Readable(a.palette.Danger)))
+			case len(state.fetchRows) == 0:
+				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("The provider returned no models.")).Style(style.Width(style.Fill), style.TextColor(a.palette.Muted))
+			default:
+				a.modelFetchSelection()
+				if state.fetchMetadataLoading {
+					// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(tr("Loading model details…")).Key("fetch-metadata-loading").Style(style.Width(style.Fill), style.TextColor(a.palette.Muted))
+				}
+				for i := range state.fetchRows {
+					// TODO(mygo 1.0): modelFetchRow no longer takes a context: give the key to the element it makes with .Key
+					a.modelFetchRow(&state.fetchRows[i])
+				}
 			}
-			for i := range state.fetchRows {
-				// TODO(mygo 1.0): modelFetchRow no longer takes a context: give the key to the element it makes with .Key
-				a.modelFetchRow(&state.fetchRows[i])
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if state.fetchValidation != "" {
+				// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(state.fetchValidation).Style(style.Width(style.Fill), style.TextColor(a.palette.Readable(a.palette.Danger)))
 			}
-		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if state.fetchValidation != "" {
-			// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(state.fetchValidation).Style(style.Width(style.Fill), style.TextColor(a.palette.Readable(a.palette.Danger)))
-		}
+		})
 	}, func() {
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
-			selected := a.selectedFetchedModelCount()
-			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Textf(tr("%d selected"), selected).Style(style.Grow(1), style.TextColor(a.palette.Muted))
-			if state.fetchError != "" {
-				// TODO(mygo 1.0): secondaryButton no longer takes a context: give the key to the element it makes with .Key
-				secondaryButton(tr("Retry")).OnClick(func() { a.fetchProviderModels(state.inlineID) })
+			selected := func() int {
+				state.fetchRevision.Get()
+				state.fetchSelection.Get()
+				return a.selectedFetchedModelCount()
 			}
+			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(func() string { return fmt.Sprintf(tr("%d selected"), selected()) }).Style(style.Grow(1), style.TextColor(a.palette.Muted))
+			ui.Show(func() bool { state.fetchRevision.Get(); return state.fetchError != "" }, func() {
+				secondaryButton(tr("Retry")).OnClick(func() { a.fetchProviderModels(state.inlineID) })
+			})
 			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
 			textButton(tr("Cancel")).OnClick(a.dismissModelFetch)
 			// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
 			primaryButton(tr("Save")).Label(tr("Save models")).
-				Disabled(selected == 0 || state.fetchLoading || state.fetchMetadataLoading || state.fetchError != "" || a.modelSettingsBusy()).
+				Disabled(func() bool {
+					return selected() == 0 || state.fetchLoading || state.fetchMetadataLoading || state.fetchError != "" || a.modelSettingsBusy()
+				}).
 				OnClick(a.confirmFetchModels)
 		})
 	})
-	// Escape, backdrop and the shared close button also cancel pending metadata.
-	if !state.fetchDialogOpen {
-		a.dismissModelFetch()
-	}
 }
 
 func (a *App) selectedFetchedModelCount() int {
@@ -229,35 +257,35 @@ func (a *App) selectedFetchedModelCount() int {
 }
 
 func (a *App) modelFetchSelection() {
-	c := ui.Current()
 	state := &a.modelsUI
-	all := len(state.fetchRows) > 0
-	for _, row := range state.fetchRows {
-		all = all && row.Checked
+	allChecked := func() bool {
+		return len(state.fetchRows) > 0 && a.selectedFetchedModelCount() == len(state.fetchRows)
 	}
-	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-	designsystem.Checkbox(c.Key("fetched-select-all"), &all, tr("Select all models")).OnClick(func() {
+	all := ui.NewSignal(allChecked())
+	ui.Watch(state.fetchSelection.Get, func(_, _ uint64) { all.Set(allChecked()) })
+	designsystem.CheckboxSignal(all, tr("Select all models")).Key("fetched-select-all").OnChange(func() {
 		for i := range state.fetchRows {
-			state.fetchRows[i].Checked = all
+			state.fetchRows[i].Checked = all.Peek()
 		}
+		state.refreshFetchSelection()
 	})
 }
 
 func (a *App) modelFetchRow(row *fetchedModelRow) {
-	c := ui.Current()
-	disabled := a.modelsUI.fetchMetadataLoading || a.modelSettingsBusy()
-	// TODO(mygo 1.0): .BorderColor(a.palette.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(12), style.Padding(8, 0), style.BorderColor(a.palette.Border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		designsystem.Checkbox(c.Key("fetched-model-"+row.ID), &row.Checked, "").Label(row.ID).Shrink(0)
+	state := &a.modelsUI
+	disabled := state.fetchMetadataLoading || a.modelSettingsBusy()
+	ui.Row().Key("fetched-row:"+row.ID).Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(12), style.Padding(8, 0), style.BorderColor(a.palette.Border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+		checked := ui.NewSignal(row.Checked)
+		ui.Watch(state.fetchSelection.Get, func(_, _ uint64) { checked.Set(row.Checked) })
+		designsystem.CheckboxSignal(checked, "").Key("fetched-model-" + row.ID).Label(row.ID).Style(style.NoShrink(true)).
+			OnChange(func() { row.Checked = checked.Peek(); state.refreshFetchSelection() })
 		ui.Text(row.ID).Style(style.Grow(1), style.MinWidth(0), style.SingleLine(true))
-		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(tr("Context")).Style(style.NoShrink(true), style.TextColor(a.palette.Muted), style.FontSize(design.TextSize(design.TextBase)))
-		designsystem.TextInput(c.Key("fetched-context-"+row.ID), &row.Draft.context).Width(136).Shrink(0).
+		designsystem.TextInput(&row.Draft.context).Element.Key("fetched-context-"+row.ID).Style(style.Width(136), style.NoShrink(true)).
 			Label(fmt.Sprintf(tr("Context window for %s"), row.ID)).Disabled(disabled)
 		image := slices.Contains(row.Draft.model.InputTypes, "image")
-		designsystem.CheckboxOption(c.Key("fetched-input-"+row.ID+":image"), &image, tr("Image")).Shrink(0).
-			Label(fmt.Sprintf(tr("%s input for %s"), tr("Image"), row.ID)).Disabled(disabled).OnClick(func() {
+		designsystem.CheckboxOption(&image, tr("Image")).Key("fetched-input-" + row.ID + ":image").Style(style.NoShrink(true)).
+			Label(fmt.Sprintf(tr("%s input for %s"), tr("Image"), row.ID)).Disabled(disabled).OnChange(func() {
 			row.Draft.model.InputTypes = modelMetadataSelection(row.Draft.model.InputTypes, "image", image, []string{"text", "image", "audio", "video", "pdf"})
 		})
 	})
@@ -265,6 +293,7 @@ func (a *App) modelFetchRow(row *fetchedModelRow) {
 
 func (a *App) confirmFetchModels() {
 	state := &a.modelsUI
+	defer state.refreshFetch()
 	if state.fetchLoading || state.fetchMetadataLoading || state.fetchError != "" || a.modelSettingsBusy() {
 		return
 	}

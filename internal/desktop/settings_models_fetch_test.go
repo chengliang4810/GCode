@@ -58,7 +58,7 @@ func TestProviderModelFetchDialogAddsSelectedModels(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !app.modelsUI.fetchDialogOpen || !tt.HasText("Fetching models…") {
+	if !app.modelsUI.fetchVisibility().Peek() || !tt.HasText("Fetching models…") {
 		t.Fatal("fetch dialog must open before executing the request")
 	}
 	command := <-app.jobs
@@ -83,7 +83,7 @@ func TestProviderModelFetchDialogAddsSelectedModels(t *testing.T) {
 	app.win = nil // Synchronous catalog lookup in the component harness.
 	app.apply(snapshot)
 	app.win = &mygo.Window{}
-	if !app.modelsUI.fetchDialogOpen {
+	if !app.modelsUI.fetchVisibility().Peek() {
 		t.Fatal("a ready fetch did not open the selection dialog")
 	}
 	tt.Frame()
@@ -100,7 +100,7 @@ func TestProviderModelFetchDialogAddsSelectedModels(t *testing.T) {
 	if err := tt.Click("Save models"); err != nil {
 		t.Fatal(err)
 	}
-	if app.modelsUI.fetchDialogOpen {
+	if app.modelsUI.fetchVisibility().Peek() {
 		t.Fatal("confirming kept the selection dialog open")
 	}
 	save := <-app.jobs
@@ -120,7 +120,7 @@ func TestProviderModelFetchDialogAddsSelectedModels(t *testing.T) {
 	if !snapshot.CustomProviders[0].HasAPIKey {
 		t.Fatal("adding fetched models dropped the saved provider key")
 	}
-	if app.modelsUI.fetchDialogOpen {
+	if app.modelsUI.fetchVisibility().Peek() {
 		t.Fatal("a consumed fetch result reopened its dialog")
 	}
 }
@@ -155,7 +155,7 @@ func TestProviderModelFetchMetadataSelectionAndManualOverrides(t *testing.T) {
 	}}
 	app.state.CustomProviders[0].ModelFetch = &contracts.ModelFetch{ProviderID: provider.ID, State: "ready",
 		Models: []string{"known", "unknown", "existing"}, StartedAt: time.Now()}
-	app.modelsUI.fetchDialogOpen = true
+	app.modelsUI.fetchVisibility().Set(true)
 	app.syncModelFetchDialog()
 	slices.Sort(queries)
 	if !slices.Equal(queries, []string{"known", "unknown"}) {
@@ -213,7 +213,7 @@ func TestProviderModelFetchMetadataSelectionAndManualOverrides(t *testing.T) {
 	app.modelsUI.fetchRows[0].Draft.context = "-1"
 	app.confirmFetchModels()
 	tt.Frame()
-	if !app.modelsUI.fetchDialogOpen || !tt.HasText("Context") {
+	if !app.modelsUI.fetchVisibility().Peek() || !tt.HasText("Context") {
 		t.Fatal("invalid token count hid the editable list")
 	}
 	app.modelsUI.fetchRows[0].Draft.context = "123456"
@@ -241,7 +241,7 @@ func TestProviderModelFetchEditsExistingModelsWithoutReplacingHiddenFields(t *te
 	app.modelsUI.inlineID = provider.ID
 	app.state.CustomProviders[0].ModelFetch = &contracts.ModelFetch{ProviderID: provider.ID, State: "ready",
 		Models: []string{"editable", "unchecked"}, StartedAt: time.Now()}
-	app.modelsUI.fetchDialogOpen = true
+	app.modelsUI.fetchVisibility().Set(true)
 	app.syncModelFetchDialog()
 	tt := ui.NewTester(func() {
 		c := ui.Current()
@@ -278,7 +278,8 @@ func TestProviderModelFetchDismissAndError(t *testing.T) {
 	app, _ := runtimeSettingsTestApp(t)
 	app.route, app.section = "settings", "Model settings"
 	app.modelsUI.inlineID = "fetcher"
-	app.modelsUI.fetchDialogOpen, app.modelsUI.fetchLoading = true, true
+	app.modelsUI.fetchVisibility().Set(true)
+	app.modelsUI.fetchLoading = true
 	app.modelSettingsCommandFinished(contracts.Command{Kind: "provider.models.fetch", ID: "fetcher"}, fmt.Errorf("fixture request failed"))
 	tt := ui.NewTester(func() {
 		c := ui.Current()
@@ -298,13 +299,13 @@ func TestProviderModelFetchDismissAndError(t *testing.T) {
 		t.Fatal("retry did not restart the request inside the dialog")
 	}
 	tt.Key(0, ui.KeyEscape)
-	if app.modelsUI.fetchDialogOpen {
+	if app.modelsUI.fetchVisibility().Peek() {
 		t.Fatal("Escape did not dismiss the fetch dialog")
 	}
 	app.state.CustomProviders = []contracts.ProviderConfiguration{{Provider: model.Provider{ID: "fetcher"},
 		ModelFetch: &contracts.ModelFetch{ProviderID: "fetcher", State: "ready", Models: []string{"late"}, StartedAt: time.Now()}}}
 	app.syncModelFetchDialog()
-	if app.modelsUI.fetchDialogOpen || len(app.modelsUI.fetchRows) != 0 {
+	if app.modelsUI.fetchVisibility().Peek() || len(app.modelsUI.fetchRows) != 0 {
 		t.Fatal("late model list reopened a dismissed dialog")
 	}
 }
@@ -316,7 +317,7 @@ func TestProviderModelFetchEmptyAndCanceledMetadata(t *testing.T) {
 	config := contracts.ProviderConfiguration{Provider: model.Provider{ID: "fetcher"},
 		ModelFetch: &contracts.ModelFetch{ProviderID: "fetcher", State: "ready", Error: "The provider returned no models.", StartedAt: time.Now()}}
 	app.state.CustomProviders = []contracts.ProviderConfiguration{config}
-	app.modelsUI.fetchDialogOpen = true
+	app.modelsUI.fetchVisibility().Set(true)
 	app.syncModelFetchDialog()
 	tt := ui.NewTester(func() {
 		c := ui.Current()
@@ -334,11 +335,11 @@ func TestProviderModelFetchEmptyAndCanceledMetadata(t *testing.T) {
 		}
 		return modelcatalog.Metadata{Found: true, ContextWindow: 999999}, nil
 	}}
-	app.modelsUI.fetchDialogOpen = true
+	app.modelsUI.fetchVisibility().Set(true)
 	app.modelsUI.fetchSeen = ""
 	app.state.CustomProviders[0].ModelFetch.Models = []string{"late"}
 	app.syncModelFetchDialog()
-	if app.modelsUI.fetchDialogOpen || app.modelsUI.fetchMetadataLoading || len(app.modelsUI.fetchRows) != 0 {
+	if app.modelsUI.fetchVisibility().Peek() || app.modelsUI.fetchMetadataLoading || len(app.modelsUI.fetchRows) != 0 {
 		t.Fatal("a canceled metadata result restored closed dialog state")
 	}
 }

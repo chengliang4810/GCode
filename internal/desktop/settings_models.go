@@ -40,7 +40,9 @@ type modelSettingsState struct {
 	nextRoute                             string
 	addAfterSave                          bool
 	reorderPendingKey, reorderError       string
-	fetchDialogOpen                       bool
+	fetchVisible                          *ui.Signal[bool]
+	fetchRevision                         *ui.Signal[uint64]
+	fetchSelection                        *ui.Signal[uint64]
 	fetchSeen                             string
 	fetchRows                             []fetchedModelRow
 	fetchLoading, fetchMetadataLoading    bool
@@ -524,6 +526,7 @@ func (a *App) modelSettingsCommandFinished(command contracts.Command, err error)
 		if err != nil {
 			a.modelsUI.fetchLoading = false
 			a.modelsUI.fetchError = err.Error()
+			a.modelsUI.refreshFetch()
 		}
 		return
 	}
