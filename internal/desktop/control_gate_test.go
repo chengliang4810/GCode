@@ -95,6 +95,9 @@ var designSystemControls = map[string]bool{
 	"ResultRow":       true,
 	"Select":          true, "SelectTrigger": true, "SelectButton": true,
 	"SelectPopup": true, "SelectItem": true, "StepSlider": true, "HorizontalScrollbar": true,
+	"CheckboxSignal": true, "CheckboxOptionSignal": true, "StepSliderSignal": true,
+	"HorizontalScrollbarSignal": true, "UnderlineTabsSignal": true, "TextInputSignal": true,
+	"TextAreaSignal": true, "ComposerTextAreaSignal": true, "SearchSignalInput": true, "SelectSignal": true,
 }
 
 func inspectSettingsControls(filename string, source []byte) ([]settingsControlViolation, error) {
@@ -304,7 +307,7 @@ func (inspector *settingsControlInspector) origin(expression ast.Expr) settingsC
 	case *ast.SelectorExpr:
 		if namespace, ok := expression.X.(*ast.Ident); ok && namespace.Obj == nil && inspector.designPackages[namespace.Name] {
 			if designSystemControls[expression.Sel.Name] {
-				return settingsControlOrigin{control: true, textArea: expression.Sel.Name == "TextArea" || expression.Sel.Name == "ComposerTextArea", popup: expression.Sel.Name == "SelectPopup", selection: expression.Sel.Name == "Select"}
+				return settingsControlOrigin{control: true, textArea: expression.Sel.Name == "TextArea" || expression.Sel.Name == "ComposerTextArea" || expression.Sel.Name == "TextAreaSignal" || expression.Sel.Name == "ComposerTextAreaSignal", popup: expression.Sel.Name == "SelectPopup", selection: expression.Sel.Name == "Select" || expression.Sel.Name == "SelectSignal"}
 			}
 		}
 		if namespace, ok := expression.X.(*ast.Ident); ok &&
@@ -724,11 +727,14 @@ func TestSettingsControlsDesignSystemConstructorsAreRegistered(t *testing.T) {
 			}
 			for _, result := range fn.Type.Results.List {
 				resultType := result.Type
+				if ptr, ok := resultType.(*ast.StarExpr); ok {
+					resultType = ptr.X
+				}
 				if indexed, ok := resultType.(*ast.IndexExpr); ok {
 					resultType = indexed.X
 				}
 				selector, ok := resultType.(*ast.SelectorExpr)
-				if !ok || (selector.Sel.Name != "Element" && selector.Sel.Name != "SelectParts") {
+				if !ok || (selector.Sel.Name != "Element" && selector.Sel.Name != "SelectParts" && selector.Sel.Name != "TextInputElement" && selector.Sel.Name != "TextAreaElement") {
 					continue
 				}
 				pkg, ok := selector.X.(*ast.Ident)
