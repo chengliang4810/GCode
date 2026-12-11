@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -709,15 +710,36 @@ func TestTranscriptSideFoldDoesNotChangeCentralFold(t *testing.T) {
 	if count() != 1 {
 		t.Fatalf("side inherited main fold: %d Read rows", count())
 	}
-	a.rememberActivityFold(sideID, true)
-	tt.Frame()
+	label := "Activity: " + contracts.SummarizeActivity(m.Blocks[:len(m.Blocks)-1]).Label()
+	var headers []ui.Point
+	for _, node := range tt.Access().Nodes {
+		if node.Label == label {
+			point := ui.Point{
+				X: float32(node.Bounds.X + node.Bounds.W/2),
+				Y: float32(node.Bounds.Y + node.Bounds.H/2),
+			}
+			if !slices.Contains(headers, point) {
+				headers = append(headers, point)
+			}
+		}
+	}
+	if len(headers) != 2 {
+		t.Fatalf("expected two activity headers, got %v", headers)
+	}
+	mainHeader, sideHeader := headers[0], headers[1]
+	if mainHeader.X > sideHeader.X {
+		mainHeader, sideHeader = sideHeader, mainHeader
+	}
+	tt.ClickAt(sideHeader)
 	if count() != 2 {
 		t.Fatalf("side did not use independent fold: %d Read rows", count())
 	}
-	a.rememberActivityFold(mainID, false)
-	tt.Frame()
+	tt.ClickAt(mainHeader)
 	if count() != 1 {
 		t.Fatalf("main close also closed side: %d Read rows", count())
+	}
+	if a.expanded["activity-open:"+mainID] || !a.expanded["activity-open:"+sideID] {
+		t.Fatal("fold choices were not stored independently")
 	}
 }
 
