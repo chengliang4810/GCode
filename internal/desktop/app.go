@@ -1313,6 +1313,7 @@ func (a *App) modelLabel() string {
 
 func (a *App) View() {
 	c := ui.Current()
+	c.Root().ObserveInput(a.workspace.ObserveTabPointerRelease)
 	defer func() { a.saveMessageDraft(a.sessionID, a.draft) }()
 	a.syncCloudSettingsPage()
 	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post

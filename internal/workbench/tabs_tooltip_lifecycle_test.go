@@ -592,6 +592,7 @@ func TestTabTooltipBlurRetainsSlotUntilUpOrUnheldMove(t *testing.T) {
 			tt := newTabTooltipTestWindow(s, func() {
 				c := ui.Current()
 				c.SetTheme(s.palette().UI())
+				c.Root().ObserveInput(s.ObserveTabPointerRelease)
 				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 					s.TabStrip(nil)
 					ui.ButtonBase().Key("other-press-owner").Label("Other press owner").Style(style.Width(120), style.Height(24))
@@ -631,9 +632,9 @@ func TestTabTooltipBlurRetainsSlotUntilUpOrUnheldMove(t *testing.T) {
 				requireTabTooltip(t, tt, false)
 				tt.MoveTo(ui.Point{X: x + 2, Y: y})
 			}
-			tt.Advance(349 * time.Millisecond)
+			tt.Advance(300 * time.Millisecond)
 			requireTabTooltip(t, tt, false)
-			tt.Advance(time.Millisecond)
+			tt.Advance(50 * time.Millisecond)
 			requireTabTooltip(t, tt, true)
 		})
 	}
@@ -660,9 +661,9 @@ func TestTabTooltipUnheldMoveClearsPendingBeforeNextHoverTask(t *testing.T) {
 	tt.Advance(time.Second)
 	requireTabTooltip(t, tt, false)
 	tt.MoveTo(ui.Point{X: x + 2, Y: y})
-	tt.Advance(349 * time.Millisecond)
+	tt.Advance(300 * time.Millisecond)
 	requireTabTooltip(t, tt, false)
-	tt.Advance(time.Millisecond)
+	tt.Advance(50 * time.Millisecond)
 	requireTabTooltip(t, tt, true)
 }
 

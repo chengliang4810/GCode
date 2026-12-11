@@ -85,19 +85,31 @@ func (s *tabTooltipState) input(e ui.InputEvent) {
 			s.activity.PrimaryDown = true
 		}
 	case ui.InputPointerUp:
-		if !e.Canceled {
-			if e.Button == 0 {
-				s.activity.PrimaryDown = false
-			}
-			for _, owner := range s.owners {
-				owner.primaryDown = false
-			}
-		}
+		s.release(e)
 		return
 	default:
 		return
 	}
 	s.dismissVisible(nil)
+}
+
+// ObserveTabPointerRelease lets the window clear a captured tab press when
+// the pointer is released over another pane.
+func (s *State) ObserveTabPointerRelease(e ui.InputEvent) {
+	if e.Kind == ui.InputPointerUp {
+		s.tabTooltip.release(e)
+	}
+}
+
+func (s *tabTooltipState) release(e ui.InputEvent) {
+	if e.Button == 0 {
+		s.activity.PrimaryDown = false
+	}
+	if !e.Canceled {
+		for _, owner := range s.owners {
+			owner.primaryDown = false
+		}
+	}
 }
 
 func (s *tabTooltipState) dismissVisible(keep *tabTooltipOwner) {
@@ -137,6 +149,11 @@ func (s *tabTooltipState) observe(index int, close bool, detail func() string, a
 		}
 	})
 	arm := func(point ui.Point) {
+		if owner.primaryDown && !s.activity.PrimaryDown {
+			owner.primaryDown = false
+			owner.clear()
+			return
+		}
 		if owner.phase != tabTooltipIdle || owner.primaryDown || s.activity.PrimaryDown || len(c.KeysDown()) != 0 {
 			return
 		}
