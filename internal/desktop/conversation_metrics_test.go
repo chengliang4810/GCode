@@ -145,8 +145,9 @@ func TestConversationMetricsVisibilityFollowsUsefulData(t *testing.T) {
 			a.state.ModelRequests = nil
 			a.state.Runs = nil
 			sessionID := "metrics"
+			selected := ui.NewSignal(sessionID)
 			tt := ui.NewTester(func() {
-				ui.Row().Style(s.Width(s.Fill)).Children(func() { publishMetricsFixture(a); a.conversationMetricsView(sessionID) })
+				ui.Row().Style(s.Width(s.Fill)).Children(func() { ui.DynamicOn(selected.Get, a.conversationMetricsView) })
 			}, 720, 80)
 			if len(tt.Texts()) != 0 {
 				t.Fatalf("empty conversation exposed metrics: %v", tt.Texts())
@@ -159,6 +160,8 @@ func TestConversationMetricsVisibilityFollowsUsefulData(t *testing.T) {
 				a.state.Runs = []contracts.Run{{ID: "run", SessionID: sessionID, StartedAt: started, FinishedAt: &finished, DurationMS: tc.run.Milliseconds()}}
 			}
 			a.state.Revision++ // The core publishes new accounting with a new revision.
+			publishMetricsFixture(a)
+			a.publishConversationMetrics()
 			tt.Frame()
 			if len(tc.want) == 0 {
 				if len(tt.Texts()) != 0 {
@@ -173,16 +176,18 @@ func TestConversationMetricsVisibilityFollowsUsefulData(t *testing.T) {
 			}
 			a.state.ModelRequests = append(a.state.ModelRequests, contracts.ModelRequest{SessionID: sessionID})
 			a.state.Revision++
+			publishMetricsFixture(a)
+			a.publishConversationMetrics()
 			tt.Frame()
 			if len(tt.Texts()) == 0 {
 				t.Fatal("subsequent unknown request hid existing metrics")
 			}
-			sessionID = "empty"
+			selected.Set("empty")
 			tt.Frame()
 			if len(tt.Texts()) != 0 {
 				t.Fatalf("switching sessions retained another conversation's metrics: %v", tt.Texts())
 			}
-			sessionID = "metrics"
+			selected.Set(sessionID)
 			tt.Frame()
 			if len(tt.Texts()) == 0 {
 				t.Fatal("returning to the conversation lost its metrics")

@@ -51,6 +51,7 @@ func (a *App) readConversationMetrics() {
 			if err == nil && snapshot.Revision >= max(required, state.revision) {
 				state.revision = snapshot.Revision
 				a.state.Metrics = replaceScopedConversationMetrics(a.state.Metrics, snapshot.Metrics, scope)
+				a.publishConversationMetrics()
 				a.sessionInfoProjection = sessionInfoProjection{}
 			}
 			if state.required > required {

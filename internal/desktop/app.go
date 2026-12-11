@@ -43,6 +43,7 @@ type App struct {
 	sessionInfoProjection                              sessionInfoProjection
 	sessionInfoChanged                                 *ui.Signal[uint64]
 	conversationMetricsRead                            conversationMetricsRead
+	conversationMetricsRevision                        *ui.Signal[uint64]
 	math                                               mathViewState
 	notifications                                      *desktopNotifications
 	wallpaper                                          wallpaperState
@@ -724,6 +725,7 @@ func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 	a.reconcileLocalSends()
 	if applySnapshot {
 		a.publishTranscriptUpdates()
+		a.publishConversationMetrics()
 		a.refreshSessionInfo()
 		if selectedID != "" && selectedID == a.sessionID && selectedExists != a.hasSession(selectedID) {
 			a.refreshPanelLayout()

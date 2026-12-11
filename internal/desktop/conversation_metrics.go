@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 	"time"
 
@@ -22,7 +23,7 @@ type conversationMetrics struct {
 	wallDuration       time.Duration
 	wallKnown          bool
 	toolDuration       time.Duration
-	running            bool
+	clock              func() time.Duration
 }
 
 // The core owns and persists all aggregates. Rendering reads a typed projection;
@@ -33,15 +34,26 @@ func (a *App) metricsFor(sessionID, turnID string) conversationMetrics {
 	if turnID != "" {
 		saved = metrics.OwnTurns[turnID]
 	}
+	return a.projectExecutionMetrics(saved)
+}
+
+func (a *App) projectExecutionMetrics(saved contracts.ExecutionMetrics) conversationMetrics {
 	now := time.Time{}
 	if !saved.RunningSince.IsZero() {
 		now = a.metricsNow()
 	}
 	elapsed, known := saved.Elapsed(now)
+	var clock func() time.Duration
+	if known && !saved.RunningSince.IsZero() {
+		clock = func() time.Duration {
+			elapsed, _ := saved.Elapsed(a.metricsNow())
+			return elapsed
+		}
+	}
 	return conversationMetrics{
 		totals: saved.Totals, models: saved.Models, turns: saved.Turns,
 		generationDuration: saved.GenerationDuration, wallDuration: elapsed,
-		wallKnown: known, toolDuration: saved.ToolDuration, running: !saved.RunningSince.IsZero(),
+		wallKnown: known, toolDuration: saved.ToolDuration, clock: clock,
 	}
 }
 
@@ -102,11 +114,27 @@ func metricDuration(duration time.Duration, known bool) string {
 }
 
 func (a *App) conversationMetricsView(sessionID string) {
-	if sessionID != "" {
-		stats := a.metricsFor(sessionID, "")
+	if sessionID == "" {
+		return
+	}
+	if a.conversationMetricsRevision == nil {
+		a.conversationMetricsRevision = ui.NewSignal(uint64(0))
+	}
+	saved := ui.NewMemoFunc(func() contracts.ExecutionMetrics {
+		a.conversationMetricsRevision.Get()
+		return a.state.Metrics[sessionID].Own
+	}, func(left, right contracts.ExecutionMetrics) bool { return reflect.DeepEqual(left, right) })
+	ui.Dynamic(func() {
+		stats := a.projectExecutionMetrics(saved.Get())
 		if metricsAvailable(stats) {
 			a.metricsGroup("conversation-metrics:"+sessionID, stats, false)
 		}
+	})
+}
+
+func (a *App) publishConversationMetrics() {
+	if revision := a.conversationMetricsRevision; revision != nil {
+		revision.Update(func(value uint64) uint64 { return value + 1 })
 	}
 }
 
@@ -124,12 +152,11 @@ func (a *App) metricsGroup(scope string, stats conversationMetrics, reply bool) 
 	c := ui.Current()
 	viewport := c.Size()
 	elapsed := ui.NewSignal(stats.wallDuration)
-	if stats.running {
-		started := c.Now()
+	if stats.clock != nil {
 		var cancel func()
 		var tick func()
 		tick = func() {
-			elapsed.Set(stats.wallDuration + c.Now().Sub(started))
+			elapsed.Set(stats.clock())
 			cancel = c.After(time.Second, tick)
 		}
 		cancel = c.After(time.Second, tick)
