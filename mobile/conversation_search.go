@@ -15,7 +15,7 @@ import (
 type conversationSearchState struct {
 	owner *link
 	open  *ui.Signal[bool]
-	query string
+	query *ui.Signal[string]
 }
 
 type conversationSearchResult struct {
@@ -28,7 +28,7 @@ type conversationSearchResult struct {
 func (a *app) conversationSearch() *conversationSearchState {
 	state := &a.search
 	if state.owner != a.link {
-		*state = conversationSearchState{owner: a.link, open: ui.NewSignal(false)}
+		*state = conversationSearchState{owner: a.link, open: ui.NewSignal(false), query: ui.NewSignal("")}
 	}
 	return state
 }
@@ -37,7 +37,7 @@ func (a *app) conversationSearchButton(k tokens) {
 	state := a.conversationSearch()
 	// TODO(mygo 1.0): barIcon no longer takes a context: give the key to the element it makes with .Key
 	barIcon(k, "magnifer", a.t("Search conversations"), false, func() {
-		state.query = ""
+		state.query.Set("")
 		state.open.Set(true)
 	})
 }
@@ -56,47 +56,49 @@ func (a *app) conversationSearchSheet(k tokens) {
 		// TODO(mygo 1.0): .PaddingX(k.BarEdgeInset) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Row().Style(s.Width(s.Fill), s.NoShrink(true), s.Align(s.Center), s.Padding(0, k.BarEdgeInset, 0, k.BarEdgeInset)).Children(func() {
 			// TODO(mygo 1.0): cardField no longer takes a context: give the key to the element it makes with .Key
-			cardField(k, label, "", &state.query, "").Style(s.Grow(1), s.Basis(0), s.MinWidth(0))
+			ui.TextInput(state.query).Search().Label(label).Style(s.Grow(1), s.Basis(0), s.MinWidth(0))
 			// TODO(mygo 1.0): barIcon no longer takes a context: give the key to the element it makes with .Key
 			barIcon(k, "close", a.t("Close search"), false, closeSearch)
 		})
 
-		query := strings.TrimSpace(state.query)
-		currentID := ""
-		if a.screen == screenTranscript && !a.drafting {
-			currentID = a.openSession
-		}
-		rows := a.link.searchConversations(query, currentID, a.deviceLabel(), a.t("Unassigned"))
-		status := a.t("%d matches", len(rows))
-		switch {
-		case len(rows) == 0 && query == "":
-			status = a.t("No conversations")
-		case len(rows) == 0:
-			status = a.t("No results")
-		case query == "":
-			status = a.t("Recent Threads")
-		}
-		// TODO(mygo 1.0): cardNote no longer takes a context: give the key to the element it makes with .Key
-		cardNote(k, status, k.Muted).Role(ui.RoleStatus).Label(status)
-		ui.ScrollView().Key("conversation-search-results").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
-			for _, result := range rows {
-				archived := ""
-				if result.archived {
-					archived = a.t(i18n.ArchivedConversation)
-				}
-				// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
-				cardRow(k, cardRowOptions{
-					Glyph: icon("chat-round-line"), Label: result.title,
-					Subtitle: joinReading(result.project, result.branch, archived),
-					Chevron:  true,
-					OnClick: func() {
-						if _, found := a.link.session(result.id); state.open.Get() && state.owner == a.link && found {
-							closeSearch()
-							a.open(result.id)
-						}
-					},
-				}).Focusable()
+		ui.DynamicOn(state.query.Get, func(input string) {
+			query := strings.TrimSpace(input)
+			currentID := ""
+			if a.screen == screenTranscript && !a.drafting {
+				currentID = a.openSession
 			}
+			rows := a.link.searchConversations(query, currentID, a.deviceLabel(), a.t("Unassigned"))
+			status := a.t("%d matches", len(rows))
+			switch {
+			case len(rows) == 0 && query == "":
+				status = a.t("No conversations")
+			case len(rows) == 0:
+				status = a.t("No results")
+			case query == "":
+				status = a.t("Recent Threads")
+			}
+			// TODO(mygo 1.0): cardNote no longer takes a context: give the key to the element it makes with .Key
+			cardNote(k, status, k.Muted).Role(ui.RoleStatus).Label(status)
+			ui.ScrollView().Key("conversation-search-results").Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
+				for _, result := range rows {
+					archived := ""
+					if result.archived {
+						archived = a.t(i18n.ArchivedConversation)
+					}
+					// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
+					cardRow(k, cardRowOptions{
+						Glyph: icon("chat-round-line"), Label: result.title,
+						Subtitle: joinReading(result.project, result.branch, archived),
+						Chevron:  true,
+						OnClick: func() {
+							if _, found := a.link.session(result.id); state.open.Get() && state.owner == a.link && found {
+								closeSearch()
+								a.open(result.id)
+							}
+						},
+					}).Focusable()
+				}
+			})
 		})
 	})
 }
