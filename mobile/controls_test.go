@@ -160,11 +160,12 @@ func TestComposerFooterActionShowsPressAndRunsOnce(t *testing.T) {
 }
 
 func TestADisabledButtonSaysSoAndDoesNothing(t *testing.T) {
-	clicks, off := 0, true
+	clicks := 0
+	off := ui.NewSignal(true)
 	tt := ui.NewTester(func() {
 		actionButton(phoneTokens(ui.Current().Theme()), actionOptions{
-			Label: "Go", Primary: true, Disabled: off, OnClick: func() { clicks++ },
-		})
+			Label: "Go", Primary: true, OnClick: func() { clicks++ },
+		}).Disabled(off.Get)
 	}, 240, 120)
 	tt.Frame()
 	info, ok := tt.AccessByRole(ui.RoleButton, "Go")
@@ -182,7 +183,7 @@ func TestADisabledButtonSaysSoAndDoesNothing(t *testing.T) {
 		t.Fatalf("a disabled button ran its action %d times", clicks)
 	}
 
-	off = false
+	off.Set(false)
 	tt.Frame()
 	live := at(tt, 240, box.X+6, box.Y+box.H/2)
 	if dim == live {
