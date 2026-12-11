@@ -194,10 +194,7 @@ func (a *app) handleSystemBack() {
 // never narrower than a portrait phone (tokens.go, layout_test.go).
 func (a *app) wide() bool {
 	c := ui.Current()
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	width, _ := c.Size()
-	// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-	return width >= phoneTokens().WideAt
+	return c.Size().Get().Width >= phoneTokens(c.Theme()).WideAt
 }
 
 // repaint schedules one build. It is safe to call from any goroutine, which is
