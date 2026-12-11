@@ -48,8 +48,8 @@ type composerSurfaceProps struct {
 	controls                                      *composerController
 	inputLabel, attachLabel, sendLabel, stopLabel string
 	steerLabel, queueLabel                        string
-	sendMode                                      composerSendMode
-	canSend, running, autofocus                   bool
+	action                                        func(bool) (composerSendMode, bool)
+	running, autofocus                            bool
 	// sendBlockReason is the i18n key for why a send cannot go through this
 	// frame; empty when the composer can send or has nothing to say.
 	sendBlockReason string
@@ -319,32 +319,51 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 					p.controls.reasoningTrigger()
 				}
 			})
-			if p.sendMode == composerStop {
-				a.controlStopButton(tr(p.stopLabel)).Key(p.keyPrefix+"send").Style(s.Position(s.Absolute), s.Right(func() float32 { return metrics.Get().inset }), s.Bottom(func() float32 { return metrics.Get().actionBottom + 2 })).OnClick(p.onStop)
-				return
+			type actionState struct {
+				mode    composerSendMode
+				enabled bool
 			}
-			label := p.sendLabel
-			switch p.sendMode {
-			case composerSteer:
-				label = p.steerLabel
-			case composerQueue:
-				label = p.queueLabel
-			}
-			colors := composerActionInk(a, p.sendMode)
-			// TODO(mygo 1.0): .Background(colors.tint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .TextColor(colors.ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			button := ui.ButtonBase().Key(p.keyPrefix+"send").Style(s.Position(s.Absolute), s.Right(func() float32 { return metrics.Get().inset }), s.Bottom(func() float32 { return metrics.Get().actionBottom + 2 }), s.Width(28), s.Height(28), s.Radius(14), s.Align(s.Center), s.Justify(s.Center), s.Background(colors.tint), s.TextColor(colors.ink)).Label(tr(label)).Tooltip(tr(label))
-			button.Style(s.Hover(s.Background(a.palette.AccentStrong)), s.Pressed(s.Background(a.palette.AccentStrong)))
-			button.Children(func() {
-				// Show the send in flight inside the button.
-				if p.sending {
-					// TODO(mygo 1.0): .TextColor(colors.ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Spinner().Style(s.Width(12), s.Height(12), s.TextColor(colors.ink))
-				} else {
-					icon("arrow-up", 14)
+			ui.DynamicOn(func() actionState {
+				if p.action == nil {
+					return actionState{}
 				}
+				prompt.doc.Version()
+				mode, enabled := p.action(composerHasContent(promptCanonical(prompt.doc.Text()), 0))
+				return actionState{mode, enabled}
+			}, func(state actionState) {
+				mode, canSend := state.mode, state.enabled
+				if mode == composerStop {
+					a.controlStopButton(tr(p.stopLabel)).Key(p.keyPrefix+"send").Style(s.Position(s.Absolute), s.Right(func() float32 { return metrics.Get().inset }), s.Bottom(func() float32 { return metrics.Get().actionBottom + 2 })).OnClick(p.onStop)
+					return
+				}
+				label := p.sendLabel
+				switch mode {
+				case composerSteer:
+					label = p.steerLabel
+				case composerQueue:
+					label = p.queueLabel
+				}
+				colors := composerActionInk(a, mode)
+				// TODO(mygo 1.0): .Background(colors.tint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(colors.ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				button := ui.ButtonBase().Key(p.keyPrefix+"send").Style(s.Position(s.Absolute), s.Right(func() float32 { return metrics.Get().inset }), s.Bottom(func() float32 { return metrics.Get().actionBottom + 2 }), s.Width(28), s.Height(28), s.Radius(14), s.Align(s.Center), s.Justify(s.Center), s.Background(colors.tint), s.TextColor(colors.ink)).Label(tr(label)).Tooltip(tr(label))
+				button.Style(s.Hover(s.Background(a.palette.AccentStrong)), s.Pressed(s.Background(a.palette.AccentStrong)))
+				button.Children(func() {
+					// Show the send in flight inside the button.
+					if p.sending {
+						// TODO(mygo 1.0): .TextColor(colors.ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Spinner().Style(s.Width(12), s.Height(12), s.TextColor(colors.ink))
+					} else {
+						icon("arrow-up", 14)
+					}
+				})
+				button.Disabled(!canSend).OnClick(func() {
+					*p.draft = promptCanonical(prompt.doc.Text())
+					if p.onSend(*p.draft) {
+						a.syncPrompt(prompt, *p.draft)
+					}
+				})
 			})
-			button.Disabled(!p.canSend).OnClick(func() { p.onSend(*p.draft) })
 		})
 	})
 	a.promptPanel(composer, p, prompt, func() { input.Focus() })
@@ -369,6 +388,19 @@ type composerSurfaceMetrics struct {
 	expanded                              bool
 	padding                               [4]float32
 	morph                                 composerMorphGeometry
+}
+
+func composerMode(running, canSend bool, behavior string) composerSendMode {
+	switch {
+	case !running:
+		return composerSend
+	case !canSend:
+		return composerStop
+	case behavior == "queue":
+		return composerQueue
+	default:
+		return composerSteer
+	}
 }
 
 func composerHasContent(draft string, staged int) bool {

@@ -45,6 +45,7 @@ func (a *App) attachmentWork(request contracts.AttachmentImportRequest, pick boo
 		a.attachmentImports = make(map[string]int)
 	}
 	a.attachmentImports[scope]++
+	a.refreshStagedComposer()
 	origin, window, ctx, picker := a.sessionID, a.win, a.ctx, a.pickAttachmentFiles
 	work := func() func() {
 		var err error
@@ -69,6 +70,7 @@ func (a *App) attachmentWork(request contracts.AttachmentImportRequest, pick boo
 			}
 			a.attachmentOpen = false
 			a.attachmentImports[scope]--
+			defer a.refreshStagedComposer()
 			if a.attachmentImports[scope] == 0 {
 				delete(a.attachmentImports, scope)
 			}
@@ -89,7 +91,6 @@ func (a *App) attachmentWork(request contracts.AttachmentImportRequest, pick boo
 			}
 			if origin == a.sessionID {
 				a.attachments = append(a.attachments, items...)
-				a.refreshStagedComposer()
 				a.prefetchMedia(attachmentMediaRefs(items))
 				a.focusComposer = len(items) > 0
 			} else {

@@ -173,6 +173,7 @@ type App struct {
 	settingsSection                                         *ui.Signal[string]
 	routeView                                               *ui.Signal[string]
 	selectedSession                                         *ui.Signal[string]
+	composerSendPreference                                  *ui.Signal[string]
 	history                                                 []string
 	historyIndex                                            int
 	sidebar, files, right, terminal                         bool
@@ -642,6 +643,7 @@ func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 		loginUpdates := a.integrationUI.loginRevision
 		loginChanged := loginUpdates != nil && !reflect.DeepEqual(a.state.Integrations.Login, s.Integrations.Login)
 		a.state = s
+		a.syncComposerSendPreference()
 		if automationsChanged {
 			a.automationUI.refreshPage()
 		}
@@ -1028,6 +1030,7 @@ func (a *App) applyPaneWidths() {
 }
 
 func (a *App) saveSettingsWithID(requestID string) {
+	a.syncComposerSendPreference()
 	s := a.state.Settings
 	s.Shortcuts = append([]contracts.Shortcut(nil), s.Shortcuts...)
 	a.desiredSettings = &s
@@ -1656,6 +1659,19 @@ func (a *App) send(text string) bool {
 
 // activeTurnSend is what a send does while the agent runs: the reference's
 // ActiveTurnSendBehavior, whose default starts the next task at a step boundary.
+func (a *App) activeTurnSendPreference() *ui.Signal[string] {
+	if a.composerSendPreference == nil {
+		a.composerSendPreference = ui.NewSignal(a.activeTurnSend())
+	}
+	return a.composerSendPreference
+}
+
+func (a *App) syncComposerSendPreference() {
+	if a.composerSendPreference != nil {
+		a.composerSendPreference.Set(a.activeTurnSend())
+	}
+}
+
 func (a *App) activeTurnSend() string {
 	if a.state.Settings.General.ActiveTurnSendBehavior == "queue" {
 		return "queue"

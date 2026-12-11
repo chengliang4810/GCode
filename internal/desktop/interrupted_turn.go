@@ -79,7 +79,6 @@ func (a *App) userMessageEditor(m contracts.Message) bool {
 	staged := s.staged
 	session, _ := a.messageEditorSession(s.session)
 	busy := s.requestID != "" || staged.Importing > 0
-	canSend := !busy && a.canEditUserMessage(m) && composerHasContent(s.text, len(staged.Attachments)+s.annotations)
 	importFiles := func(request contracts.AttachmentImportRequest, pick bool) {
 		if s.requestID == "" {
 			a.sideAttachmentWork(m.SessionID, staged, request, pick)
@@ -90,22 +89,30 @@ func (a *App) userMessageEditor(m contracts.Message) bool {
 			keyPrefix: "edit-message:" + m.ID + ":", draft: &s.text, input: &s.input,
 			inputLabel: "Message", attachLabel: "Attach files", sendLabel: "Replace and resend",
 			controls: a.sideControls(m.SessionID, staged), editing: true,
-			canSend: canSend, sending: s.requestID != "", focusPending: &s.focus,
+			action: func(hasText bool) (composerSendMode, bool) {
+				staged.stagedUpdates().Get()
+				return composerSend, s.requestID == "" && staged.Importing == 0 && a.canEditUserMessage(m) &&
+					(hasText || len(staged.Attachments)+s.annotations > 0)
+			}, sending: s.requestID != "", focusPending: &s.focus,
 			onChooseAttach: func() { importFiles(contracts.AttachmentImportRequest{}, true) },
 			onFilesDrop:    func(paths []string) { importFiles(contracts.AttachmentImportRequest{Paths: paths}, false) },
 			onPaste: func(services ui.Clipboard) bool {
 				return s.requestID == "" && a.pasteSideAttachments(m.SessionID, staged, services)
 			},
 			renderStaged: func() {
-				for _, item := range staged.Attachments {
+				ui.For(func() []contracts.Attachment {
+					staged.stagedUpdates().Get()
+					return staged.Attachments
+				}, func(item contracts.Attachment) string { return item.ID }, func(item contracts.Attachment) {
 					var remove func()
 					if s.requestID == "" {
 						remove = func() {
 							staged.Attachments = slices.DeleteFunc(staged.Attachments, func(x contracts.Attachment) bool { return x.ID == item.ID })
+							staged.refreshStaged()
 						}
 					}
 					a.attachmentChipWithRemove(item, remove)
-				}
+				})
 			},
 			onSend: func(text string) bool {
 				if s.requestID != "" || staged.Importing > 0 || !a.canEditUserMessage(m) || !composerHasContent(text, len(staged.Attachments)+s.annotations) {

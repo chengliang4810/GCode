@@ -24,6 +24,7 @@ func (a *App) sideAttachmentWork(sessionID string, state *sideComposerState, req
 		a.attachmentOpen = true
 	}
 	state.Importing++
+	state.refreshStaged()
 	request = request.Clone()
 	request.SessionID = sessionID
 	request.ReferenceFiles = true
@@ -54,6 +55,7 @@ func (a *App) sideAttachmentWork(sessionID string, state *sideComposerState, req
 				a.attachmentOpen = false
 			}
 			state.Importing--
+			defer state.refreshStaged()
 			if err != nil {
 				state.Failure = err.Error()
 				return
@@ -72,7 +74,6 @@ func (a *App) sideAttachmentWork(sessionID string, state *sideComposerState, req
 				return
 			}
 			state.Attachments = append(state.Attachments, items...)
-			state.refreshStaged()
 			a.prefetchMedia(attachmentMediaRefs(items))
 			state.Failure = ""
 			state.FocusPending = len(items) > 0

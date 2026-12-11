@@ -313,17 +313,11 @@ func (a *App) composerView(hero bool, frame func() composerDockFrame) {
 			// One source for the button, the key and the inline hint: the
 			// reason the send path itself would refuse this draft.
 			reason := a.sendBlockReason()
-			canSend := reason == "" && composerHasContent(a.draft, len(a.attachments)+len(a.annotations))
-			// The reference's SendButtonMode: Stop only with an empty
-			// composer; typing during a run sends by the setting.
-			mode := composerSend
-			switch {
-			case running && !canSend:
-				mode = composerStop
-			case running && a.activeTurnSend() == "queue":
-				mode = composerQueue
-			case running:
-				mode = composerSteer
+			action := func(hasText bool) (composerSendMode, bool) {
+				a.stagedComposerUpdates().Get()
+				a.transcriptUpdates().Get()
+				canSend := a.sendBlockReason() == "" && (hasText || len(a.attachments)+len(a.annotations) > 0)
+				return composerMode(a.currentSession().Status == contracts.Working, canSend, a.activeTurnSendPreference().Get()), canSend
 			}
 			a.composerAttachedPanels(a.currentSession(), "main")
 			// A stop request already sent is reflected in the button itself, so
@@ -335,11 +329,10 @@ func (a *App) composerView(hero bool, frame func() composerDockFrame) {
 			a.nativeComposerSurface(composerSurfaceProps{
 				draft: &a.draft, input: &a.composer, surface: &a.composerSurface, controls: a.centralControls(),
 				inputLabel: "Message", attachLabel: "Attach files", sendLabel: "Send message", stopLabel: stopLabel,
-				steerLabel: "Steer the running response", queueLabel: "Queue for the next turn", sendMode: mode,
+				steerLabel: "Steer the running response", queueLabel: "Queue for the next turn", action: action,
 				running:        running,
 				sending:        a.pendingSendInFlight(),
 				stopWithEscape: a.state.Settings.General.StopWithEscape,
-				canSend:        canSend,
 				hero:           hero,
 				handoff: func() composerHandoff {
 					frame()

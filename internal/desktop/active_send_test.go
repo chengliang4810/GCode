@@ -96,6 +96,7 @@ func TestComposerButtonReflectsTheActiveTurnSetting(t *testing.T) {
 		t.Fatal("the default busy send must offer Steer")
 	}
 	a.state.Settings.General.ActiveTurnSendBehavior = "queue"
+	a.syncComposerSendPreference()
 	tt.Frame()
 	if _, ok := tt.Find("Queue for the next turn"); !ok {
 		t.Fatal("the queue setting must offer Queue")

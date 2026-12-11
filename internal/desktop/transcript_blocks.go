@@ -10,6 +10,13 @@ import (
 	"strings"
 )
 
+func (a *App) transcriptUpdates() *ui.Signal[uint64] {
+	if a.transcriptStreamUpdates == nil {
+		a.transcriptStreamUpdates = ui.NewSignal(uint64(0))
+	}
+	return a.transcriptStreamUpdates
+}
+
 // transcriptBlock retains native specialized content outside ordinary activity trees.
 func (a *App) transcriptBlock(m contracts.Message, b contracts.Block) {
 	switch b.Kind {
@@ -20,15 +27,12 @@ func (a *App) transcriptBlock(m contracts.Message, b contracts.Block) {
 			markdown.View(source, options)
 			break
 		}
-		if a.transcriptStreamUpdates == nil {
-			a.transcriptStreamUpdates = ui.NewSignal(uint64(0))
-		}
 		type streamBlock struct {
 			source string
 			done   bool
 		}
 		current := ui.NewMemo(func() streamBlock {
-			a.transcriptStreamUpdates.Get()
+			a.transcriptUpdates().Get()
 			for _, message := range a.state.Messages[m.SessionID] {
 				if message.ID != m.ID {
 					continue

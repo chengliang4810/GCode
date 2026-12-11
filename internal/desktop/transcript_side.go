@@ -265,15 +265,12 @@ func (a *App) sideComposerView(session contracts.Session, state *sideComposerSta
 				return
 			}
 			running := session.Status == contracts.Working || session.Status == contracts.AwaitingInput
-			canSend := state.Pending == nil && state.Importing == 0 && state.modelID != "" && composerHasContent(state.Draft, len(state.Attachments))
-			mode := composerSend
-			switch {
-			case running && !canSend:
-				mode = composerStop
-			case running && a.activeTurnSend() == "queue":
-				mode = composerQueue
-			case running:
-				mode = composerSteer
+			action := func(hasText bool) (composerSendMode, bool) {
+				state.stagedUpdates().Get()
+				a.transcriptUpdates().Get()
+				canSend := state.Pending == nil && state.Importing == 0 && state.modelID != "" &&
+					(hasText || len(state.Attachments) > 0)
+				return composerMode(running, canSend, a.activeTurnSendPreference().Get()), canSend
 			}
 			a.composerAttachedPanels(session, "side")
 			a.nativeComposerSurface(composerSurfaceProps{
@@ -281,9 +278,8 @@ func (a *App) sideComposerView(session contracts.Session, state *sideComposerSta
 				draft:     &state.Draft, input: &state.Input, surface: &state.Surface, controls: controls,
 				inputLabel: tr("Message to ") + session.Title, attachLabel: tr("Attach files to ") + session.Title,
 				sendLabel: tr("Send message to ") + session.Title, stopLabel: tr("Stop response in ") + session.Title,
-				steerLabel: "Steer the running response", queueLabel: "Queue for the next turn", sendMode: mode,
+				steerLabel: "Steer the running response", queueLabel: "Queue for the next turn", action: action,
 				running:   running,
-				canSend:   canSend,
 				widthHint: max(0, outerWidth-32),
 				autofocus: true, focusPending: &state.FocusPending, stopWithEscape: a.state.Settings.General.StopWithEscape,
 				renderStaged: func() {
