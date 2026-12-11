@@ -146,18 +146,18 @@ func (a *App) appGuideDialog() {
 	}, func() {
 		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8)).Children(func() {
 			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-			textButton(tr("Skip")).Disabled(g.saving).OnClick(a.finishAppGuide)
+			textButton(tr("Skip")).Key("guide-skip").Disabled(g.saving).OnClick(a.finishAppGuide)
 			ui.Spacer().Style(s.Grow(1))
 			if g.step > 0 {
 				// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-				textButton(tr("Back")).Disabled(g.saving).OnClick(func() { g.step-- })
+				textButton(tr("Back")).Key("guide-back").Disabled(g.saving).OnClick(func() { g.step-- })
 			}
 			if g.step == last {
 				// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
-				primaryButton(tr("Get started")).Disabled(g.saving).OnClick(a.finishAppGuide)
+				primaryButton(tr("Get started")).Key("guide-finish").Disabled(g.saving).OnClick(a.finishAppGuide)
 			} else {
 				// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
-				primaryButton(tr("Next")).Disabled(g.saving).OnClick(func() {
+				primaryButton(tr("Next")).Key("guide-next").Disabled(g.saving).OnClick(func() {
 					g.step++
 					if g.step < last {
 						a.checkGuidePermissions()

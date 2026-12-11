@@ -662,13 +662,13 @@ func (a *App) generalSettings() {
 	a.settingsCard(func() {
 		a.settingsRow("Optimize prompt", "", func() {
 			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-			textButton(tr("Configure")).OnClick(a.showOptimizerSettings)
+			textButton(tr("Configure")).Key("prompt-optimizer-settings").OnClick(a.showOptimizerSettings)
 		})
 	})
 	a.settingsCard(func() {
 		a.settingsRow("App guide", "", func() {
 			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-			textButton(tr("Open guide")).OnClick(a.startAppGuide)
+			textButton(tr("Open guide")).Key("start-app-guide").OnClick(a.startAppGuide)
 		})
 	})
 }
