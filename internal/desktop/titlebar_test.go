@@ -26,8 +26,7 @@ func TestTitlebarSettingsClearsNativeButtonsDuringSidebarMotion(t *testing.T) {
 			tt := ui.NewTester(func() {
 				c := ui.Current()
 				c.SetTheme(design.Palette("", dark).UI())
-				// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-				width, _ := c.Size()
+				width := c.Size().Get().Width
 				a.fit = fitPanels(width, a.sidebarWidth, [3]bool{a.sidebar}, a.panelOpened, false)
 				a.layoutPanels(width, [3]bool{a.sidebar}, false)
 				ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {

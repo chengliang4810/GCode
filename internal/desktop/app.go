@@ -29,6 +29,7 @@ import (
 // TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 // TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 type App struct {
+	captionState                                       *ui.Signal[captionWindowState]
 	themeLibraryEntries                                *ui.Signal[[]contracts.ThemeLibraryEntry]
 	themeImportPreview                                 *ui.Signal[*contracts.ThemeImportPreview]
 	guide                                              appGuide
@@ -382,12 +383,17 @@ func (a *App) AttachDeviceView(win *mygo.Window) {
 		})
 	})
 	a.detachWindow = append(a.detachWindow, offTheme)
-	// The title bar swaps the maximize and restore glyphs with the window
-	// state, so a state change from any source (caption button, Snap Layouts,
-	// double-click or the window menu) redraws it.
-	offMaximize := win.OnMaximize(win.Invalidate)
-	offUnmaximize := win.OnUnmaximize(win.Invalidate)
-	a.detachWindow = append(a.detachWindow, offMaximize, offUnmaximize)
+	if a.captionState == nil {
+		a.captionState = ui.NewSignal(captionWindowState{})
+	}
+	updateCaptionState := func() {
+		a.captionState.Set(captionWindowState{maximized: win.IsMaximized(), fullscreen: win.IsFullScreen()})
+	}
+	updateCaptionState()
+	a.detachWindow = append(a.detachWindow,
+		win.OnMaximize(updateCaptionState), win.OnUnmaximize(updateCaptionState),
+		win.OnEnterFullScreen(updateCaptionState), win.OnLeaveFullScreen(updateCaptionState))
+
 	_ = a.workspace.Close()
 	a.workspace = workbench.New(win, a.service)
 	_ = a.bottom.Close()
