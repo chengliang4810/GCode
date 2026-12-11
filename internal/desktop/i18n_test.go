@@ -33,6 +33,8 @@ func TestLanguageDefaultsAndSwitchesWithoutRestart(t *testing.T) {
 	before := app.state.Messages
 	app.OpenRoute("settings/General")
 	tt := ui.NewTester(app.View, 1320, 1000)
+	// Tester owns its locale independently of mygo.App and native windows.
+	tt.SetLocale(i18n.Native(app.state.Settings.General.Language))
 	if _, ok := tt.Find("搜索设置"); ok {
 		t.Fatal("settings search must not be shown")
 	}
@@ -47,6 +49,7 @@ func TestLanguageDefaultsAndSwitchesWithoutRestart(t *testing.T) {
 	if err := tt.Click("English"); err != nil {
 		t.Fatal(err)
 	}
+	tt.SetLocale(i18n.Native(app.state.Settings.General.Language))
 	if app.state.Settings.General.Language != i18n.English || !tt.HasText("General") || !tt.HasText("Send messages with") {
 		t.Fatalf("live switch failed: %v", tt.Texts())
 	}
@@ -56,6 +59,7 @@ func TestLanguageDefaultsAndSwitchesWithoutRestart(t *testing.T) {
 	if err := tt.Click("简体中文"); err != nil {
 		t.Fatal(err)
 	}
+	tt.SetLocale(i18n.Native(app.state.Settings.General.Language))
 	if !tt.HasText("通用") || app.draft != "Keep my English draft 设置" || !reflect.DeepEqual(before, app.state.Messages) {
 		t.Fatal("language switch lost page/draft or changed conversation content")
 	}
@@ -99,6 +103,8 @@ func TestLanguageIsolationAndBusinessText(t *testing.T) {
 	b.OpenRoute("settings/General")
 	zh := ui.NewTester(a.View, 1320, 1000)
 	en := ui.NewTester(b.View, 1320, 1000)
+	zh.SetLocale(i18n.Native(a.state.Settings.General.Language))
+	en.SetLocale(i18n.Native(b.state.Settings.General.Language))
 	zh.Frame()
 	if !zh.HasText("通用") || !en.HasText("General") {
 		t.Fatal("language leaked between render roots")
