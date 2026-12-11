@@ -77,6 +77,7 @@ type app struct {
 	workspace     sessionWorkspace
 	chatPanel     conversationPanelState
 	find          conversationFindState
+	search        conversationSearchState
 	replySource   replySourcePanel
 	loopback      *loopbackPreviewPanel
 	hostFile      *hostFilePanel
@@ -121,16 +122,14 @@ func newApp() *app {
 
 // view is the single build function of the window.
 func (a *app) view() {
-	c := ui.Current()
 	started := time.Now()
 	if a.find.owner != nil && !a.conversationFindOpen() {
 		a.find = conversationFindState{}
 	}
 	if a.systemBackAvailable() && !a.conversationActionSheetOpen() {
-		// TODO(mygo 1.0): c.OnWindowShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown
-		c.OnWindowShortcut(0, ui.KeyBack, a.handleSystemBack)
+		ui.Shortcut(0, ui.KeyBack, a.handleSystemBack)
 		if a.conversationFindOpen() {
-			c.OnWindowShortcut(0, ui.KeyEscape, a.closeConversationFind)
+			ui.Shortcut(0, ui.KeyEscape, a.closeConversationFind)
 		}
 	}
 	if a.screen == screenGate {

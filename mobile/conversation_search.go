@@ -26,11 +26,7 @@ type conversationSearchResult struct {
 }
 
 func (a *app) conversationSearch() *conversationSearchState {
-	c := ui.Current()
-	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
-	state := ui.Local(c.Root(), "mobile-conversation-search", func() conversationSearchState {
-		return conversationSearchState{}
-	})
+	state := &a.search
 	if state.owner != a.link {
 		*state = conversationSearchState{owner: a.link}
 	}
@@ -47,7 +43,6 @@ func (a *app) conversationSearchButton(k tokens) {
 }
 
 func (a *app) conversationSearchSheet(k tokens) {
-	c := ui.Current()
 	state := a.conversationSearch()
 	if !state.open {
 		return
@@ -61,8 +56,7 @@ func (a *app) conversationSearchSheet(k tokens) {
 	closeSearch := func() { state.open = false }
 	// TODO(mygo 1.0): phoneBottomSheet no longer takes a context: give the key to the element it makes with .Key
 	phoneBottomSheet(k, &state.open, label, func() {
-		// TODO(mygo 1.0): c.OnWindowShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown
-		c.OnWindowShortcut(0, ui.KeyBack, closeSearch)
+		ui.Shortcut(0, ui.KeyBack, closeSearch)
 		// TODO(mygo 1.0): .PaddingX(k.BarEdgeInset) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Row().Style(s.Width(s.Fill), s.NoShrink(true), s.Align(s.Center), s.Padding(0, k.BarEdgeInset, 0, k.BarEdgeInset)).Children(func() {
 			// TODO(mygo 1.0): cardField no longer takes a context: give the key to the element it makes with .Key

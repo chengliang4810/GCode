@@ -70,8 +70,7 @@ func (a *app) chooseTab(tab int) {
 
 func (a *app) phoneTokens() tokens {
 	c := ui.Current()
-	// TODO(mygo 1.0): phoneTokens reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-	k := phoneTokens()
+	k := phoneTokens(c.Theme())
 	scale := float32(a.fontPercent()) / 100
 	systemScale := c.Preferences().TextScale
 	// MyGo forwards Android's fontScale through Context.Preferences. The

@@ -130,9 +130,9 @@ func (a *app) projectPickerContent(k tokens, p *projectPicker, busy bool) {
 					// TODO(mygo 1.0): actionButton no longer takes a context: give the key to the element it makes with .Key
 					actionButton(k, actionOptions{Label: a.t("Refresh"), Disabled: !a.link.connected(), OnClick: a.loadProjectPlaces})
 				}
-				for i, place := range p.places.Locations {
+				for _, place := range p.places.Locations {
 					// TODO(mygo 1.0): fileRow no longer takes a context: give the key to the element it makes with .Key
-					fileRow(k, fileRowOptions{Name: place.Name, Subtitle: place.Path, Directory: true, Disabled: busy, OnClick: func() { a.browseProjectFolder(place.Path) }})
+					fileRow(k, fileRowOptions{Name: place.Name, Subtitle: place.Path, Directory: true, Disabled: busy, OnClick: func() { a.browseProjectFolder(place.Path) }}).Key(place.Path)
 				}
 			} else {
 				if !busy && len(p.listing.Entries) == 0 {

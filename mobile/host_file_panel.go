@@ -187,7 +187,7 @@ func (a *app) hostFileSheet(k tokens) {
 		default:
 			body := p.version.Body
 			if p.picture != nil {
-				ui.Image(p.picture).Key("host-file-picture").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
+				ui.Image(func() ui.ImageSource { return p.picture }).Key("host-file-picture").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
 			} else if len(body) <= 128<<10 && utf8.Valid(body) && strings.HasPrefix(http.DetectContentType(body), "text/plain") {
 				ui.ScrollView().Key("host-file-text").Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { replySourceText(k, string(body)) })
 			}

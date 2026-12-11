@@ -33,7 +33,6 @@ func (a *app) composerPosition() *conversationNavigation {
 }
 
 func (a *app) draftPane(k tokens, back bool) {
-	c := ui.Current()
 	draft := &a.deviceNavigation().newChat
 	var swipe int
 	// TODO(mygo 1.0): .Background(k.ConversationPage) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -66,8 +65,6 @@ func (a *app) draftPane(k tokens, back bool) {
 	if swipe < 0 {
 		if _, exists := a.link.session(draft.swipeReturnSession); exists {
 			a.open(draft.swipeReturnSession)
-			// TODO(mygo 1.0): c.AnimationFrame is gone: an animated value (ui.NewAnimated, ui.Spring) or ui.OnFrame asks for frames while it moves; in a Draw, p.RepaintNext()
-			c.AnimationFrame()
 		}
 	}
 }

@@ -163,8 +163,7 @@ func (a *app) phoneUpdateRows(k tokens) {
 		cardNote(k, message, k.Muted).Role(role).Label(message)
 	}
 
-	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-	services, release := c.Services(), u.release
+	release := u.release
 	if release.downloadURL != "" && u.download != nil {
 		label := a.t("Download")
 		if u.ready {
@@ -181,7 +180,7 @@ func (a *app) phoneUpdateRows(k tokens) {
 		// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 		cardRow(k, cardRowOptions{
 			Label: strings.TrimRight(text.ReleaseNotes, ":："), Value: release.version, Chevron: true,
-			OnClick: func() { services.OpenURL(release.notesURL) },
+			OnClick: func() { c.OpenURL(release.notesURL) },
 		})
 	}
 }
