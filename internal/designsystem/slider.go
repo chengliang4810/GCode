@@ -8,10 +8,14 @@ import (
 
 // StepSlider reserves space for the native tick marks.
 func StepSlider(value *float64, lo, hi, step float64) ui.Element {
-	// Native tick marks need seven theme spaces even when the text is small.
-	c := ui.Current()
 	position := ui.NewSignal(*value)
-	return ui.StepSlider(position, lo, hi, step).OnChange(func() { *value = position.Peek() }).
+	return StepSliderSignal(position, lo, hi, step).OnChange(func() { *value = position.Peek() })
+}
+
+// StepSliderSignal shares the stepped slider geometry with reactive forms.
+func StepSliderSignal(position *ui.Signal[float64], lo, hi, step float64) ui.Element {
+	c := ui.Current()
+	return ui.StepSlider(position, lo, hi, step).
 		Style(style.Height(func() float32 { return max(design.Controls().SliderHeight, c.Theme().Space(7)) }))
 }
 
