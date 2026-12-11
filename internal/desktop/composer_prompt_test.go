@@ -360,7 +360,6 @@ func TestComposerPromptPickerAboveAndCoversGoalTodos(t *testing.T) {
 						a.todoTray(session, "overlay")
 					})
 				})
-				panel = controller.prompt.panel.Bounds()
 				composer = surface.Bounds()
 			}, int(test.width)+40, 700)
 			tt.Advance(time.Second)
@@ -369,6 +368,7 @@ func TestComposerPromptPickerAboveAndCoversGoalTodos(t *testing.T) {
 			}
 			tt.Type(test.trigger)
 			tt.Advance(time.Second)
+			panel, _ = tt.Find("Prompt suggestions")
 			if panel.H <= 0 || panel.Y < 0 || panel.Y+panel.H > composer.Y {
 				t.Fatalf("completion list did not stay above input: panel=%+v input=%+v", panel, composer)
 			}

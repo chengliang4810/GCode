@@ -51,8 +51,8 @@ type promptEditor struct {
 	open           bool
 	selected       int
 	choices        []promptChoice
-	list           ui.ListState
-	panel          ui.Handle
+	menuRevision   *ui.Signal[uint64]
+	menuFocused    bool
 	// blockedReason is the inline reason the send key last met. It holds only
 	// while the composer still reports that reason, so fixing the condition
 	// clears it on the next snapshot without a timer or a toast.
@@ -335,6 +335,7 @@ func (a *App) completePrompt(s *promptEditor, choice promptChoice, draft *string
 	*draft = s.raw
 	s.open = false
 	s.dismissed = s.signature()
+	s.refreshMenu()
 }
 
 func (a *App) preparePromptEditor(p composerSurfaceProps) *promptEditor {
@@ -343,10 +344,19 @@ func (a *App) preparePromptEditor(p composerSurfaceProps) *promptEditor {
 	if s.scope != scope {
 		*s = promptEditor{scope: scope}
 	}
+	if s.menuRevision == nil {
+		s.menuRevision = ui.NewSignal(uint64(0))
+	}
 	if s.raw != *p.draft || s.doc == nil {
 		a.syncPrompt(s, *p.draft)
 	}
 	return s
+}
+
+func (s *promptEditor) refreshMenu() {
+	if s.menuRevision != nil {
+		s.menuRevision.Update(func(revision uint64) uint64 { return revision + 1 })
+	}
 }
 
 func (a *App) promptInput(input ui.Element, p composerSurfaceProps, s *promptEditor) {
@@ -364,7 +374,7 @@ func (a *App) promptInput(input ui.Element, p composerSurfaceProps, s *promptEdi
 	s.start, s.trigger, s.query, ok = promptQuery(s.doc.Text().String(), end)
 	s.end = end
 	s.choices = a.promptChoices(s.trigger, s.query, p.controls.sessionID)
-	s.open = ok && !s.state.Composing && start == end && (p.input.FocusWithin() || s.panel.FocusWithin()) && s.dismissed != s.signature()
+	s.open = ok && !s.state.Composing && start == end && (p.input.FocusWithin() || s.menuFocused) && s.dismissed != s.signature()
 	if s.open && s.trigger == "@" {
 		sessionID, projectID := p.controls.sessionID, a.projectID
 		scope := contracts.TeamTemplateChoiceScope(sessionID, projectID)
@@ -382,6 +392,7 @@ func (a *App) promptInput(input ui.Element, p composerSurfaceProps, s *promptEdi
 	if len(s.choices) > 0 {
 		s.selected = min(s.selected, len(s.choices)-1)
 	}
+	s.refreshMenu()
 }
 
 func (a *App) promptKey(p composerSurfaceProps, s *promptEditor, key ui.Key, mods ui.Modifiers, font ui.Font, textWidth float32) bool {
@@ -398,7 +409,7 @@ func (a *App) promptKey(p composerSurfaceProps, s *promptEditor, key ui.Key, mod
 					delta = -1
 				}
 				s.selected = (s.selected + delta + count) % count
-				s.list.ScrollIntoView(s.selected)
+				s.refreshMenu()
 				return true
 			}
 		case ui.KeyEnter, ui.KeyTab:
@@ -413,9 +424,11 @@ func (a *App) promptKey(p composerSurfaceProps, s *promptEditor, key ui.Key, mod
 				// Nothing to complete: a complete prompt such as an absolute
 				// path must still be sendable without dismissing the picker.
 				s.dismissed, s.open = s.signature(), false
+				s.refreshMenu()
 			}
 		case ui.KeyEscape:
 			s.dismissed, s.open = s.signature(), false
+			s.refreshMenu()
 			return true
 		}
 	}
@@ -476,56 +489,64 @@ func (a *App) sendBlockedHint(s *promptEditor, reason string) string {
 }
 
 func (a *App) promptPanel(anchor ui.Element, p composerSurfaceProps, s *promptEditor) {
-	c := ui.Current()
-	if !s.open {
-		return
-	}
-	// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep s.open in a *ui.Signal and pass it
-	ui.PopoverBase(anchor, &s.open, func(panel ui.Element) {
-		// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
-		panel.Key("prompt-picker").Bind(&s.panel)
-		budget := promptMenuHeight(panel, anchor)
-		designsystem.SelectPopup(panel).Width(min(float32(420), max(float32(160), anchor.Bounds().W))).MaxHeight(budget).
-			AttachTo(anchor, style.AnchorTopStart, style.AnchorBottomStart).Margin(0, 0, 6, 0).SnapToWindow(8)
-		panel.Children(func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if len(s.choices) == 0 {
-				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(tr("No matching resources")).Style(style.Padding(8), style.TextColor(a.palette.Muted))
-				return
-			}
-			s.list.Key = func(i int) any { return s.choices[i].ref.Kind + ":" + s.choices[i].ref.ID }
-			// TODO(mygo 1.0): ui.List takes the items and a key in 1.0, not a *ListState: ui.List(items, func(it T) K { … }, func(it T, r ui.ListRow) { … }); what ListState held are the list's methods (.Select, .SelectMany, .FollowEnd, .RowHeight…)
-			// TODO(mygo 1.0): .MaxHeight(max(0, min(290, budget-10))) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.List(&s.list, len(s.choices), func(i int) {
-				choice := s.choices[i]
-				key := "prompt-choice:" + choice.ref.Kind + ":" + choice.ref.ID
-				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-				button := designsystem.PromptChoice(c.Key(key), i == s.selected).FillWidth().Label(choice.ref.Label)
-				button.Children(func() {
-					icon(promptGlyph(choice.ref), 15)
-					// 名称是这一行的主标识：它按内容定宽、不参与压缩，中间
-					// 的空档吃掉剩余宽度，长描述只能压缩自己。否则一条长
-					// 描述会把名称挤成省略号，候选行看起来没有名字。
-					ui.Text(choice.ref.Label).Style(style.MinWidth(0), style.NoShrink(true), style.SingleLine(true))
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-					if choice.description != "" {
-						ui.Box().Style(style.Grow(1))
-						// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Text(choice.description).Style(style.MinWidth(0), style.Shrink(1), style.SingleLine(true), style.TextColor(a.palette.Muted))
-					}
-				})
-				button.OnClick(func() {
-					a.completePrompt(s, choice, p.draft)
-					p.input.Focus()
-				})
-			}).Style(style.MaxHeight(max(0, min(290, budget-10))), style.Width(style.Fill))
-		})
-		// TODO(mygo 1.0): Dismissed() is gone: overlays close by their open signal
-		if panel.Dismissed() {
-			s.dismissed = s.signature()
+	open := ui.NewSignal(s.open)
+	ui.Watch(s.menuRevision.Get, func(_, _ uint64) { open.Set(s.open) })
+	ui.Watch(open.Get, func(shown, _ bool) {
+		if !shown && s.open {
+			s.dismissed, s.open = s.signature(), false
 		}
 	})
+	anchorSize := anchor.Size()
+	viewport := ui.Current().Size()
+	budget := func() float32 {
+		viewport.Get()
+		if anchorSize.Get().Height <= 0 {
+			return 320
+		}
+		return min(320, max(0, anchor.Bounds().Y-14))
+	}
+	choices := func() []promptChoice {
+		s.menuRevision.Get()
+		return s.choices
+	}
+	ui.PopoverBase(anchor, open, func(panel ui.Element) {
+		panel.Key("prompt-picker").Label(tr("Prompt suggestions"))
+		ui.Watch(panel.FocusWithin, func(focused, _ bool) { s.menuFocused = focused })
+		ui.OnCleanup(func() { s.menuFocused = false })
+		designsystem.SelectPopup(panel).Style(
+			style.Width(func() float32 { return min(420, max(160, anchorSize.Get().Width)) }),
+			style.MaxHeight(budget),
+		).Children(func() {
+			ui.Show(func() bool { return len(choices()) == 0 }, func() {
+				ui.Text(tr("No matching resources")).Style(style.Padding(8), style.TextColor(a.palette.Muted))
+			})
+			list := ui.List(choices, func(choice promptChoice) string {
+				return choice.ref.Kind + ":" + choice.ref.ID
+			}, func(choice promptChoice, row ui.ListRow) {
+				ui.DynamicOn(func() bool {
+					s.menuRevision.Get()
+					return row.Index() == s.selected
+				}, func(selected bool) {
+					button := designsystem.PromptChoice(selected).Style(style.Width(style.Fill)).Label(choice.ref.Label)
+					button.Children(func() {
+						icon(promptGlyph(choice.ref), 15)
+						ui.Text(choice.ref.Label).Style(style.MinWidth(0), style.NoShrink(true), style.SingleLine(true))
+						if choice.description != "" {
+							ui.Box().Style(style.Grow(1))
+							ui.Text(choice.description).Style(style.MinWidth(0), style.Shrink(1), style.SingleLine(true), style.TextColor(a.palette.Muted))
+						}
+					}).OnClick(func() {
+						a.completePrompt(s, choice, p.draft)
+						p.input.Focus()
+					})
+				})
+			})
+			list.Style(style.MaxHeight(func() float32 { return max(0, min(290, budget()-10)) }), style.Width(style.Fill))
+			ui.Watch(func() int { s.menuRevision.Get(); return s.selected }, func(selected, _ int) {
+				list.ScrollTo(selected, 0)
+			})
+		})
+	}, ui.Placement{Side: ui.SideTop, Align: style.Start, Offset: 6, EdgeMargin: 8})
 }
 
 // builtinCommandName 报告一个名字是否被内置命令占用。内置命令是保留字：
