@@ -284,12 +284,17 @@ func TestEditActivityShowsPerCallLineCountsBesidePath(t *testing.T) {
 						Args: `{"old_string":"raw edit parameters"}`, Output: "Edited /workspace/file.go",
 						Diff: &contracts.Change{Additions: 12, Deletions: 1, OldContent: "before\n", NewContent: "after\n"}}
 					block := contracts.Block{ID: "edit-count", Kind: "tool", Tool: &tool}
+					snapshot := ui.NewSignal(&block)
+					var ctx *ui.Context
 					tt := ui.NewTester(func() {
 						c := ui.Current()
+						ctx = c
 						c.SetTheme(a.palette.UI())
-						c.DisableAnimations()
+						c.SetMotion(ui.MotionReduced)
 						ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-							a.activityItem("edit-row", block, false, false, func() activityRowMotion { return activityRowMotion{settled: true} })
+							ui.Dynamic(func() {
+								a.activityItem("edit-row", *snapshot.Get(), false, false, func() activityRowMotion { return activityRowMotion{settled: true} })
+							})
 						})
 					}, float32(width), 300)
 					tt.SetLocale("zh-CN")
@@ -323,10 +328,14 @@ func TestEditActivityShowsPerCallLineCountsBesidePath(t *testing.T) {
 						{"failed", "completed", true, true},
 						{"missing diff", "completed", false, false},
 					} {
-						tool.Status, tool.IsError = state.status, state.failed
+						next := tool
+						next.Status, next.IsError = state.status, state.failed
 						if !state.diff {
-							tool.Diff = nil
+							next.Diff = nil
 						}
+						updated := block
+						updated.Tool = &next
+						ctx.Post(func() { snapshot.Set(&updated) })
 						tt.Frame()
 						if tt.HasText("+12") || tt.HasText("-1") {
 							t.Fatalf("%s exposed completed change counts", state.name)
