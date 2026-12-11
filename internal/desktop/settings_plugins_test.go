@@ -77,6 +77,19 @@ func pluginUITester(app *App) *ui.Tester {
 	return tester
 }
 
+func enterPluginSearch(t *testing.T, tt *ui.Tester, query string) {
+	t.Helper()
+	if err := tt.Focus("Search plugins"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(ui.Cmd, ui.KeyA)
+	if query == "" {
+		tt.Key(0, ui.KeyBackspace)
+	} else {
+		tt.Type(query)
+	}
+}
+
 func TestPluginIssueShowsHookFieldAndTranslatesWithoutReload(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		for _, width := range []int{360, 900} {
@@ -138,10 +151,13 @@ func TestPluginSettingsInstallUsesUserRegistry(t *testing.T) {
 	app.section = "Marketplace"
 	app.state.Plugins.Installed = nil
 	tt := pluginUITester(app)
-	for _, removed := range []string{"Installation scope", "Project directory", "Marketplace"} {
+	for _, removed := range []string{"Installation scope", "Project directory"} {
 		if _, ok := tt.Find(removed); ok {
 			t.Fatalf("obsolete selector present: %s", removed)
 		}
+	}
+	if _, ok := tt.AccessByRole(ui.RoleComboBox, "Marketplace"); ok {
+		t.Fatal("obsolete Marketplace selector present")
 	}
 	if err := tt.Click("Plugin details fixture"); err != nil {
 		t.Fatal(err)
@@ -166,19 +182,16 @@ func TestPluginSettingsFiltersAndSources(t *testing.T) {
 		t.Fatal("All must be the first marketplace tab")
 	}
 	for _, other := range []string{"search", "skill", "author", "review"} {
-		app.capabilityUI.plugins.query = other
-		tt.Frame()
+		enterPluginSearch(t, tt, other)
 		if _, ok := tt.Find("Plugin details fixture"); ok {
 			t.Fatalf("catalog search %q matched a non-name field", other)
 		}
 	}
-	app.capabilityUI.plugins.query = "missing"
-	tt.Frame()
+	enterPluginSearch(t, tt, "missing")
 	if _, ok := tt.Find("Plugin details fixture"); ok {
 		t.Fatal("search did not filter catalog")
 	}
-	app.capabilityUI.plugins.query = "fixture"
-	tt.Frame()
+	enterPluginSearch(t, tt, "fixture")
 	if err := tt.Click("Community"); err != nil {
 		t.Fatal(err)
 	}
@@ -307,6 +320,7 @@ func TestPluginSettingsLargeCatalogBuildIsBounded(t *testing.T) {
 		t.Fatal("previous page did not restore the first page")
 	}
 	app.capabilityUI.plugins.catalogPage = 76
+	app.capabilityUI.plugins.refreshCatalog()
 	tt.Frame()
 	if !tt.HasText("2281–2300 of 2300 plugins") {
 		t.Fatal("last partial page omitted plugins")
@@ -317,30 +331,33 @@ func TestPluginSettingsLargeCatalogBuildIsBounded(t *testing.T) {
 	if app.capabilityUI.plugins.catalogPage != 76 {
 		t.Fatal("disabled next-page action changed the page")
 	}
-	app.capabilityUI.plugins.query = "large-plugin-2299"
-	tt.Frame()
+	enterPluginSearch(t, tt, "large-plugin-2299")
 	if _, ok := tt.Find("Plugin details large-plugin-2299"); !ok || app.capabilityUI.plugins.catalogPage != 0 {
 		t.Fatal("search did not find a plugin beyond the initial page or reset pagination")
 	}
 	if _, ok := tt.Find("Next page"); ok {
 		t.Fatal("one result retained pagination controls")
 	}
-	app.capabilityUI.plugins.query = ""
-	tt.Frame()
+	enterPluginSearch(t, tt, "")
 	if err := tt.Click("Next page"); err != nil {
 		t.Fatal(err)
 	}
-	app.capabilityUI.plugins.marketplace = "community"
-	tt.Frame()
+	if err := tt.Click("Community"); err != nil {
+		t.Fatal(err)
+	}
 	if app.capabilityUI.plugins.catalogPage != 0 || !tt.HasText("No plugins.") {
 		t.Fatal("empty source did not reset pagination")
 	}
-	app.capabilityUI.plugins.marketplace = ""
-	tt.Frame()
+	if err := tt.Click("All marketplaces"); err != nil {
+		t.Fatal(err)
+	}
 	if err := tt.Click("Next page"); err != nil {
 		t.Fatal(err)
 	}
-	app.state.Plugins.Catalog = app.state.Plugins.Catalog[:1]
+	snapshot := app.state
+	snapshot.Revision++
+	snapshot.Plugins.Catalog = snapshot.Plugins.Catalog[:1]
+	app.apply(snapshot)
 	tt.Frame()
 	if _, ok := tt.Find("Plugin details large-plugin-0000"); !ok || app.capabilityUI.plugins.catalogPage != 0 {
 		t.Fatal("catalog shrink left the active page out of range")
@@ -412,7 +429,10 @@ func TestPluginSettingsRemovedSourceResetsToAll(t *testing.T) {
 	app.section = "Marketplace"
 	app.capabilityUI.plugins.marketplace = "community"
 	tt := pluginUITester(app)
-	app.state.Plugins.Marketplaces = app.state.Plugins.Marketplaces[:1]
+	snapshot := app.state
+	snapshot.Revision++
+	snapshot.Plugins.Marketplaces = snapshot.Plugins.Marketplaces[:1]
+	app.apply(snapshot)
 	tt.Frame()
 	if app.capabilityUI.plugins.marketplace != "" {
 		t.Fatal("removed market left an invisible active filter")

@@ -648,6 +648,7 @@ func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 			!reflect.DeepEqual(a.state.UserResources.GlobalSkills, s.UserResources.GlobalSkills) ||
 			!reflect.DeepEqual(a.state.Plugins, s.Plugins))
 		catalogChanged := a.state.ModelCatalog.State != s.ModelCatalog.State
+		pluginsChanged := a.capabilityUI.plugins.catalogRevision != nil && !reflect.DeepEqual(a.state.Plugins, s.Plugins)
 		providersChanged := a.modelsUI.providerRevision != nil && !reflect.DeepEqual(a.state.CustomProviders, s.CustomProviders)
 		teamUpdates := a.teamUI.revision
 		teamsChanged := teamUpdates != nil && !reflect.DeepEqual(a.state.TeamRuns, s.TeamRuns)
@@ -659,6 +660,15 @@ func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 		cloudChanged := a.cloudPageRevision != nil && (a.state.User.SignedIn != s.User.SignedIn ||
 			!reflect.DeepEqual(a.state.Integrations.Cloud, s.Integrations.Cloud))
 		a.state = s
+		if pluginsChanged {
+			plugins := &a.capabilityUI.plugins
+			if plugins.detailsID != "" && !slices.ContainsFunc(s.Plugins.Catalog, func(item contracts.PluginCatalogItem) bool {
+				return item.ID == plugins.detailsID
+			}) {
+				plugins.showDetails("")
+			}
+			plugins.refreshCatalog()
+		}
 		if integrationChanged {
 			a.integrationUI.refreshPage()
 		}

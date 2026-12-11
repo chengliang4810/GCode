@@ -75,7 +75,10 @@ func TestPluginSettingsCardDetailsUsesCurrentProjection(t *testing.T) {
 	if full.H < 100 {
 		t.Fatalf("detail description remained truncated: %+v", full)
 	}
-	app.state.Plugins.Catalog[0].Description = "Updated catalog description"
+	snapshot := contracts.CloneSnapshot(app.state)
+	snapshot.Revision++
+	snapshot.Plugins.Catalog[0].Description = "Updated catalog description"
+	app.apply(snapshot)
 	tt.Frame()
 	if !tt.HasText("Updated catalog description") {
 		t.Fatal("open details did not follow the current host projection")
@@ -110,7 +113,10 @@ func TestPluginSettingsCardDetailsUsesCurrentProjection(t *testing.T) {
 	if err := tt.Click("Plugin details fixture"); err != nil {
 		t.Fatal(err)
 	}
-	app.state.Plugins.Catalog = nil
+	snapshot = app.state
+	snapshot.Revision++
+	snapshot.Plugins.Catalog = nil
+	app.apply(snapshot)
 	tt.Frame()
 	if app.capabilityUI.plugins.detailsOpen || app.capabilityUI.plugins.detailsID != "" {
 		t.Fatal("removed catalog entry left stale details open")

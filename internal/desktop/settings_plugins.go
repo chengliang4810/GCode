@@ -17,6 +17,7 @@ type pluginSettingsState struct {
 	query, marketplace          string
 	catalogQuery, catalogSource string
 	catalogPage                 int
+	catalogRevision             *ui.Signal[uint64]
 	detailsID                   string
 	detailsOpen                 bool
 	detailsVisible              *ui.Signal[bool]
@@ -32,6 +33,19 @@ type pluginSettingsState struct {
 	configStatus                *ui.Signal[uint64]
 	config                      map[string]*string
 	removeConfig                []string
+}
+
+func (s *pluginSettingsState) catalogUpdates() *ui.Signal[uint64] {
+	if s.catalogRevision == nil {
+		s.catalogRevision = ui.NewSignal(uint64(0))
+	}
+	return s.catalogRevision
+}
+
+func (s *pluginSettingsState) refreshCatalog() {
+	if s.catalogRevision != nil {
+		s.catalogRevision.Update(func(n uint64) uint64 { return n + 1 })
+	}
 }
 
 func (s *pluginSettingsState) sourceVisibility() *ui.Signal[bool] {
@@ -90,8 +104,12 @@ func (a *App) pluginSettings() {
 			a.selectSettingsSection("Marketplace")
 		})
 	})
-	a.pluginOperations()
-	a.pluginInstalled()
+	revision := a.capabilityUI.plugins.catalogUpdates()
+	ui.Dynamic(func() {
+		revision.Get()
+		a.pluginOperations()
+		a.pluginInstalled()
+	})
 }
 
 func (a *App) pluginMarketplaceActions() {
@@ -116,7 +134,8 @@ func (a *App) pluginMarketplaceActions() {
 }
 
 func (a *App) pluginMarketplaceSettings() {
-	a.pluginOperations()
+	revision := a.capabilityUI.plugins.catalogUpdates()
+	ui.Dynamic(func() { revision.Get(); a.pluginOperations() })
 	a.pluginCatalog()
 }
 
@@ -194,17 +213,17 @@ func (a *App) pluginCatalog() {
 	s := &a.capabilityUI.plugins
 	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	queryText := ui.NewSignal(s.query)
-	catalogUpdate := ui.NewSignal(uint64(0))
-	refresh := func() { catalogUpdate.Set(catalogUpdate.Peek() + 1) }
+	catalogUpdate := s.catalogUpdates()
+	refresh := s.refreshCatalog
 	input := designsystem.TextInputSignal(queryText).Placeholder(tr("Search plugins")).OnChange(func() { s.query = queryText.Peek() })
 	input.Element.Key("plugin-search").Style(style.Width(style.Fill)).Label(tr("Search plugins"))
-	if s.marketplace != "" && !slices.ContainsFunc(a.state.Plugins.Marketplaces, func(source contracts.PluginMarketplace) bool {
-		return source.ID == s.marketplace
-	}) {
-		s.marketplace = ""
-	}
 	ui.Dynamic(func() {
 		catalogUpdate.Get()
+		if s.marketplace != "" && !slices.ContainsFunc(a.state.Plugins.Marketplaces, func(source contracts.PluginMarketplace) bool {
+			return source.ID == s.marketplace
+		}) {
+			s.marketplace = ""
+		}
 		ui.Row().Key("plugin-marketplace-tabs").Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8)).Children(func() {
 			// TODO(mygo 1.0): controlNavButton no longer takes a context: give the key to the element it makes with .Key
 			controlNavButton(tr("All marketplaces"), s.marketplace == "").
@@ -292,45 +311,58 @@ func (a *App) pluginCatalogDialog() {
 			s.showDetails("")
 		}
 	})
-	var item contracts.PluginCatalogItem
-	a.drawSettingsDialogSignal("plugin-details-dialog", "Plugin details", visible, 680, false, "", func() {
-		index := slices.IndexFunc(a.state.Plugins.Catalog, func(candidate contracts.PluginCatalogItem) bool { return candidate.ID == s.detailsID })
-		if index < 0 {
-			return
-		}
-		item = a.state.Plugins.Catalog[index]
-		ui.Text(item.Name).Style(style.Width(style.Fill), style.FontWeight(600)).Selectable()
-		ui.Text(item.Description).Key("plugin-description").Label(tr("Description") + ": " + item.Description).Style(style.Width(style.Fill)).Selectable()
-		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		for _, field := range []struct{ label, value string }{
-			{"Marketplace", item.Marketplace}, {"Version", item.Version}, {"Author", item.Author},
-			{"Category", item.Category}, {"Homepage", item.Homepage},
-		} {
-			if field.value != "" {
-				ui.Column().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
-					// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text(tr(field.label)).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Muted))
-					ui.Text(field.value).Style(style.Width(style.Fill)).Selectable()
-				})
+	revision := s.catalogUpdates()
+	current := func() contracts.PluginCatalogItem {
+		revision.Get()
+		for _, candidate := range a.state.Plugins.Catalog {
+			if candidate.ID == s.detailsID {
+				return candidate
 			}
 		}
-		a.pluginDetails(item.Components, item.Issues)
-	}, func() {
-		if item.ID == "" {
-			return
-		}
-		already := slices.ContainsFunc(a.state.Plugins.Installed, func(installed contracts.InstalledPlugin) bool {
-			return installed.CatalogID == item.ID
+		return contracts.PluginCatalogItem{}
+	}
+	a.drawSettingsDialogSignal("plugin-details-dialog", "Plugin details", visible, 680, false, "", func() {
+		ui.Dynamic(func() {
+			item := current()
+			if item.ID == "" {
+				return
+			}
+			ui.Text(item.Name).Style(style.Width(style.Fill), style.FontWeight(600)).Selectable()
+			ui.Text(item.Description).Key("plugin-description").Label(tr("Description") + ": " + item.Description).Style(style.Width(style.Fill)).Selectable()
+			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			for _, field := range []struct{ label, value string }{
+				{"Marketplace", item.Marketplace}, {"Version", item.Version}, {"Author", item.Author},
+				{"Category", item.Category}, {"Homepage", item.Homepage},
+			} {
+				if field.value != "" {
+					ui.Column().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
+						// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(tr(field.label)).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Muted))
+						ui.Text(field.value).Style(style.Width(style.Fill)).Selectable()
+					})
+				}
+			}
+			a.pluginDetails(item.Components, item.Issues)
 		})
-		label := "Install"
-		if already {
-			label = "Installed"
-		}
-		// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
-		primaryButton(tr(label)).Label(tr(label) + " " + item.Name).
-			Disabled(already || pluginBusy(a.state.Plugins, item.ID)).OnClick(func() {
-			input := contracts.PluginInstallInput{Marketplace: item.Marketplace, Name: item.Name}
-			a.dispatch(contracts.Command{Kind: "plugins.install", Plugin: &contracts.PluginInput{Install: &input}})
+	}, func() {
+		ui.Dynamic(func() {
+			item := current()
+			if item.ID == "" {
+				return
+			}
+			already := slices.ContainsFunc(a.state.Plugins.Installed, func(installed contracts.InstalledPlugin) bool {
+				return installed.CatalogID == item.ID
+			})
+			label := "Install"
+			if already {
+				label = "Installed"
+			}
+			// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
+			primaryButton(tr(label)).Label(tr(label) + " " + item.Name).
+				Disabled(already || pluginBusy(a.state.Plugins, item.ID)).OnClick(func() {
+				input := contracts.PluginInstallInput{Marketplace: item.Marketplace, Name: item.Name}
+				a.dispatch(contracts.Command{Kind: "plugins.install", Plugin: &contracts.PluginInput{Install: &input}})
+			})
 		})
 	})
 }
