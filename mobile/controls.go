@@ -121,11 +121,8 @@ func barIconBase(k tokens, name, label string, disabled bool) ui.Element {
 
 func barIconMenu(k tokens, name, label string, disabled bool, build func(*ui.Menu)) {
 	barIconBase(k, name, label, disabled).PopoverMenuButton(build, ui.PopoverMenuButtonOptions{
-		At: s.AnchorBottomEnd, Self: s.AnchorTopEnd,
-		Item: func(item ui.Element) {
-			// TODO(mygo 1.0): .MinHeight is an attribute now: put s.MinHeight(…) in the element's Style, given a signal or a function of the state
-			item.MinHeight(k.TapTarget)
-		},
+		Placement: ui.Placement{Side: ui.SideBottom, Align: s.End},
+		Item:      s.MinHeight(k.TapTarget),
 	})
 }
 
@@ -135,37 +132,23 @@ type composerActionOptions struct {
 }
 
 func composerAction(k tokens, label, glyph string, options composerActionOptions) {
-	// TODO(mygo 1.0): .Size(k.TapTarget) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	button := ui.ButtonBase().Style(s.Width(k.TapTarget), s.Height(k.TapTarget), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).KeepFocus().
+	button := ui.ButtonBase().Style(s.Width(k.TapTarget), s.Height(k.TapTarget), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).KeepFocus().Group().
 		Label(label).Disabled(options.disabled)
 	button.Children(func() {
 		if !options.circle {
-			ink := k.Text
-			// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-			if button.Pressed() {
-				ink = k.Muted
-			}
-			// TODO(mygo 1.0): .Size(k.ComposerIcon) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Icon(icon(glyph)).Style(s.Width(k.ComposerIcon), s.Height(k.ComposerIcon), s.TextColor(ink)).AccessHidden(true)
+			ui.Icon(icon(glyph)).Style(s.Width(k.ComposerIcon), s.Height(k.ComposerIcon), s.TextColor(k.Text), s.GroupPressed(s.TextColor(k.Muted))).AccessHidden(true)
 			return
 		}
 		fill := k.AccentFill
-		// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-		if button.Pressed() || options.disabled {
+		if options.disabled {
 			fill = k.Muted
 		}
-		// TODO(mygo 1.0): .Size(k.ComposerAction) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Radius(k.ComposerAction / 2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Background(fill) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		face := ui.Column().Style(s.Width(k.ComposerAction), s.Height(k.ComposerAction), s.Radius(k.ComposerAction/2), s.Background(fill), s.Align(s.Center), s.Justify(s.Center)).AccessHidden(true)
+		face := ui.Column().Style(s.Width(k.ComposerAction), s.Height(k.ComposerAction), s.Radius(k.ComposerAction/2), s.Background(fill), s.GroupPressed(s.Background(k.Muted)), s.Align(s.Center), s.Justify(s.Center)).AccessHidden(true)
 		face.Children(func() {
 			size := k.ComposerIcon
 			if glyph == "stop" {
 				size = k.Body
 			}
-			// TODO(mygo 1.0): .Size(size) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .TextColor(k.AccentOn) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Icon(icon(glyph)).Style(s.Width(size), s.Height(size), s.TextColor(k.AccentOn))
 		})
 	})
@@ -179,11 +162,7 @@ func composerFooterAction(k tokens, label string) ui.Element {
 	// TODO(mygo 1.0): .Radius(k.ButtonRadius) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .Gap(k.GapSmall) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	button := ui.ButtonBase().Style(s.Height(k.ComposerFooterHeight), s.Radius(k.ButtonRadius), s.Align(s.Center), s.Gap(k.GapSmall)).Label(label)
-	// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-	if button.Pressed() {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		button.Background(k.Hit)
-	}
+	button.Style(s.Pressed(s.Background(k.Hit)))
 	return button
 }
 
@@ -192,11 +171,7 @@ func deviceButton(k tokens, label string, online bool, action func()) {
 	// TODO(mygo 1.0): .PaddingX(k.GapSmall) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .Radius(k.ButtonRadius) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	button := ui.ButtonBase().Style(s.Height(k.TapTarget), s.Shrink(1), s.Padding(0, k.GapSmall, 0, k.GapSmall), s.Radius(k.ButtonRadius)).Label(label)
-	// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-	if button.Pressed() {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		button.Background(k.Hit)
-	}
+	button.Style(s.Pressed(s.Background(k.Hit)))
 	button.Children(func() {
 		// TODO(mygo 1.0): .Gap(k.GapMid) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Row().Style(s.Align(s.Center), s.Gap(k.GapMid)).Children(func() {
@@ -318,11 +293,7 @@ func cardRow(k tokens, o cardRowOptions) ui.Element {
 			role = ui.RoleRadio
 		}
 		row.Role(role).Label(joinReading(o.Label, o.Subtitle, o.Value, o.Status.label, o.Result.label)).Checked(o.Radio && o.Chosen)
-		// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-		if row.Pressed() {
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			row.Background(k.Hit)
-		}
+		row.Style(s.Pressed(s.Background(k.Hit)))
 	} else if o.Status.label != "" || o.Result.label != "" {
 		row.Role(ui.RoleStatus).Label(joinReading(o.Label, o.Subtitle, o.Value, o.Status.label, o.Result.label))
 	}
@@ -446,11 +417,7 @@ func barEntry(k tokens, o barEntryOptions) ui.Element {
 	// TODO(mygo 1.0): .PaddingX(k.BarPadX) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .Radius(k.ButtonRadius) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	entry := ui.ButtonBase().Style(s.Height(k.TapTarget), s.Padding(0, k.BarPadX, 0, k.BarPadX), s.Radius(k.ButtonRadius)).Label(o.Label)
-	// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-	if entry.Pressed() {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		entry.Background(k.Hit)
-	}
+	entry.Style(s.Pressed(s.Background(k.Hit)))
 	entry.Children(func() {
 		// An entry is a green word at 13 pt, so it takes the ink rather than
 		// the fill's green: the fill's is 2.4:1 on a light page (theme.go).
@@ -504,11 +471,7 @@ func actionButton(k tokens, o actionOptions) ui.Element {
 		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
 		button.Border(1, k.Border)
 	}
-	// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-	if button.Pressed() {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		button.Background(hit)
-	}
+	button.Style(s.Pressed(s.Background(hit)))
 	button.Children(func() {
 		// TODO(mygo 1.0): .FontSize(k.Body) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// TODO(mygo 1.0): .TextColor(label) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -539,11 +502,7 @@ func primaryRow(k tokens, o actionOptions) ui.Element {
 		// TODO(mygo 1.0): .Background(k.AccentFill) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// TODO(mygo 1.0): .PaddingX(k.ButtonPadX) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		button := ui.ButtonBase().Style(s.Grow(1), s.Height(k.PrimaryHeight), s.Radius(k.PrimaryRadius), s.Background(k.AccentFill), s.Padding(0, k.ButtonPadX, 0, k.ButtonPadX)).Label(o.Label)
-		// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-		if button.Pressed() {
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			button.Background(k.AccentFillHit)
-		}
+		button.Style(s.Pressed(s.Background(k.AccentFillHit)))
 		button.Children(func() {
 			// TODO(mygo 1.0): .Gap(k.GapMid) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(k.GapMid)).Children(func() {
@@ -812,11 +771,7 @@ func conversationRow(k tokens, o rowOptions) ui.Element {
 			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 			row.Background(k.Surface).Checked(true)
 		}
-		// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-		if row.Pressed() {
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			row.Background(k.Hit)
-		}
+		row.Style(s.Pressed(s.Background(k.Hit)))
 		row.Children(func() {
 			conversationTile(k, o.Title, o.Tiles, o.Project)
 			// TODO(mygo 1.0): .Gap(k.RowGap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -1073,11 +1028,7 @@ func replyFooterIcon(k tokens, glyph, label string, action func()) {
 	// TODO(mygo 1.0): .Size(k.TapTarget) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .Radius(k.ButtonRadius) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	button := ui.ButtonBase().Style(s.Width(k.TapTarget), s.Height(k.TapTarget), s.Radius(k.ButtonRadius), s.Align(s.Center), s.Justify(s.Center)).Label(label)
-	// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-	if button.Pressed() {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		button.Background(k.Hit)
-	}
+	button.Style(s.Pressed(s.Background(k.Hit)))
 	button.Children(func() {
 		// TODO(mygo 1.0): .Size(k.MessageActionIcon) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// TODO(mygo 1.0): .TextColor(k.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -1168,11 +1119,7 @@ func bottomNav(k tokens, items []navItem, selected int, onSelect func(int)) ui.E
 						onSelect(i)
 					}
 				})
-			// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-			if tab.Pressed() {
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				tab.Background(k.Hit)
-			}
+			tab.Style(s.Pressed(s.Background(k.Hit)))
 			tab.Children(func() {
 				if item.Glyph != nil {
 					// TODO(mygo 1.0): .Size(k.NavIcon) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -1232,11 +1179,7 @@ func fileRow(k tokens, o fileRowOptions) ui.Element {
 		row := ui.Row().Style(s.Width(s.Fill), s.MinHeight(k.RowHeight), s.Align(s.Center), s.Padding(rowPadY, k.PagePadding, rowPadY, k.PagePadding), s.Gap(k.RowIconGap))
 		if o.OnClick != nil {
 			row.Role(ui.RoleButton).Label(name).Disabled(o.Disabled)
-			// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-			if row.Pressed() {
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				row.Background(k.Hit)
-			}
+			row.Style(s.Pressed(s.Background(k.Hit)))
 		} else {
 			row.Role(ui.RoleText).Label(name)
 		}
