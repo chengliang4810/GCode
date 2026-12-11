@@ -99,7 +99,7 @@ func TestCompletedReplyFooterCanCopyOrSelectItsOwnSource(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 	tt.Advance(500 * time.Millisecond)
-	if a.replySource.open {
+	if a.replySourceOpen.Get() {
 		t.Fatalf("Back did not close the raw text sheet: %v", tt.Texts())
 	}
 	if a.openSession != "s1" || !tt.HasText("Result") {

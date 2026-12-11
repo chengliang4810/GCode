@@ -11,7 +11,6 @@ import (
 )
 
 type replySourcePanel struct {
-	open      bool
 	owner     *link
 	sessionID string
 	messageID string
@@ -30,9 +29,9 @@ func (a *app) replyFooter(k tokens, row transcriptRow, copyState *replyCopyState
 			// TODO(mygo 1.0): replyFooterIcon no longer takes a context: give the key to the element it makes with .Key
 			replyFooterIcon(k, "document", a.t("Select text"), func() {
 				a.replySource = replySourcePanel{
-					open: true, owner: a.link, sessionID: a.openSession, messageID: row.ID, text: row.Text,
+					owner: a.link, sessionID: a.openSession, messageID: row.ID, text: row.Text,
 				}
-				a.repaint()
+				a.replySourceOpen.Set(true)
 			})
 		})
 		if row.DurationMS > 0 {
@@ -52,33 +51,29 @@ func (a *app) replyFooter(k tokens, row transcriptRow, copyState *replyCopyState
 func (a *app) replySourceSheet(k tokens) {
 	c := ui.Current()
 	panel := &a.replySource
-	if panel.owner != a.link || panel.sessionID != a.openSession || a.screen != screenTranscript {
-		*panel = replySourcePanel{}
-	}
+	ui.Watch(a.replySourceOpen.Get, func(open, _ bool) {
+		if !open {
+			*panel = replySourcePanel{}
+		}
+	})
 	title := a.t("Select text")
-	height := c.Size().Get().Height
-	safe := c.SafeArea().Get()
-	safeTop, safeBottom := safe.Top, safe.Bottom
-	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep panel.open in a *ui.Signal and pass it
-	ui.DialogBase(&panel.open, func(backdrop, dialog ui.Element) {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		backdrop.Background(s.RGBA(0, 0, 0, 0.33))
-		// TODO(mygo 1.0): .Clip is an attribute now: put s.Overflow(s.Clip) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Bottom is an attribute now: put s.Bottom(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Right is an attribute now: put s.Right(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Left is an attribute now: put s.Left(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Absolute is an attribute now: put s.Position(s.Absolute) in the element's Style, given a signal or a function of the state
-		dialog.Label(title).Absolute().Left(k.GapMid).Right(k.GapMid).
-			Bottom(safeBottom + k.GapMid).Height(max(0, height-safeTop-safeBottom-2*k.GapMid)).
-			Background(k.Card).Radius(k.ComposerHeight / 2).Clip()
+	ui.DialogBase(a.replySourceOpen, func(backdrop, dialog ui.Element) {
+		if panel.owner != a.link || panel.sessionID != a.openSession || a.screen != screenTranscript {
+			a.replySourceOpen.Set(false)
+			return
+		}
+		backdrop.Style(s.Background(s.RGBA(0, 0, 0, 0.33)))
+		dialog.Label(title).Style(s.Position(s.Absolute), s.Left(k.GapMid), s.Right(k.GapMid),
+			s.Bottom(func() float32 { return c.SafeArea().Get().Bottom + k.GapMid }),
+			s.Height(func() float32 {
+				safe := c.SafeArea().Get()
+				return max(0, c.Size().Get().Height-safe.Top-safe.Bottom-2*k.GapMid)
+			}), s.Background(k.Card), s.Radius(k.ComposerHeight/2), s.Overflow(s.Clip))
 		header := k
 		header.Page = k.Card
 		phoneBar(header, barOptions{Title: title, Trailing: func() {
 			// TODO(mygo 1.0): barIcon no longer takes a context: give the key to the element it makes with .Key
-			barIcon(k, "close", a.t("Close"), false, func() { panel.open = false })
+			barIcon(k, "close", a.t("Close"), false, func() { a.replySourceOpen.Set(false) })
 		}})
 		ui.ScrollView().Key(panel.messageID).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 			replySourceText(k, panel.text)
@@ -92,9 +87,5 @@ func (a *app) replySourceSheet(k tokens) {
 				Label: a.t("Copy all"), OnClick: func() { panel.copy.write(panel.text) },
 			}).Style(s.Width(s.Fill))
 		})
-	}).Key("reply-source-dialog")
-
-	if !panel.open && panel.owner != nil {
-		*panel = replySourcePanel{}
-	}
+	})
 }
