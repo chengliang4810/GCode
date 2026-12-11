@@ -128,29 +128,23 @@ func (a *App) automationPage() {
 			// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(s.Error).Style(style.Margin(12, 20), style.TextColor(a.palette.Readable(a.palette.Danger)))
 		}
-		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-		width, _ := c.Size()
-		narrow := width < 800
-		var body ui.Element
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if narrow {
-			body = ui.Column().Key("automation-body").Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0))
-		} else {
-			body = ui.Row().Key("automation-body").Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0))
-		}
-		// TODO(mygo 1.0): .AlignItems is an attribute now: put s.Align(…) in the element's Style, given a signal or a function of the state
-		body.AlignItems(style.Stretch).Children(func() {
-			list := ui.Column().Key("automation-list").Style(style.Gap(12), style.Padding(16), style.MinHeight(0))
-			if narrow {
-				// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .FillWidth is an attribute now: put s.Width(s.Fill) in the element's Style, given a signal or a function of the state
-				list.FillWidth().Height(190)
-			} else {
-				// TODO(mygo 1.0): .Shrink is an attribute now: put s.Shrink(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .FillHeight is an attribute now: put s.Height(s.Fill) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-				list.Width(280).FillHeight().Shrink(0)
-			}
+		viewport := c.Size()
+		narrow := func() bool { return viewport.Get().Width < 800 }
+		body := ui.Box().Key("automation-body").Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Align(style.Stretch),
+			style.Dynamic(func() style.Attr {
+				if narrow() {
+					return style.Direction(style.Vertical)
+				}
+				return style.Direction(style.Horizontal)
+			}))
+		body.Children(func() {
+			list := ui.Column().Key("automation-list").Style(style.Gap(12), style.Padding(16), style.MinHeight(0),
+				style.Dynamic(func() style.Attr {
+					if narrow() {
+						return style.Of(style.Width(style.Fill), style.Height(190))
+					}
+					return style.Of(style.Width(280), style.Height(style.Fill), style.Shrink(0))
+				}))
 			list.Children(func() {
 				ui.Row().Style(style.Width(style.Fill), style.Gap(4), style.Wrap(true)).Children(func() {
 					for _, option := range []struct{ value, label string }{{"", "All"}, {"active", "Active"}, {"paused", "Paused"}} {
@@ -159,8 +153,7 @@ func (a *App) automationPage() {
 						if active {
 							variant = designsystem.ButtonSecondary
 						}
-						// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-						designsystem.Button(c.Key("automation-filter-"+option.value), label, variant).Checked(active).
+						designsystem.Button(label, variant).Key("automation-filter-" + option.value).Checked(active).
 							Children(func() { ui.Text(label).Style(style.SingleLine(true)) }).OnClick(func() { s.Filter = option.value })
 					}
 				})
@@ -200,15 +193,12 @@ func (a *App) automationPage() {
 				})
 			})
 			divider := ui.Box().Style(style.Background(style.Palette.Border), style.NoShrink(true))
-			if narrow {
-				// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .FillWidth is an attribute now: put s.Width(s.Fill) in the element's Style, given a signal or a function of the state
-				divider.FillWidth().Height(1)
-			} else {
-				// TODO(mygo 1.0): .FillHeight is an attribute now: put s.Height(s.Fill) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-				divider.Width(1).FillHeight()
-			}
+			divider.Style(style.Dynamic(func() style.Attr {
+				if narrow() {
+					return style.Of(style.Width(style.Fill), style.Height(1))
+				}
+				return style.Of(style.Width(1), style.Height(style.Fill))
+			}))
 			ui.ScrollView().Key("automation-detail").Style(style.Grow(1), style.MinWidth(0), style.Padding(24), style.Gap(20), style.Justify(style.Start)).Children(func() {
 				if selected == nil {
 					return
@@ -333,15 +323,13 @@ func automationSummaryTexts(parts ...string) {
 }
 
 func (a *App) automationForm() {
-	c := ui.Current()
 	s := &a.automationUI
 	d := &s.Draft
 	resourceText("automation-name", "Automation name", &d.Name)
 	ui.Column().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
 		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(tr("Prompt")).Style(style.TextColor(a.palette.Muted))
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		designsystem.TextArea(c.Key("automation-prompt"), &d.Prompt).Height(140).FillWidth().Label(tr("Automation prompt"))
+		designsystem.TextArea(&d.Prompt).Key("automation-prompt").Style(style.Height(140), style.Width(style.Fill)).Label(tr("Automation prompt"))
 	})
 	projects := []settingOption{{"", "No project"}}
 	for _, p := range a.state.Projects {
@@ -372,7 +360,7 @@ func (a *App) automationForm() {
 	}
 	automationSection("Session behavior", func() {
 		a.automationSelect("automation-target", "Bind existing session", &d.TargetSessionID, targets)
-		designsystem.Checkbox(c.Key("automation-continuous"), &d.Continuous, tr("Continue the same session"))
+		designsystem.Checkbox(&d.Continuous, tr("Continue the same session")).Key("automation-continuous")
 	})
 	automationSection("Trigger settings", func() {
 		ui.Row().Key("automation-trigger-fields").Style(style.Width(style.Fill), style.Wrap(true), style.Gap(12)).Children(func() {
@@ -393,8 +381,8 @@ func (a *App) automationForm() {
 			ui.Text(tr("Example: 0 9 * * 1-5 runs at 09:00 on weekdays.")).Style(style.TextColor(a.palette.Muted))
 		}
 		ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(12)).Children(func() {
-			designsystem.Checkbox(c.Key("automation-once"), &d.Once, tr("Run once"))
-			designsystem.Checkbox(c.Key("automation-enabled"), &d.Enabled, tr("Enabled"))
+			designsystem.Checkbox(&d.Once, tr("Run once")).Key("automation-once")
+			designsystem.Checkbox(&d.Enabled, tr("Enabled")).Key("automation-enabled")
 		})
 	})
 }
