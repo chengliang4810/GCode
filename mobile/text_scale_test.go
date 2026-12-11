@@ -17,7 +17,10 @@ func TestPhoneTokensFollowSystemTextScale(t *testing.T) {
 	a := newApp()
 	var got tokens
 	tt := ui.NewTester(func() {
-		got = a.phoneTokens()
+		c := ui.Current()
+		ui.DynamicOn(func() float32 { return c.Preferences().TextScale }, func(_ float32) {
+			got = a.phoneTokens()
+		})
 		ui.Box()
 	}, 360, 800)
 	tt.SetPreferences(ui.Preferences{TextScale: 1.5})

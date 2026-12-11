@@ -45,7 +45,7 @@ const (
 // It implements no business behaviour — every conversation, run and tool call
 // belongs to the host, and the phone only shows what the host sends.
 type mobileRoute struct {
-	screen                 int
+	screen, fontPercent    int
 	host, project, session string
 	drafting, finding      bool
 }
@@ -146,20 +146,21 @@ func (a *app) view() {
 	a.syncRoute()
 	c := ui.Current()
 	type layout struct {
-		route mobileRoute
-		theme *ui.Theme
-		wide  bool
+		route     mobileRoute
+		theme     *ui.Theme
+		wide      bool
+		textScale float32
 	}
 	ui.DynamicOn(func() layout {
 		theme := c.Theme()
-		return layout{a.route.Get(), theme, c.Size().Get().Width >= phoneTokens(theme).WideAt}
+		return layout{a.route.Get(), theme, c.Size().Get().Width >= phoneTokens(theme).WideAt, c.Preferences().TextScale}
 	}, func(_ layout) { a.routeView() })
 }
 
 func (a *app) syncRoute() {
 	a.route.Set(mobileRoute{
 		screen: a.screen, host: a.deviceAddress, project: a.projectID, session: a.openSession,
-		drafting: a.drafting, finding: a.conversationFindOpen(),
+		drafting: a.drafting, finding: a.conversationFindOpen(), fontPercent: a.fontPercent(),
 	})
 }
 
