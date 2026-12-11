@@ -24,6 +24,12 @@ func TextInput(value *string) *ui.TextInputElement {
 
 // TextArea creates a shared multiline input. Its height belongs to page layout.
 func TextArea(value *string) *ui.TextAreaElement {
+	text := ui.NewSignal(*value)
+	return TextAreaSignal(text).OnChange(func() { *value = text.Peek() })
+}
+
+// TextAreaSignal binds the shared multiline input to a reactive value.
+func TextAreaSignal(value *ui.Signal[string]) *ui.TextAreaElement {
 	tokens := design.Controls()
 	input := textArea(value)
 	input.Style(style.Radius(tokens.InputRadius), style.BorderWidth(tokens.BorderWidth), style.BorderColor(style.Palette.Border))
@@ -32,15 +38,15 @@ func TextArea(value *string) *ui.TextAreaElement {
 
 // ComposerTextArea sits inside a shared composer surface.
 func ComposerTextArea(value *string) *ui.TextAreaElement {
-	input := textArea(value)
+	text := ui.NewSignal(*value)
+	input := textArea(text).OnChange(func() { *value = text.Peek() })
 	input.Style(style.Background(style.Palette.Surface), style.BorderWidth(0))
 	return input
 }
 
-func textArea(value *string) *ui.TextAreaElement {
+func textArea(value *ui.Signal[string]) *ui.TextAreaElement {
 	tokens := design.Controls()
-	text := ui.NewSignal(*value)
-	input := ui.TextArea(text).OnChange(func() { *value = text.Peek() })
+	input := ui.TextArea(value)
 	input.Style(style.FontSize(func() float32 { return design.TextSize(tokens.FontSize) }), style.Padding(tokens.InputPaddingY, tokens.InputPaddingX))
 	return input
 }

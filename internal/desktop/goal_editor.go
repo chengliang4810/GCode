@@ -12,13 +12,16 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 type goalEditorState struct {
-	input                            ui.Handle
+	viewRevision                     *ui.Signal[uint64]
 	focusPending                     bool
 	goalID, original, draft, failure string
 	revision                         uint64
 	busy                             bool
+}
+
+func (state *goalEditorState) refreshView() {
+	state.viewRevision.Update(func(revision uint64) uint64 { return revision + 1 })
 }
 
 func (a *App) sessionGoal(sessionID string) *contracts.SessionGoal {
@@ -36,7 +39,7 @@ func (a *App) goalEditor(sessionID string) *goalEditorState {
 	}
 	state := a.goalEditors[sessionID]
 	if state == nil {
-		state = &goalEditorState{}
+		state = &goalEditorState{viewRevision: ui.NewSignal(uint64(0))}
 		a.goalEditors[sessionID] = state
 	}
 	if goal := a.sessionGoal(sessionID); goal != nil && !state.busy && state.draft == state.original {
@@ -66,16 +69,19 @@ func (a *App) saveGoalEditor(sessionID string, state *goalEditorState) {
 	edit := contracts.GoalEditInput{Objective: strings.TrimSpace(state.draft), ExpectedRevision: state.revision}
 	if err := edit.Validate(); err != nil {
 		state.failure = a.t("The goal must contain 1 to 4000 characters.")
+		state.refreshView()
 		return
 	}
 	command := contracts.Command{Kind: "goal.edit", SessionID: sessionID, ID: state.goalID, GoalEdit: &edit}
 	submitted := state.draft
 	state.busy, state.failure = true, ""
+	state.refreshView()
 	scope, generation := a.captureSessionScope()
 	a.backgroundTask(func() func() {
 		err := a.service.Execute(a.ctx, command)
 		snapshot, snapshotErr := a.service.Snapshot(a.ctx, scope...)
 		return func() {
+			defer state.refreshView()
 			state.busy = false
 			if err != nil {
 				state.failure = err.Error()
@@ -98,45 +104,55 @@ func (a *App) saveGoalEditor(sessionID string, state *goalEditorState) {
 }
 
 func (a *App) goalEditorView(sessionID string) {
-	c := ui.Current()
 	state := a.goalEditor(sessionID)
 	goal := a.sessionGoal(sessionID)
-	// TODO(mygo 1.0): c.OnShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown; for the keys while the focus is inside an element, el.OnShortcut(mods, key, fn)
-	c.OnShortcut(ui.Cmd, ui.KeyS, func() {
-		if goal != nil {
-			a.saveGoalEditor(sessionID, state)
-		}
-	})
-	ui.Column().Key("goal-editor:"+sessionID).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+	draft := ui.NewSignal(state.draft)
+	ui.Watch(state.viewRevision.Get, func(_, _ uint64) { draft.Set(state.draft) })
+	ui.Column().Key("goal-editor:"+sessionID).Style(s.Width(s.Fill), s.Height(s.Fill)).
+		OnShortcut(ui.Cmd, ui.KeyS, func() {
+			if a.sessionGoal(sessionID) != nil {
+				a.saveGoalEditor(sessionID, state)
+			}
+		}).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Padding(8, 12), s.Gap(8), s.Justify(s.End), s.Align(s.Center)).Children(func() {
-			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-			textButton(tr("Reload goal")).Disabled(goal == nil || state.busy).OnClick(func() {
+			textButton(tr("Reload goal")).Disabled(func() bool {
+				state.viewRevision.Get()
+				return goal == nil || state.busy
+			}).OnClick(func() {
 				if current := a.sessionGoal(sessionID); current != nil {
 					state.goalID, state.original, state.draft, state.failure = current.ID, current.Objective, current.Objective, ""
 					state.revision = current.Revision
+					state.refreshView()
 				}
 			})
-			saveLabel := "Save goal"
-			if state.busy {
-				saveLabel = "Saving…"
-			}
-			// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
-			primaryButton(tr(saveLabel)).Label(tr("Save goal")).
-				Disabled(goal == nil || state.busy || state.draft == state.original).
-				OnClick(func() { a.saveGoalEditor(sessionID, state) })
+			ui.DynamicOn(func() bool {
+				state.viewRevision.Get()
+				return state.busy
+			}, func(busy bool) {
+				saveLabel := "Save goal"
+				if busy {
+					saveLabel = "Saving…"
+				}
+				primaryButton(tr(saveLabel)).Label(tr("Save goal")).Disabled(func() bool {
+					state.viewRevision.Get()
+					return goal == nil || busy || draft.Get() == state.original
+				}).OnClick(func() { a.saveGoalEditor(sessionID, state) })
+			})
 		})
 		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.Padding(16)).Children(func() {
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			designsystem.TextArea(c.Key("goal-editor-input:"+sessionID), &state.draft).Bind(&state.input).FillWidth().Height(280).Label(tr("Goal objective"))
+			input := designsystem.TextAreaSignal(draft).OnChange(func() { state.draft = draft.Peek() })
+			input.Key("goal-editor-input:"+sessionID).Style(s.Width(s.Fill), s.Height(280)).Label(tr("Goal objective"))
 			if state.focusPending {
-				state.input.Focus()
+				input.AutoFocus()
 				state.focusPending = false
 			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if state.failure != "" {
-				// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(state.failure).Style(s.Width(s.Fill), s.Margin(10, 0), s.TextColor(a.palette.Readable(a.palette.Danger)))
+			failure := func() string {
+				state.viewRevision.Get()
+				return state.failure
 			}
+			ui.Show(func() bool { return failure() != "" }, func() {
+				ui.Text(failure).Style(s.Width(s.Fill), s.Margin(10, 0), s.TextColor(a.palette.Readable(a.palette.Danger)))
+			})
 			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if goal == nil {
 				ui.Text(tr("This conversation no longer has a goal.")).Style(s.Margin(10, 0))
