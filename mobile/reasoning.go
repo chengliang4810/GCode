@@ -192,6 +192,7 @@ func (a *app) pickComposerModel(id string) {
 		draft.modelID = id
 		a.rememberComposerModel(a.deviceAddress, id)
 		draft.reasoningLevel = defaultComposerEffort(entry, "")
+		draft.position.composerChanged()
 		a.chatPanelOpen.Set(false)
 		return
 	}
@@ -214,6 +215,7 @@ func (a *app) pickComposerEffort(modelID, level string) {
 	if a.isDraftComposer() {
 		draft := &a.deviceNavigation().newChat
 		draft.modelID, draft.reasoningLevel = modelID, level
+		draft.position.composerChanged()
 		a.chatPanelOpen.Set(false)
 		return
 	}

@@ -55,8 +55,13 @@ func (l *link) composerModels() []contracts.Model {
 func (a *app) conversationComposer(k tokens, position *conversationNavigation, status conversationStatus) {
 	lineHeight := k.Title * k.TranscriptLineHeight
 	padY := max(k.GapSmall, (k.TapTarget-lineHeight)/2)
-	pendingEdit := a.queueEditPending(position)
-	pendingDraft := a.drafting && a.deviceNavigation().newChat.submitting
+	revision := position.composerChanges()
+	locked := func() bool {
+		revision.Get()
+		return a.queueEditPending(position) || a.drafting && a.deviceNavigation().newChat.submitting
+	}
+	type changes struct{ host, draft uint64 }
+	composerState := func() changes { return changes{a.hostRevision.Get(), revision.Get()} }
 	type runControls struct{ running, stopping bool }
 	run := ui.NewMemo(func() runControls {
 		a.hostRevision.Get()
@@ -75,15 +80,18 @@ func (a *app) conversationComposer(k tokens, position *conversationNavigation, s
 				// TODO(mygo 1.0): cardNote no longer takes a context: give the key to the element it makes with .Key
 				cardNote(k, label, k.Muted).Role(ui.RoleStatus).Label(label)
 			}
-			a.conversationAttachments(k)
+			ui.DynamicOn(composerState, func(_ changes) { a.conversationAttachments(k) })
 			// TODO(mygo 1.0): .MinHeight(k.ComposerHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			// TODO(mygo 1.0): .Background(k.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			// TODO(mygo 1.0): .Radius(k.ComposerHeight / 2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			// TODO(mygo 1.0): .Border(k.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Row().Style(s.Width(s.Fill), s.MinHeight(k.ComposerHeight), s.Align(s.End), s.Background(k.Card), s.Radius(k.ComposerHeight/2), s.BorderWidth(k.Hairline), s.BorderColor(k.Border)).Children(func() {
 				// TODO(mygo 1.0): composerAction no longer takes a context: give the key to the element it makes with .Key
-				composerAction(k, a.t("Add files"), "plus", composerActionOptions{
-					disabled: position.pickingAttachments || pendingEdit || pendingDraft, action: a.openComposerAdd,
+				ui.DynamicOn(func() bool {
+					pending := locked()
+					return pending || position.pickingAttachments
+				}, func(disabled bool) {
+					composerAction(k, a.t("Add files"), "plus", composerActionOptions{disabled: disabled, action: a.openComposerAdd})
 				})
 				// TODO(mygo 1.0): .MinHeight(k.TapTarget) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				// TODO(mygo 1.0): .MaxHeight(k.TapTarget * 3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -97,7 +105,7 @@ func (a *app) conversationComposer(k tokens, position *conversationNavigation, s
 					Lines(1, 4).
 					Placeholder(a.t("Message…"))
 				input.Key(position).
-					Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.MinHeight(k.TapTarget), s.MaxHeight(k.TapTarget*3), s.FixedLineHeight(lineHeight), s.Padding(padY, k.GapSmall), s.FontSize(k.Title), s.PlaceholderColor(k.Faint), s.CaretColor(k.AccentInk)).Disabled(pendingEdit || pendingDraft).
+					Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.MinHeight(k.TapTarget), s.MaxHeight(k.TapTarget*3), s.FixedLineHeight(lineHeight), s.Padding(padY, k.GapSmall), s.FontSize(k.Title), s.PlaceholderColor(k.Faint), s.CaretColor(k.AccentInk)).Disabled(locked).
 					Label(a.t("Message the host"))
 
 				ui.DynamicOn(run.Get, func(state runControls) {
@@ -114,10 +122,17 @@ func (a *app) conversationComposer(k tokens, position *conversationNavigation, s
 					})
 				})
 				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				ui.Show(func() bool { return strings.TrimSpace(draft.Get()) != "" || len(position.attachments) != 0 }, func() {
+				ui.Show(func() bool {
+					revision.Get()
+					return strings.TrimSpace(draft.Get()) != "" || len(position.attachments) != 0
+				}, func() {
 					// TODO(mygo 1.0): composerAction no longer takes a context: give the key to the element it makes with .Key
-					composerAction(k, a.t("Send"), "arrow-up", composerActionOptions{
-						circle: true, disabled: position.pickingAttachments || position.sendingAttachments || pendingEdit || pendingDraft || a.currentComposerMetadata().missingRoute, action: a.send,
+					ui.DynamicOn(func() bool {
+						a.hostRevision.Get()
+						pending := locked()
+						return pending || position.pickingAttachments || position.sendingAttachments || a.currentComposerMetadata().missingRoute
+					}, func(disabled bool) {
+						composerAction(k, a.t("Send"), "arrow-up", composerActionOptions{circle: true, disabled: disabled, action: a.send})
 					})
 				}, func() {
 					ui.Show(func() bool { return !run.Get().running }, func() {
@@ -126,7 +141,7 @@ func (a *app) conversationComposer(k tokens, position *conversationNavigation, s
 					})
 				})
 			})
-			ui.DynamicOn(a.hostRevision.Get, func(_ uint64) { a.composerFooter(k, a.currentComposerMetadata()) })
+			ui.DynamicOn(composerState, func(_ changes) { a.composerFooter(k, a.currentComposerMetadata()) })
 		})
 }
 

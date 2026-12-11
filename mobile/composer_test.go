@@ -134,6 +134,7 @@ func TestComposerOffersSendForAnAttachmentWithoutDraftText(t *testing.T) {
 		t.Fatalf("the attachment-only message cannot be sent: %v", tt.Texts())
 	}
 	view.pickingAttachments = true
+	view.composerChanged()
 	tt.Frame()
 	send, found = tt.AccessByRole(ui.RoleButton, a.t("Send"))
 	if !found || !send.Disabled {

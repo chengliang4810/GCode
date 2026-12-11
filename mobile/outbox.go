@@ -95,6 +95,7 @@ func (a *app) restoreOutgoing(item outgoing) {
 		if draft.position.draftSignal().Peek() == "" {
 			draft.position.draftSignal().Set(item.send.Text)
 			draft.position.attachments = append(draft.position.attachments, item.send.Attachments...)
+			draft.position.composerChanged()
 		}
 		return
 	}
@@ -102,6 +103,7 @@ func (a *app) restoreOutgoing(item outgoing) {
 	if view.draftSignal().Peek() == "" {
 		view.draftSignal().Set(item.send.Text)
 		view.attachments = append(item.send.Attachments, view.attachments...)
+		view.composerChanged()
 	}
 }
 

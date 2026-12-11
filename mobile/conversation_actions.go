@@ -259,6 +259,7 @@ func queueAttachmentNames(row contracts.QueuedMessage) string {
 }
 
 func queueDraftAvailable(view *conversationNavigation) bool {
+	view.composerChanges().Get()
 	return strings.TrimSpace(view.draftSignal().Get()) == "" && len(view.attachments) == 0 &&
 		!view.pickingAttachments && !view.sendingAttachments
 }
@@ -281,6 +282,7 @@ func (a *app) performQueueAction(state *chatActionState, panel *chatActionSheet,
 			state.movingDrafts = make(map[*conversationNavigation]bool)
 		}
 		state.movingDrafts[destination] = true
+		destination.composerChanged()
 	}
 	panel.changed()
 	go func() {
@@ -297,6 +299,9 @@ func (a *app) settleQueueAction(state *chatActionState, panel *chatActionSheet, 
 	defer panel.changed()
 	panel.busy = false
 	delete(state.movingDrafts, destination)
+	if destination != nil {
+		defer destination.composerChanged()
+	}
 	if err != nil {
 		panel.notice = a.describe(err)
 		return

@@ -32,6 +32,7 @@ func (a *app) pickConversationFiles() {
 		return
 	}
 	view.pickingAttachments = true
+	view.composerChanged()
 	a.notice = ""
 	a.repaint()
 	window, title := a.win, a.t("Attach files")
@@ -48,6 +49,7 @@ func (a *app) pickConversationFiles() {
 			cancel()
 		}
 		a.update(func() {
+			defer view.composerChanged()
 			view.pickingAttachments = false
 			if !a.hasAttachmentDraft(address, id, view) {
 				if len(staged) > 0 {
@@ -143,6 +145,7 @@ func (a *app) removeConversationFile(view *conversationNavigation, item contract
 		return
 	}
 	view.attachments = slices.Delete(view.attachments, index, index+1)
+	view.composerChanged()
 	a.repaint()
 	go releaseConversationFiles(client, []contracts.Attachment{item})
 }

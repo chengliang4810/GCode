@@ -489,12 +489,14 @@ func (a *app) send() {
 	view.draftSignal().Set("")
 	view.attachments = nil
 	view.sendingAttachments = len(attachments) > 0
+	view.composerChanged()
 	a.notice = ""
 	a.repaint()
 	if !l.connected() {
 		// A message written during a blip is kept, not refused: the link is
 		// already retrying, and the person should not have to send it again.
 		view.sendingAttachments = false
+		view.composerChanged()
 		a.enqueueOutgoing(outgoing{address: a.deviceAddress, send: request})
 		return
 	}
@@ -503,6 +505,7 @@ func (a *app) send() {
 		defer cancel()
 		err := l.sendRequest(ctx, request)
 		a.update(func() {
+			defer view.composerChanged()
 			view.sendingAttachments = false
 			if err != nil {
 				if l.connected() {

@@ -104,6 +104,7 @@ func (a *app) sendDraft() {
 	}
 	draft.pending = &request
 	draft.submitting = true
+	position.composerChanged()
 	a.notice = ""
 	a.repaint()
 	owner := a.link
@@ -111,7 +112,7 @@ func (a *app) sendDraft() {
 		// A first message written during a blip starts its conversation as soon
 		// as the stream is back; the draft stays in the outbox until then.
 		draft.submitting = false
-		*position = conversationNavigation{}
+		position.clearComposer()
 		a.enqueueOutgoing(outgoing{address: a.deviceAddress, draft: true, send: request})
 		return
 	}
@@ -121,6 +122,7 @@ func (a *app) sendDraft() {
 		id, err := owner.sendFirst(ctx, request)
 		a.update(func() {
 			draft.submitting = false
+			defer position.composerChanged()
 			current := a.link == owner && a.drafting && a.composerPosition() == position
 			if err != nil {
 				if current && a.screen == screenTranscript {
@@ -130,7 +132,7 @@ func (a *app) sendDraft() {
 					// The link fell while the request was in flight. Keep the
 					// draft until the stream is back instead of asking the
 					// person to write it again.
-					*position = conversationNavigation{}
+					position.clearComposer()
 					a.enqueueOutgoing(outgoing{address: a.deviceAddress, draft: true, send: request})
 				}
 				return

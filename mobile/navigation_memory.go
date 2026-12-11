@@ -18,6 +18,7 @@ type deviceNavigation struct {
 
 type conversationNavigation struct {
 	draft              *ui.Signal[string]
+	composerRevision   *ui.Signal[uint64]
 	historyViewport    *ui.ScrollState
 	attachments        []contracts.Attachment
 	pickingAttachments bool
@@ -37,6 +38,25 @@ func (n *conversationNavigation) draftSignal() *ui.Signal[string] {
 		n.draft = ui.NewSignal("")
 	}
 	return n.draft
+}
+
+func (n *conversationNavigation) composerChanges() *ui.Signal[uint64] {
+	if n.composerRevision == nil {
+		n.composerRevision = ui.NewSignal(uint64(0))
+	}
+	return n.composerRevision
+}
+
+func (n *conversationNavigation) composerChanged() {
+	n.composerChanges().Update(func(revision uint64) uint64 { return revision + 1 })
+}
+
+func (n *conversationNavigation) clearComposer() {
+	n.attachments = nil
+	n.pickingAttachments = false
+	n.sendingAttachments = false
+	n.draftSignal().Set("")
+	n.composerChanged()
 }
 
 func (a *app) deviceNavigation() *deviceNavigation {
