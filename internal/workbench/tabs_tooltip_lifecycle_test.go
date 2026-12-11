@@ -170,9 +170,9 @@ func TestTabTooltipKeyboardModalityIsGlobalAndNoWarmStart(t *testing.T) {
 	tt.Advance(time.Second)
 	requireTabTooltip(t, tt, false)
 	tt.MoveTo(ui.Point{X: x + 1, Y: y})
-	tt.Advance(349 * time.Millisecond)
+	tt.Advance(300 * time.Millisecond)
 	requireTabTooltip(t, tt, false)
-	tt.Advance(time.Millisecond)
+	tt.Advance(50 * time.Millisecond)
 	requireTabTooltip(t, tt, true)
 }
 

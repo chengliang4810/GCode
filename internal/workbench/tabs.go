@@ -78,9 +78,23 @@ func (s *State) tabStrip(expanded func() bool, reduceMotion bool) {
 	p := s.palette()
 	fontSize := design.TextSize(design.TextBase)
 	s.tabTooltip.begin(len(s.tabs))
+	ui.Watch(func() bool { return len(c.KeysDown()) != 0 }, func(held, _ bool) {
+		if held {
+			s.tabTooltip.dismissVisible()
+		}
+	})
 	// shell/tabs.rs supplies one 4px top inset over the transparent titlebar;
 	// its fixed expand button follows the scrolling chips and add-tab button.
-	ui.Row().Key("workspace-tabs:"+s.scopeID).Label(tr("Workspace tabs")).ObserveInput(s.tabTooltip.input).OnScroll(func(ui.ScrollEvent) bool { s.tabTooltip.dismiss(); return false }).Style(style.Width(style.Fill), style.Height(38), style.NoShrink(true), style.Gap(4), style.Padding(4, 4, 0, 8), style.Align(style.Center), style.Overflow(style.Clip)).Children(func() {
+	row := ui.Row().Key("workspace-tabs:" + s.scopeID).Label(tr("Workspace tabs")).ObserveInput(s.tabTooltip.input)
+	row.OnScroll(func(event ui.ScrollEvent) bool {
+		bounds := row.Bounds()
+		point := ui.Point{X: bounds.X + event.X, Y: bounds.Y + event.Y}
+		if owner := s.tabTooltip.visible(); owner != nil && !owner.card.Contains(point) {
+			s.tabTooltip.dismissVisible()
+		}
+		return false
+	})
+	row.Style(style.Width(style.Fill), style.Height(38), style.NoShrink(true), style.Gap(4), style.Padding(4, 4, 0, 8), style.Align(style.Center), style.Overflow(style.Clip)).Children(func() {
 		viewport := ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill))
 		scroll, vibrancy := s.tabScroll, c.Vibrancy()
 		fade := func() [2]bool {

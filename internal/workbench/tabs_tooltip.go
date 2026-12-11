@@ -65,25 +65,32 @@ func (s *tabTooltipState) input(e ui.InputEvent) {
 			s.activity.PrimaryDown = true
 		}
 	case ui.InputPointerUp:
-		if e.Button == 0 && !e.Canceled {
-			s.activity.PrimaryDown = false
+		if !e.Canceled {
+			if e.Button == 0 {
+				s.activity.PrimaryDown = false
+			}
 			for _, owner := range s.owners {
 				owner.primaryDown = false
 			}
 		}
 		return
-	case ui.InputKeyDown:
 	default:
 		return
 	}
-	s.dismiss()
+	s.dismissVisible()
 }
 
-func (s *tabTooltipState) dismiss() {
+func (s *tabTooltipState) dismissVisible() {
+	changed := false
 	for _, owner := range s.owners {
-		owner.clear()
+		if owner.phase == tabTooltipVisible {
+			owner.clear()
+			changed = true
+		}
 	}
-	s.changed()
+	if changed {
+		s.changed()
+	}
 }
 
 func (s *tabTooltipState) changed() {
@@ -105,7 +112,7 @@ func (s *tabTooltipState) observe(index int, close bool, detail func() string, a
 		}
 	})
 	arm := func(point ui.Point) {
-		if owner.phase != tabTooltipIdle || owner.primaryDown || s.activity.PrimaryDown {
+		if owner.phase != tabTooltipIdle || owner.primaryDown || s.activity.PrimaryDown || len(c.KeysDown()) != 0 {
 			return
 		}
 		text := detail()
@@ -121,7 +128,7 @@ func (s *tabTooltipState) observe(index int, close bool, detail func() string, a
 		owner.deadline = c.Now().Add(delay)
 		owner.cancel = c.After(delay, func() {
 			owner.cancel = nil
-			if owner.primaryDown || s.activity.PrimaryDown || !anchor.Valid() {
+			if owner.primaryDown || len(c.KeysDown()) != 0 || !anchor.Valid() {
 				owner.clear()
 				return
 			}
