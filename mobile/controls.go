@@ -76,22 +76,17 @@ func phoneBar(k tokens, o barOptions) ui.Element {
 
 func phoneBottomSheet(k tokens, open *bool, title string, content func()) {
 	c := ui.Current()
-	height := c.Size().Get().Height
-	safe := c.SafeArea().Get()
-	safeTop, safeBottom := safe.Top, safe.Bottom
+	viewport, safeArea := c.Size(), c.SafeArea()
 	ui.DialogBase(open, func(backdrop, panel ui.Element) {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		backdrop.Background(s.RGBA(0, 0, 0, 0.33))
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Bottom is an attribute now: put s.Bottom(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Right is an attribute now: put s.Right(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Left is an attribute now: put s.Left(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Absolute is an attribute now: put s.Position(s.Absolute) in the element's Style, given a signal or a function of the state
-		panel.Label(title).Absolute().Left(0).Right(0).Bottom(safeBottom).
-			Height(max(0, min(height*0.92, height-safeTop-safeBottom))).
-			Background(k.Page).Radius(k.CardRadius, k.CardRadius, 0, 0)
+		backdrop.Style(s.Background(s.RGBA(0, 0, 0, 0.33)))
+		panel.Label(title).Style(
+			s.Position(s.Absolute), s.Left(0), s.Right(0),
+			s.Background(k.Page), s.Radius(k.CardRadius, k.CardRadius, 0, 0),
+			s.Dynamic(func() s.Attr {
+				height, safe := viewport.Get().Height, safeArea.Get()
+				return s.Of(s.Bottom(safe.Bottom), s.Height(max(0, min(height*.92, height-safe.Top-safe.Bottom))))
+			}),
+		)
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(content)
 	})
 }
@@ -334,9 +329,8 @@ func cardRow(k tokens, o cardRowOptions) ui.Element {
 			ui.Text("›").Style(s.FontSize(k.Title), s.TextColor(k.Faint), s.NoShrink(true)).AccessHidden(true)
 		}
 	})
-	// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-	if o.OnClick != nil && !o.Disabled && row.Clicked() {
-		o.OnClick()
+	if o.OnClick != nil {
+		row.OnClick(o.OnClick)
 	}
 	return row
 }
@@ -351,23 +345,16 @@ func cardNote(k tokens, text string, tone s.Color) ui.Element {
 }
 
 func cardSwitch(k tokens, glyph, label string, enabled bool, changed func(bool)) {
-	// TODO(mygo 1.0): .MinHeight(k.RowHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .PaddingX(k.CardPadX) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Gap(k.RowIconGap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Row().Style(s.Width(s.Fill), s.MinHeight(k.RowHeight), s.Align(s.Center), s.Padding(0, k.CardPadX, 0, k.CardPadX), s.Gap(k.RowIconGap)).Children(func() {
-		// TODO(mygo 1.0): .Size(k.RowIcon) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(k.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Icon(icon(glyph)).Style(s.Width(k.RowIcon), s.Height(k.RowIcon), s.TextColor(k.Text)).AccessHidden(true)
-		// TODO(mygo 1.0): .FontSize(k.CardText) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(label).Style(s.FontSize(k.CardText), s.Grow(1), s.Basis(0), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
-		// TODO(mygo 1.0): ui.SwitchBase takes a signal in 1.0, not a pointer: keep enabled in a *ui.Signal and pass it
-		// TODO(mygo 1.0): .Size(k.TapTarget) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.SwitchBase(&enabled).Style(s.Width(k.TapTarget), s.Height(k.TapTarget)).Label(label).
-			OnClick(func() { changed(enabled) }).Draw(func(p *ui.Painter, bounds ui.Rect) {
+		on := ui.NewSignal(enabled)
+		toggle := ui.SwitchBase(on).Style(s.Width(k.TapTarget), s.Height(k.TapTarget)).Label(label)
+		toggle.OnChange(func() { changed(on.Peek()) }).Draw(func(p *ui.Painter, bounds ui.Rect) {
 			height := k.RowIcon
 			track := ui.Rect{X: bounds.X, Y: bounds.Y + (bounds.H-height)/2, W: bounds.W, H: height}
 			face, knobX := k.Border, track.X+k.GapSmall/2
-			if enabled {
+			if on.Peek() {
 				face = k.Accent
 				knobX = track.X + track.W - height + k.GapSmall/2
 			}
@@ -375,6 +362,7 @@ func cardSwitch(k tokens, glyph, label string, enabled bool, changed func(bool))
 			diameter := height - k.GapSmall
 			p.Fill(ui.Rect{X: knobX, Y: track.Y + k.GapSmall/2, W: diameter, H: diameter}, k.Card, diameter/2)
 		})
+		ui.Effect(func() { on.Get(); toggle.Repaint() })
 	})
 }
 
