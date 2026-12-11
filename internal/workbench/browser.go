@@ -261,9 +261,16 @@ func (b *browser) changed() {
 	b.revision.Update(func(revision uint64) uint64 { return revision + 1 })
 }
 
+func (b *browser) bodyFocusRequests() *ui.Signal[uint64] {
+	if b.focusRequest == nil {
+		b.focusRequest = ui.NewSignal(uint64(0))
+	}
+	return b.focusRequest
+}
+
 func (b *browser) requestBodyFocus() {
 	b.focusBody = true
-	b.focusRequest.Update(func(revision uint64) uint64 { return revision + 1 })
+	b.bodyFocusRequests().Update(func(revision uint64) uint64 { return revision + 1 })
 }
 
 // allowsNavigation accepts HTTP(S) addresses. A file preview also follows
@@ -525,7 +532,7 @@ func (b *browser) renderPage() {
 				}
 				return 0
 			}))
-			ui.Watch(b.focusRequest.Get, func(_, _ uint64) {
+			ui.Watch(b.bodyFocusRequests().Get, func(_, _ uint64) {
 				if b.focusBody {
 					body.Focus()
 					b.focusBody = false
