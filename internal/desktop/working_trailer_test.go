@@ -271,8 +271,11 @@ func TestWorkingRetryVisibilityThresholdAndReset(t *testing.T) {
 
 func TestSideRetryStatusIsIndependent(t *testing.T) {
 	a, tt, child := sideViewTester(t)
-	for i := range a.state.Sessions {
-		session := &a.state.Sessions[i]
+	snapshot := a.state
+	snapshot.Sessions = slices.Clone(snapshot.Sessions)
+	snapshot.Revision++
+	for i := range snapshot.Sessions {
+		session := &snapshot.Sessions[i]
 		if session.ID == a.sessionID {
 			session.Status = contracts.Working
 			session.ModelRetry = &model.RetryStatus{Attempt: 4, MaxRetries: 10}
@@ -282,15 +285,19 @@ func TestSideRetryStatusIsIndependent(t *testing.T) {
 			session.ModelRetry = &model.RetryStatus{Attempt: 8, MaxRetries: 10}
 		}
 	}
+	a.apply(snapshot)
 	tt.Frame()
 	if !tt.HasText("Reconnecting... 4/10") || !tt.HasText("Reconnecting... 8/10") {
 		t.Fatal("main and side chat lost independent retry status")
 	}
-	for i := range a.state.Sessions {
-		if a.state.Sessions[i].ID == child.ID {
-			a.state.Sessions[i].ModelRetry = nil
+	snapshot.Sessions = slices.Clone(snapshot.Sessions)
+	snapshot.Revision++
+	for i := range snapshot.Sessions {
+		if snapshot.Sessions[i].ID == child.ID {
+			snapshot.Sessions[i].ModelRetry = nil
 		}
 	}
+	a.apply(snapshot)
 	tt.Frame()
 	if !tt.HasText("Reconnecting... 4/10") || tt.HasText("Reconnecting... 8/10") {
 		t.Fatal("settling child retry affected its parent")
