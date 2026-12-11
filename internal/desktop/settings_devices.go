@@ -10,6 +10,14 @@ import (
 )
 
 func (a *App) deviceSettings() {
+	revision := a.integrationUI.pageUpdates()
+	ui.Dynamic(func() {
+		revision.Get()
+		a.deviceSettingsContent()
+	})
+}
+
+func (a *App) deviceSettingsContent() {
 	if a.state.Runtime != nil || a.connections != nil {
 		for _, device := range a.state.Devices {
 			if device.Current {

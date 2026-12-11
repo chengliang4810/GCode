@@ -653,9 +653,15 @@ func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 		teamsChanged := teamUpdates != nil && !reflect.DeepEqual(a.state.TeamRuns, s.TeamRuns)
 		loginUpdates := a.integrationUI.loginRevision
 		loginChanged := loginUpdates != nil && !reflect.DeepEqual(a.state.Integrations.Login, s.Integrations.Login)
+		integrationChanged := a.integrationUI.pageRevision != nil &&
+			(!reflect.DeepEqual(a.state.Integrations, s.Integrations) || !reflect.DeepEqual(a.state.Devices, s.Devices) ||
+				!reflect.DeepEqual(a.state.Providers, s.Providers) || a.state.User.SignedIn != s.User.SignedIn)
 		cloudChanged := a.cloudPageRevision != nil && (a.state.User.SignedIn != s.User.SignedIn ||
 			!reflect.DeepEqual(a.state.Integrations.Cloud, s.Integrations.Cloud))
 		a.state = s
+		if integrationChanged {
+			a.integrationUI.refreshPage()
+		}
 		if providersChanged {
 			a.reconcileProviderSelection()
 			a.modelsUI.refreshProviders()

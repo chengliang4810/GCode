@@ -149,10 +149,13 @@ func TestDevicesCopyRenameAndScope(t *testing.T) {
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("Studio")
 	tt.Key(0, ui.KeyEnter)
-	if a.integrationUI.RenameOpen || a.state.Devices[0].Name != "Studio" {
+	if a.integrationUI.RenameOpen || a.state.Devices[0].Name != "Studio" || !tt.HasText("Studio") {
 		t.Fatal("rename did not save/close dialog")
 	}
-	a.state.Integrations.WorkspaceScope = "local"
+	snapshot := a.state
+	snapshot.Revision++
+	snapshot.Integrations.WorkspaceScope = "local"
+	a.apply(snapshot)
 	tt.Frame()
 	if tt.HasText("Other devices") || !tt.HasText("Devices in this local workspace.") {
 		t.Fatal("local workspace claimed synced device metadata")

@@ -18,12 +18,26 @@ type integrationUIState struct {
 	RenameOpen                       bool
 	renameVisible                    *ui.Signal[bool]
 	loginRevision                    *ui.Signal[uint64]
+	pageRevision                     *ui.Signal[uint64]
 	RenameID, RenameText             string
 	LoginID, LoginCode               string
 	APIProvider, APIKey              string
 	APISaving                        bool
 	Packs                            int
 	GithubCopied                     bool
+}
+
+func (s *integrationUIState) pageUpdates() *ui.Signal[uint64] {
+	if s.pageRevision == nil {
+		s.pageRevision = ui.NewSignal(uint64(0))
+	}
+	return s.pageRevision
+}
+
+func (s *integrationUIState) refreshPage() {
+	if s.pageRevision != nil {
+		s.pageRevision.Update(func(n uint64) uint64 { return n + 1 })
+	}
 }
 
 func (a *App) integrationTarget() string {
@@ -231,6 +245,7 @@ func (a *App) integrationCommandFinished(cmd contracts.Command, err error) bool 
 		return false
 	}
 	state := &a.integrationUI
+	defer state.refreshPage()
 	if err != nil {
 		state.Error = err.Error()
 		state.APISaving = false
