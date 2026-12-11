@@ -900,6 +900,7 @@ func (a *App) settleCreatedSession(id string) {
 			a.pendingNewRequestID = ""
 			a.launchingNewSession = false
 			if a.sessionID == "" && a.route == "chat" {
+				a.focusComposer = a.focusComposer || a.composer.focused
 				a.selectSession(session.ID)
 			}
 			return

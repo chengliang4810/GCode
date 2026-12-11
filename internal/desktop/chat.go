@@ -352,6 +352,7 @@ func (a *App) composerView(hero func() bool, frame func() composerDockFrame) {
 				inputLabel: "Message", attachLabel: "Attach files", sendLabel: "Send message", stopLabel: stopLabel,
 				steerLabel: "Steer the running response", queueLabel: "Queue for the next turn", action: action,
 				running:        running,
+				focusPending:   &a.focusComposer,
 				sending:        a.pendingSendInFlight(),
 				stopWithEscape: a.state.Settings.General.StopWithEscape,
 				hero:           hero,
