@@ -112,11 +112,13 @@ func (a *App) pluginSourceAddForm() {
 		// TODO(mygo 1.0): buttonWithIcon no longer takes a context: give the key to the element it makes with .Key
 		buttonWithIcon(tr("Choose directory"), "folder", designsystem.ButtonSecondary).
 			Disabled(func() bool { return remote || busy() }).OnClick(a.choosePluginMarketplaceDirectory)
+		addingLabel := tr("Adding marketplace…")
+		addLabel := tr("Add plugin marketplace")
 		label := func() string {
 			if busy() {
-				return tr("Adding marketplace…")
+				return addingLabel
 			}
-			return tr("Add plugin marketplace")
+			return addLabel
 		}
 		designsystem.Button("", designsystem.ButtonPrimary).Label(label).
 			Disabled(func() bool { return busy() || strings.TrimSpace(source.Get()) == "" }).

@@ -372,15 +372,18 @@ func (a *App) pluginSourcesDialog() {
 			s.refreshSource()
 		}
 	})
+	manageTitle := tr("Manage marketplace sources")
+	addTitle := tr("Add plugin marketplace")
+	editTitle := tr("Edit marketplace source")
 	title := func() string {
 		s.sourceRevision.Get()
 		if !s.sourceOpen {
-			return tr("Manage marketplace sources")
+			return manageTitle
 		}
 		if s.source.ID == "" {
-			return tr("Add plugin marketplace")
+			return addTitle
 		}
-		return tr("Edit marketplace source")
+		return editTitle
 	}
 	a.drawSettingsDialogContent("plugin-sources-dialog", title, visible, 680, func() bool { return false }, func() string { return "" }, func() {
 		ui.DynamicOn(func() string {
