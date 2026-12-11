@@ -180,7 +180,7 @@ func TestTabStripMenuRevealSurvivesRebuild(t *testing.T) {
 					if plus.W != 24 || plus.H != 24 {
 						t.Fatalf("old scrolling plus is not fully reachable: %+v", plus)
 					}
-					oldCount, oldMax := s.TabCount(), s.tabScroll.MaxX
+					oldCount, oldMax := s.TabCount(), s.tabScroll.MaxX()
 					if existing {
 						history, _ := tt.Find("History")
 						if history.W != 0 {
@@ -219,8 +219,8 @@ func TestTabStripMenuRevealSurvivesRebuild(t *testing.T) {
 					if !mutatedDuringBuild {
 						t.Fatal("menu regression bypassed the synchronous chosen callback")
 					}
-					if existing && s.tabScroll.MaxX != oldMax || !existing && s.tabScroll.MaxX <= oldMax {
-						t.Fatalf("new layout did not retain/grow content extent: old=%g new=%g", oldMax, s.tabScroll.MaxX)
+					if existing && s.tabScroll.MaxX() != oldMax || !existing && s.tabScroll.MaxX() <= oldMax {
+						t.Fatalf("new layout did not retain/grow content extent: old=%g new=%g", oldMax, s.tabScroll.MaxX())
 					}
 					assertTabStripRevealed(t, tt, "History")
 					geometry["manualScroll"] = assertTabStripManualScrollStays(t, s, tt)
@@ -291,7 +291,7 @@ func assertTabStripManualScrollStays(t *testing.T, s *State, tt *ui.Tester) map[
 	t.Helper()
 	active, count := s.active, s.TabCount()
 	label := s.tabs[active].title
-	revealed := s.tabScroll
+	revealed := s.tabScroll.X()
 	dx := float32(-10000)
 	if active == 0 {
 		dx = 10000
@@ -299,17 +299,17 @@ func assertTabStripManualScrollStays(t *testing.T, s *State, tt *ui.Tester) map[
 	scroll, _ := tt.Find("Scroll workspace tabs")
 	tt.Wheel(scroll.X+scroll.W/2, 32, dx, 0)
 	tt.Advance(250 * time.Millisecond)
-	moved := s.tabScroll
+	moved := s.tabScroll.X()
 	chip, _ := tt.Find(label)
-	if moved.X == revealed.X || chip.W >= 112 {
+	if moved == revealed || chip.W >= 112 {
 		t.Fatalf("user wheel did not move selected tab out of view: before=%+v after=%+v chip=%+v", revealed, moved, chip)
 	}
 	tt.Frame()
 	tt.Advance(time.Second)
-	if s.tabScroll.X != moved.X || s.active != active || s.TabCount() != count {
+	if s.tabScroll.X() != moved || s.active != active || s.TabCount() != count {
 		t.Fatalf("reveal kept pulling the wheel position or changed selection: before=%+v after=%+v", moved, s.tabScroll)
 	}
-	return map[string]any{"revealed": revealed, "afterWheel": moved, "afterFrameAndIdle": s.tabScroll, "active": label}
+	return map[string]any{"revealed": revealed, "afterWheel": moved, "afterFrameAndIdle": s.tabScroll.X(), "active": label}
 }
 
 func TestTabStripBottomClicksAfterWheelAndHover(t *testing.T) {
@@ -402,12 +402,12 @@ func TestTabStripOpaqueFadesUseSourceBoundsAndThresholds(t *testing.T) {
 					{name: "left-exact-threshold", x: 1, right: true},
 					{name: "left-beyond-threshold", x: 1.25, left: true, right: true},
 					{name: "middle", x: 80, left: true, right: true},
-					{name: "right-before-threshold", x: s.tabScroll.MaxX - 1.25, left: true, right: true},
-					{name: "right-exact-threshold", x: s.tabScroll.MaxX - 1, left: true},
-					{name: "end", x: s.tabScroll.MaxX, left: true},
+					{name: "right-before-threshold", x: s.tabScroll.MaxX() - 1.25, left: true, right: true},
+					{name: "right-exact-threshold", x: s.tabScroll.MaxX() - 1, left: true},
+					{name: "end", x: s.tabScroll.MaxX(), left: true},
 				} {
 					t.Run(tc.name, func(t *testing.T) {
-						s.tabScroll.X = tc.x
+						s.tabScroll.ScrollTo(tc.x, 0)
 						tt.Frame()
 						for _, side := range []struct {
 							left, on bool
@@ -439,7 +439,7 @@ func TestTabStripOpaqueFadesUseSourceBoundsAndThresholds(t *testing.T) {
 					s.closeTab(0)
 				}
 				tt.Frame()
-				if s.tabScroll.MaxX != 0 {
+				if s.tabScroll.MaxX() != 0 {
 					t.Fatal("fixture did not remove overflow")
 				}
 				for _, x := range []float32{scroll.X, scroll.X + scroll.W - 1/scale} {
@@ -464,7 +464,7 @@ func TestTabStripGlassDoesNotPaintAnOpaqueFade(t *testing.T) {
 	s.OnToggleExpand = func() {}
 	tt := tabStripTester(s, 360, false)
 	tt.SetVibrancy(true)
-	s.tabScroll.X = 80
+	s.tabScroll.ScrollTo(80, 0)
 	tt.Frame()
 	scroll, _ := tt.Find("Scroll workspace tabs")
 	base := style.RGB(70, 80, 90)
@@ -489,14 +489,14 @@ func TestTabStripFadesDoNotTakeWheelOrBottomPresses(t *testing.T) {
 	}
 	s.OnToggleExpand = func() {}
 	tt := tabStripTester(s, 360, false)
-	s.tabScroll.X = 40
+	s.tabScroll.ScrollTo(40, 0)
 	tt.Frame()
 	scroll, _ := tt.Find("Scroll workspace tabs")
 	x, y := scroll.X+12, float32(32)
-	before := s.tabScroll.X
+	before := s.tabScroll.X()
 	tt.Wheel(x, y, 12, 0)
 	tt.Advance(250 * time.Millisecond)
-	if s.tabScroll.X <= before {
+	if s.tabScroll.X() <= before {
 		t.Fatal("the painted left fade intercepted wheel input")
 	}
 	tt.Move(x, y)
@@ -593,7 +593,7 @@ func TestTabStripFadeSettlesWithoutExtraHostFrames(t *testing.T) {
 				scroll, _ := tt.Find("Scroll workspace tabs")
 				tt.Scroll(scroll.X+scroll.W/2, scroll.Y+scroll.H/2, 10000, 0)
 				tt.Move(2, 70)
-				if s.tabScroll.X == 0 {
+				if s.tabScroll.X() == 0 {
 					t.Fatal("fixture did not scroll before clamping")
 				}
 				for len(s.tabs) > 2 {
@@ -618,15 +618,15 @@ func TestTabStripFadeSettlesWithoutExtraHostFrames(t *testing.T) {
 			captureTabStripGeometry(t, map[string]any{
 				"buildsBeforeAction": before, "buildsAfterNormalRender": settledBuilds, "buildsAfterIdleAdvance": builds,
 				"hostFramePendingAfterRender": pending, "hostFramePendingAfterIdle": tt.FramePending(),
-				"offsetX": s.tabScroll.X, "maxX": s.tabScroll.MaxX, "scroll": scroll, "rightPixel": pixel, "expectedPixel": want,
+				"offsetX": s.tabScroll.X(), "maxX": s.tabScroll.MaxX(), "scroll": scroll, "rightPixel": pixel, "expectedPixel": want,
 			})
 			if !tabStripPixelNear(pixel, want) {
-				t.Errorf("idle fade stale after normal render: pixel=%+v want=%+v X=%g MaxX=%g builds=%d->%d->%d pending=%v", pixel, want, s.tabScroll.X, s.tabScroll.MaxX, before, settledBuilds, builds, pending)
+				t.Errorf("idle fade stale after normal render: pixel=%+v want=%+v X=%g MaxX=%g builds=%d->%d->%d pending=%v", pixel, want, s.tabScroll.X(), s.tabScroll.MaxX(), before, settledBuilds, builds, pending)
 			}
 			if builds != settledBuilds || tt.FramePending() {
 				t.Errorf("idle strip continued requesting frames: builds=%d->%d pending=%v", settledBuilds, builds, tt.FramePending())
 			}
-			if s.tabScroll.X != 0 {
+			if s.tabScroll.X() != 0 {
 				t.Fatalf("fixture did not settle at X=0: %+v", s.tabScroll)
 			}
 		})
@@ -976,7 +976,7 @@ func TestOverflowTabsKeepHeightAndKeyboardReveal(t *testing.T) {
 		s.choose("changes", fmt.Sprint(i), fmt.Sprintf("Long workspace tab %02d", i))
 	}
 	tt := ui.NewTester(s.View, 360, 600)
-	if s.tabScroll.MaxX <= 0 {
+	if s.tabScroll.MaxX() <= 0 {
 		t.Fatal("tabs were squeezed instead of scrolling")
 	}
 	last, ok := tt.Find(s.tabs[s.active].title)
@@ -1061,7 +1061,7 @@ func TestTabsDragAndWheelKeepSelection(t *testing.T) {
 	active := s.tabs[s.active]
 	tt.Scroll(180, 20, 180, 0)
 	tt.Advance(time.Second)
-	if s.tabScroll.X <= 0 || s.tabs[s.active] != active {
+	if s.tabScroll.X() <= 0 || s.tabs[s.active] != active {
 		t.Fatal("overflow wheel did not scroll independently of active selection")
 	}
 }

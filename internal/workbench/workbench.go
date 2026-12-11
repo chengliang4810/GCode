@@ -74,7 +74,8 @@ type State struct {
 	scopes             map[string]workspaceScope
 	tabs               []surface
 	active             int
-	tabScroll          ui.ScrollState
+	tabScroll          *ui.ScrollState
+	tabSelection       *ui.Signal[int]
 	tabObserver        tabStripObserver
 	tabTooltip         tabTooltipState
 	revealTab          bool
@@ -155,7 +156,7 @@ type State struct {
 func New(win *mygo.Window, backend contracts.Service) *State {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &State{
-		pendingClose: ui.NewSignal(""), historySearch: ui.NewSignal(""), commitID: ui.NewSignal(""), historyRevision: ui.NewSignal(uint64(0)),
+		tabScroll: ui.NewScrollState(), tabSelection: ui.NewSignal(0), pendingClose: ui.NewSignal(""), historySearch: ui.NewSignal(""), commitID: ui.NewSignal(""), historyRevision: ui.NewSignal(uint64(0)),
 		imageOpen: ui.NewSignal(false), fileActionOpen: ui.NewSignal(false),
 		fileActionName: ui.NewSignal(""), fileActionHost: ui.NewSignal(""), fileActionError: ui.NewSignal(""),
 		fileActionPending: ui.NewSignal[*contracts.Command](nil), win: win, backend: backend, ctx: ctx, cancel: cancel,
@@ -385,6 +386,7 @@ func (s *State) selectTab(index int) {
 	}
 	s.active = index
 	s.revealTab = true
+	s.tabSelection.Set(index)
 	t := s.tabs[index]
 	for id, b := range s.browsers {
 		if t.kind != "browser" || t.id != id {
@@ -669,6 +671,7 @@ func (s *State) removeTab(index int) {
 	s.tabs = append(s.tabs[:index], s.tabs[index+1:]...)
 	if len(s.tabs) == 0 {
 		s.active = 0
+		s.tabSelection.Set(0)
 		if s.OnCloseSurface != nil {
 			s.OnCloseSurface()
 		}

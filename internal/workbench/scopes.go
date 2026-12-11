@@ -13,7 +13,7 @@ type workspaceScope struct {
 	recentFiles               []string
 	search                    fileSearchState
 	active                    int
-	tabScroll                 ui.ScrollState
+	tabScroll                 *ui.ScrollState
 	documents                 map[string]*document
 	diffs                     map[string]*editor.DiffState
 	folders                   *ui.Set[string]
@@ -56,6 +56,10 @@ func (s *State) SwitchSession(id string) {
 	next := s.scopes[id]
 	s.scopeID = id
 	s.tabs, s.active, s.tabScroll = slices.Clone(next.tabs), next.active, next.tabScroll
+	if s.tabScroll == nil {
+		s.tabScroll = ui.NewScrollState()
+	}
+	s.tabSelection.Set(s.active)
 	s.recentFiles = slices.Clone(next.recentFiles)
 	s.search = next.search
 	s.documents, s.diffs, s.folders = next.documents, next.diffs, next.folders
