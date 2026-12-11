@@ -252,7 +252,7 @@ func TestBrowserLauncherStartsNativeBlankTab(t *testing.T) {
 		t.Fatal("browser did not open")
 	}
 	b := s.browsers[s.tabs[0].id]
-	if b == nil || b.data.URL != "" || b.address != "" || b.view != nil || b.data.Loading {
+	if b == nil || b.data.URL != "" || b.address.Peek() != "" || b.view != nil || b.data.Loading {
 		t.Fatalf("blank browser loaded a site: %#v", b)
 	}
 	tt := ui.NewTester(s.View, 700, 500)
@@ -262,9 +262,9 @@ func TestBrowserLauncherStartsNativeBlankTab(t *testing.T) {
 	if urls := tt.OpenedURLs(); len(urls) != 0 {
 		t.Fatalf("blank browser opened URLs: %v", urls)
 	}
-	b.address = "https://example.com/docs"
+	b.address.Set("https://example.com/docs")
 	s.navigateBrowser(b)
-	if b.data.URL != b.address || b.data.Error != "" {
+	if b.data.URL != b.address.Peek() || b.data.Error != "" {
 		t.Fatalf("explicit website navigation failed: %#v", b.data)
 	}
 }

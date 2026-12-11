@@ -385,7 +385,7 @@ func (s *State) selectTab(index int) {
 		if t.kind != "browser" || t.id != id {
 			b.stopAnnotation()
 		} else {
-			b.focusBody = true
+			b.requestBodyFocus()
 		}
 	}
 	if t.kind == "terminal" {

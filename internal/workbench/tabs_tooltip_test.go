@@ -22,7 +22,7 @@ func TestTabStripDetailUsesBackingResource(t *testing.T) {
 	if b == nil {
 		t.Fatal("browser resource did not open")
 	}
-	b.address = "https://example.com/uncommitted-draft"
+	b.address.Set("https://example.com/uncommitted-draft")
 	if got := s.tabDetail(browserTab); got != b.data.URL {
 		t.Errorf("browser detail%q differs from current resource URL%q", got, b.data.URL)
 	}
@@ -74,7 +74,7 @@ func TestTabStripResourceDetailStillAppearsAtMatureHover(t *testing.T) {
 				}
 			} else {
 				s.OpenBrowser("https://example.com/actual-resource")
-				s.browsers[s.tabs[s.active].id].address = "https://example.com/uncommitted-draft"
+				s.browsers[s.tabs[s.active].id].address.Set("https://example.com/uncommitted-draft")
 			}
 			if len(s.tabs) != 1 {
 				t.Fatal("detail-bearing resource did not open")
