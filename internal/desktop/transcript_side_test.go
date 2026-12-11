@@ -6,6 +6,7 @@ import (
 	"gcode/internal/assets"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -183,12 +184,16 @@ func TestSideCompletionDoesNotEraseNewerDraftOrAttachment(t *testing.T) {
 
 func TestSideComposerStopAndEscapeOnlyTargetChild(t *testing.T) {
 	a, tt, child := sideViewTester(t)
-	a.state.Settings.General.StopWithEscape = true
-	for i := range a.state.Sessions {
-		if a.state.Sessions[i].ID == child.ID || a.state.Sessions[i].ID == a.sessionID {
-			a.state.Sessions[i].Status = contracts.Working
+	snapshot := a.state
+	snapshot.Settings.General.StopWithEscape = true
+	snapshot.Sessions = slices.Clone(snapshot.Sessions)
+	snapshot.Revision++
+	for i := range snapshot.Sessions {
+		if snapshot.Sessions[i].ID == child.ID || snapshot.Sessions[i].ID == a.sessionID {
+			snapshot.Sessions[i].Status = contracts.Working
 		}
 	}
+	a.apply(snapshot)
 	recorder := &sideRecordingService{Service: a.service, stopOnly: true}
 	a.service = recorder
 	tt.Frame()

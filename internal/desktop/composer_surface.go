@@ -49,7 +49,8 @@ type composerSurfaceProps struct {
 	inputLabel, attachLabel, sendLabel, stopLabel string
 	steerLabel, queueLabel                        string
 	action                                        func(bool) (composerSendMode, bool)
-	running, autofocus                            bool
+	running                                       func() bool
+	autofocus                                     bool
 	// sendBlockReason is the i18n key for why a send cannot go through this
 	// frame; empty when the composer can send or has nothing to say.
 	sendBlockReason func() string
@@ -65,11 +66,14 @@ type composerSurfaceProps struct {
 	onPaste                func(ui.Clipboard) bool
 	onFilesDrop            func([]string)
 	onMention              func(workbench.FileDrag)
-	stopWithEscape         bool
 	// sending is a message the app already accepted and is still delivering:
 	// the button spins instead of only turning grey.
 	sending      bool
 	focusPending *bool
+}
+
+func (p composerSurfaceProps) isRunning() bool {
+	return p.running != nil && p.running()
 }
 
 func (a *App) nativeComposerSurface(p composerSurfaceProps) {

@@ -77,7 +77,7 @@ func (a *App) inlinePrediction(p composerSurfaceProps) string {
 		return ""
 	}
 	state := a.predictions[p.controls.sessionID]
-	if state == nil || !a.state.Settings.General.PromptPrediction || p.running {
+	if state == nil || !a.state.Settings.General.PromptPrediction || p.isRunning() {
 		return ""
 	}
 	if *p.draft != "" || p.controls.hasStagedContent() || p.controls.prompt.preedit != "" {
@@ -91,7 +91,7 @@ func (a *App) inlinePrediction(p composerSurfaceProps) string {
 
 func (a *App) predictionBubbles(p composerSurfaceProps) {
 	state := a.predictions[p.controls.sessionID]
-	if state == nil || !a.state.Settings.General.PromptPrediction || p.running {
+	if state == nil || !a.state.Settings.General.PromptPrediction || p.isRunning() {
 		return
 	}
 	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic

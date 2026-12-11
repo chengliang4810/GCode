@@ -330,7 +330,10 @@ func (a *App) composerView(hero func() bool, frame func() composerDockFrame) {
 					})
 				})
 			})
-			running := a.currentSession().Status == contracts.Working
+			running := func() bool {
+				a.transcriptUpdates().Get()
+				return a.currentSession().Status == contracts.Working
+			}
 			// One source for the button, the key and the inline hint: the
 			// reason the send path itself would refuse this draft.
 			reason := func() string {
@@ -340,7 +343,7 @@ func (a *App) composerView(hero func() bool, frame func() composerDockFrame) {
 			}
 			action := func(hasText bool) (composerSendMode, bool) {
 				canSend := reason() == "" && (hasText || len(a.attachments)+len(a.annotations) > 0)
-				return composerMode(a.currentSession().Status == contracts.Working, canSend, a.activeTurnSendPreference().Get()), canSend
+				return composerMode(running(), canSend, a.activeTurnSendPreference().Get()), canSend
 			}
 			a.composerAttachedPanels(a.currentSession(), "main")
 			// A stop request already sent is reflected in the button itself, so
@@ -353,11 +356,10 @@ func (a *App) composerView(hero func() bool, frame func() composerDockFrame) {
 				draft: &a.draft, input: &a.composer, surface: &a.composerSurface, controls: a.centralControls(),
 				inputLabel: "Message", attachLabel: "Attach files", sendLabel: "Send message", stopLabel: stopLabel,
 				steerLabel: "Steer the running response", queueLabel: "Queue for the next turn", action: action,
-				running:        running,
-				focusPending:   &a.focusComposer,
-				sending:        a.pendingSendInFlight(),
-				stopWithEscape: a.state.Settings.General.StopWithEscape,
-				hero:           hero,
+				running:      running,
+				focusPending: &a.focusComposer,
+				sending:      a.pendingSendInFlight(),
+				hero:         hero,
 				handoff: func() composerHandoff {
 					frame()
 					return a.composerHandoff

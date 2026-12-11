@@ -274,13 +274,24 @@ func (a *App) sideComposerView(session contracts.Session, state *sideComposerSta
 			if a.questionComposer(session.ID, "side:"+session.ID) {
 				return
 			}
-			running := session.Status == contracts.Working || session.Status == contracts.AwaitingInput
+			currentSession := func() contracts.Session {
+				a.transcriptUpdates().Get()
+				for _, candidate := range a.state.Sessions {
+					if candidate.ID == session.ID {
+						return candidate
+					}
+				}
+				return contracts.Session{}
+			}
+			running := func() bool {
+				status := currentSession().Status
+				return status == contracts.Working || status == contracts.AwaitingInput
+			}
 			action := func(hasText bool) (composerSendMode, bool) {
 				state.stagedUpdates().Get()
-				a.transcriptUpdates().Get()
 				canSend := state.Pending == nil && state.Importing == 0 && state.modelID != "" &&
 					(hasText || len(state.Attachments) > 0)
-				return composerMode(running, canSend, a.activeTurnSendPreference().Get()), canSend
+				return composerMode(running(), canSend, a.activeTurnSendPreference().Get()), canSend
 			}
 			a.composerAttachedPanels(session, "side")
 			a.nativeComposerSurface(composerSurfaceProps{
@@ -291,7 +302,7 @@ func (a *App) sideComposerView(session contracts.Session, state *sideComposerSta
 				steerLabel: "Steer the running response", queueLabel: "Queue for the next turn", action: action,
 				running:   running,
 				widthHint: max(0, outerWidth-32),
-				autofocus: true, focusPending: &state.FocusPending, stopWithEscape: a.state.Settings.General.StopWithEscape,
+				autofocus: true, focusPending: &state.FocusPending,
 				renderStaged: func() {
 					items := func() []contracts.Attachment {
 						state.stagedUpdates().Get()
@@ -316,7 +327,10 @@ func (a *App) sideComposerView(session contracts.Session, state *sideComposerSta
 						})
 					})
 				},
-				onSend: func(text string) bool { return a.sendSideMessage(session, state, text) }, onStop: func() { a.stopSideMessage(session.ID) },
+				onSend: func(text string) bool {
+					current := currentSession()
+					return current.ID != "" && a.sendSideMessage(current, state, text)
+				}, onStop: func() { a.stopSideMessage(session.ID) },
 				onChooseAttach: func() { a.sideAttachmentWork(session.ID, state, contracts.AttachmentImportRequest{}, true) },
 				onPaste:        func(services ui.Clipboard) bool { return a.pasteSideAttachments(session.ID, state, services) },
 				onFilesDrop: func(paths []string) {
