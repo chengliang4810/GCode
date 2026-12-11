@@ -13,15 +13,15 @@ type loopbackPreviewPanel struct {
 	owner     *link
 	sessionID string
 	url       string
-	loading   bool
+	loading   *ui.Signal[bool]
 	problem   string
 	text      string
 	cancel    context.CancelFunc
 }
 
 func (a *app) openLoopbackPreview(raw string) {
-	if a.loopback != nil {
-		a.loopback.cancel()
+	if previous := a.loopback.Peek(); previous != nil {
+		previous.cancel()
 	}
 	owner := a.link
 	owner.mu.Lock()
@@ -31,22 +31,22 @@ func (a *app) openLoopbackPreview(raw string) {
 		parent = context.Background()
 	}
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
-	panel := &loopbackPreviewPanel{open: ui.NewSignal(true), owner: owner, sessionID: a.openSession, url: raw, loading: client != nil, cancel: cancel}
-	a.loopback = panel
-	a.repaint()
+	panel := &loopbackPreviewPanel{open: ui.NewSignal(true), owner: owner, sessionID: a.openSession, url: raw, loading: ui.NewSignal(client != nil), cancel: cancel}
 	if client == nil {
 		cancel()
 		panel.problem = a.t("Not connected to a host.")
+		a.loopback.Set(panel)
 		return
 	}
+	a.loopback.Set(panel)
 	read := func() {
 		defer cancel()
 		result, err := client.PreviewLoopback(ctx, raw)
 		a.update(func() {
-			if a.loopback != panel || !panel.open.Get() || !a.ownsLoopbackPreview(panel) {
+			if a.loopback.Peek() != panel || !panel.open.Get() || !a.ownsLoopbackPreview(panel) {
 				return
 			}
-			panel.loading = false
+			defer panel.loading.Set(false)
 			if err != nil {
 				panel.problem = a.t("The host could not preview this page. Check that the port is enabled on the host.")
 				return
@@ -66,15 +66,26 @@ func (a *app) ownsLoopbackPreview(panel *loopbackPreviewPanel) bool {
 }
 
 func (a *app) loopbackPreviewSheet(k tokens) {
-	panel := a.loopback
-	if panel == nil {
-		return
-	}
-	if !a.ownsLoopbackPreview(panel) {
-		panel.cancel()
-		a.loopback = nil
-		return
-	}
+	ui.DynamicOn(a.loopback.Get, func(panel *loopbackPreviewPanel) {
+		if panel == nil {
+			return
+		}
+		if !a.ownsLoopbackPreview(panel) {
+			panel.cancel()
+			a.loopback.Set(nil)
+			return
+		}
+		ui.Watch(panel.open.Get, func(open, _ bool) {
+			if !open && a.loopback.Peek() == panel {
+				panel.cancel()
+				a.loopback.Set(nil)
+			}
+		})
+		a.showLoopbackPreview(k, panel)
+	})
+}
+
+func (a *app) showLoopbackPreview(k tokens, panel *loopbackPreviewPanel) {
 	title := a.t("Page preview")
 	phoneBottomSheet(k, panel.open, title, func() {
 		phoneBar(k, barOptions{Title: title, Trailing: func() {
@@ -82,22 +93,19 @@ func (a *app) loopbackPreviewSheet(k tokens) {
 			barEntry(k, barEntryOptions{Label: a.t("Done"), OnClick: func() { panel.open.Set(false) }})
 		}})
 		filePathHeading(k, panel.url)
-		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		switch {
-		case panel.loading:
-			emptyState(k, emptyOptions{Heading: a.t("Loading page…")})
-		case panel.problem != "":
-			emptyState(k, emptyOptions{Heading: panel.problem})
-		case panel.text == "":
-			emptyState(k, emptyOptions{Heading: a.t("This page has no text to preview.")})
-		default:
-			ui.ScrollView().Key("loopback-preview-content").Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-				replySourceText(k, panel.text)
-			})
-		}
+		ui.DynamicOn(panel.loading.Get, func(loading bool) {
+			switch {
+			case loading:
+				emptyState(k, emptyOptions{Heading: a.t("Loading page…")})
+			case panel.problem != "":
+				emptyState(k, emptyOptions{Heading: panel.problem})
+			case panel.text == "":
+				emptyState(k, emptyOptions{Heading: a.t("This page has no text to preview.")})
+			default:
+				ui.ScrollView().Key("loopback-preview-content").Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+					replySourceText(k, panel.text)
+				})
+			}
+		})
 	})
-	if !panel.open.Get() {
-		panel.cancel()
-		a.loopback = nil
-	}
 }

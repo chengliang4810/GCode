@@ -23,6 +23,7 @@ type hostFilePanel struct {
 	owner         *link
 	session, file string
 	open          *ui.Signal[bool]
+	revision      *ui.Signal[uint64]
 	loading       bool
 	problem       string
 	version       hostFileVersion
@@ -35,12 +36,12 @@ type hostFilePanel struct {
 }
 
 func (a *app) beginHostFile(file string) (context.Context, *hostFilePanel) {
-	if a.hostFile != nil {
-		a.hostFile.stop()
+	if previous := a.hostFile.Peek(); previous != nil {
+		previous.stop()
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	panel := &hostFilePanel{owner: a.link, session: a.openSession, file: file, open: ui.NewSignal(true), loading: true, cancel: cancel}
-	a.hostFile = panel
+	panel := &hostFilePanel{owner: a.link, session: a.openSession, file: file, open: ui.NewSignal(true), revision: ui.NewSignal(uint64(0)), loading: true, cancel: cancel}
+	a.hostFile.Set(panel)
 	return ctx, panel
 }
 
@@ -48,6 +49,7 @@ func (a *app) openTranscriptHostFile(file string) {
 	ctx, panel := a.beginHostFile(file)
 	session, ok := panel.owner.session(panel.session)
 	if !ok || session.ProjectID == "" {
+		defer panel.changed()
 		panel.loading = false
 		panel.problem = a.t("The host could not preview the file.")
 		panel.cancel()
@@ -81,9 +83,10 @@ func (a *app) openTranscriptHostFile(file string) {
 			picture = decodeHostFilePicture(version.Body)
 		}
 		a.update(func() {
-			if a.hostFile != panel || !panel.open.Get() || a.link != panel.owner || a.openSession != panel.session {
+			if a.hostFile.Peek() != panel || !panel.open.Get() || a.link != panel.owner || a.openSession != panel.session {
 				return
 			}
+			defer panel.changed()
 			panel.loading = false
 			if err != nil {
 				panel.problem = a.describe(err)
@@ -130,9 +133,10 @@ func (a *app) openTranscriptAttachment(item contracts.Attachment) {
 			picture = decodeHostFilePicture(data)
 		}
 		a.update(func() {
-			if a.hostFile != panel || !panel.open.Get() || a.link != panel.owner || a.openSession != panel.session {
+			if a.hostFile.Peek() != panel || !panel.open.Get() || a.link != panel.owner || a.openSession != panel.session {
 				return
 			}
+			defer panel.changed()
 			panel.loading = false
 			if picture == nil {
 				panel.problem = a.t("The host could not preview the file.")
@@ -149,49 +153,66 @@ func (a *app) openTranscriptAttachment(item contracts.Attachment) {
 	go read()
 }
 
+func (p *hostFilePanel) changed() {
+	p.revision.Update(func(revision uint64) uint64 { return revision + 1 })
+}
+
 func (a *app) hostFileSheet(k tokens) {
-	p := a.hostFile
-	if p == nil {
-		return
-	}
-	if a.screen != screenTranscript || a.link != p.owner || a.openSession != p.session || !p.open.Get() {
-		p.stop()
-		a.hostFile = nil
-		return
-	}
+	ui.DynamicOn(a.hostFile.Get, func(p *hostFilePanel) {
+		if p == nil {
+			return
+		}
+		if a.screen != screenTranscript || a.link != p.owner || a.openSession != p.session {
+			p.stop()
+			a.hostFile.Set(nil)
+			return
+		}
+		ui.Watch(p.open.Get, func(open, _ bool) {
+			if !open && a.hostFile.Peek() == p {
+				p.stop()
+				a.hostFile.Set(nil)
+			}
+		})
+		a.showHostFile(k, p)
+	})
+}
+
+func (a *app) showHostFile(k tokens, p *hostFilePanel) {
 	name := path.Base(strings.ReplaceAll(p.file, "\\", "/"))
 	phoneBottomSheet(k, p.open, name, func() {
 		phoneBar(k, barOptions{Title: name, Trailing: func() {
 			// TODO(mygo 1.0): barEntry no longer takes a context: give the key to the element it makes with .Key
 			barEntry(k, barEntryOptions{Label: a.t("Done"), OnClick: func() { p.open.Set(false) }})
 		}})
-		if !p.loading && (p.request.ProjectID != "" || p.version.Body != nil) {
-			label := a.t("Download")
-			if p.downloading {
-				label = a.t("Downloading…")
+		ui.DynamicOn(p.revision.Get, func(_ uint64) {
+			if !p.loading && (p.request.ProjectID != "" || p.version.Body != nil) {
+				label := a.t("Download")
+				if p.downloading {
+					label = a.t("Downloading…")
+				}
+				// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
+				cardRow(k, cardRowOptions{Label: label, Disabled: p.downloading, OnClick: func() {
+					a.saveHostFile(p, name)
+				}})
 			}
-			// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
-			cardRow(k, cardRowOptions{Label: label, Disabled: p.downloading, OnClick: func() {
-				a.saveHostFile(p, name)
-			}})
-		}
-		if p.downloadError != "" {
-			filePathHeading(k, p.downloadError)
-		}
-		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		switch {
-		case p.loading:
-			emptyState(k, emptyOptions{Heading: a.t("Loading file…")})
-		case p.problem != "":
-			emptyState(k, emptyOptions{Heading: p.problem})
-		default:
-			body := p.version.Body
-			if p.picture != nil {
-				ui.Image(func() ui.ImageSource { return p.picture }).Key("host-file-picture").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
-			} else if len(body) <= 128<<10 && utf8.Valid(body) && strings.HasPrefix(http.DetectContentType(body), "text/plain") {
-				ui.ScrollView().Key("host-file-text").Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { replySourceText(k, string(body)) })
+			if p.downloadError != "" {
+				filePathHeading(k, p.downloadError)
 			}
-		}
+			// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			switch {
+			case p.loading:
+				emptyState(k, emptyOptions{Heading: a.t("Loading file…")})
+			case p.problem != "":
+				emptyState(k, emptyOptions{Heading: p.problem})
+			default:
+				body := p.version.Body
+				if p.picture != nil {
+					ui.Image(func() ui.ImageSource { return p.picture }).Key("host-file-picture").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
+				} else if len(body) <= 128<<10 && utf8.Valid(body) && strings.HasPrefix(http.DetectContentType(body), "text/plain") {
+					ui.ScrollView().Key("host-file-text").Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { replySourceText(k, string(body)) })
+				}
+			}
+		})
 	})
 }
 
@@ -208,6 +229,7 @@ func (a *app) saveHostFile(p *hostFilePanel, name string) {
 	}
 	ctx, cancel := fileRequestContext(0)
 	p.downloading, p.downloadStop, p.downloadError = true, cancel, ""
+	p.changed()
 	request, body := p.request, p.version.Body
 	a.repaint()
 	go func() {
@@ -220,9 +242,10 @@ func (a *app) saveHostFile(p *hostFilePanel, name string) {
 			return err
 		})
 		a.update(func() {
-			if a.hostFile != p || !p.open.Get() || a.link != p.owner || a.openSession != p.session {
+			if a.hostFile.Peek() != p || !p.open.Get() || a.link != p.owner || a.openSession != p.session {
 				return
 			}
+			defer p.changed()
 			p.downloading, p.downloadStop = false, nil
 			if err != nil {
 				p.downloadError = a.describe(wrap(err, "The file could not be downloaded."))

@@ -13,18 +13,16 @@ func TestLoopbackPreviewStaysInConversation(t *testing.T) {
 		tt := ui.NewTester(func() { a.view() }, 360, 740)
 		tt.SetDark(dark)
 		tt.Frame()
-		if err := tt.Click("local page"); err != nil {
-			t.Fatal(err)
-		}
+		clickMarkdownLink(t, tt, "Open local page.", "local page")
 		tt.Frame()
-		if len(tt.OpenedURLs()) != 0 || !tt.HasText(a.t("Page preview")) || a.loopback == nil {
+		if len(tt.OpenedURLs()) != 0 || !tt.HasText(a.t("Page preview")) || a.loopback.Peek() == nil {
 			t.Fatalf("local link did not open an in-app preview: %v", tt.Texts())
 		}
 		if err := tt.Click(a.t("Done")); err != nil {
 			t.Fatal(err)
 		}
 		tt.Frame()
-		if a.loopback != nil || a.openSession != "s1" {
+		if a.loopback.Peek() != nil || a.openSession != "s1" {
 			t.Fatal("closing the preview did not return to the same conversation")
 		}
 	}

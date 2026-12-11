@@ -51,7 +51,7 @@ func TestTranscriptAttachmentPreview(t *testing.T) {
 		if err := tt.Click("photo.png"); err != nil {
 			t.Fatal(err)
 		}
-		if p := a.hostFile; p == nil || p.loading || p.picture == nil || !bytes.Equal(p.version.Body, data.Bytes()) {
+		if p := a.hostFile.Peek(); p == nil || p.loading || p.picture == nil || !bytes.Equal(p.version.Body, data.Bytes()) {
 			t.Fatal("preview did not display the resource returned by the host")
 		}
 		if err := tt.Click("Done"); err != nil {
@@ -60,7 +60,7 @@ func TestTranscriptAttachmentPreview(t *testing.T) {
 		if err := tt.Click("missing.png"); err != nil {
 			t.Fatal(err)
 		}
-		if p := a.hostFile; p == nil || p.loading || p.picture != nil || p.problem == "" {
+		if p := a.hostFile.Peek(); p == nil || p.loading || p.picture != nil || p.problem == "" {
 			t.Fatal("missing resource did not produce a preview error")
 		}
 	}

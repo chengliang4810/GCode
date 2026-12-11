@@ -1,7 +1,10 @@
 package main
 
 import (
+	"strings"
 	"testing"
+
+	s "github.com/egoist/mygo/style"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -22,9 +25,7 @@ func TestMessageBodyTapLeavesCopyClosedAndMarkdownLinksOpen(t *testing.T) {
 				t.Fatalf("a plain body tap opened the copy menu: %v", tt.AccessAll())
 			}
 
-			if err := tt.Click("the guide"); err != nil {
-				t.Fatalf("the Markdown link was not clickable: %v", err)
-			}
+			clickMarkdownLink(t, tt, "Open the guide.", "the guide")
 			if got := tt.OpenedURLs(); len(got) != 1 || got[0] != "https://example.test/guide" {
 				t.Fatalf("the Markdown link opened %q", got)
 			}
@@ -45,4 +46,17 @@ func TestMessageCopyExposesContextMenuToAssistiveTechnology(t *testing.T) {
 	if _, ok := tt.AccessByRole(ui.RoleMenuItem, a.t("Copy message")); ok {
 		t.Fatal("the copy menu is open before an assistive action")
 	}
+}
+
+func clickMarkdownLink(t *testing.T, tt *ui.Tester, line, label string) {
+	t.Helper()
+	bounds, ok := tt.Find(line)
+	index := strings.Index(line, label)
+	if !ok || index < 0 {
+		t.Fatalf("missing link %q in rendered line %q", label, line)
+	}
+	style := s.FontSize(phoneTokens(ui.LightTheme()).Label)
+	prefix := ui.ShapeText(line[:index], style, 0).Width
+	width := ui.ShapeText(label, style, 0).Width
+	tt.ClickAt(ui.Point{X: bounds.X + prefix + width/2, Y: bounds.Y + bounds.H/2})
 }
