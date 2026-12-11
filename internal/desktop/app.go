@@ -157,6 +157,7 @@ type App struct {
 	// sessionDetailsLoadingSince is when each pending detail load was first
 	// marked, so a cached or fast switch never flashes the loading state.
 	sessionDetailsLoadingSince map[string]time.Time
+	sessionLoadingUpdates      *ui.Signal[uint64]
 	// captionButtons reports that the window hides its native caption
 	// controls, so the title bar draws the shared SVG ones instead.
 	captionButtons                                          bool
@@ -242,6 +243,7 @@ type App struct {
 	imageRef                  string
 	branch, checkout          string
 	toastKind                 toastKind
+	toastUpdates              *ui.Signal[uint64]
 	toastUntil                time.Time
 	palette                   design.Tokens
 	openURL                   func(string)

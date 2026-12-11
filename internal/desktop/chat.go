@@ -102,7 +102,7 @@ func (a *App) chatView() {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(0, reserve, 0, 0)).Children(func() {
 			ui.Show(a.findVisibility().Get, func() { a.conversationFindBar(messages, rows) })
 		})
-		showRail := false
+		showRail := ui.NewSignal(false).OwnedWrite()
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if docked {
 			transcript := ui.Column().Key("chat-transcript").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
@@ -112,58 +112,53 @@ func (a *App) chatView() {
 			}
 			transcript.Children(func() {
 				defer a.sessionStorageNotice(a.currentSession())
-				if a.sessionDetailsLoadingPlaceholder(a.sessionID) && !a.hasLocalSend(a.sessionID) {
-					// A load younger than the reveal delay keeps the resting
-					// layout; the scheduled repaint decides whether it stays.
+				sessionID := a.sessionID
+				a.renderSessionDetails(sessionID, func(opacity func() float32) {
+					showRail.Set(false)
 					ui.Spacer().Style(s.Grow(1))
-					return
-				}
-				if a.sessionDetailsAreLoading(a.sessionID) && !a.hasLocalSend(a.sessionID) {
-					ui.Spacer().Style(s.Grow(1))
-					// TODO(mygo 1.0): .Opacity(a.sessionDetailsLoadingOpacity(a.sessionID)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Opacity(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Opacity(a.sessionDetailsLoadingOpacity(a.sessionID))).Children(func() {
-						// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Opacity(opacity)).Children(func() {
 						ui.Spinner().Key("conversation-loading").Label(tr("Loading conversation…")).Style(s.TextColor(a.palette.Muted))
 					})
 					ui.Spacer().Style(s.Grow(1))
-					return
-				}
-				if len(messages) == 0 {
-					ui.Spacer().Style(s.Grow(1))
-					return
-				}
-				showRail = true
-				a.prepareTranscriptMarkdown()
-				width := float32(a.state.Settings.Appearance.TranscriptWidth)
-				if width <= 0 {
-					width = 736
-				}
-				pane := transcriptPane{cache: &a.transcriptCache, scope: a.sessionID, session: a.sessionID}
-				a.transcriptScope(a.sessionID, func() {
-					// Reserve the card inside the content; the scroll viewport
-					// and its scrollbar still reach the conversation pane edge.
-					// TODO(mygo 1.0): ui.List takes the items and a key in 1.0, not a *ListState: ui.List(items, func(it T) K { … }, func(it T, r ui.ListRow) { … }); what ListState held are the list's methods (.Select, .SelectMany, .FollowEnd, .RowHeight…)
-					// TODO(mygo 1.0): .Padding(reserve) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					a.transcriptList(scroll, rows, func(i int) {
-						a.transcriptRowView(pane, messages, rows, i, transcriptRowLayout{
-							width: width, padding: 24, viewport: a.chatWidth - reserve,
-						})
-					}).Key("chat-transcript-list").
-						Style(s.Grow(1), s.Width(s.Fill), s.Gap(0), s.Padding(transcriptListTopPadding, reserve, 24, 0))
-				})
-				ui.Show(func() bool { return !scroll.viewport().atEnd }, func() {
-					// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
-					// TODO(mygo 1.0): .Right(reserve + 12) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Right(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					iconButton("arrow-down", tr("Back to latest")).
-						Style(s.Position(s.Absolute), s.Top(0), s.Right(reserve+12)).OnClick(func() { scroll.jump(0, 0, true) })
+				}, func() {
+					messages := a.transcriptCache.entriesFor(a.state.Revision, sessionID, a.projectedMessages(sessionID), a.state.Settings.General.CompactMode)
+					rows := a.transcriptCache.conversationFor(messages, a.state.Settings.General.CompactMode)
+					if len(messages) == 0 {
+						showRail.Set(false)
+						ui.Spacer().Style(s.Grow(1))
+						return
+					}
+					showRail.Set(true)
+					a.prepareTranscriptMarkdown()
+					width := float32(a.state.Settings.Appearance.TranscriptWidth)
+					if width <= 0 {
+						width = 736
+					}
+					pane := transcriptPane{cache: &a.transcriptCache, scope: a.sessionID, session: a.sessionID}
+					a.transcriptScope(a.sessionID, func() {
+						// Reserve the card inside the content; the scroll viewport
+						// and its scrollbar still reach the conversation pane edge.
+						// TODO(mygo 1.0): ui.List takes the items and a key in 1.0, not a *ListState: ui.List(items, func(it T) K { … }, func(it T, r ui.ListRow) { … }); what ListState held are the list's methods (.Select, .SelectMany, .FollowEnd, .RowHeight…)
+						// TODO(mygo 1.0): .Padding(reserve) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						a.transcriptList(scroll, rows, func(i int) {
+							a.transcriptRowView(pane, messages, rows, i, transcriptRowLayout{
+								width: width, padding: 24, viewport: a.chatWidth - reserve,
+							})
+						}).Key("chat-transcript-list").
+							Style(s.Grow(1), s.Width(s.Fill), s.Gap(0), s.Padding(transcriptListTopPadding, reserve, 24, 0))
+					})
+					ui.Show(func() bool { return !scroll.viewport().atEnd }, func() {
+						// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
+						// TODO(mygo 1.0): .Right(reserve + 12) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Right(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						iconButton("arrow-down", tr("Back to latest")).
+							Style(s.Position(s.Absolute), s.Top(0), s.Right(reserve+12)).OnClick(func() { scroll.jump(0, 0, true) })
+					})
 				})
 			})
 		} else {
 			ui.Spacer().Style(s.Grow(1))
 		}
-		if showRail {
-			a.messageRail(a.transcriptCache.rail, scroll, root.Size())
-		}
+		ui.Show(showRail.Get, func() { a.messageRail(a.transcriptCache.rail, scroll, root.Size()) })
 		a.composerView(!docked, frame.Get)
 		ui.Spacer().Style(s.Grow(func() float32 { return 1 - frame.Get().Amount }), s.MinHeight(0))
 		ui.Box().Style(s.Height(composerBottomInset))

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -126,14 +127,19 @@ func (a *App) markSessionDetailsLoading(scope []string) {
 		now := a.now().UTC()
 		a.sessionDetailsLoading[id] = true
 		a.sessionDetailsLoadingSince[id] = now
+		a.refreshSessionLoading()
 	}
 }
 
 // sessionDetailsLoaded drops the pending marks of one session, whose detail
 // load just settled or failed.
 func (a *App) sessionDetailsLoaded(id string) {
+	wasLoading := a.sessionDetailsLoading[id]
 	delete(a.sessionDetailsLoading, id)
 	delete(a.sessionDetailsLoadingSince, id)
+	if wasLoading {
+		a.refreshSessionLoading()
+	}
 }
 
 func (a *App) sessionDetailsAreLoading(id string) bool {
@@ -155,34 +161,45 @@ func (a *App) sessionDetailsLoadingPending(id string) bool {
 	return a.now().UTC().Sub(since) < sessionDetailsRevealDelay
 }
 
-// sessionDetailsLoadingPlaceholder reports whether the pane must still hold
-// its resting layout this frame. It schedules the repaint that reveals the
-// loading state, so the decision stays in one place for every transcript.
-func (a *App) sessionDetailsLoadingPlaceholder(id string) bool {
-	c := ui.Current()
-	if !a.sessionDetailsLoadingPending(id) {
-		return false
+func (a *App) refreshSessionLoading() {
+	if revision := a.sessionLoadingUpdates; revision != nil {
+		revision.Set(revision.Peek() + 1)
 	}
-	since := a.sessionDetailsLoadingSince[id]
-	// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-	c.After(max(sessionDetailsRevealDelay-a.now().UTC().Sub(since), time.Millisecond))
-	return true
 }
 
-// sessionDetailsLoadingOpacity fades the revealed loading state in from the
-// same mark, and keeps repainting until it is opaque.
-func (a *App) sessionDetailsLoadingOpacity(id string) float32 {
+func (a *App) renderSessionDetails(id string, loading func(func() float32), ready func()) {
 	c := ui.Current()
-	since, marked := a.sessionDetailsLoadingSince[id]
-	if !marked {
-		return 1
+	if a.sessionLoadingUpdates == nil {
+		a.sessionLoadingUpdates = ui.NewSignal(uint64(0))
 	}
-	opacity := activityRevealProgress(since.Add(sessionDetailsRevealDelay), a.now().UTC(), a.reduceMotion(), sessionDetailsRevealFade, activityRowRevealEase)
-	if opacity < 1 {
-		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-		c.After(activityMotionFrame)
-	}
-	return opacity
+	ui.DynamicOn(func() bool {
+		a.sessionLoadingUpdates.Get()
+		return a.sessionDetailsLoading[id] && !a.hasLocalSend(id)
+	}, func(pending bool) {
+		if !pending {
+			ready()
+			return
+		}
+		start := a.sessionDetailsLoadingSince[id].Add(sessionDetailsRevealDelay)
+		shown := ui.NewSignal(!a.sessionDetailsLoadingPending(id))
+		opacity := ui.NewAnimated(float32(0), ui.Animation{Duration: sessionDetailsRevealFade, Ease: activityRowRevealEase})
+		if shown.Peek() {
+			opacity.Set(1)
+		} else {
+			cancel := c.After(max(time.Millisecond, start.Sub(a.now())), func() {
+				shown.Set(true)
+				opacity.Set(1)
+			})
+			ui.OnCleanup(cancel)
+		}
+		ui.DynamicOn(shown.Get, func(visible bool) {
+			if visible {
+				loading(opacity.Get)
+			} else {
+				ui.Spacer().Style(style.Grow(1))
+			}
+		})
+	})
 }
 
 func (a *App) clearSessionDetailsLoading(snapshot contracts.Snapshot) {

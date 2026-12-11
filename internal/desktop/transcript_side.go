@@ -170,21 +170,17 @@ func (a *App) sideTranscript(sessionID string) {
 		pane := transcriptPane{cache: cache, scope: "side:" + sessionID, session: sessionID}
 		a.transcriptScope(pane.scope, func() {
 			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if a.sessionDetailsLoadingPlaceholder(sessionID) && !a.hasLocalSend(sessionID) {
-				// A load younger than the reveal delay keeps the resting
-				// layout; the scheduled repaint decides whether it stays.
-				ui.Column().Style(s.Grow(1), s.Width(s.Fill))
-			} else if a.sessionDetailsAreLoading(sessionID) && !a.hasLocalSend(sessionID) {
-				// TODO(mygo 1.0): .Opacity(a.sessionDetailsLoadingOpacity(sessionID)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Opacity(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Opacity(a.sessionDetailsLoadingOpacity(sessionID))).Children(func() {
-					// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			a.renderSessionDetails(sessionID, func(opacity func() float32) {
+				ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Opacity(opacity)).Children(func() {
 					ui.Text(tr("Loading conversation…")).Style(s.TextColor(a.palette.Muted))
 				})
-			} else {
+			}, func() {
+				messages := cache.entriesFor(a.state.Revision, sessionID, a.projectedMessages(sessionID), a.state.Settings.General.CompactMode)
+				conversation := cache.conversationFor(messages, a.state.Settings.General.CompactMode)
 				a.transcriptList(state.scroll, conversation, func(i int) {
 					a.transcriptRowView(pane, messages, conversation, i, transcriptRowLayout{padding: 16, nested: true})
 				}).Style(s.Grow(1), s.Width(s.Fill), s.Gap(0), s.Padding(20, 0))
-			}
+			})
 		})
 		if session.SubagentType != "" {
 			a.subagentTranscriptFooter(session)
