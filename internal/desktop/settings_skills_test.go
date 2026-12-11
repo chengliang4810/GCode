@@ -90,7 +90,10 @@ func TestGlobalSkillSettingsWithRealCore(t *testing.T) {
 			if got := state(); got.Disabled || !got.Items[0].Disabled {
 				t.Fatal("re-enabling the group lost the per-skill preference")
 			}
-			*app.capabilityUI.queries["Skills"] = "not-present"
+			if err := tt.Click(app.t("Search Skills")); err != nil {
+				t.Fatal(err)
+			}
+			tt.Type("not-present")
 			tt.Frame()
 			if tt.HasText("External review skill") || !tt.HasText(app.t("No skills")) {
 				t.Fatal("global skills did not respond to the shared search")
