@@ -39,11 +39,18 @@ func TestPerformanceSettingsUsesSharedControlsAcrossThemesAndSizes(t *testing.T)
 					if calls != 0 {
 						t.Fatal("rendering started a capture")
 					}
-					a.performanceCapturing = true
+					a.performanceCaptureStatus().Set(performanceCaptureState{running: true})
 					tt.Frame()
 					info, ok := tt.AccessByRole(ui.RoleButton, a.t("Capturing performance…"))
 					if !ok || !info.Disabled {
 						t.Fatalf("capture action still enabled: %+v", info)
+					}
+					const result = "capture-result"
+					a.performanceCaptureStatus().Set(performanceCaptureState{result: result})
+					tt.Frame()
+					info, ok = tt.AccessByRole(ui.RoleButton, a.t("Capture performance (15s)"))
+					if !ok || info.Disabled || !tt.HasText(result) {
+						t.Fatal("completed capture did not restore the action and show its result")
 					}
 				})
 			}

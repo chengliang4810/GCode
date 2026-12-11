@@ -9,6 +9,18 @@ import (
 
 const gcodeGitHubURL = "https://github.com/chengliang4810/GCode"
 
+type performanceCaptureState struct {
+	running bool
+	result  string
+}
+
+func (a *App) performanceCaptureStatus() *ui.Signal[performanceCaptureState] {
+	if a.performanceCapture == nil {
+		a.performanceCapture = ui.NewSignal(performanceCaptureState{})
+	}
+	return a.performanceCapture
+}
+
 func (a *App) aboutSettings() {
 	c := ui.Current()
 	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
@@ -49,24 +61,25 @@ func (a *App) performanceSettings() {
 	if a.capturePerformance == nil {
 		return
 	}
+	status := a.performanceCaptureStatus()
 	a.settingsCard(func() {
 		a.settingsRow("Performance diagnostics", "Records local process resources every 10 seconds. Capturing takes 15 seconds and includes a garbage collection.", func() {})
 		ui.Column().Style(s.Width(s.Fill), s.Padding(0, 16, 12, 16), s.Gap(8)).Children(func() {
 			ui.Row().Style(s.Wrap(true), s.Gap(8)).Children(func() {
 				// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
 				textButton(tr("Open logs folder")).OnClick(func() { a.openPerformanceDirectory(a.performanceLogDirectory) })
-				label := "Capture performance (15s)"
-				if a.performanceCapturing {
-					label = "Capturing performance…"
-				}
-				// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-				textButton(tr(label)).Disabled(a.performanceCapturing).OnClick(a.startPerformanceCapture)
+				ui.DynamicOn(func() bool { return status.Get().running }, func(running bool) {
+					label := "Capture performance (15s)"
+					if running {
+						label = "Capturing performance…"
+					}
+					textButton(tr(label)).Disabled(running).OnClick(a.startPerformanceCapture)
+				})
 			})
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if a.performanceResult != "" {
-				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(a.performanceResult).Key("performance-result").Style(s.Width(s.Fill), s.TextColor(a.palette.Muted)).Selectable()
-			}
+			result := func() string { return status.Get().result }
+			ui.Show(func() bool { return result() != "" }, func() {
+				ui.Text(result).Key("performance-result").Style(s.Width(s.Fill), s.TextColor(a.palette.Muted)).Selectable()
+			})
 		})
 	})
 }
@@ -88,10 +101,14 @@ func (a *App) openPerformanceDirectory(path string) {
 }
 
 func (a *App) startPerformanceCapture() {
-	if a.capturePerformance == nil || a.performanceCapturing || a.win == nil || a.closed {
+	if a.capturePerformance == nil || a.win == nil || a.closed {
 		return
 	}
-	a.performanceCapturing, a.performanceResult = true, ""
+	status := a.performanceCaptureStatus()
+	if status.Peek().running {
+		return
+	}
+	status.Set(performanceCaptureState{running: true})
 	done := make(chan struct{})
 	a.performanceDone = done
 	ctx, capture, window := a.ctx, a.capturePerformance, a.win
@@ -102,12 +119,11 @@ func (a *App) startPerformanceCapture() {
 			if a.closed {
 				return
 			}
-			a.performanceCapturing = false
 			if err != nil {
-				a.performanceResult = a.t("Performance capture failed") + ": " + err.Error()
+				status.Set(performanceCaptureState{result: a.t("Performance capture failed") + ": " + err.Error()})
 				return
 			}
-			a.performanceResult = a.t("Performance capture saved") + ": " + directory
+			status.Set(performanceCaptureState{result: a.t("Performance capture saved") + ": " + directory})
 		})
 	}()
 }

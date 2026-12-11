@@ -54,8 +54,7 @@ type App struct {
 	checkForUpdates                                    func()
 	capturePerformance                                 func(context.Context) (string, error)
 	performanceLogDirectory                            string
-	performanceCapturing                               bool
-	performanceResult                                  string
+	performanceCapture                                 *ui.Signal[performanceCaptureState]
 	performanceDone                                    chan struct{}
 	onCloseStart                                       func()
 	keepServiceOpen                                    bool
