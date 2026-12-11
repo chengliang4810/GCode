@@ -10,6 +10,14 @@ import (
 )
 
 func (a *App) billingSettings() {
+	revision := a.integrationUI.pageUpdates()
+	ui.Dynamic(func() {
+		revision.Get()
+		a.billingSettingsContent()
+	})
+}
+
+func (a *App) billingSettingsContent() {
 	a.integrationSubtitle("Credits run your Cloud sessions.")
 	b := a.state.Integrations.Billing
 	if b.LoadState == contracts.LoadLoading {
@@ -112,9 +120,15 @@ func (a *App) billingSettings() {
 		a.settingsRow(fmt.Sprintf(tr("%s credits"), integrationCredits(b.Pack.Credits*float64(packs))), fmt.Sprintf(tr("Never expires: %s"), integrationHours(b.Pack.Credits*float64(packs), a.state.Settings.General.Language)), func() {
 			// TODO(mygo 1.0): .Background(a.palette.Text.Alpha(.04)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Row().Style(s.Height(32), s.Radius(8), s.Background(a.palette.Text.Alpha(.04)), s.Align(s.Center)).Children(func() {
-				iconButton("minus", tr("Fewer packs")).Disabled(packs <= 1).OnClick(func() { a.integrationUI.Packs = max(1, packs-1) })
+				iconButton("minus", tr("Fewer packs")).Disabled(packs <= 1).OnClick(func() {
+					a.integrationUI.Packs = max(1, packs-1)
+					a.integrationUI.refreshPage()
+				})
 				ui.Text(integrationCredits(float64(packs))).Style(s.MinWidth(24), s.TextAlign(s.Center), s.FontSize(design.TextSize(design.TextBase)))
-				iconButton("plus", tr("More packs")).Disabled(packs >= 20).OnClick(func() { a.integrationUI.Packs = min(20, packs+1) })
+				iconButton("plus", tr("More packs")).Disabled(packs >= 20).OnClick(func() {
+					a.integrationUI.Packs = min(20, packs+1)
+					a.integrationUI.refreshPage()
+				})
 			})
 			textButton(fmt.Sprintf(tr("Buy for %s"), integrationPrice(b.Pack.PriceCents*packs))).Style(s.MinWidth(96)).Disabled(!b.Available || b.Checkout != nil && b.Checkout.State == "waiting").OnClick(func() {
 				a.dispatch(contracts.Command{Kind: "billing.buy", Integration: &contracts.IntegrationRequest{Packs: packs}})
