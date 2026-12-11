@@ -324,7 +324,9 @@ func controlReorderRow(row ui.Element, value any, disabled bool) ui.Element {
 		return row
 	}
 	dragging := ui.NewSignal(false)
-	return row.KeepFocus().Drag(value).OnDragging(dragging.Set).
+	// Include the row's blank space in pointer hit testing so KeepFocus
+	// applies there before the drag crosses the movement threshold.
+	return row.OnPointer(nil).KeepFocus().Drag(value).OnDragging(dragging.Set).
 		Style(mygostyle.Opacity(func() float32 {
 			if dragging.Get() {
 				return .4
