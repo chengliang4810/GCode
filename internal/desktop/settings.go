@@ -16,7 +16,7 @@ import (
 type settingOption struct{ value, label string }
 
 func (a *App) sections() []string {
-	s := []string{"General", "Appearance", "Notifications", "Devices", "Dynamic Island", "Shortcuts"}
+	s := []string{"General", "Appearance", "Notifications", "Devices", "Shortcuts"}
 	if a.state.Runtime != nil {
 		s = append(s, "Model settings", "Virtual routes", "Marketplace", "Memory", "Personalization", "Plugins", "Subagents", "Skills", "Commands", "Hooks", "MCP servers")
 	} else {
@@ -34,8 +34,7 @@ func (a *App) sections() []string {
 
 func settingsIcon(section string) string {
 	switch section {
-	case "Dynamic Island":
-		return "island"
+
 	case "General":
 		return "settings"
 	case "Appearance":
@@ -155,8 +154,7 @@ func (a *App) settingsView(c *ui.Context) {
 				})
 			}
 			switch a.section {
-			case "Dynamic Island":
-				a.islandSettings(c)
+
 			case "General":
 				a.generalSettings(c)
 				a.dataDirectorySettings(c)

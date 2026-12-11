@@ -1,0 +1,109 @@
+//go:build e2e
+
+package e2e
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"testing"
+
+	"gcode/internal/contracts"
+	"gcode/internal/engine"
+	"gcode/internal/model"
+	"gcode/internal/storage"
+)
+
+func TestDesktopLocalAutomations(t *testing.T) {
+	binary, artifacts := testPaths(t)
+	for _, theme := range []string{"light", "dark"} {
+		t.Run(theme, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Automation native proof\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+			}))
+			defer server.Close()
+			data := filepath.Join(artifacts, theme, "data")
+			store, err := storage.Open(storage.Options{Directory: data})
+			if err != nil {
+				t.Fatal(err)
+			}
+			core, err := openExecutionFixture(t, engine.Options{Storage: store})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = core.Execute(t.Context(), contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: model.Provider{ID: "native-scheduler", Name: "Local fixture", Protocol: model.Chat, BaseURL: server.URL, Models: []model.Model{{ID: "model"}}}}}); err != nil {
+				t.Fatal(err)
+			}
+			if err = core.Close(); err != nil {
+				t.Fatal(err)
+			}
+			language := "en"
+			scheduleLabel := "Manual"
+			if theme == "dark" {
+				language = "zh-CN"
+				scheduleLabel = "手动执行"
+			}
+			app := startApp(t, binary, artifacts, theme+"-native", data, "--local", "--appearance", theme, "--language", language)
+			app.act("back-to-conversations", "press", "")
+			create := app.waitKey("sidebar-new-conversation")
+			entry := app.waitKey("sidebar-automations")
+			if entry.Bounds.Y < create.Bounds.Y+create.Bounds.Height {
+				t.Fatal("automation entry is not below new conversation")
+			}
+			app.capture("sidebar-entry")
+			app.act("sidebar-automations", "press", "")
+			app.act("automation-new", "press", "")
+			app.act("automation-name", "setValue", "Native scheduled review")
+			app.act("automation-prompt", "setValue", "Reply with Automation native proof")
+			app.act("automation-mode", "press", "")
+			pluginActLabel(app, scheduleLabel)
+			app.capture("automation-form")
+			app.act("automation-save", "press", "")
+			runKey := app.awaitKeyPrefix("automation-run-")
+			app.act(runKey, "press", "")
+			app.await("completed automation persisted by real core", func() error {
+				state, err := readFixtureSnapshot(data)
+				if err != nil {
+					return err
+				}
+				if len(state.AutomationRuns) != 1 || state.AutomationRuns[0].Status != "completed" {
+					return fmt.Errorf("runs=%+v", state.AutomationRuns)
+				}
+				return nil
+			})
+			app.capture("automation-history")
+			app.act("automation-filter-paused", "press", "")
+			app.await("the paused filter hides the enabled automation", func() error {
+				tree, err := app.client.tree()
+				if err != nil {
+					return err
+				}
+				if _, err := tree.findKey(runKey); err == nil {
+					return fmt.Errorf("the enabled automation is still shown")
+				}
+				return nil
+			})
+			app.capture("automation-paused-empty")
+			if !app.waitKey("automation-filter-paused").checked() {
+				t.Error("the paused filter does not expose its active state")
+			}
+			tree, err := app.client.tree()
+			if err != nil {
+				t.Fatal(err)
+			}
+			emptyLabel := "No paused automations"
+			if language == "zh-CN" {
+				emptyLabel = "暂无已暂停的自动化"
+			}
+			if !activityTreeContains(tree, emptyLabel) {
+				t.Errorf("the empty state did not identify the filter: %q", emptyLabel)
+			}
+			app.act("automation-filter-active", "press", "")
+			app.waitKey(runKey)
+			app.capture("automation-active-results")
+			app.stop()
+		})
+	}
+}

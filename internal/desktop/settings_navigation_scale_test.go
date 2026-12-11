@@ -67,7 +67,7 @@ func TestSettingsNavigationLabelsStayInRowsWhenScaled(t *testing.T) {
 					if !ok {
 						t.Fatal("settings navigation viewport is missing")
 					}
-					for _, section := range []string{"Dynamic Island", "Personalization"} {
+					for _, section := range []string{"Personalization"} {
 						row, ok := tt.Find(section)
 						// Find reports the visible part of a row at the scroll edge.
 						if !ok || row.Y+row.H >= viewport.Y+viewport.H-.5 {

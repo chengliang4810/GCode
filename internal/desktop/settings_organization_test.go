@@ -24,9 +24,6 @@ func TestSettingsNavigationOrderAndDistinctIcons(t *testing.T) {
 		if slices.Index(sections, "Privacy") != slices.Index(sections, "Usage statistics")+1 {
 			t.Fatal("privacy must immediately follow usage statistics")
 		}
-		if slices.Index(sections, "Dynamic Island") != slices.Index(sections, "Shortcuts")-1 {
-			t.Fatal("island must immediately precede shortcuts")
-		}
 		seen := map[[32]byte]string{}
 		for _, section := range sections {
 			name := settingsIcon(section)

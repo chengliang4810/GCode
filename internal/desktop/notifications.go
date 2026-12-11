@@ -27,7 +27,6 @@ type desktopNotice struct {
 	SessionID       string
 	Kind            notificationKind
 	Desktop, Sound  bool
-	SoundChoice     string
 }
 
 type notificationSink interface {
@@ -215,20 +214,6 @@ func (n *desktopNotifications) emit(settings contracts.Settings, focused bool, s
 		desktop = false
 		sound = false
 	}
-	choice := ""
-	if settings.AgentIsland && sessionID != "remote-connection" {
-		desktop = false
-		if settings.Island.SoundEnabled {
-			choice = islandSoundChoice(settings.Island, kind)
-			switch choice {
-			case "none":
-				sound = false
-			case "":
-			default:
-				sound = true
-			}
-		}
-	}
 	if !desktop && !sound || n.queue == nil {
 		return
 	}
@@ -246,7 +231,7 @@ func (n *desktopNotifications) emit(settings contracts.Settings, focused bool, s
 	notice := desktopNotice{
 		ID: "gcode-session-" + sessionID, Title: "GCode: " + i18n.In(settings.General.Language, title),
 		SessionID: sessionID,
-		Body:      body, Kind: kind, Desktop: desktop, Sound: sound, SoundChoice: choice,
+		Body:      body, Kind: kind, Desktop: desktop, Sound: sound,
 	}
 	if sessionID == "remote-connection" {
 		notice.SessionID = ""
@@ -255,5 +240,14 @@ func (n *desktopNotifications) emit(settings contracts.Settings, focused bool, s
 	case n.queue <- notice:
 	default:
 		slog.Warn("desktop notification queue full", "kind", kind)
+	}
+}
+func (a *App) markSessionRead(sessionID string) {
+	for _, session := range a.state.Sessions {
+		if session.ID == sessionID && session.Unread {
+			unread := false
+			a.dispatch(contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: sessionID, Unread: &unread}})
+			return
+		}
 	}
 }

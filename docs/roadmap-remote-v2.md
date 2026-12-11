@@ -131,7 +131,7 @@ RM1 先于 RM2。拆开后 **RM1a 的每条判据都能在本机执行**（本�
 | 健康字段 | `internal/contracts/host_status.go`、`internal/engine/host_status.go`（访问器） | 现状已有 `contracts.HostStatusService` + `Engine.HostStatus()`，但只报 `revision`/`sequence` 两个计数器；RM1a 要扩成 `rev`/`seq` + storage 状态 + automations 摘要 + streams 计数 + `persistErrors`。`persistErrors` 现在只是引擎内部字段（`engine.go:86,455`），**没有读接口、不在快照里**，所以端点不能凭空报它；访问器只读内存、不落盘、不长时间持引擎锁 |
 | 调度 | `internal/engine/automation.go`、`internal/contracts/automation.go` | P0-5 坏定义降级为"禁用 + 记录"（现在经 `engine.Open` 直接返回，`automation.go:249` → `engine.go:203-205`）；P0-6 `missed` 记录；P0-7 DST（同本地日至多一次、gap 日顺延到首个存在时刻）；P0-8 默认时区取宿主本地（现在是硬编码 `Asia/Shanghai`，`automation.go:76-77`） |
 | 上限 | `internal/engine/session_storage.go`、`internal/contracts/automation.go` | `AutomationRuns` 条数 + 年龄上限与轮转（C5） |
-| 文档 | `docs/backend-v1.md`、`docs/automations-and-island.md`、README 文档索引 | 运维入口、DST 与新默认时区的用户可见语义（含 i18n 文案） |
+| 文档 | `docs/backend-v1.md`、`docs/automations.md`、README 文档索引 | 运维入口、DST 与新默认时区的用户可见语义（含 i18n 文案） |
 
 现状（代码读取，2026-11-25 工作树）：`--verify` 已经走 `verifyEntry` → `storage.ProbeReadOnly` +
 `storage.DirectoryFingerprint`（前后指纹比对、busy 用退出码 75），即本行描述的非变更路径已存在；
@@ -625,7 +625,7 @@ oh-my-posh 环境下超时（终端以 `pwsh -NoLogo` 启动、不带 `-NoProfil
 
 | 里程碑 | 新增 | 修改 | 删除 |
 | --- | --- | --- | --- |
-| RM1a | `internal/storage/probe.go`（只读探测）、`internal/remote/health.go`（handshake/health）——两者已在工作树里出现，属本里程碑的落点 | `cmd/gcode-server/main.go`、`internal/storage/storage.go`、`internal/engine/{engine,automation,session_storage,host_status}.go`、`internal/contracts/{automation,host_status}.go`、`internal/remote/{server,protocol}.go`、`docs/backend-v1.md`、`docs/automations-and-island.md`、README 文档索引 | — |
+| RM1a | `internal/storage/probe.go`（只读探测）、`internal/remote/health.go`（handshake/health）——两者已在工作树里出现，属本里程碑的落点 | `cmd/gcode-server/main.go`、`internal/storage/storage.go`、`internal/engine/{engine,automation,session_storage,host_status}.go`、`internal/contracts/{automation,host_status}.go`、`internal/remote/{server,protocol}.go`、`docs/backend-v1.md`、`docs/automations.md`、README 文档索引 | — |
 | RM1b | `deploy/systemd/gcode-server.service`、`deploy/Containerfile`、`docs/host-deployment.md` | — | — |
 | RM2 | `internal/remote/{protocol,auth,pairing,devices,listen}.go`、`host.json`/`devices.json`/`connections.json`（运行时） | `internal/remote/{server,client}.go`、`cmd/gcode-server/main.go`、`internal/appconfig/connection.go`、`internal/appconfig/connection_test.go`（Skipf 小修）、`internal/desktop/settings_connection.go`（配对模态表单）、协议页 §7.2、移动端设计 §3.2、`docs/backend-v1.md` | `Server.Token`、`server.json` 读写、`--show-token`、`streamID`、旧 `connection.json` |
 | RM3 | `internal/contracts/patch.go`、`tools/publish-inventory/`、`internal/engine/publish-inventory.json` | `internal/engine/engine.go` + 6 域发布点、`internal/remote/{server,client}.go`、`internal/desktop/{app,session_subscription}.go` + 测试、`docs/contracts.md`、协议页 §5 | 增量事件里的 `Event.Snapshot`、每订阅者投影/克隆、慢消费者整快照分支 |

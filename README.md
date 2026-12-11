@@ -196,7 +196,7 @@ third_party/mygo    带本地补丁的 MyGo
 | [目标执行](docs/goals.md) | `/goal` 生命周期与完成检查 |
 | [钩子](docs/hooks.md) | Hook 配置、异步执行与记录 |
 | [插件](docs/plugins.md) | 插件格式、来源与运行范围 |
-| [自动化与灵动岛](docs/automations-and-island.md) | 任务调度与桌面呈现 |
+| [自动化](docs/automations.md) | 任务调度与桌面呈现 |
 | [菜单栏与用量](docs/menubar-tasks-and-usage.md) | 任务面板与 Token 统计 |
 | [远程服务](docs/backend-v1.md) | HTTP/SSE 协议、TLS、任务归属与限制 |
 | [中继](docs/relay.md) | NAT 后的宿主经公网中继接入：帧形状、鉴权、上限与部署 |

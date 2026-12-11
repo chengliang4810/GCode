@@ -31,7 +31,6 @@ type App struct {
 	predictions                                        map[string]*promptPrediction
 	rewrite                                            *promptRewrite
 	optimizerPrefs                                     optimizerPreferences
-	island                                             agentIslandState
 	automationUI                                       automationPageState
 	sessionInfoProjection                              sessionInfoProjection
 	conversationMetricsRead                            conversationMetricsRead
@@ -420,15 +419,6 @@ func (a *App) AttachDeviceView(win *mygo.Window) {
 		win.Update(func() { a.activateDesktopNotification(sessionID) })
 	}})
 	a.syncMenuBar()
-	refreshIsland := func() { win.Update(a.syncAgentIsland) }
-	offIslandVisibility := []func(){
-		win.OnEnterFullScreen(refreshIsland),
-		win.OnLeaveFullScreen(refreshIsland),
-		win.OnFocus(refreshIsland),
-		win.OnBlur(refreshIsland),
-	}
-	a.detachWindow = append(a.detachWindow, offIslandVisibility...)
-	a.syncAgentIsland()
 	go func() {
 		ticker := time.NewTicker(time.Second)
 		defer ticker.Stop()
@@ -439,7 +429,6 @@ func (a *App) AttachDeviceView(win *mygo.Window) {
 			case <-ticker.C:
 				mygo.RunOnMain(func() {
 					if !a.closed {
-						a.syncAgentIsland()
 						a.refreshMenuBarDay()
 					}
 				})
@@ -526,7 +515,6 @@ func (a *App) startClose() {
 		}
 		a.detachWindow = nil
 		a.closeMenuBar()
-		a.closeIslandWindows()
 		if a.sessionSubscriptionCancel != nil {
 			a.sessionSubscriptionCancel()
 			a.sessionSubscriptionCancel = nil
@@ -615,7 +603,6 @@ func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 		a.state = s
 		a.applySkillImportPreview(s.SkillImportPreview)
 		a.syncMenuBar()
-		a.syncAgentIsland()
 		a.sessionInfoProjection = sessionInfoProjection{}
 		if filesChanged {
 			a.linkFiles = nil

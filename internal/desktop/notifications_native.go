@@ -3,9 +3,7 @@ package desktop
 import (
 	"context"
 	"errors"
-	"gcode/internal/assets"
 	"math"
-	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -21,14 +19,7 @@ func (sink nativeNotificationSink) Deliver(ctx context.Context, notice desktopNo
 		return err
 	}
 	if notice.Sound {
-		sound, err := islandNotificationSound(notice.Kind, notice.SoundChoice)
-		if err != nil {
-			if notice.Desktop {
-				return errors.Join(err, sink.showDesktopNotice(ctx, notice))
-			}
-			return err
-		}
-		player := sound.Play()
+		player := sessionNotificationSound(notice.Kind).Play()
 		// Closing the window stops a sound already in flight, too.
 		stop := context.AfterFunc(ctx, player.Close)
 		timer := time.NewTimer(player.Duration() + 50*time.Millisecond)
@@ -95,25 +86,4 @@ func sessionNotificationSound(kind notificationKind) *audio.Sound {
 		samples[index] = float32(.13 * envelope * math.Sin(2*math.Pi*frequency*t))
 	}
 	return audio.NewSound(rate, 1, samples)
-}
-
-var islandSoundCache sync.Map
-
-func islandNotificationSound(kind notificationKind, choice string) (*audio.Sound, error) {
-	if choice == "" {
-		return sessionNotificationSound(kind), nil
-	}
-	if sound, ok := islandSoundCache.Load(choice); ok {
-		return sound.(*audio.Sound), nil
-	}
-	data, err := assets.IslandSound(choice)
-	if err != nil {
-		return nil, err
-	}
-	sound, err := audio.DecodeSound(data)
-	if err != nil {
-		return nil, err
-	}
-	value, _ := islandSoundCache.LoadOrStore(choice, sound)
-	return value.(*audio.Sound), nil
 }

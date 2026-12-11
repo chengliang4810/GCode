@@ -5,7 +5,6 @@ import (
 	"strings"
 	"time"
 
-	"gcode/internal/contracts"
 	"gcode/internal/linkui"
 	"github.com/egoist/mygo/ui/markdown"
 )
@@ -59,19 +58,6 @@ func (a *App) pruneSessionUIState() {
 			delete(a.activityRevealOwners, key)
 		}
 	}
-	latestRuns := make(map[string]contracts.Run)
-	for _, run := range a.state.Runs {
-		if previous, ok := latestRuns[run.SessionID]; !ok || !run.StartedAt.Before(previous.StartedAt) {
-			latestRuns[run.SessionID] = run
-		}
-	}
-	retainedTokens := make(map[string]bool, len(latestRuns))
-	for id, run := range latestRuns {
-		if exists[id] {
-			retainedTokens[run.ID] = true
-		}
-	}
-	maps.DeleteFunc(a.island.Dismissed, func(token string, _ bool) bool { return !retainedTokens[token] })
 	absentScope := func(key string) bool {
 		scope, id, found := strings.Cut(key, ":")
 		if found && (scope == "main" || scope == "side") {

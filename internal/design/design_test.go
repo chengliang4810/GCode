@@ -72,10 +72,6 @@ func TestSharedRadiiStayConcentric(t *testing.T) {
 		t.Errorf("option radius %g is not concentric with the popup's %g: want %g",
 			controls.OptionRadius, controls.PopupRadius, want)
 	}
-	if want := IslandRadius(true) - IslandCardPadding; IslandCardRadius != want {
-		t.Errorf("island card radius %g is not concentric with the island's %g: want %g",
-			IslandCardRadius, IslandRadius(true), want)
-	}
 }
 
 // The button height is the one text-bearing control height, so it has to sit
