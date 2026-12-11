@@ -128,6 +128,7 @@ type State struct {
 	tabSelection       *ui.Signal[int]
 	tabsRevision       *ui.Signal[uint64]
 	gitAvailable       *ui.Signal[bool]
+	explorerRevision   *ui.Signal[uint64]
 	tabObserver        tabStripObserver
 	tabTooltip         tabTooltipState
 	revealTab          bool
@@ -229,7 +230,9 @@ func (s *State) Update(snapshot contracts.Snapshot) {
 	if s.closed.Load() {
 		return
 	}
-	if !slices.Equal(s.snapshot.Files, snapshot.Files) {
+	filesChanged := !slices.Equal(s.snapshot.Files, snapshot.Files)
+	beforeScan := s.projectFileScan()
+	if filesChanged {
 		s.fileChildrenIndex = nil
 	}
 	s.reconcileFileChanges(snapshot.Changes)
@@ -238,6 +241,9 @@ func (s *State) Update(snapshot contracts.Snapshot) {
 		s.gitAvailable.Set(s.hasGit())
 	}
 	s.refreshSessionFiles()
+	if filesChanged || beforeScan != s.projectFileScan() {
+		s.refreshExplorer()
+	}
 	s.refreshGitHistory(false)
 	for i := len(s.tabs) - 1; i >= 0; i-- {
 		if s.tabs[i].kind != "goal" {
@@ -942,22 +948,48 @@ func sourceInk(dark bool, alpha float32) style.Color {
 }
 
 func (s *State) FilesView() {
-	s.filesView("workspace", &s.search.workspace, 0)
+	s.filesView("workspace", 0)
 }
 
 // FilesDockView shares conversation data with the workspace explorer, while
 // keeping each displayed control's identity, focus and scroll state separate.
 func (s *State) FilesDockView() {
-	s.filesView("dock", &s.search.dock, 0)
+	s.filesView("dock", 0)
 }
 
 // FilesDockBelow draws the dock under the shell titlebar band, its surface
 // reaching the window's top edge.
 func (s *State) FilesDockBelow(top float32) {
-	s.filesView("dock", &s.search.dock, top)
+	s.filesView("dock", top)
 }
 
-func (s *State) filesView(host string, controls *fileExplorerControls, top float32) {
+func (s *State) explorerUpdates() *ui.Signal[uint64] {
+	if s.explorerRevision == nil {
+		s.explorerRevision = ui.NewSignal(uint64(0))
+	}
+	return s.explorerRevision
+}
+
+func (s *State) refreshExplorer() {
+	if s.explorerRevision != nil {
+		s.explorerRevision.Update(func(n uint64) uint64 { return n + 1 })
+	}
+}
+
+func (s *State) filesView(host string, top float32) {
+	ui.DynamicOn(func() string {
+		s.tabUpdates().Get()
+		return s.scopeID
+	}, func(string) {
+		controls := &s.search.workspace
+		if host == "dock" {
+			controls = &s.search.dock
+		}
+		s.fileExplorer(host, controls, top)
+	})
+}
+
+func (s *State) fileExplorer(host string, controls *fileExplorerControls, top float32) {
 	s.syncAppearance()
 	p := s.palette()
 	query := s.fileSearchQuery()
@@ -999,8 +1031,10 @@ func (s *State) filesView(host string, controls *fileExplorerControls, top float
 			})
 		})
 		ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0), style.Padding(4, 0)).Children(func() {
-			s.projectFilesStatus()
-			ui.DynamicOn(s.search.changes().Get, func(_ uint64) {
+			ui.DynamicOn(s.explorerUpdates().Get, func(uint64) { s.projectFilesStatus() })
+			ui.DynamicOn(func() [2]uint64 {
+				return [2]uint64{s.search.changes().Get(), s.explorerUpdates().Get()}
+			}, func([2]uint64) {
 				if s.fileSearch != "" {
 					s.fileSearchResults(host, controls)
 					return

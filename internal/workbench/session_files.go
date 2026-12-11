@@ -61,6 +61,7 @@ func (s *State) refreshSessionFiles() {
 	if s.sessionFiles.cancel != nil {
 		s.sessionFiles.cancel()
 	}
+	defer s.refreshExplorer()
 	generation := s.sessionFiles.generation + 1
 	var files []contracts.File
 	if sameRoot {
@@ -83,6 +84,7 @@ func (s *State) refreshSessionFiles() {
 			return
 		}
 		defer cancel()
+		defer s.refreshExplorer()
 		s.sessionFiles.cancel, s.sessionFiles.loading = nil, false
 		s.sessionFiles.files = result.Files
 		s.fileChildrenIndex = nil

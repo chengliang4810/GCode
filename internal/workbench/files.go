@@ -66,6 +66,20 @@ func (s *State) filesIn(parent string) []contracts.File {
 	return s.fileChildrenIndex[parent]
 }
 
+type projectFileScan struct {
+	id, errorText string
+	state         contracts.LoadStatus
+}
+
+func (s *State) projectFileScan() projectFileScan {
+	for _, project := range s.snapshot.Projects {
+		if project.ID == s.ProjectID {
+			return projectFileScan{id: project.ID, state: project.FilesState, errorText: project.FilesError}
+		}
+	}
+	return projectFileScan{}
+}
+
 func (s *State) projectFilesStatus() {
 	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if s.sessionFiles.active {
@@ -77,22 +91,15 @@ func (s *State) projectFilesStatus() {
 		}
 		return
 	}
-	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	for _, project := range s.snapshot.Projects {
-		if project.ID != s.ProjectID {
-			continue
-		}
-		switch project.FilesState {
-		case contracts.LoadLoading:
-			// TODO(mygo 1.0): .TextColor(s.palette().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(tr("Loading project files…")).Key("project-files-loading:"+project.ID).
-				Label(tr("Loading project files…")).Style(style.TextColor(s.palette().Muted), style.Padding(8), style.Width(style.Fill), style.FontSize(design.TextSize(design.TextBase)))
-		case contracts.LoadError:
-			// TODO(mygo 1.0): fileScanError no longer takes a context: give the key to the element it makes with .Key
-			s.fileScanError(project.FilesError, func() {
-				s.command(contracts.Command{Kind: "project.files.refresh", ID: project.ID})
-			})
-		}
+	project := s.projectFileScan()
+	switch project.state {
+	case contracts.LoadLoading:
+		ui.Text(tr("Loading project files…")).Key("project-files-loading:"+project.id).
+			Label(tr("Loading project files…")).Style(style.TextColor(s.palette().Muted), style.Padding(8), style.Width(style.Fill), style.FontSize(design.TextSize(design.TextBase)))
+	case contracts.LoadError:
+		s.fileScanError(project.errorText, func() {
+			s.command(contracts.Command{Kind: "project.files.refresh", ID: project.id})
+		})
 	}
 }
 
