@@ -30,6 +30,7 @@ func TestSidebarEmptyProjectsAndConversationEntry(t *testing.T) {
 					}
 					app.state.Settings.Appearance.ThemeID = ""
 					tt := ui.NewTester(app.View, 1200, 1400)
+					tt.SetLocale(app.state.Settings.General.Language)
 					if _, ok := tt.Find("对话"); !ok {
 						t.Fatal("empty conversations heading is missing")
 					}

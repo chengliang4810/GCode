@@ -55,6 +55,7 @@ func TestSidebarNestedRowKeepsTheListEdge(t *testing.T) {
 			app := sidebarLayoutApp(t)
 			app.sidebarWidth = width
 			tt := ui.NewTester(app.View, 1440, 1400)
+			tt.SetLocale(app.state.Settings.General.Language)
 			wash := func(label string) (int, int) {
 				t.Helper()
 				if err := clickAccessible(tt, ui.RoleButton, label); err != nil {
@@ -136,6 +137,7 @@ func TestSidebarHoverStaysInsideConversationRow(t *testing.T) {
 			app := sidebarLayoutApp(t)
 			app.sidebarWidth = width
 			tt := ui.NewTester(app.View, 1440, 1400)
+			tt.SetLocale(app.state.Settings.General.Language)
 			row, ok := tt.Find("第二项目的对话")
 			if !ok {
 				t.Fatal("nested conversation missing")
@@ -154,6 +156,7 @@ func TestSidebarHoverStaysInsideConversationRow(t *testing.T) {
 func TestSidebarLayoutHierarchyAndPagination(t *testing.T) {
 	app := sidebarLayoutApp(t)
 	tt := ui.NewTester(app.View, 1440, 1400)
+	tt.SetLocale(app.state.Settings.General.Language)
 	rect := func(label string) ui.Rect {
 		t.Helper()
 		r, ok := tt.Find(label)
@@ -206,6 +209,7 @@ func TestSidebarProjectAccordionPreservesDraftAndComposerTarget(t *testing.T) {
 	app.draft = "保留这段草稿"
 	target := app.projectID
 	tt := ui.NewTester(app.View, 1440, 1400)
+	tt.SetLocale(app.state.Settings.General.Language)
 	if err := clickAccessible(tt, ui.RoleButton, "bzaqsc-new"); err != nil {
 		t.Fatal(err)
 	}
@@ -231,6 +235,7 @@ func TestSidebarProjectHeaderScrollsWithConversations(t *testing.T) {
 			app.state.Settings.Appearance.Mode = mode
 			app.state.Settings.Appearance.ThemeID = ""
 			tt := ui.NewTester(app.View, 1000, 420)
+			tt.SetLocale(app.state.Settings.General.Language)
 			list, ok := tt.Find("对话列表")
 			if !ok {
 				t.Fatal("conversation list toolbar missing")
@@ -272,6 +277,7 @@ func TestSidebarLayoutRenderEvidence(t *testing.T) {
 					}
 					app.state.Settings.Appearance.ThemeID = ""
 					tt := ui.NewTester(app.View, 1440, 960)
+					tt.SetLocale(app.state.Settings.General.Language)
 					if _, ok := tt.Find("新建对话"); !ok {
 						t.Fatal("new conversation navigation is missing")
 					}

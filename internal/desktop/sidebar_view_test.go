@@ -30,6 +30,7 @@ func TestSidebarProjectNewConversationHoverAndTarget(t *testing.T) {
 				a.expanded["project:1"] = true
 				count := len(a.state.Sessions)
 				tt := ui.NewTester(a.View, 1320, 1000)
+				tt.SetLocale(a.state.Settings.General.Language)
 				label := "在 bzaqsc-new 中新建对话"
 				if _, ok := tt.Find(label); ok {
 					t.Fatal("project action is visible without hover or focus")
