@@ -174,8 +174,8 @@ func TestGateRunFailsWithoutAHost(t *testing.T) {
 		t.Fatal("a gate that never ran must not report a pass")
 	}
 	a.startGate()
-	if !a.gate.running || a.gate.stats.Count() != 0 {
-		t.Fatalf("run did not start: running=%v samples=%d", a.gate.running, a.gate.stats.Count())
+	if !a.gate.running.Peek() || a.gate.stats.Count() != 0 {
+		t.Fatalf("run did not start: running=%v samples=%d", a.gate.running.Peek(), a.gate.stats.Count())
 	}
 }
 

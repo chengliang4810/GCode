@@ -492,17 +492,24 @@ func (a *app) startGate() {
 }
 
 func (a *app) gateView() {
-	c := ui.Current()
-	if a.gate.running {
-		a.gate.step()
-		if a.gate.running {
-			// TODO(mygo 1.0): c.AnimationFrame is gone: an animated value (ui.NewAnimated, ui.Spring) or ui.OnFrame asks for frames while it moves; in a Draw, p.RepaintNext()
-			c.AnimationFrame()
+	gate := a.gate
+	loop := ui.OnFrame(func(ui.Frame) bool {
+		gate.step()
+		if report := gate.lastReport; report != "" {
+			a.notice = report
 		}
+		return gate.running.Peek()
+	})
+	if !gate.running.Peek() {
+		loop.Stop()
 	}
-	if report := a.gate.lastReport; report != "" {
-		a.notice = report
-	}
+	ui.Watch(gate.running.Get, func(running, _ bool) {
+		if running {
+			loop.Start()
+		} else {
+			loop.Stop()
+		}
+	})
 	a.paintGate()
 }
 
@@ -515,7 +522,8 @@ type gateRun struct {
 	mirror     *mirror
 	frames     int
 	started    time.Time
-	running    bool
+	running    *ui.Signal[bool]
+	samples    *ui.Signal[int]
 	lastReport string
 }
 
@@ -527,20 +535,23 @@ const gateDuration = 15 * time.Second
 // enough history that the projection is the work it is on a real one.
 const gateMessages = 200
 
-func newGateRun() *gateRun { return &gateRun{stats: mobilegate.NewStats("gate")} }
+func newGateRun() *gateRun {
+	return &gateRun{stats: mobilegate.NewStats("gate"), running: ui.NewSignal(false), samples: ui.NewSignal(0)}
+}
 
 func (g *gateRun) start() {
 	g.stats.Reset()
 	g.frames = 0
 	g.mirror = syntheticMirror(gateMessages)
 	g.started = time.Now()
-	g.running = true
 	g.lastReport = ""
+	g.samples.Set(0)
+	g.running.Set(true)
 }
 
 // step folds and projects one frame of the workload and records what it cost.
 func (g *gateRun) step() {
-	if !g.running {
+	if !g.running.Peek() {
 		return
 	}
 	started := time.Now()
@@ -555,16 +566,17 @@ func (g *gateRun) step() {
 	transcriptRows(g.mirror.state.Messages["gate"], false)
 	g.frames++
 	g.stats.Observe(time.Since(started))
+	g.samples.Set(g.stats.Count())
 	if time.Since(g.started) < gateDuration {
 		return
 	}
-	g.running = false
 	ok, worst := g.stats.Verdict()
 	verdict := "fail"
 	if ok {
 		verdict = "pass"
 	}
 	g.lastReport = fmt.Sprintf("%s, %d frames, p99 %s, budget %s", verdict, g.stats.Count(), roundMicro(worst), roundMicro(mobilegate.WorkBudget))
+	g.running.Set(false)
 	log.Printf("frame gate: frames=%d p50=%s p99=%s budget=%s verdict=%s",
 		g.stats.Count(), roundMicro(g.stats.Percentile(0.5)), roundMicro(worst), roundMicro(mobilegate.WorkBudget), verdict)
 }

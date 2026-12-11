@@ -826,15 +826,15 @@ func (a *app) paintGate() {
 				// TODO(mygo 1.0): .FontSize(k.Body) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				// TODO(mygo 1.0): .TextColor(k.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(a.t("The run folds one streamed delta per frame and projects %d messages, which is what a screen costs while a turn streams.", gateMessages)).Style(s.FontSize(k.Body), s.TextColor(k.Muted))
-				label := a.t("Start a %s run", i18n.Duration(a.language, gateDuration.Milliseconds()))
-				if a.gate.running {
-					label = a.t("Running…")
-				}
-				actionButton(k, actionOptions{Label: label, Primary: true, Disabled: a.gate.running, OnClick: a.startGate})
-				// TODO(mygo 1.0): .FontSize(k.Body) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(a.t("Frames measured: %d", a.gate.stats.Count())).Style(s.FontSize(k.Body))
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if !a.gate.running {
+				ui.DynamicOn(a.gate.running.Get, func(running bool) {
+					label := a.t("Start a %s run", i18n.Duration(a.language, gateDuration.Milliseconds()))
+					if running {
+						label = a.t("Running…")
+					}
+					actionButton(k, actionOptions{Label: label, Primary: true, Disabled: running, OnClick: a.startGate})
+				})
+				ui.Text(func() string { return a.t("Frames measured: %d", a.gate.samples.Get()) }).Style(s.FontSize(k.Body))
+				ui.Show(func() bool { return !a.gate.running.Get() }, func() {
 					// Percentiles sort the collected samples. Report them after
 					// the run so the diagnostic UI does not add work to each frame.
 					// TODO(mygo 1.0): .FontSize(k.Body) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -851,7 +851,7 @@ func (a *app) paintGate() {
 						// TODO(mygo 1.0): .FontSize(k.Body) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Text(a.t("%s: p99 %s against %s", verdict, roundMicro(worst), milliseconds(mobilegate.WorkBudget))).Style(s.FontSize(k.Body))
 					}
-				}
+				})
 				// TODO(mygo 1.0): .FontSize(k.Caption) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				// TODO(mygo 1.0): .TextColor(k.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(a.t("This is the Go side only. Display frame times and dropped frames need a device: run scripts/mobile-frame-gate and record its report.")).Style(s.FontSize(k.Caption), s.TextColor(k.Muted))
