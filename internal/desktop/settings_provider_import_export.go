@@ -34,6 +34,7 @@ const providerJSONMaxBytes = 1 << 20
 
 type providerImportState struct {
 	open      bool
+	dialog    providerJSONDialogState
 	text      string
 	id        string
 	pendingID string
@@ -43,6 +44,7 @@ type providerImportState struct {
 
 type providerExportState struct {
 	open       bool
+	dialog     providerJSONDialogState
 	providerID string
 	json       string
 	errorText  string
@@ -50,16 +52,41 @@ type providerExportState struct {
 	request    uint64
 }
 
-func (a *App) openProviderImport() {
-	a.providerImport = providerImportState{
-		open: true,
-		id:   "provider-" + rand.Text(),
-		text: providerJSONSample,
+type providerJSONDialogState struct {
+	visible  *ui.Signal[bool]
+	revision *ui.Signal[uint64]
+}
+
+func (s *providerJSONDialogState) visibility(open bool) *ui.Signal[bool] {
+	if s.visible == nil {
+		s.visible = ui.NewSignal(open)
+		s.revision = ui.NewSignal(uint64(0))
+	}
+	return s.visible
+}
+
+func (s *providerJSONDialogState) update() {
+	if s.revision != nil {
+		s.revision.Set(s.revision.Peek() + 1)
 	}
 }
 
+func (a *App) openProviderImport() {
+	dialog := a.providerImport.dialog
+	a.providerImport = providerImportState{
+		open: true, dialog: dialog,
+		id:   "provider-" + rand.Text(),
+		text: providerJSONSample,
+	}
+	a.providerImport.dialog.visibility(true).Set(true)
+	a.providerImport.dialog.update()
+}
+
 func (a *App) dismissProviderImport() {
-	a.providerImport = providerImportState{}
+	dialog := a.providerImport.dialog
+	a.providerImport = providerImportState{dialog: dialog}
+	a.providerImport.dialog.visibility(false).Set(false)
+	a.providerImport.dialog.update()
 }
 
 // command validates the pasted JSON as a provider configuration. The ID in the
@@ -91,6 +118,7 @@ func (a *App) saveProviderImport() {
 	if !s.open || s.loading || s.pendingID != "" {
 		return
 	}
+	defer s.dialog.update()
 	command, err := s.command()
 	if err != nil {
 		s.errorText = a.t("Invalid configuration") + ": " + err.Error()
@@ -109,6 +137,7 @@ func (a *App) providerImportCommandFinished(command contracts.Command, err error
 		return
 	}
 	s.pendingID = ""
+	defer s.dialog.update()
 	if err != nil {
 		s.errorText = err.Error()
 		return
@@ -126,6 +155,8 @@ func (a *App) chooseProviderJSON() {
 		return
 	}
 	s.loading, s.errorText = true, ""
+	s.dialog.update()
+	id := s.id
 	window, choose, title := a.win, a.chooseProviderImportPath, a.t("Choose provider JSON")
 	a.backgroundTask(func() func() {
 		var data []byte
@@ -145,7 +176,11 @@ func (a *App) chooseProviderJSON() {
 			err = errors.New("no file dialog is available")
 		}
 		return func() {
+			if !s.open || s.id != id {
+				return
+			}
 			s.loading = false
+			defer s.dialog.update()
 			if err != nil {
 				s.errorText = err.Error()
 				return
@@ -162,37 +197,32 @@ func (a *App) chooseProviderJSON() {
 }
 
 func (a *App) providerImportDialog() {
-	c := ui.Current()
 	s := &a.providerImport
-	a.settingsDialog("settings-provider-import", "Import provider", &s.open, 680, func() {
-		ui.Column().Key("provider-import-fields").Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			designsystem.TextArea(c.Key("provider-import-json"), &s.text).
-				FillWidth().Height(320).Label(tr("Provider JSON")).
-				Disabled(s.loading || s.pendingID != "")
-			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(tr("A new provider ID is assigned on import; the API key is stored encrypted.")).
-				Style(style.TextColor(a.palette.Muted))
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if s.errorText != "" {
-				// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(s.errorText).Style(style.TextColor(a.palette.Readable(a.palette.Danger)))
-			}
+	visible := s.dialog.visibility(s.open)
+	busy := func() bool {
+		s.dialog.revision.Get()
+		return s.loading || s.pendingID != ""
+	}
+	ui.Watch(visible.Get, func(open, _ bool) {
+		if !open && s.open {
+			a.dismissProviderImport()
+		}
+	})
+	a.drawSettingsDialogContent("settings-provider-import", func() string { return tr("Import provider") }, visible, 680, func() bool { return false },
+		func() string { s.dialog.revision.Get(); return s.errorText }, func() {
+			text := ui.NewSignal(s.text)
+			ui.Watch(s.dialog.revision.Get, func(_, _ uint64) { text.Set(s.text) })
+			input := designsystem.TextAreaSignal(text).OnChange(func() { s.text = text.Peek() })
+			input.Element.Key("provider-import-json").Style(style.Width(style.Fill), style.Height(320)).Label(tr("Provider JSON")).Disabled(busy)
+			ui.Text(tr("A new provider ID is assigned on import; the API key is stored encrypted.")).Style(style.TextColor(a.palette.Muted))
+		}, func() {
 			ui.Row().Key("provider-import-actions").Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
-				// TODO(mygo 1.0): buttonWithIcon no longer takes a context: give the key to the element it makes with .Key
-				buttonWithIcon(tr("Choose file"), "document", designsystem.ButtonSecondary).
-					Disabled(s.loading || s.pendingID != "").OnClick(a.chooseProviderJSON)
+				buttonWithIcon(tr("Choose file"), "document", designsystem.ButtonSecondary).Disabled(busy).OnClick(a.chooseProviderJSON)
 				ui.Spacer().Style(style.Grow(1))
 				textButton(tr("Cancel")).OnClick(a.dismissProviderImport)
-				primaryButton(tr("Import")).
-					Disabled(s.loading || s.pendingID != "").OnClick(a.saveProviderImport)
+				primaryButton(tr("Import")).Disabled(busy).OnClick(a.saveProviderImport)
 			})
 		})
-	})
-	if !s.open {
-		// An overlay/escape dismissal must not retain pasted credentials.
-		a.dismissProviderImport()
-	}
 }
 
 func providerExportJSON(provider model.Provider) (string, error) {
@@ -219,7 +249,9 @@ func (a *App) exportProvider(id string) {
 		return
 	}
 	state.request++
-	*state = providerExportState{open: true, providerID: id, loading: true, request: state.request}
+	*state = providerExportState{open: true, dialog: state.dialog, providerID: id, loading: true, request: state.request}
+	state.dialog.visibility(true).Set(true)
+	state.dialog.update()
 	request := state.request
 	service, ok := a.service.(contracts.ProviderKeyService)
 	if !ok {
@@ -234,6 +266,7 @@ func (a *App) exportProvider(id string) {
 			}
 			if err != nil {
 				state.loading, state.errorText = false, err.Error()
+				state.dialog.update()
 				return
 			}
 			provider.APIKey = key
@@ -248,6 +281,7 @@ func (a *App) finishProviderExport(provider model.Provider, request uint64) {
 		return
 	}
 	text, err := providerExportJSON(provider)
+	defer state.dialog.update()
 	state.loading = false
 	if err != nil {
 		state.errorText = err.Error()
@@ -258,7 +292,9 @@ func (a *App) finishProviderExport(provider model.Provider, request uint64) {
 
 func (a *App) dismissProviderExport() {
 	a.providerExport.request++
-	a.providerExport = providerExportState{request: a.providerExport.request}
+	a.providerExport = providerExportState{request: a.providerExport.request, dialog: a.providerExport.dialog}
+	a.providerExport.dialog.visibility(false).Set(false)
+	a.providerExport.dialog.update()
 }
 
 func (a *App) saveProviderExportFile() {
@@ -268,6 +304,7 @@ func (a *App) saveProviderExportFile() {
 	}
 	content := []byte(state.json)
 	name := providerExportFileName(a.providerName(state.providerID))
+	request := state.request
 	window, choose, title := a.win, a.chooseProviderExportPath, a.t("Export provider as JSON")
 	a.backgroundTask(func() func() {
 		var path string
@@ -282,9 +319,10 @@ func (a *App) saveProviderExportFile() {
 			err = os.WriteFile(path, content, 0600)
 		}
 		return func() {
-			if err != nil {
+			if err != nil && state.request == request && state.open {
 				state.errorText = err.Error()
-			} else if path != "" {
+				state.dialog.update()
+			} else if err == nil && path != "" {
 				a.notification(toastSuccess, a.t("Provider exported"))
 			}
 		}
@@ -292,39 +330,33 @@ func (a *App) saveProviderExportFile() {
 }
 
 func (a *App) providerExportDialog() {
-	c := ui.Current()
 	state := &a.providerExport
-	a.settingsDialog("settings-provider-export", "Export provider", &state.open, 680, func() {
-		ui.Column().Key("provider-export-fields").Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if state.loading {
-				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(tr("Reading the API key…")).Style(style.TextColor(a.palette.Muted))
-			} else {
-				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-				designsystem.TextArea(c.Key("provider-export-json"), &state.json).
-					FillWidth().Height(320).Label(tr("Provider JSON"))
-			}
-			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(tr("This JSON contains the API key in plain text. Keep the file private.")).
-				Style(style.TextColor(a.palette.Muted))
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if state.errorText != "" {
-				// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(state.errorText).Style(style.TextColor(a.palette.Readable(a.palette.Danger)))
-			}
+	visible := state.dialog.visibility(state.open)
+	loading := func() bool { state.dialog.revision.Get(); return state.loading }
+	ui.Watch(visible.Get, func(open, _ bool) {
+		if !open && state.open {
+			a.dismissProviderExport()
+		}
+	})
+	a.drawSettingsDialogContent("settings-provider-export", func() string { return tr("Export provider") }, visible, 680, func() bool { return false },
+		func() string { state.dialog.revision.Get(); return state.errorText }, func() {
+			ui.DynamicOn(loading, func(waiting bool) {
+				if waiting {
+					ui.Text(tr("Reading the API key…")).Style(style.TextColor(a.palette.Muted))
+					return
+				}
+				input := designsystem.TextArea(&state.json)
+				input.Element.Key("provider-export-json").Style(style.Width(style.Fill), style.Height(320)).Label(tr("Provider JSON"))
+			})
+			ui.Text(tr("This JSON contains the API key in plain text. Keep the file private.")).Style(style.TextColor(a.palette.Muted))
+		}, func() {
 			ui.Row().Key("provider-export-actions").Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
-				// TODO(mygo 1.0): buttonWithIcon no longer takes a context: give the key to the element it makes with .Key
 				buttonWithIcon(tr("Save as file"), "floppy-disk", designsystem.ButtonSecondary).
-					Disabled(state.loading || state.json == "").OnClick(a.saveProviderExportFile)
+					Disabled(func() bool { return loading() || state.json == "" }).OnClick(a.saveProviderExportFile)
 				ui.Spacer().Style(style.Grow(1))
 				textButton(tr("Close")).OnClick(a.dismissProviderExport)
 			})
 		})
-	})
-	if !state.open {
-		a.dismissProviderExport()
-	}
 }
 
 func (a *App) providerName(id string) string {

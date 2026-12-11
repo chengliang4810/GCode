@@ -193,8 +193,8 @@ func (a *App) selectSettingsSection(section string) {
 	state.pendingHookSave = nil
 	a.settingsRemoval.visibility().Set(false)
 	a.settingsImport = settingsImportState{}
-	a.providerImport = providerImportState{}
-	a.providerExport = providerExportState{}
+	a.dismissProviderImport()
+	a.dismissProviderExport()
 	a.routeEditor.open = false
 	a.section = section
 	if section == "Personalization" {
