@@ -383,10 +383,16 @@ func cardPassword(k tokens, label string, value *string) ui.Element {
 }
 
 func cardInput(k tokens, label, description string, draft *string, placeholder string, password bool) ui.Element {
+	text := ui.NewSignal(*draft)
+	return cardFieldSignal(k, label, description, text, placeholder, password, func() { *draft = text.Peek() })
+}
+
+func cardFieldSignal(k tokens, label, description string, text *ui.Signal[string], placeholder string, password bool, change func()) ui.Element {
 	field := ui.Field(label, func() {
-		text := ui.NewSignal(*draft)
-		input := ui.TextInput(text).Placeholder(placeholder).Password(password).
-			OnChange(func() { *draft = text.Peek() })
+		input := ui.TextInput(text).Placeholder(placeholder).Password(password)
+		if change != nil {
+			input.OnChange(change)
+		}
 		input.Style(s.Width(s.Fill))
 	})
 	field.Description(description).Style(s.Padding(k.GapMid, k.CardPadX, k.GapMid, k.CardPadX))

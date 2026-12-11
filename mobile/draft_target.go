@@ -13,7 +13,21 @@ import (
 type draftTargetPicker struct {
 	open     *ui.Signal[bool]
 	branches bool
-	query    string
+	revision *ui.Signal[uint64]
+}
+
+func (p *draftTargetPicker) visibility() *ui.Signal[bool] {
+	if p.open == nil {
+		p.open = ui.NewSignal(false)
+		p.revision = ui.NewSignal(uint64(0))
+	}
+	return p.open
+}
+
+func (p *draftTargetPicker) refresh() {
+	if p.revision != nil {
+		p.revision.Update(func(n uint64) uint64 { return n + 1 })
+	}
 }
 
 // A different project resets the branch. Each project's worktree preference
@@ -26,10 +40,11 @@ func (d *newConversationDraft) setProject(id string) {
 		return
 	}
 	d.projectID, d.branch = id, ""
-	d.targetPicker = draftTargetPicker{}
+	d.targetPicker.refresh()
 }
 
 func (d *newConversationDraft) setNewWorktree(project contracts.Project, enabled bool) {
+	defer d.targetPicker.refresh()
 	if enabled {
 		if d.newWorktree == nil {
 			d.newWorktree = make(map[string]bool)
@@ -105,6 +120,12 @@ func (d *newConversationDraft) checkoutPlan(project contracts.Project) (*contrac
 }
 
 func (a *app) draftTargetEntry(k tokens, draft *newConversationDraft) {
+	picker := &draft.targetPicker
+	picker.visibility()
+	ui.DynamicOn(picker.revision.Get, func(uint64) { a.draftTargetCard(k, draft) })
+}
+
+func (a *app) draftTargetCard(k tokens, draft *newConversationDraft) {
 	project, row := a.link.draftProject(draft.projectID)
 	label := row.Name
 	if label == "" {
@@ -114,7 +135,8 @@ func (a *app) draftTargetEntry(k tokens, draft *newConversationDraft) {
 		}
 	}
 	openPicker := func(branches bool) {
-		draft.targetPicker = draftTargetPicker{open: ui.NewSignal(true), branches: branches}
+		draft.targetPicker.branches = branches
+		draft.targetPicker.visibility().Set(true)
 	}
 	disabled := draft.submitting || !a.link.connected()
 	// TODO(mygo 1.0): card no longer takes a context: give the key to the element it makes with .Key
@@ -153,10 +175,12 @@ func (a *app) draftTargetSheetOpen() bool {
 }
 
 func (a *app) draftTargetSheet(k tokens, draft *newConversationDraft) {
+	open := draft.targetPicker.visibility()
+	ui.Show(open.Get, func() { a.draftTargetSheetContent(k, draft) })
+}
+
+func (a *app) draftTargetSheetContent(k tokens, draft *newConversationDraft) {
 	picker := &draft.targetPicker
-	if !sheetOpen(picker.open) {
-		return
-	}
 	if draft.submitting || a.chatPanelOpen.Get() || a.phone.panelOpen.Get() || !a.link.connected() {
 		picker.open.Set(false)
 		return
@@ -171,6 +195,7 @@ func (a *app) draftTargetSheet(k tokens, draft *newConversationDraft) {
 		}
 		title, search = a.t("Branch"), a.t("Search refs")
 	}
+	queryText := ui.NewSignal("")
 	phoneBottomSheet(k, picker.open, title, func() {
 		phoneBar(k, barOptions{Title: title, Trailing: func() {
 			// TODO(mygo 1.0): barEntry no longer takes a context: give the key to the element it makes with .Key
@@ -185,15 +210,18 @@ func (a *app) draftTargetSheet(k tokens, draft *newConversationDraft) {
 					draft.newWorktree[project.ID], func(enabled bool) { draft.setNewWorktree(project, enabled) })
 			}
 			// TODO(mygo 1.0): cardField no longer takes a context: give the key to the element it makes with .Key
-			cardField(k, search, "", &picker.query, "")
+			cardFieldSignal(k, search, "", queryText, "", false, nil)
 		})
 		ui.ScrollView().Key(picker.branches).Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
-			query := strings.ToLower(strings.TrimSpace(picker.query))
-			if picker.branches {
-				a.draftBranchRows(k, draft, project, query)
-				return
-			}
-			a.draftProjectRows(k, draft, query)
+			ui.Dynamic(func() {
+				picker.revision.Get()
+				query := strings.ToLower(strings.TrimSpace(queryText.Get()))
+				if picker.branches {
+					a.draftBranchRows(k, draft, project, query)
+					return
+				}
+				a.draftProjectRows(k, draft, query)
+			})
 		})
 	})
 }
@@ -237,6 +265,7 @@ func (a *app) pickDraftProject(draft *newConversationDraft, id string) {
 func (a *app) draftBranchRows(k tokens, draft *newConversationDraft, project contracts.Project, query string) {
 	pick := func(branch string) {
 		draft.branch = branch
+		draft.targetPicker.refresh()
 		if draft.targetPicker.open != nil {
 			draft.targetPicker.open.Set(false)
 		}
