@@ -92,7 +92,7 @@ func TestNativeMarkdownLinkMenusRetainSourceConversation(t *testing.T) {
 				message := contracts.Message{ID: "native-menu", SessionID: "root-links", Role: role,
 					Blocks: []contracts.Block{{ID: "body", Kind: "text", Text: source.text}}}
 				tt := linkMessageTester(t, a, message, false)
-				if err := tt.RightClick("native guide"); err != nil {
+				if err := rightClickAccessible(tt, ui.RoleLink, "native guide"); err != nil {
 					t.Fatal(err)
 				}
 				if err := tt.ChooseMenuItem("Copy path"); err != nil {
@@ -101,7 +101,7 @@ func TestNativeMarkdownLinkMenusRetainSourceConversation(t *testing.T) {
 				if tt.Clipboard() != "/workspace/guide.MARKDOWN" {
 					t.Fatalf("native menu copied wrong source path: %q", tt.Clipboard())
 				}
-				if err := tt.RightClick("native guide"); err != nil {
+				if err := rightClickAccessible(tt, ui.RoleLink, "native guide"); err != nil {
 					t.Fatal(err)
 				}
 				if err := tt.ChooseMenuItem("Open in GCode"); err != nil {
