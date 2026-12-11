@@ -77,6 +77,7 @@ func TestComposerMetadataUsesTheOpenConversationAndHostUsage(t *testing.T) {
 	}
 	a.chatPanelOpen.Set(false)
 	a.link.mirror.state.ContextUsage = nil
+	a.hostProjectionChanged()
 	tt.Frame()
 	if tt.HasText(a.t("Context usage")) {
 		t.Fatalf("the host did not supply usage: %v", tt.Texts())
@@ -116,6 +117,7 @@ func TestComposerModelPickerUsesTheHostSelection(t *testing.T) {
 	}
 	// A real host settles selection by sending a new session projection.
 	state.Sessions[0].ModelID = "provider/next"
+	a.hostProjectionChanged()
 	tt.Frame()
 	if _, found := tt.AccessByRole(ui.RoleButton, "Next model"); !found {
 		t.Fatal("footer did not follow the host's updated selection")

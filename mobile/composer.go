@@ -57,7 +57,15 @@ func (a *app) conversationComposer(k tokens, position *conversationNavigation, s
 	padY := max(k.GapSmall, (k.TapTarget-lineHeight)/2)
 	pendingEdit := a.queueEditPending(position)
 	pendingDraft := a.drafting && a.deviceNavigation().newChat.submitting
-	metadata := a.currentComposerMetadata()
+	type runControls struct{ running, stopping bool }
+	run := ui.NewMemo(func() runControls {
+		a.hostRevision.Get()
+		if a.drafting {
+			return runControls{}
+		}
+		running, stopping := a.link.runState(a.openSession)
+		return runControls{running, stopping}
+	})
 	// TODO(mygo 1.0): .Padding(k.ComposerInset) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Column().Style(s.Width(s.Fill), s.NoShrink(true), s.Padding(0, k.ComposerInset, 0, k.ComposerInset)).
 		Children(func() {
@@ -92,30 +100,33 @@ func (a *app) conversationComposer(k tokens, position *conversationNavigation, s
 					Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.MinHeight(k.TapTarget), s.MaxHeight(k.TapTarget*3), s.FixedLineHeight(lineHeight), s.Padding(padY, k.GapSmall), s.FontSize(k.Title), s.PlaceholderColor(k.Faint), s.CaretColor(k.AccentInk)).Disabled(pendingEdit || pendingDraft).
 					Label(a.t("Message the host"))
 
-				if status.Running {
+				ui.DynamicOn(run.Get, func(state runControls) {
+					if !state.running {
+						return
+					}
 					label := a.t("Stop")
-					if status.Stopping {
+					if state.stopping {
 						label = a.t("Stopping…")
 					}
 					// TODO(mygo 1.0): composerAction no longer takes a context: give the key to the element it makes with .Key
 					composerAction(k, label, "stop", composerActionOptions{
-						circle: true, disabled: status.Stopping, action: a.stopRun,
+						circle: true, disabled: state.stopping, action: a.stopRun,
 					})
-				}
+				})
 				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				ui.Show(func() bool { return strings.TrimSpace(draft.Get()) != "" || len(position.attachments) != 0 }, func() {
 					// TODO(mygo 1.0): composerAction no longer takes a context: give the key to the element it makes with .Key
 					composerAction(k, a.t("Send"), "arrow-up", composerActionOptions{
-						circle: true, disabled: position.pickingAttachments || position.sendingAttachments || pendingEdit || pendingDraft || metadata.missingRoute, action: a.send,
+						circle: true, disabled: position.pickingAttachments || position.sendingAttachments || pendingEdit || pendingDraft || a.currentComposerMetadata().missingRoute, action: a.send,
 					})
 				}, func() {
-					if !status.Running {
+					ui.Show(func() bool { return !run.Get().running }, func() {
 						// TODO(mygo 1.0): .Width(k.GapSmall) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Box().Style(s.Width(k.GapSmall), s.NoShrink(true))
-					}
+					})
 				})
 			})
-			a.composerFooter(k, metadata)
+			ui.DynamicOn(a.hostRevision.Get, func(_ uint64) { a.composerFooter(k, a.currentComposerMetadata()) })
 		})
 }
 

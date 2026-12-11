@@ -39,38 +39,50 @@ type conversationPanelState struct {
 }
 
 func (a *app) conversationHeader(k tokens, back bool) {
-	session, exists := a.link.session(a.openSession)
-	project := ""
-	if exists {
-		project = a.link.conversationProjectName(session.ProjectID)
+	type heading struct {
+		title, project   string
+		available, child bool
 	}
-	// TODO(mygo 1.0): .MinHeight(k.ChatHeaderHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .PaddingX(k.BarEdgeInset) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Gap(k.GapSmall) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Style(s.Width(s.Fill), s.MinHeight(k.ChatHeaderHeight), s.NoShrink(true), s.Padding(0, k.BarEdgeInset, 0, k.BarEdgeInset), s.Gap(k.GapSmall), s.Align(s.Center)).Children(func() {
-		if back || session.SubagentType != "" {
-			// TODO(mygo 1.0): barIcon no longer takes a context: give the key to the element it makes with .Key
-			barIcon(k, "alt-arrow-left", a.t("Back"), false, a.backFromConversation)
+	ui.DynamicOn(func() heading {
+		a.hostRevision.Get()
+		session, exists := a.link.session(a.openSession)
+		if !exists {
+			return heading{}
 		}
-		ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Align(s.Center)).Children(func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if !session.TitlePlaceholder && session.Title != "" {
-				// TODO(mygo 1.0): .FontSize(k.Title) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(session.Title).Key("conversation-heading").Style(s.FontSize(k.Title), s.FontWeight(600), s.MaxLines(1)).Role(ui.RoleHeading).Level(1)
+		title := session.Title
+		if session.TitlePlaceholder {
+			title = ""
+		}
+		return heading{title, a.link.conversationProjectName(session.ProjectID), true, session.SubagentType != ""}
+	}, func(h heading) {
+		// TODO(mygo 1.0): .MinHeight(k.ChatHeaderHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .PaddingX(k.BarEdgeInset) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Gap(k.GapSmall) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(s.Width(s.Fill), s.MinHeight(k.ChatHeaderHeight), s.NoShrink(true), s.Padding(0, k.BarEdgeInset, 0, k.BarEdgeInset), s.Gap(k.GapSmall), s.Align(s.Center)).Children(func() {
+			if back || h.child {
+				// TODO(mygo 1.0): barIcon no longer takes a context: give the key to the element it makes with .Key
+				barIcon(k, "alt-arrow-left", a.t("Back"), false, a.backFromConversation)
 			}
-			if project != "" {
-				// TODO(mygo 1.0): .FontSize(k.Caption) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(k.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(project).Style(s.FontSize(k.Caption), s.TextColor(k.Muted), s.MaxLines(1))
+			ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Align(s.Center)).Children(func() {
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+				if h.title != "" {
+					// TODO(mygo 1.0): .FontSize(k.Title) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(h.title).Key("conversation-heading").Style(s.FontSize(k.Title), s.FontWeight(600), s.MaxLines(1)).Role(ui.RoleHeading).Level(1)
+				}
+				if h.project != "" {
+					// TODO(mygo 1.0): .FontSize(k.Caption) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .TextColor(k.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(h.project).Style(s.FontSize(k.Caption), s.TextColor(k.Muted), s.MaxLines(1))
+				}
+			})
+			a.sessionWorkspaceEntry(k)
+			if h.available && !h.child {
+				// TODO(mygo 1.0): barIcon no longer takes a context: give the key to the element it makes with .Key
+				barIcon(k, "more-horizontal", a.t("Conversation actions"), false, func() {
+					a.openConversationPanel(conversationMore)
+				})
 			}
 		})
-		a.sessionWorkspaceEntry(k)
-		if exists && session.SubagentType == "" {
-			// TODO(mygo 1.0): barIcon no longer takes a context: give the key to the element it makes with .Key
-			barIcon(k, "more-horizontal", a.t("Conversation actions"), false, func() {
-				a.openConversationPanel(conversationMore)
-			})
-		}
 	})
 }
 

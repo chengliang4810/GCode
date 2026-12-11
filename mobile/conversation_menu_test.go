@@ -52,11 +52,13 @@ func TestConversationHeadingShowsOnlyAnActualHostTitle(t *testing.T) {
 				t.Fatal("the conversation actions disappeared with the title")
 			}
 			row.Title, row.TitlePlaceholder = "Summarize the workspace", false
+			a.hostProjectionChanged()
 			tt.Frame()
 			if _, ok := tt.AccessByRole(ui.RoleHeading, row.Title); !ok {
 				t.Fatalf("the header did not display the host title: %v", tt.Texts())
 			}
 			row.Title = "New conversation"
+			a.hostProjectionChanged()
 			tt.Frame()
 			if _, ok := tt.AccessByRole(ui.RoleHeading, row.Title); !ok {
 				t.Fatal("the header hid an explicit title that matched the placeholder spelling")

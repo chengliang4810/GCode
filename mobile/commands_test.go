@@ -189,12 +189,14 @@ func TestTranscriptOffersStopOnlyWhileTheHostRunsATurn(t *testing.T) {
 	}
 
 	a.link.mirror.state.Runs[0].Status = contracts.RunStatusStopping
+	a.hostProjectionChanged()
 	tt.Frame()
 	if stop, ok := tt.AccessByRole(ui.RoleButton, a.t("Stopping…")); !ok || !stop.Disabled {
 		t.Fatalf("a stopping conversation does not say so: %v", tt.Texts())
 	}
 
 	a.link.mirror.state.Runs[0].Status = contracts.RunStatusCompleted
+	a.hostProjectionChanged()
 	tt.Frame()
 	if _, ok := tt.AccessByRole(ui.RoleButton, a.t("Stop")); ok {
 		t.Fatalf("a settled conversation still offers to stop: %v", tt.Texts())

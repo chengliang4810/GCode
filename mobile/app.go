@@ -51,6 +51,7 @@ type mobileRoute struct {
 }
 
 type app struct {
+	hostRevision        *ui.Signal[uint64]
 	route               *ui.Signal[mobileRoute]
 	scanPairingCode     func(context.Context, mobileqrscan.Labels) (string, error)
 	scanningPairingCode bool
@@ -124,6 +125,7 @@ type app struct {
 func newApp() *app {
 	return &app{
 		link:              newLink(),
+		hostRevision:      ui.NewSignal(uint64(0)),
 		route:             ui.NewSignal(mobileRoute{}),
 		loopback:          ui.NewSignal[*loopbackPreviewPanel](nil),
 		hostFile:          ui.NewSignal[*hostFilePanel](nil),

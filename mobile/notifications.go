@@ -140,6 +140,10 @@ func (n *mobileNotifications) start() {
 	}()
 }
 
+func (a *app) hostProjectionChanged() {
+	a.hostRevision.Update(func(revision uint64) uint64 { return revision + 1 })
+}
+
 func (a *app) bindNotificationLink(l *link) {
 	window := a.win
 	l.onChanged(func() {
@@ -148,6 +152,7 @@ func (a *app) bindNotificationLink(l *link) {
 				if a.link != l {
 					return
 				}
+				a.hostProjectionChanged()
 				if a.notifications.pendingOpen != nil {
 					a.openPendingNotification()
 				}

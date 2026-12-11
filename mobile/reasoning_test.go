@@ -138,6 +138,7 @@ func TestExistingComposerSendsReasoningUpdateAndFollowsHostProjection(t *testing
 		a.link.mu.Lock()
 		state.Sessions[0].ReasoningLevel = "High"
 		a.link.mu.Unlock()
+		a.hostProjectionChanged()
 		tt.Frame()
 		if current, ok := tt.AccessByRole(ui.RoleButton, chooseEffort); !ok || current.Value != "High" {
 			t.Fatalf("effort trigger did not follow the host projection: %+v", current)
