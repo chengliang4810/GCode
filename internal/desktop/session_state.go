@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"gcode/internal/contracts"
-	"github.com/egoist/mygo/ui"
 )
 
 // An empty ProjectID is an explicit project opt-out, distinct from no bookmark.
@@ -96,7 +95,7 @@ type sessionViewState struct {
 	Files, Right, Terminal bool
 	RightExpanded          bool
 	PanelOpened            [3]uint64
-	Messages               ui.ListState
+	Messages               *transcriptScroll
 }
 
 func (a *App) newConversation() {

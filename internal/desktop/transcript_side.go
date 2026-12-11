@@ -20,6 +20,7 @@ type sideComposerState struct {
 	Attachments    []contracts.Attachment
 	Input          composerInputState
 	Surface        ui.Rect
+	scroll         *transcriptScroll
 	Pending        *sidePendingSend
 	Failure        string
 	Importing      int
@@ -161,11 +162,10 @@ func (a *App) sideTranscript(sessionID string) {
 	}
 	a.prepareTranscriptMarkdown()
 	root := ui.Column().Key("side-transcript:"+sessionID).Style(s.Width(s.Fill), s.Height(s.Fill))
-	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
-	// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
-	list := ui.Local(root, "messages", func() ui.ListState { return ui.ListState{FollowEnd: true} })
-	list.Key = func(i int) any { return conversation[i].Key }
-	a.transcriptListScope(root, list, sessionID, func() {
+	if state.scroll == nil {
+		state.scroll = newTranscriptScroll()
+	}
+	root.Children(func() {
 		defer a.sessionStorageNotice(session)
 		pane := transcriptPane{cache: cache, scope: "side:" + sessionID, session: sessionID}
 		a.transcriptScope(pane.scope, func() {
@@ -181,7 +181,7 @@ func (a *App) sideTranscript(sessionID string) {
 					ui.Text(tr("Loading conversation…")).Style(s.TextColor(a.palette.Muted))
 				})
 			} else {
-				ui.List(list, len(conversation), func(i int) {
+				a.transcriptList(state.scroll, conversation, func(i int) {
 					a.transcriptRowView(pane, messages, conversation, i, transcriptRowLayout{padding: 16, nested: true})
 				}).Style(s.Grow(1), s.Width(s.Fill), s.Gap(0), s.Padding(20, 0))
 			}
@@ -239,7 +239,7 @@ func (a *App) sideComposerView(session contracts.Session, state *sideComposerSta
 	}
 	controls := a.sideControls(session.ID, state)
 	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	viewport, _ := c.Size()
+	viewport := c.Size().Get().Width
 	columns := allocatePanels(viewport, a.shownSidebarWidth(), a.filesWidth, a.rightWidth, a.fit, a.rightExpanded)
 	transcriptWidth := float32(a.state.Settings.Appearance.TranscriptWidth)
 	if transcriptWidth <= 0 {
@@ -279,8 +279,7 @@ func (a *App) sideComposerView(session contracts.Session, state *sideComposerSta
 						ui.Row().Style(s.Wrap(true), s.Padding(12, 16, 0, 16), s.Gap(6)).Children(func() {
 							for _, item := range state.Attachments {
 								// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-								c.Key(item.ID)
-								ui.Row().Style(s.Align(s.Center)).Children(func() {
+								ui.Row().Key(item.ID).Style(s.Align(s.Center)).Children(func() {
 									a.attachmentChip(item, false)
 									attachmentDismissButton(tr("Remove side attachment: ") + item.Name).OnClick(func() {
 										for i, candidate := range state.Attachments {

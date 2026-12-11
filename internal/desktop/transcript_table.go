@@ -92,7 +92,7 @@ func (a *App) transcriptTableBlock(document *parser.Document, index int) bool {
 		width = max(64, min(736, windowWidth-64))
 	}
 	natural := a.measureTranscriptTable(table, state)
-	viewport := a.conversationViewport.Bounds()
+	viewport := a.conversationViewport
 	if viewport.W <= 0 {
 		viewport = ui.Rect{W: windowWidth}
 	}
@@ -519,7 +519,7 @@ func (a *App) tableEdgeShadows(frame ui.Element, offset, maximum float32) {
 
 func (a *App) tableStickyScrollbar(state *transcriptTableState) (bool, float32) {
 	bounds := state.frame.Bounds()
-	viewport := a.conversationViewport.Bounds()
+	viewport := a.conversationViewport
 	if viewport.H <= 0 || bounds.H <= 0 {
 		return false, 0
 	}

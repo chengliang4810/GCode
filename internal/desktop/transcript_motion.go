@@ -3,6 +3,7 @@ package desktop
 import (
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -31,61 +32,127 @@ var activityFoldAnimation = ui.Animation{
 	Ease:     ui.CubicBezier(0, 0, .58, 1),
 }
 
-// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
-// Only the owning pane's manual fold suppresses its follow glide. Content
-// growth from streaming continues to use the normal list following policy.
-type activityFoldMotion struct {
-	scope string
-	until time.Time
-	list  *ui.ListState
+// transcriptScroll keeps the last visible row and accepts navigation requests
+// from outside the list. Native elements belong to the mounted list.
+type transcriptScroll struct {
+	request *ui.Signal[transcriptJump]
+	metrics *ui.Signal[transcriptViewport]
+	anchor  string
+	applied uint64
 }
 
-// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
-func (a *App) transcriptListScope(root ui.Element, list *ui.ListState, scope string, build func()) {
-	c := ui.Current()
-	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
-	motion := ui.Local(root, "activity-fold-motion", func() activityFoldMotion { return activityFoldMotion{} })
-	if motion.scope != scope {
-		*motion = activityFoldMotion{scope: scope}
+type transcriptJump struct {
+	revision uint64
+	row      int
+	align    style.Alignment
+	end      bool
+}
+
+type transcriptViewport struct {
+	bounds      ui.Rect
+	first, last int
+	atEnd       bool
+}
+
+func newTranscriptScroll() *transcriptScroll {
+	return &transcriptScroll{
+		request: ui.NewSignal(transcriptJump{}),
+		metrics: ui.NewSignal(transcriptViewport{atEnd: true}),
 	}
-	motion.list = list
-	list.FollowAnimation = nil
-	now := c.Now()
-	// Content that grows under the reader, as a streamed reply does, glides
-	// the tail into view; a wheel notch is never glided, so the two no longer
-	// share a preference.
+}
+
+func (s *transcriptScroll) jump(row int, align style.Alignment, end bool) {
+	if s != nil {
+		s.request.Update(func(old transcriptJump) transcriptJump {
+			return transcriptJump{revision: old.revision + 1, row: row, align: align, end: end}
+		})
+	}
+}
+
+func (s *transcriptScroll) viewport() transcriptViewport {
+	return s.metrics.Get()
+}
+
+type activityFoldMotion struct {
+	hold     func()
+	alignTop func()
+}
+
+func (a *App) transcriptList(scroll *transcriptScroll, rows []conversationRow, render func(int)) *ui.ListElement[conversationRow, string] {
+	c := ui.Current()
+	selection := a.linkSelection
+	var list *ui.ListElement[conversationRow, string]
+	motion := activityFoldMotion{
+		hold: func() { list.HoldPlace() },
+		alignTop: func() {
+			first, _ := list.Visible()
+			list.ScrollTo(first, style.Start)
+		},
+	}
+	list = ui.List(rows, func(row conversationRow) string { return row.Key }, func(_ conversationRow, row ui.ListRow) {
+		previousMotion, previousSelection := a.activityMotion, a.linkSelection
+		a.activityMotion, a.linkSelection = &motion, selection
+		defer func() { a.activityMotion, a.linkSelection = previousMotion, previousSelection }()
+		render(row.Index())
+	}).FollowEnd()
 	if !a.reduceMotion() {
-		if !now.Before(motion.until) {
-			list.FollowAnimation = &ui.Smooth
-		} else {
-			// Restore normal stream following even if no further fold frame
-			// is needed after its final layout.
-			// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-			c.After(motion.until.Sub(now))
+		list.FollowAnimation(ui.Smooth)
+	}
+	anchor := scroll.anchor
+	if !scroll.metrics.Peek().atEnd && anchor != "" {
+		for index, row := range rows {
+			if row.Key == anchor {
+				list.ScrollTo(index, style.Start)
+				break
+			}
 		}
 	}
-	previous := a.activityMotion
-	a.activityMotion = motion
-	defer func() { a.activityMotion = previous }()
-	root.Children(build)
+	ui.Watch(scroll.request.Get, func(target, _ transcriptJump) {
+		if target.revision == scroll.applied {
+			return
+		}
+		scroll.applied = target.revision
+		if target.end {
+			list.ScrollToEnd()
+		} else {
+			list.ScrollTo(target.row, target.align)
+		}
+	})
+	var pending func()
+	ui.OnCleanup(func() {
+		if pending != nil {
+			pending()
+		}
+	})
+	list.DrawOver(func(_ *ui.Painter, bounds ui.Rect) {
+		first, last := list.Visible()
+		next := transcriptViewport{bounds: bounds, first: first, last: last, atEnd: list.AtEnd()}
+		if first >= 0 && first < len(rows) {
+			scroll.anchor = rows[first].Key
+		}
+		if pending != nil {
+			pending()
+			pending = nil
+		}
+		if next != scroll.metrics.Peek() {
+			pending = c.After(0, func() {
+				pending = nil
+				scroll.metrics.Set(next)
+			})
+		}
+	})
+	return list
 }
 
 func (a *App) manualActivityFold(id string, open *bool, parent string) func() {
-	c := ui.Current()
-	motion, now, reduced := a.activityMotion, c.Now(), a.reduceMotion()
+	motion := a.activityMotion
 	return func() {
 		a.rememberActivityFold(id, *open)
 		if *open && parent != "" {
 			a.rememberActivityFold(parent, true)
 		}
 		if motion != nil {
-			motion.until = time.Time{}
-			if !reduced {
-				motion.until = now.Add(activityFoldDuration)
-			}
-			// Actions run before layout. Clear an existing lag in this very
-			// frame, rather than let the click start one more follow tween.
-			motion.list.FollowAnimation = nil
+			motion.hold()
 		}
 	}
 }

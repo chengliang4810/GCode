@@ -82,10 +82,15 @@ func (a *App) chatView() {
 	a.composerFrame = frame
 
 	// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
-	root := ui.Column().Bind(&a.conversationViewport).Style(s.Grow(1), s.Height(s.Fill), s.Align(s.Stretch), s.Overflow(s.Clip))
+	root := ui.Column().Style(s.Grow(1), s.Height(s.Fill), s.Align(s.Stretch), s.Overflow(s.Clip))
 	a.acknowledgeConversationPress(root)
 	a.paintConversationBackground(root, 1-frame.Dissolve)
-	a.transcriptListScope(root, &a.messages, a.sessionID, func() {
+	if a.messages == nil {
+		a.messages = newTranscriptScroll()
+	}
+	scroll := a.messages
+	root.DrawOver(func(_ *ui.Painter, bounds ui.Rect) { a.conversationViewport = bounds })
+	root.Children(func() {
 		// TODO(mygo 1.0): .Padding(reserve) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Column().Style(s.Width(s.Fill), s.Padding(0, reserve, 0, 0)).Children(func() {
 			ui.Show(a.findVisibility().Get, func() { a.conversationFindBar(messages, rows) })
@@ -121,8 +126,6 @@ func (a *App) chatView() {
 					return
 				}
 				showRail = true
-				a.messages.Key = func(i int) any { return rows[i].Key }
-				a.messages.FollowEnd = true
 				a.prepareTranscriptMarkdown()
 				width := float32(a.state.Settings.Appearance.TranscriptWidth)
 				if width <= 0 {
@@ -134,25 +137,25 @@ func (a *App) chatView() {
 					// and its scrollbar still reach the conversation pane edge.
 					// TODO(mygo 1.0): ui.List takes the items and a key in 1.0, not a *ListState: ui.List(items, func(it T) K { … }, func(it T, r ui.ListRow) { … }); what ListState held are the list's methods (.Select, .SelectMany, .FollowEnd, .RowHeight…)
 					// TODO(mygo 1.0): .Padding(reserve) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.List(&a.messages, len(rows), func(i int) {
+					a.transcriptList(scroll, rows, func(i int) {
 						a.transcriptRowView(pane, messages, rows, i, transcriptRowLayout{
 							width: width, padding: 24, viewport: a.chatWidth - reserve,
 						})
 					}).Key("chat-transcript-list").
 						Style(s.Grow(1), s.Width(s.Fill), s.Gap(0), s.Padding(transcriptListTopPadding, reserve, 24, 0))
 				})
-				if !a.messages.AtEnd() {
+				ui.Show(func() bool { return !scroll.viewport().atEnd }, func() {
 					// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
 					// TODO(mygo 1.0): .Right(reserve + 12) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Right(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					iconButton("arrow-down", tr("Back to latest")).
-						Style(s.Position(s.Absolute), s.Top(0), s.Right(reserve+12)).OnClick(func() { a.messages.ScrollToEnd() })
-				}
+						Style(s.Position(s.Absolute), s.Top(0), s.Right(reserve+12)).OnClick(func() { scroll.jump(0, 0, true) })
+				})
 			})
 		} else {
 			ui.Spacer().Style(s.Grow(1))
 		}
 		if showRail {
-			a.messageRail(a.transcriptCache.rail)
+			ui.Dynamic(func() { a.messageRail(a.transcriptCache.rail) })
 		}
 		a.composerView(!docked)
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic

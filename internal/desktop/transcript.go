@@ -302,8 +302,7 @@ func (a *App) activityGroup(row transcriptRow, message contracts.Message, status
 		trigger.OnClick(func() {
 			fold()
 			if !*open && motion != nil && headerBounds.Bounds().Y > groupBounds.Bounds().Y {
-				first, _ := motion.list.Visible()
-				motion.list.ScrollTo(first, style.Start)
+				motion.alignTop()
 			}
 		})
 		trigger.Children(func() {

@@ -184,7 +184,7 @@ type App struct {
 	messageDrafts                                 *MessageDrafts
 	expanded                                      map[string]bool
 	integrationUI                                 integrationUIState
-	messages                                      ui.ListState
+	messages                                      *transcriptScroll
 	md                                            markdown.Options
 	userMD                                        markdown.Options
 	linkOptions                                   map[string]*markdown.Options
@@ -207,7 +207,7 @@ type App struct {
 	promptShapes            map[promptShapeKey]promptShape
 	composer                composerInputState
 	composerSurface         ui.Rect
-	conversationViewport    ui.Handle
+	conversationViewport    ui.Rect
 	conversationPressSerial uint64
 	// composerDock owns the blank-canvas ↔ thread handoff. launchingNewSession
 	// starts it at the send key, before the host mints the session; the

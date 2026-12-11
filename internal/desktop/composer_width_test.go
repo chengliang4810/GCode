@@ -23,7 +23,7 @@ func TestComposerWidthFollowsConversationSetting(t *testing.T) {
 				tt := ui.NewTester(func() {
 					a.View()
 					surface = a.composerSurface
-					viewport = a.conversationViewport.Bounds()
+					viewport = a.conversationViewport
 				}, windowWidth, 880)
 				for _, width := range []float64{560, 1200, 736, 560} {
 					a.state.Settings.Appearance.TranscriptWidth = width

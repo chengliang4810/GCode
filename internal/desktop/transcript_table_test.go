@@ -46,7 +46,7 @@ func TestCollapsedUserTableDoesNotFloatScrollbarAboveComposer(t *testing.T) {
 					c.SetTheme(app.palette.UI())
 					app.prepareTranscriptMarkdown()
 					// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
-					ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Bind(&app.conversationViewport).Children(func() {
+					ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).DrawOver(func(_ *ui.Painter, bounds ui.Rect) { app.conversationViewport = bounds }).Children(func() {
 						app.userMessage(message)
 						ui.Spacer().Style(s.Grow(1))
 						ui.Box().Style(s.Width(s.Fill), s.Height(60)).Draw(func(_ *ui.Painter, bounds ui.Rect) { app.composerSurface = bounds })
@@ -370,7 +370,7 @@ func TestTranscriptWideTableScrollAndPreviewHeader(t *testing.T) {
 		app.prepareTranscriptMarkdown()
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(64, 20, 20, 20)).Children(func() {
 			// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
-			ui.Column().Style(s.Width(s.Fill), s.Height(400)).Bind(&app.conversationViewport).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Height(400)).DrawOver(func(_ *ui.Painter, bounds ui.Rect) { app.conversationViewport = bounds }).Children(func() {
 				ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 					ui.Column().Style(s.Width(320)).Children(func() { markdown.View(source, &app.md) })
 				})

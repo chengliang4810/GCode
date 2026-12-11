@@ -81,7 +81,7 @@ func TestTranscriptListBuildsOnlyTheRowsInView(t *testing.T) {
 	if tt.HasText("Paragraph 00 of the reply") {
 		t.Fatal("a block far above the view was built")
 	}
-	a.messages.ScrollTo(0, s.Start)
+	a.messages.jump(0, s.Start, false)
 	tt.Frame()
 	if !tt.HasText("Paragraph 00 of the reply") {
 		t.Fatal("scrolling to the start did not build the first block")
@@ -109,7 +109,7 @@ func TestTranscriptSelectionCopiesAfterItsRowsScrollOut(t *testing.T) {
 		c.SetTheme(a.palette.UI())
 		a.chatView()
 	}, 900, 600)
-	a.messages.ScrollTo(0, s.Start)
+	a.messages.jump(0, s.Start, false)
 	tt.Frame()
 	first, ok := tt.Find("Paragraph 00 of the reply")
 	if !ok {
@@ -122,7 +122,7 @@ func TestTranscriptSelectionCopiesAfterItsRowsScrollOut(t *testing.T) {
 	tt.Press(first.X+1, first.Y+first.H/2)
 	tt.Move(last.X+last.W-1, last.Y+last.H/2)
 	tt.Release(last.X+last.W-1, last.Y+last.H/2)
-	a.messages.ScrollToEnd()
+	a.messages.jump(0, 0, true)
 	tt.Frame()
 	if tt.HasText("Paragraph 01 of the reply") {
 		t.Fatal("the selected rows are still built, so nothing was tested")

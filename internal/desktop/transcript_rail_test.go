@@ -133,7 +133,7 @@ func TestMessageRailNavigationPreviewAndFollow(t *testing.T) {
 			if !found || firstMark.X != design.MessageRail().Left || firstMark.H != design.MessageRail().SlotHeight {
 				t.Fatalf("compact left rail missing or misplaced: %+v", firstMark)
 			}
-			first, _ := a.messages.Visible()
+			first := a.messages.viewport().first
 			if activeMessageRailTick(a.transcriptCache.rail, first) != 2 {
 				t.Fatal("latest reading position did not activate its mark")
 			}
@@ -143,7 +143,7 @@ func TestMessageRailNavigationPreviewAndFollow(t *testing.T) {
 				t.Fatal("hover preview lacks its prompt and reply")
 			}
 			tt.ClickAt(firstMark.X+firstMark.W/2, firstMark.Y+firstMark.H/2-6)
-			first, _ = a.messages.Visible()
+			first = a.messages.viewport().first
 			if first != a.transcriptCache.rail[0].Row || !tt.HasText("Reply 00 paragraph 00") {
 				t.Fatal("click did not navigate from the tail to the first prompt")
 			}
@@ -166,7 +166,7 @@ func TestMessageRailNavigationPreviewAndFollow(t *testing.T) {
 				t.Fatal("rail marks are not keyboard reachable in conversation order")
 			}
 			tt.Key(0, ui.KeyEnter)
-			first, _ = a.messages.Visible()
+			first = a.messages.viewport().first
 			position, _ := tt.Find("Prompt 01")
 			if first < a.transcriptCache.rail[1].Row-1 || first > a.transcriptCache.rail[1].Row ||
 				position.Y > transcriptListTopPadding+transcriptTurnGap+20 {
@@ -183,7 +183,7 @@ func TestMessageRailNavigationPreviewAndFollow(t *testing.T) {
 			if err := tt.Click("Back to latest"); err != nil {
 				t.Fatal(err)
 			}
-			if !a.messages.AtEnd() {
+			if !a.messages.viewport().atEnd {
 				t.Fatal("returning to latest did not restore following")
 			}
 			after, _ := tt.Find("Message")
@@ -291,7 +291,7 @@ func TestMessageRailPointerInFullShell(t *testing.T) {
 	if err := tt.Click("Go to message 1: Prompt 00"); err != nil {
 		t.Fatal(err)
 	}
-	if first, _ := a.messages.Visible(); first != 0 {
+	if first := a.messages.viewport().first; first != 0 {
 		t.Fatalf("full shell blocks the rail pointer click: first=%d", first)
 	}
 	tt.SetSize(900, 600)

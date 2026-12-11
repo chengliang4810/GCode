@@ -59,9 +59,9 @@ func BenchmarkTranscriptWheel(b *testing.B) {
 			app.state.Revision++
 			publishMetricsFixture(app)
 			var bounds ui.Rect
-			tt := ui.NewTester(func() { app.View(); bounds = app.messages.Bounds() }, 1320, 880)
+			tt := ui.NewTester(func() { app.View(); bounds = app.messages.viewport().bounds }, 1320, 880)
 			tt.Frame()
-			app.messages.ScrollTo(len(app.transcriptCache.flat)/2, s.Start)
+			app.messages.jump(len(app.transcriptCache.flat)/2, s.Start, false)
 			tt.Frame()
 			b.ReportAllocs()
 			n := 0
@@ -144,7 +144,7 @@ func BenchmarkStoredTranscriptWheel(b *testing.B) {
 				}
 			}
 			var bounds ui.Rect
-			tt := ui.NewTester(func() { app.View(); bounds = app.messages.Bounds() }, 1320, 880)
+			tt := ui.NewTester(func() { app.View(); bounds = app.messages.viewport().bounds }, 1320, 880)
 			tt.SetScale(scene.scale)
 			tt.Frame()
 			row := 0
@@ -154,7 +154,7 @@ func BenchmarkStoredTranscriptWheel(b *testing.B) {
 			if position == "end" {
 				row = len(app.transcriptCache.flat) - 1
 			}
-			app.messages.ScrollTo(row, s.Start)
+			app.messages.jump(row, s.Start, false)
 			tt.Frame()
 			b.ReportMetric(float64(len(app.transcriptCache.flat)), "rows")
 			b.ReportAllocs()
@@ -170,10 +170,10 @@ func BenchmarkStoredTranscriptWheel(b *testing.B) {
 					delta = 36
 				}
 				if strings.HasPrefix(position, "sweep") {
-					if app.messages.AtEnd() {
+					if app.messages.viewport().atEnd {
 						direction = -120
 					}
-					first, _ := app.messages.Visible()
+					first := app.messages.viewport().first
 					if first == 0 && direction < 0 {
 						direction = 120
 					}
@@ -247,7 +247,7 @@ func BenchmarkTranscriptLongSession(b *testing.B) {
 			})
 			b.Run("stream-while-reading-history", func(b *testing.B) {
 				app, tt := longTranscriptTester(b, messages)
-				app.messages.ScrollTo(len(app.transcriptCache.flat)/2, s.Start)
+				app.messages.jump(len(app.transcriptCache.flat)/2, s.Start, false)
 				tt.Frame()
 				b.ReportAllocs()
 				for b.Loop() {

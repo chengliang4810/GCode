@@ -124,12 +124,12 @@ func (cache *transcriptCache) bindMessageRailRow(row ui.Element, index int) {
 }
 
 func (a *App) messageRail(ticks []messageRailTick) {
-	s, viewport := design.MessageRail(), a.messages.Bounds()
+	s, viewport := design.MessageRail(), a.messages.viewport().bounds
 	reserve, _ := a.infoVisibility()
 	if len(ticks) < 2 || viewport.W-reserve < s.MinContainerWidth || viewport.H <= 0 {
 		return
 	}
-	first, _ := a.messages.Visible()
+	first := a.messages.viewport().first
 	active := activeMessageRailTick(ticks, first)
 	// ScrollTo aligns a row with the list's content edge. The preceding row
 	// can still touch the raw clip edge, so credit prompts at the padded
@@ -145,7 +145,7 @@ func (a *App) messageRail(ticks []messageRailTick) {
 		}
 	}
 	// Center against the conversation pane so composer panels cannot shift the marks.
-	railHeight := a.conversationViewport.Bounds().H
+	railHeight := a.conversationViewport.H
 	// TODO(mygo 1.0): .Left(s.Left) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .Width(s.Width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Column().Key("message-rail").Style(style.Position(style.Absolute), style.Left(s.Left), style.Top(0), style.Bottom(0), style.Width(s.Width), style.Justify(style.Center), style.Align(style.Start)).Role(ui.RoleGroup).Label(tr("Conversation outline")).Children(func() {
@@ -167,7 +167,7 @@ func (a *App) messageRail(ticks []messageRailTick) {
 			// TODO(mygo 1.0): controlMessageRailTick no longer takes a context: give the key to the element it makes with .Key
 			button := controlMessageRailTick(label, selected).
 				Description(prompt + "\n" + tick.Reply)
-			button.OnClick(func() { a.messages.ScrollTo(tick.Row, style.Start) })
+			button.OnClick(func() { a.messages.jump(tick.Row, style.Start, false) })
 			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 			if button.Hovered() || (!hovered && button.FocusVisible()) {
 				previewAnchor, previewPrompt, previewReply = button, prompt, tick.Reply

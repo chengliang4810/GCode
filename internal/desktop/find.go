@@ -102,7 +102,7 @@ func (a *App) moveConversationFind(matches []int, delta int) {
 	} else {
 		a.findIndex = (a.findIndex + delta + len(matches)) % len(matches)
 	}
-	a.messages.ScrollIntoView(matches[a.findIndex])
+	a.messages.jump(matches[a.findIndex], 0, false)
 }
 
 // conversationMatches returns the rows whose text holds the query, as the list

@@ -36,7 +36,7 @@ func TestBackToLatestStaysPutWhenTodosToggle(t *testing.T) {
 
 func TestSessionStorageErrorKeepsTranscriptBounds(t *testing.T) {
 	a, tt := messageRailTester(t, 360, false, 3)
-	a.messages.ScrollTo(0, s.Start)
+	a.messages.jump(0, s.Start, false)
 	tt.Frame()
 	const label = "Prompt 00"
 	before, ok := tt.Find(label)

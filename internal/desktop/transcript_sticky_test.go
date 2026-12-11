@@ -17,8 +17,7 @@ func TestActivityStickyHeaderCollapsesByClickingTrailingSpace(t *testing.T) {
 	}
 	group := transcriptRow{ID: "long-group", Activity: blocks, Summary: contracts.SummarizeActivity(blocks)}
 	label := "Activity: " + group.Summary.Label()
-	// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
-	list := ui.ListState{}
+	list := newTranscriptScroll()
 	underlay := s.RGB(100, 110, 120)
 	// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 	var scroll ui.ScrollState
@@ -26,15 +25,15 @@ func TestActivityStickyHeaderCollapsesByClickingTrailingSpace(t *testing.T) {
 		c := ui.Current()
 		c.SetTheme(a.palette.UI())
 		c.Root().Style(s.Background(underlay))
-		a.transcriptListScope(ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)), &list, "test", func() {
-			// TODO(mygo 1.0): ui.List takes the items and a key in 1.0, not a *ListState: ui.List(items, func(it T) K { … }, func(it T, r ui.ListRow) { … }); what ListState held are the list's methods (.Select, .SelectMany, .FollowEnd, .RowHeight…)
-			ui.List(&list, 2, func(i int) {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			a.transcriptList(list, []conversationRow{{Key: "group"}, {Key: "tail"}}, func(i int) {
 				if i == 0 {
 					a.activityGroup(group, contracts.Message{}, "")
 				} else {
 					ui.Box().Style(s.Height(900))
 				}
 			}).Style(s.Width(s.Fill), s.Height(s.Fill)).TrackScroll(&scroll)
+			list.jump(0, s.Start, false)
 		})
 	}, 360, 400)
 	header, ok := tt.Find(label)
@@ -52,12 +51,12 @@ func TestActivityStickyHeaderCollapsesByClickingTrailingSpace(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Advance(time.Second)
-	tt.Scroll(180, 200, 0, 500)
+	tt.Scroll(ui.Point{X: 180, Y: 200}, 0, 500)
 	header, ok = tt.Find(label)
-	if !ok || header.Y != 0 || scroll.Y < 100 {
+	if !ok || header.Y != 0 || scroll.Y() < 100 {
 		t.Fatalf("header did not stay at the top while scrolling: %+v, found=%t", header, ok)
 	}
-	tt.ClickAt(header.X+header.W-40, header.Y+header.H/2)
+	tt.ClickAt(ui.Point{X: header.X + header.W - 40, Y: header.Y + header.H/2})
 	tt.Advance(time.Second)
 	if a.expanded["activity-open:"+group.ID] {
 		t.Fatalf("clicking the trailing space did not collapse the group: %+v", header)
