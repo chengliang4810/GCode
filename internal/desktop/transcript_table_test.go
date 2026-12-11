@@ -231,9 +231,17 @@ func TestTranscriptTableNativeActionsAndPreview(t *testing.T) {
 			if _, ok := tt.Find("Download"); !ok {
 				t.Fatal("toolbar disappeared while the download menu was open")
 			}
+			// Match the native window: render after the menu's event batch.
+			var pendingExport func()
+			app.scheduleTableExport = func(run func()) { pendingExport = run }
 			if err := tt.Click("Download image"); err != nil {
 				t.Fatal(err)
 			}
+			if pendingExport == nil {
+				t.Fatal("download did not schedule an export")
+			}
+			app.scheduleTableExport = nil
+			pendingExport()
 			file, err := os.Open(export)
 			if err != nil {
 				t.Fatal(err)

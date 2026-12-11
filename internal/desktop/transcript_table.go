@@ -554,7 +554,7 @@ func (a *App) exportTranscriptTable(table transcriptTableData, exportImage *tran
 		title = a.t("Download table as PNG")
 	}
 	tooLarge := a.t("This table is too large to export as a PNG")
-	a.backgroundTask(func() func() {
+	work := func() func() {
 		var path string
 		var err error
 		if choose != nil {
@@ -596,7 +596,12 @@ func (a *App) exportTranscriptTable(table transcriptTableData, exportImage *tran
 				a.notification(toastSuccess, a.t("Table exported"))
 			}
 		}
-	})
+	}
+	if a.scheduleTableExport != nil {
+		a.scheduleTableExport(func() { a.backgroundTask(work) })
+		return
+	}
+	a.backgroundTask(work)
 }
 
 // Keep floating point scroll positions finite when content shrinks mid-stream.

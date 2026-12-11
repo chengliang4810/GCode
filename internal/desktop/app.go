@@ -237,6 +237,7 @@ type App struct {
 	composerExpanded          bool
 	launchingNewSession       bool
 	chooseTableExportPath     func() (string, error)
+	scheduleTableExport       func(func())
 	nestedMarkdownTable       bool
 	transcriptTableLayout     transcriptRowLayout
 	projectMenu               *ui.Signal[bool]
