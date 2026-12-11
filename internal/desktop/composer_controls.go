@@ -14,7 +14,8 @@ type composerControls struct {
 	prompt                                               promptEditor
 	modelID, reasoning                                   string
 	modelQuery, modelProvider, effortModel, effortReason string
-	modelMenu, effortMenu, modelSearchOpen               bool
+	modelMenu                                            *ui.Signal[bool]
+	effortMenu, modelSearchOpen                          bool
 	modelSelectionInvalid                                bool
 	modelRowsRevision                                    *ui.Signal[uint64]
 	modelScrollRequest                                   *ui.Signal[uint64]
@@ -171,7 +172,22 @@ func (a *composerController) saveComposerConfig(update *contracts.SessionUpdate)
 	a.dispatch(command)
 }
 
-func (a *composerController) modelTrigger() (anchor, panel ui.Element) {
+func (s *composerControls) modelMenuSignal() *ui.Signal[bool] {
+	if s.modelMenu == nil {
+		s.modelMenu = ui.NewSignal(false)
+	}
+	return s.modelMenu
+}
+
+func (s *composerControls) modelMenuOpen() bool {
+	return s.modelMenu != nil && s.modelMenu.Get()
+}
+
+func (s *composerControls) setModelMenu(open bool) {
+	s.modelMenuSignal().Set(open)
+}
+
+func (a *composerController) modelTrigger(observePanel ...func(ui.Element)) ui.Element {
 	label := "Select model"
 	manageModels := a.sessionID == "" && a.modelNoAgents()
 	if manageModels {
@@ -181,7 +197,7 @@ func (a *composerController) modelTrigger() (anchor, panel ui.Element) {
 		label = "Please select a model"
 	}
 	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-	button := designsystem.ComposerTrigger(designsystem.ComposerModelTrigger, a.modelMenu, a.palette.Hover).Key("model-trigger").
+	button := designsystem.ComposerTrigger(designsystem.ComposerModelTrigger, a.modelMenuOpen(), a.palette.Hover).Key("model-trigger").
 		Label(tr(a.controlLabel(label)))
 	visibleLabel := a.modelLabel()
 	var identity string
@@ -211,16 +227,18 @@ func (a *composerController) modelTrigger() (anchor, panel ui.Element) {
 			a.openModelSettings()
 			return
 		}
-		a.modelMenu = !a.modelMenu
-		if a.modelMenu {
+		open := !a.modelMenuOpen()
+		if open {
 			a.effortMenu = false
 			a.modelQuery = ""
 			a.modelSearchOpen = false
 			a.modelProvider = ""
 			a.openModelList()
 		}
+		a.setModelMenu(open)
 	})
-	return button, a.modelPopover(button)
+	a.modelPopover(button, observePanel...)
+	return button
 }
 
 // Root shell entry points delegate to the central composer.

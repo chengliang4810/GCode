@@ -101,10 +101,10 @@ func TestSharedComposerSideModelKeepsConfigurationIndependent(t *testing.T) {
 	tt.Type("GPT-5.3")
 	tt.Key(0, ui.KeyEnter)
 	state := a.sideComposer(child.ID)
-	if state.modelID != "gpt-5.3-codex" || state.modelMenu {
+	if state.modelID != "gpt-5.3-codex" || state.modelMenuOpen() {
 		t.Fatalf("side model picker state %+v", state.composerControls)
 	}
-	if a.modelID != mainModel || a.reasoning != mainReason || a.modelMenu {
+	if a.modelID != mainModel || a.reasoning != mainReason || a.modelMenuOpen() {
 		t.Fatal("side model choice mutated central controls")
 	}
 	tt.Key(0, ui.KeyEscape)

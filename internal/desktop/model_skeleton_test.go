@@ -28,7 +28,8 @@ func TestModelCatalogSkeletonBreathesInLockstep(t *testing.T) {
 			a.state.Settings.Appearance.ThemeID = "gcode-" + appearance
 			a.state.Settings.Appearance.ReduceMotion = reduced
 			a = modelSnapshotApp(t, a.state)
-			a.modelMenu, a.effortMenu = true, false
+			a.setModelMenu(true)
+			a.effortMenu = false
 			tt := ui.NewTester(a.View, 1320, 880)
 			tt.Advance(1200 * 1000 * 1000)
 			if _, ok := tt.Access(a.t("Loading models")); !ok {

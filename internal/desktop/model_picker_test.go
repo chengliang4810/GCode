@@ -21,7 +21,8 @@ func TestCaptureModelPickerAudit(t *testing.T) {
 	}
 	for _, appearance := range []string{"light", "dark"} {
 		a := modelSurfaceTestApp(t, appearance)
-		a.effortMenu, a.modelMenu = false, true
+		a.effortMenu = false
+		a.setModelMenu(true)
 		tt := ui.NewTester(a.View, 1320, 880)
 		writeModelSurfaceEvidence(t, "model-list-"+appearance, tt, map[string]any{"scope": "implementation layout"})
 	}
@@ -77,14 +78,14 @@ func TestModelPickerUnifiedNavigation(t *testing.T) {
 	}
 	tt.Type("GPT-5.3")
 	tt.Key(0, ui.KeyEnter)
-	if a.modelID != "gpt-5.3-codex" || a.modelMenu {
+	if a.modelID != "gpt-5.3-codex" || a.modelMenuOpen() {
 		t.Fatal("selection did not commit and dismiss")
 	}
 	if err := tt.Click("Select model"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Key(0, ui.KeyEscape)
-	if a.modelMenu {
+	if a.modelMenuOpen() {
 		t.Fatal("Escape did not close the menu directly")
 	}
 	payload, _ := json.Marshal(a.state.Settings.General)
@@ -114,7 +115,7 @@ func TestModelPickerProviderFiltersDoNotChangeSelection(t *testing.T) {
 	if err := tt.Click("Select model GPT-5.4"); err != nil {
 		t.Fatal(err)
 	}
-	if a.modelID != "gpt-5.4" || a.modelMenu {
+	if a.modelID != "gpt-5.4" || a.modelMenuOpen() {
 		t.Fatal("model click failed to commit and dismiss")
 	}
 	if err := tt.Click("Select model"); err != nil {
@@ -340,7 +341,7 @@ func TestIndependentReasoningPickerAndModelSelection(t *testing.T) {
 	if err := tt.Click("Select reasoning effort"); err != nil {
 		t.Fatal(err)
 	}
-	if a.modelMenu || !a.effortMenu {
+	if a.modelMenuOpen() || !a.effortMenu {
 		t.Fatal("reasoning control opened the model list")
 	}
 	if err := tt.Click("Reasoning effort"); err != nil {
@@ -353,7 +354,7 @@ func TestIndependentReasoningPickerAndModelSelection(t *testing.T) {
 	if err := openTestModelList(tt, "Select model"); err != nil {
 		t.Fatal(err)
 	}
-	if a.effortMenu || !a.modelMenu {
+	if a.effortMenu || !a.modelMenuOpen() {
 		t.Fatal("model list did not replace reasoning popup")
 	}
 	if _, ok := tt.Find("Reasoning effort"); ok {
@@ -365,7 +366,7 @@ func TestIndependentReasoningPickerAndModelSelection(t *testing.T) {
 	if err := tt.Click("Select model GPT-5.4"); err != nil {
 		t.Fatal(err)
 	}
-	if a.modelID != "gpt-5.4" || a.reasoning == "Max" || a.modelMenu {
+	if a.modelID != "gpt-5.4" || a.reasoning == "Max" || a.modelMenuOpen() {
 		t.Fatal("model choice retained incompatible effort or open list")
 	}
 }
@@ -484,7 +485,7 @@ func TestModelCatalogLoadingErrorRetryAndNoAgents(t *testing.T) {
 		t.Fatal(err)
 	}
 	if a.state.ModelCatalog.State != contracts.CatalogReady || !tt.HasText("Sonnet 4.6") {
-		t.Fatalf("retry did not restore the catalog: %v error %q open %v texts %v", a.state.ModelCatalog, a.errorText, a.modelMenu, tt.Texts())
+		t.Fatalf("retry did not restore the catalog: %v error %q open %v texts %v", a.state.ModelCatalog, a.errorText, a.modelMenuOpen(), tt.Texts())
 	}
 	a.state.ModelCatalog = contracts.ModelCatalogState{State: contracts.CatalogNoAgents}
 	for i := range a.state.Integrations.Providers {
@@ -494,7 +495,7 @@ func TestModelCatalogLoadingErrorRetryAndNoAgents(t *testing.T) {
 	if !tt.HasText("No models configured") || !tt.HasText("Configure a provider") {
 		t.Fatal("no agents state missing")
 	}
-	a.modelMenu = false
+	a.setModelMenu(false)
 	tt.Frame()
 	if err := tt.Click("Message"); err != nil {
 		t.Fatal(err)

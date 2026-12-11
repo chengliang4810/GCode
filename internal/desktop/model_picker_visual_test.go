@@ -49,7 +49,8 @@ func TestModelTriggerOpenAndHoverWash(t *testing.T) {
 	} {
 		t.Run(tc.appearance, func(t *testing.T) {
 			a := modelSurfaceTestApp(t, tc.appearance)
-			a.modelMenu, a.effortMenu = true, false
+			a.setModelMenu(true)
+			a.effortMenu = false
 			tt := ui.NewTester(func() {
 				c := ui.Current()
 				a.palette = design.Palette("gcode-"+tc.appearance, tc.appearance == "dark")
@@ -74,7 +75,7 @@ func TestModelTriggerOpenAndHoverWash(t *testing.T) {
 				}
 			}
 			check("open without pointer", tc.wash)
-			a.modelMenu = false
+			a.setModelMenu(false)
 			tt.Frame()
 			check("closed without pointer", tc.idle)
 			tt.Move(float32(x), float32(y))
@@ -91,7 +92,8 @@ func TestModelRowsOnlyPaintBackgroundOnPointerHover(t *testing.T) {
 	for _, appearance := range []string{"light", "dark"} {
 		t.Run(appearance, func(t *testing.T) {
 			a := modelSurfaceTestApp(t, appearance)
-			a.modelMenu, a.effortMenu = true, false
+			a.setModelMenu(true)
+			a.effortMenu = false
 			a.modelProvider, a.modelID = "claude", "gpt-5.4"
 			a.modelCursor = 0
 			tt := ui.NewTester(func() {
@@ -137,7 +139,7 @@ func TestModelRowsOnlyPaintBackgroundOnPointerHover(t *testing.T) {
 				t.Fatal("keyboard navigation failed or committed the model early")
 			}
 			tt.Key(0, ui.KeyEnter)
-			if a.modelID != rows[1].model.ID || a.modelMenu {
+			if a.modelID != rows[1].model.ID || a.modelMenuOpen() {
 				t.Fatal("keyboard selection did not commit and close")
 			}
 		})
@@ -184,7 +186,8 @@ func modelSurfaceTestApp(t *testing.T, appearance string) *App {
 		}
 	}
 	a = modelSnapshotApp(t, a.state)
-	a.modelMenu, a.effortMenu = false, true
+	a.setModelMenu(false)
+	a.effortMenu = true
 	return a
 }
 

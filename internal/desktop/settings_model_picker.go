@@ -95,21 +95,20 @@ func (a *composerController) pickerModels() []contracts.Model {
 
 func (a *composerController) chooseSettingsModel(id string) {
 	a.modelID = id
-	a.modelMenu = false
+	a.setModelMenu(false)
 	a.picker.selectID(id)
 }
 
 func (a *App) renderSettingsModelPicker(id string, width float32, picker settingsModelPicker) {
-	c := ui.Current()
 	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-	trigger := designsystem.SelectButton(c.Key("settings-model-trigger")).Label(picker.label)
+	trigger := designsystem.SelectButton().Key("settings-model-trigger").Label(picker.label)
 	if width > 0 {
-		trigger.Width(width)
+		trigger.Style(s.Width(width))
 	} else {
-		trigger.FillWidth()
+		trigger.Style(s.Width(s.Fill))
 	}
 	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
-	state := ui.Local(trigger, "picker", func() composerControls { return composerControls{} })
+	state := &composerControls{}
 	state.modelID = id
 	controller := &composerController{App: a, composerControls: state, picker: &picker}
 	label := id
@@ -134,12 +133,13 @@ func (a *App) renderSettingsModelPicker(id string, width float32, picker setting
 		ui.Text(label).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true))
 		icon("alt-arrow-down", 13)
 	}).OnClick(func() {
-		state.modelMenu = !state.modelMenu
-		if state.modelMenu {
+		open := !state.modelMenuOpen()
+		if open {
 			state.modelQuery, state.modelProvider = "", ""
 			state.modelSearchOpen = false
 			controller.openModelList()
 		}
+		state.setModelMenu(open)
 	})
 	controller.modelPopover(trigger)
 }

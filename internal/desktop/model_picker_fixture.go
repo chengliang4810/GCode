@@ -108,7 +108,8 @@ func (f *ModelPickerFixture) SetScene(appearance string) error {
 	f.appearance = appearance
 	f.app.state.Settings.Appearance.Mode = appearance
 	f.app.state.Settings.Appearance.ThemeID = "gcode-" + appearance
-	f.app.modelMenu, f.app.effortMenu = true, false
+	f.app.setModelMenu(true)
+	f.app.effortMenu = false
 	f.app.modelQuery, f.app.modelProvider = "", ""
 	f.app.centralControls().openModelList()
 	return nil
@@ -167,9 +168,8 @@ func (f *ModelPickerFixture) View() {
 			// only child here is the model chip: fixture access modes are empty.
 			ui.Row().Style(style.MinWidth(0), style.Align(style.Center), style.Gap(4)).Children(func() {
 				// These are the product elements, including its modelPopover.
-				anchor, popup := a.centralControls().modelTrigger()
+				anchor := a.centralControls().modelTrigger(func(popup ui.Element) { popup.Bind(&f.popup) })
 				anchor.Bind(&f.anchor)
-				popup.Bind(&f.popup)
 			})
 		})
 	})
@@ -186,7 +186,7 @@ func (f *ModelPickerFixture) View() {
 	next := ModelPickerFixtureState{
 		Appearance: f.appearance, Width: width, Height: height,
 		ProviderID: model.ProviderID,
-		ModelID:    a.modelID, Reasoning: a.reasoning, PopoverOpen: a.modelMenu || a.effortMenu,
+		ModelID:    a.modelID, Reasoning: a.reasoning, PopoverOpen: a.modelMenuOpen() || a.effortMenu,
 		Fast: fast, ContextWindow: contextWindow,
 		Surface: "opaque", MotionPreference: "reduced",
 		NativeWindow: a.win != nil, OneXOptionText: a.centralControls().modelOptionPixelSnap(),

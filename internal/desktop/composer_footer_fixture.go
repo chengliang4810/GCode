@@ -48,7 +48,7 @@ func NewFooterUsageFixture(appearance, scene string) (*FooterUsageFixture, error
 		return nil, err
 	}
 	f := &FooterUsageFixture{app: picker.app}
-	f.app.modelMenu = false
+	f.app.setModelMenu(false)
 	f.app.sessionID = "footer-chat"
 	f.app.state.Sessions = []contracts.Session{{ID: "footer-chat", Title: "Footer fixture", DeviceID: "local", ModelID: "gpt-5.4"}}
 	f.app.state.ContextUsage = make(map[string]contracts.ContextUsage)

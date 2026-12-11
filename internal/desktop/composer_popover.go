@@ -31,16 +31,6 @@ func composerMenuPlacement(panel, anchor ui.Element, newThread, compact bool) (b
 	return min(float32(640), budget), below
 }
 
-// Prompt completions always open above the composer, independently of the
-// model picker's preferred direction. A short viewport shrinks the list.
-func promptMenuHeight(panel, anchor ui.Element) float32 {
-	bounds, _ := measureComposerMenu(panel, anchor)
-	if bounds.W <= 0 || bounds.H <= 0 {
-		return 320
-	}
-	return min(float32(320), max(float32(0), bounds.Y-14))
-}
-
 func measureComposerMenu(panel, anchor ui.Element) (ui.Rect, float32) {
 	c := ui.Current()
 	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it

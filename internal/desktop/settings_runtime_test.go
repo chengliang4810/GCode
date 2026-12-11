@@ -289,7 +289,7 @@ func TestRuntimeComposerSwitchSelectsFirstConfiguredLevel(t *testing.T) {
 	snapshot, _ := core.Snapshot(context.Background())
 	app.apply(snapshot)
 	app.modelID, app.reasoning = "user/first", "Max"
-	app.modelMenu = false
+	app.setModelMenu(false)
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(app.palette.UI())
@@ -337,7 +337,7 @@ func TestModelPickerManagementEntryDoesNotSelectModel(t *testing.T) {
 	app.apply(before)
 	app.modelID = "first/folder/model"
 	app.modelProvider = "second"
-	app.modelMenu = true
+	app.setModelMenu(true)
 	tt := ui.NewTester(app.View, 1320, 880)
 	if err := tt.Click("Model management"); err != nil {
 		t.Fatal(err)
@@ -345,7 +345,7 @@ func TestModelPickerManagementEntryDoesNotSelectModel(t *testing.T) {
 	if app.route != "settings" || app.section != "Model settings" {
 		t.Fatalf("model management did not open settings: route=%q section=%q", app.route, app.section)
 	}
-	if app.modelID != "first/folder/model" || app.modelMenu {
+	if app.modelID != "first/folder/model" || app.modelMenuOpen() {
 		t.Fatal("model management selected another chat model or retained its picker")
 	}
 	after, err := core.Snapshot(context.Background())
@@ -364,7 +364,7 @@ func TestUnconfiguredComposerOpensModelSettingsDirectly(t *testing.T) {
 	if err := tt.Click("Configure models"); err != nil {
 		t.Fatal(err)
 	}
-	if app.route != "settings" || app.section != "Model settings" || app.modelMenu {
-		t.Fatalf("entry did not open model settings directly: route=%q section=%q menu=%v", app.route, app.section, app.modelMenu)
+	if app.route != "settings" || app.section != "Model settings" || app.modelMenuOpen() {
+		t.Fatalf("entry did not open model settings directly: route=%q section=%q menu=%v", app.route, app.section, app.modelMenuOpen())
 	}
 }

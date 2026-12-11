@@ -69,7 +69,8 @@ func (a *App) questionForm(scope string, q *contracts.Question) *questionFormSta
 		}
 		a.questionForms[scope] = state
 		// Existing menus belong to the message composer being replaced.
-		a.modelMenu, a.effortMenu = false, false
+		a.setModelMenu(false)
+		a.effortMenu = false
 	}
 	return state
 }

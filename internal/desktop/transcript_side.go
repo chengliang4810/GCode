@@ -48,7 +48,7 @@ func (a *App) dismissSideComposer(id string) {
 		a.cancelRewrite()
 	}
 	if state := a.sideComposers[id]; state != nil {
-		state.modelMenu = false
+		state.setModelMenu(false)
 		state.effortMenu = false
 		state.modelQuery = ""
 		state.FocusPending = false

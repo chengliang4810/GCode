@@ -111,7 +111,7 @@ func TestOptionEffortUsesIndependentSliderAndKeepsOtherOptionsInteractive(t *tes
 			if err := tt.ChooseMenuItem("1m"); err != nil {
 				t.Fatal(err)
 			}
-			if a.state.Settings.ModelPicker.Options[modelID+"/contextWindow"] != "1m" || !a.modelMenu {
+			if a.state.Settings.ModelPicker.Options[modelID+"/contextWindow"] != "1m" || !a.modelMenuOpen() {
 				t.Fatal("another model option stopped responding after keyboard effort changes")
 			}
 		})
@@ -233,7 +233,7 @@ func TestReasoningPickerKeyboardAndModelSearchRemainIndependent(t *testing.T) {
 		want string
 	}{{ui.KeyEnd, "Max"}, {ui.KeyLeft, "High"}, {ui.KeyHome, "Low"}, {ui.KeyRight, "Medium"}} {
 		tt.Key(0, step.key)
-		if a.reasoning != step.want || a.modelMenu || !a.effortMenu {
+		if a.reasoning != step.want || a.modelMenuOpen() || !a.effortMenu {
 			t.Fatalf("effort key selected %q want %q", a.reasoning, step.want)
 		}
 	}
@@ -249,7 +249,7 @@ func TestReasoningPickerKeyboardAndModelSearchRemainIndependent(t *testing.T) {
 		t.Fatal("highlighting a model changed committed config")
 	}
 	tt.Key(0, ui.KeyEscape)
-	if a.modelMenu {
+	if a.modelMenuOpen() {
 		t.Fatal("Escape did not dismiss model list")
 	}
 	if err := openTestModelList(tt, "Select model"); err != nil {

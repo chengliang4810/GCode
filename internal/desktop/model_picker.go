@@ -6,7 +6,6 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"time"
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
@@ -183,7 +182,7 @@ func (a *composerController) modelPopupPalette() design.Tokens {
 	// blur; native opaque surfaces flatten the input tint over the page,
 	// not the dialog plane.
 	// TODO(mygo 1.0): c.Vibrancy() returns a ui.Reader[bool] in 1.0: read it with Get in a binding to follow it
-	palette.Dialog = design.FloatingSurface(a.palette, a.state.Settings.Appearance.Surface, c.Vibrancy())
+	palette.Dialog = design.FloatingSurface(a.palette, a.state.Settings.Appearance.Surface, c.Vibrancy().Get())
 	return palette
 }
 
@@ -194,8 +193,7 @@ func (a *composerController) modelPickerColumns() (providerWidth, modelWidth flo
 	fontSize := design.TextSize(design.TextBase)
 	measure := func(text string, weight int) float32 {
 		// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-		advance, _ := c.MeasureText(0, ui.Span{Text: text, Style: s.Of(s.Font(c.Theme().Font), s.FontSize(fontSize), s.FontWeight(s.Weight(weight)), s.FontFeatures("kern=0"))})
-		return advance
+		return c.ShapeText(text, s.Of(s.Font(c.Theme().Font), s.FontSize(fontSize), s.FontWeight(s.Weight(weight)), s.FontFeatures("kern=0")), 0).Width
 	}
 	providerWidth = providerPanelMinWidth
 	for _, provider := range a.pickerProviders() {
@@ -232,62 +230,53 @@ func (a *composerController) modelPickerColumns() (providerWidth, modelWidth flo
 	return providerWidth, modelWidth
 }
 
-func (a *composerController) modelPopover(anchor ui.Element) ui.Element {
-	c := ui.Current()
-	// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep a.modelMenu in a *ui.Signal and pass it
-	return ui.PopoverBase(anchor, &a.modelMenu, func(panel ui.Element) {
-		panel.OnShortcut(ui.Cmd, ui.KeyF, func() { a.modelSearchOpen = true; a.refreshModelRows(); a.modelSearch.requestFocus() })
+func (a *composerController) modelPopover(anchor ui.Element, observePanel ...func(ui.Element)) {
+	viewport := ui.Current().Size()
+	side := ui.SideTop
+	if a.picker != nil {
+		side = ui.SideBottom
+	}
+	ui.PopoverBase(anchor, a.modelMenuSignal(), func(panel ui.Element) {
+		panel.OnShortcut(ui.Cmd, ui.KeyF, func() {
+			a.modelSearchOpen = true
+			a.refreshModelRows()
+			a.modelSearch.requestFocus()
+		})
 		if a.picker == nil {
-			a.modelOptionsShortcuts()
+			a.modelOptionsShortcuts(panel)
 		}
-		budget := promptMenuHeight(panel, anchor)
-		below := false
-		if a.picker != nil {
-			budget, below = composerMenuPlacement(panel, anchor, true, false)
-		}
-		placeComposerSelector(panel, anchor, below)
-		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-		viewportWidth, _ := c.Size()
-		providerWidth, modelWidth := a.modelPickerColumns()
+		window := viewport.Get()
 		trigger := anchor.Bounds()
+		above := max(0, trigger.Y-14)
+		below := max(0, window.Height-trigger.Y-trigger.H-14)
+		budget := min(320, max(above, below))
+		providerWidth, modelWidth := a.modelPickerColumns()
 		if a.picker == nil {
 			providerWidth = max(providerWidth, trigger.W)
 		}
-		availableWidth := max(float32(0), viewportWidth-2*composerSelectorInset)
-		width := min(providerWidth+modelPickerGap+modelWidth, modelPickerMaxWidth, availableWidth)
-		providerWidth = min(providerWidth, max(float32(0), width-modelPickerGap))
+		available := max(0, window.Width-2*composerSelectorInset)
+		width := min(providerWidth+modelPickerGap+modelWidth, modelPickerMaxWidth, available)
+		providerWidth = min(providerWidth, max(0, width-modelPickerGap))
 		if a.picker != nil {
 			providerWidth = min(providerWidth, width*.55)
 		}
-		modelWidth = max(float32(0), width-providerWidth-modelPickerGap)
+		modelWidth = max(0, width-providerWidth-modelPickerGap)
 		providerOffset := providerWidth / 2
-		// Keep the provider card's centerline on the trigger. The model list
-		// goes beside it, to the right unless the window lacks that room.
 		center := trigger.X + trigger.W/2
-		modelsOnLeft := center+width-providerOffset > viewportWidth-composerSelectorInset
+		modelsOnLeft := center+width-providerOffset > window.Width-composerSelectorInset
 		if modelsOnLeft {
 			providerOffset = width - providerOffset
 		}
-		left := max(composerSelectorInset, min(center-providerOffset, viewportWidth-width-composerSelectorInset))
-		// MyGo applies relative offsets after snapping the end-aligned popup.
-		// Offset from that fitted origin so the two cards stay inside the window.
-		right := trigger.X + trigger.W
-		attachedLeft := right - width
-		if right > viewportWidth {
-			attachedLeft = viewportWidth - width - composerSelectorInset
+		rightEdge := max(composerSelectorInset, window.Width-width-composerSelectorInset)
+		left := max(composerSelectorInset, min(center-providerOffset, rightEdge))
+		fittedLeft := max(composerSelectorInset, min(trigger.X+trigger.W-width, rightEdge))
+		panel.Label(tr(a.controlLabel("Model picker"))).Style(s.Width(width), s.MaxHeight(budget), s.Padding(0), s.FontWeight(500),
+			s.Translate(left-fittedLeft, 0))
+		for _, observe := range observePanel {
+			observe(panel)
 		}
-		if attachedLeft < 0 {
-			attachedLeft = composerSelectorInset
-		}
-		// TODO(mygo 1.0): .Left is an attribute now: put s.Left(…) in the element's Style, given a signal or a function of the state
-		panel.Left(left - attachedLeft)
-		// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .MaxHeight is an attribute now: put s.MaxHeight(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-		panel.Label(tr(a.controlLabel("Model picker"))).Width(width).MaxHeight(budget).Padding(0).FontWeight(500)
-		a.modelListPanel(budget, providerWidth, modelWidth, modelsOnLeft)
-	})
+		panel.Children(func() { a.modelListPanel(budget, providerWidth, modelWidth, modelsOnLeft) })
+	}, ui.Placement{Side: side, Align: s.End, Offset: 6, EdgeMargin: composerSelectorInset})
 }
 
 func placeComposerSelector(panel, anchor ui.Element, below bool) {
@@ -325,7 +314,7 @@ func (a *composerController) reasoningTrigger() (anchor, panel ui.Element) {
 	button.OnClick(func() {
 		a.effortMenu = !a.effortMenu
 		if a.effortMenu {
-			a.modelMenu = false
+			a.setModelMenu(false)
 		}
 	})
 	return button, a.reasoningPopover(button)
@@ -396,12 +385,10 @@ func (a *composerController) modelOptionsPanel() {
 	a.modelOptionRows(model, fastOption.ID, effort.option.ID)
 }
 
-func (a *composerController) modelOptionsShortcuts() {
-	c := ui.Current()
+func (a *composerController) modelOptionsShortcuts(panel ui.Element) {
 	model := a.selectedModel()
 	fastOption, fastOn, fastOff, fast := a.fastModelOption(model)
-	// TODO(mygo 1.0): c.OnShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown; for the keys while the focus is inside an element, el.OnShortcut(mods, key, fn)
-	c.OnShortcut(0, ui.KeyF, func() {
+	panel.OnShortcut(0, ui.KeyF, func() {
 		if fastOption.ID == "" {
 			return
 		}
@@ -716,13 +703,12 @@ func (a *composerController) activateModelRow(rows []modelRow, index int) {
 	a.modelID = rows[index].model.ID
 	a.modelSelectionInvalid = false
 	a.modelChanged()
-	a.modelMenu = false
+	a.setModelMenu(false)
 }
 
 // The provider rail owns the overlay's height. The attached model card remains
 // in the same overlay for focus/dismissal, but cannot move the provider rail.
 func (a *composerController) modelListPanel(budget, providerWidth, modelWidth float32, modelsOnLeft bool) {
-	c := ui.Current()
 	palette := a.modelPopupPalette()
 	revision, scroll := a.modelListSignals()
 	readRows := func() []modelRow {
@@ -774,21 +760,23 @@ func (a *composerController) modelListPanel(budget, providerWidth, modelWidth fl
 	if providerID == "" {
 		providerID = a.selectedProvider().ID
 	}
-	var providerCard, activeProvider ui.Element
+	var providerCard ui.Element
+	providerRows := make(map[string]ui.Element)
+	var providerScroll ui.ScrollState
 	providers := func() {
 		var surface ui.Element
 		providerCard, surface = card("model-provider-menu")
 		// TODO(mygo 1.0): .Shrink is an attribute now: put s.Shrink(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-		providerCard.Width(providerWidth).Height(leftHeight).Shrink(0)
+		providerCard.Style(s.Width(providerWidth), s.Height(leftHeight), s.Shrink(0))
 		surface.Children(func() {
-			ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Gap(2)).Children(func() {
+			ui.ScrollView().TrackScroll(&providerScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Gap(2)).Children(func() {
 				if a.picker != nil {
 					for _, option := range a.picker.choices {
 						label := tr(option.label)
 						// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-						designsystem.PromptChoice(c.Key("model-special:"+option.value), false).FillWidth().Label(tr("Choose ") + label).Children(func() {
+						designsystem.PromptChoice(false).Key("model-special:" + option.value).Style(s.Width(s.Fill)).Label(tr("Choose ") + label).Children(func() {
 							ui.Text(label).Style(s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
 							if a.modelID == option.value {
 								icon("check", 12)
@@ -798,10 +786,7 @@ func (a *composerController) modelListPanel(budget, providerWidth, modelWidth fl
 				}
 				for _, provider := range a.pickerProviders() {
 					if a.modelProviderOffered(provider) {
-						row := a.modelGroupButton(provider.ID, a.pickerProviderName(provider))
-						if provider.ID == providerID {
-							activeProvider = row
-						}
+						providerRows[provider.ID] = a.modelGroupButton(provider.ID, a.pickerProviderName(provider))
 					}
 				}
 			})
@@ -815,9 +800,9 @@ func (a *composerController) modelListPanel(budget, providerWidth, modelWidth fl
 				open              func()
 			}{
 				{"model-settings", "Model management", "settings", a.openModelSettings},
-				{"model-route-settings", "Configure virtual routes", "fork", func() { a.modelMenu, a.effortMenu = false, false; a.navigate("settings/Virtual routes") }},
+				{"model-route-settings", "Configure virtual routes", "fork", func() { a.setModelMenu(false); a.effortMenu = false; a.navigate("settings/Virtual routes") }},
 			} {
-				designsystem.PromptChoice(c.Key(action.key), false).FillWidth().Label(tr(action.label)).Children(func() {
+				designsystem.PromptChoice(false).Key(action.key).Style(s.Width(s.Fill)).Label(tr(action.label)).Children(func() {
 					icon(action.glyph, 14)
 					ui.Text(tr(action.label)).Style(s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
 				}).OnClick(action.open)
@@ -826,25 +811,19 @@ func (a *composerController) modelListPanel(budget, providerWidth, modelWidth fl
 	}
 	models := func() {
 		modelCard, surface := card("model-list-menu")
-		modelCard.Width(modelWidth).Height(height)
-		// Measure only scalar geometry across frames. The browsed row may move
-		// inside its scroll rail; clamp the submenu above the trigger independently.
-		providerBounds, rowBounds := providerCard.Bounds(), activeProvider.Bounds()
-		// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
-		measurement := ui.Local(modelCard, "provider-row-geometry", func() [2]ui.Rect { return [2]ui.Rect{} })
-		next := [2]ui.Rect{providerBounds, rowBounds}
-		if *measurement != next {
-			*measurement = next
-			// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-			c.After(time.Millisecond)
-		}
-		offset := min(max(float32(0), rowBounds.Y-providerBounds.Y-4), max(float32(0), leftHeight-height))
-		if modelsOnLeft {
-			modelCard.AttachTo(providerCard, s.AnchorTopStart, s.AnchorTopEnd).Left(-modelPickerGap)
-		} else {
-			modelCard.AttachTo(providerCard, s.AnchorTopEnd, s.AnchorTopStart).Left(modelPickerGap)
-		}
-		modelCard.Margin(offset, 0, 0, 0).SnapToWindow(8)
+		modelCard.Style(s.Width(modelWidth), s.Height(height), s.Shrink(0), s.Dynamic(func() s.Attr {
+			revision.Get()
+			providerScroll.Y()
+			id := a.modelProvider
+			if id == "" {
+				id = providerID
+			}
+			if providerCard.Valid() && providerRows[id].Valid() {
+				top := providerRows[id].Bounds().Y - providerCard.Bounds().Y - 4
+				return s.Margin(min(max(0, top), max(0, leftHeight-height)), 0, 0, 0)
+			}
+			return s.Margin(0)
+		}))
 		surface.Children(func() {
 			if a.picker == nil && a.modelCatalogState(max(float32(0), height-10)) {
 				return
@@ -924,15 +903,17 @@ func (a *composerController) modelListPanel(budget, providerWidth, modelWidth fl
 		})
 	}
 	// TODO(mygo 1.0): .Height(leftHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	row := ui.Row().Style(s.Width(s.Fill), s.Height(leftHeight), s.Align(s.Start))
-	if modelsOnLeft {
-		// TODO(mygo 1.0): .Justify is an attribute now: put s.Justify(…) in the element's Style, given a signal or a function of the state
-		row.Style(s.Justify(s.End))
-	}
-	row.Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.Gap(modelPickerGap), s.Align(s.Start)).Children(func() {
+		showModels := func() bool {
+			revision.Get()
+			return a.picker == nil || a.modelProvider != "" || providerID != ""
+		}
+		if modelsOnLeft {
+			ui.Show(showModels, models)
+		}
 		providers()
-		if a.picker == nil || providerID != "" {
-			models()
+		if !modelsOnLeft {
+			ui.Show(showModels, models)
 		}
 	})
 }
@@ -1112,7 +1093,8 @@ func (a *composerController) browseModelProvider(id string) {
 }
 
 func (a *composerController) openModelSettings() {
-	a.modelMenu, a.effortMenu = false, false
+	a.setModelMenu(false)
+	a.effortMenu = false
 	if a.state.Runtime == nil {
 		a.navigate("settings/Providers")
 		return

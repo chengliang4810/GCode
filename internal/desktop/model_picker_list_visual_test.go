@@ -73,7 +73,8 @@ func modelListSurfaceTestApp(t *testing.T, appearance string) *App {
 		{ID: "gpt-5.1-codex-mini", ProviderID: "openai", Label: "GPT-5.1 Codex Mini"},
 	}
 	a = modelSnapshotApp(t, a.state)
-	a.modelMenu, a.effortMenu = true, false
+	a.setModelMenu(true)
+	a.effortMenu = false
 	a.modelCursor = 0
 	return a
 }
@@ -120,7 +121,7 @@ func TestModelPickerSupplierNamesAndSeparateCards(t *testing.T) {
 			tt.Key(ui.Cmd, ui.KeyF)
 			tt.Type("5.3")
 			tt.Key(0, ui.KeyEnter)
-			if a.modelID != "gpt-5.3-codex" || a.modelMenu {
+			if a.modelID != "gpt-5.3-codex" || a.modelMenuOpen() {
 				t.Fatal("search selection did not commit and dismiss")
 			}
 		})
@@ -158,8 +159,8 @@ func TestSmallModelMenuKeyboardSelection(t *testing.T) {
 	tt := ui.NewTester(a.View, 900, 600)
 	tt.Key(0, ui.KeyDown)
 	tt.Key(0, ui.KeyEnter)
-	if a.modelID != "gpt-5.3-codex" || a.modelMenu {
-		t.Fatalf("plain menu keyboard selection failed: model=%s open=%v", a.modelID, a.modelMenu)
+	if a.modelID != "gpt-5.3-codex" || a.modelMenuOpen() {
+		t.Fatalf("plain menu keyboard selection failed: model=%s open=%v", a.modelID, a.modelMenuOpen())
 	}
 }
 
@@ -240,7 +241,7 @@ func TestModelSubmenuHeightDoesNotMoveProviders(t *testing.T) {
 				}
 				a = modelSnapshotApp(t, a.state)
 				a.modelID = "provider-0/model-00"
-				a.modelMenu = true
+				a.setModelMenu(true)
 				tt := ui.NewTester(func() {
 					c := ui.Current()
 					c.SetTheme(a.palette.UI())
@@ -285,10 +286,10 @@ func TestModelSubmenuHeightDoesNotMoveProviders(t *testing.T) {
 				tt.Key(0, ui.KeyTab)
 				tt.Key(0, ui.KeyEnd)
 				tt.Key(0, ui.KeyEnter)
-				if a.modelID != "provider-2/model-19" || a.modelMenu {
+				if a.modelID != "provider-2/model-19" || a.modelMenuOpen() {
 					t.Fatal("scrolled submenu keyboard selection failed")
 				}
-				a.modelMenu = true
+				a.setModelMenu(true)
 				a.centralControls().revealModelCursor()
 				tt.Frame()
 				tt.Advance(100 * time.Millisecond)
@@ -299,7 +300,7 @@ func TestModelSubmenuHeightDoesNotMoveProviders(t *testing.T) {
 				}
 				tt.Move(model.X+model.W/2, model.Y+model.H/2)
 				tt.ClickAt(model.X+model.W/2, model.Y+model.H/2)
-				if a.modelID != "provider-2/model-00" || a.modelMenu {
+				if a.modelID != "provider-2/model-00" || a.modelMenuOpen() {
 					t.Fatal("pointer click outside the provider overlay bounds did not select the submenu model")
 				}
 			})
