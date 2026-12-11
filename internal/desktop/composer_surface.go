@@ -81,7 +81,10 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 	c := ui.Current()
 	prompt := a.preparePromptEditor(p)
 	if !p.editing {
-		a.predictionBubbles(p)
+		ui.Dynamic(func() {
+			a.transcriptUpdates().Get()
+			a.predictionBubbles(p)
+		})
 	}
 	hero := func() bool { return p.hero != nil && p.hero() }
 	radius := func() float32 {
@@ -220,7 +223,7 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			services := c.Clipboard()
 			options := richtext.EditorOptions{
-				Label: tr(p.inputLabel), Placeholder: tr("Do anything…"), Font: font.Family,
+				Label: tr(p.inputLabel), Font: font.Family,
 				FontSize: font.Size, LineHeight: 1.625, NoMarkdown: true,
 				Theme: &richtext.Theme{Text: a.palette.Text, Muted: a.palette.Faint},
 			}
@@ -239,9 +242,6 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 					}
 				}
 				return false
-			}
-			if suggestion := a.inlinePrediction(p); suggestion != "" {
-				options.Placeholder = suggestion + "  ⇥"
 			}
 
 			options.OnKey = func(key ui.Key, mods ui.Modifiers) bool {
@@ -303,6 +303,30 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 			})
 			ui.Watch(input.Focused, func(focused, _ bool) { p.input.focused = focused })
 			input.DrawOver(func(_ *ui.Painter, bounds ui.Rect) { p.input.bounds = bounds })
+			defaultPlaceholder := tr("Do anything…")
+			ui.Text(func() string {
+				a.transcriptUpdates().Get()
+				prompt.doc.Version()
+				composing := preedit.Get() != ""
+				suggestion := a.inlinePrediction(p)
+				if prompt.doc.Text().Len() != 0 || composing {
+					return ""
+				}
+				if suggestion != "" {
+					return suggestion + "  ⇥"
+				}
+				return defaultPlaceholder
+			}).Style(shaping, s.TextColor(a.palette.Faint), s.SingleLine(true), s.Dynamic(func() s.Attr {
+				g := metrics.Get()
+				if morph() {
+					box := g.morph
+					return s.Of(s.Position(s.Absolute), s.Left(box.left+g.padding[3]), s.Right(box.right+g.padding[1]), s.Top(g.padding[0]))
+				}
+				if g.expanded {
+					return s.Of(s.Position(s.Absolute), s.Left(g.padding[3]), s.Right(g.padding[1]), s.Top(g.padding[0]))
+				}
+				return s.Of(s.Position(s.Absolute), s.Left(36+g.padding[3]), s.Right(44+g.controls+g.padding[1]), s.Top(g.padding[0]))
+			}))
 			ui.OnCleanup(func() {
 				p.input.focused = false
 				p.input.bounds = ui.Rect{}

@@ -469,6 +469,7 @@ func (a *App) promptKey(p composerSurfaceProps, s *promptEditor, key ui.Key, mod
 				s.raw = promptCanonical(s.doc.Text())
 				*p.draft = s.raw
 			}
+			a.publishTranscriptUpdates()
 			return true
 		}
 	}

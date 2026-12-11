@@ -49,10 +49,14 @@ func TestPromptPredictionKeyboardAndDismissal(t *testing.T) {
 	id := a.sessionID
 	predict := func() {
 		a.predictions = map[string]*promptPrediction{id: {turn: "turn", choices: []string{"查看改动", "运行测试"}}}
+		a.publishTranscriptUpdates()
 	}
 	predict()
 	sends, stops := 0, 0
 	tt := promptTester(t, a, 480, &sends, &stops)
+	if !tt.HasText("查看改动  ⇥") {
+		t.Fatal("inline suggestion is missing")
+	}
 	if err := tt.Click("Draft"); err != nil {
 		t.Fatal(err)
 	}
@@ -61,22 +65,28 @@ func TestPromptPredictionKeyboardAndDismissal(t *testing.T) {
 		t.Fatalf("Tab must fill without submitting: %q, sends=%d", a.draft, sends)
 	}
 	a.draft = ""
+	a.syncPrompt(&a.prompt, a.draft)
 	predict()
 	tt.Frame()
 	tt.Key(0, ui.KeyEscape)
 	if !a.predictions[id].dismissed || a.draft != "" || stops != 0 {
 		t.Fatal("Escape failed to dismiss the suggestion")
 	}
+	if tt.HasText("查看改动  ⇥") {
+		t.Fatal("dismissed suggestion is still visible")
+	}
 	predict()
 	tt.Type("自己的草稿")
 	tt.Frame()
 	a.draft = ""
+	a.syncPrompt(&a.prompt, a.draft)
 	tt.Frame()
 	if !a.predictions[id].dismissed {
 		t.Fatal("suggestion came back after editing")
 	}
 	predict()
 	a.attachments = []contracts.Attachment{{Name: "reference.txt"}}
+	a.refreshStagedComposer()
 	tt.Frame()
 	if !a.predictions[id].dismissed {
 		t.Fatal("attachment did not dismiss prediction")

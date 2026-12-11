@@ -22,6 +22,7 @@ func (a *App) clearPrediction(id string) {
 			current.cancel()
 		}
 		delete(a.predictions, id)
+		a.publishTranscriptUpdates()
 	}
 }
 
@@ -48,6 +49,7 @@ func (a *App) observePromptPrediction(event contracts.Event) {
 			a.predictions = make(map[string]*promptPrediction)
 		}
 		a.predictions[id] = state
+		a.publishTranscriptUpdates()
 		in := contracts.PromptAssistanceRequest{Kind: contracts.PredictNextPrompt, SessionID: id, TurnID: event.RunID}
 		a.backgroundTask(func() func() {
 			defer cancel()
@@ -60,6 +62,7 @@ func (a *App) observePromptPrediction(event contracts.Event) {
 				if err == nil && a.state.Settings.General.PromptPrediction {
 					state.choices = response.Suggestions
 				}
+				a.publishTranscriptUpdates()
 			}
 		})
 	}
@@ -67,8 +70,10 @@ func (a *App) observePromptPrediction(event contracts.Event) {
 
 func (a *composerController) hasStagedContent() bool {
 	if a.side != nil {
+		a.side.stagedUpdates().Get()
 		return len(a.side.Attachments) > 0 || a.side.Importing > 0
 	}
+	a.stagedComposerUpdates().Get()
 	return len(a.attachments) > 0 || len(a.annotations) > 0 || a.attachmentImports[a.attachmentScope()] > 0
 }
 
