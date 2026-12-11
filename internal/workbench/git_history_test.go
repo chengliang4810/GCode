@@ -148,6 +148,7 @@ func TestGitHistoryCompactToolsKeepsSubjectAndMovesMetadataToDetails(t *testing.
 	}
 
 	tt := ui.NewTester(s.historyView, 360, 600)
+	tt.Frame()
 	if !tt.HasText(subject) {
 		t.Fatalf("compact history hid the commit subject: %v", tt.Texts())
 	}
@@ -175,6 +176,7 @@ func TestGitHistoryCompactToolsScrollsToOlderCommits(t *testing.T) {
 			ui.Column().Style(style.Width(360), style.Height(style.Fill)).Children(func() { s.historyView() })
 		})
 	}, 900, 600)
+	tt.Frame()
 	tt.Scroll(ui.Point{X: 800, Y: 320}, 0, 2500)
 	if err := tt.Click(commits[len(commits)-1].Subject); err != nil {
 		t.Fatal(err)
