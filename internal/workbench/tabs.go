@@ -76,7 +76,7 @@ func (s *State) tabStrip(expanded bool) {
 	// shell/tabs.rs supplies one 4px top inset over the transparent titlebar;
 	// its fixed expand button follows the scrolling chips and add-tab button.
 	ui.Row().Key("workspace-tabs:"+s.scopeID).Label(tr("Workspace tabs")).ObserveInput(s.tabTooltip.input).OnScroll(func(ui.ScrollEvent) bool { s.tabTooltip.dismiss(); return false }).Style(style.Width(style.Fill), style.Height(38), style.NoShrink(true), style.Gap(4), style.Padding(4, 4, 0, 8), style.Align(style.Center), style.Overflow(style.Clip)).Children(func() {
-		scroller := ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Gap(4)).Label(tr("Scroll workspace tabs")).TrackScroll(s.tabScroll).Scrollbars(false)
+		scroller := ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Gap(4), style.Align(style.Center)).Label(tr("Scroll workspace tabs")).TrackScroll(s.tabScroll).Scrollbars(false)
 		// TODO(mygo 1.0): c.Vibrancy() returns a ui.Reader[bool] in 1.0: read it with Get in a binding to follow it
 		if design.Glass(p, s.snapshot.Settings.Appearance.Surface, c.Vibrancy().Get()).A == 255 {
 			// TrackScroll commits these plain values during layout. Read them
@@ -95,7 +95,7 @@ func (s *State) tabStrip(expanded bool) {
 			// TODO(mygo 1.0): ui.TabsBase takes a signal in 1.0, not a pointer: keep s.active in a *ui.Signal and pass it
 			parts := ui.TabsBase(s.tabSelection)
 			// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
-			parts.List.Style(style.Gap(4)).Children(func() {
+			parts.List.Style(style.Gap(4), style.Align(style.Center)).Children(func() {
 				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				for i, tab := range s.tabs {
 					title := s.tabTitle(tab)
