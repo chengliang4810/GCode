@@ -119,6 +119,7 @@ func (a *App) newConversation() {
 	a.draft = ""
 	a.attachments = nil
 	a.annotations = nil
+	a.refreshAnnotationChips()
 	a.workspace.ResetAnnotations()
 	a.drafts[""] = ""
 	if a.messageDrafts != nil {
@@ -190,6 +191,7 @@ func (a *App) restoreSessionView(id string) {
 	a.attachments = append([]contracts.Attachment(nil), v.Attachments...)
 	a.prefetchMedia(attachmentMediaRefs(a.attachments))
 	a.annotations = append([]contracts.Annotation(nil), v.Annotations...)
+	a.refreshAnnotationChips()
 	indices := make([]uint32, 0, len(a.annotations))
 	for _, annotation := range a.annotations {
 		indices = append(indices, annotation.Index)
@@ -314,6 +316,7 @@ func (a *App) commandFinished(cmd contracts.Command, err error) {
 				a.saveMessageDraft(req.SessionID, text)
 				a.attachments = append([]contracts.Attachment(nil), req.Attachments...)
 				a.annotations = append([]contracts.Annotation(nil), req.Annotations...)
+				a.refreshAnnotationChips()
 			}
 		} else {
 			if a.sessionStates == nil {

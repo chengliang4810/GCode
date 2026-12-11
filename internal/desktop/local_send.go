@@ -235,6 +235,7 @@ func (a *App) retryLocalSend(id string) {
 			slices.EqualFunc(a.annotations, req.Annotations, func(x, y contracts.Annotation) bool { return x.Link() == y.Link() }) {
 			a.draft, a.attachments = "", nil
 			a.annotations = nil
+			a.refreshAnnotationChips()
 			a.workspace.ResetAnnotations()
 			a.drafts[a.sessionID] = ""
 			a.saveMessageDraft(a.sessionID, "")

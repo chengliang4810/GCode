@@ -10,37 +10,58 @@ import (
 func (a *App) attachAnnotation(annotation contracts.Annotation) {
 	annotation = annotation.Bounded()
 	a.annotations = append(a.annotations, annotation)
+	a.refreshAnnotationChips()
 	a.route = "chat"
 	a.focusComposer = true
 }
+func (a *App) annotationUpdates() *ui.Signal[uint64] {
+	if a.annotationRevision == nil {
+		a.annotationRevision = ui.NewSignal(uint64(0))
+	}
+	return a.annotationRevision
+}
+
+func (a *App) refreshAnnotationChips() {
+	if a.annotationRevision != nil {
+		a.annotationRevision.Update(func(n uint64) uint64 { return n + 1 })
+	}
+}
+
 func (a *App) annotationChips() {
-	hovered := uint32(0)
-	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	for i, annotation := range a.annotations {
-		index, item := i, annotation
-		// TODO(mygo 1.0): .Border(a.palette.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		chip := ui.Row().Style(s.Padding(4, 7), s.Gap(5), s.Radius(7), s.BorderWidth(1), s.BorderColor(a.palette.Border)).Tooltip(item.Title + ", " + item.Element)
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		if chip.Hovered() {
-			hovered = item.Index
+	ui.For(func() []contracts.Annotation {
+		a.annotationUpdates().Get()
+		return a.annotations
+	}, func(item contracts.Annotation) uint32 { return item.Index }, func(item contracts.Annotation) {
+		chip := ui.Row().Style(s.Padding(4, 7), s.Gap(5), s.Radius(7), s.BorderWidth(1), s.BorderColor(a.palette.Border)).
+			Tooltip(item.Title + ", " + item.Element)
+		leave := func() {
+			if a.hoveredAnnotation == item.Index {
+				a.workspace.FocusAnnotation(0)
+				a.hoveredAnnotation = 0
+			}
 		}
+		chip.OnHover(func(in bool) {
+			if in {
+				a.hoveredAnnotation = item.Index
+				a.workspace.FocusAnnotation(item.Index)
+			} else {
+				leave()
+			}
+		})
+		ui.OnCleanup(leave)
 		chip.Children(func() {
 			icon("cursor-square", 13)
 			ui.Text(a.annotationLabel(item.Index)).Style(s.FontSize(design.TextSize(design.TextSmall)))
-			chipDismissButton(tr("Remove ") + a.annotationLabel(item.Index)).OnClick(func() { a.removeAnnotation(index) })
+			chipDismissButton(tr("Remove ") + a.annotationLabel(item.Index)).OnClick(func() {
+				for i, current := range a.annotations {
+					if current.Index == item.Index {
+						a.removeAnnotation(i)
+						return
+					}
+				}
+			})
 		})
-	}
-	// The framework polls for the pointer, so the chip under it is read each
-	// frame: the workspace follows the annotation it names, and drops the
-	// focus when no chip is under the pointer.
-	if hovered != a.hoveredAnnotation {
-		if hovered != 0 {
-			a.workspace.FocusAnnotation(hovered)
-		} else {
-			a.workspace.FocusAnnotation(0)
-		}
-		a.hoveredAnnotation = hovered
-	}
+	})
 }
 
 func (a *App) removeAnnotation(index int) {
@@ -53,4 +74,5 @@ func (a *App) removeAnnotation(index int) {
 		indices = append(indices, annotation.Index)
 	}
 	a.workspace.KeepAnnotations(indices)
+	a.refreshAnnotationChips()
 }

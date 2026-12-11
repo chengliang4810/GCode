@@ -48,6 +48,7 @@ func (a *App) queueRows(sessionID string) {
 				a.draft = q.Text
 				a.attachments = append([]contracts.Attachment(nil), q.Attachments...)
 				a.annotations = append([]contracts.Annotation(nil), q.Annotations...)
+				a.refreshAnnotationChips()
 				if q.ModelID != "" {
 					a.modelID = q.ModelID
 				}

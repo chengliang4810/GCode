@@ -353,14 +353,17 @@ func (a *App) composerView(hero bool) {
 				// disabled, so a blocked Enter explains itself below the pill.
 				sendBlockReason: reason,
 				renderStaged: func() {
-					if len(a.attachments) > 0 || len(a.annotations) > 0 {
+					ui.Show(func() bool {
+						a.annotationUpdates().Get()
+						return len(a.attachments) > 0 || len(a.annotations) > 0
+					}, func() {
 						ui.Row().Style(s.Wrap(true), s.Padding(12, 16, 0, 16), s.Gap(6)).Children(func() {
 							a.annotationChips()
 							for _, attachment := range a.attachments {
 								a.attachmentChip(attachment, true)
 							}
 						})
-					}
+					})
 				},
 				onSend: a.send, onStop: func() { a.dispatch(contracts.Command{Kind: "message.stop", SessionID: a.sessionID}) },
 				onChooseAttach: a.chooseAttachments, onPaste: a.pasteAttachments,
