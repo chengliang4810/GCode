@@ -177,6 +177,7 @@ type App struct {
 	streamText                                              map[string]*transcriptStreamText
 	workspace                                               *workbench.State
 	route, section, sessionID, projectID, deviceID          string
+	shortcutRecorder                                        *ui.Signal[string]
 	settingsSection                                         *ui.Signal[string]
 	routeView                                               *ui.Signal[string]
 	selectedSession                                         *ui.Signal[string]

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 
 	"gcode/internal/contracts"
@@ -411,28 +412,33 @@ func (a *App) settingsRowWithText(key, title, description string, control func()
 	return row
 }
 
-func (a *App) shortcutRecording() bool {
-	for key, active := range a.expanded {
-		if active && strings.HasPrefix(key, "shortcut:") {
-			return true
-		}
+func (a *App) shortcutRecorderSelection() *ui.Signal[string] {
+	if a.shortcutRecorder == nil {
+		a.shortcutRecorder = ui.NewSignal("")
 	}
-	return false
+	return a.shortcutRecorder
+}
+
+func (a *App) shortcutRecording() bool {
+	return a.shortcutRecorderSelection().Peek() != ""
 }
 
 func (a *App) clearShortcutRecording() {
-	for key := range a.expanded {
-		if strings.HasPrefix(key, "shortcut:") {
-			delete(a.expanded, key)
-		}
-	}
+	a.shortcutRecorderSelection().Set("")
 }
 
 func (a *App) registerSettingsShortcuts() {
-	if a.shortcutRecording() {
-		return
-	}
-	for _, binding := range a.state.Settings.Shortcuts {
+	bindings := ui.NewMemoFunc(func() []contracts.Shortcut {
+		a.transcriptUpdates().Get()
+		return slices.Clone(a.state.Settings.Shortcuts)
+	}, slices.Equal)
+	ui.Show(func() bool { return a.shortcutRecorderSelection().Get() == "" }, func() {
+		ui.Dynamic(func() { a.drawSettingsShortcuts(bindings.Get()) })
+	})
+}
+
+func (a *App) drawSettingsShortcuts(bindings []contracts.Shortcut) {
+	for _, binding := range bindings {
 		mods, key, ok := parseSettingsShortcut(binding.Keys)
 		if !ok {
 			continue
@@ -1081,72 +1087,93 @@ func (a *App) shortcutSettings() {
 		}
 		s := shortcut
 		a.settingsCard(func() {
-			a.settingsRow(s.Label, "", func() { a.recordShortcut(s.ID, s.Label, &s.Keys) })
+			a.settingsRow(s.Label, "", func() { a.recordShortcut(s.ID, s.Label) })
 		})
 	}
 }
 
-func (a *App) recordShortcut(id, label string, binding *string) {
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if a.expanded["shortcut:"+id] {
-		// TODO(mygo 1.0): .Background(a.palette.Raised) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Box().Key("shortcut-recorder-"+id).Style(style.Width(178), style.MinHeight(30), style.Padding(7, 10), style.Radius(8), style.Background(a.palette.Raised)).Focusable().AutoFocus().Label(tr("Record shortcut for ") + tr(label)).OnKey(func(event ui.KeyEvent) bool {
-			if event.Repeat {
-				return false
-			}
-			if event.Key == ui.KeyEscape {
-				a.expanded["shortcut:"+id] = false
-				return true
-			}
-			if event.Key == ui.KeyBackspace && event.Mods == 0 {
-				*binding = ""
-				a.expanded["shortcut:"+id] = false
+func (a *App) shortcutBinding(id string) *string {
+	if id == "captureAppshot" {
+		return &a.state.Settings.Appshots.Shortcut
+	}
+	for i := range a.state.Settings.Shortcuts {
+		if a.state.Settings.Shortcuts[i].ID == id {
+			return &a.state.Settings.Shortcuts[i].Keys
+		}
+	}
+	return nil
+}
+
+func (a *App) recordShortcut(id, label string) {
+	selection := a.shortcutRecorderSelection()
+	ui.DynamicOn(func() bool { return selection.Get() == id }, func(recording bool) {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+		if recording {
+			// TODO(mygo 1.0): .Background(a.palette.Raised) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Box().Key("shortcut-recorder-"+id).Style(style.Width(178), style.MinHeight(30), style.Padding(7, 10), style.Radius(8), style.Background(a.palette.Raised)).Focusable().AutoFocus().Label(tr("Record shortcut for ") + tr(label)).OnKey(func(event ui.KeyEvent) bool {
+				if event.Repeat {
+					return false
+				}
+				if event.Key == ui.KeyEscape {
+					a.clearShortcutRecording()
+					return true
+				}
+				if event.Key == ui.KeyBackspace && event.Mods == 0 {
+					if binding := a.shortcutBinding(id); binding != nil {
+						*binding = ""
+					}
+					a.clearShortcutRecording()
+					a.saveSettings()
+					return true
+				}
+				keys := recordedShortcut(event)
+				if keys == "" {
+					return true
+				}
+				mods, key, _ := parseSettingsShortcut(keys)
+				for _, other := range a.state.Settings.Shortcuts {
+					otherMods, otherKey, valid := parseSettingsShortcut(other.Keys)
+					if other.ID != id && valid && otherMods == mods && otherKey == key {
+						a.notification(toastWarning, "That shortcut is already in use.")
+						return true
+					}
+				}
+				if id != "captureAppshot" {
+					otherMods, otherKey, valid := parseSettingsShortcut(a.state.Settings.Appshots.Shortcut)
+					if a.state.Capabilities.Appshots && valid && otherMods == mods && otherKey == key {
+						a.notification(toastWarning, "That shortcut is already in use.")
+						return true
+					}
+				}
+				if binding := a.shortcutBinding(id); binding != nil {
+					*binding = keys
+				}
+				a.clearShortcutRecording()
 				a.saveSettings()
 				return true
-			}
-			keys := recordedShortcut(event)
-			if keys == "" {
-				return true
-			}
-			mods, key, _ := parseSettingsShortcut(keys)
-			for _, other := range a.state.Settings.Shortcuts {
-				otherMods, otherKey, valid := parseSettingsShortcut(other.Keys)
-				if other.ID != id && valid && otherMods == mods && otherKey == key {
-					a.notification(toastWarning, "That shortcut is already in use.")
-					return true
-				}
-			}
-			if id != "captureAppshot" {
-				otherMods, otherKey, valid := parseSettingsShortcut(a.state.Settings.Appshots.Shortcut)
-				if a.state.Capabilities.Appshots && valid && otherMods == mods && otherKey == key {
-					a.notification(toastWarning, "That shortcut is already in use.")
-					return true
-				}
-			}
-			*binding = keys
-			a.expanded["shortcut:"+id] = false
-			a.saveSettings()
-			return true
-		}).Children(func() {
-			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(tr("Press a shortcut…")).Style(style.TextColor(a.palette.Muted), style.FontSize(design.TextSize(design.TextBase)))
-		})
-		textButton(tr("Cancel")).OnClick(func() { a.expanded["shortcut:"+id] = false })
-		return
-	}
-	text := strings.ReplaceAll(*binding, "Mod", map[bool]string{true: "⌘", false: "Ctrl"}[runtime.GOOS == "darwin"])
-	if text == "" {
-		text = "Add shortcut"
-	}
-	textButton(tr(text)).Label(tr("Edit shortcut for ") + tr(label)).OnClick(func() {
-		for key := range a.expanded {
-			if strings.HasPrefix(key, "shortcut:") {
-				a.expanded[key] = false
-			}
+			}).Children(func() {
+				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("Press a shortcut…")).Style(style.TextColor(a.palette.Muted), style.FontSize(design.TextSize(design.TextBase)))
+			})
+			textButton(tr("Cancel")).OnClick(func() { a.clearShortcutRecording() })
+			return
 		}
-		a.expanded["shortcut:"+id] = true
+		text := func() string {
+			a.transcriptUpdates().Get()
+			if binding := a.shortcutBinding(id); binding != nil && *binding != "" {
+				modifier := "Ctrl"
+				if runtime.GOOS == "darwin" {
+					modifier = "⌘"
+				}
+				return strings.ReplaceAll(*binding, "Mod", modifier)
+			}
+			return a.t("Add shortcut")
+		}
+		designsystem.Button(tr("Edit shortcut for ")+tr(label), designsystem.ButtonPlain).
+			OnClick(func() { selection.Set(id) }).Children(func() { ui.Text(text).Style(style.SingleLine(true)) })
 	})
 }
+
 func (a *App) fileSettings() {
 	f := &a.state.Settings.Files
 	a.settingsCard(func() {
@@ -1211,7 +1238,7 @@ func (a *App) appshotSettings() {
 		}
 		a.settingsRow("Global shortcut", description, func() {
 			a.appshotCapabilityBadge(capabilities.GlobalShortcut)
-			a.recordShortcut("captureAppshot", "Global shortcut", &s.Shortcut)
+			a.recordShortcut("captureAppshot", "Global shortcut")
 		})
 		line()
 		description = "Use the open session, or the new-session composer when no session is open."
