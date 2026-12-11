@@ -21,11 +21,11 @@ func icon(name string, size float32) {
 		glyph := ui.Icon(svg).Style(style.Width(size), style.Height(size))
 		if name == "claude-mark" {
 			// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-			glyph.TextColor(style.Hex("#D97757"))
+			glyph.Style(style.TextColor(style.Hex("#D97757")))
 		}
 		if name == "muse-mark" {
 			// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-			glyph.TextColor(style.Hex("#0081FB"))
+			glyph.Style(style.TextColor(style.Hex("#0081FB")))
 		}
 	}
 }
@@ -67,10 +67,10 @@ func menuChoice(label string, selected bool, action func()) {
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if selected {
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		b.Background(style.Palette.SurfacePressed)
-	} else if b.Hovered() {
+		b.Style(style.Background(style.Palette.SurfacePressed))
+	} else {
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		b.Background(style.Palette.SurfaceHover)
+		b.Style(style.Hover(style.Background(style.Palette.SurfaceHover)))
 	}
 	b.Children(func() { ui.Text(label).Style(style.SingleLine(true)) })
 	b.OnClick(action)

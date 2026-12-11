@@ -37,7 +37,6 @@ func (a *App) globalResourceLoadSwitch(global contracts.GlobalResourceState, lab
 }
 
 func (a *App) globalResourceSettings(query string, global contracts.GlobalResourceState, labels globalResourceLabels) int {
-	c := ui.Current()
 	matches := func(item contracts.GlobalResource) bool {
 		return matchesResource(query, item.Name, item.Description, item.Path)
 	}
@@ -49,7 +48,7 @@ func (a *App) globalResourceSettings(query string, global contracts.GlobalResour
 	if !isAgent {
 		ui.Text(tr(labels.heading)).Key(labels.groupKey + "-heading").Style(s.FontWeight(500)).Role(ui.RoleHeading)
 		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		designsystem.ResourceListRow(c.Key(labels.groupKey+"-toggle"), a.palette.Border).Children(func() {
+		designsystem.ResourceListRow(a.palette.Border).Key(labels.groupKey + "-toggle").Children(func() {
 			ui.Text(tr(labels.load)).Style(s.Grow(1), s.MinWidth(0))
 			a.globalResourceLoadSwitch(global, labels)
 		})
@@ -64,7 +63,7 @@ func (a *App) globalResourceSettings(query string, global contracts.GlobalResour
 		if isAgent {
 			fileAgent = a.globalFileSubagent(item.Path)
 		}
-		designsystem.ResourceListRow(c.Key(labels.itemKey+"-"+item.ID), a.palette.Border).Children(func() {
+		designsystem.ResourceListRow(a.palette.Border).Key(labels.itemKey + "-" + item.ID).Children(func() {
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
 				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if isAgent {

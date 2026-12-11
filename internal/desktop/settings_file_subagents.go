@@ -33,7 +33,6 @@ func (a *App) requestFileSubagents() {
 }
 
 func (a *App) fileSubagentSettings(query string) int {
-	c := ui.Current()
 	state := &a.fileSubagentsUI
 	var visible []contracts.SubagentProfile
 	for _, profile := range a.state.UserResources.FileAgents {
@@ -46,7 +45,7 @@ func (a *App) fileSubagentSettings(query string) int {
 	}
 	for _, profile := range visible {
 		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		designsystem.ResourceListRow(c.Key("file-subagent:"+profile.ID), a.palette.Border).Children(func() {
+		designsystem.ResourceListRow(a.palette.Border).Key("file-subagent:" + profile.ID).Children(func() {
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
 				controlResourceNameWithTag(profile.Name, tr("Custom"))
 				a.fileSubagentModelSummary(profile)

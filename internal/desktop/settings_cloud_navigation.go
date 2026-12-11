@@ -88,7 +88,7 @@ func (a *App) runCloudSettingsCommand(kind string) {
 	if a.win == nil {
 		snapshot, err := cloudSettingsRequest(ctx, service, command, sessionScope...)
 		// TODO(mygo 1.0): finish reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-		finish(err)
+		finish(snapshot, err)
 		return
 	}
 	win := a.win
@@ -100,7 +100,7 @@ func (a *App) runCloudSettingsCommand(kind string) {
 		}
 		win.Update(func() {
 			// TODO(mygo 1.0): finish reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-			finish(err)
+			finish(snapshot, err)
 		})
 	}()
 }

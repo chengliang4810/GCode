@@ -147,7 +147,6 @@ func (a *App) settingsImportCommandFinished(command contracts.Command, err error
 }
 
 func (a *App) settingsImportDialog() {
-	c := ui.Current()
 	s := &a.settingsImport
 	title := "Import command"
 	if s.kind == "mcp" {
@@ -156,8 +155,7 @@ func (a *App) settingsImportDialog() {
 	a.settingsDialog("settings-resource-import", title, &s.open, 680, func() {
 		ui.Column().Key("settings-import-fields").Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
 			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			designsystem.TextArea(c.Key("settings-import-json"), &s.json).
-				FillWidth().Height(320).Label(tr("Configuration JSON")).
+			designsystem.TextArea(&s.json).Element.Key("settings-import-json").Style(style.Width(style.Fill), style.Height(320)).Label(tr("Configuration JSON")).
 				Disabled(s.pendingID != "")
 			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if s.errorText != "" {

@@ -154,8 +154,7 @@ func (a *App) appUsageHeatmap(days []appusage.Day) {
 				}
 				for _, marker := range markers {
 					x := min(bounds.X+bounds.W*float32(marker.week)/52, bounds.X+bounds.W-28)
-					p.Text(x, bounds.Y, marker.text,
-						design.TextSize(design.TextSmall), a.palette.Muted)
+					p.Text(ui.ShapeText(marker.text, s.FontSize(design.TextSize(design.TextSmall)), 0), x, bounds.Y, a.palette.Muted)
 				}
 			})
 		})
@@ -231,7 +230,7 @@ func (a *App) appUsageTrend(days []appusage.Day, models []appusage.Model) {
 				for i := range 4 {
 					y := plot.Y + plot.H*float32(i)/3
 					p.Line(plot.X, y, plot.X+plot.W, y, 1, border.Alpha(.5))
-					p.Text(bounds.X, y-6, compactUsage(peak*int64(3-i)/3), fontSize, muted)
+					p.Text(ui.ShapeText(compactUsage(peak*int64(3-i)/3), s.FontSize(fontSize), 0), bounds.X, y-6, muted)
 				}
 				for modelIndex := range chartModels {
 					points := make([][2]float32, len(days))
@@ -246,7 +245,7 @@ func (a *App) appUsageTrend(days []appusage.Day, models []appusage.Model) {
 						continue
 					}
 					x := plot.X + plot.W*float32(i)/float32(len(days)-1)
-					p.Text(x-15, plot.Y+plot.H+10, days[i].Date.Format("01/02"), fontSize, muted)
+					p.Text(ui.ShapeText(days[i].Date.Format("01/02"), s.FontSize(fontSize), 0), x-15, plot.Y+plot.H+10, muted)
 				}
 			}).Children(func() {
 			// Transparent hit targets lie over the plotted days, so hover

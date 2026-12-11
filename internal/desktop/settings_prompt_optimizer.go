@@ -37,7 +37,6 @@ func (a *App) showOptimizerSettings() {
 }
 
 func (a *App) optimizerSettingsDialog() {
-	c := ui.Current()
 	p := &a.optimizerPrefs
 	if !p.open {
 		return
@@ -67,14 +66,14 @@ func (a *App) optimizerSettingsDialog() {
 		if !d.ChoosePreset {
 			ui.Text(tr("Rewrite guidance"))
 			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			designsystem.TextArea(c.Key("rewrite-guidance"), &d.Guidance).FillWidth().Height(84).Label(tr("Rewrite guidance"))
+			designsystem.TextArea(&d.Guidance).Element.Key("rewrite-guidance").Style(style.Width(style.Fill), style.Height(84)).Label(tr("Rewrite guidance"))
 			return
 		}
 		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for i := range d.Presets {
 			ui.Column().Key("direction-"+strconv.Itoa(i)).Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
 				resourceText("direction-name", "Direction name", &d.Presets[i].Name)
-				designsystem.TextArea(c.Key("direction-guidance"), &d.Presets[i].Guidance).FillWidth().Height(72).Label(tr("Rewrite guidance"))
+				designsystem.TextArea(&d.Presets[i].Guidance).Element.Key("direction-guidance").Style(style.Width(style.Fill), style.Height(72)).Label(tr("Rewrite guidance"))
 				// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
 				textButton(tr("Remove")).Style(style.AlignSelf(style.End)).OnClick(func() { d.Presets = slices.Delete(d.Presets, i, i+1) })
 			})

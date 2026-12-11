@@ -151,7 +151,7 @@ func (a *App) menuPanelView() {
 
 	background := style.Palette.Background
 	// TODO(mygo 1.0): c.Vibrancy() returns a ui.Reader[bool] in 1.0: read it with Get in a binding to follow it
-	if c.Vibrancy() {
+	if c.Vibrancy().Get() {
 		background = design.Glass(a.palette, "frosted", true)
 	}
 	c.Root().Style(style.Background(style.Transparent))

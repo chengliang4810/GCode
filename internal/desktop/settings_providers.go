@@ -98,7 +98,7 @@ func (a *App) providerRow(p contracts.Provider, d contracts.ProviderDetails) {
 	cloud := a.integrationTarget() == "cloud-1"
 	expanded := d.Enabled && a.integrationUI.ExpandedProvider == p.ID
 	ui.Row().Key("provider-"+p.ID).Style(s.Width(s.Fill), s.Padding(10, 16), s.Gap(12), s.Align(s.Center)).Children(func() {
-		trigger := designsystem.RowButton().Label(p.Name + tr(" preferences")).Grow(1).MinWidth(0).Disabled(!d.Enabled).OnClick(func() {
+		trigger := designsystem.RowButton().Label(p.Name+tr(" preferences")).Style(s.Grow(1), s.MinWidth(0)).Disabled(!d.Enabled).OnClick(func() {
 			if expanded {
 				a.integrationUI.ExpandedProvider = ""
 			} else {
@@ -318,7 +318,7 @@ func (a *App) providerAccounts(p contracts.Provider, d contracts.ProviderDetails
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.integrationUI.APIProvider == p.ID {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.Padding(8, 0)).Children(func() {
-				designsystem.TextInput(&a.integrationUI.APIKey).Password().Label(tr("API key")).Placeholder(tr("Paste an API key")).AutoFocus()
+				designsystem.TextInput(&a.integrationUI.APIKey).Password(true).Placeholder(tr("Paste an API key")).Element.Label(tr("API key")).AutoFocus()
 				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(tr("Stored encrypted in your account for Cloud. It becomes the account used by your Cloud sessions.")).Style(s.TextColor(a.palette.Muted))
 				ui.Row().Style(s.Justify(s.End), s.Gap(8)).Children(func() {
