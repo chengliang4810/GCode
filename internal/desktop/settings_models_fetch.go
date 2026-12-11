@@ -230,7 +230,8 @@ func (a *App) modelFetchDialog() {
 				return a.selectedFetchedModelCount()
 			}
 			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(func() string { return fmt.Sprintf(tr("%d selected"), selected()) }).Style(style.Grow(1), style.TextColor(a.palette.Muted))
+			selectedFormat := tr("%d selected")
+			ui.Text(func() string { return fmt.Sprintf(selectedFormat, selected()) }).Style(style.Grow(1), style.TextColor(a.palette.Muted))
 			ui.Show(func() bool { state.fetchRevision.Get(); return state.fetchError != "" }, func() {
 				secondaryButton(tr("Retry")).OnClick(func() { a.fetchProviderModels(state.inlineID) })
 			})
