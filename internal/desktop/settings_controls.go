@@ -177,7 +177,6 @@ func controlTodoScroll(scroll *ui.ScrollState, maxHeight float32) ui.Element {
 }
 
 func controlTodoGlyph(status string, live, animate bool, colors [3]mygostyle.Color) {
-	c := ui.Current()
 	// TODO(mygo 1.0): .Width(design.AttachedPanels().GlyphSize) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Box().Style(mygostyle.Width(design.AttachedPanels().GlyphSize), mygostyle.Height(design.TextSize(design.TextBase)*1.5), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center)).Children(func() {
 		switch {
@@ -187,38 +186,33 @@ func controlTodoGlyph(status string, live, animate bool, colors [3]mygostyle.Col
 			icon("clock-circle", 12)
 		case status == "in_progress" && live:
 			cell := design.AttachedPanels().MiniCellSize
-			phase := float32(c.Now().UnixNano()%int64(750*time.Millisecond)) / float32(750*time.Millisecond)
-			// TODO(mygo 1.0): .Gap(cell / 2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Column().Style(mygostyle.Gap(cell / 2)).Children(func() {
-				ring := [3][2]int{{0, 1}, {5, 2}, {4, 3}}
-				for row := range 3 {
-					// TODO(mygo 1.0): .Gap(cell / 2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Row().Style(mygostyle.Gap(cell / 2)).Children(func() {
+			gap := cell / 2
+			ui.Box().Style(mygostyle.Width(2*cell+gap), mygostyle.Height(3*cell+2*gap)).
+				Draw(func(p *ui.Painter, bounds ui.Rect) {
+					ring := [3][2]int{{0, 1}, {5, 2}, {4, 3}}
+					const period = 750 * time.Millisecond
+					phase := float32(p.Now().UnixNano()%int64(period)) / float32(period)
+					for row := range 3 {
 						for col := range 2 {
 							opacity := float32(.6)
 							if animate {
-								t := effortFract(phase + float32(ring[row][col])/6)
+								step := effortFract(phase + float32(ring[row][col])/6)
 								switch {
-								case t < .45:
-									opacity = 1 - .9*t/.45
-								case t < .92:
+								case step < .45:
+									opacity = 1 - .9*step/.45
+								case step < .92:
 									opacity = .1
 								default:
-									opacity = .1 + .9*(t-.92)/.08
+									opacity = .1 + .9*(step-.92)/.08
 								}
 							}
-							// TODO(mygo 1.0): .Size(cell) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							// TODO(mygo 1.0): .Radius(cell / 2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							// TODO(mygo 1.0): .Background(colors[row]) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							ui.Box().Style(mygostyle.Width(cell), mygostyle.Height(cell), mygostyle.Radius(cell/2), mygostyle.Background(colors[row]), mygostyle.Opacity(opacity))
+							p.Fill(ui.Rect{X: bounds.X + float32(col)*(cell+gap), Y: bounds.Y + float32(row)*(cell+gap), W: cell, H: cell}, colors[row].Alpha(opacity), cell/2)
 						}
-					})
-				}
-			})
-			if animate {
-				// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-				c.After(time.Second / 30)
-			}
+					}
+					if animate {
+						p.RepaintAfter(time.Second / 30)
+					}
+				})
 		default:
 			// TODO(mygo 1.0): .Border(mygostyle.Palette.TextMuted.Alpha(.7)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ring := ui.Box().Style(mygostyle.Width(10), mygostyle.Height(10), mygostyle.Radius(5), mygostyle.BorderWidth(1), mygostyle.BorderColor(mygostyle.Palette.TextMuted.Alpha(.7)), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center))
