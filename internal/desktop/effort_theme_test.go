@@ -60,6 +60,7 @@ func TestAppearanceReasoningThemeChineseNarrowPage(t *testing.T) {
 	app.state.Settings.General.Language = "zh-CN"
 	app.OpenRoute("settings/Appearance")
 	tt := ui.NewTester(app.View, 700, 1000)
+	tt.SetLocale(app.state.Settings.General.Language)
 	if !tt.HasText("思考强度主题") {
 		t.Fatalf("Chinese appearance page lost the reasoning theme row: %v", tt.Texts())
 	}

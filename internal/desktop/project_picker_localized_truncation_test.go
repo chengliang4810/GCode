@@ -21,6 +21,7 @@ func TestProjectPickerTruncationChineseNarrowWindow(t *testing.T) {
 			a.openNewProject()
 			a.projectBrowse("/host")
 			tt := ui.NewTester(a.View, 560, 880)
+			tt.SetLocale(a.state.Settings.General.Language)
 			for _, text := range []string{"部分列表", "文件夹列表不完整", "输入完整路径可直接浏览。"} {
 				if !tt.HasText(text) {
 					t.Fatalf("missing localized truncation hint: %s", text)
