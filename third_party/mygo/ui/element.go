@@ -250,8 +250,6 @@ type textStyle struct {
 	tabSize float32
 	// shadow is the shadow the glyphs cast (TextShadow).
 	shadow TextShadow
-	// placeGlyph is an optional plain-text-run paint hook; nil is native.
-	placeGlyph glyphPlacementPaint
 }
 
 const (
@@ -276,10 +274,9 @@ const (
 	setStroke
 	setTabSize
 	setShadow
-	setGlyphPlacement
 
 	// setAll has every bit of textStyle.set.
-	setAll = setGlyphPlacement<<1 - 1
+	setAll = setShadow<<1 - 1
 )
 
 // layoutStyle is what lays an element out, of what the view sets on it:

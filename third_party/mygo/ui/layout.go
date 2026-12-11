@@ -281,9 +281,6 @@ func (e *node) resolvedText() textStyle {
 		if take&setLang != 0 {
 			out.lang = t.lang
 		}
-		if take&setGlyphPlacement != 0 {
-			out.placeGlyph = t.placeGlyph
-		}
 		if take&setStrike != 0 {
 			out.strike = t.strike
 		}

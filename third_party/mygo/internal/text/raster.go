@@ -64,12 +64,12 @@ var linear = func() (t [256]float32) {
 }()
 
 type glyphKey struct {
-	font  *Font
-	id    uint32
-	scale uint32 // pixels per DIP, in 1/256
-	subX  uint8  // the position within a pixel, of placement.n
-	shade Shade
-	mode  uint8
+	font     *Font
+	id       uint32
+	scale    uint32 // pixels per DIP, in 1/256
+	subX     uint8  // the position within a pixel, of placement.n
+	shade    Shade
+	subpixel bool
 	// stroke is the width of a stroke of the glyph's outline in 1/16
 	// pixels (StrokeGlyph), 0 for the glyph itself; shadow is 1 + the
 	// standard deviation of the blur of its shadow in 1/16 pixels
@@ -77,15 +77,6 @@ type glyphKey struct {
 	stroke uint16
 	shadow uint16
 }
-
-// Raster modes normalize the cache identity; they do not prescribe the
-// bitmap flags returned by the text engine. Public placement policy values
-// are distinct: quarter policy1 normalizes to quarterSubpixel2.
-const (
-	nativeNonSubpixel uint8 = iota
-	nativeSubpixel
-	quarterSubpixel
-)
 
 // placement is how the system's text stack places glyphs of a font at a
 // scale horizontally: at n positions within a pixel, the nearest to their
@@ -96,9 +87,9 @@ type placement struct {
 }
 
 type placeKey struct {
-	font  *Font
-	scale uint32
-	mode  uint8
+	font     *Font
+	scale    uint32
+	subpixel bool
 }
 
 // GlyphImage is a rasterized glyph in an atlas.
@@ -312,20 +303,7 @@ func (s *System) glyph(f *Font, id uint32, scale, x float32, shade Shade, opaque
 	shade = f.shadeFor(shade)
 	subpixel := opaque && s.subpixel
 	q, n, carry := s.place(f, scale, subpixel, x)
-	return s.glyphAt(f, id, scale, shade, subpixel, q, n, carry, GlyphPlacementNative, stroke, shadow, derive)
-}
-
-// glyphAt is called with the System lock held. Policy belongs to the raster
-// key, not the font/shape keys: those outputs remain identical.
-func (s *System) glyphAt(f *Font, id uint32, scale float32, shade Shade, subpixel bool, q, n int, carry float32, policy uint8, stroke, shadow uint16, derive func(s *System, f *Font, id uint32, scale, dx float32, shade Shade, amount float32) GlyphImage) GlyphImage {
-	mode := nativeNonSubpixel
-	if subpixel {
-		mode = nativeSubpixel
-		if policy == GlyphPlacementWindowsClearTypeQuarter {
-			mode = quarterSubpixel
-		}
-	}
-	key := glyphKey{font: f, id: id, scale: uint32(scale*256 + 0.5), subX: uint8(q), shade: shade, mode: mode, stroke: stroke, shadow: shadow}
+	key := glyphKey{font: f, id: id, scale: uint32(scale*256 + 0.5), subX: uint8(q), shade: shade, subpixel: subpixel, stroke: stroke, shadow: shadow}
 	e, ok := s.glyphs[key]
 	if !ok {
 		if _, out := s.outGlyphs[key]; out {
@@ -339,7 +317,7 @@ func (s *System) glyphAt(f *Font, id uint32, scale float32, shade Shade, subpixe
 		case shadow > 0:
 			g = derive(s, f, id, scale, float32(q)/float32(n), key.shade, float32(shadow-1)/16)
 		default:
-			g = s.rasterize(f, id, scale, float32(q)/float32(n), key.shade, key.mode != nativeNonSubpixel)
+			g = s.rasterize(f, id, scale, float32(q)/float32(n), key.shade, key.subpixel)
 		}
 		e = &atlasEntry{g, s.frame}
 		if s.failed == failed { // not left out of a full atlas
@@ -374,11 +352,7 @@ func (s *System) Origin(f *Font, scale, x float32, opaque bool) float32 {
 // is at x: at position q of the n within a pixel, carry pixels right of
 // the pixel x is in.
 func (s *System) place(f *Font, scale float32, subpixel bool, x float32) (q, n int, carry float32) {
-	mode := nativeNonSubpixel
-	if subpixel {
-		mode = nativeSubpixel
-	}
-	pk := placeKey{font: f, scale: uint32(scale*256 + 0.5), mode: mode}
+	pk := placeKey{f, uint32(scale*256 + 0.5), subpixel}
 	pl, ok := s.places[pk]
 	if !ok {
 		pl.n, pl.round = s.engine().positions(f, scale, subpixel)

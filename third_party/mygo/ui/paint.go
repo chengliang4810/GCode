@@ -476,11 +476,7 @@ func (p *Painter) element(e *node) {
 				p.pushClip(Rect{ox, -far, cw, 2 * far}, [4]float32{})
 			}
 			if spans := e.paintSpans(&sp); !e.contentSet || !p.contentText(e, ox, oy, ts, spans) {
-				if ts.placeGlyph != nil && !e.contentSet {
-					ts.placeGlyph(p, Rect{X: ox, Y: oy})
-				} else {
-					p.textLayout(e.tl, ox, oy, ts.color, ts, spans)
-				}
+				p.textLayout(e.tl, ox, oy, ts.color, ts, spans)
 				if e.objectFn != nil {
 					paintObjects(p, e.tl, ox, oy, e.objectFn)
 				}

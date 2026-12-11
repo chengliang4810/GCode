@@ -745,7 +745,6 @@ index 910dd8bccc6dc0d554d7df038a5d45cae2fca13d..6b68e155553be05d9b8fddea328ad306
 +	}
 +}
 diff --git a/ui/element.go b/ui/element.go
-index 409a8a1cd4d15de00e990556f52a6d68c84d97b5..4759502a4a24297886c29d501d3d1d9e261910f9 100644
 --- a/ui/element.go
 +++ b/ui/element.go
 @@ -213,8 +213,8 @@ type shadow struct {
@@ -758,28 +757,7 @@ index 409a8a1cd4d15de00e990556f52a6d68c84d97b5..4759502a4a24297886c29d501d3d1d9e
  	italic bool
  	color  Color
  	// lineHeight is a multiple of the font size, or DIPs when fixedLine.
-@@ -250,6 +250,8 @@ type textStyle struct {
- 	tabSize float32
- 	// shadow is the shadow the glyphs cast (TextShadow).
- 	shadow TextShadow
-+	// placeGlyph is an optional plain-text-run paint hook; nil is native.
-+	placeGlyph glyphPlacementPaint
- }
- 
- const (
-@@ -274,9 +276,10 @@ const (
- 	setStroke
- 	setTabSize
- 	setShadow
-+	setGlyphPlacement
- 
- 	// setAll has every bit of textStyle.set.
--	setAll = setShadow<<1 - 1
-+	setAll = setGlyphPlacement<<1 - 1
- )
- 
- // layoutStyle is what lays an element out, of what the view sets on it:
-@@ -317,6 +320,11 @@ type layoutStyle struct {
+@@ -317,6 +317,11 @@ type layoutStyle struct {
  	grow, shrink           float32
  	basis                  length
  	aspect                 float32
@@ -791,7 +769,7 @@ index 409a8a1cd4d15de00e990556f52a6d68c84d97b5..4759502a4a24297886c29d501d3d1d9e
  
  	// What no walk of a container's children reads comes last, in an order
  	// that leaves no padding in it: what is eight bytes wide first, where it
-@@ -620,6 +628,8 @@ type node struct {
+@@ -620,6 +625,8 @@ type node struct {
  	orient Orientation
  	// tip marks an element with a tooltip (TooltipBase).
  	tip bool
@@ -800,7 +778,7 @@ index 409a8a1cd4d15de00e990556f52a6d68c84d97b5..4759502a4a24297886c29d501d3d1d9e
  	// highlighted is set on the option of a select the pointer or the
  	// arrows are on, and keepOpen on an item of a menu that leaves the
  	// menu open as it is chosen (KeepOpen). focusHighlights marks an
-@@ -802,7 +812,7 @@ type node struct {
+@@ -802,7 +809,7 @@ type node struct {
  	// whichever child it is on, rather than in one more line of most of
  	// them. A reference is sixteen bytes where a pointer was, so what grew
  	// here is padded out to the next line.
@@ -809,7 +787,7 @@ index 409a8a1cd4d15de00e990556f52a6d68c84d97b5..4759502a4a24297886c29d501d3d1d9e
  }
  
  // measure is the height of an element at a width (naturalHeight).
-@@ -1448,6 +1458,7 @@ func (a Anchor) downFlipped() Anchor {
+@@ -1448,6 +1455,7 @@ func (a Anchor) downFlipped() Anchor {
  // Right, Bottom and Left then move it from there; the element keeps its
  // own size.
  func (e *node) Attach(at, self Anchor) *node {
@@ -817,7 +795,7 @@ index 409a8a1cd4d15de00e990556f52a6d68c84d97b5..4759502a4a24297886c29d501d3d1d9e
  	e.markAbsolute()
  	e.attach = attachment(1 + min(at, AnchorBottomEnd)*15 + min(self, AnchorBottomEnd))
  	return e
-@@ -1467,11 +1478,12 @@ func (e *node) Attach(at, self Anchor) *node {
+@@ -1467,11 +1475,12 @@ func (e *node) Attach(at, self Anchor) *node {
  // The element is target's popover: its elements follow target as Tab
  // moves, and a press on target is not outside it (PressedOutside). Build
  // target before it, in the same frame. AttachedAnchors tells the side it
@@ -831,7 +809,7 @@ index 409a8a1cd4d15de00e990556f52a6d68c84d97b5..4759502a4a24297886c29d501d3d1d9e
  	e.markAbsolute()
  	e.attach = attachment(1 + min(at, AnchorBottomEnd)*15 + min(self, AnchorBottomEnd))
  	e.popover = refTo(target)
-@@ -1533,6 +1545,18 @@ func (e *node) AttachedOrigin() *node {
+@@ -1533,6 +1542,18 @@ func (e *node) AttachedOrigin() *node {
  	return e
  }
  
@@ -879,790 +857,6 @@ index a6dc29142c2943ca1da878297d2ab84da0767cfc..a19929b5aa4c91e01936efb47a3aaa2d
  func TestValueHandleExpiresBeforeStorageReuse(t *testing.T) {
  	var old Element
  	first := true
-diff --git a/ui/glyph_placement.go b/ui/glyph_placement.go
-new file mode 100644
-index 0000000000000000000000000000000000000000..0d40202a25d88049c5f20a62db4efcd335b8eb00
---- /dev/null
-+++ b/ui/glyph_placement.go
-@@ -0,0 +1,36 @@
-+package ui
-+
-+// GlyphPlacement selects a paint-only horizontal glyph-placement policy.
-+// It changes neither font selection, shaping, advances, nor layout geometry.
-+type GlyphPlacement uint8
-+
-+const (
-+	// GlyphPlacementNative retains the platform's normal glyph placement.
-+	GlyphPlacementNative GlyphPlacement = iota
-+	// GlyphPlacementWindowsClearTypeQuarter requests float32 quarter-device-
-+	// pixel placement with half ties toward zero on Windows ClearType text.
-+	// Negative coordinates retain signed-fraction/truncation extraction.
-+	// Transparent/grayscale/aliased text and color-capable font faces keep
-+	// native placement, as do all other platforms.
-+	GlyphPlacementWindowsClearTypeQuarter
-+)
-+
-+// An alias reuses the existing Draw/DrawOver function identity.
-+// The Rect carries the current text origin in X/Y; W/H are unused.
-+type glyphPlacementPaint = func(*Painter, Rect)
-+
-+// WithGlyphPlacement sets an inheritable paint-only policy for plain Text
-+// leaves. Only the current kindText layout, without spans, inline children,
-+// an inline parent or ContentTransition, uses the requested placement. Rich
-+// text, font-only spans, inputs and Painter's custom text keep native painting.
-+// Backgrounds, selection and decorations retain their normal paint order.
-+// Native (the default), including unknown values, restores native placement.
-+// This unpublished opt-in is narrower than the earlier per-glyph experiment.
-+// This checked function adds no method to Element or private node.
-+func WithGlyphPlacement(e Element, policy GlyphPlacement) Element {
-+	if n := e.node(); n != nil {
-+		n.ts.placeGlyph = glyphPlacementFor(policy)
-+		n.ts.set |= setGlyphPlacement
-+	}
-+	return e
-+}
-diff --git a/ui/glyph_placement_default_control_test.go b/ui/glyph_placement_default_control_test.go
-new file mode 100644
-index 0000000000000000000000000000000000000000..cfbd35f6ebde6fd7ab461ea2dc09fac0b478e387
---- /dev/null
-+++ b/ui/glyph_placement_default_control_test.go
-@@ -0,0 +1,56 @@
-+package ui
-+
-+import (
-+	"crypto/sha256"
-+	"encoding/hex"
-+	"encoding/json"
-+	"fmt"
-+	"os"
-+	"path/filepath"
-+	"testing"
-+	"unsafe"
-+)
-+
-+// This byte-identical test is run on the sealed C4 default path and candidate.
-+// It emits CPU/Tester control evidence only, never a visual-parity reference.
-+func TestNativeDefaultPaintControl(t *testing.T) {
-+	target := os.Getenv("QUARTER_DEFAULT_CONTROL_OUT")
-+	if target == "" {
-+		t.Skip("explicit fresh output directory is required")
-+	}
-+	if err := os.Mkdir(target, 0755); err != nil {
-+		t.Fatal(err)
-+	}
-+	records := []map[string]any{}
-+	for _, dark := range []bool{false, true} {
-+		for _, scale := range []float32{1, 1.25, 2} {
-+			var run *node
-+			tt := coreNewTester(func(c *context) {
-+				coreBox(c).Fill().Background(RGB(39, 39, 42)).Children(func() {
-+					run = coreText(c, "AV To fi Tab02.txt 中文 e\u0301 🎉").Label("default").Font("Microsoft YaHei UI").FontSize(10.5).
-+						FontWeight(400).FontFeatures("kern=0").Absolute().Left(20.2).Top(10)
-+				})
-+			}, 400, 90)
-+			tt.SetDark(dark)
-+			tt.SetScale(scale)
-+			tt.Frame()
-+			image := tt.Image()
-+			data := image.Pix
-+			hash := sha256.Sum256(data)
-+			name := fmt.Sprintf("default-dark%v-scale%v.rgba", dark, scale)
-+			if err := os.WriteFile(filepath.Join(target, name), data, 0644); err != nil {
-+				t.Fatal(err)
-+			}
-+			bounds, _ := tt.Find("default")
-+			records = append(records, map[string]any{"dark": dark, "scale": scale, "file": name, "sha256": hex.EncodeToString(hash[:]), "width": image.Rect.Dx(), "height": image.Rect.Dy(), "bytes": len(data), "bounds": bounds, "textParams": run.textParams(0)})
-+		}
-+	}
-+	result := map[string]any{"nodeBytes": unsafe.Sizeof(node{}), "textStyleBytes": unsafe.Sizeof(textStyle{}), "records": records, "meaning": "default implementation consistency; not reference UI or visual parity"}
-+	data, err := json.MarshalIndent(result, "", "  ")
-+	if err != nil {
-+		t.Fatal(err)
-+	}
-+	if err := os.WriteFile(filepath.Join(target, "result.json"), data, 0644); err != nil {
-+		t.Fatal(err)
-+	}
-+}
-diff --git a/ui/glyph_placement_layout_probe_test.go b/ui/glyph_placement_layout_probe_test.go
-new file mode 100644
-index 0000000000000000000000000000000000000000..2adc6297942b20ef40397b90b7c8a4afb5f4034d
---- /dev/null
-+++ b/ui/glyph_placement_layout_probe_test.go
-@@ -0,0 +1,48 @@
-+package ui
-+
-+import (
-+	"encoding/json"
-+	"os"
-+	"reflect"
-+	"runtime"
-+	"testing"
-+	"unsafe"
-+)
-+
-+// TestGlyphPlacementTextStyleOffsets is an explicit measurement entry point.
-+// Preparation does not run it. Offsets are actual compiler results when run.
-+func TestGlyphPlacementTextStyleOffsets(t *testing.T) {
-+	fields := []map[string]any{}
-+	ty := reflect.TypeFor[textStyle]()
-+	for i := range ty.NumField() {
-+		field := ty.Field(i)
-+		fields = append(fields, map[string]any{"name": field.Name, "type": field.Type.String(), "offset": field.Offset, "size": field.Type.Size(), "align": field.Type.Align()})
-+	}
-+	result := map[string]any{
-+		"GOOS": runtime.GOOS, "GOARCH": runtime.GOARCH,
-+		"textStyleBytes": unsafe.Sizeof(textStyle{}), "textStyleAlign": unsafe.Alignof(textStyle{}),
-+		"nodeBytes": unsafe.Sizeof(node{}), "nodeAlign": unsafe.Alignof(node{}), "nodeTextStyleOffset": unsafe.Offsetof(node{}.ts),
-+		"weightOffset": unsafe.Offsetof(textStyle{}.weight), "sizeOffset": unsafe.Offsetof(textStyle{}.size),
-+		"colorBytes": unsafe.Sizeof(Color{}), "colorAlign": unsafe.Alignof(Color{}),
-+		"alignBytes": unsafe.Sizeof(Align(0)), "boolBytes": unsafe.Sizeof(false), "intBytes": unsafe.Sizeof(int(0)),
-+		"funcBytes": unsafe.Sizeof(glyphPlacementPaint(nil)), "fields": fields,
-+	}
-+	data, err := json.MarshalIndent(result, "", "  ")
-+	if err != nil {
-+		t.Fatal(err)
-+	}
-+	t.Log(string(data))
-+	if path := os.Getenv("QUARTER_LAYOUT_PROBE_OUT"); path != "" {
-+		file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
-+		if err != nil {
-+			t.Fatal(err)
-+		}
-+		if _, err := file.Write(data); err != nil {
-+			file.Close()
-+			t.Fatal(err)
-+		}
-+		if err := file.Close(); err != nil {
-+			t.Fatal(err)
-+		}
-+	}
-+}
-diff --git a/ui/glyph_placement_other.go b/ui/glyph_placement_other.go
-new file mode 100644
-index 0000000000000000000000000000000000000000..4aa5775b69f3fd0c984cf5abdd2dc9d317f8a936
---- /dev/null
-+++ b/ui/glyph_placement_other.go
-@@ -0,0 +1,5 @@
-+//go:build !windows || (!amd64 && !arm64)
-+
-+package ui
-+
-+func glyphPlacementFor(GlyphPlacement) glyphPlacementPaint { return nil }
-diff --git a/ui/glyph_placement_run_candidate_test.go b/ui/glyph_placement_run_candidate_test.go
-new file mode 100644
-index 0000000000000000000000000000000000000000..ccbd9886881f19bf52722952e1df00f107a7c9a3
---- /dev/null
-+++ b/ui/glyph_placement_run_candidate_test.go
-@@ -0,0 +1,110 @@
-+//go:build windows && (amd64 || arm64)
-+
-+package ui
-+
-+import (
-+	"bytes"
-+	"fmt"
-+	"reflect"
-+	"testing"
-+	"time"
-+)
-+
-+func TestQuarterRunGhostUsesCurrentGhostInsteadOfLiveReplacement(t *testing.T) {
-+	type observed struct {
-+		text  string
-+		color Color
-+		ghost bool
-+		ids   []uint32
-+	}
-+	first := true
-+	var seen []observed
-+	oldColor, newColor := RGB(220, 50, 60), RGB(45, 195, 120)
-+	tt, now := clockTester(func(c *context) {
-+		coreBox(c).Fill().Background(RGB(39, 39, 42)).Children(func() {
-+			value, key, ink := "OLD AV To", "old", oldColor
-+			if !first {
-+				value, key, ink = "NEW WWW", "replacement", newColor
-+			}
-+			e := coreText(c, value).Key(key).Absolute().Left(20.2).Top(10).Font("Microsoft YaHei UI").FontSize(10.5).
-+				FontWeight(400).FontFeatures("kern=0").TextColor(ink).Transition(ElementTransition{Exit: &Motion{Opacity: 0}, Ease: Linear, Duration: 200 * time.Millisecond})
-+			WithGlyphPlacement(wrapElement(e), GlyphPlacementWindowsClearTypeQuarter)
-+			base := e.ts.placeGlyph
-+			e.ts.placeGlyph = func(p *Painter, origin Rect) {
-+				current := p.inline
-+				record := observed{text: current.text, color: current.resolvedText().color, ghost: current.leaving != 0}
-+				for _, line := range current.tl.Lines {
-+					for _, glyph := range line.Glyphs {
-+						record.ids = append(record.ids, glyph.ID)
-+					}
-+				}
-+				seen = append(seen, record)
-+				base(p, origin)
-+			}
-+		})
-+	}, 280, 70)
-+	defer tt.rt.close()
-+	if len(seen) == 0 {
-+		t.Fatal("initial source text was not actually painted")
-+	}
-+	oldIDs := append([]uint32(nil), seen[len(seen)-1].ids...)
-+	first = false
-+	tt.Frame()
-+	*now = now.Add(50 * time.Millisecond)
-+	seen = nil
-+	tt.Frame()
-+	foundOld, foundNew := false, false
-+	for _, record := range seen {
-+		if record.ghost && record.text == "OLD AV To" && record.color == oldColor && reflect.DeepEqual(record.ids, oldIDs) {
-+			foundOld = true
-+		}
-+		if !record.ghost && record.text == "NEW WWW" && record.color == newColor && !reflect.DeepEqual(record.ids, oldIDs) {
-+			foundNew = true
-+		}
-+	}
-+	if !foundOld || !foundNew {
-+		t.Fatalf("paint callbacks did not independently read current ghost/live content: %+v", seen)
-+	}
-+	colors := map[uint32]bool{}
-+	for _, glyph := range tt.h.last.Glyphs {
-+		if glyph.Color.A != 0 {
-+			colors[uint32(glyph.Color.R)<<16|uint32(glyph.Color.G)<<8|uint32(glyph.Color.B)] = true
-+		}
-+	}
-+	if !colors[uint32(oldColor.R)<<16|uint32(oldColor.G)<<8|uint32(oldColor.B)] || !colors[uint32(newColor.R)<<16|uint32(newColor.G)<<8|uint32(newColor.B)] {
-+		t.Fatal("actual scene did not retain both fading ghost and live replacement colors")
-+	}
-+}
-+
-+func TestQuarterRunTransformClipOpacityUsesExactNativeFallback(t *testing.T) {
-+	for _, scale := range []float32{1, 1.25, 2} {
-+		t.Run(fmt.Sprint(scale), func(t *testing.T) {
-+			quarter := false
-+			tt := coreNewTester(func(c *context) {
-+				coreBox(c).Fill().Background(RGB(39, 39, 42)).Children(func() {
-+					parent := coreBox(c).Absolute().Left(35).Top(20).Size(130, 35).Clip().Rotate(9).Opacity(.6)
-+					if quarter {
-+						WithGlyphPlacement(wrapElement(parent), GlyphPlacementWindowsClearTypeQuarter)
-+					}
-+					parent.Children(func() {
-+						coreText(c, "AV To Tab02.txt clipped ending").Font("Microsoft YaHei UI").FontSize(10.5).TextColor(RGB(230, 230, 232)).
-+							TextBackground(RGB(30, 45, 60)).Underline().Strikethrough().DecorationColor(RGB(210, 80, 30)).Width(240)
-+					})
-+				})
-+			}, 280, 120)
-+			defer tt.rt.close()
-+			tt.SetScale(scale)
-+			tt.Frame()
-+			if len(tt.h.last.Glyphs) == 0 || clips(tt) == 0 {
-+				t.Fatal("no actual clipped text control")
-+			}
-+			native := bytes.Clone(tt.Image().Pix)
-+			before := quarterRunNonGlyphOps(tt)
-+			quarter = true
-+			tt.Frame()
-+			if !bytes.Equal(native, tt.Image().Pix) || !reflect.DeepEqual(before, quarterRunNonGlyphOps(tt)) {
-+				t.Fatal("opt-in changed native grayscale/transform/clip/opacity/decor fallback")
-+			}
-+		})
-+	}
-+}
-diff --git a/ui/glyph_placement_run_test.go b/ui/glyph_placement_run_test.go
-new file mode 100644
-index 0000000000000000000000000000000000000000..9e3b43b6511c66cb28b53f30e7c087010a17984d
---- /dev/null
-+++ b/ui/glyph_placement_run_test.go
-@@ -0,0 +1,245 @@
-+package ui
-+
-+import (
-+	"bytes"
-+	"fmt"
-+	"reflect"
-+	"testing"
-+	"time"
-+
-+	"github.com/egoist/mygo/internal/scene"
-+)
-+
-+func TestQuarterRunCallbackReusesExistingDrawType(t *testing.T) {
-+	actual := reflect.TypeFor[glyphPlacementPaint]()
-+	want := reflect.TypeFor[func(*Painter, Rect)]()
-+	if actual != want || actual.Name() != "" {
-+		t.Fatalf("callback retained a distinct named/type identity: got %v (%q), want %v", actual, actual.Name(), want)
-+	}
-+}
-+
-+func TestQuarterRunDispatchesOncePerActualTextRun(t *testing.T) {
-+	if !glyphPlacementTestSupported() {
-+		t.Skip("Windows64 candidate")
-+	}
-+	for _, scale := range []float32{1, 1.25, 2} {
-+		t.Run(fmt.Sprint(scale), func(t *testing.T) {
-+			calls := 0
-+			tt := coreNewTester(func(c *context) {
-+				coreBox(c).Fill().Background(RGB(39, 39, 42)).Children(func() {
-+					e := coreText(c, "AV To Tab02.txt").Font("Microsoft YaHei UI").FontSize(10.5).
-+						FontWeight(400).FontFeatures("kern=0").FixedLineHeight(17).Absolute().Left(20.2).Top(10)
-+					WithGlyphPlacement(wrapElement(e), GlyphPlacementWindowsClearTypeQuarter)
-+					base := reflect.ValueOf(e.ts.placeGlyph)
-+					// This instrumentation also compiles against the previous7arg
-+					// callback, so the old per-glyph dispatch is a real before failure.
-+					e.ts.placeGlyph = reflect.MakeFunc(base.Type(), func(args []reflect.Value) []reflect.Value {
-+						calls++
-+						return base.Call(args)
-+					}).Interface().(glyphPlacementPaint)
-+				})
-+			}, 260, 60)
-+			defer tt.rt.close()
-+			tt.SetScale(scale)
-+			calls = 0
-+			tt.Frame()
-+			if calls != 1 {
-+				t.Fatalf("actual run invoked callback%d times; want1 per text run", calls)
-+			}
-+		})
-+	}
-+}
-+
-+func TestQuarterRunUnsupportedTextPathsPaintNative(t *testing.T) {
-+	if !glyphPlacementTestSupported() {
-+		t.Skip("Windows64 candidate")
-+	}
-+	for _, scale := range []float32{1, 1.25, 2} {
-+		for _, light := range []bool{false, true} {
-+			for _, path := range []string{"font-only-spans", "color-spans", "inline", "content", "input", "painter-text", "painter-rich"} {
-+				t.Run(fmt.Sprintf("scale%v/light%v/%s", scale, light, path), func(t *testing.T) {
-+					quarter := false
-+					bg, ink := RGB(39, 39, 42), RGB(225, 225, 227)
-+					if light {
-+						bg, ink = RGB(244, 244, 245), RGB(35, 35, 38)
-+					}
-+					draft := "AV To Tab02.txt"
-+					var probe *node
-+					tt := coreNewTester(func(c *context) {
-+						root := coreBox(c).Fill().Background(bg).Font("Microsoft YaHei UI").FontSize(10.5).
-+							FontWeight(400).FontFeatures("kern=0").FixedLineHeight(17).TextColor(ink)
-+						if quarter {
-+							WithGlyphPlacement(wrapElement(root), GlyphPlacementWindowsClearTypeQuarter)
-+						}
-+						root.Children(func() {
-+							makeContext(c).Key("target")
-+							var e *node
-+							switch path {
-+							case "font-only-spans":
-+								e = coreRichText(c, Span{Text: draft, Font: "Microsoft YaHei UI"})
-+							case "color-spans":
-+								e = coreRichText(c, Span{Text: "AV To", Color: RGB(220, 80, 35), Underline: true}, Span{Text: " Tab02.txt", Weight: 500})
-+							case "inline":
-+								e = coreText(c, "").Children(func() { coreText(c, "AV To "); coreText(c, "Tab02.txt").FontWeight(500) })
-+							case "content":
-+								e = coreText(c, draft).ContentTransition(ContentTransition{})
-+							case "input":
-+								e = coreTextInputBase(c, &draft)
-+							case "painter-text":
-+								e = coreBox(c).Draw(func(p *Painter, r Rect) { p.Text(r.X, r.Y, draft, 10.5, ink) })
-+							case "painter-rich":
-+								e = coreBox(c).Draw(func(p *Painter, r Rect) {
-+									p.RichText(r.X, r.Y, 220, Span{Text: draft, Size: 10.5, Color: ink, Underline: true})
-+								})
-+							}
-+							probe = e.Absolute().Left(20.2).Top(10).Size(220, 40)
-+						})
-+					}, 280, 80)
-+					defer tt.rt.close()
-+					tt.SetScale(scale)
-+					tt.Frame()
-+					if path == "font-only-spans" {
-+						var sp spanPaint
-+						if probe.spans == nil || probe.paintSpans(&sp) != nil {
-+							t.Fatal("control must have font-only spans with nil spanPaint")
-+						}
-+					}
-+					native := bytes.Clone(tt.Image().Pix)
-+					quarter = true
-+					tt.Frame()
-+					if !bytes.Equal(native, tt.Image().Pix) {
-+						t.Fatal("narrowed unsupported path did not retain exact native frame")
-+					}
-+				})
-+			}
-+		}
-+	}
-+}
-+
-+func quarterRunNonGlyphOps(tt *Tester) []scene.Op {
-+	var ops []scene.Op
-+	for _, op := range tt.h.last.Ops {
-+		if op.Kind != scene.OpGlyphs {
-+			ops = append(ops, op)
-+		}
-+	}
-+	return ops
-+}
-+
-+func TestQuarterRunPreservesActualSelectionBackgroundAndDecorations(t *testing.T) {
-+	if !glyphPlacementTestSupported() {
-+		t.Skip("Windows64 candidate")
-+	}
-+	for _, scale := range []float32{1, 1.25, 2} {
-+		for _, light := range []bool{false, true} {
-+			t.Run(fmt.Sprintf("scale%v/light%v", scale, light), func(t *testing.T) {
-+				quarter := false
-+				var current *node
-+				bg, ink := RGB(39, 39, 42), RGB(230, 230, 232)
-+				if light {
-+					bg, ink = RGB(244, 244, 245), RGB(25, 25, 28)
-+				}
-+				textBG, selected, decoration := RGB(29, 45, 68), RGB(70, 105, 180), RGB(210, 85, 45)
-+				tt := coreNewTester(func(c *context) {
-+					coreBox(c).Fill().Background(bg).Children(func() {
-+						current = coreText(c, "AV To Tab02.txt").Key("selectable").Font("Microsoft YaHei UI").FontSize(10.5).
-+							FontWeight(400).FontFeatures("kern=0").FixedLineHeight(17).TextColor(ink).TextBackground(textBG).
-+							SelectionColor(selected).Underline().Strikethrough().DecorationColor(decoration).DecorationThickness(1.25).
-+							Absolute().Left(20.2).Top(12).Selectable()
-+						if quarter {
-+							WithGlyphPlacement(wrapElement(current), GlyphPlacementWindowsClearTypeQuarter)
-+						}
-+					})
-+				}, 280, 70)
-+				defer tt.rt.close()
-+				tt.SetScale(scale)
-+				tt.Frame()
-+				point := func(index int) (float32, float32) {
-+					ed := current.st.editor
-+					x, y, h := ed.layout.Caret(index)
-+					return current.LocalToWindow(ed.originX+x, ed.originY+y+h/2)
-+				}
-+				tt.Press(point(3))
-+				tt.Move(point(9))
-+				tt.Release(point(9))
-+				tt.Frame()
-+				a, b := current.st.editor.selection()
-+				if a == b || !tt.rt.textSelectionVisible(current.st) {
-+					t.Fatal("control has no actual visible text selection")
-+				}
-+				before := quarterRunNonGlyphOps(tt)
-+				counts := [3]int{}
-+				for _, op := range before {
-+					for i, want := range []Color{textBG, selected, decoration} {
-+						if op.Kind == scene.OpFill && op.Color == want.scene() {
-+							counts[i]++
-+						}
-+					}
-+				}
-+				if counts[0] != 1 || counts[1] == 0 || counts[2] < 2 {
-+					t.Fatalf("background/selection/deco control missing or duplicated: %v", counts)
-+				}
-+				quarter = true
-+				tt.Frame()
-+				if after := quarterRunNonGlyphOps(tt); !reflect.DeepEqual(before, after) {
-+					t.Fatal("optional foreground changed/doubled/reordered actual background, selection, decorations or clips")
-+				}
-+				if x, y := current.st.editor.selection(); x != a || y != b {
-+					t.Fatal("painting changed actual selection")
-+				}
-+			})
-+		}
-+	}
-+}
-+
-+func TestQuarterRunContentTransitionKeepsOldColorAndLayout(t *testing.T) {
-+	if !glyphPlacementTestSupported() {
-+		t.Skip("Windows64 candidate")
-+	}
-+	for _, numeric := range []bool{false, true} {
-+		for _, scale := range []float32{1, 1.25, 2} {
-+			t.Run(fmt.Sprintf("numeric%v/scale%v", numeric, scale), func(t *testing.T) {
-+				quarter := false
-+				value := "120"
-+				ink := RGB(225, 50, 60)
-+				tt, now := clockTester(func(c *context) {
-+					coreBox(c).Fill().Background(RGB(39, 39, 42)).Children(func() {
-+						e := coreText(c, value).Key("changing").Absolute().Left(20.2).Top(10).Font("Microsoft YaHei UI").FontSize(10.5).
-+							TextColor(ink).ContentTransition(ContentTransition{Numeric: numeric, Animation: &Animation{Duration: time.Second, Ease: Linear}})
-+						if quarter {
-+							WithGlyphPlacement(wrapElement(e), GlyphPlacementWindowsClearTypeQuarter)
-+						}
-+					})
-+				}, 280, 70)
-+				defer tt.rt.close()
-+				tt.SetScale(scale)
-+				tt.Frame()
-+				value = "130"
-+				tt.Frame()
-+				*now = now.Add(450 * time.Millisecond)
-+				// contentStep captures oldColor when the text changes. Change
-+				// the current color later so old/current colors really differ.
-+				ink = RGB(40, 200, 120)
-+				tt.Frame()
-+				native := bytes.Clone(tt.Image().Pix)
-+				before := quarterRunNonGlyphOps(tt)
-+				colors := map[scene.Color]bool{}
-+				for _, glyph := range tt.h.last.Glyphs {
-+					if glyph.Color.A != 0 {
-+						c := glyph.Color
-+						c.A = 255
-+						colors[c] = true
-+					}
-+				}
-+				if !colors[RGB(225, 50, 60).scene()] || !colors[RGB(40, 200, 120).scene()] {
-+					t.Fatal("transition control did not retain both old/current colors")
-+				}
-+				quarter = true
-+				tt.Frame()
-+				if !bytes.Equal(native, tt.Image().Pix) || !reflect.DeepEqual(before, quarterRunNonGlyphOps(tt)) {
-+					t.Fatal("opt-in replaced transition's old color/layout or numeric bands")
-+				}
-+			})
-+		}
-+	}
-+}
-diff --git a/ui/glyph_placement_test.go b/ui/glyph_placement_test.go
-new file mode 100644
-index 0000000000000000000000000000000000000000..16750b7ea777aab969666e5a3518908fae626f4b
---- /dev/null
-+++ b/ui/glyph_placement_test.go
-@@ -0,0 +1,125 @@
-+package ui
-+
-+import (
-+	"bytes"
-+	"fmt"
-+	"reflect"
-+	"runtime"
-+	"testing"
-+	"unsafe"
-+
-+	"github.com/egoist/mygo/internal/text"
-+)
-+
-+func glyphPlacementTestSupported() bool {
-+	return runtime.GOOS == "windows" && (runtime.GOARCH == "amd64" || runtime.GOARCH == "arm64")
-+}
-+
-+func TestGlyphPlacementRepaintLayoutAndRestoration(t *testing.T) {
-+	if !glyphPlacementTestSupported() {
-+		t.Skip("Windows ClearType candidate")
-+	}
-+	for _, scale := range []float32{1, 1.25, 2} {
-+		t.Run(fmt.Sprint(scale), func(t *testing.T) {
-+			policy := GlyphPlacementNative
-+			apply := true
-+			var current *node
-+			tt := coreNewTester(func(c *context) {
-+				coreBox(c).Fill().Background(RGB(39, 39, 42)).Children(func() {
-+					current = coreText(c, "AV To Tab02.txt 中文 e\u0301").Key("run").Label("run").Font("Microsoft YaHei UI").FontSize(10.5).
-+						FontWeight(400).FontFeatures("kern=0").FixedLineHeight(17).Absolute().Left(20.2).Top(10)
-+					if apply {
-+						WithGlyphPlacement(wrapElement(current), policy)
-+					}
-+					coreText(c, "unrelated").Label("sibling").Absolute().Left(20).Top(45)
-+				})
-+			}, 400, 90)
-+			tt.SetScale(scale)
-+			tt.Frame()
-+			bounds, _ := tt.Find("run")
-+			params, layout := current.textParams(0), current.tl
-+			glyphs := append([]text.Glyph(nil), layout.Lines[0].Glyphs...)
-+			native := bytes.Clone(tt.Image().Pix)
-+			policy = GlyphPlacementWindowsClearTypeQuarter
-+			tt.Frame()
-+			quarter := bytes.Clone(tt.Image().Pix)
-+			if current.resolvedText().placeGlyph == nil {
-+				t.Fatal("public opt-in was not wired into actual text paint")
-+			}
-+			if current.textParams(0) != params || current.tl != layout || !reflect.DeepEqual(glyphs, current.tl.Lines[0].Glyphs) {
-+				t.Fatal("paint-only policy changed text params, retained layout or glyph shapes/advances")
-+			}
-+			if after, _ := tt.Find("run"); after != bounds {
-+				t.Fatalf("paint policy moved layout: before=%v after=%v", bounds, after)
-+			}
-+			if bytes.Equal(native, quarter) {
-+				t.Fatal("test did not observe changed actual glyph placement/coverage")
-+			}
-+			policy = GlyphPlacementNative
-+			tt.Frame()
-+			if !bytes.Equal(native, tt.Image().Pix) || current.resolvedText().placeGlyph != nil {
-+				t.Fatal("explicit Native did not restore exact original frame")
-+			}
-+			policy = GlyphPlacementWindowsClearTypeQuarter
-+			tt.Frame()
-+			apply = false
-+			tt.Frame()
-+			if !bytes.Equal(native, tt.Image().Pix) || current.resolvedText().placeGlyph != nil {
-+				t.Fatal("rebuilt keyed node retained an omitted policy")
-+			}
-+		})
-+	}
-+}
-+
-+func TestGlyphPlacementInheritanceAndPerWindowIsolation(t *testing.T) {
-+	var inherited, overridden, unknown, sibling *node
-+	build := func(c *context) {
-+		root := coreColumn(c)
-+		WithGlyphPlacement(wrapElement(root), GlyphPlacementWindowsClearTypeQuarter)
-+		root.Children(func() {
-+			inherited = coreText(c, "inherited")
-+			overridden = coreText(c, "native")
-+			WithGlyphPlacement(wrapElement(overridden), GlyphPlacementNative)
-+			unknown = coreText(c, "unknown")
-+			WithGlyphPlacement(wrapElement(unknown), GlyphPlacement(255))
-+		})
-+		sibling = coreText(c, "outside")
-+	}
-+	a := coreNewTester(build, 200, 100)
-+	a.Frame()
-+	if glyphPlacementTestSupported() && inherited.resolvedText().placeGlyph == nil {
-+		t.Fatal("descendant did not inherit the opt-in")
-+	}
-+	if overridden.resolvedText().placeGlyph != nil || unknown.resolvedText().placeGlyph != nil || sibling.resolvedText().placeGlyph != nil {
-+		t.Fatal("native override or unrelated branch inherited the opt-in")
-+	}
-+	var other *node
-+	b := coreNewTester(func(c *context) { other = coreText(c, "independent window") }, 200, 100)
-+	b.Frame()
-+	if other.resolvedText().placeGlyph != nil {
-+		t.Fatal("policy leaked across windows")
-+	}
-+	a.Frame()
-+	if glyphPlacementTestSupported() && inherited.resolvedText().placeGlyph == nil {
-+		t.Fatal("other window reset the original opt-in")
-+	}
-+}
-+
-+func TestGlyphPlacementCheckedLifetimeAndZero(t *testing.T) {
-+	if got := WithGlyphPlacement(Element{}, GlyphPlacementWindowsClearTypeQuarter); got.Valid() {
-+		t.Fatal("absent element became valid")
-+	}
-+	var expired Element
-+	tt := coreNewTester(func(c *context) { expired = wrapElement(coreText(c, "lifetime")) }, 100, 50)
-+	tt.Frame()
-+	defer func() {
-+		if recover() == nil {
-+			t.Fatal("expired checked Element did not diagnose use")
-+		}
-+	}()
-+	WithGlyphPlacement(expired, GlyphPlacementWindowsClearTypeQuarter)
-+}
-+
-+func TestGlyphPlacementBuildStateSizes(t *testing.T) {
-+	t.Logf("node=%d textStyle=%d optionalFunctionWord=%d", unsafe.Sizeof(node{}), unsafe.Sizeof(textStyle{}), unsafe.Sizeof(glyphPlacementPaint(nil)))
-+}
-diff --git a/ui/glyph_placement_windows.go b/ui/glyph_placement_windows.go
-new file mode 100644
-index 0000000000000000000000000000000000000000..666f59b8a1dd9fff7f51db86898de125efc03230
---- /dev/null
-+++ b/ui/glyph_placement_windows.go
-@@ -0,0 +1,111 @@
-+//go:build windows && (amd64 || arm64)
-+
-+package ui
-+
-+import (
-+	"math"
-+
-+	"github.com/egoist/mygo/internal/scene"
-+	"github.com/egoist/mygo/internal/text"
-+)
-+
-+func glyphPlacementFor(policy GlyphPlacement) glyphPlacementPaint {
-+	if policy == GlyphPlacementWindowsClearTypeQuarter {
-+		return paintQuarterText
-+	}
-+	return nil
-+}
-+
-+// paintQuarterText runs only from the current kindText paint branch. Ghosts
-+// pass their own current node as p.inline; no live-node closure is retained.
-+func paintQuarterText(p *Painter, origin Rect) {
-+	e := p.inline
-+	if e == nil {
-+		return
-+	}
-+	l := e.tl
-+	ts := e.resolvedText()
-+	var spans spanPaint
-+	sp := e.paintSpans(&spans)
-+	if l == nil || e.kind != kindText || e.spans != nil || e.first != nil || e.isInline() || e.contentSet || sp != nil {
-+		// textLayout never dispatches this hook: unsupported paths paint once,
-+		// with their original span colors/decorations and immediately return.
-+		p.textLayout(l, origin.X, origin.Y, ts.color, ts, sp)
-+		return
-+	}
-+	x, y, color := origin.X, origin.Y, ts.color
-+	p.textBackgrounds(l, x, y, ts, sp)
-+	// Content transitions also paint the old layout; only the current text
-+	// carries its selection, in the same position, clip and opacity as its glyphs.
-+	if e := p.inline; e != nil && e.tl == l {
-+		if ed := e.st.editor; ed != nil && e.flags&flagSelectable != 0 && p.rt.textSelectionVisible(e.st) {
-+			if a, b := ed.selection(); a != b {
-+				for _, r := range l.Selection(a, b) {
-+					p.Fill(Rect{x + r.X, y + r.Y, r.W, r.H}, ts.selectionColor(e.c.theme), 0)
-+				}
-+			}
-+		}
-+	}
-+	sys := p.rt.text
-+	s := p.scale
-+	deco := decoration{underline: ts.underline, wavy: ts.wavy, dotted: ts.dotted, strike: ts.strike, color: ts.decoColor, thick: ts.decoThick}
-+	shade := text.ShadeOf(color.R, color.G, color.B)
-+	start := int32(len(p.s.Glyphs))
-+	// Inline transforms do not change while the text paints; look for them once.
-+	moves := p.inlineTransforms()
-+	clips := !p.transform.Set && !moves
-+	var run *glyphRun
-+	if sys.JoinsGlyphs() && !moves {
-+		// The engine's, whose buffers each text reuses.
-+		run = &p.rt.glyphRun
-+		run.ids, run.pens, run.glyphs = run.ids[:0], run.pens[:0], run.glyphs[:0]
-+	}
-+	for li := range l.Lines {
-+		line := &l.Lines[li]
-+		if clips && (y+line.Y > p.clip.Y+p.clip.H || y+line.Y+line.Height < p.clip.Y) {
-+			continue
-+		}
-+		baseline := sys.Baseline((y + line.Baseline) * s)
-+		for _, g := range line.Glyphs {
-+			pen := (x + g.X) * s
-+			if g.Object || clips && (pen > (p.clip.X+p.clip.W)*s || pen+(g.Advance+g.Size)*s < p.clip.X*s) {
-+				continue
-+			}
-+			ix := float32(math.Floor(float64(pen)))
-+			glyphColor, glyphShade := color, shade
-+			if sp != nil {
-+				if glyphColor = sp.color(sp.at(g.Cluster), color); glyphColor != color {
-+					glyphShade = text.ShadeOf(glyphColor.R, glyphColor.G, glyphColor.B)
-+				}
-+			}
-+			gi := text.RasterGlyph(sys, g.Font, g.ID, s, pen, glyphShade, p.opaque && !moves, text.GlyphPlacementWindowsClearTypeQuarter)
-+			if !gi.OK {
-+				continue
-+			}
-+			glyphColor = glyphColor.Alpha(p.opacity)
-+			sg := scene.Glyph{
-+				X: ix + gi.Left, Y: baseline + gi.Top, W: float32(gi.W), H: float32(gi.H),
-+				U: gi.X, V: gi.Y, UW: gi.W, VH: gi.H,
-+				Transform: p.inlineTransform(g.Cluster).Pixels(s),
-+				Color:     glyphColor.scene(), Wide: p.glyphWide(glyphColor), Colored: gi.Colored, Subpixel: gi.Subpixel, Thin: gi.Thin,
-+			}
-+			if run != nil {
-+				run.add(p, g, gi, pen, sg, glyphShade, baseline)
-+				continue
-+			}
-+			p.s.Glyphs = append(p.s.Glyphs, sg)
-+		}
-+		if run != nil {
-+			run.flush(p)
-+		}
-+		if sp != nil {
-+			sp.lines(p, l, li, x, y, color, deco)
-+		}
-+		if deco.underline || deco.strike {
-+			p.decorations(l, li, 0, len(line.Glyphs), x, y, deco, color)
-+		}
-+	}
-+	if end := int32(len(p.s.Glyphs)); end > start {
-+		p.add(scene.Op{Kind: scene.OpGlyphs, Start: start, End: end})
-+	}
-+}
 diff --git a/ui/inline_link_selection_test.go b/ui/inline_link_selection_test.go
 new file mode 100644
 index 0000000000000000000000000000000000000000..f1230425b214bf286c8a4d01d0a148087b69906b
@@ -2829,20 +2023,9 @@ index 0000000000000000000000000000000000000000..a44ce8cd1025bde3ad8e06906894393a
 +	}
 +}
 diff --git a/ui/layout.go b/ui/layout.go
-index 8d3a37ab8332c154c66e143d0e3150bcfe9f508c..6382dc6f361bf8393e5580362b76ed3465d0bf87 100644
 --- a/ui/layout.go
 +++ b/ui/layout.go
-@@ -281,6 +281,9 @@ func (e *node) resolvedText() textStyle {
- 		if take&setLang != 0 {
- 			out.lang = t.lang
- 		}
-+		if take&setGlyphPlacement != 0 {
-+			out.placeGlyph = t.placeGlyph
-+		}
- 		if take&setStrike != 0 {
- 			out.strike = t.strike
- 		}
-@@ -1575,6 +1578,10 @@ func layoutAbsolute(e *node) {
+@@ -1575,6 +1575,10 @@ func layoutAbsolute(e *node) {
  			// Copies of elements leaving are placed by their transitions.
  			continue
  		}
@@ -2853,7 +2036,7 @@ index 8d3a37ab8332c154c66e143d0e3150bcfe9f508c..6382dc6f361bf8393e5580362b76ed34
  		if c.attach != 0 {
  			p := c.resolve(c.popover)
  			if p != nil && p.inHidden() {
-@@ -1665,11 +1672,12 @@ func attachTo(c, e, p *node, pw, ph float32) {
+@@ -1665,11 +1669,12 @@ func attachTo(c, e, p *node, pw, ph float32) {
  		h = heightAt(c, w, ph)
  	}
  	t := laidOutVisualBox(p)
@@ -2871,7 +2054,7 @@ index 8d3a37ab8332c154c66e143d0e3150bcfe9f508c..6382dc6f361bf8393e5580362b76ed34
  	c.x, c.y = attachedAt(c, e, t, pw, ph, w, h)
  	layoutBox(c, w, h)
  }
-@@ -1700,9 +1708,20 @@ func reattach(ov *node) {
+@@ -1700,9 +1705,20 @@ func reattach(ov *node) {
  // transform origin on the element's (AttachedOrigin).
  func attachedAt(c, e *node, t Rect, pw, ph, w, h float32) (x, y float32) {
  	ax, ay, sx, sy := c.attachFractions()
@@ -2895,7 +2078,7 @@ index 8d3a37ab8332c154c66e143d0e3150bcfe9f508c..6382dc6f361bf8393e5580362b76ed34
  	c.placed, c.flips = c.attach.flipped(fx, fy), 0
  	if fx {
  		c.flips |= flipAcross
-@@ -1731,6 +1750,16 @@ func attachedAt(c, e *node, t Rect, pw, ph, w, h float32) (x, y float32) {
+@@ -1731,6 +1747,16 @@ func attachedAt(c, e *node, t Rect, pw, ph, w, h float32) (x, y float32) {
  	return x + dx - ox, y + dy - oy
  }
  
@@ -3313,23 +2496,6 @@ index 0000000000000000000000000000000000000000..360673caa5347f1705c4f03b977a7f18
 +		t.Fatal("generated Context API did not apply motion preferences")
 +	}
 +}
-diff --git a/ui/paint.go b/ui/paint.go
-index d37c7284b2692866dc0729d333c57a3cc78dc089..1fdf1e231fe241c0c1d10d1dca5be3a98c8e5bf1 100644
---- a/ui/paint.go
-+++ b/ui/paint.go
-@@ -476,7 +476,11 @@ func (p *Painter) element(e *node) {
- 				p.pushClip(Rect{ox, -far, cw, 2 * far}, [4]float32{})
- 			}
- 			if spans := e.paintSpans(&sp); !e.contentSet || !p.contentText(e, ox, oy, ts, spans) {
--				p.textLayout(e.tl, ox, oy, ts.color, ts, spans)
-+				if ts.placeGlyph != nil && !e.contentSet {
-+					ts.placeGlyph(p, Rect{X: ox, Y: oy})
-+				} else {
-+					p.textLayout(e.tl, ox, oy, ts.color, ts, spans)
-+				}
- 				if e.objectFn != nil {
- 					paintObjects(p, e.tl, ox, oy, e.objectFn)
- 				}
 diff --git a/ui/preferences.go b/ui/preferences.go
 index 5c3f40e674e659422c89e2de6e15e85d766c5267..d917b628a46b5cc6f38476003573979a42bd44e3 100644
 --- a/ui/preferences.go

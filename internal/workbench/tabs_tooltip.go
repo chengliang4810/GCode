@@ -216,7 +216,7 @@ func (s *State) renderTabTooltip(c *ui.Context, pass tabTooltipPass) {
 			Background(p.Input.Over(p.Background)).TextColor(p.Muted).Font(tabTooltipFontFamily()).FontWeight(400).
 			FontSize(size).FixedLineHeight(tabTooltipLineHeight(size, c.DeviceScale())).AttachAtPoint(owner.x, owner.y, 1).
 			Children(func() {
-				text := ui.WithGlyphPlacement(ui.Text(c, owner.text), ui.GlyphPlacementWindowsClearTypeQuarter)
+				text := ui.Text(c, owner.text)
 				if minWidth := tabTooltipLeafMinWidth(c, owner.text, size, width-20); minWidth > 0 {
 					text.FontFeatures(design.ReferenceFontFeatures()).Lang(c.Locale()).MinWidth(minWidth)
 				}
