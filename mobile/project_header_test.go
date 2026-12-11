@@ -36,6 +36,7 @@ func TestNarrowProjectHeaderShowsItsTitleAndRealDevice(t *testing.T) {
 	}
 	for _, notice := range []string{"Connection lost", strings.Repeat("Connection lost. ", 30), ""} {
 		a.notice = notice
+		a.repaint()
 		tt.Frame()
 		if notice != "" {
 			if err := tt.Click(notice); err != nil {

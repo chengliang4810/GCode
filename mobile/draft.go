@@ -38,7 +38,7 @@ func (a *app) draftPane(k tokens, back bool) {
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(k.ConversationPage)).Children(func() {
 		bar := barOptions{Title: a.t("New conversation"), Trailing: func() {
 			// TODO(mygo 1.0): feedbackSlot no longer takes a context: give the key to the element it makes with .Key
-			feedbackSlot(k, a.notice)
+			ui.DynamicOn(a.feedbackUpdates().Get, func(notice string) { feedbackSlot(k, notice) })
 		}}
 		if back {
 			bar.Leading = func() {

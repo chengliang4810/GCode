@@ -26,6 +26,7 @@ func TestHomeSectionsAcrossThemes(t *testing.T) {
 			}
 		}
 		delete(a.home.devices, "https://office.example")
+		a.home.refresh()
 		tt.Frame()
 		if tt.HasText(a.t("Needs attention")) || tt.HasText(a.t("Projects")) {
 			t.Fatalf("empty sections: %v", tt.Texts())

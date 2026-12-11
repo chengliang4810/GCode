@@ -438,7 +438,7 @@ func (a *app) projectHeader(k tokens, project projectRow) {
 			}
 		})
 		// TODO(mygo 1.0): feedbackSlot no longer takes a context: give the key to the element it makes with .Key
-		feedbackSlot(k, a.notice)
+		ui.DynamicOn(a.feedbackUpdates().Get, func(notice string) { feedbackSlot(k, notice) })
 		a.projectActions(k, project)
 	})
 }
@@ -531,7 +531,7 @@ func (a *app) projectSessions(k tokens, project projectRow, markOpen bool) {
 			// TODO(mygo 1.0): .PaddingY(k.GapMid) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(a.projectName(project)).Style(s.FontSize(k.Title), s.FontWeight(s.Bold), s.Padding(k.GapMid, k.PagePadding, k.GapMid, k.PagePadding))
 			// TODO(mygo 1.0): feedbackSlot no longer takes a context: give the key to the element it makes with .Key
-			feedbackSlot(k, a.notice)
+			ui.DynamicOn(a.feedbackUpdates().Get, func(notice string) { feedbackSlot(k, notice) })
 		})
 	}
 	ui.DynamicOn(a.projectQuery.Get, func(query string) {

@@ -22,6 +22,7 @@ type homeDevice struct {
 
 type homeState struct {
 	filter     string
+	revision   *ui.Signal[uint64]
 	devices    map[string]homeDevice
 	refreshing bool
 	jump       homeTarget
@@ -39,6 +40,19 @@ type homeProject struct {
 type homeConversation struct {
 	device pairedDevice
 	sessionRow
+}
+
+func (h *homeState) changes() *ui.Signal[uint64] {
+	if h.revision == nil {
+		h.revision = ui.NewSignal(uint64(0))
+	}
+	return h.revision
+}
+
+func (h *homeState) refresh() {
+	if h.revision != nil {
+		h.revision.Update(func(n uint64) uint64 { return n + 1 })
+	}
 }
 
 func (a *app) rememberHomeDevice() {
@@ -96,6 +110,7 @@ func (a *app) refreshHome() {
 				}
 			}
 			a.home.refreshing = false
+			a.home.refresh()
 		})
 	})
 }
@@ -182,6 +197,10 @@ func (a *app) homeList(k tokens, markOpen bool) {
 		cancel = c.After(presenceLifetime, refresh)
 		ui.OnCleanup(func() { cancel() })
 	}
+	ui.DynamicOn(a.home.changes().Get, func(uint64) { a.homeContents(k, markOpen) })
+}
+
+func (a *app) homeContents(k tokens, markOpen bool) {
 	devices := a.devices()
 	for i := range devices {
 		if devices[i].ID == a.deviceAddress {
@@ -200,7 +219,7 @@ func (a *app) homeList(k tokens, markOpen bool) {
 		// TODO(mygo 1.0): homeDeviceStrip no longer takes a context: give the key to the element it makes with .Key
 		homeDeviceStrip(k, a.t("All devices"), a.t("Online"), a.t("Offline"), devices, a.home.filter, func(id string) {
 			a.home.filter = id
-			a.repaint()
+			a.home.refresh()
 		})
 	}
 	_, pending := a.homeRows(devices)
@@ -224,7 +243,7 @@ func (a *app) homeList(k tokens, markOpen bool) {
 					projectSearch(k, a.t("Search"), a.projectQuery)
 				})
 				// TODO(mygo 1.0): feedbackSlot no longer takes a context: give the key to the element it makes with .Key
-				feedbackSlot(k, a.notice)
+				ui.DynamicOn(a.feedbackUpdates().Get, func(notice string) { feedbackSlot(k, notice) })
 			})
 			ui.DynamicOn(a.projectQuery.Get, func(query string) {
 				projects, _ := a.homeRows(devices)

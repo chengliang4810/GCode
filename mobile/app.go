@@ -106,7 +106,8 @@ type app struct {
 	outboxBusy bool
 	// notice is the last error the user has to see. It stays until the next
 	// action, so a failed connection does not vanish on the next frame.
-	notice string
+	notice       string
+	noticeSignal *ui.Signal[string]
 	// language is the catalog i18n.In reads: the language the app shows, chosen
 	// once at startup so a test can build a screen without a running app.
 	language string
@@ -159,7 +160,17 @@ func (a *app) view() {
 	}, func(_ layout) { a.routeView() })
 }
 
+func (a *app) feedbackUpdates() *ui.Signal[string] {
+	if a.noticeSignal == nil {
+		a.noticeSignal = ui.NewSignal(a.notice)
+	}
+	return a.noticeSignal
+}
+
 func (a *app) syncRoute() {
+	if a.noticeSignal != nil {
+		a.noticeSignal.Set(a.notice)
+	}
 	if form := &a.notifications.question; form.sessionID != "" &&
 		(a.screen != screenTranscript || a.openSession != form.sessionID) {
 		form.reset("")
