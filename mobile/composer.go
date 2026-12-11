@@ -16,7 +16,7 @@ type composerMetadata struct {
 	selectedModel contracts.Model
 	effort        string
 	canPickModel  bool
-	missingRoute  bool
+	missingModel  bool
 	usage         contracts.ContextUsage
 }
 
@@ -34,8 +34,8 @@ func (l *link) composerMetadata(sessionID string) composerMetadata {
 				info.effort = defaultComposerEffort(info.selectedModel, "")
 			}
 			info.canPickModel = l.phase == phaseLive && len(state.Models) != 0 && session.SubagentType == ""
-			info.missingRoute = info.canPickModel && contracts.IsVirtualModel(session.ModelID) && info.selectedModel.ID == ""
-			if info.missingRoute {
+			info.missingModel = info.canPickModel && session.ModelID != "" && info.selectedModel.ID == ""
+			if info.missingModel {
 				info.model, info.effort = "", ""
 			}
 			break
@@ -130,7 +130,7 @@ func (a *app) conversationComposer(k tokens, position *conversationNavigation, s
 					ui.DynamicOn(func() bool {
 						a.hostRevision.Get()
 						pending := locked()
-						return pending || position.pickingAttachments || position.sendingAttachments || a.currentComposerMetadata().missingRoute
+						return pending || position.pickingAttachments || position.sendingAttachments || a.currentComposerMetadata().missingModel
 					}, func(disabled bool) {
 						composerAction(k, a.t("Send"), "arrow-up", composerActionOptions{circle: true, disabled: disabled, action: a.send})
 					})
@@ -175,7 +175,7 @@ func (a *app) composerModelTrigger(k tokens, metadata composerMetadata) {
 		return
 	}
 	title := metadata.model
-	if metadata.missingRoute {
+	if metadata.missingModel {
 		title = a.t("Please select a model")
 	} else if title == "" {
 		title = a.t("Select model")

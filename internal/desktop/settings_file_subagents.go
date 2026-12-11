@@ -91,14 +91,15 @@ func (a *App) fileSubagentModelButton(profile contracts.SubagentProfile) {
 }
 
 func (a *App) fileSubagentModelLabel(profile contracts.SubagentProfile) string {
-	if profile.Model != nil {
-		if route, ok := contracts.FindVirtualRoute(a.state.VirtualRoutes, profile.Model.ModelID, false); ok {
-			label := route.Name
-			if profile.Model.Reasoning != "" {
-				label += " / " + a.t(profile.Model.Reasoning)
-			}
-			return label
+	if profile.Model != nil && profile.Model.ModelID != "" && profile.Model.ModelID != contracts.SubagentInheritModel {
+		label := a.subagentModelByID(profile.Model.ModelID).Label
+		if label == "" {
+			label = profile.Model.ModelID
 		}
+		if profile.Model.Reasoning != "" {
+			label += " / " + a.t(profile.Model.Reasoning)
+		}
+		return label
 	}
 	return a.t("Inherit conversation model")
 }
@@ -108,12 +109,7 @@ func (a *App) fileSubagentModelIssue(profile contracts.SubagentProfile) string {
 		return a.t(profile.ModelError)
 	}
 	if profile.ModelStatus == contracts.SubagentModelStatusMissing && profile.Model != nil {
-		if profile.ModelSource == contracts.SubagentModelSourceFile {
-			if route, ok := contracts.FindVirtualRoute(a.state.VirtualRoutes, profile.Model.ModelID, true); ok && route.Builtin && route.Alias != "" {
-				return fmt.Sprintf(a.t("Use the built-in route name %s in the agent file."), route.Name)
-			}
-		}
-		return fmt.Sprintf(a.t("Virtual route %s is unavailable on this host."), profile.Model.ModelID)
+		return fmt.Sprintf(a.t("Model %s is unavailable on this host."), profile.Model.ModelID)
 	}
 	return ""
 }
@@ -129,9 +125,8 @@ func (a *App) fileSubagentModelDialog() {
 			// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Warning)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(issue).Style(s.Width(s.Fill), s.TextColor(a.palette.Readable(a.palette.Warning)))
 		}
-		providers, models := a.routePickerProjection()
 		a.renderSettingsModelPicker(state.modelID, 0, settingsModelPicker{
-			label: tr("Subagent model"), providers: providers, models: models, routesOnly: true,
+			label: tr("Subagent model"), providers: a.state.Providers, models: a.state.Models,
 			choices: []settingOption{{"", "Use file default"}, {contracts.SubagentInheritModel, "Inherit conversation model"}},
 			selectID: func(id string) {
 				state.modelID, state.effort, state.error = id, "", ""
@@ -160,8 +155,8 @@ func (a *App) saveFileSubagentModel() {
 	if state.saving {
 		return
 	}
-	if state.modelID != "" && state.modelID != contracts.SubagentInheritModel && !contracts.IsVirtualModel(state.modelID) {
-		state.error = a.t("Select a virtual route or inherit the conversation model.")
+	if state.modelID != "" && state.modelID != contracts.SubagentInheritModel && a.subagentModelByID(state.modelID).ID == "" {
+		state.error = a.t("Select a configured model or inherit the conversation model.")
 		return
 	}
 	settings := a.state.Settings

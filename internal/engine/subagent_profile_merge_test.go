@@ -12,7 +12,7 @@ func TestFileAgentSettingsEntryRequiresTheMarkdownProfile(t *testing.T) {
 	configRoot, runtimeRoot, cwd := t.TempDir(), t.TempDir(), t.TempDir()
 	profile := contracts.SubagentProfile{ID: "reviewer", Name: "Reviewer", Description: "Settings override",
 		Source: contracts.SubagentProfileSourceProject, ModelSource: contracts.SubagentModelSourceSettings,
-		ModelSet: true, Model: &contracts.ModelSelection{ModelID: "virtual:mini"}}
+		ModelSet: true, Model: &contracts.ModelSelection{ModelID: "fixture/mini"}}
 	resources, err := buildRuntimeResources(configRoot, runtimeRoot, cwd, "missing", nil, nil, []contracts.SubagentProfile{profile})
 	if err != nil {
 		t.Fatal(err)
@@ -44,10 +44,10 @@ func markdownAgentProfileFixture(header string) plugins.MarkdownComponent {
 
 func TestFileAgentModelDeclarationAndSettingsOverlayKeepFileBody(t *testing.T) {
 	configRoot, runtimeRoot, cwd := t.TempDir(), t.TempDir(), t.TempDir()
-	writePluginFile(t, cwd, ".agents/agents/reviewer.md", "---\nname: reviewer\ndescription: File reviewer\nmodel: mini\neffort: high\ntools: [Read]\n---\nFILE REVIEW PROMPT")
+	writePluginFile(t, cwd, ".agents/agents/reviewer.md", "---\nname: reviewer\ndescription: File reviewer\nmodel: fixture/mini\neffort: high\ntools: [Read]\n---\nFILE REVIEW PROMPT")
 	resources, err := buildRuntimeResources(configRoot, runtimeRoot, cwd, "merge", nil, nil, []contracts.SubagentProfile{{
 		ID: "reviewer", Name: "Reviewer", Description: "Settings overlay",
-		Model: &contracts.ModelSelection{ModelID: "virtual:fast", Reasoning: "max"},
+		Model: &contracts.ModelSelection{ModelID: "fixture/fast", Reasoning: "max"},
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -62,7 +62,7 @@ func TestFileAgentModelDeclarationAndSettingsOverlayKeepFileBody(t *testing.T) {
 	if profile.Prompt != "FILE REVIEW PROMPT" || len(profile.Tools) != 1 || profile.Tools[0] != "Read" {
 		t.Fatalf("settings overlay erased file body: %+v", profile)
 	}
-	if profile.Model == nil || profile.Model.ModelID != "virtual:fast" || profile.Model.Reasoning != "max" ||
+	if profile.Model == nil || profile.Model.ModelID != "fixture/fast" || profile.Model.Reasoning != "max" ||
 		profile.ModelSource != contracts.SubagentModelSourceSettings || profile.Source != contracts.SubagentProfileSourceProject {
 		t.Fatalf("settings overlay did not preserve source-aware selection: %+v", profile)
 	}
@@ -95,9 +95,9 @@ func TestFileAgentModelDeclarationReportsIndependentFieldErrors(t *testing.T) {
 	if profile.ModelError == "" || profile.Model != nil {
 		t.Fatalf("invalid declarations were not projected precisely: %+v", profile)
 	}
-	component = markdownAgentProfileFixture("model: mini\neffort: unsupported\n")
+	component = markdownAgentProfileFixture("model: fixture/mini\neffort: unsupported\n")
 	profile = markdownAgentProfile(component)
-	if profile.ModelError == "" || profile.Model == nil || profile.Model.ModelID != "mini" || profile.Model.Reasoning != "" {
+	if profile.ModelError == "" || profile.Model == nil || profile.Model.ModelID != "fixture/mini" || profile.Model.Reasoning != "" {
 		t.Fatalf("valid model was lost with invalid effort: %+v", profile)
 	}
 	component = markdownAgentProfileFixture("effort: high\n")

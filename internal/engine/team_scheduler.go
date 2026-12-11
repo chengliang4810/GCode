@@ -294,27 +294,10 @@ func (e *Engine) startTeamTaskLocked(team *contracts.TeamRun, taskIndex int, mem
 	session := e.state.Sessions[memberIndex]
 	task := &team.Tasks[taskIndex]
 	selection := teamMemberModelSelection(*member)
-	acceptedRoute := task.AcceptedRoute
 	if task.AcceptedModel != nil {
 		selection = *task.AcceptedModel
-	} else {
-		if task.ModelOverride != nil {
-			selection = overlaySubagentModel(selection, *task.ModelOverride)
-		}
-		routes := e.state.VirtualRoutes
-		if leaderRun := e.runs[team.SessionID]; leaderRun != nil {
-			routes = leaderRun.routes
-		}
-		var route contracts.VirtualRoute
-		var found bool
-		if contracts.IsVirtualModel(selection.ModelID) {
-			route, found = contracts.FindVirtualRoute(routes, selection.ModelID, false)
-		} else {
-			route, found = fileSubagentRoute(routes, selection.ModelID)
-		}
-		if found {
-			acceptedRoute = &route
-		}
+	} else if task.ModelOverride != nil {
+		selection = overlaySubagentModel(selection, *task.ModelOverride)
 	}
 	session.ModelID, session.ReasoningLevel = selection.ModelID, selection.Reasoning
 	e.state.Sessions[memberIndex] = session
@@ -340,15 +323,14 @@ func (e *Engine) startTeamTaskLocked(team *contracts.TeamRun, taskIndex int, mem
 	child := &subagentExecution{
 		startContext: e.background, started: make(chan struct{}), parentSessionID: team.SessionID,
 		profile: profile, background: false, providers: slices.Clone(e.providers), teamTaskID: task.ID,
-		teamTaskRoute: acceptedRoute,
 	}
 	if child.startContext == nil {
 		child.startContext = context.Background()
 	}
-	priorModel, priorRoute := task.AcceptedModel, task.AcceptedRoute
-	task.AcceptedModel, task.AcceptedRoute = &selection, acceptedRoute
+	priorModel := task.AcceptedModel
+	task.AcceptedModel = &selection
 	if err := e.startRunLocked(child.startContext, session, "", child); err != nil {
-		task.AcceptedModel, task.AcceptedRoute = priorModel, priorRoute
+		task.AcceptedModel = priorModel
 		return err
 	}
 	if run := e.runs[session.ID]; run != nil {

@@ -37,7 +37,6 @@ func CloneSnapshot(v Snapshot) Snapshot {
 		info := *v.Runtime
 		v.Runtime = &info
 	}
-	v.VirtualRoutes = CloneVirtualRoutes(v.VirtualRoutes)
 	v.CustomProviders = CloneProviderConfigurations(v.CustomProviders)
 	v.Integrations = cloneIntegrations(v.Integrations)
 	v.ThemeLibrary = slices.Clone(v.ThemeLibrary)

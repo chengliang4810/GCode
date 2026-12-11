@@ -106,10 +106,6 @@ func ValidateSubagentProfiles(profiles []SubagentProfile) error {
 		if profile.ModelSet && profile.ModelSource != "" && profile.ModelSource != SubagentModelSourceSettings {
 			return fmt.Errorf("subagent %q has a model ownership marker without Settings ownership", profile.ID)
 		}
-		if IsFileSubagentProfile(profile) && profile.ModelSource == SubagentModelSourceSettings && profile.Model != nil &&
-			!IsVirtualModel(profile.Model.ModelID) {
-			return fmt.Errorf("file agent %q can only select a virtual route or inherit the conversation model", profile.ID)
-		}
 		toolSeen := map[string]bool{}
 		for _, name := range profile.Tools {
 			if strings.TrimSpace(name) == "" || toolSeen[name] {
@@ -124,10 +120,7 @@ func ValidateSubagentProfiles(profiles []SubagentProfile) error {
 	return nil
 }
 
-// NormalizeSubagentModelName validates the model declaration accepted in an
-// agent file or team template. Provider/model IDs are deliberately rejected:
-// those are a Settings-only concern. Route names may contain spaces, but not
-// path or control separators.
+// NormalizeSubagentModelName accepts a configured provider/model ID or inherit.
 func NormalizeSubagentModelName(value string) (string, error) {
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -136,8 +129,9 @@ func NormalizeSubagentModelName(value string) (string, error) {
 	if strings.EqualFold(value, SubagentInheritModel) {
 		return SubagentInheritModel, nil
 	}
-	if strings.ContainsAny(value, "/\\:") {
-		return "", errors.New("file and team model declarations must name a virtual route or inherit")
+	provider, id, ok := strings.Cut(value, "/")
+	if !ok || provider == "" || id == "" || strings.ContainsAny(value, "\\") {
+		return "", errors.New("model declaration must use provider/model or inherit")
 	}
 	for _, r := range value {
 		if unicode.IsControl(r) {
@@ -216,7 +210,7 @@ func mergeSettingsModelOverride(file, settings SubagentProfile) SubagentProfile 
 		merged.Model = copyPointer(settings.Model)
 		merged.ModelSet = true
 		merged.ModelSource = SubagentModelSourceSettings
-	} else if settings.Model != nil && IsVirtualModel(settings.Model.ModelID) {
+	} else if settings.Model != nil {
 		merged.Model = copyPointer(settings.Model)
 		merged.ModelSet = true
 		merged.ModelSource = SubagentModelSourceSettings

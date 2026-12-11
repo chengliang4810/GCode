@@ -151,7 +151,7 @@ func TestExistingComposerSendsReasoningUpdateAndFollowsHostProjection(t *testing
 	})
 }
 
-func TestComposerMissingRoutePromptsBeforeSend(t *testing.T) {
+func TestComposerMissingModelPromptsBeforeSend(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
 		width, height int
@@ -165,25 +165,25 @@ func TestComposerMissingRoutePromptsBeforeSend(t *testing.T) {
 			a.language = i18n.Chinese
 			state := &a.link.mirror.state
 			state.Models = reasoningTestCatalog()
-			state.Sessions[0].ModelID = "virtual:removed"
+			state.Sessions[0].ModelID = "removed/model"
 			a.composerPosition().draftSignal().Set("保留已经输入的草稿")
 			tt := ui.NewTesterWith(a.view, float32(tc.width), float32(tc.height), ui.TesterOptions{Dark: tc.dark})
 			if _, ok := tt.AccessByRole(ui.RoleButton, "请选择模型"); !ok {
-				t.Fatalf("missing route did not prompt on opening: %v", tt.Texts())
+				t.Fatalf("missing model did not prompt on opening: %v", tt.Texts())
 			}
 			send, ok := tt.AccessByRole(ui.RoleButton, a.t("Send"))
 			if !ok || !send.Disabled {
-				t.Fatalf("missing route left send enabled: %+v", send)
+				t.Fatalf("missing model left send enabled: %+v", send)
 			}
 			a.send()
 			if got := a.composerPosition().draftSignal().Peek(); got != "保留已经输入的草稿" {
 				t.Fatalf("invalid send discarded the draft: %q", got)
 			}
-			if out := os.Getenv("GCODE_VIRTUAL_ROUTE_EVIDENCE"); out != "" {
+			if out := os.Getenv("GCODE_MISSING_MODEL_EVIDENCE"); out != "" {
 				if err := os.MkdirAll(out, 0755); err != nil {
 					t.Fatal(err)
 				}
-				file, err := os.Create(filepath.Join(out, "mobile-"+tc.name+"-missing-route.png"))
+				file, err := os.Create(filepath.Join(out, "mobile-"+tc.name+"-missing-model.png"))
 				if err != nil {
 					t.Fatal(err)
 				}

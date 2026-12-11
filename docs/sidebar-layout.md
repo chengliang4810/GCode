@@ -159,7 +159,7 @@ sidebarShowHarness、sidebarShowArchived 随运行框架图标与侧栏归档分
 已拆为同一共享行内的两个独立按钮；测试也改为等待草稿和导航的可观察状态，
 保留早期失败证据。
 
-2026-11-03：`TestSidebarSessionMenuFlatCopyAndTrajectoryOrder` 覆盖中英文的一级复制、
+2026-11-03：`TestSidebarSessionMenuFlatCopyOrder` 覆盖中英文的一级复制、
 剪贴板内容及未读两态下的菜单顺序；`TestSessionDeleteDialogDimsSessionInfo` 覆盖
 900/1700 宽度、深浅主题的信息卡片变暗、背景点击阻挡、取消与 Escape。
 组件截图位于 `output/session-menu-fix/component/`。

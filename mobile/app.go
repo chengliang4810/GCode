@@ -521,7 +521,7 @@ func (a *app) stopRun() {
 // send submits the composer's text to the host. The phone stays usable while the
 // host runs the turn; the reply arrives as frames.
 func (a *app) send() {
-	if a.currentComposerMetadata().missingRoute {
+	if a.currentComposerMetadata().missingModel {
 		return
 	}
 	if a.drafting {

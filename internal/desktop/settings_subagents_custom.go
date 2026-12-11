@@ -225,9 +225,6 @@ func (a *App) renderSubagentReasoning(selected contracts.Model, reasoning *strin
 	if width > 0 {
 		sel.Trigger.Style(s.Width(width))
 	}
-	if contracts.IsVirtualModel(selected.ID) {
-		levels = append([]string{""}, levels...)
-	}
 	unavailable := func() bool { return !slices.Contains(levels, choice.Get()) }
 	shown := func() string {
 		if level := choice.Get(); level != "" {

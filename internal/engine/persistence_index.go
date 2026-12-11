@@ -21,7 +21,6 @@ type persistedSnapshot struct {
 	Projects         []contracts.Project                      `json:"projects"`
 	Sessions         []contracts.Session                      `json:"sessions"`
 	SessionGroups    []contracts.SessionGroup                 `json:"sessionGroups,omitempty"`
-	VirtualRoutes    []contracts.VirtualRoute                 `json:"virtualRoutes,omitempty"`
 	Settings         contracts.Settings                       `json:"settings"`
 	Runs             []contracts.Run                          `json:"runs"`
 	// 工作流定义与运行是用户自己攒下的事实：定义关了应用还在，运行的历史也要在。
@@ -65,7 +64,7 @@ func persistenceIndex(snapshot contracts.Snapshot) persistedSnapshot {
 		Metrics: snapshot.Metrics, ApplicationUsage: snapshot.ApplicationUsage,
 		SchemaVersion: snapshot.SchemaVersion, Revision: snapshot.Revision,
 		User: snapshot.User, Projects: projects, Sessions: sessions,
-		SessionGroups: snapshot.SessionGroups, Settings: snapshot.Settings, VirtualRoutes: snapshot.VirtualRoutes, Runs: runs,
+		SessionGroups: snapshot.SessionGroups, Settings: snapshot.Settings, Runs: runs,
 		WorkflowDefinitions: workflowDefinitions, WorkflowRuns: workflowRuns,
 		Terminals: snapshot.Terminals, Attachments: snapshot.Attachments,
 		Appshots: snapshot.Appshots,
@@ -81,7 +80,6 @@ func (disk persistedSnapshot) restore(defaults contracts.Snapshot) contracts.Sna
 			}
 		}
 	}
-	defaults.VirtualRoutes = disk.VirtualRoutes
 	defaults.TeamRuns = disk.Teams
 	defaults.Automations, defaults.AutomationRuns = disk.Automations, disk.AutomationRuns
 	defaults.Metrics, defaults.ApplicationUsage = disk.Metrics, disk.ApplicationUsage

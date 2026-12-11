@@ -27,10 +27,8 @@ func (e *Engine) startNamingLocked(session contracts.Session, text string) {
 		key = session.ModelID
 	}
 	selection := contracts.ModelSelection{ModelID: key}
-	task := session
-	task.ModelID, task.ReasoningLevel = key, ""
 	providers := model.CloneProviders(e.providers)
-	plan, target, err := e.selectRunModelLocked(task, providers, e.state.VirtualRoutes)
+	target, err := concreteTarget(providers, key, "")
 	if err != nil {
 		e.publishLocked(contracts.Event{Kind: "session.naming.failed", SessionID: session.ID, Text: "The configured thread naming model is unavailable; the initial title was kept."})
 		return
@@ -40,14 +38,9 @@ func (e *Engine) startNamingLocked(session contracts.Session, text string) {
 		e.publishLocked(contracts.Event{Kind: "session.naming.failed", SessionID: session.ID, Text: "The configured thread naming model is invalid; the initial title was kept."})
 		return
 	}
-	active := &activeRun{selection: selection, route: plan, model: target.model, providers: providers}
+	active := &activeRun{selection: selection, model: target.model, providers: providers}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	run := &namingRun{cancel: cancel, providerIDs: []string{target.provider.ID}}
-	if plan != nil {
-		for _, t := range plan.targets {
-			run.providerIDs = append(run.providerIDs, t.provider.ID)
-		}
-	}
 	e.naming[session.ID] = run
 	e.retainSessionDataLocked([]string{session.ID})
 	prompt := []rune(contracts.DisplayPrompt(text))

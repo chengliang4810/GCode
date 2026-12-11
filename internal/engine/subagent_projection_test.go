@@ -18,16 +18,16 @@ func TestFileSubagentProjectionSeparatesFileBodyAndSettingsModel(t *testing.T) {
 	core := openStorageTestCore(t, home)
 	defer core.Close()
 
-	writePluginFile(t, core.storage.ConfigDirectory(), "agents/global-review.md", "---\nname: global-review\ndescription: Global reviewer\nmodel: fable\neffort: high\n---\nFILE BODY")
+	writePluginFile(t, core.storage.ConfigDirectory(), "agents/global-review.md", "---\nname: global-review\ndescription: Global reviewer\nmodel: provider/fable\neffort: high\n---\nFILE BODY")
 	writePluginFile(t, project, ".agents/agents/project-review.md", "---\nname: project-review\ndescription: Project reviewer\n---\nPROJECT BODY")
 
 	core.mu.Lock()
-	core.state.VirtualRoutes = contracts.BuiltinVirtualRoutes()
 	core.state.Projects = append(core.state.Projects, contracts.Project{ID: "project", Path: project})
 	core.state.Sessions = append(core.state.Sessions, contracts.Session{ID: "current", DeviceID: "local", CWD: project, UpdatedAt: time.Now()})
+	core.state.Models = append(core.state.Models, contracts.Model{ID: "provider/fable"})
 	core.state.Settings.Subagents = []contracts.SubagentProfile{{
 		ID: "global-review", Name: "Global override", Description: "Settings only",
-		Model: &contracts.ModelSelection{ModelID: "virtual:fable", Reasoning: "low"}, ModelSet: true,
+		Model: &contracts.ModelSelection{ModelID: "provider/fable", Reasoning: "low"}, ModelSet: true,
 		ModelSource: contracts.SubagentModelSourceSettings,
 	}}
 	core.mu.Unlock()
@@ -51,8 +51,8 @@ func TestFileSubagentProjectionSeparatesFileBodyAndSettingsModel(t *testing.T) {
 	}
 	global := find("global-review")
 	if global.Prompt != "" || global.Description != "Global reviewer" || global.ModelSource != contracts.SubagentModelSourceSettings ||
-		global.Model == nil || global.Model.ModelID != "virtual:fable" || global.Model.Reasoning != "low" ||
-		global.FileModel == nil || global.FileModel.ModelID != "fable" || global.ModelStatus != contracts.SubagentModelStatusResolved {
+		global.Model == nil || global.Model.ModelID != "provider/fable" || global.Model.Reasoning != "low" ||
+		global.FileModel == nil || global.FileModel.ModelID != "provider/fable" || global.ModelStatus != contracts.SubagentModelStatusResolved {
 		t.Fatalf("settings overlay changed file projection: %+v", global)
 	}
 	projectProfile := find("project-review")
@@ -67,18 +67,17 @@ func TestFileSubagentProjectionSeparatesFileBodyAndSettingsModel(t *testing.T) {
 	}
 }
 
-func TestFileSubagentProjectionRecoversSameNameRoute(t *testing.T) {
+func TestFileSubagentProjectionRecoversConfiguredModel(t *testing.T) {
 	home, project := t.TempDir(), t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	core := openStorageTestCore(t, home)
 	defer core.Close()
-	writePluginFile(t, project, ".agents/agents/review.md", "---\nname: review\ndescription: Review\nmodel: daily\n---\nBODY")
+	writePluginFile(t, project, ".agents/agents/review.md", "---\nname: review\ndescription: Review\nmodel: provider/model\n---\nBODY")
 
 	core.mu.Lock()
 	core.state.Projects = append(core.state.Projects, contracts.Project{ID: "project", Path: project})
 	core.state.Sessions = append(core.state.Sessions, contracts.Session{ID: "current", DeviceID: "local", CWD: project, UpdatedAt: time.Now()})
-	core.state.VirtualRoutes = contracts.BuiltinVirtualRoutes()
 	core.mu.Unlock()
 	if err := core.Execute(t.Context(), contracts.Command{Kind: "resource.refresh", ProjectID: "project"}); err != nil {
 		t.Fatal(err)
@@ -95,11 +94,11 @@ func TestFileSubagentProjectionRecoversSameNameRoute(t *testing.T) {
 		}
 	}
 	if missing.ID == "" || missing.ModelStatus != contracts.SubagentModelStatusMissing {
-		t.Fatalf("missing route projection = %+v", missing)
+		t.Fatalf("missing model projection = %+v", missing)
 	}
 
 	core.mu.Lock()
-	core.state.VirtualRoutes = append(core.state.VirtualRoutes, contracts.VirtualRoute{ID: "daily", Name: "daily", Members: []contracts.VirtualRouteMember{{ModelID: "provider/model"}}})
+	core.state.Models = append(core.state.Models, contracts.Model{ID: "provider/model"})
 	core.mu.Unlock()
 	second, err := core.Snapshot(t.Context())
 	if err != nil {
@@ -112,8 +111,8 @@ func TestFileSubagentProjectionRecoversSameNameRoute(t *testing.T) {
 			break
 		}
 	}
-	if recovered.ID == "" || recovered.FileModel == nil || recovered.FileModel.ModelID != "daily" || recovered.ModelStatus != contracts.SubagentModelStatusResolved {
-		t.Fatalf("same-name route did not recover file declaration: %+v", recovered)
+	if recovered.ID == "" || recovered.FileModel == nil || recovered.FileModel.ModelID != "provider/model" || recovered.ModelStatus != contracts.SubagentModelStatusResolved {
+		t.Fatalf("provider model did not recover file declaration: %+v", recovered)
 	}
 	if filepath.Clean(recovered.SourcePath) != filepath.Join(project, ".agents", "agents", "review.md") {
 		t.Fatalf("project source path = %q", recovered.SourcePath)
@@ -126,14 +125,12 @@ func TestFileSubagentModelSettingsNotifyExistingSubscribers(t *testing.T) {
 	t.Setenv("USERPROFILE", home)
 	core := openStorageTestCore(t, home)
 	defer core.Close()
-	writePluginFile(t, project, ".agents/agents/review.md", "---\nname: review\ndescription: Review changes\nmodel: mini\n---\nBODY")
+	writePluginFile(t, project, ".agents/agents/review.md", "---\nname: review\ndescription: Review changes\nmodel: provider/model\n---\nBODY")
 
 	core.mu.Lock()
 	core.state.Projects = append(core.state.Projects, contracts.Project{ID: "project", Path: project})
 	core.state.Sessions = append(core.state.Sessions, contracts.Session{ID: "current", DeviceID: "local", CWD: project, UpdatedAt: time.Now()})
-	core.state.VirtualRoutes = append(contracts.BuiltinVirtualRoutes(), contracts.VirtualRoute{
-		ID: "mini", Name: "mini", Members: []contracts.VirtualRouteMember{{ModelID: "provider/model"}},
-	})
+	core.state.Models = append(core.state.Models, contracts.Model{ID: "provider/model"})
 	core.mu.Unlock()
 	if err := core.Execute(t.Context(), contracts.Command{Kind: "resource.refresh", ProjectID: "project"}); err != nil {
 		t.Fatal(err)
@@ -196,13 +193,13 @@ func TestFileSubagentModelSettingsNotifyExistingSubscribers(t *testing.T) {
 	}
 	state.Settings.Subagents = []contracts.SubagentProfile{{
 		ID: "review", Name: "review", Description: "Review changes",
-		Model: &contracts.ModelSelection{ModelID: "virtual:opus"}, ModelSet: true,
+		Model: &contracts.ModelSelection{ModelID: "provider/opus"}, ModelSet: true,
 		ModelSource: contracts.SubagentModelSourceSettings,
 	}}
 	if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &state.Settings}); err != nil {
 		t.Fatal(err)
 	}
-	checkModel("virtual:opus", contracts.SubagentModelSourceSettings, true)
+	checkModel("provider/opus", contracts.SubagentModelSourceSettings, true)
 
 	state, err = core.Snapshot(t.Context())
 	if err != nil {
@@ -212,7 +209,7 @@ func TestFileSubagentModelSettingsNotifyExistingSubscribers(t *testing.T) {
 	if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &state.Settings}); err != nil {
 		t.Fatal(err)
 	}
-	checkModel("mini", contracts.SubagentModelSourceFile, false)
+	checkModel("provider/model", contracts.SubagentModelSourceFile, false)
 
 	state, err = core.Snapshot(t.Context())
 	if err != nil {

@@ -252,13 +252,6 @@ func (e *Engine) appendUserLocked(sessionID, text string) {
 }
 
 func (e *Engine) resolveModel(key string) (model.Provider, model.Model, error) {
-	if contracts.IsVirtualModel(key) {
-		plan, err := resolveRoute(e.state.VirtualRoutes, e.providers, key, "", nil)
-		if err != nil {
-			return model.Provider{}, model.Model{}, err
-		}
-		return plan.current.provider, plan.current.model, nil
-	}
 	return resolveConfiguredModel(e.providers, key)
 }
 
@@ -319,56 +312,26 @@ func (e *Engine) startRunWithModelLocked(
 			return errors.New("wait for the project's branch switch to finish")
 		}
 	}
-	providers, routes := e.providers, e.state.VirtualRoutes
+	providers := e.providers
 	if accepted != nil {
-		providers, routes = accepted.providers, accepted.routes
+		providers = accepted.providers
 	}
 	if child != nil {
 		providers = child.providers
-		if parent := e.runs[child.parentSessionID]; parent != nil {
-			routes = parent.routes
-		}
 	}
-	providers, routes = model.CloneProviders(providers), contracts.CloneVirtualRoutes(routes)
-	selectionRoutes := routes
-	if child != nil && child.teamTaskID != "" {
-		selectionRoutes = nil
-		if child.teamTaskRoute != nil {
-			selectionRoutes = []contracts.VirtualRoute{*child.teamTaskRoute}
-		}
-	}
-	var plan *modelRoute
-	var target routeTarget
+	providers = model.CloneProviders(providers)
+	var target modelTarget
 	var modelDecision contracts.SubagentModelDecision
 	if child != nil {
-		modelDecision = newSubagentModelDecision(session, selectionRoutes)
-		// File and team declarations are portable names, while selections
-		// from Settings and authorized dialogue use stable route keys.
-		if session.ModelID != "" && session.ModelID != contracts.SubagentInheritModel &&
-			!contracts.IsVirtualModel(session.ModelID) && !strings.Contains(session.ModelID, "/") {
-			if route, ok := fileSubagentRoute(selectionRoutes, session.ModelID); ok {
-				session.ModelID = route.ModelKey()
-			} else {
-				session.ModelID, session.ReasoningLevel = contracts.SubagentInheritModel, ""
-				modelDecision.Reason = routeReasonMissing
-			}
-		}
-	}
-	if child != nil && !contracts.IsVirtualModel(session.ModelID) {
+		modelDecision = newSubagentModelDecision(session)
 		selection := contracts.ModelSelection{ModelID: session.ModelID, Reasoning: session.ReasoningLevel}
 		var selectionReason string
 		target, selectionReason, err = e.selectConcreteSubagentLocked(selection, providers, child.parentSessionID)
 		if selectionReason != "" {
 			modelDecision.Reason = selectionReason
 		}
-		if err == nil {
-			session.ModelID = target.key()
-		}
 	} else {
-		plan, target, err = e.selectRunModelLocked(session, providers, selectionRoutes)
-		if child != nil && plan != nil && plan.reason != "" {
-			modelDecision.Reason = plan.reason
-		}
+		target, err = concreteTarget(providers, session.ModelID, session.ReasoningLevel)
 	}
 	if err != nil {
 		if session.Goal.Running() {
@@ -376,19 +339,12 @@ func (e *Engine) startRunWithModelLocked(
 		}
 		return err
 	}
-	if plan != nil && accepted != nil && accepted.route != nil && accepted.route.chosen {
-		// Background tool results belong to the same accepted user turn.
-		plan.current, plan.chosen = accepted.route.current, true
-		target = plan.current
-	}
-	if plan == nil {
-		session.ReasoningLevel = model.ReasoningLabel(target.effort)
-		if _, err := e.bindModelLocked(target.provider, target.model); err != nil {
-			if session.Goal.Running() {
-				return errors.Join(errGoalAdmissionModel, err)
-			}
-			return err
+	session.ModelID, session.ReasoningLevel = target.key(), model.ReasoningLabel(target.effort)
+	if _, err := e.bindModelLocked(target.provider, target.model); err != nil {
+		if session.Goal.Running() {
+			return errors.Join(errGoalAdmissionModel, err)
 		}
+		return err
 	}
 	allowWorkspaceMove := child == nil && accepted == nil && !resumeTeamTurn && session.SubagentType == ""
 	session, err = e.prepareSessionWorkspaceLocked(ctx, session, allowWorkspaceMove)
@@ -411,7 +367,7 @@ func (e *Engine) startRunWithModelLocked(
 		wake: make(chan struct{}, 1), pending: map[string]contracts.QueuedMessage{},
 		selection: contracts.ModelSelection{ModelID: session.ModelID, Reasoning: session.ReasoningLevel},
 		profiles:  contracts.EffectiveSubagentProfiles(e.state.Settings.Subagents),
-		model:     target.model, route: plan, routes: routes, providers: providers,
+		model:     target.model, providers: providers,
 		modelDecision: modelDecision,
 	}
 	e.recordSubagentModelLocked(run, target, "")
@@ -427,7 +383,7 @@ func (e *Engine) startRunWithModelLocked(
 	if history := e.history[session.ID]; child == nil && accepted == nil && !resumeTeamTurn && len(history) > 0 {
 		last := history[len(history)-1]
 		if last.UserInput && last.SourceText != "" {
-			run.modelIntents = parseSubagentModelIntents(last.SourceText, routes)
+			run.modelIntents = parseSubagentModelIntents(last.SourceText, providers)
 		}
 	}
 	for _, message := range slices.Backward(e.state.Messages[session.ID]) {
@@ -520,7 +476,7 @@ func (e *Engine) startRunWithModelLocked(
 		if e.taskModels == nil {
 			e.taskModels = make(map[string]taskModel)
 		}
-		e.taskModels[session.ID] = taskModel{selection: run.selection, providers: run.providers, routes: run.routes, route: run.route}
+		e.taskModels[session.ID] = taskModel{selection: run.selection, providers: run.providers}
 	}
 	e.sessionLogf(session, "run.started run=%q request=%q", run.id, requestID)
 	e.publishLocked(contracts.Event{Kind: "run.started", SessionID: session.ID, RunID: run.id, RequestID: requestID})

@@ -13,8 +13,6 @@ import (
 type taskModel struct {
 	selection contracts.ModelSelection
 	providers []model.Provider
-	routes    []contracts.VirtualRoute
-	route     *modelRoute
 }
 
 // Automatic results resume the task's accepted model, even if the picker now
@@ -37,10 +35,6 @@ func (e *Engine) setSessionModelLocked(session *contracts.Session, modelID, reas
 	}
 	if reasoning != nil {
 		session.ReasoningLevel = *reasoning
-	}
-	if _, isRoute := contracts.FindVirtualRoute(e.state.VirtualRoutes, session.ModelID, true); isRoute || contracts.IsVirtualModel(session.ModelID) {
-		_, _, err := e.selectRunModelLocked(*session, e.providers, e.state.VirtualRoutes)
-		return err
 	}
 	_, selected, err := e.resolveModel(session.ModelID)
 	if err != nil {
@@ -73,10 +67,6 @@ func (m sessionModel) selectionLocked() (contracts.Session, model.Provider, mode
 	}
 	session := e.state.Sessions[index]
 	session.ModelID, session.ReasoningLevel = m.run.selection.ModelID, m.run.selection.Reasoning
-	if r := m.run.route; r != nil {
-		session.ModelID, session.ReasoningLevel = r.current.key(), r.current.effort
-		return session, r.current.provider, r.current.model, nil
-	}
 	provider, selected, err := resolveConfiguredModel(m.run.providers, session.ModelID)
 	return session, provider, selected, err
 }
@@ -88,14 +78,6 @@ func (m sessionModel) contextLimits() agent.ContextLimits {
 	// Invalid configuration is reported at the request boundary.
 	effort, _ := selected.ResolveEffort(session.ReasoningLevel)
 	limits := agent.ContextLimits{Window: selected.ContextWindow, MaxOutput: selected.RequestOutputLimit(provider.Protocol, false), ModelKey: model.ContextKey(provider, selected, effort, m.core.state.Settings.Privacy)}
-	if plan := m.run.route; plan != nil {
-		for _, t := range plan.targets {
-			if t.model.ContextWindow > limits.Window {
-				limits.Window = t.model.ContextWindow
-				limits.MaxOutput = t.model.RequestOutputLimit(t.provider.Protocol, false)
-			}
-		}
-	}
 	return limits
 }
 
@@ -103,68 +85,14 @@ func (m sessionModel) Stream(ctx context.Context, request model.Request, emit fu
 	if err := ctx.Err(); err != nil {
 		return model.Result{}, err
 	}
-	e := m.core
-	e.mu.Lock()
-	var targets []routeTarget
-	plan := m.run.route
-	if plan == nil {
-		t, err := concreteTarget(m.run.providers, m.run.selection.ModelID, m.run.selection.Reasoning)
-		if err != nil {
-			e.mu.Unlock()
-			return model.Result{}, err
-		}
-		targets = []routeTarget{t}
-	} else {
-		targets = e.routeAttemptsLocked(plan, request)
+	target, err := concreteTarget(m.run.providers, m.run.selection.ModelID, m.run.selection.Reasoning)
+	if err != nil {
+		return model.Result{}, err
 	}
-	e.mu.Unlock()
-	if len(targets) == 0 {
-		return model.Result{}, errRouteContext
-	}
-	var failures []error
-	for i, t := range targets {
-		if err := ctx.Err(); err != nil {
-			return model.Result{}, err
-		}
-		result, err := m.streamTarget(ctx, request, emit, t)
-		if err == nil {
-			e.mu.Lock()
-			if plan != nil {
-				plan.chosen = true
-			}
-			reason := ""
-			if plan != nil {
-				reason = routeReasonForTarget(plan, t)
-			}
-			e.recordSubagentModelLocked(m.run, t, reason)
-			e.mu.Unlock()
-			return result, nil
-		}
-		var upstream *model.RouteAttemptError
-		if plan == nil || !errors.As(err, &upstream) || ctx.Err() != nil {
-			return result, err
-		}
-		failures = append(failures, fmt.Errorf("%s: %w", t.key(), err))
-		if i+1 == len(targets) {
-			return result, errors.Join(failures...)
-		}
-		if result.FirstTokenObserved {
-			if plan.parent == nil {
-				return result, err
-			}
-			// The agent discards provisional text before trying the next target.
-			// Tools are only executed after a complete response.
-			if emit != nil {
-				if err := emit(model.Delta{Retry: &model.RetryStatus{Reason: "route_failover"}}); err != nil {
-					return result, err
-				}
-			}
-		}
-	}
-	return model.Result{}, errors.Join(failures...)
+	return m.streamTarget(ctx, request, emit, target)
 }
 
-func (m sessionModel) streamTarget(ctx context.Context, request model.Request, emit func(model.Delta) error, t routeTarget) (model.Result, error) {
+func (m sessionModel) streamTarget(ctx context.Context, request model.Request, emit func(model.Delta) error, t modelTarget) (model.Result, error) {
 	e := m.core
 	e.mu.Lock()
 	var session contracts.Session
@@ -178,16 +106,12 @@ func (m sessionModel) streamTarget(ctx context.Context, request model.Request, e
 	}
 	session.ModelID, session.ReasoningLevel = t.key(), model.ReasoningLabel(t.effort)
 	provider, selected, effort := t.provider, t.model, t.effort
-	if plan := m.run.route; plan != nil {
-		plan.current = t
-		m.run.model = selected
-	}
 	gateway, err := e.bindModelLocked(provider, selected)
 	if err != nil {
 		e.mu.Unlock()
 		return model.Result{}, err
 	}
-	gateway.SingleAttempt = m.run.route != nil || m.source == string(contracts.PredictNextPrompt)
+	gateway.SingleAttempt = m.source == string(contracts.PredictNextPrompt)
 	if m.trackReply && emit != nil {
 		messages := e.state.Messages[session.ID]
 		if index := m.run.messageIndex; index < len(messages) && messages[index].ID == m.run.messageID && messages[index].ModelID != session.ModelID {
@@ -202,8 +126,8 @@ func (m sessionModel) streamTarget(ctx context.Context, request model.Request, e
 	tools := make([]model.Tool, 0, len(request.Tools))
 	for _, tool := range request.Tools {
 		if warning := mcpToolProtocolWarning(tool.Name, provider.Protocol); warning != "" {
-			if m.run.route != nil && tool.Name == request.RequiredTool {
-				return model.Result{}, &model.RouteAttemptError{Err: fmt.Errorf("%s cannot encode the required tool %s", provider.Protocol, tool.Name)}
+			if tool.Name == request.RequiredTool {
+				return model.Result{}, fmt.Errorf("%s cannot encode the required tool %s", provider.Protocol, tool.Name)
 			}
 			request.System += "\n" + warning
 			continue

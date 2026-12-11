@@ -202,7 +202,7 @@ func (a *composerController) modelPickerColumns() (providerWidth, modelWidth flo
 		}
 	}
 	if a.picker == nil {
-		providerWidth = max(providerWidth, measure(tr("Model management"), 400)+managementRowChrome, measure(tr("Configure virtual routes"), 400)+managementRowChrome)
+		providerWidth = max(providerWidth, measure(tr("Model management"), 400)+managementRowChrome)
 	} else {
 		for _, choice := range a.picker.choices {
 			providerWidth = max(providerWidth, measure(tr(choice.label), 400)+modelRowChrome)
@@ -759,7 +759,6 @@ func (a *composerController) activateModelRow(rows []modelRow, index int) {
 		a.reasoning = ""
 	}
 	a.modelID = rows[index].model.ID
-	a.modelSelectionInvalid = false
 	a.modelChanged()
 	a.setModelMenu(false)
 }
@@ -884,7 +883,6 @@ func (a *composerController) modelListCards(budget, providerWidth, modelWidth fl
 				open              func()
 			}{
 				{"model-settings", "Model management", "settings", a.openModelSettings},
-				{"model-route-settings", "Configure virtual routes", "fork", func() { a.setModelMenu(false); a.setEffortMenu(false); a.navigate("settings/Virtual routes") }},
 			} {
 				designsystem.PromptChoice(false).Key(action.key).Style(s.Width(s.Fill)).Label(tr(action.label)).Children(func() {
 					icon(action.glyph, 14)
@@ -1115,9 +1113,6 @@ type modelRow struct {
 }
 
 func (a *composerController) pickerProviderName(p contracts.Provider) string {
-	if p.ID == contracts.VirtualRouteProviderID {
-		return a.t("Virtual routes")
-	}
 	return p.Name
 }
 

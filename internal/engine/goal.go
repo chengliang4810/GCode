@@ -416,7 +416,7 @@ func (g goalModel) Stream(
 		request.ContextChange = "goal_recovery"
 	}
 	result, callErr := g.inner.Stream(ctx, request, emit)
-	overflow := primaryWork && (model.IsContextOverflow(callErr) || errors.Is(callErr, errRouteContext))
+	overflow := primaryWork && model.IsContextOverflow(callErr)
 	if overflow && estimated == 0 {
 		estimated = agent.EstimateContextTokens(request)
 	}

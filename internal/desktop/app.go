@@ -62,7 +62,6 @@ type App struct {
 	switchDevice                                       func(string, func(error))
 	connections                                        contracts.ConnectionSettingsService
 	runtimeUI                                          runtimeSettingsState
-	routeEditor                                        virtualRouteEditor
 	modelsUI                                           modelSettingsState
 	capabilityUI                                       capabilitySettingsState
 	settingsRemoval                                    settingsRemovalState
@@ -1328,7 +1327,7 @@ func (a *App) deviceLabel() string {
 	return a.t("This device")
 }
 func (a *App) modelLabel() string {
-	if a.modelSelectionInvalid || a.centralControls().invalidVirtualRouteSelection() {
+	if a.centralControls().invalidModelSelection() {
 		return a.t("Please select a model")
 	}
 	if a.state.Runtime != nil {

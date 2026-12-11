@@ -1,5 +1,9 @@
 # 更新日志
 
+## 未发布 / Unreleased
+
+- 移除虚拟路由、灵动岛和调用轨迹。 / Removed virtual routes, Dynamic Island, and model call trajectory.
+
 ## 0.0.14-beta
 
 - 桌面支持在原消息位置编辑文字和附件，替换并重发。无法编辑时隐藏入口。

@@ -110,12 +110,12 @@ func TestSubagentProfilesRejectAmbiguousConfiguration(t *testing.T) {
 }
 
 func TestSubagentModelDeclarationAndSourceAwareMerge(t *testing.T) {
-	selection, err := SubagentModelDeclaration("deep-review", "Extra high")
-	if err != nil || selection == nil || selection.ModelID != "deep-review" || selection.Reasoning != "xhigh" {
+	selection, err := SubagentModelDeclaration("provider/deep-review", "Extra high")
+	if err != nil || selection == nil || selection.ModelID != "provider/deep-review" || selection.Reasoning != "xhigh" {
 		t.Fatalf("declaration = %+v, %v", selection, err)
 	}
-	if _, err := SubagentModelDeclaration("provider/model", "high"); err == nil {
-		t.Fatal("accepted a provider/model declaration from a file layer")
+	if _, err := SubagentModelDeclaration("unqualified-model", "high"); err == nil {
+		t.Fatal("accepted a model without a provider ID")
 	}
 	file := SubagentProfile{
 		ID: "review", Name: "Review", Description: "Review changes", Prompt: "FILE PROMPT",
@@ -136,7 +136,7 @@ func TestSubagentModelDeclarationAndSourceAwareMerge(t *testing.T) {
 	omitted := MergeSubagentProfiles([]SubagentProfile{file}, []SubagentProfile{{
 		ID: "review", Source: SubagentProfileSourceSettings,
 	}})
-	if omitted[0].Model == nil || omitted[0].Model.ModelID != "deep-review" || omitted[0].ModelSource != SubagentModelSourceFile {
+	if omitted[0].Model == nil || omitted[0].Model.ModelID != "provider/deep-review" || omitted[0].ModelSource != SubagentModelSourceFile {
 		t.Fatalf("an omitted Settings model replaced the file declaration: %+v", omitted[0])
 	}
 }

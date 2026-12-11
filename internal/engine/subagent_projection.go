@@ -150,18 +150,6 @@ func (e *Engine) fileSubagentModelStatusLocked(profile contracts.SubagentProfile
 	if selection == nil || strings.TrimSpace(selection.ModelID) == "" || strings.EqualFold(selection.ModelID, contracts.SubagentInheritModel) {
 		return contracts.SubagentModelStatusInherit
 	}
-	if contracts.IsVirtualModel(selection.ModelID) {
-		if _, ok := contracts.FindVirtualRoute(e.state.VirtualRoutes, selection.ModelID, false); ok {
-			return contracts.SubagentModelStatusResolved
-		}
-		return contracts.SubagentModelStatusMissing
-	}
-	if profile.ModelSource == contracts.SubagentModelSourceFile {
-		if _, ok := contracts.FindVirtualRoute(e.state.VirtualRoutes, selection.ModelID, false); ok {
-			return contracts.SubagentModelStatusResolved
-		}
-		return contracts.SubagentModelStatusMissing
-	}
 	if slices.ContainsFunc(e.state.Models, func(model contracts.Model) bool { return model.ID == selection.ModelID }) {
 		return contracts.SubagentModelStatusResolved
 	}

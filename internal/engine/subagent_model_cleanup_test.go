@@ -31,7 +31,7 @@ func TestDeletingConfiguredModelsResetsOnlyDirectSubagentSelections(t *testing.T
 	})
 	state.Settings.Subagents = append(state.Settings.Subagents, contracts.SubagentProfile{
 		ID: "route", Name: "Route", Description: "Route selection",
-		Model: &contracts.ModelSelection{ModelID: "virtual:review", Reasoning: "high"},
+		Model: &contracts.ModelSelection{ModelID: "other/review", Reasoning: "high"},
 	})
 	state.Settings.Subagents = append(state.Settings.Subagents, contracts.SubagentProfile{
 		ID: "provider", Name: "Provider", Description: "Provider selection",
@@ -60,8 +60,8 @@ func TestDeletingConfiguredModelsResetsOnlyDirectSubagentSelections(t *testing.T
 	if direct.Model != nil || !direct.ModelSet || direct.ModelSource != contracts.SubagentModelSourceSettings {
 		t.Fatalf("deleted direct model was not reset to explicit inherit: %+v", direct)
 	}
-	if route.Model == nil || route.Model.ModelID != "virtual:review" {
-		t.Fatalf("virtual route selection was reset with provider model: %+v", route)
+	if route.Model == nil || route.Model.ModelID != "other/review" {
+		t.Fatalf("other provider selection was reset with provider model: %+v", route)
 	}
 	if err := core.Execute(t.Context(), contracts.Command{Kind: "provider.delete", ID: provider.ID}); err != nil {
 		t.Fatal(err)
@@ -74,8 +74,8 @@ func TestDeletingConfiguredModelsResetsOnlyDirectSubagentSelections(t *testing.T
 		if profile.ID == "provider" && (profile.Model != nil || !profile.ModelSet || profile.ModelSource != contracts.SubagentModelSourceSettings) {
 			t.Fatalf("provider deletion did not reset the direct model: %+v", profile)
 		}
-		if profile.ID == "route" && (profile.Model == nil || profile.Model.ModelID != "virtual:review") {
-			t.Fatalf("provider deletion changed a virtual route selection: %+v", profile)
+		if profile.ID == "route" && (profile.Model == nil || profile.Model.ModelID != "other/review") {
+			t.Fatalf("provider deletion changed a other provider selection: %+v", profile)
 		}
 	}
 }

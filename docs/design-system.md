@@ -37,7 +37,7 @@ GCode 已经有一套可用的桌面设计基础，但它分成两层：几何�
 
 - 桌面包装器和仍留在 desktop 的基础原语：`textButton`、`primaryButton`、`secondaryButton`、`dangerButton`、`iconButton`、`inlineIconButton`、`controlMenuButton`、`controlSwitch`。文本输入、复选框、选择器、刻度滑块及横向滚动条已进入 `internal/designsystem`。
 - 跨页面复合控件：`controlMenuSearch`、`controlQuestionOption`、`controlSidebar*`、`controlMetric*`、`controlMessageRail*`、`controlToast`、资源卡片/头像/徽章和停止按钮；通用行按钮和选择行已进入 `internal/designsystem`。
-- 领域复合控件：`controlTodo*`、`controlComposerTarget*`、`controlComposerFooter*`、`controlIsland*`、`controlReorder*`、`controlSessionActivity*`。这些控件包含明确的业务语义，不能仅因名字带 `control` 就全部下沉为通用设计系统。
+- 领域复合控件：`controlTodo*`、`controlComposerTarget*`、`controlComposerFooter*`、`controlReorder*`、`controlSessionActivity*`。这些控件包含明确的业务语义，不能仅因名字带 `control` 就全部下沉为通用设计系统。
 
 `internal/designsystem/button.go` 提供 `designsystem.Button` 和 `ButtonPlain`、`ButtonSecondary`、`ButtonPrimary`、`ButtonDanger`、`ButtonCaptionClose` 五个变体；`input.go` 提供 `TextInput` 和 `TextArea`；`checkbox.go` 提供 `Checkbox` 和 `CheckboxOption`；`search.go` 提供搜索头行 `SearchHeader` 与其中的无边框输入 `SearchInput`，几何由 `design.SearchHeader()` 维护；`resource.go` 提供资源列表行 `ResourceListRow`，供资源和技能设置页共用。`internal/desktop/settings_controls.go` 的按钮包装器和 `controlSecretInput` 通过这些原语接入共享外观。标准按钮/输入原语已经有唯一实现，但工作树中仍有页面专用 `ui.ButtonBase`、`ui.TextInputBase` 和自绘控件，所以页面迁移尚未完成。
 
@@ -98,7 +98,7 @@ GCode 已经有一套可用的桌面设计基础，但它分成两层：几何�
 - 主聊天/侧聊/composer：`chat.go`、`composer_*.go`、`transcript*.go`；
 - 模型和项目选择：`model_picker.go`、`model_catalog.go`、`project_picker.go`、`project_select.go`；
 - 侧栏和会话信息：`sidebar_*.go`、`session_info.go`、`session_activity.go`；
-- 工作流、自动化、团队、动态岛：`workflow_*.go`、`automations.go`、`team_*.go`、`agent_island*.go`；
+- 工作流、自动化、团队：`workflow_*.go`、`automations.go`、`team_*.go`；
 - 移动端页面：`phone_settings.go`、`projects.go`、`session_workspace.go`、`devices.go`、`target.go`。
 
 页面可以组合共享控件，但不应把 `settings.update`、provider save、workflow save 或核心命令写进共享组件。
@@ -202,7 +202,7 @@ GCode 已经有一套可用的桌面设计基础，但它分成两层：几何�
 目标是让 token 的维护位置能解释大多数常用几何，同时避免过度抽象。
 
 1. 统计并归类剩余 `Radius`、`Padding`、`Gap`、`Height` 和 `Size` 字面量；只把出现于多个业务域且语义相同的值加入 `Controls()` 或新的语义 token。
-2. 将 `settings_controls.go` 中纯视觉、跨页面的部分逐步移到 `internal/designsystem`；`controlTodo*`、`controlComposer*`、`controlIsland*` 等保留在 desktop，除非出现第二个真正独立的调用域。
+2. 将 `settings_controls.go` 中纯视觉、跨页面的部分逐步移到 `internal/designsystem`；`controlTodo*`、`controlComposer*` 等保留在 desktop，除非出现第二个真正独立的调用域。
 3. 让设置页、聊天、工作流、团队和资源页复用同一套共享组件回归；验证布局、可访问名称、tooltip、拖拽和键盘路径，而不只验证截图。
 4. 移动端只做自身 `mobile/theme.go`/`mobile/controls.go` 的重复清理。除 `internal/i18n` 和语义名称外，不建立桌面/移动控件的共享视觉 token。
 

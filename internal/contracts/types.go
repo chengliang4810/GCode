@@ -43,7 +43,6 @@ type Snapshot struct {
 	UserResources       UserResourceState              `json:"userResources"`
 	SkillImportPreview  *SkillImportPreview            `json:"skillImportPreview,omitempty"`
 	Runtime             *RuntimeInfo                   `json:"runtime,omitempty"`
-	VirtualRoutes       []VirtualRoute                 `json:"virtualRoutes,omitempty"`
 	CustomProviders     []ProviderConfiguration        `json:"customProviders,omitempty"`
 	Integrations        IntegrationState               `json:"integrations"`
 	ModelCatalog        ModelCatalogState              `json:"modelCatalog"`
@@ -672,7 +671,6 @@ type Command struct {
 	Resource        *ResourceInput        `json:"resource,omitempty"`
 	Goal            *GoalInput            `json:"goal,omitempty"`
 	GoalEdit        *GoalEditInput        `json:"goalEdit,omitempty"`
-	VirtualRoute    *VirtualRoute         `json:"virtualRoute,omitempty"`
 	Provider        *ProviderInput        `json:"provider,omitempty"`
 	Reorder         *ReorderInput         `json:"reorder,omitempty"`
 	Workflow        *WorkflowCommand      `json:"workflow,omitempty"`

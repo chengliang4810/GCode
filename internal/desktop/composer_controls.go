@@ -1,6 +1,8 @@
 package desktop
 
 import (
+	"slices"
+
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/designsystem"
@@ -17,7 +19,6 @@ type composerControls struct {
 	modelMenu                           *ui.Signal[bool]
 	effortMenu                          *ui.Signal[bool]
 	modelSearchOpen                     bool
-	modelSelectionInvalid               bool
 	modelRowsRevision                   *ui.Signal[uint64]
 	modelScrollRequest                  *ui.Signal[uint64]
 	modelFirstVisible, modelLastVisible int
@@ -65,7 +66,7 @@ func (a *composerController) selectedModel() contracts.Model {
 }
 
 func (a *composerController) modelLabel() string {
-	if a.modelSelectionInvalid || a.invalidVirtualRouteSelection() {
+	if a.invalidModelSelection() {
 		return a.t("Please select a model")
 	}
 	if a.sessionID == "" && a.modelNoAgents() {
@@ -77,12 +78,12 @@ func (a *composerController) modelLabel() string {
 	return a.t("Select model")
 }
 
-func (a *composerController) invalidVirtualRouteSelection() bool {
+func (a *composerController) invalidModelSelection() bool {
 	id := a.modelID
 	if id == "" && a.sessionID != "" {
 		id = a.currentSession().ModelID
 	}
-	return contracts.IsVirtualModel(id) && !a.virtualRouteAvailable(id)
+	return id != "" && len(a.state.Models) != 0 && !slices.ContainsFunc(a.state.Models, func(entry contracts.Model) bool { return entry.ID == id })
 }
 
 func (a *composerController) selectedProvider() contracts.Provider {
@@ -217,7 +218,7 @@ func (a *composerController) modelTrigger(observePanel ...func(ui.Element)) ui.E
 		if manageModels() {
 			view.label = "Configure models"
 		}
-		if a.modelSelectionInvalid || a.invalidVirtualRouteSelection() {
+		if a.invalidModelSelection() {
 			view.label = "Please select a model"
 		}
 		if model := a.selectedModel(); model.ID != "" && !manageModels() {

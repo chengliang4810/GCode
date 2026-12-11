@@ -72,7 +72,6 @@ type subagentExecution struct {
 	parentSessionID string
 	parentBlockID   string
 	teamTaskID      string
-	teamTaskRoute   *contracts.VirtualRoute
 	profile         contracts.SubagentProfile
 	background      bool
 	providers       []model.Provider
@@ -119,9 +118,6 @@ func (e *Engine) delegationTool(
 		description.Write(encoded)
 		description.WriteByte('\n')
 	}
-	if run != nil {
-		description.WriteString(subagentRouteCatalog(run.routes, run.providers))
-	}
 	return delegationTool{
 		definition: model.Tool{
 			Name: "Agent", Description: description.String(),
@@ -135,7 +131,7 @@ func (e *Engine) delegationTool(
 					},
 					"subagent_type":     map[string]any{"type": "string", "enum": types},
 					"run_in_background": map[string]any{"type": "boolean", "description": "Run asynchronously when true; defaults to false. Prefer JSON booleans true/false without quotes. The host also accepts the exact strings \"true\" and \"false\"."},
-					"model":             map[string]any{"type": "string", "description": "The virtual route name or alias explicitly requested by the user for this agent, or inherit."},
+					"model":             map[string]any{"type": "string", "description": "The provider/model ID explicitly requested by the user for this agent, or inherit."},
 					"effort":            map[string]any{"type": "string", "enum": subagentEffortIDs, "description": "The reasoning level explicitly requested by the user for this agent."},
 				},
 			},
@@ -185,7 +181,7 @@ func (e *Engine) delegationTool(
 				if profile.Model != nil {
 					base = *profile.Model
 				}
-				value := overlaySubagentModel(base, intent.selection(run.routes))
+				value := overlaySubagentModel(base, intent.selection())
 				selected.Model = &value
 			}
 			child, active, err := e.spawnSubagentLocked(
