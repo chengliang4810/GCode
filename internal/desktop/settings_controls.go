@@ -836,13 +836,14 @@ func controlResourceMember(name, role string) ui.Element {
 
 func controlInitialAvatar(name string) {
 	c := ui.Current()
-	s, t := design.Controls(), c.Theme()
+	s := design.Controls()
 	size := s.ResourceIconSize
 	// TODO(mygo 1.0): .Size(size) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .Radius(size / 2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .Background(mygostyle.Palette.Accent.Alpha(.18).Over(t.SurfaceHover)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Box().Style(mygostyle.Width(size), mygostyle.Height(size), mygostyle.NoShrink(true), mygostyle.Radius(size/2), mygostyle.Background(mygostyle.Palette.
-		Accent.Alpha(.18).Over(t.SurfaceHover)), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center)).AccessHidden(true).Children(func() {
+	ui.Box().Style(mygostyle.Width(size), mygostyle.Height(size), mygostyle.NoShrink(true), mygostyle.Radius(size/2),
+		mygostyle.Background(func() mygostyle.Color { return mygostyle.Palette.Accent.Alpha(.18).Over(c.Theme().SurfaceHover) }),
+		mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center)).AccessHidden(true).Children(func() {
 		initial, _ := utf8.DecodeRuneInString(strings.TrimSpace(name))
 		if initial == utf8.RuneError {
 			icon("bot", s.IconSize)
@@ -1021,7 +1022,6 @@ func (a *App) controlStopButton(label string) ui.Element {
 // controlToast uses semantic colors and icons so meaning does not rely on color.
 func controlToast(kind toastKind, message string) ui.Element {
 	c := ui.Current()
-	t := c.Theme()
 	color, glyph := mygostyle.Palette.Accent, "info-circle"
 	role := ui.RoleStatus
 	switch kind {
@@ -1034,7 +1034,11 @@ func controlToast(kind toastKind, message string) ui.Element {
 	}
 	// TODO(mygo 1.0): .Background(color.Alpha(.08).Over(t.Surface)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .Border(color.Alpha(.4).Over(t.Border)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	row := ui.Row().Role(role).Label(message).Style(mygostyle.Padding(10, 14), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center), mygostyle.Radius(10), mygostyle.Background(color.Alpha(.08).Over(t.Surface)), mygostyle.BorderWidth(1), mygostyle.BorderColor(color.Alpha(.4).Over(t.Border)))
+	row := ui.Row().Role(role).Label(message).Style(
+		mygostyle.Padding(10, 14), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center), mygostyle.Radius(10), mygostyle.BorderWidth(1),
+		mygostyle.Background(func() mygostyle.Color { return color.Alpha(.08).Over(c.Theme().Surface) }),
+		mygostyle.BorderColor(func() mygostyle.Color { return color.Alpha(.4).Over(c.Theme().Border) }),
+	)
 	row.Children(func() {
 		ui.Icon(assets.Icon(glyph)).Style(mygostyle.Width(16), mygostyle.Height(16), mygostyle.NoShrink(true), mygostyle.TextColor(color))
 		ui.Text(message).Style(mygostyle.MinWidth(0), mygostyle.Shrink(1), mygostyle.TextColor(mygostyle.Palette.Text))
@@ -1052,10 +1056,11 @@ func controlTeamChatLink(label string) ui.Element {
 
 func controlTeamMessageBubble(own bool, message string) {
 	c := ui.Current()
-	theme := c.Theme()
-	background := mygostyle.Palette.SurfaceHover
-	if own {
-		background = mygostyle.Palette.Accent.Alpha(.23).Over(theme.Surface)
+	background := func() mygostyle.Color {
+		if own {
+			return mygostyle.Palette.Accent.Alpha(.23).Over(c.Theme().Surface)
+		}
+		return mygostyle.Palette.SurfaceHover
 	}
 	ui.Box().Style(mygostyle.MaxWidth(mygostyle.Percent(100)), mygostyle.MinWidth(0), mygostyle.Radius(design.PanelRadius), mygostyle.Padding(design.SpaceSM, design.SpaceMD), mygostyle.Background(background)).Children(func() {
 		ui.Text(message).Style(mygostyle.MinWidth(0), mygostyle.TextColor(mygostyle.Palette.Text))
