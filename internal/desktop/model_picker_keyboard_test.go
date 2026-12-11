@@ -201,7 +201,7 @@ func TestSideReasoningPickerPreservesOwnership(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyHome)
 	state := a.sideComposer(child.ID)
-	if state.reasoning != "Low" || a.reasoning != mainReason || a.modelID != mainModel || a.effortMenu {
+	if state.reasoning != "Low" || a.reasoning != mainReason || a.modelID != mainModel || a.effortMenuOpen() {
 		t.Fatal("side reasoning changed the main composer")
 	}
 	var updated bool
@@ -217,7 +217,7 @@ func TestSideReasoningPickerPreservesOwnership(t *testing.T) {
 		t.Fatal("side effort bypassed typed session update")
 	}
 	tt.Key(0, ui.KeyEscape)
-	if state.effortMenu {
+	if state.effortMenuOpen() {
 		t.Fatal("side effort popup did not close")
 	}
 }
@@ -233,7 +233,7 @@ func TestReasoningPickerKeyboardAndModelSearchRemainIndependent(t *testing.T) {
 		want string
 	}{{ui.KeyEnd, "Max"}, {ui.KeyLeft, "High"}, {ui.KeyHome, "Low"}, {ui.KeyRight, "Medium"}} {
 		tt.Key(0, step.key)
-		if a.reasoning != step.want || a.modelMenuOpen() || !a.effortMenu {
+		if a.reasoning != step.want || a.modelMenuOpen() || !a.effortMenuOpen() {
 			t.Fatalf("effort key selected %q want %q", a.reasoning, step.want)
 		}
 	}
@@ -241,7 +241,7 @@ func TestReasoningPickerKeyboardAndModelSearchRemainIndependent(t *testing.T) {
 	if err := openTestModelList(tt, "Select model"); err != nil {
 		t.Fatal(err)
 	}
-	if !tt.Focused("Search models") || a.effortMenu {
+	if !tt.Focused("Search models") || a.effortMenuOpen() {
 		t.Fatal("model list did not focus search independently")
 	}
 	tt.Key(0, ui.KeyDown)

@@ -50,7 +50,7 @@ func TestModelTriggerOpenAndHoverWash(t *testing.T) {
 		t.Run(tc.appearance, func(t *testing.T) {
 			a := modelSurfaceTestApp(t, tc.appearance)
 			a.setModelMenu(true)
-			a.effortMenu = false
+			a.setEffortMenu(false)
 			tt := ui.NewTester(func() {
 				c := ui.Current()
 				a.palette = design.Palette("gcode-"+tc.appearance, tc.appearance == "dark")
@@ -93,7 +93,7 @@ func TestModelRowsOnlyPaintBackgroundOnPointerHover(t *testing.T) {
 		t.Run(appearance, func(t *testing.T) {
 			a := modelSurfaceTestApp(t, appearance)
 			a.setModelMenu(true)
-			a.effortMenu = false
+			a.setEffortMenu(false)
 			a.modelProvider, a.modelID = "claude", "gpt-5.4"
 			a.modelCursor = 0
 			tt := ui.NewTester(func() {
@@ -187,7 +187,7 @@ func modelSurfaceTestApp(t *testing.T, appearance string) *App {
 	}
 	a = modelSnapshotApp(t, a.state)
 	a.setModelMenu(false)
-	a.effortMenu = true
+	a.setEffortMenu(true)
 	return a
 }
 

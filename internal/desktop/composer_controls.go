@@ -11,19 +11,20 @@ import (
 // composerControls is UI/configuration state, shared by the central and side
 // composers. It owns no service, goroutine, settings transaction or window.
 type composerControls struct {
-	prompt                                               promptEditor
-	modelID, reasoning                                   string
-	modelQuery, modelProvider, effortModel, effortReason string
-	modelMenu                                            *ui.Signal[bool]
-	effortMenu, modelSearchOpen                          bool
-	modelSelectionInvalid                                bool
-	modelRowsRevision                                    *ui.Signal[uint64]
-	modelScrollRequest                                   *ui.Signal[uint64]
-	modelFirstVisible, modelLastVisible                  int
-	modelCursor                                          int
-	modelSearch                                          composerInputState
-	effortValue                                          float64
-	effortMotion                                         effortMotion
+	prompt                              promptEditor
+	modelID, reasoning                  string
+	modelQuery, modelProvider           string
+	modelMenu                           *ui.Signal[bool]
+	effortMenu                          *ui.Signal[bool]
+	modelSearchOpen                     bool
+	modelSelectionInvalid               bool
+	modelRowsRevision                   *ui.Signal[uint64]
+	modelScrollRequest                  *ui.Signal[uint64]
+	modelFirstVisible, modelLastVisible int
+	modelCursor                         int
+	modelSearch                         composerInputState
+	effortValue                         float64
+	effortMotion                        effortMotion
 }
 
 // composerController binds reusable native controls to one captured session.
@@ -187,6 +188,21 @@ func (s *composerControls) setModelMenu(open bool) {
 	s.modelMenuSignal().Set(open)
 }
 
+func (s *composerControls) effortMenuSignal() *ui.Signal[bool] {
+	if s.effortMenu == nil {
+		s.effortMenu = ui.NewSignal(false)
+	}
+	return s.effortMenu
+}
+
+func (s *composerControls) effortMenuOpen() bool {
+	return s.effortMenu != nil && s.effortMenu.Get()
+}
+
+func (s *composerControls) setEffortMenu(open bool) {
+	s.effortMenuSignal().Set(open)
+}
+
 func (a *composerController) modelTrigger(observePanel ...func(ui.Element)) ui.Element {
 	label := "Select model"
 	manageModels := a.sessionID == "" && a.modelNoAgents()
@@ -229,7 +245,7 @@ func (a *composerController) modelTrigger(observePanel ...func(ui.Element)) ui.E
 		}
 		open := !a.modelMenuOpen()
 		if open {
-			a.effortMenu = false
+			a.setEffortMenu(false)
 			a.modelQuery = ""
 			a.modelSearchOpen = false
 			a.modelProvider = ""

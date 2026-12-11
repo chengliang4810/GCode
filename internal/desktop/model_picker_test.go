@@ -21,7 +21,7 @@ func TestCaptureModelPickerAudit(t *testing.T) {
 	}
 	for _, appearance := range []string{"light", "dark"} {
 		a := modelSurfaceTestApp(t, appearance)
-		a.effortMenu = false
+		a.setEffortMenu(false)
 		a.setModelMenu(true)
 		tt := ui.NewTester(a.View, 1320, 880)
 		writeModelSurfaceEvidence(t, "model-list-"+appearance, tt, map[string]any{"scope": "implementation layout"})
@@ -341,7 +341,7 @@ func TestIndependentReasoningPickerAndModelSelection(t *testing.T) {
 	if err := tt.Click("Select reasoning effort"); err != nil {
 		t.Fatal(err)
 	}
-	if a.modelMenuOpen() || !a.effortMenu {
+	if a.modelMenuOpen() || !a.effortMenuOpen() {
 		t.Fatal("reasoning control opened the model list")
 	}
 	if err := tt.Click("Reasoning effort"); err != nil {
@@ -354,7 +354,7 @@ func TestIndependentReasoningPickerAndModelSelection(t *testing.T) {
 	if err := openTestModelList(tt, "Select model"); err != nil {
 		t.Fatal(err)
 	}
-	if a.effortMenu || !a.modelMenuOpen() {
+	if a.effortMenuOpen() || !a.modelMenuOpen() {
 		t.Fatal("model list did not replace reasoning popup")
 	}
 	if _, ok := tt.Find("Reasoning effort"); ok {

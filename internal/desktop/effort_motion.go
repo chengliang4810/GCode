@@ -119,9 +119,7 @@ type effortSliderPaint struct {
 // stop, count how many the ladder has, and pressed whether the pointer holds
 // the slider. A still frame lands every transition at once; a live one lets
 // the accent's light flow.
-func (m *effortMotion) paint(level, count int, pressed, still, live bool) effortSliderPaint {
-	c := ui.Current()
-	now := c.Now()
+func (m *effortMotion) paint(now time.Time, level, count int, pressed, still, live bool) (effortSliderPaint, time.Duration) {
 	target := float32(0)
 	if count > 1 {
 		target = float32(level) / float32(count-1)
@@ -133,13 +131,12 @@ func (m *effortMotion) paint(level, count int, pressed, still, live bool) effort
 	if live {
 		breath = .5 + .5*float32(math.Sin(effortTau*float64(m.phase)))
 	}
+	var next time.Duration
 	switch {
 	case moving || pressing:
-		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-		c.After(effortTransitionTick)
+		next = effortTransitionTick
 	case live:
-		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-		c.After(effortShimmerTick)
+		next = effortShimmerTick
 	}
 	return effortSliderPaint{
 		fraction: fraction,
@@ -149,7 +146,7 @@ func (m *effortMotion) paint(level, count int, pressed, still, live bool) effort
 		count:    count,
 		live:     live,
 		maximum:  count > 1 && level == count-1,
-	}
+	}, next
 }
 
 // advance moves the flowing light's phase while the accent is alive, and
@@ -195,28 +192,6 @@ func effortFraction(x, width float32) float32 {
 		return 0
 	}
 	return min(max((x-effortThumbInset)/(width-2*effortThumbInset), 0), 1)
-}
-
-// effortPointerFraction maps the pointer to the slider's travel.
-func effortPointerFraction(slider ui.Element) (float32, bool) {
-	bounds := slider.Bounds()
-	if bounds.W <= 2*effortThumbInset {
-		return 0, false
-	}
-	// TODO(mygo 1.0): PointerPosition is gone: .OnPointerMove(func(x, y float32) { … }), or X and Y of .OnPointer's ui.PointerEvent
-	x, _, _ := slider.PointerPosition()
-	return effortFraction(x, bounds.W), true
-}
-
-// effortLive reports whether the slider's accent may move. The reference
-// holds its light still while the window is not in front, and reduced motion
-// or a fixture frame holds it still too.
-func (a *composerController) effortLive() bool {
-	c := ui.Current()
-	if a.reduceMotion() || c.Instant() {
-		return false
-	}
-	return a.win == nil || a.win.IsFocused()
 }
 
 // effortGlow is the accent's coloured halo, the reference's

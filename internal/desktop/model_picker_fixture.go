@@ -109,7 +109,7 @@ func (f *ModelPickerFixture) SetScene(appearance string) error {
 	f.app.state.Settings.Appearance.Mode = appearance
 	f.app.state.Settings.Appearance.ThemeID = "gcode-" + appearance
 	f.app.setModelMenu(true)
-	f.app.effortMenu = false
+	f.app.setEffortMenu(false)
 	f.app.modelQuery, f.app.modelProvider = "", ""
 	f.app.centralControls().openModelList()
 	return nil
@@ -186,7 +186,7 @@ func (f *ModelPickerFixture) View() {
 	next := ModelPickerFixtureState{
 		Appearance: f.appearance, Width: width, Height: height,
 		ProviderID: model.ProviderID,
-		ModelID:    a.modelID, Reasoning: a.reasoning, PopoverOpen: a.modelMenuOpen() || a.effortMenu,
+		ModelID:    a.modelID, Reasoning: a.reasoning, PopoverOpen: a.modelMenuOpen() || a.effortMenuOpen(),
 		Fast: fast, ContextWindow: contextWindow,
 		Surface: "opaque", MotionPreference: "reduced",
 		NativeWindow: a.win != nil, OneXOptionText: a.centralControls().modelOptionPixelSnap(),

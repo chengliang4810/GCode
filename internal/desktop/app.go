@@ -1097,7 +1097,7 @@ func (a *App) setSelectedSession(id string, preserveWorkspace bool) {
 	a.expanded["conversation-find"] = false
 	a.conversationQuery, a.findIndex = "", -1
 	a.setModelMenu(false)
-	a.effortMenu = false
+	a.setEffortMenu(false)
 	a.modelProvider, a.modelQuery = "", ""
 	a.projectMenu, a.deviceMenu, a.branchMenu = false, false, false
 	for _, s := range a.state.Sessions {

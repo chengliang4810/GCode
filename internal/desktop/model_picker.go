@@ -27,11 +27,10 @@ const (
 	modelRowChrome        float32 = 36
 )
 
-func (a *composerController) effortPanelShortcuts() {
-	c := ui.Current()
+func (a *composerController) effortPanelShortcuts(panel ui.Element) {
 	for _, key := range []ui.Key{ui.KeyLeft, ui.KeyRight, ui.KeyHome, ui.KeyEnd} {
 		// TODO(mygo 1.0): c.OnShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown; for the keys while the focus is inside an element, el.OnShortcut(mods, key, fn)
-		c.OnShortcut(0, key, func() {
+		panel.OnShortcut(0, key, func() {
 			effort := a.reasoningChoice()
 			if len(effort.levels) == 0 {
 				return
@@ -96,13 +95,13 @@ func (a *composerController) pickReasoningChoice(effort reasoningChoiceState, in
 	if index < 0 || index >= len(effort.levels) || (index == effort.selected && effort.unavailable == "") {
 		return
 	}
+	a.effortValue = float64(index)
 	if effort.option.ID != "" {
 		a.pickModelOption(a.selectedModel(), effort.option, effort.levels[index])
 		return
 	}
 	a.reasoning = effort.levels[index]
-	a.effortReason = a.reasoning
-	a.effortValue = float64(index)
+	a.refreshModelRows()
 	a.modelChanged()
 }
 
@@ -132,6 +131,7 @@ func (a *composerController) pickModelOption(model contracts.Model, option contr
 		values[key] = choice
 	}
 	a.state.Settings.ModelPicker.Options = values
+	a.refreshModelRows()
 	a.saveSettings()
 }
 
@@ -279,71 +279,58 @@ func (a *composerController) modelPopover(anchor ui.Element, observePanel ...fun
 	}, ui.Placement{Side: side, Align: s.End, Offset: 6, EdgeMargin: composerSelectorInset})
 }
 
-func placeComposerSelector(panel, anchor ui.Element, below bool) {
-	if below {
-		// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .AttachTo is not in 1.0: see docs/ui/migration.md
-		panel.AttachTo(anchor, s.AnchorBottomEnd, s.AnchorTopEnd).Margin(6, 0, 0, 0)
-	} else {
-		// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
-		panel.AttachTo(anchor, s.AnchorTopEnd, s.AnchorBottomEnd).Margin(0, 0, 6, 0)
-	}
-	// TODO(mygo 1.0): .SnapToWindow is not in 1.0: see docs/ui/migration.md
-	panel.SnapToWindow(composerSelectorInset)
-}
-
-func (a *composerController) reasoningTrigger() (anchor, panel ui.Element) {
-	c := ui.Current()
+func (a *composerController) reasoningTrigger() {
 	effort := a.reasoningChoice()
 	if len(effort.levels) == 0 {
-		a.effortMenu = false
-		return ui.Element{}, ui.Element{}
+		a.setEffortMenu(false)
+		return
 	}
-	label := "Reasoning"
-	if effort.unavailable == "" {
-		label = effort.label()
+	revision, _ := a.modelListSignals()
+	label := func() string {
+		revision.Get()
+		choice := a.reasoningChoice()
+		if choice.unavailable != "" || len(choice.levels) == 0 {
+			return tr("Reasoning")
+		}
+		return tr(choice.label())
 	}
-	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-	button := designsystem.ComposerTrigger(c.Key("reasoning-trigger"), designsystem.ComposerReasoningTrigger, a.effortMenu, a.palette.Hover).
-		Label(tr(a.controlLabel("Select reasoning effort"))).Tooltip(tr(a.controlLabel("Reasoning effort")))
+	button := designsystem.ComposerTrigger(designsystem.ComposerReasoningTrigger, a.effortMenuOpen(), a.palette.Hover).
+		Key("reasoning-trigger").Label(tr(a.controlLabel("Select reasoning effort"))).Tooltip(tr(a.controlLabel("Reasoning effort")))
 	button.Children(func() {
 		icon("brain", 14)
-		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(tr(label)).Style(s.SingleLine(true), s.MinWidth(0), s.Shrink(1), s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Muted))
-	})
-	button.OnClick(func() {
-		a.effortMenu = !a.effortMenu
-		if a.effortMenu {
+		ui.Text(label).Style(s.SingleLine(true), s.MinWidth(0), s.Shrink(1), s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Muted))
+	}).OnClick(func() {
+		open := !a.effortMenuOpen()
+		if open {
 			a.setModelMenu(false)
 		}
+		a.setEffortMenu(open)
 	})
-	return button, a.reasoningPopover(button)
+	a.reasoningPopover(button)
 }
 
-func (a *composerController) reasoningPopover(anchor ui.Element) ui.Element {
-	// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep a.effortMenu in a *ui.Signal and pass it
-	return ui.PopoverBase(anchor, &a.effortMenu, func(panel ui.Element) {
-		budget, below := composerMenuPlacement(panel, anchor, a.sessionID == "", false)
-		placeComposerSelector(panel, anchor, below)
-		// The panel carries the overlay shadow and clips nothing, so the shadow
-		// is not cut at the card's edge. The card inside it keeps the rounding,
-		// the padding and the clip the scrolling content needs.
-		// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .MaxHeight is an attribute now: put s.MaxHeight(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-		panel.Label(tr(a.controlLabel("Reasoning picker"))).Width(256).MaxHeight(budget).Radius(12).FontWeight(500)
+func (a *composerController) reasoningPopover(anchor ui.Element) {
+	viewport := ui.Current().Size()
+	side := ui.SideTop
+	if a.sessionID == "" {
+		side = ui.SideBottom
+	}
+	ui.PopoverBase(anchor, a.effortMenuSignal(), func(panel ui.Element) {
+		bounds := anchor.Bounds()
+		window := viewport.Get()
+		budget := min(640, max(bounds.Y-14, window.Height-bounds.Y-bounds.H-14))
+		panel.Label(tr(a.controlLabel("Reasoning picker"))).Style(s.Width(min(256, max(0, window.Width-16))), s.MaxHeight(budget), s.Radius(12), s.FontWeight(500))
 		if !a.frosted() {
 			panel = design.OverlayShadow(panel)
 		}
-		// TODO(mygo 1.0): .MaxHeight(budget) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		card := ui.Column().Style(s.Width(s.Fill), s.MaxHeight(budget), s.Padding(4), s.Radius(12), s.Overflow(s.Clip))
-		a.floatingSurface(card, 12)
-		card.Children(func() {
-			// TODO(mygo 1.0): .MaxHeight(max(float32(0), budget-10)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(max(float32(0), budget-10))).Focusable().KeepFocus().AutoFocus().Children(func() { a.effortPanel() })
+		a.effortPanelShortcuts(panel)
+		panel.Children(func() {
+			card := a.floatingSurface(ui.Column().Style(s.Width(s.Fill), s.MaxHeight(budget), s.Padding(4), s.Radius(12), s.Overflow(s.Clip)), 12)
+			card.Children(func() {
+				ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(max(0, budget-10))).Focusable().KeepFocus().AutoFocus().Children(a.effortPanel)
+			})
 		})
-	})
+	}, ui.Placement{Side: side, Align: s.End, Offset: 6, EdgeMargin: composerSelectorInset})
 }
 
 func (a *composerController) modelOptionsPanel() {
@@ -352,33 +339,34 @@ func (a *composerController) modelOptionsPanel() {
 	fastOption, fastOn, fastOff, fast := a.fastModelOption(model)
 	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if fastOption.ID != "" {
+		value := ui.NewSignal(fast)
+		revision, _ := a.modelListSignals()
+		ui.Watch(revision.Get, func(_, _ uint64) {
+			value.Set(a.modelOptionValue(model, fastOption) == fastOn)
+		})
 		ui.Row().Style(s.Height(32), s.Width(s.Fill), s.Padding(0, 8), s.Justify(s.End)).Children(func() {
-			if fastOption.ID != "" {
-				glyph, hint := "fast-tier", "Fast mode off — turn it on"
-				color := a.palette.Muted
-				if fast {
-					glyph, hint, color = "fast-tier-bold", "Fast mode on — turn it off", a.palette.Accent
-				}
-				// The fast-mode control is one of the composer's circular 28px
-				// icon buttons, so its corner is half the target — the same
-				// shape the attach and send buttons use beside the input.
-				const fastButtonSize float32 = 28
-				// TODO(mygo 1.0): ui.ToggleBase takes a signal in 1.0, not a pointer: keep fast in a *ui.Signal and pass it
-				// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				button := ui.ToggleBase(&fast).Style(s.Width(fastButtonSize), s.Height(fastButtonSize), s.Radius(fastButtonSize/2), s.Align(s.Center), s.Justify(s.Center), s.TextColor(color)).Role(ui.RoleButton).Label(tr(a.controlLabel("Fast mode"))).Tooltip(tr(hint))
-				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-				if button.Hovered() {
-					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-					button.Background(a.palette.Hover)
-				}
-				button.Children(func() { icon(glyph, 15) }).OnClick(func() {
-					choice := fastOff
-					if fast {
-						choice = fastOn
+			const size float32 = 28
+			button := ui.ToggleBase(value).Style(s.Width(size), s.Height(size), s.Radius(size/2), s.Align(s.Center), s.Justify(s.Center),
+				s.Hover(s.Background(a.palette.Hover)), s.TextColor(func() s.Color {
+					if value.Get() {
+						return a.palette.Accent
 					}
-					a.pickModelOption(model, fastOption, choice)
-				})
-			}
+					return a.palette.Muted
+				})).Role(ui.RoleButton).Label(tr(a.controlLabel("Fast mode"))).Tooltip(func() string {
+				if value.Get() {
+					return tr("Fast mode on — turn it off")
+				}
+				return tr("Fast mode off — turn it on")
+			})
+			button.Children(func() {
+				ui.Show(value.Get, func() { icon("fast-tier-bold", 15) }, func() { icon("fast-tier", 15) })
+			}).OnChange(func() {
+				choice := fastOff
+				if value.Peek() {
+					choice = fastOn
+				}
+				a.pickModelOption(model, fastOption, choice)
+			})
 		})
 	}
 
@@ -386,9 +374,9 @@ func (a *composerController) modelOptionsPanel() {
 }
 
 func (a *composerController) modelOptionsShortcuts(panel ui.Element) {
-	model := a.selectedModel()
-	fastOption, fastOn, fastOff, fast := a.fastModelOption(model)
 	panel.OnShortcut(0, ui.KeyF, func() {
+		model := a.selectedModel()
+		fastOption, fastOn, fastOff, fast := a.fastModelOption(model)
 		if fastOption.ID == "" {
 			return
 		}
@@ -402,38 +390,63 @@ func (a *composerController) modelOptionsShortcuts(panel ui.Element) {
 
 func (a *composerController) effortPanel() {
 	c := ui.Current()
-	a.effortPanelShortcuts()
-	model := a.selectedModel()
+	revision, _ := a.modelListSignals()
 	effort := a.reasoningChoice()
-	levels := effort.levels
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if len(levels) > 0 {
-		ui.Text(tr(effort.label())).Style(s.FontSize(design.TextSize(design.TextBase)), s.Margin(4, 8))
-		value := levels[effort.selected]
-		if a.effortModel != model.ID || a.effortReason != value {
-			a.effortValue = float64(effort.selected)
-			a.effortModel, a.effortReason = model.ID, value
-		}
-		ui.Column().Style(s.Width(s.Fill), s.Padding(2, 8, 4, 8)).Children(func() {
-			// TODO(mygo 1.0): ui.SliderBase takes a signal in 1.0, not a pointer: keep a.effortValue in a *ui.Signal and pass it
-			slider := ui.SliderBase(&a.effortValue, 0, float64(len(levels)-1), ui.SliderOptions{Step: 1}).Key("effort-slider").Label(tr(a.controlLabel("Reasoning effort"))).Style(s.Height(36), s.Width(s.Fill), s.Padding(0, 22))
-			// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-			pressed := slider.Pressed()
-			still := a.reduceMotion() || c.Instant()
-			paint := a.effortMotion.paint(effort.selected, len(levels), pressed, still, a.effortLive())
-			if pressed {
-				// A drag carries the fill under the pointer; letting go eases
-				// it to the stop the pointer landed on.
-				if fraction, ok := effortPointerFraction(slider); ok {
-					paint.fraction = fraction
-					a.effortMotion.front.jump(c.Now(), fraction)
-				}
+	count := len(effort.levels)
+	if count == 0 {
+		return
+	}
+	a.effortValue = float64(effort.selected)
+	value := ui.NewSignal(a.effortValue)
+	ui.Watch(revision.Get, func(_, _ uint64) { value.Set(float64(a.reasoningChoice().selected)) })
+	ui.Text(func() string {
+		revision.Get()
+		return tr(a.reasoningChoice().label())
+	}).Style(s.FontSize(design.TextSize(design.TextBase)), s.Margin(4, 8))
+	ui.Column().Style(s.Width(s.Fill), s.Padding(2, 8, 4, 8)).Children(func() {
+		drag := ui.NewSignal(false)
+		pointer := ui.NewSignal(float32(0))
+		slider := ui.SliderBase(value, 0, float64(count-1), ui.SliderOptions{Step: 1}).
+			Key("effort-slider").Label(tr(a.controlLabel("Reasoning effort"))).Style(s.Height(36), s.Width(s.Fill), s.Padding(0, 22))
+		slider.OnPointer(func(event ui.PointerEvent) {
+			if event.Button != 0 {
+				return
 			}
-			slider.Children(func() { a.reasoningSliderMaterial(paint) }).OnChange(func() {
-				a.pickReasoningChoice(effort, max(0, min(len(levels)-1, int(math.Round(a.effortValue)))))
+			switch event.Kind {
+			case ui.PointerPress:
+				pointer.Set(event.X)
+				drag.Set(true)
+			case ui.PointerMove:
+				if drag.Peek() {
+					pointer.Set(event.X)
+				}
+			case ui.PointerRelease, ui.PointerCancel:
+				drag.Set(false)
+			}
+		}).OnChange(func() {
+			a.pickReasoningChoice(a.reasoningChoice(), int(math.Round(value.Peek())))
+		})
+		tick := ui.NewSignal(uint64(0))
+		still := a.reduceMotion() || c.Instant()
+		slider.Children(func() {
+			ui.Dynamic(func() {
+				tick.Get()
+				active := c.WindowActive().Get()
+				now := c.Now()
+				held := drag.Get()
+				paint, next := a.effortMotion.paint(now, int(math.Round(value.Get())), count, held, still, !still && active)
+				if held && slider.Bounds().W > 2*effortThumbInset {
+					paint.fraction = effortFraction(pointer.Get(), slider.Bounds().W)
+					a.effortMotion.front.jump(now, paint.fraction)
+				}
+				if next > 0 {
+					cancel := c.After(next, func() { tick.Update(func(n uint64) uint64 { return n + 1 }) })
+					ui.OnCleanup(cancel)
+				}
+				a.reasoningSliderMaterial(paint)
 			})
 		})
-	}
+	})
 }
 
 func modelVerticalGradient(top, bottom s.Color) ui.LinearGradient {
@@ -446,15 +459,14 @@ func modelRailPlate(dark bool) ui.Element {
 	white, black := s.Hex("#ffffff"), s.Hex("#000000")
 	plate := ui.Box().Style(s.Radius(14))
 	if dark {
-		// TODO(mygo 1.0): .InsetShadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color, Inset: true}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .LinearGradient is an attribute now: put ui.GradientFill(…) in the element's Style, given a signal or a function of the state
-		return plate.LinearGradient(modelVerticalGradient(white.Alpha(.08), white.Alpha(.05))).Border(1, white.Alpha(.09)).InsetShadow(0, 1, 0, 0, white.Alpha(.07))
+		return plate.Style(ui.GradientFill(modelVerticalGradient(white.Alpha(.08), white.Alpha(.05))),
+			s.BorderWidth(1), s.BorderColor(white.Alpha(.09)),
+			s.Shadow(s.BoxShadow{Y: 1, Color: white.Alpha(.07), Inset: true}))
 	}
-	// TODO(mygo 1.0): .InsetShadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color, Inset: true}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-	// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .LinearGradient is an attribute now: put ui.GradientFill(…) in the element's Style, given a signal or a function of the state
-	return plate.LinearGradient(modelVerticalGradient(black.Alpha(.075), black.Alpha(.04))).Border(1, black.Alpha(.08)).InsetShadow(0, 1, 2*2, 0, black.Alpha(.08)).InsetShadow(0, -1, 0, 0, white.Alpha(.55))
+	return plate.Style(ui.GradientFill(modelVerticalGradient(black.Alpha(.075), black.Alpha(.04))),
+		s.BorderWidth(1), s.BorderColor(black.Alpha(.08)),
+		s.Shadow(s.BoxShadow{Y: 1, Blur: 4, Color: black.Alpha(.08), Inset: true},
+			s.BoxShadow{Y: -1, Color: white.Alpha(.55), Inset: true}))
 }
 
 func modelAccentPlate(palette design.Tokens, glow float32) ui.Element {
@@ -523,7 +535,8 @@ func modelThumbPlate(palette design.Tokens, effort design.EffortPalette, halo, p
 	// TODO(mygo 1.0): .LinearGradient(modelVerticalGradient(white, s.RGB(246, 246, 246))) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, ui.GradientFill(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .Border(black.Alpha(rim)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .InsetShadow(white.Alpha(.8)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Shadow(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	plate := ui.Box().Style(s.Radius(16), ui.GradientFill(modelVerticalGradient(white, s.RGB(246, 246, 246))), s.BorderWidth(1), s.BorderColor(black.Alpha(rim)), s.Shadow(s.BoxShadow{X: 0, Y: 1, Blur: 0, Spread: 0, Color: white.Alpha(.8), Inset: true}))
+	plate := ui.Box().Style(s.Radius(16), ui.GradientFill(modelVerticalGradient(white, s.RGB(246, 246, 246))), s.BorderWidth(1), s.BorderColor(black.Alpha(rim)))
+	shadows := []s.BoxShadow{{Y: 1, Color: white.Alpha(.8), Inset: true}}
 	// The source lays the halo and the press under the handle, so they go on
 	// first and the handle's own drop stays over them.
 	if halo > .001 {
@@ -532,19 +545,19 @@ func modelThumbPlate(palette design.Tokens, effort design.EffortPalette, halo, p
 			glow = black.Alpha(.12 * halo)
 		}
 		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-		plate.Shadow(0, 1, 2*10, 0, glow)
+		shadows = append(shadows, s.BoxShadow{Y: 1, Blur: 20, Color: glow})
 	}
 	if press > .001 {
 		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-		plate.Shadow(0, 2*press, 2*8, 0, black.Alpha(.12*press))
+		shadows = append(shadows, s.BoxShadow{Y: 2 * press, Blur: 16, Color: black.Alpha(.12 * press)})
 	}
 	// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-	plate.Shadow(0, 1, 2*2, 0, black.Alpha(drop))
+	shadows = append(shadows, s.BoxShadow{Y: 1, Blur: 4, Color: black.Alpha(drop)})
 	if !palette.Dark {
 		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-		plate.Shadow(0, 2, 2*6, 0, black.Alpha(.06))
+		shadows = append(shadows, s.BoxShadow{Y: 2, Blur: 12, Color: black.Alpha(.06)})
 	}
-	return plate
+	return plate.Style(s.Shadow(shadows[0], shadows[1:]...))
 }
 
 func (a *composerController) reasoningSliderMaterial(paint effortSliderPaint) {
@@ -600,7 +613,7 @@ func modelOptionText(text string, fontSize, rowHeight float32, pixelSnap bool) u
 		// TODO(mygo 1.0): .AlignSelf is an attribute now: put s.AlignSelf(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .FixedLineHeight is an attribute now: put s.FixedLineHeight(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-		element.Height(lineHeight).FixedLineHeight(lineHeight).AlignSelf(s.Start).Top(top)
+		element.Style(s.Height(lineHeight), s.FixedLineHeight(lineHeight), s.AlignSelf(s.Start), s.Top(top))
 	}
 	return element
 }
@@ -618,36 +631,28 @@ func (a *composerController) modelOptionRows(model contracts.Model, hidden ...st
 	ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(170), s.Gap(2), s.Padding(4, 0, 4, 0)).Children(func() {
 		for _, option := range options {
 			option := option
-			value := a.modelOptionValue(model, option)
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			c.Key("model-option:" + model.ID + "/" + option.ID)
-			row := ui.ButtonBase().Style(s.Height(height), s.Width(s.Fill), s.Padding(0, 8), s.Radius(7), s.Align(s.Center), s.Justify(s.Start), s.Gap(10)).Label(a.controlLabel(option.Label))
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			if row.Hovered() {
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				row.Background(modelSelectionColor(a.modelPopupPalette()))
-			}
+			revision, _ := a.modelListSignals()
+			value := func() string { revision.Get(); return a.modelOptionValue(model, option) }
+			row := ui.ButtonBase().Key("model-option:"+model.ID+"/"+option.ID).
+				Style(s.Height(height), s.Width(s.Fill), s.Padding(0, 8), s.Radius(7), s.Align(s.Center), s.Justify(s.Start), s.Gap(10),
+					s.Hover(s.Background(modelSelectionColor(a.modelPopupPalette())))).Label(a.controlLabel(option.Label))
 			row.Menu(func(menu *ui.Menu) {
 				for _, choice := range option.Choices {
-					menu.Item(tr(modelOptionChoiceLabel(option, choice))).Checked(value == choice).OnClick(func() {
+					menu.Item(tr(modelOptionChoiceLabel(option, choice))).Checked(value() == choice).OnClick(func() {
 						a.pickModelOption(model, option, choice)
 					})
 				}
 			}).Children(func() {
 				// TODO(mygo 1.0): .TextColor(a.palette.Text.Alpha(.9)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				modelOptionText(option.Label, fontSize, height, pixelSnap).Style(s.TextColor(a.palette.Text.Alpha(.9)), s.Grow(1), s.MinWidth(0))
-				label := tr(modelOptionChoiceLabel(option, value))
-				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				valueText := modelOptionText(label, fontSize, height, pixelSnap).Style(s.TextColor(a.palette.Muted), s.MaxWidth(100), s.MinWidth(0))
-				if pixelSnap {
-					// The source text's intrinsic width is ceil(advance); the label
-					// then grows into the remaining space before the value/chevron.
-					// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-					advance, _ := c.MeasureText(0, ui.Span{Text: label, Style: s.Of(s.Font(c.Theme().Font), s.FontSize(fontSize), s.FontWeight(500), s.FontFeatures("kern=0"))})
-					// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-					valueText.Width(min(float32(100), float32(math.Ceil(float64(advance)))))
-				}
-				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.DynamicOn(value, func(chosen string) {
+					label := tr(modelOptionChoiceLabel(option, chosen))
+					valueText := modelOptionText(label, fontSize, height, pixelSnap).Style(s.TextColor(a.palette.Muted), s.MaxWidth(100), s.MinWidth(0))
+					if pixelSnap {
+						advance := c.ShapeText(label, s.Of(s.Font(c.Theme().Font), s.FontSize(fontSize), s.FontWeight(500), s.FontFeatures("kern=0")), 0).Width
+						valueText.Style(s.Width(min(100, float32(math.Ceil(float64(advance))))))
+					}
+				})
 				ui.Box().Style(s.Width(12), s.Height(12), s.TextColor(a.palette.Muted)).Children(func() { icon("alt-arrow-right", 12) })
 			})
 		}
@@ -800,7 +805,7 @@ func (a *composerController) modelListPanel(budget, providerWidth, modelWidth fl
 				open              func()
 			}{
 				{"model-settings", "Model management", "settings", a.openModelSettings},
-				{"model-route-settings", "Configure virtual routes", "fork", func() { a.setModelMenu(false); a.effortMenu = false; a.navigate("settings/Virtual routes") }},
+				{"model-route-settings", "Configure virtual routes", "fork", func() { a.setModelMenu(false); a.setEffortMenu(false); a.navigate("settings/Virtual routes") }},
 			} {
 				designsystem.PromptChoice(false).Key(action.key).Style(s.Width(s.Fill)).Label(tr(action.label)).Children(func() {
 					icon(action.glyph, 14)
@@ -1094,7 +1099,7 @@ func (a *composerController) browseModelProvider(id string) {
 
 func (a *composerController) openModelSettings() {
 	a.setModelMenu(false)
-	a.effortMenu = false
+	a.setEffortMenu(false)
 	if a.state.Runtime == nil {
 		a.navigate("settings/Providers")
 		return

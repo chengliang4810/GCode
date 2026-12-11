@@ -112,7 +112,7 @@ func TestModelAccentOverlayKeepsSliderHitFocusAndKeyboard(t *testing.T) {
 	if a.reasoning != levels[1] {
 		t.Fatal("paint overlay changed the native panel's effort keys")
 	}
-	if a.modelMenuOpen() || !a.effortMenu {
+	if a.modelMenuOpen() || !a.effortMenuOpen() {
 		t.Fatal("effort interaction opened the model list")
 	}
 }

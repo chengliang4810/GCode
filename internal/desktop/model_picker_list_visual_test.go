@@ -74,7 +74,7 @@ func modelListSurfaceTestApp(t *testing.T, appearance string) *App {
 	}
 	a = modelSnapshotApp(t, a.state)
 	a.setModelMenu(true)
-	a.effortMenu = false
+	a.setEffortMenu(false)
 	a.modelCursor = 0
 	return a
 }
