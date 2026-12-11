@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -8,6 +9,29 @@ import (
 	"gcode/internal/contracts"
 	"github.com/egoist/mygo/ui"
 )
+
+func TestSubagentFooterStopFollowsSessionStatus(t *testing.T) {
+	a := testApp(t, "transcript")
+	a.selectSession("chat-0")
+	child := sideSession(t, a, "showcase-agent")
+	index := slices.IndexFunc(a.state.Sessions, func(session contracts.Session) bool { return session.ID == child.ID })
+	a.state.Sessions[index].SubagentType = "Explore"
+	a.state.Sessions[index].Status = contracts.Idle
+	a.workspace.OpenSession(child.ID)
+	tt := ui.NewTester(a.View, 1600, 1000)
+	label := "Stop response in " + child.Title
+	for _, status := range []contracts.SessionStatus{contracts.Idle, contracts.Working, contracts.AwaitingInput, contracts.Idle} {
+		snapshot := a.state
+		snapshot.Revision++
+		snapshot.Sessions = slices.Clone(snapshot.Sessions)
+		snapshot.Sessions[index].Status = status
+		a.apply(snapshot)
+		tt.Frame()
+		if _, found := tt.Find(label); found != (status != contracts.Idle) {
+			t.Fatalf("stop button visibility = %t for child status %s", found, status)
+		}
+	}
+}
 
 func TestSubagentSideTranscriptIsReadOnlyAndPreservesMainDraft(t *testing.T) {
 	app := testApp(t, "transcript")

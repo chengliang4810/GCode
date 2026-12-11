@@ -130,7 +130,7 @@ func (a *App) sendSideMessage(session contracts.Session, state *sideComposerStat
 	if a.rewrite != nil && a.rewrite.side == state {
 		a.cancelRewrite()
 	}
-	busy := session.Status == contracts.Working || session.Status == contracts.AwaitingInput
+	busy := sideSessionBusy(session)
 	delivery := ""
 	if busy && a.activeTurnSend() == "steer" {
 		delivery = "steer"
@@ -163,17 +163,24 @@ func (a *App) sideTranscriptCache(sessionID string) *transcriptCache {
 	return cache
 }
 
+func (a *App) sideSessionSnapshot(sessionID string) contracts.Session {
+	for _, candidate := range a.state.Sessions {
+		if candidate.ID == sessionID {
+			return candidate
+		}
+	}
+	return contracts.Session{}
+}
+
+func sideSessionBusy(session contracts.Session) bool {
+	return session.Status == contracts.Working || session.Status == contracts.AwaitingInput
+}
+
 // sideTranscript mounts the same native message renderer in a workspace tab.
 // Scroll and fold identities belong to this pane, so opening an agent never
 // navigates the central conversation or replaces its draft and selection.
 func (a *App) sideTranscript(sessionID string) {
-	var session contracts.Session
-	for _, candidate := range a.state.Sessions {
-		if candidate.ID == sessionID {
-			session = candidate
-			break
-		}
-	}
+	session := a.sideSessionSnapshot(sessionID)
 	if session.ID == "" {
 		return
 	}
@@ -246,11 +253,13 @@ func (a *App) subagentTranscriptFooter(session contracts.Session) {
 				a.modelDecisionDetails("subagent-decision:"+session.ID, decision)
 			}
 		})
-		if session.Status == contracts.Working || session.Status == contracts.AwaitingInput {
-			// TODO(mygo 1.0): controlStopButton no longer takes a context: give the key to the element it makes with .Key
+		ui.Show(func() bool {
+			a.transcriptUpdates().Get()
+			return sideSessionBusy(a.sideSessionSnapshot(session.ID))
+		}, func() {
 			a.controlStopButton(tr("Stop response in ") + session.Title).
 				OnClick(func() { a.stopSideMessage(session.ID) })
-		}
+		})
 	})
 }
 
@@ -276,17 +285,9 @@ func (a *App) sideComposerView(session contracts.Session, state *sideComposerSta
 			}
 			currentSession := func() contracts.Session {
 				a.transcriptUpdates().Get()
-				for _, candidate := range a.state.Sessions {
-					if candidate.ID == session.ID {
-						return candidate
-					}
-				}
-				return contracts.Session{}
+				return a.sideSessionSnapshot(session.ID)
 			}
-			running := func() bool {
-				status := currentSession().Status
-				return status == contracts.Working || status == contracts.AwaitingInput
-			}
+			running := func() bool { return sideSessionBusy(currentSession()) }
 			action := func(hasText bool) (composerSendMode, bool) {
 				state.stagedUpdates().Get()
 				canSend := state.Pending == nil && state.Importing == 0 && state.modelID != "" &&
@@ -354,11 +355,8 @@ func (a *App) sideComposerView(session contracts.Session, state *sideComposerSta
 }
 
 func (a *App) stopSideMessage(id string) {
-	for _, session := range a.state.Sessions {
-		if session.ID == id && (session.Status == contracts.Working || session.Status == contracts.AwaitingInput) {
-			a.dispatch(contracts.Command{Kind: "message.stop", SessionID: id})
-			return
-		}
+	if sideSessionBusy(a.sideSessionSnapshot(id)) {
+		a.dispatch(contracts.Command{Kind: "message.stop", SessionID: id})
 	}
 }
 
