@@ -171,6 +171,7 @@ type App struct {
 	workspace                                               *workbench.State
 	route, section, sessionID, projectID, deviceID          string
 	settingsSection                                         *ui.Signal[string]
+	routeView                                               *ui.Signal[string]
 	history                                                 []string
 	historyIndex                                            int
 	sidebar, files, right, terminal                         bool
@@ -1031,7 +1032,21 @@ func (a *App) saveSettingsWithID(requestID string) {
 	a.dispatch(contracts.Command{Kind: "settings.update", ID: requestID, Settings: &s})
 	a.refreshBackground()
 }
+func (a *App) routeSignal() *ui.Signal[string] {
+	if a.routeView == nil {
+		a.routeView = ui.NewSignal(a.route)
+	}
+	return a.routeView
+}
+
+func (a *App) publishRoute() {
+	if a.routeView != nil {
+		a.routeView.Set(a.route)
+	}
+}
+
 func (a *App) OpenRoute(route string) {
+	defer a.publishRoute()
 	if a.route == "settings" && route != "settings" && !strings.HasPrefix(route, "settings/") {
 		a.teamTemplatesUI.loadedKey = ""
 		a.fileSubagentsUI.loaded = false
@@ -1086,12 +1101,6 @@ func (a *App) OpenRoute(route string) {
 	if strings.HasPrefix(route, "settings/") {
 		a.route = "settings"
 		a.selectSettingsSection(strings.TrimPrefix(route, "settings/"))
-		for _, section := range a.sections() {
-			if strings.EqualFold(section, a.section) {
-				a.section = section
-				break
-			}
-		}
 		return
 	}
 	if route == "settings" {
@@ -1119,6 +1128,7 @@ func (a *App) back(delta int) {
 	}
 }
 func (a *App) selectSession(id string) {
+	defer a.publishRoute()
 	defer a.refreshSidebarRows()
 	for _, session := range a.state.Sessions {
 		if session.ID == id {
@@ -1416,169 +1426,173 @@ func (a *App) View() {
 }
 
 func (a *App) mainView() {
-	c := ui.Current()
 	ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
-		if a.route == "automations" {
-			a.titlebar()
-			a.automationsView()
-			return
-		}
-		if a.route == "settings" {
-			a.titlebar()
-			a.settingsView()
-			return
-		}
-		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-		viewport := c.Size().Get()
-		width, height := viewport.Width, viewport.Height
-		reduced := a.reduceMotion()
-		columns := a.frameColumns
-		if a.fit.Sidebar && !a.panelAnimating(0) {
-			// The split has already applied this frame's pointer move: size
-			// the columns beside it from that width, not from the one the
-			// frame began with, so a drag never leaves them a frame behind.
-			columns = paintPanels(width, [3]float32{a.sidebarContentWidth + 1, a.panelPainted[1], a.panelPainted[2]}, a.fit)
-			a.frameColumns = columns
-		}
-		a.chatWidth = columns.Chat
-		// TODO(mygo 1.0): c.TitleBar() returns a ui.Reader[ui.TitleBar] in 1.0: read it with Get in a binding to follow it
-		band := titlebarLayoutHeight(c.TitleBar().Get())
-		workspaceView := func() {
-			ui.Column().Label(tr("Tools workspace")).Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0)).Children(func() {
-				if a.fit.Right {
-					a.workspace.BodyBelow(band)
-				} else {
-					a.workspace.View()
-				}
+		ui.DynamicOn(a.routeSignal().Get, a.mainRouteView)
+	})
+}
+
+func (a *App) mainRouteView(route string) {
+	c := ui.Current()
+	if route == "automations" {
+		a.titlebar()
+		a.automationsView()
+		return
+	}
+	if route == "settings" {
+		a.titlebar()
+		a.settingsView()
+		return
+	}
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
+	viewport := c.Size().Get()
+	width, height := viewport.Width, viewport.Height
+	reduced := a.reduceMotion()
+	columns := a.frameColumns
+	if a.fit.Sidebar && !a.panelAnimating(0) {
+		// The split has already applied this frame's pointer move: size
+		// the columns beside it from that width, not from the one the
+		// frame began with, so a drag never leaves them a frame behind.
+		columns = paintPanels(width, [3]float32{a.sidebarContentWidth + 1, a.panelPainted[1], a.panelPainted[2]}, a.fit)
+		a.frameColumns = columns
+	}
+	a.chatWidth = columns.Chat
+	// TODO(mygo 1.0): c.TitleBar() returns a ui.Reader[ui.TitleBar] in 1.0: read it with Get in a binding to follow it
+	band := titlebarLayoutHeight(c.TitleBar().Get())
+	workspaceView := func() {
+		ui.Column().Label(tr("Tools workspace")).Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0)).Children(func() {
+			if a.fit.Right {
+				a.workspace.BodyBelow(band)
+			} else {
+				a.workspace.View()
+			}
+		})
+	}
+	conversation := func() {
+		// TODO(mygo 1.0): .Padding(band) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Label(tr("Conversation pane")).Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(band, 0, 0, 0)).Children(func() {
+			if !a.terminal {
+				a.terminalResize.reset()
+				a.chatView()
+				return
+			}
+			terminalHeight := max(design.TerminalMin, min(a.terminalHeight, height*design.TerminalMaxFraction))
+			// The chat pane above the terminal takes the rest of the
+			// column, so the terminal's own limits bound it.
+			topHeight := a.terminalResize.paint(height-38-terminalHeight, reduced)
+			minTop := max(0, height-38-height*design.TerminalMaxFraction)
+			maxTop := height - 38 - design.TerminalMin
+			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
+			position := ui.NewSignal(topHeight)
+			// TODO(mygo 1.0): ui.SplitVertical takes a signal in 1.0, not a pointer: keep topHeight in a *ui.Signal and pass it
+			split := ui.SplitVertical(position, func() { a.chatView() }, func() {
+				ui.Column().Label(tr("Bottom terminal")).Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { a.bottom.View() })
+			}).Key("conversation-terminal-split").Style(style.Grow(1), style.Width(style.Fill))
+			a.bindPaneDivider(split, position, &a.terminalResize, reduced, func() {
+				topHeight := position.Peek()
+				requested := topHeight - a.terminalResize.painted
+				topHeight = a.terminalResize.observe(requested, minTop, maxTop, reduced)
+				a.terminalHeight = max(design.TerminalMin, min(height*design.TerminalMaxFraction, height-38-topHeight))
+				a.state.Settings.TerminalHeight = float64(a.terminalHeight)
+				a.schedulePaneSave(paneTerminal)
 			})
-		}
-		conversation := func() {
-			// TODO(mygo 1.0): .Padding(band) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Column().Label(tr("Conversation pane")).Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(band, 0, 0, 0)).Children(func() {
-				if !a.terminal {
-					a.terminalResize.reset()
-					a.chatView()
-					return
+		})
+	}
+	content := func() {
+		takeover := a.workspaceTakeover()
+		if takeover || a.fit.Right && a.panelAnimating(1) && columns.Right > 0.5 {
+			workspaceWidth := columns.Right
+			if !a.rightExpanded {
+				workspaceWidth = a.panelContent[1]
+			}
+			// During expansion both ends of the toolbar follow the visible
+			// column. Keep the same control scope when it reaches full width.
+			ui.Row().Key("conversation-workspace-split").Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
+				chat := ui.Column().Style(style.Grow(1), style.MinWidth(0))
+				// As the workspace takes over, the conversation becomes too
+				// narrow to lay out its text or composer controls.
+				if !takeover && columns.Chat >= design.ChatMin {
+					chat.Children(conversation)
 				}
-				terminalHeight := max(design.TerminalMin, min(a.terminalHeight, height*design.TerminalMaxFraction))
-				// The chat pane above the terminal takes the rest of the
-				// column, so the terminal's own limits bound it.
-				topHeight := a.terminalResize.paint(height-38-terminalHeight, reduced)
-				minTop := max(0, height-38-height*design.TerminalMaxFraction)
-				maxTop := height - 38 - design.TerminalMin
-				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-				position := ui.NewSignal(topHeight)
-				// TODO(mygo 1.0): ui.SplitVertical takes a signal in 1.0, not a pointer: keep topHeight in a *ui.Signal and pass it
-				split := ui.SplitVertical(position, func() { a.chatView() }, func() {
-					ui.Column().Label(tr("Bottom terminal")).Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { a.bottom.View() })
-				}).Key("conversation-terminal-split").Style(style.Grow(1), style.Width(style.Fill))
-				a.bindPaneDivider(split, position, &a.terminalResize, reduced, func() {
-					topHeight := position.Peek()
-					requested := topHeight - a.terminalResize.painted
-					topHeight = a.terminalResize.observe(requested, minTop, maxTop, reduced)
-					a.terminalHeight = max(design.TerminalMin, min(height*design.TerminalMaxFraction, height-38-topHeight))
-					a.state.Settings.TerminalHeight = float64(a.terminalHeight)
-					a.schedulePaneSave(paneTerminal)
+				// TODO(mygo 1.0): .Width(columns.Right) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Box().Style(style.Width(columns.Right), style.NoShrink(true), style.Overflow(style.Clip)).Children(func() {
+					// TODO(mygo 1.0): .Width(workspaceWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Box().Style(style.Width(workspaceWidth), style.Height(style.Fill), style.NoShrink(true), style.Overflow(style.Clip)).Children(workspaceView)
 				})
 			})
+			return
 		}
-		content := func() {
-			takeover := a.workspaceTakeover()
-			if takeover || a.fit.Right && a.panelAnimating(1) && columns.Right > 0.5 {
-				workspaceWidth := columns.Right
-				if !a.rightExpanded {
-					workspaceWidth = a.panelContent[1]
+		if a.fit.Right && columns.Right > 0.5 {
+			chatWidth := columns.Chat
+			// The conversation pane keeps at least its own minimum, and
+			// the pane beside it keeps at least the right pane's.
+			maxChat := columns.Chat + columns.Right - design.RightMin
+			chatWidth = a.rightResize.paint(chatWidth, reduced)
+			position := ui.NewSignal(chatWidth)
+			// TODO(mygo 1.0): ui.Split takes a signal in 1.0, not a pointer: keep chatWidth in a *ui.Signal and pass it
+			split := ui.Split(position, func() {
+				a.chatWidth = chatWidth
+				conversation()
+			}, workspaceView).Key("conversation-workspace-split").Style(style.Grow(1), style.Width(style.Fill))
+			a.bindPaneDivider(split, position, &a.rightResize, reduced, func() {
+				chatWidth := position.Peek()
+				requested := chatWidth - a.rightResize.painted
+				chatWidth = a.rightResize.observe(requested, design.ChatMin, maxChat, reduced)
+				a.rightWidth = max(design.RightMin, min(columns.Chat+columns.Right-design.ChatMin, columns.Chat+columns.Right-chatWidth))
+				a.state.Settings.RightPaneWidth = float64(a.rightWidth)
+				position.Set(chatWidth)
+				a.schedulePaneSave(paneRight)
+				if requested > maxChat {
+					a.rightResize.reset()
+					a.setPanel(1, false)
 				}
-				// During expansion both ends of the toolbar follow the visible
-				// column. Keep the same control scope when it reaches full width.
-				ui.Row().Key("conversation-workspace-split").Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
-					chat := ui.Column().Style(style.Grow(1), style.MinWidth(0))
-					// As the workspace takes over, the conversation becomes too
-					// narrow to lay out its text or composer controls.
-					if !takeover && columns.Chat >= design.ChatMin {
-						chat.Children(conversation)
-					}
-					// TODO(mygo 1.0): .Width(columns.Right) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Box().Style(style.Width(columns.Right), style.NoShrink(true), style.Overflow(style.Clip)).Children(func() {
-						// TODO(mygo 1.0): .Width(workspaceWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Box().Style(style.Width(workspaceWidth), style.Height(style.Fill), style.NoShrink(true), style.Overflow(style.Clip)).Children(workspaceView)
-					})
+			})
+		} else {
+			a.rightResize.reset()
+			conversation()
+		}
+	}
+	mainContent := func() {
+		files := func() { a.panelContentBox(2, func() { a.workspace.FilesDockBelow(band) }) }
+		if a.fit.Files && columns.Files > 0.5 {
+			available := width - columns.Sidebar
+			firstWidth := available - columns.Files
+			if a.panelAnimating(2) {
+				ui.Row().Key("files-dock-split").Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
+					ui.Column().Style(style.Grow(1)).Children(content)
+					// TODO(mygo 1.0): .Width(columns.Files) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Box().Style(style.Width(columns.Files), style.NoShrink(true), style.Overflow(style.Clip)).Children(files)
 				})
 				return
 			}
-			if a.fit.Right && columns.Right > 0.5 {
-				chatWidth := columns.Chat
-				// The conversation pane keeps at least its own minimum, and
-				// the pane beside it keeps at least the right pane's.
-				maxChat := columns.Chat + columns.Right - design.RightMin
-				chatWidth = a.rightResize.paint(chatWidth, reduced)
-				position := ui.NewSignal(chatWidth)
-				// TODO(mygo 1.0): ui.Split takes a signal in 1.0, not a pointer: keep chatWidth in a *ui.Signal and pass it
-				split := ui.Split(position, func() {
-					a.chatWidth = chatWidth
-					conversation()
-				}, workspaceView).Key("conversation-workspace-split").Style(style.Grow(1), style.Width(style.Fill))
-				a.bindPaneDivider(split, position, &a.rightResize, reduced, func() {
-					chatWidth := position.Peek()
-					requested := chatWidth - a.rightResize.painted
-					chatWidth = a.rightResize.observe(requested, design.ChatMin, maxChat, reduced)
-					a.rightWidth = max(design.RightMin, min(columns.Chat+columns.Right-design.ChatMin, columns.Chat+columns.Right-chatWidth))
-					a.state.Settings.RightPaneWidth = float64(a.rightWidth)
-					position.Set(chatWidth)
-					a.schedulePaneSave(paneRight)
-					if requested > maxChat {
-						a.rightResize.reset()
-						a.setPanel(1, false)
-					}
-				})
-			} else {
-				a.rightResize.reset()
-				conversation()
-			}
-		}
-		mainContent := func() {
-			files := func() { a.panelContentBox(2, func() { a.workspace.FilesDockBelow(band) }) }
-			if a.fit.Files && columns.Files > 0.5 {
-				available := width - columns.Sidebar
-				firstWidth := available - columns.Files
-				if a.panelAnimating(2) {
-					ui.Row().Key("files-dock-split").Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
-						ui.Column().Style(style.Grow(1)).Children(content)
-						// TODO(mygo 1.0): .Width(columns.Files) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Box().Style(style.Width(columns.Files), style.NoShrink(true), style.Overflow(style.Clip)).Children(files)
-					})
-					return
+			// The content pane keeps what the files dock's own limits leave.
+			minFirst, maxFirst := max(0, available-design.FilesMax), available-design.FilesMin
+			firstWidth = a.filesResize.paint(firstWidth, reduced)
+			position := ui.NewSignal(firstWidth)
+			// TODO(mygo 1.0): ui.Split takes a signal in 1.0, not a pointer: keep firstWidth in a *ui.Signal and pass it
+			split := ui.Split(position, content, func() { a.workspace.FilesDockBelow(band) }).Key("files-dock-split").Style(style.Grow(1), style.Width(style.Fill))
+			a.bindPaneDivider(split, position, &a.filesResize, reduced, func() {
+				firstWidth := position.Peek()
+				requested := firstWidth - a.filesResize.painted
+				firstWidth = a.filesResize.observe(requested, minFirst, maxFirst, reduced)
+				a.filesWidth = max(design.FilesMin, min(design.FilesMax, available-firstWidth))
+				a.state.Settings.FilesWidth = float64(a.filesWidth)
+				position.Set(firstWidth)
+				a.schedulePaneSave(paneFiles)
+				if requested > maxFirst {
+					a.filesResize.reset()
+					a.setPanel(2, false)
 				}
-				// The content pane keeps what the files dock's own limits leave.
-				minFirst, maxFirst := max(0, available-design.FilesMax), available-design.FilesMin
-				firstWidth = a.filesResize.paint(firstWidth, reduced)
-				position := ui.NewSignal(firstWidth)
-				// TODO(mygo 1.0): ui.Split takes a signal in 1.0, not a pointer: keep firstWidth in a *ui.Signal and pass it
-				split := ui.Split(position, content, func() { a.workspace.FilesDockBelow(band) }).Key("files-dock-split").Style(style.Grow(1), style.Width(style.Fill))
-				a.bindPaneDivider(split, position, &a.filesResize, reduced, func() {
-					firstWidth := position.Peek()
-					requested := firstWidth - a.filesResize.painted
-					firstWidth = a.filesResize.observe(requested, minFirst, maxFirst, reduced)
-					a.filesWidth = max(design.FilesMin, min(design.FilesMax, available-firstWidth))
-					a.state.Settings.FilesWidth = float64(a.filesWidth)
-					position.Set(firstWidth)
-					a.schedulePaneSave(paneFiles)
-					if requested > maxFirst {
-						a.filesResize.reset()
-						a.setPanel(2, false)
-					}
-				})
-			} else {
-				a.filesResize.reset()
-				content()
-			}
+			})
+		} else {
+			a.filesResize.reset()
+			content()
 		}
-		// The content row spans the full window height and the title bar
-		// overlays it: the pane surfaces reach the top edge like the source
-		// right pane, while the panes keep their content clear of the band.
-		ui.Column().Style(style.Grow(1), style.Width(style.Fill)).Children(mainContent)
-		a.titlebarOverlay()
-	})
+	}
+	// The content row spans the full window height and the title bar
+	// overlays it: the pane surfaces reach the top edge like the source
+	// right pane, while the panes keep their content clear of the band.
+	ui.Column().Style(style.Grow(1), style.Width(style.Fill)).Children(mainContent)
+	a.titlebarOverlay()
 }
 
 func (a *App) send(text string) bool {

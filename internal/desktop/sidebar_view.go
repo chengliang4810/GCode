@@ -32,164 +32,166 @@ func (a *App) sidebarView() {
 			// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
 			iconButton("alt-arrow-right", tr("Forward")).Disabled(a.historyIndex+1 >= len(a.history)).OnClick(func() { a.back(1) })
 			ui.Spacer()
-			if a.route == "settings" {
+			ui.Show(func() bool { return a.routeSignal().Get() == "settings" }, func() {
 				iconButton("plus", tr("New conversation")).OnClick(a.newConversation)
-			}
+			})
 		})
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if a.route == "settings" {
-			a.settingsNavigation()
-		} else {
+		ui.DynamicOn(func() bool { return a.routeSignal().Get() == "settings" }, func(settings bool) {
+			if settings {
+				a.settingsNavigation()
+			} else {
 
-			a.sidebarNavigation()
-			a.sidebarListToolbar()
-			rows := a.sidebarRows()
-			reveal := a.prepareSidebarList(rows)
-			items := ui.NewSignalFunc(rows, nil)
-			key := ui.NewSignal("")
-			if i := a.sidebarUI.selection; i >= 0 && i < len(rows) {
-				key.Set(rows[i].Key)
-			}
-			list := ui.List(items, func(row sidebarRow) string { return row.Key }, func(row sidebarRow, native ui.ListRow) {
-				i := native.Index()
-				if row.Inset {
-					// Indent the nested row by shrinking its box, not by
-					// shifting it: a margin moves a full-width row past the
-					// list's right padding, so its wash ran to the sidebar's
-					// edge while top-level rows stopped short.
-					// TODO(mygo 1.0): .Padding(design.Sidebar().ChildInset) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Column().Style(style.Width(style.Fill), style.Padding(0, 0, 0, design.Sidebar().ChildInset)).Children(func() {
-						a.sidebarConversationContent(row)
-					})
-				} else if row.Project {
-					ui.DynamicOn(func() bool {
-						a.sidebarUI.updates().Get()
-						return a.expanded[row.Group]
-					}, func(bool) { a.sidebarProjectRow(row) })
-				} else if row.Key == "section:projects" || row.Key == "section:conversations" || row.Key == "section:grouped" {
-					ui.DynamicOn(func() bool {
-						a.sidebarUI.updates().Get()
-						if row.Key == "section:projects" {
-							return a.sidebarUI.projectsClosed
-						}
-						return a.sidebarUI.conversationsClosed
-					}, func(bool) { a.sidebarSection(row) })
-				} else if row.Header != "" {
-					ui.DynamicOn(func() struct {
-						closed, editing bool
-						failure         string
-					} {
-						a.sidebarUI.updates().Get()
-						editing := row.SessionGroup && a.sidebarUI.renameID == "group:"+row.GroupID
-						failure := ""
-						if editing {
-							failure = a.sidebarUI.renameError
-						}
-						return struct {
-							closed, editing bool
-							failure         string
-						}{a.expanded[row.Key], editing, failure}
-					}, func(_ struct {
-						closed, editing bool
-						failure         string
-					}) {
-						a.sidebarHeader(row, i)
-					})
-				} else {
-					a.sidebarConversationContent(row)
-				}
-			}).Label(tr("Sessions list")).Style(style.Grow(1), style.Width(style.Fill),
-				style.Padding(4, design.Sidebar().PaddingX, 4, sidebarLeftInset(c.TitleBar().Get())), style.Gap(design.Sidebar().RowGap))
-			list.Select(key).MenuKeepsSelection().SelectionColor(style.Transparent).SelectionTextColor(a.palette.Text)
-			list.RowStyle(style.Hover(style.Background(style.Transparent)))
-			list.RowLabel(func(row sidebarRow) string {
-				if row.Empty {
-					return a.sidebarEmptyText(row)
-				}
-				if row.Header != "" {
-					return a.sidebarHeaderText(row)
-				}
-				return row.Session.Title
-			}).Reorder(func(from []int, to int) { a.reorderSidebarRows(items.Peek(), from, to) })
-			selectRow := func(id string) bool {
-				for i, row := range items.Peek() {
-					if row.Key == id && row.Session.ID != "" && row.Header == "" && !row.More && !row.Empty {
-						a.sidebarUI.selection = i
-						return true
-					}
-				}
-				return false
-			}
-			list.OnChange(func() {
-				if selectRow(key.Peek()) {
-					a.openSidebarSelection(items.Peek())
-				}
-			})
-			list.OnActivate(func(row sidebarRow) {
-				if selectRow(row.Key) {
-					a.openSidebarSelection(items.Peek())
-				}
-			})
-			list.OnKey(func(event ui.KeyEvent) bool {
-				if event.Mods != 0 || !list.Focused() {
-					return false
-				}
-				rows := items.Peek()
-				i, step := a.sidebarUI.selection, 1
-				switch event.Key {
-				case ui.KeyUp:
-					step = -1
-					if i < 0 {
-						i = len(rows)
-					}
-				case ui.KeyDown:
-				case ui.KeyHome:
-					i = -1
-				case ui.KeyEnd:
-					i, step = len(rows), -1
-				default:
-					return false
-				}
-				for i += step; i >= 0 && i < len(rows); i += step {
-					if selectRow(rows[i].Key) {
-						key.Set(rows[i].Key)
-						list.ScrollTo(i, 0)
-						a.openSidebarSelection(items.Peek())
-						break
-					}
-				}
-				return true
-			})
-			if reveal >= 0 {
-				list.ScrollTo(reveal, 0)
-			}
-			ui.Watch(a.sidebarUI.updates().Get, func(revision, previous uint64) {
-				if revision == previous {
-					return
-				}
+				a.sidebarNavigation()
+				a.sidebarListToolbar()
 				rows := a.sidebarRows()
 				reveal := a.prepareSidebarList(rows)
-				items.Set(rows)
-				selected := ""
+				items := ui.NewSignalFunc(rows, nil)
+				key := ui.NewSignal("")
 				if i := a.sidebarUI.selection; i >= 0 && i < len(rows) {
-					selected = rows[i].Key
+					key.Set(rows[i].Key)
 				}
-				key.Set(selected)
-				if reveal >= 0 && list.Valid() {
+				list := ui.List(items, func(row sidebarRow) string { return row.Key }, func(row sidebarRow, native ui.ListRow) {
+					i := native.Index()
+					if row.Inset {
+						// Indent the nested row by shrinking its box, not by
+						// shifting it: a margin moves a full-width row past the
+						// list's right padding, so its wash ran to the sidebar's
+						// edge while top-level rows stopped short.
+						// TODO(mygo 1.0): .Padding(design.Sidebar().ChildInset) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Column().Style(style.Width(style.Fill), style.Padding(0, 0, 0, design.Sidebar().ChildInset)).Children(func() {
+							a.sidebarConversationContent(row)
+						})
+					} else if row.Project {
+						ui.DynamicOn(func() bool {
+							a.sidebarUI.updates().Get()
+							return a.expanded[row.Group]
+						}, func(bool) { a.sidebarProjectRow(row) })
+					} else if row.Key == "section:projects" || row.Key == "section:conversations" || row.Key == "section:grouped" {
+						ui.DynamicOn(func() bool {
+							a.sidebarUI.updates().Get()
+							if row.Key == "section:projects" {
+								return a.sidebarUI.projectsClosed
+							}
+							return a.sidebarUI.conversationsClosed
+						}, func(bool) { a.sidebarSection(row) })
+					} else if row.Header != "" {
+						ui.DynamicOn(func() struct {
+							closed, editing bool
+							failure         string
+						} {
+							a.sidebarUI.updates().Get()
+							editing := row.SessionGroup && a.sidebarUI.renameID == "group:"+row.GroupID
+							failure := ""
+							if editing {
+								failure = a.sidebarUI.renameError
+							}
+							return struct {
+								closed, editing bool
+								failure         string
+							}{a.expanded[row.Key], editing, failure}
+						}, func(_ struct {
+							closed, editing bool
+							failure         string
+						}) {
+							a.sidebarHeader(row, i)
+						})
+					} else {
+						a.sidebarConversationContent(row)
+					}
+				}).Label(tr("Sessions list")).Style(style.Grow(1), style.Width(style.Fill),
+					style.Padding(4, design.Sidebar().PaddingX, 4, sidebarLeftInset(c.TitleBar().Get())), style.Gap(design.Sidebar().RowGap))
+				list.Select(key).MenuKeepsSelection().SelectionColor(style.Transparent).SelectionTextColor(a.palette.Text)
+				list.RowStyle(style.Hover(style.Background(style.Transparent)))
+				list.RowLabel(func(row sidebarRow) string {
+					if row.Empty {
+						return a.sidebarEmptyText(row)
+					}
+					if row.Header != "" {
+						return a.sidebarHeaderText(row)
+					}
+					return row.Session.Title
+				}).Reorder(func(from []int, to int) { a.reorderSidebarRows(items.Peek(), from, to) })
+				selectRow := func(id string) bool {
+					for i, row := range items.Peek() {
+						if row.Key == id && row.Session.ID != "" && row.Header == "" && !row.More && !row.Empty {
+							a.sidebarUI.selection = i
+							return true
+						}
+					}
+					return false
+				}
+				list.OnChange(func() {
+					if selectRow(key.Peek()) {
+						a.openSidebarSelection(items.Peek())
+					}
+				})
+				list.OnActivate(func(row sidebarRow) {
+					if selectRow(row.Key) {
+						a.openSidebarSelection(items.Peek())
+					}
+				})
+				list.OnKey(func(event ui.KeyEvent) bool {
+					if event.Mods != 0 || !list.Focused() {
+						return false
+					}
+					rows := items.Peek()
+					i, step := a.sidebarUI.selection, 1
+					switch event.Key {
+					case ui.KeyUp:
+						step = -1
+						if i < 0 {
+							i = len(rows)
+						}
+					case ui.KeyDown:
+					case ui.KeyHome:
+						i = -1
+					case ui.KeyEnd:
+						i, step = len(rows), -1
+					default:
+						return false
+					}
+					for i += step; i >= 0 && i < len(rows); i += step {
+						if selectRow(rows[i].Key) {
+							key.Set(rows[i].Key)
+							list.ScrollTo(i, 0)
+							a.openSidebarSelection(items.Peek())
+							break
+						}
+					}
+					return true
+				})
+				if reveal >= 0 {
 					list.ScrollTo(reveal, 0)
 				}
-			})
-			if a.sidebarUI.focusList {
-				// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
-				list.AutoFocus()
-				a.sidebarUI.focusList = false
-			}
-			list.OnShortcut(0, ui.KeyF2, func() {
-				if id := a.selectedSidebarSession(items.Peek()); id != "" {
-					a.startSidebarRename(id)
+				ui.Watch(a.sidebarUI.updates().Get, func(revision, previous uint64) {
+					if revision == previous {
+						return
+					}
+					rows := a.sidebarRows()
+					reveal := a.prepareSidebarList(rows)
+					items.Set(rows)
+					selected := ""
+					if i := a.sidebarUI.selection; i >= 0 && i < len(rows) {
+						selected = rows[i].Key
+					}
+					key.Set(selected)
+					if reveal >= 0 && list.Valid() {
+						list.ScrollTo(reveal, 0)
+					}
+				})
+				if a.sidebarUI.focusList {
+					// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
+					list.AutoFocus()
+					a.sidebarUI.focusList = false
 				}
-			})
-		}
+				list.OnShortcut(0, ui.KeyF2, func() {
+					if id := a.selectedSidebarSession(items.Peek()); id != "" {
+						a.startSidebarRename(id)
+					}
+				})
+			}
+		})
 		// TODO(mygo 1.0): .Gap(design.Sidebar().FooterGap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Row().Key("sidebar-footer").Role(ui.RoleGroup).Style(style.Height(54), style.Padding(10, 12), style.Justify(style.End), style.Gap(design.Sidebar().FooterGap), style.Align(style.Center)).Children(func() {
 			// TODO(mygo 1.0): updateIconButton no longer takes a context: give the key to the element it makes with .Key

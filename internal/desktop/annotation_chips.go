@@ -13,6 +13,7 @@ func (a *App) attachAnnotation(annotation contracts.Annotation) {
 	a.refreshStagedComposer()
 	a.route = "chat"
 	a.focusComposer = true
+	a.publishRoute()
 }
 func (a *App) stagedComposerUpdates() *ui.Signal[uint64] {
 	if a.stagedRevision == nil {
