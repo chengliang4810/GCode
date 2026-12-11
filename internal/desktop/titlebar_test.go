@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"gcode/internal/contracts"
 	"gcode/internal/design"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -224,8 +225,9 @@ func TestTitlebarTakeoverRemovesAndRestoresSessionChrome(t *testing.T) {
 	if !a.expanded["session-info-user"] {
 		t.Fatal("session-info center was not reachable in split mode")
 	}
-	a.rightExpanded = true
+	a.toggleWorkspaceExpanded()
 	tt.Frame()
+	tt.Advance(250 * time.Millisecond)
 	if tt.HasText("Unique header title for takeover") {
 		t.Fatal("takeover still built the session title")
 	}
@@ -236,6 +238,7 @@ func TestTitlebarTakeoverRemovesAndRestoresSessionChrome(t *testing.T) {
 	if err := tt.Click("Collapse workspace"); err != nil {
 		t.Fatal(err)
 	}
+	tt.Advance(250 * time.Millisecond)
 	if a.rightExpanded || !a.right || !tt.HasText("Unique header title for takeover") {
 		t.Fatal("collapse did not restore the split header")
 	}
@@ -451,7 +454,10 @@ func TestTitlebarCanvasKeepsDraftVisibleWithoutSessionPanels(t *testing.T) {
 				if sessionID != "" {
 					restored := a.state.Sessions[0]
 					restored.ID, restored.Title = sessionID, "Restored session"
-					a.state.Sessions = append(a.state.Sessions, restored)
+					snapshot := a.state
+					snapshot.Sessions = append(append([]contracts.Session(nil), snapshot.Sessions...), restored)
+					snapshot.Revision++
+					a.apply(snapshot)
 					tt.Frame()
 					if !a.fit.Right || !a.rightExpanded || a.draft != "Canvas draft remains editable" {
 						t.Fatal("restoring the selected session lost panel intent or draft")

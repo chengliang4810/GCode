@@ -135,6 +135,7 @@ type App struct {
 	panelContent                  [3]float32
 	panelMotion                   [3]bool
 	panelReady                    bool
+	panelLayoutRevision           *ui.Signal[uint64]
 	frameColumns                  panelWidths
 	sessionStates                 map[string]sessionViewState
 	acknowledgedFailures          map[string]time.Time
@@ -344,7 +345,7 @@ func NewWithOptions(service contracts.Service, options Options) (*App, error) {
 	a.bottom = workbench.New(nil, service)
 	a.bottom.Update(snapshot)
 	a.bottom.Dispatch = a.dispatchWithResult
-	a.bottom.OnCloseSurface = func() { a.terminal = false }
+	a.bottom.OnCloseSurface = func() { a.setTerminal(false) }
 	a.workspace.Dispatch = a.dispatchWithResult
 	a.workspace.Update(snapshot)
 	a.workspace.ProjectID = a.projectID
@@ -414,7 +415,7 @@ func (a *App) AttachDeviceView(win *mygo.Window) {
 	a.bottom = workbench.New(win, a.service)
 	a.bottom.Update(a.state)
 	a.bottom.Dispatch = a.dispatchWithResult
-	a.bottom.OnCloseSurface = func() { a.terminal = false }
+	a.bottom.OnCloseSurface = func() { a.setTerminal(false) }
 	a.workspace.Dispatch = a.dispatchWithResult
 	a.workspace.Update(a.state)
 	a.workspace.ProjectID = a.projectID
@@ -617,6 +618,8 @@ func (a *App) apply(s contracts.Snapshot) {
 
 func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 	defer a.refreshSidebarRows()
+	selectedID := a.sessionID
+	selectedExists := selectedID != "" && a.hasSession(selectedID)
 	refScope := a.footerGit.Scope
 	previousRefs := a.state.RepoRefs[refScope.Key()]
 	applySnapshot := s.Revision > a.state.Revision || s.Revision == a.state.Revision && a.snapshotAddsDetails(s)
@@ -721,6 +724,9 @@ func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 	if applySnapshot {
 		a.publishTranscriptUpdates()
 		a.refreshSessionInfo()
+		if selectedID != "" && selectedID == a.sessionID && selectedExists != a.hasSession(selectedID) {
+			a.refreshPanelLayout()
+		}
 	}
 	a.refreshSessionSubscription()
 	if applySnapshot {
@@ -1231,6 +1237,7 @@ func (a *App) setSelectedSession(id string, preserveWorkspace bool) {
 		a.syncChatWorkspace()
 	}
 	a.restoreSessionView(id)
+	a.refreshPanelLayout()
 	a.refreshSessionInfo()
 	a.refreshSessionSubscription()
 	if a.selectedSession != nil {
@@ -1366,12 +1373,41 @@ func (a *App) View() {
 	vibrancy := c.Vibrancy()
 	c.Root().Style(style.Background(func() style.Color { return design.Glass(a.palette, settings.Surface, vibrancy.Get()) }))
 	a.registerSettingsShortcuts()
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	viewport := c.Size().Get().Width
+	if a.panelLayoutRevision == nil {
+		a.panelLayoutRevision = ui.NewSignal(uint64(0))
+	}
+	size, route := c.Size(), a.routeSignal()
+	type shellLayoutKey struct {
+		size     ui.Size
+		route    string
+		revision uint64
+	}
+	ui.DynamicOn(func() shellLayoutKey {
+		return shellLayoutKey{size.Get(), route.Get(), a.panelLayoutRevision.Get()}
+	}, func(key shellLayoutKey) { a.panelLayoutView(key.size.Width, reduced) })
+	a.overlays()
+	a.sessionDeleteDialog()
+	a.projectRemoveDialog()
+	a.projectRenameDialog()
+	a.sidebarMobileDialog()
+	a.localSharingDialog()
+	a.imageDialog()
+	a.workflowSaveDialog()
+	a.teamResolveDialog()
+	a.toastView()
+	a.rewriteDialog()
+	a.optimizerSettingsDialog()
+	a.appGuideDialog()
+}
+
+func (a *App) panelLayoutView(viewport float32, reduced bool) {
 	showChatPanels := a.route == "chat" && a.currentSession().ID != ""
 	open := [3]bool{a.sidebar, a.right && showChatPanels, a.files && showChatPanels}
 	a.fit = fitPanels(viewport, a.sidebarWidth, open, a.panelOpened, a.rightExpanded)
 	a.layoutPanels(viewport, open, reduced)
+	if a.panelAnimating(0) || a.panelAnimating(1) || a.panelAnimating(2) {
+		ui.OnCleanup(ui.Current().After(panelTweenFrame, a.refreshPanelLayout))
+	}
 	ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
 		sidebar := a.panelPainted[0]
 		if sidebar > 0.5 && !a.panelAnimating(0) {
@@ -1426,24 +1462,11 @@ func (a *App) View() {
 	})
 	// Persistent conversation cards belong below modal backdrops.
 	a.sessionInfo()
-	a.overlays()
-	a.sessionDeleteDialog()
-	a.projectRemoveDialog()
-	a.projectRenameDialog()
-	a.sidebarMobileDialog()
-	a.localSharingDialog()
-	a.imageDialog()
-	a.workflowSaveDialog()
-	a.teamResolveDialog()
-	a.toastView()
-	a.rewriteDialog()
-	a.optimizerSettingsDialog()
-	a.appGuideDialog()
 }
 
 func (a *App) mainView() {
 	ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
-		ui.DynamicOn(a.routeSignal().Get, a.mainRouteView)
+		a.mainRouteView(a.route)
 	})
 }
 
@@ -1706,9 +1729,22 @@ func (a *App) syncNativeAppearance() {
 	a.win.SetVibrancy(a.NativeVibrancy())
 }
 func (a *App) toggleTerminal() {
-	a.terminal = !a.terminal
+	a.setTerminal(!a.terminal)
 	if a.terminal {
 		a.bottom.OpenSurface("terminal")
+	}
+}
+
+func (a *App) setTerminal(open bool) {
+	if a.terminal != open {
+		a.terminal = open
+		a.refreshPanelLayout()
+	}
+}
+
+func (a *App) refreshPanelLayout() {
+	if revision := a.panelLayoutRevision; revision != nil {
+		revision.Set(revision.Peek() + 1)
 	}
 }
 func (a *App) workspaceExpansion() *ui.Signal[bool] {
@@ -1751,14 +1787,15 @@ func (a *App) setPanel(which int, open bool) {
 	if open != wasOpen || (open && !shown) {
 		a.panelMotion[which] = true
 	}
+	a.refreshPanelLayout()
 }
 
 // toggleWorkspaceExpanded hands the workspace the whole column or returns it
 // to its own width. Both ends ride the right column's width tween.
 func (a *App) toggleWorkspaceExpanded() {
 	a.setWorkspaceExpanded(!a.rightExpanded)
-	a.setPanel(1, true)
 	a.panelMotion[1] = true
+	a.setPanel(1, true)
 }
 
 func (a *App) togglePanel(which int) {
