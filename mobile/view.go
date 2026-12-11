@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 	"time"
 
@@ -468,7 +469,23 @@ func (a *app) conversationBar(k tokens) barOptions {
 }
 
 func (a *app) sessionList(k tokens, markOpen bool) {
-	if a.deviceLabel() == "" && !a.link.connected() && len(a.link.projects()) == 0 {
+	type listState struct {
+		projects  []projectRow
+		connected bool
+		device    string
+	}
+	state := ui.NewMemoFunc(func() listState {
+		a.hostRevision.Get()
+		return listState{a.link.projects(), a.link.connected(), a.deviceLabel()}
+	}, func(previous, next listState) bool { return reflect.DeepEqual(previous, next) })
+	ui.Dynamic(func() {
+		current := state.Get()
+		a.showSessionList(k, markOpen, current.device == "" && !current.connected && len(current.projects) == 0)
+	})
+}
+
+func (a *app) showSessionList(k tokens, markOpen, unpaired bool) {
+	if unpaired {
 		emptyState(k, emptyOptions{
 			Pairing: true, Heading: a.t("No paired computer"),
 			Detail: a.t("Pair GCode on a computer to view and control its conversations from this phone."),

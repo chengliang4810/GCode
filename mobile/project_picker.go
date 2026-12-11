@@ -15,87 +15,104 @@ import (
 type projectPicker struct {
 	owner     *link
 	open      *ui.Signal[bool]
+	revision  *ui.Signal[uint64]
 	cancel    context.CancelFunc
 	places    contracts.DirectoryLocations
 	listing   contracts.DirectoryListing
-	folder    string
+	folder    *ui.Signal[string]
 	newFolder bool
 	problem   string
 }
 
 func (a *app) openNewProject() {
-	if !a.link.connected() || a.busy || a.newProject != nil {
+	if !a.link.connected() || a.busy || a.newProject.Peek() != nil {
 		return
 	}
-	a.newProject = &projectPicker{owner: a.link, open: ui.NewSignal(true)}
+	a.newProject.Set(&projectPicker{owner: a.link, open: ui.NewSignal(true), revision: ui.NewSignal(uint64(0)), folder: ui.NewSignal("")})
 	a.loadProjectPlaces()
 }
 
 func (a *app) closeNewProject() {
-	if p := a.newProject; p != nil && p.cancel != nil {
-		p.cancel()
-	}
-	if a.newProject != nil {
-		a.newProject.open.Set(false)
-		a.newProject = nil
-	}
-	a.repaint()
-}
-
-func (a *app) newProjectSheet(k tokens) {
-	p := a.newProject
+	p := a.newProject.Peek()
 	if p == nil {
 		return
 	}
-	if p.owner != a.link || a.tab() != tabConversations || a.phone.panelOpen.Get() {
-		a.closeNewProject()
-		return
+	a.newProject.Set(nil)
+	if p.cancel != nil {
+		p.cancel()
 	}
+}
+
+func (p *projectPicker) changed() {
+	p.revision.Update(func(revision uint64) uint64 { return revision + 1 })
+}
+
+func (a *app) newProjectSheet(k tokens) {
+	ui.DynamicOn(a.newProject.Get, func(p *projectPicker) {
+		if p == nil {
+			return
+		}
+		if p.owner != a.link || a.tab() != tabConversations || a.phone.panelOpen.Peek() {
+			a.closeNewProject()
+			return
+		}
+		ui.Watch(p.open.Get, func(open, _ bool) {
+			if !open && a.newProject.Peek() == p {
+				a.closeNewProject()
+			}
+		})
+		a.showNewProject(k, p)
+	})
+}
+
+func (a *app) showNewProject(k tokens, p *projectPicker) {
 	title := a.t("New project")
 	phoneBottomSheet(k, p.open, title, func() {
-		options := barOptions{Title: title, Trailing: func() {
-			// TODO(mygo 1.0): barEntry no longer takes a context: give the key to the element it makes with .Key
-			barEntry(k, barEntryOptions{Label: a.t("Cancel"), OnClick: a.closeNewProject})
-		}}
-		busy := p.cancel != nil
-		if p.listing.Path != "" {
-			options.Leading = func() {
-				// TODO(mygo 1.0): barIcon no longer takes a context: give the key to the element it makes with .Key
-				barIcon(k, "alt-arrow-left", a.t("Up"), busy, func() {
-					if p.newFolder {
-						p.newFolder, p.folder, p.problem = false, "", ""
-						return
-					}
-					if p.listing.Parent == "" || p.listing.Parent == p.listing.Path {
-						a.loadProjectPlaces()
-						return
-					}
-					a.browseProjectFolder(p.listing.Parent)
+		ui.DynamicOn(p.revision.Get, func(_ uint64) {
+			options := barOptions{Title: title, Trailing: func() {
+				// TODO(mygo 1.0): barEntry no longer takes a context: give the key to the element it makes with .Key
+				barEntry(k, barEntryOptions{Label: a.t("Cancel"), OnClick: a.closeNewProject})
+			}}
+			busy := p.cancel != nil
+			if p.listing.Path != "" {
+				options.Leading = func() {
+					// TODO(mygo 1.0): barIcon no longer takes a context: give the key to the element it makes with .Key
+					barIcon(k, "alt-arrow-left", a.t("Up"), busy, func() {
+						if p.newFolder {
+							p.newFolder, p.problem = false, ""
+							p.folder.Set("")
+							p.changed()
+							return
+						}
+						if p.listing.Parent == "" || p.listing.Parent == p.listing.Path {
+							a.loadProjectPlaces()
+							return
+						}
+						a.browseProjectFolder(p.listing.Parent)
+					})
+				}
+			}
+			phoneBar(k, options)
+			if p.listing.Path != "" {
+				filePathHeading(k, p.listing.Path)
+			}
+			a.projectPickerContent(k, p, busy)
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if p.listing.Path != "" && !p.newFolder {
+				// TODO(mygo 1.0): .Padding(k.CardMargin) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .Gap(k.GapSmall) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Row().Style(s.Width(s.Fill), s.NoShrink(true), s.Padding(k.CardMargin), s.Gap(k.GapSmall)).Children(func() {
+					// TODO(mygo 1.0): actionButton no longer takes a context: give the key to the element it makes with .Key
+					actionButton(k, actionOptions{Label: a.t("New folder"), Disabled: busy || !a.link.connected(), OnClick: func() {
+						p.newFolder, p.problem = true, ""
+						p.changed()
+					}}).Style(s.Grow(1), s.Basis(0))
+					// TODO(mygo 1.0): actionButton no longer takes a context: give the key to the element it makes with .Key
+					actionButton(k, actionOptions{Label: a.t("Add project"), Primary: true, Disabled: busy || !a.link.connected(), OnClick: a.addProjectFolder}).Style(s.Grow(1), s.Basis(0))
 				})
 			}
-		}
-		phoneBar(k, options)
-		if p.listing.Path != "" {
-			filePathHeading(k, p.listing.Path)
-		}
-		a.projectPickerContent(k, p, busy)
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if p.listing.Path != "" && !p.newFolder {
-			// TODO(mygo 1.0): .Padding(k.CardMargin) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Gap(k.GapSmall) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Row().Style(s.Width(s.Fill), s.NoShrink(true), s.Padding(k.CardMargin), s.Gap(k.GapSmall)).Children(func() {
-				// TODO(mygo 1.0): actionButton no longer takes a context: give the key to the element it makes with .Key
-				actionButton(k, actionOptions{Label: a.t("New folder"), Disabled: busy || !a.link.connected(), OnClick: func() {
-					p.newFolder, p.problem = true, ""
-				}}).Style(s.Grow(1), s.Basis(0))
-				// TODO(mygo 1.0): actionButton no longer takes a context: give the key to the element it makes with .Key
-				actionButton(k, actionOptions{Label: a.t("Add project"), Primary: true, Disabled: busy || !a.link.connected(), OnClick: a.addProjectFolder}).Style(s.Grow(1), s.Basis(0))
-			})
-		}
+		})
 	})
-	if !p.open.Get() && a.newProject == p {
-		a.closeNewProject()
-	}
 }
 
 func (a *app) projectPickerContent(k tokens, p *projectPicker, busy bool) {
@@ -112,13 +129,13 @@ func (a *app) projectPickerContent(k tokens, p *projectPicker, busy bool) {
 			if p.newFolder {
 				card(k, func() {
 					// TODO(mygo 1.0): cardField no longer takes a context: give the key to the element it makes with .Key
-					cardField(k, a.t("Folder name"), "", &p.folder, "")
+					ui.Field(a.t("Folder name"), func() { ui.TextInput(p.folder).Style(s.Width(s.Fill)) }).Style(s.Padding(k.GapMid, k.CardPadX))
 				})
 				// TODO(mygo 1.0): actionButton no longer takes a context: give the key to the element it makes with .Key
 				actionButton(k, actionOptions{
 					Label: a.t("Create folder"), Primary: true,
-					Disabled: busy || !a.link.connected() || strings.TrimSpace(p.folder) == "", OnClick: a.createProjectFolder,
-				})
+					OnClick: a.createProjectFolder,
+				}).Disabled(func() bool { return busy || !a.link.connected() || strings.TrimSpace(p.folder.Get()) == "" })
 				return
 			}
 			if p.listing.Path == "" {
@@ -166,20 +183,21 @@ func (a *app) browseProjectFolder(path string) {
 }
 
 func (a *app) createProjectFolder() {
-	p := a.newProject
-	if p == nil || !p.newFolder || p.listing.Path == "" || strings.TrimSpace(p.folder) == "" {
+	p := a.newProject.Peek()
+	if p == nil || !p.newFolder || p.listing.Path == "" || strings.TrimSpace(p.folder.Peek()) == "" {
 		return
 	}
-	request := contracts.DirectoryCreateRequest{DeviceID: "local", Parent: p.listing.Path, Name: strings.TrimSpace(p.folder)}
+	request := contracts.DirectoryCreateRequest{DeviceID: "local", Parent: p.listing.Path, Name: strings.TrimSpace(p.folder.Peek())}
 	runProjectPickerJob(a, func(ctx context.Context, client *remote.Client) (contracts.DirectoryListing, error) {
 		return client.CreateDirectory(ctx, request)
 	}, func(p *projectPicker, result contracts.DirectoryListing) {
-		p.listing, p.newFolder, p.folder = result, false, ""
+		p.listing, p.newFolder = result, false
+		p.folder.Set("")
 	})
 }
 
 func (a *app) addProjectFolder() {
-	p := a.newProject
+	p := a.newProject.Peek()
 	if p == nil || p.listing.Path == "" {
 		return
 	}
@@ -193,7 +211,7 @@ func (a *app) addProjectFolder() {
 }
 
 func runProjectPickerJob[T any](a *app, work func(context.Context, *remote.Client) (T, error), apply func(*projectPicker, T)) {
-	p := a.newProject
+	p := a.newProject.Peek()
 	if p == nil || p.owner != a.link || !p.open.Get() || p.cancel != nil {
 		return
 	}
@@ -202,19 +220,20 @@ func runProjectPickerJob[T any](a *app, work func(context.Context, *remote.Clien
 	p.owner.mu.Unlock()
 	if client == nil {
 		p.problem = a.t("Not connected to a host.")
-		a.repaint()
+		p.changed()
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	p.cancel, p.problem = cancel, ""
-	a.repaint()
+	p.changed()
 	job := func() {
 		defer cancel()
 		result, err := work(ctx, client)
 		a.update(func() {
-			if a.newProject != p || a.link != p.owner || !p.open.Get() {
+			if a.newProject.Peek() != p || a.link != p.owner || !p.open.Get() {
 				return
 			}
+			defer p.changed()
 			p.cancel = nil
 			if err != nil {
 				p.problem = a.describe(err)

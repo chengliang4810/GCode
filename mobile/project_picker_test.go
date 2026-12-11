@@ -89,14 +89,14 @@ func TestMobileNewProjectUsesHostFolders(t *testing.T) {
 			if !tt.HasText("Folder name") {
 				t.Fatalf("missing folder form: %v", tt.Texts())
 			}
-			a.newProject.folder = "Phone project"
+			a.newProject.Peek().folder.Set("Phone project")
 			tt.Frame()
 			click("Create folder")
-			if got := a.newProject.listing.Path; got != root+"/Phone project" {
+			if got := a.newProject.Peek().listing.Path; got != root+"/Phone project" {
 				t.Fatalf("folder = %q", got)
 			}
 			click("Add project")
-			if a.newProject != nil || a.projectQuery.Peek() != "" || a.screen != screenSessions {
+			if a.newProject.Peek() != nil || a.projectQuery.Peek() != "" || a.screen != screenSessions {
 				t.Fatal("the picker did not return to the unfiltered project list")
 			}
 			state, err := core.Snapshot(t.Context())
@@ -108,6 +108,7 @@ func TestMobileNewProjectUsesHostFolders(t *testing.T) {
 				projects := a.link.projects()
 				return len(projects) == 1 && projects[0].Name == "Phone project"
 			})
+			a.hostProjectionChanged()
 			tt.Frame()
 			if !tt.HasText("Phone project") {
 				t.Fatalf("project list did not display the host's project: %v", tt.Texts())
@@ -117,12 +118,12 @@ func TestMobileNewProjectUsesHostFolders(t *testing.T) {
 			click("Workspaces")
 			click("Phone project")
 			click("Add project")
-			if a.newProject == nil || a.newProject.problem == "" || a.newProject.listing.Path != root+"/Phone project" {
+			if a.newProject.Peek() == nil || a.newProject.Peek().problem == "" || a.newProject.Peek().listing.Path != root+"/Phone project" {
 				t.Fatal("host refusal did not preserve the open picker and selection")
 			}
 			tt.Key(0, ui.KeyEscape)
 			tt.Advance(500 * time.Millisecond)
-			if a.newProject != nil {
+			if a.newProject.Peek() != nil {
 				t.Fatal("Back did not dismiss the picker")
 			}
 		})

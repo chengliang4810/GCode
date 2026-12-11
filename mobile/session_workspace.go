@@ -13,6 +13,7 @@ import (
 // scroll and composer mounted. Only the host resolves its working directory.
 type sessionWorkspace struct {
 	open      *ui.Signal[bool]
+	revision  *ui.Signal[uint64]
 	owner     *link
 	sessionID string
 	dir       string
@@ -54,41 +55,44 @@ func (a *app) sessionWorkspaceSheet(k tokens) {
 	if w.owner != nil && (w.owner != a.link || w.sessionID != a.openSession || a.screen != screenTranscript) {
 		w.open.Set(false)
 		w.cancelPending()
-		*w = sessionWorkspace{open: w.open, requestID: w.requestID}
+		*w = sessionWorkspace{open: w.open, revision: w.revision, requestID: w.requestID}
 	}
 	title := a.t("Work area")
 	phoneBottomSheet(k, w.open, title, func() {
-		opts := barOptions{Title: title, Trailing: func() {
-			// TODO(mygo 1.0): barEntry no longer takes a context: give the key to the element it makes with .Key
-			barEntry(k, barEntryOptions{Label: a.t("Done"), OnClick: a.closeSessionWorkspace})
-		}}
-		if w.preview.path != "" || w.dir != "" {
-			opts.Leading = func() {
-				// TODO(mygo 1.0): barIcon no longer takes a context: give the key to the element it makes with .Key
-				barIcon(k, "alt-arrow-left", a.t("Up"), false, a.upSessionWorkspace)
+		ui.DynamicOn(w.revision.Get, func(_ uint64) {
+			opts := barOptions{Title: title, Trailing: func() {
+				// TODO(mygo 1.0): barEntry no longer takes a context: give the key to the element it makes with .Key
+				barEntry(k, barEntryOptions{Label: a.t("Done"), OnClick: a.closeSessionWorkspace})
+			}}
+			if w.preview.path != "" || w.dir != "" {
+				opts.Leading = func() {
+					// TODO(mygo 1.0): barIcon no longer takes a context: give the key to the element it makes with .Key
+					barIcon(k, "alt-arrow-left", a.t("Up"), false, a.upSessionWorkspace)
+				}
 			}
-		}
-		phoneBar(k, opts)
-		if w.preview.path != "" {
-			a.previewView(k, "workspace-preview:"+w.sessionID, w.preview, a.refreshSessionWorkspace, func() {
-				a.downloadWorkspaceFile(&w.preview, "", w.sessionID, a.runSessionFile)
+			phoneBar(k, opts)
+			if w.preview.path != "" {
+				a.previewView(k, "workspace-preview:"+w.sessionID, w.preview, a.refreshSessionWorkspace, func() {
+					a.downloadWorkspaceFile(&w.preview, "", w.sessionID, a.runSessionFile)
+				})
+				return
+			}
+			label := w.dir
+			if label == "" {
+				label = w.listing.root
+			}
+			a.directoryView(k, directoryViewOptions{
+				id: "workspace-files:" + w.sessionID, path: w.dir, label: label,
+				loadingLabel: a.t("Loading working directory…"), listing: w.listing,
+				refresh: a.refreshSessionWorkspace, openDir: a.openSessionDirectory, openFile: a.openSessionFile,
 			})
-			return
-		}
-		label := w.dir
-		if label == "" {
-			label = w.listing.root
-		}
-		a.directoryView(k, directoryViewOptions{
-			id: "workspace-files:" + w.sessionID, path: w.dir, label: label,
-			loadingLabel: a.t("Loading working directory…"), listing: w.listing,
-			refresh: a.refreshSessionWorkspace, openDir: a.openSessionDirectory, openFile: a.openSessionFile,
 		})
 	})
-	if !w.open.Get() {
-		// Native Back and the backdrop dismiss through DialogBase.
-		w.cancelPending()
-	}
+	ui.Watch(w.open.Get, func(open, _ bool) {
+		if !open {
+			w.cancelPending()
+		}
+	})
 }
 
 func (a *app) openSessionDirectory(dir string) {
@@ -136,7 +140,7 @@ func (a *app) upSessionWorkspace() {
 	if w.preview.path != "" {
 		w.cancelPending()
 		w.preview = filePreviewState{}
-		a.repaint()
+		w.changed()
 		return
 	}
 	if w.dir != "" {
@@ -150,6 +154,10 @@ func (a *app) refreshSessionWorkspace() {
 		return
 	}
 	a.openSessionDirectory(a.workspace.dir)
+}
+
+func (w *sessionWorkspace) changed() {
+	w.revision.Update(func(revision uint64) uint64 { return revision + 1 })
 }
 
 func (w *sessionWorkspace) cancelPending() {
@@ -171,7 +179,7 @@ func (a *app) runSessionFile(timeout time.Duration, fetch func(context.Context, 
 	requestID, owner := w.requestID, w.owner
 	ctx, cancel := fileRequestContext(timeout)
 	w.cancel = cancel
-	a.repaint()
+	w.changed()
 	read := func() {
 		defer cancel()
 		apply := fetch(ctx, owner)
@@ -182,6 +190,7 @@ func (a *app) runSessionFile(timeout time.Duration, fetch func(context.Context, 
 			}
 			w.cancel = nil
 			apply()
+			w.changed()
 		})
 	}
 	if a.win == nil {

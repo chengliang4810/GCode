@@ -72,7 +72,7 @@ type app struct {
 
 	projectID    string
 	projectQuery *ui.Signal[string]
-	newProject   *projectPicker
+	newProject   *ui.Signal[*projectPicker]
 	compactMode  bool
 
 	fileProjectID     string
@@ -125,11 +125,12 @@ type app struct {
 func newApp() *app {
 	return &app{
 		link:              newLink(),
+		newProject:        ui.NewSignal[*projectPicker](nil),
 		hostRevision:      ui.NewSignal(uint64(0)),
 		route:             ui.NewSignal(mobileRoute{}),
 		loopback:          ui.NewSignal[*loopbackPreviewPanel](nil),
 		hostFile:          ui.NewSignal[*hostFilePanel](nil),
-		workspace:         sessionWorkspace{open: ui.NewSignal(false)},
+		workspace:         sessionWorkspace{open: ui.NewSignal(false), revision: ui.NewSignal(uint64(0))},
 		phone:             phoneUI{panel: ui.NewSignal(panelPick), panelOpen: ui.NewSignal(false)},
 		projectQuery:      ui.NewSignal(""),
 		replySourceOpen:   ui.NewSignal(false),
@@ -191,7 +192,7 @@ func (a *app) routeView() {
 // before the Back key; the window shortcut below is therefore only registered
 // for the page levels that do not have an overlay on top.
 func (a *app) systemBackAvailable() bool {
-	if a.phone.panelOpen.Get() || a.chatPanelOpen.Get() || a.workspace.open.Get() || a.replySourceOpen.Get() || a.loopback.Get() != nil || a.newProject != nil && a.newProject.open.Get() || a.draftTargetSheetOpen() || sheetOpen(a.notifications.question.open) {
+	if a.phone.panelOpen.Get() || a.chatPanelOpen.Get() || a.workspace.open.Get() || a.replySourceOpen.Get() || a.loopback.Get() != nil || a.newProject.Get() != nil || a.draftTargetSheetOpen() || sheetOpen(a.notifications.question.open) {
 		return false
 	}
 	switch a.screen {
