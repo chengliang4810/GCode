@@ -648,6 +648,7 @@ func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 			!reflect.DeepEqual(a.state.UserResources.GlobalSkills, s.UserResources.GlobalSkills) ||
 			!reflect.DeepEqual(a.state.Plugins, s.Plugins))
 		catalogChanged := a.state.ModelCatalog.State != s.ModelCatalog.State
+		providersChanged := a.modelsUI.providerRevision != nil && !reflect.DeepEqual(a.state.CustomProviders, s.CustomProviders)
 		teamUpdates := a.teamUI.revision
 		teamsChanged := teamUpdates != nil && !reflect.DeepEqual(a.state.TeamRuns, s.TeamRuns)
 		loginUpdates := a.integrationUI.loginRevision
@@ -655,6 +656,10 @@ func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 		cloudChanged := a.cloudPageRevision != nil && (a.state.User.SignedIn != s.User.SignedIn ||
 			!reflect.DeepEqual(a.state.Integrations.Cloud, s.Integrations.Cloud))
 		a.state = s
+		if providersChanged {
+			a.reconcileProviderSelection()
+			a.modelsUI.refreshProviders()
+		}
 		if cloudChanged {
 			a.refreshCloudPage()
 		}

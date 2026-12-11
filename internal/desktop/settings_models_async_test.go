@@ -83,7 +83,9 @@ func TestModelSettingsQueuedSaveKeepsNewerInputAndWaitsBeforeNavigation(t *testi
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16)).Children(func() { app.customProviderSettings() })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16)).Children(func() {
+			ui.Show(func() bool { return app.settingsSectionSignal().Get() == "Model settings" }, app.customProviderSettings)
+		})
 	}, 1000, 800)
 	if id == "" || app.modelsUI.selected != id || !app.modelsUI.inlineSaving {
 		t.Fatal("pending provider creation lost its selected draft")
