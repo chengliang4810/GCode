@@ -325,14 +325,14 @@ func controlReorderRow(row ui.Element, value any, disabled bool) ui.Element {
 	if disabled {
 		return row
 	}
-	row = row.KeepFocus()
-	row.Drag(value)
-	// TODO(mygo 1.0): Dragging() is gone: use .OnDragging(func(bool) { … })
-	if row.Dragging() {
-		// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-		row.Style(ui.LiveOpacity(0.4))
-	}
-	return row
+	dragging := ui.NewSignal(false)
+	return row.KeepFocus().Drag(value).OnDragging(dragging.Set).
+		Style(mygostyle.Opacity(func() float32 {
+			if dragging.Get() {
+				return .4
+			}
+			return 1
+		}))
 }
 
 func usageIconButton(label string) ui.Element {
@@ -348,28 +348,40 @@ func usageIconButton(label string) ui.Element {
 	})
 }
 
-// controlReorderTarget decorates a row with an insertion indicator and reports
-// a typed drop. The caller validates the list scope and persists the move.
-func controlReorderTarget[T any](row ui.Element, accepts func(T) bool) (value T, after, dropped bool) {
-	// TODO(mygo 1.0): PointerPosition is gone: .OnPointerMove(func(x, y float32) { … }), or X and Y of .OnPointer's ui.PointerEvent
-	_, y, _ := row.PointerPosition()
-	after = y >= row.Bounds().H/2
-	// TODO(mygo 1.0): ui.DragOver is gone: use el.OnDragOver(func(v T, over bool) { … })
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if dragging, over := ui.DragOver[T](row); over && accepts(dragging) {
-		color, width := mygostyle.Palette.Accent, design.Controls().ReorderIndicatorWidth
-		bottom := after
-		row.DrawOver(func(p *ui.Painter, r ui.Rect) {
-			if bottom {
-				r.Y += r.H - width
-			}
-			r.H = width
-			p.Fill(r, color, 0)
-		})
+// controlReorderTarget marks the insertion edge and delivers accepted drops.
+func controlReorderTarget[T any](row ui.Element, accepts func(T) bool, move func(T, bool)) {
+	over, after := false, false
+	isAfter := func(at ui.Point) bool {
+		bounds := row.Bounds()
+		return at.Y >= bounds.Y+bounds.H/2
 	}
-	// TODO(mygo 1.0): ui.Drop is gone: use el.OnDrop(func(v T, at ui.Point) { … })
-	value, dropped = ui.Drop[T](row)
-	return value, after, dropped && accepts(value)
+	row.OnDragMove(func(value T, at ui.Point) {
+		accepted, bottom := accepts(value), isAfter(at)
+		if over != accepted || after != bottom {
+			over, after = accepted, bottom
+			row.Repaint()
+		}
+	}).OnDragOver(func(_ T, inside bool) {
+		if !inside && over {
+			over = false
+			row.Repaint()
+		}
+	}).OnDrop(func(value T, at ui.Point) {
+		if accepts(value) {
+			move(value, isAfter(at))
+		}
+	})
+	width := design.Controls().ReorderIndicatorWidth
+	row.DrawOver(func(p *ui.Painter, bounds ui.Rect) {
+		if !over {
+			return
+		}
+		if after {
+			bounds.Y += bounds.H - width
+		}
+		bounds.H = width
+		p.Fill(bounds, mygostyle.Palette.Accent, 0)
+	})
 }
 
 // A secret field uses the same input and accessory icon sizes as other fields.

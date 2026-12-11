@@ -81,13 +81,12 @@ func (a *App) queueRows(sessionID string) {
 func (a *App) queueDragTarget(row ui.Element, sessionID, id string) ui.Element {
 	real := a.state.Runtime != nil
 	row = controlReorderRow(row, queueRowDrag{SessionID: sessionID, ID: id}, !real)
-	dragged, after, dropped := controlReorderTarget[queueRowDrag](row, func(value queueRowDrag) bool {
+	controlReorderTarget(row, func(value queueRowDrag) bool {
 		return real && value.SessionID == sessionID && value.ID != id
-	})
-	if dropped {
+	}, func(dragged queueRowDrag, after bool) {
 		a.dispatch(contracts.Command{Kind: "queue.move", Reorder: &contracts.ReorderInput{
 			SourceID: dragged.ID, TargetID: id, After: after,
 		}})
-	}
+	})
 	return row
 }

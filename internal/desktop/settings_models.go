@@ -406,20 +406,18 @@ func (a *App) modelSettingsBusy() bool {
 // drop, the same drag the sidebar gives its conversation rows.
 func (a *App) providerReorderTarget(row ui.Element, providerID, targetID string) {
 	row = controlReorderRow(row, settingsReorderDrag{ProviderID: providerID, SourceID: targetID}, a.modelSettingsBusy())
-	dragged, after, dropped := controlReorderTarget[settingsReorderDrag](row, func(value settingsReorderDrag) bool {
+	controlReorderTarget(row, func(value settingsReorderDrag) bool {
 		return !a.modelSettingsBusy() && value.ProviderID == providerID && value.SourceID != targetID
+	}, func(dragged settingsReorderDrag, after bool) {
+		kind := "provider.reorder"
+		if providerID != "" {
+			kind = "provider.models.reorder"
+		}
+		a.modelsUI.reorderPendingKey, a.modelsUI.reorderError = "reorder-"+rand.Text(), ""
+		a.dispatch(contracts.Command{Kind: kind, ID: a.modelsUI.reorderPendingKey, Reorder: &contracts.ReorderInput{
+			ProviderID: providerID, SourceID: dragged.SourceID, TargetID: targetID, After: after,
+		}})
 	})
-	if !dropped {
-		return
-	}
-	kind := "provider.reorder"
-	if providerID != "" {
-		kind = "provider.models.reorder"
-	}
-	a.modelsUI.reorderPendingKey, a.modelsUI.reorderError = "reorder-"+rand.Text(), ""
-	a.dispatch(contracts.Command{Kind: kind, ID: a.modelsUI.reorderPendingKey, Reorder: &contracts.ReorderInput{
-		ProviderID: providerID, SourceID: dragged.SourceID, TargetID: targetID, After: after,
-	}})
 }
 
 func modelCheckRunning(provider contracts.ProviderConfiguration, id string) bool {

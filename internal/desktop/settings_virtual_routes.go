@@ -344,12 +344,11 @@ func (a *App) routeMemberList(route *contracts.VirtualRoute) {
 			})
 		})
 		row = controlReorderRow(row, virtualRouteMemberDrag{RouteID: route.ID, ModelID: member.ModelID}, false)
-		moved, after, dropped := controlReorderTarget[virtualRouteMemberDrag](row, func(value virtualRouteMemberDrag) bool {
+		controlReorderTarget(row, func(value virtualRouteMemberDrag) bool {
 			return value.RouteID == route.ID && value.ModelID != member.ModelID
-		})
-		if dropped {
+		}, func(moved virtualRouteMemberDrag, after bool) {
 			a.moveRouteMember(route, moved.ModelID, member.ModelID, after)
-		}
+		})
 	}
 }
 
