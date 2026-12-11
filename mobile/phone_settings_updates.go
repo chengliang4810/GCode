@@ -29,6 +29,7 @@ type phoneUpdateUI struct {
 	checked     bool
 	release     phoneUpdateRelease
 	err         error
+	revision    *ui.Signal[uint64]
 }
 
 func (a *app) initPhoneUpdateCheck(platform, arch string) {
@@ -50,12 +51,26 @@ func (a *app) initPhoneUpdateCheck(platform, arch string) {
 	}
 }
 
+func (u *phoneUpdateUI) viewUpdates() *ui.Signal[uint64] {
+	if u.revision == nil {
+		u.revision = ui.NewSignal(uint64(0))
+	}
+	return u.revision
+}
+
+func (u *phoneUpdateUI) refreshView() {
+	if u.revision != nil {
+		u.revision.Update(func(n uint64) uint64 { return n + 1 })
+	}
+}
+
 func (u *phoneUpdateUI) startDownload() {
 	if u.working || u.checking || u.release.downloadURL == "" || u.download == nil || u.install == nil {
 		return
 	}
 	u.working = true
 	u.downloadErr, u.installErr = nil, nil
+	u.refreshView()
 	release, ready := u.release, u.ready
 	download, install, lifetime, dispatch := u.download, u.install, u.lifetime, u.dispatch
 	go func() {
@@ -77,6 +92,7 @@ func (u *phoneUpdateUI) startDownload() {
 				if lifetime.Err() == nil {
 					u.working, u.ready = false, ready
 					u.downloadErr, u.installErr = downloadErr, installErr
+					u.refreshView()
 				}
 			})
 		}
@@ -90,6 +106,7 @@ func (u *phoneUpdateUI) start() {
 	u.release, u.err = phoneUpdateRelease{}, nil
 	u.ready, u.downloadErr, u.installErr = false, nil, nil
 	u.checked = true
+	defer u.refreshView()
 	if u.check == nil {
 		return
 	}
@@ -105,12 +122,17 @@ func (u *phoneUpdateUI) start() {
 		dispatch(func() {
 			if lifetime.Err() == nil {
 				u.checking, u.release, u.err = false, release, err
+				u.refreshView()
 			}
 		})
 	}()
 }
 
 func (a *app) phoneUpdateRows(k tokens) {
+	ui.DynamicOn(a.phone.updates.viewUpdates().Get, func(uint64) { a.phoneUpdateStatus(k) })
+}
+
+func (a *app) phoneUpdateStatus(k tokens) {
 	c := ui.Current()
 	u := &a.phone.updates
 	// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
