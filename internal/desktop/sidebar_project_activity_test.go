@@ -86,14 +86,11 @@ func TestSidebarCollapsedProjectActivityLifecycle(t *testing.T) {
 	a := sidebarLayoutApp(t)
 	a.state.Sessions = []contracts.Session{{ID: "first", ProjectID: "0", Status: contracts.Working}, {ID: "second", ProjectID: "0", Status: contracts.Working}}
 	a.expanded["project:0"] = true
+	var ctx *ui.Context
 	tt := ui.NewTester(func() {
-		for _, row := range a.projectSidebarRows() {
-			if row.ProjectID == "0" {
-				a.sidebarProjectRow(row)
-				return
-			}
-		}
-	}, 350, 80)
+		ctx = ui.Current()
+		a.View()
+	}, 900, 600)
 	tt.SetLocale(a.state.Settings.General.Language)
 	assertActivity := func(want, replace string) {
 		t.Helper()
@@ -112,29 +109,34 @@ func TestSidebarCollapsedProjectActivityLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if _, got := tt.Find("运行中"); got {
+	if _, got := tt.AccessByRole(ui.RoleButton, "fnbot, 运行中"); got {
 		t.Fatal("collapsed badge survived expansion")
 	}
 	if err := clickAccessible(tt, ui.RoleButton, "fnbot"); err != nil {
 		t.Fatal(err)
 	}
 	assertActivity("运行中", "")
-	a.state.Sessions[0].Status = contracts.Idle
+	update := func(change func()) {
+		ctx.Post(func() { change(); a.refreshSidebarRows() })
+	}
+	update(func() { a.state.Sessions[0].Status = contracts.Idle })
 	assertActivity("运行中", "")
-	a.state.Sessions[1].Status = contracts.AwaitingInput
+	update(func() { a.state.Sessions[1].Status = contracts.AwaitingInput })
 	assertActivity("等待授权", "运行中")
-	a.state.Sessions[1].Status = contracts.Errored
-	a.state.Sessions[1].Unread = true
+	update(func() {
+		a.state.Sessions[1].Status = contracts.Errored
+		a.state.Sessions[1].Unread = true
+	})
 	assertActivity("失败", "等待授权")
-	a.state.Sessions[1].Status = contracts.Working
+	update(func() { a.state.Sessions[1].Status = contracts.Working })
 	assertActivity("运行中", "失败")
-	a.state.Sessions[1].Status = contracts.Errored
+	update(func() { a.state.Sessions[1].Status = contracts.Errored })
 	assertActivity("失败", "运行中")
-	a.state.Sessions[1].Unread = false
+	update(func() { a.state.Sessions[1].Unread = false })
 	tt.Frame()
 	if _, got := tt.Find("失败"); got {
 		t.Fatal("error badge survived recovery")
 	}
-	a.state.Sessions[0].Status = contracts.Working
+	update(func() { a.state.Sessions[0].Status = contracts.Working })
 	assertActivity("运行中", "")
 }
