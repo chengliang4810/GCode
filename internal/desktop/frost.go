@@ -35,8 +35,7 @@ func (a *App) NativeVibrancy() mygo.Vibrancy {
 // window shows a material and the theme asks for frost.
 func (a *App) frosted() bool {
 	c := ui.Current()
-	// TODO(mygo 1.0): c.Vibrancy() returns a ui.Reader[bool] in 1.0: read it with Get in a binding to follow it
-	return design.Frost(a.palette, a.state.Settings.Appearance.Surface, c.Vibrancy())
+	return design.Frost(a.palette, a.state.Settings.Appearance.Surface, c.Vibrancy().Get())
 }
 
 // frostedSurface paints a floating surface the way the reference's frost
@@ -49,14 +48,11 @@ func (a *App) frosted() bool {
 // opaque fill and border the reference falls back to.
 func (a *App) frostedSurface(el ui.Element, radius float32, tint, border style.Color) ui.Element {
 	if !a.frosted() {
-		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		return el.Background(tint).Border(1, border)
+		return el.Style(style.Background(tint), style.BorderWidth(1), style.BorderColor(border))
 	}
 	// The hairline keeps the border's layout inset but paints with the
 	// tint, above it, the way the reference's card draws its own edge.
-	// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-	el = el.Border(1, style.Transparent).Material(glass.Blur{Radius: design.MenuBlur})
+	el = el.Style(style.BorderWidth(1), style.BorderColor(style.Transparent)).Material(glass.Blur{Radius: design.MenuBlur})
 	return el.Draw(func(p *ui.Painter, bounds ui.Rect) {
 		p.Fill(bounds, tint, radius)
 		p.Border(bounds, border, 1, radius)
@@ -68,10 +64,9 @@ func (a *App) frostedSurface(el ui.Element, radius float32, tint, border style.C
 func (a *App) frostedComposer(el ui.Element, radius float32) ui.Element {
 	c := ui.Current()
 	surface := a.state.Settings.Appearance.Surface
-	// TODO(mygo 1.0): c.Vibrancy() returns a ui.Reader[bool] in 1.0: read it with Get in a binding to follow it
 	return a.frostedSurface(el, radius,
-		design.ComposerSurface(a.palette, surface, c.Vibrancy()),
-		design.ComposerBorder(a.palette, surface, c.Vibrancy()))
+		design.ComposerSurface(a.palette, surface, c.Vibrancy().Get()),
+		design.ComposerBorder(a.palette, surface, c.Vibrancy().Get()))
 }
 
 // Reference attached headers use the input glass tint with rounded top corners,
@@ -79,13 +74,11 @@ func (a *App) frostedComposer(el ui.Element, radius float32) ui.Element {
 func (a *App) attachedComposerSurface(el ui.Element) ui.Element {
 	c := ui.Current()
 	s := design.AttachedPanels()
-	// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): c.Vibrancy() returns a ui.Reader[bool] in 1.0: read it with Get in a binding to follow it
-	return el.Radius(s.Radius, s.Radius, 0, 0).
-		Background(design.ComposerSurface(a.palette, a.state.Settings.Appearance.Surface, c.Vibrancy())).
-		Border(1, design.ComposerBorder(a.palette, a.state.Settings.Appearance.Surface, c.Vibrancy()))
+	vibrant := c.Vibrancy()
+	surface := a.state.Settings.Appearance.Surface
+	return el.Style(style.Radius(s.Radius, s.Radius, 0, 0), style.BorderWidth(1),
+		style.Background(func() style.Color { return design.ComposerSurface(a.palette, surface, vibrant.Get()) }),
+		style.BorderColor(func() style.Color { return design.ComposerBorder(a.palette, surface, vibrant.Get()) }))
 }
 
 // floatingSurface is a popover's or dialog's frosted card: the shared popover
@@ -93,8 +86,7 @@ func (a *App) attachedComposerSurface(el ui.Element) ui.Element {
 func (a *App) floatingSurface(el ui.Element, radius float32) ui.Element {
 	c := ui.Current()
 	surface := a.state.Settings.Appearance.Surface
-	// TODO(mygo 1.0): c.Vibrancy() returns a ui.Reader[bool] in 1.0: read it with Get in a binding to follow it
 	return a.frostedSurface(el, radius,
-		design.FloatingSurface(a.palette, surface, c.Vibrancy()),
+		design.FloatingSurface(a.palette, surface, c.Vibrancy().Get()),
 		a.palette.Border)
 }
