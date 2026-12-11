@@ -1126,9 +1126,8 @@ func TestExplorerDirectoryToggleAndRowGeometry(t *testing.T) {
 	if _, ok := tt.Find(child.Name); ok {
 		t.Fatal("directory must start collapsed")
 	}
-	if err := tt.Click(dir.Name); err != nil {
-		t.Fatal(err)
-	}
+	// Click the visible name, past the disclosure arrow and file icon.
+	tt.ClickAt(ui.Point{X: row.X + 50, Y: row.Center().Y})
 	if !s.folders.Has(dir.ID) {
 		t.Fatal("clicking directory name did not expand it")
 	}
