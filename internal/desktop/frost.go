@@ -46,27 +46,38 @@ func (a *App) frosted() bool {
 //
 // Without a window material there is nothing to blur: the surface keeps the
 // opaque fill and border the reference falls back to.
-func (a *App) frostedSurface(el ui.Element, radius float32, tint, border style.Color) ui.Element {
-	if !a.frosted() {
-		return el.Style(style.Background(tint), style.BorderWidth(1), style.BorderColor(border))
-	}
+func (a *App) frostedSurface(el ui.Element, radius float32, tint, border func(bool) style.Color) ui.Element {
+	vibrant := ui.Current().Vibrancy()
+	surface := a.state.Settings.Appearance.Surface
+	frost := func() bool { return design.Frost(a.palette, surface, vibrant.Get()) }
 	// The hairline keeps the border's layout inset but paints with the
 	// tint, above it, the way the reference's card draws its own edge.
-	el = el.Style(style.BorderWidth(1), style.BorderColor(style.Transparent)).Material(glass.Blur{Radius: design.MenuBlur})
+	el = el.Style(style.BorderWidth(1), style.Dynamic(func() style.Attr {
+		if frost() {
+			return style.Of(style.Background(style.Transparent), style.BorderColor(style.Transparent))
+		}
+		return style.Of(style.Background(tint(vibrant.Get())), style.BorderColor(border(vibrant.Get())))
+	})).MaterialFunc(func() ui.Material {
+		if frost() {
+			return glass.Blur{Radius: design.MenuBlur}
+		}
+		return nil
+	})
 	return el.Draw(func(p *ui.Painter, bounds ui.Rect) {
-		p.Fill(bounds, tint, radius)
-		p.Border(bounds, border, 1, radius)
+		if frost() {
+			p.Fill(bounds, tint(true), radius)
+			p.Border(bounds, border(true), 1, radius)
+		}
 	})
 }
 
 // frostedComposer is the composer pill's frosted fill and hairline
 // (Theme::composer_surface_bg and composer_surface_border).
 func (a *App) frostedComposer(el ui.Element, radius float32) ui.Element {
-	c := ui.Current()
 	surface := a.state.Settings.Appearance.Surface
 	return a.frostedSurface(el, radius,
-		design.ComposerSurface(a.palette, surface, c.Vibrancy().Get()),
-		design.ComposerBorder(a.palette, surface, c.Vibrancy().Get()))
+		func(vibrant bool) style.Color { return design.ComposerSurface(a.palette, surface, vibrant) },
+		func(vibrant bool) style.Color { return design.ComposerBorder(a.palette, surface, vibrant) })
 }
 
 // Reference attached headers use the input glass tint with rounded top corners,
@@ -84,9 +95,8 @@ func (a *App) attachedComposerSurface(el ui.Element) ui.Element {
 // floatingSurface is a popover's or dialog's frosted card: the shared popover
 // tint over the backdrop blur, with the theme border.
 func (a *App) floatingSurface(el ui.Element, radius float32) ui.Element {
-	c := ui.Current()
 	surface := a.state.Settings.Appearance.Surface
 	return a.frostedSurface(el, radius,
-		design.FloatingSurface(a.palette, surface, c.Vibrancy().Get()),
-		a.palette.Border)
+		func(vibrant bool) style.Color { return design.FloatingSurface(a.palette, surface, vibrant) },
+		func(bool) style.Color { return a.palette.Border })
 }
