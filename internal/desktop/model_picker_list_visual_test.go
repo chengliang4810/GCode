@@ -157,6 +157,7 @@ func TestModelPickerProviderScrollKeepsSettingsFixed(t *testing.T) {
 func TestSmallModelMenuKeyboardSelection(t *testing.T) {
 	a := modelListSurfaceTestApp(t, "light")
 	tt := ui.NewTester(a.View, 900, 600)
+	tt.Frame()
 	tt.Key(0, ui.KeyDown)
 	tt.Key(0, ui.KeyEnter)
 	if a.modelID != "gpt-5.3-codex" || a.modelMenuOpen() {

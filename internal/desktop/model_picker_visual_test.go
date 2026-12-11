@@ -103,7 +103,8 @@ func TestModelRowsOnlyPaintBackgroundOnPointerHover(t *testing.T) {
 				c.DisableAnimations()
 				// TODO(mygo 1.0): .Background(a.palette.Shell) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				c.Root().Style(s.Background(a.palette.Shell), s.Font("Geist"), s.FontSize(13))
-				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20)).Children(func() {
+				// Leave space above the provider rail for the independent model card.
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(280, 20, 20, 20)).Children(func() {
 					a.centralControls().modelListPanel(400, 180, 240, false)
 				})
 			}, 700, 500)
