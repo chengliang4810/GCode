@@ -31,7 +31,7 @@ func TestFileActionRetainsTheNameUntilTheHostAcceptsIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.performFileAction()
-	if len(submitted) != 1 || submitted[0].Path != "report.md" || !s.fileActionOpen {
+	if len(submitted) != 1 || submitted[0].Path != "report.md" || !s.fileActionOpen.Peek() {
 		t.Fatalf("pending operation lost the dialog or duplicated the write: %+v", submitted)
 	}
 	if _, ok := tt.Find("Close"); !ok {
@@ -42,8 +42,8 @@ func TestFileActionRetainsTheNameUntilTheHostAcceptsIt(t *testing.T) {
 		t.Fatal("the dialog did not consume its own result")
 	}
 	tt.Frame()
-	if s.fileActionName != "report.md" || !tt.HasText(message) {
-		t.Fatalf("the dialog discarded the name or error: %q", s.fileActionName)
+	if s.fileActionName.Peek() != "report.md" || !tt.HasText(message) {
+		t.Fatalf("the dialog discarded the name or error: %q", s.fileActionName.Peek())
 	}
 	if err := tt.Click("Name"); err != nil {
 		t.Fatal(err)
@@ -56,10 +56,10 @@ func TestFileActionRetainsTheNameUntilTheHostAcceptsIt(t *testing.T) {
 	if len(submitted) != 2 || submitted[1].Path != "report-edited.md" {
 		t.Fatalf("retry did not submit the corrected name as a separate request: %+v", submitted)
 	}
-	if finish[0](nil) || !s.fileActionOpen {
+	if finish[0](nil) || !s.fileActionOpen.Peek() {
 		t.Fatal("an old result closed the corrected form")
 	}
-	if !finish[1](nil) || s.fileActionOpen {
+	if !finish[1](nil) || s.fileActionOpen.Peek() {
 		t.Fatal("a successful retry did not close the dialog")
 	}
 }

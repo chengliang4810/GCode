@@ -136,13 +136,13 @@ type State struct {
 	historySearch          string
 	commitID               string
 	commitOpen             bool
-	fileActionOpen         bool
+	fileActionOpen         *ui.Signal[bool]
 	fileAction             string
 	fileActionID           string
-	fileActionName         string
-	fileActionHost         string
-	fileActionPending      *contracts.Command
-	fileActionError        string
+	fileActionName         *ui.Signal[string]
+	fileActionHost         *ui.Signal[string]
+	fileActionPending      *ui.Signal[*contracts.Command]
+	fileActionError        *ui.Signal[string]
 	imageOpen              *ui.Signal[bool]
 	imageID                string
 	imageViewer            ImageViewport
@@ -153,7 +153,10 @@ type State struct {
 
 func New(win *mygo.Window, backend contracts.Service) *State {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &State{imageOpen: ui.NewSignal(false), win: win, backend: backend, ctx: ctx, cancel: cancel,
+	return &State{
+		imageOpen: ui.NewSignal(false), fileActionOpen: ui.NewSignal(false),
+		fileActionName: ui.NewSignal(""), fileActionHost: ui.NewSignal(""), fileActionError: ui.NewSignal(""),
+		fileActionPending: ui.NewSignal[*contracts.Command](nil), win: win, backend: backend, ctx: ctx, cancel: cancel,
 		documents: map[string]*document{}, diffs: map[string]*editor.DiffState{},
 		browsers: map[string]*browser{}, terminals: map[string]*terminalView{}, folders: ui.NewSet[string](), scopes: map[string]workspaceScope{}}
 }
@@ -926,9 +929,7 @@ func (s *State) filesView(host string, controls *fileExplorerControls, top float
 			})
 		})
 	})
-	if s.fileActionHost == host {
-		s.fileActionDialog()
-	}
+	ui.Show(func() bool { return s.fileActionHost.Get() == host }, s.fileActionDialog)
 }
 
 func (s *State) fileTree(host string, p design.Tokens) ui.Element {

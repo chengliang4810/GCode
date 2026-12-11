@@ -350,7 +350,7 @@ func TestFileActionsCreateRenameDelete(t *testing.T) {
 	s, backend, snapshot := testWorkspace(t)
 	s.ProjectID = snapshot.Projects[0].ID
 	s.requestFileAction("create", "", "workspace")
-	s.fileActionName = "notes.md"
+	s.fileActionName.Set("notes.md")
 	s.performFileAction()
 	if s.Error != "" {
 		t.Fatal(s.Error)
@@ -369,7 +369,7 @@ func TestFileActionsCreateRenameDelete(t *testing.T) {
 	s.OpenFile(created.ID)
 	s.documents[created.ID].editor.Buffer.Set("local draft")
 	s.requestFileAction("rename", created.ID, "workspace")
-	s.fileActionName = "journal.md"
+	s.fileActionName.Set("journal.md")
 	s.performFileAction()
 	d := s.documents[created.ID]
 	if d.file.Name != "journal.md" || d.conflict != nil || d.editor.Buffer.String() != "local draft" {

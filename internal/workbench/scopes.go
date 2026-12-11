@@ -71,7 +71,9 @@ func (s *State) SwitchSession(id string) {
 	s.fileSearch, s.historySearch, s.commitID = next.fileSearch, next.historySearch, next.commitID
 	s.pendingTerminal = next.pendingTerminal
 	s.pendingClose, s.Error = "", ""
-	s.fileActionOpen, s.commitOpen = false, false
+	s.fileActionOpen.Set(false)
+	s.fileActionPending.Set(nil)
+	s.commitOpen = false
 	s.imageOpen.Set(false)
 	for i, tab := range s.tabs {
 		if browser := s.browsers[tab.id]; tab.kind == "browser" && browser != nil {

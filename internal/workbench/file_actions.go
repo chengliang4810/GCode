@@ -14,9 +14,8 @@ import (
 
 func (s *State) fileContext(f contracts.File, m *ui.Menu, host string) {
 	c := ui.Current()
-	// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
-	if f.Kind != "directory" && m.Item(tr("Open")).Chosen() {
-		s.openExplorerFile(f)
+	if f.Kind != "directory" {
+		m.Item(tr("Open")).OnClick(func() { s.openExplorerFile(f) })
 	}
 	if s.OnLinkConfig != nil {
 		config := s.OnLinkConfig(s.scopeID, "")
@@ -29,8 +28,7 @@ func (s *State) fileContext(f contracts.File, m *ui.Menu, host string) {
 		}
 	}
 	m.Item(tr("Copy path")).OnClick(func() {
-		// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-		c.Services().WriteClipboard(f.Path)
+		c.WriteClipboard(f.Path)
 	})
 	if s.sessionFiles.active {
 		return
@@ -53,31 +51,32 @@ func (s *State) fileContext(f contracts.File, m *ui.Menu, host string) {
 }
 
 func (s *State) requestFileAction(kind, id, host string) {
-	s.fileActionHost = host
+	s.fileActionHost.Set(host)
 	s.fileAction = kind
 	s.fileActionID = id
-	s.fileActionName = ""
-	s.fileActionPending, s.fileActionError = nil, ""
-	s.fileActionOpen = true
+	s.fileActionName.Set("")
+	s.fileActionPending.Set(nil)
+	s.fileActionError.Set("")
 	if kind == "rename" {
 		for _, f := range s.snapshot.Files {
 			if f.ID == id {
-				s.fileActionName = f.Name
+				s.fileActionName.Set(f.Name)
 				break
 			}
 		}
 	}
+	s.fileActionOpen.Set(true)
 }
 
 func (s *State) performFileAction() {
-	if s.fileActionPending != nil || s.closed.Load() {
+	if s.fileActionPending.Peek() != nil || s.closed.Load() {
 		return
 	}
 	command := contracts.Command{ID: s.fileActionID, ProjectID: s.ProjectID}
 	switch s.fileAction {
 	case "rename":
 		command.Kind = "file.rename"
-		command.Name = strings.TrimSpace(s.fileActionName)
+		command.Name = strings.TrimSpace(s.fileActionName.Peek())
 	case "delete":
 		command.Kind = "file.delete"
 	case "create", "mkdir":
@@ -90,46 +89,41 @@ func (s *State) performFileAction() {
 			}
 		}
 		command.Kind = "file.create"
-		command.Path = path.Join(base, strings.TrimSpace(s.fileActionName))
+		command.Path = path.Join(base, strings.TrimSpace(s.fileActionName.Peek()))
 		command.Enabled = s.fileAction == "mkdir"
 	default:
 		return
 	}
-	if s.fileAction != "delete" && strings.TrimSpace(s.fileActionName) == "" {
+	if s.fileAction != "delete" && strings.TrimSpace(s.fileActionName.Peek()) == "" {
 		return
 	}
-	s.fileActionPending, s.fileActionError = &command, ""
+	s.fileActionPending.Set(&command)
+	s.fileActionError.Set("")
 	s.commandWithResult(command, func(err error) bool { return s.finishFileAction(&command, err) })
 }
 
 func (s *State) finishFileAction(command *contracts.Command, err error) bool {
-	if s.fileActionPending != command {
+	if s.fileActionPending.Peek() != command {
 		return false
 	}
-	s.fileActionPending = nil
-	if !s.fileActionOpen {
+	s.fileActionPending.Set(nil)
+	if !s.fileActionOpen.Peek() {
 		return false
 	}
 	if err == nil {
-		s.fileActionOpen = false
+		s.fileActionOpen.Set(false)
 	} else {
-		s.fileActionError = err.Error()
+		s.fileActionError.Set(err.Error())
 	}
 	return true
 }
 
 func (s *State) fileActionDialog() {
 	p := s.palette()
-	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep s.fileActionOpen in a *ui.Signal and pass it
-	ui.DialogBase(&s.fileActionOpen, func(backdrop, panel ui.Element) {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		backdrop.Background(style.RGBA(0, 0, 0, .4))
-		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-		panel.Width(400).Padding(24).Radius(12).Background(p.Dialog).Border(1, p.Border)
+	ui.DialogBase(s.fileActionOpen, func(backdrop, panel ui.Element) {
+		backdrop.Style(style.Background(style.RGBA(0, 0, 0, .4)))
+		panel.Style(style.Width(400), style.Padding(24), style.Radius(12), style.Background(p.Dialog),
+			style.BorderWidth(1), style.BorderColor(p.Border))
 		title, button := "New file", "Create"
 		switch s.fileAction {
 		case "rename":
@@ -142,7 +136,6 @@ func (s *State) fileActionDialog() {
 			title = "New folder"
 		}
 		ui.Text(tr(title)).Style(style.FontSize(design.TextSize(design.TextXL)), style.FontWeight(600), style.Margin(0, 0, 16, 0))
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if s.fileAction == "delete" {
 			name := s.fileActionID
 			for _, f := range s.snapshot.Files {
@@ -152,26 +145,25 @@ func (s *State) fileActionDialog() {
 				}
 			}
 			ui.Text(tr("Delete ") + name + "?").Style(style.Margin(0, 0, 8, 0))
-			// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(tr("This action cannot be undone.")).Style(style.TextColor(p.Muted), style.Margin(0, 0, 16, 0))
 		} else {
-			// TODO(mygo 1.0): ui.TextInputBase takes a signal in 1.0, not a pointer: keep s.fileActionName in a *ui.Signal and pass it
-			// TODO(mygo 1.0): .Background(p.Input) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.TextInputBase(&s.fileActionName).Placeholder(tr("Name")).OnSubmit(s.performFileAction).Label(tr("Name")).AutoFocus().Style(style.Padding(10, 12), style.Radius(6), style.Background(p.Input))
+			ui.TextInputBase(s.fileActionName).Placeholder(tr("Name")).OnSubmit(s.performFileAction).Label(tr("Name")).AutoFocus().Style(style.Padding(10, 12), style.Radius(6), style.Background(p.Input))
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if s.fileActionError != "" {
-			// TODO(mygo 1.0): .TextColor(p.Readable(p.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(s.fileActionError).Style(style.Width(style.Fill), style.Margin(8, 0, 0, 0), style.TextColor(p.Readable(p.Danger)))
-		}
-		pending := s.fileActionPending != nil
-		dismiss := "Cancel"
-		if pending {
-			dismiss = "Close"
-		}
+		ui.Show(func() bool { return s.fileActionError.Get() != "" }, func() {
+			ui.Text(s.fileActionError).Role(ui.RoleAlert).Style(style.Width(style.Fill), style.Margin(8, 0, 0, 0), style.TextColor(p.Readable(p.Danger)))
+		})
+		pending := func() bool { return s.fileActionPending.Get() != nil }
 		ui.Row().Style(style.Gap(8), style.Margin(16, 0, 0, 0), style.Justify(style.End)).Children(func() {
-			designsystem.TextButton(tr(dismiss), designsystem.ButtonPlain).OnClick(func() { s.fileActionOpen = false })
-			designsystem.TextButton(tr(button), designsystem.ButtonPrimary).Disabled(pending || s.fileAction != "delete" && strings.TrimSpace(s.fileActionName) == "").OnClick(s.performFileAction)
+			ui.DynamicOn(pending, func(submitted bool) {
+				dismiss := "Cancel"
+				if submitted {
+					dismiss = "Close"
+				}
+				designsystem.TextButton(tr(dismiss), designsystem.ButtonPlain).OnClick(func() { s.fileActionOpen.Set(false) })
+			})
+			designsystem.TextButton(tr(button), designsystem.ButtonPrimary).Disabled(func() bool {
+				return pending() || s.fileAction != "delete" && strings.TrimSpace(s.fileActionName.Get()) == ""
+			}).OnClick(s.performFileAction)
 		})
 	})
 }
