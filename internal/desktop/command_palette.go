@@ -696,7 +696,7 @@ func paletteHighlightRanges(text string, ranges []contracts.MatchRange, color s.
 			spans = append(spans, ui.Span{Text: text[offset:match.Start]})
 		}
 		alpha := float32(.10)
-		if c.Theme().Dark {
+		if ui.Untrack(c.Theme).Dark {
 			alpha = .12
 		}
 		spans = append(spans, ui.Span{Text: text[match.Start:match.End], Style: s.Of(s.TextColor(color), s.Background(color.Alpha(alpha)), s.Radius(3))})

@@ -157,10 +157,12 @@ func (a *App) menuPanelView() {
 	spec := design.MenuPanel()
 	selection := a.menuBar.selection()
 
-	background := style.Palette.Background
-	// TODO(mygo 1.0): c.Vibrancy() returns a ui.Reader[bool] in 1.0: read it with Get in a binding to follow it
-	if c.Vibrancy().Get() {
-		background = design.Glass(a.palette, "frosted", true)
+	vibrancy := c.Vibrancy()
+	background := func() style.Color {
+		if vibrancy.Get() {
+			return design.Glass(a.palette, "frosted", true)
+		}
+		return style.Palette.Background
 	}
 	c.Root().Style(style.Background(style.Transparent))
 	now := time.Now()

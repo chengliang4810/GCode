@@ -55,7 +55,7 @@ func (a *App) paintConversationBackground(root ui.Element, fade func() float32) 
 		if (a.palette.Frosted || strings.EqualFold(surface, "frosted")) && !strings.EqualFold(surface, "opaque") {
 			opacity *= .84
 		}
-		size := viewport.Get()
+		size := ui.Untrack(viewport.Get)
 		heroWidth := size.Width
 		if a.fit.Sidebar {
 			heroWidth -= a.visibleSidebarWidth

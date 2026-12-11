@@ -142,7 +142,7 @@ func controlTodoRow(status string) ui.Element {
 	return row
 }
 
-func controlTodoScroll(scroll *ui.ScrollState, maxHeight float32) ui.Element {
+func controlTodoScroll[V mygostyle.LengthValue](scroll *ui.ScrollState, maxHeight V) ui.Element {
 	viewport := ui.ScrollView().TrackScroll(scroll).Style(mygostyle.Width(mygostyle.Fill), mygostyle.MaxHeight(maxHeight))
 	size := viewport.Size()
 	ui.Watch(func() [2]float32 {
@@ -1001,7 +1001,7 @@ func (a *App) controlSwitch(value *bool, label string, disabled bool, change fun
 	}
 	return designsystem.Switch(value, label, disabled, change, designsystem.SwitchAppearance{
 		Palette:      a.palette,
-		ReduceMotion: appearance.ReduceMotion || strings.EqualFold(appearance.MotionPreference, "system") && c.Preferences().ReduceMotion,
+		ReduceMotion: appearance.ReduceMotion || strings.EqualFold(appearance.MotionPreference, "system") && ui.Untrack(c.Preferences).ReduceMotion,
 		Frosted:      frost,
 	})
 }

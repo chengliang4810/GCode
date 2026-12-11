@@ -252,12 +252,12 @@ func (a *App) todoTrayView(sessionID, scope string, state *todoPanelState, live,
 			return
 		}
 		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-		height := ui.Current().Size().Get().Height
+		viewport := ui.Current().Size()
 		rows := ui.Column().Key(key+":rows").Label(tr("Todo list")).Style(style.Width(style.Fill), style.Margin(2, 0, 6, 0))
 		a.attachedFade(rows, state.openedAt)
 		rows.Children(func() {
 			// TODO(mygo 1.0): controlTodoScroll no longer takes a context: give the key to the element it makes with .Key
-			controlTodoScroll(state.scroll, height*.3).Children(func() {
+			controlTodoScroll(state.scroll, func() float32 { return viewport.Get().Height * .3 }).Children(func() {
 				start, end := todoFocusWindow(state.write.Items, state.summary)
 				fold := func(earlier bool, count int) {
 					side, noun, open := "later", "%d later", &state.later

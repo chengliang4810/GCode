@@ -179,7 +179,7 @@ func (a *App) activityTextDetail(block contracts.Block, live bool) {
 	sessionID := firstNonempty(a.linkSource, a.sessionID)
 	bodyFont := design.Font(a.state.Settings.Appearance.Font)
 	if bodyFont == "" {
-		bodyFont = c.Theme().Font
+		bodyFont = ui.Untrack(c.Theme).Font
 	}
 	font := activityDetailFont{body: bodyFont, code: codeFont, size: size}
 	// The mounted list owns the entry, including details too large for the cache.

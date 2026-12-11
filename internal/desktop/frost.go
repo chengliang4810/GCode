@@ -35,7 +35,7 @@ func (a *App) NativeVibrancy() mygo.Vibrancy {
 // window shows a material and the theme asks for frost.
 func (a *App) frosted() bool {
 	c := ui.Current()
-	return design.Frost(a.palette, a.state.Settings.Appearance.Surface, c.Vibrancy().Get())
+	return design.Frost(a.palette, a.state.Settings.Appearance.Surface, ui.Untrack(c.Vibrancy().Get))
 }
 
 // frostedSurface paints a floating surface the way the reference's frost
