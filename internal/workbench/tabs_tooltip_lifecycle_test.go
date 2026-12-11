@@ -366,7 +366,7 @@ func TestTabTooltipNaturalCardWidthDoesNotFollowWindowRoom(t *testing.T) {
 					c.SetTheme(s.palette().UI())
 					ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(false) })
 					if index := s.tabTooltip.shown; index >= 0 {
-						committed = s.tabTooltip.owners[index].card.Bounds()
+						committed = s.tabTooltip.owners[index].card
 					}
 				}, width, 120)
 				tt.SetScale(scale)
@@ -411,7 +411,7 @@ func TestTabTooltipActualNaturalSizeFlipsAtWindowEdges(t *testing.T) {
 				c.SetTheme(s.palette().UI())
 				ui.Box().Style(style.Position(style.Absolute), style.Left(400), style.Top(510), style.Width(400), style.Height(38)).Children(func() { s.TabStrip(false) })
 				if index := s.tabTooltip.shown; index >= 0 {
-					committed = s.tabTooltip.owners[index].card.Bounds()
+					committed = s.tabTooltip.owners[index].card
 				}
 			}, 840, 560)
 			tt.SetScale(scale)

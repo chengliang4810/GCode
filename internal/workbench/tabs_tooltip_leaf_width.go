@@ -18,13 +18,8 @@ func tabTooltipLeafMinWidth(text string, size, maxWidth float32) float32 {
 	if c.Direction() != ui.LeftToRight || strings.ContainsAny(text, "\r\n") {
 		return 0
 	}
-	// TODO(mygo 1.0): a ui.Span has no Lang in 1.0: set Lang on the RichText, which its runs take
-	// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-	w, _ := c.MeasureText(0, ui.Span{
-		Text: text,
-		Lang: c.Locale(), Style: s.Of(s.Font(tabTooltipFontFamily()), s.FontSize(size), s.FontWeight(400),
-			s.FontFeatures(design.ReferenceFontFeatures())),
-	})
+	w := c.ShapeText(text, s.Of(s.Font(tabTooltipFontFamily()), s.FontSize(size), s.FontWeight(400),
+		s.FontFeatures(design.ReferenceFontFeatures())), 0).Width
 	if w > 0 && w <= maxWidth {
 		// Source TextState rounds the shaped leaf width, before card padding
 		// and border. It does not ceil the already laid-out card border box.

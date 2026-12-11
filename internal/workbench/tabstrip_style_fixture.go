@@ -119,7 +119,7 @@ func (f *TabStripFixture) edgeEvidence() *TabStripFixtureEdgeEvidence {
 	manager := &f.workspace.tabTooltip
 	tooltip := TabStripFixtureTooltipEvidence{
 		ShownOwnerIndex: manager.shown, Phase: "none", SlotIndex: -1,
-		BoundsSource: "owner.card.Handle.Bounds(c): previous committed layout read during tagged fixture build; observedAt is the first observation of this value, not its layout time",
+		BoundsSource: "owner.card: bounds reported by the tooltip layout callback",
 	}
 	if index := manager.shown; index >= 0 && index < len(manager.owners) {
 		owner := manager.owners[index]
@@ -127,7 +127,7 @@ func (f *TabStripFixture) edgeEvidence() *TabStripFixtureEdgeEvidence {
 			tooltip.SlotIndex, tooltip.Close = index/2, owner.close
 			tooltip.Text, tooltip.CapturedOwnerBounds = owner.text, tabStripFixtureBounds(owner.bounds)
 			tooltip.ShowPoint = [2]float32{owner.x, owner.y}
-			tooltip.CommittedBounds = tabStripFixtureBounds(owner.card.Bounds())
+			tooltip.CommittedBounds = tabStripFixtureBounds(owner.card)
 			switch owner.phase {
 			case tabTooltipIdle:
 				tooltip.Phase = "idle"

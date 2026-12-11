@@ -68,10 +68,10 @@ func (s *State) TabStrip(expanded bool) {
 	p := s.palette()
 	reduceMotion := s.reduceMotion()
 	fontSize := design.TextSize(design.TextBase)
-	tips := s.tabTooltip.begin(s.scopeID, len(s.tabs))
+	s.tabTooltip.begin(len(s.tabs))
 	// shell/tabs.rs supplies one 4px top inset over the transparent titlebar;
 	// its fixed expand button follows the scrolling chips and add-tab button.
-	ui.Row().Key("workspace-tabs:"+s.scopeID).Label(tr("Workspace tabs")).Style(style.Width(style.Fill), style.Height(38), style.NoShrink(true), style.Gap(4), style.Padding(4, 4, 0, 8), style.Align(style.Center), style.Overflow(style.Clip)).Children(func() {
+	ui.Row().Key("workspace-tabs:"+s.scopeID).Label(tr("Workspace tabs")).ObserveInput(s.tabTooltip.input).OnScroll(func(ui.ScrollEvent) bool { s.tabTooltip.dismiss(); return false }).Style(style.Width(style.Fill), style.Height(38), style.NoShrink(true), style.Gap(4), style.Padding(4, 4, 0, 8), style.Align(style.Center), style.Overflow(style.Clip)).Children(func() {
 		scroller := ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Gap(4)).Label(tr("Scroll workspace tabs")).TrackScroll(s.tabScroll).Scrollbars(false)
 		// TODO(mygo 1.0): c.Vibrancy() returns a ui.Reader[bool] in 1.0: read it with Get in a binding to follow it
 		if design.Glass(p, s.snapshot.Settings.Appearance.Surface, c.Vibrancy().Get()).A == 255 {
@@ -120,9 +120,8 @@ func (s *State) TabStrip(expanded bool) {
 							detail = ""
 						}
 						hover := ui.NewSignal(false)
-						slot.OnHover(func(in bool) { hover.Set(in); chip.Repaint() })
 						selected := func() bool { return i == s.tabSelection.Get() }
-						s.tabTooltip.observe(&tips, i, false, detail, chip, hover.Peek())
+						s.tabTooltip.observe(i, false, detail, chip, slot, func(in bool) { hover.Set(in); chip.Repaint() })
 						chip.Draw(func(painter *ui.Painter, r ui.Rect) {
 							if active := selected(); active || hover.Get() {
 								paintTabChipWash(painter, r, p.Dark, active)
@@ -176,10 +175,10 @@ func (s *State) TabStrip(expanded bool) {
 						close := ui.ButtonBase().Key("workspace-close:"+tab.kind+":"+tab.id).Label(tr("Close tab ")+title).Description(tr("Close tab")).Style(style.Position(style.Absolute), style.Right(tabPadding), style.Top(3), style.Width(tabCloseSlot), style.Height(tabCloseSlot), style.Radius(4)).OnClick(func() { s.closeTab(i) })
 						closeHover := ui.NewSignal(false)
 						closeFocus := ui.NewSignal(false)
-						close.OnHover(func(in bool) { closeHover.Set(in) }).OnFocus(func(in bool) {
+						close.OnFocus(func(in bool) {
 							closeFocus.Set(in && close.FocusVisible())
 						})
-						s.tabTooltip.observe(&tips, i, true, tr("Close tab"), close, closeHover.Peek())
+						s.tabTooltip.observe(i, true, tr("Close tab"), close, close, func(in bool) { closeHover.Set(in) })
 						close.Children(func() {
 							ui.Show(func() bool { return hover.Get() || closeHover.Get() || closeFocus.Get() }, func() {
 								ui.Icon(assets.Icon("close")).Style(style.Width(12), style.Height(12), style.TextColor(p.Muted))
@@ -228,7 +227,7 @@ func (s *State) TabStrip(expanded bool) {
 			s.tabObserver.bind("expand", "", expand)
 		}
 	})
-	s.renderTabTooltip(tips)
+	ui.DynamicOn(s.tabTooltip.revision.Get, func(_ uint64) { s.renderTabTooltip(tabTooltipPass{visible: s.tabTooltip.visible()}) })
 }
 
 // Opaque strips use shell-color ramps; glass requires a subtree alpha mask.
