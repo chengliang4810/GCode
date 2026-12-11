@@ -3,6 +3,8 @@ package workbench
 import (
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/ui"
 )
 
 func TestTabStripDetailUsesBackingResource(t *testing.T) {
@@ -49,7 +51,7 @@ func TestTabStripGenericTitleDoesNotBecomeTooltip(t *testing.T) {
 				t.Fatal("test chip did not render")
 			}
 			before := len(tt.Texts())
-			tt.Move(chip.X+3, chip.Y+chip.H/2)
+			tt.MoveTo(ui.Point{X: chip.X + 3, Y: chip.Y + chip.H/2})
 			tt.Advance(time.Second)
 			if after := len(tt.Texts()); after != before {
 				t.Fatalf("title-only chip added tooltip text after hover: before%d after%d", before, after)
@@ -86,7 +88,7 @@ func TestTabStripResourceDetailStillAppearsAtMatureHover(t *testing.T) {
 			tt := tabStripTester(s, 360, false)
 			chip, _ := tt.Find(s.tabs[0].title)
 			before := len(tt.Texts())
-			tt.Move(chip.X+3, chip.Y+chip.H/2)
+			tt.MoveTo(ui.Point{X: chip.X + 3, Y: chip.Y + chip.H/2})
 			// This mature state preserves eligibility; it does not assert the
 			// source's pending350ms delay or pointer-relative placement.
 			tt.Advance(time.Second)

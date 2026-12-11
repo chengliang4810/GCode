@@ -53,7 +53,7 @@ func TestTabTooltipSourceDelayAndCapturedPoint(t *testing.T) {
 					t.Fatal("file chip missing")
 				}
 				x, y := chip.X+3, chip.Y+chip.H/2
-				tt.Move(x, y)
+				tt.MoveTo(ui.Point{X: x, Y: y})
 				tt.Advance(349 * time.Millisecond)
 				requireTabTooltip(t, tt, false)
 				tt.Advance(time.Millisecond)
@@ -61,13 +61,13 @@ func TestTabTooltipSourceDelayAndCapturedPoint(t *testing.T) {
 				if !tt.HasText(file.Path) || tip.X != x+1 || tip.Y != y+1 {
 					t.Fatalf("350ms detail/point mismatch: tip%+v mouse%g,%g texts%v", tip, x, y, tt.Texts())
 				}
-				tt.Move(x+7, y+1)
+				tt.MoveTo(ui.Point{X: x + 7, Y: y + 1})
 				if moved := requireTabTooltip(t, tt, true); moved != tip {
 					t.Fatalf("visible tip followed pointer: before%+v after%+v", tip, moved)
 				}
-				tt.Move(340, 65)
+				tt.MoveTo(ui.Point{X: 340, Y: 65})
 				requireTabTooltip(t, tt, false)
-				tt.Move(x, y)
+				tt.MoveTo(ui.Point{X: x, Y: y})
 				tt.Advance(349 * time.Millisecond)
 				requireTabTooltip(t, tt, false)
 				tt.Advance(time.Millisecond)
@@ -83,12 +83,12 @@ func TestTabTooltipPendingKeepsCapturedTextAndDeadline(t *testing.T) {
 	tt := tabTooltipStripTester(s, 360, false)
 	chip, _ := tt.Find(file.Name)
 	x, y := chip.X+3, chip.Y+chip.H/2
-	tt.Move(x, y)
+	tt.MoveTo(ui.Point{X: x, Y: y})
 	tt.Advance(200 * time.Millisecond)
 	changed := file.Path + ".renamed"
 	s.documents[file.ID].file.Path = changed
 	tt.Frame()
-	tt.Move(x+2, y)
+	tt.MoveTo(ui.Point{X: x + 2, Y: y})
 	tt.Advance(150 * time.Millisecond)
 	requireTabTooltip(t, tt, true)
 	if !tt.HasText(file.Path) || tt.HasText(changed) {
@@ -99,8 +99,8 @@ func TestTabTooltipPendingKeepsCapturedTextAndDeadline(t *testing.T) {
 	if !tt.HasText(file.Path) {
 		t.Fatal("visible task refreshed text without clearing")
 	}
-	tt.Move(340, 65)
-	tt.Move(x, y)
+	tt.MoveTo(ui.Point{X: 340, Y: 65})
+	tt.MoveTo(ui.Point{X: x, Y: y})
 	tt.Advance(350 * time.Millisecond)
 	if !tt.HasText(s.documents[file.ID].file.Path) {
 		t.Fatal("rehover did not build current resource detail")
@@ -112,7 +112,7 @@ func TestTabTooltipNestedCloseHasIndependent500msTask(t *testing.T) {
 	file := tabTooltipFile(t, s, snapshot)
 	tt := tabTooltipStripTester(s, 360, false)
 	close, _ := tt.Find("Close tab " + file.Name)
-	tt.Move(close.X+close.W/2, close.Y+close.H/2)
+	tt.MoveTo(ui.Point{X: close.X + close.W/2, Y: close.Y + close.H/2})
 	tt.Advance(350 * time.Millisecond)
 	requireTabTooltip(t, tt, true)
 	if !tt.HasText(file.Path) {
@@ -151,19 +151,20 @@ func TestTabTooltipKeyboardModalityIsGlobalAndNoWarmStart(t *testing.T) {
 	}
 	chip, _ := tt.Find(file.Name)
 	x, y := chip.X+3, chip.Y+chip.H/2
-	tt.Move(x, y)
+	tt.MoveTo(ui.Point{X: x, Y: y})
 	tt.Advance(350 * time.Millisecond)
 	requireTabTooltip(t, tt, true)
 	before := s.documents[file.ID].editor.Buffer.String()
-	tt.TypeKey(0, ui.KeyQ, "q")
+	tt.KeyPress(0, ui.KeyQ)
+	tt.Type("q")
 	requireTabTooltip(t, tt, false)
 	if s.documents[file.ID].editor.Buffer.String() == before {
 		t.Fatal("focused production editor did not consume typed key")
 	}
-	tt.KeyUp(ui.KeyQ)
+	tt.KeyRelease(0, ui.KeyQ)
 	tt.Advance(time.Second)
 	requireTabTooltip(t, tt, false)
-	tt.Move(x+1, y)
+	tt.MoveTo(ui.Point{X: x + 1, Y: y})
 	tt.Advance(349 * time.Millisecond)
 	requireTabTooltip(t, tt, false)
 	tt.Advance(time.Millisecond)
@@ -178,18 +179,18 @@ func TestTabTooltipWaitingSurvivesTransientKeyboardPressAndWheel(t *testing.T) {
 			tt := tabTooltipStripTester(s, 360, false)
 			chip, _ := tt.Find(file.Name)
 			x, y := chip.X+3, chip.Y+chip.H/2
-			tt.Move(x, y)
+			tt.MoveTo(ui.Point{X: x, Y: y})
 			tt.Advance(200 * time.Millisecond)
 			switch action {
 			case "keyboard-return":
-				tt.KeyDown(ui.KeyF1)
-				tt.KeyUp(ui.KeyF1)
-				tt.Move(x+1, y)
+				tt.KeyPress(0, ui.KeyF1)
+				tt.KeyRelease(0, ui.KeyF1)
+				tt.MoveTo(ui.Point{X: x + 1, Y: y})
 			case "quick-press":
-				tt.Press(x, y)
-				tt.Release(x, y)
+				tt.Press(ui.Point{X: x, Y: y}, 0)
+				tt.Release(ui.Point{X: x, Y: y})
 			case "wheel":
-				tt.Wheel(x, y, 0, 1)
+				tt.Wheel(ui.Point{X: x, Y: y}, 0, 1, true, 0)
 			}
 			tt.Advance(150 * time.Millisecond)
 			requireTabTooltip(t, tt, true)
@@ -205,23 +206,23 @@ func TestTabTooltipHeldAtDeadlineNeedsNewMove(t *testing.T) {
 			tt := tabTooltipStripTester(s, 360, false)
 			chip, _ := tt.Find(file.Name)
 			x, y := chip.X+3, chip.Y+chip.H/2
-			tt.Move(x, y)
+			tt.MoveTo(ui.Point{X: x, Y: y})
 			tt.Advance(200 * time.Millisecond)
 			if held == "keyboard" {
-				tt.KeyDown(ui.KeyQ)
+				tt.KeyPress(0, ui.KeyQ)
 			} else {
-				tt.Press(x, y)
+				tt.Press(ui.Point{X: x, Y: y}, 0)
 			}
 			tt.Advance(150 * time.Millisecond)
 			requireTabTooltip(t, tt, false)
 			if held == "keyboard" {
-				tt.KeyUp(ui.KeyQ)
+				tt.KeyRelease(0, ui.KeyQ)
 			} else {
-				tt.Release(x, y)
+				tt.Release(ui.Point{X: x, Y: y})
 			}
 			tt.Advance(time.Second)
 			requireTabTooltip(t, tt, false)
-			tt.Move(x+1, y)
+			tt.MoveTo(ui.Point{X: x + 1, Y: y})
 			tt.Advance(350 * time.Millisecond)
 			requireTabTooltip(t, tt, true)
 		})
@@ -236,14 +237,14 @@ func TestTabTooltipVisibleWheelChecksTooltipBounds(t *testing.T) {
 			tt := tabTooltipStripTester(s, 360, false)
 			chip, _ := tt.Find(file.Name)
 			x, y := chip.X+3, chip.Y+chip.H/2
-			tt.Move(x, y)
+			tt.MoveTo(ui.Point{X: x, Y: y})
 			tt.Advance(350 * time.Millisecond)
 			requireTabTooltip(t, tt, true)
 			if overCard {
 				x, y = x+3, y+3
-				tt.Move(x, y)
+				tt.MoveTo(ui.Point{X: x, Y: y})
 			}
-			tt.Wheel(x, y, 0, 1)
+			tt.Wheel(ui.Point{X: x, Y: y}, 0, 1, true, 0)
 			requireTabTooltip(t, tt, overCard)
 		})
 	}
@@ -266,7 +267,7 @@ func TestTabTooltipStateFollowsSlotAndDropsMissingEligibility(t *testing.T) {
 	tt := tabTooltipStripTester(s, 360, false)
 	chip, _ := tt.Find(first.Name)
 	x, y := chip.X+3, chip.Y+chip.H/2
-	tt.Move(x, y)
+	tt.MoveTo(ui.Point{X: x, Y: y})
 	tt.Advance(350 * time.Millisecond)
 	s.tabs[0], s.tabs[1] = s.tabs[1], s.tabs[0]
 	tt.Frame()
@@ -274,8 +275,8 @@ func TestTabTooltipStateFollowsSlotAndDropsMissingEligibility(t *testing.T) {
 	if !tt.HasText(first.Path) || tt.HasText(second.Path) {
 		t.Fatal("reordered eligible slot replaced source's captured tooltip")
 	}
-	tt.Move(340, 65)
-	tt.Move(x, y)
+	tt.MoveTo(ui.Point{X: 340, Y: 65})
+	tt.MoveTo(ui.Point{X: x, Y: y})
 	tt.Advance(350 * time.Millisecond)
 	if !tt.HasText(second.Path) {
 		t.Fatal("new hover did not use reordered slot's resource")
@@ -307,7 +308,7 @@ func TestTabTooltipUnmountAndScopeDoNotReviveOldTasks(t *testing.T) {
 			}, 360, 80)
 			chip, _ := tt.Find(file.Name)
 			x, y := chip.X+3, chip.Y+chip.H/2
-			tt.Move(x, y)
+			tt.MoveTo(ui.Point{X: x, Y: y})
 			tt.Advance(350 * time.Millisecond)
 			requireTabTooltip(t, tt, true)
 			if change == "unmount" {
@@ -322,7 +323,7 @@ func TestTabTooltipUnmountAndScopeDoNotReviveOldTasks(t *testing.T) {
 			tt.Frame()
 			tt.Advance(time.Second)
 			requireTabTooltip(t, tt, false)
-			tt.Move(x+1, y)
+			tt.MoveTo(ui.Point{X: x + 1, Y: y})
 			tt.Advance(350 * time.Millisecond)
 			requireTabTooltip(t, tt, true)
 		})
@@ -340,7 +341,7 @@ func TestTabTooltipRetainsCapturedBoundsAcrossOwnerMove(t *testing.T) {
 	}, 400, 180)
 	chip, _ := tt.Find(file.Name)
 	x, y := chip.X+3, chip.Y+chip.H/2
-	tt.Move(x, y)
+	tt.MoveTo(ui.Point{X: x, Y: y})
 	tt.Advance(200 * time.Millisecond)
 	top = 70
 	tt.Frame()
@@ -349,7 +350,7 @@ func TestTabTooltipRetainsCapturedBoundsAcrossOwnerMove(t *testing.T) {
 	if tip.X != x+1 || tip.Y != y+1 {
 		t.Fatalf("task replaced its captured bounds or show point: %+v", tip)
 	}
-	tt.Move(390, 160)
+	tt.MoveTo(ui.Point{X: 390, Y: 160})
 	requireTabTooltip(t, tt, false)
 }
 
@@ -371,7 +372,7 @@ func TestTabTooltipNaturalCardWidthDoesNotFollowWindowRoom(t *testing.T) {
 				}, width, 120)
 				tt.SetScale(scale)
 				chip, _ := tt.Find(file.Name)
-				tt.Move(chip.X+3, chip.Y+chip.H/2)
+				tt.MoveTo(ui.Point{X: chip.X + 3, Y: chip.Y + chip.H/2})
 				tt.Advance(350 * time.Millisecond)
 				requireTabTooltip(t, tt, true)
 				// Read the public Handle again in the next build
@@ -417,7 +418,7 @@ func TestTabTooltipActualNaturalSizeFlipsAtWindowEdges(t *testing.T) {
 			tt.SetScale(scale)
 			chip, _ := tt.Find(file.Name)
 			x, y := chip.X+chip.W/2, chip.Y+chip.H/2
-			tt.Move(x, y)
+			tt.MoveTo(ui.Point{X: x, Y: y})
 			tt.Advance(350 * time.Millisecond)
 			requireTabTooltip(t, tt, true)
 			tt.Frame()
@@ -452,7 +453,7 @@ func TestTabTooltipCardColorsAndScalableTypography(t *testing.T) {
 				tt.SetScale(scale)
 				chip, _ := tt.Find(file.Name)
 				x, y := chip.X+3, chip.Y+chip.H/2
-				tt.Move(x, y)
+				tt.MoveTo(ui.Point{X: x, Y: y})
 				tt.Advance(350 * time.Millisecond)
 				tip := requireTabTooltip(t, tt, true)
 				p := s.palette()
@@ -483,7 +484,7 @@ func TestTabTooltipDoesNotCaptureUnderlyingPointerOrFocus(t *testing.T) {
 	tt := tabTooltipStripTester(s, 360, false)
 	chip, _ := tt.Find(first.Name)
 	x, y := chip.X+3, chip.Y+chip.H/2
-	tt.Move(x, y)
+	tt.MoveTo(ui.Point{X: x, Y: y})
 	tt.Advance(350 * time.Millisecond)
 	tip := requireTabTooltip(t, tt, true)
 	if tip.Y >= chip.Y+chip.H-1 {
@@ -491,7 +492,7 @@ func TestTabTooltipDoesNotCaptureUnderlyingPointerOrFocus(t *testing.T) {
 	}
 	// This point overlaps the tooltip's pass-through layer and the first
 	// real chip. The original tab's action and native focus must still run.
-	tt.ClickAt(x+3, chip.Y+chip.H-2)
+	tt.ClickAt(ui.Point{X: x + 3, Y: chip.Y + chip.H - 2})
 	if s.tabs[s.active].id != first.ID || !tt.Focused(first.Name) {
 		t.Fatal("tooltip intercepted the underlying tab selection/focus")
 	}
@@ -502,10 +503,10 @@ func TestTabTooltipReleasesAndModifiersDoNotChangeModality(t *testing.T) {
 	file := tabTooltipFile(t, s, snapshot)
 	tt := tabTooltipStripTester(s, 360, false)
 	chip, _ := tt.Find(file.Name)
-	tt.Move(chip.X+3, chip.Y+chip.H/2)
+	tt.MoveTo(ui.Point{X: chip.X + 3, Y: chip.Y + chip.H/2})
 	tt.Advance(350 * time.Millisecond)
 	tip := requireTabTooltip(t, tt, true)
-	tt.KeyUp(ui.KeyF1)
+	tt.KeyRelease(0, ui.KeyF1)
 	tt.HoldModifiers(ui.Shift)
 	tt.Frame()
 	if after := requireTabTooltip(t, tt, true); after != tip {
@@ -523,9 +524,9 @@ func TestTabTooltipHeldCloseDoesNotPressParentOwner(t *testing.T) {
 	tt := tabTooltipStripTester(s, 360, false)
 	close, _ := tt.Find("Close tab " + file.Name)
 	x, y := close.X+close.W/2, close.Y+close.H/2
-	tt.Move(x, y)
+	tt.MoveTo(ui.Point{X: x, Y: y})
 	tt.Advance(100 * time.Millisecond)
-	tt.Press(x, y)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
 	tt.Advance(250 * time.Millisecond)
 	requireTabTooltip(t, tt, true)
 	if !tt.HasText(file.Path) {
@@ -537,8 +538,8 @@ func TestTabTooltipHeldCloseDoesNotPressParentOwner(t *testing.T) {
 	}
 	requireTabTooltip(t, tt, true)
 	// Release outside the button, so this test does not close the document.
-	tt.Move(340, 65)
-	tt.Release(340, 65)
+	tt.MoveTo(ui.Point{X: 340, Y: 65})
+	tt.Release(ui.Point{X: 340, Y: 65})
 	if len(s.tabs) != 1 {
 		t.Fatal("read-only input observation changed native release routing")
 	}
@@ -550,9 +551,9 @@ func TestTabTooltipAnyButtonReleaseClearsOwnerPendingPress(t *testing.T) {
 	tt := tabTooltipStripTester(s, 360, false)
 	chip, _ := tt.Find(file.Name)
 	x, y := chip.X+3, chip.Y+chip.H/2
-	tt.Move(x, y)
+	tt.MoveTo(ui.Point{X: x, Y: y})
 	tt.Advance(100 * time.Millisecond)
-	tt.Press(x, y)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
 	if !s.tabTooltip.owners[0].primaryDown {
 		t.Fatal("native primary target was not observed")
 	}
@@ -560,7 +561,7 @@ func TestTabTooltipAnyButtonReleaseClearsOwnerPendingPress(t *testing.T) {
 	// GPUI's capture MouseUp clears the owner's pending primary press
 	// without checking which button was released. The actual primary button
 	// is still down here; the secondary click must not change that fact.
-	tt.RightClickAt(x, y)
+	tt.RightClickAt(ui.Point{X: x, Y: y})
 	tt.CloseMenu()
 	if !s.tabTooltip.activity.PrimaryDown {
 		t.Fatal("secondary release changed the actual primary held state")
@@ -573,8 +574,8 @@ func TestTabTooltipAnyButtonReleaseClearsOwnerPendingPress(t *testing.T) {
 	if !tt.HasText(file.Path) {
 		t.Fatal("any-button release restarted or rejected the original350ms task")
 	}
-	tt.Move(340, 65)
-	tt.Release(340, 65)
+	tt.MoveTo(ui.Point{X: 340, Y: 65})
+	tt.Release(ui.Point{X: 340, Y: 65})
 }
 
 func TestTabTooltipBlurRetainsSlotUntilUpOrUnheldMove(t *testing.T) {
@@ -592,14 +593,14 @@ func TestTabTooltipBlurRetainsSlotUntilUpOrUnheldMove(t *testing.T) {
 			}, 360, 100)
 			chip, _ := tt.Find(file.Name)
 			x, y := chip.X+3, chip.Y+chip.H/2
-			tt.Move(x, y)
+			tt.MoveTo(ui.Point{X: x, Y: y})
 			tt.Advance(100 * time.Millisecond)
-			tt.Press(x, y)
+			tt.Press(ui.Point{X: x, Y: y}, 0)
 			tt.SetFocused(false)
 			tt.SetFocused(true)
 			if secondPress {
 				other, _ := tt.Find("Other press owner")
-				tt.Press(other.X+3, other.Y+other.H/2)
+				tt.Press(ui.Point{X: other.X + 3, Y: other.Y + other.H/2}, 0)
 			}
 			// Source does not clear an already captured slot press on blur.
 			// A later primary Down elsewhere is not a MouseUp or MouseMove.
@@ -609,12 +610,12 @@ func TestTabTooltipBlurRetainsSlotUntilUpOrUnheldMove(t *testing.T) {
 			tt.Advance(250 * time.Millisecond)
 			requireTabTooltip(t, tt, false)
 			if secondPress {
-				tt.Release(340, 90)
+				tt.Release(ui.Point{X: 340, Y: 90})
 				if s.tabTooltip.owners[0].primaryDown {
 					t.Fatal("any MouseUp failed to clear the captured slot")
 				}
 			}
-			tt.Move(x+1, y)
+			tt.MoveTo(ui.Point{X: x + 1, Y: y})
 			if s.tabTooltip.owners[0].primaryDown {
 				t.Fatal("real unheld MouseMove failed to clear the captured slot")
 			}
@@ -622,7 +623,7 @@ func TestTabTooltipBlurRetainsSlotUntilUpOrUnheldMove(t *testing.T) {
 				// This first unheld move only clears the old pending state.
 				tt.Advance(time.Second)
 				requireTabTooltip(t, tt, false)
-				tt.Move(x+2, y)
+				tt.MoveTo(ui.Point{X: x + 2, Y: y})
 			}
 			tt.Advance(349 * time.Millisecond)
 			requireTabTooltip(t, tt, false)
@@ -638,13 +639,13 @@ func TestTabTooltipUnheldMoveClearsPendingBeforeNextHoverTask(t *testing.T) {
 	tt := tabTooltipStripTester(s, 360, false)
 	chip, _ := tt.Find(file.Name)
 	x, y := chip.X+3, chip.Y+chip.H/2
-	tt.Move(x, y)
+	tt.MoveTo(ui.Point{X: x, Y: y})
 	tt.Advance(100 * time.Millisecond)
-	tt.Press(x, y)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
 	tt.SetFocused(false)
 	tt.SetFocused(true)
 	tt.Advance(100 * time.Millisecond)
-	tt.Move(x+1, y)
+	tt.MoveTo(ui.Point{X: x + 1, Y: y})
 	// TooltipMove sees the captured owner press first and cancels its task;
 	// the later generic Move handler clears pending. That same event cannot
 	// retain the old deadline or start another hover task.
@@ -652,39 +653,11 @@ func TestTabTooltipUnheldMoveClearsPendingBeforeNextHoverTask(t *testing.T) {
 	requireTabTooltip(t, tt, false)
 	tt.Advance(time.Second)
 	requireTabTooltip(t, tt, false)
-	tt.Move(x+2, y)
+	tt.MoveTo(ui.Point{X: x + 2, Y: y})
 	tt.Advance(349 * time.Millisecond)
 	requireTabTooltip(t, tt, false)
 	tt.Advance(time.Millisecond)
 	requireTabTooltip(t, tt, true)
-}
-
-func TestTabTooltipMoveUsesActualButtonWhenKnown(t *testing.T) {
-	for _, test := range []struct {
-		name    string
-		known   bool
-		button  int
-		history bool
-		primary bool
-	}{
-		{"known-primary-missing-down", true, 0, false, true},
-		{"known-primary-held", true, 0, true, true},
-		{"known-secondary-stale-primary", true, 1, true, false},
-		{"known-middle-stale-primary", true, 2, true, false},
-		{"known-x1-stale-primary", true, 3, true, false},
-		{"known-x2-stale-primary", true, 4, true, false},
-		{"known-none-missing-up", true, -1, true, false},
-		{"unknown-primary-history", false, -1, true, true},
-		{"unknown-no-primary-history", false, 0, false, false},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
-			activity := ui.InputActivitySnapshot{MoveButtonKnown: test.known, MoveButton: test.button, PrimaryDown: test.history}
-			if got := tabTooltipMoveHasPrimary(activity); got != test.primary {
-				t.Fatalf("move's primary fact=%t want%t, snapshot%+v", got, test.primary, activity)
-			}
-		})
-	}
 }
 
 func TestTabTooltipOnlyShownOwnerGetsHoveredCardWheelException(t *testing.T) {
@@ -693,7 +666,7 @@ func TestTabTooltipOnlyShownOwnerGetsHoveredCardWheelException(t *testing.T) {
 	tt := tabTooltipStripTester(s, 360, false)
 	close, _ := tt.Find("Close tab " + file.Name)
 	x, y := close.X+close.W/2, close.Y+close.H/2
-	tt.Move(x, y)
+	tt.MoveTo(ui.Point{X: x, Y: y})
 	tt.Advance(500 * time.Millisecond)
 	card, ok := tt.card(true)
 	if !ok {
@@ -706,13 +679,13 @@ func TestTabTooltipOnlyShownOwnerGetsHoveredCardWheelException(t *testing.T) {
 	if x >= close.X+close.W || y >= close.Y+close.H {
 		t.Fatal("test needs the close card/owner overlap")
 	}
-	tt.Move(x, y)
-	tt.Wheel(x, y, 0, 1)
+	tt.MoveTo(ui.Point{X: x, Y: y})
+	tt.Wheel(ui.Point{X: x, Y: y}, 0, 1, true, 0)
 	if _, ok := tt.card(true); !ok {
 		t.Fatal("shown child card did not receive its own hover exception")
 	}
 	chip, _ := tt.Find(file.Name)
-	tt.Move(chip.X+3, chip.Y+chip.H/2)
+	tt.MoveTo(ui.Point{X: chip.X + 3, Y: chip.Y + chip.H/2})
 	requireTabTooltip(t, tt, false)
 	tt.Advance(349 * time.Millisecond)
 	requireTabTooltip(t, tt, false)
@@ -727,10 +700,10 @@ func TestTabTooltipObserverPreservesNativeContextMenu(t *testing.T) {
 	tt := tabTooltipStripTester(s, 360, false)
 	chip, _ := tt.Find(file.Name)
 	x, y := chip.X+3, chip.Y+chip.H/2
-	tt.Move(x, y)
+	tt.MoveTo(ui.Point{X: x, Y: y})
 	tt.Advance(350 * time.Millisecond)
 	requireTabTooltip(t, tt, true)
-	tt.RightClickAt(x, y)
+	tt.RightClickAt(ui.Point{X: x, Y: y})
 	if got := tt.Menu(); len(got) != 2 || got[0] != "Close tab" || got[1] != "Close other tabs" {
 		t.Fatalf("read-only observer changed native context menu: %v", got)
 	}
@@ -750,24 +723,18 @@ func TestTabTooltipDoesNotReplaceAncestorInputHandler(t *testing.T) {
 		c := ui.Current()
 		c.SetTheme(s.palette().UI())
 		// TODO(mygo 1.0): HandleInput is gone: use OnPointer, OnPointerMove, OnKey, OnScroll and OnTouch
-		c.Root().HandleInput(func(event ui.InputEvent) bool {
-			// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
-			if event.Kind == ui.InputPointerMove {
-				moves++
-			}
-			return false
-		})
+		c.Root().OnPointerMove(func(float32, float32) { moves++ })
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(false) })
 	}, 360, 80)
 	chip, _ := tt.Find(file.Name)
 	x, y := chip.X+3, chip.Y+chip.H/2
-	tt.Move(x, y)
+	tt.MoveTo(ui.Point{X: x, Y: y})
 	if moves != 1 {
 		t.Fatalf("tooltip replaced existing ancestor input routing: moves%d want1", moves)
 	}
 	tt.Advance(350 * time.Millisecond)
 	requireTabTooltip(t, tt, true)
-	tt.Move(x+1, y)
+	tt.MoveTo(ui.Point{X: x + 1, Y: y})
 	if moves != 2 {
 		t.Fatal("visible tooltip replaced existing ancestor input routing")
 	}

@@ -28,7 +28,7 @@ func TestTabTooltipHasContentWithoutGenericLabel(t *testing.T) {
 			if close {
 				x = anchor.X + anchor.W/2
 			}
-			tt.Move(x, anchor.Y+anchor.H/2)
+			tt.MoveTo(ui.Point{X: x, Y: anchor.Y + anchor.H/2})
 			tt.Advance(delay)
 			if _, ok := tt.card(close); !ok || !tt.HasText(content) {
 				t.Fatalf("actual tooltip content missing: %v", tt.Texts())

@@ -85,11 +85,11 @@ func TestTabStripSizesTitlesUsingWindowTypography(t *testing.T) {
 				design.ApplyReferenceTypography()
 				// TODO(mygo 1.0): a ui.Span has no Lang in 1.0: set Lang on the RichText, which its runs take
 				// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-				measuredWidth, _ = c.MeasureText(0, ui.Span{
+				measuredWidth = c.ShapeRichText([]ui.Span{{
 					Text: title,
-					Lang: c.Locale(), Style: style.Of(style.FontSize(design.TextSize(design.TextBase)),
+					Style: style.Of(style.FontSize(design.TextSize(design.TextBase)),
 						style.FontFeatures(design.ReferenceFontFeatures())),
-				})
+				}}, style.Of(), 0).Width
 				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(false) })
 			}, 520, 80)
 			bounds, ok := tt.Find(title)
@@ -171,10 +171,10 @@ func TestTabStripMenuRevealSurvivesRebuild(t *testing.T) {
 						ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(false) })
 						before.AfterCount, before.AfterActive = s.TabCount(), s.active
 						builds = append(builds, before)
-					}, width, 80)
+					}, float32(width), 80)
 					tt.SetScale(scale)
 					scroll, _ := tt.Find("Scroll workspace tabs")
-					tt.Wheel(scroll.X+scroll.W/2, 32, 10000, 0)
+					tt.Wheel(ui.Point{X: scroll.X + scroll.W/2, Y: 32}, 10000, 0, true, 0)
 					tt.Advance(250 * time.Millisecond)
 					plus, _ := tt.Find("New surface")
 					if plus.W != 24 || plus.H != 24 {
@@ -187,7 +187,7 @@ func TestTabStripMenuRevealSurvivesRebuild(t *testing.T) {
 							t.Fatalf("existing History must begin offscreen: %+v", history)
 						}
 					}
-					tt.ClickAt(plus.X+plus.W/2, 32)
+					tt.ClickAt(ui.Point{X: plus.X + plus.W/2, Y: 32})
 					if len(tt.Menu()) != 5 {
 						t.Fatalf("production Git menu did not open: %v", tt.Menu())
 					}
@@ -199,7 +199,7 @@ func TestTabStripMenuRevealSurvivesRebuild(t *testing.T) {
 					geometry := map[string]any{
 						"history": history, "scroll": scroll, "scrollState": s.tabScroll,
 						"oldCount": oldCount, "newCount": s.TabCount(), "oldMax": oldMax,
-						"choiceBuilds": builds[beforeChoice:], "framePending": tt.FramePending(),
+						"choiceBuilds": builds[beforeChoice:], "framePending": tt.FrameRequested(),
 					}
 					captureTabStripGeometry(t, geometry)
 					wantCount := oldCount + 1
@@ -297,7 +297,7 @@ func assertTabStripManualScrollStays(t *testing.T, s *State, tt *ui.Tester) map[
 		dx = 10000
 	}
 	scroll, _ := tt.Find("Scroll workspace tabs")
-	tt.Wheel(scroll.X+scroll.W/2, 32, dx, 0)
+	tt.Wheel(ui.Point{X: scroll.X + scroll.W/2, Y: 32}, dx, 0, true, 0)
 	tt.Advance(250 * time.Millisecond)
 	moved := s.tabScroll.X()
 	chip, _ := tt.Find(label)
@@ -326,7 +326,7 @@ func TestTabStripBottomClicksAfterWheelAndHover(t *testing.T) {
 				tt.SetScale(scale)
 				expand, _ := tt.Find("Expand workspace")
 				scroll, _ := tt.Find("Scroll workspace tabs")
-				tt.Wheel(scroll.X+scroll.W/2, scroll.Y+scroll.H/2, 10000, 0)
+				tt.Wheel(ui.Point{X: scroll.X + scroll.W/2, Y: scroll.Y + scroll.H/2}, 10000, 0, true, 0)
 				tt.Advance(250 * time.Millisecond)
 				chip, ok := tt.Find(s.tabs[len(s.tabs)-2].title)
 				if !ok || chip.Y != 9 || chip.H != 24 || chip.X < scroll.X || chip.X+chip.W > scroll.X+scroll.W {
@@ -340,8 +340,8 @@ func TestTabStripBottomClicksAfterWheelAndHover(t *testing.T) {
 				}
 				// y32 is inside the last DIP of both 24px controls (y9..33).
 				// Wheel plus hover exposes the old 12px overlay-track hitbox.
-				tt.Move(x, 32)
-				tt.ClickAt(x, 32)
+				tt.MoveTo(ui.Point{X: x, Y: 32})
+				tt.ClickAt(ui.Point{X: x, Y: 32})
 				if target == "chip" {
 					if s.active != len(s.tabs)-2 || !tt.Focused(s.tabs[s.active].title) {
 						t.Fatalf("bottom chip click was intercepted: active=%d want=%d", s.active, len(s.tabs)-2)
@@ -494,13 +494,13 @@ func TestTabStripFadesDoNotTakeWheelOrBottomPresses(t *testing.T) {
 	scroll, _ := tt.Find("Scroll workspace tabs")
 	x, y := scroll.X+12, float32(32)
 	before := s.tabScroll.X()
-	tt.Wheel(x, y, 12, 0)
+	tt.Wheel(ui.Point{X: x, Y: y}, 12, 0, true, 0)
 	tt.Advance(250 * time.Millisecond)
 	if s.tabScroll.X() <= before {
 		t.Fatal("the painted left fade intercepted wheel input")
 	}
-	tt.Move(x, y)
-	tt.ClickAt(x, y)
+	tt.MoveTo(ui.Point{X: x, Y: y})
+	tt.ClickAt(ui.Point{X: x, Y: y})
 	if s.active != 0 || !tt.Focused(s.tabs[0].title) {
 		t.Fatal("the painted left fade intercepted the underlying chip's bottom press")
 	}
@@ -567,17 +567,17 @@ func TestTabStripFadeSettlesWithoutExtraHostFrames(t *testing.T) {
 				parent := ui.Box().Style(style.Height(38))
 				if tc.parent {
 					// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-					parent.Width(float32(width))
+					parent.Style(style.Width(float32(width)))
 				} else {
 					// TODO(mygo 1.0): .FillWidth is an attribute now: put s.Width(s.Fill) in the element's Style, given a signal or a function of the state
-					parent.FillWidth()
+					parent.Style(style.Width(style.Fill))
 				}
 				parent.Children(func() { s.TabStrip(false) })
-			}, windowWidth, 80)
+			}, float32(windowWidth), 80)
 			if tc.name != "mount-overflow" {
 				// A normal off-strip pointer event establishes the initial
 				// scene without leaving tooltip or hover-animation timers.
-				tt.Move(2, 70)
+				tt.MoveTo(ui.Point{X: 2, Y: 70})
 			}
 			before := builds
 			switch tc.name {
@@ -585,14 +585,14 @@ func TestTabStripFadeSettlesWithoutExtraHostFrames(t *testing.T) {
 				s.closeTab(len(s.tabs) - 1)
 				tt.Frame() // The single host invalidation for this action.
 			case "window-grow", "window-shrink":
-				tt.SetSize(tc.nextWidth, 80) // Resize renders normally itself.
+				tt.Resize(float32(tc.nextWidth), 80) // Resize renders normally itself.
 			case "parent-grow-same-window", "parent-shrink-same-window":
 				width = tc.nextWidth
 				tt.Frame() // Window size stays unchanged; the pane was resized.
 			case "scrolled-content-clamp":
 				scroll, _ := tt.Find("Scroll workspace tabs")
-				tt.Scroll(scroll.X+scroll.W/2, scroll.Y+scroll.H/2, 10000, 0)
-				tt.Move(2, 70)
+				tt.Scroll(ui.Point{X: scroll.X + scroll.W/2, Y: scroll.Y + scroll.H/2}, 10000, 0)
+				tt.MoveTo(ui.Point{X: 2, Y: 70})
 				if s.tabScroll.X() == 0 {
 					t.Fatal("fixture did not scroll before clamping")
 				}
@@ -605,7 +605,7 @@ func TestTabStripFadeSettlesWithoutExtraHostFrames(t *testing.T) {
 				s.Update(snapshot)
 				tt.Frame()
 			}
-			settledBuilds, pending := builds, tt.FramePending()
+			settledBuilds, pending := builds, tt.FrameRequested()
 			// Advance only services requests made by the host/application.
 			// There is no second forced Frame to repair a stale fade.
 			tt.Advance(time.Second)
@@ -617,14 +617,14 @@ func TestTabStripFadeSettlesWithoutExtraHostFrames(t *testing.T) {
 			}
 			captureTabStripGeometry(t, map[string]any{
 				"buildsBeforeAction": before, "buildsAfterNormalRender": settledBuilds, "buildsAfterIdleAdvance": builds,
-				"hostFramePendingAfterRender": pending, "hostFramePendingAfterIdle": tt.FramePending(),
+				"hostFramePendingAfterRender": pending, "hostFramePendingAfterIdle": tt.FrameRequested(),
 				"offsetX": s.tabScroll.X(), "maxX": s.tabScroll.MaxX(), "scroll": scroll, "rightPixel": pixel, "expectedPixel": want,
 			})
 			if !tabStripPixelNear(pixel, want) {
 				t.Errorf("idle fade stale after normal render: pixel=%+v want=%+v X=%g MaxX=%g builds=%d->%d->%d pending=%v", pixel, want, s.tabScroll.X(), s.tabScroll.MaxX(), before, settledBuilds, builds, pending)
 			}
-			if builds != settledBuilds || tt.FramePending() {
-				t.Errorf("idle strip continued requesting frames: builds=%d->%d pending=%v", settledBuilds, builds, tt.FramePending())
+			if builds != settledBuilds || tt.FrameRequested() {
+				t.Errorf("idle strip continued requesting frames: builds=%d->%d pending=%v", settledBuilds, builds, tt.FrameRequested())
 			}
 			if s.tabScroll.X() != 0 {
 				t.Fatalf("fixture did not settle at X=0: %+v", s.tabScroll)
@@ -669,7 +669,7 @@ func TestTabStripSourceHoverAndExpandedGlyph(t *testing.T) {
 					t.Fatalf("missing %q", label)
 				}
 				x, y := int(button.X+3), int(button.Y+button.H/2)
-				tt.Move(float32(x), float32(y))
+				tt.MoveTo(ui.Point{X: float32(x), Y: float32(y)})
 				tt.Advance(75 * time.Millisecond)
 				mid := tt.Image().RGBAAt(x, y)
 				tt.Advance(75 * time.Millisecond)
@@ -681,7 +681,7 @@ func TestTabStripSourceHoverAndExpandedGlyph(t *testing.T) {
 				if !tabStripPixelNear(end, want) {
 					t.Errorf("%s hover wash = %+v, want %+v", label, end, want)
 				}
-				tt.Move(2, 70)
+				tt.MoveTo(ui.Point{X: 2, Y: 70})
 				tt.Advance(150 * time.Millisecond)
 				if got := tt.Image().RGBAAt(x, y); !tabStripPixelNear(got, base) {
 					t.Errorf("%s retained hover wash: %+v", label, got)
@@ -690,7 +690,7 @@ func TestTabStripSourceHoverAndExpandedGlyph(t *testing.T) {
 			if err := tt.Click("Expand workspace"); err != nil {
 				t.Fatal(err)
 			}
-			tt.Move(2, 70)
+			tt.MoveTo(ui.Point{X: 2, Y: 70})
 			tt.Advance(150 * time.Millisecond)
 			if !expanded || calls != 1 {
 				t.Fatal("expand click did not invoke its host once")
@@ -711,7 +711,7 @@ func TestTabStripSourceHoverAndExpandedGlyph(t *testing.T) {
 			if got, want := tt.Menu(), []string{"Files", "Browser", "Terminal", "Changes", "History"}; !reflect.DeepEqual(got, want) {
 				t.Fatalf("Git menu = %v, want %v", got, want)
 			}
-			tt.Move(2, 70)
+			tt.MoveTo(ui.Point{X: 2, Y: 70})
 			tt.Advance(150 * time.Millisecond)
 			plus, _ := tt.Find("New surface")
 			if got := tt.Image().RGBAAt(int(plus.X+3), int(plus.Y+plus.H/2)); !tabStripPixelNear(got, base) {
@@ -731,7 +731,7 @@ func TestTabStripControlsKeepIdentityAndExpandSlotAtOverflow(t *testing.T) {
 	tt := tabStripTester(s, 360, false)
 	expand, _ := tt.Find("Expand workspace")
 	scroll, _ := tt.Find("Scroll workspace tabs")
-	tt.Scroll(scroll.X+scroll.W/2, scroll.Y+scroll.H/2, 10000, 0)
+	tt.Scroll(ui.Point{X: scroll.X + scroll.W/2, Y: scroll.Y + scroll.H/2}, 10000, 0)
 	if err := tt.Click("New surface"); err != nil {
 		t.Fatal(err)
 	}
@@ -756,32 +756,26 @@ func TestTabStripControlsKeepIdentityAndExpandSlotAtOverflow(t *testing.T) {
 }
 
 func TestTabStripSourceMotionPreferences(t *testing.T) {
-	// TODO(mygo 1.0): ui.MotionPreference is not in 1.0: see docs/ui/migration.md
-	// TODO(mygo 1.0): ui.MotionSystem is not in 1.0: see docs/ui/migration.md
-	// TODO(mygo 1.0): ui.MotionReduced is not in 1.0: see docs/ui/migration.md
-	// TODO(mygo 1.0): ui.MotionFull is not in 1.0: see docs/ui/migration.md
 	for _, tc := range []struct {
 		name   string
 		system bool
-		motion ui.MotionPreference
+		motion string
 		snap   bool
 	}{
-		{name: "system-reduced", system: true, motion: ui.MotionSystem, snap: true},
-		{name: "app-reduced", motion: ui.MotionReduced, snap: true},
-		{name: "app-full-overrides-system", system: true, motion: ui.MotionFull},
+		{name: "system-reduced", system: true, motion: "system", snap: true},
+		{name: "app-reduced", motion: "reduced", snap: true},
+		{name: "app-full-overrides-system", system: true, motion: "full"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, _, snapshot := testWorkspace(t)
 			snapshot.Settings.Appearance.Mode, snapshot.Settings.Appearance.ThemeID = "light", ""
+			snapshot.Settings.Appearance.MotionPreference = tc.motion
 			s.Update(snapshot)
 			s.OpenSurface("files")
 			s.OnToggleExpand = func() {}
 			base := style.RGB(70, 80, 90)
 			tt := ui.NewTester(func() {
 				c := ui.Current()
-				// TODO(mygo 1.0): c.SetMotionPreferences is not in 1.0's *ui.Context
-				// TODO(mygo 1.0): ui.MotionPreferences is not in 1.0: see docs/ui/migration.md
-				c.SetMotionPreferences(&ui.MotionPreferences{Motion: tc.motion})
 				c.SetTheme(s.palette().UI())
 				c.Root().Style(style.Background(base))
 				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(false) })
@@ -790,7 +784,7 @@ func TestTabStripSourceMotionPreferences(t *testing.T) {
 			for _, label := range []string{"Expand workspace", "New surface"} {
 				button, _ := tt.Find(label)
 				x, y := int(button.X+3), int(button.Y+button.H/2)
-				tt.Move(float32(x), float32(y))
+				tt.MoveTo(ui.Point{X: float32(x), Y: float32(y)})
 				want := base
 				if tc.snap {
 					want = style.RGBA(26, 26, 26, .11).Over(base)
@@ -799,7 +793,7 @@ func TestTabStripSourceMotionPreferences(t *testing.T) {
 					t.Errorf("%s immediate hover = %+v, want %+v", label, got, want)
 				}
 				tt.Advance(150 * time.Millisecond)
-				tt.Move(2, 70)
+				tt.MoveTo(ui.Point{X: 2, Y: 70})
 				tt.Advance(150 * time.Millisecond)
 			}
 		})
@@ -852,7 +846,7 @@ func tabStripTester(s *State, width int, expanded bool) *ui.Tester {
 		c.DisableAnimations()
 		c.Root().Style(style.Background(style.RGB(70, 80, 90)))
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(expanded) })
-	}, width, 80)
+	}, float32(width), 80)
 }
 
 // TabStrip's hover animation follows the same appearance settings the app's
@@ -986,7 +980,7 @@ func TestOverflowTabsKeepHeightAndKeyboardReveal(t *testing.T) {
 	}
 	// The add-tab button belongs to the strip's content, after the last chip.
 	// It is reached by scrolling, rather than occupying a fixed outer slot.
-	tt.Scroll(scroll.X+scroll.W/2, scroll.Y+scroll.H/2, 10000, 0)
+	tt.Scroll(ui.Point{X: scroll.X + scroll.W/2, Y: scroll.Y + scroll.H/2}, 10000, 0)
 	plus, _ := tt.Find("New surface")
 	last, _ = tt.Find(s.tabs[s.active].title)
 	if plus.X != last.X+last.W+4 || plus.X+plus.W != scroll.X+scroll.W || plus.W != 24 {
@@ -1051,15 +1045,15 @@ func TestTabsDragAndWheelKeepSelection(t *testing.T) {
 	first, _ := tt.Find("First")
 	second, _ := tt.Find("Second")
 	x, y := first.X+30, first.Y+12
-	tt.Press(x, y)
-	tt.Move(x+12, y)
-	tt.Move(second.X+50, y)
-	tt.Release(second.X+50, y)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
+	tt.MoveTo(ui.Point{X: x + 12, Y: y})
+	tt.MoveTo(ui.Point{X: second.X + 50, Y: y})
+	tt.Release(ui.Point{X: second.X + 50, Y: y})
 	if s.tabs[0].title != "Second" || s.tabs[1].title != "First" {
 		t.Fatalf("native tab drag did not reorder: %+v", s.tabs)
 	}
 	active := s.tabs[s.active]
-	tt.Scroll(180, 20, 180, 0)
+	tt.Scroll(ui.Point{X: 180, Y: 20}, 180, 0)
 	tt.Advance(time.Second)
 	if s.tabScroll.X() <= 0 || s.tabs[s.active] != active {
 		t.Fatal("overflow wheel did not scroll independently of active selection")

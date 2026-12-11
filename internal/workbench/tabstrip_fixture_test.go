@@ -148,19 +148,19 @@ func TestTabStripFixtureReportsActualPointerAndHover(t *testing.T) {
 	}
 	t.Cleanup(fixture.Close)
 	tt := ui.NewTester(fixture.View, 840, 560)
-	tt.Move(10, 10)
+	tt.MoveTo(ui.Point{X: 10, Y: 10})
 	tt.Advance(time.Second)
 	pointer := fixture.State().Pointer
 	if !pointer.MoveSeen || pointer.LastMoveX != 10 || pointer.LastMoveY != 10 || pointer.AnyControlHovered {
 		t.Fatalf("outside-host input was not observed: %+v", pointer)
 	}
 	chip, _ := tt.Find("Tab01")
-	tt.Move(chip.X+chip.W/2, chip.Y+chip.H/2)
+	tt.MoveTo(ui.Point{X: chip.X + chip.W/2, Y: chip.Y + chip.H/2})
 	tt.Advance(time.Second)
 	if !fixture.State().Pointer.AnyControlHovered {
 		t.Fatal("production hover was hidden by fixture metadata")
 	}
-	tt.Move(10, 10)
+	tt.MoveTo(ui.Point{X: 10, Y: 10})
 	tt.Advance(time.Second)
 	if fixture.State().Pointer.AnyControlHovered {
 		t.Fatal("production hover did not clear")

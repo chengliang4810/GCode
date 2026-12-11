@@ -33,7 +33,7 @@ func TestTabStripStyleFixtureObservedProductionState(t *testing.T) {
 				if !valid || !state.Ready() {
 					t.Fatalf("style layout did not settle: %+v", state)
 				}
-				tt.Move(x, y)
+				tt.MoveTo(ui.Point{X: x, Y: y})
 				tt.Advance(time.Second)
 				state = fixture.State()
 				if !state.Ready() || state.StyleCase != style || !TabStripFixturePointerReady(state) {
@@ -49,7 +49,7 @@ func TestTabStripStyleFixtureObservedProductionState(t *testing.T) {
 					}
 				}
 				if style != "dirty-file" {
-					tt.Move(10, 10)
+					tt.MoveTo(ui.Point{X: 10, Y: 10})
 					tt.Advance(time.Second)
 					if TabStripFixturePointerReady(fixture.State()) {
 						t.Fatal("hover supplement accepted pointer outside target")
@@ -104,7 +104,7 @@ func TestTabStripEdgeFixtureUsesMeasuredHostAndTypedLongPaths(t *testing.T) {
 				if !valid || x != chip.X+chip.Width/2 || y != chip.Y+chip.Height/2 {
 					t.Fatalf("target is not measured second chip center: %g,%g %+v", x, y, chip)
 				}
-				tt.Move(x, y)
+				tt.MoveTo(ui.Point{X: x, Y: y})
 				tt.Advance(time.Second)
 				if state = f.State(); !state.Ready() || !TabStripFixturePointerReady(state) || state.StyleEvidence.HoveredTabID != "file-02" {
 					t.Fatalf("edge actual production hover not observed: %+v", state)
@@ -137,7 +137,7 @@ func TestTabStripEdgeFixtureUsesMeasuredHostAndTypedLongPaths(t *testing.T) {
 				if !ok {
 					t.Fatal("production close control not found")
 				}
-				tt.Move(closeBounds.X+closeBounds.W/2, closeBounds.Y+closeBounds.H/2)
+				tt.MoveTo(ui.Point{X: closeBounds.X + closeBounds.W/2, Y: closeBounds.Y + closeBounds.H/2})
 				tt.Advance(time.Second)
 				winner := f.State().StyleEvidence.Edge.Tooltip
 				if !winner.ManagerVisible || winner.ShownOwnerIndex != 3 || !winner.Close || winner.Text != "Close tab" || f.workspace.tabTooltip.owners[2].phase != tabTooltipVisible {
@@ -209,7 +209,7 @@ func TestTabStripEdgeTooltipMaturationPreservesStripReadiness(t *testing.T) {
 					t.Fatal("production chip not committed")
 				}
 				hoverAt := tt.Now()
-				tt.Move(x, y)
+				tt.MoveTo(ui.Point{X: x, Y: y})
 				tt.Advance(349 * time.Millisecond)
 				before := f.State()
 				if !before.Ready() || !TabStripFixturePointerReady(before) || before.StyleEvidence.Edge.Tooltip.ManagerVisible {
@@ -267,7 +267,7 @@ func TestTabStripEdgeActualGeometryAndHoverStillResetReadiness(t *testing.T) {
 			}, 840, 560)
 			tt.Advance(time.Second)
 			x, y, _ := TabStripFixturePointerTarget(f.State())
-			tt.Move(x, y)
+			tt.MoveTo(ui.Point{X: x, Y: y})
 			tt.Advance(100 * time.Millisecond)
 			before := f.State()
 			if !before.Ready() || !TabStripFixturePointerReady(before) {
@@ -283,7 +283,7 @@ func TestTabStripEdgeActualGeometryAndHoverStillResetReadiness(t *testing.T) {
 					t.Fatalf("actual host movement was treated as tooltip-only diagnostic change: %+v", state)
 				}
 			} else {
-				tt.Move(10, 10)
+				tt.MoveTo(ui.Point{X: 10, Y: 10})
 				state := f.State()
 				if !reflect.DeepEqual(state.Geometry, before.Geometry) || state.Pointer.AnyControlHovered || TabStripFixturePointerReady(state) || state.Ready() || state.GeometryStable {
 					t.Fatalf("actual hover loss was hidden by tooltip diagnostic exception: %+v", state)
@@ -326,7 +326,7 @@ func TestTabStripFixtureNewPointerCannotReuseOldStableFrames(t *testing.T) {
 	}
 	defer f.Close()
 	tt := ui.NewTester(f.View, 840, 560)
-	tt.Move(10, 10)
+	tt.MoveTo(ui.Point{X: 10, Y: 10})
 	tt.Advance(time.Second)
 	if !f.State().Ready() {
 		t.Fatal("baseline did not settle")

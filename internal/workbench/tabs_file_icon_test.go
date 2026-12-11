@@ -34,9 +34,9 @@ func TestTabStripFitsNonFileTitles(t *testing.T) {
 				c := ui.Current()
 				c.SetTheme(s.palette().UI())
 				// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-				textWidth, _ = c.MeasureText(0, ui.Span{Text: tc.title, Style: style.FontSize(design.TextSize(design.TextBase))})
+				textWidth = c.ShapeRichText([]ui.Span{ui.Span{Text: tc.title, Style: style.FontSize(design.TextSize(design.TextBase))}}, style.Of(), 0).Width
 				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(false) })
-			}, tc.viewport, 80)
+			}, float32(tc.viewport), 80)
 			chip, ok := tt.Find(tc.title)
 			if !ok {
 				t.Fatalf("missing tab %q", tc.title)
@@ -90,7 +90,7 @@ func TestTabStripFitsFileNames(t *testing.T) {
 				c := ui.Current()
 				c.SetTheme(theme)
 				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(false) })
-			}, tc.width, 80)
+			}, float32(tc.width), 80)
 			tt.SetScale(tc.scale)
 			chip, ok := tt.Find(name)
 			if !ok {
@@ -111,16 +111,16 @@ func TestTabStripFitsFileNames(t *testing.T) {
 				c.Root().Style(style.Background(style.RGB(plate.R, plate.G, plate.B)))
 				size := design.TextSize(design.TextBase)
 				// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-				textWidth, _ = c.MeasureText(0, ui.Span{Text: name, Style: style.FontSize(size)})
+				textWidth = c.ShapeRichText([]ui.Span{ui.Span{Text: name, Style: style.FontSize(size)}}, style.Of(), 0).Width
 				ui.Row().Style(style.Height(24)).Children(func() {
 					// TODO(mygo 1.0): .TextColor(s.palette().Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					label := ui.Text(name).Style(style.FontSize(size), style.TextColor(s.palette().Text), style.SingleLine(true))
 					if tc.middle {
 						// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-						label.Width(room).TruncateMiddle()
+						label.Style(style.Width(room)).TruncateMiddle()
 					}
 				})
-			}, tc.width, 24)
+			}, float32(tc.width), 24)
 			ref.SetScale(tc.scale)
 			if !tc.middle && room < textWidth {
 				t.Fatalf("file name %q needs %.2f DIP, label only has %.2f DIP", name, textWidth, room)
@@ -137,7 +137,7 @@ func TestTabStripFitsFileNames(t *testing.T) {
 				}
 			}
 			if tc.middle {
-				tt.Move(chip.X+10, chip.Y+chip.H/2)
+				tt.MoveTo(ui.Point{X: chip.X + 10, Y: chip.Y + chip.H/2})
 				tt.Advance(time.Second)
 				if !tt.HasText(path) {
 					t.Fatalf("elided tab lost its full path tooltip: %v", tt.Texts())
@@ -194,7 +194,7 @@ func TestTabStripFileImageOpacityFollowsSelection(t *testing.T) {
 						if err := tt.Click(files[selected].Name); err != nil {
 							t.Fatal(err)
 						}
-						tt.Move(350, 70)
+						tt.MoveTo(ui.Point{X: 350, Y: 70})
 					}
 					if s.tabs[s.active].id != files[selected].ID {
 						t.Fatal("file image intercepted chip selection")

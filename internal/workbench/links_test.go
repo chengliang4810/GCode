@@ -502,7 +502,7 @@ func TestPreviewUsesSharedNativeLinksAndCrossDocumentAnchor(t *testing.T) {
 	if !ok {
 		t.Fatal("website link is missing")
 	}
-	tt.ClickAt(website.X+10, website.Y+website.H/2)
+	tt.ClickAt(ui.Point{X: website.X + 10, Y: website.Y + website.H/2})
 	if openedExternal != "https://example.com" || s.ActiveKind() != "file" || len(tt.OpenedURLs()) != 0 {
 		t.Fatalf("preview bypassed shared external policy: external=%q kind=%q urls=%v", openedExternal, s.ActiveKind(), tt.OpenedURLs())
 	}
@@ -537,9 +537,9 @@ func TestPreviewSelectionCopiesOriginalFilePathAcrossParagraphs(t *testing.T) {
 	if !ok {
 		t.Fatal("automatic basename link is missing")
 	}
-	tt.Press(file.X+1, file.Y+file.H/2)
-	tt.Move(file.X+file.W-1, file.Y+file.H/2)
-	tt.Release(file.X+file.W-1, file.Y+file.H/2)
+	tt.Press(ui.Point{X: file.X + 1, Y: file.Y + file.H/2}, 0)
+	tt.MoveTo(ui.Point{X: file.X + file.W - 1, Y: file.Y + file.H/2})
+	tt.Release(ui.Point{X: file.X + file.W - 1, Y: file.Y + file.H/2})
 	tt.Key(ui.Cmd, ui.KeyC)
 	if tt.Clipboard() != "next.md:9" {
 		t.Fatalf("file label copied %q", tt.Clipboard())

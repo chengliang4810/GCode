@@ -519,7 +519,7 @@ func TestImageViewportSettlesHeadlessly(t *testing.T) {
 	if viewport.geometrySignal().Peek().scale != .5 {
 		t.Fatalf("native image viewport did not fit: %g", viewport.geometrySignal().Peek().scale)
 	}
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Fatal("image viewport never stopped rebuilding")
 	}
 }

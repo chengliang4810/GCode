@@ -48,7 +48,7 @@ func TestTabStripChipWashKeepsSourceFloatAndBackdrop(t *testing.T) {
 								t.Fatalf("missing chip %q", test.label)
 							}
 							if test.label == "Hovered" {
-								tt.Move(chip.X+3, chip.Y+chip.H/2)
+								tt.MoveTo(ui.Point{X: chip.X + 3, Y: chip.Y + chip.H/2})
 							}
 							got := tt.Image().RGBAAt(int((chip.X+3)*scale), int((chip.Y+chip.H/2)*scale))
 							want := sourceTabWashOver(backdrop, dark, test.alpha)
@@ -169,7 +169,7 @@ func TestTabStripDirtyDotIsSixDIPAndHidesOnHover(t *testing.T) {
 		t.Fatalf("dirty dot center row is not6DIP at2x: %v, center%d", pixels, centerX)
 	}
 	before := tt.Image().RGBAAt(centerX-5, centerY)
-	tt.Move(close.X+close.W/2, close.Y+close.H/2)
+	tt.MoveTo(ui.Point{X: close.X + close.W/2, Y: close.Y + close.H/2})
 	if before == tt.Image().RGBAAt(centerX-5, centerY) {
 		t.Fatal("dirty dot did not yield its close slot on hover")
 	}

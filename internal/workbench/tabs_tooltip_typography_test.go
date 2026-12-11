@@ -33,7 +33,7 @@ func TestTabTooltipUsesDetachedSystemFontAndSnappedLineBox(t *testing.T) {
 						c.Root().Style(style.Font(rootFont), style.FontSize(25), style.FontWeight(700), style.LineHeight(3))
 						// TODO(mygo 1.0): .FixedLineHeight(wantHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FixedLineHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						// TODO(mygo 1.0): .FontFeatures() is gone: s.Columns(…) or s.Rows(…) in the element's Style make it a grid
-						ui.Text(text).Label("independent typography control").Style(style.Position(style.Absolute), style.Left(20), style.Top(100), style.Font(tabTooltipFontFamily()), style.FontSize(size), style.FontWeight(400), style.FixedLineHeight(wantHeight)).FontFeatures(design.ReferenceFontFeatures()).Lang(c.Locale())
+						ui.Text(text).Label("independent typography control").Style(style.Position(style.Absolute), style.Left(20), style.Top(100), style.Font(tabTooltipFontFamily()), style.FontSize(size), style.FontWeight(400), style.FixedLineHeight(wantHeight), style.FontFeatures(design.ReferenceFontFeatures())).Lang(c.Locale())
 
 						s.renderTabTooltip(tabTooltipPass{visible: owner})
 					}, 500, 200)
