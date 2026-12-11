@@ -22,21 +22,17 @@ func textButton(label string) ui.Element {
 }
 
 func workflowArtifactTag(label string) ui.Element {
-	button := designsystem.Button(label, designsystem.ButtonPlain).MaxWidth(250).MaxWidthPercent(100).MinWidth(0)
-	if !button.Hovered() && !button.Pressed() {
-		button.Background(mygostyle.Palette.Surface)
-	}
-	return button.Children(func() {
-		icon("document", design.Controls().IconSize)
-		title := ui.Text(label).Style(mygostyle.MinWidth(0), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"))
-		// TODO(mygo 1.0): ui.TooltipWhenTruncated is not in 1.0: see docs/ui/migration.md
-		ui.TooltipWhenTruncated(button, title, label)
-	})
+	return designsystem.Button(label, designsystem.ButtonPlain).
+		Style(mygostyle.MaxWidth(250), mygostyle.MinWidth(0), mygostyle.Shrink(1), mygostyle.Background(mygostyle.Palette.Surface)).
+		Children(func() {
+			icon("document", design.Controls().IconSize)
+			ui.Text(label).Style(mygostyle.MinWidth(0), mygostyle.SingleLine(true), mygostyle.Ellipsis("…")).TooltipTruncated()
+		})
 }
 
 func compactTextButton(label string) ui.Element {
 	s := design.Controls()
-	return designsystem.TextButton(label, designsystem.ButtonPlain).Padding(s.ButtonPaddingY, s.CompactButtonPaddingX)
+	return designsystem.TextButton(label, designsystem.ButtonPlain).Style(mygostyle.Padding(s.ButtonPaddingY, s.CompactButtonPaddingX))
 }
 
 func primaryButton(label string) ui.Element {
@@ -50,7 +46,7 @@ func secondaryButton(label string) ui.Element {
 func controlScopeChoice(label string, selected bool, active mygostyle.Color) ui.Element {
 	button := designsystem.Button(label, designsystem.ButtonSecondary)
 	if selected {
-		button.Background(active)
+		button.Style(mygostyle.Background(active))
 	}
 	return button
 }
@@ -75,7 +71,7 @@ func controlIconButtonVariant(label string, variant designsystem.ButtonVariant) 
 	// Toolbar hit targets are logical pixels; text scaling must not outgrow
 	// the shell's caption slots. The glyph still follows the UI font scale.
 	size := s.IconButtonSize
-	return designsystem.Button(label, variant).MinHeight(0).Size(size, size).Padding(0).Tooltip(label)
+	return designsystem.Button(label, variant).Style(mygostyle.MinHeight(0), mygostyle.Width(size), mygostyle.Height(size), mygostyle.Padding(0)).Tooltip(label)
 }
 
 func iconButton(name, label string) ui.Element {
@@ -129,35 +125,21 @@ func disclosureIconButton(name, label string) ui.Element {
 // Attached trays use the existing shared toolbar buttons and theme. Only the
 // wide disclosure and task rows need their own shared layout definitions.
 func controlAttachedToggle(label string) ui.Element {
-	c := ui.Current()
-	s, t := design.AttachedPanels(), c.Theme()
-	// TODO(mygo 1.0): .Height(max(s.Height-s.Overlap-2, design.TextSize(design.TextSmall)*1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Padding(s.RowPaddingX) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Radius(design.Controls().ButtonRadius) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	s := design.AttachedPanels()
 	button := ui.ButtonBase().Label(label).Style(mygostyle.Height(max(s.Height-s.Overlap-2, design.TextSize(design.TextSmall)*1.5)), mygostyle.Padding(0, s.RowPaddingX), mygostyle.Radius(design.Controls().ButtonRadius), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Start), mygostyle.TextColor(mygostyle.Palette.
 		Text), mygostyle.FontSize(design.TextSize(design.TextSmall)))
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	if button.Hovered() || button.FocusVisible() {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		button.Background(mygostyle.Palette.SurfaceHover)
-	}
+	button.Style(mygostyle.Hover(mygostyle.Background(mygostyle.Palette.SurfaceHover)), mygostyle.FocusVisible(mygostyle.Background(mygostyle.Palette.SurfaceHover)))
 	return button
 }
 
 func controlTodoRow(status string) ui.Element {
-	c := ui.Current()
-	s, t := design.AttachedPanels(), c.Theme()
-	// TODO(mygo 1.0): .MinHeight(s.RowMinHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Padding(s.RowPaddingY) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	s := design.AttachedPanels()
 	row := ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(s.RowMinHeight), mygostyle.Padding(s.RowPaddingY, s.RowPaddingX), mygostyle.Gap(8), mygostyle.Align(mygostyle.Start), mygostyle.FontSize(design.TextSize(design.TextBase)), mygostyle.TextColor(mygostyle.Palette.
 		TextMuted))
 	if status == "completed" {
-		// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-		row.TextColor(mygostyle.Palette.TextMuted.Alpha(.65))
+		row.Style(mygostyle.TextColor(mygostyle.Palette.TextMuted.Alpha(.65)))
 	} else if status == "in_progress" {
-		// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-		row.TextColor(mygostyle.Palette.Text).FontWeight(500)
+		row.Style(mygostyle.TextColor(mygostyle.Palette.Text), mygostyle.FontWeight(500))
 	}
 	return row
 }
@@ -184,7 +166,7 @@ type scrollEdgeFade struct {
 func (scrollEdgeFade) EffectMargin() ui.Point { return ui.Point{} }
 
 func (f scrollEdgeFade) PaintEffect(p *ui.Painter, box ui.Rect, content *ui.Bitmap, inset ui.Point) {
-	bands := [2]float32{min(max(f.scroll.Y, 0), f.band), min(max(f.scroll.MaxY-f.scroll.Y, 0), f.band)}
+	bands := [2]float32{min(max(f.scroll.Y(), 0), f.band), min(max(f.scroll.MaxY()-f.scroll.Y(), 0), f.band)}
 	scrollFadeShader().Effect(shader.Options{Uniforms: map[string]any{"Bands": bands}}).PaintEffect(p, box, content, inset)
 }
 
@@ -242,7 +224,7 @@ func controlTodoGlyph(status string, live, animate bool, colors [3]mygostyle.Col
 			ring := ui.Box().Style(mygostyle.Width(10), mygostyle.Height(10), mygostyle.Radius(5), mygostyle.BorderWidth(1), mygostyle.BorderColor(mygostyle.Palette.TextMuted.Alpha(.7)), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center))
 			if status == "in_progress" {
 				// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
-				ring.BorderColor(mygostyle.Palette.Accent).Children(func() {
+				ring.Style(mygostyle.BorderColor(mygostyle.Palette.Accent)).Children(func() {
 					ui.Box().Style(mygostyle.Width(4), mygostyle.Height(4), mygostyle.Radius(2), mygostyle.Background(mygostyle.Palette.Accent))
 				})
 			}
@@ -278,24 +260,13 @@ func controlComposerTargetClear(label string) ui.Element {
 
 // Composer footer choices share one muted, compact treatment.
 func styleComposerFooterControl(row ui.Element, open bool) ui.Element {
-	c := ui.Current()
-	s, t := design.Controls(), c.Theme()
-	// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .FontSize is an attribute now: put s.FontSize(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .AlignItems is an attribute now: put s.Align(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-	row.Height(max(s.ComposerFooterHeight, design.TextSize(s.FontSize)*1.5)).
-		Padding(0, s.ComposerFooterPaddingX).Gap(s.ComposerFooterGap).Radius(s.ButtonRadius).
-		AlignItems(mygostyle.Center).FontSize(design.TextSize(s.FontSize)).FontWeight(500).
-		TextColor(mygostyle.Palette.TextMuted.Alpha(.7)).FocusRing(true)
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	if open || row.Hovered() {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		row.Background(mygostyle.Palette.SurfaceHover)
+	s := design.Controls()
+	row.Style(mygostyle.Height(max(s.ComposerFooterHeight, design.TextSize(s.FontSize)*1.5)),
+		mygostyle.Padding(0, s.ComposerFooterPaddingX), mygostyle.Gap(s.ComposerFooterGap), mygostyle.Radius(s.ButtonRadius),
+		mygostyle.Align(mygostyle.Center), mygostyle.FontSize(design.TextSize(s.FontSize)), mygostyle.FontWeight(500),
+		mygostyle.TextColor(mygostyle.Palette.TextMuted.Alpha(.7)), mygostyle.Hover(mygostyle.Background(mygostyle.Palette.SurfaceHover))).FocusRing(true)
+	if open {
+		row.Style(mygostyle.Background(mygostyle.Palette.SurfaceHover))
 	}
 	return row
 }
@@ -325,8 +296,8 @@ func controlComposerFooterCopyBranch(branch string) ui.Element {
 }
 
 func controlComposerFooterCheckbox(checked *bool, label string) ui.Element {
-	row := styleComposerFooterControl(ui.CheckboxBase(checked), false).Label(label)
-	on := *checked
+	on := ui.NewSignal(*checked)
+	row := styleComposerFooterControl(ui.CheckboxBase(on), false).Label(label).OnChange(func() { *checked = on.Peek() })
 	row.Children(func() {
 		s := design.Controls()
 		// TODO(mygo 1.0): .Size(s.ComposerFooterIconSize) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -334,17 +305,16 @@ func controlComposerFooterCheckbox(checked *bool, label string) ui.Element {
 		// TODO(mygo 1.0): .Border(s.BorderWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		box := ui.Box().Style(mygostyle.Width(s.ComposerFooterIconSize), mygostyle.Height(s.ComposerFooterIconSize), mygostyle.NoShrink(true), mygostyle.Radius(s.ComposerFooterCheckboxRadius), mygostyle.BorderWidth(s.BorderWidth), mygostyle.BorderColor(mygostyle.Palette.
 			TextMuted.Alpha(.7)), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center))
-		if on {
-			box.Children(func() { icon("check", s.ComposerFooterIconSize*.8) })
-		}
+		box.Children(func() {
+			ui.Show(on.Get, func() { icon("check", s.ComposerFooterIconSize*.8) })
+		})
 		ui.Text(label).Style(mygostyle.SingleLine(true))
 	})
 	return row
 }
 
 func updateIconButton(label string) ui.Element {
-	c := ui.Current()
-	s, t := design.Controls(), c.Theme()
+	s := design.Controls()
 	return controlIconButton(label).Children(func() {
 		size := s.IconSize
 		// TODO(mygo 1.0): .Size(size) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -445,7 +415,8 @@ func controlMenuSearch(value *string, label string) ui.Element {
 		ui.Box().Style(mygostyle.Width(s.IconSize), mygostyle.Height(s.IconSize), mygostyle.TextColor(mygostyle.Palette.TextMuted)).
 			Children(func() { icon("magnifer", s.IconSize) })
 		// TODO(mygo 1.0): .FontSize(design.TextSize(s.FontSize)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		input = ui.TextInputBase(value).
+		text := ui.NewSignal(*value)
+		input = ui.TextInputBase(text).OnChange(func() { *value = text.Peek() }).
 			Placeholder(label).Key("search").Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.PlaceholderColor(mygostyle.Palette.
 			TextMuted), mygostyle.FontSize(design.TextSize(s.FontSize)), mygostyle.LineHeight(1.5)).Label(label)
 
@@ -455,9 +426,8 @@ func controlMenuSearch(value *string, label string) ui.Element {
 
 func controlProjectMenuRow(label, glyph string, selected, navigating bool) ui.Element {
 	s := design.Controls()
-	return designsystem.PromptChoice(navigating).MinHeight(
-		max(s.NavigationHeight, design.TextSize(s.FontSize)*1.5+s.ButtonPaddingY*2)).
-		FillWidth().Role(ui.RoleMenuItem).Label(label).Checked(selected).Children(func() {
+	return designsystem.PromptChoice(navigating).Style(mygostyle.MinHeight(
+		max(s.NavigationHeight, design.TextSize(s.FontSize)*1.5+s.ButtonPaddingY*2)), mygostyle.Width(mygostyle.Fill)).Role(ui.RoleMenuItem).Label(label).Checked(selected).Children(func() {
 		icon(glyph, s.IconSize)
 		ui.Text(label).Style(mygostyle.SingleLine(true), mygostyle.Grow(1), mygostyle.MinWidth(0))
 		// TODO(mygo 1.0): .Size(s.IconSize) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -487,8 +457,8 @@ func controlActivityStopButton(label string) ui.Element {
 
 func (a *App) controlSessionActivityGroup(label string, count int) ui.Element {
 	size := design.Controls().IconSize
-	row := designsystem.RowButton().FillWidth().Label(tr(label))
-	return row.Gap(design.Controls().ButtonGap).Children(func() {
+	row := designsystem.RowButton().Style(mygostyle.Width(mygostyle.Fill)).Label(tr(label))
+	return row.Style(mygostyle.Gap(design.Controls().ButtonGap)).Children(func() {
 		// TODO(mygo 1.0): .Size(size) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// TODO(mygo 1.0): .Radius(size / 2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// TODO(mygo 1.0): .Border(design.Controls().BorderWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -517,8 +487,8 @@ func (a *App) controlSessionActivity(title, status, duration string) ui.Element 
 	case "Failed":
 		color = a.palette.Danger
 	}
-	return designsystem.RowButton().FillWidth().Label(title).
-		Gap(design.Controls().ButtonGap).Children(func() {
+	return designsystem.RowButton().Style(mygostyle.Width(mygostyle.Fill)).Label(title).
+		Style(mygostyle.Gap(design.Controls().ButtonGap)).Children(func() {
 		size := design.Controls().IconSize
 		// TODO(mygo 1.0): .Size(size) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -560,7 +530,7 @@ func controlProviderLogoChoice(label string, selected bool) ui.Element {
 	if selected {
 		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		button.Background(mygostyle.Palette.SurfacePressed).Border(design.Controls().BorderWidth, mygostyle.Palette.Accent)
+		button.Style(mygostyle.Background(mygostyle.Palette.SurfacePressed), mygostyle.BorderWidth(design.Controls().BorderWidth), mygostyle.BorderColor(mygostyle.Palette.Accent))
 	}
 	return button
 }
@@ -569,7 +539,7 @@ func controlQuestionOption(option contracts.QuestionOption, number int, selected
 	s := design.Controls()
 
 	muted := mygostyle.Palette.TextMuted
-	button := designsystem.RowButton().Selected(selected).FillWidth().Label(option.Label).Gap(s.ButtonGap)
+	button := designsystem.RowButton().Selected(selected).Style(mygostyle.Width(mygostyle.Fill)).Label(option.Label).Style(mygostyle.Gap(s.ButtonGap))
 	if selected {
 		muted = mygostyle.Palette.AccentText
 	}
@@ -619,32 +589,19 @@ func controlNavButtonNatural(label string, selected bool) ui.Element {
 
 func controlNavButtonVariant(label string, selected, naturalHeight bool) ui.Element {
 	s := design.Controls()
-	b := ui.ButtonBase()
 	height := max(s.NavigationHeight, design.TextSize(s.FontSize)*1.5)
+	b := ui.ButtonBase().Label(label).Style(mygostyle.Padding(0, s.NavigationPaddingX), mygostyle.Gap(s.NavigationGap),
+		mygostyle.Radius(s.InputRadius), mygostyle.FontSize(design.TextSize(s.FontSize)),
+		mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Start))
 	if naturalHeight {
-		// TODO(mygo 1.0): .LineHeight is an attribute now: put s.LineHeight(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .MinHeight is an attribute now: put s.MinHeight(…) in the element's Style, given a signal or a function of the state
-		b.MinHeight(height).LineHeight(1.5)
+		b.Style(mygostyle.MinHeight(height), mygostyle.LineHeight(1.5))
 	} else {
-		// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-		b.Height(height)
+		b.Style(mygostyle.Height(height))
 	}
-	// TODO(mygo 1.0): .Justify is an attribute now: put s.Justify(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .AlignItems is an attribute now: put s.Align(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .FontSize is an attribute now: put s.FontSize(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-	b.Padding(0, s.NavigationPaddingX).
-		Gap(s.NavigationGap).Radius(s.InputRadius).
-		FontSize(design.TextSize(s.FontSize)).Label(label).AlignItems(mygostyle.Center).Justify(mygostyle.Start)
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if selected {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		b.Background(mygostyle.Palette.SurfacePressed)
-	} else if b.Hovered() {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		b.Background(mygostyle.Palette.SurfaceHover)
+		b.Style(mygostyle.Background(mygostyle.Palette.SurfacePressed))
+	} else {
+		b.Style(mygostyle.Hover(mygostyle.Background(mygostyle.Palette.SurfaceHover)))
 	}
 	return b
 }
@@ -655,30 +612,15 @@ func controlSidebarRow(label string, selected bool) ui.Element {
 
 func styleSidebarRow(b ui.Element, label string, selected bool) ui.Element {
 	s := design.Sidebar()
-	// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Justify is an attribute now: put s.Justify(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .AlignItems is an attribute now: put s.Align(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .LineHeight is an attribute now: put s.LineHeight(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .FontWeight is an attribute now: put s.FontWeight(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .FontSize is an attribute now: put s.FontSize(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .MinWidth is an attribute now: put s.MinWidth(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .FillWidth is an attribute now: put s.Width(s.Fill) in the element's Style, given a signal or a function of the state
-	b.Label(label).FillWidth().MinWidth(0).
-		Height(max(s.RowHeight, design.TextSize(design.TextBase)*1.5+8)).
-		Padding(0, s.RowPaddingX).Gap(8).Radius(s.RowRadius).
-		FontSize(design.TextSize(design.TextBase)).FontWeight(400).LineHeight(1.5).
-		AlignItems(mygostyle.Center).Justify(mygostyle.Start).TextColor(mygostyle.Palette.Text)
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
+	b.Label(label).Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0),
+		mygostyle.Height(max(s.RowHeight, design.TextSize(design.TextBase)*1.5+8)),
+		mygostyle.Padding(0, s.RowPaddingX), mygostyle.Gap(8), mygostyle.Radius(s.RowRadius),
+		mygostyle.FontSize(design.TextSize(design.TextBase)), mygostyle.FontWeight(400), mygostyle.LineHeight(1.5),
+		mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Start), mygostyle.TextColor(mygostyle.Palette.Text))
 	if selected {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		b.Background(mygostyle.Palette.SurfacePressed)
-	} else if b.Hovered() {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		b.Background(mygostyle.Palette.SurfaceHover)
+		b.Style(mygostyle.Background(mygostyle.Palette.SurfacePressed))
+	} else {
+		b.Style(mygostyle.Hover(mygostyle.Background(mygostyle.Palette.SurfaceHover)))
 	}
 	return b
 }
@@ -748,7 +690,7 @@ func controlSidebarHoverCard(title string, infos []sidebarHoverInfo) ui.Element 
 				text := ui.Text(line.Text).Style(mygostyle.SingleLine(true), mygostyle.FontSize(design.TextSize(design.TextSmall)), mygostyle.TextColor(mygostyle.Palette.TextMuted))
 				if line.Mono {
 					// TODO(mygo 1.0): .Font is an attribute now: put s.Font(…) in the element's Style, given a signal or a function of the state
-					text.Font("Geist Mono")
+					text.Style(mygostyle.Font("Geist Mono"))
 				}
 			})
 		}
@@ -757,21 +699,21 @@ func controlSidebarHoverCard(title string, infos []sidebarHoverInfo) ui.Element 
 }
 
 func controlMessageRailTick(label string, active bool) ui.Element {
-	c := ui.Current()
-	s, theme := design.MessageRail(), c.Theme()
-	// TODO(mygo 1.0): .Size(s.Width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	s := design.MessageRail()
 	button := ui.ButtonBase().Label(label).Checked(active).
 		Style(mygostyle.Width(s.Width), mygostyle.Height(s.SlotHeight), mygostyle.Justify(mygostyle.Start), mygostyle.Align(mygostyle.Center))
-	width, color := s.MarkWidth, mygostyle.Palette.Text.Alpha(.16)
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	if active || button.Hovered() || button.FocusVisible() {
-		color = mygostyle.Palette.Text.Alpha(.8)
-	}
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	if button.Hovered() || button.FocusVisible() {
-		width = s.HoverWidth
-	}
+	hovered := false
+	button.OnHover(func(in bool) { hovered = in; button.Repaint() }).
+		OnFocus(func(bool) { button.Repaint() })
 	button.Draw(func(p *ui.Painter, bounds ui.Rect) {
+		emphasized := hovered || button.FocusVisible()
+		width, color := s.MarkWidth, mygostyle.Palette.Text.Alpha(.16)
+		if active || emphasized {
+			color = mygostyle.Palette.Text.Alpha(.8)
+		}
+		if emphasized {
+			width = s.HoverWidth
+		}
 		p.Fill(ui.Rect{X: bounds.X, Y: bounds.Y + (bounds.H-s.MarkHeight)/2, W: width, H: s.MarkHeight}, color, s.MarkHeight/2)
 	})
 	return button
@@ -801,33 +743,20 @@ func controlMessageRailPreview(prompt, reply, count string) ui.Element {
 
 func controlSidebarHeading(label string) ui.Element {
 	s := design.Sidebar()
-	// TODO(mygo 1.0): .MinHeight(s.HeaderHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Padding(s.RowPaddingX) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .TextColor(mygostyle.Palette.TextMuted.Alpha(.75)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	b := ui.ButtonBase().Label(label).Style(mygostyle.MinWidth(0), mygostyle.Grow(1), mygostyle.MinHeight(s.HeaderHeight), mygostyle.Padding(0, s.RowPaddingX), mygostyle.Gap(4), mygostyle.FontSize(design.TextSize(design.TextBase)), mygostyle.FontWeight(500), mygostyle.LineHeight(1.5), mygostyle.TextColor(mygostyle.Palette.
 		TextMuted.Alpha(.75)), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Start))
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	if b.Hovered() || b.Focused() {
-		// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-		b.TextColor(mygostyle.Palette.Text)
-	}
+	b.Style(mygostyle.Hover(mygostyle.TextColor(mygostyle.Palette.Text)), mygostyle.Focused(mygostyle.TextColor(mygostyle.Palette.Text)))
 	return b
 }
 
 func controlTileButton(selected bool) ui.Element {
 	s := design.Controls()
-	// TODO(mygo 1.0): .Padding(s.TilePadding) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Radius(s.TileRadius) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	b := ui.ButtonBase().Style(mygostyle.Padding(s.TilePadding), mygostyle.Radius(s.TileRadius), mygostyle.BorderWidth(1), mygostyle.BorderColor(mygostyle.Palette.
 		Border), mygostyle.Justify(mygostyle.Start))
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if selected {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		b.BorderColor(mygostyle.Palette.Accent).Background(mygostyle.Palette.SurfacePressed)
-	} else if b.Hovered() {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		b.Background(mygostyle.Palette.SurfaceHover)
+		b.Style(mygostyle.BorderColor(mygostyle.Palette.Accent), mygostyle.Background(mygostyle.Palette.SurfacePressed))
+	} else {
+		b.Style(mygostyle.Hover(mygostyle.Background(mygostyle.Palette.SurfaceHover)))
 	}
 	return b
 }
@@ -844,7 +773,7 @@ func controlColorSwatch(label string, color mygostyle.Color, selected bool) ui.E
 	b := ui.ButtonBase().Style(mygostyle.Width(size), mygostyle.Height(size), mygostyle.Radius(size/2), mygostyle.Background(color)).Label(label).Tooltip(label)
 	if selected {
 		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		b.Border(2, mygostyle.Palette.Text)
+		b.Style(mygostyle.BorderWidth(2), mygostyle.BorderColor(mygostyle.Palette.Text))
 	}
 	return b
 }
@@ -861,8 +790,7 @@ func controlResourceAvatar(glyph string) ui.Element {
 }
 
 func controlResourceCard(title string) ui.Element {
-	c := ui.Current()
-	s, t := design.Controls(), c.Theme()
+	s := design.Controls()
 	// TODO(mygo 1.0): .Padding(s.ResourceCardPadding) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .Gap(s.ResourceCardGap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .Radius(s.ResourceCardRadius) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -873,8 +801,7 @@ func controlResourceCard(title string) ui.Element {
 }
 
 func controlResourceMember(name, role string) ui.Element {
-	c := ui.Current()
-	s, t := design.Controls(), c.Theme()
+	s := design.Controls()
 	// TODO(mygo 1.0): .Padding(s.TilePadding) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .Gap(s.ResourceCardGap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .Radius(s.TileRadius) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -927,23 +854,12 @@ func controlResourceBadge(label string) ui.Element {
 // controlMetricButton takes the reading in parts: each part is its own text
 // element, so the shared gap divides them instead of an inline separator.
 func controlMetricButton(glyph, label string, reading []string, open bool) ui.Element {
-	c := ui.Current()
-	s, t := design.Metrics(), c.Theme()
-	// TODO(mygo 1.0): .MinHeight(s.Height) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Padding(s.PaddingY) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Radius(s.Radius) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Gap(s.Gap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	s := design.Metrics()
 	b := ui.ButtonBase().Style(mygostyle.MinHeight(s.Height), mygostyle.Padding(s.PaddingY, s.PaddingX), mygostyle.Radius(s.Radius), mygostyle.Gap(s.Gap), mygostyle.Align(mygostyle.Center), mygostyle.MinWidth(0), mygostyle.Shrink(1), mygostyle.TextColor(mygostyle.Palette.
 		TextMuted), mygostyle.FontSize(design.TextSize(design.TextSmall))).Label(label)
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	if open || b.Hovered() {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		b.Background(mygostyle.Palette.SurfaceHover)
-	}
-	// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-	if b.Pressed() {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		b.Background(mygostyle.Palette.SurfacePressed)
+	b.Style(mygostyle.Hover(mygostyle.Background(mygostyle.Palette.SurfaceHover)), mygostyle.Pressed(mygostyle.Background(mygostyle.Palette.SurfacePressed)))
+	if open {
+		b.Style(mygostyle.Background(mygostyle.Palette.SurfaceHover))
 	}
 	return b.Children(func() {
 		icon(glyph, s.IconSize)
@@ -985,10 +901,10 @@ func controlMetricField(label string, values ...string) ui.Element {
 			if i == len(values)-1 {
 				// TODO(mygo 1.0): .TextAlign is an attribute now: put s.TextAlign(…) in the element's Style, given a signal or a function of the state
 				// TODO(mygo 1.0): .Grow is an attribute now: put s.Grow(…) in the element's Style, given a signal or a function of the state
-				text = text.Grow(1).TextAlign(mygostyle.End)
+				text.Style(mygostyle.Grow(1), mygostyle.TextAlign(mygostyle.End))
 			} else {
 				// TODO(mygo 1.0): .Shrink is an attribute now: put s.Shrink(…) in the element's Style, given a signal or a function of the state
-				text = text.Shrink(0)
+				text.Style(mygostyle.Shrink(0))
 			}
 		}
 	})
@@ -1051,7 +967,7 @@ func controlAccentSwatch(label string, palette design.Tokens, selected, gradient
 }
 
 func controlCodeButton(label, font string) ui.Element {
-	return designsystem.Button(label, designsystem.ButtonPlain).Font(font).FontSize(design.TextSize(design.TextXL)).
+	return designsystem.Button(label, designsystem.ButtonPlain).Style(mygostyle.Font(font), mygostyle.FontSize(design.TextSize(design.TextXL))).
 		Children(func() { ui.Text(label).Style(mygostyle.SingleLine(true)) })
 }
 
@@ -1108,7 +1024,7 @@ func controlToast(kind toastKind, message string) ui.Element {
 }
 
 func controlTeamChatLink(label string) ui.Element {
-	return designsystem.Button(label, designsystem.ButtonPlain).TextColor(mygostyle.Palette.Accent).
+	return designsystem.Button(label, designsystem.ButtonPlain).Style(mygostyle.TextColor(mygostyle.Palette.Accent)).
 		Children(func() {
 			ui.Text(label).Style(mygostyle.SingleLine(true))
 			icon("arrow-right", design.Controls().IconSize)
@@ -1128,10 +1044,7 @@ func controlTeamMessageBubble(own bool, message string) {
 }
 
 func controlTeamComposer() ui.Element {
-	c := ui.Current()
-	s, theme := design.Controls(), c.Theme()
-	// TODO(mygo 1.0): .Radius(s.InputRadius) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Border(s.BorderWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	s := design.Controls()
 	return ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Overflow(mygostyle.Clip), mygostyle.Radius(s.InputRadius), mygostyle.Background(mygostyle.Palette.
 		Surface), mygostyle.BorderWidth(s.BorderWidth), mygostyle.BorderColor(mygostyle.Palette.
 		Border))
