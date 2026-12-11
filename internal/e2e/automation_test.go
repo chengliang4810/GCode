@@ -327,6 +327,10 @@ func (app *nativeApp) awaitKeyPrefix(prefix string) string {
 
 func (app *nativeApp) act(key, action, text string) {
 	app.t.Helper()
+	params := map[string]any{"key": key, "action": action}
+	if action == "setValue" || action == "insertText" {
+		params["text"] = text
+	}
 	app.await(fmt.Sprintf("%s action on %q", action, key), func() error {
 		tree, err := app.client.tree()
 		if err != nil {
@@ -339,15 +343,17 @@ func (app *nativeApp) act(key, action, text string) {
 		if !slices.Contains(node.Actions, action) {
 			return fmt.Errorf("key %q does not advertise action %q: %v", key, action, node.Actions)
 		}
+		err = app.client.call("act", params, nil)
+		if problem, ok := err.(*automationError); ok && problem.Code == "no_element" {
+			// The view can replace this node between the tree and action
+			// requests. MyGo did not dispatch the action in that case.
+			return err
+		}
+		if err != nil {
+			app.t.Fatalf("%s %q: %v", action, key, err)
+		}
 		return nil
 	})
-	params := map[string]any{"key": key, "action": action}
-	if action == "setValue" || action == "insertText" {
-		params["text"] = text
-	}
-	if err := app.client.call("act", params, nil); err != nil {
-		app.t.Fatalf("%s %q: %v", action, key, err)
-	}
 }
 
 func (app *nativeApp) waitChecked(key string, want bool) {
