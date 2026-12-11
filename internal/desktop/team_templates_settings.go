@@ -135,13 +135,12 @@ func (a *App) teamTemplateRoster(template contracts.TeamTemplate) {
 			}
 			key := fmt.Sprintf("team-template-member:%s:%d", template.ID, i)
 			// TODO(mygo 1.0): controlResourceMember no longer takes a context: give the key to the element it makes with .Key
-			controlResourceMember(member.Name, role).Style(s.Basis(220), s.Grow(1))
+			controlResourceMember(member.Name, role).Key(key).Style(s.Basis(220), s.Grow(1))
 		}
 	})
 }
 
 func (a *App) teamDetailsDialog() {
-	c := ui.Current()
 	state := &a.teamTemplatesUI
 	team := state.details
 	a.drawSettingsDialog("team-details-dialog", "Team details", &state.detailsOpen, 720, false, "", func() {
@@ -155,7 +154,7 @@ func (a *App) teamDetailsDialog() {
 		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for i, member := range team.Members {
 			// TODO(mygo 1.0): controlResourceCard no longer takes a context: give the key to the element it makes with .Key
-			controlResourceCard(member.Name).Children(func() {
+			controlResourceCard(member.Name).Key(fmt.Sprintf("team-details-member:%d", i)).Children(func() {
 				role := member.Role
 				if role == "" {
 					role = tr("No role specified")
@@ -178,7 +177,7 @@ func (a *App) teamDetailsDialog() {
 		if team.Instructions != "" {
 			ui.Text(tr("Instructions")).Style(s.FontWeight(600)).Role(ui.RoleHeading)
 			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			markdown.View(c.Key("team-details-instructions"), team.Instructions, nil)
+			markdown.View(team.Instructions, nil).Key("team-details-instructions")
 		}
 	}, nil)
 }
