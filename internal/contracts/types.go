@@ -46,7 +46,6 @@ type Snapshot struct {
 	CustomProviders     []ProviderConfiguration        `json:"customProviders,omitempty"`
 	Integrations        IntegrationState               `json:"integrations"`
 	ModelCatalog        ModelCatalogState              `json:"modelCatalog"`
-	AppshotCapabilities AppshotCapabilities            `json:"appshotCapabilities"`
 	ThemeLibrary        []ThemeLibraryEntry            `json:"themeLibrary"`
 	ThemeImport         *ThemeImportPreview            `json:"themeImport,omitempty"`
 	SchemaVersion       int                            `json:"schemaVersion"`
@@ -70,7 +69,6 @@ type Snapshot struct {
 	Runs                []Run                          `json:"runs"`
 	ModelRequests       []ModelRequest                 `json:"modelRequests"`
 	Account             Account                        `json:"account"`
-	Appshots            []Attachment                   `json:"appshots"`
 	Attachments         []Attachment                   `json:"attachments"`
 	Update              Update                         `json:"update"`
 
@@ -97,10 +95,9 @@ type User struct {
 	SignedIn bool   `json:"signedIn"`
 }
 type Capabilities struct {
-	Appshots bool `json:"appshots"`
-	Cloud    bool `json:"cloud"`
-	Browser  bool `json:"browser"`
-	Voice    bool `json:"voice"`
+	Cloud   bool `json:"cloud"`
+	Browser bool `json:"browser"`
+	Voice   bool `json:"voice"`
 }
 type Project struct {
 	FilesState      LoadStatus `json:"filesState,omitempty"`
@@ -434,7 +431,6 @@ type Settings struct {
 	Personalization PersonalizationSettings `json:"personalization"`
 	Notifications   NotificationSettings    `json:"notifications"`
 	Files           FileSettings            `json:"files"`
-	Appshots        AppshotSettings         `json:"appshots"`
 	Shortcuts       []Shortcut              `json:"shortcuts"`
 	// WorkflowMode is the global workflow mode: disabled, onDemand or
 	// alwaysOn. It is the default for new sessions, not a ceiling.
@@ -570,13 +566,6 @@ type FileSettings struct {
 	LineNumbers   bool    `json:"lineNumbers"`
 	FontSize      float64 `json:"fontSize"`
 }
-type AppshotSettings struct {
-	Enabled       bool   `json:"enabled"`
-	Destination   string `json:"destination"`
-	Shortcut      string `json:"shortcut"`
-	IncludeCursor bool   `json:"includeCursor"`
-	Sound         bool   `json:"sound"`
-}
 type Shortcut struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
@@ -691,7 +680,6 @@ type Command struct {
 	Send            *SendRequest          `json:"send,omitempty"`
 	Settings        *Settings             `json:"settings,omitempty"`
 	Session         *SessionUpdate        `json:"session,omitempty"`
-	Attachment      *Attachment           `json:"attachment,omitempty"`
 	Checkout        *CheckoutPlan         `json:"checkout,omitempty"`
 }
 

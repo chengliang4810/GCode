@@ -133,7 +133,6 @@ func CloneSnapshot(v Snapshot) Snapshot {
 	}
 	v.Account.Usage = slices.Clone(v.Account.Usage)
 	v.Account.Invoices = slices.Clone(v.Account.Invoices)
-	v.Appshots = slices.Clone(v.Appshots)
 	v.Attachments = slices.Clone(v.Attachments)
 	return v
 }

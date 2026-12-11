@@ -16,7 +16,6 @@ func DefaultSettings() contracts.Settings {
 		WorkflowMode:  contracts.DefaultWorkflowMode,
 		Notifications: contracts.NotificationSettings{Errors: true, Enabled: true, Completion: true, Questions: true, Sound: false},
 		Files:         contracts.FileSettings{Autosave: true, AutosaveDelay: 900, LineNumbers: true, FontSize: 12},
-		Appshots:      contracts.AppshotSettings{Destination: "lastSession", Shortcut: "Cmd+Shift+2", IncludeCursor: false},
 		Shortcuts: []contracts.Shortcut{
 			{ID: "newSession", Label: "New session", Keys: "Mod+N", Group: "Navigation"},
 			{ID: "commandPalette", Label: "Command palette", Keys: "Mod+K", Group: "Navigation"},
@@ -34,8 +33,6 @@ func DefaultSettings() contracts.Settings {
 	settings.Appearance.ThemeID = ""
 	settings.General.StopWithEscape = false
 	settings.Files.Autosave = false
-	settings.Appshots.Sound = true
-	settings.Appshots.Destination = "automatic"
 	settings.Notifications.Sound = true
 	settings.Appearance.PauseInBackground = false
 	return settings
@@ -44,11 +41,10 @@ func DefaultSettings() contracts.Settings {
 func seed(opts Options) contracts.Snapshot {
 	now := opts.Now().UTC()
 	s := contracts.Snapshot{SchemaVersion: contracts.SchemaVersion, Revision: 1,
-		ModelCatalog:        contracts.ModelCatalogState{State: contracts.CatalogReady},
-		AppshotCapabilities: appshotCapabilities(opts.Platform),
-		User:                contracts.User{ID: "alex", Name: "Alex", Email: "alex@example.test", Initials: "A", SignedIn: true},
-		Capabilities:        contracts.Capabilities{Appshots: opts.Platform == "darwin", Cloud: true, Browser: true},
-		Settings:            DefaultSettings(), Messages: make(map[string][]contracts.Message),
+		ModelCatalog: contracts.ModelCatalogState{State: contracts.CatalogReady},
+		User:         contracts.User{ID: "alex", Name: "Alex", Email: "alex@example.test", Initials: "A", SignedIn: true},
+		Capabilities: contracts.Capabilities{Cloud: true, Browser: true},
+		Settings:     DefaultSettings(), Messages: make(map[string][]contracts.Message),
 		Projects: []contracts.Project{
 			{ID: "fieldnotes", Name: "Fieldnotes", Path: "~/projects/fieldnotes", DeviceID: "local", Branch: "main", Branches: []string{"main", "fieldnotes/workspace", "fieldnotes/settings-search"}, Worktrees: []contracts.Worktree{{ID: "checkout", Name: "Current checkout", Path: "~/projects/fieldnotes", Branch: "main"}, {ID: "workspace-tree", Name: "Workspace design", Path: "~/worktrees/fieldnotes-workspace", Branch: "fieldnotes/workspace"}}},
 			{ID: "gcode", Name: "GCode", Path: "~/projects/gcode", DeviceID: "local", Branch: "main", Branches: []string{"main", "refine-composer", "native-workspace"}},

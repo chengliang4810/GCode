@@ -29,9 +29,6 @@ func (a *App) sections() []string {
 		s = append(s, "Cloud", "Billing")
 	}
 	s = append(s, "Files")
-	if runtime.GOOS == "darwin" && a.state.Capabilities.Appshots {
-		s = append(s, "Appshots")
-	}
 	return append(s, "Usage statistics", "Privacy", "Archived sessions", "About")
 }
 
@@ -69,8 +66,6 @@ func settingsIcon(section string) string {
 		return "action-play"
 	case "Devices":
 		return "monitor"
-	case "Appshots":
-		return "cursor-square"
 	case "Cloud":
 		return "cloud"
 	case "Billing":
@@ -214,8 +209,6 @@ func (a *App) settingsView() {
 					a.appUsageSettings()
 				case "Files":
 					a.fileSettings()
-				case "Appshots":
-					a.appshotSettings()
 				case "Archived sessions":
 					a.archivedSettings()
 				case "About":
@@ -1108,9 +1101,6 @@ func (a *App) shortcutSettings() {
 }
 
 func (a *App) shortcutBinding(id string) *string {
-	if id == "captureAppshot" {
-		return &a.state.Settings.Appshots.Shortcut
-	}
 	for i := range a.state.Settings.Shortcuts {
 		if a.state.Settings.Shortcuts[i].ID == id {
 			return &a.state.Settings.Shortcuts[i].Keys
@@ -1149,13 +1139,6 @@ func (a *App) recordShortcut(id, label string) {
 				for _, other := range a.state.Settings.Shortcuts {
 					otherMods, otherKey, valid := parseSettingsShortcut(other.Keys)
 					if other.ID != id && valid && otherMods == mods && otherKey == key {
-						a.notification(toastWarning, "That shortcut is already in use.")
-						return true
-					}
-				}
-				if id != "captureAppshot" {
-					otherMods, otherKey, valid := parseSettingsShortcut(a.state.Settings.Appshots.Shortcut)
-					if a.state.Capabilities.Appshots && valid && otherMods == mods && otherKey == key {
 						a.notification(toastWarning, "That shortcut is already in use.")
 						return true
 					}
@@ -1236,84 +1219,6 @@ func autosaveDelayLabel(delay int, language ...string) string {
 		return i18n.In(lang, "%g s", float64(delay)/1000)
 	}
 	return i18n.In(lang, "%d ms", delay)
-}
-
-func (a *App) appshotSettings() {
-	s := &a.state.Settings.Appshots
-	capabilities := a.state.AppshotCapabilities
-	// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Text(tr("Set up once, one permission at a time. Screen Recording captures the window; Accessibility optionally adds off-screen application text.")).Style(style.FontSize(design.TextSize(design.TextBase)), style.LineHeight(1.5), style.TextColor(a.palette.Muted), style.Margin(0, 8, 8, 8))
-	a.settingsCard(func() {
-		a.settingsRow("Capture Appshots", "Captures are staged for review and never sent automatically.", func() { a.settingsToggle("Capture Appshots", &s.Enabled) })
-		line()
-		a.settingsRow("Capture sound", "Play a sound when an Appshot is ready.", func() { a.settingsToggle("Capture sound", &s.Sound) })
-		line()
-		description := "The shortcut works while another application has focus."
-		if capabilities.GlobalShortcut != "ready" {
-			description = "This shortcut is unavailable. Choose a different key combination."
-		}
-		a.settingsRow("Global shortcut", description, func() {
-			a.appshotCapabilityBadge(capabilities.GlobalShortcut)
-			a.recordShortcut("captureAppshot", "Global shortcut")
-		})
-		line()
-		description = "Use the open session, or the new-session composer when no session is open."
-		switch s.Destination {
-		case "lastSession":
-			description = "Use the open session, or return to the last session used for an Appshot."
-		case "newSession":
-			description = "Stage captures in a new-session composer, keeping existing drafts intact."
-		}
-		a.settingsRow("Destination", description, func() {
-			a.settingsChoice("Appshot destination", &s.Destination, []settingOption{{"automatic", "Automatic"}, {"lastSession", "Last session"}, {"newSession", "New session"}}, nil)
-		})
-		line()
-		a.settingsRow("Window capture", "Screen Recording lets GCode capture the frontmost window. macOS may request one restart.", func() {
-			status := func() string {
-				a.transcriptUpdates().Get()
-				return a.state.AppshotCapabilities.WindowCapture
-			}
-			ui.DynamicOn(status, a.appshotCapabilityBadge)
-			ui.Show(func() bool { return status() == "permissionRequired" && s.Enabled }, func() {
-				textButton(tr("Allow window capture")).OnClick(func() { a.dispatch(contracts.Command{Kind: "appshots.permission", ID: "windowCapture"}) })
-			})
-		})
-		line()
-		a.settingsRow("Application text", "Accessibility adds visible and off-screen application text. Screenshots work without it.", func() {
-			status := func() string {
-				a.transcriptUpdates().Get()
-				return a.state.AppshotCapabilities.ApplicationText
-			}
-			ui.DynamicOn(status, a.appshotCapabilityBadge)
-			ui.Show(func() bool { return status() == "permissionRequired" && s.Enabled }, func() {
-				textButton(tr("Enable text capture")).OnClick(func() { a.dispatch(contracts.Command{Kind: "appshots.permission", ID: "applicationText"}) })
-			})
-		})
-	})
-	ui.Row().Style(style.Width(style.Fill), style.Padding(12, 8, 0, 8), style.Align(style.Center), style.Gap(12)).Children(func() {
-		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(tr("Changed a permission? Check again after returning to GCode.")).Style(style.Grow(1), style.FontSize(design.TextSize(design.TextBase)), style.TextColor(a.palette.Muted))
-		textButton(tr("Check again")).Label(tr("Check permissions again")).OnClick(func() { a.dispatch(contracts.Command{Kind: "appshots.permissions.check"}) })
-	})
-}
-
-func (a *App) appshotCapabilityBadge(status string) {
-	text := "Unavailable"
-	switch status {
-	case "ready":
-		text = "Ready"
-	case "permissionRequired":
-		text = "Required"
-	case "checking":
-		text = "Checking"
-	case "setupRequired":
-		text = "Set up"
-	case "userSelection":
-		text = "Select window"
-	}
-	// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Background(a.palette.Raised) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Text(tr(text)).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Muted), style.Background(a.palette.Raised), style.Radius(4), style.Padding(3, 6))
 }
 
 // archivedSettings is the only surface that lists archived conversations.

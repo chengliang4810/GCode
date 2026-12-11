@@ -40,7 +40,6 @@ func DefaultSettings() Settings {
 		},
 		Notifications: NotificationSettings{Errors: true, Enabled: true, Completion: true, Questions: true, Sound: false},
 		Files:         FileSettings{Autosave: true, AutosaveDelay: 900, LineNumbers: true, FontSize: 12},
-		Appshots:      AppshotSettings{Destination: "lastSession", Shortcut: "Cmd+Shift+2", IncludeCursor: false},
 		WorkflowMode:  DefaultWorkflowMode,
 		Shortcuts: []Shortcut{
 			{ID: "newSession", Label: "New session", Keys: "Mod+N", Group: "Navigation"},
@@ -58,8 +57,6 @@ func DefaultSettings() Settings {
 	settings.Appearance.ThemeID = ""
 	settings.General.StopWithEscape = false
 	settings.Files.Autosave = false
-	settings.Appshots.Sound = true
-	settings.Appshots.Destination = "automatic"
 	settings.Notifications.Sound = true
 	settings.Appearance.PauseInBackground = false
 	return settings

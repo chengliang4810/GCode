@@ -143,7 +143,6 @@ func TestComposerFooterCommandValidateTypedPayloads(t *testing.T) {
 		{name: "send", add: func(command *Command) { command.Send = &SendRequest{} }},
 		{name: "session", add: func(command *Command) { command.Session = &SessionUpdate{} }},
 		{name: "settings", add: func(command *Command) { command.Settings = &Settings{} }},
-		{name: "attachment", add: func(command *Command) { command.Attachment = &Attachment{} }},
 		{name: "project create", add: func(command *Command) { command.ProjectCreate = &ProjectCreate{} }},
 		{name: "background adjustment", add: func(command *Command) { command.Adjustment = &BackgroundAdjustment{} }},
 		{name: "terminal size", add: func(command *Command) { command.TerminalSize = &TerminalSize{} }},

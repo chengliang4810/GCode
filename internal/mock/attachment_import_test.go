@@ -45,8 +45,8 @@ func TestAttachmentImportsUseIndependentResourcesAndCatalog(t *testing.T) {
 		t.Fatal("resource read shared mutable bytes")
 	}
 	v, _ := s.Snapshot(ctx)
-	if len(v.Attachments) != 2 || len(v.Appshots) != 0 {
-		t.Fatal("import mutated Appshots instead of attachment catalog")
+	if len(v.Attachments) != 2 {
+		t.Fatal("import did not update the attachment catalog")
 	}
 	v.Attachments[0].Name = "changed"
 	items[0].Name = "changed result"

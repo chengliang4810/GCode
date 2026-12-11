@@ -28,7 +28,6 @@ type persistedSnapshot struct {
 	WorkflowRuns        []contracts.WorkflowRun        `json:"workflowRuns,omitempty"`
 	Terminals           []contracts.Terminal           `json:"terminals"`
 	Attachments         []contracts.Attachment         `json:"attachments"`
-	Appshots            []contracts.Attachment         `json:"appshots"`
 }
 
 func persistenceIndex(snapshot contracts.Snapshot) persistedSnapshot {
@@ -67,7 +66,6 @@ func persistenceIndex(snapshot contracts.Snapshot) persistedSnapshot {
 		SessionGroups: snapshot.SessionGroups, Settings: snapshot.Settings, Runs: runs,
 		WorkflowDefinitions: workflowDefinitions, WorkflowRuns: workflowRuns,
 		Terminals: snapshot.Terminals, Attachments: snapshot.Attachments,
-		Appshots: snapshot.Appshots,
 	}
 }
 
@@ -100,7 +98,7 @@ func (disk persistedSnapshot) restore(defaults contracts.Snapshot) contracts.Sna
 		}
 	}
 	freezeRecoveredMetrics(&defaults)
-	defaults.Attachments, defaults.Appshots = disk.Attachments, disk.Appshots
+	defaults.Attachments = disk.Attachments
 	for i := range defaults.Projects {
 		defaults.Projects[i].FilesState = contracts.LoadLoading
 		defaults.Projects[i].FilesError = ""

@@ -40,7 +40,6 @@ var domainField = map[PatchDomain]func(*Snapshot) any{
 	DomainSettings:            func(snapshot *Snapshot) any { return &snapshot.Settings },
 	DomainMetrics:             func(snapshot *Snapshot) any { return &snapshot.Metrics },
 	DomainAttachments:         func(snapshot *Snapshot) any { return &snapshot.Attachments },
-	DomainAppshots:            func(snapshot *Snapshot) any { return &snapshot.Appshots },
 	DomainPlugins:             func(snapshot *Snapshot) any { return &snapshot.Plugins },
 	DomainIntegrations:        func(snapshot *Snapshot) any { return &snapshot.Integrations },
 	DomainModelCatalog:        func(snapshot *Snapshot) any { return &snapshot.ModelCatalog },

@@ -3,6 +3,7 @@
 ## 未发布 / Unreleased
 
 - 移除随壁纸取色。 / Removed wallpaper-based accent colors.
+- 移除 Appshots 快捷截屏。 / Removed Appshots quick capture.
 
 - 移除虚拟路由、灵动岛和调用轨迹。 / Removed virtual routes, Dynamic Island, and model call trajectory.
 
