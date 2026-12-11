@@ -541,7 +541,12 @@ func (a *App) footerRefPopover(anchor ui.Element) {
 				case ui.KeyUp:
 					f.Cursor = (f.Cursor + count - 1) % count
 				case ui.KeyEnter:
-					a.pickComposerFooterRef(rows[f.Cursor])
+					// Dispatch may apply a newer snapshot synchronously and move
+					// the cursor. Keep this key press tied to the row it chose.
+					choice := rows[f.Cursor]
+					f.CursorRef = choice.Name
+					a.pickComposerFooterRef(choice)
+					return true
 				}
 				f.CursorRef = rows[f.Cursor].Name
 				cursor.Set(f.Cursor)

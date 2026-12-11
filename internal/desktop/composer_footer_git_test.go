@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"gcode/internal/assets"
+	"maps"
 	"testing"
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/i18n"
 	"gcode/internal/mock"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
@@ -57,6 +59,14 @@ func footerGitClick(t *testing.T, tt *ui.Tester, label string) {
 	if err := tt.Click(label); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func applyFooterRefs(a *App, scope contracts.RepoRefScope, refs contracts.RepoRefs) {
+	snapshot := a.state
+	snapshot.Revision++
+	snapshot.RepoRefs = maps.Clone(snapshot.RepoRefs)
+	snapshot.RepoRefs[scope.Key()] = refs
+	a.apply(snapshot)
 }
 
 func TestComposerFooterNewWorktreeCheckboxAndSend(t *testing.T) {
@@ -252,6 +262,7 @@ func TestComposerFooterRefSwitchErrorRetainsMenuAndRetry(t *testing.T) {
 func TestComposerFooterRefPickerThirdRowIsMouseReachableAt900x600(t *testing.T) {
 	a := footerGitTestApp(t, "switch-error")
 	tt := ui.NewTester(a.View, 900, 600)
+	tt.SetLocale(i18n.Native(a.state.Settings.General.Language))
 	if err := tt.Click(a.t("Select ref")); err != nil {
 		t.Fatal(err)
 	}
@@ -462,7 +473,7 @@ func TestComposerFooterRefreshKeepsCurrentKeyboardRow(t *testing.T) {
 	resource := a.state.RepoRefs[scope.Key()]
 	resource.Generation++
 	resource.Rows = append([]contracts.RepoRef{{Name: "added-before-current"}}, resource.Rows...)
-	a.state.RepoRefs[scope.Key()] = resource
+	applyFooterRefs(a, scope, resource)
 	tt.Frame()
 	rows := footerFilteredRefs(resource, "")
 	if rows[a.footerGit.Cursor].Name != "main" {
@@ -493,7 +504,7 @@ func TestComposerFooterCachedRowsStayVisibleWhileRefreshIsQueuedLoadingOrFailed(
 	scope := a.footerGit.Scope
 	resource := a.state.RepoRefs[scope.Key()]
 	resource.State, resource.Generation = contracts.LoadLoading, resource.Generation+1
-	a.state.RepoRefs[scope.Key()] = resource
+	applyFooterRefs(a, scope, resource)
 	tt.Frame()
 	assertCachedRow()
 	footerGitClick(t, tt, "Search refs")
@@ -503,7 +514,7 @@ func TestComposerFooterCachedRowsStayVisibleWhileRefreshIsQueuedLoadingOrFailed(
 		t.Fatal("cached refs ignored the search query")
 	}
 	resource.State, resource.Error = contracts.LoadError, "Refresh fixture unavailable"
-	a.state.RepoRefs[scope.Key()] = resource
+	applyFooterRefs(a, scope, resource)
 	tt.Frame()
 	assertCachedRow()
 	if _, ok := tt.Find("Retry refs"); !ok || !tt.HasText(resource.Error) {
@@ -532,7 +543,7 @@ func TestComposerFooterRefreshPreservesNavigatedCursorByRefName(t *testing.T) {
 	}
 	resource.Generation++
 	resource.Rows = append([]contracts.RepoRef{{Name: "inserted-before-the-cursor"}}, resource.Rows...)
-	a.state.RepoRefs[scope.Key()] = resource
+	applyFooterRefs(a, scope, resource)
 	tt.Frame()
 	if got := footerFilteredRefs(resource, "")[a.footerGit.Cursor].Name; got != chosen {
 		t.Fatalf("refresh shifted the cursor from %q to %q", chosen, got)
@@ -565,7 +576,7 @@ func TestComposerFooterCachedSelectionWaitsForRefreshBeforeSwitching(t *testing.
 			if removed {
 				resource.Rows = []contracts.RepoRef{{Name: "main", Current: true}}
 			}
-			a.state.RepoRefs[scope.Key()] = resource
+			applyFooterRefs(a, scope, resource)
 			tt.Frame()
 			if a.footerGit.PendingRef != "" {
 				t.Fatal("completed refresh retained a pending selection")
