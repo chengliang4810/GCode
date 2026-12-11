@@ -388,40 +388,27 @@ func (a *App) transcriptTableRow(cells []transcriptTableCell, widths []float32, 
 }
 
 func drawTranscriptTableRow(cells []transcriptTableCell, widths []float32, aligns []parser.Align, header, last bool, palette design.Tokens, options *markdown.Options, interactive bool) ui.Element {
-	c := ui.Current()
-	// TODO(mygo 1.0): .Width(sumTableWidths(widths)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	row := ui.Row().Style(s.Width(sumTableWidths(widths)), s.NoShrink(true), s.Align(s.Stretch)).Role(ui.RoleRow)
 	if !last {
-		// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .BorderWidth is an attribute now: put s.BorderWidth(…) in the element's Style, given a signal or a function of the state
-		row.BorderWidth(0, 0, 1, 0).BorderColor(palette.Border)
+		row.Style(s.BorderWidth(0, 0, 1, 0), s.BorderColor(palette.Border))
 	}
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	if header {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		row.Background(palette.Background)
-	} else if interactive && row.Hovered() {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		row.Background(palette.Hover.Alpha(.2))
+		row.Style(s.Background(palette.Background))
 	} else {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		row.Background(palette.Card)
+		row.Style(s.Background(palette.Card))
+		if interactive {
+			row.Style(s.Hover(s.Background(palette.Hover.Alpha(.2))))
+		}
 	}
 	row.Children(func() {
 		for col, cell := range cells {
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			c.Key(col)
 			role, color := ui.RoleCell, palette.Text
 			if header {
 				role, color = ui.RoleColumnHeader, palette.Muted
 			}
-			// TODO(mygo 1.0): .Width(widths[col]) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			box := ui.Column().Style(s.Width(widths[col]), s.NoShrink(true), s.Padding(8, 12), s.TextColor(color)).Role(role).Label(cell.text)
+			box := ui.Column().Key(col).Style(s.Width(widths[col]), s.NoShrink(true), s.Padding(8, 12), s.TextColor(color)).Role(role).Label(cell.text)
 			if col < len(cells)-1 {
-				// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .BorderWidth is an attribute now: put s.BorderWidth(…) in the element's Style, given a signal or a function of the state
-				box.BorderWidth(0, 1, 0, 0).BorderColor(palette.Border)
+				box.Style(s.BorderWidth(0, 1, 0, 0), s.BorderColor(palette.Border))
 			}
 			align := s.Start
 			if aligns[col] == parser.AlignCenter {
@@ -430,7 +417,7 @@ func drawTranscriptTableRow(cells []transcriptTableCell, widths []float32, align
 				align = s.End
 			}
 			box.Children(func() {
-				markdown.View(cell.markdown, options).FillWidth().TextAlign(align)
+				markdown.View(cell.markdown, options).Style(s.Width(s.Fill), s.TextAlign(align))
 			})
 		}
 	})
