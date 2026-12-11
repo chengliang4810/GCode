@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -84,6 +85,7 @@ func TestTitlebarOverlayStaysClickable(t *testing.T) {
 func TestTitlebarKeepsConversationTitleVisibleWithLongDeviceName(t *testing.T) {
 	const title = "File recovery"
 	const device = "Windows Lab Workstation - EAST-07"
+	const deviceLabel = "~ @ " + device
 	a := testApp(t, "default")
 	a.selectSession(a.state.Sessions[0].ID)
 	a.state.Sessions[0].Title = title
@@ -107,14 +109,20 @@ func TestTitlebarKeepsConversationTitleVisibleWithLongDeviceName(t *testing.T) {
 	tt.Resize(900, 600)
 	tt.Frame()
 	name, found := tt.Find(title)
-	host, available := tt.Find("~ @ " + device)
+	host, available := tt.Find(deviceLabel)
 	if !found || !available || name.W+.5 < fullTitle.W || host.W > 140 || host.W <= 0 || host.X < name.X+name.W {
 		t.Fatalf("conversation title and source device overlap or crowd the title: name=%+v full width=%v device=%+v", name, fullTitle.W, host)
 	}
+	deviceLabels := func() int {
+		return len(slices.DeleteFunc(tt.Texts(), func(text string) bool { return text != deviceLabel }))
+	}
+	if got := deviceLabels(); got != 1 {
+		t.Fatalf("before hover: found %d copies of %q, want 1", got, deviceLabel)
+	}
 	tt.MoveTo(ui.Point{X: host.X + host.W/2, Y: host.Y + host.H/2})
 	tt.Advance(time.Second)
-	if _, ok := tt.AccessByRole(ui.RoleTooltip, device); !ok {
-		t.Fatal("the truncated device name cannot be read in full")
+	if got := deviceLabels(); got != 2 {
+		t.Fatalf("after hover: found %d copies of %q, want the title bar label and its tooltip", got, deviceLabel)
 	}
 	if err := tt.Click("Session information"); err != nil {
 		t.Fatal(err)
