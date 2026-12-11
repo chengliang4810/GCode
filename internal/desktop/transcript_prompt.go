@@ -79,23 +79,21 @@ func (a *App) promptMarkdownBlock(document *parser.Document, index int) bool {
 					run.span.Text = label
 				}
 				run.span.Text = "\u2060" + run.span.Text
-				run.span.Color, run.span.Weight = a.palette.Accent, 600
+				run.span.Style = s.Of(run.span.Style, s.TextColor(a.palette.Accent), s.FontWeight(600))
 				if parts[0].Reference.Kind != "session" {
 					run.link = ""
 				}
 			}
 		} else if run.link != "" {
-			run.span.Color = theme.Link
+			run.span.Style = s.Of(run.span.Style, s.TextColor(theme.Link))
 		}
 		promptRuns = append(promptRuns, promptInlineRun{span: run.span, link: run.link})
 	}
-	glyphAt := make(map[int]string)
 	copyObjects := make(map[int]string)
 	runeOffset := 0
 	var display strings.Builder
 	for _, run := range promptRuns {
 		if run.glyph != "" {
-			glyphAt[runeOffset] = run.glyph
 			copyObjects[runeOffset], copyObjects[runeOffset+1] = "", ""
 		}
 		display.WriteString(run.span.Text)
@@ -104,13 +102,21 @@ func (a *App) promptMarkdownBlock(document *parser.Document, index int) bool {
 	// TODO(mygo 1.0): .Font(theme.Font) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Font(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .FontSize(size) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .FixedLineHeight(theme.FixedLineHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FixedLineHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	element := ui.RichText(func() {}).Style(s.Font(theme.Font), s.FontSize(size), s.FixedLineHeight(theme.FixedLineHeight)).Label(a.promptDisplay(document.Lines(index)))
+	element := ui.RichText(func() {}).Style(s.Font(theme.Font), s.FontSize(size), s.FixedLineHeight(size*theme.LineHeight)).Label(a.promptDisplay(document.Lines(index)))
 	element.Children(func() {
 		// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 		config := a.linkConfig(a.linkSource, "", c.OpenURL)
 		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for _, run := range promptRuns {
-			if run.link == "" {
+			if run.glyph != "" {
+				glyph := assets.Icon(run.glyph)
+				ui.Box().Style(s.Width(size+3), s.Height(size), s.BaselineShift(-size*.14)).Draw(func(p *ui.Painter, rect ui.Rect) {
+					if glyph != nil {
+						rect.W = size
+						p.Icon(glyph, rect, a.palette.Accent)
+					}
+				})
+			} else if run.link == "" {
 				ui.Spans([]ui.Span{run.span})
 			} else {
 				if destination, ok := config.ExplicitDestination(run.link); ok {
@@ -131,14 +137,6 @@ func (a *App) promptMarkdownBlock(document *parser.Document, index int) bool {
 			services.WriteClipboard(source)
 		})
 	})
-	// TODO(mygo 1.0): DrawObjects is gone: make the object an element inside the RichText, where it stands among the words, as ui.Box().Style(s.Width(w), s.Height(h)).Draw(fn)
-	element.DrawObjects(func(painter *ui.Painter, at int, rect ui.Rect) {
-		if glyph := glyphAt[at]; glyph != "" {
-			if svg := assets.Icon(glyph); svg != nil {
-				rect.W = size
-				painter.Icon(svg, rect, a.palette.Accent)
-			}
-		}
-	})
+
 	return true
 }

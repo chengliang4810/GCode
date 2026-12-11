@@ -16,24 +16,32 @@ func (a *App) transcriptBlock(m contracts.Message, b contracts.Block) {
 	case "text":
 		source := linktarget.NormalizeMarkdown(b.Text)
 		options := a.transcriptOptions(m.SessionID, false)
-		root := ui.Column().Style(s.Width(s.Fill))
-		// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
-		mounted := ui.Local(root, "stream-mounted", func() bool { return false })
-		root.Children(func() {
-			if m.Streaming && *mounted {
-				markdown.Stream(source, options)
-			} else {
-				// Virtual rows mount again while scrolling. Prime the existing
-				// prefix without replaying it, then reveal only future deltas.
-				// Completed blocks also settle any reveal left in flight.
-				// Options own the image cache, so retain their identity.
-				reveal := options.Reveal
-				options.Reveal = &markdown.Reveal{Unit: markdown.AtOnce, Fade: -1}
-				markdown.View(source, options)
-				options.Reveal = reveal
+		if !m.Streaming {
+			markdown.View(source, options)
+			break
+		}
+		if a.transcriptStreamUpdates == nil {
+			a.transcriptStreamUpdates = ui.NewSignal(uint64(0))
+		}
+		type streamBlock struct {
+			source string
+			done   bool
+		}
+		current := ui.NewMemo(func() streamBlock {
+			a.transcriptStreamUpdates.Get()
+			for _, message := range a.state.Messages[m.SessionID] {
+				if message.ID != m.ID {
+					continue
+				}
+				for _, block := range message.Blocks {
+					if block.ID == b.ID {
+						return streamBlock{source: linktarget.NormalizeMarkdown(block.Text), done: !message.Streaming}
+					}
+				}
 			}
+			return streamBlock{source: source}
 		})
-		*mounted = true
+		markdown.Stream(func() string { return current.Get().source }, func() bool { return current.Get().done }, options)
 	case "code":
 		fence := strings.Repeat(string(rune(96)), 3)
 		markdown.View(fence+b.Language+"\n"+b.Text+"\n"+fence, &a.md)
@@ -109,7 +117,7 @@ func (a *App) transcriptSubagent(agent contracts.Subagent) {
 		// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		title := ui.Text(task).Style(s.FontSize(design.TextSize(design.TextBase)), s.SingleLine(true), s.Grow(1), s.MinWidth(0), s.TextColor(color))
 		// TODO(mygo 1.0): ui.TooltipWhenTruncated is not in 1.0: see docs/ui/migration.md
-		ui.TooltipWhenTruncated(button, title, task)
+		title.TooltipTruncated()
 		if agent.Status == "working" || agent.Status == "running" {
 			ui.Spinner().Style(s.Width(11), s.Height(11))
 		}

@@ -75,26 +75,42 @@ func (a *App) transcriptImage(sessionID string, in parser.Inline, label string) 
 		file = transcriptImagePath(target, root)
 	}
 	slot := ui.Column().Style(s.Align(s.Start), s.MinWidth(0))
-	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
-	preview := ui.Local(slot, sessionID+"\x00"+root+"\x00"+file, func() *transcriptImagePreview { return nil })
-	if *preview == nil && file != "" && !a.closed && a.transcriptImageLoads < 4 {
-		image := &transcriptImagePreview{}
-		*preview = image
-		a.loadTranscriptImage(contracts.LinkedFileRequest{SessionID: sessionID, Path: file}, image)
+	preview := ui.NewSignal[*transcriptImagePreview](nil)
+	if file != "" && !a.closed {
+		c := ui.Current()
+		var cancel func()
+		var start func()
+		start = func() {
+			if a.closed {
+				return
+			}
+			if a.transcriptImageLoads >= 4 {
+				cancel = c.After(80*time.Millisecond, start)
+				return
+			}
+			a.loadTranscriptImage(contracts.LinkedFileRequest{SessionID: sessionID, Path: file}, preview)
+		}
+		cancel = c.After(time.Millisecond, start)
+		ui.OnCleanup(func() {
+			if cancel != nil {
+				cancel()
+			}
+		})
 	}
 	slot.Children(func() {
-		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		switch image := *preview; {
-		case image != nil && image.ref != "":
-			w, h := image.thumb.size()
-			imageThumbnail(image.thumb, w, h, tr("Open ")+label, func() { a.openImage(image.ref) })
-		case file != "" && (image == nil || !image.finished):
-			ui.Text(tr("Loading file…")).Style(s.TextColor(s.Palette.TextMuted))
-		default:
-			textButton(label).Label(label).Tooltip(tr("Preview unavailable")).OnClick(func() {
-				a.openTranscriptLink(sessionID, in.Dest)
-			})
-		}
+		ui.Dynamic(func() {
+			switch image := preview.Get(); {
+			case image != nil && image.ref != "":
+				w, h := image.thumb.size()
+				imageThumbnail(image.thumb, w, h, tr("Open ")+label, func() { a.openImage(image.ref) })
+			case file != "" && (image == nil || !image.finished):
+				ui.Text(tr("Loading file…")).Style(s.TextColor(s.Palette.TextMuted))
+			default:
+				textButton(label).Label(label).Tooltip(tr("Preview unavailable")).OnClick(func() {
+					a.openTranscriptLink(sessionID, in.Dest)
+				})
+			}
+		})
 	})
 }
 
@@ -116,11 +132,11 @@ func transcriptImagePath(target linktarget.Target, root string) string {
 	return relative
 }
 
-func (a *App) loadTranscriptImage(request contracts.LinkedFileRequest, preview *transcriptImagePreview) {
+func (a *App) loadTranscriptImage(request contracts.LinkedFileRequest, preview *ui.Signal[*transcriptImagePreview]) {
 	files, fileOK := a.service.(contracts.LinkedFileService)
 	resources, resourceOK := a.service.(contracts.ResourceService)
 	if !fileOK || !resourceOK {
-		preview.finished = true
+		preview.Set(&transcriptImagePreview{finished: true})
 		return
 	}
 	a.transcriptImageLoads++
@@ -131,7 +147,7 @@ func (a *App) loadTranscriptImage(request contracts.LinkedFileRequest, preview *
 		result := readTranscriptImage(ctx, files, resources, request)
 		return func() {
 			a.transcriptImageLoads--
-			*preview = result
+			preview.Set(&result)
 		}
 	})
 }

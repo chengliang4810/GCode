@@ -2,13 +2,12 @@ package desktop
 
 import (
 	"gcode/internal/design"
-	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui/markdown"
+	"github.com/egoist/mygo/ui/syntax"
 )
 
 func (a *App) prepareTranscriptMarkdown() {
-	c := ui.Current()
 	a.md.ShareSelection = true
 	a.userMD.ShareSelection = true
 	fontSize := design.TextSize(design.TextBase)
@@ -18,8 +17,7 @@ func (a *App) prepareTranscriptMarkdown() {
 		CodeFont: codeFont, CodeSize: float32(a.state.Settings.Appearance.CodeFontSize) / fontSize,
 		InlineCodeSize: 1,
 		Link:           a.palette.Accent, LinkWeight: 500, BlockSpacing: 12 / fontSize, CodeBlockRadius: 10,
-		FixedLineHeight:     fontSize * 1.75,
-		CodeFixedLineHeight: float32(a.state.Settings.Appearance.CodeFontSize) * 1.5,
+		LineHeight: 1.75, CodeLineHeight: 1.5,
 	}
 	for i, size := range []float32{design.TextXL, design.TextLarge, design.TextBase, design.TextBase, design.TextBase, design.TextBase} {
 		size = design.TextSize(size)
@@ -30,14 +28,12 @@ func (a *App) prepareTranscriptMarkdown() {
 			weight = 400
 		}
 		a.md.Theme.Headings[i] = markdown.HeadingStyle{
-			Size: size / fontSize, Weight: weight, Top: 24 / fontSize, Bottom: 16 / fontSize,
-			FixedLineHeight: size * 1.5,
+			Size: size / fontSize, Weight: style.Weight(weight), Top: 24 / fontSize, Bottom: 16 / fontSize,
 		}
 	}
-	code := editor.DefaultTheme(c.Theme())
-	code.Background = a.palette.Card
+	code := markdown.DefaultCodeColors()
 	code.Text = a.palette.Text
-	for kind, role := range map[editor.TokenKind]string{editor.TokenKeyword: "keyword", editor.TokenString: "string", editor.TokenComment: "comment", editor.TokenNumber: "number", editor.TokenFunction: "function", editor.TokenType: "type"} {
+	for kind, role := range map[syntax.TokenKind]string{syntax.TokenKeyword: "keyword", syntax.TokenString: "string", syntax.TokenComment: "comment", syntax.TokenNumber: "number", syntax.TokenFunction: "function", syntax.TokenType: "type"} {
 		if color, ok := a.palette.Syntax[role]; ok {
 			code.Tokens[kind].Color = color
 		}

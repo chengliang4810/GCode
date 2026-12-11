@@ -30,6 +30,7 @@ import (
 // TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 // TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 type App struct {
+	transcriptStreamUpdates                            *ui.Signal[uint64]
 	usageRevision                                      *ui.Signal[uint64]
 	captionState                                       *ui.Signal[captionWindowState]
 	themeLibraryEntries                                *ui.Signal[[]contracts.ThemeLibraryEntry]
@@ -634,6 +635,9 @@ func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 		loginUpdates := a.integrationUI.loginRevision
 		loginChanged := loginUpdates != nil && !reflect.DeepEqual(a.state.Integrations.Login, s.Integrations.Login)
 		a.state = s
+		if revision := a.transcriptStreamUpdates; revision != nil {
+			revision.Set(revision.Peek() + 1)
+		}
 		if loginChanged {
 			loginUpdates.Set(loginUpdates.Peek() + 1)
 		}
@@ -841,6 +845,9 @@ func (a *App) applyEvent(event contracts.Event) {
 		s.Messages[event.SessionID] = messages
 		s.Revision = event.Revision
 		a.state = s
+		if revision := a.transcriptStreamUpdates; revision != nil {
+			revision.Set(revision.Peek() + 1)
+		}
 		a.sessionInfoProjection = sessionInfoProjection{}
 		if event.Kind != "message.delta" {
 			a.refreshVisibleAppUsage()
