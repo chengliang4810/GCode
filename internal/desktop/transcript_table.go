@@ -3,6 +3,7 @@ package desktop
 import (
 	"bytes"
 	"fmt"
+	"image"
 	"image/png"
 	"math"
 	"os"
@@ -542,14 +543,14 @@ func (a *App) transcriptTablePreview(table transcriptTableData, state *transcrip
 
 }
 
-func (a *App) exportTranscriptTable(table transcriptTableData, image *transcriptTableImage) {
+func (a *App) exportTranscriptTable(table transcriptTableData, exportImage *transcriptTableImage) {
 	window, choose := a.win, a.chooseTableExportPath
 	extension, format := "csv", "CSV"
-	if image != nil {
+	if exportImage != nil {
 		extension, format = "png", "PNG"
 	}
 	title := a.t("Download table as CSV")
-	if image != nil {
+	if exportImage != nil {
 		title = a.t("Download table as PNG")
 	}
 	tooLarge := a.t("This table is too large to export as a PNG")
@@ -564,14 +565,25 @@ func (a *App) exportTranscriptTable(table transcriptTableData, image *transcript
 		}
 		if err == nil && path != "" {
 			var content []byte
-			if image == nil {
+			if exportImage == nil {
 				content = []byte(table.csvText())
-			} else if rendered := image.render(table); rendered != nil {
-				var encoded bytes.Buffer
-				err = png.Encode(&encoded, rendered)
-				content = encoded.Bytes()
 			} else {
-				err = fmt.Errorf("%s", tooLarge)
+				var rendered *image.RGBA
+				render := func() { rendered = exportImage.render(table) }
+				if window != nil {
+					// A detached render uses MyGo's UI graph. Run it on the
+					// main thread outside the originating input event.
+					mygo.RunOnMain(render)
+				} else {
+					render()
+				}
+				if rendered == nil {
+					err = fmt.Errorf("%s", tooLarge)
+				} else {
+					var encoded bytes.Buffer
+					err = png.Encode(&encoded, rendered)
+					content = encoded.Bytes()
+				}
 			}
 			if err == nil {
 				err = os.WriteFile(path, content, 0600)

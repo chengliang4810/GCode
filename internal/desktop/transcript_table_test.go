@@ -122,6 +122,41 @@ func TestTranscriptTableCopyAndCSVKeepCellContents(t *testing.T) {
 	}
 }
 
+func TestTranscriptTablePNGPreservesDisplayGeometry(t *testing.T) {
+	app := testApp(t, "default")
+	var export transcriptTableImage
+	tt := ui.NewTester(func() {
+		ui.Current().SetTheme(app.palette.UI())
+		app.prepareTranscriptMarkdown()
+		markdown.View(transcriptTableFixture, &app.md)
+	}, 852, 500)
+	defer tt.Close()
+	tt.Frame()
+	frame, ok := tt.Find("Table frame")
+	if !ok {
+		t.Fatal("missing table frame")
+	}
+	left, ok := tt.Find("支柱")
+	if !ok {
+		t.Fatal("missing first cell")
+	}
+	right, ok := tt.Find("当前状态")
+	if !ok {
+		t.Fatal("missing second cell")
+	}
+	export = transcriptTableImage{
+		widths: []float32{left.W, right.W}, palette: app.palette, theme: *app.md.Theme, extensions: app.md.Extensions,
+	}
+	image := export.render(parsedTranscriptTable(t, transcriptTableFixture))
+	if image == nil {
+		t.Fatal("table did not render as an image")
+	}
+	got := image.Bounds().Size()
+	if math.Abs(float64(got.X)-float64(frame.W)) > 2 || math.Abs(float64(got.Y)-float64(frame.H)) > 2 {
+		t.Fatalf("PNG bounds %v do not match table bounds %+v", got, frame)
+	}
+}
+
 func TestTranscriptTableNativeActionsAndPreview(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(map[bool]string{false: "light", true: "dark"}[dark], func(t *testing.T) {
