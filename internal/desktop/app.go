@@ -41,6 +41,7 @@ type App struct {
 	optimizerPrefs                                     optimizerPreferences
 	automationUI                                       automationPageState
 	sessionInfoProjection                              sessionInfoProjection
+	sessionInfoChanged                                 *ui.Signal[uint64]
 	conversationMetricsRead                            conversationMetricsRead
 	math                                               mathViewState
 	notifications                                      *desktopNotifications

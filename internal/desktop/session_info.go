@@ -49,12 +49,28 @@ func (a *App) toggleInfo() {
 	_, visible := a.infoVisibility()
 	a.expanded["session-info-user"] = true
 	a.expanded["session-info"] = !visible
-}
-func (a *App) sessionInfo() {
-	_, visible := a.infoVisibility()
-	if !visible {
-		return
+	if changed := a.sessionInfoChanged; changed != nil {
+		changed.Set(changed.Peek() + 1)
 	}
+}
+
+func (a *App) sessionInfoVisible() bool {
+	if a.sessionInfoChanged == nil {
+		a.sessionInfoChanged = ui.NewSignal(uint64(0))
+	}
+	a.sessionInfoChanged.Get()
+	if a.routeSignal().Get() != "chat" || a.workspaceExpansion().Get() {
+		return false
+	}
+	_, visible := a.infoVisibility()
+	return visible
+}
+
+func (a *App) sessionInfo() {
+	ui.Show(a.sessionInfoVisible, a.sessionInfoCard)
+}
+
+func (a *App) sessionInfoCard() {
 	left := a.chatWidth - sessionCardWidth - 12
 	if a.fit.Sidebar {
 		left += a.visibleSidebarWidth

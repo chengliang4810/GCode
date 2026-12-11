@@ -124,6 +124,27 @@ func TestTitlebarPaneButtonsReportVisibleState(t *testing.T) {
 	check("Session information", !infoVisible)
 }
 
+func TestTitlebarSessionInfoToggleUpdatesCardAndPressedState(t *testing.T) {
+	a := testApp(t, "default")
+	a.selectSession(a.state.Sessions[0].ID)
+	a.expanded["session-info-user"] = true
+	a.expanded["session-info"] = false
+	tt := ui.NewTester(a.View, 1320, 880)
+	const label = "Session information"
+	for _, visible := range []bool{false, true, false} {
+		button, found := tt.AccessByRole(ui.RoleToggleButton, label)
+		if !found || button.Checked != visible || tt.HasText("Branch changes") != visible {
+			t.Fatalf("session card and toggle should both report visible=%t: %+v", visible, button)
+		}
+		if !visible && a.expanded["session-info"] {
+			t.Fatal("session card visibility disagrees with the requested state")
+		}
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestTitlebarSlotsKeepVisibleControlsReachable(t *testing.T) {
 	for _, width := range []int{900, 1320, 1600} {
 		for _, sidebar := range []bool{false, true} {

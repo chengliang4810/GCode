@@ -177,9 +177,8 @@ func (a *App) titlebarRow(overlay bool) {
 				}
 			})
 			if session.ID != "" {
-				_, infoVisible := a.infoVisibility()
 				iconButton("info-circle", tr("Session information")).Key("titlebar-session-info").Role(ui.RoleToggleButton).
-					Checked(infoVisible).Style(s.NoShrink(true)).OnClick(a.toggleInfo)
+					Checked(a.sessionInfoVisible).Style(s.NoShrink(true)).OnClick(a.toggleInfo)
 			}
 		})
 		if a.route == "chat" && !onCanvas {
