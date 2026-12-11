@@ -49,7 +49,6 @@ func (a *App) workflowRunDirectoryView(sessionID string) {
 
 // workflowDirectoryGroup draws one group of rows under its heading.
 func (a *App) workflowDirectoryGroup(sessionID, heading string, rows []workflow.RunDirectoryRow) {
-	c := ui.Current()
 	if len(rows) == 0 {
 		return
 	}
@@ -58,7 +57,7 @@ func (a *App) workflowDirectoryGroup(sessionID, heading string, rows []workflow.
 		for _, row := range rows {
 			row := row
 			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			designsystem.RowButton(c.Key("workflow-runs-row:" + row.RunID)).FillWidth().
+			designsystem.RowButton().Key("workflow-runs-row:" + row.RunID).Style(s.Width(s.Fill)).
 				Label(tr("Open run details")).Children(func() {
 				ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
 					// 没有名字的运行用状态词作标题：运行编号不是名字。

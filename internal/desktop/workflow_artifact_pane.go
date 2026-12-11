@@ -125,7 +125,7 @@ func (a *App) workflowArtifactBody(artifact contracts.WorkflowArtifact) {
 			return
 		}
 		options := markdown.Options{Theme: a.md.Theme, Extensions: a.md.Extensions, CodeBlock: design.MarkdownCodeBlock}
-		markdown.View(artifact.Content, &options).FillWidth().Selectable()
+		markdown.View(artifact.Content, &options).Style(s.Width(s.Fill)).Selectable()
 	case workflow.IsTextContentType(mediaType):
 		ui.Text(artifact.Content).Style(s.Width(s.Fill), s.FontSize(design.TextSize(design.TextSmall))).Selectable()
 

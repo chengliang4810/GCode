@@ -65,7 +65,7 @@ func (a *App) workflowCompletionPreview(runID string, view workflow.CompletionVi
 		switch {
 		case mediaType == workflow.ContentTypeMarkdown && strings.TrimSpace(view.Primary.Content) != "":
 			options := markdown.Options{Theme: a.md.Theme, Extensions: a.md.Extensions, CodeBlock: design.MarkdownCodeBlock}
-			markdown.View(view.Primary.Content, &options).FillWidth().MaxHeight(240).Clip()
+			markdown.View(view.Primary.Content, &options).Style(s.Width(s.Fill), s.MaxHeight(240), s.Overflow(s.Clip))
 		case workflow.IsTextContentType(mediaType) && view.Primary.Content != "":
 			// TODO(mygo 1.0): .Font(a.state.Settings.Appearance.CodeFont) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Font(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			// TODO(mygo 1.0): .Background(a.palette.CodeWash) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
