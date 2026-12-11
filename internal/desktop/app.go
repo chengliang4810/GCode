@@ -78,7 +78,6 @@ type App struct {
 	footerUsage         composerUsageState
 	appUsage            appUsageState
 	menuBar             menuBarState
-	trajectoryViews     map[string]*trajectoryViewState
 	workflowUI          workflowUIState
 	teamUI              teamUIState
 	teamTemplatesUI     teamTemplateSettingsState
@@ -331,7 +330,6 @@ func NewWithOptions(service contracts.Service, options Options) (*App, error) {
 	a.workspace.OnSessionVisible = func(string) { a.refreshSessionSubscription() }
 	a.workspace.OnSessionHidden = func(string) { a.refreshSessionSubscription() }
 	a.workspace.RenderSession = a.sideTranscript
-	a.workspace.RenderTrajectory = a.modelTrajectoryView
 	a.workspace.RenderGoal = a.goalEditorView
 	a.workspace.RenderWorkflow = a.workflowRunView
 	a.workspace.RenderWorkflowArtifact = a.workflowArtifactView
@@ -397,7 +395,6 @@ func (a *App) AttachDeviceView(win *mygo.Window) {
 	a.workspace.OnSessionVisible = func(string) { a.refreshSessionSubscription() }
 	a.workspace.OnSessionHidden = func(string) { a.refreshSessionSubscription() }
 	a.workspace.RenderSession = a.sideTranscript
-	a.workspace.RenderTrajectory = a.modelTrajectoryView
 	a.workspace.RenderGoal = a.goalEditorView
 	a.workspace.RenderWorkflow = a.workflowRunView
 	a.workspace.RenderWorkflowArtifact = a.workflowArtifactView
@@ -618,7 +615,6 @@ func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 		a.prefetchMedia(mediaRefs)
 		a.workspace.Update(s)
 		a.bottom.Update(s)
-		a.syncCallTrajectorySetting()
 		if a.sessionID == "" && a.projectID != "" {
 			if _, found := a.footerGitProject(); !found {
 				a.clearComposerProject()
@@ -723,9 +719,6 @@ func (a *App) applyEvent(event contracts.Event) {
 	if event.Kind == "model.request.recorded" || event.Kind == "run.finished" {
 		if a.menuBar.Tray != nil {
 			a.refreshMenuBarUsage()
-		}
-		if state := a.trajectoryViews[event.SessionID]; state != nil {
-			a.refreshModelTrajectory(event.SessionID)
 		}
 	}
 	// applyEventState owns every authoritative frame. Only a frame it did not
@@ -973,9 +966,6 @@ func (a *App) saveSettingsWithID(requestID string) {
 	a.refreshBackground()
 }
 func (a *App) OpenRoute(route string) {
-	if strings.HasPrefix(route, "trajectory/") && !a.state.Settings.General.CallTrajectoryEnabled {
-		return
-	}
 	if a.route == "settings" && route != "settings" && !strings.HasPrefix(route, "settings/") {
 		a.teamTemplatesUI.loadedKey = ""
 		a.fileSubagentsUI.loaded = false
@@ -1025,13 +1015,6 @@ func (a *App) OpenRoute(route string) {
 		if !a.terminal {
 			a.toggleTerminal()
 		}
-		return
-	}
-	if strings.HasPrefix(route, "trajectory/") {
-		sessionID := strings.TrimPrefix(route, "trajectory/")
-		a.route = "chat"
-		a.selectSession(sessionID)
-		a.openModelTrajectory(sessionID)
 		return
 	}
 	if strings.HasPrefix(route, "settings/") {

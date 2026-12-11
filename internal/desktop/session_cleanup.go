@@ -30,7 +30,6 @@ func (a *App) pruneSessionUIState() {
 	pruneSessionMap(a.sideComposers, exists)
 	pruneSessionMap(a.goalEditors, exists)
 	pruneSessionMap(a.goalActions, exists)
-	pruneSessionMap(a.trajectoryViews, exists)
 	pruneSessionMap(a.sessionDetailsLoading, exists)
 	pruneSessionMap(a.sideTranscripts, exists)
 	pruneSessionMap(a.streamText, exists)

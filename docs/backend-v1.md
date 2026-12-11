@@ -347,7 +347,6 @@ go run ./cmd/gcode --local
 | `POST /v1/linked-files/read` | 宿主按链接目标读取文件（拒绝凭据文件） |
 | `GET /v1/model-metadata` | 宿主本地模型目录元数据 |
 | `POST /v1/provider-logo` | 由宿主抓取并返回供应商标识 |
-| `GET /v1/model-trajectory` | 宿主保存的调用轨迹 |
 | `GET /v1/application-usage` | 宿主本机应用用量统计 |
 
 目录浏览及 Home/磁盘卷查询使用同一宿主级保护：默认等待最多 5 秒，最多 4 个

@@ -100,20 +100,6 @@ func (a *App) releaseUnrequestedSessionProjections(scope []string) {
 			a.sessionDetailsLoaded(id)
 		}
 	}
-	for id, view := range a.trajectoryViews {
-		if requested[id] || view == nil {
-			continue
-		}
-		// Keep search and fold state, but drop the potentially large diagnostic
-		// projection when its session is no longer visible.
-		view.data = contracts.ModelTrajectory{}
-		view.copies = nil
-		view.searchText = nil
-		view.toolText = nil
-		view.loaded = false
-		view.loading = false
-		view.error = ""
-	}
 	if cachedSession := a.transcriptCache.session; cachedSession != "" && cachedSession != a.sessionID {
 		a.transcriptCache = transcriptCache{}
 	}

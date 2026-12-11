@@ -52,12 +52,11 @@ func TestSidebarSessionMenuOrderAndCopy(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				a.state.Settings.General.CallTrajectoryEnabled = true
 				open()
 				menu := tt.Menu()
 				want := []string{
 					a.t("Rename"), a.t("Unpin"), a.t("Move to group"),
-					"-", a.t("Branch chat"), a.t("Copy"), a.t("Call trajectory"),
+					"-", a.t("Branch chat"), a.t("Copy"),
 					"-", a.t("Archive"), "-", a.t("Delete"),
 				}
 				if !slices.Equal(menu, want) {

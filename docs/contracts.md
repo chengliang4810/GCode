@@ -233,7 +233,7 @@ Recoverable transport, HTTP, stream and invalid tool-call failures share one mod
 10 additional retries (11 physical attempts) per logical model request. Incomplete
 display blocks are replaced before retrying; incomplete tool calls are never
 committed or executed. Completed tool effects and results remain in the context.
-Each physical attempt retains its own usage and trajectory entry. Invalid calls
+Each physical attempt retains its own usage. Invalid calls
 retain field-specific, credential-redacted diagnostics outside the executable
 response batch. Cancellation and persistence failures end recovery immediately.
 Session.ModelRetry is a cloned runtime projection

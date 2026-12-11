@@ -37,7 +37,6 @@ func TestSettingsControlsSwitchGeometryAcrossPages(t *testing.T) {
 			for _, page := range []struct{ section, label string }{
 				{"General", "Toggle Compact mode"},
 				{"General", "Toggle Hierarchical context compression"},
-				{"General", "Toggle Call trajectory"},
 				{"Model settings", "Enable provider Shared provider"},
 				{"MCP servers", "Enable Shared MCP"},
 				{"Subagents", "Enable " + app.state.Settings.Subagents[0].ID},

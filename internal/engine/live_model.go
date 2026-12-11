@@ -188,20 +188,6 @@ func (m sessionModel) streamTarget(ctx context.Context, request model.Request, e
 		return model.Result{}, err
 	}
 	gateway.SingleAttempt = m.run.route != nil || m.source == string(contracts.PredictNextPrompt)
-	source := "main"
-	if m.run.subagent != nil {
-		source = "subagent"
-	} else if m.run.compacting {
-		source = "compact"
-	} else if request.ContextChange == goalVerificationContext {
-		source = goalVerificationContext
-	}
-	if m.source != "" {
-		source = m.source
-	}
-	if session.ID != "" && e.state.Settings.General.CallTrajectoryEnabled {
-		gateway.Observe = e.trajectoryRecorder(session, m.run.id, source)
-	}
 	if m.trackReply && emit != nil {
 		messages := e.state.Messages[session.ID]
 		if index := m.run.messageIndex; index < len(messages) && messages[index].ID == m.run.messageID && messages[index].ModelID != session.ModelID {

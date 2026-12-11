@@ -519,7 +519,7 @@ POST /v1/scope {"sessions":["s_7","s_9"]}
 | 作用域 | 含义 | 路由 |
 | --- | --- | --- |
 | 无（限流） | 配对前可达 | `/v1/handshake`、`/v1/pair` |
-| `read` | 读取与订阅 | `/v1/snapshot`、`/v1/events`、`/v1/scope`、`/v1/state/{domain}`、`/v1/sessions/{id}/messages`、`/v1/tool-output`、`/v1/resources`、`/v1/model-metadata`、`/v1/model-trajectory`、`/v1/git-history`、`/v1/instructions`(GET)、`/v1/workflow-journal`、`/v1/application-usage`、`/v1/terminals/{id}/stream`、`/v1/notifications`、`/v1/health`、`/v1/devices`、`/v1/project-files`、`/v1/project-files/preview`、`/v1/session-directory`、`/v1/session-directory/preview` |
+| `read` | 读取与订阅 | `/v1/snapshot`、`/v1/events`、`/v1/scope`、`/v1/state/{domain}`、`/v1/sessions/{id}/messages`、`/v1/tool-output`、`/v1/resources`、`/v1/model-metadata`、`/v1/git-history`、`/v1/instructions`(GET)、`/v1/workflow-journal`、`/v1/application-usage`、`/v1/terminals/{id}/stream`、`/v1/notifications`、`/v1/health`、`/v1/devices`、`/v1/project-files`、`/v1/project-files/preview`、`/v1/session-directory`、`/v1/session-directory/preview` |
 | `control` | 驱动会话 | `/v1/commands`（会话/消息/队列/问题/文件保存/终端输入）、`/v1/attachments`、`/v1/directories`、`/v1/directory-locations`、`/v1/directory-create`、`/v1/search`、`/v1/linked-files/read`、`/v1/session-files`、`/v1/notifications/read` |
 | `admin` | 改宿主配置 | `/v1/commands`（`settings.update`、`provider.*`、`storage.change`、`plugin.*`、`automation.*`；`background.install` 保持拒绝）、`/v1/provider-key/reveal`、`/v1/provider-logo`、`/v1/instructions`(PUT)、`DELETE /v1/devices/{id}` |
 
@@ -934,8 +934,6 @@ D-2=桌面可监听（开关默认关闭）、D-3=取消静态共享 token、D-4
 | `/v1/git-history` | POST | read | 现状 |
 | `/v1/prompt-assistance` | POST | control | `predict` 指定会话和已完成的轮次。`optimize` 提交草稿、可选指引和点击时的对话摘录。响应为 NDJSON，`?stream=1` 返回 delta/reset，最终返回 result 或 error。断开连接会取消本次辅助请求。 |
 | `/v1/model-metadata` | GET | read | 现状 |
-| `/v1/model-trajectory` | GET | read | 现状 |
-| `/v1/model-trajectory/summary` | GET | read | 按 `sessionId` 读取单个会话的调用摘要。沿用宿主调用轨迹开关，响应只含元数据和用量 |
 | `/v1/application-usage` | GET | read | 现状 |
 | `/v1/workflow-journal` | GET | read | 现状 |
 | `/v1/provider-configurations` | GET | read | 读取供应商及模型配置、测试结果和当前设备管理权限。只给出密钥是否已保存 |

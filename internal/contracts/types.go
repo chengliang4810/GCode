@@ -535,12 +535,11 @@ type WebSearchSettings struct {
 }
 
 type GeneralSettings struct {
-	PromptPrediction      bool           `json:"promptPrediction"`
-	PredictionModel       ModelSelection `json:"predictionModel"`
-	WorktreeBranchPrefix  string         `json:"worktreeBranchPrefix,omitempty"`
-	AutoArchiveAfter      string         `json:"autoArchiveAfter,omitempty"`
-	CallTrajectoryEnabled bool           `json:"callTrajectoryEnabled"`
-	RecordModelWire       bool           `json:"recordModelWire"`
+	PromptPrediction     bool           `json:"promptPrediction"`
+	PredictionModel      ModelSelection `json:"predictionModel"`
+	WorktreeBranchPrefix string         `json:"worktreeBranchPrefix,omitempty"`
+	AutoArchiveAfter     string         `json:"autoArchiveAfter,omitempty"`
+	RecordModelWire      bool           `json:"recordModelWire"`
 	// HierarchicalContext enables session-local, recoverable context folding.
 	HierarchicalContext bool              `json:"hierarchicalContext"`
 	WebSearch           WebSearchSettings `json:"webSearch"`

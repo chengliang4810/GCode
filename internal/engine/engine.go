@@ -105,8 +105,6 @@ type Engine struct {
 	localDesktop       bool
 	performance        enginePerformance
 	privacyModelJobs   map[string]bool
-	trajectoryMu       sync.Mutex
-	trajectoryIssues   map[string]error
 	toolGuard          ToolGuard
 	instructionsMu     sync.Mutex
 	mu                 stateMutex
@@ -131,8 +129,6 @@ type Engine struct {
 	context            map[string][]model.Message
 	contextMemories    map[string]agent.ContextMemory
 	prompts            map[string]model.Prompt
-	cacheBaselines     map[string]cacheBaseline // guarded by trajectoryMu
-	cacheBaselineOrder []string                 // most recent last; at most 32
 	runs               map[string]*activeRun
 	taskModels         map[string]taskModel
 	naming             map[string]*namingRun

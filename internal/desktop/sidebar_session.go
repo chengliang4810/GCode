@@ -113,9 +113,6 @@ func (a *App) sessionRow(c *ui.Context, session contracts.Session) {
 				services.WriteClipboard(session.Branch)
 			}
 		}).Icon(sidebarSessionMenuIcons["copy"])
-		if a.state.Settings.General.CallTrajectoryEnabled && menu.Item(tr(c, "Call trajectory")).Icon(sidebarSessionMenuIcons["list"]).Chosen() {
-			a.openModelTrajectory(session.ID)
-		}
 		menu.Separator()
 		if menu.Item(tr(c, "Archive")).Icon(sidebarSessionMenuIcons["archive-minimalistic"]).Chosen() {
 			a.archiveSidebarSession(session.ID)

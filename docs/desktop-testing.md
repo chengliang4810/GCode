@@ -194,7 +194,6 @@ macOS 设置标题栏侧栏动效修复的原生记录位于
 | `TestDesktopLocalCustomSubagentSettings` | 原生窗口 + `--local` 真实核心；创建自定义子智能体、取消草稿、禁用、重启读回、确认删除；不请求模型 |
 | `TestDesktopLocalPluginManagement` | 原生窗口 + `--local` 真实核心；私有临时 Git 市场、市场源添加/刷新、用户级安装、独立市场菜单、来源 tab 与管理弹窗、配置取消/保存/清除、真实 Git 更新、禁用、独立进程重启及卸载；不访问公开市场或模型 |
 | `TestDesktopLocalSidebarFooter` | 原生窗口 + `--local` 真实核心；中英文/深浅主题、默认与拖宽至 400 DIP 的侧栏下验证底栏顺序、固定 8 DIP 间距及靠右排列；常驻检查更新、移除 Git/PR、手机弹窗开关、会话页返回设置、用量设置页导航/筛选；确认通用页已移除更新入口，关于页提供 GitHub/Star 按钮并能打开原生更新窗口；不访问供应商或更新源 |
-| `TestDesktopLocalCallTrajectory` | 原生窗口 + `--local` 真实核心、本地 HTTP 模型与真实 Read 工具；重启读取请求/响应/工具结果/HTTP 错误，验证右侧 Tab、搜索与刷新。系统右键菜单由 `ui.Tester` 验证，原生通过生产路由打开；见 `call-trajectory.md` |
 | `TestDesktopLocalApplicationUsage` | 原生窗口 + `--local` 真实核心；本地 HTTP 模型夹具实际请求两个模型、切换模型、分叉并重启，悬停对话与回复用量/用时入口打开面板，验证累计用量、缓存命中率、持久化计时、历史供应商/模型及窄窗几何，省略缓存字段的请求不稀释命中率，面板不显示计数覆盖；同时覆盖用量页去重、模型各占 50%、7/30 天、热力图与刷新；英文浅色和中文深色窄窗，不访问真实供应商，统计口径见 `conversation-metrics.md` |
 | `TestDesktopLocalConversationMetricsPanels` | 原生窗口 + `--local` 真实核心；七次本地 HTTP 模型请求、六次真实 Read，重开后检查完整用量与用时面板、34.0% 缓存命中、实测总用时与面板内实测生成用时和“复制 → 用量 → 用时 → 日期”顺序、首字计时、面板边界与 Escape；真实指针悬停打开、移入保持、切换与移出关闭；确认计数覆盖行及速度口径说明已移除；中文深浅主题，不请求真实供应商 |
 | `TestDesktopLocalConversationMetricsVisibility` | 原生窗口 + `--local` 真实核心；失败无用量时隐藏统计，首次有效数据出现后按已上报数值显示、不加 `≥` 或说明文字；上下文圆环在核心首次报告用量或容量后才出现，此前已发送消息与等待回复的帧都保持隐藏，出现后固定 28 DIP 圆环宽度，实际指针悬停打开完整容量/计数/百分比面板，移入保持且 Escape 关闭；深浅主题，本地 HTTP 夹具 |

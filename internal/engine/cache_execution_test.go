@@ -40,7 +40,6 @@ func TestCacheStableToolOutputAndManualSummaryAcrossProtocols(t *testing.T) {
 				}
 				goalResponse(w, protocol, "Done.", nil, true)
 			}))
-			setCallTrajectoryEnabled(t, core, true)
 			if err := os.WriteFile(filepath.Join(workspace, "large.txt"), []byte(strings.Repeat("important source data retained in full\n", 1800)), 0600); err != nil {
 				t.Fatal(err)
 			}
@@ -88,15 +87,6 @@ func TestCacheStableToolOutputAndManualSummaryAcrossProtocols(t *testing.T) {
 			for _, field := range []string{"model", "system", "instructions", "reasoning", "reasoning_effort", "thinking", "output_config"} {
 				if !reflect.DeepEqual(before[field], summary[field]) {
 					t.Fatalf("summary changed cache-critical %s", field)
-				}
-			}
-			trajectory, err := core.ReadModelTrajectory(t.Context(), session.ID)
-			if err != nil || len(trajectory.Records) != 4 {
-				t.Fatalf("wire diagnostics missing: %v records=%d", err, len(trajectory.Records))
-			}
-			for _, record := range trajectory.Records {
-				if record.Request.Bytes == 0 || record.Request.SHA256 == "" || record.Transport.ResponseHeadersMS == nil {
-					t.Fatal("actual request lacked fingerprint or transport timing")
 				}
 			}
 		})

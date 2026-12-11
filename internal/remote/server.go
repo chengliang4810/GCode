@@ -75,7 +75,6 @@ func (s Server) Handler() (http.Handler, error) {
 	s.providerLogoHandlers(mux)
 	s.modelMetadataHandlers(mux)
 	mux.HandleFunc("POST "+assistancePath, s.promptAssistance)
-	s.trajectoryHandlers(mux)
 	s.applicationUsageHandlers(mux)
 	s.workflowJournalHandlers(mux)
 	s.instructionHandlers(mux)

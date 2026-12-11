@@ -126,7 +126,6 @@ func TestNamingUsesUserInputBeforeMainReplyWithReasoning(t *testing.T) {
 	state, _ := core.Snapshot(t.Context())
 	settings := state.Settings
 	settings.General.ThreadNamingModel = "checks/selected/model"
-	settings.General.CallTrajectoryEnabled = true
 	if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
 		t.Fatal(err)
 	}
@@ -155,19 +154,6 @@ func TestNamingUsesUserInputBeforeMainReplyWithReasoning(t *testing.T) {
 	if named.Sessions[0].LastOutcome != "" {
 		t.Fatal("naming waited for the main conversation to finish")
 	}
-	trajectory, err := core.ReadModelTrajectory(t.Context(), sessionID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, record := range trajectory.Records {
-		if record.Source == "naming" && record.Response != nil {
-			if record.Error != "" || record.Response.Usage.Output != 512 {
-				t.Fatalf("reasoning naming request failed: %+v", record)
-			}
-			return
-		}
-	}
-	t.Fatal("completed naming request was not recorded")
 }
 
 func TestNamingManualRenameCancelsEvenWhenTitleUnchanged(t *testing.T) {

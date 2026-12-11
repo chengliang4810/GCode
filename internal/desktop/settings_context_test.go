@@ -42,20 +42,6 @@ func TestHierarchicalContextSettingsSwitch(t *testing.T) {
 				if err != nil || snapshot.Settings.General.HierarchicalContext {
 					t.Fatal("disable not persisted", err)
 				}
-				trajectoryLabel := "Toggle Call trajectory"
-				if snapshot.Settings.General.CallTrajectoryEnabled {
-					t.Fatal("call trajectory is enabled by default")
-				}
-				for _, want := range []bool{true, false} {
-					if err := tt.Click(trajectoryLabel); err != nil {
-						t.Fatal(err)
-					}
-					tt.Frame()
-					snapshot, err = backend.Snapshot(t.Context())
-					if err != nil || snapshot.Settings.General.CallTrajectoryEnabled != want || snapshot.Settings.General.RecordModelWire {
-						t.Fatalf("trajectory switch did not save %t independently of wire capture: %v", want, err)
-					}
-				}
 				wireLabel := "Toggle Record raw model requests and responses"
 				for _, want := range []bool{true, false} {
 					if err := tt.Click(wireLabel); err != nil {

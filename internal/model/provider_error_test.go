@@ -69,12 +69,6 @@ func TestProviderHTTPErrorPreservesOriginalBody(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				var completed Invocation
-				gateway.Observe = func(call Invocation) {
-					if call.CompletedAt != nil {
-						completed = call
-					}
-				}
 				_, err = gateway.Stream(t.Context(), Request{}, nil)
 				var providerErr *ProviderError
 				if !errors.As(err, &providerErr) || providerErr.HTTPStatus != 401 {
@@ -84,8 +78,8 @@ func TestProviderHTTPErrorPreservesOriginalBody(t *testing.T) {
 				if body != "" {
 					want += "\n" + strings.ReplaceAll(body, "secret-key", "[redacted]")
 				}
-				if err.Error() != want || completed.Error != want {
-					t.Fatalf("original body lost: error=%v trajectory=%q want=%q", err, completed.Error, want)
+				if err.Error() != want {
+					t.Fatalf("original body lost: error=%v want=%q", err, want)
 				}
 				_, err = newTestClient().ListModels(t.Context(), provider)
 				if !errors.As(err, &providerErr) || strings.Contains(err.Error(), "secret-key") ||
@@ -187,7 +181,7 @@ func TestProviderConnectionErrorsPreserveRedactedCause(t *testing.T) {
 	}
 }
 
-func TestProviderRetryRecordsEachOriginalError(t *testing.T) {
+func TestProviderRetryPreservesFinalOriginalError(t *testing.T) {
 	attempt := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		attempt++
@@ -200,19 +194,8 @@ func TestProviderRetryRecordsEachOriginalError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var calls []Invocation
-	gateway.Observe = func(call Invocation) {
-		if call.CompletedAt != nil {
-			calls = append(calls, call)
-		}
-	}
 	_, err = gateway.Stream(context.Background(), Request{}, nil)
-	if len(calls) != DefaultMaxRetries+1 || err == nil || !strings.Contains(err.Error(), `"attempt":11`) {
-		t.Fatalf("retry details lost: calls=%d error=%v", len(calls), err)
-	}
-	for i, call := range calls {
-		if !strings.Contains(call.Error, fmt.Sprintf(`"attempt":%d`, i+1)) {
-			t.Fatalf("attempt %d has wrong original body: %s", i+1, call.Error)
-		}
+	if attempt != DefaultMaxRetries+1 || err == nil || !strings.Contains(err.Error(), `"attempt":11`) {
+		t.Fatalf("retry details lost: calls=%d error=%v", attempt, err)
 	}
 }

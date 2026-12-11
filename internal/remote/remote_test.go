@@ -43,7 +43,6 @@ func TestDisconnectDoesNotCancelHostTaskAndReconnectRestoresState(t *testing.T) 
 	}
 	settings := snapshot.Settings
 	settings.General.ThreadNamingModel = "first-message"
-	settings.General.CallTrajectoryEnabled = true
 	if err := core.Execute(context.Background(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
 		t.Fatal(err)
 	}
@@ -93,11 +92,6 @@ func TestDisconnectDoesNotCancelHostTaskAndReconnectRestoresState(t *testing.T) 
 	case <-time.After(5 * time.Second):
 		t.Fatal("host task did not start")
 	}
-	running, _ := core.Snapshot(context.Background())
-	pending, err := client.ReadModelTrajectory(context.Background(), running.Sessions[0].ID)
-	if err != nil || len(pending.Records) != 1 || pending.Records[0].CompletedAt != nil || pending.Records[0].Error != "" {
-		t.Fatalf("live remote call was unavailable or incorrectly marked abandoned: %v", err)
-	}
 	cancel()
 	_ = client.Close()
 	close(release)
@@ -124,25 +118,6 @@ func TestDisconnectDoesNotCancelHostTaskAndReconnectRestoresState(t *testing.T) 
 	}
 	if len(state.Sessions) != 1 || state.Runs[0].Status != "completed" {
 		t.Fatal("reconnect lost host result")
-	}
-	trajectory, err := reconnected.ReadModelTrajectory(context.Background(), state.Sessions[0].ID)
-	if err != nil || len(trajectory.Records) != 1 || trajectory.Records[0].Response.Message.Text != "host task completed" {
-		t.Fatalf("remote trajectory did not read the host-owned model call: %v", err)
-	}
-	if _, err := reconnected.ReadModelTrajectory(context.Background(), "../foreign"); err == nil {
-		t.Fatal("remote trajectory accepted an invalid conversation")
-	}
-	summary, err := reconnected.ReadModelTrajectorySummary(t.Context(), state.Sessions[0].ID)
-	if err != nil || len(summary.Calls) != 1 || summary.Calls[0].Status != contracts.ModelCallCompleted {
-		t.Fatalf("completed summary not available from the host: %+v, %v", summary, err)
-	}
-	settings.General.CallTrajectoryEnabled = false
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
-		t.Fatal(err)
-	}
-	summary, err = reconnected.ReadModelTrajectorySummary(t.Context(), state.Sessions[0].ID)
-	if err != nil || len(summary.Calls) != 0 {
-		t.Fatalf("disabled trajectory returned a call summary: %+v, %v", summary, err)
 	}
 	target := t.TempDir()
 	if err := reconnected.Execute(context.Background(), contracts.Command{Kind: "storage.change", Path: target}); err != nil {

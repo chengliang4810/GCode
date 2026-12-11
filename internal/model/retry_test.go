@@ -113,12 +113,6 @@ func TestRetryMixedFailuresShareOneRequestAndBudget(t *testing.T) {
 	}))
 	var states []RetryStatus
 	var attempts []Result
-	var traces []Invocation
-	gateway.Observe = func(trace Invocation) {
-		if trace.CompletedAt != nil {
-			traces = append(traces, trace)
-		}
-	}
 	result, err := gateway.StreamWithAttempts(t.Context(), Request{History: []Message{{Role: "user", Text: "original"}}},
 		func(delta Delta) error {
 			if delta.Retry != nil {
@@ -127,12 +121,12 @@ func TestRetryMixedFailuresShareOneRequestAndBudget(t *testing.T) {
 			return nil
 		}, func(result Result) error { attempts = append(attempts, result); return nil })
 	if err != nil || result.Message.Text != "complete" || len(result.Message.Calls) != 0 ||
-		len(payloads) != 4 || len(attempts) != 4 || len(states) != 3 || len(traces) != 4 {
-		t.Fatalf("mixed recovery failed: result=%+v err=%v attempts=%d states=%+v traces=%d", result, err, len(attempts), states, len(traces))
+		len(payloads) != 4 || len(attempts) != 4 || len(states) != 3 {
+		t.Fatalf("mixed recovery failed: result=%+v err=%v attempts=%d states=%+v", result, err, len(attempts), states)
 	}
 	for i, state := range states {
-		if state.Attempt != i+1 || state.MaxRetries != 10 || traces[i].ID != traces[3].ID || traces[i].Attempt != i+1 {
-			t.Fatalf("budget/trajectory split: states=%+v traces=%+v", states, traces)
+		if state.Attempt != i+1 || state.MaxRetries != 10 {
+			t.Fatalf("unexpected retry budget: states=%+v", states)
 		}
 	}
 	if states[2].Reason != "stream_interrupted" || len(attempts[2].Message.Calls) != 0 {
@@ -206,12 +200,6 @@ func TestRetryChatToolCallIndexConflict(t *testing.T) {
 			gateway.retry.MaxRetries = 2
 			var attempts []Result
 			var retries []RetryStatus
-			var traces []Invocation
-			gateway.Observe = func(trace Invocation) {
-				if trace.CompletedAt != nil {
-					traces = append(traces, trace)
-				}
-			}
 			result, err := gateway.StreamWithAttempts(t.Context(), Request{History: []Message{{Role: "user", Text: "original"}}},
 				func(delta Delta) error {
 					if delta.Retry != nil {
@@ -231,8 +219,8 @@ func TestRetryChatToolCallIndexConflict(t *testing.T) {
 			}) {
 				t.Fatalf("conflict did not recover independent calls: calls=%v err=%v", result.Message.Calls, err)
 			}
-			if len(payloads) != wantAttempts || len(attempts) != wantAttempts || len(traces) != wantAttempts || len(retries) != wantAttempts-1 {
-				t.Fatalf("unexpected retry counts: requests=%d attempts=%d traces=%d retries=%d", len(payloads), len(attempts), len(traces), len(retries))
+			if len(payloads) != wantAttempts || len(attempts) != wantAttempts || len(retries) != wantAttempts-1 {
+				t.Fatalf("unexpected retry counts: requests=%d attempts=%d retries=%d", len(payloads), len(attempts), len(retries))
 			}
 			for i, payload := range payloads {
 				if payload != payloads[0] {
@@ -243,11 +231,6 @@ func TestRetryChatToolCallIndexConflict(t *testing.T) {
 				}
 				if len(attempts[i].Message.Calls) != 0 || attempts[i].Usage.Input != 12 || attempts[i].Usage.Output != 7 {
 					t.Fatal("rejected response published calls or lost usage")
-				}
-				invalid := traces[i].InvalidToolCall
-				if invalid == nil || invalid.Field != "index" || invalid.Call.ID != "call-b" ||
-					!strings.Contains(invalid.Problem, "call-a") {
-					t.Fatalf("conflict lost its diagnostic identity: %+v", invalid)
 				}
 			}
 			for i, retry := range retries {

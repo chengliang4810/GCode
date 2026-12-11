@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -71,15 +70,6 @@ func testDesktopSameNameProviderSwitch(t *testing.T, appearance string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	}
-	settingsSnapshot, err := core.Snapshot(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	settings := settingsSnapshot.Settings
-	settings.General.CallTrajectoryEnabled = true
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
-		t.Fatal(err)
 	}
 	requestID := "provider-failure"
 	if err := core.Execute(context.Background(), contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
@@ -241,103 +231,6 @@ func testDesktopSameNameProviderSwitch(t *testing.T, appearance string) {
 	})
 	capture("second-provider-reply")
 	app.stop()
-	// Both the transcript and every failed attempt retain the same original
-	// body through the production trajectory route, without provider secrets.
-	app = startAppReady(t, binary, artifacts, "trajectory", data, "trajectory-pane:"+sessionID,
-		"--local", "--appearance", appearance, "--route", "trajectory/"+sessionID, "--language", "zh-CN")
-	app.awaitStableTrajectorySearch(sessionID)
-	app.capture("trajectory-search-ready")
-	app.act("trajectory-search", "setValue", "50301")
-	app.await("trajectory search value is committed", func() error {
-		tree, err := app.client.tree()
-		if err != nil {
-			return err
-		}
-		search, err := tree.findKey("trajectory-search")
-		if err != nil {
-			return err
-		}
-		if search.Value != "50301" {
-			return fmt.Errorf("trajectory search value=%q, want 50301", search.Value)
-		}
-		return nil
-	})
-	app.capture("trajectory-search-input")
-	app.await("all failed attempts retain raw details in trajectory", func() error {
-		tree, err := app.client.tree()
-		if err != nil {
-			return err
-		}
-		if !activityTreeContains(tree, `"stdCode":50301`) || !activityTreeContains(tree, "**渠道凭证不可用** [redacted]") {
-			return fmt.Errorf("original provider details missing from trajectory")
-		}
-		if activityTreeContains(tree, "fixture-secret") {
-			return fmt.Errorf("provider credential exposed in trajectory")
-		}
-		state, err := readFixtureSnapshot(data)
-		if err != nil {
-			return err
-		}
-		for _, session := range state.Sessions {
-			if session.ID == sessionID && strings.HasPrefix(session.ModelID, "provider-1/") {
-				return nil
-			}
-		}
-		return fmt.Errorf("selected provider lost on restart")
-	})
-	capture("original-provider-error-trajectory")
-}
-
-func (app *nativeApp) awaitStableTrajectorySearch(sessionID string) {
-	app.t.Helper()
-	var previousPane, previousSearch accessNode
-	stableFrames := 0
-	app.await("trajectory pane and search settle", func() error {
-		tree, err := app.client.tree()
-		if err != nil {
-			return err
-		}
-		pane, err := tree.findKey("trajectory-pane:" + sessionID)
-		if err != nil {
-			return err
-		}
-		search, err := tree.findKey("trajectory-search")
-		if err != nil {
-			return err
-		}
-		if _, err := tree.findKey("trajectory-summary"); err != nil {
-			return fmt.Errorf("trajectory data is not loaded: %w", err)
-		}
-		if search.Bounds.Width <= 0 || search.Bounds.Height <= 0 {
-			return fmt.Errorf("trajectory search is not visible: %+v", search.Bounds)
-		}
-		if slices.Contains(search.States, "offscreen") {
-			return fmt.Errorf("trajectory search is offscreen: %v", search.States)
-		}
-		if !slices.Contains(search.Actions, "setValue") {
-			return fmt.Errorf("trajectory search is not editable: %v", search.Actions)
-		}
-		if search.Bounds.X < pane.Bounds.X-1 || search.Bounds.Y < pane.Bounds.Y-1 ||
-			search.Bounds.X+search.Bounds.Width > pane.Bounds.X+pane.Bounds.Width+1 ||
-			search.Bounds.Y+search.Bounds.Height > pane.Bounds.Y+pane.Bounds.Height+1 {
-			return fmt.Errorf("trajectory search escaped pane: pane=%+v search=%+v", pane.Bounds, search.Bounds)
-		}
-		if stableFrames == 0 {
-			previousPane, previousSearch = pane, search
-			stableFrames = 1
-			return fmt.Errorf("trajectory pane/search is still moving")
-		}
-		if !sameAccessBounds(previousPane, pane) || !sameAccessBounds(previousSearch, search) {
-			previousPane, previousSearch = pane, search
-			stableFrames = 1
-			return fmt.Errorf("trajectory pane/search moved before settling")
-		}
-		stableFrames++
-		if stableFrames < 3 {
-			return fmt.Errorf("trajectory pane/search stable for %d frames", stableFrames)
-		}
-		return nil
-	})
 }
 
 func sameAccessBounds(a, b accessNode) bool {

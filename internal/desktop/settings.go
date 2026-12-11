@@ -596,10 +596,6 @@ func (a *App) generalSettings(c *ui.Context) {
 		line(c)
 		a.settingsRow(c, "Stop agent with Escape", "When no dialog or menu is open.", func() { a.settingsToggle(c, "Stop agent with Escape", &g.StopWithEscape) })
 		line(c)
-		a.settingsRow(c, "Call trajectory", "Record model calls for troubleshooting. May include sensitive content. Off by default.", func() {
-			a.settingsToggle(c, "Call trajectory", &g.CallTrajectoryEnabled, a.syncCallTrajectorySetting)
-		})
-		line(c)
 		a.settingsRow(c, "Record raw model requests and responses", "Saves sensitive content in the model-wire directory. Applies to new requests.", func() {
 			a.settingsToggle(c, "Record raw model requests and responses", &g.RecordModelWire)
 		})

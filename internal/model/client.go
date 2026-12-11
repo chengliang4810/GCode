@@ -10,11 +10,9 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/http/httptrace"
 	"net/url"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"gcode/internal/appinfo"
@@ -67,7 +65,6 @@ type Gateway struct {
 	// SingleAttempt delegates failover to the virtual route after one upstream request.
 	SingleAttempt        bool
 	WireCaptureDirectory string
-	Observe              func(Invocation)
 	Privacy              privacy.Settings
 	PrivacyReport        func(privacy.Report)
 	http                 *http.Client
@@ -273,18 +270,6 @@ func (g *Gateway) StreamWithAttempts(ctx context.Context, input Request, emit fu
 		return Result{}, err
 	}
 	requestID := rand.Text()
-	var diagnostics RequestDiagnostics
-	if g.Observe != nil {
-		if g.Privacy.Enabled {
-			// Fingerprint the bytes actually sent, rather than the unmasked
-			// adapter output, so cache diagnostics describe the wire request.
-			if err := json.Unmarshal(body, &payload); err != nil {
-				return Result{}, err
-			}
-		}
-		diagnostics = requestDiagnostics(payload, body, input)
-		diagnostics.TargetHash = g.target.scope
-	}
 	// Network unavailability has separate backoff and does not spend the
 	// ordinary retry budget. The Agent only receives a complete response.
 	retries, networkRetries := 0, 0
@@ -299,7 +284,7 @@ func (g *Gateway) StreamWithAttempts(ctx context.Context, input Request, emit fu
 			}
 			return consumerErr
 		}
-		result, _, err = g.streamAttempt(ctx, input, deliver, endpoint, body, requestID, attempt+1, diagnostics)
+		result, _, err = g.streamAttempt(ctx, input, deliver, endpoint, body, requestID, attempt+1)
 		if record != nil {
 			if recordErr := record(result); recordErr != nil {
 				return result, errors.Join(err, recordErr)
@@ -352,44 +337,10 @@ func (g *Gateway) StreamWithAttempts(ctx context.Context, input Request, emit fu
 }
 
 func (g *Gateway) streamAttempt(ctx context.Context, input Request, emit func(Delta) error, endpoint string, body []byte,
-	requestID string, attempt int, diagnostics RequestDiagnostics) (result Result, status int, callErr error) {
+	requestID string, attempt int) (result Result, status int, callErr error) {
 	started := time.Now()
-	var uploaded atomic.Int64
-	uploaded.Store(-1)
-	var headers *int64
 	var providerRequestID string
-	if g.Observe != nil {
-		trace := g.invocation(requestID, attempt, input, time.Now())
-		trace.Request = diagnostics
-		g.Observe(trace)
-		defer func() {
-			now := time.Now()
-			trace.CompletedAt, trace.DurationMS, trace.HTTPStatus = &now, now.Sub(trace.StartedAt).Milliseconds(), status
-			if elapsed := uploaded.Load(); elapsed >= 0 {
-				trace.Transport.UploadCompleteMS = &elapsed
-			}
-			trace.Transport.ResponseHeadersMS = headers
-			trace.Transport.RequestID = traceText(providerRequestID, g.provider.APIKey, &trace.Truncated)
-			response := result
-			response.Message = traceMessages([]Message{result.Message}, g.provider.APIKey, &trace.Truncated)[0]
-			if status >= 200 && status < 300 {
-				trace.Response = &response
-			}
-			if callErr != nil {
-				trace.Error = traceText(callErr.Error(), g.provider.APIKey, &trace.Truncated)
-				trace.InvalidToolCall = traceInvalidToolCall(callErr, g.provider.APIKey, &trace.Truncated)
-			}
-			g.Observe(trace)
-		}()
-	}
 	defer func() { result.RequestDuration = time.Since(started) }()
-	if g.Observe != nil {
-		ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{WroteRequest: func(info httptrace.WroteRequestInfo) {
-			if info.Err == nil {
-				uploaded.Store(time.Since(started).Milliseconds())
-			}
-		}})
-	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
 		return result, 0, err
@@ -419,8 +370,6 @@ func (g *Gateway) streamAttempt(ctx context.Context, input Request, emit func(De
 		return result, 0, providerConnectionError("model connection failed", err, g.provider.APIKey)
 	}
 	defer response.Body.Close()
-	elapsed := time.Since(started).Milliseconds()
-	headers = &elapsed
 	providerRequestID = response.Header.Get("x-request-id")
 	if providerRequestID == "" {
 		providerRequestID = response.Header.Get("request-id")

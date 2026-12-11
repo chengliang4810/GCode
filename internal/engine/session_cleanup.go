@@ -123,7 +123,6 @@ func (e *Engine) cleanDeletedSession(job sessionCleanup) bool {
 	if !e.cleanDeletedSessionImages(job.RootID, job.Images) {
 		return false
 	}
-	e.removeTrajectory(session)
 	e.removeHookTranscript(session)
 	if err := e.removeSessionRecord(job.RootID, job.id, job.Record); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return false

@@ -12,81 +12,8 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
-	"gcode/internal/model"
 	"gcode/internal/storage"
 )
-
-func TestSessionDeleteFailureKeepsTrajectoryUntilIndexCommit(t *testing.T) {
-	core := openStorageTestCore(t, t.TempDir())
-	defer core.Close()
-	setCallTrajectoryEnabled(t, core, true)
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.create"}); err != nil {
-		t.Fatal(err)
-	}
-	state, err := core.Snapshot(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	session := state.Sessions[0]
-	core.mu.Lock()
-	core.sessionLogf(session, "run.started")
-	core.mu.Unlock()
-	if err := storage.AppendWorkflowLog(core.storage, session.StorageRootID, session.ID, "run-test", []byte("workflow test\n")); err != nil {
-		t.Fatal(err)
-	}
-	workflowLog := filepath.Join(core.storage.Directory(), "logs", "session", session.ID, "workflow", "run-test.log")
-	logFile := filepath.Join(core.storage.Directory(), "logs", "session", session.ID+".log")
-	if _, err := os.Stat(logFile); err != nil {
-		t.Fatal(err)
-	}
-	if err := core.writeTrajectory(session, contracts.ModelInvocation{
-		SessionID: session.ID, Invocation: model.Invocation{ID: "delete", Attempt: 1, StartedAt: time.Unix(1, 0), System: "retained diagnostic"},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	file := filepath.Join(core.storage.Directory(), "sessions", session.ID, "trajectory", "call-0000000001000000000-delete-001.json")
-	before, err := os.ReadFile(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	index := filepath.Join(core.storage.ConfigDirectory(), "engine.json")
-	if err := os.Rename(index, index+".saved"); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(index, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.delete", ID: session.ID}); err == nil {
-		t.Fatal("delete succeeded without index commit")
-	}
-	waitSessionCleanup(t, core)
-	if _, err := os.Stat(logFile); err != nil {
-		t.Fatalf("failed delete changed session log: %v", err)
-	}
-	after, err := os.ReadFile(file)
-	if err != nil || string(after) != string(before) {
-		t.Fatalf("failed delete changed trajectory: %q, %v", after, err)
-	}
-	if err := os.Remove(index); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Rename(index+".saved", index); err != nil {
-		t.Fatal(err)
-	}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.delete", ID: session.ID}); err != nil {
-		t.Fatal(err)
-	}
-	waitSessionCleanup(t, core)
-	if _, err := os.Stat(workflowLog); !os.IsNotExist(err) {
-		t.Fatalf("committed delete retained workflow log: %v", err)
-	}
-	if _, err := os.Stat(logFile); !os.IsNotExist(err) {
-		t.Fatalf("committed delete retained session log: %v", err)
-	}
-	if _, err := os.Stat(file); !os.IsNotExist(err) {
-		t.Fatalf("committed delete retained owned trajectory: %v", err)
-	}
-}
 
 func TestProjectDeleteRemovesSessionWorkflowLogs(t *testing.T) {
 	core := openStorageTestCore(t, t.TempDir())

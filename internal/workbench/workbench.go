@@ -107,7 +107,6 @@ type State struct {
 	OnSessionHidden   func(string)
 	OnCloseSession    func(string)
 	RenderSession     func(*ui.Context, string)
-	RenderTrajectory  func(*ui.Context, string)
 	RenderGoal        func(*ui.Context, string)
 	// RenderWorkflowRuns draws one conversation's run directory.
 	RenderWorkflowRuns  func(*ui.Context, string)
@@ -178,7 +177,7 @@ func (s *State) Update(snapshot contracts.Snapshot) {
 	s.refreshSessionFiles()
 	s.refreshGitHistory(false)
 	for i := len(s.tabs) - 1; i >= 0; i-- {
-		if s.tabs[i].kind != "trajectory" && s.tabs[i].kind != "goal" {
+		if s.tabs[i].kind != "goal" {
 			continue
 		}
 		found := false
@@ -352,7 +351,7 @@ func (s *State) choose(kind, id, title string) {
 	for i, t := range s.tabs {
 		if t.kind == kind && t.id == id {
 			s.selectTab(i)
-			if (kind == "session" || kind == "trajectory" || kind == "goal") && s.OnSessionVisible != nil {
+			if (kind == "session" || kind == "goal") && s.OnSessionVisible != nil {
 				s.OnSessionVisible(id)
 			}
 			return
@@ -360,7 +359,7 @@ func (s *State) choose(kind, id, title string) {
 	}
 	s.tabs = append(s.tabs, surface{kind, id, title})
 	s.selectTab(len(s.tabs) - 1)
-	if (kind == "session" || kind == "trajectory" || kind == "goal") && s.OnSessionVisible != nil {
+	if (kind == "session" || kind == "goal") && s.OnSessionVisible != nil {
 		s.OnSessionVisible(id)
 	}
 }
@@ -540,7 +539,7 @@ func (s *State) NewTerminal() {
 
 // VisibleSessionIDs returns the conversation IDs whose details may be rendered
 // by this workspace. The current workspace scope is included even when no
-// session tab is open, followed by session, trajectory, and goal tabs.
+// session tab is open, followed by session and goal tabs.
 func (s *State) VisibleSessionIDs() []string {
 	if s.closed.Load() {
 		return nil
@@ -551,7 +550,7 @@ func (s *State) VisibleSessionIDs() []string {
 	}
 	for _, tab := range s.tabs {
 		switch tab.kind {
-		case "session", "trajectory", "goal":
+		case "session", "goal":
 			if tab.id != "" {
 				ids = append(ids, tab.id)
 			}
@@ -648,7 +647,7 @@ func (s *State) closeTab(index int) {
 		s.command(contracts.Command{Kind: "terminal.close", ID: t.id})
 	}
 	s.removeTab(index)
-	if (t.kind == "session" || t.kind == "trajectory" || t.kind == "goal") && s.OnSessionHidden != nil {
+	if (t.kind == "session" || t.kind == "goal") && s.OnSessionHidden != nil {
 		s.OnSessionHidden(t.id)
 	}
 }
@@ -720,10 +719,6 @@ func (s *State) view(c *ui.Context, ownTabs bool, top float32) {
 		case "session":
 			if s.RenderSession != nil {
 				s.RenderSession(c, t.id)
-			}
-		case "trajectory":
-			if s.RenderTrajectory != nil {
-				s.RenderTrajectory(c, t.id)
 			}
 		case "goal":
 			if s.RenderGoal != nil {

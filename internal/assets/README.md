@@ -43,4 +43,3 @@ is replaced by a bitmap.
 The Rust reference theme exporter is offline build tooling, not an application
 runtime dependency. It exports original resolved palettes instead of guessing
 colors from screenshots. The Go executable embeds the resulting JSON.
-
