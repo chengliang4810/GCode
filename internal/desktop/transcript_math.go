@@ -281,7 +281,13 @@ func (a *App) mathMarkdownBlock(document *parser.Document, index int) bool {
 	if theme == nil {
 		return false
 	}
-	ui.Dynamic(func() { a.renderMathMarkdownBlock(document, index, block, inlines, theme) })
+	source, selection := a.linkSource, a.linkSelection
+	ui.Dynamic(func() {
+		previousSource, previousSelection := a.linkSource, a.linkSelection
+		a.linkSource, a.linkSelection = source, selection
+		defer func() { a.linkSource, a.linkSelection = previousSource, previousSelection }()
+		a.renderMathMarkdownBlock(document, index, block, inlines, theme)
+	})
 	return true
 }
 
@@ -298,6 +304,7 @@ func (a *App) renderMathMarkdownBlock(document *parser.Document, index int, bloc
 	copyObjects := make(map[int]string)
 	var display strings.Builder
 	runeOffset := 0
+	hasLinks := false
 	for i := range runs {
 		run := &runs[i]
 		if run.source != "" {
@@ -312,6 +319,7 @@ func (a *App) renderMathMarkdownBlock(document *parser.Document, index int, bloc
 			}
 		}
 		if run.link != "" {
+			hasLinks = true
 			run.span.Style = s.Of(run.span.Style, s.TextColor(theme.Link))
 		}
 		display.WriteString(run.span.Text)
@@ -346,9 +354,11 @@ func (a *App) renderMathMarkdownBlock(document *parser.Document, index int, bloc
 		element.Role(ui.RoleHeading).Level(block.Level)
 	}
 	a.linkSelection.RegisterObjects(element.ID(), display.String(), source, copyObjects)
-	element.ContextMenu(func(menu *ui.Menu) {
-		menu.Item(tr("Copy")).OnClick(func() { c.WriteClipboard(source) })
-	})
+	if !hasLinks {
+		element.ContextMenu(func(menu *ui.Menu) {
+			menu.Item(tr("Copy")).OnClick(func() { c.WriteClipboard(source) })
+		})
+	}
 }
 
 func (a *App) configureMathMarkdown() {
