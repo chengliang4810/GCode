@@ -11,6 +11,7 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/model"
+	"gcode/internal/transcript"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -470,8 +471,7 @@ func TestToolPhaseLabelUsesToolActivity(t *testing.T) {
 		{contracts.ToolCall{Kind: contracts.ToolTodo, Args: `{"todos":[]}`}, "Update todos"},
 		{contracts.ToolCall{Kind: contracts.ToolUnknown, Name: "CustomTool"}, "Tool CustomTool"},
 	} {
-		// TODO(mygo 1.0): toolPhaseLabel reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-		if got := toolPhaseLabel(&tt.tool, nil, ""); got != tt.want {
+		if got := transcript.ToolPhaseCaption(&tt.tool, nil, "", nil); got != tt.want {
 			t.Errorf("%s: got %q, want %q", tt.tool.Category(), got, tt.want)
 		}
 	}
@@ -486,8 +486,7 @@ func TestToolPhaseLabelReadPath(t *testing.T) {
 		{`C:\work\project`, `C:\work\project\internal\main.go`, "internal/main.go"},
 	} {
 		tool := contracts.ToolCall{Kind: contracts.ToolReadFile, Path: tt.path}
-		// TODO(mygo 1.0): toolPhaseLabel reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-		if got := toolPhaseLabel(&tool, nil, tt.root); got != "Reading "+tt.want {
+		if got := transcript.ToolPhaseCaption(&tool, nil, tt.root, nil); got != "Reading "+tt.want {
 			t.Errorf("path %q: got %q, want %q", tt.path, got, "Reading "+tt.want)
 		}
 	}

@@ -33,17 +33,6 @@ const (
 	runStatusInterrupted = "interrupted"
 )
 
-// phaseText localizes an activity caption. A nil context keeps the source text
-// for the callers that read the state without a frame (the trailer always has
-// one).
-func phaseText(key string) string {
-	c := ui.Current()
-	if c == nil {
-		return key
-	}
-	return tr(key)
-}
-
 // latestRun is the session's most recent run, whose turn the trailer describes.
 func (a *App) latestRun(sessionID string) (contracts.Run, bool) {
 	var run contracts.Run
@@ -75,7 +64,7 @@ func (a *App) sessionRunInFlight(sessionID string) bool {
 }
 
 // phaseLabel names the step the session's latest run is on.
-func (a *App) phaseLabel(session contracts.Session) string {
+func (a *App) phaseLabel(session contracts.Session, translate func(string) string) string {
 	run, _ := a.latestRun(session.ID)
 	root := session.CWD
 	if root == "" {
@@ -86,25 +75,16 @@ func (a *App) phaseLabel(session contracts.Session) string {
 			}
 		}
 	}
-	return transcript.PhaseCaption(run, a.state.Messages[session.ID], root, func(key string) string {
-		return phaseText(key)
-	})
-}
-
-func toolPhaseLabel(tool *contracts.ToolCall, turn []contracts.Block, root string) string {
-	return transcript.ToolPhaseCaption(tool, turn, root, func(key string) string {
-		return phaseText(key)
-	})
+	return transcript.PhaseCaption(run, a.state.Messages[session.ID], root, translate)
 }
 
 // workingState reports the session's activity for callers without a frame, in
 // the source language, so the trailer is their only localized reader.
 func (a *App) workingState(sessionID string) (word, elapsed string, visible bool) {
-	// TODO(mygo 1.0): workingStateFor reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-	return a.workingStateFor(sessionID)
+	return a.workingStateFor(sessionID, nil)
 }
 
-func (a *App) workingStateFor(sessionID string) (word, elapsed string, visible bool) {
+func (a *App) workingStateFor(sessionID string, translate func(string) string) (word, elapsed string, visible bool) {
 	if pending, ok := a.pendingSends[sessionID]; ok && !pending.Queued {
 		return "", "", false
 	}
@@ -121,7 +101,7 @@ func (a *App) workingStateFor(sessionID string) (word, elapsed string, visible b
 	if session.Status != contracts.Working {
 		return "", "", false
 	}
-	word = a.phaseLabel(session)
+	word = a.phaseLabel(session, translate)
 	run, ok := a.latestRun(sessionID)
 	if !(ok && run.Status == runStatusRunning && run.Compacting) && !strings.HasSuffix(word, "…") {
 		word += "…"
@@ -156,7 +136,7 @@ func (a *App) workingDisplayFor(sessionID string) (workingDisplay, bool) {
 	if sessionID == "" {
 		return workingDisplay{}, false
 	}
-	word, elapsed, visible := a.workingStateFor(sessionID)
+	word, elapsed, visible := a.workingStateFor(sessionID, a.t)
 	if !visible {
 		return workingDisplay{}, false
 	}
@@ -218,7 +198,7 @@ func (a *App) workingDisplayContent(sessionID string, status workingDisplay, gro
 		ui.Text(status.caption).Key("activity-caption:"+sessionID).Style(s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Muted), s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
 		if status.elapsed != "" {
 			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(liveDuration(true, func() string { _, elapsed, _ := a.workingStateFor(sessionID); return elapsed })).Key("activity-elapsed:"+sessionID).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted), s.Margin(1, 0, 0, 0), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true))
+			ui.Text(liveDuration(true, func() string { _, elapsed, _ := a.workingState(sessionID); return elapsed })).Key("activity-elapsed:"+sessionID).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted), s.Margin(1, 0, 0, 0), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true))
 		}
 	})
 	if grouped {
