@@ -7,7 +7,6 @@ import (
 	"math"
 	"os"
 	"reflect"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -274,93 +273,95 @@ func fitTranscriptTableWidths(natural []float32, available float32) []float32 {
 
 // TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 type transcriptTableRowsState struct {
-	root                            ui.Handle
-	handles                         []ui.Handle
-	heights, offsets, widths        []float32
-	windowWidth, windowHeight, zoom float32
-	data                            [][]transcriptTableCell
-	theme                           markdown.Theme
-	mathFont                        string
-	mathScale                       float64
-	dynamic                         bool
-	renderMath, ready               bool
-	first, last                     int
-	built                           int
+	data               [][]transcriptTableCell
+	dynamic, ready     bool
+	first, last, built int
 }
 
 func (a *App) transcriptTableRows(table transcriptTableData, widths []float32, header bool, state *transcriptTableRowsState) {
 	c := ui.Current()
-	// TODO(mygo 1.0): .Width(sumTableWidths(widths)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
-	root := ui.Column().Style(s.Width(sumTableWidths(widths)), s.NoShrink(true)).Bind(&state.root)
+	viewport := c.Size()
+	source, selection := a.linkSource, a.linkSelection
+	root := ui.Column().Style(s.Width(sumTableWidths(widths)), s.NoShrink(true))
 	n := len(table.rows)
-	appearance := a.state.Settings.Appearance
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	windowWidth, windowHeight := c.Size()
-	sameRows := len(state.data) == n && (n == 0 || &state.data[0] == &table.rows[0])
-	if !sameRows || state.windowWidth != windowWidth || state.windowHeight != windowHeight || state.zoom != c.Zoom() || !slices.Equal(state.widths, widths) || !reflect.DeepEqual(state.theme, *a.md.Theme) || state.mathFont != appearance.MathFont || state.mathScale != appearance.MathScale || state.renderMath != appearance.RenderMath {
-		// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
-		*state = transcriptTableRowsState{root: state.root, handles: make([]ui.Handle, n), heights: make([]float32, n), offsets: make([]float32, n+1), ready: n == 0 || (n == 1 && !header), windowWidth: windowWidth, windowHeight: windowHeight, zoom: c.Zoom(), widths: slices.Clone(widths), data: table.rows, theme: *a.md.Theme, mathFont: appearance.MathFont, mathScale: appearance.MathScale, renderMath: appearance.RenderMath, first: 0, last: 0}
+	start := 0
+	if !header && n > 0 {
+		start = 1
 	}
-	// Images and rendered math can acquire a different intrinsic height after
-	// their asynchronous resources resolve. Keep those tables fully mounted.
-	if state.first == 0 && state.last == 0 {
-		for _, row := range table.rows {
-			for _, cell := range row {
-				state.dynamic = state.dynamic || strings.Contains(cell.markdown, "![") || (appearance.RenderMath && strings.Contains(cell.markdown, "$"))
+	dynamic := state.dynamic
+	for _, row := range table.rows {
+		for _, cell := range row {
+			if strings.Contains(cell.markdown, "![") || a.state.Settings.Appearance.RenderMath && strings.Contains(cell.markdown, "$") {
+				dynamic = true
 			}
 		}
 	}
-	changed := false
-	for i := state.first; i < state.last; i++ {
-		if height := state.handles[i].Bounds().H; height > 0 && height != state.heights[i] {
-			state.heights[i] = height
-			changed = true
+	*state = transcriptTableRowsState{data: table.rows, dynamic: dynamic}
+	heights, offsets := make([]float32, n), make([]float32, n+1)
+	type rowRange struct{ first, last int }
+	visible := ui.NewSignal(rowRange{start, n})
+	measured := start
+	state.ready = measured == n
+	var bounds ui.Rect
+	var cancel func()
+	updateRange := func() {
+		cancel = nil
+		if !state.ready || dynamic || bounds.H <= 0 {
+			return
+		}
+		for i, height := range heights {
+			offsets[i+1] = offsets[i] + height
+		}
+		first := max(start, sort.Search(n, func(i int) bool { return offsets[i+1] >= -bounds.Y })-2)
+		last := min(n, sort.Search(n, func(i int) bool { return offsets[i] > viewport.Get().Height-bounds.Y })+2)
+		visible.Set(rowRange{first, max(first, last)})
+	}
+	schedule := func() {
+		if cancel == nil && !dynamic {
+			cancel = c.After(0, updateRange)
 		}
 	}
-	if changed {
-		state.offsets = make([]float32, n+1)
-		state.ready = true
-		for i, height := range state.heights {
-			if i == 0 && !header {
-				continue
-			}
-			state.ready = state.ready && height > 0
-			state.offsets[i+1] = state.offsets[i] + height
-		}
-	}
-	first, last := 0, n
-	bounds := state.root.ScrolledBounds()
-	if state.ready && !state.dynamic && bounds.H > 0 {
-		first = max(0, sort.Search(n, func(i int) bool { return state.offsets[i+1] >= -bounds.Y })-2)
-		last = min(n, sort.Search(n, func(i int) bool { return state.offsets[i] > windowHeight-bounds.Y })+2)
-	}
-	state.first, state.last, state.built = first, last, 0
-	root.Children(func() {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if state.ready && first > 0 {
-			// TODO(mygo 1.0): .Height(state.offsets[first]) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Box().Key("table-rows-before").Style(s.Height(state.offsets[first]), s.NoShrink(true))
-		}
-		for i := first; i < last; i++ {
-			if i == 0 && !header {
-				continue
-			}
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			c.Key(i)
-			a.transcriptTableRow(table.rows[i], widths, table.align, i == 0, i == len(table.rows)-1).Bind(&state.handles[i])
-			state.built++
-		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if state.ready && last < n {
-			// TODO(mygo 1.0): .Height(state.offsets[n] - state.offsets[last]) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Box().Key("table-rows-after").Style(s.Height(state.offsets[n]-state.offsets[last]), s.NoShrink(true))
+	ui.OnCleanup(func() {
+		if cancel != nil {
+			cancel()
 		}
 	})
-	if !state.ready {
-		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-		c.After(time.Millisecond)
-	}
+	root.DrawOver(func(_ *ui.Painter, _ ui.Rect) {
+		next := root.Bounds()
+		if bounds != next {
+			bounds = next
+			schedule()
+		}
+	})
+	ui.Watch(viewport.Get, func(_, _ ui.Size) { schedule() })
+	root.Children(func() {
+		ui.DynamicOn(visible.Get, func(r rowRange) {
+			previousSource, previousSelection := a.linkSource, a.linkSelection
+			a.linkSource, a.linkSelection = source, selection
+			defer func() { a.linkSource, a.linkSelection = previousSource, previousSelection }()
+			state.first, state.last, state.built = r.first, r.last, r.last-r.first
+			if r.first > start {
+				ui.Box().Key("table-rows-before").Style(s.Height(offsets[r.first]), s.NoShrink(true))
+			}
+			for i := r.first; i < r.last; i++ {
+				row := a.transcriptTableRow(table.rows[i], widths, table.align, i == 0, i == n-1).Key(i)
+				ui.Watch(row.Size().Get, func(size, _ ui.Size) {
+					if size.Height <= 0 || size.Height == heights[i] {
+						return
+					}
+					if heights[i] == 0 {
+						measured++
+						state.ready = measured == n
+					}
+					heights[i] = size.Height
+					schedule()
+				})
+			}
+			if r.last < n {
+				ui.Box().Key("table-rows-after").Style(s.Height(offsets[n]-offsets[r.last]), s.NoShrink(true))
+			}
+		})
+	})
 }
 
 func (a *App) transcriptTableRow(cells []transcriptTableCell, widths []float32, aligns []parser.Align, header, last bool) ui.Element {
