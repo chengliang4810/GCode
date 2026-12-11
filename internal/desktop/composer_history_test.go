@@ -70,19 +70,18 @@ func TestComposerPromptHistoryNavigation(t *testing.T) {
 
 func TestComposerPromptHistoryEditingAndScope(t *testing.T) {
 	a := testApp(t, "default")
-	a.sessionID = "first"
-	a.state.Messages["first"] = []contracts.Message{composerHistoryMessage("user", "first input")}
-	a.state.Messages["second"] = []contracts.Message{composerHistoryMessage("user", "second input")}
-	sends, stops := 0, 0
-	tt := promptTester(t, a, 360, &sends, &stops)
-	if err := tt.Click("Draft"); err != nil {
+	a.selectSession("chat-0")
+	a.state.Messages["chat-0"] = []contracts.Message{composerHistoryMessage("user", "first input")}
+	a.state.Messages["chat-1"] = []contracts.Message{composerHistoryMessage("user", "second input")}
+	tt := ui.NewTester(a.View, 1320, 880)
+	if err := tt.Click("Message"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Key(0, ui.KeyUp)
 	tt.Type(" edited")
 	// An edit ends the browse; the next Up takes a fresh snapshot and
 	// saves the edited text as the new draft.
-	a.state.Messages["first"] = append(a.state.Messages["first"], composerHistoryMessage("user", "new input"))
+	a.state.Messages["chat-0"] = append(a.state.Messages["chat-0"], composerHistoryMessage("user", "new input"))
 	tt.Key(0, ui.KeyDown)
 	if a.draft != "first input edited" {
 		t.Fatalf("Down replaced edited draft: %q", a.draft)
@@ -96,8 +95,11 @@ func TestComposerPromptHistoryEditingAndScope(t *testing.T) {
 		t.Fatalf("edited draft was not restored: %q", a.draft)
 	}
 	tt.Key(0, ui.KeyUp)
-	a.sessionID, a.draft = "second", ""
+	a.selectSession("chat-1")
 	tt.Frame()
+	if err := tt.Click("Message"); err != nil {
+		t.Fatal(err)
+	}
 	tt.Key(0, ui.KeyDown)
 	if a.draft != "" {
 		t.Fatalf("previous session draft leaked: %q", a.draft)
@@ -106,8 +108,11 @@ func TestComposerPromptHistoryEditingAndScope(t *testing.T) {
 	if a.draft != "second input" {
 		t.Fatalf("previous session history leaked: %q", a.draft)
 	}
-	a.sessionID, a.draft = "", ""
+	a.selectSession("")
 	tt.Frame()
+	if err := tt.Click("Message"); err != nil {
+		t.Fatal(err)
+	}
 	tt.Key(0, ui.KeyUp)
 	if a.draft != "" {
 		t.Fatalf("new conversation recalled an existing prompt: %q", a.draft)
@@ -145,6 +150,7 @@ func TestComposerPromptHistoryKeepsNativeEditingAndPicker(t *testing.T) {
 	}
 	for _, draft := range []string{"line one\nline two", strings.Repeat("wrapped text ", 10)} {
 		a.draft = draft
+		a.syncPrompt(&a.prompt, draft)
 		tt.Frame()
 		end := a.prompt.doc.Text().Len()
 		a.prompt.doc.SetSelection(end, end)
@@ -162,8 +168,7 @@ func TestComposerPromptHistoryKeepsNativeEditingAndPicker(t *testing.T) {
 			t.Fatalf("Up replaced a selection: %q", a.draft)
 		}
 	}
-	a.draft = ""
-	tt.Frame()
+	tt.Command("selectAll")
 	tt.Type("/")
 	if !a.prompt.open || len(a.prompt.choices) < 2 {
 		t.Fatal("prompt choices did not open")
