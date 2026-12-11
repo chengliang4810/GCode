@@ -128,21 +128,23 @@ func TestSettingsFormsUseModalAndPreserveBackgroundList(t *testing.T) {
 
 func TestUserSettingsResourceCRUDWithRealCore(t *testing.T) {
 	app, core := runtimeSettingsTestApp(t)
-	page := "Commands"
+	page := ui.NewSignal("Commands")
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(app.palette.UI())
 		ui.Column().Style(style.Width(style.Fill), style.Padding(16), style.Gap(12)).Children(func() {
-			switch page {
-			case "Commands":
-				app.commandSettings()
-			case "Skills":
-				app.skillSettings()
-			case "MCP servers":
-				app.mcpSettings()
-			case "Hooks":
-				app.hookSettings()
-			}
+			ui.DynamicOn(page.Get, func(page string) {
+				switch page {
+				case "Commands":
+					app.commandSettings()
+				case "Skills":
+					app.skillSettings()
+				case "MCP servers":
+					app.mcpSettings()
+				case "Hooks":
+					app.hookSettings()
+				}
+			})
 		})
 		app.settingsRemovalDialog()
 	}, 900, 1100)
@@ -191,7 +193,7 @@ func TestUserSettingsResourceCRUDWithRealCore(t *testing.T) {
 		t.Fatal("command delete not saved")
 	}
 
-	page = "Skills"
+	page.Set("Skills")
 	tt.Frame()
 	click("Add skill")
 	app.capabilityUI.skill.Name = "Review skill"
@@ -222,16 +224,14 @@ func TestUserSettingsResourceCRUDWithRealCore(t *testing.T) {
 		t.Fatal(err)
 	}
 	click("Import skill")
-	app.capabilityUI.skillImport = importDirectory
-	app.capabilityUI.skill.Name = ""
-	app.capabilityUI.skill.Description = ""
+	app.selectSkillImportDirectory(importDirectory)
 	tt.Frame()
 	click("Import")
 	if got := snapshot().UserResources.Skills; len(got) != 1 || got[0].Name != "imported-skill" || !slices.Contains(got[0].Files, "examples/usage.md") {
 		t.Fatalf("skill directory not imported: %+v", got)
 	}
 
-	page = "MCP servers"
+	page.Set("MCP servers")
 	tt.Frame()
 	click("Add MCP server")
 	app.capabilityUI.mcp.Name = "localtools"
@@ -263,7 +263,7 @@ func TestUserSettingsResourceCRUDWithRealCore(t *testing.T) {
 		t.Fatal("MCP delete not saved")
 	}
 
-	page = "Hooks"
+	page.Set("Hooks")
 	tt.Frame()
 	click("Add hook")
 	app.capabilityUI.hook.Name = "Audit"

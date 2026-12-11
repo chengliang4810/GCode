@@ -245,6 +245,7 @@ func (a *App) mcpDraft() (contracts.MCPServerInput, error) {
 func (a *App) mcpSettings() {
 	search := a.capabilityToolbar("MCP servers", "Add MCP server", func() { a.editMCP(nil) }, func() { a.openSettingsImport("mcp") })
 	ui.Dynamic(func() {
+		a.transcriptUpdates().Get()
 		query := search()
 		found := 0
 		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
@@ -493,6 +494,7 @@ func (a *App) capabilityCommandFinished(command contracts.Command, err error) bo
 func (a *App) commandSettings() {
 	search := a.capabilityToolbar("Commands", "Add command", func() { a.editCommand(nil) }, func() { a.openSettingsImport("command") })
 	ui.Dynamic(func() {
+		a.transcriptUpdates().Get()
 		query := search()
 		found := 0
 		for _, command := range a.state.UserResources.Commands {

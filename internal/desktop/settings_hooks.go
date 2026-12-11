@@ -48,6 +48,7 @@ func (a *App) editHook(hook *contracts.HookRule) {
 func (a *App) hookSettings() {
 	search := a.capabilityToolbar("Hooks", "Add hook", func() { a.editHook(nil) })
 	ui.Dynamic(func() {
+		a.transcriptUpdates().Get()
 		query := search()
 		found := 0
 		for _, hook := range a.state.Settings.Hooks {
