@@ -408,6 +408,20 @@ func (a *App) promptInput(focused bool, p composerSurfaceProps, s *promptEditor)
 }
 
 func (a *App) promptKey(p composerSurfaceProps, s *promptEditor, key ui.Key, mods ui.Modifiers, font ui.Font, textWidth float32) bool {
+	// The rich-text editor's link command also uses Mod+K. Give the
+	// configured command palette binding priority while composing.
+	if !a.shortcutRecording() {
+		for _, binding := range a.state.Settings.Shortcuts {
+			if binding.ID == "commandPalette" {
+				bindingMods, bindingKey, ok := parseSettingsShortcut(binding.Keys)
+				if ok && bindingMods == mods && bindingKey == key {
+					a.toggleCommandPalette()
+					return true
+				}
+				break
+			}
+		}
+	}
 	if s.preedit != "" {
 		// IME confirmation belongs to the editor and must never send a draft.
 		return key == ui.KeyEnter

@@ -76,10 +76,10 @@ func TestCommandPaletteEscapeRestoresOpeningFocus(t *testing.T) {
 	a := testApp(t, "default")
 	a.selectSession("chat-0")
 	tt := ui.NewTester(a.View, 1320, 880)
-	if err := tt.Click("Toggle sidebar"); err != nil {
+	if err := tt.Click("Message"); err != nil {
 		t.Fatal(err)
 	}
-	if !tt.Focused("Toggle sidebar") {
+	if !tt.Focused("Message") {
 		t.Fatal("opening control did not receive focus")
 	}
 	tt.Key(ui.Cmd, ui.KeyK)
@@ -87,7 +87,7 @@ func TestCommandPaletteEscapeRestoresOpeningFocus(t *testing.T) {
 		t.Fatalf("command palette did not take focus: open=%v", a.paletteVisibility().Peek())
 	}
 	tt.Key(0, ui.KeyEscape)
-	if a.paletteVisibility().Peek() || !tt.Focused("Toggle sidebar") {
+	if a.paletteVisibility().Peek() || !tt.Focused("Message") {
 		t.Fatalf("Escape did not restore opening focus: open=%v", a.paletteVisibility().Peek())
 	}
 }
