@@ -145,7 +145,7 @@ func TestActivityFoldMotionBelongsToOwningPaneAndHandlesReverseClicks(t *testing
 			}{{"main", mainList, &mainOpen}, {"side", sideList, &sideOpen}} {
 				a.transcriptList(pane.scroll, []conversationRow{{Key: pane.id}}, func(int) {
 					expanded := ui.NewSignal(false)
-					fold := a.manualActivityFold(pane.id, pane.open, "")
+					fold := a.manualActivityFold(pane.id, func() bool { return *pane.open }, "")
 					ui.Button(pane.id).OnClick(func() {
 						*pane.open = !*pane.open
 						fold()

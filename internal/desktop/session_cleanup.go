@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"gcode/internal/linkui"
+	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 )
 
@@ -67,7 +68,7 @@ func (a *App) pruneSessionUIState() {
 	maps.DeleteFunc(a.questionForms, func(key string, _ *questionFormState) bool { return absentScope(key) })
 	maps.DeleteFunc(a.todoPanels, func(key string, _ *todoPanelState) bool { return absentScope(key) })
 	maps.DeleteFunc(a.transcriptSelections, func(key string, _ *linkui.Selection) bool { return absentScope(key) })
-	maps.DeleteFunc(a.transcriptHover, func(key, _ string) bool { return absentScope(key) })
+	maps.DeleteFunc(a.transcriptHover, func(key string, _ *ui.Signal[string]) bool { return absentScope(key) })
 	maps.DeleteFunc(a.linkOptions, func(key string, _ *markdown.Options) bool {
 		at := strings.LastIndexByte(key, ':')
 		return at >= 0 && !exists[key[:at]]

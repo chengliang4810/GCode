@@ -294,7 +294,7 @@ func TestConversationMetricsFooterThemesAndNarrowWidth(t *testing.T) {
 				dateLabel = date(message.CreatedAt.Local(), "Jan 2, 3:04 PM")
 				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 					if showReply {
-						a.transcriptFooter(message, true)
+						a.transcriptFooter(message, func() bool { return true })
 					}
 					a.conversationMetricsView("metrics")
 				})

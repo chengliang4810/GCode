@@ -200,7 +200,7 @@ type App struct {
 	// transcriptSelections are the selection scopes of the open transcripts
 	// by pane, and transcriptHover the row the pointer is in on each.
 	transcriptSelections    map[string]*linkui.Selection
-	transcriptHover         map[string]string
+	transcriptHover         map[string]*ui.Signal[string]
 	sideTranscripts         map[string]*transcriptCache
 	activityDetails         activityDetailsCache
 	transcriptCache         transcriptCache

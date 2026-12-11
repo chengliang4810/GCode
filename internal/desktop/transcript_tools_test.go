@@ -84,7 +84,7 @@ func TestSemanticToolsRenderReadableActivity(t *testing.T) {
 								tool := test.tool
 								tool.Status = "completed"
 								id := fmt.Sprintf("semantic-%d", i)
-								a.activityItem(id, contracts.Block{ID: id, Kind: "tool", Tool: &tool}, true, false, activityRowMotion{settled: true})
+								a.activityItem(id, contracts.Block{ID: id, Kind: "tool", Tool: &tool}, true, false, func() activityRowMotion { return activityRowMotion{settled: true} })
 							}
 						})
 					}, width, 1400)
@@ -159,7 +159,7 @@ func TestContextToolsRenderReadableActivity(t *testing.T) {
 									Status: "completed", Args: `{}`, Output: "context result",
 								}
 								a.activityItem(test.name, contracts.Block{ID: test.name, Kind: "tool", Tool: &tool},
-									false, false, activityRowMotion{settled: true})
+									false, false, func() activityRowMotion { return activityRowMotion{settled: true} })
 							}
 						})
 					}, width, 600)
@@ -226,7 +226,7 @@ func TestInterruptedToolRowLabelsItsState(t *testing.T) {
 					c.SetTheme(a.palette.UI())
 					c.DisableAnimations()
 					ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-						a.activityItem("interrupted-row", block, false, false, activityRowMotion{settled: true})
+						a.activityItem("interrupted-row", block, false, false, func() activityRowMotion { return activityRowMotion{settled: true} })
 					})
 				}, 600, 200)
 				tt.SetLocale(language)
@@ -260,7 +260,7 @@ func TestInterruptedToolRowLabelsItsState(t *testing.T) {
 					c.SetTheme(a.palette.UI())
 					c.DisableAnimations()
 					ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-						a.activityItem("interrupted-narrow", block, false, false, activityRowMotion{settled: true})
+						a.activityItem("interrupted-narrow", block, false, false, func() activityRowMotion { return activityRowMotion{settled: true} })
 					})
 				}, width, 120)
 				label, ok := tt.Find("Interrupted")
@@ -289,7 +289,7 @@ func TestEditActivityShowsPerCallLineCountsBesidePath(t *testing.T) {
 						c.SetTheme(a.palette.UI())
 						c.DisableAnimations()
 						ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-							a.activityItem("edit-row", block, false, false, activityRowMotion{settled: true})
+							a.activityItem("edit-row", block, false, false, func() activityRowMotion { return activityRowMotion{settled: true} })
 						})
 					}, width, 300)
 					tt.SetLocale("zh-CN")

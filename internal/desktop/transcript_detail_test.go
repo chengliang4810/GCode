@@ -38,7 +38,7 @@ func TestTaskOutputDetailShowsTaskAndOutputInsteadOfJSON(t *testing.T) {
 						// TODO(mygo 1.0): .Background(a.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						c.Root().Style(s.Background(a.palette.Background))
 						ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24)).Children(func() {
-							a.activityItem("task-row", block, false, false, activityRowMotion{settled: true})
+							a.activityItem("task-row", block, false, false, func() activityRowMotion { return activityRowMotion{settled: true} })
 						})
 					}, width, 400)
 					tt.SetLocale(language)
@@ -410,7 +410,7 @@ func TestActivityDiffFillsViewportWidth(t *testing.T) {
 					c.SetTheme(a.palette.UI())
 					c.DisableAnimations()
 					ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-						a.activityItem("edit-row", block, false, false, activityRowMotion{settled: true})
+						a.activityItem("edit-row", block, false, false, func() activityRowMotion { return activityRowMotion{settled: true} })
 					})
 				}, width, 400)
 				if err := tt.Click("Edit"); err != nil {

@@ -144,11 +144,11 @@ func (a *App) transcriptList(scroll *transcriptScroll, rows []conversationRow, r
 	return list
 }
 
-func (a *App) manualActivityFold(id string, open *bool, parent string) func() {
+func (a *App) manualActivityFold(id string, open func() bool, parent string) func() {
 	motion := a.activityMotion
 	return func() {
-		a.rememberActivityFold(id, *open)
-		if *open && parent != "" {
+		a.rememberActivityFold(id, open())
+		if open() && parent != "" {
 			a.rememberActivityFold(parent, true)
 		}
 		if motion != nil {

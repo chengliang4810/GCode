@@ -52,7 +52,7 @@ func TestTranscriptActivityRowsGrowForLargeInterfaceText(t *testing.T) {
 				theme.FontSize = fontSize
 				c.SetTheme(theme)
 				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-					a.activityItem("scaled-read", block, false, false, activityRowMotion{settled: true})
+					a.activityItem("scaled-read", block, false, false, func() activityRowMotion { return activityRowMotion{settled: true} })
 				})
 			}, 480, 160)
 			row, ok := tt.Find("Read: a-long-file-name.md")

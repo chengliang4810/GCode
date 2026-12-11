@@ -71,7 +71,6 @@ type transcriptPane struct {
 // it shows: its share of the message, the message's footer when it is the
 // entry's last row, and the pane's working trailer when there is no active group.
 func (a *App) transcriptRowView(pane transcriptPane, entries []contracts.Message, rows []conversationRow, index int, layout transcriptRowLayout) {
-	c := ui.Current()
 	row := rows[index]
 	workingGroup := row.Working
 	var message contracts.Message
@@ -98,24 +97,15 @@ func (a *App) transcriptRowView(pane transcriptPane, entries []contracts.Message
 	if row.User {
 		pane.cache.bindMessageRailRow(wrapper, index)
 	}
-	// The framework polls for the pointer: the row under it claims the hover,
-	// and the row that had it gives it up.
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	if wrapper.Hovered() {
-		a.hoverTranscriptRow(pane.scope, row.Key, true)
-	} else if a.transcriptHover[pane.scope] == row.Key {
-		a.hoverTranscriptRow(pane.scope, row.Key, false)
-	}
+	wrapper.OnHover(func(over bool) { a.hoverTranscriptRow(pane.scope, row.Key, over) })
+	ui.OnCleanup(func() { a.hoverTranscriptRow(pane.scope, row.Key, false) })
 	wrapper.Children(func() {
 		column := ui.Column().Style(style.Width(style.Fill))
 		if layout.width > 0 {
-			// TODO(mygo 1.0): .MaxWidth is an attribute now: put s.MaxWidth(…) in the element's Style, given a signal or a function of the state
-			column.MaxWidth(layout.width)
+			column.Style(style.MaxWidth(layout.width))
 		}
-		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-		column.Padding(0, layout.padding).Children(func() {
+		column.Style(style.Padding(0, layout.padding)).Children(func() {
 			if row.TopGap > 0 {
-				// TODO(mygo 1.0): .Height(row.TopGap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Box().Style(style.Height(row.TopGap), style.NoShrink(true))
 			}
 			var liveActivity transcriptRow
@@ -137,20 +127,18 @@ func (a *App) transcriptRowView(pane transcriptPane, entries []contracts.Message
 					}
 					a.workflowActivityCards(pane.session, block.Activity, layout.width)
 				} else if block.Block != nil {
-					// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-					c.Key(block.ID)
 					body := message
 					body.Streaming = message.Streaming && block.Block.ID == pane.cache.streamingText
 					previous := a.transcriptTableLayout
 					a.transcriptTableLayout = layout
-					a.transcriptBlock(body, *block.Block)
+					ui.Column().Key(block.ID).Style(style.Width(style.Fill)).Children(func() { a.transcriptBlock(body, *block.Block) })
 					a.transcriptTableLayout = previous
 				}
 			}
 			if row.Last && !row.User && row.Message >= 0 {
 				if !message.Streaming {
 					a.replyFileSummary(message)
-					a.transcriptFooter(message, a.transcriptEntryHovered(pane.scope, message.ID))
+					a.transcriptFooter(message, func() bool { return a.transcriptEntryHovered(pane.scope, message.ID) })
 				}
 				a.workflowCompletionCards(message, layout.width)
 				if workflowLaunchBlock(message.Blocks) == "" {
@@ -184,21 +172,30 @@ func (a *App) transcriptRowAt(cache *transcriptCache, message contracts.Message,
 // separate list items, so its footer reads back whether any of them holds the
 // pointer, rather than one message element answering for all of them.
 func (a *App) hoverTranscriptRow(pane, key string, over bool) {
-	if a.transcriptHover == nil {
-		a.transcriptHover = map[string]string{}
+	if !over {
+		if hovered := a.transcriptHover[pane]; hovered != nil && hovered.Peek() == key {
+			hovered.Set("")
+		}
+		return
 	}
-	switch {
-	case over:
-		a.transcriptHover[pane] = key
-	case a.transcriptHover[pane] == key:
-		delete(a.transcriptHover, pane)
-	}
+	a.transcriptHoveredRow(pane).Set(key)
 }
 
-// transcriptEntryHovered reports whether the pointer is over any row of the
-// entry: a row's key is the entry's, or the entry's and its block's.
+func (a *App) transcriptHoveredRow(pane string) *ui.Signal[string] {
+	if a.transcriptHover == nil {
+		a.transcriptHover = map[string]*ui.Signal[string]{}
+	}
+	hovered := a.transcriptHover[pane]
+	if hovered == nil {
+		hovered = ui.NewSignal("")
+		a.transcriptHover[pane] = hovered
+	}
+	return hovered
+}
+
+// A row key is the entry's ID, or the entry's ID followed by its block ID.
 func (a *App) transcriptEntryHovered(pane, entryID string) bool {
-	key := a.transcriptHover[pane]
+	key := a.transcriptHoveredRow(pane).Get()
 	return key != "" && (key == entryID || strings.HasPrefix(key, entryID+":"))
 }
 
@@ -209,8 +206,6 @@ func (a *App) activityGroup(row transcriptRow, message contracts.Message, status
 	c := ui.Current()
 	headerHeight := activityHeaderHeightFor()
 	root := ui.Column().Key(row.ID).Style(style.Width(style.Fill))
-	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
-	open := ui.Local(root, "open", func() bool { return false })
 	openKey := "activity-open:" + row.ID
 	liveKey := "activity-opened-live:" + row.ID
 	manualOpen, manual := a.expanded[openKey]
@@ -228,7 +223,7 @@ func (a *App) activityGroup(row transcriptRow, message contracts.Message, status
 		delete(a.expanded, openKey)
 		manualOpen = false
 	}
-	*open = manualOpen || !manual && autoExpand && !row.Compact && row.LiveTail
+	open := ui.NewSignal(manualOpen || !manual && autoExpand && !row.Compact && row.LiveTail)
 	summary := a.activitySummary(row.Summary)
 	status, working := a.workingDisplayFor(statusSession)
 	title := summary
@@ -245,76 +240,67 @@ func (a *App) activityGroup(row transcriptRow, message contracts.Message, status
 	now := c.Now()
 	streaming := message.Streaming && len(row.Activity) > 0 && len(message.Blocks) > 0 &&
 		row.Activity[len(row.Activity)-1].ID == message.Blocks[len(message.Blocks)-1].ID
-	wasOpen := ui.Local(root, "activity-was-open", func() bool { return false })
-	animate := *wasOpen && *open && !still
-	*wasOpen = *open
 	var starts []time.Time
-	if message.Streaming {
-		starts = a.activityRevealStarts(row.ID, row.Activity, streaming, animate, now)
+	if message.Streaming && len(row.Activity) > 0 {
+		_, seen := a.activityReveals[row.ID+":"+row.Activity[0].ID]
+		starts = a.activityRevealStarts(row.ID, row.Activity, streaming, seen && open.Peek() && !still, now)
 	}
-	var motions []activityRowMotion
-	if message.Streaming {
-		motions = make([]activityRowMotion, len(row.Activity))
-	}
-	animating := false
-	for i := range motions {
-		progress := activityRevealProgress(starts[i], now, still, activityRowRevealDuration, activityRowRevealEase)
-		connector := activityRevealProgress(starts[i], now, still, activityConnectorDuration, activityConnectorEase)
-		incoming, branch := activityConnectorParts(connector, i > 0)
-		next := float32(0)
-		if i+1 < len(starts) {
-			next = activityRevealProgress(starts[i+1], now, reduce, activityConnectorDuration, activityConnectorEase)
+	clock := ui.NewSignal(now)
+	if !still {
+		var deadline time.Time
+		for _, start := range starts {
+			if !start.IsZero() {
+				end := start.Add(max(activityRowRevealDuration, activityConnectorDuration))
+				if end.After(deadline) {
+					deadline = end
+				}
+			}
 		}
-		motions[i] = activityRowMotion{
-			progress: progress, content: branch, incoming: incoming,
-			continuation: activityContinuation(next),
-			settled:      progress >= 1 && connector >= 1,
+		if now.Before(deadline) {
+			ui.OnFrame(func(frame ui.Frame) bool {
+				clock.Set(frame.Now)
+				return frame.Now.Before(deadline)
+			})
 		}
-		animating = animating || !motions[i].settled
 	}
-	if animating && !still {
-		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-		c.After(activityMotionFrame)
-	}
-	// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
-	groupBounds := ui.Local(root, "group-bounds", func() ui.Handle { return ui.Handle{} })
-	headerBounds := ui.Local(root, "header-bounds", func() ui.Handle { return ui.Handle{} })
-	// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
-	root.Bind(groupBounds)
 	motion := a.activityMotion
 	root.Children(func() {
-		// TODO(mygo 1.0): ui.CollapsibleBaseWithAnimation is not in 1.0: see docs/ui/migration.md
-		parts := ui.CollapsibleBaseWithAnimation(open, activityFoldAnimation).Key("activity-toggle:" + row.ID)
-		trigger := parts.Trigger.FillWidth().Justify(style.Start).Label(tr("Activity: ") + summary).
-			Sticky().Top(0).Bind(headerBounds)
-		// The header normally blends with the transcript. Only mask rows
-		// passing behind it while it is pinned above its place in the flow.
+		parts := ui.CollapsibleBase(open)
+		trigger := parts.Trigger.Key("activity-toggle:"+row.ID).
+			Style(style.Width(style.Fill), style.Justify(style.Start), style.Position(style.Sticky),
+				style.Top(0), style.Height(headerHeight), style.Align(style.Center)).
+			Label(tr("Activity: ") + summary)
 		trigger.Draw(func(p *ui.Painter, bounds ui.Rect) {
-			if bounds.Y > groupBounds.Bounds().Y {
+			if bounds.Y > root.Bounds().Y {
 				p.Fill(bounds, a.palette.Background, 0)
 			}
 		})
 		if working {
 			trigger.Label(a.activityStatusLabel(statusSession) + ": " + status.caption)
 		}
-		trigger.Height(headerHeight).AlignItems(style.Center)
-		fold := a.manualActivityFold(row.ID, open, "")
-		trigger.OnClick(func() {
+		fold := a.manualActivityFold(row.ID, open.Peek, "")
+		trigger.OnChange(func() {
 			fold()
-			if !*open && motion != nil && headerBounds.Bounds().Y > groupBounds.Bounds().Y {
+			if !open.Peek() && motion != nil && trigger.Bounds().Y > root.Bounds().Y {
 				motion.alignTop()
 			}
 		})
-		trigger.Children(func() {
-			color := a.palette.Muted
-			if trigger.Hovered() || trigger.FocusVisible() {
-				color = a.palette.Text
+		hovered := ui.NewSignal(false)
+		trigger.OnHover(func(over bool) { hovered.Set(over) })
+		color := func() style.Color {
+			if hovered.Get() || trigger.FocusVisible() {
+				return a.palette.Text
 			}
-			// TODO(mygo 1.0): .Height(headerHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			return a.palette.Muted
+		}
+		trigger.Children(func() {
 			titleRow := ui.Row().Style(style.MinWidth(0), style.Shrink(1), style.Height(headerHeight), style.Align(style.Center), style.Gap(8))
-			if working && !status.retry && *open {
+			if working && !status.retry {
+				ui.Effect(func() { open.Get(); titleRow.Repaint() })
 				titleRow.Draw(func(p *ui.Painter, bounds ui.Rect) {
-					a.activityStem(p, bounds.X+activityTrunkX, bounds.Y+headerHeight/2+6, headerHeight/2-6)
+					if open.Get() {
+						a.activityStem(p, bounds.X+activityTrunkX, bounds.Y+headerHeight/2+6, headerHeight/2-6)
+					}
 				})
 			}
 			titleRow.Children(func() {
@@ -322,7 +308,6 @@ func (a *App) activityGroup(row transcriptRow, message contracts.Message, status
 					a.workingDisplayContent(statusSession, status, true)
 					return
 				}
-				// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				text := ui.Text(title).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(color), style.MinWidth(0), style.Shrink(1), style.SingleLine(true))
 				// Compact mode shows the worked duration instead of the
 				// counts. Anchor the tip to the visible label so it points at
@@ -335,10 +320,10 @@ func (a *App) activityGroup(row transcriptRow, message contracts.Message, status
 					designsystem.ActivityShimmer(text, a.palette.Text)
 				}
 			})
-			// TODO(mygo 1.0): activityDisclosure no longer takes a context: give the key to the element it makes with .Key
-			a.activityDisclosure(parts.Progress(), color, 14)
+			a.activityDisclosure(open, color, 14)
 		})
-		parts.Panel(func() {
+		parts.Panel(func(panel ui.Element) {
+			panel.Style(ui.Animate(&ui.Transition{Animation: activityFoldAnimation}), style.Enter(style.Collapse(true)), style.Exit(style.Collapse(true)))
 			// Source top pad continues the trunk instead of leaving a 2px gap.
 			ui.Box().Style(style.Width(style.Fill), style.Height(2)).Draw(func(p *ui.Painter, r ui.Rect) {
 				a.activityStem(p, r.X+activityTrunkX, r.Y, r.H)
@@ -348,12 +333,8 @@ func (a *App) activityGroup(row transcriptRow, message contracts.Message, status
 				if block.Subagent != nil {
 					ui.Column().Style(style.Width(style.Fill), style.Height(38), style.Padding(4, 0)).Children(func() { a.transcriptSubagent(*block.Subagent) })
 				} else {
-					motion := activityRowMotion{progress: 1, content: 1, incoming: 1, settled: true}
-					if i+1 < len(row.Activity) {
-						motion.continuation = 1
-					}
-					if len(motions) > 0 {
-						motion = motions[i]
+					motion := func() activityRowMotion {
+						return activityMotionAt(starts, i, len(row.Activity), clock.Get(), still)
 					}
 					a.activityItem(row.ID+":"+block.ID, block, i+1 < len(row.Activity), live, motion)
 				}
@@ -362,9 +343,27 @@ func (a *App) activityGroup(row transcriptRow, message contracts.Message, status
 	})
 }
 
-func (a *App) activityDisclosure(progress float32, color style.Color, size float32) ui.Element {
-	return ui.Box().Style(style.Width(18), style.Height(18), style.NoShrink(true)).Draw(func(p *ui.Painter, r ui.Rect) {
-		activityChevron(p, r.X+(r.W-size)/2, r.Y+(r.H-size)/2, size, progress, color)
+func activityMotionAt(starts []time.Time, index, count int, now time.Time, still bool) activityRowMotion {
+	if index >= len(starts) {
+		return activityRowMotion{progress: 1, content: 1, incoming: 1, continuation: disclosureOpacity(index+1 < count), settled: true}
+	}
+	progress := activityRevealProgress(starts[index], now, still, activityRowRevealDuration, activityRowRevealEase)
+	connector := activityRevealProgress(starts[index], now, still, activityConnectorDuration, activityConnectorEase)
+	incoming, branch := activityConnectorParts(connector, index > 0)
+	var next float32
+	if index+1 < len(starts) {
+		next = activityRevealProgress(starts[index+1], now, still, activityConnectorDuration, activityConnectorEase)
+	}
+	return activityRowMotion{progress: progress, content: branch, incoming: incoming, continuation: activityContinuation(next), settled: progress >= 1 && connector >= 1}
+}
+
+func (a *App) activityDisclosure(open *ui.Signal[bool], color func() style.Color, size float32) ui.Element {
+	progress := ui.NewAnimated(disclosureOpacity(open.Peek()), activityFoldAnimation)
+	ui.Watch(open.Get, func(shown, _ bool) { progress.Set(disclosureOpacity(shown)) })
+	chevron := ui.Box().Style(style.Width(18), style.Height(18), style.NoShrink(true))
+	ui.Effect(func() { progress.Get(); color(); chevron.Repaint() })
+	return chevron.Draw(func(p *ui.Painter, r ui.Rect) {
+		activityChevron(p, r.X+(r.W-size)/2, r.Y+(r.H-size)/2, size, progress.Get(), color())
 	})
 }
 
@@ -424,7 +423,7 @@ func (a *App) storeActivityReveal(key string, start time.Time) {
 // the row stays flat, states what it did in the same label word the other rows
 // use, and the file name opens the file itself. No disclosure key, chevron or
 // detail viewport belongs to it.
-func (a *App) activityReadItem(id string, block contracts.Block, continues bool, motion activityRowMotion) {
+func (a *App) activityReadItem(id string, block contracts.Block, continues bool, motion func() activityRowMotion) {
 	rowHeight := activityRowHeightFor()
 	tool := block.Tool
 	color := a.palette.Muted
@@ -432,37 +431,32 @@ func (a *App) activityReadItem(id string, block contracts.Block, continues bool,
 		color = a.palette.Danger
 	}
 	root := ui.Column().Key(id).Style(style.Width(style.Fill))
-	root.Draw(func(p *ui.Painter, r ui.Rect) { a.activityRail(p, r, continues, motion, rowHeight) })
+	root.Draw(func(p *ui.Painter, r ui.Rect) { a.activityRail(p, r, continues, motion(), rowHeight) })
+	ui.Effect(func() { motion(); root.Repaint() })
 	root.Children(func() {
 		row := ui.Row().Style(style.Width(style.Fill), style.Justify(style.Start)).Label(tr("Read") + ": " + tool.Path)
-		if motion.settled {
-			// TODO(mygo 1.0): .AlignItems is an attribute now: put s.Align(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-			row.Height(rowHeight).AlignItems(style.Center)
-		} else {
-			// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .AlignItems is an attribute now: put s.Align(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .ClipY is an attribute now: put s.Overflow(s.ClipY) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-			row.Height(rowHeight*motion.progress).ClipY().AlignItems(style.Start).
-				Style(ui.LiveOpacity(motion.content)).Margin(activityRevealLift*(1-motion.content), 0, 0, 0)
-		}
+		row.Style(activityRowStyle(motion, rowHeight))
 		row.Children(func() {
 			a.activityRowIcon("document", color, rowHeight)
-			// TODO(mygo 1.0): .Height(rowHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Height(rowHeight), style.Margin(0, 0, 0, activityTextGap), style.Align(style.Center), style.Gap(8), style.TextColor(color)).Children(func() {
-				// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(tr("Read")).Style(style.FontSize(design.TextSize(design.TextBase)), style.LineHeight(1.5), style.TextColor(color), style.SingleLine(true), style.NoShrink(true))
 				a.activityFileBadge("activity-file:"+id, tool.Path, color)
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if summary := activityReadSummary(*tool); summary != "" {
-					// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(summary).Style(style.MinWidth(0), style.Shrink(1), style.FontSize(design.TextSize(design.TextBase)), style.LineHeight(1.5), style.TextColor(color), style.SingleLine(true))
 				}
 			})
 		})
+	})
+}
+
+func activityRowStyle(motion func() activityRowMotion, height float32) style.Attr {
+	return style.Dynamic(func() style.Attr {
+		frame := motion()
+		if frame.settled {
+			return style.Of(style.Height(height), style.Align(style.Center))
+		}
+		return style.Of(style.Height(height*frame.progress), style.Overflow(style.ClipY), style.Align(style.Start),
+			ui.LiveOpacity(frame.content), style.Margin(activityRevealLift*(1-frame.content), 0, 0, 0))
 	})
 }
 
@@ -504,18 +498,16 @@ func firstLine(text string) string {
 	return ""
 }
 
-func (a *App) activityItem(id string, block contracts.Block, continues, live bool, motion activityRowMotion) {
+func (a *App) activityItem(id string, block contracts.Block, continues, live bool, motion func() activityRowMotion) {
 	rowHeight := activityRowHeightFor()
 	if block.Tool != nil && block.Tool.Category() == contracts.ToolReadFile {
 		a.activityReadItem(id, block, continues, motion)
 		return
 	}
 	root := ui.Column().Key(id).Style(style.Width(style.Fill))
-	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
-	open := ui.Local(root, "open", func() bool { return false })
-	*open = a.expanded["activity-open:"+id]
+	open := ui.NewSignal(a.expanded["activity-open:"+id])
 	label, detail, glyph := activityTitle(block)
-	if block.Kind == "reasoning" && !*open {
+	if block.Kind == "reasoning" {
 		detail = reasoningPreview(block.Text, live)
 	}
 	color := a.palette.Muted
@@ -529,16 +521,10 @@ func (a *App) activityItem(id string, block contracts.Block, continues, live boo
 	if tool := block.Tool; tool != nil && tool.Status == "completed" && !tool.Failed() {
 		change = tool.Diff
 	}
-	root.Draw(func(p *ui.Painter, r ui.Rect) {
-		if motion.settled {
-			p.FillPath(activityRailPath(r.X, r.Y, r.H, continues, rowHeight), a.activityInk(.12))
-			return
-		}
-		p.FillPath(activityRailRevealPath(r.X, r.Y, r.H, continues, motion.incoming, motion.content, motion.continuation, rowHeight), a.activityInk(.12))
-	})
+	root.Draw(func(p *ui.Painter, r ui.Rect) { a.activityRail(p, r, continues, motion(), rowHeight) })
+	ui.Effect(func() { motion(); root.Repaint() })
 	root.Children(func() {
-		// TODO(mygo 1.0): ui.CollapsibleBaseWithAnimation is not in 1.0: see docs/ui/migration.md
-		parts := ui.CollapsibleBaseWithAnimation(open, activityFoldAnimation).Key("activity-item-toggle:" + id)
+		parts := ui.CollapsibleBase(open)
 		// 行名由动作词和可读描述拼成，描述缺省时只留动作词：块编号是数据
 		// 标识，读屏念出来对用户没有意义。
 		accessibleDetail := detail
@@ -567,66 +553,54 @@ func (a *App) activityItem(id string, block contracts.Block, continues, live boo
 		if change != nil {
 			accessibleLabel += fmt.Sprintf(" +%d -%d", change.Additions, change.Deletions)
 		}
-		trigger := parts.Trigger.FillWidth().Justify(style.Start).Label(accessibleLabel)
-		if motion.settled {
-			trigger.Height(rowHeight).AlignItems(style.Center)
-		} else {
-			// The row grows in while its content fades and lifts with the
-			// branch leg of the slower connector draw.
-			trigger.Height(rowHeight*motion.progress).ClipY().AlignItems(style.Start).
-				Style(ui.LiveOpacity(motion.content)).Margin(activityRevealLift*(1-motion.content), 0, 0, 0)
-		}
-		trigger.OnClick(a.manualActivityFold(id, open, strings.TrimSuffix(id, ":"+block.ID)))
+		trigger := parts.Trigger.Key("activity-item-toggle:"+id).
+			Style(style.Width(style.Fill), style.Justify(style.Start), activityRowStyle(motion, rowHeight)).Label(accessibleLabel)
+		trigger.OnChange(a.manualActivityFold(id, open.Peek, strings.TrimSuffix(id, ":"+block.ID)))
+		hovered := ui.NewSignal(false)
+		trigger.OnHover(func(over bool) { hovered.Set(over) })
 		trigger.Children(func() {
-			// TODO(mygo 1.0): .Height(rowHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Box().Style(style.Width(activityGutter), style.Height(rowHeight), style.NoShrink(true)).Children(func() {
-				// TODO(mygo 1.0): .Top(max(0, (rowHeight-activityIconSize)/2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Row().Style(style.Position(style.Absolute), style.Left(activityIconLeft), style.Top(max(0, (rowHeight-activityIconSize)/2)), style.Width(activityIconSize), style.Height(activityIconSize), style.TextColor(color)).Children(func() { icon(glyph, activityIconSize) })
 			})
-			// TODO(mygo 1.0): .Height(rowHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Height(rowHeight), style.Margin(0, 0, 0, activityTextGap), style.Align(style.Center), style.Gap(8), style.TextColor(color)).Children(func() {
-				text := color
-				if trigger.Hovered() && (block.Tool == nil || !block.Tool.Failed()) &&
-					(block.Hook == nil || block.Hook.Status != "failed" && block.Hook.Status != "blocked") {
-					text = a.palette.Text
+				text := func() style.Color {
+					if hovered.Get() && (block.Tool == nil || !block.Tool.Failed()) &&
+						(block.Hook == nil || block.Hook.Status != "failed" && block.Hook.Status != "blocked") {
+						return a.palette.Text
+					}
+					return color
 				}
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if label != "" {
-					// TODO(mygo 1.0): .TextColor(text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(tr(label)).Style(style.FontSize(design.TextSize(design.TextBase)), style.LineHeight(1.5), style.TextColor(text), style.SingleLine(true), style.NoShrink(true))
 				}
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if activityFile(block) {
 					a.activityFileBadge("activity-file:"+id, block.Tool.Path, color)
 				} else if detail != "" {
-					// TODO(mygo 1.0): .TextColor(text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text(detail).Style(style.MinWidth(0), style.Shrink(1), style.FontSize(design.TextSize(design.TextBase)), style.LineHeight(1.5), style.TextColor(text), style.SingleLine(true))
+					ui.Text(func() string {
+						if block.Kind == "reasoning" && open.Get() {
+							return ""
+						}
+						return detail
+					}).Style(style.MinWidth(0), style.Shrink(1), style.FontSize(design.TextSize(design.TextBase)), style.LineHeight(1.5), style.TextColor(text), style.SingleLine(true))
 				}
 				if change != nil {
-					// TODO(mygo 1.0): controlDiffStats no longer takes a context: give the key to the element it makes with .Key
 					controlDiffStats(change.Additions, change.Deletions)
 				}
 				if block.Hook != nil {
-					// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(string(block.Hook.Event)).Style(style.NoShrink(true), style.FontSize(design.TextSize(design.TextBase)), style.TextColor(color))
-					// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(tr(hookStatusLabel(block.Hook.Status))).Style(style.NoShrink(true), style.FontSize(design.TextSize(design.TextBase)), style.TextColor(color))
 				}
 				if tool := block.Tool; tool != nil && tool.Status == "interrupted" {
 					// A cancelled call keeps the row's own ink; the label alone
 					// says it stopped early instead of finishing.
-					// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(tr("Interrupted")).Key("activity-interrupted:"+id).Style(style.NoShrink(true), style.FontSize(design.TextSize(design.TextBase)), style.TextColor(a.palette.Muted))
 				}
-				// TODO(mygo 1.0): activityDisclosure no longer takes a context: give the key to the element it makes with .Key
-				// TODO(mygo 1.0): .Opacity(disclosureOpacity(trigger.Hovered() || trigger.FocusVisible())) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Opacity(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				a.activityDisclosure(parts.Progress(), color, 12).
-					Style(style.Opacity(disclosureOpacity(trigger.Hovered() || trigger.FocusVisible())))
+				a.activityDisclosure(open, text, 12).
+					Style(style.Opacity(func() float32 { return disclosureOpacity(hovered.Get() || trigger.FocusVisible()) }))
 			})
 		})
-		parts.Panel(func() {
+		parts.Panel(func(panel ui.Element) {
+			panel.Style(ui.Animate(&ui.Transition{Animation: activityFoldAnimation}), style.Enter(style.Collapse(true)), style.Exit(style.Collapse(true)))
 			ui.Column().Style(style.Width(style.Fill), style.Padding(0, 0, 1, activityGutter+activityTextGap), style.Gap(0)).Children(func() {
 				detail := block
 				detail.ID = id
@@ -637,14 +611,11 @@ func (a *App) activityItem(id string, block contracts.Block, continues, live boo
 }
 
 func (a *App) activityFileBadge(key, path string, color style.Color) {
-	c := ui.Current()
 	file, open := a.activityFileContext(path)
-	if key != "" {
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		c = c.Key(key)
-	}
-	// TODO(mygo 1.0): .Background(a.activityInk(.06)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	badge := ui.ButtonBase().Style(style.Height(max(22, design.TextSize(design.TextBase)*1.5)), style.MinWidth(0), style.Shrink(1), style.Padding(0, 6, 0, 1), style.Gap(2), style.Radius(5), style.Background(a.activityInk(.06)), style.TextColor(color), style.Align(style.Center), style.Justify(style.Start)).Label(tr("Open file: ") + path)
+	if key != "" {
+		badge.Key(key)
+	}
 	name := activityBasename(path)
 	if path != name {
 		badge.Tooltip(path)
@@ -653,10 +624,8 @@ func (a *App) activityFileBadge(key, path string, color style.Color) {
 	badge.Children(func() {
 		ui.Row().Style(style.Width(20), style.Height(20), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() { ui.Icon(workbench.FileIcon(file, a.palette.Dark)).Style(style.Width(14), style.Height(14)) })
 		title := ui.Text(name).Style(style.MinWidth(0), style.Shrink(1), style.SingleLine(true), style.FontSize(design.TextSize(design.TextBase)), style.LineHeight(1.5), style.TextColor(color))
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if path == name {
-			// TODO(mygo 1.0): ui.TooltipWhenTruncated is not in 1.0: see docs/ui/migration.md
-			ui.TooltipWhenTruncated(badge, title, name)
+			title.TooltipTruncated()
 		}
 	})
 }
@@ -719,32 +688,17 @@ func (a *App) activityDetail(block contracts.Block, live bool) {
 func (a *App) activityDiff(tool contracts.ToolCall) {
 	change := *tool.Diff
 	lineHeight := float32(a.state.Settings.Appearance.CodeFontSize) * 1.5
-	// TODO(mygo 1.0): .MaxHeight(activityDetailLines*lineHeight + 12) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	container := ui.ScrollView().Key("activity-diff-viewport:"+tool.ID).Style(style.Width(style.Fill), style.MaxHeight(activityDetailLines*lineHeight+12), style.Padding(6, 0)).Label(tr("Activity diff"))
-	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
-	cache := ui.Local(container, "diff", func() activityDiffCache {
-		return activityDiffCache{old: change.OldContent, current: change.NewContent, state: editor.DiffState{Old: editor.NewBuffer(change.OldContent), New: editor.NewBuffer(change.NewContent), Layout: editor.DiffUnified, FitContent: true, Wrap: false, NoLineNumbers: true, NoSeparators: true}}
-	})
-	if cache.old != change.OldContent {
-		cache.old = change.OldContent
-		cache.state.Old.Reset(change.OldContent)
+	state := &editor.DiffState{
+		Old: editor.NewBuffer(change.OldContent), New: editor.NewBuffer(change.NewContent),
+		Layout: editor.DiffUnified, FitContent: true, Wrap: false, NoLineNumbers: true, ExpandUnchanged: true,
 	}
-	if cache.current != change.NewContent {
-		cache.current = change.NewContent
-		cache.state.New.Reset(change.NewContent)
-	}
-	state := &cache.state
-	state.Font = ui.Font{Family: design.MonoFont(a.state.Settings.Appearance.CodeFont), Size: float32(a.state.Settings.Appearance.CodeFontSize)}
+	state.Font = editor.Font{Family: design.MonoFont(a.state.Settings.Appearance.CodeFont), Size: float32(a.state.Settings.Appearance.CodeFontSize)}
 	state.LineHeight = 1.5
 	state.Theme = &editor.Theme{Text: a.palette.Muted, Background: style.Color{}, Added: a.palette.Success, Deleted: a.palette.Danger}
 	container.Children(func() {
-		editor.DiffView(state).FillWidth().Label(tr("Change details"))
+		editor.DiffView(state).Style(style.Width(style.Fill)).Label(tr("Change details"))
 	})
-}
-
-type activityDiffCache struct {
-	old, current string
-	state        editor.DiffState
 }
 
 // replyRetryable reports whether the reply's own turn ended failed or
@@ -772,65 +726,71 @@ func (a *App) replyRetryable(message contracts.Message) bool {
 	return run.Status == runStatusFailed || run.Status == runStatusInterrupted
 }
 
-type messageCopyFeedback struct {
-	result   string
-	until    time.Time
-	announce bool
-}
-
-func transcriptCopyButton(message contracts.Message) bool {
+func transcriptCopyButton(message contracts.Message) func() bool {
 	c := ui.Current()
-	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-	c.Key("copy-message:" + message.ID)
 	var button ui.Element
 	if message.Role == "user" {
 		button = inlineIconButtonBase(tr("Copy message"))
 	} else {
 		button = ui.ButtonBase().Style(style.Width(16), style.Height(16), style.Align(style.Center), style.Justify(style.Start))
 	}
-	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
-	state := ui.Local(button, "feedback", func() messageCopyFeedback { return messageCopyFeedback{} })
-	label, glyph := "Copy message", "copy"
-	if state.announce {
-		state.announce = false
-		state.until = c.Now().Add(1500 * time.Millisecond)
-		c.Announce(tr(state.result))
-	}
-	active := c.Now().Before(state.until)
-	if active {
-		label, glyph = state.result, "check"
-		if label != "Copied" {
-			glyph = "close"
-			// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-			button.TextColor(style.Palette.Danger)
+	feedback := ui.NewSignal("")
+	label := func() string {
+		if result := feedback.Get(); result != "" {
+			return tr(result)
 		}
-		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-		c.After(state.until.Sub(c.Now()))
+		return tr("Copy message")
 	}
-	button.Label(tr(label)).Tooltip(tr(label)).Children(func() {
-		if message.Role == "user" {
-			userMessageActionIcon(glyph)
-		} else {
-			icon(glyph, 12)
+	button.Key("copy-message:" + message.ID).Label(label).Tooltip(label).
+		Style(style.When(func() bool { return feedback.Get() == "Copy failed. Try again." }, style.TextColor(style.Palette.Danger)))
+	button.Children(func() {
+		ui.Dynamic(func() {
+			glyph := "copy"
+			switch feedback.Get() {
+			case "Copied":
+				glyph = "check"
+			case "Copy failed. Try again.":
+				glyph = "close"
+			}
+			if message.Role == "user" {
+				userMessageActionIcon(glyph)
+			} else {
+				icon(glyph, 12)
+			}
+		})
+	})
+	var cancel func()
+	closed := false
+	ui.OnCleanup(func() {
+		closed = true
+		if cancel != nil {
+			cancel()
 		}
 	})
 	button.OnClick(func() {
 		c.WriteClipboardThen(contracts.MessageText(message), func(err error) {
-			state.result = "Copied"
-			if err != nil {
-				state.result = "Copy failed. Try again."
+			if closed {
+				return
 			}
-			state.announce = true
+			if cancel != nil {
+				cancel()
+			}
+			result := "Copied"
+			if err != nil {
+				result = "Copy failed. Try again."
+			}
+			feedback.Set(result)
+			c.Announce(tr(result))
+			cancel = c.After(1500*time.Millisecond, func() { feedback.Set("") })
 		})
 	})
-	return active || button.Focused()
+	return func() bool { return feedback.Get() != "" || button.Focused() }
 }
 
-func (a *App) transcriptFooter(message contracts.Message, hovered bool) {
+func (a *App) transcriptFooter(message contracts.Message, hovered func() bool) {
 	ui.Row().Style(style.Width(style.Fill), style.MinHeight(max(16, design.TextSize(design.TextSmall)*1.5)), style.Margin(8, 0, 0, 0), style.Gap(6), style.Align(style.Center)).Children(func() {
 		row := ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center))
-		var metricsOpen func() bool
-		copyVisible := false
+		var metricsOpen, copyVisible func() bool
 		row.Children(func() {
 			copyVisible = transcriptCopyButton(message)
 			metricsOpen = a.replyMetricsView(message)
@@ -845,14 +805,9 @@ func (a *App) transcriptFooter(message contracts.Message, hovered bool) {
 			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(date(message.CreatedAt.Local(), "Jan 2, 3:04 PM")).Key("message-date:"+message.ID).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Muted))
 		})
-		if !hovered && !copyVisible {
-			row.Style(style.Dynamic(func() style.Attr {
-				if metricsOpen() {
-					return ui.LiveOpacity(1)
-				}
-				return ui.LiveOpacity(0)
-			}))
-		}
+		row.Style(ui.LiveOpacity(func() float32 {
+			return disclosureOpacity(hovered() || copyVisible() || metricsOpen())
+		}))
 	})
 }
 
