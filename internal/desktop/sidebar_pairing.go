@@ -21,17 +21,31 @@ type invitationView struct {
 	err        string
 }
 
+func (s *sidebarState) pairingVisibility() *ui.Signal[bool] {
+	if s.mobileOpen == nil {
+		s.mobileOpen = ui.NewSignal(false)
+	}
+	return s.mobileOpen
+}
+
+func (s *sidebarState) invitation() *ui.Signal[invitationView] {
+	if s.pairing == nil {
+		s.pairing = ui.NewSignal(invitationView{})
+	}
+	return s.pairing
+}
+
 func (a *App) openLocalPairing() {
-	a.sidebarUI.mobileOpen = true
+	a.sidebarUI.pairingVisibility().Set(true)
 	a.refreshLocalInvitation()
 }
 
 func (a *App) refreshLocalInvitation() {
-	view := &a.sidebarUI.pairing
-	if a.issuePairingInvitation == nil || view.busy {
+	view := a.sidebarUI.invitation()
+	if a.issuePairingInvitation == nil || view.Peek().busy {
 		return
 	}
-	*view = invitationView{busy: true}
+	view.Set(invitationView{busy: true})
 	a.sidebarUI.pairingVersion++
 	version := a.sidebarUI.pairingVersion
 	issue := a.issuePairingInvitation
@@ -63,66 +77,58 @@ func (a *App) refreshLocalInvitation() {
 			if version != a.sidebarUI.pairingVersion {
 				return
 			}
-			view.busy = false
 			if err != nil {
-				view.err = err.Error()
+				view.Set(invitationView{err: err.Error()})
 				return
 			}
-			view.invitation, view.bitmap = invite, bitmap
+			view.Set(invitationView{invitation: invite, bitmap: bitmap})
 		}
 	})
 }
 
 func (a *App) sidebarMobileDialog() {
-	c := ui.Current()
-	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-	clipboard := c
-	view := &a.sidebarUI.pairing
-	a.settingsDialog("sidebar-mobile-dialog", "Allow other devices to connect", &a.sidebarUI.mobileOpen, 480, func() {
+	clipboard := ui.Current()
+	visible := a.sidebarUI.pairingVisibility()
+	invitation := a.sidebarUI.invitation()
+	a.drawSettingsDialogSignal("sidebar-mobile-dialog", "Allow other devices to connect", visible, 480, false, "", func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
 			if a.localSharing != nil {
-				// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
 				textButton(tr("Configure remote access")).OnClick(func() {
-					a.sidebarUI.mobileOpen = false
+					visible.Set(false)
 					a.editLocalSharing()
 				})
 			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if a.issuePairingInvitation == nil {
 				ui.Text(tr("Remote access is disabled for this device."))
 				return
 			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if view.busy {
-				ui.Text(tr("Generating pairing invitation…"))
-			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if view.err != "" {
-				ui.Text(tr(view.err))
-			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if view.bitmap != nil {
-				ui.Text(view.invitation.Name)
-				mode := "HTTPS direct connection"
-				if strings.HasPrefix(view.invitation.Address, "ws") {
-					mode = "Relay connection"
+			ui.DynamicOn(invitation.Get, func(view invitationView) {
+				if view.busy {
+					ui.Text(tr("Generating pairing invitation…"))
 				}
-				ui.Text(tr(mode))
-				ui.Image(view.bitmap).Key("pairing-qr").Style(s.Width(pairingQRSize), s.Height(pairingQRSize)).Label(tr("Pairing QR code"))
-				ui.Text(tr("Expires at") + " " + view.invitation.ExpiresAt.Local().Format(time.TimeOnly))
-				link := view.invitation.Link
-				// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-				textButton(tr("Copy pairing link")).
-					Disabled(!time.Now().Before(view.invitation.ExpiresAt)).
-					OnClick(func() {
-						if time.Now().Before(view.invitation.ExpiresAt) {
-							clipboard.WriteClipboard(link)
-						}
-					})
-			}
-			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+				if view.err != "" {
+					ui.Text(tr(view.err))
+				}
+				if view.bitmap != nil {
+					ui.Text(view.invitation.Name)
+					mode := "HTTPS direct connection"
+					if strings.HasPrefix(view.invitation.Address, "ws") {
+						mode = "Relay connection"
+					}
+					ui.Text(tr(mode))
+					ui.Image(view.bitmap).Key("pairing-qr").Style(s.Width(pairingQRSize), s.Height(pairingQRSize)).Label(tr("Pairing QR code"))
+					ui.Text(tr("Expires at") + " " + view.invitation.ExpiresAt.Local().Format(time.TimeOnly))
+					textButton(tr("Copy pairing link")).
+						Disabled(!time.Now().Before(view.invitation.ExpiresAt)).
+						OnClick(func() {
+							if time.Now().Before(view.invitation.ExpiresAt) {
+								clipboard.WriteClipboard(view.invitation.Link)
+							}
+						})
+				}
+			})
 			textButton(tr("Refresh pairing invitation")).
-				Disabled(view.busy).OnClick(a.refreshLocalInvitation)
+				Disabled(func() bool { return invitation.Get().busy }).OnClick(a.refreshLocalInvitation)
 		})
-	})
+	}, nil)
 }

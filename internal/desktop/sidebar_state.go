@@ -9,8 +9,8 @@ type sidebarState struct {
 	projection             sidebarProjectionCache
 	revision               *ui.Signal[uint64]
 	dialogState            *sidebarDialogs
-	mobileOpen             bool
-	pairing                invitationView
+	mobileOpen             *ui.Signal[bool]
+	pairing                *ui.Signal[invitationView]
 	pairingVersion         uint64
 	selection              int
 	selectedSession        string

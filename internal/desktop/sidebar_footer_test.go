@@ -86,7 +86,7 @@ func TestSidebarFooterOpensPairing(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !a.sidebarUI.mobileOpen || a.route == "settings" {
+	if !a.sidebarUI.pairingVisibility().Peek() || a.route == "settings" {
 		t.Fatalf("devices action did not open pairing over the current page: %q", a.route)
 	}
 }

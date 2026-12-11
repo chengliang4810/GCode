@@ -130,8 +130,8 @@ func (a *App) saveLocalSharing() {
 			form.addresses = nil
 			form.visible.Set(false)
 			a.sidebarUI.pairingVersion++
-			a.sidebarUI.pairing = invitationView{}
-			a.sidebarUI.mobileOpen = input.Enabled
+			a.sidebarUI.invitation().Set(invitationView{})
+			a.sidebarUI.pairingVisibility().Set(input.Enabled)
 			if input.Enabled {
 				a.refreshLocalInvitation()
 			}

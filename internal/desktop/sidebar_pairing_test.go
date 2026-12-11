@@ -26,20 +26,27 @@ func TestSidebarPairingCopiesTheDisplayedInvitation(t *testing.T) {
 		if err := tt.Click(a.t("Devices")); err != nil {
 			t.Fatal(err)
 		}
-		deadline := time.Now().Add(time.Second)
-		for a.sidebarUI.pairing.bitmap == nil && time.Now().Before(deadline) {
-			tt.Frame()
-			time.Sleep(time.Millisecond)
+		checkInvitation := func() {
+			t.Helper()
+			if _, ok := tt.Find(a.t("Pairing QR code")); !ok || !tt.HasText(invite.Name) {
+				t.Fatal("local pairing dialog did not show the device and QR")
+			}
+			if err := tt.Click(a.t("Copy pairing link")); err != nil {
+				t.Fatal(err)
+			}
+			if got := tt.Clipboard(); got != invite.Link {
+				t.Fatal("clipboard did not receive the displayed invitation")
+			}
 		}
-		if a.sidebarUI.pairing.bitmap == nil || !tt.HasText("Workstation") {
-			t.Fatal("local pairing dialog did not show the device and QR")
-		}
-		if err := tt.Click(a.t("Copy pairing link")); err != nil {
+		checkInvitation()
+		invite.Name = "Refreshed workstation"
+		invite.Link = "gcode://connect?host=https%3A%2F%2Fworkstation.example&code=JKLMNPQR"
+		if err := tt.Click(a.t("Refresh pairing invitation")); err != nil {
 			t.Fatal(err)
 		}
-		tt.Frame()
-		if got := tt.Clipboard(); got != invite.Link {
-			t.Fatal("clipboard did not receive the displayed invitation")
+		checkInvitation()
+		if tt.HasExactText("Workstation") {
+			t.Fatal("refresh retained the previous invitation")
 		}
 	}
 }
