@@ -44,7 +44,14 @@ const (
 // app is the whole phone client: one window and one selected host projection.
 // It implements no business behaviour — every conversation, run and tool call
 // belongs to the host, and the phone only shows what the host sends.
+type mobileRoute struct {
+	screen                 int
+	host, project, session string
+	drafting, finding      bool
+}
+
 type app struct {
+	route               *ui.Signal[mobileRoute]
 	scanPairingCode     func(context.Context, mobileqrscan.Labels) (string, error)
 	scanningPairingCode bool
 	win                 *mygo.Window
@@ -117,6 +124,7 @@ type app struct {
 func newApp() *app {
 	return &app{
 		link:              newLink(),
+		route:             ui.NewSignal(mobileRoute{}),
 		workspace:         sessionWorkspace{open: ui.NewSignal(false)},
 		phone:             phoneUI{panel: ui.NewSignal(panelPick), panelOpen: ui.NewSignal(false)},
 		projectQuery:      ui.NewSignal(""),
@@ -131,6 +139,26 @@ func newApp() *app {
 
 // view is the single build function of the window.
 func (a *app) view() {
+	a.syncRoute()
+	c := ui.Current()
+	type layout struct {
+		route mobileRoute
+		theme *ui.Theme
+		wide  bool
+	}
+	ui.DynamicOn(func() layout {
+		return layout{a.route.Get(), c.Theme(), a.wide()}
+	}, func(_ layout) { a.routeView() })
+}
+
+func (a *app) syncRoute() {
+	a.route.Set(mobileRoute{
+		screen: a.screen, host: a.deviceAddress, project: a.projectID, session: a.openSession,
+		drafting: a.drafting, finding: a.conversationFindOpen(),
+	})
+}
+
+func (a *app) routeView() {
 	started := time.Now()
 	if a.find.owner != nil && !a.conversationFindOpen() {
 		a.find = conversationFindState{}
@@ -209,10 +237,7 @@ func (a *app) wide() bool {
 // repaint schedules one build. It is safe to call from any goroutine, which is
 // what the link's frame callback does.
 func (a *app) repaint() {
-	if a.win == nil {
-		return
-	}
-	a.win.Update(func() {})
+	a.update(func() {})
 }
 
 // handleConnectLink fills the connect screen from a link, so a
@@ -368,11 +393,15 @@ func (a *app) resumeConversation() bool {
 // update runs fn where the screens are built: on the window's own goroutine
 // when there is a window, and in place in a headless test.
 func (a *app) update(fn func()) {
-	if a.win == nil {
+	apply := func() {
 		fn()
+		a.syncRoute()
+	}
+	if a.win == nil {
+		apply()
 		return
 	}
-	a.win.Update(fn)
+	a.win.Update(apply)
 }
 
 func (a *app) create() {
