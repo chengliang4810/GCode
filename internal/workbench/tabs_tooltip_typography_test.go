@@ -38,6 +38,7 @@ func TestTabTooltipUsesDetachedSystemFontAndSnappedLineBox(t *testing.T) {
 						s.renderTabTooltip(tabTooltipPass{visible: owner})
 					}, 500, 200)
 					tt.SetScale(scale)
+					tt.Frame()
 					card, ok := tt.card(close)
 					if !ok {
 						t.Fatal("production tooltip card missing")

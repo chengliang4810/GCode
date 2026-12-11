@@ -91,6 +91,7 @@ func TestTabTooltipCandidateMeasuresActualStyledLeaf(t *testing.T) {
 
 					}, 800, 120)
 					tt.SetScale(scale)
+					tt.Frame()
 					if kind == "rtl-context" {
 						tt.SetDirection(ui.RightToLeft)
 					}
@@ -133,6 +134,7 @@ func TestTabTooltipShortLeafUsesSourceLogicalCeil(t *testing.T) {
 						s.renderTabTooltip(tabTooltipPass{visible: owner})
 					}, 800, 220)
 					tt.SetScale(scale)
+					tt.Frame()
 					card, ok := tt.card(close)
 					if !ok {
 						t.Fatal("production card missing")
@@ -181,6 +183,7 @@ func TestTabTooltipLeafCeilLeavesConstrainedAndUnsupportedPathsUnchanged(t *test
 						s.renderTabTooltip(tabTooltipPass{visible: owner})
 					}, 800, 240)
 					tt.SetScale(scale)
+					tt.Frame()
 					if kind == "rtl-context" {
 						tt.SetDirection(ui.RightToLeft)
 					}
