@@ -198,7 +198,7 @@ func TestTranscriptDetailsScrollCompleteContentWithinTwentyFourLines(t *testing.
 				block.Tool = &contracts.ToolCall{Output: content.String()}
 			}
 			// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
-			var outer ui.ScrollState
+			outer := ui.NewScrollState()
 			var size float32
 			tt := ui.NewTester(func() {
 				c := ui.Current()
@@ -208,7 +208,7 @@ func TestTranscriptDetailsScrollCompleteContentWithinTwentyFourLines(t *testing.
 				if block.Tool != nil {
 					size = float32(a.state.Settings.Appearance.CodeFontSize)
 				}
-				ui.ScrollView().Key("outer").TrackScroll(&outer).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+				ui.ScrollView().Key("outer").TrackScroll(outer).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 					a.activityDetail(block, false)
 					ui.Text("After the detail")
 					ui.Box().Style(s.Height(1200))
@@ -344,11 +344,11 @@ func TestTranscriptDiffUsesOneBoundedScrollingViewport(t *testing.T) {
 		Command: "apply changes", Diff: &contracts.Change{OldContent: old.String(), NewContent: current.String()},
 	}}
 	// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
-	var outer ui.ScrollState
+	outer := ui.NewScrollState()
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(a.palette.UI())
-		ui.ScrollView().TrackScroll(&outer).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		ui.ScrollView().TrackScroll(outer).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 			a.activityDetail(block, false)
 			ui.Text("Below diff")
 			ui.Box().Style(s.Height(1000))

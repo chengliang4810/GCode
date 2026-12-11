@@ -25,7 +25,7 @@ type transcriptTableState struct {
 	dataGeneration, measureGeneration uint64
 	measureFont                       ui.Font
 	id                                string
-	scroll, preview                   ui.ScrollState
+	scroll, preview                   *ui.ScrollState
 	widths                            []float32
 	opened, downloadOpen              *ui.Signal[bool]
 	frame                             *ui.Signal[ui.Rect]
@@ -56,7 +56,7 @@ func (a *App) transcriptTableBlock(document *parser.Document, index int) bool {
 	root := ui.Column().Key(fmt.Sprintf("markdown-table:%d", document.Block(index).Start)).Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.Gap(8)).
 		Label(tr("Markdown table")).Focusable()
 	state := &transcriptTableState{id: strconv.FormatUint(root.ID(), 10), dataGeneration: 1,
-		downloadOpen: ui.NewSignal(false), frame: ui.NewSignal(ui.Rect{})}
+		scroll: ui.NewScrollState(), preview: ui.NewScrollState(), downloadOpen: ui.NewSignal(false), frame: ui.NewSignal(ui.Rect{})}
 	table := readTranscriptTable(document, index)
 	natural := a.measureTranscriptTable(table, state)
 	viewport := c.Size()
@@ -130,7 +130,7 @@ func (a *App) transcriptTableBlock(document *parser.Document, index int) bool {
 					a.linkSelection = linkui.BeginSelection(frame)
 					defer func() { a.linkSelection = previous }()
 					ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.NoShrink(true), s.Width(s.Fill)).
-						Key(state.key("table-content")).TrackScroll(&state.scroll).Scrollbars(false).Label(tr("Table contents")).
+						Key(state.key("table-content")).TrackScroll(state.scroll).Scrollbars(false).Label(tr("Table contents")).
 						Children(func() { a.transcriptTableRows(table, widths, true, &state.rows) })
 				})
 				a.tableEdgeShadows(frame, state)
@@ -512,7 +512,7 @@ func (a *App) transcriptTablePreview(table transcriptTableData, state *transcrip
 					})
 				})
 			}
-			ui.ScrollView().Style(s.Overflow(s.ScrollBoth), s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Key(state.key("table-preview-content")).TrackScroll(&state.preview).
+			ui.ScrollView().Style(s.Overflow(s.ScrollBoth), s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Key(state.key("table-preview-content")).TrackScroll(state.preview).
 				Label(tr("Table preview contents")).Children(func() { a.transcriptTableRows(table, widths, false, &state.previewRows) })
 		})
 		a.linkSelection.Menu(scope)

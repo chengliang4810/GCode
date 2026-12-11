@@ -767,7 +767,7 @@ func (a *composerController) modelListPanel(budget, providerWidth, modelWidth fl
 	}
 	var providerCard ui.Element
 	providerRows := make(map[string]ui.Element)
-	var providerScroll ui.ScrollState
+	providerScroll := ui.NewScrollState()
 	providers := func() {
 		var surface ui.Element
 		providerCard, surface = card("model-provider-menu")
@@ -776,7 +776,7 @@ func (a *composerController) modelListPanel(budget, providerWidth, modelWidth fl
 		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 		providerCard.Style(s.Width(providerWidth), s.Height(leftHeight), s.Shrink(0))
 		surface.Children(func() {
-			ui.ScrollView().TrackScroll(&providerScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Gap(2)).Children(func() {
+			ui.ScrollView().TrackScroll(providerScroll).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Gap(2)).Children(func() {
 				if a.picker != nil {
 					for _, option := range a.picker.choices {
 						label := tr(option.label)

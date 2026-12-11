@@ -81,7 +81,7 @@ type todoPanelState struct {
 	expanded, earlier, later bool
 	dismissed                bool
 	openedAt                 time.Time
-	scroll                   ui.ScrollState
+	scroll                   *ui.ScrollState
 }
 
 func (s *todoPanelState) observe(write todoWrite) {
@@ -94,7 +94,7 @@ func (s *todoPanelState) observe(write todoWrite) {
 	if fresh {
 		s.expanded, s.earlier, s.later = false, false, false
 		// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
-		s.scroll = ui.ScrollState{}
+		s.scroll = ui.NewScrollState()
 	}
 	s.write = write
 	after := summarizeTodos(write.Items)
@@ -211,7 +211,7 @@ func (a *App) todoTray(session contracts.Session, scope string) {
 		a.attachedFade(rows, state.openedAt)
 		rows.Children(func() {
 			// TODO(mygo 1.0): controlTodoScroll no longer takes a context: give the key to the element it makes with .Key
-			controlTodoScroll(&state.scroll, height*.3).Children(func() {
+			controlTodoScroll(state.scroll, height*.3).Children(func() {
 				start, end := todoFocusWindow(state.write.Items, state.summary)
 				fold := func(earlier bool, count int) {
 					side, noun, open := "later", "%d later", &state.later

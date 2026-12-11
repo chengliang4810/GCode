@@ -31,7 +31,7 @@ func TestTranscriptTableVirtualRowsKeepHeightAndSelection(t *testing.T) {
 	table := largeTable(t)
 	var rows transcriptTableRowsState
 	// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
-	var scroll ui.ScrollState
+	scroll := ui.NewScrollState()
 	width := float32(180)
 	tt := ui.NewTester(func() {
 		c := ui.Current()
@@ -39,7 +39,7 @@ func TestTranscriptTableVirtualRowsKeepHeightAndSelection(t *testing.T) {
 		c.SetTheme(a.palette.UI())
 		a.prepareTranscriptMarkdown()
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Selectable().Children(func() {
-			ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).TrackScroll(&scroll).Children(func() { a.transcriptTableRows(table, []float32{width, width}, true, &rows) })
+			ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).TrackScroll(scroll).Children(func() { a.transcriptTableRows(table, []float32{width, width}, true, &rows) })
 		})
 	}, 400, 300)
 	tt.Frame()

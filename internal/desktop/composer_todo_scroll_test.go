@@ -10,14 +10,14 @@ import (
 
 func TestTodoScrollFadesActualPixelsAtOverflowEdges(t *testing.T) {
 	// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
-	var scroll ui.ScrollState
+	scroll := ui.NewScrollState()
 	contentHeight := float32(300)
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.DisableAnimations()
 		c.Root().Style(s.Background(s.RGB(0, 0, 255)))
 		// TODO(mygo 1.0): controlTodoScroll no longer takes a context: give the key to the element it makes with .Key
-		controlTodoScroll(&scroll, 100).Children(func() {
+		controlTodoScroll(scroll, 100).Children(func() {
 			ui.Box().Style(s.Width(s.Fill), s.Height(contentHeight), s.NoShrink(true), s.Background(s.RGB(255, 0, 0)))
 		})
 	}, 100, 100)
