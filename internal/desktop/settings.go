@@ -154,7 +154,7 @@ func (a *App) settingsView() {
 			}
 			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if (a.section == "Providers" || a.section == "Devices" || a.section == "Cloud" || a.section == "Billing") && a.integrationUI.Error != "" {
-				designsystem.RowButton().FillWidth().Label(tr("Dismiss settings error")).OnClick(func() { a.integrationUI.Error = "" }).Children(func() {
+				designsystem.RowButton().Style(style.Width(style.Fill)).Label(tr("Dismiss settings error")).OnClick(func() { a.integrationUI.Error = "" }).Children(func() {
 					// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(a.integrationUI.Error).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(a.palette.Readable(a.palette.Danger)))
 				})
@@ -231,25 +231,21 @@ func (a *App) settingsToggle(label string, value *bool, after ...func()) {
 }
 
 func (a *App) settingsChoice(label string, value *string, options []settingOption, after func()) {
-	c := ui.Current()
-	selected := *value
-	display := selected
-	for _, option := range options {
-		if option.value == selected {
-			display = option.label
-			break
+	selected := ui.NewSignal(*value)
+	shown := func() string {
+		current := selected.Get()
+		for _, option := range options {
+			if option.value == current {
+				return a.settingOptionText(label, current, option.label)
+			}
 		}
+		return a.settingOptionText(label, current, current)
 	}
-	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-	sel := designsystem.Select(c.Key(label), value)
-	shown := a.settingOptionText(label, selected, display)
+	sel := designsystem.SelectSignal(selected)
+	sel.Trigger.Key(label)
 	searchable := label == "Interface font" || label == "Terminal font" || label == "Code & diff font"
-	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
-	filter := ui.Local(sel.Trigger, "font-filter", func() string { return "" })
-	if !sel.Open() {
-		*filter = ""
-	}
-	sel.Trigger.Label(tr("Choose ") + tr(label)).Value(shown).MinWidth(124).OnChange(func() {
+	sel.Trigger.Label(tr("Choose ") + tr(label)).Value(shown).Style(style.MinWidth(124)).OnChange(func() {
+		*value = selected.Peek()
 		if after != nil {
 			after()
 		}
@@ -259,38 +255,39 @@ func (a *App) settingsChoice(label string, value *string, options []settingOptio
 		icon("alt-arrow-down", 13)
 	})
 	if searchable {
-		sel.Trigger.Width(220)
+		sel.Trigger.Style(style.Width(220))
 	}
 	sel.Popup(func(panel ui.Element) {
-		designsystem.SelectPopup(panel).MinWidth(200).Children(func() {
+		designsystem.SelectPopup(panel).Style(style.MinWidth(200)).Children(func() {
+			filter := ui.NewSignal("")
 			if searchable {
-				// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-				panel.Width(220)
-				designsystem.TextInput(c.Key("font-search"), filter).Label(tr("Search fonts")).Placeholder(tr("Search fonts")).FillWidth().AutoFocus().Margin(3, 3, 6, 3)
+				panel.Style(style.Width(220))
+				input := designsystem.TextInputSignal(filter).Placeholder(tr("Search fonts"))
+				input.Element.Key("font-search").Label(tr("Search fonts")).AutoFocus().Style(style.Width(style.Fill), style.Margin(3, 3, 6, 3))
 			}
 			ui.ScrollView().Key("options-scroll").Style(style.MaxHeight(280)).Children(func() {
 				ui.Column().Style(style.Gap(2)).Children(func() {
-					matches := 0
-					for _, option := range options {
-						if searchable && !strings.Contains(strings.ToLower(option.label), strings.ToLower(strings.TrimSpace(*filter))) {
-							continue
-						}
-						matches++
-						item := designsystem.SelectItem(sel.Item(option.value)).Label(a.settingOptionText(label, option.value, option.label))
-						if searchable {
-							item.Label(tr("Select ") + tr(label) + " " + a.settingOptionText(label, option.value, option.label))
-						}
-						item.Children(func() {
-							ui.Text(a.settingOptionText(label, option.value, option.label)).Style(style.Grow(1), style.SingleLine(true))
-							if option.value == selected {
-								icon("check", 13)
+					ui.Dynamic(func() {
+						matches := 0
+						for _, option := range options {
+							if searchable && !strings.Contains(strings.ToLower(option.label), strings.ToLower(strings.TrimSpace(filter.Get()))) {
+								continue
 							}
-						})
-					}
-					if matches == 0 {
-						// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Text(tr("No matching fonts")).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(a.palette.Muted), style.Padding(6, 8))
-					}
+							matches++
+							item := designsystem.SelectItem(sel.Item(option.value)).Label(a.settingOptionText(label, option.value, option.label))
+							if searchable {
+								item.Label(tr("Select ") + tr(label) + " " + a.settingOptionText(label, option.value, option.label))
+							}
+							item.Children(func() {
+								ui.Text(a.settingOptionText(label, option.value, option.label)).Style(style.Grow(1), style.SingleLine(true))
+								ui.Show(func() bool { return option.value == selected.Get() }, func() { icon("check", 13) })
+							})
+						}
+						if matches == 0 {
+							// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Text(tr("No matching fonts")).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(a.palette.Muted), style.Padding(6, 8))
+						}
+					})
 				})
 			})
 		})
@@ -300,19 +297,19 @@ func (a *App) settingsChoice(label string, value *string, options []settingOptio
 // settingsEffortTheme chooses the device-local reasoning-slider preset. The
 // trigger and every row carry the preset's three-stop swatch.
 func (a *App) settingsEffortTheme() {
-	c := ui.Current()
 	value := &a.state.Settings.Appearance.EffortTheme
-	current := contracts.NormalizeEffortTheme(*value)
-	shown := tr(design.EffortThemeLabel(current))
-	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-	sel := designsystem.Select(c.Key("Reasoning theme"), value)
-	sel.Trigger.Label(tr("Choose ") + tr("Reasoning theme")).Value(shown).MinWidth(148).OnChange(a.saveSettings).Children(func() {
-		controlEffortSwatch(design.EffortPaletteFor(current, a.palette))
+	selected := ui.NewSignal(*value)
+	current := func() contracts.EffortTheme { return contracts.NormalizeEffortTheme(selected.Get()) }
+	shown := func() string { return tr(design.EffortThemeLabel(current())) }
+	sel := designsystem.SelectSignal(selected)
+	sel.Trigger.Key("Reasoning theme")
+	sel.Trigger.Label(tr("Choose ") + tr("Reasoning theme")).Value(shown).Style(style.MinWidth(148)).OnChange(func() { *value = selected.Peek(); a.saveSettings() }).Children(func() {
+		ui.Dynamic(func() { controlEffortSwatch(design.EffortPaletteFor(current(), a.palette)) })
 		ui.Text(shown).Style(style.Grow(1), style.SingleLine(true))
 		icon("alt-arrow-down", 13)
 	})
 	sel.Popup(func(panel ui.Element) {
-		designsystem.SelectPopup(panel).MinWidth(200).Children(func() {
+		designsystem.SelectPopup(panel).Style(style.MinWidth(200)).Children(func() {
 			ui.ScrollView().Key("effort-theme-options").Style(style.MaxHeight(280)).Children(func() {
 				ui.Column().Style(style.Gap(2)).Children(func() {
 					for _, theme := range contracts.EffortThemeValues() {
@@ -322,9 +319,7 @@ func (a *App) settingsEffortTheme() {
 						item.Children(func() {
 							controlEffortSwatch(design.EffortPaletteFor(theme, a.palette))
 							ui.Text(label).Style(style.Grow(1), style.SingleLine(true))
-							if theme == current {
-								icon("check", 13)
-							}
+							ui.Show(func() bool { return theme == current() }, func() { icon("check", 13) })
 						})
 					}
 				})
@@ -337,20 +332,20 @@ func (a *App) settingsEffortTheme() {
 // group from the loading plugin. The
 // trigger and every row show the indicator itself, moving as it does there.
 func (a *App) settingsActivityIndicator() {
-	c := ui.Current()
 	const label = "Loading indicator"
 	value := &a.state.Settings.Appearance.ActivityIndicator
-	current := activitySpinner(*value).Name
-	shown := a.settingOptionText(label, current, current)
-	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-	sel := designsystem.Select(c.Key(label), value)
-	sel.Trigger.Label(tr("Choose ") + tr(label)).Value(shown).MinWidth(148).OnChange(a.saveSettings).Children(func() {
-		a.controlIndicatorPreview(current)
+	selected := ui.NewSignal(*value)
+	current := func() string { return activitySpinner(selected.Get()).Name }
+	shown := func() string { return a.settingOptionText(label, current(), current()) }
+	sel := designsystem.SelectSignal(selected)
+	sel.Trigger.Key(label)
+	sel.Trigger.Label(tr("Choose ") + tr(label)).Value(shown).Style(style.MinWidth(148)).OnChange(func() { *value = selected.Peek(); a.saveSettings() }).Children(func() {
+		ui.Dynamic(func() { a.controlIndicatorPreview(current()) })
 		ui.Text(shown).Style(style.Grow(1), style.SingleLine(true))
 		icon("alt-arrow-down", 13)
 	})
 	sel.Popup(func(panel ui.Element) {
-		designsystem.SelectPopup(panel).MinWidth(200).Children(func() {
+		designsystem.SelectPopup(panel).Style(style.MinWidth(200)).Children(func() {
 			ui.ScrollView().Key("loading-indicator-options").Style(style.MaxHeight(280)).Children(func() {
 				ui.Column().Style(style.Gap(2)).Children(func() {
 					// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
@@ -360,9 +355,7 @@ func (a *App) settingsActivityIndicator() {
 						item.Children(func() {
 							a.controlIndicatorPreview(option.value)
 							ui.Text(text).Style(style.Grow(1), style.SingleLine(true))
-							if option.value == current {
-								icon("check", 13)
-							}
+							ui.Show(func() bool { return option.value == current() }, func() { icon("check", 13) })
 						})
 					}
 				})
@@ -520,10 +513,10 @@ func shortcutKeyName(key ui.Key) string {
 	return map[ui.Key]string{ui.KeyEnter: "Enter", ui.KeySpace: "Space", ui.KeyTab: "Tab", ui.KeyDelete: "Delete", ui.KeyHome: "Home", ui.KeyEnd: "End", ui.KeyPageUp: "PageUp", ui.KeyPageDown: "PageDown", ui.KeyLeft: "Left", ui.KeyRight: "Right", ui.KeyUp: "Up", ui.KeyDown: "Down", ui.KeyComma: ",", ui.KeyPeriod: ".", ui.KeySlash: "/", ui.KeyBackquote: "`", ui.KeyMinus: "-", ui.KeyEqual: "="}[key]
 }
 
-func recordedShortcut(event ui.InputEvent) string {
+func recordedShortcut(event ui.KeyEvent) string {
 	key := event.Key
-	if event.PhysicalKey != ui.KeyUnknown {
-		key = event.PhysicalKey
+	if event.Physical != ui.KeyUnknown {
+		key = event.Physical
 	}
 	name := shortcutKeyName(key)
 	if name == "" {
@@ -646,7 +639,6 @@ func (a *App) generalSettings() {
 }
 
 func (a *App) appearanceSettings() {
-	c := ui.Current()
 	p := &a.state.Settings.Appearance
 	sectionTitle(tr("Color scheme"))
 	ui.RadioGroup(func() {
@@ -783,9 +775,16 @@ func (a *App) appearanceSettings() {
 		})
 		line()
 		a.settingsRow("Conversation width", "Maximum width for messages and the composer.", func() {
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			designsystem.StepSlider(c.Key("conversation-width"), &p.TranscriptWidth, 560, 1200, 16).Width(150).Label(tr("Conversation width")).OnChange(a.saveSettings)
-			textButton(tr("Reset")).OnClick(func() { p.TranscriptWidth = 736; a.saveSettings() })
+			width := ui.NewSignal(p.TranscriptWidth)
+			designsystem.StepSliderSignal(width, 560, 1200, 16).Key("conversation-width").Style(style.Width(150)).Label(tr("Conversation width")).OnChange(func() {
+				p.TranscriptWidth = width.Peek()
+				a.saveSettings()
+			})
+			textButton(tr("Reset")).OnClick(func() {
+				p.TranscriptWidth = 736
+				width.Set(p.TranscriptWidth)
+				a.saveSettings()
+			})
 		})
 		line()
 		a.settingsRow("Render math", "Typeset LaTeX in messages. Off shows the source as code.", func() { a.settingsToggle("Render math", &p.RenderMath) })
@@ -857,17 +856,16 @@ func fontSizeValues() []float64 {
 	return values
 }
 func (a *App) settingsSizeChoice(label string, value *float64, values []float64) {
-	c := ui.Current()
-	selected := *value
+	selected := ui.NewSignal(*value)
 	unit := " px"
 	if label == "Math size" {
 		unit = "%"
 	}
 	format := func(size float64) string { return fmt.Sprintf(tr("%g%s"), size, unit) }
-	shown := format(selected)
-	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-	sel := designsystem.Select(c.Key(label), value)
-	sel.Trigger.Label(tr("Choose ") + tr(label)).Value(shown).OnChange(a.saveSettings).Children(func() {
+	shown := func() string { return format(selected.Get()) }
+	sel := designsystem.SelectSignal(selected)
+	sel.Trigger.Key(label)
+	sel.Trigger.Label(tr("Choose ") + tr(label)).Value(shown).OnChange(func() { *value = selected.Peek(); a.saveSettings() }).Children(func() {
 		ui.Text(shown)
 		icon("alt-arrow-down", 13)
 	})
@@ -1074,9 +1072,8 @@ func (a *App) recordShortcut(id, label string, binding *string) {
 	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if a.expanded["shortcut:"+id] {
 		// TODO(mygo 1.0): .Background(a.palette.Raised) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): HandleInput is gone: use OnPointer, OnPointerMove, OnKey, OnScroll and OnTouch
-		ui.Box().Key("shortcut-recorder-"+id).Style(style.Width(178), style.MinHeight(30), style.Padding(7, 10), style.Radius(8), style.Background(a.palette.Raised)).Focusable().AutoFocus().Label(tr("Record shortcut for ") + tr(label)).HandleInput(func(event ui.InputEvent) bool {
-			if event.Kind != ui.InputKeyDown || event.Repeat {
+		ui.Box().Key("shortcut-recorder-"+id).Style(style.Width(178), style.MinHeight(30), style.Padding(7, 10), style.Radius(8), style.Background(a.palette.Raised)).Focusable().AutoFocus().Label(tr("Record shortcut for ") + tr(label)).OnKey(func(event ui.KeyEvent) bool {
+			if event.Repeat {
 				return false
 			}
 			if event.Key == ui.KeyEscape {
@@ -1133,19 +1130,23 @@ func (a *App) recordShortcut(id, label string, binding *string) {
 	})
 }
 func (a *App) fileSettings() {
-	c := ui.Current()
 	f := &a.state.Settings.Files
 	a.settingsCard(func() {
-		a.settingsRow("Autosave", "", func() { a.settingsToggle("Autosave", &f.Autosave) })
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if f.Autosave {
+		autosave := ui.NewSignal(f.Autosave)
+		a.settingsRow("Autosave", "", func() {
+			a.settingsToggle("Autosave", &f.Autosave, func() { autosave.Set(f.Autosave) })
+		})
+		ui.Show(autosave.Get, func() {
 			line()
 			a.settingsRow("Autosave delay", "", func() {
 				lang := a.state.Settings.General.Language
-				shown := autosaveDelayLabel(f.AutosaveDelay, lang)
-				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-				sel := designsystem.Select(c.Key("autosave-delay"), &f.AutosaveDelay)
-				sel.Trigger.Label(tr("Choose Autosave delay")).Value(shown).OnChange(a.saveSettings).Children(func() {
+				delay := ui.NewSignal(f.AutosaveDelay)
+				shown := func() string { return autosaveDelayLabel(delay.Get(), lang) }
+				sel := designsystem.SelectSignal(delay)
+				sel.Trigger.Key("autosave-delay").Label(tr("Choose Autosave delay")).Value(shown).OnChange(func() {
+					f.AutosaveDelay = delay.Peek()
+					a.saveSettings()
+				}).Children(func() {
 					ui.Text(shown)
 					icon("alt-arrow-down", 13)
 				})
@@ -1157,7 +1158,7 @@ func (a *App) fileSettings() {
 					})
 				})
 			})
-		}
+		})
 		line()
 		a.settingsRow("Word wrap", "", func() { a.settingsToggle("Word wrap", &f.WordWrap) })
 		line()

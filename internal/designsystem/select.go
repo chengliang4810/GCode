@@ -9,8 +9,15 @@ import (
 // Select creates a shared selector with a styled trigger.
 func Select[T comparable](value *T) *ui.SelectParts[T] {
 	selected := ui.NewSignal(*value)
+	parts := SelectSignal(selected)
+	parts.Trigger.OnChange(func() { *value = selected.Peek() })
+	return parts
+}
+
+// SelectSignal creates a shared selector backed by a reactive value.
+func SelectSignal[T comparable](selected *ui.Signal[T]) *ui.SelectParts[T] {
 	parts := ui.SelectBase(selected)
-	SelectTrigger(parts.Trigger).OnChange(func() { *value = selected.Peek() })
+	SelectTrigger(parts.Trigger)
 	return parts
 }
 
