@@ -226,11 +226,12 @@ func (a *App) subagentTranscriptFooter(session contracts.Session) {
 				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(label).Key("subagent-model:"+session.ID).Style(s.MaxWidth(s.Percent(100)), s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Muted))
 				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if stats := a.metricsFor(session.ID, ""); metricsAvailable(stats) {
+				read := a.metricsReader(session.ID, "")
+				ui.Show(func() bool { return metricsAvailable(read()) }, func() {
 					ui.Row().Key("subagent-metrics:"+session.ID).Style(s.MinWidth(0), s.MarginStart(s.AutoMargin)).Children(func() {
-						a.metricsGroup("conversation-metrics:"+session.ID, stats, false)
+						a.metricsGroup("conversation-metrics:"+session.ID, read, false)
 					})
-				}
+				})
 			})
 			if decision := a.subagentDecisionForSession(session.ID); decision != nil {
 				a.modelDecisionDetails("subagent-decision:"+session.ID, decision)

@@ -89,7 +89,7 @@ func (a *App) metricTokens(n int64, unknown bool) string {
 		return "—"
 	}
 	number := a.metricNumber(n)
-	return fmt.Sprintf(tr("%s Token"), number)
+	return fmt.Sprintf(a.t("%s Token"), number)
 }
 
 func metricCache(t contracts.ModelRequestTotals) string {
@@ -117,19 +117,25 @@ func (a *App) conversationMetricsView(sessionID string) {
 	if sessionID == "" {
 		return
 	}
+	read := a.metricsReader(sessionID, "")
+	ui.Show(func() bool { return metricsAvailable(read()) }, func() {
+		a.metricsGroup("conversation-metrics:"+sessionID, read, false)
+	})
+}
+
+func (a *App) metricsReader(sessionID, turnID string) func() conversationMetrics {
 	if a.conversationMetricsRevision == nil {
 		a.conversationMetricsRevision = ui.NewSignal(uint64(0))
 	}
 	saved := ui.NewMemoFunc(func() contracts.ExecutionMetrics {
 		a.conversationMetricsRevision.Get()
-		return a.state.Metrics[sessionID].Own
-	}, func(left, right contracts.ExecutionMetrics) bool { return reflect.DeepEqual(left, right) })
-	ui.Dynamic(func() {
-		stats := a.projectExecutionMetrics(saved.Get())
-		if metricsAvailable(stats) {
-			a.metricsGroup("conversation-metrics:"+sessionID, stats, false)
+		metrics := a.state.Metrics[sessionID]
+		if turnID != "" {
+			return metrics.OwnTurns[turnID]
 		}
-	})
+		return metrics.Own
+	}, func(left, right contracts.ExecutionMetrics) bool { return reflect.DeepEqual(left, right) })
+	return func() conversationMetrics { return a.projectExecutionMetrics(saved.Get()) }
 }
 
 func (a *App) publishConversationMetrics() {
@@ -139,20 +145,28 @@ func (a *App) publishConversationMetrics() {
 }
 
 func (a *App) replyMetricsView(message contracts.Message) func() bool {
-	if message.TurnID != "" {
-		stats := a.metricsFor(message.SessionID, message.TurnID)
-		if stats.totals.Requests != 0 {
-			return a.metricsGroup("reply-metrics:"+message.ID, stats, true)
-		}
+	if message.TurnID == "" {
+		return func() bool { return false }
 	}
-	return func() bool { return false }
+	read := a.metricsReader(message.SessionID, message.TurnID)
+	open := ui.NewSignal(false)
+	ui.Show(func() bool { return read().totals.Requests != 0 }, func() {
+		visible := a.metricsGroup("reply-metrics:"+message.ID, read, true)
+		ui.Watch(visible, func(shown, _ bool) { open.Set(shown) })
+		ui.OnCleanup(func() { open.Set(false) })
+	})
+	return open.Get
 }
 
-func (a *App) metricsGroup(scope string, stats conversationMetrics, reply bool) func() bool {
+func (a *App) metricsGroup(scope string, read func() conversationMetrics, reply bool) func() bool {
 	c := ui.Current()
 	viewport := c.Size()
-	elapsed := ui.NewSignal(stats.wallDuration)
-	if stats.clock != nil {
+	elapsed := ui.NewSignal(time.Duration(0))
+	ui.WatchFunc(read, func(stats, _ conversationMetrics) {
+		elapsed.Set(stats.wallDuration)
+		if stats.clock == nil {
+			return
+		}
 		var cancel func()
 		var tick func()
 		tick = func() {
@@ -161,37 +175,46 @@ func (a *App) metricsGroup(scope string, stats conversationMetrics, reply bool) 
 		}
 		cancel = c.After(time.Second, tick)
 		ui.OnCleanup(func() { cancel() })
-	}
+	}, nil)
 	group := ui.Row().Key(scope).Style(s.MinWidth(0), s.Gap(design.Metrics().Gap), s.Align(s.Center)).
 		Label(tr("Conversation statistics"))
 	timingOpen := ui.NewSignal(false)
 	usageOpen := ui.NewSignal(false)
-	t := stats.totals
-	tokens := a.metricTokens(t.Input+t.Output, t.UnknownUsage > 0 || t.Unrecorded)
-	usageReading := []func() string{func() string { return tokens }}
-	if _, known := t.CacheHitFraction(); known {
-		usageReading = append(usageReading, func() string { return fmt.Sprintf(tr("Cache hit %s"), metricCache(t)) })
+	cacheLabel, usageLabel := tr("Cache hit %s"), tr("Usage")
+	tokens := func() string {
+		t := read().totals
+		return a.metricTokens(t.Input+t.Output, t.UnknownUsage > 0 || t.Unrecorded)
 	}
+	cache := func() string {
+		t := read().totals
+		if _, known := t.CacheHitFraction(); known {
+			return fmt.Sprintf(cacheLabel, metricCache(t))
+		}
+		return ""
+	}
+	usageReading := []func() string{tokens, cache}
 	group.Children(func() {
 		button := func(timing bool) {
 			reading, label, glyph, kind := usageReading, tr("Conversation usage"), "metrics-database", "usage"
 			visible, other := usageOpen, timingOpen
 			if reply {
 				label = tr("Turn usage")
-				reading = []func() string{func() string { return tr("Usage") + " " + tokens }}
+				reading = []func() string{func() string { return usageLabel + " " + tokens() }}
 			}
 			if timing {
 				visible, other = timingOpen, usageOpen
 				label, glyph, kind = tr("Time taken"), "clock-circle", "time"
-				reading = []func() string{func() string { return label + " " + metricDuration(elapsed.Get(), stats.wallKnown) }}
+				reading = []func() string{func() string { return label + " " + metricDuration(elapsed.Get(), read().wallKnown) }}
 			}
 			spoken := func() string {
 				if timing {
 					return reading[0]()
 				}
-				parts := make([]string, len(reading))
-				for i, part := range reading {
-					parts[i] = part()
+				parts := make([]string, 0, len(reading))
+				for _, part := range reading {
+					if value := part(); value != "" {
+						parts = append(parts, value)
+					}
 				}
 				return label + ": " + strings.Join(parts, ", ")
 			}
@@ -205,12 +228,12 @@ func (a *App) metricsGroup(scope string, stats conversationMetrics, reply bool) 
 					controlMetricPanel(label).Children(func() {
 						if timing {
 							ui.Dynamic(func() {
-								current := stats
+								current := read()
 								current.wallDuration = elapsed.Get()
 								a.metricsTimePanel(scope, current)
 							})
 						} else {
-							a.metricsUsagePanel(scope, stats, reply)
+							ui.Dynamic(func() { a.metricsUsagePanel(scope, read(), reply) })
 						}
 					})
 				})

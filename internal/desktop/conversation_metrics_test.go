@@ -234,11 +234,12 @@ func TestConversationMetricsElapsedSecondsAndStableDigits(t *testing.T) {
 					a.state.Settings.General.Language = language
 					a.palette = design.Palette("gcode-dark", dark)
 					stats := conversationMetrics{turns: 2, wallKnown: true, totals: contracts.ModelRequestTotals{Requests: 47, Input: 100}}
+					reading := ui.NewSignalFunc(stats, func(a, b conversationMetrics) bool { return a.wallDuration == b.wallDuration })
 					tt := ui.NewTester(func() {
 						c := ui.Current()
 						c.SetTheme(a.palette.UI())
 						ui.Row().Style(s.Width(s.Fill), s.Justify(s.End)).Children(func() {
-							a.metricsGroup("elapsed", stats, reply)
+							a.metricsGroup("elapsed", reading.Get, reply)
 						})
 					}, 900, 100)
 					tt.SetLocale(i18n.Native(language))
@@ -255,6 +256,7 @@ func TestConversationMetricsElapsedSecondsAndStableDigits(t *testing.T) {
 						for i, seconds := range []int{11, 12, 18, 19, 20, 22, 28, 38, 48, 58, 59} {
 							for _, fractional := range []time.Duration{100 * time.Millisecond, 900 * time.Millisecond} {
 								stats.wallDuration = format.base + time.Duration(seconds)*time.Second + fractional
+								reading.Set(stats)
 								tt.Frame()
 								duration := fmt.Sprintf("%ds", seconds)
 								if format.prefix != "" {
@@ -292,15 +294,15 @@ func TestConversationMetricsFooterThemesAndNarrowWidth(t *testing.T) {
 		publishMetricsFixture(a)
 		for _, width := range []int{320, 720} {
 			var dateLabel string
-			showReply := true
+			showReply := ui.NewSignal(true)
 			tt := ui.NewTester(func() {
 				c := ui.Current()
 				c.SetTheme(a.palette.UI())
 				dateLabel = date(message.CreatedAt.Local(), "Jan 2, 3:04 PM")
 				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-					if showReply {
+					ui.Show(showReply, func() {
 						a.transcriptFooter(message, func() bool { return true })
-					}
+					})
 					a.conversationMetricsView("metrics")
 				})
 			}, float32(width), 700)
@@ -340,7 +342,7 @@ func TestConversationMetricsFooterThemesAndNarrowWidth(t *testing.T) {
 			}
 			tt.MoveTo(ui.Point{X: float32(width - 1), Y: 699})
 			tt.Advance(time.Second)
-			showReply = false
+			showReply.Set(false)
 			tt.Frame()
 			conversationTime, timeOK := tt.Find("Time taken 1s")
 			conversationUsage, usageOK := tt.Find("Conversation usage: 120 Token, Cache hit 50.0%")
@@ -375,10 +377,11 @@ func TestConversationMetricsMultiModelPanelUpdatesAndMissingTiming(t *testing.T)
 	turnStarted, turnFinished := a.now().Add(-4*time.Second), a.now()
 	a.state.Runs = []contracts.Run{{ID: "turn", SessionID: "metrics", StartedAt: turnStarted, FinishedAt: &turnFinished, DurationMS: 4000}}
 	message := contracts.Message{ID: "reply", SessionID: "metrics", TurnID: "turn"}
+	publishMetricsFixture(a)
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(a.palette.UI())
-		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { publishMetricsFixture(a); a.replyMetricsView(message) })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.replyMetricsView(message) })
 	}, 700, 700)
 	if err := tt.Click("Turn usage: Usage 360 Token"); err != nil {
 		t.Fatal(err)
@@ -390,6 +393,8 @@ func TestConversationMetricsMultiModelPanelUpdatesAndMissingTiming(t *testing.T)
 	}
 	a.state.ModelRequests = append(a.state.ModelRequests, metricRequest("metrics", "turn", "Provider A", "third", 100, 20, time.Second))
 	a.state.Revision++
+	publishMetricsFixture(a)
+	a.publishConversationMetrics()
 	tt.Frame()
 	if !tt.HasText("480 Token") || tt.HasText("Cache count coverage") || tt.HasText("2/3 requests") {
 		t.Fatalf("open panel did not update with new accounting: %v", tt.Texts())

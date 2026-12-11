@@ -872,7 +872,9 @@ func controlMetricButton(glyph string, label func() string, reading []func() str
 	return b.Children(func() {
 		icon(glyph, s.IconSize)
 		for _, part := range reading {
-			ui.Text(part).Style(mygostyle.SingleLine(true), mygostyle.MinWidth(0), mygostyle.FontFeatures("tnum"))
+			ui.Show(func() bool { return part() != "" }, func() {
+				ui.Text(part).Style(mygostyle.SingleLine(true), mygostyle.MinWidth(0), mygostyle.FontFeatures("tnum"))
+			})
 		}
 	})
 }
