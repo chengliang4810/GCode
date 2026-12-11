@@ -109,12 +109,21 @@ func (a *App) settingsNavigation() {
 				if name == "Providers" || name == "Memory" || name == "Files" {
 					ui.Spacer().Style(style.Height(12))
 				}
-				active := a.section == section
-				// TODO(mygo 1.0): controlNavButtonNatural no longer takes a context: give the key to the element it makes with .Key
-				b := controlNavButtonNatural(tr(section), active).Style(style.Width(style.Fill))
-				if active {
-					b.Current(ui.CurrentPage)
-				}
+				selected := func() bool { return a.settingsSectionSignal().Get() == section }
+				b := controlNavButtonNatural(tr(section), false).Key(section).Style(style.Width(style.Fill),
+					style.Dynamic(func() style.Attr {
+						if selected() {
+							return style.Background(style.Palette.SurfacePressed)
+						}
+						return style.Of()
+					}))
+				ui.Effect(func() {
+					current := ui.CurrentNone
+					if selected() {
+						current = ui.CurrentPage
+					}
+					b.Current(current)
+				})
 				b.Children(func() {
 					icon(settingsIcon(section), 18)
 					ui.Text(tr(section)).Style(style.MinWidth(0), style.Shrink(1), style.FontSize(design.TextSize(design.TextBase)), style.FontWeight(500))
@@ -125,93 +134,97 @@ func (a *App) settingsNavigation() {
 	})
 }
 
-func (a *App) settingsView() {
-	if a.section != "Shortcuts" && a.section != "Appshots" {
-		a.clearShortcutRecording()
-	}
-	valid := false
-	for _, section := range a.sections() {
-		if strings.EqualFold(a.section, section) {
-			a.section = section
-			valid = true
-			break
+func (a *App) canonicalSettingsSection(section string) string {
+	for _, name := range a.sections() {
+		if strings.EqualFold(section, name) {
+			return name
 		}
 	}
-	if !valid {
-		a.section = "General"
+	return "General"
+}
+
+func (a *App) settingsSectionSignal() *ui.Signal[string] {
+	if a.settingsSection == nil {
+		a.section = a.canonicalSettingsSection(a.section)
+		a.settingsSection = ui.NewSignal(a.section)
 	}
-	// TODO(mygo 1.0): settingsPageViewport no longer takes a context: give the key to the element it makes with .Key
+	return a.settingsSection
+}
+
+func (a *App) settingsView() {
 	settingsPageViewport().Children(func() {
 		settingsPageContent().Children(func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if a.section == "Marketplace" {
-				ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
-					settingsPageHeading(a.section)
-					ui.Spacer().Style(style.Grow(1))
-					a.pluginMarketplaceActions()
-				})
-			} else {
-				settingsPageHeading(a.section)
-			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if (a.section == "Providers" || a.section == "Devices" || a.section == "Cloud" || a.section == "Billing") && a.integrationUI.Error != "" {
-				designsystem.RowButton().Style(style.Width(style.Fill)).Label(tr("Dismiss settings error")).OnClick(func() { a.integrationUI.Error = "" }).Children(func() {
-					// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text(a.integrationUI.Error).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(a.palette.Readable(a.palette.Danger)))
-				})
-			}
-			switch a.section {
-			case "General":
-				a.generalSettings()
-				a.dataDirectorySettings()
-			case "Appearance":
-				a.appearanceSettings()
-			case "Privacy":
-				a.privacySettings()
-			case "Memory":
-				a.memorySettings()
-			case "Personalization":
-				a.personalizationSettings()
-			case "Notifications":
-				a.notificationSettings()
-			case "Shortcuts":
-				a.shortcutSettings()
-			case "Providers", "Model settings":
-				a.providerSettings()
-			case "Virtual routes":
-				a.virtualRouteSettings()
-			case "Subagents":
-				a.subagentSettings()
-				a.teamSettings()
-			case "MCP servers":
-				a.mcpSettings()
-			case "Skills":
-				a.skillSettings()
-			case "Commands":
-				a.commandSettings()
-			case "Hooks":
-				a.hookSettings()
-			case "Plugins":
-				a.pluginSettings()
-			case "Marketplace":
-				a.pluginMarketplaceSettings()
-			case "Devices":
-				a.deviceSettings()
-			case "Cloud":
-				a.cloudSettings()
-			case "Billing":
-				a.billingSettings()
-			case "Usage statistics":
-				a.appUsageSettings()
-			case "Files":
-				a.fileSettings()
-			case "Appshots":
-				a.appshotSettings()
-			case "Archived sessions":
-				a.archivedSettings()
-			case "About":
-				a.aboutSettings()
-			}
+			ui.DynamicOn(a.settingsSectionSignal().Get, func(section string) {
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+				if section == "Marketplace" {
+					ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
+						settingsPageHeading(section)
+						ui.Spacer().Style(style.Grow(1))
+						a.pluginMarketplaceActions()
+					})
+				} else {
+					settingsPageHeading(section)
+				}
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+				if (section == "Providers" || section == "Devices" || section == "Cloud" || section == "Billing") && a.integrationUI.Error != "" {
+					designsystem.RowButton().Style(style.Width(style.Fill)).Label(tr("Dismiss settings error")).OnClick(func() { a.integrationUI.Error = "" }).Children(func() {
+						// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(a.integrationUI.Error).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(a.palette.Readable(a.palette.Danger)))
+					})
+				}
+				switch section {
+				case "General":
+					a.generalSettings()
+					a.dataDirectorySettings()
+				case "Appearance":
+					a.appearanceSettings()
+				case "Privacy":
+					a.privacySettings()
+				case "Memory":
+					a.memorySettings()
+				case "Personalization":
+					a.personalizationSettings()
+				case "Notifications":
+					a.notificationSettings()
+				case "Shortcuts":
+					a.shortcutSettings()
+				case "Providers", "Model settings":
+					a.providerSettings()
+				case "Virtual routes":
+					a.virtualRouteSettings()
+				case "Subagents":
+					a.subagentSettings()
+					a.teamSettings()
+				case "MCP servers":
+					a.mcpSettings()
+				case "Skills":
+					a.skillSettings()
+				case "Commands":
+					a.commandSettings()
+				case "Hooks":
+					a.hookSettings()
+				case "Plugins":
+					a.pluginSettings()
+				case "Marketplace":
+					a.pluginMarketplaceSettings()
+				case "Devices":
+					a.deviceSettings()
+				case "Cloud":
+					a.cloudSettings()
+				case "Billing":
+					a.billingSettings()
+				case "Usage statistics":
+					a.appUsageSettings()
+				case "Files":
+					a.fileSettings()
+				case "Appshots":
+					a.appshotSettings()
+				case "Archived sessions":
+					a.archivedSettings()
+				case "About":
+					a.aboutSettings()
+				}
+			})
 		})
 	})
 	a.pluginCatalogDialog()

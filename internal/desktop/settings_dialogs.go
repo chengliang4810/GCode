@@ -148,6 +148,7 @@ func (a *App) settingsRemovalDialog() {
 }
 
 func (a *App) selectSettingsSection(section string) {
+	section = a.canonicalSettingsSection(section)
 	if section != "Subagents" {
 		a.teamTemplatesUI.detailsOpen = false
 	}
@@ -202,6 +203,9 @@ func (a *App) selectSettingsSection(section string) {
 	}
 	if section == "Usage statistics" {
 		a.refreshAppUsage()
+	}
+	if a.settingsSection != nil {
+		a.settingsSection.Set(section)
 	}
 }
 

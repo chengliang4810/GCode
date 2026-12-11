@@ -110,7 +110,7 @@ func TestSettingsNavigationMovesAutoMemoryToMemory(t *testing.T) {
 		if !tt.HasText("Auto memory") || tt.HasText("Global instructions") {
 			t.Fatal("Memory page did not show only the memory setting")
 		}
-		a.section = "Personalization"
+		a.selectSettingsSection("Personalization")
 		tt.Frame()
 		if tt.HasText("Auto memory") || !tt.HasText("Global instructions") {
 			t.Fatal("Personalization should show global instructions without the memory setting")

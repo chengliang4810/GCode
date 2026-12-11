@@ -64,16 +64,17 @@ func TestSettingsControlsSwitchGeometryAcrossPages(t *testing.T) {
 func TestSettingsControlsKeyboardAndDisabledState(t *testing.T) {
 	app, _ := runtimeSettingsTestApp(t)
 	app.state.Settings.Appearance.ReduceMotion = true
-	var checked, enabled, disabled bool
+	var checked, enabled bool
+	disabled := ui.NewSignal(false)
 	var changes int
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(app.palette.UI())
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16), style.Gap(12)).Children(func() {
 			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			designsystem.Checkbox(&checked, "Shared check").Key("check").Disabled(disabled)
+			designsystem.Checkbox(&checked, "Shared check").Key("check").Disabled(disabled.Get)
 			// TODO(mygo 1.0): controlSwitch no longer takes a context: give the key to the element it makes with .Key
-			app.controlSwitch(&enabled, "Shared switch", disabled, func(bool) { changes++ })
+			app.controlSwitch(&enabled, "Shared switch", false, func(bool) { changes++ }).Disabled(disabled.Get)
 		})
 	}, 500, 300)
 	if err := tt.Click("Shared check"); err != nil {
@@ -96,7 +97,7 @@ func TestSettingsControlsKeyboardAndDisabledState(t *testing.T) {
 	if enabled || changes != 2 {
 		t.Fatal("shared switch lost keyboard interaction")
 	}
-	disabled = true
+	disabled.Set(true)
 	tt.Frame()
 	if err := tt.Click("Shared switch"); err != nil {
 		t.Fatal(err)
@@ -115,7 +116,8 @@ func TestSettingsControlsCompactButtonGeometryAndInput(t *testing.T) {
 			for _, width := range []int{240, 800} {
 				theme := design.Palette("gcode", dark).UI()
 				theme.FontSize = fontSize
-				clicks, disabled := 0, false
+				clicks := 0
+				disabled := ui.NewSignal(false)
 				tt := ui.NewTester(func() {
 					c := ui.Current()
 					c.SetTheme(theme)
@@ -125,13 +127,13 @@ func TestSettingsControlsCompactButtonGeometryAndInput(t *testing.T) {
 					ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(12), style.Gap(8)).Children(func() {
 						ui.Row().Style(style.Gap(4)).Children(func() {
 							// TODO(mygo 1.0): chipDismissButton no longer takes a context: give the key to the element it makes with .Key
-							chipDismissButton("Dismiss chip").Disabled(disabled).OnClick(func() { clicks++ })
+							chipDismissButton("Dismiss chip").Disabled(disabled.Get).OnClick(func() { clicks++ })
 							// TODO(mygo 1.0): attachmentDismissButton no longer takes a context: give the key to the element it makes with .Key
-							attachmentDismissButton("Dismiss attachment").Disabled(disabled).OnClick(func() { clicks++ })
+							attachmentDismissButton("Dismiss attachment").Disabled(disabled.Get).OnClick(func() { clicks++ })
 							// TODO(mygo 1.0): disclosureIconButton no longer takes a context: give the key to the element it makes with .Key
-							disclosureIconButton("alt-arrow-up", "Fold message").Disabled(disabled).OnClick(func() { clicks++ })
+							disclosureIconButton("alt-arrow-up", "Fold message").Disabled(disabled.Get).OnClick(func() { clicks++ })
 							// TODO(mygo 1.0): inlineIconButton no longer takes a context: give the key to the element it makes with .Key
-							inlineIconButton("pen", "Edit path").Disabled(disabled).OnClick(func() { clicks++ })
+							inlineIconButton("pen", "Edit path").Disabled(disabled.Get).OnClick(func() { clicks++ })
 						})
 						// TODO(mygo 1.0): compactTextButton no longer takes a context: give the key to the element it makes with .Key
 						compactTextButton("Folder").Style(style.AlignSelf(style.Start)).Label("Compact folder")
@@ -167,7 +169,7 @@ func TestSettingsControlsCompactButtonGeometryAndInput(t *testing.T) {
 				if math.Abs(float64(regular.W-compact.W-2*(s.ButtonPaddingX-s.CompactButtonPaddingX))) > .1 || compact.H != regular.H {
 					t.Fatalf("compact padding changed height or width: compact=%+v regular=%+v", compact, regular)
 				}
-				disabled = true
+				disabled.Set(true)
 				tt.Frame()
 				before := clicks
 				if err := tt.Click("Dismiss chip"); err != nil {

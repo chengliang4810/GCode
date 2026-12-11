@@ -170,6 +170,7 @@ type App struct {
 	streamText                                              map[string]*transcriptStreamText
 	workspace                                               *workbench.State
 	route, section, sessionID, projectID, deviceID          string
+	settingsSection                                         *ui.Signal[string]
 	history                                                 []string
 	historyIndex                                            int
 	sidebar, files, right, terminal                         bool
