@@ -714,10 +714,38 @@ func (a *composerController) activateModelRow(rows []modelRow, index int) {
 // The provider rail owns the overlay's height. The attached model card remains
 // in the same overlay for focus/dismissal, but cannot move the provider rail.
 func (a *composerController) modelListPanel(budget, providerWidth, modelWidth float32, modelsOnLeft bool) {
+	if a.picker != nil {
+		a.modelListCards(budget, providerWidth, modelWidth, modelsOnLeft)
+		return
+	}
+	type catalogPanel struct {
+		status  contracts.ModelCatalogStatus
+		message string
+	}
+	ui.DynamicOn(func() catalogPanel {
+		a.transcriptUpdates().Get()
+		switch status := a.modelCatalogStatus(); status {
+		case contracts.CatalogLoading:
+			if a.modelCatalogSkeleton() {
+				return catalogPanel{status: status}
+			}
+		case contracts.CatalogError:
+			return catalogPanel{status: status, message: a.state.ModelCatalog.Error}
+		case contracts.CatalogNoAgents:
+			return catalogPanel{status: status}
+		}
+		return catalogPanel{}
+	}, func(catalogPanel) {
+		a.modelListCards(budget, providerWidth, modelWidth, modelsOnLeft)
+	})
+}
+
+func (a *composerController) modelListCards(budget, providerWidth, modelWidth float32, modelsOnLeft bool) {
 	palette := a.modelPopupPalette()
 	revision, scroll := a.modelListSignals()
 	readRows := func() []modelRow {
 		revision.Get()
+		a.transcriptUpdates().Get()
 		return a.modelRows()
 	}
 	rows := readRows()

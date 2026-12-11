@@ -8,6 +8,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -477,6 +478,7 @@ func TestModelCatalogLoadingErrorRetryAndNoAgents(t *testing.T) {
 	}
 	a.state.Models = models
 	a.state.ModelCatalog = contracts.ModelCatalogState{State: contracts.CatalogError, Error: "The model catalog could not be loaded."}
+	a.publishTranscriptUpdates()
 	tt.Frame()
 	if !tt.HasText(a.state.ModelCatalog.Error) {
 		t.Fatal("catalog error missing")
@@ -487,10 +489,14 @@ func TestModelCatalogLoadingErrorRetryAndNoAgents(t *testing.T) {
 	if a.state.ModelCatalog.State != contracts.CatalogReady || !tt.HasText("Sonnet 4.6") {
 		t.Fatalf("retry did not restore the catalog: %v error %q open %v texts %v", a.state.ModelCatalog, a.errorText, a.modelMenuOpen(), tt.Texts())
 	}
-	a.state.ModelCatalog = contracts.ModelCatalogState{State: contracts.CatalogNoAgents}
-	for i := range a.state.Integrations.Providers {
-		a.state.Integrations.Providers[i].Enabled = false
+	snapshot := a.state
+	snapshot.Revision++
+	snapshot.ModelCatalog = contracts.ModelCatalogState{State: contracts.CatalogNoAgents}
+	snapshot.Integrations.Providers = slices.Clone(snapshot.Integrations.Providers)
+	for i := range snapshot.Integrations.Providers {
+		snapshot.Integrations.Providers[i].Enabled = false
 	}
+	a.apply(snapshot)
 	tt.Frame()
 	if !tt.HasText("No models configured") || !tt.HasText("Configure a provider") {
 		t.Fatal("no agents state missing")
