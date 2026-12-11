@@ -155,7 +155,7 @@ func TestReadLinkedFileRejectsCredentialStores(t *testing.T) {
 	for _, name := range []string{
 		"engine.json", "connection.json", "server.json", "plugin-configuration.json",
 		"host-signing-key.json", "tls/tls-key.pem", "pairing-code",
-		"remote-access.json", "local-sharing.json", resourceCatalogFile,
+		"remote-access.json", "local-sharing.json", "devices.json", "privacy-placeholder.key", resourceCatalogFile,
 	} {
 		t.Run("protected/"+name, func(t *testing.T) {
 			path := filepath.Join(configuration, name)
@@ -206,6 +206,54 @@ func TestReadLinkedFileRejectsCredentialStores(t *testing.T) {
 				t.Fatalf("ordinary file content = %q, error = %v", result.File.Content, err)
 			}
 		})
+	}
+}
+
+func TestConfiguredCredentialFilesAreExcludedFromWorkspaceReads(t *testing.T) {
+	store, err := storage.Open(storage.Options{Directory: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	workspace := t.TempDir()
+	protected := filepath.Join(workspace, "deployment.txt")
+	core, err := Open(Options{Storage: store, CredentialPaths: []string{"", protected}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = core.Close() })
+	for _, name := range []string{"deployment.txt", "notes.txt"} {
+		if err := os.WriteFile(filepath.Join(workspace, name), []byte("test fixture"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, test := range []struct {
+		path      string
+		protected bool
+	}{
+		{path: protected, protected: true},
+		{path: filepath.Join(workspace, "notes.txt")},
+	} {
+		info, err := os.Stat(test.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := core.workspaceFileCredential(info); got != test.protected {
+			t.Fatalf("file identity for %s classified as protected=%v, want %v", filepath.Base(test.path), got, test.protected)
+		}
+		_, err = core.ReadLinkedFile(t.Context(), contracts.LinkedFileRequest{Path: test.path})
+		if test.protected && !errors.Is(err, errLinkedFileCredential) || !test.protected && err != nil {
+			t.Fatalf("linked file read for %s returned %v", filepath.Base(test.path), err)
+		}
+	}
+	root, err := os.OpenRoot(workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	if file, _, err := core.openWorkspaceFile(root, "deployment.txt"); err == nil {
+		file.Close()
+		t.Fatal("workspace opener accepted a protected deployment file")
 	}
 }
 

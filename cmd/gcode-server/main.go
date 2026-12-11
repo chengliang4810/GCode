@@ -192,7 +192,10 @@ func run() (result error) {
 		ID: identity.ID, Name: identity.Name, Version: version, Commit: commit,
 		StartedAt: time.Now(), TLS: *selfSigned || *certificate != "" || autoTLS,
 	}
-	core, err := engine.Open(engine.Options{Storage: store})
+	core, err := engine.Open(engine.Options{
+		Storage:         store,
+		CredentialPaths: []string{*privateKey, *relayPasswordFile},
+	})
 	if err != nil {
 		return err
 	}

@@ -127,6 +127,11 @@ func main() {
 				log.Fatal(err)
 			}
 			defer stopLogging()
+			localOptions := engine.Options{
+				Storage:         store,
+				LocalDesktop:    true,
+				CredentialPaths: []string{hostRelay.privateKey, hostRelay.passwordFile, hostRelay.pairCodeFile, *tokenFile},
+			}
 			statePath = filepath.Join(store.ConfigDirectory(), "engine.json")
 			var manager *appconfig.Connections
 			manager, err = appconfig.OpenConnections(store)
@@ -156,14 +161,14 @@ func main() {
 								defer stopClientMaintenance()
 							}
 						} else {
-							localCore, err = engine.Open(engine.Options{Storage: store, LocalDesktop: true})
+							localCore, err = engine.Open(localOptions)
 						}
 						if err == nil {
 							manager.Activate(cfg.URL)
 							backend, err = openRemoteBackend(cfg.URL, cfg.Token, cfg.RelayPassword)
 						}
 					} else {
-						backend, err = engine.Open(engine.Options{Storage: store, LocalDesktop: true})
+						backend, err = engine.Open(localOptions)
 						localCore = backend
 					}
 				}

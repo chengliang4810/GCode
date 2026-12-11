@@ -360,11 +360,8 @@ func readBoundedWorkspaceFile(ctx context.Context, file io.Reader, size, limit i
 // Compare the opened handle as well as its name, which can be an alias or
 // can change between the path check and the actual read.
 func (e *Engine) workspaceFileCredential(opened fs.FileInfo) bool {
-	for _, name := range credentialFiles {
-		credential, err := os.Stat(filepath.Join(e.storage.ConfigDirectory(), name))
-		if err == nil && os.SameFile(opened, credential) {
-			return true
-		}
-	}
-	return false
+	return e.anyCredentialPath(func(path string) bool {
+		credential, err := os.Stat(path)
+		return err == nil && os.SameFile(opened, credential)
+	})
 }

@@ -31,6 +31,9 @@ type Options struct {
 	Storage      *storage.Store
 	Client       *model.Client
 	Catalog      *modelcatalog.Cache
+
+	// CredentialPaths lists deployment-specific files excluded from file reads.
+	CredentialPaths []string
 }
 
 type activeRun struct {
@@ -107,6 +110,7 @@ type Engine struct {
 	instructionsMu     sync.Mutex
 	mu                 stateMutex
 	storage            *storage.Store
+	credentialPaths    []string
 	sessionDirty       map[string]struct{}
 	indexHash          [32]byte
 	indexHashKnown     bool
@@ -203,6 +207,16 @@ func Open(options Options) (*Engine, error) {
 		client = model.NewClient()
 	}
 	e := &Engine{toolGuard: options.ToolGuard, storage: options.Storage, client: client, runs: map[string]*activeRun{}, subs: map[uint64]chan contracts.Event{}, done: make(chan struct{}), history: map[string][]model.Message{}, context: map[string][]model.Message{}, terminals: map[string]*terminalhost.Session{}}
+	for _, path := range options.CredentialPaths {
+		if path == "" {
+			continue
+		}
+		absolute, err := filepath.Abs(path)
+		if err != nil {
+			return nil, errors.New("cannot resolve configured credential path")
+		}
+		e.credentialPaths = append(e.credentialPaths, absolute)
+	}
 	e.localDesktop = options.LocalDesktop
 	e.prompts = map[string]model.Prompt{}
 	e.contextMemories = map[string]agent.ContextMemory{}

@@ -404,6 +404,8 @@ var credentialFiles = []string{
 	"server.json",
 	"plugin-configuration.json",
 	"host-signing-key.json",
+	"devices.json",
+	"privacy-placeholder.key",
 	"tls/tls-key.pem",
 	"pairing-code",
 	"remote-access.json",
@@ -411,19 +413,18 @@ var credentialFiles = []string{
 	resourceCatalogFile,
 }
 
-// isCredentialFile reports whether path names one of the application's
-// credential stores. Both the configuration directory and the requested path are
-// resolved first, so a symlinked home or a temporary directory alias cannot
-// bypass the check.
+// isCredentialFile compares a resolved path with the host's credential paths.
 func (e *Engine) isCredentialFile(path string) bool {
-	configuration, err := filepath.EvalSymlinks(e.storage.ConfigDirectory())
-	if err != nil {
-		return false
-	}
+	return e.anyCredentialPath(func(candidate string) bool {
+		return sameLinkedPath(candidate, path)
+	})
+}
+
+func (e *Engine) anyCredentialPath(match func(string) bool) bool {
 	for _, name := range credentialFiles {
-		if path == filepath.Join(configuration, name) {
+		if match(filepath.Join(e.storage.ConfigDirectory(), name)) {
 			return true
 		}
 	}
-	return false
+	return slices.ContainsFunc(e.credentialPaths, match)
 }
