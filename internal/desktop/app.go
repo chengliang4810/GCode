@@ -1369,7 +1369,7 @@ func (a *App) View() {
 		a.focusComposer = false
 	}
 	settings := a.state.Settings.Appearance
-	systemDark := c.Theme().Dark
+	systemDark := ui.Untrack(c.Theme).Dark
 	if a.win != nil {
 		systemDark = a.systemDark
 	}
@@ -1398,7 +1398,7 @@ func (a *App) View() {
 	// theme.  Custom themes do not inherit the desktop text scale automatically;
 	// apply it after the user's in-app base size so every design.TextSize call
 	// and native widget sees the effective size for this window.
-	if scale := c.Preferences().TextScale; scale > 0 && scale != 1 {
+	if scale := ui.Untrack(c.Preferences).TextScale; scale > 0 && scale != 1 {
 		theme.FontSize *= scale
 	}
 	c.SetTheme(theme)
@@ -1422,15 +1422,17 @@ func (a *App) View() {
 	if a.panelLayoutRevision == nil {
 		a.panelLayoutRevision = ui.NewSignal(uint64(0))
 	}
-	size, route := c.Size(), a.routeSignal()
+	size, titleBar, route := c.Size(), c.TitleBar(), a.routeSignal()
 	type shellLayoutKey struct {
-		size     ui.Size
-		route    string
-		revision uint64
+		size          ui.Size
+		titleBar      ui.TitleBar
+		route         string
+		revision      uint64
+		systemReduced bool
 	}
 	ui.DynamicOn(func() shellLayoutKey {
-		return shellLayoutKey{size.Get(), route.Get(), a.panelLayoutRevision.Get()}
-	}, func(key shellLayoutKey) { a.panelLayoutView(key.size.Width, reduced) })
+		return shellLayoutKey{size.Get(), titleBar.Get(), route.Get(), a.panelLayoutRevision.Get(), c.Preferences().ReduceMotion}
+	}, func(key shellLayoutKey) { a.panelLayoutView(key.size.Width, a.reduceMotion()) })
 	a.overlays()
 	a.sessionDeleteDialog()
 	a.projectRemoveDialog()
@@ -1541,7 +1543,7 @@ func (a *App) mainRouteView(route string) {
 		return
 	}
 	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	viewport := c.Size().Get()
+	viewport := ui.Untrack(c.Size().Get)
 	width, height := viewport.Width, viewport.Height
 	reduced := a.reduceMotion()
 	columns := a.frameColumns
@@ -1554,7 +1556,7 @@ func (a *App) mainRouteView(route string) {
 	}
 	a.chatWidth = columns.Chat
 	// TODO(mygo 1.0): c.TitleBar() returns a ui.Reader[ui.TitleBar] in 1.0: read it with Get in a binding to follow it
-	band := titlebarLayoutHeight(c.TitleBar().Get())
+	band := titlebarLayoutHeight(ui.Untrack(c.TitleBar().Get))
 	workspaceView := func() {
 		ui.Column().Label(tr("Tools workspace")).Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0)).Children(func() {
 			if a.fit.Right {
