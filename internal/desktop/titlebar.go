@@ -147,8 +147,7 @@ func (a *App) titlebarRow(overlay bool) {
 	row.Children(func() {
 		if !a.fit.Sidebar {
 			ui.Row().Style(s.Width(navigationWidth), s.Height(height), s.NoShrink(true), s.Dynamic(func() s.Attr { return s.Padding(top(), 0, 0, titlebarNavigationLeft(bar.Get())) }), s.Gap(5), s.Align(s.Center)).Children(func() {
-				iconButton("sidebar-minimalistic", tr("Toggle sidebar")).Key("titlebar-sidebar").Role(ui.RoleToggleButton).
-					Checked(false).Style(s.NoShrink(true)).OnClick(func() { a.setPanel(0, true) })
+				a.sidebarToggle(false).Style(s.NoShrink(true))
 				iconButton("alt-arrow-left", tr("Back")).Key("titlebar-back").Style(s.NoShrink(true)).OnClick(func() { a.back(-1) })
 			})
 		}
@@ -201,6 +200,23 @@ func (a *App) titlebarRow(overlay bool) {
 		}
 		ui.Show(drawn, func() { a.captionControls(height) })
 	})
+}
+
+func (a *App) sidebarToggle(open bool) ui.Element {
+	button := iconButton("sidebar-minimalistic", tr("Toggle sidebar")).Key("titlebar-sidebar").Role(ui.RoleToggleButton).
+		Checked(open).OnClick(func() {
+		a.sidebarToggleFocus = true
+		a.setPanel(0, !open)
+	})
+	// The control moves between two different title bars. MyGo preserves
+	// focus on rebuilds within one path, so explicitly hand it across paths.
+	if a.sidebarToggleFocus {
+		button.AutoFocus(ui.FocusOptions{PreventScroll: true})
+		if !a.panelAnimating(0) {
+			a.sidebarToggleFocus = false
+		}
+	}
+	return button
 }
 
 // captionControls draws the window's caption buttons where the platform's

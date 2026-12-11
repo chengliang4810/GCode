@@ -136,6 +136,7 @@ type App struct {
 	panelMotion                   [3]bool
 	panelReady                    bool
 	panelLayoutRevision           *ui.Signal[uint64]
+	sidebarToggleFocus            bool
 	frameColumns                  panelWidths
 	sessionStates                 map[string]sessionViewState
 	acknowledgedFailures          map[string]time.Time
@@ -1313,7 +1314,12 @@ func (a *App) modelLabel() string {
 
 func (a *App) View() {
 	c := ui.Current()
-	c.Root().ObserveInput(a.workspace.ObserveTabPointerRelease)
+	c.Root().ObserveInput(func(event ui.InputEvent) {
+		a.workspace.ObserveTabPointerRelease(event)
+		if event.Kind == ui.InputPointerDown || event.Kind == ui.InputKeyDown {
+			a.sidebarToggleFocus = false
+		}
+	})
 	defer func() { a.saveMessageDraft(a.sessionID, a.draft) }()
 	a.syncCloudSettingsPage()
 	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post

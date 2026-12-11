@@ -24,9 +24,7 @@ func (a *App) sidebarView() {
 		// TODO(mygo 1.0): .Height(titlebarLayoutHeight(bar)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// TODO(mygo 1.0): .Padding(titlebarTopPadding(bar)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Row().Key("sidebar-titlebar").Style(style.Height(titlebarLayoutHeight(bar)), style.Padding(titlebarTopPadding(bar), 8, 0, titlebarNavigationLeft(bar)), style.Gap(4), style.Align(style.Center)).DragWindow().Children(func() {
-			// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
-			iconButton("sidebar-minimalistic", tr("Toggle sidebar")).Role(ui.RoleToggleButton).
-				Checked(true).OnClick(func() { a.setPanel(0, false) })
+			a.sidebarToggle(true)
 			// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
 			iconButton("alt-arrow-left", tr("Back")).Disabled(a.historyIndex <= 0).OnClick(func() { a.back(-1) })
 			// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key

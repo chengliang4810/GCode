@@ -125,6 +125,30 @@ func TestTitlebarPaneButtonsReportVisibleState(t *testing.T) {
 	check("Session information", !infoVisible)
 }
 
+func TestTitlebarSidebarToggleKeepsFocusAcrossTitlebars(t *testing.T) {
+	for _, reduced := range []bool{false, true} {
+		t.Run(fmt.Sprintf("reduced-%t", reduced), func(t *testing.T) {
+			a := testApp(t, "default")
+			a.selectSession(a.state.Sessions[0].ID)
+			a.state.Settings.Appearance.ReduceMotion = reduced
+			tt := ui.NewTester(a.View, 1320, 880)
+			const label = "Toggle sidebar"
+			if err := tt.Click(label); err != nil {
+				t.Fatal(err)
+			}
+			tt.Advance(300 * time.Millisecond)
+			if a.sidebar || !tt.Focused(label) {
+				t.Fatal("closing the sidebar lost focus on its replacement toggle")
+			}
+			tt.Key(0, ui.KeySpace)
+			tt.Advance(300 * time.Millisecond)
+			if !a.sidebar || !tt.Focused(label) {
+				t.Fatal("keyboard reopen lost focus on the sidebar toggle")
+			}
+		})
+	}
+}
+
 func TestTitlebarSessionInfoToggleUpdatesCardAndPressedState(t *testing.T) {
 	a := testApp(t, "default")
 	a.selectSession(a.state.Sessions[0].ID)
