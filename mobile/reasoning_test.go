@@ -55,7 +55,7 @@ func TestDraftComposerSelectsModelAndReasoningLocally(t *testing.T) {
 			a.link.phase = phaseLive
 			a.link.mirror.state.Models = reasoningTestCatalog()
 			draft := &a.deviceNavigation().newChat
-			draft.position.draft = "First message"
+			draft.position.draftSignal().Set("First message")
 			tt := ui.NewTesterWith(a.view, shape.width, shape.height, ui.TesterOptions{Dark: shape.dark})
 			tt.Frame()
 			chooseEffort := a.t("Select reasoning effort")
@@ -77,7 +77,7 @@ func TestDraftComposerSelectsModelAndReasoningLocally(t *testing.T) {
 			if _, ok := tt.AccessByRole(ui.RoleButton, chooseEffort); ok || draft.reasoningLevel != "" {
 				t.Fatal("a model without thinking levels still offers or retains a level")
 			}
-			if len(a.link.mirror.state.Sessions) != 0 || a.openSession != "" || draft.position.draft != "First message" || a.notice != "" {
+			if len(a.link.mirror.state.Sessions) != 0 || a.openSession != "" || draft.position.draftSignal().Peek() != "First message" || a.notice != "" {
 				t.Fatal("choosing a model or thinking level changed the draft text or tried to write a session")
 			}
 			*draft = newConversationDraft{}
@@ -165,7 +165,7 @@ func TestComposerMissingRoutePromptsBeforeSend(t *testing.T) {
 			state := &a.link.mirror.state
 			state.Models = reasoningTestCatalog()
 			state.Sessions[0].ModelID = "virtual:removed"
-			a.composerPosition().draft = "保留已经输入的草稿"
+			a.composerPosition().draftSignal().Set("保留已经输入的草稿")
 			tt := ui.NewTesterWith(a.view, tc.width, tc.height, ui.TesterOptions{Dark: tc.dark})
 			if _, ok := tt.AccessByRole(ui.RoleButton, "请选择模型"); !ok {
 				t.Fatalf("missing route did not prompt on opening: %v", tt.Texts())
@@ -175,7 +175,7 @@ func TestComposerMissingRoutePromptsBeforeSend(t *testing.T) {
 				t.Fatalf("missing route left send enabled: %+v", send)
 			}
 			a.send()
-			if got := a.composerPosition().draft; got != "保留已经输入的草稿" {
+			if got := a.composerPosition().draftSignal().Peek(); got != "保留已经输入的草稿" {
 				t.Fatalf("invalid send discarded the draft: %q", got)
 			}
 			if out := os.Getenv("GCODE_VIRTUAL_ROUTE_EVIDENCE"); out != "" {

@@ -126,7 +126,7 @@ func TestTheNavigationOpensItsDestination(t *testing.T) {
 	a.link.mirror.state.Messages = map[string][]contracts.Message{"s1": messages}
 	a.open("s1")
 	position := a.conversationNavigation("s1")
-	position.draft = "unfinished"
+	position.draftSignal().Set("unfinished")
 	tt := ui.NewTester(func() { a.view() }, 800, 860)
 	tt.Frame()
 	tt.Scroll(480, 300, 0, 190)
@@ -161,7 +161,7 @@ func TestTheNavigationOpensItsDestination(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.screen != screenTranscript || a.openSession != "s1" || position.draft != "unfinished" {
+	if a.screen != screenTranscript || a.openSession != "s1" || position.draftSignal().Peek() != "unfinished" {
 		t.Fatalf("the conversation tab did not restore its draft: screen %d, session %q", a.screen, a.openSession)
 	}
 	if gotFirst, gotLast := position.historyList.Visible(); gotFirst != first || gotLast != last {

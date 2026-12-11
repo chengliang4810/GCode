@@ -23,7 +23,7 @@ func TestConversationWorkAreaOpensExactSessionAndBackPreservesConversation(t *te
 			a.link.phase = phaseLive
 			a.link.scope = []string{a.openSession}
 			position := a.conversationNavigation(a.openSession)
-			position.draft = "keep my draft"
+			position.draftSignal().Set("keep my draft")
 			a.link.mirror.state.Sessions = []contracts.Session{
 				{ID: a.openSession, Title: "Repair tests", ProjectID: "project", CWD: "/worktrees/repair"},
 			}
@@ -86,7 +86,7 @@ func TestConversationWorkAreaOpensExactSessionAndBackPreservesConversation(t *te
 			tt.Frame()
 			tt.Advance(500 * time.Millisecond)
 			if a.workspace.open || a.screen != screenTranscript || a.openSession != "worktree-chat" ||
-				position.draft != "keep my draft" || !tt.HasText("The repair is ready to review.") {
+				position.draftSignal().Peek() != "keep my draft" || !tt.HasText("The repair is ready to review.") {
 				t.Fatalf("Back did not restore the same conversation with its draft: %v", tt.Texts())
 			}
 			if len(a.link.scope) != 1 || a.link.scope[0] != a.openSession ||

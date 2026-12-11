@@ -226,7 +226,7 @@ func TestMobileDevicesKeepIndependentBindingsAndRestoreSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 	phone.open(firstOnly)
-	phone.conversationNavigation(firstOnly).draft = "desktop draft"
+	phone.conversationNavigation(firstOnly).draftSignal().Set("desktop draft")
 	pair(strings.Replace(second, "#", "/#", 1), secondCode, "Linux host", false)
 	saved, err := readBindings()
 	if err != nil {
@@ -236,7 +236,7 @@ func TestMobileDevicesKeepIndependentBindingsAndRestoreSelection(t *testing.T) {
 		len(saved.Hosts) != 2 || saved.Hosts[0].Token == saved.Hosts[1].Token {
 		t.Fatal("the two hosts must share one relay password and keep distinct device tokens")
 	}
-	if _, ok := phone.link.session(firstOnly); ok || phone.openSession != "" || phone.conversationNavigation(firstOnly).draft != "" {
+	if _, ok := phone.link.session(firstOnly); ok || phone.openSession != "" || phone.conversationNavigation(firstOnly).draftSignal().Peek() != "" {
 		t.Fatal("switching hosts exposed the previous host's session or draft")
 	}
 	if devices := phone.devices(); len(devices) != 2 || devices[0].Selected || !devices[1].Selected {
@@ -257,7 +257,7 @@ func TestMobileDevicesKeepIndependentBindingsAndRestoreSelection(t *testing.T) {
 	if _, ok := phone.link.session(firstOnly); !ok {
 		t.Fatal("switching back did not restore the owning host's session")
 	}
-	if phone.openSession != firstOnly || phone.conversationNavigation(firstOnly).draft != "desktop draft" {
+	if phone.openSession != firstOnly || phone.conversationNavigation(firstOnly).draftSignal().Peek() != "desktop draft" {
 		t.Fatal("the desktop conversation and its draft were not restored")
 	}
 	phone.selectDevice(second)

@@ -234,7 +234,7 @@ func queueAttachmentNames(row contracts.QueuedMessage) string {
 }
 
 func queueDraftAvailable(view *conversationNavigation) bool {
-	return strings.TrimSpace(view.draft) == "" && len(view.attachments) == 0 &&
+	return strings.TrimSpace(view.draftSignal().Peek()) == "" && len(view.attachments) == 0 &&
 		!view.pickingAttachments && !view.sendingAttachments
 }
 
@@ -282,7 +282,7 @@ func (a *app) settleQueueAction(state *chatActionState, panel *chatActionSheet, 
 	}
 	// The host accepted the removal. Keep the edited text and its attachments
 	// in the conversation's own draft, even after navigation.
-	destination.draft = panel.text
+	destination.draftSignal().Set(panel.text)
 	destination.attachments = slices.Clone(row.Attachments)
 	panel.open = false
 }

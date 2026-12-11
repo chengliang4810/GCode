@@ -22,7 +22,7 @@ func TestSendDuringAGapIsHeldAndLeavesWhenTheLinkIsBack(t *testing.T) {
 		Sessions: []contracts.Session{{ID: "gap", Title: "Gap"}},
 	}
 	view := a.conversationNavigation(a.openSession)
-	view.draft = "Held during a gap"
+	view.draftSignal().Set("Held during a gap")
 
 	a.link.mu.Lock()
 	a.link.phase = phaseLost
@@ -35,12 +35,12 @@ func TestSendDuringAGapIsHeldAndLeavesWhenTheLinkIsBack(t *testing.T) {
 	// 屏幕重建会重置正在编辑的草稿字段，所以输入要发生在构建之后，就像用户真的
 	// 在这个会话里打字再按发送。
 	position := a.composerPosition()
-	position.draft = "Held during a gap"
+	position.draftSignal().Set("Held during a gap")
 	a.send()
 	if len(a.outbox) == 0 {
 		t.Fatal("send returned before holding the message")
 	}
-	if view.draft != "" {
+	if view.draftSignal().Peek() != "" {
 		t.Fatal("the composer kept a message that was queued")
 	}
 	if label := a.outboxLabel(); label == "" || len(a.outbox) != 1 || a.outbox[0].send.Text != "Held during a gap" {

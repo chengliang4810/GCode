@@ -77,7 +77,6 @@ func (a *app) conversationComposer(k tokens, position *conversationNavigation, s
 				composerAction(k, a.t("Add files"), "plus", composerActionOptions{
 					disabled: position.pickingAttachments || pendingEdit || pendingDraft, action: a.openComposerAdd,
 				})
-				// TODO(mygo 1.0): ui.TextAreaBase takes a signal in 1.0, not a pointer: keep position.draft in a *ui.Signal and pass it
 				// TODO(mygo 1.0): .MinHeight(k.TapTarget) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				// TODO(mygo 1.0): .MaxHeight(k.TapTarget * 3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				// TODO(mygo 1.0): .FixedLineHeight(lineHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FixedLineHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -85,9 +84,11 @@ func (a *app) conversationComposer(k tokens, position *conversationNavigation, s
 				// TODO(mygo 1.0): .FontSize(k.Title) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				// TODO(mygo 1.0): .PlaceholderColor(k.Faint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.PlaceholderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				// TODO(mygo 1.0): .CaretColor(k.AccentInk) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.CaretColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.TextAreaBase(&position.draft).
+				draft := position.draftSignal()
+				input := ui.TextAreaBase(draft).
 					Lines(1, 4).
-					Placeholder(a.t("Message…")).Key(position).
+					Placeholder(a.t("Message…"))
+				input.Key(position).
 					Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.MinHeight(k.TapTarget), s.MaxHeight(k.TapTarget*3), s.FixedLineHeight(lineHeight), s.Padding(padY, k.GapSmall), s.FontSize(k.Title), s.PlaceholderColor(k.Faint), s.CaretColor(k.AccentInk)).Disabled(pendingEdit || pendingDraft).
 					Label(a.t("Message the host"))
 
@@ -102,15 +103,17 @@ func (a *app) conversationComposer(k tokens, position *conversationNavigation, s
 					})
 				}
 				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if strings.TrimSpace(position.draft) != "" || len(position.attachments) != 0 {
+				ui.Show(func() bool { return strings.TrimSpace(draft.Get()) != "" || len(position.attachments) != 0 }, func() {
 					// TODO(mygo 1.0): composerAction no longer takes a context: give the key to the element it makes with .Key
 					composerAction(k, a.t("Send"), "arrow-up", composerActionOptions{
 						circle: true, disabled: position.pickingAttachments || position.sendingAttachments || pendingEdit || pendingDraft || metadata.missingRoute, action: a.send,
 					})
-				} else if !status.Running {
-					// TODO(mygo 1.0): .Width(k.GapSmall) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Box().Style(s.Width(k.GapSmall), s.NoShrink(true))
-				}
+				}, func() {
+					if !status.Running {
+						// TODO(mygo 1.0): .Width(k.GapSmall) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Box().Style(s.Width(k.GapSmall), s.NoShrink(true))
+					}
+				})
 			})
 			a.composerFooter(k, metadata)
 		})

@@ -105,7 +105,7 @@ func TestDraftDoesNotCreateAConversationUntilFirstSend(t *testing.T) {
 	}
 
 	const text = "Summarize the workspace"
-	a.composerPosition().draft = text
+	a.composerPosition().draftSignal().Set(text)
 	a.send()
 	id := a.openSession
 	if a.drafting || id == "" || a.notice != "" {
@@ -182,7 +182,7 @@ func TestTranscriptOffersStopOnlyWhileTheHostRunsATurn(t *testing.T) {
 	if _, ok := tt.AccessByRole(ui.RoleButton, a.t("Send")); ok {
 		t.Fatal("the running conversation offers to send an empty draft")
 	}
-	a.conversationNavigation("s1").draft = "Follow up"
+	a.conversationNavigation("s1").draftSignal().Set("Follow up")
 	tt.Frame()
 	if _, ok := tt.AccessByRole(ui.RoleButton, a.t("Send")); !ok {
 		t.Fatalf("the composer cannot queue a nonempty draft: %v", tt.Texts())

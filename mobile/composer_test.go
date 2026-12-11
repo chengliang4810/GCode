@@ -156,8 +156,8 @@ func TestComposerKeepsLineBreaksAndSendAboveTheKeyboard(t *testing.T) {
 	tt.Type("Read the file")
 	tt.Key(0, ui.KeyEnter)
 	tt.Type("Check the result")
-	if position.draft != "Read the file\nCheck the result" {
-		t.Fatalf("Enter did not keep a newline in the draft: %q", position.draft)
+	if position.draftSignal().Peek() != "Read the file\nCheck the result" {
+		t.Fatalf("Enter did not keep a newline in the draft: %q", position.draftSignal().Peek())
 	}
 	second, ok := tt.AccessByRole(ui.RoleTextField, label)
 	if !ok || second.Bounds.H <= first.Bounds.H {

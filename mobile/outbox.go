@@ -92,15 +92,15 @@ func (a *app) flushOutbox() {
 func (a *app) restoreOutgoing(item outgoing) {
 	if item.draft {
 		draft := &a.deviceNavigation().newChat
-		if draft.position.draft == "" {
-			draft.position.draft = item.send.Text
+		if draft.position.draftSignal().Peek() == "" {
+			draft.position.draftSignal().Set(item.send.Text)
 			draft.position.attachments = append(draft.position.attachments, item.send.Attachments...)
 		}
 		return
 	}
 	view := a.conversationNavigation(item.send.SessionID)
-	if view.draft == "" {
-		view.draft = item.send.Text
+	if view.draftSignal().Peek() == "" {
+		view.draftSignal().Set(item.send.Text)
 		view.attachments = append(item.send.Attachments, view.attachments...)
 	}
 }

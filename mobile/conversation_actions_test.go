@@ -29,7 +29,7 @@ func TestMobileQueueShowsHumanActionsAndKeepsDrafts(t *testing.T) {
 				{ID: "q4", SessionID: "other", Text: "Different conversation"},
 			}
 			a.link.mirror.state.Runs = []contracts.Run{{ID: "r1", SessionID: "s1", Status: contracts.RunStatusRunning}}
-			a.conversationNavigation("s1").draft = "Separate draft"
+			a.conversationNavigation("s1").draftSignal().Set("Separate draft")
 			tt := ui.NewTesterWith(func() {
 				k := a.phoneTokens()
 				a.conversationQueue(k, conversationStatusOf(a.link.mirror.state, "s1"))
@@ -53,7 +53,7 @@ func TestMobileQueueShowsHumanActionsAndKeepsDrafts(t *testing.T) {
 			if button, found := tt.AccessByRole(ui.RoleButton, i18n.MoveToComposer); !found || !button.Disabled {
 				t.Fatalf("editor can overwrite another draft: %+v", button)
 			}
-			a.conversationNavigation("s1").draft = ""
+			a.conversationNavigation("s1").draftSignal().Set("")
 			tt.Frame()
 			if button, found := tt.AccessByRole(ui.RoleButton, i18n.MoveToComposer); !found || button.Disabled {
 				t.Fatalf("editor cannot move the message to an available composer: %+v", button)
@@ -70,12 +70,12 @@ func TestMobileQueueEditTransferWaitsForAcceptance(t *testing.T) {
 	panel := &chatActionSheet{open: true, busy: true, kind: chatQueueEdit, text: "Edited message"}
 	state := &chatActionState{movingDrafts: map[*conversationNavigation]bool{view: true}}
 	a.settleQueueAction(state, panel, row, view, errors.New("queue action rejected"))
-	if !panel.open || panel.busy || panel.notice == "" || panel.text != "Edited message" || view.draft != "" {
-		t.Fatalf("rejected removal lost the editor or modified the draft: %+v, draft %q", panel, view.draft)
+	if !panel.open || panel.busy || panel.notice == "" || panel.text != "Edited message" || view.draftSignal().Peek() != "" {
+		t.Fatalf("rejected removal lost the editor or modified the draft: %+v, draft %q", panel, view.draftSignal().Peek())
 	}
 	panel.busy = true
 	a.settleQueueAction(state, panel, row, view, nil)
-	if panel.open || panel.busy || view.draft != "Edited message" || len(view.attachments) != 1 || view.attachments[0].ID != "a1" {
+	if panel.open || panel.busy || view.draftSignal().Peek() != "Edited message" || len(view.attachments) != 1 || view.attachments[0].ID != "a1" {
 		t.Fatalf("accepted removal did not move text and attachments: %+v, %+v", panel, view)
 	}
 	view.attachments[0].Name = "renamed"
@@ -121,7 +121,7 @@ func TestMobileChildConversationIsReachableAndReadOnly(t *testing.T) {
 		contracts.Session{ID: "side", ParentSessionID: "s1", SideChat: true, Title: "Side chat"},
 		contracts.Session{ID: "flow", ParentSessionID: "s1", SubagentType: contracts.SubagentWorkflow, Title: "Workflow"},
 	)
-	a.conversationNavigation("s1").draft = "Parent draft"
+	a.conversationNavigation("s1").draftSignal().Set("Parent draft")
 	tt := ui.NewTester(a.view, 360, 600)
 	tt.Frame()
 	if err := tt.Click("Agents"); err != nil {
@@ -139,7 +139,7 @@ func TestMobileChildConversationIsReachableAndReadOnly(t *testing.T) {
 	if err := tt.Click("Back"); err != nil {
 		t.Fatal(err)
 	}
-	if a.openSession != "s1" || a.conversationNavigation("s1").draft != "Parent draft" {
+	if a.openSession != "s1" || a.conversationNavigation("s1").draftSignal().Peek() != "Parent draft" {
 		t.Fatalf("back did not restore the parent and its draft: session %q", a.openSession)
 	}
 }

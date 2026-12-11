@@ -249,7 +249,7 @@ func TestHomeTopBarHasNoDeviceSelectorAtNarrowWidths(t *testing.T) {
 // press, and the first character makes it a button again.
 func TestComposerStaysAboveKeyboard(t *testing.T) {
 	a, _, _ := wideTranscript(t)
-	a.conversationNavigation(a.openSession).draft = "Hello"
+	a.conversationNavigation(a.openSession).draftSignal().Set("Hello")
 	tt := ui.NewTester(func() { a.view() }, 360, 800)
 	const keyboardHeight = 264
 	tt.SetInsets(38, 0, keyboardHeight, 0)
@@ -306,7 +306,7 @@ func TestSendFollowsTheDraft(t *testing.T) {
 		t.Fatalf("the send entry is gone: %v", tt.Texts())
 	}
 	if info.Disabled {
-		t.Fatalf("send is still disabled with %q typed", a.conversationNavigation(a.openSession).draft)
+		t.Fatalf("send is still disabled with %q typed", a.conversationNavigation(a.openSession).draftSignal().Peek())
 	}
 	if active, _ := tt.TextInputActive(); !active {
 		t.Fatal("the field lost focus when the send glyph appeared")

@@ -100,7 +100,7 @@ func TestMobileInterruptedMessageEditPreservesDraftAndRetries(t *testing.T) {
 					editedText = ""
 				}
 				view := a.conversationNavigation("s1")
-				view.draft = draftText
+				view.draftSignal().Set(draftText)
 				view.attachments = []contracts.Attachment{{ID: "draft-file", Name: "draft.txt"}}
 				commands := make(chan contracts.Command, 2)
 				responses := make(chan int, 2)
@@ -226,8 +226,8 @@ func TestMobileInterruptedMessageEditPreservesDraftAndRetries(t *testing.T) {
 				if edit, found := tt.AccessByRole(ui.RoleButton, "Edit message"); !found || !edit.Disabled {
 					t.Fatal("the accepted message could be submitted again before the host stream catches up")
 				}
-				if view.draft != draftText || len(view.attachments) != 1 || view.attachments[0].ID != "draft-file" {
-					t.Fatalf("editing changed the normal composer: draft=%q attachments=%v", view.draft, view.attachments)
+				if view.draftSignal().Peek() != draftText || len(view.attachments) != 1 || view.attachments[0].ID != "draft-file" {
+					t.Fatalf("editing changed the normal composer: draft=%q attachments=%v", view.draftSignal().Peek(), view.attachments)
 				}
 			})
 		})

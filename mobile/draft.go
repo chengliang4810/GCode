@@ -75,7 +75,7 @@ func (a *app) draftPane(k tokens, back bool) {
 func (a *app) sendDraft() {
 	draft := &a.deviceNavigation().newChat
 	position := &draft.position
-	text := strings.TrimSpace(position.draft)
+	text := strings.TrimSpace(position.draftSignal().Peek())
 	if draft.submitting || position.pickingAttachments || text == "" && len(position.attachments) == 0 {
 		return
 	}

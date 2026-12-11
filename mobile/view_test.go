@@ -247,7 +247,7 @@ func TestScreensBuildAtPortraitLandscapeAndTabletSizes(t *testing.T) {
 			}
 			tt.Type("hi")
 			tt.Frame()
-			if draft := a.conversationNavigation(a.openSession).draft; draft != "hi" {
+			if draft := a.conversationNavigation(a.openSession).draftSignal().Peek(); draft != "hi" {
 				t.Fatalf("the field at %s did not take the text: %q", size.name, draft)
 			}
 		})

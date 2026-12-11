@@ -425,7 +425,7 @@ func (a *app) send() {
 		return
 	}
 	view := a.composerPosition()
-	draft := view.draft
+	draft := view.draftSignal().Peek()
 	text := strings.TrimSpace(draft)
 	attachments := view.attachments
 	if view.pickingAttachments || view.sendingAttachments || (text == "" && len(attachments) == 0) {
@@ -442,7 +442,7 @@ func (a *app) send() {
 		SessionID: session.ID, RequestID: "mobile:" + rand.Text(), ProjectID: session.ProjectID,
 		Text: text, DeviceID: session.DeviceID, Branch: session.Branch, Attachments: attachments,
 	}
-	view.draft = ""
+	view.draftSignal().Set("")
 	view.attachments = nil
 	view.sendingAttachments = len(attachments) > 0
 	a.notice = ""
@@ -465,8 +465,8 @@ func (a *app) send() {
 					// The host answered and refused: this is not a blip, and the
 					// message goes back where it was written instead of being
 					// retried silently.
-					if view.draft == "" {
-						view.draft = draft
+					if view.draftSignal().Peek() == "" {
+						view.draftSignal().Set(draft)
 					}
 					view.attachments = append(attachments, view.attachments...)
 					if a.link == l && a.openSession == session.ID {

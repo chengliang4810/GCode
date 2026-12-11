@@ -85,7 +85,8 @@ func TestDraftTargetCheckoutTravelsWithFirstSend(t *testing.T) {
 	draft := &a.deviceNavigation().newChat
 	draft.setProject(project.ID)
 	draft.setNewWorktree(project, true)
-	draft.branch, draft.position.draft, draft.modelID = "topic", "First message", "provider/model"
+	draft.branch, draft.modelID = "topic", "provider/model"
+	draft.position.draftSignal().Set("First message")
 	a.sendDraft()
 	select {
 	case command := <-commands:
@@ -98,7 +99,7 @@ func TestDraftTargetCheckoutTravelsWithFirstSend(t *testing.T) {
 	default:
 		t.Fatal("the first send never reached the host")
 	}
-	if draft.position.draft == "" || draft.submitting {
+	if draft.position.draftSignal().Peek() == "" || draft.submitting {
 		t.Fatal("host refusal did not preserve the editable draft")
 	}
 }
@@ -120,7 +121,7 @@ func TestDraftTargetSelectsProjectAndCheckoutLocally(t *testing.T) {
 			project := draftTargetTestProject()
 			a.link.mirror.state.Projects = []contracts.Project{project, {ID: "plain", Name: "Plain"}}
 			draft := &a.deviceNavigation().newChat
-			draft.position.draft = "First message"
+			draft.position.draftSignal().Set("First message")
 			draft.position.attachments = []contracts.Attachment{{ID: "upload"}}
 			draft.modelID, draft.reasoningLevel = "provider/model", "high"
 			tt := ui.NewTesterWith(a.view, shape.width, shape.height, ui.TesterOptions{Dark: shape.dark})
@@ -173,7 +174,7 @@ func TestDraftTargetSelectsProjectAndCheckoutLocally(t *testing.T) {
 			if a.draftTargetSheetOpen() || !a.drafting || !draft.newWorktree[project.ID] {
 				t.Fatal("Escape did not close just the target picker or the project lost its worktree preference")
 			}
-			if draft.pending != nil || draft.position.draft != "First message" || len(draft.position.attachments) != 1 ||
+			if draft.pending != nil || draft.position.draftSignal().Peek() != "First message" || len(draft.position.attachments) != 1 ||
 				draft.modelID != "provider/model" || draft.reasoningLevel != "high" || len(a.link.mirror.state.Sessions) != 0 {
 				t.Fatalf("changing target changed or submitted other draft data: %+v", draft)
 			}

@@ -18,7 +18,7 @@ func TestConversationSwipe(t *testing.T) {
 			{ID: "older", ProjectID: "work", UpdatedAt: time.Unix(1, 0)},
 			{ID: "newer", ProjectID: "work", UpdatedAt: time.Unix(2, 0)},
 		}
-		a.conversationNavigation("newer").draft = "unfinished"
+		a.conversationNavigation("newer").draftSignal().Set("unfinished")
 		tt := ui.NewTester(a.view, width, 800)
 		x := float32(width - 60)
 		drag := func(fromX, fromY, toX, toY float32) {
@@ -66,13 +66,13 @@ func TestConversationSwipe(t *testing.T) {
 		if !a.drafting || a.openSession != "" || a.deviceNavigation().newChat.projectID != "work" {
 			t.Fatal("left swipe at the boundary did not open the draft")
 		}
-		a.composerPosition().draft = "unsent new conversation"
+		a.composerPosition().draftSignal().Set("unsent new conversation")
 		drag(x-140, 300, x, 300)
 		if a.drafting || a.openSession != "older" || len(a.link.mirror.state.Sessions) != 2 {
 			t.Fatal("right swipe did not return from the draft without creating a conversation")
 		}
 		drag(x-140, 300, x, 300)
-		if a.openSession != "newer" || a.conversationNavigation("newer").draft != "unfinished" {
+		if a.openSession != "newer" || a.conversationNavigation("newer").draftSignal().Peek() != "unfinished" {
 			t.Fatal("right swipe did not restore the prior conversation and draft")
 		}
 	}
