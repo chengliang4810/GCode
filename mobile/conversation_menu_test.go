@@ -287,6 +287,12 @@ func TestConversationDeleteRequiresConfirmationAndReturnsToList(t *testing.T) {
 	a := conversationActionApp(t)
 	a.openConversationPanel(conversationMore)
 	tt := ui.NewTester(a.view, 360, 800)
+	tt.Frame()
+	menu, ok := tt.AccessByRole(ui.RoleDialog, a.t("Conversation actions"))
+	if !ok {
+		t.Fatal("conversation actions did not open")
+	}
+	tt.Scroll(menu.Bounds.Center(), 0, 700)
 	if err := tt.Click(a.t("Delete")); err != nil {
 		t.Fatal(err)
 	}

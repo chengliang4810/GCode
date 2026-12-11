@@ -178,7 +178,7 @@ func (a *app) conversationSheet(k tokens) {
 						barEntry(k, barEntryOptions{Label: a.t("Done"), OnClick: func() { a.chatPanelOpen.Set(false) }})
 					}})
 				}
-				ui.ScrollView().Key(p.kind).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+				ui.ScrollView().Key(p.kind).Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
 					ui.Column().Style(s.Width(s.Fill), s.Padding(0, k.GapMid, 0, k.GapMid), s.Gap(k.GapSmall)).Children(func() { a.conversationSheetContent(k) })
 				})
 			})
