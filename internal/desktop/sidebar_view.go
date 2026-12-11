@@ -259,7 +259,7 @@ func (a *App) sidebarListToolbar() {
 		iconButton("palette-search", tr("Search conversations")).
 			OnClick(func() {
 				a.paletteQuery = ""
-				a.paletteOpen = true
+				a.paletteVisibility().Set(true)
 				a.commands.tab, a.commands.selected, a.commands.activeKey = 1, 0, ""
 				a.refreshPaletteSearch()
 			})

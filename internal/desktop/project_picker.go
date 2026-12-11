@@ -85,7 +85,7 @@ func (a *App) openNewProject() {
 	a.stopProjectBrowse()
 	a.newProject = newProjectState{generation: a.newProject.generation + 1}
 	a.projectDialogSignal().Set(true)
-	a.paletteOpen = false
+	a.paletteVisibility().Set(false)
 	a.stopPaletteSearch()
 }
 func (a *App) stopProjectBrowse() {

@@ -227,7 +227,7 @@ func TestSidebarSearchResetsToConversations(t *testing.T) {
 	if err := tt.Click("Search conversations"); err != nil {
 		t.Fatal(err)
 	}
-	if !a.paletteOpen || a.commands.tab != 1 || a.commands.selected != 0 || a.commands.activeKey == "old-file" {
+	if !a.paletteVisibility().Peek() || a.commands.tab != 1 || a.commands.selected != 0 || a.commands.activeKey == "old-file" {
 		t.Fatalf("conversation search retained stale state: %+v", a.commands)
 	}
 }
@@ -279,7 +279,7 @@ func TestSidebarCommandAndShortcutPromoteHiddenPanels(t *testing.T) {
 	a.refreshPaletteSearch()
 	tt.Frame()
 	tt.Key(0, ui.KeyEnter)
-	if a.paletteOpen || !a.files || !a.fit.Files {
+	if a.paletteVisibility().Peek() || !a.files || !a.fit.Files {
 		t.Fatal("command directory result closed a fit-hidden panel")
 	}
 	a.setPanel(0, true)
@@ -296,11 +296,11 @@ func TestSidebarCommandAndShortcutPromoteHiddenPanels(t *testing.T) {
 func TestSidebarCommandSearchKeyboardOpensTopLevelSession(t *testing.T) {
 	a := testApp(t, "default")
 	tt := ui.NewTester(a.View, 1320, 880)
-	a.paletteOpen = true
+	a.paletteVisibility().Set(true)
 	a.paletteQuery = "authentication redirects"
 	tt.Frame()
 	tt.Key(0, ui.KeyEnter)
-	if a.paletteOpen || a.sessionID != "chat-2" {
+	if a.paletteVisibility().Peek() || a.sessionID != "chat-2" {
 		t.Fatalf("command search did not open matched session: %s", a.sessionID)
 	}
 }
@@ -318,7 +318,7 @@ func TestSidebarAuditTransientEvidence(t *testing.T) {
 	tt.Frame()
 	captureWorkbenchAudit(t, tt, "sidebar-inline-rename")
 	a.sidebarUI.renameID = ""
-	a.paletteOpen = true
+	a.paletteVisibility().Set(true)
 	a.paletteQuery = "Files"
 	tt.Frame()
 	captureWorkbenchAudit(t, tt, "sidebar-command-files")

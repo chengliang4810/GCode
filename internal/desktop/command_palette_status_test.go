@@ -9,7 +9,7 @@ import (
 
 func TestCommandPaletteTruncationIsAccessible(t *testing.T) {
 	a := testApp(t, "default")
-	a.paletteOpen = true
+	a.paletteVisibility().Set(true)
 	a.commands.result = contracts.WorkspaceSearchResult{Truncated: true}
 	view := ui.NewTester(a.View, 900, 700)
 	if _, ok := view.AccessByRole(ui.RoleStatus, "Search reached its limit; narrow the query."); !ok {
@@ -35,7 +35,7 @@ func TestCommandPaletteSearchStatusStates(t *testing.T) {
 			t.Run(mode+"/"+test.name, func(t *testing.T) {
 				a := testApp(t, "default")
 				a.selectSession("chat-0")
-				a.paletteOpen = true
+				a.paletteVisibility().Set(true)
 				a.paletteQuery = test.query
 				a.state.Settings.Appearance.Mode = mode
 				a.state.Settings.Appearance.ThemeID = "gcode-" + mode

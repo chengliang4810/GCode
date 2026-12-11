@@ -65,7 +65,7 @@ func TestCommandPaletteFourTabsAndSourceSections(t *testing.T) {
 		t.Fatal("tab click lost search focus")
 	}
 	tt.Key(0, ui.KeyEnter)
-	if a.paletteOpen || a.route != "settings" {
+	if a.paletteVisibility().Peek() || a.route != "settings" {
 		t.Fatalf("command activation: %s", a.route)
 	}
 }
@@ -81,14 +81,14 @@ func TestCommandPaletteContentSearchAndThemeAction(t *testing.T) {
 		t.Fatalf("content preview missing: %+v", rows)
 	}
 	tt.Key(0, ui.KeyEnter)
-	if a.paletteOpen || a.workspace.ActiveKind() != "file" {
+	if a.paletteVisibility().Peek() || a.workspace.ActiveKind() != "file" {
 		t.Fatal("content result did not open file")
 	}
 	a.toggleCommandPalette()
 	tt.Frame()
 	tt.Type("Switch to")
 	tt.Key(0, ui.KeyEnter)
-	if !a.paletteOpen {
+	if !a.paletteVisibility().Peek() {
 		t.Fatal("theme action dismissed palette")
 	}
 	mode := a.state.Settings.Appearance.Mode
@@ -96,7 +96,7 @@ func TestCommandPaletteContentSearchAndThemeAction(t *testing.T) {
 		t.Fatal("theme action did not change preference")
 	}
 	tt.Key(0, ui.KeyEscape)
-	if a.paletteOpen {
+	if a.paletteVisibility().Peek() {
 		t.Fatal("Escape did not close palette")
 	}
 	tt.Frame()
@@ -120,7 +120,7 @@ func TestCommandPaletteSearchRanksMetadataAndIncludesArchived(t *testing.T) {
 		t.Fatal("archived thread absent from global search")
 	}
 	a.paletteQuery = "a"
-	a.paletteOpen = true
+	a.paletteVisibility().Set(true)
 	a.sessionID = "chat-0"
 	a.refreshPaletteSearch()
 	if len(a.commands.result.Files) > 0 || len(a.commands.result.Content) > 0 {

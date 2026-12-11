@@ -3,7 +3,7 @@ package desktop
 import "gcode/internal/contracts"
 
 func (a *App) stopRun() {
-	if a.paletteOpen || a.modelMenuOpen() || a.effortMenuOpen() || a.projectMenuSignal().Get() || a.deviceMenu || a.viewMenu || a.branchMenu || a.imageOpen || a.renameOpen || a.projectDialogSignal().Peek() || a.attachmentOpen || a.background.adjusting() || a.errorText != "" || a.integrationHasSurface() {
+	if a.paletteVisibility().Peek() || a.modelMenuOpen() || a.effortMenuOpen() || a.projectMenuSignal().Get() || a.deviceMenu || a.viewMenu || a.branchMenu || a.imageOpen || a.renameOpen || a.projectDialogSignal().Peek() || a.attachmentOpen || a.background.adjusting() || a.errorText != "" || a.integrationHasSurface() {
 		return
 	}
 	status := a.currentSession().Status

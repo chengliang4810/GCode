@@ -34,7 +34,7 @@ func TestCommandPaletteTabsExposeTheirKeyboardShortcuts(t *testing.T) {
 func TestCommandPaletteRowsHaveRoomAt200PercentText(t *testing.T) {
 	a := testApp(t, "default")
 	a.selectSession("chat-0")
-	a.paletteOpen = true
+	a.paletteVisibility().Set(true)
 	a.commands.tab = 2
 
 	var textSize, smallSize float32
@@ -83,19 +83,19 @@ func TestCommandPaletteEscapeRestoresOpeningFocus(t *testing.T) {
 		t.Fatal("opening control did not receive focus")
 	}
 	tt.Key(ui.Cmd, ui.KeyK)
-	if !a.paletteOpen || !tt.Focused("Command search") {
-		t.Fatalf("command palette did not take focus: open=%v", a.paletteOpen)
+	if !a.paletteVisibility().Peek() || !tt.Focused("Command search") {
+		t.Fatalf("command palette did not take focus: open=%v", a.paletteVisibility().Peek())
 	}
 	tt.Key(0, ui.KeyEscape)
-	if a.paletteOpen || !tt.Focused("Toggle sidebar") {
-		t.Fatalf("Escape did not restore opening focus: open=%v", a.paletteOpen)
+	if a.paletteVisibility().Peek() || !tt.Focused("Toggle sidebar") {
+		t.Fatalf("Escape did not restore opening focus: open=%v", a.paletteVisibility().Peek())
 	}
 }
 
 func TestCommandPaletteThreadRowsHaveRoomAt200PercentText(t *testing.T) {
 	a := testApp(t, "default")
 	a.selectSession("chat-0")
-	a.paletteOpen = true
+	a.paletteVisibility().Set(true)
 	a.commands.tab = 1
 	rows := a.paletteRows()
 	if len(rows) == 0 || rows[0].session == nil {
