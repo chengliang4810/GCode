@@ -58,8 +58,6 @@ func (t *panelWidthTween) value(target float32) float32 {
 		t.running = false
 		return target
 	}
-	// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-	c.After(panelTweenFrame)
 	progress := min(max(float32(elapsed)/float32(t.duration), 0), 1)
 	return t.from + (target-t.from)*panelEase(progress)
 }
