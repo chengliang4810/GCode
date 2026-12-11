@@ -665,8 +665,21 @@ func (a *composerController) modelOptionRows(model contracts.Model, hidden ...st
 			}).Children(func() {
 				// TODO(mygo 1.0): .TextColor(a.palette.Text.Alpha(.9)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				modelOptionText(option.Label, fontSize, height, pixelSnap).Style(s.TextColor(a.palette.Text.Alpha(.9)), s.Grow(1), s.MinWidth(0))
-				ui.DynamicOn(value, func(chosen string) {
-					label := tr(modelOptionChoiceLabel(option, chosen))
+				label := func() string {
+					a.transcriptUpdates().Get()
+					chosen := value()
+					current := a.selectedModel()
+					if current.ID == model.ID {
+						for _, updated := range current.Options {
+							if updated.ID == option.ID {
+								return modelOptionChoiceLabel(updated, chosen)
+							}
+						}
+					}
+					return modelOptionChoiceLabel(option, chosen)
+				}
+				ui.DynamicOn(label, func(label string) {
+					label = tr(label)
 					valueText := modelOptionText(label, fontSize, height, pixelSnap).Style(s.TextColor(a.palette.Muted), s.MaxWidth(100), s.MinWidth(0))
 					if pixelSnap {
 						advance := c.ShapeText(label, s.Of(s.Font(c.Theme().Font), s.FontSize(fontSize), s.FontWeight(500), s.FontFeatures("kern=0")), 0).Width

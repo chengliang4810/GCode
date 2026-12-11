@@ -118,6 +118,7 @@ func TestSideModelOptionNativeTextKeepsSourceFlexAndChoiceIDs(t *testing.T) {
 			a.state.Models[i].Options[0].ChoiceLabels["1m"] = "A context window longer than one hundred pixels"
 		}
 	}
+	a.publishTranscriptUpdates()
 	tt.Frame()
 	value, ok := tt.Find("A context window longer than one hundred pixels")
 	label, _ = tt.Find("Context window")
