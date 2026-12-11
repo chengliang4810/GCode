@@ -223,25 +223,21 @@ const modelSkeletonPeriod = 2 * time.Second
 func (a *composerController) modelSkeleton() {
 	c := ui.Current()
 	root := ui.Column().Style(s.Width(s.Fill), s.Padding(6, 4), s.Gap(8))
-	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
-	start := ui.Local(root, "pulse-start", func() time.Time { return c.Now() })
-	// A dense list breathes in lockstep: every ghost shares one phase over a
-	// two-second cycle, so the rows read as one placeholder instead of a wave.
-	phase := float64(c.Now().Sub(*start)) / float64(modelSkeletonPeriod)
-	opacity := float32(.55)
-	if !a.reduceMotion() {
-		opacity = .35 + .4*float32((1-math.Cos(2*math.Pi*phase))/2)
+	start := c.Now()
+	opacity := ui.NewSignal(float32(.55))
+	if !a.reduceMotion() && !c.Instant() {
+		ui.OnFrame(func(frame ui.Frame) bool {
+			phase := float64(frame.Now.Sub(start)) / float64(modelSkeletonPeriod)
+			opacity.Set(.35 + .4*float32((1-math.Cos(2*math.Pi*phase))/2))
+			return true
+		})
 	}
 	root.Children(func() {
 		widths := [4]float32{42, 58, 48, 66}
 		for i := 0; i < 5; i++ {
 			// TODO(mygo 1.0): .WidthPercent(widths[i%4]) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			// TODO(mygo 1.0): .Background(a.palette.Text.Alpha(.05)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Box().Style(s.Height(14), s.Width(s.Percent(widths[i%4])), s.Radius(7), s.Background(a.palette.Text.Alpha(.05)), s.Opacity(opacity))
+			ui.Box().Style(s.Height(14), s.Width(s.Percent(widths[i%4])), s.Radius(7), s.Background(a.palette.Text.Alpha(.05)), s.Opacity(opacity.Get))
 		}
 	})
-	if !a.reduceMotion() {
-		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-		c.After(time.Second / 30)
-	}
 }

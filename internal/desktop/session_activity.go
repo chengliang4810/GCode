@@ -24,7 +24,7 @@ func (a *App) sessionActivitySection(label string, body func()) {
 	})
 }
 
-func (a *App) sessionActivityRow(key, id, title, status, duration string, open, stop func()) {
+func (a *App) sessionActivityRow(key, id, title, status string, duration func() string, open, stop func()) {
 	row := func() {
 		// TODO(mygo 1.0): controlSessionActivity no longer takes a context: give the key to the element it makes with .Key
 		a.controlSessionActivity(title, status, duration).OnClick(open)
@@ -81,17 +81,35 @@ func (a *App) sessionWorkflowRuns(sessionID string) {
 	})
 }
 
-func (a *App) sessionActivityDuration(start, finish time.Time) string {
+func liveDuration(active bool, format func() string) func() string {
+	if !active {
+		value := format()
+		return func() string { return value }
+	}
 	c := ui.Current()
-	if start.IsZero() {
-		return metricDuration(0, false)
+	display := ui.NewSignal(format())
+	var cancel func()
+	var tick func()
+	tick = func() {
+		display.Set(format())
+		cancel = c.After(time.Second, tick)
 	}
-	if finish.IsZero() {
-		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-		c.After(time.Second)
-		finish = a.metricsNow()
-	}
-	return i18n.Duration(a.state.Settings.General.Language, max(finish.Sub(start), 0).Milliseconds())
+	cancel = c.After(time.Second, tick)
+	ui.OnCleanup(func() { cancel() })
+	return display.Get
+}
+
+func (a *App) sessionActivityDuration(start, finish time.Time) func() string {
+	return liveDuration(!start.IsZero() && finish.IsZero(), func() string {
+		if start.IsZero() {
+			return metricDuration(0, false)
+		}
+		end := finish
+		if end.IsZero() {
+			end = a.metricsNow()
+		}
+		return i18n.Duration(a.state.Settings.General.Language, max(end.Sub(start), 0).Milliseconds())
+	})
 }
 
 func (a *App) backgroundTasks(sessionID string) (running, ended []contracts.BackgroundTask) {
@@ -140,9 +158,9 @@ func (a *App) openBackgroundTask(task contracts.BackgroundTask) {
 	a.workspace.OpenBackgroundTask(task.ID, task.Title)
 }
 
-func (a *App) backgroundTaskDuration(task contracts.BackgroundTask) string {
+func (a *App) backgroundTaskDuration(task contracts.BackgroundTask) func() string {
 	if task.Status != "running" && task.FinishedAt.IsZero() {
-		return metricDuration(0, false)
+		return func() string { return metricDuration(0, false) }
 	}
 	return a.sessionActivityDuration(task.StartedAt, task.FinishedAt)
 }
@@ -199,7 +217,8 @@ func (a *App) backgroundTaskDetailView(taskID string) {
 			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(task.ID).Style(s.TextColor(a.palette.Muted))
 			ui.Text(tr("Status") + ": " + tr(backgroundTaskStatus(task.Status)))
-			ui.Text(tr("Duration") + ": " + a.backgroundTaskDuration(task)).Style(s.FontFeatures("tnum"))
+			duration := a.backgroundTaskDuration(task)
+			ui.Text(func() string { return tr("Duration") + ": " + duration() }).Style(s.FontFeatures("tnum"))
 			if task.Command != "" {
 				ui.Text(tr("Command")).Style(s.FontWeight(600))
 				ui.Text(task.Command)

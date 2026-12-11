@@ -101,7 +101,7 @@ func (a *App) sessionInfo() {
 			if ended > 0 {
 				key := "session-agents-ended:" + s.ID
 				// TODO(mygo 1.0): controlSessionActivityGroup no longer takes a context: give the key to the element it makes with .Key
-				a.controlSessionActivityGroup("Ended", ended).
+				a.controlSessionActivityGroup("Ended", ended).Key(key).
 					OnClick(func() { a.workspace.OpenSessionAgents(s.ID) })
 			}
 		})
@@ -109,10 +109,7 @@ func (a *App) sessionInfo() {
 }
 
 func (a *App) sessionTaskStopButton(id, title string, stop func()) {
-	c := ui.Current()
-	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-	c.Key("session-task-stop:" + id)
-	controlActivityStopButton(tr("Stop task") + ": " + title).OnClick(stop)
+	controlActivityStopButton(tr("Stop task") + ": " + title).Key("session-task-stop:" + id).OnClick(stop)
 }
 
 func sessionAgentActive(child contracts.Session) bool {
@@ -127,16 +124,12 @@ func (a *App) infoRow(glyph, label string) {
 }
 
 func (a *App) sessionAgentRow(child contracts.Session) {
-	c := ui.Current()
 	status := sessionAgentStatus(child)
-	duration, known := a.sessionAgentDuration(child.ID)
 	var stop func()
 	if sessionAgentActive(child) {
 		stop = func() { a.stopSideMessage(child.ID) }
-		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-		c.After(time.Second)
 	}
-	a.sessionActivityRow("session-agent:"+child.ID, child.ID, child.Title, status, metricDuration(duration, known),
+	a.sessionActivityRow("session-agent:"+child.ID, child.ID, child.Title, status, a.sessionAgentElapsed(child),
 		func() { a.workspace.OpenSession(child.ID) }, stop)
 }
 
@@ -157,20 +150,14 @@ func (a *App) sessionAgentDirectoryView(sessionID string) {
 }
 
 func (a *App) sessionAgentDirectoryGroup(heading string, agents []contracts.Session) {
-	c := ui.Current()
 	if len(agents) == 0 {
 		return
 	}
 	ui.Text(tr(heading)).Style(style.FontWeight(600))
 	for _, child := range agents {
-		if sessionAgentActive(child) {
-			// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-			c.After(time.Second)
-		}
-		duration, known := a.sessionAgentDuration(child.ID)
 		// TODO(mygo 1.0): controlSessionActivity no longer takes a context: give the key to the element it makes with .Key
 		a.controlSessionActivity(child.Title,
-			sessionAgentStatus(child), metricDuration(duration, known)).
+			sessionAgentStatus(child), a.sessionAgentElapsed(child)).
 			OnClick(func() { a.workspace.OpenSession(child.ID) })
 	}
 }
@@ -248,4 +235,11 @@ func (a *App) sessionAgents(parentID string) []contracts.Session {
 		break
 	}
 	return agents
+}
+
+func (a *App) sessionAgentElapsed(child contracts.Session) func() string {
+	return liveDuration(sessionAgentActive(child), func() string {
+		duration, known := a.sessionAgentDuration(child.ID)
+		return metricDuration(duration, known)
+	})
 }

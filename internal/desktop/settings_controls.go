@@ -486,7 +486,7 @@ func (a *App) controlSessionActivityGroup(label string, count int) ui.Element {
 	})
 }
 
-func (a *App) controlSessionActivity(title, status, duration string) ui.Element {
+func (a *App) controlSessionActivity(title, status string, duration func() string) ui.Element {
 	color := a.palette.Muted
 	switch status {
 	case "Running":

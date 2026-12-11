@@ -199,7 +199,6 @@ func (a *App) workingTrailer(sessionID string) {
 }
 
 func (a *App) workingDisplayContent(sessionID string, status workingDisplay, grouped bool) {
-	c := ui.Current()
 	if status.retry {
 		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		label := ui.Text(status.caption).Key("model-retry:"+sessionID).
@@ -219,15 +218,12 @@ func (a *App) workingDisplayContent(sessionID string, status workingDisplay, gro
 		ui.Text(status.caption).Key("activity-caption:"+sessionID).Style(s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Muted), s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
 		if status.elapsed != "" {
 			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(status.elapsed).Key("activity-elapsed:"+sessionID).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted), s.Margin(1, 0, 0, 0), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true))
+			ui.Text(liveDuration(true, func() string { _, elapsed, _ := a.workingStateFor(sessionID); return elapsed })).Key("activity-elapsed:"+sessionID).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted), s.Margin(1, 0, 0, 0), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true))
 		}
 	})
 	if grouped {
 		a.workingCaptionShimmer(text, a.palette.Text)
 	}
-	// Elapsed time is meaningful state even when animation is disabled.
-	// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-	c.After(time.Second)
 }
 
 func (a *App) workingCaptionShimmer(label ui.Element, peak s.Color) {
@@ -276,7 +272,7 @@ func (a *App) activityIndicator(name, label string, color s.Color) ui.Element {
 	slot.Children(func() {
 		spinner := activitySpinner(name)
 		element := spinner.New(loading.Options{
-			Size: activityGlyphSize, Color: color, Paused: a.reduceMotion() || c.Instant(),
+			Size: activityGlyphSize, Color: color, Paused: func() bool { return a.reduceMotion() || c.Instant() },
 		})
 		if label == "" {
 			element.AccessHidden(true)

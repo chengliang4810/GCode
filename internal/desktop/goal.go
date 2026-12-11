@@ -104,14 +104,12 @@ func (a *App) updateGoal(command contracts.Command) {
 }
 
 func (a *App) goalBanner(session contracts.Session) {
-	c := ui.Current()
 	goal := session.Goal
 	if goal == nil || session.SubagentType != "" {
 		return
 	}
 	s := design.AttachedPanels()
 	a.attachedComposerPanel("composer-goal:"+session.ID, tr("Goal"), s.Inset, false, func() {
-		c := ui.Current()
 		// TODO(mygo 1.0): .MinHeight(s.Height - s.Overlap - 2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// TODO(mygo 1.0): .Padding(s.HeaderPadding) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// TODO(mygo 1.0): .Gap(s.Gap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -139,7 +137,7 @@ func (a *App) goalBanner(session contracts.Session) {
 			objective := ui.Text(goal.Objective).Key("goal-objective:"+session.ID).Style(style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.FontSize(design.TextSize(design.TextSmall)))
 			objective.TooltipTruncated()
 			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(i18n.Duration(a.state.Settings.General.Language, goalElapsed(goal, a.now()))).Key("goal-duration:"+session.ID).Style(style.NoShrink(true), style.SingleLine(true), style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Muted), style.FontFeatures("tnum"))
+			ui.Text(liveDuration(goal.Running(), func() string { return i18n.Duration(a.state.Settings.General.Language, goalElapsed(goal, a.now())) })).Key("goal-duration:"+session.ID).Style(style.NoShrink(true), style.SingleLine(true), style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Muted), style.FontFeatures("tnum"))
 			pending := a.goalActions[session.ID]
 			// TODO(mygo 1.0): inlineIconButton no longer takes a context: give the key to the element it makes with .Key
 			inlineIconButton("trash-bin-minimalistic", tr("Clear goal")).Disabled(pending).OnClick(func() { a.updateGoal(contracts.Command{Kind: "goal.clear", SessionID: session.ID, ID: goal.ID}) })
@@ -161,9 +159,5 @@ func (a *App) goalBanner(session contracts.Session) {
 			// TODO(mygo 1.0): inlineIconButton no longer takes a context: give the key to the element it makes with .Key
 			inlineIconButton("expand-arrows", tr("Edit goal")).OnClick(func() { a.openGoalEditor(session.ID) })
 		})
-		if goal.Running() {
-			// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-			c.After(time.Second)
-		}
 	})
 }

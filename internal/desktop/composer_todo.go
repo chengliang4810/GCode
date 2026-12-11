@@ -140,8 +140,7 @@ func (a *App) attachedComposerPanel(key, label string, inset float32, fade bool,
 		clip := ui.Column().Key(key).Label(label).Style(style.Width(style.Fill), style.NoShrink(true), style.Overflow(style.ClipY))
 		if fade {
 			// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
-			mounted := ui.Local(clip, "mounted-at", func() time.Time { return c.Now() })
-			a.attachedFade(clip, *mounted)
+			a.attachedFade(clip, c.Now())
 		}
 		clip.Children(func() {
 			// TODO(mygo 1.0): .Radius(s.Radius) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -163,7 +162,6 @@ func (a *App) composerAttachedPanels(session contracts.Session, scope string) {
 }
 
 func (a *App) todoTray(session contracts.Session, scope string) {
-	c := ui.Current()
 	state := a.todoPanel(scope, session.ID)
 	if !state.visible() {
 		return
@@ -177,7 +175,6 @@ func (a *App) todoTray(session contracts.Session, scope string) {
 	live := session.Status == contracts.Working || session.Status == contracts.AwaitingInput
 	summary := state.summary
 	a.attachedComposerPanel(key, tr("Todo list"), inset, true, func() {
-		c := ui.Current()
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
 			label, glyph := "Expand todos", "alt-arrow-up"
 			if state.expanded {
@@ -197,7 +194,7 @@ func (a *App) todoTray(session contracts.Session, scope string) {
 					ui.Spacer().Style(style.Grow(1))
 				}
 				icon(glyph, 13)
-			}).OnClick(func() { state.expanded = !state.expanded; state.openedAt = c.Now() })
+			}).OnClick(func() { state.expanded = !state.expanded; state.openedAt = ui.Current().Now() })
 			if !live {
 				// TODO(mygo 1.0): inlineIconButton no longer takes a context: give the key to the element it makes with .Key
 				inlineIconButton("close", tr("Dismiss todos")).OnClick(func() {
@@ -209,7 +206,7 @@ func (a *App) todoTray(session contracts.Session, scope string) {
 			return
 		}
 		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-		_, height := c.Size()
+		height := ui.Current().Size().Get().Height
 		rows := ui.Column().Key(key+":rows").Label(tr("Todo list")).Style(style.Width(style.Fill), style.Margin(2, 0, 6, 0))
 		a.attachedFade(rows, state.openedAt)
 		rows.Children(func() {
@@ -254,7 +251,7 @@ func (a *App) todoTray(session contracts.Session, scope string) {
 						row.Tooltip(item.WaitReason)
 					}
 					row.Children(func() {
-						controlTodoGlyph(item.Status, live, live && !a.reduceMotion() && !c.Instant(), a.palette.Glyph)
+						controlTodoGlyph(item.Status, live, live && !a.reduceMotion() && !ui.Current().Instant(), a.palette.Glyph)
 						ui.Text(item.Text).Key(fmt.Sprintf("%s:text:%d", key, i)).Style(style.Grow(1), style.MinWidth(0))
 					})
 				}
@@ -271,11 +268,16 @@ func (a *App) attachedFade(element ui.Element, started time.Time) {
 	if a.reduceMotion() || c.Instant() || started.IsZero() {
 		return
 	}
-	progress := min(max(float32(c.Now().Sub(started))/float32(150*time.Millisecond), 0), 1)
-	// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-	element.Style(ui.LiveOpacity(panelEase(progress)))
-	if progress < 1 {
-		// TODO(mygo 1.0): c.AnimationFrame is gone: an animated value (ui.NewAnimated, ui.Spring) or ui.OnFrame asks for frames while it moves; in a Draw, p.RepaintNext()
-		c.AnimationFrame()
+	progress := func(now time.Time) float32 {
+		return min(max(float32(now.Sub(started))/float32(150*time.Millisecond), 0), 1)
+	}
+	value := ui.NewSignal(progress(c.Now()))
+	element.Style(ui.LiveOpacity(func() float32 { return panelEase(value.Get()) }))
+	if value.Peek() < 1 {
+		ui.OnFrame(func(frame ui.Frame) bool {
+			next := progress(frame.Now)
+			value.Set(next)
+			return next < 1
+		})
 	}
 }
