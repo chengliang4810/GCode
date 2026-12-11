@@ -242,8 +242,10 @@ func TestRuntimeComposerDefaultsAndUnavailableReasoning(t *testing.T) {
 	}
 	app.reasoning = "removed-level"
 	app.normalizeReasoning()
+	var ctx *ui.Context
 	tt := ui.NewTester(func() {
 		c := ui.Current()
+		ctx = c
 		c.SetTheme(app.palette.UI())
 		app.centralControls().modelTrigger()
 		app.centralControls().reasoningTrigger()
@@ -257,13 +259,19 @@ func TestRuntimeComposerDefaultsAndUnavailableReasoning(t *testing.T) {
 	if got := app.centralControls().reasoningChoice().label(); got != "Unavailable: removed-level" {
 		t.Fatalf("compact reasoning misrepresented an unavailable level: %q", got)
 	}
-	app.reasoning = "High"
+	ctx.Post(func() {
+		app.reasoning = "High"
+		app.centralControls().refreshModelRows()
+	})
 	tt.Frame()
 	if !tt.HasText("High") {
 		t.Fatal("model trigger omitted a configured reasoning level")
 	}
-	app.reasoning = ""
-	app.modelID = "user/plain"
+	ctx.Post(func() {
+		app.reasoning = ""
+		app.modelID = "user/plain"
+		app.centralControls().refreshModelRows()
+	})
 	tt.Frame()
 	if tt.HasText("Max") || tt.HasText("Reasoning effort") {
 		t.Fatal("reasoning controls appeared for an unconfigured model")

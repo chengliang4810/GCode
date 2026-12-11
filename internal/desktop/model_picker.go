@@ -300,14 +300,25 @@ func (a *composerController) modelPopover(anchor ui.Element, observePanel ...fun
 }
 
 func (a *composerController) reasoningTrigger() {
-	effort := a.reasoningChoice()
-	if len(effort.levels) == 0 {
-		a.setEffortMenu(false)
-		return
+	revision, _ := a.modelListSignals()
+	available := func() bool {
+		revision.Get()
+		a.transcriptUpdates().Get()
+		return len(a.reasoningChoice().levels) != 0
 	}
+	ui.Watch(available, func(shown, _ bool) {
+		if !shown {
+			a.setEffortMenu(false)
+		}
+	})
+	ui.Show(available, a.drawReasoningTrigger)
+}
+
+func (a *composerController) drawReasoningTrigger() {
 	revision, _ := a.modelListSignals()
 	label := func() string {
 		revision.Get()
+		a.transcriptUpdates().Get()
 		choice := a.reasoningChoice()
 		if choice.unavailable != "" || len(choice.levels) == 0 {
 			return tr("Reasoning")
