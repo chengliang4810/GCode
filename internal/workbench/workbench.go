@@ -48,6 +48,7 @@ type document struct {
 	image           ui.ImageSource
 	imageError      string
 	imageGeneration uint64
+	imageRevision   *ui.Signal[uint64]
 	preview         bool
 	previewSignal   *ui.Signal[bool]
 	autosave        *time.Timer
@@ -1356,9 +1357,23 @@ func codeTheme(base *ui.Theme, p design.Tokens) *editor.Theme {
 
 func (s *State) imagePreview(f contracts.File) {
 	d := s.documents[f.ID]
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if d == nil || d.image == nil {
+	if d == nil {
 		ui.Text(tr("Unable to open image.")).Style(style.Padding(20))
+		return
+	}
+	if d.imageRevision == nil {
+		d.imageRevision = ui.NewSignal(uint64(0))
+	}
+	ui.DynamicOn(d.imageRevision.Get, func(uint64) { s.documentImagePreview(d) })
+}
+
+func (s *State) documentImagePreview(d *document) {
+	if d.image == nil {
+		message := "Loading file…"
+		if d.imageError != "" {
+			message = "Unable to open image."
+		}
+		ui.Text(tr(message)).Style(style.Padding(20))
 		return
 	}
 	d.viewer.View(d.image).ContextMenu(func(m *ui.Menu) {
@@ -1371,7 +1386,7 @@ func (s *State) imagePreview(f contracts.File) {
 		m.Separator()
 		// TODO(mygo 1.0): this handler changes s.imageID, s.imageOpen, s.imageViewer, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 		m.Item(tr("Open image")).OnClick(func() {
-			s.imageID = f.ID
+			s.imageID = d.file.ID
 			s.imageViewer = ImageViewport{}
 			s.imageOpen.Set(true)
 		})

@@ -384,6 +384,9 @@ func (s *State) documentImageRequest(d *document) (func(context.Context) ([]byte
 		if err != nil {
 			d.imageError = err.Error()
 		}
+		if revision := d.imageRevision; revision != nil {
+			revision.Update(func(n uint64) uint64 { return n + 1 })
+		}
 	}
 	return read, finish
 }
