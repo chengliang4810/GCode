@@ -120,8 +120,6 @@ func (a *app) navBar(k tokens) {
 // scroll away from the field it submits.
 func (a *app) connectionCard(k tokens) {
 	c := ui.Current()
-	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-	clipboard := c.Services()
 	card(k, func() {
 		var progress statusIndicator
 		if a.busy {
@@ -144,7 +142,7 @@ func (a *app) connectionCard(k tokens) {
 		// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 		cardRow(k, cardRowOptions{
 			Label: a.t("Paste pairing link"), Disabled: a.busy || a.scanningPairingCode,
-			OnClick: func() { a.prefillPairingLink(clipboard.ReadClipboard()) },
+			OnClick: func() { a.prefillPairingLink(c.Clipboard().Text()) },
 		})
 		cardDivider(k)
 		cardField(k, a.t("Device address"),
@@ -456,11 +454,12 @@ func (a *app) conversationBar(k tokens) barOptions {
 				if project, found := a.selectedProject(); found {
 					a.markProjectReadMenuItem(menu, project, creationDisabled)
 				}
-				// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
-				if a.scanPairingCode != nil && menu.Item(a.t("Scan pairing QR code")).ID("scan-pairing-code").
-					Disabled(a.busy || a.scanningPairingCode).Chosen() {
-					a.startPairing()
-					a.scanInvitation()
+				if a.scanPairingCode != nil {
+					menu.Item(a.t("Scan pairing QR code")).ID("scan-pairing-code").
+						Disabled(a.busy || a.scanningPairingCode).OnClick(func() {
+						a.startPairing()
+						a.scanInvitation()
+					})
 				}
 			})
 		}
@@ -553,8 +552,7 @@ func (a *app) panesView() {
 		})
 		pane := ui.Column().Style(s.Grow(1), s.Basis(0))
 		if a.openSession != "" || a.drafting {
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			pane.Background(k.ConversationPage)
+			pane.Style(s.Background(k.ConversationPage))
 		}
 		pane.Children(func() {
 			if a.drafting {
@@ -618,7 +616,6 @@ func (a *app) transcriptView() {
 // above it for the same reason: they belong to the turn that is running, not to
 // the history that scrolls away.
 func (a *app) transcriptPane(k tokens) {
-	c := ui.Current()
 	position := a.conversationNavigation(a.openSession)
 	var swipe int
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Overflow(s.Clip)).Children(func() {
@@ -644,9 +641,8 @@ func (a *app) transcriptPane(k tokens) {
 			a.conversationComposer(k, position, status)
 		}
 	})
-	if swipe != 0 && a.stepConversation(swipe) {
-		// TODO(mygo 1.0): c.AnimationFrame is gone: an animated value (ui.NewAnimated, ui.Spring) or ui.OnFrame asks for frames while it moves; in a Draw, p.RepaintNext()
-		c.AnimationFrame()
+	if swipe != 0 {
+		a.stepConversation(swipe)
 	}
 }
 
@@ -753,38 +749,45 @@ const copyFeedback = 1500 * time.Millisecond
 // copyState is what one message's copy entry says just after a tap: the label
 // it shows in place of "Copy", and until when.
 type replyCopyState struct {
-	open   bool
-	result string
-	fresh  bool
-	until  time.Time
+	open         bool
+	result       *ui.Signal[string]
+	cancelExpiry func()
+}
+
+func (state *replyCopyState) resultSignal() *ui.Signal[string] {
+	if state.result == nil {
+		state.result = ui.NewSignal("")
+	}
+	return state.result
 }
 
 func (a *app) replyCopyFeedback(k tokens, state *replyCopyState, mine bool) {
 	c := ui.Current()
-	if state.fresh {
-		state.fresh = false
-		state.until = c.Now().Add(copyFeedback)
-		c.Announce(a.t(state.result))
-	}
-	if state.result != "" {
-		if c.Now().Before(state.until) {
-			messageCopyFeedback(k, a.t(state.result), state.result != "Copied", mine)
-			// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-			c.After(state.until.Sub(c.Now()))
-		} else {
-			state.result = ""
+	ui.Watch(state.resultSignal().Get, func(result, _ string) {
+		if result != "" {
+			label := a.t(result)
+			c.Announce(label)
+			messageCopyFeedback(k, label, result != "Copied", mine)
 		}
-	}
+	})
 }
 
 func (state *replyCopyState) write(body string) {
 	c := ui.Current()
+	result := state.resultSignal()
 	c.WriteClipboardThen(body, func(err error) {
-		state.result = "Copied"
-		if err != nil {
-			state.result = "Copy failed. Try again."
+		if state.cancelExpiry != nil {
+			state.cancelExpiry()
 		}
-		state.fresh = true
+		if err != nil {
+			result.Set("Copy failed. Try again.")
+		} else {
+			result.Set("Copied")
+		}
+		state.cancelExpiry = c.After(copyFeedback, func() {
+			result.Set("")
+			state.cancelExpiry = nil
+		})
 	})
 }
 
