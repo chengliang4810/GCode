@@ -169,9 +169,9 @@ func TestWorkflowSaveSendsTheExecutedScript(t *testing.T) {
 	app := workflowCardApp(t)
 	run := completedRun(`{"phases":[{"id":"phase-1"}]}`)
 	app.state.WorkflowRuns = []contracts.WorkflowRun{run}
-	state := &workflowSaveState{open: true, name: "review", scope: workflow.SavedScopeProject, description: "the review"}
+	state := &workflowSaveState{visible: ui.NewSignal(true), name: "review", scope: workflow.SavedScopeProject, description: "the review"}
 	app.saveWorkflowRun(run, state)
-	if state.open {
+	if state.visible.Peek() {
 		t.Fatal("an accepted save closes its form")
 	}
 	if state.errorText != "" {
@@ -184,12 +184,12 @@ func TestWorkflowSaveRejectsAnUnusableName(t *testing.T) {
 	app := workflowCardApp(t)
 	run := completedRun(`{"phases":[]}`)
 	app.state.WorkflowRuns = []contracts.WorkflowRun{run}
-	state := &workflowSaveState{open: true, name: "有 空格", scope: workflow.SavedScopeProject}
+	state := &workflowSaveState{visible: ui.NewSignal(true), name: "有 空格", scope: workflow.SavedScopeProject}
 	app.saveWorkflowRun(run, state)
 	if state.errorText == "" {
 		t.Fatal("an unusable name is rejected before the command")
 	}
-	if state.open != true {
+	if !state.visible.Peek() {
 		t.Fatal("a rejected save keeps its form open")
 	}
 }
@@ -219,7 +219,7 @@ func TestWorkflowSaveWarnsAboutOverwriting(t *testing.T) {
 	app.state.WorkflowDefinitions = []contracts.WorkflowDefinition{{
 		ID: "existing", Name: "review", Scope: workflow.SavedScopeProject, ProjectID: "project-1",
 	}}
-	state := &workflowSaveState{open: true, name: "review", scope: workflow.SavedScopeProject}
+	state := &workflowSaveState{visible: ui.NewSignal(true), name: "review", scope: workflow.SavedScopeProject}
 	app.refreshWorkflowSaveTaken(run, state)
 	if !state.taken {
 		t.Fatal("a taken name is reported")
@@ -256,13 +256,13 @@ func TestWorkflowSaveRechecksTakenAndDoesNotCrossProjects(t *testing.T) {
 		t.Fatal("script match crossed project")
 	}
 	a.openWorkflowSave(run.ID)
-	state := a.workflowUI.save[run.ID]
+	state := a.workflowSaveSelection().Peek()
 	if state.taken {
 		t.Fatal("name match crossed project")
 	}
 	a.state.WorkflowDefinitions = append(a.state.WorkflowDefinitions, contracts.WorkflowDefinition{ID: "own", Name: "review", Scope: workflow.SavedScopeProject, ProjectID: run.ProjectID})
 	a.openWorkflowSave(run.ID)
-	if !a.workflowUI.save[run.ID].taken {
+	if !a.workflowSaveSelection().Peek().taken {
 		t.Fatal("initial same-project overwrite warning missing")
 	}
 }

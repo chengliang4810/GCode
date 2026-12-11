@@ -29,7 +29,7 @@ type workflowUIState struct {
 	// what the shared scrollbar reports back.
 	scroll map[string]*ui.ScrollState
 	// save holds the draft of every run whose save form is open.
-	save             map[string]*workflowSaveState
+	save             *ui.Signal[*workflowSaveState]
 	artifactFolds    map[string]bool
 	artifactVersions map[string]int
 }
