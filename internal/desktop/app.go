@@ -720,6 +720,7 @@ func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 	a.reconcileLocalSends()
 	if applySnapshot {
 		a.publishTranscriptUpdates()
+		a.refreshSessionInfo()
 	}
 	a.refreshSessionSubscription()
 	if applySnapshot {
@@ -863,6 +864,7 @@ func (a *App) applyEvent(event contracts.Event) {
 		a.sessionInfoProjection = sessionInfoProjection{}
 		if event.Kind != "message.delta" {
 			a.refreshVisibleAppUsage()
+			a.refreshSessionInfo()
 		}
 		if event.Kind == "message.delta" {
 			a.workspace.UpdateTranscript(s)
@@ -1229,6 +1231,7 @@ func (a *App) setSelectedSession(id string, preserveWorkspace bool) {
 		a.syncChatWorkspace()
 	}
 	a.restoreSessionView(id)
+	a.refreshSessionInfo()
 	a.refreshSessionSubscription()
 	if a.selectedSession != nil {
 		a.selectedSession.Set(id)

@@ -49,6 +49,10 @@ func (a *App) toggleInfo() {
 	_, visible := a.infoVisibility()
 	a.expanded["session-info-user"] = true
 	a.expanded["session-info"] = !visible
+	a.refreshSessionInfo()
+}
+
+func (a *App) refreshSessionInfo() {
 	if changed := a.sessionInfoChanged; changed != nil {
 		changed.Set(changed.Peek() + 1)
 	}
@@ -67,7 +71,9 @@ func (a *App) sessionInfoVisible() bool {
 }
 
 func (a *App) sessionInfo() {
-	ui.Show(a.sessionInfoVisible, a.sessionInfoCard)
+	ui.Show(a.sessionInfoVisible, func() {
+		ui.DynamicOn(a.sessionInfoChanged.Get, func(uint64) { a.sessionInfoCard() })
+	})
 }
 
 func (a *App) sessionInfoCard() {

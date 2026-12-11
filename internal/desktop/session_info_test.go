@@ -123,13 +123,16 @@ func TestSessionInfoOnlyAggregatesAgents(t *testing.T) {
 					t.Fatal("running time did not update or completed time changed")
 				}
 				writeModelSurfaceEvidence(t, fmt.Sprintf("session-agents-%s-%g", theme, width), directory, map[string]any{"scope": "agent state and elapsed time"})
-				for i := range a.state.Sessions {
-					if a.state.Sessions[i].ID == "active-agent" {
-						a.state.Sessions[i].Status = contracts.Idle
-						a.state.Sessions[i].LastOutcome = "completed"
+				snapshot := a.state
+				snapshot.Sessions = append([]contracts.Session(nil), snapshot.Sessions...)
+				for i := range snapshot.Sessions {
+					if snapshot.Sessions[i].ID == "active-agent" {
+						snapshot.Sessions[i].Status = contracts.Idle
+						snapshot.Sessions[i].LastOutcome = "completed"
 					}
 				}
-				a.state.Revision++
+				snapshot.Revision++
+				a.apply(snapshot)
 				tt.Frame()
 				if _, ok := tt.Find("Active agent"); ok {
 					t.Fatal("finished agent remained outside collapsed group")
