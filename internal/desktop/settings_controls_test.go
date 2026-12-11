@@ -218,8 +218,8 @@ func TestSettingsControlsGallery(t *testing.T) {
 				designsystem.TextInput(c.Key("text"), &text).FillWidth().Label("Text field")
 				designsystem.TextInput(c.Key("disabled-input"), &text).FillWidth().Label("Disabled field").Disabled(true)
 				// TODO(mygo 1.0): controlSecretInput no longer takes a context: give the key to the element it makes with .Key
-				controlSecretInput(&secret, false, secret != "", func(input ui.Element) {
-					input.Label("Secret field").Placeholder("API Key")
+				controlSecretInput(&secret, false, secret != "", func(input *ui.TextInputElement) {
+					input.Placeholder("API Key").Label("Secret field")
 				}, func() {})
 				sel := designsystem.Select(c.Key("select"), &selected)
 				sel.Trigger.FillWidth().Label("Choice field").Children(func() {

@@ -410,16 +410,12 @@ func controlReorderTarget[T any](row ui.Element, accepts func(T) bool) (value T,
 
 // A secret field uses the same input and accessory icon sizes as other fields.
 // The accessory keeps input focus, so revealing a draft cannot trigger a save.
-func controlSecretInput(value *string, show, canToggle bool, input func(ui.Element), toggle func()) {
-	c := ui.Current()
+func controlSecretInput(value *string, show, canToggle bool, input func(*ui.TextInputElement), toggle func()) {
 	s := design.Controls()
 	// TODO(mygo 1.0): .Gap(s.ButtonGap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(s.ButtonGap), mygostyle.Align(mygostyle.Center)).Children(func() {
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		e := designsystem.TextInput(c.Key("value"), value).Grow(1).MinWidth(0)
-		if !show {
-			e.Password()
-		}
+		e := designsystem.TextInput(value).Password(!show)
+		e.Key("value").Style(mygostyle.Grow(1), mygostyle.MinWidth(0))
 		input(e)
 		name, label := "eye", "Show API key"
 		if show {

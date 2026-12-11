@@ -489,9 +489,9 @@ func (a *App) pluginConfig(installed contracts.InstalledPlugin) {
 			inputLabel := tr("Plugin configuration") + " " + label
 			if field.Sensitive {
 				// TODO(mygo 1.0): controlSecretInput no longer takes a context: give the key to the element it makes with .Key
-				controlSecretInput(value, false, false, func(input ui.Element) {
+				controlSecretInput(value, false, false, func(input *ui.TextInputElement) {
 					// TODO(mygo 1.0): .FillWidth is an attribute now: put s.Width(s.Fill) in the element's Style, given a signal or a function of the state
-					input.FillWidth().Label(inputLabel).Placeholder(placeholder)
+					input.Placeholder(placeholder).Style(style.Width(style.Fill)).Label(inputLabel)
 				}, nil)
 			} else if !field.Multiple && (field.Type == "boolean" || len(field.Options) > 0) {
 				options := []settingOption{{"", "Leave unchanged"}}

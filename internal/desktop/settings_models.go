@@ -17,7 +17,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 type modelSettingsState struct {
 	selected                              string
 	modelOpen, modelNew                   bool
@@ -34,7 +33,6 @@ type modelSettingsState struct {
 	inlinePending                         *contracts.ProviderInput
 	inlineRevision, pendingRevision       uint64
 	inlineSaveRequested                   bool
-	inlineEditedInput                     int
 	nextSelection                         string
 	nextSection                           string
 	nextRoute                             string
@@ -47,8 +45,6 @@ type modelSettingsState struct {
 	fetchError, fetchValidation           string
 	fetchRequest                          uint64
 	fetchCancel                           context.CancelFunc
-	inputs                                [3]ui.Handle
-	focused                               [3]bool
 	logoOpen, logoLoading                 bool
 	logoProvider, logoError               string
 	logoRequest                           uint64
@@ -81,12 +77,10 @@ func (a *App) customProviderSettings() {
 			a.modelsUI.selected = ""
 		}
 	}
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	_, height := c.Size()
-	// TODO(mygo 1.0): .MinHeight(max(420, height-280)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	viewport := c.Size()
 	// TODO(mygo 1.0): .Background(a.palette.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .Border(a.palette.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Key("model-settings-columns").Style(s.Width(s.Fill), s.Align(s.Stretch), s.MinHeight(max(420, height-280)), s.Radius(12), s.Background(a.palette.Card), s.BorderWidth(1), s.BorderColor(a.palette.Border), s.Margin(4, 0, 0, 0)).Children(func() {
+	ui.Row().Key("model-settings-columns").Style(s.Width(s.Fill), s.Align(s.Stretch), s.MinHeight(func() float32 { return max(420, viewport.Get().Height-280) }), s.Radius(12), s.Background(a.palette.Card), s.BorderWidth(1), s.BorderColor(a.palette.Border), s.Margin(4, 0, 0, 0)).Children(func() {
 		ui.Column().Key("model-provider-list").Style(s.Basis(s.Percent(27)), s.MinWidth(184), s.NoShrink(true), s.Padding(12, 8), s.Gap(4), s.Justify(s.Start)).Children(func() {
 			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(tr("Custom providers")).Style(s.TextColor(a.palette.Muted), s.FontSize(design.TextSize(design.TextBase)), s.Margin(2, 8, 8, 8))
@@ -100,9 +94,7 @@ func (a *App) customProviderSettings() {
 					button := controlNavButton(tr("Select provider")+" "+provider.Name, a.modelsUI.selected == provider.ID).Style(s.Grow(1), s.MinWidth(0))
 					button.Children(func() {
 						providerLogo(provider.Logo, 16)
-						name := ui.Text(provider.Name).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.FontWeight(500)).TruncateMiddle()
-						// TODO(mygo 1.0): ui.TooltipWhenTruncated is not in 1.0: see docs/ui/migration.md
-						ui.TooltipWhenTruncated(button, name, provider.Name)
+						ui.Text(provider.Name).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.FontWeight(500)).TruncateMiddle().TooltipTruncated()
 						color, status := a.palette.Success, "Configured"
 						if provider.Disabled {
 							color, status = a.palette.Muted, "Disabled"
@@ -168,13 +160,11 @@ func (a *App) syncInlineProvider(config contracts.ProviderConfiguration) {
 		state.inlineID, state.inlineError, state.showKey = config.Provider.ID, "", false
 		state.inlineDirty, state.inlineSaving = false, false
 		state.inlineSaveRequested = false
-		state.inlineEditedInput = -1
 		state.revealedKey, state.keyLoading = "", false
 		state.keyRequest++
 		a.dismissModelFetch()
 		a.dismissProviderLogo()
 		state.fetchSeen = ""
-		state.focused = [3]bool{}
 		a.runtimeUI.key = ""
 	}
 	a.runtimeUI.provider = model.CloneProvider(config.Provider)
@@ -187,9 +177,20 @@ func (a *App) markInlineProviderDirty() {
 	a.modelsUI.inlineError = ""
 }
 
-func (a *App) inlineProviderInputChanged(index int) {
-	a.markInlineProviderDirty()
-	a.modelsUI.inlineEditedInput = index
+func (a *App) inlineProviderBlur(id string, focused bool) {
+	state := &a.modelsUI
+	if focused || state.inlineID != id || !state.inlineDirty {
+		return
+	}
+	state.inlineSaveRequested = true
+	a.flushInlineProviderSave()
+}
+
+func (a *App) flushInlineProviderSave() {
+	state := &a.modelsUI
+	if state.inlineSaveRequested && state.inlineDirty && state.inlineError == "" && !a.modelSettingsBusy() {
+		a.saveInlineProvider()
+	}
 }
 
 func (a *App) toggleProviderKey() {
@@ -231,18 +232,18 @@ func (a *App) toggleProviderKey() {
 }
 
 func (a *App) customProviderDetail(config contracts.ProviderConfiguration) {
-	c := ui.Current()
 	provider := config.Provider
 	state := &a.modelsUI
+	blur := func(focused bool) { a.inlineProviderBlur(provider.ID, focused) }
 	ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
 		// TODO(mygo 1.0): controlProviderLogoButton no longer takes a context: give the key to the element it makes with .Key
 		controlProviderLogoButton(tr("Choose provider logo")).
 			Disabled(a.modelSettingsBusy()).Children(func() {
 			providerLogo(a.runtimeUI.provider.Logo, 19)
 		}).OnClick(a.openProviderLogo)
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		designsystem.TextInput(c.Key("custom-provider-name"), &a.runtimeUI.provider.Name).Grow(1).MinWidth(0).
-			Label(tr("Provider name")).Bind(&state.inputs[0]).OnChange(func() { a.inlineProviderInputChanged(0) })
+		name := designsystem.TextInput(&a.runtimeUI.provider.Name)
+		name.Key("custom-provider-name").Style(s.Grow(1), s.MinWidth(0)).
+			Label(tr("Provider name")).OnFocus(blur).OnChange(a.markInlineProviderDirty)
 		enabled := !provider.Disabled
 		// TODO(mygo 1.0): controlSwitch no longer takes a context: give the key to the element it makes with .Key
 		a.controlSwitch(&enabled, tr("Enable provider")+" "+provider.Name, a.modelSettingsBusy(), func(value bool) {
@@ -263,8 +264,9 @@ func (a *App) customProviderDetail(config contracts.ProviderConfiguration) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(7)).Children(func() {
 		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(tr("Base URL")).Style(s.TextColor(a.palette.Muted), s.FontSize(design.TextSize(design.TextBase)))
-		designsystem.TextInput(c.Key("custom-provider-url"), &a.runtimeUI.provider.BaseURL).FillWidth().MinWidth(0).Label(tr("Provider Base URL")).Placeholder("https://api.example.com").
-			Bind(&state.inputs[1]).OnChange(func() { a.inlineProviderInputChanged(1) })
+		input := designsystem.TextInput(&a.runtimeUI.provider.BaseURL).Placeholder("https://api.example.com")
+		input.Key("custom-provider-url").Style(s.Width(s.Fill), s.MinWidth(0)).
+			Label(tr("Provider Base URL")).OnFocus(blur).OnChange(a.markInlineProviderDirty)
 	})
 	ui.Column().Style(s.Width(s.Fill), s.Gap(7)).Children(func() {
 		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -294,13 +296,12 @@ func (a *App) customProviderDetail(config contracts.ProviderConfiguration) {
 		}
 		// TODO(mygo 1.0): controlSecretInput no longer takes a context: give the key to the element it makes with .Key
 		controlSecretInput(key, state.showKey,
-			!state.keyLoading && (config.HasAPIKey || a.runtimeUI.key != "" || state.showKey), func(input ui.Element) {
-				// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
-				input.Label(tr("API key")).Placeholder(placeholder).Bind(&state.inputs[2]).
+			!state.keyLoading && (config.HasAPIKey || a.runtimeUI.key != "" || state.showKey), func(input *ui.TextInputElement) {
+				input.Placeholder(placeholder).Label(tr("API key")).OnFocus(blur).
 					OnChange(func() {
 						a.runtimeUI.key = *key
 						state.revealedKey = ""
-						a.inlineProviderInputChanged(2)
+						a.markInlineProviderDirty()
 					})
 			}, a.toggleProviderKey)
 	})
@@ -334,20 +335,7 @@ func (a *App) customProviderDetail(config contracts.ProviderConfiguration) {
 			a.configuredModelRow(config, i, candidate)
 		}
 	})
-	// Remember focus loss while a previous save is still in flight.
-	lostFocus := false
-	for i := range state.inputs {
-		focused := state.inputs[i].FocusWithin()
-		lostFocus = lostFocus || state.focused[i] && !focused
-		state.focused[i] = focused
-	}
-	editedBlurred := state.inlineEditedInput >= 0 && !state.inputs[state.inlineEditedInput].FocusWithin()
-	if (lostFocus || editedBlurred) && state.inlineDirty {
-		state.inlineSaveRequested = true
-	}
-	if state.inlineSaveRequested && state.inlineDirty && state.inlineError == "" && !a.modelSettingsBusy() {
-		a.saveInlineProvider()
-	}
+
 }
 
 func (a *App) configuredModelRow(config contracts.ProviderConfiguration, index int, candidate model.Model) {
@@ -477,7 +465,6 @@ func (a *App) saveInlineProvider() bool {
 		return true
 	}
 	a.modelsUI.inlineSaveRequested = false
-	a.modelsUI.inlineEditedInput = -1
 	provider := model.CloneProvider(a.runtimeUI.provider)
 	for _, config := range a.state.CustomProviders {
 		if config.Provider.ID == provider.ID {
@@ -588,6 +575,7 @@ func (a *App) modelSettingsCommandFinished(command contracts.Command, err error)
 			a.addCustomProvider()
 		}
 	}
+	a.flushInlineProviderSave()
 }
 
 func protocolEndpointLabel(protocol model.Protocol) string {
