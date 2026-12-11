@@ -25,7 +25,12 @@ func (a *App) customSubagentToolbar() func() string {
 	ui.Row().Key("custom-subagent-toolbar").Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
 		ui.Row().Style(s.Grow(1), s.NoShrink(true), s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text(tr(globalAgentLabels.load)).Style(s.SingleLine(true), s.NoShrink(true))
-			a.globalResourceLoadSwitch(a.state.UserResources.GlobalAgents, globalAgentLabels)
+			ui.DynamicOn(func() bool {
+				a.transcriptUpdates().Get()
+				return a.state.UserResources.GlobalAgents.Disabled
+			}, func(disabled bool) {
+				a.globalResourceLoadSwitch(contracts.GlobalResourceState{Disabled: disabled}, globalAgentLabels)
+			})
 		})
 		input := designsystem.TextInputSignal(search).Placeholder(tr("Search"))
 		input.OnChange(func() { *query = search.Peek() })

@@ -114,12 +114,16 @@ func (a *App) subagentSettings() {
 	}
 	search := a.customSubagentToolbar()
 	type listState struct {
-		profiles []contracts.SubagentProfile
-		pending  bool
+		profiles, fileAgents []contracts.SubagentProfile
+		globals              contracts.GlobalResourceState
+		revision             uint64
 	}
 	list := ui.NewMemoFunc(func() listState {
-		a.runtimeUI.subagentUpdates().Get()
-		return listState{profiles: a.state.Settings.Subagents, pending: a.runtimeUI.subagentPendingID != ""}
+		a.transcriptUpdates().Get()
+		return listState{
+			profiles: a.state.Settings.Subagents, fileAgents: a.state.UserResources.FileAgents,
+			globals: a.state.UserResources.GlobalAgents, revision: a.runtimeUI.subagentUpdates().Get(),
+		}
 	}, func(before, after listState) bool { return reflect.DeepEqual(before, after) })
 	a.settingsCard(func() {
 		ui.Column().Key("subagent-list").Style(s.Width(s.Fill)).Children(func() {

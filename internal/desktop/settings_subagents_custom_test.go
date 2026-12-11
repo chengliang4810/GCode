@@ -105,8 +105,10 @@ func TestCustomSubagentPendingSaveAndFailureRetainDraft(t *testing.T) {
 	app.editSubagent(nil)
 	app.runtimeUI.subagent.Name, app.runtimeUI.subagent.Description, app.runtimeUI.subagent.Prompt = "Queued", "Retain draft", "Investigate without losing this draft."
 	app.service = failingLanguageService{core}
+	var ctx *ui.Context
 	tt := ui.NewTester(func() {
 		c := ui.Current()
+		ctx = c
 		c.SetTheme(app.palette.UI())
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16)).Children(func() { app.subagentSettings() })
 	}, 1000, 1000)
@@ -123,8 +125,11 @@ func TestCustomSubagentPendingSaveAndFailureRetainDraft(t *testing.T) {
 	}
 	// Component tests drive the pending projection without a fake native
 	// Window. The real asynchronous event path is exercised by native E2E.
-	app.runtimeUI.subagentPendingID = "retry"
-	app.runtimeUI.subagentPendingProfile = app.runtimeUI.subagent.ID
+	ctx.Post(func() {
+		app.runtimeUI.subagentPendingID = "retry"
+		app.runtimeUI.subagentPendingProfile = app.runtimeUI.subagent.ID
+		app.runtimeUI.refreshSubagent()
+	})
 	tt.Frame()
 	if !tt.HasText("Saving…") {
 		t.Fatal("pending save has no visible progress")
@@ -139,8 +144,11 @@ func TestCustomSubagentPendingSaveAndFailureRetainDraft(t *testing.T) {
 	if app.runtimeUI.subagentPendingID != "retry" {
 		t.Fatal("obsolete completion settled a newer save")
 	}
-	app.runtimeUI.subagentPendingID = ""
-	app.service = core
+	ctx.Post(func() {
+		app.runtimeUI.subagentPendingID = ""
+		app.runtimeUI.refreshSubagent()
+		app.service = core
+	})
 	tt.Frame()
 	if err := tt.Click("Save"); err != nil {
 		t.Fatal(err)
