@@ -67,6 +67,7 @@ func (a *App) selectComposerProject(p contracts.Project) {
 	a.footerGit.refreshRefView()
 	a.restoreModelSelection()
 	a.normalizeReasoning()
+	a.publishTranscriptUpdates()
 }
 
 func (a *App) projectPopover(anchor ui.Element) {

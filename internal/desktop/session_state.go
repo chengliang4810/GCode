@@ -148,6 +148,7 @@ func (a *App) newProjectConversation(projectID string) {
 		a.normalizeReasoning()
 		a.focusComposer = true
 		a.footerGit.refreshRefView()
+		a.publishTranscriptUpdates()
 		return
 	}
 }
@@ -173,6 +174,7 @@ func (a *App) clearComposerProject() {
 	a.syncComposerFooterGit()
 	a.footerGit.refreshRefView()
 	a.restoreModelSelection()
+	a.publishTranscriptUpdates()
 }
 
 // NewConversation opens an empty draft from the native application menu.

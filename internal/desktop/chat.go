@@ -449,6 +449,7 @@ func (a *App) projectPicker() {
 	hovered := ui.NewSignal(false)
 	group.OnHover(func(over bool) { hovered.Set(over) })
 	clearable := func() bool {
+		a.transcriptUpdates().Get()
 		return !a.projectMenuSignal().Get() && a.sessionID == "" && !a.pendingNew && a.projectID != "" && (hovered.Get() || group.FocusWithin())
 	}
 	group.Children(func() {
@@ -464,9 +465,13 @@ func (a *App) projectPicker() {
 			}
 		})
 		// TODO(mygo 1.0): controlComposerTargetPicker no longer takes a context: give the key to the element it makes with .Key
-		b := controlComposerTargetPicker(tr("Select project") + ": " + a.projectLabel()).Children(func() {
+		project := func() string {
+			a.transcriptUpdates().Get()
+			return a.projectLabel()
+		}
+		b := controlComposerTargetPicker(func() string { return a.t("Select project") + ": " + project() }).Children(func() {
 			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(a.projectLabel()).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
+			ui.Text(project).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
 			icon("alt-arrow-down", 10)
 		})
 		b.OnClick(a.toggleProjectMenu)
