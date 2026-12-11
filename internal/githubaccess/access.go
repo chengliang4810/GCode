@@ -60,10 +60,21 @@ func checkRedirect(req *http.Request, via []*http.Request) error {
 	return nil
 }
 
+var releaseTransport = func() *http.Transport {
+	transport := netproxy.Transport().Clone()
+	transport.Proxy = func(req *http.Request) (*url.URL, error) {
+		if proxy := netproxy.System(req.URL); proxy != nil {
+			return proxy, nil
+		}
+		return netproxy.Proxy(req)
+	}
+	return transport
+}()
+
 var sharedTransport = mirrorTransport{
-	origin: netproxy.Transport(),
+	origin: releaseTransport,
 	mirror: &http.Client{
-		Transport: netproxy.Transport(),
+		Transport: releaseTransport,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if err := checkRedirect(req, via); err != nil {
 				return err

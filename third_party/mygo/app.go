@@ -106,6 +106,10 @@ type Application struct {
 	fileExtensions map[string]struct{}
 }
 
+// updatedStart, when set (updater_start.go), judges a start after an
+// update, before anything else of the app's.
+var updatedStart func()
+
 // App is the application singleton.
 var App = &Application{readyCh: make(chan struct{}), Dock: &Dock{}, JumpList: &JumpList{}}
 
@@ -137,6 +141,9 @@ func (a *Application) Run() error {
 	webViewDataDirectory := a.webViewDataDirectory
 	a.mu.Unlock()
 	logCrashes()
+	if updatedStart != nil {
+		updatedStart()
+	}
 	go cleanUpdateLeftovers()
 
 	b := backend()

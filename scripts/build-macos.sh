@@ -18,7 +18,7 @@ go run ./scripts/check-updates.go -check-key
 TASK_GO_VERSION=$(go env GOVERSION)
 [ "$TASK_GO_VERSION" = go1.27.4 ] || { echo "Expected go1.27.4, found $TASK_GO_VERSION" >&2; exit 1; }
 TASK_MYGO_VERSION=$(go list -m -f '{{.Version}}' github.com/egoist/mygo)
-[ "$TASK_MYGO_VERSION" = v1.0.0-beta.10 ] || { echo "Expected MyGo v1.0.0-beta.10, found $TASK_MYGO_VERSION" >&2; exit 1; }
+[ "$TASK_MYGO_VERSION" = v1.0.0-beta.11 ] || { echo "Expected MyGo v1.0.0-beta.11, found $TASK_MYGO_VERSION" >&2; exit 1; }
 MYGO_LDFLAGS=$(go run ./scripts/check-framework.go -ldflags)
 export MYGO_LDFLAGS
 go run ./scripts/check-distribution.go

@@ -1,0 +1,39 @@
+diff --git a/plugins/updater/strings.go b/plugins/updater/strings.go
+index aab0c955c948a9cceaaec6125225c9a677e380de..676d88379923c9587d75d7bf41552784b7f0be54 100644
+--- a/plugins/updater/strings.go
++++ b/plugins/updater/strings.go
+@@ -70,6 +70,10 @@ type Strings struct {
+ 	Relaunch     string // "Relaunch Now"
+ }
+ 
++// LocalizedStrings returns the same translated text used by the default
++// update window, for clients presenting the check in their own native view.
++func LocalizedStrings(locale string) Strings { return newText(locale, nil).Strings }
++
+ // formats lists the Strings that are formats, with the number of their
+ // arguments.
+ var formats = map[string]int{
+diff --git a/updater.go b/updater.go
+index cc773f4cb1587355a118570fe07ff96f78ee6689..1836bd0a9d5e5659ca214c11f97d450187548c4b 100644
+--- a/updater.go
++++ b/updater.go
+@@ -236,6 +236,10 @@ func (u *UpdaterModule) RolledBack() string { return rolledBackOnce() }
+ // calls it once it is up.
+ func (u *UpdaterModule) ConfirmStart() { proveStart() }
+ 
++// CompareUpdateVersions orders release versions as Updater.Check does. It
++// returns -1, 0, or 1 when a is older than, the same as, or newer than b.
++func CompareUpdateVersions(a, b string) int { return update.Compare(a, b) }
++
+ // feedSource is the update feed that mygo.config.ts configures, the URL of
+ // a manifest or a feed that update.ResolveFeed resolves.
+ type feedSource string
+@@ -269,7 +273,7 @@ func checkUpdate(ctx context.Context, src UpdateSource, key, current string, pre
+ 	if m.Version == "" || m.URL == "" || m.Signature == "" {
+ 		return nil, errors.New("mygo: checking for updates: incomplete manifest")
+ 	}
+-	if update.Compare(m.Version, current) <= 0 {
++	if CompareUpdateVersions(m.Version, current) <= 0 {
+ 		return nil, nil
+ 	}
+ 	notes := m.NotesSince(current)

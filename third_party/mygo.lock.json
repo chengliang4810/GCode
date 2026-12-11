@@ -1,32 +1,24 @@
 {
   "schemaVersion": 1,
   "module": "github.com/egoist/mygo",
-  "upstreamVersion": "v1.0.0-beta.10",
-  "upstreamSum": "h1:8pRU9L5Q4Vw6vrURZjohd0jFBXI3JQVIhg5Bhx6b0sA=",
-  "revision": "rcode-native-ui.44",
+  "upstreamVersion": "v1.0.0-beta.11",
+  "upstreamSum": "h1:lnswFdfVQe10CwetOJK0jyIsv/UDEjho9EYGFQwp4wY=",
+  "revision": "rcode-native-ui.45",
   "sourceDir": "third_party/mygo",
-  "treeSha256": "b15b8d11c0f5990a37407d6b9698649640b07585b39548f97d1f9520d38ed637",
-  "fileCount": 3918,
+  "treeSha256": "8a1ee7025e20a5c345e9866beae702d537561b11f5465789ce4df0cdbbe365c8",
+  "fileCount": 4117,
   "patches": [
     {
-      "path": "patches/mygo-v1.0.0-beta.10-01-markdown-code-tabs.patch",
-      "sha256": "6817a5b5dc996226496cd36f7670651b5e0ac25c093f9b1a1bfd4852c01bc756"
+      "path": "patches/mygo-v1.0.0-beta.11-01-platform.patch",
+      "sha256": "e6f909fb5d382ef19fa62cbbad7b451ddd8f6794a98c0f8f3e7d8ff061306f2e"
     },
     {
-      "path": "patches/mygo-v1.0.0-beta.10-02-platform.patch",
-      "sha256": "ae8fd679c65610378348463bb7ae15ccc38ae04ac6c3f6c04579d26863c9737a"
+      "path": "patches/mygo-v1.0.0-beta.11-02-build-and-packaging.patch",
+      "sha256": "9a89ccd515068bce89388e2844b63a59448170626b79b85ea09883477a43253d"
     },
     {
-      "path": "patches/mygo-v1.0.0-beta.10-03-build-and-packaging.patch",
-      "sha256": "694cded72ec4f7db11116b3d800572aa092c695acf8a5ffde6dda6515b96dd0f"
-    },
-    {
-      "path": "patches/mygo-v1.0.0-beta.10-04-update-check.patch",
-      "sha256": "f703a5a9caa5757271b4a6434d02393299543a85f4f0c4bbbb84008c72f7585f"
-    },
-    {
-      "path": "patches/mygo-v1.0.0-beta.10-05-system-proxy.patch",
-      "sha256": "9cfa77a5f210b1575d684a2f3c9add49ccab120b7869a42d2ad31a0c330e33c5"
+      "path": "patches/mygo-v1.0.0-beta.11-03-update-check.patch",
+      "sha256": "0e5c11157c96ff6af960ded5683b117a0d05400fd9cc3a780c223db788a3f5b3"
     }
   ]
 }

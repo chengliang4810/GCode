@@ -2,6 +2,7 @@ package ui
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/internal/platform"
@@ -31,6 +32,152 @@ func comboFixture(text *Signal[string], chosen *[]string) (*Tester, **ComboboxPa
 		})
 	}, 400, 400)
 	return tt, &cb
+}
+
+// TestComboboxBaseChoiceContinues: an option completing only part of the
+// text, as a query's key whose values follow, shows the options for what
+// comes next with Suggest in its OnClick: the focus stays in the input,
+// the first is highlighted, typing filters them, and a choice without
+// Suggest closes them.
+func TestComboboxBaseChoiceContinues(t *testing.T) {
+	text := NewSignal("")
+	var cb *ComboboxParts
+	tt := NewTester(func() {
+		Column().Style(style.Padding(20), style.Align(style.Start)).Children(func() {
+			cb = ComboboxBase(text)
+			cb.Input.Label("Query").Style(style.Width(220))
+			cb.Popup(func(panel Element) {
+				panel.Label("Suggestions")
+				options := func() []string {
+					switch q := cb.Filter(); q {
+					case "", "sta":
+						return []string{"status:"}
+					case "status:":
+						return []string{"status:2xx", "status:4xx"}
+					case "status:4":
+						return []string{"status:4xx"}
+					}
+					return nil
+				}
+				For(options, func(s string) string { return s }, func(o string) {
+					item := cb.Item(o).Label(o).Children(func() { Text(o) })
+					if strings.HasSuffix(o, ":") {
+						item.OnClick(cb.Suggest)
+					}
+				})
+			})
+			Button("Elsewhere")
+		})
+	}, 400, 400)
+	tt.Focus("Query")
+	tt.Type("sta")
+	if !tt.HasText("status:") {
+		t.Fatalf("typing sta shows %q", tt.Texts())
+	}
+	tt.Key(0, KeyEnter)
+	if text.Peek() != "status:" || !tt.Focused("Query") {
+		t.Fatalf("Enter chose %q, the focus in the input %v", text.Peek(), tt.Focused("Query"))
+	}
+	// The values follow, for the key just completed, the first
+	// highlighted as if the value were being typed.
+	if !tt.HasText("status:4xx") || !tt.HasText("status:2xx") {
+		t.Fatalf("after choosing the key, the options are %q", tt.Texts())
+	}
+	if v, ok := cb.Highlighted(); !ok || v != "status:2xx" {
+		t.Errorf("after choosing the key, the option highlighted is %q, %v", v, ok)
+	}
+	// Typing on filters them, as before the choice.
+	tt.Type("4")
+	if text.Peek() != "status:4" || !tt.HasText("status:4xx") || tt.HasText("status:2xx") {
+		t.Fatalf("typing 4: %q, the options %q", text.Peek(), tt.Texts())
+	}
+	tt.Key(0, KeyEnter)
+	if text.Peek() != "status:4xx" || !tt.Focused("Query") {
+		t.Errorf("Enter chose %q, the focus in the input %v", text.Peek(), tt.Focused("Query"))
+	}
+	// A value without Suggest: the options close.
+	if tt.HasText("status:4xx") || cb.Open() {
+		t.Errorf("the value's options stay: %q, open %v", tt.Texts(), cb.Open())
+	}
+	// A click on the key, from the options a click shows, goes on too.
+	tt.Key(Cmd, KeyA)
+	tt.Key(0, KeyBackspace)
+	tt.Key(0, KeyEscape)
+	if err := tt.Click("Query"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("status:"); err != nil {
+		t.Fatal(err)
+	}
+	if text.Peek() != "status:" || !tt.Focused("Query") || !tt.HasText("status:2xx") {
+		t.Fatalf("a click chose %q, the focus in the input %v, the options %q", text.Peek(), tt.Focused("Query"), tt.Texts())
+	}
+}
+
+// TestComboboxBaseClosedArrowsToTheApp: while the options are closed,
+// the input's OnTextKey hears Up and Down first, as a search field's
+// history; those it leaves show the options, as without it, and while
+// they show the arrows move the highlight. A popup with nothing to show
+// is as closed.
+func TestComboboxBaseClosedArrowsToTheApp(t *testing.T) {
+	text := NewSignal("")
+	var cb *ComboboxParts
+	var keys []Key
+	history := NewSignal(true)
+	tt := NewTester(func() {
+		Column().Style(style.Padding(20), style.Align(style.Start)).Children(func() {
+			cb = ComboboxBase(text)
+			cb.Input.Label("Query")
+			cb.Input.OnTextKey(func(k TextKey) bool {
+				if (k.Key == KeyDown || k.Key == KeyUp) && history.Peek() {
+					keys = append(keys, k.Key)
+					return true
+				}
+				return false
+			})
+			cb.Input.Style(style.Width(200))
+			cb.Popup(func(panel Element) {
+				For(func() []string {
+					switch cb.Filter() {
+					case "", "a", "ab":
+						return []string{"Arial", "Times"}
+					}
+					return nil
+				}, func(f string) string { return f }, func(f string) {
+					cb.Item(f).Label(f).Children(func() { Text(f) })
+				})
+			})
+			Button("Elsewhere")
+		})
+	}, 300, 300)
+	tt.Focus("Query")
+	tt.Key(0, KeyDown)
+	tt.Key(0, KeyUp)
+	if !slices.Equal(keys, []Key{KeyDown, KeyUp}) || cb.Open() {
+		t.Fatalf("closed, the app saw %v, open %v", keys, cb.Open())
+	}
+	// Typing shows the options; the arrows then move the highlight.
+	tt.Type("a")
+	before := slices.Clone(keys)
+	tt.Key(0, KeyDown)
+	if !slices.Equal(keys, before) || !cb.Open() {
+		t.Errorf("Down with the options showing: the app saw %v, open %v", keys, cb.Open())
+	}
+	// A popup with nothing to show is as closed.
+	tt.Type("zzz")
+	tt.Key(0, KeyDown)
+	if len(keys) != len(before)+1 || cb.Open() {
+		t.Errorf("Down with nothing to show: the app saw %v, open %v", keys, cb.Open())
+	}
+	// Keys the app leaves show the options, as without it.
+	history.Set(false)
+	tt.Key(Cmd, KeyA)
+	tt.Key(0, KeyBackspace)
+	tt.Key(0, KeyEscape)
+	tt.Key(0, KeyDown)
+	if !cb.Open() || !tt.HasText("Times") {
+		t.Errorf("Down the app left: open %v, %q", cb.Open(), tt.Texts())
+	}
 }
 
 // TestComboboxBase checks the base's behavior: what is typed shows the

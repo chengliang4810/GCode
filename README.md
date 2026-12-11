@@ -3,7 +3,7 @@
 **原生 Go 桌面编码智能体** · 同进程业务核心 · 可跑在无桌面的 Linux 主机上
 
 [![Go](https://img.shields.io/badge/Go-1.27.4-blue?logo=go&logoColor=white)](https://go.dev)
-[![MyGo](https://img.shields.io/badge/UI-MyGo%20v1.0.0--beta.10-8A2BE2)](https://github.com/egoist/mygo)
+[![MyGo](https://img.shields.io/badge/UI-MyGo%20v1.0.0--beta.11-8A2BE2)](https://github.com/egoist/mygo)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)](https://github.com/chengliang4810/GCode/releases)
 [![Release](https://img.shields.io/badge/release-0.0.6--beta-orange)](https://github.com/chengliang4810/GCode/releases/latest)
 [![License](https://img.shields.io/badge/license-see%20THIRD_PARTY_NOTICES.md-blue)](THIRD_PARTY_NOTICES.md)
@@ -115,7 +115,7 @@ go build -o gcode-server ./cmd/gcode-server
 
 ## 从源码构建
 
-需要 **Go 1.27.4**。MyGo v1.0.0-beta.10 以本地补丁形式内置在 `third_party/mygo`，`scripts/check-framework.go` 会校验源码身份与补丁哈希。
+需要 **Go 1.27.4**。MyGo v1.0.0-beta.11 以本地补丁形式内置在 `third_party/mygo`，`scripts/check-framework.go` 会校验源码身份与补丁哈希。
 
 ```bash
 make run      # 构建并启动桌面端（产物名为 GCode）

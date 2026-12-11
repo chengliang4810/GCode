@@ -1,17 +1,19 @@
-# MyGo v1.0.0-beta.10 固定补丁
+# MyGo v1.0.0-beta.11 固定补丁
 
-升级分支固定使用 [MyGo v1.0.0-beta.10](https://github.com/egoist/mygo/releases/tag/v1.0.0-beta.10)，
-上游提交 `b2e5baedde779048793d37941b22182e50256828`。Go 校验上游模块，
-`go.mod` 使用 `./third_party/mygo` 的本地源码，补丁身份为 `rcode-native-ui.44`。
+升级分支固定使用 [MyGo v1.0.0-beta.11](https://github.com/egoist/mygo/releases/tag/v1.0.0-beta.11)，
+上游提交 `391364077e27fa38b3fc1030569aca603e18cd5c`。Go 校验上游模块，
+`go.mod` 使用 `./third_party/mygo` 的本地源码，补丁身份为 `rcode-native-ui.45`。
 桌面与移动端仍在迁移。此分支需通过构建及交互回归后才能发布。
 
 | 顺序 | 补丁 | 本地行为 |
 | --- | --- | --- |
-| 1 | [Markdown 制表宽度](../patches/mygo-v1.0.0-beta.10-01-markdown-code-tabs.patch) | 回移上游 [#3291](https://github.com/egoist/mygo/pull/3291)，保留按语言设置代码块制表宽度的能力。 |
-| 2 | [平台](../patches/mygo-v1.0.0-beta.10-02-platform.patch) | Windows UIA、WebView2 隔离数据目录、Android 表面补帧和导航栏主题。 |
-| 3 | [构建与打包](../patches/mygo-v1.0.0-beta.10-03-build-and-packaging.patch) | 安装包命名与发布配置、Android ABI 筛选。 |
-| 4 | [版本检查](../patches/mygo-v1.0.0-beta.10-04-update-check.patch) | 供手机原生界面复用版本比较和译文。对应上游 [#3401](https://github.com/egoist/mygo/pull/3401)。 |
-| 5 | [系统代理](../patches/mygo-v1.0.0-beta.10-05-system-proxy.patch) | 优先使用系统代理，未找到系统代理时再使用环境变量。 |
+| 1 | [平台](../patches/mygo-v1.0.0-beta.11-01-platform.patch) | Windows UIA、WebView2 隔离数据目录、Android 表面补帧和导航栏主题。 |
+| 2 | [构建与打包](../patches/mygo-v1.0.0-beta.11-02-build-and-packaging.patch) | 安装包命名与发布配置、Android ABI 筛选。 |
+| 3 | [版本检查](../patches/mygo-v1.0.0-beta.11-03-update-check.patch) | 供手机原生界面复用版本比较和译文。对应上游 [#3401](https://github.com/egoist/mygo/pull/3401)。 |
+
+Markdown 代码块制表宽度直接使用上游 [#3291](https://github.com/egoist/mygo/pull/3291)。
+GCode 的 GitHub 下载和应用更新通过上游 [#2877](https://github.com/egoist/mygo/pull/2877)
+提供的原生查询继续优先采用系统代理。
 
 上游已经实现 Android 返回键对现有浮层路由的检查，合并时保留上游的实现。
 Windows 无阴影的固定小窗口使用上游的尺寸处理（[#2573](https://github.com/egoist/mygo/pull/2573)）。
@@ -33,12 +35,12 @@ Windows Android 构建使用上游自带的 Gradle 包装器。
 包校验同时检查可执行文件内的指纹和 Go 记录的 MyGo 模块版本及替换路径。
 树指纹按 UTF-8 路径排序，再逐项哈希路径、NUL、文件 SHA-256 十六进制和换行。
 
-从 Go 校验通过的 v1.0.0-beta.10 模块源码开始，设定 `core.autocrlf=false`，
+从 Go 校验通过的 v1.0.0-beta.11 模块源码开始，设定 `core.autocrlf=false`，
 按源码锁顺序逐项运行 `git apply --check` 和 `git apply`。
 结果需与 `third_party/mygo` 的文件集合和文件字节完全一致。
 
 ```sh
-go mod download -json github.com/egoist/mygo@v1.0.0-beta.10
+go mod download -json github.com/egoist/mygo@v1.0.0-beta.11
 go run ./scripts/check-framework.go
 go tool mygo vet .
 ```

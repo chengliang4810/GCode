@@ -114,6 +114,8 @@ func (tb *TableElement[T, K]) CellSelect(cells *Signal[ColumnRange]) *TableEleme
 			}
 		}
 	}
+	// The keys edit the EditableText of the cursor's cell.
+	l.pickEditor = tb.cellEditor
 	keys := e.x(l.id).onKey
 	l.OnKey(func(k KeyEvent) bool { return tb.cellKeys(k, keys) })
 	// The Cursor names a column shown that is not a RowHeader column, and

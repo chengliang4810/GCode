@@ -457,7 +457,12 @@ func (s *surface) drawHidden() {
 	if !s.w.popover {
 		gtkWidgetRealize(s.w.win)
 	}
+	s.again = false
 	s.send(platform.SurfaceEvent{Kind: platform.SurfaceFrame})
+	if !s.w.closed && !s.again && s.tick != 0 {
+		gtkWidgetRemoveTickCallback(s.area, s.tick)
+		s.tick = 0
+	}
 }
 
 // drawing tells that the surface draws a frame: in its tick callback or
@@ -487,9 +492,13 @@ func (s *surface) snapshot(snap ptr) {
 	}
 	scale := s.scale()
 	if pw, ph := s.devicePixels(); (s.texture == 0 || s.width != pw || s.height != ph) && pw > 0 && ph > 0 && !s.drawing() {
-		s.snapshotting = true
+		s.again, s.snapshotting = false, true
 		s.send(platform.SurfaceEvent{Kind: platform.SurfaceFrame})
 		s.snapshotting = false
+		if !s.w.closed && !s.again && s.tick != 0 {
+			gtkWidgetRemoveTickCallback(s.area, s.tick)
+			s.tick = 0
+		}
 	}
 	if s.texture == 0 {
 		return
