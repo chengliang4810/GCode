@@ -28,7 +28,7 @@ func TestBlockPreservesLabelsStylesAndKnownFileCode(t *testing.T) {
 		t.Run(map[bool]string{false: "light", true: "dark"}[dark], func(t *testing.T) {
 			th := design.Palette("gcode", dark)
 			var opened string
-			cfg := Config{Resolve: resolveTest, Internal: true, Open: func(raw string) { opened = raw }}
+			cfg := Config{Resolve: resolveTest, Internal: func() bool { return true }, Open: func(raw string) { opened = raw }}
 			options := markdown.Options{Block: func(document *parser.Document, index int) bool {
 				return Block(document, index, cfg, nil)
 			}}
@@ -55,11 +55,11 @@ func TestBlockPreservesLabelsStylesAndKnownFileCode(t *testing.T) {
 			}
 			writeEvidence(t, tt, map[bool]string{false: "light", true: "dark"}[dark]+"-markdown")
 			r, _ := tt.Find("original label")
-			tt.Move(r.X+r.W/2, r.Y+r.H/2)
+			tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 			writeEvidence(t, tt, map[bool]string{false: "light", true: "dark"}[dark]+"-markdown-hover")
-			tt.Press(r.X+1, r.Y+r.H/2)
-			tt.Move(r.X+r.W-1, r.Y+r.H/2)
-			tt.Release(r.X+r.W-1, r.Y+r.H/2)
+			tt.Press(ui.Point{X: r.X + 1, Y: r.Y + r.H/2}, 0)
+			tt.MoveTo(ui.Point{X: r.X + r.W - 1, Y: r.Y + r.H/2})
+			tt.Release(ui.Point{X: r.X + r.W - 1, Y: r.Y + r.H/2})
 			tt.Key(ui.Cmd, ui.KeyC)
 			if tt.Clipboard() != "original label" {
 				t.Fatalf("label selection copy=%q", tt.Clipboard())
@@ -125,13 +125,13 @@ func TestInlinePiecesKeepsNonFileCodeAndExplicitLabels(t *testing.T) {
 		for _, span := range pc.spans {
 			label += span.Text
 			if span.Text == "plain()" {
-				foundCode = span.Font == th.CodeFont && span.Background == th.CodeBackground && pc.destination == nil
+				foundCode = s.Resolve(span.Style).Font() == th.CodeFont && s.Resolve(span.Style).Background() == th.CodeBackground && pc.destination == nil
 			}
 			if span.Text == "guide.md" {
-				foundFile = pc.destination != nil && pc.destination.Kind == linktarget.File && span.Background == (s.Color{})
+				foundFile = pc.destination != nil && pc.destination.Kind == linktarget.File && s.Resolve(span.Style).Background() == (s.Color{})
 			}
 			if span.Text == "label" {
-				foundStrong = span.Weight >= 600
+				foundStrong = s.Resolve(span.Style).FontWeight() >= 600
 			}
 		}
 	}

@@ -13,7 +13,7 @@ import (
 
 func TestSelectionOriginalKnownFilePathAndWholeMarkdown(t *testing.T) {
 	const source = "Read `/workspace/docs/guide.md:9` then [original label](https://example.com).\n\nSecond [paragraph](https://example.com/two)."
-	cfg := Config{Resolve: resolveTest, Internal: true}
+	cfg := Config{Resolve: resolveTest, Internal: func() bool { return true }}
 	var selection *Selection
 	options := markdown.Options{ShareSelection: true}
 	options.Block = func(document *parser.Document, index int) bool {
@@ -30,9 +30,9 @@ func TestSelectionOriginalKnownFilePathAndWholeMarkdown(t *testing.T) {
 	if !ok {
 		t.Fatal("file link missing")
 	}
-	tt.Press(file.X+1, file.Y+file.H/2)
-	tt.Move(file.X+file.W-1, file.Y+file.H/2)
-	tt.Release(file.X+file.W-1, file.Y+file.H/2)
+	tt.Press(ui.Point{X: file.X + 1, Y: file.Y + file.H/2}, 0)
+	tt.MoveTo(ui.Point{X: file.X + file.W - 1, Y: file.Y + file.H/2})
+	tt.Release(ui.Point{X: file.X + file.W - 1, Y: file.Y + file.H/2})
 	tt.Key(ui.Cmd, ui.KeyC)
 	if tt.Clipboard() != "/workspace/docs/guide.md:9" {
 		t.Fatalf("basename copy did not restore full original path: %q", tt.Clipboard())
@@ -57,17 +57,19 @@ func TestSelectionPartialLabelsAndSourceOwnership(t *testing.T) {
 	selection := &Selection{paragraphs: map[uint64]selectionParagraph{}}
 	const display = "Inspect guide.md before continuing."
 	const source = "Inspect `/workspace/docs/guide.md:9` before continuing."
-	selection.register(1, display, source, []selectionReplacement{{8, 16, "/workspace/docs/guide.md:9"}})
+	var paragraph, other ui.Element
+	ui.NewTester(func() { paragraph = ui.Text(display); other = ui.Text("ordinary text") }, 400, 100)
+	selection.register(paragraph.ID(), display, source, []selectionReplacement{{8, 16, "/workspace/docs/guide.md:9"}})
 	for _, tc := range []struct {
 		name     string
 		part     ui.SelectedText
 		text, md string
 	}{
-		{"whole file", ui.SelectedText{ID: 1, Text: display, Start: 8, End: 16}, "/workspace/docs/guide.md:9", "/workspace/docs/guide.md:9"},
-		{"partial file", ui.SelectedText{ID: 1, Text: display, Start: 10, End: 15}, "ide.m", "ide.m"},
-		{"whole paragraph", ui.SelectedText{ID: 1, Text: display, Start: 0, End: utf8.RuneCountInString(display)}, "Inspect /workspace/docs/guide.md:9 before continuing.", source},
-		{"changed paragraph", ui.SelectedText{ID: 1, Text: "unrelated", Start: 0, End: 9}, "unrelated", "unrelated"},
-		{"other paragraph", ui.SelectedText{ID: 2, Text: "ordinary text", Start: 0, End: 8}, "ordinary", "ordinary"},
+		{"whole file", ui.SelectedText{Element: paragraph, Text: display, Start: 8, End: 16}, "/workspace/docs/guide.md:9", "/workspace/docs/guide.md:9"},
+		{"partial file", ui.SelectedText{Element: paragraph, Text: display, Start: 10, End: 15}, "ide.m", "ide.m"},
+		{"whole paragraph", ui.SelectedText{Element: paragraph, Text: display, Start: 0, End: utf8.RuneCountInString(display)}, "Inspect /workspace/docs/guide.md:9 before continuing.", source},
+		{"changed paragraph", ui.SelectedText{Element: paragraph, Text: "unrelated", Start: 0, End: 9}, "unrelated", "unrelated"},
+		{"other paragraph", ui.SelectedText{Element: other, Text: "ordinary text", Start: 0, End: 8}, "ordinary", "ordinary"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			data := selection.CopyData([]ui.SelectedText{tc.part})

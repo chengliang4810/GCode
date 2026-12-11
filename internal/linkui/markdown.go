@@ -41,87 +41,46 @@ func Block(document *parser.Document, index int, cfg Config, theme *markdown.The
 		}
 	}
 	th := paragraphTheme(theme)
-	base := ui.Span{Style: mygostyle.Of(mygostyle.Font(th.Font), mygostyle.FontSize(th.FontSize), mygostyle.TextColor(th.Text))}
-	lineHeight := th.FixedLineHeight
-	if lineHeight <= 0 {
-		lineHeight = th.FontSize * th.LineHeight
-	}
+	size, weight, color := th.FontSize, mygostyle.Weight(0), th.Text
 	if b.Kind == parser.Heading {
 		h := th.Headings[b.Level-1]
-		base.Size, base.Weight, base.Color = th.FontSize*h.Size, h.Weight, h.Color
-		if base.Color == (mygostyle.Color{}) {
-			base.Color = th.Text
-		}
-		if h.FixedLineHeight > 0 {
-			lineHeight = h.FixedLineHeight
+		size, weight = th.FontSize*h.Size, h.Weight
+		if h.Color.IsSet() {
+			color = h.Color
 		}
 	}
+	base := ui.Span{Style: mygostyle.Of(mygostyle.Font(th.Font), mygostyle.FontSize(size), mygostyle.FontWeight(weight), mygostyle.TextColor(color))}
 	pieces, linked := inlinePieces(inlines, cfg, &th, base)
 	if !linked {
 		return false
 	}
-	// TODO(mygo 1.0): .Font(th.Font) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Font(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .FontSize(base.Size) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .FixedLineHeight(lineHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FixedLineHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	element := ui.RichText(func() {}).Style(mygostyle.Font(th.Font), mygostyle.FontSize(base.Size), mygostyle.FixedLineHeight(lineHeight))
-	if b.Kind == parser.Heading {
-		element.Role(ui.RoleHeading).Level(b.Level)
-		h := th.Headings[b.Level-1]
-		if h.Rule {
-			// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .BorderWidth is an attribute now: put s.BorderWidth(…) in the element's Style, given a signal or a function of the state
-			element.BorderWidth(0, 0, 1, 0).BorderColor(th.Rule).Padding(0, 0, th.FontSize*.3, 0)
-		}
-	}
-	var spans []ui.Span
-	type decoration struct{ start, end int }
-	var decorations []decoration
 	offset := 0
-	runeOffset := 0
 	var display strings.Builder
 	var replacements []selectionReplacement
-	element.Children(func() {
-		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	element := ui.RichText(func() {
 		for _, pc := range pieces {
 			start := offset
-			runeStart := runeOffset
 			for _, span := range pc.spans {
-				offset += utf16Length(span.Text)
-				runeOffset += utf8.RuneCountInString(span.Text)
+				offset += utf8.RuneCountInString(span.Text)
 				display.WriteString(span.Text)
 			}
 			if pc.copySource != "" {
-				replacements = append(replacements, selectionReplacement{runeStart, runeOffset, pc.copySource})
+				replacements = append(replacements, selectionReplacement{start, offset, pc.copySource})
 			}
 			if pc.destination == nil {
 				ui.Spans(pc.spans)
-				spans = append(spans, pc.spans...)
-				continue
-			}
-			linkElement := link(pc.spans, *pc.destination, cfg, false)
-			for _, span := range pc.spans {
-				span.Color, span.Weight = mygostyle.Palette.Accent, max(500, span.Weight)
-				span.Background, span.Radius = mygostyle.Color{}, 0
-				span.Underline, span.WavyUnderline = false, false
-				spans = append(spans, span)
-			}
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			if linkElement.Hovered() {
-				decorations = append(decorations, decoration{start, offset})
+			} else {
+				Link(pc.spans, *pc.destination, cfg)
 			}
 		}
-	})
-	cfg.Selection.register(element.ID(), display.String(), document.Lines(index), replacements)
-	if len(decorations) > 0 {
-		color := mygostyle.Palette.Accent
-		font := ui.Font{Family: th.Font, Size: base.Size}
-		element.DrawOver(func(p *ui.Painter, bounds ui.Rect) {
-			for _, decoration := range decorations {
-				drawUnderline(p, bounds, spans, font, lineHeight, decoration.start, decoration.end, color)
-			}
-		})
+	}).Style(mygostyle.Font(th.Font), mygostyle.FontSize(size), mygostyle.LineHeight(th.LineHeight))
+	if b.Kind == parser.Heading {
+		element.Role(ui.RoleHeading).Level(b.Level)
+		if th.Headings[b.Level-1].Rule {
+			element.Style(mygostyle.BorderWidth(0, 0, 1, 0), mygostyle.BorderColor(th.Rule), mygostyle.Padding(0, 0, th.FontSize*.3, 0))
+		}
 	}
+	cfg.Selection.register(element.ID(), display.String(), document.Lines(index), replacements)
 	return true
 }
 
@@ -228,7 +187,6 @@ func paragraphTheme(override *markdown.Theme) markdown.Theme {
 	if override.LineHeight != 0 {
 		th.LineHeight = override.LineHeight
 	}
-	th.FixedLineHeight = override.FixedLineHeight
 	for to, from := range map[*mygostyle.Color]mygostyle.Color{
 		&th.Text: override.Text, &th.Strong: override.Strong, &th.Code: override.Code,
 		&th.CodeBackground: override.CodeBackground, &th.Rule: override.Rule,
@@ -256,7 +214,7 @@ func paragraphTheme(override *markdown.Theme) markdown.Theme {
 		if h.Color != (mygostyle.Color{}) {
 			th.Headings[i].Color = h.Color
 		}
-		th.Headings[i].FixedLineHeight, th.Headings[i].Rule = h.FixedLineHeight, h.Rule
+		th.Headings[i].Rule = h.Rule
 	}
 	return th
 }

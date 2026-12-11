@@ -43,8 +43,8 @@ func linkMenu(cfg Config) func(*ui.Menu, Destination) {
 			})
 			if destination.Kind == linktarget.Web && cfg.SetInternal != nil {
 				menu.Separator()
-				menu.Item(preference).Checked(cfg.Internal).OnClick(func() {
-					cfg.SetInternal(!cfg.Internal)
+				menu.Item(preference).Checked(cfg.internal()).OnClick(func() {
+					cfg.SetInternal(!cfg.internal())
 				})
 			}
 		case linktarget.File:

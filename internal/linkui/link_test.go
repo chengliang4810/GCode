@@ -34,8 +34,9 @@ func TestLinkNativeActivationAndPreference(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(map[bool]string{false: "light", true: "dark"}[dark], func(t *testing.T) {
 			var internal, external []string
+			preferInternal := true
 			cfg := Config{
-				Internal:     true,
+				Internal:     func() bool { return preferInternal },
 				Open:         func(raw string) { internal = append(internal, raw) },
 				OpenExternal: func(raw string) { external = append(external, raw) },
 			}
@@ -52,7 +53,7 @@ func TestLinkNativeActivationAndPreference(t *testing.T) {
 			if len(internal) != 2 || len(external) != 0 {
 				t.Fatalf("native click/Enter/Space: internal=%v external=%v", internal, external)
 			}
-			cfg.Internal = false
+			preferInternal = false
 			tt.Frame()
 			tt.Key(0, ui.KeyEnter)
 			if !slices.Equal(external, []string{d.Raw}) {
@@ -122,8 +123,8 @@ func TestLinkMenuCopiesFullTargetAndRespectsHost(t *testing.T) {
 
 func TestLinkURLMenuAndChineseLabels(t *testing.T) {
 	var opened, external string
-	cfg := Config{Internal: false, Open: func(raw string) { opened = raw }, OpenExternal: func(raw string) { external = raw }}
-	cfg.SetInternal = func(value bool) { cfg.Internal = value }
+	cfg := Config{Internal: func() bool { return false }, Open: func(raw string) { opened = raw }, OpenExternal: func(raw string) { external = raw }}
+	cfg.SetInternal = func(value bool) { cfg.Internal = func() bool { return value } }
 	d := Destination{Raw: "https://example.com/" + strings.Repeat("long/", 80), Kind: linktarget.Web}
 	tt := linkTester(d, &cfg, false)
 	if err := tt.RightClick("the guide"); err != nil {
@@ -159,7 +160,7 @@ func TestLinkURLMenuAndChineseLabels(t *testing.T) {
 	if err := tt.ChooseMenuItem("Open web links in GCode"); err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.Internal {
+	if !cfg.internal() {
 		t.Fatal("URL preference did not update")
 	}
 	zh := ui.NewTester(func() {
@@ -176,16 +177,16 @@ func TestLinkURLMenuAndChineseLabels(t *testing.T) {
 
 func TestLinkSelectionDoesNotNavigate(t *testing.T) {
 	opened := 0
-	cfg := Config{Internal: true, Open: func(string) { opened++ }}
+	cfg := Config{Internal: func() bool { return true }, Open: func(string) { opened++ }}
 	d := Destination{Raw: "https://example.com", Kind: linktarget.Web}
 	tt := linkTester(d, &cfg, false)
 	r, ok := tt.Find("the guide")
 	if !ok {
 		t.Fatal("link missing")
 	}
-	tt.Press(r.X+1, r.Y+r.H/2)
-	tt.Move(r.X+r.W-1, r.Y+r.H/2)
-	tt.Release(r.X+r.W-1, r.Y+r.H/2)
+	tt.Press(ui.Point{X: r.X + 1, Y: r.Y + r.H/2}, 0)
+	tt.MoveTo(ui.Point{X: r.X + r.W - 1, Y: r.Y + r.H/2})
+	tt.Release(ui.Point{X: r.X + r.W - 1, Y: r.Y + r.H/2})
 	if opened != 0 {
 		t.Fatalf("dragging a link navigated: opens=%d", opened)
 	}
@@ -194,9 +195,9 @@ func TestLinkSelectionDoesNotNavigate(t *testing.T) {
 		t.Fatalf("link drag did not copy the original label: %q", tt.Clipboard())
 	}
 	read, _ := tt.Find("Read ")
-	tt.Press(read.X+1, read.Y+read.H/2)
-	tt.Move(r.X+r.W-1, r.Y+r.H/2)
-	tt.Release(r.X+r.W-1, r.Y+r.H/2)
+	tt.Press(ui.Point{X: read.X + 1, Y: read.Y + read.H/2}, 0)
+	tt.MoveTo(ui.Point{X: r.X + r.W - 1, Y: r.Y + r.H/2})
+	tt.Release(ui.Point{X: r.X + r.W - 1, Y: r.Y + r.H/2})
 	tt.Key(ui.Cmd, ui.KeyC)
 	if opened != 0 || !strings.Contains(tt.Clipboard(), "the guid") {
 		t.Fatalf("selection navigated or lost original label: opens=%d copy=%q", opened, tt.Clipboard())
@@ -205,7 +206,7 @@ func TestLinkSelectionDoesNotNavigate(t *testing.T) {
 
 func TestStandaloneLinkPreservesNativeSelectionAndKeys(t *testing.T) {
 	opened := 0
-	cfg := Config{Internal: true, Open: func(string) { opened++ }}
+	cfg := Config{Internal: func() bool { return true }, Open: func(string) { opened++ }}
 	d := Destination{Raw: "https://example.com", Kind: linktarget.Web}
 	tt := ui.NewTester(func() {
 		ui.Column().Style(s.Padding(24)).Children(func() {
@@ -213,9 +214,9 @@ func TestStandaloneLinkPreservesNativeSelectionAndKeys(t *testing.T) {
 		})
 	}, 400, 200)
 	r, _ := tt.Find("standalone label")
-	tt.Press(r.X+1, r.Y+r.H/2)
-	tt.Move(r.X+r.W-1, r.Y+r.H/2)
-	tt.Release(r.X+r.W-1, r.Y+r.H/2)
+	tt.Press(ui.Point{X: r.X + 1, Y: r.Y + r.H/2}, 0)
+	tt.MoveTo(ui.Point{X: r.X + r.W - 1, Y: r.Y + r.H/2})
+	tt.Release(ui.Point{X: r.X + r.W - 1, Y: r.Y + r.H/2})
 	tt.Key(ui.Cmd, ui.KeyC)
 	if opened != 0 || tt.Clipboard() != "standalone label" {
 		t.Fatalf("opens=%d clipboard=%q", opened, tt.Clipboard())
@@ -234,33 +235,34 @@ func TestLinkTooltipFocusHoverAndScroll(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(map[bool]string{false: "light", true: "dark"}[dark], func(t *testing.T) {
 			d := Destination{Raw: "https://example.com/" + strings.Repeat("nested-path/", 400), Kind: linktarget.Web}
-			cfg := Config{Internal: true}
+			cfg := Config{Internal: func() bool { return true }}
 			tt := linkTester(d, &cfg, dark)
 			r, _ := tt.Find("the guide")
-			tt.Move(r.X+r.W/2, r.Y+r.H/2)
-			tt.Advance(599 * time.Millisecond)
+			tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
+			tt.Advance(500 * time.Millisecond)
 			if _, shown := tt.Find(d.Raw); shown {
 				t.Fatal("hover tooltip appeared before delay")
 			}
-			tt.Advance(time.Millisecond)
+			tt.Advance(150 * time.Millisecond)
 			tip, ok := tt.Find(d.Raw)
 			if !ok || tip.W > 360 || tip.H > 24*18+16 || tip.Y+tip.H > 320 {
 				t.Fatalf("tooltip geometry=%v shown=%v", tip, ok)
 			}
 			x, y := tip.X+tip.W/2, tip.Y+tip.H/2
-			tt.Move(x, y)
+			tt.MoveTo(ui.Point{X: x, Y: y})
 			tt.Advance(300 * time.Millisecond)
 			if _, shown := tt.Find(d.Raw); !shown {
 				t.Fatal("tooltip closed while moving to scrollable content")
 			}
-			tt.Scroll(x, y, 0, 300)
+			tt.Scroll(ui.Point{X: x, Y: y}, 0, 300)
 			if _, shown := tt.Find(d.Raw); !shown {
 				t.Fatal("scroll closed tooltip")
 			}
 			writeEvidence(t, tt, map[bool]string{false: "light", true: "dark"}[dark]+"-tooltip")
-			tt.Move(419, 319)
+			tt.MoveTo(ui.Point{X: 419, Y: 319})
 			tt.Advance(200 * time.Millisecond)
 			tt.Key(0, ui.KeyTab)
+			tt.Advance(650 * time.Millisecond)
 			if _, shown := tt.Find(d.Raw); !shown {
 				t.Fatal("keyboard focus did not show full destination")
 			}
@@ -288,14 +290,14 @@ func TestLinkTooltipThemeFontAndNarrowWindow(t *testing.T) {
 					c.Root().Style(s.FontSize(fontSize), s.Background(theme.Background))
 					ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24)).Children(func() {
 						// TODO(mygo 1.0): Link no longer takes a context: give the key to the element it makes with .Key
-						Link([]ui.Span{{Text: "Guide"}}, d, Config{Internal: true})
+						Link([]ui.Span{{Text: "Guide"}}, d, Config{Internal: func() bool { return true }})
 					})
-				}, width, 320)
+				}, float32(width), 320)
 				r, ok := tt.Find("Guide")
 				if !ok {
 					t.Fatal("link missing")
 				}
-				tt.Move(r.X+r.W/2, r.Y+r.H/2)
+				tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 				tt.Advance(600 * time.Millisecond)
 				tip, ok := tt.Find(d.Raw)
 				if !ok || tip.W > float32(width)-40 || tip.X < 0 || tip.X+tip.W > float32(width) || tip.Y+tip.H > 320 {

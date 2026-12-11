@@ -480,7 +480,7 @@ func TestPreviewUsesSharedNativeLinksAndCrossDocumentAnchor(t *testing.T) {
 	var openedExternal string
 	s.OnLinkConfig = func(source, documentPath string) linkui.Config {
 		return linkui.Config{
-			Internal: false,
+			Internal: func() bool { return false },
 			Resolve: func(raw string) (linkui.Destination, bool) {
 				target, err := linktarget.ParsePreview(raw, documentPath)
 				return linkui.Destination{Raw: raw, Kind: target.Kind, Tooltip: target.Path + target.URL}, err == nil && target.Kind != linktarget.Anchor
@@ -524,7 +524,7 @@ func TestPreviewSelectionCopiesOriginalFilePathAcrossParagraphs(t *testing.T) {
 		{ID: "guide", ProjectID: "project", Path: "docs/guide.md", Name: "guide.md", Content: source, Loaded: true, ReadOnly: true},
 	}
 	s.OnLinkConfig = func(_, documentPath string) linkui.Config {
-		return linkui.Config{Internal: true, Resolve: func(raw string) (linkui.Destination, bool) {
+		return linkui.Config{Internal: func() bool { return true }, Resolve: func(raw string) (linkui.Destination, bool) {
 			target, err := linktarget.ParsePreview(raw, documentPath)
 			return linkui.Destination{Raw: raw, Kind: target.Kind, KnownFile: target.Kind == linktarget.File, Label: "next.md"}, err == nil
 		}}

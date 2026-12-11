@@ -189,7 +189,7 @@ func (a *App) linkConfig(sessionID, documentPath string, services ui.Services) l
 		return destination, err == nil
 	}
 	config := linkui.Config{
-		Resolve: resolve, Internal: !a.state.Settings.General.OpenLinksExternally, Selection: a.linkSelection,
+		Resolve: resolve, Internal: func() bool { return !a.state.Settings.General.OpenLinksExternally }, Selection: a.linkSelection,
 		Open: func(raw string) {
 			if id := transcriptSessionLinkID(raw); id != "" {
 				if a.hasSession(id) {
