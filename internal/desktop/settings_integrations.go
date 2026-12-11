@@ -3,7 +3,6 @@ package desktop
 import (
 	"fmt"
 	"strings"
-	"time"
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
@@ -17,9 +16,9 @@ type integrationUIState struct {
 	Error                            string
 	ProviderTarget, ExpandedProvider string
 	RenameOpen                       bool
+	renameVisible                    *ui.Signal[bool]
+	loginRevision                    *ui.Signal[uint64]
 	RenameID, RenameText             string
-	CopiedDevice                     string
-	CopiedUntil                      time.Time
 	LoginID, LoginCode               string
 	APIProvider, APIKey              string
 	APISaving                        bool
@@ -81,31 +80,48 @@ func (a *App) integrationLoading(label string) {
 	})
 }
 
-func (a *App) integrationDialogs() {
-	if !a.integrationHasSurface() {
-		return
+func (s *integrationUIState) renameVisibility() *ui.Signal[bool] {
+	if s.renameVisible == nil {
+		s.renameVisible = ui.NewSignal(s.RenameOpen)
 	}
+	return s.renameVisible
+}
+
+func (s *integrationUIState) showRename(open bool) {
+	s.RenameOpen = open
+	s.renameVisibility().Set(open)
+}
+
+func (a *App) integrationDialogs() {
 	s := &a.integrationUI
-	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep s.RenameOpen in a *ui.Signal and pass it
-	ui.DialogBase(&s.RenameOpen, func(back, panel ui.Element) {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		back.Background(style.RGBA(0, 0, 0, .35))
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-		panel.Width(360).Padding(20).Radius(16)
-		a.floatingSurface(panel, 16)
-		ui.Column().Style(style.Gap(12)).Children(func() {
-			ui.Text(tr("Rename device")).Style(style.FontSize(design.TextSize(design.TextLarge)), style.FontWeight(600))
-			designsystem.TextInput(&s.RenameText).Label(tr("Device name")).Placeholder(tr("Device name")).AutoFocus().OnSubmit(func() { a.renameDevice() })
-			ui.Row().Style(style.Gap(8), style.Justify(style.End)).Children(func() {
-				textButton(tr("Cancel")).OnClick(func() { s.RenameOpen = false })
-				textButton(tr("Rename")).Disabled(strings.TrimSpace(s.RenameText) == "").OnClick(a.renameDevice)
-			})
+	rename := s.renameVisibility()
+	ui.Watch(rename.Get, func(open, _ bool) { s.RenameOpen = open })
+	var name *ui.Signal[string]
+	a.drawSettingsDialogSignal("rename-device-dialog", "Rename device", rename, 360, false, "", func() {
+		name = ui.NewSignal(s.RenameText)
+		input := designsystem.TextInputSignal(name).Placeholder(tr("Device name")).OnChange(func() { s.RenameText = name.Peek() }).
+			OnSubmit(a.renameDevice)
+		input.Element.Label(tr("Device name")).AutoFocus()
+	}, func() {
+		ui.Row().Style(style.Gap(8), style.Justify(style.End)).Children(func() {
+			textButton(tr("Cancel")).OnClick(func() { s.showRename(false) })
+			textButton(tr("Rename")).Disabled(func() bool { return strings.TrimSpace(name.Get()) == "" }).OnClick(a.renameDevice)
 		})
 	})
+	if s.loginRevision == nil {
+		s.loginRevision = ui.NewSignal(uint64(0))
+	}
+	ui.Dynamic(func() {
+		s.loginRevision.Get()
+		a.integrationLoginDialog()
+	})
+}
+
+func (a *App) integrationLoginDialog() {
+	s := &a.integrationUI
 	login := a.state.Integrations.Login
 	if login == nil || login.State == "completed" {
+		s.LoginID, s.LoginCode = "", ""
 		return
 	}
 	if s.LoginID != login.ID {
@@ -130,76 +146,76 @@ func (a *App) integrationDialogs() {
 			}
 		}
 	}
-	open := true
-	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep open in a *ui.Signal and pass it
-	ui.DialogBase(&open, func(back, panel ui.Element) {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		back.Background(style.RGBA(0, 0, 0, .35))
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-		panel.Width(360).Padding(20).Radius(16).Label(tr(title))
-		a.floatingSurface(panel, 16)
-		ui.Column().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
-			ui.Text(tr(title)).Style(style.FontSize(design.TextSize(design.TextLarge)), style.FontWeight(600))
-			copy := "Finish signing in in your browser."
-			if login.ProviderID == "claude" {
-				copy = "Finish signing in to Claude in your browser. The new login is saved next to your current one — nothing changes until you switch."
-			}
-			if login.ProviderID == "openai" {
-				copy = "Finish signing in to ChatGPT in your browser. The new login is saved next to your current one — nothing changes until you switch."
-			}
-			if login.Kind == "code" {
-				copy = "Your browser opened Claude's sign-in page. Approve access, then paste the code Anthropic shows you below. Your current login is untouched until you switch."
-			}
-			if login.TargetID == "cloud-1" {
-				provider := "Claude"
-				if login.ProviderID == "openai" {
-					provider = "ChatGPT"
+	open := ui.NewSignal(true)
+	code := ui.NewSignal(s.LoginCode)
+	req := &contracts.IntegrationRequest{TargetID: login.TargetID, ProviderID: login.ProviderID}
+	cancel := func() { a.dispatch(contracts.Command{Kind: "provider.login.cancel", ID: login.ID, Integration: req}) }
+	submit := func() {
+		if strings.TrimSpace(code.Peek()) != "" {
+			a.dispatch(contracts.Command{Kind: "provider.login.submit", ID: login.ID, Text: code.Peek(), Integration: req})
+		}
+	}
+	ui.Watch(open.Get, func(shown, _ bool) {
+		if !shown {
+			s.LoginCode = ""
+			cancel()
+		}
+	})
+	a.drawSettingsDialogContent("provider-login-dialog", func() string { return title }, open, 360,
+		func() bool { return false }, func() string { return "" }, func() {
+			ui.Column().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
+				copy := "Finish signing in in your browser."
+				if login.ProviderID == "claude" {
+					copy = "Finish signing in to Claude in your browser. The new login is saved next to your current one — nothing changes until you switch."
 				}
-				copy = tr("Finish signing in to ") + provider + tr(" in your browser. The login is stored for Cloud and becomes the account every Cloud machine uses; this computer's login is untouched.")
-			}
-			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(tr(copy)).Style(style.FontSize(design.TextSize(design.TextBase)), style.LineHeight(1.5), style.TextColor(a.palette.Muted))
-			req := &contracts.IntegrationRequest{TargetID: login.TargetID, ProviderID: login.ProviderID}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if login.State == "failed" {
-				// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(login.Error).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(a.palette.Readable(a.palette.Danger)))
-			} else {
-				textButton(tr("Reopen the sign-in page")).OnClick(func() { a.dispatch(contracts.Command{Kind: "provider.login.poll", ID: login.ID, Integration: req}) })
+				if login.ProviderID == "openai" {
+					copy = "Finish signing in to ChatGPT in your browser. The new login is saved next to your current one — nothing changes until you switch."
+				}
 				if login.Kind == "code" {
-					designsystem.TextInput(&s.LoginCode).Label(tr("Authorization code")).Placeholder(tr("Paste the authorization code")).AutoFocus().OnSubmit(func() {
-						a.dispatch(contracts.Command{Kind: "provider.login.submit", ID: login.ID, Text: s.LoginCode, Integration: req})
-					})
+					copy = "Your browser opened Claude's sign-in page. Approve access, then paste the code Anthropic shows you below. Your current login is untouched until you switch."
+				}
+				if login.TargetID == "cloud-1" {
+					provider := "Claude"
+					if login.ProviderID == "openai" {
+						provider = "ChatGPT"
+					}
+					copy = tr("Finish signing in to ") + provider + tr(" in your browser. The login is stored for Cloud and becomes the account every Cloud machine uses; this computer's login is untouched.")
+				}
+				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr(copy)).Style(style.FontSize(design.TextSize(design.TextBase)), style.LineHeight(1.5), style.TextColor(a.palette.Muted))
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+				if login.State == "failed" {
+					// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(login.Error).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(a.palette.Readable(a.palette.Danger)))
 				} else {
-					// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text(tr("Waiting for you to finish in the browser…")).Style(style.Margin(8, 0, 0, 0), style.FontSize(design.TextSize(design.TextBase)), style.TextColor(a.palette.Muted))
-					if login.UserCode != "" {
-						// TODO(mygo 1.0): .Font(a.state.Settings.Appearance.CodeFont) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Font(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Text(login.UserCode).Selectable().Style(style.Font(a.state.Settings.Appearance.CodeFont), style.FontSize(design.TextSize(design.TextXL)))
+					textButton(tr("Reopen the sign-in page")).OnClick(func() { a.dispatch(contracts.Command{Kind: "provider.login.poll", ID: login.ID, Integration: req}) })
+					if login.Kind == "code" {
+						input := designsystem.TextInputSignal(code).Placeholder(tr("Paste the authorization code")).
+							OnChange(func() { s.LoginCode = code.Peek() }).OnSubmit(submit)
+						input.Element.Label(tr("Authorization code")).AutoFocus()
+					} else {
+						// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(tr("Waiting for you to finish in the browser…")).Style(style.Margin(8, 0, 0, 0), style.FontSize(design.TextSize(design.TextBase)), style.TextColor(a.palette.Muted))
+						if login.UserCode != "" {
+							// TODO(mygo 1.0): .Font(a.state.Settings.Appearance.CodeFont) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Font(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Text(login.UserCode).Selectable().Style(style.Font(a.state.Settings.Appearance.CodeFont), style.FontSize(design.TextSize(design.TextXL)))
+						}
 					}
 				}
-			}
-			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Margin(8, 0, 0, 0), style.Justify(style.End)).Children(func() {
-				label := "Cancel"
-				if login.State == "failed" {
-					label = "Close"
-				}
-				textButton(tr(label)).OnClick(func() { a.dispatch(contracts.Command{Kind: "provider.login.cancel", ID: login.ID, Integration: req}) })
-				if login.State == "failed" {
-					textButton(tr("Retry")).OnClick(func() { a.dispatch(contracts.Command{Kind: "provider.login.retry", Integration: req}) })
-				} else if login.Kind == "code" {
-					textButton(tr("Add account")).Disabled(strings.TrimSpace(s.LoginCode) == "").OnClick(func() {
-						a.dispatch(contracts.Command{Kind: "provider.login.submit", ID: login.ID, Text: s.LoginCode, Integration: req})
-					})
-				}
+				ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Margin(8, 0, 0, 0), style.Justify(style.End)).Children(func() {
+					label := "Cancel"
+					if login.State == "failed" {
+						label = "Close"
+					}
+					textButton(tr(label)).OnClick(func() { open.Set(false) })
+					if login.State == "failed" {
+						textButton(tr("Retry")).OnClick(func() { a.dispatch(contracts.Command{Kind: "provider.login.retry", Integration: req}) })
+					} else if login.Kind == "code" {
+						textButton(tr("Add account")).Disabled(func() bool { return strings.TrimSpace(code.Get()) == "" }).OnClick(submit)
+					}
+				})
 			})
-		})
-	})
-	if !open {
-		a.dispatch(contracts.Command{Kind: "provider.login.cancel", ID: login.ID, Integration: &contracts.IntegrationRequest{TargetID: login.TargetID, ProviderID: login.ProviderID}})
-	}
+		}, nil)
 }
 
 func (a *App) renameDevice() {
@@ -222,7 +238,7 @@ func (a *App) integrationCommandFinished(cmd contracts.Command, err error) bool 
 	}
 	state.Error = ""
 	if cmd.Kind == "device.rename" {
-		state.RenameOpen = false
+		state.showRename(false)
 	}
 	if cmd.Kind == "provider.apiKey.save" {
 		state.APISaving = false

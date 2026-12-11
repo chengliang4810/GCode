@@ -628,7 +628,12 @@ func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 		catalogChanged := a.state.ModelCatalog.State != s.ModelCatalog.State
 		teamUpdates := a.teamUI.revision
 		teamsChanged := teamUpdates != nil && !reflect.DeepEqual(a.state.TeamRuns, s.TeamRuns)
+		loginUpdates := a.integrationUI.loginRevision
+		loginChanged := loginUpdates != nil && !reflect.DeepEqual(a.state.Integrations.Login, s.Integrations.Login)
 		a.state = s
+		if loginChanged {
+			loginUpdates.Set(loginUpdates.Peek() + 1)
+		}
 		if teamsChanged {
 			teamUpdates.Set(teamUpdates.Peek() + 1)
 		}

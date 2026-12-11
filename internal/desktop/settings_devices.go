@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/designsystem"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -19,7 +20,7 @@ func (a *App) deviceSettings() {
 						textButton(tr("Rename")).OnClick(func() {
 							a.integrationUI.RenameID = device.ID
 							a.integrationUI.RenameText = device.Name
-							a.integrationUI.RenameOpen = true
+							a.integrationUI.showRename(true)
 						})
 					})
 				})
@@ -113,21 +114,32 @@ func (a *App) deviceRow(d contracts.Device) {
 	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 	services := c
 	a.settingsDataRow(a.deviceDisplayName(d), meta, func() {
-		label := "Copy ID"
-		if a.integrationUI.CopiedDevice == d.ID && c.Now().Before(a.integrationUI.CopiedUntil) {
-			label = "Copied"
-			// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-			c.After(a.integrationUI.CopiedUntil.Sub(c.Now()))
-		}
-		textButton(tr(label)).Label(tr("Copy device ID ") + d.ID).Tooltip(d.ID).OnClick(func() {
+		copied := ui.NewSignal(false)
+		var cancel func()
+		ui.OnCleanup(func() {
+			if cancel != nil {
+				cancel()
+			}
+		})
+		designsystem.Button("", designsystem.ButtonPlain).Label(tr("Copy device ID ") + d.ID).Tooltip(d.ID).OnClick(func() {
 			services.WriteClipboard(d.ID)
-			a.integrationUI.CopiedDevice = d.ID
-			a.integrationUI.CopiedUntil = c.Now().Add(1800 * time.Millisecond)
+			copied.Set(true)
+			if cancel != nil {
+				cancel()
+			}
+			cancel = c.After(1800*time.Millisecond, func() { copied.Set(false) })
+		}).Children(func() {
+			ui.Text(func() string {
+				if copied.Get() {
+					return tr("Copied")
+				}
+				return tr("Copy ID")
+			})
 		})
 		textButton(tr("Rename")).Label(tr("Rename ") + d.Name).OnClick(func() {
 			a.integrationUI.RenameID = d.ID
 			a.integrationUI.RenameText = d.Name
-			a.integrationUI.RenameOpen = true
+			a.integrationUI.showRename(true)
 		})
 	})
 }
