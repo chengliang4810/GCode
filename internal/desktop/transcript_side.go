@@ -272,11 +272,9 @@ func (a *App) sideComposerView(session contracts.Session, state *sideComposerSta
 	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	viewport := c.Size().Get().Width
 	columns := allocatePanels(viewport, a.shownSidebarWidth(), a.filesWidth, a.rightWidth, a.fit, a.rightExpanded)
-	transcriptWidth := float32(a.state.Settings.Appearance.TranscriptWidth)
-	if transcriptWidth <= 0 {
-		transcriptWidth = 736
+	outerWidth := func() float32 {
+		return composerOuterWidth(columns.Right, a.composerTranscriptWidth(), false)
 	}
-	outerWidth := composerOuterWidth(columns.Right, transcriptWidth, false)
 	ui.Column().Style(s.Width(s.Fill)).Children(func() {
 		// TODO(mygo 1.0): .MaxWidth(outerWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(outerWidth), s.AlignSelf(s.Center), s.Padding(0, 16, 16, 16)).Children(func() {
@@ -302,7 +300,7 @@ func (a *App) sideComposerView(session contracts.Session, state *sideComposerSta
 				sendLabel: tr("Send message to ") + session.Title, stopLabel: tr("Stop response in ") + session.Title,
 				steerLabel: "Steer the running response", queueLabel: "Queue for the next turn", action: action,
 				running:   running,
-				widthHint: max(0, outerWidth-32),
+				widthHint: max(0, outerWidth()-32),
 				autofocus: true, focusPending: &state.FocusPending,
 				renderStaged: func() {
 					items := func() []contracts.Attachment {

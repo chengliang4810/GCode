@@ -300,15 +300,23 @@ func (a *App) userMessageBubble(m contracts.Message) func() bool {
 	return hovered.Get
 }
 
-func (a *App) composerView(hero func() bool, frame func() composerDockFrame) {
+func (a *App) composerTranscriptWidth() float32 {
+	a.transcriptUpdates().Get()
 	width := float32(a.state.Settings.Appearance.TranscriptWidth)
 	if width <= 0 {
-		width = 736
+		return 736
 	}
+	return width
+}
+
+func (a *App) composerView(hero func() bool, frame func() composerDockFrame) {
 	reserve, _ := a.infoVisibility()
-	heroWidth := composerOuterWidth(a.chatWidth-reserve, width, true)
-	threadWidth := composerOuterWidth(a.chatWidth-reserve, width, false)
-	outerWidth := func() float32 { return heroWidth + (threadWidth-heroWidth)*frame().Amount }
+	outerWidth := func() float32 {
+		width := a.composerTranscriptWidth()
+		heroWidth := composerOuterWidth(a.chatWidth-reserve, width, true)
+		threadWidth := composerOuterWidth(a.chatWidth-reserve, width, false)
+		return heroWidth + (threadWidth-heroWidth)*frame().Amount
+	}
 	// TODO(mygo 1.0): .Padding(reserve) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Row().Key("main-composer").Style(s.Width(s.Fill), s.Padding(0, reserve, 0, 0), s.Justify(s.Center)).Children(func() {
 		// TODO(mygo 1.0): .MaxWidth(outerWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})

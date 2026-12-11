@@ -19,19 +19,18 @@ func TestComposerWidthFollowsConversationSetting(t *testing.T) {
 				a.selectSession("chat-0")
 				a.expanded["session-info-user"] = true
 				a.expanded["session-info"] = false
-				var surface, viewport ui.Rect
-				tt := ui.NewTester(func() {
-					a.View()
-					surface = a.composerSurface
-					viewport = a.conversationViewport
-				}, float32(windowWidth), 880)
+				tt := ui.NewTester(a.View, float32(windowWidth), 880)
 				for _, width := range []float64{560, 1200, 736, 560} {
-					a.state.Settings.Appearance.TranscriptWidth = width
+					snapshot := a.state
+					snapshot.Revision++
+					snapshot.Settings.Appearance.TranscriptWidth = width
+					a.apply(snapshot)
 					tt.Frame()
 					tt.Advance(time.Second)
 					if _, ok := tt.Find("Message"); !ok {
 						t.Fatal("composer missing")
 					}
+					surface, viewport := a.composerSurface, a.conversationViewport
 					want := min(viewport.W, float32(width)+32) - 32
 					center := viewport.X + viewport.W/2
 					if math.Abs(float64(surface.W-want)) > 1 ||
