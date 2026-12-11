@@ -124,18 +124,28 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 			*p.surface = ui.Rect{}
 		}
 	})
-	ui.Effect(func() {
-		clock.Get()
-		preedit.Get()
-		prompt.doc.Version()
-		width := size.Get().Width
+	type measurementInput struct {
+		tick, version       uint64
+		composition         string
+		width, controlWidth float32
+		hero                bool
+		handoff             composerHandoff
+	}
+	ui.Watch(func() measurementInput {
+		return measurementInput{
+			tick: clock.Get(), version: prompt.doc.Version(), composition: preedit.Get(),
+			width: size.Get().Width, controlWidth: controlSize.Get().Width,
+			hero: hero(), handoff: handoff(),
+		}
+	}, func(input, _ measurementInput) {
+		width := input.width
 		if width <= 0 {
 			width = p.widthHint
 		}
 		if width <= 0 {
 			width = 736
 		}
-		controlWidth := controlSize.Get().Width
+		controlWidth := input.controlWidth
 		if controlWidth <= 0 && !p.editing {
 			controlWidth = min(width*.45, 300)
 		}
@@ -144,7 +154,7 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 		spans := promptMeasureSpans(prompt, display)
 		textWidth := c.ShapeRichText(spans, shaping, 0).Width
 		expanded, settle := layout.update(c.Now(), textWidth, composerCompactCapacity(width, controlWidth), composerHasNewline(display))
-		heroMode := hero()
+		heroMode := input.hero
 		expanded = expanded || heroMode
 		inputFloor := float32(60)
 		if heroMode {
@@ -169,7 +179,7 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 			next.inset = 12
 			next.padding = [4]float32{16, 16, 4, 16}
 		}
-		if from := handoff(); morphing(from) {
+		if from := input.handoff; morphing(from) {
 			next.morph = composerMorphGeometryOf(
 				composerRouteStyle{hero: heroMode, expanded: expanded},
 				composerRouteStyle{hero: from.Hero, expanded: from.Expanded, height: from.Height},
