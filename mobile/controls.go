@@ -1024,6 +1024,7 @@ const keyboardInset = 120
 func bottomNav(k tokens, items []navItem, selected int, onSelect func(int)) ui.Element {
 	c := ui.Current()
 	safe := c.SafeArea()
+	selection := ui.NewSignal(selected)
 	// TODO(mygo 1.0): .Background(k.Page) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .BorderWidth(k.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .BorderColor(k.Divider) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -1035,17 +1036,22 @@ func bottomNav(k tokens, items []navItem, selected int, onSelect func(int)) ui.E
 	bar.Children(func() {
 		for i, item := range items {
 			i, item := i, item
-			on := i == selected
-			color, glyph := k.Muted, k.Muted
-			if on {
-				color, glyph = k.AccentInk, k.Accent
+			on := func() bool { return i == selection.Get() }
+			color := func(active s.Color) func() s.Color {
+				return func() s.Color {
+					if on() {
+						return active
+					}
+					return k.Muted
+				}
 			}
 			// TODO(mygo 1.0): .Height(k.NavHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			// TODO(mygo 1.0): .Gap(k.GapSmall) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			tab := ui.Column().Key("nav:"+item.Key).Style(s.Grow(1), s.Basis(0), s.Height(k.NavHeight), s.Align(s.Center), s.Justify(s.Center), s.Gap(k.GapSmall)).
+			tab := ui.ButtonBase().Key("nav:"+item.Key).Style(s.Direction(s.Vertical), s.Grow(1), s.Basis(0), s.Height(k.NavHeight), s.Align(s.Center), s.Justify(s.Center), s.Gap(k.GapSmall)).
 				Focusable().FocusRing(true).Role(ui.RoleTab).Label(item.Label).AccessSelected(on).
 				OnClick(func() {
-					if !on && onSelect != nil {
+					if !on() && onSelect != nil {
+						selection.Set(i)
 						onSelect(i)
 					}
 				})
@@ -1054,11 +1060,11 @@ func bottomNav(k tokens, items []navItem, selected int, onSelect func(int)) ui.E
 				if item.Glyph != nil {
 					// TODO(mygo 1.0): .Size(k.NavIcon) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					// TODO(mygo 1.0): .TextColor(glyph) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Icon(item.Glyph).Style(s.Width(k.NavIcon), s.Height(k.NavIcon), s.TextColor(glyph))
+					ui.Icon(item.Glyph).Style(s.Width(k.NavIcon), s.Height(k.NavIcon), s.TextColor(color(k.Accent)))
 				}
 				// TODO(mygo 1.0): .FontSize(k.Caption) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(item.Label).Style(s.Width(s.Fill), s.FontSize(k.Caption), s.TextColor(color), s.SingleLine(true), s.Ellipsis("…"), s.TextAlign(s.Center))
+				ui.Text(item.Label).Style(s.Width(s.Fill), s.FontSize(k.Caption), s.TextColor(color(k.AccentInk)), s.SingleLine(true), s.Ellipsis("…"), s.TextAlign(s.Center))
 			})
 		}
 	})
