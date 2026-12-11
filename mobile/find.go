@@ -52,52 +52,58 @@ func (a *app) closeConversationFind() {
 
 func (a *app) conversationFindBar(k tokens) {
 	find := &a.find
+	query := find.query
 	label := a.t("Find in conversation")
+	type searchInput struct {
+		revision uint64
+		query    string
+	}
+	status := ui.NewSignal("")
+	canNavigate := ui.NewSignal(false)
+	ui.Watch(func() searchInput {
+		return searchInput{a.hostRevision.Get(), strings.ToLower(strings.TrimSpace(query.Get()))}
+	}, func(input, _ searchInput) {
+		messages, history := a.link.findHistory(find.sessionID)
+		if history.loading || history.unavailable {
+			find.refresh(nil, "")
+			status.Set(a.t("Loading conversation…"))
+			canNavigate.Set(false)
+			return
+		}
+		find.refresh(messages, input.query)
+		canNavigate.Set(len(find.matches) != 0)
+		switch index := slices.Index(find.matches, find.selected); {
+		case index >= 0:
+			status.Set(a.t("%d of %d matches", index+1, len(find.matches)))
+		case find.searched != "":
+			status.Set(a.t("%d matches", len(find.matches)))
+		default:
+			status.Set("")
+		}
+	})
+	previous := func() { a.moveConversationFind(-1) }
+	next := func() { a.moveConversationFind(1) }
 	ui.Column().Key("conversation-find-bar").Style(s.Width(s.Fill), s.NoShrink(true)).Children(func() {
-		var status string
-		// TODO(mygo 1.0): .PaddingX(k.BarEdgeInset) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Gap(k.GapSmall) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Row().Style(s.Width(s.Fill), s.Padding(0, k.BarEdgeInset, 0, k.BarEdgeInset), s.Gap(k.GapSmall), s.Align(s.Center)).Children(func() {
-			field := ui.TextInput(find.query).Placeholder(label).Search()
-			field.Key("conversation-find-query").
-				Label(label).Style(s.Grow(1), s.Basis(0), s.MinWidth(0))
+			field := ui.TextInput(query).Placeholder(label).Search().OnSubmit(next)
+			field.Key("conversation-find-query").Label(label).
+				Style(s.Grow(1), s.Basis(0), s.MinWidth(0)).
+				OnShortcut(ui.Shift, ui.KeyEnter, previous)
 			if find.focus {
-				// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
-				field.Focus()
+				field.AutoFocus()
 				find.focus = false
 			}
-			messages, history := a.link.findHistory(a.openSession)
-			previous := func() { a.moveConversationFind(-1) }
-			next := func() { a.moveConversationFind(1) }
-			switch {
-			case history.loading:
-				find.refresh(nil, "")
-				status = a.t("Loading conversation…")
-			case history.unavailable:
-				find.refresh(nil, "")
-				status = a.t("Loading conversation…")
-			default:
-				find.refresh(messages, strings.ToLower(strings.TrimSpace(find.query.Get())))
-				if index := slices.Index(find.matches, find.selected); index >= 0 {
-					status = a.t("%d of %d matches", index+1, len(find.matches))
-				} else if find.searched != "" {
-					status = a.t("%d matches", len(find.matches))
-				}
-			}
-			disabled := len(find.matches) == 0
-			field.OnShortcut(ui.Shift, ui.KeyEnter, previous)
-			field.OnSubmit(next)
-			// TODO(mygo 1.0): composerAction no longer takes a context: give the key to the element it makes with .Key
-			composerAction(k, a.t("Previous match"), "arrow-up", composerActionOptions{disabled: disabled, action: previous})
-			// TODO(mygo 1.0): composerAction no longer takes a context: give the key to the element it makes with .Key
-			composerAction(k, a.t("Next match"), "alt-arrow-down", composerActionOptions{disabled: disabled, action: next})
-			// TODO(mygo 1.0): composerAction no longer takes a context: give the key to the element it makes with .Key
+			ui.DynamicOn(canNavigate.Get, func(enabled bool) {
+				composerAction(k, a.t("Previous match"), "arrow-up", composerActionOptions{disabled: !enabled, action: previous})
+				composerAction(k, a.t("Next match"), "alt-arrow-down", composerActionOptions{disabled: !enabled, action: next})
+			})
 			composerAction(k, a.t("Close find"), "close", composerActionOptions{action: a.closeConversationFind})
 		})
-		if status != "" {
-			// TODO(mygo 1.0): cardNote no longer takes a context: give the key to the element it makes with .Key
-			cardNote(k, status, k.Muted).Role(ui.RoleStatus).Label(status)
-		}
+		ui.DynamicOn(status.Get, func(text string) {
+			if text != "" {
+				cardNote(k, text, k.Muted).Role(ui.RoleStatus).Label(text)
+			}
+		})
 	})
 }
 

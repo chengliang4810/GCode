@@ -104,18 +104,22 @@ func TestMobileConversationFindWaitsForHistoryAndRefreshesOnStream(t *testing.T)
 	tt.Type("needle")
 	checkFindStatus(t, tt, a.t("Loading conversation…"))
 	a.link.history.watchFailed = true
+	a.hostProjectionChanged()
 	tt.Frame()
 	checkFindStatus(t, tt, a.t("Loading conversation…"))
 	a.link.historyReceived = a.openSession
+	a.hostProjectionChanged()
 	tt.Frame()
 	checkFindStatus(t, tt, a.t("%d matches", 0))
 	message := reply("live", a.openSession, "live nee")
 	a.link.mirror.upsertMessage(contracts.Event{SessionID: a.openSession, Message: &message})
+	a.hostProjectionChanged()
 	tt.Frame()
 	checkFindStatus(t, tt, a.t("%d matches", 0))
 	if !a.link.mirror.appendText(contracts.Event{SessionID: a.openSession, MessageID: message.ID, BlockKind: "text", Text: "dle"}) {
 		t.Fatal("fixture did not update the live reply")
 	}
+	a.hostProjectionChanged()
 	tt.Frame()
 	checkFindStatus(t, tt, a.t("%d matches", 1))
 	tt.Key(0, ui.KeyEnter)
@@ -133,6 +137,7 @@ func TestMobileConversationFindWaitsForHistoryAndRefreshesOnStream(t *testing.T)
 		t.Fatalf("reopening find kept the previous query: %+v", field)
 	}
 	a.openSession = "different-session"
+	a.repaint()
 	tt.Frame()
 	if _, ok := tt.AccessByRole(ui.RoleTextField, a.t("Find in conversation")); ok {
 		t.Fatal("find remained open on a different conversation")
