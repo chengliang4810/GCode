@@ -142,7 +142,7 @@ func (a *App) renderSessionRow(session contracts.Session, renameActive, selected
 		menu.Separator()
 		menu.Item(tr("Delete")).Icon(sidebarSessionMenuIcons["trash-bin-minimalistic"]).OnClick(func() {
 			a.sidebarUI.deleteID = session.ID
-			a.sidebarUI.deleteOpen = true
+			a.sidebarUI.dialogs().deleteSession.Set(true)
 		})
 	})
 	team, hasTeam := a.teamForSession(session.ID)

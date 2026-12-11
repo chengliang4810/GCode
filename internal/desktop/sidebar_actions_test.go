@@ -111,7 +111,8 @@ func TestSessionDeleteDialogDimsSessionInfo(t *testing.T) {
 				x, y := int(info.X+3), int(info.Y+3)
 				before := tt.Image().RGBAAt(x, y)
 				captureWorkbenchAudit(t, tt, fmt.Sprintf("session-info-%s-%d", mode, width))
-				a.sidebarUI.deleteID, a.sidebarUI.deleteOpen = a.sessionID, true
+				a.sidebarUI.deleteID = a.sessionID
+				a.sidebarUI.dialogs().deleteSession.Set(true)
 				tt.Frame()
 				tt.Advance(300 * time.Millisecond)
 				after := tt.Image().RGBAAt(x, y)
@@ -133,18 +134,18 @@ func TestSessionDeleteDialogDimsSessionInfo(t *testing.T) {
 					t.Fatal("modal allowed the background session-info action")
 				}
 				tt.Frame()
-				a.sidebarUI.deleteOpen = true
+				a.sidebarUI.dialogs().deleteSession.Set(true)
 				tt.Frame()
 				if err := tt.Click(a.t("Cancel")); err != nil {
 					t.Fatal(err)
 				}
-				if a.sidebarUI.deleteOpen || sidebarSession(t, a, "chat-0").ID != "chat-0" {
+				if a.sidebarUI.dialogs().deleteSession.Peek() || sidebarSession(t, a, "chat-0").ID != "chat-0" {
 					t.Fatal("cancel did not preserve the conversation")
 				}
-				a.sidebarUI.deleteOpen = true
+				a.sidebarUI.dialogs().deleteSession.Set(true)
 				tt.Frame()
 				tt.Key(0, ui.KeyEscape)
-				if a.sidebarUI.deleteOpen {
+				if a.sidebarUI.dialogs().deleteSession.Peek() {
 					t.Fatal("Escape did not dismiss deletion")
 				}
 				tt.Frame()

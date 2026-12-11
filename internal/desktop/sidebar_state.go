@@ -8,6 +8,7 @@ import (
 type sidebarState struct {
 	projection             sidebarProjectionCache
 	revision               *ui.Signal[uint64]
+	dialogState            *sidebarDialogs
 	mobileOpen             bool
 	pairing                invitationView
 	pairingVersion         uint64
@@ -23,18 +24,30 @@ type sidebarState struct {
 	renameError            string
 	focusRename            bool
 	deleteID               string
-	deleteOpen             bool
 	removeProject          contracts.Project
-	removeProjectOpen      bool
 	renameProjectID        string
 	renameProjectName      string
 	renameProjectRequestID string
 	renameProjectError     string
 	renameProjectFocus     bool
-	renameProjectOpen      bool
 	projectsClosed         bool
 	conversationsClosed    bool
 	limits                 map[string]int
+}
+
+type sidebarDialogs struct {
+	deleteSession, renameProject, removeProject *ui.Signal[bool]
+}
+
+func (s *sidebarState) dialogs() *sidebarDialogs {
+	if s.dialogState == nil {
+		s.dialogState = &sidebarDialogs{
+			deleteSession: ui.NewSignal(false),
+			renameProject: ui.NewSignal(false),
+			removeProject: ui.NewSignal(false),
+		}
+	}
+	return s.dialogState
 }
 
 func (s *sidebarState) updates() *ui.Signal[uint64] {

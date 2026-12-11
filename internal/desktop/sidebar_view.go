@@ -78,15 +78,23 @@ func (a *App) sidebarView() {
 					ui.DynamicOn(func() struct {
 						closed, editing bool
 						failure         string
-					} { a.sidebarUI.updates().Get(); editing := row.SessionGroup && a.sidebarUI.renameID == "group:"+row.GroupID; failure := ""; if editing {
-						failure = a.sidebarUI.renameError
-					}; return struct {
+					} {
+						a.sidebarUI.updates().Get()
+						editing := row.SessionGroup && a.sidebarUI.renameID == "group:"+row.GroupID
+						failure := ""
+						if editing {
+							failure = a.sidebarUI.renameError
+						}
+						return struct {
+							closed, editing bool
+							failure         string
+						}{a.expanded[row.Key], editing, failure}
+					}, func(_ struct {
 						closed, editing bool
 						failure         string
-					}{a.expanded[row.Key], editing, failure} }, func(_ struct {
-						closed, editing bool
-						failure         string
-					}) { a.sidebarHeader(row, i) })
+					}) {
+						a.sidebarHeader(row, i)
+					})
 				} else {
 					a.sidebarConversationContent(row)
 				}
@@ -378,14 +386,13 @@ func (a *App) sidebarProjectRow(row sidebarRow) {
 			// TODO(mygo 1.0): inlineIconButton no longer takes a context: give the key to the element it makes with .Key
 			inlineIconButton("more-horizontal", tr("Project actions")).
 				Menu(func(menu *ui.Menu) {
-					// TODO(mygo 1.0): this handler changes a.sidebarUI.renameProjectRequestID, a.sidebarUI.renameProjectError, a.sidebarUI.renameProjectFocus, a.sidebarUI.renameProjectID, a.sidebarUI.renameProjectName, a.sidebarUI.renameProjectOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 					menu.Item(tr("Rename project")).OnClick(func() {
 						a.sidebarUI.renameProjectRequestID = ""
 						a.sidebarUI.renameProjectError = ""
 						a.sidebarUI.renameProjectFocus = false
 						a.sidebarUI.renameProjectID = project.ID
 						a.sidebarUI.renameProjectName = project.Name
-						a.sidebarUI.renameProjectOpen = true
+						a.sidebarUI.dialogs().renameProject.Set(true)
 					})
 					if a.localProjectFolder(project) {
 						menu.Item(tr("Open project folder")).OnClick(func() {
@@ -393,10 +400,9 @@ func (a *App) sidebarProjectRow(row sidebarRow) {
 						})
 					}
 					menu.Separator()
-					// TODO(mygo 1.0): this handler changes a.sidebarUI.removeProject, a.sidebarUI.removeProjectOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 					menu.Item(tr("Remove project")).OnClick(func() {
 						a.sidebarUI.removeProject = project
-						a.sidebarUI.removeProjectOpen = true
+						a.sidebarUI.dialogs().removeProject.Set(true)
 					})
 				})
 			// TODO(mygo 1.0): inlineIconButton no longer takes a context: give the key to the element it makes with .Key

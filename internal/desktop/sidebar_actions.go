@@ -169,7 +169,7 @@ func (a *App) cancelSidebarRename(sessionID string) {
 
 func (a *App) cancelSidebarProjectRename() {
 	state := &a.sidebarUI
-	state.renameProjectOpen = false
+	state.dialogs().renameProject.Set(false)
 	state.renameProjectRequestID = ""
 	state.renameProjectError = ""
 	state.renameProjectFocus = false
@@ -207,92 +207,90 @@ func (a *App) nextSidebarSession(skip string) {
 // sessionDeleteDialog confirms deletion of a conversation from the sidebar or
 // the settings archived page; both feed sidebarUI.deleteID.
 func (a *App) sessionDeleteDialog() {
-	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep a.sidebarUI.deleteOpen in a *ui.Signal and pass it
-	ui.DialogBase(&a.sidebarUI.deleteOpen, func(back, panel ui.Element) {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		back.Background(style.RGBA(0, 0, 0, .35))
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-		panel.Width(400).Padding(24).Radius(12).Label(tr("Delete session?"))
+	open := a.sidebarUI.dialogs().deleteSession
+	ui.DialogBase(open, func(back, panel ui.Element) {
+		back.Style(style.Background(style.RGBA(0, 0, 0, .35)))
+		panel.Key("session-delete-dialog").Style(style.Width(400), style.MaxWidth(style.Percent(100)), style.Padding(24), style.Radius(12)).Label(tr("Delete session?"))
 		a.floatingSurface(panel, 12)
 		ui.Column().Style(style.Gap(16)).Children(func() {
 			ui.Text(tr("Delete session?")).Style(style.FontSize(design.TextSize(design.TextXL)), style.FontWeight(600))
-			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for _, session := range a.state.Sessions {
 				if session.ID == a.sidebarUI.deleteID && session.Title != "" {
 					ui.Text(session.Title).Style(style.Width(style.Fill))
 					break
 				}
 			}
-			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(tr("Once deleted, this conversation cannot be recovered. To hide it from the list instead, use Archive.")).Style(style.Width(style.Fill), style.TextColor(a.palette.Muted))
 			ui.Row().Style(style.Gap(8), style.Justify(style.End)).Children(func() {
-				// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-				textButton(tr("Cancel")).OnClick(func() { a.sidebarUI.deleteOpen = false })
-				// TODO(mygo 1.0): dangerButton no longer takes a context: give the key to the element it makes with .Key
+				textButton(tr("Cancel")).OnClick(func() { open.Set(false) })
 				dangerButton(tr("Delete")).OnClick(func() {
 					id := a.sidebarUI.deleteID
-					a.sidebarUI.deleteOpen = false
+					open.Set(false)
 					a.removeSidebarSession(contracts.Command{Kind: "session.delete", ID: id})
 				})
 			})
 		})
-	}).Key("session-delete-dialog")
-
+	})
 }
 
 func (a *App) projectRenameDialog() {
-	c := ui.Current()
-	s := &a.sidebarUI
-	save := func() {
-		name := strings.TrimSpace(s.renameProjectName)
-		if name == "" || s.renameProjectRequestID != "" {
-			return
+	state := &a.sidebarUI
+	open := state.dialogs().renameProject
+	revision := state.updates()
+	ui.Watch(open.Get, func(shown, wasShown bool) {
+		if wasShown && !shown {
+			a.cancelSidebarProjectRename()
 		}
-		id := s.renameProjectID
-		requestID := "sidebar-project-rename-" + rand.Text()
-		s.renameProjectRequestID, s.renameProjectError, s.renameProjectFocus = requestID, "", false
-		a.dispatchWithResult(contracts.Command{Kind: "project.rename", ID: id, Name: name}, func(err error) bool {
-			return a.sidebarProjectRenameCommandFinished(requestID, id, name, err)
-		})
-	}
-	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep s.renameProjectOpen in a *ui.Signal and pass it
-	panel := ui.DialogBase(&s.renameProjectOpen, func(back, panel ui.Element) {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		back.Background(style.RGBA(0, 0, 0, .35))
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-		panel.Width(400).Padding(24).Radius(12).Label(tr("Rename project"))
+	})
+	ui.DialogBase(open, func(back, panel ui.Element) {
+		back.Style(style.Background(style.RGBA(0, 0, 0, .35)))
+		panel.Key("project-rename-dialog").Style(style.Width(400), style.MaxWidth(style.Percent(100)),
+			style.Padding(24), style.Radius(12)).Label(tr("Rename project"))
 		a.floatingSurface(panel, 12)
+		name := ui.NewSignal(state.renameProjectName)
+		save := func() {
+			title := strings.TrimSpace(name.Peek())
+			if title == "" || state.renameProjectRequestID != "" {
+				return
+			}
+			id := state.renameProjectID
+			requestID := "sidebar-project-rename-" + rand.Text()
+			state.renameProjectRequestID, state.renameProjectError, state.renameProjectFocus = requestID, "", false
+			a.refreshSidebarRows()
+			a.dispatchWithResult(contracts.Command{Kind: "project.rename", ID: id, Name: title}, func(err error) bool {
+				return a.sidebarProjectRenameCommandFinished(requestID, id, title, err)
+			})
+		}
 		ui.Column().Style(style.Gap(16)).Children(func() {
 			ui.Text(tr("Rename project")).Style(style.FontSize(design.TextSize(design.TextXL)), style.FontWeight(600))
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			input := designsystem.TextInput(c.Key("project-rename-name"), &s.renameProjectName).
-				FillWidth().Label(tr("Project name")).AutoFocus().OnSubmit(save)
-			if s.renameProjectFocus {
-				input.Focus().SetTextSelection(0, len([]rune(s.renameProjectName)))
-				s.renameProjectFocus = false
-			}
-			if s.renameProjectError != "" {
-				a.settingsInlineError("project-rename-error", s.renameProjectError, 96)
-			}
+			input := designsystem.TextInputSignal(name).OnSubmit(save).
+				OnChange(func() { state.renameProjectName = name.Peek() })
+			input.Key("project-rename-name").Style(style.Width(style.Fill)).Label(tr("Project name")).AutoFocus()
+			ui.Watch(revision.Get, func(_, _ uint64) {
+				if state.renameProjectFocus {
+					input.Focus()
+					input.SetTextSelection(0, len([]rune(name.Peek())))
+					state.renameProjectFocus = false
+				}
+			})
+			ui.DynamicOn(func() string { revision.Get(); return state.renameProjectError }, func(message string) {
+				if message != "" {
+					a.settingsInlineError("project-rename-error", message, 96)
+				}
+			})
 			ui.Row().Style(style.Gap(8), style.Justify(style.End)).Children(func() {
-				// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
 				textButton(tr("Cancel")).OnClick(a.cancelSidebarProjectRename)
-				// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-				textButton(tr("Save")).Disabled(s.renameProjectRequestID != "" || strings.TrimSpace(s.renameProjectName) == "").OnClick(save)
+				textButton(tr("Save")).Disabled(func() bool {
+					revision.Get()
+					return state.renameProjectRequestID != "" || strings.TrimSpace(name.Get()) == ""
+				}).OnClick(save)
 			})
 		})
-	}).Key("project-rename-dialog")
-
-	if panel.Dismissed() {
-		a.cancelSidebarProjectRename()
-	}
+	})
 }
 
 func (a *App) sidebarProjectRenameCommandFinished(requestID, projectID, name string, err error) bool {
+	defer a.refreshSidebarRows()
 	state := &a.sidebarUI
 	if requestID == "" || state.renameProjectRequestID != requestID {
 		return true
@@ -306,37 +304,30 @@ func (a *App) sidebarProjectRenameCommandFinished(requestID, projectID, name str
 		state.renameProjectFocus = true
 		return true
 	}
-	state.renameProjectOpen, state.renameProjectError, state.renameProjectFocus = false, "", false
+	state.renameProjectError, state.renameProjectFocus = "", false
+	state.dialogs().renameProject.Set(false)
 	return true
 }
 
 func (a *App) projectRemoveDialog() {
-	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep a.sidebarUI.removeProjectOpen in a *ui.Signal and pass it
-	ui.DialogBase(&a.sidebarUI.removeProjectOpen, func(back, panel ui.Element) {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		back.Background(style.RGBA(0, 0, 0, .35))
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-		panel.Width(400).Padding(24).Radius(12).Label(tr("Remove project"))
+	open := a.sidebarUI.dialogs().removeProject
+	ui.DialogBase(open, func(back, panel ui.Element) {
+		back.Style(style.Background(style.RGBA(0, 0, 0, .35)))
+		panel.Key("project-remove-dialog").Style(style.Width(400), style.MaxWidth(style.Percent(100)), style.Padding(24), style.Radius(12)).Label(tr("Remove project"))
 		a.floatingSurface(panel, 12)
 		ui.Column().Style(style.Gap(16)).Children(func() {
 			ui.Text(tr("Remove project")).Style(style.FontSize(design.TextSize(design.TextXL)), style.FontWeight(600))
 			ui.Text(a.sidebarUI.removeProject.Name).Style(style.Width(style.Fill))
-			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(tr("This only removes the project from the list. Files and chats are kept.")).Style(style.Width(style.Fill), style.TextColor(a.palette.Muted))
 			ui.Row().Style(style.Gap(8), style.Justify(style.End)).Children(func() {
-				// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-				textButton(tr("Cancel")).OnClick(func() { a.sidebarUI.removeProjectOpen = false })
-				// TODO(mygo 1.0): dangerButton no longer takes a context: give the key to the element it makes with .Key
+				textButton(tr("Cancel")).OnClick(func() { open.Set(false) })
 				dangerButton(tr("Remove")).OnClick(func() {
-					a.sidebarUI.removeProjectOpen = false
+					open.Set(false)
 					a.dispatch(contracts.Command{Kind: "project.delete", ID: a.sidebarUI.removeProject.ID})
 				})
 			})
 		})
-	}).Key("project-remove-dialog")
-
+	})
 }
 
 // reorderSidebarRows handles a native list drop. Pinned rows keep the pin

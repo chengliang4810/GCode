@@ -1267,7 +1267,7 @@ func (a *App) archivedSettings() {
 				// TODO(mygo 1.0): dangerButton no longer takes a context: give the key to the element it makes with .Key
 				dangerButton(tr("Delete")).OnClick(func() {
 					a.sidebarUI.deleteID = s.ID
-					a.sidebarUI.deleteOpen = true
+					a.sidebarUI.dialogs().deleteSession.Set(true)
 				})
 			})
 		})
