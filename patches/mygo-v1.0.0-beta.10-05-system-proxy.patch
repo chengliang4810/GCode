@@ -1,0 +1,83 @@
+diff --git a/netproxy/netproxy.go b/netproxy/netproxy.go
+index 34254bbe763ad0a1da27569e7438eea10771cad6..ab11cb0ea392736525b3a3c2ce90404fb7819ffa 100644
+--- a/netproxy/netproxy.go
++++ b/netproxy/netproxy.go
+@@ -11,15 +11,9 @@
+ //
+ //  1. Loopback hosts (localhost, *.localhost, 127.0.0.0/8, ::1) are
+ //     reached directly.
+-//  2. When any of HTTP_PROXY, HTTPS_PROXY, ALL_PROXY or NO_PROXY (or its
+-//     lowercase name) is set, the environment decides, as
+-//     http.ProxyFromEnvironment does: an explicit setting wins over the
+-//     system's.
+-//  3. Otherwise the system's settings for the URL do: WinHTTP's reading
+-//     of the user's settings on Windows, with automatic detection and PAC
+-//     files; CFNetwork's on macOS, with PAC files; GIO's default proxy
+-//     resolver on Linux, which reads GNOME's settings, or KDE's and PAC
+-//     files through libproxy. Where none answers, requests go direct.
++//  2. Use the system's proxy for the URL when available.
++//  3. Otherwise use HTTP_PROXY, HTTPS_PROXY and NO_PROXY as
++//     http.ProxyFromEnvironment does. Without a proxy, requests go direct.
+ //
+ // The system's answer for a scheme and host is kept for 5 seconds, so a
+ // change of the settings applies to the requests that follow without
+@@ -67,12 +61,15 @@ func Proxy(req *http.Request) (*url.URL, error) {
+ 	if isLoopback(req.URL.Hostname()) {
+ 		return nil, nil
+ 	}
++	if proxy := cached(req.URL.Scheme, req.URL.Host); proxy != nil {
++		return proxy, nil
++	}
+ 	for _, name := range envNames {
+ 		if os.Getenv(name) != "" {
+ 			return envProxy(req)
+ 		}
+ 	}
+-	return cached(req.URL.Scheme, req.URL.Host), nil
++	return nil, nil
+ }
+ 
+ var transport lazy[*http.Transport]
+diff --git a/netproxy/netproxy_test.go b/netproxy/netproxy_test.go
+index 11e7c633bf6035a73a9fef7299c3a6b346253d77..c7122e04d0bc528aab6ad9be4562bab7b62dc41b 100644
+--- a/netproxy/netproxy_test.go
++++ b/netproxy/netproxy_test.go
+@@ -120,6 +120,9 @@ func fakeSystem(t *testing.T, proxy string) (asked *int, clock *time.Time) {
+ 		if target.Path != "/" || target.RawQuery != "" {
+ 			t.Errorf("system asked about %s, want scheme and host only", target)
+ 		}
++		if proxy == "" {
++			return nil
++		}
+ 		p, _ := url.Parse(proxy)
+ 		return p
+ 	}
+@@ -164,7 +167,7 @@ func TestProxyLoopbackIsDirect(t *testing.T) {
+ 	}
+ }
+ 
+-func TestProxyEnvironmentWins(t *testing.T) {
++func TestProxyPrefersSystemAndFallsBackToEnvironment(t *testing.T) {
+ 	saved := envProxy
+ 	t.Cleanup(func() { envProxy = saved })
+ 	env, _ := url.Parse("http://env:8080")
+@@ -174,12 +177,16 @@ func TestProxyEnvironmentWins(t *testing.T) {
+ 			clearEnv(t)
+ 			asked, _ := fakeSystem(t, "http://system:3128")
+ 			t.Setenv(name, "x")
+-			if got := proxyFor(t, "https://example.com/"); got != "http://env:8080" {
+-				t.Errorf("Proxy = %q, want the environment's", got)
++			if got := proxyFor(t, "https://example.com/"); got != "http://system:3128" {
++				t.Errorf("Proxy = %q, want the system's", got)
+ 			}
+-			if *asked != 0 {
++			if *asked != 1 {
+ 				t.Errorf("system asked %d times", *asked)
+ 			}
++			fakeSystem(t, "")
++			if got := proxyFor(t, "https://example.com/"); got != "http://env:8080" {
++				t.Errorf("Proxy = %q, want the environment's", got)
++			}
+ 		})
+ 	}
+ }

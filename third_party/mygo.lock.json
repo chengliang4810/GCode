@@ -1,32 +1,32 @@
 {
   "schemaVersion": 1,
   "module": "github.com/egoist/mygo",
-  "upstreamVersion": "v0.11.1",
-  "upstreamSum": "h1:rbPpwg532rFy+ZMYJq8OsY/2W1b9UdVi/zhCBJSyArU=",
-  "revision": "rcode-native-ui.43",
+  "upstreamVersion": "v1.0.0-beta.10",
+  "upstreamSum": "h1:8pRU9L5Q4Vw6vrURZjohd0jFBXI3JQVIhg5Bhx6b0sA=",
+  "revision": "rcode-native-ui.44",
   "sourceDir": "third_party/mygo",
-  "treeSha256": "4077ca59e05623cd402981f958b0185530fa749fce5f995ec8c82830907e2926",
-  "fileCount": 3329,
+  "treeSha256": "b15b8d11c0f5990a37407d6b9698649640b07585b39548f97d1f9520d38ed637",
+  "fileCount": 3918,
   "patches": [
     {
-      "path": "patches/mygo-v0.11.1-01-native-ui.patch",
-      "sha256": "c64d0977e681a9b023d42b951481511d33a7b04195d4c4ec0d914b5fc32c1351"
+      "path": "patches/mygo-v1.0.0-beta.10-01-markdown-code-tabs.patch",
+      "sha256": "6817a5b5dc996226496cd36f7670651b5e0ac25c093f9b1a1bfd4852c01bc756"
     },
     {
-      "path": "patches/mygo-v0.11.1-02-platform.patch",
-      "sha256": "05c8229882301af3b65f655ad51b0481f1a2a717cb431b0e257115f5086ef974"
+      "path": "patches/mygo-v1.0.0-beta.10-02-platform.patch",
+      "sha256": "ae8fd679c65610378348463bb7ae15ccc38ae04ac6c3f6c04579d26863c9737a"
     },
     {
-      "path": "patches/mygo-v0.11.1-03-build-and-packaging.patch",
-      "sha256": "358109b4e5c2526ca36215951d9d71a3b4ac306774d2e3b5436df8de962f99a6"
+      "path": "patches/mygo-v1.0.0-beta.10-03-build-and-packaging.patch",
+      "sha256": "694cded72ec4f7db11116b3d800572aa092c695acf8a5ffde6dda6515b96dd0f"
     },
     {
-      "path": "patches/mygo-v0.11.1-04-update-check.patch",
-      "sha256": "7d3a63f1c22617f8a162fb0ae7502e48a287b1a39ae5dbe5870da77ab1a2689f"
+      "path": "patches/mygo-v1.0.0-beta.10-04-update-check.patch",
+      "sha256": "f703a5a9caa5757271b4a6434d02393299543a85f4f0c4bbbb84008c72f7585f"
     },
     {
-      "path": "patches/mygo-v0.11.1-05-system-proxy.patch",
-      "sha256": "1a5d5106d3497d08e6ef6f01f21ec6dcd7af823cba5ee1bf272f53e2fc1a4578"
+      "path": "patches/mygo-v1.0.0-beta.10-05-system-proxy.patch",
+      "sha256": "9cfa77a5f210b1575d684a2f3c9add49ccab120b7869a42d2ad31a0c330e33c5"
     }
   ]
 }

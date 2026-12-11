@@ -24,21 +24,21 @@ const (
 	UpstreamVersion = appinfo.FrameworkVersion
 	Revision        = appinfo.FrameworkRevision
 	Replacement     = "./third_party/mygo"
-	UpstreamSum     = "h1:rbPpwg532rFy+ZMYJq8OsY/2W1b9UdVi/zhCBJSyArU="
+	UpstreamSum     = "h1:8pRU9L5Q4Vw6vrURZjohd0jFBXI3JQVIhg5Bhx6b0sA="
 
 	stampPackage = "gcode/internal/appinfo"
 
-	ExpectedTreeSHA256 = "4077ca59e05623cd402981f958b0185530fa749fce5f995ec8c82830907e2926"
+	ExpectedTreeSHA256 = "b15b8d11c0f5990a37407d6b9698649640b07585b39548f97d1f9520d38ed637"
 )
 
 // patchChain lists the reviewed local patches in application order over
 // the pinned upstream module.
 var patchChain = []Patch{
-	{Path: "patches/mygo-v0.11.1-01-native-ui.patch", SHA256: "c64d0977e681a9b023d42b951481511d33a7b04195d4c4ec0d914b5fc32c1351"},
-	{Path: "patches/mygo-v0.11.1-02-platform.patch", SHA256: "05c8229882301af3b65f655ad51b0481f1a2a717cb431b0e257115f5086ef974"},
-	{Path: "patches/mygo-v0.11.1-03-build-and-packaging.patch", SHA256: "358109b4e5c2526ca36215951d9d71a3b4ac306774d2e3b5436df8de962f99a6"},
-	{Path: "patches/mygo-v0.11.1-04-update-check.patch", SHA256: "7d3a63f1c22617f8a162fb0ae7502e48a287b1a39ae5dbe5870da77ab1a2689f"},
-	{Path: "patches/mygo-v0.11.1-05-system-proxy.patch", SHA256: "1a5d5106d3497d08e6ef6f01f21ec6dcd7af823cba5ee1bf272f53e2fc1a4578"},
+	{Path: "patches/mygo-v1.0.0-beta.10-01-markdown-code-tabs.patch", SHA256: "6817a5b5dc996226496cd36f7670651b5e0ac25c093f9b1a1bfd4852c01bc756"},
+	{Path: "patches/mygo-v1.0.0-beta.10-02-platform.patch", SHA256: "ae8fd679c65610378348463bb7ae15ccc38ae04ac6c3f6c04579d26863c9737a"},
+	{Path: "patches/mygo-v1.0.0-beta.10-03-build-and-packaging.patch", SHA256: "694cded72ec4f7db11116b3d800572aa092c695acf8a5ffde6dda6515b96dd0f"},
+	{Path: "patches/mygo-v1.0.0-beta.10-04-update-check.patch", SHA256: "f703a5a9caa5757271b4a6434d02393299543a85f4f0c4bbbb84008c72f7585f"},
+	{Path: "patches/mygo-v1.0.0-beta.10-05-system-proxy.patch", SHA256: "9cfa77a5f210b1575d684a2f3c9add49ccab120b7869a42d2ad31a0c330e33c5"},
 }
 
 type Patch struct {
