@@ -2,12 +2,12 @@
 
 升级分支固定使用 [MyGo v1.0.0-beta.11](https://github.com/egoist/mygo/releases/tag/v1.0.0-beta.11)，
 上游提交 `391364077e27fa38b3fc1030569aca603e18cd5c`。Go 校验上游模块，
-`go.mod` 使用 `./third_party/mygo` 的本地源码，补丁身份为 `rcode-native-ui.46`。
+`go.mod` 使用 `./third_party/mygo` 的本地源码，补丁身份为 `rcode-native-ui.47`。
 桌面与移动端仍在迁移。此分支需通过构建及交互回归后才能发布。
 
 | 顺序 | 补丁 | 本地行为 |
 | --- | --- | --- |
-| 1 | [平台](../patches/mygo-v1.0.0-beta.11-01-platform.patch) | Windows UIA 约定测试、指针移动按钮状态、WebView2 隔离数据目录及 Android 表面补帧。 |
+| 1 | [平台](../patches/mygo-v1.0.0-beta.11-01-platform.patch) | Windows UIA 约定测试、WebView2 隔离数据目录及 Android 表面补帧。 |
 | 2 | [构建与打包](../patches/mygo-v1.0.0-beta.11-02-build-and-packaging.patch) | 安装包命名与发布配置、Android 导航栏对比度主题。 |
 | 3 | [版本检查](../patches/mygo-v1.0.0-beta.11-03-update-check.patch) | 供手机原生界面复用版本比较和译文。对应上游 [#3401](https://github.com/egoist/mygo/pull/3401)。 |
 | 4 | [行内链接输入](../patches/mygo-v1.0.0-beta.11-04-inline-link-input.patch) | 保留点击打开、跨链接拖选以及链接自己的键盘处理。鼠标拖选修复已提交上游 [#3460](https://github.com/egoist/mygo/pull/3460)。 |
@@ -24,6 +24,8 @@ Windows Android 构建使用上游自带的 Gradle 包装器。
 Android ABI 筛选直接使用上游 `android.abis`（[#2250](https://github.com/egoist/mygo/pull/2250)）。
 Windows UIA 服务端提供者的标志已由上游修复（[#1007](https://github.com/egoist/mygo/pull/1007)）。
 平台补丁保留 GCode 的 COM 回归测试。
+已删除 Windows 鼠标移动事件的本地按钮编码。MyGo 1.0 的输入观察器只接收
+按下和释放，鼠标移动使用框架自身记录的按键，GCode 已没有该编码的调用方。
 Android 旋转黑屏与上游 [#2221](https://github.com/egoist/mygo/pull/2221)
 是同一类缓冲区丢帧问题。新版已有更换 EGL 表面并等待首帧的实现。
 需用去掉本地补帧的构建，在原先能复现问题的设备上验证往返旋转后再删除该补丁段。

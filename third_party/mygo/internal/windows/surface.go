@@ -948,10 +948,6 @@ func (s *surface) eatActivationRelease(down uint16) {
 	s.ateUp = releaseMessage(down)
 }
 
-// pointerMoveButtonTag preserves this actual WM_MOUSEMOVE's raw held-button
-// mask. The opt-in UI observer decodes priority; modifiers are not button facts.
-func pointerMoveButtonTag(wp uintptr) int { return -128 - int(wp&0x73) }
-
 func (s *surface) message(hwnd uintptr, m uint32, wp, lp uintptr) (uintptr, bool) {
 	switch m {
 	case wmLButtonDown, wmLButtonDblClk, wmRButtonDown, wmRButtonDblClk, wmMButtonDown, wmMButtonDblClk, wmXButtonDown, wmXButtonDblClk, wmKillFocus:
@@ -1076,7 +1072,7 @@ func (s *surface) message(hwnd uintptr, m uint32, wp, lp uintptr) (uintptr, bool
 			procTrackMouseEvent.Call(uintptr(unsafe.Pointer(&tme)))
 			s.tracking = true
 		}
-		s.pointer(platform.PointerMove, lp, pointerMoveButtonTag(wp))
+		s.pointer(platform.PointerMove, lp, 0)
 		return 0, true
 	case wmMouseLeave:
 		s.tracking = false
