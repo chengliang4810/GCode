@@ -45,8 +45,13 @@ func (a *App) projectExecutionMetrics(saved contracts.ExecutionMetrics) conversa
 	elapsed, known := saved.Elapsed(now)
 	var clock func() time.Duration
 	if known && !saved.RunningSince.IsZero() {
+		wall := contracts.ExecutionMetrics{
+			WallKnown:    true,
+			WallDuration: saved.WallDuration,
+			RunningSince: saved.RunningSince,
+		}
 		clock = func() time.Duration {
-			elapsed, _ := saved.Elapsed(a.metricsNow())
+			elapsed, _ := wall.Elapsed(a.metricsNow())
 			return elapsed
 		}
 	}
