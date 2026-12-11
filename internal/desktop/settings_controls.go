@@ -288,9 +288,8 @@ func controlComposerFooterCopyBranch(branch string) ui.Element {
 	return button
 }
 
-func controlComposerFooterCheckbox(checked *bool, label string) ui.Element {
-	on := ui.NewSignal(*checked)
-	row := styleComposerFooterControl(ui.CheckboxBase(on), false).Label(label).OnChange(func() { *checked = on.Peek() })
+func controlComposerFooterCheckbox(on *ui.Signal[bool], label string) ui.Element {
+	row := styleComposerFooterControl(ui.CheckboxBase(on), false).Label(label)
 	row.Children(func() {
 		s := design.Controls()
 		// TODO(mygo 1.0): .Size(s.ComposerFooterIconSize) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})

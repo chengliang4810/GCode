@@ -461,14 +461,18 @@ func (a *App) composerFooterGit() {
 	a.footerRefPopover(ref)
 
 	if f.Kind != contracts.CheckoutCloud {
-		newWorktree := f.Kind == contracts.CheckoutNew
-		controlComposerFooterCheckbox(&newWorktree, tr("New worktree")).
-			Style(s.NoShrink(true)).Disabled(a.composerFooterGitBusy()).OnClick(func() {
+		newWorktree := ui.NewSignal(f.Kind == contracts.CheckoutNew)
+		ui.Watch(func() bool { f.refRevision.Get(); return f.Kind == contracts.CheckoutNew }, func(checked, _ bool) {
+			newWorktree.Set(checked)
+		})
+		controlComposerFooterCheckbox(newWorktree, tr("New worktree")).
+			Style(s.NoShrink(true)).Disabled(func() bool { f.refRevision.Get(); return a.composerFooterGitBusy() }).OnChange(func() {
 			kind := contracts.CheckoutCurrent
-			if newWorktree {
+			if newWorktree.Peek() {
 				kind = contracts.CheckoutNew
 			}
 			a.pickComposerFooterCheckout(kind)
+			newWorktree.Set(f.Kind == contracts.CheckoutNew)
 		})
 	}
 }
