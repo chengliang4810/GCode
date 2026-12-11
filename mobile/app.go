@@ -203,6 +203,15 @@ func (a *app) syncRoute() {
 		file.stop()
 		a.hostFile.Set(nil)
 	}
+	if a.actionState.sheet != nil {
+		state := a.chatActions()
+		if panel := state.sheet.Peek(); panel != nil && panel.open.Peek() {
+			if a.screen != screenTranscript || state.sessionID == "" ||
+				panel.kind == chatQueue && len(a.link.conversationQueueRows(state.sessionID)) == 0 {
+				panel.open.Set(false)
+			}
+		}
+	}
 	a.route.Set(mobileRoute{
 		screen: a.screen, host: a.deviceAddress, project: a.projectID, session: a.openSession,
 		drafting: a.drafting, finding: a.conversationFindOpen(), fontPercent: a.fontPercent(),

@@ -97,7 +97,7 @@ func (l *link) conversationQueueRows(sessionID string) []contracts.QueuedMessage
 }
 
 func (a *app) conversationActionSheetOpen() bool {
-	panel := a.chatActions().sheet.Peek()
+	panel := a.chatActions().sheet.Get()
 	return a.screen == screenTranscript && panel != nil && panel.open.Get()
 }
 
@@ -128,7 +128,6 @@ func (a *app) showConversationActionSheet(k tokens, state *chatActionState, pane
 		return
 	}
 	if a.screen != screenTranscript || state.sessionID == "" {
-		panel.open.Set(false)
 		return
 	}
 	if panel.kind == chatEditMessage {
@@ -138,10 +137,6 @@ func (a *app) showConversationActionSheet(k tokens, state *chatActionState, pane
 	var queue []contracts.QueuedMessage
 	if panel.kind != chatAgents {
 		queue = a.link.conversationQueueRows(state.sessionID)
-		if panel.kind == chatQueue && len(queue) == 0 {
-			panel.open.Set(false)
-			return
-		}
 	}
 	titles := [...]string{a.t("%d queued", len(queue)), a.t("Message"), a.t("Edit queued message"), a.t("Agents")}
 	title := titles[panel.kind]
