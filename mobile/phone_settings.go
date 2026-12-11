@@ -438,7 +438,7 @@ func (a *app) phoneSheet(k tokens) {
 			section := state.section
 			title := a.panelTitle()
 			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(func() s.Edges { return s.Pad(0, 0, min(c.SafeArea().Get().Bottom, c.Size().Get().Height*0.25), 0) })).Children(func() {
-				phoneBar(k, barOptions{Title: title, Leading: a.modelManagementBack(k), Trailing: func() {
+				phoneBar(k, barOptions{Title: title, Leading: a.modelManagementBack(k, section), Trailing: func() {
 					barEntry(k, barEntryOptions{Label: a.t("Done"), OnClick: func() {
 						if a.phone.panel.Get() == panelPair {
 							a.closePairingPanel()
@@ -450,7 +450,7 @@ func (a *app) phoneSheet(k tokens) {
 				}})
 				ui.ScrollView().Key(section).Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
 					ui.Column().Style(s.Width(s.Fill), s.Padding(k.CardMargin), s.Gap(k.Gap)).Children(func() {
-						a.phoneSheetContent(k)
+						a.phoneSheetContent(k, section)
 					})
 				})
 			})
@@ -471,12 +471,12 @@ func (a *app) phoneSheet(k tokens) {
 	})
 }
 
-func (a *app) phoneSheetContent(k tokens) {
-	switch a.phone.panel.Get() {
+func (a *app) phoneSheetContent(k tokens, section phonePanel) {
+	switch section {
 	case panelPick, panelManage:
-		a.deviceRows(k, a.phone.panel.Get() == panelManage)
+		a.deviceRows(k, section == panelManage)
 	case panelDevice, panelRename, panelRemove:
-		a.deviceActions(k)
+		a.deviceActions(k, section)
 	case panelPair:
 		a.connectionCard(k)
 	case panelLanguage:
@@ -575,10 +575,10 @@ func (a *app) deviceRows(k tokens, manage bool) {
 	})
 }
 
-func (a *app) deviceActions(k tokens) {
+func (a *app) deviceActions(k tokens, section phonePanel) {
 	id := a.phone.deviceID
 	card(k, func() {
-		switch a.phone.panel.Get() {
+		switch section {
 		case panelDevice:
 			cardRow(k, cardRowOptions{Glyph: icon("laptop"), Label: a.t("Connect"), Disabled: a.busy, OnClick: func() {
 				a.phone.panelOpen.Set(false)

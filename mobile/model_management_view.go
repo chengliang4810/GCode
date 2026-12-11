@@ -22,9 +22,9 @@ func (a *app) modelManagementTitle() string {
 	return a.t("Model management")
 }
 
-func (a *app) modelManagementBack(k tokens) func() {
+func (a *app) modelManagementBack(k tokens, section phonePanel) func() {
 	m := a.phone.models
-	if a.phone.panel.Get() != panelModels || m == nil || m.providerID == "" {
+	if section != panelModels || m == nil || m.providerID == "" {
 		return nil
 	}
 	return func() {
