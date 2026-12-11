@@ -93,6 +93,8 @@ func (a *App) bindPaneDivider(split ui.Element, position *ui.Signal[float32], re
 	var pressed, moved bool
 	var start float32
 	end := func() {
+		resize.held = resizeEdgeNone
+		resize.dragging = false
 		if moved {
 			a.endPaneDragFrame(false)
 			a.restorePaneSplit = nil

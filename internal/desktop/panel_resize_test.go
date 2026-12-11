@@ -32,11 +32,13 @@ func TestSplitResizeKeepsTheWidthInsideItsLimits(t *testing.T) {
 	var resize splitResize
 	request := float32(500)
 	var width, painted float32
+	var ctx *ui.Context
+	sample := func() { width = resize.observe(request, design.SidebarMin, design.SidebarMax, false) }
+	paint := func() { painted = resize.paint(width, false) }
 	tt := ui.NewTester(func() {
-		width = resize.observe(request, design.SidebarMin, design.SidebarMax, false)
-		// The split lays the pane out at the painted size, as the app does.
-		painted = resize.paint(width, false)
+		ctx = ui.Current()
 	}, 400, 300)
+	ctx.Post(sample)
 	tt.Frame()
 	if width != design.SidebarMax {
 		t.Fatalf("a push past the maximum keeps the width at its limit, got %g", width)
@@ -46,6 +48,7 @@ func TestSplitResizeKeepsTheWidthInsideItsLimits(t *testing.T) {
 	}
 	started := resize.started
 	request = 520
+	ctx.Post(sample)
 	tt.Frame()
 	if !resize.started.Equal(started) {
 		t.Fatal("a held edge restarted the bounce")
@@ -53,6 +56,7 @@ func TestSplitResizeKeepsTheWidthInsideItsLimits(t *testing.T) {
 	// Back inside: the seam takes the pointer's width at once, and the pulse
 	// already running plays out rather than snapping by its remaining travel.
 	request = 300
+	ctx.Post(sample)
 	tt.Frame()
 	if resize.held != resizeEdgeNone {
 		t.Fatalf("the held edge should clear, got %v", resize.held)
@@ -62,12 +66,14 @@ func TestSplitResizeKeepsTheWidthInsideItsLimits(t *testing.T) {
 	}
 	// The pulse started at zero travel; it still owes its travel a moment on.
 	tt.Advance(resizeBounceDuration / 3)
+	ctx.Post(paint)
 	tt.Frame()
 	if painted <= 300 || resize.started.IsZero() {
 		t.Fatalf("the running pulse should still show, painted %g", painted)
 	}
 	tt.Advance(resizeBounceDuration)
 	request = 310
+	ctx.Post(func() { sample(); paint() })
 	tt.Frame()
 	if painted != 310 {
 		t.Fatalf("the pulse should have finished, painted %g", painted)
@@ -253,9 +259,12 @@ func TestSidebarDragBouncesPastItsMaximum(t *testing.T) {
 func TestSplitResizeBouncesAgainAfterReset(t *testing.T) {
 	var resize splitResize
 	request := float32(500)
+	var ctx *ui.Context
 	tt := ui.NewTester(func() {
-		resize.observe(request, design.SidebarMin, design.SidebarMax, false)
+		ctx = ui.Current()
 	}, 400, 300)
+	sample := func() { resize.observe(request, design.SidebarMin, design.SidebarMax, false) }
+	ctx.Post(sample)
 	tt.Frame()
 	first := resize.started
 	if first.IsZero() {
@@ -264,6 +273,7 @@ func TestSplitResizeBouncesAgainAfterReset(t *testing.T) {
 	tt.Advance(resizeBounceDuration)
 	tt.Frame()
 	resize.reset()
+	ctx.Post(sample)
 	tt.Frame()
 	if resize.started.IsZero() {
 		t.Fatal("a shown pane kept the edge latched from before it was hidden")

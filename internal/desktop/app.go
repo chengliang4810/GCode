@@ -1460,13 +1460,18 @@ func (a *App) panelLayoutView(viewport float32, reduced bool) {
 				position := ui.NewSignal(a.sidebarContentWidth)
 				split := ui.Split(position, pane, a.mainView)
 				split.Key("desktop-sidebar-split").Style(style.Width(style.Fill), style.Height(style.Fill))
+				ui.Watch(position.Get, func(contentWidth, _ float32) {
+					a.sidebarContentWidth = contentWidth
+					a.visibleSidebarWidth = contentWidth + 1
+					a.panelPainted[0] = a.visibleSidebarWidth
+					a.frameColumns = paintPanels(viewport, a.panelPainted, a.fit)
+				})
 				a.bindPaneDivider(split.Element, position, &a.sidebarResize, reduced, func() {
-					a.sidebarContentWidth = position.Peek()
 					// The split applied this frame's pointer move before it
 					// built the panes. The size carries the bounce painted
 					// this frame: take it back out so the width the app
 					// keeps, and saves, is the one the pointer asked for.
-					requested := a.sidebarContentWidth + 1 - a.sidebarResize.painted
+					requested := position.Peek() + 1 - a.sidebarResize.painted
 					a.sidebarWidth = a.sidebarResize.observe(requested, design.SidebarMin, design.SidebarMax, reduced)
 					a.state.Settings.SidebarWidth = float64(a.sidebarWidth)
 					position.Set(a.sidebarWidth - 1)
