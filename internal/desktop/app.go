@@ -298,7 +298,8 @@ func NewWithOptions(service contracts.Service, options Options) (*App, error) {
 		snapshot.Settings.General.ActiveTurnSendBehavior = "steer"
 	}
 	a := &App{service: service, ctx: ctx, cancel: cancel, state: snapshot, jobs: make(chan appJob, 128), panelOpened: [3]uint64{1, 2, 3}, closeDone: make(chan struct{}),
-		sidebar: true, route: "chat", section: "General", checkout: "Current checkout",
+		sessionInfoChanged: ui.NewSignal(uint64(0)),
+		sidebar:            true, route: "chat", section: "General", checkout: "Current checkout",
 		drafts: make(map[string]string), expanded: make(map[string]bool), history: []string{"chat"}}
 	if snapshot.Runtime == nil {
 		a.reasoning = "High"

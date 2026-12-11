@@ -59,9 +59,6 @@ func (a *App) refreshSessionInfo() {
 }
 
 func (a *App) sessionInfoVisible() bool {
-	if a.sessionInfoChanged == nil {
-		a.sessionInfoChanged = ui.NewSignal(uint64(0))
-	}
 	a.sessionInfoChanged.Get()
 	if a.routeSignal().Get() != "chat" || a.workspaceExpansion().Get() {
 		return false
