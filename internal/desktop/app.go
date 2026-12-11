@@ -172,6 +172,7 @@ type App struct {
 	route, section, sessionID, projectID, deviceID          string
 	settingsSection                                         *ui.Signal[string]
 	routeView                                               *ui.Signal[string]
+	selectedSession                                         *ui.Signal[string]
 	history                                                 []string
 	historyIndex                                            int
 	sidebar, files, right, terminal                         bool
@@ -1225,6 +1226,9 @@ func (a *App) setSelectedSession(id string, preserveWorkspace bool) {
 	}
 	a.restoreSessionView(id)
 	a.refreshSessionSubscription()
+	if a.selectedSession != nil {
+		a.selectedSession.Set(id)
+	}
 }
 
 func (a *App) syncChatWorkspace() {
@@ -1477,7 +1481,7 @@ func (a *App) mainRouteView(route string) {
 		ui.Column().Label(tr("Conversation pane")).Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(band, 0, 0, 0)).Children(func() {
 			if !a.terminal {
 				a.terminalResize.reset()
-				a.chatView()
+				a.selectedChatView()
 				return
 			}
 			terminalHeight := max(design.TerminalMin, min(a.terminalHeight, height*design.TerminalMaxFraction))
@@ -1489,7 +1493,7 @@ func (a *App) mainRouteView(route string) {
 			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			position := ui.NewSignal(topHeight)
 			// TODO(mygo 1.0): ui.SplitVertical takes a signal in 1.0, not a pointer: keep topHeight in a *ui.Signal and pass it
-			split := ui.SplitVertical(position, func() { a.chatView() }, func() {
+			split := ui.SplitVertical(position, a.selectedChatView, func() {
 				ui.Column().Label(tr("Bottom terminal")).Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { a.bottom.View() })
 			}).Key("conversation-terminal-split").Style(style.Grow(1), style.Width(style.Fill))
 			a.bindPaneDivider(split, position, &a.terminalResize, reduced, func() {

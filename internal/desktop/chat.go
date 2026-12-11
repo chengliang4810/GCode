@@ -20,6 +20,13 @@ const (
 	transcriptListTopPadding = float32(28)
 )
 
+func (a *App) selectedChatView() {
+	if a.selectedSession == nil {
+		a.selectedSession = ui.NewSignal(a.sessionID)
+	}
+	ui.DynamicOn(a.selectedSession.Get, func(string) { a.chatView() })
+}
+
 func (a *App) chatView() {
 	c := ui.Current()
 	composerFocused := a.composer.focused
