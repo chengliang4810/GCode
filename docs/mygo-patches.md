@@ -7,8 +7,8 @@
 
 | 顺序 | 补丁 | 本地行为 |
 | --- | --- | --- |
-| 1 | [平台](../patches/mygo-v1.0.0-beta.11-01-platform.patch) | Windows UIA、WebView2 隔离数据目录、Android 表面补帧和导航栏主题。 |
-| 2 | [构建与打包](../patches/mygo-v1.0.0-beta.11-02-build-and-packaging.patch) | 安装包命名与发布配置、Android ABI 筛选。 |
+| 1 | [平台](../patches/mygo-v1.0.0-beta.11-01-platform.patch) | Windows UIA 约定测试、指针移动按钮状态、WebView2 隔离数据目录及 Android 表面补帧。 |
+| 2 | [构建与打包](../patches/mygo-v1.0.0-beta.11-02-build-and-packaging.patch) | 安装包命名与发布配置、Android 导航栏对比度主题。 |
 | 3 | [版本检查](../patches/mygo-v1.0.0-beta.11-03-update-check.patch) | 供手机原生界面复用版本比较和译文。对应上游 [#3401](https://github.com/egoist/mygo/pull/3401)。 |
 | 4 | [行内链接输入](../patches/mygo-v1.0.0-beta.11-04-inline-link-input.patch) | 保留点击打开、跨链接拖选以及链接自己的键盘处理。 |
 
@@ -21,6 +21,9 @@ Windows 无阴影的固定小窗口使用上游的尺寸处理（[#2573](https:/
 Markdown 默认行内代码大小由上游决定（[#2231](https://github.com/egoist/mygo/pull/2231)）。
 GCode 对话正文仍显式使用与周围文字相同的字号。
 Windows Android 构建使用上游自带的 Gradle 包装器。
+Android ABI 筛选直接使用上游 `android.abis`（[#2250](https://github.com/egoist/mygo/pull/2250)）。
+Windows UIA 服务端提供者的标志已由上游修复（[#1007](https://github.com/egoist/mygo/pull/1007)）。
+平台补丁保留 GCode 的 COM 回归测试。
 
 旧的原生 UI 补丁保存在 `a484a45a`。标签页提示的 Windows 专用字形定位
 已按确认移除。截断提示、点状下划线、链接字重和列表文本选择可采用
