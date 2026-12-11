@@ -22,7 +22,7 @@ func promptTester(t *testing.T, a *App, width float32, sends, stops *int) *ui.Te
 			a.nativeComposerSurface(composerSurfaceProps{
 				draft: &a.draft, input: &a.composer, surface: &a.composerSurface, controls: a.centralControls(),
 				inputLabel: "Draft", attachLabel: "Attach", sendLabel: "Send", stopLabel: "Stop",
-				hero: true, widthHint: width, action: func(bool) (composerSendMode, bool) { return composerSend, true }, stopWithEscape: true,
+				hero: func() bool { return true }, widthHint: width, action: func(bool) (composerSendMode, bool) { return composerSend, true }, stopWithEscape: true,
 				onSend: func(string) bool { *sends++; return false }, onStop: func() { *stops++ }, onChooseAttach: func() {},
 			})
 		})
@@ -349,7 +349,7 @@ func TestComposerPromptPickerAboveAndCoversGoalTodos(t *testing.T) {
 						a.nativeComposerSurface(composerSurfaceProps{
 							draft: draft, input: input, surface: surface, controls: controller,
 							inputLabel: "Overlay draft", attachLabel: "Attach", sendLabel: "Send", stopLabel: "Stop",
-							hero: test.hero, widthHint: test.width,
+							hero: func() bool { return test.hero }, widthHint: test.width,
 							onSend: func(string) bool { return false }, onChooseAttach: func() {},
 						})
 					})

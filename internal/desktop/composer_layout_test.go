@@ -133,7 +133,7 @@ func TestComposerSettledNativeGeometry(t *testing.T) {
 				ui.Column().Style(s.Width(tc.width)).Children(func() {
 					a.nativeComposerSurface(composerSurfaceProps{
 						draft: &a.draft, input: &a.composer, surface: &a.composerSurface,
-						controls: a.centralControls(), hero: tc.hero, widthHint: tc.width,
+						controls: a.centralControls(), hero: func() bool { return tc.hero }, widthHint: tc.width,
 						inputLabel: "Draft", attachLabel: "Attach", sendLabel: "Send", stopLabel: "Stop",
 						onSend: func(string) bool { return false }, onChooseAttach: func() {},
 					})
@@ -248,7 +248,7 @@ func TestComposerPixelHeightCapSurvivesInterfaceFontSizes(t *testing.T) {
 					ui.Column().Style(s.Width(736)).Children(func() {
 						a.nativeComposerSurface(composerSurfaceProps{
 							draft: &a.draft, input: &a.composer, surface: &a.composerSurface,
-							controls: a.centralControls(), hero: hero, widthHint: 736,
+							controls: a.centralControls(), hero: func() bool { return hero }, widthHint: 736,
 							inputLabel: "Draft", attachLabel: "Attach", sendLabel: "Send", stopLabel: "Stop",
 							onSend: func(string) bool { return false }, onChooseAttach: func() {},
 						})
@@ -285,7 +285,7 @@ func TestComposerLineHeightFollowsInterfaceFontSize(t *testing.T) {
 					ui.Column().Style(s.Width(736)).Children(func() {
 						a.nativeComposerSurface(composerSurfaceProps{
 							draft: &a.draft, input: &a.composer, surface: &a.composerSurface,
-							controls: a.centralControls(), hero: hero, widthHint: 736,
+							controls: a.centralControls(), hero: func() bool { return hero }, widthHint: 736,
 							inputLabel: "Draft", attachLabel: "Attach", sendLabel: "Send", stopLabel: "Stop",
 							onSend: func(string) bool { return false }, onChooseAttach: func() {},
 						})
@@ -362,7 +362,7 @@ func TestComposerModesKeepNativeIMEUndoAndFocus(t *testing.T) {
 		ui.Column().Style(s.Width(width)).Children(func() {
 			a.nativeComposerSurface(composerSurfaceProps{
 				draft: &a.draft, input: &a.composer, surface: &a.composerSurface,
-				controls: a.centralControls(), hero: hero, widthHint: width,
+				controls: a.centralControls(), hero: func() bool { return hero }, widthHint: width,
 				inputLabel: "Draft", attachLabel: "Attach", sendLabel: "Send", stopLabel: "Stop",
 				onSend: func(string) bool { sends++; return false }, onChooseAttach: func() {},
 			})

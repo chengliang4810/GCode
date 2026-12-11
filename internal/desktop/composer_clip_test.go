@@ -29,7 +29,7 @@ func TestComposerLongDraftPaintClipped(t *testing.T) {
 						ui.Column().Style(s.Position(s.Absolute), s.Left(30), s.Top(80), s.Width(width)).Children(func() {
 							a.nativeComposerSurface(composerSurfaceProps{
 								draft: &a.draft, input: &a.composer, surface: &a.composerSurface,
-								controls: a.centralControls(), hero: hero, widthHint: width,
+								controls: a.centralControls(), hero: func() bool { return hero }, widthHint: width,
 								inputLabel: "Draft", attachLabel: "Attach", sendLabel: "Send",
 								onSend: func(string) bool { return false }, onChooseAttach: func() {},
 							})

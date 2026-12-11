@@ -48,6 +48,9 @@ func (a *App) stageLocalSend(command contracts.Command) {
 		})
 	}
 	a.localSends = append(a.localSends, &localSend{command: command, message: message, epoch: a.draftEpoch})
+	if revision := a.transcriptStreamUpdates; revision != nil {
+		revision.Update(func(n uint64) uint64 { return n + 1 })
+	}
 }
 
 func (a *App) localSendByRequest(id string) *localSend {

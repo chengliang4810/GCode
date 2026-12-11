@@ -176,7 +176,7 @@ func TestModelMenuTracksButtonAcrossComposerLayouts(t *testing.T) {
 				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Justify(s.End)).Children(func() {
 					a.nativeComposerSurface(composerSurfaceProps{
 						draft: &a.draft, input: &a.composer, surface: &a.composerSurface,
-						controls: a.centralControls(), hero: hero, widthHint: 736,
+						controls: a.centralControls(), hero: func() bool { return hero }, widthHint: 736,
 						inputLabel: "Draft", attachLabel: "Attach", sendLabel: "Send", stopLabel: "Stop",
 						onSend: func(string) bool { return false }, onChooseAttach: func() {},
 					})

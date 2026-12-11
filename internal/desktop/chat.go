@@ -54,7 +54,11 @@ func (a *App) chatView() {
 	// The blank canvas is the route with no selected session. A send starts
 	// the handoff immediately (launchingNewSession) instead of waiting for
 	// the host to mint the session, so the composer answers the key at once.
-	docked := a.sessionID != "" || a.launchingNewSession || a.hasLocalSend(a.sessionID)
+	dockTarget := func() bool {
+		a.transcriptUpdates().Get()
+		return a.sessionID != "" || a.launchingNewSession || a.hasLocalSend(a.sessionID)
+	}
+	docked := dockTarget()
 	reduced := a.reduceMotion()
 	if !docked && a.composerDock.docked {
 		// Navigation reveals a new empty editor, rather than moving the old
@@ -62,7 +66,7 @@ func (a *App) chatView() {
 		a.composerDock.snap(false, c.Now())
 		a.composerHandoff = composerHandoff{}
 	}
-	tick := func(now time.Time) composerDockFrame {
+	tick := func(now time.Time, docked bool) composerDockFrame {
 		frame := a.composerDock.tick(now, docked, reduced)
 		if reduced {
 			// Without motion the pill switches modes in one frame: the handoff
@@ -86,14 +90,24 @@ func (a *App) chatView() {
 		a.composerFrame = frame
 		return frame
 	}
-	frame := ui.NewSignal(tick(c.Now()))
-	if frame.Peek().Active {
-		ui.OnFrame(func(next ui.Frame) bool {
-			current := tick(next.Now)
-			frame.Set(current)
-			return current.Active
-		})
+	frame := ui.NewSignal(tick(c.Now(), docked))
+	loop := ui.OnFrame(func(next ui.Frame) bool {
+		current := tick(next.Now, dockTarget())
+		frame.Set(current)
+		return current.Active
+	})
+	if !frame.Peek().Active {
+		loop.Stop()
 	}
+	ui.Watch(dockTarget, func(target, _ bool) {
+		current := tick(c.Now(), target)
+		frame.Set(current)
+		if current.Active {
+			loop.Start()
+		} else {
+			loop.Stop()
+		}
+	})
 
 	// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
 	root := ui.Column().Style(s.Grow(1), s.Height(s.Fill), s.Align(s.Stretch), s.Overflow(s.Clip))
@@ -111,13 +125,13 @@ func (a *App) chatView() {
 		})
 		showRail := ui.NewSignal(false).OwnedWrite()
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if docked {
-			transcript := ui.Column().Key("chat-transcript").Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))
-			if len(messages) == 0 {
-				// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-				transcript.Style(ui.LiveOpacity(func() float32 { return frame.Get().Transcript }))
-			}
-			transcript.Children(func() {
+		transcript := ui.Column().Key("chat-transcript").Style(s.Grow(1), s.Basis(0), s.Width(s.Fill), s.MinHeight(0))
+		transcript.Children(func() {
+			ui.Show(dockTarget, func() {
+				if len(messages) == 0 {
+					// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
+					transcript.Style(ui.LiveOpacity(func() float32 { return frame.Get().Transcript }))
+				}
 				defer a.sessionStorageNotice(a.currentSession())
 				sessionID := a.sessionID
 				a.renderSessionDetails(sessionID, func(opacity func() float32) {
@@ -162,12 +176,15 @@ func (a *App) chatView() {
 					})
 				})
 			})
-		} else {
-			ui.Spacer().Style(s.Grow(1))
-		}
+		})
 		ui.Show(showRail.Get, func() { a.messageRail(a.transcriptCache.rail, scroll, root.Size()) })
-		a.composerView(!docked, frame.Get)
-		ui.Spacer().Style(s.Grow(func() float32 { return 1 - frame.Get().Amount }), s.MinHeight(0))
+		a.composerView(func() bool { return !dockTarget() }, frame.Get)
+		ui.Spacer().Style(s.Grow(func() float32 {
+			// The disappearing header also moves the input during the first few frames.
+			// Ease the remaining space so the two movements do not add up to a jump.
+			progress := frame.Get().Amount
+			return 1 - progress*progress
+		}), s.MinHeight(0))
 		ui.Box().Style(s.Height(composerBottomInset))
 	})
 }
@@ -279,7 +296,7 @@ func (a *App) userMessageBubble(m contracts.Message) func() bool {
 	return hovered.Get
 }
 
-func (a *App) composerView(hero bool, frame func() composerDockFrame) {
+func (a *App) composerView(hero func() bool, frame func() composerDockFrame) {
 	width := float32(a.state.Settings.Appearance.TranscriptWidth)
 	if width <= 0 {
 		width = 736

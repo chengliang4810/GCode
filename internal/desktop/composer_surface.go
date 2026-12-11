@@ -53,7 +53,8 @@ type composerSurfaceProps struct {
 	// sendBlockReason is the i18n key for why a send cannot go through this
 	// frame; empty when the composer can send or has nothing to say.
 	sendBlockReason string
-	hero, editing   bool
+	hero            func() bool
+	editing         bool
 	// handoff carries the blank-canvas route the composer is leaving while
 	// its dock clock runs; zero Amount means the pill is at rest.
 	handoff                func() composerHandoff
@@ -77,9 +78,12 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 	if !p.editing {
 		a.predictionBubbles(p)
 	}
-	radius := float32(22)
-	if p.hero {
-		radius = 26
+	hero := func() bool { return p.hero != nil && p.hero() }
+	radius := func() float32 {
+		if hero() {
+			return 26
+		}
+		return 22
 	}
 	composer := ui.Column().Key("native-composer").Style(s.Width(s.Fill), s.NoShrink(true), s.Radius(radius))
 	preedit := ui.NewSignal(prompt.preedit)
@@ -93,11 +97,6 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 	compactHeight := max(composerCompactHeight-2, lineHeight, controlHeight+8)
 	compactPaddingY := max(0, (compactHeight-lineHeight)/2)
 	actionSpace := max(composerActionsHeight, controlHeight+8)
-	inputFloor := float32(60)
-	if p.hero {
-		inputFloor = 76
-	}
-	inputFloor = max(inputFloor, lineHeight+20)
 	handoff := func() composerHandoff {
 		if p.handoff != nil {
 			return p.handoff()
@@ -136,7 +135,13 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 		spans := promptMeasureSpans(prompt, display)
 		textWidth := c.ShapeRichText(spans, shaping, 0).Width
 		expanded, settle := layout.update(c.Now(), textWidth, composerCompactCapacity(width, controlWidth), composerHasNewline(display))
-		expanded = expanded || p.hero
+		heroMode := hero()
+		expanded = expanded || heroMode
+		inputFloor := float32(60)
+		if heroMode {
+			inputFloor = 76
+		}
+		inputFloor = max(inputFloor, lineHeight+20)
 		if cancelSettle != nil {
 			cancelSettle()
 			cancelSettle = nil
@@ -157,7 +162,7 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 		}
 		if from := handoff(); morphing(from) {
 			next.morph = composerMorphGeometryOf(
-				composerRouteStyle{hero: p.hero, expanded: expanded},
+				composerRouteStyle{hero: heroMode, expanded: expanded},
 				composerRouteStyle{hero: from.Hero, expanded: from.Expanded, height: from.Height},
 				from.Amount, next.natural, compactPaddingY, controlWidth,
 			)
@@ -170,11 +175,11 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 			a.composerPillHeight = max(next.natural, a.composerPillBox.H)
 		}
 	})
-	composer = a.frostedComposer(composer, radius)
+	composer = a.frostedComposer(composer, radius())
 	composer.Style(s.Dynamic(func() s.Attr {
 		from := handoff()
 		if !morphing(from) {
-			return s.Of(s.Radius(radius), s.Height(s.Auto))
+			return s.Of(s.Radius(radius()), s.Height(s.Auto))
 		}
 		geometry := metrics.Get().morph
 		return s.Of(s.Radius(geometry.radius), s.Height(geometry.height), s.Overflow(s.Clip))

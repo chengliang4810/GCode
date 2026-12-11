@@ -50,6 +50,7 @@ func TestComposerGreetingCollapsesDuringSend(t *testing.T) {
 			a.saveSettings()
 			var now time.Time
 			tt := ui.NewTester(func() { now = ui.Current().Now(); a.View() }, float32(tc.width), 880)
+			tt.SetLocale(tc.language)
 			message := a.t("Message")
 			greeting := a.t(composerGreetingKey(now.Local().Hour()))
 			if err := tt.Click(message); err != nil {
