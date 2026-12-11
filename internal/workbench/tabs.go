@@ -337,7 +337,7 @@ func (s *State) closeOtherTabs(keep surface) {
 	for i := len(s.tabs) - 1; i >= 0; i-- {
 		if s.tabs[i] != keep {
 			s.closeTab(i)
-			if s.pendingClose != "" {
+			if s.pendingClose.Peek() != "" {
 				return
 			}
 		}

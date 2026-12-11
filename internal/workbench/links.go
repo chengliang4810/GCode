@@ -308,7 +308,7 @@ func (s *State) openDocument(file contracts.File, sessionID, absolute string, li
 	}
 	buffer := editor.NewBuffer(file.Content)
 	buffer.SetLanguage(editor.LanguageFor(file.Path))
-	d := &document{file: file, editor: &editor.State{Buffer: buffer, ReadOnly: file.ReadOnly, Label: file.Name, NoScrollPastEnd: true},
+	d := &document{file: file, reloadOpen: ui.NewSignal(false), editor: &editor.State{Buffer: buffer, ReadOnly: file.ReadOnly, Label: file.Name, NoScrollPastEnd: true},
 		preview: isMarkdown(file.Path), sourceSession: sessionID, absolutePath: absolute, linked: linked}
 	for _, known := range s.snapshot.Files {
 		if known.ID == file.ID {

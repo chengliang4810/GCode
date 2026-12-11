@@ -39,7 +39,7 @@ func (s *State) SwitchSession(id string) {
 		s.command(command)
 	}
 	for _, document := range s.documents {
-		document.reloadOpen = false
+		document.reloadOpen.Set(false)
 		if document.autosave != nil {
 			document.autosave.Stop()
 			document.autosave = nil
@@ -71,7 +71,8 @@ func (s *State) SwitchSession(id string) {
 	s.fileSearch = next.fileSearch
 	s.historySearch.Set(next.historySearch)
 	s.pendingTerminal = next.pendingTerminal
-	s.pendingClose, s.Error = "", ""
+	s.pendingClose.Set("")
+	s.Error = ""
 	s.fileActionOpen.Set(false)
 	s.fileActionPending.Set(nil)
 	s.commitID.Set("")

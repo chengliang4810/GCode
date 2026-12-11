@@ -9,15 +9,16 @@ import (
 	"gcode/internal/design"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 )
 
-func (s *State) codeFont() ui.Font {
+func (s *State) codeFont() editor.Font {
 	a := s.snapshot.Settings.Appearance
 	size := float32(a.CodeFontSize)
 	if size <= 0 {
 		size = design.CodeFontSize
 	}
-	return ui.Font{Family: design.MonoFont(a.CodeFont), Size: size}
+	return editor.Font{Family: design.MonoFont(a.CodeFont), Size: size}
 }
 
 func (s *State) visibleFile(file contracts.File) bool {

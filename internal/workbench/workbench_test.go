@@ -56,10 +56,10 @@ func TestFileSaveAndUnsavedClose(t *testing.T) {
 	}
 	d.editor.Buffer.Set("package main\n\n// saved edit\n")
 	s.CloseActive()
-	if s.pendingClose != f.ID || s.TabCount() != 1 {
+	if s.pendingClose.Peek() != f.ID || s.TabCount() != 1 {
 		t.Fatal("unsaved document closed without confirmation")
 	}
-	s.pendingClose = ""
+	s.pendingClose.Set("")
 	d.closeAfterSave = true
 	s.save(f.ID)
 	if s.TabCount() != 0 {
@@ -107,7 +107,7 @@ func TestUnsavedCloseKeepsKeyboardControlsReachableInNarrowWindow(t *testing.T) 
 			t.Fatal("closing an unsaved file did not focus Cancel")
 		}
 		tt.Key(0, key)
-		if s.pendingClose != "" || s.TabCount() != 1 || d.editor.Buffer.String() != "// Unsaved draft\n" {
+		if s.pendingClose.Peek() != "" || s.TabCount() != 1 || d.editor.Buffer.String() != "// Unsaved draft\n" {
 			t.Fatalf("%v did not return to the original draft", key)
 		}
 	}

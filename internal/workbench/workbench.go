@@ -40,7 +40,7 @@ type document struct {
 	file            contracts.File
 	editor          *editor.State
 	conflict        *contracts.File
-	reloadOpen      bool
+	reloadOpen      *ui.Signal[bool]
 	saveError       string
 	checkingFile    bool
 	closeAfterSave  bool
@@ -97,7 +97,7 @@ type State struct {
 	fileSearch         string
 	search             fileSearchState
 	recentFiles        []string
-	pendingClose       string
+	pendingClose       *ui.Signal[string]
 	Error              string
 	ProjectID          string
 	Dispatch           func(contracts.Command, func(error) bool)
@@ -155,7 +155,7 @@ type State struct {
 func New(win *mygo.Window, backend contracts.Service) *State {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &State{
-		historySearch: ui.NewSignal(""), commitID: ui.NewSignal(""), historyRevision: ui.NewSignal(uint64(0)),
+		pendingClose: ui.NewSignal(""), historySearch: ui.NewSignal(""), commitID: ui.NewSignal(""), historyRevision: ui.NewSignal(uint64(0)),
 		imageOpen: ui.NewSignal(false), fileActionOpen: ui.NewSignal(false),
 		fileActionName: ui.NewSignal(""), fileActionHost: ui.NewSignal(""), fileActionError: ui.NewSignal(""),
 		fileActionPending: ui.NewSignal[*contracts.Command](nil), win: win, backend: backend, ctx: ctx, cancel: cancel,
@@ -379,7 +379,7 @@ func (s *State) selectTab(index int) {
 	if index != s.active && s.active >= 0 && s.active < len(s.tabs) {
 		if current := s.tabs[s.active]; current.kind == "file" {
 			if d := s.documents[current.id]; d != nil {
-				d.reloadOpen = false
+				d.reloadOpen.Set(false)
 			}
 		}
 	}
@@ -629,7 +629,7 @@ func (s *State) closeTab(index int) {
 	}
 	if t.kind == "file" {
 		if d := s.documents[t.id]; d != nil && d.editor.Buffer.Modified() {
-			s.pendingClose = t.id
+			s.pendingClose.Set(t.id)
 			return
 		}
 		if d := s.documents[t.id]; d != nil && d.autosave != nil {
@@ -693,18 +693,14 @@ func (s *State) view(ownTabs bool, top float32) {
 	// TODO(mygo 1.0): .TextColor(p.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .Font(design.Font(s.snapshot.Settings.Appearance.Font)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Font(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	container := ui.Column().Key("workspace:"+s.scopeID).Label(tr("Workspace surface")).Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.Padding(top, 0, 0, 0), style.Background(design.PanelBackground(p, s.snapshot.Settings.Appearance.Surface)), style.TextColor(p.Text), style.Font(design.Font(s.snapshot.Settings.Appearance.Font)))
-	// TODO(mygo 1.0): ui.Drop is gone: use el.OnDrop(func(v T, at ui.Point) { … })
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if value, ok := ui.Drop[FileDrag](container); ok {
-		s.OpenFile(value.ID)
-	}
-	// TODO(mygo 1.0): ui.DragOver is gone: use el.OnDragOver(func(v T, over bool) { … })
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if _, over := ui.DragOver[FileDrag](container); over {
-		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		container.Border(1, p.Accent)
-	}
+	dragOver := ui.NewSignal(false)
+	container.OnDrop(func(value FileDrag, _ ui.Point) { s.OpenFile(value.ID) }).
+		OnDragOver(func(_ FileDrag, over bool) { dragOver.Set(over) })
 	container.Children(func() {
+		ui.Show(dragOver, func() {
+			ui.Box().PassThrough(true).AccessHidden(true).Style(style.Position(style.Absolute),
+				style.Left(0), style.Top(0), style.Right(0), style.Bottom(0), style.BorderWidth(1), style.BorderColor(p.Accent))
+		})
 		if ownTabs && len(s.tabs) > 0 {
 			s.TabStrip(false)
 		}
@@ -774,9 +770,7 @@ func (s *State) view(ownTabs bool, top float32) {
 		}
 	})
 	s.imageDialog()
-	if s.pendingClose != "" {
-		s.closeConfirmation()
-	}
+	s.closeConfirmation()
 }
 
 func (s *State) iconButton(icon, label string, action func()) {
@@ -787,7 +781,6 @@ func (s *State) iconButton(icon, label string, action func()) {
 }
 
 func (s *State) picker() {
-	c := ui.Current()
 	p := s.palette()
 	items := []struct{ kind, title, icon string }{}
 	if s.OnNewSideChat != nil && s.scopeID != "" {
@@ -805,19 +798,13 @@ func (s *State) picker() {
 					key = "side-chat-launcher"
 				}
 				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-				c.Key(key)
 				// TODO(mygo 1.0): .Border(p.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				// TODO(mygo 1.0): .Background(sourceInk(p.Dark, .02)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				b := ui.ButtonBase().Label(tr(item.title)).Style(style.Width(style.Fill), style.Height(44), style.Padding(0, 14), style.Radius(10), style.BorderWidth(1), style.BorderColor(p.Border), style.Gap(10), style.Align(style.Center), style.Background(sourceInk(p.Dark, .02))).OnClick(func() { s.OpenSurface(item.kind) })
+				b := ui.ButtonBase().Key(key).Label(tr(item.title)).Style(style.Width(style.Fill), style.Height(44), style.Padding(0, 14), style.Radius(10), style.BorderWidth(1), style.BorderColor(p.Border), style.Gap(10), style.Align(style.Center), style.Background(sourceInk(p.Dark, .02))).OnClick(func() { s.OpenSurface(item.kind) })
 				if item.kind == "sidechat" {
 					b.Disabled(!s.canNewSideChat())
 				}
-				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-				if b.Hovered() {
-					// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
-					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-					b.Background(sourceInk(p.Dark, .05)).BorderColor(p.BorderStrong)
-				}
+				b.Style(style.Hover(style.Background(sourceInk(p.Dark, .05)), style.BorderColor(p.BorderStrong)))
 				b.Children(func() {
 					// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Icon(assets.Icon(item.icon)).Style(style.Width(15), style.Height(15), style.TextColor(p.Muted))
@@ -1064,7 +1051,7 @@ func (s *State) fileView(id string) {
 			if d.checkingFile {
 				label = "Reading file…"
 			}
-			designsystem.TextButton(tr(label), designsystem.ButtonPlain).Shrink(0).Disabled(d.checkingFile).OnClick(func() { s.checkFileVersion(d) })
+			designsystem.TextButton(tr(label), designsystem.ButtonPlain).Style(style.NoShrink(true)).Disabled(d.checkingFile).OnClick(func() { s.checkFileVersion(d) })
 		})
 	}
 	canReload := d.conflict != nil && d.conflict.Loaded && !d.deleted
@@ -1073,13 +1060,13 @@ func (s *State) fileView(id string) {
 		ui.Row().Style(style.Padding(8, 12), style.Gap(8), style.Align(style.Center)).Children(func() {
 			// TODO(mygo 1.0): .TextColor(p.Readable(p.Warning)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(tr("This file changed since it was opened.")).Style(style.TextColor(p.Readable(p.Warning)), style.Grow(1), style.MinWidth(0))
-			designsystem.TextButton(tr("Reload…"), designsystem.ButtonPlain).Shrink(0).Disabled(!canReload).OnClick(func() { d.reloadOpen = true })
+			designsystem.TextButton(tr("Reload…"), designsystem.ButtonPlain).Style(style.NoShrink(true)).Disabled(!canReload).OnClick(func() { d.reloadOpen.Set(true) })
 		})
 	}
 	if canReload {
 		s.reloadConfirmation(d)
 	} else {
-		d.reloadOpen = false
+		d.reloadOpen.Set(false)
 	}
 	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if d.deleted {
@@ -1093,7 +1080,6 @@ func (s *State) fileView(id string) {
 	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if d.preview {
 		// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-		services := c.Services()
 		preview := ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0)).Selectable()
 		selection := linkui.BeginSelection(preview)
 		var cfg linkui.Config
@@ -1114,7 +1100,7 @@ func (s *State) fileView(id string) {
 					s.reportLinkError(err)
 					return
 				}
-				if target.Kind == linktarget.Mail || target.Kind == linktarget.Web && !cfg.Internal {
+				if target.Kind == linktarget.Mail || target.Kind == linktarget.Web && (cfg.Internal == nil || !cfg.Internal()) {
 					if cfg.OpenExternal != nil {
 						cfg.OpenExternal(raw)
 					}
@@ -1123,7 +1109,7 @@ func (s *State) fileView(id string) {
 				}
 				return
 			}
-			if err := s.openPreviewLink(d, raw, services.OpenURL); err != nil {
+			if err := s.openPreviewLink(d, raw, c.OpenURL); err != nil {
 				s.reportLinkError(err)
 			}
 		}
@@ -1149,20 +1135,14 @@ func (s *State) fileView(id string) {
 	}
 	d.editor.SoftWrap = s.snapshot.Settings.Files.WordWrap
 	d.editor.Theme = codeTheme(c.Theme(), p)
-	d.editor.OnInput = func(ui.InputEvent) bool { s.scheduleAutosave(id); return false }
+	d.editor.OnInput = func(editor.InputEvent) bool { s.scheduleAutosave(id); return false }
 	view := editor.View(d.editor).Style(style.Grow(1), style.Width(style.Fill))
 	if d.focus {
 		// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
-		view.Focus()
+		view.AutoFocus()
 		d.focus = false
 	}
-	services := c.Services()
-	// TODO(mygo 1.0): c.OnShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown; for the keys while the focus is inside an element, el.OnShortcut(mods, key, fn)
-	c.OnShortcut(ui.Cmd, ui.KeyS, func() {
-		s.save(id)
-		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
-		services.Invalidate()
-	})
+	ui.Shortcut(ui.Cmd, ui.KeyS, func() { s.save(id) })
 }
 
 func (s *State) scheduleAutosave(id string) {
@@ -1264,67 +1244,43 @@ func (s *State) checkFileVersion(d *document) {
 func (s *State) reloadConfirmation(d *document) {
 	c := ui.Current()
 	p := s.palette()
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	w, _ := c.Size()
+	size := c.Size()
 	title := tr("Reload file?")
-	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep d.reloadOpen in a *ui.Signal and pass it
-	ui.DialogBase(&d.reloadOpen, func(backdrop, panel ui.Element) {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		backdrop.Background(style.RGBA(0, 0, 0, .4))
-		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-		panel.Width(min(380, w-32)).Padding(20).Gap(12).Radius(12).Background(p.Dialog).Border(1, p.Border).Label(title)
+	ui.DialogBase(d.reloadOpen, func(backdrop, panel ui.Element) {
+		backdrop.Style(style.Background(style.RGBA(0, 0, 0, .4)))
+		panel.Label(title).Style(style.Width(func() float32 { return max(0, min(380, size.Get().Width-32)) }),
+			style.Padding(20), style.Gap(12), style.Radius(12), style.Background(p.Dialog), style.BorderWidth(1), style.BorderColor(p.Border))
 		ui.Text(title).Style(style.Width(style.Fill), style.FontSize(design.TextSize(design.TextXL)), style.FontWeight(600))
 		// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Textf(tr("Reloading %s will discard your unsaved changes."), d.file.Name).Style(style.Width(style.Fill), style.TextColor(p.Muted))
 		ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8), style.Justify(style.End)).Children(func() {
-			designsystem.TextButton(tr("Cancel"), designsystem.ButtonPlain).AutoFocus().OnClick(func() { d.reloadOpen = false })
+			designsystem.TextButton(tr("Cancel"), designsystem.ButtonPlain).AutoFocus().OnClick(func() { d.reloadOpen.Set(false) })
 			designsystem.TextButton(tr("Discard and reload"), designsystem.ButtonPlain).OnClick(func() {
 				d.file = *d.conflict
 				d.editor.Buffer.Reset(d.file.Content)
-				d.conflict, d.reloadOpen, d.closeAfterSave = nil, false, false
+				d.conflict, d.closeAfterSave = nil, false
+				d.reloadOpen.Set(false)
 				d.saveError = ""
 				d.focus = true
 			})
 		})
-	}).Key("file-reload-confirmation")
+	})
 
 }
 
 func (s *State) closeConfirmation() {
 	c := ui.Current()
-	id := s.pendingClose
-	d := s.documents[id]
-	if d == nil {
-		s.pendingClose = ""
-		return
-	}
-	p := s.palette()
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	w, _ := c.Size()
-	title := fmt.Sprintf(tr("Save changes to %s?"), d.file.Name)
-	cancel := func() {
-		s.pendingClose = ""
-		if s.activeFile() == id && !d.preview {
-			d.focus = true
+	p, size := s.palette(), c.Size()
+	ui.DialogFor(s.pendingClose, func(id string, panel ui.Element) {
+		d := s.documents[id]
+		if d == nil {
+			s.pendingClose.Set("")
+			return
 		}
-	}
-	open := true
-	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep open in a *ui.Signal and pass it
-	ui.DialogBase(&open, func(backdrop, panel ui.Element) {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		backdrop.Background(style.RGBA(0, 0, 0, .4))
-		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-		panel.Width(min(400, w-32)).Padding(20).Gap(12).Radius(12).Background(p.Dialog).Border(1, p.Border).Label(title)
+		title := fmt.Sprintf(tr("Save changes to %s?"), d.file.Name)
+		cancel := func() { s.pendingClose.Set("") }
+		panel.Label(title).Style(style.Width(func() float32 { return max(0, min(400, size.Get().Width-32)) }),
+			style.Padding(20), style.Gap(12), style.Radius(12), style.Background(p.Dialog), style.BorderWidth(1), style.BorderColor(p.Border))
 		name := ui.Text(title).Style(style.Width(style.Fill), style.MaxLines(3), style.FontSize(design.TextSize(design.TextXL)), style.FontWeight(600))
 		name.TooltipTruncated()
 		// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -1332,11 +1288,11 @@ func (s *State) closeConfirmation() {
 		ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8), style.Justify(style.End)).Children(func() {
 			designsystem.TextButton(tr("Cancel"), designsystem.ButtonPlain).AutoFocus().OnClick(cancel)
 			designsystem.TextButton(tr("Don't save"), designsystem.ButtonPlain).OnClick(func() {
-				s.pendingClose = ""
+				s.pendingClose.Set("")
 				s.removeFile(id)
 			})
 			designsystem.TextButton(tr("Save"), designsystem.ButtonPrimary).Disabled(d.checkingFile || d.file.ReadOnly).OnClick(func() {
-				s.pendingClose = ""
+				s.pendingClose.Set("")
 				if !d.editor.Buffer.Modified() {
 					s.removeFile(id)
 					return
@@ -1345,11 +1301,7 @@ func (s *State) closeConfirmation() {
 				s.save(id)
 			})
 		})
-	}).Key("file-close-confirmation")
-
-	if !open {
-		cancel()
-	}
+	})
 }
 
 func (s *State) diffView(tab surface) {
@@ -1363,21 +1315,24 @@ func (s *State) diffView(tab surface) {
 			ch.refreshDiff(d)
 		}
 	}
+	layout := ui.NewSignal(d.Layout)
 	ui.Row().Style(style.Height(34), style.Padding(4, 12), style.Align(style.Center), style.Gap(8)).Children(func() {
 		// TODO(mygo 1.0): .TextColor(s.palette().Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(tr("Changes")).Style(style.TextColor(s.palette().Muted))
 		ui.Spacer()
-		designsystem.TextButton(tr("Unified"), designsystem.ButtonPlain).OnClick(func() { d.Layout = editor.DiffUnified })
-		designsystem.TextButton(tr("Split"), designsystem.ButtonPlain).OnClick(func() { d.Layout = editor.DiffSplit })
+		designsystem.TextButton(tr("Unified"), designsystem.ButtonPlain).OnClick(func() { layout.Set(editor.DiffUnified) })
+		designsystem.TextButton(tr("Split"), designsystem.ButtonPlain).OnClick(func() { layout.Set(editor.DiffSplit) })
 	})
 	d.Font = s.codeFont()
 	d.Theme = codeTheme(c.Theme(), s.palette())
 	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-	editor.DiffView(c.Key("workspace-diff:"+tab.id), d).Grow(1).FillWidth().Label(tr("Change details"))
+	ui.DynamicOn(layout.Get, func(next editor.DiffLayout) {
+		d.Layout = next
+		editor.DiffView(d).Key("workspace-diff:"+tab.id).Style(style.Grow(1), style.Width(style.Fill)).Label(tr("Change details"))
+	})
 }
 
 func (s *State) changesView() {
-	c := ui.Current()
 	p := s.palette()
 	ui.ScrollView().Style(style.Grow(1), style.Width(style.Fill), style.Padding(16)).Children(func() {
 		ui.Text(tr("Changes")).Style(style.FontSize(design.TextSize(design.TextXL)), style.FontWeight(600), style.Margin(0, 0, 16, 0))
@@ -1392,8 +1347,7 @@ func (s *State) changesView() {
 			visible = true
 			added, deleted := ch.stats()
 			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			c.Key(ch.ID)
-			ui.ButtonBase().Label(ch.Path).Style(style.Width(style.Fill), style.Padding(10, 8), style.Radius(6)).OnClick(func() { s.OpenChange(ch.ID) }).Children(func() {
+			ui.ButtonBase().Key(ch.ID).Label(ch.Path).Style(style.Width(style.Fill), style.Padding(10, 8), style.Radius(6)).OnClick(func() { s.OpenChange(ch.ID) }).Children(func() {
 				ui.Icon(assets.Icon("file-code")).Style(style.Width(16), style.Height(16))
 				ui.Text(ch.Path).Style(style.Grow(1), style.SingleLine(true))
 				// TODO(mygo 1.0): .TextColor(p.Readable(p.Success)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
