@@ -27,8 +27,7 @@ type workflowUIState struct {
 	busy            map[string]bool
 	// scroll remembers how far each run card's stage line was scrolled and
 	// what the shared scrollbar reports back.
-	scroll   map[string]*ui.ScrollState
-	position map[string]*float64
+	scroll map[string]*ui.ScrollState
 	// save holds the draft of every run whose save form is open.
 	save             map[string]*workflowSaveState
 	artifactFolds    map[string]bool

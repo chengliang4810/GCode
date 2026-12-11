@@ -68,7 +68,6 @@ func (a *App) workflowRunView(runID string) {
 }
 
 func (a *App) workflowRunPaneHeader(run contracts.WorkflowRun, view workflow.RunView) {
-	runID := run.ID
 	ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Wrap(true), s.Align(s.Center)).Children(func() {
 		// 没有名字的运行说它的状态：面板标题不空着，也不显示运行编号。
 		title := a.workflowRunLabel(view)
@@ -124,41 +123,52 @@ func (a *App) workflowRunStatusLine(run contracts.WorkflowRun, view workflow.Run
 	})
 }
 
-func (a *App) workflowElapsed(view workflow.RunView) string {
+func (a *App) workflowElapsed(view workflow.RunView) func() string {
 	c := ui.Current()
-	if view.StartedAt.IsZero() {
-		return "—"
+	if view.StartedAt.IsZero() || !view.Active() && view.FinishedAt == nil {
+		return func() string { return "—" }
 	}
-	end := c.Now()
 	if !view.Active() {
-		if view.FinishedAt == nil {
+		duration := view.FinishedAt.Sub(view.StartedAt)
+		return func() string {
+			if duration < 0 {
+				return "—"
+			}
+			return i18n.Duration(a.state.Settings.General.Language, duration.Milliseconds())
+		}
+	}
+	elapsed := ui.NewSignal(c.Now().Sub(view.StartedAt))
+	delay := func(value time.Duration) time.Duration {
+		if value < 0 {
+			return time.Second
+		}
+		return time.Second - value%time.Second
+	}
+	var cancel func()
+	var tick func()
+	tick = func() {
+		value := c.Now().Sub(view.StartedAt)
+		elapsed.Set(value)
+		cancel = c.After(delay(value), tick)
+	}
+	cancel = c.After(delay(elapsed.Peek()), tick)
+	ui.OnCleanup(func() { cancel() })
+	return func() string {
+		value := elapsed.Get()
+		if value < 0 {
 			return "—"
 		}
-		end = *view.FinishedAt
+		return i18n.Duration(a.state.Settings.General.Language, value.Milliseconds())
 	}
-	elapsed := end.Sub(view.StartedAt)
-	if elapsed < 0 {
-		if view.Active() {
-			// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-			c.After(time.Second)
-		}
-		return "—"
-	}
-	if view.Active() {
-		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-		c.After(time.Second - elapsed%time.Second)
-	}
-	return i18n.Duration(a.state.Settings.General.Language, elapsed.Milliseconds())
 }
 
 // workflowRunPhases draws the vertical spine of the run's phases.
 func (a *App) workflowRunPhases(view workflow.RunView) {
-	c := ui.Current()
 	controls := design.Controls()
 	ui.Column().Key("workflow-run-phases:"+view.RunID).Style(s.Width(s.Fill), s.Gap(0)).Children(func() {
 		for index, phase := range view.Phases {
 			key := [2]string{view.RunID, phase.ID}
-			folded := a.workflowUI.foldedPhases[key]
+			folded := ui.NewSignal(a.workflowUI.foldedPhases[key])
 			hasActors := len(phase.Actors) > 0
 			ui.Column().Key("workflow-run-phase:"+view.RunID+":"+phase.ID).Style(s.Width(s.Fill), s.Padding(0, 0, 8, 20), s.Gap(4)).Draw(func(p *ui.Painter, r ui.Rect) {
 				x, y := r.X+6, r.Y+controls.ButtonHeight/2
@@ -175,37 +185,38 @@ func (a *App) workflowRunPhases(view workflow.RunView) {
 					p.FillPath(dot, a.workflowPhaseLampColor(phase.Status))
 				}
 			}).Children(func() {
-				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-				headerContext := c.Key("workflow-run-phase-toggle:" + view.RunID + ":" + phase.ID)
+				headerKey := "workflow-run-phase-toggle:" + view.RunID + ":" + phase.ID
 				var header ui.Element
 				if hasActors {
-					header = designsystem.RowButton(headerContext).Label(workflowPhaseLabel(phase)).OnClick(func() {
+					header = designsystem.RowButton().Label(workflowPhaseLabel(phase)).Expanded(func() bool { return !folded.Get() }).OnClick(func() {
 						if a.workflowUI.foldedPhases == nil {
 							a.workflowUI.foldedPhases = make(map[[2]string]bool)
 						}
-						a.workflowUI.foldedPhases[key] = !folded
+						folded.Set(!folded.Peek())
+						a.workflowUI.foldedPhases[key] = folded.Peek()
 					})
 				} else {
 					// TODO(mygo 1.0): .MinHeight(controls.ButtonHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					header = ui.Row(headerContext).Style(s.MinHeight(controls.ButtonHeight), s.Gap(8), s.Align(s.Center))
+					header = ui.Row().Style(s.MinHeight(controls.ButtonHeight), s.Gap(8), s.Align(s.Center))
 				}
-				// TODO(mygo 1.0): .FillWidth is an attribute now: put s.Width(s.Fill) in the element's Style, given a signal or a function of the state
-				header.FillWidth().Children(func() {
+				header.Key(headerKey).Style(s.Width(s.Fill)).Children(func() {
 					phaseLabel := workflowPhaseLabel(phase)
 					label := ui.Text(phaseLabel).Style(s.Grow(1), s.MinWidth(0), s.FontWeight(600), s.SingleLine(true), s.Ellipsis("…"))
 					label.TooltipTruncated()
 					// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(a.workflowPhaseCountLabel(phase)).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted), s.FontFeatures("tnum"), s.SingleLine(true))
 					if hasActors {
-						glyph := "alt-arrow-down"
-						if folded {
-							glyph = "alt-arrow-right"
-						}
-						icon(glyph, controls.IconSize)
+						ui.Dynamic(func() {
+							glyph := "alt-arrow-down"
+							if folded.Get() {
+								glyph = "alt-arrow-right"
+							}
+							icon(glyph, controls.IconSize)
+						})
 					}
 				})
 				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if hasActors && !folded {
+				ui.Show(func() bool { return hasActors && !folded.Get() }, func() {
 					ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
 						for _, actor := range phase.Actors {
 							a.workflowRunActorRow(view, actor)
@@ -216,7 +227,7 @@ func (a *App) workflowRunPhases(view workflow.RunView) {
 							}
 						}
 					})
-				}
+				})
 			})
 		}
 	})
@@ -235,7 +246,6 @@ func (a *App) workflowPhaseCountLabel(phase workflow.RunPhaseView) string {
 // tooltip names the model the instance ran on, so two unnamed instances stay
 // distinguishable without inventing a role for either.
 func (a *App) workflowRunActorRow(view workflow.RunView, actor workflow.RunActorView) {
-	c := ui.Current()
 	label := workflowActorLabel(actor.Order, actor.Name)
 	model := actor.ModelID
 	if model == "" {
@@ -245,8 +255,6 @@ func (a *App) workflowRunActorRow(view workflow.RunView, actor workflow.RunActor
 	if model != "" {
 		tooltip = a.workflowModelLabel(model)
 	}
-	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-	c = c.Key("workflow-run-actor:" + view.RunID + ":" + actor.ID)
 	var row ui.Element
 	if actor.SessionID != "" {
 		row = designsystem.RowButton().Label(label).Tooltip(tooltip).
@@ -255,8 +263,7 @@ func (a *App) workflowRunActorRow(view workflow.RunView, actor workflow.RunActor
 		// TODO(mygo 1.0): .MinHeight(design.Controls().ButtonHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		row = ui.Row().Style(s.MinHeight(design.Controls().ButtonHeight), s.Gap(8), s.Align(s.Center))
 	}
-	// TODO(mygo 1.0): .FillWidth is an attribute now: put s.Width(s.Fill) in the element's Style, given a signal or a function of the state
-	row.FillWidth().Children(func() {
+	row.Key("workflow-run-actor:" + view.RunID + ":" + actor.ID).Style(s.Width(s.Fill)).Children(func() {
 		// TODO(mygo 1.0): controlResourceAvatar no longer takes a context: give the key to the element it makes with .Key
 		controlResourceAvatar("bot")
 		ui.Text(label).Style(s.Grow(1), s.MinWidth(0), s.FontSize(design.TextSize(design.TextSmall)))
@@ -370,57 +377,55 @@ func (a *App) workflowRunHoleGroup(view workflow.RunView, key, heading string, h
 }
 
 func (a *App) workflowRunArtifacts(run contracts.WorkflowRun) {
-	c := ui.Current()
 	artifacts := workflow.RunArtifacts(run.Artifacts)
 	if len(artifacts) == 0 {
 		return
 	}
-	folded := a.workflowUI.artifactFolds[run.ID]
+	folded := ui.NewSignal(a.workflowUI.artifactFolds[run.ID])
 	primary, hasPrimary := workflow.PrimaryArtifact(artifacts)
 	ui.Divider()
 	ui.Column().Key("workflow-run-artifacts:" + run.ID).Style(s.Width(s.Fill)).Children(func() {
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		designsystem.RowButton(c.Key("workflow-artifacts-toggle:" + run.ID)).FillWidth().
-			Label(tr("Artifacts")).Expanded(!folded).OnClick(func() {
+		designsystem.RowButton().Key("workflow-artifacts-toggle:" + run.ID).Style(s.Width(s.Fill)).
+			Label(tr("Artifacts")).Expanded(func() bool { return !folded.Get() }).OnClick(func() {
 			if a.workflowUI.artifactFolds == nil {
 				a.workflowUI.artifactFolds = make(map[string]bool)
 			}
-			a.workflowUI.artifactFolds[run.ID] = !folded
+			folded.Set(!folded.Peek())
+			a.workflowUI.artifactFolds[run.ID] = folded.Peek()
 		}).Children(func() {
 			ui.Text(tr("Artifacts")).Style(s.FontWeight(600))
 			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(fmt.Sprint(len(artifacts))).Style(s.TextColor(a.palette.Muted), s.FontFeatures("tnum"))
 			ui.Spacer().Style(s.Grow(1))
-			glyph := "alt-arrow-down"
-			if folded {
-				glyph = "alt-arrow-right"
-			}
-			icon(glyph, design.Controls().IconSize)
+			ui.Dynamic(func() {
+				glyph := "alt-arrow-down"
+				if folded.Get() {
+					glyph = "alt-arrow-right"
+				}
+				icon(glyph, design.Controls().IconSize)
+			})
 		})
-		if folded {
-			return
-		}
-		ui.Column().Key("workflow-artifact-list:"+run.ID).Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
-			if hasPrimary {
-				a.workflowRunArtifactEntry(run.ID, primary, true)
-				if len(artifacts) > 1 {
-					ui.Divider()
+		ui.Show(func() bool { return !folded.Get() }, func() {
+			ui.Column().Key("workflow-artifact-list:"+run.ID).Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+				if hasPrimary {
+					a.workflowRunArtifactEntry(run.ID, primary, true)
+					if len(artifacts) > 1 {
+						ui.Divider()
+					}
 				}
-			}
-			for _, artifact := range artifacts {
-				if !hasPrimary || artifact.Name != primary.Name {
-					a.workflowRunArtifactEntry(run.ID, artifact, false)
+				for _, artifact := range artifacts {
+					if !hasPrimary || artifact.Name != primary.Name {
+						a.workflowRunArtifactEntry(run.ID, artifact, false)
+					}
 				}
-			}
+			})
 		})
 	})
 }
 
 func (a *App) workflowRunArtifactEntry(runID string, artifact contracts.WorkflowArtifact, primary bool) {
-	c := ui.Current()
 	key := runID + ":" + artifact.ID
-	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-	row := designsystem.RowButton(c.Key("workflow-run-artifact:" + key)).FillWidth().Label(artifact.Name)
+	row := designsystem.RowButton().Key("workflow-run-artifact:" + key).Style(s.Width(s.Fill)).Label(artifact.Name)
 	hasPathDetail := artifact.Path != "" && artifact.Path != artifact.Name
 	if hasPathDetail {
 		row.Tooltip(artifact.Path)
@@ -440,8 +445,7 @@ func (a *App) workflowRunArtifactEntry(runID string, artifact contracts.Workflow
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
 			label := ui.Text(artifact.Name).Style(s.Width(s.Fill), s.SingleLine(true), s.Ellipsis("…"))
 			if !hasPathDetail {
-				// TODO(mygo 1.0): ui.TooltipWhenTruncated is not in 1.0: see docs/ui/migration.md
-				ui.TooltipWhenTruncated(row, label, artifact.Name)
+				label.TooltipTruncated()
 			}
 			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(workflowArtifactTypeLabel(artifact)).Style(s.Width(s.Fill), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))

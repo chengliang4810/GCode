@@ -16,7 +16,7 @@ func TestWorkflowTimelineLedgeDoesNotDuplicateVisibleLamps(t *testing.T) {
 	app := ledgeApp(t)
 	viewport := workflow.StationCenterX(2) + 8
 	// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
-	fold := app.workflowTimelineFold(timeline, &ui.ScrollState{}, viewport)
+	fold := app.workflowTimelineFold(timeline, 0, viewport)
 	if len(fold.Left) != 0 || len(fold.Right) != 3 || fold.Right[0] != 3 {
 		t.Fatalf("visible stage marker must stay off the ledge: %+v", fold)
 	}
@@ -58,23 +58,21 @@ func ledgeTester(app *App) *ui.Tester {
 func TestWorkflowTimelineScrollbarMatchesViewport(t *testing.T) {
 	app := ledgeApp(t)
 	run := ledgeRun()
-	var viewport ui.Rect
-	var cWidth float32 = 480
+	cWidth := ui.NewSignal(float32(480))
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		state, _ := app.workflowTimelineScroll(run.ID)
-		viewport = state.Bounds()
-		ui.Column().Style(s.Width(cWidth), s.Padding(12)).Children(func() {
+		ui.Column().Style(s.Width(cWidth.Get), s.Padding(12)).Children(func() {
 			app.workflowRunCard(run, 720)
 		})
 	}, 900, 900)
 	for _, width := range []float32{480, 320, 600} {
-		cWidth = width
+		cWidth.Set(width)
 		tt.Frame()
 		tt.Frame()
 		bar, ok := tt.Find("Scroll the workflow stages")
-		if !ok || viewport.W <= 0 || bar.X != viewport.X || bar.W != viewport.W || bar.X+bar.W > width-12 {
+		viewport, visible := tt.Find("Workflow stages")
+		if !ok || !visible || viewport.W <= 0 || bar.X != viewport.X || bar.W != viewport.W || bar.X+bar.W > width-12 {
 			t.Fatalf("at width %g, scrollbar %+v (found %v) must match viewport %+v inside card", width, bar, ok, viewport)
 		}
 	}
@@ -100,7 +98,7 @@ func TestWorkflowTimelineLedgeFoldsStationsOutsideTheViewport(t *testing.T) {
 	if state == nil {
 		t.Fatal("the stage line keeps its scroll state")
 	}
-	if !state.Scrolling() && state.X <= 0 {
+	if !state.Scrolling() && state.X() <= 0 {
 		t.Fatalf("choosing a ledge lamp scrolls the stage line: %+v at %g,%g", state, rect.X, rect.Y)
 	}
 	_ = lamp
