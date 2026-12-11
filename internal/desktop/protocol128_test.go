@@ -65,19 +65,26 @@ func TestUserMarkdownCollapsesLongPrompt(t *testing.T) {
 func TestExplicitMotionPreferences(t *testing.T) {
 	a := testApp(t, "default")
 	var reduced bool
-	tt := ui.NewTester(func() { reduced = a.reduceMotion(); a.View() }, 1320, 880)
+	preference := ui.NewSignal("system")
+	tt := ui.NewTester(func() {
+		ui.Effect(func() {
+			a.state.Settings.Appearance.MotionPreference = preference.Get()
+			a.configureMotion()
+		})
+		ui.Effect(func() { reduced = ui.Current().Preferences().ReduceMotion })
+	}, 1320, 880)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tt.Advance(1)
 	if !reduced {
 		t.Fatal("system reduce motion was ignored")
 	}
-	a.state.Settings.Appearance.MotionPreference = "off"
+	preference.Set("off")
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tt.Advance(1)
 	if reduced {
 		t.Fatal("explicit off did not override system preference")
 	}
-	a.state.Settings.Appearance.MotionPreference = "on"
+	preference.Set("on")
 	tt.SetPreferences(ui.Preferences{})
 	tt.Advance(1)
 	if !reduced {

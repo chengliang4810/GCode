@@ -763,10 +763,15 @@ func (a *App) appearanceSettings() {
 			description = "Animations play even if the system asks for less motion."
 		}
 		a.settingsRow("Reduce motion", description, func() {
-			a.settingsChoice("Reduce motion", &p.MotionPreference, []settingOption{{"system", "System"}, {"on", "On"}, {"off", "Off"}}, func() { p.ReduceMotion = p.MotionPreference == "on" })
+			a.settingsChoice("Reduce motion", &p.MotionPreference, []settingOption{{"system", "System"}, {"on", "On"}, {"off", "Off"}}, func() {
+				p.ReduceMotion = p.MotionPreference == "on"
+				a.configureMotion()
+			})
 		})
 		line()
-		a.settingsRow("Pause animations in background", "Hold animations still while GCode isn't the focused window.", func() { a.settingsToggle("Pause animations in background", &p.PauseInBackground) })
+		a.settingsRow("Pause animations in background", "Hold animations still while GCode isn't the focused window.", func() {
+			a.settingsToggle("Pause animations in background", &p.PauseInBackground, a.configureMotion)
+		})
 		line()
 		a.settingsRow("Loading indicator", "The animation shown in front of a running tool group.", func() { a.settingsActivityIndicator() })
 	})
