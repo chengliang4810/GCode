@@ -152,11 +152,13 @@ func (a *app) view() {
 		route     mobileRoute
 		theme     *ui.Theme
 		wide      bool
+		short     bool
 		textScale float32
 	}
 	ui.DynamicOn(func() layout {
 		theme := c.Theme()
-		return layout{a.route.Get(), theme, c.Size().Get().Width >= phoneTokens(theme).WideAt, c.Preferences().TextScale}
+		size := c.Size().Get()
+		return layout{a.route.Get(), theme, size.Width >= phoneTokens(theme).WideAt, size.Height <= 400, c.Preferences().TextScale}
 	}, func(_ layout) { a.routeView() })
 }
 
@@ -293,7 +295,7 @@ func (a *app) handleSystemBack() {
 // never narrower than a portrait phone (tokens.go, layout_test.go).
 func (a *app) wide() bool {
 	c := ui.Current()
-	return c.Size().Get().Width >= phoneTokens(c.Theme()).WideAt
+	return ui.Untrack(c.Size().Get).Width >= phoneTokens(ui.Untrack(c.Theme)).WideAt
 }
 
 // repaint schedules one build. It is safe to call from any goroutine, which is

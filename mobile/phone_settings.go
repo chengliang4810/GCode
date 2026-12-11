@@ -71,9 +71,9 @@ func (a *app) chooseTab(tab int) {
 
 func (a *app) phoneTokens() tokens {
 	c := ui.Current()
-	k := phoneTokens(c.Theme())
+	k := phoneTokens(ui.Untrack(c.Theme))
 	scale := float32(a.fontPercent()) / 100
-	systemScale := c.Preferences().TextScale
+	systemScale := ui.Untrack(c.Preferences).TextScale
 	// MyGo forwards Android's fontScale through Context.Preferences. The
 	// mobile UI sets explicit FontSize values, so the framework cannot apply
 	// that accessibility preference for us; fold it into the same token scale
@@ -95,7 +95,7 @@ func (a *app) phoneTokens() tokens {
 	k.NavHeight = max(k.NavHeight, k.NavIcon+k.GapSmall+k.Caption*1.35+k.GapSmall*2)
 	k.ComposerFooterHeight = max(k.ComposerFooterHeight, k.Body*1.4)
 	if systemScale > 1 {
-		height := c.Size().Get().Height
+		height := ui.Untrack(c.Size().Get).Height
 		if height <= 400 {
 			// A landscape phone has only a few rows above its enlarged bottom
 			// bar. Keep the two settings cards separated, but do not start the

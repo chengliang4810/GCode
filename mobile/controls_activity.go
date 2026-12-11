@@ -20,9 +20,19 @@ const (
 
 func stepGlyph(k tokens, o stepOptions, color s.Color) {
 	c := ui.Current()
+	if o.Motion == stepMotionNone {
+		drawStepGlyph(k, o, color, true)
+		return
+	}
+	ui.DynamicOn(func() bool { return c.Instant() || c.Preferences().ReduceMotion }, func(still bool) {
+		drawStepGlyph(k, o, color, still)
+	})
+}
+
+func drawStepGlyph(k tokens, o stepOptions, color s.Color, still bool) {
+	c := ui.Current()
 	size := k.ActivityIcon
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if o.Motion == stepMotionNone || c.Instant() || c.Preferences().ReduceMotion {
+	if still {
 		if o.Motion != stepMotionNone {
 			color = k.AccentInk
 		}
