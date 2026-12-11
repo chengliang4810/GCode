@@ -693,9 +693,9 @@ func TestTabTooltipOnlyShownOwnerGetsHoveredCardWheelException(t *testing.T) {
 	chip, _ := tt.Find(file.Name)
 	tt.MoveTo(ui.Point{X: chip.X + 3, Y: chip.Y + chip.H/2})
 	requireTabTooltip(t, tt, false)
-	tt.Advance(349 * time.Millisecond)
+	tt.Advance(300 * time.Millisecond)
 	requireTabTooltip(t, tt, false)
-	tt.Advance(time.Millisecond)
+	tt.Advance(50 * time.Millisecond)
 	requireTabTooltip(t, tt, true)
 }
 

@@ -97,13 +97,13 @@ func (s *tabTooltipState) input(e ui.InputEvent) {
 	default:
 		return
 	}
-	s.dismissVisible()
+	s.dismissVisible(nil)
 }
 
-func (s *tabTooltipState) dismissVisible() {
+func (s *tabTooltipState) dismissVisible(keep *tabTooltipOwner) {
 	changed := false
 	for _, owner := range s.owners {
-		if owner.phase == tabTooltipVisible {
+		if owner != keep && owner.phase == tabTooltipVisible {
 			owner.clear()
 			changed = true
 		}
