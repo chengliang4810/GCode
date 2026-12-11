@@ -29,6 +29,8 @@ import (
 // TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 // TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 type App struct {
+	themeLibraryEntries                                *ui.Signal[[]contracts.ThemeLibraryEntry]
+	themeImportPreview                                 *ui.Signal[*contracts.ThemeImportPreview]
 	guide                                              appGuide
 	predictions                                        map[string]*promptPrediction
 	rewrite                                            *promptRewrite
@@ -610,6 +612,12 @@ func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 			a.adoptSnapshotConversationMetrics(&s)
 		}
 		a.state = s
+		if a.themeLibraryEntries != nil {
+			a.themeLibraryEntries.Set(s.ThemeLibrary)
+		}
+		if a.themeImportPreview != nil {
+			a.themeImportPreview.Set(s.ThemeImport)
+		}
 		a.applySkillImportPreview(s.SkillImportPreview)
 		a.syncMenuBar()
 		a.sessionInfoProjection = sessionInfoProjection{}

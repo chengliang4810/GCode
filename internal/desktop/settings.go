@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"fmt"
+	"reflect"
 	"runtime"
 	"strings"
 
@@ -880,96 +881,95 @@ func (a *App) settingsSizeChoice(label string, value *float64, values []float64)
 	})
 }
 
-type themeDialogState struct {
-	Open       bool
-	Path, Mode string
-}
-
 func (a *App) themeLibrary() {
-	c := ui.Current()
-	// TODO(mygo 1.0): .Background(a.palette.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	if a.themeLibraryEntries == nil {
+		a.themeLibraryEntries = ui.NewSignalFunc(a.state.ThemeLibrary, func(before, after []contracts.ThemeLibraryEntry) bool {
+			return reflect.DeepEqual(before, after)
+		})
+	}
+	if a.themeImportPreview == nil {
+		a.themeImportPreview = ui.NewSignalFunc(a.state.ThemeImport, func(before, after *contracts.ThemeImportPreview) bool {
+			return reflect.DeepEqual(before, after)
+		})
+	}
+	open := ui.NewSignal(false)
+	path := ui.NewSignal("")
+	mode := ui.NewSignal("imported")
 	owner := ui.Column().Key("theme-library").Style(style.Width(style.Fill), style.Radius(10), style.Background(a.palette.Card))
-	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
-	state := ui.Local(owner, "import", func() themeDialogState { return themeDialogState{Mode: "imported"} })
 	owner.Children(func() {
 		a.settingsRow("Theme library", "", func() {
-			textButton(tr("Add theme")).OnClick(func() { state.Open = true; state.Path = ""; state.Mode = "imported" })
+			textButton(tr("Add theme")).OnClick(func() {
+				path.Set("")
+				mode.Set("imported")
+				open.Set(true)
+			})
 		})
-		for _, kind := range []string{"imported", "linked", "editable"} {
-			var entries []contracts.ThemeLibraryEntry
-			for _, entry := range a.state.ThemeLibrary {
-				if entry.SourceKind == kind {
-					entries = append(entries, entry)
+		ui.Dynamic(func() {
+			for _, kind := range []string{"imported", "linked", "editable"} {
+				var entries []contracts.ThemeLibraryEntry
+				for _, entry := range a.themeLibraryEntries.Get() {
+					if entry.SourceKind == kind {
+						entries = append(entries, entry)
+					}
+				}
+				if len(entries) == 0 {
+					continue
+				}
+				line()
+				label := "Imported"
+				if kind != "imported" {
+					label = "Linked"
+				}
+				ui.Text(tr(label)).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(a.palette.Muted), style.Margin(12, 16, 4, 16))
+				for _, entry := range entries {
+					entry := entry
+					ui.Row().Key("theme-entry-"+entry.ID).Style(style.Padding(10, 16), style.Gap(8), style.Align(style.Center)).Children(func() {
+						ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
+							ui.Text(entry.Name).Style(style.FontSize(design.TextSize(design.TextBase)), style.FontWeight(600), style.SingleLine(true))
+							ui.Text(entry.Path).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Muted), style.SingleLine(true))
+							if entry.Warning != "" {
+								ui.Text(entry.Warning).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Readable(a.palette.Warning)))
+							}
+						})
+						if kind != "imported" {
+							textButton(tr("Reload")).Label(tr("Reload theme ") + entry.ID).OnClick(func() { a.dispatch(contracts.Command{Kind: "theme.reload", ID: entry.ID}) })
+						}
+						textButton(tr("Duplicate as editable")).Label(tr("Duplicate theme ") + entry.ID).OnClick(func() { a.dispatch(contracts.Command{Kind: "theme.duplicate", ID: entry.ID}) })
+						textButton(tr("Remove")).Label(tr("Remove theme ") + entry.ID).OnClick(func() { a.dispatch(contracts.Command{Kind: "theme.remove", ID: entry.ID}) })
+					})
 				}
 			}
-			if len(entries) == 0 {
-				continue
-			}
-			line()
-			label := "Imported"
-			if kind != "imported" {
-				label = "Linked"
-			}
-			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(tr(label)).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(a.palette.Muted), style.Margin(12, 16, 4, 16))
-			for _, entry := range entries {
-				entry := entry
-				ui.Row().Key("theme-entry-"+entry.ID).Style(style.Padding(10, 16), style.Gap(8), style.Align(style.Center)).Children(func() {
-					ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
-						ui.Text(entry.Name).Style(style.FontSize(design.TextSize(design.TextBase)), style.FontWeight(600), style.SingleLine(true))
-						// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Text(entry.Path).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Muted), style.SingleLine(true))
-						if entry.Warning != "" {
-							// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Warning)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							ui.Text(entry.Warning).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Readable(a.palette.Warning)))
-						}
-					})
-					if kind != "imported" {
-						textButton(tr("Reload")).Label(tr("Reload theme ") + entry.ID).OnClick(func() { a.dispatch(contracts.Command{Kind: "theme.reload", ID: entry.ID}) })
-					}
-					textButton(tr("Duplicate as editable")).Label(tr("Duplicate theme ") + entry.ID).OnClick(func() { a.dispatch(contracts.Command{Kind: "theme.duplicate", ID: entry.ID}) })
-					textButton(tr("Remove")).Label(tr("Remove theme ") + entry.ID).OnClick(func() { a.dispatch(contracts.Command{Kind: "theme.remove", ID: entry.ID}) })
-				})
-			}
-		}
-	})
-	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep state.Open in a *ui.Signal and pass it
-	ui.DialogBase(&state.Open, func(backdrop, panel ui.Element) {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		backdrop.Background(style.Hex("#000000").Alpha(.55))
-		// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .MaxWidth is an attribute now: put s.MaxWidth(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-		panel.Width(640).MaxWidth(760).Padding(20).Radius(12).Gap(16)
-		a.floatingSurface(panel, 12)
-		ui.Row().Style(style.Gap(16), style.Align(style.Start)).Children(func() {
-			ui.Column().Style(style.Grow(1), style.Gap(4)).Children(func() {
-				ui.Text(tr("Add a theme")).Style(style.FontSize(design.TextSize(design.TextTitle)), style.FontWeight(600))
-				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(tr("Import a local theme into your library or keep it linked to its source.")).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(a.palette.Muted))
-			})
-			iconButton("close", tr("Close theme import")).OnClick(func() { state.Open = false })
 		})
+	})
+	previewForSource := func() *contracts.ThemeImportPreview {
+		preview := a.themeImportPreview.Get()
+		if preview != nil && preview.Path == path.Get() && preview.Mode == mode.Get() {
+			return preview
+		}
+		return nil
+	}
+	a.drawSettingsDialogSignal("add-theme-dialog", "Add a theme", open, 640, false, "", func() {
+		ui.Text(tr("Import a local theme into your library or keep it linked to its source.")).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(a.palette.Muted))
 		ui.Row().Style(style.Gap(10)).Children(func() {
-			for _, mode := range []struct{ id, title, description string }{{"imported", "Import a copy", "Keep a self-contained snapshot."}, {"linked", "Link to file", "Reload changes from the file on disk."}} {
-				mode := mode
-				// TODO(mygo 1.0): controlTileButton no longer takes a context: give the key to the element it makes with .Key
-				b := controlTileButton(state.Mode == mode.id).Style(style.Grow(1)).Label(tr(mode.title))
+			for _, option := range []struct{ id, title, description string }{{"imported", "Import a copy", "Keep a self-contained snapshot."}, {"linked", "Link to file", "Reload changes from the file on disk."}} {
+				selected := func() bool { return mode.Get() == option.id }
+				b := controlTileButton(false).Role(ui.RoleRadio).Checked(selected).Style(
+					style.Grow(1),
+					style.When(selected, style.BorderColor(style.Palette.Accent), style.Background(style.Palette.SurfacePressed),
+						style.Hover(style.Background(style.Palette.SurfacePressed))),
+				).Label(tr(option.title))
 				b.Children(func() {
 					ui.Column().Style(style.Gap(4)).Children(func() {
-						ui.Text(tr(mode.title)).Style(style.FontWeight(600))
-						// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Text(tr(mode.description)).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Muted))
+						ui.Text(tr(option.title)).Style(style.FontWeight(600))
+						ui.Text(tr(option.description)).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Muted))
 					})
 				})
-				b.OnClick(func() { state.Mode = mode.id })
+				b.OnClick(func() { mode.Set(option.id) })
 			}
 		})
 		ui.Row().Style(style.Gap(8)).Children(func() {
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			designsystem.TextInput(c.Key("theme-source-path"), &state.Path).Placeholder(tr("Theme file, package.json, or extension folder")).Label(tr("Theme source path")).Grow(1).AutoFocus()
+			input := designsystem.TextInputSignal(path).Placeholder(tr("Theme file, package.json, or extension folder"))
+			input.Element.Key("theme-source-path").Label(tr("Theme source path")).Style(style.Grow(1)).AutoFocus()
 			textButton(tr("Browse")).OnClick(func() {
 				if a.win == nil {
 					return
@@ -978,46 +978,45 @@ func (a *App) themeLibrary() {
 				if err != nil {
 					a.notification(toastError, err.Error())
 				} else if len(paths) > 0 {
-					state.Path = paths[0]
+					path.Set(paths[0])
 				}
 			})
 		})
-		preview := a.state.ThemeImport
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if preview != nil && preview.Path == state.Path {
+		ui.Dynamic(func() {
+			preview := previewForSource()
+			if preview == nil {
+				return
+			}
 			for _, variant := range preview.Variants {
 				variant := variant
 				selected := variant.Selected
-				designsystem.Checkbox(c.Key("theme-import-"+variant.ID), &selected, variant.Name).OnClick(func() { a.dispatch(contracts.Command{Kind: "theme.select", ID: variant.ID, Enabled: selected}) })
+				designsystem.Checkbox(&selected, variant.Name).Key("theme-import-" + variant.ID).OnChange(func() { a.dispatch(contracts.Command{Kind: "theme.select", ID: variant.ID, Enabled: selected}) })
 			}
 			for _, warning := range preview.Warnings {
-				// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Warning)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(warning).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Readable(a.palette.Warning)))
 			}
 			if preview.Error != "" {
-				// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(preview.Error).Style(style.TextColor(a.palette.Readable(a.palette.Danger)), style.FontSize(design.TextSize(design.TextBase)))
 			}
-		}
+		})
+	}, func() {
 		ui.Row().Style(style.Gap(8), style.Justify(style.End)).Children(func() {
-			textButton(tr("Cancel")).Label(tr("Cancel theme import")).OnClick(func() { state.Open = false })
-			label := "Analyze theme"
-			ready := false
-			if preview != nil && preview.Path == state.Path && len(preview.Variants) > 0 {
-				label = "Import selected"
-				ready = preview.Ready
-			}
-			primaryButton(tr(label)).Disabled(label == "Import selected" && !ready).OnClick(func() {
-				if label == "Analyze theme" {
-					a.dispatch(contracts.Command{Kind: "theme.analyze", Path: state.Path, Name: state.Mode})
-				} else {
-					a.dispatch(contracts.Command{Kind: "theme.import", Name: state.Mode})
-					state.Open = false
+			textButton(tr("Cancel")).Label(tr("Cancel theme import")).OnClick(func() { open.Set(false) })
+			ui.Dynamic(func() {
+				preview := previewForSource()
+				if preview == nil || len(preview.Variants) == 0 {
+					primaryButton(tr("Analyze theme")).OnClick(func() {
+						a.dispatch(contracts.Command{Kind: "theme.analyze", Path: path.Peek(), Name: mode.Peek()})
+					})
+					return
 				}
+				primaryButton(tr("Import selected")).Disabled(!preview.Ready).OnClick(func() {
+					a.dispatch(contracts.Command{Kind: "theme.import", Name: mode.Peek()})
+					open.Set(false)
+				})
 			})
 		})
-	}).Key("add-theme-dialog")
-
+	})
 }
 func (a *App) notificationSettings() {
 	n := &a.state.Settings.Notifications
