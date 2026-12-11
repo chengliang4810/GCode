@@ -273,11 +273,11 @@ func TestFooterContextHoverShowsDetailsAndDismisses(t *testing.T) {
 	}
 }
 
-func TestFooterUsagePopoversSnapOnlyAtActualWindowOverflow(t *testing.T) {
+func TestFooterUsagePopoversFollowNativeWindowPlacement(t *testing.T) {
 	type windowCase struct {
 		name          string
 		width, height int
-		wantX, wantY  float32
+		want          ui.Rect
 	}
 	for _, card := range []struct {
 		name, trigger, panel string
@@ -288,20 +288,20 @@ func TestFooterUsagePopoversSnapOnlyAtActualWindowOverflow(t *testing.T) {
 		// fixed line height at TextSmall (12px × 1.618, snapped to the physical
 		// grid) plus four account rows, so it is not a spacing token.
 		{"accounts", "Account usage", "Account usage menu", 400, 131, []windowCase{
-			{"ordinary", 840, 560, 384, 375},
-			{"three-pixel-gap-is-not-overflow", 459, 560, 3, 375},
-			{"exact-left-edge-is-not-overflow", 456, 560, 0, 375},
-			{"one-pixel-overflow-snaps", 455, 560, 8, 375},
-			{"wide-card-visible-region-starts-at-eight", 360, 560, 8, 375},
-			{"above-card-shifts-down-without-flipping", 840, 140, 384, 8},
-			{"tall-card-visible-region-starts-at-eight", 840, 80, 384, 8},
+			{"ordinary", 840, 560, ui.Rect{X: 384, Y: 375, W: 400, H: 131}},
+			{"three-pixel-gap-uses-native-inset", 459, 560, ui.Rect{X: 8, Y: 375, W: 400, H: 131}},
+			{"left-edge-uses-native-inset", 456, 560, ui.Rect{X: 8, Y: 375, W: 400, H: 131}},
+			{"one-pixel-overflow", 455, 560, ui.Rect{X: 8, Y: 375, W: 400, H: 131}},
+			{"wide-card-keeps-both-insets", 360, 560, ui.Rect{X: 8, Y: 375, W: 344, H: 131}},
+			{"height-is-bounded-by-room-above", 840, 140, ui.Rect{X: 384, Y: 8, W: 400, H: 78}},
+			{"tall-card-stays-within-window", 840, 80, ui.Rect{X: 384, Y: 8, W: 400, H: 18}},
 		}},
 		{"context", "Context usage", "Context window menu", 360, 74, []windowCase{
-			{"ordinary", 840, 560, 456, 432},
-			{"three-and-four-pixel-gaps-are-not-overflow", 387, 132, 3, 4},
-			{"exact-window-edges-are-not-overflow", 384, 128, 0, 0},
-			{"one-pixel-overflow-snaps-both-axes", 383, 127, 8, 8},
-			{"oversized-card-aligns-top-left", 160, 80, 8, 8},
+			{"ordinary", 840, 560, ui.Rect{X: 456, Y: 432, W: 360, H: 74}},
+			{"small-gaps-use-native-insets", 387, 132, ui.Rect{X: 8, Y: 8, W: 360, H: 70}},
+			{"window-edges-use-native-insets", 384, 128, ui.Rect{X: 8, Y: 8, W: 360, H: 66}},
+			{"overflow-on-both-axes", 383, 127, ui.Rect{X: 8, Y: 8, W: 360, H: 65}},
+			{"oversized-card-fits-the-available-space", 160, 80, ui.Rect{X: 8, Y: 8, W: 144, H: 18}},
 		}},
 	} {
 		t.Run(card.name, func(t *testing.T) {
@@ -323,14 +323,8 @@ func TestFooterUsagePopoversSnapOnlyAtActualWindowOverflow(t *testing.T) {
 					tt.Resize(float32(tc.width), float32(tc.height))
 					tt.Advance(time.Second)
 					panel, ok := tt.Find(card.panel)
-					want := ui.Rect{X: tc.wantX, Y: tc.wantY, W: card.width, H: card.height}
-					// Tester.Find reports the visible label intersection, unlike
-					// Handle.Bounds. Oversized raw boxes are covered by the
-					// framework's attachment tests; this checks the visible card.
-					want.W = min(want.W, float32(tc.width)-want.X)
-					want.H = min(want.H, float32(tc.height)-want.Y)
-					if !ok || !nearRect(panel, want) {
-						t.Fatalf("source overflow-only placement = %+v, %v; want %+v", panel, ok, want)
+					if !ok || !nearRect(panel, tc.want) {
+						t.Fatalf("native popover placement = %+v, %v; want %+v", panel, ok, tc.want)
 					}
 				})
 			}

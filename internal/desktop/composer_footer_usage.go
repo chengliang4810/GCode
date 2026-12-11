@@ -490,7 +490,7 @@ func (a *App) footerPopover(anchor ui.Element, open *ui.Signal[bool], label stri
 	}
 	viewport := ui.Current().Size()
 	ui.PopoverBase(anchor, open, func(panel ui.Element) {
-		panel.Label(tr(label)).Style(style.Padding(4), style.Gap(2), style.Radius(12),
+		panel.Label(tr(label)).Style(style.Padding(4), style.Gap(2), style.Radius(12), style.Overflow(style.Scroll),
 			style.Width(func() float32 { return max(1, min(width, viewport.Get().Width-16)) }))
 		if !a.frosted() {
 			design.OverlayShadow(panel)
