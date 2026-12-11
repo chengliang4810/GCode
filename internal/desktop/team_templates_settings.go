@@ -17,8 +17,27 @@ type teamTemplateSettingsState struct {
 	loadingKey  string
 	loading     bool
 	errorText   string
-	detailsOpen bool
+	detailsOpen *ui.Signal[bool]
+	updates     *ui.Signal[uint64]
 	details     contracts.TeamTemplate
+}
+
+func (state *teamTemplateSettingsState) detailsVisibility() *ui.Signal[bool] {
+	if state.detailsOpen == nil {
+		state.detailsOpen = ui.NewSignal(false)
+	}
+	return state.detailsOpen
+}
+
+func (state *teamTemplateSettingsState) changes() *ui.Signal[uint64] {
+	if state.updates == nil {
+		state.updates = ui.NewSignal(uint64(0))
+	}
+	return state.updates
+}
+
+func (state *teamTemplateSettingsState) publish() {
+	state.changes().Update(func(revision uint64) uint64 { return revision + 1 })
 }
 
 func (a *App) teamSettings() {
@@ -31,31 +50,33 @@ func (a *App) teamSettings() {
 			textButton(tr("Create team")).
 				Style(s.NoShrink(true)).OnClick(a.draftGlobalTeamTemplateRequest)
 			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-			textButton(tr("Refresh")).Disabled(state.loading).OnClick(func() { a.requestTeamTemplateList(true) })
+			textButton(tr("Refresh")).Disabled(func() bool { state.changes().Get(); return state.loading }).OnClick(func() { a.requestTeamTemplateList(true) })
 		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if state.errorText != "" {
-			// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(state.errorText).Style(s.Width(s.Fill), s.TextColor(a.palette.Readable(a.palette.Danger)))
-		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if state.loading {
-			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(tr("Loading teams…")).Style(s.TextColor(a.palette.Muted))
-		}
-		templates := a.globalTeamTemplates()
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if len(templates) == 0 && !state.loading {
-			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(tr("No teams yet")).Style(s.TextColor(a.palette.Muted))
-		}
-		for _, template := range templates {
-			a.teamTemplateCard(template)
-		}
+		ui.Dynamic(func() {
+			state.changes().Get()
+			a.transcriptUpdates().Get()
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if state.errorText != "" {
+				// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(state.errorText).Style(s.Width(s.Fill), s.TextColor(a.palette.Readable(a.palette.Danger)))
+			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if state.loading {
+				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("Loading teams…")).Style(s.TextColor(a.palette.Muted))
+			}
+			templates := a.globalTeamTemplates()
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if len(templates) == 0 && !state.loading {
+				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("No teams yet")).Style(s.TextColor(a.palette.Muted))
+			}
+			for _, template := range templates {
+				a.teamTemplateCard(template)
+			}
+		})
 	})
-	if state.detailsOpen {
-		a.teamDetailsDialog()
-	}
+	a.teamDetailsDialog()
 }
 
 func (a *App) draftGlobalTeamTemplateRequest() {
@@ -84,6 +105,7 @@ func (a *App) requestTeamTemplateList(force bool) {
 		return
 	}
 	state.loading, state.errorText, state.loadingKey = true, "", key
+	state.publish()
 	a.dispatch(contracts.Command{Kind: "team.template.list", SessionID: a.sessionID, Team: &contracts.TeamCommand{
 		SessionID: a.sessionID, Scope: "global", Action: "list",
 	}})
@@ -112,7 +134,7 @@ func (a *App) teamTemplateCard(template contracts.TeamTemplate) {
 			textButton(label).
 				Style(s.NoShrink(true)).Label(label + " " + template.Name).OnClick(func() {
 				a.teamTemplatesUI.details = template
-				a.teamTemplatesUI.detailsOpen = true
+				a.teamTemplatesUI.detailsVisibility().Set(true)
 			})
 		})
 		if template.Description != "" {
@@ -142,8 +164,8 @@ func (a *App) teamTemplateRoster(template contracts.TeamTemplate) {
 
 func (a *App) teamDetailsDialog() {
 	state := &a.teamTemplatesUI
-	team := state.details
-	a.drawSettingsDialog("team-details-dialog", "Team details", &state.detailsOpen, 720, false, "", func() {
+	a.drawSettingsDialogSignal("team-details-dialog", "Team details", state.detailsVisibility(), 720, false, "", func() {
+		team := state.details
 		ui.Text(team.Name).Style(s.FontWeight(600))
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if team.Description != "" {
@@ -190,6 +212,7 @@ func (a *App) teamTemplateSettingsCommandFinished(command contracts.Command, err
 	if !state.loading || state.loadingKey != "global|" {
 		return
 	}
+	defer state.publish()
 	if err != nil {
 		state.loading, state.loadedKey, state.errorText = false, "global|", err.Error()
 		return

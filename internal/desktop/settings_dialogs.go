@@ -150,7 +150,7 @@ func (a *App) settingsRemovalDialog() {
 func (a *App) selectSettingsSection(section string) {
 	section = a.canonicalSettingsSection(section)
 	if section != "Subagents" {
-		a.teamTemplatesUI.detailsOpen = false
+		a.teamTemplatesUI.detailsVisibility().Set(false)
 	}
 	if section == "Subagents" && a.section != section {
 		a.teamTemplatesUI.loadedKey = ""
