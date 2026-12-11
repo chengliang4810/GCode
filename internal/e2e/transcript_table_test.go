@@ -327,6 +327,17 @@ func tabToTablePreview(app *nativeApp, id string) {
 		if err := app.client.call("input", map[string]any{"events": []map[string]any{{"type": "key", "key": "Tab"}}}, nil); err != nil {
 			app.t.Fatal(err)
 		}
+		previousFocus := tree.Focus
+		app.await("Tab moves focus from "+previousFocus, func() error {
+			current, err := app.client.tree()
+			if err != nil {
+				return err
+			}
+			if current.Focus == "" || current.Focus == previousFocus {
+				return fmt.Errorf("focus still at %q", current.Focus)
+			}
+			return nil
+		})
 	}
 	app.t.Fatalf("Tab could not reach the table preview action from its table (focus order: %q)", focusTrace)
 }

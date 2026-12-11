@@ -165,7 +165,7 @@ func (a *App) transcriptTableBlock(document *parser.Document, index int) bool {
 							s.Align(s.Center), s.Padding(0, 2), s.Radius(spec.ButtonRadius), s.BorderWidth(spec.BorderWidth),
 							s.BorderColor(a.palette.Border), s.Background(a.palette.Card))
 						ui.Watch(panel.FocusWithin, func(on, _ bool) { toolsFocus.Set(on) })
-						a.transcriptTableActions(table, state, widths, g.width, root, focusActions, source)
+						a.transcriptTableActions(table, state, widths, g.width, root, focusActions, toolsFocus, source)
 					})
 				})
 				ui.Show(func() bool { return state.scroll.MaxX() > 1 }, func() {
@@ -395,7 +395,7 @@ func drawTranscriptTableRow(cells []transcriptTableCell, widths []float32, align
 	return row
 }
 
-func (a *App) transcriptTableActions(table transcriptTableData, state *transcriptTableState, widths []float32, width float32, root ui.Element, enterActions *ui.Signal[bool], session string) {
+func (a *App) transcriptTableActions(table transcriptTableData, state *transcriptTableState, widths []float32, width float32, root ui.Element, enterActions, toolsFocus *ui.Signal[bool], session string) {
 	c := ui.Current()
 	const add, download, expand = "Add table to conversation", "Download", "Zoom in"
 	controls := design.Controls()
@@ -414,11 +414,17 @@ func (a *App) transcriptTableActions(table transcriptTableData, state *transcrip
 	addButton := button("table-add", "plus", add)
 	ui.Watch(enterActions.Get, func(enter, _ bool) {
 		if enter {
-			addButton.Focus()
-			enterActions.Set(false)
+			cancel := c.After(0, func() {
+				addButton.Focus(ui.FocusOptions{PreventScroll: true, FocusVisible: true})
+				toolsFocus.Set(addButton.Focused())
+				enterActions.Set(false)
+			})
+			ui.OnCleanup(cancel)
 		}
 	})
-	addButton.OnShortcut(ui.Shift, ui.KeyTab, func() { root.Focus() })
+	addButton.OnShortcut(ui.Shift, ui.KeyTab, func() {
+		root.Focus(ui.FocusOptions{PreventScroll: true, FocusVisible: true})
+	})
 	addButton.OnClick(func() {
 		a.addTranscriptTableToDraft(session, table.markdownText())
 	})
