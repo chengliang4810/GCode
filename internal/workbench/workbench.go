@@ -56,6 +56,7 @@ type document struct {
 	absolutePath    string
 	linked          bool
 	markdown        markdown.Options
+	markdownAnchor  *ui.Signal[markdownAnchorRequest]
 }
 
 // TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
@@ -999,7 +1000,8 @@ func (s *State) fileTree(host string, p design.Tokens) ui.Element {
 			}
 		})
 	tree.RowHeight(fileSearchRowHeight)
-	return tree.Label(tr("Workspace files")).Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0))
+	tree.Label(tr("Workspace files")).Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0))
+	return tree.Element
 }
 
 func (s *State) activeFile() string {
@@ -1126,7 +1128,12 @@ func (s *State) fileView(id string) {
 		}
 		preview.Children(func() {
 			ui.ScrollView().Style(style.Grow(1), style.Width(style.Fill), style.Padding(20)).Children(func() {
-				markdown.View(linktarget.NormalizeMarkdown(d.editor.Buffer.String()), &d.markdown)
+				preview := markdown.View(linktarget.NormalizeMarkdown(d.editor.Buffer.String()), &d.markdown)
+				ui.Watch(d.anchorRequest().Get, func(request, _ markdownAnchorRequest) {
+					if request.anchor != "" {
+						preview.ScrollToAnchor(request.anchor)
+					}
+				})
 			})
 		})
 		selection.Menu(preview)

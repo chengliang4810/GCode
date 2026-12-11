@@ -278,8 +278,7 @@ func (s *State) navigateDocument(d *document, target linktarget.Target) {
 		d.editor.GoTo(editor.Pos{Line: target.Line - 1, Col: linktarget.CharacterColumn(d.editor.Buffer.String(), target.Line, target.Column)})
 	} else if isMarkdown(d.file.Path) {
 		d.preview = true
-		d.markdown.Anchor = target.Anchor
-		d.markdown.AnchorVersion++
+		d.scrollMarkdownTo(target.Anchor)
 	}
 }
 
@@ -401,8 +400,7 @@ func (s *State) openPreviewLink(d *document, raw string, openExternal func(strin
 		openExternal(target.URL)
 		return nil
 	case linktarget.Anchor:
-		d.markdown.Anchor = target.Anchor
-		d.markdown.AnchorVersion++
+		d.scrollMarkdownTo(target.Anchor)
 		return nil
 	default:
 		return s.openLinkTarget(d.sourceSession, target)
@@ -422,8 +420,7 @@ func (s *State) OpenPreviewLink(sessionID, documentPath, raw string) error {
 	if target.Kind == linktarget.Anchor {
 		for _, d := range s.documents {
 			if d.sourceSession == sessionID && sameHostPath(d.absolutePath, documentPath) {
-				d.markdown.Anchor = target.Anchor
-				d.markdown.AnchorVersion++
+				d.scrollMarkdownTo(target.Anchor)
 				return nil
 			}
 		}
@@ -440,4 +437,22 @@ func (s *State) OpenPreviewLink(sessionID, documentPath, raw string) error {
 		return fmt.Errorf("mail links are unavailable")
 	}
 	return s.openLinkTarget(sessionID, target)
+}
+
+type markdownAnchorRequest struct {
+	anchor   string
+	sequence uint64
+}
+
+func (d *document) anchorRequest() *ui.Signal[markdownAnchorRequest] {
+	if d.markdownAnchor == nil {
+		d.markdownAnchor = ui.NewSignal(markdownAnchorRequest{})
+	}
+	return d.markdownAnchor
+}
+
+func (d *document) scrollMarkdownTo(anchor string) {
+	d.anchorRequest().Update(func(previous markdownAnchorRequest) markdownAnchorRequest {
+		return markdownAnchorRequest{anchor: anchor, sequence: previous.sequence + 1}
+	})
 }
