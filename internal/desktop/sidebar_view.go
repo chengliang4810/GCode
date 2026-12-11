@@ -20,7 +20,7 @@ func (a *App) sidebarView() {
 		p.Fill(ui.Rect{X: bounds.X + bounds.W - 1, Y: bounds.Y, W: 1, H: bounds.H}, a.palette.Border, 0)
 	}).Children(func() {
 		// TODO(mygo 1.0): c.TitleBar() returns a ui.Reader[ui.TitleBar] in 1.0: read it with Get in a binding to follow it
-		bar := c.TitleBar()
+		bar := c.TitleBar().Get()
 		// TODO(mygo 1.0): .Height(titlebarLayoutHeight(bar)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// TODO(mygo 1.0): .Padding(titlebarTopPadding(bar)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Row().Key("sidebar-titlebar").Style(style.Height(titlebarLayoutHeight(bar)), style.Padding(titlebarTopPadding(bar), 8, 0, titlebarNavigationLeft(bar)), style.Gap(4), style.Align(style.Center)).DragWindow().Children(func() {
@@ -40,37 +40,17 @@ func (a *App) sidebarView() {
 		if a.route == "settings" {
 			a.settingsNavigation()
 		} else {
-			if len(a.state.Sessions) > 0 {
-				// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-				c.After(time.Minute)
-			}
+
 			a.sidebarNavigation()
 			a.sidebarListToolbar()
 			rows := a.sidebarRows()
-			a.prepareSidebarList(rows)
-			// List owns native selection/focus/reorder. Its default solid Accent
-			// fill must yield to the reference's row wash, including rounded edges.
-			baseTheme := c.Theme()
-			listTheme := *baseTheme
-			listTheme.Accent = style.Transparent
-			// Shared rows own both state washes, including the child inset and
-			// radius. A native hover wash would paint a second, wider box.
-			listTheme.SurfaceHover = style.Transparent
-			listTheme.AccentText = a.palette.Text
-			// TODO(mygo 1.0): c.Vibrancy() returns a ui.Reader[bool] in 1.0: read it with Get in a binding to follow it
-			rootBackground := design.Glass(a.palette, a.state.Settings.Appearance.Surface, c.Vibrancy())
-			restoreRoot := func() {
-				// TODO(mygo 1.0): .Background(rootBackground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				c.Root().Style(style.Background(rootBackground))
+			reveal := a.prepareSidebarList(rows)
+			key := ui.NewSignal("")
+			if i := a.sidebarUI.selection; i >= 0 && i < len(rows) {
+				key.Set(rows[i].Key)
 			}
-			c.SetTheme(&listTheme)
-			// TODO(mygo 1.0): ui.List takes the items and a key in 1.0, not a *ListState: ui.List(items, func(it T) K { … }, func(it T, r ui.ListRow) { … }); what ListState held are the list's methods (.Select, .SelectMany, .FollowEnd, .RowHeight…)
-			// TODO(mygo 1.0): .Padding(design.Sidebar().PaddingX) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Gap(design.Sidebar().RowGap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): c.TitleBar() returns a ui.Reader[ui.TitleBar] in 1.0: read it with Get in a binding to follow it
-			list := ui.List(&a.sidebarList, len(rows), func(i int) {
-				c.SetTheme(baseTheme)
-				row := rows[i]
+			list := ui.List(rows, func(row sidebarRow) string { return row.Key }, func(row sidebarRow, native ui.ListRow) {
+				i := native.Index()
 				if row.Inset {
 					// Indent the nested row by shrinking its box, not by
 					// shifting it: a margin moves a full-width row past the
@@ -89,15 +69,73 @@ func (a *App) sidebarView() {
 				} else {
 					a.sidebarConversationContent(row)
 				}
-				c.SetTheme(&listTheme)
-				restoreRoot()
-			}).Label(tr("Sessions list")).Style(style.Grow(1), style.Width(style.Fill), style.Padding(4, design.Sidebar().PaddingX, 4, sidebarLeftInset(c.TitleBar())), style.Gap(design.Sidebar().RowGap))
-			c.SetTheme(baseTheme)
-			restoreRoot()
-			list.OnChange(func() { a.openSidebarSelection(rows) }).OnSubmit(func() { a.openSidebarSelection(rows) })
+			}).Label(tr("Sessions list")).Style(style.Grow(1), style.Width(style.Fill),
+				style.Padding(4, design.Sidebar().PaddingX, 4, sidebarLeftInset(c.TitleBar().Get())), style.Gap(design.Sidebar().RowGap))
+			list.Select(key).MenuKeepsSelection().SelectionColor(style.Transparent).SelectionTextColor(a.palette.Text)
+			list.RowStyle(style.Hover(style.Background(style.Transparent)))
+			list.RowLabel(func(row sidebarRow) string {
+				if row.Empty {
+					return a.sidebarEmptyText(row)
+				}
+				if row.Header != "" {
+					return a.sidebarHeaderText(row)
+				}
+				return row.Session.Title
+			}).Reorder(func(from []int, to int) { a.reorderSidebarRows(rows, from, to) })
+			selectRow := func(id string) bool {
+				for i, row := range rows {
+					if row.Key == id && row.Session.ID != "" && row.Header == "" && !row.More && !row.Empty {
+						a.sidebarUI.selection = i
+						return true
+					}
+				}
+				return false
+			}
+			list.OnChange(func() {
+				if selectRow(key.Peek()) {
+					a.openSidebarSelection(rows)
+				}
+			})
+			list.OnActivate(func(row sidebarRow) {
+				if selectRow(row.Key) {
+					a.openSidebarSelection(rows)
+				}
+			})
+			list.OnKey(func(event ui.KeyEvent) bool {
+				if event.Mods != 0 || !list.Focused() {
+					return false
+				}
+				i, step := a.sidebarUI.selection, 1
+				switch event.Key {
+				case ui.KeyUp:
+					step = -1
+					if i < 0 {
+						i = len(rows)
+					}
+				case ui.KeyDown:
+				case ui.KeyHome:
+					i = -1
+				case ui.KeyEnd:
+					i, step = len(rows), -1
+				default:
+					return false
+				}
+				for i += step; i >= 0 && i < len(rows); i += step {
+					if selectRow(rows[i].Key) {
+						key.Set(rows[i].Key)
+						list.ScrollTo(i, 0)
+						a.openSidebarSelection(rows)
+						break
+					}
+				}
+				return true
+			})
+			if reveal >= 0 {
+				list.ScrollTo(reveal, 0)
+			}
 			if a.sidebarUI.focusList {
 				// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
-				list.Focus()
+				list.AutoFocus()
 				a.sidebarUI.focusList = false
 			}
 			list.OnShortcut(0, ui.KeyF2, func() {
@@ -138,7 +176,7 @@ func (a *App) sidebarNavigation() {
 	c := ui.Current()
 	s := design.Sidebar()
 	// TODO(mygo 1.0): c.TitleBar() returns a ui.Reader[ui.TitleBar] in 1.0: read it with Get in a binding to follow it
-	left := sidebarLeftInset(c.TitleBar())
+	left := sidebarLeftInset(c.TitleBar().Get())
 	// TODO(mygo 1.0): .Padding(s.NavigationPaddingY) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Column().Key("sidebar-primary-navigation").Style(style.Width(style.Fill), style.Padding(s.NavigationPaddingY, s.PaddingX, s.NavigationPaddingY, left)).Children(func() {
 		label := tr("New conversation")
@@ -152,9 +190,7 @@ func (a *App) sidebarNavigation() {
 		}
 		newConversation.Children(func() {
 			icon("add-circle", s.IconSize)
-			text := ui.Text(label).Key("sidebar-new-conversation-label").Style(style.Grow(1), style.MinWidth(0), style.SingleLine(true))
-			// TODO(mygo 1.0): ui.TooltipWhenTruncated is not in 1.0: see docs/ui/migration.md
-			ui.TooltipWhenTruncated(newConversation, text, label)
+			ui.Text(label).Key("sidebar-new-conversation-label").Style(style.Grow(1), style.MinWidth(0), style.SingleLine(true)).TooltipTruncated()
 		})
 		// TODO(mygo 1.0): controlSidebarRow no longer takes a context: give the key to the element it makes with .Key
 		controlSidebarRow(tr("Automations"), a.route == "automations").OnClick(func() { a.navigate("automations") }).Children(func() {
@@ -168,9 +204,9 @@ func (a *App) sidebarNavigation() {
 
 func (a *App) sidebarListToolbar() {
 	c := ui.Current()
-	// TODO(mygo 1.0): .Padding(sidebarLeftInset(c.TitleBar()) + design.Sidebar().RowPaddingX) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Padding(sidebarLeftInset(c.TitleBar().Get()) + design.Sidebar().RowPaddingX) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): c.TitleBar() returns a ui.Reader[ui.TitleBar] in 1.0: read it with Get in a binding to follow it
-	ui.Row().Key("sidebar-list-toolbar").Style(style.Width(style.Fill), style.Padding(8, 8, 4, sidebarLeftInset(c.TitleBar())+design.Sidebar().RowPaddingX), style.Gap(2), style.Align(style.Center)).Children(func() {
+	ui.Row().Key("sidebar-list-toolbar").Style(style.Width(style.Fill), style.Padding(8, 8, 4, sidebarLeftInset(c.TitleBar().Get())+design.Sidebar().RowPaddingX), style.Gap(2), style.Align(style.Center)).Children(func() {
 		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(tr("Conversation list")).Style(style.Grow(1), style.SingleLine(true), style.FontSize(design.TextSize(design.TextBase)), style.FontWeight(500), style.TextColor(a.palette.Muted))
 		// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
@@ -251,7 +287,27 @@ func (a *App) sidebarProjectRow(row sidebarRow) {
 	// TODO(mygo 1.0): controlSidebarProjectRow no longer takes a context: give the key to the element it makes with .Key
 	container := controlSidebarProjectRow(row.Header, false, offline)
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	showNewConversation := container.Hovered() || container.FocusWithin()
+	hovered := ui.NewSignal(false)
+	preview := ui.NewSignal(false)
+	c := ui.Current()
+	var cancel func()
+	container.OnHover(func(in bool) {
+		hovered.Set(in)
+		if cancel != nil {
+			cancel()
+			cancel = nil
+		}
+		if in {
+			cancel = c.After(450*time.Millisecond, func() { preview.Set(true) })
+		} else {
+			preview.Set(false)
+		}
+	})
+	ui.OnCleanup(func() {
+		if cancel != nil {
+			cancel()
+		}
+	})
 	// The folder glyph itself carries the folded/open state; project rows show
 	// no separate chevron.
 	container.Children(func() {
@@ -278,7 +334,7 @@ func (a *App) sidebarProjectRow(row sidebarRow) {
 				ui.Box().Label(tr("Device offline")).Children(func() { icon("wifi-off", 12) })
 			}
 		})
-		if found && showNewConversation {
+		ui.Show(func() bool { return found && (hovered.Get() || container.FocusWithin()) }, func() {
 			// TODO(mygo 1.0): inlineIconButton no longer takes a context: give the key to the element it makes with .Key
 			inlineIconButton("more-horizontal", tr("Project actions")).
 				Menu(func(menu *ui.Menu) {
@@ -307,7 +363,7 @@ func (a *App) sidebarProjectRow(row sidebarRow) {
 			inlineIconButton("pen-new-square",
 				fmt.Sprintf(tr("New conversation in %s"), row.Header)).
 				OnClick(func() { a.newProjectConversation(row.ProjectID) })
-		}
+		})
 	})
 	if found {
 		infos := []sidebarHoverInfo{
@@ -315,12 +371,9 @@ func (a *App) sidebarProjectRow(row sidebarRow) {
 			{Icon: "folder", Text: project.Path, Mono: true},
 		}
 		// TODO(mygo 1.0): ui.TooltipBase takes the tip's text in 1.0, which also names the anchor for assistive technology: ui.TooltipBase(anchor, text, fn)
-		ui.TooltipBase(container, func(tip ui.Element) {
-			// Beside the project row, as the session hover card is.
-			// TODO(mygo 1.0): .MarginStart is an attribute now: put s.MarginStart(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .AttachTo is not in 1.0: see docs/ui/migration.md
-			tip.AttachTo(container, style.AnchorEnd, style.AnchorStart).MarginStart(6)
-			tip.Children(func() {
+		ui.Show(preview.Get, func() {
+			ui.AttachTo(container, ui.Placement{Side: ui.SideRight, Align: style.Center, Offset: 6}, func(tip ui.Element) {
+				tip.PassThrough(true).Role(ui.RoleTooltip)
 				controlSidebarHoverCard(row.Header, infos)
 			})
 		})

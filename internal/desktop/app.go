@@ -100,7 +100,6 @@ type App struct {
 	mediaAttempts       map[string]time.Time
 	mediaQueue          []string
 	mediaActive         int
-	sidebarList         ui.ListState
 	sidebarUI           sidebarState
 	commands            commandPaletteState
 	newProject          newProjectState

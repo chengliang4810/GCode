@@ -9,7 +9,8 @@ import (
 	"strings"
 )
 
-func (a *App) prepareSidebarList(rows []sidebarRow) {
+func (a *App) prepareSidebarList(rows []sidebarRow) (reveal int) {
+	reveal = -1
 	cursor := a.sidebarUI.selection
 	stale := cursor >= len(rows) || (cursor >= 0 && rows[cursor].Session.ID != a.sessionID)
 	if !a.sidebarUI.initialized || a.sidebarUI.selectedSession != a.sessionID || stale {
@@ -23,24 +24,10 @@ func (a *App) prepareSidebarList(rows []sidebarRow) {
 		a.sidebarUI.selectedSession = a.sessionID
 		a.sidebarUI.initialized = true
 	}
-	a.sidebarList.Selected = &a.sidebarUI.selection
-	a.sidebarList.Header = func(i int) bool { return a.sidebarHeaderText(rows[i]) != "" || rows[i].More || rows[i].Empty }
-	a.sidebarList.NonStickyHeaders = true
-	a.sidebarList.Key = func(i int) any { return "sidebar-list-row:" + rows[i].Key }
-	a.sidebarList.Label = func(i int) string {
-		if rows[i].Empty {
-			return a.sidebarEmptyText(rows[i])
-		}
-		if rows[i].Header != "" {
-			return a.sidebarHeaderText(rows[i])
-		}
-		return rows[i].Session.Title
-	}
-	a.sidebarList.Reorder = func(from []int, to int) { a.reorderSidebarRows(rows, from, to) }
 	if a.sidebarUI.revealID != "" {
 		for i, row := range rows {
 			if row.Session.ID == a.sidebarUI.revealID && row.Group == a.sidebarUI.revealGroup {
-				a.sidebarList.ScrollIntoView(i)
+				reveal = i
 				a.sidebarUI.revealID = ""
 				a.sidebarUI.revealGroup = ""
 				break
@@ -52,7 +39,7 @@ func (a *App) prepareSidebarList(rows []sidebarRow) {
 			if contracts.SameProjectPath(project.Path, request.Path) && project.DeviceID == request.DeviceID {
 				for i, row := range rows {
 					if row.Project && row.ProjectID == project.ID {
-						a.sidebarList.ScrollIntoView(i)
+						reveal = i
 						a.sidebarUI.revealProject = nil
 						break
 					}
@@ -61,6 +48,7 @@ func (a *App) prepareSidebarList(rows []sidebarRow) {
 			}
 		}
 	}
+	return reveal
 }
 
 func (a *App) selectedSidebarSession(rows []sidebarRow) string {
@@ -100,13 +88,16 @@ func (a *App) sidebarHeader(row sidebarRow, index int) {
 		editor.Children(func() {
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 				// TODO(mygo 1.0): ui.TextInputBase takes a signal in 1.0, not a pointer: keep a.sidebarUI.renameTitle in a *ui.Signal and pass it
-				input := ui.TextInputBase(&a.sidebarUI.renameTitle).OnSubmit(a.commitSidebarRename).Label(tr("Group name")).Style(s.Width(s.Fill), s.MinWidth(0), s.FontSize(design.TextSize(design.TextBase))).OnShortcut(0, ui.KeyEscape, func() { a.cancelSidebarRename("group:" + row.GroupID) })
+				title := ui.NewSignal(a.sidebarUI.renameTitle)
+				input := ui.TextInputBase(title).OnChange(func() { a.sidebarUI.renameTitle = title.Peek() }).OnSubmit(a.commitSidebarRename)
+				input.Label(tr("Group name")).Style(s.Width(s.Fill), s.MinWidth(0), s.FontSize(design.TextSize(design.TextBase))).OnShortcut(0, ui.KeyEscape, func() { a.cancelSidebarRename("group:" + row.GroupID) })
 				if a.sidebarUI.focusRename {
 					// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
-					input.Focus().SetTextSelection(0, len([]rune(a.sidebarUI.renameTitle)))
+					input.SetTextSelection(0, len([]rune(a.sidebarUI.renameTitle)))
+					input.AutoFocus()
 					a.sidebarUI.focusRename = false
 					// TODO(mygo 1.0): .ScrollIntoView takes ui.ScrollIntoViewOptions{Align: …} in 1.0 (zero: as little as shows it) and returns nothing
-					editor.ScrollIntoView()
+					editor.ScrollIntoView(ui.ScrollIntoViewOptions{})
 				}
 				if a.sidebarUI.renameError != "" {
 					message := tr("Rename failed")
