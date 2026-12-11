@@ -85,18 +85,16 @@ func (a *App) memorySettings() {
 }
 
 func (a *App) personalizationSettings() {
-	c := ui.Current()
 	ui.Row().Key("agents-actions").Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
 		sectionTitle(tr("Global instructions"))
 	})
 	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-	input := designsystem.TextArea(c.Key("agents-draft"), &a.agentsDraft).FillWidth().Height(360).Label("AGENTS.md").Disabled(a.agentsLoading)
+	input := designsystem.TextArea(&a.agentsDraft).Element.Key("agents-draft").Style(s.Width(s.Fill), s.Height(360)).Label("AGENTS.md").Disabled(a.agentsLoading)
 	a.settingsInputCommit(input, a.saveGlobalAgentsDraft)
 	a.pluginInstructionsSettings()
 }
 
 func (a *App) pluginInstructionsSettings() {
-	c := ui.Current()
 	const kind = "instructions"
 	hasInstructions := slices.ContainsFunc(a.state.Plugins.Installed, func(plugin contracts.InstalledPlugin) bool {
 		return plugin.Enabled && slices.ContainsFunc(plugin.ManagedComponents, func(component contracts.PluginComponent) bool {
@@ -107,13 +105,13 @@ func (a *App) pluginInstructionsSettings() {
 		return
 	}
 	sectionTitle(tr("Plugin instructions"))
-	search := a.capabilityQuery("Global instructions")
-	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-	designsystem.TextInput(c.Key("resource-search-Global instructions"), search).FillWidth().
-		Label(tr("Search plugin instructions")).Placeholder(tr("Search"))
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if a.pluginComponentSettings(kind, strings.ToLower(strings.TrimSpace(*search))) == 0 {
-		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(tr("No matching plugin instructions")).Style(s.TextColor(a.palette.Muted))
-	}
+	query := a.capabilityQuery("Global instructions")
+	search := ui.NewSignal(*query)
+	input := designsystem.TextInputSignal(search).Placeholder(tr("Search")).OnChange(func() { *query = search.Peek() })
+	input.Element.Key("resource-search-Global instructions").Style(s.Width(s.Fill)).Label(tr("Search plugin instructions"))
+	ui.Dynamic(func() {
+		if a.pluginComponentSettings(kind, strings.ToLower(strings.TrimSpace(search.Get()))) == 0 {
+			ui.Text(tr("No matching plugin instructions")).Style(s.TextColor(a.palette.Muted))
+		}
+	})
 }
