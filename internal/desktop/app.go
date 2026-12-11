@@ -64,7 +64,7 @@ type App struct {
 	capabilityUI                                       capabilitySettingsState
 	settingsRemoval                                    settingsRemovalState
 	settingsImport                                     settingsImportState
-	pendingSettingsInputCommit                         func()
+	pendingSettingsInputCommit                         *settingsInputEdit
 	privacyWordsDraft, privacyAllowDraft               privacyListDraft
 	providerImport                                     providerImportState
 	providerExport                                     providerExportState

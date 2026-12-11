@@ -12,107 +12,87 @@ import (
 )
 
 func (a *App) worktreeBranchPrefixSetting() {
-	c := ui.Current()
 	const key = "worktree-branch-prefix"
 	value := &a.state.Settings.General.WorktreeBranchPrefix
-	owner := ui.Column().Key(key).Style(s.Width(144), s.NoShrink(true))
-	type branchPrefixDraft struct {
-		saved string
-		text  string
-	}
-	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
-	draft := ui.Local(owner, "draft", func() branchPrefixDraft {
-		return branchPrefixDraft{saved: *value, text: *value}
-	})
-	if draft.saved != *value {
-		draft.saved, draft.text = *value, *value
-	}
-	owner.Children(func() {
+	ui.Column().Key(key).Style(s.Width(144), s.NoShrink(true)).Children(func() {
+		draft := ui.NewSignal(*value)
 		commit := func() {
-			prefix := strings.TrimSpace(draft.text)
+			prefix := strings.TrimSpace(draft.Peek())
 			if len(prefix) > 1 {
 				prefix = strings.TrimSuffix(prefix, "/")
 			}
 			if err := contracts.ValidateWorktreeBranchPrefix(prefix); err != nil {
-				draft.text = *value
+				draft.Set(*value)
 				a.notification(toastError, a.t("Use letters, digits, hyphens, underscores and slash-separated segments for the branch prefix."))
 				return
 			}
-			draft.saved, draft.text = prefix, prefix
+			draft.Set(prefix)
 			if prefix != *value {
 				*value = prefix
 				a.saveSettings()
 			}
 		}
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		input := designsystem.TextInput(c.Key(key+"-input"), &draft.text).
-			Label(tr("Edit worktree branch prefix")).Placeholder(contracts.DefaultWorktreeBranchPrefix).FillWidth()
-		a.settingsInputCommit(input, commit).OnSubmit(commit)
+		input := designsystem.TextInputSignal(draft).Placeholder(contracts.DefaultWorktreeBranchPrefix)
+		field := input.Element.Key(key + "-input").Label(tr("Edit worktree branch prefix")).Style(s.Width(s.Fill))
+		input.OnSubmit(a.settingsInputCommit(field, commit))
 	})
 }
 
 func (a *App) settingsPositiveInteger(key, label string, value int, save func(int)) {
-	c := ui.Current()
-	owner := ui.Column().Key(key).Style(s.Width(88), s.NoShrink(true))
-	type numberDraft struct {
-		value int
-		text  string
-	}
-	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
-	draft := ui.Local(owner, "draft", func() numberDraft {
-		return numberDraft{value: value, text: strconv.Itoa(value)}
-	})
-	if draft.value != value {
-		draft.value, draft.text = value, strconv.Itoa(value)
-	}
-	owner.Children(func() {
+	ui.Column().Key(key).Style(s.Width(88), s.NoShrink(true)).Children(func() {
+		draft := ui.NewSignal(strconv.Itoa(value))
 		commit := func() {
-			number, err := strconv.Atoi(strings.TrimSpace(draft.text))
-			draft.text = strconv.Itoa(value)
+			number, err := strconv.Atoi(strings.TrimSpace(draft.Peek()))
 			if err != nil || number < 1 {
+				draft.Set(strconv.Itoa(value))
 				a.notification(toastError, a.t("Enter a whole number of at least 1."))
 				return
 			}
+			draft.Set(strconv.Itoa(number))
 			if number != value {
-				draft.value, draft.text = number, strconv.Itoa(number)
+				value = number
 				save(number)
 			}
 		}
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		input := designsystem.TextInput(c.Key(key+"-input"), &draft.text).FillWidth().Label(tr(label))
-		a.settingsInputCommit(input, commit).OnSubmit(commit)
+		input := designsystem.TextInputSignal(draft)
+		field := input.Element.Key(key + "-input").Style(s.Width(s.Fill)).Label(tr(label))
+		input.OnSubmit(a.settingsInputCommit(field, commit))
 	})
 }
 
+type settingsInputEdit struct {
+	commit func()
+}
+
 func (a *App) flushSettingsEdits() {
-	commit := a.pendingSettingsInputCommit
+	edit := a.pendingSettingsInputCommit
 	a.pendingSettingsInputCommit = nil
 	if a.section == "Personalization" && a.agentsDraft != a.agentsSaved {
 		a.saveGlobalAgentsDraft()
 		return
 	}
-	if commit != nil {
-		commit()
+	if edit != nil {
+		edit.commit()
 	}
 }
 
-// A section change can remove a focused editor before its blur is rendered.
-// Remember the latest edited field so navigation can commit it explicitly.
-func (a *App) settingsInputCommit(input ui.Element, commit func()) ui.Element {
-	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
-	dirty := ui.Local(input, "settings-input-dirty", func() bool { return false })
+// Navigation can remove a field before focus leaves it. Keep its pending
+// commit until blur, submission, or the explicit section-change flush.
+func (a *App) settingsInputCommit(input ui.Element, commit func()) func() {
+	edit := &settingsInputEdit{commit: commit}
 	flush := func() {
-		if !*dirty {
-			return
+		if a.pendingSettingsInputCommit == edit {
+			a.pendingSettingsInputCommit = nil
+			edit.commit()
 		}
-		*dirty = false
-		commit()
 	}
-	if !input.FocusWithin() {
-		flush()
-	}
-	return input.OnChange(func() {
-		*dirty = true
-		a.pendingSettingsInputCommit = flush
+	input.OnChange(func() {
+		a.pendingSettingsInputCommit = edit
+	}).OnFocusLeave(flush)
+	ui.OnCleanup(func() {
+		if a.pendingSettingsInputCommit == edit {
+			a.pendingSettingsInputCommit = nil
+		}
 	})
+	return flush
 }
