@@ -79,7 +79,7 @@ func (a *App) workflowDirectory(sessionID string) workflow.RunDirectory {
 }
 
 type workflowSettingsState struct {
-	open            bool
+	visible         *ui.Signal[bool]
 	modelID         string
 	hasModel        bool
 	concurrency     int
@@ -253,13 +253,11 @@ func (a *App) workflowRunControls(view workflow.RunView, scope string) {
 	}
 	if workflow.CanConfigure(run) {
 		// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
+		state := a.workflowSettingsFor(key)
 		trigger := iconButton("settings-minimalistic", tr("Configure run")).OnClick(func() {
 			a.openWorkflowSettings(key, run.ID)
 		})
-		if state := a.workflowUI.settings[key]; state != nil {
-			// TODO(mygo 1.0): workflowSettingsPopover no longer takes a context: give the key to the element it makes with .Key
-			a.workflowSettingsPopover(trigger, run, state)
-		}
+		a.workflowSettingsPopover(trigger, run, state)
 	}
 	if view.Active() {
 		// TODO(mygo 1.0): controlStopButton no longer takes a context: give the key to the element it makes with .Key
