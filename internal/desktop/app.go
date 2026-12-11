@@ -29,6 +29,7 @@ import (
 // TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 // TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 type App struct {
+	usageRevision                                      *ui.Signal[uint64]
 	captionState                                       *ui.Signal[captionWindowState]
 	themeLibraryEntries                                *ui.Signal[[]contracts.ThemeLibraryEntry]
 	themeImportPreview                                 *ui.Signal[*contracts.ThemeImportPreview]
@@ -620,6 +621,7 @@ func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 			a.adoptSnapshotConversationMetrics(&s)
 		}
 		a.state = s
+		a.refreshUsageView()
 		if a.themeLibraryEntries != nil {
 			a.themeLibraryEntries.Set(s.ThemeLibrary)
 		}

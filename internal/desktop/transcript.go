@@ -829,7 +829,8 @@ func transcriptCopyButton(message contracts.Message) bool {
 func (a *App) transcriptFooter(message contracts.Message, hovered bool) {
 	ui.Row().Style(style.Width(style.Fill), style.MinHeight(max(16, design.TextSize(design.TextSmall)*1.5)), style.Margin(8, 0, 0, 0), style.Gap(6), style.Align(style.Center)).Children(func() {
 		row := ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center))
-		metricsOpen, copyVisible := false, false
+		var metricsOpen func() bool
+		copyVisible := false
 		row.Children(func() {
 			copyVisible = transcriptCopyButton(message)
 			metricsOpen = a.replyMetricsView(message)
@@ -844,9 +845,13 @@ func (a *App) transcriptFooter(message contracts.Message, hovered bool) {
 			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(date(message.CreatedAt.Local(), "Jan 2, 3:04 PM")).Key("message-date:"+message.ID).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Muted))
 		})
-		if !hovered && !metricsOpen && !copyVisible {
-			// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
-			row.Style(ui.LiveOpacity(0))
+		if !hovered && !copyVisible {
+			row.Style(style.Dynamic(func() style.Attr {
+				if metricsOpen() {
+					return ui.LiveOpacity(1)
+				}
+				return ui.LiveOpacity(0)
+			}))
 		}
 	})
 }
