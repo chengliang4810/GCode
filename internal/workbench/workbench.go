@@ -41,6 +41,7 @@ type document struct {
 	editor          *editor.State
 	conflict        *contracts.File
 	reloadOpen      *ui.Signal[bool]
+	fileStatus      *ui.Signal[documentStatus]
 	saveError       string
 	checkingFile    bool
 	closeAfterSave  bool
@@ -57,6 +58,40 @@ type document struct {
 	linked          bool
 	markdown        markdown.Options
 	markdownAnchor  *ui.Signal[markdownAnchorRequest]
+}
+
+type documentStatus struct {
+	errorText                                                  string
+	checking, conflict, canReload, deleted, readOnly, modified bool
+}
+
+func (d *document) statusValue() documentStatus {
+	return documentStatus{
+		errorText: d.saveError, checking: d.checkingFile, conflict: d.conflict != nil,
+		canReload: d.conflict != nil && d.conflict.Loaded && !d.deleted,
+		deleted:   d.deleted, readOnly: d.file.ReadOnly,
+	}
+}
+
+func (d *document) status() *ui.Signal[documentStatus] {
+	if d.fileStatus == nil {
+		d.fileStatus = ui.NewSignal(d.statusValue())
+	}
+	return d.fileStatus
+}
+
+func (d *document) modified() bool {
+	if d.editor == nil {
+		return false
+	}
+	d.editor.Version()
+	return d.editor.Buffer.Modified()
+}
+
+func (d *document) refreshStatus() {
+	if d.fileStatus != nil {
+		d.fileStatus.Set(d.statusValue())
+	}
 }
 
 // TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
@@ -253,7 +288,11 @@ func (s *State) Update(snapshot contracts.Snapshot) {
 		if !found && !d.linked {
 			d.deleted = true
 			d.file.ReadOnly = true
+			if d.editor != nil {
+				d.editor.ReadOnly = true
+			}
 		}
+		d.refreshStatus()
 	}
 	liveTerminals := make(map[string]bool, len(snapshot.Terminals))
 	for _, t := range snapshot.Terminals {
@@ -1014,13 +1053,14 @@ func (s *State) fileView(id string) {
 		// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(d.file.Path).Style(style.SingleLine(true), style.TextColor(p.Muted), style.Grow(1))
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if d.file.ReadOnly {
-			// TODO(mygo 1.0): .TextColor(p.Faint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Show(func() bool { return d.status().Get().readOnly }, func() {
 			ui.Text(tr("Read only")).Style(style.TextColor(p.Faint))
-		} else if d.editor.Buffer.Modified() {
-			// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		})
+		ui.Show(func() bool {
+			return !d.status().Get().readOnly && d.modified()
+		}, func() {
 			ui.Text(tr("Unsaved")).Style(style.TextColor(p.Muted))
-		}
+		})
 		if d.file.Kind == "image" {
 			return
 		}
@@ -1042,40 +1082,48 @@ func (s *State) fileView(id string) {
 			text := tr(label)
 			ui.ButtonBase().Label(text).Style(style.Padding(4, 8)).OnClick(func() { d.preview = !d.preview }).Children(func() { ui.Text(text) })
 		}
-		ui.ButtonBase().Label(tr("Save file")).Disabled(d.file.ReadOnly || d.checkingFile || !d.editor.Buffer.Modified()).Style(style.Padding(4, 8)).OnClick(func() { s.save(id) }).Children(func() { ui.Text(tr("Save")) })
+		ui.ButtonBase().Label(tr("Save file")).Disabled(func() bool {
+			status := d.status().Get()
+			return status.readOnly || status.checking || !d.modified()
+		}).Style(style.Padding(4, 8)).OnClick(func() { s.save(id) }).Children(func() { ui.Text(tr("Save")) })
 	})
 	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if d.saveError != "" && d.conflict == nil && !d.deleted {
-		ui.Row().Style(style.Padding(8, 12), style.Gap(8), style.Align(style.Center)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(p.Readable(p.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			message := ui.Text(d.saveError).Role(ui.RoleAlert).Label(d.saveError).Style(style.TextColor(p.Readable(p.Danger)), style.Grow(1), style.MinWidth(0), style.MaxLines(3))
-			message.TooltipTruncated()
-			label := "Read current file"
-			if d.checkingFile {
-				label = "Reading file…"
-			}
-			designsystem.TextButton(tr(label), designsystem.ButtonPlain).Style(style.NoShrink(true)).Disabled(d.checkingFile).OnClick(func() { s.checkFileVersion(d) })
-		})
-	}
-	canReload := d.conflict != nil && d.conflict.Loaded && !d.deleted
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if d.conflict != nil && !d.deleted {
-		ui.Row().Style(style.Padding(8, 12), style.Gap(8), style.Align(style.Center)).Children(func() {
+	ui.DynamicOn(d.status().Get, func(status documentStatus) {
+		if status.errorText != "" && !status.conflict && !status.deleted {
+			ui.Row().Style(style.Padding(8, 12), style.Gap(8), style.Align(style.Center)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(p.Readable(p.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				message := ui.Text(status.errorText).Role(ui.RoleAlert).Label(status.errorText).Style(style.TextColor(p.Readable(p.Danger)), style.Grow(1), style.MinWidth(0), style.MaxLines(3))
+				message.TooltipTruncated()
+				label := "Read current file"
+				if status.checking {
+					label = "Reading file…"
+				}
+				designsystem.TextButton(tr(label), designsystem.ButtonPlain).Style(style.NoShrink(true)).Disabled(status.checking).OnClick(func() { s.checkFileVersion(d) })
+			})
+		}
+
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+		if status.conflict && !status.deleted {
+			ui.Row().Style(style.Padding(8, 12), style.Gap(8), style.Align(style.Center)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(p.Readable(p.Warning)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(tr("This file changed since it was opened.")).Style(style.TextColor(p.Readable(p.Warning)), style.Grow(1), style.MinWidth(0))
+				designsystem.TextButton(tr("Reload…"), designsystem.ButtonPlain).Style(style.NoShrink(true)).Disabled(!status.canReload).OnClick(func() { d.reloadOpen.Set(true) })
+			})
+		}
+
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+		if status.deleted {
 			// TODO(mygo 1.0): .TextColor(p.Readable(p.Warning)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(tr("This file changed since it was opened.")).Style(style.TextColor(p.Readable(p.Warning)), style.Grow(1), style.MinWidth(0))
-			designsystem.TextButton(tr("Reload…"), designsystem.ButtonPlain).Style(style.NoShrink(true)).Disabled(!canReload).OnClick(func() { d.reloadOpen.Set(true) })
-		})
-	}
-	if canReload {
-		s.reloadConfirmation(d)
-	} else {
-		d.reloadOpen.Set(false)
-	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if d.deleted {
-		// TODO(mygo 1.0): .TextColor(p.Readable(p.Warning)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(tr("This file no longer exists.")).Style(style.TextColor(p.Readable(p.Warning)), style.Padding(8, 12))
-	}
+			ui.Text(tr("This file no longer exists.")).Style(style.TextColor(p.Readable(p.Warning)), style.Padding(8, 12))
+		}
+	})
+	canReload := func() bool { return d.status().Get().canReload }
+	ui.Watch(canReload, func(ready, _ bool) {
+		if !ready {
+			d.reloadOpen.Set(false)
+		}
+	})
+	ui.Show(canReload, func() { s.reloadConfirmation(d) })
 	if d.file.Kind == "image" {
 		s.imagePreview(d.file)
 		return
@@ -1229,17 +1277,20 @@ func (s *State) save(id string) {
 		} else {
 			d.saveError = ""
 		}
+		d.refreshStatus()
 		return true
 	})
 }
 
 func (s *State) checkFileVersion(d *document) {
 	d.checkingFile = true
+	d.refreshStatus()
 	s.commandWithResult(contracts.Command{Kind: "file.open", ID: d.file.ID}, func(err error) bool {
 		d.checkingFile = false
 		if err != nil {
 			d.saveError = err.Error()
 		}
+		d.refreshStatus()
 		return true
 	})
 }
@@ -1265,6 +1316,7 @@ func (s *State) reloadConfirmation(d *document) {
 				d.reloadOpen.Set(false)
 				d.saveError = ""
 				d.focus = true
+				d.refreshStatus()
 			})
 		})
 	})
