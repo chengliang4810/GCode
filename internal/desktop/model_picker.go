@@ -236,7 +236,7 @@ func (a *composerController) modelPopover(anchor ui.Element) ui.Element {
 	c := ui.Current()
 	// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep a.modelMenu in a *ui.Signal and pass it
 	return ui.PopoverBase(anchor, &a.modelMenu, func(panel ui.Element) {
-		panel.OnShortcut(ui.Cmd, ui.KeyF, func() { a.modelSearchOpen = true; a.modelSearch.Focus() })
+		panel.OnShortcut(ui.Cmd, ui.KeyF, func() { a.modelSearchOpen = true; a.refreshModelRows(); a.modelSearch.requestFocus() })
 		if a.picker == nil {
 			a.modelOptionsShortcuts()
 		}
@@ -667,6 +667,24 @@ func (a *composerController) modelOptionRows(model contracts.Model, hidden ...st
 	})
 }
 
+func (a *composerController) modelListSignals() (*ui.Signal[uint64], *ui.Signal[uint64]) {
+	if a.modelRowsRevision == nil {
+		a.modelRowsRevision = ui.NewSignal(uint64(0))
+		a.modelScrollRequest = ui.NewSignal(uint64(0))
+	}
+	return a.modelRowsRevision, a.modelScrollRequest
+}
+
+func (a *composerController) refreshModelRows() {
+	revision, _ := a.modelListSignals()
+	revision.Update(func(n uint64) uint64 { return n + 1 })
+}
+
+func (a *composerController) revealModelCursor() {
+	_, request := a.modelListSignals()
+	request.Update(func(n uint64) uint64 { return n + 1 })
+}
+
 func (a *composerController) openModelList() {
 	if a.modelProvider == "" {
 		a.modelProvider = a.selectedProvider().ID
@@ -678,7 +696,7 @@ func (a *composerController) openModelList() {
 			break
 		}
 	}
-	a.modelList.ScrollIntoView(a.modelCursor)
+	a.revealModelCursor()
 }
 
 func (a *composerController) activateModelRow(rows []modelRow, index int) {
@@ -706,7 +724,12 @@ func (a *composerController) activateModelRow(rows []modelRow, index int) {
 func (a *composerController) modelListPanel(budget, providerWidth, modelWidth float32, modelsOnLeft bool) {
 	c := ui.Current()
 	palette := a.modelPopupPalette()
-	rows := a.modelRows()
+	revision, scroll := a.modelListSignals()
+	readRows := func() []modelRow {
+		revision.Get()
+		return a.modelRows()
+	}
+	rows := readRows()
 	providerCount := 0
 	for _, provider := range a.pickerProviders() {
 		if a.modelProviderOffered(provider) {
@@ -833,28 +856,14 @@ func (a *composerController) modelListPanel(budget, providerWidth, modelWidth fl
 					ui.ScrollView().Style(s.NoShrink(true), s.Width(s.Fill), s.MaxHeight(min(float32(120), height*.4)), s.BorderColor(palette.Border), s.BorderWidth(1, 0, 0, 0)).Children(func() { a.modelOptionsPanel() })
 				}()
 			}
-			if a.modelSearchVisible() {
-				a.modelSearchInput()
-			}
-			if len(rows) == 0 {
-				a.modelCursor = -1
+			searchVisible := func() bool { revision.Get(); return a.modelSearchVisible() }
+			ui.Show(searchVisible, a.modelSearchInput)
+			ui.Show(func() bool { return len(readRows()) == 0 }, func() {
 				ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Padding(8), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-					// TODO(mygo 1.0): .TextColor(palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(tr("No models found")).Style(s.FontSize(design.TextSize(design.TextBase)), s.TextColor(palette.Muted))
 				})
-				return
-			}
-			if a.modelCursor >= len(rows) || a.modelCursor < 0 {
-				a.modelCursor = 0
-			}
-			a.modelList.Key = func(i int) any { return rows[i].model.ID }
-			a.modelList.Label = func(i int) string { return rows[i].model.Label }
-			// The keyboard cursor is navigation state, not a committed model.
-			// Native List selection would paint it before the pointer arrives.
-			a.modelList.Selected = nil
-			// TODO(mygo 1.0): ui.List takes the items and a key in 1.0, not a *ListState: ui.List(items, func(it T) K { … }, func(it T, r ui.ListRow) { … }); what ListState held are the list's methods (.Select, .SelectMany, .FollowEnd, .RowHeight…)
-			list := ui.List(&a.modelList, len(rows), func(i int) {
-				row := rows[i]
+			})
+			list := ui.List(readRows, func(row modelRow) string { return row.model.ID }, func(row modelRow, r ui.ListRow) {
 				m := row.model
 				label := tr(a.controlLabel("Select model")) + " " + m.Label
 				if a.picker != nil {
@@ -866,31 +875,34 @@ func (a *composerController) modelListPanel(budget, providerWidth, modelWidth fl
 				}
 				// TODO(mygo 1.0): .TextColor(a.palette.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				button := ui.ButtonBase().Key("model-choice:"+m.ID).Style(s.Width(s.Fill), s.Height(rowHeight), s.Padding(0, 4, 0, 8), s.Radius(7), s.Gap(4), s.Align(s.Center), s.Justify(s.SpaceBetween), s.TextColor(a.palette.Text)).Label(label)
-				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-				if button.Hovered() {
-					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-					button.Background(a.palette.Hover)
-				}
-				// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-				if button.Hovered() {
-					a.modelCursor = i
-				}
+				button.Style(s.Hover(s.Background(a.palette.Hover))).OnHover(func(in bool) {
+					if in {
+						a.modelCursor = r.Index()
+					}
+				})
 				button.Children(func() {
-					title := ui.Text(m.Label).Style(s.MinWidth(0), s.Shrink(1), s.SingleLine(true), s.FontSize(design.TextSize(design.TextBase)), s.FontWeight(500))
-					// TODO(mygo 1.0): ui.TooltipWhenTruncated is not in 1.0: see docs/ui/migration.md
-					ui.TooltipWhenTruncated(button, title, m.Label)
+					ui.Text(m.Label).Style(s.MinWidth(0), s.Shrink(1), s.SingleLine(true), s.FontSize(design.TextSize(design.TextBase)), s.FontWeight(500)).TooltipTruncated()
 					ui.Box().Style(s.Width(12), s.Height(12)).Children(func() {
 						if a.modelID == m.ID {
 							icon("check", 12)
 						}
 					})
-				}).OnClick(func() { a.activateModelRow(rows, i) })
-			}).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Gap(2)).Focusable()
+				}).OnClick(func() { a.activateModelRow(a.modelRows(), r.Index()) })
+			})
+			list.Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Gap(2)).Focusable()
+			list.DrawOver(func(_ *ui.Painter, _ ui.Rect) {
+				a.modelFirstVisible, a.modelLastVisible = list.Visible()
+			})
+			ui.Watch(scroll.Get, func(_, _ uint64) { list.ScrollTo(a.modelCursor, 0) })
 			if !a.modelSearchVisible() {
 				list.AutoFocus().KeepFocus()
 			}
 			for _, key := range []ui.Key{ui.KeyUp, ui.KeyDown, ui.KeyHome, ui.KeyEnd, ui.KeyPageUp, ui.KeyPageDown} {
 				list.OnShortcut(0, key, func() {
+					rows := a.modelRows()
+					if len(rows) == 0 {
+						return
+					}
 					switch key {
 					case ui.KeyUp:
 						a.modelCursor = max(0, a.modelCursor-1)
@@ -905,17 +917,17 @@ func (a *composerController) modelListPanel(budget, providerWidth, modelWidth fl
 					case ui.KeyPageDown:
 						a.modelCursor = min(len(rows)-1, a.modelCursor+7)
 					}
-					a.modelList.ScrollIntoView(a.modelCursor)
+					a.revealModelCursor()
 				})
 			}
-			list.OnShortcut(0, ui.KeyEnter, func() { a.activateModelRow(rows, a.modelCursor) })
+			list.OnShortcut(0, ui.KeyEnter, func() { a.activateModelRow(a.modelRows(), a.modelCursor) })
 		})
 	}
 	// TODO(mygo 1.0): .Height(leftHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	row := ui.Row().Style(s.Width(s.Fill), s.Height(leftHeight), s.Align(s.Start))
 	if modelsOnLeft {
 		// TODO(mygo 1.0): .Justify is an attribute now: put s.Justify(…) in the element's Style, given a signal or a function of the state
-		row.Justify(s.End)
+		row.Style(s.Justify(s.End))
 	}
 	row.Children(func() {
 		providers()
@@ -961,8 +973,8 @@ func (a *composerController) modelSearchInput() {
 		// TODO(mygo 1.0): ui.TextInputBase takes a signal in 1.0, not a pointer: keep a.modelQuery in a *ui.Signal and pass it
 		// TODO(mygo 1.0): .PlaceholderColor(palette.Faint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.PlaceholderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
-		ui.TextInputBase(&a.modelQuery).Placeholder(tr("Search models…")).OnTextKey(func(k ui.TextKey) bool {
-			a.modelQuery = k.Text()
+		query := ui.NewSignal(a.modelQuery)
+		input := ui.TextInputBase(query).Placeholder(tr("Search models…")).OnTextKey(func(k ui.TextKey) bool {
 			rows := a.modelRows()
 			if len(rows) > 0 && (a.modelCursor < 0 || a.modelCursor >= len(rows)) {
 				a.modelCursor = 0
@@ -975,7 +987,7 @@ func (a *composerController) modelSearchInput() {
 						delta = -1
 					}
 					a.modelCursor = (a.modelCursor + delta + len(rows)) % len(rows)
-					a.modelList.ScrollIntoView(a.modelCursor)
+					a.revealModelCursor()
 				}
 				return true
 			case ui.KeyEnter:
@@ -983,8 +995,21 @@ func (a *composerController) modelSearchInput() {
 				return true
 			}
 			return false
-		}).Key("model-search").Bind(&a.modelSearch).Label(tr(a.controlLabel("Search models"))).Style(s.PlaceholderColor(palette.Faint), s.CaretWidth(2), s.Grow(1), s.MinWidth(0), s.FontSize(design.TextSize(design.TextBase)), s.LineHeight(1.5)).AutoFocus().OnChange(func() { a.modelCursor = 0; a.modelList.ScrollIntoView(0) })
-
+		})
+		input.Key("model-search").Label(tr(a.controlLabel("Search models"))).Style(s.PlaceholderColor(palette.Faint), s.CaretWidth(2), s.Grow(1), s.MinWidth(0), s.FontSize(design.TextSize(design.TextBase)), s.LineHeight(1.5)).AutoFocus()
+		input.OnChange(func() {
+			a.modelQuery = query.Peek()
+			a.modelCursor = 0
+			a.refreshModelRows()
+			a.revealModelCursor()
+		})
+		revision, _ := a.modelListSignals()
+		ui.Watch(revision.Get, func(_, _ uint64) { query.Set(a.modelQuery) })
+		ui.Watch(a.modelSearch.focusRequests().Get, func(request, previous uint64) {
+			if request != previous {
+				input.Focus()
+			}
+		})
 	})
 }
 
@@ -1042,13 +1067,12 @@ func (a *composerController) modelRows() []modelRow {
 }
 
 func (a *composerController) modelGroupButton(id, label string) ui.Element {
-	c := ui.Current()
 	current := a.modelProvider
 	if current == "" {
 		current = a.selectedProvider().ID
 	}
 	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-	b := designsystem.PromptChoice(c.Key("model-provider:"+id), current == id).FillWidth().Label(label).Children(func() {
+	b := designsystem.PromptChoice(current == id).Key("model-provider:" + id).Style(s.Width(s.Fill)).Label(label).Children(func() {
 		for _, provider := range a.pickerProviders() {
 			if provider.ID == id {
 				providerLogo(provider.Logo, 16)
@@ -1062,20 +1086,15 @@ func (a *composerController) modelGroupButton(id, label string) ui.Element {
 		ui.Box().Style(s.Grow(1))
 		icon("alt-arrow-right", 12)
 	})
-	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
-	wasHovered := ui.Local(b, "provider-hover", func() bool { return false })
-	hovered := b.Hovered()
-	if hovered && !*wasHovered && current != id {
-		a.browseModelProvider(id)
-		// The models card can precede this rail when it opens on the left.
-		// TODO(mygo 1.0): c.Invalidate is gone: change a signal, and what reads it updates (from a goroutine, in c.Post)
-		c.Invalidate()
-	}
-	*wasHovered = hovered
+	b.OnHover(func(in bool) {
+		if in {
+			a.browseModelProvider(id)
+		}
+	})
 	b.OnClick(func() {
 		a.browseModelProvider(id)
 		if a.modelSearchVisible() {
-			a.modelSearch.Focus()
+			a.modelSearch.requestFocus()
 		}
 	})
 	return b
@@ -1088,7 +1107,8 @@ func (a *composerController) browseModelProvider(id string) {
 	a.modelProvider = id
 	a.modelQuery = ""
 	a.modelCursor = 0
-	a.modelList.ScrollIntoView(0)
+	a.refreshModelRows()
+	a.revealModelCursor()
 }
 
 func (a *composerController) openModelSettings() {

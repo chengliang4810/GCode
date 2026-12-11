@@ -289,7 +289,7 @@ func TestModelSubmenuHeightDoesNotMoveProviders(t *testing.T) {
 					t.Fatal("scrolled submenu keyboard selection failed")
 				}
 				a.modelMenu = true
-				a.modelList.ScrollIntoView(0)
+				a.centralControls().revealModelCursor()
 				tt.Frame()
 				tt.Advance(100 * time.Millisecond)
 				model, ok := tt.Find("Select model provider-2/model-00")

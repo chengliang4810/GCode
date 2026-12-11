@@ -198,7 +198,7 @@ func TestModelPickerVirtualizesLargeCatalogAndNoResults(t *testing.T) {
 	if err := openTestModelList(tt, "Select model"); err != nil {
 		t.Fatal(err)
 	}
-	first, last := a.modelList.Visible()
+	first, last := a.modelFirstVisible, a.modelLastVisible
 	if last-first > 12 {
 		t.Fatalf("large model catalog was not virtualized: %d..%d", first, last)
 	}
