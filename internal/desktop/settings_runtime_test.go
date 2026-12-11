@@ -169,7 +169,7 @@ func TestGeneralSettingsAutoArchive(t *testing.T) {
 					t.Fatalf("auto-archive choice %q was not displayed and saved", option.label)
 				}
 			}
-			app.runtimeUI.connection.ActiveURL = "http://remote.test"
+			app.setConnectionInfo(contracts.ConnectionInfo{ActiveURL: "http://remote.test"})
 			tt.Frame()
 			if tt.HasText(title) {
 				t.Fatal("remote settings exposed the local auto-archive choice")

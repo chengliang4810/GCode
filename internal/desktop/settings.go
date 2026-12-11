@@ -561,14 +561,17 @@ func (a *App) generalSettings() {
 		a.settingsRow("Language", "", func() {
 			a.languageChoice()
 		})
-		if a.runtimeUI.connection.ActiveURL == "" {
+		ui.Show(func() bool {
+			a.connectionUpdates().Get()
+			return a.runtimeUI.connection.ActiveURL == ""
+		}, func() {
 			line()
 			a.settingsRow("Auto-archive inactive chats", "", func() {
 				a.settingsChoice("Auto-archive inactive chats", &g.AutoArchiveAfter, []settingOption{
 					{"", "Never"}, {"3d", "3 days"}, {"7d", "7 days"}, {"14d", "14 days"}, {"30d", "30 days"},
 				}, nil)
 			})
-		}
+		})
 	})
 	a.settingsCard(func() {
 		a.settingsRow("Worktree branch prefix", "Used for new worktree branches. Leave blank to use feat.", func() {
