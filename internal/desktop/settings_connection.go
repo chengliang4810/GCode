@@ -23,12 +23,23 @@ type devicePairing = contracts.DevicePairing
 // connectionPairingState 是配对弹窗的草稿。草稿归 UI 所有，只有宿主接受配对后
 // 才改动保存的连接；配对码在提交成功、关闭或配对失败重试之外不会留存。
 type connectionPairingState struct {
-	relayPassword             string
-	inviteAddress, inviteName string
-	open                      bool
-	code, name                string
-	busy                      bool
-	err                       string
+	address, code, name, relayPassword *ui.Signal[string]
+	inviteAddress, inviteName          *ui.Signal[string]
+	visible, busy                      *ui.Signal[bool]
+	failure                            *ui.Signal[string]
+}
+
+func newConnectionPairing() *connectionPairingState {
+	return &connectionPairingState{
+		address: ui.NewSignal(""), code: ui.NewSignal(""), name: ui.NewSignal(""), relayPassword: ui.NewSignal(""),
+		inviteAddress: ui.NewSignal(""), inviteName: ui.NewSignal(""),
+		visible: ui.NewSignal(false), busy: ui.NewSignal(false), failure: ui.NewSignal(""),
+	}
+}
+
+func (p *connectionPairingState) clearSecrets() {
+	p.code.Set("")
+	p.relayPassword.Set("")
 }
 
 func (a *App) runtimeDeviceSettings() {
@@ -63,13 +74,10 @@ func (a *App) remoteConnectionSettings() *connectionPairingState {
 		address = info.URL
 	}
 	sectionTitle("Connect to a remote host")
-	var pairing *connectionPairingState
+	pairing := newConnectionPairing()
 	a.settingsCard(func() {
 		owner := ui.Column().Key("remote-connection")
-		// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
-		pairing = ui.Local(owner, "pairing", func() connectionPairingState {
-			return connectionPairingState{name: localDeviceName()}
-		})
+
 		owner.Children(func() {
 			if address != "" {
 				status := "Not connected"
@@ -84,12 +92,17 @@ func (a *App) remoteConnectionSettings() *connectionPairingState {
 			ui.Row().Style(s.Width(s.Fill), s.Padding(12, 16), s.Gap(8)).Children(func() {
 				// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
 				primaryButton(tr("Connect device")).
-					Disabled(state.connectionSaving || !canPair || pairing.busy).
+					Disabled(func() bool { return state.connectionSaving || !canPair || pairing.busy.Get() }).
 					OnClick(func() {
 						// 每次打开都用当前连接信息和本机名称初始化草稿。
-						a.runtimeUI.remoteURL = info.URL
-						pairing.open, pairing.code, pairing.err = true, "", ""
-						pairing.name, pairing.inviteName = localDeviceName(), ""
+						a.runtimeUI.remoteURL = state.connection.URL
+						pairing.address.Set(state.connection.URL)
+						pairing.clearSecrets()
+						pairing.failure.Set("")
+						pairing.name.Set(localDeviceName())
+						pairing.inviteName.Set("")
+						pairing.inviteAddress.Set("")
+						pairing.visible.Set(true)
 					})
 				if info.Enabled || info.ActiveURL != "" {
 					// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
@@ -159,91 +172,100 @@ func (a *App) requestDeviceSwitch(address string) {
 // connectionPairingDialog 承载地址、配对码与设备名称。错误由宿主原样报出：
 // 配对码无效或过期、限流、指纹不符和网络不可达都是用户要看到的真实原因。
 func (a *App) connectionPairingDialog(pairing *connectionPairingState) {
-	c := ui.Current()
-	clipboard := c.Clipboard()
-	a.settingsEditorDialog("connection-pairing-dialog", "Connect to another device", &pairing.open, pairing.busy, 520, pairing.err, func() {
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		designsystem.TextInput(c.Key("pair-address"), &a.runtimeUI.remoteURL).
-			Label(tr("Device address")).AutoFocus()
-		// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-		textButton(tr("Paste pairing link")).Disabled(pairing.busy).OnClick(func() {
-			link, ok := contracts.ParseConnectLink(strings.TrimSpace(clipboard.Text()))
-			if !ok {
-				pairing.err = tr("Copy a GCode pairing link first.")
+	clipboard := ui.Current().Clipboard()
+	ui.Watch(pairing.visible.Get, func(open, _ bool) {
+		if !open {
+			if pairing.busy.Peek() {
+				pairing.visible.Set(true)
 				return
 			}
-			target, err := contracts.ParseTarget(link.Host)
-			if err != nil {
-				pairing.err = err.Error()
-				return
-			}
-			a.runtimeUI.remoteURL = target.Raw
-			pairing.code, pairing.relayPassword, pairing.err = link.Code, "", ""
-			pairing.inviteAddress, pairing.inviteName = target.Raw, link.Name
-		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if pairing.inviteName != "" && strings.TrimSpace(a.runtimeUI.remoteURL) == pairing.inviteAddress {
-			ui.Text(pairing.inviteName)
+			pairing.clearSecrets()
 		}
-		// 配对码在界面上按密码显示，避免落在截图与录屏证据里。
-		designsystem.TextInput(c.Key("pair-code"), &pairing.code).
-			Label(tr("Pairing code")).Password()
-		designsystem.TextInput(c.Key("pair-relay-password"), &pairing.relayPassword).Label(tr("Relay password (optional)")).Password()
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if strings.HasPrefix(a.runtimeUI.remoteURL, "wss://") {
-			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(tr("For an already paired device, leave the pairing code empty to update the relay password.")).Style(s.TextColor(a.palette.Muted))
-		}
-		designsystem.TextInput(c.Key("pair-device-name"), &pairing.name).Label(tr("Device name"))
-		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(tr("On the other device, open its sharing window or run gcode-server pair to get a new invitation.")).
-			Style(s.FontSize(design.TextSize(design.TextBase)), s.LineHeight(1.5), s.TextColor(a.palette.Muted))
-	}, func() {
-		ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(8)).Children(func() {
-			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-			textButton(tr("Cancel")).Disabled(pairing.busy).OnClick(func() {
-				pairing.open, pairing.code, pairing.err, pairing.relayPassword = false, "", "", ""
-			})
-			// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
-			primaryButton(tr("Connect")).Disabled(pairing.busy).OnClick(func() {
-				a.pairConnectionDevice(pairing)
-			})
-		})
 	})
+	a.drawSettingsDialogContent("connection-pairing-dialog", func() string { return tr("Connect to another device") },
+		pairing.visible, 520, pairing.busy.Get, pairing.failure.Get, func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Disabled(pairing.busy.Get).Children(func() {
+				address := designsystem.TextInputSignal(pairing.address).OnChange(func() {
+					a.runtimeUI.remoteURL = pairing.address.Peek()
+				})
+				address.Element.Key("pair-address").Label(tr("Device address")).AutoFocus()
+				textButton(tr("Paste pairing link")).OnClick(func() {
+					link, ok := contracts.ParseConnectLink(strings.TrimSpace(clipboard.Text()))
+					if !ok {
+						pairing.failure.Set(tr("Copy a GCode pairing link first."))
+						return
+					}
+					target, err := contracts.ParseTarget(link.Host)
+					if err != nil {
+						pairing.failure.Set(err.Error())
+						return
+					}
+					a.runtimeUI.remoteURL = target.Raw
+					pairing.address.Set(target.Raw)
+					pairing.code.Set(link.Code)
+					pairing.relayPassword.Set("")
+					pairing.failure.Set("")
+					pairing.inviteAddress.Set(target.Raw)
+					pairing.inviteName.Set(link.Name)
+				})
+				ui.Show(func() bool {
+					return pairing.inviteName.Get() != "" && strings.TrimSpace(pairing.address.Get()) == pairing.inviteAddress.Get()
+				}, func() { ui.Text(pairing.inviteName.Get) })
+				// 配对码在界面上按密码显示，避免落在截图与录屏证据里。
+				code := designsystem.TextInputSignal(pairing.code).Password(true)
+				code.Element.Key("pair-code").Label(tr("Pairing code"))
+				password := designsystem.TextInputSignal(pairing.relayPassword).Password(true)
+				password.Element.Key("pair-relay-password").Label(tr("Relay password (optional)"))
+				ui.Show(func() bool { return strings.HasPrefix(strings.TrimSpace(pairing.address.Get()), "wss://") }, func() {
+					ui.Text(tr("For an already paired device, leave the pairing code empty to update the relay password.")).Style(s.TextColor(a.palette.Muted))
+				})
+				name := designsystem.TextInputSignal(pairing.name)
+				name.Element.Key("pair-device-name").Label(tr("Device name"))
+				ui.Text(tr("On the other device, open its sharing window or run gcode-server pair to get a new invitation.")).
+					Style(s.FontSize(design.TextSize(design.TextBase)), s.LineHeight(1.5), s.TextColor(a.palette.Muted))
+			})
+		}, func() {
+			ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(8)).Children(func() {
+				textButton(tr("Cancel")).Disabled(pairing.busy.Get).OnClick(func() { pairing.visible.Set(false) })
+				primaryButton(tr("Connect")).Disabled(pairing.busy.Get).OnClick(func() { a.pairConnectionDevice(pairing) })
+			})
+		})
 }
 
 func (a *App) pairConnectionDevice(pairing *connectionPairingState) {
-	if a.connections == nil || pairing.busy {
+	if a.connections == nil || pairing.busy.Peek() {
 		return
 	}
 	pairer, ok := a.connections.(devicePairing)
 	if !ok {
 		return
 	}
-	address := strings.TrimSpace(a.runtimeUI.remoteURL)
-	code := strings.TrimSpace(pairing.code)
-	name := strings.TrimSpace(pairing.name)
-	password := pairing.relayPassword
+	address := strings.TrimSpace(pairing.address.Peek())
+	code := strings.TrimSpace(pairing.code.Peek())
+	name := strings.TrimSpace(pairing.name.Peek())
+	password := pairing.relayPassword.Peek()
 	if address == "" {
-		pairing.err = tr("Enter the device address.")
+		pairing.failure.Set(tr("Enter the device address."))
 		return
 	}
 	updatingPassword := code == "" && password != "" && strings.HasPrefix(address, "wss://")
 	if len(code) != pairingCodeLength && !updatingPassword {
-		pairing.err = tr("Enter the 8-character pairing code.")
+		pairing.failure.Set(tr("Enter the 8-character pairing code."))
 		return
 	}
-	pairing.busy, pairing.err = true, ""
+	pairing.busy.Set(true)
+	pairing.failure.Set("")
 	ctx := a.ctx
 	a.backgroundTask(func() func() {
 		info, err := pairer.PairDevice(ctx, contracts.PairDeviceInput{Address: address, PairingCode: code, DeviceName: name, RelayPassword: password})
 		return func() {
-			pairing.busy = false
+			pairing.busy.Set(false)
 			if err != nil {
-				pairing.err = err.Error()
+				pairing.failure.Set(err.Error())
 				return
 			}
-			pairing.open, pairing.code, pairing.err, pairing.relayPassword = false, "", "", ""
+			pairing.clearSecrets()
+			pairing.visible.Set(false)
 			a.runtimeUI.connection = info
 			a.runtimeUI.remoteURL = info.URL
 			if a.switchDevice != nil {
