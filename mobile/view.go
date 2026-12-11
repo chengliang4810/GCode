@@ -758,11 +758,15 @@ func (state *replyCopyState) resultSignal() *ui.Signal[string] {
 
 func (a *app) replyCopyFeedback(k tokens, state *replyCopyState, mine bool) {
 	c := ui.Current()
-	ui.Watch(state.resultSignal().Get, func(result, _ string) {
-		if result != "" {
-			label := a.t(result)
-			c.Announce(label)
-			messageCopyFeedback(k, label, result != "Copied", mine)
+	result := state.resultSignal()
+	ui.Watch(result.Get, func(value, _ string) {
+		if value != "" {
+			c.Announce(a.t(value))
+		}
+	})
+	ui.DynamicOn(result.Get, func(value string) {
+		if value != "" {
+			messageCopyFeedback(k, a.t(value), value != "Copied", mine)
 		}
 	})
 }
