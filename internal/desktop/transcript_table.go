@@ -489,6 +489,9 @@ func (a *App) transcriptTableScrollbar(state *transcriptTableState, width float3
 
 func (a *App) transcriptTablePreview(table transcriptTableData, state *transcriptTableState, natural []float32) {
 	c := ui.Current()
+	if state.preview == nil {
+		state.preview = ui.NewScrollState()
+	}
 	ui.DialogBase(state.previewOpen(), func(backdrop, panel ui.Element) {
 		size := c.Size().Get()
 		width, height := size.Width, size.Height

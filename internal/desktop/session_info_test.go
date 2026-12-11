@@ -263,7 +263,7 @@ func TestSessionInfoBelowPageOverlays(t *testing.T) {
 					a.expanded["session-info-user"], a.expanded["session-info"] = true, true
 					table := parsedTranscriptTable(t, "| A | B |\n|---|---|\n| value | data |")
 					state := transcriptTableState{opened: ui.NewSignal(true)}
-					show := false
+					show := ui.NewSignal(false)
 					tt := ui.NewTester(func() {
 						c := ui.Current()
 						c.SetTheme(a.palette.UI())
@@ -271,7 +271,7 @@ func TestSessionInfoBelowPageOverlays(t *testing.T) {
 						// TODO(mygo 1.0): .Background(a.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						c.Root().Style(s.Background(a.palette.Background))
 						ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill))
-						if show {
+						ui.Show(show.Get, func() {
 							if kind == "table" {
 								a.transcriptTablePreview(table, &state, []float32{120, 120})
 							} else if kind == "tooltip" {
@@ -292,7 +292,7 @@ func TestSessionInfoBelowPageOverlays(t *testing.T) {
 								})
 							}
 
-						}
+						})
 						a.sessionInfo()
 					}, float32(width), 600)
 					tt.Frame()
@@ -301,15 +301,19 @@ func TestSessionInfoBelowPageOverlays(t *testing.T) {
 						t.Fatal("session info missing")
 					}
 					x, y := int(info.X+3), int(info.Y+3)
-					show = true
+					show.Set(true)
 					tt.Frame()
 					if kind == "tooltip" {
 						tt.MoveTo(ui.Point{X: float32(width) - sessionCardWidth/2 - 12, Y: 25})
 					}
 					tt.Advance(time.Second)
+					if kind == "table" && !tt.HasText("Table preview") {
+						t.Fatal("table preview is missing while testing modal blocking")
+					}
 					withCard := tt.Image().RGBAAt(x, y)
 					captureWorkbenchAudit(t, tt, fmt.Sprintf("session-layer-%s-%d-%s", mode, width, kind))
 					a.expanded["session-info"] = false
+					a.refreshSessionInfo()
 					tt.Frame()
 					tt.Advance(time.Second)
 					withoutCard := tt.Image().RGBAAt(x, y)
@@ -317,6 +321,7 @@ func TestSessionInfoBelowPageOverlays(t *testing.T) {
 						t.Fatalf("%s covered by session info: with=%v without=%v", kind, withCard, withoutCard)
 					}
 					a.expanded["session-info"] = true
+					a.refreshSessionInfo()
 					tt.Frame()
 					if kind == "table" {
 						tt.ClickAt(ui.Point{X: info.X + info.W/2, Y: info.Y + info.H/2})
