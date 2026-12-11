@@ -157,14 +157,13 @@ func (p *hostFilePanel) changed() {
 	p.revision.Update(func(revision uint64) uint64 { return revision + 1 })
 }
 
+func (a *app) ownsHostFile(p *hostFilePanel) bool {
+	return a.screen == screenTranscript && a.link == p.owner && a.openSession == p.session
+}
+
 func (a *app) hostFileSheet(k tokens) {
 	ui.DynamicOn(a.hostFile.Get, func(p *hostFilePanel) {
-		if p == nil {
-			return
-		}
-		if a.screen != screenTranscript || a.link != p.owner || a.openSession != p.session {
-			p.stop()
-			a.hostFile.Set(nil)
+		if p == nil || !a.ownsHostFile(p) {
 			return
 		}
 		ui.Watch(p.open.Get, func(open, _ bool) {

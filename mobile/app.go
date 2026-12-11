@@ -199,6 +199,10 @@ func (a *app) syncRoute() {
 		preview.cancel()
 		a.loopback.Set(nil)
 	}
+	if file := a.hostFile.Peek(); file != nil && !a.ownsHostFile(file) {
+		file.stop()
+		a.hostFile.Set(nil)
+	}
 	a.route.Set(mobileRoute{
 		screen: a.screen, host: a.deviceAddress, project: a.projectID, session: a.openSession,
 		drafting: a.drafting, finding: a.conversationFindOpen(), fontPercent: a.fontPercent(),

@@ -176,23 +176,32 @@ func (a *app) draftTargetSheetOpen() bool {
 
 func (a *app) draftTargetSheet(k tokens, draft *newConversationDraft) {
 	open := draft.targetPicker.visibility()
-	ui.Show(open.Get, func() { a.draftTargetSheetContent(k, draft) })
+	ui.Watch(func() bool {
+		if !open.Get() {
+			return false
+		}
+		if draft.submitting || a.chatPanelOpen.Get() || a.phone.panelOpen.Get() || !a.link.connected() {
+			return true
+		}
+		if draft.targetPicker.branches {
+			project, _ := a.link.draftProject(draft.projectID)
+			return !draftProjectSupportsCheckout(project)
+		}
+		return false
+	}, func(invalid, _ bool) {
+		if invalid {
+			open.Set(false)
+		}
+	})
+	ui.Show(open, func() { a.draftTargetSheetContent(k, draft) })
 }
 
 func (a *app) draftTargetSheetContent(k tokens, draft *newConversationDraft) {
 	picker := &draft.targetPicker
-	if draft.submitting || a.chatPanelOpen.Get() || a.phone.panelOpen.Get() || !a.link.connected() {
-		picker.open.Set(false)
-		return
-	}
 	title, search := a.t("Select project"), a.t("Search projects")
 	var project contracts.Project
 	if picker.branches {
 		project, _ = a.link.draftProject(draft.projectID)
-		if !draftProjectSupportsCheckout(project) {
-			picker.open.Set(false)
-			return
-		}
 		title, search = a.t("Branch"), a.t("Search refs")
 	}
 	queryText := ui.NewSignal("")
