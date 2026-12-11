@@ -704,17 +704,18 @@ func controlSidebarHoverCard(title string, infos []sidebarHoverInfo) ui.Element 
 	return card
 }
 
-func controlMessageRailTick(label string, active bool) ui.Element {
+func controlMessageRailTick(label func() string, active func() bool, onHover func(bool)) ui.Element {
 	s := design.MessageRail()
 	button := ui.ButtonBase().Label(label).Checked(active).
 		Style(mygostyle.Width(s.Width), mygostyle.Height(s.SlotHeight), mygostyle.Justify(mygostyle.Start), mygostyle.Align(mygostyle.Center))
 	hovered := false
-	button.OnHover(func(in bool) { hovered = in; button.Repaint() }).
+	button.OnHover(func(in bool) { hovered = in; onHover(in); button.Repaint() }).
 		OnFocus(func(bool) { button.Repaint() })
+	ui.Watch(active, func(_, _ bool) { button.Repaint() })
 	button.Draw(func(p *ui.Painter, bounds ui.Rect) {
 		emphasized := hovered || button.FocusVisible()
 		width, color := s.MarkWidth, mygostyle.Palette.Text.Alpha(.16)
-		if active || emphasized {
+		if active() || emphasized {
 			color = mygostyle.Palette.Text.Alpha(.8)
 		}
 		if emphasized {

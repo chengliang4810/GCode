@@ -155,7 +155,7 @@ func (a *App) chatView() {
 			ui.Spacer().Style(s.Grow(1))
 		}
 		if showRail {
-			ui.Dynamic(func() { a.messageRail(a.transcriptCache.rail) })
+			a.messageRail(a.transcriptCache.rail, scroll, root.Size())
 		}
 		a.composerView(!docked)
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
