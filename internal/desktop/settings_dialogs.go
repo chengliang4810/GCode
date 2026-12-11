@@ -182,8 +182,9 @@ func (a *App) selectSettingsSection(section string) {
 	a.modelsUI.keyRequest++
 	state := &a.capabilityUI
 	state.plugins.closeConfig()
-	state.plugins.detailsID, state.plugins.detailsOpen = "", false
-	state.plugins.sourcesOpen, state.plugins.sourceOpen = false, false
+	state.plugins.showDetails("")
+	state.plugins.showSources(false)
+	state.plugins.sourceOpen = false
 	state.plugins.source = contracts.PluginMarketplaceInput{}
 	state.plugins.sourcePending, state.plugins.sourceError = "", ""
 	state.mcpOpen, state.commandOpen, state.hookOpen = false, false, false

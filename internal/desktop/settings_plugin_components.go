@@ -27,9 +27,8 @@ func (a *App) pluginComponentSettings(kind, query string) int {
 }
 
 func (a *App) pluginComponentRow(plugin contracts.InstalledPlugin, component contracts.PluginComponent) {
-	c := ui.Current()
 	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-	designsystem.ResourceListRow(c.Key("plugin-component-"+component.ID), a.palette.Border).Children(func() {
+	designsystem.ResourceListRow(a.palette.Border).Key("plugin-component-" + component.ID).Children(func() {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
 			if component.Kind == "agents" {
 				controlResourceNameWithTag(component.Name, tr("Global"))
