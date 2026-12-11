@@ -82,7 +82,7 @@ func TestModelMetadataDialogIsIsolatedAndPersistsToRealCore(t *testing.T) {
 		t.Fatal(err)
 	}
 	before, _ = core.Snapshot(context.Background())
-	if len(before.CustomProviders) != 1 || !app.settingsRemoval.Open {
+	if len(before.CustomProviders) != 1 || !app.settingsRemoval.visibility().Peek() {
 		t.Fatal("provider was removed before confirmation")
 	}
 	if err := tt.Click("Cancel"); err != nil {
