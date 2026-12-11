@@ -169,7 +169,7 @@ func TestMobileNotificationQuestionSendsStructuredAnswer(t *testing.T) {
 	a.advanceNotificationQuestion(form, request)
 	form.text[2] = "  Keep the names.  "
 	a.advanceNotificationQuestion(form, request)
-	if !form.accepted || form.open || form.failure != "" {
+	if !form.accepted || sheetOpen(form.open) || form.failure != "" {
 		t.Fatalf("answer form did not accept the request: %+v", form)
 	}
 	select {

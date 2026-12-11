@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/egoist/mygo/ui"
+
 	"gcode/internal/contracts"
 	"gcode/internal/model"
 )
@@ -131,7 +133,7 @@ func (a *app) modelManagementProvider(k tokens, m *modelManagement, config contr
 			// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 			cardRow(k, cardRowOptions{Glyph: icon("trash-bin-minimalistic"), Label: a.t("Remove provider"),
 				Chevron: true, Disabled: m.busy, OnClick: func() {
-					m.editor = &modelSettingsEditor{open: true, kind: removeProviderEditor, config: config}
+					m.editor = &modelSettingsEditor{open: ui.NewSignal(true), kind: removeProviderEditor, config: config}
 				}})
 		}
 	})
@@ -231,7 +233,7 @@ func (a *app) modelManagementDetail(k tokens, m *modelManagement, config contrac
 			// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key
 			cardRow(k, cardRowOptions{Glyph: icon("trash-bin-minimalistic"), Label: a.t("Remove model"),
 				Chevron: true, Disabled: m.busy, OnClick: func() {
-					m.editor = &modelSettingsEditor{open: true, kind: removeModelEditor, config: config, originalModel: candidate.ID}
+					m.editor = &modelSettingsEditor{open: ui.NewSignal(true), kind: removeModelEditor, config: config, originalModel: candidate.ID}
 				}})
 		})
 	}

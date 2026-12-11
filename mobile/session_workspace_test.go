@@ -66,7 +66,7 @@ func TestConversationWorkAreaOpensExactSessionAndBackPreservesConversation(t *te
 				tt.Advance(500 * time.Millisecond)
 			}
 			click("Work area")
-			if !a.workspace.open || !tt.HasText("/worktrees/repair") {
+			if !a.workspace.open.Get() || !tt.HasText("/worktrees/repair") {
 				t.Fatalf("workspace did not open the session directory: %v", tt.Texts())
 			}
 			click("src")
@@ -85,7 +85,7 @@ func TestConversationWorkAreaOpensExactSessionAndBackPreservesConversation(t *te
 			tt.Key(0, ui.KeyEscape)
 			tt.Frame()
 			tt.Advance(500 * time.Millisecond)
-			if a.workspace.open || a.screen != screenTranscript || a.openSession != "worktree-chat" ||
+			if a.workspace.open.Get() || a.screen != screenTranscript || a.openSession != "worktree-chat" ||
 				position.draftSignal().Peek() != "keep my draft" || !tt.HasText("The repair is ready to review.") {
 				t.Fatalf("Back did not restore the same conversation with its draft: %v", tt.Texts())
 			}

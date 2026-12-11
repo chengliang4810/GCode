@@ -14,7 +14,7 @@ import (
 
 type projectPicker struct {
 	owner     *link
-	open      bool
+	open      *ui.Signal[bool]
 	cancel    context.CancelFunc
 	places    contracts.DirectoryLocations
 	listing   contracts.DirectoryListing
@@ -27,7 +27,7 @@ func (a *app) openNewProject() {
 	if !a.link.connected() || a.busy || a.newProject != nil {
 		return
 	}
-	a.newProject = &projectPicker{owner: a.link, open: true}
+	a.newProject = &projectPicker{owner: a.link, open: ui.NewSignal(true)}
 	a.loadProjectPlaces()
 }
 
@@ -36,7 +36,7 @@ func (a *app) closeNewProject() {
 		p.cancel()
 	}
 	if a.newProject != nil {
-		a.newProject.open = false
+		a.newProject.open.Set(false)
 		a.newProject = nil
 	}
 	a.repaint()
@@ -52,8 +52,7 @@ func (a *app) newProjectSheet(k tokens) {
 		return
 	}
 	title := a.t("New project")
-	// TODO(mygo 1.0): phoneBottomSheet no longer takes a context: give the key to the element it makes with .Key
-	phoneBottomSheet(k, &p.open, title, func() {
+	phoneBottomSheet(k, p.open, title, func() {
 		options := barOptions{Title: title, Trailing: func() {
 			// TODO(mygo 1.0): barEntry no longer takes a context: give the key to the element it makes with .Key
 			barEntry(k, barEntryOptions{Label: a.t("Cancel"), OnClick: a.closeNewProject})
@@ -94,7 +93,7 @@ func (a *app) newProjectSheet(k tokens) {
 			})
 		}
 	})
-	if !p.open && a.newProject == p {
+	if !p.open.Get() && a.newProject == p {
 		a.closeNewProject()
 	}
 }
@@ -195,7 +194,7 @@ func (a *app) addProjectFolder() {
 
 func runProjectPickerJob[T any](a *app, work func(context.Context, *remote.Client) (T, error), apply func(*projectPicker, T)) {
 	p := a.newProject
-	if p == nil || p.owner != a.link || !p.open || p.cancel != nil {
+	if p == nil || p.owner != a.link || !p.open.Get() || p.cancel != nil {
 		return
 	}
 	p.owner.mu.Lock()
@@ -213,7 +212,7 @@ func runProjectPickerJob[T any](a *app, work func(context.Context, *remote.Clien
 		defer cancel()
 		result, err := work(ctx, client)
 		a.update(func() {
-			if a.newProject != p || a.link != p.owner || !p.open {
+			if a.newProject != p || a.link != p.owner || !p.open.Get() {
 				return
 			}
 			p.cancel = nil

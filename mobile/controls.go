@@ -74,7 +74,11 @@ func phoneBar(k tokens, o barOptions) ui.Element {
 	return bar
 }
 
-func phoneBottomSheet(k tokens, open *bool, title string, content func()) {
+func sheetOpen(open *ui.Signal[bool]) bool {
+	return open != nil && open.Get()
+}
+
+func phoneBottomSheet(k tokens, open *ui.Signal[bool], title string, content func()) {
 	c := ui.Current()
 	viewport, safeArea := c.Size(), c.SafeArea()
 	ui.DialogBase(open, func(backdrop, panel ui.Element) {

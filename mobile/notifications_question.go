@@ -35,12 +35,13 @@ func (l *link) pendingQuestion(sessionID string) (question *contracts.Question, 
 }
 
 type mobileQuestionForm struct {
-	open, sending, accepted bool
-	sessionID, requestID    string
-	page                    int
-	picks                   [][]bool
-	text                    []string
-	failure                 string
+	open                 *ui.Signal[bool]
+	sending, accepted    bool
+	sessionID, requestID string
+	page                 int
+	picks                [][]bool
+	text                 []string
+	failure              string
 }
 
 func (form *mobileQuestionForm) use(q *contracts.Question) {
@@ -73,7 +74,10 @@ func (a *app) openNotificationQuestion(sessionID string) {
 	if form.sessionID != sessionID {
 		*form = mobileQuestionForm{sessionID: sessionID}
 	}
-	form.open = true
+	if form.open == nil {
+		form.open = ui.NewSignal(false)
+	}
+	form.open.Set(true)
 }
 
 // pendingQuestionEntry remains reachable even when the question predates the
@@ -130,7 +134,7 @@ func (a *app) notificationQuestionSheet(k tokens) {
 		*form = mobileQuestionForm{}
 		return
 	}
-	if !form.open {
+	if !sheetOpen(form.open) {
 		return
 	}
 	q, loading := a.link.pendingQuestion(form.sessionID)
@@ -139,11 +143,10 @@ func (a *app) notificationQuestionSheet(k tokens) {
 		return
 	}
 	title := a.t("Question")
-	// TODO(mygo 1.0): phoneBottomSheet no longer takes a context: give the key to the element it makes with .Key
-	phoneBottomSheet(k, &form.open, title, func() {
+	phoneBottomSheet(k, form.open, title, func() {
 		phoneBar(k, barOptions{Title: title, Trailing: func() {
 			// TODO(mygo 1.0): barIcon no longer takes a context: give the key to the element it makes with .Key
-			barIcon(k, "close", a.t("Close"), false, func() { form.open = false })
+			barIcon(k, "close", a.t("Close"), false, func() { form.open.Set(false) })
 		}})
 		if q == nil {
 			label := "This question is no longer waiting for an answer."
@@ -265,7 +268,8 @@ func (a *app) advanceNotificationQuestion(form *mobileQuestionForm, q *contracts
 				form.failure = a.t("Could not send the answer.") + "\n" + a.describe(err)
 				return
 			}
-			form.accepted, form.open = true, false
+			form.accepted = true
+			form.open.Set(false)
 		})
 	})
 }

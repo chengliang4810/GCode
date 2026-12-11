@@ -11,7 +11,7 @@ import (
 )
 
 type draftTargetPicker struct {
-	open     bool
+	open     *ui.Signal[bool]
 	branches bool
 	query    string
 }
@@ -114,7 +114,7 @@ func (a *app) draftTargetEntry(k tokens, draft *newConversationDraft) {
 		}
 	}
 	openPicker := func(branches bool) {
-		draft.targetPicker = draftTargetPicker{open: true, branches: branches}
+		draft.targetPicker = draftTargetPicker{open: ui.NewSignal(true), branches: branches}
 	}
 	disabled := draft.submitting || !a.link.connected()
 	// TODO(mygo 1.0): card no longer takes a context: give the key to the element it makes with .Key
@@ -149,16 +149,16 @@ func (a *app) draftTargetEntry(k tokens, draft *newConversationDraft) {
 
 // A visible dialog handles Escape first on Android, before the app handles Back.
 func (a *app) draftTargetSheetOpen() bool {
-	return a.drafting && a.screen == screenTranscript && a.deviceNavigation().newChat.targetPicker.open
+	return a.drafting && a.screen == screenTranscript && sheetOpen(a.deviceNavigation().newChat.targetPicker.open)
 }
 
 func (a *app) draftTargetSheet(k tokens, draft *newConversationDraft) {
 	picker := &draft.targetPicker
-	if !picker.open {
+	if !sheetOpen(picker.open) {
 		return
 	}
 	if draft.submitting || a.chatPanelOpen.Get() || a.phone.panelOpen.Get() || !a.link.connected() {
-		picker.open = false
+		picker.open.Set(false)
 		return
 	}
 	title, search := a.t("Select project"), a.t("Search projects")
@@ -166,17 +166,16 @@ func (a *app) draftTargetSheet(k tokens, draft *newConversationDraft) {
 	if picker.branches {
 		project, _ = a.link.draftProject(draft.projectID)
 		if !draftProjectSupportsCheckout(project) {
-			picker.open = false
+			picker.open.Set(false)
 			return
 		}
 		title, search = a.t("Branch"), a.t("Search refs")
 	}
-	// TODO(mygo 1.0): phoneBottomSheet no longer takes a context: give the key to the element it makes with .Key
-	phoneBottomSheet(k, &picker.open, title, func() {
+	phoneBottomSheet(k, picker.open, title, func() {
 		phoneBar(k, barOptions{Title: title, Trailing: func() {
 			// TODO(mygo 1.0): barEntry no longer takes a context: give the key to the element it makes with .Key
 			barEntry(k, barEntryOptions{
-				Label: a.t("Done"), OnClick: func() { picker.open = false },
+				Label: a.t("Done"), OnClick: func() { picker.open.Set(false) },
 			})
 		}})
 		ui.Column().Style(s.Width(s.Fill), s.NoShrink(true)).Children(func() {
@@ -229,14 +228,18 @@ func (a *app) draftProjectRows(k tokens, draft *newConversationDraft, query stri
 
 func (a *app) pickDraftProject(draft *newConversationDraft, id string) {
 	draft.setProject(id)
-	draft.targetPicker.open = false
+	if draft.targetPicker.open != nil {
+		draft.targetPicker.open.Set(false)
+	}
 	a.notice = ""
 }
 
 func (a *app) draftBranchRows(k tokens, draft *newConversationDraft, project contracts.Project, query string) {
 	pick := func(branch string) {
 		draft.branch = branch
-		draft.targetPicker.open = false
+		if draft.targetPicker.open != nil {
+			draft.targetPicker.open.Set(false)
+		}
 		a.notice = ""
 	}
 	// TODO(mygo 1.0): cardRow no longer takes a context: give the key to the element it makes with .Key

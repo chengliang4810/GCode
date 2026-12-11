@@ -260,14 +260,14 @@ func TestComposerStaysAboveKeyboard(t *testing.T) {
 }
 
 func TestPhoneSheetKeepsItsActionAboveKeyboard(t *testing.T) {
-	open := true
+	open := ui.NewSignal(true)
 	tt := ui.NewTester(func() {
 		k := phoneTokens(ui.Current().Theme())
-		phoneBottomSheet(k, &open, "Edit model", func() {
+		phoneBottomSheet(k, open, "Edit model", func() {
 			ui.ScrollView().Style(s.Grow(1), s.Basis(0)).Children(func() {
 				ui.Box().Style(s.Height(1000))
 			})
-			primaryRow(k, actionOptions{Label: "Save", Primary: true, OnClick: func() { open = false }})
+			primaryRow(k, actionOptions{Label: "Save", Primary: true, OnClick: func() { open.Set(false) }})
 		})
 	}, 360, 800)
 	const keyboardTop = 470
@@ -276,7 +276,7 @@ func TestPhoneSheetKeepsItsActionAboveKeyboard(t *testing.T) {
 	if save.H == 0 || save.Y+save.H > keyboardTop {
 		t.Fatalf("sheet action lies behind the keyboard: %+v", save)
 	}
-	if err := tt.Click("Save"); err != nil || open {
+	if err := tt.Click("Save"); err != nil || open.Peek() {
 		t.Fatalf("sheet action did not close the form: %v", err)
 	}
 }

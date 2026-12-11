@@ -25,7 +25,7 @@ const (
 
 type modelSettingsEditor struct {
 	kind          modelEditorKind
-	open          bool
+	open          *ui.Signal[bool]
 	config        contracts.ProviderConfiguration
 	provider      model.Provider
 	candidate     model.Model
@@ -46,19 +46,19 @@ func newProviderEditor(config contracts.ProviderConfiguration) *modelSettingsEdi
 	if p.ID == "" {
 		p.Protocol = model.Chat
 	}
-	return &modelSettingsEditor{kind: providerEditor, open: true, config: config, provider: p}
+	return &modelSettingsEditor{kind: providerEditor, open: ui.NewSignal(true), config: config, provider: p}
 }
 
 func newModelEditor(config contracts.ProviderConfiguration, candidate model.Model) *modelSettingsEditor {
 	candidate.ReasoningLevels = slices.Clone(candidate.ReasoningLevels)
 	candidate.InputTypes = slices.Clone(candidate.InputTypes)
-	return &modelSettingsEditor{kind: configuredModelEditor, open: true, config: config, candidate: candidate, originalModel: candidate.ID,
+	return &modelSettingsEditor{kind: configuredModelEditor, open: ui.NewSignal(true), config: config, candidate: candidate, originalModel: candidate.ID,
 		contextLimit: strconv.Itoa(candidate.ContextWindow), outputLimit: strconv.Itoa(candidate.MaxOutput),
 		inputPrice: strconv.FormatFloat(candidate.InputPrice, 'f', -1, 64), outputPrice: strconv.FormatFloat(candidate.OutputPrice, 'f', -1, 64)}
 }
 
 func newModelImportEditor(config contracts.ProviderConfiguration) *modelSettingsEditor {
-	return &modelSettingsEditor{kind: importModelsEditor, open: true, config: config}
+	return &modelSettingsEditor{kind: importModelsEditor, open: ui.NewSignal(true), config: config}
 }
 
 func (e *modelSettingsEditor) title() string {
@@ -89,13 +89,12 @@ func (a *app) modelManagementEditor(k tokens) {
 	}
 	client, _ := a.link.modelSettingsConnection()
 	e := m.editor
-	if !e.open || client != m.client || !m.canManage {
+	if !e.open.Get() || client != m.client || !m.canManage {
 		m.closeEditor()
 		return
 	}
 	title := a.t(e.title())
-	// TODO(mygo 1.0): phoneBottomSheet no longer takes a context: give the key to the element it makes with .Key
-	phoneBottomSheet(k, &e.open, title, func() {
+	phoneBottomSheet(k, e.open, title, func() {
 		phoneBar(k, barOptions{Title: title, Leading: func() {
 			// TODO(mygo 1.0): barIcon no longer takes a context: give the key to the element it makes with .Key
 			barIcon(k, "close", a.t("Cancel"), false, func() { m.closeEditor() })

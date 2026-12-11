@@ -22,7 +22,8 @@ import (
 type hostFilePanel struct {
 	owner         *link
 	session, file string
-	open, loading bool
+	open          *ui.Signal[bool]
+	loading       bool
 	problem       string
 	version       hostFileVersion
 	picture       ui.ImageSource
@@ -38,7 +39,7 @@ func (a *app) beginHostFile(file string) (context.Context, *hostFilePanel) {
 		a.hostFile.stop()
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	panel := &hostFilePanel{owner: a.link, session: a.openSession, file: file, open: true, loading: true, cancel: cancel}
+	panel := &hostFilePanel{owner: a.link, session: a.openSession, file: file, open: ui.NewSignal(true), loading: true, cancel: cancel}
 	a.hostFile = panel
 	return ctx, panel
 }
@@ -80,7 +81,7 @@ func (a *app) openTranscriptHostFile(file string) {
 			picture = decodeHostFilePicture(version.Body)
 		}
 		a.update(func() {
-			if a.hostFile != panel || !panel.open || a.link != panel.owner || a.openSession != panel.session {
+			if a.hostFile != panel || !panel.open.Get() || a.link != panel.owner || a.openSession != panel.session {
 				return
 			}
 			panel.loading = false
@@ -129,7 +130,7 @@ func (a *app) openTranscriptAttachment(item contracts.Attachment) {
 			picture = decodeHostFilePicture(data)
 		}
 		a.update(func() {
-			if a.hostFile != panel || !panel.open || a.link != panel.owner || a.openSession != panel.session {
+			if a.hostFile != panel || !panel.open.Get() || a.link != panel.owner || a.openSession != panel.session {
 				return
 			}
 			panel.loading = false
@@ -153,17 +154,16 @@ func (a *app) hostFileSheet(k tokens) {
 	if p == nil {
 		return
 	}
-	if a.screen != screenTranscript || a.link != p.owner || a.openSession != p.session || !p.open {
+	if a.screen != screenTranscript || a.link != p.owner || a.openSession != p.session || !p.open.Get() {
 		p.stop()
 		a.hostFile = nil
 		return
 	}
 	name := path.Base(strings.ReplaceAll(p.file, "\\", "/"))
-	// TODO(mygo 1.0): phoneBottomSheet no longer takes a context: give the key to the element it makes with .Key
-	phoneBottomSheet(k, &p.open, name, func() {
+	phoneBottomSheet(k, p.open, name, func() {
 		phoneBar(k, barOptions{Title: name, Trailing: func() {
 			// TODO(mygo 1.0): barEntry no longer takes a context: give the key to the element it makes with .Key
-			barEntry(k, barEntryOptions{Label: a.t("Done"), OnClick: func() { p.open = false }})
+			barEntry(k, barEntryOptions{Label: a.t("Done"), OnClick: func() { p.open.Set(false) }})
 		}})
 		if !p.loading && (p.request.ProjectID != "" || p.version.Body != nil) {
 			label := a.t("Download")
@@ -220,7 +220,7 @@ func (a *app) saveHostFile(p *hostFilePanel, name string) {
 			return err
 		})
 		a.update(func() {
-			if a.hostFile != p || !p.open || a.link != p.owner || a.openSession != p.session {
+			if a.hostFile != p || !p.open.Get() || a.link != p.owner || a.openSession != p.session {
 				return
 			}
 			p.downloading, p.downloadStop = false, nil

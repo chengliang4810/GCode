@@ -117,6 +117,7 @@ type app struct {
 func newApp() *app {
 	return &app{
 		link:              newLink(),
+		workspace:         sessionWorkspace{open: ui.NewSignal(false)},
 		phone:             phoneUI{panel: ui.NewSignal(panelPick), panelOpen: ui.NewSignal(false)},
 		projectQuery:      ui.NewSignal(""),
 		replySourceOpen:   ui.NewSignal(false),
@@ -156,7 +157,7 @@ func (a *app) view() {
 // before the Back key; the window shortcut below is therefore only registered
 // for the page levels that do not have an overlay on top.
 func (a *app) systemBackAvailable() bool {
-	if a.phone.panelOpen.Get() || a.chatPanelOpen.Get() || a.workspace.open || a.replySourceOpen.Get() || a.loopback != nil && a.loopback.open || a.newProject != nil && a.newProject.open || a.draftTargetSheetOpen() || a.notifications.question.open {
+	if a.phone.panelOpen.Get() || a.chatPanelOpen.Get() || a.workspace.open.Get() || a.replySourceOpen.Get() || a.loopback != nil && a.loopback.open.Get() || a.newProject != nil && a.newProject.open.Get() || a.draftTargetSheetOpen() || sheetOpen(a.notifications.question.open) {
 		return false
 	}
 	switch a.screen {

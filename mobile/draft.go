@@ -48,7 +48,7 @@ func (a *app) draftPane(k tokens, back bool) {
 		}
 		phoneBar(k, bar)
 		body := ui.ScrollView().Key("draft-body").Style(s.Grow(1), s.Basis(0))
-		if !a.wide() && draft.swipeReturnSession != "" && !draft.submitting && !draft.targetPicker.open {
+		if !a.wide() && draft.swipeReturnSession != "" && !draft.submitting && !sheetOpen(draft.targetPicker.open) {
 			conversationSwipe(body, func(direction int) {
 				if direction < 0 {
 					if _, exists := a.link.session(draft.swipeReturnSession); exists {

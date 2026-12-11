@@ -9,7 +9,7 @@ import (
 )
 
 type loopbackPreviewPanel struct {
-	open      bool
+	open      *ui.Signal[bool]
 	owner     *link
 	sessionID string
 	url       string
@@ -31,7 +31,7 @@ func (a *app) openLoopbackPreview(raw string) {
 		parent = context.Background()
 	}
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
-	panel := &loopbackPreviewPanel{open: true, owner: owner, sessionID: a.openSession, url: raw, loading: client != nil, cancel: cancel}
+	panel := &loopbackPreviewPanel{open: ui.NewSignal(true), owner: owner, sessionID: a.openSession, url: raw, loading: client != nil, cancel: cancel}
 	a.loopback = panel
 	a.repaint()
 	if client == nil {
@@ -43,7 +43,7 @@ func (a *app) openLoopbackPreview(raw string) {
 		defer cancel()
 		result, err := client.PreviewLoopback(ctx, raw)
 		a.update(func() {
-			if a.loopback != panel || !panel.open || !a.ownsLoopbackPreview(panel) {
+			if a.loopback != panel || !panel.open.Get() || !a.ownsLoopbackPreview(panel) {
 				return
 			}
 			panel.loading = false
@@ -76,11 +76,10 @@ func (a *app) loopbackPreviewSheet(k tokens) {
 		return
 	}
 	title := a.t("Page preview")
-	// TODO(mygo 1.0): phoneBottomSheet no longer takes a context: give the key to the element it makes with .Key
-	phoneBottomSheet(k, &panel.open, title, func() {
+	phoneBottomSheet(k, panel.open, title, func() {
 		phoneBar(k, barOptions{Title: title, Trailing: func() {
 			// TODO(mygo 1.0): barEntry no longer takes a context: give the key to the element it makes with .Key
-			barEntry(k, barEntryOptions{Label: a.t("Done"), OnClick: func() { panel.open = false }})
+			barEntry(k, barEntryOptions{Label: a.t("Done"), OnClick: func() { panel.open.Set(false) }})
 		}})
 		filePathHeading(k, panel.url)
 		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
@@ -97,7 +96,7 @@ func (a *app) loopbackPreviewSheet(k tokens) {
 			})
 		}
 	})
-	if !panel.open {
+	if !panel.open.Get() {
 		panel.cancel()
 		a.loopback = nil
 	}

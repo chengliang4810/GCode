@@ -14,7 +14,7 @@ import (
 
 type conversationSearchState struct {
 	owner *link
-	open  bool
+	open  *ui.Signal[bool]
 	query string
 }
 
@@ -28,7 +28,7 @@ type conversationSearchResult struct {
 func (a *app) conversationSearch() *conversationSearchState {
 	state := &a.search
 	if state.owner != a.link {
-		*state = conversationSearchState{owner: a.link}
+		*state = conversationSearchState{owner: a.link, open: ui.NewSignal(false)}
 	}
 	return state
 }
@@ -38,24 +38,20 @@ func (a *app) conversationSearchButton(k tokens) {
 	// TODO(mygo 1.0): barIcon no longer takes a context: give the key to the element it makes with .Key
 	barIcon(k, "magnifer", a.t("Search conversations"), false, func() {
 		state.query = ""
-		state.open = true
+		state.open.Set(true)
 	})
 }
 
 func (a *app) conversationSearchSheet(k tokens) {
 	state := a.conversationSearch()
-	if !state.open {
-		return
-	}
 	if a.tab() != tabConversations || !a.link.canSearchConversations() {
-		state.open = false
+		state.open.Set(false)
 		return
 	}
 
 	label := a.t("Search conversations")
-	closeSearch := func() { state.open = false }
-	// TODO(mygo 1.0): phoneBottomSheet no longer takes a context: give the key to the element it makes with .Key
-	phoneBottomSheet(k, &state.open, label, func() {
+	closeSearch := func() { state.open.Set(false) }
+	phoneBottomSheet(k, state.open, label, func() {
 		ui.Shortcut(0, ui.KeyBack, closeSearch)
 		// TODO(mygo 1.0): .PaddingX(k.BarEdgeInset) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Row().Style(s.Width(s.Fill), s.NoShrink(true), s.Align(s.Center), s.Padding(0, k.BarEdgeInset, 0, k.BarEdgeInset)).Children(func() {
@@ -94,7 +90,7 @@ func (a *app) conversationSearchSheet(k tokens) {
 					Subtitle: joinReading(result.project, result.branch, archived),
 					Chevron:  true,
 					OnClick: func() {
-						if _, found := a.link.session(result.id); state.open && state.owner == a.link && found {
+						if _, found := a.link.session(result.id); state.open.Get() && state.owner == a.link && found {
 							closeSearch()
 							a.open(result.id)
 						}

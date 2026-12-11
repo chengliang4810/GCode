@@ -64,7 +64,7 @@ func (a *app) messageEditEntry(k tokens, target messageEditTarget) {
 		OnClick: func() {
 			current := state.owner.editableTurnTarget(state.sessionID)
 			if current.messageID == target.messageID {
-				state.sheet = &chatActionSheet{open: true, kind: chatEditMessage, edit: current, text: ui.NewSignal(current.text)}
+				state.sheet = &chatActionSheet{open: ui.NewSignal(true), kind: chatEditMessage, edit: current, text: ui.NewSignal(current.text)}
 			}
 		},
 	})
@@ -72,20 +72,19 @@ func (a *app) messageEditEntry(k tokens, target messageEditTarget) {
 
 func (a *app) messageEditSheet(k tokens, state *chatActionState, panel *chatActionSheet) {
 	title := a.t("Edit message")
-	open := &panel.open
-	if panel.busy {
-		// DialogBase writes false on Back or a backdrop tap. Keep the editor
-		// open until the host answers so a rejected send cannot lose the text.
-		modalOpen := true
-		open = &modalOpen
-	}
+	open := panel.open
+	ui.Watch(open.Get, func(visible, wasVisible bool) {
+		// Keep the draft available while the host handles the request.
+		if !visible && wasVisible && panel.busy {
+			open.Set(true)
+		}
+	})
 	canSend := a.messageEditCanSend(state, panel)
-	// TODO(mygo 1.0): phoneBottomSheet no longer takes a context: give the key to the element it makes with .Key
 	phoneBottomSheet(k, open, title, func() {
 		phoneBar(k, barOptions{Title: title, Trailing: func() {
 			// TODO(mygo 1.0): barEntry no longer takes a context: give the key to the element it makes with .Key
 			barEntry(k, barEntryOptions{
-				Label: a.t("Cancel"), Disabled: panel.busy, OnClick: func() { panel.open = false },
+				Label: a.t("Cancel"), Disabled: panel.busy, OnClick: func() { panel.open.Set(false) },
 			})
 		}})
 		ui.ScrollView().Key("edit-message-scroll").Style(s.Grow(1), s.Basis(0), s.Width(s.Fill)).Children(func() {
@@ -168,5 +167,5 @@ func (a *app) settleEditedMessage(state *chatActionState, panel *chatActionSheet
 	// Do not offer a second replacement while the old transcript is still
 	// visible and the stream update confirming the first is on its way.
 	state.acceptedEditMessage = panel.edit.messageID
-	panel.open = false
+	panel.open.Set(false)
 }

@@ -4,13 +4,15 @@ import (
 	"context"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"gcode/internal/contracts"
 )
 
 // The workspace sits over the existing conversation, keeping its subscription,
 // scroll and composer mounted. Only the host resolves its working directory.
 type sessionWorkspace struct {
-	open      bool
+	open      *ui.Signal[bool]
 	owner     *link
 	sessionID string
 	dir       string
@@ -36,12 +38,13 @@ func (a *app) openSessionWorkspace() {
 		return
 	}
 	w := &a.workspace
-	w.open, w.owner, w.sessionID = true, a.link, a.openSession
+	w.owner, w.sessionID = a.link, a.openSession
+	w.open.Set(true)
 	a.openSessionDirectory("")
 }
 
 func (a *app) closeSessionWorkspace() {
-	a.workspace.open = false
+	a.workspace.open.Set(false)
 	a.workspace.cancelPending()
 	a.repaint()
 }
@@ -49,12 +52,12 @@ func (a *app) closeSessionWorkspace() {
 func (a *app) sessionWorkspaceSheet(k tokens) {
 	w := &a.workspace
 	if w.owner != nil && (w.owner != a.link || w.sessionID != a.openSession || a.screen != screenTranscript) {
+		w.open.Set(false)
 		w.cancelPending()
-		*w = sessionWorkspace{requestID: w.requestID}
+		*w = sessionWorkspace{open: w.open, requestID: w.requestID}
 	}
 	title := a.t("Work area")
-	// TODO(mygo 1.0): phoneBottomSheet no longer takes a context: give the key to the element it makes with .Key
-	phoneBottomSheet(k, &w.open, title, func() {
+	phoneBottomSheet(k, w.open, title, func() {
 		opts := barOptions{Title: title, Trailing: func() {
 			// TODO(mygo 1.0): barEntry no longer takes a context: give the key to the element it makes with .Key
 			barEntry(k, barEntryOptions{Label: a.t("Done"), OnClick: a.closeSessionWorkspace})
@@ -82,7 +85,7 @@ func (a *app) sessionWorkspaceSheet(k tokens) {
 			refresh: a.refreshSessionWorkspace, openDir: a.openSessionDirectory, openFile: a.openSessionFile,
 		})
 	})
-	if !w.open {
+	if !w.open.Get() {
 		// Native Back and the backdrop dismiss through DialogBase.
 		w.cancelPending()
 	}
@@ -90,7 +93,7 @@ func (a *app) sessionWorkspaceSheet(k tokens) {
 
 func (a *app) openSessionDirectory(dir string) {
 	w := &a.workspace
-	if !w.open {
+	if !w.open.Get() {
 		return
 	}
 	w.dir, w.listing, w.preview = dir, filesState{loading: true}, filePreviewState{}
@@ -109,7 +112,7 @@ func (a *app) openSessionDirectory(dir string) {
 
 func (a *app) openSessionFile(path string) {
 	w := &a.workspace
-	if !w.open || path == "" {
+	if !w.open.Get() || path == "" {
 		return
 	}
 	w.preview = filePreviewState{path: path, loading: true}
@@ -173,7 +176,7 @@ func (a *app) runSessionFile(timeout time.Duration, fetch func(context.Context, 
 		defer cancel()
 		apply := fetch(ctx, owner)
 		a.update(func() {
-			if !w.open || a.screen != screenTranscript || w.sessionID != a.openSession ||
+			if !w.open.Get() || a.screen != screenTranscript || w.sessionID != a.openSession ||
 				a.link != owner || w.requestID != requestID {
 				return
 			}

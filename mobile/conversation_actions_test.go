@@ -67,15 +67,15 @@ func TestMobileQueueEditTransferWaitsForAcceptance(t *testing.T) {
 	a := conversationActionApp(t)
 	row := contracts.QueuedMessage{ID: "q1", Attachments: []contracts.Attachment{{ID: "a1", Name: "details.txt"}}}
 	view := &conversationNavigation{}
-	panel := &chatActionSheet{open: true, busy: true, kind: chatQueueEdit, text: ui.NewSignal("Edited message")}
+	panel := &chatActionSheet{open: ui.NewSignal(true), busy: true, kind: chatQueueEdit, text: ui.NewSignal("Edited message")}
 	state := &chatActionState{movingDrafts: map[*conversationNavigation]bool{view: true}}
 	a.settleQueueAction(state, panel, row, view, errors.New("queue action rejected"))
-	if !panel.open || panel.busy || panel.notice == "" || panel.text.Peek() != "Edited message" || view.draftSignal().Peek() != "" {
+	if !panel.open.Get() || panel.busy || panel.notice == "" || panel.text.Peek() != "Edited message" || view.draftSignal().Peek() != "" {
 		t.Fatalf("rejected removal lost the editor or modified the draft: %+v, draft %q", panel, view.draftSignal().Peek())
 	}
 	panel.busy = true
 	a.settleQueueAction(state, panel, row, view, nil)
-	if panel.open || panel.busy || view.draftSignal().Peek() != "Edited message" || len(view.attachments) != 1 || view.attachments[0].ID != "a1" {
+	if panel.open.Get() || panel.busy || view.draftSignal().Peek() != "Edited message" || len(view.attachments) != 1 || view.attachments[0].ID != "a1" {
 		t.Fatalf("accepted removal did not move text and attachments: %+v, %+v", panel, view)
 	}
 	view.attachments[0].Name = "renamed"

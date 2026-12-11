@@ -34,7 +34,7 @@ type chatActionState struct {
 }
 
 type chatActionSheet struct {
-	open     bool
+	open     *ui.Signal[bool]
 	kind     chatActionPanel
 	queuedID string
 	edit     messageEditTarget
@@ -61,7 +61,7 @@ func (a *app) conversationQueue(k tokens, status conversationStatus) {
 	// TODO(mygo 1.0): actionButton no longer takes a context: give the key to the element it makes with .Key
 	actionButton(k, actionOptions{
 		Label:   a.t("%d queued", len(rows)),
-		OnClick: func() { state.sheet = &chatActionSheet{open: true, kind: chatQueue} },
+		OnClick: func() { state.sheet = &chatActionSheet{open: ui.NewSignal(true), kind: chatQueue} },
 	})
 }
 
@@ -93,17 +93,17 @@ func (l *link) conversationQueueRows(sessionID string) []contracts.QueuedMessage
 
 func (a *app) conversationActionSheetOpen() bool {
 	panel := a.chatActions().sheet
-	return a.screen == screenTranscript && panel != nil && panel.open
+	return a.screen == screenTranscript && panel != nil && panel.open.Get()
 }
 
 func (a *app) conversationActionSheet(k tokens) {
 	state := a.chatActions()
 	panel := state.sheet
-	if panel == nil || !panel.open {
+	if panel == nil || !panel.open.Get() {
 		return
 	}
 	if a.screen != screenTranscript || state.sessionID == "" {
-		panel.open = false
+		panel.open.Set(false)
 		return
 	}
 	if panel.kind == chatEditMessage {
@@ -114,18 +114,17 @@ func (a *app) conversationActionSheet(k tokens) {
 	if panel.kind != chatAgents {
 		queue = a.link.conversationQueueRows(state.sessionID)
 		if panel.kind == chatQueue && len(queue) == 0 {
-			panel.open = false
+			panel.open.Set(false)
 			return
 		}
 	}
 	titles := [...]string{a.t("%d queued", len(queue)), a.t("Message"), a.t("Edit queued message"), a.t("Agents")}
 	title := titles[panel.kind]
-	// TODO(mygo 1.0): phoneBottomSheet no longer takes a context: give the key to the element it makes with .Key
-	phoneBottomSheet(k, &panel.open, title, func() {
+	phoneBottomSheet(k, panel.open, title, func() {
 		phoneBar(k, barOptions{Title: title, Trailing: func() {
 			// TODO(mygo 1.0): barEntry no longer takes a context: give the key to the element it makes with .Key
 			barEntry(k, barEntryOptions{
-				Label: a.t("Done"), Disabled: panel.busy, OnClick: func() { panel.open = false },
+				Label: a.t("Done"), Disabled: panel.busy, OnClick: func() { panel.open.Set(false) },
 			})
 		}})
 		ui.ScrollView().Key(panel.kind).Style(s.Grow(1), s.Basis(0), s.Width(s.Fill)).Children(func() {
@@ -281,7 +280,7 @@ func (a *app) settleQueueAction(state *chatActionState, panel *chatActionSheet, 
 	// in the conversation's own draft, even after navigation.
 	destination.draftSignal().Set(panel.text.Peek())
 	destination.attachments = slices.Clone(row.Attachments)
-	panel.open = false
+	panel.open.Set(false)
 }
 
 // queueEditPending locks the composer only while an edit is being moved out
@@ -304,7 +303,7 @@ func (a *app) conversationRecovery(k tokens) {
 		state := a.chatActions()
 		// TODO(mygo 1.0): actionButton no longer takes a context: give the key to the element it makes with .Key
 		actionButton(k, actionOptions{
-			Label: a.t("Agents"), OnClick: func() { state.sheet = &chatActionSheet{open: true, kind: chatAgents} },
+			Label: a.t("Agents"), OnClick: func() { state.sheet = &chatActionSheet{open: ui.NewSignal(true), kind: chatAgents} },
 		})
 	}
 }
@@ -420,7 +419,7 @@ func (a *app) childConversationRows(k tokens, parentID string, panel *chatAction
 		conversationRow(k, rowOptions{
 			Title: sessionTitle(child), Status: status, StatusReading: a.t(status), Online: a.link.connected(),
 			OnClick: func() {
-				panel.open = false
+				panel.open.Set(false)
 				a.open(child.ID)
 			},
 		})
