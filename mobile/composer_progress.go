@@ -4,8 +4,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	"gcode/internal/contracts"
 	"gcode/internal/i18n"
 	"gcode/internal/transcript"
@@ -51,7 +49,6 @@ func composerTodo(messages []contracts.Message) transcript.Row {
 }
 
 func (a *app) composerProgress(k tokens, status conversationStatus) {
-	c := ui.Current()
 	if status.Todo.Label != "" {
 		// TODO(mygo 1.0): stepRow no longer takes a context: give the key to the element it makes with .Key
 		a.stepRow(k, status.Todo, stepStandalone)
@@ -80,11 +77,10 @@ func (a *app) composerProgress(k tokens, status conversationStatus) {
 		if goal.NextAction != "" {
 			body = append(body, a.t("Next: ")+goal.NextAction)
 		}
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		stepRow(c.Key("composer-goal:"+goal.ID), k, stepOptions{
+		stepRow(k, stepOptions{
 			Glyph: icon(glyph), Motion: motion, Detail: goal.Objective, Body: strings.Join(body, "\n"),
 			Accessible: label + ": " + goal.Objective,
-		})
+		}).Key("composer-goal:" + goal.ID)
 	}
 }
 

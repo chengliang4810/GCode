@@ -119,10 +119,8 @@ func (a *app) conversationSheet(k tokens) {
 		"Select model", "Context usage", "Reasoning effort", "Branch chat", "Delete session?",
 	}
 	title := a.t(labels[p.kind])
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	_, height := c.Size()
-	// TODO(mygo 1.0): c.SafeArea() returns a ui.Reader[ui.Insets] in 1.0: read it with Get in a binding to follow it
-	_, _, safeBottom, _ := c.SafeArea()
+	height := c.Size().Get().Height
+	safeBottom := c.SafeArea().Get().Bottom
 	showTitle := p.kind != conversationMore && p.kind != conversationAdd
 	rows := float32(2)
 	if p.kind == conversationMore {

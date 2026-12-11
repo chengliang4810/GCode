@@ -95,8 +95,7 @@ func (a *app) phoneTokens() tokens {
 	k.NavHeight = max(k.NavHeight, k.NavIcon+k.GapSmall+k.Caption*1.35+k.GapSmall*2)
 	k.ComposerFooterHeight = max(k.ComposerFooterHeight, k.Body*1.4)
 	if systemScale > 1 {
-		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-		_, height := c.Size()
+		height := c.Size().Get().Height
 		if height <= 400 {
 			// A landscape phone has only a few rows above its enlarged bottom
 			// bar. Keep the two settings cards separated, but do not start the
@@ -405,10 +404,8 @@ func (a *app) phoneSheet(k tokens) {
 		a.closeModelManagement()
 	}
 	title := a.panelTitle()
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	_, height := c.Size()
-	// TODO(mygo 1.0): c.SafeArea() returns a ui.Reader[ui.Insets] in 1.0: read it with Get in a binding to follow it
-	_, _, safeBottom, _ := c.SafeArea()
+	height := c.Size().Get().Height
+	safeBottom := c.SafeArea().Get().Bottom
 	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep a.phone.panelOpen in a *ui.Signal and pass it
 	ui.DialogBase(&a.phone.panelOpen, func(backdrop, panel ui.Element) {
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state

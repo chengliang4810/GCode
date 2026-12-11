@@ -76,10 +76,9 @@ func phoneBar(k tokens, o barOptions) ui.Element {
 
 func phoneBottomSheet(k tokens, open *bool, title string, content func()) {
 	c := ui.Current()
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	_, height := c.Size()
-	// TODO(mygo 1.0): c.SafeArea() returns a ui.Reader[ui.Insets] in 1.0: read it with Get in a binding to follow it
-	safeTop, _, safeBottom, _ := c.SafeArea()
+	height := c.Size().Get().Height
+	safe := c.SafeArea().Get()
+	safeTop, safeBottom := safe.Top, safe.Bottom
 	ui.DialogBase(open, func(backdrop, panel ui.Element) {
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		backdrop.Background(s.RGBA(0, 0, 0, 0.33))
@@ -111,11 +110,7 @@ func barIconBase(k tokens, name, label string, disabled bool) ui.Element {
 	// TODO(mygo 1.0): .Size(k.TapTarget) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .Radius(k.ButtonRadius) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	button := ui.ButtonBase().Style(s.Width(k.TapTarget), s.Height(k.TapTarget), s.Radius(k.ButtonRadius)).Label(label).Disabled(disabled)
-	// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-	if button.Pressed() {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		button.Background(k.Hit)
-	}
+	button.Style(s.Pressed(s.Background(k.Hit)))
 	button.Children(func() {
 		// TODO(mygo 1.0): .Size(k.NavIcon) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// TODO(mygo 1.0): .TextColor(k.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -592,10 +587,10 @@ func emptyState(k tokens, o emptyOptions) ui.Element {
 	padTop, padBottom := k.PagePadding, k.PagePadding
 	if o.Pairing {
 		gap = k.PairingGap
-		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-		width, height := c.Size()
-		// TODO(mygo 1.0): c.SafeArea() returns a ui.Reader[ui.Insets] in 1.0: read it with Get in a binding to follow it
-		top, _, bottom, _ := c.SafeArea()
+		viewport := c.Size().Get()
+		width, height := viewport.Width, viewport.Height
+		safe := c.SafeArea().Get()
+		top, bottom := safe.Top, safe.Bottom
 		if height > width && bottom < keyboardInset {
 			// Balance the portrait layout when the system bars have different
 			// heights. Controls still fit inside the native safe area.
@@ -1147,17 +1142,15 @@ const keyboardInset = 120
 // rather than a word (theme.go). Both stay green, so the choice reads as one.
 func bottomNav(k tokens, items []navItem, selected int, onSelect func(int)) ui.Element {
 	c := ui.Current()
-	// TODO(mygo 1.0): c.SafeArea() returns a ui.Reader[ui.Insets] in 1.0: read it with Get in a binding to follow it
-	_, _, bottom, _ := c.SafeArea()
+	safe := c.SafeArea()
 	// TODO(mygo 1.0): .Background(k.Page) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Padding(bottom) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Margin(-bottom) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Margin(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .BorderWidth(k.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .BorderColor(k.Divider) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	bar := ui.Row().Style(s.Width(s.Fill), s.NoShrink(true), s.Background(k.Page), s.Padding(0, 0, bottom, 0), s.Margin(0, 0, -bottom, 0), s.BorderColor(k.Divider), s.BorderWidth(k.Hairline, 0, 0, 0)).Role(ui.RoleTabList)
-	if bottom >= keyboardInset {
-		return bar.Hidden(true)
-	}
+	bar := ui.Row().Style(s.Width(s.Fill), s.NoShrink(true), s.Background(k.Page), s.Dynamic(func() s.Attr {
+		bottom := safe.Get().Bottom
+		return s.Of(s.Padding(0, 0, bottom, 0), s.Margin(0, 0, -bottom, 0))
+	}), s.BorderColor(k.Divider), s.BorderWidth(k.Hairline, 0, 0, 0)).Role(ui.RoleTabList)
+	bar.Hidden(func() bool { return safe.Get().Bottom >= keyboardInset })
 	bar.Children(func() {
 		for i, item := range items {
 			i, item := i, item

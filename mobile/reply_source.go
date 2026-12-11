@@ -56,10 +56,9 @@ func (a *app) replySourceSheet(k tokens) {
 		*panel = replySourcePanel{}
 	}
 	title := a.t("Select text")
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	_, height := c.Size()
-	// TODO(mygo 1.0): c.SafeArea() returns a ui.Reader[ui.Insets] in 1.0: read it with Get in a binding to follow it
-	safeTop, _, safeBottom, _ := c.SafeArea()
+	height := c.Size().Get().Height
+	safe := c.SafeArea().Get()
+	safeTop, safeBottom := safe.Top, safe.Bottom
 	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep panel.open in a *ui.Signal and pass it
 	ui.DialogBase(&panel.open, func(backdrop, dialog ui.Element) {
 		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state

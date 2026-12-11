@@ -679,7 +679,6 @@ func joinReading(parts ...string) string {
 // to assistive technology: at 360 DIP a path takes the room the name needs, and
 // the name is what a person recognises (survey.md §4b).
 func (a *app) stepRow(k tokens, step transcript.Row, rail stepRail) {
-	c := ui.Current()
 	label := ""
 	if step.Label != "" {
 		label = a.t(step.Label)
@@ -726,13 +725,12 @@ func (a *app) stepRow(k tokens, step transcript.Row, rail stepRail) {
 			}
 		}
 	}
-	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-	stepRow(c.Key("step:"+step.ID), k, stepOptions{
+	stepRow(k, stepOptions{
 		Label: label, Detail: detail, DetailSuffix: diff, Meta: meta,
 		Failed: step.Status == transcript.StatusFailed,
 		Body:   step.Body, Accessible: accessible,
 		Rail: rail, Glyph: icon(step.Glyph), ResultGlyph: resultGlyph, Motion: motion,
-	})
+	}).Key("step:" + step.ID)
 }
 
 // stepMeta keeps status and result details below the tool's title.
