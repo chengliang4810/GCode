@@ -11,10 +11,15 @@ func (a *App) remoteConnectionStatusVisible() bool {
 }
 
 func (a *App) remoteConnectionStatus() {
+	updates := a.connectionUpdates()
+	ui.Show(func() bool {
+		updates.Get()
+		return a.remoteConnectionStatusVisible()
+	}, a.remoteConnectionAlert)
+}
+
+func (a *App) remoteConnectionAlert() {
 	c := ui.Current()
-	if !a.remoteConnectionStatusVisible() {
-		return
-	}
 	t := c.Theme()
 	// TODO(mygo 1.0): .Background(s.Palette.Danger.Alpha(.08).Over(t.Surface)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .Border(s.Palette.Danger.Alpha(.4).Over(t.Border)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})

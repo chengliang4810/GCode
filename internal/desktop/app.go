@@ -46,6 +46,7 @@ type App struct {
 	conversationMetricsRevision                        *ui.Signal[uint64]
 	math                                               mathViewState
 	notifications                                      *desktopNotifications
+	connectionRevision                                 *ui.Signal[uint64]
 	wallpaper                                          wallpaperState
 	localSharing                                       contracts.LocalSharingService
 	sharingForm                                        sharingEditor
@@ -799,6 +800,9 @@ func (a *App) applyEventState(event contracts.Event) bool {
 func (a *App) applyEvent(event contracts.Event) {
 	restored := event.Kind == "connection.connected" && a.remoteConnectionStatusVisible()
 	a.notifications.ObserveEvent(event, a.state.Settings, a.notificationWindowFocused())
+	if event.Kind == "connection.disconnected" || event.Kind == "connection.connected" {
+		a.refreshConnectionView()
+	}
 	if restored {
 		a.notification(toastSuccess, "Remote connection restored")
 	}

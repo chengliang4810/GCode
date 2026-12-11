@@ -18,7 +18,9 @@ func TestRemoteConnectionStatusFollowsConnectionEvents(t *testing.T) {
 	if _, visible := tt.AccessByRole(ui.RoleAlert, lost); visible {
 		t.Fatal("a local conversation displayed a remote disconnection")
 	}
-	a.runtimeUI.connection.ActiveURL = "https://fixture.invalid"
+	info := a.runtimeUI.connection
+	info.ActiveURL = "https://fixture.invalid"
+	a.setConnectionInfo(info)
 	tt.Frame()
 	if _, visible := tt.AccessByRole(ui.RoleAlert, lost); !visible {
 		t.Fatal("a foreground remote conversation hid the disconnection")

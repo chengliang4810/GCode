@@ -42,6 +42,24 @@ func (p *connectionPairingState) clearSecrets() {
 	p.relayPassword.Set("")
 }
 
+func (a *App) connectionUpdates() *ui.Signal[uint64] {
+	if a.connectionRevision == nil {
+		a.connectionRevision = ui.NewSignal(uint64(0))
+	}
+	return a.connectionRevision
+}
+
+func (a *App) refreshConnectionView() {
+	if revision := a.connectionRevision; revision != nil {
+		revision.Update(func(value uint64) uint64 { return value + 1 })
+	}
+}
+
+func (a *App) setConnectionInfo(info contracts.ConnectionInfo) {
+	a.runtimeUI.connection = info
+	a.refreshConnectionView()
+}
+
 func (a *App) runtimeDeviceSettings() {
 	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for _, device := range a.state.Devices {
@@ -66,6 +84,13 @@ func (a *App) runtimeDeviceSettings() {
 // 配对需要宿主的一次性配对码，因此表单由模态弹窗承载（AGENTS.md §4），
 // 页面只保留状态、按钮和“重启生效”的说明。
 func (a *App) remoteConnectionSettings() *connectionPairingState {
+	sectionTitle("Connect to a remote host")
+	pairing := newConnectionPairing()
+	ui.DynamicOn(a.connectionUpdates().Get, func(uint64) { a.remoteConnectionSettingsBody(pairing) })
+	return pairing
+}
+
+func (a *App) remoteConnectionSettingsBody(pairing *connectionPairingState) {
 	state, info := &a.runtimeUI, a.runtimeUI.connection
 	// 配对通道由连接服务提供；未提供时入口禁用，页面不自建 HTTP 交换路径。
 	_, canPair := a.connections.(devicePairing)
@@ -73,8 +98,6 @@ func (a *App) remoteConnectionSettings() *connectionPairingState {
 	if address == "" {
 		address = info.URL
 	}
-	sectionTitle("Connect to a remote host")
-	pairing := newConnectionPairing()
 	a.settingsCard(func() {
 		owner := ui.Column().Key("remote-connection")
 
@@ -128,7 +151,6 @@ func (a *App) remoteConnectionSettings() *connectionPairingState {
 	if a.switchDevice != nil && (info.ActiveURL != "" || len(info.Devices) > 0) {
 		a.pairedConnectionSettings()
 	}
-	return pairing
 }
 
 func (a *App) pairedConnectionSettings() {
@@ -266,7 +288,7 @@ func (a *App) pairConnectionDevice(pairing *connectionPairingState) {
 			}
 			pairing.clearSecrets()
 			pairing.visible.Set(false)
-			a.runtimeUI.connection = info
+			a.setConnectionInfo(info)
 			a.runtimeUI.remoteURL = info.URL
 			if a.switchDevice != nil {
 				a.requestDeviceSwitch(info.URL)
@@ -299,7 +321,7 @@ func (a *App) disconnectConnection() {
 				a.setError(infoErr.Error())
 				return
 			}
-			a.runtimeUI.connection = info
+			a.setConnectionInfo(info)
 		}
 	})
 }
