@@ -354,15 +354,15 @@ func (a *App) composerView(hero func() bool, frame func() composerDockFrame) {
 				a.composerAttachedPanels(a.currentSession(), "main")
 				// A stop request already sent is reflected in the button itself, so
 				// a second press cannot ask for the same stop again.
-				stopLabel := "Stop response"
-				if a.sessionRunStopping(a.sessionID) {
-					stopLabel = tr("Stopping…")
-				}
 				a.nativeComposerSurface(composerSurfaceProps{
 					draft: &a.draft, input: &a.composer, surface: &a.composerSurface, controls: a.centralControls(),
-					inputLabel: "Message", attachLabel: "Attach files", sendLabel: "Send message", stopLabel: stopLabel,
+					inputLabel: "Message", attachLabel: "Attach files", sendLabel: "Send message", stopLabel: "Stop response",
 					steerLabel: "Steer the running response", queueLabel: "Queue for the next turn", action: action,
-					running:      running,
+					running: running,
+					stopping: func() bool {
+						a.transcriptUpdates().Get()
+						return a.sessionRunStopping(a.sessionID)
+					},
 					focusPending: &a.focusComposer,
 					sending:      a.pendingSendInFlight(),
 					hero:         hero,

@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -134,12 +135,19 @@ func TestStoppingLabelReflectsPendingStop(t *testing.T) {
 	if !tt.HasText("Stop response") {
 		t.Fatalf("a running turn lost its stop action: %v", tt.Texts())
 	}
-	a.state.Runs[len(a.state.Runs)-1].Status = runStatusStopping
+	snapshot := a.state
+	snapshot.Revision++
+	snapshot.Runs = slices.Clone(snapshot.Runs)
+	snapshot.Runs[len(snapshot.Runs)-1].Status = runStatusStopping
+	a.apply(snapshot)
 	tt.Frame()
 	if !tt.HasText("Stopping…") {
 		t.Fatalf("the stop action did not report the pending stop: %v", tt.Texts())
 	}
 	if tt.HasText("Stop response") {
 		t.Fatal("the stop action still asks for a stop that was already sent")
+	}
+	if button, ok := tt.AccessByRole(ui.RoleButton, "Stopping…"); !ok || !button.Disabled {
+		t.Fatal("the pending stop control must be disabled")
 	}
 }

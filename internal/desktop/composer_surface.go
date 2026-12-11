@@ -50,6 +50,7 @@ type composerSurfaceProps struct {
 	steerLabel, queueLabel                        string
 	action                                        func(bool) (composerSendMode, bool)
 	running                                       func() bool
+	stopping                                      func() bool
 	autofocus                                     bool
 	// sendBlockReason is the i18n key for why a send cannot go through this
 	// frame; empty when the composer can send or has nothing to say.
@@ -330,8 +331,9 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 				}
 			})
 			type actionState struct {
-				mode    composerSendMode
-				enabled bool
+				mode     composerSendMode
+				enabled  bool
+				stopping bool
 			}
 			ui.DynamicOn(func() actionState {
 				if p.action == nil {
@@ -339,11 +341,15 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 				}
 				prompt.doc.Version()
 				mode, enabled := p.action(composerHasContent(promptCanonical(prompt.doc.Text()), 0))
-				return actionState{mode, enabled}
+				return actionState{mode, enabled, mode == composerStop && p.stopping != nil && p.stopping()}
 			}, func(state actionState) {
 				mode, canSend := state.mode, state.enabled
 				if mode == composerStop {
-					a.controlStopButton(tr(p.stopLabel)).Key(p.keyPrefix+"send").Style(s.Position(s.Absolute), s.Right(func() float32 { return metrics.Get().inset }), s.Bottom(func() float32 { return metrics.Get().actionBottom + 2 })).OnClick(p.onStop)
+					label := p.stopLabel
+					if state.stopping {
+						label = "Stopping…"
+					}
+					a.controlStopButton(tr(label)).Key(p.keyPrefix+"send").Style(s.Position(s.Absolute), s.Right(func() float32 { return metrics.Get().inset }), s.Bottom(func() float32 { return metrics.Get().actionBottom + 2 })).Disabled(state.stopping).OnClick(p.onStop)
 					return
 				}
 				label := p.sendLabel

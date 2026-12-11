@@ -473,7 +473,9 @@ func (a *App) promptKey(p composerSurfaceProps, s *promptEditor, key ui.Key, mod
 		}
 	}
 	if key == ui.KeyEscape && mods == 0 && a.state.Settings.General.StopWithEscape && p.isRunning() && p.onStop != nil {
-		p.onStop()
+		if p.stopping == nil || !p.stopping() {
+			p.onStop()
+		}
 		return true
 	}
 	behavior := a.state.Settings.General.SendBehavior
