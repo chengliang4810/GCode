@@ -489,6 +489,11 @@ func TestTranscriptWideTableScrollAndPreviewHeader(t *testing.T) {
 	if !ok || math.Abs(float64(after.Y-before.Y)) > 1 {
 		t.Fatalf("preview header scrolled away: before=%+v after=%+v", before, after)
 	}
+	tt.Resize(360, 550)
+	resized, ok := tt.Find("Table preview contents")
+	if !ok || resized.W >= content.W || resized.X+resized.W > 360 || resized.Y+resized.H > 550 {
+		t.Fatalf("table preview did not fit the resized window: before=%+v after=%+v", content, resized)
+	}
 	writeTranscriptTableEvidence(t, tt, "wide-table-preview")
 }
 

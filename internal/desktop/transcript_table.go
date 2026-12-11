@@ -514,37 +514,40 @@ func (a *App) transcriptTableScrollbar(state *transcriptTableState, width float3
 }
 
 func (a *App) transcriptTablePreview(table transcriptTableData, state *transcriptTableState, natural []float32) {
-	c := ui.Current()
+	viewport := ui.Current().Size()
 	if state.preview == nil {
 		state.preview = ui.NewScrollState()
 	}
 	ui.DialogBase(state.previewOpen(), func(backdrop, panel ui.Element) {
-		size := c.Size().Get()
-		width, height := size.Width, size.Height
 		backdrop.Style(s.Background(s.RGBA(0, 0, 0, .45)))
-		panel.Key(state.key("table-preview-dialog")).Style(s.Width(max(0, width-48)), s.Height(max(0, height-48)), s.Padding(16), s.Gap(12), s.Radius(12),
+		panel.Key(state.key("table-preview-dialog")).Style(
+			s.Width(func() float32 { return max(0, viewport.Get().Width-48) }),
+			s.Height(func() float32 { return max(0, viewport.Get().Height-48) }), s.Padding(16), s.Gap(12), s.Radius(12),
 			s.Background(a.palette.Background), s.BorderWidth(1), s.BorderColor(a.palette.Border)).Label(tr("Table preview"))
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 			ui.Text(tr("Table preview")).Style(s.Grow(1), s.FontWeight(600))
 			iconButton("close", tr("Close table preview")).Key(state.key("table-preview-close")).OnClick(func() { state.previewOpen().Set(false) })
 		})
-		widths := fitTranscriptTableWidths(natural, width-82)
 		scope := ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.BorderWidth(1), s.BorderColor(a.palette.Border), s.Radius(12), s.Overflow(s.Clip)).Selectable().Role(ui.RoleTable)
-		previous := a.linkSelection
-		a.linkSelection = linkui.BeginSelection(scope)
-		defer func() { a.linkSelection = previous }()
+		selection := linkui.BeginSelection(scope)
 		scope.Children(func() {
-			if len(table.rows) > 0 {
-				ui.Column().Key(state.key("table-preview-header")).Style(s.Width(s.Fill), s.Overflow(s.ClipX)).Label(tr("Table preview header")).Children(func() {
-					ui.Column().Style(s.Width(sumTableWidths(widths)), s.NoShrink(true), s.MarginLeft(func() float32 { return -state.preview.X() })).Children(func() {
-						a.transcriptTableRow(table.rows[0], widths, table.align, true, false)
+			ui.DynamicOn(func() float32 { return viewport.Get().Width }, func(width float32) {
+				previous := a.linkSelection
+				a.linkSelection = selection
+				defer func() { a.linkSelection = previous }()
+				widths := fitTranscriptTableWidths(natural, width-82)
+				if len(table.rows) > 0 {
+					ui.Column().Key(state.key("table-preview-header")).Style(s.Width(s.Fill), s.Overflow(s.ClipX)).Label(tr("Table preview header")).Children(func() {
+						ui.Column().Style(s.Width(sumTableWidths(widths)), s.NoShrink(true), s.MarginLeft(func() float32 { return -state.preview.X() })).Children(func() {
+							a.transcriptTableRow(table.rows[0], widths, table.align, true, false)
+						})
 					})
-				})
-			}
-			ui.ScrollView().Style(s.Overflow(s.ScrollBoth), s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Key(state.key("table-preview-content")).TrackScroll(state.preview).
-				Label(tr("Table preview contents")).Children(func() { a.transcriptTableRows(table, widths, false, &state.previewRows) })
+				}
+				ui.ScrollView().Style(s.Overflow(s.ScrollBoth), s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Key(state.key("table-preview-content")).TrackScroll(state.preview).
+					Label(tr("Table preview contents")).Children(func() { a.transcriptTableRows(table, widths, false, &state.previewRows) })
+			})
 		})
-		a.linkSelection.Menu(scope)
+		selection.Menu(scope)
 	})
 
 }
