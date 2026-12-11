@@ -145,15 +145,15 @@ func inlinePieces(inlines []parser.Inline, cfg Config, th *markdown.Theme, base 
 			switch in.Kind {
 			case parser.Strong:
 				s := style
-				s.Weight, s.Color = max(600, th.StrongWeight), th.Strong
+				s.Style = mygostyle.Of(s.Style, mygostyle.FontWeight(max(600, th.StrongWeight)), mygostyle.TextColor(th.Strong))
 				walk(i+1, next, s, destination)
 			case parser.Emphasis:
 				s := style
-				s.Italic = true
+				s.Style = mygostyle.Of(s.Style, mygostyle.Italic(true))
 				walk(i+1, next, s, destination)
 			case parser.Strikethrough:
 				s := style
-				s.Strikethrough = true
+				s.Style = mygostyle.Of(s.Style, mygostyle.Strikethrough(true))
 				walk(i+1, next, s, destination)
 			case parser.Link:
 				d := destination
@@ -183,8 +183,7 @@ func inlinePieces(inlines []parser.Inline, cfg Config, th *markdown.Theme, base 
 						continue
 					}
 				}
-				s.Font, s.Size = th.CodeFont, style.Size*th.CodeSize
-				s.Background, s.Color, s.Radius = th.CodeBackground, th.Code, 3
+				s.Style = mygostyle.Of(s.Style, mygostyle.Font(th.CodeFont), mygostyle.FontSize(mygostyle.Resolve(s.Style).FontSize()*th.InlineCodeSize), mygostyle.Background(th.CodeBackground), mygostyle.TextColor(th.Code), mygostyle.Radius(3))
 				add(s, destination)
 			case parser.SoftBreak, parser.LineBreak:
 				s := style
@@ -240,6 +239,9 @@ func paragraphTheme(override *markdown.Theme) markdown.Theme {
 	}
 	if override.CodeSize != 0 {
 		th.CodeSize = override.CodeSize
+	}
+	if override.InlineCodeSize != 0 {
+		th.InlineCodeSize = override.InlineCodeSize
 	}
 	if override.StrongWeight != 0 {
 		th.StrongWeight = override.StrongWeight

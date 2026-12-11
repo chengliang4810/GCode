@@ -20,9 +20,7 @@ func MarkdownMenu(cfg Config) func(*ui.Menu, string) {
 }
 
 func linkMenu(cfg Config) func(*ui.Menu, Destination) {
-	c := ui.Current()
-	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-	services := c.Services()
+	clipboard := ui.Current().Clipboard()
 	copyLink, copyPath := i18nview.T("Copy link address"), i18nview.T("Copy path")
 	openLabel, external := i18nview.T("Open in GCode"), i18nview.T("Open in external browser")
 	folder, app := i18nview.T("Show in folder"), i18nview.T("Open in default app")
@@ -33,7 +31,7 @@ func linkMenu(cfg Config) func(*ui.Menu, Destination) {
 			label = copyPath
 		}
 		menu.Item(label).OnClick(func() {
-			services.WriteClipboard(targetText(destination))
+			clipboard.SetText(targetText(destination))
 		})
 		menu.Item(openLabel).Disabled(cfg.Open == nil).OnClick(func() {
 			open(destination, cfg, true)
