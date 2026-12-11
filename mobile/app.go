@@ -147,7 +147,8 @@ func (a *app) view() {
 		wide  bool
 	}
 	ui.DynamicOn(func() layout {
-		return layout{a.route.Get(), c.Theme(), a.wide()}
+		theme := c.Theme()
+		return layout{a.route.Get(), theme, c.Size().Get().Width >= phoneTokens(theme).WideAt}
 	}, func(_ layout) { a.routeView() })
 }
 
