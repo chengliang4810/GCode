@@ -61,8 +61,10 @@ func TestSettingsPagesRenderWithoutVoiceOrHorizontalOverflow(t *testing.T) {
 	for _, section := range app.sections() {
 		t.Run(section, func(t *testing.T) {
 			app.section = section
+			app.settingsSectionSignal().Set(section)
 			app.palette = design.Palette("gcode-dark", true)
 			tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.settingsView() }, 900, 600)
+			defer tt.Close()
 			if !tt.HasText(section) {
 				t.Fatal("missing page heading")
 			}

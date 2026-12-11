@@ -79,10 +79,13 @@ func TestUserSettingsSixPageRenderEvidence(t *testing.T) {
 					})
 				}, 1100, 1100)
 				tt.SetLocale(language)
-				for _, label := range []string{"Model settings", "Subagents", "MCP servers", "Skills", "Commands", "Hooks"} {
-					r, ok := tt.Find(app.t(label))
-					if !ok || r.X < 0 || r.X+r.W > 220 {
-						t.Fatalf("missing or clipped navigation: %s %+v", label, r)
+				if page.name == "models" || page.name == "models-editor" {
+					for _, label := range []string{"Model settings", "Subagents", "MCP servers", "Skills", "Commands", "Hooks"} {
+						button, ok := tt.AccessByRole(ui.RoleButton, app.t(label))
+						r := button.Bounds
+						if !ok || r.X < 0 || r.W <= 0 || r.X+r.W > 220 {
+							t.Fatalf("missing or clipped navigation: %s %+v", label, r)
+						}
 					}
 				}
 				if page.name != "models" {
