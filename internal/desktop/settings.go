@@ -422,18 +422,8 @@ func (a *App) clearShortcutRecording() {
 }
 
 func (a *App) registerSettingsShortcuts() {
-	c := ui.Current()
 	if a.shortcutRecording() {
 		return
-	}
-	findOpen := a.route == "chat" && a.expanded["conversation-find"]
-	if findOpen {
-		// TODO(mygo 1.0): c.OnShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown; for the keys while the focus is inside an element, el.OnShortcut(mods, key, fn)
-		c.OnShortcut(0, ui.KeyEscape, func() {
-			if !a.cancelPaneDrag() {
-				a.closeConversationFind()
-			}
-		})
 	}
 	for _, binding := range a.state.Settings.Shortcuts {
 		mods, key, ok := parseSettingsShortcut(binding.Keys)
@@ -457,22 +447,28 @@ func (a *App) registerSettingsShortcuts() {
 		case "find":
 			action = func() { a.openConversationFind() }
 		case "stop":
-			if key == ui.KeyEscape && (!a.state.Settings.General.StopWithEscape || findOpen && mods == 0) {
-				continue
-			}
-			if key == ui.KeyEscape {
-				focused := a.composer.focused
-				for _, side := range a.sideComposers {
-					focused = focused || side.Input.focused
+			action = func() {
+				if key == ui.KeyEscape {
+					if a.route == "chat" && a.findVisibility().Peek() && mods == 0 {
+						if !a.cancelPaneDrag() {
+							a.closeConversationFind()
+						}
+						return
+					}
+					if !a.state.Settings.General.StopWithEscape || a.composer.focused {
+						return
+					}
+					for _, side := range a.sideComposers {
+						if side.Input.focused {
+							return
+						}
+					}
 				}
-				if focused {
-					continue
-				}
+				a.stopRun()
 			}
-			action = a.stopRun
 		}
 		if action != nil {
-			c.OnShortcut(mods, key, action)
+			ui.Shortcut(mods, key, action)
 		}
 	}
 }

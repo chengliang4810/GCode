@@ -8,9 +8,14 @@ import (
 
 // TextInput creates a shared single-line input.
 func TextInput(value *string) *ui.TextInputElement {
-	tokens := design.Controls()
 	text := ui.NewSignal(*value)
-	input := ui.TextInput(text).OnChange(func() { *value = text.Peek() })
+	return TextInputSignal(text).OnChange(func() { *value = text.Peek() })
+}
+
+// TextInputSignal binds the shared single-line input to a reactive value.
+func TextInputSignal(value *ui.Signal[string]) *ui.TextInputElement {
+	tokens := design.Controls()
+	input := ui.TextInput(value)
 	input.Style(
 		style.Height(func() float32 {
 			return max(tokens.InputHeight, design.TextSize(tokens.FontSize)*1.5+tokens.InputPaddingY*2)

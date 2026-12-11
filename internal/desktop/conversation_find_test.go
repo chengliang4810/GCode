@@ -10,7 +10,7 @@ import (
 
 func TestConversationFindKeepsInputWidth(t *testing.T) {
 	a, tt := messageRailTester(t, 360, true, 3)
-	a.expanded["conversation-find"] = true
+	a.findVisibility().Set(true)
 	tt.Frame()
 	const label = "Find in conversation"
 	before, ok := tt.Find(label)

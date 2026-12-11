@@ -26,7 +26,7 @@ func (a *App) chatView() {
 	for _, side := range a.sideComposers {
 		composerFocused = composerFocused || side.Input.focused
 	}
-	if !composerFocused && !a.expanded["conversation-find"] {
+	if !composerFocused && !a.findVisibility().Get() {
 		// Escape cancels a live pane drag before it is a request to stop the
 		// run: a drag that crossed a limit must be undoable without asking the
 		// engine to end a turn the user never meant to touch.
@@ -88,9 +88,7 @@ func (a *App) chatView() {
 	a.transcriptListScope(root, &a.messages, a.sessionID, func() {
 		// TODO(mygo 1.0): .Padding(reserve) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Column().Style(s.Width(s.Fill), s.Padding(0, reserve, 0, 0)).Children(func() {
-			if a.expanded["conversation-find"] {
-				a.conversationFindBar(messages, rows)
-			}
+			ui.Show(a.findVisibility().Get, func() { a.conversationFindBar(messages, rows) })
 		})
 		showRail := false
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic

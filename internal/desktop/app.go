@@ -115,7 +115,8 @@ type App struct {
 	imageZoom         float32
 	conversationQuery string
 	findIndex         int
-	findInput         ui.Handle
+	findOpen          *ui.Signal[bool]
+	findSelect        *ui.Signal[uint64]
 	fit               panelAllocation
 	panelOpened       [3]uint64
 	rightExpanded     bool
@@ -1094,7 +1095,7 @@ func (a *App) setSelectedSession(id string, preserveWorkspace bool) {
 	}
 	a.workspace.ResetAnnotations()
 	a.sessionID = id
-	a.expanded["conversation-find"] = false
+	a.findVisibility().Set(false)
 	a.conversationQuery, a.findIndex = "", -1
 	a.setModelMenu(false)
 	a.setEffortMenu(false)

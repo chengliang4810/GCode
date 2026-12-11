@@ -2,6 +2,8 @@ package desktop
 
 import (
 	"fmt"
+	"math"
+	"slices"
 	"strings"
 
 	"gcode/internal/contracts"
@@ -11,49 +13,79 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func (a *App) findVisibility() *ui.Signal[bool] {
+	if a.findOpen == nil {
+		a.findOpen = ui.NewSignal(false)
+		a.findSelect = ui.NewSignal(uint64(0))
+	}
+	return a.findOpen
+}
+
 func (a *App) openConversationFind() {
 	if a.route != "chat" || a.sessionID == "" {
 		return
 	}
-	if a.expanded["conversation-find"] {
-		a.findInput.SelectAll()
+	if open := a.findVisibility(); !open.Peek() {
+		open.Set(true)
 		return
 	}
-	a.expanded["conversation-find"] = true
+	a.findSelect.Update(func(request uint64) uint64 { return request + 1 })
 }
 
 func (a *App) closeConversationFind() {
-	a.expanded["conversation-find"] = false
-	a.focusComposer = true
+	a.findVisibility().Set(false)
+	a.composer.requestFocus()
 }
 
 func (a *App) conversationFindBar(messages []contracts.Message, rows []conversationRow) {
-	c := ui.Current()
-	matches := a.conversationMatches(&a.transcriptCache, messages, rows, a.conversationQuery)
-	previous := func() { a.moveConversationFind(matches, -1) }
-	next := func() { a.moveConversationFind(matches, 1) }
-	ui.Row().Key("conversation-find-bar").Style(s.Width(s.Fill), s.Padding(4, 12), s.Gap(6), s.Align(s.Center)).Children(func() {
+	query := ui.NewSignal(a.conversationQuery)
+	matches := ui.NewSignalFunc(a.conversationMatches(&a.transcriptCache, messages, rows, query.Peek()), slices.Equal[[]int])
+	selected := ui.NewSignal(a.findIndex)
+	ui.Watch(query.Get, func(value, _ string) {
+		a.conversationQuery = value
+		a.findIndex = -1
+		selected.Set(-1)
+		matches.Set(a.conversationMatches(&a.transcriptCache, messages, rows, value))
+	})
+	move := func(delta int) {
+		a.moveConversationFind(matches.Peek(), delta)
+		selected.Set(a.findIndex)
+	}
+	previous := func() { move(-1) }
+	next := func() { move(1) }
+	ui.Row().Key("conversation-find-bar").Style(s.Width(s.Fill), s.Padding(4, 12), s.Gap(6), s.Align(s.Center)).
+		OnShortcut(0, ui.KeyEscape, func() {
+			if !a.cancelPaneDrag() {
+				a.closeConversationFind()
+			}
+		}).Children(func() {
 		label := tr("Find in conversation")
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		designsystem.TextInput(c.Key("conversation-find-query"), &a.conversationQuery).Bind(&a.findInput).
-			Placeholder(label).Label(label).AutoFocus().Grow(1).MinWidth(0).
-			OnChange(func() { a.findIndex = -1 }).OnSubmit(next).
+		input := designsystem.TextInputSignal(query).Placeholder(label).OnSubmit(next)
+		input.Key("conversation-find-query").Label(label).AutoFocus().Style(s.Grow(1), s.MinWidth(0)).
 			OnShortcut(ui.Shift, ui.KeyEnter, previous)
+		ui.Watch(a.findSelect.Get, func(request, previous uint64) {
+			if request != previous {
+				input.Focus()
+				input.SetTextSelection(0, math.MaxInt)
+			}
+		})
 		countSize := design.TextSize(design.TextSmall)
 		ui.Row().Key("conversation-find-count").Style(s.Width(10*countSize), s.MinWidth(0), s.Align(s.Center)).Children(func() {
-			if a.conversationQuery == "" {
-				return
+			count := func() string {
+				if query.Get() == "" {
+					return ""
+				}
+				total, index := len(matches.Get()), selected.Get()
+				if index >= 0 && index < total {
+					return fmt.Sprintf(tr("%d of %d matches"), index+1, total)
+				}
+				return fmt.Sprintf(tr("%d matches"), total)
 			}
-			count := fmt.Sprintf(tr("%d matches"), len(matches))
-			if a.findIndex >= 0 && a.findIndex < len(matches) {
-				count = fmt.Sprintf(tr("%d of %d matches"), a.findIndex+1, len(matches))
-			}
-			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			text := ui.Text(count).Style(s.Width(s.Fill), s.SingleLine(true), s.FontSize(countSize), s.TextColor(a.palette.Muted), s.FontFeatures("tnum"))
-			text.TooltipTruncated()
+			ui.Text(count).Style(s.Width(s.Fill), s.SingleLine(true), s.FontSize(countSize), s.TextColor(a.palette.Muted), s.FontFeatures("tnum")).TooltipTruncated()
 		})
-		iconButton("alt-arrow-up", tr("Previous match")).Disabled(len(matches) == 0).OnClick(previous)
-		iconButton("alt-arrow-down", tr("Next match")).Disabled(len(matches) == 0).OnClick(next)
+		empty := func() bool { return len(matches.Get()) == 0 }
+		iconButton("alt-arrow-up", tr("Previous match")).Disabled(empty).OnClick(previous)
+		iconButton("alt-arrow-down", tr("Next match")).Disabled(empty).OnClick(next)
 		iconButton("close", tr("Close find")).OnClick(a.closeConversationFind)
 	})
 }
