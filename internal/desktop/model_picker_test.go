@@ -206,7 +206,7 @@ func TestModelPickerVirtualizesLargeCatalogAndNoResults(t *testing.T) {
 	}
 	tt.Type("missing-model")
 	if !tt.HasText("No models found") || a.modelCursor != -1 {
-		t.Fatal("search empty state missing")
+		t.Fatalf("search empty state: query=%q cursor=%d message=%v", a.modelQuery, a.modelCursor, tt.HasText("No models found"))
 	}
 	tt.Key(0, ui.KeyEnter)
 	if a.modelID != "model-0" {

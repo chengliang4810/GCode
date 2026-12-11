@@ -673,6 +673,9 @@ func (a *composerController) refreshModelRows() {
 }
 
 func (a *composerController) revealModelCursor() {
+	if a.modelCursor < 0 {
+		return
+	}
 	_, request := a.modelListSignals()
 	request.Update(func(n uint64) uint64 { return n + 1 })
 }
@@ -1014,6 +1017,9 @@ func (a *composerController) modelSearchInput() {
 		input.OnChange(func() {
 			a.modelQuery = query.Peek()
 			a.modelCursor = 0
+			if len(a.modelRows()) == 0 {
+				a.modelCursor = -1
+			}
 			a.refreshModelRows()
 			a.revealModelCursor()
 		})
