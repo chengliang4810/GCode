@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"errors"
+	"maps"
 	"testing"
 	"time"
 
@@ -13,6 +14,14 @@ import (
 )
 
 func footerNumber(value uint64) *uint64 { return &value }
+
+func applyFooterContext(a *App, sessionID string, usage contracts.ContextUsage) {
+	snapshot := a.state
+	snapshot.ContextUsage = maps.Clone(snapshot.ContextUsage)
+	snapshot.ContextUsage[sessionID] = usage
+	snapshot.Revision++
+	a.apply(snapshot)
+}
 
 func TestFooterAccountLimitUsesFirstActiveAndAllWindows(t *testing.T) {
 	accounts := []contracts.ProviderAccount{
@@ -148,17 +157,17 @@ func TestFooterUsageCardsUseSharedCacheAndOwnContext(t *testing.T) {
 	if !tt.HasText("240,000/200,000 (120.0%)") {
 		t.Fatal("context card borrowed billing token totals")
 	}
-	a.state.ContextUsage[a.sessionID] = contracts.ContextUsage{Window: footerNumber(200000)}
+	applyFooterContext(a, a.sessionID, contracts.ContextUsage{Window: footerNumber(200000)})
 	tt.Frame()
 	if !tt.HasText("—/200,000") {
 		t.Fatal("capacity-only context was rendered as zero")
 	}
-	a.state.ContextUsage[a.sessionID] = contracts.ContextUsage{Tokens: footerNumber(0), Window: footerNumber(200000)}
+	applyFooterContext(a, a.sessionID, contracts.ContextUsage{Tokens: footerNumber(0), Window: footerNumber(200000)})
 	tt.Frame()
 	if !tt.HasText("0/200,000 (0.0%)") {
 		t.Fatal("reported zero was rendered as unknown")
 	}
-	a.state.ContextUsage[a.sessionID] = contracts.ContextUsage{}
+	applyFooterContext(a, a.sessionID, contracts.ContextUsage{})
 	tt.Frame()
 	if _, ok := tt.Find("Context usage"); ok || a.footerUsage.context.open {
 		t.Fatal("a conversation without any reported context must hide the ring and its card")
@@ -167,8 +176,8 @@ func TestFooterUsageCardsUseSharedCacheAndOwnContext(t *testing.T) {
 
 func TestFooterUsageIsIndependentAcrossMainAndSide(t *testing.T) {
 	a, tt, child := sideViewTester(t)
-	a.state.ContextUsage[a.sessionID] = contracts.ContextUsage{Tokens: footerNumber(150000), Window: footerNumber(200000)}
-	a.state.ContextUsage[child.ID] = contracts.ContextUsage{Tokens: footerNumber(18000), Window: footerNumber(200000)}
+	applyFooterContext(a, a.sessionID, contracts.ContextUsage{Tokens: footerNumber(150000), Window: footerNumber(200000)})
+	applyFooterContext(a, child.ID, contracts.ContextUsage{Tokens: footerNumber(18000), Window: footerNumber(200000)})
 	tt.Frame()
 	ring, ok := tt.Find("Context usage in " + child.Title)
 	if !ok || ring.W != 28 {
@@ -182,7 +191,7 @@ func TestFooterUsageIsIndependentAcrossMainAndSide(t *testing.T) {
 	if a.footerUsage.context.open || !a.sideComposer(child.ID).FooterUsage.context.open {
 		t.Fatal("side popup changed main popup state")
 	}
-	a.state.ContextUsage[child.ID] = contracts.ContextUsage{}
+	applyFooterContext(a, child.ID, contracts.ContextUsage{})
 	tt.Frame()
 	if _, ok := tt.Find("Context usage in " + child.Title); ok ||
 		tt.HasText("18,000/200,000 (9.0%)") || tt.HasText("150,000/200,000 (75.0%)") {
@@ -205,20 +214,20 @@ func TestFooterContextAppearsWithFirstReportedUsageAndKeepsItsWidth(t *testing.T
 	if _, ok := tt.Find("Context usage"); ok || a.footerUsage.context.open {
 		t.Fatal("the first user message revealed a ring without any context data")
 	}
-	a.state.ContextUsage[a.sessionID] = contracts.ContextUsage{Window: footerNumber(200000)}
+	applyFooterContext(a, a.sessionID, contracts.ContextUsage{Window: footerNumber(200000)})
 	tt.Frame()
 	capacityOnly, ok := tt.Find("Context usage")
 	if !ok || capacityOnly.W != 28 || tt.HasText("—") {
 		t.Fatalf("capacity arrival did not reveal an icon-only ring: %+v", capacityOnly)
 	}
-	a.state.ContextUsage[a.sessionID] = contracts.ContextUsage{Tokens: footerNumber(12000), Window: footerNumber(200000)}
+	applyFooterContext(a, a.sessionID, contracts.ContextUsage{Tokens: footerNumber(12000), Window: footerNumber(200000)})
 	tt.Frame()
 	reported, ok := tt.Find("Context usage")
 	if !ok || tt.HasText("6%") || reported.X != capacityOnly.X || reported.W != capacityOnly.W {
 		t.Fatalf("reported usage shifted the context ring: before=%+v after=%+v", capacityOnly, reported)
 	}
 	// A count without a capacity is still a real report and keeps the ring.
-	a.state.ContextUsage[a.sessionID] = contracts.ContextUsage{Tokens: footerNumber(12000)}
+	applyFooterContext(a, a.sessionID, contracts.ContextUsage{Tokens: footerNumber(12000)})
 	tt.Frame()
 	if _, ok := tt.Find("Context usage"); !ok {
 		t.Fatal("a reported count without capacity hid the context ring")

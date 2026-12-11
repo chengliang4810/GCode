@@ -354,10 +354,17 @@ func (a *App) composerUsage(session contracts.Session, state *composerUsageState
 		}, func(before, after contracts.ContextUsage) bool {
 			return reflect.DeepEqual(before, after)
 		})
-		ui.Show(func() bool {
+		available := func() bool {
 			value := usage.Get()
 			return value.HasWindow() || value.Tokens != nil
-		}, func() {
+		}
+		ui.Watch(available, func(hasReading, _ bool) {
+			if !hasReading {
+				state.contextVisible.Set(false)
+				state.context.open, state.context.keyboard = false, false
+			}
+		})
+		ui.Show(available, func() {
 			contextLabel := tr("Context usage")
 			if side {
 				contextLabel += tr(" in ") + session.Title
