@@ -274,7 +274,7 @@ func TestTabTooltipStateFollowsSlotAndDropsMissingEligibility(t *testing.T) {
 	x, y := chip.X+3, chip.Y+chip.H/2
 	tt.MoveTo(ui.Point{X: x, Y: y})
 	tt.Advance(350 * time.Millisecond)
-	s.tabs[0], s.tabs[1] = s.tabs[1], s.tabs[0]
+	s.moveTab(tabDrag{"file", first.ID}, tabDrag{"file", second.ID})
 	tt.Frame()
 	requireTabTooltip(t, tt, true)
 	if !tt.HasText(first.Path) || tt.HasText(second.Path) {
@@ -287,9 +287,11 @@ func TestTabTooltipStateFollowsSlotAndDropsMissingEligibility(t *testing.T) {
 		t.Fatal("new hover did not use reordered slot's resource")
 	}
 	s.tabs[0] = surface{kind: "history", id: "without-detail", title: "History"}
+	s.refreshTabs()
 	tt.Frame()
 	requireTabTooltip(t, tt, false)
 	s.tabs = nil
+	s.refreshTabs()
 	tt.Frame()
 	if _, ok := tt.card(true); ok {
 		t.Fatal("removed slot retained its close card")
@@ -301,33 +303,42 @@ func TestTabTooltipUnmountAndScopeDoNotReviveOldTasks(t *testing.T) {
 		t.Run(change, func(t *testing.T) {
 			s, _, snapshot := testWorkspace(t)
 			file := tabTooltipFile(t, s, snapshot)
-			mounted := true
+			mounted := ui.NewSignal(true)
 			tt := newTabTooltipTestWindow(s, func() {
 				c := ui.Current()
 				c.SetTheme(s.palette().UI())
 				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-					if mounted {
-						s.TabStrip(nil)
-					}
+					ui.Show(mounted, func() { s.TabStrip(nil) })
 				})
 			}, 360, 80)
 			chip, _ := tt.Find(file.Name)
 			x, y := chip.X+3, chip.Y+chip.H/2
-			tt.MoveTo(ui.Point{X: x, Y: y})
+			close, found := tt.Find("Close tab " + file.Name)
+			if !found {
+				t.Fatal("close target missing")
+			}
+			tt.MoveTo(close.Center())
 			tt.Advance(350 * time.Millisecond)
 			requireTabTooltip(t, tt, true)
+			if s.tabTooltip.owners[1].phase != tabTooltipWaiting {
+				t.Fatal("fixture needs a pending close tooltip")
+			}
 			if change == "unmount" {
-				mounted = false
+				mounted.Set(false)
 				tt.Frame()
-				mounted = true
+				mounted.Set(true)
 			} else {
 				// The existing application mount is keyed by scopeID. This
 				// regression is not an assertion of GPUI's cross-scope identity.
-				s.scopeID = "another-mounted-strip"
+				s.SwitchSession("another-mounted-strip")
+				s.OpenFile(file.ID)
 			}
 			tt.Frame()
 			tt.Advance(time.Second)
 			requireTabTooltip(t, tt, false)
+			if _, visible := tt.card(true); visible || s.tabTooltip.owners[1].phase != tabTooltipIdle {
+				t.Fatal("pending close tooltip survived the previous mount")
+			}
 			tt.MoveTo(ui.Point{X: x + 1, Y: y})
 			tt.Advance(350 * time.Millisecond)
 			requireTabTooltip(t, tt, true)

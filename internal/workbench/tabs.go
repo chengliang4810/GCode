@@ -58,6 +58,7 @@ func (s *State) reduceMotion(systemReduced bool) bool {
 // horizontal scroller. File chips grow to fit their title up to a width limit.
 func (s *State) TabStrip(expanded func() bool) {
 	c := ui.Current()
+	ui.OnCleanup(s.tabTooltip.reset)
 	type stripState struct {
 		revision uint64
 		reduced  bool
@@ -77,7 +78,7 @@ func (s *State) tabStrip(expanded func() bool, reduceMotion bool) {
 	s.syncAppearance()
 	p := s.palette()
 	fontSize := design.TextSize(design.TextBase)
-	s.tabTooltip.begin(len(s.tabs))
+	s.tabTooltip.reconcile(s.scopeID, len(s.tabs))
 	ui.Watch(func() bool { return len(c.KeysDown()) != 0 }, func(held, _ bool) {
 		if held {
 			s.tabTooltip.dismissVisible()

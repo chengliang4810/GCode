@@ -10,6 +10,7 @@ import (
 )
 
 type tabTooltipState struct {
+	scope    string
 	owners   []*tabTooltipOwner
 	shown    int
 	revision *ui.Signal[uint64]
@@ -49,13 +50,32 @@ type tabTooltipCardKey struct {
 	owner int
 }
 
-func (s *tabTooltipState) begin(count int) {
-	s.shown = -1
-	s.revision = ui.NewSignal(uint64(0))
-	s.owners = make([]*tabTooltipOwner, count*2)
-	for i := range s.owners {
-		s.owners[i] = &tabTooltipOwner{close: i%2 == 1}
+func (s *tabTooltipState) reconcile(scope string, count int) {
+	if s.revision == nil || s.scope != scope {
+		s.reset()
+		s.scope = scope
+		s.revision = ui.NewSignal(uint64(0))
 	}
+	count *= 2
+	for len(s.owners) > count {
+		last := len(s.owners) - 1
+		s.owners[last].clear()
+		s.owners[last] = nil
+		s.owners = s.owners[:last]
+	}
+	for len(s.owners) < count {
+		s.owners = append(s.owners, &tabTooltipOwner{close: len(s.owners)%2 == 1})
+	}
+}
+
+func (s *tabTooltipState) reset() {
+	for _, owner := range s.owners {
+		owner.clear()
+	}
+	s.shown = -1
+	s.owners = nil
+	s.revision = nil
+	s.activity.PrimaryDown = false
 }
 
 func (s *tabTooltipState) input(e ui.InputEvent) {
@@ -94,7 +114,9 @@ func (s *tabTooltipState) dismissVisible() {
 }
 
 func (s *tabTooltipState) changed() {
-	s.revision.Update(func(revision uint64) uint64 { return revision + 1 })
+	if s.revision != nil {
+		s.revision.Update(func(revision uint64) uint64 { return revision + 1 })
+	}
 }
 
 func (s *tabTooltipState) observe(index int, close bool, detail func() string, anchor, hoverTarget ui.Element, hoverChanged func(bool), onMove func(ui.Point)) func(ui.Point) {
@@ -104,6 +126,9 @@ func (s *tabTooltipState) observe(index int, close bool, detail func() string, a
 		index++
 	}
 	owner := s.owners[index]
+	if detail() == "" {
+		owner.clear()
+	}
 	hoverTarget.OnHover(func(in bool) {
 		hoverChanged(in)
 		if !in {
@@ -128,7 +153,7 @@ func (s *tabTooltipState) observe(index int, close bool, detail func() string, a
 		owner.deadline = c.Now().Add(delay)
 		owner.cancel = c.After(delay, func() {
 			owner.cancel = nil
-			if owner.primaryDown || len(c.KeysDown()) != 0 || !anchor.Valid() {
+			if owner.primaryDown || len(c.KeysDown()) != 0 {
 				owner.clear()
 				return
 			}
@@ -150,7 +175,6 @@ func (s *tabTooltipState) observe(index int, close bool, detail func() string, a
 			owner.primaryDown = true
 		}
 	})
-	ui.OnCleanup(owner.clear)
 	return arm
 }
 
