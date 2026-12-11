@@ -339,6 +339,7 @@ func TestModelPickerManagementEntryDoesNotSelectModel(t *testing.T) {
 	app.modelProvider = "second"
 	app.setModelMenu(true)
 	tt := ui.NewTester(app.View, 1320, 880)
+	tt.Frame()
 	if err := tt.Click("Model management"); err != nil {
 		t.Fatal(err)
 	}

@@ -232,6 +232,10 @@ func (a *composerController) modelPickerColumns() (providerWidth, modelWidth flo
 
 func (a *composerController) modelPopover(anchor ui.Element, observePanel ...func(ui.Element)) {
 	viewport := ui.Current().Size()
+	anchorBounds := ui.NewSignal(ui.Rect{})
+	anchor.DrawOver(func(_ *ui.Painter, _ ui.Rect) {
+		anchorBounds.Set(anchor.Bounds())
+	})
 	side := ui.SideTop
 	if a.picker != nil {
 		side = ui.SideBottom
@@ -245,37 +249,53 @@ func (a *composerController) modelPopover(anchor ui.Element, observePanel ...fun
 		if a.picker == nil {
 			a.modelOptionsShortcuts(panel)
 		}
-		window := viewport.Get()
-		trigger := anchor.Bounds()
-		above := max(0, trigger.Y-14)
-		below := max(0, window.Height-trigger.Y-trigger.H-14)
-		budget := min(320, max(above, below))
-		providerWidth, modelWidth := a.modelPickerColumns()
-		if a.picker == nil {
-			providerWidth = max(providerWidth, trigger.W)
+		type geometry struct {
+			budget, providerWidth, modelWidth, width, translate float32
+			modelsOnLeft                                        bool
 		}
-		available := max(0, window.Width-2*composerSelectorInset)
-		width := min(providerWidth+modelPickerGap+modelWidth, modelPickerMaxWidth, available)
-		providerWidth = min(providerWidth, max(0, width-modelPickerGap))
-		if a.picker != nil {
-			providerWidth = min(providerWidth, width*.55)
-		}
-		modelWidth = max(0, width-providerWidth-modelPickerGap)
-		providerOffset := providerWidth / 2
-		center := trigger.X + trigger.W/2
-		modelsOnLeft := center+width-providerOffset > window.Width-composerSelectorInset
-		if modelsOnLeft {
-			providerOffset = width - providerOffset
-		}
-		rightEdge := max(composerSelectorInset, window.Width-width-composerSelectorInset)
-		left := max(composerSelectorInset, min(center-providerOffset, rightEdge))
-		fittedLeft := max(composerSelectorInset, min(trigger.X+trigger.W-width, rightEdge))
-		panel.Label(tr(a.controlLabel("Model picker"))).Style(s.Width(width), s.MaxHeight(budget), s.Padding(0), s.FontWeight(500),
-			s.Translate(left-fittedLeft, 0))
+		layout := ui.NewMemo(func() geometry {
+			window := viewport.Get()
+			trigger := anchorBounds.Get()
+			if trigger.W <= 0 {
+				trigger = anchor.Bounds()
+			}
+			above := max(0, trigger.Y-14)
+			below := max(0, window.Height-trigger.Y-trigger.H-14)
+			budget := min(320, max(above, below))
+			providerWidth, modelWidth := a.modelPickerColumns()
+			if a.picker == nil {
+				providerWidth = max(providerWidth, trigger.W)
+			}
+			available := max(0, window.Width-2*composerSelectorInset)
+			width := min(providerWidth+modelPickerGap+modelWidth, modelPickerMaxWidth, available)
+			providerWidth = min(providerWidth, max(0, width-modelPickerGap))
+			if a.picker != nil {
+				providerWidth = min(providerWidth, width*.55)
+			}
+			modelWidth = max(0, width-providerWidth-modelPickerGap)
+			providerOffset := providerWidth / 2
+			center := trigger.X + trigger.W/2
+			modelsOnLeft := center+width-providerOffset > window.Width-composerSelectorInset
+			if modelsOnLeft {
+				providerOffset = width - providerOffset
+			}
+			rightEdge := max(composerSelectorInset, window.Width-width-composerSelectorInset)
+			left := max(composerSelectorInset, min(center-providerOffset, rightEdge))
+			fittedLeft := max(composerSelectorInset, min(trigger.X+trigger.W-width, rightEdge))
+			return geometry{budget, providerWidth, modelWidth, width, left - fittedLeft, modelsOnLeft}
+		})
+		panel.Label(tr(a.controlLabel("Model picker"))).Style(s.Padding(0), s.FontWeight(500),
+			s.Width(func() float32 { return layout.Get().width }),
+			s.MaxHeight(func() float32 { return layout.Get().budget }),
+			s.Dynamic(func() s.Attr { return s.Translate(layout.Get().translate, 0) }))
 		for _, observe := range observePanel {
 			observe(panel)
 		}
-		panel.Children(func() { a.modelListPanel(budget, providerWidth, modelWidth, modelsOnLeft) })
+		panel.Children(func() {
+			ui.DynamicOn(layout.Get, func(g geometry) {
+				a.modelListPanel(g.budget, g.providerWidth, g.modelWidth, g.modelsOnLeft)
+			})
+		})
 	}, ui.Placement{Side: side, Align: s.End, Offset: 6, EdgeMargin: composerSelectorInset})
 }
 
