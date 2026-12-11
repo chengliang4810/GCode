@@ -85,21 +85,27 @@ func generalPageAppWithUnsetChoices(t *testing.T) (*App, *engine.Engine) {
 
 // 通用页上的两个选择器必须显示一项具体选项。旧设置文件里没有字段时读到的是空串，
 // 触发器显示的就是空白下拉框——这条回归盯的是「显示得出一项」，而不只是「存得对」。
-// 中文这一轮最后跑：它会把模式改成「始终开启」，之后的渲染就该显示新值。
+// 中文场景也验证选择「始终开启」能保存到核心。
 func TestGeneralPageShowsWorkflowAndNamingChoices(t *testing.T) {
-	app, core := generalPageAppWithUnsetChoices(t)
 	for _, language := range []string{"en", i18n.Chinese} {
 		t.Run(language, func(t *testing.T) {
+			app, core := generalPageAppWithUnsetChoices(t)
 			settings := app.state.Settings
 			settings.General.Language = language
 			if err := core.Execute(context.Background(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
 				t.Fatal(err)
 			}
+			snapshot, err := core.Snapshot(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			app.apply(snapshot)
 			tt := ui.NewTester(func() {
 				c := ui.Current()
 				c.SetTheme(app.palette.UI())
 				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { app.generalSettings() })
 			}, 900, 1600)
+			defer tt.Close()
 			tt.SetLocale(language)
 			wantWorkflow, wantNaming := "On demand", "Current conversation model"
 			if language == i18n.Chinese {
@@ -109,7 +115,7 @@ func TestGeneralPageShowsWorkflowAndNamingChoices(t *testing.T) {
 			// 顺带提到的同一个词。
 			for _, text := range []string{wantWorkflow, wantNaming} {
 				if _, ok := tt.Find(text); !ok {
-					t.Fatalf("general page does not show %q", text)
+					t.Fatalf("general page does not show %q (naming setting %q): %q", text, app.state.Settings.General.ThreadNamingModel, tt.Texts())
 				}
 			}
 			if language != i18n.Chinese {
@@ -123,7 +129,7 @@ func TestGeneralPageShowsWorkflowAndNamingChoices(t *testing.T) {
 				t.Fatal(err)
 			}
 			tt.Frame()
-			snapshot, err := core.Snapshot(context.Background())
+			snapshot, err = core.Snapshot(context.Background())
 			if err != nil {
 				t.Fatal(err)
 			}

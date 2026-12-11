@@ -188,6 +188,7 @@ func TestCustomSubagentEditorLayoutAcrossWindowsAndThemes(t *testing.T) {
 			builtin.Model = profile.Model
 			app.storeSubagentProfile(builtin)
 			list := ui.NewTester(app.View, float32(test.width), 1000)
+			list.SetLocale(test.language)
 			nameLabel := builtin.ID
 			modelBounds, modelOK := list.Find(app.t("Subagent model") + " " + nameLabel)
 			reasoningBounds, reasoningOK := list.Find(app.t("Subagent reasoning level") + " " + nameLabel)
@@ -206,6 +207,7 @@ func TestCustomSubagentEditorLayoutAcrossWindowsAndThemes(t *testing.T) {
 			}
 			app.editSubagent(&profile)
 			tt := ui.NewTester(app.View, float32(test.width), 1000)
+			tt.SetLocale(test.language)
 			bounds := map[string]ui.Rect{}
 			for _, key := range []string{"Subagent name", "Subagent model", "Subagent reasoning level", "Subagent description", "Tool access", "Subagent prompt", "Save", "Cancel"} {
 				rect, ok := tt.Find(app.t(key))
