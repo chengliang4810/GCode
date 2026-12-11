@@ -570,29 +570,27 @@ func (a *App) newProjectDialog() {
 				ui.Show(showRows, func() {
 					list = ui.List(readRows, func(row projectPickerRow) string { return row.key }, func(row projectPickerRow, r ui.ListRow) {
 						ui.Column().Style(s.Width(s.Fill), s.Padding(0, 8)).Children(func() {
-							ui.DynamicOn(func() bool { return selected.Get() == r.Index() }, func(active bool) {
-								button := designsystem.ResultRow(designsystem.ProjectPickerResultRow, 0, active, paletteSelection(a.palette.Dark), a.palette.Hover).
-									Key("project-picker-row:" + row.key).Label(tr("Project folder: ") + tr(row.title)).
-									OnClick(func() { a.chooseProjectPicker(row) }).OnHover(func(in bool) {
-									if in {
-										p.selected = r.Index()
-										selected.Set(p.selected)
+							button := designsystem.ResultRow(designsystem.ProjectPickerResultRow, 0, func() bool { return selected.Get() == r.Index() }, paletteSelection(a.palette.Dark), a.palette.Hover).
+								Key("project-picker-row:" + row.key).Label(tr("Project folder: ") + tr(row.title)).
+								OnClick(func() { a.chooseProjectPicker(row) }).OnHover(func(in bool) {
+								if in {
+									p.selected = r.Index()
+									selected.Set(p.selected)
+								}
+							})
+							button.Children(func() {
+								ui.Icon(assets.Icon(row.glyph)).Style(s.Width(16), s.Height(16), s.TextColor(a.palette.Muted))
+								paletteHighlight(row.title, p.query, a.palette.Accent).Style(s.SingleLine(true), s.MinWidth(0), s.Grow(1), s.FontSize(design.TextSize(design.TextBase)))
+								if row.device != nil {
+									color := a.palette.Faint
+									if deviceOnline(*row.device) {
+										color = a.palette.Success
 									}
-								})
-								button.Children(func() {
-									ui.Icon(assets.Icon(row.glyph)).Style(s.Width(16), s.Height(16), s.TextColor(a.palette.Muted))
-									paletteHighlight(row.title, p.query, a.palette.Accent).Style(s.SingleLine(true), s.MinWidth(0), s.Grow(1), s.FontSize(design.TextSize(design.TextBase)))
-									if row.device != nil {
-										color := a.palette.Faint
-										if deviceOnline(*row.device) {
-											color = a.palette.Success
-										}
-										ui.Box().Style(s.Width(5), s.Height(5), s.Radius(3), s.Background(color))
-									}
-									if row.directory != nil && row.directory.Project {
-										icon("git-branch", 14)
-									}
-								})
+									ui.Box().Style(s.Width(5), s.Height(5), s.Radius(3), s.Background(color))
+								}
+								if row.directory != nil && row.directory.Project {
+									icon("git-branch", 14)
+								}
 							})
 						})
 					})

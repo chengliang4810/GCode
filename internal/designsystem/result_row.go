@@ -17,7 +17,7 @@ const (
 // ResultRow creates a shared result-list button. A non-positive height uses
 // the standard row height; command results may pass their measured height for
 // session rows. Selection and hover colors are supplied by the active palette.
-func ResultRow(variant ResultRowVariant, height float32, selected bool, selectedColor, hoverColor style.Color) ui.Element {
+func ResultRow[Selected style.BoolValue](variant ResultRowVariant, height float32, selected Selected, selectedColor, hoverColor style.Color) ui.Element {
 	s := design.ResultRow()
 	rowHeight := func() float32 { return max(height, s.Height, design.TextSize(design.TextBase)*1.5+2*s.PaddingY) }
 	radius := s.CommandRadius
@@ -25,8 +25,6 @@ func ResultRow(variant ResultRowVariant, height float32, selected bool, selected
 		radius = s.ProjectRadius
 	}
 	b := ui.ButtonBase().Style(style.Width(style.Fill), style.MinWidth(0), style.Height(rowHeight), style.Padding(s.PaddingY, s.PaddingX), style.Gap(s.Gap), style.Radius(radius), style.Align(style.Center), style.Justify(style.Start))
-	if selected {
-		return b.Style(style.Background(selectedColor))
-	}
-	return b.Style(style.Hover(style.Background(hoverColor)))
+	return b.Style(style.Hover(style.Background(hoverColor)),
+		style.When(selected, style.Background(selectedColor), style.Hover(style.Background(selectedColor))))
 }
