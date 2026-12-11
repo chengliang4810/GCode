@@ -143,8 +143,11 @@ func (a *App) trackFooterUsage(state *composerUsageState, session contracts.Sess
 	if state.session != session.ID || state.target != target || state.provider != provider {
 		state.accountsOpen, state.context = false, hoverPanelState{}
 		if state.accountsVisible != nil {
-			state.accountsVisible.Set(false)
-			state.contextVisible.Set(false)
+			accounts, contextWindow := state.accountsVisible, state.contextVisible
+			c.After(0, func() {
+				accounts.Set(false)
+				contextWindow.Set(false)
+			})
 		}
 		if state.cancelPoll != nil {
 			state.cancelPoll()
