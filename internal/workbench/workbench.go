@@ -1299,7 +1299,7 @@ func (s *State) fileContent(d *document, previewMode bool) {
 		d.editor.LineNumbers = editor.LineNumbersOff
 	}
 	d.editor.SoftWrap = s.snapshot.Settings.Files.WordWrap
-	d.editor.Theme = codeTheme(c.Theme(), p)
+	d.editor.Theme = codeTheme(ui.Untrack(c.Theme), p)
 	d.editor.OnInput = func(editor.InputEvent) bool { s.scheduleAutosave(id); return false }
 	view := editor.View(d.editor).Style(style.Grow(1), style.Width(style.Fill))
 	if d.focus {
@@ -1506,7 +1506,7 @@ func (s *State) diffView(tab surface) {
 		designsystem.TextButton(tr("Split"), designsystem.ButtonPlain).OnClick(func() { layout.Set(editor.DiffSplit) })
 	})
 	d.Font = s.codeFont()
-	d.Theme = codeTheme(c.Theme(), s.palette())
+	d.Theme = codeTheme(ui.Untrack(c.Theme), s.palette())
 	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	ui.DynamicOn(layout.Get, func(next editor.DiffLayout) {
 		d.Layout = next

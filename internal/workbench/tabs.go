@@ -25,7 +25,7 @@ const (
 
 func (s *State) syncAppearance() {
 	c := ui.Current()
-	s.systemDark = c.Theme().Dark
+	s.systemDark = ui.Untrack(c.Theme).Dark
 	for _, terminal := range s.terminals {
 		s.configureTerminal(terminal)
 	}
@@ -81,7 +81,7 @@ func (s *State) tabStrip(expanded func() bool, reduceMotion bool) {
 	s.syncAppearance()
 	p := s.palette()
 	fontSize := design.TextSize(design.TextBase)
-	titleTypography := style.Of(style.Font(c.Theme().Font), style.FontSize(fontSize), style.FontFeatures(design.ReferenceFontFeatures()))
+	titleTypography := style.Of(style.Font(ui.Untrack(c.Theme).Font), style.FontSize(fontSize), style.FontFeatures(design.ReferenceFontFeatures()))
 	s.tabTooltip.reconcile(s.scopeID, len(s.tabs))
 	ui.Watch(func() bool { return len(c.KeysDown()) != 0 }, func(held, _ bool) {
 		if held {
