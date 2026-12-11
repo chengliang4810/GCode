@@ -510,9 +510,9 @@ func TestPreviewUsesSharedNativeLinksAndCrossDocumentAnchor(t *testing.T) {
 	if !ok {
 		t.Fatal("document link is missing")
 	}
-	tt.ClickAt(nextLink.X+10, nextLink.Y+nextLink.H/2)
+	tt.ClickAt(ui.Point{X: nextLink.X + 10, Y: nextLink.Y + nextLink.H/2})
 	next := s.documents["next"]
-	if next == nil || !next.preview || next.markdown.Anchor != "destination" || next.markdown.AnchorVersion == 0 {
+	if next == nil || !next.preview || next.anchorRequest().Peek().anchor != "destination" || next.anchorRequest().Peek().sequence == 0 {
 		t.Fatalf("cross-document anchor not retained: %#v", next)
 	}
 }
