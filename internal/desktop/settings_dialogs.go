@@ -173,7 +173,9 @@ func (a *App) selectSettingsSection(section string) {
 	a.runtimeUI.subagentVisibility().Set(false)
 	a.runtimeUI.key, a.runtimeUI.provider.ID, a.runtimeUI.subagent.ID = "", "", ""
 	a.dismissModelFetch()
-	a.modelsUI.modelOpen, a.modelsUI.pendingKey, a.modelsUI.pendingCommand = false, "", ""
+	a.modelsUI.metadataVisibility().Set(false)
+	a.cancelModelMetadataLookup()
+	a.modelsUI.pendingKey, a.modelsUI.pendingCommand = "", ""
 	a.modelsUI.inlineID, a.modelsUI.inlineError = "", ""
 	a.modelsUI.inlineDirty, a.modelsUI.showKey = false, false
 	a.modelsUI.revealedKey, a.modelsUI.keyLoading = "", false

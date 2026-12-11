@@ -19,7 +19,9 @@ import (
 
 type modelSettingsState struct {
 	selected                              string
-	modelOpen, modelNew                   bool
+	modelNew                              bool
+	metadataVisible                       *ui.Signal[bool]
+	metadataRevision                      *ui.Signal[uint64]
 	providerID, originalID                string
 	draft                                 runtimeModelDraft
 	errorText, pendingKey, pendingCommand string
@@ -532,7 +534,9 @@ func (a *App) modelSettingsCommandFinished(command contracts.Command, err error)
 	if state.pendingCommand == command.ID && state.pendingKey != "" && state.pendingKey == state.draft.key && state.providerID == command.Provider.Provider.ID {
 		state.pendingKey, state.pendingCommand = "", ""
 		if err != nil {
-			state.modelOpen, state.errorText = true, err.Error()
+			state.errorText = err.Error()
+			state.metadataVisibility().Set(true)
+			state.refreshMetadata()
 		}
 	}
 	if command.ID == "" || command.ID != state.inlinePendingKey {
@@ -593,7 +597,8 @@ func (a *App) openSavedModel(providerID, modelID string) {
 		if config.Provider.ID != providerID {
 			continue
 		}
-		state.modelOpen, state.modelNew = true, modelID == ""
+		a.cancelModelMetadataLookup()
+		state.modelNew = modelID == ""
 		state.providerID, state.originalID = providerID, modelID
 		state.errorText, state.pendingKey, state.pendingCommand = "", "", ""
 		state.draft = draftRuntimeModel(model.Model{ContextWindow: 200000, MaxOutput: 12800, InputTypes: []string{"text"}})
@@ -605,40 +610,54 @@ func (a *App) openSavedModel(providerID, modelID string) {
 				break
 			}
 		}
+		state.refreshMetadata()
+		state.metadataVisibility().Set(true)
 		return
 	}
 }
 
 func (a *App) modelMetadataDialog() {
 	state := &a.modelsUI
-	title := "Edit model"
-	if state.modelNew {
-		title = "Add model"
-	}
-	a.settingsDialogWithFooter("model-metadata-dialog", title, &state.modelOpen, 680, func() {
-		a.modelMetadataFields()
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if state.errorText != "" {
-			// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(state.errorText).Style(s.Width(s.Fill), s.TextColor(a.palette.Readable(a.palette.Danger)))
+	visible := state.metadataVisibility()
+	revision := state.metadataUpdates()
+	title := func() string {
+		revision.Get()
+		if state.modelNew {
+			return tr("Add model")
 		}
-	}, func() {
+		return tr("Edit model")
+	}
+	errorText := func() string {
+		revision.Get()
+		return state.errorText
+	}
+	ui.Watch(visible.Get, func(shown, _ bool) {
+		if !shown {
+			a.cancelModelMetadataLookup()
+		}
+	})
+	a.drawSettingsDialogContent("model-metadata-dialog", title, visible, 680, func() bool { return false }, errorText, a.modelMetadataFields, func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
 			textButton(tr("Reset form")).OnClick(func() {
+				a.cancelModelMetadataLookup()
 				state.draft = draftRuntimeModel(model.Model{ID: state.originalID, ContextWindow: 200000, MaxOutput: 12800, InputTypes: []string{"text"}})
 				a.lookupModelMetadata()
 			})
 			ui.Spacer().Style(s.Grow(1))
-			textButton(tr("Cancel")).OnClick(func() { state.modelOpen = false })
+			textButton(tr("Cancel")).OnClick(func() { visible.Set(false) })
 			// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
-			primaryButton(tr("Save")).Label(tr("Save model")).Disabled(a.modelSettingsBusy() || state.draft.loading).OnClick(a.saveModelMetadata)
+			primaryButton(tr("Save")).Label(tr("Save model")).Disabled(func() bool {
+				revision.Get()
+				return a.modelSettingsBusy() || state.draft.loading
+			}).OnClick(a.saveModelMetadata)
 		})
 	})
 }
 
 func (a *App) saveModelMetadata() {
 	state := &a.modelsUI
+	defer state.refreshMetadata()
 	if state.inlineSaving {
 		return
 	}
@@ -667,9 +686,9 @@ func (a *App) saveModelMetadata() {
 			provider.Models[index] = draft.model
 		}
 		state.pendingKey = state.draft.key
-		state.modelOpen = false
+		state.metadataVisibility().Set(false)
 		if !a.submitProviderSettings(provider) {
-			state.modelOpen = true
+			state.metadataVisibility().Set(true)
 			state.pendingKey = ""
 			state.errorText = state.inlineError
 		}

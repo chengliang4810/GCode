@@ -8,12 +8,16 @@ import (
 
 // Checkbox creates a shared checkbox with focus and selection states.
 func Checkbox(checked *bool, label string) ui.Element {
+	value := ui.NewSignal(*checked)
+	return CheckboxSignal(value, label).OnChange(func() { *checked = value.Peek() })
+}
+
+// CheckboxSignal binds a shared checkbox to reactive state.
+func CheckboxSignal(value *ui.Signal[bool], label string) ui.Element {
 	c := ui.Current()
 	tokens := design.Controls()
-	value := ui.NewSignal(*checked)
 	row := ui.CheckboxBase(value).Label(label).FocusRing(false).Group().
-		Style(style.Gap(tokens.ButtonGap), style.FontSize(func() float32 { return design.TextSize(tokens.FontSize) })).
-		OnChange(func() { *checked = value.Peek() })
+		Style(style.Gap(tokens.ButtonGap), style.FontSize(func() float32 { return design.TextSize(tokens.FontSize) }))
 	size, radius := tokens.CheckboxSize, tokens.CheckboxRadius
 	row.Children(func() {
 		box := ui.Box().Style(
@@ -52,8 +56,14 @@ func Checkbox(checked *bool, label string) ui.Element {
 
 // CheckboxOption creates a bordered checkbox for option groups.
 func CheckboxOption(checked *bool, label string) ui.Element {
+	value := ui.NewSignal(*checked)
+	return CheckboxOptionSignal(value, label).OnChange(func() { *checked = value.Peek() })
+}
+
+// CheckboxOptionSignal binds a bordered checkbox to reactive state.
+func CheckboxOptionSignal(value *ui.Signal[bool], label string) ui.Element {
 	tokens := design.Controls()
-	return Checkbox(checked, label).Style(
+	return CheckboxSignal(value, label).Style(
 		style.Padding(tokens.OptionPaddingY, tokens.OptionPaddingX), style.Radius(tokens.OptionRadius),
 		style.BorderWidth(tokens.BorderWidth), style.BorderColor(style.Palette.Border),
 		style.Background(style.Palette.Surface),

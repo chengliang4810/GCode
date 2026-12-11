@@ -625,7 +625,11 @@ func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 		skillsChanged := skillList != nil && (!reflect.DeepEqual(a.state.UserResources.Skills, s.UserResources.Skills) ||
 			!reflect.DeepEqual(a.state.UserResources.GlobalSkills, s.UserResources.GlobalSkills) ||
 			!reflect.DeepEqual(a.state.Plugins, s.Plugins))
+		catalogChanged := a.state.ModelCatalog.State != s.ModelCatalog.State
 		a.state = s
+		if catalogChanged && a.modelsUI.metadataRevision != nil {
+			a.modelsUI.refreshMetadata()
+		}
 		if skillsChanged {
 			skillList.Set(skillList.Peek() + 1)
 		}

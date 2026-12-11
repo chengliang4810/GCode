@@ -17,57 +17,87 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func (state *modelSettingsState) metadataVisibility() *ui.Signal[bool] {
+	if state.metadataVisible == nil {
+		state.metadataVisible = ui.NewSignal(false)
+	}
+	return state.metadataVisible
+}
+
+func (state *modelSettingsState) metadataUpdates() *ui.Signal[uint64] {
+	if state.metadataRevision == nil {
+		state.metadataRevision = ui.NewSignal(uint64(0))
+	}
+	return state.metadataRevision
+}
+
+func (state *modelSettingsState) refreshMetadata() {
+	revision := state.metadataUpdates()
+	revision.Set(revision.Peek() + 1)
+}
+
 func (a *App) modelMetadataFields() {
-	c := ui.Current()
-	draft := &a.modelsUI.draft
+	state := &a.modelsUI
+	draft := &state.draft
+	revision := state.metadataUpdates()
+	inputField := func(key, label string, value *string, change func()) {
+		a.modelMetadataField(label, func() {
+			content := ui.NewSignal(*value)
+			ui.Watch(revision.Get, func(_, _ uint64) { content.Set(*value) })
+			input := designsystem.TextInputSignal(content).OnChange(func() {
+				*value = content.Peek()
+				change()
+			})
+			if key == "id" {
+				input.Placeholder(tr(label))
+			}
+			input.Element.Key(key).Style(style.Width(style.Fill), style.MinWidth(0)).Label(tr(label))
+		})
+	}
+	option := func(key, title, label string, selected func() bool, change func(bool)) ui.Element {
+		checked := ui.NewSignal(selected())
+		ui.Watch(revision.Get, func(_, _ uint64) { checked.Set(selected()) })
+		return designsystem.CheckboxOptionSignal(checked, title).Key(key).Label(label).
+			OnChange(func() {
+				change(checked.Peek())
+				a.cancelModelMetadataLookup()
+			})
+	}
 	ui.Column().Key("model-metadata-fields").Style(style.Width(style.Fill), style.Gap(16)).Children(func() {
-		a.modelMetadataField("Model ID", func() {
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			designsystem.TextInput(c.Key("id"), &draft.model.ID).FillWidth().MinWidth(0).
-				Label(tr("Model ID")).Placeholder(tr("Model ID")).OnChange(a.lookupModelMetadata)
-		})
-		a.modelMetadataField("Context window", func() {
-			designsystem.TextInput(c.Key("context"), &draft.context).FillWidth().MinWidth(0).
-				Label(tr("Context window")).OnChange(a.cancelModelMetadataLookup)
-		})
-		a.modelMetadataField("Maximum output Token", func() {
-			designsystem.TextInput(c.Key("output"), &draft.output).FillWidth().MinWidth(0).
-				Label(tr("Maximum output Token")).OnChange(a.cancelModelMetadataLookup)
-		})
+		inputField("id", "Model ID", &draft.model.ID, a.lookupModelMetadata)
+		inputField("context", "Context window", &draft.context, a.cancelModelMetadataLookup)
+		inputField("output", "Maximum output Token", &draft.output, a.cancelModelMetadataLookup)
 		a.modelMetadataField("Input types", func() {
 			ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8)).Children(func() {
 				for _, item := range []struct{ id, label string }{
 					{"text", "Text"}, {"image", "Image"}, {"audio", "Audio"}, {"video", "Video"}, {"pdf", "PDF"},
 				} {
-					checked := item.id == "text" || slices.Contains(draft.model.InputTypes, item.id)
-					designsystem.CheckboxOption(c.Key("model-input:"+item.id), &checked, tr(item.label)).
-						Disabled(item.id == "text").OnClick(func() {
-						a.cancelModelMetadataLookup()
-						draft.model.InputTypes = modelMetadataSelection(draft.model.InputTypes, item.id, checked, []string{"text", "image", "audio", "video", "pdf"})
-					})
+					option("model-input:"+item.id, tr(item.label), tr(item.label),
+						func() bool { return item.id == "text" || slices.Contains(draft.model.InputTypes, item.id) },
+						func(checked bool) {
+							draft.model.InputTypes = modelMetadataSelection(draft.model.InputTypes, item.id, checked, []string{"text", "image", "audio", "video", "pdf"})
+						}).Disabled(item.id == "text")
 				}
 			})
 		})
 		a.modelMetadataField("Reasoning levels", func() {
 			ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8)).Children(func() {
 				for _, level := range configurableReasoningLevels {
-					checked := slices.Contains(draft.model.ReasoningLevels, level)
-					designsystem.CheckboxOption(c.Key("model-reasoning:"+level), &checked, tr(model.ReasoningLabel(level))).
-						Label(fmt.Sprintf(a.t("Model reasoning %s"), model.ReasoningLabel(level))).
-						OnClick(func() {
-							a.cancelModelMetadataLookup()
+					label := model.ReasoningLabel(level)
+					option("model-reasoning:"+level, tr(label), fmt.Sprintf(a.t("Model reasoning %s"), label),
+						func() bool { return slices.Contains(draft.model.ReasoningLevels, level) },
+						func(checked bool) {
 							draft.model.ReasoningLevels = modelMetadataSelection(draft.model.ReasoningLevels, level, checked, configurableReasoningLevels)
 						})
 				}
 			})
 		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if a.state.ModelCatalog.State == contracts.CatalogLoading {
-			// The limits and modalities come from the remote catalog, so a
-			// refresh in flight may still change them.
-			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Show(func() bool {
+			revision.Get()
+			return a.state.ModelCatalog.State == contracts.CatalogLoading
+		}, func() {
 			ui.Text(tr("Loading model details…")).Key("model-metadata-loading").Style(style.Width(style.Fill), style.TextColor(a.palette.Muted))
-		}
+		})
 	})
 }
 
@@ -97,13 +127,12 @@ func (a *App) cancelModelMetadataLookup() {
 	}
 	draft.lookup++
 	draft.loading = false
+	a.modelsUI.refreshMetadata()
 }
 
 func (a *App) lookupModelMetadata() {
 	a.cancelModelMetadataLookup()
 	draft := &a.modelsUI.draft
-	draft.lookup++
-	draft.loading = false
 	if strings.TrimSpace(draft.model.ID) == "" {
 		return
 	}
@@ -123,6 +152,7 @@ func (a *App) lookupModelMetadata() {
 	window := a.win
 	ctx, cancel := context.WithCancel(a.ctx)
 	draft.lookupCancel = cancel
+	a.modelsUI.refreshMetadata()
 	a.backgroundTask(func() func() {
 		defer cancel()
 		if window != nil {
@@ -140,10 +170,12 @@ func (a *App) lookupModelMetadata() {
 		result, err := service.LookupModelMetadata(ctx, query)
 		return func() {
 			current := &a.modelsUI.draft
-			if !a.modelsUI.modelOpen || current.key != key || current.lookup != revision {
+			if !a.modelsUI.metadataVisibility().Peek() || current.key != key || current.lookup != revision {
 				return
 			}
 			current.loading = false
+			current.lookupCancel = nil
+			defer a.modelsUI.refreshMetadata()
 			if err == nil && result.Found {
 				if result.ContextWindow > 0 {
 					current.context = strconv.Itoa(result.ContextWindow)

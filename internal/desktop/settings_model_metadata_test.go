@@ -86,7 +86,7 @@ func TestModelMetadataOptionsPersistWithoutLeakingCanceledDraft(t *testing.T) {
 	app.openSavedModel(provider.ID, saved.ID)
 	app.modelsUI.draft.model.InputTypes[0] = "video"
 	app.modelsUI.draft.model.ReasoningLevels[0] = "high"
-	app.modelsUI.modelOpen = false
+	app.modelsUI.metadataVisibility().Set(false)
 	after, _ := core.Snapshot(context.Background())
 	if !slices.Equal(after.CustomProviders[0].Provider.Models[0].InputTypes, []string{"text", "image"}) ||
 		!slices.Equal(after.CustomProviders[0].Provider.Models[0].ReasoningLevels, configurableReasoningLevels) {

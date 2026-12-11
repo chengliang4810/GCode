@@ -29,7 +29,7 @@ func TestModelMetadataDialogIsIsolatedAndPersistsToRealCore(t *testing.T) {
 	if err := tt.Click("Edit model first"); err != nil {
 		t.Fatal(err)
 	}
-	if !app.modelsUI.modelOpen {
+	if !app.modelsUI.metadataVisibility().Peek() {
 		t.Fatal("model metadata did not open as a separate dialog")
 	}
 	app.modelsUI.draft.model.ID = "edited-first"
@@ -41,7 +41,7 @@ func TestModelMetadataDialogIsIsolatedAndPersistsToRealCore(t *testing.T) {
 		t.Fatal("dialog draft leaked into the core")
 	}
 	tt.Key(0, ui.KeyEscape)
-	if app.modelsUI.modelOpen {
+	if app.modelsUI.metadataVisibility().Peek() {
 		t.Fatal("Escape did not close model metadata")
 	}
 	if err := tt.Click("Edit model first"); err != nil {
@@ -59,7 +59,7 @@ func TestModelMetadataDialogIsIsolatedAndPersistsToRealCore(t *testing.T) {
 	}
 	after, _ := core.Snapshot(context.Background())
 	got := after.CustomProviders[0].Provider.Models
-	if app.modelsUI.modelOpen || got[0].ID != "edited-first" || got[0].ContextWindow != 64000 ||
+	if app.modelsUI.metadataVisibility().Peek() || got[0].ID != "edited-first" || got[0].ContextWindow != 64000 ||
 		!slices.Equal(got[0].ReasoningLevels, []string{"low", "high"}) || got[1].ID != "second" {
 		t.Fatalf("dialog did not save only the selected model: %+v, %s", got, app.errorText)
 	}
