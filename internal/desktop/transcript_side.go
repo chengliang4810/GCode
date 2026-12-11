@@ -340,31 +340,27 @@ func (a *App) stopSideMessage(id string) {
 }
 
 func (a *App) sideQueuedMessages(id string, state *sideComposerState) {
-	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	for _, queued := range a.state.Queue {
-		// A steering row is already the user's message in the pane above.
-		if queued.SessionID != id || !isUserQueuedMessage(queued) || queued.Delivery == "steer" {
-			continue
-		}
-		q := queued
-		row := ui.Row().Style(s.Width(s.Fill), s.Padding(6, 16), s.Gap(8), s.Align(s.Center)).Children(func() {
-			icon("queue-drag-handle", 14)
-			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(q.Text).Style(s.SingleLine(true), s.Grow(1), s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Muted))
-			if a.state.Runtime != nil {
-				iconButton("queue-send", tr("Send now (interrupt)")).OnClick(func() {
-					a.dispatch(contracts.Command{Kind: "queue.send", ID: q.ID})
+	ui.For(func() []contracts.QueuedMessage { return a.composerQueueRows(id) },
+		func(q contracts.QueuedMessage) string { return q.ID }, func(q contracts.QueuedMessage) {
+			row := ui.Row().Style(s.Width(s.Fill), s.Padding(6, 16), s.Gap(8), s.Align(s.Center)).Children(func() {
+				icon("queue-drag-handle", 14)
+				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(q.Text).Style(s.SingleLine(true), s.Grow(1), s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Muted))
+				if a.state.Runtime != nil {
+					iconButton("queue-send", tr("Send now (interrupt)")).OnClick(func() {
+						a.dispatch(contracts.Command{Kind: "queue.send", ID: q.ID})
+					})
+				}
+				iconButton("pen", tr("Edit queued side message")).OnClick(func() {
+					state.Draft = q.Text
+					a.syncPrompt(&state.composerControls.prompt, q.Text)
+					state.Attachments = append([]contracts.Attachment(nil), q.Attachments...)
+					state.refreshStaged()
+					state.Input.requestFocus()
+					a.dispatch(contracts.Command{Kind: "queue.remove", ID: q.ID})
 				})
-			}
-			iconButton("pen", tr("Edit queued side message")).OnClick(func() {
-				state.Draft = q.Text
-				state.Attachments = append([]contracts.Attachment(nil), q.Attachments...)
-				state.refreshStaged()
-				state.FocusPending = true
-				a.dispatch(contracts.Command{Kind: "queue.remove", ID: q.ID})
+				iconButton("close", tr("Remove queued side message")).OnClick(func() { a.dispatch(contracts.Command{Kind: "queue.remove", ID: q.ID}) })
 			})
-			iconButton("close", tr("Remove queued side message")).OnClick(func() { a.dispatch(contracts.Command{Kind: "queue.remove", ID: q.ID}) })
+			a.queueDragTarget(row, q.SessionID, q.ID)
 		})
-		a.queueDragTarget(row, q.SessionID, q.ID)
-	}
 }
