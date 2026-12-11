@@ -302,7 +302,7 @@ func TestTabTooltipUnmountAndScopeDoNotReviveOldTasks(t *testing.T) {
 				c.SetTheme(s.palette().UI())
 				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 					if mounted {
-						s.TabStrip(false)
+						s.TabStrip(nil)
 					}
 				})
 			}, 360, 80)
@@ -337,7 +337,7 @@ func TestTabTooltipRetainsCapturedBoundsAcrossOwnerMove(t *testing.T) {
 	tt := newTabTooltipTestWindow(s, func() {
 		c := ui.Current()
 		c.SetTheme(s.palette().UI())
-		ui.Box().Style(style.Position(style.Absolute), style.Top(top), style.Width(360), style.Height(38)).Children(func() { s.TabStrip(false) })
+		ui.Box().Style(style.Position(style.Absolute), style.Top(top), style.Width(360), style.Height(38)).Children(func() { s.TabStrip(nil) })
 	}, 400, 180)
 	chip, _ := tt.Find(file.Name)
 	x, y := chip.X+3, chip.Y+chip.H/2
@@ -365,7 +365,7 @@ func TestTabTooltipNaturalCardWidthDoesNotFollowWindowRoom(t *testing.T) {
 				tt := newTabTooltipTestWindow(s, func() {
 					c := ui.Current()
 					c.SetTheme(s.palette().UI())
-					ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(false) })
+					ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(nil) })
 					if index := s.tabTooltip.shown; index >= 0 {
 						committed = s.tabTooltip.owners[index].card
 					}
@@ -410,7 +410,7 @@ func TestTabTooltipActualNaturalSizeFlipsAtWindowEdges(t *testing.T) {
 			tt := newTabTooltipTestWindow(s, func() {
 				c := ui.Current()
 				c.SetTheme(s.palette().UI())
-				ui.Box().Style(style.Position(style.Absolute), style.Left(400), style.Top(510), style.Width(400), style.Height(38)).Children(func() { s.TabStrip(false) })
+				ui.Box().Style(style.Position(style.Absolute), style.Left(400), style.Top(510), style.Width(400), style.Height(38)).Children(func() { s.TabStrip(nil) })
 				if index := s.tabTooltip.shown; index >= 0 {
 					committed = s.tabTooltip.owners[index].card
 				}
@@ -448,7 +448,7 @@ func TestTabTooltipCardColorsAndScalableTypography(t *testing.T) {
 					theme.FontSize = fontSize
 					c.SetTheme(theme)
 					c.Root().Style(style.Background(style.RGB(70, 80, 90)))
-					ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(false) })
+					ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(nil) })
 				}, 400, 120)
 				tt.SetScale(scale)
 				chip, _ := tt.Find(file.Name)
@@ -587,7 +587,7 @@ func TestTabTooltipBlurRetainsSlotUntilUpOrUnheldMove(t *testing.T) {
 				c := ui.Current()
 				c.SetTheme(s.palette().UI())
 				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-					s.TabStrip(false)
+					s.TabStrip(nil)
 					ui.ButtonBase().Key("other-press-owner").Label("Other press owner").Style(style.Width(120), style.Height(24))
 				})
 			}, 360, 100)
@@ -724,7 +724,7 @@ func TestTabTooltipDoesNotReplaceAncestorInputHandler(t *testing.T) {
 		c.SetTheme(s.palette().UI())
 		// TODO(mygo 1.0): HandleInput is gone: use OnPointer, OnPointerMove, OnKey, OnScroll and OnTouch
 		c.Root().OnPointerMove(func(float32, float32) { moves++ })
-		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(false) })
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(nil) })
 	}, 360, 80)
 	chip, _ := tt.Find(file.Name)
 	x, y := chip.X+3, chip.Y+chip.H/2

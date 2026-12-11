@@ -20,7 +20,7 @@ func tabTooltipStripTester(s *State, width int, expanded bool) *tabTooltipTestWi
 		c.SetTheme(s.palette().UI())
 		c.DisableAnimations()
 		c.Root().Style(style.Background(style.RGB(70, 80, 90)))
-		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(expanded) })
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(func() bool { return expanded }) })
 	}, width, 80)
 }
 

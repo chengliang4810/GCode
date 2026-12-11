@@ -796,7 +796,7 @@ func (s *State) view(ownTabs bool, top float32) {
 				style.Left(0), style.Top(0), style.Right(0), style.Bottom(0), style.BorderWidth(1), style.BorderColor(p.Accent))
 		})
 		if ownTabs {
-			ui.Show(func() bool { s.tabUpdates().Get(); return len(s.tabs) > 0 }, func() { s.TabStrip(false) })
+			ui.Show(func() bool { s.tabUpdates().Get(); return len(s.tabs) > 0 }, func() { s.TabStrip(nil) })
 		}
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if s.Error != "" {

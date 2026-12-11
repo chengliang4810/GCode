@@ -56,7 +56,7 @@ func (s *State) reduceMotion(systemReduced bool) bool {
 
 // TabStrip uses the official TabsBase focus and keyboard model inside a native
 // horizontal scroller. File chips grow to fit their title up to a width limit.
-func (s *State) TabStrip(expanded bool) {
+func (s *State) TabStrip(expanded func() bool) {
 	c := ui.Current()
 	type stripState struct {
 		revision uint64
@@ -67,7 +67,7 @@ func (s *State) TabStrip(expanded bool) {
 	}, func(state stripState) { s.tabStrip(expanded, state.reduced) })
 }
 
-func (s *State) tabStrip(expanded, reduceMotion bool) {
+func (s *State) tabStrip(expanded func() bool, reduceMotion bool) {
 	// Consume only the request this pass can render. A synchronous menu
 	// choice below may select a new tab after the chips were already built;
 	// that request belongs to the next build pass.
@@ -234,12 +234,14 @@ func (s *State) tabStrip(expanded, reduceMotion bool) {
 			})
 		})
 		if s.OnToggleExpand != nil {
-			icon, label := "expand-arrows", "Expand workspace"
-			if expanded {
-				icon, label = "collapse-arrows", "Collapse workspace"
-			}
-			expand := tabStripButton("expand-workspace", label, label, icon, 28, 16, p, reduceMotion).OnClick(s.OnToggleExpand)
-			s.tabObserver.bind("expand", "", expand)
+			ui.DynamicOn(func() bool { return expanded != nil && expanded() }, func(open bool) {
+				icon, label := "expand-arrows", "Expand workspace"
+				if open {
+					icon, label = "collapse-arrows", "Collapse workspace"
+				}
+				expand := tabStripButton("expand-workspace", label, label, icon, 28, 16, p, reduceMotion).OnClick(s.OnToggleExpand)
+				s.tabObserver.bind("expand", "", expand)
+			})
 		}
 	})
 	ui.DynamicOn(s.tabTooltip.revision.Get, func(_ uint64) { s.renderTabTooltip(tabTooltipPass{visible: s.tabTooltip.visible()}) })

@@ -184,7 +184,7 @@ func (a *App) titlebarRow(overlay bool) {
 		})
 		if a.route == "chat" && !onCanvas {
 			ui.Show(func() bool { return a.fit.Right && surface() >= 44 }, func() {
-				ui.Box().Style(s.Width(surface), s.Height(height), s.NoShrink(true), s.Overflow(s.Clip)).Children(func() { a.workspace.TabStrip(a.rightExpanded) })
+				ui.Box().Style(s.Width(surface), s.Height(height), s.NoShrink(true), s.Overflow(s.Clip)).Children(func() { a.workspace.TabStrip(a.workspaceExpansion().Get) })
 			})
 			ui.Row().Style(s.Width(controls), s.Height(height), s.NoShrink(true), s.Dynamic(func() s.Attr { return s.Padding(top(), 0, 0, 0) }), s.Gap(4), s.Justify(s.End), s.Align(s.Center)).Children(func() {
 				iconButton("folder-tree", tr("Files")).Key("titlebar-files").Role(ui.RoleToggleButton).

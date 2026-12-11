@@ -123,6 +123,7 @@ type App struct {
 	fit                 panelAllocation
 	panelOpened         [3]uint64
 	rightExpanded       bool
+	workspaceExpanded   *ui.Signal[bool]
 	chatWidth           float32
 	// Panel columns ease between widths on open and close (panel_tween.go).
 	// painted is the width drawn this frame, content the width each moving
@@ -1706,6 +1707,20 @@ func (a *App) toggleTerminal() {
 		a.bottom.OpenSurface("terminal")
 	}
 }
+func (a *App) workspaceExpansion() *ui.Signal[bool] {
+	if a.workspaceExpanded == nil {
+		a.workspaceExpanded = ui.NewSignal(a.rightExpanded)
+	}
+	return a.workspaceExpanded
+}
+
+func (a *App) setWorkspaceExpanded(expanded bool) {
+	a.rightExpanded = expanded
+	if a.workspaceExpanded != nil {
+		a.workspaceExpanded.Set(expanded)
+	}
+}
+
 func (a *App) setPanel(which int, open bool) {
 	wasOpen := [3]bool{a.sidebar, a.right, a.files}[which]
 	shown := [3]bool{a.fit.Sidebar, a.fit.Right, a.fit.Files}[which]
@@ -1715,7 +1730,7 @@ func (a *App) setPanel(which int, open bool) {
 	case 1:
 		a.right = open
 		if !open {
-			a.rightExpanded = false
+			a.setWorkspaceExpanded(false)
 			a.workspace.StopAnnotations()
 		}
 	case 2:
@@ -1737,7 +1752,7 @@ func (a *App) setPanel(which int, open bool) {
 // toggleWorkspaceExpanded hands the workspace the whole column or returns it
 // to its own width. Both ends ride the right column's width tween.
 func (a *App) toggleWorkspaceExpanded() {
-	a.rightExpanded = !a.rightExpanded
+	a.setWorkspaceExpanded(!a.rightExpanded)
 	a.setPanel(1, true)
 	a.panelMotion[1] = true
 }

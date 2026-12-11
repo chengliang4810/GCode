@@ -90,7 +90,7 @@ func TestTabStripSizesTitlesUsingWindowTypography(t *testing.T) {
 					Style: style.Of(style.FontSize(design.TextSize(design.TextBase)),
 						style.FontFeatures(design.ReferenceFontFeatures())),
 				}}, style.Of(), 0).Width
-				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(false) })
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(nil) })
 			}, 520, 80)
 			bounds, ok := tt.Find(title)
 			const chromeWidth = 2*tabPadding + 2*tabGap + tabIconSlot + tabCloseSlot
@@ -165,7 +165,7 @@ func TestTabStripMenuRevealSurvivesRebuild(t *testing.T) {
 						c := ui.Current()
 						c.SetTheme(s.palette().UI())
 						c.DisableAnimations()
-						ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(false) })
+						ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(nil) })
 					}, float32(width), 80)
 					tt.SetScale(scale)
 					scroll, _ := tt.Find("Scroll workspace tabs")
@@ -558,7 +558,7 @@ func TestTabStripFadeSettlesWithoutExtraHostFrames(t *testing.T) {
 					// TODO(mygo 1.0): .FillWidth is an attribute now: put s.Width(s.Fill) in the element's Style, given a signal or a function of the state
 					parent.Style(style.Width(style.Fill))
 				}
-				parent.Children(func() { s.TabStrip(false) })
+				parent.Children(func() { s.TabStrip(nil) })
 			}, float32(windowWidth), 80)
 			if tc.name != "mount-overflow" {
 				// A normal off-strip pointer event establishes the initial
@@ -631,14 +631,14 @@ func TestTabStripSourceHoverAndExpandedGlyph(t *testing.T) {
 			s.Update(snapshot)
 			s.ProjectID = snapshot.Projects[0].ID
 			s.OpenSurface("changes")
-			expanded, calls := false, 0
-			s.OnToggleExpand = func() { expanded = !expanded; calls++ }
+			expanded, calls := ui.NewSignal(false), 0
+			s.OnToggleExpand = func() { expanded.Set(!expanded.Peek()); calls++ }
 			base := style.RGB(70, 80, 90)
 			tt := ui.NewTester(func() {
 				c := ui.Current()
 				c.SetTheme(s.palette().UI())
 				c.Root().Style(style.Background(base))
-				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(expanded) })
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(expanded.Get) })
 			}, 360, 80)
 			expand, ok := tt.Find("Expand workspace")
 			if !ok {
@@ -678,7 +678,7 @@ func TestTabStripSourceHoverAndExpandedGlyph(t *testing.T) {
 			}
 			tt.MoveTo(ui.Point{X: 2, Y: 70})
 			tt.Advance(150 * time.Millisecond)
-			if !expanded || calls != 1 {
+			if !expanded.Peek() || calls != 1 {
 				t.Fatal("expand click did not invoke its host once")
 			}
 			if got, _ := tt.Find("Collapse workspace"); got != expand {
@@ -688,7 +688,7 @@ func TestTabStripSourceHoverAndExpandedGlyph(t *testing.T) {
 				t.Fatal("expanded control retained the expand-arrows glyph")
 			}
 			tt.Key(0, ui.KeySpace)
-			if expanded || calls != 2 || !reflect.DeepEqual(initialGlyph, tabStripGlyphPixels(tt.Image(), expand, 16)) {
+			if expanded.Peek() || calls != 2 || !reflect.DeepEqual(initialGlyph, tabStripGlyphPixels(tt.Image(), expand, 16)) {
 				t.Fatal("keyboard collapse did not restore the glyph and host state")
 			}
 			if err := tt.Click("New surface"); err != nil {
@@ -764,7 +764,7 @@ func TestTabStripSourceMotionPreferences(t *testing.T) {
 				c := ui.Current()
 				c.SetTheme(s.palette().UI())
 				c.Root().Style(style.Background(base))
-				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(false) })
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(nil) })
 			}, 360, 80)
 			tt.SetPreferences(ui.Preferences{ReduceMotion: tc.system})
 			for _, label := range []string{"Expand workspace", "New surface"} {
@@ -831,7 +831,7 @@ func tabStripTester(s *State, width int, expanded bool) *ui.Tester {
 		c.SetTheme(s.palette().UI())
 		c.DisableAnimations()
 		c.Root().Style(style.Background(style.RGB(70, 80, 90)))
-		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(expanded) })
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(func() bool { return expanded }) })
 	}, float32(width), 80)
 }
 
@@ -865,7 +865,7 @@ func TestTabStripMotionGuardFollowsAppearanceSettings(t *testing.T) {
 				c := ui.Current()
 				c.SetTheme(s.palette().UI())
 				ui.Watch(func() bool { return s.reduceMotion(c.Preferences().ReduceMotion) }, func(reduced, _ bool) { got, checked = reduced, true })
-				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(false) })
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(nil) })
 			}, 360, 80)
 			tt.SetPreferences(ui.Preferences{ReduceMotion: test.system})
 			tt.Frame()

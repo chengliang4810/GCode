@@ -34,7 +34,7 @@ func TestTabStripChipWashKeepsSourceFloatAndBackdrop(t *testing.T) {
 							c.SetTheme(s.palette().UI())
 							// TODO(mygo 1.0): .Background(base) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							c.Root().Style(style.Background(base))
-							ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(false) })
+							ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(nil) })
 						}, 360, 80)
 						tt.SetScale(scale)
 						tt.SetVibrancy(glass)
@@ -84,7 +84,7 @@ func TestTabStripGenericGlyphOpacityAndForeground(t *testing.T) {
 					c := ui.Current()
 					c.SetTheme(s.palette().UI())
 					c.Root().Style(style.Background(base))
-					ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(false) })
+					ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(nil) })
 				}, 360, 80)
 				tt.SetScale(scale)
 				for _, test := range []struct {

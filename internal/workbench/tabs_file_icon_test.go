@@ -35,7 +35,7 @@ func TestTabStripFitsNonFileTitles(t *testing.T) {
 				c.SetTheme(s.palette().UI())
 				// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
 				textWidth = c.ShapeRichText([]ui.Span{ui.Span{Text: tc.title, Style: style.FontSize(design.TextSize(design.TextBase))}}, style.Of(), 0).Width
-				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(false) })
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(nil) })
 			}, float32(tc.viewport), 80)
 			chip, ok := tt.Find(tc.title)
 			if !ok {
@@ -89,7 +89,7 @@ func TestTabStripFitsFileNames(t *testing.T) {
 			tt := ui.NewTester(func() {
 				c := ui.Current()
 				c.SetTheme(theme)
-				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(false) })
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(nil) })
 			}, float32(tc.width), 80)
 			tt.SetScale(tc.scale)
 			chip, ok := tt.Find(name)
@@ -182,7 +182,7 @@ func TestTabStripFileImageOpacityFollowsSelection(t *testing.T) {
 					c := ui.Current()
 					c.SetTheme(s.palette().UI())
 					c.Root().Style(style.Background(style.RGB(70, 80, 90)))
-					ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(false) })
+					ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.TabStrip(nil) })
 				}, 360, 80)
 				tt.SetScale(scale)
 				geometry := map[string]ui.Rect{}

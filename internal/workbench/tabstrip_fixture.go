@@ -364,7 +364,7 @@ func (f *TabStripFixture) View() {
 	// TODO(mygo 1.0): .Width(float32(f.scene.HostWidth)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
 	ui.Box().Label("Fixture host").Bind(&f.host).Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Left(hostX), mygostyle.Top(hostY), mygostyle.Width(float32(f.scene.HostWidth)), mygostyle.Height(38)).Children(func() {
-		s.TabStrip(false)
+		s.TabStrip(nil)
 	})
 	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	width, height := c.Size()

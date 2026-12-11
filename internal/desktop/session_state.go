@@ -205,7 +205,7 @@ func (a *App) restoreSessionView(id string) {
 	if id == "" {
 		a.terminal = false
 	}
-	a.rightExpanded = id != "" && v.Right && v.RightExpanded
+	a.setWorkspaceExpanded(id != "" && v.Right && v.RightExpanded)
 	a.panelOpened = v.PanelOpened
 	if a.panelOpened == [3]uint64{} {
 		a.panelOpened = [3]uint64{1, 2, 3}
