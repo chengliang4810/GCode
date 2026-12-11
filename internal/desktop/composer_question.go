@@ -18,7 +18,6 @@ const questionAutoAdvance = 220 * time.Millisecond
 // focus ring follows it, so the two stay concentric.
 const questionPanelRadius float32 = 22
 
-// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 // The panel borrows the composer's place, never its message draft. Each pane
 // keeps its own answer edits across navigation until the core resolves them.
 type questionFormState struct {
@@ -26,8 +25,7 @@ type questionFormState struct {
 	Page         int
 	Picked       [][]bool
 	Typed        []string
-	Input        ui.Handle
-	Root         ui.Handle
+	Revision     *ui.Signal[uint64]
 	AdvanceAt    time.Time
 	Pending      bool
 	Failure      string
@@ -65,7 +63,7 @@ func (a *App) questionForm(scope string, q *contracts.Question) *questionFormSta
 	}
 	state := a.questionForms[scope]
 	if state == nil || state.RequestID != q.ID {
-		state = &questionFormState{RequestID: q.ID, Typed: make([]string, len(q.Pages)), Picked: make([][]bool, len(q.Pages)), FocusPending: true}
+		state = &questionFormState{RequestID: q.ID, Typed: make([]string, len(q.Pages)), Picked: make([][]bool, len(q.Pages)), FocusPending: true, Revision: ui.NewSignal(uint64(0))}
 		for i, page := range q.Pages {
 			state.Picked[i] = make([]bool, len(page.Options))
 		}
@@ -74,6 +72,10 @@ func (a *App) questionForm(scope string, q *contracts.Question) *questionFormSta
 		a.modelMenu, a.effortMenu = false, false
 	}
 	return state
+}
+
+func (s *questionFormState) refresh() {
+	s.Revision.Update(func(revision uint64) uint64 { return revision + 1 })
 }
 
 func (s *questionFormState) answers(q *contracts.Question) []contracts.QuestionAnswer {
@@ -94,6 +96,7 @@ func (s *questionFormState) answers(q *contracts.Question) []contracts.QuestionA
 
 func (a *App) advanceQuestion(q *contracts.Question, state *questionFormState, sessionID string) {
 	state.AdvanceAt = time.Time{}
+	defer state.refresh()
 	if state.Pending {
 		return
 	}
@@ -114,6 +117,9 @@ func (a *App) advanceQuestion(q *contracts.Question, state *questionFormState, s
 		if form.RequestID == q.ID {
 			form.Pending, form.Failure = true, ""
 			form.AdvanceAt = time.Time{}
+			if form != state {
+				form.refresh()
+			}
 		}
 	}
 	a.dispatch(contracts.Command{Kind: "request.answer", SessionID: sessionID, ID: q.ID, QuestionAnswers: answer})
@@ -126,6 +132,7 @@ func (a *App) questionCommandFinished(cmd contracts.Command, err error) bool {
 	for _, form := range a.questionForms {
 		if form.RequestID == cmd.ID && err != nil {
 			form.Pending, form.Failure = false, err.Error()
+			form.refresh()
 		}
 	}
 	return true
@@ -146,135 +153,155 @@ func (a *App) questionComposer(sessionID, scope string) bool {
 		return false
 	}
 	state := a.questionForm(scope, q)
-	if !state.AdvanceAt.IsZero() {
-		if c.Now().Before(state.AdvanceAt) {
-			// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-			c.After(state.AdvanceAt.Sub(c.Now()))
-		} else {
-			a.advanceQuestion(q, state, sessionID)
-		}
-	}
-	page := q.Pages[state.Page]
-	selectOption := func(index int) {
-		if state.Pending {
-			return
-		}
-		state.Failure = ""
-		if page.MultiSelect {
-			state.Picked[state.Page][index] = !state.Picked[state.Page][index]
-		} else {
-			clear(state.Picked[state.Page])
-			state.Picked[state.Page][index] = true
-			state.AdvanceAt = c.Now().Add(questionAutoAdvance)
-		}
-	}
-	// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
-	panel := ui.Column().Key("question-panel").Bind(&state.Root).Label(tr("Question panel")).Role(ui.RoleGroup).
+	panel := ui.Column().Key("question-panel:"+q.ID).Label(tr("Question panel")).Role(ui.RoleGroup).
 		Focusable().FocusRing(false).Style(style.Width(style.Fill), style.NoShrink(true))
 	// The panel holds the number keys and Enter, so it takes the focus before
 	// its own controls do and must show it: a keyboard user has to see where
 	// the keys land. The ring is drawn around the frosted surface, so it uses
 	// the surface's radius.
-	focused := state.FocusPending
 	if state.FocusPending {
-		state.Root.Focus()
+		panel.AutoFocus()
 		state.FocusPending = false
 	}
-	focused = focused || panel.FocusWithin()
+	ui.Watch(panel.FocusWithin, func(_, _ bool) { panel.Repaint() })
 	panel.DrawOver(func(p *ui.Painter, r ui.Rect) {
-		if !focused {
-			return
+		if panel.FocusWithin() {
+			p.FocusRing(r, questionPanelRadius)
 		}
-		// TODO(mygo 1.0): p.FocusRing takes one radius in 1.0, not four: p.FocusRing(r, radius) (was [4]float32{questionPanelRadius, questionPanelRadius, questionPanelRadius, questionPanelRadius})
-		p.FocusRing(r, [4]float32{questionPanelRadius, questionPanelRadius, questionPanelRadius, questionPanelRadius})
 	})
 	panel = a.frostedComposer(panel, questionPanelRadius)
-	// Keep the footer reachable when descriptions or previews are long.
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	_, viewportHeight := c.Size()
-	maxBody := max(float32(100), min(float32(420), viewportHeight*.6-70))
-	// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-	panel.Padding(16).Gap(12).Children(func() {
-		// TODO(mygo 1.0): .MaxHeight(maxBody) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.ScrollView().Key("question-body").Style(style.Width(style.Fill), style.MaxHeight(maxBody)).Children(func() {
-			ui.Column().Style(style.Width(style.Fill), style.Gap(10)).Children(func() {
-				ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
-					// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text(page.Header).Style(style.Grow(1), style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Muted))
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-					if len(q.Pages) > 1 {
-						// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Textf("%d/%d", state.Page+1, len(q.Pages)).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Muted))
-					}
-				})
-				ui.Text(page.Question).Style(style.FontWeight(600), style.FontSize(design.TextSize(design.TextBase)))
-				mode := "Single choice"
-				if page.MultiSelect {
-					mode = "Multiple choices"
+	maxBody := func() float32 { return max(100, min(420, c.Size().Get().Height*.6-70)) }
+	var input ui.Element
+	var choose func(int)
+	panel.OnKey(func(key ui.KeyEvent) bool {
+		if input.Focused() || state.Pending {
+			return false
+		}
+		if key.Key == ui.KeyEnter && (key.Mods == 0 || key.Mods == ui.Cmd) {
+			a.advanceQuestion(q, state, sessionID)
+			return true
+		}
+		if key.Mods != 0 || key.Key < ui.Key1 || key.Key > ui.Key1+8 || choose == nil {
+			return false
+		}
+		index := int(key.Key - ui.Key1)
+		if index >= len(q.Pages[state.Page].Options) {
+			return false
+		}
+		choose(index)
+		return true
+	})
+	panel.Style(style.Padding(16), style.Gap(12)).Children(func() {
+		ui.DynamicOn(func() int { state.Revision.Get(); return state.Page }, func(pageIndex int) {
+			page := q.Pages[pageIndex]
+			var cancel func()
+			ui.OnCleanup(func() {
+				if cancel != nil {
+					cancel()
 				}
-				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(tr(mode)).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Muted))
-				for i, option := range page.Options {
-					selected := state.Picked[state.Page][i] && strings.TrimSpace(state.Typed[state.Page]) == ""
-					// TODO(mygo 1.0): controlQuestionOption no longer takes a context: give the key to the element it makes with .Key
-					controlQuestionOption(option, i+1, selected, page.MultiSelect).
-						Disabled(state.Pending).OnClick(func() { selectOption(i) })
+			})
+			stopAdvance := func() {
+				if cancel != nil {
+					cancel()
+					cancel = nil
 				}
-				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-				input := designsystem.TextArea(c.Key(fmt.Sprintf("question-answer-%s-%d", q.ID, state.Page)), &state.Typed[state.Page]).
-					Bind(&state.Input).FillWidth().Height(64).Label(tr("Your answer")).
-					Placeholder(tr("Type your own answer…")).Disabled(state.Pending).
-					OnChange(func() { state.AdvanceAt = time.Time{} })
-				composing := input.Composing()
-				input.OnTextKey(func(key ui.TextKey) bool {
-					if key.Key != ui.KeyEnter || key.Mods != 0 && key.Mods != ui.Ctrl && key.Mods != ui.Cmd {
-						return false
-					}
-					if !composing {
-						state.Typed[state.Page] = key.Text()
+				state.AdvanceAt = time.Time{}
+			}
+			scheduleAdvance := func(deadline time.Time) {
+				cancel = c.After(max(0, deadline.Sub(c.Now())), func() {
+					if a.questionForms[scope] == state && state.Page == pageIndex && state.AdvanceAt == deadline {
 						a.advanceQuestion(q, state, sessionID)
 					}
-					return true
+				})
+			}
+			if !state.AdvanceAt.IsZero() {
+				scheduleAdvance(state.AdvanceAt)
+			}
+			choose = func(index int) {
+				if state.Pending {
+					return
+				}
+				stopAdvance()
+				state.Failure = ""
+				if page.MultiSelect {
+					state.Picked[pageIndex][index] = !state.Picked[pageIndex][index]
+				} else {
+					clear(state.Picked[pageIndex])
+					state.Picked[pageIndex][index] = true
+					state.AdvanceAt = c.Now().Add(questionAutoAdvance)
+					scheduleAdvance(state.AdvanceAt)
+				}
+				state.refresh()
+			}
+			pending := func() bool { state.Revision.Get(); return state.Pending }
+			ui.ScrollView().Key("question-body").Style(style.Width(style.Fill), style.MaxHeight(maxBody)).Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Gap(10)).Children(func() {
+					ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+						ui.Text(page.Header).Style(style.Grow(1), style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Muted))
+						if len(q.Pages) > 1 {
+							ui.Textf("%d/%d", state.Page+1, len(q.Pages)).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Muted))
+						}
+					})
+					ui.Text(page.Question).Style(style.FontWeight(600), style.FontSize(design.TextSize(design.TextBase)))
+					mode := "Single choice"
+					if page.MultiSelect {
+						mode = "Multiple choices"
+					}
+					ui.Text(tr(mode)).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Muted))
+					for i, option := range page.Options {
+						ui.DynamicOn(func() bool {
+							state.Revision.Get()
+							return state.Picked[pageIndex][i] && strings.TrimSpace(state.Typed[pageIndex]) == ""
+						}, func(selected bool) {
+							controlQuestionOption(option, i+1, selected, page.MultiSelect).
+								Disabled(pending).OnClick(func() { choose(i) })
+						})
+					}
+					answer := designsystem.TextArea(&state.Typed[pageIndex]).
+						Placeholder(tr("Type your own answer…")).OnChange(func() { stopAdvance(); state.refresh() })
+					input = answer.Key(fmt.Sprintf("question-answer-%s-%d", q.ID, pageIndex)).
+						Style(style.Width(style.Fill), style.Height(64)).Label(tr("Your answer")).Disabled(pending)
+					answer.OnTextKey(func(key ui.TextKey) bool {
+						if key.Key != ui.KeyEnter || key.Mods != 0 && key.Mods != ui.Ctrl && key.Mods != ui.Cmd {
+							return false
+						}
+						if !answer.Composing() {
+							stopAdvance()
+							state.Typed[pageIndex] = key.Text()
+							a.advanceQuestion(q, state, sessionID)
+						}
+						return true
+					})
 				})
 			})
-		})
-		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
-			if state.Page > 0 {
-				// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-				textButton(tr("Back")).Label(tr("Previous question")).Disabled(state.Pending).OnClick(func() {
-					state.AdvanceAt = time.Time{}
-					state.Page--
-					state.Failure = ""
+			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+				if pageIndex > 0 {
+					textButton(tr("Back")).Label(tr("Previous question")).Disabled(pending).OnClick(func() {
+						stopAdvance()
+						state.Page--
+						state.Failure = ""
+						state.refresh()
+					})
+				}
+				ui.Spacer().Style(style.Grow(1))
+				label := "Submit"
+				if pageIndex+1 < len(q.Pages) {
+					label = "Next"
+				}
+				primaryButton(tr(label)).Disabled(func() bool {
+					state.Revision.Get()
+					answer := state.answers(q)[pageIndex]
+					return state.Pending || answer.Text == "" && len(answer.Options) == 0
+				}).OnClick(func() {
+					stopAdvance()
+					a.advanceQuestion(q, state, sessionID)
 				})
-			}
-			ui.Spacer().Style(style.Grow(1))
-			answer := state.answers(q)[state.Page]
-			canAdvance := answer.Text != "" || len(answer.Options) > 0
-			label := "Submit"
-			if state.Page+1 < len(q.Pages) {
-				label = "Next"
-			}
-			// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
-			primaryButton(tr(label)).Disabled(!canAdvance || state.Pending).
-				OnClick(func() { a.advanceQuestion(q, state, sessionID) })
+			})
+			failure := func() string { state.Revision.Get(); return state.Failure }
+			ui.Show(func() bool { return failure() != "" }, func() {
+				ui.Text(failure).Style(style.TextColor(a.palette.Readable(a.palette.Danger)), style.FontSize(design.TextSize(design.TextSmall)))
+			})
 		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if state.Failure != "" {
-			// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(state.Failure).Style(style.TextColor(a.palette.Readable(a.palette.Danger)), style.FontSize(design.TextSize(design.TextSmall)))
-		}
 	})
-	// Number keys choose only outside the text area; typing a number must
-	// remain possible in a custom answer.
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if !state.Input.Focused() && !state.Pending {
-		for i := range page.Options {
-			state.Root.OnShortcut(0, ui.Key1+ui.Key(i), func() { selectOption(i) })
-		}
-		for _, mods := range []ui.Modifiers{0, ui.Cmd} {
-			state.Root.OnShortcut(mods, ui.KeyEnter, func() { a.advanceQuestion(q, state, sessionID) })
-		}
-	}
 	return true
 }
