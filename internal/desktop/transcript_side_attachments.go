@@ -14,7 +14,7 @@ import (
 func (a *App) sideAttachmentWork(sessionID string, state *sideComposerState, request contracts.AttachmentImportRequest, pick bool) {
 	importer, ok := a.service.(contracts.AttachmentImporter)
 	if !ok {
-		state.Failure = "Attachments are unavailable"
+		state.setFailure("Attachments are unavailable")
 		return
 	}
 	if pick && a.attachmentOpen {

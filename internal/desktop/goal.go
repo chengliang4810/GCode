@@ -96,7 +96,7 @@ func (a *App) updateGoal(command contracts.Command) {
 					a.setError(err.Error())
 				}
 				if side := a.sideComposers[command.SessionID]; side != nil {
-					side.Failure = err.Error()
+					side.setFailure(err.Error())
 				}
 			}
 		}

@@ -42,6 +42,11 @@ func (state *sideComposerState) refreshStaged() {
 	}
 }
 
+func (state *sideComposerState) setFailure(message string) {
+	state.Failure = message
+	state.refreshStaged()
+}
+
 type sidePendingSend struct {
 	RequestID, Draft string
 	Attachments      []contracts.Attachment
@@ -76,7 +81,15 @@ func (a *App) sideCommandFinished(command contracts.Command, err error) bool {
 		if state != nil && state.configPending[command.Version] {
 			delete(state.configPending, command.Version)
 			if err != nil {
-				state.Failure = err.Error()
+				if len(state.configPending) == 0 {
+					for _, session := range a.state.Sessions {
+						if session.ID == command.Session.ID {
+							state.modelID, state.reasoning = session.ModelID, session.ReasoningLevel
+							break
+						}
+					}
+				}
+				state.setFailure(err.Error())
 			}
 			return true
 		}
@@ -90,22 +103,23 @@ func (a *App) sideCommandFinished(command contracts.Command, err error) bool {
 	}
 	pending := state.Pending
 	state.Pending = nil
+	defer a.publishTranscriptUpdates()
 	if err != nil {
-		state.Failure = err.Error()
 		if state.Draft == "" && len(state.Attachments) == 0 {
 			state.Draft = pending.Draft
 			state.Attachments = append([]contracts.Attachment(nil), pending.Attachments...)
-			state.refreshStaged()
+			a.syncPrompt(&state.prompt, state.Draft)
 		}
+		state.setFailure(err.Error())
 		return true
 	}
-	state.Failure = ""
+	state.setFailure("")
 	return true
 }
 
 func (a *App) sendSideMessage(session contracts.Session, state *sideComposerState, text string) bool {
 	if session.SubagentType != "" {
-		state.Failure = a.t("Subagent conversations are read-only.")
+		state.setFailure(a.t("Subagent conversations are read-only."))
 		return false
 	}
 	if state.Pending != nil || state.Importing > 0 || (strings.TrimSpace(text) == "" && len(state.Attachments) == 0) {
@@ -315,11 +329,10 @@ func (a *App) sideComposerView(session contracts.Session, state *sideComposerSta
 				a.conversationMetricsView(session.ID)
 				a.composerUsage(session, &state.FooterUsage, true)
 			})
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if state.Failure != "" {
-				// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(state.Failure).Style(s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Readable(a.palette.Danger)), s.Margin(6, 12, 0, 12))
-			}
+			failure := func() string { state.stagedUpdates().Get(); return state.Failure }
+			ui.Show(func() bool { return failure() != "" }, func() {
+				ui.Text(failure).Style(s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Readable(a.palette.Danger)), s.Margin(6, 12, 0, 12))
+			})
 		})
 		// Share the central composer's bottom inset so both pills align.
 		ui.Box().Style(s.Height(composerBottomInset))
