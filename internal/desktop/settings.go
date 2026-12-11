@@ -639,18 +639,23 @@ func (a *App) generalSettings() {
 		})
 	})
 	a.settingsCard(func() {
-		description := "Uses an additional model request for each new conversation."
-		if g.ThreadNamingModel == "first-message" {
-			description = "Use the first message without an additional model request."
-		}
-		a.settingsRow("Thread naming", description, func() {
-			if g.ThreadNamingModel != "current-model" {
-				textButton(tr("Reset")).Label(tr("Reset thread naming")).OnClick(func() { g.ThreadNamingModel = "current-model"; a.saveSettings() })
+		ui.DynamicOn(func() string {
+			a.transcriptUpdates().Get()
+			return g.ThreadNamingModel
+		}, func(id string) {
+			description := "Uses an additional model request for each new conversation."
+			if id == "first-message" {
+				description = "Use the first message without an additional model request."
 			}
-			a.renderSettingsModelPicker(g.ThreadNamingModel, 200, settingsModelPicker{
-				label: tr("Thread naming model"), providers: a.state.Providers, models: a.state.Models,
-				choices:  []settingOption{{"current-model", "Current conversation model"}, {"first-message", "First message"}},
-				selectID: func(id string) { g.ThreadNamingModel = id; a.saveSettings() },
+			a.settingsRow("Thread naming", description, func() {
+				if id != "current-model" {
+					textButton(tr("Reset")).Label(tr("Reset thread naming")).OnClick(func() { g.ThreadNamingModel = "current-model"; a.saveSettings() })
+				}
+				a.renderSettingsModelPicker(id, 200, settingsModelPicker{
+					label: tr("Thread naming model"), providers: a.state.Providers, models: a.state.Models,
+					choices:  []settingOption{{"current-model", "Current conversation model"}, {"first-message", "First message"}},
+					selectID: func(id string) { g.ThreadNamingModel = id; a.saveSettings() },
+				})
 			})
 		})
 	})
