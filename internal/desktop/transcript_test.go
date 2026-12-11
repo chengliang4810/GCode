@@ -38,7 +38,7 @@ func transcriptTester(t *testing.T, a *App, message *contracts.Message, width, h
 
 func transcriptTesterWithUpdates(t *testing.T, a *App, message *contracts.Message, width, height int, dark bool) (*ui.Tester, func()) {
 	t.Helper()
-	a.palette = design.Palette("gcode", dark)
+	a.palette = design.Palette(a.state.Settings.Appearance.ThemeID, dark)
 	updates := ui.NewSignal(0)
 	var ctx *ui.Context
 	tt := ui.NewTester(func() {
@@ -225,7 +225,7 @@ func TestTranscriptExplicitFoldSurvivesStreamingAndVirtualRecreation(t *testing.
 	m := activityFixture()
 	m.Blocks = m.Blocks[:1]
 	m.Streaming = true
-	tt := transcriptTester(t, a, &m, 760, 700, true)
+	tt, update := transcriptTesterWithUpdates(t, a, &m, 760, 700, true)
 	if _, exists := tt.Find("Thought process: I’ll read the layout contract, then run the regression check."); exists {
 		t.Fatal("live activity group opened without user input")
 	}
@@ -243,20 +243,20 @@ func TestTranscriptExplicitFoldSurvivesStreamingAndVirtualRecreation(t *testing.
 		t.Fatal("explicit close ignored")
 	}
 	m.Blocks[0].Text += " The next delta must not reopen a user-closed group."
-	tt.Frame()
+	update()
 	if tt.HasText("next delta") {
 		t.Fatal("stream delta overrode explicit fold")
 	}
 	if err := tt.Click("Activity: " + summary); err != nil {
 		t.Fatal(err)
 	}
-	tt = transcriptTester(t, a, &m, 760, 700, true)
+	tt, update = transcriptTesterWithUpdates(t, a, &m, 760, 700, true)
 	if _, exists := tt.Find("Thought process: I’ll read the layout contract, then run the regression check."); !exists {
 		t.Fatal("virtual row recreation lost manual expansion")
 	}
 	m.Streaming = false
 	m.Blocks = append(m.Blocks, contracts.Block{ID: "reply", Kind: "text", Text: "The check is complete."})
-	tt.Frame()
+	update()
 	preview := reasoningPreview(m.Blocks[0].Text, false)
 	if !tt.HasText("The check is complete.") || tt.HasText(preview) {
 		t.Fatal("completion did not show the reply with its activity group folded")
@@ -275,7 +275,7 @@ func TestTranscriptCompactNarrationAndWorkedDuration(t *testing.T) {
 	a.state.Settings.General.CompactMode = true
 	m := activityFixture()
 	m.Blocks = append(m.Blocks[:2], append([]contracts.Block{{ID: "note", Kind: "text", Text: "I found the layout contract."}}, m.Blocks[2:]...)...)
-	tt := transcriptTester(t, a, &m, 760, 900, false)
+	tt, update := transcriptTesterWithUpdates(t, a, &m, 760, 900, false)
 	if !tt.HasText("Worked for 2m 27s") || tt.HasText("I found the layout contract.") || !tt.HasText("The sidebar keeps") {
 		t.Fatal("compact final reply boundary or duration mismatch")
 	}
@@ -287,7 +287,7 @@ func TestTranscriptCompactNarrationAndWorkedDuration(t *testing.T) {
 		t.Fatal("compact narration is not a progress update activity")
 	}
 	m.Streaming = true
-	tt.Frame()
+	update()
 	if tt.HasText("Worked for 2m 27s") {
 		t.Fatal("streaming turn retained settled duration")
 	}
@@ -726,11 +726,9 @@ func TestTranscriptAllThemesKeepGeometryAndFailureTint(t *testing.T) {
 		t.Run(variant.ID, func(t *testing.T) {
 			a := testApp(t, "default")
 			m := activityFixture()
-			a.palette = design.Palette(variant.ID, variant.Appearance == "dark")
+			a.state.Settings.Appearance.ThemeID = variant.ID
 			a.rememberActivityFold(m.ID+":activity:"+m.Blocks[0].ID, true)
 			tt := transcriptTester(t, a, &m, 760, 900, variant.Appearance == "dark")
-			a.palette = design.Palette(variant.ID, variant.Appearance == "dark")
-			tt.Frame()
 			row, ok := tt.Find("Run: go test ./internal/layout -run TestPanelGeometry -count=1")
 			if !ok || row.H != 32 || row.W < 600 {
 				t.Fatalf("row bounds %+v", row)

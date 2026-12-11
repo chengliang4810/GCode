@@ -142,7 +142,7 @@ func TestTranscriptReasoningPreviewUpdatesAndManualExpansionPersists(t *testing.
 	m := contracts.Message{ID: "preview", Role: "assistant", Streaming: true, Blocks: []contracts.Block{
 		{ID: "thought", Kind: "reasoning", Text: "First line\n\nLatest"},
 	}}
-	tt := transcriptTester(t, a, &m, 760, 700, false)
+	tt, update := transcriptTesterWithUpdates(t, a, &m, 760, 700, false)
 	if err := tt.Click("Activity: " + contracts.SummarizeActivity(m.Blocks).Label()); err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func TestTranscriptReasoningPreviewUpdatesAndManualExpansionPersists(t *testing.
 		t.Fatal("latest unterminated line is not previewed")
 	}
 	m.Blocks[0].Text += " update"
-	tt.Frame()
+	update()
 	if !tt.HasText("Latest update") {
 		t.Fatal("preview waits for a newline")
 	}
@@ -161,7 +161,7 @@ func TestTranscriptReasoningPreviewUpdatesAndManualExpansionPersists(t *testing.
 		t.Fatal("manual expansion did not expose complete text")
 	}
 	m.Streaming = false
-	tt.Frame()
+	update()
 	if _, ok := tt.Find("Activity detail"); ok {
 		t.Fatal("completion left the activity group open")
 	}
