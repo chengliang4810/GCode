@@ -236,13 +236,12 @@ func (a *App) settingsView() {
 }
 
 func (a *App) settingsToggle(label string, value *bool, after ...func()) {
-	// TODO(mygo 1.0): controlSwitch no longer takes a context: give the key to the element it makes with .Key
 	a.controlSwitch(value, tr("Toggle ")+tr(label), false, func(bool) {
 		for _, update := range after {
 			update()
 		}
 		a.saveSettings()
-	})
+	}).Key(label)
 }
 
 func (a *App) settingsChoice(label string, value *string, options []settingOption, after func()) {
