@@ -173,8 +173,14 @@ func (a *app) homeList(k tokens, markOpen bool) {
 	a.rememberHomeDevice()
 	a.refreshHome()
 	if a.win != nil && len(a.bindings.Hosts) > 1 {
-		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-		c.After(presenceLifetime)
+		var refresh func()
+		var cancel func()
+		refresh = func() {
+			a.refreshHome()
+			cancel = c.After(presenceLifetime, refresh)
+		}
+		cancel = c.After(presenceLifetime, refresh)
+		ui.OnCleanup(func() { cancel() })
 	}
 	devices := a.devices()
 	for i := range devices {
