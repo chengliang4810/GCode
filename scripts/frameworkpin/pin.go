@@ -28,7 +28,7 @@ const (
 
 	stampPackage = "gcode/internal/appinfo"
 
-	ExpectedTreeSHA256 = "8a1ee7025e20a5c345e9866beae702d537561b11f5465789ce4df0cdbbe365c8"
+	ExpectedTreeSHA256 = "2b45dd9161113f3a6a7d6d2c2a2170b1833ed96378d274f736e2356febb9be33"
 )
 
 // patchChain lists the reviewed local patches in application order over
@@ -37,6 +37,7 @@ var patchChain = []Patch{
 	{Path: "patches/mygo-v1.0.0-beta.11-01-platform.patch", SHA256: "e6f909fb5d382ef19fa62cbbad7b451ddd8f6794a98c0f8f3e7d8ff061306f2e"},
 	{Path: "patches/mygo-v1.0.0-beta.11-02-build-and-packaging.patch", SHA256: "9a89ccd515068bce89388e2844b63a59448170626b79b85ea09883477a43253d"},
 	{Path: "patches/mygo-v1.0.0-beta.11-03-update-check.patch", SHA256: "0e5c11157c96ff6af960ded5683b117a0d05400fd9cc3a780c223db788a3f5b3"},
+	{Path: "patches/mygo-v1.0.0-beta.11-04-inline-link-input.patch", SHA256: "068185fa8902fde9e2f241e2e42ab43b8eb1517b232a016995c9a148831d0dd4"},
 }
 
 type Patch struct {

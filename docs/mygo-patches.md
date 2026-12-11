@@ -2,7 +2,7 @@
 
 升级分支固定使用 [MyGo v1.0.0-beta.11](https://github.com/egoist/mygo/releases/tag/v1.0.0-beta.11)，
 上游提交 `391364077e27fa38b3fc1030569aca603e18cd5c`。Go 校验上游模块，
-`go.mod` 使用 `./third_party/mygo` 的本地源码，补丁身份为 `rcode-native-ui.45`。
+`go.mod` 使用 `./third_party/mygo` 的本地源码，补丁身份为 `rcode-native-ui.46`。
 桌面与移动端仍在迁移。此分支需通过构建及交互回归后才能发布。
 
 | 顺序 | 补丁 | 本地行为 |
@@ -10,6 +10,7 @@
 | 1 | [平台](../patches/mygo-v1.0.0-beta.11-01-platform.patch) | Windows UIA、WebView2 隔离数据目录、Android 表面补帧和导航栏主题。 |
 | 2 | [构建与打包](../patches/mygo-v1.0.0-beta.11-02-build-and-packaging.patch) | 安装包命名与发布配置、Android ABI 筛选。 |
 | 3 | [版本检查](../patches/mygo-v1.0.0-beta.11-03-update-check.patch) | 供手机原生界面复用版本比较和译文。对应上游 [#3401](https://github.com/egoist/mygo/pull/3401)。 |
+| 4 | [行内链接输入](../patches/mygo-v1.0.0-beta.11-04-inline-link-input.patch) | 保留点击打开、跨链接拖选以及链接自己的键盘处理。 |
 
 Markdown 代码块制表宽度直接使用上游 [#3291](https://github.com/egoist/mygo/pull/3291)。
 GCode 的 GitHub 下载和应用更新通过上游 [#2877](https://github.com/egoist/mygo/pull/2877)

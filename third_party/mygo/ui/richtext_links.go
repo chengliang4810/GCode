@@ -114,7 +114,7 @@ func (tn *textNode) focusLink(k int) {
 // linkKey moves the focus from link to link with Tab, and opens the
 // link with the focus with Enter or Space.
 func (tn *textNode) linkKey(k KeyEvent) bool {
-	if tn.fl < 0 || tn.fl >= len(tn.spans) {
+	if tn.fl >= len(tn.spans) || !tn.isLink(tn.fl) {
 		return false
 	}
 	switch {
@@ -127,6 +127,9 @@ func (tn *textNode) linkKey(k KeyEvent) bool {
 		tn.e.focusVisible = true
 		return true
 	case (k.Key == KeyEnter || k.Key == KeySpace) && k.Mods == 0:
+		if x := tn.e.ext[tn.runs[tn.fl]]; x != nil && x.onKey != nil && x.onKey(k) {
+			return true
+		}
 		tn.open(tn.fl)
 		return true
 	}

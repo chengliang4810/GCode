@@ -1,0 +1,113 @@
+diff --git a/ui/richtext.go b/ui/richtext.go
+index 9d0f245c132811ca19e0339d16f2452387362376..27aed0c2c564e6e2108e9bd41909697a69b090fc 100644
+--- a/ui/richtext.go
++++ b/ui/richtext.go
+@@ -185,6 +185,7 @@ type textNode struct {
+ 	// hover is the run the pointer is on, press the one it pressed, fl
+ 	// the link with the keyboard's focus, -1 for none.
+ 	hover, press, fl int
++	linkPress        PointerEvent
+ 	// tips says runs have tooltips (richtext_tips.go).
+ 	tips bool
+ 	// posed are the runs with a pose as the text paints, which then
+@@ -505,31 +506,20 @@ func (tn *textNode) pointer(ev PointerEvent) {
+ 			tn.focusLink(tn.press)
+ 		}
+ 		tn.scoped = nil
+-		if tn.press < 0 && !tn.selectable && !tn.unselectable {
+-			// A press beside the links of a text in a Selectable
+-			// container selects in the container.
+-			if sc := e.selScopeAround(tn.id); sc != nil {
+-				tn.scoped = sc
+-				sc.pointer(ev)
+-				return
+-			}
+-		}
+-		if tn.press >= 0 || !tn.selectable || ev.Button != 0 {
++		if tn.press >= 0 {
++			tn.linkPress = ev
+ 			return
+ 		}
+-		e.setFocus(tn.id, false)
+-		i := tn.indexAt(ev.X, ev.Y)
+-		tn.unit = max(1, min(ev.Clicks, 3))
+-		if ev.Mods&Shift != 0 && tn.unit == 1 {
+-			tn.caret = i
+-			tn.from, tn.to = tn.anchor, tn.anchor
+-		} else {
+-			tn.from, tn.to = tn.unitAt(i, tn.unit)
+-			tn.anchor, tn.caret = tn.from, tn.to
+-		}
+-		tn.selectingChanged()
+-		e.mark(tn.id, dirtyPaint)
++		tn.startSelection(ev)
+ 	case PointerMove:
++		if tn.press >= 0 && tn.linkPress.Button == 0 {
++			start := tn.linkPress
++			dx, dy := ev.Window.X-start.Window.X, ev.Window.Y-start.Window.Y
++			if dx*dx+dy*dy >= 16 {
++				tn.press = -1
++				tn.startSelection(start)
++			}
++		}
+ 		if tn.scoped != nil {
+ 			tn.scoped.pointer(ev)
+ 			return
+@@ -559,6 +549,34 @@ func (tn *textNode) pointer(ev PointerEvent) {
+ 	}
+ }
+ 
++func (tn *textNode) startSelection(ev PointerEvent) {
++	e := tn.e
++	if !tn.selectable && !tn.unselectable {
++		// A press in a Selectable
++		// container selects in the container.
++		if sc := e.selScopeAround(tn.id); sc != nil {
++			tn.scoped = sc
++			sc.pointer(ev)
++			return
++		}
++	}
++	if !tn.selectable || ev.Button != 0 {
++		return
++	}
++	e.setFocus(tn.id, false)
++	i := tn.indexAt(ev.X, ev.Y)
++	tn.unit = max(1, min(ev.Clicks, 3))
++	if ev.Mods&Shift != 0 && tn.unit == 1 {
++		tn.caret = i
++		tn.from, tn.to = tn.anchor, tn.anchor
++	} else {
++		tn.from, tn.to = tn.unitAt(i, tn.unit)
++		tn.anchor, tn.caret = tn.from, tn.to
++	}
++	tn.selectingChanged()
++	e.mark(tn.id, dirtyPaint)
++}
++
+ // isSelecting reports whether the pointer pressed on the text alone is
+ // selecting, and tracks it.
+ func (tn *textNode) isSelecting() bool {
+diff --git a/ui/richtext_links.go b/ui/richtext_links.go
+index 6e9307187601dacac1fa63fd23bf8edfe4f16b24..695e28a1eaf5f3befb381967a02f37a1497f73a9 100644
+--- a/ui/richtext_links.go
++++ b/ui/richtext_links.go
+@@ -114,7 +114,7 @@ func (tn *textNode) focusLink(k int) {
+ // linkKey moves the focus from link to link with Tab, and opens the
+ // link with the focus with Enter or Space.
+ func (tn *textNode) linkKey(k KeyEvent) bool {
+-	if tn.fl < 0 || tn.fl >= len(tn.spans) {
++	if tn.fl >= len(tn.spans) || !tn.isLink(tn.fl) {
+ 		return false
+ 	}
+ 	switch {
+@@ -127,6 +127,9 @@ func (tn *textNode) linkKey(k KeyEvent) bool {
+ 		tn.e.focusVisible = true
+ 		return true
+ 	case (k.Key == KeyEnter || k.Key == KeySpace) && k.Mods == 0:
++		if x := tn.e.ext[tn.runs[tn.fl]]; x != nil && x.onKey != nil && x.onKey(k) {
++			return true
++		}
+ 		tn.open(tn.fl)
+ 		return true
+ 	}

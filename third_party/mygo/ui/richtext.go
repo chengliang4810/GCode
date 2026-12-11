@@ -185,6 +185,7 @@ type textNode struct {
 	// hover is the run the pointer is on, press the one it pressed, fl
 	// the link with the keyboard's focus, -1 for none.
 	hover, press, fl int
+	linkPress        PointerEvent
 	// tips says runs have tooltips (richtext_tips.go).
 	tips bool
 	// posed are the runs with a pose as the text paints, which then
@@ -505,31 +506,20 @@ func (tn *textNode) pointer(ev PointerEvent) {
 			tn.focusLink(tn.press)
 		}
 		tn.scoped = nil
-		if tn.press < 0 && !tn.selectable && !tn.unselectable {
-			// A press beside the links of a text in a Selectable
-			// container selects in the container.
-			if sc := e.selScopeAround(tn.id); sc != nil {
-				tn.scoped = sc
-				sc.pointer(ev)
-				return
-			}
-		}
-		if tn.press >= 0 || !tn.selectable || ev.Button != 0 {
+		if tn.press >= 0 {
+			tn.linkPress = ev
 			return
 		}
-		e.setFocus(tn.id, false)
-		i := tn.indexAt(ev.X, ev.Y)
-		tn.unit = max(1, min(ev.Clicks, 3))
-		if ev.Mods&Shift != 0 && tn.unit == 1 {
-			tn.caret = i
-			tn.from, tn.to = tn.anchor, tn.anchor
-		} else {
-			tn.from, tn.to = tn.unitAt(i, tn.unit)
-			tn.anchor, tn.caret = tn.from, tn.to
-		}
-		tn.selectingChanged()
-		e.mark(tn.id, dirtyPaint)
+		tn.startSelection(ev)
 	case PointerMove:
+		if tn.press >= 0 && tn.linkPress.Button == 0 {
+			start := tn.linkPress
+			dx, dy := ev.Window.X-start.Window.X, ev.Window.Y-start.Window.Y
+			if dx*dx+dy*dy >= 16 {
+				tn.press = -1
+				tn.startSelection(start)
+			}
+		}
 		if tn.scoped != nil {
 			tn.scoped.pointer(ev)
 			return
@@ -557,6 +547,34 @@ func (tn *textNode) pointer(ev PointerEvent) {
 			tn.open(k)
 		}
 	}
+}
+
+func (tn *textNode) startSelection(ev PointerEvent) {
+	e := tn.e
+	if !tn.selectable && !tn.unselectable {
+		// A press in a Selectable
+		// container selects in the container.
+		if sc := e.selScopeAround(tn.id); sc != nil {
+			tn.scoped = sc
+			sc.pointer(ev)
+			return
+		}
+	}
+	if !tn.selectable || ev.Button != 0 {
+		return
+	}
+	e.setFocus(tn.id, false)
+	i := tn.indexAt(ev.X, ev.Y)
+	tn.unit = max(1, min(ev.Clicks, 3))
+	if ev.Mods&Shift != 0 && tn.unit == 1 {
+		tn.caret = i
+		tn.from, tn.to = tn.anchor, tn.anchor
+	} else {
+		tn.from, tn.to = tn.unitAt(i, tn.unit)
+		tn.anchor, tn.caret = tn.from, tn.to
+	}
+	tn.selectingChanged()
+	e.mark(tn.id, dirtyPaint)
 }
 
 // isSelecting reports whether the pointer pressed on the text alone is
