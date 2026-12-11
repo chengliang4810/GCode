@@ -203,6 +203,7 @@ func TestMessageRailStaysPutWhenTodosToggle(t *testing.T) {
 				last := &messages[len(messages)-1]
 				last.Blocks = append(last.Blocks, contracts.Block{ID: "todo", Kind: "todos", Todos: testTodos(10, 4)})
 				a.state.Revision++
+				a.publishTranscriptUpdates()
 				tt.Frame()
 				tt.Frame()
 				const mark = "Go to message 1: Prompt 00"

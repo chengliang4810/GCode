@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"gcode/internal/contracts"
@@ -82,6 +83,18 @@ type todoPanelState struct {
 	dismissed                bool
 	openedAt                 time.Time
 	scroll                   *ui.ScrollState
+	viewRevision             *ui.Signal[uint64]
+}
+
+func (s *todoPanelState) changes() *ui.Signal[uint64] {
+	if s.viewRevision == nil {
+		s.viewRevision = ui.NewSignal(uint64(0))
+	}
+	return s.viewRevision
+}
+
+func (s *todoPanelState) refresh() {
+	s.changes().Update(func(n uint64) uint64 { return n + 1 })
 }
 
 func (s *todoPanelState) observe(write todoWrite) {
@@ -163,16 +176,48 @@ func (a *App) composerAttachedPanels(session contracts.Session, scope string) {
 
 func (a *App) todoTray(session contracts.Session, scope string) {
 	state := a.todoPanel(scope, session.ID)
+	type todoView struct {
+		live, nested bool
+		write        todoWrite
+	}
+	input := ui.NewMemoFunc(func() todoView {
+		a.transcriptUpdates().Get()
+		current := session
+		for _, candidate := range a.state.Sessions {
+			if candidate.ID == session.ID {
+				current = candidate
+				break
+			}
+		}
+		write := latestTodoWrite(a.state.Messages[session.ID])
+		return todoView{live: current.Status == contracts.Working || current.Status == contracts.AwaitingInput, nested: current.Goal != nil, write: write}
+	}, func(a, b todoView) bool {
+		return a.live == b.live && a.nested == b.nested && a.write.ID == b.write.ID && slices.Equal(a.write.Items, b.write.Items)
+	})
+	ui.WatchFunc(input.Get, func(view, _ todoView) {
+		if state.write.ID != view.write.ID || !slices.Equal(state.write.Items, view.write.Items) {
+			state.observe(view.write)
+		}
+	}, func(a, b todoView) bool {
+		return a.write.ID == b.write.ID && slices.Equal(a.write.Items, b.write.Items)
+	})
+	ui.Dynamic(func() {
+		view := input.Get()
+		state.changes().Get()
+		a.todoTrayView(session.ID, scope, state, view.live, view.nested)
+	})
+}
+
+func (a *App) todoTrayView(sessionID, scope string, state *todoPanelState, live, nested bool) {
 	if !state.visible() {
 		return
 	}
 	s := design.AttachedPanels()
 	inset := s.Inset
-	if session.Goal != nil {
+	if nested {
 		inset *= 2
 	}
-	key := "todo-panel:" + scope + ":" + session.ID
-	live := session.Status == contracts.Working || session.Status == contracts.AwaitingInput
+	key := "todo-panel:" + scope + ":" + sessionID
 	summary := state.summary
 	a.attachedComposerPanel(key, tr("Todo list"), inset, true, func() {
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
@@ -194,11 +239,12 @@ func (a *App) todoTray(session contracts.Session, scope string) {
 					ui.Spacer().Style(style.Grow(1))
 				}
 				icon(glyph, 13)
-			}).OnClick(func() { state.expanded = !state.expanded; state.openedAt = ui.Current().Now() })
+			}).OnClick(func() { state.expanded = !state.expanded; state.openedAt = ui.Current().Now(); state.refresh() })
 			if !live {
 				// TODO(mygo 1.0): inlineIconButton no longer takes a context: give the key to the element it makes with .Key
 				inlineIconButton("close", tr("Dismiss todos")).OnClick(func() {
 					state.dismissed, state.expanded = true, false
+					state.refresh()
 				})
 			}
 		})
@@ -235,7 +281,7 @@ func (a *App) todoTray(session contracts.Session, scope string) {
 						icon(glyph, 12)
 						// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Textf(tr(noun), count).Style(style.TextColor(a.palette.Muted))
-					}).OnClick(func() { *open = !*open })
+					}).OnClick(func() { *open = !*open; state.refresh() })
 				}
 				if start > 0 {
 					fold(true, start)

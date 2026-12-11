@@ -192,6 +192,7 @@ func TestComposerAttachedGoalTodoGeometryAndInteraction(t *testing.T) {
 				}
 				a.state.Messages[session.ID][0].Blocks[0].ID = "new-write"
 				a.state.Revision++
+				a.publishTranscriptUpdates()
 				tt.Frame()
 				if !tt.HasText("4/10") {
 					t.Fatal("new invocation did not restore the tray")

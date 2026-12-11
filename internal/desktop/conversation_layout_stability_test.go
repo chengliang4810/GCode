@@ -14,10 +14,12 @@ func TestBackToLatestStaysPutWhenTodosToggle(t *testing.T) {
 	last := &messages[len(messages)-1]
 	last.Blocks = append(last.Blocks, contracts.Block{ID: "todo", Kind: "todos", Todos: testTodos(10, 4)})
 	a.state.Revision++
+	a.publishTranscriptUpdates()
 	tt.Frame()
 	if err := tt.Click("Go to message 1: Prompt 00"); err != nil {
 		t.Fatal(err)
 	}
+	tt.Frame()
 	const label = "Back to latest"
 	before, ok := tt.Find(label)
 	if !ok {
