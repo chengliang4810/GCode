@@ -3,6 +3,7 @@ package design
 import (
 	"runtime"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -14,8 +15,7 @@ import (
 func ApplyReferenceTypography() {
 	c := ui.Current()
 	if features := ReferenceFontFeatures(); features != "" {
-		// TODO(mygo 1.0): .FontFeatures() is gone: s.Columns(…) or s.Rows(…) in the element's Style make it a grid
-		c.Root().FontFeatures(features)
+		c.Root().Style(style.FontFeatures(features))
 	}
 }
 

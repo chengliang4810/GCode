@@ -57,14 +57,12 @@ func ApplyAccent(t Tokens, selection string) Tokens {
 // accentedHue returns color's hue with base's alpha, which lets a translucent
 // theme surface follow the accent without giving up its own transparency.
 func accentedHue(color, base s.Color) s.Color {
-	// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
-	return s.Color{R: color.R, G: color.G, B: color.B, A: base.A}
+	return s.RGBA(color.R, color.G, color.B, float32(base.A)/255)
 }
 
 func sourceMix(a, b s.Color, amount float32) s.Color {
 	mix := func(x, y uint8) uint8 { return uint8(float32(x) + (float32(y)-float32(x))*amount + .5) }
-	// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
-	return s.Color{R: mix(a.R, b.R), G: mix(a.G, b.G), B: mix(a.B, b.B), A: mix(a.A, b.A)}
+	return s.RGBA(mix(a.R, b.R), mix(a.G, b.G), mix(a.B, b.B), float32(mix(a.A, b.A))/255)
 }
 
 func luminance(c s.Color) float32 {

@@ -101,12 +101,12 @@ func TestSettingsPageHeadingFollowsTheFrameTokens(t *testing.T) {
 	}
 	for _, test := range []struct {
 		name          string
-		width         int
+		width         float32
 		size, leading float32
 	}{
 		{name: "narrow", width: 900, size: s.HeadingSize, leading: s.HeadingLineHeight},
-		{name: "below-breakpoint", width: int(s.WideBreakpoint) - 1, size: s.HeadingSize, leading: s.HeadingLineHeight},
-		{name: "at-breakpoint", width: int(s.WideBreakpoint), size: s.WideHeadingSize, leading: s.WideHeadingLineHeight},
+		{name: "below-breakpoint", width: s.WideBreakpoint - 1, size: s.HeadingSize, leading: s.HeadingLineHeight},
+		{name: "at-breakpoint", width: s.WideBreakpoint, size: s.WideHeadingSize, leading: s.WideHeadingLineHeight},
 		{name: "wider", width: 2048, size: s.WideHeadingSize, leading: s.WideHeadingLineHeight},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -115,8 +115,6 @@ func TestSettingsPageHeadingFollowsTheFrameTokens(t *testing.T) {
 				c.SetTheme(Palette("gcode-light", false).UI())
 				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 					s.Heading("Usage statistics", "Settings page heading")
-					// TODO(mygo 1.0): .FontSize(TextSize(test.size)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .FontWeight(s.HeadingWeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontWeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text("Usage statistics").Label("Native font minimum").
 						Style(style.FontSize(TextSize(test.size)), style.FontWeight(style.Weight(s.HeadingWeight)), style.FixedLineHeight(1))
 				})

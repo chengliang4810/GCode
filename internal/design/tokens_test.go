@@ -90,8 +90,7 @@ func TestAccentHueFollowsCorrectedAccent(t *testing.T) {
 	if corrected == s.Hex("#fbbf24") {
 		t.Fatal("the sample color was not contrast-corrected")
 	}
-	// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
-	base := s.Color{R: 11, G: 22, B: 33, A: 0x1a}
+	base := s.Hex("#0b16211a")
 	hue := accentedHue(corrected, base)
 	if hue.R != corrected.R || hue.G != corrected.G || hue.B != corrected.B {
 		t.Fatalf("hue %v does not follow the corrected accent %v", hue, corrected)

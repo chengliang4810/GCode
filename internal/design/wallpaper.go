@@ -13,8 +13,7 @@ func ApplyWallpaperColors(t Tokens, sample color.NRGBA) Tokens {
 	if sample.A == 0 {
 		return t
 	}
-	// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
-	primary := ensureContrast(s.Color{R: sample.R, G: sample.G, B: sample.B, A: 255}, t.Background, 3)
+	primary := ensureContrast(s.RGB(sample.R, sample.G, sample.B), t.Background, 3)
 	t.Background = sourceMix(t.Background, primary, .025)
 	t.Shell = sourceMix(t.Shell, primary, .035)
 	t.Raised = sourceMix(t.Raised, primary, .025)

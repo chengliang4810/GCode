@@ -58,16 +58,15 @@ func TestFrostedSurfacesFollowTheFrozenRecipes(t *testing.T) {
 }
 
 func TestPanelBackgroundFromFrozenSurfaceRecipes(t *testing.T) {
-	// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
 	for _, tc := range []struct {
 		name, theme, surface string
 		dark                 bool
 		want                 s.Color
 	}{
-		{"light glass", "gcode-light", "theme", false, s.Color{R: 255, G: 255, B: 255, A: 102}},
-		{"dark glass", "gcode-dark", "theme", true, s.Color{R: 6, G: 6, B: 6, A: 102}},
-		{"light opaque", "gcode-light", "opaque", false, s.Color{R: 255, G: 255, B: 255, A: 255}},
-		{"dark opaque", "gcode-dark", "opaque", true, s.Color{R: 6, G: 6, B: 6, A: 255}},
+		{"light glass", "gcode-light", "theme", false, s.Hex("#ffffff66")},
+		{"dark glass", "gcode-dark", "theme", true, s.Hex("#06060666")},
+		{"light opaque", "gcode-light", "opaque", false, s.RGB(255, 255, 255)},
+		{"dark opaque", "gcode-dark", "opaque", true, s.RGB(6, 6, 6)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := PanelBackground(Palette(tc.theme, tc.dark), tc.surface); got != tc.want {

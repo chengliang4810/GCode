@@ -29,11 +29,11 @@ func TestTranscriptCodeTabStopsPreserveSource(t *testing.T) {
 				font.CodeFont = "monospace"
 				options := &markdown.Options{Theme: font, CodeBlock: MarkdownCodeBlock}
 				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { markdown.View(source, options) })
-				// TODO(mygo 1.0): c.MeasureText is gone: lay the text out with ui.ShapeText, or its spans with ui.ShapeRichText, and read its Width and Height
-				expected, _ = c.MeasureText(0, ui.Span{
-					Text:  strings.Repeat(" ", test.spaces) + suffix,
-					Style: s.Of(s.Font(font.CodeFont), s.FontSize(font.FontSize*font.CodeSize)),
-				})
+				expected = ui.ShapeText(
+					strings.Repeat(" ", test.spaces)+suffix,
+					s.Of(s.Font(font.CodeFont), s.FontSize(font.FontSize*font.CodeSize)),
+					0,
+				).Width
 			}, 1400, 220)
 			code, ok := tt.Find(line)
 			if !ok {
@@ -42,7 +42,7 @@ func TestTranscriptCodeTabStopsPreserveSource(t *testing.T) {
 			if math.Abs(float64(code.W-expected)) > 1 {
 				t.Fatalf("%s tab layout width=%v, want %v (%d spaces)", test.language, code.W, expected, test.spaces)
 			}
-			tt.ClickAt(code.X+code.W/2, code.Y+code.H/2)
+			tt.ClickAt(ui.Point{X: code.X + code.W/2, Y: code.Y + code.H/2})
 			tt.Command("selectAll")
 			tt.Command("copy")
 			if got := tt.Clipboard(); got != line {
@@ -50,9 +50,10 @@ func TestTranscriptCodeTabStopsPreserveSource(t *testing.T) {
 			}
 			advance := expected / float32(len(suffix)+test.spaces)
 			y := code.Y + code.H/2
-			tt.Press(code.X+advance/4, y)
-			tt.Move(code.X+advance*float32(test.spaces+2)+advance/8, y)
-			tt.Release(code.X+advance*float32(test.spaces+2)+advance/8, y)
+			end := ui.Point{X: code.X + advance*float32(test.spaces+2) + advance/8, Y: y}
+			tt.Press(ui.Point{X: code.X + advance/4, Y: y}, 0)
+			tt.MoveTo(end)
+			tt.Release(end)
 			tt.Command("copy")
 			if got := tt.Clipboard(); got != "\txx" {
 				t.Fatalf("partial code selection copied %q, want original tab and two letters", got)
