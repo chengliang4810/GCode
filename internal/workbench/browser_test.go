@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"fmt"
 	"testing"
 
 	"gcode/internal/design"
@@ -82,12 +83,20 @@ func TestBrowserMobileToggleAndAddressFitNarrowPane(t *testing.T) {
 			if !found || address.W < 120 || address.X+address.W > design.RightMin {
 				t.Fatalf("address field is clipped: %+v", address)
 			}
-			for _, label := range []string{"iPhone SE (375 × 667)", "iPad Air 11″ (820 × 1180)", "Desktop viewport"} {
+			for _, index := range []int{1, len(browserDevices) - 1, 0} {
+				device := browserDevices[index]
+				label := device.name
+				if index != 0 {
+					label = fmt.Sprintf("%s (%d × %d)", label, device.width, device.height)
+				}
 				if err := tt.Click("Device viewport"); err != nil {
 					t.Fatal(err)
 				}
-				if err := tt.ChooseMenuItem(label); err != nil {
+				if err := tt.Click(label); err != nil {
 					t.Fatal(err)
+				}
+				if got := s.browsers[id].device.Peek(); got != index {
+					t.Fatalf("%s selected viewport %d, want %d", label, got, index)
 				}
 			}
 		})
