@@ -175,6 +175,17 @@ func (a *app) syncRoute() {
 		(a.screen != screenTranscript || a.openSession != form.sessionID) {
 		form.reset("")
 	}
+	if work := &a.workspace; work.owner != nil &&
+		(work.owner != a.link || work.sessionID != a.openSession || a.screen != screenTranscript) {
+		work.open.Set(false)
+		work.cancelPending()
+		*work = sessionWorkspace{open: work.open, revision: work.revision, requestID: work.requestID}
+	}
+	if source := &a.replySource; source.owner != nil &&
+		(source.owner != a.link || source.sessionID != a.openSession || a.screen != screenTranscript) {
+		a.replySourceOpen.Set(false)
+		*source = replySourcePanel{}
+	}
 	a.route.Set(mobileRoute{
 		screen: a.screen, host: a.deviceAddress, project: a.projectID, session: a.openSession,
 		drafting: a.drafting, finding: a.conversationFindOpen(), fontPercent: a.fontPercent(),

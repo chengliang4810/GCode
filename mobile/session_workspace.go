@@ -52,11 +52,6 @@ func (a *app) closeSessionWorkspace() {
 
 func (a *app) sessionWorkspaceSheet(k tokens) {
 	w := &a.workspace
-	if w.owner != nil && (w.owner != a.link || w.sessionID != a.openSession || a.screen != screenTranscript) {
-		w.open.Set(false)
-		w.cancelPending()
-		*w = sessionWorkspace{open: w.open, revision: w.revision, requestID: w.requestID}
-	}
 	title := a.t("Work area")
 	phoneBottomSheet(k, w.open, title, func() {
 		ui.DynamicOn(w.revision.Get, func(_ uint64) {

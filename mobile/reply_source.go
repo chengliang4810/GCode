@@ -58,10 +58,6 @@ func (a *app) replySourceSheet(k tokens) {
 	})
 	title := a.t("Select text")
 	ui.DialogBase(a.replySourceOpen, func(backdrop, dialog ui.Element) {
-		if panel.owner != a.link || panel.sessionID != a.openSession || a.screen != screenTranscript {
-			a.replySourceOpen.Set(false)
-			return
-		}
 		backdrop.Style(s.Background(s.RGBA(0, 0, 0, 0.33)))
 		dialog.Label(title).Style(s.Position(s.Absolute), s.Left(k.GapMid), s.Right(k.GapMid),
 			s.Bottom(func() float32 { return c.SafeArea().Get().Bottom + k.GapMid }),
