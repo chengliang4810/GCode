@@ -132,7 +132,7 @@ func (a *App) chatView() {
 					// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
 					transcript.Style(ui.LiveOpacity(func() float32 { return frame.Get().Transcript }))
 				}
-				defer a.sessionStorageNotice(a.currentSession())
+				defer a.sessionStorageNotice(sessionID)
 				a.renderSessionDetails(sessionID, func(opacity func() float32) {
 					showRail.Set(false)
 					ui.Spacer().Style(s.Grow(1))
