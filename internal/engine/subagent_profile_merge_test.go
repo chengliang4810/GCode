@@ -68,9 +68,9 @@ func TestFileAgentModelDeclarationAndSettingsOverlayKeepFileBody(t *testing.T) {
 	}
 }
 
-func TestFileAgentDirectProviderModelSettingsCannotOverrideFileDeclaration(t *testing.T) {
+func TestFileAgentDirectProviderModelSettingsOverrideFileDeclaration(t *testing.T) {
 	configRoot, runtimeRoot, cwd := t.TempDir(), t.TempDir(), t.TempDir()
-	writePluginFile(t, cwd, ".agents/agents/reviewer.md", "---\nname: reviewer\ndescription: File reviewer\nmodel: daily\neffort: high\n---\nFILE REVIEW PROMPT")
+	writePluginFile(t, cwd, ".agents/agents/reviewer.md", "---\nname: reviewer\ndescription: File reviewer\nmodel: fixture/daily\neffort: high\n---\nFILE REVIEW PROMPT")
 	resources, err := buildRuntimeResources(configRoot, runtimeRoot, cwd, "direct-model", nil, nil, []contracts.SubagentProfile{{
 		ID: "reviewer", Name: "Reviewer", Description: "Settings overlay",
 		Model: &contracts.ModelSelection{ModelID: "provider/model", Reasoning: "max"},
@@ -80,8 +80,8 @@ func TestFileAgentDirectProviderModelSettingsCannotOverrideFileDeclaration(t *te
 	}
 	for _, profile := range resources.profiles {
 		if profile.ID == "reviewer" {
-			if profile.Model == nil || profile.Model.ModelID != "daily" || profile.Model.Reasoning != "high" || profile.ModelSource != contracts.SubagentModelSourceFile {
-				t.Fatalf("direct provider/model override was not ignored: %+v", profile)
+			if profile.Model == nil || profile.Model.ModelID != "provider/model" || profile.Model.Reasoning != "max" || profile.ModelSource != contracts.SubagentModelSourceSettings {
+				t.Fatalf("direct provider/model override was not applied: %+v", profile)
 			}
 			return
 		}
@@ -90,7 +90,7 @@ func TestFileAgentDirectProviderModelSettingsCannotOverrideFileDeclaration(t *te
 }
 
 func TestFileAgentModelDeclarationReportsIndependentFieldErrors(t *testing.T) {
-	component := markdownAgentProfileFixture("model: provider/model\neffort: unsupported\n")
+	component := markdownAgentProfileFixture("model: unqualified-model\neffort: unsupported\n")
 	profile := markdownAgentProfile(component)
 	if profile.ModelError == "" || profile.Model != nil {
 		t.Fatalf("invalid declarations were not projected precisely: %+v", profile)
