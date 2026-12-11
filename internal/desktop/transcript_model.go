@@ -6,6 +6,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/transcript"
+	"github.com/egoist/mygo/ui"
 )
 
 type transcriptRow = transcript.LayoutRow
@@ -38,6 +39,20 @@ type conversationRow struct {
 	Working  bool
 	Trailer  bool
 	TopGap   float32
+}
+
+type conversationProjection struct {
+	messages []contracts.Message
+	rows     []conversationRow
+}
+
+func (a *App) transcriptProjectionFor(cache *transcriptCache, sessionID string) *ui.Memo[conversationProjection] {
+	return ui.NewMemoFunc(func() conversationProjection {
+		a.transcriptUpdates().Get()
+		compact := a.state.Settings.General.CompactMode
+		messages := cache.entriesFor(a.state.Revision, sessionID, a.projectedMessages(sessionID), compact)
+		return conversationProjection{messages: messages, rows: cache.conversationFor(messages, compact)}
+	}, nil)
 }
 
 func transcriptEntries(messages []contracts.Message) []contracts.Message {

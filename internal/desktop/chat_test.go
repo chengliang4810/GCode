@@ -47,12 +47,14 @@ func TestChatFailureOnlyAppearsInTranscript(t *testing.T) {
 			a.localSends = []*localSend{{message: contracts.Message{
 				ID: pendingMessagePrefix + "request", SessionID: a.sessionID, Role: "user", Blocks: followUp.Blocks,
 			}}}
+			a.publishTranscriptUpdates()
 			tt.Frame()
 			if !tt.HasText(failure) {
 				t.Fatal("pending send dismissed the previous failure before acceptance")
 			}
 			a.localSends = nil
 			a.state.Messages[a.sessionID] = append(history, followUp)
+			a.publishTranscriptUpdates()
 			tt.Frame()
 			if tt.HasText(failure) || !tt.HasText(priorReply) || !tt.HasText(prompt) {
 				t.Fatalf("accepted follow-up rendered incorrectly: %v", tt.Texts())
@@ -65,6 +67,7 @@ func TestChatFailureOnlyAppearsInTranscript(t *testing.T) {
 				ID: "new-failure", SessionID: a.sessionID, Role: "assistant",
 				Blocks: []contracts.Block{{ID: "new-failure-text", Kind: "error", Text: newFailure}},
 			})
+			a.publishTranscriptUpdates()
 			tt.Frame()
 			if tt.HasText(failure) || !tt.HasText(newFailure) {
 				t.Fatalf("follow-up failure rendered incorrectly: %v", tt.Texts())

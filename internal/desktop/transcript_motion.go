@@ -78,7 +78,7 @@ type activityFoldMotion struct {
 	alignTop func()
 }
 
-func (a *App) transcriptList(scroll *transcriptScroll, rows []conversationRow, render func(int)) *ui.ListElement[conversationRow, string] {
+func (a *App) transcriptList(scroll *transcriptScroll, rows func() []conversationRow, render func(int)) *ui.ListElement[conversationRow, string] {
 	c := ui.Current()
 	selection := a.linkSelection
 	var list *ui.ListElement[conversationRow, string]
@@ -100,7 +100,7 @@ func (a *App) transcriptList(scroll *transcriptScroll, rows []conversationRow, r
 	}
 	anchor := scroll.anchor
 	if !scroll.metrics.Peek().atEnd && anchor != "" {
-		for index, row := range rows {
+		for index, row := range ui.Untrack(rows) {
 			if row.Key == anchor {
 				list.ScrollTo(index, style.Start)
 				break
@@ -127,8 +127,9 @@ func (a *App) transcriptList(scroll *transcriptScroll, rows []conversationRow, r
 	list.DrawOver(func(_ *ui.Painter, bounds ui.Rect) {
 		first, last := list.Visible()
 		next := transcriptViewport{bounds: bounds, first: first, last: last, atEnd: list.AtEnd()}
-		if first >= 0 && first < len(rows) {
-			scroll.anchor = rows[first].Key
+		items := ui.Untrack(rows)
+		if first >= 0 && first < len(items) {
+			scroll.anchor = items[first].Key
 		}
 		if pending != nil {
 			pending()

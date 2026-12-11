@@ -48,9 +48,7 @@ func (a *App) stageLocalSend(command contracts.Command) {
 		})
 	}
 	a.localSends = append(a.localSends, &localSend{command: command, message: message, epoch: a.draftEpoch})
-	if revision := a.transcriptStreamUpdates; revision != nil {
-		revision.Update(func(n uint64) uint64 { return n + 1 })
-	}
+	a.publishTranscriptUpdates()
 }
 
 func (a *App) localSendByRequest(id string) *localSend {
@@ -156,6 +154,7 @@ func (a *App) localSendSnapshotApplied(command contracts.Command, err error) {
 	if send := a.localSendByRequest(command.Send.RequestID); send != nil {
 		send.completed = true
 		a.reconcileLocalSends()
+		a.publishTranscriptUpdates()
 	}
 }
 

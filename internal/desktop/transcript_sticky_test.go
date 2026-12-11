@@ -26,7 +26,7 @@ func TestActivityStickyHeaderCollapsesByClickingTrailingSpace(t *testing.T) {
 		c.SetTheme(a.palette.UI())
 		c.Root().Style(s.Background(underlay))
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-			a.transcriptList(list, []conversationRow{{Key: "group"}, {Key: "tail"}}, func(i int) {
+			a.transcriptList(list, func() []conversationRow { return []conversationRow{{Key: "group"}, {Key: "tail"}} }, func(i int) {
 				if i == 0 {
 					a.activityGroup(group, contracts.Message{}, "")
 				} else {

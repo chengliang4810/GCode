@@ -37,15 +37,17 @@ func (a *App) closeConversationFind() {
 	a.composer.requestFocus()
 }
 
-func (a *App) conversationFindBar(messages []contracts.Message, rows []conversationRow) {
+func (a *App) conversationFindBar(projection func() conversationProjection) {
 	query := ui.NewSignal(a.conversationQuery)
-	matches := ui.NewSignalFunc(a.conversationMatches(&a.transcriptCache, messages, rows, query.Peek()), slices.Equal[[]int])
+	matches := ui.NewMemoFunc(func() []int {
+		current := projection()
+		return a.conversationMatches(&a.transcriptCache, current.messages, current.rows, query.Get())
+	}, slices.Equal[[]int])
 	selected := ui.NewSignal(a.findIndex)
 	ui.Watch(query.Get, func(value, _ string) {
 		a.conversationQuery = value
 		a.findIndex = -1
 		selected.Set(-1)
-		matches.Set(a.conversationMatches(&a.transcriptCache, messages, rows, value))
 	})
 	move := func(delta int) {
 		a.moveConversationFind(matches.Peek(), delta)

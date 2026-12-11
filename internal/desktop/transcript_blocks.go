@@ -17,6 +17,12 @@ func (a *App) transcriptUpdates() *ui.Signal[uint64] {
 	return a.transcriptStreamUpdates
 }
 
+func (a *App) publishTranscriptUpdates() {
+	if revision := a.transcriptStreamUpdates; revision != nil {
+		revision.Update(func(n uint64) uint64 { return n + 1 })
+	}
+}
+
 // transcriptBlock retains native specialized content outside ordinary activity trees.
 func (a *App) transcriptBlock(m contracts.Message, b contracts.Block) {
 	switch b.Kind {

@@ -95,7 +95,7 @@ func TestActivityManualFoldsKeepTailStableAndRestoreStreamFollowing(t *testing.T
 				a.prepareTranscriptMarkdown()
 				root := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill))
 				root.Children(func() {
-					a.transcriptList(scroll, rows, func(i int) {
+					a.transcriptList(scroll, func() []conversationRow { return rows }, func(i int) {
 						if i < 8 {
 							ui.Textf("Earlier message %d", i).Style(s.Height(90))
 						} else {
@@ -143,7 +143,7 @@ func TestActivityFoldMotionBelongsToOwningPaneAndHandlesReverseClicks(t *testing
 				scroll *transcriptScroll
 				open   *bool
 			}{{"main", mainList, &mainOpen}, {"side", sideList, &sideOpen}} {
-				a.transcriptList(pane.scroll, []conversationRow{{Key: pane.id}}, func(int) {
+				a.transcriptList(pane.scroll, func() []conversationRow { return []conversationRow{{Key: pane.id}} }, func(int) {
 					expanded := ui.NewSignal(false)
 					fold := a.manualActivityFold(pane.id, func() bool { return *pane.open }, "")
 					ui.Button(pane.id).OnClick(func() {

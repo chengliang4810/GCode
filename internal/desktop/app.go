@@ -647,9 +647,6 @@ func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 		if automationsChanged {
 			a.automationUI.refreshPage()
 		}
-		if revision := a.transcriptStreamUpdates; revision != nil {
-			revision.Set(revision.Peek() + 1)
-		}
 		if loginChanged {
 			loginUpdates.Set(loginUpdates.Peek() + 1)
 		}
@@ -719,6 +716,9 @@ func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 	a.reconcileBranchCreation()
 	a.selectCreatedProject()
 	a.reconcileLocalSends()
+	if applySnapshot {
+		a.publishTranscriptUpdates()
+	}
 	a.refreshSessionSubscription()
 	if applySnapshot {
 		if a.footerGit.refRevision != nil {
@@ -857,9 +857,7 @@ func (a *App) applyEvent(event contracts.Event) {
 		s.Messages[event.SessionID] = messages
 		s.Revision = event.Revision
 		a.state = s
-		if revision := a.transcriptStreamUpdates; revision != nil {
-			revision.Set(revision.Peek() + 1)
-		}
+		a.publishTranscriptUpdates()
 		a.sessionInfoProjection = sessionInfoProjection{}
 		if event.Kind != "message.delta" {
 			a.refreshVisibleAppUsage()

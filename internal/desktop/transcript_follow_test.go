@@ -40,6 +40,7 @@ func TestTranscriptPushesHistoryUpOnNewTurn(t *testing.T) {
 		Blocks: []contracts.Block{{ID: "check-block", Kind: "text", Text: "CHECK_PUSH_UP"}},
 	})
 	a.state.Revision++
+	a.publishTranscriptUpdates()
 	for i := 0; i < 60; i++ {
 		tt.Advance(16 * time.Millisecond)
 		tt.Frame()
@@ -81,6 +82,7 @@ func TestTranscriptStreamingKeepsHistoryAnchor(t *testing.T) {
 				}, float32(width), 720)
 				tt.Frame()
 				a.messages.jump(13*15, s.Start, false)
+				tt.Advance(32 * time.Millisecond)
 				tt.Frame()
 				first := a.messages.viewport().first
 				if a.messages.viewport().atEnd {

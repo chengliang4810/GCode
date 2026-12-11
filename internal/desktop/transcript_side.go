@@ -191,10 +191,10 @@ func (a *App) sideTranscript(sessionID string) {
 					ui.Text(tr("Loading conversation…")).Style(s.TextColor(a.palette.Muted))
 				})
 			}, func() {
-				messages := cache.entriesFor(a.state.Revision, sessionID, a.projectedMessages(sessionID), a.state.Settings.General.CompactMode)
-				conversation := cache.conversationFor(messages, a.state.Settings.General.CompactMode)
-				a.transcriptList(state.scroll, conversation, func(i int) {
-					a.transcriptRowView(pane, messages, conversation, i, transcriptRowLayout{padding: 16, nested: true})
+				projection := a.transcriptProjectionFor(cache, sessionID)
+				a.transcriptList(state.scroll, func() []conversationRow { return projection.Get().rows }, func(i int) {
+					current := projection.Peek()
+					a.transcriptRowView(pane, current.messages, current.rows, i, transcriptRowLayout{padding: 16, nested: true})
 				}).Style(s.Grow(1), s.Width(s.Fill), s.Gap(0), s.Padding(20, 0))
 			})
 		})

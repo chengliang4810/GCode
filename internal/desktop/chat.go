@@ -47,8 +47,8 @@ func (a *App) chatView() {
 			}
 		})
 	}
-	messages := a.transcriptCache.entriesFor(a.state.Revision, a.sessionID, a.projectedMessages(a.sessionID), a.state.Settings.General.CompactMode)
-	rows := a.transcriptCache.conversationFor(messages, a.state.Settings.General.CompactMode)
+	sessionID := a.sessionID
+	projection := a.transcriptProjectionFor(&a.transcriptCache, sessionID)
 	reserve, _ := a.infoVisibility()
 
 	// The blank canvas is the route with no selected session. A send starts
@@ -121,19 +121,18 @@ func (a *App) chatView() {
 	root.Children(func() {
 		// TODO(mygo 1.0): .Padding(reserve) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Column().Style(s.Width(s.Fill), s.Padding(0, reserve, 0, 0)).Children(func() {
-			ui.Show(a.findVisibility().Get, func() { a.conversationFindBar(messages, rows) })
+			ui.Show(a.findVisibility().Get, func() { a.conversationFindBar(projection.Get) })
 		})
 		showRail := ui.NewSignal(false).OwnedWrite()
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		transcript := ui.Column().Key("chat-transcript").Style(s.Grow(1), s.Basis(0), s.Width(s.Fill), s.MinHeight(0))
 		transcript.Children(func() {
 			ui.Show(dockTarget, func() {
-				if len(messages) == 0 {
+				if len(projection.Peek().messages) == 0 {
 					// TODO(mygo 1.0): .Opacity is an attribute now: put s.Opacity(…) in the element's Style, given a signal or a function of the state
 					transcript.Style(ui.LiveOpacity(func() float32 { return frame.Get().Transcript }))
 				}
 				defer a.sessionStorageNotice(a.currentSession())
-				sessionID := a.sessionID
 				a.renderSessionDetails(sessionID, func(opacity func() float32) {
 					showRail.Set(false)
 					ui.Spacer().Style(s.Grow(1))
@@ -142,14 +141,8 @@ func (a *App) chatView() {
 					})
 					ui.Spacer().Style(s.Grow(1))
 				}, func() {
-					messages := a.transcriptCache.entriesFor(a.state.Revision, sessionID, a.projectedMessages(sessionID), a.state.Settings.General.CompactMode)
-					rows := a.transcriptCache.conversationFor(messages, a.state.Settings.General.CompactMode)
-					if len(messages) == 0 {
-						showRail.Set(false)
-						ui.Spacer().Style(s.Grow(1))
-						return
-					}
-					showRail.Set(true)
+					rows := func() []conversationRow { return projection.Get().rows }
+					ui.Watch(func() bool { return len(rows()) > 0 }, func(hasRows, _ bool) { showRail.Set(hasRows) })
 					a.prepareTranscriptMarkdown()
 					width := float32(a.state.Settings.Appearance.TranscriptWidth)
 					if width <= 0 {
@@ -162,7 +155,8 @@ func (a *App) chatView() {
 						// TODO(mygo 1.0): ui.List takes the items and a key in 1.0, not a *ListState: ui.List(items, func(it T) K { … }, func(it T, r ui.ListRow) { … }); what ListState held are the list's methods (.Select, .SelectMany, .FollowEnd, .RowHeight…)
 						// TODO(mygo 1.0): .Padding(reserve) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						a.transcriptList(scroll, rows, func(i int) {
-							a.transcriptRowView(pane, messages, rows, i, transcriptRowLayout{
+							current := projection.Peek()
+							a.transcriptRowView(pane, current.messages, current.rows, i, transcriptRowLayout{
 								width: width, padding: 24, viewport: a.chatWidth - reserve,
 							})
 						}).Key("chat-transcript-list").
@@ -177,7 +171,17 @@ func (a *App) chatView() {
 				})
 			})
 		})
-		ui.Show(showRail.Get, func() { a.messageRail(a.transcriptCache.rail, scroll, root.Size()) })
+		ui.Show(showRail.Get, func() {
+			ui.DynamicOn(func() *messageRailTick {
+				projection.Get()
+				if len(a.transcriptCache.rail) == 0 {
+					return nil
+				}
+				return &a.transcriptCache.rail[0]
+			}, func(*messageRailTick) {
+				a.messageRail(a.transcriptCache.rail, scroll, root.Size())
+			})
+		})
 		a.composerView(func() bool { return !dockTarget() }, frame.Get)
 		ui.Spacer().Style(s.Grow(func() float32 {
 			// The disappearing header also moves the input during the first few frames.
