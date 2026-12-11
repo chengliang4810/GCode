@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 	"time"
 
@@ -18,7 +19,31 @@ import (
 // phases, the questions it escalated, the holes still waiting, and the
 // artifacts it delivered.
 func (a *App) workflowRunView(runID string) {
-	run, ok := a.workflowRun(runID)
+	scroll := ui.NewScrollState()
+	type snapshot struct {
+		run       contracts.WorkflowRun
+		available bool
+		successor string
+	}
+	current := ui.NewMemoFunc(func() snapshot {
+		a.transcriptUpdates().Get()
+		run, found := a.workflowRun(runID)
+		result := snapshot{run: run, available: found}
+		for _, candidate := range a.state.WorkflowRuns {
+			if candidate.PreviousRunID == runID {
+				result.successor = candidate.ID
+				break
+			}
+		}
+		return result
+	}, func(before, after snapshot) bool { return reflect.DeepEqual(before, after) })
+	ui.Dynamic(func() {
+		value := current.Get()
+		a.drawWorkflowRunView(runID, value.run, value.available, value.successor, scroll)
+	})
+}
+
+func (a *App) drawWorkflowRunView(runID string, run contracts.WorkflowRun, ok bool, successor string, scroll *ui.ScrollState) {
 	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if !ok {
 		ui.Column().Key("workflow-run:"+runID).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16)).Children(func() {
@@ -37,17 +62,13 @@ func (a *App) workflowRunView(runID string) {
 				textButton(tr("Previous run")).
 					OnClick(func() { a.openWorkflowRun(run.PreviousRunID) })
 			}
-			for _, successor := range a.state.WorkflowRuns {
-				if successor.PreviousRunID == run.ID {
-					// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-					textButton(tr("Open restarted run")).
-						OnClick(func() { a.openWorkflowRun(successor.ID) })
-					break
-				}
+			if successor != "" {
+				textButton(tr("Open restarted run")).
+					OnClick(func() { a.openWorkflowRun(successor) })
 			}
 		})
 		ui.Divider()
-		ui.ScrollView().Key("workflow-run-scroll:"+runID).Style(s.Width(s.Fill), s.MinWidth(0), s.Grow(1)).Children(func() {
+		ui.ScrollView().Key("workflow-run-scroll:"+runID).TrackScroll(scroll).Style(s.Width(s.Fill), s.MinWidth(0), s.Grow(1)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(12, 16), s.Gap(12)).Children(func() {
 				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if run.Error != "" {

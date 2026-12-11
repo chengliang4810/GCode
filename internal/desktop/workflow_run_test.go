@@ -8,7 +8,6 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
-	"gcode/internal/workflow"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -56,15 +55,25 @@ func TestWorkflowRunPaneElapsedTicksWithoutRunUpdates(t *testing.T) {
 			app.palette = design.Palette("gcode", dark)
 			run := workflowCardRun()
 			run.StartedAt = time.Time{}
+			var ctx *ui.Context
 			tt := ui.NewTester(func() {
 				c := ui.Current()
+				ctx = c
 				c.SetTheme(app.palette.UI())
 				if run.StartedAt.IsZero() {
 					run.StartedAt = c.Now()
 					run.UpdatedAt = run.StartedAt
 				}
-				app.workflowRunStatusLine(run, workflow.ProjectRun(run))
+				app.state.WorkflowRuns = []contracts.WorkflowRun{contracts.CloneWorkflowRun(run)}
+				app.workflowRunView(run.ID)
 			}, 360, 200)
+			update := func() {
+				ctx.Post(func() {
+					app.state.WorkflowRuns = []contracts.WorkflowRun{contracts.CloneWorkflowRun(run)}
+					app.publishTranscriptUpdates()
+				})
+				tt.Frame()
+			}
 			mustFind := func(label string) ui.Rect {
 				t.Helper()
 				rect, ok := tt.Find(label)
@@ -86,18 +95,18 @@ func TestWorkflowRunPaneElapsedTicksWithoutRunUpdates(t *testing.T) {
 			run.Status = contracts.WorkflowStatusStopped
 			end := run.StartedAt.Add(65*time.Second + 900*time.Millisecond)
 			run.FinishedAt = &end
-			tt.Frame()
+			update()
 			mustFind("1分 05秒")
 			tt.Advance(3 * time.Second)
 			mustFind("1分 05秒")
 			end = run.StartedAt.Add(time.Hour + 2*time.Minute + 3*time.Second)
-			tt.Frame()
+			update()
 			mustFind("1小时 02分 03秒")
 			end = run.StartedAt.Add(24 * time.Hour)
-			tt.Frame()
+			update()
 			mustFind("1天")
 			run.FinishedAt = nil
-			tt.Frame()
+			update()
 			mustFind("—")
 		})
 	}
