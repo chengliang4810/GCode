@@ -36,6 +36,7 @@ func (l *link) pendingQuestion(sessionID string) (question *contracts.Question, 
 
 type mobileQuestionForm struct {
 	open                 *ui.Signal[bool]
+	revision             *ui.Signal[uint64]
 	sending, accepted    bool
 	sessionID, requestID string
 	page                 int
@@ -44,12 +45,32 @@ type mobileQuestionForm struct {
 	failure              string
 }
 
+func (form *mobileQuestionForm) visibility() *ui.Signal[bool] {
+	if form.open == nil {
+		form.open = ui.NewSignal(false)
+		form.revision = ui.NewSignal(uint64(0))
+	}
+	return form.open
+}
+
+func (form *mobileQuestionForm) refresh() {
+	if form.revision != nil {
+		form.revision.Update(func(n uint64) uint64 { return n + 1 })
+	}
+}
+
+func (form *mobileQuestionForm) reset(sessionID string) {
+	open := form.visibility()
+	open.Set(false)
+	*form = mobileQuestionForm{open: open, revision: form.revision, sessionID: sessionID}
+}
+
 func (form *mobileQuestionForm) use(q *contracts.Question) {
 	if form.requestID == q.ID {
 		return
 	}
 	*form = mobileQuestionForm{
-		open: form.open, sessionID: form.sessionID, requestID: q.ID,
+		open: form.open, revision: form.revision, sessionID: form.sessionID, requestID: q.ID,
 		picks: make([][]bool, len(q.Pages)), text: make([]string, len(q.Pages)),
 	}
 	for i, page := range q.Pages {
@@ -72,12 +93,9 @@ func (form *mobileQuestionForm) answer(q *contracts.Question, index int) contrac
 func (a *app) openNotificationQuestion(sessionID string) {
 	form := &a.notifications.question
 	if form.sessionID != sessionID {
-		*form = mobileQuestionForm{sessionID: sessionID}
+		form.reset(sessionID)
 	}
-	if form.open == nil {
-		form.open = ui.NewSignal(false)
-	}
-	form.open.Set(true)
+	form.visibility().Set(true)
 }
 
 // pendingQuestionEntry remains reachable even when the question predates the
@@ -130,34 +148,32 @@ func (a *app) notificationBanner(k tokens) {
 
 func (a *app) notificationQuestionSheet(k tokens) {
 	form := &a.notifications.question
-	if form.sessionID != a.openSession || a.screen != screenTranscript {
-		*form = mobileQuestionForm{}
-		return
+	open := form.visibility()
+	type pending struct {
+		question *contracts.Question
+		loading  bool
 	}
-	if !sheetOpen(form.open) {
-		return
-	}
-	q, loading := a.link.pendingQuestion(form.sessionID)
-	if form.accepted && q == nil && !loading {
-		*form = mobileQuestionForm{}
-		return
-	}
-	title := a.t("Question")
-	phoneBottomSheet(k, form.open, title, func() {
+	phoneBottomSheet(k, open, a.t("Question"), func() {
+		title := a.t("Question")
 		phoneBar(k, barOptions{Title: title, Trailing: func() {
-			// TODO(mygo 1.0): barIcon no longer takes a context: give the key to the element it makes with .Key
-			barIcon(k, "close", a.t("Close"), false, func() { form.open.Set(false) })
+			barIcon(k, "close", a.t("Close"), false, func() { open.Set(false) })
 		}})
-		if q == nil {
+		ui.DynamicOn(func() pending {
+			a.hostRevision.Get()
+			q, loading := a.link.pendingQuestion(form.sessionID)
+			return pending{q, loading}
+		}, func(state pending) {
+			if q := state.question; q != nil {
+				form.use(q)
+				ui.DynamicOn(form.revision.Get, func(uint64) { a.questionPage(k, form, q) })
+				return
+			}
 			label := "This question is no longer waiting for an answer."
-			if loading {
+			if state.loading {
 				label = "Loading conversation…"
 			}
 			cardNote(k, a.t(label), k.Muted)
-			return
-		}
-		form.use(q)
-		a.questionPage(k, form, q)
+		})
 	})
 }
 
@@ -188,6 +204,7 @@ func (a *app) questionPage(k tokens, form *mobileQuestionForm, q *contracts.Ques
 							clear(form.picks[index])
 						}
 						form.picks[index][i] = !form.picks[index][i]
+						form.refresh()
 					},
 				})
 				if page.MultiSelect {
@@ -214,6 +231,7 @@ func (a *app) questionPage(k tokens, form *mobileQuestionForm, q *contracts.Ques
 			actionButton(k, actionOptions{Label: a.t("Back"), Disabled: locked, OnClick: func() {
 				form.page--
 				form.failure = ""
+				form.refresh()
 			}})
 		}
 		ui.Spacer().Style(s.Grow(1))
@@ -233,6 +251,7 @@ func (a *app) advanceNotificationQuestion(form *mobileQuestionForm, q *contracts
 	if form.sending || form.accepted {
 		return
 	}
+	defer form.refresh()
 	index := form.page
 	answer := form.answer(q, index)
 	if contracts.ValidateQuestionAnswers(q.Pages[index:index+1], []contracts.QuestionAnswer{answer}) != nil {
@@ -264,6 +283,7 @@ func (a *app) advanceNotificationQuestion(form *mobileQuestionForm, q *contracts
 				return
 			}
 			form.sending = false
+			defer form.refresh()
 			if err != nil {
 				form.failure = a.t("Could not send the answer.") + "\n" + a.describe(err)
 				return

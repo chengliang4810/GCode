@@ -160,6 +160,10 @@ func (a *app) view() {
 }
 
 func (a *app) syncRoute() {
+	if form := &a.notifications.question; form.sessionID != "" &&
+		(a.screen != screenTranscript || a.openSession != form.sessionID) {
+		form.reset("")
+	}
 	a.route.Set(mobileRoute{
 		screen: a.screen, host: a.deviceAddress, project: a.projectID, session: a.openSession,
 		drafting: a.drafting, finding: a.conversationFindOpen(), fontPercent: a.fontPercent(),

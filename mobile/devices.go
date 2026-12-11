@@ -592,7 +592,7 @@ func (a *app) replaceLink(address string, l *link) {
 	a.link = l
 	a.deviceAddress = address
 	a.notifications.items = nil
-	a.notifications.question = mobileQuestionForm{}
+	a.notifications.question.reset("")
 	a.bindNotificationLink(l)
 	a.resetProjectNavigation()
 	a.drafting = false
