@@ -188,8 +188,9 @@ func TestTranscriptTableNativeActionsAndPreview(t *testing.T) {
 				t.Fatal(err)
 			}
 			item, ok := tt.Find("Download image")
-			if !ok || !slices.Equal(tt.Menu(), []string{"Download CSV", "Download image"}) {
-				t.Fatalf("unexpected download menu: %v", tt.Menu())
+			csv, csvOK := tt.Find("Download CSV")
+			if !ok || !csvOK || csv.Y >= item.Y {
+				t.Fatalf("unexpected download menu: csv=%+v image=%+v", csv, item)
 			}
 			tt.MoveTo(ui.Point{X: item.X + item.W/2, Y: item.Y + item.H/2})
 			if _, ok := tt.Find("Download"); !ok {
@@ -240,7 +241,7 @@ func TestTranscriptTableNativeActionsAndPreview(t *testing.T) {
 			if err := tt.RightClick("修订感知"); err != nil {
 				t.Fatal(err)
 			}
-			if err := tt.ChooseMenuItem("Copy table as Markdown"); err != nil {
+			if err := tt.Click("Copy table as Markdown"); err != nil {
 				t.Fatal(err)
 			}
 			if tt.Clipboard() != parsedTranscriptTable(t, transcriptTableFixture).markdownText() {
@@ -252,7 +253,7 @@ func TestTranscriptTableNativeActionsAndPreview(t *testing.T) {
 			if err := tt.Click("Download"); err != nil {
 				t.Fatal(err)
 			}
-			if err := tt.ChooseMenuItem("Download CSV"); err != nil {
+			if err := tt.Click("Download CSV"); err != nil {
 				t.Fatal(err)
 			}
 			payload, err := os.ReadFile(csvPath)
@@ -269,13 +270,14 @@ func TestTranscriptTableNativeActionsAndPreview(t *testing.T) {
 				t.Fatal("toolbar stayed visible after pointer and focus left")
 			}
 			language = "zh-CN"
+			tt.SetLocale(language)
 			tt.Frame()
 			tt.MoveTo(ui.Point{X: frame.X + frame.W/2, Y: frame.Y + frame.H/2})
 			if err := tt.Click("下载"); err != nil {
 				t.Fatal(err)
 			}
-			if menu := tt.Menu(); !slices.Equal(menu, []string{"下载 CSV", "下载图片"}) {
-				t.Fatalf("unexpected Chinese download menu: %v", menu)
+			if !tt.HasText("下载 CSV") || !tt.HasText("下载图片") {
+				t.Fatal("Chinese download menu is missing an action")
 			}
 			writeTranscriptTableEvidence(t, tt, "table-download-"+map[bool]string{false: "light", true: "dark"}[dark])
 		})

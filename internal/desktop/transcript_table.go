@@ -56,7 +56,7 @@ func (a *App) transcriptTableBlock(document *parser.Document, index int) bool {
 	root := ui.Column().Key(fmt.Sprintf("markdown-table:%d", document.Block(index).Start)).Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.Gap(8)).
 		Label(tr("Markdown table")).Focusable()
 	state := &transcriptTableState{id: strconv.FormatUint(root.ID(), 10), dataGeneration: 1,
-		scroll: ui.NewScrollState(), preview: ui.NewScrollState(), downloadOpen: ui.NewSignal(false), frame: ui.NewSignal(ui.Rect{})}
+		scroll: ui.NewScrollState(), downloadOpen: ui.NewSignal(false), frame: ui.NewSignal(ui.Rect{})}
 	table := readTranscriptTable(document, index)
 	natural := a.measureTranscriptTable(table, state)
 	viewport := c.Size()
@@ -66,7 +66,26 @@ func (a *App) transcriptTableBlock(document *parser.Document, index int) bool {
 	expanded := ui.NewSignal(false)
 	hovered := ui.NewSignal(false)
 	focusActions := ui.NewSignal(false)
-	root.OnHover(hovered.Set).OnShortcut(0, ui.KeyTab, func() {
+	var cancelHoverExit func()
+	clearHoverExit := func() {
+		if cancelHoverExit != nil {
+			cancelHoverExit()
+			cancelHoverExit = nil
+		}
+	}
+	ui.OnCleanup(clearHoverExit)
+	root.OnHover(func(inside bool) {
+		clearHoverExit()
+		if inside {
+			hovered.Set(true)
+			return
+		}
+		// The attached toolbar receives its own hover event after the table's.
+		cancelHoverExit = c.After(0, func() {
+			cancelHoverExit = nil
+			hovered.Set(false)
+		})
+	}).OnShortcut(0, ui.KeyTab, func() {
 		if root.Focused() {
 			focusActions.Set(true)
 		}
