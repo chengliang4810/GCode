@@ -75,7 +75,6 @@ func TestComposerExpandedHeightMatchesNativeUnicodeWrap(t *testing.T) {
 			draft := tc.text
 			a.draft = draft
 			font := ui.Font{Family: "Geist", Size: design.TextBase}
-			var surface ui.Rect
 			document := richtext.NewDocument(richtext.NewText(draft))
 			var measured float32
 			tt := ui.NewTester(func() {
@@ -94,10 +93,10 @@ func TestComposerExpandedHeightMatchesNativeUnicodeWrap(t *testing.T) {
 						})
 					})
 				})
-				surface = a.composerSurface
 			}, 500, 1500)
 			tt.Advance(time.Second)
 			tt.Frame()
+			surface := a.composerSurface
 			want := min(max(measured+20, 60), 260) + 42 + 2
 			if math.Abs(float64(surface.H-want)) > .01 {
 				t.Fatalf("composer height %v differs from native content %v plus source insets/actions = %v", surface.H, measured, want)
@@ -125,7 +124,6 @@ func TestComposerSettledNativeGeometry(t *testing.T) {
 			a := testApp(t, "default")
 			a.selectSession("chat-0")
 			a.draft = tc.draft
-			var surface ui.Rect
 			tt := ui.NewTester(func() {
 				c := ui.Current()
 				c.SetTheme(a.palette.UI())
@@ -138,10 +136,10 @@ func TestComposerSettledNativeGeometry(t *testing.T) {
 						onSend: func(string) bool { return false }, onChooseAttach: func() {},
 					})
 				})
-				surface = a.composerSurface
 			}, 900, 700)
 			tt.Advance(time.Second)
 			tt.Frame()
+			surface := a.composerSurface
 			input, _ := tt.Find("Draft")
 			attach, _ := tt.Find("Attach")
 			send, _ := tt.Find("Send")
@@ -168,7 +166,6 @@ func TestComposerCompactHasNoVerticalOverflow(t *testing.T) {
 			t.Run(strconv.FormatBool(dark)+"/"+strconv.Itoa(int(size)), func(t *testing.T) {
 				a := testApp(t, "default")
 				a.palette = design.Palette("gcode", dark)
-				var surface ui.Rect
 				var actionSpace float32
 				tt := ui.NewTester(func() {
 					c := ui.Current()
@@ -187,10 +184,10 @@ func TestComposerCompactHasNoVerticalOverflow(t *testing.T) {
 							onSend: func(string) bool { return false }, onChooseAttach: func() {},
 						})
 					})
-					surface = a.composerSurface
 				}, 1320, 700)
 				for _, text := range []string{"", "A short draft", "中文输入🙂", strings.Repeat("long draft\n", 100), ""} {
 					a.draft = text
+					a.syncPrompt(&a.prompt, text)
 					// External draft replacement first rebuilds the document,
 					// then publishes native content height after paint.
 					for range 3 {
@@ -198,6 +195,7 @@ func TestComposerCompactHasNoVerticalOverflow(t *testing.T) {
 					}
 					tt.Advance(time.Second)
 					tt.Frame()
+					surface := a.composerSurface
 					input, ok := tt.Find("Draft")
 					long := strings.Contains(text, "\n")
 					wantSurface := float32(49)
@@ -239,7 +237,6 @@ func TestComposerPixelHeightCapSurvivesInterfaceFontSizes(t *testing.T) {
 				a := testApp(t, "default")
 				a.selectSession("chat-0")
 				a.draft = strings.Repeat("a line\n", 100)
-				var surface ui.Rect
 				tt := ui.NewTester(func() {
 					c := ui.Current()
 					theme := a.palette.UI()
@@ -253,10 +250,10 @@ func TestComposerPixelHeightCapSurvivesInterfaceFontSizes(t *testing.T) {
 							onSend: func(string) bool { return false }, onChooseAttach: func() {},
 						})
 					})
-					surface = a.composerSurface
 				}, 900, 700)
 				tt.Advance(time.Second)
 				tt.Frame()
+				surface := a.composerSurface
 				input, _ := tt.Find("Draft")
 				if input.H != 260 || surface.H != 304 {
 					t.Fatalf("interface font %v hit a line cap before the source pixel cap: textarea %v, surface %v", size, input.H, surface.H)

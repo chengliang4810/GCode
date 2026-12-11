@@ -123,6 +123,7 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 	ui.Effect(func() {
 		clock.Get()
 		preedit.Get()
+		prompt.doc.Version()
 		width := size.Get().Width
 		if width <= 0 {
 			width = p.widthHint

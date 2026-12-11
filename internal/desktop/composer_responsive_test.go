@@ -14,7 +14,6 @@ func TestComposerCompactReservesScaledLineHeight(t *testing.T) {
 		t.Run(fmt.Sprint(fontSize), func(t *testing.T) {
 			a := testApp(t, "default")
 			a.palette = design.Palette("gcode", false)
-			var surface ui.Rect
 			var wantControl float32
 			tt := ui.NewTester(func() {
 				c := ui.Current()
@@ -30,8 +29,9 @@ func TestComposerCompactReservesScaledLineHeight(t *testing.T) {
 						onSend: func(string) bool { return false }, onChooseAttach: func() {},
 					})
 				})
-				surface = a.composerSurface
 			}, 900, 700)
+			tt.Frame()
+			surface := a.composerSurface
 			input, ok := tt.Find("Draft")
 			if !ok {
 				t.Fatal("composer input is missing")
