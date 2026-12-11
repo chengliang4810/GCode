@@ -37,7 +37,7 @@ func TestPairingNoticeStaysInTheFormAndRestoresSettingsNotice(t *testing.T) {
 		t.Fatalf("pairing form does not show its validation notice: %v", tt.Texts())
 	}
 
-	a.phone.panelOpen = false
+	a.phone.panelOpen.Set(false)
 	tt = build(t, a)
 	if tt.HasText(want) || !tt.HasText("The selected host is reconnecting.") {
 		t.Fatalf("closing pairing leaked the form notice or lost the Settings notice: %v", tt.Texts())

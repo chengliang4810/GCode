@@ -157,7 +157,7 @@ func (a *app) draftTargetSheet(k tokens, draft *newConversationDraft) {
 	if !picker.open {
 		return
 	}
-	if draft.submitting || a.chatPanel.open || a.phone.panelOpen || !a.link.connected() {
+	if draft.submitting || a.chatPanel.open || a.phone.panelOpen.Get() || !a.link.connected() {
 		picker.open = false
 		return
 	}

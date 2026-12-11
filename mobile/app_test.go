@@ -81,12 +81,12 @@ func TestSystemBackDoesNotCompeteWithOpenPanels(t *testing.T) {
 	a.screen = screenTranscript
 	a.openSession = "s1"
 	a.link.mirror.state.Sessions = []contracts.Session{{ID: "s1"}}
-	a.phone.panelOpen = true
+	a.phone.panelOpen.Set(true)
 	tt := build(t, a)
 
 	tt.Key(0, ui.KeyBack)
-	if a.screen != screenTranscript || !a.phone.panelOpen {
-		t.Fatalf("system Back bypassed the open phone panel: screen=%d panel=%v", a.screen, a.phone.panelOpen)
+	if a.screen != screenTranscript || !a.phone.panelOpen.Get() {
+		t.Fatalf("system Back bypassed the open phone panel: screen=%d panel=%v", a.screen, a.phone.panelOpen.Get())
 	}
 }
 

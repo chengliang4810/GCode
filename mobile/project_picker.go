@@ -47,7 +47,7 @@ func (a *app) newProjectSheet(k tokens) {
 	if p == nil {
 		return
 	}
-	if p.owner != a.link || a.tab() != tabConversations || a.phone.panelOpen {
+	if p.owner != a.link || a.tab() != tabConversations || a.phone.panelOpen.Get() {
 		a.closeNewProject()
 		return
 	}

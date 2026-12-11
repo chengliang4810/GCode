@@ -79,7 +79,9 @@ func TestMobileModelManagementSettingsAndEditor(t *testing.T) {
 			}}
 			a.link.phase, a.link.client = phaseLive, client
 			m := &modelManagement{client: client, loaded: true, providers: []contracts.ProviderConfiguration{config}, providerID: config.Provider.ID}
-			a.phone.models, a.phone.panelOpen, a.phone.panel = m, true, panelModels
+			a.phone.models = m
+			a.phone.panel.Set(panelModels)
+			a.phone.panelOpen.Set(true)
 			tt := ui.NewTesterWith(a.view, appearance.width, appearance.height, ui.TesterOptions{Dark: appearance.dark})
 			tt.Frame()
 			if !tt.HasText(a.t("Only a host administrator can change model settings.")) || tt.HasText(a.t("Edit provider")) {
@@ -107,7 +109,7 @@ func TestMobileModelManagementSettingsAndEditor(t *testing.T) {
 			previous.apiKey = rand.Text()
 			tt.ClickAt(cancel.Bounds.X+cancel.Bounds.W/2, cancel.Bounds.Y+cancel.Bounds.H/2)
 			tt.Frame()
-			if !a.phone.panelOpen || m.editor != nil || previous.apiKey != "" {
+			if !a.phone.panelOpen.Get() || m.editor != nil || previous.apiKey != "" {
 				t.Fatal("cancel did not preserve the provider screen and clear the key draft")
 			}
 		})

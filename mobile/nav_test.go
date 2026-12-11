@@ -424,10 +424,10 @@ func TestAnUnconnectedListOffersPairing(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !a.phone.panelOpen || a.phone.panel != panelPair {
+	if !a.phone.panelOpen.Get() || a.phone.panel.Get() != panelPair {
 		t.Fatal("pairing sheet did not open")
 	}
-	a.phone.panelOpen = false
+	a.phone.panelOpen.Set(false)
 	a.link.phase = phaseLive
 	a.screen = screenSessions
 	tt.Frame()
@@ -507,14 +507,14 @@ func TestDevicePickerReopensFromFilePreview(t *testing.T) {
 		// Device rows now expose their current status with the name so a
 		// screen reader can distinguish the same computer in different states.
 		device := rowBox(t, tt, "Linux")
-		if !a.phone.panelOpen || device.Y < 0 || device.Y+device.H > 860 {
-			t.Fatalf("device picker open=%v, row is outside viewport at %+v", a.phone.panelOpen, device)
+		if !a.phone.panelOpen.Get() || device.Y < 0 || device.Y+device.H > 860 {
+			t.Fatalf("device picker open=%v, row is outside viewport at %+v", a.phone.panelOpen.Get(), device)
 		}
 		if err := tt.Click(a.t("Done")); err != nil {
 			t.Fatal(err)
 		}
 		advanceSheet()
-		if a.phone.panelOpen {
+		if a.phone.panelOpen.Get() {
 			t.Fatal("device picker remains open after Done")
 		}
 	}

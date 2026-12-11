@@ -29,7 +29,7 @@ func (a *app) scanInvitation() {
 		a.update(func() {
 			a.scanningPairingCode = false
 			defer a.repaint()
-			if !a.phone.panelOpen || a.phone.panel != panelPair {
+			if !a.phone.panelOpen.Get() || a.phone.panel.Get() != panelPair {
 				return
 			}
 			switch {

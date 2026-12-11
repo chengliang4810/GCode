@@ -22,7 +22,7 @@ func (a *app) modelManagementTitle() string {
 
 func (a *app) modelManagementBack(k tokens) func() {
 	m := a.phone.models
-	if a.phone.panel != panelModels || m == nil || m.providerID == "" {
+	if a.phone.panel.Get() != panelModels || m == nil || m.providerID == "" {
 		return nil
 	}
 	return func() {

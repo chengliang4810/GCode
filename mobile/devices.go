@@ -468,7 +468,7 @@ func (a *app) connect() {
 			a.code, a.relayPassword = "", ""
 			a.replaceLink(address, l)
 			a.restoreDeviceView()
-			if a.phone.panel == panelPair {
+			if a.phone.panel.Get() == panelPair {
 				a.closePairingPanel()
 			}
 		})
@@ -607,7 +607,7 @@ func (a *app) finishDeviceAction() {
 	a.syncKeepalive()
 	a.applyPendingConnect()
 	a.openPendingNotification()
-	if a.screen == screenSettings || a.phone.panelOpen && (a.phone.panel == panelManage || a.phone.panel == panelPick) {
+	if a.screen == screenSettings || a.phone.panelOpen.Get() && (a.phone.panel.Get() == panelManage || a.phone.panel.Get() == panelPick) {
 		a.refreshDevicePresence()
 	}
 	a.repaint()

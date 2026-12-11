@@ -41,7 +41,7 @@ func TestHomeNewMenuOpensPairingScanner(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if !called || !app.phone.panelOpen || app.phone.panel != panelPair || app.code != "ABCDEFGH" {
+	if !called || !app.phone.panelOpen.Get() || app.phone.panel.Get() != panelPair || app.code != "ABCDEFGH" {
 		t.Fatal("home scan did not open the scanner and prefill the pairing confirmation")
 	}
 	if app.busy || app.link.connected() {

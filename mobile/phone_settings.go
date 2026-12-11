@@ -34,8 +34,8 @@ const (
 )
 
 type phoneUI struct {
-	panelOpen     bool
-	panel         phonePanel
+	panelOpen     *ui.Signal[bool]
+	panel         *ui.Signal[phonePanel]
 	deviceID      string
 	name          string
 	locale        string
@@ -185,8 +185,8 @@ func (a *app) showPanel(panel phonePanel) {
 	if panel == panelPair {
 		a.phone.pairingNotice = ""
 	}
-	a.phone.panel = panel
-	a.phone.panelOpen = true
+	a.phone.panel.Set(panel)
+	a.phone.panelOpen.Set(true)
 	if panel == panelPick || panel == panelManage {
 		a.refreshDevicePresence()
 	}
@@ -204,7 +204,7 @@ func (a *app) startPairing() {
 
 func (a *app) closePairingPanel() {
 	a.phone.pairingNotice = ""
-	a.phone.panelOpen = false
+	a.phone.panelOpen.Set(false)
 }
 
 func (a *app) deviceCenter(k tokens, fallback string) {
@@ -368,7 +368,7 @@ func (a *app) appearanceName(src mygo.ThemeSource) string {
 }
 
 func (a *app) panelTitle() string {
-	switch a.phone.panel {
+	switch a.phone.panel.Get() {
 	case panelPick:
 		return a.t("Switch computer")
 	case panelManage:
@@ -398,56 +398,47 @@ func (a *app) panelTitle() string {
 
 func (a *app) phoneSheet(k tokens) {
 	c := ui.Current()
-	if !a.phone.panelOpen {
-		a.phone.pairingNotice = ""
-		a.closeModelManagement()
-	}
-	title := a.panelTitle()
-	height := c.Size().Get().Height
-	safeBottom := c.SafeArea().Get().Bottom
-	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep a.phone.panelOpen in a *ui.Signal and pass it
-	ui.DialogBase(&a.phone.panelOpen, func(backdrop, panel ui.Element) {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		backdrop.Background(s.RGBA(0, 0, 0, 0.33))
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Bottom is an attribute now: put s.Bottom(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Right is an attribute now: put s.Right(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Left is an attribute now: put s.Left(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Absolute is an attribute now: put s.Position(s.Absolute) in the element's Style, given a signal or a function of the state
-		panel.Label(title).Absolute().Left(0).Right(0).Bottom(0).Height(height*0.7).
-			Background(k.Page).Radius(k.CardRadius, k.CardRadius, 0, 0)
-		// TODO(mygo 1.0): .Padding(min(safeBottom, height*0.25)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(0, 0, min(safeBottom, height*0.25), 0)).Children(func() {
-			phoneBar(k, barOptions{Title: title, Leading: a.modelManagementBack(k), Trailing: func() {
-				barEntry(k, barEntryOptions{Label: a.t("Done"), OnClick: func() {
-					if a.phone.panel == panelPair {
-						a.closePairingPanel()
-						return
-					}
-					a.phone.panelOpen = false
-					a.closeModelManagement()
+	ui.Watch(a.phone.panelOpen.Get, func(open, _ bool) {
+		if !open {
+			a.phone.pairingNotice = ""
+			a.closeModelManagement()
+		}
+	})
+	ui.DialogBase(a.phone.panelOpen, func(backdrop, panel ui.Element) {
+		backdrop.Style(s.Background(s.RGBA(0, 0, 0, 0.33)))
+		panel.Label(a.panelTitle).Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(0),
+			s.Height(func() float32 { return c.Size().Get().Height * 0.7 }),
+			s.Background(k.Page), s.Radius(k.CardRadius, k.CardRadius, 0, 0))
+		ui.DynamicOn(a.phone.panel.Get, func(section phonePanel) {
+			title := a.panelTitle()
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(func() s.Edges { return s.Pad(0, 0, min(c.SafeArea().Get().Bottom, c.Size().Get().Height*0.25), 0) })).Children(func() {
+				phoneBar(k, barOptions{Title: title, Leading: a.modelManagementBack(k), Trailing: func() {
+					barEntry(k, barEntryOptions{Label: a.t("Done"), OnClick: func() {
+						if a.phone.panel.Get() == panelPair {
+							a.closePairingPanel()
+							return
+						}
+						a.phone.panelOpen.Set(false)
+						a.closeModelManagement()
+					}})
 				}})
-			}})
-			ui.ScrollView().Key(a.phone.panel).Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
-				// TODO(mygo 1.0): .Padding(k.CardMargin) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .Gap(k.Gap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Column().Style(s.Width(s.Fill), s.Padding(k.CardMargin), s.Gap(k.Gap)).Children(func() {
-					a.phoneSheetContent(k)
+				ui.ScrollView().Key(section).Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)).Children(func() {
+					ui.Column().Style(s.Width(s.Fill), s.Padding(k.CardMargin), s.Gap(k.Gap)).Children(func() {
+						a.phoneSheetContent(k)
+					})
 				})
 			})
 		})
 	})
-	if a.phone.panelOpen && a.phone.panel == panelModels {
+	ui.Show(func() bool { return a.phone.panelOpen.Get() && a.phone.panel.Get() == panelModels }, func() {
 		a.modelManagementEditor(k)
-	}
+	})
 }
 
 func (a *app) phoneSheetContent(k tokens) {
-	switch a.phone.panel {
+	switch a.phone.panel.Get() {
 	case panelPick, panelManage:
-		a.deviceRows(k, a.phone.panel == panelManage)
+		a.deviceRows(k, a.phone.panel.Get() == panelManage)
 	case panelDevice, panelRename, panelRemove:
 		a.deviceActions(k)
 	case panelPair:
@@ -507,7 +498,7 @@ func (a *app) phoneSheetContent(k tokens) {
 			cardRow(k, cardRowOptions{
 				Glyph: icon("tuning"), Label: a.t("Open the frame gate"), Chevron: true,
 				OnClick: func() {
-					a.phone.panelOpen = false
+					a.phone.panelOpen.Set(false)
 					a.screen = screenGate
 					a.repaint()
 				},
@@ -533,7 +524,7 @@ func (a *app) deviceRows(k tokens, manage bool) {
 						a.showPanel(panelDevice)
 						return
 					}
-					a.phone.panelOpen = false
+					a.phone.panelOpen.Set(false)
 					a.selectDevice(device.ID)
 				},
 			})
@@ -551,10 +542,10 @@ func (a *app) deviceRows(k tokens, manage bool) {
 func (a *app) deviceActions(k tokens) {
 	id := a.phone.deviceID
 	card(k, func() {
-		switch a.phone.panel {
+		switch a.phone.panel.Get() {
 		case panelDevice:
 			cardRow(k, cardRowOptions{Glyph: icon("laptop"), Label: a.t("Connect"), Disabled: a.busy, OnClick: func() {
-				a.phone.panelOpen = false
+				a.phone.panelOpen.Set(false)
 				a.selectDevice(id)
 			}})
 			cardDivider(k)
