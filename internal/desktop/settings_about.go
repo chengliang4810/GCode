@@ -80,7 +80,7 @@ func (a *App) openPerformanceDirectory(path string) {
 		if err := mygo.Shell.OpenPath(path); err != nil {
 			window.Update(func() {
 				if !a.closed {
-					a.errorText = err.Error()
+					a.setError(err.Error())
 				}
 			})
 		}

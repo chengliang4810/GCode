@@ -58,7 +58,7 @@ func (a *App) openProjectFolder(project contracts.Project) {
 		}
 		return func() {
 			if err != nil {
-				a.errorText = err.Error()
+				a.setError(err.Error())
 			}
 		}
 	})
@@ -68,10 +68,10 @@ func (a *App) openExternalWorkspaceFile(sessionID string, result contracts.Linke
 	config := a.linkConfig(sessionID, "", a.openURL)
 	destination, ok := config.Resolve(result.AbsolutePath)
 	if !ok {
-		a.errorText = "Cannot resolve file"
+		a.setError("Cannot resolve file")
 		return
 	}
-	a.errorText = ""
+	a.setError("")
 	a.backgroundTask(func() func() {
 		var path string
 		path, err := resolveWorkspaceFile(a.ctx, a.service, sessionID, result, destination.Local)
@@ -80,7 +80,7 @@ func (a *App) openExternalWorkspaceFile(sessionID string, result contracts.Linke
 		}
 		return func() {
 			if err != nil {
-				a.errorText = err.Error()
+				a.setError(err.Error())
 			}
 		}
 	})
@@ -93,14 +93,14 @@ func (a *App) openPreviewWorkspaceFile(sessionID string, result contracts.Linked
 	config := a.linkConfig(sessionID, "", a.openURL)
 	destination, ok := config.Resolve(result.AbsolutePath)
 	if !ok {
-		a.errorText = "Cannot resolve file"
+		a.setError("Cannot resolve file")
 		return
 	}
 	name := result.File.Name
 	if name == "" {
 		name = path.Base(result.AbsolutePath)
 	}
-	a.errorText = ""
+	a.setError("")
 	a.backgroundTask(func() func() {
 		path, err := resolveWorkspaceFile(a.ctx, a.service, sessionID, result, destination.Local)
 		return func() {
@@ -108,7 +108,7 @@ func (a *App) openPreviewWorkspaceFile(sessionID string, result contracts.Linked
 				err = a.workspace.OpenFilePreview(path, name)
 			}
 			if err != nil {
-				a.errorText = err.Error()
+				a.setError(err.Error())
 			}
 		}
 	})

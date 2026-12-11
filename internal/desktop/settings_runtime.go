@@ -95,7 +95,7 @@ func (a *App) dataDirectorySettings() {
 								return
 							}
 							if err != nil {
-								a.errorText = err.Error()
+								a.setError(err.Error())
 							} else if len(paths) > 0 {
 								a.runtimeUI.directory = paths[0]
 								a.dispatch(contracts.Command{Kind: "storage.change", Path: paths[0]})

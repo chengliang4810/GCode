@@ -216,31 +216,34 @@ type App struct {
 	// starts it at the send key, before the host mints the session; the
 	// handoff remembers the route being left so the pill morphs its height and
 	// chrome instead of switching both in one frame.
-	composerDock                          composerDockState
-	composerFrame                         composerDockFrame
-	composerHandoff                       composerHandoff
-	composerPillBox                       ui.Rect
-	composerPillHeight                    float32
-	composerExpanded                      bool
-	launchingNewSession                   bool
-	chooseTableExportPath                 func() (string, error)
-	nestedMarkdownTable                   bool
-	transcriptTableLayout                 transcriptRowLayout
-	projectMenu                           *ui.Signal[bool]
-	deviceMenu                            *ui.Signal[bool]
-	branchMenu, viewMenu                  bool
-	paletteOpen                           *ui.Signal[bool]
-	paletteRevision                       *ui.Signal[uint64]
-	projectSelect                         projectSelectState
-	renameOpen, attachmentOpen, imageOpen bool
-	projectOpen                           *ui.Signal[bool]
-	projectPickerRevision                 *ui.Signal[uint64]
-	renameID, renameText, imageRef        string
-	branch, checkout                      string
-	toastKind                             toastKind
-	toastUntil                            time.Time
-	palette                               design.Tokens
-	openURL                               func(string)
+	composerDock              composerDockState
+	composerFrame             composerDockFrame
+	composerHandoff           composerHandoff
+	composerPillBox           ui.Rect
+	composerPillHeight        float32
+	composerExpanded          bool
+	launchingNewSession       bool
+	chooseTableExportPath     func() (string, error)
+	nestedMarkdownTable       bool
+	transcriptTableLayout     transcriptRowLayout
+	projectMenu               *ui.Signal[bool]
+	deviceMenu                *ui.Signal[bool]
+	branchMenu, viewMenu      bool
+	paletteOpen               *ui.Signal[bool]
+	paletteRevision           *ui.Signal[uint64]
+	projectSelect             projectSelectState
+	attachmentOpen, imageOpen bool
+	imageVisible              *ui.Signal[bool]
+	imageScale                *ui.Signal[float32]
+	errorMessage              *ui.Signal[string]
+	projectOpen               *ui.Signal[bool]
+	projectPickerRevision     *ui.Signal[uint64]
+	imageRef                  string
+	branch, checkout          string
+	toastKind                 toastKind
+	toastUntil                time.Time
+	palette                   design.Tokens
+	openURL                   func(string)
 }
 
 type Options struct {
@@ -734,7 +737,7 @@ func (a *App) applyEventState(event contracts.Event) bool {
 	if err != nil {
 		// The frame names a domain this build cannot merge, so the two sides
 		// disagree about the schema. Reporting beats projecting a wrong state.
-		a.errorText = err.Error()
+		a.setError(err.Error())
 		return false
 	}
 	if !changed {

@@ -258,7 +258,7 @@ func (a *App) refreshSessionSubscription() {
 			for _, id := range scope {
 				a.sessionDetailsLoaded(id)
 			}
-			a.errorText = err.Error()
+			a.setError(err.Error())
 			return
 		}
 		a.apply(snapshot)
@@ -284,7 +284,7 @@ func (a *App) refreshSessionSubscription() {
 				for _, id := range captured {
 					a.sessionDetailsLoaded(id)
 				}
-				a.errorText = err.Error()
+				a.setError(err.Error())
 			})
 			return
 		}

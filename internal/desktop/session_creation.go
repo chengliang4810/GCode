@@ -27,7 +27,7 @@ func (a *App) createSideChat(parentID string) {
 		return
 	}
 	a.branchCreation = &branchCreation{requestID: "branch:" + rand.Text(), parentID: parentID, kind: "session.sidechat"}
-	a.errorText = ""
+	a.setError("")
 	a.dispatch(contracts.Command{Kind: "session.sidechat", SessionID: parentID, RequestID: a.branchCreation.requestID, Name: a.t("Side chat")})
 }
 
@@ -58,7 +58,7 @@ func (a *App) branchSession(session contracts.Session, worktree bool) {
 	}
 	request := &branchCreation{requestID: "branch:" + rand.Text(), parentID: session.ID, kind: "session.branch", worktree: worktree}
 	a.branchCreation = request
-	a.errorText = ""
+	a.setError("")
 	command := contracts.Command{
 		Kind: "session.branch", SessionID: session.ID, RequestID: request.requestID,
 		Name: i18n.In(a.state.Settings.General.Language, "Branch of %s", session.Title),
@@ -95,7 +95,7 @@ func (a *App) branchCommandFinished(command contracts.Command, err error) bool {
 	}
 	if err != nil {
 		a.branchCreation = nil
-		a.errorText = err.Error()
+		a.setError(err.Error())
 	}
 	return true
 }
@@ -129,13 +129,13 @@ func (a *App) reconcileBranchCreation() {
 func (a *App) branchCommandApplied(command contracts.Command, err error) {
 	if err == nil && a.ownsBranchCommand(command) {
 		a.branchCreation = nil
-		a.errorText = a.t("The new conversation is no longer available.")
+		a.setError(a.t("The new conversation is no longer available."))
 	}
 }
 
 func (a *App) branchSnapshotFailed(command contracts.Command, err error) {
 	if err != nil && a.ownsBranchCommand(command) {
 		a.branchCreation = nil
-		a.errorText = err.Error()
+		a.setError(err.Error())
 	}
 }

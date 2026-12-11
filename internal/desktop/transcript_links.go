@@ -246,7 +246,7 @@ func (a *App) linkConfig(sessionID, documentPath string, openURL func(string)) l
 				err := mygo.Shell.OpenPath(filepath.FromSlash(absolute))
 				return func() {
 					if err != nil {
-						a.errorText = err.Error()
+						a.setError(err.Error())
 					}
 				}
 			})

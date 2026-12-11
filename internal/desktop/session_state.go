@@ -290,7 +290,7 @@ func (a *App) commandFinished(cmd contracts.Command, err error) {
 		return
 	}
 	if cmd.Send == nil || a.localSendByRequest(cmd.Send.RequestID) == nil {
-		a.errorText = err.Error()
+		a.setError(err.Error())
 	}
 	if cmd.Kind == "message.send" && cmd.Send != nil {
 		req := cmd.Send

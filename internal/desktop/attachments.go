@@ -29,7 +29,7 @@ func (a *App) importAttachments(request contracts.AttachmentImportRequest) {
 func (a *App) attachmentWork(request contracts.AttachmentImportRequest, pick bool) {
 	importer, ok := a.service.(contracts.AttachmentImporter)
 	if !ok {
-		a.errorText = "Attachments are unavailable"
+		a.setError("Attachments are unavailable")
 		return
 	}
 	request = request.Clone()
@@ -77,7 +77,7 @@ func (a *App) attachmentWork(request contracts.AttachmentImportRequest, pick boo
 				return
 			}
 			if err != nil {
-				a.errorText = err.Error()
+				a.setError(err.Error())
 				return
 			}
 			if snapshotErr == nil && a.sessionGenerationCurrent(sessionGeneration, sessionScope) {

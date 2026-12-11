@@ -294,7 +294,7 @@ func (a *App) browseSkillDirectory() {
 				return
 			}
 			if err != nil {
-				a.errorText = err.Error()
+				a.setError(err.Error())
 			} else if len(paths) > 0 {
 				a.selectSkillImportDirectory(paths[0])
 			}

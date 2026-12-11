@@ -33,7 +33,7 @@ func (state *runtimeSettingsState) refreshSubagent() {
 }
 
 func (a *App) editSubagent(profile *contracts.SubagentProfile) {
-	a.errorText = ""
+	a.setError("")
 	state := &a.runtimeUI
 	if state.subagentPendingID != "" {
 		return

@@ -164,7 +164,7 @@ func (a *App) requestDeviceSwitch(address string) {
 	a.switchDevice(address, func(err error) {
 		a.runtimeUI.connectionSaving = false
 		if err != nil {
-			a.errorText = err.Error()
+			a.setError(err.Error())
 		}
 	})
 }
@@ -292,11 +292,11 @@ func (a *App) disconnectConnection() {
 		return func() {
 			a.runtimeUI.connectionSaving = false
 			if err != nil {
-				a.errorText = err.Error()
+				a.setError(err.Error())
 				return
 			}
 			if infoErr != nil {
-				a.errorText = infoErr.Error()
+				a.setError(infoErr.Error())
 				return
 			}
 			a.runtimeUI.connection = info

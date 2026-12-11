@@ -129,7 +129,7 @@ func TestSidebarKeyboardSelectionAndInlineRename(t *testing.T) {
 	if sidebarSession(t, a, selected).Title != "Renamed from sidebar" {
 		t.Fatal("Enter did not commit rename")
 	}
-	if a.renameOpen || a.sidebarUI.renameID != "" {
+	if a.sidebarUI.renameID != "" {
 		t.Fatal("inline rename retained a modal/editor")
 	}
 	if err := rightClickAccessible(tt, ui.RoleButton, "Renamed from sidebar"); err != nil {

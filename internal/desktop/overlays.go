@@ -4,7 +4,6 @@ import (
 	"gcode/internal/assets"
 	"gcode/internal/contracts"
 	"gcode/internal/design"
-	"gcode/internal/designsystem"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
@@ -12,55 +11,34 @@ import (
 	"sync"
 )
 
+func (a *App) setError(message string) {
+	a.errorText = message
+	if a.errorMessage != nil {
+		a.errorMessage.Set(message)
+	}
+}
+
 func (a *App) overlays() {
-	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep a.renameOpen in a *ui.Signal and pass it
-	ui.DialogBase(&a.renameOpen, func(back, panel ui.Element) {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		back.Background(s.RGBA(0, 0, 0, .35))
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-		panel.Width(400).Padding(24).Radius(12).Background(a.palette.Raised)
-		ui.Column().Style(s.Gap(16)).Children(func() {
-			ui.Text(tr("Rename session")).Style(s.FontSize(design.TextSize(design.TextXL)), s.FontWeight(600))
-			designsystem.TextInput(&a.renameText).Label(tr("Session name")).AutoFocus()
-			ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-				textButton(tr("Cancel")).OnClick(func() { a.renameOpen = false })
-				textButton(tr("Rename")).OnClick(func() {
-					title := a.renameText
-					a.dispatch(contracts.Command{Kind: "session.update", Session: &contracts.SessionUpdate{ID: a.renameID, Title: &title}})
-					a.renameOpen = false
-				})
-			})
-		})
-	})
 	a.newProjectDialog()
 	a.commandPalette()
-
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if a.errorText != "" {
-		opened := true
-		// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep opened in a *ui.Signal and pass it
-		ui.DialogBase(&opened, func(back, panel ui.Element) {
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			back.Background(s.RGBA(0, 0, 0, .35))
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-			panel.Width(440).Padding(24).Radius(12).Background(a.palette.Raised)
-			ui.Column().Style(s.Gap(16)).Children(func() {
-				ui.Text(tr("Unable to complete the operation")).Style(s.FontWeight(600))
-				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(a.errorText).Selectable().Style(s.TextColor(a.palette.Muted))
-				textButton(tr("Dismiss")).OnClick(func() { a.errorText = "" })
-			})
-		})
-		if !opened {
-			a.errorText = ""
-		}
+	if a.errorMessage == nil {
+		a.errorMessage = ui.NewSignal(a.errorText)
 	}
+	ui.DynamicOn(a.errorMessage.Get, func(message string) {
+		if message == "" {
+			return
+		}
+		open := ui.NewSignal(true)
+		ui.Watch(open.Get, func(shown, _ bool) {
+			if !shown && a.errorText == message {
+				a.setError("")
+			}
+		})
+		a.drawSettingsDialogSignal("app-error-dialog", "Unable to complete the operation", open, 440, false, "", func() {
+			ui.Text(message).Selectable().Style(s.TextColor(a.palette.Muted))
+			textButton(tr("Dismiss")).OnClick(func() { open.Set(false) })
+		}, nil)
+	})
 }
 
 var artifactCache sync.Map
