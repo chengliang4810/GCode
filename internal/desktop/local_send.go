@@ -143,6 +143,7 @@ func (a *App) localSendFinished(command contracts.Command, err error) {
 	if send := a.localSendByRequest(command.Send.RequestID); send != nil {
 		if err != nil {
 			send.failure = err.Error()
+			a.publishTranscriptUpdates()
 		}
 	}
 }
@@ -245,6 +246,7 @@ func (a *App) retryLocalSend(id string) {
 	}
 	send.failure = ""
 	send.completed = false
+	a.publishTranscriptUpdates()
 	a.dispatch(send.command)
 }
 
@@ -253,23 +255,33 @@ func (a *App) retryLocalSend(id string) {
 // A correction is already on its way into the running reply, so it carries no
 // cancel button either. Only a failed send keeps a row.
 func (a *App) localSendActions(message contracts.Message) {
-	send := a.localSendByRequest(message.RequestID)
-	if send == nil || message.ID != send.message.ID && !strings.HasSuffix(message.ID, ":"+send.message.ID) {
+	if message.RequestID == "" {
 		return
 	}
-	// An in-flight send keeps the bubble as written; only a failure needs a row.
-	if send.failure == "" {
-		return
-	}
-	ui.Row().Key("send-status:"+message.RequestID).Style(s.Margin(4, 0, 0, 0), s.Gap(8), s.Align(s.Center)).Children(func() {
-		// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(tr("Send failed")).Tooltip(send.failure).
-			Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Readable(a.palette.Danger)))
-		// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-		textButton(tr("Retry")).OnClick(func() { a.retryLocalSend(message.RequestID) })
-		// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
-		iconButton("close", tr("Dismiss")).OnClick(func() {
-			a.localSends = slices.DeleteFunc(a.localSends, func(candidate *localSend) bool { return candidate == send })
+	ui.DynamicOn(func() string {
+		a.transcriptUpdates().Get()
+		send := a.localSendByRequest(message.RequestID)
+		if send == nil || message.ID != send.message.ID && !strings.HasSuffix(message.ID, ":"+send.message.ID) {
+			return ""
+		}
+		return send.failure
+	}, func(failure string) {
+		if failure == "" {
+			return
+		}
+		ui.Row().Key("send-status:"+message.RequestID).Style(s.Margin(4, 0, 0, 0), s.Gap(8), s.Align(s.Center)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tr("Send failed")).Tooltip(failure).
+				Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Readable(a.palette.Danger)))
+			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
+			textButton(tr("Retry")).OnClick(func() { a.retryLocalSend(message.RequestID) })
+			// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
+			iconButton("close", tr("Dismiss")).OnClick(func() {
+				a.localSends = slices.DeleteFunc(a.localSends, func(candidate *localSend) bool {
+					return candidate.message.RequestID == message.RequestID
+				})
+				a.publishTranscriptUpdates()
+			})
 		})
 	})
 }
