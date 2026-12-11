@@ -12,7 +12,7 @@ const gcodeGitHubURL = "https://github.com/chengliang4810/GCode"
 func (a *App) aboutSettings() {
 	c := ui.Current()
 	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-	services := c.Services()
+	services := c
 	a.aboutVersion()
 	a.settingsCard(func() {
 		ui.Column().Key("about-introduction").Style(s.Width(s.Fill), s.Padding(12, 16), s.Gap(16)).Label(tr("About GCode")).Children(func() {

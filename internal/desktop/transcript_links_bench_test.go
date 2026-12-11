@@ -6,7 +6,6 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/workbench"
-	"github.com/egoist/mygo/ui"
 )
 
 func BenchmarkTranscriptFileLinks(b *testing.B) {
@@ -26,13 +25,12 @@ func BenchmarkTranscriptFileLinks(b *testing.B) {
 			targets := []string{"src/package0/file.go", "src/package1/file.go", "src/package2/file.go", "unknown.go"}
 			// Warm the same metadata that scrolling an already opened reply uses.
 			for _, target := range targets {
-				// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-				a.linkConfig("session", "", ui.Services{}).Resolve(target)
+				a.linkConfig("session", "", nil).Resolve(target)
 			}
 			b.ReportAllocs()
 			for b.Loop() {
 				for _, target := range targets {
-					a.linkConfig("session", "", ui.Services{}).Resolve(target)
+					a.linkConfig("session", "", nil).Resolve(target)
 				}
 			}
 		})

@@ -76,7 +76,7 @@ func (a *App) refreshLocalInvitation() {
 func (a *App) sidebarMobileDialog() {
 	c := ui.Current()
 	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-	clipboard := c.Services()
+	clipboard := c
 	view := &a.sidebarUI.pairing
 	a.settingsDialog("sidebar-mobile-dialog", "Allow other devices to connect", &a.sidebarUI.mobileOpen, 480, func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {

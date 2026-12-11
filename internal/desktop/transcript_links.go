@@ -21,7 +21,7 @@ func (a *App) configureWorkspaceLinks() {
 	a.workspace.OnOpenExternalFile = a.openExternalWorkspaceFile
 	a.workspace.OnOpenFilePreview = a.openPreviewWorkspaceFile
 	a.workspace.OnLinkConfig = func(sessionID, documentPath string) linkui.Config {
-		return a.linkConfig(sessionID, documentPath, a.services)
+		return a.linkConfig(sessionID, documentPath, a.openURL)
 	}
 }
 
@@ -75,7 +75,7 @@ func (a *App) transcriptOptions(sessionID string, user bool) *markdown.Options {
 	options.Resolve, options.Preview = base.Resolve, base.Preview
 	options.HTML, options.LoadImage, options.WrapCode, options.Reveal = base.HTML, base.LoadImage, base.WrapCode, base.Reveal
 	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-	options.LinkMenu = linkui.MarkdownMenu(a.linkConfig(sessionID, "", c.Services()))
+	options.LinkMenu = linkui.MarkdownMenu(a.linkConfig(sessionID, "", c.OpenURL))
 	options.OnLink = func(raw string) { a.openTranscriptLink(sessionID, raw) }
 	options.Block = func(document *parser.Document, index int) bool {
 		previous := a.linkSource
@@ -93,7 +93,7 @@ func (a *App) transcriptOptions(sessionID string, user bool) *markdown.Options {
 }
 
 func (a *App) openTranscriptLink(sessionID, raw string) {
-	a.linkConfig(sessionID, "", a.services).OpenLink(raw)
+	a.linkConfig(sessionID, "", a.openURL).OpenLink(raw)
 }
 
 func transcriptSessionLinkID(raw string) string {
@@ -107,8 +107,7 @@ func transcriptSessionLinkID(raw string) string {
 	return ""
 }
 
-// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-func (a *App) linkConfig(sessionID, documentPath string, services ui.Services) linkui.Config {
+func (a *App) linkConfig(sessionID, documentPath string, openURL func(string)) linkui.Config {
 	parse := func(raw string) (linktarget.Target, error) {
 		if documentPath != "" {
 			return linktarget.ParsePreview(raw, documentPath)
@@ -239,7 +238,9 @@ func (a *App) linkConfig(sessionID, documentPath string, services ui.Services) l
 			return
 		}
 		if target.Kind == linktarget.Web || target.Kind == linktarget.Mail {
-			services.OpenURL(target.URL)
+			if openURL != nil {
+				openURL(target.URL)
+			}
 		} else if absolute, ok := absolutePath(raw); ok {
 			a.backgroundTask(func() func() {
 				err := mygo.Shell.OpenPath(filepath.FromSlash(absolute))
@@ -299,6 +300,6 @@ func disambiguatedLinkLabel(absolute string, matches []string) string {
 func (a *App) linkMarkdownBlock(document *parser.Document, index int, theme *markdown.Theme) bool {
 	c := ui.Current()
 	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-	config := a.linkConfig(a.linkSource, "", c.Services())
+	config := a.linkConfig(a.linkSource, "", c.OpenURL)
 	return linkui.Block(document, index, config, theme)
 }

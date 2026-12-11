@@ -65,7 +65,7 @@ func (a *App) openProjectFolder(project contracts.Project) {
 }
 
 func (a *App) openExternalWorkspaceFile(sessionID string, result contracts.LinkedFileResult) {
-	config := a.linkConfig(sessionID, "", a.services)
+	config := a.linkConfig(sessionID, "", a.openURL)
 	destination, ok := config.Resolve(result.AbsolutePath)
 	if !ok {
 		a.errorText = "Cannot resolve file"
@@ -90,7 +90,7 @@ func (a *App) openExternalWorkspaceFile(sessionID string, result contracts.Linke
 // embedded browser. The preview never claims a remote host path is local: its
 // resource is downloaded first.
 func (a *App) openPreviewWorkspaceFile(sessionID string, result contracts.LinkedFileResult) {
-	config := a.linkConfig(sessionID, "", a.services)
+	config := a.linkConfig(sessionID, "", a.openURL)
 	destination, ok := config.Resolve(result.AbsolutePath)
 	if !ok {
 		a.errorText = "Cannot resolve file"

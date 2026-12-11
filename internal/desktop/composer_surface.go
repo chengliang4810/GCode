@@ -23,7 +23,6 @@ const (
 )
 
 // TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
-// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 // One native input/action surface for both owners. UI state and callbacks bind
 // to the captured composer; the root App owns backend/settings work throughout.
 type composerSurfaceProps struct {
@@ -46,7 +45,7 @@ type composerSurfaceProps struct {
 	renderStaged           func()
 	onSend                 func(string) bool
 	onStop, onChooseAttach func()
-	onPaste                func(ui.Services) bool
+	onPaste                func(ui.Clipboard) bool
 	onFilesDrop            func([]string)
 	onMention              func(workbench.FileDrag)
 	stopWithEscape         bool
@@ -173,8 +172,7 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 		body.Children(func() {
 			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			c.Key(p.keyPrefix + "input")
-			// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-			services := c.Services()
+			services := c.Clipboard()
 			options := richtext.EditorOptions{
 				Label: tr(p.inputLabel), Placeholder: tr("Do anything…"), Font: font, NoMarkdown: true,
 				Theme:          &richtext.Theme{Text: a.palette.Text, Muted: a.palette.Faint, FixedLineHeight: lineHeight},
@@ -188,7 +186,7 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 				if p.onPaste != nil && p.onPaste(services) {
 					return true
 				}
-				text := services.ReadClipboard()
+				text := services.Text()
 				for _, part := range contracts.ParsePrompt(text) {
 					if part.Reference != nil {
 						prompt.doc.Insert(a.promptText(text))

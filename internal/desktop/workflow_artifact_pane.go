@@ -85,7 +85,7 @@ func (a *App) workflowArtifactView(key string) {
 			iconButton("alt-arrow-left", tr("Open run details")).OnClick(func() { a.openWorkflowRun(runID) })
 			if artifact.Content != "" {
 				// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-				services := c.Services()
+				services := c
 				// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
 				iconButton("copy", tr("Copy")).OnClick(func() { services.WriteClipboard(artifact.Content) })
 			}

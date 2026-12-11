@@ -28,7 +28,6 @@ import (
 
 // TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 // TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
-// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 type App struct {
 	guide                                              appGuide
 	predictions                                        map[string]*promptPrediction
@@ -231,7 +230,7 @@ type App struct {
 	toastKind                                                  toastKind
 	toastUntil                                                 time.Time
 	palette                                                    design.Tokens
-	services                                                   ui.Services
+	openURL                                                    func(string)
 }
 
 type Options struct {
@@ -1222,7 +1221,7 @@ func (a *App) View() {
 	defer func() { a.endPaneDragFrame(a.dragMovedFrame) }()
 	a.syncCloudSettingsPage()
 	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-	a.services = c.Services()
+	a.openURL = c.OpenURL
 	a.configureMotion()
 	if a.focusComposer {
 		a.composer.Focus()

@@ -160,15 +160,14 @@ func (a *App) requestDeviceSwitch(address string) {
 // 配对码无效或过期、限流、指纹不符和网络不可达都是用户要看到的真实原因。
 func (a *App) connectionPairingDialog(pairing *connectionPairingState) {
 	c := ui.Current()
-	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-	clipboard := c.Services()
+	clipboard := c.Clipboard()
 	a.settingsEditorDialog("connection-pairing-dialog", "Connect to another device", &pairing.open, pairing.busy, 520, pairing.err, func() {
 		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 		designsystem.TextInput(c.Key("pair-address"), &a.runtimeUI.remoteURL).
 			Label(tr("Device address")).AutoFocus()
 		// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
 		textButton(tr("Paste pairing link")).Disabled(pairing.busy).OnClick(func() {
-			link, ok := contracts.ParseConnectLink(strings.TrimSpace(clipboard.ReadClipboard()))
+			link, ok := contracts.ParseConnectLink(strings.TrimSpace(clipboard.Text()))
 			if !ok {
 				pairing.err = tr("Copy a GCode pairing link first.")
 				return

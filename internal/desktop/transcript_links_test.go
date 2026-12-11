@@ -42,7 +42,7 @@ func linkMessageTester(t *testing.T, a *App, message contracts.Message, dark boo
 		c.DisableAnimations()
 		c.SetTheme(a.palette.UI())
 		// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-		a.services = c.Services()
+		a.openURL = c.OpenURL
 		a.prepareTranscriptMarkdown()
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24)).Selectable().Children(func() { a.transcriptMessageForTest(message) })
 	}, 680, 500)
@@ -269,7 +269,7 @@ func TestTranscriptSourceRemainsBoundAfterAnotherPaneBuilds(t *testing.T) {
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-		a.services = c.Services()
+		a.openURL = c.OpenURL
 		a.prepareTranscriptMarkdown()
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 			for _, message := range messages {
@@ -295,8 +295,7 @@ func TestTranscriptSourceRemainsBoundAfterAnotherPaneBuilds(t *testing.T) {
 
 func TestLinkResolutionDisambiguatesKnownFilesAndProtectsRemoteSystemActions(t *testing.T) {
 	a := linkTestApp(t)
-	// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-	config := a.linkConfig("root-links", "", ui.Services{})
+	config := a.linkConfig("root-links", "", nil)
 	destination, ok := config.Resolve("note.md")
 	if !ok || !destination.KnownFile || destination.Label != "workspace/note.md" {
 		t.Fatalf("ambiguous file label: %+v", destination)
@@ -355,8 +354,7 @@ func TestTranscriptRelativeLineLinkOpensWorktreeFileOutsideProjectIndex(t *testi
 			a.configureWorkspaceLinks()
 
 			raw := relative + ":1"
-			// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-			target, ok := a.linkConfig(a.sessionID, "", ui.Services{}).Resolve(raw)
+			target, ok := a.linkConfig(a.sessionID, "", nil).Resolve(raw)
 			if !ok || target.KnownFile || target.Tooltip != root+"/"+raw {
 				t.Fatalf("expected unindexed worktree path with line number, got %+v", target)
 			}

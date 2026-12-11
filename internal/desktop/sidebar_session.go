@@ -109,7 +109,7 @@ func (a *App) sessionRow(session contracts.Session) {
 		}
 		menu.Submenu(tr("Copy"), func(menu *ui.Menu) {
 			// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-			services := c.Services()
+			services := c
 			menu.Item(tr("Copy title")).Icon(sidebarSessionMenuIcons["document"]).OnClick(func() {
 				services.WriteClipboard(session.Title)
 			})

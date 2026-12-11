@@ -127,7 +127,7 @@ func (a *App) transcriptTableBlock(document *parser.Document, index int) bool {
 			// TODO(mygo 1.0): .Background(a.palette.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			frame := ui.Column().Key(state.key("table-frame")).Bind(&state.frame).Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.Radius(12), s.BorderWidth(1), s.BorderColor(a.palette.Border), s.Background(a.palette.Background), s.Overflow(s.Clip)).Selectable().Role(ui.RoleTable).Label(tr("Table frame"))
 			// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-			services := c.Services()
+			services := c
 			frame.PopoverMenu(func(menu *ui.Menu) {
 				menu.Item(tr("Copy table as Markdown")).OnClick(func() {
 					services.WriteClipboard(table.markdownText())
@@ -374,7 +374,7 @@ func (a *App) transcriptTableRow(cells []transcriptTableCell, widths []float32, 
 	options := &markdown.Options{Theme: &theme, Extensions: a.md.Extensions, ShareSelection: true,
 		OnLink: func(raw string) { a.openTranscriptLink(sourceSession, raw) }, LoadImage: a.md.LoadImage,
 		Math: a.md.Math, InlineMath: a.md.InlineMath,
-		LinkMenu: linkui.MarkdownMenu(a.linkConfig(sourceSession, "", c.Services()))}
+		LinkMenu: linkui.MarkdownMenu(a.linkConfig(sourceSession, "", c.OpenURL))}
 	options.Block = func(document *parser.Document, index int) bool {
 		previous := a.linkSource
 		a.linkSource = sourceSession

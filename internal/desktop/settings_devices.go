@@ -111,7 +111,7 @@ func (a *App) deviceRow(d contracts.Device) {
 		meta += ", " + i18n.In(a.state.Settings.General.Language, "Last seen %s", deviceLastSeen(d.LastSeen, a.state.Integrations.ObservedAt, a.state.Settings.General.Language))
 	}
 	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-	services := c.Services()
+	services := c
 	a.settingsDataRow(a.deviceDisplayName(d), meta, func() {
 		label := "Copy ID"
 		if a.integrationUI.CopiedDevice == d.ID && c.Now().Before(a.integrationUI.CopiedUntil) {

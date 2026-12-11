@@ -87,7 +87,6 @@ func (a *App) userMessageEditor(m contracts.Message) bool {
 		}
 	}
 	ui.Column().Key("message-editor:"+m.ID).Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
-		// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 		a.nativeComposerSurface(composerSurfaceProps{
 			keyPrefix: "edit-message:" + m.ID + ":", draft: &s.text, input: &s.input,
 			inputLabel: "Message", attachLabel: "Attach files", sendLabel: "Replace and resend",
@@ -95,7 +94,7 @@ func (a *App) userMessageEditor(m contracts.Message) bool {
 			canSend: canSend, sending: s.requestID != "", focusPending: &s.focus,
 			onChooseAttach: func() { importFiles(contracts.AttachmentImportRequest{}, true) },
 			onFilesDrop:    func(paths []string) { importFiles(contracts.AttachmentImportRequest{Paths: paths}, false) },
-			onPaste: func(services ui.Services) bool {
+			onPaste: func(services ui.Clipboard) bool {
 				return s.requestID == "" && a.pasteSideAttachments(m.SessionID, staged, services)
 			},
 			renderStaged: func() {

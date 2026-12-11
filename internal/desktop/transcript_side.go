@@ -264,7 +264,6 @@ func (a *App) sideComposerView(session contracts.Session, state *sideComposerSta
 				mode = composerSteer
 			}
 			a.composerAttachedPanels(session, "side")
-			// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 			a.nativeComposerSurface(composerSurfaceProps{
 				keyPrefix: "side:" + session.ID + ":",
 				draft:     &state.Draft, input: &state.Input, surface: &state.Surface, controls: controls,
@@ -298,7 +297,7 @@ func (a *App) sideComposerView(session contracts.Session, state *sideComposerSta
 				},
 				onSend: func(text string) bool { return a.sendSideMessage(session, state, text) }, onStop: func() { a.stopSideMessage(session.ID) },
 				onChooseAttach: func() { a.sideAttachmentWork(session.ID, state, contracts.AttachmentImportRequest{}, true) },
-				onPaste:        func(services ui.Services) bool { return a.pasteSideAttachments(session.ID, state, services) },
+				onPaste:        func(services ui.Clipboard) bool { return a.pasteSideAttachments(session.ID, state, services) },
 				onFilesDrop: func(paths []string) {
 					a.sideAttachmentWork(session.ID, state, contracts.AttachmentImportRequest{Paths: paths}, false)
 				},

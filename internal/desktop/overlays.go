@@ -103,7 +103,7 @@ func (a *App) artifactView(artifact contracts.Artifact, kind string) {
 		}
 	}
 	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-	services := c.Services()
+	services := c
 	show := func() {
 		if svg != nil {
 			w, h := float32(artifact.Width), float32(artifact.Height)

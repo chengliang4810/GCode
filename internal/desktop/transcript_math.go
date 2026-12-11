@@ -316,7 +316,7 @@ func (a *App) mathMarkdownBlock(document *parser.Document, index int) bool {
 		element.Role(ui.RoleHeading).Level(block.Level)
 	}
 	element.Children(func() {
-		config := a.linkConfig(a.linkSource, "", c.Services())
+		config := a.linkConfig(a.linkSource, "", c.OpenURL)
 		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for _, run := range runs {
 			if run.link == "" {

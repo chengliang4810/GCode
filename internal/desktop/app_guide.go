@@ -95,7 +95,7 @@ func (a *App) guidePermissionStep() {
 		})
 	}
 	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-	services := c.Services()
+	services := c
 	a.settingsRow("Notifications", "", func() {
 		// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
 		textButton(tr("Open System Settings")).OnClick(func() { services.OpenURL("x-apple.systempreferences:com.apple.preference.notifications") })

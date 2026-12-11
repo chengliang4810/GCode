@@ -385,7 +385,7 @@ func (a *App) composerFooterGit() {
 			return
 		}
 		// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-		services := c.Services()
+		services := c
 		// TODO(mygo 1.0): controlComposerFooterCopyBranch no longer takes a context: give the key to the element it makes with .Key
 		controlComposerFooterCopyBranch(session.Branch).
 			OnClick(func() {

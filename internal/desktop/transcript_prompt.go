@@ -107,7 +107,7 @@ func (a *App) promptMarkdownBlock(document *parser.Document, index int) bool {
 	element := ui.RichText(func() {}).Style(s.Font(theme.Font), s.FontSize(size), s.FixedLineHeight(theme.FixedLineHeight)).Label(a.promptDisplay(document.Lines(index)))
 	element.Children(func() {
 		// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-		config := a.linkConfig(a.linkSource, "", c.Services())
+		config := a.linkConfig(a.linkSource, "", c.OpenURL)
 		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for _, run := range promptRuns {
 			if run.link == "" {
@@ -124,7 +124,7 @@ func (a *App) promptMarkdownBlock(document *parser.Document, index int) bool {
 	if block.Kind == parser.Heading {
 		element.Role(ui.RoleHeading).Level(block.Level)
 	}
-	source, services := document.Lines(index), c.Services()
+	source, services := document.Lines(index), c
 	a.linkSelection.RegisterObjects(element.ID(), display.String(), source, copyObjects)
 	element.ContextMenu(func(menu *ui.Menu) {
 		menu.Item(tr("Copy")).OnClick(func() {

@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
-	"github.com/egoist/mygo/ui"
 )
 
 func TestTranscriptFileLinksDoNotRescanFilesOnScroll(t *testing.T) {
@@ -21,8 +20,7 @@ func TestTranscriptFileLinksDoNotRescanFilesOnScroll(t *testing.T) {
 	resolve := func() {
 		for _, target := range targets {
 			// Markdown creates a config per block on each rebuild.
-			// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-			a.linkConfig("root-links", "", ui.Services{}).Resolve(target)
+			a.linkConfig("root-links", "", nil).Resolve(target)
 		}
 	}
 	resolve()
@@ -33,8 +31,7 @@ func TestTranscriptFileLinksDoNotRescanFilesOnScroll(t *testing.T) {
 
 func TestTranscriptFileLinksRefreshOnAcceptedSnapshot(t *testing.T) {
 	a := linkTestApp(t)
-	// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-	config := a.linkConfig("root-links", "", ui.Services{})
+	config := a.linkConfig("root-links", "", nil)
 	initial, ok := config.Resolve("guide.MARKDOWN")
 	if !ok || !initial.KnownFile || initial.Label != "guide.MARKDOWN" {
 		t.Fatalf("initial file link: %+v, %v", initial, ok)

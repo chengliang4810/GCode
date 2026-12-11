@@ -95,7 +95,7 @@ func (a *App) cloudSettings() {
 				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(tr("Approve GCode there; this page moves on by itself.")).Style(s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Muted))
 				// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-				services := c.Services()
+				services := c
 				ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
 					controlCodeButton(g.UserCode, a.state.Settings.Appearance.CodeFont).Label(tr("Copy GitHub code ") + g.UserCode).OnClick(func() { services.WriteClipboard(g.UserCode); a.integrationUI.GithubCopied = true })
 					if a.integrationUI.GithubCopied {
