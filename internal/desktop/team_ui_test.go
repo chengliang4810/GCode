@@ -163,7 +163,7 @@ func TestTeamChatComposerAndTabsAtSidebarWidth(t *testing.T) {
 		if err := view.Click("All members"); err != nil {
 			t.Fatal(err)
 		}
-		if err := view.ChooseMenuItem("Designer"); err != nil {
+		if err := view.Click("Designer"); err != nil {
 			t.Fatal(err)
 		}
 		if draft.directTo.Peek() != "designer" {
