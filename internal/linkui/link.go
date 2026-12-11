@@ -70,10 +70,18 @@ func Link(spans []ui.Span, destination Destination, config Config) ui.Element {
 
 // BindLink applies the same native link behavior to an inline object or text.
 func BindLink(element ui.Element, label string, destination Destination, config Config) ui.Element {
+	target := targetText(destination)
 	element.Role(ui.RoleLink).Focusable().
 		Style(s.Cursor(s.CursorPointer), s.Hover(s.DottedUnderline(true))).
-		Label(label).Description(targetText(destination))
-	dismiss := linkPreview(element, targetText(destination))
+		Label(label)
+	dismiss := func() {}
+	if destination.Kind == linktarget.File {
+		// Native rich-text links expose their tooltip as the accessible description.
+		element.Tooltip(target)
+	} else {
+		element.Description(target)
+		dismiss = linkPreview(element, target)
+	}
 	var origin ui.Point
 	var pressing, dragged bool
 	element.OnPointer(func(event ui.PointerEvent) {
