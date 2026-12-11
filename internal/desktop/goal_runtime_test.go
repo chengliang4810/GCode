@@ -122,7 +122,8 @@ func TestGoalRealCoreComposerCreationPauseResumeAndStop(t *testing.T) {
 		case <-verifying:
 		case <-time.After(5 * time.Second):
 			current, snapshotErr := core.Snapshot(ctx, sessionID)
-			t.Fatalf("the core did not send a verifier request: work=%d verification=%d error=%v state=%+v", workCalls.Load(), verificationCalls.Load(), snapshotErr, current)
+			t.Fatalf("the core did not send a verifier request: work=%d verification=%d snapshot error=%v UI error=%q sessions=%+v runs=%+v",
+				workCalls.Load(), verificationCalls.Load(), snapshotErr, app.errorText, current.Sessions, current.Runs)
 		}
 		return waitFor("the verifying goal projection", func(current contracts.Snapshot) bool {
 			return len(current.Sessions) == 1 && current.Sessions[0].ID == sessionID &&
@@ -138,6 +139,9 @@ func TestGoalRealCoreComposerCreationPauseResumeAndStop(t *testing.T) {
 		}
 	}
 	first := waitVerifier()
+	// The blocked verifier keeps the goal steady while the new-session
+	// composer finishes its transition into the conversation.
+	tt.Advance(composerDockDuration)
 	goalID := first.Sessions[0].Goal.ID
 	if len(first.Runs) != 1 || first.Runs[0].SessionID != sessionID || !strings.HasPrefix(first.Runs[0].RequestID, "primary:") ||
 		first.Sessions[0].Goal.Objective != objective || first.Sessions[0].Goal.TokensUsed < 14 ||
@@ -154,9 +158,10 @@ func TestGoalRealCoreComposerCreationPauseResumeAndStop(t *testing.T) {
 	if paused.Sessions[0].Goal.ID != goalID || app.sessionID != sessionID || !tt.HasText("Paused") {
 		t.Fatal("pause replaced the goal or navigated away from its session")
 	}
-	if err := tt.Click("Resume goal"); err != nil {
+	if err := tt.Focus("Resume goal"); err != nil {
 		t.Fatal(err)
 	}
+	tt.Key(0, ui.KeyEnter)
 	second := waitVerifier()
 	if len(second.Runs) != 2 || second.Runs[1].SessionID != sessionID || second.Sessions[0].Goal.ID != goalID ||
 		second.Runs[0].ID == second.Runs[1].ID ||
