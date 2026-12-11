@@ -127,18 +127,18 @@ func (a *App) activityStatusLabel(sessionID string) string {
 }
 
 type workingDisplay struct {
-	caption, elapsed, tooltip string
-	retry                     bool
+	caption, tooltip        string
+	visible, elapsed, retry bool
 }
 
 // Both the initial trailer and the active tool group read the same status.
-func (a *App) workingDisplayFor(sessionID string) (workingDisplay, bool) {
+func (a *App) workingDisplayFor(sessionID string) workingDisplay {
 	if sessionID == "" {
-		return workingDisplay{}, false
+		return workingDisplay{}
 	}
 	word, elapsed, visible := a.workingStateFor(sessionID, a.t)
 	if !visible {
-		return workingDisplay{}, false
+		return workingDisplay{}
 	}
 	// ZCode's turn loading slot keeps the first two retries as ordinary
 	// loading. From retry three it shows a stable counter, never a countdown.
@@ -151,30 +151,40 @@ func (a *App) workingDisplayFor(sessionID string) (workingDisplay, bool) {
 		if !waiting && retry.Attempt < 3 {
 			continue
 		}
-		caption := fmt.Sprintf(tr("Reconnecting... %d/%d"), retry.Attempt, retry.MaxRetries)
+		caption := fmt.Sprintf(a.t("Reconnecting... %d/%d"), retry.Attempt, retry.MaxRetries)
 		if waiting {
-			caption = tr("Waiting for network")
+			caption = a.t("Waiting for network")
 		}
 		var tooltip string
 		if retry.HTTPStatus > 0 {
 			tooltip = fmt.Sprintf("%s, HTTP %d", caption, retry.HTTPStatus)
 		}
-		return workingDisplay{caption: caption, tooltip: tooltip, retry: true}, true
+		return workingDisplay{caption: caption, tooltip: tooltip, retry: true, visible: true}
 	}
-	caption := tr(word)
+	caption := a.t(word)
 	if strings.HasSuffix(word, "…") {
-		caption = tr(strings.TrimSuffix(word, "…")) + "…"
+		caption = a.t(strings.TrimSuffix(word, "…")) + "…"
 	}
-	return workingDisplay{caption: caption, elapsed: elapsed}, true
+	return workingDisplay{caption: caption, elapsed: elapsed != "", visible: true}
+}
+
+func (a *App) workingDisplayReader(sessionID string) func() workingDisplay {
+	if sessionID == "" {
+		return func() workingDisplay { return workingDisplay{} }
+	}
+	return ui.NewMemo(func() workingDisplay {
+		a.transcriptUpdates().Get()
+		return a.workingDisplayFor(sessionID)
+	}).Get
 }
 
 func (a *App) workingTrailer(sessionID string) {
-	status, visible := a.workingDisplayFor(sessionID)
-	if !visible {
-		return
-	}
-	ui.Row().Label(a.activityStatusLabel(sessionID)).Style(s.Width(s.Fill), s.Padding(8, 0, 0, 0), s.Gap(8), s.Align(s.Center)).Children(func() {
-		a.workingDisplayContent(sessionID, status, false)
+	ui.DynamicOn(a.workingDisplayReader(sessionID), func(status workingDisplay) {
+		if status.visible {
+			ui.Row().Label(a.activityStatusLabel(sessionID)).Style(s.Width(s.Fill), s.Padding(8, 0, 0, 0), s.Gap(8), s.Align(s.Center)).Children(func() {
+				a.workingDisplayContent(sessionID, status, false)
+			})
+		}
 	})
 }
 
@@ -196,7 +206,7 @@ func (a *App) workingDisplayContent(sessionID string, status workingDisplay, gro
 	text.Children(func() {
 		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(status.caption).Key("activity-caption:"+sessionID).Style(s.FontSize(design.TextSize(design.TextBase)), s.TextColor(a.palette.Muted), s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
-		if status.elapsed != "" {
+		if status.elapsed {
 			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(liveDuration(true, func() string { _, elapsed, _ := a.workingState(sessionID); return elapsed })).Key("activity-elapsed:"+sessionID).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted), s.Margin(1, 0, 0, 0), s.FontFeatures("tnum"), s.SingleLine(true), s.NoShrink(true))
 		}

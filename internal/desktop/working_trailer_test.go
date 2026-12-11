@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"maps"
 	"testing"
 	"time"
 
@@ -103,6 +104,7 @@ func TestWorkingTrailerShowsContextCompaction(t *testing.T) {
 				t.Fatal("compaction caption is not visible")
 			}
 			a.state.Runs[0].Compacting = false
+			a.publishTranscriptUpdates()
 			tt.Frame()
 			if tt.HasText("正在压缩上下文") || !tt.HasText("等待模型响应…") {
 				t.Fatal("caption did not return to model waiting")
@@ -225,12 +227,14 @@ func TestWorkingRetryVisibilityThresholdAndReset(t *testing.T) {
 			session.Status = contracts.Working
 			tt := ui.NewTester(func() { a.View() }, 650, 600)
 			session.ModelRetry = &model.RetryStatus{Attempt: 1, Reason: model.RetryWaitingForNetwork}
+			a.publishTranscriptUpdates()
 			tt.Frame()
 			if !tt.HasText("等待网络") {
 				t.Fatal("network wait not visible on the first retry")
 			}
 			for _, attempt := range []int{1, 2, 3, 10} {
 				session.ModelRetry = &model.RetryStatus{Attempt: attempt, MaxRetries: 10, HTTPStatus: 503}
+				a.publishTranscriptUpdates()
 				tt.Frame()
 				caption := fmt.Sprintf("重新连接中... %d/10", attempt)
 				if tt.HasText(caption) != (attempt >= 3) {
@@ -242,12 +246,14 @@ func TestWorkingRetryVisibilityThresholdAndReset(t *testing.T) {
 				}
 			}
 			session.ModelRetry = nil
+			a.publishTranscriptUpdates()
 			tt.Frame()
 			if tt.HasText("重新连接中... 10/10") || tt.HasText("等待网络") {
 				t.Fatal("successful stream retained retry status")
 			}
 			session.ModelRetry = &model.RetryStatus{Attempt: 3, MaxRetries: 10}
 			session.Status = contracts.Idle
+			a.publishTranscriptUpdates()
 			tt.Frame()
 			if tt.HasText("重新连接中... 3/10") {
 				t.Fatal("idle session displayed a stale retry")
@@ -543,12 +549,21 @@ func TestWorkingTrailerWaitsOnlyForForegroundSubagent(t *testing.T) {
 			if !tt.HasText("等待子智能体完成…") || tt.HasText("等待模型响应…") {
 				t.Fatal("foreground child did not set the parent wait caption")
 			}
-			child.Status = "completed"
+			publishChild := func(status string, background bool) {
+				snapshot := a.state
+				snapshot.Revision++
+				snapshot.Messages = maps.Clone(snapshot.Messages)
+				message := snapshot.Messages["chat-0"][0].Clone()
+				message.Blocks[0].Subagent.Status, message.Blocks[0].Subagent.Background = status, background
+				snapshot.Messages["chat-0"] = []contracts.Message{message}
+				a.apply(snapshot)
+			}
+			publishChild("completed", false)
 			tt.Frame()
 			if tt.HasText("等待子智能体完成…") || !tt.HasText("等待模型响应…") {
 				t.Fatal("finished child kept the parent wait caption")
 			}
-			child.Status, child.Background = "running", true
+			publishChild("running", true)
 			tt.Frame()
 			if tt.HasText("等待子智能体完成…") || !tt.HasText("等待模型响应…") {
 				t.Fatal("background child set the parent wait caption")

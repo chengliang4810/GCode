@@ -225,7 +225,7 @@ func (a *App) activityGroup(row transcriptRow, message contracts.Message, status
 	}
 	open := ui.NewSignal(manualOpen || !manual && autoExpand && !row.Compact && row.LiveTail)
 	summary := a.activitySummary(row.Summary)
-	status, working := a.workingDisplayFor(statusSession)
+	readStatus := a.workingDisplayReader(statusSession)
 	title := summary
 	if row.Compact && !message.Streaming {
 		duration := message.DurationMS
@@ -275,8 +275,14 @@ func (a *App) activityGroup(row transcriptRow, message contracts.Message, status
 				p.Fill(bounds, a.palette.Background, 0)
 			}
 		})
-		if working {
-			trigger.Label(a.activityStatusLabel(statusSession) + ": " + status.caption)
+		if statusSession != "" {
+			activityLabel, groupLabel := a.activityStatusLabel(statusSession), tr("Activity: ")+summary
+			trigger.Label(func() string {
+				if status := readStatus(); status.visible {
+					return activityLabel + ": " + status.caption
+				}
+				return groupLabel
+			})
 		}
 		fold := a.manualActivityFold(row.ID, open.Peek, "")
 		trigger.OnChange(func() {
@@ -295,29 +301,40 @@ func (a *App) activityGroup(row transcriptRow, message contracts.Message, status
 		}
 		trigger.Children(func() {
 			titleRow := ui.Row().Style(style.MinWidth(0), style.Shrink(1), style.Height(headerHeight), style.Align(style.Center), style.Gap(8))
-			if working && !status.retry {
-				ui.Effect(func() { open.Get(); titleRow.Repaint() })
+			if statusSession != "" {
+				showStem := func() bool {
+					status := readStatus()
+					return status.visible && !status.retry && open.Get()
+				}
+				ui.Watch(showStem, func(_, _ bool) { titleRow.Repaint() })
 				titleRow.Draw(func(p *ui.Painter, bounds ui.Rect) {
-					if open.Get() {
+					if ui.Untrack(showStem) {
 						a.activityStem(p, bounds.X+activityTrunkX, bounds.Y+headerHeight/2+6, headerHeight/2-6)
 					}
 				})
 			}
 			titleRow.Children(func() {
-				if working {
-					a.workingDisplayContent(statusSession, status, true)
-					return
+				renderTitle := func(status workingDisplay) {
+					if status.visible {
+						a.workingDisplayContent(statusSession, status, true)
+						return
+					}
+					text := ui.Text(title).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(color), style.MinWidth(0), style.Shrink(1), style.SingleLine(true))
+					// Compact mode shows the worked duration instead of the
+					// counts. Anchor the tip to the visible label so it points at
+					// that text rather than the middle of the full-width row, and
+					// omit it where the header already shows the same summary.
+					if title != summary {
+						text = text.Tooltip(summary)
+					}
+					if streaming && !still {
+						designsystem.ActivityShimmer(text, a.palette.Text)
+					}
 				}
-				text := ui.Text(title).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(color), style.MinWidth(0), style.Shrink(1), style.SingleLine(true))
-				// Compact mode shows the worked duration instead of the
-				// counts. Anchor the tip to the visible label so it points at
-				// that text rather than the middle of the full-width row, and
-				// omit it where the header already shows the same summary.
-				if title != summary {
-					text = text.Tooltip(summary)
-				}
-				if streaming && !still {
-					designsystem.ActivityShimmer(text, a.palette.Text)
+				if statusSession == "" {
+					renderTitle(workingDisplay{})
+				} else {
+					ui.DynamicOn(readStatus, renderTitle)
 				}
 			})
 			a.activityDisclosure(open, color, 14)
