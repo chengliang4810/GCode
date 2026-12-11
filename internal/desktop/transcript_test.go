@@ -868,16 +868,18 @@ func TestTranscriptOfficialFoldHonorsReducedMotionAndParks(t *testing.T) {
 		ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24)).Children(func() { a.transcriptMessageForTest(m) })
 	}, 760, 900)
 	summary := contracts.SummarizeActivity(m.Blocks[:len(m.Blocks)-1]).Label()
+	reply := m.Blocks[len(m.Blocks)-1].Text
+	start, startOK := tt.Find(reply)
 	if err := tt.Click("Activity: " + summary); err != nil {
 		t.Fatal(err)
 	}
 	tt.MoveTo(ui.Point{X: 745, Y: 880})
-	tt.Advance(100 * time.Millisecond)
-	mid, _ := tt.Find(m.Blocks[len(m.Blocks)-1].Text)
-	tt.Advance(150 * time.Millisecond)
-	end, _ := tt.Find(m.Blocks[len(m.Blocks)-1].Text)
-	if end.Y <= mid.Y {
-		t.Fatal("native fold did not animate to its final height")
+	tt.Advance(activityFoldDuration / 4)
+	mid, midOK := tt.Find(reply)
+	tt.Advance(activityFoldDuration)
+	end, endOK := tt.Find(reply)
+	if !startOK || !midOK || !endOK || mid.Y <= start.Y || end.Y <= mid.Y {
+		t.Fatalf("native fold did not animate to its final height: start=%+v middle=%+v end=%+v", start, mid, end)
 	}
 	tt.Advance(2 * time.Second)
 	beforeBuild, beforePaint := builds, paints
@@ -889,9 +891,9 @@ func TestTranscriptOfficialFoldHonorsReducedMotionAndParks(t *testing.T) {
 	if err := tt.Click("Activity: " + summary); err != nil {
 		t.Fatal(err)
 	}
-	closed, _ := tt.Find(m.Blocks[len(m.Blocks)-1].Text)
-	if closed.Y >= end.Y {
-		t.Fatal("reduced motion did not collapse immediately")
+	closed, ok := tt.Find(reply)
+	if !ok || closed.Y != start.Y {
+		t.Fatalf("reduced motion did not collapse immediately: start=%+v closed=%+v", start, closed)
 	}
 	tt.MoveTo(ui.Point{X: 745, Y: 880})
 	tt.Advance(time.Second)
