@@ -67,12 +67,7 @@ func (a *app) ownsLoopbackPreview(panel *loopbackPreviewPanel) bool {
 
 func (a *app) loopbackPreviewSheet(k tokens) {
 	ui.DynamicOn(a.loopback.Get, func(panel *loopbackPreviewPanel) {
-		if panel == nil {
-			return
-		}
-		if !a.ownsLoopbackPreview(panel) {
-			panel.cancel()
-			a.loopback.Set(nil)
+		if panel == nil || !a.ownsLoopbackPreview(panel) {
 			return
 		}
 		ui.Watch(panel.open.Get, func(open, _ bool) {

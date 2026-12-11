@@ -45,7 +45,6 @@ func (a *app) conversationSearchButton(k tokens) {
 func (a *app) conversationSearchSheet(k tokens) {
 	state := a.conversationSearch()
 	if a.tab() != tabConversations || !a.link.canSearchConversations() {
-		state.open.Set(false)
 		return
 	}
 

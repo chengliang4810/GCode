@@ -131,7 +131,6 @@ func (a *app) conversationSheet(k tokens) {
 		ui.DynamicOn(a.chatPanelRevision.Get, func(_ uint64) {
 			activeConversation := a.screen == screenTranscript && p.sessionID == a.openSession
 			if p.owner != a.link || !(activeConversation || a.isDraftComposer()) {
-				a.chatPanelOpen.Set(false)
 				return
 			}
 			labels := [...]string{

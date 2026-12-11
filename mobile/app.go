@@ -186,6 +186,19 @@ func (a *app) syncRoute() {
 		a.replySourceOpen.Set(false)
 		*source = replySourcePanel{}
 	}
+	if a.search.open != nil && (a.search.owner != a.link || a.tab() != tabConversations || !a.link.canSearchConversations()) {
+		a.search.open.Set(false)
+	}
+	if panel := &a.chatPanel; a.chatPanelOpen.Peek() {
+		active := a.screen == screenTranscript && panel.sessionID == a.openSession
+		if panel.owner != a.link || !(active || a.isDraftComposer()) {
+			a.chatPanelOpen.Set(false)
+		}
+	}
+	if preview := a.loopback.Peek(); preview != nil && !a.ownsLoopbackPreview(preview) {
+		preview.cancel()
+		a.loopback.Set(nil)
+	}
 	a.route.Set(mobileRoute{
 		screen: a.screen, host: a.deviceAddress, project: a.projectID, session: a.openSession,
 		drafting: a.drafting, finding: a.conversationFindOpen(), fontPercent: a.fontPercent(),
