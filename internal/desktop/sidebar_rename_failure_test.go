@@ -77,7 +77,7 @@ func TestSidebarRenameFailureRetainsDraftAndRetries(t *testing.T) {
 			captureSidebarRenameEvidence(t, tt, a, tc.name, "failure")
 			tt.MoveTo(ui.Point{X: alert.Bounds.X + alert.Bounds.W/2, Y: alert.Bounds.Y + alert.Bounds.H/2})
 			tt.Advance(time.Second)
-			if _, ok := tt.AccessByRole(ui.RoleTooltip, "fixture rename failed"); !ok {
+			if _, ok := tt.AccessByRole(ui.RoleTooltip, ""); !ok || !tt.HasExactText("fixture rename failed") {
 				t.Fatal("the sidebar hides the full error from pointer users")
 			}
 

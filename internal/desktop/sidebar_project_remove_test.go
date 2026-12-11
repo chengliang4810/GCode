@@ -55,6 +55,7 @@ func TestSidebarRemoveProjectKeepsChatsAndDraft(t *testing.T) {
 
 func TestSidebarProjectRename(t *testing.T) {
 	a := testApp(t, "default")
+	savedPath := a.state.Projects[0].Path
 	a.state.Runtime = nil
 	a.state.Projects[0].DeviceID = "local"
 	a.state.Projects[0].Path = t.TempDir()
@@ -77,12 +78,16 @@ func TestSidebarProjectRename(t *testing.T) {
 	if a.sidebarUI.renameProjectName != project.Name {
 		t.Fatal("rename dialog did not preload the current name")
 	}
-	a.sidebarUI.renameProjectName = "  Renamed project  "
+	if err := tt.Focus("Project name"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("  Renamed project  ")
 	if err := tt.Click("Save"); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.ContainsFunc(a.state.Projects, func(p contracts.Project) bool {
-		return p.ID == project.ID && p.Name == "Renamed project"
+		return p.ID == project.ID && p.Name == "Renamed project" && p.Path == savedPath
 	}) {
 		t.Fatal("rename did not preserve the project ID and path")
 	}
