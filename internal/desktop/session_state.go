@@ -234,6 +234,7 @@ func (a *App) commandFinished(cmd contracts.Command, err error) {
 			} else {
 				state.err = err.Error()
 			}
+			a.publishTranscriptUpdates()
 		}
 		return
 	}

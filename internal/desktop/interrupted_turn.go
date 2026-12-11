@@ -41,26 +41,28 @@ func messageEditorID(m contracts.Message) string {
 }
 
 func (a *App) userMessageEditButton(m contracts.Message) {
-	if !a.canEditUserMessage(m) || a.messageEditor.requestID != "" ||
-		(a.messageEditor.open && a.messageEditor.session == m.SessionID) {
-		return
-	}
-	// TODO(mygo 1.0): inlineIconButtonBase no longer takes a context: give the key to the element it makes with .Key
-	inlineIconButtonBase(tr("Edit message")).
-		Children(func() { userMessageActionIcon("pen") }).
-		OnClick(func() {
-			state := messageEditorState{open: true, focus: true, session: m.SessionID, message: messageEditorID(m),
-				text: contracts.MessageText(m), staged: &sideComposerState{}}
-			for _, b := range m.Blocks {
-				if b.Attachment != nil {
-					state.staged.Attachments = append(state.staged.Attachments, *b.Attachment)
+	ui.Show(func() bool {
+		a.transcriptUpdates().Get()
+		return a.canEditUserMessage(m) && a.messageEditor.requestID == "" &&
+			(!a.messageEditor.open || a.messageEditor.session != m.SessionID)
+	}, func() {
+		inlineIconButtonBase(tr("Edit message")).
+			Children(func() { userMessageActionIcon("pen") }).
+			OnClick(func() {
+				state := messageEditorState{open: true, focus: true, session: m.SessionID, message: messageEditorID(m),
+					text: contracts.MessageText(m), staged: &sideComposerState{}}
+				for _, b := range m.Blocks {
+					if b.Attachment != nil {
+						state.staged.Attachments = append(state.staged.Attachments, *b.Attachment)
+					}
+					if b.Annotation != nil {
+						state.annotations++
+					}
 				}
-				if b.Annotation != nil {
-					state.annotations++
-				}
-			}
-			a.messageEditor = state
-		})
+				a.messageEditor = state
+				a.publishTranscriptUpdates()
+			})
+	})
 }
 
 func (a *App) messageEditorSession(id string) (contracts.Session, bool) {
@@ -71,14 +73,15 @@ func (a *App) messageEditorSession(id string) (contracts.Session, bool) {
 	return a.state.Sessions[at], true
 }
 
-func (a *App) userMessageEditor(m contracts.Message) bool {
+func (a *App) userMessageEditor(m contracts.Message) {
 	s := &a.messageEditor
-	if !s.open || s.session != m.SessionID || s.message != messageEditorID(m) {
-		return false
-	}
 	staged := s.staged
 	session, _ := a.messageEditorSession(s.session)
-	busy := s.requestID != "" || staged.Importing > 0
+	busy := func() bool {
+		a.transcriptUpdates().Get()
+		staged.stagedUpdates().Get()
+		return s.requestID != "" || staged.Importing > 0
+	}
 	importFiles := func(request contracts.AttachmentImportRequest, pick bool) {
 		if s.requestID == "" {
 			a.sideAttachmentWork(m.SessionID, staged, request, pick)
@@ -90,8 +93,7 @@ func (a *App) userMessageEditor(m contracts.Message) bool {
 			inputLabel: "Message", attachLabel: "Attach files", sendLabel: "Replace and resend",
 			controls: a.sideControls(m.SessionID, staged), editing: true,
 			action: func(hasText bool) (composerSendMode, bool) {
-				staged.stagedUpdates().Get()
-				return composerSend, s.requestID == "" && staged.Importing == 0 && a.canEditUserMessage(m) &&
+				return composerSend, !busy() && a.canEditUserMessage(m) &&
 					(hasText || len(staged.Attachments)+s.annotations > 0)
 			}, sending: s.requestID != "", focusPending: &s.focus,
 			onChooseAttach: func() { importFiles(contracts.AttachmentImportRequest{}, true) },
@@ -119,6 +121,7 @@ func (a *App) userMessageEditor(m contracts.Message) bool {
 					return false
 				}
 				s.requestID, s.err = rand.Text(), ""
+				a.publishTranscriptUpdates()
 				a.dispatch(contracts.Command{Kind: "message.send", ProjectID: session.ProjectID, Send: &contracts.SendRequest{
 					SessionID: s.session, ReplaceMessageID: s.message, Text: strings.TrimSpace(text), RequestID: s.requestID,
 					Attachments: slices.Clone(staged.Attachments),
@@ -126,22 +129,28 @@ func (a *App) userMessageEditor(m contracts.Message) bool {
 				return true
 			},
 		})
-		err := s.err
-		if err == "" {
-			err = staged.Failure
-		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if err != "" {
-			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(tr(err)).Style(style.TextColor(a.palette.Muted))
-		} else if at := contracts.UserMessageIndex(a.state.Messages[s.session], s.message); at >= 0 && at < len(a.state.Messages[s.session])-1 {
-			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(tr("Resending replaces the conversation from this message onward.")).Style(style.TextColor(a.palette.Muted))
-		}
+		ui.DynamicOn(func() string {
+			a.transcriptUpdates().Get()
+			staged.stagedUpdates().Get()
+			if s.err != "" {
+				return s.err
+			}
+			if staged.Failure != "" {
+				return staged.Failure
+			}
+			if at := contracts.UserMessageIndex(a.state.Messages[s.session], s.message); at >= 0 && at < len(a.state.Messages[s.session])-1 {
+				return "Resending replaces the conversation from this message onward."
+			}
+			return ""
+		}, func(message string) {
+			if message != "" {
+				ui.Text(tr(message)).Style(style.TextColor(a.palette.Muted))
+			}
+		})
 		// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
 		textButton(tr("Cancel")).Disabled(busy).OnClick(func() {
 			*s = messageEditorState{}
+			a.publishTranscriptUpdates()
 		})
 	})
-	return true
 }

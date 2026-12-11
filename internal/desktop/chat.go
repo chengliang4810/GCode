@@ -208,41 +208,46 @@ func (a *App) acknowledgeConversationPress(root ui.Element) {
 func (a *App) userMessage(m contracts.Message) {
 	c := ui.Current()
 	ui.Column().Style(s.Width(s.Fill), s.Align(s.End)).Children(func() {
-		if a.userMessageEditor(m) {
-			return
-		}
-		bubbleHovered := a.userMessageBubble(m)
-		actions := ui.Row().Key("user-message-actions:"+m.ID).Style(s.Padding(4, 0, 0, 0), s.Gap(6), s.Align(s.Center))
-		hovered := ui.NewSignal(false)
-		actions.OnHover(func(over bool) { hovered.Set(over) })
-		actions.Style(ui.LiveOpacity(func() float32 {
-			return disclosureOpacity(bubbleHovered() || hovered.Get() || actions.FocusWithin())
-		}))
-		actions.Children(func() {
-			if !m.CreatedAt.IsZero() {
-				clock := ui.NewSignal(c.Now().Local())
-				var cancel func()
-				var schedule func()
-				schedule = func() {
-					now := c.Now().Local()
-					next := time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, now.Location())
-					cancel = c.After(next.Sub(now), func() {
-						clock.Set(c.Now().Local())
-						schedule()
-					})
-				}
-				schedule()
-				ui.OnCleanup(func() { cancel() })
-				ui.Text(func() string { return i18n.MessageTime(a.state.Settings.General.Language, m.CreatedAt, clock.Get()) }).Key("user-message-date:"+m.ID).
-					Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted), s.SingleLine(true))
-			}
-			if contracts.MessageText(m) != "" {
-				transcriptCopyButton(m)
-			}
-			a.userMessageEditButton(m)
-		})
-		a.localSendActions(m)
+		ui.Show(func() bool {
+			a.transcriptUpdates().Get()
+			editor := a.messageEditor
+			return editor.open && editor.session == m.SessionID && editor.message == messageEditorID(m)
+		}, func() { a.userMessageEditor(m) }, func() { a.userMessageContent(m, c) })
 	})
+}
+
+func (a *App) userMessageContent(m contracts.Message, c *ui.Context) {
+	bubbleHovered := a.userMessageBubble(m)
+	actions := ui.Row().Key("user-message-actions:"+m.ID).Style(s.Padding(4, 0, 0, 0), s.Gap(6), s.Align(s.Center))
+	hovered := ui.NewSignal(false)
+	actions.OnHover(func(over bool) { hovered.Set(over) })
+	actions.Style(ui.LiveOpacity(func() float32 {
+		return disclosureOpacity(bubbleHovered() || hovered.Get() || actions.FocusWithin())
+	}))
+	actions.Children(func() {
+		if !m.CreatedAt.IsZero() {
+			clock := ui.NewSignal(c.Now().Local())
+			var cancel func()
+			var schedule func()
+			schedule = func() {
+				now := c.Now().Local()
+				next := time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, now.Location())
+				cancel = c.After(next.Sub(now), func() {
+					clock.Set(c.Now().Local())
+					schedule()
+				})
+			}
+			schedule()
+			ui.OnCleanup(func() { cancel() })
+			ui.Text(func() string { return i18n.MessageTime(a.state.Settings.General.Language, m.CreatedAt, clock.Get()) }).Key("user-message-date:"+m.ID).
+				Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted), s.SingleLine(true))
+		}
+		if contracts.MessageText(m) != "" {
+			transcriptCopyButton(m)
+		}
+		a.userMessageEditButton(m)
+	})
+	a.localSendActions(m)
 }
 
 func (a *App) userMessageBubble(m contracts.Message) func() bool {

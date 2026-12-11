@@ -52,6 +52,7 @@ func TestInterruptedMessageEditor(t *testing.T) {
 				t.Fatal("edit button must be hidden while the session is working")
 			}
 			session.Status = status
+			a.publishTranscriptUpdates()
 			tt.MoveTo(ui.Point{X: 0, Y: 0})
 			at, hasTime := tt.Find("15:26")
 			copyButton, hasCopy := tt.Find("Copy message")
@@ -113,7 +114,11 @@ func TestInterruptedMessageEditor(t *testing.T) {
 			if err := tt.Click("Edit message"); err != nil {
 				t.Fatal(err)
 			}
-			a.messageEditor.text = "Revised input"
+			if err := tt.Focus("Message"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Key(ui.Cmd, ui.KeyA)
+			tt.Type("Revised input")
 			if err := tt.Click("Replace and resend"); err != nil {
 				t.Fatal(err)
 			}
