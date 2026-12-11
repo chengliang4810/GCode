@@ -4,8 +4,6 @@ import (
 	"math"
 	"strings"
 	"time"
-
-	"github.com/egoist/mygo/ui"
 )
 
 // Frozen composer.rs geometry. The dock's textarea floor is 16px shorter
@@ -40,19 +38,10 @@ func composerCompactCapacity(surface, controls float32) float32 {
 	return max(0, surface-2-8-28-16-controls-8-28-8-8)
 }
 
-// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 type composerLayoutState struct {
-	expanded                bool
-	measured                bool
-	capacity                float32
-	widthChangedAt          time.Time
-	controls                ui.Handle
-	lastWidth               float32
-	lastWidthHint           float32
-	lastDraft, lastControls string
-	displayText             string
-	committedText           string
-	hasDisplayText          bool
+	expanded, measured bool
+	capacity           float32
+	widthChangedAt     time.Time
 }
 
 func (s *composerLayoutState) update(now time.Time, textWidth, capacity float32, newline bool) (bool, time.Duration) {

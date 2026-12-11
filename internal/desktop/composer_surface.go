@@ -82,91 +82,104 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 		radius = 26
 	}
 	composer := ui.Column().Key("native-composer").Style(s.Width(s.Fill), s.NoShrink(true), s.Radius(radius))
-	if p.surface != nil {
-		// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
-		composer.Draw(func(_ *ui.Painter, bounds ui.Rect) { *p.surface = bounds })
-		ui.OnCleanup(func() { *p.surface = ui.Rect{} })
-	}
-	// TODO(mygo 1.0): ui.Local is gone: make the state in the component with ui.NewSignal, and clean up with ui.OnCleanup
-	layout := ui.Local(composer, "layout", func() composerLayoutState { return composerLayoutState{} })
-	width := composer.Bounds().W
-	if p.widthHint > 0 && (width <= 0 || layout.lastWidthHint != p.widthHint) {
-		width = p.widthHint
-	}
-	if width <= 0 {
-		width = 736
-	}
-	controlWidth := layout.controls.Bounds().W
-	if controlWidth <= 0 {
-		controlWidth = min(width*.45, 300)
-	}
-	controlWidth = min(controlWidth, width*.45)
+	preedit := ui.NewSignal(prompt.preedit)
+	controlSize := ui.NewSignal(ui.Size{})
+	size := composer.Size()
+	layout := composerLayoutState{}
+	metrics := ui.NewSignal(composerSurfaceMetrics{})
 	font := ui.Font{Family: design.Font(a.state.Settings.Appearance.Font), Size: design.TextSize(design.TextBase)}
 	lineHeight := font.Size * 1.625
 	controlHeight := composerControlHeight()
 	compactHeight := max(composerCompactHeight-2, lineHeight, controlHeight+8)
-	// Center the line in the compact box while keeping the box at least as
-	// tall as the effective line height. The system text scale can be larger
-	// than the historical 14px single-row geometry.
 	compactPaddingY := max(0, (compactHeight-lineHeight)/2)
-	displayText := prompt.displayText()
-	textWidth := ui.ShapeRichText(promptMeasureSpans(prompt, displayText), s.Of(s.Font(font.Family), s.FontSize(font.Size)), 0).Width
-	expanded, settle := layout.update(c.Now(), textWidth, composerCompactCapacity(width, controlWidth), composerHasNewline(displayText))
-	expanded = expanded || p.hero
-	if settle > 0 {
-		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-		c.After(settle)
-	}
-	// The blank canvas forces the tall input; an established thread uses the
-	// flip's committed mode. These are the two ends the dock handoff eases
-	// between, so the pill keeps one layout while only its box morphs.
+	actionSpace := max(composerActionsHeight, controlHeight+8)
 	inputFloor := float32(60)
 	if p.hero {
 		inputFloor = 76
 	}
 	inputFloor = max(inputFloor, lineHeight+20)
-	contentWidth := max(1, width-32)
-	contentLayout := ui.ShapeRichText(promptMeasureSpans(prompt, displayText), s.Of(s.Font(font.Family), s.FontSize(font.Size), s.FixedLineHeight(lineHeight)), contentWidth)
-	inputHeight := min(260, max(inputFloor, contentLayout.Height+20))
-	actionSpace := max(composerActionsHeight, controlHeight+8)
-	natural := compactHeight + 2
-	if expanded {
-		natural = inputHeight + actionSpace + 2
-	}
 	morph := p.handoff.Amount > 0 && p.handoff.Height > 0
-	var geometry composerMorphGeometry
+	shaping := s.Of(s.Font(font.Family), s.FontSize(font.Size), s.FixedLineHeight(lineHeight))
+	clock := ui.NewSignal(uint64(0))
+	var cancelSettle func()
+	ui.OnCleanup(func() {
+		if cancelSettle != nil {
+			cancelSettle()
+		}
+		if p.surface != nil {
+			*p.surface = ui.Rect{}
+		}
+	})
+	ui.Effect(func() {
+		clock.Get()
+		preedit.Get()
+		width := size.Get().Width
+		if width <= 0 {
+			width = p.widthHint
+		}
+		if width <= 0 {
+			width = 736
+		}
+		controlWidth := controlSize.Get().Width
+		if controlWidth <= 0 && !p.editing {
+			controlWidth = min(width*.45, 300)
+		}
+		controlWidth = min(controlWidth, width*.45)
+		display := prompt.displayText()
+		spans := promptMeasureSpans(prompt, display)
+		textWidth := c.ShapeRichText(spans, shaping, 0).Width
+		expanded, settle := layout.update(c.Now(), textWidth, composerCompactCapacity(width, controlWidth), composerHasNewline(display))
+		expanded = expanded || p.hero
+		if cancelSettle != nil {
+			cancelSettle()
+			cancelSettle = nil
+		}
+		if settle > 0 {
+			cancelSettle = c.After(settle, func() { clock.Update(func(tick uint64) uint64 { return tick + 1 }) })
+		}
+		content := c.ShapeRichText(spans, shaping, max(1, width-32))
+		next := composerSurfaceMetrics{
+			width: width, controls: controlWidth, expanded: expanded, natural: compactHeight + 2,
+			inputHeight: min(260, max(inputFloor, content.Height+20)),
+			inset:       8, actionBottom: 8, padding: [4]float32{compactPaddingY, 8, compactPaddingY, 8},
+		}
+		if expanded {
+			next.natural = next.inputHeight + actionSpace + 2
+			next.inset = 12
+			next.padding = [4]float32{16, 16, 4, 16}
+		}
+		if morph {
+			next.morph = composerMorphGeometryOf(
+				composerRouteStyle{hero: p.hero, expanded: expanded},
+				composerRouteStyle{hero: p.handoff.Hero, expanded: p.handoff.Expanded, height: p.handoff.Height},
+				p.handoff.Amount, next.natural, compactPaddingY, controlWidth,
+			)
+			next.inset, next.actionBottom = next.morph.inset, next.morph.actionBottom
+			next.padding = next.morph.content
+		}
+		metrics.Set(next)
+		if p.keyPrefix == "" {
+			a.composerExpanded = expanded
+			a.composerPillHeight = max(next.natural, a.composerPillBox.H)
+		}
+	})
 	if morph {
-		geometry = composerMorphGeometryOf(
-			composerRouteStyle{hero: p.hero, expanded: expanded},
-			composerRouteStyle{hero: p.handoff.Hero, expanded: p.handoff.Expanded, height: p.handoff.Height},
-			p.handoff.Amount, natural, compactPaddingY, controlWidth,
-		)
-		radius = geometry.radius
-		// TODO(mygo 1.0): .Clip is an attribute now: put s.Overflow(s.Clip) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		composer.Style(s.Radius(radius), s.Height(geometry.height), s.Overflow(s.Clip))
+		radius = composerMorphGeometryOf(
+			composerRouteStyle{hero: p.hero}, composerRouteStyle{hero: p.handoff.Hero},
+			p.handoff.Amount, 0, compactPaddingY, 0,
+		).radius
+		composer.Style(s.Radius(radius), s.Height(func() float32 { return metrics.Get().morph.height }), s.Overflow(s.Clip))
 	}
-	// Committed bounds arrive after layout. One following frame learns the
-	// controls' real width after a resize or label change, without a worker.
-	controlKey := p.controls.modelLabel() + p.controls.reasoning
-	if layout.lastWidth != width || layout.lastWidthHint != p.widthHint || layout.lastDraft != *p.draft || layout.lastControls != controlKey {
-		// TODO(mygo 1.0): c.AnimationFrame is gone: an animated value (ui.NewAnimated, ui.Spring) or ui.OnFrame asks for frames while it moves; in a Draw, p.RepaintNext()
-		c.AnimationFrame()
-		layout.lastWidth, layout.lastDraft, layout.lastControls = width, *p.draft, controlKey
-		layout.lastWidthHint = p.widthHint
-	}
-	// Collapsed bottoms sit on the 4px grid; the expanded route already did.
-	inset, actionBottom := float32(8), float32(8)
-	if expanded {
-		inset, actionBottom = 12, 8
-	}
-	if morph {
-		inset, actionBottom = geometry.inset, geometry.actionBottom
-	}
-	// The frosted surface goes on after the morph settles the pill's shape:
-	// its tint and hairline follow the radius the pill has this frame.
 	composer = a.frostedComposer(composer, radius)
+	composer.DrawOver(func(_ *ui.Painter, bounds ui.Rect) {
+		if p.surface != nil {
+			*p.surface = bounds
+		}
+		if p.keyPrefix == "" {
+			a.composerPillBox = composer.LayoutBounds()
+			a.composerPillHeight = max(metrics.Peek().natural, a.composerPillBox.H)
+		}
+	})
 	var input ui.Element
 	composer.Children(func() {
 		if p.renderStaged != nil {
@@ -175,20 +188,18 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 		// Both modes retain this body and the same keyed input. Only positions
 		// change, preserving the native editor's IME, undo, focus and selection.
 		body := ui.Column().Key("body").Style(s.Width(s.Fill), s.NoShrink(true))
-		switch {
-		case morph:
-			// Mid-handoff the box is explicit; controls pinned to its bottom
-			// stay put while the top edge sweeps past the text.
-			// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-			body.Style(s.Height(max(0, geometry.height-2)))
-		case !expanded:
-			// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-			body.Style(s.Height(compactHeight))
-		}
+		body.Style(s.Dynamic(func() s.Attr {
+			if morph {
+				return s.Height(max(0, metrics.Get().morph.height-2))
+			}
+			if !metrics.Get().expanded {
+				return s.Height(compactHeight)
+			}
+			return s.Height(s.Auto)
+		}))
 		body.Children(func() {
 			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			services := c.Clipboard()
-			contentPadding := [4]float32{compactPaddingY, 8, compactPaddingY, 8}
 			options := richtext.EditorOptions{
 				Label: tr(p.inputLabel), Placeholder: tr("Do anything…"), Font: font.Family,
 				FontSize: font.Size, LineHeight: 1.625, NoMarkdown: true,
@@ -213,28 +224,27 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 			if suggestion := a.inlinePrediction(p); suggestion != "" {
 				options.Placeholder = suggestion + "  ⇥"
 			}
-			switch {
-			case morph:
-				contentPadding = geometry.content
-			case expanded:
-				contentPadding = [4]float32{16, 16, 4, 16}
-			}
+
 			options.OnKey = func(key ui.Key, mods ui.Modifiers) bool {
-				inputTextWidth := input.Bounds().W - contentPadding[1] - contentPadding[3]
+				padding := metrics.Peek().padding
+				inputTextWidth := input.Bounds().W - padding[1] - padding[3]
 				return a.promptKey(p, prompt, key, mods, font, inputTextWidth)
 			}
 			input = richtext.EditorBase(prompt.doc, options).Key(p.keyPrefix + "input").Style(s.MinWidth(0)).FocusRing(false)
-			switch {
-			case morph:
-				input.Style(s.Position(s.Absolute), s.Top(0), s.Left(geometry.left), s.Right(geometry.right), s.Height(geometry.input),
-					s.Padding(geometry.padding[0], geometry.padding[1], geometry.padding[2], geometry.padding[3]), s.Shrink(0))
-			case expanded:
-				input.Style(s.Width(s.Fill), s.Height(inputHeight), s.Padding(16, 16, 4, 16), s.Shrink(0))
-			default:
-				input.Style(s.Position(s.Absolute), s.Top(0), s.Left(36), s.Right(44+controlWidth),
-					s.Height(compactHeight), s.Padding(compactPaddingY, 8))
-			}
-			preedit := ui.NewSignal(prompt.preedit)
+			input.Style(s.Dynamic(func() s.Attr {
+				g := metrics.Get()
+				switch {
+				case morph:
+					box := g.morph
+					return s.Of(s.Position(s.Absolute), s.Top(0), s.Left(box.left), s.Right(box.right), s.Height(box.input),
+						s.Padding(box.padding[0], box.padding[1], box.padding[2], box.padding[3]), s.Shrink(0))
+				case g.expanded:
+					return s.Of(s.Position(s.Relative), s.Width(s.Fill), s.Height(g.inputHeight), s.Padding(16, 16, 4, 16), s.Shrink(0))
+				default:
+					return s.Of(s.Position(s.Absolute), s.Top(0), s.Left(36), s.Right(44+g.controls),
+						s.Height(compactHeight), s.Padding(compactPaddingY, 8))
+				}
+			}))
 			input.ObserveInput(func(event ui.InputEvent) {
 				switch event.Kind {
 				case ui.InputCompose:
@@ -278,16 +288,25 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 				p.input.focused = false
 				p.input.bounds = ui.Rect{}
 			})
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if expanded && !morph {
-				ui.Box().Key("action-space").Style(s.Height(actionSpace), s.NoShrink(true))
+			if !morph {
+				ui.Box().Key("action-space").Style(s.Height(func() float32 {
+					if metrics.Get().expanded {
+						return actionSpace
+					}
+					return 0
+				}), s.NoShrink(true))
 			}
 			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			attach := ui.ButtonBase().Key(p.keyPrefix+"attach").Style(s.Position(s.Absolute), s.Left(inset), s.Bottom(actionBottom+2), s.Width(28), s.Height(28), s.Radius(14), s.Align(s.Center), s.Justify(s.Center), s.TextColor(a.palette.Muted)).Label(tr(p.attachLabel)).Tooltip(tr(p.attachLabel))
+			attach := ui.ButtonBase().Key(p.keyPrefix+"attach").Style(s.Position(s.Absolute), s.Left(func() float32 { return metrics.Get().inset }), s.Bottom(func() float32 { return metrics.Get().actionBottom + 2 }), s.Width(28), s.Height(28), s.Radius(14), s.Align(s.Center), s.Justify(s.Center), s.TextColor(a.palette.Muted)).Label(tr(p.attachLabel)).Tooltip(tr(p.attachLabel))
 			attach.Style(s.Hover(s.Background(a.palette.Hover)))
 			attach.Children(func() { icon("paperclip", 18) }).OnClick(p.onChooseAttach)
 			// TODO(mygo 1.0): .MaxWidth(width * .45) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Row().Key("controls").Bind(&layout.controls).Style(s.Position(s.Absolute), s.Right(inset+28+8), s.Bottom(actionBottom), s.Height(controlHeight), s.MinWidth(0), s.MaxWidth(width*.45), s.Gap(4), s.Align(s.Center)).Children(func() {
+			controls := ui.Row().Key("controls").Style(s.Position(s.Absolute),
+				s.Right(func() float32 { return metrics.Get().inset + 28 + 8 }),
+				s.Bottom(func() float32 { return metrics.Get().actionBottom }),
+				s.Height(controlHeight), s.MinWidth(0), s.MaxWidth(func() float32 { return metrics.Get().width * .45 }), s.Gap(4), s.Align(s.Center))
+			ui.Watch(controls.Size().Get, func(sz, _ ui.Size) { controlSize.Set(sz) })
+			controls.Children(func() {
 				if !p.editing {
 					p.controls.modelTrigger()
 					a.optimizeButton(p)
@@ -295,7 +314,7 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 				}
 			})
 			if p.sendMode == composerStop {
-				a.controlStopButton(tr(p.stopLabel)).Key(p.keyPrefix+"send").Style(s.Position(s.Absolute), s.Right(inset), s.Bottom(actionBottom+2)).OnClick(p.onStop)
+				a.controlStopButton(tr(p.stopLabel)).Key(p.keyPrefix+"send").Style(s.Position(s.Absolute), s.Right(func() float32 { return metrics.Get().inset }), s.Bottom(func() float32 { return metrics.Get().actionBottom + 2 })).OnClick(p.onStop)
 				return
 			}
 			label := p.sendLabel
@@ -308,7 +327,7 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 			colors := composerActionInk(a, p.sendMode)
 			// TODO(mygo 1.0): .Background(colors.tint) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			// TODO(mygo 1.0): .TextColor(colors.ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			button := ui.ButtonBase().Key(p.keyPrefix+"send").Style(s.Position(s.Absolute), s.Right(inset), s.Bottom(actionBottom+2), s.Width(28), s.Height(28), s.Radius(14), s.Align(s.Center), s.Justify(s.Center), s.Background(colors.tint), s.TextColor(colors.ink)).Label(tr(label)).Tooltip(tr(label))
+			button := ui.ButtonBase().Key(p.keyPrefix+"send").Style(s.Position(s.Absolute), s.Right(func() float32 { return metrics.Get().inset }), s.Bottom(func() float32 { return metrics.Get().actionBottom + 2 }), s.Width(28), s.Height(28), s.Radius(14), s.Align(s.Center), s.Justify(s.Center), s.Background(colors.tint), s.TextColor(colors.ink)).Label(tr(label)).Tooltip(tr(label))
 			button.Style(s.Hover(s.Background(a.palette.AccentStrong)), s.Pressed(s.Background(a.palette.AccentStrong)))
 			button.Children(func() {
 				// Show the send in flight inside the button.
@@ -335,15 +354,15 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 	if p.onMention != nil {
 		composer.OnDrop(func(file workbench.FileDrag, _ ui.Point) { p.onMention(file) })
 	}
-	if p.keyPrefix == "" {
-		// The handoff leaves from this route's own geometry. The measured box
-		// is a frame old, so the height this frame committed is kept beside
-		// it: a draft typed and sent within one frame batch still hands off
-		// its tall pill instead of the previous, shorter one.
-		a.composerPillBox = composer.LayoutBounds()
-		a.composerPillHeight = max(natural, a.composerPillBox.H)
-		a.composerExpanded = expanded || p.hero
-	}
+
+}
+
+type composerSurfaceMetrics struct {
+	width, controls, inputHeight, natural float32
+	inset, actionBottom                   float32
+	expanded                              bool
+	padding                               [4]float32
+	morph                                 composerMorphGeometry
 }
 
 func composerHasContent(draft string, staged int) bool {
