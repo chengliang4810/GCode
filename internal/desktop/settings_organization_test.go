@@ -96,7 +96,7 @@ func TestSettingsUsageMenuBarAndConversationGrouping(t *testing.T) {
 		t.Fatal("menu bar preference is missing above usage content")
 	}
 
-	app.menuBar.Tab = "today"
+	app.menuBar.selection().Set("today")
 	tt = ui.NewTester(app.menuPanelView, 360, 520)
 	if err := tt.Click("Menu bar settings"); err != nil {
 		t.Fatal(err)

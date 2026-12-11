@@ -583,7 +583,7 @@ func controlQuestionOption(option contracts.QuestionOption, number int, selected
 	})
 }
 
-func controlNavButton(label string, selected bool) ui.Element {
+func controlNavButton[Selected mygostyle.BoolValue](label string, selected Selected) ui.Element {
 	return controlNavButtonVariant(label, selected, false)
 }
 
@@ -595,7 +595,7 @@ func controlNavButtonNatural(label string, selected bool) ui.Element {
 	return controlNavButtonVariant(label, selected, true)
 }
 
-func controlNavButtonVariant(label string, selected, naturalHeight bool) ui.Element {
+func controlNavButtonVariant[Selected mygostyle.BoolValue](label string, selected Selected, naturalHeight bool) ui.Element {
 	s := design.Controls()
 	height := max(s.NavigationHeight, design.TextSize(s.FontSize)*1.5)
 	b := ui.ButtonBase().Label(label).Style(mygostyle.Padding(0, s.NavigationPaddingX), mygostyle.Gap(s.NavigationGap),
@@ -606,11 +606,9 @@ func controlNavButtonVariant(label string, selected, naturalHeight bool) ui.Elem
 	} else {
 		b.Style(mygostyle.Height(height))
 	}
-	if selected {
-		b.Style(mygostyle.Background(mygostyle.Palette.SurfacePressed))
-	} else {
-		b.Style(mygostyle.Hover(mygostyle.Background(mygostyle.Palette.SurfaceHover)))
-	}
+	b.Style(mygostyle.Hover(mygostyle.Background(mygostyle.Palette.SurfaceHover)),
+		mygostyle.When(selected, mygostyle.Background(mygostyle.Palette.SurfacePressed),
+			mygostyle.Hover(mygostyle.Background(mygostyle.Palette.SurfacePressed))))
 	return b
 }
 

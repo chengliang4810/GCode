@@ -51,6 +51,7 @@ func TestMenuBarViewsAndActions(t *testing.T) {
 				app.appUsage.generated = now
 				app.appUsage.report = appusage.Report{Days: map[string]appusage.Day{now.Format("2006-01-02"): {Tokens: 1800, Turns: 2, Tools: 3, Models: map[string]int64{"local/model": 1800}}}}
 				tt := ui.NewTester(app.menuPanelView, 360, 520)
+				tt.SetLocale(language)
 				if !tt.HasText("Review complete") || !tt.HasText(app.t("Your work, at a glance")) {
 					t.Fatalf("missing overview: %v", tt.Texts())
 				}
@@ -69,7 +70,7 @@ func TestMenuBarViewsAndActions(t *testing.T) {
 						if err := os.MkdirAll(dir, 0755); err != nil {
 							t.Fatal(err)
 						}
-						f, err := os.Create(filepath.Join(dir, fmt.Sprintf("menubar-%s-%t-%s.png", language, dark, app.menuBar.Tab)))
+						f, err := os.Create(filepath.Join(dir, fmt.Sprintf("menubar-%s-%t-%s.png", language, dark, app.menuBar.selection().Peek())))
 						if err != nil {
 							t.Fatal(err)
 						}
@@ -158,9 +159,10 @@ func TestMenuBarUsageOmitsZeroModelGroups(t *testing.T) {
 			app.state.Settings.General.Language = language
 			now := time.Now()
 			app.appUsage.generated = now
-			app.menuBar.Tab = "today"
+			app.menuBar.selection().Set("today")
 			app.appUsage.report = appusage.Report{Days: map[string]appusage.Day{now.Format("2006-01-02"): {Tokens: 120, Turns: 1, Tools: 2, Models: map[string]int64{"": 0, "unused/model": 0, "provider/model": 120}}}}
 			tt := ui.NewTester(app.menuPanelView, 360, 520)
+			tt.SetLocale(language)
 			if tt.HasText(app.t("Unknown model")) || tt.HasText("unused/model") {
 				t.Fatalf("zero group displayed: %v", tt.Texts())
 			}
