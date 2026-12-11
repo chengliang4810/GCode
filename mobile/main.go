@@ -137,7 +137,7 @@ func (a *app) windowView() {
 	// behind Android's transparent status and navigation bars.
 	c := ui.Current()
 	// TODO(mygo 1.0): .Background(phonePalette(c.Theme()).page) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	c.Root().Style(s.Background(phonePalette(c.Theme()).page))
+	c.Root().Style(s.Background(func() s.Color { return phonePalette(c.Theme()).page }))
 	a.view()
 }
 

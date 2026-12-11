@@ -8,16 +8,10 @@ import (
 
 func TestPhoneWindowBackgroundFollowsAppearanceUnderSystemBars(t *testing.T) {
 	a := newApp()
-	theme := ui.LightTheme()
-	tt := ui.NewTester(func() {
-		c := ui.Current()
-		c.SetTheme(theme)
-		a.windowView()
-	}, 360, 800)
+	tt := ui.NewTester(a.windowView, 360, 800)
 	tt.SetInsets(38, 0, 44, 0)
 	for _, current := range []*ui.Theme{ui.LightTheme(), ui.DarkTheme()} {
-		theme = current
-		tt.Frame()
+		tt.SetDark(current.Dark)
 		want := phonePalette(current).page
 		for _, y := range []float32{12, 400, 784} {
 			if got := pixel(tt, 8, y); got != want {
