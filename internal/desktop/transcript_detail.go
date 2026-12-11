@@ -204,7 +204,7 @@ func (a *App) activityTextDetail(block contracts.Block, live bool) {
 	height := float32(min(len(entry.lines), activityDetailLines)) * size * 1.5
 	container.Children(func() {
 		ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Width(s.Fill), s.Height(height)).
-			Key("activity-detail-horizontal:" + block.ID).Children(func() {
+			Key("activity-detail-horizontal:" + block.ID).Label(tr("Activity detail")).Children(func() {
 			list := ui.List(indices, func(i int) int { return i }, func(i int, _ ui.ListRow) {
 				measure(i)
 				if entry.width > width.Peek() {
@@ -212,10 +212,10 @@ func (a *App) activityTextDetail(block contracts.Block, live bool) {
 					ui.OnCleanup(cancel)
 				}
 				ui.Spans(detailSpans(entry.lines[i], codeFont, size, color)).
-					Style(baseStyle, s.SingleLine(true), s.Width(s.Fill), s.Height(size*1.5)).Selectable()
+					Style(baseStyle, s.SingleLine(true), s.Width(s.Fill), s.Height(size*1.5))
 			}).EstimatedRowHeight(size * 1.5)
 			list.Key("activity-detail-viewport:"+block.ID).
-				Style(s.Width(width.Get), s.Height(height)).Focusable().Selectable().Label(tr("Activity detail"))
+				Style(s.Width(width.Get), s.Height(height)).Focusable().Selectable()
 		})
 	})
 }

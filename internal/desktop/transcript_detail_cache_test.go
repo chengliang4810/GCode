@@ -95,7 +95,8 @@ func TestActivityDetailsCacheInvalidatesSourceAndFontWithoutCrossingSessions(t *
 func TestActivityDetailWidthsPreserveUnicodeMixedStylesAndHorizontalTail(t *testing.T) {
 	a := testApp(t, "default")
 	a.palette = design.Palette("gcode", false)
-	source := "**WWW mixed bold** 普通 中文 e\u0301 👩‍💻\n\n" + strings.Repeat("宽", 96)
+	longLine := strings.Repeat("宽", 96)
+	source := "**WWW mixed bold** 普通 中文 e\u0301 👩‍💻\n\n" + longLine
 	block := contracts.Block{ID: "mixed-width", Kind: "reasoning", Text: source}
 	var exact float32
 	tt := ui.NewTester(func() {
@@ -118,9 +119,18 @@ func TestActivityDetailWidthsPreserveUnicodeMixedStylesAndHorizontalTail(t *test
 	if !tt.HasText("宽") {
 		t.Fatal("Unicode detail disappeared")
 	}
-	rect, _ := tt.Find("Activity detail")
-	if exact <= rect.W {
+	rect, ok := tt.Find("Activity detail")
+	if !ok || exact <= rect.W {
 		t.Fatal("test did not exercise horizontal overflow")
+	}
+	before, ok := tt.Find(longLine)
+	if !ok {
+		t.Fatalf("long detail line missing: %q", tt.Texts())
+	}
+	tt.Scroll(ui.Point{X: rect.X + rect.W/2, Y: before.Y + before.H/2}, exact, 0)
+	after, ok := tt.Find(longLine)
+	if !ok || after.X >= before.X || after.X+exact > rect.X+rect.W {
+		t.Fatalf("horizontal scroll did not expose the full line end: before=%+v after=%+v viewport=%+v", before, after, rect)
 	}
 	if len(a.activityDetails.entries) != 1 {
 		t.Fatal("detail cache did not keep a stable identity")
