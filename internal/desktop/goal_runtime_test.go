@@ -158,10 +158,9 @@ func TestGoalRealCoreComposerCreationPauseResumeAndStop(t *testing.T) {
 	if paused.Sessions[0].Goal.ID != goalID || app.sessionID != sessionID || !tt.HasText("Paused") {
 		t.Fatal("pause replaced the goal or navigated away from its session")
 	}
-	if err := tt.Focus("Resume goal"); err != nil {
+	if err := tt.Click("Resume goal"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Key(0, ui.KeyEnter)
 	second := waitVerifier()
 	if len(second.Runs) != 2 || second.Runs[1].SessionID != sessionID || second.Sessions[0].Goal.ID != goalID ||
 		second.Runs[0].ID == second.Runs[1].ID ||

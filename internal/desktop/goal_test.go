@@ -132,9 +132,16 @@ func TestGoalBannerUsesAuthoritativeStateAndRoutesCommands(t *testing.T) {
 	goal.Status = contracts.GoalPaused
 	setGoalFixture(a, a.sessionID, goal)
 	tt.Frame()
-	if err := tt.Click("Resume goal"); err != nil {
-		t.Fatal(err)
+	resume, ok := tt.Find("Resume goal")
+	if !ok {
+		t.Fatal("resume action missing")
 	}
+	pointer := ui.Point{X: resume.X + resume.W/2, Y: resume.Y + resume.H/2}
+	tt.Press(pointer, 0)
+	goal.TokensUsed++
+	setGoalFixture(a, a.sessionID, goal)
+	tt.Frame()
+	tt.Release(pointer)
 	if err := tt.Click("Clear goal"); err != nil {
 		t.Fatal(err)
 	}
