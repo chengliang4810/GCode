@@ -75,10 +75,15 @@ func (a *App) projectPopover(anchor ui.Element) {
 	open := a.projectMenuSignal()
 	ui.PopoverBase(anchor, open, func(panel ui.Element) {
 		s := design.Controls()
-		bounds := anchor.Bounds()
-		window := viewport.Get()
-		budget := min(640, max(0, max(bounds.Y-14, window.Height-bounds.Y-bounds.H-14)))
-		width := min(320, max(0, window.Width-bounds.X-8))
+		budget := func() float32 {
+			window := viewport.Get()
+			bounds := anchor.Bounds()
+			return min(640, max(0, max(bounds.Y-14, window.Height-bounds.Y-bounds.H-14)))
+		}
+		width := func() float32 {
+			window := viewport.Get()
+			return min(320, max(0, window.Width-anchor.Bounds().X-8))
+		}
 		rowHeight := max(s.NavigationHeight, design.TextSize(s.FontSize)*1.5+s.ButtonPaddingY*2)
 		searchHeight := max(s.InputHeight, design.TextSize(s.FontSize)*1.5+s.InputPaddingY*2)
 		actions := 1
@@ -91,7 +96,7 @@ func (a *App) projectPopover(anchor ui.Element) {
 			return a.projectSelectRows(query.Get())
 		}
 		height := func() float32 {
-			return float32(min(5, max(1, len(rows())), max(0, int((budget-fixedHeight)/rowHeight)))) * rowHeight
+			return float32(min(5, max(1, len(rows())), max(0, int((budget()-fixedHeight)/rowHeight)))) * rowHeight
 		}
 		cursor := ui.NewSignal(-1)
 		var list *ui.ListElement[contracts.Project, string]
