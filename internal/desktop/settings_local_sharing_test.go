@@ -61,10 +61,12 @@ func TestDesktopRemoteAccessUsesTheSelectedNetworkAddress(t *testing.T) {
 	const lan = "https://192.0.2.10:27655"
 	const vpn = "https://198.51.100.10:27655"
 	app.sharingForm = sharingEditor{
-		open:      true,
+
 		input:     contracts.LocalSharingInput{LocalSharing: contracts.LocalSharing{Enabled: true, DirectAddress: lan}},
 		addresses: []string{lan, vpn},
 	}
+	app.sharingForm.bind()
+	app.sharingForm.visible.Set(true)
 	tt := ui.NewTester(app.View, 680, 600)
 	if !tt.HasText(lan) || !tt.HasText(vpn) {
 		t.Fatal("the form did not show both network addresses")

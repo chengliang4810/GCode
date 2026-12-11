@@ -12,86 +12,123 @@ import (
 )
 
 type sharingEditor struct {
-	input      contracts.LocalSharingInput
-	addresses  []string
-	open, busy bool
-	err        string
+	input     contracts.LocalSharingInput
+	addresses []string
+	visible   *ui.Signal[bool]
+	loading   *ui.Signal[bool]
+	saving    *ui.Signal[bool]
+	failure   *ui.Signal[string]
+}
+
+func (form *sharingEditor) bind() {
+	if form.visible == nil {
+		form.visible = ui.NewSignal(false)
+		form.loading = ui.NewSignal(false)
+		form.saving = ui.NewSignal(false)
+		form.failure = ui.NewSignal("")
+	}
 }
 
 func (a *App) editLocalSharing() {
 	form := &a.sharingForm
+	form.bind()
 	service := a.localSharing
-	if service == nil || form.busy {
+	if service == nil || form.loading.Peek() || form.saving.Peek() {
 		return
 	}
-	*form = sharingEditor{open: true, busy: true}
+	form.failure.Set("")
+	form.loading.Set(true)
+	form.visible.Set(true)
 	a.backgroundTask(func() func() {
 		settings := service.Settings()
 		addresses := pairinvite.LANAddresses("27655")
 		return func() {
-			form.busy = false
-			form.input.LocalSharing = settings
+			form.input = contracts.LocalSharingInput{LocalSharing: settings}
 			form.addresses = addresses
 			if form.input.DirectAddress == "" && len(addresses) == 1 {
 				form.input.DirectAddress = addresses[0]
 			}
+			form.loading.Set(false)
 		}
 	})
 }
 
 func (a *App) localSharingDialog() {
-	c := ui.Current()
 	form := &a.sharingForm
-	if a.localSharing == nil || !form.open {
+	if a.localSharing == nil {
 		return
 	}
-	input := &form.input
-	a.settingsEditorDialog("local-sharing-dialog", "Remote access on this device", &form.open, form.busy, 540, form.err, func() {
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		designsystem.Checkbox(c.Key("local-sharing-enabled"), &input.Enabled, tr("Allow other devices to connect"))
-		designsystem.TextInput(c.Key("local-sharing-relay"), &input.Relay).
-			Label(tr("Relay address")).Placeholder("wss://relay.example:27656")
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if strings.TrimSpace(input.Relay) != "" {
-			designsystem.TextInput(c.Key("local-sharing-password"), &input.Password).Password().
-				Label(tr("Relay password (optional)"))
-			designsystem.Checkbox(c.Key("local-sharing-clear-password"), &input.ClearPassword, tr("Clear saved relay password"))
-			ui.Text(tr("Leave the password empty to keep it for this relay."))
+	form.bind()
+	busy := func() bool { return form.loading.Get() || form.saving.Get() }
+	ui.Watch(form.visible.Get, func(open, _ bool) {
+		if open {
 			return
 		}
-		ui.Text(tr("With no relay address, devices connect directly over HTTPS."))
-		designsystem.TextInput(c.Key("local-sharing-direct-address"), &input.DirectAddress).
-			Label(tr("Reachable HTTPS address")).Placeholder("https://192.168.1.20:27655")
-		for _, address := range form.addresses {
-			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-			textButton(address).OnClick(func() { input.DirectAddress = address })
+		if busy() {
+			form.visible.Set(true)
+			return
 		}
+		form.input.Password = ""
+	})
+	a.drawSettingsDialogContent("local-sharing-dialog", func() string { return tr("Remote access on this device") }, form.visible, 540, busy, form.failure.Get, func() {
+		ui.Show(func() bool { return !form.loading.Get() }, func() {
+			input := &form.input
+			relay := ui.NewSignal(input.Relay)
+			direct := ui.NewSignal(input.DirectAddress)
+			ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Disabled(form.saving.Get).Children(func() {
+				designsystem.Checkbox(&input.Enabled, tr("Allow other devices to connect")).Key("local-sharing-enabled")
+				relayInput := designsystem.TextInputSignal(relay).Placeholder("wss://relay.example:27656").
+					OnChange(func() { input.Relay = relay.Peek() })
+				relayInput.Element.Key("local-sharing-relay").Label(tr("Relay address"))
+				ui.DynamicOn(func() bool { return strings.TrimSpace(relay.Get()) != "" }, func(withRelay bool) {
+					if withRelay {
+						password := designsystem.TextInput(&input.Password).Password(true)
+						password.Element.Key("local-sharing-password").Label(tr("Relay password (optional)"))
+						designsystem.Checkbox(&input.ClearPassword, tr("Clear saved relay password")).Key("local-sharing-clear-password")
+						ui.Text(tr("Leave the password empty to keep it for this relay."))
+						return
+					}
+					ui.Text(tr("With no relay address, devices connect directly over HTTPS."))
+					addressInput := designsystem.TextInputSignal(direct).Placeholder("https://192.168.1.20:27655").
+						OnChange(func() { input.DirectAddress = direct.Peek() })
+					addressInput.Element.Key("local-sharing-direct-address").Label(tr("Reachable HTTPS address"))
+					for _, address := range form.addresses {
+						textButton(address).OnClick(func() {
+							input.DirectAddress = address
+							direct.Set(address)
+						})
+					}
+				})
+			})
+		})
 	}, func() {
 		ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(8)).Children(func() {
-			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-			textButton(tr("Cancel")).OnClick(func() { *form = sharingEditor{} })
-			// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
-			primaryButton(tr("Save")).OnClick(a.saveLocalSharing)
+			textButton(tr("Cancel")).Disabled(busy).OnClick(func() { form.visible.Set(false) })
+			primaryButton(tr("Save")).Disabled(busy).OnClick(a.saveLocalSharing)
 		})
 	})
 }
 
 func (a *App) saveLocalSharing() {
 	form := &a.sharingForm
-	if form.busy {
+	form.bind()
+	if a.localSharing == nil || form.loading.Peek() || form.saving.Peek() {
 		return
 	}
-	form.busy, form.err = true, ""
+	form.saving.Set(true)
+	form.failure.Set("")
 	input, service := form.input, a.localSharing
 	a.backgroundTask(func() func() {
 		err := service.Configure(input)
 		return func() {
-			form.busy = false
+			form.saving.Set(false)
 			if err != nil {
-				form.err = err.Error()
+				form.failure.Set(err.Error())
 				return
 			}
-			*form = sharingEditor{}
+			form.input = contracts.LocalSharingInput{}
+			form.addresses = nil
+			form.visible.Set(false)
 			a.sidebarUI.pairingVersion++
 			a.sidebarUI.pairing = invitationView{}
 			a.sidebarUI.mobileOpen = input.Enabled
