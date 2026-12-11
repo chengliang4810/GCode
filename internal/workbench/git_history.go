@@ -15,6 +15,10 @@ type gitHistoryState struct {
 	generation uint64
 }
 
+func (s *State) historyChanged() {
+	s.historyRevision.Update(func(revision uint64) uint64 { return revision + 1 })
+}
+
 func (s *State) refreshGitHistory(force bool) {
 	opened := false
 	for _, tab := range s.tabs {
@@ -50,7 +54,8 @@ func (s *State) refreshGitHistory(force bool) {
 	}
 	generation := s.gitHistory.generation + 1
 	s.gitHistory = gitHistoryState{key: key, generation: generation}
-	s.commitOpen = false
+	s.commitID.Set("")
+	defer s.historyChanged()
 	service, ok := s.backend.(contracts.GitHistoryService)
 	if !ok {
 		s.gitHistory.error = s.t("Git history is unavailable")
@@ -63,6 +68,7 @@ func (s *State) refreshGitHistory(force bool) {
 			return
 		}
 		defer cancel()
+		defer s.historyChanged()
 		s.gitHistory.loading, s.gitHistory.cancel = false, nil
 		s.gitHistory.result = result
 		if err != nil {

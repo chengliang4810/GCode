@@ -52,7 +52,7 @@ func TestGitHistorySurfaceLoadsRefreshesAndScopes(t *testing.T) {
 	if len(service.requests) != 2 {
 		t.Fatal("unrelated snapshot reloaded git")
 	}
-	s.historySearch = "not present"
+	s.historySearch.Set("not present")
 	tt.Frame()
 	if !tt.HasText("No matching commits.") {
 		t.Fatal("missing search empty state")
@@ -100,7 +100,7 @@ func TestGitHistoryThemesWidthsAndDetails(t *testing.T) {
 						}
 						c.SetTheme(theme)
 						ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { s.historyView() })
-					}, width, 600)
+					}, float32(width), 600)
 					tt.SetLocale(language)
 					if !tt.HasText("真实提交标题") || !tt.HasText("提交作者") {
 						t.Fatalf("history not rendered: %v", tt.Texts())
@@ -109,7 +109,7 @@ func TestGitHistoryThemesWidthsAndDetails(t *testing.T) {
 						t.Fatal(err)
 					}
 					tt.Frame()
-					if !s.commitOpen || !tt.HasText("1234567890abcdef") {
+					if s.commitID.Peek() == "" || !tt.HasText("1234567890abcdef") {
 						t.Fatal("commit details did not open")
 					}
 					if dir := os.Getenv("GCODE_HISTORY_EVIDENCE"); dir != "" {
@@ -157,7 +157,7 @@ func TestGitHistoryCompactToolsKeepsSubjectAndMovesMetadataToDetails(t *testing.
 	if err := tt.Click(subject); err != nil {
 		t.Fatal(err)
 	}
-	if !s.commitOpen || !tt.HasText(author) || !tt.HasText(sha) || !tt.HasText("topic/long-running") {
+	if s.commitID.Peek() == "" || !tt.HasText(author) || !tt.HasText(sha) || !tt.HasText("topic/long-running") {
 		t.Fatalf("commit details did not restore metadata: %v", tt.Texts())
 	}
 }
@@ -175,11 +175,11 @@ func TestGitHistoryCompactToolsScrollsToOlderCommits(t *testing.T) {
 			ui.Column().Style(style.Width(360), style.Height(style.Fill)).Children(func() { s.historyView() })
 		})
 	}, 900, 600)
-	tt.Scroll(800, 320, 0, 2500)
+	tt.Scroll(ui.Point{X: 800, Y: 320}, 0, 2500)
 	if err := tt.Click(commits[len(commits)-1].Subject); err != nil {
 		t.Fatal(err)
 	}
-	if s.commitID != commits[len(commits)-1].SHA || !s.commitOpen {
+	if s.commitID.Peek() != commits[len(commits)-1].SHA || s.commitID.Peek() == "" {
 		t.Fatal("scrolling to an older commit did not open its details")
 	}
 }

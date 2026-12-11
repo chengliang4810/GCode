@@ -134,9 +134,9 @@ type State struct {
 	pendingTerminal        bool
 	pendingFile            string
 	gitHistory             gitHistoryState
-	historySearch          string
-	commitID               string
-	commitOpen             bool
+	historySearch          *ui.Signal[string]
+	commitID               *ui.Signal[string]
+	historyRevision        *ui.Signal[uint64]
 	fileActionOpen         *ui.Signal[bool]
 	fileAction             string
 	fileActionID           string
@@ -155,6 +155,7 @@ type State struct {
 func New(win *mygo.Window, backend contracts.Service) *State {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &State{
+		historySearch: ui.NewSignal(""), commitID: ui.NewSignal(""), historyRevision: ui.NewSignal(uint64(0)),
 		imageOpen: ui.NewSignal(false), fileActionOpen: ui.NewSignal(false),
 		fileActionName: ui.NewSignal(""), fileActionHost: ui.NewSignal(""), fileActionError: ui.NewSignal(""),
 		fileActionPending: ui.NewSignal[*contracts.Command](nil), win: win, backend: backend, ctx: ctx, cancel: cancel,

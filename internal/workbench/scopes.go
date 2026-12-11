@@ -9,16 +9,16 @@ import (
 )
 
 type workspaceScope struct {
-	tabs                                []surface
-	recentFiles                         []string
-	search                              fileSearchState
-	active                              int
-	tabScroll                           ui.ScrollState
-	documents                           map[string]*document
-	diffs                               map[string]*editor.DiffState
-	folders                             *ui.Set[string]
-	fileSearch, historySearch, commitID string
-	pendingTerminal                     bool
+	tabs                      []surface
+	recentFiles               []string
+	search                    fileSearchState
+	active                    int
+	tabScroll                 ui.ScrollState
+	documents                 map[string]*document
+	diffs                     map[string]*editor.DiffState
+	folders                   *ui.Set[string]
+	fileSearch, historySearch string
+	pendingTerminal           bool
 }
 
 // SwitchSession keeps tabs, editor buffers/selections, tree state and scroll
@@ -50,7 +50,7 @@ func (s *State) SwitchSession(id string) {
 		recentFiles: slices.Clone(s.recentFiles),
 		search:      s.search,
 		documents:   s.documents, diffs: s.diffs, folders: s.folders,
-		fileSearch: s.fileSearch, historySearch: s.historySearch, commitID: s.commitID,
+		fileSearch: s.fileSearch, historySearch: s.historySearch.Peek(),
 		pendingTerminal: s.pendingTerminal,
 	}
 	next := s.scopes[id]
@@ -68,12 +68,14 @@ func (s *State) SwitchSession(id string) {
 	if s.folders == nil {
 		s.folders = ui.NewSet[string]()
 	}
-	s.fileSearch, s.historySearch, s.commitID = next.fileSearch, next.historySearch, next.commitID
+	s.fileSearch = next.fileSearch
+	s.historySearch.Set(next.historySearch)
 	s.pendingTerminal = next.pendingTerminal
 	s.pendingClose, s.Error = "", ""
 	s.fileActionOpen.Set(false)
 	s.fileActionPending.Set(nil)
-	s.commitOpen = false
+	s.commitID.Set("")
+	s.historyChanged()
 	s.imageOpen.Set(false)
 	for i, tab := range s.tabs {
 		if browser := s.browsers[tab.id]; tab.kind == "browser" && browser != nil {
