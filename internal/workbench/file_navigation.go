@@ -11,8 +11,8 @@ import (
 func (s *State) OpenFileAt(id string, line, column int) {
 	s.OpenFile(id)
 	if document := s.documents[id]; document != nil && line > 0 {
-		document.preview = false
 		document.editor.GoTo(editor.Pos{Line: line - 1, Col: max(0, column)})
+		document.setPreview(false)
 	} else if s.pendingFile == id && line > 0 {
 		s.pendingNavigation = &fileNavigation{id: id, target: linktarget.Target{Line: line, Column: column}, byteColumn: true}
 	}

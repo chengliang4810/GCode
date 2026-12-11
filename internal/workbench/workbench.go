@@ -49,6 +49,7 @@ type document struct {
 	imageError      string
 	imageGeneration uint64
 	preview         bool
+	previewSignal   *ui.Signal[bool]
 	autosave        *time.Timer
 	deleted         bool
 	focus           bool
@@ -58,6 +59,20 @@ type document struct {
 	linked          bool
 	markdown        markdown.Options
 	markdownAnchor  *ui.Signal[markdownAnchorRequest]
+}
+
+func (d *document) previewMode() *ui.Signal[bool] {
+	if d.previewSignal == nil {
+		d.previewSignal = ui.NewSignal(d.preview)
+	}
+	return d.previewSignal
+}
+
+func (d *document) setPreview(preview bool) {
+	d.preview = preview
+	if d.previewSignal != nil {
+		d.previewSignal.Set(preview)
+	}
 }
 
 type documentStatus struct {
@@ -1042,7 +1057,6 @@ func (s *State) activeFile() string {
 }
 
 func (s *State) fileView(id string) {
-	c := ui.Current()
 	d := s.documents[id]
 	if d == nil {
 		return
@@ -1064,24 +1078,26 @@ func (s *State) fileView(id string) {
 		if d.file.Kind == "image" {
 			return
 		}
-		findLabel := "Find in file"
-		if d.preview {
-			findLabel = "Find in source"
-		}
-		s.iconButton("magnifer", findLabel, func() {
-			d.preview = false
-			d.focus = false
-			d.editor.Run(editor.Find)
-		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if isMarkdown(d.file.Path) {
-			label := "Preview"
-			if d.preview {
-				label = "Edit"
+		ui.DynamicOn(d.previewMode().Get, func(preview bool) {
+			findLabel := "Find in file"
+			if preview {
+				findLabel = "Find in source"
 			}
-			text := tr(label)
-			ui.ButtonBase().Label(text).Style(style.Padding(4, 8)).OnClick(func() { d.preview = !d.preview }).Children(func() { ui.Text(text) })
-		}
+			s.iconButton("magnifer", findLabel, func() {
+				d.focus = false
+				d.setPreview(false)
+				d.editor.Run(editor.Find)
+			})
+			if isMarkdown(d.file.Path) {
+				label := "Preview"
+				if preview {
+					label = "Edit"
+				}
+				text := tr(label)
+				ui.ButtonBase().Label(text).Style(style.Padding(4, 8)).
+					OnClick(func() { d.setPreview(!preview) }).Children(func() { ui.Text(text) })
+			}
+		})
 		ui.ButtonBase().Label(tr("Save file")).Disabled(func() bool {
 			status := d.status().Get()
 			return status.readOnly || status.checking || !d.modified()
@@ -1129,7 +1145,14 @@ func (s *State) fileView(id string) {
 		return
 	}
 	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if d.preview {
+	ui.DynamicOn(d.previewMode().Get, func(preview bool) { s.fileContent(d, preview) })
+}
+
+func (s *State) fileContent(d *document, previewMode bool) {
+	c := ui.Current()
+	p := s.palette()
+	id := d.file.ID
+	if previewMode {
 		// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 		preview := ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0)).Selectable()
 		selection := linkui.BeginSelection(preview)

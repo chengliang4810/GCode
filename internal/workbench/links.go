@@ -261,8 +261,9 @@ func (s *State) applyPendingNavigation(id string) {
 		d.sourceSession, d.absolutePath = navigation.sourceSession, navigation.absolutePath
 	}
 	if navigation.byteColumn {
-		d.preview, d.focus = false, true
+		d.focus = true
 		d.editor.GoTo(editor.Pos{Line: navigation.target.Line - 1, Col: max(0, navigation.target.Column)})
+		d.setPreview(false)
 	} else {
 		s.navigateDocument(d, navigation.target)
 	}
@@ -274,10 +275,10 @@ func (s *State) navigateDocument(d *document, target linktarget.Target) {
 	}
 	d.focus = true
 	if target.Line > 0 {
-		d.preview = false
 		d.editor.GoTo(editor.Pos{Line: target.Line - 1, Col: linktarget.CharacterColumn(d.editor.Buffer.String(), target.Line, target.Column)})
+		d.setPreview(false)
 	} else if isMarkdown(d.file.Path) {
-		d.preview = true
+		d.setPreview(true)
 		d.scrollMarkdownTo(target.Anchor)
 	}
 }
