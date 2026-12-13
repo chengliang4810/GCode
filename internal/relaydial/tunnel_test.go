@@ -27,7 +27,7 @@ import (
 const testHostID = "relaydialtest"
 
 func TestTunnelBoundsHandshakeWithoutCallerDeadline(t *testing.T) {
-	dial := tunnel(contracts.Target{}, nil, func(ctx context.Context) (*relay.Conn, error) {
+	dial := StreamDialer(contracts.Target{}, nil, func(ctx context.Context) (*relay.Conn, error) {
 		if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > dialTimeout {
 			t.Fatalf("relay and host handshakes have no shared timeout: %v", deadline)
 		}

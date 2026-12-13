@@ -68,22 +68,24 @@ func PairTunnel(target contracts.Target) remote.DialFunc {
 // nil, which means the system roots; a test passes the pool that trusts the
 // certificate it made itself.
 func tunnelWithRoots(target contracts.Target, token string, roots *x509.CertPool) remote.DialFunc {
-	return tunnel(target, roots, func(ctx context.Context) (*relay.Conn, error) {
-		return relay.DialClient(ctx, target.RelayURL, target.HostID, token, relay.DialOptions{Timeout: dialTimeout, Password: target.RelayPassword})
+	return StreamDialer(target, roots, func(ctx context.Context) (*relay.Conn, error) {
+		conn, err := relay.DialClient(ctx, target.RelayURL, target.HostID, token, relay.DialOptions{Timeout: dialTimeout, Password: target.RelayPassword})
+		return conn, DescribeRefusal(err)
 	})
 }
 
 // pairTunnelWithRoots is PairTunnel with an explicit trust store, for tests.
 func pairTunnelWithRoots(target contracts.Target, roots *x509.CertPool) remote.DialFunc {
-	return tunnel(target, roots, func(ctx context.Context) (*relay.Conn, error) {
-		return relay.DialPair(ctx, target.RelayURL, target.HostID, relay.DialOptions{Timeout: dialTimeout, Password: target.RelayPassword})
+	return StreamDialer(target, roots, func(ctx context.Context) (*relay.Conn, error) {
+		conn, err := relay.DialPair(ctx, target.RelayURL, target.HostID, relay.DialOptions{Timeout: dialTimeout, Password: target.RelayPassword})
+		return conn, DescribeRefusal(err)
 	})
 }
 
-// tunnel is the half both dialers share: open one relay stream, then run the
-// host's TLS inside it. Which relay route the stream came from is the only
-// difference between a paired client and a device that is pairing.
-func tunnel(target contracts.Target, roots *x509.CertPool, connect func(context.Context) (*relay.Conn, error)) remote.DialFunc {
+// StreamDialer opens one relay stream per connection and runs host TLS inside
+// it. The caller owns relay admission, including any retry policy and errors.
+func StreamDialer(target contracts.Target, roots *x509.CertPool, connect func(context.Context) (*relay.Conn, error)) remote.DialFunc {
+	config := HostTLSConfig(target, roots)
 	return func(ctx context.Context, _, _ string) (net.Conn, error) {
 		// The tunnel has one destination, so the address net/http passes is
 		// ignored on purpose: it names the host's origin, which only the TLS
@@ -92,14 +94,13 @@ func tunnel(target contracts.Target, roots *x509.CertPool, connect func(context.
 		defer cancel()
 		connection, err := connect(ctx)
 		if err != nil {
-			return nil, DescribeRefusal(err)
+			return nil, err
 		}
 		stream, err := connection.OpenStream()
 		if err != nil {
 			_ = connection.Close()
 			return nil, fmt.Errorf("the relay connected but would not open a stream: %w", err)
 		}
-		config := HostTLSConfig(target, roots)
 		secure := tls.Client(stream, config)
 		if err := secure.HandshakeContext(ctx); err != nil {
 			_ = stream.Close()
@@ -156,6 +157,9 @@ func hostTLSConfig(serverName string, roots *x509.CertPool) *tls.Config {
 // person can act on. The codes are stable (relay.Code*), so the common cases get
 // their own sentence instead of the generic one.
 func DescribeRefusal(err error) error {
+	if err == nil {
+		return nil
+	}
 	var refusal *relay.HandshakeError
 	if !errors.As(err, &refusal) {
 		return fmt.Errorf("could not reach the relay: %v", err)
@@ -172,7 +176,7 @@ func DescribeRefusal(err error) error {
 	case relay.CodeTooManyStreams:
 		return errors.New("the host already has as many connected clients as it accepts: close one and try again")
 	case relay.CodeTooManyPairs:
-		return errors.New("another pairing attempt is in flight for this host, or this machine tried too often: wait a minute and try again")
+		return errors.New("another pairing attempt is in flight for this host, or this device tried too often: wait a minute and try again")
 	case relay.CodeScopeDenied:
 		return errors.New("this device's token may not read the host: pair with a code from the host")
 	}
@@ -199,7 +203,7 @@ func DescribeTLSError(err error, serverName string) error {
 	}
 	var unknown x509.UnknownAuthorityError
 	if errors.As(err, &unknown) {
-		return fmt.Errorf("the host's certificate is not trusted by this machine: %v", err)
+		return fmt.Errorf("the host's certificate is not trusted by this device: %v", err)
 	}
 	var invalid x509.CertificateInvalidError
 	if errors.As(err, &invalid) {

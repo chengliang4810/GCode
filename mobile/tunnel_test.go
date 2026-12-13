@@ -12,6 +12,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"gcode/internal/contracts"
+	"gcode/internal/relaydial"
 )
 
 // selfSigned makes a certificate for the given names and returns it with a pool
@@ -78,9 +81,7 @@ func handshakeAgainst(t *testing.T, certificate tls.Certificate, serverName stri
 		t.Fatalf("dial: %v", err)
 	}
 	defer raw.Close()
-	config := hostTLSConfig(serverName, "")
-	config.RootCAs = roots
-	config.InsecureSkipVerify = false
+	config := relaydial.HostTLSConfig(contracts.Target{ServerName: serverName}, roots)
 	secure := tls.Client(raw, config)
 	_ = raw.SetDeadline(time.Now().Add(5 * time.Second))
 	handshakeErr := secure.Handshake()
@@ -102,7 +103,7 @@ func TestTunnelTLSVerifiesTheHostName(t *testing.T) {
 	if err == nil {
 		t.Fatal("a certificate for another name was accepted")
 	}
-	described := describeTLSFailure(err, "other.example").Error()
+	described := relaydial.DescribeTLSError(err, "other.example").Error()
 	for _, want := range []string{"does not match", "other.example", "gcode.yixi.top"} {
 		if !strings.Contains(described, want) {
 			t.Fatalf("the mismatch was not named: %q is missing from %q", want, described)
@@ -118,7 +119,7 @@ func TestTunnelTLSRejectsAnUnknownAuthority(t *testing.T) {
 	if err == nil {
 		t.Fatal("a certificate from an unknown authority was accepted")
 	}
-	described := describeTLSFailure(err, "gcode.yixi.top").Error()
+	described := relaydial.DescribeTLSError(err, "gcode.yixi.top").Error()
 	if !strings.Contains(described, "not trusted") {
 		t.Fatalf("an untrusted certificate was not named: %q", described)
 	}
