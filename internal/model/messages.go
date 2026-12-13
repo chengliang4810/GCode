@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"strings"
 )
@@ -229,15 +230,21 @@ type messageInput struct {
 }
 
 func (in *messageInput) merge(usage messageUsageCounters) {
-	if usage.Input != nil {
-		in.inputKnown = true
-		in.uncached = max(in.uncached, *usage.Input)
+	next := *in
+	if usage.Input != nil && *usage.Input >= 0 {
+		next.inputKnown = true
+		next.uncached = max(in.uncached, *usage.Input)
 	}
 	if usage.Cached != nil && *usage.Cached >= 0 {
-		in.cacheKnown = true
-		in.cached = max(in.cached, *usage.Cached)
+		next.cacheKnown = true
+		next.cached = max(in.cached, *usage.Cached)
 	}
-	in.creation = max(in.creation, usage.Creation)
+	next.creation = max(in.creation, usage.Creation)
+	// A corrupt cumulative update must not replace a prior valid measurement.
+	if next.uncached > math.MaxInt-next.cached-next.creation {
+		return
+	}
+	*in = next
 }
 
 // record applies the input counters reported so far. Anthropic input_tokens
@@ -294,6 +301,9 @@ func (d *messagesDecoder) consume(payload string) (Delta, error) {
 		}
 	case "content_block_start":
 		block := event.ContentBlock
+		if d.blocks[event.Index] != nil {
+			return Delta{}, fmt.Errorf("model reused content block index %d", event.Index)
+		}
 		block.text.WriteString(block.Text)
 		block.thinking.WriteString(block.Thinking)
 		block.signature.WriteString(block.Signature)
@@ -308,6 +318,12 @@ func (d *messagesDecoder) consume(payload string) (Delta, error) {
 		}
 	case "content_block_delta":
 		change := event.Delta
+		if (change.Type == "input_json_delta" || change.Partial != "") && d.calls[event.Index] == nil {
+			return Delta{}, &ToolCallError{
+				Index: event.Index, Call: Call{Arguments: change.Partial},
+				Field: "index", Problem: "has no matching tool block",
+			}
+		}
 		delta.Text, delta.Reasoning = change.Text, change.Thinking
 		delta.Output = change.Partial != ""
 		block := d.blocks[event.Index]

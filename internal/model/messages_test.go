@@ -2,9 +2,30 @@ package model
 
 import (
 	"encoding/json"
+	"math"
+	"strconv"
 	"strings"
 	"testing"
 )
+
+func TestMessagesRejectsAmbiguousToolBlocks(t *testing.T) {
+	const start = `data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"a","name":"Read","input":{}}}` + "\n\n"
+	const stop = `data: {"type":"message_delta","delta":{"stop_reason":"tool_use"}}` + "\n\n" +
+		`data: {"type":"message_stop"}` + "\n\n"
+	for _, tc := range []struct{ name, event string }{
+		{"reused tool index", `{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"b","name":"Write","input":{}}}`},
+		{"text replaces tool", `{"type":"content_block_start","index":0,"content_block":{"type":"text","text":"ok"}}`},
+		{"orphan arguments", `{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{}"}}`},
+		{"negative index", `{"type":"content_block_start","index":-1,"content_block":{"type":"tool_use","id":"b","name":"Read","input":{}}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result, err := decodeStream(strings.NewReader(start+"data: "+tc.event+"\n\n"+stop), messagesAdapter{}.decoder(), nil)
+			if err == nil || len(result.Message.Calls) != 0 || result.Message.Continuation != nil {
+				t.Fatalf("ambiguous batch published: %+v, %v", result.Message, err)
+			}
+		})
+	}
+}
 
 func TestMessagesFragmentedCallsAndSignaturesReplayExactly(t *testing.T) {
 	t.Parallel()
@@ -125,6 +146,18 @@ func TestMessagesInputUsageMergesEveryEvent(t *testing.T) {
 		interrupted   bool
 		want          Usage
 	}{
+		{
+			name: "overflowing input does not invent a zero total",
+			fixture: `data: {"type":"message_start","message":{"usage":{"input_tokens":` + strconv.Itoa(math.MaxInt) + `,"cache_read_input_tokens":1}}}` + "\n\n" +
+				`data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":7}}` + "\n\n" + stop,
+			want: Usage{OutputKnown: true, Output: 7},
+		},
+		{
+			name: "overflowing update preserves the last valid input",
+			fixture: `data: {"type":"message_start","message":{"usage":{"input_tokens":12,"cache_read_input_tokens":1}}}` + "\n\n" +
+				`data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"cache_creation_input_tokens":` + strconv.Itoa(math.MaxInt) + `,"cache_read_input_tokens":2,"output_tokens":7}}` + "\n\n" + stop,
+			want: Usage{Known: true, OutputKnown: true, CacheKnown: true, Input: 13, Cached: 1, Output: 7},
+		},
 		{
 			name: "delta reports input only",
 			fixture: `data: {"type":"message_start","message":{"usage":{"output_tokens":0}}}` + "\n\n" +

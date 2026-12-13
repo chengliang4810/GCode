@@ -108,7 +108,16 @@ func (responsesAdapter) encode(r Request, target adapterTarget) (map[string]any,
 }
 
 func (responsesAdapter) decoder() streamDecoder {
-	return &responsesDecoder{streamState: newStreamState(), output: make(map[int]json.RawMessage), streamed: make(map[int]*streamCall)}
+	return &responsesDecoder{
+		streamState: newStreamState(),
+		output:      make(map[int]json.RawMessage),
+		streamed:    make(map[int]*responseCall),
+	}
+}
+
+type responseCall struct {
+	streamCall
+	itemID string
 }
 
 type responsesDecoder struct {
@@ -116,7 +125,7 @@ type responsesDecoder struct {
 	output map[int]json.RawMessage
 	// streamed accumulates function_call items that arrive as deltas, so a host
 	// that never repeats them in the final output still executes the calls.
-	streamed map[int]*streamCall
+	streamed map[int]*responseCall
 	// functionDeltas counts streamed tool arguments, which must never end in a
 	// silent answer without an executable call.
 	functionDeltas int
@@ -129,7 +138,7 @@ type responsesEvent struct {
 	Delta       string          `json:"delta"`
 	Item        json.RawMessage `json:"item"`
 	ItemID      string          `json:"item_id"`
-	OutputIndex int             `json:"output_index"`
+	OutputIndex *int            `json:"output_index"`
 	Response    struct {
 		Status            string `json:"status"`
 		IncompleteDetails struct {
@@ -151,6 +160,10 @@ func (d *responsesDecoder) consume(payload string) (Delta, error) {
 	if err := json.Unmarshal([]byte(payload), &event); err != nil {
 		return Delta{}, errors.New("invalid model streaming event")
 	}
+	index := 0
+	if event.OutputIndex != nil {
+		index = *event.OutputIndex
+	}
 	delta := Delta{}
 	switch event.Type {
 	case "response.completed", "response.incomplete", "response.failed":
@@ -169,19 +182,28 @@ func (d *responsesDecoder) consume(payload string) (Delta, error) {
 	case "response.output_item.added":
 		var item struct {
 			Type   string `json:"type"`
+			ID     string `json:"id"`
 			CallID string `json:"call_id"`
 			Name   string `json:"name"`
 		}
 		if err := json.Unmarshal(event.Item, &item); err != nil {
 			return Delta{}, errors.New("invalid model output item")
 		}
+		if d.streamed[index] != nil {
+			return Delta{}, errors.New("model reused a tool output index")
+		}
 		if item.Type == "function_call" {
-			d.streamed[event.OutputIndex] = newStreamCall(Call{ID: item.CallID, Name: item.Name})
+			d.streamed[index] = &responseCall{
+				streamCall: streamCall{Call: Call{ID: item.CallID, Name: item.Name}},
+				itemID:     item.ID,
+			}
 		}
 	case "response.function_call_arguments.delta":
-		if call := d.streamedCall(event); call != nil {
-			call.append("", event.Delta)
+		call, err := d.streamedCall(event.OutputIndex, event.ItemID)
+		if err != nil {
+			return Delta{}, err
 		}
+		call.append("", event.Delta)
 		if event.Delta != "" {
 			d.functionDeltas++
 		}
@@ -189,7 +211,10 @@ func (d *responsesDecoder) consume(payload string) (Delta, error) {
 	case "response.reasoning_text.delta":
 		delta.Output = event.Delta != ""
 	case "response.output_item.done":
-		d.output[event.OutputIndex] = event.Item
+		if _, exists := d.output[index]; exists {
+			return Delta{}, errors.New("model repeated a completed output index")
+		}
+		d.output[index] = event.Item
 	case "response.completed":
 		if event.Response.Status != "completed" {
 			return Delta{}, errors.New("model response did not complete")
@@ -213,35 +238,38 @@ func (d *responsesDecoder) consume(payload string) (Delta, error) {
 	return delta, nil
 }
 
-// streamedCall resolves the accumulated call for a function call delta. Endpoints
-// that omit response.output_item.added are handled by item_id or output index; a
-// delta without either creates the call for its index so the arguments are kept
-// and reported as an incomplete call instead of being dropped.
-func (d *responsesDecoder) streamedCall(event responsesEvent) *streamCall {
-	if call := d.streamed[event.OutputIndex]; call != nil {
-		return call
-	}
-	if event.ItemID != "" {
+// An omitted output_index is not index zero. item_id identifies an output item,
+// whereas call_id identifies the tool result in the next request.
+func (d *responsesDecoder) streamedCall(index *int, itemID string) (*streamCall, error) {
+	if index == nil {
+		var match *responseCall
 		for _, call := range d.streamed {
-			if call.ID == event.ItemID {
-				return call
+			if itemID != "" && call.itemID != itemID {
+				continue
 			}
+			if match != nil {
+				return nil, errors.New("model streamed ambiguous tool arguments")
+			}
+			match = call
 		}
-	}
-	call := newStreamCall(Call{ID: event.ItemID})
-	d.streamed[event.OutputIndex] = call
-	return call
-}
-
-// hasCallID reports whether the final output already carries this call, so a
-// renumbered item is not executed twice.
-func (d *responsesDecoder) hasCallID(id string) bool {
-	for _, call := range d.calls {
-		if call.ID == id {
-			return true
+		if match == nil {
+			return nil, errors.New("model streamed tool arguments without an output item")
 		}
+		return &match.streamCall, nil
 	}
-	return false
+	call := d.streamed[*index]
+	if call == nil {
+		// A later completed item may supply the missing call metadata.
+		call = &responseCall{}
+		d.streamed[*index] = call
+	}
+	if itemID != "" {
+		if call.itemID != "" && call.itemID != itemID {
+			return nil, errors.New("model tool argument item id does not match its output index")
+		}
+		call.itemID = itemID
+	}
+	return &call.streamCall, nil
 }
 
 func (d *responsesDecoder) finish() (Result, error) {
@@ -249,6 +277,7 @@ func (d *responsesDecoder) finish() (Result, error) {
 		return d.result, ErrStreamInterrupted
 	}
 	output := make([]json.RawMessage, 0, len(d.output))
+	doneCalls := make(map[string]bool)
 	var finalText strings.Builder
 	hasFinalMessage := false
 	for _, index := range sortedKeys(d.output) {
@@ -270,6 +299,7 @@ func (d *responsesDecoder) finish() (Result, error) {
 		output = append(output, raw)
 		if item.Type == "function_call" {
 			d.calls[index] = newStreamCall(Call{ID: item.CallID, Name: item.Name, Arguments: item.Arguments})
+			doneCalls[item.CallID] = true
 		}
 		if item.Type == "message" {
 			hasFinalMessage = true
@@ -296,11 +326,13 @@ func (d *responsesDecoder) finish() (Result, error) {
 		if d.finalOutput {
 			break
 		}
-		call := d.streamed[index]
-		if _, ok := d.calls[index]; ok {
+		call := &d.streamed[index].streamCall
+		if _, ok := d.output[index]; ok {
 			continue
 		}
-		if call.ID != "" && d.hasCallID(call.ID) {
+		// Only completed items can supersede a renumbered call. Two streamed
+		// calls with the same ID must reach the shared duplicate check.
+		if call.ID != "" && doneCalls[call.ID] {
 			continue
 		}
 		d.calls[index] = call

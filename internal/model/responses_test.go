@@ -104,6 +104,51 @@ func TestResponsesReportsStreamedToolArgumentsWithoutACall(t *testing.T) {
 	}
 }
 
+func TestResponsesStreamedToolIdentity(t *testing.T) {
+	const first = `data: {"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","id":"item-a","call_id":"call-a","name":"Read"}}` + "\n\n"
+	const second = `data: {"type":"response.output_item.added","output_index":1,"item":{"type":"function_call","id":"item-b","call_id":"call-b","name":"Read"}}` + "\n\n"
+	const stop = `data: {"type":"response.completed","response":{"status":"completed"}}` + "\n\n"
+	t.Run("item id is distinct from call id", func(t *testing.T) {
+		fixture := first + second +
+			`data: {"type":"response.function_call_arguments.delta","item_id":"item-b","delta":"{\"path\":\"b\"}"}` + "\n\n" + stop
+		result, err := decodeStream(strings.NewReader(fixture), responsesAdapter{}.decoder(), nil)
+		want := []Call{{ID: "call-a", Name: "Read", Arguments: "{}"}, {ID: "call-b", Name: "Read", Arguments: `{"path":"b"}`}}
+		if err != nil || !reflect.DeepEqual(result.Message.Calls, want) {
+			t.Fatalf("arguments attached to the wrong tool: %+v, %v", result.Message.Calls, err)
+		}
+	})
+	t.Run("renumbered done item replaces its interim call", func(t *testing.T) {
+		fixture := first +
+			`data: {"type":"response.output_item.done","output_index":2,"item":{"type":"function_call","call_id":"call-a","name":"Read","arguments":"{\"path\":\"a\"}"}}` + "\n\n" + stop
+		result, err := decodeStream(strings.NewReader(fixture), responsesAdapter{}.decoder(), nil)
+		if err != nil || len(result.Message.Calls) != 1 || result.Message.Calls[0].Arguments != `{"path":"a"}` {
+			t.Fatalf("done item lost or duplicated: %+v, %v", result.Message.Calls, err)
+		}
+	})
+	t.Run("completed message displaces interim call", func(t *testing.T) {
+		fixture := first +
+			`data: {"type":"response.output_item.done","output_index":0,"item":{"type":"message","content":[{"type":"output_text","text":"ok"}]}}` + "\n\n" + stop
+		result, err := decodeStream(strings.NewReader(fixture), responsesAdapter{}.decoder(), nil)
+		if err != nil || result.Message.Text != "ok" || len(result.Message.Calls) != 0 {
+			t.Fatalf("stale call survived a completed item: %+v, %v", result.Message, err)
+		}
+	})
+	for _, tc := range []struct{ name, event string }{
+		{"conflicting item id", `{"type":"response.function_call_arguments.delta","item_id":"item-b","output_index":0,"delta":"{}"}`},
+		{"reused index", `{"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","call_id":"call-c","name":"Write"}}`},
+		{"duplicate call id", `{"type":"response.output_item.added","output_index":2,"item":{"type":"function_call","call_id":"call-b","name":"Write"}}`},
+		{"ambiguous arguments", `{"type":"response.function_call_arguments.delta","delta":"{}"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fixture := first + second + "data: " + tc.event + "\n\n" + stop
+			result, err := decodeStream(strings.NewReader(fixture), responsesAdapter{}.decoder(), nil)
+			if err == nil || len(result.Message.Calls) != 0 || result.Message.Continuation != nil {
+				t.Fatalf("ambiguous batch published: %+v, %v", result.Message, err)
+			}
+		})
+	}
+}
+
 func TestResponsesFinalOutputExcludesInterimCalls(t *testing.T) {
 	for _, output := range []string{
 		`[]`,

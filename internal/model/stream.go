@@ -112,11 +112,11 @@ func (c *streamCall) append(name, arguments string) {
 }
 
 func (s *streamState) recordUsage(input, output, cached *int) {
-	if input != nil {
+	if input != nil && *input >= 0 {
 		s.inputReported = true
 		s.result.Usage.Input = max(s.result.Usage.Input, *input)
 	}
-	if output != nil {
+	if output != nil && *output >= 0 {
 		s.outputReported = true
 		s.result.Usage.Output = max(s.result.Usage.Output, *output)
 	}
@@ -156,6 +156,9 @@ func (s *streamState) finish() (Result, error) {
 		}
 		invalid := func(field, problem string) (Result, error) {
 			return s.result, &ToolCallError{Index: index, Call: s.calls[index].Call, Field: field, Problem: problem}
+		}
+		if index < 0 {
+			return invalid("index", "must be non-negative")
 		}
 		if strings.TrimSpace(call.ID) == "" {
 			return invalid("id", "is missing")

@@ -426,6 +426,8 @@ func TestDecodersUsagePresence(t *testing.T) {
 	}{
 		{name: "empty usage"},
 		{name: "null counters", input: `"input_tokens":null,`, output: `"output_tokens":null,`},
+		{name: "negative input", input: `"input_tokens":-1,`, output: `"output_tokens":7,`, want: Usage{OutputKnown: true, Output: 7}},
+		{name: "negative output", input: `"input_tokens":12,`, output: `"output_tokens":-1,`, want: Usage{Input: 12}},
 		{name: "input only", input: `"input_tokens":12,`, want: Usage{Input: 12}},
 		{name: "output only", output: `"output_tokens":7,`, want: Usage{OutputKnown: true, Output: 7}},
 		{name: "zero input only", input: `"input_tokens":0,`},
