@@ -461,7 +461,10 @@ reportViewport();
 				}
 				var address, webview, title bool
 				for _, node := range tree.Nodes {
-					address = address || node.Label == "Website address" && node.Value == pageURL
+					// The fixture can report the default viewport before the first tree is read.
+					if node.Label == "Website address" {
+						address = address || node.Value == pageURL || node.Value == pageURL+"#desktop"
+					}
 					webview = webview || node.WebView
 					title = title || node.Role == "tab" && node.Label == "NATIVE LOCAL LINK PAGE"
 				}

@@ -51,6 +51,10 @@ func TestDesktopLocalMenuBarPanel(t *testing.T) {
 				}
 				return nil
 			})
+			main, err := app.client.tree()
+			if err != nil {
+				t.Fatal(err)
+			}
 			app.act("menubar-preview", "press", "")
 			panel := 0
 			lastOpen := time.Now()
@@ -74,7 +78,7 @@ func TestDesktopLocalMenuBarPanel(t *testing.T) {
 						// Focusable panels legitimately dismiss when the OS focus moves.
 						if time.Since(lastOpen) > time.Second {
 							lastOpen = time.Now()
-							if err := app.client.call("act", map[string]any{"window": 1, "key": "menubar-preview", "action": "press"}, nil); err != nil {
+							if err := app.client.call("act", map[string]any{"window": main.Window, "key": "menubar-preview", "action": "press"}, nil); err != nil {
 								return err
 							}
 						}
@@ -156,7 +160,9 @@ func TestDesktopLocalMenuBarPanel(t *testing.T) {
 			})
 			capture("menubar-today")
 			act("menubar-settings")
-			app.act("menubar-enabled", "press", "")
+			app.await("menu bar settings in the main window", func() error {
+				return app.client.call("act", map[string]any{"window": main.Window, "key": "menubar-enabled", "action": "press"}, nil)
+			})
 			app.await("menu bar disabled and persisted", func() error {
 				state, err := readFixtureSnapshot(data)
 				if err != nil {
