@@ -182,7 +182,7 @@ func (a *App) automationWorkspace() {
 			ui.Textf("%d", len(a.state.Automations)).Style(style.TextColor(style.Palette.TextMuted))
 			ui.Spacer().Style(style.Grow(1))
 			// TODO(mygo 1.0): buttonWithIcon no longer takes a context: give the key to the element it makes with .Key
-			buttonWithIcon(tr("New automation"), "plus", designsystem.ButtonPrimary).Disabled(s.busy).OnClick(func() { a.editAutomation(nil) })
+			buttonWithIcon(tr("New automation"), "plus", designsystem.ButtonPrimary).Key("automation-new").Disabled(s.busy).OnClick(func() { a.editAutomation(nil) })
 		})
 		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(style.Palette.Border))
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
@@ -273,7 +273,7 @@ func (a *App) automationWorkspace() {
 					})
 					ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8)).Children(func() {
 						// TODO(mygo 1.0): buttonWithIcon no longer takes a context: give the key to the element it makes with .Key
-						buttonWithIcon(tr("Run now"), "action-play", designsystem.ButtonPlain).Disabled(s.busy).OnClick(func() { a.automationAction(contracts.Command{Kind: "automation.run", ID: job.ID}, nil) })
+						buttonWithIcon(tr("Run now"), "action-play", designsystem.ButtonPlain).Key("automation-run-" + job.ID).Disabled(s.busy).OnClick(func() { a.automationAction(contracts.Command{Kind: "automation.run", ID: job.ID}, nil) })
 						// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
 						textButton(tr("Edit")).Disabled(s.busy).OnClick(func() { a.editAutomation(&job) })
 						label := "Resume"
@@ -481,7 +481,7 @@ func (a *App) automationFormActions() {
 		// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
 		textButton(tr("Cancel")).Disabled(s.busy).OnClick(func() { s.showEditor(false) })
 		// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
-		primaryButton(tr("Save")).Disabled(s.busy).OnClick(func() {
+		primaryButton(tr("Save")).Key("automation-save").Disabled(s.busy).OnClick(func() {
 			if d.Mode == "interval" {
 				n, err := strconv.ParseInt(s.Interval, 10, 64)
 				if err != nil {

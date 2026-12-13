@@ -233,7 +233,7 @@ func (a *App) sidebarNavigation() {
 	})).Children(func() {
 		label := tr("New conversation")
 		// TODO(mygo 1.0): controlSidebarRow no longer takes a context: give the key to the element it makes with .Key
-		newConversation := controlSidebarRow(label, false).OnClick(a.newConversation)
+		newConversation := controlSidebarRow(label, false).Key("sidebar-new-conversation").OnClick(a.newConversation)
 		for _, shortcut := range a.state.Settings.Shortcuts {
 			if shortcut.ID == "newSession" {
 				newConversation.Description(paletteShortcut(shortcut.Keys))
@@ -249,7 +249,7 @@ func (a *App) sidebarNavigation() {
 			icon("bot", s.IconSize)
 			ui.Text(tr("Teams"))
 		})
-		controlSidebarRow(tr("Automations"), a.route == "automations").OnClick(func() { a.navigate("automations") }).Children(func() {
+		controlSidebarRow(tr("Automations"), a.route == "automations").Key("sidebar-automations").OnClick(func() { a.navigate("automations") }).Children(func() {
 			icon("action-play", s.IconSize)
 			ui.Text(tr("Automations")).Style(style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 		})
