@@ -104,7 +104,7 @@ func (a *App) settingsNavigation() {
 					ui.Spacer().Style(style.Height(12))
 				}
 				selected := func() bool { return a.settingsSectionSignal().Get() == section }
-				b := controlNavButtonNatural(tr(section), false).Key(section).Style(style.Width(style.Fill),
+				b := controlNavButtonNatural(tr(section), false).Key("settings-nav-"+section).Style(style.Width(style.Fill),
 					style.Dynamic(func() style.Attr {
 						if selected() {
 							return style.Background(style.Palette.SurfacePressed)
@@ -676,7 +676,7 @@ func (a *App) appearanceSettings() {
 				labelColor = a.palette.Accent
 			}
 			// TODO(mygo 1.0): controlPreviewButton no longer takes a context: give the key to the element it makes with .Key
-			controlPreviewButton(tr("Appearance ")+tr(choice.label)).
+			controlPreviewButton(tr("Appearance ")+tr(choice.label)).Key("appearance-mode-"+choice.value).
 				Role(ui.RoleRadio).Checked(selected).Style(style.Grow(1), style.MinWidth(0)).OnClick(func() {
 				p.Mode = choice.value
 				p.ThemeID = ""

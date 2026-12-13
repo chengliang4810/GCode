@@ -132,9 +132,7 @@ func (a *App) subagentSettings() {
 			})
 		})
 	})
-	if fileSettings.open {
-		a.fileSubagentModelDialog()
-	}
+	a.fileSubagentModelDialog()
 	a.subagentEditor()
 }
 
