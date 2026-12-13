@@ -13,7 +13,7 @@ type branchCreation struct {
 
 func (a *App) canNewSideChat() bool {
 	session := a.currentSession()
-	return a.route == "chat" && session.ID != "" && !session.Archived && session.SubagentType == "" && a.branchCreation == nil
+	return a.route == "chat" && session.ID != "" && !session.Archived && !session.ManagedExecution() && a.branchCreation == nil
 }
 
 func (a *App) newSideChat() {

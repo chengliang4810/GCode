@@ -79,8 +79,8 @@ func TestDesktopLocalTeamManualResume(t *testing.T) {
 			}
 			session := "sidebar-session:" + state.Sessions[0].ID
 			members := []contracts.TeamMemberDefinition{
-				{Name: "后端审查", Role: "核对登录和会话校验逻辑", ProfileID: "Explore", Model: "missing-review-route"},
-				{Name: "测试审查", Role: "复核关键用例及回归范围", ProfileID: "Explore"},
+				{Name: "后端审查", Role: "核对登录和会话校验逻辑", Prompt: "Complete your assigned review.", Model: "missing-provider/review"},
+				{Name: "测试审查", Role: "复核关键用例及回归范围", Prompt: "Complete your assigned review."},
 			}
 			execute(contracts.Command{Kind: "team.template.save", Team: &contracts.TeamCommand{Scope: "global", Template: &contracts.TeamTemplate{
 				ID: "global-review", Name: "通用代码评审组", Description: "从实现和测试两个角度评审代码变更。", Members: members,
@@ -97,20 +97,21 @@ func TestDesktopLocalTeamManualResume(t *testing.T) {
 			}
 			args := []string{"--local", "--appearance", theme, "--language", "zh-CN", "--width", strconv.Itoa(width), "--height", "960"}
 			app := startApp(t, binary, artifacts, theme+"-before", data, args...)
-			app.act("settings-nav-Subagents", "press", "")
-			app.waitKey("team-details:global-review")
-			app.await("settings show global teams only", func() error {
+			app.act("back-to-conversations", "press", "")
+			app.act("sidebar-teams", "press", "")
+			app.waitKey("team-edit:global-review")
+			app.await("team catalog shows global teams only", func() error {
 				tree, err := app.client.tree()
 				if err != nil {
 					return err
 				}
 				if _, err := tree.findKey("team-template-card:login-review"); err == nil {
-					return fmt.Errorf("project template leaked into settings")
+					return fmt.Errorf("project template leaked into the global catalog")
 				}
 				return nil
 			})
-			app.capture("global-team-settings")
-			app.act("back-to-conversations", "press", "")
+			app.capture("global-team-catalog")
+			app.act("sidebar-new-conversation", "press", "")
 			app.act(session, "press", "")
 			if err := app.client.call("idle", map[string]int{"timeout": 2000}, nil); err != nil {
 				t.Fatal(err)
@@ -191,7 +192,7 @@ func TestDesktopLocalTeamManualResume(t *testing.T) {
 					node.Bounds.X+node.Bounds.Width > float64(width)+5 {
 					return fmt.Errorf("team pane does not fit the %dpx window: X=%.0f, width=%.0f", width, node.Bounds.X, node.Bounds.Width)
 				}
-				for _, want := range []string{"登录回归组", "补全回归用例", "依赖: 核对登录校验", "missing-review-route", "Team fixture/model", "请求的路由不存在"} {
+				for _, want := range []string{"登录回归组", "补全回归用例", "依赖: 核对登录校验", "missing-provider/review", "Team fixture/model", "指定的模型不可用"} {
 					found := false
 					for _, node := range tree.Nodes {
 						if strings.Contains(node.Label, want) {
@@ -234,10 +235,10 @@ func TestDesktopLocalTeamTemplateCards(t *testing.T) {
 	binary, artifacts := testPaths(t)
 	cases := []struct {
 		name, appearance string
-		width, columns   int
+		width            int
 	}{
-		{name: "light-wide", appearance: "light", width: 1320, columns: 4},
-		{name: "dark-narrow", appearance: "dark", width: 900, columns: 2},
+		{name: "light-wide", appearance: "light", width: 1320},
+		{name: "dark-narrow", appearance: "dark", width: 900},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -271,13 +272,13 @@ func TestDesktopLocalTeamTemplateCards(t *testing.T) {
 			}
 			projectID := state.Projects[0].ID
 			globalReviewMembers := []contracts.TeamMemberDefinition{
-				{Name: "架构审查", Role: "检查数据流和边界", ProfileID: "Explore"},
-				{Name: "测试审查", Role: "验证回归覆盖", ProfileID: "Explore"},
-				{Name: "安全审查", Role: "检查凭据和权限", ProfileID: "Explore"},
+				{Name: "架构审查", Role: "检查数据流和边界", Prompt: "Complete your assigned review."},
+				{Name: "测试审查", Role: "验证回归覆盖", Prompt: "Complete your assigned review."},
+				{Name: "安全审查", Role: "检查凭据和权限", Prompt: "Complete your assigned review."},
 			}
 			globalBuildMembers := []contracts.TeamMemberDefinition{
-				{Name: "实现规划", Role: "拆分实现方案", ProfileID: "Explore"},
-				{Name: "验证执行", Role: "运行验证并记录结果", ProfileID: "Explore"},
+				{Name: "实现规划", Role: "拆分实现方案", Prompt: "Complete your assigned review."},
+				{Name: "验证执行", Role: "运行验证并记录结果", Prompt: "Complete your assigned review."},
 			}
 			execute(contracts.Command{Kind: "team.template.save", Team: &contracts.TeamCommand{Scope: "global", Template: &contracts.TeamTemplate{
 				ID: "global-review", Name: "通用代码评审组", Description: "从架构、测试和安全三个角度评审代码变更。", Members: globalReviewMembers,
@@ -287,7 +288,7 @@ func TestDesktopLocalTeamTemplateCards(t *testing.T) {
 				ID: "global-build", Name: "实现验证组", Description: "拆分实现工作并独立验证交付结果。", Members: globalBuildMembers,
 			}}})
 			execute(contracts.Command{Kind: "team.template.save", ProjectID: projectID, Team: &contracts.TeamCommand{Scope: "project", Template: &contracts.TeamTemplate{
-				ID: "login-review", Name: "项目专用评审组", Description: "只用于模板验证项目的团队。", Members: []contracts.TeamMemberDefinition{{Name: "项目成员", Role: "项目专用角色", ProfileID: "Explore"}},
+				ID: "login-review", Name: "项目专用评审组", Description: "只用于模板验证项目的团队。", Members: []contracts.TeamMemberDefinition{{Name: "项目成员", Role: "项目专用角色", Prompt: "Complete your assigned review."}},
 			}}})
 			if err := core.Close(); err != nil {
 				t.Fatal(err)
@@ -296,100 +297,83 @@ func TestDesktopLocalTeamTemplateCards(t *testing.T) {
 			app := startApp(t, binary, artifacts, tc.name, data, "--local", "--appearance", tc.appearance,
 				"--language", "zh-CN", "--width", strconv.Itoa(tc.width), "--height", "960")
 			app.act("settings-nav-Subagents", "press", "")
-			app.waitKey("team-template-card:global-review")
-			app.waitKey("team-template-card:global-build")
-			if err := app.client.call("input", map[string]any{"events": []map[string]any{{
-				"type": "wheel", "x": tc.width - 100, "y": 795, "dy": 420, "precise": true,
-			}}}, nil); err != nil {
-				t.Fatal(err)
-			}
-			app.await("global team cards expose members and keep project templates private", func() error {
+			app.await("subagent settings no longer list teams", func() error {
 				tree, err := app.client.tree()
 				if err != nil {
 					return err
 				}
-				if _, err := tree.findKey("team-template-card:login-review"); err == nil {
-					return fmt.Errorf("project template leaked into settings")
+				settings, err := tree.findKey("settings-title")
+				if err != nil {
+					return err
 				}
-				for _, card := range []struct {
-					id      string
-					members []contracts.TeamMemberDefinition
-				}{
-					{id: "global-review", members: globalReviewMembers},
-					{id: "global-build", members: globalBuildMembers},
-				} {
-					node, err := tree.findKey("team-template-card:" + card.id)
-					if err != nil {
-						return err
-					}
-					if node.Role != "group" {
-						return fmt.Errorf("card %q role = %q, want group", card.id, node.Role)
-					}
-					if node.Bounds.X < 0 || node.Bounds.X+node.Bounds.Width > float64(tc.width)+1 {
-						return fmt.Errorf("card %q overflows window: X=%.0f width=%.0f", card.id, node.Bounds.X, node.Bounds.Width)
-					}
-					lead, err := tree.findKey("team-template-lead:" + card.id)
-					if err != nil {
-						return err
-					}
-					if lead.Parent != node.ID || lead.Label != "对话智能体" || !tree.hasChildLabel(lead.ID, "主理人") {
-						return fmt.Errorf("card %q is missing its conversation agent as coordinator", card.id)
-					}
-					for index, member := range card.members {
-						memberNode, err := tree.findKey(fmt.Sprintf("team-template-member:%s:%d", card.id, index))
-						if err != nil {
-							return err
-						}
-						if memberNode.Role != "group" || memberNode.Parent != node.ID || memberNode.Label != member.Name {
-							return fmt.Errorf("member %q/%d has incorrect card, name, or accessibility role", card.id, index)
-						}
-						if memberNode.Bounds.X < node.Bounds.X || memberNode.Bounds.X+memberNode.Bounds.Width > node.Bounds.X+node.Bounds.Width+1 {
-							return fmt.Errorf("member %q/%d does not fit inside its card", card.id, index)
-						}
-						sameRow := memberNode.Bounds.Y <= lead.Bounds.Y+1
-						if sameRow != (index+1 < tc.columns) {
-							return fmt.Errorf("card %q did not wrap after %d people at %dpx", card.id, tc.columns, tc.width)
-						}
-						if sameRow && memberNode.Bounds.X <= lead.Bounds.X {
-							return fmt.Errorf("card %q member %d appears before the coordinator", card.id, index)
-						}
-						if !tree.hasChildLabel(memberNode.ID, member.Role) {
-							return fmt.Errorf("member %q/%d is missing role %q", card.id, index, member.Role)
-						}
-					}
+				if settings.Label != "子智能体" {
+					return fmt.Errorf("unexpected settings title: %q", settings.Label)
+				}
+				if _, err := tree.findKey("team-template-card:global-review"); err == nil {
+					return fmt.Errorf("team card appeared in subagent settings")
 				}
 				return nil
 			})
-			app.capture("team-template-cards")
-			app.act("team-details:global-review", "press", "")
-			member := app.waitKey("team-details-member:0")
-			app.await("team details show parsed fields and work instructions", func() error {
-				tree, err := app.client.tree()
+			app.act("back-to-conversations", "press", "")
+			create := app.waitKey("sidebar-new-conversation")
+			nav := app.waitKey("sidebar-teams")
+			automations := app.waitKey("sidebar-automations")
+			if create.Bounds.Y >= nav.Bounds.Y || nav.Bounds.Y >= automations.Bounds.Y {
+				t.Fatal("team navigation is outside the requested position")
+			}
+			app.act("sidebar-teams", "press", "")
+			app.waitKey("team-template-card:global-review")
+			app.waitKey("team-template-member:global-build:0")
+			app.capture("team-catalog")
+			app.act("team-edit:global-review", "press", "")
+			app.act("team-member-name:0", "setValue", "实现审查")
+			app.act("team-member-role:0", "setValue", "校验边界")
+			app.act("team-member-avatar:0", "setValue", "🔎")
+			app.act("team-member-prompt:0", "setValue", "逐条记录边界条件")
+			app.capture("team-editor")
+			app.act("team-save", "press", "")
+			app.await("member changes are saved to team JSON", func() error {
+				raw, err := os.ReadFile(filepath.Join(data, "teams", "global-review.json"))
 				if err != nil {
 					return err
 				}
-				if !tree.hasChildLabel(member.ID, "子智能体: Explore") {
-					return fmt.Errorf("member details are missing the referenced subagent")
+				var saved contracts.TeamTemplate
+				if err := json.Unmarshal(raw, &saved); err != nil {
+					return err
 				}
-				for _, node := range tree.Nodes {
-					if node.Role == "heading" && node.Label == "评审步骤" {
-						return nil
-					}
+				if len(saved.Members) != 3 {
+					return fmt.Errorf("unexpected roster: %+v", saved.Members)
 				}
-				return fmt.Errorf("team details are missing the rendered instructions heading")
+				member := saved.Members[0]
+				if member.Name != "实现审查" || member.Role != "校验边界" || member.Avatar != "🔎" || member.Prompt != "逐条记录边界条件" {
+					return fmt.Errorf("member edit did not reach JSON: %+v", member)
+				}
+				return nil
 			})
-			app.capture("team-details")
+			app.act("team-scope-project", "press", "")
+			app.waitKey("team-template-card:login-review")
+			app.act("team-template-compose", "press", "")
+			app.act("team-name", "setValue", "现场复核组")
+			app.act("team-add-member", "press", "")
+			app.act("team-member-name:0", "setValue", "复核员")
+			app.act("team-member-prompt:0", "setValue", "复核变更并汇报发现")
+			app.act("team-save", "press", "")
+			key := app.awaitKeyPrefix("team-template-card:team-")
+			id := strings.TrimPrefix(key, "team-template-card:")
+			path := filepath.Join(projectDir, ".agents", "teams", id+".json")
+			if _, err := os.Stat(path); err != nil {
+				t.Fatalf("new project team was not saved: %v", err)
+			}
+			app.act("team-delete:"+id, "press", "")
+			app.act("team-delete-confirm", "press", "")
+			app.await("deleted team is removed from the project", func() error {
+				if _, err := os.Stat(path); !os.IsNotExist(err) {
+					return fmt.Errorf("expected team file to be removed, stat returned %v", err)
+				}
+				return nil
+			})
 		})
 	}
-}
-
-func (tree accessTree) hasChildLabel(parent, want string) bool {
-	for _, node := range tree.Nodes {
-		if node.Parent == parent && node.Label == want {
-			return true
-		}
-	}
-	return false
 }
 
 var (

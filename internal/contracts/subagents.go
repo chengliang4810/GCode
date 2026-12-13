@@ -24,7 +24,7 @@ const (
 
 // SubagentModelSource identifies the layer that supplied a profile's model
 // selection. Settings is a manual choice, while file is a declaration from an
-// agent Markdown file. The distinction is required for team/template priority.
+// agent Markdown file. The distinction identifies whether a setting overrides a file declaration.
 type SubagentModelSource string
 
 const (

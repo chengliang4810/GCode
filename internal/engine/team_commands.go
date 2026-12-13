@@ -92,6 +92,7 @@ func (e *Engine) teamTemplateSaveCommandLocked(command contracts.TeamCommand) er
 		return err
 	}
 	e.state.TeamTemplates = templates
+	e.state.TeamTemplateChoices = nil
 	return nil
 }
 
@@ -118,6 +119,7 @@ func (e *Engine) teamTemplateDeleteCommandLocked(command contracts.TeamCommand) 
 		return err
 	}
 	e.state.TeamTemplates = templates
+	e.state.TeamTemplateChoices = nil
 	return nil
 }
 
@@ -166,31 +168,18 @@ func (e *Engine) teamCreateLocked(command contracts.TeamCommand) error {
 	if len(template.Members) == 0 {
 		return errors.New("team template needs at least one member")
 	}
-	profiles := e.teamProfilesLocked(leaderID)
 	members := make([]contracts.TeamMember, 0, len(template.Members))
 	seenNames := make(map[string]bool, len(template.Members))
 	for _, definition := range template.Members {
 		definition.Name = strings.TrimSpace(definition.Name)
 		definition.Role = strings.TrimSpace(definition.Role)
-		definition.ProfileID = strings.TrimSpace(definition.ProfileID)
-		if definition.Name == "" || definition.ProfileID == "" || seenNames[definition.Name] {
+		if definition.Name == "" || seenNames[definition.Name] {
 			return errors.New("team member names must be nonempty and unique")
 		}
 		seenNames[definition.Name] = true
-		profile, ok := teamProfile(profiles, definition.ProfileID)
-		if !ok || profile.Disabled {
-			return fmt.Errorf("team member profile %q is not configured", definition.ProfileID)
-		}
-		selection, err := teamMemberSelection(
-			profile,
-			definition,
-		)
-		if err != nil {
-			return err
-		}
 		members = append(members, contracts.TeamMember{
 			ID: id("member"), Name: definition.Name, Role: definition.Role, Status: teamMemberIdle,
-			Profile: contracts.CloneSubagentProfiles([]contracts.SubagentProfile{profile})[0], Selection: selection,
+			Avatar: definition.Avatar, Prompt: definition.Prompt, Selection: teamMemberSelection(definition),
 		})
 	}
 	name := strings.TrimSpace(command.Name)
@@ -240,31 +229,6 @@ func (e *Engine) teamCreateLocked(command contracts.TeamCommand) error {
 	return nil
 }
 
-func (e *Engine) teamProfilesLocked(leaderID string) []contracts.SubagentProfile {
-	if active := e.runs[leaderID]; active != nil && len(active.profiles) > 0 {
-		profiles := contracts.CloneSubagentProfiles(active.profiles)
-		return slices.DeleteFunc(profiles, func(profile contracts.SubagentProfile) bool {
-			return !e.pluginComponentAvailable(profile.PluginComponentID)
-		})
-	}
-	profiles := contracts.EffectiveSubagentProfiles(e.state.Settings.Subagents)
-	index := e.sessionIndex(leaderID)
-	if index < 0 || e.plugins == nil {
-		return profiles
-	}
-	bundles, err := e.plugins.Bundles()
-	if err != nil {
-		return profiles
-	}
-	resources, err := e.prepareRuntimeResources(
-		e.storage.ConfigDirectory(), e.state.Sessions[index], bundles, e.pluginConfig, profiles,
-	)
-	if err != nil || len(resources.profiles) == 0 {
-		return profiles
-	}
-	return contracts.CloneSubagentProfiles(resources.profiles)
-}
-
 func (e *Engine) teamAddMemberLocked(command contracts.TeamCommand) error {
 	team, err := e.requireTeamLocked(command.TeamID)
 	if err != nil {
@@ -277,25 +241,17 @@ func (e *Engine) teamAddMemberLocked(command contracts.TeamCommand) error {
 		return errors.New("only the team lead can add a member")
 	}
 	definition := *command.Member
-	definition.Name, definition.Role, definition.ProfileID = strings.TrimSpace(definition.Name), strings.TrimSpace(definition.Role), strings.TrimSpace(definition.ProfileID)
+	definition.Name, definition.Role = strings.TrimSpace(definition.Name), strings.TrimSpace(definition.Role)
 	definition.Model, definition.Effort = strings.TrimSpace(definition.Model), strings.TrimSpace(definition.Effort)
-	if definition.Name == "" || definition.ProfileID == "" {
-		return errors.New("team member name and profile are required")
+	if definition.Name == "" {
+		return errors.New("team member name is required")
 	}
 	if slices.ContainsFunc(team.Members, func(member contracts.TeamMember) bool { return member.Name == definition.Name }) {
 		return errors.New("team member name already exists")
 	}
-	profile, ok := teamProfile(e.teamProfilesLocked(team.SessionID), definition.ProfileID)
-	if !ok || profile.Disabled {
-		return fmt.Errorf("team member profile %q is not configured", definition.ProfileID)
-	}
-	selection, err := teamMemberSelection(profile, definition)
-	if err != nil {
-		return err
-	}
 	member := contracts.TeamMember{
 		ID: id("member"), Name: definition.Name, Role: definition.Role, Status: teamMemberIdle,
-		Profile: contracts.CloneSubagentProfiles([]contracts.SubagentProfile{profile})[0], Selection: selection,
+		Avatar: definition.Avatar, Prompt: definition.Prompt, Selection: teamMemberSelection(definition),
 	}
 	team.Members = append(team.Members, member)
 	team.Template.Members = append(team.Template.Members, definition)
@@ -350,64 +306,19 @@ func (e *Engine) resolveTeamTemplateLocked(command contracts.TeamCommand, projec
 	}
 	return contracts.TeamTemplate{
 		ID: teamTemplateDefaultID, Name: "Default team", Scope: teamTemplateGlobalScope,
-		Members: []contracts.TeamMemberDefinition{{Name: "builder", Role: "Implementation", ProfileID: "general-purpose"}},
+		Members: []contracts.TeamMemberDefinition{{Name: "builder", Role: "Implementation"}},
 	}, nil
 }
 
-func teamProfile(profiles []contracts.SubagentProfile, profileID string) (contracts.SubagentProfile, bool) {
-	for _, profile := range profiles {
-		if profile.ID == profileID {
-			return profile, true
-		}
-	}
-	return contracts.SubagentProfile{}, false
-}
-
-// teamMemberSelection resolves the model layers that are known when a team is
-// created. A Settings choice is manual and therefore wins over a template
-// declaration; a template declaration then wins over the file profile and
-// finally over the leader's selection.
-func teamMemberSelection(
-	profile contracts.SubagentProfile,
-	definition contracts.TeamMemberDefinition,
-) (contracts.ModelSelection, error) {
+func teamMemberSelection(definition contracts.TeamMemberDefinition) contracts.ModelSelection {
 	selection := contracts.ModelSelection{ModelID: contracts.SubagentInheritModel}
-	if profile.Model != nil {
-		selection = *profile.Model
-		if selection.ModelID == "" {
-			selection.ModelID = contracts.SubagentInheritModel
-		}
+	if model, err := contracts.NormalizeSubagentModelName(definition.Model); err == nil && model != "" {
+		selection.ModelID = model
 	}
-	manual := profile.ModelSet || profile.ModelSource == contracts.SubagentModelSourceSettings ||
-		profile.Source == contracts.SubagentProfileSourceSettings && (profile.Model != nil || profile.ModelSet) ||
-		profile.ModelSource == "" && profile.Source == "" && profile.Model != nil
-	if manual {
-		if profile.Model == nil {
-			selection = contracts.ModelSelection{ModelID: contracts.SubagentInheritModel}
-		}
-		return selection, nil
+	if effort, err := contracts.NormalizeSubagentEffort(definition.Effort); err == nil {
+		selection.Reasoning = effort
 	}
-	declared := &contracts.ModelSelection{}
-	if definition.Model != "" {
-		if normalized, err := contracts.NormalizeSubagentModelName(definition.Model); err == nil {
-			declared.ModelID = normalized
-		}
-	}
-	if definition.Effort != "" {
-		if normalized, err := contracts.NormalizeSubagentEffort(definition.Effort); err == nil {
-			declared.Reasoning = normalized
-		}
-	}
-	if declared.ModelID == "" && declared.Reasoning == "" {
-		return selection, nil
-	}
-	if declared.ModelID != "" {
-		selection.ModelID = declared.ModelID
-	}
-	if declared.Reasoning != "" {
-		selection.Reasoning = declared.Reasoning
-	}
-	return selection, nil
+	return selection
 }
 
 func (e *Engine) teamPauseLocked(command contracts.TeamCommand) error {

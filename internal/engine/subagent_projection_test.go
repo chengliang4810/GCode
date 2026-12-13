@@ -224,6 +224,7 @@ func TestFileSubagentModelSettingsNotifyExistingSubscribers(t *testing.T) {
 	}
 	checkModel("", contracts.SubagentModelSourceSettings, true)
 
+	state.Settings = currentSettings(t, core)
 	state.Settings.Appearance.Mode = "dark"
 	if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &state.Settings}); err != nil {
 		t.Fatal(err)

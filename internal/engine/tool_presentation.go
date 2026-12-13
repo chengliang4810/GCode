@@ -101,6 +101,8 @@ func toolPresentation(call model.Call, path string, started time.Time) contracts
 			tool.SessionReadPage, _ = sessionReadCursor(args.Cursor)
 		case "TeamCreate":
 			tool.Summary = strings.TrimSpace(args.Name)
+		case "TeamAddMember":
+			tool.Summary = strings.TrimSpace(args.Description)
 		case "TeamTask":
 			tool.Summary = strings.TrimSpace(args.Title)
 		default:

@@ -170,6 +170,6 @@ func (e *Engine) sessionPromptDirectoryLocked(session contracts.Session) (string
 	if e.runs[session.ID] != nil || session.WorktreeID == "" {
 		return session.CWD, nil
 	}
-	next, err := e.prepareSessionWorkspaceLocked(context.Background(), session, session.SubagentType == "")
+	next, err := e.prepareSessionWorkspaceLocked(context.Background(), session, !session.ManagedExecution())
 	return next.CWD, err
 }

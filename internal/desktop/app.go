@@ -1100,7 +1100,6 @@ func (a *App) publishRoute() {
 func (a *App) OpenRoute(route string) {
 	defer a.publishRoute()
 	if a.route == "settings" && route != "settings" && !strings.HasPrefix(route, "settings/") {
-		a.teamTemplatesUI.loadedKey = ""
 		a.fileSubagentsUI.loaded = false
 	}
 	if route != "settings" && !strings.HasPrefix(route, "settings/") {
@@ -1134,9 +1133,9 @@ func (a *App) OpenRoute(route string) {
 		a.workspace.HideBrowserControls()
 	}
 	switch route {
-	case "automations":
+	case "automations", "teams":
 		a.workspace.HideBrowserControls()
-		a.route = "automations"
+		a.route = route
 		return
 	case "browser", "changes", "history", "files":
 		a.route = "chat"
@@ -1525,6 +1524,11 @@ func (a *App) mainView() {
 
 func (a *App) mainRouteView(route string) {
 	c := ui.Current()
+	if route == "teams" {
+		a.titlebar()
+		a.teamSettings()
+		return
+	}
 	if route == "automations" {
 		a.titlebar()
 		a.automationsView()

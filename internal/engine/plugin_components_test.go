@@ -146,7 +146,7 @@ expanded-command-body`)
 	if staleRunner.MatchesInput(agent.HookInput{Event: contracts.HookStop}) {
 		t.Fatal("disabled hooks still match an already prepared runner")
 	}
-	if _, ok := teamProfile(after.profiles, profile.Name); ok || core.pluginComponentAvailable(profile.ID) {
+	if slices.ContainsFunc(after.profiles, func(item contracts.SubagentProfile) bool { return item.ID == profile.Name }) || core.pluginComponentAvailable(profile.ID) {
 		t.Fatal("disabled plugin agent could still be selected")
 	}
 	checkCommand(after, true)

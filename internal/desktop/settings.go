@@ -186,7 +186,6 @@ func (a *App) settingsView() {
 					a.providerSettings()
 				case "Subagents":
 					a.subagentSettings()
-					a.teamSettings()
 				case "MCP servers":
 					a.mcpSettings()
 				case "Skills":

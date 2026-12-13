@@ -77,6 +77,7 @@ func TestPromptAssistanceAcrossProtocols(t *testing.T) {
 					t.Fatalf("suggestions: %+v, %v", choices, err)
 				}
 			}
+			settings = currentSettings(t, core)
 			settings.General.PromptPrediction = false
 			if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
 				t.Fatal(err)
@@ -84,6 +85,7 @@ func TestPromptAssistanceAcrossProtocols(t *testing.T) {
 			if off, err := core.AssistPrompt(t.Context(), in, nil); err != nil || len(off.Suggestions) != 0 {
 				t.Fatalf("disabled: %+v, %v", off, err)
 			}
+			settings = currentSettings(t, core)
 			settings.General.PromptPrediction = true
 			if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
 				t.Fatal(err)

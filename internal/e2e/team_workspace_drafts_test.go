@@ -82,7 +82,7 @@ func testTeamWorkspaceDrafts(t *testing.T, appearance, width string) {
 			Name:      name,
 			Goal:      "Keep this fixture paused.",
 			Template: &contracts.TeamTemplate{ID: "native-switch", Name: name, Members: []contracts.TeamMemberDefinition{{
-				Name: memberName, Role: "Reviewer", ProfileID: "general-purpose",
+				Name: memberName, Role: "Reviewer", Prompt: "Complete your assigned review.",
 			}}},
 		}})
 		snapshot, err := core.Snapshot(t.Context())

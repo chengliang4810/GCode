@@ -818,14 +818,14 @@ func controlResourceCard(title string) ui.Element {
 		Surface))
 }
 
-func controlResourceMember(name, role string) ui.Element {
+func controlResourceMember(name, role, avatar string) ui.Element {
 	s := design.Controls()
 	// TODO(mygo 1.0): .Padding(s.TilePadding) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .Gap(s.ResourceCardGap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .Radius(s.TileRadius) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	return ui.Row().Role(ui.RoleGroup).Label(name).Style(mygostyle.MinWidth(0), mygostyle.Align(mygostyle.Center), mygostyle.Padding(s.TilePadding), mygostyle.Gap(s.ResourceCardGap), mygostyle.Radius(s.TileRadius), mygostyle.Background(mygostyle.Palette.
 		SurfaceHover)).Children(func() {
-		controlInitialAvatar(name)
+		controlInitialAvatar(name, avatar)
 		ui.Column().Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Gap(2)).Children(func() {
 			ui.Text(name).Style(mygostyle.Width(mygostyle.Fill), mygostyle.FontWeight(600))
 			ui.Text(role).Style(mygostyle.Width(mygostyle.Fill), mygostyle.FontSize(design.TextSize(design.TextCaption)), mygostyle.TextColor(mygostyle.Palette.
@@ -834,7 +834,7 @@ func controlResourceMember(name, role string) ui.Element {
 	})
 }
 
-func controlInitialAvatar(name string) {
+func controlInitialAvatar(name, avatar string) {
 	c := ui.Current()
 	s := design.Controls()
 	size := s.ResourceIconSize
@@ -844,6 +844,10 @@ func controlInitialAvatar(name string) {
 	ui.Box().Style(mygostyle.Width(size), mygostyle.Height(size), mygostyle.NoShrink(true), mygostyle.Radius(size/2),
 		mygostyle.Background(func() mygostyle.Color { return mygostyle.Palette.Accent.Alpha(.18).Over(c.Theme().SurfaceHover) }),
 		mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center)).AccessHidden(true).Children(func() {
+		if avatar != "" {
+			ui.Text(avatar).Style(mygostyle.SingleLine(true), mygostyle.FontSize(design.TextSize(design.TextLarge)))
+			return
+		}
 		initial, _ := utf8.DecodeRuneInString(strings.TrimSpace(name))
 		if initial == utf8.RuneError {
 			icon("bot", s.IconSize)

@@ -167,7 +167,7 @@ func (a *App) attachedComposerPanel(key, label string, inset float32, fade bool,
 }
 
 func (a *App) composerAttachedPanels(session contracts.Session, scope string) {
-	if session.ID == "" || session.SubagentType != "" {
+	if session.ID == "" || session.ManagedExecution() {
 		return
 	}
 	a.todoTray(session, scope)

@@ -77,6 +77,9 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 	if err := e.checkLocked(ctx); err != nil {
 		return err
 	}
+	if command.Kind == "settings.update" && command.Settings != nil && command.Settings.Revision != e.state.Settings.Revision {
+		return contracts.ErrSettingsChanged
+	}
 	if strings.HasPrefix(command.Kind, "plugins.") {
 		return e.startPluginOperationLocked(command)
 	}
@@ -275,8 +278,8 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		if index < 0 {
 			return errors.New("session not found")
 		}
-		if e.state.Sessions[index].SubagentType != "" {
-			return errors.New("subagent sessions are read-only")
+		if e.state.Sessions[index].ManagedExecution() {
+			return errors.New("managed execution sessions are read-only")
 		}
 		if goal := e.state.Sessions[index].Goal; goal != nil && goal.Status == contracts.GoalActive {
 			return e.goalCommandLocked(contracts.Command{Kind: "goal.resume", SessionID: command.SessionID, ID: goal.ID, RequestID: command.RequestID})
@@ -616,8 +619,8 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		}
 		session := &e.state.Sessions[index]
 		change := command.Session
-		if session.SubagentType != "" && (change.ModelID != nil || change.ReasoningLevel != nil) {
-			return errors.New("subagent execution settings are read-only")
+		if session.ManagedExecution() && (change.ModelID != nil || change.ReasoningLevel != nil) {
+			return errors.New("managed execution settings are read-only")
 		}
 		if change.Title != nil {
 			e.cancelNamingLocked(session.ID)
@@ -752,7 +755,7 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 				return errors.New("a team member conversation belongs to its team's history")
 			}
 			deleted = e.newSessionCleanupLocked(session)
-			if session.SubagentType != "" && session.ParentSessionID != "" {
+			if session.ManagedExecution() && session.ParentSessionID != "" {
 				e.markSessionDirtyLocked(session.ParentSessionID)
 			}
 		}
@@ -796,6 +799,12 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		}
 	default:
 		return fmt.Errorf("operation %q is not implemented by the real backend", command.Kind)
+	}
+	if command.Kind == "settings.update" || (command.Kind == "provider.save" || command.Kind == "provider.delete") &&
+		!sameSubagentProfiles(before.Settings.Subagents, e.state.Settings.Subagents) {
+		if err := e.state.Settings.AdvanceRevision(); err != nil {
+			return err
+		}
 	}
 	if deleted.id != "" {
 		if e.pendingSessionCleanup == nil {

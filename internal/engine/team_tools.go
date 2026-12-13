@@ -19,7 +19,7 @@ import (
 // a lead run that has an explicit user authorization; the other tools become
 // useful immediately after that call and therefore are exposed in the same
 // model turn.
-var teamToolNames = []string{"TeamCreate", "Agent", "TeamTask", "SendMessage", "TeamFinish"}
+var teamToolNames = []string{"TeamCreate", "TeamAddMember", "TeamTask", "SendMessage", "TeamFinish"}
 
 var (
 	teamChineseCommandPattern = regexp.MustCompile(`(?:组队|组(?:一个|一支|个)?(?:多智能体|智能体|代理)?(?:团队|小队|队伍)|组建(?:一个|一支|个)?(?:多智能体|智能体|代理)?(?:团队|小队|队伍)|创建(?:一个|一支|个)?(?:多智能体|智能体|代理)?(?:团队|小队|队伍)|启动(?:一个|一支|个)?(?:多智能体|智能体|代理)?(?:团队|小队|队伍)|搭建(?:一个|一支|个)?(?:多智能体|智能体|代理)?(?:团队|小队|队伍))`)
@@ -76,7 +76,7 @@ func (e *Engine) teamTools(session contracts.Session, run *activeRun, tools []ag
 		// plugin supplied a stale tool list from a previous team turn).
 		return slices.DeleteFunc(result, func(tool agent.Tool) bool {
 			switch tool.Definition().Name {
-			case "TeamCreate", "TeamTask", "SendMessage", "TeamFinish":
+			case "TeamCreate", "TeamAddMember", "TeamTask", "SendMessage", "TeamFinish":
 				return true
 			default:
 				return false
@@ -84,18 +84,12 @@ func (e *Engine) teamTools(session contracts.Session, run *activeRun, tools []ag
 		})
 	}
 
-	// A team member must never inherit the generic Agent tool. A lead gets a
-	// team-aware Agent whose schema requires the exact team ID. Remove any
+	// Team runs use dedicated team tools. Remove any
 	// previously installed tools with these reserved names so an MCP/plugin
 	// collision cannot bypass the scope checks below.
 	result = slices.DeleteFunc(result, func(tool agent.Tool) bool {
 		name := tool.Definition().Name
-		if session.TeamID != "" {
-			return name == "Agent" || name == "TeamCreate" || name == "TeamTask" ||
-				name == "SendMessage" || name == "TeamFinish"
-		}
-		return name == "TeamCreate" || name == "Agent" || name == "TeamTask" ||
-			name == "SendMessage" || name == "TeamFinish"
+		return name == "Agent" || slices.Contains(teamToolNames, name)
 	})
 
 	if session.TeamID != "" {
@@ -125,7 +119,7 @@ func teamPromptIntent(text string) bool {
 		return false
 	}
 	if isExplicitTeamCreatorCommand(trimmed) {
-		// /team-creator is a resource command for editing a reusable Markdown
+		// /team-creator is a resource command for editing a reusable JSON
 		// template. Its arguments must never authorize a live team by accident.
 		return false
 	}
@@ -249,30 +243,27 @@ func (t teamModelTool) Definition() model.Tool {
 						"type":                 "object",
 						"additionalProperties": false,
 						"properties": map[string]any{
-							"name":       text("Member name"),
-							"role":       text("Member role"),
-							"profile_id": text("Configured subagent profile ID"),
+							"name":   text("Member name"),
+							"role":   text("Member role"),
+							"prompt": text("Member instructions"),
+							"avatar": text("Optional member avatar emoji"),
 						},
-						"required": []string{"name", "role", "profile_id"},
+						"required": []string{"name", "role", "prompt"},
 					},
 				},
 			}, "name", "goal"),
 		}
-	case "Agent":
+	case "TeamAddMember":
 		return model.Tool{
 			Name:        t.name,
-			Description: "Add one member to the existing team and start its isolated subagent session. The explicit team_id is mandatory; this tool never creates a team.",
+			Description: "Add one member to the existing team and start its isolated member session. The explicit team_id is mandatory; this tool never creates a team.",
 			Parameters: teamToolSchema(map[string]any{
-				"team_id":       teamID,
-				"description":   text("Short member task title"),
-				"prompt":        text("Complete instructions for the member"),
-				"subagent_type": text("Configured subagent profile ID; defaults to general-purpose"),
-				"model":         text("Provider/model ID explicitly requested by the user for this member, or inherit."),
-				"effort":        map[string]any{"type": "string", "enum": subagentEffortIDs, "description": "Effort explicitly requested by the user."},
-				"run_in_background": map[string]any{
-					"type":        "boolean",
-					"description": "Accepted for parity with Agent delegation; team members always run independently.",
-				},
+				"team_id":     teamID,
+				"description": text("Short member task title"),
+				"prompt":      text("Complete instructions for the member"),
+				"role":        text("Member role"),
+				"model":       text("Provider/model ID explicitly requested by the user for this member, or inherit."),
+				"effort":      map[string]any{"type": "string", "enum": subagentEffortIDs, "description": "Effort explicitly requested by the user."},
 			}, "team_id", "description", "prompt"),
 		}
 	case "TeamTask":
@@ -341,7 +332,7 @@ func (t teamModelTool) Execute(ctx context.Context, _ string, raw json.RawMessag
 	switch t.name {
 	case "TeamCreate":
 		return t.create(ctx, raw)
-	case "Agent":
+	case "TeamAddMember":
 		return t.addMember(ctx, raw)
 	case "TeamTask":
 		return t.task(ctx, raw)
@@ -363,9 +354,10 @@ type teamCreateInput struct {
 }
 
 type teamMemberInput struct {
-	Name      string `json:"name"`
-	Role      string `json:"role"`
-	ProfileID string `json:"profile_id"`
+	Name   string `json:"name"`
+	Role   string `json:"role"`
+	Prompt string `json:"prompt"`
+	Avatar string `json:"avatar"`
 }
 
 func (t teamModelTool) create(ctx context.Context, raw json.RawMessage) (model.ToolOutput, error) {
@@ -399,7 +391,7 @@ func (t teamModelTool) create(ctx context.Context, raw json.RawMessage) (model.T
 	if len(input.Members) > 0 {
 		members := make([]contracts.TeamMemberDefinition, 0, len(input.Members))
 		for _, member := range input.Members {
-			members = append(members, contracts.TeamMemberDefinition{Name: member.Name, Role: member.Role, ProfileID: member.ProfileID})
+			members = append(members, contracts.TeamMemberDefinition{Name: member.Name, Role: member.Role, Avatar: member.Avatar, Prompt: member.Prompt})
 		}
 		command.Template = &contracts.TeamTemplate{Name: input.Name, Scope: input.Scope, Members: members}
 	}
@@ -415,27 +407,23 @@ func (t teamModelTool) create(ctx context.Context, raw json.RawMessage) (model.T
 	return teamJSONOutput(data)
 }
 
-type teamAgentInput struct {
-	TeamID          string `json:"team_id"`
-	Description     string `json:"description"`
-	Prompt          string `json:"prompt"`
-	SubagentType    string `json:"subagent_type"`
-	RunInBackground bool   `json:"run_in_background"`
-	Model           string `json:"model"`
-	Effort          string `json:"effort"`
+type teamAddMemberInput struct {
+	TeamID      string `json:"team_id"`
+	Description string `json:"description"`
+	Prompt      string `json:"prompt"`
+	Role        string `json:"role"`
+	Model       string `json:"model"`
+	Effort      string `json:"effort"`
 }
 
 func (t teamModelTool) addMember(ctx context.Context, raw json.RawMessage) (model.ToolOutput, error) {
-	var input teamAgentInput
+	var input teamAddMemberInput
 	if err := decodeTeamTool(raw, &input); err != nil {
 		return model.ToolOutput{}, err
 	}
 	input.TeamID, input.Description, input.Prompt = strings.TrimSpace(input.TeamID), strings.TrimSpace(input.Description), strings.TrimSpace(input.Prompt)
 	if input.TeamID == "" || input.Description == "" || input.Prompt == "" {
 		return model.ToolOutput{}, errors.New("team_id, description and prompt are required")
-	}
-	if input.SubagentType == "" {
-		input.SubagentType = "general-purpose"
 	}
 	if err := t.requireTeam(input.TeamID); err != nil {
 		return model.ToolOutput{}, err
@@ -454,7 +442,7 @@ func (t teamModelTool) addMember(ctx context.Context, raw json.RawMessage) (mode
 		TeamID: input.TeamID, SessionID: t.session.ID, ProjectID: t.session.ProjectID,
 		MessageID: t.messageID(), Name: input.Description, Goal: input.Prompt,
 		Text: input.Prompt, Action: "member", CallID: callID,
-		Member: &contracts.TeamMemberDefinition{Name: input.Description, Role: input.SubagentType, ProfileID: input.SubagentType},
+		Member: &contracts.TeamMemberDefinition{Name: input.Description, Role: input.Role, Prompt: input.Prompt},
 	}
 	if intent.target != "" {
 		selection := intent.selection()

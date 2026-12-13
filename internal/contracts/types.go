@@ -191,12 +191,17 @@ func (s *Session) SetInitialTitle(text string) bool {
 	return true
 }
 
+// ManagedExecution reports whether another execution owns this conversation.
+func (s Session) ManagedExecution() bool {
+	return s.SubagentType != "" || s.TeamID != ""
+}
+
 // TopLevel reports whether the session is a conversation the user started on
 // their own. Forks, side chats, subagent tasks and workflow instances belong to
 // another session, so only top-level ones take a place in the conversation list
 // and manual ordering.
 func (s Session) TopLevel() bool {
-	return s.ParentSessionID == "" && !s.SideChat && s.SubagentType == "" && s.TeamID == ""
+	return s.ParentSessionID == "" && !s.SideChat && !s.ManagedExecution()
 }
 
 type SessionGroup struct {
@@ -420,6 +425,8 @@ type Provider struct {
 }
 
 type Settings struct {
+	// Revision belongs to this settings draft, not the entire event stream.
+	Revision        uint64                  `json:"revision,omitempty"`
 	PromptOptimizer PromptOptimizerSettings `json:"promptOptimizer"`
 	MenuBar         bool                    `json:"menuBar"`
 	Privacy         privacy.Settings        `json:"privacy"`

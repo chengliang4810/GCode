@@ -33,7 +33,7 @@ func (l *link) composerMetadata(sessionID string) composerMetadata {
 			if info.effort == "" {
 				info.effort = defaultComposerEffort(info.selectedModel, "")
 			}
-			info.canPickModel = l.phase == phaseLive && len(state.Models) != 0 && session.SubagentType == ""
+			info.canPickModel = l.phase == phaseLive && len(state.Models) != 0 && !session.ManagedExecution()
 			info.missingModel = info.canPickModel && session.ModelID != "" && info.selectedModel.ID == ""
 			if info.missingModel {
 				info.model, info.effort = "", ""

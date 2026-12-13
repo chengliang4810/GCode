@@ -134,7 +134,7 @@ func (a *App) menuPanelNavigate(route string) {
 func menuPanelTasks(snapshot contracts.Snapshot, active bool) []contracts.Session {
 	tasks := []contracts.Session{}
 	for _, session := range snapshot.Sessions {
-		if session.Archived || session.SubagentType != "" {
+		if session.Archived || session.ManagedExecution() {
 			continue
 		}
 		running := session.Status == contracts.Working || session.Status == contracts.AwaitingInput

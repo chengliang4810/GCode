@@ -57,7 +57,7 @@ func (e *Engine) goalCommandWithWorkflowLocked(command contracts.Command, workfl
 		return errors.New("select a conversation before managing its goal")
 	}
 	session := &e.state.Sessions[index]
-	if session.SubagentType != "" {
+	if session.ManagedExecution() {
 		return errors.New("subagent sessions cannot own goals")
 	}
 	if session.Archived && (command.Kind == "goal.set" || command.Kind == "goal.replace" || command.Kind == "goal.resume") {

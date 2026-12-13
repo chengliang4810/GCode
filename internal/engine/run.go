@@ -105,8 +105,8 @@ func (e *Engine) sendWithCheckoutLocked(send contracts.SendRequest, checkout *ch
 		if e.runs[sessionID] == nil && e.hasRecoverableTeamTurnLocked(sessionID) {
 			return errors.New("continue the interrupted team turn before sending another message")
 		}
-		if session.SubagentType != "" && !(workflowActor && session.SubagentType == contracts.SubagentWorkflow) {
-			return errors.New("subagent sessions are read-only")
+		if session.ManagedExecution() && !(workflowActor && session.SubagentType == contracts.SubagentWorkflow) {
+			return errors.New("managed execution sessions are read-only")
 		}
 	} else {
 		rootID := ""
@@ -346,7 +346,7 @@ func (e *Engine) startRunWithModelLocked(
 		}
 		return err
 	}
-	allowWorkspaceMove := child == nil && accepted == nil && !resumeTeamTurn && session.SubagentType == ""
+	allowWorkspaceMove := child == nil && accepted == nil && !resumeTeamTurn && !session.ManagedExecution()
 	session, err = e.prepareSessionWorkspaceLocked(ctx, session, allowWorkspaceMove)
 	if err != nil {
 		return err
@@ -668,11 +668,9 @@ func (e *Engine) startRunWithModelLocked(
 			system += "\nMCP discovery and protocol limitations:\n" + strings.Join(mcpWarnings, "\n")
 		}
 		if child != nil {
-			system += "\n\nSubagent task instructions:\n" + child.profile.Prompt
-			system += e.preloadedSubagentSkills(resources, session, child.profile)
-			if session.TeamID != "" {
-				system += "\nYou are a team member. Check TeamTask for your assignment and its dependencies. Use SendMessage for coordination. Report evidence and mark the task complete only when done."
-			} else {
+			if session.TeamID == "" {
+				system += "\n\nSubagent task instructions:\n" + child.profile.Prompt
+				system += e.preloadedSubagentSkills(resources, session, child.profile)
 				system += "\nYou are a subagent. Return a concise result with key findings, evidence, " +
 					"relevant file paths and unfinished work directly in your final reply; you cannot delegate further. " +
 					"Do not create report or summary files merely to return your answer. " +
@@ -839,7 +837,7 @@ func (e *Engine) startRunWithModelLocked(
 			tools = append(tools, e.guardTool(questionTool))
 		}
 		if runErr == nil {
-			tools, runErr = e.teamMemberTools(session, tools, teamCalls, resources.profiles)
+			tools, runErr = e.teamMemberTools(session, tools, teamCalls)
 		}
 		startupStopped := false
 		if child != nil && session.TeamID == "" {
@@ -1114,6 +1112,7 @@ func (e *Engine) startRunWithModelLocked(
 				}
 			}
 		}
+		var attempt *contracts.AutomationRun
 		for i := range e.state.Runs {
 			r := &e.state.Runs[i]
 			if r.ID == run.id {
@@ -1140,6 +1139,7 @@ func (e *Engine) startRunWithModelLocked(
 						}
 					}
 				}
+				attempt = e.settleRunAutomationLocked(r)
 			}
 		}
 		// A correction can be stopped before its first model response. Give
@@ -1261,6 +1261,7 @@ func (e *Engine) startRunWithModelLocked(
 			}
 			e.refreshStatisticsLocked()
 		}
+		e.publishAutomationSettlementLocked(attempt, persistErr)
 		run.err = runErr
 		if child != nil && session.TeamID == "" {
 			e.publishLocked(contracts.Event{Kind: "subagent.finished", SessionID: child.parentSessionID})

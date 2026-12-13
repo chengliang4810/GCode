@@ -139,7 +139,7 @@ func (e *Engine) prepareAssistanceLocked(ctx context.Context, in contracts.Promp
 	settings := e.state.Settings
 	switch in.Kind {
 	case contracts.PredictNextPrompt:
-		if !settings.General.PromptPrediction || session.SubagentType != "" || !e.canPredictLocked(session.ID, in.TurnID) {
+		if !settings.General.PromptPrediction || session.ManagedExecution() || !e.canPredictLocked(session.ID, in.TurnID) {
 			return nil, req, nil
 		}
 		excerpt := predictionExcerpt(messages)

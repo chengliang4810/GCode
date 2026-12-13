@@ -352,7 +352,7 @@ func retryableRunID(state contracts.Snapshot, sessionID string) string {
 		return ""
 	}
 	session := state.Sessions[i]
-	if session.SubagentType != "" || session.Archived || session.Status == contracts.Working || session.Status == contracts.AwaitingInput {
+	if session.ManagedExecution() || session.Archived || session.Status == contracts.Working || session.Status == contracts.AwaitingInput {
 		return ""
 	}
 	var latest contracts.Run
@@ -403,7 +403,7 @@ func (a *app) retryConversation(state *chatActionState, runID string) {
 
 func (a *app) isChildConversation() bool {
 	session, ok := a.link.session(a.openSession)
-	return ok && session.SubagentType != ""
+	return ok && session.ManagedExecution()
 }
 
 func (a *app) childConversationFooter(k tokens) bool {
@@ -417,7 +417,7 @@ func (a *app) childConversationFooter(k tokens) bool {
 
 func (a *app) backFromConversation() {
 	session, _ := a.link.session(a.openSession)
-	if session.SubagentType != "" && session.ParentSessionID != session.ID {
+	if session.ManagedExecution() && session.ParentSessionID != session.ID {
 		if _, found := a.link.session(session.ParentSessionID); found {
 			a.open(session.ParentSessionID)
 			return
@@ -434,7 +434,7 @@ func (l *link) childConversations(parentID string) []contracts.Session {
 	defer l.mu.Unlock()
 	var children []contracts.Session
 	for _, session := range l.mirror.state.Sessions {
-		if session.ParentSessionID == parentID && session.SubagentType != "" && session.SubagentType != contracts.SubagentWorkflow {
+		if session.ParentSessionID == parentID && session.ManagedExecution() && session.SubagentType != contracts.SubagentWorkflow {
 			children = append(children, session)
 		}
 	}

@@ -206,7 +206,7 @@ func (l *link) transcriptViewState(sessionID string, compact bool, language stri
 	status := conversationStatusOf(state, sessionID)
 	status.setWorkingPhase(state, sessionID, language)
 	for _, session := range state.Sessions {
-		if session.ID == sessionID && session.SubagentType == "" {
+		if session.ID == sessionID && !session.ManagedExecution() {
 			status.Goal = session.Goal
 			status.Todo = composerTodo(messages)
 			break

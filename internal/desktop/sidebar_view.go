@@ -245,6 +245,10 @@ func (a *App) sidebarNavigation() {
 			ui.Text(label).Key("sidebar-new-conversation-label").Style(style.Grow(1), style.MinWidth(0), style.SingleLine(true)).TooltipTruncated()
 		})
 		// TODO(mygo 1.0): controlSidebarRow no longer takes a context: give the key to the element it makes with .Key
+		controlSidebarRow(tr("Teams"), a.route == "teams").Key("sidebar-teams").OnClick(func() { a.navigate("teams") }).Children(func() {
+			icon("bot", s.IconSize)
+			ui.Text(tr("Teams"))
+		})
 		controlSidebarRow(tr("Automations"), a.route == "automations").OnClick(func() { a.navigate("automations") }).Children(func() {
 			icon("action-play", s.IconSize)
 			ui.Text(tr("Automations")).Style(style.Grow(1), style.MinWidth(0), style.SingleLine(true))

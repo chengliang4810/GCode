@@ -53,7 +53,7 @@ func (a *app) conversationHeader(k tokens, back bool) {
 		if session.TitlePlaceholder {
 			title = ""
 		}
-		return heading{title, a.link.conversationProjectName(session.ProjectID), true, session.SubagentType != ""}
+		return heading{title, a.link.conversationProjectName(session.ProjectID), true, session.ManagedExecution()}
 	}, func(h heading) {
 		// TODO(mygo 1.0): .MinHeight(k.ChatHeaderHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// TODO(mygo 1.0): .PaddingX(k.BarEdgeInset) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})

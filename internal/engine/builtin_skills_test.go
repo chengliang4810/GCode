@@ -15,11 +15,11 @@ import (
 	"gcode/internal/plugins"
 )
 
-func TestTeamCreatorWritesGlobalMarkdownFromComposerCommand(t *testing.T) {
+func TestTeamCreatorWritesGlobalJSONFromComposerCommand(t *testing.T) {
 	core := openStorageTestCore(t, t.TempDir())
 	defer core.Close()
-	const template = "---\nid: review\nname: Review\nmembers:\n  - name: tester\n    profile: Explore\n---\nReview the tests.\n"
-	path := filepath.Join(core.storage.ConfigDirectory(), teamTemplateDirectory, "review.md")
+	const template = `{"id":"review","name":"Review","members":[{"name":"tester","prompt":"Review the tests."}]}`
+	path := filepath.Join(core.storage.ConfigDirectory(), teamTemplateDirectory, "review.json")
 	args, err := json.Marshal(map[string]string{"file_path": path, "content": template})
 	if err != nil {
 		t.Fatal(err)
@@ -83,7 +83,7 @@ func TestBuiltinCreatorSkillsOnCleanHost(t *testing.T) {
 		"skill-creator":  ".agents/skills/<name>/SKILL.md",
 		"plugin-creator": ".claude-plugin/marketplace.json",
 		"agent-creator":  ".agents/agents/<name>.md",
-		"team-creator":   ".agents/teams/<id>.md",
+		"team-creator":   ".agents/teams/<id>.json",
 	} {
 		t.Run(name, func(t *testing.T) {
 			if !strings.Contains(resources.instructions(), "\n- "+name+":") {
@@ -123,7 +123,7 @@ func TestTeamCreatorSkillKeepsGlobalPathOnTheHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(message.Text, configRoot+"/teams/<id>.md") && !strings.Contains(message.Text, configRoot+"\\teams\\<id>.md") {
+	if !strings.Contains(message.Text, configRoot+"/teams/<id>.json") && !strings.Contains(message.Text, configRoot+"\\teams\\<id>.json") {
 		t.Fatalf("global team template path was not bound to the host configuration directory: %s", message.Text)
 	}
 	if teamPromptIntent("/team-creator make this global for all projects") {
@@ -166,7 +166,7 @@ func TestProjectTeamCreatorCannotReplaceBuiltInSkill(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(prepared.Text, "SHADOW") || !strings.Contains(prepared.Text, ".agents/teams/<id>.md") {
+	if strings.Contains(prepared.Text, "SHADOW") || !strings.Contains(prepared.Text, ".agents/teams/<id>.json") {
 		t.Fatalf("same-name project resource replaced the built-in command: %s", prepared.Text)
 	}
 }

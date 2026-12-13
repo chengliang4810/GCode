@@ -1,221 +1,213 @@
 package desktop
 
 import (
+	"crypto/rand"
 	"fmt"
+	"slices"
 	"strings"
 
 	"gcode/internal/contracts"
-	"gcode/internal/design"
-	s "github.com/egoist/mygo/style"
+	"gcode/internal/designsystem"
+	style "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/markdown"
 )
 
-// Team definitions remain core-owned; settings display their parsed fields.
 type teamTemplateSettingsState struct {
-	loadedKey   string
-	loadingKey  string
-	loading     bool
-	errorText   string
-	detailsOpen *ui.Signal[bool]
-	updates     *ui.Signal[uint64]
-	details     contracts.TeamTemplate
-}
-
-func (state *teamTemplateSettingsState) detailsVisibility() *ui.Signal[bool] {
-	if state.detailsOpen == nil {
-		state.detailsOpen = ui.NewSignal(false)
-	}
-	return state.detailsOpen
-}
-
-func (state *teamTemplateSettingsState) changes() *ui.Signal[uint64] {
-	if state.updates == nil {
-		state.updates = ui.NewSignal(uint64(0))
-	}
-	return state.updates
-}
-
-func (state *teamTemplateSettingsState) publish() {
-	state.changes().Update(func(revision uint64) uint64 { return revision + 1 })
+	loadedKey      string
+	loading        bool
+	busy           bool
+	errorText      string
+	editing        *ui.Signal[bool]
+	deleting       *ui.Signal[bool]
+	updates        *ui.Signal[uint64]
+	projectScope   bool
+	draft          contracts.TeamTemplate
+	draftSessionID string
 }
 
 func (a *App) teamSettings() {
+	s := &a.teamTemplatesUI
+	if s.editing == nil {
+		s.editing = ui.NewSignal(false)
+		s.deleting = ui.NewSignal(false)
+		s.updates = ui.NewSignal(uint64(0))
+	}
 	a.requestTeamTemplateList(false)
-	state := &a.teamTemplatesUI
-	ui.Column().Key("team-template-settings").Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
-		ui.Row().Key("team-template-toolbar").Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Text(tr("Teams")).Style(s.FontWeight(600), s.Basis(160), s.Grow(1), s.MinWidth(0))
-			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-			textButton(tr("Create team")).
-				Style(s.NoShrink(true)).OnClick(a.draftGlobalTeamTemplateRequest)
-			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-			textButton(tr("Refresh")).Disabled(func() bool { state.changes().Get(); return state.loading }).OnClick(func() { a.requestTeamTemplateList(true) })
-		})
+	ui.Column().Key("teams-page").Style(style.Width(style.Fill), style.Height(style.Fill), style.MinHeight(0), style.Gap(12), style.Padding(16, 20)).Children(func() {
 		ui.Dynamic(func() {
-			state.changes().Get()
+			s.updates.Get()
 			a.transcriptUpdates().Get()
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if state.errorText != "" {
-				// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(state.errorText).Style(s.Width(s.Fill), s.TextColor(a.palette.Readable(a.palette.Danger)))
+			ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
+				ui.Text(tr("Teams")).Style(style.FontWeight(600), style.Grow(1))
+				textButton(tr("Create team")).Key("team-template-compose").Disabled(s.busy || s.loading).OnClick(func() {
+					scope, projectID, sessionID := a.teamCatalogScope()
+					s.draftSessionID = sessionID
+					s.draft = contracts.TeamTemplate{ID: "team-" + strings.ToLower(rand.Text()), Scope: scope, ProjectID: projectID}
+					s.errorText = ""
+					s.editing.Set(true)
+				})
+				textButton(tr("Refresh")).Key("team-template-refresh").Disabled(s.loading || s.busy).OnClick(func() { a.requestTeamTemplateList(true) })
+			})
+			if a.projectID != "" {
+				ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8)).Children(func() {
+					textButton(tr("Global")).Key("team-scope-global").Disabled(s.loading || s.busy || !s.projectScope).OnClick(func() { s.projectScope = false; a.requestTeamTemplateList(false); s.refresh() })
+					textButton(tr("Current project")).Key("team-scope-project").Disabled(s.loading || s.busy || s.projectScope).OnClick(func() { s.projectScope = true; a.requestTeamTemplateList(false); s.refresh() })
+				})
 			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if state.loading {
-				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(tr("Loading teams…")).Style(s.TextColor(a.palette.Muted))
+			if s.errorText != "" && !s.editing.Peek() && !s.deleting.Peek() {
+				ui.Text(s.errorText).Style(style.Width(style.Fill), style.Wrap(true), style.TextColor(a.palette.Readable(a.palette.Danger)))
 			}
-			templates := a.globalTeamTemplates()
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if len(templates) == 0 && !state.loading {
-				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(tr("No teams yet")).Style(s.TextColor(a.palette.Muted))
+			if s.loading {
+				ui.Text(tr("Loading teams…")).Style(style.TextColor(a.palette.Muted))
+				return
 			}
-			for _, template := range templates {
-				a.teamTemplateCard(template)
-			}
+			scope, projectID, sessionID := a.teamCatalogScope()
+			ui.ScrollView().Key("team-template-list").Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Gap(12)).Children(func() {
+				count := 0
+				for _, team := range a.state.TeamTemplates {
+					if team.ProjectID != projectID || team.Scope != scope {
+						continue
+					}
+					count++
+					controlResourceCard(team.Name).Key("team-template-card:" + team.ID).Children(func() {
+						ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
+							ui.Text(team.Name).Style(style.FontWeight(600), style.Grow(1), style.Wrap(true))
+							textButton(tr("Edit")).Key("team-edit:" + team.ID).Label(tr("Edit") + " " + team.Name).OnClick(func() {
+								s.draft = contracts.CloneTeamTemplate(team)
+								s.draftSessionID = sessionID
+								s.errorText = ""
+								s.editing.Set(true)
+							})
+							textButton(tr("Delete")).Key("team-delete:" + team.ID).Label(tr("Delete") + " " + team.Name).OnClick(func() {
+								s.draft = team
+								s.draftSessionID = sessionID
+								s.errorText = ""
+								s.deleting.Set(true)
+							})
+						})
+						if team.Description != "" {
+							ui.Text(team.Description).Style(style.Width(style.Fill), style.Wrap(true))
+						}
+						ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8)).Children(func() {
+							for i, member := range team.Members {
+								controlResourceMember(member.Name, member.Role, member.Avatar).Key(fmt.Sprintf("team-template-member:%s:%d", team.ID, i)).Style(style.Basis(200), style.Grow(1))
+							}
+						})
+					})
+				}
+				if count == 0 {
+					ui.Text(tr("No teams yet")).Style(style.TextColor(a.palette.Muted))
+				}
+			})
 		})
 	})
-	a.teamDetailsDialog()
+	a.teamEditor()
+	{
+		a.drawSettingsDialogContent("team-delete-dialog", func() string { return tr("Delete team") }, s.deleting, 480, s.isBusy, s.errorMessage, func() {
+			ui.Text(s.draft.Name).Style(style.Wrap(true))
+		}, func() {
+			textButton(tr("Delete")).Key("team-delete-confirm").Disabled(s.isBusy).OnClick(func() { a.writeTeamTemplate("delete") })
+		})
+	}
 }
 
-func (a *App) draftGlobalTeamTemplateRequest() {
-	route := "chat"
-	if a.sessionID != "" {
-		route += "/" + a.sessionID
+func (a *App) teamCatalogScope() (scope, projectID, sessionID string) {
+	if a.teamTemplatesUI.projectScope && a.projectID != "" {
+		return "project", a.projectID, a.sessionID
 	}
-	a.navigate(route)
-
-	ref := contracts.PromptReference{Kind: "command", ID: "team-creator", Label: "team-creator"}
-	request := ref.Markdown() + " " + a.t("Build a team I can use in any project.")
-	if !strings.HasPrefix(a.draft, request) {
-		if a.draft == "" {
-			a.draft = request + " "
-		} else {
-			a.draft = request + "\n\n" + a.draft
-		}
-	}
-	a.focusComposer = true
+	return "global", "", ""
 }
 
 func (a *App) requestTeamTemplateList(force bool) {
-	state := &a.teamTemplatesUI
-	const key = "global|"
-	if !force && (state.loading || state.loadedKey == key) {
+	s := &a.teamTemplatesUI
+	scope, projectID, sessionID := a.teamCatalogScope()
+	key := scope + "|" + projectID + "|" + sessionID
+	if s.loading || s.busy || !force && s.loadedKey == key {
 		return
 	}
-	state.loading, state.errorText, state.loadingKey = true, "", key
-	state.publish()
-	a.dispatch(contracts.Command{Kind: "team.template.list", SessionID: a.sessionID, Team: &contracts.TeamCommand{
-		SessionID: a.sessionID, Scope: "global", Action: "list",
+	s.loading, s.errorText, s.loadedKey = true, "", key
+	s.refresh()
+	a.dispatch(contracts.Command{Kind: "team.template.list", Team: &contracts.TeamCommand{
+		Scope: scope, ProjectID: projectID, SessionID: sessionID,
 	}})
 }
 
-func (a *App) globalTeamTemplates() []contracts.TeamTemplate {
-	result := make([]contracts.TeamTemplate, 0, len(a.state.TeamTemplates))
-	for _, template := range a.state.TeamTemplates {
-		if template.ProjectID == "" {
-			result = append(result, contracts.CloneTeamTemplate(template))
+func (a *App) teamEditor() {
+	s := &a.teamTemplatesUI
+	draft := &s.draft
+	a.drawSettingsDialogContent("team-editor", func() string { return tr("Edit team") }, s.editing, 700, s.isBusy, s.errorMessage, func() {
+		field := func(key, label string, value *string) {
+			ui.Text(tr(label)).Style(style.Wrap(true))
+			designsystem.TextInput(value).Key(key).Style(style.Width(style.Fill)).Label(tr(label)).Disabled(s.isBusy)
 		}
-	}
-	return result
-}
-
-func (a *App) teamTemplateCard(template contracts.TeamTemplate) {
-	// TODO(mygo 1.0): controlResourceCard no longer takes a context: give the key to the element it makes with .Key
-	controlResourceCard(template.Name).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Row().Style(s.Basis(192), s.Grow(1), s.MinWidth(0), s.Gap(10), s.Align(s.Center)).Children(func() {
-				controlResourceAvatar("bot").AccessHidden(true)
-				ui.Text(template.Name).Style(s.Grow(1), s.MinWidth(0), s.FontSize(design.TextSize(design.TextXL)), s.FontWeight(600))
-			})
-			label := tr("Team details")
-			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-			textButton(label).
-				Style(s.NoShrink(true)).Label(label + " " + template.Name).OnClick(func() {
-				a.teamTemplatesUI.details = template
-				a.teamTemplatesUI.detailsVisibility().Set(true)
+		area := func(key, label string, value *string) {
+			ui.Text(tr(label)).Style(style.Wrap(true))
+			designsystem.TextArea(value).Key(key).Style(style.Width(style.Fill), style.Height(100)).Label(tr(label)).Disabled(s.isBusy)
+		}
+		field("team-name", "Team name", &draft.Name)
+		field("team-description", "Description", &draft.Description)
+		area("team-instructions", "Instructions", &draft.Instructions)
+		ui.Dynamic(func() {
+			s.updates.Get()
+			for i := range draft.Members {
+				member := &draft.Members[i]
+				controlResourceCard(member.Name).Key(fmt.Sprintf("team-editor-member:%d", i)).Children(func() {
+					field(fmt.Sprintf("team-member-name:%d", i), "Member name", &member.Name)
+					field(fmt.Sprintf("team-member-role:%d", i), "Role", &member.Role)
+					field(fmt.Sprintf("team-member-avatar:%d", i), "Avatar (emoji)", &member.Avatar)
+					area(fmt.Sprintf("team-member-prompt:%d", i), "Member prompt", &member.Prompt)
+					field("model", "Model", &member.Model)
+					field("effort", "Reasoning effort", &member.Effort)
+					textButton(tr("Remove member")).Key("remove").Disabled(s.isBusy).OnClick(func() {
+						draft.Members = slices.Delete(draft.Members, i, i+1)
+						s.refresh()
+					})
+				})
+			}
+			textButton(tr("Add member")).Key("team-add-member").Disabled(s.isBusy).OnClick(func() {
+				draft.Members = append(draft.Members, contracts.TeamMemberDefinition{})
+				s.refresh()
 			})
 		})
-		if template.Description != "" {
-			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(template.Description).Style(s.Width(s.Fill), s.TextColor(a.palette.Muted))
-		}
-		ui.Divider()
-		a.teamTemplateRoster(template)
+	}, func() {
+		textButton(tr("Save")).Key("team-save").Disabled(s.isBusy).OnClick(func() { a.writeTeamTemplate("save") })
 	})
 }
 
-func (a *App) teamTemplateRoster(template contracts.TeamTemplate) {
-	ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(10), s.Align(s.Stretch)).Children(func() {
-		// TODO(mygo 1.0): controlResourceMember no longer takes a context: give the key to the element it makes with .Key
-		controlResourceMember(tr("Conversation agent"), tr("Team coordinator")).Style(s.Basis(220), s.Grow(1))
-		for i, member := range template.Members {
-			role := member.Role
-			if role == "" {
-				role = tr("No role specified")
-			}
-			key := fmt.Sprintf("team-template-member:%s:%d", template.ID, i)
-			// TODO(mygo 1.0): controlResourceMember no longer takes a context: give the key to the element it makes with .Key
-			controlResourceMember(member.Name, role).Key(key).Style(s.Basis(220), s.Grow(1))
-		}
-	})
-}
-
-func (a *App) teamDetailsDialog() {
-	state := &a.teamTemplatesUI
-	a.drawSettingsDialogSignal("team-details-dialog", "Team details", state.detailsVisibility(), 720, false, "", func() {
-		team := state.details
-		ui.Text(team.Name).Style(s.FontWeight(600))
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if team.Description != "" {
-			ui.Text(team.Description).Style(s.Width(s.Fill))
-		}
-		// TODO(mygo 1.0): controlResourceMember no longer takes a context: give the key to the element it makes with .Key
-		controlResourceMember(tr("Conversation agent"), tr("Team coordinator"))
-		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		for i, member := range team.Members {
-			// TODO(mygo 1.0): controlResourceCard no longer takes a context: give the key to the element it makes with .Key
-			controlResourceCard(member.Name).Key(fmt.Sprintf("team-details-member:%d", i)).Children(func() {
-				role := member.Role
-				if role == "" {
-					role = tr("No role specified")
-				}
-				controlResourceMember(member.Name, role)
-				ui.Text(tr("Subagent") + ": " + member.ProfileID).Style(s.Width(s.Fill))
-				if member.Model != "" {
-					model := member.Model
-					if model == contracts.SubagentInheritModel {
-						model = tr("Inherit conversation model")
-					}
-					ui.Text(tr("Model") + ": " + model).Style(s.Width(s.Fill))
-				}
-				if member.Effort != "" {
-					ui.Text(tr("Reasoning effort") + ": " + tr(member.Effort)).Style(s.Width(s.Fill))
-				}
-			})
-		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if team.Instructions != "" {
-			ui.Text(tr("Instructions")).Style(s.FontWeight(600)).Role(ui.RoleHeading)
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			markdown.View(team.Instructions, nil).Key("team-details-instructions")
-		}
-	}, nil)
+func (a *App) writeTeamTemplate(action string) {
+	s := &a.teamTemplatesUI
+	s.busy, s.errorText = true, ""
+	s.refresh()
+	draft := contracts.CloneTeamTemplate(s.draft)
+	a.dispatch(contracts.Command{Kind: "team.template." + action, Team: &contracts.TeamCommand{
+		Template: &draft, Scope: draft.Scope, ProjectID: draft.ProjectID, SessionID: s.draftSessionID,
+	}})
 }
 
 func (a *App) teamTemplateSettingsCommandFinished(command contracts.Command, err error) {
-	if command.Kind != "team.template.list" {
+	s := &a.teamTemplatesUI
+	switch command.Kind {
+	case "team.template.list":
+		s.loading = false
+	case "team.template.save", "team.template.delete":
+		s.busy = false
+		if err == nil {
+			s.editing.Set(false)
+			s.deleting.Set(false)
+		}
+	default:
 		return
 	}
-	state := &a.teamTemplatesUI
-	if !state.loading || state.loadingKey != "global|" {
-		return
-	}
-	defer state.publish()
 	if err != nil {
-		state.loading, state.loadedKey, state.errorText = false, "global|", err.Error()
-		return
+		s.errorText = err.Error()
 	}
-	state.loading, state.loadedKey, state.errorText = false, "global|", ""
+	s.refresh()
 }
+
+func (s *teamTemplateSettingsState) refresh() {
+	if s.updates != nil {
+		s.updates.Set(s.updates.Peek() + 1)
+	}
+}
+func (s *teamTemplateSettingsState) isBusy() bool         { s.updates.Get(); return s.busy }
+func (s *teamTemplateSettingsState) errorMessage() string { s.updates.Get(); return s.errorText }

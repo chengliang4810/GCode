@@ -304,6 +304,15 @@ func pinSessionView(t *testing.T, core *Engine, sessionID string) func() {
 	return cancel
 }
 
+func currentSettings(t *testing.T, core *Engine) contracts.Settings {
+	t.Helper()
+	state, err := core.Snapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return state.Settings
+}
+
 func waitIdle(t *testing.T, core *Engine, sessionIDs ...string) contracts.Snapshot {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)

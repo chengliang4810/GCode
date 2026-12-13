@@ -64,7 +64,7 @@ func TestTeamToolsDoNotLeakIntoOrdinaryRuns(t *testing.T) {
 	}
 
 	lead := core.teamTools(contracts.Session{ID: "lead"}, &activeRun{teamInput: "请组队"}, ordinaryTools)
-	for _, name := range []string{"TeamCreate", "Agent", "TeamTask", "SendMessage", "TeamFinish"} {
+	for _, name := range []string{"TeamCreate", "TeamAddMember", "TeamTask", "SendMessage", "TeamFinish"} {
 		if !hasTool(lead, name) {
 			t.Fatalf("authorized lead is missing %s: %s", name, toolNameSet(lead))
 		}
@@ -88,7 +88,7 @@ func TestTeamMemberToolsAreLimitedToOwnTeam(t *testing.T) {
 	if !hasTool(tools, "TeamTask") || !hasTool(tools, "SendMessage") {
 		t.Fatalf("member tools are incomplete: %s", toolNameSet(tools))
 	}
-	for _, name := range []string{"TeamCreate", "Agent", "TeamFinish"} {
+	for _, name := range []string{"TeamCreate", "TeamAddMember", "TeamFinish"} {
 		if hasTool(tools, name) {
 			t.Fatalf("member received forbidden %s: %s", name, toolNameSet(tools))
 		}
@@ -105,7 +105,7 @@ func TestTeamMemberToolsAreLimitedToOwnTeam(t *testing.T) {
 
 func TestTeamMemberToolKeepsOtherMembersPrivateMessagesOutOfModelContext(t *testing.T) {
 	team := contracts.TeamRun{
-		ID: "team", Members: []contracts.TeamMember{{ID: "one", Profile: contracts.SubagentProfile{Prompt: "private profile"}}},
+		ID: "team", Members: []contracts.TeamMember{{ID: "one", Prompt: "private member instructions"}},
 		Messages: []contracts.TeamMessage{
 			{From: "lead", To: "two", Text: "private message"},
 			{From: "lead", To: "one", Text: "for member"},
@@ -156,11 +156,11 @@ func TestTeamCreateReplaysExistingTeamForStableCallID(t *testing.T) {
 
 func TestTeamCreateMemberSchemaUsesToolFieldNames(t *testing.T) {
 	var input teamCreateInput
-	if err := decodeTeamTool(json.RawMessage(`{"name":"Review","goal":"Review","members":[{"name":"reader","role":"read","profile_id":"Explore"}]}`), &input); err != nil {
+	if err := decodeTeamTool(json.RawMessage(`{"name":"Review","goal":"Review","members":[{"name":"reader","role":"read","prompt":"Review the tests."}]}`), &input); err != nil {
 		t.Fatal(err)
 	}
-	if len(input.Members) != 1 || input.Members[0].ProfileID != "Explore" {
-		t.Fatalf("member profile_id was not decoded: %+v", input.Members)
+	if len(input.Members) != 1 || input.Members[0].Prompt != "Review the tests." {
+		t.Fatalf("member prompt was not decoded: %+v", input.Members)
 	}
 }
 

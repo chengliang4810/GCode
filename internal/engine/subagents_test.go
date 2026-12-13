@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -567,6 +568,8 @@ func TestSubagentUsesFrozenProfileAndProviderConfiguration(t *testing.T) {
 		subagentText(w, model.Chat, "DONE")
 	}))
 	defer parent.Close()
+	release := sync.OnceFunc(func() { close(releaseParent) })
+	defer release()
 	child := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		childCalls.Add(1)
 		body := subagentRequest(t, r)
@@ -592,6 +595,7 @@ func TestSubagentUsesFrozenProfileAndProviderConfiguration(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("parent did not start")
 	}
+	state.Settings = currentSettings(t, core)
 	state.Settings.Subagents = nil
 	if err := core.Execute(context.Background(), contracts.Command{Kind: "settings.update", Settings: &state.Settings}); err != nil {
 		t.Fatal(err)
@@ -604,7 +608,7 @@ func TestSubagentUsesFrozenProfileAndProviderConfiguration(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	close(releaseParent)
+	release()
 	waitSubagentState(t, core, func(s contracts.Snapshot) bool { return len(s.Runs) == 2 && runsFinished(s) })
 	if childCalls.Load() != 1 {
 		t.Fatal("accepted profile was lost after its settings were edited")

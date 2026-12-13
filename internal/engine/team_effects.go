@@ -22,7 +22,7 @@ import (
 
 type teamToolContextKey struct{}
 
-func (e *Engine) teamMemberTools(session contracts.Session, tools []agent.Tool, resuming []model.Call, profiles []contracts.SubagentProfile) ([]agent.Tool, error) {
+func (e *Engine) teamMemberTools(session contracts.Session, tools []agent.Tool, resuming []model.Call) ([]agent.Tool, error) {
 	if session.TeamID == "" {
 		return tools, nil
 	}
@@ -37,20 +37,6 @@ func (e *Engine) teamMemberTools(session contracts.Session, tools []agent.Tool, 
 		return nil, errors.New("team member role is unavailable")
 	}
 	member := &team.Members[i]
-	if index := slices.IndexFunc(profiles, func(profile contracts.SubagentProfile) bool { return profile.ID == member.Profile.ID }); index >= 0 {
-		current := profiles[index]
-		if current.Disabled {
-			return nil, fmt.Errorf("team member profile %q was disabled", current.ID)
-		}
-		tools = slices.DeleteFunc(tools, func(tool agent.Tool) bool {
-			name := tool.Definition().Name
-			if name == "TeamTask" || name == "SendMessage" || name == "AskUserQuestion" {
-				return false
-			}
-			return deniedSubagentTool(current.DisallowedTools, name) ||
-				len(current.Tools) > 0 && !matchesSubagentTool(current.Tools, name)
-		})
-	}
 	if member.Tools == nil {
 		for _, tool := range tools {
 			member.Tools = append(member.Tools, tool.Definition().Name)
@@ -126,7 +112,7 @@ func (e *Engine) runTeamHook(ctx context.Context, session contracts.Session, inp
 
 func teamInternalTool(name string) bool {
 	switch name {
-	case "TeamCreate", "Agent", "TeamTask", "SendMessage", "TeamFinish", "AskUserQuestion", "TodoWrite", "goal_read":
+	case "TeamCreate", "TeamAddMember", "TeamTask", "SendMessage", "TeamFinish", "AskUserQuestion", "TodoWrite", "goal_read":
 		return true
 	default:
 		return false

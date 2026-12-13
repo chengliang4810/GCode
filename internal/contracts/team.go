@@ -16,14 +16,12 @@ type TeamTemplate struct {
 }
 
 type TeamMemberDefinition struct {
-	Name      string `json:"name" yaml:"name"`
-	Role      string `json:"role" yaml:"role"`
-	ProfileID string `json:"profileId" yaml:"profile"`
-	// Model and Effort are optional per-member declarations from a saved team
-	// template. They use a provider/model ID or "inherit". An omitted field leaves the
-	// selected profile/default value in place.
-	Model  string `json:"model,omitempty" yaml:"model,omitempty"`
-	Effort string `json:"effort,omitempty" yaml:"effort,omitempty"`
+	Name   string `json:"name"`
+	Role   string `json:"role,omitempty"`
+	Avatar string `json:"avatar,omitempty"`
+	Prompt string `json:"prompt,omitempty"`
+	Model  string `json:"model,omitempty"`
+	Effort string `json:"effort,omitempty"`
 }
 
 type TeamRun struct {
@@ -55,7 +53,8 @@ type TeamMember struct {
 	Role          string             `json:"role"`
 	Status        string             `json:"status"`
 	Reason        string             `json:"reason,omitempty"`
-	Profile       SubagentProfile    `json:"profile"`
+	Avatar        string             `json:"avatar,omitempty"`
+	Prompt        string             `json:"prompt,omitempty"`
 	Selection     ModelSelection     `json:"selection"`
 	ModelOverride *ModelSelection    `json:"modelOverride,omitempty"`
 	Usage         ModelRequestTotals `json:"usage"`
@@ -134,7 +133,6 @@ func CloneTeamRun(team TeamRun) TeamRun {
 	team.Template = CloneTeamTemplate(team.Template)
 	team.Members = slices.Clone(team.Members)
 	for i := range team.Members {
-		team.Members[i].Profile = CloneSubagentProfiles([]SubagentProfile{team.Members[i].Profile})[0]
 		team.Members[i].Tools = slices.Clone(team.Members[i].Tools)
 		team.Members[i].ModelOverride = copyPointer(team.Members[i].ModelOverride)
 	}

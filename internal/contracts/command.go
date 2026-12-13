@@ -453,10 +453,8 @@ func (c Command) Validate() error {
 // R14). It is required — a command without one would be a silent hole in the
 // idempotency story, so the host refuses it rather than running it unguarded.
 //
-// ExpectedRevision is the optional whole-domain precondition of §8.2. The host
-// does not enforce it yet and answers 400 for a non-zero value instead of
-// ignoring it: a caller that asked for a precondition must not silently get an
-// unguarded write.
+// ExpectedRevision is required for settings.update and refers to the revision
+// of the settings the caller edited. Append-only commands omit it.
 type CommandSubmission struct {
 	CommandID        string  `json:"commandId"`
 	ExpectedRevision uint64  `json:"expectedRevision,omitempty"`

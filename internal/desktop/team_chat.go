@@ -84,7 +84,14 @@ func (a *App) teamChatGroup(run contracts.TeamRun, messages []contracts.TeamMess
 	}
 	ui.Row().Key("team-message-group:"+first.ID).Style(s.Width(s.Fill), s.Gap(8), s.Justify(align), s.Align(s.Start)).Children(func() {
 		if !own {
-			controlInitialAvatar(from)
+			avatar := ""
+			for _, member := range run.Members {
+				if member.ID == first.From {
+					avatar = member.Avatar
+					break
+				}
+			}
+			controlInitialAvatar(from, avatar)
 		}
 		ui.Column().Style(s.MinWidth(0), s.MaxWidth(s.Percent(82)), s.Gap(4), s.Align(align)).Children(func() {
 			metadata := func() {

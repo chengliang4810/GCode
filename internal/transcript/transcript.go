@@ -175,6 +175,8 @@ func Title(block contracts.Block) (label, detail, glyph string, ok bool) {
 			return "Read conversation", detail, "chat-round-line", true
 		case "TeamCreate":
 			return "Create team", CommandDescription(t), "bot", true
+		case "TeamAddMember":
+			return "Add team member", CommandDescription(t), "bot", true
 		case "TeamTask":
 			return teamTaskTitle(t.Args), CommandDescription(t), "checklist", true
 		case "SendMessage":

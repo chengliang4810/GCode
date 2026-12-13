@@ -118,8 +118,8 @@ func (a *App) sideCommandFinished(command contracts.Command, err error) bool {
 }
 
 func (a *App) sendSideMessage(session contracts.Session, state *sideComposerState, text string) bool {
-	if session.SubagentType != "" {
-		state.setFailure(a.t("Subagent conversations are read-only."))
+	if session.ManagedExecution() {
+		state.setFailure(a.t("This conversation is read-only."))
 		return false
 	}
 	if state.Pending != nil || state.Importing > 0 || (strings.TrimSpace(text) == "" && len(state.Attachments) == 0) {
@@ -214,7 +214,7 @@ func (a *App) sideTranscript(sessionID string) {
 				}).Style(s.Grow(1), s.Width(s.Fill), s.Gap(0), s.Padding(20, 0))
 			})
 		})
-		if session.SubagentType != "" {
+		if session.ManagedExecution() {
 			a.subagentTranscriptFooter(session)
 			ui.Box().Style(s.Height(composerBottomInset))
 			return
@@ -265,7 +265,7 @@ func (a *App) subagentTranscriptFooter(session contracts.Session) {
 
 func (a *App) sideComposerView(session contracts.Session, state *sideComposerState) {
 	c := ui.Current()
-	if session.SubagentType != "" {
+	if session.ManagedExecution() {
 		return
 	}
 	controls := a.sideControls(session.ID, state)

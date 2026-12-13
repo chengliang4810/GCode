@@ -21,6 +21,7 @@ import (
 func TestContextMemoryPersistsAcrossDisableResumeAndFork(t *testing.T) {
 	home := t.TempDir()
 	core := openStorageTestCore(t, home)
+	defer core.Close()
 	if core.state.Settings.General.HierarchicalContext {
 		t.Fatal("feature must default off")
 	}
@@ -44,6 +45,7 @@ func TestContextMemoryPersistsAcrossDisableResumeAndFork(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Turning the feature off stops management, not retention of the archive.
+	settings = currentSettings(t, core)
 	settings.General.HierarchicalContext = false
 	if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
 		t.Fatal(err)

@@ -70,19 +70,13 @@ func (t teamModelTool) teamTaskModelIntent(input teamTaskInput) (subagentModelIn
 }
 
 func teamIntentMembers(members []contracts.TeamMember, target string) []contracts.TeamMember {
-	var named, typed []contracts.TeamMember
+	var named []contracts.TeamMember
 	for _, member := range members {
 		if strings.EqualFold(target, member.Name) || strings.EqualFold(target, member.ID) {
 			named = append(named, member)
 		}
-		if strings.EqualFold(target, member.Profile.ID) || strings.EqualFold(target, member.Profile.Name) {
-			typed = append(typed, member)
-		}
 	}
-	if len(named) > 0 {
-		return named
-	}
-	return typed
+	return named
 }
 
 func containsTeamMember(members []contracts.TeamMember, id string) bool {

@@ -470,7 +470,7 @@ func (a *App) teamWorkspaceMembers(run contracts.TeamRun) {
 					// TODO(mygo 1.0): .Background(teamStatusColor(a.palette, status)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Box().Style(style.Width(8), style.Height(8), style.Radius(4), style.Background(teamStatusColor(a.palette, status)), style.NoShrink(true))
 					ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-						ui.Text(member.Name).Style(style.Width(style.Fill))
+						ui.Text(strings.TrimSpace(member.Avatar + " " + member.Name)).Style(style.Width(style.Fill))
 						ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(6)).Children(func() {
 							// TODO(mygo 1.0): .TextColor(a.palette.Readable(teamStatusColor(a.palette, status))) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Text(tr(status)).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Readable(teamStatusColor(a.palette, status))), style.SingleLine(true))

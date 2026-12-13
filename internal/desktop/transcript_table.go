@@ -450,7 +450,7 @@ func (a *App) addTranscriptTableToDraft(sessionID, table string) {
 	draft, focus := &a.draft, &a.focusComposer
 	if side := a.sideComposers[sessionID]; sessionID != a.sessionID && side != nil {
 		for _, session := range a.state.Sessions {
-			if session.ID == sessionID && session.SubagentType == "" {
+			if session.ID == sessionID && !session.ManagedExecution() {
 				draft, focus = &side.Draft, &side.FocusPending
 				break
 			}

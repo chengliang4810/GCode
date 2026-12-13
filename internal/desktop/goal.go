@@ -119,7 +119,7 @@ func (a *App) goalBanner(session contracts.Session) {
 func (a *App) drawGoalBanner(sessionID string, read func() contracts.Session) {
 	ui.DynamicOn(func() string {
 		session := read()
-		if session.SubagentType != "" || session.Goal == nil {
+		if session.ManagedExecution() || session.Goal == nil {
 			return ""
 		}
 		return session.Goal.ID

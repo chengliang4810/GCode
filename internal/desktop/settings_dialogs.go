@@ -120,6 +120,7 @@ func (a *App) settingsRemovalDialog() {
 			textButton(tr("Remove")).Label(tr("Confirm delete")).OnClick(func() {
 				state.visibility().Set(false)
 				switch state.Kind {
+
 				case "provider":
 					a.dispatch(contracts.Command{Kind: "provider.delete", ID: state.ID})
 				case "mcp", "skill", "command":
@@ -147,12 +148,6 @@ func (a *App) settingsRemovalDialog() {
 
 func (a *App) selectSettingsSection(section string) {
 	section = a.canonicalSettingsSection(section)
-	if section != "Subagents" {
-		a.teamTemplatesUI.detailsVisibility().Set(false)
-	}
-	if section == "Subagents" && a.section != section {
-		a.teamTemplatesUI.loadedKey = ""
-	}
 	if a.section == "Model settings" && section != a.section && a.modelsUI.inlineID != "" {
 		if a.modelsUI.inlineSaving {
 			a.modelsUI.nextSection = section

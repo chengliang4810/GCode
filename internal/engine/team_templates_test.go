@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -25,30 +26,16 @@ func TestTeamTemplatesDiscoverProjectOverrideAndSave(t *testing.T) {
 	if err := os.MkdirAll(projectTemplateRoot, 0700); err != nil {
 		t.Fatal(err)
 	}
-	global := []byte("---\nid: review\nname: Global review\nmembers:\n  - name: global\n    role: Review\n    profile: general-purpose\n---\nGlobal instructions\n")
-	project := []byte("---\nid: review\nname: Project review\nmembers:\n  - name: project\n    role: Review\n    profile: general-purpose\n---\nProject instructions\n")
-	if err := os.WriteFile(filepath.Join(globalRoot, "review.md"), global, 0600); err != nil {
+	global := []byte(`{"id": "review", "name": "Global review", "instructions": "Global instructions", "members": [{"name": "global", "role": "Review", "prompt": "Work on your assigned review."}]}`)
+	project := []byte(`{"id": "review", "name": "Project review", "instructions": "Project instructions", "members": [{"name": "project", "role": "Review", "prompt": "Work on your assigned review."}]}`)
+	if err := os.WriteFile(filepath.Join(globalRoot, "review.json"), global, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(projectTemplateRoot, "review.md"), project, 0600); err != nil {
-		t.Fatal(err)
-	}
-	projectAgents := filepath.Join(projectRoot, ".agents", "agents")
-	if err := os.MkdirAll(projectAgents, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(projectAgents, "file-review.md"), []byte("---\nname: file-review\ndescription: Project file reviewer\n---\nReview the project files.\n"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(projectTemplateRoot, "review.json"), project, 0600); err != nil {
 		t.Fatal(err)
 	}
 	core.mu.Lock()
 	leader := newTestSession(t, core, projectID, "Template lead")
-	profiles := core.teamProfilesLocked(leader.ID)
-	core.mu.Unlock()
-	if !containsSubagentProfile(profiles, "file-review") {
-		t.Fatalf("project agent definition was not available to team creation: %+v", profiles)
-	}
-
-	core.mu.Lock()
 	templates, err := core.discoverTeamTemplatesLocked(projectID, "", "")
 	core.mu.Unlock()
 	if err != nil {
@@ -61,19 +48,20 @@ func TestTeamTemplatesDiscoverProjectOverrideAndSave(t *testing.T) {
 
 	saved := contracts.TeamTemplate{
 		ID: "implementation", Name: "Implementation", Scope: teamTemplateProjectScope, ProjectID: projectID,
-		Instructions: "Implement the assigned change.", Members: []contracts.TeamMemberDefinition{{Name: "builder", Role: "Build", ProfileID: "general-purpose"}},
+		Instructions: "Implement the assigned change.", Members: []contracts.TeamMemberDefinition{{Name: "builder", Role: "Build", Prompt: "Build the assigned change", Avatar: "🛠"}},
 	}
 	if err := core.Execute(t.Context(), contracts.Command{Kind: "team.template.save", Team: &contracts.TeamCommand{
 		ProjectID: projectID, Scope: teamTemplateProjectScope, Template: &saved,
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile(filepath.Join(projectTemplateRoot, "implementation.md"))
+	data, err := os.ReadFile(filepath.Join(projectTemplateRoot, "implementation.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(data) == 0 || string(data) == "Implement the assigned change." {
-		t.Fatalf("saved template was not written as frontmatter markdown: %q", data)
+	var decoded contracts.TeamTemplate
+	if err := json.Unmarshal(data, &decoded); err != nil || decoded.Members[0] != saved.Members[0] || decoded.Instructions != saved.Instructions {
+		t.Fatalf("JSON template did not round trip: %s (%v)", data, err)
 	}
 	globalSaved := contracts.TeamTemplate{ID: "global-save", Name: "Global save", Scope: teamTemplateGlobalScope}
 	if err := core.Execute(t.Context(), contracts.Command{Kind: "team.template.save", Team: &contracts.TeamCommand{
@@ -81,10 +69,10 @@ func TestTeamTemplatesDiscoverProjectOverrideAndSave(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(globalRoot, "global-save.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(globalRoot, "global-save.json")); err != nil {
 		t.Fatalf("global template was written outside the global directory: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(projectTemplateRoot, "global-save.md")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(projectTemplateRoot, "global-save.json")); !os.IsNotExist(err) {
 		t.Fatalf("global template unexpectedly shadowed the project directory")
 	}
 
@@ -116,10 +104,10 @@ func TestTeamTemplatesDiscoverProjectOverrideAndSave(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(worktree, ".agents", teamTemplateDirectory, "worktree-only.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(worktree, ".agents", teamTemplateDirectory, "worktree-only.json")); err != nil {
 		t.Fatalf("template was not saved in the conversation's worktree: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(projectTemplateRoot, "worktree-only.md")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(projectTemplateRoot, "worktree-only.json")); !os.IsNotExist(err) {
 		t.Fatalf("template unexpectedly changed the project checkout: %v", err)
 	}
 
@@ -147,13 +135,4 @@ func TestTeamTemplatesDiscoverProjectOverrideAndSave(t *testing.T) {
 	if len(worktreeChoices) != 3 || worktreeChoices[1].Name != "Global review" || worktreeChoices[2].ID != "worktree-only" {
 		t.Fatalf("unexpected worktree picker choices: %+v", worktreeChoices)
 	}
-}
-
-func containsSubagentProfile(profiles []contracts.SubagentProfile, id string) bool {
-	for _, profile := range profiles {
-		if profile.ID == id {
-			return true
-		}
-	}
-	return false
 }

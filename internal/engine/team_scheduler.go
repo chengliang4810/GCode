@@ -296,8 +296,10 @@ func (e *Engine) startTeamTaskLocked(team *contracts.TeamRun, taskIndex int, mem
 	selection := teamMemberModelSelection(*member)
 	if task.AcceptedModel != nil {
 		selection = *task.AcceptedModel
-	} else if task.ModelOverride != nil {
-		selection = overlaySubagentModel(selection, *task.ModelOverride)
+	} else {
+		if task.ModelOverride != nil {
+			selection = overlaySubagentModel(selection, *task.ModelOverride)
+		}
 	}
 	session.ModelID, session.ReasoningLevel = selection.ModelID, selection.Reasoning
 	e.state.Sessions[memberIndex] = session
@@ -319,10 +321,9 @@ func (e *Engine) startTeamTaskLocked(team *contracts.TeamRun, taskIndex int, mem
 		messageID = e.state.Messages[session.ID][len(e.state.Messages[session.ID])-1].ID
 		e.appendTaskInputLocked(session, model.Message{Role: "user", Text: prompt, SourceText: prompt})
 	}
-	profile := contracts.CloneSubagentProfiles([]contracts.SubagentProfile{member.Profile})[0]
 	child := &subagentExecution{
 		startContext: e.background, started: make(chan struct{}), parentSessionID: team.SessionID,
-		profile: profile, background: false, providers: slices.Clone(e.providers), teamTaskID: task.ID,
+		background: false, providers: slices.Clone(e.providers), teamTaskID: task.ID,
 	}
 	if child.startContext == nil {
 		child.startContext = context.Background()
@@ -373,10 +374,9 @@ func (e *Engine) startTeamMessageLocked(team *contracts.TeamRun, member *contrac
 			return fmt.Errorf("team message needs review: %s", reason)
 		}
 	}
-	profile := contracts.CloneSubagentProfiles([]contracts.SubagentProfile{member.Profile})[0]
 	child := &subagentExecution{
 		startContext: e.background, started: make(chan struct{}), parentSessionID: team.SessionID,
-		profile: profile, background: false, providers: slices.Clone(e.providers),
+		background: false, providers: slices.Clone(e.providers),
 	}
 	if child.startContext == nil {
 		child.startContext = context.Background()
@@ -416,7 +416,7 @@ func (e *Engine) createTeamMemberSessionLocked(leader contracts.Session, team co
 	session.ID, session.StorageError = sessionID, ""
 	session.Title = createTeamMemberTitle(team, member)
 	session.ParentSessionID, session.ParentRunID = leader.ID, ""
-	session.SideChat, session.SubagentType = true, member.Profile.ID
+	session.SideChat = true
 	session.TeamID, session.TeamMemberID = team.ID, member.ID
 	session.Status, session.LastOutcome = contracts.Idle, ""
 	session.RunningSubagents, session.Unread = 0, false

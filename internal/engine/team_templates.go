@@ -1,17 +1,15 @@
 package engine
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 	"unicode"
-
-	"go.yaml.in/yaml/v3"
 
 	"gcode/internal/contracts"
 	"gcode/internal/storage"
@@ -24,16 +22,6 @@ const (
 	teamTemplateGlobalScope  = "global"
 	teamTemplateProjectScope = "project"
 )
-
-type teamTemplateFrontmatter struct {
-	ID           string                           `yaml:"id"`
-	Name         string                           `yaml:"name"`
-	Description  string                           `yaml:"description"`
-	Instructions string                           `yaml:"instructions"`
-	Scope        string                           `yaml:"scope"`
-	ProjectID    string                           `yaml:"projectId"`
-	Members      []contracts.TeamMemberDefinition `yaml:"members"`
-}
 
 // discoverTeamTemplatesLocked reads the requested global/project scopes. Files
 // are the source of truth; the returned values are detached before they enter
@@ -102,7 +90,7 @@ func (e *Engine) readTeamTemplateDirectoryLocked(directory, projectID string, re
 		return fmt.Errorf("read team templates: %w", err)
 	}
 	for _, entry := range entries {
-		if entry.IsDir() || entry.Type()&os.ModeSymlink != 0 || filepath.Ext(entry.Name()) != ".md" {
+		if entry.IsDir() || entry.Type()&os.ModeSymlink != 0 || filepath.Ext(entry.Name()) != ".json" {
 			continue
 		}
 		path := filepath.Join(directory, entry.Name())
@@ -152,62 +140,36 @@ func parseTeamTemplate(filename string, data []byte, projectID string) (contract
 	if !validTeamTemplateSlug(slug) {
 		return contracts.TeamTemplate{}, errors.New("file name is not a valid template slug")
 	}
-	content := strings.ReplaceAll(string(data), "\r\n", "\n")
-	frontmatter, body, hasFrontmatter := splitTeamTemplateFrontmatter(content)
-	if strings.HasPrefix(content, "---\n") && !hasFrontmatter {
-		return contracts.TeamTemplate{}, errors.New("frontmatter is missing its closing delimiter")
+	var template contracts.TeamTemplate
+	if err := json.Unmarshal(data, &template); err != nil {
+		return template, err
 	}
-	meta := teamTemplateFrontmatter{}
-	if hasFrontmatter && strings.TrimSpace(frontmatter) != "" {
-		if err := yaml.Unmarshal([]byte(frontmatter), &meta); err != nil {
-			return contracts.TeamTemplate{}, err
-		}
+	if template.ID == "" {
+		template.ID = slug
 	}
-	if meta.ID == "" {
-		meta.ID = slug
+	if template.ID != slug {
+		return template, errors.New("template id must match its file name")
 	}
-	if meta.ID != slug {
-		return contracts.TeamTemplate{}, errors.New("template id must match its file name")
-	}
-	if !validTeamTemplateSlug(meta.ID) {
-		return contracts.TeamTemplate{}, errors.New("template id is not a valid slug")
-	}
-	if meta.Name == "" {
-		meta.Name = strings.ReplaceAll(slug, "-", " ")
-	}
+	template.Scope, template.ProjectID = teamTemplateGlobalScope, projectID
 	if projectID != "" {
-		meta.Scope, meta.ProjectID = teamTemplateProjectScope, projectID
-	} else {
-		meta.Scope, meta.ProjectID = teamTemplateGlobalScope, ""
+		template.Scope = teamTemplateProjectScope
 	}
-	if meta.Instructions == "" {
-		meta.Instructions = strings.TrimSpace(body)
-	}
-	for i := range meta.Members {
-		meta.Members[i].Name = strings.TrimSpace(meta.Members[i].Name)
-		meta.Members[i].Role = strings.TrimSpace(meta.Members[i].Role)
-		meta.Members[i].ProfileID = strings.TrimSpace(meta.Members[i].ProfileID)
-		if meta.Members[i].Name == "" || meta.Members[i].ProfileID == "" {
-			return contracts.TeamTemplate{}, fmt.Errorf("member %d needs name and profile", i+1)
-		}
-	}
-	return contracts.TeamTemplate{
-		ID: meta.ID, Name: strings.TrimSpace(meta.Name), Description: strings.TrimSpace(meta.Description),
-		Instructions: strings.TrimSpace(meta.Instructions), Scope: strings.TrimSpace(meta.Scope), ProjectID: meta.ProjectID,
-		Members: slices.Clone(meta.Members),
-	}, nil
+	return template, validateTeamTemplate(template)
 }
 
-func splitTeamTemplateFrontmatter(content string) (header, body string, ok bool) {
-	if !strings.HasPrefix(content, "---\n") {
-		return "", content, false
+func validateTeamTemplate(template contracts.TeamTemplate) error {
+	if strings.TrimSpace(template.Name) == "" {
+		return errors.New("team template name is required")
 	}
-	rest := content[len("---\n"):]
-	index := strings.Index(rest, "\n---\n")
-	if index < 0 {
-		return "", content, false
+	names := make(map[string]bool, len(template.Members))
+	for _, member := range template.Members {
+		name := strings.TrimSpace(member.Name)
+		if name == "" || names[name] {
+			return errors.New("team member names must be nonempty and unique")
+		}
+		names[name] = true
 	}
-	return rest[:index], rest[index+len("\n---\n"):], true
+	return nil
 }
 
 func validTeamTemplateSlug(value string) bool {
@@ -266,31 +228,14 @@ func teamTemplatePath(e *Engine, template contracts.TeamTemplate, sessionID stri
 		if err != nil {
 			return "", err
 		}
-		return filepath.Join(directory, slug+".md"), nil
+		return filepath.Join(directory, slug+".json"), nil
 	}
-	return filepath.Join(e.storage.ConfigDirectory(), teamTemplateDirectory, slug+".md"), nil
-}
-
-func marshalTeamTemplate(template contracts.TeamTemplate) []byte {
-	meta := teamTemplateFrontmatter{
-		ID: template.ID, Name: template.Name, Description: template.Description, Scope: template.Scope,
-		ProjectID: template.ProjectID, Members: template.Members,
-	}
-	header, _ := yaml.Marshal(meta)
-	instructions := strings.TrimSpace(template.Instructions)
-	if instructions == "" {
-		return append([]byte("---\n"), append(header, []byte("---\n")...)...)
-	}
-	data := append([]byte("---\n"), header...)
-	data = append(data, "---\n\n"...)
-	data = append(data, instructions...)
-	data = append(data, '\n')
-	return data
+	return filepath.Join(e.storage.ConfigDirectory(), teamTemplateDirectory, slug+".json"), nil
 }
 
 func (e *Engine) saveTeamTemplateLocked(template contracts.TeamTemplate, sessionID string) error {
-	if strings.TrimSpace(template.Name) == "" {
-		return errors.New("team template name is required")
+	if err := validateTeamTemplate(template); err != nil {
+		return err
 	}
 	if template.ID == "" {
 		template.ID = normalizeTeamTemplateSlug(template.Name)
@@ -331,7 +276,14 @@ func (e *Engine) saveTeamTemplateLocked(template contracts.TeamTemplate, session
 		return err
 	}
 	defer root.Close()
-	if err := storage.WriteBytesRoot(root, filepath.Base(path), marshalTeamTemplate(template)); err != nil {
+	data, err := json.MarshalIndent(template, "", "  ")
+	if err != nil {
+		return err
+	}
+	if len(data)+1 > teamTemplateMaxBytes {
+		return fmt.Errorf("template exceeds %d bytes", teamTemplateMaxBytes)
+	}
+	if err := storage.WriteBytesRoot(root, filepath.Base(path), append(data, '\n')); err != nil {
 		return fmt.Errorf("save team template: %w", err)
 	}
 	return nil

@@ -122,7 +122,7 @@ func (n *desktopNotifications) Observe(snapshot contracts.Snapshot, focused bool
 			continue
 		}
 		session, ok := notificationSession(snapshot, run.SessionID)
-		if !ok || session.SubagentType != "" {
+		if !ok || session.ManagedExecution() {
 			continue
 		}
 		switch run.Status {
@@ -137,7 +137,7 @@ func (n *desktopNotifications) Observe(snapshot contracts.Snapshot, focused bool
 		}
 	}
 	for _, session := range snapshot.Sessions {
-		if session.SubagentType != "" {
+		if session.ManagedExecution() {
 			continue
 		}
 		previous := n.sessions[session.ID]

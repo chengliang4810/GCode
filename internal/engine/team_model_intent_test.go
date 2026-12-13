@@ -27,11 +27,10 @@ func TestTeamModelToolResultReportsDecision(t *testing.T) {
 }
 
 func TestTeamModelIntentRequiresClearTargetAndScopeForPersistentChange(t *testing.T) {
-	profile := contracts.SubagentProfile{ID: "reviewer", Name: "Reviewer"}
 	core := &Engine{state: contracts.Snapshot{TeamRuns: []contracts.TeamRun{{
 		ID: "review", SessionID: "lead", Status: teamStatusActive,
-		Members: []contracts.TeamMember{{ID: "quick", Name: "常规评审", Profile: profile},
-			{ID: "deep", Name: "深度评审", Profile: profile}},
+		Members: []contracts.TeamMember{{ID: "quick", Name: "常规评审"},
+			{ID: "deep", Name: "深度评审"}},
 	}}}}
 	providers := []model.Provider{{ID: "fixture", Models: []model.Model{{ID: "deep"}}}}
 	run := &activeRun{providers: providers}
@@ -42,7 +41,7 @@ func TestTeamModelIntentRequiresClearTargetAndScopeForPersistentChange(t *testin
 	}
 	run.modelIntents = parseSubagentModelIntents("这个团队以后让 Reviewer 用 fixture/deep 模型", providers)
 	if _, _, err := tool.teamTaskModelIntent(command); err == nil {
-		t.Fatal("persistent change ambiguously matched two members")
+		t.Fatal("persistent change matched an unrelated profile name")
 	}
 	run.modelIntents = parseSubagentModelIntents("让深度评审这次用 fixture/deep 模型", providers)
 	if _, _, err := tool.teamTaskModelIntent(command); err == nil {
@@ -77,6 +76,9 @@ func TestTeamModelOverrideTargetsOneMemberAndOneTask(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		if strings.Contains(messages, "You are a team member") {
+			if !strings.Contains(messages, "Team member instructions:\nReview the tests.") {
+				t.Error("member model did not receive the instructions from the team definition")
+			}
 			team := state.TeamRuns[0]
 			for _, task := range team.Tasks {
 				if task.Status != "running" {
@@ -99,7 +101,7 @@ func TestTeamModelOverrideTargetsOneMemberAndOneTask(t *testing.T) {
 		}
 		switch leadCalls.Add(1) {
 		case 1:
-			teamFixtureCall(w, "create-model-team", "TeamCreate", `{"name":"Review","goal":"Review tests","members":[{"name":"常规评审","role":"review","profile_id":"general-purpose"},{"name":"深度评审","role":"review","profile_id":"general-purpose"}]}`)
+			teamFixtureCall(w, "create-model-team", "TeamCreate", `{"name":"Review","goal":"Review tests","members":[{"name":"常规评审","role":"review","prompt":"Review the tests."},{"name":"深度评审","role":"review","prompt":"Review the tests."}]}`)
 		case 2:
 			team := state.TeamRuns[0]
 			args := fmt.Sprintf(`{"team_id":%q,"action":"add","title":"Wrong review","owner_id":%q,"model":"fixture/deep","effort":"high"}`,
