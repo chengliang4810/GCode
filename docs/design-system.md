@@ -2,7 +2,7 @@
 
 > 状态快照：2026-12-03。本文记录当前代码已经拥有的基础、仍然分散的交互，以及按风险排序的迁移路线。它不是新的视觉规格；`AGENTS.md` 和 [`ui-controls.md`](ui-controls.md) 仍是控件外观、设置页门禁和移动端边界的规范来源。
 
-按文件和声明核对组件及 token，参见 [源码清单](design-system-inventory.md)；后续变更可使用 [设计系统复审 skill](../.agents/skills/gcode-design-system-review/SKILL.md) 检查边界与回归证据。
+按文件和声明核对组件及 token，参见 [源码清单](design-system-inventory.md)；后续变更可使用 [设计系统复审 skill](../.claude/skills/gcode-design-system-review/SKILL.md) 检查边界与回归证据。
 
 ## 1. 结论
 

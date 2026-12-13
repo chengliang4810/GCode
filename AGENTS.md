@@ -18,8 +18,8 @@
 | 应用显示名、可执行文件、安装包、bundle | `GCode` |
 | 内部命令/包、主题及代码标识 | `gcode`；环境变量前缀 `GCODE`；仓库风格 slug `g-code` |
 | 上游来源、许可证、冻结参考代码及历史验收证据 | 保留 Zeron 名称 |
-| Go 开发 | `.agents/skills/golang-how-to/SKILL.md` |
-| 原生 MyGo 修改 | `.agents/skills/mygo-maintenance/SKILL.md` |
+| Go 开发 | `.claude/skills/golang-how-to/SKILL.md` |
+| 原生 MyGo 修改 | `.claude/skills/mygo-maintenance/SKILL.md` |
 | UI 修改（先读，确认同类页面及共享入口） | `docs/ui-controls.md` |
 | 设计系统清单、组件分层与迁移边界 | `docs/design-system.md` |
 | 原生桌面端到端测试 | `docs/desktop-testing.md` |
