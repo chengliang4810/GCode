@@ -4,6 +4,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strings"
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
@@ -265,12 +266,24 @@ func (e *Engine) restoreGoalInputsLocked(sessionID string, run *activeRun) {
 	if len(run.pending) == 0 {
 		return
 	}
+	// Retry only the undelivered input. The remaining queue may have been
+	// manually reordered, including rows owned by unrelated conversations.
+	restored := make([]contracts.QueuedMessage, 0, len(run.pending))
 	for _, item := range run.pending {
-		e.state.Queue = append(e.state.Queue, item)
+		restored = append(restored, item)
 	}
-	slices.SortStableFunc(e.state.Queue, func(a, b contracts.QueuedMessage) int {
-		return a.CreatedAt.Compare(b.CreatedAt)
+	slices.SortFunc(restored, func(a, b contracts.QueuedMessage) int {
+		if order := a.CreatedAt.Compare(b.CreatedAt); order != 0 {
+			return order
+		}
+		return strings.Compare(a.ID, b.ID)
 	})
+	at := 0
+	if run.inputInterrupt && run.nextInput != nil {
+		// Send now already owns the first slot, even across a restart.
+		at = e.queuedIndexLocked(run.nextInput.ID, sessionID) + 1
+	}
+	e.state.Queue = slices.Insert(e.state.Queue, at, restored...)
 	e.history[sessionID] = slices.DeleteFunc(e.history[sessionID], func(message model.Message) bool {
 		return slices.ContainsFunc(message.InputIDs, func(id string) bool { _, found := run.pending[id]; return found })
 	})

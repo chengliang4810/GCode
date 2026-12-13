@@ -191,6 +191,42 @@ func TestQueueHandoffFailurePreservesOrder(t *testing.T) {
 	}
 }
 
+func TestRestoreGoalInputPreservesManualQueueOrder(t *testing.T) {
+	core, sessionID := queueCore(t)
+	core.mu.Lock()
+	defer core.mu.Unlock()
+	base := time.Now()
+	retry := queuedRow(sessionID, "retry", "Retry", base.Add(4*time.Second))
+	priority := queuedRow(sessionID, "now", "Send now", base.Add(5*time.Second))
+	for _, tc := range []struct {
+		name      string
+		interrupt bool
+		want      string
+	}{
+		{"paused", false, "retry,b,y,a,x"},
+		{"send now", true, "now,retry,b,y,a,x"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			core.state.Queue = []contracts.QueuedMessage{
+				queuedRow(sessionID, "b", "B", base.Add(2*time.Second)),
+				queuedRow("other", "y", "Y", base.Add(3*time.Second)),
+				queuedRow(sessionID, "a", "A", base),
+				queuedRow("other", "x", "X", base.Add(time.Second)),
+			}
+			run := &activeRun{pending: map[string]contracts.QueuedMessage{retry.ID: retry}}
+			if tc.interrupt {
+				core.state.Queue = append([]contracts.QueuedMessage{priority}, core.state.Queue...)
+				run.inputInterrupt, run.nextInput = true, &priority
+			}
+			core.restoreGoalInputsLocked(sessionID, run)
+			core.restoreGoalInputsLocked(sessionID, run)
+			if got := queueIDs(core.state.Queue); got != tc.want {
+				t.Fatalf("restored queue = %s, want %s", got, tc.want)
+			}
+		})
+	}
+}
+
 // A queue row's Send now stops the live response instead of waiting for it,
 // and the row opens the next turn ahead of the rows that were queued before
 // it. The remaining rows still follow one turn at a time.

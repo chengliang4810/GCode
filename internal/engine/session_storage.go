@@ -282,20 +282,25 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 	if hashes == nil {
 		hashes = map[string][32]byte{}
 	}
-	type pendingRecord struct{ rootID, sessionID, previous, name string }
+	type pendingRecord struct {
+		rootID, sessionID, previous, name string
+		created                           bool
+	}
 	var written []pendingRecord
 	var unavailable []string
-	saved := make(map[string]struct{}, len(dirty))
+	saved := make([]int, 0, len(dirty))
 	defer func() {
 		if resultErr == nil {
 			return
 		}
 		for _, record := range written {
-			e.removeSessionRecord(record.rootID, record.sessionID, record.name)
+			if record.created {
+				e.removeSessionRecord(record.rootID, record.sessionID, record.name)
+			}
 		}
 		e.collectSessionImages(unreferencedImages(e.sessionImages, imageCandidates))
 	}()
-	for _, session := range e.state.Sessions {
+	for i, session := range e.state.Sessions {
 		if !e.loadedSessions[session.ID] {
 			continue
 		}
@@ -346,32 +351,34 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 		previous := records[session.ID]
 		var hash [32]byte
 		var record string
+		var data []byte
+		var created bool
 		imageHashes, err := e.storeSessionImages(&disk, imageCandidates)
 		if err == nil {
-			data, encodeErr := e.marshalSessionRecord(disk)
-			if encodeErr != nil {
-				return encodeErr
-			}
+			data, err = e.marshalSessionRecord(disk)
+		}
+		if err == nil {
 			hash = sha256.Sum256(data)
-			if committed, ok := e.sessionHashes[session.ID]; ok && committed == hash {
+			if committed, ok := e.sessionHashes[session.ID]; previous != "" && ok && committed == hash {
 				record = previous
 			} else {
 				record = hex.EncodeToString(hash[:])
-				err = e.writeSessionRecord(session, record, data)
 			}
+			created, err = e.writeSessionRecord(session, record, data)
 		}
 		if err != nil {
-			e.state.Sessions[e.sessionIndex(session.ID)].StorageError = err.Error()
-			e.persistErrors = append(e.persistErrors, fmt.Errorf("save conversation %s: %w", session.ID, err))
-			if records[session.ID] == "" || slices.Contains(required, session.ID) {
-				return fmt.Errorf("save conversation %s: %w", session.ID, err)
+			e.state.Sessions[i].StorageError = err.Error()
+			saveErr := fmt.Errorf("save conversation %s: %w", session.ID, err)
+			e.persistErrors = append(e.persistErrors, saveErr)
+			if previous == "" || slices.Contains(required, session.ID) {
+				return saveErr
 			}
-			// An unavailable historical root must not prevent commits on other roots.
+			// Keep unrelated saves independent of a failing historical record.
 			unavailable = append(unavailable, session.ID)
 			continue
 		}
 		if record != previous {
-			written = append(written, pendingRecord{session.StorageRootID, session.ID, previous, record})
+			written = append(written, pendingRecord{session.StorageRootID, session.ID, previous, record, created})
 		}
 		updateSessionImageRefs(images, session.ID, session.StorageRootID, imageHashes, imageCandidates)
 		outputRefs[session.ID] = toolOutputFiles(disk)
@@ -383,7 +390,7 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 		} else {
 			delete(schedules, session.ID)
 		}
-		saved[session.ID] = struct{}{}
+		saved = append(saved, i)
 	}
 	snapshot := contracts.Snapshot{
 		Terminals: slices.DeleteFunc(slices.Clone(e.state.Terminals), func(terminal contracts.Terminal) bool { return terminal.SessionID != "" }),
@@ -482,8 +489,9 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 	e.sessionImages = images
 	e.imageGarbage = e.collectSessionImages(imageGarbage)
 	e.commitStandaloneTerminals(&snapshot)
-	for sessionID := range saved {
-		delete(e.sessionDirty, sessionID)
+	for _, i := range saved {
+		e.state.Sessions[i].StorageError = ""
+		delete(e.sessionDirty, e.state.Sessions[i].ID)
 	}
 	for sessionID := range e.sessionDirty {
 		if e.sessionIndex(sessionID) < 0 {
@@ -508,14 +516,19 @@ func validRecordHash(value string) bool {
 	return true
 }
 
-func (e *Engine) writeSessionRecord(session contracts.Session, record string, data []byte) error {
+// Only newly created records belong to this transaction's rollback. A prior
+// commit may already reference the same content, even after a failed sync.
+func (e *Engine) writeSessionRecord(session contracts.Session, record string, data []byte) (created bool, err error) {
 	folder, err := e.openStoredSessionDirectory(session.StorageRootID, session.ID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer folder.Close()
-	// persistLocked supplies the bytes directly from json.Marshal.
-	return storage.WriteBytesRoot(folder, record+".json", data)
+	if err := verifySessionRecord(folder, record); !errors.Is(err, os.ErrNotExist) {
+		return false, err
+	}
+	err = storage.WriteBytesRoot(folder, record+".json", data)
+	return err == nil, err
 }
 
 func (e *Engine) removeSessionRecord(rootID, sessionID, record string) error {
@@ -538,25 +551,36 @@ func (e *Engine) cleanSessionRecords(rootID, sessionID, previous, current string
 	defer folder.Close()
 	// Only the indexed predecessor may be collected; a hash-shaped filename
 	// found during a directory scan does not grant the application ownership.
-	name := previous + ".json"
-	file, err := folder.Open(name)
-	if err != nil {
-		return
-	}
-	digest := sha256.New()
-	if _, err := io.Copy(digest, file); err != nil {
-		_ = file.Close()
-		return
-	}
-	if err := file.Close(); err != nil {
-		return
-	}
-	if hex.EncodeToString(digest.Sum(nil)) == previous {
+	if verifySessionRecord(folder, previous) == nil {
 		// The new record and index are already durable. This is best-effort
 		// garbage collection: a crash may retain an unreferenced predecessor,
 		// but cannot lose committed data. It needs no additional directory sync.
-		_ = folder.Remove(name)
+		_ = folder.Remove(previous + ".json")
 	}
+}
+
+func verifySessionRecord(folder *os.Root, record string) error {
+	name := record + ".json"
+	info, err := folder.Lstat(name)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return errors.New("conversation record is not a regular file")
+	}
+	file, err := folder.Open(name)
+	if err != nil {
+		return err
+	}
+	digest := sha256.New()
+	_, err = io.Copy(digest, file)
+	if err := errors.Join(err, file.Close()); err != nil {
+		return err
+	}
+	if hex.EncodeToString(digest.Sum(nil)) != record {
+		return errors.New("conversation record checksum does not match its name")
+	}
+	return nil
 }
 
 // Only empty reservations created by a failed command may be removed. Never

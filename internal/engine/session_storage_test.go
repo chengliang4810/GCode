@@ -343,6 +343,146 @@ func TestDirtyPersistenceSkipsUnchangedConversationThatCannotEncode(t *testing.T
 	}
 }
 
+func TestDirtyPersistenceIsolatesEncodingFailureAndRetries(t *testing.T) {
+	core := openStorageTestCore(t, t.TempDir())
+	defer core.Close()
+	core.mu.Lock()
+	defer core.mu.Unlock()
+	bad := newTestSession(t, core, "", "previous title")
+	good := newTestSession(t, core, "", "other conversation")
+	if err := core.persistLocked(bad.ID, good.ID); err != nil {
+		t.Fatal(err)
+	}
+	previous := core.sessionRecords[bad.ID]
+	core.state.Sessions[core.sessionIndex(bad.ID)].Title = "pending title"
+	core.state.Messages[bad.ID] = []contracts.Message{{
+		SessionID: bad.ID, Role: "user", CreatedAt: time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC),
+	}}
+	if err := core.persistLocked(bad.ID); err == nil {
+		t.Fatal("required conversation with an invalid timestamp was accepted")
+	}
+	core.history[good.ID] = []model.Message{{Role: "user", Text: "must survive"}}
+	if err := core.persistLocked(good.ID); err != nil {
+		t.Fatalf("one unencodable conversation blocked an unrelated save: %v", err)
+	}
+	if _, dirty := core.sessionDirty[bad.ID]; !dirty || len(core.persistErrors) != 1 ||
+		core.state.Sessions[core.sessionIndex(bad.ID)].StorageError == "" {
+		t.Fatal("failed conversation lost its pending data or error")
+	}
+	data, err := os.ReadFile(filepath.Join(core.storage.ConfigDirectory(), "engine.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var index diskState
+	if err := json.Unmarshal(data, &index); err != nil {
+		t.Fatal(err)
+	}
+	if index.Records[bad.ID] != previous || index.Snapshot.Sessions[core.sessionIndex(bad.ID)].Title != bad.Title {
+		t.Fatal("index published a change whose conversation record was not saved")
+	}
+	saved, err := core.readSessionDisk(good, index.Records[good.ID])
+	if err != nil || len(saved.History) != 1 || saved.History[0].Text != "must survive" {
+		t.Fatalf("unrelated conversation was not durable: %v", err)
+	}
+	core.state.Messages[bad.ID][0].CreatedAt = time.Now()
+	if err := core.persistLocked(); err != nil {
+		t.Fatal(err)
+	}
+	if _, dirty := core.sessionDirty[bad.ID]; dirty || len(core.persistErrors) != 0 ||
+		core.state.Sessions[core.sessionIndex(bad.ID)].StorageError != "" || core.sessionRecords[bad.ID] == previous {
+		t.Fatal("successful retry did not settle the failed conversation")
+	}
+}
+
+func TestConversationRollbackPreservesPreexistingRecord(t *testing.T) {
+	core := openStorageTestCore(t, t.TempDir())
+	defer core.Close()
+	core.mu.Lock()
+	defer core.mu.Unlock()
+	session := newTestSession(t, core, "", "first")
+	if err := core.persistLocked(session.ID); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(core.storage.Directory(), "sessions", session.ID, core.sessionRecords[session.ID]+".json")
+	original, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	core.state.Sessions[0].Title = "second"
+	if err := core.persistLocked(session.ID); err != nil {
+		t.Fatal(err)
+	}
+	current := core.sessionRecords[session.ID]
+	// Model an uncollected record from an earlier interrupted transaction.
+	if err := os.WriteFile(path, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	index := filepath.Join(core.storage.ConfigDirectory(), "engine.json")
+	if err := os.Rename(index, index+".held"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(index, 0700); err != nil {
+		t.Fatal(err)
+	}
+	core.state.Sessions[0].Title = "first"
+	if err := core.persistLocked(session.ID); err == nil {
+		t.Fatal("blocked index accepted a reused record")
+	}
+	if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, original) {
+		t.Fatalf("rollback removed a preexisting record: %v", err)
+	}
+	if core.sessionRecords[session.ID] != current {
+		t.Fatal("failed transaction changed committed record")
+	}
+	if err := os.Remove(index); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(index+".held", index); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestConversationSaveRechecksCachedRecord(t *testing.T) {
+	for _, damage := range []string{"missing", "modified"} {
+		t.Run(damage, func(t *testing.T) {
+			core := openStorageTestCore(t, t.TempDir())
+			defer core.Close()
+			core.mu.Lock()
+			defer core.mu.Unlock()
+			session := newTestSession(t, core, "", "cached conversation")
+			core.history[session.ID] = []model.Message{{Role: "user", Text: "saved body"}}
+			if err := core.persistLocked(session.ID); err != nil {
+				t.Fatal(err)
+			}
+			record := core.sessionRecords[session.ID]
+			path := filepath.Join(core.storage.Directory(), "sessions", session.ID, record+".json")
+			if damage == "missing" {
+				if err := os.Remove(path); err != nil {
+					t.Fatal(err)
+				}
+				if err := core.persistLocked(session.ID); err != nil {
+					t.Fatal(err)
+				}
+				disk, err := core.readSessionDisk(session, record)
+				if err != nil || len(disk.History) != 1 || disk.History[0].Text != "saved body" {
+					t.Fatalf("successful save left a missing record: %v", err)
+				}
+				return
+			}
+			const replacement = "unowned content"
+			if err := os.WriteFile(path, []byte(replacement), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := core.persistLocked(session.ID); err == nil {
+				t.Fatal("accepted a cached record whose contents changed")
+			}
+			if body, err := os.ReadFile(path); err != nil || string(body) != replacement {
+				t.Fatalf("overwrote unverified content: %v", err)
+			}
+		})
+	}
+}
+
 func TestSessionRecordCleanupLeavesUnknownRecords(t *testing.T) {
 	core := openStorageTestCore(t, t.TempDir())
 	defer core.Close()

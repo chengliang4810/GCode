@@ -104,7 +104,7 @@ func TestSessionStorageCorpus(t *testing.T) {
 		if err := os.MkdirAll(folder, 0700); err != nil {
 			t.Fatal(err)
 		}
-		if err := core.writeSessionRecord(disk.Session, record, body); err != nil {
+		if _, err := core.writeSessionRecord(disk.Session, record, body); err != nil {
 			t.Fatal(err)
 		}
 		info, err := os.Stat(filepath.Join(folder, record+".json"))
