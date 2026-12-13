@@ -67,6 +67,26 @@ func TestTodoSnapshotProjectsOnlySuccessfulValidatedCalls(t *testing.T) {
 	}
 }
 
+func TestSnapshotTodoProjectionKeepsMessagesIndependent(t *testing.T) {
+	tool := &contracts.ToolCall{Name: "TodoWrite", Status: "completed", Args: `{"todos":[]}`}
+	source := map[string][]contracts.Message{
+		"text": {{ID: "a", Blocks: []contracts.Block{{Kind: "text", Text: "original"}}}},
+		"todo": {{ID: "b", Blocks: []contracts.Block{{Kind: "tool", Tool: tool}}}},
+	}
+	core := &Engine{state: contracts.Snapshot{Messages: source}}
+	snapshot := core.snapshotLocked("text", "todo")
+	snapshot.Messages["text"][0].ID = "changed"
+	snapshot.Messages["text"][0].Blocks[0].Text = "changed"
+	snapshot.Messages["todo"][0].Blocks[0].Tool.Status = "changed"
+	delete(snapshot.Messages, "text")
+	if source["text"][0].ID != "a" || source["text"][0].Blocks[0].Text != "original" {
+		t.Fatal("subscriber mutated the source transcript")
+	}
+	if len(source["todo"][0].Blocks) != 1 || tool.Status != "completed" || len(snapshot.Messages["todo"][0].Blocks) != 2 {
+		t.Fatal("todo projection must only change the subscriber's copy")
+	}
+}
+
 func TestTodoEventsAndResynchronizationCarryLists(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

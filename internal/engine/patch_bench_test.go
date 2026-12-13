@@ -91,7 +91,6 @@ func patchBenchCore(tb testing.TB) *Engine {
 		})
 	}
 	core := &Engine{
-		sessionHashes:  map[string][32]byte{},
 		sessionRecords: map[string]string{},
 		loadedSessions: map[string]bool{"session": true},
 		history:        map[string][]model.Message{},

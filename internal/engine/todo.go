@@ -3,7 +3,6 @@ package engine
 import (
 	"encoding/json"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 
@@ -15,12 +14,20 @@ import (
 // Keep the tool record as the source of truth, including after reopening a
 // conversation; neither clients nor storage need another copy of task state.
 func projectMessageTodos(message contracts.Message) contracts.Message {
+	if blocks := projectedTodoBlocks(message.Blocks); blocks != nil {
+		message.Blocks = blocks
+	}
+	return message
+}
+
+// A nil result leaves the original message untouched.
+func projectedTodoBlocks(source []contracts.Block) []contracts.Block {
 	var blocks []contracts.Block
-	for i, block := range message.Blocks {
+	for i := range source {
 		if blocks != nil {
-			blocks = append(blocks, block)
+			blocks = append(blocks, source[i])
 		}
-		tool := block.Tool
+		tool := source[i].Tool
 		if tool == nil || tool.Name != "TodoWrite" || tool.Status != "completed" || tool.IsError {
 			continue
 		}
@@ -29,9 +36,10 @@ func projectMessageTodos(message contracts.Message) contracts.Message {
 			continue
 		}
 		if blocks == nil {
-			blocks = make([]contracts.Block, i+1, len(message.Blocks)+1)
-			copy(blocks, message.Blocks[:i+1])
+			blocks = make([]contracts.Block, i+1, len(source)+1)
+			copy(blocks, source[:i+1])
 		}
+		block := &blocks[len(blocks)-1]
 		copyTool := *tool
 		copyTool.Kind = contracts.ToolTodo
 		copyTool.Summary = todoProgress(update)
@@ -46,13 +54,9 @@ func projectMessageTodos(message contracts.Message) contracts.Message {
 			}
 		}
 		block.Tool, block.Todos = &copyTool, list.Todos
-		blocks[len(blocks)-1] = block
 		blocks = append(blocks, list)
 	}
-	if blocks != nil {
-		message.Blocks = blocks
-	}
-	return message
+	return blocks
 }
 
 func todoProgress(update agent.TodoUpdate) string {
@@ -91,13 +95,22 @@ func (e *Engine) snapshotProjectionLocked(sessionIDs ...string) contracts.Snapsh
 			}
 		}
 	}
-	snapshot.Messages = maps.Clone(snapshot.Messages)
+	// SessionProjection owns the map, but borrows its lists. Copy a list only
+	// when a completed TodoWrite actually adds display blocks.
 	for sessionID, messages := range snapshot.Messages {
-		messages = slices.Clone(messages)
+		owned := false
 		for i := range messages {
-			messages[i] = projectMessageTodos(messages[i])
+			blocks := projectedTodoBlocks(messages[i].Blocks)
+			if blocks == nil {
+				continue
+			}
+			if !owned {
+				messages = slices.Clone(messages)
+				snapshot.Messages[sessionID] = messages
+				owned = true
+			}
+			messages[i].Blocks = blocks
 		}
-		snapshot.Messages[sessionID] = messages
 	}
 	return snapshot
 }

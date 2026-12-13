@@ -182,11 +182,17 @@ func (s *Session) SetInitialTitle(text string) bool {
 	if !s.TitlePlaceholder {
 		return false
 	}
-	title := []rune(strings.TrimSpace(text))
+	title := make([]rune, 0, 48)
+	for _, r := range strings.TrimSpace(text) {
+		title = append(title, r)
+		if len(title) == cap(title) {
+			break
+		}
+	}
 	if len(title) == 0 {
 		return false
 	}
-	s.Title = string(title[:min(48, len(title))])
+	s.Title = string(title)
 	s.TitlePlaceholder = false
 	return true
 }
@@ -223,6 +229,15 @@ type Message struct {
 	Streaming      bool              `json:"streaming"`
 	Usage          Usage             `json:"usage"`
 	FileChanges    []ReplyFileChange `json:"fileChanges,omitempty"`
+}
+
+func messageIndex(messages []Message, id string) int {
+	for i := range messages {
+		if messages[i].ID == id {
+			return i
+		}
+	}
+	return -1
 }
 
 // Block is a tagged union. Exactly the payload matching Kind is populated.

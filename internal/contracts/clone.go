@@ -4,7 +4,6 @@ import (
 	"maps"
 	"slices"
 	"sync/atomic"
-	"time"
 )
 
 // CloneSnapshot deliberately shares only immutable strings and time values.
@@ -33,10 +32,7 @@ func CloneSnapshot(v Snapshot) Snapshot {
 	v.Plugins = v.Plugins.Clone()
 	v.UserResources = v.UserResources.Clone()
 	v.SkillImportPreview = copyPointer(v.SkillImportPreview)
-	if v.Runtime != nil {
-		info := *v.Runtime
-		v.Runtime = &info
-	}
+	v.Runtime = copyPointer(v.Runtime)
 	v.CustomProviders = CloneProviderConfigurations(v.CustomProviders)
 	v.Integrations = cloneIntegrations(v.Integrations)
 	v.ThemeLibrary = slices.Clone(v.ThemeLibrary)
@@ -58,11 +54,10 @@ func CloneSnapshot(v Snapshot) Snapshot {
 	v.Sessions = slices.Clone(v.Sessions)
 	v.SessionGroups = slices.Clone(v.SessionGroups)
 	for i := range v.Sessions {
-		v.Sessions[i].Goal = v.Sessions[i].Goal.Clone()
-		if v.Sessions[i].ModelRetry != nil {
-			retry := *v.Sessions[i].ModelRetry
-			v.Sessions[i].ModelRetry = &retry
-		}
+		session := &v.Sessions[i]
+		session.Goal = session.Goal.Clone()
+		session.ModelRetry = copyPointer(session.ModelRetry)
+		session.SourceContext = copyPointer(session.SourceContext)
 	}
 	cloneComposerFooterGitSnapshots(&v)
 	messages := make(map[string][]Message, len(v.Messages))
@@ -104,10 +99,7 @@ func CloneSnapshot(v Snapshot) Snapshot {
 	v.Files = slices.Clone(v.Files)
 	v.Changes = slices.Clone(v.Changes)
 	for i := range v.Changes {
-		v.Changes[i].Hunks = slices.Clone(v.Changes[i].Hunks)
-		for j := range v.Changes[i].Hunks {
-			v.Changes[i].Hunks[j].Lines = slices.Clone(v.Changes[i].Hunks[j].Lines)
-		}
+		cloneHunks(&v.Changes[i])
 	}
 	v.Commits = slices.Clone(v.Commits)
 	for i := range v.Commits {
@@ -126,10 +118,7 @@ func CloneSnapshot(v Snapshot) Snapshot {
 	v.Runs = slices.Clone(v.Runs)
 	v.ModelRequests = slices.Clone(v.ModelRequests)
 	for i := range v.Runs {
-		if v.Runs[i].FinishedAt != nil {
-			t := *v.Runs[i].FinishedAt
-			v.Runs[i].FinishedAt = &t
-		}
+		v.Runs[i].FinishedAt = copyPointer(v.Runs[i].FinishedAt)
 	}
 	v.Account.Usage = slices.Clone(v.Account.Usage)
 	v.Account.Invoices = slices.Clone(v.Account.Invoices)
@@ -153,17 +142,20 @@ func (m Message) Clone() Message {
 	return m
 }
 
+func cloneHunks(change *Change) {
+	change.Hunks = slices.Clone(change.Hunks)
+	for i := range change.Hunks {
+		change.Hunks[i].Lines = slices.Clone(change.Hunks[i].Lines)
+	}
+}
+
 func CloneBlocks(src []Block) []Block {
 	out := slices.Clone(src)
 	for i := range out {
 		b := &out[i]
 		if b.Hook != nil {
-			record := *b.Hook
-			if record.ExitCode != nil {
-				code := *record.ExitCode
-				record.ExitCode = &code
-			}
-			b.Hook = &record
+			b.Hook = copyPointer(b.Hook)
+			b.Hook.ExitCode = copyPointer(b.Hook.ExitCode)
 		}
 		if b.Annotation != nil {
 			v := b.Annotation.Bounded()
@@ -172,22 +164,12 @@ func CloneBlocks(src []Block) []Block {
 		if b.Tool != nil {
 			v := *b.Tool
 			v.GoalSnapshot = v.GoalSnapshot.Clone()
-			if v.ExitCode != nil {
-				code := *v.ExitCode
-				v.ExitCode = &code
-			}
+			v.ExitCode = copyPointer(v.ExitCode)
 			if v.Diff != nil {
-				change := *v.Diff
-				change.Hunks = slices.Clone(change.Hunks)
-				for hi := range change.Hunks {
-					change.Hunks[hi].Lines = slices.Clone(change.Hunks[hi].Lines)
-				}
-				v.Diff = &change
+				v.Diff = copyPointer(v.Diff)
+				cloneHunks(v.Diff)
 			}
-			if v.FinishedAt != nil {
-				t := *v.FinishedAt
-				v.FinishedAt = &t
-			}
+			v.FinishedAt = copyPointer(v.FinishedAt)
 			b.Tool = &v
 		}
 		if b.Question != nil {
@@ -205,14 +187,8 @@ func CloneBlocks(src []Block) []Block {
 			v.ModelDecision = copyPointer(v.ModelDecision)
 			b.Subagent = &v
 		}
-		if b.Attachment != nil {
-			v := *b.Attachment
-			b.Attachment = &v
-		}
-		if b.Artifact != nil {
-			v := *b.Artifact
-			b.Artifact = &v
-		}
+		b.Attachment = copyPointer(b.Attachment)
+		b.Artifact = copyPointer(b.Artifact)
 	}
 	return out
 }
@@ -226,22 +202,13 @@ func cloneIntegrations(v IntegrationState) IntegrationState {
 	for i := range v.Accounts {
 		v.Accounts[i].Usage = slices.Clone(v.Accounts[i].Usage)
 	}
-	if v.Login != nil {
-		x := *v.Login
-		v.Login = &x
-	}
+	v.Login = copyPointer(v.Login)
 	v.Cloud.Repositories = slices.Clone(v.Cloud.Repositories)
 	v.Cloud.Connections = slices.Clone(v.Cloud.Connections)
 	v.Cloud.Usage = slices.Clone(v.Cloud.Usage)
 	v.Billing.Plans = slices.Clone(v.Billing.Plans)
-	if v.Billing.Subscription != nil {
-		x := *v.Billing.Subscription
-		v.Billing.Subscription = &x
-	}
-	if v.Billing.Checkout != nil {
-		x := *v.Billing.Checkout
-		v.Billing.Checkout = &x
-	}
+	v.Billing.Subscription = copyPointer(v.Billing.Subscription)
+	v.Billing.Checkout = copyPointer(v.Billing.Checkout)
 	return v
 }
 
@@ -264,29 +231,22 @@ func CloneWorkflowRun(run WorkflowRun) WorkflowRun {
 	run.Holes = slices.Clone(run.Holes)
 	run.Artifacts = slices.Clone(run.Artifacts)
 	run.Edges = slices.Clone(run.Edges)
-	run.FinishedAt = cloneTimestamp(run.FinishedAt)
+	run.FinishedAt = copyPointer(run.FinishedAt)
 	for i := range run.Phases {
-		run.Phases[i].EnteredAt = cloneTimestamp(run.Phases[i].EnteredAt)
-		run.Phases[i].SettledAt = cloneTimestamp(run.Phases[i].SettledAt)
+		run.Phases[i].EnteredAt = copyPointer(run.Phases[i].EnteredAt)
+		run.Phases[i].SettledAt = copyPointer(run.Phases[i].SettledAt)
 	}
 	for i := range run.Actors {
-		run.Actors[i].StartedAt = cloneTimestamp(run.Actors[i].StartedAt)
-		run.Actors[i].FinishedAt = cloneTimestamp(run.Actors[i].FinishedAt)
+		run.Actors[i].StartedAt = copyPointer(run.Actors[i].StartedAt)
+		run.Actors[i].FinishedAt = copyPointer(run.Actors[i].FinishedAt)
 	}
 	for i := range run.Questions {
-		run.Questions[i].ResolvedAt = cloneTimestamp(run.Questions[i].ResolvedAt)
+		run.Questions[i].ResolvedAt = copyPointer(run.Questions[i].ResolvedAt)
 	}
 	for i := range run.Holes {
-		run.Holes[i].FilledAt = cloneTimestamp(run.Holes[i].FilledAt)
+		run.Holes[i].FilledAt = copyPointer(run.Holes[i].FilledAt)
 	}
 	return run
-}
-func cloneTimestamp(value *time.Time) *time.Time {
-	if value == nil {
-		return nil
-	}
-	copy := *value
-	return &copy
 }
 
 // cloneWorkflowDefinitions copies the saved definitions and their programs.
@@ -304,12 +264,6 @@ func cloneComposerFooterGitSnapshots(v *Snapshot) {
 	for key, resource := range v.RepoRefs {
 		resource.Rows = slices.Clone(resource.Rows)
 		v.RepoRefs[key] = resource
-	}
-	for i := range v.Sessions {
-		if v.Sessions[i].SourceContext != nil {
-			copy := *v.Sessions[i].SourceContext
-			v.Sessions[i].SourceContext = &copy
-		}
 	}
 }
 

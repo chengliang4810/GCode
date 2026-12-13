@@ -742,7 +742,7 @@ func applyPatchOps(snapshot *Snapshot, ops []PatchOp) (PatchReport, error) {
 			report.Upserts += upserts
 			report.Removes += removes
 			report.NoopRemovals += noops
-			commits = append(commits, func() error { return storeMessageMap(snapshot, messages) })
+			commits = append(commits, func() error { snapshot.Messages = messages; return nil })
 		case mapOpDomains[domain]:
 			upserts, removes, noops, entries, err := applyMapDomainOps(snapshot, domain, grouped[domain])
 			if err != nil {
@@ -885,26 +885,20 @@ func applySettingsOps(settings *Settings, ops []PatchOp) (upserts int, err error
 	return upserts, nil
 }
 
-// applyMessageOps changes one conversation's message list and returns the whole
-// message map to store. The map and the touched lists are copied, so a rejected
-// frame leaves the snapshot untouched.
-//
-// The whole list is never rebuilt from the patch: an upsert replaces one message
-// in place (new ids append), and a remove of an absent id is a no-op, not a
-// failure.
+// Keep one working list per modified conversation. Later operations in the same
+// frame see earlier edits without copying the whole transcript again.
 func applyMessageOps(snapshot *Snapshot, ops []PatchOp) (upserts, removes, noops int, messages map[string][]Message, err error) {
-	field, _ := domainField[DomainMessages]
-	current, ok := field(snapshot).(*map[string][]Message)
-	if !ok {
-		return 0, 0, 0, nil, errors.New("patch op: the message domain is not a message map")
-	}
-	messages = make(map[string][]Message, len(*current))
-	for sessionID, list := range *current {
-		messages[sessionID] = list
-	}
+	messages = make(map[string][]Message)
 	for _, op := range ops {
-		list := slices.Clone(messages[op.SessionID])
-		index := slices.IndexFunc(list, func(message Message) bool { return message.ID == op.ID })
+		list, owned := messages[op.SessionID]
+		if !owned {
+			// Insert must not reuse spare capacity of the held snapshot.
+			list = slices.Clip(snapshot.Messages[op.SessionID])
+		}
+		index := messageIndex(list, op.ID)
+		if index >= 0 && !owned {
+			list = slices.Clone(list)
+		}
 		switch op.Op {
 		case PatchOpUpsertMessage:
 			position, positionErr := parsePatchOpPosition(op.Position)
@@ -934,7 +928,7 @@ func applyMessageOps(snapshot *Snapshot, ops []PatchOp) (upserts, removes, noops
 			removes++
 		}
 	}
-	return upserts, removes, noops, messages, nil
+	return upserts, removes, noops, mergeCarriedBodies(snapshot.Messages, messages), nil
 }
 
 // mergeCarriedBodies folds one messages section into the bodies the client
@@ -947,36 +941,19 @@ func applyMessageOps(snapshot *Snapshot, ops []PatchOp) (upserts, removes, noops
 // host sent is present, and the applier's result has to encode to the same bytes
 // as the state the host holds (engine's per-frame rebuild tests compare them).
 //
-// The map and the lists it replaces are copied: the caller's snapshot shares its
-// map with the state a rejected frame must leave untouched.
+// Both callers supply a fresh map (decoded or staged). Complete that map with
+// unchanged lists; never write to the held snapshot.
 func mergeCarriedBodies(held, carried map[string][]Message) map[string][]Message {
 	if carried == nil {
 		// 段值是 null：宿主没有这一段，已持正文照旧。
 		return held
 	}
-	next := make(map[string][]Message, len(held)+len(carried))
 	for sessionID, messages := range held {
-		next[sessionID] = messages
+		if _, replaced := carried[sessionID]; !replaced {
+			carried[sessionID] = messages
+		}
 	}
-	for sessionID, messages := range carried {
-		next[sessionID] = messages
-	}
-	return next
-}
-
-// storeMessageMap 写回消息映射。空映射写回 nil：快照里“没有正文”是零值，
-// 而 decode 之后空对象也会变成零值，两者编码一致。
-func storeMessageMap(snapshot *Snapshot, messages map[string][]Message) error {
-	field, known := domainField[DomainMessages]
-	if !known {
-		return fmt.Errorf("%w: %s", ErrUnknownDomain, DomainMessages)
-	}
-	target, ok := field(snapshot).(*map[string][]Message)
-	if !ok {
-		return errors.New("patch op: the message domain is not a message map")
-	}
-	*target = messages
-	return nil
+	return carried
 }
 
 // itemDomainEntries reads one list domain as raw entries, so an op can replace

@@ -75,6 +75,20 @@ func TestShellBudgetIncludesResponseNewline(t *testing.T) {
 	}
 }
 
+func TestShellSkipsLargeToolBodyWithoutDroppingNewerText(t *testing.T) {
+	source := newShellSnapshotFixture(1, 3, 16)
+	list := source.Messages["s_00"]
+	list[1].Blocks = []Block{{Kind: "tool", Tool: &ToolCall{Output: strings.Repeat("x", ShellSnapshotBytes)}}}
+	shell, err := ShellOf(source, 0, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept := shell.Messages["s_00"]
+	if !shell.TailTruncated || shell.Tail != 1 || len(kept) != 1 || kept[0].ID != list[2].ID {
+		t.Fatalf("tail=%d kept=%d truncated=%t", shell.Tail, len(kept), shell.TailTruncated)
+	}
+}
+
 func TestShellOfKeepsTailsAndReportsTrimming(t *testing.T) {
 	t.Run("short transcripts are kept whole", func(t *testing.T) {
 		shell, err := ShellOf(newShellSnapshotFixture(12, 2, 16), 0, 0)
@@ -300,5 +314,30 @@ func TestMessagePageOfRespectsFinalJSONBudget(t *testing.T) {
 	t.Logf("encoded page: %d B, messages=%d", recorder.Body.Len(), len(page.Messages))
 	if len(page.Messages) == 0 || len(page.Messages) >= len(messages) || !page.HasMore {
 		t.Fatalf("page did not trim at the final boundary: %d messages, hasMore %v", len(page.Messages), page.HasMore)
+	}
+}
+
+func TestMessagePageCountsEscapedAnchorAndFinalNewline(t *testing.T) {
+	list := newShellSnapshotFixture(1, 3, 16).Messages["s_00"]
+	list[1].ID = strings.Repeat("界\n<&\"", 24)
+	list[2].ID = list[1].ID + "z"
+	want := MessagePage{
+		SessionID: "s_00", Revision: 9, Sequence: 4, Total: len(list),
+		Messages: list[:2], NextAfter: list[1].ID, HasMore: true,
+	}
+	body, err := json.Marshal(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list[1].Blocks[0].Text += strings.Repeat("x", MessagePageBytes-len(body)-1)
+	for _, n := range []int{2, 1} {
+		page, err := MessagePageOf(list, "", 3, "s_00", 9, 4)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(page.Messages) != n || page.NextAfter != list[n-1].ID || !page.HasMore {
+			t.Fatalf("got %d messages and anchor %q, want %d messages", len(page.Messages), page.NextAfter, n)
+		}
+		list[1].Blocks[0].Text += "x"
 	}
 }

@@ -84,78 +84,86 @@ func ShellOf(snapshot Snapshot, tail int, sequence uint64) (ShellSnapshot, error
 			lazy = append(lazy, string(domain))
 		}
 	}
-	build := func(keep int) ShellSnapshot {
-		messages := make(map[string][]Message, len(snapshot.Messages))
-		for id, list := range snapshot.Messages {
-			if keep <= 0 {
-				// No tails at all is a legal (if useless) shell: the bodies are
-				// then paged in full, so the map stays empty instead of carrying
-				// empty lists that look like an empty transcript.
-				break
-			}
-			if keep < len(list) {
-				list = list[len(list)-keep:]
-			}
-			messages[id] = list
-		}
-		return ShellSnapshot{
-			SchemaVersion: snapshot.SchemaVersion,
-			Revision:      snapshot.Revision,
-			Sequence:      sequence,
-			Sessions:      snapshot.Sessions,
-			SessionGroups: snapshot.SessionGroups,
-			Messages:      messages,
-			Tail:          keep,
-			TailTruncated: keep < tail,
-			Lazy:          lazy,
-		}
+	best := ShellSnapshot{
+		SchemaVersion: snapshot.SchemaVersion,
+		Revision:      snapshot.Revision,
+		Sequence:      sequence,
+		Sessions:      snapshot.Sessions,
+		SessionGroups: snapshot.SessionGroups,
+		Messages:      make(map[string][]Message),
+		TailTruncated: true,
+		Lazy:          lazy,
 	}
-	// The encoded size only grows with the number of kept messages (each step
-	// adds messages that were not in the smaller answer), so a binary search for
-	// the largest tail that fits is exact and costs a handful of encodings.
-	keep, fits, err := shellTailThatFits(build, 0, tail)
+	base, err := best.Bytes()
 	if err != nil {
 		return ShellSnapshot{}, err
 	}
-	if !fits {
+	if base > ShellSnapshotBytes {
 		return ShellSnapshot{}, ErrShellOverBudget
 	}
-	return build(keep), nil
+	// Try the requested tail first, then bisect only when it does not fit.
+	for high, keep := tail, tail; keep > best.Tail; keep = (best.Tail + high + 1) / 2 {
+		candidate := best
+		candidate.Tail, candidate.TailTruncated = keep, keep < tail
+		candidate.Messages = make(map[string][]Message, len(snapshot.Messages))
+		room := ShellSnapshotBytes - base
+		for id, list := range snapshot.Messages {
+			list = list[max(0, len(list)-keep):]
+			for i := range list {
+				room -= messagePayloadBytes(&list[i])
+			}
+			if room < 0 {
+				break
+			}
+			candidate.Messages[id] = list
+		}
+		if room >= 0 {
+			size, err := candidate.Bytes()
+			if err != nil {
+				return ShellSnapshot{}, err
+			}
+			if size <= ShellSnapshotBytes {
+				best = candidate
+				continue
+			}
+		}
+		high = keep - 1
+	}
+	return best, nil
 }
 
-// shellTailThatFits finds the largest tail count whose encoded shell is within
-// ShellSnapshotBytes. The first answer proves the floor; without tails nothing
-// can be trimmed any more, so a floor over budget is reported as "does not fit".
-func shellTailThatFits(build func(int) ShellSnapshot, low, high int) (int, bool, error) {
-	size, err := build(low).Bytes()
-	if err != nil {
-		return 0, false, err
-	}
-	if size > ShellSnapshotBytes {
-		return 0, false, nil
-	}
-	for low < high {
-		middle := (low + high + 1) / 2
-		size, err := build(middle).Bytes()
-		if err != nil {
-			return 0, false, err
+// Large strings alone can rule a message out without allocating an encoding.
+// Escaping only expands them; a candidate that passes still needs exact sizing.
+func messagePayloadBytes(m *Message) int {
+	n := len(m.ID)
+	for i := range m.Blocks {
+		b := &m.Blocks[i]
+		n += len(b.Text)
+		if t := b.Tool; t != nil {
+			n += len(t.Args) + len(t.Output)
+			if t.Diff != nil {
+				n += len(t.Diff.OldContent) + len(t.Diff.NewContent)
+			}
 		}
-		if size <= ShellSnapshotBytes {
-			low = middle
-			continue
+		if b.Artifact != nil {
+			n += len(b.Artifact.Source)
 		}
-		high = middle - 1
 	}
-	return low, true, nil
+	return n
+}
+
+type jsonByteCount int
+
+func (n *jsonByteCount) Write(p []byte) (int, error) {
+	*n += jsonByteCount(len(p))
+	return len(p), nil
 }
 
 // Bytes reports the uncompressed response size, including the encoder newline.
 func (s ShellSnapshot) Bytes() (int, error) {
-	encoded, err := json.Marshal(s)
-	if err != nil {
-		return 0, err
-	}
-	return len(encoded) + jsonEncoderSuffixBytes, nil
+	var size jsonByteCount
+	err := json.NewEncoder(&size).Encode(&s)
+	return int(size), err
 }
 
 // MessagePage is one page of a conversation's transcript. The shell snapshot
@@ -194,7 +202,7 @@ func MessagePageOf(messages []Message, after string, limit int, sessionID string
 	limit = min(max(limit, 1), MessagePageLimit)
 	start := 0
 	if after != "" {
-		index := slices.IndexFunc(messages, func(message Message) bool { return message.ID == after })
+		index := messageIndex(messages, after)
 		if index < 0 {
 			return MessagePage{}, fmt.Errorf("%w: %s", ErrMessageAnchor, after)
 		}
@@ -208,62 +216,35 @@ func MessagePageOf(messages []Message, after string, limit int, sessionID string
 		After:     after,
 		Total:     len(messages),
 	}
-	// The envelope is measured once with an empty page; every message then adds
-	// its own encoding plus one separator, which is how encoding/json lays out an
-	// array of objects. pageReserveBytes covers the two fields whose values are
-	// only known after the walk (nextAfter and hasMore).
-	envelope, err := json.Marshal(page)
-	if err != nil {
-		return MessagePage{}, err
-	}
-	size := len(envelope) + pageReserveBytes
-	for index := start; index < len(messages); index++ {
-		if len(page.Messages) >= limit {
+	// Keep the array empty while sizing the envelope, including the exact
+	// escaped nextAfter. Each encoded message contributes one newline, so
+	// all but the last newline count as the commas between array elements.
+	var bodies, envelope jsonByteCount
+	bodyEncoder, headerEncoder := json.NewEncoder(&bodies), json.NewEncoder(&envelope)
+	end := start
+	for end < len(messages) && end-start < limit {
+		message := &messages[end]
+		if end > start && messagePayloadBytes(message) > MessagePageBytes-int(bodies) {
 			break
 		}
-		body, err := json.Marshal(messages[index])
-		if err != nil {
+		if err := bodyEncoder.Encode(message); err != nil {
 			return MessagePage{}, err
 		}
-		added := len(body)
-		if len(page.Messages) > 0 {
-			added++ // the comma between array elements
-		}
-		if size+added > MessagePageBytes && len(page.Messages) > 0 {
-			break
-		}
-		size += added
-		page.Messages = append(page.Messages, messages[index])
-	}
-	if len(page.Messages) > 0 {
-		page.NextAfter = page.Messages[len(page.Messages)-1].ID
-	}
-	page.HasMore = start+len(page.Messages) < len(messages)
-	// The byte walk above is an estimate for nextAfter and hasMore. The final
-	// encoding is measured exactly and trimmed until it fits, so a page never
-	// leaves the budget it promises, and it still carries at least one message.
-	// writeJSON uses json.Encoder.Encode, whose trailing newline is part of the
-	// protocol response body and therefore part of the budget.
-	for len(page.Messages) > 1 {
-		encoded, err := json.Marshal(page)
-		if err != nil {
+		page.NextAfter, page.HasMore = message.ID, end+1 < len(messages)
+		envelope = 0
+		if err := headerEncoder.Encode(&page); err != nil {
 			return MessagePage{}, err
 		}
-		if len(encoded)+jsonEncoderSuffixBytes <= MessagePageBytes {
+		if bodies-1+envelope > MessagePageBytes {
+			end = max(end, start+1) // even an oversized first message must advance the anchor
 			break
 		}
-		page.Messages = page.Messages[:len(page.Messages)-1]
-		page.NextAfter = page.Messages[len(page.Messages)-1].ID
-		page.HasMore = true
+		end++
 	}
+	if end > start {
+		page.Messages = slices.Clone(messages[start:end])
+		page.NextAfter = messages[end-1].ID
+	}
+	page.HasMore = end < len(messages)
 	return page, nil
 }
-
-// pageReserveBytes is the slack reserved for the fields a page only fills in
-// after its messages are chosen: `"hasMore":true` and
-// `"nextAfter":"<id>"`.
-const pageReserveBytes = 64
-
-// json.Encoder.Encode appends one newline after the JSON value. The remote
-// writeJSON helper uses that encoder, so the response budget must include it.
-const jsonEncoderSuffixBytes = 1

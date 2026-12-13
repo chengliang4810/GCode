@@ -400,6 +400,41 @@ func TestApplyPatchMessageOps(t *testing.T) {
 	}
 }
 
+func TestMessageBatchKeepsPriorSnapshotIntact(t *testing.T) {
+	backing := []Message{{ID: "a"}, {ID: "b"}, {ID: "spare"}}
+	held := Snapshot{Messages: map[string][]Message{"left": backing[:2], "right": {{ID: "x"}}}}
+	upsert := func(session, id string) PatchOp {
+		data, err := json.Marshal(Message{SessionID: session, ID: id, Role: "new"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return PatchOp{Domain: DomainMessages, Op: PatchOpUpsertMessage, SessionID: session, ID: id, Value: data}
+	}
+	patch := opsFixture(1,
+		upsert("left", "c"),
+		upsert("right", "x"),
+		PatchOp{Domain: DomainMessages, Op: PatchOpRemoveMessage, SessionID: "left", ID: "a"},
+		upsert("left", "b"),
+	)
+	bad := upsert("left", "wrong")
+	bad.ID = "c"
+	rejected := held
+	if _, err := ApplyPatch(&rejected, opsFixture(1, append(patch.Ops, bad)...)); err == nil || rejected.Revision != 0 {
+		t.Fatal("invalid final op was committed")
+	}
+	next := held
+	if _, err := ApplyPatch(&next, patch); err != nil {
+		t.Fatal(err)
+	}
+	left := next.Messages["left"]
+	if len(left) != 2 || left[0].ID != "b" || left[1].ID != "c" || left[0].Role != "new" || next.Messages["right"][0].Role != "new" {
+		t.Fatalf("wrong batch result: %+v", next.Messages)
+	}
+	if backing[0].ID != "a" || backing[1].Role != "" || backing[2].ID != "spare" || held.Messages["right"][0].Role != "" {
+		t.Fatalf("prior snapshot was modified: %+v %+v", backing, held.Messages)
+	}
+}
+
 // 条目级 ops 与整域补丁遵守同一条幂等规则。
 func TestApplyPatchOpsAreIdempotent(t *testing.T) {
 	snapshot := Snapshot{Revision: 3, Sessions: []Session{{ID: "s1"}}}
