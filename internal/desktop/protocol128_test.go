@@ -43,6 +43,58 @@ func TestFailedAnnotatedSendRetainsEditableDraft(t *testing.T) {
 	}
 }
 
+func TestFoldedUserPreview(t *testing.T) {
+	head := strings.Repeat("## Details\n\nA **formatted** paragraph.\n\n", 4)
+	code := "```go\n" + strings.Repeat("println(42)\n", 500) + "```\n"
+	if got := foldedUserPreview(head + code); got != head {
+		t.Fatalf("unexpected preview length %d", len(got))
+	}
+	for _, full := range []string{code + head, head + code + "\n[link]: https://example.com"} {
+		if foldedUserPreview(full) != full {
+			t.Fatal("split a visible fence or lost reference definitions")
+		}
+	}
+	text := strings.Repeat("中文", 2048)
+	if preview := foldedUserPreview(text); preview != text[:2046] {
+		t.Fatal("preview split a character or retained the entire paragraph")
+	}
+	for _, rich := range []string{"[title](" + text + ")", "**" + text + "**", "```\n" + text + "\n```"} {
+		if foldedUserPreview(rich) != rich {
+			t.Fatal("preview broke markdown")
+		}
+	}
+}
+
+func TestUserPreviewRestoresFullText(t *testing.T) {
+	for name, body := range map[string]string{
+		"plain": strings.Repeat("long paragraph ", 180),
+		"markdown": strings.Repeat("## Details\n\n**Value**\n\n", 4) +
+			"```go\n// " + strings.Repeat("sample ", 300) + "\n```\n\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			checkUserPreviewToggle(t, body+"tail-marker")
+		})
+	}
+}
+
+func checkUserPreviewToggle(t *testing.T, body string) {
+	t.Helper()
+	a := testApp(t, "default")
+	a.selectSession("chat-0")
+	message := contracts.Message{ID: "long", SessionID: a.sessionID, Role: "user", Blocks: []contracts.Block{{ID: "text", Kind: "text", Text: body}}}
+	tt := ui.NewTester(func() { a.userMessageBubble(message) }, 1000, 1200)
+	hasTail := func() bool { return strings.Contains(strings.Join(tt.Texts(), ""), "tail-marker") }
+	if hasTail() {
+		t.Fatal("folded message laid out the tail")
+	}
+	if err := tt.Click("Expand message"); err != nil || !hasTail() {
+		t.Fatalf("full text not restored: %v", err)
+	}
+	if err := tt.Click("Collapse message"); err != nil || hasTail() || contracts.MessageText(message) != body {
+		t.Fatalf("collapse changed the source or retained full layout: %v", err)
+	}
+}
+
 func TestUserMarkdownCollapsesLongPrompt(t *testing.T) {
 	a := testApp(t, "default")
 	a.selectSession("chat-0")

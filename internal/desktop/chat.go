@@ -13,6 +13,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
+	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
 const (
@@ -169,7 +170,7 @@ func (a *App) chatView() {
 					ui.Show(func() bool { return !scroll.viewport().atEnd }, func() {
 						// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
 						// TODO(mygo 1.0): .Right(reserve + 12) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Right(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						iconButton("arrow-down", tr("Back to latest")).
+						iconButton("arrow-down", tr("Back to latest")).Key("transcript-latest").
 							Style(s.Position(s.Absolute), s.Top(0), s.Right(reserve+12)).OnClick(func() { scroll.jump(0, 0, true) })
 					})
 				})
@@ -254,6 +255,43 @@ func (a *App) userMessageContent(m contracts.Message, c *ui.Context) {
 	a.localSendActions(m)
 }
 
+// A clipped bubble only shows a few lines. Keep complete Markdown constructs
+// intact and avoid shaping an entire long plain paragraph until expansion.
+func foldedUserPreview(text string) string {
+	const budget = 2048
+	if len(text) <= budget {
+		return text
+	}
+	prefix := text[:budget]
+	for len(prefix) > 0 && !utf8.RuneStart(text[len(prefix)]) {
+		prefix = prefix[:len(prefix)-1]
+	}
+	if strings.TrimSpace(prefix) == "" {
+		return text
+	}
+	if strings.ContainsAny(prefix, "\n\r[]<>*_~`|:/\\&") {
+		// Keep references that may depend on definitions later in the source.
+		// Never cut inside a block or use the prefix's incomplete final block.
+		if !strings.Contains(prefix, "\n") || strings.Contains(text, "]:") {
+			return text
+		}
+		doc := parser.Parse(prefix)
+		visible := 0
+		for i := 1; i < doc.Len(); i = doc.Block(i).Next {
+			block := doc.Block(i)
+			if visible >= 8 {
+				return text[:block.Start]
+			}
+			switch block.Kind {
+			case parser.Paragraph, parser.Heading, parser.List:
+				visible++
+			}
+		}
+		return text
+	}
+	return prefix
+}
+
 func (a *App) userMessageBubble(m contracts.Message) func() bool {
 	bubble := s.Hex("#000000").Alpha(.04)
 	if a.palette.Dark {
@@ -271,13 +309,21 @@ func (a *App) userMessageBubble(m contracts.Message) func() bool {
 			for _, b := range m.Blocks {
 				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 				if b.Text != "" {
-					foldable := strings.Count(b.Text, "\n") >= 5 || utf8.RuneCountInString(b.Text) > 400
+					preview := foldedUserPreview(b.Text)
+					foldable := len(b.Text) > 400*utf8.UTFMax || strings.Count(b.Text, "\n") >= 5 || utf8.RuneCountInString(b.Text) > 400
 					body := ui.Column().Key(b.ID).Style(s.Overflow(s.Clip))
 					if foldable {
 						body.Style(s.When(func() bool { return !expanded.Get() }, s.MaxHeight(110)))
 					}
 					body.Children(func() {
-						markdown.View(linktarget.NormalizeMarkdown(b.Text), a.transcriptOptions(m.SessionID, true))
+						render := func(text string) {
+							markdown.View(linktarget.NormalizeMarkdown(text), a.transcriptOptions(m.SessionID, true))
+						}
+						if len(preview) == len(b.Text) {
+							render(b.Text)
+							return
+						}
+						ui.Show(expanded.Get, func() { render(b.Text) }, func() { render(preview) })
 					})
 					if foldable {
 						ui.DynamicOn(expanded.Get, func(open bool) {
@@ -452,8 +498,7 @@ func (a *App) sendBlockReason() string {
 }
 
 func (a *App) projectPicker() {
-	// TODO(mygo 1.0): controlComposerTargetGroup no longer takes a context: give the key to the element it makes with .Key
-	group := controlComposerTargetGroup()
+	group := controlComposerTargetGroup().Key("composer-project-picker-group").Label(tr("Select project"))
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	hovered := ui.NewSignal(false)
 	group.OnHover(func(over bool) { hovered.Set(over) })
@@ -465,20 +510,18 @@ func (a *App) projectPicker() {
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		ui.DynamicOn(clearable, func(show bool) {
 			if show {
-				// TODO(mygo 1.0): controlComposerTargetClear no longer takes a context: give the key to the element it makes with .Key
-				controlComposerTargetClear(tr("Don't work in a project")).OnClick(a.clearComposerProject)
+				controlComposerTargetClear(tr("Don't work in a project")).Key("composer-project-clear").OnClick(a.clearComposerProject)
 			} else {
 				// TODO(mygo 1.0): .Size(design.Controls().ComposerTargetIconSize) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Box().Key("composer-project-folder").Style(s.Width(design.Controls().ComposerTargetIconSize), s.Height(design.Controls().ComposerTargetIconSize)).
 					Children(func() { icon("folder", design.Controls().ComposerTargetIconSize) })
 			}
 		})
-		// TODO(mygo 1.0): controlComposerTargetPicker no longer takes a context: give the key to the element it makes with .Key
 		project := func() string {
 			a.transcriptUpdates().Get()
 			return a.projectLabel()
 		}
-		b := controlComposerTargetPicker(func() string { return a.t("Select project") + ": " + project() }).Children(func() {
+		b := controlComposerTargetPicker(func() string { return a.t("Select project") + ": " + project() }).Key("composer-project-picker").Children(func() {
 			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(project).Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Muted))
 			icon("alt-arrow-down", 10)
