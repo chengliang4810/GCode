@@ -126,6 +126,9 @@ func (a *App) saveMessageDraft(id, text string) {
 }
 
 func (a *App) executeCommand(cmd contracts.Command) error {
+	if cmd.Kind == "settings.update" && cmd.Settings != nil {
+		return a.executeSettingsCommand(cmd)
+	}
 	if a.messageDrafts != nil && cmd.Kind == "message.send" && cmd.Send != nil && strings.HasPrefix(cmd.Send.RequestID, "primary:") {
 		// The editor has already cleared the submitted text. Make that clear
 		// durable before the core can accept the request.
@@ -134,4 +137,22 @@ func (a *App) executeCommand(cmd contracts.Command) error {
 		}
 	}
 	return a.service.Execute(a.ctx, cmd)
+}
+
+func (a *App) executeSettingsCommand(cmd contracts.Command) error {
+	a.settingsWriteMu.Lock()
+	defer a.settingsWriteMu.Unlock()
+	settings := *cmd.Settings
+	base := settings.Revision
+	if base == a.settingsWriteBase && a.settingsWriteRevision > base {
+		// Queued edits can follow this window's prior save. The host still
+		// rejects the write if another client advanced the revision meanwhile.
+		settings.Revision = a.settingsWriteRevision
+	}
+	cmd.Settings = &settings
+	if err := a.service.Execute(a.ctx, cmd); err != nil {
+		return err
+	}
+	a.settingsWriteBase, a.settingsWriteRevision = base, settings.Revision+1
+	return nil
 }

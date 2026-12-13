@@ -131,34 +131,36 @@ type App struct {
 	// painted is the width drawn this frame, content the width each moving
 	// pane lays itself out at, motion the toggles waiting for this frame's
 	// targets, and frameColumns the allocation the frame draws.
-	panelTween                    [3]panelWidthTween
-	panelPainted                  [3]float32
-	panelContent                  [3]float32
-	panelMotion                   [3]bool
-	panelReady                    bool
-	panelLayoutRevision           *ui.Signal[uint64]
-	sidebarToggleFocus            bool
-	frameColumns                  panelWidths
-	sessionStates                 map[string]sessionViewState
-	acknowledgedFailures          map[string]time.Time
-	canvasTarget                  *canvasTarget
-	chatWorkspacePending          bool
-	desiredSettings               *contracts.Settings
-	authoritativeSettings         contracts.Settings
-	settingsPending               int
-	bottom                        *workbench.State
-	pendingNew                    bool
-	pendingNewRequestID           string
-	pendingNewEpoch               uint64
-	pendingNewRuns                map[string]bool
-	service                       contracts.Service
-	ctx                           context.Context
-	cancel                        context.CancelFunc
-	win                           *mygo.Window
-	sessionSubscriptionCancel     context.CancelFunc
-	sessionSubscriptionGeneration uint64
-	sessionSubscriptionScope      []string
-	sessionDetailsLoading         map[string]bool
+	panelTween                               [3]panelWidthTween
+	panelPainted                             [3]float32
+	panelContent                             [3]float32
+	panelMotion                              [3]bool
+	panelReady                               bool
+	panelLayoutRevision                      *ui.Signal[uint64]
+	sidebarToggleFocus                       bool
+	frameColumns                             panelWidths
+	sessionStates                            map[string]sessionViewState
+	acknowledgedFailures                     map[string]time.Time
+	canvasTarget                             *canvasTarget
+	chatWorkspacePending                     bool
+	desiredSettings                          *contracts.Settings
+	authoritativeSettings                    contracts.Settings
+	settingsPending                          int
+	settingsWriteMu                          sync.Mutex
+	settingsWriteBase, settingsWriteRevision uint64
+	bottom                                   *workbench.State
+	pendingNew                               bool
+	pendingNewRequestID                      string
+	pendingNewEpoch                          uint64
+	pendingNewRuns                           map[string]bool
+	service                                  contracts.Service
+	ctx                                      context.Context
+	cancel                                   context.CancelFunc
+	win                                      *mygo.Window
+	sessionSubscriptionCancel                context.CancelFunc
+	sessionSubscriptionGeneration            uint64
+	sessionSubscriptionScope                 []string
+	sessionDetailsLoading                    map[string]bool
 	// sessionDetailsLoadingSince is when each pending detail load was first
 	// marked, so a cached or fast switch never flashes the loading state.
 	sessionDetailsLoadingSince map[string]time.Time
@@ -790,7 +792,11 @@ func (a *App) applyEventState(event contracts.Event) bool {
 	// The fold itself lives in contracts: the remote client folds the same frame
 	// the same way, and a partial snapshot must never mean "clear" in one client
 	// and "keep" in the other.
-	next, changed, err := contracts.FoldEvent(a.state, event)
+	current := a.state
+	if a.settingsPending > 0 && a.desiredSettings != nil {
+		current.Settings = a.authoritativeSettings
+	}
+	next, changed, err := contracts.FoldEvent(current, event)
 	if err != nil {
 		// The frame names a domain this build cannot merge, so the two sides
 		// disagree about the schema. Reporting beats projecting a wrong state.
