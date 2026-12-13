@@ -199,6 +199,12 @@ type Painter struct {
 	// one a drag shows under the pointer; copies are the layers it paints
 	// into in place of the elements' own (copyLayer).
 	copying bool
+	// stretch is how much the stretches of content past its end the
+	// painter is inside (fingers.stretch) scale it at most, multiplied, or
+	// 0 for none: what rasterizes under them takes the scale of its pose
+	// without them, the stretch drawn on the GPU, as Android's
+	// StretchEdgeEffect stretches the layer of what it shows.
+	stretch float32
 	copies  map[*effectState]*effectState
 	// at is the element whose Draw function paints.
 	at nodeID
@@ -495,7 +501,7 @@ func (p *Painter) copyMoved(n *node, prevBase [3]int32, dx, dy float32) bool {
 	ops := p.prev.Ops[op0 : op0+n.opN]
 	for i := range ops {
 		op := &ops[i]
-		if op.Transform.Set || op.Paint != scene.PaintSolid || op.Kind == scene.OpEffect || op.Kind == scene.OpHole {
+		if op.Transform.Set || op.Kind == scene.OpEffect || op.Kind == scene.OpHole {
 			return false
 		}
 	}
@@ -513,6 +519,16 @@ func (p *Painter) copyMoved(n *node, prevBase [3]int32, dx, dy float32) bool {
 		if op.Kind == scene.OpShadow {
 			op.Cast.X += px
 			op.Cast.Y += py
+		}
+		switch op.Paint {
+		case scene.PaintLinear, scene.PaintOklab, scene.PaintLinearStops, scene.PaintLinearStopsOklab:
+			op.Gradient[0] += px
+			op.Gradient[1] += py
+			op.Gradient[2] += px
+			op.Gradient[3] += py
+		case scene.PaintConic, scene.PaintConicOklab, scene.PaintRadial, scene.PaintRadialOklab:
+			op.Gradient[0] += px
+			op.Gradient[1] += py
 		}
 	}
 	for i := gbase; i < len(p.s.Glyphs); i++ {
@@ -785,17 +801,23 @@ func (p *Painter) paintSelf(id nodeID, x, y float32, childPrev, start [3]int32, 
 		}
 		p.pushClipRadii(inner, innerRadii)
 	}
-	outer, outerXF := p.clip, p.xf
+	outer, outerXF, outerStretch := p.clip, p.xf, p.stretch
 	if clips {
 		p.clip = p.clip.Intersect(st.clipTo(box))
 		if xe := e.ext[id]; xe != nil {
-			ox -= xe.scrollX + xe.overX
-			oy -= xe.scrollY + xe.overY
+			sx, sy := xe.scrollX+xe.overX, xe.scrollY+xe.overY
+			if !p.xf.Set && p.scale > 0 {
+				sx = round(sx*p.scale) / p.scale
+				sy = round(sy*p.scale) / p.scale
+			}
+			ox -= sx
+			oy -= sy
 		}
 		if e.touch != nil {
 			// Android's stretch of content past its end.
 			if m, ok := e.touch.stretch(id, box); ok {
 				p.xf = p.xf.Mul(m.Pixels(p.scale))
+				p.stretch = max(p.stretch, 1) * max(m.A, m.D)
 			}
 		}
 	}
@@ -823,6 +845,15 @@ func (p *Painter) paintSelf(id nodeID, x, y float32, childPrev, start [3]int32, 
 			p.child(fi.spans[i].id, ox, oy, clips, childPrev, start, prevOK)
 		}
 	} else {
+		if xe != nil && xe.virt != nil && !p.xf.Set && p.scale > 0 {
+			// A virtual container's rows paint where its offset, snapped
+			// to whole device pixels as a scroll view's is, puts them:
+			// one shift for all, so they keep their places beside each
+			// other.
+			off, _, _ := xe.virt.bar()
+			s := float64(p.scale)
+			oy += float32(off - math.Floor(off*s+0.5)/s)
+		}
 		for c := n.first; c != 0; c = e.n(c).next {
 			p.child(c, ox, oy, clips, childPrev, start, prevOK)
 		}
@@ -830,7 +861,7 @@ func (p *Painter) paintSelf(id nodeID, x, y float32, childPrev, start [3]int32, 
 	if xe := e.ext[id]; xe != nil && xe.rules != nil {
 		e.rules.dividers(p, id, box, st, xe.rules.dividers)
 	}
-	p.clip, p.xf = outer, outerXF
+	p.clip, p.xf, p.stretch = outer, outerXF, outerStretch
 	if clips {
 		bars := float32(1)
 		if e.touch != nil {
@@ -1319,6 +1350,9 @@ func (p *Painter) paintText(id nodeID, l2 *text.Layout, x, y float32, ts *textSt
 			return
 		}
 	}
+	if e.marks != nil {
+		e.marks.paint(p, id, l2, x, y, nil)
+	}
 	if !ts.plain() {
 		p.styledText(l2, x, y, ts)
 		return
@@ -1336,7 +1370,7 @@ type textPainter interface {
 }
 
 // Text paints a text laid out with ShapeText at (x, y), in c.
-func (p *Painter) Text(l *text.Layout, x, y float32, c style.Color) { p.glyphs(l, x, y, c, nil) }
+func (p *Painter) Text(l *TextLayout, x, y float32, c style.Color) { p.glyphs(l, x, y, c, nil) }
 
 // glyphs paints the glyphs of l at (x, y) in c, or in the color colorAt
 // gives the cluster of a glyph, when it gives one.
@@ -1450,7 +1484,7 @@ func (c *Context) TextSystem() *text.System { return c.e.text }
 // paint with Painter.Text: as a text of that style lays out, its letter
 // spacing and font features with it, cut to its MaxLines or SingleLine
 // with "…" (Layout.Truncated reports it).
-func (c *Context) ShapeText(s string, attrs style.Attr, width float32) *text.Layout {
+func (c *Context) ShapeText(s string, attrs style.Attr, width float32) *TextLayout {
 	e := c.e
 	st := e.styles.resolveAttrs(attrs)
 	fam, size := st.Font, st.FontSize
@@ -1467,7 +1501,7 @@ func (c *Context) ShapeText(s string, attrs style.Attr, width float32) *text.Lay
 // wrapping at width (0 for none): each span in the font its Style gives
 // over attrs', and attrs in the theme's font and size where it names
 // none. A table sizes its columns so, from what its cells show.
-func (c *Context) ShapeRichText(spans []Span, attrs style.Attr, width float32) *text.Layout {
+func (c *Context) ShapeRichText(spans []Span, attrs style.Attr, width float32) *TextLayout {
 	e := c.e
 	st := e.styles.resolveAttrs(attrs)
 	fam, size := st.Font, st.FontSize

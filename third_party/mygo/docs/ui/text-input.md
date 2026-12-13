@@ -169,7 +169,8 @@ Text inputs follow platform editing conventions:
   afterward to extend by words or paragraphs.
 - Keyboard navigation: arrows by grapheme cluster, Option+arrows on macOS
   (Ctrl+arrows elsewhere) by word, Home/End (and Cmd+Left/Right on macOS)
-  to the ends of the line, and Cmd+Up/Down (Ctrl+Home/End elsewhere) to
+  to the ends of the line, Option+Up/Down on macOS (Ctrl+Up/Down
+  elsewhere) by paragraph, and Cmd+Up/Down (Ctrl+Home/End elsewhere) to
   the ends of the text. Add Shift to select. In a `TextArea`, Up, Down,
   Page Up and Page Down move by wrapped lines and pages. On macOS the
   Control keys of Emacs work as in the system's text fields: Control-A

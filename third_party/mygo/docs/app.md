@@ -233,6 +233,11 @@ and calling it with none clears that list. The running instance uses its
 current list for forwarded launches. Declare system file associations in
 `mygo.config.ts` for the file manager to offer the app.
 
+On phones, the Files app offers the app for these files. iOS hands
+`App.OnOpenFile` the document where it is, which the app may read and write;
+Android hands it a copy in the app's cache, and also lists the app in the
+Share sheet for the files' MIME types, one file or many.
+
 Apps whose windows each show a file get this and the rest of what
 document-based apps do from [documents](documents.md).
 

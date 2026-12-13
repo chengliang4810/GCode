@@ -4,6 +4,8 @@ package mygo
 
 import (
 	"errors"
+	"fmt"
+	"sync"
 	"testing"
 )
 
@@ -82,6 +84,37 @@ func TestTraySetters(t *testing.T) {
 	rate.PopUpMenu()
 	if got := fb.TrayStates()[i].PopUps; got != 1 {
 		t.Fatalf("the menu was shown %d times", got)
+	}
+}
+
+// Concurrent SetMenu calls converge: the icon ends with the menu the
+// tray keeps, which PopUpMenu shows. Calls reach the main thread in post
+// order, so the menu is kept there, in the order the icon is told.
+func TestTraySetMenuConcurrentConverges(t *testing.T) {
+	rate, err := NewTray(TrayOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rate.Destroy()
+	i := len(fb.TrayStates()) - 1
+	for round := range 300 {
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		for g := range 4 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				rate.SetMenu(NewMenu([]*MenuItem{{Label: fmt.Sprintf("round%d-g%d", round, g)}}))
+			}()
+		}
+		close(start)
+		wg.Wait()
+		want := onMainValue(func() string { return rate.menu.items[0].Label })
+		got := fb.TrayStates()[i].Menu
+		if got == nil || len(got.Items) != 1 || got.Items[0].Label != want {
+			t.Fatalf("round %d: the tray keeps %q, the icon was told %+v", round, want, got)
+		}
 	}
 }
 

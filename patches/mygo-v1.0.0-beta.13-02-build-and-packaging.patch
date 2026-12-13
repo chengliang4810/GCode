@@ -1,17 +1,17 @@
 diff --git a/cmd/mygo/android.go b/cmd/mygo/android.go
-index dfee7588890b85130213df8c678b79aaec172061..4eef220ba93994cbf3f7d4e3d1bc47d2879532e5 100644
+index 1056e1ac146815df86f593fdf51a12ca011b2515..bcf6deb7e773d681156f731f0e7a2c232fe62df7 100644
 --- a/cmd/mygo/android.go
 +++ b/cmd/mygo/android.go
-@@ -311,7 +311,7 @@ func androidManifest(c *Config, plugins mobilePlugins) []byte {
- 	for _, p := range perms {
- 		fmt.Fprintf(&b, "    <uses-permission android:name=%q />\n", p)
+@@ -344,7 +344,7 @@ func androidManifest(c *Config, plugins mobilePlugins) []byte {
+ 		banner = "\n        android:banner=\"@drawable/mygo_tv_banner\""
+ 		leanback = "\n                <category android:name=\"android.intent.category.LEANBACK_LAUNCHER\" />"
  	}
 -	theme := "Theme.MyGo"
 +	theme := c.Android.windowTheme()
  	if c.Android.Splash != "" || c.Android.HideSplashIcon {
  		theme = androidSplashTheme
  	}
-@@ -486,6 +486,35 @@ func flattenAdaptiveIcon(fg image.Image, background string) (image.Image, error)
+@@ -539,6 +539,35 @@ func flattenAdaptiveIcon(fg image.Image, background string) (image.Image, error)
  // icon.
  const androidSplashTheme = "Theme.MyGo.Splash"
  
@@ -47,7 +47,7 @@ index dfee7588890b85130213df8c678b79aaec172061..4eef220ba93994cbf3f7d4e3d1bc47d2
  // writeAndroidSplash writes the style of the splash screen into res. Android
  // 12 and later take its color from windowSplashScreenBackground and show
  // the app's icon on it unless windowSplashScreenAnimatedIcon hides it, and
-@@ -494,7 +523,7 @@ const androidSplashTheme = "Theme.MyGo.Splash"
+@@ -547,7 +576,7 @@ const androidSplashTheme = "Theme.MyGo.Splash"
  func writeAndroidSplash(res string, o Android) error {
  	style := func(items string) string {
  		return `<resources>
@@ -56,7 +56,7 @@ index dfee7588890b85130213df8c678b79aaec172061..4eef220ba93994cbf3f7d4e3d1bc47d2
  ` + items + `    </style>
  </resources>
  `
-@@ -607,10 +636,8 @@ func (t *androidToolchain) gradle(ctx context.Context, c, dc *Config, dir, work,
+@@ -672,10 +701,8 @@ func (t *androidToolchain) gradle(ctx context.Context, c, dc *Config, dir, work,
  	if err != nil {
  		return err
  	}
@@ -67,22 +67,22 @@ index dfee7588890b85130213df8c678b79aaec172061..4eef220ba93994cbf3f7d4e3d1bc47d2
 +	if err := writeAndroidTheme(res, dc.Android); err != nil {
 +		return err
  	}
- 	if hosts := dc.Android.cleartextHosts(dc.DevURL); len(hosts) > 0 {
- 		if err := writeAndroidNetworkSecurity(res, hosts); err != nil {
+ 	if b := dc.Android.TVBanner; b != "" {
+ 		if err := writeTVBanner(dc.path(b), res); err != nil {
 diff --git a/cmd/mygo/config.go b/cmd/mygo/config.go
-index 7b43c9d8ad76360e356827dea30a743dc2cfc367..5d0526eb8becee19f70a4e0306363d0110a8255c 100644
+index eb088a590249a0b6aea62ff24f37b06c987869e1..cac7fb8a834f3124654cdfa628a1a59e302fabaa 100644
 --- a/cmd/mygo/config.go
 +++ b/cmd/mygo/config.go
-@@ -431,6 +431,9 @@ type Android struct {
+@@ -434,6 +434,9 @@ type Android struct {
  	// activity-alias of MyGoActivity under this name, and MyGoActivity
  	// itself has none, so the launcher shows one icon.
  	LauncherAlias string `json:"launcherAlias"`
 +	// DisableNavigationBarContrast lets app content supply the background
 +	// for the three-button navigation bar on Android 10 and later.
 +	DisableNavigationBarContrast bool `json:"disableNavigationBarContrast"`
- }
- 
- // AndroidAdaptiveIcon is an icon of two layers.
+ 	// TVBanner puts the app on Android TV's launcher: the banner it shows
+ 	// there, a 320x180dp PNG or vector drawable (.xml). The manifest then
+ 	// declares LEANBACK_LAUNCHER, and leanback and a touchscreen as not
 diff --git a/cmd/mygo/deb_test.go b/cmd/mygo/deb_test.go
 index 77cebd7a7b57b2762f1fa6ef56e018be0a0ed931..6edcd061592ccbc69578d9f626ffa8bdcbf2e885 100644
 --- a/cmd/mygo/deb_test.go
@@ -276,10 +276,10 @@ index ee3669d6bb5ecc9a026df4438d45d5d8988c7473..037afd1a01f8c6befabb2160163f5d0d
  		if err != nil {
  			t.Fatal(err)
 diff --git a/cmd/mygo/mobile_config_test.go b/cmd/mygo/mobile_config_test.go
-index 2e8a19d9ecc1c7f1dc2494ebb6ec25500b3e97e9..36527fda8f1ef63ecfb3d5285773f12144386ad8 100644
+index 8e5be755e29c5b6390dfd16f07ad00e8f3983805..2adbc5f4499bf32bfa4f0d78fe8670627f77634d 100644
 --- a/cmd/mygo/mobile_config_test.go
 +++ b/cmd/mygo/mobile_config_test.go
-@@ -240,7 +240,7 @@ func TestAndroidIconsWithoutOne(t *testing.T) {
+@@ -387,7 +387,7 @@ func TestAndroidIconsWithoutOne(t *testing.T) {
  // another of the same name there would clash with.
  func TestAndroidSplash(t *testing.T) {
  	res := t.TempDir()
@@ -288,7 +288,7 @@ index 2e8a19d9ecc1c7f1dc2494ebb6ec25500b3e97e9..36527fda8f1ef63ecfb3d5285773f121
  		t.Fatal(err)
  	}
  	read := func(name string) string {
-@@ -328,6 +328,37 @@ func TestAndroidSplashDark(t *testing.T) {
+@@ -475,6 +475,37 @@ func TestAndroidSplashDark(t *testing.T) {
  	}
  }
  
@@ -326,7 +326,7 @@ index 2e8a19d9ecc1c7f1dc2494ebb6ec25500b3e97e9..36527fda8f1ef63ecfb3d5285773f121
  func TestLaunchScreen(t *testing.T) {
  	dir := t.TempDir()
  	writeBytes(t, filepath.Join(dir, "logo.png"), solidPNG(t, 30, color.White))
-@@ -582,9 +613,24 @@ func TestAndroidABIs(t *testing.T) {
+@@ -729,9 +760,24 @@ func TestAndroidABIs(t *testing.T) {
  			t.Errorf("%q: %v, %v, want %v", tc.arch, got, err, tc.want)
  		}
  	}
@@ -352,7 +352,7 @@ index 2e8a19d9ecc1c7f1dc2494ebb6ec25500b3e97e9..36527fda8f1ef63ecfb3d5285773f121
  	if !c.Android.allows("x86_64") || c.Android.allows("armeabi-v7a") || !(Android{}).allows("armeabi-v7a") {
  		t.Error("allows")
  	}
-@@ -598,9 +644,13 @@ func TestAndroidABIs(t *testing.T) {
+@@ -745,9 +791,13 @@ func TestAndroidABIs(t *testing.T) {
  	if err != nil {
  		t.Fatal(err)
  	}
@@ -424,10 +424,10 @@ index e95d5de9bafe9568a026d05dbf259f9b7659de31..aa96913516f0d49917c6c01cdfaaddd5
  	}
  	if runtime.GOOS != "windows" || runtime.GOARCH != "amd64" {
 diff --git a/cmd/mygo/updates.go b/cmd/mygo/updates.go
-index 2296291316b21042a871122e3ff98975acdcb699..f1943a264d82a0d86577a398ea7179e105b37a63 100644
+index 0f58ed1292114dcd21e451f8e45be6bd840fb3dc..9f3ddb378f89b124c2cef06141ad5d7b789d599d 100644
 --- a/cmd/mygo/updates.go
 +++ b/cmd/mygo/updates.go
-@@ -235,7 +235,11 @@ func writeArchive(c *Config, stage, target string, entries []string) ([]string,
+@@ -309,7 +309,11 @@ func writeArchive(c *Config, stage, target string, entries []string) ([]string,
  			return nil, err
  		}
  	}
@@ -438,30 +438,30 @@ index 2296291316b21042a871122e3ff98975acdcb699..f1943a264d82a0d86577a398ea7179e1
 +	}
 +	name := c.slug() + "-" + c.Version + "-" + archiveTarget + ".tar.gz"
  	archive := filepath.Join(stage, name)
- 	size, sig, err := writeSigned(archive, key, func(w io.Writer) error {
+ 	size, sig, sig2, sigs, err := writeSigned(archive, key, update.File{App: c.Identifier, Kind: "archive", Target: target, Version: c.Version}, func(w io.Writer) error {
  		return update.WriteArchive(w, stage, entries)
 diff --git a/docs/configuration.md b/docs/configuration.md
-index 004a97054e87b78341a7918f9e877682390ef97f..07534f6b3199119801e354afc6afc263c9d3276f 100644
+index 15288ff6ee9d164132d5e44617914a078f830cf4..1725ffc69644014c902df01707f8c9433934f09f 100644
 --- a/docs/configuration.md
 +++ b/docs/configuration.md
-@@ -199,6 +199,7 @@ See [Linux](distribution.md#linux).
+@@ -201,6 +201,7 @@ See [Linux](distribution.md#linux).
  | `abis` | all three | the ABIs the app is built for, as `arm64`, `arm` or `amd64`: for native modules with prebuilt libraries for some only, as an executable (see [Executables](mobile/building.md#executables)) |
  | `v1Signing` | `false` | signs the APK with the JAR signature (v1) too, which some phones' installers still ask for |
  | `launcherAlias` | | the launcher entry's fully qualified name, as `com.example.app.MainActivity`, for an app replacing one whose launcher activity had it: launchers keep its home-screen icons and pinned shortcuts. The entry is an activity-alias of MyGo's activity, the only one the launcher shows |
 +| `disableNavigationBarContrast` | `false` | let the app supply the three-button navigation bar background without Android's contrast scrim on Android 10 and later |
- 
- See [Building and publishing for phones](mobile/building.md).
+ | `tvBanner` | | the banner of Android TV's launcher, a 320x180dp PNG or vector drawable (`.xml`): the app then has an entry on a TV's launcher and needs no touchscreen |
+ | `gradle` | | the Gradle Wrapper: `mirror`, the URL of a directory serving Gradle's distributions as services.gradle.org does, which the wrapper downloads Gradle from, and `networkTimeout`, how long it waits on that download in milliseconds (default `10000`; see [Downloads behind a slow or closed network](mobile/building.md#downloads-behind-a-slow-or-closed-network)) |
  
 diff --git a/packages/cli/index.d.ts b/packages/cli/index.d.ts
-index 04a094a1a738d1147e3c183abf88d912c064dad0..150f28e9cd7c9b6c030ac9942415aab087170fb3 100644
+index eb2b8827e8ff2d3876ad8e93b0731c0c0912d5b5..ae6522237affe9065a9d7cd831cf35bfa77ce3d3 100644
 --- a/packages/cli/index.d.ts
 +++ b/packages/cli/index.d.ts
-@@ -471,6 +471,8 @@ export interface AndroidConfig {
+@@ -476,6 +476,8 @@ export interface AndroidConfig {
     * activity under this name, the only one the launcher shows.
     */
    launcherAlias?: string;
 +  /** Let the app supply the three-button navigation bar background on Android 10 and later (default: `false`). */
 +  disableNavigationBarContrast?: boolean;
- }
- 
- /** An icon of two layers. */
+   /**
+    * The banner of Android TV's launcher, a 320x180dp PNG or vector drawable
+    * (`.xml`): with it the app has an entry on a TV's launcher

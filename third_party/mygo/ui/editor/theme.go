@@ -18,6 +18,14 @@ type Theme struct {
 	ActiveLineNumber style.Color
 	// ActiveLine highlights the lines with a caret.
 	ActiveLine style.Color
+	// ActiveLineGutter fills the gutter of each line with a caret in View.
+	// DiffView keeps its diff gutter styling. NoActiveLine controls the text
+	// area separately. Zero leaves the gutter unfilled.
+	ActiveLineGutter style.Color
+	// GutterBorder draws a one-DIP separator inside the gutter's right edge
+	// in place of the outermost indent guide. It is at least one device
+	// pixel wide. Zero hides it.
+	GutterBorder style.Color
 	// Selection highlights selected text while the editor has the focus,
 	// InactiveSelection while it does not.
 	Selection         style.Color
@@ -46,11 +54,26 @@ type Theme struct {
 	Tokens [tokenKinds]TokenStyle
 }
 
-// TokenStyle is how a kind of token shows.
+// TokenStyle is how a kind of token shows. Zero fields inherit the line's font
+// and draw no decoration.
 type TokenStyle struct {
-	Color  style.Color
-	Italic bool
-	Bold   bool
+	Color         style.Color
+	Italic        bool
+	Bold          bool
+	Underline     bool
+	Strikethrough bool
+	// Font overrides the font family for this token (for example, monospace for
+	// inline code in proportional prose). Empty keeps the line's font family.
+	Font string
+	// SizeScale scales the line's font size for this token (for example, 0.78
+	// for superscripts and subscripts). Zero or negative keeps 1.0. Rows keep
+	// the line's height, so text scaled above 1 can reach into the rows next
+	// to it: a LineStyle's Font makes a whole line larger.
+	SizeScale float32
+	// BaselineShift raises glyphs that many DIPs above the baseline, or lowers
+	// them when negative, as ui.Span.BaselineShift does. It does not change row
+	// height; pair with SizeScale < 1 to stay within the line's leading.
+	BaselineShift float32
 }
 
 // DefaultTheme returns the code theme for a window's theme: its
@@ -154,6 +177,8 @@ func (ct *Theme) resolve(t *ui.Theme) *Theme {
 	fill(&out.LineNumber, def.LineNumber)
 	fill(&out.ActiveLineNumber, def.ActiveLineNumber)
 	fill(&out.ActiveLine, def.ActiveLine)
+	out.ActiveLineGutter = t.Resolve(out.ActiveLineGutter)
+	out.GutterBorder = t.Resolve(out.GutterBorder)
 	fill(&out.Selection, def.Selection)
 	fill(&out.InactiveSelection, def.InactiveSelection)
 	fill(&out.Cursor, def.Cursor)

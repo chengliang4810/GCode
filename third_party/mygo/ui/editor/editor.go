@@ -33,6 +33,7 @@ type options struct {
 	tabSize             int
 	indent              IndentStyle
 	wrap                bool
+	wrapIndent          WrapIndent
 	wrapColumn          int
 	lineNumbers         LineNumbers
 	whitespace          Whitespace
@@ -71,7 +72,9 @@ type options struct {
 	decor decor
 	// noScrollbar draws no vertical scroll bar, as the old side of a split
 	// diff, whose sides share the new one's, though it keeps its room.
-	noScrollbar bool
+	// noScrollbarCarets draws no marks of the carets along the vertical
+	// bar (NoScrollbarCarets).
+	noScrollbar, noScrollbarCarets bool
 	// keepScrollbars shows the thumbs with the pointer away, and
 	// hideScrollbars shows no bars, nor keeps their room (KeepScrollbars,
 	// NoScrollbars). scrollbar is how the bars look (Scrollbar).
@@ -79,6 +82,9 @@ type options struct {
 	scrollbar                      ScrollbarStyle
 	// minDigits is how many digits the gutter has room for at least.
 	minDigits int
+	// gutterPad is the space after the gutter: zero uses the default,
+	// a negative value none.
+	gutterPad float32
 	// sharedScroll scrolls the sides of a split diff together.
 	sharedScroll *sharedScroll
 	// signs leaves room for a diff's + and - before the text.

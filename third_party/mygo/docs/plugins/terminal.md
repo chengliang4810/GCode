@@ -232,8 +232,9 @@ term, err := terminal.New(terminal.Options{
   without the ´ it types otherwise.
 - `CopyOnSelect: terminal.CopyOnSelectClipboard` copies the selection to
   the clipboard as the pointer ends it, and as Select All makes it, as
-  Ghostty's `copy-on-select = clipboard`. Ghostty's `primary`, Linux's
-  selection clipboard, is not there, as native UI has none.
+  Ghostty's `copy-on-select = clipboard`. On Linux the selection is
+  always offered as the PRIMARY selection too, which a middle click
+  pastes, as Ghostty's default `copy-on-select = true` does.
   `SetCopyOnSelect` changes it in a running terminal.
 - `Keybinds` bind keys to actions, over the defaults (see [Keys](#keys)).
 - `RightClick` is what a secondary click does, as Ghostty's
@@ -242,6 +243,7 @@ term, err := terminal.New(terminal.Options{
   selection, or paste when there is none, as Windows Terminal) or
   `RightClickIgnore`. Copying lets go of the selection. A program that
   takes the mouse still gets the click, unless Shift is held.
+  `SetRightClick` changes the action in a running terminal.
 - `MiddleClickPaste` pastes the clipboard on a middle-button press and
   clears the selection. It follows the same path as the paste keys, with
   `OnPaste` first and bracketed paste when the program requests it.
@@ -321,6 +323,23 @@ term, err := terminal.New(terminal.Options{
 - `NoExitMessage` leaves that line out, for an app that tells of the end
   in its own way, or closes the view: `OnExit`, `Done` and `ExitCode` are
   the same either way.
+- `OnResize(cols, rows)` reports each change to the grid's columns or rows.
+  Read `Size()` for the initial size (80×24). The first view reports a
+  change only if it fits a different grid. Changes to cell pixels alone
+  are silent. With `ResizeByConn` the view's request is silent too, until
+  the app applies a new size with `Resize` or `ResizePixels`.
+  The callback runs synchronously on the main thread for a view or in
+  the caller of either method. Keep it brief. It can call the terminal's
+  methods, including `Close`. Calls can nest, overlap or arrive out of
+  order, so `Size()` may already differ from the arguments. `Close` does
+  not wait for callbacks from earlier changes.
+- `OnDirChange` receives the decoded path as `Dir()` returns it when OSC 7
+  first reports a working directory and when the path changes. A reset
+  (RIS) or an empty OSC 7 clears `Dir()` without a call, and the same
+  directory reported again after it is no change. It runs after parsing,
+  on the terminal's reader goroutine or within `Feed`, and holds up the
+  output that follows while it runs. When one chunk contains several
+  reports, it observes the final directory.
 - `OpenLink` takes the links Command+click opens, on the main thread,
   and with it file paths printed as text too (`/abs/path`, `~/notes.md`,
   `./a.go`, `src/app.go:12:3`, `main.go:250`, `app.ts(12,3)`,

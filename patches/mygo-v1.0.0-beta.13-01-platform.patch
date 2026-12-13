@@ -1,5 +1,5 @@
 diff --git a/app.go b/app.go
-index 0c70bb352f80a5ac9d53271c08d53ed783756c8c..2fec73fcab48b18127f678323930885f432cfaec 100644
+index a2958ab4c7d1b8b892325e4955de62d394dec714..1c2d3279eb2864d97b594fbfd6d504fb1d2c6712 100644
 --- a/app.go
 +++ b/app.go
 @@ -60,6 +60,9 @@ type Application struct {
@@ -12,7 +12,7 @@ index 0c70bb352f80a5ac9d53271c08d53ed783756c8c..2fec73fcab48b18127f678323930885f
  	// stateStore is the WindowStateStore, or nil for the file.
  	stateStore WindowStateStore
  	finished   sync.Once
-@@ -135,6 +138,7 @@ func (a *Application) Run() error {
+@@ -136,6 +139,7 @@ func (a *Application) Run() error {
  		return errors.New("mygo: App.Run called twice")
  	}
  	a.running = true
@@ -20,7 +20,7 @@ index 0c70bb352f80a5ac9d53271c08d53ed783756c8c..2fec73fcab48b18127f678323930885f
  	a.mu.Unlock()
  	logCrashes()
  	if updatedStart != nil {
-@@ -144,10 +148,11 @@ func (a *Application) Run() error {
+@@ -145,10 +149,11 @@ func (a *Application) Run() error {
  
  	b := backend()
  	if err := b.Init(appHandler{}, platform.AppOptions{
@@ -37,7 +37,7 @@ index 0c70bb352f80a5ac9d53271c08d53ed783756c8c..2fec73fcab48b18127f678323930885f
  		return err
  	}
 diff --git a/internal/mobile/android/mygo/src/main/java/dev/mygo/SurfaceWindow.kt b/internal/mobile/android/mygo/src/main/java/dev/mygo/SurfaceWindow.kt
-index 6fbbf21ac8c679d39125a7c771cd14c3fc045397..1a0fe1cba07591b6335925e1ca53ce207adb6e2c 100644
+index 6bcefa6e2758a79c4cc889b997e155e72043b72d..a9c638303b348f3157b79df821d4ccc06e5d9eb6 100644
 --- a/internal/mobile/android/mygo/src/main/java/dev/mygo/SurfaceWindow.kt
 +++ b/internal/mobile/android/mygo/src/main/java/dev/mygo/SurfaceWindow.kt
 @@ -69,9 +69,17 @@ class SurfaceWindow(context: Context, id: Long) : HostWindow(context, id) {
@@ -48,9 +48,9 @@ index 6fbbf21ac8c679d39125a7c771cd14c3fc045397..1a0fe1cba07591b6335925e1ca53ce20
 +    // queue resizes with the surface, and the frame asked for as it changed
 +    // may be dropped before its new buffers are in place.
 +    private var resizeRetry = false
-     private val frame = Choreographer.FrameCallback {
+     private val frame = Choreographer.FrameCallback { frameTimeNanos ->
          framePending = false
-         Go.send(Event.frame(wid))
+         Go.send(Event.frame(wid, frameTimeNanos / 1e9))
 +        if (resizeRetry) {
 +            resizeRetry = false
 +            requestFrame()
@@ -86,7 +86,7 @@ index b374a4cbf5699a878439e65735ace63bbed342e0..c5fb109cd4cd5a7972cacb0ab9a2d5d6
  	States AccessStates
  	// Min, Max and Now are the range and the value of a slider or a
 diff --git a/internal/platform/platform.go b/internal/platform/platform.go
-index c1dd9e6e9d56d2d8274b576e90ec5621871035fb..0c215c7b3f9c8d0e297f1e88d319b2d135d3d4c1 100644
+index 60a9d7b3e3b5e1e6094201a5b32b9947e1470557..ef6efd805cec2114cea0b05b1bb59ac6a29a8c83 100644
 --- a/internal/platform/platform.go
 +++ b/internal/platform/platform.go
 @@ -260,6 +260,9 @@ type AppOptions struct {

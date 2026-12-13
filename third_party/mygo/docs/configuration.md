@@ -74,7 +74,7 @@ New projects set `out` to `build`, apart from Vite's `dist`.
 | `resources` | files and directories copied into the app of every platform, next to the contents of the `resources` directory, under their base names; see [resources](distribution.md#resources), and [platform resources](distribution.md#platform-resources) for the files of one platform |
 | `resourcesExclude` | files of the `resources` directory left out of the apps: patterns of their paths there, such as `["**/*.psd", "design"]`, where `**` matches any number of directories; Go source files are always left out. See [leaving files out](distribution.md#leaving-files-out) |
 | `urlSchemes` | the URL schemes the app opens, such as `myapp` for `myapp://…`, which reach `App.OnOpenURL`; see [deep links](app.md#deep-links) |
-| `fileAssociations` | the file types the app opens, which reach `App.OnOpenFile`; see [file associations](app.md#file-associations) |
+| `fileAssociations` | the file types the app opens, which reach `App.OnOpenFile`; on Android they also make the app a target of the Share sheet; see [file associations](app.md#file-associations) |
 
 Each file association has:
 
@@ -108,6 +108,8 @@ Signed [auto-updates](updates.md). `publicKey` and one of `github` and
 | `url` | | instead of `github`, the HTTPS URL of a directory holding the updates |
 | `s3` | | the bucket that serves `url`, which `mygo build -upload` uploads to: `bucket`, and optionally `prefix`, its directory, `region` (default: `AWS_REGION`, else `us-east-1`), `endpoint`, of a compatible service such as Cloudflare R2, and `pathStyle` (see [publishing to S3](updates.md#publishing-to-s3)) |
 | `privateKey` | | the path of `mygo-update.key`, for `mygo build`; the `MYGO_UPDATER_PRIVATE_KEY` environment variable, holding the key, takes precedence |
+| `publicKeys` | | [post-quantum public keys](updates.md#post-quantum-signatures) by algorithm, such as `ml-dsa-65`, from `mygo keygen -algorithm`: updates are signed with each too, and apps install only updates each signed |
+| `privateKeys` | | the paths of their secret keys, by algorithm; `MYGO_UPDATER_PRIVATE_KEY_<ALGORITHM>`, as `MYGO_UPDATER_PRIVATE_KEY_ML_DSA_65`, takes precedence |
 | `changelog` | `CHANGELOG.md` when it exists | a Markdown file whose `## <version>` section becomes the release notes |
 | `deltas` | `3` | how many earlier versions get a [delta update](updates.md#delta-updates); `0` for none |
 
@@ -115,7 +117,7 @@ Signed [auto-updates](updates.md). `publicKey` and one of `github` and
 
 | Field | Default | |
 |---|---|---|
-| `icon` | | the icon as an asset catalog, an `Assets.car` or an Icon Composer `.icon`, beside the `.icns` of `icon`; or an `.icns` in its place. See [the icon](distribution.md#name-icon-and-version) |
+| `icon` | | the icon as an asset catalog, an `Assets.car` or an Icon Composer `.icon`, beside the `.icns` of `icon`; or an `.icns` in its place. Its name with `-dev`, as `AppIcon-dev.icon`, beside it is the development app's, when it exists. See [the icon](distribution.md#name-icon-and-version) |
 | `minimumSystemVersion` | `13.0` | the oldest macOS the app runs on, 13.0 or later: Go's programs need macOS 13 |
 | `signingIdentity` | `-`, ad hoc | the identity that signs the app and its disk image, e.g. `Developer ID Application: Jane Doe (TEAMID)` |
 | `signCommand` | | instead of `codesign`, a command that signs the app bundle, with `%1` for its path, on any system, e.g. with rcodesign on Linux. See [signing off a Mac](distribution.md#signing-off-a-mac) |
@@ -200,6 +202,8 @@ See [Linux](distribution.md#linux).
 | `v1Signing` | `false` | signs the APK with the JAR signature (v1) too, which some phones' installers still ask for |
 | `launcherAlias` | | the launcher entry's fully qualified name, as `com.example.app.MainActivity`, for an app replacing one whose launcher activity had it: launchers keep its home-screen icons and pinned shortcuts. The entry is an activity-alias of MyGo's activity, the only one the launcher shows |
 | `disableNavigationBarContrast` | `false` | let the app supply the three-button navigation bar background without Android's contrast scrim on Android 10 and later |
+| `tvBanner` | | the banner of Android TV's launcher, a 320x180dp PNG or vector drawable (`.xml`): the app then has an entry on a TV's launcher and needs no touchscreen |
+| `gradle` | | the Gradle Wrapper: `mirror`, the URL of a directory serving Gradle's distributions as services.gradle.org does, which the wrapper downloads Gradle from, and `networkTimeout`, how long it waits on that download in milliseconds (default `10000`; see [Downloads behind a slow or closed network](mobile/building.md#downloads-behind-a-slow-or-closed-network)) |
 
 See [Building and publishing for phones](mobile/building.md).
 

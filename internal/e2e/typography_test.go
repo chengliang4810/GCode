@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
+	"gcode/internal/design"
 	"gcode/internal/engine"
 	"gcode/internal/storage"
 )
@@ -40,6 +41,8 @@ func TestDesktopLocalTypography(t *testing.T) {
 				}
 				app := startApp(t, binary, artifacts, "typography", data, "--local",
 					"--appearance", appearance, "--width", "900", "--height", "700")
+				// These runs use the narrow settings frame with fixed leading.
+				wantHeight := float64(design.SettingsPage().HeadingLineHeight) + size - float64(design.UIFontSize)
 				checkHeading := func(section string) {
 					app.await("native typography for "+section, func() error {
 						tree, err := app.client.tree()
@@ -48,9 +51,8 @@ func TestDesktopLocalTypography(t *testing.T) {
 						}
 						for _, node := range tree.Nodes {
 							if node.Label == "Settings page heading: "+section {
-								want := (size + 10) * 4 / 3
-								if math.Abs(node.Bounds.Height-want) > 1 {
-									return fmt.Errorf("heading height %g, want %g at UI font %g", node.Bounds.Height, want, size)
+								if math.Abs(node.Bounds.Height-wantHeight) > 1 {
+									return fmt.Errorf("heading height %g, want %g at UI font %g", node.Bounds.Height, wantHeight, size)
 								}
 								return nil
 							}

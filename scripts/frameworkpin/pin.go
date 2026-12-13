@@ -24,21 +24,21 @@ const (
 	UpstreamVersion = appinfo.FrameworkVersion
 	Revision        = appinfo.FrameworkRevision
 	Replacement     = "./third_party/mygo"
-	UpstreamSum     = "h1:lnswFdfVQe10CwetOJK0jyIsv/UDEjho9EYGFQwp4wY="
+	UpstreamSum     = "h1:dm93nt6oGi/tKuE1SwSRmkal+0FlxH2P7eBYuHtCTQA="
 
 	stampPackage = "gcode/internal/appinfo"
 
-	ExpectedTreeSHA256 = "9cafd694bfcc289fe625203ebaf57ac542cd2d33493774be8fc395f6772fb806"
+	ExpectedTreeSHA256 = "6479c4ea59bd50ddd0fbfec6f05798d3936be998b170a8af38408f4968636ff3"
 )
 
 // patchChain lists the reviewed local patches in application order over
 // the pinned upstream module.
 var patchChain = []Patch{
-	{Path: "patches/mygo-v1.0.0-beta.11-01-platform.patch", SHA256: "9907b1c48a2008e236968fe2c5ac79782af82590681b46478be5b76ff13c00eb"},
-	{Path: "patches/mygo-v1.0.0-beta.11-02-build-and-packaging.patch", SHA256: "9a89ccd515068bce89388e2844b63a59448170626b79b85ea09883477a43253d"},
-	{Path: "patches/mygo-v1.0.0-beta.11-03-update-check.patch", SHA256: "0e5c11157c96ff6af960ded5683b117a0d05400fd9cc3a780c223db788a3f5b3"},
-	{Path: "patches/mygo-v1.0.0-beta.11-04-inline-link-input.patch", SHA256: "068185fa8902fde9e2f241e2e42ab43b8eb1517b232a016995c9a148831d0dd4"},
-	{Path: "patches/mygo-v1.0.0-beta.11-05-headless-e2e.patch", SHA256: "eb06c3d54d18217bea0088142a21a10af51e4f2497e0cc76d523b52b68f02881"},
+	{Path: "patches/mygo-v1.0.0-beta.13-01-platform.patch", SHA256: "45fe35d3c117ad1eb741d5552b1fb408ab35484b349bba3f428d1f039d58d90b"},
+	{Path: "patches/mygo-v1.0.0-beta.13-02-build-and-packaging.patch", SHA256: "7578bef710faeaa02d74892a891137d363f16aeb7c5f8a17a99123fe5eb5f3c3"},
+	{Path: "patches/mygo-v1.0.0-beta.13-03-update-check.patch", SHA256: "5d47460d61f70130888171c1f94b8d4d62801a95064c739b95124e1b30015877"},
+	{Path: "patches/mygo-v1.0.0-beta.13-04-inline-link-input.patch", SHA256: "a754e78891f772a54250ba8e0050e3024d43fb36fa2adb5c7795eb2da42328f7"},
+	{Path: "patches/mygo-v1.0.0-beta.13-05-headless-e2e.patch", SHA256: "0bbbcb6f6af12d78fe645b6323adba149692220cb20de85d7bb249b85d1818ca"},
 }
 
 type Patch struct {

@@ -1,32 +1,32 @@
 {
   "schemaVersion": 1,
   "module": "github.com/egoist/mygo",
-  "upstreamVersion": "v1.0.0-beta.11",
-  "upstreamSum": "h1:lnswFdfVQe10CwetOJK0jyIsv/UDEjho9EYGFQwp4wY=",
-  "revision": "rcode-native-ui.48",
+  "upstreamVersion": "v1.0.0-beta.13",
+  "upstreamSum": "h1:dm93nt6oGi/tKuE1SwSRmkal+0FlxH2P7eBYuHtCTQA=",
+  "revision": "rcode-native-ui.49",
   "sourceDir": "third_party/mygo",
-  "treeSha256": "9cafd694bfcc289fe625203ebaf57ac542cd2d33493774be8fc395f6772fb806",
-  "fileCount": 4117,
+  "treeSha256": "6479c4ea59bd50ddd0fbfec6f05798d3936be998b170a8af38408f4968636ff3",
+  "fileCount": 4255,
   "patches": [
     {
-      "path": "patches/mygo-v1.0.0-beta.11-01-platform.patch",
-      "sha256": "9907b1c48a2008e236968fe2c5ac79782af82590681b46478be5b76ff13c00eb"
+      "path": "patches/mygo-v1.0.0-beta.13-01-platform.patch",
+      "sha256": "45fe35d3c117ad1eb741d5552b1fb408ab35484b349bba3f428d1f039d58d90b"
     },
     {
-      "path": "patches/mygo-v1.0.0-beta.11-02-build-and-packaging.patch",
-      "sha256": "9a89ccd515068bce89388e2844b63a59448170626b79b85ea09883477a43253d"
+      "path": "patches/mygo-v1.0.0-beta.13-02-build-and-packaging.patch",
+      "sha256": "7578bef710faeaa02d74892a891137d363f16aeb7c5f8a17a99123fe5eb5f3c3"
     },
     {
-      "path": "patches/mygo-v1.0.0-beta.11-03-update-check.patch",
-      "sha256": "0e5c11157c96ff6af960ded5683b117a0d05400fd9cc3a780c223db788a3f5b3"
+      "path": "patches/mygo-v1.0.0-beta.13-03-update-check.patch",
+      "sha256": "5d47460d61f70130888171c1f94b8d4d62801a95064c739b95124e1b30015877"
     },
     {
-      "path": "patches/mygo-v1.0.0-beta.11-04-inline-link-input.patch",
-      "sha256": "068185fa8902fde9e2f241e2e42ab43b8eb1517b232a016995c9a148831d0dd4"
+      "path": "patches/mygo-v1.0.0-beta.13-04-inline-link-input.patch",
+      "sha256": "a754e78891f772a54250ba8e0050e3024d43fb36fa2adb5c7795eb2da42328f7"
     },
     {
-      "path": "patches/mygo-v1.0.0-beta.11-05-headless-e2e.patch",
-      "sha256": "eb06c3d54d18217bea0088142a21a10af51e4f2497e0cc76d523b52b68f02881"
+      "path": "patches/mygo-v1.0.0-beta.13-05-headless-e2e.patch",
+      "sha256": "0bbbcb6f6af12d78fe645b6323adba149692220cb20de85d7bb249b85d1818ca"
     }
   ]
 }

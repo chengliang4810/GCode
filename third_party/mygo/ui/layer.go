@@ -38,6 +38,11 @@ type layer struct {
 	anchorGen uint32
 	at        Rect
 	place     Placement
+	// follow narrows the anchor's box to the pointer at pt, as a tip
+	// following it (Element.TooltipFollowsPointer) is placed: across (1),
+	// down (2) or both (3).
+	follow uint8
+	pt     Point
 	// side is the side of its anchor it went to, flipped or not, and
 	// placed what the view reads of it (Element.AttachedPlacement), made
 	// as it first does.
@@ -548,7 +553,14 @@ func (e *engine) anchorRect(l *layer) (Rect, bool) {
 		return l.at, e.n(l.root).laid
 	}
 	l.at = e.shownBox(a)
-	return l.at, true
+	r := l.at
+	if l.follow&1 != 0 {
+		r.X, r.W = min(max(l.pt.X, r.X), r.X+r.W), 0
+	}
+	if l.follow&2 != 0 {
+		r.Y, r.H = min(max(l.pt.Y, r.Y), r.Y+r.H), 0
+	}
+	return r, true
 }
 
 // anchorShown reports whether an anchor, or what a layer was opened
@@ -669,8 +681,9 @@ func (e *engine) escapeLayer() bool {
 
 // focusOrder returns the nodes the Tab key goes through, in order: those
 // of the view, or of the topmost modal layer, with the elements of a
-// layer anchored to an element after it, and those of the other layers
-// above after them all.
+// layer anchored to an element after it (to a link of a RichText, after
+// the paragraph's links), and those of the other layers above after them
+// all.
 func (e *engine) focusOrder() []nodeID {
 	var order []nodeID
 	from, start := e.root, 0
@@ -689,7 +702,11 @@ func (e *engine) focusOrder() []nodeID {
 	var walk func(nodeID)
 	walk = func(id nodeID) {
 		n := e.n(id)
-		if n.flags&(flagHidden|flagExiting|flagDisabled) != 0 || len(e.inertRoots) > 0 && slices.Contains(e.inertRoots, id) {
+		// A run of a RichText is a hidden node whose links its paragraph
+		// takes the focus for: it hides what is anchored on it only when
+		// the app hid it (hides), and the order takes nothing in it, as
+		// setFocus gives the focus to nothing a hidden node holds.
+		if e.hides(id) || n.flags&(flagExiting|flagDisabled) != 0 || len(e.inertRoots) > 0 && slices.Contains(e.inertRoots, id) {
 			// What is in a disabled element is too.
 			return
 		}
@@ -699,7 +716,7 @@ func (e *engine) focusOrder() []nodeID {
 		if e.style(id).Invisible {
 			return
 		}
-		if n.flags&(flagFocusable|flagTextInput) != 0 && (id == e.focused || e.skipTab == nil || !e.skipTab(id)) {
+		if n.flags&(flagFocusable|flagTextInput) != 0 && e.shown(id) && (id == e.focused || e.skipTab == nil || !e.skipTab(id)) {
 			order = append(order, id)
 		}
 		for c := n.first; c != 0; c = e.n(c).next {

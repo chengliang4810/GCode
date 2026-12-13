@@ -100,14 +100,14 @@ func TestSettingsPageHeadingFollowsTheFrameTokens(t *testing.T) {
 		t.Fatalf("incomplete heading tokens: %+v", s)
 	}
 	for _, test := range []struct {
-		name          string
-		width         float32
-		size, leading float32
+		name    string
+		width   float32
+		leading float32
 	}{
-		{name: "narrow", width: 900, size: s.HeadingSize, leading: s.HeadingLineHeight},
-		{name: "below-breakpoint", width: s.WideBreakpoint - 1, size: s.HeadingSize, leading: s.HeadingLineHeight},
-		{name: "at-breakpoint", width: s.WideBreakpoint, size: s.WideHeadingSize, leading: s.WideHeadingLineHeight},
-		{name: "wider", width: 2048, size: s.WideHeadingSize, leading: s.WideHeadingLineHeight},
+		{name: "narrow", width: 900, leading: s.HeadingLineHeight},
+		{name: "below-breakpoint", width: s.WideBreakpoint - 1, leading: s.HeadingLineHeight},
+		{name: "at-breakpoint", width: s.WideBreakpoint, leading: s.WideHeadingLineHeight},
+		{name: "wider", width: 2048, leading: s.WideHeadingLineHeight},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			tt := ui.NewTester(func() {
@@ -115,21 +115,14 @@ func TestSettingsPageHeadingFollowsTheFrameTokens(t *testing.T) {
 				c.SetTheme(Palette("gcode-light", false).UI())
 				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 					s.Heading("Usage statistics", "Settings page heading")
-					ui.Text("Usage statistics").Label("Native font minimum").
-						Style(style.FontSize(TextSize(test.size)), style.FontWeight(style.Weight(s.HeadingWeight)), style.FixedLineHeight(1))
 				})
 			}, test.width, 400)
 			bounds, ok := tt.Find("Settings page heading")
 			if !ok {
 				t.Fatal("the shared heading did not render")
 			}
-			minimum, ok := tt.Find("Native font minimum")
-			if !ok {
-				t.Fatal("the native font sample did not render")
-			}
-			want := max(test.leading, minimum.H)
-			if math.Abs(float64(bounds.H-want)) > 1 {
-				t.Fatalf("heading height = %g, want %g (token %g, native minimum %g)", bounds.H, want, test.leading, minimum.H)
+			if math.Abs(float64(bounds.H-test.leading)) > 1 {
+				t.Fatalf("heading height = %g, want %g", bounds.H, test.leading)
 			}
 			if bounds.X != s.HeadingInset {
 				t.Fatalf("heading inset = %g, want %g", bounds.X, s.HeadingInset)

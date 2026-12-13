@@ -864,6 +864,25 @@ func TestBuildVersion(t *testing.T) {
 	}
 }
 
+// A version from mygo.json is held to what -version is: no path separators
+// or spaces, so the deb and update archive names built from it cannot climb
+// out of the build folder. A bare ".." is one file name component here, not
+// a folder, so it stands.
+func TestValidateVersion(t *testing.T) {
+	for _, bad := range []string{"/../../pwned", "../pwned", `a\b`, "1.0 2", "a\nb"} {
+		c := &Config{Name: "App", Version: bad, Identifier: "com.example.app"}
+		if err := c.validate(); err == nil {
+			t.Errorf("version %q validated", bad)
+		}
+	}
+	for _, good := range []string{"0.1.0", "1.3.0-beta.1", "1.0+build", ".."} {
+		c := &Config{Name: "App", Version: good, Identifier: "com.example.app"}
+		if err := c.validate(); err != nil {
+			t.Errorf("version %q: %v", good, err)
+		}
+	}
+}
+
 // -max-size fails a compiled program over it, and none at or under it.
 func TestBuildMaxSize(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "app")

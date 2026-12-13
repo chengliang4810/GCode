@@ -511,10 +511,10 @@ func (f *finder) replaceOne(ed *editor) {
 	}
 	f.search(ed)
 	p := ed.primary()
-	text := f.textForReplacing(ed)
+	replace := f.replacer(ed)
 	for i, m := range f.matches {
 		if m.start == p.start() && m.end == p.end() {
-			with := lf(f.replacement(text, i))
+			with := lf(replace(i))
 			ed.apply([]Edit{{Start: m.start, End: m.end, Text: with}}, editOther, func(move func(int, bias) int) []sel {
 				at := move(m.start, biasLeft) + len(with)
 				return []sel{ed.newSel(at, at)}
@@ -535,38 +535,32 @@ func (f *finder) replaceAll(ed *editor) {
 		return
 	}
 	edits := make([]Edit, len(f.matches))
-	text := f.textForReplacing(ed)
+	replace := f.replacer(ed)
 	for i, m := range f.matches {
-		edits[i] = Edit{Start: m.start, End: m.end, Text: f.replacement(text, i)}
+		edits[i] = Edit{Start: m.start, End: m.end, Text: replace(i)}
 	}
 	ed.apply(edits, editOther, nil)
 }
 
-// textForReplacing returns the text a regular expression's replacements
-// expand their submatches from, nothing else needing it.
-func (f *finder) textForReplacing(ed *editor) string {
-	if !f.regex || len(f.subs) == 0 {
-		return ""
+// replacer expands all matches of one command with the same expression.
+// Submatch offsets refer to the whole text, including context for \b and ^.
+func (f *finder) replacer(ed *editor) func(int) string {
+	if f.regex && len(f.subs) != 0 {
+		pat := f.query
+		if !f.caseSens {
+			pat = "(?i)" + pat
+		}
+		if re, err := regexp.Compile("(?m)" + pat); err == nil {
+			text := ed.view.text.String()
+			return func(i int) string {
+				if i >= len(f.subs) {
+					return f.replace
+				}
+				return string(re.ExpandString(nil, f.replace, text, f.subs[i]))
+			}
+		}
 	}
-	return ed.view.text.String()
-}
-
-// replacement returns the replacement of match i: the replace text, with
-// $1 and ${name} expanded for a regular expression, from the submatches
-// found in the whole text, as \b and ^ need the text around a match.
-func (f *finder) replacement(text string, i int) string {
-	if !f.regex || i >= len(f.subs) {
-		return f.replace
-	}
-	pat := f.query
-	if !f.caseSens {
-		pat = "(?i)" + pat
-	}
-	re, err := regexp.Compile("(?m)" + pat)
-	if err != nil {
-		return f.replace
-	}
-	return string(re.ExpandString(nil, f.replace, text, f.subs[i]))
+	return func(int) string { return f.replace }
 }
 
 // status is what the bar says of the matches, in the language of tx.

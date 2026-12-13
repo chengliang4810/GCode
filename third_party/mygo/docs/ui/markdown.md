@@ -150,6 +150,23 @@ msg = ui.Column().Selectable().CopyData(markdown.CopyData).
 	})
 ```
 
+### Finding in a view
+
+`HighlightText` marks what a [`ui.TextHighlight`](find-bar.md#finding-in-texts)
+finds in what the view shows, not in its source: in paragraphs, headings,
+lists, quotes, tables and code blocks alike, under the glyphs, leaving the
+source and what Copy and Copy as Markdown copy as they are. It follows a
+reply as it streams in. With `ui.FindBar`, it is a find in the document:
+
+```go
+found := &ui.TextHighlight{
+	Terms:   func() []string { return []string{query.Get()} },
+	Current: func() int { return match.Get() },
+}
+ui.FindBar(finding, query, found.Count, match)
+markdown.View(doc, nil).HighlightText(found)
+```
+
 ## Links, mentions, and images
 
 By default, links to `http`, `https`, and `mailto` addresses open in the
@@ -475,7 +492,9 @@ A `Theme` configures fonts and line heights (`Font`, `FontSize`, `LineHeight`,
 `CodeFont`, `CodeLineHeight`), colors (`Text`, `Muted`, `Link`, `Strong`,
 `Code`, `CodeBackground`, `Rule`, `Mark`, `Checkbox`), weights
 (`StrongWeight`, `LinkWeight`), code sizes (`CodeSize`, `InlineCodeSize`),
-spacing (`BlockSpacing`, `ItemSpacing`, `ListIndent`), headings (`Headings`),
+the room between a code span's background and the text beside it
+(`InlineCodeMargin`, 0.125em by default, none beside a space or at a
+line's ends, negative for none at all), spacing (`BlockSpacing`, `ItemSpacing`, `ListIndent`), headings (`Headings`),
 block quotes and GitHub alerts (`QuoteBar`, `QuoteText`, `QuoteBarWidth`,
 `Alerts`), code blocks (`CodeBlockBackground`, `CodeBlockBorder`,
 `CodeBlockRadius`, `CodeBlockPadding`, `CodeColors` /

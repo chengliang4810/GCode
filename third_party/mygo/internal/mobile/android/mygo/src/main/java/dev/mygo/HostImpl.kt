@@ -34,6 +34,7 @@ import android.text.format.DateFormat
 import android.util.Log
 import android.view.HapticFeedbackConstants
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.webkit.MimeTypeMap
 import android.widget.FrameLayout
@@ -129,6 +130,13 @@ object HostImpl : HostCalls {
         if (Build.VERSION.SDK_INT >= 31) {
             (app.getSystemService(Context.UI_MODE_SERVICE) as UiModeManager).setApplicationNightMode(UiModeManager.MODE_NIGHT_AUTO)
         }
+        // The settings Theme reads that are no configuration: the long
+        // press's delay and the animations' scale.
+        val settings = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) { Go.send(Event.themeChanged()) }
+        }
+        app.contentResolver.registerContentObserver(Settings.Secure.getUriFor("long_press_timeout"), false, settings)
+        app.contentResolver.registerContentObserver(Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, settings)
         val files = a.filesDir.absolutePath
         val cache = a.cacheDir.absolutePath
         // Android sets none of these, which os.UserHomeDir, UserConfigDir,
@@ -236,6 +244,83 @@ object HostImpl : HostCalls {
         drew = shown.isNotEmpty() && shown.all { it is WebWindow && it.pageShown }
     }
 
+    /** Opens a launch or share intent, copying provider-backed files first. */
+    fun openIntent(intent: Intent) {
+        when (intent.action) {
+            Intent.ACTION_VIEW -> {
+                val uri = intent.data ?: return
+                when (uri.scheme?.lowercase(Locale.ROOT)) {
+                    "content", "file" -> openFilesFromUris(listOf(uri))
+                    else -> Go.send(Event.openURLs(listOf(uri.toString())))
+                }
+            }
+            Intent.ACTION_SEND -> {
+                val uri = if (Build.VERSION.SDK_INT >= 33) {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+                }
+                val uris = if (uri != null) listOf(uri) else clipDataUris(intent)
+                if (uris.isNotEmpty()) openFilesFromUris(uris)
+            }
+            Intent.ACTION_SEND_MULTIPLE -> {
+                val uris = if (Build.VERSION.SDK_INT >= 33) {
+                    intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
+                }
+                val files = uris?.let(::uniqueUris)?.takeIf { it.isNotEmpty() } ?: clipDataUris(intent)
+                if (files.isNotEmpty()) openFilesFromUris(files)
+            }
+        }
+    }
+
+    private fun clipDataUris(intent: Intent): List<Uri> {
+        val clip = intent.clipData ?: return emptyList()
+        val uris = ArrayList<Uri>()
+        val seen = HashSet<Uri>()
+        for (i in 0 until clip.itemCount) {
+            val uri = clip.getItemAt(i).uri ?: continue
+            if (seen.add(uri)) uris.add(uri)
+        }
+        return uris
+    }
+
+    private fun uniqueUris(uris: List<Uri>): List<Uri> {
+        val unique = ArrayList<Uri>(uris.size)
+        val seen = HashSet<Uri>()
+        for (uri in uris) {
+            if (seen.add(uri)) unique.add(uri)
+        }
+        return unique
+    }
+
+    /**
+     * Opens files shared with the app or opened with it: provider documents
+     * are copied first, as Dialog.Open copies them, since phones give apps
+     * no paths of other apps' documents. A share gets a directory of its
+     * own, so files keep their names.
+     */
+    private fun openFilesFromUris(uris: List<Uri>) {
+        Thread {
+            val dir = File(app.cacheDir, "shared/${System.nanoTime()}")
+            val paths = uris.mapNotNull { uri ->
+                when (uri.scheme?.lowercase(Locale.ROOT)) {
+                    "file" -> uri.path
+                    "content" -> try {
+                        copyToFile(uri, dir).absolutePath
+                    } catch (_: Exception) {
+                        null
+                    }
+                    else -> null
+                }
+            }
+            if (paths.isNotEmpty()) Go.send(Event.openURLs(paths.map { Uri.fromFile(File(it)).toString() }))
+        }.start()
+    }
+
     /** Go presented its first frame on a window's surface, as it was made or made anew. */
     override fun firstFrame(c: FirstFrameCall) {
         drew = true
@@ -279,6 +364,15 @@ object HostImpl : HostCalls {
             r.increaseContrast = (app.getSystemService(Context.UI_MODE_SERVICE) as UiModeManager).contrast > 0.5f
         }
         r.textScale = c.fontScale.toDouble()
+        // The thresholds of touch gestures, which the device and the
+        // user's settings (the long press's delay, in Accessibility) set.
+        val vc = ViewConfiguration.get(activity ?: app)
+        val density = (activity ?: app).resources.displayMetrics.density.toDouble()
+        r.touchSlop = vc.scaledTouchSlop / density
+        r.pagingTouchSlop = vc.scaledPagingTouchSlop / density
+        r.longPressTimeout = ViewConfiguration.getLongPressTimeout().toLong()
+        r.minimumFling = vc.scaledMinimumFlingVelocity / density
+        r.maximumFling = vc.scaledMaximumFlingVelocity / density
         return r
     }
 
@@ -397,6 +491,12 @@ object HostImpl : HostCalls {
     }
     override fun stackShown(c: StackShownCall) {}
     override fun setTitleScroll(c: SetTitleScrollCall) {}
+
+    // Android's picture in picture is an activity's, not a player's.
+    override fun pictureInPicture(c: PictureInPictureCall) {}
+    override fun releasePictureInPicture(c: ReleasePictureInPictureCall) = ReleasePictureInPictureReply()
+    override fun togglePictureInPicture(c: TogglePictureInPictureCall) {}
+    override fun pictureInPictureRestored(c: PictureInPictureRestoredCall) {}
     override fun popWindow(c: PopWindowCall) {
         windows[c.id]?.let { Navigation.pop(it, c.animated) }
         updateBack()

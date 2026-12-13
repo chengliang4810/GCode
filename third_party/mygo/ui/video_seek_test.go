@@ -242,6 +242,35 @@ func TestAPNGDecoderDimensions(t *testing.T) {
 	}
 }
 
+// A second IHDR is not a PNG: it must not shrink the picture under
+// frames already read, whose disposal would slice outside it.
+func TestAPNGDuplicateIHDR(t *testing.T) {
+	data := testAPNG(t, 4, 4, false,
+		apngFrameSpec{w: 4, h: 4, dispose: apngDisposeBackground},
+		apngFrameSpec{x: 0, y: 0, w: 1, h: 1},
+	)
+	var b bytes.Buffer
+	b.Write(data[:8])
+	small := append([]byte(nil), data[16:29]...)
+	binary.BigEndian.PutUint32(small, 1)
+	binary.BigEndian.PutUint32(small[4:], 1)
+	rest, seen := data[8:], 0
+	for len(rest) >= 12 {
+		n := binary.BigEndian.Uint32(rest)
+		if string(rest[4:8]) == "fcTL" {
+			seen++
+			if seen == 2 {
+				writeChunk(&b, "IHDR", small)
+			}
+		}
+		b.Write(rest[:12+n])
+		rest = rest[12+n:]
+	}
+	if _, err := NewAPNGDecoder(b.Bytes()); err == nil {
+		t.Fatal("a PNG of a second header decoded")
+	}
+}
+
 // blend is src, premultiplied, over dst.
 func blend(dst, src color.RGBA) color.RGBA {
 	k := 255 - uint32(src.A)

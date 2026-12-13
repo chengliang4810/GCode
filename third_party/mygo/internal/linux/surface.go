@@ -226,10 +226,13 @@ type surface struct {
 	offload           ptr // the GtkGraphicsOffload holding it, until web views come
 	im                ptr // GtkIMContext
 	cursor            platform.Cursor
+	gesture           scrollGesture
 	// texture is the frame the widget shows, width×height device pixels,
 	// and opaque that its pixels have no alpha.
-	texture       ptr
-	width, height int
+	primaryBoard, primaryOffer ptr    // our last PRIMARY provider, held to check ownership
+	primaryText                string // the text offered by primaryOffer
+	texture                    ptr
+	width, height              int
 	// tick is the tick callback drawing frames, while one is asked for
 	// (RequestFrame); again tells that another was asked for while it drew
 	// one, ticking that it draws one, and snapshotting that the snapshot
@@ -339,6 +342,7 @@ func (w *window) contentWidget() ptr {
 }
 
 func (s *surface) destroy() {
+	s.clearPrimarySelection()
 	s.cancelPendingDrop()
 	s.CancelDataDrag()
 	s.setLastPointer(0)
@@ -901,7 +905,7 @@ func (s *surface) event(event ptr) bool {
 		return false
 	case gdkScroll:
 		x, y := s.point(event)
-		s.send(scrollEvent(event, x, y))
+		s.send(s.scrollEvent(event, x, y))
 		return true
 	case gdkKeyPress, gdkKeyRelease:
 		return s.keyEvent(typ, event)
@@ -1074,6 +1078,7 @@ func (s *surface) touchEvent(typ int32, event ptr) {
 const (
 	gdkSourcePen         = 1
 	gdkSourceTouchscreen = 3
+	gdkSourceTouchpad    = 4
 	gdkToolPen           = 1
 	gdkToolEraser        = 2
 	gdkScrollUnitSurface = 1
@@ -1163,6 +1168,49 @@ func scrollEvent(event ptr, x, y float64) platform.SurfaceEvent {
 		ev.Precise = !whole(dx) || !whole(dy)
 	}
 	return ev
+}
+
+// scrollEvent is scrollEvent's for the surface, with the phase of a
+// touchpad's gesture.
+func (s *surface) scrollEvent(event ptr, x, y float64) platform.SurfaceEvent {
+	ev := scrollEvent(event, x, y)
+	ev.Phase = s.gesture.phase(touchpadGesture(event), gdkScrollEventIsStop(event))
+	return ev
+}
+
+// touchpadGesture tells that a scroll event is of the fingers on a
+// touchpad on Wayland, whose compositor tells as they lift (axis_stop,
+// which GDK gives as a scroll that stops): X11 does not.
+func touchpadGesture(event ptr) bool {
+	if !theBackend.onWayland || gdkScrollEventGetDirection(event) != 4 {
+		return false
+	}
+	d := gdkEventGetDevice(event)
+	return d != 0 && gdkDeviceGetSource(d) == gdkSourceTouchpad
+}
+
+// scrollGesture follows the fingers' scrolling on a touchpad, as GTK's
+// scroll controller does for its scroll-begin and scroll-end: the
+// gesture begins with the first scroll and ends with the one that stops.
+type scrollGesture struct{ on bool }
+
+// phase returns the phase of a scroll, of the fingers on a touchpad or
+// not, which stops or not.
+func (g *scrollGesture) phase(touchpad, stop bool) platform.ScrollPhase {
+	switch {
+	case !touchpad:
+		return platform.ScrollNoPhase
+	case stop:
+		if !g.on {
+			return platform.ScrollNoPhase
+		}
+		g.on = false
+		return platform.ScrollEnded
+	case g.on:
+		return platform.ScrollMoved
+	}
+	g.on = true
+	return platform.ScrollBegan
 }
 
 // whole tells that a wheel's delta is whole notches.

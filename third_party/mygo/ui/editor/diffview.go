@@ -390,8 +390,10 @@ func (d *DiffState) Stats() (added, deleted int) {
 
 // Comparing reports whether the texts are being compared off the main
 // thread, as large texts a window shows are: until they are, the viewer
-// shows them without changes, and Hunks and Stats have none. The window
-// draws again when the comparison is done.
+// shows the changes found before, moved with the edits of either text
+// since, and Hunks and Stats report those, or none when there were none
+// or they could not be moved. The window draws again when the
+// comparison is done.
 func (d *DiffState) Comparing() bool {
 	d.ensure()
 	d.track()
@@ -526,6 +528,25 @@ func (d *DiffState) SetScrollY(y float64) {
 		return
 	}
 	ed.setScroll(y)
+}
+
+// ScrollX returns how far the lines of a side are scrolled sideways, in
+// DIPs, as the last frame laid them out, 0 when they wrap; MaxScrollX
+// returns how far they scroll, 0 when they fit. A sideways scroll moves
+// the side under the pointer as far as its own lines run; a unified view
+// shows both sides' lines in one viewer. An app around the viewer reads
+// them to leave it a touchpad's sideways swipe while the lines can still
+// scroll that way: the app's OnScroll hears the swipe first.
+func (d *DiffState) ScrollX(side DiffSide) float32 { return d.viewerOf(side).scrollX }
+
+func (d *DiffState) MaxScrollX(side DiffSide) float32 { return d.viewerOf(side).laidScrollX() }
+
+// viewerOf is the editor that shows the lines of side.
+func (d *DiffState) viewerOf(side DiffSide) *editor {
+	if d.Layout == DiffUnified {
+		return &d.eds[DiffNew]
+	}
+	return &d.eds[side]
 }
 
 // ViewportHeight returns the height of the part of the diff the viewer
@@ -805,6 +826,7 @@ func (d *DiffState) fit() {
 		ed := &d.eds[1]
 		d.oldView.sys = ed.view.sys
 		d.oldView.setStyle(ed.view.font, ed.o.lineHeight, max(1, ed.view.scale), ed.tabSize())
+		d.oldView.setWrapIndent(ed.view.wrapIndentMode)
 		d.oldView.setWrap(ed.view.wrap, ed.view.wrapWidth)
 	}
 	d.split.gap = d.bridgeGap()

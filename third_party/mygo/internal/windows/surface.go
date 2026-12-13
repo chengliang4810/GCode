@@ -178,6 +178,13 @@ type surface struct {
 	// menuRan tells that the key down ran a menu item (menuShortcut): its
 	// character goes nowhere.
 	menuRan bool
+	// acted tells that a handler of the content acted on the key down, as
+	// an editor's Ctrl+Space opening its completions (SurfaceEvent's
+	// Handled): the characters TranslateMessage made of it type nothing,
+	// as AppKit's views keep the keys they handle from
+	// interpretKeyEvents: and a browser drops the keypress of a keydown
+	// whose default was prevented.
+	acted bool
 	// held are the keys the content got pressed and not yet released,
 	// whose releases a menu's loop or an input method may take (liftKeys).
 	held platform.HeldKeys
@@ -208,11 +215,17 @@ type surface struct {
 	// (drawHidden). revealing tells that the window, cloaked, waits for
 	// DWM to compose the first frame that showed in it (reveal).
 	drawn, cloaked, hiddenFrame, revealing bool
+	// out is what SurfaceHidden and SurfaceShown last told of the window
+	// (Occluded): out of sight or not (tellOcclusion).
+	out bool
 	// hiddenPix is the last frame drawn in memory while the window was hidden,
 	// which GDI drew nowhere, to paint into the window as it shows
-	// (showDrawn); nil once a frame drew into the window, or the GPU
+	// (paintHidden); nil once a frame drew into the window, or the GPU
 	// renderer draws.
 	hiddenPix *heldFrame
+	// showedCloaked tells that the window was cloaked as it last showed,
+	// which keeps DWM from playing its open animation (tests read it).
+	showedCloaked bool
 
 	// bg is the content's background (SetBackground), and bgBrush a brush
 	// of it while it is opaque, which fills what the window shows beyond
@@ -321,8 +334,10 @@ func (s *surface) RequestFrame() {
 
 // unpainted reports whether no WM_PAINT draws the window's next frame: a
 // window minimized gets none, nor does one hidden before its first frame.
+// One hidden since gets none either, and draws none until it shows: the
+// content holds its frames meanwhile (Occluded).
 func (s *surface) unpainted() bool {
-	return s.Occluded() || !s.drawn && !s.w.IsVisible()
+	return s.w.state == sizeMinimized || !s.drawn && !s.w.IsVisible()
 }
 
 // The window of native UI is cloaked, which keeps it out of sight though
@@ -373,6 +388,7 @@ func (s *surface) uncloak() {
 // showing tells that Windows is about to show the window: while it is
 // cloaked, the timer that shows it should no frame show in it starts.
 func (s *surface) showing() {
+	s.showedCloaked = s.cloaked
 	if s.cloaked {
 		procSetTimer.Call(s.hwnd, timerUncloak, uintptr(uncloakAfter/time.Millisecond), 0)
 	}
@@ -451,37 +467,57 @@ var awaitComposition = func() {
 
 // showDrawn readies the window, cloaked and hidden though its first frame
 // was drawn, to show that frame as Windows shows it, and returns what to do
-// once it is shown. A frame of the GPU renderer is in the swap chain,
-// which shows as the window does: uncloaked now, the window shows at once,
-// over its own pixels, which hold the content's background once it shows
-// (fillUnder). A frame drawn in memory, as the first may be while the GPU
-// renderer's device is made off the main thread (ui's prepareGPU), went
-// nowhere, as GDI draws nothing in a hidden window: the window would show
-// its pixels as Windows made them, white, until the next WM_PAINT drew a
-// frame (#3232). That window stays cloaked as it shows, the frame is
-// painted into it (hiddenPix), and it shows once it holds the frame.
+// once it is shown. The window uncloaks before it shows, as DWM plays its
+// open animation only for a window that is not cloaked as it shows: one
+// uncloaked later pops in (#3634). A frame of the GPU renderer is in the
+// swap chain, which shows as the window does, over its own pixels, which
+// hold the content's background once it shows (fillUnder). A frame drawn
+// in memory, as the first may be while the GPU renderer's device is made
+// off the main thread (ui's prepareGPU), went nowhere, as GDI draws
+// nothing in a hidden window: the window would show its pixels as Windows
+// made them, white, until the next WM_PAINT drew a frame (#3232). That
+// frame (hiddenPix) is painted into the window as it becomes visible,
+// within ShowWindow (paintHidden).
 func (s *surface) showDrawn() (shown func()) {
-	if !s.pixels {
-		s.uncloak()
-		return s.fillUnder
+	s.uncloak()
+	if s.pixels {
+		return s.paintHidden
 	}
-	return func() {
-		f := s.hiddenPix
-		if f == nil {
-			// A frame drew into the window as it showed (a maximized
-			// one's, at its new size), which revealed it, or WM_PAINT
-			// draws one, which reveals it.
-			return
-		}
-		s.hiddenPix = nil
-		dc, _, _ := procGetDC.Call(s.hwnd)
-		if dc == 0 {
-			return
-		}
-		s.setDIBits(dc, f.pix, f.stride, f.width, f.height)
-		procReleaseDC.Call(s.hwnd, dc)
-		procGdiFlush.Call()
-		s.uncloak()
+	return s.fillUnder
+}
+
+// paintHidden paints into the window, now visible, the last frame drawn in
+// memory while it was hidden (hiddenPix), which GDI drew nowhere. The
+// window calls it on WM_WINDOWPOSCHANGED as it shows, before DWM composes
+// it, and Show once ShowWindow returned, in case it did not.
+func (s *surface) paintHidden() {
+	f := s.hiddenPix
+	if f == nil || !s.w.IsVisible() {
+		// None held: a frame drew into the window as it showed (a
+		// maximized one's, at its new size), or WM_PAINT draws one.
+		return
+	}
+	s.hiddenPix = nil
+	dc, _, _ := procGetDC.Call(s.hwnd)
+	if dc == 0 {
+		return
+	}
+	s.setDIBits(dc, f.pix, f.stride, f.width, f.height)
+	procReleaseDC.Call(s.hwnd, dc)
+	procGdiFlush.Call()
+}
+
+// drawFirst draws the content's first frame now, in a window about to
+// show, should it have asked for it (drawHidden) and not drawn it yet, as
+// when the window shows on the turn it was made. Shown before, the window
+// would show cloaked and uncloak once WM_PAINT drew the frame, which DWM
+// does not animate (#3634). Within that frame, as when its view shows the
+// window, hiddenFrame is false already, so it is not drawn twice. A window
+// whose frames show through DirectComposition is left to show cloaked: its
+// frame, presented now, would reach DWM after the window (reveal).
+func (s *surface) drawFirst() {
+	if !s.drawn && s.hiddenFrame && !s.viaComposition() {
+		s.drawHidden()
 	}
 }
 
@@ -492,8 +528,13 @@ type heldFrame struct {
 }
 
 // FirstFrame tells that the content's first frame reached the surface
-// (platform.FirstFrameSurface).
-func (s *surface) FirstFrame() { s.drawn = true }
+// (platform.FirstFrameSurface). The content takes the window to show until
+// then: one that drew its first frame hidden, as an app started into its
+// tray icon, is told it does not, once the frame is done.
+func (s *surface) FirstFrame() {
+	s.drawn = true
+	s.w.b.post(s.tellOcclusion)
+}
 
 var _ platform.FirstFrameSurface = (*surface)(nil)
 
@@ -531,9 +572,29 @@ func (s *surface) drawNow() {
 }
 
 // Occluded reports whether nothing of the window shows on screen: while it
-// is minimized. Windows covered by others, or on another virtual desktop,
-// show.
-func (s *surface) Occluded() bool { return s.w.state == sizeMinimized }
+// is minimized or hidden. Windows covered by others, or on another virtual
+// desktop, show.
+func (s *surface) Occluded() bool { return s.w.state == sizeMinimized || !s.w.IsVisible() }
+
+// tellOcclusion sends SurfaceHidden as nothing of the window shows any
+// more, minimized or hidden, and SurfaceShown as some of it does again.
+func (s *surface) tellOcclusion() {
+	// DestroyWindow hides the window before WM_DESTROY: that tells
+	// nothing to content going away.
+	if s.w.closed || s.w.destroying {
+		return
+	}
+	out := s.Occluded()
+	if out == s.out {
+		return
+	}
+	s.out = out
+	ev := platform.SurfaceEvent{Kind: platform.SurfaceShown}
+	if out {
+		ev.Kind = platform.SurfaceHidden
+	}
+	s.send(ev)
+}
 
 // RefreshRate returns the refresh rate of the monitor showing the window,
 // in its current display mode.
@@ -664,7 +725,7 @@ func (s *surface) PresentPixels(pix []byte, stride, width, height int) {
 	s.pixels = true
 	if !s.w.IsVisible() {
 		// GDI draws nothing in a hidden window: the frame is painted as
-		// it shows (showDrawn).
+		// it shows (paintHidden).
 		f := s.hiddenPix
 		if f == nil {
 			f = &heldFrame{}
@@ -1213,7 +1274,7 @@ func (s *surface) message(hwnd uintptr, m uint32, wp, lp uintptr) (uintptr, bool
 		return 0, true
 	case wmKeyDown, wmSysKeyDown:
 		s.clientComposition.Reset()
-		s.keyTaken, s.menuRan = false, false
+		s.keyTaken, s.menuRan, s.acted = false, false, false
 		modifiers := mods()
 		if modifierKey(wp) {
 			s.send(platform.SurfaceEvent{Kind: platform.ModifiersChanged, Mods: modifiers})
@@ -1226,7 +1287,7 @@ func (s *surface) message(hwnd uintptr, m uint32, wp, lp uintptr) (uintptr, bool
 		rawTaken := false
 		k, physical, ok := keyAndPosition(wp, lp, false, modifiers)
 		if ok {
-			s.keyTaken = s.send(platform.SurfaceEvent{Kind: platform.KeyPressed, Key: k, PhysicalKey: physical, Code: keyCode(wp, lp), Mods: modifiers, Repeat: lp&(1<<30) != 0})
+			s.keyTaken = s.send(platform.SurfaceEvent{Kind: platform.KeyPressed, Key: k, PhysicalKey: physical, Code: keyCode(wp, lp), Mods: modifiers, Repeat: lp&(1<<30) != 0, Handled: &s.acted})
 		} else {
 			rawTaken = s.rawKey(platform.RawKeyPressed, wp, lp, physical, modifiers)
 			s.keyTaken = rawTaken
@@ -1273,7 +1334,7 @@ func (s *surface) message(hwnd uintptr, m uint32, wp, lp uintptr) (uintptr, bool
 			return 0, true
 		}
 	case wmChar:
-		if s.menuRan {
+		if s.menuRan || s.acted {
 			return 0, true
 		}
 		c := uint16(wp)

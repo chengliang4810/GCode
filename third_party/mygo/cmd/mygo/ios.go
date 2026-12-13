@@ -84,6 +84,14 @@ func xcrun(args ...string) (string, error) {
 	return strings.TrimSpace(string(out)), err
 }
 
+// iosBundlePath is where dc's bundle goes in dir, named from the
+// executable name as updates.go names its bundle: a config name
+// holding separators stays one file name component, never a path
+// out of dir, which buildApp removes and recreates.
+func iosBundlePath(dir string, dc *Config) string {
+	return filepath.Join(dir, dc.executableName()+".app")
+}
+
 // iosApp builds the app bundle for t into dir, with the extensions exts,
 // and returns its path. dc is the configuration to bundle (the development
 // app's in mygo dev).
@@ -132,7 +140,7 @@ func (t *iosToolchain) buildApp(ctx context.Context, c, dc *Config, tk *task, op
 		return "", err
 	}
 	swift, _ := filepath.Glob(filepath.Join(host, "Sources", "MyGoHost", "*.swift"))
-	bundle := filepath.Join(dir, dc.Name+".app")
+	bundle := iosBundlePath(dir, dc)
 	os.RemoveAll(bundle)
 	if err := os.MkdirAll(bundle, 0o755); err != nil {
 		return "", err
@@ -298,10 +306,92 @@ func (t *iosToolchain) infoPlist(c *Config, exe string) (map[string]any, error) 
 		}
 		m["CFBundleURLTypes"] = []any{map[string]any{"CFBundleURLName": c.Identifier, "CFBundleURLSchemes": schemes}}
 	}
+	if docs, exported, imported := iosDocumentTypes(c, systemTypeForExtension); len(docs) > 0 {
+		m["CFBundleDocumentTypes"] = docs
+		// The Files app hands the app the document where it is, rather than
+		// a copy in its Inbox: the host gets access to it as it opens it.
+		m["LSSupportsOpeningDocumentsInPlace"] = true
+		if len(exported) > 0 {
+			m["UTExportedTypeDeclarations"] = exported
+		}
+		if len(imported) > 0 {
+			m["UTImportedTypeDeclarations"] = imported
+		}
+	}
 	if c.Copyright != "" {
 		m["NSHumanReadableCopyright"] = c.Copyright
 	}
 	return m, nil
+}
+
+// iosDocumentTypes are the document types of the app's file associations
+// for its Info.plist, with the declarations of the types the system doesn't
+// know. iOS matches documents by type, not extension
+// (CFBundleTypeExtensions is for macOS): an association names the system's
+// type of its extensions where there is one, as net.daringfireball.markdown
+// for md, else a type of the app's (<identifier>.<extension>), exported
+// when the app defines the MIME type and imported otherwise.
+func iosDocumentTypes(c *Config, systemType func(ext string) string) (docs, exported, imported []any) {
+	for _, fa := range c.FileAssociations {
+		if len(fa.Ext) == 0 {
+			continue
+		}
+		role := fa.Role
+		if role == "" {
+			role = "Editor"
+		}
+		name := fa.Name
+		if name == "" {
+			name = strings.ToUpper(fa.Ext[0]) + " file"
+		}
+		var types []any
+		for _, ext := range fa.Ext {
+			if t := systemType(ext); t != "" && !slices.Contains(types, any(t)) {
+				types = append(types, t)
+			}
+		}
+		if len(types) == 0 {
+			id := c.Identifier + "." + utiPart(strings.ToLower(fa.Ext[0]))
+			mime, own := c.mimeType(fa)
+			exts := make([]any, len(fa.Ext))
+			for i, ext := range fa.Ext {
+				exts[i] = ext
+			}
+			decl := map[string]any{
+				"UTTypeIdentifier":  id,
+				"UTTypeDescription": name,
+				"UTTypeConformsTo":  []any{"public.data", "public.content"},
+				"UTTypeTagSpecification": map[string]any{
+					"public.filename-extension": exts,
+					"public.mime-type":          []any{mime},
+				},
+			}
+			if own {
+				exported = append(exported, decl)
+			} else {
+				imported = append(imported, decl)
+			}
+			types = []any{id}
+		}
+		docs = append(docs, map[string]any{
+			"CFBundleTypeName":   name,
+			"CFBundleTypeRole":   role,
+			"LSHandlerRank":      "Default",
+			"LSItemContentTypes": types,
+		})
+	}
+	return docs, exported, imported
+}
+
+// utiPart makes s a part of a uniform type identifier, which has only
+// ASCII letters, digits, hyphens and dots.
+func utiPart(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r < 128 && (r == '-' || r == '.' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z') {
+			return r
+		}
+		return '-'
+	}, s)
 }
 
 func stringsContain(list []string, s string) bool {

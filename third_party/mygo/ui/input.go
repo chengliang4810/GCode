@@ -391,6 +391,12 @@ func (e *engine) event(ev platform.SurfaceEvent) bool {
 		// What the user did is told assistive technology at once
 		// (putOffAccess), as a box they checked.
 		e.accessUrgent = true
+		// It may have changed the focused editor's selection, which the
+		// next frame offers as PRIMARY (updatePrimary).
+		e.primaryStale = true
+	case platform.PointerMove:
+		// A drag selects.
+		e.primaryStale = e.primaryStale || e.pressed != 0
 	}
 	if ev.Kind >= platform.PointerMove && ev.Kind <= platform.PointerUp {
 		e.ptr, e.pressure = pointerOf(&ev, e.pressed != 0 || ev.Kind == platform.PointerDown)
@@ -421,7 +427,7 @@ func (e *engine) event(ev platform.SurfaceEvent) bool {
 	case platform.PointerScroll:
 		e.setMods(Modifiers(ev.Mods))
 		e.wheel = ScrollEvent{X: float32(ev.X), Y: float32(ev.Y), DX: float32(ev.DX), DY: float32(ev.DY),
-			Precise: ev.Precise, Momentum: ev.Momentum, Mods: Modifiers(ev.Mods)}
+			Precise: ev.Precise, Momentum: ev.Momentum, Phase: ScrollPhase(ev.Phase), Mods: Modifiers(ev.Mods)}
 		took, sideways := e.scroll(Point{float32(ev.X), float32(ev.Y)}, float32(ev.DX), float32(ev.DY), ev.Precise)
 		if ev.Swipe {
 			// A touchpad's swipe between pages goes on where nothing took
@@ -491,6 +497,12 @@ func (e *engine) event(ev platform.SurfaceEvent) bool {
 	case platform.AccessibilityOn:
 		e.access, e.live = true, nil
 		e.retellAccess()
+		if e.laidW > 0 && !e.dirty() {
+			// The last frame shows what the window does: tell its tree at
+			// once (platform.AccessibilityOn), as the platform returns
+			// the elements it asked for after this, rather than none.
+			e.tellAccess()
+		}
 	case platform.AccessAction:
 		e.accessAction(ev)
 	case platform.SurfaceCommand, platform.SurfaceCommandEnabled:
@@ -586,6 +598,9 @@ func (e *engine) pointerMoved(p Point, mods Modifiers) {
 		return
 	}
 	e.hoverAt(p)
+	if e.tips != nil {
+		e.tips.pointerMoved()
+	}
 	e.track(p)
 	e.overBars(p)
 }
@@ -625,6 +640,7 @@ func (e *engine) pressHover(p Point) {
 
 // hoverAt moves the hover to what is at p.
 func (e *engine) hoverAt(p Point) {
+	e.stats.Hovers++
 	h, under := e.hitUnder(p)
 	// Over a scroll container's room where nothing takes the pointer, h
 	// is 0 and under the container: setHover would clear under only for
@@ -871,11 +887,21 @@ func (e *engine) pointerDown(p Point, button, clicks int, mods Modifiers) {
 		e.gesture.press(p, button)
 	}
 	id := e.hit(p)
+	deep := e.deepHit(p)
 	// The secondary button, or Control with the primary one on macOS,
 	// opens the innermost context menu.
 	if button == 1 || button == 0 && mods&Ctrl != 0 && macOS {
-		if e.contextMenu(e.deepHit(p), p, false) {
+		if e.contextMenu(deep, p, false) {
 			return
+		}
+	}
+	if id != 0 {
+		// A decoration over a control lets the press through to it.
+		// Inside the control, a disabled subtree blocks the press.
+		if !e.within(deep, id) {
+			deep = id
+		} else if e.disabledIn(deep, id) {
+			id = 0
 		}
 	}
 	// The innermost that takes presses, or the focus, unless it or what
@@ -911,7 +937,7 @@ func (e *engine) pointerDown(p Point, button, clicks int, mods Modifiers) {
 	}
 	if !keep {
 		// Or on what is inside an element that keeps it (KeepFocus).
-		e.chain(id, func(a nodeID) bool {
+		e.chain(deep, func(a nodeID) bool {
 			x := e.ext[a]
 			keep = x != nil && x.keepFocusIn
 			return keep
@@ -919,10 +945,13 @@ func (e *engine) pointerDown(p Point, button, clicks int, mods Modifiers) {
 	}
 	// The primary button's alone: the others, as one opening no context
 	// menu or a middle click, leave it.
-	if i := e.layerIndex(id); button == 0 && !keep && (id == 0 || i < 0 || e.layers[i].flags&layerKeepFocus == 0) {
+	if i := e.layerIndex(deep); button == 0 && !keep && (i < 0 || e.layers[i].flags&layerKeepFocus == 0) {
 		e.setFocus(focus, false)
 	}
 	if target == 0 {
+		return
+	}
+	if button == 2 && middlePaste != nil && middlePaste(e, target, focus, p, keep) {
 		return
 	}
 	e.pressed, e.pressButton, e.pressMods = target, button, mods
@@ -1022,7 +1051,7 @@ func (e *engine) pointerUp(p Point, button int, canceled bool, mods Modifiers) {
 	}
 	e.pointerTo(id, kind, p, button, clicks)
 	if !canceled && button == 0 && !e.pressTaken && (e.absRect(id).Contains(e.unpose(id, p)) || e.holdsAt(id, p)) {
-		if x := e.ext[id]; x != nil && x.onClick != nil && e.n(id).flags&flagDisabled == 0 {
+		if x := e.ext[id]; x != nil && x.onClick != nil && !e.disabledIn(id, 0) && e.shown(id) {
 			e.click(x, e.pressMods)
 		}
 	}
@@ -1217,6 +1246,9 @@ func (e *engine) key(k KeyEvent) bool {
 	if k.Key == KeyEscape && e.gesture != nil && e.gesture.escape() {
 		return true
 	}
+	if e.spatial != nil && e.spatial.key(k, true) {
+		return true
+	}
 	took := false
 	e.keyTypes = false
 	e.chain(e.focused, func(a nodeID) bool {
@@ -1235,9 +1267,10 @@ func (e *engine) key(k KeyEvent) bool {
 	if took {
 		return true
 	}
-	// The arrows a focus group moves the focus with (FocusGroup), and the
+	// The arrows that move the focus by where the elements are
+	// (SetSpatialFocus) or among a focus group's (FocusGroup), and the
 	// keys of overlays (OverlayShortcut).
-	if e.groupKeys != nil && e.groupKeys(k) || e.overlayKeys != nil && e.overlayKeys(k) {
+	if e.spatial != nil && e.spatial.key(k, false) || e.groupKeys != nil && e.groupKeys(k) || e.overlayKeys != nil && e.overlayKeys(k) {
 		return true
 	}
 	// Escape closes the layer on top, the menu key or Shift+F10 opens the
@@ -1290,16 +1323,16 @@ func (e *engine) key(k KeyEvent) bool {
 			return true
 		}
 	case k.Key == KeyEscape && (e.focused != 0 || k.Mods == 0 && e.escape != nil):
-		e.setFocus(0, false)
 		// An Escape nothing took is the window's too: a flyout closes on
-		// it (surface.Conn.Escape).
+		// it (surface.Conn.Escape). The focus stays where it is, as in a
+		// browser, and the next Tab goes on from it.
 		if k.Mods == 0 && e.escape != nil && e.escape() {
 			return true
 		}
 		// On a touch screen it is the system's back (Android's), which
-		// goes on to the Back key: letting go of the focus, or a window
-		// closing nothing, is not taking it.
-		return e.touch == nil
+		// goes on to the Back key: a window closing nothing is not taking
+		// it. A remote's Back is too (SetSpatialFocus).
+		return e.touch == nil && (e.spatial == nil || !e.spatial.on())
 	}
 	// What nothing took scrolls the container around the focus, or under
 	// the pointer.
@@ -1512,7 +1545,8 @@ func (e *engine) scroll(p Point, dx, dy float32, precise bool) (took, sideways b
 	if e.mods&Shift != 0 && dx == 0 {
 		dx, dy = dy, 0
 	}
-	hit := e.deepHit(p)
+	// What is disabled takes none of it; what is around it does.
+	hit := e.aroundDisabled(e.deepHit(p))
 	// From the innermost element out, the first handler to take it: one
 	// leaving it passes it on to the handlers around it, as an editor
 	// scrolls under what it shows over its text. The scroll containers

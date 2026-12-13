@@ -89,12 +89,17 @@ Icon Composer `.icon`, the layered icon of macOS 26, which `mygo build`
 compiles with `actool` from Xcode 26 or later, with the `.icns` that
 `actool` renders from it in place of the PNG's. Building elsewhere, or when
 the compilation fails, skips the `.icon` with a message, and the app keeps
-the PNG's `.icns`. `mygo dev` shows the `.icns`.
+the PNG's `.icns`.
 
 `macos.icon` can also be an `.icns` of your own, which the app gets in place
 of the one rendered from the PNG: for an icon drawn per size, such as a
 closer crop for 16 and 32 points, made with `iconutil` from an `.iconset`.
-`mygo dev` still shows the PNG's.
+
+The development app of `mygo dev` on macOS shows `macos.icon` as the built
+app does, or its name with `-dev` (`AppIcon-dev.icon`, `Assets-dev.car`,
+`AppIcon-dev.icns`) beside it, when it exists, as Xcode's debug builds can
+have an icon of their own. `mygo dev` compiles a `.icon` when it starts and
+again when it changes.
 
 ```ts
 export default defineConfig({
@@ -797,10 +802,11 @@ recommended too. The Arch Linux recommends may carry a reason after a
 colon, as the `optdepends` of a PKGBUILD do.
 
 Every app recommends the system keyring for its secrets (`libsecret-1-0`
-on Debian, `libsecret-1.so.0` on RPM, `libsecret` on Arch Linux) and the
-tray icon for its indicator (`libayatana-appindicator3-1`,
-`libayatana-appindicator3.so.1` and `libayatana-appindicator`), which most
-desktops have already.
+on Debian, `libsecret-1.so.0` on RPM, `libsecret` on Arch Linux), which
+most desktops have already. A tray icon needs no library: the app serves it
+on the session bus as a StatusNotifierItem, which the desktop's panel
+shows (KDE Plasma and most panels do; GNOME needs the AppIndicator
+extension, which Ubuntu ships).
 An app that shows no web page, in a window or a `ui.WebView`, as an app of
 [native UI](native.md), needs GTK alone: `webview: false` leaves WebKitGTK
 out of its packages, and out of what `install.sh` and `mygo doctor` (in the

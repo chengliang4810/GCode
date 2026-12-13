@@ -154,6 +154,26 @@ round caps and joins, breaking on NaN or infinite points. On the GPU,
 opaque polylines draw segments directly as rounded capsules instead of
 rasterizing a new path mask each frame.
 
+Each `StrokePath` and `FillPath` is a coverage mask of the path's bounds,
+in an atlas the frame shares. Many large paths that change every frame,
+as the wires of a node editor while it pans and zooms or dashes that
+move, can need more mask than the atlas holds: those paths then draw on
+the CPU into a layer of the frame, and log it once. Only paths draw
+there; text and fills painted after them still draw on the GPU. To keep
+such wires off the CPU, flatten them and stroke them with
+`StrokePolyline`, opaque: for dashed wires, cut the dashes yourself and
+put a NaN point between them, which breaks the line, so that each dash
+draws as round-capped segments without a mask:
+
+```go
+nan := float32(math.NaN())
+var pts [][2]float32
+for _, d := range dashes(wire, phase, 6, 4) { // [][2]float32 per dash
+	pts = append(append(pts, d...), [2]float32{nan, nan})
+}
+p.StrokePolyline(pts, 2, s.Palette.Accent)
+```
+
 ## Text and glyphs
 
 Lay out a paragraph with `p.ShapeText(text, style, width)` (or
@@ -168,6 +188,17 @@ ui.Box().Style(s.Width(200), s.Height(40)).Draw(func(p *ui.Painter, r ui.Rect) {
 	l := p.ShapeText("42%", s.FontWeight(s.Semibold), 0)
 	p.Text(l, r.X+(r.W-l.Width)/2, r.Y+(r.H-l.Height)/2, s.Palette.TextMuted)
 })
+```
+
+The layout is a `*ui.TextLayout`. Shaping is cached, so shaping in every
+`Draw` is cheap; a control that paints a lot of text, or reads its carets
+and lines between draws, can keep the layout in a field instead and shape
+it again only when its text, style or width changes:
+
+```go
+type gauge struct{ label *ui.TextLayout }
+
+func (g *gauge) setText(v string) { g.label = ui.ShapeText(v, s.FontWeight(s.Semibold), 0) }
 ```
 
 `p.TextColored(layout, x, y, baseColor, colorAt)` overrides per-rune
@@ -236,7 +267,23 @@ data and a `*ui.Bitmap` for the others. Once a bitmap has shown,
 `b.ReleasePixels()` drops its pixels in memory, which the GPU holds: the
 CPU renderer makes them again from what the bitmap was made of when it
 needs them. A bitmap made of an image the app no longer keeps, or changed
-by `Update`, keeps them.
+by `Update`, keeps them. `b.ReleasePixelsWith(restore)` drops them too,
+for a bitmap the app can make again itself (decoded with a decoder of its
+own, or by `DecodeBitmapScaled`): `restore` returns the picture upright,
+and one larger than the bitmap is shrunk to its size.
+
+```go
+thumb, _ := ui.DecodeBitmapScaled(data, 256)
+// once it has shown:
+thumb.ReleasePixelsWith(func() (image.Image, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	img, _, err := image.Decode(bytes.NewReader(data))
+	return img, err
+})
+```
 
 Frames of video in YUV, as decoders give them, show without a conversion
 on the CPU: `b.UpdateYUV(&ui.YUVImage{Format: ui.NV12, Width: w, Height: h,
