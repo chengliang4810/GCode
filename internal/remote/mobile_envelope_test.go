@@ -26,7 +26,7 @@ func TestCommandEnvelopeAcceptsTheMobileClientShape(t *testing.T) {
 	host := httptest.NewServer(handler)
 	defer host.Close()
 
-	body := `{"commandId":"mobile-1","command":{"kind":"settings.update","settings":null}}`
+	body := `{"commandId":"mobile-1","command":{"kind":"message.send","send":{"text":"hello","requestId":"r1"}}}`
 	request, err := http.NewRequest(http.MethodPost, host.URL+"/v1/commands", strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)

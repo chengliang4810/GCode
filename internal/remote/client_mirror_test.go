@@ -3,10 +3,89 @@ package remote
 import (
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"gcode/internal/contracts"
 )
+
+func TestClientMirrorOwnsFetchedSnapshot(t *testing.T) {
+	fixture := newDomainStateHost(t, newDomainStateCore())
+	host := httptest.NewServer(fixture.handler)
+	defer host.Close()
+	client, err := NewClient(host.URL, fixture.tokens[ScopeRead])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	snapshot, err := client.Snapshot(t.Context(), "s_7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot.Sessions[0].Goal.Objective = "local edit"
+	snapshot.Messages["s_7"][0].Blocks[0].Text = "changed"
+	if held := client.LocalSnapshot(); held.Sessions[0].Goal.Objective != "keep the goal" || held.Messages["s_7"][0].Blocks[0].Text != "hello" {
+		t.Fatal("editing the HTTP result changed the mirror")
+	}
+}
+
+func TestClientMirrorOwnsSnapshotFrames(t *testing.T) {
+	var client Client
+	frame := newDomainStateCore().snapshot
+	if err := client.adoptFrame(contracts.Event{Snapshot: &frame}); err != nil {
+		t.Fatal(err)
+	}
+	frame.Sessions[0].Title = "edited"
+	delete(frame.Messages, "s_7")
+	held := client.LocalSnapshot()
+	if held.Sessions[0].Title != "Selected" || len(held.Messages["s_7"]) != 1 {
+		t.Fatal("editing a published snapshot event changed the mirror")
+	}
+}
+
+func TestClientMirrorHandlesInFlightSnapshot(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		stream uint64
+		reply  uint64
+		want   uint64
+	}{
+		{"newer stream wins", 6, 5, 6},
+		{"newer read wins", 6, 7, 7},
+		{"host reset before read", 0, 1, 1},
+		{"host reset during read", 1, 5, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client, err := NewClient("https://fixture.invalid", strings.Repeat("x", 24))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer client.Close()
+			if err := client.adoptFrame(contracts.Event{Snapshot: &contracts.Snapshot{Revision: 4}}); err != nil {
+				t.Fatal(err)
+			}
+			client.http.Transport = subscriptionTransport(func(*http.Request) (*http.Response, error) {
+				if tc.stream != 0 {
+					if err := client.adoptFrame(contracts.Event{Snapshot: &contracts.Snapshot{Revision: tc.stream}}); err != nil {
+						return nil, err
+					}
+				}
+				recorder := httptest.NewRecorder()
+				writeJSON(recorder, contracts.Snapshot{Revision: tc.reply})
+				return recorder.Result(), nil
+			})
+			reply, err := client.Snapshot(t.Context())
+			if err != nil || reply.Revision != tc.reply {
+				t.Fatalf("fetched revision = %d, err = %v", reply.Revision, err)
+			}
+			if got := client.SnapshotRevision(); got != tc.want {
+				t.Fatalf("mirror revision = %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
 
 // 宿主会按订阅者省略没变的集合；镜像必须与桌面应用器同一条折叠规则，
 // 否则远程客户端会把“没变”读成“清空”。

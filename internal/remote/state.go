@@ -192,24 +192,21 @@ const shellTailSessions = 12
 // transcript tails, trimmed to the shell budget. Everything else stays fetchable
 // per domain, so the answer is small without pretending the omitted state does
 // not exist.
-func (s Server) shellSnapshot(w http.ResponseWriter, r *http.Request, snapshot contracts.Snapshot, sessionIDs []string) {
-	// An empty selection is a global summary and carries no message bodies at all
-	// (contracts.SessionProjection), so the shell asks for the conversations it
-	// shows a tail of instead of reusing the summary it was handed.
-	if len(sessionIDs) == 0 {
-		sessionIDs = shellTailScope(snapshot.Sessions)
-	}
-	if len(sessionIDs) > 0 {
-		detail, err := s.Core.Snapshot(r.Context(), sessionIDs...)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		remoteSnapshot(&detail)
-		snapshot = detail
-	}
+func (s Server) shellSnapshot(w http.ResponseWriter, r *http.Request, sessionIDs []string) {
 	status, ok := s.hostStatus(w, r)
 	if !ok {
+		return
+	}
+	snapshot, err := s.Core.Snapshot(r.Context(), sessionIDs...)
+	// Only a global summary needs a second read to load the visible tails.
+	// An explicit scope already includes the requested bodies.
+	if err == nil && len(sessionIDs) == 0 {
+		if ids := shellTailScope(snapshot.Sessions); len(ids) > 0 {
+			snapshot, err = s.Core.Snapshot(r.Context(), ids...)
+		}
+	}
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	shell, err := contracts.ShellOf(snapshot, contracts.ShellTailMessages, status.Sequence)

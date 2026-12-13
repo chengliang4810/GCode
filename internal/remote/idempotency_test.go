@@ -160,6 +160,49 @@ func textCommand(text string) contracts.Command {
 	return contracts.Command{Kind: "session.rename", ID: "s1", Text: text}
 }
 
+func TestCommandEnvelopeRejectedBeforeDispatch(t *testing.T) {
+	host := newCommandHost(t)
+	for _, kind := range []string{
+		"settings.update", "storage.change", "background.remove", "plugins.install",
+		"provider.save", "resource.skill.save", "team.template.delete", "automation.save",
+		"workflow.save", "privacy.model.download", "device.rename", "future.action",
+	} {
+		status, _ := host.submit(t, contracts.CommandSubmission{CommandID: kind, Command: contracts.Command{Kind: kind}})
+		if status != http.StatusForbidden {
+			t.Errorf("control device: %s returned %d, want 403", kind, status)
+		}
+	}
+	for _, suffix := range []string{"{}", "null", "x", strings.Repeat(" ", maxCommandBytes)} {
+		body := `{"commandId":"one","command":{"kind":"session.rename","id":"s1","text":"updated"}}` + suffix
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, host.server.URL+"/v1/commands", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		response, err := host.client.send(request)
+		if response != nil {
+			response.Body.Close()
+		}
+		if err == nil || !strings.Contains(err.Error(), "invalid-command") {
+			t.Errorf("trailing data (%d bytes): %v", len(suffix), err)
+		}
+	}
+	if n := host.core.count(); n != 0 {
+		t.Errorf("rejected commands reached the core %d times", n)
+	}
+}
+
+func TestCommandReplyMustMatchSubmission(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, commandReply{CommandID: "other", OK: true})
+	}))
+	defer server.Close()
+	client := clientOn(server.URL, "", nil)
+	defer client.Close()
+	if err := client.ExecuteWithID(t.Context(), "original", textCommand("updated")); err == nil {
+		t.Fatal("command accepted a receipt for another submission")
+	}
+}
+
 // doPost submits one command submission over the real handler and leaves the
 // response open so tests can inspect headers as well as the JSON body.
 func (h *commandHost) doPost(submission contracts.CommandSubmission) (*http.Response, error) {
@@ -732,9 +775,9 @@ func TestCommandReceiptScopeFiltering(t *testing.T) {
 	}
 	expectNoFrame(t, otherStream, "a subscription scoped to another session")
 
-	// settings.update belongs to no session, so every subscriber sees its
+	// group.create belongs to no session, so every subscriber sees its
 	// receipt: no subscription is a better owner of a host-wide command.
-	hostWide := contracts.CommandSubmission{CommandID: "c_global", Command: contracts.Command{Kind: "settings.update", Settings: &contracts.Settings{}}}
+	hostWide := contracts.CommandSubmission{CommandID: "c_global", Command: contracts.Command{Kind: "group.create", Text: "shared"}}
 	if status, body := host.submit(t, hostWide); status != http.StatusAccepted {
 		t.Fatalf("host-wide submission = %d %+v", status, body)
 	}

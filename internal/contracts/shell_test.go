@@ -51,6 +51,30 @@ func TestShellBudgetIncludesSequence(t *testing.T) {
 	}
 }
 
+func TestShellBudgetIncludesResponseNewline(t *testing.T) {
+	source := newShellSnapshotFixture(1, 1, 16)
+	shell, err := ShellOf(source, 1, 42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := json.Marshal(shell)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source.Messages["s_00"][0].Blocks[0].Text += strings.Repeat("x", ShellSnapshotBytes-len(body))
+	shell, err = ShellOf(source, 1, 42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorder := httptest.NewRecorder()
+	if err := json.NewEncoder(recorder).Encode(shell); err != nil {
+		t.Fatal(err)
+	}
+	if recorder.Body.Len() > ShellSnapshotBytes || !shell.TailTruncated {
+		t.Fatalf("shell = %d bytes, tail = %d, budget = %d", recorder.Body.Len(), shell.Tail, ShellSnapshotBytes)
+	}
+}
+
 func TestShellOfKeepsTailsAndReportsTrimming(t *testing.T) {
 	t.Run("short transcripts are kept whole", func(t *testing.T) {
 		shell, err := ShellOf(newShellSnapshotFixture(12, 2, 16), 0, 0)

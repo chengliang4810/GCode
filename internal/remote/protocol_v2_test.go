@@ -3,6 +3,7 @@ package remote
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -75,6 +76,49 @@ func newProtocolV2Core(sessions, messagesPerSession, textBytes int) *protocolV2C
 func newProtocolV2Host(t *testing.T, core *protocolV2Core) *authzHost {
 	t.Helper()
 	return newDomainStateHost(t, core.domainStateCore)
+}
+
+// Simulate one host event immediately after each snapshot read. Revision and
+// sequence advance in lockstep in this fixture, so the shell cannot cover a
+// sequence greater than its revision.
+type advancingShellCore struct{ *domainStateCore }
+
+func (c *advancingShellCore) Snapshot(ctx context.Context, sessionIDs ...string) (contracts.Snapshot, error) {
+	snapshot, err := c.domainStateCore.Snapshot(ctx, sessionIDs...)
+	c.mu.Lock()
+	c.snapshot.Revision++
+	c.sequence++
+	c.mu.Unlock()
+	return snapshot, err
+}
+
+func TestProtocolV2ShellSequenceCannotSkipConcurrentChanges(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		sessions int
+		query    string
+	}{
+		{"empty host", 0, ""},
+		{"implicit scope", 1, ""},
+		{"explicit scope", 1, "&sessionId=s_00"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			core := &advancingShellCore{newProtocolV2Core(tc.sessions, 1, 16).domainStateCore}
+			core.sequence = core.snapshot.Revision
+			host := newDomainStateHost(t, core)
+			recorder := host.call(ScopeRead, http.MethodGet, "/v1/snapshot?shell=1"+tc.query, "")
+			if recorder.Code != http.StatusOK {
+				t.Fatalf("shell answered %d: %s", recorder.Code, recorder.Body.String())
+			}
+			shell := decodeBody[contracts.ShellSnapshot](t, recorder)
+			if shell.Sequence == 0 || shell.Sequence > shell.Revision {
+				t.Fatalf("sequence %d not covered by revision %d", shell.Sequence, shell.Revision)
+			}
+			if tc.query != "" && len(core.recordedScopes()) != 1 {
+				t.Fatalf("explicit scope read more than once: %v", core.recordedScopes())
+			}
+		})
+	}
 }
 
 func decodeBody[T any](t *testing.T, recorder *httptest.ResponseRecorder) T {

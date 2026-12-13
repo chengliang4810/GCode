@@ -149,14 +149,13 @@ func shellTailThatFits(build func(int) ShellSnapshot, low, high int) (int, bool,
 	return low, true, nil
 }
 
-// Bytes reports the encoded size of the shell, which is the number the shell
-// budget measures before compression happens.
+// Bytes reports the uncompressed response size, including the encoder newline.
 func (s ShellSnapshot) Bytes() (int, error) {
 	encoded, err := json.Marshal(s)
 	if err != nil {
 		return 0, err
 	}
-	return len(encoded), nil
+	return len(encoded) + jsonEncoderSuffixBytes, nil
 }
 
 // MessagePage is one page of a conversation's transcript. The shell snapshot
@@ -250,7 +249,7 @@ func MessagePageOf(messages []Message, after string, limit int, sessionID string
 		if err != nil {
 			return MessagePage{}, err
 		}
-		if len(encoded)+pageJSONEncoderSuffixBytes <= MessagePageBytes {
+		if len(encoded)+jsonEncoderSuffixBytes <= MessagePageBytes {
 			break
 		}
 		page.Messages = page.Messages[:len(page.Messages)-1]
@@ -267,4 +266,4 @@ const pageReserveBytes = 64
 
 // json.Encoder.Encode appends one newline after the JSON value. The remote
 // writeJSON helper uses that encoder, so the response budget must include it.
-const pageJSONEncoderSuffixBytes = 1
+const jsonEncoderSuffixBytes = 1

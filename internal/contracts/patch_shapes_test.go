@@ -47,11 +47,12 @@ func settingsBeforeAfter() (Settings, Settings) {
 	return before, after
 }
 
-// TestPatchSettingsFieldPathsMatchTheClient 是路径词表的对账点：这六条就是客户端
+// TestPatchSettingsFieldPathsMatchTheClient 是路径词表的对账点：这些就是客户端
 // 字段词表（顺序也一致），Go 侧多发一条会让移动端判
 // `settings-field`，少发一条则字段永远同步不过去。
 func TestPatchSettingsFieldPathsMatchTheClient(t *testing.T) {
 	want := []string{
+		"revision",
 		"appearance.mode",
 		"appearance.themeId",
 		"appearance.fontSize",
@@ -184,6 +185,10 @@ func TestPatchSettingsEmptyObjectChangesNothing(t *testing.T) {
 // 不符的值都必须是 ErrPatchSettingsField（线码 settings-field），并且整帧不写。
 func TestPatchSettingsRejectsUnknownPathsAndKinds(t *testing.T) {
 	for _, value := range []string{
+		`{"revision":0}`,
+		`{"revision":null}`,
+		`{"revision":1.5}`,
+		`{"revision":18446744073709551616}`,
 		`{"appearance.notAField":"x"}`,
 		`{"appearance":"system"}`,
 		`{"":"system"}`,

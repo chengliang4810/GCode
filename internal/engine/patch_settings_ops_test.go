@@ -89,7 +89,7 @@ func TestPatchSettingsFrameCarriesOnlyTheChangedFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 只带变了的字段：多一个字段就是白发的字节，少一个字段客户端就停在旧值上。
-	want := []string{"appearance.fontSize", "appearance.reduceMotion"}
+	want := []string{"appearance.fontSize", "appearance.reduceMotion", "revision"}
 	got := make([]string, 0, len(fields))
 	for path := range fields {
 		got = append(got, path)

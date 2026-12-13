@@ -82,7 +82,7 @@ func newDomainStateCore() *domainStateCore {
 }
 
 // newDomainStateHost is one handler over that core with a device for every scope.
-func newDomainStateHost(t *testing.T, core *domainStateCore) *authzHost {
+func newDomainStateHost(t *testing.T, core contracts.Service) *authzHost {
 	t.Helper()
 	devices := testDevices(t)
 	tokens := map[Scope]string{}

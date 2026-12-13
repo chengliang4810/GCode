@@ -92,6 +92,10 @@ func (s Server) Handler() (http.Handler, error) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
+		if shell {
+			s.shellSnapshot(w, r, sessionIDs)
+			return
+		}
 		snapshot, err := s.Core.Snapshot(r.Context(), sessionIDs...)
 		if err != nil {
 			http.Error(w, err.Error(), 500)
@@ -99,12 +103,6 @@ func (s Server) Handler() (http.Handler, error) {
 		}
 		remoteSnapshot(&snapshot)
 		s.terminalProjection(r, &snapshot)
-		if shell {
-			// ?shell=1 是同一路由的另一种表示（首屏外壳，协议 §10.3），不是第二
-			// 个端点：路由表仍只有一条 GET /v1/snapshot。
-			s.shellSnapshot(w, r, snapshot, sessionIDs)
-			return
-		}
 		writeJSON(w, snapshot)
 	})
 	mux.HandleFunc("POST /v1/commands", s.commandHandler(ledger, receipts))

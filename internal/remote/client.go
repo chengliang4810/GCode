@@ -411,6 +411,7 @@ func (c *Client) Snapshot(ctx context.Context, sessionIDs ...string) (contracts.
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+	startRevision := c.SnapshotRevision()
 	response, err := c.request(ctx, http.MethodGet, path, nil)
 	if err != nil {
 		return contracts.Snapshot{}, err
@@ -419,9 +420,7 @@ func (c *Client) Snapshot(ctx context.Context, sessionIDs ...string) (contracts.
 	var snapshot contracts.Snapshot
 	err = json.NewDecoder(io.LimitReader(response.Body, 64<<20)).Decode(&snapshot)
 	if err == nil {
-		// A fetched snapshot is authoritative, so it becomes the baseline the
-		// subscription's patches are merged into.
-		c.storeSnapshot(snapshot)
+		c.storeSnapshot(snapshot, startRevision)
 	}
 	return snapshot, err
 }
@@ -525,10 +524,17 @@ func (c *Client) State(ctx context.Context, domain string, sessionIDs ...string)
 	return reply, err
 }
 
-func (c *Client) storeSnapshot(snapshot contracts.Snapshot) {
+func (c *Client) storeSnapshot(snapshot contracts.Snapshot, startRevision uint64) {
+	owned := contracts.CloneSnapshot(snapshot)
 	c.localMu.Lock()
-	c.local = snapshot
-	c.localMu.Unlock()
+	defer c.localMu.Unlock()
+	// An uncontested read may establish a new baseline after a host restart.
+	// If the mirror changed in flight, keep a newer state or a reset it saw.
+	current := c.local.Revision
+	if current != startRevision && (current < startRevision || snapshot.Revision <= current) {
+		return
+	}
+	c.local = owned
 }
 
 // adoptFrame folds one decoded frame into the local mirror through the same
@@ -539,6 +545,12 @@ func (c *Client) storeSnapshot(snapshot contracts.Snapshot) {
 // contract is idempotent. Any other failure is returned so the caller can report
 // it instead of passing a frame that left the mirror wrong.
 func (c *Client) adoptFrame(event contracts.Event) error {
+	// Subscribers own the delivered event. Copy only incoming collections;
+	// FoldEvent can still retain unchanged sections without copying them.
+	if event.Snapshot != nil {
+		owned := contracts.CloneSnapshot(*event.Snapshot)
+		event.Snapshot = &owned
+	}
 	c.localMu.Lock()
 	defer c.localMu.Unlock()
 	next, _, err := contracts.FoldEvent(c.local, event)
@@ -554,6 +566,15 @@ func (c *Client) Execute(ctx context.Context, command contracts.Command) error {
 	return c.ExecuteWithID(ctx, crand.Text(), command)
 }
 
+// SettingsConflict carries the settings to review before making a new edit.
+// This is not a global revision: applying it must not advance the event cursor.
+type SettingsConflict struct {
+	Current contracts.Settings
+}
+
+func (e *SettingsConflict) Error() string { return contracts.ErrSettingsChanged.Error() }
+func (e *SettingsConflict) Unwrap() error { return contracts.ErrSettingsChanged }
+
 // ExecuteWithID submits a command under an id the caller owns. The host keeps
 // the first result of that id for ten minutes / 256 submissions, so re-issuing
 // the same submission after a timeout cannot produce a second side effect
@@ -562,7 +583,19 @@ func (c *Client) Execute(ctx context.Context, command contracts.Command) error {
 func (c *Client) ExecuteWithID(ctx context.Context, commandID string, command contracts.Command) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	response, err := c.request(ctx, http.MethodPost, "/v1/commands", contracts.CommandSubmission{CommandID: commandID, Command: command})
+	submission := contracts.CommandSubmission{CommandID: commandID, Command: command}
+	if command.Kind == "settings.update" && command.Settings != nil {
+		// A background refresh may already have advanced the mirror. The
+		// precondition belongs to the caller's draft, not that newer mirror.
+		settings := *command.Settings
+		submission.ExpectedRevision, settings.Revision = settings.Revision, 0
+		submission.Command.Settings = &settings
+	}
+	request, err := c.newRequest(ctx, http.MethodPost, "/v1/commands", submission)
+	if err != nil {
+		return err
+	}
+	response, err := c.sendAcceptingStatus(request, http.StatusConflict)
 	if err != nil {
 		return err
 	}
@@ -572,10 +605,24 @@ func (c *Client) ExecuteWithID(ctx context.Context, commandID string, command co
 	// much larger than the usual small response limit. Keep the decoder bounded
 	// by the host's published command budget instead of truncating a valid
 	// replay receipt at 8 KiB.
-	if err := json.NewDecoder(io.LimitReader(response.Body, maxCommandBytes)).Decode(&reply); err != nil {
+	if err := json.NewDecoder(io.LimitReader(response.Body, 2*maxCommandBytes)).Decode(&reply); err != nil {
 		return err
 	}
-	if !reply.OK {
+	if response.StatusCode == http.StatusConflict && reply.Error == errCommandIDConflict.Error() {
+		return errCommandIDConflict
+	}
+	if reply.CommandID != commandID {
+		return errors.New("remote command receipt does not match the submitted command")
+	}
+	if !reply.OK || response.StatusCode == http.StatusConflict {
+		if command.Kind == "settings.update" && reply.Error == staleRevisionCode {
+			var conflict SettingsConflict
+			if reply.Patch == nil || reply.Patch.Domain != contracts.DomainSettings ||
+				json.Unmarshal(reply.Patch.Value, &conflict.Current) != nil || conflict.Current.Revision == 0 {
+				return contracts.ErrSettingsChanged
+			}
+			return &conflict
+		}
 		if reply.Error != "" {
 			return errors.New(reply.Error)
 		}

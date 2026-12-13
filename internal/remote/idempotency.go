@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"slices"
 	"strings"
@@ -20,6 +21,7 @@ import (
 const (
 	idempotencyEntries = 256
 	idempotencyTTL     = 600 * time.Second
+	staleRevisionCode  = "stale-revision"
 )
 
 // The refusals the command plane answers itself, before the core sees
@@ -35,8 +37,7 @@ var (
 	// Refusing a new id keeps the bounded ledger bounded instead of evicting an
 	// in-flight row and allowing its side effect to run twice.
 	errCommandLedgerFull = errors.New("command-ledger-full")
-	// errExpectedRevisionUnsupported means the caller asked for a precondition the
-	// host does not implement yet.
+	// A precondition on an unsupported domain must never be silently ignored.
 	errExpectedRevisionUnsupported = errors.New("expected-revision-unsupported")
 )
 
@@ -44,8 +45,9 @@ var (
 // deliberately holds no command body: the ledger must not keep long text,
 // attachments or credentials in memory for ten minutes (§4.3).
 type idempotencyOutcome struct {
-	ok  bool
-	err string
+	ok            bool
+	err           string
+	staleSettings bool
 }
 
 // idempotencyEntry is one ledger row. done is closed once the first submission
@@ -220,10 +222,11 @@ func commandDigest(command contracts.Command) ([32]byte, error) {
 // executed", 200 means "this id replayed the first result" and 4xx means the
 // command was refused (the same body shape carries the cause).
 type commandReply struct {
-	CommandID string `json:"commandId"`
-	OK        bool   `json:"ok"`
-	Error     string `json:"error,omitempty"`
-	Replayed  bool   `json:"replayed,omitempty"`
+	CommandID string                 `json:"commandId"`
+	OK        bool                   `json:"ok"`
+	Error     string                 `json:"error,omitempty"`
+	Replayed  bool                   `json:"replayed,omitempty"`
+	Patch     *contracts.DomainPatch `json:"patch,omitempty"`
 }
 
 // commandRejection is the body of a refusal the command plane decides itself.
@@ -243,27 +246,33 @@ func (s Server) commandHandler(ledger *idempotencyLedger, receipts *receiptHub) 
 		var submission contracts.CommandSubmission
 		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxCommandBytes))
 		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&submission); err != nil {
+		if err := decoder.Decode(&submission); err != nil || decoder.Decode(new(json.RawMessage)) != io.EOF {
 			writeJSONStatus(w, http.StatusBadRequest, commandRejection{Error: "invalid-command"})
 			return
 		}
-		if submission.ExpectedRevision != 0 {
-			writeJSONStatus(w, http.StatusBadRequest, commandRejection{Error: errExpectedRevisionUnsupported.Error()})
-			return
-		}
 		command := submission.Command
-		if isTerminalCommand(command.Kind) && !s.terminalAllowed(r) {
+		if !Allows(requestDeviceScope(r), commandScope(command.Kind)) || isTerminalCommand(command.Kind) && !s.terminalAllowed(r) {
 			ScopeDenied(w)
 			return
 		}
-		if strings.HasPrefix(command.Kind, "provider.") {
-			if !Allows(requestDeviceScope(r), ScopeAdmin) {
-				ScopeDenied(w)
+		if command.Kind == "settings.update" {
+			if submission.ExpectedRevision == 0 {
+				writeJSONStatus(w, http.StatusBadRequest, commandRejection{Error: "expected-revision-required"})
 				return
 			}
-			if command.Provider != nil {
-				command.Provider.Remote = true
+			if command.Settings == nil {
+				writeJSONStatus(w, http.StatusBadRequest, commandRejection{Error: "invalid-command"})
+				return
 			}
+			// Carry the precondition with the draft into the core's transaction.
+			// Its value is also part of the command digest below.
+			command.Settings.Revision = submission.ExpectedRevision
+		} else if submission.ExpectedRevision != 0 {
+			writeJSONStatus(w, http.StatusBadRequest, commandRejection{Error: errExpectedRevisionUnsupported.Error()})
+			return
+		}
+		if strings.HasPrefix(command.Kind, "provider.") && command.Provider != nil {
+			command.Provider.Remote = true
 		}
 		digest, err := commandDigest(command)
 		if err != nil {
@@ -288,12 +297,7 @@ func (s Server) commandHandler(ledger *idempotencyLedger, receipts *receiptHub) 
 			return
 		}
 		if !first {
-			writeJSONStatus(w, http.StatusOK, commandReply{
-				CommandID: submission.CommandID,
-				OK:        outcome.ok,
-				Error:     outcome.err,
-				Replayed:  true,
-			})
+			s.writeCommandReply(w, r, submission.CommandID, outcome, true)
 			return
 		}
 		// Every exit below settles the row, including a refusal or a panicking
@@ -303,12 +307,30 @@ func (s Server) commandHandler(ledger *idempotencyLedger, receipts *receiptHub) 
 		defer func() { ledger.finish(submission.CommandID, outcome) }()
 		outcome = s.runCommand(r.Context(), command)
 		s.publishReceipt(receipts, submission.CommandID, command, outcome)
-		status := http.StatusAccepted
-		if !outcome.ok {
-			status = http.StatusBadRequest
-		}
-		writeJSONStatus(w, status, commandReply{CommandID: submission.CommandID, OK: outcome.ok, Error: outcome.err})
+		s.writeCommandReply(w, r, submission.CommandID, outcome, false)
 	}
+}
+
+func (s Server) writeCommandReply(w http.ResponseWriter, r *http.Request, id string, outcome idempotencyOutcome, replay bool) {
+	reply := commandReply{CommandID: id, OK: outcome.ok, Error: outcome.err, Replayed: replay}
+	status := http.StatusAccepted
+	if outcome.staleSettings {
+		// A replay still reports the original refusal, but offers a fresh
+		// settings baseline. The ledger must not retain settings or secrets.
+		status = http.StatusConflict
+		if snapshot, err := s.Core.Snapshot(r.Context()); err == nil {
+			remoteSnapshot(&snapshot)
+			if value, ok := contracts.DomainValue(snapshot, contracts.DomainSettings); ok {
+				reply.Patch = &contracts.DomainPatch{Domain: contracts.DomainSettings, Value: value}
+			}
+		}
+	} else if !outcome.ok {
+		status = http.StatusBadRequest
+	}
+	if replay {
+		status = http.StatusOK
+	}
+	writeJSONStatus(w, status, reply)
 }
 
 // runCommand is the one place a remote submission reaches the core, so the
@@ -318,6 +340,9 @@ func (s Server) runCommand(ctx context.Context, command contracts.Command) idemp
 		return idempotencyOutcome{err: "background installation from a local path is desktop-only"}
 	}
 	if err := s.Core.Execute(ctx, command); err != nil {
+		if errors.Is(err, contracts.ErrSettingsChanged) {
+			return idempotencyOutcome{err: staleRevisionCode, staleSettings: true}
+		}
 		return idempotencyOutcome{err: err.Error()}
 	}
 	return idempotencyOutcome{ok: true}

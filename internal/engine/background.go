@@ -91,11 +91,17 @@ func (e *Engine) updateBackground(ctx context.Context, command contracts.Command
 		a.Background, a.BackgroundAssetRef, a.BackgroundName = "", "", ""
 		a.BackgroundAdjustment = defaultAdjustment
 	}
-	if err := e.persistLocked(); err != nil {
+	revision := e.state.Settings.Revision
+	err := e.state.Settings.AdvanceRevision()
+	if err == nil {
+		err = e.persistLocked()
+	}
+	if err != nil {
 		if command.Kind == "background.install" {
 			e.removeBackgroundAssetLocked(a.BackgroundAssetRef)
 		}
 		*a = previous
+		e.state.Settings.Revision = revision
 		return err
 	}
 	if previous.BackgroundAssetRef != a.BackgroundAssetRef {

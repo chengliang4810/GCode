@@ -424,6 +424,7 @@ func isJSONNull(raw json.RawMessage) bool {
 // 这张表**就是** op 的字段词表（原 Dart 客户端的 `settingsFields` 已随客户端移除，
 // 本表现在是唯一来源；路径一字不差，类型一字不差）：
 //
+//	revision                        正整数
 //	appearance.mode                 字符串
 //	appearance.themeId              字符串
 //	appearance.fontSize             数字
@@ -444,6 +445,18 @@ type settingsField struct {
 }
 
 var settingsFields = []settingsField{
+	{
+		path: "revision",
+		read: func(settings Settings) any { return settings.Revision },
+		write: func(settings *Settings, raw json.RawMessage) error {
+			var revision uint64
+			if err := json.Unmarshal(raw, &revision); err != nil || revision == 0 {
+				return fmt.Errorf("%w: expected a positive settings revision", ErrPatchSettingsField)
+			}
+			settings.Revision = revision
+			return nil
+		},
+	},
 	{
 		path: "appearance.mode",
 		read: func(settings Settings) any { return settings.Appearance.Mode },

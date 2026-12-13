@@ -1,6 +1,21 @@
 package contracts
 
-import "gcode/internal/privacy"
+import (
+	"errors"
+	"math"
+
+	"gcode/internal/privacy"
+)
+
+var ErrSettingsChanged = errors.New("settings changed elsewhere; review the current settings and try again")
+
+func (s *Settings) AdvanceRevision() error {
+	if s.Revision == math.MaxUint64 {
+		return errors.New("settings revision exhausted")
+	}
+	s.Revision++
+	return nil
+}
 
 const DefaultAgentConcurrency = 9
 
@@ -16,6 +31,9 @@ const (
 // 合法值一律不动："first-message" 和自定义命名模型都是用户做过的选择，即便
 // 那个值曾经也是默认值。
 func (s *Settings) Normalize() {
+	if s.Revision == 0 {
+		s.Revision = 1
+	}
 	s.WorkflowMode = NormalizeWorkflowMode(s.WorkflowMode)
 	if s.General.ThreadNamingModel == "" {
 		s.General.ThreadNamingModel = DefaultThreadNamingModel
@@ -31,6 +49,7 @@ func (g GeneralSettings) SubagentConcurrencyLimit() int {
 
 func DefaultSettings() Settings {
 	settings := Settings{
+		Revision:   1,
 		Privacy:    privacy.DefaultSettings(),
 		Subagents:  DefaultSubagentProfiles(),
 		Appearance: AppearanceSettings{ActivityIndicator: DefaultActivityIndicator, RenderMath: true, MathFont: "Fira Math", MathScale: 100, Mode: "dark", ThemeID: "gcode-dark", LightThemeID: "gcode-light", DarkThemeID: "gcode-dark", Accent: "theme", EffortTheme: EffortThemePurple, Surface: "theme", Font: "Geist", FontSize: 14, CodeFont: "Geist Mono", CodeFontSize: 12, TerminalFont: "Geist Mono", TerminalFontSize: 13, TranscriptWidth: 736, BackgroundEffect: "none"},
