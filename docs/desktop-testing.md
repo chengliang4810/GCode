@@ -91,37 +91,38 @@ Go 业务核心测试和 `ui.Tester` 组件测试继续保留；端到端测试�
 
 ## 执行
 
-Windows、Linux、macOS 桌面会话中使用同一条命令，仅需已有的 Go 工具链：
+Windows、Linux、macOS 默认使用 MyGo 的内存平台运行桌面 E2E。
+测试应用仍在独立进程中执行同一套 UI、Go 核心和自动化协议。系统桌面上不会创建测试窗口，
+也不需要图形会话。测试专用的内存平台只编入这次测试构建。
 
 ```sh
 go run ./scripts/desktop-e2e
 # 或 make e2e
 go run ./scripts/desktop-e2e -run TestDesktopLocalSettingsPersistence
-go run ./scripts/desktop-e2e -out-dir output/native-tests -timeout 4m
+go run ./scripts/desktop-e2e -native -out-dir output/native-tests -timeout 8m
 ```
 
-Go 入口按当前系统构建独立的 `e2e` 程序：仅 Windows 使用 `.exe` 后缀和
-`-H=windowsgui`，Linux/macOS 使用原生可执行文件，无需 PowerShell 或 Bash 包装。
-入口验证框架源码与普通构建的插件隔离，然后运行
-`go test -json -tags e2e ./internal/e2e`。
-将二进制、构建日志、测试日志及 JSON 事件、完整无障碍树、PNG 和 `evidence.json` 保存在
-`output/desktop-e2e/<本次运行>/`。每次运行使用新目录，保留失败记录。
-测试窗口会实际显示，需要图形桌面；`--headless` 不属于这条路径。
-Windows 下后台 Go 命令、Git 命令和测试子进程默认使用共享
-`internal/processutil.HideConsole`，不再另开终端窗口；日志和退出码继续收集。
-原生应用窗口保留显示，不需要额外参数。这里的“后台”仅指控制台子进程，
-不把窗口隐藏或 `ui.Tester` 渲染计作真实可见窗口验收。
+检查真实应用图标、系统标题栏、托盘及 WebView 导航时，使用 `-native` 显式启用
+真实窗口。无头模式会在测试日志注明这些用例的跳过原因。Linux 原生模式需要图形会话，
+CI 可使用 Xvfb。Windows 的后台子进程继续隐藏控制台窗口。
+
+入口先检查 MyGo 源码锁和发布构建的依赖隔离，再构建测试程序并运行
+`internal/e2e`。每次在 `output/desktop-e2e/<本次运行>/` 保存独立的日志、无障碍树、
+PNG 截图和 `evidence.json`。证据文件的 `renderer` 标明使用内存平台还是真实窗口。
+无头截图用于检查应用渲染和排查失败。真实系统输入、系统窗口行为和 WebView 画面仍需桌面验收。
+应用命令的 `--headless --capture` 继续用于单次快照。
 Linux/macOS 的普通子进程本身不创建终端，沿用原生启动行为。
 应用自己的交互式终端仍走 ConPTY/PTY，不应用此设置。
-Linux 需要可用的 `DISPLAY` 或 `WAYLAND_DISPLAY` 及 MyGo 的系统运行依赖。
-Linux CI 可在配置好依赖的 Xvfb 环境中运行
-`xvfb-run -a go run ./scripts/desktop-e2e`；macOS 需要已登录的图形会话。
-纯 SSH、容器或无桌面服务器环境不能直接作为原生桌面验收环境。
+Linux 原生模式需要 `DISPLAY` 或 `WAYLAND_DISPLAY` 及 MyGo 的系统运行依赖。
+配置好依赖后可运行 `xvfb-run -a go run ./scripts/desktop-e2e -native`。
+macOS 原生模式需要已登录的图形会话。
 没有匹配或只有跳过的用例会失败，不将“没有执行测试”记录为通过。
 
 直接运行测试时必须设置 `GCODE_E2E_BINARY` 和 `GCODE_E2E_ARTIFACTS`，
 分别指向测试程序和证据目录；缺少配置会失败，不会静默跳过。
-统一 Go 入口会自动配置这两个环境变量，只传给子进程，不修改当前 shell。
+无头构建使用 `e2e,gcode_headless_e2e` 标签。直接运行该构建对应的测试时，
+同时设置 `GCODE_E2E_HEADLESS=1`，使系统窗口用例正确跳过。
+统一 Go 入口会自动设置所需变量，只传给子进程。
 Linux/macOS 支持相同入口和客户端，但尚未完成对应平台的实机验证。
 
 ## 规范

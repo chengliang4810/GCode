@@ -90,7 +90,7 @@ func TestPlatformBuildArguments(t *testing.T) {
 }
 
 func TestTestEnvironmentOverridesOnlyChildConfiguration(t *testing.T) {
-	original := []string{"PATH=tools", "GCODE_E2E_BINARY=old", "gcode_e2e_artifacts=old"}
+	original := []string{"PATH=tools", "GCODE_E2E_BINARY=old", "gcode_e2e_artifacts=old", "gcode_e2e_headless=1"}
 	got := testEnvironment(original, "new binary", "new artifacts")
 	want := []string{"PATH=tools", "GCODE_E2E_BINARY=new binary", "GCODE_E2E_ARTIFACTS=new artifacts"}
 	if !reflect.DeepEqual(got, want) || original[1] != "GCODE_E2E_BINARY=old" {

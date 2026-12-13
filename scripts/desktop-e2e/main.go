@@ -1,4 +1,4 @@
-// Command desktop-e2e builds and tests the native desktop on the current OS.
+// Command desktop-e2e tests the desktop app in memory or in real windows.
 package main
 
 import (
@@ -23,13 +23,14 @@ import (
 func main() {
 	out := flag.String("out-dir", "output/desktop-e2e", "Evidence directory within this checkout")
 	filter := flag.String("run", "TestDesktop", "Go test name expression")
-	timeout := flag.Duration("timeout", 4*time.Minute, "Test suite timeout")
+	timeout := flag.Duration("timeout", 10*time.Minute, "Test suite timeout")
+	native := flag.Bool("native", false, "Open real desktop windows for platform-specific verification")
 	flag.Parse()
 	if flag.NArg() != 0 {
 		fmt.Fprintln(os.Stderr, "desktop-e2e accepts flags only")
 		os.Exit(2)
 	}
-	if err := execute(*out, *filter, *timeout); err != nil {
+	if err := execute(*out, *filter, *timeout, *native); err != nil {
 		fmt.Fprintln(os.Stderr, "desktop-e2e:", err)
 		os.Exit(1)
 	}
@@ -52,14 +53,14 @@ type evidence struct {
 	RealProvider  string   `json:"realProvider"`
 }
 
-func execute(out, filter string, timeout time.Duration) (resultErr error) {
+func execute(out, filter string, timeout time.Duration, native bool) (resultErr error) {
 	if _, err := regexp.Compile(filter); err != nil {
 		return fmt.Errorf("invalid -run expression: %w", err)
 	}
 	if timeout <= 0 {
 		return errors.New("-timeout must be positive")
 	}
-	if runtime.GOOS == "linux" && os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
+	if native && runtime.GOOS == "linux" && os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
 		return errors.New("native desktop tests require a graphical session; on Linux CI run under Xvfb")
 	}
 	root, err := checkoutRoot()
@@ -81,7 +82,11 @@ func execute(out, filter string, timeout time.Duration) (resultErr error) {
 		Tests: filter, Binary: binary, PassedTests: []string{}, BuildTags: []string{"e2e"},
 		VisualParity: "not-assessed", RealProvider: "not-tested",
 	}
-	fmt.Println("Evidence:", runDir)
+	if !native {
+		report.Renderer = "MyGo in-memory platform"
+		report.BuildTags = append(report.BuildTags, "gcode_headless_e2e")
+	}
+	fmt.Printf("Desktop E2E (%s). Evidence: %s\n", report.Renderer, runDir)
 	defer func() {
 		if digest, err := fileHash(binary); err == nil {
 			report.BinarySHA256 = digest
@@ -104,25 +109,28 @@ func execute(out, filter string, timeout time.Duration) (resultErr error) {
 	if err != nil {
 		return fmt.Errorf("normal desktop dependency check: %w", err)
 	}
-	if slices.Contains(strings.Fields(string(dependencies)), report.Automation) {
-		return errors.New("automation must be excluded from normal desktop builds")
+	for _, dependency := range []string{report.Automation, "github.com/egoist/mygo/internal/fake"} {
+		if slices.Contains(strings.Fields(string(dependencies)), dependency) {
+			return fmt.Errorf("%s must be excluded from normal desktop builds", dependency)
+		}
 	}
 	report.Status = "build-failed"
 	buildLog, err := os.Create(filepath.Join(runDir, "build.log"))
 	if err != nil {
 		return err
 	}
-	build := exec.Command("go", "build", "-tags", "e2e", "-ldflags", linkerFlags(runtime.GOOS, frameworkpin.LinkerFlags(lock)), "-o", binary, "./cmd/gcode")
+	tags := strings.Join(report.BuildTags, ",")
+	build := exec.Command("go", "build", "-tags", tags, "-ldflags", linkerFlags(runtime.GOOS, frameworkpin.LinkerFlags(lock)), "-o", binary, "./cmd/gcode")
 	processutil.HideConsole(build)
 	build.Dir = root
 	build.Stdout, build.Stderr = io.MultiWriter(os.Stdout, buildLog), io.MultiWriter(os.Stderr, buildLog)
 	buildErr := build.Run()
 	closeErr := buildLog.Close()
 	if err := errors.Join(buildErr, closeErr); err != nil {
-		return fmt.Errorf("build native desktop: %w", err)
+		return fmt.Errorf("build E2E desktop: %w", err)
 	}
 	report.Status = "test-failed"
-	passed, exit, err := runTests(root, runDir, binary, filter, timeout)
+	passed, exit, err := runTests(root, runDir, binary, filter, timeout, tags, native)
 	report.PassedTests, report.TestExitCode = passed, exit
 	if err != nil {
 		return err
@@ -138,7 +146,7 @@ func execute(out, filter string, timeout time.Duration) (resultErr error) {
 	return nil
 }
 
-func runTests(root, runDir, binary, filter string, timeout time.Duration) ([]string, *int, error) {
+func runTests(root, runDir, binary, filter string, timeout time.Duration, tags string, native bool) ([]string, *int, error) {
 	textLog, err := os.Create(filepath.Join(runDir, "tests.log"))
 	if err != nil {
 		return nil, nil, err
@@ -149,10 +157,13 @@ func runTests(root, runDir, binary, filter string, timeout time.Duration) ([]str
 		return nil, nil, err
 	}
 	defer jsonLog.Close()
-	test := exec.Command("go", "test", "-json", "-tags", "e2e", "./internal/e2e", "-run", filter, "-count=1", "-timeout", timeout.String())
+	test := exec.Command("go", "test", "-json", "-tags", tags, "./internal/e2e", "-run", filter, "-count=1", "-timeout", timeout.String())
 	processutil.HideConsole(test)
 	test.Dir = root
 	test.Env = testEnvironment(os.Environ(), binary, runDir)
+	if !native {
+		test.Env = append(test.Env, "GCODE_E2E_HEADLESS=1")
+	}
 	test.Stderr = io.MultiWriter(os.Stderr, textLog)
 	stdout, err := test.StdoutPipe()
 	if err != nil {
@@ -170,7 +181,7 @@ func runTests(root, runDir, binary, filter string, timeout time.Duration) ([]str
 	waitErr := test.Wait()
 	exit := test.ProcessState.ExitCode()
 	if err := errors.Join(waitErr, decodeErr); err != nil {
-		return passed, &exit, fmt.Errorf("native tests failed: %w", err)
+		return passed, &exit, fmt.Errorf("desktop tests failed: %w", err)
 	}
 	return passed, &exit, nil
 }
@@ -214,7 +225,7 @@ func testEnvironment(env []string, binary, artifacts string) []string {
 	result := make([]string, 0, len(env)+2)
 	for _, entry := range env {
 		key, _, _ := strings.Cut(entry, "=")
-		if !strings.EqualFold(key, "GCODE_E2E_BINARY") && !strings.EqualFold(key, "GCODE_E2E_ARTIFACTS") {
+		if !strings.EqualFold(key, "GCODE_E2E_BINARY") && !strings.EqualFold(key, "GCODE_E2E_ARTIFACTS") && !strings.EqualFold(key, "GCODE_E2E_HEADLESS") {
 			result = append(result, entry)
 		}
 	}

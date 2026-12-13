@@ -1,8 +1,6 @@
 //go:build e2e
 
-// Package e2e exercises a separately built, real native desktop through MyGo's
-// automation plugin. These tests require a graphical desktop and never use
-// --headless or the ui.Tester renderer.
+// Package e2e exercises a separately built desktop app through MyGo automation.
 package e2e
 
 import (
@@ -18,6 +16,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"gcode/internal/storage"
 )
 
 const stateTimeout = 20 * time.Second
@@ -129,12 +129,19 @@ type nativeApp struct {
 	stopped    bool
 }
 
+func requireNativeDesktop(t *testing.T) {
+	t.Helper()
+	if os.Getenv("GCODE_E2E_HEADLESS") == "1" {
+		t.Skip("requires a real desktop; run desktop-e2e -native")
+	}
+}
+
 func testPaths(t *testing.T) (binary, artifacts string) {
 	t.Helper()
 	binary = os.Getenv("GCODE_E2E_BINARY")
 	artifacts = os.Getenv("GCODE_E2E_ARTIFACTS")
 	if binary == "" || artifacts == "" {
-		t.Fatal("native E2E requires GCODE_E2E_BINARY and GCODE_E2E_ARTIFACTS; run go run ./scripts/desktop-e2e (a graphical desktop is required)")
+		t.Fatal("native E2E requires GCODE_E2E_BINARY and GCODE_E2E_ARTIFACTS; run go run ./scripts/desktop-e2e")
 	}
 	if !filepath.IsAbs(binary) || !filepath.IsAbs(artifacts) {
 		t.Fatal("GCODE_E2E_BINARY and GCODE_E2E_ARTIFACTS must be absolute paths")
@@ -166,7 +173,11 @@ func startAppReady(t *testing.T, binary, artifacts, phase, data, readyKey string
 func startAppWithEnv(t *testing.T, binary, artifacts, phase, data, readyKey string, env []string, extra ...string) *nativeApp {
 	t.Helper()
 	// Most scenarios start after onboarding. Guide scenarios exercise a fresh profile themselves.
-	if err := os.MkdirAll(data, 0700); err != nil {
+	store, err := storage.Open(storage.Options{Directory: data})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(data, "desktop-guide-completed"), []byte("1\n"), 0600); err != nil {

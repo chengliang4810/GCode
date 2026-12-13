@@ -21,6 +21,7 @@ import (
 // The E2E driver builds with plain go build, without PE icon resources.
 // Query the OS window to ensure runtime branding also covers that path.
 func TestDesktopApplicationIcon(t *testing.T) {
+	requireNativeDesktop(t)
 	binary, artifacts := testPaths(t)
 	app := startApp(t, binary, artifacts, "icon", filepath.Join(artifacts, "data"), "--scenario", "default")
 	user32 := windows.NewLazySystemDLL("user32.dll")

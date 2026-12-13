@@ -32,6 +32,7 @@ import (
 // loopback model fixture. Native link actions then read real host files and load
 // a loopback web page; no transcript or snapshot is fabricated.
 func TestDesktopLocalTranscriptLinks(t *testing.T) {
+	requireNativeDesktop(t)
 	for _, appearance := range []string{"light", "dark"} {
 		t.Run(appearance, func(t *testing.T) {
 			binary, artifacts := testPaths(t)

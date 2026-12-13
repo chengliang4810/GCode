@@ -13,6 +13,7 @@ import (
 // native window: the controls exist, share the Files/pane slots' size and
 // center line, and maximizing swaps the middle button for restore.
 func TestDesktopWindowCaptionControls(t *testing.T) {
+	requireNativeDesktop(t)
 	binary, artifacts := testPaths(t)
 	app := startApp(t, binary, artifacts, "titlebar-caption", filepath.Join(artifacts, "data"), "--scenario", "default")
 

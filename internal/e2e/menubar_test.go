@@ -18,6 +18,7 @@ import (
 )
 
 func TestDesktopLocalMenuBarPanel(t *testing.T) {
+	requireNativeDesktop(t)
 	binary, artifacts := testPaths(t)
 	for _, theme := range []string{"light", "dark"} {
 		t.Run(theme, func(t *testing.T) {
