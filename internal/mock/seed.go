@@ -11,6 +11,7 @@ import (
 
 func DefaultSettings() contracts.Settings {
 	settings := contracts.Settings{
+		Revision:      1,
 		Appearance:    contracts.AppearanceSettings{RenderMath: true, MathFont: "Fira Math", MathScale: 100, Mode: "dark", ThemeID: "gcode-dark", LightThemeID: "gcode-light", DarkThemeID: "gcode-dark", Accent: "theme", EffortTheme: contracts.EffortThemePurple, Surface: "theme", Font: "Geist", FontSize: 14, CodeFont: "Geist Mono", CodeFontSize: 12, TerminalFont: "Geist Mono", TerminalFontSize: 13, TranscriptWidth: 736, BackgroundEffect: "none"},
 		General:       contracts.GeneralSettings{Language: i18n.Chinese, SendBehavior: "enter", ActiveTurnSendBehavior: "steer", StopWithEscape: true, ThreadNamingModel: contracts.DefaultThreadNamingModel},
 		WorkflowMode:  contracts.DefaultWorkflowMode,

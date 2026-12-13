@@ -9,6 +9,23 @@ import (
 
 var ErrSettingsChanged = errors.New("settings changed elsewhere; review the current settings and try again")
 
+// PrepareUpdate checks a private draft against the current settings while
+// the host holds its write lock. Only background.* owns the asset and crop.
+func (s *Settings) PrepareUpdate(current Settings) error {
+	if s.Revision != current.Revision {
+		return ErrSettingsChanged
+	}
+	if err := s.AdvanceRevision(); err != nil {
+		return err
+	}
+	s.Normalize()
+	s.Appearance.Background = current.Appearance.Background
+	s.Appearance.BackgroundName = current.Appearance.BackgroundName
+	s.Appearance.BackgroundAssetRef = current.Appearance.BackgroundAssetRef
+	s.Appearance.BackgroundAdjustment = current.Appearance.BackgroundAdjustment
+	return nil
+}
+
 func (s *Settings) AdvanceRevision() error {
 	if s.Revision == math.MaxUint64 {
 		return errors.New("settings revision exhausted")

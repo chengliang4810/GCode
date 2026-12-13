@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"errors"
 	"testing"
 
 	"gcode/internal/contracts"
@@ -40,10 +41,14 @@ func TestDeletingConfiguredModelsResetsOnlyDirectSubagentSelections(t *testing.T
 	if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &state.Settings}); err != nil {
 		t.Fatal(err)
 	}
+	draft := currentSettings(t, core)
 	save(model.Provider{
 		ID: provider.ID, Name: provider.Name, Protocol: provider.Protocol, BaseURL: provider.BaseURL,
 		Models: []model.Model{{ID: "kept"}},
 	})
+	if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &draft}); !errors.Is(err, contracts.ErrSettingsChanged) {
+		t.Fatalf("saving a draft that references the deleted model: %v", err)
+	}
 	state, err = core.Snapshot(t.Context())
 	if err != nil {
 		t.Fatal(err)

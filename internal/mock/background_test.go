@@ -68,7 +68,12 @@ func TestBackgroundResourceLifecycleAndStaleAdjustment(t *testing.T) {
 		t.Fatal("stale dialog adjusted replacement", err)
 	}
 	stale.Appearance.BackgroundEffect = "blur"
-	if err = s.UpdateSettings(ctx, stale); err != nil {
+	if err = s.UpdateSettings(ctx, stale); !errors.Is(err, contracts.ErrSettingsChanged) {
+		t.Fatalf("stale update after replacement: %v", err)
+	}
+	fresh, _ := s.Snapshot(ctx)
+	fresh.Settings.Appearance.BackgroundEffect = "blur"
+	if err = s.UpdateSettings(ctx, fresh.Settings); err != nil {
 		t.Fatal(err)
 	}
 	current, _ := s.Snapshot(ctx)

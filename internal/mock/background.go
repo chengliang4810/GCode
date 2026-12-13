@@ -116,6 +116,9 @@ func (s *Server) updateBackground(ctx context.Context, c contracts.Command) erro
 		return errors.New("unsupported background command")
 	}
 	if err = ctx.Err(); err == nil {
+		err = next.Settings.AdvanceRevision()
+	}
+	if err == nil {
 		next.Revision++
 		err = s.savePersisted(s.withContextSessionsLocked(persisted{Snapshot: next, Next: s.next}))
 	}

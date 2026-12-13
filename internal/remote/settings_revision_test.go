@@ -2,6 +2,7 @@ package remote
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"sync"
 	"testing"
@@ -136,7 +137,22 @@ func TestSettingsClientRetainsDraftRevision(t *testing.T) {
 		t.Fatal(err)
 	}
 	old.FilesWidth = 321
-	if err := host.client.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &old}); err == nil {
-		t.Fatal("a newer client mirror allowed an older draft to overwrite settings")
+	stale := contracts.Command{Kind: "settings.update", Settings: &old}
+	var conflict *SettingsConflict
+	for range 2 {
+		err = host.client.ExecuteWithID(t.Context(), "old", stale)
+		if !errors.Is(err, contracts.ErrSettingsChanged) || !errors.As(err, &conflict) ||
+			conflict.Current.SidebarWidth != 333 || conflict.Current.Revision != old.Revision+1 {
+			t.Fatalf("stale draft did not return a usable conflict: %v", err)
+		}
+	}
+	reviewed := conflict.Current
+	reviewed.FilesWidth = 321
+	if err := host.client.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &reviewed}); err != nil {
+		t.Fatal(err)
+	}
+	state, err := host.client.Snapshot(t.Context())
+	if err != nil || state.Settings.SidebarWidth != 333 || state.Settings.FilesWidth != 321 {
+		t.Fatalf("reviewed edit did not preserve both changes: %v", err)
 	}
 }

@@ -77,8 +77,13 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 	if err := e.checkLocked(ctx); err != nil {
 		return err
 	}
-	if command.Kind == "settings.update" && command.Settings != nil && command.Settings.Revision != e.state.Settings.Revision {
-		return contracts.ErrSettingsChanged
+	if command.Kind == "settings.update" {
+		if command.Settings == nil {
+			return errors.New("settings are required")
+		}
+		if err := command.Settings.PrepareUpdate(e.state.Settings); err != nil {
+			return err
+		}
 	}
 	if strings.HasPrefix(command.Kind, "plugins.") {
 		return e.startPluginOperationLocked(command)
@@ -346,18 +351,7 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 			return errors.New("question request not found")
 		}
 	case "settings.update":
-		if command.Settings == nil {
-			return errors.New("settings are required")
-		}
-		if err := command.Settings.Privacy.Validate(); err != nil {
-			return err
-		}
-		if err := contracts.ValidateHookRules(command.Settings.Hooks); err != nil {
-			return err
-		}
-		settings := *command.Settings
-		settings.Normalize()
-		e.state.Settings = settings
+		e.state.Settings = *command.Settings
 	case "file.open", "file.save", "file.create", "file.rename", "file.delete":
 		if err := e.fileCommandLocked(command); err != nil {
 			return err
@@ -800,7 +794,7 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 	default:
 		return fmt.Errorf("operation %q is not implemented by the real backend", command.Kind)
 	}
-	if command.Kind == "settings.update" || (command.Kind == "provider.save" || command.Kind == "provider.delete") &&
+	if (command.Kind == "provider.save" || command.Kind == "provider.delete") &&
 		!sameSubagentProfiles(before.Settings.Subagents, e.state.Settings.Subagents) {
 		if err := e.state.Settings.AdvanceRevision(); err != nil {
 			return err

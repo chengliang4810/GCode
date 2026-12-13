@@ -958,12 +958,10 @@ func (s *Server) UpdateSettings(ctx context.Context, settings contracts.Settings
 		s.mu.Unlock()
 		return ErrClosed
 	}
-	// Image identity and crop are changed only by background.* commands. A
-	// settings draft opened before Replace image must not restore retired data.
-	settings.Appearance.Background = s.state.Settings.Appearance.Background
-	settings.Appearance.BackgroundName = s.state.Settings.Appearance.BackgroundName
-	settings.Appearance.BackgroundAssetRef = s.state.Settings.Appearance.BackgroundAssetRef
-	settings.Appearance.BackgroundAdjustment = s.state.Settings.Appearance.BackgroundAdjustment
+	if err := settings.PrepareUpdate(s.state.Settings); err != nil {
+		s.mu.Unlock()
+		return err
+	}
 	s.state.Settings = settings
 	s.rethemeArtifactsLocked()
 	s.publishLocked("settings.updated", "", "", "", "")
@@ -972,7 +970,6 @@ func (s *Server) UpdateSettings(ctx context.Context, settings contracts.Settings
 }
 
 func normalizeSettings(v *contracts.Settings) {
-	v.Normalize()
 	v.General.Language = i18n.Normalize(v.General.Language)
 	v.SidebarWidth = clamp(v.SidebarWidth, 242, 400)
 	v.FilesWidth = clamp(v.FilesWidth, 220, 440)

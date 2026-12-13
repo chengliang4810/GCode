@@ -443,21 +443,30 @@ func TestConcurrentSnapshotsAndUpdates(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			for range 30 {
+			for saved := 0; saved < 30; {
 				v, err := s.Snapshot(context.Background())
 				if err != nil {
 					t.Error(err)
 					return
 				}
 				v.Settings.General.CompactMode = !v.Settings.General.CompactMode
-				if err = s.UpdateSettings(context.Background(), v.Settings); err != nil {
+				err = s.UpdateSettings(context.Background(), v.Settings)
+				if errors.Is(err, contracts.ErrSettingsChanged) {
+					continue
+				}
+				if err != nil {
 					t.Error(err)
 					return
 				}
+				saved++
 			}
 		}()
 	}
 	wg.Wait()
+	after, err := s.Snapshot(t.Context())
+	if err != nil || after.Settings.Revision != 1+8*30 {
+		t.Fatalf("after concurrent saves: revision=%d, err=%v", after.Settings.Revision, err)
+	}
 }
 
 func BenchmarkStressSnapshot(b *testing.B) {

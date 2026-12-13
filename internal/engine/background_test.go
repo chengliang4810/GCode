@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"errors"
 	"image"
 	"image/png"
 	"os"
@@ -39,6 +40,7 @@ func TestBackgroundLifecycle(t *testing.T) {
 		return snapshot.Settings.Appearance
 	}
 	execute(contracts.Command{Kind: "background.install", Path: path})
+	stale := currentSettings(t, core)
 	ref := appearance().BackgroundAssetRef
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
@@ -49,6 +51,18 @@ func TestBackgroundLifecycle(t *testing.T) {
 	execute(contracts.Command{Kind: "background.adjust", Path: ref, Adjustment: &contracts.BackgroundAdjustment{Zoom: 2}})
 	if got := appearance().BackgroundAdjustment.Zoom; got != 2 {
 		t.Fatalf("zoom = %v, want 2", got)
+	}
+	if err := core.Execute(ctx, contracts.Command{Kind: "settings.update", Settings: &stale}); !errors.Is(err, contracts.ErrSettingsChanged) {
+		t.Fatalf("stale settings after crop: %v", err)
+	}
+	edited := currentSettings(t, core)
+	edited.Appearance.Background, edited.Appearance.BackgroundAssetRef, edited.Appearance.BackgroundName = "", "", ""
+	edited.Appearance.BackgroundAdjustment = contracts.BackgroundAdjustment{}
+	edited.Appearance.BackgroundEffect = "blur"
+	execute(contracts.Command{Kind: "settings.update", Settings: &edited})
+	if got := appearance(); got.BackgroundAssetRef != ref || got.Background != ref || got.BackgroundName != "background.png" ||
+		got.BackgroundAdjustment.Zoom != 2 || got.BackgroundEffect != "blur" {
+		t.Fatal("an unrelated settings draft replaced the managed background or crop")
 	}
 	execute(contracts.Command{Kind: "background.remove"})
 	if appearance().BackgroundAssetRef != "" {
