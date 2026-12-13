@@ -85,8 +85,8 @@ func TestAutomationRuntimeScheduleErrorDegrades(t *testing.T) {
 		core.state.Automations[0].IntervalSeconds = 5
 		core.state.AutomationRuns = []contracts.AutomationRun{{ID: "automation-run-bad", AutomationID: job.ID, SessionID: "session", Status: "running", StartedAt: started}}
 		core.state.Runs = []contracts.Run{{ID: "run-bad", SessionID: "session", RequestID: "automation-run-bad", Status: "completed", StartedAt: started, FinishedAt: &now}}
+		core.settleRunAutomationLocked(&core.state.Runs[0])
 		core.mu.Unlock()
-		core.automationTick(now)
 		state, _ := core.Snapshot(t.Context())
 		if state.AutomationRuns[0].Status != "completed" {
 			t.Fatalf("settlement stopped at %+v", state.AutomationRuns[0])

@@ -736,8 +736,6 @@ func TestPatchEntryOpsFollowTheAutomationTrigger(t *testing.T) {
 		}
 	}
 	waitIdle(t, core)
-	// 定义的“忙”标记在结算时才清：触发一次之后要先结算，才能再触发第二次。
-	core.automationTick(time.Now())
 	drainPatchFrames(t, events, &view, seen)
 	host, err := core.Snapshot(ctx)
 	if err != nil {
@@ -790,7 +788,6 @@ func TestPatchEntryOpsFollowTheAutomationTrigger(t *testing.T) {
 		t.Fatalf("a continuous automation changed conversations: first=%q second=%q", triggered, reused)
 	}
 	waitIdle(t, core)
-	core.automationTick(time.Now())
 	drainPatchFrames(t, scoped, &view, seen)
 	host, err = core.Snapshot(ctx, scope...)
 	if err != nil {

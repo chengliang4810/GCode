@@ -142,6 +142,7 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 			e.state.Sessions[index].Status = contracts.Idle
 			e.state.Sessions[index].ModelRetry = nil
 		}
+		var attempt *contracts.AutomationRun
 		for i := range e.state.Runs {
 			r := &e.state.Runs[i]
 			if r.ID == run.id {
@@ -157,6 +158,7 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 						r.Status = "interrupted"
 					}
 				}
+				attempt = e.settleRunAutomationLocked(r)
 			}
 		}
 		label := "Context compacted. Full execution history is retained."
@@ -187,6 +189,7 @@ func (e *Engine) compactLocked(sessionID, requestID string) error {
 			}
 			e.refreshStatisticsLocked()
 		}
+		e.publishAutomationSettlementLocked(attempt, persistErr)
 		e.publishLocked(contracts.Event{Kind: "run.finished", SessionID: sessionID, RunID: run.id, RequestID: requestID})
 		handoffErr := persistErr
 		if handoffErr == nil && !e.closed && slices.ContainsFunc(e.state.Queue, func(message contracts.QueuedMessage) bool {

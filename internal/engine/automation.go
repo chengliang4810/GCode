@@ -116,7 +116,7 @@ func (e *Engine) automationCommandLocked(command contracts.Command) error {
 		}
 		if a.TargetSessionID != "" {
 			target := e.sessionIndex(a.TargetSessionID)
-			if target < 0 || e.state.Sessions[target].Archived || e.state.Sessions[target].SubagentType != "" {
+			if target < 0 || e.state.Sessions[target].Archived || e.state.Sessions[target].ManagedExecution() {
 				return errors.New("target session is unavailable")
 			}
 			a.ProjectID, a.Continuous = e.state.Sessions[target].ProjectID, true
@@ -238,9 +238,11 @@ func (e *Engine) fireAutomationLocked(i int, now time.Time) error {
 		si := e.sessionIndex(a.SessionID)
 		if si < 0 || e.state.Sessions[si].Archived {
 			preparationErr = errors.New("automation session is unavailable")
-		}
-		if e.runs[a.SessionID] != nil {
+		} else if e.runs[a.SessionID] != nil {
 			return errors.New("automation session is busy")
+		} else if !e.loadedSessions[a.SessionID] {
+			// Slash commands inspect the goal before ordinary message admission.
+			preparationErr = e.ensureSessionDataLocked(a.SessionID)
 		}
 	}
 	r := contracts.AutomationRun{ID: id("automation-run"), AutomationID: a.ID, Status: "running", StartedAt: now}
@@ -275,18 +277,15 @@ func (e *Engine) fireAutomationLocked(i int, now time.Time) error {
 	if err == nil {
 		err = e.sendLocked(contracts.SendRequest{SessionID: r.SessionID, ProjectID: a.ProjectID, Text: a.Prompt, ModelID: a.ModelID, ReasoningLevel: a.ReasoningLevel, RequestID: r.ID})
 	}
-	if err != nil {
-		// The appended record is running, so it is still last after trimming.
-		if j := len(e.state.AutomationRuns) - 1; j >= 0 {
-			e.state.AutomationRuns[j].Status, e.state.AutomationRuns[j].Error, e.state.AutomationRuns[j].FinishedAt = "failed", err.Error(), now
+	if err != nil || e.runs[r.SessionID] == nil {
+		// A synchronous command (for example /goal clear) has no worker to
+		// settle the attempt. The running row survived trimming at the tail.
+		attempt := &e.state.AutomationRuns[len(e.state.AutomationRuns)-1]
+		attempt.Status = contracts.RunStatusCompleted
+		if err != nil {
+			attempt.Status, attempt.Error = contracts.RunStatusFailed, err.Error()
 		}
-		if a.Mode == "interval" {
-			if next, nextErr := nextAutomation(a, now); nextErr != nil {
-				e.degradeAutomationLocked(&e.state.Automations[i], nextErr)
-			} else {
-				e.state.Automations[i].NextAt = next
-			}
-		}
+		e.finishAutomationLocked(attempt, time.Now())
 		if saveErr := e.persistLocked(r.SessionID); saveErr != nil {
 			return saveErr
 		}
@@ -348,61 +347,46 @@ func (e *Engine) recoverAutomationsLocked(now time.Time) error {
 	return nil
 }
 
-func (e *Engine) automationTick(now time.Time) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.closed {
+func (e *Engine) finishAutomationLocked(attempt *contracts.AutomationRun, at time.Time) {
+	attempt.FinishedAt = at
+	i := e.automationIndex(attempt.AutomationID)
+	if i < 0 || e.state.Automations[i].Mode != "interval" {
 		return
 	}
-	type undo struct {
-		index int
-		run   contracts.AutomationRun
+	job := &e.state.Automations[i]
+	if next, err := nextAutomation(*job, at); err != nil {
+		e.degradeAutomationLocked(job, err)
+	} else {
+		job.NextAt = next
 	}
-	var before []undo
-	var definitions []contracts.Automation
-	changed := false
+}
+
+// Commit the attempt and interval deadline with their owning run. Waiting for
+// a scheduler tick would let session eviction erase the error, or deletion
+// remove the only record that could release the automation's concurrency slot.
+func (e *Engine) settleRunAutomationLocked(run *contracts.Run) *contracts.AutomationRun {
+	if run.RequestID == "" || run.FinishedAt == nil {
+		return nil
+	}
 	for _, i := range e.activeAutomationIndexes() {
-		r := &e.state.AutomationRuns[i]
-		if active := e.runs[r.SessionID]; active != nil && slices.ContainsFunc(e.state.Runs, func(run contracts.Run) bool { return run.ID == active.id && run.RequestID == r.ID }) {
-			continue
-		}
-		for j := len(e.state.Runs) - 1; j >= 0; j-- {
-			run := e.state.Runs[j]
-			if run.RequestID != r.ID || run.Status == "running" || run.Status == "stopping" {
-				continue
-			}
-			if !changed {
-				definitions = slices.Clone(e.state.Automations)
-			}
-			before = append(before, undo{index: i, run: *r})
-			r.Status, r.Error, r.FinishedAt = run.Status, run.Error, now
-			if run.FinishedAt != nil {
-				r.FinishedAt = *run.FinishedAt
-			}
-			if j := e.automationIndex(r.AutomationID); j >= 0 && e.state.Automations[j].Mode == "interval" {
-				if next, err := nextAutomation(e.state.Automations[j], r.FinishedAt); err != nil {
-					e.degradeAutomationLocked(&e.state.Automations[j], err)
-				} else {
-					e.state.Automations[j].NextAt = next
-				}
-			}
-			changed = true
-			break
+		attempt := &e.state.AutomationRuns[i]
+		if attempt.ID == run.RequestID && attempt.SessionID == run.SessionID {
+			attempt.Status, attempt.Error = run.Status, run.Error
+			e.finishAutomationLocked(attempt, *run.FinishedAt)
+			return attempt
 		}
 	}
-	if changed {
-		if err := e.persistLocked(); err != nil {
-			for _, old := range before {
-				e.state.AutomationRuns[old.index] = old.run
-			}
-			e.state.Automations = definitions
-			applog.Printf(applog.Automation, "", "automation settlement: %v", err)
-			return
-		}
-		// Settlement copies a finished run into its history record and may re-arm
-		// an interval definition; it never touches a session, message or run.
-		e.publishLocked(contracts.Event{Kind: "automation.runs.changed"})
+	return nil
+}
+
+func (e *Engine) publishAutomationSettlementLocked(attempt *contracts.AutomationRun, persistErr error) {
+	if attempt == nil {
+		return
 	}
+	if persistErr != nil {
+		attempt.Status, attempt.Error = contracts.RunStatusFailed, persistErr.Error()
+	}
+	e.publishLocked(contracts.Event{Kind: "automation.runs.changed"})
 }
 
 func (e *Engine) fireDueAutomations(now time.Time) {
@@ -453,6 +437,5 @@ func (e *Engine) runAutomationCycle(now time.Time) {
 			applog.Printf(applog.Automation, "", "automation scheduler: %v", failure)
 		}
 	}()
-	e.automationTick(now)
 	e.fireDueAutomations(now)
 }

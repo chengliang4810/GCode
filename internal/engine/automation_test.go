@@ -60,7 +60,6 @@ func TestAutomationExecutesRealCoreAndContinuesSession(t *testing.T) {
 			t.Fatal(err)
 		}
 		waitIdle(t, core)
-		core.automationTick(time.Now())
 	}
 	state, _ := core.Snapshot(t.Context())
 	if len(state.AutomationRuns) != 2 {
@@ -89,6 +88,85 @@ func TestAutomationExecutesRealCoreAndContinuesSession(t *testing.T) {
 	}
 }
 
+func TestAutomationSettlesBeforeSessionDeletion(t *testing.T) {
+	core, _ := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = subagentRequest(t, r)
+		http.Error(w, "invalid automation prompt", http.StatusBadRequest)
+	}))
+	job := createTestAutomation(t, core, "interval")
+	if err := core.Execute(t.Context(), contracts.Command{Kind: "automation.run", ID: job.ID}); err != nil {
+		t.Fatal(err)
+	}
+	state := waitIdle(t, core)
+	attempt := state.AutomationRuns[0]
+	if err := core.Execute(t.Context(), contracts.Command{Kind: "session.delete", ID: attempt.SessionID}); err != nil {
+		t.Fatal(err)
+	}
+	state, err := core.Snapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	attempt = state.AutomationRuns[0]
+	if attempt.Status != "failed" || attempt.Error == "" || attempt.FinishedAt.IsZero() {
+		t.Fatalf("deleted session lost the automation failure: %+v", attempt)
+	}
+	if !state.Automations[0].NextAt.Equal(attempt.FinishedAt.Add(time.Minute)) {
+		t.Fatalf("interval not rearmed at settlement: %+v", state.Automations[0])
+	}
+	if err := core.Execute(t.Context(), contracts.Command{Kind: "automation.delete", ID: job.ID}); err != nil {
+		t.Fatalf("settled automation still busy: %v", err)
+	}
+}
+
+func TestAutomationSettlesSynchronousGoalCommand(t *testing.T) {
+	for _, viewed := range []bool{true, false} {
+		name := "evicted"
+		if viewed {
+			name = "viewed"
+		}
+		t.Run(name, func(t *testing.T) {
+			core, _ := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				t.Error("clearing a paused goal should not start a model request")
+			}))
+			core.mu.Lock()
+			session := newTestSession(t, core, "", "Existing goal")
+			goal := newSessionGoal(contracts.GoalInput{Objective: "Review changes"})
+			pauseGoal(goal, "Paused")
+			core.state.Sessions[core.sessionIndex(session.ID)].Goal = goal
+			err := core.persistLocked(session.ID)
+			core.mu.Unlock()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if viewed {
+				if _, err := core.Subscribe(t.Context(), session.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			job := contracts.Automation{Name: "Clear goal", Prompt: "/goal clear", ModelID: "goal/model", Mode: "interval", IntervalSeconds: 60, Enabled: true, TargetSessionID: session.ID}
+			if err := core.Execute(t.Context(), contracts.Command{Kind: "automation.save", Automation: &job}); err != nil {
+				t.Fatal(err)
+			}
+			state, err := core.Snapshot(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := core.Execute(t.Context(), contracts.Command{Kind: "automation.run", ID: state.Automations[0].ID}); err != nil {
+				t.Fatal(err)
+			}
+			state, err = core.Snapshot(t.Context(), session.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			attempt := state.AutomationRuns[0]
+			if attempt.Status != "completed" || !state.Automations[0].NextAt.Equal(attempt.FinishedAt.Add(time.Minute)) ||
+				len(state.Runs) != 0 || state.Sessions[0].Goal != nil {
+				t.Fatalf("synchronous goal command did not settle: %+v", attempt)
+			}
+		})
+	}
+}
+
 func TestAutomationDueOnceFailureAndNewSession(t *testing.T) {
 	core, _ := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = subagentRequest(t, r)
@@ -102,7 +180,6 @@ func TestAutomationDueOnceFailureAndNewSession(t *testing.T) {
 	core.mu.Unlock()
 	core.fireDueAutomations(time.Now())
 	waitIdle(t, core)
-	core.automationTick(time.Now())
 	state, _ := core.Snapshot(t.Context())
 	if state.Automations[0].Enabled || len(state.AutomationRuns) != 1 {
 		t.Fatalf("once was not consumed: %+v", state.Automations)
@@ -112,7 +189,6 @@ func TestAutomationDueOnceFailureAndNewSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitIdle(t, core)
-	core.automationTick(time.Now())
 	state, _ = core.Snapshot(t.Context())
 	if state.AutomationRuns[0].SessionID == state.AutomationRuns[1].SessionID {
 		t.Fatal("new-each-run reused a conversation")
@@ -164,7 +240,6 @@ func TestAutomationNoOverlapAndPauseCancels(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitIdle(t, core)
-	core.automationTick(time.Now())
 	state, _ := core.Snapshot(t.Context())
 	if state.Automations[0].Enabled || len(state.AutomationRuns) != 1 || state.AutomationRuns[0].Status != "interrupted" {
 		t.Fatalf("pause did not stop run: %+v", state.AutomationRuns)
@@ -243,7 +318,6 @@ func TestAutomationBindsExistingSessionAndUnbindsExplicitly(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitIdle(t, core)
-	core.automationTick(time.Now())
 	state, _ = core.Snapshot(t.Context())
 	if len(state.Sessions) != 1 || !state.Sessions[0].Unread {
 		t.Fatal("bound run lost session identity or completion unread state")

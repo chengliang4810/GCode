@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
@@ -139,7 +138,6 @@ func TestAutomationRunHistoryCapsApply(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitIdle(t, core)
-	core.automationTick(time.Now())
 	state, err := core.Snapshot(t.Context())
 	if err != nil {
 		t.Fatal(err)

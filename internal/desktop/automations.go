@@ -415,7 +415,7 @@ func (a *App) automationForm() {
 	})
 	targets := []settingOption{{"", "Create a session"}}
 	for _, session := range a.state.Sessions {
-		if !session.Archived && session.SubagentType == "" {
+		if !session.Archived && !session.ManagedExecution() {
 			targets = append(targets, settingOption{session.ID, session.Title})
 		}
 	}

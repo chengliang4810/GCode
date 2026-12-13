@@ -231,7 +231,6 @@ func TestAutomationFallBackSlotRunsOnce(t *testing.T) {
 	core.mu.Unlock()
 	core.fireDueAutomations(time.Now())
 	waitIdle(t, core)
-	core.automationTick(time.Now())
 	state, _ = core.Snapshot(t.Context())
 	if len(state.AutomationRuns) != 2 {
 		t.Fatalf("unrelated run suppressed the slot: %+v", state.AutomationRuns)
