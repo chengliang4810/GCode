@@ -3,10 +3,10 @@
   "module": "github.com/egoist/mygo",
   "upstreamVersion": "v1.0.0-beta.11",
   "upstreamSum": "h1:lnswFdfVQe10CwetOJK0jyIsv/UDEjho9EYGFQwp4wY=",
-  "revision": "rcode-native-ui.47",
+  "revision": "rcode-native-ui.48",
   "sourceDir": "third_party/mygo",
-  "treeSha256": "20b5ddc951922e27a920aa727279ce4f60d588296dbf3751e59fca0c193f3c50",
-  "fileCount": 4116,
+  "treeSha256": "9cafd694bfcc289fe625203ebaf57ac542cd2d33493774be8fc395f6772fb806",
+  "fileCount": 4117,
   "patches": [
     {
       "path": "patches/mygo-v1.0.0-beta.11-01-platform.patch",
@@ -23,6 +23,10 @@
     {
       "path": "patches/mygo-v1.0.0-beta.11-04-inline-link-input.patch",
       "sha256": "068185fa8902fde9e2f241e2e42ab43b8eb1517b232a016995c9a148831d0dd4"
+    },
+    {
+      "path": "patches/mygo-v1.0.0-beta.11-05-headless-e2e.patch",
+      "sha256": "eb06c3d54d18217bea0088142a21a10af51e4f2497e0cc76d523b52b68f02881"
     }
   ]
 }

@@ -5,12 +5,13 @@ package mygo
 import (
 	"time"
 
+	"github.com/egoist/mygo/internal/appbackend"
 	"github.com/egoist/mygo/internal/fake"
 )
 
 func init() {
 	driver := fake.New()
-	backendOnce.Do(func() { theBackend = driver })
+	appbackend.Once.Do(func() { appbackend.Backend = driver })
 
 	done := make(chan struct{})
 	App.OnQuit(func() { close(done) })
