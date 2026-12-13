@@ -7,8 +7,11 @@ It is bundled only as offline metadata for user-configured model forms; provider
 and models in this file are never added to the executable catalog automatically.
 The original MIT license is shipped in `resources/licenses/models-dev/LICENSE.txt`.
 
-The business host writes the seed to its data directory on first launch.
-`Lookup` reads the index built from that local file and performs no HTTP.
+On a fresh profile the host stores only the first refresh time. The first
+offline lookup builds a read-only index directly from the bundled JSON.
+Hosts share that immutable index within one process. Each host owns its
+downloaded catalog, refresh state and validators. A downloaded catalog takes
+precedence over the bundle. `Lookup` performs no HTTP.
 One host-owned background loop refreshes every three hours, keeping conditional
 HTTP validators and the last attempted time in `models-dev-state.json`.
 A complete nonempty response is validated before atomic replacement. Failed

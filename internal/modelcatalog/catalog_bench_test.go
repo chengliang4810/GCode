@@ -2,8 +2,27 @@ package modelcatalog
 
 import (
 	"context"
+	"path/filepath"
+	"strconv"
 	"testing"
 )
+
+func BenchmarkOpenFreshCatalog(b *testing.B) {
+	dir := b.TempDir()
+	b.ReportAllocs()
+	i := 0
+	for b.Loop() {
+		path := filepath.Join(dir, strconv.Itoa(i))
+		cache, err := Open(Options{Directory: path})
+		if err != nil {
+			b.Fatal(err)
+		}
+		if cache.NeedsRefresh() {
+			b.Fatal("unexpected first-run refresh")
+		}
+		i++
+	}
+}
 
 func BenchmarkLookup(b *testing.B) {
 	cache, err := Open(Options{Directory: b.TempDir()})

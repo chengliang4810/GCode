@@ -9,7 +9,6 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
-	"gcode/internal/applog"
 	"io"
 	"maps"
 	"net/http"
@@ -22,6 +21,7 @@ import (
 	"time"
 
 	"gcode/internal/appinfo"
+	"gcode/internal/applog"
 	"gcode/internal/storage"
 )
 
@@ -31,6 +31,16 @@ const maxBytes = 24 << 20
 
 //go:embed models-dev.json
 var seed []byte
+
+// Only the immutable index is shared. Refreshes replace a single host's
+// index and never mutate the bundled entries.
+var bundledLookup = sync.OnceValues(func() (map[string][]*catalogCandidate, error) {
+	data, err := decode(seed)
+	if err != nil {
+		return nil, fmt.Errorf("read bundled model catalog: %w", err)
+	}
+	return buildLookup(data), nil
+})
 
 type Query struct {
 	ID      string `json:"id"`
@@ -96,7 +106,6 @@ type Cache struct {
 	refresh    sync.Mutex
 	path       string
 	state      cacheState
-	data       map[string]provider
 	lookup     map[string][]*catalogCandidate
 	source     string
 	client     *http.Client
@@ -108,7 +117,8 @@ type Cache struct {
 	changed chan struct{}
 }
 
-// Open reads only local files. The bundled JSON seeds the first offline launch.
+// Open loads a host's downloaded catalog. A fresh host only needs a refresh
+// timestamp: the bundled catalog is already available without a disk copy.
 func Open(options Options) (*Cache, error) {
 	if options.Directory == "" {
 		return nil, errors.New("catalog cache directory is required")
@@ -124,7 +134,7 @@ func Open(options Options) (*Cache, error) {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	seeded, recovered := file == nil, false
+	recovered := false
 	if file != nil {
 		info, statErr := file.Stat()
 		if statErr != nil {
@@ -135,20 +145,24 @@ func Open(options Options) (*Cache, error) {
 			_ = file.Close()
 			return nil, fmt.Errorf("model catalog cache is not a regular file: %s", c.path)
 		}
-		seeded = info.Size() == 0
-		if seeded {
+		c.state.CheckedAt = info.ModTime()
+		if info.Size() == 0 {
 			recovered = true
 			applog.WarnModel("model catalog cache is empty; restoring bundled catalog", "path", c.path)
 		} else {
 			// Stream the file: retaining the entire source JSON alongside its
 			// metadata index needlessly raises the startup heap peak.
-			c.data, err = decodeReader(file)
+			var data map[string]provider
+			data, err = decodeReader(file)
+			if err == nil {
+				c.lookup = buildLookup(data)
+			}
 		}
 		if closeErr := file.Close(); closeErr != nil {
 			return nil, closeErr
 		}
 	}
-	if err != nil && !seeded {
+	if file != nil && err != nil {
 		var pathErr *os.PathError
 		if errors.As(err, &pathErr) {
 			return nil, err
@@ -156,42 +170,36 @@ func Open(options Options) (*Cache, error) {
 		applog.WarnModel("model catalog cache is damaged; restoring bundled catalog", "path", c.path, "error", err)
 		recovered = true
 	}
-	if seeded || recovered {
-		c.data, err = decode(seed)
-		if err != nil {
-			return nil, fmt.Errorf("read bundled model catalog: %w", err)
-		}
+	if recovered {
 		if err := storage.WriteJSONBytes(c.path, seed); err != nil {
 			return nil, fmt.Errorf("restore model catalog cache: %w", err)
 		}
 	}
-	info, err := os.Stat(c.path)
-	if err != nil {
-		return nil, err
-	}
-	c.state.CheckedAt = info.ModTime()
 	payload, err := os.ReadFile(c.statePath())
+	fresh := file == nil && errors.Is(err, os.ErrNotExist)
 	if err == nil {
-		if seeded {
-			// A missing/empty catalog cannot use another file's validators.
-			recovered = true
-		}
 		if err := json.Unmarshal(payload, &c.state); err != nil {
 			applog.WarnModel("model catalog refresh state is damaged; scheduling a fresh download", "path", c.statePath(), "error", err)
+			recovered = true
+		}
+		if file == nil && (c.state.ETag != "" || c.state.LastModified != "") {
 			recovered = true
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	if recovered {
+	if fresh {
+		c.state.CheckedAt = time.Now()
+	} else if recovered {
 		// Validators from a different catalog must not produce a 304 against
 		// the bundled seed. A zero check time also retries promptly when online.
 		c.state = cacheState{}
+	}
+	if fresh || recovered {
 		if err := storage.WriteJSON(c.statePath(), c.state); err != nil {
-			return nil, fmt.Errorf("restore model catalog refresh state: %w", err)
+			return nil, fmt.Errorf("write model catalog refresh state: %w", err)
 		}
 	}
-	c.lookup = buildLookup(c.data)
 	return c, nil
 }
 
@@ -349,7 +357,7 @@ func (c *Cache) Refresh(ctx context.Context) (resultErr error) {
 	}
 	lookup := buildLookup(data)
 	c.mu.Lock()
-	c.data, c.lookup = data, lookup
+	c.lookup = lookup
 	c.mu.Unlock()
 	state.ETag, state.LastModified = response.Header.Get("ETag"), response.Header.Get("Last-Modified")
 	return nil
@@ -362,14 +370,25 @@ func (c *Cache) Lookup(ctx context.Context, q Query) (Metadata, error) {
 		return Metadata{}, err
 	}
 	c.mu.RLock()
-	defer c.mu.RUnlock()
+	lookup := c.lookup
+	c.mu.RUnlock()
+	if lookup == nil {
+		var err error
+		lookup, err = bundledLookup()
+		if err != nil {
+			return Metadata{}, err
+		}
+		if err := ctx.Err(); err != nil {
+			return Metadata{}, err
+		}
+	}
 	modelID := q.ID
-	candidates := c.lookup[modelID]
+	candidates := lookup[modelID]
 	if len(candidates) == 0 {
 		modelID = modelID[strings.LastIndexByte(modelID, '/')+1:]
 		modelID, _, _ = strings.Cut(modelID, ":")
 		if modelID != "" && modelID != q.ID {
-			candidates = c.lookup[modelID]
+			candidates = lookup[modelID]
 		}
 	}
 	bestRank := 0

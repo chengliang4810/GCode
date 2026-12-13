@@ -87,9 +87,10 @@ GCode 寓意「Go Code，去编码」，也代表构建它的 Go 语言。
 不新增媒体上传或解析流程。推理等级按 `none/minimal/low/medium/high/xhigh/max` 顺序勾选，
 不是默认全部启用，Messages 协议仍不接受 `minimal`。
 
-智能配置只查询宿主运行根 `cache/gcode/models-dev.json` 的本地索引，查询不会访问外网。
-内置从 `https://models.dev/api.json` 下载的 JSON 快照保证首次离线启动可用；
-宿主运行期间每 3 小时在后台条件请求一次同一站点，使用 ETag/Last-Modified，
+智能配置只查本地索引，优先读取宿主运行根下已下载的 `cache/gcode/models-dev.json`。
+首次启动仅保存刷新时间，第一次离线查询时按需读取程序内置的 models.dev 快照。
+同一进程只构建一次内置只读索引。各宿主的下载目录、刷新状态及更新结果独立。
+宿主运行期间每 3 小时在后台检查一次 `https://models.dev/api.json`，使用 ETag/Last-Modified，
 完整校验成功后才原子替换文件。HTTP 失败、无效 JSON 或空目录保留上次有效数据。
 `models-dev-state.json` 保存刷新时间和条件请求标记，失败也记录尝试时间，
 重启沿用剩余等待时间，已过期则在后台刷新，避免不断重启造成重复请求。

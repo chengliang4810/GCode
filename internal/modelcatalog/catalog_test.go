@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -17,7 +18,6 @@ import (
 	"time"
 
 	"gcode/internal/appinfo"
-	"gcode/internal/storage"
 )
 
 const fixture = `{"alpha":{"api":"https://alpha.example/v1","models":{"shared":{"id":"shared","limit":{"context":32000,"output":4000},"modalities":{"input":["text","image"]},"reasoning_options":[{"type":"effort","values":["high","low"]}]}}},"beta":{"api":"https://beta.example/v1","models":{"shared":{"id":"shared","limit":{"context":64000,"output":8000},"modalities":{"input":["text"]}}}}}`
@@ -286,15 +286,15 @@ func TestBundledCatalogWorksOffline(t *testing.T) {
 	if err != nil || !result.Found || result.ContextWindow <= 0 {
 		t.Fatalf("offline seed lookup=%+v error=%v", result, err)
 	}
-	content, err := os.ReadFile(filepath.Join(dir, "models-dev.json"))
-	if err != nil || !strings.Contains(string(content), "deepseek-v4-pro") {
-		t.Fatal("bundled JSON was not cached")
+	if _, err := os.Stat(cache.path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("offline lookup should not copy the embedded JSON: %v", err)
 	}
-	if !bytes.Equal(content, seed) {
-		t.Fatal("bundled catalog was reencoded instead of written directly")
-	}
-	if err := storage.WriteJSON(cache.statePath(), cacheState{CheckedAt: time.Now()}); err != nil {
+	reopened, err := Open(Options{Directory: dir})
+	if err != nil {
 		t.Fatal(err)
+	}
+	if reopened.NeedsRefresh() || !reopened.state.CheckedAt.Equal(cache.state.CheckedAt) {
+		t.Fatal("restart must preserve the first refresh deadline")
 	}
 	ctx, stop := context.WithCancel(context.Background())
 	stopped := make(chan struct{})
@@ -305,6 +305,55 @@ func TestBundledCatalogWorksOffline(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("idle refresh loop did not stop")
 	}
+}
+
+func TestBundledCatalogSeparatesHostRefreshAndMissingDownload(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("ETag", "downloaded")
+		_, _ = w.Write([]byte(fixture))
+	}))
+	defer server.Close()
+	options := Options{Directory: t.TempDir(), URL: server.URL}
+	first, err := Open(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := Open(Options{Directory: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(cache *Cache, id string, want bool) {
+		t.Helper()
+		result, err := cache.Lookup(t.Context(), Query{ID: id})
+		if err != nil || result.Found != want {
+			t.Fatalf("lookup %q found=%t want=%t err=%v", id, result.Found, want, err)
+		}
+	}
+	check(first, "deepseek-v4-pro", true)
+	check(second, "deepseek-v4-pro", true)
+	if err := first.Refresh(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	check(first, "shared", true)
+	check(first, "deepseek-v4-pro", false)
+	check(second, "deepseek-v4-pro", true)
+	check(second, "shared", false)
+	reopened, err := Open(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(reopened, "shared", true)
+	if err := os.Remove(first.path); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err = Open(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reopened.NeedsRefresh() || reopened.state.ETag != "" {
+		t.Fatal("a missing download reused stale HTTP validators")
+	}
+	check(reopened, "deepseek-v4-pro", true)
 }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
