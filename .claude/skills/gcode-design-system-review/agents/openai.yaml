@@ -1,0 +1,4 @@
+interface:
+  display_name: "GCode 设计系统复审"
+  short_description: "复核共享控件、token 与页面样式边界"
+  default_prompt: "使用 $gcode-design-system-review 审查这次 GCode 原生 UI 改动。"
