@@ -2,8 +2,6 @@ package remote
 
 import (
 	"context"
-	"encoding/json"
-	"io"
 	"net/http"
 	"net/url"
 	"time"
@@ -36,12 +34,5 @@ func (c *Client) LookupModelMetadata(ctx context.Context, q modelcatalog.Query) 
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	query := url.Values{"id": {q.ID}, "baseUrl": {q.BaseURL}}
-	response, err := c.request(ctx, http.MethodGet, "/v1/model-metadata?"+query.Encode(), nil)
-	if err != nil {
-		return modelcatalog.Metadata{}, err
-	}
-	defer response.Body.Close()
-	var result modelcatalog.Metadata
-	err = json.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(&result)
-	return result, err
+	return requestJSON[modelcatalog.Metadata](ctx, c, http.MethodGet, "/v1/model-metadata?"+query.Encode(), nil, 64<<10)
 }

@@ -3,7 +3,6 @@ package remote
 import (
 	"context"
 	"encoding/json"
-	"io"
 	"net/http"
 	"time"
 
@@ -49,12 +48,5 @@ func (s Server) applicationUsageHandlers(mux *http.ServeMux) {
 func (c *Client) ReadApplicationUsage(ctx context.Context) (contracts.ApplicationUsage, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	response, err := c.request(ctx, http.MethodGet, "/v1/application-usage", nil)
-	if err != nil {
-		return contracts.ApplicationUsage{}, err
-	}
-	defer response.Body.Close()
-	var result contracts.ApplicationUsage
-	err = json.NewDecoder(io.LimitReader(response.Body, 64<<20)).Decode(&result)
-	return result, err
+	return requestJSON[contracts.ApplicationUsage](ctx, c, http.MethodGet, "/v1/application-usage", nil, 64<<20)
 }

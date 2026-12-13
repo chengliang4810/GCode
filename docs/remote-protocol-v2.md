@@ -4,7 +4,7 @@
 标"目标"的是设计值，两处不互相替代。基线 `origin/main` `3d85108f`。
 （2026-12-01 复核：RM1b–RM4 已落地并部署——`/v1/handshake`、`/v1/health`、配对鉴权、
 补丁帧与单应用器、逐域 `GET /v1/state/{domain}`、首屏外壳与正文分页、`--verify` 只读探测、
-`scripts/check-server-deps.go`，协议已翻牌到 2；RM5/RM6 未开始。门禁现状以
+`scripts/check-server-deps.go`，协议已翻牌到 2。2026-12-13 补记：RM5 已实现设置域的写入前置条件，其他域及 RM6 未全部验收。门禁现状以
 `docs/remote-protocol-v2-gates.json` 为准，§12.1 与本页同步。）
 
 上游依据：
@@ -124,17 +124,30 @@ POST /v1/commands
 ```
 
 - `commandId` 由客户端生成（ULID/随机 16 字节），仅对**变更类**命令必需；只读端点不需要。
-- 外层信封中的 `expectedRevision` 为 RM5 的整域写入前置条件预留。当前宿主对非零值返回
-  `400 expected-revision-unsupported`。普通消息发送省略此字段。
-- 首次执行成功返回 `202`；业务失败返回 `400` 且 `ok:false`。同一 `commandId`
+- 只接受一个完整的 JSON 信封，超限、未知字段或尾随第二个值均为 `400 invalid-command`。
+- 仅 `settings.update` 要求外层 `expectedRevision`，取自**起草时**的 `settings.revision`，
+  不是全局快照修订，也不是发送时镜像的最新值。缺失或零返回 `400 expected-revision-required`；
+  其余命令（含普通消息）省略，非零返回 `400 expected-revision-unsupported`。
+- 首次执行成功返回 `202`；一般业务失败返回 `400` 且 `ok:false`。设置版本冲突返回
+  `409 stale-revision`、`ok:false`，读取当前设置成功时附 `patch: {domain: "settings", value: …}`。
+  Go 客户端使用 `errors.Is(err, contracts.ErrSettingsChanged)` 识别冲突；有补丁时可通过
+  `*remote.SettingsConflict` 读取 `Current`。普通命令的 HTTP 409 仍按自身错误处理。
+- 同一 `commandId`、同一命令及前置版本在账本有效期内
   的重放始终返回 `200`，携带首次结果并标记 `replayed:true`，因此客户端必须读取
   `ok`，不能只按 HTTP 状态判断业务是否成功。
-- 宿主维护 10 分钟 / 256 条的幂等账本：重复 `commandId` 不再执行，返回同一结果。
-  账本先查找当前 `commandId` 再做清理，因此满额时重放最旧的已完成命令仍然
-  是重放；同一 ID 搭配不同命令体仍返回冲突。只有真正的新 ID 才会淘汰最旧的
-  已完成记录，执行中的记录永不淘汰；如果 256 条都在执行中，新 ID 返回
-  `429 command-ledger-full` 并带 `Retry-After: 1`。已完成记录自首次提交起满 10 分钟、
-  被新命令淘汰，或宿主重启后，同一 ID 可能再次执行。
+- 同一宿主的各监听共享配置目录下的 `command-receipts.bin`。首次执行前原子保存占位，
+  业务返回后再原子保存结果。普通 `message.send` 使用已有的 `send.requestId`；
+  其他操作跨连接重试须由调用方保留原 ID。换 ID 不受本账本保护。
+- 从首次提交起保留最多 24 小时、最多 256 条。满额时先查重，只有新 ID 会提前淘汰最早的
+  已结算记录。运行中的记录不超时也不淘汰；重启后结果不明的占位在期限内不淘汰。
+  无可淘汰记录返回 `429 command-ledger-full` 和 `Retry-After: 1`。到期或淘汰后可能再次执行。
+- 同 ID 不同内容或前置版本返回 `409 command-id-conflict`。占位写入失败返回
+  `503 command-ledger-unavailable`，不执行业务。结果写入失败返回
+  `503 command-outcome-unknown`；重启发现未确认占位，同 ID 重放为 `200`、`ok:false`
+  及该错误码（Go：`remote.ErrCommandOutcomeUnknown`）。此时先核对实际结果，不要换 ID 重试。
+- 账本仅持久化摘要、提交时间和结果类别。重启后普通拒绝仅返回 `command-previously-rejected`，
+  不保存明文参数、密钥或原始报错。版本冲突保留错误码，设置补丁按当前值重读。
+  文件格式或校验失败时拒绝启动该监听，不把损坏文件当成空账本。
 - 宿主在首次执行返回后发布 `command.applied` 回执，携带 `commandId`、`ok` 和可选的
   `sessionId`、`error`。客户端通过命令 ID 关联结果，独立处理业务补丁。同 ID 重放直接
   返回 HTTP 结果。本机桌面通过同进程调用获取执行结果。
@@ -286,6 +299,13 @@ POST /v1/commands
 ## 6. 事件续接与快照重建
 
 ### 6.1 游标
+
+**当前实现（2026-12-13）**：同一监听的 `GET /v1/snapshot` 和 `GET /v1/events` 响应头
+`X-GCode-Stream-Epoch` 与事件 ID 的随机前缀相同。Go 客户端将其与完整快照的修订号一起核对。
+如果读取期间另一个监听已建立新基线，迟到的旧快照会被拒绝，旧事件流会放弃游标并重连。
+同一修订号在两个监听间不能证明数据相同。该规则不等于所有分页读取都已带有时代标识。
+
+**目标游标格式**：
 
 ```
 v2.<hostId>.<bootId>.<seq>
@@ -521,10 +541,11 @@ POST /v1/scope {"sessions":["s_7","s_9"]}
 | 无（限流） | 配对前可达 | `/v1/handshake`、`/v1/pair` |
 | `read` | 读取与订阅 | `/v1/snapshot`、`/v1/events`、`/v1/scope`、`/v1/state/{domain}`、`/v1/sessions/{id}/messages`、`/v1/tool-output`、`/v1/resources`、`/v1/model-metadata`、`/v1/git-history`、`/v1/instructions`(GET)、`/v1/workflow-journal`、`/v1/application-usage`、`/v1/terminals/{id}/stream`、`/v1/notifications`、`/v1/health`、`/v1/devices`、`/v1/project-files`、`/v1/project-files/preview`、`/v1/session-directory`、`/v1/session-directory/preview` |
 | `control` | 驱动会话 | `/v1/commands`（会话/消息/队列/问题/文件保存/终端输入）、`/v1/attachments`、`/v1/directories`、`/v1/directory-locations`、`/v1/directory-create`、`/v1/search`、`/v1/linked-files/read`、`/v1/session-files`、`/v1/notifications/read` |
-| `admin` | 改宿主配置 | `/v1/commands`（`settings.update`、`provider.*`、`storage.change`、`plugin.*`、`automation.*`；`background.install` 保持拒绝）、`/v1/provider-key/reveal`、`/v1/provider-logo`、`/v1/instructions`(PUT)、`DELETE /v1/devices/{id}` |
+| `admin` | 改宿主配置 | `/v1/commands`（`settings.update`、`provider.*`、`storage.change`、`plugins.*`、自动化配置；`background.install` 保持拒绝）、`/v1/provider-key/reveal`、`/v1/provider-logo`、`/v1/instructions`(PUT)、`DELETE /v1/devices/{id}` |
 
-- 作用域在**路由 + 命令种类**两层同时校验：`POST /v1/commands` 先按 `Command.Kind` 查表，
-  表里没有的 kind 一律拒绝（默认拒绝，不是默认允许）。
+- 作用域在**路由 + 命令种类**两层同时校验。`internal/remote/protocol.go` 的 `commandScope`
+  显式列出允许 `control` 执行的命令（含 `automation.run`），其他种类默认要求 `admin`，
+  未实现的种类由核心拒绝。终端命令还须通过设备的终端权限检查。
 - 手机默认 `read` + `control`，`admin` 只在配对时由宿主端显式勾选授予（默认不勾）。
 - 作用域变更立即生效（每次请求查内存表），不需要重启。
 - **上限**：`maxDevices` = 16（第 17 台设备的 `/v1/pair` 返回 `429` + 类型化原因，不写盘），
@@ -574,12 +595,17 @@ v2：
 
 ### 8.2 并发写
 
-本节是 RM5 的验收目标。当前宿主行为见 §4.3。[实施进度](requirements-host-mobile.md)
+RM5 已部分实现。当前宿主行为见 §4.3。[实施进度](requirements-host-mobile.md)
 
 - 会话正文是追加流，两个设备同时发消息不构成冲突：宿主按到达顺序串行执行（现状语义保留）。
-- 宿主配置类写入（`settings.update`、`file.save`、`provider.*`）加**前置修订**：
-  命令携带 `expectedRevision`，与当前 `rev` 不符即 `409 stale-revision` + 该域最新补丁。
-  客户端重放用户操作而不是静默覆盖。
+- 设置域独立持久化修订，从 1 开始。核心在同一写锁内比较版本和提交更新，后台安装背景、
+  删除供应商导致设置变化时也推进版本；聊天事件不会让设置草稿过期。普通设置写入不能替换受管背景身份。
+  冲突后先展示最新设置，用户核对后以新版本和新命令 ID 提交，不把旧草稿直接套用到新版本。
+- `provider.save` 的 `command.version` 为 0 时只允许创建。修改或 `provider.delete`
+  必须传入起草时的 `contracts.ProviderConfigurationVersion`，否则返回 `409 stale-provider`
+  （Go：`contracts.ErrProviderConfigurationChanged`）。它覆盖公开配置和是否有密钥，不包含密钥值；
+  替换或清除已保存的密钥由宿主递增 `keyRevision`。发生冲突后需重读，不自动重放旧草稿。
+  该版本不是设置域的 `expectedRevision`，也不保护其他域。
 - 该前置条件只覆盖"整域替换"类写入，不给正文追加加锁（避免把 UI 操作变成事务）。
 
 ### 8.3 来源标记
@@ -793,7 +819,7 @@ JSON 同时镜像这几处，并在 `canonicalSources` 里写明对应章节。
 | R11 | 配对：TTL/单次/限流/常量时间 | 表驱动全通过；非 TTY `--pair` 的 stdout 对配对码 0 命中、`pairing-code` 0600 且用后删除 | **已实现**：配对码规则/错误不回显/端点状态码/种子文件均有测试，rm2 宿主实跑 ✓ |
 | R12 | 撤销即时性 | 撤销后第 1 个请求 401；1,000 次已认证请求 0 次读盘、p99 ≤ 5 ms（参考机） | **部分**：吊销后下一个请求 401（未重启，rm2 实测）；在线 SSE 流主动关闭（`TestEventStreamClosesWhenDeviceIsRevoked`）；参考机延迟门禁待测 |
 | R13 | 作用域矩阵 | 每条路由 × 每作用域断言允许/拒绝 | 未实现 |
-| R14 | 命令幂等 | 同一 `commandId` 重放 10 次只执行 1 次 | **已实现**：账本 256 条/600 s + `command.applied` 回执，重放只执行 1 次 ✓ |
+| R14 | 命令幂等 | 同一 `commandId` 重放 10 次只执行 1 次 | **已实现**：持久账本 256 条/24 h + `command.applied` 回执，重启后有效期内也防重 |
 | R15 | 断线不影响任务 | A 发送→断线→完成→重连可重建结果，工具不重跑 | 语义已存在，无协议级测试 |
 | R16 | 协议不匹配 | 426 + 类型化错误体，客户端显示可操作文案 | **已实现**：缺失/旧版本在每条受保护路由上 426，体为 `accept:[2]` + `got` + `message`；客户端把 426 与"握手版本不符"都映射成不可降级的类型化错误 |
 | R17 | 文档漂移 | `protocol.go` 与两份文档表格逐条相等 | 未实现 |
@@ -894,7 +920,7 @@ D-2=桌面可监听（开关默认关闭）、D-3=取消静态共享 token、D-4
 | 首屏外壳 | 无 | ≤ 16 KiB raw（`contracts.ShellSnapshotBytes`）；`tail` 上限 20，超出即削减并报 `tailTruncated` → 已落地 |
 | 工具输出内联 | 全文（≤ 64 KiB） | ≤ 8 KiB + `outputRef` |
 | 配对 | 无 | 8 字符 / 10 min / 单次 / 5 次失败限流；非 TTY 写 0600 `pairing-code`（路线图 §2 C2） |
-| 幂等账本 | 无 | 256 条 / 10 min；仅新 ID 淘汰已完成记录，满额且全在执行中返回 429 |
+| 幂等账本 | 无 | 256 条 / 24 h；仅新 ID 淘汰已结算记录，无可淘汰项时返回 429 |
 | 设备总数 | 无上限 | `maxDevices` = 16（第 17 台 `/v1/pair` → 429） |
 | 每设备流数 | 无上限 | `maxStreamsPerDevice` = 4（第 5 条 → 429） |
 | 单帧解压后 | 无（不压缩） | `decompressedFrameBytes` = 1 MiB（客户端解压前检查，超限断流） |

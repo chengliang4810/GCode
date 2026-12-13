@@ -241,7 +241,7 @@ RM1a 落地时作用域机制还不存在（RM2 才有），`/v1/health` 先用�
 | 契约 | `internal/contracts/patch.go`（新） | `PatchSet{seq,rev,kind,domains,...}`、条目级 `ops`、`ApplyPatch(snapshot, patch)` 纯函数（幂等：`rev <= appliedRev` 跳过） |
 | 引擎 | `internal/engine/engine.go` | 发布路径不再每订阅者 `snapshotProjectionLocked` + `CloneSnapshot`（现 `engine.go:547-590`）；慢消费者改发 `backpressure` + 作用域外壳，待发队列按字节（1 MiB）而不是 256 条；删除 `Event.Snapshot` 在增量事件中的使用（现挂载点在 `engine.go:564`） |
 | 发布点 | `run.go`(11)、`queue.go`(4)、`naming.go`(5)、`run_source.go`、`hooks.go`、`model_requests.go`、`compact.go`、`subagents.go`、`commands.go`(5) 等 | 六域改造：`messages`/`runs`/`queue`/`context`/`interaction`/`sessions`；每个 `publishLocked` 调用点显式声明 `domains` |
-| 传输 | `internal/remote/server.go` | SSE `Content-Encoding: gzip` 并逐帧 flush `gzip.Writer`（R9）；`POST /v1/commands` 的 `commandId` 幂等账本（256 条/10 min）+ `command.applied` 回执帧 |
+| 传输 | `internal/remote/server.go` | SSE `Content-Encoding: gzip` 并逐帧 flush `gzip.Writer`（R9）；`POST /v1/commands` 的 `commandId` 持久账本（256 条/24 h）+ `command.applied` 回执帧 |
 | 客户端 | `internal/remote/client.go` | 解析 `patch`/`delta`/`message`/`snapshot`/`error`/`bye`，丢弃 `seq <= appliedSeq` |
 | 桌面 | `internal/desktop/app.go`（`570-639`）、`session_subscription.go`、`stream_subscription_test.go` | 改用 `contracts.ApplyPatch`；整份 `a.apply(*event.Snapshot)` 只保留给真正的 `snapshot` 帧；`streamText` 的尾部更新并进应用器，不再有第二条路径 |
 | 文档 | `docs/contracts.md`、协议页 §5.3/§5.4 | 域表、应用规则、尺寸账 |
@@ -269,8 +269,7 @@ RM1a 落地时作用域机制还不存在（RM2 才有），`/v1/health` 先用�
 → 工具输出引用），每批自带门禁与桌面回归，**每批必须可独立 revert**。
 不允许"半发布"：RM3 未完成前不出 beta，因为中间态的桌面与远程会看到两种帧形状。
 
-**回退**：按批 revert 回 RM2 状态（仍可用整快照）。已发出的 `commandId` 账本在内存里，
-回退不影响磁盘。
+**重启边界**：宿主保留 `commandId` 账本。不能假设重启会清空记录，也不能在未确认结果时换 ID 补发。
 
 ### 3.6 RM4 外壳快照、续接与协议翻牌
 

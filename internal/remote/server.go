@@ -19,6 +19,8 @@ import (
 	"gcode/internal/contracts"
 )
 
+const streamEpochHeader = "X-GCode-Stream-Epoch"
+
 // Server is one listener over the core. There is no shared token: every caller
 // states its protocol version and authenticates as a paired device, whose scope
 // decides which routes it may call.
@@ -31,7 +33,7 @@ type Server struct {
 	Meta   HostMeta
 	BootID string
 	// Now is the clock the command ledger uses to expire its rows. nil means
-	// time.Now; a test injects a controllable clock to exercise the ten-minute
+	// time.Now; a test injects a controllable clock to exercise the retention
 	// window without sleeping.
 	Now func() time.Time
 	// OnDevicesChanged publishes authorization changes at the network boundary.
@@ -56,19 +58,18 @@ func (s Server) Handler() (http.Handler, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc(loopbackPreviewRoute, loopbackPreviewHandler(previewAllowlist))
 	streamID := rand.Text()
-	// The ledger and the receipt hub live as long as this listener: the dedup
-	// window is per host process (§4.3), and a receipt belongs to the streams
-	// open right now, not to a durable per-device inbox.
-	ledger := newIdempotencyLedger(s.Now)
+	// All listeners on this host share claims. Live event streams are separate.
+	ledger, err := s.Devices.commandLedger(s.Now)
+	if err != nil {
+		return nil, err
+	}
 	receipts := newReceiptHub()
 	mux.HandleFunc("GET /v1/handshake", s.handshake)
 	mux.HandleFunc("GET /v1/health", s.health)
 	s.pairingHandlers(mux)
 	s.deviceHandlers(mux)
 	s.resourceHandlers(mux)
-	s.linkedFileHandlers(mux)
 	s.workspaceFileHandlers(mux)
-	s.gitHistoryHandlers(mux)
 	s.terminalHandlers(mux)
 	s.providerKeyHandlers(mux)
 	s.providerConfigurationHandlers(mux)
@@ -79,6 +80,7 @@ func (s Server) Handler() (http.Handler, error) {
 	s.workflowJournalHandlers(mux)
 	s.instructionHandlers(mux)
 	mux.HandleFunc("GET /v1/snapshot", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(streamEpochHeader, streamID)
 		shell, valid := shellRequested(r)
 		if !valid {
 			writeProtocolError(w, http.StatusBadRequest, ProtocolError{
@@ -109,60 +111,9 @@ func (s Server) Handler() (http.Handler, error) {
 	// The per-domain read is the lazy half of the snapshot: a client that only
 	// needs one section asks for it here instead of refetching everything.
 	s.stateHandlers(mux)
-	mux.HandleFunc("POST /v1/directories", func(w http.ResponseWriter, r *http.Request) {
-		service, ok := s.Core.(contracts.ProjectDirectoryService)
-		if !ok {
-			http.Error(w, "directory browsing unavailable", http.StatusNotImplemented)
-			return
-		}
-		var request contracts.DirectoryRequest
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&request); err != nil {
-			http.Error(w, "invalid directory request", 400)
-			return
-		}
-		result, err := service.ListDirectories(r.Context(), request)
-		if err != nil {
-			writeDirectoryError(w, err)
-			return
-		}
-		writeJSON(w, result)
-	})
-	mux.HandleFunc("POST /v1/directory-locations", func(w http.ResponseWriter, r *http.Request) {
-		service, ok := s.Core.(contracts.ProjectDirectoryService)
-		if !ok {
-			http.Error(w, "directory browsing unavailable", http.StatusNotImplemented)
-			return
-		}
-		var request contracts.DirectoryRequest
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&request); err != nil {
-			http.Error(w, "invalid location request", 400)
-			return
-		}
-		result, err := service.ListDirectoryLocations(r.Context(), request)
-		if err != nil {
-			writeDirectoryError(w, err)
-			return
-		}
-		writeJSON(w, result)
-	})
-	mux.HandleFunc("POST /v1/directory-create", func(w http.ResponseWriter, r *http.Request) {
-		service, ok := s.Core.(contracts.ProjectDirectoryCreator)
-		if !ok {
-			http.Error(w, "directory creation unavailable", http.StatusNotImplemented)
-			return
-		}
-		var request contracts.DirectoryCreateRequest
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&request); err != nil {
-			http.Error(w, "invalid directory request", 400)
-			return
-		}
-		result, err := service.CreateDirectory(r.Context(), request)
-		if err != nil {
-			writeDirectoryError(w, err)
-			return
-		}
-		writeJSON(w, result)
-	})
+	mux.HandleFunc("POST /v1/directories", directoryHandler(s, "browsing", contracts.ProjectDirectoryService.ListDirectories))
+	mux.HandleFunc("POST /v1/directory-locations", directoryHandler(s, "browsing", contracts.ProjectDirectoryService.ListDirectoryLocations))
+	mux.HandleFunc("POST /v1/directory-create", directoryHandler(s, "creation", contracts.ProjectDirectoryCreator.CreateDirectory))
 	mux.HandleFunc("GET /v1/events", func(w http.ResponseWriter, r *http.Request) {
 		revoked, active := s.deviceRevocation(r)
 		if !active {
@@ -199,6 +150,7 @@ func (s Server) Handler() (http.Handler, error) {
 		// they carry no state, so they must not advance the resume cursor.
 		receiptFrames, stopReceipts := receipts.subscribe(sessionIDs)
 		defer stopReceipts()
+		w.Header().Set(streamEpochHeader, streamID)
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.Header().Set("Cache-Control", "no-cache")
 		controller := http.NewResponseController(w)
@@ -334,11 +286,7 @@ func (s Server) authorize(mux *http.ServeMux) http.Handler {
 			ScopeDenied(w)
 			return
 		}
-		r = s.terminalContext(r, device)
-		if pattern == "POST /v1/commands" || pattern == "GET /v1/provider-configurations" {
-			r = r.WithContext(context.WithValue(r.Context(), deviceScopeKey{}, device.Scope))
-		}
-		mux.ServeHTTP(w, r)
+		mux.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), requestDeviceKey{}, device)))
 	})
 }
 
@@ -569,6 +517,40 @@ func remoteSnapshot(snapshot *contracts.Snapshot) {
 		snapshot.Runtime = &info
 	}
 }
+func directoryHandler[Service, Request, Result any](s Server, operation string, handle func(Service, context.Context, Request) (Result, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		service, ok := any(s.Core).(Service)
+		if !ok {
+			http.Error(w, "directory "+operation+" unavailable", http.StatusNotImplemented)
+			return
+		}
+		var request Request
+		if !decodeWorkspaceRequest(w, r, &request) {
+			http.Error(w, "invalid directory request", http.StatusBadRequest)
+			return
+		}
+		result, err := handle(service, r.Context(), request)
+		if err != nil {
+			writeDirectoryError(w, err)
+			return
+		}
+		writeJSON(w, result)
+	}
+}
+
+func decodeWorkspaceRequest(w http.ResponseWriter, r *http.Request, request any) bool {
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
+	decoder.DisallowUnknownFields()
+	return decoder.Decode(request) == nil && decoder.Decode(new(any)) == io.EOF
+}
+
+type requestDeviceKey struct{}
+
+func requestDevice(r *http.Request) Device {
+	device, _ := r.Context().Value(requestDeviceKey{}).(Device)
+	return device
+}
+
 func writeJSON(w http.ResponseWriter, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(value)

@@ -37,6 +37,7 @@ type Client struct {
 	// frames itself.
 	localMu sync.Mutex
 	local   contracts.Snapshot
+	epoch   string
 	// wake ends a reconnect wait early. It is armed by a caller that has just
 	// seen the network come back or the app return to the screen; the wait it
 	// interrupts was sized for a host that stays down.
@@ -173,13 +174,8 @@ func (c *Client) DeviceToken() string {
 
 // Identity reads the stable, public name of the host this client reaches.
 func (c *Client) Identity(ctx context.Context) (HostIdentity, error) {
-	response, err := c.request(ctx, http.MethodGet, "/v1/handshake", nil)
+	handshake, err := requestJSON[handshakeBody](ctx, c, http.MethodGet, "/v1/handshake", nil, HandshakeBudget)
 	if err != nil {
-		return HostIdentity{}, err
-	}
-	defer response.Body.Close()
-	var handshake handshakeBody
-	if err := json.NewDecoder(io.LimitReader(response.Body, HandshakeBudget)).Decode(&handshake); err != nil {
 		return HostIdentity{}, err
 	}
 	return HostIdentity{ID: handshake.HostID, Name: handshake.HostName}, nil
@@ -188,13 +184,8 @@ func (c *Client) Identity(ctx context.Context) (HostIdentity, error) {
 // CheckHealth verifies that an authenticated host can serve requests without
 // loading a snapshot or starting a subscription.
 func (c *Client) CheckHealth(ctx context.Context) error {
-	response, err := c.request(ctx, http.MethodGet, "/v1/health", nil)
+	health, err := requestJSON[healthBody](ctx, c, http.MethodGet, "/v1/health", nil, 2<<10)
 	if err != nil {
-		return err
-	}
-	defer response.Body.Close()
-	var health healthBody
-	if err := json.NewDecoder(io.LimitReader(response.Body, 2<<10)).Decode(&health); err != nil {
 		return err
 	}
 	if !health.OK {
@@ -220,6 +211,29 @@ func NewClientVia(address, token string, dial DialFunc) (*Client, error) {
 	}
 	return clientOn(host, token, dial), nil
 }
+
+// requestJSON owns a single response. A zero limit is for routes that allow
+// a single unbounded item (notably a message larger than the page budget).
+func requestJSON[T any](ctx context.Context, c *Client, method, path string, body any, limit int64) (T, error) {
+	response, err := c.request(ctx, method, path, body)
+	if err != nil {
+		var value T
+		return value, err
+	}
+	return decodeResponse[T](response, limit)
+}
+
+func decodeResponse[T any](response *http.Response, limit int64) (T, error) {
+	defer response.Body.Close()
+	var reader io.Reader = response.Body
+	if limit > 0 {
+		reader = io.LimitReader(reader, limit)
+	}
+	var value T
+	err := json.NewDecoder(reader).Decode(&value)
+	return value, err
+}
+
 func (c *Client) request(ctx context.Context, method, path string, body any) (*http.Response, error) {
 	return c.requestWithCursor(ctx, method, path, body, "")
 }
@@ -276,6 +290,12 @@ func (c *Client) sendAcceptingStatus(request *http.Request, extraStatus int) (*h
 func remoteFailure(path string, response *http.Response) error {
 	body, _ := io.ReadAll(io.LimitReader(response.Body, 2048))
 	_ = response.Body.Close()
+	if path == "/v1/commands" && response.StatusCode == http.StatusServiceUnavailable {
+		var reply commandReply
+		if json.Unmarshal(body, &reply) == nil && reply.Error == unknownOutcomeCode {
+			return ErrCommandOutcomeUnknown
+		}
+	}
 	err := fmt.Errorf("remote host returned HTTP %d: %s", response.StatusCode, strings.TrimSpace(string(body)))
 	if cause := directoryErrorCause(path, response.StatusCode); cause != nil {
 		return fmt.Errorf("%v: %w", err, cause)
@@ -344,15 +364,9 @@ func (c *Client) Pair(ctx context.Context, code, deviceName string) (Device, err
 func (c *Client) Devices(ctx context.Context) ([]Device, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	response, err := c.request(ctx, http.MethodGet, "/v1/devices", nil)
-	if err != nil {
-		return nil, err
-	}
-	defer response.Body.Close()
-	var body struct {
+	body, err := requestJSON[struct {
 		Devices []Device `json:"devices"`
-	}
-	err = json.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(&body)
+	}](ctx, c, http.MethodGet, "/v1/devices", nil, 64<<10)
 	return body.Devices, err
 }
 
@@ -411,18 +425,19 @@ func (c *Client) Snapshot(ctx context.Context, sessionIDs ...string) (contracts.
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	startRevision := c.SnapshotRevision()
+	start, revision := c.mirrorPosition()
 	response, err := c.request(ctx, http.MethodGet, path, nil)
 	if err != nil {
 		return contracts.Snapshot{}, err
 	}
-	defer response.Body.Close()
-	var snapshot contracts.Snapshot
-	err = json.NewDecoder(io.LimitReader(response.Body, 64<<20)).Decode(&snapshot)
-	if err == nil {
-		c.storeSnapshot(snapshot, startRevision)
+	snapshot, err := decodeResponse[contracts.Snapshot](response, 64<<20)
+	if err != nil {
+		return contracts.Snapshot{}, err
 	}
-	return snapshot, err
+	if err := c.storeSnapshot(snapshot, start, revision, response.Header.Get(streamEpochHeader)); err != nil {
+		return contracts.Snapshot{}, err
+	}
+	return snapshot, nil
 }
 
 // Shell fetches the first screen instead of the whole snapshot: conversations,
@@ -438,14 +453,7 @@ func (c *Client) Shell(ctx context.Context, sessionIDs ...string) (contracts.She
 	query.Set("shell", "1")
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	response, err := c.request(ctx, http.MethodGet, "/v1/snapshot?"+query.Encode(), nil)
-	if err != nil {
-		return contracts.ShellSnapshot{}, err
-	}
-	defer response.Body.Close()
-	var shell contracts.ShellSnapshot
-	err = json.NewDecoder(io.LimitReader(response.Body, contracts.ShellSnapshotBytes)).Decode(&shell)
-	return shell, err
+	return requestJSON[contracts.ShellSnapshot](ctx, c, http.MethodGet, "/v1/snapshot?"+query.Encode(), nil, contracts.ShellSnapshotBytes)
 }
 
 // Messages reads one page of a conversation's transcript, in conversation order.
@@ -467,18 +475,11 @@ func (c *Client) Messages(ctx context.Context, sessionID string, limit int, afte
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	response, err := c.request(ctx, http.MethodGet, "/v1/state/messages?"+query.Encode(), nil)
-	if err != nil {
-		return contracts.MessagePage{}, err
-	}
-	defer response.Body.Close()
-	var page contracts.MessagePage
 	// The host caps ordinary pages at contracts.MessagePageBytes, but deliberately
 	// serves one oversized message so an anchor can always advance. Do not apply
 	// a second byte limit here: it would truncate that legal single-message page
 	// before the decoder can read its nextAfter anchor.
-	err = json.NewDecoder(response.Body).Decode(&page)
-	return page, err
+	return requestJSON[contracts.MessagePage](ctx, c, http.MethodGet, "/v1/state/messages?"+query.Encode(), nil, 0)
 }
 
 // LocalSnapshot returns the state the client has built from the frames it has
@@ -494,9 +495,14 @@ func (c *Client) LocalSnapshot() contracts.Snapshot {
 // it. It is what a caller compares against a fetched domain value to decide
 // whether the mirror already covers that read.
 func (c *Client) SnapshotRevision() uint64 {
+	_, revision := c.mirrorPosition()
+	return revision
+}
+
+func (c *Client) mirrorPosition() (string, uint64) {
 	c.localMu.Lock()
 	defer c.localMu.Unlock()
-	return c.local.Revision
+	return c.epoch, c.local.Revision
 }
 
 // State fetches one domain of the host's state instead of the whole snapshot. It
@@ -514,27 +520,29 @@ func (c *Client) State(ctx context.Context, domain string, sessionIDs ...string)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	response, err := c.request(ctx, http.MethodGet, path, nil)
-	if err != nil {
-		return contracts.DomainValueReply{}, err
-	}
-	defer response.Body.Close()
-	var reply contracts.DomainValueReply
-	err = json.NewDecoder(io.LimitReader(response.Body, 64<<20)).Decode(&reply)
-	return reply, err
+	return requestJSON[contracts.DomainValueReply](ctx, c, http.MethodGet, path, nil, 64<<20)
 }
 
-func (c *Client) storeSnapshot(snapshot contracts.Snapshot, startRevision uint64) {
+var errSupersededHost = errors.New("the host restarted during this read; refresh the snapshot")
+
+func (c *Client) storeSnapshot(snapshot contracts.Snapshot, start string, revision uint64, epoch string) error {
 	owned := contracts.CloneSnapshot(snapshot)
 	c.localMu.Lock()
 	defer c.localMu.Unlock()
-	// An uncontested read may establish a new baseline after a host restart.
-	// If the mirror changed in flight, keep a newer state or a reset it saw.
-	current := c.local.Revision
-	if current != startRevision && (current < startRevision || snapshot.Revision <= current) {
-		return
+	// Revision numbers can repeat after a restart. A competing read or stream
+	// that established another host epoch wins, regardless of revision.
+	if c.epoch == epoch {
+		current := c.local.Revision
+		reset := start == epoch && current < revision
+		changed := start != epoch || current != revision
+		if reset || (changed && snapshot.Revision <= current) {
+			return nil
+		}
+	} else if c.epoch != start {
+		return errSupersededHost
 	}
-	c.local = owned
+	c.epoch, c.local = epoch, owned
+	return nil
 }
 
 // adoptFrame folds one decoded frame into the local mirror through the same
@@ -544,7 +552,7 @@ func (c *Client) storeSnapshot(snapshot contracts.Snapshot, startRevision uint64
 // normal: a reconnect replays frames the mirror already holds, and the patch
 // contract is idempotent. Any other failure is returned so the caller can report
 // it instead of passing a frame that left the mirror wrong.
-func (c *Client) adoptFrame(event contracts.Event) error {
+func (c *Client) adoptFrame(stream *clientEventStream, event contracts.Event) error {
 	// Subscribers own the delivered event. Copy only incoming collections;
 	// FoldEvent can still retain unchanged sections without copying them.
 	if event.Snapshot != nil {
@@ -553,18 +561,30 @@ func (c *Client) adoptFrame(event contracts.Event) error {
 	}
 	c.localMu.Lock()
 	defer c.localMu.Unlock()
-	next, _, err := contracts.FoldEvent(c.local, event)
+	base := c.local
+	if c.epoch != stream.epoch {
+		if c.epoch != stream.start || event.Patch != nil {
+			return errSupersededHost
+		}
+		// Never inherit collections or a patch baseline from a prior listener.
+		base = contracts.Snapshot{}
+	}
+	next, _, err := contracts.FoldEvent(base, event)
 	if err != nil {
 		return err
 	}
-	c.local = next
+	stream.start, c.epoch, c.local = stream.epoch, stream.epoch, next
 	return nil
 }
 func (c *Client) Execute(ctx context.Context, command contracts.Command) error {
-	// A fresh id per call: this method means "submit this command once". A
-	// caller that retries the *same* submission itself must keep its own id.
+	if command.Kind == "message.send" && command.Send != nil && command.Send.RequestID != "" {
+		return c.ExecuteWithID(ctx, command.Send.RequestID, command)
+	}
 	return c.ExecuteWithID(ctx, crand.Text(), command)
 }
+
+// ErrCommandOutcomeUnknown requires reconciliation, not a fresh command ID.
+var ErrCommandOutcomeUnknown = errors.New("command outcome unknown; verify the result on the host before retrying")
 
 // SettingsConflict carries the settings to review before making a new edit.
 // This is not a global revision: applying it must not advance the event cursor.
@@ -575,16 +595,18 @@ type SettingsConflict struct {
 func (e *SettingsConflict) Error() string { return contracts.ErrSettingsChanged.Error() }
 func (e *SettingsConflict) Unwrap() error { return contracts.ErrSettingsChanged }
 
-// ExecuteWithID submits a command under an id the caller owns. The host keeps
-// the first result of that id for ten minutes / 256 submissions, so re-issuing
-// the same submission after a timeout cannot produce a second side effect
-// (R14). The delivery receipt arrives on the event stream as a command.applied
-// frame; this call answers whether that first execution succeeded.
+// ExecuteWithID submits under a caller-owned ID. The bounded host ledger
+// survives restarts; a missing final receipt never authorizes a blind retry.
 func (c *Client) ExecuteWithID(ctx context.Context, commandID string, command contracts.Command) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	submission := contracts.CommandSubmission{CommandID: commandID, Command: command}
+	var extraStatus int
+	if command.Kind == "provider.save" || command.Kind == "provider.delete" {
+		extraStatus = http.StatusConflict
+	}
 	if command.Kind == "settings.update" && command.Settings != nil {
+		extraStatus = http.StatusConflict
 		// A background refresh may already have advanced the mirror. The
 		// precondition belongs to the caller's draft, not that newer mirror.
 		settings := *command.Settings
@@ -595,7 +617,7 @@ func (c *Client) ExecuteWithID(ctx context.Context, commandID string, command co
 	if err != nil {
 		return err
 	}
-	response, err := c.sendAcceptingStatus(request, http.StatusConflict)
+	response, err := c.sendAcceptingStatus(request, extraStatus)
 	if err != nil {
 		return err
 	}
@@ -603,8 +625,7 @@ func (c *Client) ExecuteWithID(ctx context.Context, commandID string, command co
 	var reply commandReply
 	// A commandId is part of the request body budget and can legitimately be
 	// much larger than the usual small response limit. Keep the decoder bounded
-	// by the host's published command budget instead of truncating a valid
-	// replay receipt at 8 KiB.
+	// by separate command-size budgets for the receipt and a settings patch.
 	if err := json.NewDecoder(io.LimitReader(response.Body, 2*maxCommandBytes)).Decode(&reply); err != nil {
 		return err
 	}
@@ -615,6 +636,12 @@ func (c *Client) ExecuteWithID(ctx context.Context, commandID string, command co
 		return errors.New("remote command receipt does not match the submitted command")
 	}
 	if !reply.OK || response.StatusCode == http.StatusConflict {
+		if reply.Error == unknownOutcomeCode {
+			return ErrCommandOutcomeUnknown
+		}
+		if reply.Error == staleProviderCode {
+			return contracts.ErrProviderConfigurationChanged
+		}
 		if command.Kind == "settings.update" && reply.Error == staleRevisionCode {
 			var conflict SettingsConflict
 			if reply.Patch == nil || reply.Patch.Domain != contracts.DomainSettings ||
@@ -633,38 +660,17 @@ func (c *Client) ExecuteWithID(ctx context.Context, commandID string, command co
 func (c *Client) ListDirectories(ctx context.Context, request contracts.DirectoryRequest) (contracts.DirectoryListing, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	response, err := c.request(ctx, http.MethodPost, "/v1/directories", request)
-	if err != nil {
-		return contracts.DirectoryListing{}, err
-	}
-	defer response.Body.Close()
-	var result contracts.DirectoryListing
-	err = json.NewDecoder(response.Body).Decode(&result)
-	return result, err
+	return requestJSON[contracts.DirectoryListing](ctx, c, http.MethodPost, "/v1/directories", request, 0)
 }
 func (c *Client) ListDirectoryLocations(ctx context.Context, request contracts.DirectoryRequest) (contracts.DirectoryLocations, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	response, err := c.request(ctx, http.MethodPost, "/v1/directory-locations", request)
-	if err != nil {
-		return contracts.DirectoryLocations{}, err
-	}
-	defer response.Body.Close()
-	var result contracts.DirectoryLocations
-	err = json.NewDecoder(response.Body).Decode(&result)
-	return result, err
+	return requestJSON[contracts.DirectoryLocations](ctx, c, http.MethodPost, "/v1/directory-locations", request, 0)
 }
 func (c *Client) CreateDirectory(ctx context.Context, request contracts.DirectoryCreateRequest) (contracts.DirectoryListing, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	response, err := c.request(ctx, http.MethodPost, "/v1/directory-create", request)
-	if err != nil {
-		return contracts.DirectoryListing{}, err
-	}
-	defer response.Body.Close()
-	var result contracts.DirectoryListing
-	err = json.NewDecoder(response.Body).Decode(&result)
-	return result, err
+	return requestJSON[contracts.DirectoryListing](ctx, c, http.MethodPost, "/v1/directory-create", request, 0)
 }
 func (c *Client) Subscribe(ctx context.Context, sessionIDs ...string) (<-chan contracts.Event, error) {
 	path, err := scopedPath("/v1/events", sessionIDs...)
@@ -716,7 +722,10 @@ func (c *Client) Subscribe(ctx context.Context, sessionIDs ...string) (<-chan co
 				if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &event); err != nil {
 					break
 				}
-				if err := c.adoptFrame(event); err != nil {
+				if err := c.adoptFrame(body, event); errors.Is(err, errSupersededHost) {
+					lastID = ""
+					break
+				} else if err != nil {
 					// 一个不能应用的帧说明两侧的域已经分叉：继续投影会展示错误的状态，
 					// 丢掉它又是静默的。协议用 error 帧表达这件事，调用方必须看到。
 					event = contracts.Event{
@@ -779,7 +788,13 @@ func (c *Client) Subscribe(ctx context.Context, sessionIDs ...string) (<-chan co
 // waiting for four made a dead link look alive for a whole minute.
 const eventReadTimeout = 30 * time.Second
 
-func (c *Client) openEventStream(ctx context.Context, path, cursor string, idle time.Duration) (io.ReadCloser, error) {
+type clientEventStream struct {
+	io.ReadCloser
+	start, epoch string
+}
+
+func (c *Client) openEventStream(ctx context.Context, path, cursor string, idle time.Duration) (*clientEventStream, error) {
+	start, _ := c.mirrorPosition()
 	attempt, cancel := context.WithCancel(ctx)
 	response, err := c.requestWithCursor(attempt, http.MethodGet, path, nil, cursor)
 	if err != nil {
@@ -792,7 +807,7 @@ func (c *Client) openEventStream(ctx context.Context, path, cursor string, idle 
 		_ = response.Body.Close()
 		return nil, err
 	}
-	return body, nil
+	return &clientEventStream{ReadCloser: body, start: start, epoch: response.Header.Get(streamEpochHeader)}, nil
 }
 
 type eventReadBody struct {

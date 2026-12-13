@@ -2,20 +2,11 @@ package remote
 
 import (
 	"context"
-	"encoding/json"
-	"io"
 	"net/http"
 	"time"
 
 	"gcode/internal/contracts"
 )
-
-type deviceScopeKey struct{}
-
-func requestDeviceScope(r *http.Request) Scope {
-	scope, _ := r.Context().Value(deviceScopeKey{}).(Scope)
-	return scope
-}
 
 // ProviderConfigurations is a read-only projection of the host's model settings.
 type ProviderConfigurations struct {
@@ -39,19 +30,12 @@ func (s Server) providerConfigurationHandlers(mux *http.ServeMux) {
 			providers[i].Provider.APIKey = ""
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, ProviderConfigurations{Providers: providers, CanManage: Allows(requestDeviceScope(r), ScopeAdmin)})
+		writeJSON(w, ProviderConfigurations{Providers: providers, CanManage: Allows(requestDevice(r).Scope, ScopeAdmin)})
 	})
 }
 
 func (c *Client) ProviderConfigurations(ctx context.Context) (ProviderConfigurations, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	response, err := c.request(ctx, http.MethodGet, "/v1/provider-configurations", nil)
-	if err != nil {
-		return ProviderConfigurations{}, err
-	}
-	defer response.Body.Close()
-	var result ProviderConfigurations
-	err = json.NewDecoder(io.LimitReader(response.Body, 8<<20)).Decode(&result)
-	return result, err
+	return requestJSON[ProviderConfigurations](ctx, c, http.MethodGet, "/v1/provider-configurations", nil, 8<<20)
 }

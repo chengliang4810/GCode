@@ -64,6 +64,7 @@ type devicesFile struct {
 type Devices struct {
 	mu      sync.Mutex
 	path    string
+	ledger  *idempotencyLedger
 	records []deviceRecord
 	// codes are the live pairing codes. They are deliberately not persisted: a
 	// restart invalidates them, and the seed file is the only on-disk form.

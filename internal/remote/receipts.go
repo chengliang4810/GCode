@@ -105,7 +105,7 @@ func (s *receiptSubscriber) accepts(event contracts.Event) bool {
 // snapshot or a patch, because a receipt describes one command's outcome and no
 // part of the state.
 func (s Server) publishReceipt(receipts *receiptHub, commandID string, command contracts.Command, outcome idempotencyOutcome) {
-	ok := outcome.ok
+	ok := outcome.status == claimAccepted
 	receipts.publish(contracts.Event{
 		Kind:      contracts.CommandAppliedKind,
 		CommandID: commandID,

@@ -101,8 +101,7 @@ func (c *recordingCore) fail(err error) {
 	c.failure = err
 }
 
-// testClock is the controllable clock behind the ledger's ten-minute window, so
-// expiry is exercised by advancing time instead of sleeping ten minutes.
+// testClock exercises expiry without sleeping.
 type testClock struct {
 	mu  sync.Mutex
 	now time.Time
@@ -381,22 +380,48 @@ func TestRemoteQuestionAnswerReachesCoreOnce(t *testing.T) {
 	}
 }
 
-func TestCommandIdempotencyResetsWithListener(t *testing.T) {
+func TestCommandMessageRetriesUseTheSendRequestID(t *testing.T) {
+	host := newCommandHost(t)
+	send := &contracts.SendRequest{SessionID: "s1", Text: "message", RequestID: "one-send"}
+	cmd := contracts.Command{Kind: "message.send", Send: send}
+	for range 2 {
+		if err := host.client.Execute(t.Context(), cmd); err != nil {
+			t.Fatal(err)
+		}
+	}
+	send.Text = "different"
+	if err := host.client.Execute(t.Context(), cmd); err == nil || host.core.count() != 1 {
+		t.Fatalf("reused request id: %v, executions=%d", err, host.core.count())
+	}
+}
+
+func TestCommandIdempotencySurvivesHostRestart(t *testing.T) {
 	core := &recordingCore{}
 	clock := &testClock{now: time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)}
 	devices, token := testPairedDevices(t, ScopeControl)
 	config := Server{Core: core, Devices: devices, Now: clock.Now}
 	submission := contracts.CommandSubmission{CommandID: "c_restart", Command: textCommand("rename")}
-	for range 2 {
-		host := startCommandHost(t, config, core, clock, token)
-		status, body := host.submit(t, submission)
-		if status != http.StatusAccepted || body["replayed"] != nil {
-			t.Fatalf("submission to fresh listener = %d %+v", status, body)
-		}
-		host.server.Close()
+	host := startCommandHost(t, config, core, clock, token)
+	if status, body := host.submit(t, submission); status != http.StatusAccepted || body["ok"] != true {
+		t.Fatalf("initial submission = %d %+v", status, body)
 	}
-	if got := core.count(); got != 2 {
-		t.Fatalf("core executed %d commands across two listeners, want 2", got)
+	host.server.Close()
+	clock.advance(8 * time.Hour)
+	restored, err := OpenDevices(filepath.Dir(devices.path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	config.Devices = restored
+	host = startCommandHost(t, config, core, clock, token)
+	if status, body := host.submit(t, submission); status != http.StatusOK || body["replayed"] != true || body["ok"] != true {
+		t.Fatalf("restarted host = %d %+v", status, body)
+	}
+	submission.Command.Text = "different"
+	if status, _ := host.submit(t, submission); status != http.StatusConflict {
+		t.Fatalf("changed submission = %d", status)
+	}
+	if got := core.count(); got != 1 {
+		t.Fatalf("core executed %d commands across two listeners, want 1", got)
 	}
 }
 
@@ -436,8 +461,7 @@ func TestCommandIdempotencyRejectsConflictingBody(t *testing.T) {
 	}
 }
 
-// TestCommandIdempotencyExpiresAfterTTL documents the bounded window: inside ten
-// minutes a replay is deduplicated, after it the same id is a new command.
+// Only a retained ID inside the window is deduplicated.
 func TestCommandIdempotencyExpiresAfterTTL(t *testing.T) {
 	host := newCommandHost(t)
 	submission := contracts.CommandSubmission{CommandID: "c_ttl", Command: textCommand("expiring")}
@@ -460,6 +484,29 @@ func TestCommandIdempotencyExpiresAfterTTL(t *testing.T) {
 
 // TestCommandIdempotencyEvictsOldestAtCapacity documents the other bound: 256
 // rows, oldest insertion evicted, and an evicted id is a new command again.
+func BenchmarkCommandLedgerAtCapacity(b *testing.B) {
+	ledger := idempotencyLedger{dir: b.TempDir(), now: time.Now}
+	for i := range idempotencyEntries {
+		ledger.entries = append(ledger.entries, &idempotencyEntry{
+			key: [32]byte{byte(i)}, at: time.Now(), outcome: idempotencyOutcome{status: claimAccepted},
+		})
+	}
+	digest, err := commandDigest(textCommand("rename"))
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for i := 0; b.Loop(); i++ {
+		id := strconv.Itoa(i)
+		if first, _, err := ledger.begin(b.Context(), id, digest); err != nil || !first {
+			b.Fatalf("admission: first=%t err=%v", first, err)
+		}
+		if ledger.finish(id, idempotencyOutcome{status: claimAccepted}).status != claimAccepted {
+			b.Fatal("failed to commit receipt")
+		}
+	}
+}
+
 func TestCommandIdempotencyEvictsOldestAtCapacity(t *testing.T) {
 	host := newCommandHost(t)
 	oldest := contracts.CommandSubmission{CommandID: "c_oldest", Command: textCommand("oldest")}
@@ -489,7 +536,10 @@ func TestCommandIdempotencyEvictsOldestAtCapacity(t *testing.T) {
 // opens a new window for that id.
 func TestCommandIdempotencyFullLedgerKeepsTheRequestedReplay(t *testing.T) {
 	clock := &testClock{now: time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)}
-	ledger := newIdempotencyLedger(clock.Now)
+	ledger, err := testDevices(t).commandLedger(clock.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
 	digest := [32]byte{1}
 	ids := make([]string, 0, idempotencyEntries)
 	for index := 0; index < idempotencyEntries; index++ {
@@ -498,12 +548,12 @@ func TestCommandIdempotencyFullLedgerKeepsTheRequestedReplay(t *testing.T) {
 		if err != nil || !first {
 			t.Fatalf("begin %q = first=%t err=%v, want a new row", id, first, err)
 		}
-		ledger.finish(id, idempotencyOutcome{ok: true, err: id})
+		ledger.finish(id, idempotencyOutcome{status: claimAccepted, err: id})
 		ids = append(ids, id)
 	}
 
 	first, outcome, err := ledger.begin(context.Background(), ids[0], digest)
-	if err != nil || first || !outcome.ok || outcome.err != ids[0] {
+	if err != nil || first || outcome.status != claimAccepted || outcome.err != ids[0] {
 		t.Fatalf("full-ledger replay = first=%t outcome=%+v err=%v, want the saved result", first, outcome, err)
 	}
 	if first, _, err := ledger.begin(context.Background(), ids[0], [32]byte{2}); !errors.Is(err, errCommandIDConflict) || first {
@@ -514,7 +564,7 @@ func TestCommandIdempotencyFullLedgerKeepsTheRequestedReplay(t *testing.T) {
 	if err != nil || !first {
 		t.Fatalf("expired replay = first=%t err=%v, want a fresh execution", first, err)
 	}
-	ledger.finish(ids[0], idempotencyOutcome{ok: true})
+	ledger.finish(ids[0], idempotencyOutcome{status: claimAccepted})
 }
 
 // TestCommandIdempotencyBoundsInFlightRows protects the other side of the
@@ -522,9 +572,12 @@ func TestCommandIdempotencyFullLedgerKeepsTheRequestedReplay(t *testing.T) {
 // ledger forever. In-flight rows stay owned by their first caller, so the next
 // id is refused until one settles rather than being evicted and executed twice.
 func TestCommandIdempotencyBoundsInFlightRows(t *testing.T) {
-	ledger := newIdempotencyLedger(func() time.Time {
+	ledger, err := testDevices(t).commandLedger(func() time.Time {
 		return time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	digest := [32]byte{1}
 	ids := make([]string, 0, idempotencyEntries)
 	for index := 0; index < idempotencyEntries; index++ {
@@ -546,15 +599,15 @@ func TestCommandIdempotencyBoundsInFlightRows(t *testing.T) {
 	ledger.mu.Unlock()
 
 	// Once one owner settles, a new id can claim exactly that slot.
-	ledger.finish(ids[0], idempotencyOutcome{ok: true})
+	ledger.finish(ids[0], idempotencyOutcome{status: claimAccepted})
 	first, _, err := ledger.begin(context.Background(), "overflow", digest)
 	if err != nil || !first {
 		t.Fatalf("overflow after one settle = first=%t err=%v, want a new row", first, err)
 	}
 	for _, id := range ids[1:] {
-		ledger.finish(id, idempotencyOutcome{ok: true})
+		ledger.finish(id, idempotencyOutcome{status: claimAccepted})
 	}
-	ledger.finish("overflow", idempotencyOutcome{ok: true})
+	ledger.finish("overflow", idempotencyOutcome{status: claimAccepted})
 }
 
 // TestCommandIdempotencyHTTPRefusesAnOverfullLedger exercises the public

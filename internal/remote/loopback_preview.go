@@ -203,12 +203,5 @@ func previewHTMLText(body string) string {
 }
 
 func (c *Client) PreviewLoopback(ctx context.Context, raw string) (LoopbackPreview, error) {
-	var result LoopbackPreview
-	response, err := c.request(ctx, http.MethodPost, loopbackPreviewPath, loopbackPreviewRequest{URL: raw})
-	if err != nil {
-		return result, err
-	}
-	defer response.Body.Close()
-	err = json.NewDecoder(io.LimitReader(response.Body, 8*loopbackPreviewLimit)).Decode(&result)
-	return result, err
+	return requestJSON[LoopbackPreview](ctx, c, http.MethodPost, loopbackPreviewPath, loopbackPreviewRequest{URL: raw}, 8*loopbackPreviewLimit)
 }

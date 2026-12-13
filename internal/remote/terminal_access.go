@@ -8,11 +8,9 @@ import (
 	"gcode/internal/contracts"
 )
 
-type terminalDeviceKey struct{}
-
 func (s Server) terminalAllowed(r *http.Request) bool {
-	device, ok := r.Context().Value(terminalDeviceKey{}).(Device)
-	if !ok || !Allows(device.Scope, ScopeControl) || !s.TerminalDevices[device.ID] {
+	device := requestDevice(r)
+	if device.ID == "" || !Allows(device.Scope, ScopeControl) || !s.TerminalDevices[device.ID] {
 		return false
 	}
 	// Streams may outlive the request that originally authenticated them.
@@ -27,8 +25,7 @@ func (s Server) terminalAllowed(r *http.Request) bool {
 }
 
 func (s Server) deviceRevocation(r *http.Request) (<-chan struct{}, bool) {
-	device, _ := r.Context().Value(terminalDeviceKey{}).(Device)
-	return s.Devices.revocationSignal(device.ID)
+	return s.Devices.revocationSignal(requestDevice(r).ID)
 }
 
 func streamRevoked(revoked <-chan struct{}) bool {
@@ -50,10 +47,6 @@ func cancelOnRevocation(parent context.Context, revoked <-chan struct{}) (contex
 		}
 	}()
 	return ctx, cancel
-}
-
-func (s Server) terminalContext(r *http.Request, device Device) *http.Request {
-	return r.WithContext(context.WithValue(r.Context(), terminalDeviceKey{}, device))
 }
 
 func (s Server) terminalProjection(r *http.Request, snapshot *contracts.Snapshot) {

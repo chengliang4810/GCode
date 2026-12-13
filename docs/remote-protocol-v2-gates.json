@@ -37,7 +37,7 @@
     "pairingFailuresPerSource": 5,
     "pairingGlobalPerMinute": 20,
     "idempotencyEntries": 256,
-    "idempotencySeconds": 600,
+    "idempotencySeconds": 86400,
     "notificationsRetained": 500,
     "notificationsRetentionDays": 7
   },
@@ -166,7 +166,7 @@
       "id": "R14",
       "claim": "mutating commands are idempotent per commandId",
       "threshold": "10 replays execute once",
-      "current": "ledger 256 entries / 600 s + command.applied receipt (internal/remote/idempotency.go); replay of 10 identical posts executes once (TestCommandIdempotencyReplaysExecuteOnce)",
+      "current": "durable ledger 256 entries / 86400 s + command.applied receipt; repeated posts execute once; an interrupted effect is not repeated after restart (TestCommandInterruptedAfterEffect)",
       "status": "implemented",
       "phase": "S2",
       "test": "internal/remote/TestCommandIdempotency",

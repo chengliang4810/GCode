@@ -169,12 +169,5 @@ func (c *Client) ImportAttachments(ctx context.Context, request contracts.Attach
 	return result, nil
 }
 func (c *Client) SearchWorkspace(ctx context.Context, request contracts.WorkspaceSearchRequest) (contracts.WorkspaceSearchResult, error) {
-	response, err := c.request(ctx, http.MethodPost, "/v1/search", request)
-	if err != nil {
-		return contracts.WorkspaceSearchResult{}, err
-	}
-	defer response.Body.Close()
-	var result contracts.WorkspaceSearchResult
-	err = json.NewDecoder(response.Body).Decode(&result)
-	return result, err
+	return requestJSON[contracts.WorkspaceSearchResult](ctx, c, http.MethodPost, "/v1/search", request, 0)
 }

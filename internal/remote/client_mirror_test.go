@@ -24,6 +24,9 @@ func TestClientMirrorOwnsFetchedSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if epoch, _ := client.mirrorPosition(); epoch == "" {
+		t.Fatal("HTTP snapshot did not identify its event stream epoch")
+	}
 	snapshot.Sessions[0].Goal.Objective = "local edit"
 	snapshot.Messages["s_7"][0].Blocks[0].Text = "changed"
 	if held := client.LocalSnapshot(); held.Sessions[0].Goal.Objective != "keep the goal" || held.Messages["s_7"][0].Blocks[0].Text != "hello" {
@@ -34,7 +37,7 @@ func TestClientMirrorOwnsFetchedSnapshot(t *testing.T) {
 func TestClientMirrorOwnsSnapshotFrames(t *testing.T) {
 	var client Client
 	frame := newDomainStateCore().snapshot
-	if err := client.adoptFrame(contracts.Event{Snapshot: &frame}); err != nil {
+	if err := client.adoptFrame(&clientEventStream{}, contracts.Event{Snapshot: &frame}); err != nil {
 		t.Fatal(err)
 	}
 	frame.Sessions[0].Title = "edited"
@@ -42,6 +45,41 @@ func TestClientMirrorOwnsSnapshotFrames(t *testing.T) {
 	held := client.LocalSnapshot()
 	if held.Sessions[0].Title != "Selected" || len(held.Messages["s_7"]) != 1 {
 		t.Fatal("editing a published snapshot event changed the mirror")
+	}
+}
+
+func TestClientMirrorRejectsOldListenerAfterSameRevisionRestart(t *testing.T) {
+	client, err := NewClient("https://fixture.invalid", strings.Repeat("x", 24))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	old := &clientEventStream{epoch: "old"}
+	before := contracts.Snapshot{Revision: 4, Files: []contracts.File{{ID: "old-file"}}}
+	if err := client.adoptFrame(old, contracts.Event{Snapshot: &before}); err != nil {
+		t.Fatal(err)
+	}
+	client.http.Transport = subscriptionTransport(func(*http.Request) (*http.Response, error) {
+		stream := &clientEventStream{start: "old", epoch: "new"}
+		next := contracts.Snapshot{Revision: 4, Sessions: []contracts.Session{{ID: "new-session"}}}
+		if err := client.adoptFrame(stream, contracts.Event{Snapshot: &next, FilesUnchanged: true}); err != nil {
+			t.Fatal(err)
+		}
+		reply := httptest.NewRecorder()
+		reply.Header().Set(streamEpochHeader, "old")
+		writeJSON(reply, before)
+		return reply.Result(), nil
+	})
+	if _, err := client.Snapshot(t.Context()); !errors.Is(err, errSupersededHost) {
+		t.Fatalf("exposed prior host response: %v", err)
+	}
+	before.Revision++
+	if err := client.adoptFrame(old, contracts.Event{Snapshot: &before}); !errors.Is(err, errSupersededHost) {
+		t.Fatalf("accepted frame from old connection: %v", err)
+	}
+	held := client.LocalSnapshot()
+	if len(held.Files) != 0 || len(held.Sessions) != 1 || held.Sessions[0].ID != "new-session" {
+		t.Fatal("state from the previous listener survived the restart")
 	}
 }
 
@@ -63,12 +101,12 @@ func TestClientMirrorHandlesInFlightSnapshot(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer client.Close()
-			if err := client.adoptFrame(contracts.Event{Snapshot: &contracts.Snapshot{Revision: 4}}); err != nil {
+			if err := client.adoptFrame(&clientEventStream{}, contracts.Event{Snapshot: &contracts.Snapshot{Revision: 4}}); err != nil {
 				t.Fatal(err)
 			}
 			client.http.Transport = subscriptionTransport(func(*http.Request) (*http.Response, error) {
 				if tc.stream != 0 {
-					if err := client.adoptFrame(contracts.Event{Snapshot: &contracts.Snapshot{Revision: tc.stream}}); err != nil {
+					if err := client.adoptFrame(&clientEventStream{}, contracts.Event{Snapshot: &contracts.Snapshot{Revision: tc.stream}}); err != nil {
 						return nil, err
 					}
 				}
@@ -98,11 +136,11 @@ func TestClientMirrorRetainsCollectionsMarkedUnchanged(t *testing.T) {
 		AutomationRuns: []contracts.AutomationRun{{ID: "ar1", AutomationID: "a1"}},
 		Sessions:       []contracts.Session{{ID: "s1"}},
 	}
-	if err := client.adoptFrame(contracts.Event{Snapshot: &full}); err != nil {
+	if err := client.adoptFrame(&clientEventStream{}, contracts.Event{Snapshot: &full}); err != nil {
 		t.Fatal(err)
 	}
 	partial := contracts.Snapshot{Revision: 2, Sessions: []contracts.Session{{ID: "s1", Title: "Renamed"}}}
-	err := client.adoptFrame(contracts.Event{
+	err := client.adoptFrame(&clientEventStream{}, contracts.Event{
 		FilesUnchanged:          true,
 		WorkflowRunsUnchanged:   true,
 		AutomationRunsUnchanged: true,
@@ -129,13 +167,13 @@ func TestClientMirrorRetainsCollectionsMarkedUnchanged(t *testing.T) {
 // 完整快照仍然整份替换：保留只发生在宿主显式声明的那一刻。
 func TestClientMirrorCompleteSnapshotClearsCollections(t *testing.T) {
 	var client Client
-	if err := client.adoptFrame(contracts.Event{Snapshot: &contracts.Snapshot{
+	if err := client.adoptFrame(&clientEventStream{}, contracts.Event{Snapshot: &contracts.Snapshot{
 		Revision: 1,
 		Files:    []contracts.File{{ID: "f1"}},
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := client.adoptFrame(contracts.Event{Snapshot: &contracts.Snapshot{Revision: 2}}); err != nil {
+	if err := client.adoptFrame(&clientEventStream{}, contracts.Event{Snapshot: &contracts.Snapshot{Revision: 2}}); err != nil {
 		t.Fatal(err)
 	}
 	if state := client.LocalSnapshot(); state.Files != nil {
@@ -146,15 +184,15 @@ func TestClientMirrorCompleteSnapshotClearsCollections(t *testing.T) {
 // 补丁在镜像上合并；重放同一帧不报错也不改状态。
 func TestClientMirrorAppliesPatchesAndToleratesReplay(t *testing.T) {
 	var client Client
-	if err := client.adoptFrame(contracts.Event{Snapshot: &contracts.Snapshot{Revision: 1}}); err != nil {
+	if err := client.adoptFrame(&clientEventStream{}, contracts.Event{Snapshot: &contracts.Snapshot{Revision: 1}}); err != nil {
 		t.Fatal(err)
 	}
 	sessions, _ := json.Marshal([]contracts.Session{{ID: "s1", Title: "First"}})
 	patch := contracts.PatchSet{Revision: 2, Domains: []contracts.DomainPatch{{Domain: contracts.DomainSessions, Value: sessions}}}
-	if err := client.adoptFrame(contracts.Event{Patch: &patch}); err != nil {
+	if err := client.adoptFrame(&clientEventStream{}, contracts.Event{Patch: &patch}); err != nil {
 		t.Fatal(err)
 	}
-	if err := client.adoptFrame(contracts.Event{Patch: &patch}); err != nil {
+	if err := client.adoptFrame(&clientEventStream{}, contracts.Event{Patch: &patch}); err != nil {
 		t.Fatalf("replayed patch = %v", err)
 	}
 	state := client.LocalSnapshot()
@@ -166,10 +204,10 @@ func TestClientMirrorAppliesPatchesAndToleratesReplay(t *testing.T) {
 // 未知域必须整帧拒绝，镜像保持原样。
 func TestClientMirrorRejectsUnknownDomain(t *testing.T) {
 	var client Client
-	if err := client.adoptFrame(contracts.Event{Snapshot: &contracts.Snapshot{Revision: 1}}); err != nil {
+	if err := client.adoptFrame(&clientEventStream{}, contracts.Event{Snapshot: &contracts.Snapshot{Revision: 1}}); err != nil {
 		t.Fatal(err)
 	}
-	err := client.adoptFrame(contracts.Event{Patch: &contracts.PatchSet{
+	err := client.adoptFrame(&clientEventStream{}, contracts.Event{Patch: &contracts.PatchSet{
 		Revision: 2,
 		Domains:  []contracts.DomainPatch{{Domain: "not-a-section", Value: json.RawMessage(`[]`)}},
 	}})

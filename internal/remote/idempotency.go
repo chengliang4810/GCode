@@ -20,8 +20,10 @@ import (
 // reads that same file, so a drift between the two fails instead of shipping.
 const (
 	idempotencyEntries = 256
-	idempotencyTTL     = 600 * time.Second
+	idempotencyTTL     = 24 * time.Hour
 	staleRevisionCode  = "stale-revision"
+	staleProviderCode  = "stale-provider"
+	unknownOutcomeCode = "command-outcome-unknown"
 )
 
 // The refusals the command plane answers itself, before the core sees
@@ -33,7 +35,7 @@ var (
 	// errCommandIDConflict means the same commandId was already used for a
 	// different command body.
 	errCommandIDConflict = errors.New("command-id-conflict")
-	// errCommandLedgerFull means every retained ledger row is still running.
+	// errCommandLedgerFull means every retained row is running or unconfirmed.
 	// Refusing a new id keeps the bounded ledger bounded instead of evicting an
 	// in-flight row and allowing its side effect to run twice.
 	errCommandLedgerFull = errors.New("command-ledger-full")
@@ -41,169 +43,99 @@ var (
 	errExpectedRevisionUnsupported = errors.New("expected-revision-unsupported")
 )
 
-// idempotencyOutcome is one command's result and, on replay, the answer. It
-// deliberately holds no command body: the ledger must not keep long text,
-// attachments or credentials in memory for ten minutes (§4.3).
+// Error details are for live clients only. A reopened host retains the outcome
+// class but must not persist service errors containing secrets or input text.
 type idempotencyOutcome struct {
-	ok            bool
-	err           string
-	staleSettings bool
+	status byte
+	err    string
 }
 
-// idempotencyEntry is one ledger row. done is closed once the first submission
-// settles, which is how a concurrent replay waits for the first result instead
-// of running the command a second time.
 type idempotencyEntry struct {
-	digest  [32]byte
-	at      time.Time
-	done    chan struct{}
-	settled bool
-	outcome idempotencyOutcome
+	key, digest [sha256.Size]byte
+	at          time.Time
+	done        chan struct{} // non-nil only while the original request runs
+	outcome     idempotencyOutcome
 }
 
-// Store a fixed-size key for each opaque client ID. A long ID is valid on the
-// wire, but the retention window should not keep its entire string alive.
-type commandKey [sha256.Size]byte
-
-// idempotencyLedger remembers the recent commandIds a client submitted, so the
-// same id — a retry over a flaky network, a client that lost the response —
-// executes once and answers with the first result.
-//
-// The bounded semantics below are part of the contract, not an implementation
-// detail:
-//
-//   - The key is the client-generated commandId; the value is the first result
-//     (recorded as the digest of the command body, the success bit and the
-//     error text). No command body is stored.
-//   - At most idempotencyEntries rows, evicted in insertion order (FIFO, not
-//     LRU: a replay does not refresh a row, so retention is a plain 10-minute
-//     window instead of "as long as somebody keeps retrying"). In-flight rows
-//     are never evicted; if all rows are in flight, a new id is refused until a
-//     slot is available.
-//   - Each row expires idempotencyTTL after the first submission.
-//   - After eviction or expiry, a replay of the same commandId is treated as a
-//     new command and executes again. That is the deliberate trade-off of
-//     bounded memory: the host promises deduplication only inside "the last 256
-//     submissions of the last 10 minutes", keeps nothing on disk and never grows
-//     without limit. A client that must avoid a second side effect has to read
-//     the first result (the HTTP answer or the command.applied frame) inside
-//     that window.
-//   - The ledger lives in memory only: a host restart starts empty.
+// Insertion order is also the on-disk order. At most 256 small entries are
+// scanned; there is no second index or replay-driven refresh of the window.
 type idempotencyLedger struct {
 	mu      sync.Mutex
 	now     func() time.Time
-	entries map[commandKey]*idempotencyEntry
-	order   []commandKey // insertion order, front = oldest
+	dir     string
+	entries []*idempotencyEntry
+	buffer  []byte // used only by save under mu
 }
 
-// newIdempotencyLedger builds the ledger for one listener. now is the clock that
-// decides expiry; nil means time.Now, and tests inject a controllable clock so
-// the ten-minute window is exercised without sleeping.
-func newIdempotencyLedger(now func() time.Time) *idempotencyLedger {
-	if now == nil {
-		now = time.Now
-	}
-	return &idempotencyLedger{now: now, entries: make(map[commandKey]*idempotencyEntry, idempotencyEntries)}
-}
-
-// begin claims one submission. first=true means this call is the one that must
-// execute; the caller owns the row until it calls finish. first=false means the
-// same id with the same body already ran: outcome is the first result and the
-// caller must execute nothing.
-//
-// A concurrent replay of an id whose first submission is still running blocks
-// until it settles, then reports the first result. The wait honours the caller's
-// context, so a client that gave up does not keep a handler alive.
-func (l *idempotencyLedger) begin(ctx context.Context, commandID string, digest [32]byte) (first bool, outcome idempotencyOutcome, err error) {
-	if commandID == "" {
+func (l *idempotencyLedger) begin(ctx context.Context, id string, digest [32]byte) (bool, idempotencyOutcome, error) {
+	if id == "" {
 		return false, idempotencyOutcome{}, errCommandIDRequired
 	}
-	// The body digest is what separates a retry from a client reusing an id for
-	// a different command; comparing bodies directly would keep megabytes alive
-	// per row, so the digest stands in for it.
-	key := sha256.Sum256([]byte(commandID))
+	key := sha256.Sum256([]byte(id))
 	l.mu.Lock()
 	now := l.now()
-	// Look up the requested ID before reclaiming capacity. Only settled rows
-	// past their deadline may re-enter the new-submission path below.
-	if entry := l.entries[key]; entry != nil && (!entry.settled || now.Sub(entry.at) < idempotencyTTL) {
+	l.entries = slices.DeleteFunc(l.entries, func(entry *idempotencyEntry) bool {
+		return entry.done == nil && now.Sub(entry.at) >= idempotencyTTL
+	})
+	for _, entry := range l.entries {
+		if entry.key != key {
+			continue
+		}
+		done := entry.done
+		l.mu.Unlock()
 		if entry.digest != digest {
-			l.mu.Unlock()
 			return false, idempotencyOutcome{}, errCommandIDConflict
 		}
-		l.mu.Unlock()
-		select {
-		case <-entry.done:
-			// finish writes the first outcome before closing done.
-			return false, entry.outcome, nil
-		case <-ctx.Done():
-			return false, idempotencyOutcome{}, ctx.Err()
+		if done != nil {
+			select {
+			case <-done:
+			case <-ctx.Done():
+				return false, idempotencyOutcome{}, ctx.Err()
+			}
 		}
+		return false, entry.outcome, nil
 	}
-	l.pruneExpiredLocked(now)
-	if len(l.entries) >= idempotencyEntries && !l.evictOldestSettledLocked() {
-		l.mu.Unlock()
-		return false, idempotencyOutcome{}, errCommandLedgerFull
+	defer l.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return false, idempotencyOutcome{}, err
 	}
-	l.entries[key] = &idempotencyEntry{digest: digest, at: now, done: make(chan struct{})}
-	l.order = append(l.order, key)
-	l.mu.Unlock()
+	next := l.entries
+	if len(next) == idempotencyEntries {
+		victim := slices.IndexFunc(next, func(entry *idempotencyEntry) bool {
+			return entry.done == nil && entry.outcome.status != claimPending
+		})
+		if victim < 0 {
+			return false, idempotencyOutcome{}, errCommandLedgerFull
+		}
+		next = slices.Delete(slices.Clone(next), victim, victim+1)
+	}
+	next = append(next, &idempotencyEntry{key: key, digest: digest, at: now, done: make(chan struct{})})
+	if err := l.save(next); err != nil {
+		return false, idempotencyOutcome{}, err
+	}
+	l.entries = next
 	return true, idempotencyOutcome{}, nil
 }
 
-// finish records the first result and releases every replay waiting on it. It
-// must be called for every begin that returned first=true, including the paths
-// that refuse the command: a row left open would make the next replay of that
-// id wait for a result that never comes.
-func (l *idempotencyLedger) finish(commandID string, outcome idempotencyOutcome) {
-	key := sha256.Sum256([]byte(commandID))
+// The receipt must be durable before notifying either HTTP or event subscribers.
+// A lost commit leaves the pre-execution claim, never permission to run again.
+func (l *idempotencyLedger) finish(id string, result idempotencyOutcome) idempotencyOutcome {
+	key := sha256.Sum256([]byte(id))
 	l.mu.Lock()
-	entry, ok := l.entries[key]
-	if ok && entry.settled {
-		// Already settled by an earlier finish; closing twice would panic.
-		l.mu.Unlock()
-		return
-	}
-	if ok {
-		entry.outcome = outcome
-		entry.settled = true
-	}
-	l.mu.Unlock()
-	if ok {
-		close(entry.done)
-	}
-}
-
-// pruneExpiredLocked removes only settled rows whose retention window ended.
-// It runs only for a genuinely new command; a normal replay never scans the
-// insertion order and cannot evict its own row.
-func (l *idempotencyLedger) pruneExpiredLocked(now time.Time) {
-	l.order = slices.DeleteFunc(l.order, func(id commandKey) bool {
-		entry, ok := l.entries[id]
-		if !ok {
-			return true
-		}
-		if !entry.settled || now.Sub(entry.at) < idempotencyTTL {
-			return false
-		}
-		delete(l.entries, id)
-		return true
-	})
-}
-
-// evictOldestSettledLocked frees one slot for a new command. In-flight rows are
-// never evicted: doing so would permit the same command to execute twice.
-func (l *idempotencyLedger) evictOldestSettledLocked() bool {
-	for index, id := range l.order {
-		entry, ok := l.entries[id]
-		if !ok || !entry.settled {
+	defer l.mu.Unlock()
+	for _, entry := range l.entries {
+		if entry.key != key || entry.done == nil {
 			continue
 		}
-		delete(l.entries, id)
-		l.order = slices.Delete(l.order, index, index+1)
-		return true
+		done := entry.done
+		entry.done, entry.outcome = nil, result
+		if err := l.save(l.entries); err != nil {
+			entry.outcome = idempotencyOutcome{status: claimPending, err: unknownOutcomeCode}
+		}
+		close(done)
+		return entry.outcome
 	}
-	return false
+	return idempotencyOutcome{status: claimPending, err: unknownOutcomeCode}
 }
 
 // commandDigest is the stable fingerprint of one command body. json.Marshal sorts
@@ -251,7 +183,7 @@ func (s Server) commandHandler(ledger *idempotencyLedger, receipts *receiptHub) 
 			return
 		}
 		command := submission.Command
-		if !Allows(requestDeviceScope(r), commandScope(command.Kind)) || isTerminalCommand(command.Kind) && !s.terminalAllowed(r) {
+		if !Allows(requestDevice(r).Scope, commandScope(command.Kind)) || isTerminalCommand(command.Kind) && !s.terminalAllowed(r) {
 			ScopeDenied(w)
 			return
 		}
@@ -292,29 +224,30 @@ func (s Server) commandHandler(ledger *idempotencyLedger, receipts *receiptHub) 
 			writeJSONStatus(w, http.StatusTooManyRequests, commandRejection{Error: errCommandLedgerFull.Error()})
 			return
 		case err != nil:
-			// The caller left while waiting for the first submission of this id.
-			// Nobody is left to answer, and the ledger row stays with its owner.
+			if r.Context().Err() == nil {
+				writeJSONStatus(w, http.StatusServiceUnavailable, commandRejection{Error: "command-ledger-unavailable"})
+			}
 			return
 		}
 		if !first {
 			s.writeCommandReply(w, r, submission.CommandID, outcome, true)
 			return
 		}
-		// Every exit below settles the row, including a refusal or a panicking
-		// core: an unsettled row would make the next replay of this id wait for a
-		// result that never arrives.
-		outcome = idempotencyOutcome{err: "command did not complete"}
-		defer func() { ledger.finish(submission.CommandID, outcome) }()
-		outcome = s.runCommand(r.Context(), command)
+		func() {
+			// A panic also releases concurrent replays without erasing the claim.
+			outcome = idempotencyOutcome{status: claimPending, err: unknownOutcomeCode}
+			defer func() { outcome = ledger.finish(submission.CommandID, outcome) }()
+			outcome = s.runCommand(r.Context(), command)
+		}()
 		s.publishReceipt(receipts, submission.CommandID, command, outcome)
 		s.writeCommandReply(w, r, submission.CommandID, outcome, false)
 	}
 }
 
 func (s Server) writeCommandReply(w http.ResponseWriter, r *http.Request, id string, outcome idempotencyOutcome, replay bool) {
-	reply := commandReply{CommandID: id, OK: outcome.ok, Error: outcome.err, Replayed: replay}
+	reply := commandReply{CommandID: id, OK: outcome.status == claimAccepted, Error: outcome.err, Replayed: replay}
 	status := http.StatusAccepted
-	if outcome.staleSettings {
+	if outcome.status == claimStaleSettings {
 		// A replay still reports the original refusal, but offers a fresh
 		// settings baseline. The ledger must not retain settings or secrets.
 		status = http.StatusConflict
@@ -324,7 +257,12 @@ func (s Server) writeCommandReply(w http.ResponseWriter, r *http.Request, id str
 				reply.Patch = &contracts.DomainPatch{Domain: contracts.DomainSettings, Value: value}
 			}
 		}
-	} else if !outcome.ok {
+	} else if outcome.status == claimStaleProvider {
+		status = http.StatusConflict
+	} else if outcome.status == claimPending && !replay {
+		writeJSONStatus(w, http.StatusServiceUnavailable, commandRejection{Error: unknownOutcomeCode})
+		return
+	} else if !reply.OK {
 		status = http.StatusBadRequest
 	}
 	if replay {
@@ -337,13 +275,16 @@ func (s Server) writeCommandReply(w http.ResponseWriter, r *http.Request, id str
 // desktop-only refusal cannot be forgotten on a new command kind.
 func (s Server) runCommand(ctx context.Context, command contracts.Command) idempotencyOutcome {
 	if command.Kind == "background.install" {
-		return idempotencyOutcome{err: "background installation from a local path is desktop-only"}
+		return idempotencyOutcome{status: claimRejected, err: "background installation from a local path is desktop-only"}
 	}
 	if err := s.Core.Execute(ctx, command); err != nil {
 		if errors.Is(err, contracts.ErrSettingsChanged) {
-			return idempotencyOutcome{err: staleRevisionCode, staleSettings: true}
+			return idempotencyOutcome{status: claimStaleSettings, err: staleRevisionCode}
 		}
-		return idempotencyOutcome{err: err.Error()}
+		if errors.Is(err, contracts.ErrProviderConfigurationChanged) {
+			return idempotencyOutcome{status: claimStaleProvider, err: staleProviderCode}
+		}
+		return idempotencyOutcome{status: claimRejected, err: err.Error()}
 	}
-	return idempotencyOutcome{ok: true}
+	return idempotencyOutcome{status: claimAccepted}
 }

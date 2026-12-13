@@ -3,7 +3,6 @@ package remote
 import (
 	"context"
 	"encoding/json"
-	"io"
 	"net/http"
 	"time"
 
@@ -47,14 +46,7 @@ func (s Server) instructionHandlers(mux *http.ServeMux) {
 func (c *Client) ReadGlobalInstructions(ctx context.Context) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	response, err := c.request(ctx, http.MethodGet, "/v1/instructions", nil)
-	if err != nil {
-		return "", err
-	}
-	defer response.Body.Close()
-	var text string
-	err = json.NewDecoder(io.LimitReader(response.Body, 6*contracts.MaxGlobalInstructionsBytes+2)).Decode(&text)
-	return text, err
+	return requestJSON[string](ctx, c, http.MethodGet, "/v1/instructions", nil, 6*contracts.MaxGlobalInstructionsBytes+2)
 }
 
 func (c *Client) WriteGlobalInstructions(ctx context.Context, text string) error {

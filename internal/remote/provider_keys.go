@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"gcode/internal/applog"
-	"io"
 	"net/http"
 	"time"
 
@@ -47,12 +46,5 @@ func (s Server) providerKeyHandlers(mux *http.ServeMux) {
 func (c *Client) RevealProviderKey(ctx context.Context, id string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	response, err := c.request(ctx, http.MethodPost, "/v1/provider-key/reveal", providerKeyReveal{ID: id})
-	if err != nil {
-		return "", err
-	}
-	defer response.Body.Close()
-	var key string
-	err = json.NewDecoder(io.LimitReader(response.Body, 4<<20)).Decode(&key)
-	return key, err
+	return requestJSON[string](ctx, c, http.MethodPost, "/v1/provider-key/reveal", providerKeyReveal{ID: id}, 4<<20)
 }
