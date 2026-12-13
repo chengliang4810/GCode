@@ -19,7 +19,7 @@ import (
 // 每个区段都是整段替换，所以“域集合”必须是该事件**可能**改动的全部区段：
 // 少列一个域，客户端就会在没有整份快照的情况下永久停在旧值上。
 // 快照里还存在补丁词汇表未覆盖的区段（Runtime、ModelRequests、UserResources、PrivacyModels、CustomProviders、
-// ApplicationUsage、AppshotCapabilities、Theme*、Account、Update、User）。
+// ApplicationUsage、Theme*、Account、Update、User）。
 // 只改动这些区段的种类一律不登记（见 patchSnapshotOnly），因为它们无法用
 // 现有域表达；改动它们**同时**改动已覆盖区段的高频种类，选择登记，
 // 代价写在各条目注释里，收口在 RM4/RM5 的逐域水合。
@@ -269,7 +269,7 @@ var patchEmptyDomains = map[string]string{
 
 // 词汇表缺口（RM4/RM5 收口，逐域水合 `GET /v1/state/{domain}`）：
 // Runtime、ModelRequests、UserResources、PrivacyModels、
-// CustomProviders、ApplicationUsage、AppshotCapabilities、Theme*、Account、
+// CustomProviders、ApplicationUsage、Theme*、Account、
 // Update、User 都没有补丁域。高频种类（每个回合都会发生的 run/message/queue/
 // 目标/子 Agent/项目文件树刷新）仍然打补丁，这些区段随下一个整份帧刷新；
 // 低频种类（用户手动操作）直接发整份快照，见 patchSnapshotOnly。
@@ -552,8 +552,6 @@ func patchDomainValue(snapshot contracts.Snapshot, domain contracts.PatchDomain)
 		return snapshot.Metrics, true
 	case contracts.DomainAttachments:
 		return snapshot.Attachments, true
-	case contracts.DomainAppshots:
-		return snapshot.Appshots, true
 	case contracts.DomainPlugins:
 		return snapshot.Plugins, true
 	case contracts.DomainIntegrations:

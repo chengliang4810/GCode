@@ -53,12 +53,11 @@ type Options struct {
 	Model Model
 	// ContextLimits reads the current model before each step. Unknown capacity
 	// disables automatic compaction without inventing a token limit.
-	ContextLimits    func() ContextLimits
-	VerifyPriorUsage func([]model.Message, model.ContextUsage) bool
-	Request          model.Request
-	CWD              string
-	Tools            []Tool
-	ToolAllowed      func(string) bool
+	ContextLimits func() ContextLimits
+	Request       model.Request
+	CWD           string
+	Tools         []Tool
+	ToolAllowed   func(string) bool
 	// Record commits complete execution messages before the next effect.
 	Record func(model.Message) error
 	// ResumeCalls contains only saved calls without a recorded result.
@@ -293,26 +292,6 @@ func Run(ctx context.Context, options Options) (runErr error) {
 		limits := ContextLimits{}
 		if options.ContextLimits != nil {
 			limits = options.ContextLimits()
-		}
-		if options.VerifyPriorUsage != nil {
-			for i := len(request.History) - 1; i >= 0; i-- {
-				a := request.History[i].ContextUsage
-				if a == nil {
-					continue
-				}
-				if a.Known && !a.Estimated && a.HistoryLength == i && (a.HistoryHash == "" || a.ModelKey != limits.ModelKey) {
-					if !options.VerifyPriorUsage(request.History[:i], *a) {
-						break
-					}
-					copy := *a
-					copy.ModelKey = limits.ModelKey
-					copy.OutputTokens = max(copy.OutputTokens, estimateMessages(request.History[i:i+1]))
-					copy.HistoryHash = historyHash(request.History[:i+1])
-					request.History[i].ContextUsage = &copy
-				}
-				break
-			}
-			options.VerifyPriorUsage = nil
 		}
 		pressure, source := measureContext(request, limits)
 		canCompact := limits.Window > 0 && len(request.History) >= minimumCompactMessages &&

@@ -18,7 +18,6 @@ func TestSettingsNavigationOrderAndDistinctIcons(t *testing.T) {
 		if runtime {
 			app.state.Runtime = &contracts.RuntimeInfo{}
 		}
-		app.state.Capabilities.Appshots = true
 		app.state.Capabilities.Cloud = true
 		app.state.User.SignedIn = true
 		sections := app.sections()

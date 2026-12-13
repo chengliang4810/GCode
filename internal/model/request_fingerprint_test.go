@@ -2,52 +2,8 @@ package model
 
 import (
 	"bytes"
-	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
-	"gcode/internal/privacy"
 )
-
-// MatchesChatHistory compares every encoded history item after the same
-// privacy transformation used for the recorded invocation.
-func (d RequestDiagnostics) MatchesChatHistory(ctx context.Context, history []Message, settings privacy.Settings) bool {
-	if d.TargetHash == "" || len(d.MessageHashes) != d.MessageCount || len(history) == 0 {
-		return false
-	}
-	body, err := (chatAdapter{}).encode(Request{History: history}, adapterTarget{scope: d.TargetHash})
-	if err != nil {
-		return false
-	}
-	if settings.Enabled {
-		if settings.LocalModel {
-			return false
-		}
-		g := Gateway{Privacy: settings, target: adapterTarget{scope: d.TargetHash}}
-		raw, err := json.Marshal(body)
-		if err != nil {
-			return false
-		}
-		raw, err = g.maskRequest(ctx, raw)
-		if err != nil || json.Unmarshal(raw, &body) != nil {
-			return false
-		}
-	}
-	msgs, ok := body["messages"].([]any)
-	if !ok {
-		return false
-	}
-	offset := d.MessageCount - len(msgs)
-	if offset != 0 && offset != 1 {
-		return false
-	}
-	for i, m := range msgs {
-		if diagnosticValueHash(withoutCacheMarkers(m)) != d.MessageHashes[offset+i] {
-			return false
-		}
-	}
-	return true
-}
 
 // RequestDiagnostics fingerprints the encoded wire request, including opaque
 // continuation and image bytes, without storing those bytes a second time.
@@ -59,21 +15,10 @@ type RequestDiagnostics struct {
 	SystemHash    string   `json:"systemHash"`
 	ToolsHash     string   `json:"toolsHash"`
 	ParameterHash string   `json:"parameterHash"`
-	TargetHash    string   `json:"targetHash"`
 	MessageHashes []string `json:"messageHashes"`
 	MessageCount  int      `json:"messageCount"`
 	ImageBytes    int      `json:"imageBytes"`
 	ImageHashes   []string `json:"imageHashes,omitempty"`
-}
-
-func diagnosticHash(data []byte) string {
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
-}
-
-func diagnosticValueHash(value any) string {
-	data, _ := json.Marshal(value)
-	return diagnosticHash(data)
 }
 
 func requestDiagnostics(payload map[string]any, body []byte, request Request) RequestDiagnostics {
@@ -162,20 +107,4 @@ func diagnosticBlock(value any) (map[string]any, bool) {
 	}
 	block, ok := value.(map[string]any)
 	return block, ok
-}
-
-type TransportDiagnostics struct {
-	UploadCompleteMS  *int64 `json:"uploadCompleteMs,omitempty"`
-	ResponseHeadersMS *int64 `json:"responseHeadersMs,omitempty"`
-	RequestID         string `json:"requestId,omitempty"`
-}
-
-// CacheChange explains observed client changes; it never asserts what a
-// provider cached, evicted, executed or billed.
-type CacheChange struct {
-	ComparedTo           string   `json:"comparedTo,omitempty"`
-	Changes              []string `json:"changes,omitempty"`
-	CommonPrefixMessages int      `json:"commonPrefixMessages"`
-	Expected             bool     `json:"expected"`
-	ReadDrop             bool     `json:"readDrop"`
 }

@@ -104,7 +104,7 @@ thresholds are screening gates; visible differences still fail.
 
 Copy each architecture ZIP to its corresponding Mac and extract while retaining
 executable permissions. Run the same scenes and native pass, adding traffic
-lights, application menus, Cmd shortcuts, Retina, IME, vibrancy, WKWebView and
-Appshots. Record Intel and ARM runtime results separately. Universal binary
+lights, application menus, Cmd shortcuts, Retina, IME, vibrancy and WKWebView.
+Record Intel and ARM runtime results separately. Universal binary
 verification does not replace either real-machine result. Signing, notarization
 and DMG production are performed in the macOS distribution environment.

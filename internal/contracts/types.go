@@ -43,11 +43,9 @@ type Snapshot struct {
 	UserResources       UserResourceState              `json:"userResources"`
 	SkillImportPreview  *SkillImportPreview            `json:"skillImportPreview,omitempty"`
 	Runtime             *RuntimeInfo                   `json:"runtime,omitempty"`
-	VirtualRoutes       []VirtualRoute                 `json:"virtualRoutes,omitempty"`
 	CustomProviders     []ProviderConfiguration        `json:"customProviders,omitempty"`
 	Integrations        IntegrationState               `json:"integrations"`
 	ModelCatalog        ModelCatalogState              `json:"modelCatalog"`
-	AppshotCapabilities AppshotCapabilities            `json:"appshotCapabilities"`
 	ThemeLibrary        []ThemeLibraryEntry            `json:"themeLibrary"`
 	ThemeImport         *ThemeImportPreview            `json:"themeImport,omitempty"`
 	SchemaVersion       int                            `json:"schemaVersion"`
@@ -71,7 +69,6 @@ type Snapshot struct {
 	Runs                []Run                          `json:"runs"`
 	ModelRequests       []ModelRequest                 `json:"modelRequests"`
 	Account             Account                        `json:"account"`
-	Appshots            []Attachment                   `json:"appshots"`
 	Attachments         []Attachment                   `json:"attachments"`
 	Update              Update                         `json:"update"`
 
@@ -98,10 +95,9 @@ type User struct {
 	SignedIn bool   `json:"signedIn"`
 }
 type Capabilities struct {
-	Appshots bool `json:"appshots"`
-	Cloud    bool `json:"cloud"`
-	Browser  bool `json:"browser"`
-	Voice    bool `json:"voice"`
+	Cloud   bool `json:"cloud"`
+	Browser bool `json:"browser"`
+	Voice   bool `json:"voice"`
 }
 type Project struct {
 	FilesState      LoadStatus `json:"filesState,omitempty"`
@@ -435,7 +431,6 @@ type Settings struct {
 	Personalization PersonalizationSettings `json:"personalization"`
 	Notifications   NotificationSettings    `json:"notifications"`
 	Files           FileSettings            `json:"files"`
-	Appshots        AppshotSettings         `json:"appshots"`
 	Shortcuts       []Shortcut              `json:"shortcuts"`
 	// WorkflowMode is the global workflow mode: disabled, onDemand or
 	// alwaysOn. It is the default for new sessions, not a ceiling.
@@ -495,7 +490,6 @@ const DefaultActivityIndicator = "Slide"
 type AppearanceSettings struct {
 	MotionPreference     string               `json:"motionPreference"`
 	PauseInBackground    bool                 `json:"pauseInBackground"`
-	WallpaperColors      bool                 `json:"wallpaperColors"`
 	RenderMath           bool                 `json:"renderMath"`
 	MathFont             string               `json:"mathFont"`
 	MathScale            float64              `json:"mathScale"`
@@ -571,13 +565,6 @@ type FileSettings struct {
 	WordWrap      bool    `json:"wordWrap"`
 	LineNumbers   bool    `json:"lineNumbers"`
 	FontSize      float64 `json:"fontSize"`
-}
-type AppshotSettings struct {
-	Enabled       bool   `json:"enabled"`
-	Destination   string `json:"destination"`
-	Shortcut      string `json:"shortcut"`
-	IncludeCursor bool   `json:"includeCursor"`
-	Sound         bool   `json:"sound"`
 }
 type Shortcut struct {
 	ID    string `json:"id"`
@@ -672,7 +659,6 @@ type Command struct {
 	Resource        *ResourceInput        `json:"resource,omitempty"`
 	Goal            *GoalInput            `json:"goal,omitempty"`
 	GoalEdit        *GoalEditInput        `json:"goalEdit,omitempty"`
-	VirtualRoute    *VirtualRoute         `json:"virtualRoute,omitempty"`
 	Provider        *ProviderInput        `json:"provider,omitempty"`
 	Reorder         *ReorderInput         `json:"reorder,omitempty"`
 	Workflow        *WorkflowCommand      `json:"workflow,omitempty"`
@@ -694,7 +680,6 @@ type Command struct {
 	Send            *SendRequest          `json:"send,omitempty"`
 	Settings        *Settings             `json:"settings,omitempty"`
 	Session         *SessionUpdate        `json:"session,omitempty"`
-	Attachment      *Attachment           `json:"attachment,omitempty"`
 	Checkout        *CheckoutPlan         `json:"checkout,omitempty"`
 }
 

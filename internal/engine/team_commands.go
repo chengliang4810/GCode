@@ -188,7 +188,6 @@ func (e *Engine) teamCreateLocked(command contracts.TeamCommand) error {
 		if err != nil {
 			return err
 		}
-		selection.ModelID = e.canonicalTeamModelKeyLocked(selection.ModelID)
 		members = append(members, contracts.TeamMember{
 			ID: id("member"), Name: definition.Name, Role: definition.Role, Status: teamMemberIdle,
 			Profile: contracts.CloneSubagentProfiles([]contracts.SubagentProfile{profile})[0], Selection: selection,
@@ -294,7 +293,6 @@ func (e *Engine) teamAddMemberLocked(command contracts.TeamCommand) error {
 	if err != nil {
 		return err
 	}
-	selection.ModelID = e.canonicalTeamModelKeyLocked(selection.ModelID)
 	member := contracts.TeamMember{
 		ID: id("member"), Name: definition.Name, Role: definition.Role, Status: teamMemberIdle,
 		Profile: contracts.CloneSubagentProfiles([]contracts.SubagentProfile{profile})[0], Selection: selection,
@@ -365,24 +363,10 @@ func teamProfile(profiles []contracts.SubagentProfile, profileID string) (contra
 	return contracts.SubagentProfile{}, false
 }
 
-func (e *Engine) canonicalTeamModelKeyLocked(value string) string {
-	value = strings.TrimSpace(value)
-	if value == "" || value == contracts.SubagentInheritModel || contracts.IsVirtualModel(value) {
-		return value
-	}
-	for _, route := range e.state.VirtualRoutes {
-		if strings.EqualFold(strings.TrimSpace(route.Name), value) {
-			return route.ModelKey()
-		}
-	}
-	return value
-}
-
 // teamMemberSelection resolves the model layers that are known when a team is
 // created. A Settings choice is manual and therefore wins over a template
 // declaration; a template declaration then wins over the file profile and
-// finally over the leader's selection. The runtime turns route names into
-// concrete targets after the task is accepted.
+// finally over the leader's selection.
 func teamMemberSelection(
 	profile contracts.SubagentProfile,
 	definition contracts.TeamMemberDefinition,
@@ -571,7 +555,7 @@ func (e *Engine) teamTaskCommandLocked(command contracts.TeamCommand) error {
 		return errors.New("only the team lead can modify or reopen assignments")
 	}
 	if override := command.Task.ModelOverride; override != nil {
-		if !contracts.IsVirtualModel(override.ModelID) {
+		if override.ModelID != "" {
 			if _, err := contracts.NormalizeSubagentModelName(override.ModelID); err != nil {
 				return err
 			}
@@ -597,7 +581,7 @@ func (e *Engine) teamTaskCommandLocked(command contracts.TeamCommand) error {
 		member.ModelOverride = &updated
 	case "add":
 		task := cloneTeamTask(*command.Task)
-		task.AcceptedModel, task.AcceptedRoute, task.ModelDecision = nil, nil, nil
+		task.AcceptedModel, task.ModelDecision = nil, nil
 		if owner := e.teamMemberLocked(team, task.OwnerID); owner != nil {
 			task.OwnerID = owner.ID
 		} else if task.OwnerID != "" {
@@ -655,7 +639,7 @@ func (e *Engine) teamTaskCommandLocked(command contracts.TeamCommand) error {
 			member.Status, member.Reason = teamMemberIdle, ""
 		}
 		task.Status, task.Result = teamTaskPending, ""
-		task.AcceptedModel, task.AcceptedRoute, task.ModelDecision = nil, nil, nil
+		task.AcceptedModel, task.ModelDecision = nil, nil
 	case "complete", "block", "cancel":
 		if index < 0 {
 			return errors.New("team task not found")

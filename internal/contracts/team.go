@@ -20,8 +20,7 @@ type TeamMemberDefinition struct {
 	Role      string `json:"role" yaml:"role"`
 	ProfileID string `json:"profileId" yaml:"profile"`
 	// Model and Effort are optional per-member declarations from a saved team
-	// template. They use a virtual route name (or the explicit value
-	// "inherit"), never a provider/model ID. An omitted field leaves the
+	// template. They use a provider/model ID or "inherit". An omitted field leaves the
 	// selected profile/default value in place.
 	Model  string `json:"model,omitempty" yaml:"model,omitempty"`
 	Effort string `json:"effort,omitempty" yaml:"effort,omitempty"`
@@ -72,7 +71,6 @@ type TeamTask struct {
 	DependsOn     []string               `json:"dependsOn,omitempty"`
 	ModelOverride *ModelSelection        `json:"modelOverride,omitempty"`
 	AcceptedModel *ModelSelection        `json:"acceptedModel,omitempty"`
-	AcceptedRoute *VirtualRoute          `json:"acceptedRoute,omitempty"`
 	ModelDecision *SubagentModelDecision `json:"modelDecision,omitempty"`
 }
 
@@ -121,7 +119,6 @@ func (c *TeamCommand) Clone() *TeamCommand {
 		task.DependsOn = slices.Clone(task.DependsOn)
 		task.ModelOverride = copyPointer(task.ModelOverride)
 		task.AcceptedModel = copyPointer(task.AcceptedModel)
-		task.AcceptedRoute = cloneAcceptedRoute(task.AcceptedRoute)
 		task.ModelDecision = copyPointer(task.ModelDecision)
 		result.Task = &task
 	}
@@ -146,7 +143,6 @@ func CloneTeamRun(team TeamRun) TeamRun {
 		team.Tasks[i].DependsOn = slices.Clone(team.Tasks[i].DependsOn)
 		team.Tasks[i].ModelOverride = copyPointer(team.Tasks[i].ModelOverride)
 		team.Tasks[i].AcceptedModel = copyPointer(team.Tasks[i].AcceptedModel)
-		team.Tasks[i].AcceptedRoute = cloneAcceptedRoute(team.Tasks[i].AcceptedRoute)
 		team.Tasks[i].ModelDecision = copyPointer(team.Tasks[i].ModelDecision)
 	}
 	team.Messages = slices.Clone(team.Messages)
@@ -155,15 +151,6 @@ func CloneTeamRun(team TeamRun) TeamRun {
 		team.Messages[i].ModelDecision = copyPointer(team.Messages[i].ModelDecision)
 	}
 	return team
-}
-
-func cloneAcceptedRoute(route *VirtualRoute) *VirtualRoute {
-	if route == nil {
-		return nil
-	}
-	cloned := *route
-	cloned.Members = slices.Clone(route.Members)
-	return &cloned
 }
 
 func cloneTeams(snapshot *Snapshot) {

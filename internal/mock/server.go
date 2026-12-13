@@ -145,10 +145,6 @@ func New(opts Options) (*Server, error) {
 	if status := s.state.ModelCatalog.State; status == "" || status == contracts.CatalogReady || status == contracts.CatalogEmpty || status == contracts.CatalogNoAgents {
 		s.state.ModelCatalog.State = catalogStatus(s.state)
 	}
-	s.state.Capabilities.Appshots = opts.Platform == "darwin"
-	if s.state.AppshotCapabilities.Platform != opts.Platform {
-		s.state.AppshotCapabilities = appshotCapabilities(opts.Platform)
-	}
 	if s.state.Messages == nil {
 		s.state.Messages = make(map[string][]contracts.Message)
 	}
@@ -552,13 +548,6 @@ func (s *Server) mutate(ctx context.Context, c contracts.Command) error {
 }
 
 func (s *Server) applyLocked(c contracts.Command) error {
-	if c.Kind == "virtualRoute.save" || c.Kind == "virtualRoute.delete" {
-		if err := s.state.UpdateVirtualRoute(c); err != nil {
-			return err
-		}
-		s.state.ProjectVirtualRoutes()
-		return nil
-	}
 	if contracts.IsIntegrationCommand(c.Kind) {
 		return s.integrationCommandLocked(c)
 	}
@@ -617,21 +606,6 @@ func (s *Server) applyLocked(c contracts.Command) error {
 			}
 		}
 		s.state.ModelCatalog.State = catalogStatus(s.state)
-		return nil
-	case "appshots.permissions.check":
-		return nil
-	case "appshots.permission":
-		if s.opts.Platform != "darwin" {
-			return errors.New("window capture is unavailable on this platform")
-		}
-		switch c.ID {
-		case "windowCapture":
-			s.state.AppshotCapabilities.WindowCapture = "ready"
-		case "applicationText":
-			s.state.AppshotCapabilities.ApplicationText = "ready"
-		default:
-			return errors.New("unknown Appshots permission")
-		}
 		return nil
 	case "session.branch", "session.sidechat":
 		return s.branchSessionLocked(c)
@@ -750,12 +724,6 @@ func (s *Server) applyLocked(c contracts.Command) error {
 			kind = "cloud.enable"
 		}
 		return s.integrationCommandLocked(contracts.Command{Kind: kind})
-	case "attachment.add":
-		if c.Attachment == nil {
-			return errors.New("attachment is required")
-		}
-		s.state.Appshots = append(s.state.Appshots, clone(*c.Attachment))
-		return nil
 	default:
 		return fmt.Errorf("unsupported command %q", c.Kind)
 	}

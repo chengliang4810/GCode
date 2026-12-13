@@ -51,7 +51,7 @@ func IsToolChoiceRejected(err error) bool {
 const maxProviderErrorBytes = 64 << 10
 
 // ProviderError contains provider diagnostics safe to publish to the UI and
-// persist in a trajectory. Construct it only at the credential-owning boundary.
+// display or log. Construct it only at the credential-owning boundary.
 type ProviderError struct {
 	HTTPStatus int
 	operation  string

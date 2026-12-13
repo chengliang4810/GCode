@@ -267,7 +267,7 @@ func (t teamModelTool) Definition() model.Tool {
 				"description":   text("Short member task title"),
 				"prompt":        text("Complete instructions for the member"),
 				"subagent_type": text("Configured subagent profile ID; defaults to general-purpose"),
-				"model":         text("Virtual route name or alias explicitly requested by the user for this member, or inherit."),
+				"model":         text("Provider/model ID explicitly requested by the user for this member, or inherit."),
 				"effort":        map[string]any{"type": "string", "enum": subagentEffortIDs, "description": "Effort explicitly requested by the user."},
 				"run_in_background": map[string]any{
 					"type":        "boolean",
@@ -277,12 +277,9 @@ func (t teamModelTool) Definition() model.Tool {
 		}
 	case "TeamTask":
 		description := "Create, list, claim, update, or complete a task in the explicitly named team. " +
-			"If a user explicitly requests a route or effort for one member, put owner_id, model and effort on that task. " +
+			"If a user explicitly requests a model or effort for one member, put owner_id, model and effort on that task. " +
 			"Use set_member_model only when the user explicitly asks to change that member's later tasks in this team. " +
 			"Report any model or effort adjustment in the task result to the user."
-		if t.run != nil && t.session.TeamMemberID == "" {
-			description += "\n" + subagentRouteCatalog(t.run.routes, t.run.providers)
-		}
 		return model.Tool{
 			Name:        t.name,
 			Description: description,
@@ -296,7 +293,7 @@ func (t teamModelTool) Definition() model.Tool {
 				"status":      text("Task status"),
 				"result":      text("Task result or completion report"),
 				"depends_on":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-				"model":       text("Virtual route name or alias explicitly chosen by the user for this member, or inherit."),
+				"model":       text("Provider/model ID explicitly chosen by the user for this member, or inherit."),
 				"effort":      map[string]any{"type": "string", "enum": subagentEffortIDs, "description": "Effort explicitly requested by the user."},
 			}, "team_id"),
 		}
@@ -460,7 +457,7 @@ func (t teamModelTool) addMember(ctx context.Context, raw json.RawMessage) (mode
 		Member: &contracts.TeamMemberDefinition{Name: input.Description, Role: input.SubagentType, ProfileID: input.SubagentType},
 	}
 	if intent.target != "" {
-		selection := intent.selection(t.run.routes)
+		selection := intent.selection()
 		command.Task = &contracts.TeamTask{ModelOverride: &selection}
 	}
 	if err := t.executeCommand(ctx, "team.create", command); err != nil {
@@ -539,7 +536,7 @@ func (t teamModelTool) task(ctx context.Context, raw json.RawMessage) (model.Too
 		DependsOn: slices.Clone(input.DependsOn),
 	}
 	if intent.target != "" {
-		selection := intent.selection(t.run.routes)
+		selection := intent.selection()
 		task.ModelOverride = &selection
 	}
 	callID := t.callID(raw)
@@ -845,7 +842,7 @@ func teamData(team contracts.TeamRun) map[string]any {
 }
 
 func teamTaskToolData(task contracts.TeamTask) contracts.TeamTask {
-	task.ModelOverride, task.AcceptedModel, task.AcceptedRoute = nil, nil, nil
+	task.ModelOverride, task.AcceptedModel = nil, nil
 	return task
 }
 

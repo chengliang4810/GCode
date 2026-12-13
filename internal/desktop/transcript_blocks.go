@@ -98,7 +98,7 @@ func (a *App) transcriptBlock(m contracts.Message, b contracts.Block) {
 		if b.Subagent != nil {
 			a.transcriptSubagent(*b.Subagent)
 		}
-	case "attachment", "image", "appshot":
+	case "attachment", "image":
 		if b.Attachment != nil {
 			if strings.HasPrefix(b.Attachment.MIME, "image/") {
 				a.imageAttachment(*b.Attachment)

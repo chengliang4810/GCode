@@ -69,14 +69,8 @@ func (e *Engine) reconsiderWaitingGoalsLocked(matches func(string) bool) []strin
 	return changed
 }
 
-func (e *Engine) goalModelUsesProvider(modelID, providerID string) bool {
-	if modelID == "" || strings.HasPrefix(modelID, providerID+"/") {
-		return true
-	}
-	route, ok := contracts.FindVirtualRoute(e.state.VirtualRoutes, modelID, true)
-	return ok && slices.ContainsFunc(route.Members, func(member contracts.VirtualRouteMember) bool {
-		return strings.HasPrefix(member.ModelID, providerID+"/")
-	})
+func goalModelUsesProvider(modelID, providerID string) bool {
+	return modelID == "" || strings.HasPrefix(modelID, providerID+"/")
 }
 
 func scheduleForGoal(goal *contracts.SessionGoal) goalScheduleEntry {

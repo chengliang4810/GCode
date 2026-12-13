@@ -43,10 +43,6 @@ func continuationScope(provider Provider, selected Model) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func (d RequestDiagnostics) MatchesTarget(provider Provider, selected Model) bool {
-	return d.TargetHash != "" && d.TargetHash == continuationScope(provider, selected)
-}
-
 func replayData(message Message, scope string) json.RawMessage {
 	if message.Continuation == nil || message.Continuation.scope != scope {
 		return nil

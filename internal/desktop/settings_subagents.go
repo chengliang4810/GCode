@@ -64,11 +64,6 @@ func (a *App) subagentModelByID(id string) contracts.Model {
 			return candidate
 		}
 	}
-	if contracts.IsVirtualModel(id) {
-		if route, ok := contracts.FindVirtualRoute(a.state.VirtualRoutes, id, false); ok {
-			return contracts.Model{ID: route.ModelKey(), Label: route.Name, ProviderID: contracts.VirtualRouteProviderID}
-		}
-	}
 	return contracts.Model{}
 }
 
@@ -80,9 +75,6 @@ func (a *App) subagentModelChanged() {
 }
 
 func defaultSubagentReasoning(model contracts.Model) string {
-	if contracts.IsVirtualModel(model.ID) {
-		return ""
-	}
 	if levels := model.ReasoningLevels; len(levels) > 0 {
 		return levels[len(levels)-1]
 	}
@@ -97,9 +89,6 @@ func (a *App) subagentSelectionValid() bool {
 	selected := a.subagentSelectedModel()
 	if selected.ID == "" {
 		return false
-	}
-	if contracts.IsVirtualModel(selected.ID) && state.subagentReasoning == "" {
-		return true
 	}
 	if len(selected.ReasoningLevels) == 0 {
 		return state.subagentReasoning == ""
@@ -143,9 +132,7 @@ func (a *App) subagentSettings() {
 			})
 		})
 	})
-	if fileSettings.open {
-		a.fileSubagentModelDialog()
-	}
+	a.fileSubagentModelDialog()
 	a.subagentEditor()
 }
 
@@ -325,40 +312,15 @@ func (a *App) subagentSettingsForm() {
 }
 
 func (a *App) subagentModelPicker() {
-	routesOnly := contracts.IsFileSubagentProfile(a.runtimeUI.subagent)
-	a.renderSubagentModelPickerMode(&a.runtimeUI.subagentModel, "", 0, routesOnly, a.subagentModelChanged)
+	a.renderSubagentModelPicker(&a.runtimeUI.subagentModel, "", 0, a.subagentModelChanged)
 }
 
 func (a *App) renderSubagentModelPicker(modelID *string, name string, width float32, changed func()) {
-	a.renderSubagentModelPickerMode(modelID, name, width, false, changed)
-}
-
-// renderSubagentRoutePicker is used for file-backed agents and team member
-// overrides. Those declarations are portable between hosts, so exposing a
-// concrete provider/model here would make a local setting silently unusable on
-// another machine. Settings-created profiles continue to use the full picker.
-func (a *App) renderSubagentRoutePicker(modelID *string, name string, width float32, changed func()) {
-	a.renderSubagentModelPickerMode(modelID, name, width, true, changed)
-}
-
-func (a *App) renderSubagentModelPickerMode(modelID *string, name string, width float32, routesOnly bool, changed func()) {
-	providers, models := a.routePickerProjection()
-	if !routesOnly {
-		concreteProviders := slices.DeleteFunc(slices.Clone(a.state.Providers), func(provider contracts.Provider) bool {
-			return provider.ID == contracts.VirtualRouteProviderID
-		})
-		concreteModels := slices.DeleteFunc(slices.Clone(a.state.Models), func(model contracts.Model) bool {
-			return model.ProviderID == contracts.VirtualRouteProviderID
-		})
-		providers = append(concreteProviders, providers...)
-		models = append(concreteModels, models...)
-	}
 	a.renderSettingsModelPicker(*modelID, width, settingsModelPicker{
 		label: strings.TrimSpace(tr("Subagent model") + " " + name), optionLabel: tr("Subagent model"),
-		providers: providers, models: models,
-		routesOnly: routesOnly,
-		choices:    []settingOption{{"", "Inherit conversation model"}},
-		selectID:   func(id string) { *modelID = id; changed() },
+		providers: a.state.Providers, models: a.state.Models,
+		choices:  []settingOption{{"", "Inherit conversation model"}},
+		selectID: func(id string) { *modelID = id; changed() },
 	})
 }
 

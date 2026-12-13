@@ -47,7 +47,6 @@ type App struct {
 	math                                               mathViewState
 	notifications                                      *desktopNotifications
 	connectionRevision                                 *ui.Signal[uint64]
-	wallpaper                                          wallpaperState
 	localSharing                                       contracts.LocalSharingService
 	sharingForm                                        sharingEditor
 	issuePairingInvitation                             func() (pairinvite.Invitation, error)
@@ -62,7 +61,6 @@ type App struct {
 	switchDevice                                       func(string, func(error))
 	connections                                        contracts.ConnectionSettingsService
 	runtimeUI                                          runtimeSettingsState
-	routeEditor                                        virtualRouteEditor
 	modelsUI                                           modelSettingsState
 	capabilityUI                                       capabilitySettingsState
 	settingsRemoval                                    settingsRemovalState
@@ -393,13 +391,11 @@ func (a *App) AttachDeviceView(win *mygo.Window) {
 	a.win = win
 	a.captionButtons = HideNativeWindowButtons
 	a.systemDark = mygo.Theme.IsDark()
-	a.refreshWallpaperColors()
 	a.refreshBackground()
 	offTheme := mygo.Theme.OnUpdated(func() {
 		win.Update(func() {
 			if !a.closed {
 				a.systemDark = mygo.Theme.IsDark()
-				a.refreshWallpaperColors()
 				a.refreshBackground()
 			}
 		})
@@ -712,7 +708,6 @@ func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 		}
 		a.clearSessionDetailsLoading(s)
 		a.refreshVisibleAppUsage()
-		a.refreshWallpaperColors()
 		a.restoreModelSelection()
 		a.syncModelFetchDialog()
 		a.syncPluginSourceOperation()
@@ -1086,7 +1081,6 @@ func (a *App) saveSettingsWithID(requestID string) {
 	a.settingsPending++
 	a.syncNativeAppearance()
 	a.syncNativeLanguage()
-	a.refreshWallpaperColors()
 	a.dispatch(contracts.Command{Kind: "settings.update", ID: requestID, Settings: &s})
 	a.refreshBackground()
 }
@@ -1328,7 +1322,7 @@ func (a *App) deviceLabel() string {
 	return a.t("This device")
 }
 func (a *App) modelLabel() string {
-	if a.modelSelectionInvalid || a.centralControls().invalidVirtualRouteSelection() {
+	if a.centralControls().invalidModelSelection() {
 		return a.t("Please select a model")
 	}
 	if a.state.Runtime != nil {
@@ -1384,7 +1378,6 @@ func (a *App) View() {
 	}
 	a.palette = design.Palette(themeID, dark)
 	a.palette = design.ApplyAccent(a.palette, settings.Accent)
-	a.palette = a.wallpaperPalette(a.palette)
 	theme := a.palette.UI()
 	theme.Font = design.Font(settings.Font)
 	reduced := a.reduceMotion()

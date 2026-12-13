@@ -158,7 +158,7 @@ func (c Command) validateResource() error {
 	}
 	if strings.HasPrefix(c.Kind, "resource.") &&
 		(c.Goal != nil || c.GoalEdit != nil || c.Provider != nil || c.Git != nil || c.Send != nil || c.Settings != nil ||
-			c.Session != nil || c.Attachment != nil || c.Integration != nil || c.ProjectCreate != nil ||
+			c.Session != nil || c.Integration != nil || c.ProjectCreate != nil ||
 			c.Adjustment != nil || c.TerminalSize != nil) {
 		return errors.New("resource commands accept only their resource payload")
 	}

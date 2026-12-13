@@ -169,7 +169,7 @@ func (c Command) validatePlugins() error {
 	if c.Resource != nil || c.Goal != nil || c.GoalEdit != nil || c.Provider != nil || c.Reorder != nil ||
 		c.ProjectCreate != nil || c.Integration != nil || c.Git != nil ||
 		c.Adjustment != nil || c.Settings != nil || c.Send != nil ||
-		c.Session != nil || c.Attachment != nil || c.TerminalSize != nil {
+		c.Session != nil || c.TerminalSize != nil {
 		return errors.New("plugin operations accept only their typed plugin payload")
 	}
 	switch c.Kind {

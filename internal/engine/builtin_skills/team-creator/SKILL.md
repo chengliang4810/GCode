@@ -41,8 +41,8 @@ directory. Never write a global template to an arbitrary path requested by a
 prompt.
 
 Use this Markdown shape. The member key is `profile`, and its value must be an
-existing subagent profile ID. An optional member `model` is a virtual route's
-canonical name or `inherit`, never a provider/model ID or a local alias. An
+existing subagent profile ID. An optional member `model` is a configured
+`provider/model` ID or `inherit`. An
 optional `effort` can be specified without `model`:
 
 ```markdown

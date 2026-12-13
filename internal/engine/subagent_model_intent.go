@@ -12,8 +12,8 @@ import (
 )
 
 type subagentModelIntent struct {
-	target, route, effort string
-	lasting               bool
+	target, modelID, effort string
+	lasting                 bool
 }
 
 var (
@@ -22,20 +22,20 @@ var (
 	englishModelFor     = regexp.MustCompile(`(?i)^(?:please\s+)?use\s+(.+?)\s+for\s+(.+)$`)
 	modelRequestParts   = regexp.MustCompile(`[。；;!！]+`)
 	effortPrefix        = regexp.MustCompile(`(?i)^(?:思考强度|思考档位|推理强度|推理档位|effort)?\s*[:：]?\s*[\x60]?(none|minimal|low|medium|high|xhigh|max)[\x60]?(?:\s*(?:档位|档|effort))?(?:[\s,，:：]|$)`)
-	effortSuffix        = regexp.MustCompile(`(?i)^(?:\s*(?:模型|路由|model|route))?[\s,，:：]*(?:(?:思考强度|思考档位|推理强度|推理档位|effort)\s*[:：]?\s*)?[\x60]?(none|minimal|low|medium|high|xhigh|max)[\x60]?(?:\s*(?:档位|档|effort))?(?:[\s,，:：]|$)`)
-	modelWord           = regexp.MustCompile(`^[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*`)
-	modelNoun           = regexp.MustCompile(`(?i)^\s*(?:模型|路由|model\b|route\b)`)
+	effortSuffix        = regexp.MustCompile(`(?i)^(?:\s*(?:模型|model))?[\s,，:：]*(?:(?:思考强度|思考档位|推理强度|推理档位|effort)\s*[:：]?\s*)?[\x60]?(none|minimal|low|medium|high|xhigh|max)[\x60]?(?:\s*(?:档位|档|effort))?(?:[\s,，:：]|$)`)
+	modelNoun           = regexp.MustCompile(`(?i)^\s*(?:模型|model\b)`)
 	modelChoice         = regexp.MustCompile(`(?i)^[\s,，:：]*(?:或者|或|还是|任选|or\b|either\b)`)
 )
 
 // Read only an accepted human turn. The tool's arguments, skill bodies, file
 // references, and queued agent results cannot grant a model override.
-func parseSubagentModelIntents(source string, routes []contracts.VirtualRoute) []subagentModelIntent {
+func parseSubagentModelIntents(source string, providers []model.Provider) []subagentModelIntent {
 	var names []string
-	for _, route := range routes {
-		names = append(names, route.Name)
-		if route.Alias != "" {
-			names = append(names, route.Alias)
+	for _, provider := range providers {
+		for _, entry := range provider.Models {
+			if !entry.Disabled {
+				names = append(names, provider.ID+"/"+entry.ID)
+			}
 		}
 	}
 	slices.SortStableFunc(names, func(a, b string) int { return len(b) - len(a) })
@@ -67,8 +67,8 @@ func parseSubagentModelIntents(source string, routes []contracts.VirtualRoute) [
 			if operand == "" || intent.target == "" {
 				continue
 			}
-			intent.route, intent.effort = parseModelRequestOperand(operand, names)
-			if intent.route != "" || intent.effort != "" {
+			intent.modelID, intent.effort = parseModelRequestOperand(operand, names)
+			if intent.modelID != "" || intent.effort != "" {
 				intents = append(intents, intent)
 			}
 		}
@@ -106,7 +106,7 @@ func parseModelRequestClause(clause string) (subagentModelIntent, string) {
 	return subagentModelIntent{target: target, lasting: lasting}, strings.TrimSpace(operand)
 }
 
-func parseModelRequestOperand(operand string, names []string) (route, effort string) {
+func parseModelRequestOperand(operand string, names []string) (modelID, effort string) {
 	if operand == "" || strings.ContainsAny(operand, "[]<>") {
 		return "", ""
 	}
@@ -123,31 +123,33 @@ func parseModelRequestOperand(operand string, names []string) (route, effort str
 	quoted := strings.HasPrefix(operand, "`")
 	if quoted {
 		var found bool
-		route, rest, found = strings.Cut(operand[1:], "`")
+		modelID, rest, found = strings.Cut(operand[1:], "`")
 		if !found {
 			return "", ""
 		}
 	} else {
 		for _, name := range names {
 			if len(operand) >= len(name) && strings.EqualFold(operand[:len(name)], name) && modelNameBoundary(operand[len(name):]) {
-				route, rest = name, operand[len(name):]
+				modelID, rest = name, operand[len(name):]
 				break
 			}
 		}
-		if route == "" {
-			word := modelWord.FindString(operand)
-			if word == "" || (!strings.EqualFold(word, "inherit") && !modelNoun.MatchString(operand[len(word):])) {
-				return "", ""
-			}
-			route, rest = word, operand[len(word):]
+		if modelID == "" && len(operand) >= len("inherit") && strings.EqualFold(operand[:len("inherit")], "inherit") && modelNameBoundary(operand[len("inherit"):]) {
+			modelID, rest = "inherit", operand[len("inherit"):]
 		}
 	}
-	if route == "" || strings.ContainsAny(route, `/\:`) || strings.HasPrefix(strings.TrimSpace(rest), "/") {
+	if modelID == "" || strings.ContainsAny(modelID, `\`) || strings.HasPrefix(strings.TrimSpace(rest), "/") {
 		return "", ""
 	}
-	known := strings.EqualFold(route, "inherit") || slices.ContainsFunc(names, func(name string) bool {
-		return strings.EqualFold(route, name)
-	})
+	if strings.EqualFold(modelID, "inherit") {
+		modelID = "inherit"
+	} else {
+		i := slices.IndexFunc(names, func(name string) bool { return strings.EqualFold(modelID, name) })
+		if i < 0 {
+			return "", ""
+		}
+		modelID = names[i]
+	}
 	tail := modelNoun.ReplaceAllString(rest, "")
 	if modelChoice.MatchString(tail) {
 		return "", ""
@@ -158,14 +160,11 @@ func parseModelRequestOperand(operand string, names []string) (route, effort str
 			return "", ""
 		}
 	}
-	if !known && tail == rest && (!quoted || strings.TrimSpace(rest) != "" && effort == "") {
-		return "", ""
-	}
-	return route, effort
+	return modelID, effort
 }
 
 func modelNameBoundary(rest string) bool {
-	if rest == "" || strings.HasPrefix(rest, "模型") || strings.HasPrefix(rest, "路由") {
+	if rest == "" || strings.HasPrefix(rest, "模型") {
 		return true
 	}
 	for _, ch := range rest {
@@ -180,15 +179,15 @@ func requestedSubagentIntent(intents []subagentModelIntent, names ...string) (su
 		if !slices.ContainsFunc(names, func(name string) bool { return strings.EqualFold(intent.target, name) }) {
 			continue
 		}
-		if found.target != "" && (found.route != intent.route || found.effort != intent.effort || found.lasting != intent.lasting) {
-			return subagentModelIntent{}, fmt.Errorf("ambiguous model request for %q; ask the user which route and effort to use", intent.target)
+		if found.target != "" && (found.modelID != intent.modelID || found.effort != intent.effort || found.lasting != intent.lasting) {
+			return subagentModelIntent{}, fmt.Errorf("ambiguous model request for %q; ask the user which model and effort to use", intent.target)
 		}
 		found = intent
 	}
 	return found, nil
 }
 
-func (run *activeRun) authorizedModelIntent(route, effort string, names ...string) (subagentModelIntent, error) {
+func (run *activeRun) authorizedModelIntent(modelID, effort string, names ...string) (subagentModelIntent, error) {
 	var intents []subagentModelIntent
 	if run != nil {
 		intents = run.modelIntents
@@ -200,21 +199,13 @@ func (run *activeRun) authorizedModelIntent(route, effort string, names ...strin
 	if run != nil && run.usedModelIntents[intent] {
 		intent = subagentModelIntent{}
 	}
-	if route != "" && !strings.EqualFold(strings.TrimSpace(route), intent.route) {
-		if intent.route == "" || !sameAuthorizedRoute(run.routes, route, intent.route) {
-			return subagentModelIntent{}, fmt.Errorf("route %q was not explicitly requested for this agent by the user", route)
-		}
+	if modelID != "" && !strings.EqualFold(strings.TrimSpace(modelID), intent.modelID) {
+		return subagentModelIntent{}, fmt.Errorf("model %q was not explicitly requested for this agent by the user", modelID)
 	}
 	if effort != "" && model.EffortID(effort) != intent.effort {
 		return subagentModelIntent{}, fmt.Errorf("effort %q was not explicitly requested for this agent by the user", effort)
 	}
 	return intent, nil
-}
-
-func sameAuthorizedRoute(routes []contracts.VirtualRoute, left, right string) bool {
-	a, aOK := contracts.FindVirtualRoute(routes, left, true)
-	b, bOK := contracts.FindVirtualRoute(routes, right, true)
-	return aOK && bOK && a.ID == b.ID
 }
 
 func (run *activeRun) consumeModelIntent(intent subagentModelIntent) {
@@ -227,22 +218,8 @@ func (run *activeRun) consumeModelIntent(intent subagentModelIntent) {
 	run.usedModelIntents[intent] = true
 }
 
-func (intent subagentModelIntent) selection(routes []contracts.VirtualRoute) contracts.ModelSelection {
-	selection := contracts.ModelSelection{Reasoning: intent.effort}
-	switch {
-	case intent.route == "":
-	case strings.EqualFold(intent.route, "inherit"):
-		selection.ModelID = "inherit"
-	default:
-		if route, ok := contracts.FindVirtualRoute(routes, intent.route, true); ok {
-			selection.ModelID = route.ModelKey()
-		} else {
-			// A missing public name must not resolve to the private key of a route
-			// that was previously renamed.
-			selection.ModelID = intent.route
-		}
-	}
-	return selection
+func (intent subagentModelIntent) selection() contracts.ModelSelection {
+	return contracts.ModelSelection{ModelID: intent.modelID, Reasoning: intent.effort}
 }
 
 func overlaySubagentModel(base, override contracts.ModelSelection) contracts.ModelSelection {

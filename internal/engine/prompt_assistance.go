@@ -186,11 +186,11 @@ func (e *Engine) prepareAssistanceLocked(ctx context.Context, in contracts.Promp
 		return nil, req, errors.New("unknown prompt assistance operation")
 	}
 	providers := model.CloneProviders(e.providers)
-	plan, target, err := e.selectRunModelLocked(session, providers, e.state.VirtualRoutes)
+	target, err := concreteTarget(providers, session.ModelID, session.ReasoningLevel)
 	if err != nil {
 		return nil, req, err
 	}
-	active := &activeRun{selection: contracts.ModelSelection{ModelID: session.ModelID, Reasoning: session.ReasoningLevel}, route: plan, model: target.model, providers: providers}
+	active := &activeRun{selection: contracts.ModelSelection{ModelID: session.ModelID, Reasoning: session.ReasoningLevel}, model: target.model, providers: providers}
 	return []sessionModel{{core: e, sessionID: in.SessionID, run: active, source: string(in.Kind)}}, req, nil
 }
 
@@ -216,7 +216,7 @@ func (e *Engine) predictionModelsLocked(session contracts.Session, preferred con
 			delete(e.predictionCooldown, key)
 		}
 	}
-	add := func(t routeTarget, requested string) {
+	add := func(t modelTarget, requested string) {
 		key := t.key()
 		if len(candidates) >= 3 || now.Before(e.predictionCooldown[key]) || slices.ContainsFunc(candidates, func(c sessionModel) bool { return c.run.selection.ModelID == key }) {
 			return
@@ -238,25 +238,17 @@ func (e *Engine) predictionModelsLocked(session contracts.Session, preferred con
 		if choice.ModelID == "" {
 			continue
 		}
-		s := session
-		s.ModelID, s.ReasoningLevel = choice.ModelID, ""
-		plan, target, err := e.selectRunModelLocked(s, providers, e.state.VirtualRoutes)
+		target, err := concreteTarget(providers, choice.ModelID, "")
 		if err != nil {
 			continue
 		}
-		if plan == nil {
-			add(target, choice.Reasoning)
-			continue
-		}
-		for _, member := range e.routeAttemptsLocked(plan, model.Request{}) {
-			add(member, choice.Reasoning)
-		}
+		add(target, choice.Reasoning)
 	}
 	for _, provider := range providers {
 		if provider.Ready() {
 			for _, m := range provider.Models {
 				if !m.Disabled {
-					add(routeTarget{provider: provider, model: m}, "")
+					add(modelTarget{provider: provider, model: m}, "")
 				}
 				if len(candidates) == 3 {
 					return candidates

@@ -359,14 +359,6 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		if err := e.fileCommandLocked(command); err != nil {
 			return err
 		}
-	case "virtualRoute.save", "virtualRoute.delete":
-		if err := e.state.UpdateVirtualRoute(command); err != nil {
-			return err
-		}
-		e.refreshProvidersLocked()
-		if !reflect.DeepEqual(before.VirtualRoutes, e.state.VirtualRoutes) {
-			wokenGoals = e.reconsiderWaitingGoalsLocked(contracts.IsVirtualModel)
-		}
 	case "provider.save":
 		config := model.CloneProvider(command.Provider.Provider)
 		index := -1
@@ -408,7 +400,7 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		e.refreshProvidersLocked()
 		if changed {
 			wokenGoals = e.reconsiderWaitingGoalsLocked(func(modelID string) bool {
-				return e.goalModelUsesProvider(modelID, config.ID)
+				return goalModelUsesProvider(modelID, config.ID)
 			})
 		}
 	case "provider.reorder", "provider.models.reorder":

@@ -255,7 +255,7 @@ var semanticToneIndex = sync.OnceValue(func() map[semanticToneKey]SemanticTones 
 })
 
 // SemanticTonesFor resolves the muted companions of the semantic colors for
-// the running theme. A theme outside the catalog (the agent island) keeps the
+// the running theme. A theme outside the catalog keeps the
 // base colors, so no surface depends on a tone the theme does not own.
 func SemanticTonesFor(theme *ui.Theme) SemanticTones {
 	if theme == nil {

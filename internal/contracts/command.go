@@ -23,10 +23,6 @@ func (c Command) Clone() Command {
 	if c.Goal != nil {
 		c.Goal.References = slices.Clone(c.Goal.References)
 	}
-	c.VirtualRoute = copyPointer(c.VirtualRoute)
-	if c.VirtualRoute != nil {
-		c.VirtualRoute.Members = slices.Clone(c.VirtualRoute.Members)
-	}
 	c.Provider = copyPointer(c.Provider)
 	c.Reorder = copyPointer(c.Reorder)
 	c.Checkout = copyPointer(c.Checkout)
@@ -75,7 +71,6 @@ func (c Command) Clone() Command {
 		v.WorktreeID = copyPointer(v.WorktreeID)
 		c.Session = &v
 	}
-	c.Attachment = copyPointer(c.Attachment)
 	c.TerminalSize = copyPointer(c.TerminalSize)
 	return c
 }
@@ -157,9 +152,6 @@ func validateWorkflowCommand(kind string, w *WorkflowCommand) error {
 
 // Validate rejects ambiguous tagged payloads before any state is mutated.
 func (c Command) Validate() error {
-	if c.VirtualRoute != nil && c.Kind != "virtualRoute.save" {
-		return errors.New("virtual route does not match command")
-	}
 	if strings.HasPrefix(c.Kind, "team.") {
 		if c.Team == nil {
 			return errors.New("team payload is required")
@@ -233,7 +225,7 @@ func (c Command) Validate() error {
 		}
 		if c.Resource != nil || c.Goal != nil || c.GoalEdit != nil || c.Provider != nil || c.ProjectCreate != nil ||
 			c.Integration != nil || c.Git != nil || c.Adjustment != nil ||
-			c.Settings != nil || c.Send != nil || c.Session != nil || c.Attachment != nil ||
+			c.Settings != nil || c.Send != nil || c.Session != nil ||
 			c.TerminalSize != nil {
 			return errors.New("reorder command requires only its typed reorder payload")
 		}
@@ -277,22 +269,9 @@ func (c Command) Validate() error {
 		return errors.New("provider configuration does not match command")
 	}
 	switch c.Kind {
-	case "virtualRoute.save":
-		if c.VirtualRoute == nil {
-			return errors.New("virtual route configuration is required")
-		}
-		return c.VirtualRoute.Validate()
-	case "virtualRoute.delete":
-		if c.ID == "" {
-			return errors.New("virtual route ID is required")
-		}
-		return nil
 	case "provider.save":
 		if c.Provider == nil {
 			return errors.New("provider configuration is required")
-		}
-		if c.Provider.Provider.ID == VirtualRouteProviderID {
-			return errors.New("this provider ID is reserved for virtual routes")
 		}
 		return c.Provider.Provider.Validate()
 	case "provider.delete", "provider.test", "provider.models.fetch":
@@ -313,7 +292,7 @@ func (c Command) Validate() error {
 		return errors.New("git payload does not match command")
 	}
 	if IsComposerGitCommand(c.Kind) {
-		if c.Git == nil || c.Integration != nil || c.Send != nil || c.Session != nil || c.Settings != nil || c.Attachment != nil || c.ProjectCreate != nil || c.Adjustment != nil || c.TerminalSize != nil {
+		if c.Git == nil || c.Integration != nil || c.Send != nil || c.Session != nil || c.Settings != nil || c.ProjectCreate != nil || c.Adjustment != nil || c.TerminalSize != nil {
 			return errors.New("git command requires only its typed git payload")
 		}
 		return c.Git.Validate(c.Kind)
@@ -351,9 +330,6 @@ func (c Command) Validate() error {
 	if c.Session != nil && c.Kind != "session.update" {
 		return errors.New("session payload does not match command")
 	}
-	if c.Attachment != nil && c.Kind != "attachment.add" {
-		return errors.New("attachment payload does not match command")
-	}
 	if c.TerminalSize != nil && c.Kind != "terminal.resize" {
 		return errors.New("terminal size payload does not match command")
 	}
@@ -380,13 +356,6 @@ func (c Command) Validate() error {
 	case "background.adjust":
 		if c.Path == "" || c.Adjustment == nil {
 			return errors.New("current background and adjustment are required")
-		}
-		return nil
-	case "appshots.permissions.check":
-		return nil
-	case "appshots.permission":
-		if c.ID != "windowCapture" && c.ID != "applicationText" {
-			return errors.New("unknown Appshots permission")
 		}
 		return nil
 	case "session.branch":
@@ -450,10 +419,6 @@ func (c Command) Validate() error {
 			return errors.New("invalid automatic archive interval")
 		}
 		return ValidateSubagentProfiles(c.Settings.Subagents)
-	case "attachment.add":
-		if c.Attachment == nil || c.Attachment.ID == "" {
-			return errors.New("attachment with ID is required")
-		}
 	case "attachment.release", "session.archive", "session.pin", "session.rename", "session.delete", "queue.remove", "queue.steer", "queue.send", "request.answer", "file.open", "file.save", "file.rename", "file.delete", "provider.toggle", "provider.connect", "device.toggle", "terminal.input", "terminal.close", "terminal.resize", "terminal.clear":
 		if c.ID == "" {
 			return errors.New("object ID is required")

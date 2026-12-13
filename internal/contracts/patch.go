@@ -43,7 +43,6 @@ const (
 	DomainSettings            PatchDomain = "settings"
 	DomainMetrics             PatchDomain = "metrics"
 	DomainAttachments         PatchDomain = "attachments"
-	DomainAppshots            PatchDomain = "appshots"
 	DomainPlugins             PatchDomain = "plugins"
 	DomainIntegrations        PatchDomain = "integrations"
 	DomainModelCatalog        PatchDomain = "modelCatalog"
@@ -58,7 +57,7 @@ var AllPatchDomains = []PatchDomain{
 	DomainAutomations, DomainAutomationRuns, DomainWorkflowRuns, DomainWorkflowDefinitions,
 	DomainContextUsage, DomainBackgroundTasks, DomainTerminals, DomainProjects, DomainFiles, DomainChanges,
 	DomainCommits, DomainRepoRefs, DomainModels, DomainProviders, DomainSettings, DomainMetrics,
-	DomainAttachments, DomainAppshots, DomainPlugins, DomainIntegrations, DomainModelCatalog,
+	DomainAttachments, DomainPlugins, DomainIntegrations, DomainModelCatalog,
 	DomainCapabilities, DomainDevices,
 }
 

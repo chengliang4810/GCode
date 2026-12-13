@@ -120,8 +120,6 @@ func (a *App) settingsRemovalDialog() {
 			textButton(tr("Remove")).Label(tr("Confirm delete")).OnClick(func() {
 				state.visibility().Set(false)
 				switch state.Kind {
-				case "virtualRoute":
-					a.dispatch(contracts.Command{Kind: "virtualRoute.delete", ID: state.ID})
 				case "provider":
 					a.dispatch(contracts.Command{Kind: "provider.delete", ID: state.ID})
 				case "mcp", "skill", "command":
@@ -201,7 +199,6 @@ func (a *App) selectSettingsSection(section string) {
 	a.dismissProviderImport()
 	a.dismissProviderExport()
 	a.section = section
-	a.routeEditor.visibility().Set(false)
 	a.syncCloudSettingsPage()
 	if section == "Personalization" {
 		a.loadGlobalAgentsDraft()

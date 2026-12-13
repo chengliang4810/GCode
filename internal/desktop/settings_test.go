@@ -8,7 +8,6 @@ import (
 
 	"gcode/internal/design"
 	"gcode/internal/mock"
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -436,63 +435,5 @@ func TestFilesAutosaveOnlyShowsOriginalDelayChoices(t *testing.T) {
 	}
 	if snapshot.Settings.Files.AutosaveDelay != 600 {
 		t.Fatal("autosave selection did not persist")
-	}
-}
-
-func TestAppshotsUsesNativeRecordingAndBackendPermissionStates(t *testing.T) {
-	if err := assets.RegisterFonts(); err != nil {
-		t.Fatal(err)
-	}
-	backend, err := mock.New(mock.Options{Instant: true, Platform: "darwin"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	useEnglishSettings(t, backend)
-	app, err := New(backend)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(app.Close)
-	app.palette = design.Palette("gcode-dark", true)
-	tt := ui.NewTester(func() {
-		c := ui.Current()
-		c.SetTheme(app.palette.UI())
-		ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-			ui.Column().Style(s.Padding(20), s.Gap(16)).Children(func() { app.appshotSettings() })
-		})
-	}, 900, 900)
-	for _, title := range []string{"Capture Appshots", "Capture sound", "Global shortcut", "Destination", "Window capture", "Application text"} {
-		if !tt.HasText(title) {
-			t.Fatalf("missing source row %q", title)
-		}
-	}
-	if tt.HasText("Include cursor") || tt.HasText("Allow window capture") {
-		t.Fatal("unexpected source row or permission action while Appshots are off")
-	}
-	if err := tt.Click("Toggle Capture Appshots"); err != nil {
-		t.Fatal(err)
-	}
-	if err := tt.Click("Allow window capture"); err != nil {
-		t.Fatal(err)
-	}
-	if err := tt.Click("Enable text capture"); err != nil {
-		t.Fatal(err)
-	}
-	if err := tt.Click("Edit shortcut for Global shortcut"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Key(ui.Cmd|ui.Alt|ui.Shift, ui.KeyY)
-	if err := tt.Click("Choose Appshot destination"); err != nil {
-		t.Fatal(err)
-	}
-	if err := tt.Click("New session"); err != nil {
-		t.Fatal(err)
-	}
-	snapshot, err := backend.Snapshot(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if snapshot.AppshotCapabilities.WindowCapture != "ready" || snapshot.AppshotCapabilities.ApplicationText != "ready" || snapshot.Settings.Appshots.Shortcut != "Mod+Alt+Shift+Y" || snapshot.Settings.Appshots.Destination != "newSession" {
-		t.Fatal("Appshots preferences or permission responses did not reach the backend")
 	}
 }
