@@ -255,7 +255,8 @@ func (s *State) renderTabTooltip(pass tabTooltipPass) {
 				style.MaxWidth(width), style.Padding(6, 9), style.Radius(6), style.BorderWidth(1), style.BorderColor(p.Border),
 				style.Background(p.Input.Over(p.Background)), style.TextColor(p.Muted), style.Font(tabTooltipFontFamily()),
 				style.FontWeight(400), style.FontSize(size), style.FixedLineHeight(func() float32 { return tabTooltipLineHeight(size, scale.Get()) }))
-		if layout := c.ShapeText(owner.text, style.Of(style.Font(tabTooltipFontFamily()), style.FontSize(size), style.FontWeight(400)), 0); layout.Width > width-20 {
+		features := style.FontFeatures(design.ReferenceFontFeatures())
+		if layout := c.ShapeText(owner.text, style.Of(style.Font(tabTooltipFontFamily()), style.FontSize(size), style.FontWeight(400), features), 0); layout.Width > width-20 {
 			// An implicit width is constrained by the overlay's window width.
 			// The card keeps its wrapping width even when part of it is clipped.
 			card.Style(style.Width(width))
@@ -268,9 +269,9 @@ func (s *State) renderTabTooltip(pass tabTooltipPass) {
 		})
 		ui.Watch(card.Size().Get, func(size, _ ui.Size) { measured.Set(size) })
 		card.Children(func() {
-			ui.Text(owner.text).Style(style.Dynamic(func() style.Attr {
+			ui.Text(owner.text).Style(features, style.Dynamic(func() style.Attr {
 				if minWidth := tabTooltipLeafMinWidth(owner.text, size, width-20); minWidth > 0 {
-					return style.Of(style.FontFeatures(design.ReferenceFontFeatures()), style.MinWidth(minWidth))
+					return style.MinWidth(minWidth)
 				}
 				return style.Attr{}
 			}))
