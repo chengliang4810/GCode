@@ -55,7 +55,22 @@ func appendDiagnosticLog(store *Store, rootID, directory, name string, line []by
 	}
 	info, err := file.Stat()
 	if err == nil && info.Size()+int64(len(line)) > RuntimeLogMaxFileBytes {
-		err = file.Truncate(0)
+		// Windows append-only handles cannot truncate. Use a write handle
+		// only at rollover and check its identity before changing the file.
+		writer, openErr := openRuntimeRegular(dir, name, os.O_WRONLY)
+		if openErr != nil {
+			return errors.Join(openErr, file.Close())
+		}
+		current, statErr := writer.Stat()
+		switch {
+		case statErr != nil:
+			err = statErr
+		case !os.SameFile(info, current):
+			err = errors.New("diagnostic log changed during rotation")
+		default:
+			err = writer.Truncate(0)
+		}
+		err = errors.Join(err, writer.Close())
 	}
 	if err == nil {
 		_, err = file.Write(line)
