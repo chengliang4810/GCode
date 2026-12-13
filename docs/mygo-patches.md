@@ -7,7 +7,7 @@ GCode 固定使用 [MyGo v1.0.0-beta.13](https://github.com/egoist/mygo/releases
 | 顺序 | 补丁 | 本地行为 |
 | --- | --- | --- |
 | 1 | [平台](../patches/mygo-v1.0.0-beta.13-01-platform.patch) | Windows UIA 约定测试、WebView2 隔离数据目录及 Android 表面补帧。 |
-| 2 | [构建与打包](../patches/mygo-v1.0.0-beta.13-02-build-and-packaging.patch) | 安装包命名与发布配置、Android 导航栏对比度主题。导航栏选项见上游草稿 [#3674](https://github.com/egoist/mygo/pull/3674)。 |
+| 2 | [构建与打包](../patches/mygo-v1.0.0-beta.13-02-build-and-packaging.patch) | 安装包命名与发布配置、Android 导航栏对比度主题。导航栏选项见上游 PR [#3674](https://github.com/egoist/mygo/pull/3674)。 |
 | 3 | [版本检查](../patches/mygo-v1.0.0-beta.13-03-update-check.patch) | 供手机原生界面复用版本比较和译文。对应上游 [#3401](https://github.com/egoist/mygo/pull/3401)。 |
 | 4 | [行内链接输入](../patches/mygo-v1.0.0-beta.13-04-inline-link-input.patch) | 保留点击打开、跨链接拖选以及链接自己的键盘处理。本地同步了上游草稿 [#3460](https://github.com/egoist/mygo/pull/3460) 的审阅修复和三项拖选回归。 |
 | 5 | [无头桌面 E2E](../patches/mygo-v1.0.0-beta.13-05-headless-e2e.patch) | 测试构建在内存平台运行事件和渲染。 |
