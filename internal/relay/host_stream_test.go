@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"os"
 	"testing"
 	"time"
 )
@@ -254,5 +255,66 @@ func TestHostConnectionCannotOpenStream(t *testing.T) {
 	host := f.dialHost(t)
 	if _, err := host.OpenStream(); !errors.Is(err, ErrHostHasNoStream) {
 		t.Fatalf("OpenStream on a host connection = %v, want ErrHostHasNoStream", err)
+	}
+}
+
+func TestClientCannotReopenStreamAfterReaderExits(t *testing.T) {
+	f := newFixture(t, Limits{})
+	host := f.dialHost(t)
+	client := f.dialClient(t)
+	stream, err := client.OpenStream()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	if _, err := client.OpenStream(); !errors.Is(err, ErrStreamDuplicate) {
+		t.Fatalf("duplicate open = %v, want ErrStreamDuplicate", err)
+	}
+	peer := awaitAccepted(t, acceptWithin(t, host))
+	if err := peer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-client.loopDone:
+	case <-time.After(3 * time.Second):
+		t.Fatal("client reader did not exit after peer closed")
+	}
+	if reopened, err := client.OpenStream(); reopened != nil || !errors.Is(err, ErrStreamDuplicate) {
+		t.Fatalf("reopened stream without a reader: conn=%v err=%v", reopened, err)
+	}
+}
+
+func TestStreamDeadlineDoesNotLeakAfterEOF(t *testing.T) {
+	stream := newAcceptedStream(nil, "test")
+	deadline := time.Now().Add(time.Hour)
+	_ = stream.SetReadDeadline(deadline)
+	stream.fail(io.EOF)
+	if stream.timer != nil {
+		stream.timer.Stop()
+		t.Fatal("stream still holds its read timer after EOF")
+	}
+	_ = stream.SetReadDeadline(deadline)
+	if stream.timer != nil {
+		stream.timer.Stop()
+		t.Fatal("setting a deadline rearmed the read timer after EOF")
+	}
+}
+
+func TestStreamIgnoresEmptyFramesAndPreservesDataAcrossDeadline(t *testing.T) {
+	stream := newAcceptedStream(nil, "test")
+	stream.deliver(nil)
+	if len(stream.queue) != 0 {
+		t.Fatal("empty frames consume queue entries without counting against the byte limit")
+	}
+	stream.deliver([]byte("x"))
+	_ = stream.SetReadDeadline(time.Now().Add(-time.Second))
+	var buf [1]byte
+	if n, err := stream.Read(buf[:]); n != 0 || !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatalf("read after deadline = (%d, %v), want timeout without consuming buffered data", n, err)
+	}
+	_ = stream.SetReadDeadline(time.Time{})
+	stream.fail(io.EOF)
+	if n, err := stream.Read(buf[:]); n != 1 || err != nil || buf[0] != 'x' {
+		t.Fatalf("read after reset = (%d, %v, %q), want queued data", n, err, buf)
 	}
 }

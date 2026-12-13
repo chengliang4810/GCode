@@ -88,6 +88,8 @@ func tunnel(target contracts.Target, roots *x509.CertPool, connect func(context.
 		// The tunnel has one destination, so the address net/http passes is
 		// ignored on purpose: it names the host's origin, which only the TLS
 		// name and the Host header need.
+		ctx, cancel := context.WithTimeout(ctx, dialTimeout)
+		defer cancel()
 		connection, err := connect(ctx)
 		if err != nil {
 			return nil, DescribeRefusal(err)

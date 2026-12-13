@@ -26,6 +26,16 @@ import (
 
 const testHostID = "relaydialtest"
 
+func TestTunnelBoundsHandshakeWithoutCallerDeadline(t *testing.T) {
+	dial := tunnel(contracts.Target{}, nil, func(ctx context.Context) (*relay.Conn, error) {
+		if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > dialTimeout {
+			t.Fatalf("relay and host handshakes have no shared timeout: %v", deadline)
+		}
+		return nil, context.Canceled
+	})
+	_, _ = dial(t.Context(), "tcp", "")
+}
+
 // relayFixture is one relay on the loopback interface plus the two device
 // tokens a host and a client need. It is the smallest thing that behaves like
 // the public relay: a host registers, a client opens one stream and gets a pipe.

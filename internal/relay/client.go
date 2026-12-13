@@ -193,7 +193,9 @@ func dial(ctx context.Context, baseURL, role, token string, options DialOptions)
 	if timeout <= 0 {
 		timeout = 15 * time.Second
 	}
-	dialer := &net.Dialer{Timeout: timeout}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	var dialer net.Dialer
 	address := target.Host
 	if !strings.Contains(address, ":") {
 		if target.Scheme == "wss" {
@@ -206,6 +208,22 @@ func dial(ctx context.Context, baseURL, role, token string, options DialOptions)
 	if err != nil {
 		return nil, err
 	}
+	// A canceled dial must unblock every handshake read, including the HTTP
+	// upgrade. Stop watching before handing a live socket to the caller.
+	stop := context.AfterFunc(ctx, func() { _ = socket.Close() })
+	conn, err := upgradeClient(ctx, socket, target, role, token, options)
+	stop()
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		err = ctxErr
+	}
+	if err != nil {
+		_ = socket.Close()
+		return nil, err
+	}
+	return conn, nil
+}
+
+func upgradeClient(ctx context.Context, socket net.Conn, target *url.URL, role, token string, options DialOptions) (*Conn, error) {
 	raw := socket
 	if target.Scheme == "wss" {
 		tlsConfig := options.TLSConfig
@@ -218,14 +236,12 @@ func dial(ctx context.Context, baseURL, role, token string, options DialOptions)
 		}
 		secure := tls.Client(raw, config)
 		if err := secure.HandshakeContext(ctx); err != nil {
-			_ = raw.Close()
 			return nil, err
 		}
 		raw = secure
 	}
 	key, err := newHandshakeKey()
 	if err != nil {
-		_ = raw.Close()
 		return nil, err
 	}
 	request := "GET " + target.RequestURI() + " HTTP/1.1\r\n" +
@@ -244,16 +260,12 @@ func dial(ctx context.Context, baseURL, role, token string, options DialOptions)
 		request += passwordHeader + ": " + base64.RawStdEncoding.EncodeToString([]byte(options.Password)) + "\r\n"
 	}
 	request += "\r\n"
-	_ = raw.SetWriteDeadline(time.Now().Add(timeout))
 	if _, err := io.WriteString(raw, request); err != nil {
-		_ = raw.Close()
 		return nil, err
 	}
-	_ = raw.SetReadDeadline(time.Now().Add(timeout))
 	reader := bufio.NewReader(raw)
 	response, err := http.ReadResponse(reader, nil)
 	if err != nil {
-		_ = raw.Close()
 		return nil, err
 	}
 	if response.StatusCode != http.StatusSwitchingProtocols {
@@ -269,30 +281,17 @@ func dial(ctx context.Context, baseURL, role, token string, options DialOptions)
 		return nil, refusal
 	}
 	if !strings.EqualFold(response.Header.Get("Upgrade"), "websocket") {
-		_ = raw.Close()
 		return nil, errors.New("relay did not switch protocols")
 	}
 	if accept := acceptKey(key); !strings.EqualFold(response.Header.Get("Sec-WebSocket-Accept"), accept) {
-		_ = raw.Close()
 		return nil, errors.New("relay returned a wrong websocket accept key")
 	}
-	_ = raw.SetWriteDeadline(time.Time{})
 	conn := &Conn{ws: &wsConn{conn: raw, reader: reader, maskWrites: true}}
 	if role == "client" || role == "pair" {
-		// Keep the upgrade read deadline through hello and stop watching ctx
-		// before handing the connection to the caller.
-		stop := context.AfterFunc(ctx, func() { _ = socket.Close() })
-		err := conn.readHello()
-		stop()
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			err = ctxErr
-		}
-		if err != nil {
-			_ = socket.Close()
+		if err := conn.readHello(); err != nil {
 			return nil, err
 		}
 	}
-	_ = raw.SetReadDeadline(time.Time{})
 	return conn, nil
 }
 

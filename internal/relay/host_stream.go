@@ -63,22 +63,10 @@ func (c *Conn) OpenStream() (net.Conn, error) {
 	if c.stream == "" {
 		return nil, ErrHostHasNoStream
 	}
-	c.startAccept()
-	stream := newAcceptedStream(c, c.stream)
-	// 一条客户端连接就是一条流：关流等于关连接，这样中继那边的客户端记录
-	// 才能被回收，而不是留下一条没人读的管道。
-	stream.closeConn = true
-	c.streamMu.Lock()
-	if c.streams == nil {
-		c.streamMu.Unlock()
-		return nil, net.ErrClosed
-	}
-	if _, taken := c.streams[c.stream]; taken {
-		c.streamMu.Unlock()
+	stream := c.startAccept()
+	if stream == nil {
 		return nil, ErrStreamDuplicate
 	}
-	c.streams[c.stream] = stream
-	c.streamMu.Unlock()
 	return stream, nil
 }
 
@@ -115,6 +103,9 @@ type Stream interface {
 // AcceptStream 等待中继推来的下一对端流，并把它变成已剥掉前缀的 net.Conn。
 // 只有宿主连接会产生新流；连接结束时返回原因。
 func (c *Conn) AcceptStream() (Stream, error) {
+	if c.stream != "" {
+		return nil, errors.New("relay: only host connections can accept streams")
+	}
 	c.startAccept()
 	select {
 	case stream := <-c.accepts:
@@ -124,16 +115,25 @@ func (c *Conn) AcceptStream() (Stream, error) {
 	}
 }
 
-// startAccept 启动唯一的读循环。它只跑一次。
-func (c *Conn) startAccept() {
+// 客户端必须在读循环启动前登记唯一的流，否则首帧或关流通知可能提前到达。
+// 只有首次调用者拿到该流，读循环退出后也不能重新打开。
+func (c *Conn) startAccept() *acceptedStream {
+	var client *acceptedStream
 	c.streamOnce.Do(func() {
 		c.streamMu.Lock()
 		c.streams = make(map[string]*acceptedStream)
-		c.accepts = make(chan *acceptedStream, maxPairedDevices*MaxStreamsPerDevice+MaxPairStreamsPerHost)
+		if c.stream == "" {
+			c.accepts = make(chan *acceptedStream, maxPairedDevices*MaxStreamsPerDevice+MaxPairStreamsPerHost)
+		} else {
+			client = newAcceptedStream(c, c.stream)
+			client.closeConn = true
+			c.streams[c.stream] = client
+		}
 		c.loopDone = make(chan struct{})
 		c.streamMu.Unlock()
 		go c.acceptLoop()
 	})
+	return client
 }
 
 // streamOnceStarted 报告读侧是否已由字节流循环接管。
@@ -159,7 +159,7 @@ func (c *Conn) acceptLoop() {
 	c.streamMu.Lock()
 	c.loopErr = err
 	streams := c.streams
-	c.streams = make(map[string]*acceptedStream)
+	c.streams = nil
 	c.streamMu.Unlock()
 	close(c.loopDone)
 	for _, stream := range streams {
@@ -321,12 +321,15 @@ func (s *acceptedStream) Read(p []byte) (int, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for len(s.queue) == 0 {
-		if s.err != nil {
+	for {
+		if len(s.queue) == 0 && s.err != nil {
 			return 0, s.err
 		}
 		if !s.readDeadline.IsZero() && !time.Now().Before(s.readDeadline) {
 			return 0, os.ErrDeadlineExceeded
+		}
+		if len(s.queue) != 0 {
+			break
 		}
 		s.cond.Wait()
 	}
@@ -334,7 +337,9 @@ func (s *acceptedStream) Read(p []byte) (int, error) {
 	s.queuedBytes -= n
 	if n < len(s.queue[0]) {
 		s.queue[0] = s.queue[0][n:]
+		s.cond.Signal()
 	} else {
+		s.queue[0] = nil
 		s.queue = s.queue[1:]
 	}
 	return n, nil
@@ -403,19 +408,28 @@ func (s *acceptedStream) SetDeadline(deadline time.Time) error {
 func (s *acceptedStream) SetReadDeadline(deadline time.Time) error {
 	s.mu.Lock()
 	s.readDeadline = deadline
-	if s.timer != nil {
-		s.timer.Stop()
-		s.timer = nil
-	}
-	if !deadline.IsZero() {
+	s.stopReadTimerLocked()
+	if s.err == nil && !deadline.IsZero() {
 		if wait := time.Until(deadline); wait > 0 {
-			s.timer = time.AfterFunc(wait, func() { s.cond.Broadcast() })
+			s.timer = time.AfterFunc(wait, func() {
+				// 与 Read 的时间检查和进入 Wait 互斥，避免错过唯一一次唤醒。
+				s.mu.Lock()
+				s.cond.Broadcast()
+				s.mu.Unlock()
+			})
 		}
 	}
 	s.mu.Unlock()
 	// 立刻唤醒一次：deadline 已经过去时不用等任何数据到达。
 	s.cond.Broadcast()
 	return nil
+}
+
+func (s *acceptedStream) stopReadTimerLocked() {
+	if s.timer != nil {
+		s.timer.Stop()
+		s.timer = nil
+	}
 }
 
 // SetWriteDeadline 只记录上限，下一次 Write 开始前检查。
@@ -429,6 +443,9 @@ func (s *acceptedStream) SetWriteDeadline(deadline time.Time) error {
 // deliver 在读循环里投递一块净荷。队列满说明消费者失速：断开这条流，
 // 保留整条连接，其它流不受牵连。
 func (s *acceptedStream) deliver(payload []byte) {
+	if len(payload) == 0 {
+		return
+	}
 	s.mu.Lock()
 	if s.err != nil {
 		s.mu.Unlock()
@@ -466,6 +483,7 @@ func (s *acceptedStream) fail(err error) {
 	s.mu.Lock()
 	if s.err == nil {
 		s.err = err
+		s.stopReadTimerLocked()
 	}
 	s.mu.Unlock()
 	s.cond.Broadcast()
