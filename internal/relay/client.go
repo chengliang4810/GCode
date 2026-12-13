@@ -196,15 +196,15 @@ func dial(ctx context.Context, baseURL, role, token string, options DialOptions)
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var dialer net.Dialer
-	address := target.Host
-	if !strings.Contains(address, ":") {
+	port := target.Port()
+	if port == "" {
 		if target.Scheme == "wss" {
-			address += ":443"
+			port = "443"
 		} else {
-			address += ":80"
+			port = "80"
 		}
 	}
-	socket, err := dialer.DialContext(ctx, "tcp", address)
+	socket, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(target.Hostname(), port))
 	if err != nil {
 		return nil, err
 	}

@@ -23,6 +23,18 @@ func TestDialClientRequiresTLSOutsideLoopback(t *testing.T) {
 	}
 }
 
+func TestDialIPv6DefaultPort(t *testing.T) {
+	// The dialer parses the address before observing cancellation. No listener
+	// or access to the machine's default HTTP and HTTPS ports is needed.
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	for _, address := range []string{"ws://[::1]", "wss://[::1]", "wss://[::1]:27656"} {
+		if _, err := DialPair(ctx, address, "loopback", DialOptions{}); !errors.Is(err, context.Canceled) {
+			t.Errorf("dial %s: got %v, want a valid address and a canceled dial", address, err)
+		}
+	}
+}
+
 func TestDialTimeoutIncludesRelayTLS(t *testing.T) {
 	// TCP connects, but the server never sends its TLS handshake.
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
