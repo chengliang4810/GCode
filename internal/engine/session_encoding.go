@@ -1,8 +1,11 @@
 package engine
 
 import (
+	"bufio"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"io"
 	"reflect"
 	"time"
 
@@ -27,7 +30,6 @@ type sessionEncoding struct {
 	history      encodedMessages[model.Message]
 	context      encodedMessages[model.Message]
 	imageDigests map[string]imageBlob
-	bytes        int
 	weight       int
 	entries      int
 	used         uint64
@@ -68,9 +70,38 @@ func (e *Engine) recordEncoding(id string) *sessionEncoding {
 	return e.performance.encoding.session(id)
 }
 
-// Completed messages reuse their encoding. Frozen comparison values detect
-// in-place changes; each record still commits as a complete checksummed file.
-func (e *Engine) marshalSessionRecord(disk sessionDisk) ([]byte, error) {
+// Reuse encoded messages for both the content address and the atomic write.
+// The record can be larger than the encoding cache; never join its parts.
+type sessionRecord [][]byte
+
+func (record sessionRecord) checksum() (sum [sha256.Size]byte) {
+	h := sha256.New()
+	for _, part := range record {
+		h.Write(part)
+	}
+	h.Sum(sum[:0])
+	return sum
+}
+
+func (record sessionRecord) write(w io.Writer) error {
+	const maxBuffer = 32 << 10
+	size := 0
+	for _, part := range record {
+		size += len(part)
+		if size >= maxBuffer {
+			break
+		}
+	}
+	out := bufio.NewWriterSize(w, min(size, maxBuffer))
+	for _, part := range record {
+		if _, err := out.Write(part); err != nil {
+			return err
+		}
+	}
+	return out.Flush()
+}
+
+func (e *Engine) encodeSessionRecord(disk sessionDisk) (sessionRecord, error) {
 	cache := e.recordEncoding(disk.SessionID)
 	disk.packChangeTexts()
 	disk.ContextFromHistory = len(disk.History) > 0 && reflect.DeepEqual(disk.History, disk.Context)
@@ -84,39 +115,35 @@ func (e *Engine) marshalSessionRecord(disk sessionDisk) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	messages, err := encodeMessageParts(disk.Messages, &cache.messages, cache, cloneDisplayMessage)
-	if err != nil {
-		return nil, err
-	}
-	history, err := encodeMessageParts(disk.History, &cache.history, cache, cloneExecutionMessage)
-	if err != nil {
-		return nil, err
-	}
-	context := disk.Context
-	if disk.ContextFromHistory {
-		context = nil
-	}
-	executionContext, err := encodeMessageParts(context, &cache.context, cache, cloneExecutionMessage)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]byte, 0, len(header)+messages.size+history.size+executionContext.size+64)
-	out = append(out, header[:len(header)-1]...)
-	out = append(out, `,"messages":`...)
-	out = messages.appendTo(out)
-	out = append(out, `,"history":`...)
-	out = history.appendTo(out)
+	count := len(disk.Messages) + len(disk.History)
 	if !disk.ContextFromHistory {
-		out = append(out, `,"context":`...)
-		out = executionContext.appendTo(out)
+		count += len(disk.Context)
 	}
-	return append(out, '}'), nil
+	parts := make(sessionRecord, 0, 2*min(count, sessionEncodingEntries)+16)
+	parts = append(parts, header[:len(header)-1], []byte(`,"messages":`))
+	if err := cache.messages.encode(&parts, cache, disk.Messages, contracts.Message.Clone); err != nil {
+		return nil, err
+	}
+	parts = append(parts, []byte(`,"history":`))
+	if err := cache.history.encode(&parts, cache, disk.History, cloneExecutionMessage); err != nil {
+		return nil, err
+	}
+	if disk.ContextFromHistory {
+		cache.context.trim(cache, 0)
+	} else {
+		parts = append(parts, []byte(`,"context":`))
+		if err := cache.context.encode(&parts, cache, disk.Context, cloneExecutionMessage); err != nil {
+			return nil, err
+		}
+	}
+	return append(parts, []byte("}")), nil
 }
 
 func decodeSessionRecord(data []byte, disk *sessionDisk) error {
 	if err := json.Unmarshal(data, disk); err != nil {
 		return err
 	}
+	disk.shareMessageText()
 	if disk.ContextFromHistory {
 		if disk.Context != nil || disk.History == nil {
 			return errors.New("invalid shared conversation context")
@@ -127,84 +154,102 @@ func decodeSessionRecord(data []byte, disk *sessionDisk) error {
 	return disk.unpackChangeTexts()
 }
 
-type messageEncodingParts struct {
-	chunks [][]byte
-	size   int
-	null   bool
-}
-
-func (p messageEncodingParts) appendTo(out []byte) []byte {
-	if p.null {
-		return append(out, "null"...)
-	}
-	out = append(out, '[')
-	for i, chunk := range p.chunks {
-		if i > 0 {
-			out = append(out, ',')
+// JSON decoding gives display, history and context separate copies of the
+// same text. Share only immutable strings, and discard the lookup on return.
+func (disk *sessionDisk) shareMessageText() {
+	seen := make(map[string]string)
+	share := func(text *string) {
+		if len(*text) < 256 {
+			return
 		}
-		out = append(out, chunk...)
+		if existing, ok := seen[*text]; ok {
+			*text = existing
+		} else {
+			seen[*text] = *text
+		}
 	}
-	return append(out, ']')
+	for _, message := range disk.Messages {
+		for i := range message.Blocks {
+			block := &message.Blocks[i]
+			share(&block.Text)
+			if block.Tool != nil {
+				share(&block.Tool.Args)
+				share(&block.Tool.Output)
+			}
+		}
+	}
+	for _, messages := range [][]model.Message{disk.History, disk.Context} {
+		for i := range messages {
+			message := &messages[i]
+			share(&message.Text)
+			share(&message.SourceText)
+			share(&message.Reasoning)
+			for j := range message.Calls {
+				share(&message.Calls[j].Arguments)
+			}
+		}
+	}
 }
 
-func cloneDisplayMessage(message contracts.Message) contracts.Message {
-	return message.Clone()
-}
 func cloneExecutionMessage(message model.Message) model.Message {
 	return model.CloneMessages([]model.Message{message})[0]
 }
 
-func encodeMessageParts[T any](source []T, cache *encodedMessages[T], owner *sessionEncoding, clone func(T) T) (messageEncodingParts, error) {
-	parts := messageEncodingParts{null: source == nil}
+func (cache *encodedMessages[T]) trim(owner *sessionEncoding, keep int) {
+	for _, entry := range cache.entries[keep:] {
+		owner.weight -= entry.cost
+		owner.entries--
+	}
+	clear(cache.entries[keep:])
+	cache.entries = cache.entries[:keep]
+}
+
+func (cache *encodedMessages[T]) encode(parts *sessionRecord, owner *sessionEncoding, source []T, clone func(T) T) error {
 	match := 0
 	for match < len(source) && match < len(cache.entries) && reflect.DeepEqual(&source[match], &cache.entries[match].value) {
 		match++
 	}
-	for _, entry := range cache.entries[match:] {
-		owner.bytes -= len(entry.data)
-		owner.weight -= entry.cost
-		owner.entries--
+	cache.trim(owner, match)
+	if source == nil {
+		*parts = append(*parts, []byte("null"))
+		return nil
 	}
-	clear(cache.entries[match:])
-	cache.entries = cache.entries[:match]
-	parts.chunks = make([][]byte, 0, match+2)
-	for i := range match {
-		parts.chunks = append(parts.chunks, cache.entries[i].data)
-		parts.size += len(cache.entries[i].data) + 1
-	}
-	for i := match; i < len(source); i++ {
+	out := append(*parts, []byte("["))
+	comma := []byte(",")
+	for i := range source {
+		if i > 0 {
+			out = append(out, comma)
+		}
+		if i < match {
+			out = append(out, cache.entries[i].data)
+			continue
+		}
 		data, err := json.Marshal(source[i])
 		if err != nil {
-			return parts, err
+			return err
 		}
+		out = append(out, data)
 		frozen := clone(source[i])
 		cost := len(data) + 2*int(reflect.TypeFor[encodedMessage[T]]().Size()) + ownedEncodingBytes(reflect.ValueOf(&frozen).Elem(), make(map[uintptr]bool))
 		if owner.weight+cost > sessionEncodingLimit || owner.entries >= sessionEncodingEntries {
 			// Encode an uncached tail in one pass. Per-message allocation on every
 			// save would make an exhausted cache slower than the standard encoder.
-			parts.chunks = append(parts.chunks, data)
-			parts.size += len(data) + 1
 			if i+1 == len(source) {
 				break
 			}
 			tail, err := json.Marshal(source[i+1:])
 			if err != nil {
-				return parts, err
+				return err
 			}
-			if len(tail) > 2 {
-				parts.chunks = append(parts.chunks, tail[1:len(tail)-1])
-				parts.size += len(tail)
-			}
+			out = append(out, comma, tail[1:len(tail)-1])
 			break
 		}
 		cache.entries = append(cache.entries, encodedMessage[T]{value: frozen, data: data, cost: cost})
-		owner.bytes += len(data)
 		owner.weight += cost
 		owner.entries++
-		parts.chunks = append(parts.chunks, data)
-		parts.size += len(data) + 1
 	}
-	return parts, nil
+	*parts = append(out, []byte("]"))
+	return nil
 }
 
 // Count frozen nested storage and retained strings as well as encoded bytes.

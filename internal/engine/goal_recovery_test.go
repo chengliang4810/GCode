@@ -173,6 +173,12 @@ func TestGoalReconcilesInterruptedEffectsBeforeRunningTools(t *testing.T) {
 		question = openGoalQuestion(s.Messages[session.ID])
 		return question != nil && s.Sessions[0].Status == contracts.AwaitingInput
 	}, session.ID)
+	questionID := question.ID
+	reopened = reopenGoalFixture(t, reopened)
+	waitSubagentState(t, reopened, func(s contracts.Snapshot) bool {
+		question = openGoalQuestion(s.Messages[session.ID])
+		return question != nil && question.ID == questionID && s.Sessions[0].Status == contracts.AwaitingInput
+	}, session.ID)
 	if work.Load() != 0 {
 		t.Fatal("the host attempted more work with an unresolved unscoped effect")
 	}

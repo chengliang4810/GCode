@@ -39,7 +39,7 @@ func (e *Engine) persistWithWriterLocked(required []string, readLive bool, commi
 		teamCheckpoints: e.teamCheckpoints,
 		history:         e.history, context: e.context, contextMemories: e.contextMemories,
 		prompts: e.prompts, loadedSessions: e.loadedSessions,
-		sessionRecords: e.sessionRecords, sessionHashes: e.sessionHashes, sessionImages: e.sessionImages, imageGarbage: e.imageGarbage,
+		sessionRecords: e.sessionRecords, sessionImages: e.sessionImages, imageGarbage: e.imageGarbage,
 		goalSchedules: e.goalSchedules, goalCheckpoints: e.goalCheckpoints,
 		toolOutputRefs: e.toolOutputRefs, pendingSessionCleanup: e.pendingSessionCleanup,
 		sessionDirty: maps.Clone(e.sessionDirty),
@@ -71,7 +71,7 @@ func (e *Engine) persistWithWriterLocked(required []string, readLive bool, commi
 	// output references only change after the writer commits the index.
 	e.state.Terminals = writer.state.Terminals
 	if err == nil {
-		e.sessionRecords, e.sessionHashes = writer.sessionRecords, writer.sessionHashes
+		e.sessionRecords = writer.sessionRecords
 		e.goalSchedules = writer.goalSchedules
 		e.toolOutputRefs = writer.toolOutputRefs
 		e.sessionImages = writer.sessionImages

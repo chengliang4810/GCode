@@ -25,7 +25,6 @@ func benchmarkSessionPersistenceCore(b *testing.B, count int) *Engine {
 	}
 	core := &Engine{
 		storage:        store,
-		sessionHashes:  make(map[string][32]byte),
 		sessionRecords: make(map[string]string),
 		loadedSessions: make(map[string]bool),
 		history:        make(map[string][]model.Message),
@@ -78,6 +77,20 @@ func BenchmarkPersistDirtySessionAmong100(b *testing.B) {
 		core.mu.Unlock()
 		if err != nil {
 			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkSessionRollbackAmong100(b *testing.B) {
+	core := benchmarkSessionPersistenceCore(b, 100)
+	core.mu.Lock()
+	core.evictIdleSessionsLocked()
+	core.mu.Unlock()
+	cmd := contracts.Command{Kind: "queue.remove", ID: "no-such-entry"}
+	b.ReportAllocs()
+	for b.Loop() {
+		if err := core.Execute(b.Context(), cmd); err == nil {
+			b.Fatal("expected a rejected queue mutation")
 		}
 	}
 }

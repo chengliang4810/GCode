@@ -16,16 +16,7 @@ import (
 )
 
 func (e *Engine) ownedSessionToolOutputs(session contracts.Session) []string {
-	directory, err := e.storage.Resolve(session.StorageRootID)
-	if err != nil {
-		return nil
-	}
-	root, err := os.OpenRoot(directory)
-	if err != nil {
-		return nil
-	}
-	defer root.Close()
-	folder, err := openSessionDirectory(root, session.ID)
+	folder, err := e.openStoredSessionDirectory(session.StorageRootID, session.ID)
 	if err != nil {
 		return nil
 	}
@@ -34,6 +25,7 @@ func (e *Engine) ownedSessionToolOutputs(session contracts.Session) []string {
 	if err != nil {
 		return nil
 	}
+	directory := results.Name()
 	files, err := fs.ReadDir(results.FS(), ".")
 	_ = results.Close()
 	if err != nil {
@@ -43,7 +35,7 @@ func (e *Engine) ownedSessionToolOutputs(session contracts.Session) []string {
 	for _, file := range files {
 		name := file.Name()
 		if file.Type().IsRegular() && validToolOutputName(name) {
-			paths = append(paths, filepath.Join(directory, "sessions", session.ID, "tool-results", name))
+			paths = append(paths, filepath.Join(directory, name))
 		}
 	}
 	_ = folder.Remove("tool-results") // only removes an empty directory

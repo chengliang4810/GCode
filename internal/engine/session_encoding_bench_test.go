@@ -1,7 +1,9 @@
 package engine
 
 import (
+	"encoding/json"
 	"fmt"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -23,8 +25,56 @@ func BenchmarkSessionRecordProgressEncoding(b *testing.B) {
 		// Progress mutates the current display message without changing the
 		// previous completed exchanges, as with streaming model output.
 		disk.Messages[len(disk.Messages)-1].Usage.InputTokens++
-		if _, err := core.marshalSessionRecord(disk); err != nil {
+		if _, err := core.encodeSessionRecord(disk); err != nil {
 			b.Fatal(err)
 		}
 	}
+}
+
+func BenchmarkSessionRecordLargeCommit(b *testing.B) {
+	core := benchmarkSessionPersistenceCore(b, 1)
+	id := core.state.Sessions[0].ID
+	text := strings.Repeat("a", 8<<20)
+	core.state.Messages[id][0].Blocks[0].Text = text
+	core.history[id][0].Text = text
+	core.context[id][0].Text = text
+	b.ReportAllocs()
+	for b.Loop() {
+		core.mu.Lock()
+		core.state.Messages[id][0].Usage.InputTokens++
+		err := core.persistLocked(id)
+		core.mu.Unlock()
+		if err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkSessionRecordLoadedHeap(b *testing.B) {
+	text := strings.Repeat("a", 8<<20)
+	data, err := json.Marshal(sessionDisk{
+		Messages:           []contracts.Message{{Role: "assistant", Blocks: []contracts.Block{{Kind: "text", Text: text}}}},
+		History:            []model.Message{{Role: "assistant", Text: text}},
+		ContextFromHistory: true,
+	})
+	if err != nil {
+		b.Fatal(err)
+	}
+	var before, after runtime.MemStats
+	// Drop the encoder's pooled buffer before measuring the decoded record.
+	runtime.GC()
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	var loaded sessionDisk
+	for b.Loop() {
+		loaded = sessionDisk{}
+		if err := decodeSessionRecord(data, &loaded); err != nil {
+			b.Fatal(err)
+		}
+	}
+	runtime.GC()
+	runtime.ReadMemStats(&after)
+	runtime.KeepAlive(data)
+	runtime.KeepAlive(loaded)
+	b.ReportMetric(float64(int64(after.HeapAlloc)-int64(before.HeapAlloc)), "retained-B")
 }

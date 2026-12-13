@@ -1,13 +1,13 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 	"time"
 
 	"gcode/internal/agent"
@@ -64,7 +64,7 @@ func goalToolNeedsReceipt(name string) bool {
 func goalEffectSignature(cwd, name string, raw json.RawMessage) string {
 	// Normalize object order and insignificant whitespace across model retries.
 	var value any
-	decoder := json.NewDecoder(strings.NewReader(string(raw)))
+	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()
 	if decoder.Decode(&value) == nil {
 		raw, _ = json.Marshal(value)

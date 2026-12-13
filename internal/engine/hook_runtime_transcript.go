@@ -217,16 +217,7 @@ func redactHookTranscriptValue(value any, redact func(string) string) any {
 // Explicit conversation deletion verifies ownership before collecting the
 // derived transcript; malformed or foreign records are left untouched.
 func (e *Engine) removeHookTranscript(session contracts.Session) {
-	directory, err := e.storage.Resolve(session.StorageRootID)
-	if err != nil {
-		return
-	}
-	root, err := os.OpenRoot(directory)
-	if err != nil {
-		return
-	}
-	defer root.Close()
-	folder, err := openSessionDirectory(root, session.ID)
+	folder, err := e.openStoredSessionDirectory(session.StorageRootID, session.ID)
 	if err != nil {
 		return
 	}

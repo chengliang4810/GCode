@@ -311,7 +311,6 @@ func (e *Engine) spawnSubagentLocked(
 		delete(e.context, child.ID)
 		delete(e.state.Messages, child.ID)
 		delete(e.loadedSessions, child.ID)
-		delete(e.sessionHashes, child.ID)
 		delete(e.sessionRecords, child.ID)
 		e.sessionDirty = priorDirty
 		e.releaseEmptySessionDirectories(child)

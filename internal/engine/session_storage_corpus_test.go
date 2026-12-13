@@ -79,10 +79,11 @@ func TestSessionStorageCorpus(t *testing.T) {
 		}
 		imagesOnly += int64(len(full))
 		withContext := len(full)
-		body, err := core.marshalSessionRecord(disk)
+		parts, err := core.encodeSessionRecord(disk)
 		if err != nil {
 			t.Fatal(err)
 		}
+		body := bytes.Join(parts, nil)
 		var header struct {
 			Shared bool `json:"contextFromHistory"`
 		}
@@ -104,7 +105,7 @@ func TestSessionStorageCorpus(t *testing.T) {
 		if err := os.MkdirAll(folder, 0700); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := core.writeSessionRecord(disk.Session, record, body); err != nil {
+		if _, err := core.writeSessionRecord(disk.Session, record, parts); err != nil {
 			t.Fatal(err)
 		}
 		info, err := os.Stat(filepath.Join(folder, record+".json"))

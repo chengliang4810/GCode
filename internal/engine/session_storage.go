@@ -65,7 +65,6 @@ type sessionDisk struct {
 }
 
 func (e *Engine) loadPersistence() error {
-	e.sessionHashes = make(map[string][32]byte)
 	e.loadedSessions = make(map[string]bool)
 	e.sessionRecords = make(map[string]string)
 	data, err := os.ReadFile(filepath.Join(e.storage.ConfigDirectory(), "engine.json"))
@@ -147,25 +146,16 @@ func (e *Engine) loadSessionLocked(session contracts.Session) error {
 	if err != nil {
 		return err
 	}
-	e.installSessionDiskLocked(disk, record)
+	e.installSessionDiskLocked(disk)
 	return nil
 }
 
 func (e *Engine) readSessionDisk(session contracts.Session, record string) (sessionDisk, error) {
 	var disk sessionDisk
-	root, err := e.storage.Resolve(session.StorageRootID)
-	if err != nil {
-		return disk, err
-	}
-	handle, err := os.OpenRoot(root)
-	if err != nil {
-		return disk, err
-	}
-	defer handle.Close()
 	if !validRecordHash(record) {
 		return disk, errors.New("conversation record is missing from the index")
 	}
-	folder, err := openSessionDirectory(handle, session.ID)
+	folder, err := e.openStoredSessionDirectory(session.StorageRootID, session.ID)
 	if err != nil {
 		return disk, err
 	}
@@ -188,7 +178,7 @@ func (e *Engine) readSessionDisk(session contracts.Session, record string) (sess
 	return disk, nil
 }
 
-func (e *Engine) installSessionDiskLocked(disk sessionDisk, record string) {
+func (e *Engine) installSessionDiskLocked(disk sessionDisk) {
 	session := disk.Session
 	e.state.Messages[session.ID] = disk.Messages
 	e.history[session.ID], e.context[session.ID] = disk.History, disk.Context
@@ -212,11 +202,6 @@ func (e *Engine) installSessionDiskLocked(disk sessionDisk, record string) {
 	}
 	// 之前用过工作流的会话不因为重启而失去这个能力。
 	e.activateWorkflowSessionWithHistoryLocked(session.ID)
-	// Record the committed bytes before recovery changes any shared slices.
-	var hash [32]byte
-	decoded, _ := hex.DecodeString(record)
-	copy(hash[:], decoded)
-	e.sessionHashes[session.ID] = hash
 	e.reconcileSessionLocked(session.ID)
 }
 
@@ -265,7 +250,6 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 	if schedules == nil {
 		schedules = make(map[string]goalScheduleEntry)
 	}
-	hashes := maps.Clone(e.sessionHashes)
 	outputRefs := maps.Clone(e.toolOutputRefs)
 	if outputRefs == nil {
 		outputRefs = make(map[string][]string)
@@ -278,9 +262,6 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 	dirty := maps.Clone(e.sessionDirty)
 	if records == nil {
 		records = map[string]string{}
-	}
-	if hashes == nil {
-		hashes = map[string][32]byte{}
 	}
 	type pendingRecord struct {
 		rootID, sessionID, previous, name string
@@ -349,21 +330,16 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 		// Records are machine-owned JSON. Avoid a second full-body formatting
 		// pass and its allocations on every progress save.
 		previous := records[session.ID]
-		var hash [32]byte
 		var record string
-		var data []byte
+		var data sessionRecord
 		var created bool
 		imageHashes, err := e.storeSessionImages(&disk, imageCandidates)
 		if err == nil {
-			data, err = e.marshalSessionRecord(disk)
+			data, err = e.encodeSessionRecord(disk)
 		}
 		if err == nil {
-			hash = sha256.Sum256(data)
-			if committed, ok := e.sessionHashes[session.ID]; previous != "" && ok && committed == hash {
-				record = previous
-			} else {
-				record = hex.EncodeToString(hash[:])
-			}
+			hash := data.checksum()
+			record = hex.EncodeToString(hash[:])
 			created, err = e.writeSessionRecord(session, record, data)
 		}
 		if err != nil {
@@ -382,7 +358,7 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 		}
 		updateSessionImageRefs(images, session.ID, session.StorageRootID, imageHashes, imageCandidates)
 		outputRefs[session.ID] = toolOutputFiles(disk)
-		records[session.ID], hashes[session.ID] = record, hash
+		records[session.ID] = record
 		if goal := session.Goal; goal != nil && goal.Status == contracts.GoalActive && !session.Archived {
 			entry := scheduleForGoal(goal)
 			entry.HasTasks = disk.GoalCheckpoint != nil && len(disk.GoalCheckpoint.Tasks) > 0
@@ -399,7 +375,6 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 		if e.sessionIndex(sessionID) < 0 {
 			delete(records, sessionID)
 			delete(schedules, sessionID)
-			delete(hashes, sessionID)
 			delete(outputRefs, sessionID)
 			if _, queued := e.pendingSessionCleanup[sessionID]; queued {
 				delete(images, sessionID)
@@ -483,7 +458,7 @@ func (e *Engine) commitPersistence(required ...string) (resultErr error) {
 		}
 		e.indexHash, e.indexHashKnown = indexHash, true
 	}
-	e.sessionRecords, e.sessionHashes = records, hashes
+	e.sessionRecords = records
 	e.goalSchedules = schedules
 	e.toolOutputRefs = outputRefs
 	e.sessionImages = images
@@ -518,7 +493,7 @@ func validRecordHash(value string) bool {
 
 // Only newly created records belong to this transaction's rollback. A prior
 // commit may already reference the same content, even after a failed sync.
-func (e *Engine) writeSessionRecord(session contracts.Session, record string, data []byte) (created bool, err error) {
+func (e *Engine) writeSessionRecord(session contracts.Session, record string, data sessionRecord) (created bool, err error) {
 	folder, err := e.openStoredSessionDirectory(session.StorageRootID, session.ID)
 	if err != nil {
 		return false, err
@@ -527,7 +502,7 @@ func (e *Engine) writeSessionRecord(session contracts.Session, record string, da
 	if err := verifySessionRecord(folder, record); !errors.Is(err, os.ErrNotExist) {
 		return false, err
 	}
-	err = storage.WriteBytesRoot(folder, record+".json", data)
+	err = storage.WriteStreamRoot(folder, record+".json", data.write)
 	return err == nil, err
 }
 

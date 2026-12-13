@@ -45,16 +45,7 @@ func (e *Engine) writeToolOutput(session contracts.Session, text string) (string
 }
 
 func (e *Engine) toolOutputDirectory(session contracts.Session) (*os.Root, string, error) {
-	directory, err := e.storage.Resolve(session.StorageRootID)
-	if err != nil {
-		return nil, "", err
-	}
-	root, err := os.OpenRoot(directory)
-	if err != nil {
-		return nil, "", err
-	}
-	defer root.Close()
-	folder, err := openSessionDirectory(root, session.ID)
+	folder, err := e.openStoredSessionDirectory(session.StorageRootID, session.ID)
 	if err != nil {
 		return nil, "", err
 	}
@@ -66,7 +57,7 @@ func (e *Engine) toolOutputDirectory(session contracts.Session) (*os.Root, strin
 	if err != nil {
 		return nil, "", err
 	}
-	return results, filepath.Join(directory, "sessions", session.ID, "tool-results"), nil
+	return results, results.Name(), nil
 }
 
 func (e *Engine) openToolOutput(session contracts.Session) (io.WriteCloser, string, error) {

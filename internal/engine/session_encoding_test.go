@@ -2,8 +2,11 @@ package engine
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"reflect"
 	"strings"
 	"testing"
@@ -12,6 +15,64 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/model"
 )
+
+func (e *Engine) marshalSessionRecord(disk sessionDisk) ([]byte, error) {
+	parts, err := e.encodeSessionRecord(disk)
+	return bytes.Join(parts, nil), err
+}
+
+func TestSessionRecordStreamingPreservesUncachedTail(t *testing.T) {
+	core := &Engine{}
+	base := strings.Repeat("large\n<text>", 4096)
+	other := base[:len(base)-1] + "!"
+	disk := sessionDisk{
+		SessionID: "conversation",
+		Messages: []contracts.Message{
+			{Blocks: []contracts.Block{{Kind: "text", Text: base}}},
+			{Blocks: []contracts.Block{{Kind: "tool", Tool: &contracts.ToolCall{Args: other, Output: base}}}},
+			{Blocks: []contracts.Block{{Kind: "text", Text: other}}},
+		},
+		History: []model.Message{{Text: base, SourceText: other, Calls: []model.Call{{Arguments: other}}}},
+		Context: []model.Message{{Reasoning: base, Text: other}},
+	}
+	core.recordEncoding(disk.SessionID).entries = sessionEncodingEntries
+	parts, err := core.encodeSessionRecord(disk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body bytes.Buffer
+	if err := parts.write(&body); err != nil {
+		t.Fatal(err)
+	}
+	if sha256.Sum256(body.Bytes()) != parts.checksum() {
+		t.Fatal("record bytes differ from the committed checksum")
+	}
+	var restored sessionDisk
+	if err := decodeSessionRecord(body.Bytes(), &restored); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(restored, disk) {
+		t.Fatal("truncated or merged distinct message data")
+	}
+	restored.Messages[1].Blocks[0].Tool.Args = "edited"
+	if restored.History[0].Calls[0].Arguments != other {
+		t.Fatal("display mutations changed the model history")
+	}
+}
+
+func TestSessionRecordWritePropagatesErrors(t *testing.T) {
+	for _, size := range []int{1, 64 << 10} {
+		t.Run(fmt.Sprint(size), func(t *testing.T) {
+			parts := sessionRecord{make([]byte, size)}
+			r, w := io.Pipe()
+			r.Close()
+			defer w.Close()
+			if err := parts.write(w); !errors.Is(err, io.ErrClosedPipe) {
+				t.Fatalf("write error = %v", err)
+			}
+		})
+	}
+}
 
 func TestSessionEncodingMatchesCurrentRecordAcrossMutations(t *testing.T) {
 	core := &Engine{}

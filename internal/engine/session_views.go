@@ -83,7 +83,7 @@ func (e *Engine) prepareViewedSession(ctx context.Context, id string) error {
 			if err != nil {
 				e.state.Sessions[index].StorageError = err.Error()
 			} else {
-				e.installSessionDiskLocked(disk, record)
+				e.installSessionDiskLocked(disk)
 				if _, dirty := e.sessionDirty[id]; dirty {
 					if saveErr := e.persistLocked(id); saveErr != nil {
 						e.state.Sessions[index].StorageError = saveErr.Error()

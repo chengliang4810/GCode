@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
@@ -111,29 +112,55 @@ func pageSessionMessages(messages []contracts.Message, cursor string) (sessionRe
 		if message.Streaming || (message.Role != "user" && message.Role != "assistant") {
 			continue
 		}
-		var content strings.Builder
-		for _, block := range message.Blocks {
-			if block.Kind == "text" && block.Text != "" {
-				content.WriteString(contracts.DisplayPrompt(block.Text))
-				content.WriteByte('\n')
-			}
-		}
-		value := []rune(strings.TrimSpace(content.String()))
-		if len(value) == 0 {
+		value, used, truncated := sessionReadText(message.Blocks, remaining)
+		if used == 0 && !truncated {
 			continue
 		}
-		if len(page.Messages) == maxMessages || (len(page.Messages) > 0 && len(value) > remaining) {
+		if len(page.Messages) == maxMessages || (len(page.Messages) > 0 && truncated) {
 			page.NextCursor = strconv.Itoa(number+1) + ":" + oldest
 			break
 		}
-		truncated := len(value) > remaining
-		value = value[:min(len(value), remaining)]
-		remaining -= len(value)
-		page.Messages = append(page.Messages, sessionReadMessage{Role: message.Role, Text: string(value), Truncated: truncated})
+		remaining -= used
+		page.Messages = append(page.Messages, sessionReadMessage{Role: message.Role, Text: value, Truncated: truncated})
 		oldest = message.ID
 	}
 	slices.Reverse(page.Messages)
 	return page, nil
+}
+
+// Keep only the requested prefix. Whitespace at the boundary counts only
+// if another visible rune follows it, matching TrimSpace before truncation.
+func sessionReadText(blocks []contracts.Block, limit int) (string, int, bool) {
+	var out strings.Builder
+	written, visible := 0, 0
+	for _, block := range blocks {
+		if block.Kind != "text" || block.Text == "" {
+			continue
+		}
+		if written == 0 {
+			out.Grow(min(limit, len(block.Text)))
+		} else if written < limit {
+			out.WriteByte('\n')
+			written++
+		}
+		for _, part := range contracts.ParsePrompt(block.Text) {
+			for _, r := range part.Text {
+				space := unicode.IsSpace(r)
+				if space && (written == 0 || written == limit) {
+					continue
+				}
+				if written == limit {
+					return out.String(), written, true
+				}
+				out.WriteRune(r)
+				written++
+				if !space {
+					visible = written
+				}
+			}
+		}
+	}
+	return strings.TrimRightFunc(out.String(), unicode.IsSpace), visible, false
 }
 
 func sessionReadCursor(cursor string) (page int, anchor string) {

@@ -107,7 +107,6 @@ type Engine struct {
 	instructionsMu     sync.Mutex
 	mu                 stateMutex
 	storage            *storage.Store
-	sessionHashes      map[string][32]byte
 	sessionDirty       map[string]struct{}
 	indexHash          [32]byte
 	indexHashKnown     bool
