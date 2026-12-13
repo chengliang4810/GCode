@@ -8,7 +8,6 @@ import (
 
 	"gcode/internal/design"
 	"gcode/internal/mock"
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
