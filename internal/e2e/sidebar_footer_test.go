@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"gcode/internal/appinfo"
@@ -90,9 +91,7 @@ func TestDesktopLocalSidebarFooter(t *testing.T) {
 				return nil
 			})
 			app.act("sidebar-updates", "press", "")
-			app.waitKey("ok")
-			app.capture("footer-update-check")
-			app.act("ok", "press", "")
+			app.dismissDevelopmentUpdate(test.language, "footer-update-check")
 			app.act("sidebar-settings", "press", "")
 			app.act("settings-nav-Devices", "press", "")
 			app.waitKey("connection-pair")
@@ -144,14 +143,48 @@ func TestDesktopLocalSidebarFooter(t *testing.T) {
 			})
 			app.capture("about")
 			app.act("check-for-updates", "press", "")
-			app.waitKey("ok") // The raw E2E build cannot self-update or contact a feed.
-			app.waitKey("title")
-			app.capture("native-updater")
-			app.act("ok", "press", "")
+			app.dismissDevelopmentUpdate(test.language, "native-updater")
 			app.waitKey("sidebar-settings")
 			assertFooterActions(t, app)
 			app.capture("returned-settings")
 		})
+	}
+}
+
+// The updater owns a separate MyGo window with no application keys. Require
+// the development-build message before acting on its unique confirmation.
+func (app *nativeApp) dismissDevelopmentUpdate(language, capture string) {
+	app.t.Helper()
+	title, body, confirm := "Updates Unavailable", "Development builds do not update themselves.", "OK"
+	if language == "zh-CN" {
+		title, body, confirm = "无法更新", "开发版本不会自行更新。", "好"
+	}
+	var id string
+	app.await("development build update dialog", func() error {
+		tree, err := app.client.tree()
+		if err != nil {
+			return err
+		}
+		if !activityTreeContains(tree, title) || !activityTreeContains(tree, body) {
+			return fmt.Errorf("development update notice missing")
+		}
+		id = ""
+		for _, node := range tree.Nodes {
+			if node.Role == "button" && node.Label == confirm && slices.Contains(node.Actions, "press") {
+				if id != "" {
+					return fmt.Errorf("duplicate update confirmation")
+				}
+				id = node.ID
+			}
+		}
+		if id == "" {
+			return fmt.Errorf("update confirmation unavailable")
+		}
+		return nil
+	})
+	app.capture(capture)
+	if err := app.client.call("act", map[string]any{"id": id, "action": "press"}, nil); err != nil {
+		app.t.Fatal(err)
 	}
 }
 

@@ -45,6 +45,17 @@ func openExecutionFixture(t *testing.T, options engine.Options) (*engine.Engine,
 	return core, err
 }
 
+// The fixture already saved its naming preference. Edit that revision and
+// preserve the preference instead of replacing it with application defaults.
+func fixtureSettings(t *testing.T, core *engine.Engine) contracts.Settings {
+	t.Helper()
+	state, err := core.Snapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return state.Settings
+}
+
 type fixtureSessionRecord struct {
 	Format        int                       `json:"format"`
 	SessionID     string                    `json:"sessionId"`

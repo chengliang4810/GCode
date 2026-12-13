@@ -136,13 +136,13 @@ func (a *App) resourceEditor(key string, title func() string, open *ui.Signal[bo
 		ui.Column().Style(style.Width(style.Fill), style.Gap(12)).Disabled(busy).Children(draw)
 	}, func() {
 		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8)).Disabled(busy).Children(func() {
-			textButton(tr("Cancel")).OnClick(func() { open.Set(false) })
+			textButton(tr("Cancel")).Key("editor-cancel").OnClick(func() { open.Set(false) })
 			ui.Dynamic(func() {
 				caption := tr("Save")
 				if busy() {
 					caption = tr("Saving…")
 				}
-				primaryButton(caption).Label(tr("Save")).OnClick(save)
+				primaryButton(caption).Key("editor-save").Label(tr("Save")).OnClick(save)
 			})
 		})
 	})

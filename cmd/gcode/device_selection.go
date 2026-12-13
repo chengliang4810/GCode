@@ -38,12 +38,12 @@ type desktopDeviceSelection struct {
 	pending     *preparedDeviceView
 	closed      bool
 	retired     []<-chan struct{}
-	generation  uint64
+	generation  *ui.Signal[uint64]
 }
 
 func newDesktopDeviceSelection(manager *appconfig.Connections, local contracts.Service, app **desktop.App, options desktop.Options) *desktopDeviceSelection {
 	ctx, cancel := context.WithCancel(context.Background())
-	d := &desktopDeviceSelection{connections: manager, local: local, active: app, ctx: ctx, cancel: cancel}
+	d := &desktopDeviceSelection{connections: manager, local: local, active: app, ctx: ctx, cancel: cancel, generation: ui.NewSignal(uint64(0))}
 	options.SwitchDevice = d.request
 	d.options = options
 	return d
@@ -126,16 +126,18 @@ func (d *desktopDeviceSelection) request(address string, finish func(error)) {
 			d.retired = append(d.retired, old.RetireDeviceView())
 			d.connections.Activate(current.address)
 			*d.active = current.app
-			d.generation++
 			current.app.ReloadDeviceConnections()
 			current.app.AttachDeviceView(window)
+			d.generation.Set(d.generation.Peek() + 1)
 		})
 	})
 }
 
 func (d *desktopDeviceSelection) View() {
-	ui.Column().Key("device-view-"+strconv.FormatUint(d.generation, 10)).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-		(*d.active).View()
+	ui.DynamicOn(d.generation.Get, func(generation uint64) {
+		ui.Column().Key("device-view-"+strconv.FormatUint(generation, 10)).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			(*d.active).View()
+		})
 	})
 }
 

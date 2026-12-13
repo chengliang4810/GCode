@@ -272,7 +272,7 @@ func (a *App) questionComposer(sessionID, scope string) bool {
 							state.Revision.Get()
 							return state.Picked[pageIndex][i] && strings.TrimSpace(state.Typed[pageIndex]) == ""
 						}, func(selected bool) {
-							controlQuestionOption(option, i+1, selected, page.MultiSelect).
+							controlQuestionOption(option, i+1, selected, page.MultiSelect).Key(fmt.Sprintf("question-option-%s-%d-%d", q.ID, state.Page, i)).
 								Disabled(pending).OnClick(func() { choose(i) })
 						})
 					}
@@ -295,7 +295,7 @@ func (a *App) questionComposer(sessionID, scope string) bool {
 			})
 			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 				if pageIndex > 0 {
-					textButton(tr("Back")).Label(tr("Previous question")).Disabled(pending).OnClick(func() {
+					textButton(tr("Back")).Key("question-back-" + q.ID).Label(tr("Previous question")).Disabled(pending).OnClick(func() {
 						stopAdvance()
 						state.Page--
 						state.Failure = ""
@@ -307,7 +307,7 @@ func (a *App) questionComposer(sessionID, scope string) bool {
 				if pageIndex+1 < len(q.Pages) {
 					label = "Next"
 				}
-				primaryButton(tr(label)).Disabled(func() bool {
+				primaryButton(tr(label)).Key("question-submit-" + q.ID).Disabled(func() bool {
 					state.Revision.Get()
 					answer := state.answers(q)[pageIndex]
 					return state.Pending || answer.Text == "" && len(answer.Options) == 0

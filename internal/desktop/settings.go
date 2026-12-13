@@ -1232,14 +1232,11 @@ func (a *App) archivedSettings() {
 		s := session
 		a.settingsCard(func() {
 			a.settingsRowWithText("archived-session:"+s.ID, s.Title, a.projectNameFor(s.ProjectID), func() {
-				// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-				textButton(tr("View")).OnClick(func() { a.navigate("chat/" + s.ID) })
-				// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-				textButton(tr("Restore")).OnClick(func() {
+				textButton(tr("View")).Key("archived-view-" + s.ID).OnClick(func() { a.navigate("chat/" + s.ID) })
+				textButton(tr("Restore")).Key("archived-restore-" + s.ID).OnClick(func() {
 					a.dispatch(contracts.Command{Kind: "session.archive", ID: s.ID, Enabled: false})
 				})
-				// TODO(mygo 1.0): dangerButton no longer takes a context: give the key to the element it makes with .Key
-				dangerButton(tr("Delete")).OnClick(func() {
+				dangerButton(tr("Delete")).Key("archived-delete-" + s.ID).OnClick(func() {
 					a.sidebarUI.deleteID = s.ID
 					a.sidebarUI.dialogs().deleteSession.Set(true)
 				})

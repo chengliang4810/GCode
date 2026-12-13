@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"cmp"
+	"errors"
 	"slices"
 	"strings"
 
@@ -293,6 +294,10 @@ func (a *App) commandFinished(cmd contracts.Command, err error) {
 		return
 	}
 	if err == nil || editorHandledError {
+		return
+	}
+	if errors.Is(err, contracts.ErrSettingsChanged) {
+		a.setError(a.t("Settings changed elsewhere. Review the latest settings and try again."))
 		return
 	}
 	if cmd.Send == nil || a.localSendByRequest(cmd.Send.RequestID) == nil {

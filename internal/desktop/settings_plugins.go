@@ -99,8 +99,7 @@ func (s *pluginSettingsState) closeConfig() {
 
 func (a *App) pluginSettings() {
 	ui.Row().Style(style.Width(style.Fill), style.Justify(style.End)).Children(func() {
-		// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-		textButton(tr("Browse plugin marketplace")).OnClick(func() {
+		textButton(tr("Browse plugin marketplace")).Key("plugin-browse-marketplace").OnClick(func() {
 			a.selectSettingsSection("Marketplace")
 		})
 	})
@@ -114,22 +113,23 @@ func (a *App) pluginSettings() {
 
 func (a *App) pluginMarketplaceActions() {
 	ui.Row().Key("plugin-marketplace-actions").Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-		refreshing := slices.ContainsFunc(a.state.Plugins.Operations, func(op contracts.PluginOperation) bool {
-			return op.Kind == "plugins.source.refresh-all" && op.State == "running"
-		})
-		// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
-		iconButton("refresh", tr("Refresh all marketplace sources")).
-			Disabled(refreshing || len(a.state.Plugins.Marketplaces) == 0).OnClick(func() {
+		revision := a.capabilityUI.plugins.catalogUpdates()
+		refreshDisabled := func() bool {
+			revision.Get()
+			return len(a.state.Plugins.Marketplaces) == 0 || slices.ContainsFunc(a.state.Plugins.Operations, func(op contracts.PluginOperation) bool {
+				return op.Kind == "plugins.source.refresh-all" && op.State == "running"
+			})
+		}
+		iconButton("refresh", tr("Refresh all marketplace sources")).Key("plugin-source-refresh-all").
+			Disabled(refreshDisabled).OnClick(func() {
 			a.dispatch(contracts.Command{Kind: "plugins.source.refresh-all"})
 		})
-		// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
-		iconButton("storefront", tr("Manage marketplace sources")).OnClick(func() {
+		iconButton("storefront", tr("Manage marketplace sources")).Key("plugin-source-manage").OnClick(func() {
 			a.capabilityUI.plugins.sourceOpen = false
 			a.capabilityUI.plugins.showSources(true)
 			a.capabilityUI.plugins.refreshSource()
 		})
-		// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
-		primaryButton(tr("Add marketplace source")).OnClick(a.openPluginSourceAdd)
+		primaryButton(tr("Add marketplace source")).Key("plugin-source-add").OnClick(a.openPluginSourceAdd)
 	})
 }
 
@@ -203,8 +203,7 @@ func pluginSummary(parts ...string) string {
 }
 
 func (a *App) pluginAction(key, label, kind, id string) {
-	// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-	textButton(tr(label)).Label(tr(label) + " " + id).
+	textButton(tr(label)).Key("plugin-" + key + "-" + id).Label(tr(label) + " " + id).
 		Disabled(pluginBusy(a.state.Plugins, id)).
 		OnClick(func() { a.dispatch(contracts.Command{Kind: kind, ID: id}) })
 }
@@ -225,13 +224,11 @@ func (a *App) pluginCatalog() {
 			s.marketplace = ""
 		}
 		ui.Row().Key("plugin-marketplace-tabs").Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8)).Children(func() {
-			// TODO(mygo 1.0): controlNavButton no longer takes a context: give the key to the element it makes with .Key
-			controlNavButton(tr("All marketplaces"), s.marketplace == "").
+			controlNavButton(tr("All marketplaces"), s.marketplace == "").Key("plugin-marketplace-all").
 				Children(func() { ui.Text(tr("All marketplaces")) }).OnClick(func() { s.marketplace = ""; refresh() })
 			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for _, source := range a.state.Plugins.Marketplaces {
-				// TODO(mygo 1.0): controlNavButton no longer takes a context: give the key to the element it makes with .Key
-				controlNavButton(source.Name, s.marketplace == source.ID).
+				controlNavButton(source.Name, s.marketplace == source.ID).Key("plugin-marketplace-" + source.ID).
 					Children(func() { ui.Text(source.Name).Style(style.SingleLine(true)) }).OnClick(func() { s.marketplace = source.ID; refresh() })
 			}
 		})
@@ -271,20 +268,17 @@ func (a *App) pluginCatalog() {
 		end := min(start+pageSize, len(items))
 		if len(items) > pageSize {
 			ui.Row().Key("plugin-catalog-pagination").Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
-				// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-				textButton(tr("Previous page")).Disabled(start == 0).
+				textButton(tr("Previous page")).Key("plugin-catalog-previous").Disabled(start == 0).
 					OnClick(func() { s.catalogPage--; refresh() })
 				ui.Textf(tr("%d–%d of %d plugins"), start+1, end, len(items))
-				// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-				textButton(tr("Next page")).Disabled(end == len(items)).
+				textButton(tr("Next page")).Key("plugin-catalog-next").Disabled(end == len(items)).
 					OnClick(func() { s.catalogPage++; refresh() })
 			})
 		}
 		ui.Row().Key("plugin-catalog-grid").Style(style.Width(style.Fill), style.Wrap(true), style.Gap(12), style.Align(style.Stretch)).Children(func() {
 			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for _, item := range items[start:end] {
-				// TODO(mygo 1.0): controlTileButton no longer takes a context: give the key to the element it makes with .Key
-				controlTileButton(false).Style(style.Basis(280), style.Grow(1), style.MinWidth(0)).
+				controlTileButton(false).Key("plugin-catalog-"+item.ID).Style(style.Basis(280), style.Grow(1), style.MinWidth(0)).
 					Label(tr("Plugin details") + " " + item.Name).Children(func() {
 					ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(8)).Children(func() {
 						ui.Text(item.Name).Style(style.Width(style.Fill), style.SingleLine(true), style.FontWeight(600))
@@ -357,8 +351,7 @@ func (a *App) pluginCatalogDialog() {
 			if already {
 				label = "Installed"
 			}
-			// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
-			primaryButton(tr(label)).Label(tr(label) + " " + item.Name).
+			primaryButton(tr(label)).Key("plugin-install-" + item.ID).Label(tr(label) + " " + item.Name).
 				Disabled(already || pluginBusy(a.state.Plugins, item.ID)).OnClick(func() {
 				input := contracts.PluginInstallInput{Marketplace: item.Marketplace, Name: item.Name}
 				a.dispatch(contracts.Command{Kind: "plugins.install", Plugin: &contracts.PluginInput{Install: &input}})
@@ -442,10 +435,8 @@ func (a *App) pluginSources() {
 			[]settingOption{{"github", "GitHub"}, {"git", "Git"}, {"directory", "Directory"}, {"file", "File"}, {"url", "URL"}})
 		resourceText("plugin-source-ref", "Git reference", &s.source.Ref)
 		ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
-			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-			textButton(tr("Cancel")).OnClick(func() { s.sourceOpen = false; s.refreshSource() })
-			// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
-			primaryButton(tr("Save")).Disabled(strings.TrimSpace(s.source.Source) == "").
+			textButton(tr("Cancel")).Key("plugin-source-cancel").OnClick(func() { s.sourceOpen = false; s.refreshSource() })
+			primaryButton(tr("Save")).Key("plugin-source-save").Disabled(strings.TrimSpace(s.source.Source) == "").
 				OnClick(func() {
 					source := s.source
 					a.dispatch(contracts.Command{Kind: "plugins.source.save", Plugin: &contracts.PluginInput{Marketplace: &source}})
@@ -480,8 +471,7 @@ func (a *App) pluginSources() {
 			}
 			ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
 				a.pluginAction("refresh", "Refresh", "plugins.source.refresh", source.ID)
-				// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-				textButton(tr("Edit")).Label(tr("Edit") + " " + source.ID).
+				textButton(tr("Edit")).Key("plugin-source-edit-" + source.ID).Label(tr("Edit") + " " + source.ID).
 					Disabled(pluginBusy(a.state.Plugins, source.ID)).OnClick(func() {
 					s.source = contracts.PluginMarketplaceInput{ID: source.ID, Name: source.Name, Source: source.Source, Kind: source.Kind, Ref: source.Ref}
 					s.sourceOpen = true
@@ -514,19 +504,17 @@ func (a *App) pluginInstalled() {
 			a.pluginDetails(installed.Components, installed.Issues)
 			ui.Row().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
 				enabled := installed.Enabled
-				// TODO(mygo 1.0): controlSwitch no longer takes a context: give the key to the element it makes with .Key
 				a.controlSwitch(&enabled, tr("Enable")+" "+installed.ID, pluginBusy(a.state.Plugins, installed.ID), func(value bool) {
 					kind := "plugins.disable"
 					if value {
 						kind = "plugins.enable"
 					}
 					a.dispatch(contracts.Command{Kind: kind, ID: installed.ID})
-				})
+				}).Key("plugin-enabled-" + installed.ID)
 				a.pluginAction("update", "Update", "plugins.update", installed.ID)
 				a.pluginAction("uninstall", "Uninstall", "plugins.uninstall", installed.ID)
 				if len(installed.Config) > 0 {
-					// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-					textButton(tr("Configure")).Label(tr("Configure") + " " + installed.ID).OnClick(func() {
+					textButton(tr("Configure")).Key("plugin-configure-" + installed.ID).Label(tr("Configure") + " " + installed.ID).OnClick(func() {
 						s.closeConfig()
 						s.configID, s.config = installed.ID, make(map[string]*string)
 						s.configSelection().Set(installed.ID)
@@ -634,10 +622,8 @@ func (a *App) pluginConfig(installed contracts.InstalledPlugin) {
 			if pending() {
 				cancel, save = "Close", "Saving…"
 			}
-			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-			textButton(tr(cancel)).OnClick(s.closeConfig)
-			// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
-			primaryButton(tr(save)).Label(tr("Save plugin configuration")).
+			textButton(tr(cancel)).Key("plugin-config-cancel").OnClick(s.closeConfig)
+			primaryButton(tr(save)).Key("plugin-config-save").Label(tr("Save plugin configuration")).
 				Disabled(func() bool { return pluginBusy(a.state.Plugins, installed.ID) || pending() }).OnClick(func() {
 				if s.configRequestID != "" {
 					return

@@ -182,7 +182,7 @@ func (a *App) drawGoalBanner(sessionID string, read func() contracts.Session) {
 					return a.goalActions[sessionID]
 				}
 				action := func(kind string) { a.updateGoal(contracts.Command{Kind: kind, SessionID: sessionID, ID: goalID}) }
-				inlineIconButton("trash-bin-minimalistic", tr("Clear goal")).Disabled(pending).OnClick(func() { action("goal.clear") })
+				inlineIconButton("trash-bin-minimalistic", tr("Clear goal")).Key("goal-clear:" + sessionID).Disabled(pending).OnClick(func() { action("goal.clear") })
 				type goalControl struct{ glyph, label, command string }
 				ui.DynamicOn(func() goalControl {
 					current := goal()
@@ -200,7 +200,7 @@ func (a *App) drawGoalBanner(sessionID string, read func() contracts.Session) {
 					if control.command == "" {
 						return
 					}
-					button := inlineIconButton(control.glyph, tr(control.label)).Disabled(pending).
+					button := inlineIconButton(control.glyph, tr(control.label)).Key("goal-toggle:" + sessionID).Disabled(pending).
 						OnClick(func() { action(control.command) })
 					if control.command == "goal.resume" {
 						button.Tooltip(func() string {
@@ -212,7 +212,7 @@ func (a *App) drawGoalBanner(sessionID string, read func() contracts.Session) {
 						})
 					}
 				})
-				inlineIconButton("expand-arrows", tr("Edit goal")).OnClick(func() { a.openGoalEditor(sessionID) })
+				inlineIconButton("expand-arrows", tr("Edit goal")).Key("goal-edit:" + sessionID).OnClick(func() { a.openGoalEditor(sessionID) })
 			})
 		})
 	})

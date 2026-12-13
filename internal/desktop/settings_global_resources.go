@@ -30,10 +30,9 @@ var globalAgentLabels = globalResourceLabels{
 
 func (a *App) globalResourceLoadSwitch(global contracts.GlobalResourceState, labels globalResourceLabels) {
 	enabled := !global.Disabled
-	// TODO(mygo 1.0): controlSwitch no longer takes a context: give the key to the element it makes with .Key
 	a.controlSwitch(&enabled, tr(labels.load), false, func(enabled bool) {
 		a.dispatch(contracts.Command{Kind: "resource." + labels.groupKey + ".toggle", Enabled: enabled})
-	})
+	}).Key(labels.groupKey + "-enabled")
 }
 
 func (a *App) globalResourceSettings(query string, global contracts.GlobalResourceState, labels globalResourceLabels) int {
@@ -87,10 +86,9 @@ func (a *App) globalResourceSettings(query string, global contracts.GlobalResour
 			}
 			enabled := !global.Disabled && !item.Disabled
 			label := tr(labels.enable, item.Name)
-			// TODO(mygo 1.0): controlSwitch no longer takes a context: give the key to the element it makes with .Key
 			a.controlSwitch(&enabled, label, global.Disabled, func(enabled bool) {
 				a.dispatch(contracts.Command{Kind: "resource." + labels.itemKey + ".toggle", ID: item.ID, Enabled: enabled})
-			})
+			}).Key(labels.itemKey + "-enabled-" + item.ID)
 		})
 	}
 	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic

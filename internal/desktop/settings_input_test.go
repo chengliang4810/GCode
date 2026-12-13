@@ -161,6 +161,40 @@ func TestSettingsGlobalInstructionsSaveOnBlurAndNavigation(t *testing.T) {
 	}
 }
 
+type instructionsDuringSave struct {
+	contracts.Service
+	contracts.GlobalInstructionsService
+	onWrite func()
+}
+
+func (s *instructionsDuringSave) WriteGlobalInstructions(ctx context.Context, text string) error {
+	if f := s.onWrite; f != nil {
+		s.onWrite = nil
+		f()
+	}
+	return s.GlobalInstructionsService.WriteGlobalInstructions(ctx, text)
+}
+
+func TestSettingsGlobalInstructionsRevertDuringSave(t *testing.T) {
+	app, core := runtimeSettingsTestApp(t)
+	if err := core.WriteGlobalInstructions(t.Context(), "original"); err != nil {
+		t.Fatal(err)
+	}
+	app.selectSettingsSection("Personalization")
+	app.service = &instructionsDuringSave{
+		Service: core, GlobalInstructionsService: core,
+		onWrite: func() {
+			app.agentsDraft = "original"
+			app.selectSettingsSection("General")
+		},
+	}
+	app.agentsDraft = "temporary"
+	app.saveGlobalAgentsDraft()
+	if text, err := core.ReadGlobalInstructions(t.Context()); err != nil || text != "original" || app.agentsSaved != text {
+		t.Fatalf("reverted draft lost: host=%q saved=%q err=%v", text, app.agentsSaved, err)
+	}
+}
+
 func TestSettingsGlobalInstructionsCloseFlushesDraft(t *testing.T) {
 	app, _ := runtimeSettingsTestApp(t)
 	path := filepath.Join(app.state.Runtime.ConfigDirectory, "AGENTS.md")

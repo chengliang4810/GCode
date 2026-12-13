@@ -71,8 +71,7 @@ func (a *App) appUsageHeatmap(days []appusage.Day) {
 			ui.Row().Style(s.Gap(4)).Children(func() {
 				for _, option := range []struct{ key, label string }{{"daily", "Daily"}, {"weekly", "Weekly"}, {"cumulative", "Cumulative"}} {
 					selected := func() bool { return state.heatMode.Get() == option.key }
-					// TODO(mygo 1.0): controlNavButton no longer takes a context: give the key to the element it makes with .Key
-					controlNavButton(tr(option.label), selected).
+					controlNavButton(tr(option.label), selected).Key("usage-heatmap-" + option.key).
 						Children(func() { ui.Text(tr(option.label)) }).
 						OnClick(func() { state.heatMode.Set(option.key) })
 				}

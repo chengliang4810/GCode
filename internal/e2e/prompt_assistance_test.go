@@ -111,11 +111,11 @@ func TestDesktopLocalPromptAssistanceAndGuide(t *testing.T) {
 			app.act("optimize-prompt", "press", "")
 			waitDraft(app, "Explain the changes and show one example.")
 			app.act("send", "press", "")
-			app.waitKey("suggestion-2")
+			app.waitKey("prompt-suggestion:0")
 			waitDraft(app, "")
 			app.capture("follow-up-suggestions")
 			app.act("input", "setValue", "Keep this draft")
-			app.act("suggestion-2", "press", "")
+			app.act("prompt-suggestion:0", "press", "")
 			waitDraft(app, "Keep this draft")
 			app.await("independent follow-up sent once", func() error {
 				state, err := readFixtureSnapshot(data)

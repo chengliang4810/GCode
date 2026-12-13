@@ -88,6 +88,7 @@ func TestActivityManualFoldsKeepTailStableAndRestoreStreamFollowing(t *testing.T
 			a.state.Settings.Appearance.ReduceMotion = test.reduced
 			message := activityFixture()
 			reply := message.Blocks[len(message.Blocks)-1].Text
+			appendText := ui.NewSignal(false)
 			scroll := newTranscriptScroll()
 			rows := make([]conversationRow, 9)
 			for i := range rows {
@@ -105,6 +106,7 @@ func TestActivityManualFoldsKeepTailStableAndRestoreStreamFollowing(t *testing.T
 							ui.Textf("Earlier message %d", i).Style(s.Height(90))
 						} else {
 							a.transcriptMessageForTest(message)
+							ui.Show(appendText.Get, func() { ui.Text("New text").Style(s.Height(80)) })
 						}
 					}).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24))
 				})
@@ -128,7 +130,21 @@ func TestActivityManualFoldsKeepTailStableAndRestoreStreamFollowing(t *testing.T
 					}
 					tt.Advance(10 * time.Millisecond)
 				}
+			}
 
+			// Once the fold settles, new content should glide in again,
+			// except when the reader has disabled motion.
+			appendText.Set(true)
+			tt.Frame()
+			tt.Advance(32 * time.Millisecond)
+			during, found := tt.Find(reply)
+			tt.Advance(2 * time.Second)
+			after, visible := tt.Find(reply)
+			if !found || !visible || after.Y >= position.Y || !scroll.viewport().atEnd {
+				t.Fatalf("new text was not followed: before=%v during=%v after=%v", position.Y, during.Y, after.Y)
+			}
+			if test.reduced && during.Y != after.Y || !test.reduced && !(after.Y < during.Y && during.Y < position.Y) {
+				t.Fatalf("wrong follow motion after fold: before=%v during=%v after=%v reduced=%t", position.Y, during.Y, after.Y, test.reduced)
 			}
 		})
 	}

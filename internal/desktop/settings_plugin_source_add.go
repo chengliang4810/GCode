@@ -115,8 +115,7 @@ func (a *App) pluginSourceAddFields(remote bool) {
 		}
 	})
 	ui.Row().Key("plugin-source-add-actions").Style(style.Width(style.Fill), style.Wrap(true), style.Justify(style.End), style.Gap(8)).Children(func() {
-		// TODO(mygo 1.0): buttonWithIcon no longer takes a context: give the key to the element it makes with .Key
-		buttonWithIcon(tr("Choose directory"), "folder", designsystem.ButtonSecondary).
+		buttonWithIcon(tr("Choose directory"), "folder", designsystem.ButtonSecondary).Key("plugin-source-choose-directory").
 			Disabled(func() bool { return remote || busy() }).OnClick(a.choosePluginMarketplaceDirectory)
 		addingLabel := tr("Adding marketplace…")
 		addLabel := tr("Add plugin marketplace")
@@ -126,7 +125,7 @@ func (a *App) pluginSourceAddFields(remote bool) {
 			}
 			return addLabel
 		}
-		designsystem.Button("", designsystem.ButtonPrimary).Label(label).
+		designsystem.Button("", designsystem.ButtonPrimary).Key("plugin-source-save").Label(label).
 			Disabled(func() bool { return busy() || strings.TrimSpace(source.Get()) == "" }).
 			OnClick(a.addPluginMarketplace).Children(func() {
 			icon("plus", design.Controls().IconSize)

@@ -158,7 +158,7 @@ func testTeamWorkspaceDrafts(t *testing.T, appearance, width string) {
 	openTeam(firstSession, first)
 	app.act("team-direct-to", "focus", "")
 	app.act("team-direct-to", "press", "")
-	recipientMenuKey := fmt.Sprintf("{%s}", first.Members[0].ID)
+	recipientMenuKey := first.Members[0].ID
 	app.await("the first team recipient menu opens", func() error {
 		tree, err := app.client.tree()
 		if err != nil {

@@ -208,7 +208,11 @@ func (a *App) titlebarRow(overlay bool) {
 }
 
 func (a *App) sidebarToggle(open bool) ui.Element {
-	button := iconButton("sidebar-minimalistic", tr("Toggle sidebar")).Key("titlebar-sidebar").Role(ui.RoleToggleButton).
+	key := "titlebar-sidebar"
+	if open {
+		key = "sidebar-toggle"
+	}
+	button := iconButton("sidebar-minimalistic", tr("Toggle sidebar")).Key(key).Role(ui.RoleToggleButton).
 		Checked(open).OnClick(func() {
 		a.sidebarToggleFocus = true
 		a.setPanel(0, !open)

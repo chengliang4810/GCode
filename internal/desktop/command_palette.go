@@ -554,7 +554,7 @@ func (a *App) commandPalette() {
 					listHeight += paletteResultHeight(row, a.state.Settings)
 				}
 				if len(rows) > 0 {
-					list := ui.List(rows, func(row paletteRow) string { return row.key }, func(row paletteRow, native ui.ListRow) {
+					list := ui.List(rows, func(row paletteRow) string { return "list-item:" + row.key }, func(row paletteRow, native ui.ListRow) {
 						i := native.Index()
 						ui.Column().Style(s.Width(s.Fill)).Children(func() {
 							if i == 0 || rows[i-1].section != row.section {

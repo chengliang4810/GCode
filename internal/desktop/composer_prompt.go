@@ -3,6 +3,7 @@ package desktop
 import (
 	"fmt"
 	"runtime"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -280,13 +281,7 @@ func (a *App) promptChoices(trigger, query, sessionID string) []promptChoice {
 				add("mcp", entry.ID, entry.Name, "MCP")
 			}
 		}
-		projectID := a.projectID
-		for _, session := range a.state.Sessions {
-			if session.ID == sessionID {
-				projectID = session.ProjectID
-				break
-			}
-		}
+		projectID := a.promptProjectID(sessionID)
 		for _, team := range a.state.TeamTemplateChoices[contracts.TeamTemplateChoiceScope(sessionID, projectID)] {
 			label := a.t("Global team")
 			if team.Scope == "project" {
@@ -312,6 +307,15 @@ func (a *App) promptChoices(trigger, query, sessionID string) []promptChoice {
 		}
 	}
 	return result
+}
+
+func (a *App) promptProjectID(sessionID string) string {
+	for _, session := range a.state.Sessions {
+		if session.ID == sessionID {
+			return session.ProjectID
+		}
+	}
+	return a.projectID
 }
 
 func (s *promptEditor) signature() string {
@@ -388,7 +392,8 @@ func (a *App) promptInput(focused bool, p composerSurfaceProps, s *promptEditor)
 	s.choices = a.promptChoices(s.trigger, s.query, p.controls.sessionID)
 	s.open = ok && s.preedit == "" && start == end && (focused || s.menuFocused) && s.dismissed != s.signature()
 	if s.open && s.trigger == "@" {
-		sessionID, projectID := p.controls.sessionID, a.projectID
+		sessionID := p.controls.sessionID
+		projectID := a.promptProjectID(sessionID)
 		scope := contracts.TeamTemplateChoiceScope(sessionID, projectID)
 		if scope != s.teamChoiceScope {
 			s.teamChoiceScope = scope
@@ -511,6 +516,25 @@ func modEnterAccepted(mods ui.Modifiers, goos string) bool {
 
 func (a *App) promptPanel(anchor ui.Element, p composerSurfaceProps, s *promptEditor, focusInput func()) {
 	open := ui.NewSignal(s.open)
+	// The host can deliver team choices after the picker has already opened.
+	ui.Watch(a.transcriptUpdates().Get, func(_, _ uint64) {
+		if !s.open || s.trigger != "@" || s.scope != p.controls.sessionID {
+			return
+		}
+		next := a.promptChoices(s.trigger, s.query, s.scope)
+		if slices.Equal(s.choices, next) {
+			return
+		}
+		selected := 0
+		if s.selected >= 0 && s.selected < len(s.choices) {
+			ref := s.choices[s.selected].ref
+			selected = max(0, slices.IndexFunc(next, func(choice promptChoice) bool {
+				return choice.ref.Kind == ref.Kind && choice.ref.ID == ref.ID
+			}))
+		}
+		s.choices, s.selected = next, selected
+		s.refreshMenu()
+	})
 	ui.Watch(s.menuRevision.Get, func(_, _ uint64) { open.Set(s.open) })
 	ui.Watch(open.Get, func(shown, _ bool) {
 		if !shown && s.open {
@@ -548,7 +572,8 @@ func (a *App) promptPanel(anchor ui.Element, p composerSurfaceProps, s *promptEd
 					s.menuRevision.Get()
 					return row.Index() == s.selected
 				}, func(selected bool) {
-					button := designsystem.PromptChoice(selected).Style(style.Width(style.Fill)).Label(choice.ref.Label)
+					button := designsystem.PromptChoice(selected).Key("prompt-choice:" + choice.ref.Kind + ":" + choice.ref.ID).
+						Style(style.Width(style.Fill)).Label(choice.ref.Label)
 					button.Children(func() {
 						icon(promptGlyph(choice.ref), 15)
 						ui.Text(choice.ref.Label).Style(style.MinWidth(0), style.NoShrink(true), style.SingleLine(true))

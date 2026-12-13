@@ -145,8 +145,9 @@ func (a *App) teamWorkspaceCommand(run contracts.TeamRun, draft *teamWorkspaceDr
 			ui.Row().Style(s.Width(s.Fill), s.Padding(0, 8), s.Gap(4), s.Align(s.Center)).Children(func() {
 				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(tr("Send to")).Style(s.TextColor(a.palette.Muted), s.SingleLine(true))
-				// TODO(mygo 1.0): controlTeamRecipient no longer takes a context: give the key to the element it makes with .Key
-				controlTeamRecipient(recipient).Style(s.MaxWidth(s.Percent(72)), s.MinWidth(0)).PopoverMenuButton(func(menu *ui.Menu) {
+				// Expansion replaces this button every frame. Wait for a stable
+				// anchor so the menu can return focus to its trigger on close.
+				controlTeamRecipient(recipient).Key("team-direct-to").Disabled(a.panelAnimating(1)).Style(s.MaxWidth(s.Percent(72)), s.MinWidth(0)).PopoverMenuButton(func(menu *ui.Menu) {
 					// TODO(mygo 1.0): this handler changes draft.directTo, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 					menu.Item(tr("All members")).Checked(draft.directTo.Peek() == "").OnClick(func() {
 						draft.directTo.Set("")
@@ -167,8 +168,7 @@ func (a *App) teamWorkspaceCommand(run contracts.TeamRun, draft *teamWorkspaceDr
 				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 				input := designsystem.ComposerTextAreaSignal(draft.messageDraft).Placeholder(tr("Write a message"))
 				input.Element.Key("team-direct-message").Style(s.Grow(1), s.MinWidth(0), s.Height(48)).Label(tr("Write a message"))
-				// TODO(mygo 1.0): controlIconButtonVariant no longer takes a context: give the key to the element it makes with .Key
-				controlIconButtonVariant(tr("Send"), designsystem.ButtonPrimary).
+				controlIconButtonVariant(tr("Send"), designsystem.ButtonPrimary).Key("team-direct-send").
 					Disabled(func() bool { return strings.TrimSpace(draft.messageDraft.Get()) == "" }).OnClick(func() { a.sendTeamMessage(run, draft) }).
 					Children(func() { icon("queue-send", design.Controls().IconSize) })
 			})

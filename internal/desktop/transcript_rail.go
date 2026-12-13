@@ -184,13 +184,14 @@ func (a *App) messageRailMarks(ticks []messageRailTick, scroll *transcriptScroll
 		label := func() string {
 			return fmt.Sprintf(tr("Go to message %d: %s"), representative()+1, prompt())
 		}
+		preview := func() string { return prompt() + "\n" + ticks[representative()].Reply }
 		button := controlMessageRailTick(label, selected, func(in bool) {
 			if in {
 				hovered.Set(index)
 			} else if hovered.Peek() == index {
 				hovered.Set(-1)
 			}
-		}).Key(index).Description(func() string { return prompt() + "\n" + ticks[representative()].Reply })
+		}).Key(fmt.Sprintf("message-rail-tick:%d", index)).Description(preview)
 		button.OnClick(func() { scroll.jump(ticks[representative()].Row, style.Start, false) })
 		ui.Watch(button.FocusVisible, func(in, _ bool) {
 			if in {
@@ -206,7 +207,7 @@ func (a *App) messageRailMarks(ticks []messageRailTick, scroll *transcriptScroll
 			return focused.Get() == index
 		}, func() {
 			ui.AttachTo(button, ui.Placement{Side: ui.SideRight, Align: style.Center, Offset: design.MessageRail().PreviewGap, EdgeMargin: 8}, func(panel ui.Element) {
-				panel.Key("message-rail-tooltip").PassThrough(true).Role(ui.RoleTooltip)
+				panel.Key("message-rail-tooltip").PassThrough(true).Role(ui.RoleTooltip).Label(preview)
 				ui.DynamicOn(representative, func(i int) {
 					count := ""
 					if bucket.End-bucket.Start > 1 {

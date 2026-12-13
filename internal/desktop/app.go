@@ -38,6 +38,7 @@ type App struct {
 	guide                                              appGuide
 	predictions                                        map[string]*promptPrediction
 	rewrite                                            *promptRewrite
+	rewriteRevision                                    *ui.Signal[uint64]
 	optimizerPrefs                                     optimizerPreferences
 	automationUI                                       automationPageState
 	sessionInfoProjection                              sessionInfoProjection
@@ -75,7 +76,7 @@ type App struct {
 	cloudPageRevision                                  *ui.Signal[uint64]
 	agentsDraft                                        string
 	agentsSaved                                        string
-	agentsLoading                                      bool
+	agentsLoading                                      *ui.Signal[bool]
 	agentsSaving                                       bool
 	agentsSavePending                                  bool
 	agentsSaveDone                                     chan struct{}
@@ -538,7 +539,7 @@ func (a *App) startClose() {
 		}
 		settings := a.state.Settings
 		instructions := a.agentsDraft
-		saveInstructions := a.agentsDraft != a.agentsSaved
+		saveInstructions := a.agentsSaving || a.agentsDraft != a.agentsSaved
 		instructionsDone := a.agentsSaveDone
 		autosaves := append(a.workspace.PendingAutosaves(), a.bottom.PendingAutosaves()...)
 		performanceDone := a.performanceDone

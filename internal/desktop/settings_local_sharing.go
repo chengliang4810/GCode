@@ -93,7 +93,7 @@ func (a *App) localSharingDialog() {
 						OnChange(func() { input.DirectAddress = direct.Peek() })
 					addressInput.Element.Key("local-sharing-direct-address").Label(tr("Reachable HTTPS address"))
 					for _, address := range form.addresses {
-						textButton(address).OnClick(func() {
+						textButton(address).Key("local-sharing-address-" + address).OnClick(func() {
 							input.DirectAddress = address
 							direct.Set(address)
 						})
@@ -103,8 +103,8 @@ func (a *App) localSharingDialog() {
 		})
 	}, func() {
 		ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(8)).Children(func() {
-			textButton(tr("Cancel")).Disabled(busy).OnClick(func() { form.visible.Set(false) })
-			primaryButton(tr("Save")).Disabled(busy).OnClick(a.saveLocalSharing)
+			textButton(tr("Cancel")).Key("local-sharing-cancel").Disabled(busy).OnClick(func() { form.visible.Set(false) })
+			primaryButton(tr("Save")).Key("local-sharing-save").Disabled(busy).OnClick(a.saveLocalSharing)
 		})
 	})
 }

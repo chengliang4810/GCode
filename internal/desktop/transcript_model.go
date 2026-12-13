@@ -36,9 +36,12 @@ type conversationRow struct {
 	// Last marks the entry's last row, which carries its copy and hover.
 	Last     bool
 	Activity bool
-	Working  bool
-	Trailer  bool
-	TopGap   float32
+	// A tool can finish without moving or changing its key. The virtual
+	// list compares row values to decide which mounted content to rebuild.
+	activityStamp uint64
+	Working       bool
+	Trailer       bool
+	TopGap        float32
 }
 
 type conversationProjection struct {
@@ -200,6 +203,10 @@ func transcriptStamp(stamp uint64, message contracts.Message, compact bool) uint
 			hash = fnvMix(hash, tool.TaskStatus)
 			hash = fnvMixInt(hash, len(tool.Output))
 			hash = fnvMixInt(hash, len(tool.Args))
+			for _, todo := range block.Todos {
+				hash = fnvMix(hash, todo.Status)
+				hash = fnvMix(hash, todo.Text)
+			}
 		}
 		if block.Subagent != nil {
 			hash = fnvMix(hash, block.Subagent.ID)
@@ -215,6 +222,13 @@ func transcriptStamp(stamp uint64, message contracts.Message, compact bool) uint
 		}
 	}
 	return hash
+}
+
+func activityRowStamp(row transcriptRow, streaming bool) uint64 {
+	if len(row.Activity) == 0 {
+		return 0
+	}
+	return transcriptStamp(0, contracts.Message{Blocks: row.Activity, Streaming: streaming}, row.Compact)
 }
 
 func (cache *transcriptCache) entriesFor(revision uint64, session string, messages []contracts.Message, compact bool) []contracts.Message {
@@ -305,6 +319,12 @@ func (cache *transcriptCache) updateTail(revision uint64, before, after []contra
 	}
 	cache.entries[tailIndex] = entry
 	cache.tail = transcriptProjection{id: tailID, stamp: transcriptStamp(0, entry, cache.compact), rows: rows}
+	for i := len(cache.flat) - 1; i >= 0 && cache.flat[i].Message == tailIndex; i-- {
+		row := &cache.flat[i]
+		if row.Activity {
+			row.activityStamp = activityRowStamp(rows[row.Block], entry.Streaming)
+		}
+	}
 	cache.source, cache.revision = after, revision
 	cache.updateStreamingText(after)
 	if n := len(cache.rail); n > 0 {
@@ -398,6 +418,7 @@ func conversationRows(entries []contracts.Message, compact bool, rowsOf func(con
 			rows = append(rows, conversationRow{
 				Key: blocks[i].ID, Message: index, Block: i,
 				Last: i == len(blocks)-1, Activity: len(blocks[i].Activity) > 0,
+				activityStamp: activityRowStamp(blocks[i], entry.Streaming),
 			})
 		}
 	}

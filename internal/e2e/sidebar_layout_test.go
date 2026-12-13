@@ -50,7 +50,7 @@ func TestDesktopLocalProjectNewConversation(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer core.Close()
-			settings := contracts.DefaultSettings()
+			settings := fixtureSettings(t, core)
 			settings.SidebarWidth = 350
 			if appearance == "dark" {
 				settings.SidebarWidth, settings.Appearance.FontSize = 264, 20
@@ -298,7 +298,7 @@ func TestDesktopLocalSidebarLayout(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = core.Close() })
-			settings := contracts.DefaultSettings()
+			settings := fixtureSettings(t, core)
 			settings.SidebarWidth = 350
 			settings.Appearance.FontSize = 14
 			if appearance == "dark" {

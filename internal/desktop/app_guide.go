@@ -2,7 +2,6 @@ package desktop
 
 import (
 	"errors"
-
 	"os"
 	"runtime"
 
@@ -13,36 +12,34 @@ import (
 )
 
 type appGuide struct {
-	path         string
-	open, saving bool
-	step         int
-	permissions  map[permissionflow.Permission]permissionflow.Status
+	path        string
+	open        *ui.Signal[bool]
+	saving      bool
+	permissions *ui.Signal[map[permissionflow.Permission]permissionflow.Status]
 }
 
 func (g *appGuide) load(path string) error {
 	g.path = path
+	g.open = ui.NewSignal(false)
+	g.permissions = ui.NewSignalFunc(map[permissionflow.Permission]permissionflow.Status(nil), nil)
 	if path == "" {
 		return nil
 	}
 	_, err := os.Stat(path)
 	if errors.Is(err, os.ErrNotExist) {
-		g.open = true
+		g.open.Set(true)
 		return nil
 	}
 	return err
 }
 
 func (a *App) startAppGuide() {
-	a.guide = appGuide{path: a.guide.path, open: true}
+	a.guide.open.Set(true)
 }
 
-func (a *App) finishAppGuide() {
+func (a *App) saveGuideCompletion() {
 	g := &a.guide
-	if g.saving {
-		return
-	}
-	if g.path == "" {
-		g.open = false
+	if g.saving || g.path == "" {
 		return
 	}
 	g.saving = true
@@ -53,8 +50,8 @@ func (a *App) finishAppGuide() {
 			g.saving = false
 			if err != nil {
 				a.notification(toastError, a.t("Could not save the App guide preference.")+" "+err.Error())
+				g.open.Set(true)
 			}
-			g.open = err != nil
 		}
 	})
 }
@@ -67,7 +64,7 @@ func (a *App) checkGuidePermissions() {
 		for _, p := range guidePermissions {
 			status[p], _ = permissionflow.Check(p)
 		}
-		return func() { a.guide.permissions = status }
+		return func() { a.guide.permissions.Set(status) }
 	})
 }
 
@@ -77,7 +74,11 @@ func (a *App) guidePermissionStep() {
 	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for _, p := range guidePermissions {
 		a.settingsRow(p.Title(), "", func() {
-			if status, ok := a.guide.permissions[p]; ok {
+			ui.Dynamic(func() {
+				status, ok := a.guide.permissions.Get()[p]
+				if !ok {
+					return
+				}
 				label := "Not granted"
 				if status == permissionflow.Granted {
 					label = "Granted"
@@ -85,7 +86,7 @@ func (a *App) guidePermissionStep() {
 					label = "Unknown"
 				}
 				ui.Text(tr(label))
-			}
+			})
 			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
 			textButton(tr("Open System Settings")).OnClick(func() {
 				if err := permissionflow.OpenSettings(p); err != nil {
@@ -106,69 +107,68 @@ func (a *App) guidePermissionStep() {
 
 func (a *App) appGuideDialog() {
 	g := &a.guide
-	if !g.open {
-		return
-	}
+	step := ui.NewSignal(0)
+	ui.Watch(g.open.Get, func(open, _ bool) {
+		if !open {
+			step.Set(0)
+			a.saveGuideCompletion()
+		}
+	})
 	last := 1
 	if runtime.GOOS == "darwin" {
 		last = 2
 	}
-	open := true
-	a.drawSettingsDialog("app-guide-dialog", "App guide", &open, 620, g.saving, "", func() {
-		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Textf(a.t("Step %d of %d"), g.step+1, last+1).Style(s.TextColor(a.palette.Muted))
-		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		switch g.step {
-		case 0:
-			sectionTitle(tr("Language and appearance"))
-			a.settingsRow("Language", "", func() { a.languageChoice() })
-			p := &a.state.Settings.Appearance
-			a.settingsRow("Color scheme", "", func() {
-				a.settingsChoice("Color scheme", &p.Mode, []settingOption{{"system", "System"}, {"light", "Light"}, {"dark", "Dark"}}, func() { p.ThemeID = "" })
-			})
-			a.themeChoiceRow(false)
-			a.themeChoiceRow(true)
-		case last:
-			sectionTitle(tr("Welcome to GCode"))
-			for _, item := range []struct{ glyph, text string }{
-				{"chat-round-line", "Select a model in the message box to start your first conversation."},
-				{"magic-stick-3", "Type @ in a draft to choose a skill."},
-				{"clock-circle", "Open Automations in the sidebar to schedule a recurring task."},
-			} {
-				ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
-					icon(item.glyph, 18)
-					ui.Text(tr(item.text)).Style(s.Grow(1), s.MinWidth(0))
+	closeGuide := func() { g.open.Set(false) }
+	a.drawSettingsDialogSignal("app-guide-dialog", "App guide", g.open, 620, false, "", func() {
+		ui.DynamicOn(step.Get, func(page int) {
+			ui.Textf(a.t("Step %d of %d"), page+1, last+1).Style(s.TextColor(a.palette.Muted))
+			switch page {
+			case 0:
+				sectionTitle(tr("Language and appearance"))
+				a.settingsRow("Language", "", func() { a.languageChoice() })
+				p := &a.state.Settings.Appearance
+				a.settingsRow("Color scheme", "", func() {
+					a.settingsChoice("Color scheme", &p.Mode, []settingOption{{"system", "System"}, {"light", "Light"}, {"dark", "Dark"}}, func() { p.ThemeID = "" })
 				})
+				a.themeChoiceRow(false)
+				a.themeChoiceRow(true)
+			case last:
+				sectionTitle(tr("Welcome to GCode"))
+				for _, item := range []struct{ glyph, text string }{
+					{"chat-round-line", "Select a model in the message box to start your first conversation."},
+					{"magic-stick-3", "Type @ in a draft to choose a skill."},
+					{"clock-circle", "Open Automations in the sidebar to schedule a recurring task."},
+				} {
+					ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
+						icon(item.glyph, 18)
+						ui.Text(tr(item.text)).Style(s.Grow(1), s.MinWidth(0))
+					})
+				}
+			default:
+				a.guidePermissionStep()
 			}
-		default:
-			a.guidePermissionStep()
-		}
+		})
 	}, func() {
 		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8)).Children(func() {
-			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-			textButton(tr("Skip")).Key("guide-skip").Disabled(g.saving).OnClick(a.finishAppGuide)
+			textButton(tr("Skip")).Key("guide-skip").OnClick(closeGuide)
 			ui.Spacer().Style(s.Grow(1))
-			if g.step > 0 {
-				// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-				textButton(tr("Back")).Key("guide-back").Disabled(g.saving).OnClick(func() { g.step-- })
-			}
-			if g.step == last {
-				// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
-				primaryButton(tr("Get started")).Key("guide-finish").Disabled(g.saving).OnClick(a.finishAppGuide)
-			} else {
-				// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
-				primaryButton(tr("Next")).Key("guide-next").Disabled(g.saving).OnClick(func() {
-					g.step++
-					if g.step < last {
+			ui.DynamicOn(step.Get, func(page int) {
+				if page > 0 {
+					textButton(tr("Back")).Key("guide-back").OnClick(func() { step.Set(page - 1) })
+				}
+				if page == last {
+					primaryButton(tr("Get started")).Key("guide-finish").OnClick(closeGuide)
+					return
+				}
+				primaryButton(tr("Next")).Key("guide-next").OnClick(func() {
+					step.Set(page + 1)
+					if page+1 < last {
 						a.checkGuidePermissions()
 					}
 				})
-			}
+			})
 		})
 	})
-	if !open {
-		a.finishAppGuide()
-	}
 }
 
 func (a *App) languageChoice() {

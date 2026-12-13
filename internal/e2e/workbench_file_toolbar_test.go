@@ -59,7 +59,7 @@ func TestDesktopLocalWorkbenchFileToolbar(t *testing.T) {
 			}
 			defer core.Close()
 			ctx := t.Context()
-			settings := contracts.DefaultSettings()
+			settings := fixtureSettings(t, core)
 			settings.Appearance.ReduceMotion = true
 			if err := core.Execute(ctx, contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
 				t.Fatal(err)

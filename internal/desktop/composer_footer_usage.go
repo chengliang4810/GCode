@@ -382,7 +382,7 @@ func (a *App) composerUsage(session contracts.Session, state *composerUsageState
 				}
 				return a.palette.Faint
 			}
-			trigger := a.footerRing(contextLabel, "", fraction, color, a.palette.Faint, state.contextVisible.Get)
+			trigger := a.footerRing(contextLabel, "", fraction, color, a.palette.Faint, state.contextVisible.Get).Key("context-usage:" + session.ID)
 			hover := bindHoverPanel(trigger, state.contextVisible, &state.context, func() { state.accountsVisible.Set(false) })
 			a.footerPopover(trigger, state.contextVisible, "Context window menu", 360, false, hover, func() {
 				ui.Dynamic(func() { a.footerContextCard(usage.Get()) })

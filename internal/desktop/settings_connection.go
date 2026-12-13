@@ -113,8 +113,7 @@ func (a *App) remoteConnectionSettingsBody(pairing *connectionPairingState) {
 				line()
 			}
 			ui.Row().Style(s.Width(s.Fill), s.Padding(12, 16), s.Gap(8)).Children(func() {
-				// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
-				primaryButton(tr("Connect device")).
+				primaryButton(tr("Connect device")).Key("connection-pair").
 					Disabled(func() bool { return state.connectionSaving || !canPair || pairing.busy.Get() }).
 					OnClick(func() {
 						// 每次打开都用当前连接信息和本机名称初始化草稿。
@@ -128,8 +127,7 @@ func (a *App) remoteConnectionSettingsBody(pairing *connectionPairingState) {
 						pairing.visible.Set(true)
 					})
 				if info.Enabled || info.ActiveURL != "" {
-					// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-					textButton(tr("Disconnect")).
+					textButton(tr("Disconnect")).Key("connection-disconnect").
 						Disabled(state.connectionSaving || !info.Enabled && info.ActiveURL == "").
 						OnClick(func() {
 							if a.switchDevice != nil {
@@ -158,8 +156,7 @@ func (a *App) pairedConnectionSettings() {
 	sectionTitle("Paired devices")
 	a.settingsCard(func() {
 		a.settingsRow("This device", "", func() {
-			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-			textButton(tr("Open device")).
+			textButton(tr("Open device")).Key("connection-select-local").
 				Disabled(info.ActiveURL == "" || a.runtimeUI.connectionSaving).
 				OnClick(func() { a.requestDeviceSwitch("") })
 		})
@@ -169,8 +166,7 @@ func (a *App) pairedConnectionSettings() {
 				name = device.URL
 			}
 			a.settingsRow(name, device.URL, func() {
-				// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-				textButton(tr("Open device")).
+				textButton(tr("Open device")).Key("connection-select-" + device.URL).
 					Disabled(info.ActiveURL == device.URL || a.runtimeUI.connectionSaving).
 					OnClick(func() { a.requestDeviceSwitch(device.URL) })
 			})
@@ -211,7 +207,7 @@ func (a *App) connectionPairingDialog(pairing *connectionPairingState) {
 					a.runtimeUI.remoteURL = pairing.address.Peek()
 				})
 				address.Element.Key("pair-address").Label(tr("Device address")).AutoFocus()
-				textButton(tr("Paste pairing link")).OnClick(func() {
+				textButton(tr("Paste pairing link")).Key("connection-paste-invite").OnClick(func() {
 					link, ok := contracts.ParseConnectLink(strings.TrimSpace(clipboard.Text()))
 					if !ok {
 						pairing.failure.Set(tr("Copy a GCode pairing link first."))
@@ -248,8 +244,8 @@ func (a *App) connectionPairingDialog(pairing *connectionPairingState) {
 			})
 		}, func() {
 			ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(8)).Children(func() {
-				textButton(tr("Cancel")).Disabled(pairing.busy.Get).OnClick(func() { pairing.visible.Set(false) })
-				primaryButton(tr("Connect")).Disabled(pairing.busy.Get).OnClick(func() { a.pairConnectionDevice(pairing) })
+				textButton(tr("Cancel")).Key("connection-pair-cancel").Disabled(pairing.busy.Get).OnClick(func() { pairing.visible.Set(false) })
+				primaryButton(tr("Connect")).Key("connection-pair-submit").Disabled(pairing.busy.Get).OnClick(func() { a.pairConnectionDevice(pairing) })
 			})
 		})
 }

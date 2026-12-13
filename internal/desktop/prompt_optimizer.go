@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"slices"
-
 	"strings"
 	"time"
 
@@ -32,11 +31,23 @@ type promptRewrite struct {
 	cancel            context.CancelFunc
 }
 
+func (a *App) rewriteUpdates() *ui.Signal[uint64] {
+	if a.rewriteRevision == nil {
+		a.rewriteRevision = ui.NewSignal(uint64(0))
+	}
+	return a.rewriteRevision
+}
+
+func (a *App) publishRewrite() {
+	a.rewriteUpdates().Update(func(v uint64) uint64 { return v + 1 })
+}
+
 func (a *App) cancelRewrite() {
 	if a.rewrite != nil && a.rewrite.cancel != nil {
 		a.rewrite.cancel()
 	}
 	a.rewrite = nil
+	a.publishRewrite()
 }
 
 func (a *App) rewriteDraft(s *promptRewrite) *string {
@@ -77,6 +88,7 @@ func (a *App) startRewrite(p composerSurfaceProps) {
 			return
 		}
 		s.choosing, s.open = true, true
+		a.publishRewrite()
 		return
 	}
 	a.generateRewrites(s, settings.Guidance)
@@ -94,6 +106,7 @@ func (a *App) generateRewrites(s *promptRewrite, guidance string) {
 	count := s.settings.Count()
 	s.choosing, s.open, s.pending, s.selected = false, count > 1, count, -1
 	s.candidates = make([]rewriteCandidate, count)
+	a.publishRewrite()
 	input := contracts.PromptAssistanceRequest{Kind: contracts.OptimizeDraft, SessionID: s.sessionID, Model: s.model, Draft: s.original, Guidance: guidance, Conversation: s.conversation}
 	window := a.win
 	for index := range count {
@@ -110,6 +123,7 @@ func (a *App) generateRewrites(s *promptRewrite, guidance string) {
 						window.Update(func() {
 							if a.rewrite == s && !s.candidates[index].done {
 								s.candidates[index].text = value
+								a.publishRewrite()
 							}
 						})
 					}
@@ -133,6 +147,7 @@ func (a *App) generateRewrites(s *promptRewrite, guidance string) {
 				}
 				s.pending--
 				if s.pending != 0 {
+					a.publishRewrite()
 					return
 				}
 				s.cancel()
@@ -147,6 +162,7 @@ func (a *App) generateRewrites(s *promptRewrite, guidance string) {
 					a.applyRewrite(s)
 				} else {
 					s.open = true
+					a.publishRewrite()
 				}
 			}
 		})
@@ -155,16 +171,21 @@ func (a *App) generateRewrites(s *promptRewrite, guidance string) {
 
 func (a *App) applyRewrite(s *promptRewrite) {
 	draft := a.rewriteDraft(s)
-	if draft != nil && s.selected >= 0 {
+	if a.rewrite != s {
+		return
+	}
+	if draft != nil && s.selected >= 0 && s.selected < len(s.candidates) {
 		candidate := s.candidates[s.selected]
 		if !candidate.done || candidate.failure != "" || candidate.text == "" {
 			return
 		}
 		*draft = candidate.text
 		if s.side != nil {
-			s.side.FocusPending = true
+			a.syncPrompt(&s.side.prompt, *draft)
+			s.side.Input.requestFocus()
 		} else {
-			a.focusComposer = true
+			a.syncPrompt(&a.prompt, *draft)
+			a.composer.requestFocus()
 			a.saveMessageDraft(s.sessionID, *draft)
 		}
 	}
@@ -175,90 +196,112 @@ func (a *App) optimizeButton(p composerSurfaceProps) {
 	if _, ok := a.service.(contracts.PromptAssistanceService); !ok {
 		return
 	}
-	s := a.rewrite
-	active := s != nil && s.side == p.controls.side && s.sessionID == p.controls.sessionID
-	label := "Optimize prompt"
-	glyph := "magic-stick-3"
-	if active {
-		label, glyph = "Cancel optimization", "close"
-	}
-	// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
-	button := iconButton(glyph, tr(label)).Disabled(s != nil && !active)
-	button.OnClick(func() {
+	ui.DynamicOn(func() *promptRewrite {
+		a.rewriteUpdates().Get()
+		return a.rewrite
+	}, func(s *promptRewrite) {
+		active := s != nil && s.side == p.controls.side && s.sessionID == p.controls.sessionID
+		label := "Optimize prompt"
+		glyph := "magic-stick-3"
 		if active {
-			a.cancelRewrite()
-		} else {
-			a.startRewrite(p)
+			label, glyph = "Cancel optimization", "close"
 		}
-	}).
-		ContextMenu(func(menu *ui.Menu) {
-			menu.Item(tr("Prompt optimization settings")).OnClick(func() {
-				a.showOptimizerSettings()
+		button := iconButton(glyph, tr(label)).Key(p.keyPrefix + "optimize-prompt").Disabled(s != nil && !active)
+		button.OnClick(func() {
+			if active {
+				a.cancelRewrite()
+			} else {
+				a.startRewrite(p)
+			}
+		}).
+			ContextMenu(func(menu *ui.Menu) {
+				menu.Item(tr("Prompt optimization settings")).OnClick(func() {
+					a.showOptimizerSettings()
+				})
 			})
-		})
+	})
 }
 
 func (a *App) rewriteDialog() {
-	s := a.rewrite
-	if s == nil || !s.open {
-		return
-	}
-	title := "Choose a rewrite"
-	if s.choosing {
-		title = "Choose an optimization direction"
-	}
-	a.settingsDialogWithFooter("prompt-rewrite-dialog", title, &s.open, 680, func() {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if s.choosing {
-			for i, preset := range s.settings.Presets {
-				// TODO(mygo 1.0): controlNavButtonNatural no longer takes a context: give the key to the element it makes with .Key
-				controlNavButtonNatural(preset.Name, s.selected == i).Style(style.Width(style.Fill)).Children(func() {
-					ui.Text(preset.Name)
-				}).OnClick(func() { s.selected = i })
-			}
-			// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(s.settings.Presets[s.selected].Guidance).Style(style.Width(style.Fill), style.TextColor(a.palette.Muted))
+	ui.DynamicOn(func() *promptRewrite {
+		a.rewriteUpdates().Get()
+		if a.rewrite == nil || !a.rewrite.open {
+			return nil
+		}
+		return a.rewrite
+	}, func(s *promptRewrite) {
+		if s == nil {
 			return
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if draft := a.rewriteDraft(s); draft != nil && *draft != s.original {
-			ui.Text(tr("Your draft changed. Choose a rewrite to replace it.")).Style(style.Width(style.Fill))
-		}
-		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		for i, item := range s.candidates {
-			label := fmt.Sprintf(a.t("Rewrite %d"), i+1)
-			// TODO(mygo 1.0): controlNavButtonNatural no longer takes a context: give the key to the element it makes with .Key
-			controlNavButtonNatural(label, s.selected == i).Style(style.Width(style.Fill)).Disabled(!item.done || item.failure != "" || item.text == "").Children(func() {
-				ui.Column().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
-					ui.Text(label)
-					if !item.done && item.text == "" {
-						ui.Spinner().Label(tr("Generating a rewrite"))
-					}
-					if item.failure != "" {
-						ui.Text(item.failure).Style(style.Width(style.Fill))
-					} else if item.text != "" {
-						ui.Text(contracts.DisplayPrompt(item.text)).Style(style.Width(style.Fill))
-					}
-				})
-			}).OnClick(func() { s.selected = i })
-		}
-	}, func() {
-		ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8)).Children(func() {
-			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-			textButton(tr("Settings")).OnClick(a.showOptimizerSettings)
-			ui.Spacer().Style(style.Grow(1))
-			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-			textButton(tr("Cancel")).OnClick(a.cancelRewrite)
-			if s.choosing {
-				// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
-				primaryButton(tr("Optimize prompt")).OnClick(func() { a.generateRewrites(s, s.settings.Presets[s.selected].Guidance) })
-			} else {
-				// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
-				primaryButton(tr("Use this rewrite")).Disabled(s.selected < 0).OnClick(func() { a.applyRewrite(s) })
+		visible := ui.NewSignal(true)
+		ui.Watch(visible.Get, func(shown, _ bool) {
+			if !shown && a.rewrite == s {
+				a.cancelRewrite()
 			}
 		})
+		title := func() string {
+			a.rewriteUpdates().Get()
+			if s.choosing {
+				return tr("Choose an optimization direction")
+			}
+			return tr("Choose a rewrite")
+		}
+		a.drawSettingsDialogContent("prompt-rewrite-dialog", title, visible, 680, func() bool { return false }, func() string { return "" }, func() {
+			ui.DynamicOn(a.rewriteUpdates().Get, func(uint64) { a.rewriteCandidates(s) })
+		}, func() {
+			ui.DynamicOn(func() bool { a.rewriteUpdates().Get(); return s.choosing }, func(choosing bool) {
+				a.rewriteActions(s, choosing)
+			})
+		})
 	})
-	if a.rewrite == s && !s.open && (s.choosing || len(s.candidates) > 1 || s.pending == 0) {
-		a.cancelRewrite()
+}
+
+func (a *App) rewriteCandidates(s *promptRewrite) {
+	if s.choosing {
+		for i, preset := range s.settings.Presets {
+			controlNavButtonNatural(preset.Name, s.selected == i).Key(fmt.Sprintf("preset-%d", i)).Style(style.Width(style.Fill)).Children(func() {
+				ui.Text(preset.Name)
+			}).OnClick(func() { s.selected = i; a.publishRewrite() })
+		}
+		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(s.settings.Presets[s.selected].Guidance).Style(style.Width(style.Fill), style.TextColor(a.palette.Muted))
+		return
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	if draft := a.rewriteDraft(s); draft != nil && *draft != s.original {
+		ui.Text(tr("Your draft changed. Choose a rewrite to replace it.")).Style(style.Width(style.Fill))
+	}
+	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	for i, item := range s.candidates {
+		label := fmt.Sprintf(a.t("Rewrite %d"), i+1)
+		controlNavButtonNatural(label, s.selected == i).Key(fmt.Sprintf("rewrite-%d", i)).Style(style.Width(style.Fill)).Disabled(!item.done || item.failure != "" || item.text == "").Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
+				ui.Text(label)
+				if !item.done && item.text == "" {
+					ui.Spinner().Label(tr("Generating a rewrite"))
+				}
+				if item.failure != "" {
+					ui.Text(item.failure).Style(style.Width(style.Fill))
+				} else if item.text != "" {
+					ui.Text(contracts.DisplayPrompt(item.text)).Style(style.Width(style.Fill))
+				}
+			})
+		}).OnClick(func() { s.selected = i; a.publishRewrite() })
+	}
+}
+
+func (a *App) rewriteActions(s *promptRewrite, choosing bool) {
+	ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8)).Children(func() {
+		textButton(tr("Settings")).Key("configure-optimizer").OnClick(a.showOptimizerSettings)
+		ui.Spacer().Style(style.Grow(1))
+		textButton(tr("Cancel")).Key("cancel-optimization").OnClick(a.cancelRewrite)
+		if choosing {
+			primaryButton(tr("Optimize prompt")).Key("generate-rewrites").OnClick(func() { a.generateRewrites(s, s.settings.Presets[s.selected].Guidance) })
+		} else {
+			primaryButton(tr("Use this rewrite")).Key("use-rewrite").Disabled(func() bool {
+				a.rewriteUpdates().Get()
+				return s.selected < 0
+			}).OnClick(func() { a.applyRewrite(s) })
+		}
+	})
 }

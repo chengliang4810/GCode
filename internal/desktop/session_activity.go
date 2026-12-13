@@ -74,8 +74,7 @@ func (a *App) sessionWorkflowRuns(sessionID string) {
 			})
 		}
 		if ended > 0 {
-			// TODO(mygo 1.0): controlSessionActivityGroup no longer takes a context: give the key to the element it makes with .Key
-			a.controlSessionActivityGroup("Ended", ended).
+			a.controlSessionActivityGroup("Ended", ended).Key("session-workflows-ended:" + sessionID).
 				OnClick(func() { a.openWorkflowRuns(sessionID) })
 		}
 	})
@@ -143,8 +142,7 @@ func (a *App) sessionBackgroundTasks(sessionID string) {
 			})
 		}
 		if len(ended) > 0 {
-			// TODO(mygo 1.0): controlSessionActivityGroup no longer takes a context: give the key to the element it makes with .Key
-			a.controlSessionActivityGroup("Completed", len(ended)).
+			a.controlSessionActivityGroup("Completed", len(ended)).Key("session-background-tasks-ended:" + sessionID).
 				OnClick(func() { a.workspace.OpenBackgroundTasks(sessionID) })
 		}
 	})
@@ -224,8 +222,7 @@ func (a *App) backgroundTaskDetailView(taskID string) {
 				ui.Text(task.Command)
 			}
 			if task.Status == "running" {
-				// TODO(mygo 1.0): controlStopButton no longer takes a context: give the key to the element it makes with .Key
-				a.controlStopButton(tr("Stop task")).Style(s.AlignSelf(s.Start)).
+				a.controlStopButton(tr("Stop task")).Key("background-task-detail-stop:" + taskID).Style(s.AlignSelf(s.Start)).
 					OnClick(func() { a.stopBackgroundTask(task) })
 			} else {
 				ui.Text(tr("Exit code: %d", task.ExitCode))

@@ -528,7 +528,7 @@ func TestDesktopLocalConversationMetricsVisibility(t *testing.T) {
 					if node.Label == "Context window menu" {
 						contextPanel, visible = node, true
 					}
-					if node.Role == "tooltip" && strings.HasPrefix(node.Label, "Context usage:") {
+					if strings.HasPrefix(node.Label, "Context usage:") && tree.isTooltipText(node) {
 						return fmt.Errorf("old percentage tooltip remains")
 					}
 				}

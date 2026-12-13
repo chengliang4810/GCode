@@ -28,10 +28,8 @@ func (a *App) sidebarView() {
 			return style.Of(style.Height(titlebarLayoutHeight(title)), style.Padding(titlebarTopPadding(title), 8, 0, titlebarNavigationLeft(title)))
 		}), style.Gap(4), style.Align(style.Center)).DragWindow().Children(func() {
 			a.sidebarToggle(true)
-			// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
-			iconButton("alt-arrow-left", tr("Back")).Disabled(a.historyIndex <= 0).OnClick(func() { a.back(-1) })
-			// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
-			iconButton("alt-arrow-right", tr("Forward")).Disabled(a.historyIndex+1 >= len(a.history)).OnClick(func() { a.back(1) })
+			iconButton("alt-arrow-left", tr("Back")).Key("sidebar-back").Disabled(a.historyIndex <= 0).OnClick(func() { a.back(-1) })
+			iconButton("alt-arrow-right", tr("Forward")).Key("sidebar-forward").Disabled(a.historyIndex+1 >= len(a.history)).OnClick(func() { a.back(1) })
 			ui.Spacer()
 			ui.Show(func() bool { return a.routeSignal().Get() == "settings" }, func() {
 				iconButton("plus", tr("New conversation")).OnClick(a.newConversation)
@@ -53,7 +51,13 @@ func (a *App) sidebarView() {
 					selectedKey = rows[i].Key
 				}
 				key := ui.NewSignal(selectedKey)
-				list := ui.List(items, func(row sidebarRow) string { return row.Key }, func(row sidebarRow, native ui.ListRow) {
+				list := ui.List(items, func(row sidebarRow) string {
+					// Project and pagination actions have their own focusable button.
+					if row.Project || row.More {
+						return "list-item:" + row.Key
+					}
+					return row.Key
+				}, func(row sidebarRow, native ui.ListRow) {
 					i := native.Index()
 					if row.Inset {
 						// Indent the nested row by shrinking its box, not by
@@ -195,17 +199,13 @@ func (a *App) sidebarView() {
 			}
 		})
 		// TODO(mygo 1.0): .Gap(design.Sidebar().FooterGap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Key("sidebar-footer").Role(ui.RoleGroup).Style(style.Height(54), style.Padding(10, 12), style.Justify(style.End), style.Gap(design.Sidebar().FooterGap), style.Align(style.Center)).Children(func() {
-			// TODO(mygo 1.0): updateIconButton no longer takes a context: give the key to the element it makes with .Key
-			updateIconButton(tr("Check for updates…")).
+		ui.Row().Key("sidebar-footer").Role(ui.RoleGroup).Label(tr("Sidebar actions")).Style(style.Height(54), style.Padding(10, 12), style.Justify(style.End), style.Gap(design.Sidebar().FooterGap), style.Align(style.Center)).Children(func() {
+			updateIconButton(tr("Check for updates…")).Key("sidebar-updates").
 				Disabled(a.checkForUpdates == nil).OnClick(a.checkForUpdates)
-			// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
-			iconButton("smartphone", tr("Devices")).
+			iconButton("smartphone", tr("Devices")).Key("sidebar-devices").
 				OnClick(a.openLocalPairing)
-			// TODO(mygo 1.0): usageIconButton no longer takes a context: give the key to the element it makes with .Key
-			usageIconButton(tr("Usage statistics")).OnClick(func() { a.navigate("settings/Usage statistics") })
-			// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
-			iconButton("settings", tr("Settings")).OnClick(func() { a.navigate("settings") })
+			usageIconButton(tr("Usage statistics")).Key("sidebar-usage").OnClick(func() { a.navigate("settings/Usage statistics") })
+			iconButton("settings", tr("Settings")).Key("sidebar-settings").OnClick(func() { a.navigate("settings") })
 		})
 	})
 }
@@ -268,16 +268,14 @@ func (a *App) sidebarListToolbar() {
 	}), style.Gap(2), style.Align(style.Center)).Children(func() {
 		// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(tr("Conversation list")).Style(style.Grow(1), style.SingleLine(true), style.FontSize(design.TextSize(design.TextBase)), style.FontWeight(500), style.TextColor(a.palette.Muted))
-		// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
-		iconButton("palette-search", tr("Search conversations")).
+		iconButton("palette-search", tr("Search conversations")).Key("sidebar-search").
 			OnClick(func() {
 				a.paletteQuery = ""
 				a.paletteVisibility().Set(true)
 				a.commands.tab, a.commands.selected, a.commands.activeKey = 1, 0, ""
 				a.refreshPaletteSearch()
 			})
-		// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
-		iconButton("filter", tr("Sidebar view options")).
+		iconButton("filter", tr("Sidebar view options")).Key("sidebar-view-options").
 			Menu(a.sidebarViewMenu)
 	})
 }
@@ -291,8 +289,7 @@ func (a *App) sidebarSection(row sidebarRow) {
 	}
 	// TODO(mygo 1.0): .MinHeight(design.Sidebar().HeaderHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Row().Key(row.Key).Style(style.Width(style.Fill), style.MinHeight(design.Sidebar().HeaderHeight), style.Margin(6, 0, 0, 0), style.Align(style.Center)).Children(func() {
-		// TODO(mygo 1.0): controlSidebarHeading no longer takes a context: give the key to the element it makes with .Key
-		controlSidebarHeading(a.sidebarHeaderText(row)).Expanded(!*closed).OnClick(func() {
+		controlSidebarHeading(a.sidebarHeaderText(row)).Key(row.Key + ":toggle").Expanded(!*closed).OnClick(func() {
 			*closed = !*closed
 			if projects && *closed {
 				for _, project := range a.state.Projects {
@@ -308,16 +305,13 @@ func (a *App) sidebarSection(row sidebarRow) {
 				}
 			})
 		if projects {
-			// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
-			iconButton("plus", tr("New project")).OnClick(a.openNewProject)
+			iconButton("plus", tr("New project")).Key("sidebar-add-project").OnClick(a.openNewProject)
 		}
 		if row.Key == "section:conversations" || grouped {
-			// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
-			iconButton("plus", tr("New conversation")).OnClick(a.newConversation)
+			iconButton("plus", tr("New conversation")).Key("sidebar-add-conversation").OnClick(a.newConversation)
 		}
 		if grouped {
-			// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
-			iconButton("plus", tr("New group")).OnClick(a.createNewSessionGroup)
+			iconButton("plus", tr("New group")).Key("sidebar-add-group").OnClick(a.createNewSessionGroup)
 		}
 	})
 }
@@ -344,8 +338,7 @@ func (a *App) sidebarProjectRow(row sidebarRow) {
 		}
 	}
 	closed := a.expanded[row.Group]
-	// TODO(mygo 1.0): controlSidebarProjectRow no longer takes a context: give the key to the element it makes with .Key
-	container := controlSidebarProjectRow(row.Header, false, offline)
+	container := controlSidebarProjectRow(row.Header, false, offline).Key("sidebar-project-row:" + row.ProjectID)
 	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
 	hovered := ui.NewSignal(false)
 	preview := ui.NewSignal(false)
@@ -371,8 +364,7 @@ func (a *App) sidebarProjectRow(row sidebarRow) {
 	// The folder glyph itself carries the folded/open state; project rows show
 	// no separate chevron.
 	container.Children(func() {
-		// TODO(mygo 1.0): controlSidebarProjectToggle no longer takes a context: give the key to the element it makes with .Key
-		button := controlSidebarProjectToggle(row.Header).Expanded(!closed)
+		button := controlSidebarProjectToggle(row.Header).Key(row.Key).Expanded(!closed)
 		if closed && row.Activity != sidebarActivityNone {
 			button.Label(row.Header + ", " + tr(row.Activity.Label()))
 		}
@@ -396,8 +388,7 @@ func (a *App) sidebarProjectRow(row sidebarRow) {
 			}
 		})
 		ui.Show(func() bool { return found && (hovered.Get() || container.FocusWithin()) }, func() {
-			// TODO(mygo 1.0): inlineIconButton no longer takes a context: give the key to the element it makes with .Key
-			inlineIconButton("more-horizontal", tr("Project actions")).
+			inlineIconButton("more-horizontal", tr("Project actions")).Key("sidebar-project-actions:" + row.ProjectID).
 				Menu(func(menu *ui.Menu) {
 					menu.Item(tr("Rename project")).OnClick(func() {
 						a.sidebarUI.renameProjectRequestID = ""
@@ -420,7 +411,7 @@ func (a *App) sidebarProjectRow(row sidebarRow) {
 				})
 			// TODO(mygo 1.0): inlineIconButton no longer takes a context: give the key to the element it makes with .Key
 			inlineIconButton("pen-new-square",
-				fmt.Sprintf(tr("New conversation in %s"), row.Header)).
+				fmt.Sprintf(tr("New conversation in %s"), row.Header)).Key("sidebar-project-new-conversation:" + row.ProjectID).
 				OnClick(func() { a.newProjectConversation(row.ProjectID) })
 		})
 	})
@@ -467,11 +458,9 @@ func (a *App) sidebarProjectActivity(row sidebarRow) {
 func (a *App) sidebarConversationContent(row sidebarRow) {
 	switch {
 	case row.Empty:
-		// TODO(mygo 1.0): controlSidebarEmptyRow no longer takes a context: give the key to the element it makes with .Key
-		controlSidebarEmptyRow(a.sidebarEmptyText(row))
+		controlSidebarEmptyRow(a.sidebarEmptyText(row)).Key("sidebar-empty:" + row.Group)
 	case row.More:
-		// TODO(mygo 1.0): controlSidebarMoreRow no longer takes a context: give the key to the element it makes with .Key
-		controlSidebarMoreRow(tr("Show more")).OnClick(func() {
+		controlSidebarMoreRow(tr("Show more")).Key(row.Key).OnClick(func() {
 			if a.sidebarUI.limits == nil {
 				a.sidebarUI.limits = make(map[string]int)
 			}

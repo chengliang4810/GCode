@@ -223,7 +223,7 @@ func (a *App) metricsGroup(scope string, read func() conversationMetrics, reply 
 				}
 				return label + ": " + strings.Join(parts, ", ")
 			}
-			trigger := controlMetricButton(glyph, spoken, reading, visible.Get)
+			trigger := controlMetricButton(glyph, spoken, reading, visible.Get).Key(scope + ":" + kind)
 			var hover hoverPanelState
 			decorate := bindHoverPanel(trigger, visible, &hover, func() { other.Set(false) })
 			a.footerPopover(trigger, visible, label, design.Metrics().PanelWidth, reply, decorate, func() {
@@ -258,8 +258,7 @@ func (a *App) metricsUsagePanel(scope string, stats conversationMetrics, reply b
 	}
 	controlMetricHeading("metrics-database", title, a.metricTokens(t.Input+t.Output, t.UnknownUsage > 0 || t.Unrecorded))
 	if reply && len(stats.models) == 1 {
-		// TODO(mygo 1.0): controlMetricField no longer takes a context: give the key to the element it makes with .Key
-		controlMetricField(tr("Provider / model"), stats.models[0].Provider, stats.models[0].ModelID)
+		controlMetricField(tr("Provider / model"), stats.models[0].Provider, stats.models[0].ModelID).Key(scope + ":model")
 	}
 	a.metricsUsageFields(scope, t)
 	if reply && len(stats.models) > 1 {
@@ -267,8 +266,7 @@ func (a *App) metricsUsagePanel(scope string, stats conversationMetrics, reply b
 			// TODO(mygo 1.0): .Height(design.Controls().BorderWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Box().Style(s.Width(s.Fill), s.Height(design.Controls().BorderWidth), s.Background(s.Palette.Border))
 			modelScope := fmt.Sprintf("%s:model-%d", scope, i)
-			// TODO(mygo 1.0): controlMetricField no longer takes a context: give the key to the element it makes with .Key
-			controlMetricField(tr("Provider / model"), entry.Provider, entry.ModelID)
+			controlMetricField(tr("Provider / model"), entry.Provider, entry.ModelID).Key(modelScope)
 			a.metricsUsageFields(modelScope, entry.Totals)
 		}
 	}
@@ -276,14 +274,12 @@ func (a *App) metricsUsagePanel(scope string, stats conversationMetrics, reply b
 
 func (a *App) metricsUsageFields(scope string, t contracts.ModelRequestTotals) {
 	field := func(key, label, value string) {
-		// TODO(mygo 1.0): controlMetricField no longer takes a context: give the key to the element it makes with .Key
-		controlMetricField(tr(label), value)
+		controlMetricField(tr(label), value).Key(scope + ":" + key)
 	}
 	tokens := func(key, label string, count int64, unknown bool) {
 		exact := footerCount(uint64(count))
 		value := a.metricTokens(count, unknown)
-		// TODO(mygo 1.0): controlMetricField no longer takes a context: give the key to the element it makes with .Key
-		field := controlMetricField(tr(label), value)
+		field := controlMetricField(tr(label), value).Key(scope + ":" + key)
 		if (!unknown || count != 0) && exact != a.metricNumber(count) {
 			field.Tooltip(exact)
 		}
@@ -299,8 +295,7 @@ func (a *App) metricsTimePanel(scope string, stats conversationMetrics) {
 	duration := metricDuration(stats.wallDuration, stats.wallKnown)
 	controlMetricHeading("clock-circle", tr("Time taken"), duration)
 	field := func(key, label, value string) {
-		// TODO(mygo 1.0): controlMetricField no longer takes a context: give the key to the element it makes with .Key
-		controlMetricField(tr(label), value)
+		controlMetricField(tr(label), value).Key(scope + ":" + key)
 	}
 	field("rounds", "Rounds / steps", fmt.Sprintf(tr("%d rounds %d steps"), stats.turns, t.Requests))
 	field("model-time", "Model request time", metricDuration(t.RequestDuration, t.TimedRequests > 0))

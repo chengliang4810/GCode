@@ -49,8 +49,7 @@ func (a *App) aboutSettings() {
 	})
 	a.settingsCard(func() {
 		a.settingsDataRow("GitHub", gcodeGitHubURL, func() {
-			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-			textButton(tr("View on GitHub")).
+			textButton(tr("View on GitHub")).Key("about-github").
 				OnClick(func() { services.OpenURL(gcodeGitHubURL) })
 		})
 	})
@@ -66,14 +65,13 @@ func (a *App) performanceSettings() {
 		a.settingsRow("Performance diagnostics", "Records local process resources every 10 seconds. Capturing takes 15 seconds and includes a garbage collection.", func() {})
 		ui.Column().Style(s.Width(s.Fill), s.Padding(0, 16, 12, 16), s.Gap(8)).Children(func() {
 			ui.Row().Style(s.Wrap(true), s.Gap(8)).Children(func() {
-				// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-				textButton(tr("Open logs folder")).OnClick(func() { a.openPerformanceDirectory(a.performanceLogDirectory) })
+				textButton(tr("Open logs folder")).Key("performance-open-logs").OnClick(func() { a.openPerformanceDirectory(a.performanceLogDirectory) })
 				ui.DynamicOn(func() bool { return status.Get().running }, func(running bool) {
 					label := "Capture performance (15s)"
 					if running {
 						label = "Capturing performance…"
 					}
-					textButton(tr(label)).Disabled(running).OnClick(a.startPerformanceCapture)
+					textButton(tr(label)).Key("performance-capture").Disabled(running).OnClick(a.startPerformanceCapture)
 				})
 			})
 			result := func() string { return status.Get().result }

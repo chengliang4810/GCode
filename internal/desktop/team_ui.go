@@ -226,15 +226,25 @@ func teamTaskProgress(run contracts.TeamRun) (completed, total int) {
 	return completed, total
 }
 
+func (state *teamUIState) updates() *ui.Signal[uint64] {
+	if state.revision == nil {
+		state.revision = ui.NewSignal(uint64(0))
+	}
+	return state.revision
+}
+
 func (a *App) teamTranscriptCard(message contracts.Message) {
 	if message.ID == "" {
 		return
 	}
-	for _, run := range a.state.TeamRuns {
-		if run.SessionID == message.SessionID && run.MessageID == message.ID {
-			a.teamRunCard(run)
+	sessionID, messageID := message.SessionID, message.ID
+	ui.DynamicOn(a.teamUI.updates().Get, func(uint64) {
+		for _, run := range a.state.TeamRuns {
+			if run.SessionID == sessionID && run.MessageID == messageID {
+				a.teamRunCard(run)
+			}
 		}
-	}
+	})
 }
 
 func (a *App) teamRunCard(run contracts.TeamRun) {
@@ -276,11 +286,9 @@ func (a *App) teamRunCard(run contracts.TeamRun) {
 						Style(style.Grow(1), style.MinWidth(50), style.MaxWidth(160)).Label(label)
 				}
 			})
-			// TODO(mygo 1.0): controlTeamChatLink no longer takes a context: give the key to the element it makes with .Key
-			controlTeamChatLink(tr("Team chat")).OnClick(open)
+			controlTeamChatLink(tr("Team chat")).Key("team-card-details:" + run.ID).OnClick(open)
 			if teamStatusLabel(run.Status) == "Paused" {
-				// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
-				primaryButton(tr("Continue team")).OnClick(func() { a.teamAction(run, "resume") })
+				primaryButton(tr("Continue team")).Key("team-card-resume:" + run.ID).OnClick(func() { a.teamAction(run, "resume") })
 			}
 		})
 	})
@@ -295,8 +303,7 @@ func (a *App) teamRunNotice(key string, run contracts.TeamRun, review func()) {
 		// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Warning)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(teamReasonLabel(run.Reason)).Style(style.Width(style.Fill), style.TextColor(a.palette.Readable(a.palette.Warning)))
 		if teamNeedsReview(run.Reason) {
-			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-			textButton(tr("Review team result")).OnClick(review)
+			textButton(tr("Review team result")).Key(key + "-review:" + run.ID).OnClick(review)
 		}
 	})
 }
@@ -347,15 +354,13 @@ func (a *App) sidebarTeamStatus(run contracts.TeamRun) {
 
 func (a *App) teamWorkspaceView(teamID string) {
 	state := &a.teamUI
-	if state.revision == nil {
-		state.revision = ui.NewSignal(uint64(0))
-	}
+	revision := state.updates()
 	type workspaceRun struct {
 		run contracts.TeamRun
 		ok  bool
 	}
 	current := ui.NewMemoFunc(func() workspaceRun {
-		state.revision.Get()
+		revision.Get()
 		run, ok := a.teamRun(teamID)
 		return workspaceRun{run: run, ok: ok}
 	}, func(before, after workspaceRun) bool { return reflect.DeepEqual(before, after) })
@@ -382,8 +387,7 @@ func (a *App) teamWorkspaceContent(teamID string, run contracts.TeamRun, ok bool
 					ui.Textf(tr("%d members"), len(run.Members)).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Muted))
 				})
 				if teamCanMutate(run) {
-					// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
-					iconButton("more-horizontal", tr("Team actions")).Menu(func(menu *ui.Menu) {
+					iconButton("more-horizontal", tr("Team actions")).Key("team-workspace-actions:" + teamID).Menu(func(menu *ui.Menu) {
 						// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
 						if teamStatusLabel(run.Status) == "Running" {
 							menu.Item(tr("Pause team")).OnClick(func() {
@@ -505,12 +509,10 @@ func (a *App) teamWorkspaceMembers(run contracts.TeamRun) {
 				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if teamMemberNeedsReview(member) {
 					ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(6)).Children(func() {
-						// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-						textButton(tr("Complete")).OnClick(func() { a.openTeamResolve(run, member, "completed") })
+						textButton(tr("Complete")).Key("team-member-complete:" + member.ID).OnClick(func() { a.openTeamResolve(run, member, "completed") })
 						// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
 						textButton(tr("Retry")).OnClick(func() { a.resolveTeamMember(run, member, "retry") })
-						// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-						textButton(tr("End team member")).OnClick(func() { a.resolveTeamMember(run, member, "end") })
+						textButton(tr("End team member")).Key("team-member-end:" + member.ID).OnClick(func() { a.resolveTeamMember(run, member, "end") })
 					})
 				}
 			})
@@ -555,8 +557,8 @@ func (a *App) teamResolveDialog() {
 		input.Element.Key("team-resolve-result").Label(tr("Result")).Style(style.Height(120))
 	}, func() {
 		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8)).Children(func() {
-			textButton(tr("Cancel")).OnClick(func() { visible.Set(false) })
-			primaryButton(tr("Submit result")).Disabled(func() bool { return strings.TrimSpace(result.Get()) == "" }).OnClick(func() {
+			textButton(tr("Cancel")).Key("team-resolve-cancel").OnClick(func() { visible.Set(false) })
+			primaryButton(tr("Submit result")).Key("team-resolve-submit").Disabled(func() bool { return strings.TrimSpace(result.Get()) == "" }).OnClick(func() {
 				run, ok := a.teamRun(state.resolveTeamID)
 				if !ok {
 					visible.Set(false)
@@ -636,8 +638,7 @@ func (a *App) teamWorkspaceTasks(run contracts.TeamRun, draft *teamWorkspaceDraf
 					}
 					a.resourceSelect("team-task-owner", "Owner", &draft.taskOwner, options)
 				}
-				// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-				textButton(tr("Add task")).Disabled(func() bool { return strings.TrimSpace(title.Get()) == "" }).OnClick(func() {
+				textButton(tr("Add task")).Key("team-task-create").Disabled(func() bool { return strings.TrimSpace(title.Get()) == "" }).OnClick(func() {
 					a.createTeamTask(run, draft)
 					title.Set(draft.taskTitle)
 					description.Set(draft.taskDescription)

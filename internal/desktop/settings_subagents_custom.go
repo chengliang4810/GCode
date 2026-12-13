@@ -35,11 +35,9 @@ func (a *App) customSubagentToolbar() func() string {
 		input := designsystem.TextInputSignal(search).Placeholder(tr("Search"))
 		input.OnChange(func() { *query = search.Peek() })
 		input.Element.Key("resource-search-Subagents").Style(s.Width(220), s.MinWidth(120)).Label(tr("Search Subagents"))
-		// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
-		iconButton("refresh", tr("Refresh")).Disabled(busy).
+		iconButton("refresh", tr("Refresh")).Key("refresh-subagents").Disabled(busy).
 			OnClick(func() { a.dispatch(contracts.Command{Kind: "resource.refresh"}) })
-		// TODO(mygo 1.0): buttonWithIcon no longer takes a context: give the key to the element it makes with .Key
-		buttonWithIcon(tr("Add subagent"), "plus", designsystem.ButtonPrimary).
+		buttonWithIcon(tr("Add subagent"), "plus", designsystem.ButtonPrimary).Key("add-subagent").
 			Disabled(busy).OnClick(func() { a.editSubagent(nil) })
 	})
 	state := &a.runtimeUI
@@ -105,14 +103,12 @@ func (a *App) customSubagentRow(profile contracts.SubagentProfile) {
 			})
 		})
 		enabled := !profile.Disabled
-		// TODO(mygo 1.0): controlSwitch no longer takes a context: give the key to the element it makes with .Key
 		a.controlSwitch(&enabled, tr("Enable")+" "+profile.Name, busy, func(value bool) {
 			profile.Disabled = !value
 			a.storeSubagentProfile(profile)
 			a.startSubagentSave(profile.ID, false)
-		})
-		// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
-		iconButton("trash-bin-minimalistic", tr("Remove subagent")+" "+profile.Name).
+		}).Key("subagent-enabled-" + profile.ID)
+		iconButton("trash-bin-minimalistic", tr("Remove subagent")+" "+profile.Name).Key("subagent-delete-" + profile.ID).
 			OnClick(func() { a.confirmSettingsRemoval("subagent", profile.ID, profile.Name) })
 	})
 }
@@ -395,8 +391,7 @@ func (a *App) customSubagentActions() {
 	}
 	ui.Row().Key("subagent-form-actions").Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 		if state.subagentExisting {
-			// TODO(mygo 1.0): buttonWithIcon no longer takes a context: give the key to the element it makes with .Key
-			buttonWithIcon(tr("Remove"), "trash-bin-minimalistic", designsystem.ButtonDanger).
+			buttonWithIcon(tr("Remove"), "trash-bin-minimalistic", designsystem.ButtonDanger).Key("delete-subagent").
 				Label(tr("Remove subagent") + " " + state.subagent.Name).Disabled(busy).
 				OnClick(func() { a.confirmSettingsRemoval("subagent", state.subagent.ID, state.subagent.Name) })
 		}
@@ -408,10 +403,9 @@ func (a *App) customSubagentActions() {
 			return tr("Save")
 		}
 		// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
-		designsystem.Button(tr("Save"), designsystem.ButtonPrimary).Disabled(busy).OnClick(a.saveCustomSubagent).Children(func() {
+		designsystem.Button(tr("Save"), designsystem.ButtonPrimary).Key("save-subagent").Disabled(busy).OnClick(a.saveCustomSubagent).Children(func() {
 			ui.Text(caption).Style(s.SingleLine(true))
 		})
-		// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-		textButton(tr("Cancel")).Disabled(busy).OnClick(func() { state.subagentVisibility().Set(false) })
+		textButton(tr("Cancel")).Key("cancel-subagent").Disabled(busy).OnClick(func() { state.subagentVisibility().Set(false) })
 	})
 }

@@ -62,7 +62,7 @@ func TestDesktopLocalTranscriptEditLineCounts(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = core.Close() })
-			settings := contracts.DefaultSettings()
+			settings := fixtureSettings(t, core)
 			settings.Appearance.ReduceMotion = true
 			settings.General.ThreadNamingModel = "first-message"
 			provider := model.Provider{ID: "fixture", Name: "Fixture", Protocol: model.Chat,

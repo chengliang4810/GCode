@@ -102,6 +102,38 @@ func TestTranscriptErrorPreservesOriginalProviderText(t *testing.T) {
 	}
 }
 
+func TestTodoToolDetailRefreshesWhenMountedCallCompletes(t *testing.T) {
+	a := testApp(t, "default")
+	a.selectSession("chat-0")
+	a.state.Settings.General.CompactMode = false
+	a.state.Settings.Appearance.ReduceMotion = true
+	message := func(status, itemStatus string) contracts.Message {
+		block := contracts.Block{ID: "write", Kind: "tool", Tool: &contracts.ToolCall{
+			ID: "write", Kind: contracts.ToolTodo, Name: "TodoWrite", Status: status, Summary: "Build",
+			Args: `{"todos":[{"text":"Build","status":"pending"}]}`,
+		}, Todos: []contracts.Todo{{Text: "Build", Status: itemStatus}}}
+		return contracts.Message{ID: "reply", SessionID: a.sessionID, Role: "assistant", Streaming: true, Blocks: []contracts.Block{block}}
+	}
+	initial := message("running", "pending")
+	group := transcriptRows(initial, false)[0].ID
+	a.rememberActivityFold(group, true)
+	a.rememberActivityFold(group+":write", true)
+	a.state.Messages[a.sessionID] = []contracts.Message{initial}
+	tt := ui.NewTester(a.View, 1220, 780)
+	if !strings.Contains(strings.Join(tt.Texts(), " "), `"todos"`) {
+		t.Fatalf("running call did not show arguments: %v", tt.Texts())
+	}
+	for _, test := range []struct{ status, label string }{{"in_progress", "[~] Build"}, {"completed", "[x] Build"}} {
+		a.state.Messages[a.sessionID] = []contracts.Message{message("completed", test.status)}
+		a.state.Revision++
+		a.publishTranscriptUpdates()
+		tt.Frame()
+		if !tt.HasText(test.label) || strings.Contains(strings.Join(tt.Texts(), " "), `"todos"`) {
+			t.Fatalf("same-key activity did not refresh to %q: %v", test.label, tt.Texts())
+		}
+	}
+}
+
 func TestTodoToolDetailShowsCurrentStatusInsteadOfJSON(t *testing.T) {
 	block := contracts.Block{Kind: "tool", Tool: &contracts.ToolCall{
 		Kind: contracts.ToolTodo, Status: "completed", Args: `{"todos":[]}`, Output: "Updated task list",

@@ -56,9 +56,8 @@ func (a *App) pluginComponentRow(plugin contracts.InstalledPlugin, component con
 		enabled := !component.Disabled
 		busy := pluginBusy(a.state.Plugins, plugin.ID)
 		label := tr("Enable %s from %s", component.Name, plugin.Name)
-		// TODO(mygo 1.0): controlSwitch no longer takes a context: give the key to the element it makes with .Key
 		a.controlSwitch(&enabled, label, busy, func(value bool) {
 			a.dispatch(contracts.Command{Kind: "plugins.component.toggle", ID: component.ID, Enabled: value})
-		})
+		}).Key("plugin-component-enabled-" + component.ID)
 	})
 }

@@ -204,7 +204,7 @@ func testDesktopSameNameProviderSwitch(t *testing.T, appearance string) {
 			return err
 		}
 		for _, candidate := range tree.Nodes {
-			if candidate.Role == "tooltip" && candidate.Label == "provider-1, same-name" {
+			if candidate.Label == "provider-1, same-name" && tree.isTooltipText(candidate) {
 				return nil
 			}
 		}

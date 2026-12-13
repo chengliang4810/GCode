@@ -115,7 +115,7 @@ func (a *App) goalEditorView(sessionID string) {
 			}
 		}).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Padding(8, 12), s.Gap(8), s.Justify(s.End), s.Align(s.Center)).Children(func() {
-			textButton(tr("Reload goal")).Disabled(func() bool {
+			textButton(tr("Reload goal")).Key("goal-editor-reload:" + sessionID).Disabled(func() bool {
 				state.viewRevision.Get()
 				return goal == nil || state.busy
 			}).OnClick(func() {
@@ -133,7 +133,7 @@ func (a *App) goalEditorView(sessionID string) {
 				if busy {
 					saveLabel = "Saving…"
 				}
-				primaryButton(tr(saveLabel)).Label(tr("Save goal")).Disabled(func() bool {
+				primaryButton(tr(saveLabel)).Key("goal-editor-save:" + sessionID).Label(tr("Save goal")).Disabled(func() bool {
 					state.viewRevision.Get()
 					return goal == nil || busy || draft.Get() == state.original
 				}).OnClick(func() { a.saveGoalEditor(sessionID, state) })

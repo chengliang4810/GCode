@@ -93,7 +93,7 @@ func (a *App) sidebarMobileDialog() {
 	a.drawSettingsDialogSignal("sidebar-mobile-dialog", "Allow other devices to connect", visible, 480, false, "", func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
 			if a.localSharing != nil {
-				textButton(tr("Configure remote access")).OnClick(func() {
+				textButton(tr("Configure remote access")).Key("pairing-configure-sharing").OnClick(func() {
 					visible.Set(false)
 					a.editLocalSharing()
 				})
@@ -118,7 +118,7 @@ func (a *App) sidebarMobileDialog() {
 					ui.Text(tr(mode))
 					ui.Image(view.bitmap).Key("pairing-qr").Style(s.Width(pairingQRSize), s.Height(pairingQRSize)).Label(tr("Pairing QR code"))
 					ui.Text(tr("Expires at") + " " + view.invitation.ExpiresAt.Local().Format(time.TimeOnly))
-					textButton(tr("Copy pairing link")).
+					textButton(tr("Copy pairing link")).Key("copy-pairing-link").
 						Disabled(!time.Now().Before(view.invitation.ExpiresAt)).
 						OnClick(func() {
 							if time.Now().Before(view.invitation.ExpiresAt) {
@@ -127,7 +127,7 @@ func (a *App) sidebarMobileDialog() {
 						})
 				}
 			})
-			textButton(tr("Refresh pairing invitation")).
+			textButton(tr("Refresh pairing invitation")).Key("refresh-pairing-invite").
 				Disabled(func() bool { return invitation.Get().busy }).OnClick(a.refreshLocalInvitation)
 		})
 	}, nil)

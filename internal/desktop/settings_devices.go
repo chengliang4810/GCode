@@ -45,11 +45,9 @@ func (a *App) deviceSettingsContent() {
 			}
 			a.settingsRow(label, "", func() {
 				if enabled {
-					// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
-					primaryButton(tr("Show pairing QR code")).OnClick(a.openLocalPairing)
+					primaryButton(tr("Show pairing QR code")).Key("settings-local-pairing").OnClick(a.openLocalPairing)
 				} else if a.localSharing != nil {
-					// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
-					primaryButton(tr("Enable remote access")).OnClick(a.editLocalSharing)
+					primaryButton(tr("Enable remote access")).Key("local-sharing-configure").OnClick(a.editLocalSharing)
 				}
 			})
 		})

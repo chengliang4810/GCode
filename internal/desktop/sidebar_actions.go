@@ -222,8 +222,8 @@ func (a *App) sessionDeleteDialog() {
 			}
 			ui.Text(tr("Once deleted, this conversation cannot be recovered. To hide it from the list instead, use Archive.")).Style(style.Width(style.Fill), style.TextColor(a.palette.Muted))
 			ui.Row().Style(style.Gap(8), style.Justify(style.End)).Children(func() {
-				textButton(tr("Cancel")).OnClick(func() { open.Set(false) })
-				dangerButton(tr("Delete")).OnClick(func() {
+				textButton(tr("Cancel")).Key("session-delete-cancel").OnClick(func() { open.Set(false) })
+				dangerButton(tr("Delete")).Key("session-delete-confirm").OnClick(func() {
 					id := a.sidebarUI.deleteID
 					open.Set(false)
 					a.removeSidebarSession(contracts.Command{Kind: "session.delete", ID: id})
@@ -280,7 +280,7 @@ func (a *App) projectRenameDialog() {
 			})
 			ui.Row().Style(style.Gap(8), style.Justify(style.End)).Children(func() {
 				textButton(tr("Cancel")).OnClick(a.cancelSidebarProjectRename)
-				textButton(tr("Save")).Disabled(func() bool {
+				textButton(tr("Save")).Key("project-rename-save").Disabled(func() bool {
 					revision.Get()
 					return state.renameProjectRequestID != "" || strings.TrimSpace(name.Get()) == ""
 				}).OnClick(save)
@@ -321,7 +321,7 @@ func (a *App) projectRemoveDialog() {
 			ui.Text(tr("This only removes the project from the list. Files and chats are kept.")).Style(style.Width(style.Fill), style.TextColor(a.palette.Muted))
 			ui.Row().Style(style.Gap(8), style.Justify(style.End)).Children(func() {
 				textButton(tr("Cancel")).OnClick(func() { open.Set(false) })
-				dangerButton(tr("Remove")).OnClick(func() {
+				dangerButton(tr("Remove")).Key("project-remove-confirm").OnClick(func() {
 					open.Set(false)
 					a.dispatch(contracts.Command{Kind: "project.delete", ID: a.sidebarUI.removeProject.ID})
 				})

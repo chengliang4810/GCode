@@ -507,7 +507,7 @@ func (a *App) newProjectDialog() {
 								ui.Row().Style(s.Gap(2)).Children(func() { a.projectCrumbs() })
 							})
 						}
-						inlineIconButton("pen", tr("Edit path")).OnClick(func() { p.pathEdit = !p.pathEdit; p.typedPath = p.listing.Path; a.updateProjectPicker() })
+						inlineIconButton("pen", tr("Edit path")).Key("project-edit-path").OnClick(func() { p.pathEdit = !p.pathEdit; p.typedPath = p.listing.Path; a.updateProjectPicker() })
 					}
 				})
 				if p.step == 2 && p.folderForm {
@@ -518,8 +518,8 @@ func (a *App) newProjectDialog() {
 						ui.TextInputBase(name).OnChange(func() { p.folderName = name.Peek() }).Placeholder(tr("Folder name")).
 							OnSubmit(a.createProjectFolder).Key("project-folder-name").Label(tr("Folder name")).AutoFocus().Style(s.Grow(1), s.MinWidth(0), s.FontSize(design.TextSize(design.TextBase))).
 							OnShortcut(0, ui.KeyEscape, closeFolderForm)
-						textButton(tr("Create folder")).Disabled(func() bool { return p.folderBusy || strings.TrimSpace(name.Get()) == "" }).OnClick(a.createProjectFolder)
-						textButton(tr("Cancel")).Disabled(p.folderBusy).OnClick(closeFolderForm)
+						textButton(tr("Create folder")).Key("project-folder-create").Disabled(func() bool { return p.folderBusy || strings.TrimSpace(name.Get()) == "" }).OnClick(a.createProjectFolder)
+						textButton(tr("Cancel")).Key("project-folder-cancel").Disabled(p.folderBusy).OnClick(closeFolderForm)
 					})
 				}
 				readRows := func() []projectPickerRow { queryChanged.Get(); return a.projectPickerRows() }
@@ -645,13 +645,13 @@ func (a *App) newProjectDialog() {
 					ui.Box().Style(s.Grow(1))
 					if p.step == 2 {
 						if _, ok := a.service.(contracts.ProjectDirectoryCreator); ok {
-							textButton(tr("New folder")).Disabled(p.loading || p.error != "" || p.folderBusy || p.listing.Path == "").OnClick(func() {
+							textButton(tr("New folder")).Key("project-new-folder").Disabled(p.loading || p.error != "" || p.folderBusy || p.listing.Path == "").OnClick(func() {
 								p.folderForm = !p.folderForm
 								p.folderName = ""
 								a.updateProjectPicker()
 							})
 						}
-						textButton(tr("Add project")).Disabled(p.loading || p.error != "" || p.submission != nil || p.listing.Path == "").OnClick(a.addPickedProject)
+						textButton(tr("Add project")).Key("project-add-confirm").Disabled(p.loading || p.error != "" || p.submission != nil || p.listing.Path == "").OnClick(a.addPickedProject)
 					}
 				})
 			})

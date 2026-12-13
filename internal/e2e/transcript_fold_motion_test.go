@@ -226,6 +226,7 @@ func TestDesktopLocalTranscriptFoldMotion(t *testing.T) {
 				len(persisted.Messages[sessionID]) != messageCount || requests.Load() != 3 {
 				t.Fatalf("fold actions changed canonical conversation state after reopening the real core: requests=%d err=%v", requests.Load(), err)
 			}
+			settings = persisted.Settings
 			settings.Appearance.MotionPreference, settings.Appearance.ReduceMotion = "on", true
 			if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
 				t.Fatal(err)

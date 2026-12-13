@@ -29,7 +29,7 @@ func TestDesktopLocalComposerConversationWidth(t *testing.T) {
 					t.Fatal(err)
 				}
 				defer core.Close()
-				settings := contracts.DefaultSettings()
+				settings := fixtureSettings(t, core)
 				settings.Appearance.TranscriptWidth = 1200
 				if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
 					t.Fatal(err)

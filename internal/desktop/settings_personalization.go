@@ -10,20 +10,28 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func (a *App) instructionsLoading() *ui.Signal[bool] {
+	if a.agentsLoading == nil {
+		a.agentsLoading = ui.NewSignal(false)
+	}
+	return a.agentsLoading
+}
+
 func (a *App) loadGlobalAgentsDraft() {
 	service, ok := a.service.(contracts.GlobalInstructionsService)
 	if !ok {
 		a.notification(toastError, a.t("Could not save AGENTS.md."))
 		return
 	}
-	if a.agentsLoading || a.agentsSaving || a.agentsDraft != a.agentsSaved {
+	loading := a.instructionsLoading()
+	if loading.Peek() || a.agentsSaving || a.agentsDraft != a.agentsSaved {
 		return
 	}
-	a.agentsLoading = true
+	loading.Set(true)
 	a.backgroundTask(func() func() {
 		text, err := service.ReadGlobalInstructions(a.ctx)
 		return func() {
-			a.agentsLoading = false
+			defer loading.Set(false)
 			if err != nil {
 				a.notification(toastError, err.Error())
 				return
@@ -34,15 +42,16 @@ func (a *App) loadGlobalAgentsDraft() {
 }
 
 func (a *App) saveGlobalAgentsDraft() {
-	if a.agentsLoading || a.agentsDraft == a.agentsSaved {
+	// While a write is in flight even a revert to the last saved value is an edit.
+	if a.agentsSaving {
+		a.agentsSavePending = true
+		return
+	}
+	if a.instructionsLoading().Peek() || a.agentsDraft == a.agentsSaved {
 		return
 	}
 	if len(a.agentsDraft) > contracts.MaxGlobalInstructionsBytes {
 		a.notification(toastWarning, a.t("AGENTS.md is too large. The limit is 256 KB."))
-		return
-	}
-	if a.agentsSaving {
-		a.agentsSavePending = true
 		return
 	}
 	service, ok := a.service.(contracts.GlobalInstructionsService)
@@ -88,9 +97,10 @@ func (a *App) personalizationSettings() {
 	ui.Row().Key("agents-actions").Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
 		sectionTitle(tr("Global instructions"))
 	})
-	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-	input := designsystem.TextArea(&a.agentsDraft).Element.Key("agents-draft").Style(s.Width(s.Fill), s.Height(360)).Label("AGENTS.md").Disabled(a.agentsLoading)
-	a.settingsInputCommit(input, a.saveGlobalAgentsDraft)
+	ui.DynamicOn(a.instructionsLoading().Get, func(loading bool) {
+		input := designsystem.TextArea(&a.agentsDraft).Element.Key("agents-draft").Style(s.Width(s.Fill), s.Height(360)).Label("AGENTS.md").Disabled(loading)
+		a.settingsInputCommit(input, a.saveGlobalAgentsDraft)
+	})
 	a.pluginInstructionsSettings()
 }
 

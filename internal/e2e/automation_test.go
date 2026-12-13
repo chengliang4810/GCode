@@ -95,6 +95,12 @@ type accessTree struct {
 	Nodes  []accessNode `json:"nodes"`
 }
 
+func (tree accessTree) isTooltipText(node accessNode) bool {
+	return node.Role == "text" && node.Parent != "" && slices.ContainsFunc(tree.Nodes, func(parent accessNode) bool {
+		return parent.ID == node.Parent && parent.Role == "tooltip"
+	})
+}
+
 func (c automationClient) tree() (accessTree, error) {
 	var tree accessTree
 	err := c.call("tree", nil, &tree)

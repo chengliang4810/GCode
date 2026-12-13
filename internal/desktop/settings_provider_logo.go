@@ -115,8 +115,7 @@ func (a *App) providerLogoDialog() {
 		visible, 480, func() bool { return false }, func() string { revision.Get(); return state.logoError }, func() {
 			ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8)).Children(func() {
 				for _, brand := range providerlogo.Brands() {
-					// TODO(mygo 1.0): controlProviderLogoChoice no longer takes a context: give the key to the element it makes with .Key
-					controlProviderLogoChoice(brand.Name, a.runtimeUI.provider.Logo == brand.ID).
+					controlProviderLogoChoice(brand.Name, a.runtimeUI.provider.Logo == brand.ID).Key("provider-logo:" + brand.ID).
 						Disabled(busy).
 						Children(func() {
 							providerLogo(brand.ID, 20)
@@ -129,15 +128,12 @@ func (a *App) providerLogoDialog() {
 			})
 		}, func() {
 			ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(8)).Children(func() {
-				// TODO(mygo 1.0): secondaryButton no longer takes a context: give the key to the element it makes with .Key
-				secondaryButton(tr("Fetch from website")).
+				secondaryButton(tr("Fetch from website")).Key("provider-logo-fetch").
 					Disabled(func() bool { return busy() || strings.TrimSpace(a.runtimeUI.provider.BaseURL) == "" }).
 					OnClick(a.fetchProviderLogo)
-				// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-				textButton(tr("Use default icon")).
+				textButton(tr("Use default icon")).Key("provider-logo-default").
 					Disabled(busy).OnClick(func() { a.chooseProviderLogo("") })
-				// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-				textButton(tr("Cancel")).OnClick(a.dismissProviderLogo)
+				textButton(tr("Cancel")).Key("provider-logo-cancel").OnClick(a.dismissProviderLogo)
 			})
 		})
 }

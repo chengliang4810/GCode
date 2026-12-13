@@ -28,7 +28,7 @@ func TestDesktopLocalProjectSelectionMenu(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer core.Close()
-			settings := contracts.DefaultSettings()
+			settings := fixtureSettings(t, core)
 			if appearance == "dark" {
 				settings.Appearance.FontSize = 20
 			}

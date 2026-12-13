@@ -75,11 +75,6 @@ func (a *App) projectPopover(anchor ui.Element) {
 	open := a.projectMenuSignal()
 	ui.PopoverBase(anchor, open, func(panel ui.Element) {
 		s := design.Controls()
-		budget := func() float32 {
-			window := viewport.Get()
-			bounds := anchor.Bounds()
-			return min(640, max(0, max(bounds.Y-14, window.Height-bounds.Y-bounds.H-14)))
-		}
 		width := func() float32 {
 			window := viewport.Get()
 			return min(320, max(0, window.Width-anchor.Bounds().X-8))
@@ -91,6 +86,15 @@ func (a *App) projectPopover(anchor ui.Element) {
 			actions++
 		}
 		fixedHeight := searchHeight + rowHeight*float32(actions) + s.PopupPadding*6 + s.BorderWidth*4
+		budget := func() float32 {
+			window := viewport.Get()
+			bounds := anchor.Bounds()
+			above := bounds.Y - 14
+			if above >= fixedHeight+rowHeight {
+				return min(640, above)
+			}
+			return min(640, max(0, above, window.Height-bounds.Y-bounds.H-14))
+		}
 		query := ui.NewSignal(a.projectSelect.query)
 		rows := func() []contracts.Project {
 			return a.projectSelectRows(query.Get())
@@ -163,7 +167,7 @@ func (a *App) projectPopover(anchor ui.Element) {
 			})
 			list = ui.List(rows, func(p contracts.Project) string { return p.ID }, func(p contracts.Project, row ui.ListRow) {
 				ui.DynamicOn(func() bool { return cursor.Get() == row.Index() }, func(active bool) {
-					controlProjectMenuRow(p.Name, "folder", a.projectID == p.ID, active).
+					controlProjectMenuRow(p.Name, "folder", a.projectID == p.ID, active).Key("composer-project-option:" + p.ID).
 						OnClick(func() { a.selectComposerProject(p) })
 				})
 			}).EstimatedRowHeight(rowHeight).RowLabel(func(p contracts.Project) string { return p.Name })
@@ -177,10 +181,10 @@ func (a *App) projectPopover(anchor ui.Element) {
 			})
 			list.ScrollTo(a.projectSelect.cursor, 0)
 			controlMenuDivider()
-			controlProjectMenuRow(tr("New project…"), "plus", false, false).
+			controlProjectMenuRow(tr("New project…"), "plus", false, false).Key("composer-project-new").
 				Style(style.NoShrink(true)).OnClick(func() { open.Set(false); a.openNewProject() })
 			if a.projectID != "" {
-				controlProjectMenuRow(tr("Don't work in a project"), "close", false, false).
+				controlProjectMenuRow(tr("Don't work in a project"), "close", false, false).Key("composer-project-none").
 					Style(style.NoShrink(true)).OnClick(a.clearComposerProject)
 			}
 		})

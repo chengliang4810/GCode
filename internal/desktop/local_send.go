@@ -273,10 +273,8 @@ func (a *App) localSendActions(message contracts.Message) {
 			// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(tr("Send failed")).Tooltip(failure).
 				Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Readable(a.palette.Danger)))
-			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-			textButton(tr("Retry")).OnClick(func() { a.retryLocalSend(message.RequestID) })
-			// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
-			iconButton("close", tr("Dismiss")).OnClick(func() {
+			textButton(tr("Retry")).Key("retry-send:" + message.RequestID).OnClick(func() { a.retryLocalSend(message.RequestID) })
+			iconButton("close", tr("Dismiss")).Key("dismiss-send:" + message.RequestID).OnClick(func() {
 				a.localSends = slices.DeleteFunc(a.localSends, func(candidate *localSend) bool {
 					return candidate.message.RequestID == message.RequestID
 				})

@@ -211,7 +211,7 @@ func TestDesktopLocalProviderLogo(t *testing.T) {
 			broken.Store(true)
 			app.act("provider-logo", "press", "")
 			app.act("provider-logo-fetch", "press", "")
-			app.waitKey("provider-logo-error")
+			app.waitKey("provider-logo-dialog-error")
 			if logo, err := readLogo(); err != nil || logo != savedLogo {
 				t.Fatal("failed fetch replaced the saved logo")
 			}

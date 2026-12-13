@@ -70,20 +70,20 @@ func (a *App) refreshAppUsage() {
 			state.report, state.generated, state.errorText = appusage.FromContractReport(usage.Report), usage.GeneratedAt, ""
 			state.invalidateDerivedUsage()
 			a.syncMenuBarTitle()
-			if a.menuBar.Window != nil {
-				a.menuBar.Window.Invalidate()
-			}
 		}
 	})
 }
 
 func (a *App) appUsageSettings() {
 	a.menuBarSettings()
-	state := &a.appUsage
-	if state.revision == nil {
-		state.revision = ui.NewSignal(uint64(0))
+	ui.DynamicOn(a.appUsage.updates().Get, func(uint64) { a.appUsageReport() })
+}
+
+func (s *appUsageState) updates() *ui.Signal[uint64] {
+	if s.revision == nil {
+		s.revision = ui.NewSignal(uint64(0))
 	}
-	ui.DynamicOn(state.revision.Get, func(uint64) { a.appUsageReport() })
+	return s.revision
 }
 
 func (s *appUsageState) publish() {
@@ -99,8 +99,7 @@ func (a *App) appUsageReport() {
 		// TODO(mygo 1.0): .TextColor(a.palette.Readable(a.palette.Danger)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(state.errorText).Style(style.Width(style.Fill), style.TextColor(a.palette.Readable(a.palette.Danger)))
 		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End)).Children(func() {
-			// TODO(mygo 1.0): secondaryButton no longer takes a context: give the key to the element it makes with .Key
-			secondaryButton(tr("Refresh")).Disabled(state.loading).OnClick(a.refreshAppUsage)
+			secondaryButton(tr("Refresh")).Key("usage-refresh").Disabled(state.loading).OnClick(a.refreshAppUsage)
 		})
 		return
 	}
@@ -144,8 +143,7 @@ func (a *App) appUsageReport() {
 			for _, days := range []int{7, 30} {
 				selected := func() bool { return state.rangeDays.Get() == days }
 				label := fmt.Sprintf(tr("Last %d days"), days)
-				// TODO(mygo 1.0): controlNavButton no longer takes a context: give the key to the element it makes with .Key
-				controlNavButton(label, selected).
+				controlNavButton(label, selected).Key(fmt.Sprintf("usage-range-%d", days)).
 					Children(func() { ui.Text(label) }).OnClick(func() { state.rangeDays.Set(days) })
 			}
 		})
@@ -162,8 +160,7 @@ func (a *App) appUsageReport() {
 			Style(style.Width(style.Fill), style.FontSize(design.TextSize(design.TextSmall)), style.LineHeight(1.5), style.TextColor(a.palette.Muted))
 	}
 	ui.Row().Style(style.Width(style.Fill), style.Justify(style.End)).Children(func() {
-		// TODO(mygo 1.0): secondaryButton no longer takes a context: give the key to the element it makes with .Key
-		secondaryButton(tr("Refresh")).Disabled(state.loading).OnClick(a.refreshAppUsage)
+		secondaryButton(tr("Refresh")).Key("usage-refresh").Disabled(state.loading).OnClick(a.refreshAppUsage)
 	})
 }
 

@@ -101,7 +101,7 @@ func workflowLaunchBlock(blocks []contracts.Block) string {
 }
 
 func (a *App) workflowActivityCards(sessionID string, blocks []contracts.Block, width float32) {
-	if len(a.state.WorkflowRuns) == 0 || workflowLaunchBlock(blocks) == "" {
+	if workflowLaunchBlock(blocks) == "" {
 		return
 	}
 	// The transcript merges assistant continuations, but a run points to the
@@ -118,17 +118,24 @@ func (a *App) workflowActivityCards(sessionID string, blocks []contracts.Block, 
 // workflowRunCards renders every run this turn launched. The same run is
 // never drawn twice.
 func (a *App) workflowRunCards(messageID string, width float32) {
-	runs := a.workflowRunsForMessage(messageID)
-	if len(runs) == 0 {
-		return
-	}
 	if width <= 0 {
 		width = a.chatWidth - 48
 	}
-	ui.Column().Key("workflow-cards:"+messageID).Style(s.Width(s.Fill), s.Gap(8), s.Margin(8, 0, 8, 0)).Children(func() {
-		for _, run := range runs {
-			a.workflowRunCard(run, width)
+	// Questions, holes and completion can change without a new message.
+	current := ui.NewMemoFunc(func() []contracts.WorkflowRun {
+		a.transcriptUpdates().Get()
+		return a.workflowRunsForMessage(messageID)
+	}, func(before, after []contracts.WorkflowRun) bool { return reflect.DeepEqual(before, after) })
+	ui.Dynamic(func() {
+		runs := current.Get()
+		if len(runs) == 0 {
+			return
 		}
+		ui.Column().Key("workflow-cards:"+messageID).Style(s.Width(s.Fill), s.Gap(8), s.Margin(8, 0, 8, 0)).Children(func() {
+			for _, run := range runs {
+				a.workflowRunCard(run, width)
+			}
+		})
 	})
 }
 
@@ -163,16 +170,21 @@ func (a *App) workflowCompletionCards(message contracts.Message, width float32) 
 func (a *App) workflowRunCard(run contracts.WorkflowRun, width float32) {
 	projection := a.workflowProjection(run, true)
 	view, timeline := projection.view, projection.timeline
-	expanded := a.workflowCardExpanded(run.ID)
+	expanded := ui.NewSignal(a.workflowCardExpanded(run.ID))
 	p := a.palette
 	// TODO(mygo 1.0): .Border(p.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .Background(p.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Column().Key("workflow-card:"+run.ID).Style(s.Width(s.Fill), s.MaxWidth(width), s.Gap(12), s.Padding(12), s.Radius(12), s.BorderWidth(1), s.BorderColor(p.Border), s.Background(p.Card)).Children(func() {
 		a.workflowRunHeader(view)
-		a.workflowRunSummary(view, func() { a.toggleWorkflowCard(run.ID) })
-		if len(timeline.Stations) > 0 {
-			a.workflowRunTimeline(view, timeline, expanded)
-		}
+		ui.DynamicOn(expanded.Get, func(shown bool) {
+			a.workflowRunSummary(view, func() {
+				a.toggleWorkflowCard(run.ID)
+				expanded.Set(a.workflowCardExpanded(run.ID))
+			})
+			if len(timeline.Stations) > 0 {
+				a.workflowRunTimeline(view, timeline, shown)
+			}
+		})
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if view.Truncated {
 			// TODO(mygo 1.0): .TextColor(p.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -212,8 +224,7 @@ func (a *App) workflowRunHeader(view workflow.RunView) {
 			})
 		}
 		a.workflowRunControls(view, "workflow-card")
-		// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
-		iconButton("alt-arrow-right", tr("Open run details")).OnClick(func() {
+		iconButton("alt-arrow-right", tr("Open run details")).Key("workflow-card-open:" + view.RunID).OnClick(func() {
 			a.openWorkflowRun(view.RunID)
 		})
 	})
@@ -230,8 +241,7 @@ func (a *App) workflowRunControls(view workflow.RunView, scope string) {
 	// 两个面同时在场时 key 不能撞车：卡片与详情各带自己的前缀。
 	key := ":" + scope + ":" + view.RunID
 	if workflow.CanResume(run) {
-		// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-		textButton(tr("Resume run")).OnClick(func() {
+		textButton(tr("Resume run")).Key("workflow-resume" + key).OnClick(func() {
 			a.resumeWorkflowRun(run)
 		})
 	}
@@ -239,13 +249,11 @@ func (a *App) workflowRunControls(view workflow.RunView, scope string) {
 	if view.Status == contracts.WorkflowStatusCompleted {
 		if saved := a.workflowSaveOf(run); saved.saved {
 			a.workflowSavedChip("workflow-saved"+key, saved.definition.Name)
-			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-			textButton(tr("Run again")).OnClick(func() {
+			textButton(tr("Run again")).Key("workflow-again" + key).OnClick(func() {
 				a.runWorkflowAgain(run)
 			})
 		} else {
-			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-			textButton(tr("Save workflow")).OnClick(func() {
+			textButton(tr("Save workflow")).Key("workflow-save" + key).OnClick(func() {
 				a.openWorkflowSave(run.ID)
 			})
 		}
@@ -253,14 +261,13 @@ func (a *App) workflowRunControls(view workflow.RunView, scope string) {
 	if workflow.CanConfigure(run) {
 		// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
 		state := a.workflowSettingsFor(key)
-		trigger := iconButton("settings-minimalistic", tr("Configure run")).OnClick(func() {
+		trigger := iconButton("settings-minimalistic", tr("Configure run")).Key("workflow-settings" + key).OnClick(func() {
 			a.openWorkflowSettings(key, run.ID)
 		})
 		a.workflowSettingsPopover(trigger, run, state)
 	}
 	if view.Active() {
-		// TODO(mygo 1.0): controlStopButton no longer takes a context: give the key to the element it makes with .Key
-		a.controlStopButton(tr("Stop run")).OnClick(func() {
+		a.controlStopButton(tr("Stop run")).Key("workflow-stop" + key).OnClick(func() {
 			a.dispatch(contracts.Command{Kind: "workflow.stop", Workflow: &contracts.WorkflowCommand{RunID: run.ID}})
 		})
 	}
@@ -339,8 +346,7 @@ func (a *App) workflowRunSummary(view workflow.RunView, toggle func()) {
 			if a.workflowCardExpanded(view.RunID) {
 				glyph, label = "alt-arrow-down", "Hide agents"
 			}
-			// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
-			iconButton(glyph, tr(label)).OnClick(toggle)
+			iconButton(glyph, tr(label)).Key("workflow-card-agent-toggle:" + view.RunID).OnClick(toggle)
 		}
 	})
 }
@@ -356,8 +362,7 @@ func (a *App) workflowArtifactStrip(view workflow.RunView) {
 			})
 		}
 		if view.Artifacts.Overflow > 0 {
-			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-			textButton(fmt.Sprintf(tr("+%d"), view.Artifacts.Overflow)).
+			textButton(fmt.Sprintf(tr("+%d"), view.Artifacts.Overflow)).Key("workflow-card-more-artifacts:" + view.RunID).
 				OnClick(func() {
 					delete(a.workflowUI.artifactFolds, view.RunID)
 					a.openWorkflowRun(view.RunID)

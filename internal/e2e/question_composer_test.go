@@ -117,12 +117,15 @@ func TestDesktopLocalQuestionComposer(t *testing.T) {
 			})
 			app.act("input", "setValue", "Keep the ordinary message draft")
 			close(release)
+			submit := app.awaitKeyPrefix("question-submit-")
+			requestID := strings.TrimPrefix(submit, "question-submit-")
+			panelKey := "question-panel:" + requestID
 			app.await("question replaces the bottom composer", func() error {
 				tree, err := app.client.tree()
 				if err != nil {
 					return err
 				}
-				panel, err := tree.findKey("question-panel")
+				panel, err := tree.findKey(panelKey)
 				if err != nil {
 					return err
 				}
@@ -140,8 +143,6 @@ func TestDesktopLocalQuestionComposer(t *testing.T) {
 				return nil
 			})
 			app.capture("question-first-page")
-			submit := app.awaitKeyPrefix("question-submit-")
-			requestID := strings.TrimPrefix(submit, "question-submit-")
 			first := "question-option-" + requestID + "-0-0"
 			second := "question-option-" + requestID + "-1-0"
 			app.act(first, "press", "")
@@ -198,7 +199,7 @@ func TestDesktopLocalQuestionComposer(t *testing.T) {
 				if err != nil || input.Value != "Keep the ordinary message draft" {
 					return fmt.Errorf("ordinary draft was not restored: %q (%v)", input.Value, err)
 				}
-				if _, err := tree.findKey("question-panel"); err == nil {
+				if _, err := tree.findKey(panelKey); err == nil {
 					return fmt.Errorf("resolved question form remains mounted")
 				}
 				for _, node := range tree.Nodes {

@@ -36,7 +36,7 @@ func TestDesktopLocalPanelToggleHeight(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = core.Close() })
-			settings := contracts.DefaultSettings()
+			settings := fixtureSettings(t, core)
 			settings.Appearance.MotionPreference = "off"
 			settings.Appearance.ReduceMotion = false
 			settings.Appearance.PauseInBackground = false

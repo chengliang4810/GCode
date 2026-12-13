@@ -462,7 +462,7 @@ func (a *App) composerFooterGitView() {
 		}
 		return label
 	}
-	ref := controlComposerFooterTrigger("git-branch", refLabel, tr("Select ref"), f.refVisible.Get)
+	ref := controlComposerFooterTrigger("git-branch", refLabel, tr("Select ref"), f.refVisible.Get).Key("Select ref")
 	ref.OnClick(func() {
 		if f.RefOpen {
 			f.setRefOpen(false)
@@ -489,7 +489,7 @@ func (a *App) composerFooterGitView() {
 		ui.Watch(func() bool { f.refRevision.Get(); return f.Kind == contracts.CheckoutNew }, func(checked, _ bool) {
 			newWorktree.Set(checked)
 		})
-		controlComposerFooterCheckbox(newWorktree, tr("New worktree")).
+		controlComposerFooterCheckbox(newWorktree, tr("New worktree")).Key("composer-new-worktree").
 			Style(s.NoShrink(true)).Disabled(func() bool { f.refRevision.Get(); return a.composerFooterGitBusy() }).OnChange(func() {
 			kind := contracts.CheckoutCurrent
 			if newWorktree.Peek() {

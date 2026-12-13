@@ -25,7 +25,7 @@ func TestDesktopLocalModelSettingsRevealsLongProviderNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer core.Close()
-	settings := contracts.DefaultSettings()
+	settings := fixtureSettings(t, core)
 	settings.Appearance.FontSize = 20
 	if err := core.Execute(t.Context(), contracts.Command{Kind: "settings.update", Settings: &settings}); err != nil {
 		t.Fatal(err)
@@ -70,7 +70,7 @@ func TestDesktopLocalModelSettingsRevealsLongProviderNames(t *testing.T) {
 			return err
 		}
 		for _, node := range tree.Nodes {
-			if node.Role == "tooltip" && node.Label == longName {
+			if node.Label == longName && tree.isTooltipText(node) {
 				return nil
 			}
 		}

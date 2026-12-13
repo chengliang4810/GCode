@@ -185,7 +185,7 @@ func TestDesktopLocalModelPickerLayout(t *testing.T) {
 						return err
 					}
 					for _, node := range tree.Nodes {
-						if node.Role == "tooltip" && node.Label == "我的模型服务 alpha" {
+						if node.Label == "我的模型服务 alpha" && tree.isTooltipText(node) {
 							return fmt.Errorf("redundant provider tooltip remains")
 						}
 					}

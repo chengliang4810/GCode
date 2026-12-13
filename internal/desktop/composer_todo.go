@@ -225,8 +225,7 @@ func (a *App) todoTrayView(sessionID, scope string, state *todoPanelState, live,
 			if state.expanded {
 				label, glyph = "Collapse todos", "alt-arrow-down"
 			}
-			// TODO(mygo 1.0): controlAttachedToggle no longer takes a context: give the key to the element it makes with .Key
-			controlAttachedToggle(tr(label)).Value(fmt.Sprintf("%d/%d", summary.done, summary.total)).Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+			controlAttachedToggle(tr(label)).Key(key+":toggle").Value(fmt.Sprintf("%d/%d", summary.done, summary.total)).Style(style.Grow(1), style.MinWidth(0)).Children(func() {
 				icon("checklist", s.GlyphSize)
 				ui.Text(tr("Todo")).Style(style.SingleLine(true), style.FontWeight(500))
 				// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -241,8 +240,7 @@ func (a *App) todoTrayView(sessionID, scope string, state *todoPanelState, live,
 				icon(glyph, 13)
 			}).OnClick(func() { state.expanded = !state.expanded; state.openedAt = ui.Current().Now(); state.refresh() })
 			if !live {
-				// TODO(mygo 1.0): inlineIconButton no longer takes a context: give the key to the element it makes with .Key
-				inlineIconButton("close", tr("Dismiss todos")).OnClick(func() {
+				inlineIconButton("close", tr("Dismiss todos")).Key(key + ":dismiss").OnClick(func() {
 					state.dismissed, state.expanded = true, false
 					state.refresh()
 				})
@@ -256,8 +254,7 @@ func (a *App) todoTrayView(sessionID, scope string, state *todoPanelState, live,
 		rows := ui.Column().Key(key+":rows").Label(tr("Todo list")).Style(style.Width(style.Fill), style.Margin(2, 0, 6, 0))
 		a.attachedFade(rows, state.openedAt)
 		rows.Children(func() {
-			// TODO(mygo 1.0): controlTodoScroll no longer takes a context: give the key to the element it makes with .Key
-			controlTodoScroll(state.scroll, func() float32 { return viewport.Get().Height * .3 }).Children(func() {
+			controlTodoScroll(state.scroll, func() float32 { return viewport.Get().Height * .3 }).Key(key + ":scroll").Children(func() {
 				start, end := todoFocusWindow(state.write.Items, state.summary)
 				fold := func(earlier bool, count int) {
 					side, noun, open := "later", "%d later", &state.later
@@ -276,8 +273,7 @@ func (a *App) todoTrayView(sessionID, scope string, state *todoPanelState, live,
 							glyph = "alt-arrow-up"
 						}
 					}
-					// TODO(mygo 1.0): controlAttachedToggle no longer takes a context: give the key to the element it makes with .Key
-					controlAttachedToggle(fmt.Sprintf(tr(action), count)).Style(style.Width(style.Fill)).Children(func() {
+					controlAttachedToggle(fmt.Sprintf(tr(action), count)).Key(key + ":fold-" + side).Style(style.Width(style.Fill)).Children(func() {
 						icon(glyph, 12)
 						// TODO(mygo 1.0): .TextColor(a.palette.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Textf(tr(noun), count).Style(style.TextColor(a.palette.Muted))
@@ -291,8 +287,7 @@ func (a *App) todoTrayView(sessionID, scope string, state *todoPanelState, live,
 					if i < start && !state.earlier || i >= end && !state.later {
 						continue
 					}
-					// TODO(mygo 1.0): controlTodoRow no longer takes a context: give the key to the element it makes with .Key
-					row := controlTodoRow(item.Status)
+					row := controlTodoRow(item.Status).Key(fmt.Sprintf("%s:item:%d", key, i))
 					if item.WaitReason != "" {
 						row.Tooltip(item.WaitReason)
 					}

@@ -82,8 +82,7 @@ func (a *App) dataDirectorySettings() {
 				}
 			})
 			ui.Row().Style(s.Gap(8)).Children(func() {
-				// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-				textButton(tr("Browse…")).Disabled(info.Remote).OnClick(func() {
+				textButton(tr("Browse…")).Key("data-directory-browse").Disabled(info.Remote).OnClick(func() {
 					window := a.win
 					if window == nil {
 						return

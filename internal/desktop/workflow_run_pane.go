@@ -58,12 +58,11 @@ func (a *App) drawWorkflowRunView(runID string, run contracts.WorkflowRun, ok bo
 			a.workflowRunPaneHeader(run, view)
 			a.workflowRunStatusLine(run, view)
 			if run.PreviousRunID != "" {
-				// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-				textButton(tr("Previous run")).
+				textButton(tr("Previous run")).Key("workflow-previous:" + run.ID).
 					OnClick(func() { a.openWorkflowRun(run.PreviousRunID) })
 			}
 			if successor != "" {
-				textButton(tr("Open restarted run")).
+				textButton(tr("Open restarted run")).Key("workflow-successor:" + run.ID).
 					OnClick(func() { a.openWorkflowRun(successor) })
 			}
 		})
@@ -97,12 +96,10 @@ func (a *App) workflowRunPaneHeader(run contracts.WorkflowRun, view workflow.Run
 		// 保存/再次运行、恢复、配置、停止走与运行卡同一个控制器：
 		// 同一份运行不会一个面上写「保存」、另一个面上写「再次运行」。
 		a.workflowRunControls(view, "workflow-pane")
-		// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
-		iconButton("chat-round-line", tr("Open conversation")).Disabled(run.SessionID == "").
+		iconButton("chat-round-line", tr("Open conversation")).Key("workflow-run-open-session:" + run.ID).Disabled(run.SessionID == "").
 			OnClick(func() { a.selectSession(run.SessionID) })
 		// 从这一次运行能看到同类：这条对话里所有的工作流运行。
-		// TODO(mygo 1.0): iconButton no longer takes a context: give the key to the element it makes with .Key
-		iconButton("checklist", tr("All runs in this conversation")).Disabled(run.SessionID == "").
+		iconButton("checklist", tr("All runs in this conversation")).Key("workflow-run-open-directory:" + run.ID).Disabled(run.SessionID == "").
 			OnClick(func() { a.openWorkflowRuns(run.SessionID) })
 	})
 }

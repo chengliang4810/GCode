@@ -131,6 +131,43 @@ func TestMenuBarSettingsAndIcon(t *testing.T) {
 	}
 }
 
+func TestMenuBarPreviewTracksTrayAvailability(t *testing.T) {
+	app, _ := settingsTestApp(t)
+	app.state.Settings.MenuBar = true
+	tt := ui.NewTester(app.menuBarSettings, 760, 320)
+	preview := app.menuBar.previewState()
+	for _, state := range []menuBarPreview{{err: "Tray unavailable"}, {available: true}, {}} {
+		preview.Set(state)
+		tt.Frame()
+		button, ok := tt.AccessByRole(ui.RoleButton, app.t("Open menu bar panel"))
+		if !ok || button.Disabled == state.available || tt.HasText("Tray unavailable") != (state.err != "") {
+			t.Fatalf("preview state=%+v button=%+v visible=%t text=%v", state, button, ok, tt.Texts())
+		}
+	}
+}
+
+func TestMenuBarOpenUsageTabFollowsRefresh(t *testing.T) {
+	app, _ := settingsTestApp(t)
+	app.menuBar.selection().Set("today")
+	tt := ui.NewTester(app.menuPanelView, 360, 520)
+	app.appUsage.errorText = "Usage unavailable"
+	app.appUsage.publish()
+	tt.Frame()
+	if !tt.HasText("Usage unavailable") {
+		t.Fatalf("refresh error missing: %v", tt.Texts())
+	}
+	app.appUsage.errorText = ""
+	app.appUsage.generated = time.Now()
+	app.appUsage.report = appusage.Report{Days: map[string]appusage.Day{
+		app.appUsage.generated.Format("2006-01-02"): {Tokens: 123},
+	}}
+	app.appUsage.publish()
+	tt.Frame()
+	if tt.HasText("Usage unavailable") || !tt.HasText("123") || !tt.HasText(app.t("Token today")) {
+		t.Fatalf("usage tab did not recover: %v", tt.Texts())
+	}
+}
+
 func TestMenuBarStatusShowsTodayTokens(t *testing.T) {
 	app, _ := settingsTestApp(t)
 	app.state.Settings.General.Language = "en"

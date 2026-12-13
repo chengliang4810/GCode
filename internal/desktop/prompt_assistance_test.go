@@ -22,7 +22,7 @@ func TestAppGuideSavesLanguageAppearanceAndLocalCompletion(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(a.palette.UI()); a.appGuideDialog() }, 900, 640)
-	for _, label := range []string{"Choose Color scheme", "Dark", "Choose Language", "简体中文"} {
+	for _, label := range []string{"Next", "Back", "Choose Color scheme", "Dark", "Choose Language", "简体中文"} {
 		if err := tt.Click(label); err != nil {
 			t.Fatal(err)
 		}
@@ -32,10 +32,11 @@ func TestAppGuideSavesLanguageAppearanceAndLocalCompletion(t *testing.T) {
 	if err != nil || state.Settings.General.Language != "zh-CN" || state.Settings.Appearance.Mode != "dark" {
 		t.Fatalf("guide preferences: language=%q, mode=%q, err=%v", state.Settings.General.Language, state.Settings.Appearance.Mode, err)
 	}
-	a.finishAppGuide()
+	a.guide.open.Set(false)
+	tt.Frame()
 	var next appGuide
-	if err := next.load(marker); err != nil || next.open {
-		t.Fatalf("completion was not saved locally: open=%t, err=%v", next.open, err)
+	if err := next.load(marker); err != nil || next.open.Peek() {
+		t.Fatalf("completion was not saved locally: open=%t, err=%v", next.open.Peek(), err)
 	}
 }
 

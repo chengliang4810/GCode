@@ -76,22 +76,28 @@ func (s *transcriptScroll) viewport() transcriptViewport {
 type activityFoldMotion struct {
 	hold     func()
 	alignTop func()
-	atEnd    func() bool
 }
 
 func (a *App) transcriptList(scroll *transcriptScroll, rows func() []conversationRow, render func(int)) *ui.ListElement[conversationRow, string] {
 	c := ui.Current()
 	selection := a.linkSelection
+	smooth := !a.reduceMotion()
+	var foldUntil time.Time
 	var list *ui.ListElement[conversationRow, string]
 	motion := activityFoldMotion{
 		hold: func() {
 			if list.AtEnd() {
+				// The fold already animates height. Following each intermediate
+				// height with a second spring would move the last reply.
+				if smooth {
+					foldUntil = c.Now().Add(activityFoldDuration)
+					list.FollowAnimation(ui.Animation{Duration: activityFoldDuration, Ease: func(float32) float32 { return 1 }})
+				}
 				list.ScrollToEnd()
 			} else {
 				list.HoldPlace()
 			}
 		},
-		atEnd: func() bool { return list.AtEnd() },
 		alignTop: func() {
 			first, _ := list.Visible()
 			list.ScrollTo(first, style.Start)
@@ -103,7 +109,7 @@ func (a *App) transcriptList(scroll *transcriptScroll, rows func() []conversatio
 		defer func() { a.activityMotion, a.linkSelection = previousMotion, previousSelection }()
 		render(row.Index())
 	}).FollowEnd()
-	if !a.reduceMotion() {
+	if smooth {
 		list.FollowAnimation(ui.Smooth)
 	}
 	anchor := scroll.anchor
@@ -133,6 +139,10 @@ func (a *App) transcriptList(scroll *transcriptScroll, rows func() []conversatio
 		}
 	})
 	list.DrawOver(func(_ *ui.Painter, bounds ui.Rect) {
+		if !foldUntil.IsZero() && !c.Now().Before(foldUntil) {
+			list.FollowAnimation(ui.Smooth)
+			foldUntil = time.Time{}
+		}
 		first, last := list.Visible()
 		next := transcriptViewport{bounds: bounds, first: first, last: last, atEnd: list.AtEnd()}
 		items := ui.Untrack(rows)
@@ -166,13 +176,7 @@ func (a *App) manualActivityFold(id string, open func() bool, parent string) fun
 	}
 }
 
-func styleActivityFold(panel ui.Element, motion *activityFoldMotion) {
-	if motion != nil && motion.atEnd() {
-		// Let the list place the final height in the same frame. Animating
-		// the height at the tail competes with the list's own follow motion.
-		panel.Style(ui.Animate(&ui.Transition{Animation: activityFoldAnimation}), style.Enter(style.Opacity(0)))
-		return
-	}
+func styleActivityFold(panel ui.Element) {
 	panel.Style(ui.Animate(&ui.Transition{Animation: activityFoldAnimation}), style.Enter(style.Collapse(true)), style.Exit(style.Collapse(true)))
 }
 

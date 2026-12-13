@@ -67,7 +67,7 @@ type settingsInputEdit struct {
 func (a *App) flushSettingsEdits() {
 	edit := a.pendingSettingsInputCommit
 	a.pendingSettingsInputCommit = nil
-	if a.section == "Personalization" && a.agentsDraft != a.agentsSaved {
+	if a.section == "Personalization" && (a.agentsSaving || a.agentsDraft != a.agentsSaved) {
 		a.saveGlobalAgentsDraft()
 		return
 	}

@@ -406,7 +406,7 @@ func controlSecretInputSignal(value *ui.Signal[string], show, canToggle func() b
 			if shown {
 				name, label = "eye-closed", "Hide API key"
 			}
-			iconButton(name, tr(label)).KeepFocus().Disabled(func() bool { return !canToggle() }).OnClick(toggle)
+			iconButton(name, tr(label)).Key("reveal").KeepFocus().Disabled(func() bool { return !canToggle() }).OnClick(toggle)
 		})
 	})
 }

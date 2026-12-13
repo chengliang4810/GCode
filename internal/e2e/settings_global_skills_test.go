@@ -3,8 +3,11 @@
 package e2e
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -32,6 +35,24 @@ func TestDesktopLocalGlobalSkillSettings(t *testing.T) {
 	app.waitChecked(item, false)
 	app.act(master, "press", "")
 	app.waitChecked(master, false)
+	// stop kills the test process; the switch is optimistic until the host commits.
+	app.await("host persists both skill preferences", func() error {
+		raw, err := os.ReadFile(filepath.Join(data, "user-resources.json"))
+		if err != nil {
+			return err
+		}
+		var saved struct {
+			Disabled bool            `json:"globalSkillsDisabled"`
+			Items    map[string]bool `json:"disabledGlobalSkills"`
+		}
+		if err := json.Unmarshal(raw, &saved); err != nil {
+			return err
+		}
+		if !saved.Disabled || !saved.Items[strings.TrimPrefix(item, "global-skill-enabled-")] {
+			return fmt.Errorf("global skill preferences are not committed yet")
+		}
+		return nil
+	})
 	app.stop()
 
 	reopened := startAppWithEnv(t, binary, artifacts, "reopened", data, "Compact mode", env, "--local", "--appearance", "light")
