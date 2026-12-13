@@ -141,9 +141,7 @@ func TestGoalResumeAfterOrdinaryTask(t *testing.T) {
 				disableModel := func(disabled bool) {
 					t.Helper()
 					provider.Models[0].Disabled = disabled
-					if err := core.Execute(t.Context(), contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}}); err != nil {
-						t.Fatal(err)
-					}
+					saveModelCheckConfig(t, core, provider)
 				}
 				disableModel(true)
 				finish()

@@ -324,21 +324,33 @@ func TestModelSettingsRevealSavedKey(t *testing.T) {
 }
 
 func TestModelSettingsRevealedKeyIsNotResubmittedByUnrelatedEdits(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		for _, width := range []int{700, 1000} {
+			t.Run(fmt.Sprintf("dark=%v/width=%d", dark, width), func(t *testing.T) {
+				checkProviderKeyConflict(t, dark, width)
+			})
+		}
+	}
+}
+
+func checkProviderKeyConflict(t *testing.T, dark bool, width int) {
+	t.Helper()
 	app, core := runtimeSettingsTestApp(t)
+	app.palette = design.Palette("gcode", dark)
 	provider := model.Provider{ID: "saved", Name: "Saved", Protocol: model.Chat,
 		BaseURL: "https://example.com/v1", APIKey: "original-secret"}
 	app.dispatch(contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}})
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16)).Children(func() { app.customProviderSettings() })
-	}, 1000, 800)
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16), style.Background(app.palette.Background)).Children(func() { app.customProviderSettings() })
+	}, float32(width), 800)
 	if err := tt.Click("Show API key"); err != nil {
 		t.Fatal(err)
 	}
 	// Another client rotates the key while this UI still displays its old value.
 	provider.APIKey = "rotated-secret"
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}}); err != nil {
+	if err := core.Execute(context.Background(), contracts.Command{Kind: "provider.save", Version: app.modelsUI.inlineVersion, Provider: &contracts.ProviderInput{Provider: provider}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := tt.Click("Provider name"); err != nil {
@@ -352,6 +364,22 @@ func TestModelSettingsRevealedKeyIsNotResubmittedByUnrelatedEdits(t *testing.T) 
 	key, err := core.RevealProviderKey(context.Background(), provider.ID)
 	if err != nil || key != "rotated-secret" {
 		t.Fatal("unrelated edit overwrote the saved key with an old revealed value")
+	}
+	tt.Frame()
+	if !app.modelsUI.inlineConflict || !app.modelsUI.inlineDirty || app.runtimeUI.provider.Name != "Renamed" {
+		t.Fatal("stale edit was overwritten or lost instead of being offered for review")
+	}
+	if field, ok := tt.AccessNamed("API key"); !ok || !field.Password || app.modelsUI.revealedKey != "" {
+		t.Fatal("stale key remained visible after a conflict")
+	}
+	captureWorkbenchAudit(t, tt, fmt.Sprintf("provider-conflict-%d-dark-%t", width, dark))
+	if err := tt.Click("Discard and reload"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if app.modelsUI.inlineConflict || app.modelsUI.inlineDirty || app.modelsUI.revealedKey != "" ||
+		app.runtimeUI.provider.Name != "Saved" || app.modelsUI.inlineBase.KeyRevision != 1 {
+		t.Fatal("reloading did not restore the newer provider and clear the revealed key")
 	}
 }
 

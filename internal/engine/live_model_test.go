@@ -64,9 +64,7 @@ func TestInternalFeedbackKeepsAcceptedTaskModelUntilUserInput(t *testing.T) {
 	state, _ := core.Snapshot(t.Context())
 	provider := state.CustomProviders[0].Provider
 	provider.Models = append(provider.Models, model.Model{ID: "next"})
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}}); err != nil {
-		t.Fatal(err)
-	}
+	saveModelCheckConfig(t, core, provider)
 	sendGoal(t, core, "Initial task")
 	state = waitIdle(t, core)
 	sid, target := state.Sessions[0].ID, "goal/next"
@@ -119,9 +117,7 @@ func TestEachQueuedUserInputRetainsItsSubmittedSelection(t *testing.T) {
 			state, _ := core.Snapshot(t.Context())
 			provider := state.CustomProviders[0].Provider
 			provider.Models = []model.Model{{ID: "model"}, {ID: "two"}, {ID: "three"}}
-			if err := core.Execute(t.Context(), contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}}); err != nil {
-				t.Fatal(err)
-			}
+			saveModelCheckConfig(t, core, provider)
 			sendGoal(t, core, "First task")
 			select {
 			case <-started:
@@ -270,9 +266,7 @@ func TestLiveModelChangeKeepsRetriesOnAdmittedRequest(t *testing.T) {
 		{ID: "model", ReasoningLevels: []string{"low", "high"}},
 		{ID: "other", ReasoningLevels: []string{"low", "high"}},
 	}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: provider}}); err != nil {
-		t.Fatal(err)
-	}
+	saveModelCheckConfig(t, core, provider)
 	if err := core.Execute(t.Context(), contracts.Command{Kind: "message.send", Send: &contracts.SendRequest{
 		Text: "Write retry.txt", ModelID: "goal/model", ReasoningLevel: "Low",
 	}}); err != nil {
@@ -372,9 +366,7 @@ func TestLiveModelChangesApplyAtUserInputBoundaries(t *testing.T) {
 				}
 				save := func(p model.Provider) {
 					t.Helper()
-					if err := core.Execute(t.Context(), contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: p}}); err != nil {
-						t.Fatal(err)
-					}
+					saveModelCheckConfig(t, core, p)
 				}
 				save(provider)
 				if change == "provider" {

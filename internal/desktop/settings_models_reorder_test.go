@@ -139,7 +139,7 @@ func TestModelSettingsReorderQueuePreservesDraftAndReportsFailure(t *testing.T) 
 		if app.runtimeUI.key != "unsubmitted-key" || !app.modelsUI.inlineDirty {
 			t.Fatal("reorder discarded an unsubmitted provider draft")
 		}
-		if app.submitProviderSettings(app.runtimeUI.provider) {
+		if app.submitProviderSettings(app.runtimeUI.provider, app.modelsUI.inlineVersion) {
 			t.Fatal("a provider save can overwrite an in-flight reorder")
 		}
 		app.commandFinished(command.Command, errors.New("reorder failed"))

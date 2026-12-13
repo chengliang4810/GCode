@@ -29,9 +29,8 @@ func TestMobileModelManagementEditorUsesWriteOnlyCredentials(t *testing.T) {
 	if err != nil || command.Provider == nil || !command.Provider.PreserveKey || command.Provider.Provider.APIKey != "" {
 		t.Fatalf("name edit did not request key preservation: %v", err)
 	}
-	empty := ""
 	wire, err := json.Marshal(command)
-	if err != nil || strings.Contains(string(wire), `"apiKey"`) || command.Provider.BaseVersion == nil || *command.Provider.BaseVersion == empty {
+	if err != nil || strings.Contains(string(wire), `"apiKey"`) || command.Version != contracts.ProviderConfigurationVersion(config.Provider, true) {
 		t.Fatal("key preservation serialized a credential or omitted the edit precondition")
 	}
 	editor.provider.BaseURL = "https://different.example/v1"

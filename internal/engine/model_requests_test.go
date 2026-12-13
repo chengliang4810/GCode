@@ -113,11 +113,9 @@ func TestModelRequestsAccountRetriesToolsModelsAndRestart(t *testing.T) {
 	if state.ModelRequests[1].TurnID != firstTurn || state.ModelRequests[2].TurnID != firstTurn || state.ModelRequests[3].TurnID == firstTurn {
 		t.Fatal("tool steps/retries were not attached to the correct reply")
 	}
-	if err := core.Execute(ctx, contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: model.Provider{
+	saveModelCheckConfig(t, core, model.Provider{
 		ID: "A", Name: "Renamed later", Protocol: model.Chat, BaseURL: server.URL, Models: []model.Model{{ID: "family/model"}},
-	}}}); err != nil {
-		t.Fatal(err)
-	}
+	})
 	// A fork inherits text, never the original conversation's billable requests.
 	if err := core.Execute(ctx, contracts.Command{Kind: "session.branch", SessionID: sessionID}); err != nil {
 		t.Fatal(err)

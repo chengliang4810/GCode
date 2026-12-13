@@ -309,7 +309,7 @@ func TestSynchronousSubagentInheritsAndCancelsWithParent(t *testing.T) {
 	defer parent.Close()
 	core, _ := subagentCore(t, parent.URL, parent.URL, model.Chat)
 	if err := core.Execute(context.Background(), contracts.Command{
-		Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: model.Provider{
+		Kind: "provider.save", Version: testProviderVersion(t, core, "parent"), Provider: &contracts.ProviderInput{Provider: model.Provider{
 			ID: "parent", Name: "Parent", Protocol: model.Chat, BaseURL: parent.URL,
 			Models: []model.Model{{ID: "parent-model", ReasoningLevels: []string{"low", "high"}}},
 		}},
@@ -385,7 +385,7 @@ func TestBackgroundSubagentRetainsAcceptedModelWhenConfigurationIsRemoved(t *tes
 		return len(s.Runs) == 2 && s.Runs[0].Status == "completed"
 	})
 	parentID := state.Runs[0].SessionID
-	if err := core.Execute(context.Background(), contracts.Command{Kind: "provider.delete", ID: "parent"}); err != nil {
+	if err := core.Execute(t.Context(), contracts.Command{Kind: "provider.delete", ID: "parent", Version: testProviderVersion(t, core, "parent")}); err != nil {
 		t.Fatal(err)
 	}
 	close(releaseChild)
@@ -601,7 +601,7 @@ func TestSubagentUsesFrozenProfileAndProviderConfiguration(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := core.Execute(context.Background(), contracts.Command{
-		Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: model.Provider{
+		Kind: "provider.save", Version: testProviderVersion(t, core, "child"), Provider: &contracts.ProviderInput{Provider: model.Provider{
 			ID: "child", Name: "Edited", Protocol: model.Chat, BaseURL: "http://127.0.0.1:1",
 			Models: []model.Model{{ID: "changed-model"}},
 		}},

@@ -282,7 +282,7 @@ func (e *modelSettingsEditor) command() (contracts.Command, string, error) {
 	preserve := true
 	switch e.kind {
 	case removeProviderEditor:
-		return contracts.Command{Kind: "provider.delete", ID: provider.ID}, "", nil
+		return contracts.Command{Kind: "provider.delete", ID: provider.ID, Version: version}, "", nil
 	case providerEditor:
 		provider = model.CloneProvider(e.provider)
 		provider.Name = strings.TrimSpace(provider.Name)
@@ -294,7 +294,7 @@ func (e *modelSettingsEditor) command() (contracts.Command, string, error) {
 		}
 		if provider.ID == "" {
 			provider.ID = "provider-" + strings.ToLower(rand.Text())
-			version = ""
+			version = 0
 		} else if preserve && e.config.HasAPIKey && (provider.BaseURL != e.config.Provider.BaseURL || provider.Protocol != e.config.Provider.Protocol) {
 			return contracts.Command{}, "", fail("Replace or remove the saved API key before changing the provider address or protocol.")
 		}

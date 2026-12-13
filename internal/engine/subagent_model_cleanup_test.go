@@ -15,13 +15,7 @@ func TestDeletingConfiguredModelsResetsOnlyDirectSubagentSelections(t *testing.T
 		ID: "cleanup", Name: "Cleanup", Protocol: model.Chat, BaseURL: "http://127.0.0.1",
 		Models: []model.Model{{ID: "gone"}, {ID: "kept"}},
 	}
-	save := func(value model.Provider) {
-		t.Helper()
-		if err := core.Execute(t.Context(), contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: value}}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	save(provider)
+	saveModelCheckConfig(t, core, provider)
 	state, err := core.Snapshot(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -42,7 +36,7 @@ func TestDeletingConfiguredModelsResetsOnlyDirectSubagentSelections(t *testing.T
 		t.Fatal(err)
 	}
 	draft := currentSettings(t, core)
-	save(model.Provider{
+	saveModelCheckConfig(t, core, model.Provider{
 		ID: provider.ID, Name: provider.Name, Protocol: provider.Protocol, BaseURL: provider.BaseURL,
 		Models: []model.Model{{ID: "kept"}},
 	})
@@ -68,7 +62,7 @@ func TestDeletingConfiguredModelsResetsOnlyDirectSubagentSelections(t *testing.T
 	if route.Model == nil || route.Model.ModelID != "other/review" {
 		t.Fatalf("other provider selection was reset with provider model: %+v", route)
 	}
-	if err := core.Execute(t.Context(), contracts.Command{Kind: "provider.delete", ID: provider.ID}); err != nil {
+	if err := core.Execute(t.Context(), contracts.Command{Kind: "provider.delete", ID: provider.ID, Version: testProviderVersion(t, core, provider.ID)}); err != nil {
 		t.Fatal(err)
 	}
 	state, err = core.Snapshot(t.Context())

@@ -191,7 +191,7 @@ func TestModelFetchConfigurationChangesCancelAndDiscardResults(t *testing.T) {
 				config := modelCheckConfig(model.Chat, server.URL)
 				config.Name = "Changed provider"
 				saveModelCheckConfig(t, core, config)
-			} else if err := core.Execute(context.Background(), contracts.Command{Kind: "provider.delete", ID: "checks"}); err != nil {
+			} else if err := core.Execute(t.Context(), contracts.Command{Kind: "provider.delete", ID: "checks", Version: testProviderVersion(t, core, "checks")}); err != nil {
 				t.Fatal(err)
 			}
 			select {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strings"
 	"time"
 
 	"gcode/internal/contracts"
@@ -108,13 +107,13 @@ func findConfiguredModel(provider model.Provider, id string) (model.Model, bool)
 	return provider.Models[index], true
 }
 
-func providerSave(config model.Provider, version string, preserve bool) contracts.Command {
-	return contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{
-		Provider: config, PreserveKey: preserve, BaseVersion: &version,
+func providerSave(config model.Provider, version uint64, preserve bool) contracts.Command {
+	return contracts.Command{Kind: "provider.save", Version: version, Provider: &contracts.ProviderInput{
+		Provider: config, PreserveKey: preserve,
 	}}
 }
 
-func updateProvider(config contracts.ProviderConfiguration) (model.Provider, string) {
+func updateProvider(config contracts.ProviderConfiguration) (model.Provider, uint64) {
 	provider := model.CloneProvider(config.Provider)
 	provider.APIKey = ""
 	return provider, contracts.ProviderConfigurationVersion(provider, config.HasAPIKey)
@@ -195,7 +194,7 @@ func modelSettingsPending(providers []contracts.ProviderConfiguration) bool {
 }
 
 func modelSettingsError(a *app, err error) string {
-	if err != nil && strings.Contains(err.Error(), contracts.ErrProviderConfigurationChanged.Error()) {
+	if errors.Is(err, contracts.ErrProviderConfigurationChanged) {
 		return a.t("Provider settings changed on the host. Reopen the editor and try again.")
 	}
 	return a.describe(err)

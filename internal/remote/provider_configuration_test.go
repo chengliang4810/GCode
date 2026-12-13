@@ -3,6 +3,7 @@ package remote
 import (
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -65,10 +66,10 @@ func TestRemoteProviderConfigurationLifecycle(t *testing.T) {
 	admin, control := clientFor(adminToken), clientFor(controlToken)
 	ctx := t.Context()
 	config := model.Provider{ID: "parity", Name: "Fixture", Protocol: model.Chat, BaseURL: upstream.URL + "/v1", APIKey: key}
-	version := ""
+	var version uint64
 	save := func(p model.Provider, preserve bool, client *Client) error {
-		return client.Execute(ctx, contracts.Command{Kind: "provider.save", Provider: &contracts.ProviderInput{
-			Provider: p, PreserveKey: preserve, BaseVersion: &version,
+		return client.Execute(ctx, contracts.Command{Kind: "provider.save", Version: version, Provider: &contracts.ProviderInput{
+			Provider: p, PreserveKey: preserve,
 		}})
 	}
 	if err := save(config, false, admin); err != nil {
@@ -97,7 +98,7 @@ func TestRemoteProviderConfigurationLifecycle(t *testing.T) {
 	if err := save(config, true, admin); err != nil {
 		t.Fatal(err)
 	}
-	if err := save(config, true, admin); err == nil || !strings.Contains(err.Error(), contracts.ErrProviderConfigurationChanged.Error()) {
+	if err := save(config, true, admin); !errors.Is(err, contracts.ErrProviderConfigurationChanged) {
 		t.Fatalf("stale editor did not fail with provider conflict: %v", err)
 	}
 	version = contracts.ProviderConfigurationVersion(config, true)
@@ -132,7 +133,12 @@ func TestRemoteProviderConfigurationLifecycle(t *testing.T) {
 	if len(read(admin, true).Provider.Models) != 0 {
 		t.Fatal("removed model remains configured")
 	}
-	if err := admin.Execute(ctx, contracts.Command{Kind: "provider.delete", ID: config.ID}); err != nil {
+	if err := admin.Execute(ctx, contracts.Command{Kind: "provider.delete", ID: config.ID, Version: version}); err == nil {
+		t.Fatal("stale delete removed the changed provider")
+	}
+	current := read(admin, true)
+	version = contracts.ProviderConfigurationVersion(current.Provider, current.HasAPIKey)
+	if err := admin.Execute(ctx, contracts.Command{Kind: "provider.delete", ID: config.ID, Version: version}); err != nil {
 		t.Fatal(err)
 	}
 	result, err := admin.ProviderConfigurations(ctx)

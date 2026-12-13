@@ -101,14 +101,15 @@ func (m Model) validateReasoningLevels() error {
 }
 
 type Provider struct {
-	Logo     string   `json:"logo"`
-	ID       string   `json:"id"`
-	Name     string   `json:"name"`
-	Disabled bool     `json:"disabled"`
-	Protocol Protocol `json:"protocol"`
-	BaseURL  string   `json:"baseUrl"`
-	APIKey   string   `json:"apiKey,omitempty"`
-	Models   []Model  `json:"models"`
+	Logo        string   `json:"logo"`
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Disabled    bool     `json:"disabled"`
+	Protocol    Protocol `json:"protocol"`
+	BaseURL     string   `json:"baseUrl"`
+	APIKey      string   `json:"apiKey,omitempty"`
+	KeyRevision uint64   `json:"keyRevision,omitempty"`
+	Models      []Model  `json:"models"`
 }
 
 // CloneProviders freezes the configured models and capabilities for an accepted task.

@@ -37,14 +37,10 @@ func automationReopenFixture(t *testing.T, home string) (*Engine, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = core.Execute(context.Background(), contracts.Command{
-		Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: model.Provider{
-			ID: "goal", Name: "Goal fixture", Protocol: model.Chat, BaseURL: server.URL,
-			Models: []model.Model{{ID: "model"}},
-		}},
-	}); err != nil {
-		t.Fatal(err)
-	}
+	saveModelCheckConfig(t, core, model.Provider{
+		ID: "goal", Name: "Goal fixture", Protocol: model.Chat, BaseURL: server.URL,
+		Models: []model.Model{{ID: "model"}},
+	})
 	if err = core.Execute(context.Background(), contracts.Command{
 		Kind: "project.create", ProjectCreate: &contracts.ProjectCreate{Path: t.TempDir()},
 	}); err != nil {

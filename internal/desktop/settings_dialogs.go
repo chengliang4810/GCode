@@ -12,6 +12,7 @@ import (
 type settingsRemovalState struct {
 	Open           *ui.Signal[bool]
 	Kind, ID, Name string
+	version        uint64
 }
 
 func (a *App) settingsDialog(key, title string, open *bool, width float32, draw func()) {
@@ -52,7 +53,7 @@ func (a *App) drawSettingsDialogContent(key string, title func() string, visible
 		a.animateDialogEntry(panel)
 		ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Center)).Children(func() {
 			ui.Text(title).Style(s.Grow(1), s.MinWidth(0), s.FontSize(design.TextSize(design.TextXL)), s.FontWeight(600))
-			iconButton("close", tr("Close dialog")).Disabled(busy).OnClick(func() { visible.Set(false) })
+			iconButton("close", tr("Close dialog")).Key("dialog-close").Disabled(busy).OnClick(func() { visible.Set(false) })
 		})
 		reserve := float32(160)
 		if footer != nil {
@@ -104,6 +105,9 @@ func (state *settingsRemovalState) visibility() *ui.Signal[bool] {
 func (a *App) confirmSettingsRemoval(kind, id, name string) {
 	state := &a.settingsRemoval
 	state.Kind, state.ID, state.Name = kind, id, name
+	if kind == "provider" {
+		state.version = a.modelsUI.inlineVersion
+	}
 	state.visibility().Set(true)
 }
 
@@ -112,17 +116,15 @@ func (a *App) settingsRemovalDialog() {
 	a.drawSettingsDialogSignal("settings-remove-confirm", "Confirm removal", state.visibility(), 440, false, "", func() {
 		ui.Textf(tr("Remove “%s”?"), state.Name).Style(s.Width(s.Fill))
 		ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(8)).Children(func() {
-			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-			textButton(tr("Cancel")).OnClick(func() {
+			textButton(tr("Cancel")).Key("settings-remove-cancel").OnClick(func() {
 				state.visibility().Set(false)
 			})
-			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-			textButton(tr("Remove")).Label(tr("Confirm delete")).OnClick(func() {
+			textButton(tr("Remove")).Key("settings-remove-confirm-action").Label(tr("Confirm delete")).OnClick(func() {
 				state.visibility().Set(false)
 				switch state.Kind {
 
 				case "provider":
-					a.dispatch(contracts.Command{Kind: "provider.delete", ID: state.ID})
+					a.dispatch(contracts.Command{Kind: "provider.delete", ID: state.ID, Version: state.version})
 				case "mcp", "skill", "command":
 					if state.Kind == "skill" {
 						a.capabilityUI.skillDialogSelection().Set(skillDialogClosed)
@@ -172,9 +174,8 @@ func (a *App) selectSettingsSection(section string) {
 	a.cancelModelMetadataLookup()
 	a.modelsUI.pendingKey, a.modelsUI.pendingCommand = "", ""
 	a.modelsUI.inlineID, a.modelsUI.inlineError = "", ""
-	a.modelsUI.inlineDirty, a.modelsUI.showKey = false, false
-	a.modelsUI.revealedKey, a.modelsUI.keyLoading = "", false
-	a.modelsUI.keyRequest++
+	a.modelsUI.inlineDirty, a.modelsUI.inlineConflict = false, false
+	a.modelsUI.resetKeyReveal()
 	a.modelsUI.refreshProviders()
 	state := &a.capabilityUI
 	state.plugins.closeConfig()

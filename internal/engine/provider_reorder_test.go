@@ -90,7 +90,7 @@ func TestProviderReorderPreservesConfigurationAndPersistsPickerOrder(t *testing.
 	edit := model.CloneProvider(core.providers[2])
 	edit.Name = "Renamed while dragging"
 	edit.Models[2].MaxOutput = 750
-	if err := core.Execute(ctx, contracts.Command{Kind: "provider.save",
+	if err := core.Execute(ctx, contracts.Command{Kind: "provider.save", Version: testProviderVersion(t, core, edit.ID),
 		Provider: &contracts.ProviderInput{Provider: edit, PreserveKey: true}}); err != nil {
 		t.Fatal(err)
 	}

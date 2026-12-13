@@ -137,7 +137,7 @@ func TestModelCheckConfigurationChangesCancelAndDiscardResults(t *testing.T) {
 				config := modelCheckConfig(model.Chat, server.URL)
 				config.Name = "Changed provider"
 				saveModelCheckConfig(t, core, config)
-			} else if err := core.Execute(context.Background(), contracts.Command{Kind: "provider.delete", ID: "checks"}); err != nil {
+			} else if err := core.Execute(t.Context(), contracts.Command{Kind: "provider.delete", ID: "checks", Version: testProviderVersion(t, core, "checks")}); err != nil {
 				t.Fatal(err)
 			}
 			select {
@@ -241,10 +241,75 @@ func modelCheckConfig(protocol model.Protocol, baseURL string) model.Provider {
 	}
 }
 
+func TestProviderConcurrentKeyEditsAndStaleDeleteAfterRestart(t *testing.T) {
+	home := t.TempDir()
+	core := openStorageTestCore(t, home)
+	defer func() { _ = core.Close() }()
+	config := modelCheckConfig(model.Chat, "https://example.com/v1")
+	saveModelCheckConfig(t, core, config)
+	base := testProviderVersion(t, core, config.ID)
+	results := make(chan error, 2)
+	for _, replacement := range []string{"first", "second"} {
+		next := config
+		next.KeyRevision, next.APIKey = 100, replacement
+		go func() {
+			results <- core.Execute(t.Context(), contracts.Command{
+				Kind: "provider.save", Version: base, Provider: &contracts.ProviderInput{Provider: next},
+			})
+		}()
+	}
+	first, second := <-results, <-results
+	if first != nil {
+		first, second = second, first
+	}
+	if first != nil || !errors.Is(second, contracts.ErrProviderConfigurationChanged) {
+		t.Fatalf("expected one winner and one stale write, got %v / %v", first, second)
+	}
+	accepted := testProviderVersion(t, core, config.ID)
+	if err := core.Close(); err != nil {
+		t.Fatal(err)
+	}
+	core = openStorageTestCore(t, home)
+	if version := testProviderVersion(t, core, config.ID); version == base || version != accepted {
+		t.Fatal("key rotation revision was lost on restart")
+	}
+	for _, version := range []uint64{0, base} {
+		for _, cmd := range []contracts.Command{
+			{Kind: "provider.delete", ID: config.ID, Version: version},
+			{Kind: "provider.save", Version: version, Provider: &contracts.ProviderInput{Provider: config}},
+		} {
+			if err := core.Execute(t.Context(), cmd); !errors.Is(err, contracts.ErrProviderConfigurationChanged) {
+				t.Fatalf("accepted a stale %s: %v", cmd.Kind, err)
+			}
+		}
+	}
+	current, err := core.ProviderConfigurations(t.Context())
+	if err != nil || len(current) != 1 || current[0].Provider.KeyRevision != 1 || current[0].Provider.APIKey != "" {
+		t.Fatal("host did not own the revision or returned a secret")
+	}
+	if key, err := core.RevealProviderKey(t.Context(), config.ID); err != nil || (key != "first" && key != "second") {
+		t.Fatal("the accepted key was overwritten")
+	}
+}
+
+func testProviderVersion(t *testing.T, core *Engine, id string) uint64 {
+	t.Helper()
+	configs, err := core.ProviderConfigurations(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, config := range configs {
+		if config.Provider.ID == id {
+			return contracts.ProviderConfigurationVersion(config.Provider, config.HasAPIKey)
+		}
+	}
+	return 0
+}
+
 func saveModelCheckConfig(t *testing.T, core *Engine, config model.Provider) {
 	t.Helper()
 	if err := core.Execute(context.Background(), contracts.Command{
-		Kind: "provider.save", Provider: &contracts.ProviderInput{Provider: config},
+		Kind: "provider.save", Version: testProviderVersion(t, core, config.ID), Provider: &contracts.ProviderInput{Provider: config},
 	}); err != nil {
 		t.Fatal(err)
 	}

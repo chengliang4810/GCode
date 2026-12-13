@@ -77,6 +77,22 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 	if err := e.checkLocked(ctx); err != nil {
 		return err
 	}
+	providerIndex := -1
+	if command.Kind == "provider.save" || command.Kind == "provider.delete" {
+		id := command.ID
+		if command.Kind == "provider.save" && command.Provider != nil {
+			id = command.Provider.Provider.ID
+		}
+		providerIndex = slices.IndexFunc(e.providers, func(p model.Provider) bool { return p.ID == id })
+		var current uint64
+		if providerIndex >= 0 {
+			p := e.providers[providerIndex]
+			current = contracts.ProviderConfigurationVersion(p, p.APIKey != "")
+		}
+		if command.Version != current || (command.Kind == "provider.delete" && current == 0) {
+			return contracts.ErrProviderConfigurationChanged
+		}
+	}
 	if command.Kind == "settings.update" {
 		if command.Settings == nil {
 			return errors.New("settings are required")
@@ -144,7 +160,7 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 	taskModels := maps.Clone(e.taskModels)
 	history, executionContext := maps.Clone(e.history), maps.Clone(e.context)
 	memories := maps.Clone(e.contextMemories)
-	hashes, records, loaded := maps.Clone(e.sessionHashes), maps.Clone(e.sessionRecords), maps.Clone(e.loadedSessions)
+	records, loaded := maps.Clone(e.sessionRecords), maps.Clone(e.loadedSessions)
 	dirty := maps.Clone(e.sessionDirty)
 	checkpoints := maps.Clone(e.teamCheckpoints)
 	goalCheckpoints := maps.Clone(e.goalCheckpoints)
@@ -175,7 +191,7 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 			e.state, e.providers, e.history, e.context = before, providers, history, executionContext
 			e.contextMemories = memories
 			e.taskModels = taskModels
-			e.sessionHashes, e.sessionRecords, e.loadedSessions = hashes, records, loaded
+			e.sessionRecords, e.loadedSessions = records, loaded
 			e.sessionDirty = dirty
 			e.teamCheckpoints = checkpoints
 			e.goalCheckpoints = goalCheckpoints
@@ -358,34 +374,20 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 		}
 	case "provider.save":
 		config := model.CloneProvider(command.Provider.Provider)
-		index := -1
-		for i, p := range e.providers {
-			if p.ID == config.ID {
-				index = i
-				break
-			}
-		}
-		if expected := command.Provider.BaseVersion; expected != nil {
-			currentVersion := ""
-			if index >= 0 {
-				current := e.providers[index]
-				currentVersion = contracts.ProviderConfigurationVersion(current, current.APIKey != "")
-			}
-			if *expected != currentVersion {
-				return contracts.ErrProviderConfigurationChanged
-			}
-		}
+		config.KeyRevision = 0
+		index := providerIndex
 		var removedModels []string
 		if index >= 0 {
-			removedModels = removedProviderModelKeys(e.providers[index], config)
-		}
-		if index >= 0 && command.Provider.PreserveKey {
 			current := e.providers[index]
-			if command.Provider.Remote && current.APIKey != "" &&
-				(current.BaseURL != config.BaseURL || current.Protocol != config.Protocol) {
-				return errors.New("replace or remove the saved API key before changing the provider address or protocol")
+			removedModels = removedProviderModelKeys(current, config)
+			config.KeyRevision = command.Provider.SavedKeyRevision(current.KeyRevision, current.APIKey != "")
+			if command.Provider.PreserveKey {
+				if command.Provider.Remote && current.APIKey != "" &&
+					(current.BaseURL != config.BaseURL || current.Protocol != config.Protocol) {
+					return errors.New("replace or remove the saved API key before changing the provider address or protocol")
+				}
+				config.APIKey = current.APIKey
 			}
-			config.APIKey = current.APIKey
 		}
 		changed := index < 0 || !reflect.DeepEqual(e.providers[index], config)
 		if index < 0 {
@@ -434,15 +436,10 @@ func (e *Engine) executeCommand(ctx context.Context, command contracts.Command, 
 			}
 		}
 		var removedModels []string
-		for _, provider := range e.providers {
-			if provider.ID != command.ID {
-				continue
-			}
-			for _, configured := range provider.Models {
-				removedModels = append(removedModels, provider.ID+"/"+configured.ID)
-			}
+		for _, configured := range e.providers[providerIndex].Models {
+			removedModels = append(removedModels, command.ID+"/"+configured.ID)
 		}
-		e.providers = slices.DeleteFunc(e.providers, func(p model.Provider) bool { return p.ID == command.ID })
+		e.providers = slices.Delete(e.providers, providerIndex, providerIndex+1)
 		e.resetDeletedSubagentModelsLocked(removedModels)
 		e.refreshProvidersLocked()
 	case "storage.change":

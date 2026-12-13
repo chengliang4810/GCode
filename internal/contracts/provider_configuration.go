@@ -3,7 +3,7 @@ package contracts
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -29,14 +29,24 @@ type ProviderConfigurationService interface {
 	ProviderConfigurations(context.Context) ([]ProviderConfiguration, error)
 }
 
+// Replacing or clearing an existing secret advances the host-owned revision.
+// A first key is already distinguished by HasAPIKey. Never derive a public
+// version from the credential itself or trust a revision from the incoming body.
+func (p *ProviderInput) SavedKeyRevision(previous uint64, hadKey bool) uint64 {
+	if hadKey && !p.PreserveKey {
+		return previous + 1
+	}
+	return previous
+}
+
 // ProviderConfigurationVersion identifies the editable public configuration.
-// The credential's value never participates in the version.
-func ProviderConfigurationVersion(provider model.Provider, hasAPIKey bool) string {
+// The credential's value never participates. Command.Version == 0 is create-only.
+func ProviderConfigurationVersion(provider model.Provider, hasAPIKey bool) uint64 {
 	provider.APIKey = ""
 	data, _ := json.Marshal(struct {
 		Provider model.Provider
 		HasKey   bool
 	}{provider, hasAPIKey})
 	digest := sha256.Sum256(data)
-	return hex.EncodeToString(digest[:])
+	return max(1, binary.LittleEndian.Uint64(digest[:8]))
 }

@@ -82,6 +82,7 @@ func (a *App) syncModelFetchDialog() {
 			state.fetchError = fetch.Error
 			return
 		}
+		state.fetchVersion = contracts.ProviderConfigurationVersion(config.Provider, config.HasAPIKey)
 		state.fetchRows = make([]fetchedModelRow, 0, len(fetch.Models))
 		for _, id := range fetch.Models {
 			index := slices.IndexFunc(config.Provider.Models, func(m model.Model) bool { return m.ID == id })
@@ -233,12 +234,10 @@ func (a *App) modelFetchDialog() {
 			selectedFormat := tr("%d selected")
 			ui.Text(func() string { return fmt.Sprintf(selectedFormat, selected()) }).Style(style.Grow(1), style.TextColor(a.palette.Muted))
 			ui.Show(func() bool { state.fetchRevision.Get(); return state.fetchError != "" }, func() {
-				secondaryButton(tr("Retry")).OnClick(func() { a.fetchProviderModels(state.inlineID) })
+				secondaryButton(tr("Retry")).Key("retry-fetch").OnClick(func() { a.fetchProviderModels(state.inlineID) })
 			})
-			// TODO(mygo 1.0): textButton no longer takes a context: give the key to the element it makes with .Key
-			textButton(tr("Cancel")).OnClick(a.dismissModelFetch)
-			// TODO(mygo 1.0): primaryButton no longer takes a context: give the key to the element it makes with .Key
-			primaryButton(tr("Save")).Label(tr("Save models")).
+			textButton(tr("Cancel")).Key("cancel-fetch").OnClick(a.dismissModelFetch)
+			primaryButton(tr("Save")).Key("confirm-fetch").Label(tr("Save models")).
 				Disabled(func() bool {
 					return selected() == 0 || state.fetchLoading || state.fetchMetadataLoading || state.fetchError != "" || a.modelSettingsBusy()
 				}).
@@ -302,6 +301,10 @@ func (a *App) confirmFetchModels() {
 		if config.Provider.ID != state.inlineID {
 			continue
 		}
+		if state.fetchVersion != contracts.ProviderConfigurationVersion(config.Provider, config.HasAPIKey) {
+			state.fetchValidation = a.t("The model changed; reopen the editor.")
+			return
+		}
 		provider := model.CloneProvider(config.Provider)
 		for _, row := range state.fetchRows {
 			if !row.Checked {
@@ -326,7 +329,7 @@ func (a *App) confirmFetchModels() {
 			}
 		}
 		// Keep the draft open on synchronous validation/queue failure.
-		if a.submitProviderSettings(provider) {
+		if a.submitProviderSettings(provider, state.fetchVersion) {
 			a.dismissModelFetch()
 		} else {
 			state.fetchValidation = state.inlineError
