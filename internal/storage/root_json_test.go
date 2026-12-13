@@ -2,11 +2,53 @@ package storage
 
 import (
 	"bytes"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestWriteStreamRootAbortsPartialWrites(t *testing.T) {
+	directory := t.TempDir()
+	root, err := os.OpenRoot(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	const name = "checkpoint"
+	if err := WriteBytesRoot(root, name, []byte("complete")); err != nil {
+		t.Fatal(err)
+	}
+	fault := errors.New("interrupted write")
+	for _, fail := range []string{"error", "panic"} {
+		t.Run(fail, func(t *testing.T) {
+			var recovered any
+			func() {
+				defer func() { recovered = recover() }()
+				err = WriteStreamRoot(root, name, func(w io.Writer) error {
+					if _, err := w.Write([]byte("partial")); err != nil {
+						return err
+					}
+					if fail == "panic" {
+						panic(fault)
+					}
+					return fault
+				})
+			}()
+			if fail == "panic" && recovered != fault || fail == "error" && !errors.Is(err, fault) {
+				t.Fatalf("unexpected result: panic=%v err=%v", recovered, err)
+			}
+			if data, err := root.ReadFile(name); err != nil || string(data) != "complete" {
+				t.Fatalf("previous checkpoint lost: %q %v", data, err)
+			}
+			if files, err := os.ReadDir(directory); err != nil || len(files) != 1 {
+				t.Fatalf("staging file leaked: %v %v", files, err)
+			}
+		})
+	}
+}
 
 func TestWriteJSONRootReplacesInsideOpenDirectory(t *testing.T) {
 	directory := t.TempDir()

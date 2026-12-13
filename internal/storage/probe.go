@@ -47,41 +47,17 @@ func (p Probe) Healthy() bool { return len(p.Problems) == 0 }
 // without creating it. Callers that must stay read-only use this instead of
 // letting Open initialise the directory.
 func ConfigDirectoryFor(options Options) (string, error) {
-	home := options.Home
-	if home == "" {
-		userHome, err := os.UserHomeDir()
-		if err != nil {
-			return "", err
-		}
-		home = userHome
-	}
-	if options.Directory == "" {
-		return filepath.Abs(filepath.Join(home, ".gcode"))
-	}
-	return expand(options.Directory, home)
+	anchor, _, err := options.directories()
+	return anchor, err
 }
 
 // ProbeReadOnly inspects the configuration entry described by Options. A missing
 // configuration directory is reported as a problem rather than created.
 func ProbeReadOnly(options Options) (Probe, error) {
-	home := options.Home
-	if home == "" {
-		userHome, err := os.UserHomeDir()
-		if err != nil {
-			return Probe{}, err
-		}
-		home = userHome
-	}
 	ProbeResult := Probe{}
-	anchor, err := filepath.Abs(filepath.Join(home, ".gcode"))
+	anchor, err := ConfigDirectoryFor(options)
 	if err != nil {
 		return Probe{}, err
-	}
-	if options.Directory != "" {
-		anchor, err = expand(options.Directory, home)
-		if err != nil {
-			return Probe{}, err
-		}
 	}
 	ProbeResult.ConfigDirectory = anchor
 	if err := noSymlinkParents(anchor); err != nil {
@@ -218,6 +194,8 @@ func DirectoryFingerprint(directory string) (fingerprint string, files int, err 
 	}
 	sort.Strings(entries)
 	combined := sha256.New()
+	digest := sha256.New()
+	buf := make([]byte, 32<<10)
 	for _, path := range entries {
 		relative, err := filepath.Rel(directory, path)
 		if err != nil {
@@ -227,16 +205,13 @@ func DirectoryFingerprint(directory string) (fingerprint string, files int, err 
 		if err != nil {
 			return "", 0, err
 		}
-		digest := sha256.New()
+		digest.Reset()
 		limited := io.LimitReader(content, ProbePrefixBudget)
-		if _, err := io.Copy(digest, limited); err != nil {
-			_ = content.Close()
+		_, err = io.CopyBuffer(digest, limited, buf)
+		if err = errors.Join(err, content.Close()); err != nil {
 			return "", 0, err
 		}
-		if err := content.Close(); err != nil {
-			return "", 0, err
-		}
-		fmt.Fprintf(combined, "%s\x00%s\n", filepath.ToSlash(relative), hex.EncodeToString(digest.Sum(nil)))
+		fmt.Fprintf(combined, "%s\x00%x\n", filepath.ToSlash(relative), digest.Sum(buf[:0]))
 	}
 	return hex.EncodeToString(combined.Sum(nil)), len(entries), nil
 }

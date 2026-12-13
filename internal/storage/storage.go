@@ -60,24 +60,26 @@ type Store struct {
 	rootLocks   map[string]*os.File
 }
 
-func Open(options Options) (_ *Store, resultErr error) {
-	home := options.Home
+func (options Options) directories() (anchor, home string, err error) {
+	home = options.Home
 	if home == "" {
-		var err error
 		home, err = os.UserHomeDir()
 		if err != nil {
-			return nil, err
+			return "", "", err
 		}
 	}
-	anchor, err := filepath.Abs(filepath.Join(home, ".gcode"))
+	if options.Directory == "" {
+		anchor, err = filepath.Abs(filepath.Join(home, ".gcode"))
+	} else {
+		anchor, err = expand(options.Directory, home)
+	}
+	return anchor, home, err
+}
+
+func Open(options Options) (_ *Store, resultErr error) {
+	anchor, home, err := options.directories()
 	if err != nil {
 		return nil, err
-	}
-	if options.Directory != "" {
-		anchor, err = expand(options.Directory, home)
-		if err != nil {
-			return nil, err
-		}
 	}
 	if err = noSymlinkParents(anchor); err != nil {
 		return nil, err
@@ -119,10 +121,8 @@ func Open(options Options) (_ *Store, resultErr error) {
 		if initErr != nil {
 			return nil, initErr
 		}
-		s.rootLocks[root.ID] = lock
-		s.location = location{Version: locationVersion, ActiveRootID: root.ID, Roots: []Root{root}}
-		if err = s.saveLocation(s.location); err != nil {
-			_ = os.Remove(filepath.Join(root.Directory, rootMarkerFile))
+		initial := location{Version: locationVersion, ActiveRootID: root.ID, Roots: []Root{root}}
+		if err = s.finishRegistration(root, lock, s.saveLocation(initial)); err != nil {
 			return nil, err
 		}
 	default:
@@ -135,11 +135,13 @@ func Open(options Options) (_ *Store, resultErr error) {
 		} else {
 			next := s.location
 			next.ActiveRootID, next.PendingRootID = next.PendingRootID, ""
-			if err = s.saveLocation(next); err != nil {
+			previous := s.location.ActiveRootID
+			if err = s.saveLocation(next); errors.Is(err, ErrReplacementNotSynced) {
+				// The next root is visible on disk. Do not serve using the old root.
+				return nil, fmt.Errorf("activate selected data root: %w", err)
+			} else if err != nil {
 				s.changeError = "Cannot save selected data root: " + err.Error()
 			} else {
-				previous := s.location.ActiveRootID
-				s.location = next
 				// 启动切换后旧根变成历史根，后续首次读取时再按需加锁。
 				if lock := s.rootLocks[previous]; lock != nil {
 					_ = lock.Close()
@@ -264,29 +266,23 @@ func (s *Store) RequestDirectory(path string) error {
 		if !samePath(root.Directory, target) {
 			continue
 		}
-		wasLocked := false
+		newLock := false
 		if root.ID == next.ActiveRootID {
 			next.PendingRootID = ""
 		} else {
-			wasLocked = s.rootLocks[root.ID] != nil
+			newLock = s.rootLocks[root.ID] == nil
 			if _, err = s.resolveLocked(root.ID); err != nil {
 				return err
 			}
 			next.PendingRootID = root.ID
 		}
-		if err = s.saveLocation(next); err != nil {
-			if root.ID != next.ActiveRootID && !wasLocked {
-				if lock := s.rootLocks[root.ID]; lock != nil {
-					delete(s.rootLocks, root.ID)
-					if closeErr := lock.Close(); closeErr != nil {
-						return errors.Join(err, closeErr)
-					}
-				}
-			}
-			return err
+		err = s.saveLocation(next)
+		if newLock && !replacementPublished(err) {
+			lock := s.rootLocks[root.ID]
+			delete(s.rootLocks, root.ID)
+			return errors.Join(err, lock.Close())
 		}
-		s.location, s.changeError = next, ""
-		return nil
+		return err
 	}
 	for _, root := range next.Roots {
 		if overlaps(root.Directory, target) {
@@ -302,22 +298,46 @@ func (s *Store) RequestDirectory(path string) error {
 	}
 	next.Roots = append(next.Roots, root)
 	next.PendingRootID = root.ID
-	if err = s.saveLocation(next); err != nil {
-		// 注册失败仅清理本次创建的身份标记，不碰目录内业务文件。
-		_ = os.Remove(filepath.Join(root.Directory, rootMarkerFile))
-		_ = lock.Close()
-		return err
+	return s.finishRegistration(root, lock, s.saveLocation(next))
+}
+
+// A parent sync failure comes after the registry was replaced. That generation
+// may survive a crash, so its identity marker and lock must survive too.
+func (s *Store) finishRegistration(root Root, lock *os.File, err error) error {
+	if !replacementPublished(err) {
+		return errors.Join(err, os.Remove(filepath.Join(root.Directory, rootMarkerFile)), lock.Close())
 	}
 	s.rootLocks[root.ID] = lock
-	s.location, s.changeError = next, ""
-	return nil
+	return err
 }
 
 func (s *Store) saveLocation(loc location) error {
 	if err := noSymlinkParents(s.anchor); err != nil {
 		return err
 	}
-	return writeJSON(filepath.Join(s.anchor, locationFile), loc)
+	err := WriteJSON(filepath.Join(s.anchor, locationFile), loc)
+	if replacementPublished(err) {
+		s.location, s.changeError = loc, ""
+	}
+	return err
+}
+
+func (s *Store) configPathLocked(name string) (string, error) {
+	if s.configLock == nil {
+		return "", errors.New("data store is closed")
+	}
+	if !singleFilename(name) {
+		return "", errors.New("invalid application configuration filename")
+	}
+	for _, reserved := range []string{locationFile, rootMarkerFile, configLockFile, rootLockFile, "runtime.lock"} {
+		if strings.EqualFold(name, reserved) {
+			return "", errors.New("invalid application configuration filename")
+		}
+	}
+	if err := noSymlinkParents(s.anchor); err != nil {
+		return "", err
+	}
+	return filepath.Join(s.anchor, name), nil
 }
 
 // Save writes small application configuration at the fixed entrance.
@@ -325,18 +345,11 @@ func (s *Store) saveLocation(loc location) error {
 func (s *Store) Save(name string, value any) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.configLock == nil {
-		return errors.New("data store is closed")
-	}
-	if filepath.Base(name) != name || filepath.VolumeName(name) != "" ||
-		name == "." || name == "" || strings.ContainsAny(name, `\/:`) ||
-		slices.Contains([]string{locationFile, rootMarkerFile, configLockFile, rootLockFile, "runtime.lock"}, name) {
-		return errors.New("invalid application configuration filename")
-	}
-	if err := noSymlinkParents(s.anchor); err != nil {
+	path, err := s.configPathLocked(name)
+	if err != nil {
 		return err
 	}
-	return writeJSON(filepath.Join(s.anchor, name), value)
+	return WriteJSON(path, value)
 }
 
 // Load reads small application configuration from the fixed entrance with the
@@ -345,18 +358,11 @@ func (s *Store) Save(name string, value any) error {
 func (s *Store) Load(name string, value any) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.configLock == nil {
-		return errors.New("data store is closed")
-	}
-	if filepath.Base(name) != name || filepath.VolumeName(name) != "" ||
-		name == "." || name == "" || strings.ContainsAny(name, `\/:`) ||
-		slices.Contains([]string{locationFile, rootMarkerFile, configLockFile, rootLockFile, "runtime.lock"}, name) {
-		return errors.New("invalid application configuration filename")
-	}
-	if err := noSymlinkParents(s.anchor); err != nil {
+	path, err := s.configPathLocked(name)
+	if err != nil {
 		return err
 	}
-	data, err := readRegular(filepath.Join(s.anchor, name))
+	data, err := readRegular(path)
 	if err != nil {
 		return err
 	}
@@ -402,24 +408,39 @@ func initializeRoot(directory string, configRoot bool) (Root, *os.File, error) {
 		return fail(err)
 	}
 	root := Root{ID: "root-" + strings.ToLower(rand.Text()), Directory: directory}
-	if err = writeJSON(filepath.Join(directory, rootMarkerFile), rootMarker{Version: rootVersion, ID: root.ID}); err != nil {
+	marker := filepath.Join(directory, rootMarkerFile)
+	if err = WriteJSON(marker, rootMarker{Version: rootVersion, ID: root.ID}); err != nil {
+		if errors.Is(err, ErrReplacementNotSynced) {
+			// No registry has been written yet. Allow a clean initialization retry.
+			err = errors.Join(err, os.Remove(marker))
+		}
 		return fail(err)
 	}
 	return root, lock, nil
 }
 
 func emptyRoot(directory string, configRoot bool) error {
-	entries, err := os.ReadDir(directory)
+	dir, err := os.Open(directory)
 	if err != nil {
 		return err
 	}
-	for _, entry := range entries {
-		if entry.Name() == rootLockFile || configRoot && entry.Name() == configLockFile {
-			continue
+	defer dir.Close()
+	// Only the two lock files may be present. Never sort or retain an entire
+	// user directory just to reject it as occupied.
+	for {
+		names, err := dir.Readdirnames(3)
+		for _, name := range names {
+			if name != rootLockFile && !(configRoot && name == configLockFile) {
+				return errors.New("choose an empty data directory; unregistered existing data is not imported")
+			}
 		}
-		return errors.New("choose an empty data directory; unregistered existing data is not imported")
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
 	}
-	return nil
 }
 
 func verifyRoot(root Root) error {
@@ -584,19 +605,21 @@ func lockAt(directory, name string) (*os.File, error) {
 	return f, nil
 }
 
-// WriteJSON replaces one application-owned file after flushing its contents.
-func WriteJSON(path string, value any) error { return writeJSON(path, value) }
-
 // ErrReplacementNotSynced means rename succeeded but synchronizing its parent
 // failed. Either generation can survive a crash; keep both sets of dependencies.
 var ErrReplacementNotSynced = errors.New("replacement directory entry could not be synchronized")
 
-func writeJSON(path string, value any) error {
+func replacementPublished(err error) bool {
+	return err == nil || errors.Is(err, ErrReplacementNotSynced)
+}
+
+// WriteJSON replaces one application-owned file after flushing its contents.
+func WriteJSON(path string, value any) error {
 	data, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {
 		return err
 	}
-	return WriteJSONBytes(path, data)
+	return writePath(path, data)
 }
 
 // WriteJSONBytes atomically replaces an application-owned file with already
@@ -605,22 +628,18 @@ func WriteJSONBytes(path string, data []byte) error {
 	if !json.Valid(data) {
 		return errors.New("invalid encoded JSON")
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+	return writePath(path, data)
+}
+
+func writePath(path string, data []byte) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".write-*")
+	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return err
 	}
-	temp := f.Name()
-	defer os.Remove(temp)
-	if _, err = f.Write(data); err != nil {
-		_ = f.Close()
-		return err
-	}
-	err = errors.Join(f.Sync(), f.Close())
-	if err != nil {
-		return err
-	}
-	return replaceFile(temp, path)
+	defer root.Close()
+	return WriteBytesRoot(root, filepath.Base(path), data)
 }

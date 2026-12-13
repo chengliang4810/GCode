@@ -5,15 +5,14 @@ package storage
 import (
 	"errors"
 	"os"
-	"path/filepath"
 )
 
-func replaceFile(source, target string) error {
-	parent, err := os.Open(filepath.Dir(target))
+func replaceJSONRoot(root *os.Root, source, target string) error {
+	parent, err := root.Open(".")
 	if err != nil {
 		return err
 	}
-	if err := os.Rename(source, target); err != nil {
+	if err := root.Rename(source, target); err != nil {
 		return errors.Join(err, parent.Close())
 	}
 	// Flushing file contents does not make the replacement directory entry

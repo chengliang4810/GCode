@@ -1,11 +1,29 @@
 package storage
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
 )
+
+func BenchmarkDirectoryFingerprint(b *testing.B) {
+	directory := b.TempDir()
+	data := make([]byte, 4096)
+	const count = 128
+	for i := range count {
+		if err := os.WriteFile(filepath.Join(directory, fmt.Sprintf("%d.json", i)), data, 0600); err != nil {
+			b.Fatal(err)
+		}
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, n, err := DirectoryFingerprint(directory); err != nil || n != count {
+			b.Fatalf("fingerprinted %d files: %v", n, err)
+		}
+	}
+}
 
 // 探针只读：它在从未初始化、已初始化、被占用三种目录上都不能创建或改写文件。
 func TestProbeReadOnlyNeverMutatesTheEntry(t *testing.T) {

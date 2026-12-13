@@ -2,10 +2,27 @@ package storage
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
 )
+
+func BenchmarkRejectOccupiedRoot(b *testing.B) {
+	dir := b.TempDir()
+	for i := range 512 {
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprint(i)), nil, 0600); err != nil {
+			b.Fatal(err)
+		}
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		if err := emptyRoot(dir, false); err == nil {
+			b.Fatal("accepted occupied root")
+		}
+	}
+}
 
 func mustOpen(t *testing.T, options Options) *Store {
 	t.Helper()
@@ -79,6 +96,37 @@ func TestDirectoryChangeDoesNotCopyAndConfigurationStaysFixed(t *testing.T) {
 	s = mustOpen(t, options)
 	if s.ActiveRootID() != originalID || s.Directory() != original || len(s.Roots()) != 2 {
 		t.Fatal("registered identity was not retained on switch back")
+	}
+}
+
+func TestRegistrationKeepsMarkerWhenReplacementMaySurviveCrash(t *testing.T) {
+	options := Options{Home: t.TempDir()}
+	s := mustOpen(t, options)
+	newRoot, lock, err := initializeRoot(filepath.Join(options.Home, "pending"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := s.location
+	next.Roots = append(next.Roots, newRoot)
+	next.PendingRootID = newRoot.ID
+	if err := s.saveLocation(next); err != nil {
+		_ = lock.Close()
+		t.Fatal(err)
+	}
+	// The registry rename succeeded before the injected directory-sync failure.
+	fault := errors.Join(ErrReplacementNotSynced, errors.New("sync fault"))
+	if err := s.finishRegistration(newRoot, lock, fault); !errors.Is(err, ErrReplacementNotSynced) {
+		t.Fatalf("lost sync failure: %v", err)
+	}
+	if s.rootLocks[newRoot.ID] != lock {
+		t.Fatal("published root lost its lock")
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened := mustOpen(t, options)
+	if reopened.ActiveRootID() != newRoot.ID || reopened.ChangeError() != "" {
+		t.Fatalf("published root unavailable after restart: %s", reopened.ChangeError())
 	}
 }
 
@@ -389,9 +437,13 @@ func TestExplicitProfileIsIndependentAndSaveRejectsReservedPaths(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(home, ".gcode")); !os.IsNotExist(err) {
 		t.Fatal("isolated profile changed the default entrance")
 	}
-	for _, name := range []string{"", ".", "../outside", `sub\file`, locationFile, rootMarkerFile, rootLockFile, configLockFile, "C:outside"} {
+	for _, name := range []string{"", ".", "..", "../outside", `sub\file`, locationFile, rootMarkerFile, rootLockFile,
+		configLockFile, "C:outside", "LOCATION.JSON", "location.json.", "location.json ", ".GCODE-ROOT.JSON"} {
 		if err := s.Save(name, "no"); err == nil {
 			t.Fatalf("Save accepted reserved or nonlocal name %q", name)
+		}
+		if err := s.Load(name, new(any)); err == nil || errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("Load accepted reserved or nonlocal name %q: %v", name, err)
 		}
 	}
 	_ = s.Close()

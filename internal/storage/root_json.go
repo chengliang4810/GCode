@@ -4,10 +4,15 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 )
+
+func singleFilename(name string) bool {
+	return filepath.IsLocal(name) && !strings.ContainsAny(name, `\/:`) && strings.TrimRight(name, " .") == name
+}
 
 // WriteJSONRoot atomically replaces one file directly within an already opened
 // directory. The root keeps both staging and replacement within that directory.
@@ -32,11 +37,22 @@ func WriteJSONBytesRoot(root *os.Root, name string, data []byte) error {
 // WriteBytesRoot durably replaces a single owned file without following a
 // destination symlink or exposing partial output to readers.
 func WriteBytesRoot(root *os.Root, name string, data []byte) error {
+	return WriteStreamRoot(root, name, func(w io.Writer) error {
+		_, err := w.Write(data)
+		return err
+	})
+}
+
+// WriteStreamRoot stages a single file under root. The callback must propagate
+// write errors and must not retain the writer. A failed write is never published.
+func WriteStreamRoot(root *os.Root, name string, write func(io.Writer) error) error {
 	if root == nil {
 		return errors.New("JSON storage root is required")
 	}
-	if name == "" || name == "." || name == ".." || filepath.Base(name) != name ||
-		filepath.IsAbs(name) || filepath.VolumeName(name) != "" || strings.ContainsAny(name, `\/:`) {
+	if write == nil {
+		return errors.New("storage writer is required")
+	}
+	if !singleFilename(name) {
 		return errors.New("JSON storage name must be a single filename")
 	}
 	var file *os.File
@@ -53,14 +69,25 @@ func WriteBytesRoot(root *os.Root, name string, data []byte) error {
 		}
 		break
 	}
-	// 只删除根句柄内由本次写入创建的临时文件，不解析外部路径。
-	defer root.Remove(temp)
-	if _, err = file.Write(data); err != nil {
-		_ = file.Close()
+	defer func() {
+		if file != nil {
+			_ = file.Close()
+		}
+		if temp != "" {
+			_ = root.Remove(temp)
+		}
+	}()
+	if err = write(file); err == nil {
+		err = file.Sync()
+	}
+	err = errors.Join(err, file.Close())
+	file = nil
+	if err != nil {
 		return err
 	}
-	if err = errors.Join(file.Sync(), file.Close()); err != nil {
-		return err
+	err = replaceJSONRoot(root, temp, name)
+	if replacementPublished(err) {
+		temp = ""
 	}
-	return replaceJSONRoot(root, temp, name)
+	return err
 }
