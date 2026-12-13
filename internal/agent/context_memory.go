@@ -214,7 +214,7 @@ func foldContext(history []model.Message, state ContextMemory, start, end int, s
 	if summary == "" || len([]rune(summary)) > 8000 {
 		return nil, state, errors.New("summary must contain 1–8000 characters")
 	}
-	fold := prepareContextFold(history, &state, start, end)
+	fold := prepareContextFold(history, &state, contextFoldRange{start: start, end: end}, false)
 	view := fold.withSummary(summary)
 	if estimateMessages(view) >= estimateMessages(history) {
 		return nil, state, errors.New("summary does not reduce the context; shorten it or select a larger range")
@@ -226,14 +226,27 @@ func foldContext(history []model.Message, state ContextMemory, start, end int, s
 // are evaluated with the same restored images, input ownership and todo state.
 type contextFold struct {
 	start     int
+	inputAt   int // position of the separately retained input in the original range, or -1
 	originals []model.Message
 	view      []model.Message
 	header    string
 	block     ContextBlock
 }
 
-func prepareContextFold(history []model.Message, state *ContextMemory, start, end int) contextFold {
-	fold := contextFold{start: start, originals: history[start:end], header: "Earlier conversation summary:\n"}
+func prepareContextFold(history []model.Message, state *ContextMemory, span contextFoldRange, automatic bool) contextFold {
+	start, end := span.start, span.end
+	fold := contextFold{start: start, inputAt: -1, originals: history[start:end], header: "Earlier conversation summary:\n"}
+	// A budget-driven fold may cover work on both sides of the latest
+	// human input. Keep that message live, with its own identity and media.
+	latest := -1
+	if automatic {
+		latest = latestContextInput(history)
+	}
+	keepInput := latest >= start && latest < end
+	if keepInput {
+		fold.inputAt = latest - start
+		fold.originals = slices.Concat(history[start:latest], history[latest+1:end])
+	}
 	replacement := model.Message{Role: "user", Summary: true}
 	if state != nil {
 		tier := 1
@@ -253,9 +266,26 @@ func prepareContextFold(history []model.Message, state *ContextMemory, start, en
 	}
 	retainUserInputs(&replacement, fold.originals)
 	retainWorkEvidence(&replacement, fold.originals)
+	todos := todoStateFromHistory(history[:end])
+	retainTodos := todos.Current != nil || todoStateFromHistory(history[:start]).Current != nil
 	view := append([]model.Message(nil), history[:start]...)
+	// A new checkpoint replaces older checklist snapshots for this task.
+	// A manual fold must leave everything outside its selected range alone.
+	if automatic && retainTodos && start > 1 {
+		prefix := slices.DeleteFunc(view[1:], func(m model.Message) bool {
+			return m.GoalInputID == todos.goalInputID && isTodoSnapshot(m)
+		})
+		view = view[:1+len(prefix)]
+		fold.start = len(view)
+	}
 	view = append(view, replacement)
-	if todos := todoStateFromHistory(history[:end]); todos.Current != nil || todoStateFromHistory(history[:start]).Current != nil {
+	if keepInput {
+		if latest+1 < end {
+			fold.header += "This summary includes work after the user input preserved just below. Check progress before repeating actions.\n"
+		}
+		view = append(view, history[latest])
+	}
+	if retainTodos {
 		retained := todoMessage(todos, "retained")
 		if state != nil {
 			retained.ContextRef = "m_" + hookUUID()

@@ -362,7 +362,7 @@ func TestAutomaticCompactionCommitsUsableLocalResultOnly(t *testing.T) {
 			if err != nil || writes != 1 || normal != 1 || len(memory.Blocks) != 1 || !strings.Contains(memory.Blocks[0].Summary, "file contents") || saved[len(saved)-1].Text != "latest" {
 				t.Fatalf("local recovery: writes=%d normal=%d err=%v", writes, normal, err)
 			}
-			if _, source := measureContext(model.Request{History: saved}, ContextLimits{}); source != "fold checkpoint plus changes" {
+			if _, source, _ := measureContext(model.Request{History: saved}, ContextLimits{}); source != "fold checkpoint plus changes" {
 				t.Fatal("lost usage checkpoint", source)
 			}
 		})

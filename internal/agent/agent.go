@@ -293,7 +293,7 @@ func Run(ctx context.Context, options Options) (runErr error) {
 		if options.ContextLimits != nil {
 			limits = options.ContextLimits()
 		}
-		pressure, source := measureContext(request, limits)
+		pressure, source, reportedInput := measureContext(request, limits)
 		canCompact := limits.Window > 0 && len(request.History) >= minimumCompactMessages &&
 			(options.Memory != nil && options.ReplaceMemory != nil || options.Memory == nil && options.ReplaceContext != nil)
 		if canCompact && (overflowErr != nil || pressure >= compactThreshold(limits)) {
@@ -313,6 +313,12 @@ func Run(ctx context.Context, options Options) (runErr error) {
 					slog.Warn("automatic context compaction failed", "error", err, "provider_overflow", overflowErr != nil)
 					if overflowErr != nil {
 						return errors.Join(overflowErr, fmt.Errorf("automatic context compaction: %w", err))
+					}
+					// A local estimate can be pessimistic. Once a matching
+					// provider measurement confirms the overrun, stop sending
+					// the same oversized prefix on every subsequent step.
+					if reportedInput >= limits.Window && pressure >= limits.Window {
+						return fmt.Errorf("%w (%d/%d): %w", ErrContextBudget, reportedInput, limits.Window, err)
 					}
 				} else {
 					if options.Memory != nil {

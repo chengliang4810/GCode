@@ -17,7 +17,8 @@ func (e *Engine) recoverGoalContextLocked(sessionID string, run *activeRun, goal
 	if e.closed || !goal.Running() || goal.Phase != contracts.GoalWorking || runErr == nil || errors.Is(runErr, errGoalStorage) {
 		return false
 	}
-	if run.goalOverflowTokens == 0 && !model.IsContextOverflow(runErr) && !errors.Is(runErr, errGoalContextFit) {
+	exhausted := errors.Is(runErr, agent.ErrContextBudget) || model.IsContextOverflow(runErr)
+	if run.goalOverflowTokens == 0 && !exhausted && !errors.Is(runErr, errGoalContextFit) {
 		return false
 	}
 	if run.goalRebuilding != 0 || errors.Is(runErr, errGoalContextFit) {

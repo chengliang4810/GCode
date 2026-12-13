@@ -4,9 +4,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 
 	"gcode/internal/model"
 )
+
+// ErrContextBudget means the last verified input already filled the
+// configured window and a smaller working context could not be prepared.
+var ErrContextBudget = errors.New("input already reached the configured context window")
 
 type ContextLimits struct {
 	Window    int
@@ -57,7 +62,7 @@ func contextTokens(request model.Request) int {
 }
 
 func contextPressure(request model.Request, limits ContextLimits) int {
-	n, _ := measureContext(request, limits)
+	n, _, _ := measureContext(request, limits)
 	return n
 }
 
@@ -74,7 +79,7 @@ func historyHash(history []model.Message) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-func measureContext(request model.Request, limits ContextLimits) (int, string) {
+func measureContext(request model.Request, limits ContextLimits) (pressure int, source string, reportedInput int) {
 	reason := "no measured usage"
 	for i := len(request.History) - 1; i >= 0; i-- {
 		anchor := request.History[i].ContextUsage
@@ -96,11 +101,11 @@ func measureContext(request model.Request, limits ContextLimits) (int, string) {
 			n += contextTokens(model.Request{System: request.System, Tools: request.Tools}) - anchor.PromptTokens
 		}
 		if anchor.Estimated {
-			return max(0, n), "fold checkpoint plus changes"
+			return max(0, n), "fold checkpoint plus changes", 0
 		}
-		return max(0, n), "provider usage plus changes"
+		return max(0, n), "provider usage plus changes", anchor.InputTokens
 	}
-	return contextTokens(request), reason
+	return contextTokens(request), reason, 0
 }
 
 func compactThreshold(limits ContextLimits) int {
