@@ -60,9 +60,6 @@ type Application struct {
 	menu      *Menu
 	menuSet   bool
 	paths     map[PathName]string
-
-	webViewDataDirectory string
-
 	// stateStore is the WindowStateStore, or nil for the file.
 	stateStore WindowStateStore
 	finished   sync.Once
@@ -139,7 +136,6 @@ func (a *Application) Run() error {
 		return errors.New("mygo: App.Run called twice")
 	}
 	a.running = true
-	webViewDataDirectory := a.webViewDataDirectory
 	a.mu.Unlock()
 	logCrashes()
 	if updatedStart != nil {
@@ -149,11 +145,10 @@ func (a *Application) Run() error {
 
 	b := backend()
 	if err := b.Init(appHandler{}, platform.AppOptions{
-		Name:                 a.Name(),
-		ActivationPolicy:     string(a.ActivationPolicy()),
-		DMABUFRenderer:       string(a.dmabuf),
-		Background:           devBackground,
-		WebViewDataDirectory: webViewDataDirectory,
+		Name:             a.Name(),
+		ActivationPolicy: string(a.ActivationPolicy()),
+		DMABUFRenderer:   string(a.dmabuf),
+		Background:       devBackground,
 	}); err != nil {
 		return err
 	}

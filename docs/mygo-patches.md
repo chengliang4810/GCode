@@ -2,11 +2,11 @@
 
 GCode 固定使用 [MyGo v1.0.0-beta.13](https://github.com/egoist/mygo/releases/tag/v1.0.0-beta.13)，
 上游提交 `fbcf77d06fc99d7571974b5dc8e1c98bbdc32995`。Go 校验上游模块，
-`go.mod` 使用 `./third_party/mygo` 的本地源码，补丁身份为 `rcode-native-ui.49`。
+`go.mod` 使用 `./third_party/mygo` 的本地源码，补丁身份为 `rcode-native-ui.50`。
 
 | 顺序 | 补丁 | 本地行为 |
 | --- | --- | --- |
-| 1 | [平台](../patches/mygo-v1.0.0-beta.13-01-platform.patch) | Windows UIA 约定测试、WebView2 隔离数据目录及 Android 表面补帧。 |
+| 1 | [平台](../patches/mygo-v1.0.0-beta.13-01-platform.patch) | Windows UIA 约定测试及 Android 表面补帧。 |
 | 2 | [构建与打包](../patches/mygo-v1.0.0-beta.13-02-build-and-packaging.patch) | 安装包命名与发布配置、Android 导航栏对比度主题。导航栏选项见上游 PR [#3674](https://github.com/egoist/mygo/pull/3674)。 |
 | 3 | [版本检查](../patches/mygo-v1.0.0-beta.13-03-update-check.patch) | 供手机原生界面复用版本比较和译文。对应上游 [#3401](https://github.com/egoist/mygo/pull/3401)。 |
 | 4 | [行内链接输入](../patches/mygo-v1.0.0-beta.13-04-inline-link-input.patch) | 保留点击打开、跨链接拖选以及链接自己的键盘处理。本地同步了上游草稿 [#3460](https://github.com/egoist/mygo/pull/3460) 的审阅修复和三项拖选回归。 |
@@ -32,12 +32,7 @@ Android 表面补帧与上游的带时间戳帧回调共同使用。旋转黑屏
 三次横竖屏往返。原先能复现问题的 OPPO 真机拒绝安装独立调试包，保留该补丁段，
 待实机验证后再移除。
 
-Windows 的 WebView2 数据目录隔离是另一个可移除候选。MyGo 已支持
-`WEBVIEW2_USER_DATA_FOLDER`（[#657](https://github.com/egoist/mygo/pull/657)），
-可由 GCode 启动时设置当前运行目录下的浏览器数据路径，保留外部显式设置的优先级。
-切换到环境变量后，需验证并行实例的数据目录隔离，以及子进程继承变量的行为。
-上游已有关闭的存储隔离提案 [#713](https://github.com/egoist/mygo/pull/713)，
-目前保留本地 setter。
+Windows 使用上游支持的 `WEBVIEW2_USER_DATA_FOLDER` 隔离浏览器数据。外部显式设置优先，否则使用运行目录下的 browser。内置终端过滤该变量，防止其他应用共享浏览器数据。
 
 桌面更新清单沿用 MyGo 的生成流程。beta.13 为新版本校验 `signature2`，绑定应用、平台、版本与文件摘要。构建仍生成现有版本使用的摘要签名。[MyGo 更新文档](https://github.com/egoist/mygo/blob/v1.0.0-beta.13/docs/updates.md)
 

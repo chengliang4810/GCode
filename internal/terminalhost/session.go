@@ -46,7 +46,7 @@ func StartWithEnvironment(directory string, overrides map[string]string) (*Sessi
 	env := make([]string, 0, len(os.Environ())+2)
 	for _, entry := range os.Environ() {
 		key, _, _ := strings.Cut(entry, "=")
-		if !strings.EqualFold(key, "TERM") && !strings.EqualFold(key, "COLORTERM") {
+		if !strings.EqualFold(key, "TERM") && !strings.EqualFold(key, "COLORTERM") && !strings.EqualFold(key, "WEBVIEW2_USER_DATA_FOLDER") {
 			env = append(env, entry)
 		}
 	}

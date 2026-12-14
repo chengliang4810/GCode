@@ -260,9 +260,6 @@ type AppOptions struct {
 	// the active one. The core shows the windows without the focus
 	// everywhere.
 	Background bool
-	// WebViewDataDirectory overrides persistent WebView2 profile storage on Windows.
-	// Empty keeps the backend's default.
-	WebViewDataDirectory string
 }
 
 // AppHandler receives application level events from the backend.

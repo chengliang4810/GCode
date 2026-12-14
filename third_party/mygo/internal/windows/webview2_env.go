@@ -217,7 +217,11 @@ func (b *Backend) startEnvironment(o *platform.WindowOptions) error {
 		}
 		return nil
 	}
-	userData := b.webViewUserDataDirectory()
+	dir := os.Getenv("LOCALAPPDATA")
+	if dir == "" {
+		dir = os.TempDir()
+	}
+	userData := filepath.Join(dir, sanitize(b.name), "WebView2")
 	_ = os.MkdirAll(userData, 0o755)
 	language := ""
 	if len(b.languages) > 0 {

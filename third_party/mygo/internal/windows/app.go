@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -29,9 +28,8 @@ type Backend struct {
 	appHwnd    uintptr // hidden window receiving app level messages
 	// msg is the message Run's loop takes, on the heap: the window
 	// procedures GetMessageW and DispatchMessageW call may grow the stack.
-	msg                  msg
-	running              bool
-	webViewDataDirectory string
+	msg     msg
+	running bool
 	// exiting is set by Exiting: the windows get only the default
 	// window procedure while they are destroyed.
 	exiting bool
@@ -168,7 +166,6 @@ func (b *Backend) Init(h platform.AppHandler, opts platform.AppOptions) error {
 	b.h = h
 	b.name = opts.Name
 	b.background = opts.Background
-	b.webViewDataDirectory = opts.WebViewDataDirectory
 	theBackend = b
 	procCoInitializeEx.Call(0, coinitApartmentThreaded)
 	if has(procSetProcessDpiAwarenessContext) {
@@ -188,17 +185,6 @@ func (b *Backend) Init(h platform.AppHandler, opts platform.AppOptions) error {
 	// Clipboard and drag/drop share startup-created OLE callback tables.
 	dropOnce.Do(initDropTarget)
 	return nil
-}
-
-func (b *Backend) webViewUserDataDirectory() string {
-	if b.webViewDataDirectory != "" {
-		return b.webViewDataDirectory
-	}
-	dir := os.Getenv("LOCALAPPDATA")
-	if dir == "" {
-		dir = os.TempDir()
-	}
-	return filepath.Join(dir, sanitize(b.name), "WebView2")
 }
 
 // whenEnvironment runs fn once the WebView2 environment, which

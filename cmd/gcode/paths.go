@@ -57,11 +57,11 @@ func configureNativeDirectories(configRoot, runtimeRoot, scenario string) error 
 		}
 		mygo.App.SetPath(name, path)
 	}
-	if runtime.GOOS == "windows" {
+	if runtime.GOOS == "windows" && os.Getenv("WEBVIEW2_USER_DATA_FOLDER") == "" {
 		if err := os.MkdirAll(paths.browser, 0755); err != nil {
 			return err
 		}
-		return mygo.App.SetWebViewDataDirectory(paths.browser)
+		return os.Setenv("WEBVIEW2_USER_DATA_FOLDER", paths.browser)
 	}
 	return nil
 }

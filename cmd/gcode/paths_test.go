@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/egoist/mygo"
@@ -29,6 +30,7 @@ func TestNativeDirectoriesSeparatePreferencesFromRuntimeData(t *testing.T) {
 }
 
 func TestConfigureNativeDirectoriesSetsRuntimeDownloads(t *testing.T) {
+	t.Setenv("WEBVIEW2_USER_DATA_FOLDER", "")
 	previous := mygo.App
 	mygo.App = &mygo.Application{}
 	defer func() { mygo.App = previous }()
@@ -37,6 +39,19 @@ func TestConfigureNativeDirectoriesSetsRuntimeDownloads(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := nativeDirectoryPaths(config, runtimeRoot, "live")
+	if runtime.GOOS == "windows" {
+		if got := os.Getenv("WEBVIEW2_USER_DATA_FOLDER"); got != want.browser {
+			t.Fatalf("WebView2 directory = %q, want %q", got, want.browser)
+		}
+		explicit := t.TempDir()
+		t.Setenv("WEBVIEW2_USER_DATA_FOLDER", explicit)
+		if err := configureNativeDirectories(config, runtimeRoot, "live"); err != nil {
+			t.Fatal(err)
+		}
+		if os.Getenv("WEBVIEW2_USER_DATA_FOLDER") != explicit {
+			t.Fatal("external WebView2 directory was overridden")
+		}
+	}
 	for name, directory := range map[mygo.PathName]string{
 		mygo.PathUserData: want.userData, mygo.PathCache: want.cache,
 		mygo.PathLogs: want.logs, mygo.PathTemp: want.temp, mygo.PathDownloads: want.downloads,

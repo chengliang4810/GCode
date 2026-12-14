@@ -13,6 +13,7 @@ import (
 )
 
 func TestRealShellInputResizeInterruptDetachAndExit(t *testing.T) {
+	t.Setenv("WEBVIEW2_USER_DATA_FOLDER", t.TempDir())
 	directory := t.TempDir()
 	host, err := Start(directory)
 	if err != nil {
@@ -71,6 +72,10 @@ func TestRealShellInputResizeInterruptDetachAndExit(t *testing.T) {
 			time.Sleep(20 * time.Millisecond)
 		}
 		t.Fatalf("real shell did not write %s; output: %q", name, host.History())
+	}
+	if runtime.GOOS == "windows" {
+		write("if ($env:WEBVIEW2_USER_DATA_FOLDER) { throw 'Unexpected browser profile' } else { " + proof("profile.txt", "isolated") + " }")
+		waitProof("profile.txt", "isolated")
 	}
 	write(proof("first.txt", "中文真实终端"))
 	waitProof("first.txt", "中文真实终端")
