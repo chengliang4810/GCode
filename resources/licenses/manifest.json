@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "noticeSha256": "fb582216b88b72c06bff70f8069f5a552776af20e013f274ce43f9bfe9271922",
+  "noticeSha256": "99c86e720f85c8574e44f8b88097f5bd44bff7cbe4db0c1c6afd35fd6052cf72",
   "files": [
     {
       "path": "OPEN-ITEMS.md",
@@ -11,7 +11,7 @@
     {
       "path": "README.md",
       "bytes": 6391,
-      "sha256": "bc1daae36fcb627d57727641a97e2206b2a166514f8b89daee66becd8e2c1205",
+      "sha256": "5ea35502f2c0dd2164b0594606b37204118c4923c2aefdde90b9e38840764ba3",
       "source": "project-maintained component/source index; no substituted license terms"
     },
     {

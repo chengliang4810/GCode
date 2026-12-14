@@ -69,17 +69,9 @@ class SurfaceWindow(context: Context, id: Long) : HostWindow(context, id) {
     override val view: View get() = box
     private var native = 0L
     private var framePending = false
-    // resizeRetry asks for another frame once this one has gone: the buffer
-    // queue resizes with the surface, and the frame asked for as it changed
-    // may be dropped before its new buffers are in place.
-    private var resizeRetry = false
     private val frame = Choreographer.FrameCallback { frameTimeNanos ->
         framePending = false
         Go.send(Event.frame(wid, frameTimeNanos / 1e9))
-        if (resizeRetry) {
-            resizeRetry = false
-            requestFrame()
-        }
     }
 
     /** Whether Go presented a frame on the surface since it was made or resized (FirstFrame). */
@@ -525,10 +517,6 @@ class SurfaceWindow(context: Context, id: Long) : HostWindow(context, id) {
             preferFastest(h)
             tellResized(w, ht)
             reportSize()
-            // The buffer queue resizes with the surface: the frame asked for
-            // here may reach it before its new buffers are in place, and be
-            // dropped. Ask for another once this frame has gone.
-            resizeRetry = true
             requestFrame()
         }
 
