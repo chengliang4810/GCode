@@ -2,6 +2,7 @@ package remote
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,66 @@ import (
 	"gcode/internal/engine"
 	"gcode/internal/storage"
 )
+
+type projectDownloadReader struct {
+	contracts.Service
+	read func(context.Context) ([]byte, error)
+}
+
+func (c projectDownloadReader) ReadProjectFileDownload(ctx context.Context, _ contracts.ProjectPathRequest) ([]byte, error) {
+	return c.read(ctx)
+}
+
+func TestProjectDownloadResponsePolicy(t *testing.T) {
+	for _, tc := range []struct {
+		name, byteRange, body string
+		status                int
+		revoke                bool
+	}{
+		{name: "full", body: "text fixture", status: http.StatusOK},
+		{name: "range", byteRange: "bytes=0-3", body: "text", status: http.StatusPartialContent},
+		{name: "revoked during read", status: http.StatusUnauthorized, revoke: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			devices, token := testPairedDevices(t, ScopeRead)
+			core := projectDownloadReader{read: func(ctx context.Context) ([]byte, error) {
+				if tc.revoke {
+					if err := devices.Revoke(devices.List()[0].ID); err != nil {
+						t.Fatal(err)
+					}
+				}
+				return []byte("text fixture"), nil
+			}}
+			handler, err := (Server{Core: core, Devices: devices}).Handler()
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, projectDownloadPath+"?projectId=fixture&path=notes.txt", nil)
+			req.Header.Set(ProtocolHeader, strconv.Itoa(contracts.RemoteProtocolVersion))
+			req.Header.Set("Authorization", "Bearer "+token)
+			if tc.byteRange != "" {
+				req.Header.Set("Range", tc.byteRange)
+			}
+			w := &eventDeadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+			handler.ServeHTTP(w, req)
+			if w.Code != tc.status {
+				t.Fatalf("download status = %d, want %d", w.Code, tc.status)
+			}
+			if tc.revoke {
+				if w.Header().Get("ETag") != "" || len(w.deadlines) != 0 {
+					t.Fatal("revoked download started a file response")
+				}
+				return
+			}
+			if w.Body.String() != tc.body || !w.Flushed {
+				t.Fatal("download did not flush the expected bytes")
+			}
+			if got := w.deadlines; len(got) != 2 || got[0].IsZero() || !got[1].IsZero() {
+				t.Fatalf("want a write deadline followed by a clear, got %v", got)
+			}
+		})
+	}
+}
 
 type countingDownloadWriter struct{ written *int64 }
 

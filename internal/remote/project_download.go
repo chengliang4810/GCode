@@ -26,9 +26,21 @@ func (s Server) projectFileDownload(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "project file download unavailable", http.StatusNotImplemented)
 		return
 	}
-	data, err := service.ReadProjectFileDownload(r.Context(), contracts.ProjectPathRequest{
+	revoked, active := s.deviceRevocation(r)
+	if !active {
+		Unauthorized(w)
+		return
+	}
+	ctx, cancel := cancelOnRevocation(r.Context(), revoked)
+	defer cancel()
+	output := newDownloadResponseWriter(w, ctx, revoked)
+	data, err := service.ReadProjectFileDownload(ctx, contracts.ProjectPathRequest{
 		ProjectID: projectID, Path: path,
 	})
+	if !output.active() {
+		Unauthorized(w)
+		return
+	}
 	if err != nil {
 		http.Error(w, "project file cannot be downloaded", http.StatusBadRequest)
 		return
@@ -37,7 +49,7 @@ func (s Server) projectFileDownload(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", "attachment")
 	w.Header().Set("ETag", fmt.Sprintf(`"%x"`, sha256.Sum256(data)))
-	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
+	http.ServeContent(output, r, "", time.Time{}, bytes.NewReader(data))
 }
 
 // ProjectFileDownload contains the new bytes, or NotModified when the caller
