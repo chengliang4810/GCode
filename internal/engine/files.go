@@ -356,17 +356,14 @@ func (e *Engine) executeFileCommand(command contracts.Command, project contracts
 		if !exists || file.Kind == "directory" {
 			return result, errors.New("file not found")
 		}
-		f, _, err := e.openWorkspaceFile(root, filepath.FromSlash(file.Path))
+		f, size, err := e.openWorkspaceFile(root, filepath.FromSlash(file.Path))
 		if err != nil {
 			return result, err
 		}
-		data, readErr := io.ReadAll(io.LimitReader(f, 16<<20+1))
+		data, readErr := readEditorFile(f, size)
 		_ = f.Close()
 		if readErr != nil {
 			return result, readErr
-		}
-		if len(data) > 16<<20 {
-			return result, errors.New("file exceeds the 16 MiB editor limit")
 		}
 		if filepreview.Builtin(file.Name) || filepreview.External(file.Name, data) {
 			file.Kind, file.Content, file.Loaded = contracts.FileExternal, "", true

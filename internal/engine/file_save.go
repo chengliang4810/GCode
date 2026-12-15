@@ -2,6 +2,7 @@ package engine
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"errors"
 	"io"
@@ -13,7 +14,18 @@ import (
 
 const editorFileLimit = 16 << 20
 
-var errFileSaveConflict = errors.New("file changed on disk; reopen it before saving")
+var (
+	errFileSaveConflict   = errors.New("file changed on disk; reopen it before saving")
+	errEditorFileTooLarge = errors.New("file exceeds the 16 MiB editor limit")
+)
+
+func readEditorFile(file io.Reader, size int64) ([]byte, error) {
+	data, err := readBoundedWorkspaceFile(context.Background(), file, size, editorFileLimit)
+	if errors.Is(err, errWorkspaceFileTooLarge) {
+		return nil, errEditorFileTooLarge
+	}
+	return data, err
+}
 
 // fileSaveIO is per-operation fault injection, never shared mutable state.
 type fileSaveIO struct {
@@ -38,7 +50,7 @@ type fileSaveStage interface {
 // Rename atomicity is guaranteed by Unix, not by Go on non-Unix platforms.
 func saveEditorFile(root *os.Root, path string, data []byte, version uint64, operations fileSaveIO) (err error) {
 	if len(data) > editorFileLimit {
-		return errors.New("file exceeds the 16 MiB editor limit")
+		return errEditorFileTooLarge
 	}
 	if !filepath.IsLocal(path) || (runtime.GOOS == "windows" && strings.Contains(path, ":")) {
 		return errors.New("file path must stay within the project")
@@ -158,7 +170,7 @@ func readFileSaveSource(parent *os.Root, name string) (os.FileInfo, []byte, erro
 		return nil, nil, errors.New("file is not a regular file")
 	}
 	if before.Size() > editorFileLimit {
-		return nil, nil, errors.New("file exceeds the 16 MiB editor limit")
+		return nil, nil, errEditorFileTooLarge
 	}
 	file, err := openFileSaveSource(parent, name)
 	if err != nil {
@@ -175,12 +187,9 @@ func readFileSaveSource(parent *os.Root, name string) (os.FileInfo, []byte, erro
 	if err := checkFileSaveLinks(file, opened); err != nil {
 		return nil, nil, err
 	}
-	data, err := io.ReadAll(io.LimitReader(file, editorFileLimit+1))
+	data, err := readEditorFile(file, opened.Size())
 	if err != nil {
 		return nil, nil, err
-	}
-	if len(data) > editorFileLimit {
-		return nil, nil, errors.New("file exceeds the 16 MiB editor limit")
 	}
 	after, err := file.Stat()
 	if err != nil {
