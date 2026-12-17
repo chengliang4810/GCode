@@ -25,7 +25,7 @@ import (
 // messagePersistInterval bounds how often a running turn rewrites its
 // conversation. A host ticker flushes skipped records even while a tool is
 // waiting. This is a scheduling interval, not a hard bound on disk latency.
-const messagePersistInterval = 2 * time.Second
+const messagePersistInterval = 5 * time.Second
 
 func (e *Engine) sendLocked(send contracts.SendRequest) error {
 	return e.sendWithCheckoutLocked(send, nil)

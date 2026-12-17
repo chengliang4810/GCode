@@ -26,7 +26,7 @@ func TestRunningConversationFlushesWithoutAnotherMessage(t *testing.T) {
 		delete(core.runs, session.ID)
 		core.mu.Unlock()
 	}()
-	deadline := time.NewTimer(6 * time.Second)
+	deadline := time.NewTimer(12 * time.Second)
 	defer deadline.Stop()
 	poll := time.NewTicker(20 * time.Millisecond)
 	defer poll.Stop()
