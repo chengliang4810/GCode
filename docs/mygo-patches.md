@@ -13,6 +13,9 @@ GCode 固定使用 [MyGo v1.0.0-beta.13](https://github.com/egoist/mygo/releases
 
 四个补丁在上游都没有可直接替代的已发布实现，升级时仍需逐项重放。
 上游合并并发布后，删除对应补丁并把行为交回上游；每次核查先看这些条目的状态。
+2026-12-17 已在上述 [#3460](https://github.com/egoist/mygo/pull/3460)、
+[#3401](https://github.com/egoist/mygo/pull/3401) 与
+[#2508](https://github.com/egoist/mygo/issues/2508) 留言跟进，等上游回应。
 
 2026-12-17 移除原「平台」补丁：它只改 `AccessNode.Bounds` 的注释并附带框架内部的
 Windows UIA 回归测试，GCode 没有代码读取该注释表达的差异，构建与运行不受影响。
