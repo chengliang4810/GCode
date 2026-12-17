@@ -537,8 +537,8 @@ POST /v1/scope {"sessions":["s_7","s_9"]}
 | 作用域 | 含义 | 路由 |
 | --- | --- | --- |
 | 无（限流） | 配对前可达 | `/v1/handshake`、`/v1/pair` |
-| `read` | 读取与订阅 | `/v1/snapshot`、`/v1/events`、`/v1/scope`、`/v1/state/{domain}`、`/v1/sessions/{id}/messages`、`/v1/tool-output`、`/v1/resources`、`/v1/model-metadata`、`/v1/git-history`、`/v1/instructions`(GET)、`/v1/application-usage`、`/v1/terminals/{id}/stream`、`/v1/notifications`、`/v1/health`、`/v1/devices`、`/v1/project-files`、`/v1/project-files/preview`、`/v1/session-directory`、`/v1/session-directory/preview` |
-| `control` | 驱动会话 | `/v1/commands`（会话/消息/队列/问题/文件保存/终端输入）、`/v1/attachments`、`/v1/directories`、`/v1/directory-locations`、`/v1/directory-create`、`/v1/search`、`/v1/linked-files/read`、`/v1/session-files`、`/v1/notifications/read` |
+| `read` | 读取与订阅 | `/v1/snapshot`、`/v1/events`、`/v1/scope`、`/v1/state/{domain}`、`/v1/sessions/{id}/messages`、`/v1/tool-output`、`/v1/resources`、`/v1/model-metadata`、`/v1/git-history`、`/v1/instructions`(GET)、`/v1/application-usage`、`/v1/terminals/{id}/stream`、`/v1/notifications`、`/v1/health`、`/v1/devices`、`/v1/project-files`、`/v1/project-files/preview`、`/v1/session-directory`、`/v1/session-directory/preview`、`/v1/linked-files/read` |
+| `control` | 驱动会话 | `/v1/commands`（会话/消息/队列/问题/文件保存/终端输入）、`/v1/attachments`、`/v1/directories`、`/v1/directory-locations`、`/v1/directory-create`、`/v1/search`、`/v1/session-files`、`/v1/notifications/read` |
 | `admin` | 改宿主配置 | `/v1/commands`（`settings.update`、`provider.*`、`storage.change`、`plugins.*`、自动化配置；`background.install` 保持拒绝）、`/v1/provider-key/reveal`、`/v1/provider-logo`、`/v1/instructions`(PUT)、`DELETE /v1/devices/{id}` |
 
 - 作用域在**路由 + 命令种类**两层同时校验。`internal/remote/protocol.go` 的 `commandScope`
@@ -954,7 +954,7 @@ D-2=桌面可监听（开关默认关闭）、D-3=取消静态共享 token、D-4
 | `/v1/project-files/preview` | POST | read | 读取已登记项目内的文本文件 |
 | `/v1/session-directory` | POST | read | 读取实际会话工作目录的一层内容 |
 | `/v1/session-directory/preview` | POST | read | 读取实际会话工作目录内的文本文件 |
-| `/v1/linked-files/read` | POST | control | 现状 |
+| `/v1/linked-files/read` | POST | read | 需指定来源会话，链接目标须位于该会话的宿主工作目录内 |
 | `/v1/git-history` | POST | read | 现状 |
 | `/v1/model-metadata` | GET | read | 现状 |
 | `/v1/application-usage` | GET | read | 现状 |

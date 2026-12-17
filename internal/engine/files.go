@@ -382,7 +382,8 @@ func (e *Engine) executeFileCommand(command contracts.Command, project contracts
 		if !exists {
 			return result, errors.New("file not found")
 		}
-		if err := saveEditorFile(root, filepath.FromSlash(file.Path), []byte(command.Text), command.Version, fileSaveIO{}); err != nil {
+		name := filepath.FromSlash(file.Path)
+		if err := saveEditorFile(root, name, []byte(command.Text), command.Version, fileSaveIO{checkPath: e.checkWorkspaceMutation}); err != nil {
 			return result, err
 		}
 		file.Content = command.Text
@@ -394,14 +395,18 @@ func (e *Engine) executeFileCommand(command contracts.Command, project contracts
 		if command.Path == "" {
 			return result, errors.New("file path is required")
 		}
+		name := filepath.FromSlash(command.Path)
+		if err := e.checkWorkspaceMutation(root, name); err != nil {
+			return result, err
+		}
 		if command.Enabled {
-			if err := root.Mkdir(filepath.FromSlash(command.Path), 0755); err != nil {
+			if err := root.Mkdir(name, 0755); err != nil {
 				return result, err
 			}
 			result.refresh = true
 			return result, nil
 		}
-		f, err := root.OpenFile(filepath.FromSlash(command.Path), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+		f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
 		if err != nil {
 			return result, err
 		}
@@ -416,13 +421,19 @@ func (e *Engine) executeFileCommand(command contracts.Command, project contracts
 		if !exists || command.Name == "" {
 			return result, errors.New("file and new name are required")
 		}
-		target := filepath.Join(filepath.Dir(filepath.FromSlash(file.Path)), command.Name)
-		if _, err = root.Stat(target); err == nil {
+		name := filepath.FromSlash(file.Path)
+		target := filepath.Join(filepath.Dir(name), command.Name)
+		for _, path := range []string{name, target} {
+			if err := e.checkWorkspaceMutation(root, path); err != nil {
+				return result, err
+			}
+		}
+		if _, err = root.Lstat(target); err == nil {
 			return result, errors.New("destination already exists")
 		} else if !errors.Is(err, fs.ErrNotExist) {
 			return result, err
 		}
-		if err = root.Rename(filepath.FromSlash(file.Path), target); err != nil {
+		if err = root.Rename(name, target); err != nil {
 			return result, err
 		}
 		result.removed = true
@@ -430,7 +441,11 @@ func (e *Engine) executeFileCommand(command contracts.Command, project contracts
 		if !exists {
 			return result, errors.New("file not found")
 		}
-		if err = root.Remove(filepath.FromSlash(file.Path)); err != nil {
+		name := filepath.FromSlash(file.Path)
+		if err := e.checkWorkspaceMutation(root, name); err != nil {
+			return result, err
+		}
+		if err = root.Remove(name); err != nil {
 			return result, err
 		}
 		result.removed = true
